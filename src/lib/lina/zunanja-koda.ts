@@ -413,18 +413,28 @@ function ustvariVrsticniDiff(staro: string, novo: string): string[] {
   const v2 = novo.split("\n");
   const rezultat: string[] = [];
   rezultat.push("@@ -1," + v1.length + " +1," + v2.length + " @@");
+  const preostaleNovo = new Map<string, number>();
+  for (const vrstica of v2) {
+    preostaleNovo.set(vrstica, (preostaleNovo.get(vrstica) ?? 0) + 1);
+  }
   let i = 0;
   let j = 0;
   while (i < v1.length || j < v2.length) {
     if (i < v1.length && j < v2.length && v1[i] === v2[j]) {
       rezultat.push(" " + v1[i]);
+      const st = preostaleNovo.get(v2[j]);
+      if (st && st > 1) preostaleNovo.set(v2[j], st - 1);
+      else preostaleNovo.delete(v2[j]);
       i++;
       j++;
-    } else if (i < v1.length && (j >= v2.length || !v2.slice(j).includes(v1[i]))) {
+    } else if (i < v1.length && (j >= v2.length || !preostaleNovo.has(v1[i]))) {
       rezultat.push("-" + v1[i]);
       i++;
     } else if (j < v2.length) {
       rezultat.push("+" + v2[j]);
+      const st = preostaleNovo.get(v2[j]);
+      if (st && st > 1) preostaleNovo.set(v2[j], st - 1);
+      else preostaleNovo.delete(v2[j]);
       j++;
     }
   }

@@ -202,8 +202,8 @@ async function privzetiKlicModela(dir: string): Promise<KlicModela> {
       }
     }
 
-    // Privzeto: če možgani pogovora spadajo med dovoljene za programiranje
-    if (!brain && pBrain && DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(pBrain.provider)) {
+    // Privzeto (samo če ponudnik za programiranje ni bil izrecno izbran): če možgani pogovora spadajo med dovoljene
+    if (!izbrani && pBrain && DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(pBrain.provider)) {
       brain = pBrain;
     }
 

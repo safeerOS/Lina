@@ -427,6 +427,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
             if (zadetki.length >= maxHits) break;
             const polna = path.join(trenutna, v.name);
             if (v.name.startsWith(".") || v.name === "node_modules" || SKRIVNOSTNO_IME.test(v.name)) continue;
+            if (p.prepovedane.some((x) => znotraj(x, polna))) continue;
             if (v.isDirectory()) {
               await isciVMapi(polna, globina + 1);
             } else if (v.isFile()) {

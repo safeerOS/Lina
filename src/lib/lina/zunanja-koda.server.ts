@@ -16,6 +16,7 @@ import path from "node:path";
 import { resolveDataDir, writeJson } from "./store.server.ts";
 import {
   izracunajRazlike,
+  PRIVZETE_MEJE_ZIPA,
   razclenGithubPovezavo,
   razcleniVarenZip,
   ustvariZip,
@@ -67,6 +68,11 @@ export async function odpriZipDatoteko(
   const st = await stat(normPot).catch(() => null);
   if (!st || !st.isFile()) {
     throw new ZunanjaKodaNapaka("ZIP datoteka ne obstaja ali ni navadna datoteka: " + normPot);
+  }
+
+  const maxVelikost = meje?.najvecBajtovZip ?? PRIVZETE_MEJE_ZIPA.najvecBajtovZip;
+  if (st.size > maxVelikost) {
+    throw new ZunanjaKodaNapaka(`ZIP datoteka presega največjo dovoljeno velikost (${st.size} > ${maxVelikost} B).`);
   }
 
   const buf = await readFile(normPot);
@@ -172,8 +178,37 @@ export async function odpriGithubRepozitorij(
     }
   }
 
-  const arrayBuf = await odziv.arrayBuffer();
-  const buf = Buffer.from(arrayBuf);
+  const maxVelikost = moznosti.meje?.najvecBajtovZip ?? PRIVZETE_MEJE_ZIPA.najvecBajtovZip;
+  const cl = odziv.headers?.get?.("content-length");
+  if (cl && Number(cl) > maxVelikost) {
+    throw new ZunanjaKodaNapaka(`ZIP arhiv presega največjo dovoljeno velikost (${cl} > ${maxVelikost} B).`);
+  }
+
+  let buf: Buffer;
+  if (odziv.body) {
+    const bralnik = odziv.body.getReader();
+    const deli: Uint8Array[] = [];
+    let skupaj = 0;
+    while (true) {
+      const { done, value } = await bralnik.read();
+      if (done) break;
+      if (value) {
+        skupaj += value.length;
+        if (skupaj > maxVelikost) {
+          throw new ZunanjaKodaNapaka(`Prejeti ZIP arhiv presega največjo dovoljeno velikost (${skupaj} > ${maxVelikost} B).`);
+        }
+        deli.push(value);
+      }
+    }
+    buf = Buffer.concat(deli);
+  } else {
+    const arrayBuf = await odziv.arrayBuffer();
+    if (arrayBuf.byteLength > maxVelikost) {
+      throw new ZunanjaKodaNapaka(`Prejeti ZIP arhiv presega največjo dovoljeno velikost (${arrayBuf.byteLength} > ${maxVelikost} B).`);
+    }
+    buf = Buffer.from(arrayBuf);
+  }
+
   const sha256Izvirnika = createHash("sha256").update(buf).digest("hex");
 
   const razclenjeno = razcleniVarenZip(buf, moznosti.meje);
