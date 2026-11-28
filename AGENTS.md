@@ -72,6 +72,10 @@ Velja za vsako spremembo v tem repozitoriju. Kratko in preverljivo; podrobnosti 
   server/src/upgrade-router.ts (tuja pot 404, vticnica se vedno zapre).
 - Razvojna orodja (tools/eho-wss, debug sonda) imajo enaka pravila: samo wss, zeton iz datoteke ali okolja, ne iz ukazne vrstice.
 
+## Licenca (lastnik 22. 11. in 26. 11. 2026)
+- Koda je AGPL-3.0 (LICENSE, uradno besedilo); locena komercialna licenca samo za Safeer Link in streznisko Lino s samo
+  tajnico in samo naso kodo (COMMERCIAL-LICENSE.md); OpenLine (openline/LICENSE, MIT) ohrani svojo licenco.
+
 ## Git
 - Avtor commitov: `Safeer <info@safeer.si>`; sporocila v slovenscini; `[skip ci]`; BREZ vrstic Co-Authored-By, Claude-Session
   ali podobnih oznak agenta. Brez potiska in objave brez lastnikovega »da«. Brez `--force`, brez `git stash` brez oznake.
