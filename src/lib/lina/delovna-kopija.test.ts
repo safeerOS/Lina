@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { execFileSync } from "node:child_process";
 import { casovniZig, jeGitRepozitorij, ustvariDelovnoKopijo, odstraniDelovnoKopijo } from "./delovna-kopija.server.ts";
 
 test("casovniZig: vrne obliko YYYYMMDD-HHMMSS brez posebnih znakov", () => {
@@ -11,11 +12,21 @@ test("casovniZig: vrne obliko YYYYMMDD-HHMMSS brez posebnih znakov", () => {
 });
 
 test("jeGitRepozitorij: prepozna git repozitorij", async () => {
-  const je = await jeGitRepozitorij(process.cwd());
-  assert.equal(je, true);
+  // Preizkus ne sme biti odvisen od tega, ali je mapa preizkusov git (testni PC dobi kopijo iz git archive brez .git).
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), "lina-test-git-"));
+  try {
+    const repo = path.join(tmpDir, "repo");
+    const navadna = path.join(tmpDir, "navadna");
+    await mkdir(repo, { recursive: true });
+    await mkdir(navadna, { recursive: true });
+    execFileSync("git", ["init", "-q", repo], { stdio: "ignore" });
 
-  const ni = await jeGitRepozitorij(os.tmpdir());
-  assert.equal(ni, false);
+    assert.equal(await jeGitRepozitorij(repo), true);
+    assert.equal(await jeGitRepozitorij(navadna), false);
+    assert.equal(await jeGitRepozitorij(path.join(tmpDir, "ne-obstaja")), false);
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
 });
 
 test("ustvariDelovnoKopijo: simulacija preko laznega izvajalca", async () => {
