@@ -63,7 +63,12 @@ const SKRIVNOSTNO_IME = /^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\..+)?|.+\.(?:pem|ke
  * njo, ne v prepovedani mapi, pri branju ne datoteka s skrivnostmi. Naloga 19b N7: vse preverbe NAJPREJ po zapisu (brez dostopa do diska),
  * sele nato po realpath (beri) ali realpath nadmape (pisi): odgovor za pot zunaj dovoljenih map ne izda, ali tam kaj obstaja.
  */
-async function dovoljenaPot(root: string, surova: unknown, nacin: "beri" | "pisi"): Promise<{ pot: string; prepovedane: string[] } | { napaka: string }> {
+async function dovoljenaPot(
+  root: string,
+  surova: unknown,
+  nacin: "beri" | "pisi",
+  moznosti: { ustvariMape?: boolean } = {},
+): Promise<{ pot: string; prepovedane: string[] } | { napaka: string }> {
   if (typeof surova !== "string" || !path.isAbsolute(surova) || /[\u0000-\u001f\u007f]/.test(surova) || surova.split(/[\\/]+/).includes("..")) {
     return { napaka: "Pot mora biti absolutna, brez .. in brez kontrolnih znakov." };
   }
@@ -98,9 +103,29 @@ async function dovoljenaPot(root: string, surova: unknown, nacin: "beri" | "pisi
     if (!r) return { napaka: "Pot ne obstaja." };
     prava = r;
   } else {
-    const nad = await realpath(path.dirname(surova)).catch(() => null);
-    if (!nad) return { napaka: "Nadmapa ne obstaja (mape orodje ne ustvarja)." };
-    prava = path.join(nad, path.basename(surova));
+    let nad = await realpath(path.dirname(surova)).catch(() => null);
+    if (!nad && moznosti.ustvariMape) {
+      let tren = path.dirname(surova);
+      const deli: string[] = [];
+      while (tren && tren !== path.dirname(tren)) {
+        const obstaja = await realpath(tren).catch(() => null);
+        if (obstaja) {
+          nad = obstaja;
+          break;
+        }
+        deli.unshift(path.basename(tren));
+        tren = path.dirname(tren);
+      }
+      if (nad) {
+        prava = path.join(nad, ...deli, path.basename(surova));
+      } else {
+        return { napaka: "Nobena nadmapa ne obstaja." };
+      }
+    } else if (!nad) {
+      return { napaka: "Nadmapa ne obstaja (mape orodje ne ustvarja brez ustvariMape: true)." };
+    } else {
+      prava = path.join(nad, path.basename(surova));
+    }
   }
   const poRealpath = preveri(prava);
   if (poRealpath) return { napaka: poRealpath };
@@ -461,11 +486,12 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       potrditev: true,
       definicija: {
         ime: "zazeni_preizkuse",
-        opis: "V peskovniku brez omrezja zazene preizkuse projekta (npr. npm test, pytest), ki jih prepozna pregled projekta. Lastnik zagon potrdi.",
+        opis: "V peskovniku brez omrezja zazene preizkuse projekta (npr. npm test, npm run typecheck, pytest, ./gradlew test), ki jih prepozna pregled projekta ali podan varni ukaz. Lastnik zagon potrdi.",
         parametri: {
           type: "object",
           properties: {
             mapa: { type: "string", maxLength: 512 },
+            ukaz: { type: "string", maxLength: 200 },
           },
           required: ["mapa"],
         },
@@ -474,17 +500,29 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const p = await dovoljenaPot(root, a.mapa, "pisi");
         if ("napaka" in p) return napaka(p.napaka);
 
+        const podanUkaz = typeof a.ukaz === "string" ? a.ukaz.trim() : null;
+
         if (odv.preizkus) {
-          const res = await odv.preizkus(p.pot, "test");
+          const res = await odv.preizkus(p.pot, podanUkaz ?? "test");
           return { ok: true, rezultat: `Izid preizkusa (koda ${res.koda}):\n${zakrijZnaneSkrivnosti(res.izpis.slice(0, 4000))}` };
         }
 
         const { zaznajPregledProjekta } = await import("./pregled-projekta.server.ts");
         const pregled = await zaznajPregledProjekta(p.pot);
-        if (pregled.ukaziZaPreverbo.length === 0) {
-          return napaka("V mapi projekta ni zaznanih varnih ukazov za preverbo (npr. test v package.json ali pytest).");
+
+        let ukaz: string;
+        if (podanUkaz) {
+          const VARNI_UKAZ_VZOREC = /^(?:npm\s+(?:test|run\s+[a-zA-Z0-9_:-]+)|pnpm\s+(?:test|run\s+[a-zA-Z0-9_:-]+)|yarn\s+(?:test|[a-zA-Z0-9_:-]+)|\.\/gradlew\s+(?:--max-workers=\d+\s+)?(?::[a-zA-Z0-9_:-]+)?(?:test|check|testDebugUnitTest|compileDebugKotlin)|gradle\s+(?:test|check)|pytest|python3\s+-m\s+unittest|cargo\s+test|go\s+test(?:\s+\.\/\.\.\.)?)$/;
+          if (!pregled.ukaziZaPreverbo.includes(podanUkaz) && !VARNI_UKAZ_VZOREC.test(podanUkaz)) {
+            return napaka(`Ukaz ni med varnimi ukazi za preverbo projekta (${pregled.ukaziZaPreverbo.join(", ") || "ni zaznanih"}).`);
+          }
+          ukaz = podanUkaz;
+        } else {
+          if (pregled.ukaziZaPreverbo.length === 0) {
+            return napaka("V mapi projekta ni zaznanih varnih ukazov za preverbo (npr. test v package.json ali pytest).");
+          }
+          ukaz = pregled.ukaziZaPreverbo[0]!;
         }
-        const ukaz = pregled.ukaziZaPreverbo[0];
 
         const { ovojPreizkusa } = await import("./claude-naloge.server.ts");
         const { execFile } = await import("node:child_process");
@@ -493,23 +531,40 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
 
         const ovoj = await ovojPreizkusa(root, {}, p.pot);
         const deliUkaza = ukaz.split(/\s+/);
-        const program = ovoj ? ovoj[0] : deliUkaza[0];
-        const args = ovoj ? [...ovoj.slice(1), ...deliUkaza] : deliUkaza.slice(1);
+        const program = deliUkaza[0]!;
+        const args = deliUkaza.slice(1);
+        const celotenProgram = ovoj ? ovoj[0] : program;
+        const celotniArgs = ovoj ? [...ovoj.slice(1), ...deliUkaza] : args;
+
+        const home = (await import("node:os")).homedir();
+        const androidHome = process.env.ANDROID_HOME || `${home}/Android/Sdk`;
+        const javaHome = process.env.JAVA_HOME || "/usr/lib/jvm/java-17-openjdk-amd64";
+        const env: NodeJS.ProcessEnv = {
+          ...process.env,
+          ANDROID_HOME: androidHome,
+          JAVA_HOME: javaHome,
+          PATH: `${javaHome}/bin:${process.env.PATH || ""}`,
+        };
 
         try {
-          const r = await execFileAsync(program, args, {
+          const r = await execFileAsync(celotenProgram, celotniArgs, {
             cwd: p.pot,
-            timeout: 60_000,
-            maxBuffer: 1_000_000,
+            env,
+            timeout: 120_000,
+            maxBuffer: 2_000_000,
             windowsHide: true,
           });
           const izpis = (r.stdout + (r.stderr ? "\n" + r.stderr : "")).slice(0, 4000);
-          return { ok: true, rezultat: `Preizkusi uspesno opravljeni (koda 0):\n${zakrijZnaneSkrivnosti(izpis)}` };
+          return { ok: true, rezultat: `Preizkusi uspesno opravljeni (koda 0, ukaz: ${ukaz}):\n${zakrijZnaneSkrivnosti(izpis)}` };
         } catch (e: unknown) {
           const nap = e as { code?: number; stdout?: string; stderr?: string; message?: string };
           const koda = typeof nap.code === "number" ? nap.code : 1;
           const izpis = ((nap.stdout ?? "") + "\n" + (nap.stderr ?? nap.message ?? "")).slice(0, 4000);
-          return { ok: true, rezultat: `Preizkusi niso uspeli (koda ${koda}):\n${zakrijZnaneSkrivnosti(izpis)}` };
+          return { ok: true, rezultat: `Preizkusi niso uspeli (koda ${koda}, ukaz: ${ukaz}):\n${zakrijZnaneSkrivnosti(izpis)}` };
+        } finally {
+          if (ukaz.includes("gradlew")) {
+            await execFileAsync(program, ["--stop"], { cwd: p.pot, env }).catch(() => undefined);
+          }
         }
       },
     },
@@ -650,6 +705,222 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           if (e instanceof ZunanjaKodaNapaka) return napaka(e.message);
           throw e;
         }
+      },
+    },
+    {
+      razred: "pisanje",
+      potrditev: true,
+      definicija: {
+        ime: "uredi_kodo",
+        opis:
+          "Natančno uredi ali zapise datoteko z izvorno kodo v dovoljeni mapi projekta. " +
+          "Nacin 'zamenjaj' zamenja natančen del stare kode z novo kodo (zavrne, ce del ni najden ali je veckraten). " +
+          "Nacin 'zapisi' zapise celotno datoteko (z ustvariMape: true po potrebi ustvari manjkajoce podmape).",
+        parametri: {
+          type: "object",
+          properties: {
+            pot: { type: "string", maxLength: 512 },
+            vrsta: { type: "string", enum: ["zamenjaj", "zapisi"] },
+            staraVsebina: { type: "string", maxLength: 50_000 },
+            novaVsebina: { type: "string", maxLength: 200_000 },
+            ustvariMape: { type: "boolean" },
+          },
+          required: ["pot", "novaVsebina"],
+        },
+      },
+      izvedi: async (a) => {
+        const vrsta = a.vrsta === "zapisi" ? "zapisi" : "zamenjaj";
+        const ustvariMape = a.ustvariMape === true;
+        const p = await dovoljenaPot(root, a.pot, "pisi", { ustvariMape });
+        if ("napaka" in p) return napaka(p.napaka);
+
+        const novaVsebina = String(a.novaVsebina ?? "");
+        let celotnaNova: string;
+
+        if (vrsta === "zamenjaj") {
+          const staraVsebina = typeof a.staraVsebina === "string" ? a.staraVsebina : "";
+          if (!staraVsebina) return napaka("Za nacin 'zamenjaj' morate podati staraVsebina.");
+
+          const st = await lstat(p.pot).catch(() => null);
+          if (!st || !st.isFile()) return napaka("Datoteka za zamenjavo ne obstaja.");
+
+          const obstojeca = await readFile(p.pot, "utf8").catch(() => null);
+          if (obstojeca === null) return napaka("Datoteke ni bilo mogoce prebrati.");
+
+          if (!obstojeca.includes(staraVsebina)) {
+            return napaka("Besedilo staraVsebina ni bilo najdeno v datoteki.");
+          }
+
+          const pojavitve = obstojeca.split(staraVsebina).length - 1;
+          if (pojavitve > 1) {
+            return napaka(`Besedilo staraVsebina se v datoteki pojavi ${pojavitve}-krat. Navedite vec konteksta za enolicno zamenjavo.`);
+          }
+
+          celotnaNova = obstojeca.replace(staraVsebina, novaVsebina);
+        } else {
+          celotnaNova = novaVsebina;
+        }
+
+        if (ustvariMape) {
+          const { mkdir } = await import("node:fs/promises");
+          await mkdir(path.dirname(p.pot), { recursive: true });
+        }
+
+        const zacasna = path.join(path.dirname(p.pot), `.${path.basename(p.pot)}.${randomBytes(6).toString("hex")}.lina-uredi`);
+        try {
+          await writeFile(zacasna, celotnaNova, "utf8");
+          await rename(zacasna, p.pot);
+        } catch (e) {
+          await unlink(zacasna).catch(() => undefined);
+          throw e;
+        }
+
+        const vrstic = celotnaNova.split("\n").length;
+        return {
+          ok: true,
+          rezultat: `Koda uspesno posodobljena: ${p.pot} (${vrsta === "zamenjaj" ? "zamenjan odsek" : "zapisano"}, ${celotnaNova.length} znakov, ${vrstic} vrstic).`,
+        };
+      },
+    },
+    {
+      razred: "pisanje",
+      potrditev: true,
+      definicija: {
+        ime: "zgradi_deb_paket",
+        opis:
+          "Zgradi Debian (.deb) paket za namestitev Line na racunalnik. " +
+          "Po potrebi izvede npm run build, posodobi razlicico in velikost v DEBIAN/control, " +
+          "izracuna md5sums in zapakira paket z dpkg-deb ter preveri veljavnost s posodobi.sh.",
+        parametri: {
+          type: "object",
+          properties: {
+            mapa: { type: "string", maxLength: 512 },
+            novaRazlicica: { type: "string", maxLength: 32 },
+            izhodnaMapa: { type: "string", maxLength: 512 },
+            vkljuciKernel: { type: "boolean" },
+            zazeniBuild: { type: "boolean" },
+          },
+          required: ["mapa"],
+        },
+      },
+      izvedi: async (a) => {
+        const p = await dovoljenaPot(root, a.mapa, "pisi");
+        if ("napaka" in p) return napaka(p.napaka);
+
+        const { zgradiDebPaket } = await import("./gradnja-paketov.server.ts");
+        const izid = await zgradiDebPaket({
+          korenProjekta: p.pot,
+          novaRazlicica: typeof a.novaRazlicica === "string" ? a.novaRazlicica.trim() : undefined,
+          izhodnaMapa: typeof a.izhodnaMapa === "string" ? a.izhodnaMapa.trim() : undefined,
+          vkljuciKernel: a.vkljuciKernel !== false,
+          zazeniBuild: a.zazeniBuild !== false,
+        });
+
+        if (!izid.ok) return napaka(izid.napaka ?? "Gradnja Debian paketa ni uspela.");
+
+        return {
+          ok: true,
+          rezultat:
+            `Debian paket uspesno zgrajen!\n` +
+            `- Datoteka: ${izid.pot}\n` +
+            `- Razlicica: ${izid.razlicica}\n` +
+            `- SHA-256: ${izid.sha256}\n` +
+            `- Velikost: ${izid.velikostBajtov} B\n` +
+            `- Preverba: ${izid.preverba}`,
+          pot: izid.pot,
+          sha256: izid.sha256,
+          razlicica: izid.razlicica,
+        };
+      },
+    },
+    {
+      razred: "pisanje",
+      potrditev: true,
+      definicija: {
+        ime: "zgradi_apk",
+        opis:
+          "Zgradi Android APK paket za mobilno asistentko Lina z orodjem Gradle (assembleDebug). " +
+          "Po gradnji paket samodejno podpise s kljucem Safeer (apksigner) in obvezno ustavi Gradle procese v ozadju.",
+        parametri: {
+          type: "object",
+          properties: {
+            mapa: { type: "string", maxLength: 512 },
+            razlicica: { type: "string", enum: ["debug", "release"] },
+            podpisi: { type: "boolean" },
+            izhodnaMapa: { type: "string", maxLength: 512 },
+          },
+          required: ["mapa"],
+        },
+      },
+      izvedi: async (a) => {
+        const p = await dovoljenaPot(root, a.mapa, "pisi");
+        if ("napaka" in p) return napaka(p.napaka);
+
+        const { zgradiApk } = await import("./gradnja-paketov.server.ts");
+        const izid = await zgradiApk({
+          korenProjekta: p.pot,
+          razlicica: a.razlicica === "release" ? "release" : "debug",
+          podpisi: a.podpisi !== false,
+          izhodnaMapa: typeof a.izhodnaMapa === "string" ? a.izhodnaMapa.trim() : undefined,
+        });
+
+        if (!izid.ok) return napaka(izid.napaka ?? "Gradnja Android APK ni uspela.");
+
+        return {
+          ok: true,
+          rezultat:
+            `Android APK paket uspesno zgrajen!\n` +
+            `- Datoteka: ${izid.pot}\n` +
+            `- Paket: ${izid.paket} (razlicica ${izid.versionName}, koda ${izid.versionCode})\n` +
+            `- Podpisan s kljucem Safeer: ${izid.podpisan ? "DA" : "NE"}\n` +
+            `- SHA-256: ${izid.sha256}\n` +
+            `- Velikost: ${izid.velikostBajtov} B\n` +
+            `- Gradle procesi: ustavljeni (--stop).`,
+          pot: izid.pot,
+          sha256: izid.sha256,
+          versionName: izid.versionName,
+          versionCode: izid.versionCode,
+        };
+      },
+    },
+    {
+      razred: "pisanje",
+      potrditev: true,
+      definicija: {
+        ime: "namesti_apk_na_telefon",
+        opis:
+          "Namesti pripravljen APK paket neposredno na seznanjen telefon prek brezžičnega ADB (adb install -r) in preveri namesceno razlicico.",
+        parametri: {
+          type: "object",
+          properties: {
+            apkPot: { type: "string", maxLength: 512 },
+            naprava: { type: "string", maxLength: 100 },
+          },
+          required: ["apkPot"],
+        },
+      },
+      izvedi: async (a) => {
+        const p = await dovoljenaPot(root, a.apkPot, "beri");
+        if ("napaka" in p) return napaka(p.napaka);
+
+        const { namestiApk } = await import("./gradnja-paketov.server.ts");
+        const izid = await namestiApk({
+          apkPot: p.pot,
+          naprava: typeof a.naprava === "string" ? a.naprava.trim() : undefined,
+        });
+
+        if (!izid.ok) return napaka(izid.napaka ?? "Namestitev APK prek ADB ni uspela.");
+
+        return {
+          ok: true,
+          rezultat:
+            `APK paket uspesno namescen na telefon!\n` +
+            `- Naprava: ${izid.naprava}\n` +
+            `- Nameščena razlicica: ${izid.razlicica}\n` +
+            `- ADB izpis:\n${izid.izpis}`,
+          naprava: izid.naprava,
+          razlicica: izid.razlicica,
+        };
       },
     },
   ];

@@ -309,7 +309,17 @@ export function Lina2Okvir(props: Props) {
                 strani={meni.map((m) => m.id)}
               />
             ) : null}
-            {aktivnaStran === "pogovor" ? <AsistentPanel brain={props.brain} ukaz={ukaz} glas={glas} onPrevzeto={prevzeto} /> : null}
+            {aktivnaStran === "pogovor" ? (
+              <AsistentPanel
+                brain={props.brain}
+                ukaz={ukaz}
+                glas={glas}
+                onPrevzeto={prevzeto}
+                pogovorModel={pogovorModel}
+                izbireModelov={izbireModelov}
+                onIzberiModel={izberiModel}
+              />
+            ) : null}
             {aktivnaStran === "koledar" ? <KoledarPanel /> : null}
             {aktivnaStran === "imenik" ? <ImenikPanel calls={props.calls} /> : null}
             {aktivnaStran === "novice" ? <NovicePanel /> : null}
@@ -319,86 +329,88 @@ export function Lina2Okvir(props: Props) {
             {LASTNI.includes(aktivnaStran) ? null : <LinaDesk {...props} zacetniZavihek={aktivnaStran as RazdelekLine} vdelan telefonLinije={telefon} />}
           </div>
 
-          <form
-            className="lina2-iskanje lina2-ukazna"
-            role="search"
-            onSubmit={(e) => {
-              e.preventDefault();
-              posljiUkaz();
-            }}
-          >
-            <svg className="lina2-ukazna-lupa" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
-            </svg>
-            <input
-              ref={vnosRef}
-              value={iskanje}
-              onChange={(e) => setIskanje(e.target.value)}
-              placeholder={t2("iskanjeNamig")}
-              aria-label={t2("iskanjeAria")}
-              maxLength={500}
-            />
-            {izbireModelov.length > 1 ? (
-              <select
-                className="lina2-model"
-                aria-label={t2("modelAria")}
-                title={t2("modelAria")}
-                value={pogovorModel ? `${pogovorModel.provider}|${pogovorModel.model}` : ""}
-                onChange={(e) => void izberiModel(e.target.value)}
-              >
-                <option value="">{t2("modelPrivzeto")}</option>
-                {(props.brain.shranjeni ?? []).map((p) => (
-                  <optgroup key={p.provider} label={IME_PONUDNIKA[p.provider]}>
-                    {p.modeli.map((m) => (
-                      <option key={m} value={`${p.provider}|${m}`}>
-                        {m}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            ) : null}
-            {iskanje.trim() ? (
-              <button type="submit" className="lina2-poslji" aria-label={t2("iskanjePosli")} title={t2("iskanjePosli")}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M4 12h15M13 6l6 6-6 6" />
-                </svg>
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="lina2-ikona-gumb"
-              aria-label={t2("mikAria")}
-              title={t2("mikAria")}
-              onClick={() => {
-                setGlas(Date.now());
-                if (aktivnaStran !== "domov") pojdi("pogovor");
+          {aktivnaStran !== "pogovor" ? (
+            <form
+              className="lina2-iskanje lina2-ukazna"
+              role="search"
+              onSubmit={(e) => {
+                e.preventDefault();
+                posljiUkaz();
               }}
             >
-              <Ikona ime="mik" />
-            </button>
-            <button type="button" className="lina2-ikona-gumb" aria-label={t2("tipkanjeAria")} title={t2("tipkanjeAria")} onClick={() => vnosRef.current?.focus()}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M3 7h18v11H3zM7 11h.01M11 11h.01M15 11h.01M19 11h.01M7 15h10" />
+              <svg className="lina2-ukazna-lupa" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
               </svg>
-            </button>
-            {props.brezGesla ? null : (
+              <input
+                ref={vnosRef}
+                value={iskanje}
+                onChange={(e) => setIskanje(e.target.value)}
+                placeholder={t2("iskanjeNamig")}
+                aria-label={t2("iskanjeAria")}
+                maxLength={500}
+              />
+              {izbireModelov.length > 1 ? (
+                <select
+                  className="lina2-model"
+                  aria-label={t2("modelAria")}
+                  title={t2("modelAria")}
+                  value={pogovorModel ? `${pogovorModel.provider}|${pogovorModel.model}` : ""}
+                  onChange={(e) => void izberiModel(e.target.value)}
+                >
+                  <option value="">{t2("modelPrivzeto")}</option>
+                  {(props.brain.shranjeni ?? []).map((p) => (
+                    <optgroup key={p.provider} label={IME_PONUDNIKA[p.provider]}>
+                      {p.modeli.map((m) => (
+                        <option key={m} value={`${p.provider}|${m}`}>
+                          {m}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              ) : null}
+              {iskanje.trim() ? (
+                <button type="submit" className="lina2-poslji" aria-label={t2("iskanjePosli")} title={t2("iskanjePosli")}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M4 12h15M13 6l6 6-6 6" />
+                  </svg>
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="lina2-ikona-gumb"
-                aria-label={t2("navOdjava")}
-                title={t2("navOdjava")}
-                onClick={async () => {
-                  await logoutFn();
-                  await router.invalidate();
+                aria-label={t2("mikAria")}
+                title={t2("mikAria")}
+                onClick={() => {
+                  setGlas(Date.now());
+                  if (aktivnaStran !== "domov") pojdi("pogovor");
                 }}
               >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0" />
+                <Ikona ime="mik" />
+              </button>
+              <button type="button" className="lina2-ikona-gumb" aria-label={t2("tipkanjeAria")} title={t2("tipkanjeAria")} onClick={() => vnosRef.current?.focus()}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 7h18v11H3zM7 11h.01M11 11h.01M15 11h.01M19 11h.01M7 15h10" />
                 </svg>
               </button>
-            )}
-          </form>
+              {props.brezGesla ? null : (
+                <button
+                  type="button"
+                  className="lina2-ikona-gumb"
+                  aria-label={t2("navOdjava")}
+                  title={t2("navOdjava")}
+                  onClick={async () => {
+                    await logoutFn();
+                    await router.invalidate();
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0" />
+                  </svg>
+                </button>
+              )}
+            </form>
+          ) : null}
         </div>
       </div>
     </div>
