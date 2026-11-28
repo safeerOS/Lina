@@ -651,14 +651,30 @@ export function AsistentPanel({
                         </>
                       )}
                     </button>
-                    {i === sporocila.length - 1 && !caka && (s.besedilo.endsWith(sl.paketKlepetVprasanje) || s.besedilo.endsWith(en.paketKlepetVprasanje)) ? (
-                      <button
-                        type="button"
-                        className="rounded-lg bg-[var(--aurora-1)] hover:bg-[var(--aurora-1)]/90 text-white font-medium px-3 py-1 text-xs shadow transition-colors"
-                        onClick={() => void poslji("da")}
-                      >
-                        {t("paketPotrdi")}
-                      </button>
+                    {i === sporocila.length - 1 && !caka && (
+                      s.besedilo.endsWith(sl.paketKlepetVprasanje) ||
+                      s.besedilo.endsWith(en.paketKlepetVprasanje) ||
+                      s.besedilo.includes("čaka vašo potrditev") ||
+                      s.besedilo.includes("caka vašo potrditev") ||
+                      s.besedilo.includes("Odgovorite z »da«")
+                    ) ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 text-white font-medium px-3 py-1 text-xs shadow-md transition-all"
+                          onClick={() => void poslji("da")}
+                        >
+                          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                          <span>{t("paketPotrdi") || "Potrdi in izvedi"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="flex items-center gap-1 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)]/80 hover:bg-white/10 text-slate-300 px-2.5 py-1 text-xs transition-colors"
+                          onClick={() => void poslji("ne")}
+                        >
+                          <span>Prekliči</span>
+                        </button>
+                      </div>
                     ) : null}
                     {s.besedilo.length > 400 || sporocila[i - 1]?.besedilo.includes("📎") ? (
                       <button

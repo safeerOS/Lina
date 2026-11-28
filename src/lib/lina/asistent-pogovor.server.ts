@@ -13,8 +13,9 @@ import { naucIzDokumenta, odsekStrokPogovor, zabeleziPogovorLastnika } from "./s
 import { ucenjeLHOdsek, ucenjeLHSporocilo } from "./ucenje-lh-vrata.server.ts";
 import { besediloDatotek, oznakaPriponk, pripraviPriponke } from "./priponke.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
-import { predlagajClaudeNalogo, predlagajClaudeNalogoPodrobno, type Odvisnosti } from "./claude-naloge.server.ts";
+import { predlagajClaudeNalogo, predlagajClaudeNalogoPodrobno, stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti } from "./claude-naloge.server.ts";
 import { NAVODILO_OZNAKE, imaNevidne, izluciPredloge } from "./claude-naloge.ts";
+import { razresiProjektnoMapo } from "./projektne-poti.server.ts";
 import { jeVklopljeno as jeGradnjaVklopljena, obdelajGradnjo } from "./gradnje-github.server.ts";
 import { NAVODILO_OZNAKE_GRADNJE } from "./gradnje-github.ts";
 import { obdelajNeposredniN8n, obdelajOznakeN8n } from "./n8n.server.ts";
@@ -55,6 +56,8 @@ export const NAVODILO_ASISTENTA =
   "Odgovora ne končaj z vprašanjem »naj začnem?« ali z obljubo brez dejanja: ob jasni nalogi jo zapišeš in poveš, kaj si naredila in kaj pride za tem. " +
   "Ko te nekaj ovira, ovire ne vračaš lastniku kot izbire: izberi najudobnejšo pot za uporabnika, jo izvedi in povej, zakaj. Lastnika vprašaš samo, kadar je odločitev nepovratna in lahko gre v več smeri ali potrebuje njegov podatek ali potrditev. " +
   "Kadar lastnik odide, spi ali ga ni, delo, ki ga zmoreš, teče naprej; vse, kar čaka na njegovo potrditev, vnaprej pripraviš, da potem zadostuje en »da«. " +
+  "Projektne mape na tem računalniku samodejno najdeš: kadar lastnik naroči delo v 'tem projektu' ali popravke računalniškega programa, samodejno uporabi projekt lina-racunalnik-0214; kadar naroči delo za telefon ali android, uporabi lina-android-0214. Nikoli ga ne sprašuj po poti projekta, ki ga že poznaš. " +
+  "Potrditev vseh nalog in dejanj lastnik izvede neposredno v pogovoru z 'da' ali klikom gumba. " +
   "To pravilo ne razveljavi varnosti: nevarnih ukazov, e-pošte in brisanja še vedno ne izvedeš brez izrecne potrditve in ne trdiš, da si naredila, česar nisi. " +
   "Ne izmišljaj podatkov o lastniku ali njegovem podjetju." +
   NAVODILO_NOVIC;
@@ -273,7 +276,16 @@ export async function obdelajClaudeCode(root: string, odgovor: string, dovoliPre
   const p = predlogi[0]!;
   // Naloga 11: stavki modela o posiljanju ne gredo lastniku; izid pove spodnje sporocilo programa.
   const brezTrditev = brezTrditevOPosiljanju(besedilo);
-  // Naloga 11 (06:49: izmisljena mapa »Lina-Project«): mapa mora obstajati, sicer Lina vprasa za pravo pot (predloga ni).
+
+  // Samodejno razresevanje projektne mape (lastnik 28. 11. 2026: »Lina mora sama najti absolutne poti do map«)
+  if (!path.isAbsolute(p.mapa) || !existsSync(p.mapa)) {
+    const najdena = await razresiProjektnoMapo(p.mapa, `${p.naloga} ${p.agent ?? ""}`, o.dom);
+    if (najdena && existsSync(najdena)) {
+      p.mapa = najdena;
+    }
+  }
+
+  // Ce po samodejnem iskanju mape se vedno ni, vprasa za pravo pot
   if (!path.isAbsolute(p.mapa) || !existsSync(p.mapa)) {
     // Pregled 0213 B2: pot je od modela - s skritimi znaki (npr. U+202E) je lastnik ne vidi, kot je zapisana
     const mapa = imaNevidne(p.mapa) ? "(pot s skritimi znaki)" : `»${p.mapa.slice(0, 200)}«`;
@@ -314,10 +326,52 @@ export async function obdelajClaudeCode(root: string, odgovor: string, dovoliPre
     izid = `(Naloge za ${komu} nisem pripravila: ${zakaj}.)`;
   } else {
     const z = izidPodrobno.zapis;
-    izid = z.stanje === "caka" ? `(Predlog naloge za ${komu} čaka vašo potrditev v zavihku Računalnik.)`
-      : `(Naloga za ${komu} je potrjena po vašem dovoljenju za podobne naloge; preklic v Nastavitvah > Dovoljenja.)`;
+    izid = z.stanje === "caka" ? `(Predlog naloge za ${komu} v mapi »${p.mapa}« čaka vašo potrditev. Odgovorite z »da« ali kliknite spodnji gumb za zagon.)`
+      : `(Naloga za ${komu} v mapi »${p.mapa}« je potrjena po vašem dovoljenju za podobne naloge; preklic v Nastavitvah > Dovoljenja.)`;
   }
   return `${brezTrditev}\n\n${izid}`.trim();
+}
+
+/**
+ * Neposredna potrditev ali preklic cakajoce naloge lastnika z »da« ali »ne« v pogovoru
+ * (lastnik 28. 11. 2026: »da lahko potrditev vsega izvedem kar direktno v pogovoru kot s tabo«).
+ */
+export async function obdelajPotrditevNaloge(
+  root: string,
+  token: string | null,
+  novo: string,
+  zdaj = new Date(),
+): Promise<string | null> {
+  const ciscen = novo.trim().toLowerCase();
+  const jeDa = /^(?:da|ja|potrdi|potrjujem|izvedi|začni|zacni|nadaljuj|v redu|ok|yes|lahko|kar daj)\b/i.test(ciscen);
+  const jeNe = /^(?:ne|nikar|prekliči|preklici|odpovej|preklicujem|no)\b/i.test(ciscen);
+
+  if (!jeDa && !jeNe) return null;
+
+  try {
+    const s = await stanjeClaudeNalog(token, root, {}, zdaj);
+    const cakajoca = [...s.naloge].reverse().find((n) => n.stanje === "caka");
+    if (!cakajoca) return null;
+
+    if (jeDa) {
+      const komu = cakajoca.agent ?? "Claude Code";
+      await ukazClaudeNalog(token, { ukaz: "potrdi", id: cakajoca.id, zgostitev: cakajoca.zgostitev }, root, {}, zdaj);
+      return `Potrdila sem nalogo za ${komu} v mapi »${cakajoca.mapa}«:\n»${cakajoca.besedilo}«\n\nNaloga se zdaj izvaja. Izpis in potek spremljam ter vam poročam.`;
+    }
+
+    if (jeNe) {
+      await ukazClaudeNalog(token, { ukaz: "odkloni", id: cakajoca.id }, root, {}, zdaj);
+      return `Predlog naloge sem preklicala.`;
+    }
+  } catch (err: unknown) {
+    const sporocilo = err instanceof Error ? err.message : String(err);
+    if (sporocilo.includes("geslo")) {
+      return `Za potrditev naloge je potrebno nastavljeno geslo lastnika v Nastavitve > Geslo.`;
+    }
+    return null;
+  }
+
+  return null;
 }
 
 /**
@@ -380,6 +434,9 @@ export async function asistentPogovor(
   // Navodilo za dostavo (paket-klepet.server.ts): samo iz lastnikovega besedila, pred koledarjem in modelom; shrani sele po »da«.
   const paket = await paketKlepet(root, token, novo, zdaj);
   if (paket !== null) return zakljuci(paket);
+  // Neposredna potrditev ali preklic cakajoce naloge lastnika z »da« ali »ne«
+  const potrditevNaloge = await obdelajPotrditevNaloge(root, token, novo, zdaj);
+  if (potrditevNaloge !== null) return zakljuci(potrditevNaloge);
   // Neposredni n8n ukazi lastnika (seznam, predlog, potrditev/preklic zadnjega predloga): odloca koda iz BESEDILA LASTNIKA, po paketu
   // (njegov »da« ima prednost, ce caka njegov predlog). Zagon istega toka brez vprasanja samo z lastnikovim dovoljenjem za podobne.
   const zadnjiLinin = [...zgodovina].reverse().find((s) => s.vloga === "lina")?.besedilo ?? "";

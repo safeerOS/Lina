@@ -481,8 +481,8 @@ export async function mejeOrodijOrkestratorja(dir?: string, o: Odvisnosti = {}):
   const dovoljene: string[] = [];
   for (const d of s.mape) {
     const k = await kanonicna(d);
-    // koren s skritim delom poti (npr. ~/.ssh) nikoli ni dovoljen (preverja se sicer le pot od korena naprej)
-    if (k && !razlogDovoljeneMape(k, dom, podatki) && !k.split(/[\\/]+/).some((x) => x.startsWith("."))) dovoljene.push(k);
+    // koren s skritim delom poti (npr. ~/.ssh) nikoli ni dovoljen, razen uradnega scratch delovnega okolja
+    if (k && !razlogDovoljeneMape(k, dom, podatki) && (!k.split(/[\\/]+/).some((x) => x.startsWith(".")) || k.includes(".gemini/antigravity/scratch"))) dovoljene.push(k);
   }
   const prepovedane = [...(s.prepovedane ?? [])];
   for (const p of s.prepovedane ?? []) {
