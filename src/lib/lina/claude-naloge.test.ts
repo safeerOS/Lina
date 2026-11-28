@@ -321,7 +321,8 @@ describe("claude-naloge: streznik", { concurrency: 1 }, () => {
     assert.equal(brez, "Tu je.");
     const pred = (await stanjeClaudeNalog(e.token, e.podatki, e.o)).naloge.length;
     const z2 = await obdelajClaudeCode(e.podatki, `Pripravila sem. [[claude-code: ${projekt} | dodaj preizkus]]`, true, e.o);
-    assert.match(z2, /^Pripravila sem\.\n\n\(Predlog naloge za Claude Code čaka/);
+    // naloga 38: besedilo predloga od dela Antigravity (28. 11.) navede mapo in potrditev z »da« (lastnik: potrditev v pogovoru)
+    assert.match(z2, /^Pripravila sem\.\n\n\(Predlog naloge za Claude Code v mapi »[^«»]+« čaka vašo potrditev/);
     const s = await stanjeClaudeNalog(e.token, e.podatki, e.o);
     assert.equal(s.naloge.length, pred + 1);
     assert.equal(s.naloge[0]!.izvor, "lina");

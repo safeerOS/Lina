@@ -76,10 +76,13 @@ export async function zagnanKernel(korenProjekta: string, dir?: string, vrata = 
   if (!existsSync(skripta)) return false;
 
   const zeton = dobiKernelZeton(dir);
-  kernelProces = spawn("python3", [skripta, "--host", PRIVZETI_HOST, "--port", String(vrata), "--token", zeton], {
+  // naloga 38: zeton prek okolja, ne v argv (/proc/<pid>/cmdline vidi vsak lokalni proces)
+  kernelProces = spawn("python3", [skripta, "--host", PRIVZETI_HOST, "--port", String(vrata)], {
     detached: false,
     stdio: "ignore",
+    env: { PATH: "/usr/bin:/bin", HOME: process.env.HOME ?? "", LINA_KERNEL_TOKEN: zeton },
   });
+  kernelProces.on("error", () => undefined);
 
   // Počakaj do 3 sekunde na zagon
   for (let i = 0; i < 30; i++) {

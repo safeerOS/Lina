@@ -31,13 +31,14 @@ const sistemskePoti = [
 ];
 const obstojecePoti = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
 const zbranePoti = [];
-for (const p of prednostnePoti) {
+// naloga 38: sistemske mape NAJPREJ, uporabniske (pisljive za vsak proces uporabnika) na konec - bwrap, git, adb se ne zamenjajo
+for (const p of [...prednostnePoti.filter((x) => x.startsWith("/usr/")), ...sistemskePoti]) {
   if (!zbranePoti.includes(p)) zbranePoti.push(p);
 }
 for (const p of obstojecePoti) {
-  if (!zbranePoti.includes(p) && !sistemskePoti.includes(p)) zbranePoti.push(p);
+  if (!zbranePoti.includes(p)) zbranePoti.push(p);
 }
-for (const p of sistemskePoti) {
+for (const p of prednostnePoti) {
   if (!zbranePoti.includes(p)) zbranePoti.push(p);
 }
 const obogatenPath = zbranePoti.join(path.delimiter);

@@ -57,11 +57,12 @@ describe("asistentka prek lastnega streznika", () => {
     assert.equal(zadnje.besedilo.length, dolg.length);
   });
 
-  it("odgovor nad mejo 2000 znakov se skrajsa na 2000", async () => {
+  // naloga 38: meja pogovora je od dela Antigravity (28. 11., programiranje) 4000 znakov (skil pred-gradnjo: do 6000)
+  it("odgovor nad mejo 4000 znakov se skrajsa na 4000", async () => {
     const { dir, token } = await pripravi();
     globalThis.fetch = (async () =>
-      new Response(JSON.stringify({ choices: [{ message: { content: "x".repeat(3000) }, finish_reason: "stop" }] }), { status: 200 })) as typeof fetch;
+      new Response(JSON.stringify({ choices: [{ message: { content: "x".repeat(5000) }, finish_reason: "stop" }] }), { status: 200 })) as typeof fetch;
     const izid = await asistentPogovor("Razlozi mi, kako deluje stroj za rezanje.", token, dir);
-    assert.equal(izid.zgodovina[izid.zgodovina.length - 1].besedilo.length, 2000);
+    assert.equal(izid.zgodovina[izid.zgodovina.length - 1].besedilo.length, 4000);
   });
 });

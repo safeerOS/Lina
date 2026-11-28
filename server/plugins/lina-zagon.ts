@@ -30,13 +30,14 @@ function dopolniPath(pathNiz?: string, dom: string = homedir()): string {
     "/sbin",
   ];
   const zbrane: string[] = [];
-  for (const p of prednostne) {
+  // naloga 38: sistemske mape NAJPREJ, uporabniske (pisljive za vsak proces uporabnika) na konec - bwrap, git, adb se ne zamenjajo
+  for (const p of [...prednostne.filter((x) => x.startsWith("/usr/")), ...sistemske]) {
     if (!zbrane.includes(p)) zbrane.push(p);
   }
   for (const p of obstojece) {
-    if (!zbrane.includes(p) && !sistemske.includes(p)) zbrane.push(p);
+    if (!zbrane.includes(p)) zbrane.push(p);
   }
-  for (const p of sistemske) {
+  for (const p of prednostne) {
     if (!zbrane.includes(p)) zbrane.push(p);
   }
   return zbrane.join(path.delimiter);
@@ -59,10 +60,10 @@ function prevzemiZetone(): void {
  * ampak poslje eno notranjo zahtevo POST na /api/zagon z enkratnim zetonom prek globalThis.
  */
 export default definePlugin((nitroApp) => {
-  // Obogati PATH z uporabniskimi mapami za nemoteno delovanje orodij in agentov v GUI okolju
-  process.env.PATH = dopolniPath(process.env.PATH);
   // naloga 11 N2: zetona lupine iz okolja v pomnilnik, preden streznik zazene kateregakoli otroka (otroci ju ne podedujejo)
   prevzemiZetone();
+  // Obogati PATH z uporabniskimi mapami (naloga 38: na konec, za sistemskimi) za orodja in agente v GUI okolju
+  process.env.PATH = dopolniPath(process.env.PATH);
   const zeton = randomBytes(32).toString("hex");
   (globalThis as Globalno)[KLJUC] = zeton;
   void Promise.resolve()

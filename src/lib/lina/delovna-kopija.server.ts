@@ -17,7 +17,7 @@
  * Komentarji brez sumnikov.
  */
 import { existsSync } from "node:fs";
-import { copyFile, lstat, mkdir, readdir, readlink, rm, stat, symlink } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readdir, readlink, realpath, rm, stat, symlink } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
@@ -53,7 +53,28 @@ export type MoznostiDelovneKopije = {
   poveziNodeModules?: boolean;
   dom?: string;
   izvedi?: IzvajalecUkazov;
+  /** Naloga 38: meje orodij lastnika (mejeOrodijOrkestratorja); brez njih se kopija ne ustvari. */
+  meje?: { dovoljene: string[]; prepovedane: string[]; podatki?: string };
 };
+
+const znotraj = (koren: string, p: string) => {
+  const rel = path.relative(koren, p);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+};
+
+/**
+ * Naloga 38: izvor kopije mora biti v dovoljeni mapi lastnika (podpisan seznam), ne prepovedana mapa in je ne sme vsebovati, ne domaca
+ * mapa ali njena nadmapa, ne mapa podatkov Line (tudi zunanja koda), brez skritega dela poti. Vrne razlog zavrnitve ali null.
+ */
+export function razlogIzvoraKopije(izvor: string, dom: string, meje: { dovoljene: string[]; prepovedane: string[]; podatki?: string }): string | null {
+  if (znotraj(izvor, dom)) return "Domaca mapa ali njena nadmapa se ne kopira.";
+  if (meje.podatki && (znotraj(meje.podatki, izvor) || znotraj(izvor, meje.podatki))) return "Mapa podatkov Line (tudi zunanja koda) se ne kopira.";
+  const koren = meje.dovoljene.find((k) => znotraj(k, izvor));
+  if (!koren) return "Izvor ni v dovoljeni mapi lastnika (zavihek Racunalnik, dovoljene mape).";
+  if (path.relative(koren, izvor).split(/[\\/]+/).some((d) => d.startsWith("."))) return "Skrite mape (ime s piko) se ne kopirajo.";
+  if (meje.prepovedane.some((x) => znotraj(x, izvor) || znotraj(izvor, x))) return "Izvor je prepovedana mapa ali jo vsebuje.";
+  return null;
+}
 
 export type IzidDelovneKopije =
   | {
@@ -155,12 +176,19 @@ export async function ustvariDelovnoKopijo(moznosti: MoznostiDelovneKopije): Pro
   } catch {
     return { ok: false, napaka: `Dostop do izvorne mape ni mogoc: »${izvor}«.` };
   }
+  izvor = (await realpath(izvor).catch(() => null)) ?? izvor;
+  const domK = (await realpath(home).catch(() => null)) ?? home;
+  // naloga 38: meje poda klicatelj (mejeOrodijOrkestratorja); brez njih ni kopije (fail-closed)
+  if (!moznosti.meje) return { ok: false, napaka: "Meje dovoljenih map niso podane: kopije ne ustvarim." };
+  const zavrnitev = razlogIzvoraKopije(izvor, domK, moznosti.meje);
+  if (zavrnitev) return { ok: false, napaka: zavrnitev };
 
   // 2. Doloci ime delovne kopije
   const imeIzvora = path.basename(izvor);
   const zig = casovniZig();
   const predlaganoIme = moznosti.imeKopije?.trim() || `${imeIzvora}-delo-${zig}`;
   const varnoIme = predlaganoIme.replace(/[^a-zA-Z0-9._-]/g, "-");
+  if (varnoIme.startsWith(".")) return { ok: false, napaka: "Ime delovne kopije se ne sme zaceti s piko." };
 
   // 3. Doloci ciljno mapo delovne kopije
   let cilj: string;
@@ -178,6 +206,8 @@ export async function ustvariDelovnoKopijo(moznosti: MoznostiDelovneKopije): Pro
   if (existsSync(cilj)) {
     return { ok: false, napaka: `Ciljna mapa delovne kopije ze obstaja: »${cilj}«.` };
   }
+  const ciljK = path.join((await realpath(path.dirname(cilj)).catch(() => null)) ?? path.dirname(cilj), path.basename(cilj));
+  if (znotraj(izvor, ciljK)) return { ok: false, napaka: "Ciljna mapa je znotraj izvora (kopija bi kopirala samo sebe)." };
 
   const nacin = moznosti.nacin ?? "samodejno";
   const jeGit = nacin !== "kopija" && (await jeGitRepozitorij(izvor, izvedi));
@@ -281,13 +311,21 @@ export async function ustvariDelovnoKopijo(moznosti: MoznostiDelovneKopije): Pro
  */
 export async function odstraniDelovnoKopijo(
   delovnaPot: string,
-  options: { izvornaPot?: string; force?: boolean; izvedi?: IzvajalecUkazov } = {},
+  options: { izvornaPot?: string; force?: boolean; izvedi?: IzvajalecUkazov; dom?: string } = {},
 ): Promise<{ ok: boolean; sporocilo: string }> {
   const izvedi = options.izvedi ?? privzetiIzvajalec;
+  // naloga 38: brise se SAMO kopija, ki jo je ustvarila Lina: neposredna podmapa scratch z »-delo-« v imenu, ne povezava (prej katera koli pot, prazna = cwd)
+  if (typeof delovnaPot !== "string" || !path.isAbsolute(delovnaPot) || delovnaPot.split(/[\\/]+/).includes("..")) {
+    return { ok: false, sporocilo: "Pot delovne kopije mora biti absolutna in brez .." };
+  }
   const cilj = path.resolve(delovnaPot);
-
-  if (!existsSync(cilj)) {
-    return { ok: true, sporocilo: `Delovna mapa ${cilj} ne obstaja (ze odstranjena).` };
+  const st = await lstat(cilj).catch(() => null);
+  if (!st) return { ok: true, sporocilo: `Delovna mapa ${cilj} ne obstaja (ze odstranjena).` };
+  const baza = path.join(options.dom ?? os.homedir(), ".gemini/antigravity/scratch");
+  const bazaK = (await realpath(baza).catch(() => null)) ?? baza;
+  const nadK = (await realpath(path.dirname(cilj)).catch(() => null)) ?? path.dirname(cilj);
+  if (st.isSymbolicLink() || !st.isDirectory() || nadK !== bazaK || !path.basename(cilj).includes("-delo-")) {
+    return { ok: false, sporocilo: "Odstranim lahko samo delovno kopijo, ki jo je ustvarila Lina (mapa *-delo-* neposredno v scratch)." };
   }
 
   // Preveri ali je git worktree
@@ -295,8 +333,11 @@ export async function odstraniDelovnoKopijo(
 
   if (jeWorktree) {
     try {
-      const koren = options.izvornaPot ?? cilj;
-      await izvedi("git", ["worktree", "remove", "--force", cilj], { cwd: koren });
+      // naloga 38: neshranjene spremembe v kopiji se ne izgubijo brez izrecnega force
+      const stanje = await izvedi("git", ["status", "--porcelain"], { cwd: cilj }).catch(() => null);
+      if (!stanje) return { ok: false, sporocilo: `Stanja kopije ${cilj} ni bilo mogoce prebrati (git status): ne brisem.` };
+      if (stanje.stdout.trim() && !options.force) return { ok: false, sporocilo: `Kopija ${cilj} ima neshranjene spremembe: ne brisem.` };
+      await izvedi("git", ["worktree", "remove", "--force", cilj], { cwd: cilj });
       return { ok: true, sporocilo: `Git delovno drevo ${cilj} je bilo uspesno odstranjeno.` };
     } catch {
       // ce git worktree remove vrze napako, poskusi standardno brisanje

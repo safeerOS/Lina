@@ -30,6 +30,29 @@ PRIVZETA_VRATA = 7447
 NAJVEC_VELIKOST_TELESA = 10 * 1024 * 1024  # 10 MB
 ROK_UKAZA_S = 120  # Privzeti rok za terminalske ukaze
 
+# Naloga 38: ukazi lupine, pisanje datotek in ADB, ki spremeni napravo, so PRIVZETO IZKLOPLJENI (ni produkcijskega klicatelja,
+# nepovratna dejanja zahtevajo lastnikov »da«, ki ga ta streznik ne vidi). Vklop samo z izrecnim --dovoli-izvajanje.
+# ADB tudi z vklopom samo bralni podukazi (pravilo lastnika: naprave samo bralno, reboot/install/uninstall le z »da«).
+ADB_BRALNI = {"devices", "get-state", "get-serialno", "version"}
+ADB_SHELL_BRALNI = {"getprop", "dumpsys", "pidof", "pm"}
+ADB_PM_BRALNI = {"list", "path"}
+
+
+def adb_dovoljen(argumenti: list[str]) -> bool:
+    """Samo bralni ADB: devices/get-state, shell getprop/dumpsys/pidof, shell pm list|path."""
+    if not argumenti:
+        return False
+    if argumenti[0] in ADB_BRALNI:
+        return len(argumenti) <= 2
+    if argumenti[0] == "shell" and len(argumenti) >= 2 and argumenti[1] in ADB_SHELL_BRALNI:
+        if any(any(z in a for z in ";|&`$<>\n") for a in argumenti[1:]):
+            return False
+        if argumenti[1] == "pm":
+            return len(argumenti) >= 3 and argumenti[2] in ADB_PM_BRALNI
+        return True
+    return False
+
+
 # Prepovedani destruktivni vzorci
 PREPOVEDANI_UKAZI = [
     "rm -rf /",
@@ -87,6 +110,7 @@ def preberi_ali_ustvari_zeton(podana_pot: str | None = None) -> str:
 
 class KernelHandler(BaseHTTPRequestHandler):
     strežnik_žeton: str = ""
+    dovoli_izvajanje: bool = False
     adb_pot: str = "/usr/bin/adb"
 
     def log_message(self, format: str, *args: Any) -> None:
@@ -152,6 +176,9 @@ class KernelHandler(BaseHTTPRequestHandler):
         }
 
         obdelovalec = poti.get(self.path)
+        if obdelovalec and not self.dovoli_izvajanje and self.path in ("/api/terminal", "/api/izvedi", "/api/datoteke/zapisi"):
+            self._poslji_json(HTTPStatus.FORBIDDEN, {"uspeh": False, "napaka": "Izvajanje ukazov in pisanje je izklopljeno (zagon brez --dovoli-izvajanje)."})
+            return
         if obdelovalec:
             obdelovalec()
         else:
@@ -373,10 +400,11 @@ class KernelHandler(BaseHTTPRequestHandler):
         if naprava:
             adb_cmd.extend(["-s", str(naprava)])
 
-        if isinstance(ukaz, list):
-            adb_cmd.extend(ukaz)
-        else:
-            adb_cmd.extend(ukaz.split())
+        argumenti = [str(x) for x in ukaz] if isinstance(ukaz, list) else ukaz.split()
+        if not adb_dovoljen(argumenti):
+            self._poslji_json(HTTPStatus.FORBIDDEN, {"uspeh": False, "napaka": "Dovoljeni so samo bralni ADB ukazi (devices, getprop, dumpsys, pm list)."})
+            return
+        adb_cmd.extend(argumenti)
 
         zacetek = time.time()
         try:
@@ -396,16 +424,21 @@ class KernelHandler(BaseHTTPRequestHandler):
             self._poslji_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"uspeh": False, "napaka": f"Napaka pri ADB: {e}"})
 
 
-def zazeni_streznik(gostitelj: str = PRIVZETI_HOST, vrata: int = PRIVZETA_VRATA, zeton: str | None = None) -> None:
+def zazeni_streznik(gostitelj: str = PRIVZETI_HOST, vrata: int = PRIVZETA_VRATA, zeton: str | None = None, dovoli_izvajanje: bool = False) -> None:
+    if gostitelj not in ("127.0.0.1", "::1", "localhost"):
+        raise SystemExit("Lina-Kernel posluša samo na 127.0.0.1.")
     veljaven_zeton = zeton or preberi_ali_ustvari_zeton()
+    if len(veljaven_zeton) < 16:
+        raise SystemExit("Žeton je prekratek (najmanj 16 znakov).")
     KernelHandler.strežnik_žeton = veljaven_zeton
+    KernelHandler.dovoli_izvajanje = dovoli_izvajanje
 
     stars = os.getppid()
     _ob_smrti_starsa(stars)
 
     streznik = ThreadingHTTPServer((gostitelj, vrata), KernelHandler)
     sys.stdout.write(f"Lina-Kernel v{RAZLICICA} posluša na http://{gostitelj}:{vrata}\n")
-    sys.stdout.write(f"Žeton: {veljaven_zeton}\n")
+    # naloga 38: zeton se ne izpise (stdout gre v dnevnik systemd)
     sys.stdout.flush()
 
     try:
@@ -432,12 +465,13 @@ def main() -> int:
     parser.add_argument("--vrata", "--port", type=int, default=PRIVZETA_VRATA, help=f"Vrata (privzeto {PRIVZETA_VRATA})")
     parser.add_argument("--zeton", "--token", default=None, help="Avtentikacijski žeton (če ni podan, se prebere ali ustvari)")
     parser.add_argument("--preveri", action="store_true", help="Izvedi hitro samotestiranje in končaj")
+    parser.add_argument("--dovoli-izvajanje", action="store_true", help="Vklopi ukaze lupine in pisanje datotek (privzeto izklopljeno)")
     args = parser.parse_args()
 
     if args.preveri:
         return samotestiranje()
 
-    zazeni_streznik(gostitelj=args.gostitelj, vrata=args.vrata, zeton=args.zeton)
+    zazeni_streznik(gostitelj=args.gostitelj, vrata=args.vrata, zeton=args.zeton or os.environ.get("LINA_KERNEL_TOKEN"), dovoli_izvajanje=args.dovoli_izvajanje)
     return 0
 
 

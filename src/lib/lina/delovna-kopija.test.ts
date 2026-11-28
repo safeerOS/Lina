@@ -44,6 +44,8 @@ test("ustvariDelovnoKopijo: simulacija preko laznega izvajalca", async () => {
       imeKopije: "moj-projekt-delo-1",
       ciljnaMapa: path.join(tmpDir, "moj-projekt-delo-1"),
       izvedi: lazniIzvajalec,
+      // naloga 38: izvor mora biti v dovoljeni mapi lastnika (brez tega bi preizkus bral pravi seznam map lastnika)
+      meje: { dovoljene: [tmpDir], prepovedane: [] },
     });
 
     assert.equal(rez.ok, true);
@@ -71,6 +73,7 @@ test("ustvariDelovnoKopijo: varna navadna kopija za ne-git mapo", async () => {
       izvornaPot: vir,
       ciljnaMapa: cilj,
       nacin: "kopija",
+      meje: { dovoljene: [tmpDir], prepovedane: [] },
     });
 
     assert.equal(rez.ok, true);

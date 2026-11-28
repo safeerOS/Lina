@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import { describe, it, before, after } from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -54,29 +54,25 @@ describe("Lina-Kernel modul in lokalni API", () => {
     assert.ok(typeof stanje.adb.namescen === "boolean");
   });
 
-  it("izvediKernelUkaz: varno izvede ukaz in vrne stdout ter kodo 0", async () => {
+  // naloga 38: ukazi lupine in pisanje so privzeto izklopljeni (zagon brez --dovoli-izvajanje); prejsnji preizkus je strezniku poslal
+  // »rm -rf / --no-preserve-root« in se zanasal na seznam podnizov - odstranjen, ker bi ob regresiji izbrisal disk
+  it("izvediKernelUkaz: lupina je privzeto zavrnjena", async () => {
     const izid = await izvediKernelUkaz("echo 'Pozdravljena Lina'", testDir, 10, {}, testVrata, testDir);
-    assert.equal(izid.uspeh, true);
-    assert.equal(izid.koda, 0);
-    assert.ok(izid.stdout.includes("Pozdravljena Lina"));
-    assert.ok(izid.trajanje_ms >= 0);
-  });
-
-  it("izvediKernelUkaz: zavrne prepovedane destruktivne ukaze", async () => {
-    const izid = await izvediKernelUkaz("rm -rf / --no-preserve-root", testDir, 5, {}, testVrata, testDir);
     assert.equal(izid.uspeh, false);
-    assert.ok(izid.stderr.includes("prepovedan"));
+    assert.ok(!izid.stdout.includes("Pozdravljena Lina"));
   });
 
-  it("datoteke: atomarno zapiše in prebere datoteko", async () => {
+  it("datoteke: pisanje je privzeto zavrnjeno, branje obstojece datoteke deluje", async () => {
     const testDatoteka = path.join(testDir, "podmapa", "test.txt");
-    const testVsebina = "Vsebina za test Lina Kernel " + Date.now();
+    const zapis = await kernelZapisiDatoteko(testDatoteka, "x", true, testVrata, testDir);
+    assert.equal(zapis.uspeh, false);
+    assert.equal(existsSync(testDatoteka), false);
 
-    const zapis = await kernelZapisiDatoteko(testDatoteka, testVsebina, true, testVrata, testDir);
-    assert.equal(zapis.uspeh, true);
-
-    const branje = await kernelPreberiDatoteko(testDatoteka, 100000, testVrata, testDir);
+    const obstojeca = path.join(testDir, "obstojeca.txt");
+    const vsebina = "Vsebina za test Lina Kernel " + Date.now();
+    writeFileSync(obstojeca, vsebina);
+    const branje = await kernelPreberiDatoteko(obstojeca, 100000, testVrata, testDir);
     assert.equal(branje.uspeh, true);
-    assert.equal(branje.vsebina, testVsebina);
+    assert.equal(branje.vsebina, vsebina);
   });
 });

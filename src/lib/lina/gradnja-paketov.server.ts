@@ -146,7 +146,8 @@ export async function zgradiDebPaket(moznosti: MoznostiDebGradnje): Promise<Izid
       }
     }
 
-    if (moznosti.vkljuciKernel !== false) {
+    // naloga 38: Lina-Kernel samo na izrecno zahtevo (privzeto ni v paketu)
+    if (moznosti.vkljuciKernel === true) {
       const kernelSrc = path.join(koren, "scripts/lina-kernel.py");
       const kernelDst = path.join(tmpRoot, "opt/Lina/resources/lina/lina-kernel.py");
       const kStat = await stat(kernelSrc).catch(() => null);

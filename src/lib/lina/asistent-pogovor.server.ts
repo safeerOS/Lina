@@ -341,6 +341,14 @@ export async function obdelajClaudeCode(root: string, odgovor: string, dovoliPre
   return `${brezTrditev}\n\n${izid}`.trim();
 }
 
+/** Naloga 38: potrditev je CELO sporocilo (»da«, »ok.«), ne zacetek stavka (»lahko mi poves ...«, »ok, ampak ne« nista potrditev). */
+export function potrditevVPogovoru(besedilo: string): "da" | "ne" | null {
+  const c = besedilo.trim().toLowerCase();
+  if (/^(?:da|ja|potrdi|potrjujem|izvedi|začni|zacni|nadaljuj|v redu|ok|okej|yes|lahko|kar daj)[\s.!]*$/i.test(c)) return "da";
+  if (/^(?:ne|nikar|prekliči|preklici|odpovej|preklicujem|no)[\s.!]*$/i.test(c)) return "ne";
+  return null;
+}
+
 /**
  * Neposredna potrditev ali preklic cakajoce naloge lastnika z »da« ali »ne« v pogovoru
  * (lastnik 28. 11. 2026: »da lahko potrditev vsega izvedem kar direktno v pogovoru kot s tabo«).
@@ -351,16 +359,21 @@ export async function obdelajPotrditevNaloge(
   novo: string,
   zdaj = new Date(),
 ): Promise<string | null> {
-  const ciscen = novo.trim().toLowerCase();
-  const jeDa = /^(?:da|ja|potrdi|potrjujem|izvedi|začni|zacni|nadaljuj|v redu|ok|yes|lahko|kar daj)\b/i.test(ciscen);
-  const jeNe = /^(?:ne|nikar|prekliči|preklici|odpovej|preklicujem|no)\b/i.test(ciscen);
+  const odlocitev = potrditevVPogovoru(novo);
+  const jeDa = odlocitev === "da";
+  const jeNe = odlocitev === "ne";
 
   if (!jeDa && !jeNe) return null;
 
   try {
     const s = await stanjeClaudeNalog(token, root, {}, zdaj);
-    const cakajoca = [...s.naloge].reverse().find((n) => n.stanje === "caka");
+    const vseCakajoce = s.naloge.filter((n) => n.stanje === "caka");
+    const cakajoca = vseCakajoce.at(-1);
     if (!cakajoca) return null;
+    // naloga 38: ob vec cakajocih predlogih »da« ni enoznacen - lastnik potrdi v zavihku Racunalnik, kjer vidi vsakega posebej
+    if (vseCakajoce.length > 1) {
+      return `Čaka ${vseCakajoce.length} predlogov nalog, zato »${novo.trim()}« ni enoznačen. Potrdite ali prekličite jih posamično v zavihku Računalnik.`;
+    }
 
     if (jeDa) {
       const komu = cakajoca.agent ?? "Claude Code";
@@ -390,6 +403,7 @@ export async function obdelajPotrditevNaloge(
 export async function obdelajNeposrednoDelovnoKopijo(
   novo: string,
   dom?: string,
+  dir?: string,
 ): Promise<string | null> {
   const ciscen = novo.trim().toLowerCase();
   const jeKopija = /delovn[aeiou]\s+kopij/i.test(ciscen);
@@ -407,9 +421,11 @@ export async function obdelajNeposrednoDelovnoKopijo(
     return `Za kateri program ali aplikacijo želite ustvariti delovno kopijo? (npr. računalniški program 'lina-racunalnik-0214' ali telefon 'lina-android-0214')`;
   }
 
+  const { mejeOrodijOrkestratorja } = await import("./claude-naloge.server.ts");
   const izid = await ustvariDelovnoKopijo({
     izvornaPot: najdenaMapa,
     dom,
+    meje: await mejeOrodijOrkestratorja(dir),
   });
 
   if (!izid.ok) {
@@ -584,7 +600,7 @@ export async function asistentPogovor(
   const potrditevNaloge = await obdelajPotrditevNaloge(root, token, novo, zdaj);
   if (potrditevNaloge !== null) return zakljuci(potrditevNaloge);
   // Samostojno ustvarjanje delovne kopije programa/aplikacije na neposredno zahtevo lastnika
-  const delovnaKopija = await obdelajNeposrednoDelovnoKopijo(novo);
+  const delovnaKopija = await obdelajNeposrednoDelovnoKopijo(novo, undefined, root);
   if (delovnaKopija !== null) return zakljuci(delovnaKopija);
   // Samodejna prepoznava in odgovor o poti do izvorne kode programov Line ali drugih programov lastnika (lastnik 28. 11. 2026)
   if (vprasanjeOPotiKode(novo)) {
@@ -691,7 +707,8 @@ export async function asistentPogovor(
     }
   }
   if (!rezultat.ok && jezik === "sl") {
-    const slovenski = await activeBrain(root);
+    // naloga 38: lasten streznik (custom) je lastnikova izbira zasebnosti - pogovor ne gre k drugemu (oblacnemu) ponudniku
+    const slovenski = brain.provider === "custom" ? null : await activeBrain(root);
     if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model)) {
       const poskusSlovenski = await callProvider({
         ...slovenski,
@@ -724,9 +741,9 @@ export async function asistentPogovor(
   }
   let cisto = hideSecret(rezultat.text, brain.key).replace(/^Lina:\s*/i, "").trim();
   if (/^mcp_[a-z0-9_]+\s*\([^)]*\)\s*$/i.test(cisto)) {
-    cisto = "Povezava z modeli deluje. Kako vam lahko pomagam?";
+    cisto = "Model je namesto odgovora vrnil klic orodja. Poskusite znova ali izberite drug model v Nastavitve → Računalnik in ključi.";
   }
-  if (jezik === "sl" && jeAngleskiOdgovor(cisto)) {
+  if (jezik === "sl" && brain.provider !== "custom" && jeAngleskiOdgovor(cisto)) {
     const slovenskiOdgovor = await pomagajZSlovenskimModelom(root, cisto, novo);
     if (slovenskiOdgovor) {
       cisto = slovenskiOdgovor;
@@ -810,7 +827,8 @@ async function pogovorSPriponkami(
     }
   }
   if (!rezultat.ok && jezik === "sl") {
-    const slovenski = await activeBrain(root);
+    // naloga 38: lasten streznik (custom) je lastnikova izbira zasebnosti - pogovor ne gre k drugemu (oblacnemu) ponudniku
+    const slovenski = brain.provider === "custom" ? null : await activeBrain(root);
     if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model)) {
       const poskusSlovenski = await callProvider({
         ...slovenski,
@@ -843,7 +861,7 @@ async function pogovorSPriponkami(
     return { ok: false, sporocilo, zgodovina };
   }
   let cistoPriponke = hideSecret(rezultat.text, brain.key).replace(/^Lina:\s*/i, "").trim();
-  if (jezik === "sl" && jeAngleskiOdgovor(cistoPriponke)) {
+  if (jezik === "sl" && brain.provider !== "custom" && jeAngleskiOdgovor(cistoPriponke)) {
     const slovenskiOdgovor = await pomagajZSlovenskimModelom(root, cistoPriponke, zahteva);
     if (slovenskiOdgovor) {
       cistoPriponke = slovenskiOdgovor;

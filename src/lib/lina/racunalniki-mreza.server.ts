@@ -46,6 +46,11 @@ export async function dodajAliPosodobiRacunalnik(
   r: Omit<SeznanjenRacunalnik, "zadnjaSinhronizacija" | "zadnjaObremenitev">,
   dir?: string
 ): Promise<SeznanjenRacunalnik[]> {
+  // naloga 38: naslov gre v URL https://<naslov>:<vrata>/ - samo ime gostitelja ali IP (brez /, @, ?, #, presledkov), releId samo znaki id
+  if (r.naslov !== undefined && r.naslov !== "" && !/^(?:[A-Za-z0-9-]{1,63}\.)*[A-Za-z0-9-]{1,63}$|^\[[0-9A-Fa-f:.]+\]$/.test(r.naslov)) {
+    throw new Error("Neveljaven naslov racunalnika (dovoljeno: ime gostitelja ali IP).");
+  }
+  if (r.releId !== undefined && r.releId !== "" && !/^[A-Za-z0-9_-]{4,128}$/.test(r.releId)) throw new Error("Neveljaven id releja.");
   const obstojeci = await preberiSeznanjeneRacunalnike(dir);
   const index = obstojeci.findIndex((x) => x.id === r.id || (r.odtis && x.odtis === r.odtis));
   const posodobljen: SeznanjenRacunalnik = {
@@ -189,9 +194,9 @@ export async function uskladiKljuceZDrugimiRacunalniki(
       if (odv.izmenjava) {
         ok = await odv.izmenjava(r);
       } else {
-        const url = r.naslov ? `https://${r.naslov}:${r.vrata || 8446}/api/asistent/v1/kljuci` : `https://link.safeer.si/rele/${r.releId}/api/asistent/v1/kljuci`;
-        const res = await fetch(url, { method: "GET" }).catch(() => null);
-        ok = !!res;
+        // naloga 38: prava izmenjava kljucev (podpisana, z odtisom) tu ni izvedena - odgovor streznika (tudi 404) NI uskladitev;
+        // brez izmenjave ne trdimo uspeha (prej ok = !!res in zadnjaSinhronizacija = zdaj)
+        ok = false;
       }
 
       if (ok) {

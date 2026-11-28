@@ -176,22 +176,14 @@ export function preveriMapo(v: unknown, meje: MejeMape): { mapa: string } | { ra
   if (!path.isAbsolute(surova)) return { razlog: "mapa" };
   if (surova.split(/[\\/]+/).includes("..")) return { razlog: "mapa" };
   const mapa = path.resolve(surova);
+  // naloga 38: kot v osnovi (koren = dom ali dovoljena mapa, sama korenska mapa ni dovoljena, skrit del se preveri od korena);
+  // edina izjema je projekt v delovnem okolju Antigravity (podmapa ~/.gemini/antigravity/scratch), kjer se skrit del preveri od scratch
   const domKoren = path.resolve(meje.dom);
   const scratchBaza = path.join(domKoren, ".gemini", "antigravity", "scratch");
-  const jeScratch = mapa === scratchBaza || znotraj(scratchBaza, mapa);
-
-  const korenine = [
-    ...(jeScratch ? [scratchBaza] : []),
-    ...(meje.dovoljene ?? []),
-    domKoren,
-  ].filter((k) => typeof k === "string" && path.isAbsolute(k)).map((k) => path.resolve(k));
-
-  korenine.sort((a, b) => b.length - a.length);
-
-  const koren = korenine.find((k) => k === mapa || znotraj(k, mapa));
+  const korenine = [meje.dom, ...(meje.dovoljene ?? [])].filter((k) => typeof k === "string" && path.isAbsolute(k)).map((k) => path.resolve(k));
+  const koren = znotraj(scratchBaza, mapa) ? scratchBaza : korenine.find((k) => znotraj(k, mapa));
   if (!koren) return { razlog: "mapa-zunaj" };
-  const rel = path.relative(koren, mapa);
-  if (rel && rel.split(/[\\/]+/).some((del) => del.startsWith("."))) return { razlog: "mapa-skrita" };
+  if (path.relative(koren, mapa).split(/[\\/]+/).some((del) => del.startsWith("."))) return { razlog: "mapa-skrita" };
   const podatki = path.resolve(meje.podatki);
   if (mapa === podatki || znotraj(podatki, mapa) || znotraj(mapa, podatki)) return { razlog: "mapa-podatki" };
   return { mapa };

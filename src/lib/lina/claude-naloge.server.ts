@@ -196,13 +196,14 @@ export function dopolniPath(pathNiz?: string, dom: string = homedir()): string {
     "/sbin",
   ];
   const zbrane: string[] = [];
-  for (const p of prednostne) {
+  // naloga 38: sistemske mape NAJPREJ, uporabniske (pisljive za vsak proces uporabnika) na konec - bwrap, git, adb se ne zamenjajo
+  for (const p of [...prednostne.filter((x) => x.startsWith("/usr/")), ...sistemske]) {
     if (!zbrane.includes(p)) zbrane.push(p);
   }
   for (const p of obstojece) {
-    if (!zbrane.includes(p) && !sistemske.includes(p)) zbrane.push(p);
+    if (!zbrane.includes(p)) zbrane.push(p);
   }
-  for (const p of sistemske) {
+  for (const p of prednostne) {
     if (!zbrane.includes(p)) zbrane.push(p);
   }
   return zbrane.join(path.delimiter);
@@ -538,7 +539,11 @@ export async function mejeOrodijOrkestratorja(dir?: string, o: Odvisnosti = {}):
   for (const d of s.mape) {
     const k = await kanonicna(d);
     // koren s skritim delom poti (npr. ~/.ssh) nikoli ni dovoljen, razen uradnega scratch delovnega okolja
-    if (k && !razlogDovoljeneMape(k, dom, podatki) && (!k.split(/[\\/]+/).some((x) => x.startsWith(".")) || k.includes(".gemini/antigravity/scratch"))) dovoljene.push(k);
+    // naloga 38: izjema velja samo za ~/.gemini/antigravity/scratch in njene podmape brez nadaljnjega skritega dela (prej podniz kjer koli v poti)
+    const scratch = path.join(dom, ".gemini", "antigravity", "scratch");
+    const relS = k ? path.relative(scratch, k) : "..";
+    const vScratch = relS === "" || (!relS.startsWith("..") && !path.isAbsolute(relS) && !relS.split(/[\\/]+/).some((x) => x.startsWith(".")));
+    if (k && !razlogDovoljeneMape(k, dom, podatki) && (!k.split(/[\\/]+/).some((x) => x.startsWith(".")) || vScratch)) dovoljene.push(k);
   }
   const prepovedane = [...(s.prepovedane ?? [])];
   for (const p of s.prepovedane ?? []) {
