@@ -115,17 +115,17 @@ class DialerActivity : Activity() {
     private lateinit var nastavitveMeni: si.safeer.lina.asistent.NastavitveMeni
     private lateinit var domov: si.safeer.lina.asistent.DomovPogled
     private val linaKlici by lazy {
-        si.safeer.lina.asistent.LinaKlicPogled(this) { prikaz, poziv ->
+        si.safeer.lina.asistent.LinaKlicPogled(this, povzetek = { prikaz, poziv ->
             // Povzetek vseh sporocil klicatelja pripravi Lina v Pogovoru; brez mozganov LinaKlicPogled pokaze lokalni povzetek.
             if (!::samostojniPogled.isInitialized || !samostojniPogled.imaMozgane()) false
             else {
                 showTab(Zavihek.LINA)
                 samostojniPogled.posljiPoziv(prikaz, poziv)
             }
-        }
+        }, obSpremembi = { osveziZnackoKlicev(prisilno = true) })
     }
     private val povzetekKlicev by lazy {
-        si.safeer.lina.asistent.PovzetekKlicevPogled(this) { prikaz, poziv, dodatek ->
+        si.safeer.lina.asistent.PovzetekKlicevPogled(this, povzemi = { prikaz, poziv, dodatek ->
             // Povzetek vseh klicev pripravi Lina v Pogovoru; brez mozganov PovzetekKlicevPogled pokaze lokalni povzetek.
             if (!::samostojniPogled.isInitialized || !samostojniPogled.imaMozgane()) false
             else {
@@ -133,7 +133,7 @@ class DialerActivity : Activity() {
                 if (poslano) showTab(Zavihek.LINA)
                 poslano
             }
-        }
+        }, obSpremembi = { osveziZnackoKlicev(prisilno = true) })
     }
     private lateinit var tabPhone: View
     private lateinit var tabLina: View
@@ -220,22 +220,16 @@ class DialerActivity : Activity() {
     private var znackaCas = 0L
     private var znackaZavihek: Zavihek? = null
 
-    private fun osveziZnackoKlicev() {
+    private fun osveziZnackoKlicev(prisilno: Boolean = false) {
         val gumb = findViewById<Button>(R.id.navCalls) ?: return
-        // Dnevnik klicev ne beremo ob vsakem tiku (1,5 s): najvec na 10 s, takoj ob menjavi zavihka.
         val zdaj = System.currentTimeMillis()
-        if (zavihekZdaj == znackaZavihek && zdaj - znackaCas < 10_000) return
+        if (!prisilno && zavihekZdaj == znackaZavihek && zdaj - znackaCas < 10_000) return
         znackaCas = zdaj
         znackaZavihek = zavihekZdaj
-        val prefs = getSharedPreferences("lina_ui", MODE_PRIVATE)
-        if (zavihekZdaj == Zavihek.KLICI) prefs.edit().putLong("klici_videno", System.currentTimeMillis()).apply()
-        // Prvi zagon: dosedanji klici niso »novi« (cas ogleda se zapise samo, ce ga se ni).
-        if (!prefs.contains("klici_videno")) prefs.edit().putLong("klici_videno", zdaj).apply()
-        val videno = prefs.getLong("klici_videno", zdaj)
-        val novi = runCatching {
+        val zapisi = runCatching {
             si.safeer.lina.asistent.DnevnikKlicevSkupni.dobi(this).seznamPoDatumu(nujniNaVrhu = false)
-                .count { !it.id.startsWith("sys-") && it.stevilka != "Sistem" && it.casZacetka > videno }
-        }.getOrDefault(0)
+        }.getOrDefault(emptyList())
+        val novi = si.safeer.lina.asistent.PreverjeniKliciTelefon.steviloNepreverjenih(this, zapisi)
         val osnova = getString(R.string.tab_calls)
         val napis = if (novi > 0) "$osnova ${if (novi > 9) "9+" else novi}" else osnova
         if (gumb.text.toString() != napis) gumb.text = napis

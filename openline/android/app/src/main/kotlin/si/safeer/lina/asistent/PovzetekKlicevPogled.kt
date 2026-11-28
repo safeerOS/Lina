@@ -25,6 +25,7 @@ import si.safeer.lina.samostojna.skupineKlicateljev
 class PovzetekKlicevPogled(
     private val a: Activity,
     private val povzemi: (prikaz: String, poziv: String, dodatek: String) -> Boolean,
+    private val obSpremembi: (() -> Unit)? = null,
 ) {
     private val naslov: TextView = a.findViewById(R.id.summaryTitle)
     private val prazno: TextView = a.findViewById(R.id.summaryEmpty)
@@ -50,24 +51,81 @@ class PovzetekKlicevPogled(
             }
         }
         val oblika = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)
+        val dp = a.resources.displayMetrics.density
         seznam.removeAllViews()
+
+        if (klici.isNotEmpty()) {
+            val nepreverjeni = PreverjeniKliciTelefon.steviloNepreverjenih(a, klici)
+            val nadzorVrstica = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, (12 * dp).toInt())
+            }
+            val statusZnacka = TextView(a).apply {
+                setTextAppearance(R.style.Gw_Body)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                if (nepreverjeni > 0) {
+                    text = a.getString(R.string.lina_calls_unreviewed_fmt, nepreverjeni)
+                    setTextColor(a.getColor(R.color.accent))
+                } else {
+                    text = a.getString(R.string.lina_calls_all_reviewed)
+                    setTextColor(a.getColor(R.color.live))
+                }
+            }
+            nadzorVrstica.addView(statusZnacka, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+            if (nepreverjeni > 0) {
+                val gumbVsi = Button(a, null, 0, R.style.Gw_Button).apply {
+                    text = a.getString(R.string.lina_calls_mark_all_reviewed)
+                    textSize = 12f
+                    setOnClickListener {
+                        PreverjeniKliciTelefon.oznaciVsePreverjene(a, klici)
+                        osvezi()
+                        obSpremembi?.invoke()
+                    }
+                }
+                nadzorVrstica.addView(gumbVsi)
+            }
+            seznam.addView(nadzorVrstica)
+        }
+
         for (z in klici) {
             val kdo = si.safeer.lina.samostojna.imeZaPrikaz(z).let { ime -> if (ime.isBlank()) z.stevilka else "$ime (${z.stevilka.ifBlank { "?" }})" }
+            val preverjen = PreverjeniKliciTelefon.jePreverjen(a, z)
             val vrstica = LinearLayout(a).apply {
                 orientation = LinearLayout.HORIZONTAL
                 isClickable = true
                 isFocusable = true
-                minimumHeight = (48 * a.resources.displayMetrics.density).toInt()
+                minimumHeight = (48 * dp).toInt()
                 setOnClickListener { pokaziDobesedno(z, kdo) }
+                setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt())
             }
             val vsebina = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-            vsebina.addView(TextView(a).apply {
+            val glavaVrstica = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            glavaVrstica.addView(TextView(a).apply {
                 text = oblika.format(java.time.Instant.ofEpochMilli(z.casZacetka).atZone(java.time.ZoneId.systemDefault())) + " · " + kdo
                 setTextAppearance(R.style.Gw_Muted)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+            glavaVrstica.addView(TextView(a).apply {
+                textSize = 11f
+                if (preverjen) {
+                    text = a.getString(R.string.lina_calls_reviewed)
+                    setTextColor(a.getColor(R.color.muted))
+                } else {
+                    text = a.getString(R.string.lina_calls_new)
+                    setTextColor(a.getColor(R.color.accent))
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                }
+                setPadding((6 * dp).toInt(), 0, 0, 0)
             })
+            vsebina.addView(glavaVrstica)
+
             vsebina.addView(TextView(a).apply {
                 text = z.sporocilo.ifBlank {
-                    // Brez sporocila: razlog (»Spodaj je dobesedno ...«) mora imeti pod seboj res dobesedni zapis klicatelja (lastnik 23. 11. 2026, posnetek Sprejetih).
                     val osnova = z.povzetek.ifBlank { z.brezSporocilaRazlog }
                     val dobesedno = z.sporociloDobesedno.replace(Regex("\\s+"), " ").trim()
                     if (z.brezSporocilaRazlog.isNotBlank() && dobesedno.isNotBlank()) osnova + "\n»" + dobesedno + "«" else osnova
@@ -77,8 +135,21 @@ class PovzetekKlicevPogled(
                 setTextAppearance(R.style.Gw_Body)
             })
             vrstica.addView(vsebina, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+            val gumbPreveri = Button(a, null, 0, R.style.Gw_Button).apply {
+                text = if (preverjen) "✓" else a.getString(R.string.lina_calls_mark_reviewed)
+                textSize = 12f
+                setOnClickListener {
+                    PreverjeniKliciTelefon.oznaciKlic(a, z.id, !preverjen)
+                    osvezi()
+                    obSpremembi?.invoke()
+                }
+            }
+            vrstica.addView(gumbPreveri)
+
             vrstica.addView(Button(a, null, 0, R.style.Gw_Button).apply {
                 text = a.getString(R.string.local_note_delete)
+                textSize = 12f
                 setOnClickListener { potrdiBrisanje(z, kdo) }
             })
             seznam.addView(vrstica)

@@ -153,10 +153,13 @@ class LinaPogovorPogled(
         }
         izvozPrivzeto.setOnClickListener { izvoz.nastaviMapo(null); izvoziZapiske(); osveziIzvoz() }
         if (vidniZapiski(zapiski.beri()).isNotEmpty()) izvoziZapiske()
+        if (racunalnikSeznanjen()) {
+            UskladitevKljucev.zazeni(a) { glavna.post { if (!a.isFinishing) osvezi() } }
+        }
     }
 
     private fun jeVertex() = SkupniKljuci.aktivniPonudnik(a) == Ponudnik.VERTEX
-    private fun imaDostop() = imaKljucAsistentke() ||
+    private fun imaDostop() = racunalnikPovezan() || racunalnikSeznanjen() || imaKljucAsistentke() ||
         if (jeVertex()) google.prijavljen() && googleShramba.projekt() != null else SkupniKljuci.preberiKljucAktivnegaPonudnika(a) != null
     private fun imaKljucAsistentke() = SkupniKljuci.shrambaAsistentke(a).preberi() != null
 
@@ -357,13 +360,12 @@ class LinaPogovorPogled(
         val imaKljuc = imaDostop()
         val ponudnik = SkupniKljuci.aktivniPonudnik(a)
         info.text = a.getString(R.string.local_info)
-        namig.text = if (imaKljuc) a.getString(R.string.assistant_setup_hint_active_fmt, ponudnik.oznaka) else a.getString(R.string.assistant_setup_hint_missing)
         naloziZgodovino()
-        klepetBlok.visibility = if (imaKljuc) View.VISIBLE else View.GONE
-        // Prazno stanje samo pred prvim sporocilom; brez kljuca pove, kje se nastavi ponudnik (predlogov ni).
-        klepetPrazno.visibility = if (sporocila.isEmpty() || !imaKljuc) View.VISIBLE else View.GONE
-        klepetPredlogi.visibility = if (imaKljuc) View.VISIBLE else View.GONE
-        namig.visibility = if (imaKljuc) View.GONE else View.VISIBLE
+        klepetBlok.visibility = View.VISIBLE
+        // Prazno stanje samo pred prvim sporocilom.
+        klepetPrazno.visibility = if (sporocila.isEmpty()) View.VISIBLE else View.GONE
+        klepetPredlogi.visibility = View.VISIBLE
+        namig.visibility = View.GONE
         narisiSporocila()
         klepetPosli.isEnabled = !caka
         nastavitveKljuci.osvezi()
