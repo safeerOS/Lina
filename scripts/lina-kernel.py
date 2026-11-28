@@ -13,6 +13,7 @@ import ctypes
 import hmac
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -52,7 +53,8 @@ def adb_dovoljen(argumenti: list[str]) -> bool:
         if argumenti[1] == "pm":
             return len(argumenti) >= 3 and argumenti[2] in ADB_PM_BRALNI
         if argumenti[1] == "dumpsys":
-            return len(argumenti) in (3, 4) and argumenti[2] in ADB_DUMPSYS_BRALNI
+            # samo »dumpsys package <ime.paketa>« (ne »write« ali zastavice)
+            return len(argumenti) == 4 and argumenti[2] in ADB_DUMPSYS_BRALNI and bool(re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+", argumenti[3]))
         if argumenti[1] == "getprop":
             return len(argumenti) <= 3
         return True

@@ -23,7 +23,7 @@ type AktivnaNalogaOrkestratorja = {
   ustavljeno: boolean;
   casovnik?: ReturnType<typeof setInterval>;
   /** Naloga 38: vprasanje, ki je bilo poslano napravi te naloge, in zgostitev prikaza, ki jo je naprava videla. */
-  poslano?: { zahtevaId: string; zgostitev: string };
+  poslano?: { zahtevaId: string; zgostitev: string; orodje: string; predogled: string };
 };
 
 export class IzvajalecOrkestrator implements Izvajalec {
@@ -83,13 +83,15 @@ export class IzvajalecOrkestrator implements Izvajalec {
       if (stanje.cakanje && stanje.cakanje.vprasanjeId && poslanoCakanjeId !== stanje.cakanje.vprasanjeId) {
         poslanoCakanjeId = stanje.cakanje.vprasanjeId;
         const k = stanje.odprti.find((x) => x.id === stanje.cakanje!.klicId);
-        const orodje = k?.ime ?? (stanje.faza === "caka-pomocnika" ? "dodeli_pomocniku" : "orodje");
+        // naloga 38 (Q1): telefon vidi predogled in orodje SHRANJENEGA vprasanja (to se odobri), ne surovih argumentov modela
+        const shranjeno = stanjeVprasanjZaRoot(this.root).vprasanja.find((x) => x.id === stanje.cakanje!.vprasanjeId);
+        const orodje = shranjeno?.orodje ?? k?.ime ?? (stanje.faza === "caka-pomocnika" ? "dodeli_pomocniku" : "orodje");
         const opis = stanje.cakanje.vprasanje ?? (stanje.faza === "caka-pomocnika"
           ? `Lina predlaga pomočnika ${stanje.cakanje.pomocnik ?? "agent"} za obsežnejše delo.`
           : `Potrditev za izvedbo orodja ${orodje}`);
-        const predogled = JSON.stringify(k?.argumenti ?? (stanje.cakanje.pomocnik ? { pomocnik: stanje.cakanje.pomocnik } : {})).slice(0, 1000);
+        const predogled = shranjeno?.predogled ?? JSON.stringify(k?.argumenti ?? (stanje.cakanje.pomocnik ? { pomocnik: stanje.cakanje.pomocnik } : {})).slice(0, 1000);
         const zg = zgostitevPrikaza(orodje, predogled, opis);
-        zapis.poslano = { zahtevaId: stanje.cakanje.vprasanjeId, zgostitev: zg };
+        zapis.poslano = { zahtevaId: stanje.cakanje.vprasanjeId, zgostitev: zg, orodje, predogled };
         naDogodek({
           vrsta: "odobritev",
           zahtevaId: stanje.cakanje.vprasanjeId,
@@ -139,6 +141,8 @@ export class IzvajalecOrkestrator implements Izvajalec {
     const stanje = stanjeVprasanjZaRoot(this.root);
     const vprasanje = stanje.vprasanja.find((x) => x.id === zahtevaId && x.stanje === "caka");
     if (!vprasanje) throw new Error("Vprasanje ne caka vec.");
+    // Q1: odobri se samo vprasanje, katerega orodje in predogled je naprava videla (prikaz je bil iz shrambe)
+    if (dovoli && (p.orodje !== vprasanje.orodje || p.predogled !== vprasanje.predogled)) throw new Error("Prikaz se ne ujema z vprasanjem.");
     await odgovoriNaVprasanje(this.root, zahtevaId, dovoli ? "dovoli" : "zavrni", vprasanje.zgostitev, `naprava:${posiljatelj}`);
   }
 

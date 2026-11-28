@@ -300,10 +300,18 @@ test("A11/C6: naprava ne odobri tujega vprasanja in ne odobri brez zgostitve pri
     const { id } = v.zastaviVprasanjeVLini(root, "druga-naloga", "zapisi_datoteko", { pot: "/tmp/x", vsebina: "y" });
     const izv = new IzvajalecOrkestrator({ root });
     // naloga n1 telefona je poslala svoje vprasanje »lastno«; id je vprasanje DRUGE naloge, zgostitve ni
-    (izv as unknown as { aktivne: Map<string, unknown> }).aktivne.set("n1", { orkestratorId: "o1", posiljatelj: "tel", naDogodek: () => undefined, ustavljeno: false, poslano: { zahtevaId: "lastno", zgostitev: "z" } });
-    await assert.rejects(izv.odobri("n1", id, true, "tel"));
+    const aktivne = (izv as unknown as { aktivne: Map<string, unknown> }).aktivne;
+    aktivne.set("n1", { orkestratorId: "o1", posiljatelj: "tel", naDogodek: () => undefined, ustavljeno: false, poslano: { zahtevaId: "lastno", zgostitev: "z", orodje: "x", predogled: "x" } });
+    await assert.rejects(izv.odobri("n1", id, true, "tel"), /ne pripada/);
     assert.equal(v.stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.id === id)?.stanje, "caka", "tuje vprasanje odobreno");
-    v.prekliciVprasanjeVLini(root, id);
+    // lastno vprasanje: brez ali z napacno zgostitvijo prikaza zavrnjeno, z ujemajoco odobreno (pozitivna pot)
+    const shr = v.stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.id === id)!;
+    aktivne.set("n2", { orkestratorId: "o2", posiljatelj: "tel", naDogodek: () => undefined, ustavljeno: false, poslano: { zahtevaId: id, zgostitev: "prikaz-z", orodje: shr.orodje, predogled: shr.predogled } });
+    await assert.rejects(izv.odobri("n2", id, true, "tel"), /Zgostitev/);
+    await assert.rejects(izv.odobri("n2", id, true, "tel", undefined, "druga"), /Zgostitev/);
+    await assert.rejects(izv.odobri("n2", id, true, "drug-telefon", undefined, "prikaz-z"), /ne pripada/);
+    await izv.odobri("n2", id, true, "tel", undefined, "prikaz-z");
+    assert.equal(v.stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.id === id)?.stanje, "dovoljeno");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
