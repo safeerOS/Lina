@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { LinaDesk } from "@/components/lina-desk.tsx";
 import { izberiModelFn, logoutFn, obvestiloPosodobitveFn, stanjeVprasanjAgentovFn, telefonZaLinijoFn } from "@/lib/lina/functions.ts";
 import type { ObvestiloPosodobitve } from "@/lib/lina/posodobitev-samodejno.server.ts";
-import { PasPosodobitve } from "./pas-posodobitve.tsx";
 import { t } from "@/lib/lina/besedila.ts";
 import { oznakaLinije, type TelefonLinije } from "@/lib/lina/oznaka-linije.ts";
 import { IME_PONUDNIKA } from "@/lib/lina/types.ts";
@@ -295,7 +294,6 @@ export function Lina2Okvir(props: Props) {
             {aktivnaStran === "domov" && nacin === "osebna" && !(props.pravila.imeLastnika ?? "").trim() ? (
               <ImeKartica onShranjeno={() => router.invalidate()} />
             ) : null}
-            {aktivnaStran === "domov" && posodobitev?.razlicica ? <PasPosodobitve razlicica={posodobitev.razlicica} opombe={posodobitev.opombe} /> : null}
             {aktivnaStran === "domov" ? (
               <DomovPanel
                 calls={props.calls}
@@ -307,6 +305,7 @@ export function Lina2Okvir(props: Props) {
                 glas={glas}
                 onPrevzeto={prevzeto}
                 strani={meni.map((m) => m.id)}
+                posodobitev={posodobitev}
               />
             ) : null}
             {aktivnaStran === "pogovor" ? (

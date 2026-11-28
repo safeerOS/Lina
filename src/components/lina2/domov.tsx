@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { sporociloStreznika, t } from "@/lib/lina/besedila.ts";
-import { imenikIzbrisiFn, imenikSeznamFn, imenikShraniFn } from "@/lib/lina/functions.ts";
+import { imenikIzbrisiFn, imenikSeznamFn, imenikShraniFn, obvestiloPosodobitveFn, posodobiLinoFn, stanjePosodobitveFn } from "@/lib/lina/functions.ts";
+import { t2 } from "./besedila.ts";
 import { kliciZaPrikaz, normalizirajTelefon, steviloNovih, type StikImenik } from "@/lib/lina/imenik.ts";
 import { lokalniCas, uraBesedilo } from "@/lib/lina/koledar.ts";
 import { datumDanes, vLjubljani } from "@/lib/lina/ui-videz.ts";
@@ -235,7 +236,7 @@ function useIzbiraDomov() {
 }
 
 /** Zacetna stran: pozdrav, klici, ki jih je prevzela Lina (s povzetkom), dnevni pregled in imenik. */
-export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas, onPrevzeto, strani }: {
+export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas, onPrevzeto, strani, posodobitev: posodobitevProp }: {
   calls: CallSession[];
   podjetje: string;
   /** Naloga 16: skupna oznaka linije (racunalnik in telefon), oznaka-linije.ts. */
@@ -247,6 +248,7 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
   onPrevzeto?: () => void;
   /** Id-ji strani, ki so v meniju tega nacina (npr. brez Znanja v osebnem nacinu); ploscice brez strani se ne ponudijo. */
   strani?: string[];
+  posodobitev?: { razlicica: string | null; opombe: string } | null;
 }) {
   const { imenik, setImenik } = useImenik();
   const [izbira, shraniIzbiro] = useIzbiraDomov();
@@ -256,6 +258,61 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
   const [shranjujem, setShranjujem] = useState<string | null>(null);
   const [ime, setIme] = useState("");
   const [napaka, setNapaka] = useState("");
+  const [lokalnaPosodobitev, setLokalnaPosodobitev] = useState<{ razlicica: string; opombe: string } | null>(null);
+  const [stanjeZagona, setStanjeZagona] = useState<"" | "delam" | "zacela" | "napaka">("");
+
+  useEffect(() => {
+    let ziv = true;
+    const osveziPosodobitev = () => {
+      void obvestiloPosodobitveFn()
+        .then((o) => {
+          if (!ziv) return;
+          if (o.razlicica) {
+            setLokalnaPosodobitev({ razlicica: o.razlicica, opombe: o.opombe });
+            return;
+          }
+          void stanjePosodobitveFn()
+            .then((s) => {
+              if (!ziv) return;
+              if (s.naVoljo && s.novejsa && s.razpolozljiva) {
+                setLokalnaPosodobitev({ razlicica: s.razpolozljiva, opombe: "" });
+              }
+            })
+            .catch(() => undefined);
+        })
+        .catch(() => {
+          void stanjePosodobitveFn()
+            .then((s) => {
+              if (!ziv) return;
+              if (s.naVoljo && s.novejsa && s.razpolozljiva) {
+                setLokalnaPosodobitev({ razlicica: s.razpolozljiva, opombe: "" });
+              }
+            })
+            .catch(() => undefined);
+        });
+    };
+    osveziPosodobitev();
+    const c = setInterval(osveziPosodobitev, 60_000);
+    return () => {
+      ziv = false;
+      clearInterval(c);
+    };
+  }, []);
+
+  const aktivnaPosodobitev = (posodobitevProp?.razlicica ? posodobitevProp : null) ?? lokalnaPosodobitev;
+  const novaRazlicica = aktivnaPosodobitev?.razlicica ?? null;
+
+  const zazeniPosodobitev = () => {
+    if (stanjeZagona === "delam" || stanjeZagona === "zacela") return;
+    setStanjeZagona("delam");
+    posodobiLinoFn()
+      .then((izid) => {
+        setStanjeZagona(izid.ok ? "zacela" : "napaka");
+      })
+      .catch(() => {
+        setStanjeZagona("napaka");
+      });
+  };
 
   useEffect(() => {
     setZdaj(new Date());
@@ -294,11 +351,61 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
         <img className="lina-scena-lik" src="/lina/lina-domov.webp" alt="" width={802} height={1100} loading="eager" decoding="async" />
         <div className="lina-scena-sredina">
           <div className="lina-scena-glava">
-          <div className="lina-hero-oblacek">
-            {podjetje ? <p className="lina-hero-podjetje">{podjetje}</p> : null}
-            <h2>{zdaj ? pozdrav(zdaj) : t("d2Pozdravljeni")}!</h2>
-            <p>{t("d2HeroVprasanje")}</p>
-          </div>
+          {novaRazlicica ? (
+            <div
+              role="button"
+              tabIndex={0}
+              className="lina-hero-oblacek lina-hero-oblacek-posodobitev"
+              onClick={zazeniPosodobitev}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  zazeniPosodobitev();
+                }
+              }}
+              title={t2("posGovorPoziv")}
+              aria-label={t2("posGovorNaslov").replace("{r}", () => novaRazlicica)}
+            >
+              <div className="flex items-center gap-2 mb-1.5">
+                <span className="flex h-2.5 w-2.5 relative">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                </span>
+                <span className="lina-posodobitev-znacka">
+                  {stanjeZagona === "delam" ? "Posodabljanje …" : stanjeZagona === "zacela" ? "Zagnano" : stanjeZagona === "napaka" ? "Napaka" : "Nova posodobitev"}
+                </span>
+              </div>
+              <h2>
+                {stanjeZagona === "delam"
+                  ? t2("posGovorZacenjam")
+                  : stanjeZagona === "zacela"
+                  ? t2("posGovorZacela")
+                  : stanjeZagona === "napaka"
+                  ? t2("posGovorNapaka")
+                  : t2("posGovorNaslov").replace("{r}", () => novaRazlicica)}
+              </h2>
+              <p className="lina-hero-poziv">
+                {stanjeZagona === "" ? (
+                  <>
+                    <svg className="w-4 h-4 inline-block mr-1.5 text-indigo-500 animate-bounce" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 5v14M19 12l-7 7-7-7" /></svg>
+                    <span>{t2("posGovorPoziv")}</span>
+                  </>
+                ) : null}
+              </p>
+              {aktivnaPosodobitev?.opombe ? (
+                <details className="mt-2 text-xs text-slate-500 dark:text-slate-400" onClick={(e) => e.stopPropagation()}>
+                  <summary className="cursor-pointer hover:underline">{t2("posPasNovo")}</summary>
+                  <p className="mt-1 whitespace-pre-line text-left max-h-32 overflow-y-auto">{aktivnaPosodobitev.opombe}</p>
+                </details>
+              ) : null}
+            </div>
+          ) : (
+            <div className="lina-hero-oblacek">
+              {podjetje ? <p className="lina-hero-podjetje">{podjetje}</p> : null}
+              <h2>{zdaj ? pozdrav(zdaj) : t("d2Pozdravljeni")}!</h2>
+              <p>{t("d2HeroVprasanje")}</p>
+            </div>
+          )}
           <button type="button" className="lina-priljubljeno" aria-expanded={urejanje} onClick={() => setUrejanje((v) => !v)}>
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z" fill="#ffc531" /></svg>
             <span className="lina-priljubljeno-besedilo">{urejanje ? t("d2Koncano") : t("d2Priljubljeno")}</span>
