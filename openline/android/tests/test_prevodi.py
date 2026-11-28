@@ -30,6 +30,10 @@ def nalozi(jezik):
         if el.tag != "string":
             continue
         ime = el.get("name")
+        # translatable="false" (npr. app_name_short) se ne prevaja: v izvoru ga ne stejemo,
+        # v jeziku pa ostane in ga preveri() javi kot odvec.
+        if jezik == "en" and el.get("translatable") == "false":
+            continue
         assert ime not in out, f"{jezik}: podvojen kljuc {ime}"
         out[ime] = el.text or ""
         # strings.xml tega repozitorija nima notranjih oznak; ce se pojavijo, jih preberi cele
@@ -95,6 +99,8 @@ def test_preizkus_res_pade_ce_kljuc_manjka(tmp_path=None):
         zaznano += [k for k, x in v.items() if not x.strip()]
         zaznano += [k for k, x in v.items() if k in izvor and placeholderji(x) != placeholderji(izvor[k])]
     assert {"call_failed", "call", "online_at"} <= set(zaznano)
+    # neprevedljiv kljuc ni v izvoru, zato bi bil njegov prevod odvec
+    assert "app_name_short" not in izvor and "app_name" in izvor
 
 
 if __name__ == "__main__":
