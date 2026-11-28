@@ -295,7 +295,13 @@ async function preberiVseDatotekeVMapi(koren: string, podmapa = ""): Promise<Map
 /**
  * Izracuna aktualne razlike med izvirno kodo in delovno mapo.
  */
+/** Naloga 38: id seje je samo ustvariIdSeje (zk- + 16 hex); drugo ime (../, absolutna pot) bi bralo ali pisalo zunaj mape seje. */
+function preveriIdSeje(sejaId: string): void {
+  if (!/^zk-[0-9a-f]{16}$/.test(sejaId)) throw new ZunanjaKodaNapaka("Neveljaven id seje zunanje kode.");
+}
+
 export async function preglejRazlike(sejaId: string, dir?: string): Promise<RazlikeIzid> {
+  preveriIdSeje(sejaId);
   const root = resolveDataDir(dir);
   const mapaSeje = path.join(root, MAPA_ZUNANJE_KODE, sejaId);
   const izvirnaMapa = path.join(mapaSeje, "izvirnik");
@@ -317,6 +323,7 @@ export async function shraniNovZip(
   potrjenaZgostitev: string,
   moznosti: { ciljnaPot?: string; dir?: string } = {},
 ): Promise<{ ciljnaPot: string; velikost: number; sha256Diff: string }> {
+  preveriIdSeje(sejaId);
   const root = resolveDataDir(moznosti.dir);
   const mapaSeje = path.join(root, MAPA_ZUNANJE_KODE, sejaId);
 

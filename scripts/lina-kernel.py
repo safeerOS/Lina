@@ -35,6 +35,8 @@ ROK_UKAZA_S = 120  # Privzeti rok za terminalske ukaze
 # ADB tudi z vklopom samo bralni podukazi (pravilo lastnika: naprave samo bralno, reboot/install/uninstall le z »da«).
 ADB_BRALNI = {"devices", "get-state", "get-serialno", "version"}
 ADB_SHELL_BRALNI = {"getprop", "dumpsys", "pidof", "pm"}
+# dumpsys samo za branje paketa (dumpsys battery set / deviceidle force-idle spremenita napravo)
+ADB_DUMPSYS_BRALNI = {"package"}
 ADB_PM_BRALNI = {"list", "path"}
 
 
@@ -49,6 +51,10 @@ def adb_dovoljen(argumenti: list[str]) -> bool:
             return False
         if argumenti[1] == "pm":
             return len(argumenti) >= 3 and argumenti[2] in ADB_PM_BRALNI
+        if argumenti[1] == "dumpsys":
+            return len(argumenti) in (3, 4) and argumenti[2] in ADB_DUMPSYS_BRALNI
+        if argumenti[1] == "getprop":
+            return len(argumenti) <= 3
         return True
     return False
 
@@ -176,7 +182,8 @@ class KernelHandler(BaseHTTPRequestHandler):
         }
 
         obdelovalec = poti.get(self.path)
-        if obdelovalec and not self.dovoli_izvajanje and self.path in ("/api/terminal", "/api/izvedi", "/api/datoteke/zapisi"):
+        # naloga 38: brez vklopa samo /api/stanje (GET) in bralni adb; tudi branje datotek ni omejeno na dovoljene mape, zato za vklopom
+        if obdelovalec and not self.dovoli_izvajanje and self.path != "/api/adb":
             self._poslji_json(HTTPStatus.FORBIDDEN, {"uspeh": False, "napaka": "Izvajanje ukazov in pisanje je izklopljeno (zagon brez --dovoli-izvajanje)."})
             return
         if obdelovalec:
@@ -425,7 +432,7 @@ class KernelHandler(BaseHTTPRequestHandler):
 
 
 def zazeni_streznik(gostitelj: str = PRIVZETI_HOST, vrata: int = PRIVZETA_VRATA, zeton: str | None = None, dovoli_izvajanje: bool = False) -> None:
-    if gostitelj not in ("127.0.0.1", "::1", "localhost"):
+    if gostitelj not in ("127.0.0.1", "localhost"):
         raise SystemExit("Lina-Kernel posluša samo na 127.0.0.1.")
     veljaven_zeton = zeton or preberi_ali_ustvari_zeton()
     if len(veljaven_zeton) < 16:

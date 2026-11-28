@@ -1073,10 +1073,13 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       izvedi: async (a) => {
         const { poisciIzvornoKodo, odgovorOIzvorniKodi } = await import("./projektne-poti.server.ts");
         const poizvedba = typeof a.poizvedba === "string" ? a.poizvedba.trim() : undefined;
-        const najdeno = await poisciIzvornoKodo(poizvedba);
-        // naloga 38: prepovedane mape (varovani brskalnik, Scit, YouTube, Google prijava) in mape, ki jih vsebujejo, modelu niso izdane
+        // naloga 38: prepovedane mape (varovani brskalnik, Scit, YouTube, Google prijava) in mape, ki jih vsebujejo, modelu niso izdane;
+        // brez veljavnega (podpisanega) seznama map ni poti (fail-closed: nepodpisan seznam ima prazne prepovedane)
         const { mejeOrodijOrkestratorja } = await import("./claude-naloge.server.ts");
-        const { prepovedane } = await mejeOrodijOrkestratorja(root);
+        const meje = await mejeOrodijOrkestratorja(root);
+        if (!meje.dovoljene.length) return napaka(meje.razlog ?? "Ni dovoljenih map: lastnik jih doda v zavihku Racunalnik (dovoljene mape).");
+        const { prepovedane } = meje;
+        const najdeno = await poisciIzvornoKodo(poizvedba);
         const dovoli = (x: string | null | undefined) => !!x && !prepovedane.some((pr) => znotraj(pr, x) || znotraj(x, pr));
         const info = {
           ...najdeno,

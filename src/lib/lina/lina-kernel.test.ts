@@ -59,10 +59,11 @@ describe("Lina-Kernel modul in lokalni API", () => {
   it("izvediKernelUkaz: lupina je privzeto zavrnjena", async () => {
     const izid = await izvediKernelUkaz("echo 'Pozdravljena Lina'", testDir, 10, {}, testVrata, testDir);
     assert.equal(izid.uspeh, false);
+    assert.equal(izid.koda, 403);
     assert.ok(!izid.stdout.includes("Pozdravljena Lina"));
   });
 
-  it("datoteke: pisanje je privzeto zavrnjeno, branje obstojece datoteke deluje", async () => {
+  it("datoteke: pisanje in branje sta privzeto zavrnjena", async () => {
     const testDatoteka = path.join(testDir, "podmapa", "test.txt");
     const zapis = await kernelZapisiDatoteko(testDatoteka, "x", true, testVrata, testDir);
     assert.equal(zapis.uspeh, false);
@@ -72,7 +73,7 @@ describe("Lina-Kernel modul in lokalni API", () => {
     const vsebina = "Vsebina za test Lina Kernel " + Date.now();
     writeFileSync(obstojeca, vsebina);
     const branje = await kernelPreberiDatoteko(obstojeca, 100000, testVrata, testDir);
-    assert.equal(branje.uspeh, true);
-    assert.equal(branje.vsebina, vsebina);
+    assert.equal(branje.uspeh, false);
+    assert.equal(branje.vsebina, undefined);
   });
 });

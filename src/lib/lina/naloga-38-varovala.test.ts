@@ -226,10 +226,15 @@ test("A12/A13: Lina-Kernel - lupina in ADB, ki spremeni napravo, sta zavrnjena; 
     const t = await poslji("/api/terminal", { ukaz: ["touch", znak] });
     const z = await poslji("/api/datoteke/zapisi", { pot: path.join(baza, "zapis.txt"), vsebina: "x" });
     const a = await poslji("/api/adb", { ukaz: ["reboot", "bootloader"] });
+    const a2 = await poslji("/api/adb", { ukaz: ["shell", "dumpsys", "battery", "set", "level", "5"] });
+    await writeFile(path.join(baza, "zasebno.txt"), "skrivnost");
+    const br = await poslji("/api/datoteke/preberi", { pot: path.join(baza, "zasebno.txt") });
+    assert.equal(a2.status, 403, "dumpsys battery set");
+    assert.equal(br.status, 403, "branje datoteke brez vklopa");
     assert.equal(existsSync(znak), false, "ukaz lupine se je izvedel");
     assert.equal(existsSync(path.join(baza, "zapis.txt")), false, "zapis datoteke je uspel");
     const adbKlici = existsSync(path.join(baza, "adb-klici")) ? (await import("node:fs")).readFileSync(path.join(baza, "adb-klici"), "utf8") : "";
-    assert.equal(/reboot|bootloader/.test(adbKlici), false, `adb reboot je bil poklican: ${adbKlici}`);
+    assert.equal(/reboot|bootloader|battery/.test(adbKlici), false, `adb, ki spremeni napravo, je bil poklican: ${adbKlici}`);
     assert.equal(t.status, 403);
     assert.equal(z.status, 403);
     assert.equal(a.status, 403);
@@ -267,5 +272,21 @@ test("C7: naslov racunalnika brez poti/uporabnika; odgovor 404 ni uskladitev klj
   } finally {
     globalThis.fetch = izvirniFetch;
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("P1/B7: preglej_razlike in shrani_nov_zip zavrneta id seje z ../", async () => {
+  const e = await okolje((b) => [path.join(b, "projekt")]);
+  try {
+    const tuja = path.join(e.baza, "tuje");
+    await mkdir(path.join(tuja, "izvirnik"), { recursive: true });
+    await mkdir(path.join(tuja, "delo"), { recursive: true });
+    await writeFile(path.join(tuja, "delo", "skrivno.txt"), "ZASEBNA-VSEBINA");
+    const sejaId = path.relative(path.join(e.root, "zunanja-koda"), tuja);
+    const r = await e.orodje("preglej_razlike").izvedi({ sejaId }, kontekst);
+    assert.equal(JSON.stringify(r).includes("ZASEBNA-VSEBINA"), false, "prebrana mapa zunaj seje");
+    assert.ok("napaka" in r);
+  } finally {
+    await e.pocisti();
   }
 });
