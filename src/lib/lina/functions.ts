@@ -1970,6 +1970,84 @@ export const shraniNovZipFn = createServerFn({ method: "POST" })
     }
   });
 
+export const stanjeMrezeRacunalnikovFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const [{ preberiSeznanjeneRacunalnike }, { obremenitevRacunalnika }] = await Promise.all([
+    import("./racunalniki-mreza.server.ts"),
+    import("./obremenitev.server.ts"),
+  ]);
+  const racunalniki = await preberiSeznanjeneRacunalnike(root);
+  const lokalni = obremenitevRacunalnika();
+  return { lokalni, racunalniki };
+});
+
+export const dodajSeznanjenRacunalnikFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown; ime?: unknown; odtis?: unknown; naslov?: unknown; vrata?: unknown; releId?: unknown; dovoliPredajo?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    if (typeof data?.ime !== "string" || !data.ime.trim()) throw new Error("Ime računalnika je obvezno.");
+    if (typeof data?.odtis !== "string" || !data.odtis.trim()) throw new Error("Odtis potrdila je obvezen.");
+    const id = typeof data.id === "string" && data.id.trim() ? data.id.trim() : "n-" + data.odtis.slice(0, 16).toLowerCase();
+    const { dodajAliPosodobiRacunalnik } = await import("./racunalniki-mreza.server.ts");
+    const posodobljeni = await dodajAliPosodobiRacunalnik({
+      id,
+      ime: data.ime.trim().slice(0, 60),
+      odtis: data.odtis.trim(),
+      naslov: typeof data.naslov === "string" ? data.naslov.trim() : undefined,
+      vrata: typeof data.vrata === "number" ? data.vrata : undefined,
+      releId: typeof data.releId === "string" ? data.releId.trim() : undefined,
+      dovoliPredajo: data.dovoliPredajo !== false,
+    }, root);
+    return { ok: true as const, racunalniki: posodobljeni };
+  });
+
+export const odstraniSeznanjenRacunalnikFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    if (typeof data?.id !== "string" || !data.id.trim()) throw new Error("ID računalnika je obvezen.");
+    const { odstraniRacunalnik } = await import("./racunalniki-mreza.server.ts");
+    const preostali = await odstraniRacunalnik(data.id.trim(), root);
+    return { ok: true as const, racunalniki: preostali };
+  });
+
+export const preveriOddaljeneRacunalnikeFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const { preberiSeznanjeneRacunalnike, preveriStanjeOddaljenegaRacunalnika, shraniSeznanjeneRacunalnike } = await import("./racunalniki-mreza.server.ts");
+  const racunalniki = await preberiSeznanjeneRacunalnike(root);
+  for (const r of racunalniki) {
+    const st = await preveriStanjeOddaljenegaRacunalnika(r);
+    r.zadnjaObremenitev = {
+      ...st,
+      preverjenoOb: new Date().toISOString(),
+    };
+  }
+  await shraniSeznanjeneRacunalnike(racunalniki, root);
+  return { ok: true as const, racunalniki };
+});
+
+export const sinhronizirajKljuceMrezeFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const { uskladiKljuceZDrugimiRacunalniki } = await import("./racunalniki-mreza.server.ts");
+  const izid = await uskladiKljuceZDrugimiRacunalniki(root);
+  return { ok: true as const, ...izid };
+});
+
 export const nastaviSpominNalogFn = createServerFn({ method: "POST" })
   .validator((data: { vklop?: unknown }) => data)
   .handler(async ({ data }) => {

@@ -29,6 +29,7 @@ import { opisRazlogaN8n, type RazlogN8n } from "@/lib/lina/n8n.ts";
 import { jezikVmesnika } from "@/lib/lina/besedila.ts";
 import { Ikona } from "./domov.tsx";
 import { OrkestratorKartica } from "./orkestrator-kartica.tsx";
+import { MojiRacunalnikiKartica } from "./moji-racunalniki.tsx";
 import { StanjeNapaka } from "./ui-lina.tsx";
 import { datumInUra, uraGlave } from "@/lib/lina/ui-videz.ts";
 
@@ -212,6 +213,7 @@ export function RacunalnikPanel() {
         <AgentPomocStikala />
         <N8nKartica />
         <GradnjeKartica />
+        <MojiRacunalnikiKartica />
       </div>
 
       <div className="flex min-w-0 flex-col gap-5">

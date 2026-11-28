@@ -1,0 +1,343 @@
+import { useCallback, useEffect, useState } from "react";
+import { t } from "@/lib/lina/besedila.ts";
+import {
+  stanjeMrezeRacunalnikovFn,
+  dodajSeznanjenRacunalnikFn,
+  odstraniSeznanjenRacunalnikFn,
+  preveriOddaljeneRacunalnikeFn,
+  sinhronizirajKljuceMrezeFn,
+} from "@/lib/lina/functions.ts";
+import type { SeznanjenRacunalnik, StanjeMreze } from "@/lib/lina/racunalniki-mreza.server.ts";
+import { Ikona } from "./domov.tsx";
+
+const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
+
+/**
+ * Kartica »Moji računalniki« (NALOGA-34 / NALOGA-35):
+ * Upravljanje z omrežjem lastnikovih računalnikov z merjenjem obremenitve,
+ * pametno porazdelitvijo nalog ob preobremenitvi in dvosmerno sinhronizacijo ključev.
+ */
+export function MojiRacunalnikiKartica() {
+  const [stanje, setStanje] = useState<StanjeMreze | null>(null);
+  const [zaposlen, setZaposlen] = useState(false);
+  const [napaka, setNapaka] = useState("");
+  const [sporocilo, setSporocilo] = useState("");
+
+  // Obrazec za dodajanje računalnika
+  const [pokaziDodaj, setPokaziDodaj] = useState(false);
+  const [novoIme, setNovoIme] = useState("");
+  const [novNaslov, setNovNaslov] = useState("");
+  const [novaVrata, setNovaVrata] = useState(8446);
+  const [novOdtis, setNovOdtis] = useState("");
+  const [novReleId, setNovReleId] = useState("");
+  const [novDovoliPredajo, setNovDovoliPredajo] = useState(true);
+
+  const osvezi = useCallback(async () => {
+    try {
+      const s = await stanjeMrezeRacunalnikovFn();
+      setStanje(s);
+    } catch {
+      // tiho prezri ob osvezevanju
+    }
+  }, []);
+
+  useEffect(() => {
+    void osvezi();
+  }, [osvezi]);
+
+  async function preveriVse() {
+    setNapaka("");
+    setSporocilo("");
+    setZaposlen(true);
+    try {
+      const res = await preveriOddaljeneRacunalnikeFn();
+      if (res.ok && stanje) {
+        setStanje({ ...stanje, racunalniki: res.racunalniki });
+      }
+    } catch (e) {
+      setNapaka(e instanceof Error ? e.message : "Napaka pri preverjanju.");
+    } finally {
+      setZaposlen(false);
+    }
+  }
+
+  async function uskladiKljuce() {
+    setNapaka("");
+    setSporocilo("");
+    setZaposlen(true);
+    try {
+      const res = await sinhronizirajKljuceMrezeFn();
+      if (res.ok) {
+        setSporocilo(`Ključi usklajeni (${res.uspesni.length} računalnikov).`);
+        void osvezi();
+      }
+    } catch (e) {
+      setNapaka(e instanceof Error ? e.message : "Napaka pri usklajevanju ključev.");
+    } finally {
+      setZaposlen(false);
+    }
+  }
+
+  async function odstrani(id: string) {
+    setNapaka("");
+    setSporocilo("");
+    setZaposlen(true);
+    try {
+      const res = await odstraniSeznanjenRacunalnikFn({ data: { id } });
+      if (res.ok && stanje) {
+        setStanje({ ...stanje, racunalniki: res.racunalniki });
+      }
+    } catch (e) {
+      setNapaka(e instanceof Error ? e.message : "Napaka pri odstranjevanju.");
+    } finally {
+      setZaposlen(false);
+    }
+  }
+
+  async function dodaj(e: React.FormEvent) {
+    e.preventDefault();
+    if (!novoIme.trim() || !novOdtis.trim()) return;
+    setNapaka("");
+    setSporocilo("");
+    setZaposlen(true);
+    try {
+      const res = await dodajSeznanjenRacunalnikFn({
+        data: {
+          ime: novoIme.trim(),
+          naslov: novNaslov.trim() || undefined,
+          vrata: Number(novaVrata) || 8446,
+          odtis: novOdtis.trim(),
+          releId: novReleId.trim() || undefined,
+          dovoliPredajo: novDovoliPredajo,
+        },
+      });
+      if (res.ok && stanje) {
+        setStanje({ ...stanje, racunalniki: res.racunalniki });
+        setNovoIme("");
+        setNovNaslov("");
+        setNovOdtis("");
+        setNovReleId("");
+        setPokaziDodaj(false);
+      }
+    } catch (e) {
+      setNapaka(e instanceof Error ? e.message : "Napaka pri dodajanju računalnika.");
+    } finally {
+      setZaposlen(false);
+    }
+  }
+
+  return (
+    <div className="lina-kartica flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <h3 className="flex items-center gap-2">
+          <Ikona ime="racunalnik" />
+          <span>{t("mrNaslov")}</span>
+        </h3>
+        <button
+          type="button"
+          onClick={() => void preveriVse()}
+          disabled={zaposlen}
+          className="text-xs text-[var(--color-moss)] hover:underline"
+        >
+          {zaposlen ? "..." : "↻ Osveži"}
+        </button>
+      </div>
+
+      <p className="text-xs text-[var(--color-moss)]">{t("mrOpis")}</p>
+
+      {/* Lokalni računalnik */}
+      {stanje?.lokalni && (
+        <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] p-3 text-xs">
+          <div className="flex items-center justify-between font-medium">
+            <span>{t("mrTaRacunalnik")}: {stanje.lokalni.ime}</span>
+            <span className="text-[var(--aurora-1)] font-semibold">
+              {(stanje.lokalni.obremenitev5 ?? 0).toFixed(2)} ({((stanje.lokalni.obremenitev5 ?? 0) / Math.max(1, stanje.lokalni.jedra ?? 1)).toFixed(2)} / jedro)
+            </span>
+          </div>
+          <div className="mt-1 flex gap-3 text-[var(--color-moss)]">
+            <span>{stanje.lokalni.jedra ?? 1} {t("mrJedra")}</span>
+            <span>•</span>
+            <span>{t("mrProstRam")}: {stanje.lokalni.prostMb ?? 0} MB</span>
+          </div>
+        </div>
+      )}
+
+      {/* Seznam oddaljenih seznanjenih računalnikov */}
+      <div className="flex flex-col gap-2">
+        {!stanje || stanje.racunalniki.length === 0 ? (
+          <p className="py-2 text-xs text-[var(--color-moss)]">{t("mrPrazno")}</p>
+        ) : (
+          stanje.racunalniki.map((r: SeznanjenRacunalnik) => {
+            const z = r.zadnjaObremenitev;
+            const dosegljiv = z ? z.dosegljiv : undefined;
+            return (
+              <div
+                key={r.id}
+                className="flex flex-col gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] p-3 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-sm">{r.ime}</span>
+                  <div className="flex items-center gap-2">
+                    {dosegljiv === true && (
+                      <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-emerald-500 font-medium">
+                        {t("mrDosegljiv")}
+                      </span>
+                    )}
+                    {dosegljiv === false && (
+                      <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-rose-500 font-medium">
+                        {t("mrNedosegljiv")}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void odstrani(r.id)}
+                      disabled={zaposlen}
+                      className="text-rose-500 hover:underline"
+                    >
+                      {t("mrOdstraniGumb")}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-[var(--color-moss)]">
+                  {r.naslov && (
+                    <span>
+                      {r.naslov}:{r.vrata || 8446}
+                    </span>
+                  )}
+                  {r.releId && <span>Link: {r.releId}</span>}
+                  <span className="font-mono text-[10px]">
+                    {r.odtis.slice(0, 16)}…
+                  </span>
+                </div>
+
+                {z && z.dosegljiv && (
+                  <div className="mt-1 flex gap-3 text-[var(--color-moss)]">
+                    <span>
+                      {t("mrObremenitev")}: {(z.obremenitev5 ?? 0).toFixed(2)}
+                    </span>
+                    <span>•</span>
+                    <span>
+                      {t("mrProstRam")}: {z.prostMb ?? 0} MB
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Akcije */}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => void uskladiKljuce()}
+          disabled={zaposlen || !stanje?.racunalniki.length}
+          className="lina-gumb-majhen"
+        >
+          {t("mrUskladiKljuce")}
+        </button>
+        <button
+          type="button"
+          onClick={() => setPokaziDodaj(!pokaziDodaj)}
+          className="lina-gumb-majhen"
+        >
+          {pokaziDodaj ? "Zapri" : `+ ${t("mrDodajNaslov")}`}
+        </button>
+      </div>
+
+      {/* Obrazec za dodajanje */}
+      {pokaziDodaj && (
+        <form onSubmit={(e) => void dodaj(e)} className="flex flex-col gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] p-3 text-xs">
+          <label className="flex flex-col gap-1">
+            <span>{t("mrIme")} *</span>
+            <input
+              type="text"
+              required
+              value={novoIme}
+              onChange={(e) => setNovoIme(e.target.value)}
+              className={POLJE}
+              placeholder="npr. Domači strežnik"
+            />
+          </label>
+
+          <div className="grid grid-cols-3 gap-2">
+            <label className="col-span-2 flex flex-col gap-1">
+              <span>{t("mrNaslovPolje")}</span>
+              <input
+                type="text"
+                value={novNaslov}
+                onChange={(e) => setNovNaslov(e.target.value)}
+                className={POLJE}
+                placeholder="192.168.1.100"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span>{t("mrVrata")}</span>
+              <input
+                type="number"
+                value={novaVrata}
+                onChange={(e) => setNovaVrata(Number(e.target.value))}
+                className={POLJE}
+                placeholder="8446"
+              />
+            </label>
+          </div>
+
+          <label className="flex flex-col gap-1">
+            <span>{t("mrOdtis")} * (SHA-256)</span>
+            <input
+              type="text"
+              required
+              value={novOdtis}
+              onChange={(e) => setNovOdtis(e.target.value)}
+              className={POLJE}
+              placeholder="e.g. 1a2b3c4d..."
+            />
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span>{t("mrReleId")}</span>
+            <input
+              type="text"
+              value={novReleId}
+              onChange={(e) => setNovReleId(e.target.value)}
+              className={POLJE}
+              placeholder="Safeer Global Link ID"
+            />
+          </label>
+
+          <label className="mt-1 flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={novDovoliPredajo}
+              onChange={(e) => setNovDovoliPredajo(e.target.checked)}
+            />
+            <span>{t("mrDovoliPredajo")}</span>
+          </label>
+
+          <div className="mt-2 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setPokaziDodaj(false)}
+              className="lina-gumb-majhen"
+            >
+              Prekliči
+            </button>
+            <button
+              type="submit"
+              disabled={zaposlen || !novoIme.trim() || !novOdtis.trim()}
+              className="lina-gumb-majhen"
+            >
+              {t("mrDodajGumb")}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {napaka && <p className="text-xs text-rose-500">{napaka}</p>}
+      {sporocilo && <p className="text-xs text-emerald-500">{sporocilo}</p>}
+    </div>
+  );
+}
