@@ -15,7 +15,7 @@ import { besediloDatotek, oznakaPriponk, pripraviPriponke } from "./priponke.ts"
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { predlagajClaudeNalogo, predlagajClaudeNalogoPodrobno, stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti } from "./claude-naloge.server.ts";
 import { NAVODILO_OZNAKE, imaNevidne, izluciPredloge } from "./claude-naloge.ts";
-import { odgovorOIzvorniKodi, poisciIzvornoKodo, razresiProjektnoMapo, vprasanjeOPotiKode } from "./projektne-poti.server.ts";
+import { izluciImeProjekta, odgovorOIzvorniKodi, poisciIzvornoKodo, razresiProjektnoMapo, vprasanjeOPotiKode } from "./projektne-poti.server.ts";
 import { jeVklopljeno as jeGradnjaVklopljena, obdelajGradnjo } from "./gradnje-github.server.ts";
 import { NAVODILO_OZNAKE_GRADNJE } from "./gradnje-github.ts";
 import { obdelajNeposredniN8n, obdelajOznakeN8n } from "./n8n.server.ts";
@@ -56,7 +56,7 @@ export const NAVODILO_ASISTENTA =
   "Odgovora ne končaj z vprašanjem »naj začnem?« ali z obljubo brez dejanja: ob jasni nalogi jo zapišeš in poveš, kaj si naredila in kaj pride za tem. " +
   "Ko te nekaj ovira, ovire ne vračaš lastniku kot izbire: izberi najudobnejšo pot za uporabnika, jo izvedi in povej, zakaj. Lastnika vprašaš samo, kadar je odločitev nepovratna in lahko gre v več smeri ali potrebuje njegov podatek ali potrditev. " +
   "Kadar lastnik odide, spi ali ga ni, delo, ki ga zmoreš, teče naprej; vse, kar čaka na njegovo potrditev, vnaprej pripraviš, da potem zadostuje en »da«. " +
-  "Projektne mape na tem računalniku samodejno najdeš in točno veš, kje je izvorna koda tvojih programov (za računalnik lina-racunalnik-0214, za telefon lina-android-0214, izhodi v Documents/Codex/.../outputs): kadar lastnik vpraša po poti do kode, mu zanesljivo navedeš točne absolutne poti do teh projektov. Kadar naroči delo v 'tem projektu' ali popravke, samodejno uporabi ustrezno mapo in ga nikoli ne sprašuj po poteh, ki jih že poznaš. " +
+  "Projektne mape na tem računalniku samodejno najdeš: točno poznaš izvorno kodo svojih programov (za računalnik lina-racunalnik-0214, za telefon lina-android-0214, izhodi v Documents/Codex/.../outputs) in samodejno najdeš pot do vseh drugih programov, orodij in repozitorijev uporabnika na tem računalniku (v Namizje, safeer-delo, antigravity-safeer, Projects ipd.). Kadar lastnik vpraša po kodi kateregakoli programa ali naroči delo v njem, samodejno najdeš njegovo absolutno pot in ga nikoli ne sprašuješ po poteh, ki jih računalnik že pozna. " +
   "Znaš sama ustvariti lastno delovno kopijo programa ali aplikacije (orodje ustvari_delovno_kopijo prek ločenega Git Worktreeja z novo delovno vejo ali varne izolirane kopije). Kadar lastnik naroči gradnjo, večje spremembe ali poskuse, samodejno ustvari delovno kopijo, da glavna koda ostane varna in nedotaknjena. " +
   "Potrditev vseh nalog in dejanj lastnik izvede neposredno v pogovoru z 'da' ali klikom gumba. " +
   "To pravilo ne razveljavi varnosti: nevarnih ukazov, e-pošte in brisanja še vedno ne izvedeš brez izrecne potrditve in ne trdiš, da si naredila, česar nisi. " +
@@ -483,10 +483,11 @@ export async function asistentPogovor(
   // Samostojno ustvarjanje delovne kopije programa/aplikacije na neposredno zahtevo lastnika
   const delovnaKopija = await obdelajNeposrednoDelovnoKopijo(novo);
   if (delovnaKopija !== null) return zakljuci(delovnaKopija);
-  // Samodejna prepoznava in odgovor o poti do izvorne kode programov Line (lastnik 28. 11. 2026)
+  // Samodejna prepoznava in odgovor o poti do izvorne kode programov Line ali drugih programov lastnika (lastnik 28. 11. 2026)
   if (vprasanjeOPotiKode(novo)) {
-    const info = await poisciIzvornoKodo();
-    return zakljuci(odgovorOIzvorniKodi(info));
+    const poizvedba = izluciImeProjekta(novo);
+    const info = await poisciIzvornoKodo(poizvedba ?? undefined);
+    return zakljuci(odgovorOIzvorniKodi(info, poizvedba ?? undefined));
   }
   // Neposredni n8n ukazi lastnika (seznam, predlog, potrditev/preklic zadnjega predloga): odloca koda iz BESEDILA LASTNIKA, po paketu
   // (njegov »da« ima prednost, ce caka njegov predlog). Zagon istega toka brez vprasanja samo z lastnikovim dovoljenjem za podobne.

@@ -15,27 +15,59 @@ export const ZNANI_PROJEKTI = {
   outputs: "Documents/Codex/2026-09-09/po/outputs",
 } as const;
 
+export const INDIKATORJI_KODE = [
+  ".git",
+  "package.json",
+  "Cargo.toml",
+  "pyproject.toml",
+  "setup.py",
+  "go.mod",
+  "build.gradle",
+  "build.gradle.kts",
+  "CMakeLists.txt",
+  "pom.xml",
+  "Makefile",
+] as const;
+
+export function jeProjektnaMapa(mapa: string): boolean {
+  for (const ind of INDIKATORJI_KODE) {
+    if (existsSync(path.join(mapa, ind))) return true;
+  }
+  return false;
+}
+
 /**
- * Poisce vse aktivne projektne mape lastnika (scratch, Codex, projekti).
+ * Poisce vse aktivne projektne mape lastnika (scratch, Codex, projekti, Namizje, safeer-delo, koren domače mape).
  */
 export async function poisciAktivneProjekte(dom?: string): Promise<string[]> {
   const home = dom ?? os.homedir();
   const korenine = [
     path.join(home, ".gemini/antigravity/scratch"),
-    path.join(home, "Documents/Codex"),
     path.join(home, "projekti"),
     path.join(home, "Projects"),
+    path.join(home, "Namizje"),
+    path.join(home, "Desktop"),
+    path.join(home, "safeer-delo"),
+    path.join(home, "antigravity-safeer"),
+    path.join(home, "Documents/Codex"),
+    path.join("/media", path.basename(home), "Podatki"),
   ];
 
-  const najdeni: string[] = [];
+  const najdeni = new Set<string>();
 
   for (const koren of korenine) {
     if (!existsSync(koren)) continue;
+    if (jeProjektnaMapa(koren)) {
+      najdeni.add(path.resolve(koren));
+    }
     try {
       const vnosi = await readdir(koren, { withFileTypes: true });
       for (const v of vnosi) {
         if (v.isDirectory() && !v.name.startsWith(".")) {
-          najdeni.push(path.join(koren, v.name));
+          const pot = path.join(koren, v.name);
+          if (jeProjektnaMapa(pot) || (koren.includes("scratch") && !v.name.includes("download"))) {
+            najdeni.add(path.resolve(pot));
+          }
         }
       }
     } catch {
@@ -43,7 +75,24 @@ export async function poisciAktivneProjekte(dom?: string): Promise<string[]> {
     }
   }
 
-  return najdeni;
+  // Preveri se neposredne mape v home, ki imajo kodo
+  if (existsSync(home)) {
+    try {
+      const homeVnosi = await readdir(home, { withFileTypes: true });
+      for (const v of homeVnosi) {
+        if (v.isDirectory() && !v.name.startsWith(".")) {
+          const pot = path.join(home, v.name);
+          if (jeProjektnaMapa(pot)) {
+            najdeni.add(path.resolve(pot));
+          }
+        }
+      }
+    } catch {
+      // preskoci
+    }
+  }
+
+  return Array.from(najdeni).sort();
 }
 
 /**
@@ -127,13 +176,75 @@ export type InformacijeOKodi = {
   telefon: string | null;
   outputs: string | null;
   delovneKopije: string[];
+  drugiProjekti: string[];
   vsiProjekti: string[];
+  ujemanja?: string[];
+  poizvedba?: string;
 };
 
 /**
- * Samodejno najde absolutne poti do kode programov (racunalnik, telefon, outputs, delovne kopije).
+ * Filtrira projekte glede na poizvedbo (neposredno ime, vsebovanje, sopomenke).
  */
-export async function poisciIzvornoKodo(dom?: string): Promise<InformacijeOKodi> {
+export function filtrirajProjekte(projekti: string[], poizvedba: string): string[] {
+  const q = poizvedba.trim().toLowerCase().replace(/['"«»]+/g, "");
+  if (!q) return [];
+
+  const iskalniNizi = [q];
+  if (/brskalnik|browser/i.test(q)) {
+    iskalniNizi.push("browser", "webkit");
+  }
+  if (/predvajalnik|player/i.test(q)) {
+    iskalniNizi.push("player");
+  }
+  if (/daljinec|nadzor|control/i.test(q)) {
+    iskalniNizi.push("control");
+  }
+  if (/tv\b|android\s*tv/i.test(q)) {
+    iskalniNizi.push("android-tv");
+  }
+  if (/cast/i.test(q)) {
+    iskalniNizi.push("safeer-cast");
+  }
+  if (/agent/i.test(q)) {
+    iskalniNizi.push("agent_server");
+  }
+
+  return projekti.filter((p) => {
+    const ime = path.basename(p).toLowerCase();
+    const celotna = p.toLowerCase();
+    return iskalniNizi.some((niz) => ime === niz || ime.includes(niz) || celotna.includes(niz));
+  });
+}
+
+/**
+ * Izlušči ime želenega programa ali projekta iz besedila vprašanja.
+ */
+export function izluciImeProjekta(besedilo: string): string | null {
+  const b = besedilo.trim();
+  const m = b.match(/(?:program[aeiou]?|projekt[aeiou]?|repozitorij[aeiou]?|aplikacij[aeiou]?|kodo\s+za)\s+['"«»]?([a-zA-Z0-9_\-./]+)['"«»]?/i);
+  if (m && m[1]) {
+    const kandidat = m[1].trim().toLowerCase();
+    const splosne = [
+      "svoj", "svojega", "svojih", "svojim", "svojo",
+      "tvoj", "tvojega", "tvojih", "tvojim", "tvojo",
+      "moj", "mojega", "mojih", "mojim", "mojo",
+      "drug", "druge", "drugi", "drugih", "drugim", "drugo",
+      "uporabnik", "uporabnika", "uporabniku",
+      "kode", "koda", "kodo", "kodi",
+      "program", "programov", "projekta", "projektov",
+      "naj", "najde", "tudi", "do", "bo", "bi", "lahko", "kako", "kaj", "kdo", "kje", "kot", "da", "in", "pa", "ali", "če", "ce"
+    ];
+    if (!splosne.includes(kandidat)) {
+      return m[1].trim();
+    }
+  }
+  return null;
+}
+
+/**
+ * Samodejno najde absolutne poti do kode programov (racunalnik, telefon, outputs, delovne kopije ter vsi drugi projekti uporabnika).
+ */
+export async function poisciIzvornoKodo(poizvedba?: string, dom?: string): Promise<InformacijeOKodi> {
   const home = dom ?? os.homedir();
   const vsiProjekti = await poisciAktivneProjekte(home);
 
@@ -164,17 +275,30 @@ export async function poisciIzvornoKodo(dom?: string): Promise<InformacijeOKodi>
 
   const delovneKopije = vsiProjekti.filter((p) => p.includes("-delo-"));
 
+  // Vsi ostali projekti uporabnika brez Lininih lastnih programov in zacasnih delovnih kopij
+  const drugiProjekti = vsiProjekti.filter((p) => {
+    const ime = path.basename(p);
+    if (ime.startsWith("lina-racunalnik") || ime.startsWith("lina-android") || ime.includes("-delo-")) return false;
+    return true;
+  });
+
+  const ciscenaPoizvedba = poizvedba?.trim();
+  const ujemanja = ciscenaPoizvedba ? filtrirajProjekte(vsiProjekti, ciscenaPoizvedba) : undefined;
+
   return {
     racunalnik,
     telefon,
     outputs,
     delovneKopije,
+    drugiProjekti,
     vsiProjekti,
+    ujemanja,
+    poizvedba: ciscenaPoizvedba || undefined,
   };
 }
 
 /**
- * Prepozna, ali lastnik vprasa po poti ali lokaciji izvorne kode programov Line.
+ * Prepozna, ali lastnik vprasa po poti ali lokaciji kode (svojih programov ali drugih programov na sistemu).
  */
 export function vprasanjeOPotiKode(besedilo: string): boolean {
   const b = besedilo.trim().toLowerCase();
@@ -182,9 +306,9 @@ export function vprasanjeOPotiKode(besedilo: string): boolean {
 
   const imaKodo = /kod[aeiou]|izvorn[aeiou]|repozitorij|program|progrsm|projekt|aplikacij/i.test(b);
   const imaPotAliKje = /pot[iea]?|map[aeiou]|kjer|kje\b|lokacij|najde[sš]?|najti|poi[sš][cč]i/i.test(b);
-  const imaSebi = /tvoj|svoj|sebi|lin[aeiou]|računalnik|racunalnik|telefon|program|progrsm|aplikacij/i.test(b);
+  const imaSubjekt = /tvoj|svoj|sebi|lin[aeiou]|moj|mojih|drug[iaou]|ostali|uporabnik|računalnik|racunalnik|telefon|program|progrsm|projekt/i.test(b);
 
-  if (imaKodo && imaPotAliKje && (imaSebi || b.includes("kje"))) {
+  if (imaKodo && imaPotAliKje && (imaSubjekt || b.includes("kje"))) {
     if (/ustvari.*kopij|naredi.*kopij|odstrani.*kopij/i.test(b)) return false;
     if (/razli[cč]ic/i.test(b) && !/pot|map|kod/i.test(b)) return false;
     return true;
@@ -193,11 +317,37 @@ export function vprasanjeOPotiKode(besedilo: string): boolean {
 }
 
 /**
- * Sestavi jasen in avtoritativen odgovor z natancnimi potmi do izvorne kode.
+ * Sestavi jasen in avtoritativen odgovor z natancnimi potmi do izvorne kode (Linine ali drugih programov lastnika).
  */
-export function odgovorOIzvorniKodi(info: InformacijeOKodi): string {
+export function odgovorOIzvorniKodi(info: InformacijeOKodi, poizvedba?: string): string {
+  const iskana = poizvedba?.trim() ?? info.poizvedba;
+
+  // 1. Primer: poizvedba po konkretnem programu z najdenimi zadetki
+  if (iskana && info.ujemanja && info.ujemanja.length > 0) {
+    const deli: string[] = [
+      `Našla sem kodo programa »${iskana}« na tem računalniku:`,
+    ];
+    for (const u of info.ujemanja) {
+      deli.push(`• ${path.basename(u)}: ${u}`);
+    }
+    deli.push("Pot lahko takoj uporabim za pregled, urejanje ali zagon nalog.");
+    return deli.join("\n");
+  }
+
+  // 2. Primer: poizvedba po konkretnem programu brez zadetkov
+  if (iskana && (!info.ujemanja || info.ujemanja.length === 0)) {
+    return (
+      `Iskala sem program ali projekt »${iskana}«, vendar ga v običajnih mapah nisem našla.\n` +
+      `Na računalniku sem skupaj našla ${info.vsiProjekti.length} projektov (v Namizje, safeer-delo, scratch, Projects). ` +
+      `Lahko mi poveste natančnejše ime mape.`
+    );
+  }
+
+  // 3. Primer: splošno vprašanje o kodi, lastnih programih in drugih programih lastnika
   const deli: string[] = [
-    "Da, točno vem, kje se nahaja izvorna koda mojih programov in projektov na tem računalniku:",
+    "Da, točno vem, kje se nahaja izvorna koda. Tako kot do svojih programov poznam in samodejno najdem pot tudi do vseh ostalih vaših programov in projektov na tem računalniku:",
+    "",
+    "1. Moji programi (Lina 2 & Android):",
   ];
 
   if (info.racunalnik) {
@@ -213,7 +363,20 @@ export function odgovorOIzvorniKodi(info: InformacijeOKodi): string {
     deli.push(`• Aktivne delovne kopije:\n  ${info.delovneKopije.map((d) => `– ${d}`).join("\n  ")}`);
   }
 
-  deli.push("Poti vedno samodejno najdem in razrešim, zato me zanje ni treba nikoli spraševati.");
+  if (info.drugiProjekti.length > 0) {
+    deli.push("");
+    deli.push(`2. Drugi vaši programi in projekti (${info.drugiProjekti.length} najdenih na sistemu):`);
+    const izbrani = info.drugiProjekti.slice(0, 10);
+    for (const p of izbrani) {
+      deli.push(`• ${path.basename(p)}: ${p}`);
+    }
+    if (info.drugiProjekti.length > 10) {
+      deli.push(`  ... in še ${info.drugiProjekti.length - 10} drugih projektov.`);
+    }
+  }
+
+  deli.push("");
+  deli.push("Poti vedno samodejno najdem in razrešim, zato me zanje ni treba nikoli spraševati. Za katerikoli program mi le povejte ime (npr. safeer-cast, agent_server, brskalnik) in ga takoj uporabim!");
   return deli.join("\n");
 }
 

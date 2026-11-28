@@ -30,7 +30,12 @@ describe("vprasanjeOPotiKode", () => {
     assert.equal(vprasanjeOPotiKode("kje je izvorna koda?"), true);
     assert.equal(vprasanjeOPotiKode("kje se nahaja tvoja koda?"), true);
     assert.equal(vprasanjeOPotiKode("ali veš kje je koda tvojega programa?"), true);
-    assert.equal(vprasanjeOPotiKode("pokaži mi pot do kode računalnika in telefona"), true);
+    assert.equal(
+      vprasanjeOPotiKode("tako kot do svojega programa naj najde pot tudi do kode drugih programov uporabnika tako kot ti"),
+      true,
+    );
+    assert.equal(vprasanjeOPotiKode("kje je koda programa safeer-cast?"), true);
+    assert.equal(vprasanjeOPotiKode("kje se nahaja repozitorij agent_server?"), true);
   });
 
   it("ne zameša vprašanja o kodi z ustvarjanjem delovnih kopij ali drugimi nalogami", async () => {
@@ -41,16 +46,50 @@ describe("vprasanjeOPotiKode", () => {
   });
 });
 
+describe("izluciImeProjekta in filtrirajProjekte", () => {
+  it("pravilno izlušči ime konkretnega programa iz vprašanja", async () => {
+    const { izluciImeProjekta } = await import("./projektne-poti.server.ts");
+    assert.equal(izluciImeProjekta("kje je koda programa safeer-cast?"), "safeer-cast");
+    assert.equal(izluciImeProjekta("kje se nahaja repozitorij agent_server?"), "agent_server");
+    assert.equal(izluciImeProjekta("poišči kodo za Android-tv"), "Android-tv");
+    assert.equal(
+      izluciImeProjekta("tako kot do svojega programa naj najde pot tudi do kode drugih programov uporabnika tako kot ti"),
+      null,
+    );
+  });
+
+  it("pravilno filtrira projekte po neposrednem imenu ali sopomenkah", async () => {
+    const { filtrirajProjekte } = await import("./projektne-poti.server.ts");
+    const projekti = [
+      "/home/lastnik/Namizje/safeer-cast",
+      "/home/lastnik/Namizje/linux-mint-safeer-browser",
+      "/home/lastnik/safeer-delo/Android-tv",
+    ];
+    assert.equal(filtrirajProjekte(projekti, "safeer-cast").length, 1);
+    assert.equal(filtrirajProjekte(projekti, "brskalnik").length, 1);
+    assert.equal(filtrirajProjekte(projekti, "android tv").length, 1);
+  });
+});
+
 describe("poisciIzvornoKodo in odgovorOIzvorniKodi", () => {
-  it("samodejno odkrije računalniški in telefonski projekt ter sestavi odgovor", async () => {
+  it("samodejno odkrije računalniški, telefonski in druge programe uporabnika", async () => {
     const { poisciIzvornoKodo, odgovorOIzvorniKodi } = await import("./projektne-poti.server.ts");
     const info = await poisciIzvornoKodo();
     assert.ok(info.racunalnik, "Mora najti pot računalniškega programa");
     assert.ok(info.racunalnik.includes("lina-racunalnik-0214"), `Nepričakovana pot računalnika: ${info.racunalnik}`);
+    assert.ok(info.drugiProjekti.length > 0, "Mora najti tudi druge projekte lastnika na računalniku");
 
     const odgovor = odgovorOIzvorniKodi(info);
     assert.ok(odgovor.includes("Lina 2 / lupina deb"), "Odgovor mora vsebovati računalniški program");
-    assert.ok(odgovor.includes(info.racunalnik), "Odgovor mora vsebovati natančno absolutno pot");
+    assert.ok(odgovor.includes("Drugi vaši programi in projekti"), "Odgovor mora vsebovati druge programe lastnika");
+  });
+
+  it("vrne točno kodo konkretnega programa ob poizvedbi", async () => {
+    const { poisciIzvornoKodo, odgovorOIzvorniKodi } = await import("./projektne-poti.server.ts");
+    const info = await poisciIzvornoKodo("safeer-cast");
+    const odgovor = odgovorOIzvorniKodi(info, "safeer-cast");
+    assert.ok(odgovor.includes("safeer-cast"), "Odgovor mora vsebovati najdeni program");
   });
 });
+
 

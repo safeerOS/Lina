@@ -31,6 +31,23 @@ test("Lina samostojno odgovori na vprašanje o poti do izvorne kode brez klica z
     const zadnji2 = r2.zgodovina.at(-1)?.besedilo ?? "";
     assert.match(zadnji2, /lina-racunalnik-0214/i);
     assert.match(zadnji2, /lina-android-0214/i);
+
+    // 3. Zahteva za iskanje kode drugih programov uporabnika
+    const r3 = await asistentPogovor(
+      "tako kot do svojega programa naj najde pot tudi do kode drugih programov uporabnika tako kot ti",
+      token,
+      dir,
+    );
+    assert.equal(r3.ok, true);
+    const zadnji3 = r3.zgodovina.at(-1)?.besedilo ?? "";
+    assert.match(zadnji3, /Drugi vaši programi in projekti/i);
+    assert.match(zadnji3, /lina-racunalnik-0214/i);
+
+    // 4. Zahteva za točno določen program
+    const r4 = await asistentPogovor("kje je koda programa safeer-cast?", token, dir);
+    assert.equal(r4.ok, true);
+    const zadnji4 = r4.zgodovina.at(-1)?.besedilo ?? "";
+    assert.match(zadnji4, /safeer-cast/i);
   } finally {
     if (staro === undefined) delete process.env.LINA_DATA;
     else process.env.LINA_DATA = staro;

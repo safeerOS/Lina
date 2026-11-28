@@ -1004,25 +1004,35 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       definicija: {
         ime: "poisci_projektne_poti",
         opis:
-          "Vrne natancne absolutne poti do izvorne kode vseh programov Line (racunalnik lina-racunalnik-0214, " +
-          "telefon lina-android-0214, izhodni paketi in delovne kopije).",
+          "Vrne natancne absolutne poti do izvorne kode programov Line (racunalnik, telefon) ter vseh drugih programov, " +
+          "orodij in repozitorijev uporabnika na tem racunalniku (Namizje, safeer-delo, Projects, scratch itd.). " +
+          "Ce je podana poizvedba, vrne ujemanja za specificen program.",
         parametri: {
           type: "object",
-          properties: {},
+          properties: {
+            poizvedba: {
+              type: "string",
+              description: "Opcijsko ime programa, repozitorija ali kljucna beseda (npr. safeer-cast, agent_server, brskalnik, Android-tv).",
+              maxLength: 100,
+            },
+          },
           required: [],
         },
       },
-      izvedi: async () => {
+      izvedi: async (a) => {
         const { poisciIzvornoKodo, odgovorOIzvorniKodi } = await import("./projektne-poti.server.ts");
-        const info = await poisciIzvornoKodo();
+        const poizvedba = typeof a.poizvedba === "string" ? a.poizvedba.trim() : undefined;
+        const info = await poisciIzvornoKodo(poizvedba);
         return {
           ok: true,
-          rezultat: odgovorOIzvorniKodi(info),
+          rezultat: odgovorOIzvorniKodi(info, poizvedba),
           racunalnik: info.racunalnik,
           telefon: info.telefon,
           outputs: info.outputs,
           delovneKopije: info.delovneKopije,
+          drugiProjekti: info.drugiProjekti,
           vsiProjekti: info.vsiProjekti,
+          ujemanja: info.ujemanja,
         };
       },
     },
