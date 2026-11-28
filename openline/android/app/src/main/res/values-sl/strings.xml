@@ -868,7 +868,7 @@
     <string name="keys_sync_remove_confirm_fmt">Odstranim ključ »%1$s« na vseh vaših napravah?</string>
     <string name="keys_sync_remove">Odstrani</string>
     <!-- Preverjeni klici -->
-    <string name="lina_calls_unreviewed_fmt">● %1$d nepreverjenih</string>
+    <string name="lina_calls_unreviewed_fmt">● Nepreverjenih: %1$d</string>
     <string name="lina_calls_all_reviewed">Vsi klici preverjeni ✓</string>
     <string name="lina_calls_mark_all_reviewed">Označi vse kot preverjeno</string>
     <string name="lina_calls_mark_reviewed">Označi kot preverjeno</string>

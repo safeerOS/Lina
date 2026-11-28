@@ -64,32 +64,28 @@ object UskladitevKljucev {
         }, "lina-kljuci").start()
     }
 
+    // naloga 38 (CodeRabbit): izmenjava z VSEMI racunalniki (Antigravity 8ec20da) je bila povrnjena - ShrambaUskladitve hrani en
+    // javniRacunalnika in eno stanje poslanih, zato bi zanka cez vec racunalnikov z isto shrambo prepisovala kljuc racunalnika in
+    // potrditve; vec racunalnikov sele s shrambo na racunalnik (porocilo 38)
     internal fun izvedi(context: Context): Boolean {
-        val racunalniki = AsistentShramba.seznam(context).racunalniki
-        if (racunalniki.isEmpty()) return false
+        if (AsistentShramba.beri(context) == null) return false
         // kot SinhronizacijaZLino: nikoli med klicem (oddaljen izbris ne izprazni slota sredi klica)
         if (runCatching { context.getSystemService(TelecomManager::class.java)?.isInCall == true }.getOrDefault(false)) return false
         val id = runCatching { NapravaKljuc.id() }.getOrNull() ?: return false
-        val prenos = PrenosPoPoti()
-        var vsajEnUspeh = false
-        for (r in racunalniki) {
-            val pov = PovezavaLine.ustvari(context, prenos, r) ?: continue
-            try {
-                val uspeh = SinhronKljucev.izmenjaj(shramba(context), sloti(context), id, System::currentTimeMillis) { vsebina ->
-                    val cas = System.currentTimeMillis()
-                    val enkratni = NalogaLine.nakljucno(32)
-                    val podpis = runCatching { NapravaKljuc.podpisiKljuce(vsebina, cas, enkratni) }.getOrNull()
-                    if (podpis == null) null else {
-                        val telo = JSONObject().put("posiljatelj", id).put("vsebina", vsebina).put("cas", cas)
-                            .put("enkratni", enkratni).put("podpis", podpis).toString()
-                        (pov.kljuci(telo) as? OdgovorLine.Ok)?.telo
-                    }
+        val pov = PovezavaLine.ustvari(context, PrenosPoPoti()) ?: return false
+        try {
+            return SinhronKljucev.izmenjaj(shramba(context), sloti(context), id, System::currentTimeMillis) { vsebina ->
+                val cas = System.currentTimeMillis()
+                val enkratni = NalogaLine.nakljucno(32)
+                val podpis = runCatching { NapravaKljuc.podpisiKljuce(vsebina, cas, enkratni) }.getOrNull()
+                if (podpis == null) null else {
+                    val telo = JSONObject().put("posiljatelj", id).put("vsebina", vsebina).put("cas", cas)
+                        .put("enkratni", enkratni).put("podpis", podpis).toString()
+                    (pov.kljuci(telo) as? OdgovorLine.Ok)?.telo
                 }
-                if (uspeh) vsajEnUspeh = true
-            } finally {
-                pov.zapri()
             }
+        } finally {
+            pov.zapri()
         }
-        return vsajEnUspeh
     }
 }
