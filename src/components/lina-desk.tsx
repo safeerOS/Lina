@@ -2369,26 +2369,26 @@ export function Knowledge({
           </div>
         ),
         "zn-izdelki": (
-          <div id="zn-izdelki" className="grid gap-3 lg:grid-cols-2">
-            <div>
+          <div id="zn-izdelki" className="grid gap-6 min-w-0 xl:grid-cols-2">
+            <div className="min-w-0">
               <h2 className="display text-2xl">{t("uiKatMateriali")}</h2>
               {catalog.materials.map((material, index) => (
-                <div className="mt-2 grid grid-cols-[1fr_1fr_auto] gap-2" key={`${material.id}-${index}`}>
+                <div className="mt-2 flex flex-col sm:flex-row gap-2 min-w-0 items-center" key={`${material.id}-${index}`}>
                   <input
                     aria-label={t("uiKatImeMateriala")}
                     value={material.name}
                     onChange={(event) => patchMaterial(index, { name: event.target.value })}
-                    className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2"
+                    className="w-full min-w-0 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-ink)]"
                   />
                   <input
                     aria-label={t("uiKatOpombaMateriala")}
                     value={material.note}
                     onChange={(event) => patchMaterial(index, { note: event.target.value })}
-                    className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2"
+                    className="w-full min-w-0 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-ink)]"
                   />
                   <button
                     type="button"
-                    className="rounded-xl px-3 text-sm"
+                    className="shrink-0 rounded-xl px-3 py-2 text-sm hover:bg-[var(--color-surface)] text-[var(--color-signal)] transition-colors"
                     onClick={() =>
                       onChange({
                         ...catalog,
@@ -2402,7 +2402,7 @@ export function Knowledge({
               ))}
               <button
                 type="button"
-                className="mt-2 text-sm"
+                className="mt-3 text-sm font-medium text-[var(--aurora-1)] hover:underline"
                 onClick={() =>
                   onChange({
                     ...catalog,
@@ -2417,25 +2417,25 @@ export function Knowledge({
                   })
                 }
               >
-                {t("uiKatDodajMaterial")}
+                + {t("uiKatDodajMaterial")}
               </button>
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 className="display text-2xl">{t("uiKatIzdelki")}</h2>
               {catalog.products.map((product, index) => (
-                <fieldset className="mt-2 rounded-2xl border border-[var(--color-rule)] p-3" key={`${product.id}-${index}`}>
+                <fieldset className="mt-2 min-w-0 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-sheet)]/50 p-3" key={`${product.id}-${index}`}>
                   <input
                     aria-label={t("uiKatImeIzdelka")}
                     value={product.name}
                     onChange={(event) => patchProduct(index, { name: event.target.value })}
-                    className="w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2"
+                    className="w-full min-w-0 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-ink)]"
                   />
                   <input
                     aria-label={t("uiKatVrstaIzdelka")}
                     value={product.kind}
                     onChange={(event) => patchProduct(index, { kind: event.target.value })}
                     placeholder={t("uiKatVrstaPrimer")}
-                    className="mt-2 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2"
+                    className="mt-2 w-full min-w-0 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-ink)]"
                   />
                   <div className="mt-2 flex flex-wrap gap-2">
                     {catalog.materials.map((material) => (

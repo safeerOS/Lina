@@ -1,20 +1,20 @@
-/* Lina 2.0: videz lupine (rekonstruirano iz prevedenega programa 20. 11. 2026). */
+/* Lina 2.0: videz lupine (privzeto crna temna tema brez vijolicnih odtenkov). */
 .lina2 {
   color-scheme: dark;
-  --color-ink: #ece9ff;
-  --color-paper: #0e0c1a;
-  --color-sheet: #16142a;
-  --color-surface: #1d1a38;
-  --color-rule: #2d2956;
-  --color-brass: #b8a4ff;
-  --color-moss: #a9a6d4;
+  --color-ink: #f4f4f7;
+  --color-paper: #000000;
+  --color-sheet: #0c0c0e;
+  --color-surface: #141418;
+  --color-rule: #23232c;
+  --color-brass: #b8b8cc;
+  --color-moss: #9ea2b5;
   --color-signal: #ff7088;
-  --color-on-ink: #0e0c1a;
-  --color-ink-fill: #5b3fd1;
+  --color-on-ink: #000000;
+  --color-ink-fill: #3b3558;
   --color-signal-fill: #c43a58;
-  --aurora-1:#8b6cff;
-  --aurora-2:#4fd1c5;
-  background: radial-gradient(900px 480px at 85% -8%, #7860ff42, transparent 60%), radial-gradient(700px 400px at 0% 100%, #4fd1c514, transparent 60%), var(--color-paper);
+  --aurora-1: #7c6dfa;
+  --aurora-2: #38bdf8;
+  background: radial-gradient(900px 480px at 85% -8%, #ffffff08, transparent 60%), radial-gradient(700px 400px at 0% 100%, #38bdf80a, transparent 60%), #000000;
   color: var(--color-ink);
   min-height: 100vh;
 }
@@ -1743,30 +1743,31 @@
  */
 :root[data-theme="dark"] .lina2 {
   color-scheme: dark;
-  --color-ink: #ece9ff;
-  --color-paper: #0e0c1a;
-  --color-sheet: #16142a;
-  --color-surface: #1d1a38cc;
-  --color-rule: #3a3570;
-  --color-brass: #b8a4ff;
-  --color-moss: #b4b1dc;
+  --color-ink: #f4f4f7;
+  --color-paper: #000000;
+  --color-sheet: #0c0c0e;
+  --color-surface: #141418cc;
+  --color-rule: #23232c;
+  --color-brass: #b8b8cc;
+  --color-moss: #9ea2b5;
   --color-signal: #ff7088;
-  --color-on-ink: #0e0c1a;
-  --color-ink-fill: #6a5cff;
+  --color-on-ink: #000000;
+  --color-ink-fill: #3b3558;
   --color-signal-fill: #c43a58;
-  --aurora-1: #8b6cff;
-  --aurora-2: #4fd1c5;
-  --hero-ink: #ece9ff;
-  --lina2-temno-steklo: #1d1a38e6;
-  --lina2-temen-rob: #ffffff1f;
+  --aurora-1: #7c6dfa;
+  --aurora-2: #38bdf8;
+  --hero-ink: #f4f4f7;
+  --lina2-temno-steklo: #0f0f14f2;
+  --lina2-temen-rob: #ffffff14;
   --lina2-scena:
-    radial-gradient(60rem 36rem at 78% 6%, #7860ff33, transparent 62%),
-    radial-gradient(48rem 30rem at 8% 100%, #4fd1c51a, transparent 64%),
-    linear-gradient(135deg, #12102a 0%, #171338 52%, #0f1430 100%);
+    radial-gradient(60rem 36rem at 78% 6%, #ffffff08, transparent 62%),
+    radial-gradient(48rem 30rem at 8% 100%, #38bdf80a, transparent 64%),
+    linear-gradient(180deg, #060608 0%, #000000 100%);
 }
 
 :root[data-theme="dark"] .lina2-stranska {
-  background: linear-gradient(180deg, #1f2a7a 0%, #261f6e 58%, #2c1c5c 100%);
+  background: linear-gradient(180deg, #08080b 0%, #030305 100%);
+  border-right: 1px solid #1c1c24;
 }
 
 :root[data-theme="dark"] .lina2-iskanje.lina2-ukazna,
@@ -1786,17 +1787,17 @@
 }
 
 :root[data-theme="dark"] .lina-plosca {
-  background: linear-gradient(180deg, #24204ae6, #1b1838d9);
+  background: linear-gradient(180deg, #131318e6, #0c0c10d9);
   border-color: var(--lina2-temen-rob);
 }
 
 :root[data-theme="dark"] .lina-plosca:hover,
 :root[data-theme="dark"] .lina-priljubljeno[aria-expanded="true"] {
-  background: #2b2658;
+  background: #191921;
 }
 
 :root[data-theme="dark"] .lina-cip[aria-pressed="true"] {
-  background: #2f2a63;
+  background: #1e1e28;
 }
 
 :root[data-theme="dark"] .lina-hero-oblacek p,
