@@ -1873,17 +1873,102 @@ export const stanjeAgentPomociFn = createServerFn({ method: "GET" }).handler(asy
   clearLegacyCookie();
   const root = resolveDataDir();
   await requireOwner(await sessionToken(), root);
-  const [{ jeSpominNalogVklopljen }, { jePregledProjektaVklopljen }] = await Promise.all([
+  const [{ jeSpominNalogVklopljen }, { jePregledProjektaVklopljen }, { preberiNastavitveOrkestratorja }] = await Promise.all([
     import("./spomin-nalog.server.ts"),
     import("./pregled-projekta.server.ts"),
+    import("./orkestrator.server.ts"),
   ]);
+  const orkNast = await preberiNastavitveOrkestratorja(root);
   return {
     spominNalog: await jeSpominNalogVklopljen(root),
     pregledProjekta: await jePregledProjektaVklopljen(root),
     nacrtDiagram: await jeNacrtVklopljen(root),
-    orkestrator: await (await import("./orkestrator.server.ts")).jeOrkestratorVklopljen(root),
+    orkestrator: orkNast.vklopljen !== false,
+    mozganiProgramiranja: orkNast.mozganiProgramiranja ?? "gemini",
   };
 });
+
+export const nastaviMozganeProgramiranjaFn = createServerFn({ method: "POST" })
+  .validator((data: { mozgani?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const m = String(data?.mozgani);
+    if (!["gemini", "vertex", "openrouter", "omniroute"].includes(m)) {
+      throw new Error("Neveljavni možgani.");
+    }
+    const { nastaviMozganeProgramiranja } = await import("./orkestrator.server.ts");
+    await nastaviMozganeProgramiranja(m as "gemini" | "vertex" | "openrouter" | "omniroute", root);
+    return { ok: true as const, mozgani: m };
+  });
+
+export const odpriZunanjoKodoFn = createServerFn({ method: "POST" })
+  .validator((data: { vir?: unknown; pot?: unknown; githubUrl?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const { odpriZipDatoteko, odpriGithubRepozitorij, ZunanjaKodaNapaka } = await import("./zunanja-koda.server.ts");
+    try {
+      if (data?.vir === "zip") {
+        if (typeof data.pot !== "string" || !data.pot.trim()) throw new Error("Manjka pot do ZIP datoteke.");
+        const info = await odpriZipDatoteko(data.pot, root);
+        return { ok: true as const, info };
+      }
+      if (data?.vir === "github") {
+        if (typeof data.githubUrl !== "string" || !data.githubUrl.trim()) throw new Error("Manjka GitHub povezava.");
+        const info = await odpriGithubRepozitorij(data.githubUrl, { dir: root });
+        return { ok: true as const, info };
+      }
+      throw new Error("Neznan vir (pričakovan zip ali github).");
+    } catch (e) {
+      if (e instanceof ZunanjaKodaNapaka) return { ok: false as const, razlog: e.message };
+      throw e;
+    }
+  });
+
+export const preglejRazlikeZunanjeKodeFn = createServerFn({ method: "POST" })
+  .validator((data: { sejaId?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const { preglejRazlike, ZunanjaKodaNapaka } = await import("./zunanja-koda.server.ts");
+    try {
+      if (typeof data?.sejaId !== "string" || !data.sejaId.trim()) throw new Error("Manjka sejaId.");
+      const razlike = await preglejRazlike(data.sejaId, root);
+      return { ok: true as const, razlike };
+    } catch (e) {
+      if (e instanceof ZunanjaKodaNapaka) return { ok: false as const, razlog: e.message };
+      throw e;
+    }
+  });
+
+export const shraniNovZipFn = createServerFn({ method: "POST" })
+  .validator((data: { sejaId?: unknown; potrjenaZgostitev?: unknown; ciljnaPot?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const { shraniNovZip, ZunanjaKodaNapaka } = await import("./zunanja-koda.server.ts");
+    try {
+      if (typeof data?.sejaId !== "string" || !data.sejaId.trim()) throw new Error("Manjka sejaId.");
+      if (typeof data?.potrjenaZgostitev !== "string" || !data.potrjenaZgostitev.trim()) throw new Error("Manjka potrjenaZgostitev.");
+      const r = await shraniNovZip(data.sejaId, data.potrjenaZgostitev, {
+        ciljnaPot: typeof data?.ciljnaPot === "string" ? data.ciljnaPot : undefined,
+        dir: root,
+      });
+      return { ok: true as const, rezultat: r };
+    } catch (e) {
+      if (e instanceof ZunanjaKodaNapaka) return { ok: false as const, razlog: e.message };
+      throw e;
+    }
+  });
 
 export const nastaviSpominNalogFn = createServerFn({ method: "POST" })
   .validator((data: { vklop?: unknown }) => data)

@@ -155,6 +155,17 @@ export async function nastaviOrkestrator(vklopljen: boolean, dir?: string): Prom
   return vklopljen === true;
 }
 
+export async function preberiNastavitveOrkestratorja(dir?: string): Promise<NastavitveOrkestratorja> {
+  const root = resolveDataDir(dir);
+  const n = await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null);
+  return {
+    vklopljen: n?.vklopljen !== false,
+    mozganiProgramiranja: (n?.mozganiProgramiranja && DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(n.mozganiProgramiranja))
+      ? n.mozganiProgramiranja
+      : undefined,
+  };
+}
+
 export async function nastaviMozganeProgramiranja(
   mozgani: "gemini" | "vertex" | "openrouter" | "omniroute",
   dir?: string,
