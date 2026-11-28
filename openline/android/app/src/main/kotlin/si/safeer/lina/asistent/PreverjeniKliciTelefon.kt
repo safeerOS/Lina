@@ -21,8 +21,14 @@ object PreverjeniKliciTelefon {
         return false
     }
 
+    /**
+     * Naloga 38: kot prej v DialerActivity - sistemski vnosi (sys-, »Sistem«) niso klici; ob prvem zagonu po posodobitvi dosedanji
+     * klici niso »nepreverjeni« (cas ogleda se zapise samo, ce ga se ni).
+     */
     fun steviloNepreverjenih(c: Context, zapisi: List<ZapisKlica>): Int {
-        return zapisi.count { !jePreverjen(c, it) }
+        val sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!sp.contains(KLJUC_OGLED)) sp.edit().putLong(KLJUC_OGLED, System.currentTimeMillis()).apply()
+        return zapisi.count { !it.id.startsWith("sys-") && it.stevilka != "Sistem" && !jePreverjen(c, it) }
     }
 
     fun oznaciKlic(c: Context, id: String, preverjen: Boolean) {
