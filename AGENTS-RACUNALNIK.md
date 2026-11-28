@@ -1675,7 +1675,11 @@ voljo). Lastnik je kljuc zato opustil. Pravila:
   - `asistent-pogovor.server.ts` v `obdelajClaudeCode` ne vrača več nejasnega pavšalnega sporočila »agent, mapa, čas ali besedilo ni dovoljeno«, temveč lastniku natančno pojasni vzrok: če manjka geslo lastnika (`geslo`), ga usmeri v Nastavitve > Geslo; če je pot v skriti mapi (`mapa-skrita`), pojasni, da mapa vsebuje piko (npr. `.gemini`) in da morajo biti projekti v običajnih mapah.
 - **Lina-Kernel modul (`scripts/lina-kernel.py` in `lina-kernel.server.ts`)**:
   - Samostojna Python storitev, ki posluša na `127.0.0.1:7447` z varnim preverjanjem žetona (Bearer / X-Lina-Kernel-Token).
-  - Terminal: varno izvajanje ukazov v delovnem imeniku z zajemom `stdout`, `stderr`, kode in časa; zaščita pred destruktivnimi sistemskimi ukazi.
+  - NALOGA 38 (28. 11. 2026): produkcijskega klicatelja ni; v paket gre samo z `vkljuciKernel: true`. Brez `--dovoli-izvajanje` vrne 403 za
+    terminal, branje in pisanje datotek; ADB samo bralno (devices, get-state, shell getprop, pidof, pm list|path, dumpsys package <ime>).
+    Zeton ne gre v stdout ali argv. Seznam prepovedanih podnizov NI zascita (obid z ukazom kot seznamom). Enoto systemd
+    ~/.config/systemd/user/lina-kernel.service je Antigravity namestil rocno (ni v repozitoriju); izklop samo z lastnikovim »da«.
+  - Terminal (samo z --dovoli-izvajanje): izvajanje ukazov v delovnem imeniku z zajemom `stdout`, `stderr`, kode in časa.
   - Datoteke: drevesni pregled (`/api/datoteke/drevo`), varno branje (`/api/datoteke/preberi`) in atomarno pisanje (`/api/datoteke/zapisi`).
   - ADB: neposredno izvajanje ADB ukazov na povezanem telefonu (`/api/adb`).
   - Zaščita pred sirotami: `_ob_smrti_starsa` z `PR_SET_PDEATHSIG` na Linuxu.
