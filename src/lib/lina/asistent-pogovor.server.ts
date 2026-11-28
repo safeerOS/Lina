@@ -57,6 +57,7 @@ export const NAVODILO_ASISTENTA =
   "Ko te nekaj ovira, ovire ne vračaš lastniku kot izbire: izberi najudobnejšo pot za uporabnika, jo izvedi in povej, zakaj. Lastnika vprašaš samo, kadar je odločitev nepovratna in lahko gre v več smeri ali potrebuje njegov podatek ali potrditev. " +
   "Kadar lastnik odide, spi ali ga ni, delo, ki ga zmoreš, teče naprej; vse, kar čaka na njegovo potrditev, vnaprej pripraviš, da potem zadostuje en »da«. " +
   "Projektne mape na tem računalniku samodejno najdeš: kadar lastnik naroči delo v 'tem projektu' ali popravke računalniškega programa, samodejno uporabi projekt lina-racunalnik-0214; kadar naroči delo za telefon ali android, uporabi lina-android-0214. Nikoli ga ne sprašuj po poti projekta, ki ga že poznaš. " +
+  "Znaš sama ustvariti lastno delovno kopijo programa ali aplikacije (orodje ustvari_delovno_kopijo prek ločenega Git Worktreeja z novo delovno vejo ali varne izolirane kopije). Kadar lastnik naroči gradnjo, večje spremembe ali poskuse, samodejno ustvari delovno kopijo, da glavna koda ostane varna in nedotaknjena. " +
   "Potrditev vseh nalog in dejanj lastnik izvede neposredno v pogovoru z 'da' ali klikom gumba. " +
   "To pravilo ne razveljavi varnosti: nevarnih ukazov, e-pošte in brisanja še vedno ne izvedeš brez izrecne potrditve in ne trdiš, da si naredila, česar nisi. " +
   "Ne izmišljaj podatkov o lastniku ali njegovem podjetju." +
@@ -375,6 +376,48 @@ export async function obdelajPotrditevNaloge(
 }
 
 /**
+ * Samodejno ustvarjanje delovne kopije programa ali aplikacije na neposredno zahtevo lastnika
+ * (lastnik 28. 11. 2026: »Lina mora sama znati tudi ustvariti lastno delovno kopijo programa ali aplikacije«).
+ */
+export async function obdelajNeposrednoDelovnoKopijo(
+  novo: string,
+  dom?: string,
+): Promise<string | null> {
+  const ciscen = novo.trim().toLowerCase();
+  const jeKopija = /delovn[aeiou]\s+kopij/i.test(ciscen);
+  const jeUkaz = /^(?:ustvari|naredi|pripravi|odpri|skopiraj|kloniraj)\b/i.test(ciscen) ||
+                 /(?:ustvari|naredi|pripravi|odpri|skopiraj|kloniraj)\s+(?:si\s+)?(?:lastno\s+)?delovno/i.test(ciscen) ||
+                 /delovn[aeiou]\s+kopij[aeiou]\s+.*(?:ustvari|naredi|pripravi)/i.test(ciscen);
+
+  if (!jeKopija || !jeUkaz) return null;
+
+  const { ustvariDelovnoKopijo } = await import("./delovna-kopija.server.ts");
+  const { razresiProjektnoMapo } = await import("./projektne-poti.server.ts");
+
+  const najdenaMapa = await razresiProjektnoMapo(novo, novo, dom);
+  if (!najdenaMapa) {
+    return `Za kateri program ali aplikacijo želite ustvariti delovno kopijo? (npr. računalniški program 'lina-racunalnik-0214' ali telefon 'lina-android-0214')`;
+  }
+
+  const izid = await ustvariDelovnoKopijo({
+    izvornaPot: najdenaMapa,
+    dom,
+  });
+
+  if (!izid.ok) {
+    return `Delovne kopije žal nisem mogla ustvariti: ${izid.napaka}`;
+  }
+
+  return (
+    `Ustvarila sem samostojno delovno kopijo programa!\n\n` +
+    `📁 **Delovna pot:** \`${izid.delovnaPot}\`\n` +
+    `🌿 **Način:** ${izid.veja ? `Git Worktree (veja \`${izid.veja}\`)` : `Varna ločena kopija`}\n` +
+    `🔗 **Izvor:** \`${izid.izvornaPot}\`\n\n` +
+    `Vse spremembe, preizkusi in gradnje v tej mapi so popolnoma izolirani od izvirnika in varni pred napakami. Zdaj lahko začnem delati v tej kopiji.`
+  );
+}
+
+/**
  * Odgovor brez oznake naloge: ce je model trdil, da je SAM nalogo ze poslal (prva oseba, preteklik ali »posiljam«), stavek odpade in
  * program pove, da ni bila oddana. Tretja oseba (»stranka je poslala«) in prihodnjik (»bom zagnala«) ostaneta. Ob drugi oznaki
  * ([[gradnja: …]], [[n8n: …]]) opombe ni - izid pove naslednji korak.
@@ -437,6 +480,9 @@ export async function asistentPogovor(
   // Neposredna potrditev ali preklic cakajoce naloge lastnika z »da« ali »ne«
   const potrditevNaloge = await obdelajPotrditevNaloge(root, token, novo, zdaj);
   if (potrditevNaloge !== null) return zakljuci(potrditevNaloge);
+  // Samostojno ustvarjanje delovne kopije programa/aplikacije na neposredno zahtevo lastnika
+  const delovnaKopija = await obdelajNeposrednoDelovnoKopijo(novo);
+  if (delovnaKopija !== null) return zakljuci(delovnaKopija);
   // Neposredni n8n ukazi lastnika (seznam, predlog, potrditev/preklic zadnjega predloga): odloca koda iz BESEDILA LASTNIKA, po paketu
   // (njegov »da« ima prednost, ce caka njegov predlog). Zagon istega toka brez vprasanja samo z lastnikovim dovoljenjem za podobne.
   const zadnjiLinin = [...zgodovina].reverse().find((s) => s.vloga === "lina")?.besedilo ?? "";

@@ -923,6 +923,81 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         };
       },
     },
+    {
+      razred: "pisanje",
+      potrditev: true,
+      definicija: {
+        ime: "ustvari_delovno_kopijo",
+        opis:
+          "Ustvari samostojno, varno delovno kopijo programa ali aplikacije (git worktree z novo delovno vejo ali kopijo). " +
+          "Omogoca varno spreminjanje, preizkusanje in gradnjo paketov (deb, apk) brez vpliva na glavno vejo ali produkcijsko kodo.",
+        parametri: {
+          type: "object",
+          properties: {
+            izvornaPot: {
+              type: "string",
+              description: "Pot do programa ali aplikacije (npr. lina-racunalnik-0214, lina-android-0214 ali absolutna pot).",
+              maxLength: 512,
+            },
+            imeKopije: {
+              type: "string",
+              description: "Opcijsko ime delovne kopije ali veje.",
+              maxLength: 100,
+            },
+            nacin: {
+              type: "string",
+              enum: ["samodejno", "git-worktree", "kopija"],
+              description: "Nacin ustvarjanja: git-worktree (privzeto za git repozitorije) ali kopija.",
+            },
+          },
+          required: ["izvornaPot"],
+        },
+      },
+      izvedi: async (a) => {
+        const { ustvariDelovnoKopijo } = await import("./delovna-kopija.server.ts");
+        const izid = await ustvariDelovnoKopijo({
+          izvornaPot: String(a.izvornaPot ?? "").trim(),
+          imeKopije: typeof a.imeKopije === "string" ? a.imeKopije.trim() : undefined,
+          nacin: a.nacin === "kopija" ? "kopija" : a.nacin === "git-worktree" ? "git-worktree" : "samodejno",
+        });
+
+        if (!izid.ok) return napaka(izid.napaka);
+
+        return {
+          ok: true,
+          rezultat: izid.sporocilo,
+          delovnaPot: izid.delovnaPot,
+          izvornaPot: izid.izvornaPot,
+          nacin: izid.nacin,
+          veja: izid.veja,
+        };
+      },
+    },
+    {
+      razred: "pisanje",
+      potrditev: true,
+      definicija: {
+        ime: "odstrani_delovno_kopijo",
+        opis: "Varno odstrani prej ustvarjeno delovno kopijo programa ali aplikacije (git worktree remove ali brisanje mape).",
+        parametri: {
+          type: "object",
+          properties: {
+            delovnaPot: {
+              type: "string",
+              description: "Absolutna pot do delovne kopije, ki jo zelite odstraniti.",
+              maxLength: 512,
+            },
+          },
+          required: ["delovnaPot"],
+        },
+      },
+      izvedi: async (a) => {
+        const { odstraniDelovnoKopijo } = await import("./delovna-kopija.server.ts");
+        const izid = await odstraniDelovnoKopijo(String(a.delovnaPot ?? "").trim());
+        if (!izid.ok) return napaka(izid.sporocilo);
+        return { ok: true, rezultat: izid.sporocilo };
+      },
+    },
   ];
 }
 
