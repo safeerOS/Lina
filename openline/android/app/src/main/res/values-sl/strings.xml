@@ -865,6 +865,13 @@
     <string name="keys_sync_row_fmt">%1$s · %2$s · %3$s</string>
     <string name="keys_sync_row_used_fmt">%1$s · %2$s · %3$s (v uporabi na tem telefonu)</string>
     <string name="keys_sync_use">Uporabi na tem telefonu</string>
-    <string name="keys_sync_remove">Odstrani</string>
     <string name="keys_sync_remove_confirm_fmt">Odstranim ključ »%1$s« na vseh vaših napravah?</string>
+    <string name="keys_sync_remove">Odstrani</string>
+    <!-- Preverjeni klici -->
+    <string name="lina_calls_unreviewed_fmt">● %1$d nepreverjenih</string>
+    <string name="lina_calls_all_reviewed">Vsi klici preverjeni ✓</string>
+    <string name="lina_calls_mark_all_reviewed">Označi vse kot preverjeno</string>
+    <string name="lina_calls_mark_reviewed">Označi kot preverjeno</string>
+    <string name="lina_calls_reviewed">Preverjen ✓</string>
+    <string name="lina_calls_new">● Novo</string>
 </resources>

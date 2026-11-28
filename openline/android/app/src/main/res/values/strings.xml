@@ -868,4 +868,11 @@
     <string name="keys_sync_use">Use on this phone</string>
     <string name="keys_sync_remove">Remove</string>
     <string name="keys_sync_remove_confirm_fmt">Remove the key “%1$s” on all your devices?</string>
+    <!-- Preverjeni klici -->
+    <string name="lina_calls_unreviewed_fmt">● %1$d unreviewed</string>
+    <string name="lina_calls_all_reviewed">All calls reviewed ✓</string>
+    <string name="lina_calls_mark_all_reviewed">Mark all as reviewed</string>
+    <string name="lina_calls_mark_reviewed">Mark as reviewed</string>
+    <string name="lina_calls_reviewed">Reviewed ✓</string>
+    <string name="lina_calls_new">● New</string>
 </resources>

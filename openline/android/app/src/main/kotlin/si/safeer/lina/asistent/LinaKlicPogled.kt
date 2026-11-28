@@ -30,6 +30,7 @@ class LinaKlicPogled(
     private val a: Context,
     /** Poslje povzetek v Pogovor (prikaz, poziv); vrne false, ce Lina nima mozganov (takrat lokalni povzetek). */
     private val povzetek: (String, String) -> Boolean = { _, _ -> false },
+    private val obSpremembi: (() -> Unit)? = null,
 ) {
     val pogled: LinearLayout = LinearLayout(a, null, 0, R.style.Gw_Panel).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
 
@@ -50,6 +51,40 @@ class LinaKlicPogled(
             setTextAppearance(R.style.Gw_Body); text = naslov; typeface = android.graphics.Typeface.DEFAULT_BOLD
             isAccessibilityHeading = true
         })
+
+        // Nadzorna vrstica za preverjene klice (značka stanja in gumb za označitev vseh)
+        val nepreverjeni = PreverjeniKliciTelefon.steviloNepreverjenih(a, klici)
+        val nadzorVrstica = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt())
+        }
+        val statusZnacka = TextView(a).apply {
+            setTextAppearance(R.style.Gw_Body)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            if (nepreverjeni > 0) {
+                text = a.getString(R.string.lina_calls_unreviewed_fmt, nepreverjeni)
+                setTextColor(a.getColor(R.color.accent))
+            } else {
+                text = a.getString(R.string.lina_calls_all_reviewed)
+                setTextColor(a.getColor(R.color.live))
+            }
+        }
+        nadzorVrstica.addView(statusZnacka, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        if (nepreverjeni > 0) {
+            val gumbVsi = Button(a, null, 0, R.style.Gw_Button).apply {
+                text = a.getString(R.string.lina_calls_mark_all_reviewed)
+                textSize = 12f
+                setOnClickListener {
+                    PreverjeniKliciTelefon.oznaciVsePreverjene(a, klici)
+                    osvezi()
+                    obSpremembi?.invoke()
+                }
+            }
+            nadzorVrstica.addView(gumbVsi)
+        }
+        pogled.addView(nadzorVrstica)
+
         // Mapa z datotekami klicev: pot in gumb, ki jo odpre (lastnik 22. 11. 2026).
         val vrsticaMape = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
         vrsticaMape.addView(TextView(a).apply {
@@ -64,12 +99,14 @@ class LinaKlicPogled(
         for (s in skupine.take(30)) {
             val zadnji = s.klici.first()
             val ime = s.prikaz.ifBlank { a.getString(R.string.lina_calls_unknown) }
+            val vsiPreverjeni = s.klici.all { PreverjeniKliciTelefon.jePreverjen(a, it) }
+            val oznakaStanja = if (vsiPreverjeni) a.getString(R.string.lina_calls_reviewed) else a.getString(R.string.lina_calls_new)
             // Brez sporocila: razlog + klicateljeve besede dobesedno (22. 11. 2026: razlog je obljubljal »spodaj je dobesedno«, pod njim pa ni bilo nic).
             val sporocilo = zadnji.sporocilo.ifBlank { dobesednoZRazlogom(zadnji) }
             val stevec = if (s.klici.size > 1) a.getString(R.string.lina_calls_count_fmt, s.klici.size) + " · " else ""
             pogled.addView(TextView(a).apply {
                 setTextAppearance(R.style.Gw_Body)
-                text = "$ime · ${s.stevilka}" +
+                text = "$ime · ${s.stevilka} · $oznakaStanja" +
                     (if (zadnji.podjetje.isNotBlank()) " · ${zadnji.podjetje}" else "") +
                     "\n$stevec${oblika.oblikaCasa(zadnji.casZacetka)}" +
                     (if (sporocilo.isNotBlank()) "\n$sporocilo" else "")
@@ -106,9 +143,15 @@ class LinaKlicPogled(
             }
         }.trim()
         val naslov = s.prikaz.ifBlank { a.getString(R.string.lina_calls_unknown) } + " · " + s.stevilka
+        val vsiPreverjeni = s.klici.all { PreverjeniKliciTelefon.jePreverjen(a, it) }
         val d = AlertDialog.Builder(a)
             .setTitle(naslov)
             .setMessage(besedilo)
+            .setNeutralButton(if (vsiPreverjeni) a.getString(R.string.lina_calls_reviewed) else a.getString(R.string.lina_calls_mark_reviewed)) { _, _ ->
+                s.klici.forEach { PreverjeniKliciTelefon.oznaciKlic(a, it.id, !vsiPreverjeni) }
+                osvezi()
+                obSpremembi?.invoke()
+            }
             .setNegativeButton(R.string.close, null)
         if (s.klici.size > 1) d.setPositiveButton(R.string.lina_calls_summary) { _, _ -> povzemi(s) }
         d.pokaziVarno()
