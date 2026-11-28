@@ -572,4 +572,21 @@ describe("oznaka [[agent-naloga: ...]] v pogovoru", { concurrency: 1 }, () => {
     assert.equal(brezOznak("x [[agent-naloga: pi | /a | zdaj | y]]"), "x [agent-naloga: pi | /a | zdaj | y]]");
     assert.equal(brezOznak("[[ Agent-Naloga :"), "[agent-naloga:");
   });
+
+  it("podrobno sporocilo napake: manjkajoce geslo lastnika usmeri v Nastavitve", async () => {
+    const e = await okolje("brez-gesla");
+    // Simuliramo prazne podatke brez auth.json (ownerExists vrne false)
+    const prazniPodatki = path.join(e.osnova, "prazni-podatki");
+    mkdirSync(prazniPodatki, { recursive: true });
+    const odgovor = await obdelajClaudeCode(prazniPodatki, `Naloga. [[agent-naloga: agy | ${e.projekt} | zdaj | Naredi nekaj.]]`, true, e.o);
+    assert.ok(odgovor.includes("v programu še nimate nastavljenega gesla lastnika. Najprej ga nastavite v Nastavitve > Geslo"));
+  });
+
+  it("podrobno sporocilo napake: skrita mapa pojasni pravilo o mapah s piko", async () => {
+    const e = await okolje("skrita-mapa");
+    const skritaPot = path.join(e.dom, ".skrita-mapa", "projekt");
+    mkdirSync(skritaPot, { recursive: true });
+    const odgovor = await obdelajClaudeCode(e.podatki, `Naloga. [[agent-naloga: agy | ${skritaPot} | zdaj | Naredi nekaj.]]`, true, e.o);
+    assert.ok(odgovor.includes("je v skriti mapi (vsebuje mapo s piko"));
+  });
 });

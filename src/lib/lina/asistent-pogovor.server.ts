@@ -13,7 +13,7 @@ import { naucIzDokumenta, odsekStrokPogovor, zabeleziPogovorLastnika } from "./s
 import { ucenjeLHOdsek, ucenjeLHSporocilo } from "./ucenje-lh-vrata.server.ts";
 import { besediloDatotek, oznakaPriponk, pripraviPriponke } from "./priponke.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
-import { predlagajClaudeNalogo, type Odvisnosti } from "./claude-naloge.server.ts";
+import { predlagajClaudeNalogo, predlagajClaudeNalogoPodrobno, type Odvisnosti } from "./claude-naloge.server.ts";
 import { NAVODILO_OZNAKE, imaNevidne, izluciPredloge } from "./claude-naloge.ts";
 import { jeVklopljeno as jeGradnjaVklopljena, obdelajGradnjo } from "./gradnje-github.server.ts";
 import { NAVODILO_OZNAKE_GRADNJE } from "./gradnje-github.ts";
@@ -280,13 +280,43 @@ export async function obdelajClaudeCode(root: string, odgovor: string, dovoliPre
     return `${brezTrditev}\n\n(Naloge nisem pripravila: mape ${mapa} na tem računalniku ni. Katera je prava pot projekta? Povejte jo, pa nalogo pripravim.)`.trim();
   }
   // [[agent-naloga: ...]] (24. 11. 2026): drug agent ali kasnejsi zagon; se vedno samo predlog, ki ga lastnik potrdi
-  const z = await predlagajClaudeNalogo(root, p.mapa, p.naloga, o, new Date(), { ...(p.agent ? { agent: p.agent, pogoj: p.pogoj } : {}), ...(brezDovoljenjaPodobnih ? { brezDovoljenjaPodobnih } : {}) });
+  const izidPodrobno = await predlagajClaudeNalogoPodrobno(root, p.mapa, p.naloga, o, new Date(), { ...(p.agent ? { agent: p.agent, pogoj: p.pogoj } : {}), ...(brezDovoljenjaPodobnih ? { brezDovoljenjaPodobnih } : {}) });
   const komu = p.agent ? "agenta" : "Claude Code";
-  // A7: skriti znaki v besedilu ali mapi - lastnik mora potrditi natanko to, kar vidi, zato predloga ni
-  const zakaj = imaNevidne(p.naloga) || imaNevidne(p.mapa) ? "besedilo ali mapa vsebuje skrite (nevidne) znake" : `${p.agent ? "agent, mapa, čas" : "mapa"} ali besedilo ni dovoljeno`;
-  const izid = !z ? `(Naloge za ${komu} nisem pripravila: ${zakaj}.)`
-    : z.stanje === "caka" ? `(Predlog naloge za ${komu} čaka vašo potrditev v zavihku Računalnik.)`
-    : `(Naloga za ${komu} je potrjena po vašem dovoljenju za podobne naloge; preklic v Nastavitvah > Dovoljenja.)`;
+  let izid: string;
+  if (!izidPodrobno.uspeh) {
+    const razlog = izidPodrobno.razlog;
+    let zakaj: string;
+    if (imaNevidne(p.naloga) || imaNevidne(p.mapa) || razlog === "besedilo-nevidni") {
+      zakaj = "besedilo ali mapa vsebuje skrite (nevidne) znake";
+    } else if (razlog === "geslo") {
+      zakaj = "v programu še nimate nastavljenega gesla lastnika. Najprej ga nastavite v Nastavitve > Geslo (ali prijava), da boste lahko potrjevali naloge";
+    } else if (razlog === "mapa-skrita") {
+      zakaj = `mapa »${p.mapa}« je v skriti mapi (vsebuje mapo s piko, npr. .gemini). Za varnost morajo biti projektne mape v običajnih mapah (npr. ~/safeer-delo/...)`;
+    } else if (razlog === "mapa-zunaj") {
+      zakaj = `mapa »${p.mapa}« je zunaj dovoljenega domačega imenika`;
+    } else if (razlog === "mapa-podatki") {
+      zakaj = "mapa je v podatkovni mapi programa Lina, kar ni dovoljeno";
+    } else if (razlog === "mapa-prepovedana" || razlog === "mapa-povezava") {
+      zakaj = "mapa ali povezava je na seznamu prepovedanih map za tega agenta (Scit, YouTube, Google prijava)";
+    } else if (razlog === "polno-cakajoce") {
+      zakaj = "v zavihku Računalnik že čakata dve nepotrjeni nalogi. Najprej potrdite ali zavrzite obstoječi predlog";
+    } else if (razlog === "agent") {
+      zakaj = `agent »${p.agent}« ni veljaven (podprti so claude, agy, opencode, kimi, pi, grok)`;
+    } else if (razlog === "agent-izklopljen") {
+      zakaj = `agent »${p.agent}« je v nastavitvah izklopljen ali nepripravljen`;
+    } else if (razlog === "pogoj") {
+      zakaj = "neveljaven čas ali pogoj izvajanja naloge";
+    } else if (razlog === "besedilo") {
+      zakaj = "besedilo naloge je predolgo ali prazno";
+    } else {
+      zakaj = `${p.agent ? "agent, mapa, čas" : "mapa"} ali besedilo ni dovoljeno`;
+    }
+    izid = `(Naloge za ${komu} nisem pripravila: ${zakaj}.)`;
+  } else {
+    const z = izidPodrobno.zapis;
+    izid = z.stanje === "caka" ? `(Predlog naloge za ${komu} čaka vašo potrditev v zavihku Računalnik.)`
+      : `(Naloga za ${komu} je potrjena po vašem dovoljenju za podobne naloge; preklic v Nastavitvah > Dovoljenja.)`;
+  }
   return `${brezTrditev}\n\n${izid}`.trim();
 }
 

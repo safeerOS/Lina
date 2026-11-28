@@ -1494,6 +1494,47 @@ async function dodeli(root: string, izvor: IzvorNaloge, u: Record<string, unknow
   return z;
 }
 
+export type IzidPredlogaNaloge =
+  | { uspeh: true; zapis: ZapisNaloge }
+  | { uspeh: false; razlog: RazlogNaloge };
+
+/**
+ * Podrobna razlicica predloga naloge: ob neuspehu vrne tocen razlog (RazlogNaloge),
+ * da asistent-pogovor.server.ts lastniku natancno pojasni, zakaj predlog ni nastal (npr. geslo, mapa-skrita ...).
+ */
+export async function predlagajClaudeNalogoPodrobno(
+  dir: string | undefined,
+  mapa: unknown,
+  besedilo: unknown,
+  o: Odvisnosti = {},
+  zdaj = new Date(),
+  agent: { agent?: string; pogoj?: string; brezDovoljenjaPodobnih?: boolean } = {},
+): Promise<IzidPredlogaNaloge> {
+  try {
+    const pogoj = agent.pogoj === undefined ? undefined : pogojIzOznake(agent.pogoj, zdaj);
+    if (pogoj === null) return { uspeh: false, razlog: "pogoj" };
+    const root = resolveDataDir(dir);
+    const z = await dodajPredlog(root, "lina", mapa, besedilo, o, zdaj, agent.agent ?? "claude", pogoj);
+    // Lastnik je ze dovolil podobne naloge (isti agent, ista kanonicna mapa; Nastavitve > Dovoljenja): ista pot kot njegova potrditev,
+    // zato veljajo opozorilo, agent, prepovedane mape in meje. Ce potrditev ne uspe, predlog ostane in caka lastnika.
+    // B1 (1750): obseg ne vsebuje besedila naloge, zato tvegano besedilo (brisanje, push, posiljanje, placilo, kljuci, sudo,
+    // namestitev; lahko vbrizgano iz vsebine, ki jo bere model) vedno caka lastnika.
+    // Naloga 8 (pregled V2): predlog orkestratorja (besedilo izbere model, ki bere izide orodij) dovoljenja podobnih ne uporabi.
+    if (!agent.brezDovoljenjaPodobnih && !jeTveganoDejanje(z.besedilo) && await najdiDovoljenje(root, "naloga-agentu", { agent: z.agent ?? "claude", mapa: z.mapa }, {}, zdaj)) {
+      try {
+        await potrdi(root, z.id, z.zgostitev, o, zdaj);
+      } catch {
+        return { uspeh: true, zapis: z };
+      }
+      return { uspeh: true, zapis: (await preberi(root)).naloge.find((n) => n.id === z.id) ?? z };
+    }
+    return { uspeh: true, zapis: z };
+  } catch (napaka) {
+    if (napaka instanceof ClaudeNalogaNapaka) return { uspeh: false, razlog: napaka.razlog };
+    return { uspeh: false, razlog: "ukaz" };
+  }
+}
+
 /**
  * Lina (asistentka) predlaga nalogo iz oznake v odgovoru. Klice jo samo asistent-pogovor.server.ts v seji lastnika;
  * izid je vedno samo predlog, ki caka potrditev. Napaka nikoli ne podre pogovora (vrne null).
@@ -1506,28 +1547,8 @@ export async function predlagajClaudeNalogo(
   zdaj = new Date(),
   agent: { agent?: string; pogoj?: string; brezDovoljenjaPodobnih?: boolean } = {},
 ): Promise<ZapisNaloge | null> {
-  try {
-    const pogoj = agent.pogoj === undefined ? undefined : pogojIzOznake(agent.pogoj, zdaj);
-    if (pogoj === null) return null;
-    const root = resolveDataDir(dir);
-    const z = await dodajPredlog(root, "lina", mapa, besedilo, o, zdaj, agent.agent ?? "claude", pogoj);
-    // Lastnik je ze dovolil podobne naloge (isti agent, ista kanonicna mapa; Nastavitve > Dovoljenja): ista pot kot njegova potrditev,
-    // zato veljajo opozorilo, agent, prepovedane mape in meje. Ce potrditev ne uspe, predlog ostane in caka lastnika.
-    // B1 (1750): obseg ne vsebuje besedila naloge, zato tvegano besedilo (brisanje, push, posiljanje, placilo, kljuci, sudo,
-    // namestitev; lahko vbrizgano iz vsebine, ki jo bere model) vedno caka lastnika.
-    // Naloga 8 (pregled V2): predlog orkestratorja (besedilo izbere model, ki bere izide orodij) dovoljenja podobnih ne uporabi.
-    if (!agent.brezDovoljenjaPodobnih && !jeTveganoDejanje(z.besedilo) && await najdiDovoljenje(root, "naloga-agentu", { agent: z.agent ?? "claude", mapa: z.mapa }, {}, zdaj)) {
-      try {
-        await potrdi(root, z.id, z.zgostitev, o, zdaj);
-      } catch {
-        return z;
-      }
-      return (await preberi(root)).naloge.find((n) => n.id === z.id) ?? z;
-    }
-    return z;
-  } catch {
-    return null;
-  }
+  const izid = await predlagajClaudeNalogoPodrobno(dir, mapa, besedilo, o, zdaj, agent);
+  return izid.uspeh ? izid.zapis : null;
 }
 
 /** Potrditev predloga (»caka«) ali zamujene dodeljene naloge (»zamujeno«): zgostitev mora biti ista, kot jo je lastnik videl. */

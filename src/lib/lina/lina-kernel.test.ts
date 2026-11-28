@@ -1,0 +1,82 @@
+import assert from "node:assert";
+import { describe, it, before, after } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import {
+  dobiKernelZeton,
+  zagnanKernel,
+  preveriKernelStanje,
+  izvediKernelUkaz,
+  kernelZapisiDatoteko,
+  kernelPreberiDatoteko,
+  ustaviKernel,
+} from "./lina-kernel.server.ts";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+describe("Lina-Kernel modul in lokalni API", () => {
+  const testDir = mkdtempSync(path.join(tmpdir(), "lina-kernel-test-"));
+  const testVrata = 17447;
+  const korenProjekta = path.resolve(__dirname, "../../..");
+
+  before(async () => {
+    // Zagotovi zagon testnega kernel strežnika
+    const ok = await zagnanKernel(korenProjekta, testDir, testVrata);
+    assert.ok(ok, "Lina-Kernel strežnik se mora uspešno zagnati na testnih vratih");
+  });
+
+  after(() => {
+    ustaviKernel();
+    try {
+      rmSync(testDir, { recursive: true, force: true });
+    } catch {
+      // ignoriraj
+    }
+  });
+
+  it("dobiKernelZeton: prebere ali ustvari veljaven varen žeton dolžine vsaj 16", () => {
+    const zeton = dobiKernelZeton(testDir);
+    assert.ok(typeof zeton === "string");
+    assert.ok(zeton.length >= 16);
+    // Drugi klic mora vrniti isti žeton
+    assert.equal(dobiKernelZeton(testDir), zeton);
+  });
+
+  it("preveriKernelStanje: vrne stanje strežnika z veljavnim žetonom", async () => {
+    const stanje = await preveriKernelStanje(testVrata, testDir);
+    assert.ok(stanje !== null);
+    assert.equal(stanje.uspeh, true);
+    assert.equal(stanje.modul, "lina-kernel");
+    assert.ok(stanje.pid > 0);
+    assert.ok(typeof stanje.adb.namescen === "boolean");
+  });
+
+  it("izvediKernelUkaz: varno izvede ukaz in vrne stdout ter kodo 0", async () => {
+    const izid = await izvediKernelUkaz("echo 'Pozdravljena Lina'", testDir, 10, {}, testVrata, testDir);
+    assert.equal(izid.uspeh, true);
+    assert.equal(izid.koda, 0);
+    assert.ok(izid.stdout.includes("Pozdravljena Lina"));
+    assert.ok(izid.trajanje_ms >= 0);
+  });
+
+  it("izvediKernelUkaz: zavrne prepovedane destruktivne ukaze", async () => {
+    const izid = await izvediKernelUkaz("rm -rf / --no-preserve-root", testDir, 5, {}, testVrata, testDir);
+    assert.equal(izid.uspeh, false);
+    assert.ok(izid.stderr.includes("prepovedan"));
+  });
+
+  it("datoteke: atomarno zapiše in prebere datoteko", async () => {
+    const testDatoteka = path.join(testDir, "podmapa", "test.txt");
+    const testVsebina = "Vsebina za test Lina Kernel " + Date.now();
+
+    const zapis = await kernelZapisiDatoteko(testDatoteka, testVsebina, true, testVrata, testDir);
+    assert.equal(zapis.uspeh, true);
+
+    const branje = await kernelPreberiDatoteko(testDatoteka, 100000, testVrata, testDir);
+    assert.equal(branje.uspeh, true);
+    assert.equal(branje.vsebina, testVsebina);
+  });
+});

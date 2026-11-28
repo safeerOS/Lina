@@ -1892,3 +1892,15 @@ Lastnik: »pa imejmo mi tudi za ta del kode licenco AGPL«. Lina se iz lastnikov
 - Nova naloga s telefona gre na najmanj obremenjen dosegljiv racunalnik (load5/jedro, prag 1,25, prost RAM >= 1500 MB; RazdelitevDela.cilj); uporabnik lahko izbere rocno (»Uporabi samo tega«) ali racunalnik izkljuci. Vse poti naloge (poizvedbe, odgovori, nadaljevanje, ustavitev) gredo racunalniku ob oddaji (Racunalniki.zaNalogo), izbira v zavihku ali nova seznanitev ga ne zamenjata; dolgovan /ustavi gre vsem racunalnikom. Telefon dela eno nalogo naenkrat (hkratni nalogi na dveh racunalnikih: v kodi se ni).
 - Zapisi klicev in pogovor se sinhronizirajo samo z GLAVNIM racunalnikom (prvi seznanjeni); sinhronizacija z vec racunalniki (vrsta po racunalniku) in podpis, ki veze ciljni racunalnik (ponovitev podpisane zahteve z enega racunalnika na drugega v oknu 2 min): v kodi se ni.
 - Racunalnik z racunalnikom (predaja naloge, »Moji racunalniki« na racunalniku): v kodi se ni - odlocitev vodje (0.2.14 ali naslednji sklop).
+
+## Lina-Kernel in natančno sporočanje napak predlogov nalog (lastnik 28. 11. 2026)
+- **Natančno sporočanje napak pri predlogih nalog**:
+  - `claude-naloge.server.ts` izvaža `predlagajClaudeNalogoPodrobno`, ki vrne točen `razlog` ob napaki (npr. `geslo`, `mapa-skrita`, `mapa-zunaj`, `mapa-prepovedana`, `polno-cakajoce`, `agent`, `pogoj`, itd.).
+  - `asistent-pogovor.server.ts` v `obdelajClaudeCode` ne vrača več nejasnega pavšalnega sporočila »agent, mapa, čas ali besedilo ni dovoljeno«, temveč lastniku natančno pojasni vzrok: če manjka geslo lastnika (`geslo`), ga usmeri v Nastavitve > Geslo; če je pot v skriti mapi (`mapa-skrita`), pojasni, da mapa vsebuje piko (npr. `.gemini`) in da morajo biti projekti v običajnih mapah.
+- **Lina-Kernel modul (`scripts/lina-kernel.py` in `lina-kernel.server.ts`)**:
+  - Samostojna Python storitev, ki posluša na `127.0.0.1:7447` z varnim preverjanjem žetona (Bearer / X-Lina-Kernel-Token).
+  - Terminal: varno izvajanje ukazov v delovnem imeniku z zajemom `stdout`, `stderr`, kode in časa; zaščita pred destruktivnimi sistemskimi ukazi.
+  - Datoteke: drevesni pregled (`/api/datoteke/drevo`), varno branje (`/api/datoteke/preberi`) in atomarno pisanje (`/api/datoteke/zapisi`).
+  - ADB: neposredno izvajanje ADB ukazov na povezanem telefonu (`/api/adb`).
+  - Zaščita pred sirotami: `_ob_smrti_starsa` z `PR_SET_PDEATHSIG` na Linuxu.
+
