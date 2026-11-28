@@ -511,7 +511,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                         onClick={() => preklopiPrepis(sid)}
                         className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
                           odprt
-                            ? "bg-[var(--color-ink)] text-white"
+                            ? "bg-[var(--color-ink-fill)] text-white"
                             : "bg-[var(--color-sheet)] text-[var(--color-ink)] hover:bg-[var(--color-rule)]"
                         }`}
                       >
