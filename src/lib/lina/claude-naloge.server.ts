@@ -160,8 +160,60 @@ export type PreverbaZagona = (program: string, args: readonly string[], rokMs: n
  * Claude Code uporabi svojo prijavo (~/.claude), ne kljuca iz okolja Line.
  */
 const DOVOLJENO_OKOLJE = /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|LC_[A-Z]+|TERM|COLORTERM|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_[A-Z_]+|DBUS_SESSION_BUS_ADDRESS|TMPDIR|TZ)$/;
+
+/** Standardne uporabniske in sistemske mape za programe (zagotavlja najdbo agentov v GUI, Electron in systemd zagonih). */
+export function standardnePoti(dom: string = homedir()): string[] {
+  return [
+    path.join(dom, ".local/bin"),
+    path.join(dom, ".kimi-code/bin"),
+    path.join(dom, ".npm-global/bin"),
+    path.join(dom, ".cargo/bin"),
+    path.join(dom, "bin"),
+    "/usr/local/bin",
+    "/usr/local/sbin",
+    "/usr/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+  ];
+}
+
+export function dopolniPath(pathNiz?: string, dom: string = homedir()): string {
+  const obstojece = (pathNiz ?? "").split(path.delimiter).filter(Boolean);
+  const prednostne = [
+    path.join(dom, ".local/bin"),
+    path.join(dom, ".kimi-code/bin"),
+    path.join(dom, ".npm-global/bin"),
+    path.join(dom, ".cargo/bin"),
+    path.join(dom, "bin"),
+    "/usr/local/bin",
+    "/usr/local/sbin",
+  ];
+  const sistemske = [
+    "/usr/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+  ];
+  const zbrane: string[] = [];
+  // naloga 38: sistemske mape NAJPREJ, uporabniske (pisljive za vsak proces uporabnika) na konec - bwrap, git, adb se ne zamenjajo
+  for (const p of [...prednostne.filter((x) => x.startsWith("/usr/")), ...sistemske]) {
+    if (!zbrane.includes(p)) zbrane.push(p);
+  }
+  for (const p of obstojece) {
+    if (!zbrane.includes(p)) zbrane.push(p);
+  }
+  for (const p of prednostne) {
+    if (!zbrane.includes(p)) zbrane.push(p);
+  }
+  return zbrane.join(path.delimiter);
+}
+
 export function okoljeZaAgenta(okolje: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(okolje).filter(([k]) => DOVOLJENO_OKOLJE.test(k)));
+  const cisto = Object.fromEntries(Object.entries(okolje).filter(([k]) => DOVOLJENO_OKOLJE.test(k)));
+  const dom = cisto.HOME ?? okolje.HOME ?? homedir();
+  cisto.PATH = dopolniPath(cisto.PATH, dom);
+  return cisto;
 }
 
 export type Odvisnosti = {
@@ -266,14 +318,19 @@ export type JavnoStanjeNalog = {
 
 /** Program na PATH (izvedljiva datoteka) ali null. */
 export function najdiNaPoti(ime: string, okolje: NodeJS.ProcessEnv = process.env): string | null {
-  for (const mapa of (okolje.PATH ?? "").split(path.delimiter)) {
-    if (!mapa || !path.isAbsolute(mapa)) continue;
-    const pot = path.join(mapa, ime);
-    try {
-      accessSync(pot, constants.X_OK);
-      return pot;
-    } catch {
-      /* ni tu */
+  const dom = okolje.HOME ?? homedir();
+  const poti = dopolniPath(okolje.PATH, dom).split(path.delimiter);
+  const imena = ime === "agy" ? ["agy", "antigravity"] : ime === "antigravity" ? ["antigravity", "agy"] : [ime];
+  for (const poskus of imena) {
+    for (const mapa of poti) {
+      if (!mapa || !path.isAbsolute(mapa)) continue;
+      const pot = path.join(mapa, poskus);
+      try {
+        accessSync(pot, constants.X_OK);
+        return pot;
+      } catch {
+        /* ni tu */
+      }
     }
   }
   return null;
@@ -481,8 +538,12 @@ export async function mejeOrodijOrkestratorja(dir?: string, o: Odvisnosti = {}):
   const dovoljene: string[] = [];
   for (const d of s.mape) {
     const k = await kanonicna(d);
-    // koren s skritim delom poti (npr. ~/.ssh) nikoli ni dovoljen (preverja se sicer le pot od korena naprej)
-    if (k && !razlogDovoljeneMape(k, dom, podatki) && !k.split(/[\\/]+/).some((x) => x.startsWith("."))) dovoljene.push(k);
+    // koren s skritim delom poti (npr. ~/.ssh) nikoli ni dovoljen, razen uradnega scratch delovnega okolja
+    // naloga 38: izjema velja samo za ~/.gemini/antigravity/scratch in njene podmape brez nadaljnjega skritega dela (prej podniz kjer koli v poti)
+    const scratch = path.join(dom, ".gemini", "antigravity", "scratch");
+    const relS = k ? path.relative(scratch, k) : "..";
+    const vScratch = relS === "" || (!relS.startsWith("..") && !path.isAbsolute(relS) && !relS.split(/[\\/]+/).some((x) => x.startsWith(".")));
+    if (k && !razlogDovoljeneMape(k, dom, podatki) && (!k.split(/[\\/]+/).some((x) => x.startsWith(".")) || vScratch)) dovoljene.push(k);
   }
   const prepovedane = [...(s.prepovedane ?? [])];
   for (const p of s.prepovedane ?? []) {
@@ -1494,6 +1555,47 @@ async function dodeli(root: string, izvor: IzvorNaloge, u: Record<string, unknow
   return z;
 }
 
+export type IzidPredlogaNaloge =
+  | { uspeh: true; zapis: ZapisNaloge }
+  | { uspeh: false; razlog: RazlogNaloge };
+
+/**
+ * Podrobna razlicica predloga naloge: ob neuspehu vrne tocen razlog (RazlogNaloge),
+ * da asistent-pogovor.server.ts lastniku natancno pojasni, zakaj predlog ni nastal (npr. geslo, mapa-skrita ...).
+ */
+export async function predlagajClaudeNalogoPodrobno(
+  dir: string | undefined,
+  mapa: unknown,
+  besedilo: unknown,
+  o: Odvisnosti = {},
+  zdaj = new Date(),
+  agent: { agent?: string; pogoj?: string; brezDovoljenjaPodobnih?: boolean } = {},
+): Promise<IzidPredlogaNaloge> {
+  try {
+    const pogoj = agent.pogoj === undefined ? undefined : pogojIzOznake(agent.pogoj, zdaj);
+    if (pogoj === null) return { uspeh: false, razlog: "pogoj" };
+    const root = resolveDataDir(dir);
+    const z = await dodajPredlog(root, "lina", mapa, besedilo, o, zdaj, agent.agent ?? "claude", pogoj);
+    // Lastnik je ze dovolil podobne naloge (isti agent, ista kanonicna mapa; Nastavitve > Dovoljenja): ista pot kot njegova potrditev,
+    // zato veljajo opozorilo, agent, prepovedane mape in meje. Ce potrditev ne uspe, predlog ostane in caka lastnika.
+    // B1 (1750): obseg ne vsebuje besedila naloge, zato tvegano besedilo (brisanje, push, posiljanje, placilo, kljuci, sudo,
+    // namestitev; lahko vbrizgano iz vsebine, ki jo bere model) vedno caka lastnika.
+    // Naloga 8 (pregled V2): predlog orkestratorja (besedilo izbere model, ki bere izide orodij) dovoljenja podobnih ne uporabi.
+    if (!agent.brezDovoljenjaPodobnih && !jeTveganoDejanje(z.besedilo) && await najdiDovoljenje(root, "naloga-agentu", { agent: z.agent ?? "claude", mapa: z.mapa }, {}, zdaj)) {
+      try {
+        await potrdi(root, z.id, z.zgostitev, o, zdaj);
+      } catch {
+        return { uspeh: true, zapis: z };
+      }
+      return { uspeh: true, zapis: (await preberi(root)).naloge.find((n) => n.id === z.id) ?? z };
+    }
+    return { uspeh: true, zapis: z };
+  } catch (napaka) {
+    if (napaka instanceof ClaudeNalogaNapaka) return { uspeh: false, razlog: napaka.razlog };
+    return { uspeh: false, razlog: "ukaz" };
+  }
+}
+
 /**
  * Lina (asistentka) predlaga nalogo iz oznake v odgovoru. Klice jo samo asistent-pogovor.server.ts v seji lastnika;
  * izid je vedno samo predlog, ki caka potrditev. Napaka nikoli ne podre pogovora (vrne null).
@@ -1506,28 +1608,8 @@ export async function predlagajClaudeNalogo(
   zdaj = new Date(),
   agent: { agent?: string; pogoj?: string; brezDovoljenjaPodobnih?: boolean } = {},
 ): Promise<ZapisNaloge | null> {
-  try {
-    const pogoj = agent.pogoj === undefined ? undefined : pogojIzOznake(agent.pogoj, zdaj);
-    if (pogoj === null) return null;
-    const root = resolveDataDir(dir);
-    const z = await dodajPredlog(root, "lina", mapa, besedilo, o, zdaj, agent.agent ?? "claude", pogoj);
-    // Lastnik je ze dovolil podobne naloge (isti agent, ista kanonicna mapa; Nastavitve > Dovoljenja): ista pot kot njegova potrditev,
-    // zato veljajo opozorilo, agent, prepovedane mape in meje. Ce potrditev ne uspe, predlog ostane in caka lastnika.
-    // B1 (1750): obseg ne vsebuje besedila naloge, zato tvegano besedilo (brisanje, push, posiljanje, placilo, kljuci, sudo,
-    // namestitev; lahko vbrizgano iz vsebine, ki jo bere model) vedno caka lastnika.
-    // Naloga 8 (pregled V2): predlog orkestratorja (besedilo izbere model, ki bere izide orodij) dovoljenja podobnih ne uporabi.
-    if (!agent.brezDovoljenjaPodobnih && !jeTveganoDejanje(z.besedilo) && await najdiDovoljenje(root, "naloga-agentu", { agent: z.agent ?? "claude", mapa: z.mapa }, {}, zdaj)) {
-      try {
-        await potrdi(root, z.id, z.zgostitev, o, zdaj);
-      } catch {
-        return z;
-      }
-      return (await preberi(root)).naloge.find((n) => n.id === z.id) ?? z;
-    }
-    return z;
-  } catch {
-    return null;
-  }
+  const izid = await predlagajClaudeNalogoPodrobno(dir, mapa, besedilo, o, zdaj, agent);
+  return izid.uspeh ? izid.zapis : null;
 }
 
 /** Potrditev predloga (»caka«) ali zamujene dodeljene naloge (»zamujeno«): zgostitev mora biti ista, kot jo je lastnik videl. */

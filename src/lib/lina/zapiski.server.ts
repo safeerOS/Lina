@@ -420,22 +420,44 @@ const privzetiZagon: ZagonOdpiranja = (ukaz, args) =>
 
 export type IzidOdpiranja = { ok: boolean; mapa: string; razlog: string };
 
-/** Gumb »Odpri mapo«: samo mapa zapiskov, kanonicna pot po preverbi, nikoli pot iz zahteve. */
-export async function odpriMapoZapiskov(
-  token: string | null,
-  dir?: string,
-  zagon: ZagonOdpiranja = privzetiZagon,
+async function zazeniUpravitelj(
+  mapa: string,
+  zagon: ZagonOdpiranja,
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<IzidOdpiranja> {
-  const root = resolveDataDir(dir);
-  await requireOwner(token, root);
-  const mapa = await mapaZaPisanje(root);
   // Brez namizja (strezniska seja) upravitelja ni; uporabnik dobi pot za kopiranje.
   if (platform === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY) return { ok: false, mapa, razlog: t("mapaNeOdpre") };
   const [ukaz, args] = platform === "win32" ? ["explorer.exe", [mapa]] : platform === "darwin" ? ["open", [mapa]] : ["xdg-open", [mapa]];
   const uspelo = await zagon(ukaz, args).catch(() => false);
   return uspelo ? { ok: true, mapa, razlog: "" } : { ok: false, mapa, razlog: t("mapaNeOdpre") };
+}
+
+/** Gumb »Odpri mapo«: samo mapa zapiskov, kanonicna pot po preverbi, nikoli pot iz zahteve. */
+export async function odpriMapoZapiskov(
+  token: string | null,
+  dir?: string,
+  zagon: ZagonOdpiranja = privzetiZagon,
+  platform?: NodeJS.Platform,
+  env?: NodeJS.ProcessEnv,
+): Promise<IzidOdpiranja> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  const mapa = await mapaZaPisanje(root);
+  return zazeniUpravitelj(mapa, zagon, platform, env);
+}
+
+/** Gumb »Odpri mapo podatkov«: celotna mapa podatkov (~/.config/Lina/podatki) z calls.json, sinhron-telefon.json in zapiski/. */
+export async function odpriMapoPodatkov(
+  token: string | null,
+  dir?: string,
+  zagon: ZagonOdpiranja = privzetiZagon,
+  platform?: NodeJS.Platform,
+  env?: NodeJS.ProcessEnv,
+): Promise<IzidOdpiranja> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  return zazeniUpravitelj(root, zagon, platform, env);
 }
 
 

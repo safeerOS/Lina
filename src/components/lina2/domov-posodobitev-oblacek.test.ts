@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { t2, sl2, en2 } from "./besedila.ts";
+
+test("besedila za oblaček posodobitve: slovenski in angleški prevodi", () => {
+  assert.ok(sl2.posGovorNaslov.includes("{r}"));
+  assert.ok(sl2.posGovorPoziv.length > 5);
+  assert.ok(sl2.posGovorZacenjam.length > 5);
+  assert.ok(sl2.posGovorZacela.length > 5);
+  assert.ok(sl2.posGovorNapaka.length > 5);
+
+  assert.ok(en2.posGovorNaslov.includes("{r}"));
+  assert.ok(en2.posGovorPoziv.length > 5);
+  assert.ok(en2.posGovorZacenjam.length > 5);
+  assert.ok(en2.posGovorZacela.length > 5);
+  assert.ok(en2.posGovorNapaka.length > 5);
+
+  const formatirano = t2("posGovorNaslov").replace("{r}", () => "0.2.14.5");
+  assert.equal(formatirano, "Na voljo imam novo posodobitev 0.2.14.5!");
+});
+
+test("lina2.css: stil za oblaček posodobitve nad usta Line", () => {
+  const css = readFileSync(path.resolve("src/components/lina2/lina2.css"), "utf8");
+  assert.ok(css.includes(".lina-hero-oblacek-posodobitev"));
+  assert.ok(css.includes(".lina-posodobitev-znacka"));
+  assert.ok(css.includes(".lina-hero-poziv"));
+  assert.ok(css.includes(":root[data-theme=\"dark\"] .lina-hero-oblacek-posodobitev"));
+});
+
+test("domov.tsx: oblaček podpira klik za zagon posodobitve", () => {
+  const tsx = readFileSync(path.resolve("src/components/lina2/domov.tsx"), "utf8");
+  assert.ok(tsx.includes("novaRazlicica"));
+  assert.ok(tsx.includes("lina-hero-oblacek-posodobitev"));
+  assert.ok(tsx.includes("zazeniPosodobitev"));
+  assert.ok(tsx.includes("posodobiLinoFn"));
+  assert.ok(tsx.includes("t2(\"posGovorNaslov\")"));
+  assert.ok(tsx.includes("t2(\"posGovorPoziv\")"));
+});

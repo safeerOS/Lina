@@ -33,6 +33,15 @@ const OSNOVNI_MENI: ReadonlyArray<{ id: Stran; ikona: string; oznaka: Beseda2 }>
   { id: "nastavitve", ikona: "nastavitve", oznaka: "navNastavitve" },
 ];
 
+function prikaziKontroloTiska(): boolean {
+  try {
+    if (typeof process !== "undefined" && process?.env?.LINA_KONTROLA_TISKA === "1") return true;
+  } catch {
+    /* varno prezri */
+  }
+  return false;
+}
+
 /** Vidni vnosi levega menija za izbrani nacin in jezik. */
 export function menijStrani(
   nacin: NacinKlica | string | undefined,
@@ -42,8 +51,8 @@ export function menijStrani(
   const izid: VnosMenija[] = [];
   for (const vnos of OSNOVNI_MENI) {
     if (vnos.id === "znanje" && !razdelekViden("znanje", nacin)) continue;
-    // Kontrola tiska je orodje podjetja (tiskarna); v osebnem nacinu je ni.
-    if (vnos.id === "kontrola" && osebno) continue;
+    // Kontrola tiska ni del izdaje za uporabnika (vklopljena le namensko z LINA_KONTROLA_TISKA=1).
+    if (vnos.id === "kontrola" && (!prikaziKontroloTiska() || osebno)) continue;
     const oznaka =
       vnos.id === "narocila" && osebno
         ? t("zavihekSporocila", jezik)

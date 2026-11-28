@@ -753,8 +753,9 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
       secret = await vertexAccessToken();
     }
     const { url, init } = providerRequest(input.provider === "vertex" ? { ...input, key: secret } : input);
-    const zgornjaMeja = input.priponke?.length ? PROVIDER_TIMEOUT_PRIPONKE_MS : PROVIDER_TIMEOUT_MS;
-    const response = await (input.provider === "omniroute" ? omnirouteFetch : httpsFetch)(url, input.signal ? { ...init, signal: input.signal } : init, input.timeoutMs, zgornjaMeja);
+    const zgornjaMeja = input.priponke?.length ? PROVIDER_TIMEOUT_PRIPONKE_MS : (input.provider === "omniroute" ? 60_000 : PROVIDER_TIMEOUT_MS);
+    const timeoutMs = input.timeoutMs ?? (input.provider === "omniroute" ? 45_000 : undefined);
+    const response = await (input.provider === "omniroute" ? omnirouteFetch : httpsFetch)(url, input.signal ? { ...init, signal: input.signal } : init, timeoutMs, zgornjaMeja);
     if (input.provider === "vertex" && response.status === 401) pozabiZeton();
     if (response.status >= 300 && response.status < 400) {
       return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };

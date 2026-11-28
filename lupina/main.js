@@ -26,6 +26,16 @@ if (process.platform === "win32") app.setAppUserModelId(APP_ID); // obvestila Wi
 // »lina-lupina --koncaj«: tekoco Lino zapre cisto (glavni proces ustavi streznik in sam konca).
 // Ne s pkill: ta poslje SIGTERM tudi notranjim procesom Chromiuma (GPU, omrezje, zygote) in glavni proces se
 // sesuje (FATAL »GPU process isn't usable«, jedro: trap int3; izmerjeno 23. 11. 2026).
+function najdiZavihek(argv) {
+  if (!Array.isArray(argv)) return "";
+  for (const a of argv) {
+    if (a === "--klici" || a === "klic" || a === "#klic" || a === "--odpri=klic") return "klic";
+    const m = typeof a === "string" && a.match(/^--odpri=([a-z-]+)$/);
+    if (m) return m[1];
+  }
+  return "";
+}
+
 const SAMO_KONCAJ = process.argv.includes("--koncaj");
 if (!app.requestSingleInstanceLock({ koncaj: process.env.LINA_KONCAJ_ZETON || "" })) {
   app.quit();
@@ -33,7 +43,13 @@ if (!app.requestSingleInstanceLock({ koncaj: process.env.LINA_KONCAJ_ZETON || ""
   app.quit(); // Lina ne tece: ni kaj zapreti
 } else {
   app.on("second-instance", (_dogodek, argv, _mapa, dodatno) => {
-    if (!argv.includes("--koncaj")) pokazi();
+    if (!argv.includes("--koncaj")) {
+      const zavihek = najdiZavihek(argv);
+      if (zavihek && okno && naslov) {
+        okno.loadURL(`${naslov}#${zavihek}`);
+      }
+      pokazi();
+    }
     else if (koncajDovoljen(argv, dodatno, zetonKoncaja)) app.quit();
   });
 }
@@ -112,7 +128,8 @@ function ustvariOkno() {
     width: 1100, height: 760, title: "Lina", icon: IKONA, autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
   });
-  okno.loadURL(naslov);
+  const zavihek = najdiZavihek(process.argv);
+  okno.loadURL(zavihek ? `${naslov}#${zavihek}` : naslov);
   okno.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: "deny" }; });
   okno.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(naslov)) e.preventDefault(); });
   okno.on("close", (e) => { if (!koncujem) { e.preventDefault(); okno.hide(); } }); // Lina ostane v ozadju

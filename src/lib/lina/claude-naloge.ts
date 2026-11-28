@@ -176,8 +176,12 @@ export function preveriMapo(v: unknown, meje: MejeMape): { mapa: string } | { ra
   if (!path.isAbsolute(surova)) return { razlog: "mapa" };
   if (surova.split(/[\\/]+/).includes("..")) return { razlog: "mapa" };
   const mapa = path.resolve(surova);
+  // naloga 38: kot v osnovi (koren = dom ali dovoljena mapa, sama korenska mapa ni dovoljena, skrit del se preveri od korena);
+  // edina izjema je projekt v delovnem okolju Antigravity (podmapa ~/.gemini/antigravity/scratch), kjer se skrit del preveri od scratch
+  const domKoren = path.resolve(meje.dom);
+  const scratchBaza = path.join(domKoren, ".gemini", "antigravity", "scratch");
   const korenine = [meje.dom, ...(meje.dovoljene ?? [])].filter((k) => typeof k === "string" && path.isAbsolute(k)).map((k) => path.resolve(k));
-  const koren = korenine.find((k) => znotraj(k, mapa));
+  const koren = znotraj(scratchBaza, mapa) ? scratchBaza : korenine.find((k) => znotraj(k, mapa));
   if (!koren) return { razlog: "mapa-zunaj" };
   if (path.relative(koren, mapa).split(/[\\/]+/).some((del) => del.startsWith("."))) return { razlog: "mapa-skrita" };
   const podatki = path.resolve(meje.podatki);
@@ -469,7 +473,7 @@ export function argvAgenta(agent: AgentId, poziv: string): string[] | null {
 }
 
 /** Izpis preverbe prijave, ki pomeni, da agent ni prijavljen (koda je lahko 0). */
-export const NI_PRIJAVLJEN = /not (signed|logged) in|please (sign|log) in|run [a-z]+ login/i;
+export const NI_PRIJAVLJEN = /not (signed|logged) in|please (sign|log) in|run [a-z]+ login|not authenticated|unauthenticated/i;
 
 export type Pogoj = { vrsta: "zdaj" } | { vrsta: "ura"; cas: string } | { vrsta: "po"; id: string };
 /** Najvec za koliko vnaprej se dodeli naloga ob uri. */

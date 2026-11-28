@@ -83,7 +83,7 @@ import { potrdiPredlog, preberiPotek, preberiPredlog, preberiStranPodjetja, zavr
 import { izbrisiVir, naloziVir, objaviVir, potrdiPredlogDatoteke, pregledVira, seznamVirov, zavrziPredlogDatoteke } from "./znanje-viri.server.ts";
 import { chooseStorage, readStorage } from "./storage.server.ts";
 import { resolveDataDir } from "./store.server.ts";
-import { izberiMapoZapiskov, odpriMapoZapiskov, pogledMapeZapiskov, preberiZapisek, seznamZapiskov, zdruziZapiske } from "./zapiski.server.ts";
+import { izberiMapoZapiskov, odpriMapoPodatkov, odpriMapoZapiskov, pogledMapeZapiskov, preberiZapisek, seznamZapiskov, zdruziZapiske } from "./zapiski.server.ts";
 import {
   listCalls as listCallsCore,
   phoneTurn as phoneTurnCore,
@@ -488,6 +488,12 @@ export const odpriMapoZapiskovFn = createServerFn({ method: "POST" }).handler(as
   noStore();
   clearLegacyCookie();
   return odpriMapoZapiskov(await sessionToken());
+});
+
+export const odpriMapoPodatkovFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  return odpriMapoPodatkov(await sessionToken());
 });
 
 export const seznamZapiskovFn = createServerFn({ method: "GET" }).handler(async () => {
@@ -1873,16 +1879,179 @@ export const stanjeAgentPomociFn = createServerFn({ method: "GET" }).handler(asy
   clearLegacyCookie();
   const root = resolveDataDir();
   await requireOwner(await sessionToken(), root);
-  const [{ jeSpominNalogVklopljen }, { jePregledProjektaVklopljen }] = await Promise.all([
+  const [{ jeSpominNalogVklopljen }, { jePregledProjektaVklopljen }, { preberiNastavitveOrkestratorja }] = await Promise.all([
     import("./spomin-nalog.server.ts"),
     import("./pregled-projekta.server.ts"),
+    import("./orkestrator.server.ts"),
   ]);
+  const orkNast = await preberiNastavitveOrkestratorja(root);
   return {
     spominNalog: await jeSpominNalogVklopljen(root),
     pregledProjekta: await jePregledProjektaVklopljen(root),
     nacrtDiagram: await jeNacrtVklopljen(root),
-    orkestrator: await (await import("./orkestrator.server.ts")).jeOrkestratorVklopljen(root),
+    orkestrator: orkNast.vklopljen !== false,
+    mozganiProgramiranja: orkNast.mozganiProgramiranja ?? "gemini",
   };
+});
+
+export const nastaviMozganeProgramiranjaFn = createServerFn({ method: "POST" })
+  .validator((data: { mozgani?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const m = String(data?.mozgani);
+    if (!["gemini", "vertex", "openrouter", "omniroute"].includes(m)) {
+      throw new Error("Neveljavni možgani.");
+    }
+    const { nastaviMozganeProgramiranja } = await import("./orkestrator.server.ts");
+    await nastaviMozganeProgramiranja(m as "gemini" | "vertex" | "openrouter" | "omniroute", root);
+    return { ok: true as const, mozgani: m };
+  });
+
+export const odpriZunanjoKodoFn = createServerFn({ method: "POST" })
+  .validator((data: { vir?: unknown; pot?: unknown; githubUrl?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const { odpriZipDatoteko, odpriGithubRepozitorij, ZunanjaKodaNapaka } = await import("./zunanja-koda.server.ts");
+    try {
+      if (data?.vir === "zip") {
+        if (typeof data.pot !== "string" || !data.pot.trim()) throw new Error("Manjka pot do ZIP datoteke.");
+        const info = await odpriZipDatoteko(data.pot, root);
+        return { ok: true as const, info };
+      }
+      if (data?.vir === "github") {
+        if (typeof data.githubUrl !== "string" || !data.githubUrl.trim()) throw new Error("Manjka GitHub povezava.");
+        const info = await odpriGithubRepozitorij(data.githubUrl, { dir: root });
+        return { ok: true as const, info };
+      }
+      throw new Error("Neznan vir (pričakovan zip ali github).");
+    } catch (e) {
+      if (e instanceof ZunanjaKodaNapaka) return { ok: false as const, razlog: e.message };
+      throw e;
+    }
+  });
+
+export const preglejRazlikeZunanjeKodeFn = createServerFn({ method: "POST" })
+  .validator((data: { sejaId?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const { preglejRazlike, ZunanjaKodaNapaka } = await import("./zunanja-koda.server.ts");
+    try {
+      if (typeof data?.sejaId !== "string" || !data.sejaId.trim()) throw new Error("Manjka sejaId.");
+      const razlike = await preglejRazlike(data.sejaId, root);
+      return { ok: true as const, razlike };
+    } catch (e) {
+      if (e instanceof ZunanjaKodaNapaka) return { ok: false as const, razlog: e.message };
+      throw e;
+    }
+  });
+
+export const shraniNovZipFn = createServerFn({ method: "POST" })
+  .validator((data: { sejaId?: unknown; potrjenaZgostitev?: unknown; ciljnaPot?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const { shraniNovZip, ZunanjaKodaNapaka } = await import("./zunanja-koda.server.ts");
+    try {
+      if (typeof data?.sejaId !== "string" || !data.sejaId.trim()) throw new Error("Manjka sejaId.");
+      if (typeof data?.potrjenaZgostitev !== "string" || !data.potrjenaZgostitev.trim()) throw new Error("Manjka potrjenaZgostitev.");
+      const r = await shraniNovZip(data.sejaId, data.potrjenaZgostitev, {
+        ciljnaPot: typeof data?.ciljnaPot === "string" ? data.ciljnaPot : undefined,
+        dir: root,
+      });
+      return { ok: true as const, rezultat: r };
+    } catch (e) {
+      if (e instanceof ZunanjaKodaNapaka) return { ok: false as const, razlog: e.message };
+      throw e;
+    }
+  });
+
+export const stanjeMrezeRacunalnikovFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const [{ preberiSeznanjeneRacunalnike }, { obremenitevRacunalnika }] = await Promise.all([
+    import("./racunalniki-mreza.server.ts"),
+    import("./obremenitev.server.ts"),
+  ]);
+  const racunalniki = await preberiSeznanjeneRacunalnike(root);
+  const lokalni = obremenitevRacunalnika();
+  return { lokalni, racunalniki };
+});
+
+export const dodajSeznanjenRacunalnikFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown; ime?: unknown; odtis?: unknown; naslov?: unknown; vrata?: unknown; releId?: unknown; dovoliPredajo?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    if (typeof data?.ime !== "string" || !data.ime.trim()) throw new Error("Ime računalnika je obvezno.");
+    if (typeof data?.odtis !== "string" || !data.odtis.trim()) throw new Error("Odtis potrdila je obvezen.");
+    const id = typeof data.id === "string" && data.id.trim() ? data.id.trim() : "n-" + data.odtis.slice(0, 16).toLowerCase();
+    const { dodajAliPosodobiRacunalnik } = await import("./racunalniki-mreza.server.ts");
+    const posodobljeni = await dodajAliPosodobiRacunalnik({
+      id,
+      ime: data.ime.trim().slice(0, 60),
+      odtis: data.odtis.trim(),
+      naslov: typeof data.naslov === "string" ? data.naslov.trim() : undefined,
+      vrata: typeof data.vrata === "number" ? data.vrata : undefined,
+      releId: typeof data.releId === "string" ? data.releId.trim() : undefined,
+      dovoliPredajo: data.dovoliPredajo !== false,
+    }, root);
+    return { ok: true as const, racunalniki: posodobljeni };
+  });
+
+export const odstraniSeznanjenRacunalnikFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    if (typeof data?.id !== "string" || !data.id.trim()) throw new Error("ID računalnika je obvezen.");
+    const { odstraniRacunalnik } = await import("./racunalniki-mreza.server.ts");
+    const preostali = await odstraniRacunalnik(data.id.trim(), root);
+    return { ok: true as const, racunalniki: preostali };
+  });
+
+export const preveriOddaljeneRacunalnikeFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const { preberiSeznanjeneRacunalnike, preveriStanjeOddaljenegaRacunalnika, shraniSeznanjeneRacunalnike } = await import("./racunalniki-mreza.server.ts");
+  const racunalniki = await preberiSeznanjeneRacunalnike(root);
+  for (const r of racunalniki) {
+    const st = await preveriStanjeOddaljenegaRacunalnika(r);
+    r.zadnjaObremenitev = {
+      ...st,
+      preverjenoOb: new Date().toISOString(),
+    };
+  }
+  await shraniSeznanjeneRacunalnike(racunalniki, root);
+  return { ok: true as const, racunalniki };
+});
+
+export const sinhronizirajKljuceMrezeFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const { uskladiKljuceZDrugimiRacunalniki } = await import("./racunalniki-mreza.server.ts");
+  const izid = await uskladiKljuceZDrugimiRacunalniki(root);
+  return { ok: true as const, ...izid };
 });
 
 export const nastaviSpominNalogFn = createServerFn({ method: "POST" })

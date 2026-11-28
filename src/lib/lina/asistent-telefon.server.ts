@@ -18,6 +18,8 @@ import { randomBytes } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { IzvajalecClaudeCode } from "./asistent.server.ts";
+import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
+import { IzvajalecLina } from "./izvajalec-zdruzeni.server.ts";
 import { AsistentStreznik, zasebenNaslov, type Seznanitve, type StanjeSeznanitve } from "./asistent-streznik.server.ts";
 import { BREZ_PREHODA, izberiLanNaslov, izvorPrivzetePoti, naslovNaVmesniku, naslovZanke, odtisLan, omrezjeNaslova, prehodiVmesnikov, zasebniNaslovi } from "./zasebno-omrezje.server.ts";
 import { createServer } from "node:net";
@@ -119,7 +121,7 @@ type Prijava = { stanje: StanjeSeznanitve; cas: number; naprava?: { id: string; 
 
 type Tekoci = {
   streznik: AsistentStreznik;
-  izvajalec: IzvajalecClaudeCode;
+  izvajalec: IzvajalecLina;
   osvezi: ReturnType<typeof setInterval>;
   naslov: string;
   vrata: number;
@@ -467,7 +469,7 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
       // pregled 6: kljuc releja PRED izvajalcem in casovnikom (napaka tu ne pusti odprtih virov)
       const kljucR = n.globalLink ? await kljucReleja(root) : null;
       let krog: ReadonlySet<string> = new Set(k.dovoljene.keys());
-      const izvajalec = new IzvajalecClaudeCode({
+      const claudeIzvajalec = new IzvajalecClaudeCode({
         pot: potVticnice(root, process.platform, k.imeCevi),
         zeton: async () => (await preberiKanal(root)).zeton,
         ozjiKrog: () => krog,
@@ -486,6 +488,8 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
         dovoljenZagonN8n: async (tok, naprava) =>
           !!(await najdiDovoljenje(root, "n8n-zagon", { tok }, { naprava, kljuci: (await preberiKanal(root)).dovoljene })),
       });
+      const orkestratorIzvajalec = new IzvajalecOrkestrator({ root });
+      const izvajalec = new IzvajalecLina({ orkestrator: orkestratorIzvajalec, claude: claudeIzvajalec });
       const osvezi = setInterval(() => { void preberiKanal(root).then((x) => { krog = new Set(x.dovoljene.keys()); }).catch(() => undefined); }, 3000);
       osvezi.unref?.();
       let pisanje: Promise<unknown> = Promise.resolve();

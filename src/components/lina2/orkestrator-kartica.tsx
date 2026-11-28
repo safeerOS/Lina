@@ -17,6 +17,10 @@ type Naloga = StanjeOrkestratorja["naloge"][number];
 export function OrkestratorKartica() {
   const [st, setSt] = useState<StanjeOrkestratorja | null>(null);
   const [cilj, setCilj] = useState("");
+  const [zkVir, setZkVir] = useState<"zip" | "github">("zip");
+  const [zkPot, setZkPot] = useState("");
+  const [zkUrl, setZkUrl] = useState("");
+  const [zkNavodilo, setZkNavodilo] = useState("");
   const [napaka, setNapaka] = useState("");
   const [zaposlen, setZaposlen] = useState(false);
   const osvezi = useCallback(() => {
@@ -56,19 +60,106 @@ export function OrkestratorKartica() {
       <p className="text-sm text-[var(--color-moss)]">{st.vklopljen ? t("orkNamig") : t("orkIzklopljeno")}</p>
       {st.indeksObnovljen ? <p role="note" className="mt-2 text-sm text-[var(--color-signal)]">{t("orkIndeksObnovljen")}</p> : null}
       {st.vklopljen ? (
-        <form
-          className="mt-3 flex flex-col gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (cilj.trim()) void ukaz({ vrsta: "nova", cilj }).then((ok) => ok && setCilj(""));
-          }}
-        >
-          <label className="grid gap-1 text-sm" htmlFor="ork-cilj">
-            {t("orkNovaNamig")}
-            <textarea id="ork-cilj" value={cilj} onChange={(e) => setCilj(e.target.value)} rows={2} maxLength={4000} className={POLJE} />
-          </label>
-          <button type="submit" disabled={zaposlen || !cilj.trim()} className="lina-gumb-majhen self-start">{t("orkZacni")}</button>
-        </form>
+        <>
+          <form
+            className="mt-3 flex flex-col gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (cilj.trim()) void ukaz({ vrsta: "nova", cilj }).then((ok) => ok && setCilj(""));
+            }}
+          >
+            <label className="grid gap-1 text-sm" htmlFor="ork-cilj">
+              {t("orkNovaNamig")}
+              <textarea id="ork-cilj" value={cilj} onChange={(e) => setCilj(e.target.value)} rows={2} maxLength={4000} className={POLJE} />
+            </label>
+            <button type="submit" disabled={zaposlen || !cilj.trim()} className="lina-gumb-majhen self-start">{t("orkZacni")}</button>
+          </form>
+
+          <details className="mt-3 rounded-xl border border-[var(--color-rule)] p-3 text-sm">
+            <summary className="cursor-pointer font-medium text-[var(--color-ink)]">
+              {t("zkNaslov")}
+            </summary>
+            <p className="mt-1 text-xs text-[var(--color-moss)]">{t("zkOpis")}</p>
+            <div className="mt-2 flex flex-col gap-2">
+              <div className="flex gap-4 text-xs">
+                <label className="flex items-center gap-1 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="zk-vir"
+                    value="zip"
+                    checked={zkVir === "zip"}
+                    onChange={() => setZkVir("zip")}
+                  />
+                  <span>{t("zkVirZip")}</span>
+                </label>
+                <label className="flex items-center gap-1 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="zk-vir"
+                    value="github"
+                    checked={zkVir === "github"}
+                    onChange={() => setZkVir("github")}
+                  />
+                  <span>{t("zkVirGithub")}</span>
+                </label>
+              </div>
+              {zkVir === "zip" ? (
+                <label className="grid gap-1 text-xs" htmlFor="zk-pot">
+                  {t("zkPot")}
+                  <input
+                    id="zk-pot"
+                    type="text"
+                    value={zkPot}
+                    onChange={(e) => setZkPot(e.target.value)}
+                    placeholder="/pot/do/projekta.zip"
+                    className={POLJE}
+                  />
+                </label>
+              ) : (
+                <label className="grid gap-1 text-xs" htmlFor="zk-github">
+                  {t("zkGithubUrl")}
+                  <input
+                    id="zk-github"
+                    type="text"
+                    value={zkUrl}
+                    onChange={(e) => setZkUrl(e.target.value)}
+                    placeholder="https://github.com/lastnik/repo"
+                    className={POLJE}
+                  />
+                </label>
+              )}
+              <label className="grid gap-1 text-xs" htmlFor="zk-navodilo">
+                {t("zkNavodilo")}
+                <input
+                  id="zk-navodilo"
+                  type="text"
+                  value={zkNavodilo}
+                  onChange={(e) => setZkNavodilo(e.target.value)}
+                  placeholder="Preglej kodo, predlagaj izboljšave in popravi napake"
+                  className={POLJE}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={zaposlen || (zkVir === "zip" ? !zkPot.trim() : !zkUrl.trim())}
+                onClick={() => {
+                  const virPodatek = zkVir === "zip" ? zkPot.trim() : zkUrl.trim();
+                  const ciljNaloge = `Zunanja koda (${virPodatek}): ${zkNavodilo.trim() || "Preglej kodo, predlagaj izboljšave in popravi napake"}`;
+                  void ukaz({ vrsta: "nova", cilj: ciljNaloge }).then((ok) => {
+                    if (ok) {
+                      setZkPot("");
+                      setZkUrl("");
+                      setZkNavodilo("");
+                    }
+                  });
+                }}
+                className="lina-gumb-majhen self-start"
+              >
+                {t("zkNalozi")}
+              </button>
+            </div>
+          </details>
+        </>
       ) : null}
       {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)]">{napaka}</p> : null}
       {st.naloge.length === 0 ? <p className="mt-3 text-sm text-[var(--color-moss)]">{t("orkPrazno")}</p> : (

@@ -26,3 +26,12 @@ export async function shraniIzbiroJezika(izbira: unknown, token: string | null, 
   await writeJson(root, DATOTEKA_JEZIKA, { izbira });
   return izbira;
 }
+
+/**
+ * Razreši jezik uporabnika: 'en' če je v nastavitvah izrecno angleščina, sicer 'sl' (slovenščina je privzeta).
+ */
+export async function razresiJezikUporabnika(dir?: string): Promise<"sl" | "en"> {
+  const izbira = await preberiIzbiroJezika(dir);
+  if (izbira === "en") return "en";
+  return "sl";
+}

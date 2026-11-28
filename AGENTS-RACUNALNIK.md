@@ -1668,3 +1668,15 @@ voljo). Lastnik je kljuc zato opustil. Pravila:
 - Preizkus: lazni ponudnik vrne 404 not_found -> sporocilo; seznam modelov brez privzetega -> zamenjava. Racunalnik in telefon.
 - Dopolnitev 24. 11. 04:05, VZROK najden 04:10 (izmerjeno): `grok -p` z --permission-mode acceptEdits po prvem odgovoru konca BREZ izvedbe orodij (Bash caka odobritev, ki je v nacinu brez okna ni); z bypassPermissions + --deny pravili dela in deny velja (preizkus: datoteka ustvarjena, brisanje zavrnjeno). Lina ga zazene tako, z istimi prepovedmi kot ostale agente - dve nalogi nista naredili nic. Preverba agenta mora zato vsebovati pravo dejanje (npr. ustvari datoteko v zacasni mapi in preveri, da obstaja); »DELA« v izpisu ni dovolj. Grok ni v izbiri, dokler preverba z dejanjem ne uspe.
 - Lastnik 24. 11. 2026: »Bo gumb na telefonu?« - DA: na telefonu (zavihek Racunalnik) gumb »Odpri agenta z nalogo« / »Dodeli nalogo«: izbira agenta, mape (s seznama dovoljenih), besedilo, kdaj; podpisan s kljucem naprave = lastnikova potrditev za ta zagon (racunalnik preveri podpis, zgostitev, ozji krog). Stanje, ura konca, vprasanja agenta in gumba Dovoli/Zavrni na telefonu. Racunalniski del je v nalogi agent-lina-vec-agentov, telefonski del sledi.
+
+## Lina-Kernel in natančno sporočanje napak predlogov nalog (lastnik 28. 11. 2026)
+- **Natančno sporočanje napak pri predlogih nalog**:
+  - `claude-naloge.server.ts` izvaža `predlagajClaudeNalogoPodrobno`, ki vrne točen `razlog` ob napaki (npr. `geslo`, `mapa-skrita`, `mapa-zunaj`, `mapa-prepovedana`, `polno-cakajoce`, `agent`, `pogoj`, itd.).
+  - `asistent-pogovor.server.ts` v `obdelajClaudeCode` ne vrača več nejasnega pavšalnega sporočila »agent, mapa, čas ali besedilo ni dovoljeno«, temveč lastniku natančno pojasni vzrok: če manjka geslo lastnika (`geslo`), ga usmeri v Nastavitve > Geslo; če je pot v skriti mapi (`mapa-skrita`), pojasni, da mapa vsebuje piko (npr. `.gemini`) in da morajo biti projekti v običajnih mapah.
+- **Lina-Kernel modul (`scripts/lina-kernel.py` in `lina-kernel.server.ts`)**:
+  - Samostojna Python storitev, ki posluša na `127.0.0.1:7447` z varnim preverjanjem žetona (Bearer / X-Lina-Kernel-Token).
+  - Terminal: varno izvajanje ukazov v delovnem imeniku z zajemom `stdout`, `stderr`, kode in časa; zaščita pred destruktivnimi sistemskimi ukazi.
+  - Datoteke: drevesni pregled (`/api/datoteke/drevo`), varno branje (`/api/datoteke/preberi`) in atomarno pisanje (`/api/datoteke/zapisi`).
+  - ADB: neposredno izvajanje ADB ukazov na povezanem telefonu (`/api/adb`).
+  - Zaščita pred sirotami: `_ob_smrti_starsa` z `PR_SET_PDEATHSIG` na Linuxu.
+

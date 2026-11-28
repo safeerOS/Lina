@@ -377,7 +377,8 @@ describe("skili za asistentko Line (mehanizem)", () => {
       // Zacasna kopija z 1 skilom za asistentko
       const kopija = path.join(mapa, "projekt");
       mkdirSync(path.join(kopija, "scripts"), { recursive: true });
-      mkdirSync(path.join(kopija, "skili/primer-asist"), { recursive: true });
+      // naloga 38: v mapi skili/ projekta gredo v modul samo pregledani skili (PREGLEDANI_SKILI), zato preizkus uporabi pregledano ime
+      mkdirSync(path.join(kopija, "skili/lina-vodja-projektov"), { recursive: true });
       mkdirSync(path.join(kopija, "src/lib/lina"), { recursive: true });
       copyFileSync(
         path.join(KOREN, "scripts/skili-asistentka-v-modul.mjs"),
@@ -385,8 +386,8 @@ describe("skili za asistentko Line (mehanizem)", () => {
       );
       copyFileSync(skriptaKoren, path.join(kopija, "scripts/preveri-skile-asistentke-v-gradnji.mjs"));
       writeFileSync(
-        path.join(kopija, "skili/primer-asist/SKILL.md"),
-        zgradiSkil({ ime: "primer-asist", pravila: "Pravilo za preizkus gradnje." }),
+        path.join(kopija, "skili/lina-vodja-projektov/SKILL.md"),
+        zgradiSkil({ ime: "lina-vodja-projektov", pravila: "Pravilo za preizkus gradnje." }),
       );
 
       // Pognan generator v kopiji
@@ -399,7 +400,7 @@ describe("skili za asistentko Line (mehanizem)", () => {
 
       const potModula = path.join(kopija, "src/lib/lina/skili-asistentka.generated.ts");
       const vsebinaModula = readFileSync(potModula, "utf8");
-      const ujemanjeOznake = /primer-asist@1\+[0-9a-f]{12}/.exec(vsebinaModula);
+      const ujemanjeOznake = /lina-vodja-projektov@1\+[0-9a-f]{12}/.exec(vsebinaModula);
       assert.ok(ujemanjeOznake, "generirani modul mora vsebovati oznako");
       const oznaka = ujemanjeOznake[0];
 
@@ -422,7 +423,7 @@ describe("skili za asistentko Line (mehanizem)", () => {
       writeFileSync(path.join(gradnja, "x.js"), "console.log('brez oznake');\n");
       const manjkaOznaka = pozeni(gradnja);
       assert.equal(manjkaOznaka.status, 1);
-      assert.ok(manjkaOznaka.stderr.includes("primer-asist"), manjkaOznaka.stderr);
+      assert.ok(manjkaOznaka.stderr.includes("lina-vodja-projektov"), manjkaOznaka.stderr);
 
       // Z mapo gradnje z oznako -> koda 0
       writeFileSync(path.join(gradnja, "x.js"), `export const s = ${JSON.stringify(oznaka)};\n`);
@@ -437,14 +438,14 @@ describe("skili za asistentko Line (mehanizem)", () => {
 
       // Generator ob napaki ne prepise obstojecega modula in vrne kodo 1 z NAPAKA: na stderr
       const predNapako = readFileSync(potModula, "utf8");
-      mkdirSync(path.join(kopija, "skili/slabi-skil"), { recursive: true });
-      writeFileSync(path.join(kopija, "skili/slabi-skil/SKILL.md"), zgradiSkil({ ime: "slabi-skil", pravila: null }));
+      mkdirSync(path.join(kopija, "skili/lina-ukazi-agentom"), { recursive: true });
+      writeFileSync(path.join(kopija, "skili/lina-ukazi-agentom/SKILL.md"), zgradiSkil({ ime: "lina-ukazi-agentom", pravila: null }));
       const padecGen = spawnSync(process.execPath, [path.join(kopija, "scripts/skili-asistentka-v-modul.mjs")], {
         cwd: kopija,
         encoding: "utf8",
       });
       assert.equal(padecGen.status, 1);
-      assert.match(padecGen.stderr, /^NAPAKA:.*slabi-skil/);
+      assert.match(padecGen.stderr, /^NAPAKA:.*lina-ukazi-agentom/);
       assert.equal(readFileSync(potModula, "utf8"), predNapako);
     } finally {
       rmSync(mapa, { recursive: true, force: true });

@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { definePlugin } from "nitro";
 
@@ -8,6 +10,38 @@ const NASLOV = "http://127.0.0.1/api/zagon";
 const ZETONI = Symbol.for("lina.zetoni.lupine");
 
 type Globalno = { [KLJUC]?: string; [ZETONI]?: { lupina?: string; koncaj?: string; prevzeto?: boolean } };
+
+/** Standardne poti za uporabniske in sistemske programe, ki v GUI okoljih (desktop/systemd) pogosto manjkajo v PATH. */
+function dopolniPath(pathNiz?: string, dom: string = homedir()): string {
+  const obstojece = (pathNiz ?? "").split(path.delimiter).filter(Boolean);
+  const prednostne = [
+    path.join(dom, ".local/bin"),
+    path.join(dom, ".kimi-code/bin"),
+    path.join(dom, ".npm-global/bin"),
+    path.join(dom, ".cargo/bin"),
+    path.join(dom, "bin"),
+    "/usr/local/bin",
+    "/usr/local/sbin",
+  ];
+  const sistemske = [
+    "/usr/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+  ];
+  const zbrane: string[] = [];
+  // naloga 38: sistemske mape NAJPREJ, uporabniske (pisljive za vsak proces uporabnika) na konec - bwrap, git, adb se ne zamenjajo
+  for (const p of [...prednostne.filter((x) => x.startsWith("/usr/")), ...sistemske]) {
+    if (!zbrane.includes(p)) zbrane.push(p);
+  }
+  for (const p of obstojece) {
+    if (!zbrane.includes(p)) zbrane.push(p);
+  }
+  for (const p of prednostne) {
+    if (!zbrane.includes(p)) zbrane.push(p);
+  }
+  return zbrane.join(path.delimiter);
+}
 
 /** Naloga 11 N2: kot prevzemiZetone v zetoni-lupine.server.ts (isti kljuc); vticnik ne uvaza kode Line (G3b). Naloga 12 #6: samo enkrat. */
 function prevzemiZetone(): void {
@@ -28,6 +62,8 @@ function prevzemiZetone(): void {
 export default definePlugin((nitroApp) => {
   // naloga 11 N2: zetona lupine iz okolja v pomnilnik, preden streznik zazene kateregakoli otroka (otroci ju ne podedujejo)
   prevzemiZetone();
+  // Obogati PATH z uporabniskimi mapami (naloga 38: na konec, za sistemskimi) za orodja in agente v GUI okolju
+  process.env.PATH = dopolniPath(process.env.PATH);
   const zeton = randomBytes(32).toString("hex");
   (globalThis as Globalno)[KLJUC] = zeton;
   void Promise.resolve()

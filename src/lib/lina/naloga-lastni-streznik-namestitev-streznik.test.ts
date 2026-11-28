@@ -9,7 +9,7 @@ import { mkdtempSync, existsSync, readFileSync, rmSync, statSync, writeFileSync,
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { pogovorBrain, readBrain } from "./keys.server.ts";
 import { argumentiCompose, razberiAdminIzKonfiguracije, jeVarenCompose } from "./lastni-streznik-namestitev.ts";
@@ -20,10 +20,22 @@ process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
 const ZETON = "t".repeat(64);
 const ENOTNI = `freellmapi-${"K".repeat(40)}`;
 const DA = { soglasje: true } as const;
-let staroOkolje: string | undefined = process.env.LINA_DATA;
+const OKOLJE = ["OPENROUTER_API_KEY", "XAI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "LINA_DATA"];
+const shranjenoOkolje: Record<string, string | undefined> = {};
+
+beforeEach(() => {
+  for (const ime of OKOLJE) {
+    shranjenoOkolje[ime] = process.env[ime];
+    if (ime !== "LINA_DATA") delete process.env[ime];
+  }
+});
+
 afterEach(() => {
-  if (staroOkolje === undefined) delete process.env.LINA_DATA;
-  else process.env.LINA_DATA = staroOkolje;
+  for (const ime of OKOLJE) {
+    const vr = shranjenoOkolje[ime];
+    if (vr === undefined) delete process.env[ime];
+    else process.env[ime] = vr;
+  }
 });
 
 async function nova(): Promise<{ dir: string; token: string }> {

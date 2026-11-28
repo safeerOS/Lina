@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { LinaDesk } from "@/components/lina-desk.tsx";
 import { izberiModelFn, logoutFn, obvestiloPosodobitveFn, stanjeVprasanjAgentovFn, telefonZaLinijoFn } from "@/lib/lina/functions.ts";
 import type { ObvestiloPosodobitve } from "@/lib/lina/posodobitev-samodejno.server.ts";
-import { PasPosodobitve } from "./pas-posodobitve.tsx";
 import { t } from "@/lib/lina/besedila.ts";
 import { oznakaLinije, type TelefonLinije } from "@/lib/lina/oznaka-linije.ts";
 import { IME_PONUDNIKA } from "@/lib/lina/types.ts";
@@ -17,17 +16,19 @@ import { NovicePanel } from "./novice.tsx";
 import { RacunalnikPanel } from "./racunalnik.tsx";
 import { KontrolaTiskaPanel } from "./kontrola-tiska.tsx";
 import { AsistentPanel } from "./pogovor.tsx";
+import { PrevzetiKliciPanel } from "./prevzeti-klici.tsx";
+import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
 import { t2 } from "./besedila.ts";
 import { cakajocaVprasanja, jeStran, menijStrani, najdiStran, veljavnaStran, type Stran } from "./okvir-meni.ts";
 
 /**
  * Lina 2.0: lupina programa (leva zlozljiva navigacija, zgornja vrstica, vsebina). Zasloni z lastnimi podatki
- * (Domov, Pogovor, Koledar, Imenik) so nove komponente; klici, znanje, narocila, dnevnik, zapiski, linija in nastavitve
+ * (Domov, Pogovor, Koledar, Imenik, Klici) so nove komponente; znanje, narocila, dnevnik, zapiski, linija in nastavitve
  * so obstojeci LinaDesk v vdelanem nacinu (nic ni odstranjeno). Strani brez pravega vira podatkov se ne pokazejo.
  */
 type Props = Parameters<typeof LinaDesk>[0];
 
-const LASTNI: ReadonlyArray<Stran> = ["domov", "pogovor", "koledar", "imenik", "novice", "mediji", "kontrola", "racunalnik"];
+const LASTNI: ReadonlyArray<Stran> = ["domov", "pogovor", "koledar", "imenik", "novice", "mediji", "kontrola", "racunalnik", "klic"];
 const KLJUC_MENIJA = "lina2-menu-zmanjsan";
 const KLJUC_OGLED = "lina-klici-ogled";
 const KLJUC_OBVESTILA_POSODOBITVE = "lina-obvestilo-posodobitve";
@@ -36,7 +37,15 @@ export function Lina2Okvir(props: Props) {
   const router = useRouter();
   const nacin = props.pravila.nacinKlica;
   const meni = useMemo(() => menijStrani(nacin), [nacin]);
-  const [stran, setStran] = useState<Stran>("domov");
+  const [stran, setStran] = useState<Stran>(() => {
+    if (typeof window !== "undefined") {
+      const h = window.location.hash.replace(/^#/, "") as Stran;
+      if (h && veljavnaStran(h, nacin) === h) return h;
+      const q = new URLSearchParams(window.location.search).get("stran") as Stran;
+      if (q && veljavnaStran(q, nacin) === q) return q;
+    }
+    return "domov";
+  });
   const aktivnaStran = veljavnaStran(stran, nacin);
   const [zmanjsan, setZmanjsan] = useState(false);
   const [iskanje, setIskanje] = useState("");
@@ -95,14 +104,6 @@ export function Lina2Okvir(props: Props) {
     setStran((s) => veljavnaStran(s, nacin));
   }, [nacin]);
 
-  useEffect(() => {
-    try {
-      setOgled(localStorage.getItem(KLJUC_OGLED));
-    } catch {
-      setOgled(null);
-    }
-  }, [aktivnaStran]);
-
   // Naloga 16: oznaka linije uposteva tudi telefon (ziva pot klicev OpenLine ali dodan telefon), ne samo linije racunalnika.
   const [telefon, setTelefon] = useState<TelefonLinije | null>(null);
   useEffect(() => {
@@ -118,7 +119,7 @@ export function Lina2Okvir(props: Props) {
     return () => { ziv = false; clearInterval(c); document.removeEventListener("visibilitychange", osvezi); };
   }, []);
 
-  const novihKlicev = useMemo(() => steviloNovih(kliciZaPrikaz(props.calls, [], 50), ogled), [props.calls, ogled]);
+  const { nepreverjeniCount: novihKlicev } = usePreverjeniKlici(props.calls);
 
   // Pregled 0213 B7: agent (Claude Code v Lini) stoji, dokler lastnik ne odgovori - znacka na Racunalniku in obvestilo namizja
   // (ce ga je lastnik dovolil), tudi ko zavihek Racunalnik ni odprt; brez odgovora je vprasanje cez 10 min zavrnjeno.
@@ -181,8 +182,29 @@ export function Lina2Okvir(props: Props) {
     };
   }, []);
 
+  useEffect(() => {
+    function obSpremembiHash() {
+      const h = window.location.hash.replace(/^#/, "") as Stran;
+      if (h && veljavnaStran(h, nacin) === h) {
+        setStran(h);
+      }
+    }
+    window.addEventListener("hashchange", obSpremembiHash);
+    return () => window.removeEventListener("hashchange", obSpremembiHash);
+  }, [nacin]);
+
   function pojdi(cilj: Stran) {
-    setStran(veljavnaStran(cilj, nacin));
+    const v = veljavnaStran(cilj, nacin);
+    setStran(v);
+    if (typeof window !== "undefined") {
+      try {
+        if (window.location.hash !== `#${v}`) {
+          window.location.hash = v;
+        }
+      } catch {
+        /* brez hash posodobitve */
+      }
+    }
     window.scrollTo({ top: 0 });
   }
 
@@ -235,13 +257,28 @@ export function Lina2Okvir(props: Props) {
                     type="button"
                     className="lina2-nav-gumb"
                     aria-current={aktivnaStran === n.id ? "page" : undefined}
-                    aria-label={n.id === "racunalnik" && vprasanj > 0 ? `${n.oznaka}: ${vprasanj} ${t2("navVprasanjaAgenta")}` : undefined}
-                    title={n.id === "racunalnik" && vprasanj > 0 ? `${n.oznaka}: ${vprasanj} ${t2("navVprasanjaAgenta")}` : zmanjsan ? n.oznaka : undefined}
+                    aria-label={
+                      n.id === "racunalnik" && vprasanj > 0
+                        ? `${n.oznaka}: ${vprasanj} ${t2("navVprasanjaAgenta")}`
+                        : n.id === "klic" && novihKlicev > 0
+                        ? `${n.oznaka}: ${novihKlicev} ${t2("obvestilaKlici")}`
+                        : undefined
+                    }
+                    title={
+                      n.id === "racunalnik" && vprasanj > 0
+                        ? `${n.oznaka}: ${vprasanj} ${t2("navVprasanjaAgenta")}`
+                        : n.id === "klic" && novihKlicev > 0
+                        ? `${n.oznaka}: ${novihKlicev} ${t2("obvestilaKlici")}`
+                        : zmanjsan
+                        ? n.oznaka
+                        : undefined
+                    }
                     onClick={() => pojdi(n.id)}
                   >
                     <Ikona ime={n.ikona} />
                     <span className="lina2-nav-besedilo">{n.oznaka}</span>
                     {n.id === "racunalnik" && vprasanj > 0 ? <span className="lina2-znacka-st" aria-hidden="true">{vprasanj}</span> : null}
+                    {n.id === "klic" && novihKlicev > 0 ? <span className="lina2-znacka-st" aria-hidden="true">{novihKlicev}</span> : null}
                   </button>
                 </li>
               ))}
@@ -295,7 +332,6 @@ export function Lina2Okvir(props: Props) {
             {aktivnaStran === "domov" && nacin === "osebna" && !(props.pravila.imeLastnika ?? "").trim() ? (
               <ImeKartica onShranjeno={() => router.invalidate()} />
             ) : null}
-            {aktivnaStran === "domov" && posodobitev?.razlicica ? <PasPosodobitve razlicica={posodobitev.razlicica} opombe={posodobitev.opombe} /> : null}
             {aktivnaStran === "domov" ? (
               <DomovPanel
                 calls={props.calls}
@@ -307,98 +343,120 @@ export function Lina2Okvir(props: Props) {
                 glas={glas}
                 onPrevzeto={prevzeto}
                 strani={meni.map((m) => m.id)}
+                posodobitev={posodobitev}
               />
             ) : null}
-            {aktivnaStran === "pogovor" ? <AsistentPanel brain={props.brain} ukaz={ukaz} glas={glas} onPrevzeto={prevzeto} /> : null}
+            {aktivnaStran === "pogovor" ? (
+              <AsistentPanel
+                brain={props.brain}
+                ukaz={ukaz}
+                glas={glas}
+                onPrevzeto={prevzeto}
+                pogovorModel={pogovorModel}
+                izbireModelov={izbireModelov}
+                onIzberiModel={izberiModel}
+              />
+            ) : null}
             {aktivnaStran === "koledar" ? <KoledarPanel /> : null}
             {aktivnaStran === "imenik" ? <ImenikPanel calls={props.calls} /> : null}
             {aktivnaStran === "novice" ? <NovicePanel /> : null}
             {aktivnaStran === "mediji" ? <MedijiPanel /> : null}
             {aktivnaStran === "kontrola" ? <KontrolaTiskaPanel /> : null}
             {aktivnaStran === "racunalnik" ? <RacunalnikPanel /> : null}
+            {aktivnaStran === "klic" ? (
+              <PrevzetiKliciPanel
+                calls={props.calls}
+                storage={props.storage}
+                pravila={props.pravila}
+                telefonLinije={telefon}
+                vdelanProps={props}
+              />
+            ) : null}
             {LASTNI.includes(aktivnaStran) ? null : <LinaDesk {...props} zacetniZavihek={aktivnaStran as RazdelekLine} vdelan telefonLinije={telefon} />}
           </div>
 
-          <form
-            className="lina2-iskanje lina2-ukazna"
-            role="search"
-            onSubmit={(e) => {
-              e.preventDefault();
-              posljiUkaz();
-            }}
-          >
-            <svg className="lina2-ukazna-lupa" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
-            </svg>
-            <input
-              ref={vnosRef}
-              value={iskanje}
-              onChange={(e) => setIskanje(e.target.value)}
-              placeholder={t2("iskanjeNamig")}
-              aria-label={t2("iskanjeAria")}
-              maxLength={500}
-            />
-            {izbireModelov.length > 1 ? (
-              <select
-                className="lina2-model"
-                aria-label={t2("modelAria")}
-                title={t2("modelAria")}
-                value={pogovorModel ? `${pogovorModel.provider}|${pogovorModel.model}` : ""}
-                onChange={(e) => void izberiModel(e.target.value)}
-              >
-                <option value="">{t2("modelPrivzeto")}</option>
-                {(props.brain.shranjeni ?? []).map((p) => (
-                  <optgroup key={p.provider} label={IME_PONUDNIKA[p.provider]}>
-                    {p.modeli.map((m) => (
-                      <option key={m} value={`${p.provider}|${m}`}>
-                        {m}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            ) : null}
-            {iskanje.trim() ? (
-              <button type="submit" className="lina2-poslji" aria-label={t2("iskanjePosli")} title={t2("iskanjePosli")}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M4 12h15M13 6l6 6-6 6" />
-                </svg>
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="lina2-ikona-gumb"
-              aria-label={t2("mikAria")}
-              title={t2("mikAria")}
-              onClick={() => {
-                setGlas(Date.now());
-                if (aktivnaStran !== "domov") pojdi("pogovor");
+          {aktivnaStran !== "pogovor" ? (
+            <form
+              className="lina2-iskanje lina2-ukazna"
+              role="search"
+              onSubmit={(e) => {
+                e.preventDefault();
+                posljiUkaz();
               }}
             >
-              <Ikona ime="mik" />
-            </button>
-            <button type="button" className="lina2-ikona-gumb" aria-label={t2("tipkanjeAria")} title={t2("tipkanjeAria")} onClick={() => vnosRef.current?.focus()}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M3 7h18v11H3zM7 11h.01M11 11h.01M15 11h.01M19 11h.01M7 15h10" />
+              <svg className="lina2-ukazna-lupa" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
               </svg>
-            </button>
-            {props.brezGesla ? null : (
+              <input
+                ref={vnosRef}
+                value={iskanje}
+                onChange={(e) => setIskanje(e.target.value)}
+                placeholder={t2("iskanjeNamig")}
+                aria-label={t2("iskanjeAria")}
+                maxLength={500}
+              />
+              {izbireModelov.length > 1 ? (
+                <select
+                  className="lina2-model"
+                  aria-label={t2("modelAria")}
+                  title={t2("modelAria")}
+                  value={pogovorModel ? `${pogovorModel.provider}|${pogovorModel.model}` : ""}
+                  onChange={(e) => void izberiModel(e.target.value)}
+                >
+                  <option value="">{t2("modelPrivzeto")}</option>
+                  {(props.brain.shranjeni ?? []).map((p) => (
+                    <optgroup key={p.provider} label={IME_PONUDNIKA[p.provider]}>
+                      {p.modeli.map((m) => (
+                        <option key={m} value={`${p.provider}|${m}`}>
+                          {m}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              ) : null}
+              {iskanje.trim() ? (
+                <button type="submit" className="lina2-poslji" aria-label={t2("iskanjePosli")} title={t2("iskanjePosli")}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M4 12h15M13 6l6 6-6 6" />
+                  </svg>
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="lina2-ikona-gumb"
-                aria-label={t2("navOdjava")}
-                title={t2("navOdjava")}
-                onClick={async () => {
-                  await logoutFn();
-                  await router.invalidate();
+                aria-label={t2("mikAria")}
+                title={t2("mikAria")}
+                onClick={() => {
+                  setGlas(Date.now());
+                  if (aktivnaStran !== "domov") pojdi("pogovor");
                 }}
               >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0" />
+                <Ikona ime="mik" />
+              </button>
+              <button type="button" className="lina2-ikona-gumb" aria-label={t2("tipkanjeAria")} title={t2("tipkanjeAria")} onClick={() => vnosRef.current?.focus()}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 7h18v11H3zM7 11h.01M11 11h.01M15 11h.01M19 11h.01M7 15h10" />
                 </svg>
               </button>
-            )}
-          </form>
+              {props.brezGesla ? null : (
+                <button
+                  type="button"
+                  className="lina2-ikona-gumb"
+                  aria-label={t2("navOdjava")}
+                  title={t2("navOdjava")}
+                  onClick={async () => {
+                    await logoutFn();
+                    await router.invalidate();
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0" />
+                  </svg>
+                </button>
+              )}
+            </form>
+          ) : null}
         </div>
       </div>
     </div>

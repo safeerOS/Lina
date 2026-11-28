@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import { Razdelek } from "@/components/ui-lina.tsx";
 import { t } from "@/lib/lina/besedila.ts";
-import { nastaviNacrtDiagramFn, nastaviOrkestratorFn, stanjeAgentPomociFn } from "@/lib/lina/functions.ts";
+import {
+  nastaviMozganeProgramiranjaFn,
+  nastaviNacrtDiagramFn,
+  nastaviOrkestratorFn,
+  stanjeAgentPomociFn,
+} from "@/lib/lina/functions.ts";
 
 /**
  * Nastavitve > Agenti (lastnik 24. 11. 2026, »Lina nacrtuje z diagramom«): stikalo, privzeto VKLOPLJENO. Do odgovora streznika kaze
@@ -11,6 +16,7 @@ export function NacrtStikalo({ id }: { id: string }) {
   const [vklop, setVklop] = useState(true);
   // orkestrator (25. 11. 2026, lastnikova ideja): privzeto vklopljen, isti razdelek Agenti
   const [ork, setOrk] = useState(true);
+  const [mozgani, setMozgani] = useState<string>("gemini");
   const [nalozeno, setNalozeno] = useState(false);
   useEffect(() => {
     let zivo = true;
@@ -19,6 +25,7 @@ export function NacrtStikalo({ id }: { id: string }) {
         if (!zivo) return;
         setVklop(s.nacrtDiagram);
         setOrk(s.orkestrator);
+        if (s.mozganiProgramiranja) setMozgani(s.mozganiProgramiranja);
         setNalozeno(true);
       })
       .catch(() => undefined);
@@ -58,6 +65,28 @@ export function NacrtStikalo({ id }: { id: string }) {
         />
         <span><strong>{t("orkStikaloNaslov")}.</strong> {t("orkStikalo")}</span>
       </label>
+      <div className="mt-4 flex flex-col gap-1 text-sm">
+        <label htmlFor="ork-mozgani-izbira" className="font-medium text-[var(--color-ink)]">
+          {t("orkMozganiNaslov")}
+        </label>
+        <p className="text-xs text-[var(--color-moss)]">{t("orkMozganiOpis")}</p>
+        <select
+          id="ork-mozgani-izbira"
+          value={mozgani}
+          disabled={!nalozeno || !ork}
+          onChange={(e) => {
+            const m = e.target.value;
+            setMozgani(m);
+            void nastaviMozganeProgramiranjaFn({ data: { mozgani: m } }).catch(() => undefined);
+          }}
+          className="mt-1 max-w-xs rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-1.5 text-sm outline-none focus:border-[var(--aurora-1)]"
+        >
+          <option value="gemini">Gemini (Google)</option>
+          <option value="vertex">Vertex AI (Google Cloud)</option>
+          <option value="openrouter">OpenRouter</option>
+          <option value="omniroute">OmniRoute</option>
+        </select>
+      </div>
     </Razdelek>
   );
 }

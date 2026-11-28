@@ -4,6 +4,7 @@ import { KorakiSlika } from "@/components/koraki-slika.tsx";
 import { naslovTwilioFn, pozabiTwilioFn, poveziTwilioFn, stanjePodpisaFn, stanjeTwilioFn, stevilkeTwilioFn, testniKlicFn, vklopiPodpisFn } from "@/lib/lina/functions.ts";
 import { jeTunelskiNaslov, stanjeSprejema } from "@/lib/lina/sprejem-klicev.ts";
 import type { StanjeTwilio, StevilkaTwilio } from "@/lib/lina/twilio-racun.server.ts";
+import { kopirajBesedilo } from "@/lib/lina/odlozisca.ts";
 
 /**
  * Racun Twilio (lastnik 12. 11. 2026, »dovolj je API«): Account SID + API kljuc, izbira stevilke, naslov klicev, pozabi.
@@ -120,8 +121,9 @@ export function TwilioRacun({ naslovKlicev, onError }: { naslovKlicev: string; o
                 <button
                   type="button"
                   className="rounded-xl border border-[var(--color-rule)] px-3 py-2"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(`${naslovKlicev.replace(/\/+$/, "")}/api/voice/incoming`).then(() => setSporocilo(t("tvTestKopirano")), () => undefined);
+                  onClick={async () => {
+                    const uspeh = await kopirajBesedilo(`${naslovKlicev.replace(/\/+$/, "")}/api/voice/incoming`);
+                    if (uspeh) setSporocilo(t("tvTestKopirano"));
                   }}
                 >
                   {t("tvTestKopiraj")}
