@@ -5,6 +5,7 @@ import { OLiniPanel } from "@/components/opozorilo.tsx";
 import { imeVTozilniku } from "@/lib/lina/ime-tozilnik.ts";
 import { zaShranjevanje } from "@/lib/lina/pravila-shranjevanje.ts";
 import { BraveKljuc } from "@/components/brave-kljuc.tsx";
+import { kopirajBesedilo } from "@/lib/lina/odlozisca.ts";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { dodajBesedilo, MEJA_DOKUMENTA_BAJTOV, MEJA_ZNANJA, preberiDokument } from "@/lib/lina/znanje-besedilo.ts";
@@ -1593,12 +1594,8 @@ function MapaZapiskovPanel({ onError }: { onError: (message: string) => void }) 
     }
   }
   async function kopiraj() {
-    try {
-      await navigator.clipboard.writeText(pogled?.mapa ?? "");
-      setNote(t("mapaKopirano"));
-    } catch {
-      setNote("");
-    }
+    const uspeh = await kopirajBesedilo(pogled?.mapa ?? "");
+    setNote(uspeh ? t("mapaKopirano") : "");
   }
   return (
     <Razdelek id="mapa-zapiskov" naslov={t("mapaNaslov")}>

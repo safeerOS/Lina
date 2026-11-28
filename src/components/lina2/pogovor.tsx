@@ -8,6 +8,7 @@ import type { BrainPublic } from "@/lib/lina/types.ts";
 import { datumDanes, vLjubljani } from "@/lib/lina/ui-videz.ts";
 import { UcenjePopravkovKartica } from "./ucenje-popravkov-kartica.tsx";
 import { odpriSnemanje, type Zaklep } from "./odpiranje-mikrofona.ts";
+import { kopirajBesedilo } from "@/lib/lina/odlozisca.ts";
 
 /** Prva stran programa: pogovor z Lino (tipkanje ali govor) in pregled dneva. Videz: styles.css (.zar, .lina-*). */
 export const DOGODEK_KOLEDAR = "lina-koledar";
@@ -124,6 +125,7 @@ export function AsistentPanel({
   const [caka, setCaka] = useState(false);
   const [napaka, setNapaka] = useState("");
   const [namig, setNamig] = useState("");
+  const [kopiranoCas, setKopiranoCas] = useState<string | null>(null);
   const [stanje, setStanje] = useState<StanjeMika>("mirno");
   const [glasOn, setGlasOn] = useState(true);
   const [govori, setGovori] = useState(false);
@@ -574,9 +576,40 @@ export function AsistentPanel({
 
           {sporocila.map((s, i) =>
             s.vloga === "lastnik" ? (
-              <div key={`${s.cas}-${i}`} className="flex justify-end w-full">
+              <div key={`${s.cas}-${i}`} className="flex flex-col items-end w-full group">
                 <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-gradient-to-r from-[var(--aurora-1)] to-[#5c4ce4] text-white px-5 py-3.5 shadow-md shadow-indigo-950/40 text-[15px] sm:text-base leading-relaxed break-words select-text">
                   <span className="whitespace-pre-wrap">{s.besedilo}</span>
+                </div>
+                <div className="mt-1 mr-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2">
+                  <button
+                    type="button"
+                    className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-xs transition-all ${
+                      kopiranoCas === s.cas ? "text-emerald-300 font-medium" : "text-slate-400 hover:text-white"
+                    }`}
+                    onClick={async () => {
+                      const uspeh = await kopirajBesedilo(s.besedilo);
+                      if (uspeh) {
+                        setKopiranoCas(s.cas);
+                        setNamig(t("pogovorKopirano"));
+                        setTimeout(() => {
+                          setKopiranoCas((trenutno) => (trenutno === s.cas ? null : trenutno));
+                        }, 2500);
+                      }
+                    }}
+                    title={t("pogovorKopiraj")}
+                  >
+                    {kopiranoCas === s.cas ? (
+                      <>
+                        <svg className="w-3 h-3 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                        <span className="text-emerald-400">{t("pogovorKopirano")}</span>
+                      </>
+                    ) : (
+                      <>
+                        <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                        <span>{t("pogovorKopiraj")}</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
             ) : (
@@ -589,11 +622,34 @@ export function AsistentPanel({
                   <div className="mt-3 pt-2.5 border-t border-[var(--color-rule)]/40 flex flex-wrap items-center gap-3 text-xs text-[var(--color-moss)]">
                     <button
                       type="button"
-                      className="flex items-center gap-1.5 rounded-lg border border-[var(--color-rule)]/60 bg-[var(--color-sheet)]/80 hover:bg-[var(--color-surface)] px-2.5 py-1 text-xs text-[var(--color-moss)] hover:text-white transition-colors"
-                      onClick={() => void navigator.clipboard?.writeText(s.besedilo).then(() => setNamig(t("pogovorKopirano"))).catch(() => undefined)}
+                      className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition-all ${
+                        kopiranoCas === s.cas
+                          ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-300 font-medium shadow-sm"
+                          : "border-[var(--color-rule)]/60 bg-[var(--color-sheet)]/80 hover:bg-[var(--color-surface)] text-[var(--color-moss)] hover:text-white"
+                      }`}
+                      onClick={async () => {
+                        const uspeh = await kopirajBesedilo(s.besedilo);
+                        if (uspeh) {
+                          setKopiranoCas(s.cas);
+                          setNamig(t("pogovorKopirano"));
+                          setTimeout(() => {
+                            setKopiranoCas((trenutno) => (trenutno === s.cas ? null : trenutno));
+                          }, 2500);
+                        }
+                      }}
+                      title={kopiranoCas === s.cas ? t("pogovorKopirano") : t("pogovorKopiraj")}
                     >
-                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
-                      <span>{t("pogovorKopiraj")}</span>
+                      {kopiranoCas === s.cas ? (
+                        <>
+                          <svg className="w-3.5 h-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                          <span className="text-emerald-400 font-medium">{t("pogovorKopirano")}</span>
+                        </>
+                      ) : (
+                        <>
+                          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                          <span>{t("pogovorKopiraj")}</span>
+                        </>
+                      )}
                     </button>
                     {i === sporocila.length - 1 && !caka && (s.besedilo.endsWith(sl.paketKlepetVprasanje) || s.besedilo.endsWith(en.paketKlepetVprasanje)) ? (
                       <button

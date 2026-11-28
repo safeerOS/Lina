@@ -3,6 +3,7 @@ import { t } from "@/lib/lina/besedila.ts";
 import { nujniNastavitveFn, shraniNujneFn, napakeNastavitveFn, shraniNapakeFn, zetonNapakeFn } from "@/lib/lina/functions.ts";
 import type { NapakeStanje } from "@/lib/lina/napake.server.ts";
 import type { NujniNastavitve } from "@/lib/lina/nujni.server.ts";
+import { kopirajBesedilo } from "@/lib/lina/odlozisca.ts";
 
 /**
  * Nujni klici na osebni telefon (lastnik 10. 11. 2026): DVE LOCENI STIKALI (obvestilo, prevezava), obe privzeto izklopljeni.
@@ -69,12 +70,10 @@ export function NujniKlici({ onError }: { onError: (m: string) => void }) {
   }
 
   async function kopirajZeton() {
-    try {
-      await navigator.clipboard.writeText(napakeZeton);
-      setZetonKopiran(true);
+    const uspeh = await kopirajBesedilo(napakeZeton);
+    setZetonKopiran(uspeh);
+    if (uspeh) {
       setTimeout(() => setZetonKopiran(false), 2000);
-    } catch (e) {
-      // ignore
     }
   }
 
