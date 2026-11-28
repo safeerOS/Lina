@@ -138,24 +138,70 @@ export class OrkestratorNapaka extends Error {
 
 // --- nastavitve (stikalo privzeto vklopljeno: lastnikova ideja) -----------------------------------------------------
 
+export type NastavitveOrkestratorja = {
+  vklopljen?: boolean;
+  mozganiProgramiranja?: "gemini" | "vertex" | "openrouter" | "omniroute";
+};
+
 export async function jeOrkestratorVklopljen(dir?: string): Promise<boolean> {
-  const n = await readJsonFile<{ vklopljen?: unknown }>(resolveDataDir(dir), NASTAVITVE_ORKESTRATORJA).catch(() => null);
+  const n = await readJsonFile<NastavitveOrkestratorja>(resolveDataDir(dir), NASTAVITVE_ORKESTRATORJA).catch(() => null);
   return n?.vklopljen !== false;
 }
 
 export async function nastaviOrkestrator(vklopljen: boolean, dir?: string): Promise<boolean> {
-  await writeJson(resolveDataDir(dir), NASTAVITVE_ORKESTRATORJA, { vklopljen: vklopljen === true });
+  const root = resolveDataDir(dir);
+  const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
+  await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, vklopljen: vklopljen === true });
   return vklopljen === true;
+}
+
+export async function nastaviMozganeProgramiranja(
+  mozgani: "gemini" | "vertex" | "openrouter" | "omniroute",
+  dir?: string,
+): Promise<void> {
+  const root = resolveDataDir(dir);
+  const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
+  await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, mozganiProgramiranja: mozgani });
 }
 
 // --- privzete odvisnosti --------------------------------------------------------------------------------------------
 
+export const DOVOLJENI_MOZGANI_PROGRAMIRANJA = new Set(["gemini", "vertex", "openrouter", "omniroute"]);
+
 async function privzetiKlicModela(dir: string): Promise<KlicModela> {
-  const { pogovorBrain } = await import("./keys.server.ts");
+  const { pogovorBrain, activeBrain } = await import("./keys.server.ts");
   const { callProviderZOrodji } = await import("./providers.ts");
   return async (sporocila, orodja, moznosti) => {
-    const brain = await pogovorBrain(dir);
-    if (!brain) return { ok: false, sporocilo: "Ni modela: dodajte ključ v Nastavitve > Možgani." };
+    const root = resolveDataDir(dir);
+    const n = await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null);
+    const izbrani = n?.mozganiProgramiranja;
+
+    let brain = null;
+    const pBrain = await pogovorBrain(dir);
+
+    // Če je izrecno izbran določen ponudnik za programiranje
+    if (izbrani && DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(izbrani)) {
+      if (pBrain && pBrain.provider === izbrani) {
+        brain = pBrain;
+      } else {
+        const aBrain = await activeBrain(dir);
+        if (aBrain && aBrain.provider === izbrani) {
+          brain = aBrain;
+        }
+      }
+    }
+
+    // Privzeto: če možgani pogovora spadajo med dovoljene za programiranje
+    if (!brain && pBrain && DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(pBrain.provider)) {
+      brain = pBrain;
+    }
+
+    if (!brain) {
+      return {
+        ok: false,
+        sporocilo: "Za programiranje izberite primerne možgane (Gemini, OpenRouter ali OmniRoute) v Nastavitvah.",
+      };
+    }
     return callProviderZOrodji(brain, sporocila, orodja, { ...moznosti, vsebinaKlica: false });
   };
 }
@@ -193,7 +239,7 @@ function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestrat
       zasebniIzid: true,
       definicija: {
         ime: "dodeli_pomocniku",
-        opis: "Za obsezno nalogo (vec delov, > 8 datotek ali > 45 min) dodeli del zunanjemu agentu na racunalniku. Lastnik predlog potrdi; izid pride nazaj.",
+        opis: "Lina delo opravlja sama s svojimi orodji (branje, pisanje, iskanje po kodi, preizkusi). Pomocniku (claude, opencode, agy, pi, grok) delo dodeli SAMO, kadar oceni, da potrebuje pomocnika (obsezno delo ali posebne zunanje zmoznosti). Lastnik vsak predlog potrdi; izid pride nazaj.",
         parametri: {
           type: "object",
           properties: { mapa: { type: "string", maxLength: 500 }, naloga: { type: "string", maxLength: NAJVEC_ZNAKOV_NALOGE_LINE }, agent: { type: "string", enum: ["claude", "opencode", "agy", "pi", "grok"] } },

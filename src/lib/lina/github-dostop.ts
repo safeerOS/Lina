@@ -119,6 +119,7 @@ const DOVOLJENE: ReadonlyArray<readonly ["GET" | "POST", RegExp]> = [
   ["GET", /^repos\/R\/actions\/jobs\/N$/],
   ["GET", /^repos\/R\/check-runs\/N\/annotations$/],
   ["GET", /^repos\/R\/contents\/\.github\/workflows\/F$/],
+  ["GET", /^repos\/R\/zipball(?:\/.*)?$/],
   ["POST", /^repos\/R\/actions\/workflows\/F\/dispatches$/],
 ];
 

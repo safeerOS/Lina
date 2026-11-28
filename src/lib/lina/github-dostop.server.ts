@@ -177,6 +177,12 @@ async function dostop(root: string): Promise<Dostop | null> {
   }
 }
 
+export async function zetonZaPrenosGithub(dir?: string): Promise<string | null> {
+  const root = resolveDataDir(dir);
+  const d = await dostop(root);
+  return d && "zeton" in d ? d.zeton : null;
+}
+
 function glave(zeton: string): Record<string, string> {
   return {
     Authorization: `Bearer ${zeton}`,

@@ -33,6 +33,8 @@ export type OdvisnostiOrodij = {
   tinyfish?: (naslov: string) => Promise<string | null>;
   /** Naloga 20 (preizkus): nastavitev mozganov za izbiro generatorja in odvisnosti generatorja slik. */
   slike?: Pick<MoznostiGeneriranja, "fetch" | "zeton" | "prevedi" | "nakljucno"> & { mozgani?: () => Promise<{ provider?: unknown; project?: unknown } | null> };
+  /** Preizkusi programske kode (nadomestek za testno izvajanje brez pravega bwrapa). */
+  preizkus?: (mapa: string, ukaz: string) => Promise<{ koda: number; izpis: string }>;
 };
 
 /** Naloga 20: slik na nalogo (ustvari_sliko je praviloma brez potrditve, zato je meja glavna zavora porabe kreditov). */
@@ -69,10 +71,20 @@ async function dovoljenaPot(root: string, surova: unknown, nacin: "beri" | "pisi
   const m = await mejeOrodijOrkestratorja(root);
   if (!m.dovoljene.length) return { napaka: m.razlog ?? "Ni dovoljenih map: lastnik jih doda v zavihku Racunalnik (dovoljene mape)." };
   const preveri = (p: string): string | null => {
-    const koren = m.dovoljene.find((k) => znotraj(k, p));
+    const zkKoren = path.join(m.podatki, "zunanja-koda");
+    const jeZk = znotraj(zkKoren, p);
+    if (jeZk) {
+      const rel = path.relative(zkKoren, p).split(/[\\/]+/);
+      if (rel.length >= 2) {
+        if (rel[1] === "delo") return null;
+        if (rel[1] === "izvirnik" && nacin === "beri") return null;
+        if (rel[1] === "izvirnik" && nacin === "pisi") return "Pisanje v izvirnik zunanje kode ni dovoljeno (popravki gredo v delo/).";
+      }
+    }
+    const koren = m.dovoljene.find((k) => znotraj(k, p)) ?? (jeZk ? zkKoren : null);
     if (!koren) return "Pot ni v dovoljeni mapi lastnika.";
     if (path.relative(koren, p).split(/[\\/]+/).some((d) => d.startsWith("."))) return "Skrite poti (ime s piko) niso dovoljene.";
-    if (znotraj(m.podatki, p) || znotraj(p, m.podatki)) return "Mapa podatkov Line ni dovoljena.";
+    if (!jeZk && (znotraj(m.podatki, p) || znotraj(p, m.podatki))) return "Mapa podatkov Line ni dovoljena.";
     if (m.prepovedane.some((x) => znotraj(x, p))) return "Mapa je prepovedana.";
     if (nacin === "beri" && SKRIVNOSTNO_IME.test(path.basename(p))) return "Datoteka s skrivnostmi (kljuc, poverilnice, okolje) ni dovoljena.";
     return null;
@@ -381,6 +393,123 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         // izid sestavi koda (id, datoteka, bajti, model) - nikoli base64 ali besedilo modela slik
         const vrstice = izid.slike.map((s) => `- id ${s.id}, datoteka ${s.datoteka}, ${s.bajtov} B, model ${s.model}, serija ${s.serija}`);
         return { ok: true, rezultat: `Ustvarjenih slik: ${izid.slike.length}${izid.zavrnjenih ? ` (zavrnjenih ${izid.zavrnjenih})` : ""}; vidne v Medijih.\n${vrstice.join("\n")}\n${izbira.razlog}` };
+      },
+    },
+    {
+      razred: "branje",
+      definicija: {
+        ime: "isci_v_kodi",
+        opis: "Išče besedilo ali enostaven vzorec v datotekah v dovoljeni mapi ali delovni mapi zunanje kode. Preskoči skrite datoteke, .git, node_modules, binarne datoteke in skrivnosti.",
+        parametri: {
+          type: "object",
+          properties: {
+            mapa: { type: "string", maxLength: 512 },
+            poizvedba: { type: "string", minLength: 1, maxLength: 200 },
+            koncnice: { type: "array", items: { type: "string", maxLength: 20 }, maxItems: 10 },
+            najvecZadetkov: { type: "integer", minimum: 1, maximum: 100 },
+          },
+          required: ["mapa", "poizvedba"],
+        },
+      },
+      izvedi: async (a) => {
+        const p = await dovoljenaPot(root, a.mapa, "beri");
+        if ("napaka" in p) return napaka(p.napaka);
+        const poizvedba = String(a.poizvedba ?? "").trim();
+        if (!poizvedba) return napaka("Prazna poizvedba.");
+        const koncnice = Array.isArray(a.koncnice) ? a.koncnice.map((k) => String(k).toLowerCase()) : null;
+        const maxHits = typeof a.najvecZadetkov === "number" && a.najvecZadetkov >= 1 && a.najvecZadetkov <= 100 ? a.najvecZadetkov : 30;
+
+        const zadetki: string[] = [];
+        const isciVMapi = async (trenutna: string, globina: number) => {
+          if (globina > 10 || zadetki.length >= maxHits) return;
+          const vnosi = await readdir(trenutna, { withFileTypes: true }).catch(() => []);
+          for (const v of vnosi) {
+            if (zadetki.length >= maxHits) break;
+            const polna = path.join(trenutna, v.name);
+            if (v.name.startsWith(".") || v.name === "node_modules" || SKRIVNOSTNO_IME.test(v.name)) continue;
+            if (v.isDirectory()) {
+              await isciVMapi(polna, globina + 1);
+            } else if (v.isFile()) {
+              if (koncnice && !koncnice.some((ext) => v.name.toLowerCase().endsWith(ext))) continue;
+              const st = await lstat(polna).catch(() => null);
+              if (!st || st.size > 1_000_000) continue;
+              const vsebina = await readFile(polna, "utf8").catch(() => null);
+              if (vsebina === null) continue;
+              const vrstice = vsebina.split("\n");
+              const iskaniLower = poizvedba.toLowerCase();
+              for (let lineIdx = 0; lineIdx < vrstice.length; lineIdx++) {
+                if (zadetki.length >= maxHits) break;
+                const line = vrstice[lineIdx];
+                if (line.toLowerCase().includes(iskaniLower)) {
+                  const rel = path.relative(p.pot, polna);
+                  const ociscena = zakrijZnaneSkrivnosti(line.trim().slice(0, 200));
+                  zadetki.push(`${rel}:${lineIdx + 1}: ${ociscena}`);
+                }
+              }
+            }
+          }
+        };
+
+        await isciVMapi(p.pot, 0);
+        if (zadetki.length === 0) return { ok: true, rezultat: `Iskanje za "${poizvedba}": ni zadetkov v ${p.pot}.` };
+        return { ok: true, rezultat: `Najdeni zadetki (${zadetki.length}):\n${zadetki.join("\n")}` };
+      },
+    },
+    {
+      razred: "pisanje",
+      potrditev: true,
+      definicija: {
+        ime: "zazeni_preizkuse",
+        opis: "V peskovniku brez omrezja zazene preizkuse projekta (npr. npm test, pytest), ki jih prepozna pregled projekta. Lastnik zagon potrdi.",
+        parametri: {
+          type: "object",
+          properties: {
+            mapa: { type: "string", maxLength: 512 },
+          },
+          required: ["mapa"],
+        },
+      },
+      izvedi: async (a) => {
+        const p = await dovoljenaPot(root, a.mapa, "pisi");
+        if ("napaka" in p) return napaka(p.napaka);
+
+        if (odv.preizkus) {
+          const res = await odv.preizkus(p.pot, "test");
+          return { ok: true, rezultat: `Izid preizkusa (koda ${res.koda}):\n${zakrijZnaneSkrivnosti(res.izpis.slice(0, 4000))}` };
+        }
+
+        const { zaznajPregledProjekta } = await import("./pregled-projekta.server.ts");
+        const pregled = await zaznajPregledProjekta(p.pot);
+        if (pregled.ukaziZaPreverbo.length === 0) {
+          return napaka("V mapi projekta ni zaznanih varnih ukazov za preverbo (npr. test v package.json ali pytest).");
+        }
+        const ukaz = pregled.ukaziZaPreverbo[0];
+
+        const { ovojPreizkusa } = await import("./claude-naloge.server.ts");
+        const { execFile } = await import("node:child_process");
+        const { promisify } = await import("node:util");
+        const execFileAsync = promisify(execFile);
+
+        const ovoj = await ovojPreizkusa(root, {}, p.pot);
+        const deliUkaza = ukaz.split(/\s+/);
+        const program = ovoj ? ovoj[0] : deliUkaza[0];
+        const args = ovoj ? [...ovoj.slice(1), ...deliUkaza] : deliUkaza.slice(1);
+
+        try {
+          const r = await execFileAsync(program, args, {
+            cwd: p.pot,
+            timeout: 60_000,
+            maxBuffer: 1_000_000,
+            windowsHide: true,
+          });
+          const izpis = (r.stdout + (r.stderr ? "\n" + r.stderr : "")).slice(0, 4000);
+          return { ok: true, rezultat: `Preizkusi uspesno opravljeni (koda 0):\n${zakrijZnaneSkrivnosti(izpis)}` };
+        } catch (e: unknown) {
+          const nap = e as { code?: number; stdout?: string; stderr?: string; message?: string };
+          const koda = typeof nap.code === "number" ? nap.code : 1;
+          const izpis = ((nap.stdout ?? "") + "\n" + (nap.stderr ?? nap.message ?? "")).slice(0, 4000);
+          return { ok: true, rezultat: `Preizkusi niso uspeli (koda ${koda}):\n${zakrijZnaneSkrivnosti(izpis)}` };
+        }
       },
     },
   ];
