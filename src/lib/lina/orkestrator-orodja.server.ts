@@ -998,6 +998,34 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         return { ok: true, rezultat: izid.sporocilo };
       },
     },
+    {
+      razred: "branje",
+      potrditev: false,
+      definicija: {
+        ime: "poisci_projektne_poti",
+        opis:
+          "Vrne natancne absolutne poti do izvorne kode vseh programov Line (racunalnik lina-racunalnik-0214, " +
+          "telefon lina-android-0214, izhodni paketi in delovne kopije).",
+        parametri: {
+          type: "object",
+          properties: {},
+          required: [],
+        },
+      },
+      izvedi: async () => {
+        const { poisciIzvornoKodo, odgovorOIzvorniKodi } = await import("./projektne-poti.server.ts");
+        const info = await poisciIzvornoKodo();
+        return {
+          ok: true,
+          rezultat: odgovorOIzvorniKodi(info),
+          racunalnik: info.racunalnik,
+          telefon: info.telefon,
+          outputs: info.outputs,
+          delovneKopije: info.delovneKopije,
+          vsiProjekti: info.vsiProjekti,
+        };
+      },
+    },
   ];
 }
 
