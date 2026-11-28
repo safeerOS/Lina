@@ -589,6 +589,8 @@ povprasevanju manjka rok, telefon, e-posta ali cas povratnega klica v zapisniku;
   izbira ponudnika za klice in asistentko ostane lokalna, prejet kljuc zapolni samo prazno mesto, po odstranitvi kljuca v uporabi ni
   samodejnega preklopa (obvestilo). Kljuc API samo natisljiv ASCII. SE NI: racunalnik z racunalnikom (NALOGA-34), potisk z
   racunalnika na telefon (telefon uskladi ob odprtju, odgovoru, klicu, lokalni spremembi), dokaz na napravah.
+- Lastnik 28. 11. 2026: »naprave se morejo usklajevati tudi preko global linka« - izrecni DA za /kljuci v POTI_ODDALJENO (rele vidi
+  samo sifrat in podpisano zahtevo; telefon IzbirnaPovezava.kljuci oddaljeno = true).
 
 ## Global Link (lastnik 9. 11. 2026)
 - Lina dela tudi prek Safeer Global Link: ko telefon (klicna linija) ni v domacem omrezju, gre povezava telefon <-> Lina
