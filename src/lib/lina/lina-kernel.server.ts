@@ -68,7 +68,7 @@ export function dobiKernelZeton(dir?: string): string {
 let kernelProces: ChildProcess | null = null;
 
 /** Zažene lina-kernel.py v ozadju, če še ne teče. */
-export async function zagnanKernel(korenProjekta: string, dir?: string, vrata = PRIVZETA_VRATA): Promise<boolean> {
+export async function zagnanKernel(korenProjekta: string, dir?: string, vrata = PRIVZETA_VRATA, moznosti: { path?: string } = {}): Promise<boolean> {
   const stanje = await preveriKernelStanje(vrata, dir);
   if (stanje) return true;
 
@@ -80,7 +80,8 @@ export async function zagnanKernel(korenProjekta: string, dir?: string, vrata = 
   kernelProces = spawn("python3", [skripta, "--host", PRIVZETI_HOST, "--port", String(vrata)], {
     detached: false,
     stdio: "ignore",
-    env: { PATH: "/usr/bin:/bin", HOME: process.env.HOME ?? "", LINA_KERNEL_TOKEN: zeton },
+    // moznosti.path: preizkus poda mapo z laznim adb (/api/stanje klice adb devices)
+    env: { PATH: moznosti.path ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "", LINA_KERNEL_TOKEN: zeton },
   });
   kernelProces.on("error", () => undefined);
 

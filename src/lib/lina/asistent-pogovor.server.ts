@@ -291,6 +291,9 @@ export async function obdelajClaudeCode(root: string, odgovor: string, dovoliPre
     const najdena = await razresiProjektnoMapo(p.mapa, `${p.naloga} ${p.agent ?? ""}`, o.dom);
     if (najdena && existsSync(najdena)) {
       p.mapa = najdena;
+      // naloga 38: mapo je izbralo ugibanje (ime, podniz, privzeti projekt), ne lastnik ali model z natancno potjo -
+      // stalno dovoljenje podobnih nalog se tu ne uporabi, predlog vedno caka lastnika
+      brezDovoljenjaPodobnih = true;
     }
   }
 

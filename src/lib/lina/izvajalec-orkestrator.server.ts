@@ -22,6 +22,8 @@ type AktivnaNalogaOrkestratorja = {
   naDogodek: (d: Dogodek) => void;
   ustavljeno: boolean;
   casovnik?: ReturnType<typeof setInterval>;
+  /** Naloga 38: vprasanje, ki je bilo poslano napravi te naloge, in zgostitev prikaza, ki jo je naprava videla. */
+  poslano?: { zahtevaId: string; zgostitev: string };
 };
 
 export class IzvajalecOrkestrator implements Izvajalec {
@@ -87,6 +89,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
           : `Potrditev za izvedbo orodja ${orodje}`);
         const predogled = JSON.stringify(k?.argumenti ?? (stanje.cakanje.pomocnik ? { pomocnik: stanje.cakanje.pomocnik } : {})).slice(0, 1000);
         const zg = zgostitevPrikaza(orodje, predogled, opis);
+        zapis.poslano = { zahtevaId: stanje.cakanje.vprasanjeId, zgostitev: zg };
         naDogodek({
           vrsta: "odobritev",
           zahtevaId: stanje.cakanje.vprasanjeId,
@@ -128,10 +131,15 @@ export class IzvajalecOrkestrator implements Izvajalec {
     const a = this.aktivne.get(nalogaId);
     if (!a || a.posiljatelj !== posiljatelj) throw new Error("Naloga ni bila najdena ali ne pripada tej napravi.");
 
+    // naloga 38: naprava odobri samo vprasanje, ki ga je ta naloga poslala njej, in samo z zgostitvijo prikaza, ki ga je videla
+    // (prej: katero koli cakajoce vprasanje in brez zgostitve je streznik vstavil pravo - odobritev brez ogleda)
+    const p = a.poslano;
+    if (!p || p.zahtevaId !== zahtevaId) throw new Error("Vprasanje ne pripada tej nalogi.");
+    if (dovoli && (typeof zgostitev !== "string" || zgostitev !== p.zgostitev)) throw new Error("Zgostitev prikaza se ne ujema.");
     const stanje = stanjeVprasanjZaRoot(this.root);
     const vprasanje = stanje.vprasanja.find((x) => x.id === zahtevaId && x.stanje === "caka");
-    const zg = zgostitev ?? vprasanje?.zgostitev ?? "";
-    await odgovoriNaVprasanje(this.root, zahtevaId, dovoli ? "dovoli" : "zavrni", zg, `naprava:${posiljatelj}`);
+    if (!vprasanje) throw new Error("Vprasanje ne caka vec.");
+    await odgovoriNaVprasanje(this.root, zahtevaId, dovoli ? "dovoli" : "zavrni", vprasanje.zgostitev, `naprava:${posiljatelj}`);
   }
 
   async ustavi(nalogaId: string, _dokaz?: Dokaz): Promise<void> {

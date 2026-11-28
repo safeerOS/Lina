@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import { describe, it, before, after } from "node:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -23,8 +23,12 @@ describe("Lina-Kernel modul in lokalni API", () => {
   const korenProjekta = path.resolve(__dirname, "../../..");
 
   before(async () => {
-    // Zagotovi zagon testnega kernel strežnika
-    const ok = await zagnanKernel(korenProjekta, testDir, testVrata);
+    // naloga 38: lazni adb (kernel ob /api/stanje poklice adb devices) - preizkus se nikoli ne dotakne prave naprave
+    const bin = path.join(testDir, "bin");
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, "adb"), "#!/bin/sh\necho 'List of devices attached'\n");
+    chmodSync(path.join(bin, "adb"), 0o755);
+    const ok = await zagnanKernel(korenProjekta, testDir, testVrata, { path: `${bin}:/usr/bin:/bin` });
     assert.ok(ok, "Lina-Kernel strežnik se mora uspešno zagnati na testnih vratih");
   });
 

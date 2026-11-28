@@ -2,6 +2,23 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { razresiProjektnoMapo } from "./projektne-poti.server.ts";
 
+// naloga 38: preizkus ne bere lastnikovega diska (prej zelen samo na prenosniku s scratch) - lazna domaca mapa z istimi projekti;
+// vsaka datoteka preizkusov tece v svojem procesu, zato HOME ne uide v druge preizkuse
+import { mkdirSync as n38Mkdir, mkdtempSync as n38Mkdtemp, writeFileSync as n38Write } from "node:fs";
+import { tmpdir as n38Tmp } from "node:os";
+import { join as n38Join } from "node:path";
+const n38Dom = n38Mkdtemp(n38Join(n38Tmp(), "lina-n38-dom-"));
+for (const [mapa, oznaka] of [
+  [".gemini/antigravity/scratch/lina-racunalnik-0214", "package.json"],
+  [".gemini/antigravity/scratch/lina-android-0214", "build.gradle.kts"],
+  ["Namizje/safeer-cast", "package.json"],
+  ["safeer-delo/Android-tv", "build.gradle.kts"],
+]) {
+  n38Mkdir(n38Join(n38Dom, mapa), { recursive: true });
+  n38Write(n38Join(n38Dom, mapa, oznaka), "{}");
+}
+process.env.HOME = n38Dom;
+
 describe("razresiProjektnoMapo", () => {
   it("samodejno razreši računalniški projekt ob omembi računalnika ali deb", async () => {
     const pot = await razresiProjektnoMapo("lina-racunalnik", "uredi okvir.tsx v računalniku");

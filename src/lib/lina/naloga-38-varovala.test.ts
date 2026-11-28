@@ -290,3 +290,21 @@ test("P1/B7: preglej_razlike in shrani_nov_zip zavrneta id seje z ../", async ()
     await e.pocisti();
   }
 });
+
+test("A11/C6: naprava ne odobri tujega vprasanja in ne odobri brez zgostitve prikaza", async () => {
+  const { IzvajalecOrkestrator } = await import("./izvajalec-orkestrator.server.ts");
+  const v = await import("./vprasanja-agentov.server.ts");
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "lina-n38-odobri-")));
+  try {
+    v.odpriTekVLini(root, "druga-naloga", root, false);
+    const { id } = v.zastaviVprasanjeVLini(root, "druga-naloga", "zapisi_datoteko", { pot: "/tmp/x", vsebina: "y" });
+    const izv = new IzvajalecOrkestrator({ root });
+    // naloga n1 telefona je poslala svoje vprasanje »lastno«; id je vprasanje DRUGE naloge, zgostitve ni
+    (izv as unknown as { aktivne: Map<string, unknown> }).aktivne.set("n1", { orkestratorId: "o1", posiljatelj: "tel", naDogodek: () => undefined, ustavljeno: false, poslano: { zahtevaId: "lastno", zgostitev: "z" } });
+    await assert.rejects(izv.odobri("n1", id, true, "tel"));
+    assert.equal(v.stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.id === id)?.stanje, "caka", "tuje vprasanje odobreno");
+    v.prekliciVprasanjeVLini(root, id);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
