@@ -146,7 +146,7 @@ test("namestiApk: uspesno namesti APK prek ADB", async () => {
 
     const izid = await namestiApk({
       apkPot: apk,
-      naprava: "192.168.0.216:33665",
+      naprava: "192.168.3.216:33665",
       izvedi: async (program, args) => {
         ukazi.push({ program, args });
         if (args.includes("install")) {
@@ -160,7 +160,7 @@ test("namestiApk: uspesno namesti APK prek ADB", async () => {
     });
 
     assert.equal(izid.ok, true);
-    assert.equal(izid.naprava, "192.168.0.216:33665");
+    assert.equal(izid.naprava, "192.168.3.216:33665");
     assert.equal(izid.razlicica, "0.2.14");
     assert.ok(ukazi.some((u) => u.program === "adb" && u.args.includes("install")));
   } finally {
