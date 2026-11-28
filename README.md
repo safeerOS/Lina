@@ -30,4 +30,5 @@ rezultat preverbe tipov in preizkusov zapiše v povzetek teka (`racunalnik.yml`)
 
 ## Licenca
 
-PolyForm Noncommercial 1.0.0 (datoteka `LICENSE`): nekomercialna raba je brezplačna, komercialna zahteva dogovor z avtorjem.
+GNU AGPL-3.0 (datoteka `LICENSE`). Ločena komercialna licenca velja samo za Safeer Link in strežniško Lino s samo
+tajnico (`COMMERCIAL-LICENSE.md`); koda tretjih ohrani svojo licenco (`NOTICE`).

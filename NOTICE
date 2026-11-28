@@ -1,6 +1,7 @@
 Lina (Safeer)
 
-Ta program vsebuje (med drugim) to kodo tretjih pod drugo licenco:
+Lina je objavljena pod licenco GNU AGPL-3.0 (LICENSE); komercialna licenca: COMMERCIAL-LICENSE.md.
+Ta program vsebuje (med drugim) to kodo tretjih, ki ohrani svojo licenco:
 
 src/lib/lina/ucenje-lh/
   Učenje postopkov, prirejeno po LearnHarness (https://github.com/amosblomqvist/learnharness, commit 069a6a1).
