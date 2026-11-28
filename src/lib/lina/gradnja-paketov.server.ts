@@ -135,6 +135,17 @@ export async function zgradiDebPaket(moznosti: MoznostiDebGradnje): Promise<Izid
     await rm(targetOutput, { recursive: true, force: true });
     await copyDirRecursive(outputMapa, targetOutput);
 
+    const lupinaDir = path.join(koren, "lupina");
+    const lupinaStat = await stat(lupinaDir).catch(() => null);
+    if (lupinaStat && lupinaStat.isDirectory()) {
+      const appAsarDst = path.join(tmpRoot, "opt/Lina/resources/app.asar");
+      try {
+        await izvedi("npx", ["asar", "pack", lupinaDir, appAsarDst]);
+      } catch {
+        // ce asar ni na voljo, obdrzi obstojeci app.asar
+      }
+    }
+
     if (moznosti.vkljuciKernel !== false) {
       const kernelSrc = path.join(koren, "scripts/lina-kernel.py");
       const kernelDst = path.join(tmpRoot, "opt/Lina/resources/lina/lina-kernel.py");

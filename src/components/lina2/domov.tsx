@@ -14,6 +14,7 @@ import {
   KLJUC_IZBIRE, NAJVEC_PLOSCIC, STRAN_PLOSCICE, izbirnePloscice, jeOknoVidno, preklopiOkno, preklopiPloscico, privzetaIzbira,
   razberiIzbiro, serializirajIzbiro, vidnePloscice, zadnjiKliciDomov, type IdOkna, type IdPloscice, type IzbiraDomov,
 } from "./domov-izbira.ts";
+import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
 
 const OGLED = "lina-klici-ogled";
 
@@ -255,9 +256,6 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
   const [urejanje, setUrejanje] = useState(false);
   const [zdaj, setZdaj] = useState<Date | null>(null);
   const [ogled, setOgled] = useState<string | null>(null);
-  const [shranjujem, setShranjujem] = useState<string | null>(null);
-  const [ime, setIme] = useState("");
-  const [napaka, setNapaka] = useState("");
   const [lokalnaPosodobitev, setLokalnaPosodobitev] = useState<{ razlicica: string; opombe: string } | null>(null);
   const [stanjeZagona, setStanjeZagona] = useState<"" | "delam" | "zacela" | "napaka">("");
 
@@ -316,34 +314,11 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
 
   useEffect(() => {
     setZdaj(new Date());
-    try {
-      setOgled(localStorage.getItem(OGLED));
-    } catch {
-      /* shramba ni na voljo */
-    }
-    // Ob odhodu z domace strani so klici "ogledani".
-    return () => {
-      try {
-        localStorage.setItem(OGLED, new Date().toISOString());
-      } catch {
-        /* shramba ni na voljo */
-      }
-    };
   }, []);
 
+  const { nepreverjeniCount: novih } = usePreverjeniKlici(calls);
   const klici = kliciZaPrikaz(calls, imenik, 6);
-  const novih = steviloNovih(klici, ogled);
   const zadnji = zadnjiKliciDomov(klici);
-
-  async function shrani(telefon: string) {
-    setNapaka("");
-    const r = await imenikShraniFn({ data: { ime, telefon } });
-    if (r.ok) {
-      setImenik(r.stiki);
-      setShranjujem(null);
-      setIme("");
-    } else setNapaka(sporociloStreznika(r.sporocilo));
-  }
 
   return (
     <section className="mt-5 flex flex-col gap-5">
@@ -518,53 +493,34 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="lina-kartica">
-          <h3>
-            <Ikona ime="klic" /> {t("d2KliciNaslov")}
-            {novih > 0 ? <span className="lina-znacka">{novih} {t("d2NovihKlicev")}</span> : null}
-            <button type="button" className="lina-gumb-majhen ml-auto" onClick={() => onOdpri("klic")}>{t("d2Odpri")}</button>
-          </h3>
-          {klici.length === 0 ? (
-            <p className="mt-4 text-sm text-[var(--color-moss)]">{t("d2KliciPrazno")}</p>
-          ) : (
-            <ul className="mt-3 divide-y divide-[var(--color-rule)]">
-              {klici.map((k) => (
-                <li key={k.sid} className="py-3">
-                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    <span className="font-semibold">{k.ime || oblikujTelefon(k.telefon) || t("d2NeznanKlicatelj")}</span>
-                    {k.ime && k.telefon ? <span className="text-[0.8125rem] tabular-nums text-[var(--color-moss)]">{oblikujTelefon(k.telefon)}</span> : null}
-                    <span className="ml-auto text-[0.8125rem] text-[var(--color-brass)]">{zdaj ? kdajBesedilo(k.kdaj, zdaj) : ""}{k.zakljucen ? "" : ` · ${t("d2VTeku")}`}</span>
-                  </div>
-                  <button type="button" className="mt-1 block w-full text-left text-sm text-[var(--color-moss)] hover:text-[var(--color-ink)]" onClick={() => onOdpri("klic")}>{k.kaj || t("d2BrezPovzetka")}</button>
-                  {k.telefon ? (
-                    <div className="mt-2">
-                      {k.shranjen ? (
-                        <span className="text-[0.8125rem] text-[var(--color-moss)]">{t("d2VImeniku")}</span>
-                      ) : shranjujem === k.sid ? (
-                        <form
-                          className="flex flex-wrap items-center gap-2"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            void shrani(k.telefon);
-                          }}
-                        >
-                          <label className="sr-only" htmlFor={`ime-${k.sid}`}>{t("d2ImeStika")}</label>
-                          <input id={`ime-${k.sid}`} autoFocus value={ime} onChange={(e) => setIme(e.target.value)} placeholder={t("d2ImeStika")} maxLength={80} className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-1.5 text-sm outline-none focus:border-[var(--aurora-1)]" />
-                          <button type="submit" className="lina-gumb-majhen">{t("d2Shrani")}</button>
-                          <button type="button" className="lina-gumb-majhen" onClick={() => { setShranjujem(null); setNapaka(""); }}>{t("d2Preklici")}</button>
-                          {napaka ? <span role="alert" className="text-[0.8125rem] text-[var(--color-signal)]">{napaka}</span> : null}
-                        </form>
-                      ) : (
-                        <button type="button" className="lina-gumb-majhen" onClick={() => { setShranjujem(k.sid); setIme(k.ime); setNapaka(""); }}>
-                          {t("d2ShraniVImenik")}
-                        </button>
-                      )}
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
+        <div className="lina-kartica flex flex-col justify-between">
+          <div>
+            <h3>
+              <Ikona ime="klic" /> {t2("d2BliznicaPrevzetiKlici")}
+              {novih > 0 ? <span className="lina-znacka">{novih} {t("d2NovihKlicev")}</span> : null}
+            </h3>
+            <p className="mt-2 text-sm text-[var(--color-moss)]">
+              {t2("d2BliznicaKliciOpis")}
+            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-surface)] px-3 py-1.5 text-sm font-medium text-[var(--color-ink)] border border-[var(--color-rule)]">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                {calls.length} {t2("d2KlicevSkupaj")} {novih > 0 ? `(${novih} ${t("d2NovihKlicev")})` : ""}
+              </span>
+            </div>
+          </div>
+          <div className="mt-5">
+            <button
+              type="button"
+              className="inline-flex items-center gap-2 rounded-xl bg-[var(--aurora-1)] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:opacity-95 transition-opacity"
+              onClick={() => onOdpri("klic")}
+            >
+              <span>{t2("d2OdpriOddelekKlicev")}</span>
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M5 12h14M12 5l7 7-7 7" />
+              </svg>
+            </button>
+          </div>
         </div>
 
         <div className="flex min-w-0 flex-col gap-5">

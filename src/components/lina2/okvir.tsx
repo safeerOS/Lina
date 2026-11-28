@@ -16,17 +16,19 @@ import { NovicePanel } from "./novice.tsx";
 import { RacunalnikPanel } from "./racunalnik.tsx";
 import { KontrolaTiskaPanel } from "./kontrola-tiska.tsx";
 import { AsistentPanel } from "./pogovor.tsx";
+import { PrevzetiKliciPanel } from "./prevzeti-klici.tsx";
+import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
 import { t2 } from "./besedila.ts";
 import { cakajocaVprasanja, jeStran, menijStrani, najdiStran, veljavnaStran, type Stran } from "./okvir-meni.ts";
 
 /**
  * Lina 2.0: lupina programa (leva zlozljiva navigacija, zgornja vrstica, vsebina). Zasloni z lastnimi podatki
- * (Domov, Pogovor, Koledar, Imenik) so nove komponente; klici, znanje, narocila, dnevnik, zapiski, linija in nastavitve
+ * (Domov, Pogovor, Koledar, Imenik, Klici) so nove komponente; znanje, narocila, dnevnik, zapiski, linija in nastavitve
  * so obstojeci LinaDesk v vdelanem nacinu (nic ni odstranjeno). Strani brez pravega vira podatkov se ne pokazejo.
  */
 type Props = Parameters<typeof LinaDesk>[0];
 
-const LASTNI: ReadonlyArray<Stran> = ["domov", "pogovor", "koledar", "imenik", "novice", "mediji", "kontrola", "racunalnik"];
+const LASTNI: ReadonlyArray<Stran> = ["domov", "pogovor", "koledar", "imenik", "novice", "mediji", "kontrola", "racunalnik", "klic"];
 const KLJUC_MENIJA = "lina2-menu-zmanjsan";
 const KLJUC_OGLED = "lina-klici-ogled";
 const KLJUC_OBVESTILA_POSODOBITVE = "lina-obvestilo-posodobitve";
@@ -35,7 +37,15 @@ export function Lina2Okvir(props: Props) {
   const router = useRouter();
   const nacin = props.pravila.nacinKlica;
   const meni = useMemo(() => menijStrani(nacin), [nacin]);
-  const [stran, setStran] = useState<Stran>("domov");
+  const [stran, setStran] = useState<Stran>(() => {
+    if (typeof window !== "undefined") {
+      const h = window.location.hash.replace(/^#/, "") as Stran;
+      if (h && veljavnaStran(h, nacin) === h) return h;
+      const q = new URLSearchParams(window.location.search).get("stran") as Stran;
+      if (q && veljavnaStran(q, nacin) === q) return q;
+    }
+    return "domov";
+  });
   const aktivnaStran = veljavnaStran(stran, nacin);
   const [zmanjsan, setZmanjsan] = useState(false);
   const [iskanje, setIskanje] = useState("");
@@ -94,14 +104,6 @@ export function Lina2Okvir(props: Props) {
     setStran((s) => veljavnaStran(s, nacin));
   }, [nacin]);
 
-  useEffect(() => {
-    try {
-      setOgled(localStorage.getItem(KLJUC_OGLED));
-    } catch {
-      setOgled(null);
-    }
-  }, [aktivnaStran]);
-
   // Naloga 16: oznaka linije uposteva tudi telefon (ziva pot klicev OpenLine ali dodan telefon), ne samo linije racunalnika.
   const [telefon, setTelefon] = useState<TelefonLinije | null>(null);
   useEffect(() => {
@@ -117,7 +119,7 @@ export function Lina2Okvir(props: Props) {
     return () => { ziv = false; clearInterval(c); document.removeEventListener("visibilitychange", osvezi); };
   }, []);
 
-  const novihKlicev = useMemo(() => steviloNovih(kliciZaPrikaz(props.calls, [], 50), ogled), [props.calls, ogled]);
+  const { nepreverjeniCount: novihKlicev } = usePreverjeniKlici(props.calls);
 
   // Pregled 0213 B7: agent (Claude Code v Lini) stoji, dokler lastnik ne odgovori - znacka na Racunalniku in obvestilo namizja
   // (ce ga je lastnik dovolil), tudi ko zavihek Racunalnik ni odprt; brez odgovora je vprasanje cez 10 min zavrnjeno.
@@ -180,8 +182,29 @@ export function Lina2Okvir(props: Props) {
     };
   }, []);
 
+  useEffect(() => {
+    function obSpremembiHash() {
+      const h = window.location.hash.replace(/^#/, "") as Stran;
+      if (h && veljavnaStran(h, nacin) === h) {
+        setStran(h);
+      }
+    }
+    window.addEventListener("hashchange", obSpremembiHash);
+    return () => window.removeEventListener("hashchange", obSpremembiHash);
+  }, [nacin]);
+
   function pojdi(cilj: Stran) {
-    setStran(veljavnaStran(cilj, nacin));
+    const v = veljavnaStran(cilj, nacin);
+    setStran(v);
+    if (typeof window !== "undefined") {
+      try {
+        if (window.location.hash !== `#${v}`) {
+          window.location.hash = v;
+        }
+      } catch {
+        /* brez hash posodobitve */
+      }
+    }
     window.scrollTo({ top: 0 });
   }
 
@@ -234,13 +257,28 @@ export function Lina2Okvir(props: Props) {
                     type="button"
                     className="lina2-nav-gumb"
                     aria-current={aktivnaStran === n.id ? "page" : undefined}
-                    aria-label={n.id === "racunalnik" && vprasanj > 0 ? `${n.oznaka}: ${vprasanj} ${t2("navVprasanjaAgenta")}` : undefined}
-                    title={n.id === "racunalnik" && vprasanj > 0 ? `${n.oznaka}: ${vprasanj} ${t2("navVprasanjaAgenta")}` : zmanjsan ? n.oznaka : undefined}
+                    aria-label={
+                      n.id === "racunalnik" && vprasanj > 0
+                        ? `${n.oznaka}: ${vprasanj} ${t2("navVprasanjaAgenta")}`
+                        : n.id === "klic" && novihKlicev > 0
+                        ? `${n.oznaka}: ${novihKlicev} ${t2("obvestilaKlici")}`
+                        : undefined
+                    }
+                    title={
+                      n.id === "racunalnik" && vprasanj > 0
+                        ? `${n.oznaka}: ${vprasanj} ${t2("navVprasanjaAgenta")}`
+                        : n.id === "klic" && novihKlicev > 0
+                        ? `${n.oznaka}: ${novihKlicev} ${t2("obvestilaKlici")}`
+                        : zmanjsan
+                        ? n.oznaka
+                        : undefined
+                    }
                     onClick={() => pojdi(n.id)}
                   >
                     <Ikona ime={n.ikona} />
                     <span className="lina2-nav-besedilo">{n.oznaka}</span>
                     {n.id === "racunalnik" && vprasanj > 0 ? <span className="lina2-znacka-st" aria-hidden="true">{vprasanj}</span> : null}
+                    {n.id === "klic" && novihKlicev > 0 ? <span className="lina2-znacka-st" aria-hidden="true">{novihKlicev}</span> : null}
                   </button>
                 </li>
               ))}
@@ -325,6 +363,15 @@ export function Lina2Okvir(props: Props) {
             {aktivnaStran === "mediji" ? <MedijiPanel /> : null}
             {aktivnaStran === "kontrola" ? <KontrolaTiskaPanel /> : null}
             {aktivnaStran === "racunalnik" ? <RacunalnikPanel /> : null}
+            {aktivnaStran === "klic" ? (
+              <PrevzetiKliciPanel
+                calls={props.calls}
+                storage={props.storage}
+                pravila={props.pravila}
+                telefonLinije={telefon}
+                vdelanProps={props}
+              />
+            ) : null}
             {LASTNI.includes(aktivnaStran) ? null : <LinaDesk {...props} zacetniZavihek={aktivnaStran as RazdelekLine} vdelan telefonLinije={telefon} />}
           </div>
 

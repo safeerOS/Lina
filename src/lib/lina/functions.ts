@@ -83,7 +83,7 @@ import { potrdiPredlog, preberiPotek, preberiPredlog, preberiStranPodjetja, zavr
 import { izbrisiVir, naloziVir, objaviVir, potrdiPredlogDatoteke, pregledVira, seznamVirov, zavrziPredlogDatoteke } from "./znanje-viri.server.ts";
 import { chooseStorage, readStorage } from "./storage.server.ts";
 import { resolveDataDir } from "./store.server.ts";
-import { izberiMapoZapiskov, odpriMapoZapiskov, pogledMapeZapiskov, preberiZapisek, seznamZapiskov, zdruziZapiske } from "./zapiski.server.ts";
+import { izberiMapoZapiskov, odpriMapoPodatkov, odpriMapoZapiskov, pogledMapeZapiskov, preberiZapisek, seznamZapiskov, zdruziZapiske } from "./zapiski.server.ts";
 import {
   listCalls as listCallsCore,
   phoneTurn as phoneTurnCore,
@@ -488,6 +488,12 @@ export const odpriMapoZapiskovFn = createServerFn({ method: "POST" }).handler(as
   noStore();
   clearLegacyCookie();
   return odpriMapoZapiskov(await sessionToken());
+});
+
+export const odpriMapoPodatkovFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  return odpriMapoPodatkov(await sessionToken());
 });
 
 export const seznamZapiskovFn = createServerFn({ method: "GET" }).handler(async () => {

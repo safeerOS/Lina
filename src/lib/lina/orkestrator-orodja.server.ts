@@ -154,7 +154,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
   const root = resolveDataDir(dir);
   const splet = async (): Promise<Pick<SpletOdv, "razresi" | "povezava">> => {
     if (odv.splet) return odv.splet;
-    const s = await import("./splet.server.ts");
+    const s = await import("./splet-povezava.server.ts");
     return { razresi: s.razresiDns, povezava: s.poveziHttps };
   };
   return [
@@ -512,7 +512,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
 
         let ukaz: string;
         if (podanUkaz) {
-          const VARNI_UKAZ_VZOREC = /^(?:npm\s+(?:test|run\s+[a-zA-Z0-9_:-]+)|pnpm\s+(?:test|run\s+[a-zA-Z0-9_:-]+)|yarn\s+(?:test|[a-zA-Z0-9_:-]+)|\.\/gradlew\s+(?:--max-workers=\d+\s+)?(?::[a-zA-Z0-9_:-]+)?(?:test|check|testDebugUnitTest|compileDebugKotlin)|gradle\s+(?:test|check)|pytest|python3\s+-m\s+unittest|cargo\s+test|go\s+test(?:\s+\.\/\.\.\.)?)$/;
+          const VARNI_UKAZ_VZOREC = /^(?:npm\s+(?:test|run\s+[a-zA-Z0-9_:-]+)|pnpm\s+(?:test|run\s+[a-zA-Z0-9_:-]+)|yarn\s+(?:test|[a-zA-Z0-9_:-]+)|\.\/gradlew\s+(?:--[a-zA-Z0-9_-]+(?:=\S+)?\s+)*(?::[a-zA-Z0-9_:-]+\s+)*(?:test|check|testDebugUnitTest|compileDebugKotlin|compileReleaseKotlin|assembleDebug|assembleRelease|assemble|build|clean)|gradle\s+(?:test|check|build)|pytest|python3\s+-m\s+unittest|cargo\s+test|go\s+test(?:\s+\.\/\.\.\.)?)$/;
           if (!pregled.ukaziZaPreverbo.includes(podanUkaz) && !VARNI_UKAZ_VZOREC.test(podanUkaz)) {
             return napaka(`Ukaz ni med varnimi ukazi za preverbo projekta (${pregled.ukaziZaPreverbo.join(", ") || "ni zaznanih"}).`);
           }

@@ -32,6 +32,7 @@ import { OrkestratorKartica } from "./orkestrator-kartica.tsx";
 import { MojiRacunalnikiKartica } from "./moji-racunalniki.tsx";
 import { StanjeNapaka } from "./ui-lina.tsx";
 import { datumInUra, uraGlave } from "@/lib/lina/ui-videz.ts";
+import { VnosGeslaLastnika } from "@/components/lina-geslo-nastavi.tsx";
 
 /**
  * Zavihek Racunalnik (lastnik 23. 11. 2026): naloge za Claude Code. Lastnik vidi mapo in CELO besedilo naloge, preden jo potrdi;
@@ -176,7 +177,12 @@ export function RacunalnikPanel() {
         >
           <h3><Ikona ime="racunalnik" /> {t("rcNaslov")}</h3>
           <p className="text-sm text-[var(--color-moss)]">{t("rcNamig")}</p>
-          {stanje && !stanje.geslo ? <p className="text-sm text-[var(--color-signal)]">{t("rcBrezGesla")}</p> : null}
+          {stanje && !stanje.geslo ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-sm text-[var(--color-signal)]">{t("rcBrezGesla")}</p>
+              <VnosGeslaLastnika onNastavljeno={osvezi} />
+            </div>
+          ) : null}
           {niNaVoljo ? <p className="text-sm text-[var(--color-signal)]">{niNaVoljo}</p> : null}
           <label className="grid gap-1 text-sm">
             {t("rcMapa")}
@@ -976,7 +982,12 @@ export function GradnjeKartica() {
       <h3><Ikona ime="racunalnik" /> {t("ghNaslov")}</h3>
       <p className="text-sm text-[var(--color-moss)]">{t("ghNamig")}</p>
       {!stanje.vklopljeno ? <p className="text-sm text-[var(--color-signal)]">{t("ghIzklopljeno")}</p> : null}
-      {!stanje.geslo ? <p className="text-sm text-[var(--color-signal)]">{t("rcBrezGesla")}</p> : null}
+      {!stanje.geslo ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm text-[var(--color-signal)]">{t("rcBrezGesla")}</p>
+          <VnosGeslaLastnika onNastavljeno={osvezi} />
+        </div>
+      ) : null}
       {!stanje.gh ? <p className="text-sm text-[var(--color-signal)]">{t("ghNiGh")}</p> : null}
       <form
         className="flex flex-col gap-3"

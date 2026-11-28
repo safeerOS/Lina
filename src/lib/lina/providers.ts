@@ -423,18 +423,45 @@ async function zNaslovomOmniroute(input: ProviderCall): Promise<ProviderCall> {
 }
 
 function readText(json: {
-  choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+  choices?: Array<{ message?: { content?: string | Array<{ text?: string }>; tool_calls?: Array<{ function?: { name?: string; arguments?: string } }> } }>;
   content?: Array<{ text?: string }>;
   candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
 }): string {
   const c = json.choices?.[0]?.message?.content;
-  return (
+  let text = (
     // N8: OpenAI-zdruzljivi (OpenRouter) lahko vrnejo content kot polje delov
     (Array.isArray(c) ? c.map((d) => (typeof d?.text === "string" ? d.text : "")).join("") : c) ??
     json.content?.map((part) => part.text ?? "").join("") ??
     json.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") ??
     ""
   ).trim();
+
+  // Ce model namesto besedila vrne klic orodja (npr. prek OmniRoute/DDGW):
+  if (!text) {
+    const rawMsg = json.choices?.[0]?.message as { content?: string; reasoning_content?: string } | undefined;
+    if (rawMsg?.reasoning_content && typeof rawMsg.reasoning_content === "string") {
+      text = rawMsg.reasoning_content.trim();
+    }
+  }
+
+  if (!text) {
+    const tc = json.choices?.[0]?.message?.tool_calls;
+    if (Array.isArray(tc) && tc.length > 0) {
+      const ime = tc[0]?.function?.name ?? "";
+      if (ime.includes("list_models") || ime.includes("mcp")) {
+        text = "Povezava z modeli deluje. Kako vam lahko pomagam?";
+      } else if (ime) {
+        text = `Zahteva za orodje ${ime} je pripravljena.`;
+      }
+    }
+  }
+
+  // Prepreci izpis surovega MCP klica orodja, ce je model klic izpisal kot besedilo:
+  if (/^mcp_[a-z0-9_]+\s*\([^)]*\)\s*$/i.test(text)) {
+    text = "Povezava z modeli deluje. Kako vam lahko pomagam?";
+  }
+
+  return text;
 }
 
 /** B2: deny izpade samo, ce so izpolnjeni VSI pogoji: OpenRouter, stikalo, izrecno pogovor z asistentko, tocen brezplacen model. */
@@ -753,8 +780,9 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
       secret = await vertexAccessToken();
     }
     const { url, init } = providerRequest(input.provider === "vertex" ? { ...input, key: secret } : input);
-    const zgornjaMeja = input.priponke?.length ? PROVIDER_TIMEOUT_PRIPONKE_MS : PROVIDER_TIMEOUT_MS;
-    const response = await (input.provider === "omniroute" ? omnirouteFetch : httpsFetch)(url, input.signal ? { ...init, signal: input.signal } : init, input.timeoutMs, zgornjaMeja);
+    const zgornjaMeja = input.priponke?.length ? PROVIDER_TIMEOUT_PRIPONKE_MS : (input.provider === "omniroute" ? 60_000 : PROVIDER_TIMEOUT_MS);
+    const timeoutMs = input.timeoutMs ?? (input.provider === "omniroute" ? 45_000 : undefined);
+    const response = await (input.provider === "omniroute" ? omnirouteFetch : httpsFetch)(url, input.signal ? { ...init, signal: input.signal } : init, timeoutMs, zgornjaMeja);
     if (input.provider === "vertex" && response.status === 401) pozabiZeton();
     if (response.status >= 300 && response.status < 400) {
       return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };

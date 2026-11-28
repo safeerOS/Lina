@@ -1,0 +1,153 @@
+/**
+ * Linin vgrajeni samostojni izvajalec za orkestrator (lastnik 28. 11. 2026):
+ * Lina je sposobna izvajati naloge in programirati povsem samostojno preko svojega večstopenjskega
+ * orkestratorja z vgrajenimi orodji (raziskovanje kode, Gradle CLI gradnja, preizkusi, popravki)
+ * ali predlagati pomočnika (dodeli_pomocniku), ne da bi bil Claude Code potreben ali nameščen.
+ */
+import type { Izvajalec, Naloga, Dogodek } from "./asistent.server.ts";
+import type { Dokaz } from "./kanal-claude.ts";
+import { orkestrator, jeOrkestratorVklopljen, type StanjeNaloge } from "./orkestrator.server.ts";
+import { resolveDataDir } from "./store.server.ts";
+import { zgostitevPrikaza } from "./kanal-claude.ts";
+import { odgovoriNaVprasanje, stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
+
+export type MoznostiIzvajalcaOrkestrator = {
+  root?: string;
+  odmikPoizvedovanjaMs?: number;
+};
+
+type AktivnaNalogaOrkestratorja = {
+  orkestratorId: string;
+  posiljatelj: string;
+  naDogodek: (d: Dogodek) => void;
+  ustavljeno: boolean;
+  casovnik?: ReturnType<typeof setInterval>;
+};
+
+export class IzvajalecOrkestrator implements Izvajalec {
+  readonly ime = "lina-orkestrator";
+  private readonly root: string;
+  private readonly intervalMs: number;
+  private readonly aktivne = new Map<string, AktivnaNalogaOrkestratorja>();
+
+  constructor(moznosti: MoznostiIzvajalcaOrkestrator = {}) {
+    this.root = resolveDataDir(moznosti.root);
+    this.intervalMs = moznosti.odmikPoizvedovanjaMs ?? 350;
+  }
+
+  async razpolozljiv(): Promise<boolean> {
+    return await jeOrkestratorVklopljen(this.root);
+  }
+
+  async zacni(naloga: Naloga, naDogodek: (d: Dogodek) => void, preklicana?: () => boolean): Promise<void> {
+    if (preklicana?.()) throw new Error("Naloga je bila preklicana pred oddajo.");
+
+    const o = orkestrator(this.root);
+    const s = await o.nova({ cilj: naloga.besedilo, tip: "programiranje" });
+
+    const zapis: AktivnaNalogaOrkestratorja = {
+      orkestratorId: s.id,
+      posiljatelj: naloga.posiljatelj,
+      naDogodek,
+      ustavljeno: false,
+    };
+    this.aktivne.set(naloga.id, zapis);
+
+    naDogodek({
+      vrsta: "stanje",
+      besedilo: "Lina je prevzela nalogo in vzpostavlja avtonomni cikel programiranja.",
+    });
+
+    let zadnjiStDogodka = 0;
+    let zadnjaFaza = "";
+    let poslanoCakanjeId: string | null = null;
+
+    const opazuj = async () => {
+      if (zapis.ustavljeno) return;
+      const stanje: StanjeNaloge | null = await o.preberi(s.id).catch(() => null);
+      if (!stanje) return;
+
+      // Posreduj nove dogodke orkestratorja kot vmesna stanja
+      for (const d of stanje.dogodki) {
+        if (d.st > zadnjiStDogodka) {
+          zadnjiStDogodka = d.st;
+          if (d.vrsta === "nacrt" || d.vrsta === "vmesno" || d.vrsta === "izid-orodja" || d.vrsta === "korak-zacet") {
+            naDogodek({ vrsta: "stanje", besedilo: d.besedilo });
+          }
+        }
+      }
+
+      // Preveri vprašanja in potrditve (npr. dodeli_pomocniku ali tvegano orodje)
+      if (stanje.cakanje && stanje.cakanje.vprasanjeId && poslanoCakanjeId !== stanje.cakanje.vprasanjeId) {
+        poslanoCakanjeId = stanje.cakanje.vprasanjeId;
+        const k = stanje.odprti.find((x) => x.id === stanje.cakanje!.klicId);
+        const orodje = k?.ime ?? (stanje.faza === "caka-pomocnika" ? "dodeli_pomocniku" : "orodje");
+        const opis = stanje.cakanje.vprasanje ?? (stanje.faza === "caka-pomocnika"
+          ? `Lina predlaga pomočnika ${stanje.cakanje.pomocnik ?? "agent"} za obsežnejše delo.`
+          : `Potrditev za izvedbo orodja ${orodje}`);
+        const predogled = JSON.stringify(k?.argumenti ?? (stanje.cakanje.pomocnik ? { pomocnik: stanje.cakanje.pomocnik } : {})).slice(0, 1000);
+        const zg = zgostitevPrikaza(orodje, predogled, opis);
+        naDogodek({
+          vrsta: "odobritev",
+          zahtevaId: stanje.cakanje.vprasanjeId,
+          orodje,
+          opis,
+          predogled,
+          zgostitev: zg,
+        });
+      }
+
+      if (stanje.faza !== zadnjaFaza) {
+        zadnjaFaza = stanje.faza;
+        if (stanje.faza === "caka-lastnika" && stanje.cakanje?.vprasanje) {
+          naDogodek({ vrsta: "stanje", besedilo: stanje.cakanje.vprasanje, tip: "vprasanje" });
+        }
+      }
+
+      if (stanje.faza === "koncano" || stanje.faza === "ustavljeno" || stanje.faza === "napaka") {
+        if (zapis.casovnik) clearInterval(zapis.casovnik);
+        const ok = stanje.faza === "koncano";
+        const besedilo = stanje.odgovor || (ok ? "Avtonomni cikel programiranja uspešno zaključen." : `Naloga zaključena: ${stanje.faza}. ${stanje.razlog ?? ""}`);
+        naDogodek({ vrsta: "izid", ok, besedilo });
+        this.aktivne.delete(naloga.id);
+      }
+    };
+
+    zapis.casovnik = setInterval(() => { void opazuj().catch(() => undefined); }, this.intervalMs);
+    zapis.casovnik.unref?.();
+
+    // Zaženi orkestratorsko zanko v ozadju
+    void o.teci(s.id).catch((err) => {
+      if (zapis.casovnik) clearInterval(zapis.casovnik);
+      naDogodek({ vrsta: "izid", ok: false, besedilo: `Napaka orkestratorja: ${(err as Error).message}` });
+      this.aktivne.delete(naloga.id);
+    });
+  }
+
+  async odobri(nalogaId: string, zahtevaId: string, dovoli: boolean, posiljatelj: string, _dokaz?: Dokaz, zgostitev?: string): Promise<void> {
+    const a = this.aktivne.get(nalogaId);
+    if (!a || a.posiljatelj !== posiljatelj) throw new Error("Naloga ni bila najdena ali ne pripada tej napravi.");
+
+    const stanje = stanjeVprasanjZaRoot(this.root);
+    const vprasanje = stanje.vprasanja.find((x) => x.id === zahtevaId && x.stanje === "caka");
+    const zg = zgostitev ?? vprasanje?.zgostitev ?? "";
+    await odgovoriNaVprasanje(this.root, zahtevaId, dovoli ? "dovoli" : "zavrni", zg, `naprava:${posiljatelj}`);
+  }
+
+  async ustavi(nalogaId: string, _dokaz?: Dokaz): Promise<void> {
+    const a = this.aktivne.get(nalogaId);
+    if (!a) return;
+    a.ustavljeno = true;
+    if (a.casovnik) clearInterval(a.casovnik);
+    const o = orkestrator(this.root);
+    await o.ustavi(a.orkestratorId, "preklic").catch(() => undefined);
+    this.aktivne.delete(nalogaId);
+  }
+
+  async nadaljuj(nalogaId: string, besedilo: string, posiljatelj: string, _dokaz?: Dokaz): Promise<void> {
+    const a = this.aktivne.get(nalogaId);
+    if (!a || a.posiljatelj !== posiljatelj) throw new Error("Naloga ni bila najdena.");
+    const { ukazOrkestratorja } = await import("./orkestrator.server.ts");
+    await ukazOrkestratorja(null, { vrsta: "odgovor", id: a.orkestratorId, besedilo }, this.root, true);
+  }
+}
