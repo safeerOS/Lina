@@ -272,12 +272,16 @@ class NastavitveKljuciPogled(
         vrstica(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.asist_or_note) }, 4)
         val vnos = EditText(a, null, 0, R.style.Gw_Field).apply {
             setHint(R.string.asist_or_key_hint)
+            isFocusable = true
+            isFocusableInTouchMode = true
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             filters = arrayOf(android.text.InputFilter.LengthFilter(400))
         }.also { vrstica(it, 8) }
         val model = EditText(a, null, 0, R.style.Gw_Field).apply {
             setHint(R.string.asist_or_model_hint)
+            isFocusable = true
+            isFocusableInTouchMode = true
             setText(nastavitveAsistentke.model() ?: PRIVZETI_BREZPLACNI)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             filters = arrayOf(android.text.InputFilter.LengthFilter(80))

@@ -217,6 +217,8 @@ class ProsojnaPlastActivity : Activity() {
 
         zaklep = gumb(R.string.overlay_lock) { preklopiZaklep() }
         stranica = EditText(this, null, 0, R.style.Gw_Field).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setText(fmt(PRIVZETA_STRANICA_OZNAKE_MM))
             hint = getString(R.string.overlay_marker_size)

@@ -243,6 +243,8 @@ class AgentiNalogePogled(private val a: Activity, starsi: LinearLayout, mesto: I
     private fun vpisiBesedilo(s: StanjeAgentov, agent: String, mapa: String) {
         val vnos = EditText(a, null, 0, R.style.Gw_Field).apply {
             setHint(R.string.agents_text_hint)
+            isFocusable = true
+            isFocusableInTouchMode = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             minLines = 3
             filters = arrayOf(android.text.InputFilter.LengthFilter(AgentiLine.NAJVEC_BESEDILO))

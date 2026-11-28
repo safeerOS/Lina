@@ -33,11 +33,15 @@ class KljuciNaNapravahPogled(
     private val obvestiloGumb = Button(a, null, 0, R.style.Gw_Button).apply { setText(R.string.keys_sync_ok) }
     private val oznaka = EditText(a, null, 0, R.style.Gw_Field).apply {
         setHint(R.string.keys_sync_label_hint)
+        isFocusable = true
+        isFocusableInTouchMode = true
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         inputType = InputType.TYPE_CLASS_TEXT
         filters = arrayOf(android.text.InputFilter.LengthFilter(40))
     }
     private val kljuc = EditText(a, null, 0, R.style.Gw_Field).apply {
+        isFocusable = true
+        isFocusableInTouchMode = true
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         filters = arrayOf(android.text.InputFilter.LengthFilter(400))

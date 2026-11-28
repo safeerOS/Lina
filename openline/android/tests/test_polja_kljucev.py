@@ -29,7 +29,8 @@ def test_pot_nazaj_na_asistenta_po_vnosu_kljucev():
     assert "assistant_back" not in op, "gumb Nazaj je samo en, na koncu nastavitev"
     assert "hideSoftInputFromWindow" in op, "tipkovnica se mora po uspesnem shranjevanju zapreti"
     # gumb vodi nazaj na zavihek, iz katerega so bile odprte Nastavitve
-    assert "showTab(zavihekPred) })" in (KOT / "DialerActivity.kt").read_text(encoding="utf-8")
+    # naloga 36: od 8b4cf78 (22. 11.) je za lambdo vejica (drugi argument), vedenje je isto
+    assert re.search(r"nazaj = \{ showTab\(zavihekPred\) \}", (KOT / "DialerActivity.kt").read_text(encoding="utf-8"))
     sp = (KOT / "asistent/LinaPogovorPogled.kt").read_text(encoding="utf-8")
     assert "assistantBackToAssistant" in sp and "nazaj()" in sp
 
@@ -64,7 +65,11 @@ def _potomci_z_id(id_):
 def test_zavihek_lina_je_pogovor_kljuci_so_v_nastavitvah():
     """Lastnik 19. 11. 2026: v zavihku Lina mora biti pogovor z Lino, vnos kljucev pa v Nastavitvah (ne pod Lino)."""
     lina = _potomci_z_id("tabLina")
-    assert {"assistantChatBlock", "assistantChatInput", "assistantChatSend"} <= lina, "pogovor je v zavihku Lina"
+    assert "assistantChatBlock" in lina, "pogovor je v zavihku Lina"
+    # naloga 36: od prenove 22. 11. (e2b9d7d, pripeto polje kot v klepetu) sta vnos in gumb v assistantComposer zunaj zavihka,
+    # viden samo v zavihku Lina
+    assert {"assistantChatInput", "assistantChatSend"} <= _potomci_z_id("assistantComposer")
+    assert "val viden = zavihekZdaj == Zavihek.LINA" in (KOT / "DialerActivity.kt").read_text(encoding="utf-8")
     assert not ({"assistantKeyInput", "assistantToolsList", "assistantSetupPanel"} & lina), "kljuci niso pod Lino"
     nast = _potomci_z_id("tabSettings")
     assert {"assistantSetupPanel", "assistantKeyInput", "assistantToolsList", "saveLinaButton", "assistantBackToAssistant"} <= nast
@@ -86,3 +91,18 @@ def test_nova_besedila_v_vseh_jezikih():
                   "assistant_provider_missing_fmt", "assistant_key_provider_fmt"):
             assert f'name="{k}"' in x, (mapa, k)
         assert "(zavihek Lina)" not in x and "(Lina tab)" not in x, mapa
+
+
+def test_vsa_polja_z_defstyleattr_0_v_app_so_fokusabilna():
+    """Naloga 36: isto pravilo kot zgoraj za VSA polja v app (nov zaslon kljucev na napravah ga je zgresil, ker je preizkus bral eno datoteko)."""
+    manjka = []
+    for p in sorted(KOT.rglob("*.kt")):
+        s = p.read_text(encoding="utf-8")
+        for m in re.finditer(r"EditText\([^,()]+, null, 0[,)][^{\n]*\{", s):
+            d, j = 1, m.end()
+            while d and j < len(s):
+                d += {"{": 1, "}": -1}.get(s[j], 0)
+                j += 1
+            if "isFocusableInTouchMode = true" not in s[m.end():j]:
+                manjka.append(f"{p.relative_to(KOT)}:{s.count(chr(10), 0, m.start()) + 1}")
+    assert not manjka, "EditText brez isFocusableInTouchMode: " + ", ".join(manjka)
