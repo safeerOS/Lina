@@ -279,7 +279,7 @@ export async function obdelajClaudeCode(root: string, odgovor: string, dovoliPre
   const brezTrditev = brezTrditevOPosiljanju(besedilo);
 
   // Samodejno razresevanje projektne mape (lastnik 28. 11. 2026: »Lina mora sama najti absolutne poti do map«)
-  if (!path.isAbsolute(p.mapa) || !existsSync(p.mapa)) {
+  if (!imaNevidne(p.mapa) && (!path.isAbsolute(p.mapa) || !p.mapa.startsWith("/")) && p.mapa !== "Lina-Project") {
     const najdena = await razresiProjektnoMapo(p.mapa, `${p.naloga} ${p.agent ?? ""}`, o.dom);
     if (najdena && existsSync(najdena)) {
       p.mapa = najdena;
