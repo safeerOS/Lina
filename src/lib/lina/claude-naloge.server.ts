@@ -160,8 +160,59 @@ export type PreverbaZagona = (program: string, args: readonly string[], rokMs: n
  * Claude Code uporabi svojo prijavo (~/.claude), ne kljuca iz okolja Line.
  */
 const DOVOLJENO_OKOLJE = /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|LC_[A-Z]+|TERM|COLORTERM|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_[A-Z_]+|DBUS_SESSION_BUS_ADDRESS|TMPDIR|TZ)$/;
+
+/** Standardne uporabniske in sistemske mape za programe (zagotavlja najdbo agentov v GUI, Electron in systemd zagonih). */
+export function standardnePoti(dom: string = homedir()): string[] {
+  return [
+    path.join(dom, ".local/bin"),
+    path.join(dom, ".kimi-code/bin"),
+    path.join(dom, ".npm-global/bin"),
+    path.join(dom, ".cargo/bin"),
+    path.join(dom, "bin"),
+    "/usr/local/bin",
+    "/usr/local/sbin",
+    "/usr/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+  ];
+}
+
+export function dopolniPath(pathNiz?: string, dom: string = homedir()): string {
+  const obstojece = (pathNiz ?? "").split(path.delimiter).filter(Boolean);
+  const prednostne = [
+    path.join(dom, ".local/bin"),
+    path.join(dom, ".kimi-code/bin"),
+    path.join(dom, ".npm-global/bin"),
+    path.join(dom, ".cargo/bin"),
+    path.join(dom, "bin"),
+    "/usr/local/bin",
+    "/usr/local/sbin",
+  ];
+  const sistemske = [
+    "/usr/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+  ];
+  const zbrane: string[] = [];
+  for (const p of prednostne) {
+    if (!zbrane.includes(p)) zbrane.push(p);
+  }
+  for (const p of obstojece) {
+    if (!zbrane.includes(p) && !sistemske.includes(p)) zbrane.push(p);
+  }
+  for (const p of sistemske) {
+    if (!zbrane.includes(p)) zbrane.push(p);
+  }
+  return zbrane.join(path.delimiter);
+}
+
 export function okoljeZaAgenta(okolje: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(okolje).filter(([k]) => DOVOLJENO_OKOLJE.test(k)));
+  const cisto = Object.fromEntries(Object.entries(okolje).filter(([k]) => DOVOLJENO_OKOLJE.test(k)));
+  const dom = cisto.HOME ?? okolje.HOME ?? homedir();
+  cisto.PATH = dopolniPath(cisto.PATH, dom);
+  return cisto;
 }
 
 export type Odvisnosti = {
@@ -266,14 +317,19 @@ export type JavnoStanjeNalog = {
 
 /** Program na PATH (izvedljiva datoteka) ali null. */
 export function najdiNaPoti(ime: string, okolje: NodeJS.ProcessEnv = process.env): string | null {
-  for (const mapa of (okolje.PATH ?? "").split(path.delimiter)) {
-    if (!mapa || !path.isAbsolute(mapa)) continue;
-    const pot = path.join(mapa, ime);
-    try {
-      accessSync(pot, constants.X_OK);
-      return pot;
-    } catch {
-      /* ni tu */
+  const dom = okolje.HOME ?? homedir();
+  const poti = dopolniPath(okolje.PATH, dom).split(path.delimiter);
+  const imena = ime === "agy" ? ["agy", "antigravity"] : ime === "antigravity" ? ["antigravity", "agy"] : [ime];
+  for (const poskus of imena) {
+    for (const mapa of poti) {
+      if (!mapa || !path.isAbsolute(mapa)) continue;
+      const pot = path.join(mapa, poskus);
+      try {
+        accessSync(pot, constants.X_OK);
+        return pot;
+      } catch {
+        /* ni tu */
+      }
     }
   }
   return null;

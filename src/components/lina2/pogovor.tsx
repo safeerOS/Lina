@@ -520,7 +520,7 @@ export function AsistentPanel({
 
             {/* Povezava mozganov */}
             <div className="flex items-center gap-2 rounded-full border border-[var(--color-rule)]/50 bg-[var(--color-surface)]/70 px-3 py-1 text-xs text-[var(--color-moss)]">
-              <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${brain.nastavljen ? "bg-[var(--aurora-2)] shadow-[0_0_8px_var(--aurora-2)]" : "bg-[var(--color-signal)]"}`} />
+              <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${brain.nastavljen ? "bg-[var(--aurora-2)] shadow-[0_0_8px_var(--aurora-2)]" : "bg-amber-400"}`} />
               <span className="font-medium text-slate-200">{brain.nastavljen ? `${brain.provider ?? ""} ${brain.model}`.trim() : t("pogovorNepovezano")}</span>
             </div>
 
@@ -1015,7 +1015,7 @@ export function OpomnikiVOzadju() {
           <div className="mt-3 flex gap-2">
             <button
               type="button"
-              className="rounded-full bg-[var(--color-ink)] px-4 py-1.5 text-xs text-[var(--color-on-ink)]"
+              className="rounded-full bg-[var(--color-ink-fill)] px-4 py-1.5 text-xs text-[var(--color-on-ink)]"
               onClick={async () => {
                 await koledarSpremeniFn({ data: { id: z.id, opravljeno: true } });
                 setOpozorila((prej) => prej.filter((p) => p.id !== z.id));

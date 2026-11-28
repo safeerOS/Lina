@@ -481,7 +481,7 @@ export function argvAgenta(agent: AgentId, poziv: string): string[] | null {
 }
 
 /** Izpis preverbe prijave, ki pomeni, da agent ni prijavljen (koda je lahko 0). */
-export const NI_PRIJAVLJEN = /not (signed|logged) in|please (sign|log) in|run [a-z]+ login/i;
+export const NI_PRIJAVLJEN = /not (signed|logged) in|please (sign|log) in|run [a-z]+ login|not authenticated|unauthenticated/i;
 
 export type Pogoj = { vrsta: "zdaj" } | { vrsta: "ura"; cas: string } | { vrsta: "po"; id: string };
 /** Najvec za koliko vnaprej se dodeli naloga ob uri. */

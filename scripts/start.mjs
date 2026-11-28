@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import net from "node:net";
-import { constants as signali } from "node:os";
+import { constants as signali, homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pripraviZagon } from "./zagon-lina.mjs";
@@ -12,6 +12,36 @@ import { pripraviZagon } from "./zagon-lina.mjs";
 const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 /** Strezniska gradnja (Nitro); LINA_STREZNIK jo zamenja (preizkusi uporabljajo lazni streznik). */
 const STREZNIK = process.env.LINA_STREZNIK?.trim() || path.join(KOREN, ".output", "server", "index.mjs");
+
+const dom = homedir();
+const prednostnePoti = [
+  path.join(dom, ".local/bin"),
+  path.join(dom, ".kimi-code/bin"),
+  path.join(dom, ".npm-global/bin"),
+  path.join(dom, ".cargo/bin"),
+  path.join(dom, "bin"),
+  "/usr/local/bin",
+  "/usr/local/sbin",
+];
+const sistemskePoti = [
+  "/usr/bin",
+  "/bin",
+  "/usr/sbin",
+  "/sbin",
+];
+const obstojecePoti = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
+const zbranePoti = [];
+for (const p of prednostnePoti) {
+  if (!zbranePoti.includes(p)) zbranePoti.push(p);
+}
+for (const p of obstojecePoti) {
+  if (!zbranePoti.includes(p) && !sistemskePoti.includes(p)) zbranePoti.push(p);
+}
+for (const p of sistemskePoti) {
+  if (!zbranePoti.includes(p)) zbranePoti.push(p);
+}
+const obogatenPath = zbranePoti.join(path.delimiter);
+process.env.PATH = obogatenPath;
 
 const zagon = await pripraviZagon(process.env);
 
@@ -33,7 +63,7 @@ console.log(zagon.safeerOs ? "Safeer OS: zaznan, Lina tece loceno ob njem." : "S
 
 const otrok = spawn(process.execPath, [STREZNIK], {
   cwd: KOREN,
-  env: { ...process.env, PORT: String(zagon.vrata), NITRO_PORT: String(zagon.vrata), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1", LINA_DATA: zagon.mapa },
+  env: { ...process.env, PATH: obogatenPath, PORT: String(zagon.vrata), NITRO_PORT: String(zagon.vrata), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1", LINA_DATA: zagon.mapa },
   stdio: "inherit",
 });
 // Zaklep zapomni tudi streznik: ob ubitem ovoju (SIGKILL) streznik tece naprej in naslednji zagon ne sme prevzeti zaklepa.
