@@ -244,7 +244,7 @@ export const NAVODILO_ORKESTRATORJA =
   "1. Orientacija: najprej lociraj projekt z poisci_projektne_poti ali preglej_projekt, preglej konfiguracijo gradnje (build.gradle.kts/build.gradle, package.json). " +
   "2. Raziskovanje kode: uporabi isci_v_kodi in preberi_datoteko za razumevanje arhitekture pred spreminjanjem. " +
   "3. Implementacija: spremembe varno zapisi z uredi_kodo ali zapisi_datoteko (minimalni ciljni popravki, Clean Architecture). " +
-  "4. Avtonomna zanka gradnje in samopopravljanja (Build-Error Resolver): zazeni zazeni_preizkuse ali gradnjo paketov (zgradi_apk, zgradi_deb_paket). " +
+  "4. Avtonomna zanka gradnje in samopopravljanja (Build-Error Resolver): preizkuse zazeni z zazeni_preizkuse; ce ga peskovnik zavrne, preizkuse dodeli pomocniku s peskovnikom (dodeli_pomocniku, Claude Code) - gradnje paketov (zgradi_apk, zgradi_deb_paket) niso nadomestek za preizkuse. " +
   "Ce prevajalnik ali preizkus javi napako, samostojno preberi izpis napake, identificiraj napako v kodi, jo popravi z uredi_kodo in ponovno zazeni gradnjo/test. " +
   "Cikel ponavljaj samostojno, dokler gradnja ali preizkusi niso uspesni; vsako dejanje s potrditvijo lastnik potrdi sproti (potrditve ne obidi in je ne zdruzuj). Najvec 5 poskusov popravka iste napake, nato porocaj lastniku. " +
   "5. Ciscenje (De-Sloppify): odstrani morebitne zacasne debug izpise in preveri cistost kode. " +

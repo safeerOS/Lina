@@ -205,7 +205,7 @@ test("A12/A13: Lina-Kernel - lupina in ADB, ki spremeni napravo, sta zavrnjena; 
   await mkdir(bin);
   await writeFile(path.join(bin, "adb"), `#!/bin/sh\necho "$@" >> "${baza}/adb-klici"\n`);
   await chmod(path.join(bin, "adb"), 0o755);
-  const skripta = path.resolve("scripts/lina-kernel.py");
+  const skripta = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../../scripts/lina-kernel.py");
   const proc = spawn("python3", ["-I", skripta, "--host", "127.0.0.1", "--port", String(vrata)], {
     env: { PATH: `${bin}:/usr/bin:/bin`, HOME: baza, LINA_KERNEL_TOKEN: zeton },
     stdio: ["ignore", "pipe", "pipe"],

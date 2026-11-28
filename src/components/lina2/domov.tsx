@@ -512,7 +512,7 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
           <div className="mt-5">
             <button
               type="button"
-              className="inline-flex items-center gap-2 rounded-xl bg-[var(--aurora-1)] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:opacity-95 transition-opacity"
+              className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-ink-fill)] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:opacity-95 transition-opacity"
               onClick={() => onOdpri("klic")}
             >
               <span>{t2("d2OdpriOddelekKlicev")}</span>
@@ -588,7 +588,7 @@ export function ImenikPanel({ calls }: { calls: CallSession[] }) {
         <label className="grid gap-1 text-sm">{t("d2Telefon")}<input value={telefon} onChange={(e) => setTelefon(e.target.value)} inputMode="tel" placeholder="041 123 456" className={polje} /></label>
         <label className="grid gap-1 text-sm">{t("d2Opomba")}<input value={opomba} onChange={(e) => setOpomba(e.target.value)} maxLength={300} className={polje} /></label>
         {napaka ? <p role="alert" className="text-sm text-[var(--color-signal)]">{napaka}</p> : null}
-        <button type="submit" className="self-start rounded-full bg-[var(--color-signal)] px-5 py-2 text-sm text-[var(--color-on-ink)]">{t("d2ShraniStik")}</button>
+        <button type="submit" className="self-start rounded-full bg-[var(--color-signal-fill)] px-5 py-2 text-sm text-white">{t("d2ShraniStik")}</button>
       </form>
 
       <div className="lina-kartica">
