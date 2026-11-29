@@ -295,6 +295,21 @@ export function preberiProjekte(gcloud: string, mapaKonfig: string, rokMs = 15_0
 }
 
 /**
+ * Naloga 71: po uspesni prijavi Lina sama preveri, da prijava deluje (gcloud izda dostopni zeton iz Line lastne ADC). Steje samo
+ * izhodna koda 0 in neprazen izpis; zetona ne hranimo, ne vrnemo in ne zapisemo.
+ */
+export function preveriPrijavo(gcloud: string, mapaKonfig: string, rokMs = 20_000): Promise<boolean> {
+  return new Promise((resolve) => {
+    execFile(
+      gcloud,
+      ["auth", "application-default", "print-access-token", "--quiet"],
+      { windowsHide: true, timeout: rokMs, maxBuffer: 64_000, env: okoljeGcloud(mapaKonfig) },
+      (napaka, stdout) => resolve(!napaka && String(stdout).trim().length > 0),
+    );
+  });
+}
+
+/**
  * Pozabi Googlov racun: preklic (revoke) zetona pri Googlu, brisanje Line lastne mape in pozabi predpomnjen zeton v procesu.
  * Mapa se pobrise tudi, ce preklic ne uspe (brez omrezja); uporabnikova druga orodja ostanejo nedotaknjena.
  */

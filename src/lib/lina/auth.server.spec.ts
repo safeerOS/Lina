@@ -121,10 +121,9 @@ describe("naloga D", () => {
       location: "global",
       text: "Pozdrav",
     });
-    expect(result).toEqual({ ok: false, sporocilo: ADC_MANJKA });
-    expect(result.ok === false && result.sporocilo).toBe(
-      "Na tem računalniku ni prijave Google Cloud. Poženi: gcloud auth application-default login",
-    );
+    expect(result).toEqual({ ok: false, sporocilo: ADC_MANJKA, vzrok: "prijava" });
+    // Naloga 71: brez ukaza za terminal; uporabnik klikne gumb v Nastavitvah.
+    expect(result.ok === false && result.sporocilo).not.toMatch(/gcloud auth|Poženi/);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

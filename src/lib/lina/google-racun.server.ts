@@ -1,4 +1,6 @@
 import { existsSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
 import { obnoviOsvezevanjePoMenjavi, pozabiZeton, vertexAccessToken } from "./adc.server.ts";
 import { preberiProjekteRest, type ProjektGoogle } from "./google-projekti.ts";
 import { httpsFetch } from "./providers.ts";
@@ -11,12 +13,15 @@ import {
   pozabiGoogle,
   preberiProjekte,
   preklicPrijave,
+  preveriPrijavo,
   stanjePrijave,
   vnesiKodoPrijave,
   zacniPrijavo,
   type StanjePrijave,
 } from "./prijava-google.server.ts";
+import { jeWindows } from "./platforma.server.ts";
 import { resolveDataDir } from "./store.server.ts";
+import { zabeleziZdravjePrijave, zdravjePrijave, type ZdravjePrijave } from "./google-prijava-stanje.ts";
 import { klicTece } from "./voice.server.ts";
 
 /**
@@ -32,33 +37,84 @@ export type StanjeGoogleRacuna = {
   prijavljen: boolean;
   prijava: StanjePrijave;
   klicTece: boolean;
+  /** Naloga 71: ali prijava (Linina ali privzeta ADC) res deluje; potekla = en gumb za novo prijavo. */
+  zdravje: ZdravjePrijave;
+  /** Preverba po uspesni prijavi: tece -> deluje (»Prijava deluje«) ali napaka. */
+  preverba: StanjePreverbe;
 };
+
+export type StanjePreverbe = "mirno" | "tece" | "deluje" | "napaka";
 
 let namestitev: { faza: StanjeNamestitve; sporocilo: string | null } = { faza: "mirno", sporocilo: null };
 let uspehPrijaveObdelan = true;
+let preverba: StanjePreverbe = "mirno";
+/** Vsaka nova prijava poveca rod: pozen izid stare preverbe ne prepise novejsega stanja. */
+let rodPreverbe = 0;
 
-function prijavaPoUspehu(): StanjePrijave {
+function prijavaPoUspehu(root: string): StanjePrijave {
   const p = stanjePrijave();
-  // Po uspesni prijavi se mora zeton pridobiti znova z novo datoteko (enkrat).
+  // Po uspesni prijavi se mora zeton pridobiti znova z novo datoteko (enkrat); nato Lina sama preveri, da prijava deluje.
   if (p.faza === "uspeh" && !uspehPrijaveObdelan) {
     uspehPrijaveObdelan = true;
     pozabiZeton();
     obnoviOsvezevanjePoMenjavi();
+    const gcloud = poisciGcloud(mapaOrodja(root));
+    preverba = gcloud ? "tece" : "napaka";
+    const rod = ++rodPreverbe;
+    if (gcloud) {
+      void preveriPrijavo(gcloud, mapaPrijave(root)).then((ok) => {
+        if (rod !== rodPreverbe) return;
+        preverba = ok ? "deluje" : "napaka";
+        if (!ok) return;
+        zabeleziZdravjePrijave("deluje");
+        pozabiZeton();
+      });
+    }
+  }
+  if (p.faza === "caka" && preverba !== "mirno") {
+    rodPreverbe += 1;
+    preverba = "mirno";
   }
   if (p.faza === "caka") uspehPrijaveObdelan = false;
   return p;
 }
 
+/** Privzeta ADC uporabnika (kot jo najde google-auth): GOOGLE_APPLICATION_CREDENTIALS, sicer mapa gcloud po sistemu. */
+function privzetaAdc(): string {
+  const izOkolja = process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim();
+  if (izOkolja) return izOkolja;
+  const koren = jeWindows() ? (process.env.APPDATA ?? path.join(homedir(), "AppData", "Roaming")) : path.join(homedir(), ".config");
+  return path.join(koren, "gcloud", "application_default_credentials.json");
+}
+
+/**
+ * Ena preverba, dokler stanje ni znano, in samo ce datoteka prijave obstaja (brez Googla ni klica). Potekle prijave ne preverjamo
+ * znova vsako minuto (kot pregled A5): spremeni jo nova prijava ali prvi uspesen klic Vertex.
+ */
+async function preveriZdravje(root: string): Promise<void> {
+  if (zdravjePrijave() !== "neznano") return;
+  if (!existsSync(potAdc(mapaPrijave(root))) && !existsSync(privzetaAdc())) return;
+  // vertexAccessToken zabelezi zdravje sam (deluje, manjka, potekla); omrezna napaka ni potekla prijava.
+  await vertexAccessToken().then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
 export async function stanjeGoogleRacuna(token: string | null, dir?: string): Promise<StanjeGoogleRacuna> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
+  const prijava = prijavaPoUspehu(root);
+  if (prijava.faza !== "caka") await preveriZdravje(root);
   return {
     gcloudNajden: poisciGcloud(mapaOrodja(root)) !== null,
     namestljiv: arhivZaPlatformo() !== null,
     namestitev: { ...namestitev },
     prijavljen: existsSync(potAdc(mapaPrijave(root))),
-    prijava: prijavaPoUspehu(),
+    prijava,
     klicTece: klicTece(root),
+    zdravje: zdravjePrijave(),
+    preverba,
   };
 }
 
@@ -122,5 +178,8 @@ export async function pozabiGoogleRacun(token: string | null, dir?: string): Pro
   await requireOwner(token, root);
   if (klicTece(root)) throw new Error("Med klicem računa ni mogoče menjati.");
   await pozabiGoogle(poisciGcloud(mapaOrodja(root)), mapaPrijave(root), pozabiZeton);
+  // Po pozabi stanje prijave ni vec znano (privzeta ADC se preveri znova).
+  zabeleziZdravjePrijave("neznano");
+  preverba = "mirno";
   return stanjeGoogleRacuna(token, dir);
 }

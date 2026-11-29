@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ADC_MANJKA, pozabiZeton, vertexAccessToken } from "./adc.server.ts";
+import { jeNapakaPrijave } from "./google-prijava-stanje.ts";
 import {
   filtrirajIzhod,
   imaNajdeneKategorije,
@@ -129,7 +130,8 @@ export const PRAZEN_ODGOVOR = "Ponudnik je vrnil prazen odgovor.";
 export const NEPRICAKOVAN_ODGOVOR = "Ponudnik je vrnil nepričakovan odgovor.";
 
 /** Pravi vzrok zavrnitve ponudnika (lastnik 24. 11. 2026: uporabnik mora izvedeti pravi vzrok, ne »model: <ime>«). */
-export type VzrokNapake = "model" | "kljuc" | "dobroimetje" | "omejitev";
+/** prijava (naloga 71): prijava v Google (Vertex) manjka ali je potekla; mozgani poskusijo drug kljuc. */
+export type VzrokNapake = "model" | "kljuc" | "dobroimetje" | "omejitev" | "prijava";
 
 /**
  * Vzrok iz statusa IN telesa napake (nikoli samo iz 404: pri OpenRouter in Vertex 404 pomeni tudi drugo).
@@ -169,7 +171,53 @@ export function razlogVzroka(provider: BrainProvider, vzrok: VzrokNapake): strin
   if (vzrok === "kljuc") return `${ime}: ključ ni veljaven ali nima dovoljenja.`;
   if (vzrok === "dobroimetje") return `${ime}: na računu ni dobroimetja.`;
   if (vzrok === "omejitev") return `${ime}: dosežena omejitev zahtevkov, poskusite čez trenutek.`;
+  if (vzrok === "prijava") return `${ime}: prijava v Google ni veljavna; v Nastavitvah → Računalnik in ključi kliknite »Prijava z Google«.`;
   return `${ime}: izbrani model ni na voljo; ob shranjevanju ključa Lina sama izbere delujočega.`;
+}
+
+/**
+ * Naloga 71: zavrnjen kljuc Gemini (AI Studio) po vzroku iz error.details[].reason (ne iz statusa), z navodilom in neposredno
+ * povezavo. Besedila so stalna: telo odgovora in kljuc nikoli ne gresta v sporocilo.
+ */
+const POVEZAVA_AI_STUDIO = "https://aistudio.google.com/apikey";
+const POVEZAVA_CREDENTIALS = "https://console.cloud.google.com/apis/credentials";
+const NAVODILA_GEMINI = {
+  omejen: `Gemini: ključ je omejen in ne sme klicati Gemini API (API_KEY_SERVICE_BLOCKED). V Google Cloud Console → APIs & Services → Credentials odprite ta ključ in pri »API restrictions« dovolite »Generative Language API« (ali izberite »Don't restrict key«): ${POVEZAVA_CREDENTIALS}`,
+  omejitevOdjemalca: `Gemini: ključ dovoljuje klice samo z določenih spletnih strani, naslovov IP ali aplikacij. V Google Cloud Console → Credentials odprite ključ in pri »Application restrictions« izberite »None«: ${POVEZAVA_CREDENTIALS}`,
+  neveljaven: `Gemini: ključ ni veljaven (napačno prepisan, izbrisan ali preklican). V Google AI Studio ustvarite nov ključ in ga prilepite v Nastavitve → Računalnik in ključi: ${POVEZAVA_AI_STUDIO}`,
+  izklopljen: `Gemini: v projektu tega ključa Generative Language API ni vklopljen. Ustvarite ključ v Google AI Studio (API vklopi sam) ali API vklopite v Google Cloud Console: ${POVEZAVA_AI_STUDIO}`,
+  kvota: `Gemini: porabljena kvota ključa ali preveč zahtevkov. Počakajte nekaj minut; omejitve in obračun ključa preverite v Google AI Studio: ${POVEZAVA_AI_STUDIO}`,
+  dovoljenje: `Gemini: ključ nima dovoljenja za ta klic. Preverite omejitve ključa v Google Cloud Console → Credentials ali ustvarite nov ključ v Google AI Studio: ${POVEZAVA_CREDENTIALS}`,
+} as const;
+const BESEDILA_NAVODIL_GEMINI: ReadonlySet<string> = new Set(Object.values(NAVODILA_GEMINI));
+
+/** Ali je sporocilo stalno navodilo za kljuc Gemini (samodejna izbira modela ga pokaze namesto splosnega razloga). */
+export function jeNavodiloKljucaGemini(sporocilo: string): boolean {
+  return BESEDILA_NAVODIL_GEMINI.has(sporocilo);
+}
+
+export function navodiloKljucaGemini(status: number, surovo: string): { sporocilo: string; vzrok: VzrokNapake } | null {
+  let e: { status?: unknown; details?: unknown } = {};
+  try {
+    const j = JSON.parse(surovo) as unknown;
+    const x = (Array.isArray(j) ? (j[0] as { error?: unknown } | undefined)?.error : (j as { error?: unknown } | null)?.error) ?? null;
+    if (x && typeof x === "object") e = x as typeof e;
+  } catch {
+    /* telo ni JSON */
+  }
+  const razlogi = Array.isArray(e.details)
+    ? e.details.map((d) => (d && typeof d === "object" && typeof (d as { reason?: unknown }).reason === "string" ? (d as { reason: string }).reason : ""))
+    : [];
+  const ima = (...r: string[]) => r.some((x) => razlogi.includes(x));
+  if (ima("API_KEY_SERVICE_BLOCKED")) return { sporocilo: NAVODILA_GEMINI.omejen, vzrok: "kljuc" };
+  if (ima("API_KEY_HTTP_REFERRER_BLOCKED", "API_KEY_IP_ADDRESS_BLOCKED", "API_KEY_ANDROID_APP_BLOCKED", "API_KEY_IOS_APP_BLOCKED")) {
+    return { sporocilo: NAVODILA_GEMINI.omejitevOdjemalca, vzrok: "kljuc" };
+  }
+  if (ima("API_KEY_INVALID", "API_KEY_EXPIRED")) return { sporocilo: NAVODILA_GEMINI.neveljaven, vzrok: "kljuc" };
+  if (ima("SERVICE_DISABLED")) return { sporocilo: NAVODILA_GEMINI.izklopljen, vzrok: "kljuc" };
+  if (status === 429 || e.status === "RESOURCE_EXHAUSTED") return { sporocilo: NAVODILA_GEMINI.kvota, vzrok: "omejitev" };
+  if (status === 401 || status === 403) return { sporocilo: NAVODILA_GEMINI.dovoljenje, vzrok: "kljuc" };
+  return null;
 }
 
 function jeOpenRouterPrehod(input: ProviderCall, url: string): boolean {
@@ -770,6 +818,10 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
         const r = await napakaOpenRouter(input, response.status, secret);
         return !r.ok && vzrok ? { ...r, vzrok } : r;
       }
+      if (input.provider === "gemini") {
+        const navodilo = navodiloKljucaGemini(response.status, raw);
+        if (navodilo) return { ok: false, sporocilo: navodilo.sporocilo, vzrok: navodilo.vzrok };
+      }
       return { ok: false, sporocilo: hideSecret(`Ponudnik je zavrnil klic (${response.status}).`, secret), ...(vzrok ? { vzrok } : {}) };
     }
     const izid = besediloOdgovora(input.provider, raw);
@@ -779,7 +831,8 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
     return { ok: true, text: hideSecret(text.slice(0, input.audio ? 2000 : mejaZnakov(input.najvecZnakov)), secret) };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Klic ponudnika ni uspel.";
-    if (message === ADC_MANJKA) return { ok: false, sporocilo: ADC_MANJKA };
+    // Naloga 71: vzrok »prijava« sprozi preklop na drug kljuc (izbira-mozganov), besedilo pove, kaj klikniti.
+    if (message === ADC_MANJKA || jeNapakaPrijave(message)) return { ok: false, sporocilo: message, vzrok: "prijava" };
     if (/redirect/i.test(message)) return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
     return { ok: false, sporocilo: hideSecret(message, secret) };
   }
