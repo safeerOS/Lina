@@ -1977,6 +1977,7 @@ export const stanjeAgentPomociFn = createServerFn({ method: "GET" }).handler(asy
     mozganiProgramiranja: orkNast.mozganiProgramiranja ?? "gemini",
     // naloga 53: pravila programiranja (privzeto vklopljena)
     najprejPreizkus: orkNast.najprejPreizkus !== false,
+    primerVhodIzhod: orkNast.primerVhodIzhod !== false,
     // naloga 40: Lina sama zazene in ugasne Lina-Kernel (privzeto vklopljeno)
     kernel: await (await import("./lina-kernel.server.ts")).jeKernelVklopljen(root),
     // naloga 41: meja sporocil med agenti brez lastnika

@@ -20,7 +20,12 @@ import {
   normirajProracun,
   NAJVEC_KROGOV,
   NAVODILO_NAJPREJ_PREIZKUS,
+  NAVODILO_PRIMER,
   PRAVILA_LINE,
+  PRIMER_LASTNIKA,
+  VPRASANJE_PRIMERA,
+  imaPrimerVhodIzhod,
+  jeProgramerskaNaloga,
   proracunKroga,
   ocenaZetonov,
   odtisKlica,
@@ -109,6 +114,8 @@ export type StanjeNaloge = {
   ponovitve: Record<string, number>;
   /** Naloga 53: drevo delovne kopije po zadnjem teku zazeni_preizkuse (po odtisu klica); drugacno drevo pred novim tekom = nov poskus. */
   drevesaPreizkusov?: Record<string, string>;
+  /** Naloga 53: vprasanje za primer vhod -> izhod (caka = vprasano, brez odgovora; dan = odgovor je v zgodovini). */
+  primer?: "caka" | "dan";
   okuzeno: boolean;
   /** Naloga 12 #3: stanje iz izdaje pred podpisom (selitev ob nadgradnji): samo branje, vsebina ni preverjena. */
   nepreverjeno?: boolean;
@@ -172,11 +179,13 @@ export type NastavitveOrkestratorja = {
   mozganiProgramiranja?: "gemini" | "vertex" | "openrouter" | "omniroute";
   /** Naloga 53 (lastnikova ideja, privzeto vklopljeno): pri programiranju najprej preizkus, ki pade, nato koda. */
   najprejPreizkus?: boolean;
+  /** Naloga 53 (privzeto vklopljeno): programerska naloga brez primera - Lina enkrat vprasa za primer vhod -> izhod. */
+  primerVhodIzhod?: boolean;
 };
 
 /** Naloga 53: stikala pravil programiranja (privzeto vklopljena; izklop samo z izrecnim false). */
-export type PraviloProgramiranja = "najprejPreizkus";
-const PRAVILA_PROGRAMIRANJA: ReadonlySet<string> = new Set<PraviloProgramiranja>(["najprejPreizkus"]);
+export type PraviloProgramiranja = "najprejPreizkus" | "primerVhodIzhod";
+const PRAVILA_PROGRAMIRANJA: ReadonlySet<string> = new Set<PraviloProgramiranja>(["najprejPreizkus", "primerVhodIzhod"]);
 
 export async function nastaviPraviloProgramiranja(pravilo: unknown, vklop: unknown, dir?: string): Promise<boolean> {
   if (typeof pravilo !== "string" || !PRAVILA_PROGRAMIRANJA.has(pravilo) || typeof vklop !== "boolean") throw new OrkestratorNapaka("oblika");
@@ -207,6 +216,7 @@ export async function preberiNastavitveOrkestratorja(dir?: string): Promise<Nast
       ? n.mozganiProgramiranja
       : undefined,
     najprejPreizkus: n?.najprejPreizkus !== false,
+    primerVhodIzhod: n?.primerVhodIzhod !== false,
   };
 }
 
@@ -411,6 +421,7 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   const pr = x.proracun;
   if (!obj(pr) || !["najvecKorakov", "najvecZetonov", "rokMs", "najvecPonovitev"].every((p) => st(pr[p]))) return "proracun";
   if (!obj(x.ponovitve) || !Object.values(x.ponovitve).every(st)) return "ponovitve";
+  if (x.primer !== undefined && x.primer !== "caka" && x.primer !== "dan") return "primer";
   if (x.drevesaPreizkusov !== undefined && !(obj(x.drevesaPreizkusov) && Object.values(x.drevesaPreizkusov).every((v) => niz(v) && /^[0-9a-f]{40}$/.test(v as string)))) return "drevesaPreizkusov";
   for (const p of ["okuzeno", "ucenje", "gesloObZacetku"]) if (typeof x[p] !== "boolean") return p;
   if (x.nepreverjeno !== undefined && typeof x.nepreverjeno !== "boolean") return "nepreverjeno";
@@ -987,6 +998,26 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         const sveze = await preberi(id);
         if (!sveze || sveze.faza !== "tece" || sveze.nepreverjeno || ac.signal.aborted) return sveze ?? s;
         s = sveze;
+        // naloga 53: lastnikov primer vhod -> izhod gre v zgodovino pred naslednjim klicem modela; z naprave je podatek (ovojnica, zaznava)
+        const primer = primeriLastnika.get(id);
+        if (primer) {
+          primeriLastnika.delete(id);
+          if (s.primer === "caka") {
+            s.primer = "dan";
+            if (primer.izNaprave) {
+              const ovito = ovijPodatek("vprasaj_lastnika", `Odgovor z naprave (lahko samodejen, ni lastnikovo sporocilo): ${primer.besedilo}`, zakrijZnaneSkrivnosti);
+              if (ovito.vbrizg.length && !s.okuzeno) {
+                s.okuzeno = true;
+                dogodek(s, "napaka", `V odgovoru z naprave je zaznano vrinjeno navodilo (${ovito.vbrizg.join(", ")}); od zdaj vsa tvegana orodja cakajo potrditev.`);
+              }
+              s.sporocila.push({ vloga: "uporabnik", besedilo: `${PRIMER_LASTNIKA}\n${ovito.besedilo}`, izid: { ime: "vprasaj_lastnika" } });
+            } else {
+              s.sporocila.push({ vloga: "uporabnik", besedilo: `${PRIMER_LASTNIKA}\n${primer.besedilo}` });
+            }
+            dogodek(s, "vprasanje", "Lastnik je dal primer; uporabim ga v nalogi in v preizkusu.");
+            await zapisi(s);
+          }
+        }
         // stikalo velja za vse: tudi naloga, ki ze tece, se ustavi
         if (!(await jeOrkestratorVklopljen(dir).catch(() => false))) {
           for (const x of [...s.odprti]) await dodajIzid(s, x, { ok: false, besedilo: "Ni izvedeno: izvajanje nalog je izklopljeno." });
@@ -1209,13 +1240,20 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     return vse.filter((x): x is StanjeNaloge => !!x).sort((a, b) => b.zacetek.localeCompare(a.zacetek));
   };
 
-  /** Naloga 53: pravila programiranja po stikalih (dodatek k prvemu sporocilu naloge; besedilo Line, ne lastnika). */
-  const pravilaNaloge = async (): Promise<string> => {
+  /**
+   * Naloga 53: pravila programiranja po stikalih (dodatek k prvemu sporocilu naloge; besedilo Line, ne lastnika) in ali Lina vprasa
+   * za primer (programerska naloga brez primera v opisu).
+   */
+  const pravilaNaloge = async (cilj: string, tip: string): Promise<{ dodatek: string; vprasajPrimer: boolean }> => {
     const n = await preberiNastavitveOrkestratorja(root).catch(() => null);
     const deli: string[] = [];
     if (n?.najprejPreizkus !== false) deli.push(NAVODILO_NAJPREJ_PREIZKUS);
-    return deli.length ? `\n\n${PRAVILA_LINE}\n${deli.join("\n")}` : "";
+    const vprasajPrimer = n?.primerVhodIzhod !== false && jeProgramerskaNaloga(cilj, tip) && !imaPrimerVhodIzhod(cilj);
+    if (vprasajPrimer) deli.push(NAVODILO_PRIMER);
+    return { dodatek: deli.length ? `\n\n${PRAVILA_LINE}\n${deli.join("\n")}` : "", vprasajPrimer };
   };
+  /** Naloga 53: lastnikov primer, poslan med tekom; zanka ga prevzame na zacetku kroga (drzi stanje naloge med klicem modela). */
+  const primeriLastnika = new Map<string, { besedilo: string; izNaprave: boolean }>();
 
   const teci = (id: string): Promise<StanjeNaloge> => {
     const tece = tecejo.get(id);
@@ -1235,15 +1273,22 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // naloga 14 N3: nepreverjene (samo branje) ne stejejo - nikoli ne tecejo
       if ((await this.seznam()).filter((x) => !KONCNE_FAZE.includes(x.faza) && !x.nepreverjeno).length >= NAJVEC_NALOG) throw new OrkestratorNapaka("polno");
       const imaGeslo = o.imaGeslo ?? (async () => (await import("./auth.server.ts")).ownerExists(root));
+      const tip = normirajTip(v.tip);
+      const pravila = await pravilaNaloge(cilj, tip);
       const s: StanjeNaloge = {
-        id: `o-${randomBytes(8).toString("hex")}`, cilj, tip: normirajTip(v.tip), faza: "tece", razlog: null, odgovor: null, ocena: null,
-        sporocila: [{ vloga: "uporabnik", besedilo: `NALOGA LASTNIKA:\n${cilj}${await pravilaNaloge()}` }], odprti: [], cakanje: null, dogodki: [], stDogodka: 0, koraki: 0,
+        id: `o-${randomBytes(8).toString("hex")}`, cilj, tip, faza: "tece", razlog: null, odgovor: null, ocena: null,
+        sporocila: [{ vloga: "uporabnik", besedilo: `NALOGA LASTNIKA:\n${cilj}${pravila.dodatek}` }], odprti: [], cakanje: null, dogodki: [], stDogodka: 0, koraki: 0,
         poraba: { vhod: 0, izhod: 0, klici: 0, ocenjeno: false }, casMs: 0, proracun: normirajProracun(v.proracun), ponovitve: {}, okuzeno: false,
         ucenje: ucenje !== null, enoteUcenja: [], cilja: zacetnoStanje(), samopregledov: 0, gesloObZacetku: await imaGeslo().catch(() => false),
         delovalo: [], ni: [], zacetek: iso(), posodobljeno: iso(),
       };
       odpriTekVLini(root, s.id, "", s.gesloObZacetku);
       dogodek(s, "korak-zacet", "Naloga sprejeta.");
+      // naloga 53: vprasanje za primer ne ustavi naloge (odgovor pride kadar koli med tekom, odgovorLastnika)
+      if (pravila.vprasajPrimer) {
+        s.primer = "caka";
+        dogodek(s, "vprasanje", VPRASANJE_PRIMERA);
+      }
       await zapisi(s);
       return s;
     },
@@ -1263,6 +1308,16 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       });
     },
     async odgovorLastnika(id, besedilo, izNaprave = false) {
+      // naloga 53: odgovor na vprasanje za primer, medtem ko naloga tece - brez vrste naloge (zanka jo drzi do konca teka), predaja v
+      // pomnilniku; naloga, ki se je medtem koncala, odgovor tiho prezre
+      const s0 = await preberi(id);
+      if (s0 && s0.primer === "caka" && s0.faza !== "caka-lastnika" && !s0.nepreverjeno) {
+        if (KONCNE_FAZE.includes(s0.faza)) return s0;
+        const b = typeof besedilo === "string" ? besedilo.trim().slice(0, 2000) : "";
+        if (!b) throw new OrkestratorNapaka("oblika");
+        primeriLastnika.set(id, { besedilo: b, izNaprave });
+        return s0;
+      }
       const st = await vVrsti(id, async () => {
         const s = await preberi(id);
         if (!s) throw new OrkestratorNapaka("ni-naloge");
@@ -1484,6 +1539,8 @@ export type JavnaNalogaOrkestratorja = Pick<StanjeNaloge, "id" | "cilj" | "faza"
   cakanje: { orodje: string; argumenti: string; vprasanjeId: string | null; vprasanje: string | null; pomocnik: string | null } | null;
   odlozeni: Array<{ orodje: string; vprasanjeId: string | null }>;
   casMs: number;
+  /** Naloga 53: Lina caka lastnikov primer vhod -> izhod (naloga tece naprej; kartica pokaze polje za odgovor). */
+  primerCaka: boolean;
 };
 
 /** Za vmesnik: brez zgodovine sporocil (izidi orodij ostanejo samo v dogodkih kot kratki povzetki). */
@@ -1494,5 +1551,6 @@ export function javnaNaloga(s: StanjeNaloge): JavnaNalogaOrkestratorja {
     nepreverjeno: s.nepreverjeno === true, zacetek: s.zacetek, posodobljeno: s.posodobljeno, dogodki: s.dogodki.slice(-60), casMs: s.casMs,
     cakanje: s.cakanje ? { orodje: k?.ime ?? "", argumenti: JSON.stringify(k?.argumenti ?? {}).slice(0, 2000), vprasanjeId: s.cakanje.vprasanjeId, vprasanje: s.cakanje.vprasanje ?? null, pomocnik: s.cakanje.pomocnik ?? null } : null,
     odlozeni: (s.odlozeni ?? []).map((e) => ({ orodje: e.klic.ime, vprasanjeId: e.vprasanjeId })),
+    primerCaka: s.primer === "caka" && !KONCNE_FAZE.includes(s.faza) && s.nepreverjeno !== true,
   };
 }

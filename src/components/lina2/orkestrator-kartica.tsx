@@ -243,7 +243,9 @@ function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUk
             </button>
           </>
         ) : null}
-        {ukazi && n.faza === "caka-lastnika" ? (
+        {/* naloga 53: vprasanje za primer ne ustavi naloge - polje za odgovor je vidno tudi med tekom */}
+        {ukazi && n.primerCaka && n.faza !== "caka-lastnika" ? <p className="w-full text-sm">{t("orkPrimerVprasanje")}</p> : null}
+        {ukazi && (n.faza === "caka-lastnika" || n.primerCaka) ? (
           <form className="flex flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); if (odgovor.trim()) void onUkaz({ vrsta: "odgovor", id: n.id, besedilo: odgovor }).then((ok) => ok && setOdgovor("")); }}>
             <label className="sr-only" htmlFor={`ork-odg-${n.id}`}>{t("orkOdgovorNamig")}</label>
             <input id={`ork-odg-${n.id}`} value={odgovor} onChange={(e) => setOdgovor(e.target.value)} maxLength={2000} placeholder={t("orkOdgovorNamig")} className={`${POLJE} min-w-0 flex-1`} />

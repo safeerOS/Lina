@@ -303,6 +303,27 @@ export const NAVODILO_NAJPREJ_PREIZKUS =
   "- Najprej preizkus: pri programerski nalogi najprej zapisi preizkus za zahtevano novo vedenje, ga zazeni z zazeni_preizkuse in pokazi, " +
   "da pade; sele nato spremeni kodo. Narejeno je sele, ko isti preizkus (isti ukaz) uspe - brez padca pred uspehom Lina naloge ne konca kot narejene.";
 
+/** Naloga 53 (stikalo primerVhodIzhod): vprasanje lastniku, ko opis programerske naloge nima primera (enkrat, naloga tece naprej). */
+export const VPRASANJE_PRIMERA = "Mi daš en primer, kaj vstaviš in kaj pričakuješ?";
+export const PRIMER_LASTNIKA = "PRIMER LASTNIKA (vhod -> izhod; uporabi ga v pozivu in v preizkusu):";
+export const NAVODILO_PRIMER =
+  "- En primer: Lina je lastnika vprasala za en primer vhod -> izhod. Ne cakaj nanj in nadaljuj; ce ga lastnik poda, ga dobis kot " +
+  "sporocilo PRIMER LASTNIKA - uporabi ga kot primer v nalogi in zapisi ga v preizkus (vhod, pricakovan izhod).";
+
+/**
+ * Naloga 53: programerska naloga (tip programiranje ali besede o kodi v opisu). Namenoma ozko: vprasanje za primer ob nalogi, ki ni
+ * programiranje, bi lastnika motilo.
+ */
+export function jeProgramerskaNaloga(cilj: string, tip: string): boolean {
+  if (tip === "programiranje") return true;
+  return /\b(kod[aeiou]|funkcij\w*|skript\w*|razred\w*|metod[aeiou]\w*|program(?:ir\w*|sk\w*)|implementir\w*|refaktor\w*|preizkus\w*|test(?:i|e|ov|a)?|unit test\w*|typescript|python|kotlin|javascript|regex\w*|api)\b/iu.test(cilj);
+}
+
+/** Naloga 53: opis ze ima primer vhoda in izhoda (puscica, »vhod/izhod«, »pricakujem«, »npr.«, »primer«, blok kode). */
+export function imaPrimerVhodIzhod(cilj: string): boolean {
+  return /->|→|=>|```|\bvhod\w*\b[\s\S]*\bizhod\w*|\binput\b[\s\S]*\boutput\b|\bpri[cč]akuj\w*|\bnpr\.|\bprimer\w*|\bexample\b|\bvrne\b|\bizpi[sš]e\b/iu.test(cilj);
+}
+
 export const NAVODILO_ORKESTRATORJA =
   "Si Lina, asistentka, ki samostojno izvede nalogo lastnika z orodji. Delaj po korakih: najprej kratek nacrt (orodje porocaj_vmesno), " +
   "nato orodja; po vsakem pomembnem koraku porocaj_vmesno z izidom. " +
