@@ -374,6 +374,8 @@ describe("claude-naloge: locitev", () => {
       // 26. 11. 2026 (naloga 18): Lina sama odpre sejo Claude Code (terminal, okolje agenta); uvaza ga samo asistent-telefon, pot klica ne
       "lib/lina/seja-claude.server.ts",
       "lib/lina/zagon.server.ts",
+      // 29. 11. 2026 (naloga 43): zaslon-naprave uvaza samo vidniZnaki (cistilo nevidnih znakov); orodje asistentke, ni na poti klica
+      "lib/lina/zaslon-naprave.server.ts",
     ]);
   });
 
