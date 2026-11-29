@@ -39,16 +39,23 @@ test("preverba ujame staro napako GooglePrijava", () => {
 // bilo belo besedilo na bg-emerald-600 in --aurora-1 (kontrast 3,65 in 3,87 pri 12 px). Pravilo: svetlo besedilo samo v istem
 // razredu s temno podlago; na srednjih barvah (zelena, turkizna, rumena, oranzna, --aurora) nikoli belo besedilo.
 const SVETLO = /(?<![:\w-])text-(white|slate-[1-4]00)\b/;
-// bg-white/NN: prosojna plast znacke znotraj polnjenega gumba (Klici, »Nepreverjeni«)
-const TEMNA_PODLAGA = /bg-(white\/\d+|\[var\(--color-(ink|signal)-fill\)\]|gradient|emerald-[7-9]00|rose|red|amber-[7-9]00|sky-[7-9]00|blue|indigo|violet|black|slate-[6-9]00|zinc|neutral|gray-[6-9]00|\[#)/;
-const SREDNJA = /(?<![:\w-])(bg|from|to)-((emerald|teal|green|cyan|sky|lime|amber|yellow|orange)-[1-6]00|\[var\(--aurora-[12]\)\])(?![\w/-])/;
+// Temna podlaga v ISTEM razredu (sidrano: hover:/focus: ne steje): *-fill, preliv, barvne druzine od 700 navzgor
+// (rdece/modre/vijolicne ze od 600: bela >= 4,6:1), crna.
+// bg-white/NN: prosojna plast znacke znotraj polnjenega gumba (Klici, »Nepreverjeni« na amber-700).
+const TEMNA_PODLAGA = /(?<![:\w-])bg-(white\/\d+|\[var\(--color-(ink|signal)-fill\)\]|gradient-[\w-]+|(emerald|teal|green|cyan|sky|lime|amber|yellow|orange|rose|red|blue|indigo|violet|purple|fuchsia|pink|slate|gray|zinc|neutral|stone)-(700|800|900|950)|(rose|red|blue|indigo|violet|purple|fuchsia|pink)-600|black)(?![\w-])/;
+const SREDNJA = /(?<![:\w-])(bg|from|to)-((emerald|teal|green|cyan|sky|lime|amber|yellow|orange)-(50|[1-6]00)|\[var\(--aurora-[12]\)\])(\/\d+)?(?![\w-])/;
 // google-prijava.tsx: razred gumba je v spremenljivki, podlaga (--color-ink-fill) je dodana ob vsaki rabi
 const DOVOLJENO_BREZ_PODLAGE = new Set(["google-prijava.tsx"]);
 
+// Nizi "…"/'…' (tudi znotraj predlog) posebej; predloga `…` brez delov ${…}, da veji pogoja ne stejeta kot en razred.
 function literali(viri: Record<string, string>): Array<{ kje: string; razred: string }> {
-  return Object.entries(viri).flatMap(([ime, s]) =>
-    [...s.matchAll(/"[^"\n]*"|`[^`]*`/g)].map((m) => ({ kje: `${ime}:${s.slice(0, m.index).split("\n").length}`, razred: m[0] })),
-  );
+  return Object.entries(viri).flatMap(([ime, s]) => {
+    const kje = (i: number) => `${ime}:${s.slice(0, i).split("\n").length}`;
+    return [
+      ...[...s.matchAll(/"[^"\n]*"|'[^'\n]*'/g)].map((m) => ({ kje: kje(m.index), razred: m[0] })),
+      ...[...s.matchAll(/`[^`]*`/g)].map((m) => ({ kje: kje(m.index), razred: m[0].replace(/\$\{[^}]*\}/g, " ") })),
+    ];
+  });
 }
 
 export function svetloBrezPodlage(viri: Record<string, string>): string[] {
@@ -77,4 +84,11 @@ test("preverbi ujameta stari napaki Pogovora in Klicev; temne podlage spusti", (
   assert.deepEqual(beloNaSrednjiBarvi({ "k.tsx": '"bg-emerald-600 text-white shadow-xs"\n"bg-[var(--aurora-1)] text-white"' }), ["k.tsx:1", "k.tsx:2"]);
   assert.deepEqual(beloNaSrednjiBarvi({ "k.tsx": '"bg-emerald-700 text-white hover:bg-emerald-800" "bg-[var(--color-ink-fill)] text-white"' }), []);
   assert.deepEqual(svetloBrezPodlage({ "k.tsx": '"bg-[var(--color-ink-fill)] text-white" "hover:text-white"' }), []);
+  // slepi pregled 63: hover: ni podlaga, svetel odtenek ni temna podlaga, prosojnost ne skrije srednje barve, tudi '...'
+  assert.deepEqual(svetloBrezPodlage({ "u.tsx": '"text-xs text-slate-200 hover:bg-white/10"' }), ["u.tsx:1"]);
+  assert.deepEqual(svetloBrezPodlage({ "u.tsx": '"bg-rose-100 text-white"' }), ["u.tsx:1"]);
+  assert.deepEqual(beloNaSrednjiBarvi({ "u.tsx": '"bg-emerald-600/90 text-white"' }), ["u.tsx:1"]);
+  assert.deepEqual(beloNaSrednjiBarvi({ "u.tsx": "'bg-emerald-600 text-white'" }), ["u.tsx:1"]);
+  // veji pogoja v predlogi nista en razred (Klici: znacka na izbranem/neizbranem gumbu)
+  assert.deepEqual(beloNaSrednjiBarvi({ "u.tsx": '`px-1 ${a ? "bg-white/20 text-white" : "bg-amber-500/20 text-amber-800"}`' }), []);
 });

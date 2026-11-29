@@ -145,7 +145,7 @@ export function OrkestratorKartica() {
                 disabled={zaposlen || (zkVir === "zip" ? !zkPot.trim() : !zkUrl.trim())}
                 onClick={() => {
                   const virPodatek = zkVir === "zip" ? zkPot.trim() : zkUrl.trim();
-                  const ciljNaloge = `Zunanja koda (${virPodatek}): ${zkNavodilo.trim() || "Preglej kodo, predlagaj izboljšave in popravi napake"}`;
+                  const ciljNaloge = `Zunanja koda (${virPodatek}): ${zkNavodilo.trim() || t2("orkNamigCilja")}`;
                   void ukaz({ vrsta: "nova", cilj: ciljNaloge }).then((ok) => {
                     if (ok) {
                       setZkPot("");

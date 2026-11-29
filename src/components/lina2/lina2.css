@@ -1143,7 +1143,7 @@
   scrollbar-width: thin;
   margin-inline: -.5rem;
   padding-inline: .5rem;
-  padding-bottom: 1rem;
+  padding-bottom: 2rem;
 }
 
 .lina-karta {
@@ -1364,7 +1364,8 @@
     /* naloga 63: stiri kartice v eni vrsti so bile pri 1100 px pretesne (imena odrezana); prelom v dve vrsti */
     flex-wrap: wrap;
     overflow: visible;
-    padding-top: 0;
+    margin-inline: 0;
+    padding: 0;
   }
   .lina-scena-desno > * {
     flex: 1 1 18rem;
@@ -1398,6 +1399,10 @@
   }
   .lina-scena-desno {
     flex-direction: column;
+  }
+  /* slepi pregled 63: osnova 18rem bi v stolpcu postala visina (prazne visoke kartice) */
+  .lina-scena-desno > * {
+    flex: 0 0 auto;
   }
 }
 

@@ -535,9 +535,9 @@ export function AsistentPanel({
                 className="lina2-model rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-2.5 py-1 text-xs text-[var(--color-ink)] focus:outline-none focus:border-[var(--aurora-1)]"
                 value={pogovorModel ? `${pogovorModel.provider}|${pogovorModel.model}` : ""}
                 onChange={(e) => void onIzberiModel(e.target.value)}
-                title="Izbira modela za pogovor"
+                title={t2("pogModelIzbira")}
               >
-                <option value="">Privzeti model</option>
+                <option value="">{t2("pogModelPrivzeti")}</option>
                 {brain.shranjeni?.map((p) => (
                   <optgroup key={p.provider} label={p.provider}>
                     {p.modeli.map((m) => (
@@ -616,7 +616,7 @@ export function AsistentPanel({
                   <button
                     type="button"
                     className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-xs transition-all ${
-                      kopiranoCas === s.cas ? "text-[var(--color-brass)] font-medium" : "text-[var(--color-moss)] hover:text-[var(--color-ink)]"
+                      kopiranoCas === s.cas ? "text-[var(--color-ink)] font-medium" : "text-[var(--color-moss)] hover:text-[var(--color-ink)]"
                     }`}
                     onClick={async () => {
                       const uspeh = await kopirajBesedilo(s.besedilo);
@@ -632,8 +632,8 @@ export function AsistentPanel({
                   >
                     {kopiranoCas === s.cas ? (
                       <>
-                        <svg className="w-3 h-3 text-[var(--color-brass)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
-                        <span className="text-[var(--color-brass)]">{t("pogovorKopirano")}</span>
+                        <svg className="w-3 h-3 text-[var(--color-ink)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                        <span className="text-[var(--color-ink)]">{t("pogovorKopirano")}</span>
                       </>
                     ) : (
                       <>
@@ -657,7 +657,7 @@ export function AsistentPanel({
                       type="button"
                       className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition-all ${
                         kopiranoCas === s.cas
-                          ? "border-emerald-500/70 bg-emerald-500/15 text-[var(--color-brass)] font-medium shadow-sm"
+                          ? "border-emerald-500/70 bg-emerald-500/15 text-[var(--color-ink)] font-medium shadow-sm"
                           : "border-[var(--color-rule)]/60 bg-[var(--color-sheet)]/80 hover:bg-[var(--color-surface)] text-[var(--color-moss)] hover:text-[var(--color-ink)]"
                       }`}
                       onClick={async () => {
@@ -674,8 +674,8 @@ export function AsistentPanel({
                     >
                       {kopiranoCas === s.cas ? (
                         <>
-                          <svg className="w-3.5 h-3.5 text-[var(--color-brass)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
-                          <span className="text-[var(--color-brass)] font-medium">{t("pogovorKopirano")}</span>
+                          <svg className="w-3.5 h-3.5 text-[var(--color-ink)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                          <span className="text-[var(--color-ink)] font-medium">{t("pogovorKopirano")}</span>
                         </>
                       ) : (
                         <>
@@ -702,7 +702,7 @@ export function AsistentPanel({
                         </button>
                         <button
                           type="button"
-                          className="flex items-center gap-1 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)]/80 hover:bg-white/10 text-[var(--color-moss)] px-2.5 py-1 text-xs transition-colors"
+                          className="flex items-center gap-1 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)]/80 hover:bg-[var(--color-surface)] text-[var(--color-moss)] px-2.5 py-1 text-xs transition-colors"
                           onClick={() => void poslji("ne")}
                         >
                           <span>{t2("splPreklici")}</span>
@@ -744,7 +744,7 @@ export function AsistentPanel({
                 <span className="max-w-48 truncate">📎 {p.datoteka.name}</span>
                 <button
                   type="button"
-                  className="rounded-full px-2 py-0.5 hover:bg-white/10"
+                  className="rounded-full px-2 py-0.5 hover:bg-[var(--color-surface)]"
                   aria-label={`${t("pogovorOdstraniPriponko")}: ${p.datoteka.name}`}
                   title={t("pogovorOdstraniPriponko")}
                   onClick={() => setPriponke((prej) => prej.filter((x) => x.id !== p.id))}
@@ -829,7 +829,7 @@ export function AsistentPanel({
 
             <div className="flex items-center gap-3">
               {govori ? (
-                <button type="button" onClick={utisaj} className="rounded-full border border-[var(--color-rule)] px-3 py-1.5 text-xs text-[var(--color-ink)] hover:bg-white/10">
+                <button type="button" onClick={utisaj} className="rounded-full border border-[var(--color-rule)] px-3 py-1.5 text-xs text-[var(--color-ink)] hover:bg-[var(--color-surface)]">
                   {t("glasUtisaj")}
                 </button>
               ) : null}

@@ -30,6 +30,7 @@ export const slD = {
   gesloNastavite: "Za izvajanje nalog in odobritve agentov na računalniku nastavite skrbniško geslo:",
   gesloNastavljeno: "Geslo lastnika je nastavljeno in varuje delo agentov na računalniku.",
   gesloAktivno: "Aktivno",
+  naslovDejanja: "Dovoljenja za dejanja",
 };
 
 export const enD: Record<keyof typeof slD, string> = {
@@ -57,6 +58,7 @@ export const enD: Record<keyof typeof slD, string> = {
   gesloNastavite: "Set an administrator password to run tasks and approve agents on the computer:",
   gesloNastavljeno: "The owner password is set and protects the agents' work on the computer.",
   gesloAktivno: "Active",
+  naslovDejanja: "Permissions for actions",
 };
 
 export function tD(kljuc: keyof typeof slD): string {

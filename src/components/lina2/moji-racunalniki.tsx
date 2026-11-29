@@ -56,7 +56,7 @@ export function MojiRacunalnikiKartica() {
         setStanje({ ...stanje, racunalniki: res.racunalniki });
       }
     } catch (e) {
-      setNapaka(e instanceof Error ? e.message : "Napaka pri preverjanju.");
+      setNapaka(e instanceof Error ? e.message : t2("mrNapakaPreveri"));
     } finally {
       setZaposlen(false);
     }
@@ -69,11 +69,11 @@ export function MojiRacunalnikiKartica() {
     try {
       const res = await sinhronizirajKljuceMrezeFn();
       if (res.ok) {
-        setSporocilo(`Ključi usklajeni (${res.uspesni.length} računalnikov).`);
+        setSporocilo(t2("mrKljuciUsklajeni").replace("{n}", String(res.uspesni.length)));
         void osvezi();
       }
     } catch (e) {
-      setNapaka(e instanceof Error ? e.message : "Napaka pri usklajevanju ključev.");
+      setNapaka(e instanceof Error ? e.message : t2("mrNapakaUskladi"));
     } finally {
       setZaposlen(false);
     }
@@ -89,7 +89,7 @@ export function MojiRacunalnikiKartica() {
         setStanje({ ...stanje, racunalniki: res.racunalniki });
       }
     } catch (e) {
-      setNapaka(e instanceof Error ? e.message : "Napaka pri odstranjevanju.");
+      setNapaka(e instanceof Error ? e.message : t2("mrNapakaOdstrani"));
     } finally {
       setZaposlen(false);
     }
@@ -121,7 +121,7 @@ export function MojiRacunalnikiKartica() {
         setPokaziDodaj(false);
       }
     } catch (e) {
-      setNapaka(e instanceof Error ? e.message : "Napaka pri dodajanju računalnika.");
+      setNapaka(e instanceof Error ? e.message : t2("mrNapakaDodaj"));
     } finally {
       setZaposlen(false);
     }

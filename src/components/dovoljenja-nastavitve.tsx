@@ -80,7 +80,7 @@ export function DovoljenjaNastavitve({ onError }: { onError: (sporocilo: string)
       ) : null}
 
       <div className="pt-1">
-        <p className="mb-1 text-sm font-semibold text-[var(--color-ink)]">Dovoljenja za dejanja</p>
+        <p className="mb-1 text-sm font-semibold text-[var(--color-ink)]">{tD("naslovDejanja")}</p>
         <p className="text-[var(--color-moss)]">{tD("razlaga")}</p>
       </div>
       {zastarela > 0 ? <p role="status">{tD("zastarela")} {zastarela}</p> : null}
