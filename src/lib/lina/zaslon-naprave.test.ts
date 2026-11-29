@@ -15,8 +15,10 @@ import {
   izberiOrodjeZaslona,
   izbrisiZaslonNaloge,
   jeZaslonVklopljen,
+  razcleniDrevo,
   razcleniFokus,
   zasebnoNaNapravi,
+  zaslonIzpolniMerilo,
   zrusitveZaPaket,
   type IzvajalecZaslona,
   type OdvisnostiZaslona,
@@ -34,6 +36,7 @@ after(async () => {
   for (const k of vsiKlici.filter((x) => x[0] === "adb")) {
     if (k.includes("logcat")) assert.ok(!k.includes("-c") && !k.includes("--clear"), `logcat -c: ${k.join(" ")}`);
     assert.ok(!k.some((x) => /^(reboot|install|uninstall|install-multiple|root|remount|disable-verity|sideload)$/.test(x)), k.join(" "));
+    assert.ok(!k.some((x) => /^KEYCODE_(POWER|SLEEP|WAKEUP|SOFT_SLEEP)$/.test(x)), k.join(" "));
   }
 });
 
@@ -48,22 +51,36 @@ async function koren(): Promise<string> {
 type Naprava = { fokus: string; fokusPo?: string; zaklenjeno?: boolean; pid?: string; xml?: string; crash?: string; system?: string; logcat?: string };
 
 /** Lazni adb + lazno orodje za posnetek racunalnika (import) + lazni model za opis. */
-function lazno(n: Naprava, o: { okno?: string | null; brezXdotool?: boolean; okolje?: NodeJS.ProcessEnv } = {}) {
+function lazno(n: Naprava, o: { okno?: string | null; oknoPo?: string; brezXdotool?: boolean; okolje?: NodeJS.ProcessEnv; windows?: boolean } = {}) {
   const klici: string[][] = [];
   const opisi: Buffer[] = [];
   let dumpsys = 0;
-  const izvedi: IzvajalecZaslona = async (program, args) => {
+  let posneto = false;
+  const izvedi: IzvajalecZaslona = async (program, args, opc) => {
     const k = [program, ...args];
     klici.push(k);
     vsiKlici.push(k);
     const out = (s: string | Buffer) => ({ stdout: Buffer.isBuffer(s) ? s : Buffer.from(s), stderr: Buffer.alloc(0) });
+    const oknoZdaj = () => (posneto && o.oknoPo !== undefined ? o.oknoPo : (o.okno ?? "Gnome-terminal"));
     if (program === "/lazno/import") {
       await writeFile(args[args.length - 1]!, PNG);
+      posneto = true;
       return out("");
     }
     if (program === "/lazno/xdotool") {
       if (o.okno === null) throw new Error("ni okna");
-      return out(args.includes("getwindowclassname") ? (o.okno ?? "Gnome-terminal") : "okno");
+      if (args[0] === "getactivewindow") return out("12345\n");
+      return out(args[0] === "getwindowclassname" ? oknoZdaj() : "okno");
+    }
+    if (program === "/lazno/powershell.exe") {
+      const ukaz = args[args.length - 1]!;
+      if (/CopyFromScreen/.test(ukaz)) {
+        await writeFile(opc!.env!.LINA_ZASLON_CILJ!, PNG);
+        posneto = true;
+        return out("");
+      }
+      assert.match(ukaz, /GetWindowText/);
+      return out(`${oknoZdaj()}\r\n`);
     }
     if (program !== "adb") throw new Error(`neznan program ${program}`);
     if (args[0] === "devices") return out(`List of devices attached\n${NAPRAVA}\tdevice\nDRUGA\toffline\n`);
@@ -77,7 +94,7 @@ function lazno(n: Naprava, o: { okno?: string | null; brezXdotool?: boolean; oko
     if (a === "exec-out screencap -p") return out(PNG);
     if (a === "exec-out uiautomator dump /dev/tty") return out(`${n.xml ?? ""}UI hierchary dumped to: /dev/tty`);
     // namesceno je vse razen com.ni.namescena (zasebno aplikacijo mora zavrniti koda, ne lazni pm)
-    if (a.startsWith("shell pm path ")) return out(a.endsWith("com.ni.namescena") ? "" : "package:/data/app/base.apk\n");
+    if (a === "shell pm list packages -3") return out(["com.primer.app", "com.whatsapp", "si.safeer.phone", "com.android.settings", "com.google.android.packageinstaller", "com.primer.shell"].map((x) => `package:${x}\r`).join("\n"));
     if (a.startsWith("shell monkey ")) return out("Events injected: 1\n");
     if (a.startsWith("shell pidof ")) return out(n.pid ? `${n.pid}\n` : "");
     if (a.startsWith("logcat -d --pid=")) return out(n.logcat ?? "");
@@ -88,9 +105,9 @@ function lazno(n: Naprava, o: { okno?: string | null; brezXdotool?: boolean; oko
   };
   const odv: OdvisnostiZaslona = {
     izvedi,
-    najdi: (ime) => (ime === "import" ? "/lazno/import" : ime === "xdotool" && !o.brezXdotool ? "/lazno/xdotool" : null),
+    najdi: (ime) => (o.windows ? (ime === "powershell.exe" ? "/lazno/powershell.exe" : null) : ime === "import" ? "/lazno/import" : ime === "xdotool" && !o.brezXdotool ? "/lazno/xdotool" : null),
     okolje: o.okolje ?? { DISPLAY: ":0", PATH: "/lazno" },
-    windows: false,
+    windows: o.windows ?? false,
     opisi: async (png) => (opisi.push(png), "Na zaslonu je okno terminala."),
     pocakaj: async () => undefined,
     zdaj: () => 1_700_000_000_000 + klici.length,
@@ -107,6 +124,11 @@ const XML = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy 
 <node index="3" text="" resource-id="com.primer.app:id/ime" class="android.widget.EditText" package="com.primer.app" content-desc="Uporabnisko ime" clickable="true" focused="false" bounds="[100,500][900,600]" />
 </hierarchy>`;
 const OSPREDJE = `${PAKET}/${PAKET}.MainActivity`;
+/** Lastnik potrdi aplikacijo v preizkusu za nalogo (izberi_aplikacijo_za_preizkus). */
+async function vezi(o: Map<string, OrodjeOrkestratorja>, nalogaId = NALOGA, paket = PAKET) {
+  const r = await o.get("izberi_aplikacijo_za_preizkus")!.izvedi({ naprava: NAPRAVA, paket }, ctx(nalogaId));
+  assert.ok("ok" in r && r.ok, JSON.stringify(r));
+}
 
 describe("naloga 43: izbira orodja za posnetek racunalnika", () => {
   const ima = (...imena: string[]) => (i: string) => (imena.includes(i) ? `/usr/bin/${i}` : null);
@@ -136,6 +158,33 @@ describe("naloga 43: posnetek zaslona racunalnika", () => {
     assert.match(r.rezultat, /Opis \(model\): Na zaslonu je okno terminala/);
     assert.equal(l.opisi.length, 1);
     assert.deepEqual(l.opisi[0]!.subarray(0, 4), PNG.subarray(0, 4));
+    // samo okno v ospredju (id iz xdotool), ne ves zaslon z obvestili in okni v ozadju
+    assert.ok(l.klici.some((k) => k[0] === "/lazno/import" && k.join(" ").includes("-window 12345")), JSON.stringify(l.klici));
+  });
+
+  it("okno v ospredju se med posnetkom zamenja na posto: posnetek izbrisan, model ni poklican", async () => {
+    const root = await koren();
+    const l = lazno({ fokus: OSPREDJE }, { oknoPo: "Mail.thunderbird" });
+    const r = await poImenu(orodjaLine(root, { zaslon: l.odv })).get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, ctx());
+    assert.ok("ok" in r && !r.ok && /zamenjalo/.test(r.napaka));
+    assert.deepEqual(await readdir(path.join(root, "delo", NALOGA, "zaslon")), []);
+    assert.equal(l.opisi.length, 0);
+  });
+
+  it("Windows: PowerShell posname okno v ospredju v pot iz okolja; aplikacije UWP (ApplicationFrameHost: Posta, Outlook) zavrnjene", async () => {
+    const root = await koren();
+    const l = lazno({ fokus: OSPREDJE }, { windows: true, okno: "notepad\tBeležka", okolje: { PATH: "C:\\lazno" } });
+    const o = poImenu(orodjaLine(root, { zaslon: l.odv }));
+    const r = await o.get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, ctx());
+    assert.ok("ok" in r && r.ok, JSON.stringify(r));
+    assert.equal((await readdir(path.join(root, "delo", NALOGA, "zaslon"))).length, 1);
+    assert.equal(l.opisi.length, 1);
+    // pot ni v ukazu (presledki in narekovaji v poti Windows), samo v okolju
+    assert.ok(l.klici.every((k) => !k.join(" ").includes(root)));
+    const l2 = lazno({ fokus: OSPREDJE }, { windows: true, okno: "ApplicationFrameHost\tKoledar", okolje: { PATH: "C:\\lazno" } });
+    const r2 = await poImenu(orodjaLine(root, { zaslon: l2.odv })).get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, ctx("o-00000000000000a2"));
+    assert.ok("ok" in r2 && !r2.ok && /zavrnjen/.test(r2.napaka));
+    assert.equal(l2.klici.some((k) => /CopyFromScreen/.test(k.join(" "))), false);
   });
 
   it("zasebno okno (posta) zavrne posnetek: ni datoteke, model ni poklican", async () => {
@@ -169,15 +218,19 @@ describe("naloga 43: stikalo »Lina sme videti zaslon«", () => {
   it("privzeto vklopljeno; izklop ali pokvarjena datoteka ustavi vse posnetke, drevo in preizkus", async () => {
     const root = await koren();
     assert.equal(await jeZaslonVklopljen(root), true);
-    await writeFile(path.join(root, "zaslon-nastavitve.json"), "{pokvarjeno");
-    assert.equal(await jeZaslonVklopljen(root), false);
+    for (const v of ["{pokvarjeno", '{"vklopljen":"false"}', "{}", "[]", '{"vklopljen":0}']) {
+      await writeFile(path.join(root, "zaslon-nastavitve.json"), v);
+      assert.equal(await jeZaslonVklopljen(root), false, v);
+    }
+    await writeFile(path.join(root, "zaslon-nastavitve.json"), JSON.stringify({ vklopljen: true }));
+    assert.equal(await jeZaslonVklopljen(root), true);
     await writeFile(path.join(root, "zaslon-nastavitve.json"), JSON.stringify({ vklopljen: false }));
     const l = lazno({ fokus: OSPREDJE, xml: XML });
     const o = poImenu(orodjaLine(root, { zaslon: l.odv }));
     for (const [ime, a] of [
       ["posnetek_zaslona_racunalnika", { namen: "x x x" }],
-      ["posnetek_zaslona_naprave", { naprava: NAPRAVA }],
-      ["drevo_zaslona_naprave", { naprava: NAPRAVA }],
+      ["posnetek_zaslona_naprave", { naprava: NAPRAVA, paket: PAKET }],
+      ["drevo_zaslona_naprave", { naprava: NAPRAVA, paket: PAKET }],
       ["preveri_aplikacijo_na_napravi", { naprava: NAPRAVA, paket: PAKET, pricakovano: "Prijava" }],
     ] as const) {
       const r = await o.get(ime)!.izvedi(a, ctx());
@@ -193,15 +246,18 @@ describe("naloga 43: zaslon naprave (adb)", () => {
     const root = await koren();
     const o = poImenu(orodjaLine(root, { zaslon: lazno({ fokus: OSPREDJE }).odv }));
     for (const naprava of ["", "DRUGA", "NI-TAKE", "x; reboot"]) {
-      const r = await o.get("posnetek_zaslona_naprave")!.izvedi({ naprava }, ctx());
-      assert.ok("ok" in r && !r.ok, naprava);
+      // izbira aplikacije je prvo orodje z napravo: brez povezane naprave ni vezave in ni posnetka
+      const r = await o.get("izberi_aplikacijo_za_preizkus")!.izvedi({ naprava, paket: PAKET }, ctx());
+      assert.ok("ok" in r && !r.ok && /adb devices|serijsko/.test(r.napaka), naprava);
     }
   });
 
   it("posnetek: PNG prek exec-out screencap v delovno mapo, opis z modelom", async () => {
     const root = await koren();
     const l = lazno({ fokus: OSPREDJE });
-    const r = await poImenu(orodjaLine(root, { zaslon: l.odv })).get("posnetek_zaslona_naprave")!.izvedi({ naprava: NAPRAVA }, ctx());
+    const o = poImenu(orodjaLine(root, { zaslon: l.odv }));
+    await vezi(o);
+    const r = await o.get("posnetek_zaslona_naprave")!.izvedi({ naprava: NAPRAVA, paket: PAKET }, ctx());
     assert.ok("ok" in r && r.ok, JSON.stringify(r));
     assert.ok(l.klici.some((k) => k.join(" ") === `adb -s ${NAPRAVA} exec-out screencap -p`));
     const dat = await readdir(path.join(root, "delo", NALOGA, "zaslon"));
@@ -209,18 +265,20 @@ describe("naloga 43: zaslon naprave (adb)", () => {
     assert.equal(l.opisi.length, 1);
   });
 
-  for (const [opis, n] of [
-    ["Sporocila v ospredju", { fokus: "com.google.android.apps.messaging/com.google.android.apps.messaging.ui.ConversationListActivity" }],
-    ["klepet Safeer Link", { fokus: "si.safeer.phone/si.safeer.phone.link.KlepetActivity" }],
-    ["zavesa obvestil", { fokus: "NotificationShade" }],
-    ["zaklenjen zaslon", { fokus: OSPREDJE, zaklenjeno: true }],
+  for (const [opis, n, paket] of [
+    ["Sporocila v ospredju", { fokus: "com.google.android.apps.messaging/com.google.android.apps.messaging.ui.ConversationListActivity" }, PAKET],
+    ["klepet Safeer Link v aplikaciji v preizkusu", { fokus: "si.safeer.phone/si.safeer.phone.link.KlepetActivity" }, "si.safeer.phone"],
+    ["zavesa obvestil", { fokus: "NotificationShade" }, PAKET],
+    ["zaklenjen zaslon", { fokus: OSPREDJE, zaklenjeno: true }, PAKET],
+    ["druga (ne zasebna) aplikacija v ospredju", { fokus: "com.tuja.igra/com.tuja.igra.Main" }, PAKET],
   ] as const) {
-    it(`zasebno (${opis}): posnetek in drevo zavrnjena, screencap/uiautomator se ne zazene`, async () => {
+    it(`zavrnjeno (${opis}): posnetek in drevo zavrnjena, screencap/uiautomator se ne zazene`, async () => {
       const root = await koren();
       const l = lazno({ ...n, xml: XML });
       const o = poImenu(orodjaLine(root, { zaslon: l.odv }));
+      await vezi(o, NALOGA, paket);
       for (const ime of ["posnetek_zaslona_naprave", "drevo_zaslona_naprave"]) {
-        const r = await o.get(ime)!.izvedi({ naprava: NAPRAVA }, ctx());
+        const r = await o.get(ime)!.izvedi({ naprava: NAPRAVA, paket }, ctx());
         assert.ok("ok" in r && !r.ok && /zavrnjen/.test(r.napaka), ime);
       }
       assert.equal(l.klici.some((k) => k.includes("screencap") || k.includes("uiautomator")), false);
@@ -231,7 +289,9 @@ describe("naloga 43: zaslon naprave (adb)", () => {
   it("okno se med posnetkom zamenja na Sporocila: posnetek zavrzen, ni datoteke", async () => {
     const root = await koren();
     const l = lazno({ fokus: OSPREDJE, fokusPo: "com.google.android.apps.messaging/.ui.ConversationActivity" });
-    const r = await poImenu(orodjaLine(root, { zaslon: l.odv })).get("posnetek_zaslona_naprave")!.izvedi({ naprava: NAPRAVA }, ctx());
+    const o = poImenu(orodjaLine(root, { zaslon: l.odv }));
+    await vezi(o);
+    const r = await o.get("posnetek_zaslona_naprave")!.izvedi({ naprava: NAPRAVA, paket: PAKET }, ctx());
     assert.ok("ok" in r && !r.ok);
     assert.equal(existsSync(path.join(root, "delo", NALOGA, "zaslon")), false);
     assert.equal(l.opisi.length, 0);
@@ -240,7 +300,9 @@ describe("naloga 43: zaslon naprave (adb)", () => {
   it("drevo: samo aplikacija v ospredju (ne vrstica stanja), gumbi, polja, fokus in sredisca", async () => {
     const root = await koren();
     const l = lazno({ fokus: OSPREDJE, xml: XML });
-    const r = await poImenu(orodjaLine(root, { zaslon: l.odv })).get("drevo_zaslona_naprave")!.izvedi({ naprava: NAPRAVA }, ctx());
+    const o = poImenu(orodjaLine(root, { zaslon: l.odv }));
+    await vezi(o);
+    const r = await o.get("drevo_zaslona_naprave")!.izvedi({ naprava: NAPRAVA, paket: PAKET }, ctx());
     assert.ok("ok" in r && r.ok, JSON.stringify(r));
     assert.doesNotMatch(r.rezultat, /12:00/);
     assert.match(r.rezultat, /\[napis\] "Dobrodošli v Primeru"/);
@@ -261,13 +323,15 @@ describe("naloga 43: aplikacija v preizkusu, dnevnik in vnos", () => {
     const { l, o } = await pripravi({ fokus: OSPREDJE, pid: "4321" });
     for (const [ime, a] of [
       ["dnevnik_aplikacije", { naprava: NAPRAVA, paket: PAKET }],
+      ["posnetek_zaslona_naprave", { naprava: NAPRAVA, paket: PAKET }],
+      ["drevo_zaslona_naprave", { naprava: NAPRAVA, paket: PAKET }],
       ["preveri_aplikacijo_na_napravi", { naprava: NAPRAVA, paket: PAKET, pricakovano: "Prijava" }],
       ["vnos_v_aplikaciji", { naprava: NAPRAVA, paket: PAKET, dejanje: "tipka", tipka: "BACK" }],
     ] as const) {
       const r = await o.get(ime)!.izvedi(a, ctx("o-00000000000000b1"));
       assert.ok("ok" in r && !r.ok && /izberi_aplikacijo_za_preizkus/.test(r.napaka), ime);
     }
-    assert.equal(l.klici.some((k) => k.includes("logcat") || k.includes("monkey") || k.includes("input")), false);
+    assert.equal(l.klici.some((k) => k.includes("logcat") || k.includes("monkey") || k.includes("input") || k.includes("screencap") || k.includes("uiautomator")), false);
   });
 
   it("dnevnik: logcat -d filtriran po pid aplikacije; zrusitve samo tega paketa; nikoli -c", async () => {
@@ -304,7 +368,7 @@ describe("naloga 43: aplikacija v preizkusu, dnevnik in vnos", () => {
 
   it("izberi zavrne zasebno ali nenamesceno aplikacijo in vezava velja samo za to nalogo in napravo", async () => {
     const { o } = await pripravi({ fokus: OSPREDJE, pid: "1" });
-    for (const paket of ["com.whatsapp", "com.ni.namescena", "x;reboot"]) {
+    for (const paket of ["com.whatsapp", "com.ni.namescena", "x;reboot", "com.android.settings", "com.google.android.packageinstaller", "com.primer.shell"]) {
       const r = await o.get("izberi_aplikacijo_za_preizkus")!.izvedi({ naprava: NAPRAVA, paket }, ctx("o-00000000000000d1"));
       assert.ok("ok" in r && !r.ok, paket);
     }
@@ -356,10 +420,9 @@ describe("naloga 43: aplikacija v preizkusu, dnevnik in vnos", () => {
     assert.equal(zahtevaPotrditev(o.get("vnos_v_aplikaciji")!, false, true, true), false);
     assert.equal(zahtevaPotrditev(o.get("vnos_v_aplikaciji")!, true, true, true), true);
     assert.equal(zahtevaPotrditev(o.get("preveri_aplikacijo_na_napravi")!, true, true, true), true);
-    for (const i of ["posnetek_zaslona_racunalnika", "posnetek_zaslona_naprave", "drevo_zaslona_naprave", "dnevnik_aplikacije"]) {
-      assert.equal(o.get(i)!.razred, "branje", i);
-      assert.equal(o.get(i)!.zasebniIzid, true, i);
-    }
+    for (const i of ["posnetek_zaslona_racunalnika", "posnetek_zaslona_naprave", "drevo_zaslona_naprave", "dnevnik_aplikacije"]) assert.equal(o.get(i)!.razred, "branje", i);
+    // izid z besedilom zaslona ali dnevnikom je zaseben: splet za njim caka lastnika
+    for (const i of ["posnetek_zaslona_racunalnika", "posnetek_zaslona_naprave", "drevo_zaslona_naprave", "dnevnik_aplikacije", "preveri_aplikacijo_na_napravi"]) assert.equal(o.get(i)!.zasebniIzid, true, i);
     const tipke = (o.get("vnos_na_napravi")!.definicija.parametri.properties as Record<string, { enum?: string[] }>).tipka!.enum!;
     assert.ok(tipke.includes("HOME") && !tipke.includes("POWER") && !tipke.includes("SLEEP"));
   });
@@ -388,6 +451,15 @@ describe("naloga 43: ciste funkcije in hramba", () => {
     assert.equal(zasebnoNaNapravi(null), "okna v ospredju ni mogoce ugotoviti");
     assert.equal(zasebnoNaNapravi(razcleniFokus("mCurrentFocus=Window{a u0 com.a.b/com.a.b.Main}")), null);
     assert.ok(zasebnoNaNapravi(razcleniFokus("mCurrentFocus=Window{a u0 StatusBar}")));
+  });
+
+  it("merilo: cele besede (Prijava ni Prijavam), besedilo tudi za mejo 120 vrstic", () => {
+    assert.equal(zaslonIzpolniMerilo("Prijavam se ni uspelo", "Prijava"), false);
+    assert.equal(zaslonIzpolniMerilo("Gumb Prijava", "prijava"), true);
+    const veliko = `<?xml version='1.0'?><hierarchy>${Array.from({ length: 150 }, (_, i) => `<node text="Vrstica ${i}" package="${PAKET}" clickable="false" focused="false" bounds="[0,0][1,1]" />`).join("")}<node text="Konec seznama" package="${PAKET}" clickable="false" focused="false" bounds="[0,0][1,1]" /></hierarchy>`;
+    const d = razcleniDrevo(veliko, PAKET);
+    assert.equal(d.vrstice.length, 120);
+    assert.equal(zaslonIzpolniMerilo(d.besedilo, "Konec seznama"), true);
   });
 
   it("ANR samo za paket (ne za podoben paket)", () => {

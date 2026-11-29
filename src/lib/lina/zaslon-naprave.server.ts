@@ -71,16 +71,19 @@ export const ZASEBNI_PAKETI = new Set([
   "com.discord", "com.Slack", "im.vector.app", "com.google.android.gm", "com.microsoft.office.outlook", "ch.protonmail.android",
   "com.x8bit.bitwarden", "com.kunzisoft.keepass.free", "com.android.systemui", "com.android.settings.intelligence",
 ]);
+/** Sistemske aplikacije (nastavitve, namescanje, dovoljenja, lupina, trgovina): nikoli aplikacija v preizkusu. */
+const SISTEMSKI_PAKET = /^(?:android|com\.android\.|com\.google\.android\.|com\.sec\.android\.|com\.samsung\.android\.|com\.oneplus\.|com\.oplus\.|com\.miui\.|com\.xiaomi\.|com\.coloros\.)|\.shell$/;
 /** Aktivnost s sporocili ali klepetom v katerikoli aplikaciji (tudi Safeer Link klepet). */
 const ZASEBNA_AKTIVNOST = /(sporocil|klepet|chat|messag|conversation|inbox|sms|mms)/i;
 /** Okno brez aplikacije: zavesa obvestil, vrstica stanja, zaklenjen zaslon. */
 const ZASEBNO_OKNO = /(NotificationShade|StatusBar|Keyguard|Bouncer|LockScreen)/i;
 /** Okna racunalnika s sporocili, posto, klepetom in gesli (razred ali naslov). */
-const ZASEBNO_OKNO_RACUNALNIKA = /(signal|telegram|whatsapp|thunderbird|evolution|geary|mailspring|element|discord|slack|messenger|viber|skype|teams|keepass|bitwarden|1password|seahorse|keyring|safeer.?link|sporo[cč]il|klepet)/i;
+/** ApplicationFrameHost: aplikacije UWP (Posta, Outlook) na Windows nimajo lastnega imena procesa - zavrnjene vse. */
+const ZASEBNO_OKNO_RACUNALNIKA = /(signal|telegram|whatsapp|thunderbird|evolution|geary|mailspring|element|discord|slack|messenger|viber|skype|teams|keepass|bitwarden|1password|seahorse|keyring|safeer.?link|sporo[cč]il|klepet|mail|outlook|inbox|prejeto|gmail|proton|po[sš]ta|bank|nlb|applicationframehost)/i;
 
 /* ------------------------------------------------------------------ stikalo */
 
-/** Stikalo: privzeto VKLOPLJENO; samo izrecni false izklopi; neobicajna ali prevelika datoteka = izklopljeno (fail-closed). */
+/** Stikalo: privzeto VKLOPLJENO (ni datoteke); sicer samo izrecni true; neobicajna, pokvarjena ali prevelika datoteka = izklopljeno. */
 export async function jeZaslonVklopljen(dir?: string): Promise<boolean> {
   const pot = path.join(resolveDataDir(dir), NASTAVITVE);
   let st;
@@ -101,7 +104,7 @@ export async function jeZaslonVklopljen(dir?: string): Promise<boolean> {
     const b = Buffer.alloc(MEJA_NASTAVITEV_B);
     const { bytesRead } = await h.read(b, 0, b.length, 0);
     const j = JSON.parse(b.subarray(0, bytesRead).toString("utf8")) as { vklopljen?: unknown };
-    return j.vklopljen !== false;
+    return j.vklopljen === true;
   } catch {
     return false;
   } finally {
@@ -125,11 +128,13 @@ export async function nastaviZaslonLastnik(vklop: unknown, token: string | null,
 
 /* ------------------------------------------------------------------ ciste funkcije */
 
-export type OrodjeZaslona = { program: string; args: (cilj: string) => string[]; pretvori?: boolean };
+/** args: idOkna = okno v ospredju (X11, xdotool); null = ves zaslon (tak posnetek modelu ne gre). */
+export type OrodjeZaslona = { program: string; args: (cilj: string, idOkna: string | null) => string[]; pretvori?: boolean };
 
 /**
  * Orodje za posnetek racunalnika po seji (ob klicu: DISPLAY/WAYLAND_DISPLAY, ker XDG_SESSION_TYPE v storitvi pogosto manjka).
  * Wayland: grim; X11: import, gnome-screenshot, scrot, xwd (xwd samo s convert); Windows: PowerShell (vzorec orodja/win-posnetek.ps1).
+ * Slepi pregled 43 (V2): na X11 in Windows samo okno v ospredju (ne obvestila in okna v ozadju ali na drugem zaslonu).
  */
 export function izberiOrodjeZaslona(okolje: NodeJS.ProcessEnv, najdi: (ime: string) => string | null, windows: boolean): OrodjeZaslona | null {
   if (windows) {
@@ -146,28 +151,38 @@ export function izberiOrodjeZaslona(okolje: NodeJS.ProcessEnv, najdi: (ime: stri
   }
   if (!okolje.DISPLAY) return null;
   const imp = najdi("import");
-  if (imp) return { program: imp, args: (c) => ["-silent", "-window", "root", c] };
+  if (imp) return { program: imp, args: (c, id) => ["-silent", "-window", id ?? "root", c] };
   const gs = najdi("gnome-screenshot");
-  if (gs) return { program: gs, args: (c) => ["-f", c] };
+  if (gs) return { program: gs, args: (c, id) => [...(id ? ["-w"] : []), "-f", c] };
   const sc = najdi("scrot");
-  if (sc) return { program: sc, args: (c) => ["-o", c] };
+  if (sc) return { program: sc, args: (c, id) => [...(id ? ["-u"] : []), "-o", c] };
   const xwd = najdi("xwd");
-  if (xwd && najdi("convert")) return { program: xwd, args: (c) => ["-root", "-silent", "-out", c], pretvori: true };
+  if (xwd && najdi("convert")) return { program: xwd, args: (c, id) => [...(id ? ["-id", id] : ["-root"]), "-silent", "-out", c], pretvori: true };
   return null;
 }
 
-/** Windows: posnetek glavnega zaslona (vzorec win-posnetek.ps1), pot iz okolja LINA_ZASLON_CILJ (nikoli sestavljena v ukaz). */
+/** user32: okno v ospredju, njegov proces, naslov in pravokotnik (Windows). */
+const PS_USER32 =
+  "Add-Type -Namespace L -Name U -MemberDefinition '[DllImport(\"user32.dll\")] public static extern System.IntPtr GetForegroundWindow(); " +
+  "[DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint p); " +
+  "[DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr h, System.Text.StringBuilder s, int n); " +
+  "[StructLayout(LayoutKind.Sequential)] public struct R { public int L; public int T; public int D; public int S; } " +
+  "[DllImport(\"user32.dll\")] public static extern bool GetWindowRect(System.IntPtr h, out R r);'; ";
+
+/** Windows: posnetek okna v ospredju (vzorec win-posnetek.ps1 s CopyFromScreen), pot iz okolja LINA_ZASLON_CILJ (nikoli v ukazu). */
 const PS_POSNETEK =
-  "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Windows.Forms, System.Drawing; " +
-  "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp=New-Object System.Drawing.Bitmap($b.Width,$b.Height); " +
+  "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Windows.Forms, System.Drawing; " + PS_USER32 +
+  "$r=New-Object L.U+R; [void][L.U]::GetWindowRect([L.U]::GetForegroundWindow(), [ref]$r); " +
+  "$b=New-Object System.Drawing.Rectangle($r.L,$r.T,[Math]::Max(1,$r.D-$r.L),[Math]::Max(1,$r.S-$r.T)); $bmp=New-Object System.Drawing.Bitmap($b.Width,$b.Height); " +
   "$g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); " +
   "$w=[Math]::Min(1600,$b.Width); $h=[int]($b.Height*$w/$b.Width); $m=New-Object System.Drawing.Bitmap($bmp,$w,$h); " +
   "$m.Save($env:LINA_ZASLON_CILJ,[System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose(); $m.Dispose()";
 
-/** Windows: ime procesa okna v ospredju (GetForegroundWindow). */
+/** Windows: proces in naslov okna v ospredju (GetWindowText, ne MainWindowTitle procesa). */
 const PS_OKNO =
-  "$ErrorActionPreference='Stop'; Add-Type -Namespace L -Name U -MemberDefinition '[DllImport(\"user32.dll\")] public static extern System.IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint p);'; " +
-  "$p=0; [void][L.U]::GetWindowThreadProcessId([L.U]::GetForegroundWindow(), [ref]$p); $x=Get-Process -Id $p; Write-Output ($x.ProcessName + \"`t\" + $x.MainWindowTitle)";
+  "$ErrorActionPreference='Stop'; " + PS_USER32 +
+  "$h=[L.U]::GetForegroundWindow(); $p=0; [void][L.U]::GetWindowThreadProcessId($h, [ref]$p); $t=New-Object System.Text.StringBuilder 512; " +
+  "[void][L.U]::GetWindowText($h, $t, 512); Write-Output ((Get-Process -Id $p).ProcessName + \"`t\" + $t.ToString())";
 
 export type FokusNaprave = { paket: string | null; aktivnost: string | null; okno: string; zaklenjeno: boolean };
 
@@ -217,8 +232,8 @@ export function razcleniDrevo(xml: string, paket: string): { vrstice: string[]; 
     const sredina = b ? ` (${Math.round((+b[1]! + +b[3]!) / 2)},${Math.round((+b[2]! + +b[4]!) / 2)})` : "";
     const id = (a["resource-id"] ?? "").split("/").pop()?.slice(0, 60) ?? "";
     besedila.push(napis, opis);
+    if (vrstice.length >= NAJVEC_VRSTIC_DREVESA) continue; // besedila za merilo se zbirajo naprej
     vrstice.push(`- [${vrsta}] ${napis ? `"${napis}"` : ""}${opis ? ` opis "${opis}"` : ""}${id ? ` id=${id}` : ""}${sredina}${fokus ? " [fokus]" : ""}`.replace("]  ", "] "));
-    if (vrstice.length >= NAJVEC_VRSTIC_DREVESA) break;
   }
   return { vrstice, besedilo: besedila.filter(Boolean).join("\n") };
 }
@@ -248,12 +263,12 @@ export function zrusitveZaPaket(crash: string, system: string, paket: string): s
   return [...izCrash, ...anr].slice(0, NAJVEC_VRSTIC_DNEVNIKA).map((v) => zakrijZnaneSkrivnosti(vidniZnaki(v)));
 }
 
-/** Merilo naloge (npr. »prvi zaslon pokaze Dobrodosli«): vse besede merila so med napisi zaslona (brez velikih crk in sumnikov). */
+/** Merilo naloge: vse besede pricakovanega napisa so cele besede med napisi zaslona (brez velikih crk in sumnikov; »Prijava« ni »Prijavam«). */
 export function zaslonIzpolniMerilo(besedilo: string, merilo: string): boolean {
-  const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-  const b = norm(besedilo);
-  const besede = norm(merilo).split(/[^\p{L}\p{N}]+/u).filter((x) => x.length >= 2);
-  return besede.length > 0 && besede.every((w) => b.includes(w));
+  const besede = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((x) => x.length >= 2);
+  const na = new Set(besede(besedilo));
+  const m = besede(merilo);
+  return m.length > 0 && m.every((w) => na.has(w));
 }
 
 /* ------------------------------------------------------------------ hramba */
@@ -381,9 +396,9 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
   };
 
   /** Posnetek naprave z vrati zasebnosti pred in po posnetku (okno se vmes ne sme zamenjati). */
-  const posnemiNapravo = async (naprava: string, nalogaId: string): Promise<{ pot: string; f: FokusNaprave } | { napaka: string }> => {
+  const posnemiNapravo = async (naprava: string, nalogaId: string, paket: string): Promise<{ pot: string; f: FokusNaprave } | { napaka: string }> => {
     const pred = await fokus(naprava).catch(() => null);
-    const z = zasebnoNaNapravi(pred);
+    const z = zasebnoNaNapravi(pred) ?? (pred?.paket !== paket ? `v ospredju ni aplikacija v preizkusu (${pred?.paket ?? "neznano"})` : null);
     if (z) return { napaka: `Posnetek zavrnjen: ${z}.` };
     const r = await adb(naprava, ["exec-out", "screencap", "-p"], { maxBuffer: NAJVEC_PNG_B, timeout: 30_000 }).catch(() => null);
     if (!r || !jePng(r.stdout)) return { napaka: "Naprava ni vrnila posnetka PNG." };
@@ -393,9 +408,9 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
     return pot ? { pot, f: pred! } : { napaka: "Neveljaven id naloge." };
   };
 
-  const preberiDrevo = async (naprava: string): Promise<{ f: FokusNaprave; vrstice: string[]; besedilo: string } | { napaka: string }> => {
+  const preberiDrevo = async (naprava: string, paket: string): Promise<{ f: FokusNaprave; vrstice: string[]; besedilo: string } | { napaka: string }> => {
     const pred = await fokus(naprava).catch(() => null);
-    const z = zasebnoNaNapravi(pred);
+    const z = zasebnoNaNapravi(pred) ?? (pred?.paket !== paket ? `v ospredju ni aplikacija v preizkusu (${pred?.paket ?? "neznano"})` : null);
     if (z) return { napaka: `Drevo zaslona zavrnjeno: ${z}.` };
     // /dev/tty: na napravo se ne zapise nobena datoteka
     const r = await adb(naprava, ["exec-out", "uiautomator", "dump", "/dev/tty"], { timeout: 30_000 }).catch(() => null);
@@ -468,7 +483,7 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
       rokMs: 120_000,
       definicija: {
         ime: "posnetek_zaslona_racunalnika",
-        opis: "Posnetek zaslona tega racunalnika (PNG v delovno mapo naloge) in kratek opis z modelom. Zasebna okna (posta, klepet, gesla) so zavrnjena. namen = zakaj Lina gleda.",
+        opis: "Posnetek okna v ospredju na tem racunalniku (PNG v delovno mapo naloge) in kratek opis z modelom asistentke. Zasebna okna (posta, klepet, gesla) so zavrnjena. namen = zakaj Lina gleda.",
         parametri: { type: "object", properties: { namen: { type: "string", minLength: 3, maxLength: 300 } }, required: ["namen"] },
       },
       izvedi: async (a, k) => {
@@ -478,27 +493,40 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
         const orodje = izberiOrodjeZaslona(okolje(), najdi, windows());
         if (!orodje) return napaka(windows() ? "PowerShell ni na voljo." : "Ni zaslona (DISPLAY/WAYLAND_DISPLAY) ali orodja za posnetek (grim, import, gnome-screenshot, scrot, xwd).");
         // okno v ospredju: zasebno = zavrnitev; neznano = posnetek ostane lokalno (modelu ne gre)
-        let okno: string | null = null;
-        if (windows()) {
-          okno = await izvedi(orodje.program, ["-NoProfile", "-NonInteractive", "-Command", PS_OKNO], { timeout: 20_000 }).then((r) => besedilo(r.stdout).trim()).catch(() => null);
-        } else if (najdi("xdotool") && okolje().DISPLAY && !okolje().WAYLAND_DISPLAY) {
-          const raz = await izvedi(najdi("xdotool")!, ["getactivewindow", "getwindowclassname"]).then((r) => besedilo(r.stdout).trim()).catch(() => null);
-          const ime = await izvedi(najdi("xdotool")!, ["getactivewindow", "getwindowname"]).then((r) => besedilo(r.stdout).trim()).catch(() => null);
-          okno = raz === null && ime === null ? null : `${raz ?? ""}\t${ime ?? ""}`;
-        }
-        if (okno !== null && zasebnoNaRacunalniku(okno)) return napaka("Posnetek zavrnjen: v ospredju je okno s sporocili, posto ali gesli.");
+        // X11: id, razred in naslov okna v ospredju; posname se samo to okno (ne obvestila in okna v ozadju)
+        const oknoX11 = async (): Promise<{ id: string; opis: string } | null> => {
+          const xd = najdi("xdotool");
+          if (!xd || !okolje().DISPLAY || okolje().WAYLAND_DISPLAY) return null;
+          const id = await izvedi(xd, ["getactivewindow"]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
+          if (!/^\d{1,12}$/.test(id)) return null;
+          const raz = await izvedi(xd, ["getwindowclassname", id]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
+          const ime = await izvedi(xd, ["getwindowname", id]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
+          return { id, opis: `${raz}\t${ime}` };
+        };
+        const oknoZdaj = async (): Promise<{ id: string | null; opis: string } | null> =>
+          windows()
+            ? izvedi(orodje.program, ["-NoProfile", "-NonInteractive", "-Command", PS_OKNO], { timeout: 20_000 }).then((r) => ({ id: null, opis: besedilo(r.stdout).trim() })).catch(() => null)
+            : oknoX11();
+        const pred = await oknoZdaj();
+        if (pred && zasebnoNaRacunalniku(pred.opis)) return napaka("Posnetek zavrnjen: v ospredju je okno s sporocili, posto ali gesli.");
         const m = mapaZaslonaNaloge(root, k.nalogaId)!;
         await mkdir(m, { recursive: true, mode: 0o700 });
         const pot = path.join(m, `racunalnik-${zdaj()}.png`);
         const surova = orodje.pretvori ? `${pot}.xwd` : pot;
         const env = windows() ? { ...okolje(), LINA_ZASLON_CILJ: pot } : okolje();
-        const ok = await izvedi(orodje.program, orodje.args(surova), { timeout: 60_000, env }).then(() => true).catch(() => false);
+        const ok = await izvedi(orodje.program, orodje.args(surova, pred?.id ?? null), { timeout: 60_000, env }).then(() => true).catch(() => false);
         if (ok && orodje.pretvori) await izvedi(najdi("convert")!, [`xwd:${surova}`, `png:${pot}`], { timeout: 30_000 }).catch(() => undefined);
         if (orodje.pretvori) await rm(surova, { force: true });
         const st = await stat(pot).catch(() => null);
         const png = ok && st?.isFile() && st.size <= NAJVEC_PNG_B ? await readFile(pot).catch(() => null) : null;
         if (!png || !jePng(png)) return napaka(`Posnetek ni uspel (${path.basename(orodje.program)}).`);
-        if (okno === null) return { ok: true, rezultat: `Posnetek zaslona: ${pot}\nOpis: okna v ospredju ni mogoce preveriti, zato posnetek ostane samo lokalno (modelu ne gre).` };
+        // okno se je med posnetkom zamenjalo (npr. na posto): posnetek zavrzen
+        const po = pred ? await oknoZdaj() : null;
+        if (pred && (!po || po.id !== pred.id || po.opis !== pred.opis || zasebnoNaRacunalniku(po.opis))) {
+          await rm(pot, { force: true });
+          return napaka("Posnetek zavrnjen: okno v ospredju se je med posnetkom zamenjalo.");
+        }
+        if (pred === null) return { ok: true, rezultat: `Posnetek zaslona: ${pot}\nOpis: okna v ospredju ni mogoce preveriti, zato posnetek ostane samo lokalno (modelu ne gre).` };
         return { ok: true, rezultat: `Posnetek zaslona: ${pot}\n${await opisPosnetka(pot, "racunalnik", k.signal)}` };
       },
     },
@@ -508,15 +536,17 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
       rokMs: 120_000,
       definicija: {
         ime: "posnetek_zaslona_naprave",
-        opis: "Posnetek zaslona naprave (telefon, tablica, TV) prek adb exec-out screencap; naprava = serijska stevilka iz adb devices. Zasebne aplikacije, obvestila in zaklenjen zaslon so zavrnjeni.",
-        parametri: { type: "object", properties: { naprava: { type: "string", maxLength: 100 } }, required: ["naprava"] },
+        opis: "Posnetek zaslona aplikacije v preizkusu na napravi (telefon, tablica, TV) prek adb exec-out screencap, ko je v ospredju (najprej izberi_aplikacijo_za_preizkus). Zasebne aplikacije, obvestila in zaklenjen zaslon so zavrnjeni.",
+        parametri: { type: "object", properties: { naprava: { type: "string", maxLength: 100 }, paket: { type: "string", maxLength: 200 } }, required: ["naprava", "paket"] },
       },
       izvedi: async (a, k) => {
         const off = await vklopljeno();
         if (off) return off;
         const n = await preveriNapravo(a);
         if (typeof n !== "string") return n;
-        const p = await posnemiNapravo(n, k.nalogaId);
+        const paket = vPreizkusu(k.nalogaId, n, a.paket);
+        if (typeof paket !== "string") return paket;
+        const p = await posnemiNapravo(n, k.nalogaId, paket);
         if ("napaka" in p) return napaka(p.napaka);
         return { ok: true, rezultat: `Posnetek naprave ${n} (${p.f.paket}): ${p.pot}\n${await opisPosnetka(p.pot, `naprava, aplikacija ${p.f.paket}`, k.signal)}` };
       },
@@ -526,15 +556,17 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
       zasebniIzid: true,
       definicija: {
         ime: "drevo_zaslona_naprave",
-        opis: "Drevo zaslona naprave (uiautomator): gumbi, polja, napisi, fokus in sredisca (x,y) za vnos. Samo aplikacija v ospredju; zasebne aplikacije so zavrnjene.",
-        parametri: { type: "object", properties: { naprava: { type: "string", maxLength: 100 } }, required: ["naprava"] },
+        opis: "Drevo zaslona aplikacije v preizkusu (uiautomator): gumbi, polja, napisi, fokus in sredisca (x,y) za vnos; samo ko je v ospredju (najprej izberi_aplikacijo_za_preizkus).",
+        parametri: { type: "object", properties: { naprava: { type: "string", maxLength: 100 }, paket: { type: "string", maxLength: 200 } }, required: ["naprava", "paket"] },
       },
-      izvedi: async (a) => {
+      izvedi: async (a, k) => {
         const off = await vklopljeno();
         if (off) return off;
         const n = await preveriNapravo(a);
         if (typeof n !== "string") return n;
-        const d = await preberiDrevo(n);
+        const paket = vPreizkusu(k.nalogaId, n, a.paket);
+        if (typeof paket !== "string") return paket;
+        const d = await preberiDrevo(n, paket);
         if ("napaka" in d) return napaka(d.napaka);
         return { ok: true, rezultat: `Zaslon ${n}, aplikacija ${d.f.paket} (${d.f.aktivnost ?? "?"}):\n${d.vrstice.join("\n") || "(brez napisov in gumbov)"}` };
       },
@@ -553,8 +585,10 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
         const paket = typeof a.paket === "string" ? a.paket.trim() : "";
         if (!JE_PAKET.test(paket)) return napaka("Neveljavno ime paketa (npr. si.safeer.lina).");
         if (ZASEBNI_PAKETI.has(paket)) return napaka("Zasebne aplikacije (sporocila, posta, gesla) Lina ne preizkusa.");
-        const pm = await adb(n, ["shell", "pm", "path", paket]).then((r) => besedilo(r.stdout)).catch(() => "");
-        if (!/^package:/m.test(pm)) return napaka(`Paket ${paket} ni namescen na napravi ${n}.`);
+        // slepi pregled 43 (V1): sistemske aplikacije (nastavitve, namescanje, dovoljenja, lupina) niso aplikacija v preizkusu
+        if (SISTEMSKI_PAKET.test(paket)) return napaka("Sistemske aplikacije (nastavitve, namescanje, dovoljenja) niso za preizkus; vnos tam je vnos_na_napravi s potrditvijo.");
+        const pm = await adb(n, ["shell", "pm", "list", "packages", "-3"]).then((r) => besedilo(r.stdout)).catch(() => "");
+        if (!pm.split(/\r?\n/).some((v) => v.trim() === `package:${paket}`)) return napaka(`Paket ${paket} ni namescena uporabniska aplikacija na napravi ${n} (pm list packages -3).`);
         if (!JE_NALOGA.test(k.nalogaId)) return napaka("Neveljaven id naloge.");
         aplikacijaNaloge.set(k.nalogaId, { naprava: n, paket });
         return { ok: true, rezultat: `V preizkusu: ${paket} na napravi ${n} (do konca naloge).` };
@@ -563,6 +597,8 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
     {
       razred: "pisanje",
       potrditev: false,
+      // izid nosi besedilo zaslona in dnevnik: splet za njim caka lastnika (slepi pregled 43, V4)
+      zasebniIzid: true,
       rokMs: 180_000,
       definicija: {
         ime: "preveri_aplikacijo_na_napravi",
@@ -590,8 +626,8 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
         await pocakaj((typeof a.cakajSekund === "number" ? a.cakajSekund : 5) * 1000, k.signal);
         const f = await fokus(n).catch(() => null);
         const vOspredju = f?.paket === paket;
-        const d = vOspredju ? await preberiDrevo(n) : { napaka: `v ospredju je ${f?.paket ?? "neznano okno"}` };
-        const p = vOspredju ? await posnemiNapravo(n, k.nalogaId) : { napaka: `v ospredju je ${f?.paket ?? "neznano okno"}` };
+        const d = vOspredju ? await preberiDrevo(n, paket) : { napaka: `v ospredju je ${f?.paket ?? "neznano okno"}` };
+        const p = vOspredju ? await posnemiNapravo(n, k.nalogaId, paket) : { napaka: `v ospredju je ${f?.paket ?? "neznano okno"}` };
         const dn = await dnevnik(n, paket, 200);
         const izpolnjeno = !("napaka" in d) && zaslonIzpolniMerilo(d.besedilo, String(a.pricakovano));
         const uspeh = vOspredju && izpolnjeno && dn.zrusitve.length === 0;
