@@ -21,7 +21,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
 import { requireOwner } from "./auth.server.ts";
-import { jeWindows } from "./platforma.server.ts";
+import { jeWindows, type Platforma } from "./platforma.server.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
@@ -83,10 +83,11 @@ export async function jeUpravljanjeVklopljeno(dir?: string): Promise<boolean> {
   }
 }
 
-export async function stanjeUpravljanjaLastnik(token: string | null, dir?: string): Promise<{ vklopljen: boolean }> {
+/** naVoljo (naloga 83): na Windows upravljanja ni (UI Automation ni izmerjen) - stikalo je privzeto vklopljeno, a ne sme obljubljati dejanj. */
+export async function stanjeUpravljanjaLastnik(token: string | null, dir?: string, platforma?: Platforma): Promise<{ vklopljen: boolean; naVoljo: boolean }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
-  return { vklopljen: await jeUpravljanjeVklopljeno(root) };
+  return { vklopljen: await jeUpravljanjeVklopljeno(root), naVoljo: !jeWindows(platforma) };
 }
 
 export async function nastaviUpravljanjeLastnik(vklop: unknown, token: string | null, dir?: string): Promise<{ vklopljen: boolean }> {

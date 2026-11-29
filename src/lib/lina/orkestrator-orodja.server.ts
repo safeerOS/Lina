@@ -21,6 +21,7 @@ import type { SpletOdv } from "./splet.ts";
 import type { Vir } from "./brave.server.ts";
 import { KAKOVOSTI_SLIK, RAZMERJA_SLIK, izberiGeneratorSlik, type KakovostSlike, type MoznostiGeneriranja } from "./slike-generator.server.ts";
 import { resolveDataDir } from "./store.server.ts";
+import { jeWindows, type Platforma } from "./platforma.server.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { orodjaZaslona, pozabiAplikacijoNaloge, type OdvisnostiZaslona } from "./zaslon-naprave.server.ts";
@@ -53,7 +54,13 @@ export type OdvisnostiOrodij = {
   razvoj?: import("./razvojni-tok.server.ts").OdvisnostiRazvoja;
   /** Naloga 50 (preizkus): lazni safeerctl in lastnikova naloga. */
   naprave?: OdvisnostiNaprav;
+  /** Naloga 83 (preizkus): simulirana platforma (peskovnik preizkusov in besedilo na Windows). */
+  platforma?: Platforma;
 };
+
+/** Naloga 83: zazeni_preizkuse na Windows (peskovnik bubblewrap je samo Linux; koda projekta se brez njega ne izvaja). */
+export const PRESKUSI_NI_NA_WINDOWS =
+  "Na Windows Lina preizkusov projekta ne zažene: peskovnik (bubblewrap), v katerem tečejo, obstaja samo na Linuxu, brez njega pa Lina kode projekta ne izvaja. Preizkuse poženite sami v terminalu ali na Linuxu.";
 
 /** Naloga 20: slik na nalogo (ustvari_sliko je praviloma brez potrditve, zato je meja glavna zavora porabe kreditov). */
 export const NAJVEC_SLIK_NA_NALOGO = 8;
@@ -620,8 +627,10 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const { promisify } = await import("node:util");
         const execFileAsync = promisify(execFile);
 
-        const ovoj = await ovojPreizkusa(root, {}, p.pot);
+        const ovoj = await ovojPreizkusa(root, { platforma: odv.platforma }, p.pot);
         // naloga 38: brez peskovnika se preizkusi NE pozenejo (skripta test iz package.json je koda projekta, lahko tuja)
+        // naloga 83: na Windows peskovnika ni in tudi agenta s peskovnikom ni - besedilo ne napoti na pot, ki je tam ni
+        if (!ovoj && jeWindows(odv.platforma)) return napaka(PRESKUSI_NI_NA_WINDOWS);
         if (!ovoj) return napaka("Peskovnik (bwrap) za to mapo ni na voljo: preizkusi se ne pozenejo. Preizkuse zazene agent s peskovnikom (Claude Code) v delovni mapi naloge.");
         const deliUkaza = ukaz.split(/\s+/);
         // naloga 75: npm/pytest je lahko izven sistemske poti (nvm, ~/.local, node-bin testnega PC) - program razresi streznik (sistemske

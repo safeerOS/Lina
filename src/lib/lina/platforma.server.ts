@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import path from "node:path";
 // Eno jedro za Windows in Linux (lastnik, 21. 11. 2026): platformne razlike so na ENEM mestu, z vbrizgljivo platformo,
 // da jih preizkus preveri za obe. Nova koda NE sme brati process.platform ali primerjati z "win32" drugje (glej platforma-ena.test.ts).
 // Windows brez prave naprave je NEPREVERJENO: pomocniki so preizkusljivi z lazno platformo, vedenje na pravem Windows se ne trdi.
@@ -100,6 +101,36 @@ function razresiPot(p: string): string {
   } catch {
     return p;
   }
+}
+
+/**
+ * Naloga 83: zagon programa brez lupine. Paketne skripte Windows (.cmd/.bat, npr. gcloud.cmd) Node od 20.12.2 brez lupine zavrne
+ * (spawn EINVAL, CVE-2024-27980), zato jih zazene cmd.exe z absolutno potjo, kot Node pri shell: true (/d /s /c "..." dobesedno).
+ * Vsak del je v narekovajih; znaki, ki jih cmd tudi v narekovajih tolmaci (%, "), in prelomi vrstic so zavrnjeni (izjema).
+ * Drugod (in za .exe) nespremenjeno. Na pravem Windows NEPREVERJENO (samo preizkus s simulirano platformo).
+ */
+export type UkazZagona = { ukaz: string; args: string[]; windowsVerbatimArguments?: true };
+export function ukazZagona(program: string, args: readonly string[], platforma: Platforma = platformaZdaj(), okolje: NodeJS.ProcessEnv = process.env): UkazZagona {
+  if (!jeWindows(platforma) || !/\.(cmd|bat)$/i.test(program)) return { ukaz: program, args: [...args] };
+  const deli = [program, ...args];
+  if (deli.some((d) => /["%\r\n\0]/.test(d))) throw new Error("Pot ali argument skripte vsebuje znak, ki ga cmd.exe ne sprejme varno.");
+  const cmd = path.win32.join(okolje.SystemRoot || okolje.SYSTEMROOT || "C:\\Windows", "System32", "cmd.exe");
+  return { ukaz: cmd, args: ["/d", "/s", "/c", `"${deli.map((d) => `"${d}"`).join(" ")}"`], windowsVerbatimArguments: true };
+}
+
+/** Prazna naprava za nastavitve gita (prazen globalni config, brez kljuk): "NUL" na Windows ("/dev/null/<kljuka>" bi bila mapa na disku C:). */
+export function praznaNaprava(platforma: Platforma = platformaZdaj()): string {
+  return jeWindows(platforma) ? "NUL" : "/dev/null";
+}
+
+/**
+ * Spremenljivke, brez katerih programi na Windows ne delujejo (SystemRoot: omrezje in kripto; Path s tem zapisom; TEMP; profil).
+ * Seznam dovoljenih okolja (git, gh) jih doda samo na Windows; na Linuxu je izid nespremenjen. Kljuci na Windows niso obcutljivi na velikost.
+ */
+const SISTEMSKO_WINDOWS = /^(PATH|SYSTEMROOT|WINDIR|SYSTEMDRIVE|COMSPEC|PATHEXT|USERPROFILE|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMDATA|TEMP|TMP|USERNAME)$/i;
+export function sistemskoOkoljeWindows(okolje: NodeJS.ProcessEnv, platforma: Platforma = platformaZdaj()): NodeJS.ProcessEnv {
+  if (!jeWindows(platforma)) return {};
+  return Object.fromEntries(Object.entries(okolje).filter(([k, v]) => typeof v === "string" && SISTEMSKO_WINDOWS.test(k)));
 }
 
 /** Kljuc tabele arhivov, npr. "linux-x64" ali "win32-x64" (tabele so podatki, ne vejitve po platformi). */

@@ -256,7 +256,7 @@ export async function ustvariDelovnoKopijo(moznosti: MoznostiDelovneKopije): Pro
             } catch {
               realModules = virModules;
             }
-            await symlink(realModules, ciljModules, "dir");
+            await symlink(realModules, ciljModules, "junction"); // naloga 83: junction na Windows brez skrbniskih pravic (kot poveziOdvisnosti); drugod tip ni uporabljen
           } catch {
             // povezava node_modules ni kriticna za ne-node projekte
           }
@@ -304,7 +304,7 @@ export async function ustvariDelovnoKopijo(moznosti: MoznostiDelovneKopije): Pro
           } catch {
             realModules = virModules;
           }
-          await symlink(realModules, ciljModules, "dir");
+          await symlink(realModules, ciljModules, "junction"); // naloga 83: junction na Windows brez skrbniskih pravic (kot poveziOdvisnosti); drugod tip ni uporabljen
         } catch {
           // preskoci ob napaki
         }
