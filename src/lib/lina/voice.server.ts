@@ -200,6 +200,8 @@ export type MoznostiKlica = {
   ura?: () => number;
   /** Samo za preizkuse: obrat se zacne sele, ko se obljuba izpolni (deterministicen »obrat se ni koncal v prvi zahtevi«). */
   zadrziObrat?: () => Promise<void>;
+  /** Samo za preizkuse: besedilo je znano, kosi zvoka pa se nastavijo sele po obljubi (okno branja z diska v zvokPoKosih). */
+  zadrziKose?: () => Promise<void>;
 };
 
 /** Obrat v teku: model in sinteza teceta mimo webhooka, zahteve cak samo cakajo nanj. */
@@ -403,6 +405,7 @@ function zazeniObrat(
   prevezavaZahteva?: "cilj" | "brez",
   izvenCasa = false,
   zadrzi?: () => Promise<void>,
+  zadrziKose?: () => Promise<void>,
 ): Opravilo {
   const zacetek = ura();
   pocistiOpravila(zacetek);
@@ -444,6 +447,7 @@ function zazeniObrat(
       // CallSid gre v kljuc nestalnih posnetkov: isti stavek v dveh klicih nima istega naslova.
       // Povzetek: vsak podatek je svoj kos, da gre ze pripravljeni del takoj v <Play> (G4b).
       const povzetek = jePovzetek(izid.reply);
+      if (zadrziKose) await zadrziKose();
       const zvok = await zvokPoKosih(izid.reply, root, vhod.callSid, izid.posebni ?? (povzetek ? deliPovzetka(izid.call) : []), izid.posebni ? ROB_KOSA_PONOVITVE_MS : undefined);
       if ("razlog" in zvok) {
         opravilo.razlog = zvok.razlog;
@@ -1171,6 +1175,7 @@ async function obdelajVoiceZahtevo(
       naZahtevo === null ? undefined : naZahtevo === "brez" ? "brez" : "cilj",
       izvenCasa,
       moznosti.zadrziObrat,
+      moznosti.zadrziKose,
     );
     return oddaj(opravilo, kljuc, prvi);
   }

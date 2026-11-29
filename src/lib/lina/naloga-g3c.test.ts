@@ -25,7 +25,6 @@ import {
   ponastaviOdklopnik,
   PREMOR_OMEJITVE_MS,
   solZvoka,
-  sproziOdklopnik,
   stanjeGlasu,
   ustaviCiscenjeZvoka,
   ZAMIKI_PRIPRAVE_MS,
@@ -242,30 +241,26 @@ describe("naloga G3c: odgovor modela ne pade v glas posrednika", { concurrency: 
 
   it("zadnji skok po trdi meji: besedilo pride med cakanjem, kosi se niso pripravljeni - rezerva, nikoli peti skok", async () => {
     // Naloga 47 (29. 11. 2026): med »besedilo znano« in »kosi nastavljeni« zvokPoKosih bere disk (activeBrain v pravem klicu,
-    // jePripravljen ob odprtem odklopniku). Zahteva cak=4 je takrat vrnila Redirect cak=5 namesto rezerve. Obrat zadrzi preizkus,
-    // odprt odklopnik da bralni korak brez lazne ure; vrstni red je dolocen, ne odvisen od obremenitve racunalnika.
+    // jePripravljen ob odprtem odklopniku). Zahteva cak=4 je takrat vrnila Redirect cak=5 namesto rezerve. Okno drzi preizkus
+    // (zadrziKose); zadnja zahteva caka na besedilo do 3 s (vrstica »zadnje« v oddaj), zato vrstni red ni odvisen od obremenitve.
     const dir = await poZagonu();
-    const visi = zapora();
-    const obrat = zapora();
-    lazniGlas([{ vzorec: /hrastov les|sporočite/, visi }]);
+    const kosi = zapora();
+    lazniGlas();
     let zdaj = 1_800_000_000_000;
-    const moznosti = { model, cakajMs: 5, cakajNaprejMs: 5, ura: () => zdaj, zadrziObrat: () => obrat.caka };
+    const moznosti = { model, cakajMs: 5, cakajNaprejMs: 5, ura: () => zdaj, zadrziKose: () => kosi.caka };
     await doOdgovoraModela(dir, "CA-G3C-2C", moznosti);
     for (let k = 1; k < NAJVEC_CAKANJ; k += 1) {
       assert.match(await klic(dir, `/api/voice/turn?obr=2&cak=${k}`, { CallSid: "CA-G3C-2C", From: OD }, moznosti), new RegExp(`cak=${k + 1}<`));
     }
     zdaj += TRDA_MEJA_OBRATA_MS;
-    sproziOdklopnik(dir);
-    const zadnji = klic(dir, `/api/voice/turn?obr=2&cak=${NAJVEC_CAKANJ}`, { CallSid: "CA-G3C-2C", From: OD }, { ...moznosti, cakajNaprejMs: 3_000 });
-    // Zahteva ze caka na besedilo (vrstica »zadnje« v oddaj), sele nato se obrat zapise.
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    obrat.spusti();
-    const twiml = await zadnji;
-    assert.doesNotMatch(twiml, /cak=/);
+    const twiml = await klic(dir, `/api/voice/turn?obr=2&cak=${NAJVEC_CAKANJ}`, { CallSid: "CA-G3C-2C", From: OD }, { ...moznosti, cakajNaprejMs: 3_000 });
+    kosi.spusti();
+    assert.doesNotMatch(twiml, /cak=|<Play>/);
     assert.match(twiml, /<Say language="sl-SI">Na voljo imamo hrastov les\. Prosim, sporočite/);
     assert.match(twiml, /<Gather [^>]*turn\?obr=3"/);
     assert.deepEqual((await dnevnik(dir)).map((z) => [z.razlog, z.kje]), [["glasPrepozen", "odgovor"]]);
-    visi.spusti();
+    // Zamudil je model, ne sinteza: odklopnik ostane zaprt.
+    assert.equal(odklopnikOdprt(dir), false);
   });
 
   it("prvi stavek se predvaja takoj, ko je pripravljen; ostanek v naslednjem skoku - v vrstnem redu in brez podvajanja", async () => {
