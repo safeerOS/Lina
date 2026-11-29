@@ -612,7 +612,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           ukaz = brezGradla[0]!;
         }
 
-        const { ovojPreizkusa } = await import("./claude-naloge.server.ts");
+        const { ovojPreizkusa, najdiNaPoti } = await import("./claude-naloge.server.ts");
         const { execFile } = await import("node:child_process");
         const { promisify } = await import("node:util");
         const execFileAsync = promisify(execFile);
@@ -621,8 +621,12 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         // naloga 38: brez peskovnika se preizkusi NE pozenejo (skripta test iz package.json je koda projekta, lahko tuja)
         if (!ovoj) return napaka("Peskovnik (bwrap) za to mapo ni na voljo: preizkusi se ne pozenejo. Preizkuse zazene agent s peskovnikom (Claude Code) v delovni mapi naloge.");
         const deliUkaza = ukaz.split(/\s+/);
+        // naloga 75: npm/pytest je lahko izven sistemske poti (nvm, ~/.local, node-bin testnega PC) - program razresi streznik (sistemske
+        // mape najprej, kot najdiNaPoti), peskovnik dobi polno pot in to mapo NA KONCU PATH (npm -> #!/usr/bin/env node iz iste mape)
+        const program = najdiNaPoti(deliUkaza[0]!);
+        if (!program) return napaka(`Programa »${deliUkaza[0]}« ni na poti streznika: preizkusi se ne pozenejo.`);
         const celotenProgram = ovoj[0]!;
-        const celotniArgs = [...ovoj.slice(1), ...deliUkaza];
+        const celotniArgs = [...ovoj.slice(1), program, ...deliUkaza.slice(1)];
 
         const home = (await import("node:os")).homedir();
         const androidHome = process.env.ANDROID_HOME || `${home}/Android/Sdk`;
@@ -633,7 +637,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           LANG: process.env.LANG ?? "C.UTF-8",
           ANDROID_HOME: androidHome,
           JAVA_HOME: javaHome,
-          PATH: `${javaHome}/bin:/usr/local/bin:/usr/bin:/bin`,
+          PATH: [...new Set([`${javaHome}/bin`, "/usr/local/bin", "/usr/bin", "/bin", path.dirname(program)])].join(":"),
         };
 
         try {
