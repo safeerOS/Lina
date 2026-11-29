@@ -320,6 +320,21 @@ if (${JSON.stringify(nacin)} === "izhod") process.exit(0); else setInterval(() =
     assert.equal(readFileSync(drugo, "utf8"), "novo\n", "po »da« natanko en zapis");
   });
 
+  // NALOGA-84 (4. slepi pregled): zapis, ki ga vrata zavrnejo (trda povezava na shrambo dovoljenj), ne sprozi vprasanja lastnika
+  it("NALOGA-84: kernel_zapisi v trdo povezavo na shrambo dovoljenj: zavrnjen brez vprasanja, shramba nespremenjena", async () => {
+    const { link } = await import("node:fs/promises");
+    const t = await okolje();
+    const shramba = path.join(t.root, "dovoljenja-podobne.json");
+    await writeFile(shramba, "{}");
+    const pov = path.join(t.root, "delo", "dovoljenja-kopija.json");
+    await link(shramba, pov);
+    const o = t.nov([odg([klic("kernel_zapisi", { pot: pov, vsebina: "{\"vse\":true}" })]), odg([], "Ni slo.")]);
+    const s = await o.teci((await o.nova({ cilj: "Zapisi dovoljenja." })).id);
+    assert.equal(s.faza, "koncano", "lastnik je bil vprasan za dejanje, ki ga vrata zavrnejo");
+    assert.match(izidOrodja(s, "kernel_zapisi")[0] ?? "", /ne izvede/);
+    assert.equal(readFileSync(shramba, "utf8"), "{}", "shramba spremenjena");
+  });
+
   // NALOGA-84 (3. slepi pregled 76, B3): »Ustavi vse« med zagonom Kernela (klic je ze cez vrata, lastnik je potrdil): ukaz se ne izvede
   for (const ustavi of [false, true]) {
     it(`NALOGA-84 (B3): »Ustavi vse« med zagonom Kernela - ${ustavi ? "ukaz se ne izvede" : "kontrola: brez ustavitve natanko enkrat"}`, async () => {

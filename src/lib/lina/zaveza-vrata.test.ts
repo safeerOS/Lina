@@ -84,7 +84,7 @@ const VEZAVE: Array<[string, RegExp]> = [
   ["claude-naloge.server.ts", /vrataDejanja\(root, OPIS_AGENTOV\[agent\]\.ozadje === true \? "grok-ozadje" : "agent-claude"/],
   ["claude-naloge.server.ts", /presodiDejanje\([^)]*\)\.odlocitev === "dovoli" && !pregledOdhodnega/],
   ["lina-kernel.server.ts", /vrataDejanja\(resolveDataDir\(dir\), "kernel", \.\.\.opisZaveze\(v, vsebina\), \{/],
-  ["lina-kernel.server.ts", /\(await presodiSPotmi\(resolveDataDir\(dir\), \.\.\.opisZaveze\(v, vsebina\), \{ bere: r\.razred === "branje", pisePoti: pisePotiZa\(v, r\.razred\) \}\)\)\.odlocitev !== "dovoli"\) return true/],
+  ["lina-kernel.server.ts", /const z = await presodiSPotmi\(resolveDataDir\(dir\), \.\.\.opisZaveze\(v, vsebina\), \{ bere: r\.razred === "branje", pisePoti: pisePotiZa\(v, r\.razred\) \}\);\n\s*if \(z\.odlocitev === "zavrni"\) return false;\n\s*if \(z\.odlocitev === "vprasaj"\) return true;/],
   // NALOGA-84: vsebina kernel_zapisi gre v vrata in v vprasanje lastnika; pot brez gita (patch) preveri datoteke varoval v drevesu
   ["lina-kernel.server.ts", /potrebujePotrditev\(\{ vrsta: "zapis", pot: String\(a\.pot\) \}, k, typeof a\.vsebina === "string" \? a\.vsebina : ""\)/],
   ["lina-kernel.server.ts", /\}, String\(a\.vsebina\)\);/],

@@ -602,7 +602,12 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     if (r.razred === "prepovedano") return false; // zavrne izvedi, brez vprasanja in brez zagona
     // NALOGA-76: besedilni vzorec zaveze (sudo, kljuci, povratna lupina ...) = vprasanje lastnika za TA klic (orkestrator ga vprasa)
     // NALOGA-84: isto kot vrata (tudi poti: trda povezava, prevec poti), sicer vprasanje vrat nikoli ne pride do lastnika
-    if (v.vrsta !== "preberi" && (await presodiSPotmi(resolveDataDir(dir), ...opisZaveze(v, vsebina), { bere: r.razred === "branje", pisePoti: pisePotiZa(v, r.razred) })).odlocitev !== "dovoli") return true;
+    // zavrni = brez vprasanja (vrata v klicu zavrnejo ne glede na odgovor lastnika), kot »prepovedano«
+    if (v.vrsta !== "preberi") {
+      const z = await presodiSPotmi(resolveDataDir(dir), ...opisZaveze(v, vsebina), { bere: r.razred === "branje", pisePoti: pisePotiZa(v, r.razred) });
+      if (z.odlocitev === "zavrni") return false;
+      if (z.odlocitev === "vprasaj") return true;
+    }
     return r.razred === "potrditev" || (k.imaPodatke && !(u().tece() && u().nalogeVUporabi().includes(k.nalogaId)));
   };
   const argv = (a: Record<string, unknown>) => (Array.isArray(a.ukaz) ? a.ukaz.map(String) : []);
