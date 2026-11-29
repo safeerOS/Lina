@@ -75,7 +75,7 @@ class KljuciNaNapravahPogled(
             val o = oznaka.text.toString(); val k = kljuc.text.toString()
             vOzadju {
                 SinhronKljucev.dodaj(UskladitevKljucev.shramba(a), UskladitevKljucev.sloti(a), jaz(), System.currentTimeMillis(), p, o, k)
-                    .also { if (it == null) potrdiCeVUporabi(p, k) } // naloga 52: vpisan na tem telefonu
+                    .also { if (it == null) potrdiCeVUporabi(p, si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(k.trim())) } // naloga 52: vpisan na tem telefonu
             }
         }
         narisi()
@@ -126,13 +126,14 @@ class KljuciNaNapravahPogled(
 
     /**
      * Naloga 52: potrdi kljuc za samodejno izbiro mozganov samo, ce je po lastnikovem dejanju v mestu ponudnika natanko ta vrednost
-     * ([pricakovano] = vpisan kljuc; null = »Uporabi«: vrednost, ki je zdaj v mestu). Tece na niti dejanja (vOzadju).
+     * ([odtis] = odtis vpisanega kljuca ali vrednosti, ki jo je lastnik videl v izrisu ob »Uporabi«). Ce jo je uskladitev medtem
+     * zamenjala, se ne potrdi nic. Tece na niti dejanja (vOzadju).
      */
-    private fun potrdiCeVUporabi(ponudnik: String, pricakovano: String?) {
+    private fun potrdiCeVUporabi(ponudnik: String, odtis: String) {
         val p = Ponudnik.izId(ponudnik)
-        if (p.id != ponudnik) return
+        if (p.id != ponudnik || odtis.isEmpty()) return
         val v = runCatching { SkupniKljuci.shrambaZaPonudnika(a, p).preberi()?.izpostavi() }.getOrNull() ?: return
-        if (pricakovano == null || v == pricakovano.trim()) AsistentkaShramba(a).potrdiKljuc(p.id, v)
+        if (si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(v) == odtis) AsistentkaShramba(a).potrdiKljuc(p.id, v)
     }
 
     private fun prikazi(vrstice: List<SinhronKljucev.Prikaz>, odstranjeni: List<String>) {
@@ -153,7 +154,7 @@ class KljuciNaNapravahPogled(
                 vrstica(seznam, Button(a, null, 0, R.style.Gw_Button).apply {
                     text = a.getString(R.string.keys_sync_use)
                     contentDescription = "${a.getString(R.string.keys_sync_use)}: $opis"
-                    setOnClickListener { vOzadju { SinhronKljucev.uporabi(UskladitevKljucev.shramba(a), UskladitevKljucev.sloti(a), jaz(), System.currentTimeMillis(), v.id).also { if (it == null) potrdiCeVUporabi(v.ponudnik, null) } } }
+                    setOnClickListener { vOzadju { SinhronKljucev.uporabi(UskladitevKljucev.shramba(a), UskladitevKljucev.sloti(a), jaz(), System.currentTimeMillis(), v.id).also { if (it == null) potrdiCeVUporabi(v.ponudnik, v.odtis) } } }
                 }, 4)
             }
             vrstica(seznam, Button(a, null, 0, R.style.Gw_Button).apply {
@@ -163,7 +164,11 @@ class KljuciNaNapravahPogled(
                     AlertDialog.Builder(a)
                         .setMessage(a.getString(R.string.keys_sync_remove_confirm_fmt, v.oznaka))
                         .setPositiveButton(R.string.keys_sync_remove) { _, _ ->
-                            vOzadju { SinhronKljucev.odstrani(UskladitevKljucev.shramba(a), UskladitevKljucev.sloti(a), jaz(), System.currentTimeMillis(), v.id) }
+                            vOzadju {
+                                SinhronKljucev.odstrani(UskladitevKljucev.shramba(a), UskladitevKljucev.sloti(a), jaz(), System.currentTimeMillis(), v.id)
+                                    // naloga 52: odstranjen kljuc v uporabi izgubi potrditev (ce ga uskladitev vrne, ni vec kandidat)
+                                    .also { if (it == null && v.vUporabi) AsistentkaShramba(a).prekliciKljuc(v.ponudnik) }
+                            }
                         }
                         .setNegativeButton(android.R.string.cancel, null)
                         .pokaziVarno()

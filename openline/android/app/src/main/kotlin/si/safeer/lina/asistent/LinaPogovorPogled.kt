@@ -445,8 +445,10 @@ class LinaPogovorPogled(
             else SamodejniOdjemalec(SkupniKljuci.aktivniPonudnik(a), SkupniKljuci.shrambaZaPonudnika(a, SkupniKljuci.aktivniPonudnik(a)), prenos, ModelShrambaAndroid(a))
         if (!usmerjeno) return dosedanji
         // dosedanja pot kot kandidat (za spodnjo mejo moci pri zahtevni nalogi); samo, ce je to ponudnik za klice s kljucem
-        val privzetiKandidat = if (dosedanji is SamodejniOdjemalec) SkupniKljuci.aktivniPonudnik(a).let { p -> si.safeer.lina.samostojna.KandidatMozganov(p.id, ModelShrambaAndroid(a).beri(p) ?: p.model) } else null
-        return si.safeer.lina.samostojna.UsmerjeniOdjemalec({ kandidatiAsistentke() }, { dosedanji }, privzetiKandidat = { privzetiKandidat })
+        val samodejni = dosedanji is SamodejniOdjemalec
+        return si.safeer.lina.samostojna.UsmerjeniOdjemalec({ kandidatiAsistentke() }, { dosedanji }, privzetiKandidat = {
+            if (samodejni) SkupniKljuci.aktivniPonudnik(a).let { p -> si.safeer.lina.samostojna.KandidatMozganov(p.id, ModelShrambaAndroid(a).beri(p) ?: p.model) } else null
+        })
     }
 
     /**
@@ -464,7 +466,11 @@ class LinaPogovorPogled(
             n.potrjeniOdtisi(),
             { p -> runCatching { SkupniKljuci.shrambaZaPonudnika(a, p).preberi()?.izpostavi() }.getOrNull() },
             { p -> modeli.beri(p) ?: p.model },
-        ).map { k -> Ponudnik.izId(k.ponudnik).let { p -> k to SamodejniOdjemalec(p, SkupniKljuci.shrambaZaPonudnika(a, p), prenos, modeli) } }
+        ).map { (k, kljuc) ->
+            // preverjena vrednost v pomnilniku (ne zivo mesto Keystore): uporabi se natanko kljuc, ki je imel potrjen odtis
+            val p = Ponudnik.izId(k.ponudnik)
+            k to SamodejniOdjemalec(p, si.safeer.lina.samostojna.PomnilniskiShranjevalnik().also { it.shrani(kljuc) }, prenos, modeli)
+        }
     }
 
     private fun trenutniAsistent(): Asistent {

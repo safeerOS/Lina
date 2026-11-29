@@ -128,12 +128,16 @@ object SinhronKljucev {
 
     // ---- Vmesnik na telefonu (Nastavitve > Kljuci): seznam brez vrednosti, dodaj z oznako, uporabi, odstrani -------------------
 
-    data class Prikaz(val id: String, val ponudnik: String, val oznaka: String, val namig: String, val vUporabi: Boolean, val izTegaTelefona: Boolean)
+    data class Prikaz(
+        val id: String, val ponudnik: String, val oznaka: String, val namig: String, val vUporabi: Boolean, val izTegaTelefona: Boolean,
+        /** naloga 52: odtis vrednosti ob izrisu (UsmerjanjeObrata.odtis) - »Uporabi« potrdi samo, ce je v mestu ta vrednost */
+        val odtis: String = "",
+    )
 
     fun seznam(shramba: ShrambaUskladitve, jaz: String): List<Prikaz> {
         val v = shramba.preberi() ?: return emptyList()
         return v.stanje.zapisi.filter { !it.izbrisan }.sortedWith(compareBy<ZapisKljuca> { it.ponudnik }.thenByDescending { it.cas }).map {
-            Prikaz(it.id, it.ponudnik, it.oznaka, KljuciMozganov.namig(it.vrednost), v.stanje.aktivni[it.ponudnik] == it.id, it.naprava == jaz)
+            Prikaz(it.id, it.ponudnik, it.oznaka, KljuciMozganov.namig(it.vrednost), v.stanje.aktivni[it.ponudnik] == it.id, it.naprava == jaz, UsmerjanjeObrata.odtis(it.vrednost))
         }
     }
 

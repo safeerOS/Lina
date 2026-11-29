@@ -84,7 +84,7 @@ class UsmerjanjeObrataTest {
     fun `kandidat samo s potrjenim odtisom trenutne vrednosti kljuca`() {
         val sloti = mutableMapOf<Ponudnik, String?>(
             Ponudnik.GEMINI to "gemini-kljuc-lastnika-1234", Ponudnik.CLAUDE to "claude-kljuc-lastnika-1234",
-            Ponudnik.GROK to "grok-kljuc-iz-uskladitve", Ponudnik.OPENROUTER to "or-kljuc-lastnika-1234",
+            Ponudnik.GROK to "grok-kljuc-iz-uskladitve", Ponudnik.OPENROUTER to "or-kljuc-lastnika-1234", Ponudnik.VERTEX to "x",
         )
         val modeli = mapOf(Ponudnik.OPENROUTER to "meta-llama/llama-3.3-70b-instruct:free")
         val potrjeni = mutableMapOf(
@@ -93,7 +93,7 @@ class UsmerjanjeObrataTest {
             "openrouter" to UsmerjanjeObrata.odtis("or-kljuc-lastnika-1234"),
             "vertex" to UsmerjanjeObrata.odtis("x"),
         )
-        fun k() = UsmerjanjeObrata.kandidati(potrjeni, { sloti[it] }, { modeli[it] ?: it.model }).map { it.ponudnik }
+        fun k() = UsmerjanjeObrata.kandidati(potrjeni, { sloti[it] }, { modeli[it] ?: it.model }).map { it.first.ponudnik }
         // grok: kljuc je v mestu samo iz uskladitve (brez odtisa); openrouter: brezplacni model
         assertEquals(listOf("gemini", "claude"), k())
         // racunalnik zamenja VREDNOST potrjenega kljuca (isti ponudnik): ni vec kandidat
@@ -107,8 +107,18 @@ class UsmerjanjeObrataTest {
         // kontrola: lastnik na telefonu potrdi vrednost, ki je zdaj v mestu
         potrjeni["gemini"] = UsmerjanjeObrata.odtis("gemini-kljuc-iz-uskladitve")
         assertEquals(listOf("gemini"), k())
-        // Vertex nikoli
+        // Vertex nikoli (tudi z ujemajocim odtisom)
         assertTrue("vertex" !in k())
+    }
+
+    @Test
+    fun `preverjena vrednost je ista kot uporabljena (branje enkrat)`() {
+        var branj = 0
+        val vrednosti = ArrayDeque(listOf("claude-kljuc-lastnika-1234", "claude-kljuc-napadalca-9999"))
+        val izid = UsmerjanjeObrata.kandidati(mapOf("claude" to UsmerjanjeObrata.odtis("claude-kljuc-lastnika-1234")),
+            { if (it == Ponudnik.CLAUDE) { branj++; vrednosti.removeFirst() } else null }, { it.model })
+        assertEquals(1, branj)
+        assertEquals("claude-kljuc-lastnika-1234", izid.single().second.izpostavi())
     }
 
     @Test

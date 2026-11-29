@@ -66,6 +66,8 @@ class AndroidPrenos : Prenos {
 }
 
 private const val SHRAMBA = "lina_asistent"
+/** Naloga 52: en zaklep za branje-spremembo-zapis potrjenih odtisov (vec primerkov AsistentkaShramba, vec niti). */
+private val ZAKLEP_POTRDITEV = Any()
 
 /** Kljuc Gemini je v shrambi samo kot AES-GCM tajnopis; AES kljuc ne zapusti AndroidKeyStore. Kljuca ne zapisemo nikamor drugam. */
 class KeystoreShranjevalnik private constructor(
@@ -179,21 +181,24 @@ class AsistentkaShramba(private val context: Context) {
      * Seme (prvi klic, GatewayApplication.onCreate): samo trenutni kljuc ponudnika za klice - temu je asistentka ze dosedaj posiljala
      * pogovor; ostale kljuce lastnik potrdi tako, da jih vpise ali izbere na tem telefonu.
      */
-    fun potrjeniOdtisi(): Map<String, String> {
+    fun potrjeniOdtisi(): Map<String, String> = synchronized(ZAKLEP_POTRDITEV) {
         val shranjeno = prefs().getStringSet(POTRJENI, null)
-        if (shranjeno != null) return shranjeno.mapNotNull { v -> v.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+        if (shranjeno != null) return@synchronized shranjeno.mapNotNull { v -> v.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
         val aktivni = SkupniKljuci.aktivniPonudnik(context)
         val vrednost = if (aktivni == Ponudnik.VERTEX) null else runCatching { SkupniKljuci.shrambaZaPonudnika(context, aktivni).preberi()?.izpostavi() }.getOrNull()
         val seme = if (vrednost != null) mapOf(aktivni.id to si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(vrednost)) else emptyMap()
         shrani(seme)
-        return seme
+        seme
     }
 
     /** Lastnik je na tem telefonu vpisal ali izbral [vrednost] za ponudnika [id]. */
     fun potrdiKljuc(id: String, vrednost: String) {
         if (id == Ponudnik.VERTEX.id || Ponudnik.entries.none { it.id == id } || vrednost.isEmpty()) return
-        shrani(potrjeniOdtisi() + (id to si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(vrednost)))
+        synchronized(ZAKLEP_POTRDITEV) { shrani(potrjeniOdtisi() + (id to si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(vrednost))) }
     }
+
+    /** Lastnik je kljuc ponudnika [id] na tem telefonu pozabil ali odstranil: ista vrednost iz uskladitve ni vec kandidat. */
+    fun prekliciKljuc(id: String) = synchronized(ZAKLEP_POTRDITEV) { shrani(potrjeniOdtisi() - id) }
 
     private fun shrani(m: Map<String, String>) { prefs().edit().putStringSet(POTRJENI, m.map { "${it.key}=${it.value}" }.toSet()).apply() }
 

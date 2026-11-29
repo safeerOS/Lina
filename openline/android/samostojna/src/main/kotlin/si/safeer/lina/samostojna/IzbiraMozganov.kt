@@ -120,10 +120,13 @@ object UsmerjanjeObrata {
      * uskladitev z racunalnikom, nima potrjenega odtisa in ni kandidat (zlonamerni racunalnik v paru ne doloci, kam gre pogovor);
      * pozabljen kljuc ni kandidat. Brez Vertexa (prijava Google) in brez brezplacnih modelov (ti so samo za kljuc asistentke, C6).
      */
-    fun kandidati(potrjeni: Map<String, String>, vrednost: (Ponudnik) -> String?, model: (Ponudnik) -> String): List<KandidatMozganov> =
-        Ponudnik.entries.filter { p -> p != Ponudnik.VERTEX && potrjeni[p.id]?.let { o -> vrednost(p)?.let { odtis(it) == o } } == true }
-            .map { KandidatMozganov(it.id, model(it)) }
-            .filter { !jeBrezplacenModel(it.model) }
+    fun kandidati(potrjeni: Map<String, String>, vrednost: (Ponudnik) -> String?, model: (Ponudnik) -> String): List<Pair<KandidatMozganov, KljucGemini>> =
+        Ponudnik.entries.filter { it != Ponudnik.VERTEX }.mapNotNull { p ->
+            // vrednost se prebere ENKRAT: preverjena vrednost je tista, ki jo dobi odjemalec (uskladitev med obratom je ne zamenja)
+            val v = vrednost(p) ?: return@mapNotNull null
+            if (potrjeni[p.id] != odtis(v)) return@mapNotNull null
+            KandidatMozganov(p.id, model(p)) to KljucGemini(v)
+        }.filter { !jeBrezplacenModel(it.first.model) }
 }
 
 /**
