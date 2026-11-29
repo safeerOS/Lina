@@ -55,6 +55,7 @@ import {
   nizStanjaGradenj,
   nizDodelitveAgentNaloge,
   nizPreklicaAgentNaloge,
+  nizUstaviVse,
   nizOdgovoraVprasanja,
   nizStanjaVprasanj,
   nizStanjaAgentNalog,
@@ -76,6 +77,7 @@ import { obsegIzPrikaza, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts
 import { NapakaKode, PAIR_ID, type SeznanitevSKodo } from "./koda-seznanitev.ts";
 import { NapakaSinhron, izmenjajSinhron, preveriZahtevo } from "./sinhron-telefon.server.ts";
 import { izmenjajKljuce } from "./kljuci-mozganov.server.ts";
+import { ustavljenoVse } from "./vrata-dejanj.server.ts";
 
 // ------------------------------------------------------------------ naslov poslusanja (prepis openline/server/src/lan.ts)
 
@@ -295,6 +297,8 @@ export const POTI_ODDALJENO: ReadonlyMap<string, string> = new Map([
   [`${POT}/agent-vprasanja`, "GET"], [`${POT}/agent-vprasanje/odgovor`, "POST"],
   // NALOGA-35 (lastnik 26. 11. 2026: kljuc z ene naprave na vse, »rele vidi samo sifrat«): vrednosti v ovojnici para, podpis naprave.
   [`${POT}/kljuci`, "POST"],
+  // NALOGA-76 »Ustavi vse« (lastnik 29. 11. 2026: »en gumb in ukaz z druge naprave ozjega kroga«): podpis naprave; nadaljuj samo racunalnik.
+  [`${POT}/ustavi-vse`, "POST"],
 ]);
 
 type DogodekTelefona = Dogodek & { st: number };
@@ -390,6 +394,8 @@ export type MoznostiStreznika = {
    * Naloge agentov na racunalniku (24. 11. 2026, claude-naloge.server.ts): vrsta, dodelitev in preklic s podpisom naprave; brez njih poti
    * /agent-naloge in /agent-naloga/* odgovorijo 404. Napaka z lastnostjo razlog postane 409. Poti so v POTI_ODDALJENO (lastnik 25. 11. 2026: tudi prek Global Linka).
    */
+  /** NALOGA-76: »Ustavi vse« z naprave (ustavi-vse.server.ts ustaviVseZNaprave); brez nje /ustavi-vse odgovori 404. */
+  ustaviVse?: (naprava: string) => Promise<unknown>;
   agentiNaloge?: {
     stanje(): Promise<unknown>;
     dodeli(agent: string, mapa: string, besedilo: string, pogoj: string): Promise<{ id: string }>;
@@ -650,6 +656,7 @@ export class AsistentStreznik {
                               : url.pathname === `${POT}/gradnja/potrdi` ? await this.potrdiGradnjo(telo)
                                 : url.pathname === `${POT}/agent-naloga/dodeli` ? await this.dodeliAgentNalogo(telo)
                                   : url.pathname === `${POT}/agent-naloga/preklici` ? await this.prekliciAgentNalogo(telo)
+                                  : url.pathname === `${POT}/ustavi-vse` ? await this.ustaviVse(telo)
                                     : url.pathname === `${POT}/agent-vprasanje/odgovor` ? await this.odgovorVprasanjaAgenta(telo)
                                     : null;
       if (!izid) throw new Napaka(404, "ni", "Ni take poti.");
@@ -750,7 +757,11 @@ export class AsistentStreznik {
     if (typeof besedilo !== "string" || !besedilo.trim() || besedilo.length > NAJVEC_ZNAKOV || !praviUnicode(besedilo)) {
       throw new Napaka(400, "oblika", "Besedilo je prazno, predolgo ali ni veljaven Unicode.");
     }
+    // NALOGA-76: med »Ustavi vse« nova naloga s telefona ne zacne (in ne odpre seje Claude Code). Zastavica se prebere pred podpisom (brez
+    // novega await med podpisom in rezervacijo), zavrnitev pa sele po podpisu (nepodpisan posiljatelj ne izve, da je ustavljeno).
+    const ustavljeno = await ustavljenoVse(this.m.root);
     const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizNaloge(id, posiljatelj as string, besedilo, c, e));
+    if (ustavljeno) throw new Napaka(423, "ustavljeno", "Lastnik je ustavil vse (»Ustavi vse«); nadaljuje lahko samo na racunalniku.");
     // naloga 25 N4: od tu do rezervacije brez await - dve socasni oddaji istega id: ena izvedba, druga 409 »obstaja«
     const obstaja = () => new Napaka(409, "obstaja", "Naloga s tem id ze obstaja.");
     const tece = this.zacenja.get(id);
@@ -1295,6 +1306,15 @@ export class AsistentStreznik {
     await this.preveri(posiljatelj, t, (c, e) => nizDodelitveAgentNaloge(posiljatelj as string, zgostitevDodelitve(agent, mapa, besedilo, pogoj), c, e));
     const z = await this.zaledjeGradenj(() => a.dodeli(agent, mapa, besedilo, pogoj));
     return { status: 202, telo: { id: z.id } };
+  }
+
+  /** NALOGA-76: »Ustavi vse« s telefona (podpis naprave ozjega kroga); ustavitev ne potrebuje modela in ne zaveze. */
+  private async ustaviVse(t: Record<string, unknown>) {
+    if (!this.m.ustaviVse) throw new Napaka(404, "ni", "Ni take poti.");
+    const { posiljatelj } = t;
+    await this.preveri(posiljatelj, t, (c, e) => nizUstaviVse(posiljatelj as string, c, e));
+    await this.m.ustaviVse(posiljatelj as string);
+    return { status: 202, telo: { ustavljeno: true } };
   }
 
   /** Preklic dodeljene naloge s telefona: podpis veze id. */

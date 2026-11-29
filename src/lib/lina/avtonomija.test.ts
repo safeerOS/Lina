@@ -44,6 +44,9 @@ describe("uvozi modulov avtonomije", { concurrency: 1 }, () => {
       "components/lina-desk.tsx": ["avtonomija.tsx"],
       "lib/lina/functions.ts": ["avtonomija.server.ts"],
       "lib/lina/nujni.server.ts": ["avtonomija-stanje.server.ts"],
+      // NALOGA-76 »Ustavi vse«: bralno stikalo v vratih, vklop z naprave v ustavi-vse (naloga-avtonomija-uvozi.test.ts preveri imena)
+      "lib/lina/ustavi-vse.server.ts": ["avtonomija-stanje.server.ts"],
+      "lib/lina/vrata-dejanj.server.ts": ["avtonomija-stanje.server.ts"],
       "lib/lina/zagon.server.ts": ["avtonomija-izvedba.server.ts"],
     });
   });

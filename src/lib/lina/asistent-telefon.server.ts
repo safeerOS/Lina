@@ -538,6 +538,8 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
       const omrezje = odtisOmrezja(v, p, n.naslov);
       const novStreznik = (naslov: string, vrata: number) => new AsistentStreznik({ root, naslov, vrata, izvajalec: sCiljem, seznanitve, koda, dodatki, gradnje,
         agentiNaloge, vprasanjaAgentov, omogociOddaljeno: n.globalLink, rele: () => kljucR?.id ?? null,
+        // NALOGA-76: »Ustavi vse« z naprave ozjega kroga (podpis preveri streznik)
+        ustaviVse: async (naprava: string) => (await import("./ustavi-vse.server.ts")).ustaviVseZNaprave(root, naprava),
         // naloga 18: stikalo se prebere ob vsaki nalogi (izklop velja takoj); streznik klice samo po preverbi podpisa naprave
         // brez potrjenega opozorila ob prvem zagonu agentov (lastnik 24. 11.) Lina ne zazene nobenega agenta - tudi seje ne (slepi pregled 18 N6)
         odpriSejoClaude: async () => !(await preberiNastavitve(root)).samodejniAgenti ? { ok: false, razlog: "izklopljeno" }

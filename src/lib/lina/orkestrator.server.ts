@@ -58,6 +58,8 @@ import { zaznajVbrizg } from "./vbrizg.ts";
 import type { DefinicijaOrodja, KlicOrodja, MoznostiOrodij, RezultatOrodij, SporociloOrodja } from "./providers.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { potiIzArgumentov, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
+import { razdeliArgumente } from "./zaveza.ts";
 import { SPOROCILO_UGASNILA, orodjaKernela, sprostiKernelNaloge } from "./lina-kernel.server.ts";
 import { koncajTekVLini, odpriTekVLini, prekliciVprasanjeVLini, vrsticaTekaVLini, zastaviVprasanjeVLini, type OdgovorVLini } from "./vprasanja-agentov.server.ts";
 
@@ -824,13 +826,18 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     zavrnitveLastnika.delete(s.id);
   };
 
+  /** NALOGA-76: poti zapisa (ne za samo bralna orodja) in ali orodje zavezo preveri samo (Kernel). */
+  const moznostiVrat = (orodje: OrodjeOrkestratorja, a: Record<string, unknown>) =>
+    ({ pisePoti: orodje.samoBere ? [] : potiIzArgumentov(a), bere: orodje.samoBere === true, samoUstavitev: orodje.zavezaVOrodju === true });
+
   /** Izid klica gre v zgodovino kot podatek; vbrizg okuzi nalogo. */
   const dodajIzid = async (s: StanjeNaloge, k: KlicOrodja, izid: { ok: boolean; besedilo: string; odLastnika?: boolean; zaupno?: boolean }, pozno = false) => {
     // besedilo lastnika (odgovor na vprasanje) ni nezaupan podatek: brez ovojnice in brez zaznave (lastnik ne okuzi svoje naloge)
     const ovito = izid.odLastnika ? { besedilo: izid.besedilo, vbrizg: [] as string[] } : ovijPodatek(k.ime, izid.besedilo, zakrijZnaneSkrivnosti);
     if (ovito.vbrizg.length && !s.okuzeno) {
       s.okuzeno = true;
-      dogodek(s, "napaka", `V izidu orodja je zaznano vrinjeno navodilo (${ovito.vbrizg.join(", ")}); od zdaj vsa tvegana orodja cakajo potrditev.`, { orodje: k.ime, klicId: k.id });
+      const vpliv = ovito.vbrizg.some((x) => x.startsWith("vplivanje-"));
+      dogodek(s, "napaka", `V izidu orodja je zaznano ${vpliv ? "poskus vplivanja (Linina zaveza c)" : "vrinjeno navodilo"} (${ovito.vbrizg.join(", ")}); od zdaj vsa tvegana orodja cakajo potrditev.`, { orodje: k.ime, klicId: k.id });
     }
     const zaupno = izid.ok && izid.zaupno && !ovito.vbrizg.length;
     if (pozno) {
@@ -996,6 +1003,15 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         await zapisi(s);
         continue;
       }
+      // NALOGA-76: lastnik je potrdil, a med tem je morda »Ustavi vse« - vrata tudi pred odlozenim korakom
+      const vrataOdlog = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), moznostiVrat(orodje, k.argumenti));
+      if (vrataOdlog?.odlocitev === "zavrni") {
+        s.odlozeni = (s.odlozeni ?? []).filter((x) => x !== e);
+        dogodek(s, "napaka", `Zavrnjeno: ${vrataOdlog.besedilo}`, { orodje: k.ime, klicId: k.id });
+        await dodajIzid(s, k, { ok: false, besedilo: `Odlozeni korak NI izveden. ${vrataOdlog.besedilo}` }, true);
+        await zapisi(s);
+        continue;
+      }
       // pisi naprej: po ponovnem zagonu je izid odlozenega klica neznan (ne ponovi ga)
       e.zacet = true;
       dogodek(s, "korak-zacet", `Lastnik je potrdil odlozeni korak ${k.ime}.`, { orodje: k.ime, klicId: k.id });
@@ -1031,6 +1047,21 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         await dodajIzid(s, k, { ok: false, besedilo: `Napacni argumenti: ${napaka}.` });
         continue;
       }
+      // NALOGA-76: »Ustavi vse« in Linina zaveza pred vsakim orodjem z ucinkom; zavrnitve ne odpravi niti lastnikova potrditev
+      const vrata = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), moznostiVrat(orodje, k.argumenti));
+      if (vrata?.odlocitev === "zavrni") {
+        potrjeniVProcesu.delete(kljucPotrditve(s, k));
+        await dodajIzid(s, k, { ok: false, besedilo: `Ni izvedeno. ${vrata.besedilo} Tega dejanja ne ponavljaj in ga ne opisi kot opravljenega.` });
+        dogodek(s, "napaka", `Zavrnjeno: ${vrata.besedilo}`, { orodje: k.ime, klicId: k.id });
+        await zapisi(s);
+        if (vrata.ustavljeno) {
+          await koncaj(s, "ustavljeno", "preklic", "Ustavljeno: lastnik je ustavil vse (»Ustavi vse«).");
+          return false;
+        }
+        continue;
+      }
+      const zavezaVprasa = vrata?.odlocitev === "vprasaj";
+      if (zavezaVprasa) dogodek(s, "caka-potrditev", `Vprasanje lastniku: ${vrata!.besedilo}`, { orodje: k.ime, klicId: k.id });
       const odtis = odtisKlica(k.ime, k.argumenti);
       // naloga 53: preizkus po spremembi drevesa (urejanje kode) je nov poskus popravka, ne ponovitev; primerja se drevo PO prejsnjem
       // teku (datoteke, ki jih napise sam preizkus, niso sprememba) z drevesom pred tem tekom
@@ -1050,12 +1081,12 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       const zDiska = !odprtiVProcesu.has(kljucPotrditve(s, k)) && orodje.razred !== "branje";
       // naloga 40: potrditev po argumentih (pravilo, ne izvedba); napaka pravila = vprasaj lastnika
       const poArgumentih = !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti, { nalogaId: s.id, imaPodatke: imaPodatke(s) }).catch(() => true) : undefined;
-      if (!potrjeno && (zDiska || zahtevaPotrditev(orodje, s.okuzeno, imaPodatke(s), imaZasebne(s), poArgumentih, nezaupanoPoLastniku(s)))) {
+      if (!potrjeno && (zDiska || zavezaVprasa || zahtevaPotrditev(orodje, s.okuzeno, imaPodatke(s), imaZasebne(s), poArgumentih, nezaupanoPoLastniku(s)))) {
         // naloga 49 (tocka 1): korak, odprt v tem procesu, se odlozi - vprasanje gre lastniku, naloga nadaljuje z drugimi koraki.
         // Klic z diska (zDiska), orodja, ki sama cakajo, in nad mejo odlozenih: naloga caka kot prej.
         const odlozeni = s.odlozeni ?? [];
         // slepi pregled 49 #4: okuzena naloga (zaznan vbrizg) se ob tveganem koraku ustavi kot prej - z okuzenim kontekstom ne dela naprej
-        if (!zDiska && !s.okuzeno && !BREZ_ODLOGA.has(k.ime)) {
+        if (!zDiska && !s.okuzeno && !zavezaVprasa && !BREZ_ODLOGA.has(k.ime)) {
           const isti = odlozeni.find((e) => odtisKlica(e.klic.ime, e.klic.argumenti) === odtis);
           if (isti || odlozeni.length < NAJVEC_ODLOZENIH) {
             if (!isti) s.odlozeni = [...odlozeni, { klic: { id: k.id, ime: k.ime, argumenti: k.argumenti }, vprasanjeId: zastaviOdlozen(s, k) }];
@@ -1597,6 +1628,18 @@ export function orkestrator(dir?: string): Orkestrator {
   return p;
 }
 
+/** NALOGA-76 »Ustavi vse«: ustavi vsako nekoncano nalogo orkestratorja te mape podatkov (prekinitev zanke, odprti klici brez izvedbe). */
+export async function ustaviVseNaloge(dir?: string): Promise<number> {
+  const o = primerki.get(resolveDataDir(dir));
+  if (!o) return 0;
+  let n = 0;
+  for (const s of await o.seznam()) {
+    if (KONCNE_FAZE.includes(s.faza) || s.nepreverjeno) continue;
+    if (await o.ustavi(s.id).then(() => true, () => false)) n++;
+  }
+  return n;
+}
+
 /** Ob zagonu Line: nadaljevanje nalog in narocnina na konec nalog pomocnikov (dogodek pride enkrat; ob ponovnem zagonu preveri nadaljujPoZagonu). */
 const naroceni = new Set<string>();
 export async function zazeniOrkestrator(dir?: string): Promise<void> {
@@ -1689,6 +1732,8 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
     return { ...(await stanjeOrkestratorja(token, dir)), ucenjeIzkusenj: pregled };
   }
   if (u.vrsta === "nova") {
+    // NALOGA-76: med »Ustavi vse« nove naloge ne zacne (nadaljuje samo lastnik v Avtonomiji)
+    if (await ustavljenoVse(root)) throw new OrkestratorNapaka("izklopljeno");
     const s = await o.nova({ cilj: u.cilj, tip: u.tip });
     void o.teci(s.id).catch(() => undefined);
   } else if (u.vrsta === "ustavi") {

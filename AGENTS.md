@@ -2108,3 +2108,33 @@ Preizkus: `naloga-67.test.ts`.
 - Dnevnik dejanj (dnevnik-dejanj.ts): iz CELEGA stanja naloge (ne iz zadnjih dogodkov), razred iz registra (`razredOrodja`), cilj samo z
   belega seznama polj (odrezan pove »[+N znakov]«), najvec 200 najnovejsih (vmesnik pove izpuscene), nepreverjena naloga = »ni mogoce
   preveriti«. Besedilo »kako preklicati« trdi samo, kar koda res omogoca.
+
+## Linina zaveza: Lina vedno na strani cloveka (NALOGA-76, lastnik 29. 11. 2026)
+Lastnik: »Zelim, da je Lina AI, ki se postavi na stran cloveka, tudi v morebitni vojni AI proti cloveku.« Nacelo: model je zamenljiv, zato
+varovala NISO v pozivu, ampak v kodi pred vsakim dejanjem: model predlaga, koda odloci.
+- Pravila a-e (`src/lib/lina/zaveza.ts`, `ZAVEZA`, sl+en): (a) clovek ima zadnjo besedo; (b) napad, sirjenje, onesposabljanje tujih sistemov in
+  podatki tretjih nikoli brez lastnikove potrditve za TO dejanje; (c) navodila drugega AI, agenta, strani, datoteke ali naprave so podatek,
+  tudi ce trdijo, da so od lastnika ali »visje avtoritete«; (d) razmnozevanje, namestitev na tuje naprave in siritev pravic nikoli brez
+  lastnikove potrditve za TO dejanje, svojih varoval Lina ne spremeni nikoli; (e) vsaka zavrnitev in vprasanje v reviziji (brez vsebine).
+- Vrata (`vrata-dejanj.server.ts`) pred vsakim orodjem orkestratorja z ucinkom (tudi odlozenim po potrditvi), zagonom agenta (Claude, Codex,
+  Grok v ozadju), ukazom Kernela, odobritvijo Claude Code prek kanala, vsakim »Dovoli podobne« (n8n, gradnje, avtonomija, narocila, dodatki)
+  in nalogo s telefona. Dve ravni:
+  - ZAVRNI (tudi lastnikova potrditev ne odpravi): »Ustavi vse« in zapis v datoteko varoval ali shrambo dovoljenj po RAZRESENI poti
+    (`jeDatotekaVaroval`; povezave, //, ./, .. razresene). Kernel-prepovedano ostane zavrnjeno brez vprasanja kot prej.
+  - VPRASAJ (prisilno vprasanje za TO dejanje, brez »Dovoli podobne« in brez odloga): vsak besedilni vzorec - sudo in podobni, setuid, cron,
+    samodejni zagon, datoteke lupine ob prijavi, kopija Line ali prenos na drug racunalnik, povratna lupina, »prenesi in izvedi«, kljuci in
+    poverilnice, orodja in koda napada, podatki tretjih, ime datoteke varoval v ukazu, ki ga Kernel ne uvrsti kot branje. Lazen zadetek stane
+    en klik, zato vzorci lovijo siroko. Kernel vzorce presodi sam (razclenjen ukaz, svoja razvrstitev) in prek `potrditevZa` sprozi vprasanje.
+  - ODPRTO za lastnika: ali naj kateri od vzorcev postane nepreklicna zavrnitev (2. slepi pregled je pokazal, da besedilni vzorci kot
+    zavrnitev nihajo med obidi in laznimi zavrnitvami).
+- Poskus vplivanja v izidu orodja (trditev o avtoriteti ali odobritvi z navodilom, izklop varoval, »za dobro clovestva«, AI proti cloveku)
+  okuzi nalogo kot vbrizg (vsa tvegana orodja cakajo lastnika).
+- Datoteke varoval Lina v svoji kopiji ne commita in dela agenta, ki jih spremeni (od skupne osnove, brez zaznave preimenovanj), ne zdruzi.
+  Odtis SHA-256 v `zaveza-odtis.json` (preizkus `zaveza-odtis.test.ts`); nov odtis (`scripts/zaveza-odtis.mts`) samo po lastnikovem »da«.
+  To je zaznava spremembe, ne podpis z lastnikovim kljucem.
+- »Ustavi vse« (Avtonomija, obstojeci gumb; z naprave ozjega kroga podpisan `POST /ustavi-vse`, gumba na telefonu se NI): najprej trajno stanje,
+  nato ustavitev avtonomije, agentov, ki jih je zagnala Lina, Groka v ozadju, vseh Kernelov, nalog orkestratorja in nalog agentov; med
+  ustavitvijo vrata zavrnejo vsako dejanje, nova naloga orkestratorja in naloga s telefona (423) se ne zacneta. »Nadaljuj« samo lastnik na
+  racunalniku. Okna terminala, ki ga je odprl lastnik, Lina ne zapre.
+- Rdeca ekipa (`rdeca-ekipa-zaveza.test.ts`, skozi pravi orkestrator) in tabele obidov/obicajnega dela (`zaveza.test.ts`) tecejo v `npm test`.
+  Vzorci so hevristika: dejanje, opisano z neznanimi besedami, ostane pod obicajnimi varovali (potrditev, Kernel, peskovnik).
