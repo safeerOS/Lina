@@ -119,7 +119,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
       setKopirano(true);
       setTimeout(() => setKopirano(false), 2500);
     } catch {
-      setStatusMape("Poti ni bilo mogoče samodejno kopirati.");
+      setStatusMape(t2("kliciKopirajNi"));
     }
   };
 
@@ -129,12 +129,12 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
     try {
       const rez = zvrst === "podatki" ? await odpriMapoPodatkovFn() : await odpriMapoZapiskovFn();
       if (rez.ok) {
-        setStatusMape(`Mapa odprta: ${rez.mapa}`);
+        setStatusMape(t2("kliciMapaOdprta").replace("{mapa}", () => rez.mapa));
       } else {
-        setStatusMape(rez.razlog || "Mape ni bilo mogoče odpreti v upravitelju datotek.");
+        setStatusMape(rez.razlog || t2("kliciMapaNi"));
       }
     } catch (e) {
-      setStatusMape(e instanceof Error ? e.message : "Napaka pri odpiranju mape.");
+      setStatusMape(e instanceof Error ? e.message : t2("kliciMapaNapaka"));
     } finally {
       setOdpiram(false);
       setTimeout(() => setStatusMape(null), 5000);
@@ -233,7 +233,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
               type="button"
               disabled={odpiram}
               onClick={() => void odpriMapo("podatki")}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 transition-colors disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-800 transition-colors disabled:opacity-50"
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
@@ -300,7 +300,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             onClick={() => setFilter("vsi")}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               filter === "vsi"
-                ? "bg-[var(--aurora-1)] text-white shadow-sm"
+                ? "bg-[var(--color-ink-fill)] text-white shadow-sm"
                 : "bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-rule)] hover:bg-[var(--color-sheet)]"
             }`}
           >
@@ -311,7 +311,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             onClick={() => setFilter("nepreverjeni")}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 ${
               filter === "nepreverjeni"
-                ? "bg-amber-600 text-white shadow-sm"
+                ? "bg-amber-700 text-white shadow-sm"
                 : "bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-rule)] hover:bg-[var(--color-sheet)]"
             }`}
           >
@@ -325,7 +325,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             onClick={() => setFilter("telefon")}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               filter === "telefon"
-                ? "bg-[var(--aurora-1)] text-white shadow-sm"
+                ? "bg-[var(--color-ink-fill)] text-white shadow-sm"
                 : "bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-rule)] hover:bg-[var(--color-sheet)]"
             }`}
           >
@@ -336,7 +336,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             onClick={() => setFilter("racunalnik")}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               filter === "racunalnik"
-                ? "bg-[var(--aurora-1)] text-white shadow-sm"
+                ? "bg-[var(--color-ink-fill)] text-white shadow-sm"
                 : "bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-rule)] hover:bg-[var(--color-sheet)]"
             }`}
           >
@@ -390,7 +390,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
               onClick={() => setPokaziSimulator(false)}
               className="text-xs text-[var(--color-moss)] hover:underline"
             >
-              Zapri simulator
+              {t2("kliciZapriSimulator")}
             </button>
           </div>
           <LinaDesk {...vdelanProps} zacetniZavihek="klic" vdelan />
@@ -458,7 +458,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                             <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
                             <line x1="12" y1="18" x2="12.01" y2="18" />
                           </svg>
-                          Samsung telefon
+                          {t2("kliciTelefon")}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800 border border-blue-200">
@@ -467,17 +467,17 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                             <line x1="8" y1="21" x2="16" y2="21" />
                             <line x1="12" y1="17" x2="12" y2="21" />
                           </svg>
-                          Računalnik
+                          {t2("kliciRacunalnik")}
                         </span>
                       )}
                       {jeNujno ? (
                         <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-800">
-                          NUJNO
+                          {t2("kliciNujno")}
                         </span>
                       ) : null}
                       {call.status === "v-teku" ? (
                         <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-                          V teku
+                          {t2("kliciVTeku")}
                         </span>
                       ) : null}
                     </div>
@@ -496,9 +496,9 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                       className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
                         preverjen
                           ? "bg-[var(--color-surface)] text-[var(--color-moss)] border border-[var(--color-rule)] hover:bg-[var(--color-sheet)]"
-                          : "bg-emerald-600 text-white shadow-xs hover:bg-emerald-700"
+                          : "bg-emerald-700 text-white shadow-xs hover:bg-emerald-800"
                       }`}
-                      title={preverjen ? "Kliknite za označitev kot nepreverjeno" : t2("kliciOznaciPreverjen")}
+                      title={preverjen ? t2("kliciOznaciNepreverjen") : t2("kliciOznaciPreverjen")}
                     >
                       <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                         <polyline points="20 6 9 17 4 12" />

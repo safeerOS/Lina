@@ -26,6 +26,10 @@ export const slD = {
   vrsta_avtonomija: "Samostojno opravilo (opravilo, povezava)",
   vrsta_narocila_uvoz: "Uvoz naročil podjetja (mapa, samo branje)",
   vrsta_n8n_zagon: "Zagon toka n8n (isti tok po ID)",
+  gesloNaslov: "Geslo lastnika",
+  gesloNastavite: "Za izvajanje nalog in odobritve agentov na računalniku nastavite skrbniško geslo:",
+  gesloNastavljeno: "Geslo lastnika je nastavljeno in varuje delo agentov na računalniku.",
+  gesloAktivno: "Aktivno",
 };
 
 export const enD: Record<keyof typeof slD, string> = {
@@ -49,6 +53,10 @@ export const enD: Record<keyof typeof slD, string> = {
   vrsta_avtonomija: "Autonomous task (task, link)",
   vrsta_narocila_uvoz: "Company order import (folder, read only)",
   vrsta_n8n_zagon: "n8n workflow run (same workflow by ID)",
+  gesloNaslov: "Owner password",
+  gesloNastavite: "Set an administrator password to run tasks and approve agents on the computer:",
+  gesloNastavljeno: "The owner password is set and protects the agents' work on the computer.",
+  gesloAktivno: "Active",
 };
 
 export function tD(kljuc: keyof typeof slD): string {

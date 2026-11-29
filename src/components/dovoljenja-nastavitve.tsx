@@ -61,20 +61,20 @@ export function DovoljenjaNastavitve({ onError }: { onError: (sporocilo: string)
     <div className="space-y-4 text-sm">
       {imaGeslo === false ? (
         <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-sheet)] p-4">
-          <p className="font-semibold text-base text-[var(--color-ink)]">Geslo lastnika</p>
+          <p className="font-semibold text-base text-[var(--color-ink)]">{tD("gesloNaslov")}</p>
           <p className="mb-2 text-xs text-[var(--color-moss)]">
-            Za izvajanje nalog in odobritve agentov na računalniku nastavite skrbniško geslo:
+            {tD("gesloNastavite")}
           </p>
           <VnosGeslaLastnika onNastavljeno={preveriGeslo} />
         </div>
       ) : imaGeslo === true ? (
         <div className="flex items-center justify-between rounded-2xl border border-[var(--color-rule)] bg-[var(--color-surface)] p-4">
           <div>
-            <p className="font-semibold text-[var(--color-ink)]">Geslo lastnika</p>
-            <p className="text-xs text-[var(--color-moss)]">Geslo lastnika je nastavljeno in varuje delo agentov na računalniku.</p>
+            <p className="font-semibold text-[var(--color-ink)]">{tD("gesloNaslov")}</p>
+            <p className="text-xs text-[var(--color-moss)]">{tD("gesloNastavljeno")}</p>
           </div>
           <span className="rounded-full border border-[var(--color-rule)] bg-[var(--color-sheet)] px-3 py-1 text-xs font-medium text-[var(--color-moss)]">
-            Aktivno
+            {tD("gesloAktivno")}
           </span>
         </div>
       ) : null}

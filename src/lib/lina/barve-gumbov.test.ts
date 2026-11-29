@@ -33,3 +33,48 @@ test("preverba ujame staro napako GooglePrijava", () => {
   assert.deepEqual(krsiteljiBarv({ "google-prijava.tsx": staro }), ["google-prijava.tsx"]);
   assert.deepEqual(krsiteljiBarv({ "x.tsx": 'className="bg-[var(--color-ink-fill)] text-white"' }), []);
 });
+
+// Naloga 63 (29. 11. 2026, meritev na zaslonu): Pogovor je bil narejen samo za temno temo (text-white, text-slate-100/200
+// na --color-surface), v svetli temi so bili naslov, prazno stanje, odgovori Line in vpisano besedilo nevidni. Na Klicih je
+// bilo belo besedilo na bg-emerald-600 in --aurora-1 (kontrast 3,65 in 3,87 pri 12 px). Pravilo: svetlo besedilo samo v istem
+// razredu s temno podlago; na srednjih barvah (zelena, turkizna, rumena, oranzna, --aurora) nikoli belo besedilo.
+const SVETLO = /(?<![:\w-])text-(white|slate-[1-4]00)\b/;
+// bg-white/NN: prosojna plast znacke znotraj polnjenega gumba (Klici, »Nepreverjeni«)
+const TEMNA_PODLAGA = /bg-(white\/\d+|\[var\(--color-(ink|signal)-fill\)\]|gradient|emerald-[7-9]00|rose|red|amber-[7-9]00|sky-[7-9]00|blue|indigo|violet|black|slate-[6-9]00|zinc|neutral|gray-[6-9]00|\[#)/;
+const SREDNJA = /(?<![:\w-])(bg|from|to)-((emerald|teal|green|cyan|sky|lime|amber|yellow|orange)-[1-6]00|\[var\(--aurora-[12]\)\])(?![\w/-])/;
+// google-prijava.tsx: razred gumba je v spremenljivki, podlaga (--color-ink-fill) je dodana ob vsaki rabi
+const DOVOLJENO_BREZ_PODLAGE = new Set(["google-prijava.tsx"]);
+
+function literali(viri: Record<string, string>): Array<{ kje: string; razred: string }> {
+  return Object.entries(viri).flatMap(([ime, s]) =>
+    [...s.matchAll(/"[^"\n]*"|`[^`]*`/g)].map((m) => ({ kje: `${ime}:${s.slice(0, m.index).split("\n").length}`, razred: m[0] })),
+  );
+}
+
+export function svetloBrezPodlage(viri: Record<string, string>): string[] {
+  return literali(viri)
+    .filter(({ kje, razred }) => SVETLO.test(razred) && !TEMNA_PODLAGA.test(razred) && !SREDNJA.test(razred) && !DOVOLJENO_BREZ_PODLAGE.has(kje.split(":")[0]))
+    .map(({ kje }) => kje);
+}
+
+export function beloNaSrednjiBarvi(viri: Record<string, string>): string[] {
+  return literali(viri).filter(({ razred }) => /(?<![:\w-])text-white\b/.test(razred) && SREDNJA.test(razred)).map(({ kje }) => kje);
+}
+
+test("svetlo besedilo (text-white, text-slate-100..400) samo s temno podlago v istem razredu - svetla tema", () => {
+  const viri = Object.fromEntries(datoteke(koren).map((p) => [path.relative(koren, p), readFileSync(p, "utf8")]));
+  assert.deepEqual(svetloBrezPodlage(viri), []);
+});
+
+test("belo besedilo nikoli na srednjih barvah (emerald/teal/amber ... do 600, --aurora)", () => {
+  const viri = Object.fromEntries(datoteke(koren).map((p) => [path.relative(koren, p), readFileSync(p, "utf8")]));
+  assert.deepEqual(beloNaSrednjiBarvi(viri), []);
+});
+
+test("preverbi ujameta stari napaki Pogovora in Klicev; temne podlage spusti", () => {
+  assert.deepEqual(svetloBrezPodlage({ "pogovor.tsx": '<h2 className="text-2xl font-semibold text-white">' }), ["pogovor.tsx:1"]);
+  assert.deepEqual(svetloBrezPodlage({ "x.tsx": 'className="bg-[var(--color-surface)]/95 text-slate-100"' }), ["x.tsx:1"]);
+  assert.deepEqual(beloNaSrednjiBarvi({ "k.tsx": '"bg-emerald-600 text-white shadow-xs"\n"bg-[var(--aurora-1)] text-white"' }), ["k.tsx:1", "k.tsx:2"]);
+  assert.deepEqual(beloNaSrednjiBarvi({ "k.tsx": '"bg-emerald-700 text-white hover:bg-emerald-800" "bg-[var(--color-ink-fill)] text-white"' }), []);
+  assert.deepEqual(svetloBrezPodlage({ "k.tsx": '"bg-[var(--color-ink-fill)] text-white" "hover:text-white"' }), []);
+});

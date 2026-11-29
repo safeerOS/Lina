@@ -9,6 +9,7 @@ import {
 } from "@/lib/lina/functions.ts";
 import type { SeznanjenRacunalnik, StanjeMreze } from "@/lib/lina/racunalniki-mreza.server.ts";
 import { Ikona } from "./domov.tsx";
+import { t2 } from "./besedila.ts";
 
 const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
 
@@ -139,7 +140,7 @@ export function MojiRacunalnikiKartica() {
           disabled={zaposlen}
           className="text-xs text-[var(--color-moss)] hover:underline"
         >
-          {zaposlen ? "..." : "↻ Osveži"}
+          {zaposlen ? "..." : t2("splOsvezi")}
         </button>
       </div>
 
@@ -243,7 +244,7 @@ export function MojiRacunalnikiKartica() {
           onClick={() => setPokaziDodaj(!pokaziDodaj)}
           className="lina-gumb-majhen"
         >
-          {pokaziDodaj ? "Zapri" : `+ ${t("mrDodajNaslov")}`}
+          {pokaziDodaj ? t2("splZapri") : `+ ${t("mrDodajNaslov")}`}
         </button>
       </div>
 
@@ -258,7 +259,7 @@ export function MojiRacunalnikiKartica() {
               value={novoIme}
               onChange={(e) => setNovoIme(e.target.value)}
               className={POLJE}
-              placeholder="npr. Domači strežnik"
+              placeholder={t2("mrImeNamig")}
             />
           </label>
 
@@ -323,7 +324,7 @@ export function MojiRacunalnikiKartica() {
               onClick={() => setPokaziDodaj(false)}
               className="lina-gumb-majhen"
             >
-              Prekliči
+              {t2("splPreklici")}
             </button>
             <button
               type="submit"

@@ -4,6 +4,7 @@ import { stanjeOrkestratorjaFn, ukazOrkestratorjaFn } from "@/lib/lina/functions
 import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
 import { datumInUra } from "@/lib/lina/ui-videz.ts";
 import { Ikona } from "./domov.tsx";
+import { t2 } from "./besedila.ts";
 
 const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
 const KONCNE = ["koncano", "ustavljeno", "napaka"];
@@ -135,7 +136,7 @@ export function OrkestratorKartica() {
                   type="text"
                   value={zkNavodilo}
                   onChange={(e) => setZkNavodilo(e.target.value)}
-                  placeholder="Preglej kodo, predlagaj izboljšave in popravi napake"
+                  placeholder={t2("orkNamigCilja")}
                   className={POLJE}
                 />
               </label>
