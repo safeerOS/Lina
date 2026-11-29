@@ -685,7 +685,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
           const i = await kernelPreberiDatoteko(String(a.pot), 200_000, u().vrata, dir, potrjeno, await dovoljene());
           const v = i.vsebina ?? "";
           odrezano = i.uspeh && v.length > 6000;
-          return { ok: i.uspeh, besedilo: i.uspeh ? `${v.slice(0, 6000)}${odrezano ? `\n[odrezano: prikazanih 6000 od ${v.length} znakov; cele datoteke iz tega ne zapisuj]` : ""}` : `Branje ni uspelo: ${i.napaka ?? "napaka"}` };
+          return { ok: i.uspeh, besedilo: i.uspeh ? `${v.slice(0, 6000)}${odrezano ? `\n[odrezano: prikazanih 6000 od ${v.length}${v.length >= 200_000 ? "+" : ""} znakov; cele datoteke iz tega ne zapisuj]` : ""}` : `Branje ni uspelo: ${i.napaka ?? "napaka"}` };
         });
         return "ok" in r && r.ok && odrezano ? { ...r, odrezano: await realpath(String(a.pot)).catch(() => path.normalize(String(a.pot))) } : r;
       },

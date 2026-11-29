@@ -470,6 +470,10 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           const ss = await f.stat();
           if (!ss.isFile()) return napaka("Na poti ni navadna datoteka; dodajanje ni dovoljeno.");
           const prej = ss.size;
+          // binarna datoteka (NUL v prvih 8 KB): dodajanje besedila bi jo pokvarilo
+          const glava = Buffer.alloc(Math.min(prej, 8192));
+          if (glava.length) await f.read(glava, 0, glava.length, 0);
+          if (glava.includes(0)) return napaka("Binarna datoteka (ni besedilo); dodajanje ni dovoljeno.");
           // prebere samo zadnji bajt: brez locila bi se zadnja vrstica zlepila z novo
           if (prej > 0 && !besedilo.startsWith("\n")) {
             const z = Buffer.alloc(1);

@@ -3,7 +3,7 @@
  * napako mogoce povrniti z enim klikom »Povrni prejsnjo razlicico«. Kopije so v mapi podatkov Line (kopije-prepisov/, 0600), seznam v
  * kopije-prepisov.json (shramba varoval v zaveza.ts: zapis vanjo je zavrnjen). Ena datoteka do NAJVEC_DATOTEKE; vecje se ne kopira -
  * orodje takrat prepisa ne izvede (brez kopije ni prepisa). Meje: kopije, mlajse od 24 h, ostanejo do NAJVEC_MLADIH / NAJVEC_SKUPAJ_MLADIH
- * (napadalec z mnogo prepisi ne izrine izvirnika zrtve), starejse do NAJVEC_KOPIJ / NAJVEC_SKUPAJ. Enaka vsebina iste poti se ne kopira
+ * (prepisovanje ene poti ne izrine kopij drugih; globalni meji ostaneta - disk), starejse do NAJVEC_KOPIJ / NAJVEC_SKUPAJ. Enaka vsebina iste poti se ne kopira
  * znova. Povrnitev preveri zgostitev kopije (podtaknjena kopija = zavrnitev), ne pise v datoteko varoval in pred povrnitvijo shrani
  * trenutno razlicico. Komentarji brez sumnikov.
  */
@@ -11,6 +11,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { lstat, mkdir, open, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { IMENA_SHRAMB, jeDatotekaVaroval } from "./zaveza.ts";
+import { jeWindows } from "./platforma.server.ts";
 
 export const NAJVEC_KOPIJ = 30;
 export const NAJVEC_DATOTEKE = 10 * 1024 * 1024;
@@ -82,8 +83,18 @@ const potKopije = (root: string, id: string) => path.join(root, MAPA, `${id}.kop
  * PRED »..«, Node pa leksikalno: /proc/self/root/../x bi tu pomenil drugo datoteko kot pri zapisu).
  */
 export async function kanonicnaPot(p: string): Promise<string | null> {
-  if (typeof p !== "string" || !path.isAbsolute(p) || p.split(/[\\/]+/).includes("..")) return null;
-  const brez = p.replace(/(?:[\\/]+\.?)+$/, "") || path.parse(p).root;
+  const win = jeWindows();
+  if (typeof p !== "string" || !path.isAbsolute(p) || p.split(win ? /[\\/]+/ : /\/+/).includes("..")) return null;
+  // linearno (slepi pregled 92, 3. krog: regularni izraz z gnezdenim kvantifikatorjem je ob 40 posevnicah visel ure); »\« je locilo samo na Windows
+  const loc = (c: string | undefined) => c === "/" || (win && c === "\\");
+  const koren = path.parse(p).root.length;
+  let konec = p.length;
+  for (;;) {
+    if (konec > koren && loc(p[konec - 1])) konec--;
+    else if (konec - 1 > koren && p[konec - 1] === "." && loc(p[konec - 2])) konec -= 2;
+    else break;
+  }
+  const brez = p.slice(0, konec) || path.parse(p).root;
   const mapa = await realpath(path.dirname(brez)).catch(() => null);
   return mapa ? path.join(mapa, path.basename(brez)) : path.normalize(brez);
 }
@@ -111,8 +122,19 @@ async function kopiraj(root: string, pot0: string, vir: string, zdaj: number): P
   }
   if (!st.isFile()) return { ok: false, napaka: "Na poti ni navadna datoteka; kopije pred prepisom ni mogoce narediti." };
   if (st.size > NAJVEC_DATOTEKE) return { ok: false, napaka: `Datoteka je prevelika za kopijo pred prepisom (${st.size} B, najvec ${NAJVEC_DATOTEKE} B); prepis ni izveden.` };
+  let nova: string | null = null;
   try {
-    const buf = await readFile(pot);
+    // branje prek rocaja brez sledenja povezavi (zamenjava poti po lstat ne podtakne druge datoteke), velikost iz istega rocaja
+    const { constants } = await import("node:fs");
+    const r = await open(pot, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    let buf: Buffer;
+    try {
+      const fs2 = await r.stat();
+      if (!fs2.isFile() || fs2.size > NAJVEC_DATOTEKE) return { ok: false, napaka: "Datoteka se je med kopiranjem spremenila; prepis ni izveden." };
+      buf = await r.readFile();
+    } finally {
+      await r.close();
+    }
     const zg = sha(buf);
     const prej = await beri(root);
     const zadnja = prej.find((x) => x.pot === pot);
@@ -121,6 +143,7 @@ async function kopiraj(root: string, pot0: string, vir: string, zdaj: number): P
     await mkdir(path.join(root, MAPA), { recursive: true, mode: 0o700 });
     const id = `${zdaj}-${randomBytes(4).toString("hex")}`;
     await writeFile(potKopije(root, id), buf, { mode: 0o600, flag: "wx" });
+    nova = id;
     const e: KopijaPrepisa = { id, pot, cas: new Date(zdaj).toISOString(), velikost: buf.length, sha256: zg, vir: vir.slice(0, 40), nacin: st.mode & 0o777 };
     const vse = [e, ...prej.filter((x) => x.id !== id)];
     // locena proracuna: mlade kopije (24 h) ne izrinejo starejsih in obratno; mlade ene poti najvec NAJVEC_MLADIH_POTI, najstarejsa
@@ -147,9 +170,12 @@ async function kopiraj(root: string, pot0: string, vir: string, zdaj: number): P
       }
     }
     await zapisi(root, ostanejo);
+    nova = null;
     for (const x of vse) if (!ostanejo.includes(x)) await unlink(potKopije(root, x.id)).catch(() => undefined);
     return { ok: true, id };
   } catch (e) {
+    // kopija brez vnosa v seznamu ne ostane (ne steje v meje, disk)
+    if (nova) await unlink(potKopije(root, nova)).catch(() => undefined);
     return { ok: false, napaka: `Kopija pred prepisom ni uspela (${e instanceof Error ? e.message.slice(0, 120) : "napaka"}); prepis ni izveden.` };
   }
 }
@@ -164,7 +190,8 @@ export function kopijaPredPrepisom(root: string, pot: string, vir: string, zdaj 
 
 /** Seznam kopij za lastnika (najnovejsa prva); odtis = zacetek zgostitve (locevanje razlicic iste datoteke). */
 export async function seznamKopij(root: string): Promise<JavnaKopija[]> {
-  return (await beri(root).catch(() => [])).map(({ sha256, nacin: _n, ...x }) => ({ ...x, odtis: sha256.slice(0, 12) }));
+  // pokvarjen seznam = napaka za lastnika (ne »ni kopij«)
+  return (await beri(root)).map(({ sha256, nacin: _n, ...x }) => ({ ...x, odtis: sha256.slice(0, 12) }));
 }
 
 /**

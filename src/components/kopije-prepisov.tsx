@@ -10,7 +10,7 @@ import { kopijePrepisovFn, povrniKopijoPrepisaFn } from "@/lib/lina/functions.ts
 const BESEDILA = {
   sl: {
     naslov: "Prejšnje različice datotek",
-    razlaga: "Preden Lina ali njen agent prepiše obstoječo datoteko, shrani njeno prejšnjo različico (zadnji dan do 10 na datoteko, starejše zadnjih 30). Napačen prepis vrnete z enim klikom.",
+    razlaga: "Preden Lina z orodji zapisi_datoteko, uredi_kodo ali kernel_zapisi prepiše obstoječo datoteko, shrani njeno prejšnjo različico (zadnji dan do 10 na datoteko, starejše zadnjih 30). Napačen prepis vrnete z enim klikom.",
     prazno: "Ni shranjenih različic.",
     povrni: "Povrni prejšnjo različico",
     povrnjeno: "Povrnjeno",
@@ -20,7 +20,7 @@ const BESEDILA = {
   },
   en: {
     naslov: "Previous file versions",
-    razlaga: "Before Lina or her agent overwrites an existing file, she saves its previous version (up to 10 per file from the last day, older ones the last 30). Undo a wrong overwrite with one click.",
+    razlaga: "Before Lina overwrites an existing file with zapisi_datoteko, uredi_kodo or kernel_zapisi, she saves its previous version (up to 10 per file from the last day, older ones the last 30). Undo a wrong overwrite with one click.",
     prazno: "No saved versions.",
     povrni: "Restore previous version",
     povrnjeno: "Restored",

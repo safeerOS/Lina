@@ -848,7 +848,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   const moznostiVrat = (s: StanjeNaloge, orodje: OrodjeOrkestratorja, a: Record<string, unknown>) =>
     // samo bralno orodje (iskanje, branje strani) nima ucinka, za katerega bi veljali vzorci ukazov: samo »Ustavi vse«
     // NALOGA-92: zapis cele datoteke gre skozi vrata prepisa tudi pri orodju, ki zavezo preveri samo (kernel_zapisi)
-    ({ pisePoti: orodje.samoBere ? [] : potiIzArgumentov(a), bere: orodje.samoBere === true, samoUstavitev: orodje.zavezaVOrodju === true || orodje.samoBere === true, prepis: orodje.prepisCele?.(a) ?? null, odrezanaBranja: s.odrezanaBranja ?? [], izhodiscaPrepisov: s.izhodiscaPrepisov ?? {}, izhodiscaPolna: Object.keys(s.izhodiscaPrepisov ?? {}).length >= NAJVEC_ODREZANIH });
+    ({ pisePoti: orodje.samoBere ? [] : potiIzArgumentov(a), bere: orodje.samoBere === true, samoUstavitev: orodje.zavezaVOrodju === true || orodje.samoBere === true, prepis: orodje.prepisCele?.(a) ?? null, odrezanaBranja: s.odrezanaBranja ?? [], izhodiscaPrepisov: s.izhodiscaPrepisov ?? {}, izhodiscaPolna: Object.keys(s.izhodiscaPrepisov ?? {}).length >= NAJVEC_ODREZANIH || (s.odrezanaBranja?.length ?? 0) >= NAJVEC_ODREZANIH });
   /** NALOGA-92: prvo stanje datoteke pred prepisom v tej nalogi ostane izhodisce (zapise se z nalogo). */
   const zapomniIzhodisce = (s: StanjeNaloge, v: { prepisStanje?: { pot: string; velikost: number; vrstic: number; sha256: string } } | null) => {
     const p = v?.prepisStanje;
@@ -1158,10 +1158,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         s.cakanje = { klicId: k.id, vprasanjeId: null };
         k.zacet = true;
         // NALOGA-92: razlog zaveze (npr. »datoteka ima 3.412 vrstic, nova vsebina 9«) je prvi v vprasanju, ki ga lastnik vidi
-        if (zavezaVprasa) {
-          s.cakanje.opozorilo = vrata!.besedilo;
-          opozorilaVprasanj.set(kljucPotrditve(s, k), vrata!.besedilo);
-        }
+        // prazno = obicajno vprasanje brez stevilk; ce vrata ob izvedbi vprasajo, potrditev zanj ne velja (slepi pregled 92, 3. krog)
+        if (zavezaVprasa) s.cakanje.opozorilo = vrata!.besedilo;
+        opozorilaVprasanj.set(kljucPotrditve(s, k), zavezaVprasa ? vrata!.besedilo : "");
         s.cakanje.vprasanjeId = zastavi(s, k.ime, vnosVprasanja(k.argumenti, s.cakanje.opozorilo));
         dogodek(s, "caka-potrditev", `Caka potrditev: ${k.ime}`, { orodje: k.ime, klicId: k.id });
         await zapisi(s);
@@ -1648,7 +1647,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           if ((s.faza === "caka-potrditev" || s.faza === "caka-lastnika") && s.cakanje) {
             const k = s.odprti.find((x) => x.id === s.cakanje!.klicId);
             // NALOGA-92: po zagonu lastnik vidi iste stevilke; potrditev velja samo zanje (primerjava ob izvedbi)
-            if (k && s.faza === "caka-potrditev" && s.cakanje.opozorilo) opozorilaVprasanj.set(kljucPotrditve(s, k), s.cakanje.opozorilo);
+            if (k && s.faza === "caka-potrditev") opozorilaVprasanj.set(kljucPotrditve(s, k), s.cakanje.opozorilo ?? "");
             if (k) s.cakanje.vprasanjeId = zastavi(s, s.faza === "caka-lastnika" ? "vprasaj_lastnika" : k.ime, s.faza === "caka-lastnika" ? { vprasanje: s.cakanje.vprasanje ?? "" } : vnosVprasanja(k.argumenti, s.cakanje.opozorilo));
           }
           await zapisi(s);
