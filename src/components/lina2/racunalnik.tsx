@@ -238,7 +238,7 @@ export function RacunalnikPanel() {
       <OrkestratorKartica />
       <VprasanjaAgentaKartica />
       <div className="lina-kartica min-w-0">
-        <h3><Ikona ime="racunalnik" /> {t("rcNaslov")}</h3>
+        <h3><Ikona ime="racunalnik" /> {t("rcSeznamNaslov")}</h3>
         {!stanje || stanje.naloge.length === 0 ? (
           <p className="mt-4 text-sm text-[var(--color-moss)]">{t("rcPrazno")}</p>
         ) : (
