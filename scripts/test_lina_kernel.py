@@ -322,6 +322,36 @@ class KernelStreznik(unittest.TestCase):
         self.assertEqual(s, 403, o)
         self.assertTrue(o.get("potrebna_potrditev"), o)
 
+    def test_n82_bralni_git_status_ne_zazene_kavlja(self) -> None:
+        repo, okolje = self._repo_z_napadom()
+        (repo / ".gitattributes").write_text("")
+        (repo / ".git" / "info" / "attributes").write_text("")
+        znak, kontrola = self.baza / "znak-kavelj", self.baza / "kontrola-kavelj"
+        kavelj = repo / ".git" / "hooks" / "post-index-change"
+        for z in (kontrola, znak):
+            kavelj.write_text(f"#!/bin/sh\ntouch {z}\n")
+            kavelj.chmod(0o755)
+            time.sleep(1.1)
+            (repo / "f.txt").write_text("a\n")  # isti obseg, nov mtime: status osvezi indeks
+            if z is kontrola:
+                subprocess.run(["git", "status", "--short"], cwd=repo, env=okolje, capture_output=True, timeout=20)
+            else:
+                s, o = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "status", "--short"], "mapa": str(repo)})
+                self.assertEqual(s, 200, o)
+        self.assertTrue(kontrola.exists(), "kontrola: navaden git status ni zagnal kavlja post-index-change")
+        self.assertFalse(znak.exists(), "bralni git status je zagnal kavelj repozitorija")
+
+    def test_n82_podmodul_in_pokvarjena_konfiguracija_samo_s_potrditvijo(self) -> None:
+        repo, okolje = self._repo_z_napadom()
+        (repo / ".gitmodules").write_text('[submodule "s"]\n\tpath = s\n\turl = ./s\n')
+        s1, o1 = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "status", "--short"], "mapa": str(repo)})
+        (repo / ".gitmodules").unlink()
+        with open(repo / ".git" / "config", "a") as f:
+            f.write("[neveljavno\n")
+        s2, o2 = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "log", "-1", "--oneline"], "mapa": str(repo)})
+        self.assertEqual((s1, s2), (403, 403), (o1, o2))
+        self.assertTrue(o1.get("potrebna_potrditev") and o2.get("potrebna_potrditev"), (o1, o2))
+
     def test_n82_bralni_git_log_ne_zazene_gpg_programa(self) -> None:
         repo, okolje = self._repo_z_napadom()
         znak = self.baza / "znak-gpg"
