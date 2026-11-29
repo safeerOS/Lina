@@ -118,6 +118,8 @@
     <string name="pair_ready">El audio de las llamadas está listo. Puede cerrar Ajustes.</string>
     <string name="pair_ready_held">Vinculado. El audio de las llamadas se mantiene solo mientras la depuración inalámbrica siga activada. Déjela activada.</string>
     <string name="pair_rejected">No se ha aceptado la vinculación. Inténtelo de nuevo.</string>
+    <string name="pair_accepted_refused">La vinculación se ha completado (Lina aparece en Dispositivos vinculados), pero Android aún no acepta la conexión. Cierre Lina (Ajustes › Aplicaciones › Lina › Forzar detención), ábrala de nuevo y toque Iniciar en Audio de llamadas.</string>
+    <string name="pair_restart_required">La clave de Lina se sustituyó mientras la aplicación estaba en marcha. Cierre Lina (Ajustes › Aplicaciones › Lina › Forzar detención), ábrala de nuevo y vincúlela otra vez.</string>
     <string name="pair_need_wifi">Vinculado. Conéctese a una red Wi-Fi para iniciar el audio de las llamadas.</string>
     <string name="pair_failed">Vinculado, pero el inicio ha fallado: %1$s</string>
     <string name="pair_error">Error de vinculación. Compruebe el código e inténtelo de nuevo.</string>

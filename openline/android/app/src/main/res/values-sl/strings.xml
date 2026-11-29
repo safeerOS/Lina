@@ -117,6 +117,8 @@
     <string name="pair_ready">Zvok klica je pripravljen. Nastavitve lahko zaprete.</string>
     <string name="pair_ready_held">Seznanjeno. Zvok klica ostane le, dokler je vklopljeno brezžično odpravljanje napak. Pustite ga vklopljenega.</string>
     <string name="pair_rejected">Seznanjanje ni bilo sprejeto. Poskusite znova.</string>
+    <string name="pair_accepted_refused">Seznanitev je uspela (Lina je med Seznanjenimi napravami), Android pa povezave še ne sprejme. Zaprite Lino (Nastavitve › Aplikacije › Lina › Vsiljena ustavitev), jo znova odprite in v koraku Zvok klica tapnite Zaženi.</string>
+    <string name="pair_restart_required">Ključ Line je bil zamenjan, medtem ko je aplikacija tekla. Zaprite Lino (Nastavitve › Aplikacije › Lina › Vsiljena ustavitev), jo znova odprite in jo seznanite še enkrat.</string>
     <string name="pair_need_wifi">Seznanjeno. Za zagon zvoka se povežite na Wi-Fi.</string>
     <string name="pair_failed">Seznanjeno, a zagon ni uspel: %1$s</string>
     <string name="pair_error">Seznanjanje ni uspelo. Preverite kodo in poskusite znova.</string>

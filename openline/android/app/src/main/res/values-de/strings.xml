@@ -118,6 +118,8 @@
     <string name="pair_ready">Anruf-Audio ist bereit. Sie können die Einstellungen schließen.</string>
     <string name="pair_ready_held">Gekoppelt. Das Anruf-Audio bleibt nur aktiv, solange das kabellose Debugging eingeschaltet bleibt. Lassen Sie es eingeschaltet.</string>
     <string name="pair_rejected">Die Kopplung wurde nicht akzeptiert. Versuchen Sie es erneut.</string>
+    <string name="pair_accepted_refused">Die Kopplung war erfolgreich (Lina steht unter Gekoppelte Geräte), Android nimmt die Verbindung aber noch nicht an. Schließen Sie Lina (Einstellungen › Apps › Lina › Beenden erzwingen), öffnen Sie sie erneut und tippen Sie bei Anruf-Audio auf Starten.</string>
+    <string name="pair_restart_required">Linas Schlüssel wurde ersetzt, während die App lief. Schließen Sie Lina (Einstellungen › Apps › Lina › Beenden erzwingen), öffnen Sie sie erneut und koppeln Sie noch einmal.</string>
     <string name="pair_need_wifi">Gekoppelt. Verbinden Sie sich mit einem WLAN, um das Anruf-Audio zu starten.</string>
     <string name="pair_failed">Gekoppelt, aber der Start ist fehlgeschlagen: %1$s</string>
     <string name="pair_error">Kopplung fehlgeschlagen. Prüfen Sie den Code und versuchen Sie es erneut.</string>

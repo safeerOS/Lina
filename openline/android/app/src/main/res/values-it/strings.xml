@@ -118,6 +118,8 @@
     <string name="pair_ready">L’audio delle chiamate è pronto. Puoi chiudere Impostazioni.</string>
     <string name="pair_ready_held">Accoppiato. L’audio delle chiamate resta attivo solo finché il debug wireless resta attivo. Lascialo attivo.</string>
     <string name="pair_rejected">L’accoppiamento non è stato accettato. Riprova.</string>
+    <string name="pair_accepted_refused">L’accoppiamento è riuscito (Lina è tra i Dispositivi accoppiati), ma Android non accetta ancora la connessione. Chiudi Lina (Impostazioni › App › Lina › Arresto forzato), riaprila e tocca Avvia in Audio chiamate.</string>
+    <string name="pair_restart_required">La chiave di Lina è stata sostituita mentre l’app era in esecuzione. Chiudi Lina (Impostazioni › App › Lina › Arresto forzato), riaprila e accoppiala di nuovo.</string>
     <string name="pair_need_wifi">Accoppiato. Connettiti a una rete Wi-Fi per avviare l’audio delle chiamate.</string>
     <string name="pair_failed">Accoppiato, ma l’avvio non è riuscito: %1$s</string>
     <string name="pair_error">Accoppiamento non riuscito. Controlla il codice e riprova.</string>

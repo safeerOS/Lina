@@ -118,6 +118,8 @@
     <string name="pair_ready">L’audio des appels est prêt. Vous pouvez fermer Paramètres.</string>
     <string name="pair_ready_held">Associé. L’audio des appels ne reste actif que tant que le débogage sans fil reste activé. Laissez-le activé.</string>
     <string name="pair_rejected">L’association n’a pas été acceptée. Réessayez.</string>
+    <string name="pair_accepted_refused">L’association a réussi (Lina figure dans Appareils associés), mais Android n’accepte pas encore la connexion. Fermez Lina (Paramètres › Applications › Lina › Forcer l’arrêt), rouvrez-la et touchez Démarrer dans Audio des appels.</string>
+    <string name="pair_restart_required">La clé de Lina a été remplacée pendant que l’application tournait. Fermez Lina (Paramètres › Applications › Lina › Forcer l’arrêt), rouvrez-la et associez-la à nouveau.</string>
     <string name="pair_need_wifi">Associé. Connectez-vous à un réseau Wi-Fi pour démarrer l’audio des appels.</string>
     <string name="pair_failed">Associé, mais le démarrage a échoué : %1$s</string>
     <string name="pair_error">Échec de l’association. Vérifiez le code et réessayez.</string>

@@ -118,6 +118,8 @@
     <string name="pair_ready">Call audio ready. You can close Settings.</string>
     <string name="pair_ready_held">Paired. Call audio stays up only while Wireless debugging stays on. Leave it on.</string>
     <string name="pair_rejected">Pairing was not accepted. Try again.</string>
+    <string name="pair_accepted_refused">Pairing succeeded (Lina is listed under Paired devices), but Android does not accept the connection yet. Close Lina (Settings › Apps › Lina › Force stop), open it again and tap Start in Call audio.</string>
+    <string name="pair_restart_required">Lina’s key was replaced while the app was running. Close Lina (Settings › Apps › Lina › Force stop), open it again and pair once more.</string>
     <string name="pair_need_wifi">Paired. Connect to a Wi-Fi network to start call audio.</string>
     <string name="pair_failed">Paired, but start failed: %1$s</string>
     <string name="pair_error">Pairing failed. Check the code and try again.</string>
