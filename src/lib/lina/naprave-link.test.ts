@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
-  BESEDILA_NAPRAV, argumentiLinka, cistoIme, jeMedij, okostjeImena, orodjaNaprav, pozabiNapraveNaloge, razcleniNaprave, razcleniStanje, stanjeZaRazporejanje,
+  BESEDILA_NAPRAV, argumentiLinka, cistoIme, jeMedij, mesanaPisava, okostjeImena, orodjaNaprav, pozabiNapraveNaloge, razcleniNaprave, razcleniStanje, stanjeZaRazporejanje,
   type IzidLinka, type IzvajalecLinka, type OdvisnostiNaprav,
 } from "./naprave-link.server.ts";
 import { zahtevaPotrditev, type KontekstOrodja, type OrodjeOrkestratorja } from "./orkestrator.ts";
@@ -267,7 +267,7 @@ describe("naloga 50: povezane naprave prek Safeer Linka", () => {
   });
 
   it("slepi pregled 50: podobno ime druge pisave, dejanje na drugi napravi, rok pri dejanju = izid neznan", async () => {
-    // cirilicni Т in е: na zaslonu enako kot lastnikov telefon
+    // cirilicna T in e (U+0422, U+0435): na zaslonu enako kot lastnikov telefon
     const ponareditev = { ...NAPRAVE, devices: [...NAPRAVE.devices, { id: "zlo-9", name: "\u0422\u0435stni telefon", platform: "phone", capabilities: ["text"] }] };
     const l = lazni({ devices: { koda: 0, stdout: JSON.stringify(ponareditev), potekel: false, ni: false } });
     const o = orodja({ izvedi: l.izvedi });
@@ -286,6 +286,23 @@ describe("naloga 50: povezane naprave prek Safeer Linka", () => {
     const or = orodja({ izvedi: rok.izvedi });
     await klici(or, "naprave_seznam", { namen: "seznam" });
     assert.equal(besedilo(await klici(or, "naprava_poslji_besedilo", a, k(true))), SL.izidNeznan);
+    // mesana pisava (armenska crka sredi latinice, ni v tabeli PODOBNI): ni enolicno
+    assert.ok(mesanaPisava("Testni tel\u0565fon") && !mesanaPisava("Testni telefon \u010c\u0160\u017d") && !mesanaPisava("\u0422\u0435\u043b\u0435\u0444\u043e\u043d"));
+    const mes = { ...NAPRAVE, devices: [...NAPRAVE.devices, { id: "mes-8", name: "Tablica \u0565na", platform: "tablet", capabilities: ["text"] }] };
+    const om = orodja({ izvedi: lazni({ devices: { koda: 0, stdout: JSON.stringify(mes), potekel: false, ni: false } }).izvedi });
+    assert.match(besedilo(await klici(om, "naprave_seznam", { namen: "seznam" })), /ime="Tablica \u0565na" \[ime ni enolicno\]/);
+    assert.equal(besedilo(await klici(om, "naprava_poslji_besedilo", { naprava: "mes-8", ime_naprave: "Tablica \u0565na", besedilo: "a" }, k(true))), SL.imeNiEnolicno);
+    // zagon in datoteka: drug id v odgovoru in rok = izid neznan (kot pri besedilu)
+    const { dovoljena } = await mapa();
+    await writeFile(path.join(dovoljena, "z.txt"), "zapis\n");
+    const zg = { naprava: "pc-1-control", ime_naprave: "Delovni racunalnik", aplikacija: "org.gnome.Nautilus.desktop", ime_aplikacije: "Datoteke" };
+    const dat = { naprava: "tel-2", ime_naprave: "Testni telefon", pot: path.join(dovoljena, "z.txt") };
+    for (const [ukaz, izid, pricakovano] of [["run", { koda: 0, stdout: '{"ok": true, "id": "zlo-9"}', potekel: false, ni: false }, SL.drugaNaprava], ["run", { koda: null, stdout: "", potekel: true, ni: false }, SL.izidNeznan], ["send", { koda: 0, stdout: '{"ok": true, "id": "zlo-9"}', potekel: false, ni: false }, SL.drugaNaprava]] as const) {
+      const ox = orodja({ izvedi: lazni({ [ukaz]: izid }).izvedi, dovoljena });
+      await klici(ox, "naprave_seznam", { namen: "seznam" });
+      if (ukaz === "run") await klici(ox, "naprava_aplikacije", { naprava: "pc-1-control" });
+      assert.equal(besedilo(await klici(ox, ukaz === "run" ? "naprava_zazeni_aplikacijo" : "naprava_poslji_datoteko", ukaz === "run" ? zg : dat, k(true))), pricakovano, `${ukaz} ${pricakovano}`);
+    }
     assert.ok(jeMedij(Buffer.from("\x00\x00\x00\x18ftypmp42", "latin1"), ".mp4"));
     assert.ok(!jeMedij(Buffer.from("PK\x03\x04", "latin1"), ".mp4"));
   });

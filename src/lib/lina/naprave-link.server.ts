@@ -142,6 +142,8 @@ export function okostjeImena(ime: string): string {
   return ime.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/./gu, (c) => PODOBNI[c] ?? c).replace(/rn/g, "m").replace(/[^\p{L}\p{N}]/gu, "");
 }
 const podobno = (a: string, b: string) => okostjeImena(a) === okostjeImena(b);
+/** Latinica skupaj s crkami druge pisave v istem imenu (ponaredek, ki ga tabela PODOBNI ne zajame): ni enolicno. */
+export const mesanaPisava = (ime: string) => /\p{Script=Latin}/u.test(ime) && /(?!\p{Script=Latin})\p{L}/u.test(ime);
 
 export type NapravaLinka = { id: string; ime: string; platforma: string; vrsta: string; zmoznosti: string[]; ta: boolean };
 
@@ -300,7 +302,7 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
     const n = izSeznama(k, b, a);
     if (typeof n === "string") return n;
     if (typeof a.ime_naprave !== "string" || !enako(cistoIme(a.ime_naprave), n.ime)) return b.imeNeUstreza;
-    if ([...stanjeNaloge(k.nalogaId).naprave.values()].filter((x) => podobno(x.ime, n.ime)).length !== 1) return b.imeNiEnolicno;
+    if (mesanaPisava(n.ime) || [...stanjeNaloge(k.nalogaId).naprave.values()].filter((x) => podobno(x.ime, n.ime)).length !== 1) return b.imeNiEnolicno;
     // svez seznam tik pred dejanjem: odsotno napravo bi safeerctl (send) predal Controlu, ki bi cakal nanjo
     const sez = await klic(b, argumentiLinka({ ukaz: "devices" }));
     if (!sez.ok) return sez.napaka;
@@ -348,7 +350,7 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
         st.aplikacije = new Map();
         if (!naprave.length) return { ok: true, rezultat: "V Safeer Linku ni naprav." };
         const vrstice = naprave.map((n) => {
-          const dvojnik = naprave.filter((x) => podobno(x.ime, n.ime)).length > 1 ? " [ime ni enolicno]" : "";
+          const dvojnik = mesanaPisava(n.ime) || naprave.filter((x) => podobno(x.ime, n.ime)).length > 1 ? " [ime ni enolicno]" : "";
           return `- id=${n.id} ime="${n.ime}"${dvojnik} vrsta=${n.platforma || n.vrsta || "?"}${n.ta ? " (ta racunalnik)" : ""} zmoznosti: ${n.zmoznosti.join(", ") || "-"}`;
         });
         return { ok: true, rezultat: `Naprave v Safeer Linku (${naprave.length}):\n${vrstice.join("\n")}` };
@@ -394,7 +396,7 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
         const id = typeof a.aplikacija === "string" ? a.aplikacija : "";
         if (!apl?.has(id)) return napaka(b.najprejAplikacije);
         if (typeof a.ime_aplikacije !== "string" || !enako(cistoIme(a.ime_aplikacije), apl.get(id)!)) return napaka(b.imeAplikacije);
-        if ([...apl.values()].filter((x) => podobno(x, apl.get(id)!)).length !== 1) return napaka(b.imeAplikacijeNiEnolicno);
+        if (mesanaPisava(apl.get(id)!) || [...apl.values()].filter((x) => podobno(x, apl.get(id)!)).length !== 1) return napaka(b.imeAplikacijeNiEnolicno);
         const r = await klic(b, argumentiLinka({ ukaz: "run", naprava: n.id, aplikacija: id }), 60_000);
         if (!r.ok) return napaka(r.potekel ? b.izidNeznan : r.napaka);
         if (r.j.id !== n.id) return napaka(b.drugaNaprava);
