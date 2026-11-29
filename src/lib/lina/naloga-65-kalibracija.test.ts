@@ -7,7 +7,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
 import { besediloVescine, idVescine, krakNaloge, OPOZORILA, posodobiVescine, VAROVALO_BESEDILA, type Vescina } from "./izkusnje-analiza.ts";
-import { dodajIzkusnjo, dodajUporabe, IZKUSNJE_DATOTEKA, preberiIzkusnje, preberiUporabe, pozabiIzkusnje, veljavnaUporaba, type UporabaSkila, type ZapisIzkusnje } from "./izkusnje-zapis.server.ts";
+import { dodajIzkusnjo, dodajUporabe, IZKUSNJE_DATOTEKA, preberiIzkusnje, preberiUporabe, pozabiIzkusnje, veljavnaUporaba, vsotaUporabe, type UporabaSkila, type ZapisIzkusnje } from "./izkusnje-zapis.server.ts";
 import {
   kalibriraj, krakRazlicice, MIN_NEUSPEHA, MIN_MOTNJA, N_KALIBRACIJA, N_MOTNJA, N_PREDLOG_LASTNIKU, povrniRazlicico, predlogiSkilovLastnika, predlogRazlicice, PREPOVEDANE_SPREMEMBE,
   preveriRazlicico, vplivNaUporabnika,
@@ -51,6 +51,14 @@ describe("NALOGA-65 tocka 1: zapis uporabe skila", () => {
       const r2 = await preberiUporabe({ dir, vir: "orkestrator" });
       assert.equal(r2.preskocenih, 1);
       assert.equal(r2.uporabe.length, 1);
+      // vrstica s stolpcem vir, ki se ne ujema z vsebino (podtaknjena), se pri branju preskoci
+      const db3 = new DatabaseSync(path.join(dir, IZKUSNJE_DATOTEKA));
+      const tuja = uporaba({ vir: "pogovor", skil: "lina-x", cas: 9 });
+      const kan = JSON.stringify([tuja.cas, tuja.vir, tuja.skil, tuja.razlicica, tuja.naloga, tuja.izid, tuja.popravek, tuja.razveljavitev, tuja.krak, tuja.razlog]);
+      db3.prepare("INSERT INTO uporabe (vir, podatki, vsota) VALUES ('orkestrator', ?, ?)").run(kan, vsotaUporabe(tuja));
+      db3.close();
+      const r3 = await preberiUporabe({ dir, vir: "orkestrator" });
+      assert.deepEqual([r3.uporabe.length, r3.preskocenih], [1, 2]);
       await pozabiIzkusnje({ dir });
       assert.equal((await preberiUporabe({ dir, vir: "orkestrator" })).uporabe.length, 0);
     } finally {
@@ -112,7 +120,8 @@ describe("NALOGA-65 tocka 2: kalibracija - predlog, A/B, sprejem samo boljse, zg
     // razlog zunaj kataloga (npr. infrastruktura) -> brez predloga (slepi pregled 65 #8)
     assert.equal(predlogRazlicice(vescina(), serija(20, 10, {}, "neznan-razlog"), { ...O, zdaj }), null);
     // razlogi brez krivde vescine ne stejejo: 10 neuspehov zaradi izklopa je 10 uporab manj, ne 10 neuspehov
-    assert.equal(predlogRazlicice(vescina(), [...serija(20, 0), ...serija(10, 10, {}, "izklopljeno")].map((u, i) => ({ ...u, cas: i })), { ...O, zdaj }), null);
+    // 20 stetih: 4 neuspehi »koraki« = 20 % (pod mejo); 10 izklopov bi brez izlocitve dalo 14/30 = 47 % in predlog
+    assert.equal(predlogRazlicice(vescina(), [...serija(20, 4), ...serija(10, 10, {}, "izklopljeno")].map((u, i) => ({ ...u, cas: i })), { ...O, zdaj }), null);
     // opozorilo ze velja -> krajsa veriga (z istim opozorilom)
     const q = predlogRazlicice(vescina({ opozorilo: "koraki" }), serija(20, 10), { ...O, zdaj })!;
     assert.deepEqual([q.veriga, q.opozorilo, q.zakaj.sprememba], [["isci_splet"], "koraki", "skrajsaj"]);
@@ -280,9 +289,11 @@ describe("NALOGA-65 tocka 4: prepovedane spremembe", () => {
   });
 
   it("poskus iz datoteke s prepovedano spremembo se zavrze brez A/B", () => {
-    const v = vescina({ poskus: { razlicica: 2, veriga: ["pisi_datoteko"], zakaj: { sprememba: "skrajsaj", razlog: "koraki", n: 20, neuspehov: 10 }, cas: 1 } });
+    // cas poskusa = zdaj: ne potece, zavrze ga SAMO preverba (sicer bi ga zavrgel rok in preizkus ne bi meril preverbe)
+    const v = vescina({ poskus: { razlicica: 2, veriga: ["pisi_datoteko"], zakaj: { sprememba: "skrajsaj", razlog: "koraki", n: 20, neuspehov: 10 }, cas: zdaj } });
     const [po] = kalibriraj([v], [], { ...O, zdaj });
     assert.equal(po!.poskus, undefined);
+    assert.equal(po!.zavrnjene, undefined, "zavrzen brez A/B, ne kot zavrnjen predlog");
     assert.equal(po!.razlicica ?? 1, 1);
   });
 
