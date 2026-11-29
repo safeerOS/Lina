@@ -9,7 +9,7 @@ import {
   type Kategorija,
 } from "./izhodni-filter.ts";
 import { zapisiDnevnikFiltra } from "./izhodni-filter.server.ts";
-import { BREZPLACNI_SAMO_ASISTENTKA, DEFAULT_BRAIN_MODELS, DEFAULT_VERTEX_LOCATION, IME_PONUDNIKA, jeBrezplacenModel, jeTocnoBrezplacen, type BrainProvider } from "./types.ts";
+import { BREZPLACNI_PODATEK_TRETJIH, BREZPLACNI_SAMO_ASISTENTKA, DEFAULT_BRAIN_MODELS, DEFAULT_VERTEX_LOCATION, IME_PONUDNIKA, jeBrezplacenModel, jeTocnoBrezplacen, type BrainProvider } from "./types.ts";
 import { zabeleziOdgovor } from "./meritve.server.ts";
 import { topliFetch } from "./povezave.server.ts";
 import { naslovKlica, OMNIROUTE_PRIVZETI_NASLOV, smePrekPrehoda, veljavenNaslovOmniroute, veljavenNaslovPrehoda, type PrehodNastavitve } from "./omniroute.ts";
@@ -73,6 +73,8 @@ export type ProviderCall = {
   najvecVhoda?: number;
   /** Stikalo »brezplacni modeli (samo asistentka)« (pogovorBrain). Deny izpade SAMO z vsebinaKlica === false in modelom :free. */
   brezplacniDovoljeni?: boolean;
+  /** Naloga 81: brezplacni model izklopljen zaradi podatka tretjih v oknu (brezBrezplacnih) - sporocilo pove ta razlog, ne stikala. */
+  brezplacniZaradiPodatka?: boolean;
   /** C6: brezplacni model OpenRouter, ki enkrat odgovori, ce placljiv vrne 402 (samo asistentka, samo s stikalom). */
   rezervniBrezplacni?: string;
   /** Brez samodejne zamenjave modela (preizkusni klic, preverba kljuca): napaka »model ni na voljo« se samo vrne. */
@@ -569,7 +571,7 @@ export async function callProvider(input: ProviderCall): Promise<RezultatPonudni
   }
   // Brez stikala brezplacni model ne gre v omrezje, tudi ko vsebinaKlica === false.
   if (jeBrezplacenModel(modelKlica) && input.brezplacniDovoljeni !== true) {
-    return { ok: false, sporocilo: "OpenRouter: vklopite stikalo za brezplačne modele." };
+    return { ok: false, sporocilo: input.brezplacniZaradiPodatka ? BREZPLACNI_PODATEK_TRETJIH : "OpenRouter: vklopite stikalo za brezplačne modele." };
   }
   // Lasten streznik nima prepisa zvoka. Vsebino klica dobi samo na uporabnikovi napravi (NALOGA-77, lastnik 29. 11. 2026,
   // nadomesti omejitev 21. 11.); stikalo »Samo moje naprave« zavrne vsak drug ponudnik (moje-naprave.server.ts).
@@ -773,7 +775,7 @@ export async function preizkusiModel(input: ProviderCall): Promise<RezultatPonud
     return { ok: false, sporocilo: BREZPLACNI_SAMO_ASISTENTKA };
   }
   if (jeBrezplacenModel(modelKlica) && input.brezplacniDovoljeni !== true) {
-    return { ok: false, sporocilo: "OpenRouter: vklopite stikalo za brezplačne modele." };
+    return { ok: false, sporocilo: input.brezplacniZaradiPodatka ? BREZPLACNI_PODATEK_TRETJIH : "OpenRouter: vklopite stikalo za brezplačne modele." };
   }
   const r = await callProviderNeposredno({ ...input, brezZamenjave: true, prehod: undefined });
   // Model, ki pri 8 zetonih porabi vse za razmislek, vrne prazno ovojnico s 200: obstaja in dela (D3 velja za pravi odgovor).
@@ -935,6 +937,8 @@ export type PonudnikZOrodji = {
   naslov?: string;
   /** Stikalo »brezplacni modeli (samo asistentka)« za OpenRouter :free modele. */
   brezplacniDovoljeni?: boolean;
+  /** Naloga 81: glej ProviderCall.brezplacniZaradiPodatka. */
+  brezplacniZaradiPodatka?: boolean;
 };
 
 export type JsonShemaOrodja = {
@@ -1492,7 +1496,7 @@ export async function callProviderZOrodji(
     return { ok: false, sporocilo: BREZPLACNI_SAMO_ASISTENTKA };
   }
   if (jeBrezplacenModel(model) && ponudnik.brezplacniDovoljeni !== true) {
-    return { ok: false, sporocilo: "OpenRouter: vklopite stikalo za brezplačne modele." };
+    return { ok: false, sporocilo: ponudnik.brezplacniZaradiPodatka ? BREZPLACNI_PODATEK_TRETJIH : "OpenRouter: vklopite stikalo za brezplačne modele." };
   }
   const zavrnitev = await zavrnitevZaKlic(ponudnik.provider, ponudnik.naslov, vsebinaKlica);
   if (zavrnitev) return { ok: false, sporocilo: zavrnitev };

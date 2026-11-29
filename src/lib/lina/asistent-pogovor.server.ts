@@ -132,7 +132,7 @@ const REZERVA_CASA = 100;
 // vsako ime oznake (B1) in hkrati normalizirano ime ([[ Agent-Naloga : -> [agent-naloga:, agenti-naloge.test.ts)
 export const brezOznak = (s: string) => s.replace(/\[\[\s*([\p{L}\p{N}_-]+)\s*:/gu, (_m, ime: string) => `[${ime.toLowerCase()}:`);
 /** Naloga 56 (slepi pregled 3): s podatkom tretjih v oknu brez brezplacnega modela OpenRouter (providers.ts: brez zastavice ga zavrne). */
-export const brezBrezplacnih = <T extends { brezplacniDovoljeni?: boolean; rezervniBrezplacni?: string }>(b: T): T => ({ ...b, brezplacniDovoljeni: false, rezervniBrezplacni: undefined });
+export const brezBrezplacnih = <T extends { brezplacniDovoljeni?: boolean; rezervniBrezplacni?: string }>(b: T): T => ({ ...b, brezplacniDovoljeni: false, rezervniBrezplacni: undefined, brezplacniZaradiPodatka: true });
 
 /** Linino sporocilo iz nezaupane vsebine (priponka, novice); novice tudi po glavi, ker sinhronizacija zastavic ne nese (slepi pregled V1). */
 export const jePodatek = (s: SporociloAsistenta) =>
