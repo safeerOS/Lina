@@ -328,6 +328,20 @@ describe("naloga 56: slepi pregled - posta", () => {
     assert.equal(mock.webhooki.length, 0);
   });
 
+  it("svetovalec: lastnikov tok s Send Email (ne Linin) se zazene kot prej - s potrditvijo, brez vhoda", async () => {
+    mock.tokovi.push({
+      id: "wf-lastnik",
+      name: "Moje tedensko poročilo",
+      active: false,
+      updatedAt: "2026-11-29T08:00:00.000Z",
+      nodes: [{ type: "n8n-nodes-base.manualTrigger", name: "Ročni zagon", parameters: {} }, { type: VRSTA_SMTP, name: "Pošlji", parameters: { toEmail: "sef@podjetje.example" } }],
+      connections: {},
+    });
+    const p = await predlagajZagonTokaN8n(dir, "lastnik", "wf-lastnik");
+    assert.equal(p.stanje, "caka");
+    assert.equal(p.vhod, undefined);
+  });
+
   it("(2, 8) tok s Send Email, a brez Linine nakljucne poti webhooka, se ne uporabi za posiljanje", async () => {
     (mock.tokovi[1]!.nodes[0]!.parameters as { path: string }).path = POT_POSILJANJA;
     await asistentPogovor("Preberi prejeto pošto", token, dir);

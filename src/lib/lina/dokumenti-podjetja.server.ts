@@ -245,9 +245,19 @@ async function uskladi(db: DatabaseSync, mapa: string, znanje: string): Promise<
 const vsebinaZaIskanje = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** Razlicni izrazi vprasanja kot predpone (besede z vsaj 3 crkami, enako kot ubeziPoizvedboFts). */
+/** Pogoste besede brez vsebine (sl, en): ne stejejo kot izraz vprasanja (»ali mi lahko pripravis« ni vprasanje o dokumentu). */
+const MASILA = new Set(
+  ("ali kaj kako kje kdaj zakaj koliko kateri katera katero lahko prosim tudi samo zdaj danes jutri pri pod nad med brez kot ker ter "
+    + "sem smo ste sta bil bila bilo bodo bom bos bo imam imas ima imamo imate nas vas njih moj moja moje tvoj tvoja tisto tega temu "
+    + "zelo malo vec manj prav hvala dober dan lep zivjo pozdravljeni mogoce morda potem nato vedno nikoli kar naj bi "
+    + "the and for with what how can you your are was were this that from have has will would could should please about into").split(" "),
+);
+
 export function izraziVprasanja(vprasanje: string): string[] {
   const besede = vsebinaZaIskanje(vprasanje.slice(0, 500)).match(/[\p{L}\p{N}]+/gu) ?? [];
-  return [...new Set(besede.filter((b) => b.length >= 3).slice(0, 16).map(predponaIskanja))];
+  // vprasalnice v vseh sklonih (kateri/katerem, kaksen/kaksni) in kod/kam niso vsebina vprasanja
+  const masilo = (b: string) => MASILA.has(b) || /^(?:kater|kaksn|kolik)/.test(b) || b === "kod" || b === "kam";
+  return [...new Set(besede.filter((b) => b.length >= 3 && !masilo(b)).slice(0, 16).map(predponaIskanja))];
 }
 
 async function znanjePodjetja(root: string): Promise<string> {
@@ -287,9 +297,15 @@ export function zadetkiDokumentov(root: string, vprasanje: string, moznosti: { z
         // Iskanje OR skoraj vedno kaj vrne (opazanje 0157): odsek gre modelu samo, ce vsebuje vsaj dva razlicna izraza vprasanja
         // (ali edinega, ce ima vprasanje en izraz) - sicer bi vsako obicajno sporocilo dobilo nakljucne odseke.
         const izrazi = izraziVprasanja(vprasanje);
-        const prag = Math.min(2, izrazi.length);
+        // nikoli prag 0 (sporocilo brez izrazov, npr. »ok«, »ne«, ne dobi nobenega odseka); izraz se ujema na ZACETKU besede
+        if (izrazi.length === 0) return [];
+        // vsaj dva izraza in vsaj 60 % izrazov vprasanja (dolgo obicajno sporocilo z nakljucnim prekrivanjem ne dobi odseka)
+        const prag = Math.max(Math.min(2, izrazi.length), Math.ceil(0.6 * izrazi.length));
         return vrstice
-          .filter((v) => izrazi.filter((i) => vsebinaZaIskanje(v.besedilo).includes(i)).length >= prag)
+          .filter((v) => {
+            const besede = vsebinaZaIskanje(v.besedilo).match(/[\p{L}\p{N}]+/gu) ?? [];
+            return izrazi.filter((i) => besede.some((b) => b.startsWith(i))).length >= prag;
+          })
           .slice(0, najvec)
           .map((v) => ({ ...v, ime: cistoIme(v.ime) }));
       } finally {

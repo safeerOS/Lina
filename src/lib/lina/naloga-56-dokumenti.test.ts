@@ -101,6 +101,51 @@ test("slepi pregled (16): ob izklopu in odstranitvi mape kazalo ne hrani vsebine
   }
 });
 
+test("svetovalec: kratka sporocila (»ok«, »ne«) in 30 obicajnih sporocil asistentki ne dobijo nobenega odseka", async () => {
+  const znanje =
+    "Mizarstvo izdeluje kuhinje po meri iz hrasta in oreha. Delovni čas je od ponedeljka do petka od 7. do 15. ure.\n\n" +
+    "Za projekt nove spletne strani skrbi zunanji izvajalec. Naloge za sodelavce pripravi vodja proizvodnje vsak ponedeljek.\n\n" +
+    "Nedelja je prost dan. Ključ skladišča je pri vratarju. Dostava po Sloveniji je mogoča s kombijem.";
+  for (const s of ["ok", "ne", "da", "hvala"]) assert.deepEqual(await zadetkiDokumentov(dir, s, { znanje }), [], s);
+  const obicajna = [
+    "Ali mi lahko pripraviš nalogo za Claude Code pri projektu Safeer?",
+    "Kako si danes?",
+    "Opomni me jutri ob 9.00, da pokličem banko.",
+    "Kaj je novega v svetu?",
+    "Napiši mi kratko pesem o jeseni.",
+    "Prevedi v angleščino: hvala za pomoč.",
+    "Koliko je 17 krat 23?",
+    "Kakšno bo vreme jutri v Ljubljani?",
+    "Povzemi mi zadnji pogovor.",
+    "Zaženi n8n tok wf-10.",
+    "Pokaži mi koledar za ta teden.",
+    "Kdo je bil France Prešeren?",
+    "Ali lahko popraviš to poved: jaz grem v trgovina?",
+    "Kaj misliš o mojem predlogu?",
+    "Kje so moje beležke?",
+    "Pripravi seznam stvari za piknik.",
+    "Ali je Lina posodobljena?",
+    "Katera različica Line teče?",
+    "Razloži mi, kaj je umetna inteligenca.",
+    "Zakaj je nebo modro?",
+    "Napiši e-pošto prijatelju, da zamujam.",
+    "Kako se reče miza po nemško?",
+    "Lahko noč, Lina.",
+    "Kakšen je tvoj najljubši film?",
+    "Kaj je glavno mesto Avstralije?",
+    "Ali mi lahko pomagaš pri matematiki?",
+    "Kateri agent je zdaj prost?",
+    "Pošlji mi novice o tehnologiji.",
+    "Kako napišem dober življenjepis?",
+    "Danes sem utrujen.",
+  ];
+  const zZadetki: string[] = [];
+  for (const s of obicajna) if ((await zadetkiDokumentov(dir, s, { znanje })).length) zZadetki.push(s);
+  assert.deepEqual(zZadetki, []);
+  // vprasanje, ki res sprasuje o znanju, ga se vedno dobi
+  assert.equal((await zadetkiDokumentov(dir, "Kakšen je delovni čas mizarstva?", { znanje })).length >= 1, true);
+});
+
 test("izklop ustavi iskanje (tudi znanja podjetja)", async () => {
   const tok = await setupOwner("geslo-test-1234", dir);
   await nastaviDokumente(tok, { vklop: false }, dir);

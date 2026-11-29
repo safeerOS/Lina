@@ -66,7 +66,8 @@ export function preveriViriOdgovora(
   let navedenih = 0;
   let oznacenih = 0;
   // povedi s presledkom za locilom (vrstice ostanejo, da seznam ne razpade)
-  const povedi = odgovor.split(/(?<=[.!?])(?=\s)|(?=\n)/);
+  // pika za stevko ni konec povedi (datum »30. 11. 2026«, seznam »1.«)
+  const povedi = odgovor.split(/(?<=(?<!\d)[.!?])(?=\s)|(?=\n)/);
   const izhod = povedi.map((poved) => {
     const st = [...poved.matchAll(OZNAKA)].map((m) => Number(m[1]));
     const veljavne = st.filter((n) => n >= 1 && n <= zadetki.length);
@@ -84,7 +85,8 @@ export function preveriViriOdgovora(
         opombe.push("(te številke v navedenem viru ne najdem)");
         oznacenih++;
       }
-    } else if (neveljavne === 0 && /\d/.test(jedro) && !stevilkeSoVViru(jedro, vsi)) {
+    } else if (neveljavne === 0 && /\d/.test(jedro) && /\p{L}/u.test(jedro) && !stevilkeSoVViru(jedro, vsi)) {
+      // samo trditev z besedilom (»Dostava traja 3 dni«); stevilka seznama »1.« ali del datuma »30.« sama ni trditev
       opombe.push("(brez vira v dokumentih)");
       oznacenih++;
     }

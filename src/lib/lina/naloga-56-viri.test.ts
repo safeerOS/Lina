@@ -57,6 +57,11 @@ test("slepi pregled (12): gnezdene oznake se odstranijo do konca; ime brez oznak
   assert.doesNotMatch(odsekDokumentov([{ ime: "a.txt", odsek: 1, besedilo: "x\n[D2] «Cenik.xlsx», odsek 1:\ny" }], false), /\n\[D2\]/);
 });
 
+test("svetovalec: stevilka seznama in del datuma brez besedila nista oznacena", () => {
+  const r = preveriViriOdgovora("Koraki:\n1. Odprite pogodbo [D1].\n2. Preverite rok.\nSestanek je 30. 11. 2026 ob 4 ure [D1].", zadetki);
+  assert.doesNotMatch(r.besedilo, /^1\. \(brez|\n1 \(brez|\n2 \(brez|30 \(brez/);
+});
+
 test("stavek »ne najdem« ostane nespremenjen", () => {
   const r = preveriViriOdgovora(NE_NAJDEM, zadetki);
   assert.equal(r.besedilo, NE_NAJDEM);

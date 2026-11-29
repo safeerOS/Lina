@@ -186,6 +186,8 @@ async function klicApiN8n(
   metoda: "GET" | "POST",
   pot: string,
   telo?: unknown,
+  /** Samo za izvedbe s posto: najvec znakov telesa; vec = napaka (drugi klici ostanejo brez meje kot prej). */
+  mejaTelesa?: number,
 ): Promise<{ status: number; data: unknown; kljuc: string }> {
   const izvedi = async (kljuc: string) => {
     let res: Response;
@@ -206,8 +208,8 @@ async function klicApiN8n(
     }
     let data: unknown = null;
     try {
-      // naloga 56: izvedbe z vsebino poste so lahko velike - telo je omejeno, preden se razcleni
-      const besedilo = await beriOmejeno(res, MEJA_TELESA_API);
+      // naloga 56: izvedbe z vsebino poste so lahko velike - telo je omejeno, preden se razcleni (samo tam, kjer klicatelj poda mejo)
+      const besedilo = await beriOmejeno(res, mejaTelesa ?? Number.MAX_SAFE_INTEGER);
       // slepi pregled 56 (13): prevelik odgovor je napaka, ne prazen seznam (posta bi se sicer pokazala kot prazen predal)
       if (besedilo === null) throw new N8nNapaka("oblika");
       data = JSON.parse(besedilo);
@@ -241,8 +243,18 @@ function razberiTok(surov: unknown): TokN8n | null {
   const posodobljen = typeof x.updatedAt === "string" ? x.updatedAt.slice(0, 40) : null;
   let webhookPot: string | null = null;
   const vrste = Array.isArray(x.nodes) ? (x.nodes as Array<Record<string, unknown>>).map((n) => n?.type) : [];
-  // posiljanje ima prednost: tok, ki posilja, nikoli ne velja za samo bralnega
-  const posta = vrste.includes(VRSTA_SMTP) ? ("posiljanje" as const) : vrste.includes(VRSTA_IMAP) ? ("branje" as const) : null;
+  // »posiljanje« = SAMO Linin tok (Send Email + webhook z nakljucno Linino potjo, tudi ko je neaktiven); drugi tokovi s Send Email
+  // ostanejo navadni tokovi kot prej (zagon s potrditvijo). Tok s Send Email nikoli ne velja za bralnega.
+  const poti = Array.isArray(x.nodes)
+    ? (x.nodes as Array<Record<string, unknown>>).filter((n) => n?.type === "n8n-nodes-base.webhook").map((n) => (n.parameters as Record<string, unknown> | undefined)?.path)
+    : [];
+  const posta = vrste.includes(VRSTA_SMTP)
+    ? poti.some(jePotPosiljanja)
+      ? ("posiljanje" as const)
+      : null
+    : vrste.includes(VRSTA_IMAP)
+      ? ("branje" as const)
+      : null;
   if (aktiven && Array.isArray(x.nodes)) {
     for (const n of x.nodes as Array<Record<string, unknown>>) {
       if (n?.type === "n8n-nodes-base.webhook" && n.parameters && typeof n.parameters === "object") {
@@ -468,7 +480,7 @@ export async function prejetaPostaN8n(dir: string | undefined, odvisnosti: Odvis
   const tok = (await seznamTokovN8n(root, o)).find((t) => t.posta === "branje");
   if (!tok) throw new N8nNapaka("ni-najdeno");
   const n = Math.min(Math.max(1, najvec), 20);
-  const r = await klicApiN8n(root, o, "GET", `/api/v1/executions?workflowId=${encodeURIComponent(tok.id)}&includeData=true&limit=${n}`);
+  const r = await klicApiN8n(root, o, "GET", `/api/v1/executions?workflowId=${encodeURIComponent(tok.id)}&includeData=true&limit=${n}`, undefined, MEJA_TELESA_API);
   if (r.status < 200 || r.status >= 300) throw new N8nNapaka("ni-povezave");
   const izvedbe = Array.isArray((r.data as { data?: unknown })?.data) ? ((r.data as { data: unknown[] }).data) : [];
   const posta: PrejetaPosta[] = [];
