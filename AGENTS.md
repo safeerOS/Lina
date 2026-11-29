@@ -1904,20 +1904,29 @@ Lastnik: »pa imejmo mi tudi za ta del kode licenco AGPL«. Lina se iz lastnikov
     potrebuje več«): Lina ga zazene SAMA (`UpraviteljKernela` v lina-kernel.server.ts) ob prvem klicu orodja `kernel_ukaz`,
     `kernel_preberi`, `kernel_zapisi` ali `kernel_adb` v lastnikovi nalogi orkestratorja, z `--dovoli-izvajanje`. Brez systemd enote in
     brez zagona ob prijavi. Ustavi ga: konec naloge (`koncaj` v orkestrator.server.ts: uspeh, napaka, preklic, meja, izklop), 10 min brez
-    klica (`MIROVANJE_MS`, tudi ko naloga caka), izklop stikala in zaprtje Line (`process.on("exit")` + `PR_SET_PDEATHSIG`). Lastnik vidi
+    klica (`MIROVANJE_MS`, tudi ko naloga caka), preklic med ukazom, izklop stikala in zaprtje Line (`process.on("exit")` +
+    `PR_SET_PDEATHSIG`). Lastnik vidi
     »Orodja računalnika sem zagnala« / »… ugasnila«. Tujega procesa na vratih 7447 Lina ne prevzame.
   - Stikalo Nastavitve > Agenti »Lina-Kernel (Lina sama zažene orodja računalnika)«, PRIVZETO VKLOPLJENO (`lina-kernel-nastavitve.json`).
-  - Dosegljiv samo z id zive lastnikove naloge orkestratorja (iz konteksta, ne iz argumentov modela). Orodja niso razreda »branje«:
-    v okuzeni nalogi (vbrizg iz spleta, datoteke, e-poste) vsak klic, tudi zagon, caka lastnika.
-  - Pravilo (`razvrsti_ukaz`/`razvrsti_zapis`/`razvrsti_adb` v lina-kernel.py; Lina ga klice pred zagonom z `--razvrsti`, streznik ga
-    uveljavi znova): ukaz je vedno seznam argumentov, nikoli niz lupine (`shell=False`). Brez vprasanja samo bralni programi po imenu
-    (ls, cat, head, tail, wc, stat, grep brez -r, find brez -exec/-delete, git status/log/diff/show/ls-files/rev-parse brez -c/--output,
-    ...), program brez poti. Vse ostalo (brisanje, premik, namestitev, sudo, git push, systemctl, adb install/reboot ...) samo z
-    lastnikovim »da« za TA klic (vprasanje orkestratorja »Ga izvedem?«; `potrjeno: true` v zahtevi). Prepovedano tudi s potrditvijo:
-    ~/.ssh, ~/.gnupg in druge mape s kljuci, datoteke s skrivnostmi (.env, *.pem, *.key, .kljuc, zeton), mapa podatkov Line (razen
-    delo/), mkfs/dd/shred, rm/chmod/mv nad / ali domaco mapo. Pisanje brez vprasanja samo v <podatki>/delo in Lininih delovnih kopijah.
-    ADB, ki spremeni napravo, samo z imenovano napravo (serijska) in potrditvijo; preverba pripravljenosti (/api/stanje) ne klice adb.
-  - Zeton samo v okolju Kernela (ne v argv, stdout, dnevniku); otroski ukazi dobijo samo PATH, HOME, LANG (okolje iz zahteve zavrnjeno).
+  - Dosegljiv samo iz zanke lastnikove naloge orkestratorja, ki v tem procesu prav zdaj tece (`jeZankaNalogeVTeku`; id iz konteksta,
+    ne iz argumentov modela). Orodja niso razreda »branje«: v okuzeni nalogi vsak klic caka lastnika. Ko je v nalogi ze kak izid orodja
+    (splet, datoteka, e-posta - nezaznan vbrizg) in Kernel za to nalogo se ne tece, tudi ZAGON caka lastnikov »da«.
+  - Pravilo (`razvrsti_ukaz`/`razvrsti_branje`/`razvrsti_zapis`/`razvrsti_adb` v lina-kernel.py; Lina ga klice pred zagonom z
+    `--razvrsti`, streznik ga uveljavi znova): ukaz je vedno seznam argumentov (`shell=False`). Brez vprasanja samo bralni programi po
+    imenu in brez poti (ls, cat, head, tail, wc, stat, pwd, du, df, find brez -exec/-delete/-fprint, realpath, sha256sum; grep NI bralni -
+    GNU okrajsave --recur), git status/log/diff/show/ls-files/rev-parse samo v repozitoriju (delovna mapa in vse poti v istem; zunaj git
+    sam vklopi --no-index) in samo z dolgimi zastavicami s seznama `GIT_DOLGE_BRALNE`. Vse ostalo (brisanje, premik, namestitev, sudo,
+    git push, systemctl, adb install/reboot ...) samo z lastnikovim »da« za TA klic (vprasanje orkestratorja; na telefonu »Ga izvedem?«;
+    `potrjeno: true` v zahtevi). Skrite poti v domu (.config, .local ...) samo s potrditvijo; delovne mape naloge (<podatki>/delo,
+    Linine delovne kopije) se merijo od svojega korena. Prepovedano tudi s potrditvijo: ~/.ssh, ~/.gnupg, .config/gh, .npmrc, zgodovine
+    lupin in druge mape s kljuci, datoteke s skrivnostmi (.env, *.pem, *.key, .kljuc, zeton), mapa podatkov Line (razen delo/), nizi s
+    kljuci in /proc/*/environ (hevristika), mkfs/dd/shred, rm/chmod/mv nad / ali domom. Pisanje brez vprasanja samo v delovni mapi
+    naloge in ne v skrite poti (.git, .gitattributes, hooki). ADB, ki spremeni napravo, samo z imenovano napravo in potrditvijo;
+    /api/stanje ne klice adb.
+  - Zeton: svez nakljucen ob vsakem zagonu, samo v okolju Kernela in pomnilniku Line (ne v argv, stdout, dnevniku, ne trajni iz datoteke);
+    Lina ga poslje sele po oznaki `LINA-KERNEL-PRIPRAVLJEN <vrata>` na stdout LASTNEGA procesa. Otroski ukazi dobijo samo PATH, HOME,
+    LANG (okolje iz zahteve zavrnjeno). Ukaz tece v lastni skupini procesov: rok, konec ukaza, preklic naloge in ustavitev Kernela
+    ustavijo tudi potomce; izhod omejen na 1 MB.
   - Paket: `lina-kernel.py` gre v deb privzeto (lupina/package.json extraResources, racunalnik.yml ga zares zazene); v Linini gradnji
     deb (`gradnja-paketov.server.ts`) izpust samo z `vkljuciKernel: false`. Windows: Kernel potrebuje python3 (brez njega se ne zazene).
   - Preizkusi: scripts/test_lina_kernel.py (`python3 -m unittest scripts/test_lina_kernel.py`), src/lib/lina/lina-kernel-sama.test.ts.
