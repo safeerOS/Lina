@@ -161,6 +161,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
     const a = this.aktivne.get(nalogaId);
     if (!a || a.posiljatelj !== posiljatelj) throw new Error("Naloga ni bila najdena.");
     const { ukazOrkestratorja } = await import("./orkestrator.server.ts");
-    await ukazOrkestratorja(null, { vrsta: "odgovor", id: a.orkestratorId, besedilo }, this.root, true);
+    // naloga 41: odgovor s telefona je lahko samodejni odgovor Line (SamodejniOdgovor) - ne velja kot lastnikovo sporocilo
+    await ukazOrkestratorja(null, { vrsta: "odgovor", id: a.orkestratorId, besedilo, izNaprave: true }, this.root, true);
   }
 }

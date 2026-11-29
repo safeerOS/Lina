@@ -1911,6 +1911,8 @@ Lastnik: »pa imejmo mi tudi za ta del kode licenco AGPL«. Lina se iz lastnikov
   - Dosegljiv samo iz zanke lastnikove naloge orkestratorja, ki v tem procesu prav zdaj tece (`jeZankaNalogeVTeku`; id iz konteksta,
     ne iz argumentov modela). Orodja niso razreda »branje«: v okuzeni nalogi vsak klic caka lastnika. Ko je v nalogi ze kak izid orodja
     (splet, datoteka, e-posta - nezaznan vbrizg) in Kernel za to nalogo se ne tece, tudi ZAGON caka lastnikov »da«.
+    NALOGA 41 (spremeni pogodbo naloge 40): po izidu orodja vsak `kernel_ukaz`, `kernel_zapisi` in `kernel_adb` (tudi `ls`) caka
+    lastnika, dokler lastnik sam ne napise sporocila (razdelek »Varovala iz Slopstream«); `kernel_preberi` je samo branje (`samoBere`).
   - Pravilo (`razvrsti_ukaz`/`razvrsti_branje`/`razvrsti_zapis`/`razvrsti_adb` v lina-kernel.py; Lina ga klice pred zagonom z
     `--razvrsti`, streznik ga uveljavi znova): ukaz je vedno seznam argumentov (`shell=False`). Brez vprasanja samo bralni programi po
     imenu in brez poti (ls, cat, head, tail, wc, stat, pwd, du, df, find brez -exec/-delete/-fprint, realpath, sha256sum; grep NI bralni -

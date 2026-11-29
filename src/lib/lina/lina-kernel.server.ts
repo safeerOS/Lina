@@ -555,7 +555,8 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
   };
   // pred vprasanjem lastnika: odloci pravilo (ne zagnan Kernel), zato vbrizgan klic Kernela ne zazene, preden lastnik odgovori.
   // Slepi pregled 40 F3: zaznava vbrizga je samo vzorec - ko je v nalogi ze podatek (splet, datoteka, e-posta) in Kernel za to nalogo
-  // se ne tece, ZAGON caka lastnika tudi za branje (nezaupan vir ne sme sprozti zagona); ko tece, branje ostane brez vprasanja.
+  // se ne tece, ZAGON caka lastnika tudi za branje (nezaupan vir ne sme sprozti zagona); ko tece, branje ostane brez
+  // vprasanja po tem pravilu - naloga 41: orkestrator (nezaupanoPoLastniku) po izidu orodja ustavi vsak kernel_ukaz/zapisi/adb do lastnikovega sporocila.
   const potrebujePotrditev = async (v: VhodRazvrstitve, k: { nalogaId: string; imaPodatke: boolean }) => {
     const r = await razvrsti(v);
     if (r.razred === "prepovedano") return false; // zavrne izvedi, brez vprasanja in brez zagona
@@ -594,6 +595,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
       razred: "pisanje",
       potrditevZa: (a, k) => potrebujePotrditev({ vrsta: "preberi", pot: String(a.pot) }, k),
       zasebniIzid: true,
+      samoBere: true, // naloga 41: varovalo po nezaupanem besedilu ustavi ukaz, pisanje in adb, branje ne (zagon po podatkih caka vseeno, F3)
       definicija: {
         ime: "kernel_preberi",
         opis: "Lina-Kernel: prebere besedilno datoteko kjer koli na racunalniku (absolutna pot), razen datotek s kljuci in poverilnicami. Za dovoljene mape lastnika raje preberi_datoteko.",

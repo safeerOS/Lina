@@ -61,6 +61,8 @@ const KONCNE_FAZE = ["koncano", "ustavljeno", "napaka"];
 /** Najvec samopregledov, ki vrnejo »se ni dosezeno«, preden naloga konca z oceno (cilj-naloge.ts ima svoj strop). */
 const NAJVEC_SAMOPREGLEDOV = 2;
 const NAJVEC_KLICEV_NA_ODGOVOR = 8;
+/** Zacetek izida vprasaj_lastnika, ko je lastnik res odgovoril (ne rok); naloga 41 po njem ponastavi varovalo nezaupanega besedila. */
+const ODGOVOR_LASTNIKA = "Lastnik je odgovoril:";
 
 export type Faza = "tece" | "caka-potrditev" | "caka-lastnika" | "caka-pomocnika" | "koncano" | "ustavljeno" | "napaka";
 
@@ -277,7 +279,8 @@ export type Orkestrator = {
   ustavi(id: string, razlog?: "preklic" | "izklopljeno"): Promise<StanjeNaloge>;
   /** Preveri cakajoce pomocnike (samo enega ali vse): koncan, zavrnjen, izginil ali cez rok -> izid v zanko. */
   preveriPomocnike(samo?: string): Promise<void>;
-  odgovorLastnika(id: string, besedilo: unknown): Promise<StanjeNaloge>;
+  /** izNaprave (naloga 41): odgovor s telefona (/nadaljuj) je lahko samodejen - gre v nalogo kot nezaupan podatek in varovala ne ponastavi. */
+  odgovorLastnika(id: string, besedilo: unknown, izNaprave?: boolean): Promise<StanjeNaloge>;
   /** Izbris koncane naloge (stanje; dnevnik dejanj v arhiv/); nekoncana -> napaka »faza«. */
   izbrisi(id: string): Promise<void>;
   izidPomocnika(nalogaId: string): Promise<void>;
@@ -564,6 +567,16 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   };
 
   const imaPodatke = (s: StanjeNaloge) => s.sporocila.some((x) => x.vloga === "orodje" && x.ime !== "porocaj_vmesno" && x.ime !== "vprasaj_lastnika");
+  // naloga 41: po zadnjem lastnikovem sporocilu (cilj ali odgovor na vprasaj_lastnika) je v nalogo vstopil izid orodja; rok in napaka nista odgovor
+  const nezaupanoPoLastniku = (s: StanjeNaloge) => {
+    for (let i = s.sporocila.length - 1; i >= 0; i--) {
+      const x = s.sporocila[i]!;
+      if (x.vloga !== "orodje" || x.ime === "porocaj_vmesno") continue;
+      if (x.ime !== "vprasaj_lastnika") return true;
+      if (!x.napaka && typeof x.rezultat === "string" && x.rezultat.startsWith(ODGOVOR_LASTNIKA)) return false;
+    }
+    return false;
+  };
   // naloga 19: naloga je ze prebrala zasebne lokalne podatke (izid orodja z zasebniIzid) - splet potem caka lastnika
   const imaZasebne = (s: StanjeNaloge) => s.sporocila.some((x) => x.vloga === "orodje" && register.get(x.ime)?.zasebniIzid === true);
 
@@ -646,7 +659,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     if (s.faza === "caka-lastnika") {
       s.cakanje = null;
       s.faza = "tece";
-      const besedilo = odg.dovoli ? "Lastnik je odgovoril: da." : odg.kdo === "lastnik" || odg.kdo.startsWith("naprava:") ? "Lastnik je odgovoril: ne." : "Lastnik ni odgovoril v roku.";
+      const besedilo = odg.dovoli ? `${ODGOVOR_LASTNIKA} da.` : odg.kdo === "lastnik" || odg.kdo.startsWith("naprava:") ? `${ODGOVOR_LASTNIKA} ne.` : "Lastnik ni odgovoril v roku.";
       await dodajIzid(s, k, { ok: true, besedilo, odLastnika: true });
       await zapisi(s);
       return s;
@@ -681,7 +694,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       const zDiska = !odprtiVProcesu.has(kljucPotrditve(s, k)) && orodje.razred !== "branje";
       // naloga 40: potrditev po argumentih (pravilo, ne izvedba); napaka pravila = vprasaj lastnika
       const poArgumentih = !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti, { nalogaId: s.id, imaPodatke: imaPodatke(s) }).catch(() => true) : undefined;
-      if (!potrjeno && (zDiska || zahtevaPotrditev(orodje, s.okuzeno, imaPodatke(s), imaZasebne(s), poArgumentih))) {
+      if (!potrjeno && (zDiska || zahtevaPotrditev(orodje, s.okuzeno, imaPodatke(s), imaZasebne(s), poArgumentih, nezaupanoPoLastniku(s)))) {
         s.faza = "caka-potrditev";
         s.cakanje = { klicId: k.id, vprasanjeId: null };
         k.zacet = true;
@@ -981,7 +994,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         return s;
       });
     },
-    async odgovorLastnika(id, besedilo) {
+    async odgovorLastnika(id, besedilo, izNaprave = false) {
       const st = await vVrsti(id, async () => {
         const s = await preberi(id);
         if (!s) throw new OrkestratorNapaka("ni-naloge");
@@ -992,7 +1005,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         const vprasanje = s.cakanje.vprasanjeId;
         s.cakanje = null;
         s.faza = "tece";
-        if (k) await dodajIzid(s, k, { ok: true, besedilo: `Lastnik je odgovoril: ${b}`, odLastnika: true });
+        // telefon ne loci tipkanega od samodejnega odgovora (podpisan niz nima polja): odgovor z naprave je podatek (ovojnica, zaznava vbrizga)
+        if (k) await dodajIzid(s, k, izNaprave ? { ok: true, besedilo: `Odgovor z naprave (lahko samodejen, ni lastnikovo sporocilo): ${b}` } : { ok: true, besedilo: `${ODGOVOR_LASTNIKA} ${b}`, odLastnika: true });
         await zapisi(s);
         if (vprasanje) prekliciVprasanjeVLini(root, vprasanje);
         return s;
@@ -1169,7 +1183,7 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
   } else if (u.vrsta === "izbrisi") {
     await o.izbrisi(id);
   } else if (u.vrsta === "odgovor") {
-    await o.odgovorLastnika(id, u.besedilo);
+    await o.odgovorLastnika(id, u.besedilo, u.izNaprave === true);
   } else if (u.vrsta === "potrdi" || u.vrsta === "zavrni") {
     const { odgovorVprasanja } = await import("./vprasanja-agentov.server.ts");
     await odgovorVprasanja(token, { id: u.vprasanjeId, odlocitev: u.vrsta === "potrdi" ? "dovoli" : "zavrni", zgostitev: u.zgostitev }, dir);

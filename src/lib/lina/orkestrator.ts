@@ -49,6 +49,11 @@ export type OrodjeOrkestratorja = {
   zasebniIzid?: boolean;
   /** Naloga 19: potrditev, ko je naloga ze prebrala zasebne podatke (zahteva na splet bi jih lahko nesla ven v naslovu ali poizvedbi). */
   potrditevPoZasebnih?: boolean;
+  /**
+   * Naloga 41: ucinek je samo branje (racunalnik ali javni splet), razred pa ni »branje« (okuzena naloga caka lastnika, npr.
+   * kernel_preberi, preberi_stran). Varovalo po nezaupanem besedilu (nezaupanoPoLastniku) ga ne ustavi; potrditevPoZasebnih in okuzba ga.
+   */
+  samoBere?: boolean;
   /** Rok izvedbe orodja (privzeto ROK_ORODJA_MS); po roku se signal prekine in izid je napaka. */
   rokMs?: number;
   izvedi: (argumenti: Record<string, unknown>, k: KontekstOrodja) => Promise<IzidOrodja>;
@@ -72,9 +77,15 @@ export function ustvariRegister(orodja: ReadonlyArray<OrodjeOrkestratorja>): Reg
   return r;
 }
 
-export function zahtevaPotrditev(o: OrodjeOrkestratorja, okuzeno: boolean, imaPodatke = false, imaZasebne = false, poArgumentih?: boolean): boolean {
+/**
+ * nezaupanoPoLastniku (naloga 41; zamisel »tool guard« iz github.com/mrlegendary25/slopstream, docs/security.md, koda ni prevzeta):
+ * od lastnikovega zadnjega sporocila je v nalogo vstopilo nezaupano besedilo (izid orodja: splet, datoteka, e-posta, pomocnik, ukaz) -
+ * vsako orodje, ki ni samo bralno, caka lastnika, tudi Lina-Kernel in orodja, ki bi sicer tekla brez vprasanja.
+ */
+export function zahtevaPotrditev(o: OrodjeOrkestratorja, okuzeno: boolean, imaPodatke = false, imaZasebne = false, poArgumentih?: boolean, nezaupanoPoLastniku = false): boolean {
   if (o.razred === "branje") return false;
   if (okuzeno) return true;
+  if (nezaupanoPoLastniku && !o.samoBere) return true;
   if (imaPodatke && o.potrditevPoPodatkih) return true;
   if (imaZasebne && o.potrditevPoZasebnih) return true;
   if (poArgumentih !== undefined) return poArgumentih;

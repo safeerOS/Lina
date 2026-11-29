@@ -245,6 +245,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       razred: "zunanje",
       potrditev: false,
       potrditevPoZasebnih: true,
+      samoBere: true, // naloga 41: iskanje je branje (po zasebnih podatkih caka vseeno, potrditevPoZasebnih)
       rokMs: ROK_SPLETA_MS,
       definicija: {
         ime: "isci_splet",
@@ -262,6 +263,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       razred: "zunanje",
       potrditev: false,
       potrditevPoZasebnih: true,
+      samoBere: true, // naloga 41: branje strani (po zasebnih podatkih caka vseeno)
       rokMs: ROK_SPLETA_MS,
       definicija: {
         ime: "preberi_stran",
@@ -291,6 +293,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       razred: "zunanje",
       potrditev: false,
       potrditevPoZasebnih: true,
+      samoBere: true, // naloga 41: branje vira (po zasebnih podatkih caka vseeno)
       rokMs: ROK_SPLETA_MS,
       definicija: {
         ime: "preberi_novice",

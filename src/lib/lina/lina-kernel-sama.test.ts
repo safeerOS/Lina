@@ -316,7 +316,7 @@ if (${JSON.stringify(nacin)} === "izhod") process.exit(0); else setInterval(() =
     assert.equal(await poslusa(t.vrata), false);
   });
 
-  it("slepi pregled F3: po podatku iz spleta (brez zaznanega vbrizga) zagon Kernela caka lastnika; po »da« branje brez vprasanja", async () => {
+  it("slepi pregled F3: po podatku iz spleta (brez zaznanega vbrizga) zagon Kernela caka lastnika; naloga 41: tudi naslednji ukaz caka, dokler lastnik ne napise sporocila", async () => {
     const t = await okolje();
     const splet: OrodjeOrkestratorja = {
       razred: "zunanje",
@@ -332,13 +332,17 @@ if (${JSON.stringify(nacin)} === "izhod") process.exit(0); else setInterval(() =
     assert.equal(t.u.pid, null);
     const v = V.stanjeVprasanjZaRoot(t.root).vprasanja.find((x) => x.naloga === n.id && x.stanje === "caka")!;
     await V.odgovoriNaVprasanje(t.root, v.id, "dovoli", v.zgostitev, "lastnik");
+    // naloga 41 (varovalo po nezaupanem besedilu): tudi drugo branje (Kernel ze tece) caka lastnika, dokler lastnik ne napise sporocila
+    await cakaj(async () => V.stanjeVprasanjZaRoot(t.root).vprasanja.some((x) => x.naloga === n.id && x.stanje === "caka" && x.id !== v.id));
+    const v2 = V.stanjeVprasanjZaRoot(t.root).vprasanja.find((x) => x.naloga === n.id && x.stanje === "caka")!;
+    await V.odgovoriNaVprasanje(t.root, v2.id, "dovoli", v2.zgostitev, "lastnik");
     await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano").catch(async () => {
       const x = await o.preberi(n.id);
       throw new Error(`faza ${x?.faza}: ${x?.dogodki.map((d: { vrsta: string; besedilo: string }) => `${d.vrsta}:${d.besedilo}`).join(" | ").slice(-900)}`);
     });
     const koncna = await o.preberi(n.id);
-    assert.equal(izidOrodja(koncna, "kernel_ukaz").length, 2, "drugo branje (Kernel ze tece) je cakalo lastnika");
-    assert.equal(V.stanjeVprasanjZaRoot(t.root).vprasanja.filter((x) => x.naloga === n.id).length, 1);
+    assert.equal(izidOrodja(koncna, "kernel_ukaz").length, 2);
+    assert.equal(V.stanjeVprasanjZaRoot(t.root).vprasanja.filter((x) => x.naloga === n.id).length, 2);
   });
 
   it("slepi pregled F1/F12: neuspel zagon ne obvisi in ne pusti procesa; zeton ne gre procesu, ki se ni javil", async () => {
