@@ -533,13 +533,24 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
       zivo = false;
     };
   }, []);
-  async function spremeni(nov: Stopnja) {
+  // prehod s puscicami cez stopnje ni izbira: na streznik gre samo stopnja, ki ostane izbrana ZAMIK_MS (ena zahteva)
+  const zamik = useRef<number | null>(null);
+  const potrjena = useRef<Stopnja | null>(null);
+  function izberi(nov: Stopnja) {
     setSporocilo("");
-    const prej = stopnja;
-    const moja = ++zahteva.current;
-    // izbira se pokaze takoj (radijska skupina s tipkovnico, fokus ostane); velja odgovor zadnje zahteve
+    if (potrjena.current === null) potrjena.current = stopnja;
     setStopnja(nov);
     setCaka(true);
+    if (zamik.current !== null) window.clearTimeout(zamik.current);
+    zamik.current = window.setTimeout(() => {
+      zamik.current = null;
+      void spremeni(nov);
+    }, 700);
+  }
+  async function spremeni(nov: Stopnja) {
+    const prej = potrjena.current;
+    potrjena.current = null;
+    const moja = ++zahteva.current;
     try {
       const r = await nastaviZaslonStikaloFn({ data: { stopnja: nov } });
       if (moja !== zahteva.current) return;
@@ -548,7 +559,7 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
       if (nov === "nikoli" || nov === "naloga") setPovzetki([]);
     } catch {
       if (moja !== zahteva.current) return;
-      setStopnja(prej);
+      if (prej) setStopnja(prej);
       setSporocilo(t2("zaslonNapaka"));
     } finally {
       if (moja === zahteva.current) setCaka(false);
@@ -558,6 +569,7 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
     setSporocilo("");
     try {
       setPovzetki((await pozabiPovzetkeOpazovanjaFn()).povzetki);
+      setSporocilo(t2("opIzbrisano"));
     } catch {
       setSporocilo(t2("zaslonNapaka"));
     }
@@ -569,7 +581,7 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
       {STOPNJE.map((s) => (
         <div key={s.id}>
           <label className={razred}>
-            <input type="radio" name={`op-${ime}`} value={s.id} checked={stopnja === s.id} aria-busy={caka} aria-describedby={`op-${ime}-${s.id}`} onChange={() => void spremeni(s.id)} />
+            <input type="radio" name={`op-${ime}`} value={s.id} checked={stopnja === s.id} aria-busy={caka} aria-describedby={`op-${ime}-${s.id}`} onChange={() => izberi(s.id)} />
             {t2(s.napis)}
           </label>
           <p id={`op-${ime}-${s.id}`} className="ml-6 text-xs text-[var(--color-moss)]">{t2(s.opis)}</p>

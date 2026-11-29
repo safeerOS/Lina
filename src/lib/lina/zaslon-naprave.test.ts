@@ -282,7 +282,8 @@ describe("naloga 43: stikalo »Lina sme videti zaslon«", () => {
       ["preveri_aplikacijo_na_napravi", { naprava: NAPRAVA, paket: PAKET, pricakovano: "Prijava" }],
     ] as const) {
       const r = await o.get(ime)!.izvedi(a, ctx());
-      assert.ok("ok" in r && !r.ok && /stikalo/.test(r.napaka), ime);
+      // NALOGA-67: stikalo je postalo stopnja »Nikoli«
+      assert.ok("ok" in r && !r.ok && /»Nikoli«/.test(r.napaka), ime);
     }
     assert.equal(l.klici.length, 0);
     assert.equal(l.opisi.length, 0);

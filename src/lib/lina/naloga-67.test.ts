@@ -246,7 +246,7 @@ describe("naloga 67 (3): stopnje opazovanja racunalnika", () => {
   });
 
   it("maskiranje v opisu: e-naslov, telefonska stevilka, geslo; kratka stevila ostanejo", () => {
-    const m = maskirajOpis("Pisi na ana.novak@primer.si ali 041 563 033, geslo: Tajno123, PIN=4455. Ura 12:30, 3 okna.");
+    const m = maskirajOpis("Pisi na ana.novak@primer.si ali 041 563 033, geslo: Tajno123\nPIN=4455\nUra 12:30, 3 okna.");
     assert.doesNotMatch(m, /ana\.novak|563 033|Tajno123|4455/);
     assert.match(m, /Ura 12:30, 3 okna/);
   });
@@ -570,5 +570,37 @@ describe("naloga 67: najdbe slepega pregleda (krog 3)", () => {
     const m = readFileSync(path.join(SRC, "components/lina2/mediji.tsx"), "utf8");
     assert.match(m, /window\.addEventListener\(DOGODEK_POZABI, pozabi\)/);
     assert.match(m, /checked=\{stopnja === s\.id\} aria-busy=\{caka\}/);
+  });
+});
+
+describe("naloga 67: najdbe slepega pregleda (krog 4)", () => {
+  it("U1 zapisi stopnje gredo po vrsti klicev: koncna stopnja je zadnja izbrana", async () => {
+    const { dir, token } = await nova();
+    // vec krogov: brez vrste prehitevanje (zapis brez brisanja prehiti brisanje+zapis) ni vsakic, je pa skoraj gotovo v 20 krogih
+    for (let i = 0; i < 20; i++) {
+      await mkdir(path.join(dir, "delo"), { recursive: true });
+      await writeFile(path.join(dir, DATOTEKA_POVZETKOV), JSON.stringify({ v: 1, povzetki: [] }));
+      await Promise.all([nastaviZaslonLastnik(undefined, token, dir, "naloga"), nastaviZaslonLastnik(undefined, token, dir, "sproti")]);
+      assert.equal(await stopnjaOpazovanja(dir), "sproti", `krog ${i}`);
+      await Promise.all([nastaviZaslonLastnik(undefined, token, dir, "sproti"), nastaviZaslonLastnik(undefined, token, dir, "nikoli")]);
+      assert.equal(await stopnjaOpazovanja(dir), "nikoli", `krog ${i}`);
+    }
+  });
+
+  it("U1b vmesnik: na streznik gre samo stopnja, ki ostane izbrana (zamik), ne vsak korak puscice", () => {
+    const m = readFileSync(path.join(SRC, "components/lina2/mediji.tsx"), "utf8");
+    assert.match(m, /onChange=\{\(\) => izberi\(s\.id\)\}/);
+    assert.match(m, /window\.clearTimeout\(zamik\.current\)/);
+  });
+
+  it("U4 maskiranje: geslo iz vec besed do konca vrstice, ISO datum ostane; napaka orodja omeni stopnjo", async () => {
+    const m = maskirajOpis("Geslo: correct horse battery\nRok 2026-11-29.");
+    assert.doesNotMatch(m, /horse|battery/);
+    assert.match(m, /Rok 2026-11-29\./);
+    const { dir, token } = await nova();
+    await nastaviZaslonLastnik(undefined, token, dir, "nikoli");
+    const o = new Map(orodjaLine(dir, { zaslon: lazno().odv }).map((x) => [x.definicija.ime, x]));
+    const r = await o.get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, { nalogaId: "o-00000000000000d1", signal: new AbortController().signal });
+    assert.ok("ok" in r && !r.ok && /»Nikoli« \(Nastavitve > Podatki > Zasebnost\)/.test(r.napaka), JSON.stringify(r));
   });
 });

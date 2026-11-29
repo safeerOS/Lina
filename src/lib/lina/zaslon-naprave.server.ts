@@ -143,9 +143,22 @@ export async function stanjeZaslonaLastnik(token: string | null, dir?: string): 
 }
 
 /** Nastavitev: `stopnja` (NALOGA-67) ali stara oblika `vklop` (true = »naloga«, false = »nikoli«). */
+const vrsteNastavitev = new Map<string, Promise<unknown>>();
+
 export async function nastaviZaslonLastnik(vklop: unknown, token: string | null, dir?: string, stopnja?: unknown): Promise<{ vklopljen: boolean; stopnja: StopnjaOpazovanja }> {
   const root = resolveDataDir(dir);
-  await requireOwner(token, root);
+  // zapisi stopnje po vrsti KLICEV (brisanje povzetkov + zapis nista atomarna; prehitevanje bi pustilo drugo stopnjo, kot jo kaze
+  // vmesnik); v vrsto takoj, preverba lastnika je del dela (sicer vrstni red doloci hitrost preverbe seje)
+  const delo = async () => {
+    await requireOwner(token, root);
+    return nastaviZaslon(root, vklop, stopnja);
+  };
+  const p = (vrsteNastavitev.get(root) ?? Promise.resolve()).then(delo, delo);
+  vrsteNastavitev.set(root, p.catch(() => undefined));
+  return p;
+}
+
+async function nastaviZaslon(root: string, vklop: unknown, stopnja: unknown): Promise<{ vklopljen: boolean; stopnja: StopnjaOpazovanja }> {
   let s: StopnjaOpazovanja;
   if (stopnja !== undefined) {
     if (!jeStopnja(stopnja)) throw new Error("Neveljavna nastavitev.");
@@ -168,9 +181,10 @@ export async function nastaviZaslonLastnik(vklop: unknown, token: string | null,
 export function maskirajOpis(s: string): string {
   return s
     .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu, "[skrito]")
-    .replace(/((?:gesl\p{L}*|password|passwort|pin|koda|code|token|api[ _-]?key|kljuc|ključ)\s*[:=]\s*)\S+/giu, "$1[skrito]")
+    // vrednost za oznako do konca vrstice (geslo iz vec besed)
+    .replace(/((?:gesl\p{L}*|password|passwort|pin|koda|code|token|api[ _-]?key|kljuc|ključ)\s*[:=][ \t]*)[^\n]+/giu, "$1[skrito]")
     // datum (29. 11. 2026, 29.11.2026) ni stevilka
-    .replace(/\+?\d[\d \-/.]{5,}\d/g, (m) => (m.replace(/\D/g, "").length >= 7 && !/^\d{1,2}\. ?\d{1,2}\. ?\d{4}$/.test(m) ? "[skrito]" : m));
+    .replace(/\+?\d[\d \-/.]{5,}\d/g, (m) => (m.replace(/\D/g, "").length >= 7 && !/^(?:\d{1,2}\. ?\d{1,2}\. ?\d{4}|\d{4}-\d{2}-\d{2})$/.test(m) ? "[skrito]" : m));
 }
 
 /* ------------------------------------------------------------------ ciste funkcije */
@@ -525,7 +539,7 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
     return razcleniFokus(okna, akt);
   };
 
-  const vklopljeno = async () => ((await jeZaslonVklopljen(root)) ? null : napaka("Lina ne sme videti zaslona: stikalo »Lina sme videti zaslon« je izklopljeno (Nastavitve)."));
+  const vklopljeno = async () => ((await jeZaslonVklopljen(root)) ? null : napaka("Lina ne sme videti zaslona: opazovanje racunalnika je »Nikoli« (Nastavitve > Podatki > Zasebnost)."));
 
   const shrani = async (nalogaId: string, vir: string, png: Buffer): Promise<string | null> => {
     const m = mapaZaslonaNaloge(root, nalogaId);
