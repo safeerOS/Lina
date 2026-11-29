@@ -174,7 +174,9 @@ type NacrtNaloge = NacrtVescin & { uporabljenoAB: boolean; sprejeta: string; /**
 const nacrtiNalog = new Map<string, NacrtNaloge>();
 /** Kljuc: podatkovna mapa + id naloge (id je enolicen samo znotraj mape). */
 const kljucNacrta = (dir: string | undefined, naloga: string) => `${resolveDataDir(dir)}\0${naloga}`;
-async function nacrtNaloge(dir: string | undefined, naloga: string, tip: string, orodja?: OrodjaZaUcenje): Promise<NacrtNaloge> {
+/** Register zadnjega zVescinami za podatkovno mapo: nacrt je enak ne glede na to, ali ga prvi zahteva predKorakom ali klic modela. */
+const orodjaPoMapi = new Map<string, OrodjaZaUcenje>();
+async function nacrtNaloge(dir: string | undefined, naloga: string, tip: string, orodja = orodjaPoMapi.get(resolveDataDir(dir))): Promise<NacrtNaloge> {
   const kljuc = kljucNacrta(dir, naloga);
   let n = nacrtiNalog.get(kljuc);
   if (!n) {
@@ -285,6 +287,7 @@ export type PodatkiNaloge = { naloga: string; tip: string; cilj: string; stopnja
  * (samo kode in stevila) in nacrtuje analizo. podatki(id) da orkestrator iz stanja naloge (ne iz besedila modela).
  */
 export function zVescinami(u: UcenjeVmesnik, o: { dir?: string; orodja: OrodjaZaUcenje; podatki: (naloga: string) => PodatkiNaloge | null }): UcenjeVmesnik {
+  orodjaPoMapi.set(resolveDataDir(o.dir), o.orodja);
   return {
     async predKorakom(v) {
       const enote = await u.predKorakom(v);
