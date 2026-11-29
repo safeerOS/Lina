@@ -21,6 +21,9 @@ import {
   NAJVEC_KROGOV,
   NAVODILO_NAJPREJ_PREIZKUS,
   NAVODILO_PRIMER,
+  ORODJA_IZVAJANJA,
+  ORODJA_KODE,
+  oznaciNepreverjeneIzide,
   PRAVILA_LINE,
   PRIMER_LASTNIKA,
   VPRASANJE_PRIMERA,
@@ -685,6 +688,19 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     }
     return false;
   };
+  /**
+   * Naloga 53 (tocka 4): koncno porocilo naloge, ki je delala s kodo, preveri trditve o izidu kode proti izpisom izvajanja TE naloge
+   * (zazeni_preizkuse, kernel_ukaz; tudi izid odlozenega klica). Drugi izidi (datoteke, splet, sporocila) niso dokaz.
+   */
+  const porociloZDokazom = (s: StanjeNaloge, besedilo: string): string => {
+    const zKodo = jeProgramerskaNaloga(s.cilj, s.tip) || s.sporocila.some((x) => x.vloga === "asistent" && (x.klici ?? []).some((k) => ORODJA_KODE.has(k.ime)));
+    if (!zKodo) return besedilo;
+    const izpisi = s.sporocila.flatMap((x) => {
+      const i = kotIzid(x);
+      return i && ORODJA_IZVAJANJA.has(i.ime) ? [typeof i.rezultat === "string" ? i.rezultat : JSON.stringify(i.rezultat)] : [];
+    });
+    return oznaciNepreverjeneIzide(besedilo, izpisi);
+  };
   // naloga 19: naloga je ze prebrala zasebne lokalne podatke (izid orodja z zasebniIzid) - splet potem caka lastnika
   const imaZasebne = (s: StanjeNaloge) => s.sporocila.some((x) => { const i = kotIzid(x); return !!i && register.get(i.ime)?.zasebniIzid === true; });
 
@@ -1117,7 +1133,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // naloga 49: koncni odgovor, medtem ko koraki se cakajo lastnika - naloga ni koncana; odgovor nasteje, kaj caka (koda, ne model)
         if (s.odlozeni?.length) {
           const kaj = s.odlozeni.map((e) => `${e.klic.ime} (klic ${e.klic.id})`).join(", ");
-          s.odgovor = `${r.besedilo}\n\nCaka lastnika (NI izvedeno): ${kaj}.`;
+          s.odgovor = `${porociloZDokazom(s, r.besedilo)}\n\nCaka lastnika (NI izvedeno): ${kaj}.`;
           s.faza = "caka-potrditev";
           s.cakanje = null;
           s.sporocila.push({ vloga: "uporabnik", besedilo: `Naloga se ni koncana: lastnikovo potrditev cakajo koraki ${kaj}. Ko lastnik odloci, dobis izid in nadaljujes; ne trdi, da so opravljeni.` });
@@ -1136,7 +1152,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
             await zapisi(s);
             continue;
           }
-          s.odgovor = `NI NAREJENO: ${brezPreizkusa}\n${r.besedilo}`;
+          s.odgovor = `NI NAREJENO: ${brezPreizkusa}\n${porociloZDokazom(s, r.besedilo)}`;
           await koncaj(s, "koncano", "neuspeh", s.odgovor);
           return s;
         }
@@ -1161,8 +1177,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         } else {
           dogodek(s, "samopregled", "Samopregled ni bil mogoc (brez ocene).");
         }
-        s.odgovor = r.besedilo;
-        await koncaj(s, "koncano", dosezeno ? "dosezeno" : ocena ? "neuspeh" : null, r.besedilo);
+        s.odgovor = porociloZDokazom(s, r.besedilo);
+        await koncaj(s, "koncano", dosezeno ? "dosezeno" : ocena ? "neuspeh" : null, s.odgovor);
         return s;
       }
     } catch (e) {
