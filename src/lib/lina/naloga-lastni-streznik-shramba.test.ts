@@ -92,7 +92,7 @@ describe("callProvider custom: zapora za klice (tajnica)", () => {
     for (const vsebinaKlica of [undefined, true]) {
       const izid = await callProvider({ ...klic(), ...(vsebinaKlica === undefined ? { vsebinaKlica: undefined } : { vsebinaKlica }) });
       assert.equal(izid.ok, false);
-      if (!izid.ok) assert.match(izid.sporocilo, /samo za pogovor z asistentko, ne za klice/);
+      if (!izid.ok) assert.match(izid.sporocilo, /Lasten strežnik dobi klice samo/);
     }
     assert.equal(vidno.length, 0);
   });

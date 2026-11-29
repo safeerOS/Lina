@@ -1,0 +1,159 @@
+/**
+ * NALOGA-77 dodatek 7, 9, 10: lokalni mozgani za tajnico in stikalo »Samo moje naprave (nic na internet)«.
+ * Lazen fetch, zacasna mapa podatkov; nikjer pravega omrezja. Komentarji so brez sumnikov.
+ */
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { setupOwner } from "./auth.server.ts";
+import { activeBrain, readBrain, shraniLastniStreznik, uporabiLokalneZaKlice } from "./keys.server.ts";
+import {
+  jeMojaNaprava,
+  nastaviSamoMojeNaprave,
+  potrdiMojoNapravo,
+  SPOROCILO_KLIC_NI_MOJA,
+  SPOROCILO_SAMO_MOJE,
+  zapisiMojoNapravo,
+} from "./moje-naprave.server.ts";
+import { callProvider, callProviderZOrodji } from "./providers.ts";
+
+const praviFetch = globalThis.fetch;
+const staroOkolje = process.env.LINA_DATA;
+let dir = "";
+let token = "";
+let klici: string[] = [];
+
+function odgovor(besedilo: string): Response {
+  return new Response(JSON.stringify({ choices: [{ message: { content: besedilo }, finish_reason: "stop" }] }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+beforeEach(async () => {
+  dir = mkdtempSync(path.join(tmpdir(), "lina-n77-"));
+  process.env.LINA_DATA = dir;
+  token = await setupOwner("geslo-test-1234", dir);
+  klici = [];
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    klici.push(String(url));
+    return odgovor("Lokalni odgovor.");
+  }) as typeof fetch;
+});
+
+afterEach(() => {
+  globalThis.fetch = praviFetch;
+  if (staroOkolje === undefined) delete process.env.LINA_DATA;
+  else process.env.LINA_DATA = staroOkolje;
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const LOKALNI = "http://127.0.0.1:18080/v1";
+const LAN = "http://192.168.1.50:11434/v1";
+
+describe("NALOGA-77 (7): tajnica dobi lokalne mozgane samo na uporabnikovi napravi", () => {
+  it("custom na 127.0.0.1 brez potrditve: klic zavrnjen, nic ne gre v omrezje", async () => {
+    const r = await callProvider({ provider: "custom", model: "lina-lokalni", key: "", naslov: LOKALNI, text: "Pozdravljeni", vsebinaKlica: true });
+    assert.deepEqual(r, { ok: false, sporocilo: SPOROCILO_KLIC_NI_MOJA });
+    assert.equal(klici.length, 0);
+  });
+
+  it("custom na napravi, ki jo je namestila Lina: klic gre na lokalni strežnik", async () => {
+    await zapisiMojoNapravo(LOKALNI, "lina", dir);
+    const r = await callProvider({ provider: "custom", model: "lina-lokalni", key: "", naslov: LOKALNI, text: "Pozdravljeni", vsebinaKlica: true });
+    assert.deepEqual(r, { ok: true, text: "Lokalni odgovor." });
+    assert.deepEqual(klici, [`${LOKALNI}/chat/completions`]);
+  });
+
+  it("zvok (prepis) lastni streznik se vedno zavrne", async () => {
+    await zapisiMojoNapravo(LOKALNI, "lina", dir);
+    const r = await callProvider({ provider: "custom", model: "m", key: "", naslov: LOKALNI, text: "x", audio: { mime: "audio/wav", data: "AAAA" } });
+    assert.equal(r.ok, false);
+    assert.equal(klici.length, 0);
+  });
+
+  it("orodja: custom z vsebino klica brez potrditve zavrnjen, s potrditvijo dovoljen", async () => {
+    const s = [{ vloga: "uporabnik" as const, besedilo: "Pozdrav" }];
+    const ne = await callProviderZOrodji({ provider: "custom", model: "m", key: "", naslov: LOKALNI }, s, [], { vsebinaKlica: true });
+    assert.equal(ne.ok, false);
+    await zapisiMojoNapravo(LOKALNI, "lina", dir);
+    const da = await callProviderZOrodji({ provider: "custom", model: "m", key: "", naslov: LOKALNI }, s, [], { vsebinaKlica: true });
+    assert.equal(da.ok, true);
+  });
+
+  it("activeBrain: kljuci.json custom + potrjena naprava = mozgani za klice; nov naslov potrditev izbrise", async () => {
+    await shraniLastniStreznik({ naslov: LOKALNI, model: "lina-lokalni" }, token, dir);
+    await assert.rejects(uporabiLokalneZaKlice(token, dir), /potrjeno napravo/);
+    await zapisiMojoNapravo(LOKALNI, "lina", dir);
+    const javno = await uporabiLokalneZaKlice(token, dir);
+    assert.equal(javno.provider, "custom");
+    assert.equal(javno.nastavljen, true);
+    assert.deepEqual(await activeBrain(dir), { provider: "custom", model: "lina-lokalni", key: "", naslov: LOKALNI });
+    // isti naslov znova shranjen: potrditev ostane
+    await shraniLastniStreznik({ naslov: LOKALNI, model: "lina-lokalni" }, token, dir);
+    assert.equal((await activeBrain(dir))?.provider, "custom");
+    // drug naslov: nova naprava, brez potrditve tajnica nima mozganov (ne tuj streznik)
+    await shraniLastniStreznik({ naslov: "http://127.0.0.1:18081/v1", model: "lina-lokalni" }, token, dir);
+    assert.equal(await activeBrain(dir), null);
+    assert.equal((await readBrain(token, dir)).nastavljen, false);
+  });
+});
+
+describe("NALOGA-77 (10): naprava v domacem omrezju", () => {
+  it("zasebni naslov s potrditvijo dovoljen, brez potrditve zavrnjen, javni naslova ni mogoce potrditi", async () => {
+    const klic = () => callProvider({ provider: "custom", model: "m", key: "", naslov: LAN, text: "x", vsebinaKlica: true });
+    assert.equal((await klic()).ok, false);
+    await potrdiMojoNapravo(LAN, token, dir);
+    assert.equal((await klic()).ok, true);
+    assert.equal(await jeMojaNaprava("http://192.168.1.51:11434/v1", dir), false, "druga naprava v istem Wi-Fi ni potrjena");
+    await assert.rejects(potrdiMojoNapravo("https://api.example.com/v1", token, dir), /domačem omrežju/);
+    await assert.rejects(potrdiMojoNapravo("http://8.8.8.8/v1", token, dir));
+    await assert.rejects(potrdiMojoNapravo(LAN, null, dir));
+  });
+
+  it("prehoda v oblak na tem racunalniku (OmniRoute, freellmapi) ni mogoce potrditi kot moje naprave", async () => {
+    await assert.rejects(potrdiMojoNapravo("http://127.0.0.1:20128/v1", token, dir), /prehod/);
+    mkdirSync(path.join(dir, "freellmapi"), { recursive: true });
+    writeFileSync(path.join(dir, "freellmapi", ".env"), "ENCRYPTION_KEY=x\nPORT=3192\nHOST_BIND=127.0.0.1\n");
+    await assert.rejects(potrdiMojoNapravo("http://127.0.0.1:3192/v1", token, dir), /prehod/);
+    await potrdiMojoNapravo("http://127.0.0.1:11434/v1", token, dir);
+  });
+});
+
+describe("NALOGA-77 (9): stikalo »Samo moje naprave«", () => {
+  it("vklopljeno: oblacni ponudnik in OmniRoute zavrnjena brez omrezja, tudi v pogovoru z asistentko in z orodji", async () => {
+    await nastaviSamoMojeNaprave(true, token, dir);
+    const oblak = await callProvider({ provider: "openai", model: "gpt-4o-mini", key: "sk-test-123456789", text: "x", vsebinaKlica: false });
+    assert.deepEqual(oblak, { ok: false, sporocilo: SPOROCILO_SAMO_MOJE });
+    const omni = await callProvider({ provider: "omniroute", model: "auto", key: "om-test-1", naslov: "http://127.0.0.1:20128/v1", text: "x", vsebinaKlica: false });
+    assert.equal(omni.ok, false);
+    const orodja = await callProviderZOrodji({ provider: "gemini", model: "gemini-2.5-flash", key: "AIza-test-12345" }, [{ vloga: "uporabnik", besedilo: "x" }], []);
+    assert.equal(orodja.ok, false);
+    const neznan = await callProvider({ provider: "custom", model: "m", key: "", naslov: LAN, text: "x", vsebinaKlica: false });
+    assert.deepEqual(neznan, { ok: false, sporocilo: SPOROCILO_SAMO_MOJE }, "nepotrjena naprava v LAN tudi za asistentko ne");
+    assert.equal(klici.length, 0);
+    await zapisiMojoNapravo(LOKALNI, "lina", dir);
+    const lokalno = await callProvider({ provider: "custom", model: "m", key: "", naslov: LOKALNI, text: "x", vsebinaKlica: false });
+    assert.equal(lokalno.ok, true);
+    assert.deepEqual(klici, [`${LOKALNI}/chat/completions`]);
+  });
+
+  it("izklopljeno: oblacni ponudnik dela kot prej", async () => {
+    await nastaviSamoMojeNaprave(false, token, dir);
+    const r = await callProvider({ provider: "openai", model: "gpt-4o-mini", key: "sk-test-123456789", text: "x", vsebinaKlica: false });
+    assert.equal(r.ok, true);
+  });
+
+  it("pokvarjena datoteka stikala = vklopljeno (ob dvomu nic na internet)", async () => {
+    writeFileSync(path.join(dir, "samo-moje-naprave.json"), "{pokvarjeno");
+    const r = await callProvider({ provider: "openai", model: "gpt-4o-mini", key: "sk-test-123456789", text: "x", vsebinaKlica: false });
+    assert.equal(r.ok, false);
+    assert.equal(klici.length, 0);
+  });
+
+  it("samo lastnik sme preklopiti stikalo", async () => {
+    await assert.rejects(nastaviSamoMojeNaprave(true, null, dir));
+  });
+});

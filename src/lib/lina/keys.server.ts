@@ -517,7 +517,11 @@ export async function readBrain(token: string | null, dir?: string): Promise<Bra
 
 async function readBrainOsnova(root: string): Promise<BrainPublic> {
   const saved = await readFileState(root);
-  if (!saved || !isProvider(saved.provider) || saved.provider === "custom") return emptyBrain();
+  if (saved?.provider === "custom") {
+    const lokalni = await lokalniZaKlice(root);
+    return lokalni ? { provider: "custom", model: lokalni.model, nastavljen: true, namig: null, projekt: null, lokacija: null } : emptyBrain();
+  }
+  if (!saved || !isProvider(saved.provider)) return emptyBrain();
   if (saved.provider === "omniroute" && saved.klici !== true) return emptyBrain();
   if (saved.provider === "vertex") return publicVertex(saved);
   const secret = decrypt(saved, await masterKey(root));
@@ -793,8 +797,9 @@ export async function activeBrain(
 ): Promise<{ provider: BrainProvider; model: string; key: string; project?: string; location?: string; naslov?: string } | null> {
   const root = resolveDataDir(dir);
   const saved = await readFileState(root);
-  // B9: custom (lasten streznik) je samo za asistentko; izbran v kljuci.json (rocno) = brez mozganov za klice, ne ponudnik iz okolja.
-  if (saved && isProvider(saved.provider) && saved.provider === "custom") return null;
+  // NALOGA-77 (lastnik 29. 11. 2026): custom za klice samo, ce je naslov uporabnikova naprava (moje-naprave.server.ts);
+  // sicer brez mozganov za klice, nikoli ponudnik iz okolja.
+  if (saved && isProvider(saved.provider) && saved.provider === "custom") return lokalniZaKlice(root);
   // OmniRoute za klice samo z izrecno izbiro (klici: true) in veljavnim naslovom; sicer brez mozganov (ne drug ponudnik).
   if (saved && saved.provider === "omniroute") {
     const naslov = veljavenNaslovOmniroute(saved.naslov);
@@ -1049,13 +1054,42 @@ export async function razlogBrezAsistentke(dir?: string): Promise<string> {
   return "Izbrani ponudnik asistentke ni na voljo (ključ ali nastavitev ni veljavna). Shranite ključ znova ali izberite drug model v Nastavitve → Računalnik in ključi.";
 }
 
-// ---- Lasten OpenAI-zdruzljiv streznik (freellmapi, LM Studio, Ollama): SAMO pogovor z asistentko (naloga #43, 21. 11. 2026) -----
-// Zapis je samo v ponudniki.json, nikoli v kljuci.json (ta doloca mozgane za klice): tajnica ga ne dobi (callProvider ga zavrne).
+// ---- Lasten OpenAI-zdruzljiv streznik (freellmapi, LM Studio, Ollama, lokalni mozgani Line; naloga #43 in NALOGA-77) -----
+// Naslov in kljuc sta samo v ponudniki.json. Za klice kljuci.json nosi samo {provider: custom, model} (uporabiLokalneZaKlice) in
+// tajnica ga dobi samo na uporabnikovi napravi (moje-naprave.server.ts); callProvider to preveri ob vsakem klicu.
 
 function modelLastnega(vhod: unknown): string {
   const model = typeof vhod === "string" && vhod.trim() ? vhod.trim().slice(0, 80) : DEFAULT_BRAIN_MODELS.custom;
   if (!VELJAVEN_MODEL.test(model)) throw new Error("Ime modela ni veljavno.");
   return model;
+}
+
+/** NALOGA-77: lasten streznik za klice - samo na potrjeni uporabnikovi napravi (vir lina ali potrdil), sicer null. */
+async function lokalniZaKlice(root: string): Promise<{ provider: "custom"; model: string; key: string; naslov: string } | null> {
+  const zapis = (await preberiPonudnike(root)).ponudniki.custom;
+  const n = zapis ? normirajNaslov(zapis.naslov) : null;
+  if (!zapis || !n?.ok) return null;
+  const { jeMojaNaprava } = await import("./moje-naprave.server.ts");
+  if (!(await jeMojaNaprava(n.naslov, root).catch(() => false))) return null;
+  const kljuc = skrivnostZapisa("custom", zapis, await masterKey(root)) ?? "";
+  return { provider: "custom", model: zapis.model || DEFAULT_BRAIN_MODELS.custom, key: kljuc, naslov: n.naslov };
+}
+
+/**
+ * NALOGA-77 (dodatek 7): lastnik izbere lokalne mozgane tudi za tajnico. kljuci.json dobi samo {provider: custom, model};
+ * naslov in kljuc ostaneta v ponudniki.json. Brez potrjene naprave napaka (oddaljen tuj streznik klicev ne dobi).
+ */
+export async function uporabiLokalneZaKlice(token: string | null, dir?: string): Promise<BrainPublic> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  return zaporedno(root, async () => {
+    const lokalni = await lokalniZaKlice(root);
+    if (!lokalni) throw new Error("Lokalni možgani za klice potrebujejo strežnik na tem računalniku ali potrjeno napravo v domačem omrežju.");
+    pozabiZeton();
+    await writeJson(root, "kljuci.json", { provider: "custom", model: lokalni.model } satisfies KeyFile);
+    await lock(path.join(root, "kljuci.json"));
+    return readBrain(token, root);
+  });
 }
 
 /**
@@ -1080,6 +1114,11 @@ export async function shraniLastniStreznik(
     const istiStreznik = Boolean(prejsnji) && prejsnji?.naslov === n.naslov;
     const previous = prejsnji && istiStreznik ? skrivnostZapisa("custom", prejsnji, await masterKey(root)) : null;
     const secret = typed || previous;
+    if (!istiStreznik) {
+      // NALOGA-77: potrditev naprave je vezana na naslov; nov naslov je nova (nepotrjena) naprava.
+      const { pozabiMojoNapravo } = await import("./moje-naprave.server.ts");
+      await pozabiMojoNapravo(root, { razenNaslova: n.naslov });
+    }
     if (prejsnji && !istiStreznik) {
       const { custom: _stari, ...drugi } = trenutno.ponudniki;
       await zapisiPonudnike(root, { ponudniki: drugi, pogovor: trenutno.pogovor?.provider === "custom" ? null : trenutno.pogovor });

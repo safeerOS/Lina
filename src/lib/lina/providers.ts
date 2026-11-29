@@ -460,6 +460,16 @@ function smeBrezDeny(input: ProviderCall, model: string): boolean {
   return input.provider === "openrouter" && input.brezplacniDovoljeni === true && input.vsebinaKlica === false && !input.audio && input.vednoDeny !== true && jeTocnoBrezplacen(model);
 }
 
+/** NALOGA-77: ena tocka odlocitve »moje naprave« (moje-naprave.server.ts). Napaka pri branju = zavrnitev (ob dvomu nic ven). */
+async function zavrnitevZaKlic(provider: BrainProvider, naslov: string | undefined, vsebinaKlica: boolean): Promise<string | null> {
+  try {
+    const { zavrnitevMojihNaprav } = await import("./moje-naprave.server.ts");
+    return await zavrnitevMojihNaprav({ provider, naslov }, vsebinaKlica);
+  } catch {
+    return "Nastavitve »Samo moje naprave« ni mogoče prebrati, zato klica nisem poslala.";
+  }
+}
+
 export async function callProvider(input: ProviderCall): Promise<RezultatPonudnika> {
   const modelKlica = cleanModel(input.model, input.provider);
   // B3 (lastnik 24. 11. 2026): brezplacen model (lahko uci na pozivih) nikoli ne dobi vsebine klica, ne glede na ponudnika ali prehod.
@@ -470,10 +480,13 @@ export async function callProvider(input: ProviderCall): Promise<RezultatPonudni
   if (jeBrezplacenModel(modelKlica) && input.brezplacniDovoljeni !== true) {
     return { ok: false, sporocilo: "OpenRouter: vklopite stikalo za brezplačne modele." };
   }
-  // Lastnik 21. 11. 2026: tajnica (klici) ne dobi lastnega streznika; velja samo za pogovor z asistentko (vsebinaKlica izrecno false).
-  if (input.provider === "custom" && (input.vsebinaKlica !== false || input.audio)) {
-    return { ok: false, sporocilo: "Lasten strežnik je dovoljen samo za pogovor z asistentko, ne za klice." };
+  // Lasten streznik nima prepisa zvoka. Vsebino klica dobi samo na uporabnikovi napravi (NALOGA-77, lastnik 29. 11. 2026,
+  // nadomesti omejitev 21. 11.); stikalo »Samo moje naprave« zavrne vsak drug ponudnik (moje-naprave.server.ts).
+  if (input.provider === "custom" && input.audio) {
+    return { ok: false, sporocilo: "Lasten strežnik ne prepisuje zvoka." };
   }
+  const zavrnitev = await zavrnitevZaKlic(input.provider, input.naslov, input.vsebinaKlica !== false || Boolean(input.audio));
+  if (zavrnitev) return { ok: false, sporocilo: zavrnitev };
   if (input.priponke?.length && (input.provider === "custom" || input.vsebinaKlica !== false)) {
     return { ok: false, sporocilo: "Priponke so dovoljene samo v pogovoru z asistentko." };
   }
@@ -1381,9 +1394,8 @@ export async function callProviderZOrodji(
   if (jeBrezplacenModel(model) && ponudnik.brezplacniDovoljeni !== true) {
     return { ok: false, sporocilo: "OpenRouter: vklopite stikalo za brezplačne modele." };
   }
-  if (ponudnik.provider === "custom" && vsebinaKlica) {
-    return { ok: false, sporocilo: "Lasten strežnik je dovoljen samo za pogovor z asistentko, ne za klice." };
-  }
+  const zavrnitev = await zavrnitevZaKlic(ponudnik.provider, ponudnik.naslov, vsebinaKlica);
+  if (zavrnitev) return { ok: false, sporocilo: zavrnitev };
 
   let zNaslovom = ponudnik;
   if (ponudnik.provider === "omniroute" && !ponudnik.naslov) {

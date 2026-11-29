@@ -2,7 +2,9 @@
 
 Lina je AI telefonska tajnica (in pozneje osebni asistent) iz druzine Safeer. Odlocitve lastnika (9. 11. 2026):
 - Locena aplikacija (ne del Safeer OS). Tece pri uporabniku na racunalniku z Linuxom ali Windows; streznik samo na 127.0.0.1.
-- Mozgani: kljuc, ki ga vnese uporabnik (Gemini, OpenAI, Claude; Grok kot moznost). Brez lokalnih modelov. Kljuc sifriran
+- Mozgani: kljuc, ki ga vnese uporabnik (Gemini, OpenAI, Claude; Grok kot moznost). Lokalni mozgani (NALOGA-77, lastnik 29. 11. 2026):
+  Lina jih namesti z enim klikom (llama.cpp + model, samo 127.0.0.1), veljajo tudi za tajnico; stikalo »Samo moje naprave (nic na
+  internet)« zavrne vsak ponudnik na internetu (moje-naprave.server.ts). Kljuc sifriran
   na strezniku, nikoli nazaj v brskalnik, nikoli v dnevnik ali datoteko v cistem besedilu.
 - Mapo s podatki uporabnik izbere sam (privzeto Linux ~/.local/share/lina, Windows %LOCALAPPDATA%\Lina); ob menjavi preveri,
   prenesi, staro pusti nedotaknjeno, opozori na mapo v oblaku ali dostopno drugim.
