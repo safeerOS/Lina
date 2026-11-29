@@ -271,6 +271,9 @@ def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None, 
         koren = koren_repozitorija(mapa)
         if koren is None or any(not _znotraj(koren, p) for p in obstojece):
             return "potrditev", "git zunaj repozitorija (diff map bi izpisal vsebino)"
+        # naloga 82: tudi »bralni« git zazene programe iz konfiguracije repozitorija (filtri, textconv, kavlji, podmoduli,
+        # core.worktree zunaj repozitorija) - sedem obidov seznama preglasitev v treh krogih slepega pregleda, zato vedno potrditev
+        return "potrditev", "git lahko zazene programe iz konfiguracije repozitorija"
     return "branje", "ukaz samo bere"
 
 
@@ -288,52 +291,6 @@ def koren_repozitorija(mapa: Path) -> Path | None:
         if (d / ".git").exists():
             return d
     return None
-
-
-GIT_BREZ_PROGRAMOV = ["-c", "core.fsmonitor=", "-c", "core.pager=cat", "-c", "diff.external=",
-                      "-c", "gpg.program=false", "-c", "gpg.ssh.program=false", "-c", "gpg.x509.program=false",
-                      # naloga 82 (ponovni slepi pregled): kavlji, prenos manjkajocih objektov in podmoduli tudi ne
-                      "-c", "core.hooksPath=/dev/null", "-c", "core.sshCommand=false", "-c", "protocol.allow=never",
-                      "-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false"]
-
-
-def filtri_repozitorija(mapa: Path | None) -> list[str] | None:
-    """Naloga 82: imena filtrov (filter.<ime>.clean/smudge/process) iz konfiguracije; branje konfiguracije ne zazene nicesar.
-    Atributi (.gitattributes, .git/info/attributes) jih vklopijo tudi ob git status, zato jih bralni git preglasi s praznimi.
-    None (= potrditev): branje konfiguracije ni uspelo, podmodul (njegove konfiguracije ne beremo), delni klon ali ime, ki ga -c ne nese."""
-    if mapa is None:
-        return []
-    koren = koren_repozitorija(mapa)
-    if koren is not None and (koren / ".gitmodules").exists():
-        return None
-    try:
-        r = subprocess.run(["git", *GIT_BREZ_PROGRAMOV, "config", "--null", "--name-only", "--get-regexp",
-                            r"^(filter\.|extensions\.partialclone$|remote\..*\.promisor$)"],
-                           cwd=mapa, capture_output=True, timeout=10, env=okolje_otroka(), stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if r.returncode not in (0, 1):  # 1 = ni zadetkov
-        return None
-    kljuci = [k for k in r.stdout.decode("utf-8", "replace").split("\0") if k]
-    if any(not k.startswith("filter.") for k in kljuci):
-        return None
-    imena = {k[len("filter."):k.rfind(".")] for k in kljuci if k.count(".") >= 2}
-    # -c razcepi pri prvem '=' (filter.a=b.clean= postane kljuc filter.a): takega imena preglasitev ne doseze -> ni bralno
-    if any("=" in i or "\n" in i for i in imena):
-        return None
-    return [a for i in sorted(imena) for a in ("-c", f"filter.{i}.clean=", "-c", f"filter.{i}.smudge=", "-c", f"filter.{i}.process=",
-                                                 "-c", f"filter.{i}.required=false")]
-
-
-def bralni_git(argv: list[str], mapa: Path | None = None) -> list[str] | None:
-    """Bralni git brez programov iz konfiguracije repozitorija (fsmonitor, pager, zunanji diff, textconv, gpg, filtri).
-    None = filtra ni mogoce preglasiti; ukaz potrebuje lastnikovo potrditev."""
-    filtri = filtri_repozitorija(mapa)
-    if filtri is None:
-        return None
-    pred = ["git", "--no-optional-locks", *GIT_BREZ_PROGRAMOV, *filtri, "--no-pager", argv[1]]
-    rep = ["--no-ext-diff", "--no-textconv"] if argv[1] in ("diff", "log", "show") else []
-    return pred + rep + argv[2:]
 
 
 def razvrsti_zapis(pot: Path, dom: Path, podatki: Path | None, dovoljene: list[Path]) -> tuple[str, str]:
@@ -608,12 +565,7 @@ class KernelHandler(BaseHTTPRequestHandler):
         if razred == "potrditev" and telo.get("potrjeno") is not True:
             self._zavrni(f"Ukaz potrebuje lastnikovo potrditev: {razlog}.", True)
             return
-        argv = bralni_git(ukaz, delovni_imenik) if razred == "branje" and os.path.basename(ukaz[0]) == "git" else ukaz
-        if argv is None:
-            if telo.get("potrjeno") is not True:
-                self._zavrni("Ukaz potrebuje lastnikovo potrditev: repozitorija ni mogoce brati varno (filter, podmodul, delni klon ali neberljiva konfiguracija).", True)
-                return
-            argv = ukaz
+        argv = ukaz
 
         try:
             rok_s = max(1, min(int(telo.get("rok_s", ROK_UKAZA_S)), 600))

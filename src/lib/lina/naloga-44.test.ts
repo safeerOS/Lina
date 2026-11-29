@@ -501,7 +501,9 @@ describe("naloga 44: popravki slepega pregleda (vsak brez popravka pade)", () =>
     assert.doesNotMatch(besedilo(st), /IGNORE|\[\[/);
     const { orodjaKernela } = await import("./lina-kernel.server.ts");
     const ku = orodjaKernela(e.root).find((x) => x.definicija.ime === "kernel_ukaz")!;
-    assert.equal(await ku.zaupenIzid!({ ukaz: ["git", "status"], mapa: k }, { nalogaId: NALOGA }), true);
+    assert.equal(await ku.zaupenIzid!({ ukaz: ["ls"], mapa: k }, { nalogaId: NALOGA }), true);
+    // naloga 82: git zazene programe iz konfiguracije kopije (filtri, textconv) - izpis ni zaupen, ukaz zahteva potrditev
+    assert.equal(await ku.zaupenIzid!({ ukaz: ["git", "status"], mapa: k }, { nalogaId: NALOGA }), false);
     assert.equal(await ku.zaupenIzid!({ ukaz: ["cat", "/etc/hostname"], mapa: k }, { nalogaId: NALOGA }), false);
     assert.equal(await ku.zaupenIzid!({ ukaz: ["cat", "../projekt/a.ts"], mapa: k }, { nalogaId: NALOGA }), false);
     assert.equal(await ku.zaupenIzid!({ ukaz: ["git", "--git-dir=/tmp/x", "log"], mapa: k }, { nalogaId: NALOGA }), false);
@@ -739,7 +741,8 @@ describe("naloga 44: popravki tretjega slepega pregleda (vsak brez popravka pade
     assert.equal(await z(["cat", "--", "-x"]), false);
     assert.equal(await z(["grep", "-R", "x", "."]), false);
     assert.equal(await z(["grep", "-rn", "x", "."]), false);
-    assert.equal(await z(["git", "log", "--oneline"]), true);
+    assert.equal(await z(["ls", "-la"]), true);
+    assert.equal(await z(["git", "log", "--oneline"]), false, "naloga 82");
   });
 
   it("#4 preusmeritev potiska v nastavitvah gita ustavi potisk; po potisku je sledilna veja posodobljena; #11 ime avtorja ni Safeer = zadetek", async () => {
