@@ -79,6 +79,8 @@ test("A/B (en pogled pri N_AB = 20): slabsi zavrnjen, boljsi sprejet, premalo ca
   assert.equal(ab(19, 19, 30, 2).odlocitev, "cakaj", "premalo na kraku z (tudi ob veliki prednosti ni zgodnjega sprejema)");
   assert.equal(ab(12, 12, 12, 1).odlocitev, "cakaj", "pred N_AB ni odlocitve (brez zaporednega pogledovanja)");
   assert.equal(ab(20, 11, 20, 10).odlocitev, "zavrzi", "majhna prednost ob odlocitvi = zavrnitev");
+  assert.equal(ab(5, 5, 60, 0).odlocitev, "zavrzi", "krak z ostaja prazen (ni ga mogoce preizkusiti) - ne zapre A/B za vedno");
+  assert.equal(ab(5, 5, 59, 0).odlocitev, "cakaj");
   const okuzene = ocenaAB([...serija(20, 20, { kandidat: id, krak: "z", okuzeno: 1 }), ...serija(20, 2, { kandidat: id, krak: "brez" })], id);
   assert.equal(okuzene.odlocitev, "cakaj", "okuzene naloge ne stejejo");
 });

@@ -25,6 +25,8 @@ export const N_AB = 20;
 /** Sprejem: krak z vescino boljsi za vsaj toliko IN z >= Z_AB (enostransko ~95 %); sicer zavrnitev. */
 export const AB_RAZLIKA = 0.1;
 export const Z_AB = 1.645;
+/** Ce krak brez doseze toliko nalog, krak z pa ne N_AB, se kandidat zavrze (ni ga mogoce preizkusiti; odlocitev ni odvisna od izida). */
+export const N_AB_PRAZEN_Z = 3 * N_AB;
 export const NAJVEC_VESCIN = 40;
 
 export type StanjeVescine = "preizkus" | "sprejeta" | "zavrnjena" | "izbrisana";
@@ -177,6 +179,8 @@ export function ocenaAB(zapisi: readonly ZapisIzkusnje[], id: string): Odlocitev
   const z = zK.length, zU = zK.filter(uspeh).length, b = bK.length, bU = bK.filter(uspeh).length;
   const zStat = zDvehDelezev(zU, z, bU, b);
   const r = { z, zUspehov: zU, brez: b, brezUspehov: bU, zStat };
+  // kandidata ni mogoce preizkusiti (krak z ostaja prazen: npr. mozgani pod najmanjso mocjo) - ne sme za vedno zapreti A/B tipa
+  if (z < N_AB && b >= N_AB_PRAZEN_Z) return { odlocitev: "zavrzi", ...r };
   if (z < N_AB || b < N_AB) return { odlocitev: "cakaj", ...r };
   return { odlocitev: delez(zU, z) - delez(bU, b) >= AB_RAZLIKA && zStat >= Z_AB ? "sprejmi" : "zavrzi", ...r };
 }

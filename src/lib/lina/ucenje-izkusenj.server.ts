@@ -169,7 +169,9 @@ export function nacrtVescin(s: Stanje, naloga: string, tip: string): NacrtVescin
 export async function prednostMozganov(dir: string | undefined, naloga: string, tip: string): Promise<{ prednost?: string; id?: string; model: LokalniModel | null }> {
   const s = await preberiStanje(dir).catch(() => null);
   if (!s?.vklopljen) return { model: null };
-  const m = (await nacrtNaloge(dir, naloga, tip)).uporabljene.find((v) => v.vrsta === "mozgani");
+  // kandidat v kraku z ima prednost pred sprejeto vescino mozganov (sicer se nikoli ne preizkusi - slepi pregled 57, krog 2 #2)
+  const n = await nacrtNaloge(dir, naloga, tip);
+  const m = n.uporabljene.find((v) => v.vrsta === "mozgani" && v.id === n.kandidat && n.krak === "z") ?? n.uporabljene.find((v) => v.vrsta === "mozgani");
   return { ...(m?.mozgani ? { prednost: m.mozgani, id: m.id } : {}), model: s.model?.sprejet ? s.model : null };
 }
 

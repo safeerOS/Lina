@@ -112,6 +112,21 @@ describe("naloga 57: orkestrator + ucenje iz izkusenj", () => {
     }
   });
 
+  it("kandidat mozganov v kraku z ima prednost pred sprejeto vescino mozganov (slepi pregled 57, krog 2 #2)", async () => {
+    const root = await mapa();
+    try {
+      const mv = (mozgani: string, stanje: string) => ({ id: idVescine("mozgani", "kontrola-tiska", mozgani), vrsta: "mozgani", tip: "kontrola-tiska", mozgani, stanje, odkritje: { n: 20, uspehov: 18, nPrimerjava: 20, uspehovPrimerjava: 6 }, ustvarjena: 1 });
+      const sprejeta = mv("anthropic|claude-opus-4", "sprejeta"), kandidat = mv("anthropic|claude-sonnet-4", "preizkus");
+      await writeFile(path.join(root, NASTAVITVE_UCENJA_IZKUSENJ), JSON.stringify({ vklopljen: true, vescine: [sprejeta, kandidat] }));
+      const naloge = Array.from({ length: 16 }, (_, i) => `o-${(0xb0 + i).toString(16).padStart(16, "0")}`);
+      const zN = naloge.find((n) => krakNaloge(n, kandidat.id) === "z")!, bN = naloge.find((n) => krakNaloge(n, kandidat.id) === "brez")!;
+      assert.equal((await prednostMozganov(root, zN, "kontrola-tiska")).prednost, "anthropic|claude-sonnet-4");
+      assert.equal((await prednostMozganov(root, bN, "kontrola-tiska")).prednost, "anthropic|claude-opus-4");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("krak z se zapise samo, ce je bil nasvet res dodan (slepi pregled 57 #2)", async () => {
     const root = await mapa();
     try {

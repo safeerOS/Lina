@@ -256,17 +256,19 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
       const nacrt = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true }).catch(() => null);
       if (nacrt) {
         // NALOGA-57: nauceno samo preuredi ze filtriran red (nikoli pod najmanjso mocjo, nikoli mimo lastnikove izbire stopnje).
-        // Ne ob nadaljevanju (slepi pregled 57 #5): model, ki je odgovoril na prvi obrat, mora ostati isti, red se sme medtem spremeniti.
-        if (uc && !sporocila.some((s) => s.vloga === "asistent")) {
+        // Ob nadaljevanju (po ponovnem zagonu ni pripetega modela) isti deterministicni nacrt vescin kot na prvem obratu, brez lokalnega
+        // modela, ki se med tem lahko spremeni (slepi pregled 57, krog 1 #5 in krog 2 #1).
+        const nadaljevanje = sporocila.some((s) => s.vloga === "asistent");
+        if (uc) {
           const { prednostMozganov, oznaciUporabo } = await import("./ucenje-izkusenj.server.ts");
           const { preurediMozgane } = await import("./izkusnje-model.ts");
           const p: { prednost?: string; id?: string; model: import("./izkusnje-model.ts").LokalniModel | null } = await prednostMozganov(dir, uc.naloga, uc.tip).catch(() => ({ model: null }));
           const lastnikIzbral = !!(await nastavitveIzbire(dir).catch(() => ({ prvi: {} as Record<string, string> }))).prvi[nacrt.stopnja];
-          nacrt.red = preurediMozgane(nacrt.red, { stopnja: nacrt.stopnja, tip: uc.tip, lastnikIzbral, prednost: p.prednost, model: p.model });
+          nacrt.red = preurediMozgane(nacrt.red, { stopnja: nacrt.stopnja, tip: uc.tip, lastnikIzbral, prednost: p.prednost, model: nadaljevanje ? null : p.model });
           if (p.id && p.prednost === `${nacrt.red[0]!.provider}|${nacrt.red[0]!.model}`) oznaciUporabo(dir, uc.naloga, p.id);
         }
         const klic = (m: Parameters<typeof callProviderZOrodji>[0]) => callProviderZOrodji(m, sporocila, orodja, { ...moznosti, vsebinaKlica: false });
-        if (sporocila.some((s) => s.vloga === "asistent")) {
+        if (nadaljevanje) {
           pripet = nacrt.red[0]!;
           uc?.naMozgane(`${pripet.provider}|${pripet.model}`);
           return klic(pripet);
