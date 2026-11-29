@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import { requireOwner } from "./auth.server.ts";
-import { stanjeAvtonomije } from "./avtonomija.server.ts";
 import { mapaPrijave } from "./google-poti.server.ts";
 import { zdravjePrijave } from "./google-prijava-stanje.ts";
 import {
@@ -52,14 +51,14 @@ async function preberiObvezno<T>(root: string, ime: string): Promise<T | null> {
   return readJsonFile<T>(root, ime);
 }
 
-export const PRIVZETI_BRALCI: Record<Exclude<VirPotrebe, "klici">, BralecVira> = {
+/**
+ * Brez avtonomije: meja zaupanja (avtonomija.test.ts) dovoli uvoz avtonomija.server.ts samo v functions.ts, zato bralca
+ * avtonomije poda kajPotrebujeTebeFn v functions.ts. Brez njega vir avtonomija manjka (ni 0).
+ */
+export const PRIVZETI_BRALCI: Record<Exclude<VirPotrebe, "klici" | "avtonomija">, BralecVira> = {
   vprasanja: async (root) => {
     const c = stanjeVprasanjZaRoot(root).vprasanja.filter((v) => v.stanje === "caka");
     return { stevilo: c.length, najstarejse: null };
-  },
-  avtonomija: async (root, token, zdaj) => {
-    const s = await stanjeAvtonomije(token, root, zdaj);
-    return { stevilo: s.cakajoca.length, najstarejse: null };
   },
   n8n: async (root, _t, zdaj) => {
     const s = await preberiObvezno<{ predlogi?: Array<{ stanje?: unknown; ustvarjeno?: unknown }> }>(root, DATOTEKA_PREDLOGOV_N8N);
@@ -95,11 +94,11 @@ export async function kajPotrebujeTebe(
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   if (!(await jeKajPotrebujeVklopljeno(root))) return { vklop: false, viri: [] };
-  const vsi = { ...PRIVZETI_BRALCI, ...bralci };
+  const vsi: Partial<Record<Exclude<VirPotrebe, "klici">, BralecVira>> = { ...PRIVZETI_BRALCI, ...bralci };
   const viri = await Promise.all(
-    (Object.keys(vsi) as Array<keyof typeof vsi>).map(async (vir): Promise<IzidVira | null> => {
+    (Object.keys(vsi) as Array<Exclude<VirPotrebe, "klici">>).map(async (vir): Promise<IzidVira | null> => {
       try {
-        const s = await vsi[vir](root, token, zdaj);
+        const s = await vsi[vir]!(root, token, zdaj);
         return s ? { vir, ...s } : null;
       } catch {
         return { vir, napaka: true };

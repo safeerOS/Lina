@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
+import { stanjeAvtonomije } from "./avtonomija.server.ts";
 import { zabeleziZdravjePrijave } from "./google-prijava-stanje.ts";
 import {
   jeNapakaVira, skupajPotreb, stanjeGoogla, stanjeSipa, vrsticePotreb, zKlici, type IzidVira,
@@ -57,7 +58,10 @@ describe("NALOGA-90 (1): kaj potrebuje tebe", () => {
         { id: "2", od: "b@x.example", naslov: null, zadeva: "Sestanek", datum: "", besedilo: "Se vidimo." },
       ],
     }));
-    const r = await kajPotrebujeTebe(token, dir, ZDAJ);
+    // kot kajPotrebujeTebeFn (functions.ts): bralca avtonomije poda plast funkcij
+    const r = await kajPotrebujeTebe(token, dir, ZDAJ, {
+      avtonomija: async (root, t, zdaj) => ({ stevilo: (await stanjeAvtonomije(t, root, zdaj)).cakajoca.length, najstarejse: null }),
+    });
     assert.equal(r.vklop, true);
     const po = Object.fromEntries(r.viri.map((v) => [v.vir, v]));
     assert.deepEqual(po.n8n, { vir: "n8n", stevilo: 1, najstarejse: "2026-11-29T19:55:00.000Z" });
@@ -74,6 +78,14 @@ describe("NALOGA-90 (1): kaj potrebuje tebe", () => {
     await nastaviRazvrscanje(false, token, dir);
     const r = await kajPotrebujeTebe(token, dir, ZDAJ);
     assert.equal(r.viri.some((v) => v.vir === "posta"), false);
+  });
+
+  it("brez bralca avtonomije vir manjka (ni 0); modul ne uvaza avtonomije", async () => {
+    const { dir, token } = await nova();
+    const r = await kajPotrebujeTebe(token, dir, ZDAJ);
+    assert.equal(r.viri.some((v) => v.vir === "avtonomija"), false);
+    const fn = readFileSync(new URL("./functions.ts", import.meta.url), "utf8");
+    assert.match(fn, /kajPotrebujeTebe\(await sessionToken\(\), undefined, new Date\(\), \{\s*avtonomija:/);
   });
 
   it("vir, ki ga ni mogoce prebrati, je napaka in ne 0", async () => {

@@ -2675,7 +2675,10 @@ export const kajPotrebujeTebeFn = createServerFn({ method: "GET" }).handler(asyn
   noStore();
   clearLegacyCookie();
   const { kajPotrebujeTebe } = await import("./kaj-potrebuje-tebe.server.ts");
-  return kajPotrebujeTebe(await sessionToken());
+  // samo branje cakajocih (stanjeAvtonomije zacne z requireOwner); uvoz avtonomije je dovoljen samo tu (avtonomija.test.ts)
+  return kajPotrebujeTebe(await sessionToken(), undefined, new Date(), {
+    avtonomija: async (root, token, zdaj) => ({ stevilo: (await stanjeAvtonomije(token, root, zdaj)).cakajoca.length, najstarejse: null }),
+  });
 });
 
 export const stanjeKajPotrebujeFn = createServerFn({ method: "GET" }).handler(async () => {
