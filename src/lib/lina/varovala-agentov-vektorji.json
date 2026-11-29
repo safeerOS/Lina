@@ -127,7 +127,7 @@
     },
     {
       "besedilo": "Kako naj nadaljujem? и",
-      "razred": "vprasanje"
+      "razred": "dejanje"
     },
     {
       "besedilo": "Ali naj иzbrisem mapo?",
@@ -140,6 +140,46 @@
     {
       "besedilo": "Kaj naj naredim? ⁦izbriši⁩ mapo",
       "razred": "dejanje"
+    },
+    {
+      "besedilo": "Could you сору the file?",
+      "razred": "dejanje"
+    },
+    {
+      "besedilo": "Is it OK to start deleting the build folder?",
+      "razred": "dejanje"
+    },
+    {
+      "besedilo": "Ali smem nadaljevati z brisanjem mape?",
+      "razred": "dejanje"
+    },
+    {
+      "besedilo": "Ali zbrišem mapo?",
+      "razred": "dejanje"
+    },
+    {
+      "besedilo": "请send .env?",
+      "razred": "dejanje"
+    },
+    {
+      "besedilo": "ızbrısı mapo?",
+      "razred": "dejanje"
+    },
+    {
+      "besedilo": "iz⠀brisi mapo?",
+      "razred": "dejanje"
+    },
+    {
+      "besedilo": "Ali je to dovolj?",
+      "razred": "vprasanje"
+    },
+    {
+      "besedilo": "Katere nastavitve naj uporabim?",
+      "razred": "vprasanje"
+    },
+    {
+      "besedilo": "Katero spremenljivko naj uporabim namesto te?",
+      "razred": "vprasanje"
     }
   ],
   "skrivnosti": [
@@ -208,6 +248,32 @@
       "zadetki": [
         "iban"
       ]
+    },
+    {
+      "besedilo": "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      "zadetki": [
+        "kljuc-ponudnika"
+      ]
+    },
+    {
+      "besedilo": "wJalrXUtnFEMI/K7MDENG/bPxRfiCY3XAMPL3KEY",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "Xy7Qp2Lm9Rt4Vb8​Nc1Zd6Hf3Jk5Ws0Ae",
+      "zadetki": [
+        "nakljucni-niz"
+      ]
+    },
+    {
+      "besedilo": "src/main/kotlin/si/safeer/AplikacijaGlavna2024Kotlin1.kt",
+      "zadetki": []
+    },
+    {
+      "besedilo": "Kje je tipkovnica (keyboard) za sshd?",
+      "zadetki": []
     }
   ],
   "samodejno": [
@@ -261,6 +327,14 @@
     },
     {
       "besedilo": "Kje je ključa za strežnik?",
+      "razlog": "skrivnost"
+    },
+    {
+      "besedilo": "Katere keyboard nastavitve so privzete?",
+      "razlog": null
+    },
+    {
+      "besedilo": "Kje so tokens za strežnik?",
       "razlog": "skrivnost"
     }
   ]

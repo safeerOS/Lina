@@ -64,7 +64,8 @@ const NAJVEC_SAMOPREGLEDOV = 2;
 const NAJVEC_KLICEV_NA_ODGOVOR = 8;
 /** Zacetek izida vprasaj_lastnika, ko je lastnik res odgovoril (ne rok); naloga 41 po njem ponastavi varovalo nezaupanega besedila. */
 const ODGOVOR_LASTNIKA = "Lastnik je odgovoril:";
-const GOL_DA_NE = /^(?:da|ja|ne|ok|okej|v redu|yes|no|nadaljuj|naprej)[\s.!]*$/i;
+/** Kratek odgovor (manj kot 3 besede: »da«, »Da, prosim.«, »seveda«) na vprasanje, ki ga je sestavil model, ni lastnikovo sporocilo. */
+const jeKratekOdgovor = (b: string) => (b.match(/[\p{L}\p{N}]+/gu)?.length ?? 0) < 3;
 
 export type Faza = "tece" | "caka-potrditev" | "caka-lastnika" | "caka-pomocnika" | "koncano" | "ustavljeno" | "napaka";
 
@@ -579,8 +580,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       const r = typeof x.rezultat === "string" ? x.rezultat : "";
       // odgovor z naprave (izNaprave) je ovit podatek - nezaupan kot izid orodja (slepi pregled 41 R5)
       if (r.startsWith("<<<PODATEK")) return true;
-      // samo lastnikovo besedilo ponastavi; gol »da/ne« na vprasanje, ki ga je sestavil model, ne (slepi pregled 41 R4)
-      if (!x.napaka && r.startsWith(ODGOVOR_LASTNIKA) && !GOL_DA_NE.test(r.slice(ODGOVOR_LASTNIKA.length).trim())) return false;
+      // samo lastnikovo besedilo ponastavi; kratek »da/ne/seveda« na vprasanje, ki ga je sestavil model, ne (slepi pregled 41 R4, krog 2)
+      if (!x.napaka && r.startsWith(ODGOVOR_LASTNIKA) && !jeKratekOdgovor(r.slice(ODGOVOR_LASTNIKA.length))) return false;
     }
     return false;
   };

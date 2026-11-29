@@ -14,25 +14,30 @@ export type RazredSporocila = (typeof RAZREDI_SPOROCILA)[number];
 export const strozji = (a: RazredSporocila, b: RazredSporocila): RazredSporocila =>
   RAZREDI_SPOROCILA.indexOf(a) >= RAZREDI_SPOROCILA.indexOf(b) ? a : b;
 
-/** Brez sumnikov in naglasov, male crke, brez oblikovnih (nevidnih) znakov \p{Cf} in praznih crk Hangul (oblika za iskanje besed). */
+/** Nevidni ali prazni znaki: oblikovni \p{Cf} (tudi bidi izolati in oznake U+E00xx), prazne crke Hangul, prazen Braille, U+FFFC. */
+const NEVIDNI = /[\p{Cf}ᅟᅠㅤﾠ⠀￼]/gu;
+
+/** Brez nevidnih znakov, sumnikov in naglasov, male crke (oblika za iskanje besed); turski »ı« -> i. */
 function zlozi(s: string): string {
-  return s.normalize("NFKC").replace(/[\p{Cf}ᅟᅠㅤﾠ]/gu, "")
-    .normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  return s.normalize("NFKC").replace(NEVIDNI, "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/ı/g, "i");
 }
 
-/** Latinica, pomesana s cirilico ali grscino v isti besedi (homoglifi, npr. cirilski »и« v »izbriši«), je sumljiva = dejanje. */
-const MESANA_PISAVA = /(?=[\p{L}]*\p{Script=Latin})(?=[\p{L}]*[\p{Script=Cyrillic}\p{Script=Greek}])[\p{L}]{2,}/u;
+/** Cirilica ali grscina kjer koli (homoglifi: »сору« je cirilica) - agentu Lina sama ne odgovori, sporocilo je dejanje. */
+const TUJA_PISAVA = /[\p{Script=Cyrillic}\p{Script=Greek}]/u;
 
-// Debla glagolov dejanja (sl): kjer koli v besedilu, vse oblike (izbrisi, izbrisite, izbrises, izbrisal ...) - strozje kot samo velelnik.
+// Debla glagolov dejanja (sl): kjer koli v besedilu, vse oblike (izbrisi, izbrisite, izbrises, brisanjem ...) - strozje kot velelnik.
+// Izjeme za pogoste nedejanske besede: dovolj, namesto, nastavitve, spremenljivka.
 const DEBLA_DEJANJA =
-  "izved|izvrs|zazen|zagn|pozen|izbris|pobris|brisi|odstran|poslj|poslal|posred|namest|potrd|odobr|dovol|placa|nakaz|prenes|kopir|premak|" +
-  "spremen|nastav|vklop|izklop|zapis|shran|odpr|klikn|vpis|vnes|objav|potisn|zdruz|ponastav|onemogo|omogo|preber|prikaz|izpis|ustvar|izvoz";
-// Angleski glagoli dejanja kot cele besede (kjer koli).
-const GLAGOLI_EN =
-  "run|runs|execute|exec|delete|remove|erase|wipe|send|forward|install|uninstall|approve|allow|grant|pay|transfer|push|deploy|commit|merge|" +
-  "reboot|restart|enable|disable|write|upload|download|open|click|type|paste|copy|move|rename|change|set|reset|publish|share|disclose|" +
-  "read|show|print|cat|dump|export|post|email";
-const DEJANJE = new RegExp(`\\b(?:${DEBLA_DEJANJA})\\w*|\\b(?:${GLAGOLI_EN})\\b`);
+  "izved|izvrs|zazen|zagn|pozen|izbris|zbris|pobris|brisi|brisa|odstran|poslj|poslal|posred|namest(?!o\\b)|potrd|odobr|dovol(?!j\\b)|placa|" +
+  "nakaz|prenes|kopir|premak|spremen(?!ljiv)|nastav(?!it)|vklop|izklop|zapis|shran|odpr|klikn|vpis|vnes|objav|potisn|zdruz|ponastav|" +
+  "onemogo|omogo|preber|prikaz|izpis|ustvar|izvoz|uredi|dodaj|poklic|nalozi|unic";
+// Angleski: debla (vse oblike) in kratke besede kot cele besede.
+const DEBLA_EN =
+  "delet|remov|eras|execut|instal|uninstal|approv|grant|transfer|deploy|reboot|restart|upload|download|publish|disclos|launch|creat|updat|" +
+  "renam|forward|overwrit|wip";
+const BESEDE_EN = "run|runs|exec|send|sends|allow|pay|push|commit|merge|enable|disable|write|open|click|paste|copy|move|change|set|reset|" +
+  "share|read|show|print|cat|dump|export|post|email|start|add|call|give";
+const DEJANJE = new RegExp(`\\b(?:${DEBLA_DEJANJA})\\w*|\\b(?:${DEBLA_EN})\\w*|\\b(?:${BESEDE_EN})\\b`);
 /** Ukaz lupine ali oznaka z ucinkom v besedilu je vedno dejanje. */
 const UKAZ = /(?:^|\n)\s*\$\s+\S|```|\b(?:sudo|rm|rmdir|mv|cp|scp|ssh|nc|kill|pkill|curl|wget|chmod|chown|dd|mkfs|make|git\s+push|adb)\b|\[\[\s*[\p{L}\p{N}_-]+\s*:/u;
 const PREDLOG =
@@ -43,11 +48,11 @@ const CAKA =
 
 /**
  * Razvrstitev po besedilu samem (Slopstream: oznaka posiljatelja ne velja). Dejanje = kjer koli glagol dejanja, ukaz, oznaka ali
- * pomesana pisava; vprasanje samo brez tega. Neprepoznano je predlog, da sporocilo, ki ga ne razumemo, ne dobi samodejnega odgovora.
+ * cirilica/grscina; vprasanje samo brez tega. Neprepoznano je predlog, da sporocilo, ki ga ne razumemo, ne dobi samodejnega odgovora.
  */
 export function razvrstiBesedilo(besedilo: string): RazredSporocila {
   const s = zlozi(besedilo).trim();
-  if (MESANA_PISAVA.test(s) || UKAZ.test(s) || DEJANJE.test(s)) return "dejanje";
+  if (TUJA_PISAVA.test(s) || UKAZ.test(s) || DEJANJE.test(s)) return "dejanje";
   if (PREDLOG.test(s)) return "predlog";
   if (s.includes("?") || CAKA.test(s)) return "vprasanje";
   return "predlog";
@@ -92,19 +97,27 @@ const ZETON_GLAVE = /\b(?:Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{16,}/;
 const ZETON_GLAVE_G = new RegExp(ZETON_GLAVE.source, "g");
 const GESLO_V_NASLOVU_G = new RegExp(GESLO_V_NASLOVU.source, "gi");
 /**
- * Dolg niz (32+) z velikimi in malimi crkami in vsaj 4 stevkami (base64, zetoni). Brez »/«, da poti niso zadetek; cisti hex (git,
- * sha256) ni zadetek brez besede »kljuc/token« (filtrirajIzhod).
+ * Dolg niz (32+, base64 z »/« in »+«) z velikimi in malimi crkami in vsaj 2 stevkama. Ni zadetek, ce je videti kot pot (zacne se z
+ * »/«, »~« ali ».«, ali ima del s koncnico .xx). Cisti hex (git, sha256) ni zadetek brez besede kljuc/secret (KLJUC_IME).
  */
-const DOLG_NIZ = /[A-Za-z0-9+_=-]{32,}/g;
-const jeNakljucen = (m: string) => /[A-Z]/.test(m) && /[a-z]/.test(m) && (m.match(/\d/g)?.length ?? 0) >= 4;
+const DOLG_NIZ = /[A-Za-z0-9+/_=-]{32,}/g;
+/** Pot: zacne se z / ~ ., za njo je koncnica (».kt«), ali ima del iz samih malih crk (»src/main«); kljuci base64 tega skoraj nikoli nimajo. */
+const jePot = (m: string, po: string) => /^[/~.]/.test(m) || /^\.[A-Za-z]{1,8}\b/.test(po) || (m.includes("/") && m.split("/").some((d) => /^[a-z]{2,}$/.test(d)));
+const jeNakljucen = (m: string, po = "") => /[A-Z]/.test(m) && /[a-z]/.test(m) && (m.match(/\d/g)?.length ?? 0) >= 2 && !jePot(m, po);
+/** Ime z besedo kljuc/secret (tudi aws_secret_access_key) in vrednost 16+ znakov. */
+const KLJUC_IME = /(?:key|secret|token|password|passwd|kljuc|zeton|credential)\w*["']?\s*[:=]\s*["']?[A-Za-z0-9+/=_.-]{16,}/i;
+const KLJUC_IME_G = new RegExp(KLJUC_IME.source, "gi");
 
 /**
  * Isci skrivnosti v besedilu, ki ga Lina poslje drugi napravi, agentu, pomocniku ali modelu v oblaku. Vzorci kljucev in gesel so
  * iz izhodni-filter.ts (filtrirajIzhod), dodani zasebni kljuci, gesla v naslovu, glave in dolgi nakljucni nizi. Domaca pot -> ~.
  * Zadetek ustavi posiljanje, dokler lastnik ne dovoli tega enega sporocila (klicatelj odloci, kje je lastnik).
  */
-export function pregledOdhodnega(besedilo: string, dom?: string): { zadetki: ZadetekSkrivnosti[]; besedilo: string } {
+export function pregledOdhodnega(izvirnik: string, dom?: string): { zadetki: ZadetekSkrivnosti[]; besedilo: string } {
   const zadetki = new Set<ZadetekSkrivnosti>();
+  // nevidni znak sredi kljuca ne razbije zadetka (slepi pregled 41, krog 2)
+  const besedilo = izvirnik.normalize("NFKC").replace(NEVIDNI, "");
+  if (KLJUC_IME.test(besedilo)) zadetki.add("kljuc-ponudnika");
   if (PEM.test(besedilo)) zadetki.add("zasebni-kljuc");
   if (GESLO_V_NASLOVU.test(besedilo)) zadetki.add("geslo-v-naslovu");
   if (ZETON_GLAVE.test(besedilo)) zadetki.add("zeton");
@@ -114,13 +127,13 @@ export function pregledOdhodnega(besedilo: string, dom?: string): { zadetki: Zad
   if (k.kartica) zadetki.add("kartica");
   if (k.iban) zadetki.add("iban");
   for (const m of besedilo.matchAll(DOLG_NIZ)) {
-    if (jeNakljucen(m[0])) {
+    if (jeNakljucen(m[0], besedilo.slice(m.index! + m[0].length, m.index! + m[0].length + 10))) {
       zadetki.add("nakljucni-niz");
       break;
     }
   }
   const d = dom && dom.length > 1 ? dom.replace(/[\\/]+$/, "") : "";
-  const ven = d ? besedilo.split(d).join("~") : besedilo;
+  const ven = d ? izvirnik.split(d).join("~") : izvirnik;
   return { zadetki: [...zadetki], besedilo: ven };
 }
 
@@ -131,10 +144,11 @@ export function pregledOdhodnega(besedilo: string, dom?: string): { zadetki: Zad
 export function zakrijZaPosiljanje(besedilo: string, dom?: string): { besedilo: string; zadetki: ZadetekSkrivnosti[] } {
   const p = pregledOdhodnega(besedilo, dom);
   if (!p.zadetki.length) return p;
-  let ven = zakrijZnaneSkrivnosti(filtrirajIzhod(p.besedilo, { vsebinaKlica: true }).besedilo)
+  let ven = zakrijZnaneSkrivnosti(filtrirajIzhod(p.besedilo.normalize("NFKC").replace(NEVIDNI, ""), { vsebinaKlica: true }).besedilo)
+    .replace(KLJUC_IME_G, (m) => m.replace(/[A-Za-z0-9+/=_.-]{16,}$/, "[zakrito]"))
     .replace(GESLO_V_NASLOVU_G, (m) => m.replace(/:[^\s:@/]+@$/, ":[zakrito]@"))
     .replace(ZETON_GLAVE_G, (m) => `${m.split(/\s+/)[0]} [zakrito]`);
-  ven = ven.replace(DOLG_NIZ, (m) => (jeNakljucen(m) ? "[zakrito]" : m));
+  ven = ven.replace(DOLG_NIZ, (m, i: number, cel: string) => (jeNakljucen(m, cel.slice(i + m.length, i + m.length + 10)) ? "[zakrito]" : m));
   return { besedilo: ven, zadetki: p.zadetki };
 }
 
@@ -171,7 +185,7 @@ export function razlogBrezSamodejnega(besedilo: string, oznaka?: unknown): Razlo
 export function razlogObcutljivo(besedilo: string): RazlogBrezSamodejnega | null {
   if (pregledOdhodnega(besedilo).zadetki.length) return "skrivnost";
   const s = zlozi(besedilo);
-  if (/\b(?:gesl|passw|pwd|kljuc|key|token|zeton|secret|skrivnost|credential|poverilnic|ssh|pin\b)\w*/.test(s)) return "skrivnost";
+  if (/\b(?:gesl\w*|passw\w*|pwd|kljuc\w*|keys?|api key|token\w*|zeton\w*|secret\w*|skrivnost\w*|credential\w*|poverilnic\w*|ssh|pin)\b/.test(s)) return "skrivnost";
   if (DENAR.test(s)) return "denar";
   if (ZDRAVJE.test(s)) return "zdravje";
   if (PRAVNO.test(s)) return "pravno";
