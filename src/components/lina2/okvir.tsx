@@ -20,6 +20,7 @@ import { PrevzetiKliciPanel } from "./prevzeti-klici.tsx";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
 import { t2 } from "./besedila.ts";
 import { cakajocaVprasanja, jeStran, menijStrani, najdiStran, veljavnaStran, type Stran } from "./okvir-meni.ts";
+import { naloziSpomin, zapomniSi } from "./spomin.ts";
 
 /**
  * Lina 2.0: lupina programa (leva zlozljiva navigacija, zgornja vrstica, vsebina). Zasloni z lastnimi podatki
@@ -47,6 +48,55 @@ export function Lina2Okvir(props: Props) {
     return "domov";
   });
   const aktivnaStran = veljavnaStran(stran, nacin);
+  // NALOGA-58: brez izrecnega cilja (#stran, ?stran=, zavihek lupine) Lina odpre zadnji zaslon in drsnik, kjer je uporabnik ostal.
+  const spominNalozen = useRef(false);
+  const drsniki = useRef<Record<string, number>>({});
+  useEffect(() => {
+    const izrecno = window.location.hash.length > 1 || new URLSearchParams(window.location.search).has("stran");
+    let ziv = true;
+    void naloziSpomin().then((sp) => {
+      if (!ziv) return;
+      drsniki.current = { ...sp.drsniki };
+      spominNalozen.current = true;
+      const cilj = sp.stran as Stran | null;
+      if (!izrecno && cilj && veljavnaStran(cilj, nacin) === cilj) {
+        setStran(cilj);
+        obnoviDrsnik(cilj);
+      }
+    });
+    return () => {
+      ziv = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (spominNalozen.current) zapomniSi({ stran: aktivnaStran });
+  }, [aktivnaStran]);
+  // Drsnik pripada zaslonu, ki je prikazan ob koncu zamika (ref), ne zaslonu ob zacetku drsenja.
+  const prikazana = useRef(aktivnaStran);
+  prikazana.current = aktivnaStran;
+  useEffect(() => {
+    let cakam = 0;
+    const obDrsenju = () => {
+      if (!spominNalozen.current || cakam) return;
+      cakam = window.setTimeout(() => {
+        cakam = 0;
+        const y = Math.round(window.scrollY);
+        drsniki.current[prikazana.current] = y;
+        zapomniSi({ drsniki: { [prikazana.current]: y } });
+      }, 300);
+    };
+    window.addEventListener("scroll", obDrsenju, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", obDrsenju);
+      if (cakam) window.clearTimeout(cakam);
+    };
+  }, []);
+  function obnoviDrsnik(cilj: Stran) {
+    window.scrollTo({ top: 0 });
+    const y = drsniki.current[cilj] ?? 0;
+    // Vsebina zaslona se nalozi po izrisu; brskalnik polozaj omeji na visino strani.
+    if (y > 0) window.requestAnimationFrame(() => window.setTimeout(() => window.scrollTo({ top: y }), 120));
+  }
   const [zmanjsan, setZmanjsan] = useState(false);
   const [iskanje, setIskanje] = useState("");
   const [ukaz, setUkaz] = useState<{ id: number; besedilo: string } | null>(null);
@@ -205,7 +255,7 @@ export function Lina2Okvir(props: Props) {
         /* brez hash posodobitve */
       }
     }
-    window.scrollTo({ top: 0 });
+    obnoviDrsnik(v);
   }
 
   pojdiRef.current = pojdi;

@@ -10,6 +10,7 @@ import { UcenjePopravkovKartica } from "./ucenje-popravkov-kartica.tsx";
 import { odpriSnemanje, type Zaklep } from "./odpiranje-mikrofona.ts";
 import { kopirajBesedilo } from "@/lib/lina/odlozisca.ts";
 import { oznakaMozganov } from "./izbira-mozganov.tsx";
+import { naloziSpomin, zapomniSi } from "./spomin.ts";
 
 /** Prva stran programa: pogovor z Lino (tipkanje ali govor) in pregled dneva. Videz: styles.css (.zar, .lina-*). */
 export const DOGODEK_KOLEDAR = "lina-koledar";
@@ -146,6 +147,23 @@ export function AsistentPanel({
   const zaklepMikrofona = useRef<Zaklep>({ zaseden: false });
   const zvok = useRef<HTMLAudioElement | null>(null);
   const ziv = useRef(true);
+
+  // NALOGA-58: nedokoncan osnutek prezivi zapiranje Line; po poslanem sporocilu je prazen (zapis ""), »Pozabi« ga izbrise.
+  const osnutekNalozen = useRef(false);
+  useEffect(() => {
+    let zivo = true;
+    void naloziSpomin().then((sp) => {
+      if (!zivo) return;
+      if (sp.osnutek) setBesedilo((prej) => prej || sp.osnutek);
+      osnutekNalozen.current = true;
+    });
+    return () => {
+      zivo = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (osnutekNalozen.current) zapomniSi({ osnutek: besedilo });
+  }, [besedilo]);
 
   useEffect(() => {
     ziv.current = true;

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { seznamKlicev } from "./klici-seznam.server.ts";
 import { deleteCookie, getCookie, getRequest, getRequestIP, setCookie, setResponseHeader } from "@tanstack/react-start/server";
+import { jeHttpsZahteva, moznostiBrisanjaSeje, moznostiPiskotkaSeje } from "./seja-piskotek.ts";
 import {
   LEGACY_CONVERSATION_COOKIE,
   SESSION_COOKIE,
@@ -129,13 +130,13 @@ function clearLegacyCookie(): void {
   deleteCookie(LEGACY_CONVERSATION_COOKIE, { path: "/", sameSite: "strict" });
 }
 
+function httpsZahteva(): boolean {
+  const zahteva = getRequest();
+  return jeHttpsZahteva(zahteva.url, zahteva.headers);
+}
+
 function writeSessionCookie(token: string): void {
-  setCookie(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "strict",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 14,
-  });
+  setCookie(SESSION_COOKIE, token, moznostiPiskotkaSeje(httpsZahteva()));
 }
 
 /** Naslov vticnice in glave; glave posrednika ali tunela same zadoscajo za zavrnitev. */
@@ -188,7 +189,7 @@ export const loginFn = createServerFn({ method: "POST" })
 export const logoutFn = createServerFn({ method: "POST" }).handler(async () => {
   noStore();
   await logoutOwner(await sessionToken());
-  deleteCookie(SESSION_COOKIE, { path: "/", sameSite: "strict" });
+  deleteCookie(SESSION_COOKIE, moznostiBrisanjaSeje(httpsZahteva()));
   clearLegacyCookie();
   return { ok: true as const };
 });
@@ -1592,6 +1593,27 @@ export const shraniJezikFn = createServerFn({ method: "POST" })
     const { shraniIzbiroJezika } = await import("./jezik.server.ts");
     return shraniIzbiroJezika(data?.izbira, await sessionToken());
   });
+
+// --- NALOGA-58: spomin vmesnika (kje je uporabnik ostal) na strezniku, ker nova vrata lupine izgubijo localStorage. Samo lastnik.
+export const preberiSpominVmesnikaFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  const { preberiSpominVmesnika } = await import("./spomin-vmesnika.server.ts");
+  return preberiSpominVmesnika(await sessionToken());
+});
+
+export const shraniSpominVmesnikaFn = createServerFn({ method: "POST" })
+  .validator((data: unknown) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    const { shraniSpominVmesnika } = await import("./spomin-vmesnika.server.ts");
+    return shraniSpominVmesnika(data, await sessionToken());
+  });
+
+export const pozabiSpominVmesnikaFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  const { pozabiSpominVmesnika } = await import("./spomin-vmesnika.server.ts");
+  return pozabiSpominVmesnika(await sessionToken());
+});
 
 export const dnevnaMotivacijaFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();

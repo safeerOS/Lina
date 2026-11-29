@@ -121,4 +121,53 @@ function koncajDovoljen(argv, dodatno, zeton) {
   return crypto.timingSafeEqual(Buffer.from(dan), Buffer.from(zeton));
 }
 
-module.exports = { APP_ID, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen };
+/** NALOGA-58: velikost in polozaj okna (okno-lupine.json v mapi podatkov). Najmanjse okno, ki se ga se da uporabljati. */
+const NAJMANJSE_OKNO = { width: 640, height: 480 };
+const ZAPIS_OKNA = 1;
+
+/** Stikalo »Zapomni si moje nastavitve vmesnika« iz spomin-vmesnika.json (pise streznik); manjka ali je pokvarjeno = vklopljeno. */
+function smemZapomnitiOkno(besediloSpomina) {
+  try {
+    return JSON.parse(besediloSpomina).zapomni !== false;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Shranjen polozaj -> meje okna ali null. Samo koncna cela stevila, najmanj NAJMANJSE_OKNO, najvec delovna povrsina zaslona;
+ * okno, ki ni vsaj delno na nobenem povezanem zaslonu (odklopljen monitor), se odpre na privzetem mestu.
+ */
+function oknoZaObnovo(besedilo, delovnePovrsine) {
+  let z;
+  try {
+    z = JSON.parse(besedilo);
+  } catch {
+    return null;
+  }
+  if (!z || typeof z !== "object" || z.v !== ZAPIS_OKNA) return null;
+  const st = (x) => (typeof x === "number" && Number.isFinite(x) ? Math.round(x) : null);
+  const x = st(z.x), y = st(z.y), w = st(z.width), h = st(z.height);
+  if (x === null || y === null || w === null || h === null || !Array.isArray(delovnePovrsine)) return null;
+  const sirina = Math.max(w, NAJMANJSE_OKNO.width);
+  const visina = Math.max(h, NAJMANJSE_OKNO.height);
+  // Naslovna vrstica mora biti na zaslonu (vsaj 80 px), sicer okna ni mogoce premakniti.
+  const zaslon = delovnePovrsine.find((d) => x < d.x + d.width - 80 && x + sirina > d.x + 80 && y >= d.y - 20 && y < d.y + d.height - 80);
+  if (!zaslon) return null;
+  const width = Math.min(sirina, zaslon.width);
+  const height = Math.min(visina, zaslon.height);
+  return {
+    x: Math.min(Math.max(x, zaslon.x), zaslon.x + zaslon.width - width),
+    y: Math.min(Math.max(y, zaslon.y), zaslon.y + zaslon.height - height),
+    width,
+    height,
+    povecano: z.povecano === true,
+  };
+}
+
+/** Zapis za okno-lupine.json iz BrowserWindow.getNormalBounds() (meje brez povecave) in stanja povecave. */
+function zapisOkna(meje, povecano) {
+  return JSON.stringify({ v: ZAPIS_OKNA, x: meje.x, y: meje.y, width: meje.width, height: meje.height, povecano: povecano === true });
+}
+
+module.exports = { APP_ID, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };

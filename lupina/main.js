@@ -1,13 +1,13 @@
 // Lupina programa Lina (Electron): zazene lokalni streznik, odpre okno, tece v ozadju (ikona v pladnju).
 // Streznik poslusa samo 127.0.0.1; zeton lupine je nakljucen ob vsakem zagonu in ne zapusti procesa.
-const { app, BrowserWindow, Tray, Menu, nativeImage, shell, dialog, session } = require("electron");
+const { app, BrowserWindow, Tray, Menu, nativeImage, shell, dialog, session, screen } = require("electron");
 const { spawn } = require("child_process");
 const crypto = require("crypto");
 const http = require("http");
 const net = require("net");
 const path = require("path");
 const fs = require("fs");
-const { APP_ID, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen } = require("./pomocniki");
+const { APP_ID, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
 
 const NAMESTITEV = app.isPackaged ? path.join(process.resourcesPath, "lina") : path.join(__dirname, "..");
 const IKONA = path.join(__dirname, "ikona.png");
@@ -16,6 +16,7 @@ let okno = null;
 let pladenj = null;
 let koncujem = false;
 let naslov = "";
+let mapaPodatkovLupine = "";
 // Zeton lupine (nakljucen ob zagonu): streznik ga dobi v okolju, okno ga posilja samo strezniku (naloga 9, V6).
 const zetonLupine = crypto.randomBytes(24).toString("hex");
 // Zeton za »--koncaj« (naloga 9, V10): streznik ga da samo skripti posodobitve. Ni meja proti procesu istega uporabnika (meja je geslo).
@@ -82,6 +83,7 @@ async function zazeniStreznik() {
   const vrata = await prostaVrata();
   const podatki = mapaPodatkov(process.platform, process.env, app.getPath("userData"));
   fs.mkdirSync(podatki, { recursive: true, mode: 0o700 });
+  mapaPodatkovLupine = podatki;
   strez = spawn(process.execPath, [path.join(NAMESTITEV, ".output/server/index.mjs")], {
     cwd: NAMESTITEV,
     env: {
@@ -123,16 +125,50 @@ function dovoliDovoljenja() {
   session.defaultSession.setPermissionCheckHandler((wc, dovoljenje, izvor) => lokalno(izvor) && (dovoljenje === "media" || dovoljenje === "notifications"));
 }
 
+// NALOGA-58: okno se odpre v zadnji velikosti in na zadnjem mestu, ce stikalo »Zapomni si« v Lini ni izklopljeno.
+function beriPodatek(ime) {
+  try {
+    return fs.readFileSync(path.join(mapaPodatkovLupine, ime), "utf8");
+  } catch {
+    return "";
+  }
+}
+
+function shraniOkno() {
+  if (!okno || okno.isDestroyed() || okno.isMinimized() || okno.isFullScreen() || !mapaPodatkovLupine) return;
+  if (!smemZapomnitiOkno(beriPodatek("spomin-vmesnika.json"))) return;
+  const cilj = path.join(mapaPodatkovLupine, "okno-lupine.json");
+  const zacasna = `${cilj}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(zacasna, zapisOkna(okno.getNormalBounds(), okno.isMaximized()), { mode: 0o600 });
+    fs.renameSync(zacasna, cilj);
+  } catch {
+    /* okno se naslednjic odpre privzeto */
+  }
+}
+
 function ustvariOkno() {
+  const shranjeno = smemZapomnitiOkno(beriPodatek("spomin-vmesnika.json"))
+    ? oknoZaObnovo(beriPodatek("okno-lupine.json"), screen.getAllDisplays().map((d) => d.workArea))
+    : null;
   okno = new BrowserWindow({
     width: 1100, height: 760, title: "Lina", icon: IKONA, autoHideMenuBar: true,
+    minWidth: NAJMANJSE_OKNO.width, minHeight: NAJMANJSE_OKNO.height,
+    ...(shranjeno ? { x: shranjeno.x, y: shranjeno.y, width: shranjeno.width, height: shranjeno.height } : {}),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
   });
+  if (shranjeno?.povecano) okno.maximize();
+  let zamik = null;
+  const kasneje = () => {
+    clearTimeout(zamik);
+    zamik = setTimeout(shraniOkno, 800);
+  };
+  for (const dogodek of ["resize", "move", "maximize", "unmaximize"]) okno.on(dogodek, kasneje);
   const zavihek = najdiZavihek(process.argv);
   okno.loadURL(zavihek ? `${naslov}#${zavihek}` : naslov);
   okno.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: "deny" }; });
   okno.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(naslov)) e.preventDefault(); });
-  okno.on("close", (e) => { if (!koncujem) { e.preventDefault(); okno.hide(); } }); // Lina ostane v ozadju
+  okno.on("close", (e) => { clearTimeout(zamik); shraniOkno(); if (!koncujem) { e.preventDefault(); okno.hide(); } }); // Lina ostane v ozadju
   okno.on("closed", () => { okno = null; });
 }
 

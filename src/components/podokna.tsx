@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { t } from "@/lib/lina/besedila.ts";
+import { naloziSpomin, zapomniSi } from "@/components/lina2/spomin.ts";
 import {
   filtrirajPodokna,
   jePodoknoId,
@@ -67,22 +68,33 @@ export function Podokna<D extends DefinicijaPodoken>({
       return true;
     };
 
+    let zivo = true;
     if (!odpriSidro() && !zacetno) {
       const shranjeno = preberiPodokno(vidnaRef.current);
       if (shranjeno) setAktivno(shranjeno);
+      // NALOGA-58: localStorage se z novimi vrati lupine izgubi; spomin na strezniku ostane.
+      else
+        void naloziSpomin().then((sp) => {
+          const id = sp.podokna[def.predpona];
+          if (zivo && id && jePodoknoId(vidnaRef.current, id)) setAktivno(id);
+        });
     }
 
     const obSpremembiSidra = () => {
       odpriSidro();
     };
     window.addEventListener("hashchange", obSpremembiSidra);
-    return () => window.removeEventListener("hashchange", obSpremembiSidra);
+    return () => {
+      zivo = false;
+      window.removeEventListener("hashchange", obSpremembiSidra);
+    };
   }, [def, vidniIdji, zacetno]);
 
   function izberi(id: string, zFokusom: boolean) {
     if (!jePodoknoId(vidna, id)) return;
     setAktivno(id);
     shraniPodokno(def, id);
+    zapomniSi({ podokna: { [def.predpona]: id } });
     if (!zFokusom) return;
     const gumb = gumbi.current[id];
     gumb?.focus();
