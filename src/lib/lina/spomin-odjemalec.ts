@@ -65,12 +65,10 @@ export function ustvariOdjemalecSpomina(fn: StrezniskeFunkcije, moznosti: Moznos
     const p = cakajoce;
     cakajoce = {};
     if (Object.keys(p).length === 0) return;
-    const moj = rod;
+    // Brez preverbe rodu: »Pozabi« in stikalo ta odgovor pocakata in ga nato prepiseta s svojim.
     zadnjePosiljanje = fn
       .shrani(p)
-      .then((s) => {
-        if (moj === rod) nastaviZnan(razberiSpomin(s));
-      })
+      .then((s) => nastaviZnan(razberiSpomin(s)))
       .catch(() => undefined);
   }
 
