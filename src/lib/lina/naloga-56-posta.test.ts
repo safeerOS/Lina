@@ -16,7 +16,7 @@ import { setupOwner } from "./auth.server.ts";
 import { shraniLastniStreznik } from "./keys.server.ts";
 import { nastaviPrivzeteOdvisnostiN8n, potrdiPredlogN8n, predlagajZagonTokaN8n, ukazN8n } from "./n8n.server.ts";
 import { POT_POSILJANJA, VRSTA_IMAP, VRSTA_SMTP, sestaviTokIzOpisa } from "./n8n.ts";
-import { DATOTEKA_ZADNJE_POSTE, GLAVA_POSTE, razberiNameroPoste } from "./posta-pogovor.server.ts";
+import { DATOTEKA_ZADNJE_POSTE, GLAVA_POSTE, nastaviRazvrscanje, razberiNameroPoste } from "./posta-pogovor.server.ts";
 
 const praviFetch = globalThis.fetch;
 const MODEL = "http://127.0.0.1:3192/v1";
@@ -265,6 +265,31 @@ function nastaviPosto(izdelki: Array<Record<string, unknown>>) {
     data: { resultData: { runData: { "Prejeta pošta (IMAP)": [{ data: { main: [izdelki.map((json) => ({ json }))] } }] } } },
   } as (typeof mock.izvedbe)[number]);
 }
+
+describe("NALOGA-86: razvrscanje poste v pogovoru", () => {
+  it("oznake vrst in vrstica skupin; stevilke ostanejo prihod, tuja »Nujno« ne prevzame #1 za osnutek", async () => {
+    odgovorModela = "Povzetek.";
+    const r = await asistentPogovor("Preberi prejeto pošto", token, dir);
+    const b = zadnji(r.zgodovina);
+    assert.match(b, /Razvrstitev: Nujno: #2 · Ostalo: #1/);
+    assert.match(b, /#1 Od: Ana Kos <stranka@podjetje\.example> · Zadeva: Termin servisa · 2026-11-28 · \[Ostalo\]/);
+    assert.match(b, /#2 Od: .* · \[Nujno\]/);
+    const shranjeno = JSON.parse(readFileSync(path.join(dir, DATOTEKA_ZADNJE_POSTE), "utf8")) as { posta: Array<{ naslov: string }> };
+    assert.equal(shranjeno.posta[0]!.naslov, "stranka@podjetje.example");
+    odgovorModela = "Hvala, preverim.";
+    const o = await asistentPogovor("pripravi odgovor na pošto 1", token, dir);
+    assert.match(zadnji(o.zgodovina), /Za: stranka@podjetje\.example;/);
+  });
+
+  it("izklopljeno stikalo: seznam brez oznak in brez vrstice skupin", async () => {
+    await nastaviRazvrscanje(false, token, dir);
+    odgovorModela = "Povzetek.";
+    const r = await asistentPogovor("Preberi prejeto pošto", token, dir);
+    const b = zadnji(r.zgodovina);
+    assert.doesNotMatch(b, /Razvrstitev:|\[Ostalo\]|\[Nujno\]/);
+    assert.match(b, /#1 Od: Ana Kos <stranka@podjetje\.example> · Zadeva: Termin servisa · 2026-11-28\n/);
+  });
+});
 
 describe("naloga 56: slepi pregled - posta", () => {
   it("(1) HTML brez zapiranja (milijon »<«) ne zamrzne branja", async () => {
