@@ -35,8 +35,11 @@ export type OrodjeOrkestratorja = {
   razred: RazredTveganja;
   /** Zahteva lastnikove potrditve. Privzeto: zunanje = da, ostalo = ne. Branje nikoli. Okuzena naloga: vse razen branja = da. */
   potrditev?: boolean;
-  /** Naloga 40: potrditev po argumentih klica (npr. ls brez, rm s potrditvijo); ima prednost pred potrditev, ne pred okuzbo. */
-  potrditevZa?: (argumenti: Record<string, unknown>) => Promise<boolean>;
+  /**
+   * Naloga 40: potrditev po argumentih klica (npr. ls brez, rm s potrditvijo); ima prednost pred potrditev, ne pred okuzbo.
+   * imaPodatke: v zgodovini naloge je ze izid orodja (podatek, v katerem je lahko nezaznan vbrizg).
+   */
+  potrditevZa?: (argumenti: Record<string, unknown>, k: { nalogaId: string; imaPodatke: boolean }) => Promise<boolean>;
   /**
    * Potrditev, kadar je v zgodovini ze kak izid orodja (podatek, ki bi lahko vseboval vrinjeno navodilo, ki ga zaznava vzorcev zgresi).
    * Za orodja brez lastne potrditve, ki pa vodijo v dejanje drugje (dodeli_pomocniku: podobne naloge se tam lahko potrdijo same).

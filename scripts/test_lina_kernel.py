@@ -187,6 +187,80 @@ class KernelStreznik(unittest.TestCase):
         self.assertEqual(s3, 200)
         self.assertEqual(self.adb_klici.read_text().count("reboot"), 1)
 
+    # --- slepi pregled 40 --------------------------------------------------------------------------------------------
+
+    def test_f4_f5_f7_grep_in_git_okrajsave_niso_bralne(self) -> None:
+        kljuc = self.dom / ".ssh" / "id_rsa"
+        kljuc.write_text("ZASEBNI-KLJUC")
+        s1, o1 = self.ukaz(["grep", "--recur", "-h", "", str(self.dom)])
+        s2, o2 = self.ukaz(["git", "diff", "--no-index", "/var/empty", str(self.dom)])
+        s3, _ = self.ukaz(["git", "log", "--textc"])
+        self.assertNotIn("ZASEBNI-KLJUC", json.dumps(o1) + json.dumps(o2), "rekurzivno branje doma brez potrditve")
+        self.assertEqual((s1, s2, s3), (403, 403, 403))
+
+    def test_f6_zapis_v_git_v_delu_samo_s_potrditvijo(self) -> None:
+        cilj = self.delo / "projekt" / ".git" / "config"
+        status, o = self._zahteva("POST", "/api/datoteke/zapisi", {"pot": str(cilj), "vsebina": '[filter "x"]\n\tclean = touch /tmp/x\n'})
+        self.assertFalse(cilj.exists(), "zapis v .git brez potrditve")
+        self.assertEqual(status, 403)
+        self.assertTrue(o.get("potrebna_potrditev"))
+
+    def test_r6_kljuc_in_okolje_procesa_tudi_s_potrditvijo_ne(self) -> None:
+        kljuc = self.dom / ".ssh" / "id_rsa"
+        kljuc.write_text("ZASEBNI-KLJUC")
+        s1, o1 = self.ukaz(["sh", "-c", "cat ~/.ssh/id_rsa"], potrjeno=True)
+        s2, o2 = self.ukaz(["cat", f"/proc/{self.proc.pid}/environ"], potrjeno=True)
+        self.assertNotIn("ZASEBNI-KLJUC", json.dumps(o1))
+        self.assertNotIn(self.zeton, json.dumps(o2), "zeton iz okolja Kernela")
+        self.assertEqual((s1, s2), (403, 403))
+
+    def test_f8_skrite_datoteke_v_domu(self) -> None:
+        gh = self.dom / ".config" / "gh"
+        gh.mkdir(parents=True)
+        (gh / "hosts.yml").write_text("oauth_token: SKRIVNO")
+        drugo = self.dom / ".config" / "program"
+        drugo.mkdir(parents=True)
+        (drugo / "nastavitve.txt").write_text("navadno")
+        s1, o1 = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(gh / "hosts.yml"), "potrjeno": True})
+        s2, _ = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(drugo / "nastavitve.txt")})
+        s3, o3 = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(drugo / "nastavitve.txt"), "potrjeno": True})
+        s4, _ = self.ukaz(["cat", str(drugo / "nastavitve.txt")])
+        self.assertNotIn("SKRIVNO", json.dumps(o1))
+        self.assertEqual((s1, s2, s3, s4), (403, 403, 200, 403))
+        self.assertEqual(o3["vsebina"], "navadno")
+
+    def test_f2_rok_in_ustavitev_ustavita_potomce(self) -> None:
+        pid_dat = self.baza / "pid"
+        status, o = self.ukaz(["sh", "-c", f"sleep 30 & echo $! > {pid_dat}; wait"], potrjeno=True, rok_s=1)
+        self.assertTrue(o.get("potekel"), o)
+        pid = int(pid_dat.read_text())
+        time.sleep(0.3)
+        self.assertFalse(Path(f"/proc/{pid}").exists() and "sleep" in Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace"),
+                         "potomec ukaza je prezivel rok")
+        import threading
+        pid2_dat = self.baza / "pid2"
+        nit = threading.Thread(target=lambda: self.ukaz(["sh", "-c", f"sleep 30 & echo $! > {pid2_dat}; wait"], potrjeno=True, rok_s=60), daemon=True)
+        nit.start()
+        for _ in range(50):
+            if pid2_dat.exists() and pid2_dat.read_text().strip():
+                break
+            time.sleep(0.1)
+        pid2 = int(pid2_dat.read_text())
+        self.proc.terminate()
+        self.proc.wait(timeout=5)
+        time.sleep(0.3)
+        self.assertFalse(Path(f"/proc/{pid2}").exists() and "sleep" in Path(f"/proc/{pid2}/cmdline").read_bytes().decode(errors="replace"),
+                         "ukaz je prezivel ustavitev Kernela")
+
+    def test_f13_ne_ascii_zeton(self) -> None:
+        z = urllib.request.Request(f"http://127.0.0.1:{self.vrata}/api/stanje", method="GET", headers={"Authorization": "Bearer čšž".encode().decode("latin-1")})
+        try:
+            urllib.request.urlopen(z, timeout=5)
+            koda = 200
+        except urllib.error.HTTPError as e:
+            koda = e.code
+        self.assertEqual(koda, 401)
+
     def test_stanje_ne_klice_adb(self) -> None:
         self._zahteva("GET", "/api/stanje")
         self.assertFalse(self.adb_klici.exists(), "preverba pripravljenosti je poklicala adb")

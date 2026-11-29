@@ -386,6 +386,13 @@ async function podpisVelja(root: string, x: object, namen?: string): Promise<boo
   return dobljen.length === pricakovan.length && timingSafeEqual(dobljen, pricakovan);
 }
 
+/**
+ * Naloga 40: id nalog, katerih zanka v TEM procesu prav zdaj tece (naloge ustvari samo lastnik: ukazOrkestratorja, ozji krog).
+ * Lina-Kernel je dosegljiv samo iz take naloge; stanje z diska (lahko podtaknjeno) in koncana naloga ne stejeta.
+ */
+const zankeVTeku = new Set<string>();
+export const jeZankaNalogeVTeku = (id: string): boolean => zankeVTeku.has(id);
+
 export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}): Orkestrator {
   const root = resolveDataDir(dir);
   const mapa = path.join(root, MAPA_ORKESTRATORJA);
@@ -673,7 +680,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       const potrjeno = potrjeniVProcesu.delete(kljucPotrditve(s, k));
       const zDiska = !odprtiVProcesu.has(kljucPotrditve(s, k)) && orodje.razred !== "branje";
       // naloga 40: potrditev po argumentih (pravilo, ne izvedba); napaka pravila = vprasaj lastnika
-      const poArgumentih = !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti).catch(() => true) : undefined;
+      const poArgumentih = !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti, { nalogaId: s.id, imaPodatke: imaPodatke(s) }).catch(() => true) : undefined;
       if (!potrjeno && (zDiska || zahtevaPotrditev(orodje, s.okuzeno, imaPodatke(s), imaZasebne(s), poArgumentih))) {
         s.faza = "caka-potrditev";
         s.cakanje = { klicId: k.id, vprasanjeId: null };
@@ -737,6 +744,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     if (s.faza !== "tece" || s.nepreverjeno) return s;
     const ac = new AbortController();
     prekinitve.set(id, ac);
+    zankeVTeku.add(id);
     odpriTekVLini(root, s.id, "", s.gesloObZacetku);
     try {
       for (;;) {
@@ -863,6 +871,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       return zadnje;
     } finally {
       prekinitve.delete(id);
+      zankeVTeku.delete(id);
     }
   };
 

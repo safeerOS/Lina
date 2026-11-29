@@ -64,20 +64,27 @@ def adb_dovoljen(argumenti: list[str]) -> bool:
 # Naloga 40: pravila po IMENU PROGRAMA (argv[0]), ne po podnizu (prej obid s seznamom ali dvojnim presledkom). Ukaz je vedno seznam
 # argumentov (brez lupine). Razred: »branje« = brez vprasanja, »potrditev« = samo z lastnikovim »da« (zahteva nosi potrjeno: true),
 # »prepovedano« = nikoli. Isto pravilo uporabi Lina pred zagonom (--razvrsti), zato vprasanje lastnika ne potrebuje zagnanega Kernela.
-BRALNI_PROGRAMI = {"ls", "cat", "head", "tail", "wc", "stat", "pwd", "whoami", "id", "uname", "df", "du", "grep", "find", "git",
+# slepi pregled 40 F4: grep ni bralni (GNU sprejme okrajsave --recur, --directories=recurse -> rekurzivni izpis doma)
+BRALNI_PROGRAMI = {"ls", "cat", "head", "tail", "wc", "stat", "pwd", "whoami", "id", "uname", "df", "du", "find", "git",
                    "realpath", "readlink", "sha256sum"}
 # find: zastavice, ki izvedejo ukaz, brisejo ali pisejo
 FIND_NEBRALNE = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
-# grep: rekurzivno branje bi izpisalo tudi vsebino skritih map s kljuci (npr. grep -r "" ~)
-GREP_NEBRALNE = {"-r", "-R", "--recursive", "--dereference-recursive", "-d", "--directories"}
 GIT_BRALNI = {"status", "log", "diff", "show", "ls-files", "rev-parse"}
-# git: zastavice, ki pisejo datoteko ali izvedejo zunanji program
-GIT_NEBRALNE_PREDPONE = ("--output", "--ext-diff", "--textconv", "--exec", "--upload-pack", "--config", "--show-signature", "-c", "-C", "--git-dir", "--work-tree")
+# slepi pregled 40 F5/F7: git sprejme okrajsave dolgih zastavic (--textc, --ext-d) in --no-index (diff cele mape zunaj repozitorija),
+# zato bralni git dovoli samo dolge zastavice s tega seznama (kratke so bralne)
+GIT_DOLGE_BRALNE = {"--oneline", "--stat", "--shortstat", "--numstat", "--name-only", "--name-status", "--short", "--porcelain", "--cached",
+                    "--staged", "--graph", "--decorate", "--all", "--branch", "--abbrev-commit", "--no-color", "--show-toplevel",
+                    "--abbrev-ref", "--is-inside-work-tree", "--reverse", "--merges", "--no-merges", "--first-parent", "--"}
+GIT_DOLGE_BRALNE_PREDPONE = ("--max-count=", "--format=", "--pretty=", "--since=", "--until=", "--author=", "--grep=", "--date=", "--untracked-files=")
 # nikoli, tudi s potrditvijo (unicenje diska)
 PREPOVEDANI_PROGRAMI = {"mkfs", "shred", "wipefs", "dd", "fdisk", "sfdisk", "parted"}
 # mape in datoteke s skrivnostmi: nikoli branje, pisanje ali argument ukaza (tudi s potrditvijo)
 SKRITE_PREPOVEDANE = [".ssh", ".gnupg", ".password-store", ".local/share/keyrings", ".pki", ".aws", ".kube", ".docker", ".mozilla",
-                      ".config/google-chrome", ".config/chromium", ".config/BraveSoftware", ".gemini/oauth_creds.json"]
+                      ".config/google-chrome", ".config/chromium", ".config/BraveSoftware", ".gemini/oauth_creds.json",
+                      ".config/gh", ".npmrc", ".pypirc", ".git-credentials", ".config/git/credentials", ".thunderbird", ".claude",
+                      ".config/rclone", ".bash_history", ".zsh_history", ".python_history", ".var/app"]
+# slepi pregled 40 R6: tudi v nizu argumenta (sh -c "cat ~/.ssh/id_rsa", okolje procesa z zetonom) nikoli, tudi s potrditvijo
+NIZI_PREPOVEDANI = re.compile(r"(?:^|[/~\s'\"=])\.(?:ssh|gnupg|password-store)(?:/|$|[\s'\"])|id_(?:rsa|dsa|ecdsa|ed25519)\b|/proc/[^\s]*environ|lina-kernel\.zeton")
 SKRIVNOSTNO_IME = re.compile(
     r"^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\..+)?|.+\.(?:pem|key|p12|pfx|jks|keystore|gpg|kdbx|tfvars|tfstate(?:\.backup)?|zeton|kljuc)"
     r"|credentials.*\.json|secrets?\..+|\.env.*|\.netrc|\.pgpass|\.kljuc|\.git-credentials|lina-kernel\.zeton)$",
@@ -102,6 +109,13 @@ def prepovedane_mape(dom: Path, podatki: Path | None) -> list[Path]:
     return mape
 
 
+def skrita_v_domu(pot: Path, dom: Path) -> bool:
+    """Pot v domaci mapi s skritim delom (.config, .local ...): tam so poverilnice programov - branje samo s potrditvijo (F8)."""
+    if not _znotraj(dom, pot):
+        return False
+    return any(d.startswith(".") for d in pot.relative_to(dom).parts)
+
+
 def razlog_prepovedane_poti(pot: Path, dom: Path, podatki: Path | None) -> str | None:
     """Pot (ze razresena) je prepovedana: mapa s skrivnostmi, mapa podatkov Line (razen delo/), datoteka s skrivnostjo."""
     if SKRIVNOSTNO_IME.match(pot.name):
@@ -115,10 +129,13 @@ def razlog_prepovedane_poti(pot: Path, dom: Path, podatki: Path | None) -> str |
 
 
 def _kandidati_poti(argument: str) -> list[str]:
-    """Argument, ki je morda pot: vsak argument, ki ni zastavica, in vrednost za '=' (npr. --file=/x); relativni glede na delovno mapo."""
+    """Argument, ki je morda pot: vsak argument, ki ni zastavica, vrednost za '=' (--file=/x) in zlepljena vrednost kratke zastavice
+    (-f/x, F9); relativni glede na delovno mapo."""
     kand = [] if argument.startswith("-") else [argument]
     if "=" in argument:
         kand.append(argument.split("=", 1)[1])
+    if argument.startswith("-") and not argument.startswith("--") and len(argument) > 2:
+        kand.append(argument[2:])
     return [k for k in kand if k]
 
 
@@ -131,7 +148,9 @@ def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None) 
         return "prepovedano", f"program {program} je prepovedan"
     if razlog_prepovedane_poti(mapa, dom, podatki):
         return "prepovedano", "delovna mapa je prepovedana"
-    sistemska = False
+    if any(NIZI_PREPOVEDANI.search(a) for a in argv):
+        return "prepovedano", "argument omenja kljuce ali okolje procesa"
+    sistemska = skrita_v_domu(mapa, dom)
     for a in argv[1:]:
         for k in _kandidati_poti(a):
             p = Path(k).expanduser()
@@ -142,21 +161,28 @@ def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None) 
             # brisanje ali spreminjanje lastnistva celega diska ali domace mape tudi s potrditvijo ne
             if program in ("rm", "rmdir", "chmod", "chown", "chgrp", "mv") and p in (Path("/"), dom):
                 return "prepovedano", f"{program} nad korenom diska ali domaco mapo"
-            if str(p).startswith(SISTEMSKE_PREDPONE):
+            if str(p).startswith(SISTEMSKE_PREDPONE) or skrita_v_domu(p, dom):
                 sistemska = True
     # bralni samo program brez poti (/tmp/x/ls ni ls), brez sistemskih poti
     if "/" in argv[0] or program not in BRALNI_PROGRAMI or sistemska:
         return "potrditev", "ukaz lahko spremeni racunalnik"
     if program == "find" and any(a in FIND_NEBRALNE for a in argv[1:]):
         return "potrditev", "find z izvedbo ali brisanjem"
-    if program == "grep" and any(a in GREP_NEBRALNE or (a.startswith("-") and not a.startswith("--") and ("r" in a or "R" in a)) for a in argv[1:]):
-        return "potrditev", "rekurzivni grep"
     if program == "git":
         if len(argv) < 2 or argv[1] not in GIT_BRALNI:
             return "potrditev", "git ukaz, ki ni samo branje"
-        if any(a.startswith(GIT_NEBRALNE_PREDPONE) for a in argv[2:]):
-            return "potrditev", "git zastavica, ki pise ali izvede program"
+        if any(a.startswith("--") and a not in GIT_DOLGE_BRALNE and not a.startswith(GIT_DOLGE_BRALNE_PREDPONE) for a in argv[2:]):
+            return "potrditev", "git zastavica, ki ni na seznamu bralnih"
     return "branje", "ukaz samo bere"
+
+
+def razvrsti_branje(pot: Path, dom: Path, podatki: Path | None) -> tuple[str, str]:
+    r = razlog_prepovedane_poti(pot, dom, podatki) or ("sistemska psevdo-datoteka" if str(pot).startswith(SISTEMSKE_PREDPONE) else None)
+    if r:
+        return "prepovedano", r
+    if skrita_v_domu(pot, dom):
+        return "potrditev", "skrita datoteka v domaci mapi (nastavitve in poverilnice programov)"
+    return "branje", "branje datoteke"
 
 
 def bralni_git(argv: list[str]) -> list[str]:
@@ -170,8 +196,13 @@ def razvrsti_zapis(pot: Path, dom: Path, podatki: Path | None, dovoljene: list[P
     r = razlog_prepovedane_poti(pot, dom, podatki)
     if r:
         return "prepovedano", r
-    if any(_znotraj(d.resolve(), pot) for d in dovoljene):
-        return "branje", "zapis v delovni mapi naloge"
+    for d in dovoljene:
+        d = d.resolve()
+        if _znotraj(d, pot):
+            # slepi pregled 40 F6: .git/config, .gitattributes, hooki, .vscode ... izvedejo kodo ob kasnejsem bralnem ukazu
+            if any(x.startswith(".") for x in pot.relative_to(d).parts):
+                return "potrditev", "zapis v skrito datoteko ali mapo (.git, .gitattributes ...)"
+            return "branje", "zapis v delovni mapi naloge"
     return "potrditev", "zapis zunaj delovne mape naloge"
 
 
@@ -233,6 +264,48 @@ def okolje_otroka() -> dict[str, str]:
     return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.environ.get("HOME", ""), "LANG": "C.UTF-8"}
 
 
+NAJVEC_IZHODA = 1_000_000  # bajtov stdout/stderr, ki jih streznik vrne (slepi pregled 40 F15)
+_tekoci: set[int] = set()  # skupine procesov tekocih ukazov (ustavitev Kernela jih ustavi, F2)
+
+
+def _beri_omejeno(f: Any) -> str:
+    f.seek(0)
+    return f.read(NAJVEC_IZHODA).decode("utf-8", "replace")
+
+
+def izvedi_v_skupini(argv: list[str], cwd: str, rok_s: int) -> tuple[int, str, str, bool]:
+    """Ukaz v lastni skupini procesov (rok in ustavitev Kernela ustavita tudi potomce); izhod v zacasno datoteko z mejo."""
+    import tempfile
+
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        p = subprocess.Popen(argv, cwd=cwd, stdout=out, stderr=err, stdin=subprocess.DEVNULL, env=okolje_otroka(), start_new_session=True)
+        _tekoci.add(p.pid)
+        potekel = False
+        try:
+            p.wait(timeout=rok_s)
+        except subprocess.TimeoutExpired:
+            potekel = True
+            _ustavi_skupino(p.pid)
+            p.wait()
+        finally:
+            _tekoci.discard(p.pid)
+        return p.returncode, _beri_omejeno(out), _beri_omejeno(err), potekel
+
+
+def _ustavi_skupino(pid: int) -> None:
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _ob_ustavitvi(*_: Any) -> None:
+    """SIGTERM (Lina ustavi Kernel ali PR_SET_PDEATHSIG): najprej tekoci ukazi s potomci, nato konec."""
+    for pid in list(_tekoci):
+        _ustavi_skupino(pid)
+    raise SystemExit(0)
+
+
 class KernelHandler(BaseHTTPRequestHandler):
     strežnik_žeton: str = ""
     dovoli_izvajanje: bool = False
@@ -261,7 +334,8 @@ class KernelHandler(BaseHTTPRequestHandler):
 
         if not prejet_zeton:
             return False
-        return hmac.compare_digest(prejet_zeton, self.strežnik_žeton)
+        # slepi pregled 40 F13: bajti (ne-ASCII glava sicer vrze TypeError -> 500)
+        return hmac.compare_digest(prejet_zeton.encode("utf-8", "replace"), self.strežnik_žeton.encode("utf-8"))
 
     def _poslji_json(self, status: int, podatek: dict[str, Any]) -> None:
         telo = json.dumps(podatek, ensure_ascii=False, indent=2).encode("utf-8")
@@ -388,39 +462,16 @@ class KernelHandler(BaseHTTPRequestHandler):
 
         zacetek = time.time()
         try:
-            postopek = subprocess.run(
-                argv,
-                shell=False,
-                cwd=str(delovni_imenik),
-                capture_output=True,
-                text=True,
-                timeout=rok_s,
-                env=okolje_otroka(),
-                stdin=subprocess.DEVNULL,
-            )
-            trajanje_ms = int((time.time() - zacetek) * 1000)
+            koda, stdout, stderr, potekel = izvedi_v_skupini(argv, str(delovni_imenik), rok_s)
             self._poslji_json(
                 HTTPStatus.OK,
                 {
-                    "uspeh": postopek.returncode == 0,
-                    "koda": postopek.returncode,
-                    "stdout": postopek.stdout,
-                    "stderr": postopek.stderr,
-                    "trajanje_ms": trajanje_ms,
-                    "potekel": False,
-                },
-            )
-        except subprocess.TimeoutExpired as e:
-            trajanje_ms = int((time.time() - zacetek) * 1000)
-            self._poslji_json(
-                HTTPStatus.OK,
-                {
-                    "uspeh": False,
-                    "koda": -1,
-                    "stdout": (e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else e.stdout) or "",
-                    "stderr": f"Ukaz je presegel časovno mejo {rok_s} s.",
-                    "trajanje_ms": trajanje_ms,
-                    "potekel": True,
+                    "uspeh": koda == 0 and not potekel,
+                    "koda": -1 if potekel else koda,
+                    "stdout": stdout,
+                    "stderr": f"Ukaz je presegel časovno mejo {rok_s} s." if potekel else stderr,
+                    "trajanje_ms": int((time.time() - zacetek) * 1000),
+                    "potekel": potekel,
                 },
             )
         except Exception as e:
@@ -498,12 +549,12 @@ class KernelHandler(BaseHTTPRequestHandler):
             return
         datoteka = Path(pot_str).resolve()
         # naloga 40: preverba pred obstojem (odgovor ne izda, ali datoteka s kljucem obstaja)
-        r = razlog_prepovedane_poti(datoteka, self._dom(), self.podatki)
-        if r:
-            self._zavrni(f"Branje ni dovoljeno: {r}.")
+        razred, razlog = razvrsti_branje(datoteka, self._dom(), self.podatki)
+        if razred == "prepovedano":
+            self._zavrni(f"Branje ni dovoljeno: {razlog}.")
             return
-        if str(datoteka).startswith(SISTEMSKE_PREDPONE):
-            self._zavrni("Branje sistemskih psevdo-datotek (/proc, /sys, /dev) ni dovoljeno.")
+        if razred == "potrditev" and telo.get("potrjeno") is not True:
+            self._zavrni(f"Branje potrebuje lastnikovo potrditev: {razlog}.", True)
             return
         if not datoteka.exists() or not datoteka.is_file():
             self._poslji_json(HTTPStatus.NOT_FOUND, {"uspeh": False, "napaka": f"Datoteka ne obstaja: {datoteka}"})
@@ -626,6 +677,7 @@ def zazeni_streznik(gostitelj: str = PRIVZETI_HOST, vrata: int = PRIVZETA_VRATA,
     KernelHandler.dovoljene_mape = [Path(m).resolve() for m in (dovoljene_mape or []) if os.path.isabs(m)]
 
     stars = os.getppid()
+    signal.signal(signal.SIGTERM, _ob_ustavitvi)
     _ob_smrti_starsa(stars)
 
     streznik = ThreadingHTTPServer((gostitelj, vrata), KernelHandler)
@@ -695,8 +747,7 @@ def razvrsti_cli(vhod: str, podatki: str | None, dovoljene: list[str]) -> dict[s
             if vrsta == "zapis":
                 razred, razlog = razvrsti_zapis(pot, dom, pod, [Path(m) for m in dovoljene if os.path.isabs(m)])
             else:
-                r = razlog_prepovedane_poti(pot, dom, pod) or ("sistemska psevdo-datoteka" if str(pot).startswith(SISTEMSKE_PREDPONE) else None)
-                razred, razlog = ("prepovedano", r) if r else ("branje", "branje datoteke")
+                razred, razlog = razvrsti_branje(pot, dom, pod)
         elif vrsta == "adb":
             u = z.get("ukaz")
             razred, razlog = razvrsti_adb([str(x) for x in u] if isinstance(u, list) else [], z.get("naprava") if isinstance(z.get("naprava"), str) else None)

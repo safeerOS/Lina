@@ -130,9 +130,15 @@ export function razvrstiZaKernel(
 
 // --- odjemalec API ---------------------------------------------------------------------------------------------------
 
+// slepi pregled 40 F12: vsak zagon dobi svez nakljucen zeton (samo v pomnilniku Line in v okolju Kernela), ne trajnega iz datoteke
+const zetoniZagona = new Map<number, string>();
+/** Zeton Kernela, ki ga je Lina zagnala na teh vratih (preizkus: preverba, da ga ni v argv). */
+export const zetonZagona = (vrata: number): string | undefined => zetoniZagona.get(vrata);
+const zetonZa = (vrata: number, dir?: string) => zetoniZagona.get(vrata) ?? dobiKernelZeton(dir);
+
 /** Preveri dosegljivost in stanje Lina-Kernel strežnika (brez klica adb; seznam naprav samo z zAdb). */
 export async function preveriKernelStanje(vrata = PRIVZETA_VRATA, dir?: string, zAdb = false): Promise<KernelStanje | null> {
-  const zeton = dobiKernelZeton(dir);
+  const zeton = zetonZa(vrata, dir);
   try {
     const odziv = await fetch(`http://${PRIVZETI_HOST}:${vrata}/api/stanje${zAdb ? "?adb=1" : ""}`, {
       method: "GET",
@@ -149,7 +155,7 @@ export async function preveriKernelStanje(vrata = PRIVZETA_VRATA, dir?: string, 
 }
 
 async function poslji<T>(vrata: number, dir: string | undefined, pot: string, telo: unknown, rokMs: number): Promise<{ status: number; telo: T | null; besedilo: string }> {
-  const zeton = dobiKernelZeton(dir);
+  const zeton = zetonZa(vrata, dir);
   const odziv = await fetch(`http://${PRIVZETI_HOST}:${vrata}${pot}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${zeton}` },
@@ -201,9 +207,10 @@ export async function kernelPreberiDatoteko(
   najvecBajtov = 1_000_000,
   vrata = PRIVZETA_VRATA,
   dir?: string,
+  potrjeno = false,
 ): Promise<KernelDatotekaIzid> {
   try {
-    const r = await poslji<KernelDatotekaIzid>(vrata, dir, "/api/datoteke/preberi", { pot, najvec_bajtov: najvecBajtov }, 5000);
+    const r = await poslji<KernelDatotekaIzid>(vrata, dir, "/api/datoteke/preberi", { pot, najvec_bajtov: najvecBajtov, ...(potrjeno ? { potrjeno: true } : {}) }, 5000);
     return r.telo ?? { uspeh: false, napaka: `Napaka strežnika (${r.status})` };
   } catch (napaka) {
     return { uspeh: false, napaka: napaka instanceof Error ? napaka.message : String(napaka) };
@@ -268,6 +275,8 @@ export class UpraviteljKernela {
   readonly dir: string | undefined;
   private proces: ChildProcess | null = null;
   private zagon: Promise<{ ok: true } | { ok: false; napaka: string }> | null = null;
+  /** Slepi pregled 40 F14: ustavljanje v teku (novi klic pocaka nanj in zazene nov Kernel, ne pise umirajocemu). */
+  private ustavljanje: Promise<boolean> | null = null;
   private readonly naloge = new Set<string>();
   private aktivnih = 0;
   private casMirovanja: unknown = null;
@@ -300,7 +309,7 @@ export class UpraviteljKernela {
   }
 
   tece(): boolean {
-    return !!this.proces && this.proces.exitCode === null && this.proces.signalCode === null;
+    return !!this.proces && !this.ustavljanje && this.proces.exitCode === null && this.proces.signalCode === null;
   }
 
   /** Naloge, ki so v tem zagonu uporabile Kernel (zaradi njih tece). */
@@ -310,6 +319,7 @@ export class UpraviteljKernela {
 
   /** Zazene Kernel, ce se ne tece; vrne, ali je bil zagnan ZDAJ. */
   async zagotovi(): Promise<{ ok: true; zagnan: boolean } | { ok: false; napaka: string }> {
+    if (this.ustavljanje) await this.ustavljanje;
     if (this.tece() && !this.zagon) return { ok: true, zagnan: false };
     if (!this.zagon) this.zagon = this.zazeni().finally(() => (this.zagon = null));
     const z = await this.zagon;
@@ -325,13 +335,24 @@ export class UpraviteljKernela {
     const root = resolveDataDir(this.dir);
     const args = ["-I", skripta, "--host", PRIVZETI_HOST, "--port", String(this.vrata), "--podatki", root];
     if (this.o.dovoliIzvajanje !== false) args.push("--dovoli-izvajanje");
+    const zeton = randomBytes(32).toString("hex");
     // naloga 38: zeton prek okolja, ne v argv (/proc/<pid>/cmdline vidi vsak lokalni proces); Kernel ga ne preda otrokom
     const p = spawn("python3", args, {
       detached: false,
-      stdio: "ignore",
-      env: { PATH: this.o.path ?? "/usr/bin:/bin", HOME: this.o.dom ?? process.env.HOME ?? "", LINA_KERNEL_TOKEN: dobiKernelZeton(this.dir) },
+      stdio: ["ignore", "pipe", "ignore"],
+      env: { PATH: this.o.path ?? "/usr/bin:/bin", HOME: this.o.dom ?? process.env.HOME ?? "", LINA_KERNEL_TOKEN: zeton },
     });
     p.on("error", () => undefined);
+    // F12: zeton gre na vrata sele, ko je NAS proces javil, da poslusa (bind uspel); prej bi ga dobil proces, ki je vrata zasedel vmes
+    let izpis = "";
+    const poslusa = new Promise<boolean>((r) => {
+      p.stdout!.on("data", (d: Buffer) => {
+        if (izpis.length < 4096) izpis += String(d);
+        if (izpis.includes(`posluša na http://${PRIVZETI_HOST}:${this.vrata}`)) r(true);
+      });
+      p.once("exit", () => r(false));
+      setTimeout(() => r(false), 5000).unref?.();
+    });
     p.once("exit", () => {
       if (this.proces === p) this.odklopi();
     });
@@ -345,18 +366,19 @@ export class UpraviteljKernela {
       }
     };
     process.once("exit", this.naIzhod);
-    for (let i = 0; i < 50; i++) {
-      await new Promise((r) => setTimeout(r, 100));
-      if (!this.tece()) break;
+    if (await poslusa) {
+      zetoniZagona.set(this.vrata, zeton);
       const s = await preveriKernelStanje(this.vrata, this.dir);
       // pripravljen je samo NAS proces (ne drug na istih vratih)
       if (s && s.pid === p.pid) return { ok: true };
     }
-    await this.ustavi();
+    // slepi pregled 40 F1: ne javni ustavi() (ta caka na ta zagon = sam nase)
+    await this.ustaviProces(p);
     return { ok: false, napaka: "Lina-Kernel se ni zagnal v 5 s." };
   }
 
   private odklopi(): void {
+    zetoniZagona.delete(this.vrata);
     if (this.naIzhod) process.removeListener("exit", this.naIzhod);
     this.naIzhod = null;
     this.proces = null;
@@ -368,8 +390,14 @@ export class UpraviteljKernela {
   /** Ustavi Kernel in pocaka, da proces izgine (vrata potem ne poslusajo); vrne, ali je kaj tekel. */
   async ustavi(): Promise<boolean> {
     if (this.zagon) await this.zagon.catch(() => undefined);
+    if (this.ustavljanje) return this.ustavljanje;
     const p = this.proces;
     if (!p) return false;
+    this.ustavljanje = this.ustaviProces(p).finally(() => (this.ustavljanje = null));
+    return this.ustavljanje;
+  }
+
+  private async ustaviProces(p: ChildProcess): Promise<boolean> {
     const konec = new Promise<void>((r) => {
       if (p.exitCode !== null || p.signalCode !== null) return r();
       p.once("exit", () => r());
@@ -471,13 +499,12 @@ export type OdvisnostiOrodijKernela = {
 };
 
 const ID_NALOGE = /^o-[a-f0-9]{16}$/;
-const ZIVE_FAZE = new Set(["tece", "caka-potrditev", "caka-lastnika", "caka-pomocnika"]);
 const napaka = (n: string): IzidOrodja => ({ ok: false, napaka: n });
 
-async function privzetoJeNalogaLastnika(dir: string | undefined, id: string): Promise<boolean> {
-  const { orkestrator } = await import("./orkestrator.server.ts");
-  const s = await orkestrator(dir).preberi(id).catch(() => null);
-  return !!s && !s.nepreverjeno && ZIVE_FAZE.has(s.faza);
+async function privzetoJeNalogaLastnika(id: string): Promise<boolean> {
+  // zanka lastnikove naloge v tem procesu prav zdaj tece (ne stanje z diska)
+  const { jeZankaNalogeVTeku } = await import("./orkestrator.server.ts");
+  return jeZankaNalogeVTeku(id);
 }
 
 async function privzeteDovoljeneMape(dir: string | undefined, dom?: string): Promise<string[]> {
@@ -495,7 +522,7 @@ const izpisUkaza = (i: KernelUkazIzid) =>
  */
 export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): OrodjeOrkestratorja[] {
   const u = () => odv.upravitelj ?? upraviteljKernela(dir);
-  const jeLastnikova = (id: string) => (odv.jeNalogaLastnika ?? ((x: string) => privzetoJeNalogaLastnika(dir, x)))(id);
+  const jeLastnikova = (id: string) => (odv.jeNalogaLastnika ?? privzetoJeNalogaLastnika)(id);
   const dovoljene = () => (odv.dovoljeneMape ?? (() => privzeteDovoljeneMape(dir, odv.dom ?? u().dom)))();
   const razvrsti = async (v: VhodRazvrstitve) => razvrstiZaKernel(v, { dir, dom: odv.dom ?? u().dom, dovoljene: v.vrsta === "zapis" ? await dovoljene() : [] });
   /** Skupna pot vsakega klica: stikalo, lastnikova naloga, pravilo, zagon po potrebi, sporocilo o zagonu. */
@@ -514,8 +541,14 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     const besedilo = `${izid.zagnan ? `${SPOROCILO_ZAGNALA}\n` : ""}${izid.izid.besedilo}`;
     return izid.izid.ok ? { ok: true, rezultat: besedilo } : napaka(besedilo);
   };
-  // pred vprasanjem lastnika: odloci pravilo (ne zagnan Kernel), zato vbrizgan klic Kernela ne zazene, preden lastnik odgovori
-  const potrebujePotrditev = async (v: VhodRazvrstitve) => (await razvrsti(v)).razred === "potrditev";
+  // pred vprasanjem lastnika: odloci pravilo (ne zagnan Kernel), zato vbrizgan klic Kernela ne zazene, preden lastnik odgovori.
+  // Slepi pregled 40 F3: zaznava vbrizga je samo vzorec - ko je v nalogi ze podatek (splet, datoteka, e-posta) in Kernel za to nalogo
+  // se ne tece, ZAGON caka lastnika tudi za branje (nezaupan vir ne sme sprozti zagona); ko tece, branje ostane brez vprasanja.
+  const potrebujePotrditev = async (v: VhodRazvrstitve, k: { nalogaId: string; imaPodatke: boolean }) => {
+    const r = await razvrsti(v);
+    if (r.razred === "prepovedano") return false; // zavrne izvedi, brez vprasanja in brez zagona
+    return r.razred === "potrditev" || (k.imaPodatke && !(u().tece() && u().nalogeVUporabi().includes(k.nalogaId)));
+  };
   const argv = (a: Record<string, unknown>) => (Array.isArray(a.ukaz) ? a.ukaz.map(String) : []);
   const vhodUkaza = (a: Record<string, unknown>): VhodRazvrstitve => ({ vrsta: "ukaz", ukaz: argv(a), ...(typeof a.mapa === "string" ? { mapa: a.mapa } : {}) });
   const vhodAdb = (a: Record<string, unknown>): VhodRazvrstitve => ({ vrsta: "adb", ukaz: argv(a), ...(typeof a.naprava === "string" ? { naprava: a.naprava } : {}) });
@@ -523,7 +556,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
   return [
     {
       razred: "pisanje",
-      potrditevZa: (a) => potrebujePotrditev(vhodUkaza(a)),
+      potrditevZa: (a, k) => potrebujePotrditev(vhodUkaza(a), k),
       zasebniIzid: true,
       rokMs: 11 * 60_000,
       definicija: {
@@ -547,7 +580,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     {
       // branje ne spremeni nicesar (razred ni »branje« zaradi okuzene naloge: tam caka lastnika); skrivnosti zavrne pravilo
       razred: "pisanje",
-      potrditevZa: async () => false,
+      potrditevZa: (a, k) => potrebujePotrditev({ vrsta: "preberi", pot: String(a.pot) }, k),
       zasebniIzid: true,
       definicija: {
         ime: "kernel_preberi",
@@ -555,14 +588,15 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
         parametri: { type: "object", properties: { pot: { type: "string", maxLength: 512 } }, required: ["pot"] },
       },
       izvedi: (a, k) =>
-        klic(k, { vrsta: "preberi", pot: String(a.pot) }, async () => {
-          const i = await kernelPreberiDatoteko(String(a.pot), 200_000, u().vrata, dir);
+        klic(k, { vrsta: "preberi", pot: String(a.pot) }, async (potrjeno) => {
+          const i = await kernelPreberiDatoteko(String(a.pot), 200_000, u().vrata, dir, potrjeno);
           return { ok: i.uspeh, besedilo: i.uspeh ? (i.vsebina ?? "").slice(0, 6000) : `Branje ni uspelo: ${i.napaka ?? "napaka"}` };
         }),
     },
     {
       razred: "pisanje",
-      potrditevZa: (a) => potrebujePotrditev({ vrsta: "zapis", pot: String(a.pot) }),
+      potrditevZa: (a, k) => potrebujePotrditev({ vrsta: "zapis", pot: String(a.pot) }, k),
+      zasebniIzid: true,
       definicija: {
         ime: "kernel_zapisi",
         opis: "Lina-Kernel: zapise besedilno datoteko (absolutna pot). V delovni kopiji naloge brez vprasanja, drugje lastnik potrdi; nikoli v mape s kljuci.",
@@ -580,7 +614,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     },
     {
       razred: "pisanje",
-      potrditevZa: (a) => potrebujePotrditev(vhodAdb(a)),
+      potrditevZa: (a, k) => potrebujePotrditev(vhodAdb(a), k),
       zasebniIzid: true,
       definicija: {
         ime: "kernel_adb",
