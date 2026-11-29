@@ -201,7 +201,8 @@ export async function vertexAccessToken(
     tek.catch(() => undefined);
     const { token, pretece } = await Promise.race([tek, rok]);
     if (!token) throw new Error("Could not load the default credentials.");
-    zabeleziZdravjePrijave("deluje");
+    // Pozen izid po pozabi ali menjavi racuna ne prepise stanja prijave (slepi pregled 2).
+    if (rod === rodZetona) zabeleziZdravjePrijave("deluje");
     // Ce je bil zeton medtem pozabljen (odjava, menjava projekta), ga ne shranimo nazaj.
     if (rod === rodZetona && pretece !== null && pretece - REZERVA_IZTEKA_MS > zdaj) {
       shranjen = { token, do: pretece - REZERVA_IZTEKA_MS };
@@ -211,7 +212,7 @@ export async function vertexAccessToken(
   } catch (error) {
     // Naloga 71: potekla (zavrnjena, pokvarjena) in manjkajoca prijava imata vsaka svoje besedilo; omrezje ni napaka prijave.
     const vrsta = vrstaNapakePrijave(error);
-    if (vrsta) zabeleziZdravjePrijave(vrsta);
+    if (vrsta && rod === rodZetona) zabeleziZdravjePrijave(vrsta);
     if (vrsta === "potekla") throw new Error(PRIJAVA_POTEKLA);
     if (vrsta === "manjka") throw new Error(ADC_MANJKA);
     throw new Error("Prijava Google Cloud ni uspela.");

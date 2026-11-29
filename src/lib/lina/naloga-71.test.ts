@@ -40,6 +40,7 @@ describe("razvrstitev napak prijave (izmerjeno z google-auth-library 29. 11. 202
     assert.equal(vrstaNapakePrijave(zavrnjen), "potekla");
     assert.equal(vrstaNapakePrijave(Object.assign(new Error("x"), { response: { data: { error: "invalid_client" } } })), "potekla");
     assert.equal(vrstaNapakePrijave(new SyntaxError("Expected double-quoted property name in JSON")), "potekla");
+    assert.equal(vrstaNapakePrijave(new Error("Invalid JSON key file: Expected double-quoted property name in JSON at position 27")), "potekla");
     assert.equal(vrstaNapakePrijave(new Error("Could not load the default credentials. Browse to ...")), "manjka");
     assert.equal(vrstaNapakePrijave(new Error("fetch failed")), null);
     assert.equal(vrstaNapakePrijave(new Error("Rok prijave Google Cloud je potekel.")), null);
@@ -151,7 +152,7 @@ describe("kljuc Gemini: vzrok iz details[].reason, navodilo s povezavo, kljuc ni
 
 describe("celota: zacasni HOME s pokvarjeno ADC, en gumb, nadomestek gcloud, »Prijava deluje«", () => {
   const GCLOUD = path.join(PODATKI, "gcloud", "google-cloud-sdk", "bin", "gcloud");
-  const nadomestek = (tokenUspe: boolean) => {
+  const nadomestek = (tokenUspe: boolean, zamikS = 0) => {
     mkdirSync(path.dirname(GCLOUD), { recursive: true });
     writeFileSync(
       GCLOUD,
@@ -162,6 +163,7 @@ case "$*" in
     printf '%s' '{"type":"authorized_user","client_id":"izmisljen","client_secret":"izmisljen","refresh_token":"izmisljen"}' > "$CLOUDSDK_CONFIG/application_default_credentials.json"
     exit 0 ;;
   *"print-access-token"*)
+    sleep ${zamikS}
     ${tokenUspe ? 'test -f "$CLOUDSDK_CONFIG/application_default_credentials.json" && echo "ya29.izmisljen-dostopni-zeton" && exit 0' : 'echo "ERROR: invalid_grant" 1>&2'}
     exit 1 ;;
 esac
@@ -181,6 +183,9 @@ exit 2
     zabeleziZdravjePrijave("neznano");
     const zeton = await setupOwner("geslo-preizkus-71", PODATKI);
 
+    // Pravi klic Vertex (mozgani) prebere pokvarjeno privzeto ADC: Lina ve, da je prijava potekla.
+    const klic = await callProvider({ provider: "vertex", model: "gemini-3-flash-preview", key: "", project: "izmisljen-projekt", location: "global", text: "Pozdrav" });
+    assert.deepEqual(klic, { ok: false, sporocilo: PRIJAVA_POTEKLA, vzrok: "prijava" });
     const prej = await racun.stanjeGoogleRacuna(zeton, PODATKI);
     assert.equal(prej.zdravje, "potekla");
     assert.equal(prej.prijavljen, false);
@@ -214,5 +219,124 @@ exit 2
     let zadnje = await racun.stanjeGoogleRacuna(z, PODATKI);
     await pocakaj(async () => (zadnje = await racun.stanjeGoogleRacuna(z, PODATKI)).preverba === "napaka");
     assert.equal(zadnje.preverba, "napaka");
+  });
+});
+
+describe("slepi pregled (29. 11. 2026): najdbe 1-4", { skip: process.platform === "win32" }, () => {
+  const GCLOUD = path.join(PODATKI, "gcloud", "google-cloud-sdk", "bin", "gcloud");
+  const nadomestek = (zamikS: number) => {
+    writeFileSync(
+      GCLOUD,
+      `#!/bin/sh
+case "$*" in
+  *"application-default login"*)
+    mkdir -p "$CLOUDSDK_CONFIG"
+    printf '%s' '{"type":"authorized_user","client_id":"izmisljen","client_secret":"izmisljen","refresh_token":"izmisljen"}' > "$CLOUDSDK_CONFIG/application_default_credentials.json"
+    exit 0 ;;
+  *"print-access-token"*) sleep ${zamikS}; echo "ya29.izmisljen-dostopni-zeton"; exit 0 ;;
+esac
+exit 2
+`,
+    );
+    chmodSync(GCLOUD, 0o755);
+  };
+  const zavrnjen = () => Object.assign(new Error("invalid_grant"), { response: { data: { error: "invalid_grant" } } });
+
+  it("4: brez omrezja stanje ne caka ob vsaki zahtevi (najvec en poskus na minuto)", async () => {
+    const z = await loginOwner("geslo-preizkus-71", PODATKI);
+    assert.ok(existsSync(path.join(PODATKI, "google-prijava", "application_default_credentials.json")));
+    zabeleziZdravjePrijave("neznano");
+    adc.pozabiZeton();
+    let poskusov = 0;
+    adc.nastaviPridobitevZaPreizkus(async () => {
+      poskusov += 1;
+      throw new Error("fetch failed");
+    });
+    try {
+      await racun.stanjeGoogleRacuna(z, PODATKI);
+      const s2 = await racun.stanjeGoogleRacuna(z, PODATKI);
+      assert.equal(s2.zdravje, "neznano");
+      assert.equal(poskusov, 1);
+    } finally {
+      adc.nastaviPridobitevZaPreizkus(null);
+    }
+  });
+
+  it("1: »Prijava deluje« ne skrije kasnejsega poteka", async () => {
+    const z = await loginOwner("geslo-preizkus-71", PODATKI);
+    nadomestek(0);
+    await racun.zacniGooglePrijavo(z, PODATKI);
+    let st = await racun.stanjeGoogleRacuna(z, PODATKI);
+    await pocakaj(async () => (st = await racun.stanjeGoogleRacuna(z, PODATKI)).preverba === "deluje");
+    assert.equal(st.preverba, "deluje");
+    adc.pozabiZeton();
+    adc.nastaviPridobitevZaPreizkus(async () => Promise.reject(zavrnjen()));
+    try {
+      await assert.rejects(adc.vertexAccessToken(), (e: Error) => e.message === PRIJAVA_POTEKLA);
+      st = await racun.stanjeGoogleRacuna(z, PODATKI);
+      assert.equal(st.zdravje, "potekla");
+      assert.notEqual(st.preverba, "deluje");
+    } finally {
+      adc.nastaviPridobitevZaPreizkus(null);
+    }
+  });
+
+  it("2: pozabi racun med preverbo - pozen izid ne javi »deluje«", async () => {
+    const z = await loginOwner("geslo-preizkus-71", PODATKI);
+    nadomestek(2);
+    await racun.zacniGooglePrijavo(z, PODATKI);
+    let st = await racun.stanjeGoogleRacuna(z, PODATKI);
+    await pocakaj(async () => (st = await racun.stanjeGoogleRacuna(z, PODATKI)).preverba === "tece");
+    assert.equal(st.preverba, "tece");
+    await racun.pozabiGoogleRacun(z, PODATKI);
+    await new Promise((r) => setTimeout(r, 2600));
+    st = await racun.stanjeGoogleRacuna(z, PODATKI);
+    assert.equal(st.preverba, "mirno");
+    assert.notEqual(st.zdravje, "deluje");
+    assert.equal(st.prijavljen, false);
+  });
+
+  it("2: pozen izid zetona po pozabi ne prepise stanja prijave", async () => {
+    zabeleziZdravjePrijave("potekla");
+    adc.pozabiZeton();
+    const tek = adc.vertexAccessToken(async () => {
+      await new Promise((r) => setTimeout(r, 100));
+      return { token: "izmisljen", pretece: null };
+    });
+    adc.pozabiZeton();
+    await tek;
+    assert.equal(zdravjePrijave(), "potekla");
+  });
+
+  it("3: stara privzeta ADC drugega orodja brez klica Vertex ne sprozi obvestila", async () => {
+    const z = await loginOwner("geslo-preizkus-71", PODATKI);
+    assert.ok(!existsSync(path.join(PODATKI, "google-prijava", "application_default_credentials.json")));
+    assert.ok(existsSync(path.join(DOM, ".config", "gcloud", "application_default_credentials.json")));
+    zabeleziZdravjePrijave("neznano");
+    adc.pozabiZeton();
+    let poskusov = 0;
+    adc.nastaviPridobitevZaPreizkus(async () => {
+      poskusov += 1;
+      throw zavrnjen();
+    });
+    try {
+      const st = await racun.stanjeGoogleRacuna(z, PODATKI);
+      assert.equal(st.zdravje, "neznano");
+      assert.equal(poskusov, 0);
+    } finally {
+      adc.nastaviPridobitevZaPreizkus(null);
+    }
+  });
+
+  it("pokvarjena LININA prijava (keyFilename, prava knjiznica) -> potekla in obvestilo", async () => {
+    const z = await loginOwner("geslo-preizkus-71", PODATKI);
+    mkdirSync(path.join(PODATKI, "google-prijava"), { recursive: true });
+    writeFileSync(path.join(PODATKI, "google-prijava", "application_default_credentials.json"), '{"type":"authorized_user", pokvarjeno');
+    zabeleziZdravjePrijave("neznano");
+    adc.nastaviPridobitevZaPreizkus(null);
+    adc.pozabiZeton();
+    const st = await racun.stanjeGoogleRacuna(z, PODATKI);
+    assert.equal(st.zdravje, "potekla");
+    assert.equal(st.prijavljen, true);
   });
 });

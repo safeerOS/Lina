@@ -28,14 +28,15 @@ export function zdravjePrijave(): ZdravjePrijave {
 /**
  * Vrsta napake knjiznice google-auth (izmerjeno 29. 11. 2026, google-auth-library v Lini): zavrnjen osvezitveni zeton ima
  * response.data.error (invalid_grant, pri izmisljenem odjemalcu invalid_client); pokvarjena datoteka vrze SyntaxError; brez
- * datoteke »Could not load the default credentials«. Omrezje in rok niso napaka prijave (null): uporabnika ne odjavimo.
+ * datoteke »Could not load the default credentials«. Pokvarjena Linina datoteka (keyFilename) vrze »Invalid JSON key file« (izmerjeno
+ * v meritvi 29. 11. 2026). Omrezje in rok niso napaka prijave (null): uporabnika ne odjavimo.
  */
 export function vrstaNapakePrijave(napaka: unknown): "manjka" | "potekla" | null {
   const odgovor = (napaka as { response?: { data?: { error?: unknown } } } | null)?.response?.data?.error;
   if (typeof odgovor === "string" && /^(invalid_grant|invalid_client|unauthorized_client)$/.test(odgovor)) return "potekla";
   if (napaka instanceof SyntaxError) return "potekla";
   const sporocilo = napaka instanceof Error ? napaka.message : "";
-  if (sporocilo === PRIJAVA_POTEKLA || /invalid_grant/i.test(sporocilo)) return "potekla";
+  if (sporocilo === PRIJAVA_POTEKLA || /invalid_grant|^Invalid JSON key file/i.test(sporocilo)) return "potekla";
   if (!sporocilo || sporocilo === ADC_MANJKA || /could not load the default credentials|application_default_credentials|enoent|no_adc/i.test(sporocilo)) {
     return "manjka";
   }

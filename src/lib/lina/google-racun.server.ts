@@ -1,6 +1,4 @@
 import { existsSync, mkdirSync } from "node:fs";
-import { homedir } from "node:os";
-import path from "node:path";
 import { obnoviOsvezevanjePoMenjavi, pozabiZeton, vertexAccessToken } from "./adc.server.ts";
 import { preberiProjekteRest, type ProjektGoogle } from "./google-projekti.ts";
 import { httpsFetch } from "./providers.ts";
@@ -19,7 +17,6 @@ import {
   zacniPrijavo,
   type StanjePrijave,
 } from "./prijava-google.server.ts";
-import { jeWindows } from "./platforma.server.ts";
 import { resolveDataDir } from "./store.server.ts";
 import { zabeleziZdravjePrijave, zdravjePrijave, type ZdravjePrijave } from "./google-prijava-stanje.ts";
 import { klicTece } from "./voice.server.ts";
@@ -79,21 +76,19 @@ function prijavaPoUspehu(root: string): StanjePrijave {
   return p;
 }
 
-/** Privzeta ADC uporabnika (kot jo najde google-auth): GOOGLE_APPLICATION_CREDENTIALS, sicer mapa gcloud po sistemu. */
-function privzetaAdc(): string {
-  const izOkolja = process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim();
-  if (izOkolja) return izOkolja;
-  const koren = jeWindows() ? (process.env.APPDATA ?? path.join(homedir(), "AppData", "Roaming")) : path.join(homedir(), ".config");
-  return path.join(koren, "gcloud", "application_default_credentials.json");
-}
+/** Brez omrezja ostane stanje »neznano«: novi poskus najprej cez minuto, da zahteva za stanje ne caka vsakic (slepi pregled 4). */
+const ODMOR_PREVERBE_MS = 60_000;
+let zadnjiPoskus = 0;
 
 /**
- * Ena preverba, dokler stanje ni znano, in samo ce datoteka prijave obstaja (brez Googla ni klica). Potekle prijave ne preverjamo
- * znova vsako minuto (kot pregled A5): spremeni jo nova prijava ali prvi uspesen klic Vertex.
+ * Ena preverba, dokler stanje ni znano, in samo ce obstaja Linina LASTNA prijava. Privzeto ADC drugih orodij oceni sele pravi klic
+ * Vertex (slepi pregled 3: uporabnik brez Vertexa ne dobi obvestila zaradi stare prijave drugega orodja). Potekle prijave ne
+ * preverjamo znova (kot pregled A5): spremeni jo nova prijava ali prvi uspesen klic Vertex.
  */
 async function preveriZdravje(root: string): Promise<void> {
-  if (zdravjePrijave() !== "neznano") return;
-  if (!existsSync(potAdc(mapaPrijave(root))) && !existsSync(privzetaAdc())) return;
+  if (zdravjePrijave() !== "neznano" || Date.now() - zadnjiPoskus < ODMOR_PREVERBE_MS) return;
+  if (!existsSync(potAdc(mapaPrijave(root)))) return;
+  zadnjiPoskus = Date.now();
   // vertexAccessToken zabelezi zdravje sam (deluje, manjka, potekla); omrezna napaka ni potekla prijava.
   await vertexAccessToken().then(
     () => undefined,
@@ -106,6 +101,8 @@ export async function stanjeGoogleRacuna(token: string | null, dir?: string): Pr
   await requireOwner(token, root);
   const prijava = prijavaPoUspehu(root);
   if (prijava.faza !== "caka") await preveriZdravje(root);
+  // »Prijava deluje« velja, dokler je zadnji znani izid prijave uspeh (slepi pregled 1: kasnejsi potek se mora pokazati).
+  if (preverba === "deluje" && zdravjePrijave() !== "deluje") preverba = "mirno";
   return {
     gcloudNajden: poisciGcloud(mapaOrodja(root)) !== null,
     namestljiv: arhivZaPlatformo() !== null,
@@ -180,6 +177,9 @@ export async function pozabiGoogleRacun(token: string | null, dir?: string): Pro
   await pozabiGoogle(poisciGcloud(mapaOrodja(root)), mapaPrijave(root), pozabiZeton);
   // Po pozabi stanje prijave ni vec znano (privzeta ADC se preveri znova).
   zabeleziZdravjePrijave("neznano");
+  zadnjiPoskus = 0;
+  // Pozna preverba prijave, ki je tekla med pozabo, stanja ne prepise (slepi pregled 2).
+  rodPreverbe += 1;
   preverba = "mirno";
   return stanjeGoogleRacuna(token, dir);
 }
