@@ -213,7 +213,10 @@ export function preveriZahtevo(v: unknown, zdaj: number = Date.now()): ZahtevaSi
   if (o.navodila !== undefined && o.navodila !== null) {
     const n = o.navodila as Record<string, unknown>;
     if (typeof n !== "object" || !Number.isSafeInteger(n.cas) || (n.cas as number) < 0) throw new NapakaSinhron("Neveljavna navodila.");
-    navodila = { besedilo: besedilo(n.besedilo, MEJA_NAVODIL, "navodila").trim(), cas: n.cas as number };
+    // naloga 87 (R1-4b): cas v prihodnosti (npr. 2^53-1) bi za vedno zavrnil poznejsa navodila drugih naprav (n.cas > shranjeni);
+    // taka navodila se preskocijo (ne zavrnejo cele zahteve, kot pri klicih: zastrupljen vnos ne zatakne sinhronizacije)
+    const b = besedilo(n.besedilo, MEJA_NAVODIL, "navodila").trim();
+    navodila = (n.cas as number) > zdaj + PRIHODNOST_KLICA_MS ? null : { besedilo: b, cas: n.cas as number };
   }
   let preskoceniPrihodnost = 0;
   // Posamezen neveljaven vnos se PRESKOCI (ne zavrne cele zahteve): zastrupljen zapis ne sme za vedno zatakniti sinhronizacije.
@@ -232,7 +235,8 @@ export function preveriZahtevo(v: unknown, zdaj: number = Date.now()): ZahtevaSi
     epoha: typeof o.epoha === "string" && /^[0-9a-f]{16}$/.test(o.epoha) ? o.epoha : undefined,
     klici,
     preskoceniPrihodnost,
-    pogovor: sez(o.pogovor, "pogovor").flatMap((p) => { try { return [preveriPogovor(p)]; } catch { return []; } }),
+    // naloga 87 (R1-4c): sporocilo s casom v prihodnosti bi pri razvrscanju po casu izrinilo pravo zgodovino (meja MEJA_SPOROCIL)
+    pogovor: sez(o.pogovor, "pogovor").flatMap((p) => { try { const v = preveriPogovor(p); return Date.parse(v.cas) > zdaj + PRIHODNOST_KLICA_MS ? [] : [v]; } catch { return []; } }),
     navodila,
     izbrisani: sez(o.izbrisani, "izbrisani").filter((x): x is string => typeof x === "string" && ID_KLICA.test(x)),
   };
