@@ -249,8 +249,19 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     const t = orodjaUpravljanja(root, l.odv);
     pozabiOknoNaloge(NALOGA);
     const r = await orodje(t, "dovoli_okno_racunalnika").izvedi({ okno: PRIVZETO_OKNO.xid, aplikacija: "Gedit", naslov: "drugo okno", namen: "uredi" }, k(true));
-    assert.match(tekst(r), /ne tisto, ki ga je lastnik potrdil/);
-    assert.equal(vezavaNaloge(NALOGA), undefined);
+    assert.match(tekst(r), /ni okno, ki ga je lastnik potrdil/);
+    assert.equal(vezavaNaloge(NALOGA), undefined, "zavrnjena vezava ne nastane");
+    // id tujega zasebnega okna z izmisljenimi podatki: izid ne izda dejanskega razreda in naslova
+    const zas: Okno = { xid: "77", razred: "Thunderbird", naslov: "Prejeto - Pošta", pid: 99 };
+    const lz = lazno({ okno: PRIVZETO_OKNO, okna: [PRIVZETO_OKNO, zas] });
+    const rz = tekst(await orodjaUpravljanja(root, lz.odv).find((x) => x.definicija.ime === "dovoli_okno_racunalnika")!.izvedi({ okno: "77", aplikacija: "Gedit", naslov: "nekaj", namen: "x x x" }, k(true)));
+    assert.doesNotMatch(rz, /Thunderbird|Prejeto/, rz);
+    // vodilne nicle: isti id, ne osmisko
+    const r0 = await orodje(t, "dovoli_okno_racunalnika").izvedi({ okno: `00${PRIVZETO_OKNO.xid}`, aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "uredi" }, k(true));
+    assert.equal("ok" in r0 && r0.ok, true, tekst(r0));
+    assert.equal(vezavaNaloge(NALOGA)?.xid, PRIVZETO_OKNO.xid);
+    assert.equal(l.pomocnikKlici.find((x) => x.ukaz === "okno")?.arg.aktivno, true, "okno v ospredju: pomocnik zahteva ACTIVE");
+    pozabiOknoNaloge(NALOGA);
     // potrditev da v ospredje okno Line: vezava gre po id okna, ki ga je lastnik videl, ne po ospredju
     const l2 = lazno({ oknoPo: () => "999" });
     const t2 = orodjaUpravljanja(root, l2.odv);
@@ -290,7 +301,7 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
   it("tocka 8: klik z xdotool - preklop fokusa med pripravo zavrne klik; kazalec se vrne na prvotni polozaj (+-0)", async () => {
     const root = await koren();
     // brez drevesa (pot B), okno v ospredju se po premiku kazalca zamenja
-    const l = lazno({ pomocnik: () => ({ ok: false, koda: "brez_drevesa", napaka: "ni drevesa" }), oknoPo: (n) => (n < 1 ? PRIVZETO_OKNO.xid : "555") });
+    const l = lazno({ pomocnik: () => ({ ok: false, koda: "brez_drevesa", napaka: "ni drevesa" }), oknoPo: (n) => (n < 2 ? PRIVZETO_OKNO.xid : "555") });
     const t = await dovoljeno(l, root);
     assert.match(tekst(await orodje(t, "drevo_okna_racunalnika").izvedi({ namen: "poglej" }, k())), /Pot B/);
     const r = await orodje(t, "klik_v_oknu_racunalnika").izvedi({ x: 50, y: 60, namen: "pritisni gumb" }, k(true));
