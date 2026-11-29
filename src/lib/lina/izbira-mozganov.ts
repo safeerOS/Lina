@@ -119,7 +119,7 @@ export function jePrehodnaNapaka(r: { ok: boolean; sporocilo?: string; vzrok?: s
 export function opisPrehodne(r: { sporocilo?: string; vzrok?: string }): string {
   if (r.vzrok === "omejitev") return "dosežena omejitev zahtevkov";
   if (r.vzrok === "dobroimetje") return "porabljena kvota ali ni dobroimetja";
-  if (r.vzrok === "prijava") return "prijava v Google ni veljavna - čakam, da se znova prijavite (Nastavitve → Računalnik in ključi → »Prijava z Google«)";
+  if (r.vzrok === "prijava") return "prijava v Google ni veljavna - čakam, da se znova prijavite (Nastavitve → Možgani → »Prijava z Google«)";
   if (/\(5\d\d\)/.test(r.sporocilo ?? "")) return "strežnik ponudnika ne odgovarja";
   return "ponudnik ni odgovoril pravočasno";
 }

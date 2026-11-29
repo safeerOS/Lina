@@ -24,7 +24,9 @@ const { ADC_MANJKA, PRIJAVA_POTEKLA, vrstaNapakePrijave, zabeleziZdravjePrijave,
 const adc = await import("./adc.server.ts");
 const { loginOwner, setupOwner } = await import("./auth.server.ts");
 const racun = await import("./google-racun.server.ts");
-const { callProvider } = await import("./providers.ts");
+const { callProvider, callProviderZOrodji } = await import("./providers.ts");
+const { izberiDelujocModel } = await import("./samodejni-model.server.ts");
+const ORODJA = [{ ime: "beri", opis: "Prebere datoteko.", parametri: { type: "object", properties: { pot: { type: "string" } }, required: ["pot"] } }] as never;
 const { jePrehodnaNapaka, opisPrehodne } = await import("./izbira-mozganov.ts");
 const { klicZNadomestnim } = await import("./izbira-mozganov.server.ts");
 const { STOPNJE } = await import("./izbira-mozganov.ts");
@@ -90,6 +92,40 @@ describe("mozgani: potekla prijava preklopi na drug kljuc ali pove, da cakajo pr
       adc.pozabiZeton();
     }
   });
+  it("klic z orodji (orkestrator) ob potekli prijavi vrne vzrok prijava", async () => {
+    adc.pozabiZeton();
+    adc.nastaviPridobitevZaPreizkus(async () => Promise.reject(Object.assign(new Error("invalid_grant"), { response: { data: { error: "invalid_grant" } } })));
+    try {
+      const r = await callProviderZOrodji(
+        { provider: "vertex", model: "gemini-3-flash-preview", key: "", project: "izmisljen-projekt", location: "global" },
+        [{ vloga: "uporabnik", besedilo: "Pozdrav" }] as never,
+        ORODJA,
+      );
+      assert.deepEqual(r, { ok: false, sporocilo: PRIJAVA_POTEKLA, vzrok: "prijava" });
+      assert.equal(jePrehodnaNapaka(r), true);
+    } finally {
+      adc.nastaviPridobitevZaPreizkus(null);
+      adc.pozabiZeton();
+    }
+  });
+  it("shranjevanje Vertexa brez prijave ni zavrnjeno (samodejna izbira vrne sporocilo brez vzroka, kot prej)", async () => {
+    adc.pozabiZeton();
+    adc.nastaviPridobitevZaPreizkus(async () => Promise.reject(new Error("Could not load the default credentials.")));
+    const prej = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error("omrezje v preizkusu ni dovoljeno");
+    }) as typeof fetch;
+    try {
+      const izid = await izberiDelujocModel({ provider: "vertex", key: "", project: "izmisljen-projekt", location: "global", zaKlice: true });
+      assert.equal(izid.ok, false);
+      assert.ok(!izid.ok && izid.vzrok === undefined);
+      assert.ok(!izid.ok && izid.sporocilo === ADC_MANJKA);
+    } finally {
+      globalThis.fetch = prej;
+      adc.nastaviPridobitevZaPreizkus(null);
+      adc.pozabiZeton();
+    }
+  });
   it("klicZNadomestnim: ob potekli prijavi odgovori drug enako mocen kljuc", async () => {
     const m = (oznaka: string) => ({ provider: "vertex", model: "gemini-3-flash-preview", key: "", oznaka }) as never;
     const nacrt = { stopnja: STOPNJE[0]!, razlog: "preizkus", red: [m(""), m("drugi")] };
@@ -139,6 +175,20 @@ describe("kljuc Gemini: vzrok iz details[].reason, navodilo s povezavo, kljuc ni
     assert.equal(r.vzrok, "kljuc");
     assert.match(r.sporocilo, /https:\/\/aistudio\.google\.com\/apikey/);
     assert.ok(!r.sporocilo.includes(KLJUC));
+  });
+  it("klic z orodji (orkestrator): 403 API_KEY_SERVICE_BLOCKED -> isto navodilo", async () => {
+    const prej = globalThis.fetch;
+    globalThis.fetch = (async () => odgovor(403, "API_KEY_SERVICE_BLOCKED")) as typeof fetch;
+    try {
+      const r = await callProviderZOrodji({ provider: "gemini", model: "gemini-2.5-flash", key: KLJUC }, [{ vloga: "uporabnik", besedilo: "Pozdrav" }] as never, ORODJA);
+      assert.equal(r.ok, false);
+      if (r.ok) return;
+      assert.equal(r.vzrok, "kljuc");
+      assert.match(r.sporocilo, /API_KEY_SERVICE_BLOCKED/);
+      assert.ok(!r.sporocilo.includes(KLJUC));
+    } finally {
+      globalThis.fetch = prej;
+    }
   });
   it("429 RESOURCE_EXHAUSTED -> kvota, vzrok omejitev (preklop na drug kljuc)", async () => {
     const r = await klic(odgovor(429, null, "RESOURCE_EXHAUSTED"));

@@ -150,7 +150,8 @@ export async function izberiDelujocModel(o: {
     if (r.ok) return { ok: true, model, ...(seznam ? { seznam } : {}) };
     if (r.vzrok === "model") continue;
     // Naloga 71: stalno navodilo za kljuc Gemini (z vzrokom in povezavo) ostane; drugje splosni razlog brez telesa ponudnika.
-    if (r.vzrok) return { ok: false, sporocilo: jeNavodiloKljucaGemini(r.sporocilo) ? r.sporocilo : razlogVzroka(provider, r.vzrok), vzrok: r.vzrok };
+    // Prijava (Vertex) ni napaka kljuca: shranjevanje ostane kot pred nalogo 71 (privzeti model z opozorilom, ne zavrnitev).
+    if (r.vzrok && r.vzrok !== "prijava") return { ok: false, sporocilo: jeNavodiloKljucaGemini(r.sporocilo) ? r.sporocilo : razlogVzroka(provider, r.vzrok), vzrok: r.vzrok };
     return { ok: false, sporocilo: r.sporocilo };
   }
   return {

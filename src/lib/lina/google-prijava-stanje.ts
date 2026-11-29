@@ -3,9 +3,9 @@
  * Loceno od adc.server.ts, ker ga stiri preizkusi zamenjajo z modulom s tocno stirimi izvozi (nov izvoz bi tam padel ob povezavi).
  * Besedila so slovenska kot ostala besedila streznika; nikoli ne vsebujejo ukaza za terminal.
  */
-export const ADC_MANJKA = "Na tem računalniku ni prijave v Google. V Nastavitvah → Računalnik in ključi kliknite »Prijava z Google«.";
+export const ADC_MANJKA = "Na tem računalniku ni prijave v Google. V Nastavitvah → Možgani kliknite »Prijava z Google«.";
 export const PRIJAVA_POTEKLA =
-  "Prijava v Google je potekla. V Nastavitvah → Računalnik in ključi kliknite »Prijava z Google«; Lina odpre Googlovo prijavo v brskalniku.";
+  "Prijava v Google je potekla. V Nastavitvah → Možgani kliknite »Prijava z Google«; Lina odpre Googlovo prijavo v brskalniku.";
 
 /** Napaka prijave Google (manjka ali potekla): klicatelj jo pokaze uporabniku in mozgani poskusijo drug kljuc. */
 export function jeNapakaPrijave(sporocilo: string): boolean {

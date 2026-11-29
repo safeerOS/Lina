@@ -186,7 +186,7 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
         <p role="status">{t("gpNamestitevTece")}</p>
       ) : s.prijavljen ? (
         <>
-          <p>{t("gpPrijavljen")}</p>
+          {s.zdravje === "potekla" ? null : <p>{t("gpPrijavljen")}</p>}
           {projekti.length === 0 ? (
             <details className="mt-2 text-xs">
               <summary className="cursor-pointer font-semibold">{t("gpKakoNaslov")}</summary>
@@ -214,7 +214,7 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
           <div className="mt-3 flex flex-wrap gap-2">
             {s.zdravje === "potekla" ? (
               <button type="button" disabled={blokirano} onClick={() => void izvedi(() => zacniGoogleFn())} className={`${gumb} bg-[var(--color-ink-fill)] disabled:opacity-50`}>
-                {t("gpPrijaviZnova")}
+                {t("gpGumb")}
               </button>
             ) : null}
             <button

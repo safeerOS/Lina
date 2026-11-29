@@ -171,7 +171,7 @@ export function razlogVzroka(provider: BrainProvider, vzrok: VzrokNapake): strin
   if (vzrok === "kljuc") return `${ime}: ključ ni veljaven ali nima dovoljenja.`;
   if (vzrok === "dobroimetje") return `${ime}: na računu ni dobroimetja.`;
   if (vzrok === "omejitev") return `${ime}: dosežena omejitev zahtevkov, poskusite čez trenutek.`;
-  if (vzrok === "prijava") return `${ime}: prijava v Google ni veljavna; v Nastavitvah → Računalnik in ključi kliknite »Prijava z Google«.`;
+  if (vzrok === "prijava") return `${ime}: prijava v Google ni veljavna; v Nastavitvah → Možgani kliknite »Prijava z Google«.`;
   return `${ime}: izbrani model ni na voljo; ob shranjevanju ključa Lina sama izbere delujočega.`;
 }
 
@@ -184,7 +184,7 @@ const POVEZAVA_CREDENTIALS = "https://console.cloud.google.com/apis/credentials"
 const NAVODILA_GEMINI = {
   omejen: `Gemini: ključ je omejen in ne sme klicati Gemini API (API_KEY_SERVICE_BLOCKED). V Google Cloud Console → APIs & Services → Credentials odprite ta ključ in pri »API restrictions« dovolite »Generative Language API« (ali izberite »Don't restrict key«): ${POVEZAVA_CREDENTIALS}`,
   omejitevOdjemalca: `Gemini: ključ dovoljuje klice samo z določenih spletnih strani, naslovov IP ali aplikacij. V Google Cloud Console → Credentials odprite ključ in pri »Application restrictions« izberite »None«: ${POVEZAVA_CREDENTIALS}`,
-  neveljaven: `Gemini: ključ ni veljaven (napačno prepisan, izbrisan ali preklican). V Google AI Studio ustvarite nov ključ in ga prilepite v Nastavitve → Računalnik in ključi: ${POVEZAVA_AI_STUDIO}`,
+  neveljaven: `Gemini: ključ ni veljaven (napačno prepisan, izbrisan ali preklican). V Google AI Studio ustvarite nov ključ in ga prilepite v Nastavitve → Možgani: ${POVEZAVA_AI_STUDIO}`,
   izklopljen: `Gemini: v projektu tega ključa Generative Language API ni vklopljen. Ustvarite ključ v Google AI Studio (API vklopi sam) ali API vklopite v Google Cloud Console: ${POVEZAVA_AI_STUDIO}`,
   kvota: `Gemini: porabljena kvota ključa ali preveč zahtevkov. Počakajte nekaj minut; omejitve in obračun ključa preverite v Google AI Studio: ${POVEZAVA_AI_STUDIO}`,
   dovoljenje: `Gemini: ključ nima dovoljenja za ta klic. Preverite omejitve ključa v Google Cloud Console → Credentials ali ustvarite nov ključ v Google AI Studio: ${POVEZAVA_CREDENTIALS}`,
@@ -1459,6 +1459,11 @@ export async function callProviderZOrodji(
           }) ?? `Ponudnik je zavrnil klic (${response.status}).`;
         return { ok: false, sporocilo: hideSecret(sporocilo, secret), ...(vzrok ? { vzrok } : {}) };
       }
+      // Naloga 71: tudi klic z orodji (orkestrator) pove vzrok zavrnitve kljuca Gemini s povezavo.
+      if (zNaslovom.provider === "gemini") {
+        const navodilo = navodiloKljucaGemini(response.status, raw);
+        if (navodilo) return { ok: false, sporocilo: navodilo.sporocilo, vzrok: navodilo.vzrok };
+      }
       return {
         ok: false,
         sporocilo: hideSecret(`Ponudnik je zavrnil klic (${response.status}).`, secret),
@@ -1479,7 +1484,8 @@ export async function callProviderZOrodji(
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Klic ponudnika ni uspel.";
-    if (message === ADC_MANJKA) return { ok: false, sporocilo: ADC_MANJKA };
+    // Naloga 71: vzrok »prijava« sprozi preklop na drug kljuc tudi v klicu z orodji (orkestrator).
+    if (message === ADC_MANJKA || jeNapakaPrijave(message)) return { ok: false, sporocilo: message, vzrok: "prijava" };
     if (error instanceof Error && error.name === "TimeoutError") return { ok: false, sporocilo: "Ponudnik ni odgovoril pravočasno." };
     if (/redirect/i.test(message)) return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
     return { ok: false, sporocilo: hideSecret(message, secret) };
