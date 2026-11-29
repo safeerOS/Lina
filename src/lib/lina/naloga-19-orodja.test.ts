@@ -45,6 +45,7 @@ const PROGRAMIRANJE_PISANJE = [
 /** Naloga 43: zaslon in naprave (zaslon-naprave.test.ts preveri potrditve in varovala po orodju). */
 const ZASLON = [
   "posnetek_zaslona_racunalnika", "posnetek_zaslona_naprave", "drevo_zaslona_naprave", "izberi_aplikacijo_za_preizkus", "preveri_aplikacijo_na_napravi", "dnevnik_aplikacije", "vnos_v_aplikaciji", "vnos_na_napravi", // naloga 43
+  "okno_v_ospredju_racunalnika", "dovoli_okno_racunalnika", "drevo_okna_racunalnika", "najdi_v_oknu_racunalnika", "element_na_tocki_okna", "dejanje_v_oknu_racunalnika", "klik_v_oknu_racunalnika", // naloga 68
 ];
 /** Naloga 50: povezane naprave prek Safeer Linka (naprave-link.test.ts preveri potrditve in varovala po orodju). */
 const NAPRAVE = [
@@ -165,7 +166,8 @@ describe("naloga 19: register orodij", () => {
     for (const x of o.values()) {
       assert.equal(x.definicija.parametri.type, "object", x.definicija.ime);
       // poisci_projektne_poti: poizvedba je neobvezna (brez nje vrne vse dovoljene poti)
-      if (x.definicija.ime !== "poisci_projektne_poti") assert.ok(Array.isArray(x.definicija.parametri.required) && x.definicija.parametri.required.length > 0, x.definicija.ime);
+      // najdi_v_oknu_racunalnika (naloga 68): ime ALI vloga (vsaj eno preveri orodje samo)
+      if (x.definicija.ime !== "poisci_projektne_poti" && x.definicija.ime !== "najdi_v_oknu_racunalnika") assert.ok(Array.isArray(x.definicija.parametri.required) && x.definicija.parametri.required.length > 0, x.definicija.ime);
       assert.ok(x.definicija.opis.length > 20, x.definicija.ime);
     }
     for (const i of ["seznam_mape", "preberi_datoteko", "poisci_v_znanju"]) {
