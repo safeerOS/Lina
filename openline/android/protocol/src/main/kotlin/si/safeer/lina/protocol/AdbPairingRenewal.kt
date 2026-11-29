@@ -24,6 +24,11 @@ object AdbPairingRenewal {
     const val RETRY_MS = 30 * 60_000L
     /** Najdaljse odprtje seznanjanja; cuvaj v lupini ga zapre, tudi ce Lina umre. */
     const val WINDOW_MS = 20_000L
+    /**
+     * Po toliko zaporednih neuspehih obnova do nove seznanitve ne odpira vec vrat (telefon, kjer pot ne dela, ali napadalec):
+     * velja opomnik naloge 89. Preklice obSeznanitvi.
+     */
+    const val MAX_FAILURES = 6
     const val DISCOVER_MS = 8_000L
     const val PASSWORD_LENGTH = 24
     private const val NAME_PREFIX = "lina-"
@@ -52,6 +57,8 @@ object AdbPairingRenewal {
         val shellRunning: Boolean,
         /** Klic v teku ali seznanjanje, ki ga je odprl kdo drug (uporabnik v Nastavitvah, PairingService): ne odpiraj. */
         val busy: Boolean,
+        /** Zaporedni neuspehi od zadnje uspesne seznanitve. */
+        val failures: Int,
         val lastAttemptMs: Long,
         val nowMs: Long,
     )
@@ -73,6 +80,7 @@ object AdbPairingRenewal {
     fun decide(f: Facts): Decision {
         if (!f.enabled || !f.paired || f.lost) return Decision.OFF
         val at = nextAt(f.pairedAtMs, f.allowedMs) ?: return Decision.OFF
+        if (f.failures >= MAX_FAILURES) return Decision.OFF
         if (!f.onWifi || !f.wirelessOn || !f.shellRunning || f.busy) return Decision.WAIT
         val since = f.nowMs - f.lastAttemptMs
         // poskus v prihodnosti (ura premaknjena nazaj) ne ustavi obnove za vedno

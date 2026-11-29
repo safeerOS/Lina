@@ -27,8 +27,9 @@ class AdbPairingRenewalTest {
         wifi: Boolean = true,
         shell: Boolean = true,
         busy: Boolean = false,
+        failures: Int = 0,
         last: Long = 0L,
-    ) = AdbPairingRenewal.Facts(on, paired, lost, at, allowed, wireless, wifi, shell, busy, last, now)
+    ) = AdbPairingRenewal.Facts(on, paired, lost, at, allowed, wireless, wifi, shell, busy, failures, last, now)
 
     @Test
     fun `pri privzetih 7 dneh je naslednja obnova po 5 dneh`() {
@@ -81,6 +82,27 @@ class AdbPairingRenewalTest {
     @Test
     fun `brez lupine ni obnove`() {
         assertEquals(Decision.WAIT, AdbPairingRenewal.decide(f(t0 + 6 * day, shell = false)))
+    }
+
+    @Test
+    fun `po MAX_FAILURES zaporednih neuspehih ne odpira vec`() {
+        val pozno = t0 + 6 * day
+        assertEquals(Decision.RENEW, AdbPairingRenewal.decide(f(pozno, failures = AdbPairingRenewal.MAX_FAILURES - 1)))
+        assertEquals(Decision.OFF, AdbPairingRenewal.decide(f(pozno, failures = AdbPairingRenewal.MAX_FAILURES)))
+        assertEquals(Decision.OFF, AdbPairingRenewal.decide(f(t0, at = 0L, failures = AdbPairingRenewal.MAX_FAILURES)))
+    }
+
+    @Test
+    fun `lupina razume ukaza in ju ne zavrne kot skrivnost`() {
+        val s = AdbPairingRenewal.newSecret(SecureRandom())
+        val odpri = AdbPairingRenewal.openRequest(s)
+        val zapri = """{"op":"${AdbPairingRenewal.OP_CLOSE}"}"""
+        assertEquals(AdbPairingRenewal.OP_OPEN, ShellAuth.parseOp(odpri)?.get("op"))
+        assertEquals(AdbPairingRenewal.OP_CLOSE, ShellAuth.parseOp(zapri)?.get("op"))
+        assertFalse(ShellAuth.requestCarriesSecrets(odpri))
+        assertFalse(ShellAuth.requestCarriesSecrets(zapri))
+        assertTrue(odpri.toByteArray(Charsets.UTF_8).size < ShellAuth.MAX_LINE_BYTES)
+        assertEquals(s, AdbPairingRenewal.parseOpen(odpri))
     }
 
     @Test

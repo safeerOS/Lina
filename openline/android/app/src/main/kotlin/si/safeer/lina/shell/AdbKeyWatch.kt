@@ -81,7 +81,9 @@ object AdbKeyWatch {
     /** Uspesna seznanitev: Android je cas kljuca nastavil zdaj (onPairingResult). */
     @Synchronized
     fun obSeznanitvi(c: Context) {
-        shramba(c).edit().putLong(K_SEZNANJENO, System.currentTimeMillis()).remove(K_ZADNJE).putBoolean(K_IZGUBLJENO, false).apply()
+        // naloga 94: uspesna seznanitev (rocna ali obnova) ponastavi neuspehe obnove
+        shramba(c).edit().putLong(K_SEZNANJENO, System.currentTimeMillis()).remove(K_ZADNJE).putBoolean(K_IZGUBLJENO, false)
+            .remove(K_NEUSPEH).remove(K_NAPAKE).apply()
         preklici(c)
         nacrtuj(c)
     }
@@ -91,7 +93,7 @@ object AdbKeyWatch {
     fun pozabi(c: Context) {
         shramba(c).edit().remove(K_SEZNANJENO).remove(K_ZADNJE).putBoolean(K_IZGUBLJENO, false)
             // K_ODPRTO ostane: zapiranje morda ni potrjeno, naslednja lupina ga zapre (slepi pregled 94-2, 4)
-            .remove(K_POSKUS).remove(K_NEUSPEH).apply()
+            .remove(K_POSKUS).remove(K_NEUSPEH).remove(K_NAPAKE).apply()
         preklici(c)
     }
 
@@ -164,6 +166,7 @@ object AdbKeyWatch {
     private const val K_ODPRTO = "obnova_odprto"
     private const val VRSTA_SEZNANJANJA = "_adb-tls-pairing._tcp"
     private const val K_NEUSPEH = "obnova_neuspeh"
+    private const val K_NAPAKE = "obnova_napake"
     private const val TUJE_ISKANJE_MS = 1_500L
     private val obnovaTece = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -213,6 +216,7 @@ object AdbKeyWatch {
                 shellRunning = tece,
                 // klic v teku ali uporabnik prav zdaj seznanja (slepi pregled 94, 4 in 9)
                 busy = ping?.optString("callId").orEmpty().isNotEmpty() || PairingService.aktivna,
+                failures = shramba(c).getInt(K_NAPAKE, 0),
                 lastAttemptMs = shramba(c).getLong(K_POSKUS, 0L),
                 nowMs = now,
             )
@@ -234,7 +238,9 @@ object AdbKeyWatch {
                     override fun close() = zapriOdprto(c, client)
                 }, AdbPairingRenewal.newSecret(java.security.SecureRandom()))
             }.getOrNull()
-            shramba(c).edit().putBoolean(K_NEUSPEH, izid != AdbPairingRenewal.Outcome.RENEWED).apply()
+            if (izid != AdbPairingRenewal.Outcome.RENEWED) {
+                shramba(c).edit().putBoolean(K_NEUSPEH, true).putInt(K_NAPAKE, shramba(c).getInt(K_NAPAKE, 0) + 1).apply()
+            }
             // brez gesla in vrat v dnevniku
             android.util.Log.i("AdbKeyWatch", "obnova seznanitve: ${izid ?: "napaka"}")
         } finally {
