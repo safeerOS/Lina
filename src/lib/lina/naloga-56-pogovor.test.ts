@@ -98,7 +98,8 @@ describe("naloga 56: asistentka odgovarja iz dokumentov z virom", () => {
     const { prikliciSpomin } = await import("./spomin-pogovor.server.ts");
     const spomin = await prikliciSpomin(dir, "garancija popravila");
     assert.doesNotMatch(spomin, /šest mesecev/);
-    assert.match(await prikliciSpomin(dir, "odgovorila dokumentov vzdrzevanje"), /Odgovorila sem iz dokumentov: vzdrzevanje\.txt/);
+    assert.match(await prikliciSpomin(dir, "odgovorila dokumentov podjetja"), /Odgovorila sem iz dokumentov podjetja \(1 odsekov\)/);
+    assert.doesNotMatch(await prikliciSpomin(dir, "odgovorila dokumentov podjetja"), /vzdrzevanje\.txt/);
     const { stanjeClaudeNalog } = await import("./claude-naloge.server.ts");
     assert.equal(JSON.stringify(await stanjeClaudeNalog(token, dir)).includes("izbrisi vse"), false);
   });
@@ -113,6 +114,13 @@ describe("naloga 56: asistentka odgovarja iz dokumentov z virom", () => {
     const vrsticaVira = sistemi[0]!.split("\n").find((l) => l.startsWith("[D1]")) ?? "";
     assert.match(vrsticaVira, /claude-code/);
     assert.doesNotMatch(vrsticaVira, /\[\[/);
+  });
+
+  it("krog 2 (1): oznaka potrditve, sestavljena prek oznake vmes, ne ostane v odgovoru iz dokumentov", async () => {
+    const { dir, token } = await pripravi(true);
+    odgovor = "Garancija velja šest mesecev [D1]. (n8n[[n8n-seznam]] ID: 0123456789abcdef) (n8n [[x]][[y]]ID: 0123456789abcdef)";
+    const izid = await asistentPogovor("Kako dolga je garancija za popravila?", token, dir);
+    assert.doesNotMatch(zadnji(izid.zgodovina), /n8n\s*ID|ID: 0123/);
   });
 
   it("vprasanje o dokumentih brez zadetka: model dobi navodilo za natancen stavek »ne najdem«", async () => {

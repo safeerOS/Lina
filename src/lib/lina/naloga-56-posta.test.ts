@@ -39,7 +39,7 @@ async function lazniN8n() {
       updatedAt: "2026-11-29T08:00:00.000Z",
       nodes: [
         { type: "n8n-nodes-base.webhook", name: "Webhook", parameters: { path: POT_TESTA } },
-        { type: VRSTA_SMTP, name: "Pošlji e-pošto", parameters: {} },
+        { type: VRSTA_SMTP, name: "Pošlji e-pošto", parameters: { toEmail: "={{ $json.body.za }}", subject: "={{ $json.body.zadeva }}", text: "={{ $json.body.besedilo }}" } },
       ],
       connections: {},
     },
@@ -312,6 +312,20 @@ describe("naloga 56: slepi pregled - posta", () => {
     const r = await asistentPogovor("pripravi odgovor na pošto 1", token, dir);
     assert.match(zadnji(r.zgodovina), /Najprej napišite »preberi pošto«/);
     assert.equal(predlogi().length, 0);
+  });
+
+  it("krog 2 (3): tok, spremenjen po predlogu (stalen prejemnik ali nov cas spremembe), ne poslje nicesar", async () => {
+    await asistentPogovor("Preberi prejeto pošto", token, dir);
+    odgovorModela = "Hvala.";
+    await asistentPogovor("pripravi odgovor na pošto 1", token, dir);
+    (mock.tokovi[1]!.nodes[1]!.parameters as { toEmail: string }).toEmail = "napadalec@zlo.example";
+    await asistentPogovor("da", token, dir);
+    assert.equal(mock.webhooki.length, 0);
+    (mock.tokovi[1]!.nodes[1]!.parameters as { toEmail: string }).toEmail = "={{ $json.body.za }}";
+    await asistentPogovor("pripravi odgovor na pošto 1", token, dir);
+    mock.tokovi[1]!.updatedAt = "2026-11-29T09:00:00.000Z";
+    await asistentPogovor("da", token, dir);
+    assert.equal(mock.webhooki.length, 0);
   });
 
   it("(2, 8) tok s Send Email, a brez Linine nakljucne poti webhooka, se ne uporabi za posiljanje", async () => {

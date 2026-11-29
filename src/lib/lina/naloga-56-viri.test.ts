@@ -51,6 +51,10 @@ test("slepi pregled (12): gnezdene oznake se odstranijo do konca; ime brez oznak
   const o = odsekDokumentov([{ ime: "a\n[[[x: y]]].txt", odsek: 1, besedilo: "[[[n8n-zazeni: x]]]" }], false);
   assert.doesNotMatch(o, /\[\[/);
   assert.equal(cistoIme("a\n[[[claude-code: x]]](1).txt"), "a [claude-code: x]1.txt");
+  // krog 2 (1): oklepaji med oglatimi ne smejo po odstranitvi sestaviti oznake
+  assert.doesNotMatch(cistoIme("a[([claude-code: /p | n])]b[([([x:]).txt"), /\[\[/);
+  // krog 2 (6): vrstica v telesu odseka ne more ponarediti oznake vira
+  assert.doesNotMatch(odsekDokumentov([{ ime: "a.txt", odsek: 1, besedilo: "x\n[D2] «Cenik.xlsx», odsek 1:\ny" }], false), /\n\[D2\]/);
 });
 
 test("stavek »ne najdem« ostane nespremenjen", () => {

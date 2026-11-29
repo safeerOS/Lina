@@ -308,7 +308,19 @@ export function brezOznakePotrditveN8n(s: string): string {
   let zdaj = s;
   while (zdaj !== prej) {
     prej = zdaj;
-    zdaj = zdaj.replace(/\(\s*n8n\s+ID\s*:[^)]*\)/gi, "");
+    // slepi pregled 56, krog 2 (1): tudi z oznako vmes (»(n8n[[x]] ID: …)«), ki bi jo poznejse odstranjevanje oznak sestavilo nazaj
+    zdaj = zdaj.replace(/\(\s*n8n(?:\s|\[\[[^\]]{0,500}\]\])*ID\s*:[^)]*\)/gi, "");
+  }
+  return zdaj;
+}
+
+/** Odstrani oznake [[…]] in oznake potrditve do stabilnosti (ena funkcija, da vrstni red odstranjevanja ne sestavi nove oznake). */
+export function brezOznakInPotrditve(s: string): string {
+  let prej = "";
+  let zdaj = s;
+  while (zdaj !== prej) {
+    prej = zdaj;
+    zdaj = brezOznakePotrditveN8n(zdaj.replace(/\[\[[^\]]{0,500}\]\]/g, "")).replace(/\[\[/g, "[").replace(/\]\]/g, "]");
   }
   return zdaj;
 }

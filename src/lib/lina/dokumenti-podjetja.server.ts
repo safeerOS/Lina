@@ -12,7 +12,7 @@
  * - Baza dokumenti.sqlite 0600, neobicajna ali pokvarjena datoteka se zavrne; v dnevnik nikoli vsebina.
  */
 import { constants, type Dirent } from "node:fs";
-import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { lstat, open, readdir, readlink, realpath } from "node:fs/promises";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { requireOwner } from "./auth.server.ts";
@@ -30,6 +30,8 @@ export const NAJVEC_GLOBINE = 3;
 export const NAJVEC_BRANJ_NA_KROG = 20;
 export const MEJA_BAJTOV_NA_KROG = 20 * 1024 * 1024;
 export const MEJA_CASA_NA_KROG_MS = 3000;
+export const NAJVEC_VNOSOV_SPREHODA = 5000;
+export const MEJA_CASA_SPREHODA_MS = 1000;
 export const NAJVEC_ZADETKOV_DOKUMENTOV = 4;
 /** Ime vira za znanje podjetja (polje znanje v katalogu). */
 export const VIR_ZNANJA = "Znanje podjetja";
@@ -133,7 +135,11 @@ type Datoteka = { pot: string; ime: string; mtime: number; velikost: number; dev
 /** Datoteke podprtih vrst v mapi (brez simbolnih povezav, do NAJVEC_GLOBINE map globoko, najvec NAJVEC_DATOTEK). */
 export async function datotekeMape(mapa: string): Promise<Datoteka[]> {
   const izid: Datoteka[] = [];
+  // krog 2 (4): omejen tudi sprehod (vnosi vseh vrst in cas), ne samo stevilo podprtih datotek
+  let vnosov = 0;
+  const konec = Date.now() + MEJA_CASA_SPREHODA_MS;
   const pojdi = async (m: string, globina: number): Promise<void> => {
+    if (vnosov >= NAJVEC_VNOSOV_SPREHODA || Date.now() > konec) return;
     let vnosi: Dirent[];
     try {
       vnosi = await readdir(m, { withFileTypes: true });
@@ -141,8 +147,9 @@ export async function datotekeMape(mapa: string): Promise<Datoteka[]> {
       return;
     }
     vnosi.sort((a, b) => (a.name < b.name ? -1 : 1));
+    vnosov += vnosi.length;
     for (const v of vnosi) {
-      if (izid.length >= NAJVEC_DATOTEK) return;
+      if (izid.length >= NAJVEC_DATOTEK || vnosov >= NAJVEC_VNOSOV_SPREHODA || Date.now() > konec) return;
       if (v.name.startsWith(".") || v.isSymbolicLink()) continue;
       const p = path.join(m, v.name);
       if (v.isDirectory()) {
@@ -157,10 +164,13 @@ export async function datotekeMape(mapa: string): Promise<Datoteka[]> {
   return izid;
 }
 
-async function preberiVarno(d: Datoteka): Promise<Uint8Array | null> {
+async function preberiVarno(d: Datoteka, mapa: string): Promise<Uint8Array | null> {
   const h = await open(d.pot, O_VARNO_BRANJE).catch(() => null);
   if (!h) return null;
   try {
+    // krog 2 (4): odprta datoteka mora biti pod izbrano mapo (podmapa, zamenjana s povezavo med pregledom in branjem, odpade)
+    const prava = await readlink(`/proc/self/fd/${h.fd}`).catch(() => realpath(d.pot).catch(() => ""));
+    if (!prava || !prava.startsWith(mapa + path.sep)) return null;
     const st = await h.stat();
     // slepi pregled 56 (10): O_NOFOLLOW velja samo za zadnji clen poti; odprta datoteka mora biti ista kot ob pregledu mape
     // (podmapa, zamenjana s simbolno povezavo, da drug dev/ino)
@@ -217,7 +227,9 @@ async function uskladi(db: DatabaseSync, mapa: string, znanje: string): Promise<
     if (prebranih >= NAJVEC_BRANJ_NA_KROG || bajtov >= MEJA_BAJTOV_NA_KROG || Date.now() - zacetek > MEJA_CASA_NA_KROG_MS) break;
     prebranih++;
     bajtov += d.velikost;
-    const bajti = await preberiVarno(d);
+    const bajti = await preberiVarno(d, mapa);
+    // krog 2 (9): neuspelo branje se ne zapise kot prazen dokument (sicer bi ostal brez vsebine do naslednje spremembe)
+    if (bajti === null) continue;
     let besedilo = "";
     try {
       besedilo = bajti ? (await izvleciBesedilo(path.basename(d.pot), bajti)).besedilo : "";

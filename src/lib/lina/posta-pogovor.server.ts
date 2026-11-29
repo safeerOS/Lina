@@ -7,8 +7,7 @@
  *   (predlagajPosiljanjeN8n; »da« potrdi obdelajNeposredniN8n v naslednjem sporocilu).
  * - Zadnji seznam poste ostane v posta-zadnja.json (0600, writeJson) samo za osnutek odgovora; v spomin pogovorov gre samo kratek zapis.
  */
-import { brezOznak as brezOznakDok } from "./dokumenti-viri.ts";
-import { brezOznakePotrditveN8n, oblikujPredlogPotrditveN8n, opisRazlogaN8n, N8nNapaka, type RazlogN8n } from "./n8n.ts";
+import { brezOznakInPotrditve, oblikujPredlogPotrditveN8n, opisRazlogaN8n, N8nNapaka, type RazlogN8n } from "./n8n.ts";
 import { jeN8nVklopljen, predlagajPosiljanjeN8n, prejetaPostaN8n, type OdvisnostiN8n, type PrejetaPosta } from "./n8n.server.ts";
 import { readJsonFile, writeJson } from "./store.server.ts";
 
@@ -36,7 +35,7 @@ export function razberiNameroPoste(besedilo: string): NameraPoste | null {
 
 /** Odstrani oznake z ucinkom in oznako potrditve iz besedila modela (vsebina poste je podatek). */
 export function brezDejanj(s: string): string {
-  return brezOznakDok(brezOznakePotrditveN8n(s.replace(/\[\[[^\]]{0,500}\]\]/g, ""))).trim();
+  return brezOznakInPotrditve(s).trim();
 }
 
 function postaZaModel(p: readonly PrejetaPosta[]): string {

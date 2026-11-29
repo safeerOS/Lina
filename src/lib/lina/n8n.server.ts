@@ -380,6 +380,21 @@ export async function predlagajZagonTokaN8n(
 
 // ------------------------------------------------------------------ Naloga 56: e-posta prek n8n (IMAP branje, SMTP posiljanje)
 
+/**
+ * Krog 2 (3): tok posiljanja mora biti Linin: natanko eno vozlisce Send Email, ki prejemnika, zadevo in besedilo vzame iz webhooka
+ * (prejemnik ni vpisan v tok), in nobeno drugo vozlisce, ki bi telo posredovalo drugam.
+ */
+const PARAMETRI_SMTP: Record<string, string> = { toEmail: "={{ $json.body.za }}", subject: "={{ $json.body.zadeva }}", text: "={{ $json.body.besedilo }}" };
+const DOVOLJENE_VRSTE_POSILJANJA = new Set(["n8n-nodes-base.webhook", "n8n-nodes-base.set", VRSTA_SMTP]);
+export function jeLininTokPosiljanja(surov: unknown): boolean {
+  const vozlisca = (surov as { nodes?: unknown })?.nodes;
+  if (!Array.isArray(vozlisca)) return false;
+  const smtp = vozlisca.filter((n) => (n as { type?: unknown })?.type === VRSTA_SMTP);
+  if (smtp.length !== 1 || !vozlisca.every((n) => DOVOLJENE_VRSTE_POSILJANJA.has(String((n as { type?: unknown })?.type)))) return false;
+  const p = ((smtp[0] as { parameters?: unknown }).parameters ?? {}) as Record<string, unknown>;
+  return Object.entries(PARAMETRI_SMTP).every(([k, v]) => p[k] === v) && !p.ccEmail && !p.bccEmail;
+}
+
 export type PrejetaPosta = { id: string; od: string; naslov: string | null; zadeva: string; datum: string; besedilo: string };
 export const NAJVEC_ZNAKOV_POSTE = 4000;
 export const NAJVEC_ZNAKOV_ODGOVORA_POSTE = 1500;
@@ -494,7 +509,8 @@ export async function predlagajPosiljanjeN8n(dir: string | undefined, izvor: Izv
   const tok = (await seznamTokovN8n(root, o)).find((t) => t.posta === "posiljanje" && t.aktiven && jePotPosiljanja(t.webhookPot));
   if (!tok) throw new N8nNapaka("ni-najdeno");
   const v: PosiljanjeN8n = { za, zadeva, besedilo };
-  const opis = "posiljanje";
+  // krog 2 (3): cas zadnje spremembe toka je v zgostitvi - tok, spremenjen med predlogom in »da«, se ne zazene
+  const opis = `posiljanje|${tok.posodobljen ?? ""}`;
   const povzetek =
     o.jezik === "en"
       ? `Send email - To: ${za}; Subject: ${zadeva}; Text: «${besedilo}». It is sent only after your one-time confirmation (Allow once).`
@@ -609,6 +625,7 @@ export async function potrdiPredlogN8n(
 
       // naloga 56: tok posiljanja samo s potrjenim vhodom in samo prek webhooka; navaden zagon toka posiljanja ali vhod drugemu toku ne
       if ((tok.posta === "posiljanje") !== Boolean(prevzet.vhod) || (prevzet.vhod && !jePotPosiljanja(tok.webhookPot))) throw new N8nNapaka("oblika");
+      if (prevzet.vhod && (prevzet.opis !== `posiljanje|${tok.posodobljen ?? ""}` || !jeLininTokPosiljanja((rTok.data as { data?: unknown })?.data ?? rTok.data))) throw new N8nNapaka("oblika");
       let ok = false;
       if (tok.webhookPot) {
         try {
@@ -617,7 +634,8 @@ export async function potrdiPredlogN8n(
             headers: { "content-type": "application/json", accept: "application/json" },
             body: JSON.stringify(prevzet.vhod ? { izvor: "lina", za: prevzet.vhod.za, zadeva: prevzet.vhod.zadeva, besedilo: prevzet.vhod.besedilo } : { izvor: "lina" }),
             redirect: "manual",
-            signal: AbortSignal.timeout(ROK_API_MS),
+            // krog 2 (8): posiljanje caka konec toka (lastNode, SMTP) - daljsi rok, da pocasen streznik ne javi napake ob poslani posti
+            signal: AbortSignal.timeout(prevzet.vhod ? 60_000 : ROK_API_MS),
           });
           ok = wh.ok;
         } catch {

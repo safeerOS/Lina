@@ -93,6 +93,12 @@ test("slepi pregled (16): ob izklopu in odstranitvi mape kazalo ne hrani vsebine
   await zadetkiDokumentov(dir, "šifra skladišča", { znanje: "" });
   await nastaviDokumente(tok, { vklop: false }, dir);
   assert.equal(vrstic(), 0);
+  // krog 2: tudi v datoteki baze (in WAL) ni vec besedila
+  const { readFileSync, existsSync } = await import("node:fs");
+  for (const f of ["dokumenti.sqlite", "dokumenti.sqlite-wal"]) {
+    const p = path.join(dir, f);
+    if (existsSync(p)) assert.equal(readFileSync(p).includes(Buffer.from("modra lisica")), false, f);
+  }
 });
 
 test("izklop ustavi iskanje (tudi znanja podjetja)", async () => {
