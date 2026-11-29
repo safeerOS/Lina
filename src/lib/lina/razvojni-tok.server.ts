@@ -277,7 +277,8 @@ function padelPredUspehom(s: Stanje, kopija: string, drevo: string, naloga: stri
   let uspeh = zapisi.length - 1;
   while (uspeh >= 0 && !(zapisi[uspeh]!.drevo === drevo && zapisi[uspeh]!.koda === 0)) uspeh -= 1;
   // slepi pregled 53 #3: padec na drugem drevesu (med padcem in uspehom se je koda spremenila; nestabilen preizkus na istem drevesu ne steje)
-  return uspeh > 0 && zapisi.slice(0, uspeh).some((p) => p.koda !== 0 && p.ukaz === zapisi[uspeh]!.ukaz && p.drevo !== drevo);
+  // krog 2 S3: padec okolja (rok 124, program ni zagnan 126/127, signal >= 128) ni padec preizkusa
+  return uspeh > 0 && zapisi.slice(0, uspeh).some((p) => p.koda > 0 && p.koda < 124 && p.ukaz === zapisi[uspeh]!.ukaz && p.drevo !== drevo);
 }
 
 /**

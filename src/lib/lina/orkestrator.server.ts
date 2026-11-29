@@ -23,6 +23,7 @@ import {
   NAVODILO_PRIMER,
   ORODJA_IZVAJANJA,
   ORODJA_KODE,
+  jeUspelTek,
   oznaciNepreverjeneIzide,
   PRAVILA_LINE,
   PRIMER_LASTNIKA,
@@ -531,6 +532,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
    * potreboval zapis mimo vrste naloge.
    */
   const primeriLastnika = new Map<string, string>();
+  /** Krog 2 S4: naloge, ki se prav koncujejo (koncaj caka sprostiKernel pred zapisom) - primer takrat ni sprejet v pomnilnik. */
+  const koncujejo = new Set<string>();
 
   const pot = (id: string) => {
     if (!VELJAVEN_ID.test(id)) throw new OrkestratorNapaka("ni-naloge");
@@ -704,7 +707,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     const izpisi = s.sporocila.flatMap((x) => {
       const i = kotIzid(x);
       // slepi pregled 53 #2: napaka orodja ali zavrnjen odlozeni korak (besedilo lastnika ali modela) ni izpis teka
-      return i && ORODJA_IZVAJANJA.has(i.ime) && !i.napaka ? [typeof i.rezultat === "string" ? i.rezultat : JSON.stringify(i.rezultat)] : [];
+      const r = i && ORODJA_IZVAJANJA.has(i.ime) && !i.napaka ? (typeof i.rezultat === "string" ? i.rezultat : JSON.stringify(i.rezultat)) : "";
+      // krog 2 S2: samo uspel tek (padel tek izpise pricakovano vrednost iz preizkusa, ki ga je napisal model)
+      return r && jeUspelTek(r) ? [r] : [];
     });
     return oznaciNepreverjeneIzide(besedilo, izpisi);
   };
@@ -729,12 +734,18 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     for (const mn of [potrjeniVProcesu, odprtiVProcesu]) for (const k of mn) if (k.startsWith(`${s.id}/`)) mn.delete(k);
     pozabiSlikeNaloge(s.id); // naloga 21 (N6)
     // slepi pregled 53 #4: primer, ki je prisel po zadnjem krogu, ni uporabljen - lastnik to vidi v dogodkih
-    if (primeriLastnika.delete(s.id)) dogodek(s, "vprasanje", "Primer je prišel po zadnjem koraku naloge in ni bil uporabljen.");
+    koncujejo.add(s.id);
+    if (primeriLastnika.delete(s.id)) dogodek(s, "vmesno", "Primer je prišel po zadnjem koraku naloge in ni bil uporabljen.");
     // naloga 40: konec naloge (uspeh, napaka, preklic, meja, izklop) sprosti Lina-Kernel; zadnja naloga ga ugasne
     if (await sprostiKernel(s.id).catch(() => false)) dogodek(s, "vmesno", SPOROCILO_UGASNILA);
     dogodek(s, faza === "koncano" ? "konec" : "napaka", besedilo);
     koncajTekVLini(root, s.id, faza === "koncano");
-    await zapisi(s);
+    try {
+      await zapisi(s);
+    } finally {
+      // po zapisu faza na disku je koncna; odgovorLastnika jo prebere sam
+      koncujejo.delete(s.id);
+    }
     const u = await ucenjeZa(s);
     if (u) {
       const izid = faza === "koncano" && razlog === "dosezeno" ? "uspeh" : faza === "koncano" ? "nepopolno" : "neuspeh";
@@ -1025,14 +1036,13 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         s = sveze;
         // naloga 53: lastnikov primer vhod -> izhod gre v zgodovino pred naslednjim klicem modela (samo lastnik, ne naprava: odgovorLastnika)
         const primer = primeriLastnika.get(id);
+        // krog 2 S4: tudi odgovor, ki je prisel med prevzemom in zapisom prejsnjega (na disku se »caka«), gre v poziv
         if (primer) {
           primeriLastnika.delete(id);
-          if (s.primer === "caka") {
-            s.primer = "dan";
-            s.sporocila.push({ vloga: "uporabnik", besedilo: `${PRIMER_LASTNIKA}\n${primer}` });
-            dogodek(s, "vprasanje", "Lastnik je dal primer; uporabim ga v nalogi in v preizkusu.");
-            await zapisi(s);
-          }
+          s.primer = "dan";
+          s.sporocila.push({ vloga: "uporabnik", besedilo: `${PRIMER_LASTNIKA}\n${primer}` });
+          dogodek(s, "vprasanje", "Lastnik je dal primer; uporabim ga v nalogi in v preizkusu.");
+          await zapisi(s);
         }
         // stikalo velja za vse: tudi naloga, ki ze tece, se ustavi
         if (!(await jeOrkestratorVklopljen(dir).catch(() => false))) {
@@ -1163,7 +1173,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         const porocilo = porociloZDokazom(s, r.besedilo);
         if (oceni) ocena = await oceni(s.cilj, porocilo).catch(() => null);
         if (ocena) {
-          const { stanje, odlocitev } = odlociNadaljevanje(s.cilja, ocena, r.besedilo);
+          // krog 2 S6: dokaz ocene se isce v istem besedilu, ki ga je ocena dobila (porocilo z oznakami)
+          const { stanje, odlocitev } = odlociNadaljevanje(s.cilja, ocena, porocilo);
           s.cilja = stanje;
           s.ocena = ocena;
           dosezeno = odlocitev.vrsta === "koncano";
@@ -1329,7 +1340,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // slepi pregled 53 #5: odgovor z naprave (lahko samodejen) ne postane lastnikov primer, ki doloci pricakovani izhod preizkusa
       const s0 = await preberi(id);
       if (s0 && s0.primer === "caka" && s0.faza !== "caka-lastnika" && !s0.nepreverjeno) {
-        if (KONCNE_FAZE.includes(s0.faza)) return s0;
+        if (KONCNE_FAZE.includes(s0.faza) || koncujejo.has(id)) return s0;
         // takoj (brez cakanja na vrsto naloge, ki jo drzi zanka)
         if (izNaprave) throw new OrkestratorNapaka("faza");
         const b = typeof besedilo === "string" ? besedilo.trim().slice(0, 2000) : "";

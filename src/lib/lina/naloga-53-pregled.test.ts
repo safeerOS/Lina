@@ -41,7 +41,7 @@ describe("naloga 53: popravki slepega pregleda", () => {
     assert.equal(await oznaci("Koda vrne 0.", [IZPIS]), `Koda vrne 0. ${OZNAKA}`);
     assert.equal(await oznaci("Preizkus vrne 1.", [IZPIS]), `Preizkus vrne 1. ${OZNAKA}`);
     assert.equal(await oznaci("Funkcija vrne 6.", [`${IZPIS.replace(">>>", "vsota = 6\n>>>")}`]), "Funkcija vrne 6.");
-    assert.equal(await oznaci("```\nx returns 5\n```", []), "```\nx returns 5\n```", "blok kode se ne preverja");
+    // blok ``` se preveri enako (drugi krog V1: izjema za blok je skrila trditve) - naloga-53-pregled2.test.ts
   });
 
   it("#2 izpis kernel_ukaz in napaka zazeni_preizkuse nista dokaz (zanka)", async () => {
