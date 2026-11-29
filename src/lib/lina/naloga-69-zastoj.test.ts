@@ -19,7 +19,10 @@ test("zastoj: ista napaka orodja s spremenjenimi argumenti ustavi nalogo z razlo
   const root = await mkdtemp(path.join(tmpdir(), "lina-n69z-"));
   let izvedeno = 0;
   const preizkus: OrodjeOrkestratorja = {
-    razred: "branje",
+    // ni bralno orodje (steje se); brez potrditve, da preizkus ne caka lastnika (varovalo naloge 41 po nezaupanem izidu)
+    razred: "pisanje",
+    potrditev: false,
+    samoBere: true,
     definicija: { ime: "zazeni_preizkuse", opis: "x", parametri: { type: "object", properties: { ukaz: { type: "string" } } } },
     izvedi: async () => (izvedeno++, { ok: false, napaka: "Peskovnik (bwrap) za to mapo ni na voljo: preizkusi se ne pozenejo." }),
   };
@@ -57,5 +60,25 @@ test("zastoj: enaka staticna napaka z vmesnim uspehom istega orodja ne ustavi (s
   const o = ustvariOrkestrator(root, { ...brez, klicModela: model, orodja: [beri] });
   const s = await o.teci((await o.nova({ cilj: "Preberi datoteke." })).id);
   assert.equal(n, poti.length);
+  assert.notEqual(s.razlog, "ponovitev");
+});
+
+test("zastoj (slepi pregled #4): napake bralnega orodja (raziskovanje poti) ne ustavijo naloge", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "lina-n69z-"));
+  let n = 0;
+  const beri: OrodjeOrkestratorja = {
+    razred: "branje",
+    definicija: { ime: "beri", opis: "x", parametri: { type: "object", properties: { pot: { type: "string" } } } },
+    izvedi: async () => (n++, { ok: false, napaka: "Pot ne obstaja." }),
+  };
+  let i = 0;
+  const model: KlicModela = async () => {
+    i++;
+    if (i > 5) return { ok: true, besedilo: "Datotek ni.", klici: [], usage: { vhod: 10, izhod: 5, predpomnjeni: 0 }, razlogKonca: "konec" };
+    return { ok: true, besedilo: "", klici: [{ id: `k${i}`, ime: "beri", argumenti: { pot: `/x/${i}` } }], usage: { vhod: 10, izhod: 5, predpomnjeni: 0 }, razlogKonca: "orodje" };
+  };
+  const o = ustvariOrkestrator(root, { ...brez, klicModela: model, orodja: [beri] });
+  const s = await o.teci((await o.nova({ cilj: "Poisci datoteko." })).id);
+  assert.equal(n, 5);
   assert.notEqual(s.razlog, "ponovitev");
 });

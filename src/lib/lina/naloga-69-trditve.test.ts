@@ -60,7 +60,7 @@ test("N54-3: angleski koledarski ukazi iz meritve 54 so namera (slovenski ostane
   for (const t of ["Remind me tomorrow at 9:00 to call the supplier.", "Add a meeting with Petra on Friday at 14:30 to my calendar.", "Remind me on Wednesday at 8:15 to pay the electricity bill.", "Opomni me jutri ob 9.00, da pokličem dobavitelja."]) {
     assert.equal(jeKoledarskaNamera(t), true, t);
   }
-  for (const t of ["What is on my mind?", "Summarise this email for me.", "Kaj je danes na sporedu?", "What's on my calendar tomorrow?", "Is there anything in my calendar on Friday?"]) assert.equal(jeKoledarskaNamera(t), false, t);
+  for (const t of ["What is on my mind?", "Summarise this email for me.", "Kaj je danes na sporedu?", "What's on my calendar tomorrow?", "Is there anything in my calendar on Friday?", "Add a note to the README about the API change", "How do I schedule a meeting in Outlook?", "Can you schedule a meeting with Petra?"]) assert.equal(jeKoledarskaNamera(t), false, t);
   assert.equal(jeKoledarskaNamera("Put the dentist appointment on my calendar for Monday at 10:00."), true);
 });
 
@@ -112,6 +112,10 @@ test("N54-3: lazna trditev modela dobi oznako kode (EN in SL), pravi odgovor ne"
   const sl = await pripravi("sl", () => LAZNE_SL[3]!);
   const s = await asistentPogovor("Se boš spomnila na dobavitelja?", sl.token, sl.dir);
   assert.match(zadnji(s), /tega v tem odgovoru NISEM izvedla/);
+  // slepi pregled #5: oznaka [[...]] v odgovoru ne skrije lazne trditve
+  const o = await pripravi("en", () => `${LAZNE_EN[0]!} [[n8n: x]]`);
+  assert.match(zadnji(await asistentPogovor("Can you take care of the supplier call tomorrow?", o.token, o.dir)), /I did NOT do this in this reply/);
+  assert.equal(trdiDejanje(`Zapisala${" ".repeat(5_000)}sem opomnik`), true);
   const p = await pripravi("sl", () => PRAVI[0]!);
   const q = await asistentPogovor("Kaj predlagaš za petek?", p.token, p.dir);
   assert.doesNotMatch(zadnji(q), /NISEM izvedla/);

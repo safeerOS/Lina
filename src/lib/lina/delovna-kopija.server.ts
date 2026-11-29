@@ -350,10 +350,10 @@ export async function odstraniDelovnoKopijo(
   // naloga 44: tudi kopija, ki jo je Lina zapisala v stanje razvoja (kopije; ustvarjena v dovoljeni mapi lastnika)
   const ciljK = (await realpath(cilj).catch(() => null)) ?? cilj;
   const zapisana = (options.kopije ?? []).includes(ciljK);
-  // naloga 69: tudi kopija brez gita (ni v stanju razvoja) neposredno v Linini mapi kopij, z istim pravilom imena kot prej v scratch
-  const vLinini = path.basename(nadK) === MAPA_KOPIJ_LINE && !(await lstat(path.dirname(cilj)).catch(() => null))?.isSymbolicLink();
-  if (st.isSymbolicLink() || !st.isDirectory() || (!zapisana && ((nadK !== bazaK && !vLinini) || !path.basename(cilj).includes("-delo-")))) {
-    return { ok: false, sporocilo: "Odstranim lahko samo delovno kopijo, ki jo je ustvarila Lina (mapa *-delo-* neposredno v lina-delovne-kopije ali scratch)." };
+  // naloga 69 (slepi pregled #1): kopija brez gita v lina-delovne-kopije ni v podpisanem stanju - ime mape ni dokaz (mapo s tem imenom
+  // lahko vsebuje tuj repozitorij), zato je orodje ne brise; odstrani jo lastnik
+  if (st.isSymbolicLink() || !st.isDirectory() || (!zapisana && (nadK !== bazaK || !path.basename(cilj).includes("-delo-")))) {
+    return { ok: false, sporocilo: "Odstranim lahko samo delovno kopijo, ki jo je ustvarila Lina (zapisana kopija z gitom ali mapa *-delo-* neposredno v scratch)." };
   }
 
   // Preveri ali je git worktree

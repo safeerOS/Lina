@@ -1074,7 +1074,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // ustavi z razlogom, preden porabi proracun; uspeh orodja njegove stevce napak pobrise
         if (izid.ok) {
           for (const x of Object.keys(s.ponovitve)) if (x.startsWith(`napaka:${k.ime}:`)) delete s.ponovitve[x];
-        } else {
+        } else if (orodje.razred !== "branje") {
+          // slepi pregled #4: napaka bralnega orodja (»Pot ne obstaja.«) je raziskovanje, ne zastoj
           const kljuc = `napaka:${k.ime}:${odtisKlica(k.ime, { napaka: izid.napaka })}`;
           s.ponovitve[kljuc] = (s.ponovitve[kljuc] ?? 0) + 1;
           if (s.ponovitve[kljuc]! >= NAJVEC_ISTIH_NAPAK) {

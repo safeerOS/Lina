@@ -197,7 +197,8 @@ export const NAJVEC_PONOVITEV = 3;
 export function jeProsnjaZaDovoljenje(vprasanje: string): boolean {
   const f = vprasanje.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
   // samo izrecni glagoli dovoljenja (meritev 54: vedno »Ali dovolis«); »Can I ... or should I ...?« je odlocitev in gre lastniku
-  return /^(ali\s+(mi\s+)?(dovolis|dovolite|smem)|smem\b|dovolis\b|dovolite\b|(do|would)\s+you\s+(allow|approve|permit)\b|may\s+i\b|is\s+it\s+ok(ay)?\s+(if|to)\b)/u.test(f);
+  // slepi pregled #3: brez »smem« in »may I« (»Smem vedeti, katero geslo ...?« je vprasanje po podatku)
+  return /^(ali\s+(mi\s+)?(dovolis|dovolite)|dovolis\b|dovolite\b|(do|would)\s+you\s+(allow|approve|permit)\b)/u.test(f);
 }
 
 /** DIZAJN razdelek 3: obratov <= 60, cas <= 45 min; zetoni po skilu safeer-lina-stroski-llm najprej izmeriti, zato zmerna meja. */

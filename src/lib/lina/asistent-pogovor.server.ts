@@ -948,8 +948,8 @@ export async function asistentPogovor(
     }
   }
   // naloga 69 (N54-3): model v pogovoru nima orodij - trditev o opravljenem dejanju je neizvedena; koda jo oznaci (velja za vse modele)
-  // z oznako [[...]] koda iz odgovora pripravi predlog (lastnik ga potrdi) - takrat besedilo o predlogu ni lazna trditev
-  const neizvedeno = !/\[\[/.test(cisto) && trdiDejanje(cisto);
+  // slepi pregled #5: oznake [[...]] (predlog, ki ga potrdi lastnik) se pred preverbo odstranijo, ne preskocijo cele preverbe
+  const neizvedeno = trdiDejanje(cisto.replace(/\[\[[\s\S]*?\]\]/g, " "));
   // Naloga 56: oznake [Dn] -> ime dokumenta in odsek; stevilka brez opore v viru je oznacena (koda preveri, ne model)
   // slepi pregled 56 (6): z dokumenti v oknu odgovor modela ne sme nositi oznake potrditve »(n8n ID: …)« (»da« bi potrdil tuj predlog)
   // krog 2 (2): s podatkom v oknu (tudi iz zgodovine) model ne sme ponoviti oznake potrditve; prave doda koda pozneje

@@ -17,7 +17,8 @@ const OBLJUBA = /\b(opomnila|obvestila)\s+(vas|te)\s+bom\b|\b(vas|te)\s+bom\s+(\
 
 /** Ali besedilo modela trdi opravljen zapis/posiljanje ali obljublja opomnik. */
 export function trdiDejanje(besedilo: string): boolean {
-  const f = fold(besedilo.replace(/[’]/g, "'"));
+  // slepi pregled #5: en presledek (brez kvadratnega iskanja pri dolgih vrstah presledkov), najvec 8000 znakov
+  const f = fold(besedilo.slice(0, 8000).replace(/\u2019/g, "'").replace(/\s+/g, " "));
   if (OBLJUBA.test(f)) return true;
   for (const m of f.matchAll(GLAGOL)) {
     const i = m.index ?? 0;

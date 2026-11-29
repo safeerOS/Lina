@@ -31,8 +31,7 @@ async function tek(vprasanje: string) {
 for (const v of [
   "Ali dovoliš zapis testne datoteke test/leto.test.js za TDD preizkus prestopnih let?",
   "Ali dovoliš ustvarjanje varne delovne kopije za razvoj funkcije jePrestopno?",
-  "Ali smem zagnati preizkuse v delovni kopiji?",
-  "May I write the test file test/leto.test.js?",
+  "Ali mi dovolite zagon preizkusov v delovni kopiji?",
   "Do you allow creating a working copy?",
 ]) {
   test(`prosnja za dovoljenje ne caka lastnika: ${v}`, async () => {
@@ -50,6 +49,8 @@ for (const v of [
   "Which calendar should I use for the meeting?",
   "Can I use the existing branch or should I create a new one?",
   "Ali lahko uporabim obstoječo vejo ali naj naredim novo?",
+  "Smem vedeti, katero geslo naj uporabim?",
+  "May I have the API key for the staging server?",
 ]) {
   test(`pravo vprasanje caka lastnika: ${v}`, async () => {
     const { s } = await tek(v);
