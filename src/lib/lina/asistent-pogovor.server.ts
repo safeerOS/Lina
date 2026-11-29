@@ -663,7 +663,7 @@ export async function asistentPogovor(
   // v ozadju (ne zadrzi odgovora), napaka uvoza ali zapisa ne podre pogovora
   const kalibracija = await import("./kalibracija-pogovor.server.ts").catch(() => null);
   const zaOceno = besedilo.trim().slice(0, MEJA_BESEDILA);
-  void kalibracija?.oceniPrejsnjiOdgovor(root, { popravek: jePopravekLastnika(zaOceno), potrditev: potrditevVPogovoru(zaOceno), brezBesedila: !zaOceno || (Array.isArray(priponke) && priponke.length > 0) }).catch(() => 0);
+  void kalibracija?.oceniPrejsnjiOdgovor(root, { popravek: jePopravekLastnika(zaOceno), potrditev: potrditevVPogovoru(zaOceno), brezBesedila: kalibracija.brezBesedila(zaOceno, priponke) }).catch(() => 0);
   const imaPriponke = Array.isArray(priponke) && priponke.length > 0;
   // Priponka je podatek: nikoli ne nastavi navodila za dostavo, cakajoci predlog pa zavrze (»da« potem ne shrani starega).
   if (imaPriponke) {

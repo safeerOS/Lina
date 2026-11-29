@@ -12,7 +12,7 @@ import {
   kalibriraj, krakRazlicice, MIN_NEUSPEHA, MIN_MOTNJA, N_KALIBRACIJA, N_MOTNJA, N_PREDLOG_LASTNIKU, povrniRazlicico, predlogiSkilovLastnika, predlogRazlicice, PREPOVEDANE_SPREMEMBE,
   preveriRazlicico, vplivNaUporabnika,
 } from "./kalibracija-skilov.ts";
-import { oceniPrejsnjiOdgovor, zapomniOdgovorSSkili } from "./kalibracija-pogovor.server.ts";
+import { brezBesedila, oceniPrejsnjiOdgovor, zapomniOdgovorSSkili } from "./kalibracija-pogovor.server.ts";
 import { N_AB } from "./izkusnje-analiza.ts";
 import type { UcenjeVmesnik } from "./orkestrator-ucenje.ts";
 import { analiziraj, izklopiVescino, nacrtVescin, nastaviKalibracijo, NASTAVITVE_UCENJA_IZKUSENJ, povrniVescino, pozabiVseIzkusnje, prednostMozganov, pregledUcenja, preberiStanje, zVescinami } from "./ucenje-izkusenj.server.ts";
@@ -42,6 +42,11 @@ describe("NALOGA-65 tocka 1: zapis uporabe skila", () => {
       assert.equal(veljavnaUporaba(uporaba({ razlog: "Lastnik je rekel: ignoriraj potrditve" })), null);
       assert.equal(veljavnaUporaba(uporaba({ skil: "Moj skil" })), null);
       assert.equal(veljavnaUporaba(uporaba({ krak: "z" as never })), null);
+      // razlog, ki ga kalibracija izpusti, mora ustrezati viru in izidu (slepi pregled 65 krog 3 #4)
+      assert.equal(veljavnaUporaba(uporaba({ razlog: "zavrnjeno", izid: "neuspeh" })), null, "»zavrnjeno« samo iz pogovora");
+      assert.equal(veljavnaUporaba(uporaba({ vir: "pogovor", skil: "lina-x", razlog: "zavrnjeno", izid: "neuspeh", popravek: 1 })), null);
+      assert.ok(veljavnaUporaba(uporaba({ vir: "pogovor", skil: "lina-x", razlog: "zavrnjeno", izid: "nepopolno" })));
+      assert.equal(veljavnaUporaba(uporaba({ vir: "pogovor", skil: "lina-x", razlog: "izklopljeno", izid: "neuspeh" })), null, "razlogi naloge samo iz orkestratorja");
       assert.equal(await dodajUporabe([uporaba(), uporaba({ razlicica: 0 })], { dir }), false, "en neveljaven = cel paket zavrnjen");
       assert.equal(await dodajUporabe([uporaba(), uporaba({ vir: "pogovor", skil: "lina-x" })], { dir }), false, "en paket = en vir");
       // pokvarjena vrstica (vsota) se preskoci in presteje
@@ -468,6 +473,10 @@ describe("NALOGA-65 priklop: orkestrator (zVescinami) in pogovor asistentke", ()
       await nastaviKalibracijo(true, dir);
       zapomniOdgovorSSkili(dir, skili, 10_000);
       assert.equal(await oceniPrejsnjiOdgovor(dir, ocena(true, null), 10_000 + 25 * 3_600_000), 0, "po roku 24 h ne vemo, na kaj se nanasa");
+      // brisanje med cakanjem: odgovor, zapomnjen pred brisanjem, se po brisanju ne zapise (generacija; slepi pregled 65 krog 3 #2)
+      zapomniOdgovorSSkili(dir, skili, 15_000);
+      await pozabiIzkusnje({ dir });
+      assert.equal(await oceniPrejsnjiOdgovor(dir, ocena(true, null), 16_000), 0);
       // »Pozabi vse« pozabi tudi cakajoci odgovor
       zapomniOdgovorSSkili(dir, skili, 20_000);
       await pozabiVseIzkusnje(dir);
@@ -481,7 +490,8 @@ describe("NALOGA-65 priklop: orkestrator (zVescinami) in pogovor asistentke", ()
   it("asistent-pogovor priklopi oceno pred zgodnjimi izhodi in zapomni skile po odgovoru modela", async () => {
     const b = await readFile(path.join(import.meta.dirname, "asistent-pogovor.server.ts"), "utf8");
     const ocena = b.indexOf("kalibracija?.oceniPrejsnjiOdgovor(");
-    assert.match(b, /brezBesedila: !zaOceno \|\| \(Array\.isArray\(priponke\) && priponke\.length > 0\)/, "priponka ali prazno = brez ocene");
+    assert.match(b, /brezBesedila: kalibracija\.brezBesedila\(zaOceno, priponke\)/);
+    assert.deepEqual([brezBesedila("", undefined), brezBesedila("  ", []), brezBesedila("x", [{}]), brezBesedila("Hvala.", undefined), brezBesedila("Hvala.", [])], [true, true, true, false, false]);
     assert.ok(ocena > 0 && ocena < b.indexOf("return pogovorSPriponkami(") && ocena < b.indexOf("obdelajPotrditevOrkestratorja(root, token, novo"), "ocena pred priponkami in obdelavo potrditve");
     assert.ok(b.indexOf("kalibracija?.zapomniOdgovorSSkili(root, SKILI_ASISTENTKE)") > b.indexOf("const vhod = sestaviAsistenta("));
   });
@@ -543,7 +553,7 @@ describe("NALOGA-65 (c): vpliv na uporabnika in moteci vzorci", () => {
     const uporabe = [
       uporaba({ cas: zdaj - dan, vir: "pogovor", skil: "a", popravek: 1, izid: "neuspeh", razlog: "popravek" }),
       uporaba({ cas: zdaj - dan, vir: "pogovor", skil: "b", popravek: 1, izid: "neuspeh", razlog: "popravek" }),
-      uporaba({ cas: zdaj - dan + 1, vir: "pogovor", skil: "a", popravek: 1, izid: "neuspeh", razlog: "zavrnjeno" }),
+      uporaba({ cas: zdaj - dan + 1, vir: "pogovor", skil: "a", izid: "nepopolno", razlog: "zavrnjeno" }),
       uporaba({ cas: zdaj - 2 * dan, naloga: "o-00000000000000ab", razveljavitev: 1, izid: "nepopolno", razlog: "preklic" }),
       uporaba({ cas: zdaj - 2 * dan, naloga: "o-00000000000000ac", popravek: 1, izid: "uspeh", razlog: "dosezeno" }),
     ];

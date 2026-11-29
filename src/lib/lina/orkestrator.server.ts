@@ -524,9 +524,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   const podatkiUcenja = new Map<string, import("./ucenje-izkusenj.server.ts").PodatkiNaloge>();
   /** NALOGA-65: koliko odlozenih korakov je LASTNIK zavrnil v nalogi (ne rok, prekinitev ali konec) - popravek v zapisu uporabe vescine */
   const zavrnitveLastnika = new Map<string, number>();
-  /** slepi pregled 65 #4: zavrnil je LASTNIK (seja ali naprava ozjega kroga), ne rok, prekinitev ali program; enako kot pri »caka-lastnika« */
   const zavrnilLastnik = (s: StanjeNaloge, odg: { dovoli: boolean; kdo: string | null }) => {
-    if (!odg.dovoli && (odg.kdo === "lastnik" || !!odg.kdo?.startsWith("naprava:"))) zavrnitveLastnika.set(s.id, (zavrnitveLastnika.get(s.id) ?? 0) + 1);
+    if (jeZavrnitevLastnika(odg)) zavrnitveLastnika.set(s.id, (zavrnitveLastnika.get(s.id) ?? 0) + 1);
   };
   let ucenje: UcenjeVmesnik | null | undefined = o.ucenje;
   // naloga 9 V11: samopregled dobi izid, sestavljen iz izidov orodij - OpenRouter vedno z deny (tudi :free s stikalom)
@@ -1547,6 +1546,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
 // --- privzeti primerek za streznik (funkcije za vmesnik) ------------------------------------------------------------
 
 const primerki = new Map<string, Orkestrator>();
+/** NALOGA-65 (slepi pregled 65 #4): zavrnil je LASTNIK (seja ali naprava ozjega kroga), ne rok, prekinitev, konec ali program. */
+export const jeZavrnitevLastnika = (odg: { dovoli: boolean; kdo: string | null }) => !odg.dovoli && (odg.kdo === "lastnik" || !!odg.kdo?.startsWith("naprava:"));
+
 const orodjaUcenjaPoKorenu = new Map<string, import("./ucenje-izkusenj.server.ts").OrodjaZaUcenje>();
 
 export function orkestrator(dir?: string): Orkestrator {

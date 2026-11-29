@@ -92,6 +92,14 @@ export type UporabaSkila = {
   razlog: string;
 };
 const SKIL = /^(k-[a-f0-9]{12}|[a-z0-9][a-z0-9-]{0,62})$/;
+/** Razlogi ustavitve naloge, ki niso krivda vescine (enako kot NI_KRIVDA_VESCINE v kalibracija-skilov.ts, razen »zavrnjeno«). */
+const RAZLOGI_NALOGE = new Set(["izklopljeno", "nadgradnja", "varnost", "rok-pomocnika"]);
+/**
+ * Generacija brisanja na podatkovno mapo: »Pozabi vse« jo poveca v ISTI vrsti kot zapis, zato zapis, ki ga je nekdo pripravil pred
+ * brisanjem (cakajoci odgovor, tekoca naloga), po brisanju ne pride v datoteko (slepi pregled 65 krog 3 #2).
+ */
+const generacije = new Map<string, number>();
+export const generacijaIzkusenj = (dir?: string) => generacije.get(resolveDataDir(dir)) ?? 0;
 const VIRI = new Set(["orkestrator", "pogovor"]);
 const KRAKI_RAZLICICE = new Set(["", "stara", "nova"]);
 
@@ -141,6 +149,9 @@ export function veljavnaUporaba(z: unknown): UporabaSkila | null {
   if (typeof v.krak !== "string" || !KRAKI_RAZLICICE.has(v.krak)) return null;
   if ((v.popravek !== 0 && v.popravek !== 1) || (v.razveljavitev !== 0 && v.razveljavitev !== 1)) return null;
   if (typeof v.razlog !== "string" || !KODA.test(v.razlog)) return null;
+  // slepi pregled 65 krog 3 #4: razlog, ki ga kalibracija izpusti, mora ustrezati viru in izidu (podtaknjena vrstica ne skrije neuspeha)
+  if (v.razlog === "zavrnjeno" && !(v.vir === "pogovor" && v.izid === "nepopolno" && v.popravek === 0)) return null;
+  if (RAZLOGI_NALOGE.has(v.razlog) && v.vir !== "orkestrator") return null;
   return { cas, vir: v.vir as UporabaSkila["vir"], skil: v.skil, razlicica, naloga: v.naloga, izid: v.izid as IzidIzkusnje, popravek: v.popravek, razveljavitev: v.razveljavitev, krak: v.krak as UporabaSkila["krak"], razlog: v.razlog };
 }
 const kanonicnoUporabe = (u: UporabaSkila) => JSON.stringify([u.cas, u.vir, u.skil, u.razlicica, u.naloga, u.izid, u.popravek, u.razveljavitev, u.krak, u.razlog]);
@@ -258,7 +269,7 @@ async function velikost(root: string): Promise<number> {
   return n;
 }
 
-export type MoznostiZapisa = { dir?: string; najvec?: number; mejaB?: number };
+export type MoznostiZapisa = { dir?: string; najvec?: number; mejaB?: number; /** zapisi samo, ce od te generacije ni bilo brisanja */ generacija?: number };
 
 const imaUporabe = (db: DatabaseSync) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'uporabe'").get();
 
@@ -292,6 +303,7 @@ export function dodajUporabe(uporabe: readonly UporabaSkila[], o: MoznostiZapisa
     const u = uporabe.map(veljavnaUporaba);
     if (!u.length || u.some((x) => x === null) || new Set(u.map((x) => x!.vir)).size !== 1) return false;
     const root = resolveDataDir(o.dir);
+    if (o.generacija !== undefined && o.generacija !== (generacije.get(root) ?? 0)) return false;
     const db = (await odpri(root, true))!;
     try {
       const st = db.prepare("INSERT INTO uporabe (vir, podatki, vsota) VALUES (?, ?, ?)");
@@ -386,6 +398,7 @@ export function preberiIzkusnje(o: { dir?: string; najvec?: number } = {}): Prom
 /** Lastnikov izbris vseh izkusenj in uporab skilov (vrstice; datoteka ostane z glavo). */
 export function pozabiIzkusnje(o: { dir?: string } = {}): Promise<number> {
   return vVrsti(async () => {
+    generacije.set(resolveDataDir(o.dir), (generacije.get(resolveDataDir(o.dir)) ?? 0) + 1);
     const db = await odpri(resolveDataDir(o.dir), false);
     if (!db) return 0;
     try {

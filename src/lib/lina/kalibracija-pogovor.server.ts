@@ -7,7 +7,7 @@
  * Omejitev: vsi skili asistentke so v vsakem sistemskem navodilu, zato se vsak odgovor steje kot uporaba vseh; stevila locijo razlicice
  * istega skila (pred/po), ne skilov med seboj. Cakajoci odgovor je v pomnilniku: po ponovnem zagonu se izid zadnjega odgovora ne zapise.
  */
-import { dodajUporabe } from "./izkusnje-zapis.server.ts";
+import { dodajUporabe, generacijaIzkusenj } from "./izkusnje-zapis.server.ts";
 import { resolveDataDir } from "./store.server.ts";
 import { preberiStanje } from "./ucenje-izkusenj.server.ts";
 
@@ -15,14 +15,17 @@ import { preberiStanje } from "./ucenje-izkusenj.server.ts";
 export const ROK_OCENE_MS = 24 * 3_600_000;
 const NAJVEC_CAKAJOCIH = 100;
 type SkilVPogovoru = { ime: string; razlicica: number };
-const cakajoci = new Map<string, { skili: SkilVPogovoru[]; cas: number }>();
+const cakajoci = new Map<string, { skili: SkilVPogovoru[]; cas: number; generacija: number }>();
+
+/** Sporocilo, ki o prejsnjem odgovoru ne pove nic: prazno ali s priponkami (izid se ne oceni, cakajoci odgovor se zavrze). */
+export const brezBesedila = (besedilo: string, priponke: unknown) => !besedilo.trim() || (Array.isArray(priponke) && priponke.length > 0);
 
 /** Po odgovoru modela s skili v navodilu: zapomni si, kateri skili (in razlicice) so veljali. */
 export function zapomniOdgovorSSkili(dir: string | undefined, skili: readonly SkilVPogovoru[], zdaj = Date.now()): void {
   const root = resolveDataDir(dir);
   cakajoci.delete(root);
   if (cakajoci.size >= NAJVEC_CAKAJOCIH) cakajoci.delete(cakajoci.keys().next().value!);
-  cakajoci.set(root, { skili: skili.map((s) => ({ ime: s.ime, razlicica: s.razlicica })), cas: zdaj });
+  cakajoci.set(root, { skili: skili.map((s) => ({ ime: s.ime, razlicica: s.razlicica })), cas: zdaj, generacija: generacijaIzkusenj(root) });
 }
 
 /** Lastnikov »Pozabi vse«: cakajoci odgovor se ne zapise vec. */
@@ -46,7 +49,7 @@ export async function oceniPrejsnjiOdgovor(dir: string | undefined, o: { poprave
       cas: c.cas, vir: "pogovor" as const, skil: k.ime, razlicica: k.razlicica, naloga: "", izid: o.popravek ? ("neuspeh" as const) : ne ? ("nepopolno" as const) : ("uspeh" as const),
       popravek: o.popravek ? (1 as const) : (0 as const), razveljavitev: 0 as const, krak: "" as const, razlog: o.popravek ? "popravek" : ne ? "zavrnjeno" : "uspeh",
     })),
-    { dir: root },
+    { dir: root, generacija: c.generacija },
   );
   return ok ? c.skili.length : 0;
 }

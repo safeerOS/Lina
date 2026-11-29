@@ -137,7 +137,7 @@ export function UcenjeIzkusenjKartica() {
                 </button>
                 {(v.zgodovina ?? []).map((r) => {
                   // slepi pregled 65 krog 2 #7: gumb pove, kaj razlicica vsebuje (veriga, opozorilo, datum)
-                  const vsebina = `${r.veriga.join(" → ")}${opozoriloBesedilo(r.opozorilo) ? ` · ${opozoriloBesedilo(r.opozorilo)}` : ""} · ${new Date(r.cas).toLocaleDateString()}`;
+                  const vsebina = `${r.veriga.join(" → ")}${opozoriloBesedilo(r.opozorilo) ? ` · ${opozoriloBesedilo(r.opozorilo)}` : ""} · ${new Date(r.cas).toISOString().slice(0, 10)}`;
                   return (
                     <button
                       key={r.razlicica}

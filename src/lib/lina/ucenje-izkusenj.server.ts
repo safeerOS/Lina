@@ -21,7 +21,7 @@ import type { UcenjeVmesnik } from "./orkestrator-ucenje.ts";
 import { besediloVescine, jeKodaOpozorila, krakNaloge, posodobiVescine, statistike, type RazlicicaVescine, type Statistike, type Vescina } from "./izkusnje-analiza.ts";
 import { kalibriraj, krakRazlicice, povrniRazlicico, preveriRazlicico, predlogiSkilovLastnika, trenutnaRazlicica, vplivNaUporabnika, type PredlogSkilaLastnika, type VplivNaUporabnika } from "./kalibracija-skilov.ts";
 import { naucIinPrimerjaj, type LokalniModel, DIM } from "./izkusnje-model.ts";
-import { dodajIzkusnjo, dodajUporabe, preberiIzkusnje, preberiUporabe, pozabiIzkusnje, type Krak, type UporabaSkila, type ZapisIzkusnje } from "./izkusnje-zapis.server.ts";
+import { dodajIzkusnjo, dodajUporabe, generacijaIzkusenj, preberiIzkusnje, preberiUporabe, pozabiIzkusnje, type Krak, type UporabaSkila, type ZapisIzkusnje } from "./izkusnje-zapis.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 
 export const NASTAVITVE_UCENJA_IZKUSENJ = "ucenje-izkusenj.json";
@@ -170,7 +170,7 @@ export type NacrtVescin = { uporabljene: Vescina[]; kandidat: string; krak: Krak
  * koncu vzame ta nacrt in zabelezi, kaj je bilo RES uporabljeno (nasvet dodan, mozgani res preurejeni). Po ponovnem zagonu se nacrt
  * izracuna znova iz istega stanja (krak je stalen iz id naloge).
  */
-type NacrtNaloge = NacrtVescin & { uporabljenoAB: boolean; sprejeta: string; /** NALOGA-65: vse RES uporabljene vescine */ uporabljeno: Set<string> };
+type NacrtNaloge = NacrtVescin & { uporabljenoAB: boolean; sprejeta: string; /** NALOGA-65: vse RES uporabljene vescine */ uporabljeno: Set<string>; /** generacija brisanja ob nacrtu */ generacija: number };
 const nacrtiNalog = new Map<string, NacrtNaloge>();
 /** Kljuc: podatkovna mapa + id naloge (id je enolicen samo znotraj mape). */
 const kljucNacrta = (dir: string | undefined, naloga: string) => `${resolveDataDir(dir)}\0${naloga}`;
@@ -181,7 +181,9 @@ async function nacrtNaloge(dir: string | undefined, naloga: string, tip: string,
   let n = nacrtiNalog.get(kljuc);
   if (!n) {
     const s = await preberiStanje(dir).catch(() => null);
-    n = { ...(s ? nacrtVescin(s, naloga, tip, orodja) : { uporabljene: [], kandidat: "", krak: "" as const }), uporabljenoAB: false, sprejeta: "", uporabljeno: new Set<string>() };
+    n = { ...(s ? nacrtVescin(s, naloga, tip, orodja) : { uporabljene: [], kandidat: "", krak: "" as const }), uporabljenoAB: false, sprejeta: "", uporabljeno: new Set<string>(), generacija: generacijaIzkusenj(dir) };
+    // brez registra (zVescinami se ni bil zgrajen) nacrt ni dokoncen - ne zapomni si ga (slepi pregled 65 krog 3 #6)
+    if (!orodja) return n;
     nacrtiNalog.set(kljuc, n);
     // naloga brez konca (izbrisana sredi teka) ne sme rasti v nedogled: najstarejsi nacrt gre ven
     if (nacrtiNalog.size > 1000) nacrtiNalog.delete(nacrtiNalog.keys().next().value!);
@@ -332,7 +334,7 @@ export function zVescinami(u: UcenjeVmesnik, o: { dir?: string; orodja: OrodjaZa
             cas: Date.now(), vir: "orkestrator" as const, skil: id, razlicica: trenutnaRazlicica(v), naloga: /^o-[a-f0-9]{16}$/.test(p.naloga) ? p.naloga : "", izid: i.izid,
             popravek: (p.zavrnjenih ?? 0) > 0 ? (1 as const) : (0 as const), razveljavitev: i.razlog === "preklic" ? (1 as const) : (0 as const), krak: n.kraki?.[id] ?? "", razlog,
           };
-        }), { dir: o.dir }).catch(() => false);
+        }), { dir: o.dir, generacija: n.generacija }).catch(() => false);
       }
       if (ok) nacrtujAnalizo(o.dir, o.orodja);
     },
@@ -409,9 +411,10 @@ export async function izbrisiVescino(id: string, dir?: string): Promise<PregledU
  * NALOGA-65: poskus razlicice se prekine (njegovi podatki so izbrisani), cakajoci odgovor pogovora se pozabi.
  */
 export async function pozabiVseIzkusnje(dir?: string): Promise<PregledUcenja> {
+  (await import("./kalibracija-pogovor.server.ts").catch(() => null))?.pozabiCakajoci(dir);
   await pozabiIzkusnje({ dir });
-  (await import("./kalibracija-pogovor.server.ts")).pozabiCakajoci(dir);
   const zdaj = Date.now();
-  await spremeni(dir, (s) => ({ ...s, model: null, vescine: s.vescine.map((v) => (v.poskus ? (({ poskus: _p, ...r }) => ({ ...r, kalibriranaOd: zdaj }))(v) : v)) }));
+  // vse vescine: naslednji predlog samo iz novih uporab (stari so izbrisani); poskus se prekine
+  await spremeni(dir, (s) => ({ ...s, model: null, vescine: s.vescine.map((v) => (({ poskus: _p, ...r }) => (v.stanje === "izbrisana" ? v : { ...r, kalibriranaOd: zdaj }))(v)) }));
   return pregledUcenja(dir);
 }

@@ -9,7 +9,7 @@ import { idVescine } from "./izkusnje-analiza.ts";
 import { preberiUporabe } from "./izkusnje-zapis.server.ts";
 import { krakRazlicice } from "./kalibracija-skilov.ts";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
-import { ustvariOrkestrator, type KlicModela } from "./orkestrator.server.ts";
+import { jeZavrnitevLastnika, ustvariOrkestrator, type KlicModela } from "./orkestrator.server.ts";
 import type { KlicOrodja, RezultatOrodij } from "./providers.ts";
 import { NASTAVITVE_UCENJA_IZKUSENJ } from "./ucenje-izkusenj.server.ts";
 import { odgovoriNaVprasanje, stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
@@ -55,6 +55,14 @@ const uporabaNaloge = async (root: string, id: string) => {
   await cakaj(async () => (await preberiUporabe({ dir: root, vir: "orkestrator" })).uporabe.some((u) => u.naloga === id));
   return (await preberiUporabe({ dir: root, vir: "orkestrator" })).uporabe.find((u) => u.naloga === id)!;
 };
+
+it("zavrnitev steje samo, ce je zavrnil lastnik (seja ali naprava), ne rok, prekinitev, konec ali program", () => {
+  const z = (kdo: string | null, dovoli = false) => jeZavrnitevLastnika({ dovoli, kdo });
+  assert.deepEqual(
+    [z("lastnik"), z("naprava:ab12"), z("lastnik", true), z("rok"), z("prekinjeno"), z("konec"), z("preklic"), z("dnevnik"), z("lina"), z(null), z("")],
+    [true, true, false, false, false, false, false, false, false, false, false],
+  );
+});
 
 describe("NALOGA-65: zapis uporabe vescine skozi pravo zanko orkestratorja", () => {
   it("zavrnjena potrditev = popravek 1; krak in razlicica poskusa", async () => {
