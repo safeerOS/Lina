@@ -23,6 +23,7 @@ import {
 } from "./dovoljenja-podobne.ts";
 import { DODATKI_TELEFONA, ORODJE_DODATKI, predogledDodatka, predogledN8nZagon, preveriPodpisNaprave, programIzUkaza, zgostitevPrikaza } from "./kanal-claude.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { vrataDejanja } from "./vrata-dejanj.server.ts";
 
 /**
  * Obseg iz prikaza zahteve Claude Code: program in podukaz (en preprost ukaz cli-anything-<ime> brez tveganih argumentov) ali dodatek (orodje dodatki, predogled pise koda).
@@ -184,6 +185,8 @@ export async function najdiDovoljenje(
     const root = resolveDataDir(dir);
     const kljuc = kljucObsega(vrsta, obsegVhod);
     if (!kljuc) return null;
+    // NALOGA-76: med »Ustavi vse« in ob zavezi (zavrni ali vprasaj) dovoljenje za podobne ne velja - vedno odloci clovek za TO dejanje
+    if ((await vrataDejanja(root, "dovoljenje-podobne", `${vrsta}\n${kljuc}`)).odlocitev !== "dovoli") return null;
     const s = await preberi(root);
     const d = s.dovoljenja.find((x) => {
       if (kljucObsega(x.vrsta, x.obseg) !== kljuc) return false;

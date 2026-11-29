@@ -375,6 +375,8 @@ describe("claude-naloge: locitev", () => {
       "lib/lina/seja-claude.server.ts",
       // naloga 68: orodje orkestratorja za okna racunalnika (vidniZnaki za besedilo iz drevesa, kot zaslon-naprave)
       "lib/lina/upravljanje-zaslona.server.ts",
+      // 29. 11. 2026 (NALOGA-76): »Ustavi vse« preklice naloge agentov (prekliciVseNaloge, dinamicni uvoz); pot klica ga ne uvaza
+      "lib/lina/ustavi-vse.server.ts",
       "lib/lina/zagon.server.ts",
       // 29. 11. 2026 (naloga 43): zaslon-naprave uvaza samo vidniZnaki (cistilo nevidnih znakov); orodje asistentke, ni na poti klica
       "lib/lina/zaslon-naprave.server.ts",

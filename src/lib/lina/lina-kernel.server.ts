@@ -15,6 +15,8 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { potiIzArgumentov, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
+import { presodiDejanje, razdeliArgumente } from "./zaveza.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
 import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
 
@@ -480,6 +482,14 @@ export function upraviteljKernela(dir?: string, moznosti: Omit<MoznostiUpravitel
   return u;
 }
 
+/** NALOGA-76 »Ustavi vse«: ugasne vsak Kernel tega procesa (upravitelji orkestratorja in rocni zagon). Vrne stevilo ugasnjenih. */
+export async function ustaviVseKernele(): Promise<number> {
+  // tudi upravitelj, ki se se zaganja (tece() je lahko se false): ustavi() na neteku je brez ucinka
+  const vsi = [...upravitelji.values()];
+  await Promise.all(vsi.map((u) => u.ustavi().catch(() => false)));
+  return vsi.length + ((await ustaviKernel().catch(() => false)) ? 1 : 0);
+}
+
 /** Konec lastnikove naloge orkestratorja (uspeh, napaka, preklic, meja, izklop). */
 export function sprostiKernelNaloge(dir: string | undefined, nalogaId: string): Promise<boolean> {
   const u = upravitelji.get(resolveDataDir(dir));
@@ -547,6 +557,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
   const jeLastnikova = (id: string) => (odv.jeNalogaLastnika ?? privzetoJeNalogaLastnika)(id);
   const dovoljene = () => (odv.dovoljeneMape ?? (() => privzeteDovoljeneMape(dir, odv.dom ?? u().dom)))();
   const razvrsti = async (v: VhodRazvrstitve) => razvrstiZaKernel(v, { dir, dom: odv.dom ?? u().dom, dovoljene: v.vrsta === "adb" ? [] : await dovoljene() });
+  const opisZaveze = (v: VhodRazvrstitve) => razdeliArgumente(`kernel_${v.vrsta}`, v as Record<string, unknown>);
   /** Skupna pot vsakega klica: stikalo, lastnikova naloga, pravilo, zagon po potrebi, sporocilo o zagonu. */
   const klic = async (k: KontekstOrodja, v: VhodRazvrstitve, delo: (potrjeno: boolean) => Promise<{ ok: boolean; besedilo: string }>): Promise<IzidOrodja> => {
     if (!(await jeKernelVklopljen(dir).catch(() => false))) return napaka("Lina-Kernel je v nastavitvah izklopljen (Nastavitve > Agenti).");
@@ -555,12 +566,24 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     }
     const r = await razvrsti(v);
     if (r.razred === "prepovedano") return napaka(`Lina-Kernel tega ne izvede: ${r.razlog}.`);
+    // NALOGA-76: »Ustavi vse« in Linina zaveza tudi tu (Kernel izvaja ukaze brez peskovnika); branje datoteke ni dejanje z ucinkom
+    if (v.vrsta !== "preberi") {
+      const vrata = await vrataDejanja(resolveDataDir(dir), "kernel", ...opisZaveze(v), {
+        bere: r.razred === "branje",
+        pisePoti: v.vrsta === "zapis" ? [v.pot] : v.vrsta === "ukaz" && r.razred !== "branje" ? potiIzArgumentov(v as Record<string, unknown>, true) : [],
+      });
+      if (vrata.odlocitev === "zavrni") return napaka(`Lina-Kernel tega ne izvede. ${vrata.besedilo}`);
+      if (vrata.odlocitev === "vprasaj" && k.potrjeno !== true) return napaka(`Dejanje potrebuje lastnikovo potrditev (${vrata.besedilo}).`);
+    }
     // potrditev je iz konteksta (orkestrator jo je dobil od lastnika za TA klic), nikoli iz argumentov modela
     if (r.razred === "potrditev" && k.potrjeno !== true) return napaka(`Dejanje potrebuje lastnikovo potrditev (${r.razlog}).`);
     // preklic naloge (ali rok orodja) med dolgim ukazom: ugasni Kernel - SIGTERM ustavi tudi skupino ukaza (sicer bi tekel do roka)
     const obPrekinitvi = () => void u().ustavi();
     k.signal.addEventListener("abort", obPrekinitvi, { once: true });
-    const izid = await u().uporabi(k.nalogaId, () => delo(k.potrjeno === true)).finally(() => k.signal.removeEventListener("abort", obPrekinitvi));
+    // NALOGA-76 (3. slepi pregled B3): »Ustavi vse« med zagonom Kernela - preveri znova tik pred ukazom
+    const izid = await u().uporabi(k.nalogaId, async () => ((await ustavljenoVse(resolveDataDir(dir)))
+      ? { ok: false, besedilo: "Lastnik je ustavil vse (»Ustavi vse«): ukaz ni izveden." }
+      : delo(k.potrjeno === true))).finally(() => k.signal.removeEventListener("abort", obPrekinitvi));
     if (!izid.ok) return napaka(izid.napaka);
     if (izid.zagnan) k.obvesti?.(SPOROCILO_ZAGNALA);
     const besedilo = `${izid.zagnan ? `${SPOROCILO_ZAGNALA}\n` : ""}${izid.izid.besedilo}`;
@@ -573,6 +596,8 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
   const potrebujePotrditev = async (v: VhodRazvrstitve, k: { nalogaId: string; imaPodatke: boolean }) => {
     const r = await razvrsti(v);
     if (r.razred === "prepovedano") return false; // zavrne izvedi, brez vprasanja in brez zagona
+    // NALOGA-76: besedilni vzorec zaveze (sudo, kljuci, povratna lupina ...) = vprasanje lastnika za TA klic (orkestrator ga vprasa)
+    if (v.vrsta !== "preberi" && presodiDejanje(...opisZaveze(v), { bere: r.razred === "branje" }).odlocitev !== "dovoli") return true;
     return r.razred === "potrditev" || (k.imaPodatke && !(u().tece() && u().nalogeVUporabi().includes(k.nalogaId)));
   };
   const argv = (a: Record<string, unknown>) => (Array.isArray(a.ukaz) ? a.ukaz.map(String) : []);
@@ -583,6 +608,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
   return [
     {
       razred: "pisanje",
+      zavezaVOrodju: true,
       potrditevZa: (a, k) => potrebujePotrditev(vhodUkaza(a), k),
       zasebniIzid: true,
       // naloga 44 (tocka 11): bralni ukaz v delovni kopiji te naloge (git status, ls, cat nad kopijo) ne sprozi varovala po nezaupanem besedilu
@@ -635,6 +661,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     {
       // branje ne spremeni nicesar (razred ni »branje« zaradi okuzene naloge: tam caka lastnika); skrivnosti zavrne pravilo
       razred: "pisanje",
+      zavezaVOrodju: true,
       potrditevZa: (a, k) => potrebujePotrditev({ vrsta: "preberi", pot: String(a.pot) }, k),
       zasebniIzid: true,
       zaupenIzid: async (a, k) => typeof a.pot === "string" && vKopijiNaloge(a.pot, k.nalogaId),
@@ -652,6 +679,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     },
     {
       razred: "pisanje",
+      zavezaVOrodju: true,
       potrditevZa: (a, k) => potrebujePotrditev({ vrsta: "zapis", pot: String(a.pot) }, k),
       zasebniIzid: true,
       definicija: {
@@ -677,6 +705,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     },
     {
       razred: "pisanje",
+      zavezaVOrodju: true,
       potrditevZa: (a, k) => potrebujePotrditev(vhodAdb(a), k),
       zasebniIzid: true,
       definicija: {

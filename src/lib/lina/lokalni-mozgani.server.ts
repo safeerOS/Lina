@@ -40,7 +40,7 @@ import {
   type Ocena,
   type VrstaGpu,
 } from "./lokalni-mozgani.ts";
-import { imaSysfsGpu, koncnicaIzvedljive, kljucPlatforme, platformaZdaj, type Platforma } from "./platforma.server.ts";
+import { jeLinux, kljucPlatforme, koncnicaIzvedljive, platformaZdaj, type Platforma } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 
 const MAPA = "lokalni-mozgani";
@@ -189,7 +189,7 @@ export async function zberiDejstva(root: string): Promise<Dejstva> {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const s = await statfs(root);
   const nvidia = razberiNvidiaSmi((await zazeniBeri("nvidia-smi", ["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"])) ?? "");
-  const drugi = imaSysfsGpu() ?(await sysfsGpu()).filter((x) => x.vrsta !== "nvidia") : [];
+  const drugi = jeLinux() ? (await sysfsGpu()).filter((x) => x.vrsta !== "nvidia") : [];
   const cpu = os.cpus();
   return { ram: os.totalmem(), ramProst: await prostRam(), disk: s.bavail * s.bsize, jedra: cpu.length, cpu: cpu[0]?.model ?? "", gpu: [...nvidia, ...drugi] };
 }

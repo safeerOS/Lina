@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { imaPosixDovoljenja, imaSysfsGpu, jeWindows, kljucPlatforme, koncnicaIzvedljive } from "./platforma.server.ts";
+import { imaPosixDovoljenja, jeWindows, kljucPlatforme, koncnicaIzvedljive } from "./platforma.server.ts";
 
 // Eno jedro za Windows in Linux (lastnik, 21. 11. 2026). Platformne vejitve (process.platform, "win32", "darwin", "linux")
 // so ZAKLENJENE na obstojece stanje: nove vejitve gredo SAMO prek platforma.server.ts. Ko datoteko preselis na pomocnike,
@@ -75,9 +75,6 @@ test("pomocniki platforme: Linux, Windows in macOS", () => {
   assert.equal(koncnicaIzvedljive("linux"), "");
   assert.equal(kljucPlatforme("win32", "x64"), "win32-x64");
   assert.equal(kljucPlatforme("linux", "arm64"), "linux-arm64");
-  assert.equal(imaSysfsGpu("linux"), true);
-  assert.equal(imaSysfsGpu("win32"), false);
-  assert.equal(imaSysfsGpu("darwin"), false);
 });
 
 test("brez argumenta pomocniki berejo dejansko platformo procesa", () => {

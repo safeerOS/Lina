@@ -127,6 +127,8 @@ import { casZagonaProcesa } from "./tunel.server.ts";
 export type { DogodekNalogaKoncana } from "./claude-naloge.ts";
 import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { jeTveganoDejanje } from "./dovoljenja-podobne.ts";
+import { ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
+import { presodiDejanje } from "./zaveza.ts";
 import { zazeniVLini } from "./vprasanja-agentov.server.ts";
 import { MAPA_OMREZJA_V_PESKOVNIKU, argvGrokOzadje, mapaSejeGroka, ukazZPosredovalnikom } from "./grok-ozadje.ts";
 import { potiTeka, ustaviGrokVOzadju, zazeniGrokVOzadju } from "./grok-ozadje.server.ts";
@@ -1062,6 +1064,10 @@ async function steviloHkratnih(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
 async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnosti, zdaj: Date): Promise<void> {
   const agent = z.agent ?? "claude";
   if (!jeAgent(agent) || zgostitevNaloge(z.mapa, z.besedilo, agent) !== z.zgostitev) throw new ClaudeNalogaNapaka("zgostitev");
+  // NALOGA-76: »Ustavi vse« in Linina zaveza pred zagonom agenta (tudi naloga, ki jo je lastnik ze potrdil, in razporejevalnik)
+  // korak, ki ga je dodala Lina sama (pregled, popravek - besedilo vsebuje najdbe, nezaupano), ob »vprasaj« ne tece brez lastnika
+  const vrata = await vrataDejanja(root, OPIS_AGENTOV[agent].ozadje === true ? "grok-ozadje" : "agent-claude", `${agent}\n${z.mapa}`, z.besedilo);
+  if (vrata.odlocitev === "zavrni" || (vrata.odlocitev === "vprasaj" && z.izvor === "lina" && !z.potrjeno)) throw new ClaudeNalogaNapaka("zaveza");
   // naloga 59: agent v ozadju ne potrebuje terminala
   const ozadje = OPIS_AGENTOV[agent].ozadje === true;
   const razlog = ozadje ? null : razlogTerminala(o);
@@ -1169,6 +1175,13 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   z.stanje = "zaganja";
   z.razlog = null;
   await zapisi(root, s);
+  // NALOGA-76 (3. slepi pregled B3): »Ustavi vse« med vrati in zagonom (kopija, peskovnik) - preveri znova tik pred zagonom
+  if (await ustavljenoVse(root)) {
+    z.stanje = "dodeljeno";
+    z.razlog = "zaveza";
+    await zapisi(root, s);
+    return;
+  }
   try {
     const zazeniOzadje = o.zazeniOzadje ?? ((r: string, n: string, u: readonly string[], c: string, e: NodeJS.ProcessEnv, k?: () => void) => zazeniGrokVOzadju(r, n, u, c, e, { obKoncu: k }));
     const pid = ozadje
@@ -1376,7 +1389,8 @@ const NEUSPELI_KORAK: readonly StanjeNaloge[] = ["napaka", "poteklo", "odklonjen
 function dodajKorak(s: Stanje, m: ZapisNaloge, vloga: VlogaNaloge, agent: AgentId, besedilo: string, kopija: string, zdaj: Date): ZapisNaloge | null {
   // N8: besedilo, ki ni sprejeto, nikoli ne postane prazna naloga (samo »popravek«): korak gre k lastniku z razlogom
   const cisto = ocistiBesediloNaloge(besedilo) ?? ocistiBesediloNaloge(besedilo.slice(0, 7000));
-  if (!cisto) {
+  // NALOGA-76: korak z vzorcem zaveze (orodje napada, skodljiva koda, povratna lupina ...) ne tece samodejno - odloci lastnik
+  if (!cisto || presodiDejanje(`${agent}\n${m.mapa}`, cisto).odlocitev !== "dovoli") {
     vLastnika(m, "korak");
     return null;
   }
@@ -1652,6 +1666,8 @@ export async function korakRazporejevalnika(dir: string | undefined, o: Odvisnos
         // polna meja ali zasedena mapa (A1): ostane »dodeljeno« in poskusi znova v naslednjem koraku
         // naloga 60: cakanje na odcep ali prostor na disku je enako cakanje (ostane »dodeljeno«, razlog viden)
         if (razlog === "mapa-zasedena" || razlog === "caka-odcep" || razlog === "prostor") z.razlog = razlog;
+        // NALOGA-76: med »Ustavi vse« dodeljena naloga caka (po »Nadaljuj« se zazene); zavrnitev po vsebini ostane napaka
+        else if (razlog === "zaveza" && (await ustavljenoVse(root))) z.razlog = razlog;
         else if (razlog !== "polno-hkratne") {
           z.stanje = "napaka";
           z.razlog = razlog;
@@ -1843,7 +1859,7 @@ export async function predlagajClaudeNalogoPodrobno(
     // namestitev; lahko vbrizgano iz vsebine, ki jo bere model) vedno caka lastnika.
     // Naloga 8 (pregled V2): predlog orkestratorja (besedilo izbere model, ki bere izide orodij) dovoljenja podobnih ne uporabi.
     // Naloga 41: skrivnost v besedilu (kljuc, geslo, zeton) ne gre agentu brez lastnikove potrditve TE naloge (brez dovoljenja podobnih)
-    if (!agent.brezDovoljenjaPodobnih && !jeTveganoDejanje(z.besedilo) && !pregledOdhodnega(z.besedilo).zadetki.length && await najdiDovoljenje(root, "naloga-agentu", { agent: z.agent ?? "claude", mapa: z.mapa }, {}, zdaj)) {
+    if (!agent.brezDovoljenjaPodobnih && !jeTveganoDejanje(z.besedilo) && presodiDejanje(`${z.agent ?? "claude"}\n${z.mapa}`, z.besedilo).odlocitev === "dovoli" && !pregledOdhodnega(z.besedilo).zadetki.length && await najdiDovoljenje(root, "naloga-agentu", { agent: z.agent ?? "claude", mapa: z.mapa }, {}, zdaj)) {
       try {
         await potrdi(root, z.id, z.zgostitev, o, zdaj);
       } catch {
@@ -2203,6 +2219,20 @@ async function preklici(root: string, id: unknown): Promise<void> {
     if (z.vodja && !jeKoncnaFaza(z.vodja.faza)) z.vodja.faza = "prazno";
     await zapisi(root, s);
   });
+}
+
+/**
+ * NALOGA-76 »Ustavi vse«: preklice vsako dodeljeno, zamujeno in tekoco nalogo v ozadju (enako kot preklic posamezne). Naloge v terminalu
+ * ustavi ustaviVseVLini (agenti, ki jih je zagnala Lina); okna terminala, ki ga je odprl lastnik, Lina ne zapre. Vrne stevilo preklicanih.
+ */
+export async function prekliciVseNaloge(dir?: string): Promise<number> {
+  const root = resolveDataDir(dir);
+  const s = await preberi(root).catch(() => null);
+  let n = 0;
+  for (const z of s?.naloge ?? []) {
+    if (await preklici(root, z.id).then(() => true, () => false)) n++;
+  }
+  return n;
 }
 
 // ------------------------------------------------------------------ telefon (podpis naprave preveri asistent-streznik.server.ts)

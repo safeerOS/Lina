@@ -43,6 +43,18 @@ export function ustaviGrokVOzadju(root: string, naloga: string): boolean {
   return true;
 }
 
+/** NALOGA-76 »Ustavi vse«: vsi teki tega procesa (vse mape podatkov), SIGTERM skupini in po 5 s SIGKILL. Vrne stevilo tekov. */
+export function ustaviVseGroke(): number {
+  let n = 0;
+  for (const t of teki.values()) {
+    ustavi(t.pid, "SIGTERM");
+    t.kill ??= setTimeout(() => ustavi(t.pid, "SIGKILL"), ROK_SIGKILL_MS);
+    t.kill.unref?.();
+    n++;
+  }
+  return n;
+}
+
 export type MoznostiOzadja = {
   obstanekMs?: number;
   najvecMs?: number;

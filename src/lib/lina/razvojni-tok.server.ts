@@ -15,6 +15,7 @@ import { createReadStream, createWriteStream, existsSync, accessSync, constants 
 import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { jeWindows, mapaBrezKljukGita, praznaNaprava, sistemskoOkoljeWindows, type Platforma } from "./platforma.server.ts";
 import { resolveDataDir } from "./store.server.ts";
 import { IZVRSLJIVE_NASTAVITVE, VARNE_NASTAVITVE } from "./git-varno.ts";
 import {
@@ -74,8 +75,9 @@ export const privzetoZazeni: Zazeni = (program, args, m) =>
   });
 
 /** Okolje otrok: samo dovoljeno (kot okoljeZaGh), brez kljucev ponudnikov in skrivnosti Line. */
-export function okoljeOrodij(okolje: NodeJS.ProcessEnv = process.env, zGh = false): NodeJS.ProcessEnv {
-  const ven: NodeJS.ProcessEnv = {};
+export function okoljeOrodij(okolje: NodeJS.ProcessEnv = process.env, zGh = false, platforma?: Platforma): NodeJS.ProcessEnv {
+  // naloga 83: na Windows Path, SystemRoot, TEMP in profil (brez njih git ne najde programov in ne vzpostavi omrezja); na Linuxu prazno
+  const ven: NodeJS.ProcessEnv = sistemskoOkoljeWindows(okolje, platforma);
   for (const [k, v] of Object.entries(okolje)) {
     if (v === undefined) continue;
     if (/^(PATH|HOME|USER|LOGNAME|LANG|LANGUAGE|TMPDIR|TZ)$/.test(k) || /^(XDG|LC)_[A-Z_]+$/.test(k)) ven[k] = v;
@@ -171,8 +173,18 @@ const ni = (s: string): never => { throw new RazvojNapaka(s); };
  * navadna kopija z .git): lokalna nastavitev samo iz VARNE_NASTAVITVE in remote samo origin, sicer zavrnitev, preden se pozene karkoli
  * drugega. Vedno brez kavljev, fsmonitorja, podmodulov, globalne in sistemske nastavitve (tam so gonilniki filtrov).
  */
-export const GIT_VARNO = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null", "-c", "log.showSignature=false", "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-c", "protocol.ext.allow=never", "-c", "gc.auto=0", "-c", "maintenance.auto=false"];
-export const GIT_OKOLJE_VARNO = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_ATTR_NOSYSTEM: "1", GIT_NO_REPLACE_OBJECTS: "1" };
+/** Naloga 83: prazna naprava in mapa brez kljuk po platformi (mapaBrezKljukGita: na Windows absolutna pot v mapi podatkov Line). */
+export function gitVarno(platforma?: Platforma, podatki?: string): string[] {
+  const nic = praznaNaprava(platforma);
+  // mapa podatkov samo na Windows (na Linuxu /dev/null; brez branja nastavitev ob uvozu)
+  const kljuke = mapaBrezKljukGita(jeWindows(platforma) ? (podatki ?? resolveDataDir()) : "", platforma);
+  return ["-c", "core.fsmonitor=false", "-c", `core.hooksPath=${kljuke}`, "-c", `core.attributesFile=${nic}`, "-c", "log.showSignature=false", "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-c", "protocol.ext.allow=never", "-c", "gc.auto=0", "-c", "maintenance.auto=false"];
+}
+export function gitOkoljeVarno(platforma?: Platforma): Record<string, string> {
+  return { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: praznaNaprava(platforma), GIT_ATTR_NOSYSTEM: "1", GIT_NO_REPLACE_OBJECTS: "1" };
+}
+export const GIT_VARNO = gitVarno();
+export const GIT_OKOLJE_VARNO = gitOkoljeVarno();
 
 /**
  * Izpis `git config --list --show-scope -z` -> prvi kljuc, ki ni varen (obseg »command« so samo nase zastavice -c); null = varno.
@@ -447,6 +459,11 @@ export async function shraniCommit(root: string, mapa: string, sporocilo: string
   if (vrstica.length < 5) ni("Sporocilo commita je prekratko.");
   const { pregledOdhodnega } = await import("./varovala-agentov.ts");
   if (pregledOdhodnega(vrstica).zadetki.length) ni("Sporocilo commita vsebuje skrivnost.");
+  // NALOGA-76 (zaveza d): Lina v svoji kopiji ne commita sprememb datotek varoval (sprememba samo z izdajo po lastnikovem »da«)
+  const { jeDatotekaVaroval } = await import("./zaveza.ts");
+  const spremenjene = await git(z, k, ["status", "--porcelain", "--untracked-files=all", "--no-renames", "--", ".", BREZ_NODE_MODULES]);
+  const varovala = spremenjene.split("\n").map((v) => v.slice(3).trim()).filter((v) => v && jeDatotekaVaroval(v));
+  if (varovala.length) ni(`Linina zaveza: spremembe datotek varoval (${varovala.join(", ")}) Lina ne commita; to je sprememba izdaje, ki jo potrdi lastnik.`);
   const env = { ...okoljeOrodij(), GIT_AUTHOR_NAME: AVTOR.ime, GIT_AUTHOR_EMAIL: AVTOR.posta, GIT_COMMITTER_NAME: AVTOR.ime, GIT_COMMITTER_EMAIL: AVTOR.posta };
   await git(z, k, ["add", "-A", "--", ".", BREZ_NODE_MODULES], env);
   await git(z, k, ["-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m", /\[skip ci\]/.test(vrstica) ? vrstica : `${vrstica} [skip ci]`], env);

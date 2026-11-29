@@ -54,6 +54,8 @@ export const RAZLOGI = [
   "ozadje-konec",
   // naloga 60: naloga caka na vejo tekoce naloge z istimi datotekami (odcep) ali na prostor na disku za kopijo; mapa ni Linina kopija
   "caka-odcep", "prostor", "ni-lina-kopija",
+  // NALOGA-76: Linina zaveza ali »Ustavi vse« je zavrnila zagon (vrata-dejanj.server.ts)
+  "zaveza",
 ] as const;
 export type RazlogNaloge = (typeof RAZLOGI)[number];
 
