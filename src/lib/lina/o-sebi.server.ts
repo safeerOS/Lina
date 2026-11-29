@@ -27,6 +27,7 @@ export const FUNKCIJE_LINE: readonly { ime: string; modul: string }[] = [
   { ime: "posnetek zaslona računalnika in naprav, preizkus aplikacije na telefonu ali TV (adb)", modul: "zaslon-naprave.server.ts" },
   { ime: "dostava paketov iz klepeta", modul: "paket-klepet.server.ts" },
   { ime: "posodobitve programa", modul: "posodobitev.server.ts" },
+  { ime: "samodejna izbira možganov po zahtevnosti in nadomestni ključ", modul: "izbira-mozganov.server.ts" },
 ];
 
 type Izvedi = (program: string, argumenti: string[]) => Promise<string>;

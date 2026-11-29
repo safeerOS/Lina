@@ -190,10 +190,28 @@ export const DOVOLJENI_MOZGANI_PROGRAMIRANJA = new Set(["gemini", "vertex", "ope
 async function privzetiKlicModela(dir: string): Promise<KlicModela> {
   const { pogovorBrain, activeBrain } = await import("./keys.server.ts");
   const { callProviderZOrodji } = await import("./providers.ts");
+  const { klicZNadomestnim, nacrtMozganov } = await import("./izbira-mozganov.server.ts");
+  // NALOGA-42: model, ki je odgovoril na prvi obrat, velja do konca teka (podpisi Gemini in id-ji klicev orodij so vezani na ponudnika)
+  let pripet: Parameters<typeof callProviderZOrodji>[0] | null = null;
   return async (sporocila, orodja, moznosti) => {
     const root = resolveDataDir(dir);
     const n = await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null);
     const izbrani = n?.mozganiProgramiranja;
+    // Brez izrecne izbire za programiranje: najmocnejsi dovoljeni po zahtevnosti (zahtevno), brezplacni nikoli; nadomestek samo v prvem obratu.
+    if (!izbrani) {
+      if (pripet) return callProviderZOrodji(pripet, sporocila, orodja, { ...moznosti, vsebinaKlica: false });
+      const nacrt = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true }).catch(() => null);
+      if (nacrt) {
+        const klic = (m: Parameters<typeof callProviderZOrodji>[0]) => callProviderZOrodji(m, sporocila, orodja, { ...moznosti, vsebinaKlica: false });
+        if (sporocila.some((s) => s.vloga === "asistent")) {
+          pripet = nacrt.red[0]!;
+          return klic(pripet);
+        }
+        const izid = await klicZNadomestnim(nacrt, klic);
+        if (izid.rezultat.ok) pripet = izid.izbran;
+        return izid.rezultat;
+      }
+    }
 
     let brain = null;
     const pBrain = await pogovorBrain(dir);

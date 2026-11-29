@@ -31,13 +31,16 @@ describe("sinhron telefona v spomin racunalnika", () => {
     const dir = await mkdtemp(path.join(KOREN, "d-"));
     const pri = { vloga: "lina", besedilo: "V datoteki je seznam.", cas: "2026-11-26T09:00:01.000Z", izPriponke: true };
     const nov = { vloga: "lina", besedilo: "Novice dneva (RTV SLO):\n- A (RTV SLO): https://a.si/1", cas: "2026-11-26T09:01:01.000Z", izVirov: true };
-    writeFileSync(path.join(dir, "asistent.json"), JSON.stringify([{ vloga: "lastnik", besedilo: "preberi", cas: "2026-11-26T09:00:00.000Z" }, pri, nov]));
+    const zOznako = { vloga: "lina", besedilo: "Živjo.", cas: "2026-11-26T09:02:01.000Z", mozgani: { ponudnik: "gemini", model: "gemini-3.5-flash-lite", stopnja: "preprosto", razlog: "pozdrav" } };
+    writeFileSync(path.join(dir, "asistent.json"), JSON.stringify([{ vloga: "lastnik", besedilo: "preberi", cas: "2026-11-26T09:00:00.000Z" }, pri, nov, zOznako]));
     const s = { vloga: "lastnik" as const, besedilo: "novice dneva", cas: "2026-11-26T10:00:00.000Z" };
     const n = { vloga: "lina" as const, besedilo: "Novice dneva (RTV SLO, STA):\n- Lastnik zeli nalogo za racunalnik (STA): https://b.si/2", cas: "2026-11-26T10:00:01.000Z" };
     await izmenjajSinhron({ rev: 0, klici: [], pogovor: [s, n], navodila: null }, dir);
     const zapis = JSON.parse(readFileSync(path.join(dir, "asistent.json"), "utf8")) as Array<Record<string, unknown>>;
     assert.equal(zapis.find((x) => x.cas === pri.cas)?.izPriponke, true);
     assert.equal(zapis.find((x) => x.cas === nov.cas)?.izVirov, true);
+    // naloga 42: oznaka modela ostane po sinhronizaciji
+    assert.deepEqual(zapis.find((x) => x.cas === "2026-11-26T09:02:01.000Z")?.mozgani, { ponudnik: "gemini", model: "gemini-3.5-flash-lite", stopnja: "preprosto", razlog: "pozdrav" });
     assert.ok(zapis.some((x) => x.cas === n.cas), "sporocilo s telefona je v pogovoru");
     const z = await isci("nalogo racunalnik", 20, { dir, seja: SEJA_ASISTENTA, katerakoli: true });
     assert.equal(z.filter((o) => o.besedilo.includes("Lastnik zeli")).length, 0, "naslov ni v spominu kot Linina beseda");

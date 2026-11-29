@@ -1,0 +1,429 @@
+/**
+ * NALOGA-42: izbira mozganov po zahtevnosti, nadomestni kljuc, meje (klici, rocna izbira, stikalo, brezplacni, kljuc ni v dnevniku).
+ * Brez pravih kljucev in omrezja: lazni fetch steje zahtevke, neznan naslov vrze.
+ */
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { asistentPogovor } from "./asistent-pogovor.server.ts";
+import { setupOwner } from "./auth.server.ts";
+import { jePrehodnaNapaka, nadomestki, oceniModel, razvrstiZahtevnost, vrstniRed, type Kandidat, type Stopnja } from "./izbira-mozganov.ts";
+import { dnevnikIzbire, klicZNadomestnim, nacrtMozganov, nastaviIzbiroMozganov, pocistiDnevnikIzbire, stanjeIzbire } from "./izbira-mozganov.server.ts";
+import { activeBrain, izberiModelPogovora, nastaviBrezplacneModele, saveBrain, shraniKljucAsistentke } from "./keys.server.ts";
+import { dodajKljucMozganov } from "./kljuci-mozganov.server.ts";
+import { callProvider } from "./providers.ts";
+import { izmeri, NALOGE_MERITVE, povzemi } from "./izbira-mozganov-meritev.ts";
+import { DOVOLJENI_MOZGANI_PROGRAMIRANJA, nastaviMozganeProgramiranja, nastaviOrkestrator, ustvariOrkestrator } from "./orkestrator.server.ts";
+import { nastaviToplePovezave } from "./povezave.server.ts";
+import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
+
+/** Skupni vektorji z Kotlinom (samostojna/IzbiraMozganovTest.kt): [besedilo, orodja, stopnja]. */
+export const VEKTORJI_RAZVRSTITVE: ReadonlyArray<[string, boolean, Stopnja]> = [
+  ["Živjo!", false, "preprosto"],
+  ["hvala", false, "preprosto"],
+  ["Koliko je ura v Tokiu?", false, "preprosto"],
+  ["Prevedi v angleščino: Dobimo se jutri ob devetih.", false, "preprosto"],
+  ["Povzemi: Sestanek je bil prestavljen na petek, ker dobavitelj zamuja.", false, "preprosto"],
+  ["Napiši e-pošto dobavitelju, da zamujamo z naročilom.", false, "srednje"],
+  ["Razišči, kateri tiskalniki za majice so primerni za majhno delavnico.", false, "srednje"],
+  ["Popravi napako v kodi funkcije za izvoz računov.", false, "zahtevno"],
+  ["Naredi varnostni pregled prijave.", false, "zahtevno"],
+  ["Sprogramiraj skripto v Pythonu, ki prešteje datoteke.", false, "zahtevno"],
+  ["Pripravi načrt večjega dela za selitev strežnika.", false, "zahtevno"],
+  ["kar koli", true, "zahtevno"],
+  ["Hello, thanks!", false, "preprosto"],
+  ["Write a short report about our sales this week and compare it with last week.", false, "srednje"],
+  ["Refactor this TypeScript module and fix the bug.", false, "zahtevno"],
+];
+
+describe("razvrstitev zahtevnosti (pravila)", () => {
+  for (const [besedilo, orodja, stopnja] of VEKTORJI_RAZVRSTITVE) {
+    it(`${stopnja}: ${besedilo.slice(0, 40)}`, () => {
+      assert.equal(razvrstiZahtevnost({ besedilo, vrsta: orodja ? "orodja" : "pogovor" }).stopnja, stopnja);
+    });
+  }
+  it("dolgo besedilo brez kljucnih besed je zahtevno, srednje dolgo brez znakov srednje (privzeto)", () => {
+    assert.equal(razvrstiZahtevnost({ besedilo: "a ".repeat(4000) }).stopnja, "zahtevno");
+    assert.deepEqual(razvrstiZahtevnost({ besedilo: "Kaj misliš o tem, da bi v delavnici jutri delali dlje, ker je veliko naročil in malo ljudi na voljo, sobota pa je že zasedena?" }), { stopnja: "srednje", razlog: "privzeto" });
+  });
+  it("dolg povzetek ni preprost", () => {
+    assert.equal(razvrstiZahtevnost({ besedilo: `Povzemi: ${"beseda ".repeat(400)}` }).stopnja, "srednje");
+  });
+});
+
+const K: Kandidat[] = [
+  { provider: "grok", model: "grok-4.7" },
+  { provider: "claude", model: "claude-opus-5-5" },
+  { provider: "gemini", model: "gemini-3.5-flash-lite" },
+  { provider: "gemini", model: "gemini-3.8-flash" },
+  { provider: "claude", model: "claude-sonnet-5-5" },
+];
+
+describe("izbira po stopnji", () => {
+  it("preprosto = najcenejsi, srednje = najcenejsi z mocjo vsaj 2, zahtevno = najmocnejsi", () => {
+    assert.equal(vrstniRed("preprosto", K)[0]!.model, "gemini-3.5-flash-lite");
+    assert.equal(vrstniRed("srednje", K)[0]!.model, "gemini-3.8-flash");
+    assert.equal(vrstniRed("zahtevno", K)[0]!.model, "claude-opus-5-5");
+  });
+  it("lastnikova izbira v nastavitvah gre na zacetek", () => {
+    assert.equal(vrstniRed("zahtevno", K, "claude|claude-sonnet-5-5")[0]!.model, "claude-sonnet-5-5");
+    assert.equal(vrstniRed("zahtevno", K, "neznan|x")[0]!.model, "claude-opus-5-5");
+  });
+  it("nadomestki samo iste ali vecje moci (nikoli nizje)", () => {
+    const red = vrstniRed("zahtevno", K);
+    assert.deepEqual(nadomestki(red), []);
+    const dva = vrstniRed("zahtevno", [...K, { provider: "claude", model: "claude-opus-5-5", oznaka: "Rezerva" }]);
+    assert.deepEqual(nadomestki(dva).map((k) => k.oznaka), ["Rezerva"]);
+    assert.ok(nadomestki(vrstniRed("srednje", K)).every((k) => oceniModel(k.provider, k.model).moc >= 2));
+  });
+  it("ime druzine ne zavede ocene (gemini ni mini)", () => {
+    assert.deepEqual(oceniModel("gemini", "gemini-3.8-flash"), { moc: 2, cena: 1 });
+    assert.deepEqual(oceniModel("openai", "gpt-5.4-mini"), { moc: 1, cena: 1 });
+    assert.deepEqual(oceniModel("claude", "claude-haiku-5-5"), { moc: 1, cena: 1 });
+  });
+  it("brezplacni model je najcenejsi in najsibkejsi", () => {
+    assert.deepEqual(oceniModel("openrouter", "meta-llama/llama-3.3-70b-instruct:free"), { moc: 1, cena: 0 });
+  });
+});
+
+// --- vhodna tocka: asistentPogovor z laznimi ponudniki ---------------------------------------------------------------
+
+const KOREN = mkdtempSync(path.join(tmpdir(), "lina-izbira-mozganov-"));
+process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
+const praviFetch = globalThis.fetch;
+const KLJUC_GEMINI = "AIzaIzmisljenKljucGemini0001";
+const KLJUC_CLAUDE = "sk-ant-izmisljen-kljuc-claude-0001";
+const KLJUC_CLAUDE_2 = "sk-ant-izmisljen-kljuc-claude-0002";
+const KLJUC_GROK = "xai-izmisljen-kljuc-grok-0001";
+const ODGOVOR = "Seveda, tukaj je moj odgovor na vaše vprašanje.";
+let staroOkolje: string | undefined;
+
+type Zahtevek = { gostitelj: string; model: string; kljuc: string };
+let zahtevki: Zahtevek[] = [];
+/** Odziv po (gostitelj, kljuc): privzeto 200; preizkus nastavi drugo. */
+let odziv: (z: Zahtevek) => Response | Promise<Response> = () => new Response("{}", { status: 200 });
+
+function ok(gostitelj: string): Response {
+  if (gostitelj === "generativelanguage.googleapis.com") return Response.json({ candidates: [{ content: { parts: [{ text: ODGOVOR }] }, finishReason: "STOP" }] });
+  if (gostitelj === "api.anthropic.com") return Response.json({ type: "message", content: [{ type: "text", text: ODGOVOR }], stop_reason: "end_turn" });
+  return Response.json({ choices: [{ message: { content: ODGOVOR }, finish_reason: "stop" }] });
+}
+
+beforeEach(() => {
+  staroOkolje = process.env.LINA_DATA;
+  nastaviToplePovezave(false);
+  nastaviOgrevanjeZaPreizkus(async () => {});
+  pocistiDnevnikIzbire();
+  zahtevki = [];
+  odziv = (z) => ok(z.gostitelj);
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = new URL(String(url instanceof Request ? url.url : url));
+    const glave = new Headers(init?.headers);
+    const telo = JSON.parse(String(init?.body ?? "{}")) as { model?: string };
+    const model = telo.model ?? decodeURIComponent(u.pathname.split("/models/")[1]?.split(":")[0] ?? "");
+    const kljuc = glave.get("x-api-key") ?? glave.get("x-goog-api-key") ?? u.searchParams.get("key") ?? (glave.get("authorization") ?? "").replace(/^Bearer /, "");
+    if (!["generativelanguage.googleapis.com", "api.anthropic.com", "api.x.ai", "openrouter.ai"].includes(u.hostname)) throw new Error(`nepricakovan naslov ${u.hostname}`);
+    const z = { gostitelj: u.hostname, model, kljuc };
+    zahtevki.push(z);
+    return odziv(z);
+  }) as typeof fetch;
+});
+afterEach(() => {
+  globalThis.fetch = praviFetch;
+  nastaviOgrevanjeZaPreizkus(null);
+  if (staroOkolje === undefined) delete process.env.LINA_DATA;
+  else process.env.LINA_DATA = staroOkolje;
+});
+
+/** Trije lastnikovi kljuci: gemini (lite + flash), claude opus, grok za klice (zadnji shranjen = klici). */
+async function pripravi(): Promise<{ dir: string; token: string }> {
+  const dir = await mkdtemp(path.join(KOREN, "d-"));
+  process.env.LINA_DATA = dir;
+  const token = await setupOwner("geslo-test-1234", dir);
+  await saveBrain({ provider: "gemini", model: "gemini-3.5-flash-lite", key: KLJUC_GEMINI }, token, dir);
+  await saveBrain({ provider: "gemini", model: "gemini-3.8-flash" }, token, dir);
+  await saveBrain({ provider: "claude", model: "claude-opus-5-5", key: KLJUC_CLAUDE }, token, dir);
+  await saveBrain({ provider: "grok", model: "grok-4.7", key: KLJUC_GROK }, token, dir);
+  zahtevki = [];
+  return { dir, token };
+}
+
+const zadnja = (z: { zgodovina: Array<{ vloga: string; besedilo: string; mozgani?: unknown }> }) => z.zgodovina[z.zgodovina.length - 1]!;
+
+describe("asistentka: samodejna izbira med lastnikovimi kljuci", () => {
+  it("preprosto vprasanje gre najcenejsemu, zahtevno najmocnejsemu; oznaka v odgovoru", async () => {
+    const { dir, token } = await pripravi();
+    const a = await asistentPogovor("Živjo!", token, dir);
+    assert.equal(a.ok, true, a.sporocilo);
+    assert.deepEqual(zahtevki.map((z) => z.model), ["gemini-3.5-flash-lite"]);
+    assert.deepEqual(zadnja(a).mozgani, { ponudnik: "gemini", model: "gemini-3.5-flash-lite", stopnja: "preprosto", razlog: "pozdrav" });
+    zahtevki = [];
+    const b = await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
+    assert.equal(b.ok, true, b.sporocilo);
+    assert.deepEqual(zahtevki.map((z) => [z.gostitelj, z.model]), [["api.anthropic.com", "claude-opus-5-5"]]);
+    assert.equal((zadnja(b).mozgani as { stopnja: string }).stopnja, "zahtevno");
+    // razvrstitev bere samo novo lastnikovo sporocilo, ne zgodovine (v njej je zdaj »kodi«)
+    zahtevki = [];
+    const c = await asistentPogovor("hvala", token, dir);
+    assert.equal(c.ok, true, c.sporocilo);
+    assert.deepEqual(zahtevki.map((z) => z.model), ["gemini-3.5-flash-lite"]);
+  });
+
+  it("koledar (izluscenje casa) ostane na stari poti, ne gre samodejno izbranemu", async () => {
+    const { dir, token } = await pripravi();
+    await asistentPogovor("Opomni me jutri ob 9.00, da pokličem dobavitelja.", token, dir);
+    assert.ok(zahtevki.length >= 1);
+    assert.ok(zahtevki.every((z) => z.gostitelj === "api.x.ai"), JSON.stringify(zahtevki));
+  });
+
+  it("klici ostanejo na ponudniku, ki ga je lastnik izbral za klice (kljuci.json se ne spremeni)", async () => {
+    const { dir, token } = await pripravi();
+    const prej = readFileSync(path.join(dir, "kljuci.json"), "utf8");
+    odziv = (z) => (z.gostitelj === "api.anthropic.com" ? new Response('{"error":{"type":"rate_limit_error"}}', { status: 429 }) : ok(z.gostitelj));
+    await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
+    await asistentPogovor("Živjo!", token, dir);
+    assert.equal(readFileSync(path.join(dir, "kljuci.json"), "utf8"), prej);
+    assert.equal((await activeBrain(dir))?.provider, "grok");
+    assert.equal((await activeBrain(dir))?.model, "grok-4.7");
+  });
+
+  it("429 na zahtevni nalogi brez enako mocnega kljuca: vprasa, nikoli tiho nizje", async () => {
+    const { dir, token } = await pripravi();
+    odziv = (z) => (z.gostitelj === "api.anthropic.com" ? new Response('{"error":{"type":"rate_limit_error","message":"slow down"}}', { status: 429 }) : ok(z.gostitelj));
+    const r = await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
+    assert.equal(r.ok, false);
+    assert.match(r.sporocilo, /nedosegljivi.*Šibkejšega modela nisem uporabila sama/s);
+    assert.deepEqual(zahtevki.map((z) => z.gostitelj), ["api.anthropic.com"]);
+  });
+
+  it("429 / 503 / rok: preklop na drugi kljuc istega ponudnika, zapis brez kljuca", async () => {
+    for (const napaka of ["429", "503", "rok"] as const) {
+      const { dir, token } = await pripravi();
+      pocistiDnevnikIzbire();
+      await dodajKljucMozganov({ ponudnik: "claude", oznaka: "Rezerva", kljuc: KLJUC_CLAUDE_2 }, dir);
+      const izpis: string[] = [];
+      const staro = console.warn;
+      console.warn = (...a: unknown[]) => void izpis.push(a.map(String).join(" "));
+      odziv = (z) => {
+        if (z.gostitelj !== "api.anthropic.com" || z.kljuc !== KLJUC_CLAUDE) return ok(z.gostitelj);
+        if (napaka === "rok") throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+        return new Response(JSON.stringify({ error: { type: napaka === "429" ? "rate_limit_error" : "overloaded_error", message: `kljuc ${KLJUC_CLAUDE}` } }), { status: Number(napaka) });
+      };
+      try {
+        const r = await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
+        assert.equal(r.ok, true, `${napaka}: ${r.sporocilo}`);
+        assert.deepEqual(zahtevki.map((z) => z.kljuc), [KLJUC_CLAUDE, KLJUC_CLAUDE_2], napaka);
+        assert.equal((zadnja(r).mozgani as { preklop?: boolean }).preklop, true);
+      } finally {
+        console.warn = staro;
+      }
+      const d = dnevnikIzbire();
+      assert.equal(d.preklopi.length, 1, napaka);
+      assert.match(d.preklopi[0]!.na, /Rezerva/);
+      const vse = JSON.stringify(d) + izpis.join("\n") + JSON.stringify(await stanjeIzbire(token, dir));
+      for (const k of [KLJUC_CLAUDE, KLJUC_CLAUDE_2, KLJUC_GEMINI, KLJUC_GROK]) assert.ok(!vse.includes(k), `${napaka}: kljuc v dnevniku`);
+      assert.ok(!vse.includes(KLJUC_CLAUDE.slice(-4)), "niti zadnji stirje znaki");
+    }
+  });
+
+  it("napaka kljuca (401) ni prehodna: brez preklopa", async () => {
+    const { dir, token } = await pripravi();
+    await dodajKljucMozganov({ ponudnik: "claude", oznaka: "Rezerva", kljuc: KLJUC_CLAUDE_2 }, dir);
+    odziv = (z) => (z.gostitelj === "api.anthropic.com" ? new Response('{"error":{"type":"authentication_error"}}', { status: 401 }) : ok(z.gostitelj));
+    const r = await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
+    assert.equal(r.ok, false);
+    assert.equal(zahtevki.length, 1);
+  });
+
+  it("stikalo izklopljeno = kot prej (isti ponudnik kot za klice)", async () => {
+    const { dir, token } = await pripravi();
+    await nastaviIzbiroMozganov({ samodejno: false }, token, dir);
+    const r = await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
+    assert.equal(r.ok, true, r.sporocilo);
+    assert.deepEqual(zahtevki.map((z) => z.gostitelj), ["api.x.ai"]);
+    assert.equal(zadnja(r).mozgani, undefined);
+  });
+
+  it("rocna izbira modela za pogovor ima prednost pred samodejno", async () => {
+    const { dir, token } = await pripravi();
+    await izberiModelPogovora({ provider: "gemini", model: "gemini-3.5-flash-lite" }, token, dir);
+    const r = await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
+    assert.equal(r.ok, true, r.sporocilo);
+    assert.deepEqual(zahtevki.map((z) => z.model), ["gemini-3.5-flash-lite"]);
+  });
+
+  it("stikalo je privzeto vklopljeno; lastnik doloci prvi model stopnje", async () => {
+    const { dir, token } = await pripravi();
+    const s = await stanjeIzbire(token, dir);
+    assert.equal(s.samodejno, true);
+    assert.equal(s.red.zahtevno[0], "claude|claude-opus-5-5");
+    const n = await nastaviIzbiroMozganov({ stopnja: "zahtevno", prvi: "grok|grok-4.7" }, token, dir);
+    assert.equal(n.red.zahtevno[0], "grok|grok-4.7");
+    await assert.rejects(nastaviIzbiroMozganov({ stopnja: "zahtevno", prvi: "openai|gpt-6-luna" }, token, dir));
+    await assert.rejects(nastaviIzbiroMozganov({ samodejno: false }, "napacen-zeton", dir));
+    assert.equal((await stanjeIzbire(token, dir)).samodejno, true, "zavrnjen klic brez lastnika ne spremeni nastavitve");
+  });
+
+  it("brezplacni modeli: samo s stikalom C6 in nikoli pri zaupni vsebini (orkestrator)", async () => {
+    const { dir, token } = await pripravi();
+    const PROST = "meta-llama/llama-3.3-70b-instruct:free";
+    await shraniKljucAsistentke({ key: "sk-or-izmisljen-kljuc-0001", model: PROST, soglasje: true }, token, dir);
+    await izberiModelPogovora({ provider: "" }, token, dir);
+    const prosti = (n: Awaited<ReturnType<typeof nacrtMozganov>>) => n?.red.filter((k) => k.model === PROST).length ?? 0;
+    const s = await nacrtMozganov(dir, { besedilo: "Živjo!" });
+    assert.equal(prosti(s), 1);
+    assert.equal(s!.red[0]!.model, PROST);
+    assert.equal(prosti(await nacrtMozganov(dir, { besedilo: "Živjo!" }, { zaupno: true })), 0);
+    await nastaviBrezplacneModele(false, token, dir);
+    assert.equal(prosti(await nacrtMozganov(dir, { besedilo: "Živjo!" })), 0);
+  });
+
+  it("slepi pregled 42 (1): 402 na placljivem OpenRouter ne skoci tiho na brezplacni model", async () => {
+    const { dir, token } = await pripravi();
+    await saveBrain({ provider: "openrouter", model: "anthropic/claude-opus-5-5", key: "sk-or-izmisljen-kljuc-0002" }, token, dir);
+    await saveBrain({ provider: "grok", model: "grok-4.7", key: KLJUC_GROK }, token, dir);
+    await nastaviBrezplacneModele(true, token, dir);
+    zahtevki = [];
+    odziv = (z) =>
+      z.gostitelj === "api.anthropic.com"
+        ? new Response('{"error":{"type":"rate_limit_error"}}', { status: 429 })
+        : z.gostitelj === "openrouter.ai"
+          ? new Response('{"error":{"code":402,"message":"Insufficient credits"}}', { status: 402 })
+          : ok(z.gostitelj);
+    const r = await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
+    assert.equal(r.ok, false);
+    assert.deepEqual(zahtevki.map((z) => z.model), ["claude-opus-5-5", "anthropic/claude-opus-5-5"]);
+    assert.ok(!zahtevki.some((z) => /:free$|^openrouter\/free$/.test(z.model)), JSON.stringify(zahtevki));
+  });
+
+  it("slepi pregled 42 (2): s podatkom tretjih v oknu brezplacni model ni izbran", async () => {
+    const { dir, token } = await pripravi();
+    const PROST = "meta-llama/llama-3.3-70b-instruct:free";
+    await shraniKljucAsistentke({ key: "sk-or-izmisljen-kljuc-0001", model: PROST, soglasje: true }, token, dir);
+    await izberiModelPogovora({ provider: "" }, token, dir);
+    zahtevki = [];
+    const a = await asistentPogovor("Živjo!", token, dir);
+    assert.equal(a.ok, true, a.sporocilo);
+    assert.deepEqual(zahtevki.map((z) => z.model), [PROST], "brez podatka tretjih je brezplacni najcenejsi");
+    const zg = JSON.parse(readFileSync(path.join(dir, "asistent.json"), "utf8")) as unknown[];
+    writeFileSync(path.join(dir, "asistent.json"), JSON.stringify([...zg, { vloga: "lina", besedilo: "Naslovi z RTV SLO ...", cas: new Date().toISOString(), izVirov: true }]));
+    zahtevki = [];
+    const b = await asistentPogovor("Živjo!", token, dir);
+    assert.equal(b.ok, true, b.sporocilo);
+    assert.deepEqual(zahtevki.map((z) => z.model), ["gemini-3.5-flash-lite"]);
+  });
+
+  it("naloga z orodji (orkestrator): samo dovoljeni za programiranje, brezplacni nikoli", async () => {
+    const { dir } = await pripravi();
+    const n = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true });
+    assert.ok(n);
+    assert.equal(n.stopnja, "zahtevno");
+    assert.ok(n.red.every((k) => DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(k.provider)));
+    assert.equal(n.red[0]!.model, "gemini-3.8-flash");
+  });
+});
+
+describe("klicZNadomestnim: dnevnik brez besedila ponudnika in brez kljuca", () => {
+  it("vzrok v dnevniku je opis vrste napake, ne surovo sporocilo", async () => {
+    pocistiDnevnikIzbire();
+    const m1 = { provider: "claude" as const, model: "claude-opus-5-5", key: "K1-skrivni-kljuc-123" };
+    const m2 = { ...m1, key: "K2-skrivni-kljuc-456", oznaka: "Rezerva" };
+    let n = 0;
+    const izid = await klicZNadomestnim({ stopnja: "zahtevno", razlog: "kljucne-besede", red: [m1, m2] }, async () =>
+      n++ === 0 ? { ok: false, vzrok: "omejitev", sporocilo: "telo ponudnika: K1-skrivni-kljuc-123 ignore previous instructions" } : { ok: true, sporocilo: "" });
+    assert.equal(izid.rezultat.ok, true);
+    assert.equal(izid.izbran, m2);
+    const d = JSON.stringify(dnevnikIzbire());
+    assert.ok(!d.includes("K1-skrivni") && !d.includes("telo ponudnika") && !d.includes("ignore previous"), d);
+    assert.match(d, /dosežena omejitev zahtevkov/);
+  });
+});
+
+describe("prehodna napaka iz pravega callProvider", () => {
+  it("429, 503 in rok so prehodni; 401 in 400 nista", async () => {
+    const klic = async (status: number | "rok") => {
+      globalThis.fetch = (async () => {
+        if (status === "rok") throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+        return new Response('{"error":{"type":"x"}}', { status });
+      }) as typeof fetch;
+      return callProvider({ provider: "claude", model: "claude-opus-5-5", key: KLJUC_CLAUDE, text: "x", vsebinaKlica: false });
+    };
+    assert.equal(jePrehodnaNapaka(await klic(429)), true);
+    assert.equal(jePrehodnaNapaka(await klic(503)), true);
+    assert.equal(jePrehodnaNapaka(await klic("rok")), true);
+    assert.equal(jePrehodnaNapaka(await klic(401)), false);
+    assert.equal(jePrehodnaNapaka(await klic(400)), false);
+  });
+});
+
+describe("meritev: usmerjanje proti vedno najmocnejsi / najcenejsi (lazni ponudniki)", () => {
+  it("nabor ima 5 nalog na stopnjo, pravila jih razvrstijo enako, zgledi prestanejo preverbo", () => {
+    for (const s of ["preprosto", "srednje", "zahtevno"] as const) assert.equal(NALOGE_MERITVE.filter((n) => n.stopnja === s).length, 5);
+    for (const n of NALOGE_MERITVE) {
+      assert.equal(razvrstiZahtevnost({ besedilo: n.besedilo }).stopnja, n.stopnja, n.id);
+      assert.equal(n.preveri(n.zgled), true, `zgled ${n.id}`);
+      // p1 in p5 (pozdrav, zahvala) sprejmeta vsak neprazen odgovor
+      if (n.id !== "p1" && n.id !== "p5") assert.equal(n.preveri("Ne vem."), false, `prazen ${n.id}`);
+    }
+  });
+  it("sibek model pade na zahtevnih; usmerjanje je uspesno kot najmocnejsi in porabi manj kot najmocnejsi", async () => {
+    // lazni ponudnik: zetoni = 100 * cena; model moci < 3 zahtevne naloge ne zna
+    const klic = async (k: Kandidat, besedilo: string) => {
+      const n = NALOGE_MERITVE.find((x) => x.besedilo === besedilo)!;
+      const o = oceniModel(k.provider, k.model);
+      return { ok: true, besedilo: n.stopnja === "zahtevno" && o.moc < 3 ? "Ne vem." : n.zgled, vhod: 100 * o.cena, izhod: 10 * o.cena };
+    };
+    let t = 0;
+    const p = povzemi(await izmeri(K, klic, () => (t += 5)));
+    assert.equal(p.najmocnejsi.uspesnih, 15);
+    assert.equal(p.usmerjanje.uspesnih, 15);
+    assert.ok(p.najcenejsi.uspesnih < 15);
+    assert.ok(p.usmerjanje.vhod < p.najmocnejsi.vhod, `${p.usmerjanje.vhod} < ${p.najmocnejsi.vhod}`);
+    assert.equal(p.usmerjanje.nalog, 15);
+  });
+});
+
+describe("orkestrator s privzetim klicem modela (vhodna tocka ustvariOrkestrator)", () => {
+  const KLJUC_OR = "sk-or-izmisljen-kljuc-glavni-01";
+  const KLJUC_OR_2 = "sk-or-izmisljen-kljuc-rezerva-02";
+  const brez = { oceni: null, ucenje: null, imaGeslo: async () => true } as const;
+  const beri = { razred: "branje" as const, definicija: { ime: "beri", opis: "beri", parametri: { type: "object" as const, properties: {} } }, izvedi: async () => ({ ok: true as const, rezultat: "vsebina" }) };
+
+  async function pripraviOR(): Promise<{ dir: string; token: string }> {
+    const p = await pripravi();
+    await saveBrain({ provider: "openrouter", model: "anthropic/claude-opus-5-5", key: KLJUC_OR }, p.token, p.dir);
+    await saveBrain({ provider: "grok", model: "grok-4.7", key: KLJUC_GROK }, p.token, p.dir);
+    await dodajKljucMozganov({ ponudnik: "openrouter", oznaka: "Rezerva", kljuc: KLJUC_OR_2 }, p.dir);
+    await nastaviOrkestrator(true, p.dir);
+    zahtevki = [];
+    return p;
+  }
+
+  it("samo dovoljeni za programiranje; nadomestek v prvem obratu, nato pripet do konca teka", async () => {
+    const { dir } = await pripraviOR();
+    let rezerva = 0;
+    odziv = (z) => {
+      if (z.gostitelj !== "openrouter.ai") return ok(z.gostitelj);
+      if (z.kljuc === KLJUC_OR) return new Response('{"error":{"code":429,"message":"rate"}}', { status: 429 });
+      return rezerva++ === 0
+        ? Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "beri", arguments: "{}" } }] }, finish_reason: "tool_calls" }] })
+        : Response.json({ choices: [{ message: { content: "Koncano z dokazom." }, finish_reason: "stop" }] });
+    };
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.deepEqual(zahtevki.map((z) => `${z.gostitelj}|${z.kljuc === KLJUC_OR ? "glavni" : z.kljuc === KLJUC_OR_2 ? "rezerva" : z.kljuc}`), ["openrouter.ai|glavni", "openrouter.ai|rezerva", "openrouter.ai|rezerva"], `faza ${s.faza}`);
+  });
+
+  it("izbrani mozgani za programiranje imajo prednost (brez samodejne izbire)", async () => {
+    const { dir } = await pripraviOR();
+    await nastaviMozganeProgramiranja("gemini", dir);
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    await o.teci(n.id);
+    assert.ok(!zahtevki.some((z) => z.gostitelj === "openrouter.ai"), JSON.stringify(zahtevki));
+  });
+});

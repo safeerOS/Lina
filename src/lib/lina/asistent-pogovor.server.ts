@@ -3,6 +3,7 @@ import { opisZadetkov, pregledOdhodnega } from "./varovala-agentov.ts";
 import { casBesedilo, jeKoledarskaNamera, navodiloIzluscenja, odgovorDneva, razberiIzluscenje, vprasanjeDneva } from "./koledar.ts";
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
 import { activeBrain, pogovorBrain, razlogBrezAsistentke } from "./keys.server.ts";
+import { klicZNadomestnim, nacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
 import { hideSecret, callProvider } from "./providers.ts";
 import { loadPravila } from "./pravila.server.ts";
 import { navodiloSkilov, SKILI_ASISTENTKE, type SkilAsistentke } from "./skili-asistentka.ts";
@@ -31,7 +32,7 @@ import path from "node:path";
 
 /** Pogovor lastnika z Lino (prva stran programa). Shranjen samo lokalno v podatkovni mapi uporabnika. */
 /** izPriponke: Linin odgovor na priponko (vsebina datoteke je podatek; drugi pregled 0.2.10, S2). izVirov: novice iz virov (naloga 32), prav tako podatek. */
-export type SporociloAsistenta = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; izPriponke?: true; izVirov?: true };
+export type SporociloAsistenta = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; izPriponke?: true; izVirov?: true; mozgani?: OznakaMozganov };
 
 const DATOTEKA = "asistent.json";
 export const MEJA_SPOROCIL = 200;
@@ -639,8 +640,11 @@ export async function asistentPogovor(
     await zapisiIzmenjavo(root, novo, novice.tema ? `Prebrala sem novice o temi »${novice.tema}«.` : "Prebrala sem novice dneva.");
     return { ok: true, sporocilo: "", zgodovina: nova };
   }
-  // Izbrani model za pogovor (izbirnik v ukazni vrstici) ali, ce ga ni, isti ponudnik kot za klice.
-  const brain = await pogovorBrain(root);
+  // NALOGA-42: samodejna izbira po zahtevnosti (samo lastnikovo besedilo). null = izbrani model za pogovor ali isti kot za klice.
+  // slepi pregled 42 (2): s podatkom tretjih v oknu nikoli brezplacni model (ta se lahko uci na poslanem)
+  const nacrt = await nacrtMozganov(root, { besedilo: novo }, { zaupno: zgodovinaVMeji(zgodovina, novo).some(jePodatek) }).catch(() => null);
+  // stranski klici (ucenje-lh, koledar, povzetek, omniroute in slovenska rezerva) ostanejo na stari poti; usmerjen je samo glavni odgovor
+  const brain = (await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
   if (!brain) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
   // Ucenje postopkov (modul ucenje-lh, AGPL, 25. 11. 2026): odloca koda iz lastnikovega besedila (sestava enote, ura, odgovor v uri);
   // po paketu in n8n (njihov »da« ima prednost), samo v tem pogovoru (ne priponke, ne klici). Brez modula vrne null.
@@ -676,16 +680,13 @@ export async function asistentPogovor(
   const podatekVOknu = zgodovinaVMeji(zgodovina, novo).some(jePodatek);
   const jezik = await razresiJezikUporabnika(root);
   const vhod = sestaviAsistenta(zgodovina, novo, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${popravkiPravila}${stroke}${enote}`, { povzetek: await preberiPovzetek(root), razlicica: await razlicicaLine(), jezik });
-  let rezultat = await callProvider({
-    ...brain,
-    text: vhod.text,
-    system: vhod.system + NAVODILO_OZNAKE + ((await jeGradnjaVklopljena(root).catch(() => false)) ? NAVODILO_OZNAKE_GRADNJE : "") + (pravila.dodatki?.n8n === true ? NAVODILO_OZNAKE_N8N : ""),
-    maxTokens: 1000,
-    najvecZnakov: 4000,
-    vsebinaKlica: false,
-    timeoutMs: brain.provider === "omniroute" ? 12_000 : undefined,
-  });
-  if (!rezultat.ok && brain.provider === "omniroute") {
+  const sistemGlavni = vhod.system + NAVODILO_OZNAKE + ((await jeGradnjaVklopljena(root).catch(() => false)) ? NAVODILO_OZNAKE_GRADNJE : "") + (pravila.dodatki?.n8n === true ? NAVODILO_OZNAKE_N8N : "");
+  const klicGlavni = (b: typeof brain) =>
+    callProvider({ ...b, text: vhod.text, system: sistemGlavni, maxTokens: 1000, najvecZnakov: 4000, vsebinaKlica: false, timeoutMs: b.provider === "omniroute" ? 12_000 : undefined });
+  // NALOGA-42: ob 429/kvoti/5xx/roku naslednji kljuc iste ali vecje moci; spodnji rezervni poti (OmniRoute, slovenski) tedaj ne veljata
+  const izbira = nacrt ? await klicZNadomestnim(nacrt, klicGlavni) : null;
+  let rezultat = izbira ? izbira.rezultat : await klicGlavni(brain);
+  if (!izbira && !rezultat.ok && brain.provider === "omniroute") {
     console.error("LINA POGOVOR NAPAKA GLAVNEGA MODELA:", rezultat.sporocilo, "model:", brain.model);
     // Samo preverjeno delujoči modeli, brez klicanja nedosegljivih virtualnih usmerjevalnikov
     const kandidati = [
@@ -713,7 +714,7 @@ export async function asistentPogovor(
       }
     }
   }
-  if (!rezultat.ok && jezik === "sl") {
+  if (!izbira && !rezultat.ok && jezik === "sl") {
     // naloga 38: lasten streznik (custom) je lastnikova izbira zasebnosti - pogovor ne gre k drugemu (oblacnemu) ponudniku
     const slovenski = brain.provider === "custom" ? null : await activeBrain(root);
     if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model)) {
@@ -746,7 +747,7 @@ export async function asistentPogovor(
     }
     return { ok: false, sporocilo, zgodovina };
   }
-  let cisto = hideSecret(rezultat.text, brain.key).replace(/^Lina:\s*/i, "").trim();
+  let cisto = hideSecret(rezultat.text, izbira?.izbran.key ?? brain.key).replace(/^Lina:\s*/i, "").trim();
   if (/^mcp_[a-z0-9_]+\s*\([^)]*\)\s*$/i.test(cisto)) {
     cisto = "Model je namesto odgovora vrnil klic orodja. Poskusite znova ali izberite drug model v Nastavitve → Računalnik in ključi.";
   }
@@ -761,9 +762,10 @@ export async function asistentPogovor(
   const odgovor = rezultat.povratek && obdelan ? `${obdelan}\n\n(${rezultat.povratek})` : obdelan;
   const nova = await dodajVPogovor(root, [
     { vloga: "lastnik" as const, besedilo: novo, cas },
-    { vloga: "lina" as const, besedilo: odgovor || "…", cas: new Date().toISOString() },
+    { vloga: "lina" as const, besedilo: odgovor || "…", cas: new Date().toISOString(), ...(izbira ? { mozgani: izbira.mozgani } : {}) },
   ]);
   await zapisiIzmenjavo(root, novo, odgovor || "…");
+  // povzetek celotne zgodovine gre po stari poti (brain), ne k samodejno izbranemu
   void posodobiPovzetek(root, nova, brain);
   return { ok: true, sporocilo: "", zgodovina: nova };
 }
