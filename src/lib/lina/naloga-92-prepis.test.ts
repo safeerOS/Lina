@@ -157,7 +157,7 @@ describe("NALOGA-92: zapisi_datoteko in uredi_kodo prek orkestratorja", () => {
     const v = await odgovori(root, n.id, "zavrni");
     assert.match(v.predogled, /3\.000 vrstic/, v.predogled.slice(0, 300));
     assert.match(v.predogled, /nova vsebina 9 vrstic/);
-    await cakaj(async () => (await o.preberi(n.id))?.faza === "caka-potrditev" && (await o.preberi(n.id))!.koraki === 2);
+    await cakaj(async () => (await o.preberi(n.id))?.faza === "caka-potrditev" && (await o.preberi(n.id))?.koraki === 2);
     assert.equal(await readFile(cilj, "utf8"), izvirnik, "zavrnitev: datoteka nespremenjena");
     await odgovori(root, n.id, "dovoli");
     await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano");
@@ -327,7 +327,7 @@ describe("NALOGA-92: najdbe slepega pregleda", () => {
     const { root, proj } = await okolje();
     const cilj = path.join(proj, "DNEVNIK.md");
     await writeFile(cilj, dnevnik(1000));
-    const izhodisce = { [cilj]: { velikost: Buffer.byteLength(dnevnik(1000)), vrstic: 1000 } };
+    const izhodisce = { [cilj]: { velikost: Buffer.byteLength(dnevnik(1000)), vrstic: 1000, sha256: "0".repeat(64) } }; // kopije izhodisca ni: samo stevila
     // 600 vrstic: proti trenutni datoteki (1000) samo 40 % manj - proti izhodiscu enako; 400 vrstic po prejsnjih korakih: proti izhodiscu 60 %
     await writeFile(cilj, dnevnik(700));
     const v = await vrataDejanja(root, "orkestrator", "zapisi_datoteko", "", { prepis: { pot: cilj, vsebina: dnevnik(560) }, izhodiscaPrepisov: izhodisce });
@@ -420,5 +420,120 @@ describe("NALOGA-92: najdbe slepega pregleda", () => {
     const [e] = await k.seznamKopij(root);
     assert.equal((await k.povrniKopijo(root, e!.id)).ok, false);
     assert.equal(await readFile(cilj, "utf8"), "novo\n");
+  });
+});
+
+describe("NALOGA-92: najdbe slepega pregleda, 2. krog", () => {
+  it("K2-1 pot z »..« (povezava pred ..): vrata vprasajo, kopija zavrne (Kernel bi razresil drugo datoteko)", async () => {
+    const { root, proj } = await okolje();
+    const druga = path.join(root, "druga");
+    await mkdir(path.join(druga, "pod"), { recursive: true });
+    await writeFile(path.join(druga, "DNEVNIK.md"), dnevnik(3000));
+    await symlink(path.join(druga, "pod"), path.join(proj, "povezava"));
+    const pot = `${proj}/povezava/../DNEVNIK.md`; // path.join bi »..« odstranil leksikalno
+    assert.ok(pot.includes("/../"), pot);
+    const v = await vrataDejanja(root, "kernel", "kernel_zapis", "", { prepis: { pot, vsebina: "x\n" } });
+    assert.equal(v.odlocitev, "vprasaj");
+    const k = await kopije();
+    assert.equal((await k.kopijaPredPrepisom(root, pot, "preizkus")).ok, false);
+  });
+
+  it("K2-2 stara kopija zrtve ostane ob 35 mladih kopijah; mladih kopij ene poti najvec NAJVEC_MLADIH_POTI (najstarejsa ostane)", async () => {
+    const { root, proj } = await okolje();
+    const k = await kopije();
+    const zrtev = path.join(proj, "zrtev.md");
+    await writeFile(zrtev, "izvirnik\n");
+    assert.equal((await k.kopijaPredPrepisom(root, zrtev, "preizkus", Date.now() - 2 * 24 * 60 * 60_000)).ok, true);
+    const smeti = path.join(proj, "smeti.md");
+    for (let i = 0; i < 35; i++) {
+      await writeFile(smeti, `smeti ${i}\n`);
+      assert.equal((await k.kopijaPredPrepisom(root, smeti, "preizkus")).ok, true);
+    }
+    const sez = await k.seznamKopij(root);
+    assert.ok(sez.some((e) => e.pot === zrtev), "stara kopija zrtve ostane");
+    const s = sez.filter((e) => e.pot === smeti);
+    assert.equal(s.length, k.NAJVEC_MLADIH_POTI);
+    assert.ok(s.some((e) => e.odtis === (sez.find((x) => x.pot === smeti && x.vir === "preizkus") ?? e).odtis));
+    // najstarejsa mlada kopija smeti (vsebina »smeti 0«) ostane
+    const najstarejsa = s[s.length - 1]!;
+    assert.equal(await readFile(path.join(root, "kopije-prepisov", `${najstarejsa.id}.kopija`), "utf8"), "smeti 0\n");
+  });
+
+  it("K2-3 postopna zamenjava 19 % + 19 % vrstic: proti vsebini izhodisca (kopija) vprasanje; kontrola brez izhodisca dovoli", async () => {
+    const { root, proj } = await okolje();
+    const k = await kopije();
+    const cilj = path.join(proj, "seznam.md");
+    const v0 = dnevnik(100);
+    await writeFile(cilj, v0);
+    const zamenjaj = (s: string, od: number, do_: number) => s.split("\n").map((x, i) => (i >= od && i < do_ ? `drugo ${i}: delo opravljeno` : x)).join("\n");
+    const v1 = zamenjaj(v0, 0, 19);
+    const prvi = await vrataDejanja(root, "kernel", "kernel_zapis", "", { prepis: { pot: cilj, vsebina: v1 } });
+    assert.equal(prvi.odlocitev, "dovoli");
+    assert.ok(prvi.prepisStanje, "vrata vrnejo stanje za izhodisce");
+    assert.equal((await k.kopijaPredPrepisom(root, cilj, "kernel_zapisi")).ok, true);
+    await writeFile(cilj, v1);
+    const v2 = zamenjaj(v1, 19, 38);
+    const { pot: _p, ...izh } = prvi.prepisStanje!;
+    const drugi = await vrataDejanja(root, "kernel", "kernel_zapis", "", { prepis: { pot: cilj, vsebina: v2 }, izhodiscaPrepisov: { [cilj]: izh } });
+    assert.equal(drugi.odlocitev, "vprasaj");
+    assert.match(drugi.besedilo, /na začetku naloge 100 vrstic/);
+    assert.equal((await vrataDejanja(root, "kernel", "kernel_zapis", "", { prepis: { pot: cilj, vsebina: v2 } })).odlocitev, "dovoli");
+    // polna tabela izhodisc: pot brez izhodisca = vprasanje
+    assert.equal((await vrataDejanja(root, "kernel", "kernel_zapis", "", { prepis: { pot: cilj, vsebina: v2 }, izhodiscaPolna: true })).odlocitev, "vprasaj");
+  });
+
+  it("K2-4 stevilke so v vprasanju tudi po ponovnem zagonu; potrditev velja samo za prikazane stevilke", async () => {
+    const { root, proj } = await okolje();
+    const cilj = path.join(proj, "DNEVNIK.md");
+    await writeFile(cilj, dnevnik(3000));
+    const pisi = klic("zapisi_datoteko", { pot: cilj, vsebina: dnevnik(9, "nova"), prepisi: true, celotna: true });
+    const o = ustvariOrkestrator(root, { ...brez, klicModela: scenarij([odg([pisi]), odg([], "Konec.")]).f, orodja: orodjaLine(root) });
+    const n = await o.nova({ cilj: "Uredi dnevnik." });
+    await o.teci(n.id);
+    assert.match((await o.preberi(n.id))!.cakanje?.opozorilo ?? "", /3\.000 vrstic/);
+    const o2 = ustvariOrkestrator(root, { ...brez, klicModela: scenarij([odg([], "Konec.")]).f, orodja: orodjaLine(root) });
+    await o2.nadaljujPoZagonu();
+    // vprasanje novega procesa (po id iz stanja; prvi primerek v istem preizkusnem procesu ima se svoje)
+    const id2 = (await o2.preberi(n.id))!.cakanje!.vprasanjeId;
+    await cakaj(() => stanjeVprasanjZaRoot(root).vprasanja.some((x) => x.id === id2));
+    const v = stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.id === id2)!;
+    assert.match(v.predogled, /3\.000 vrstic/, "po zagonu vprasanje s stevilkami");
+    // medtem datoteka zraste: lastnikov da za 3.000 vrstic ne velja za 5.000 - novo vprasanje, datoteka cela
+    await writeFile(cilj, dnevnik(5000));
+    await odgovoriNaVprasanje(root, v.id, "dovoli", v.zgostitev, "lastnik");
+    await cakaj(() => stanjeVprasanjZaRoot(root).vprasanja.some((x) => x.naloga === n.id && x.stanje === "caka" && /5\.000 vrstic/.test(x.predogled)));
+    const v2 = stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.naloga === n.id && x.stanje === "caka" && /5\.000 vrstic/.test(x.predogled))!;
+    assert.equal(await readFile(cilj, "utf8"), dnevnik(5000));
+    await odgovoriNaVprasanje(root, v2.id, "zavrni", v2.zgostitev, "lastnik");
+  });
+
+  it("K2-5 povrnitev ne gre v mapo, ki je po kopiji postala povezava drugam", async () => {
+    const { root, proj } = await okolje();
+    const k = await kopije();
+    const mapa = path.join(proj, "mapaA");
+    await mkdir(mapa);
+    const cilj = path.join(mapa, "f.md");
+    await writeFile(cilj, "izvirnik\n");
+    assert.equal((await k.kopijaPredPrepisom(root, cilj, "preizkus")).ok, true);
+    const { rename: preimenuj } = await import("node:fs/promises");
+    await preimenuj(mapa, path.join(proj, "mapaA-stara"));
+    const drugam = path.join(root, "drugam");
+    await mkdir(drugam);
+    await symlink(drugam, mapa);
+    const [e] = await k.seznamKopij(root);
+    assert.equal((await k.povrniKopijo(root, e!.id)).ok, false);
+    await assert.rejects(stat(path.join(drugam, "f.md")));
+  });
+
+  it("K2-6 ponovna raba kopije z isto vsebino samo, ce je kopija cela", async () => {
+    const { root, proj } = await okolje();
+    const k = await kopije();
+    const cilj = path.join(proj, "g.md");
+    await writeFile(cilj, "izvirnik\n");
+    const a = await k.kopijaPredPrepisom(root, cilj, "preizkus");
+    assert.ok(a.ok && a.id);
+    await writeFile(path.join(root, "kopije-prepisov", `${a.id}.kopija`), "pokvarjeno\n");
+    const b = await k.kopijaPredPrepisom(root, cilj, "preizkus");
+    assert.ok(b.ok && b.id && b.id !== a.id, "pokvarjena kopija se ne uporabi znova");
   });
 });

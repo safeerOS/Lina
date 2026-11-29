@@ -257,7 +257,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const naprej = od + KOS_DATOTEKE < besedilo.length ? `\n[nadaljevanje: ponovi z od=${od + KOS_DATOTEKE}]` : "";
         // oznaka v glavi (ovojnica lahko odreze rep izida)
         const nezvesto = nezvestoBranje(buf);
-        const oznaka = nezvesto ? ` [NI DOBESEDNO: ${nezvesto}; prepis te datoteke samo s celotna: true]` : "";
+        const oznaka = nezvesto ? ` [NI DOBESEDNO: ${nezvesto}; cele datoteke iz tega branja ne zapisuj - dodaj_na_konec ali uredi_kodo zamenjaj]` : "";
         // NALOGA-92: model ni videl cele datoteke dobesedno -> pot gre v stanje naloge (zapis cele datoteke iz tega vrata zavrnejo)
         const odrezano = od > 0 || !!naprej || !!nezvesto;
         return { ok: true, rezultat: `Datoteka ${p.pot} (${besedilo.length} znakov, od ${od})${oznaka}:\n${kos}${naprej}`, ...(odrezano ? { odrezano: p.pot } : {}) };
@@ -388,7 +388,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       prepisCele: (a) => ({ pot: a.pot, vsebina: a.vsebina }),
       definicija: {
         ime: "zapisi_datoteko",
-        opis: "Zapise besedilno datoteko v dovoljeni mapi lastnika (lastnik vsak zapis potrdi). Obstojece ne prepise, razen s prepisi: true. Datoteko, ki je preberi_datoteko ni vrnil dobesedno (NI DOBESEDNO), prepise samo z dodatnim celotna: true, ko je vsebina v celoti nova. Ne brise in ne ustvarja map.",
+        opis: "Zapise besedilno datoteko v dovoljeni mapi lastnika (lastnik vsak zapis potrdi). Obstojece ne prepise, razen s prepisi: true. Datoteko, ki je preberi_datoteko ni vrnil dobesedno (NI DOBESEDNO), prepise samo z dodatnim celotna: true, ko je vsebina v celoti nova in je v tej nalogi nisi bral odrezano (sicer zavrnjeno: dodaj_na_konec ali uredi_kodo). Ne brise in ne ustvarja map.",
         parametri: {
           type: "object",
           properties: { pot: { type: "string", maxLength: 512 }, vsebina: { type: "string", maxLength: NAJVEC_ZNAKOV_ZAPISA }, prepisi: { type: "boolean" }, celotna: { type: "boolean" } },

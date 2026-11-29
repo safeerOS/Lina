@@ -109,7 +109,8 @@ export type StanjeNaloge = {
   sporocila: SporociloOrodja[];
   odprti: OdprtKlic[];
   /** Cakajoca potrditev/vprasanje: klic in id vprasanja v skupni vrsti (po ponovnem zagonu se zastavi znova). */
-  cakanje: { klicId: string; vprasanjeId: string | null; pomocnik?: string; vprasanje?: string; od?: string } | null;
+  /** NALOGA-92: opozorilo = razlog vrat (stevilke prepisa), ki ga lastnik vidi v vprasanju; po ponovnem zagonu se pokaze znova. */
+  cakanje: { klicId: string; vprasanjeId: string | null; pomocnik?: string; vprasanje?: string; od?: string; opozorilo?: string } | null;
   /**
    * Naloga 49 (tocka 1): koraki, ki cakajo lastnikovo potrditev, medtem ko naloga nadaljuje z drugimi. Klic NI izveden; izvede se v
    * zanki sele po lastnikovem »dovoli« (odlocitev samo v pomnilniku procesa). zacet = izvedba se je zacela (po zagonu: izid neznan).
@@ -128,7 +129,7 @@ export type StanjeNaloge = {
   /** NALOGA-92: poti, ki jih je bralno orodje v tej nalogi vrnilo samo delno; zapis cele datoteke iz njih vrata zavrnejo. */
   odrezanaBranja?: string[];
   /** NALOGA-92: velikost in vrstice datoteke ob prvem prepisu v tej nalogi (postopno krajsanje se primerja z njim). */
-  izhodiscaPrepisov?: Record<string, { velikost: number; vrstic: number }>;
+  izhodiscaPrepisov?: Record<string, { velikost: number; vrstic: number; sha256: string }>;
   /** Naloga 53: vprasanje za primer vhod -> izhod (caka = vprasano, brez odgovora; dan = odgovor je v zgodovini). */
   primer?: "caka" | "dan";
   okuzeno: boolean;
@@ -452,7 +453,7 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   } else {
     const c = x.cakanje;
     if (!obj(c) || !niz(c.klicId) || (c.vprasanjeId !== null && !niz(c.vprasanjeId))) return "cakanje";
-    for (const p of ["pomocnik", "vprasanje", "od"]) if (c[p] !== undefined && !niz(c[p])) return "cakanje";
+    for (const p of ["pomocnik", "vprasanje", "od", "opozorilo"]) if (c[p] !== undefined && !niz(c[p])) return "cakanje";
     if (!cakajoca) return "cakanje brez cakajoce faze";
     const k = odprti.find((o) => o.id === c.klicId);
     const pricakovano = ORODJE_CAKANJA[x.faza as Faza];
@@ -468,7 +469,7 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   if (!obj(x.ponovitve) || !Object.values(x.ponovitve).every(st)) return "ponovitve";
   if (x.primer !== undefined && x.primer !== "caka" && x.primer !== "dan") return "primer";
   if (x.drevesaPreizkusov !== undefined && !(obj(x.drevesaPreizkusov) && Object.values(x.drevesaPreizkusov).every((v) => niz(v) && /^[0-9a-f]{40}$/.test(v as string)))) return "drevesaPreizkusov";
-  if (x.izhodiscaPrepisov !== undefined && !(obj(x.izhodiscaPrepisov) && Object.keys(x.izhodiscaPrepisov).length <= NAJVEC_ODREZANIH && Object.values(x.izhodiscaPrepisov).every((v) => obj(v) && st(v.velikost) && st(v.vrstic)))) return "izhodiscaPrepisov";
+  if (x.izhodiscaPrepisov !== undefined && !(obj(x.izhodiscaPrepisov) && Object.keys(x.izhodiscaPrepisov).length <= NAJVEC_ODREZANIH && Object.values(x.izhodiscaPrepisov).every((v) => obj(v) && st(v.velikost) && st(v.vrstic) && niz(v.sha256) && /^[0-9a-f]{64}$/.test(v.sha256 as string)))) return "izhodiscaPrepisov";
   if (x.odrezanaBranja !== undefined && !(nizi(x.odrezanaBranja) && (x.odrezanaBranja as string[]).length <= NAJVEC_ODREZANIH)) return "odrezanaBranja";
   for (const p of ["okuzeno", "ucenje", "gesloObZacetku"]) if (typeof x[p] !== "boolean") return p;
   if (x.nepreverjeno !== undefined && typeof x.nepreverjeno !== "boolean") return "nepreverjeno";
@@ -576,6 +577,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   // naloga 11 N1: potrditev velja samo v procesu, ki jo je dobil od lastnika (zastavica z diska je lahko podtaknjena)
   const potrjeniVProcesu = new Set<string>();
   const kljucPotrditve = (s: StanjeNaloge, k: KlicOrodja) => `${s.id}/${k.id}`;
+  /** NALOGA-92: besedilo vrat, ki ga je lastnik videl v vprasanju (po kljucu potrditve; samo v procesu kot potrjeniVProcesu). */
+  const opozorilaVprasanj = new Map<string, string>();
+  /** NALOGA-92: vnos vprasanja; razlog vrat (stevilke) je prvi, ime polja modela »opozorilo_line« ga ne more nadomestiti. */
+  const vnosVprasanja = (a: Record<string, unknown>, opozorilo?: string) =>
+    opozorilo ? { opozorilo_line: opozorilo, ...Object.fromEntries(Object.entries(vnosZaPotrditev(a)).filter(([x]) => x !== "opozorilo_line")) } : vnosZaPotrditev(a);
   // naloga 12 #2: klici, ki jih je odprl ta proces (odgovor modela); klic z diska (po zagonu, vrnjeno stanje), ki ni branje, caka potrditev
   const odprtiVProcesu = new Set<string>();
   // naloga 49: lastnikova odlocitev o odlozenem koraku (kljuc naloga/klic) - samo v pomnilniku tega procesa; po zagonu se vprasanje zastavi znova
@@ -842,12 +848,17 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   const moznostiVrat = (s: StanjeNaloge, orodje: OrodjeOrkestratorja, a: Record<string, unknown>) =>
     // samo bralno orodje (iskanje, branje strani) nima ucinka, za katerega bi veljali vzorci ukazov: samo »Ustavi vse«
     // NALOGA-92: zapis cele datoteke gre skozi vrata prepisa tudi pri orodju, ki zavezo preveri samo (kernel_zapisi)
-    ({ pisePoti: orodje.samoBere ? [] : potiIzArgumentov(a), bere: orodje.samoBere === true, samoUstavitev: orodje.zavezaVOrodju === true || orodje.samoBere === true, prepis: orodje.prepisCele?.(a) ?? null, odrezanaBranja: s.odrezanaBranja ?? [], izhodiscaPrepisov: s.izhodiscaPrepisov ?? {} });
+    ({ pisePoti: orodje.samoBere ? [] : potiIzArgumentov(a), bere: orodje.samoBere === true, samoUstavitev: orodje.zavezaVOrodju === true || orodje.samoBere === true, prepis: orodje.prepisCele?.(a) ?? null, odrezanaBranja: s.odrezanaBranja ?? [], izhodiscaPrepisov: s.izhodiscaPrepisov ?? {}, izhodiscaPolna: Object.keys(s.izhodiscaPrepisov ?? {}).length >= NAJVEC_ODREZANIH });
   /** NALOGA-92: prvo stanje datoteke pred prepisom v tej nalogi ostane izhodisce (zapise se z nalogo). */
-  const zapomniIzhodisce = (s: StanjeNaloge, v: { prepisStanje?: { pot: string; velikost: number; vrstic: number } } | null) => {
+  const zapomniIzhodisce = (s: StanjeNaloge, v: { prepisStanje?: { pot: string; velikost: number; vrstic: number; sha256: string } } | null) => {
     const p = v?.prepisStanje;
     if (!p || s.izhodiscaPrepisov?.[p.pot] || Object.keys(s.izhodiscaPrepisov ?? {}).length >= NAJVEC_ODREZANIH) return;
-    s.izhodiscaPrepisov = { ...s.izhodiscaPrepisov, [p.pot]: { velikost: p.velikost, vrstic: p.vrstic } };
+    s.izhodiscaPrepisov = { ...s.izhodiscaPrepisov, [p.pot]: { velikost: p.velikost, vrstic: p.vrstic, sha256: p.sha256 } };
+  };
+  /** NALOGA-92: lastnik je potrdil prepis s stevilkami - novo stanje datoteke je novo izhodisce (sicer bi vsak droben popravek vprasal). */
+  const ponastaviIzhodisce = (s: StanjeNaloge, v: { prepisStanje?: { pot: string } } | null) => {
+    const p = v?.prepisStanje?.pot;
+    if (p && s.izhodiscaPrepisov?.[p]) s.izhodiscaPrepisov = Object.fromEntries(Object.entries(s.izhodiscaPrepisov).filter(([x]) => x !== p));
   };
 
   /** Izid klica gre v zgodovino kot podatek; vbrizg okuzi nalogo. */
@@ -1109,7 +1120,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         await koncaj(s, "ustavljeno", "ponovitev", `Ustavljeno: isti klic ${k.ime} vec kot ${s.proracun.najvecPonovitev}-krat.`);
         return false;
       }
-      const potrjeno = potrjeniVProcesu.delete(kljucPotrditve(s, k));
+      let potrjeno = potrjeniVProcesu.delete(kljucPotrditve(s, k));
+      // NALOGA-92: lastnik je potrdil TE stevilke; ce vrata zdaj kazejo druge (datoteka se je vmes spremenila), vprasaj znova
+      const prikazano = opozorilaVprasanj.get(kljucPotrditve(s, k));
+      opozorilaVprasanj.delete(kljucPotrditve(s, k));
+      if (potrjeno && zavezaVprasa && prikazano !== undefined && prikazano !== vrata!.besedilo) potrjeno = false;
       const zDiska = !odprtiVProcesu.has(kljucPotrditve(s, k)) && orodje.razred !== "branje";
       // naloga 40: potrditev po argumentih (pravilo, ne izvedba); napaka pravila = vprasaj lastnika
       const poArgumentih = !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti, { nalogaId: s.id, imaPodatke: imaPodatke(s) }).catch(() => true) : undefined;
@@ -1143,7 +1158,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         s.cakanje = { klicId: k.id, vprasanjeId: null };
         k.zacet = true;
         // NALOGA-92: razlog zaveze (npr. »datoteka ima 3.412 vrstic, nova vsebina 9«) je prvi v vprasanju, ki ga lastnik vidi
-        s.cakanje.vprasanjeId = zastavi(s, k.ime, zavezaVprasa ? { opozorilo_line: vrata!.besedilo, ...Object.fromEntries(Object.entries(vnosZaPotrditev(k.argumenti)).filter(([x]) => x !== "opozorilo_line")) } : vnosZaPotrditev(k.argumenti));
+        if (zavezaVprasa) {
+          s.cakanje.opozorilo = vrata!.besedilo;
+          opozorilaVprasanj.set(kljucPotrditve(s, k), vrata!.besedilo);
+        }
+        s.cakanje.vprasanjeId = zastavi(s, k.ime, vnosVprasanja(k.argumenti, s.cakanje.opozorilo));
         dogodek(s, "caka-potrditev", `Caka potrditev: ${k.ime}`, { orodje: k.ime, klicId: k.id });
         await zapisi(s);
         return false;
@@ -1153,6 +1172,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       dogodek(s, "korak-zacet", k.ime, { orodje: k.ime, klicId: k.id });
       await zapisi(s);
       const izid = await izvediOrodje(s, k, orodje, potrjeno, signal);
+      if (potrjeno && zavezaVprasa && "ok" in izid && izid.ok) ponastaviIzhodisce(s, vrata);
       if ("vmesno" in izid) {
         dogodek(s, "vmesno", izid.vmesno, { orodje: k.ime, klicId: k.id });
         await dodajIzid(s, k, { ok: true, besedilo: "Sporoceno lastniku." });
@@ -1627,7 +1647,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           if (s.faza === "caka-potrditev" && !s.cakanje && !s.odlozeni?.length) s.faza = "tece";
           if ((s.faza === "caka-potrditev" || s.faza === "caka-lastnika") && s.cakanje) {
             const k = s.odprti.find((x) => x.id === s.cakanje!.klicId);
-            if (k) s.cakanje.vprasanjeId = zastavi(s, s.faza === "caka-lastnika" ? "vprasaj_lastnika" : k.ime, s.faza === "caka-lastnika" ? { vprasanje: s.cakanje.vprasanje ?? "" } : vnosZaPotrditev(k.argumenti));
+            // NALOGA-92: po zagonu lastnik vidi iste stevilke; potrditev velja samo zanje (primerjava ob izvedbi)
+            if (k && s.faza === "caka-potrditev" && s.cakanje.opozorilo) opozorilaVprasanj.set(kljucPotrditve(s, k), s.cakanje.opozorilo);
+            if (k) s.cakanje.vprasanjeId = zastavi(s, s.faza === "caka-lastnika" ? "vprasaj_lastnika" : k.ime, s.faza === "caka-lastnika" ? { vprasanje: s.cakanje.vprasanje ?? "" } : vnosVprasanja(k.argumenti, s.cakanje.opozorilo));
           }
           await zapisi(s);
           return s.faza;

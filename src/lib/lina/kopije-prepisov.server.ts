@@ -10,13 +10,15 @@
 import { createHash, randomBytes } from "node:crypto";
 import { lstat, mkdir, open, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { jeDatotekaVaroval } from "./zaveza.ts";
+import { IMENA_SHRAMB, jeDatotekaVaroval } from "./zaveza.ts";
 
 export const NAJVEC_KOPIJ = 30;
 export const NAJVEC_DATOTEKE = 10 * 1024 * 1024;
 export const NAJVEC_SKUPAJ = 60 * 1024 * 1024;
 export const NAJVEC_MLADIH = 300;
 export const NAJVEC_SKUPAJ_MLADIH = 200 * 1024 * 1024;
+/** Mladih kopij ene poti najvec toliko (najstarejsa te poti ostane vedno, dokler je mlada): ena pot ne izrine drugih. */
+export const NAJVEC_MLADIH_POTI = 10;
 const MLADA_MS = 24 * 60 * 60_000;
 const MAPA = "kopije-prepisov";
 const SEZNAM = "kopije-prepisov.json";
@@ -75,11 +77,31 @@ function zaporedno<T>(delo: () => Promise<T>): Promise<T> {
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const potKopije = (root: string, id: string) => path.join(root, MAPA, `${id}.kopija`);
 
+/**
+ * Ena oblika poti za vrata, kopijo in povrnitev: brez koncnih »/« in »/.«, realpath nadmape + ime. »..« = null (Kernel razresi povezave
+ * PRED »..«, Node pa leksikalno: /proc/self/root/../x bi tu pomenil drugo datoteko kot pri zapisu).
+ */
+export async function kanonicnaPot(p: string): Promise<string | null> {
+  if (typeof p !== "string" || !path.isAbsolute(p) || p.split(/[\\/]+/).includes("..")) return null;
+  const brez = p.replace(/(?:[\\/]+\.?)+$/, "") || path.parse(p).root;
+  const mapa = await realpath(path.dirname(brez)).catch(() => null);
+  return mapa ? path.join(mapa, path.basename(brez)) : path.normalize(brez);
+}
+
+/** Vsebina kopije poti z dano zgostitvijo (preverjena); ni je ali je spremenjena = null. Za izhodisce vrat prepisa. */
+export async function preberiKopijo(root: string, pot: string, zgostitev: string): Promise<Buffer | null> {
+  const e = (await beri(root).catch(() => [])).find((x) => x.pot === pot && x.sha256 === zgostitev);
+  if (!e) return null;
+  const buf = await readFile(potKopije(root, e.id)).catch(() => null);
+  return buf && sha(buf) === zgostitev ? buf : null;
+}
+
 type IzidKopije = { ok: true; id: string | null } | { ok: false; napaka: string };
 
 async function kopiraj(root: string, pot0: string, vir: string, zdaj: number): Promise<IzidKopije> {
-  // koncna / ali /. (ENOTDIR pri lstat) ne sme pomeniti »ni datoteke«
-  const pot = path.resolve(pot0);
+  // koncna / ali /. (ENOTDIR pri lstat) ne sme pomeniti »ni datoteke«; »..« ni dovoljen
+  const pot = await kanonicnaPot(pot0);
+  if (!pot) return { ok: false, napaka: "Pot z »..« ni dovoljena za prepis (kopije ni mogoce narediti zanesljivo)." };
   let st;
   try {
     st = await lstat(pot);
@@ -94,23 +116,34 @@ async function kopiraj(root: string, pot0: string, vir: string, zdaj: number): P
     const zg = sha(buf);
     const prej = await beri(root);
     const zadnja = prej.find((x) => x.pot === pot);
-    if (zadnja && zadnja.sha256 === zg && (await lstat(potKopije(root, zadnja.id)).then((s) => s.isFile(), () => false))) return { ok: true, id: zadnja.id };
+    // ista vsebina: obstojeca kopija, ce je cela (zgostitev); sicer nova
+    if (zadnja && zadnja.sha256 === zg && (await readFile(potKopije(root, zadnja.id)).then((b) => sha(b) === zg, () => false))) return { ok: true, id: zadnja.id };
     await mkdir(path.join(root, MAPA), { recursive: true, mode: 0o700 });
     const id = `${zdaj}-${randomBytes(4).toString("hex")}`;
     await writeFile(potKopije(root, id), buf, { mode: 0o600, flag: "wx" });
     const e: KopijaPrepisa = { id, pot, cas: new Date(zdaj).toISOString(), velikost: buf.length, sha256: zg, vir: vir.slice(0, 40), nacin: st.mode & 0o777 };
     const vse = [e, ...prej.filter((x) => x.id !== id)];
+    // locena proracuna: mlade kopije (24 h) ne izrinejo starejsih in obratno; mlade ene poti najvec NAJVEC_MLADIH_POTI, najstarejsa
+    // mlada kopija poti ostane (stanje pred prvim prepisom). Starost po pravem casu (zdaj je samo cas nove kopije).
+    const sedaj = Date.now();
+    const najstarejsaMlada = new Map<string, string>();
+    for (const x of vse) if (sedaj - Date.parse(x.cas) < MLADA_MS) najstarejsaMlada.set(x.pot, x.id);
     const ostanejo: KopijaPrepisa[] = [];
-    let skupaj = 0;
+    const mlade = { st: 0, b: 0 };
+    const stare = { st: 0, b: 0 };
+    const naPot = new Map<string, number>();
     for (const x of vse) {
-      // starost po pravem casu (zdaj je samo cas nove kopije)
-      const mlada = Date.now() - Date.parse(x.cas) < MLADA_MS;
+      const mlada = sedaj - Date.parse(x.cas) < MLADA_MS;
+      const r = mlada ? mlade : stare;
+      const n = naPot.get(x.pot) ?? 0;
       const ok = mlada
-        ? ostanejo.length < NAJVEC_MLADIH && skupaj + x.velikost <= NAJVEC_SKUPAJ_MLADIH
-        : ostanejo.length < NAJVEC_KOPIJ && skupaj + x.velikost <= NAJVEC_SKUPAJ;
+        ? r.st < NAJVEC_MLADIH && r.b + x.velikost <= NAJVEC_SKUPAJ_MLADIH && (n < NAJVEC_MLADIH_POTI - 1 || najstarejsaMlada.get(x.pot) === x.id)
+        : r.st < NAJVEC_KOPIJ && r.b + x.velikost <= NAJVEC_SKUPAJ;
       if (ok) {
         ostanejo.push(x);
-        skupaj += x.velikost;
+        r.st++;
+        r.b += x.velikost;
+        if (mlada) naPot.set(x.pot, n + 1);
       }
     }
     await zapisi(root, ostanejo);
@@ -147,8 +180,13 @@ export function povrniKopijo(root: string, id: unknown): Promise<{ ok: true; pot
     if (!buf || sha(buf) !== e.sha256) return { ok: false as const, napaka: "Kopija je spremenjena ali manjka; povrnitev ni izvedena." };
     const mapa = await realpath(path.dirname(e.pot)).catch(() => null);
     if (!mapa) return { ok: false as const, napaka: "Mapa izvirne datoteke ne obstaja vec." };
+    // pot je bila ob kopiji ze kanonicna: ce mapa zdaj kaze drugam (povezava zamenjana), povrnitev ne gre tja
+    if (mapa !== path.dirname(e.pot)) return { ok: false as const, napaka: "Mapa izvirne datoteke se je spremenila (povezava); povrnitev ni izvedena." };
     const cilj = path.join(mapa, path.basename(e.pot));
-    if (jeDatotekaVaroval(cilj) || jeDatotekaVaroval(e.pot)) return { ok: false as const, napaka: "Datoteke varoval Line povrnitev ne spreminja." };
+    const korenP = await realpath(root).catch(() => path.resolve(root));
+    if (jeDatotekaVaroval(cilj) || (mapa === korenP && IMENA_SHRAMB.includes(path.basename(cilj))) || mapa === path.join(korenP, MAPA)) {
+      return { ok: false as const, napaka: "Datoteke varoval in shramb Line povrnitev ne spreminja." };
+    }
     const st = await lstat(cilj).catch(() => null);
     if (st && !st.isFile()) return { ok: false as const, napaka: "Na izvirni poti ni vec navadna datoteka; povrnitev ni izvedena." };
     if (st) {
