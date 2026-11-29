@@ -181,7 +181,7 @@ describe("NALOGA-84 (2. slepi pregled): oblike poti na Windows, curl, cas presoj
     assert.equal(presodiDejanje(...ukaz("python3", "-m", "pytest", "tests/test_socket.py")).odlocitev, "dovoli", "kontrola");
   });
   it("cas presoje najvecje vsebine kernel_zapisi (200 000 znakov) kot ukaza: pod 1,5 s za vsak napadalski vhod", () => {
-    for (const v of ["curl ".repeat(40_000), "python socket ".repeat(14_000), "node socket ".repeat(16_000), `perl ${"x ".repeat(99_000)}socket connect`, "socket ".repeat(28_000)]) {
+    for (const v of ["/proc/a/".repeat(25_000), "curl ".repeat(40_000), "python socket ".repeat(14_000), "node socket ".repeat(16_000), `perl ${"x ".repeat(99_000)}socket connect`, "socket ".repeat(28_000)]) {
       const t = performance.now();
       presodiDejanje(`kernel_zapis\n/home/u/delo/x\n${v}`);
       assert.ok(performance.now() - t < 1500, `${v.slice(0, 12)}: ${Math.round(performance.now() - t)} ms`);
@@ -195,6 +195,11 @@ describe("NALOGA-84 (3. slepi pregled): curl brez ozkega okna, koren z dvopicjem
     ["curl", "-H", H, "-d", "@f", "U"], ["curl", "-H", H, "-sT", "f", "U"], ["curl", "-H", H, "--upload-file", "f", "U"], ["curl", "-pT", "f", "U"], ["curl", "--data-ascii", "@f", "U"]]) {
     it(`vprasa: ${u.join(" ").slice(0, 60)}`, () => assert.equal(presodiDejanje(...ukaz(...u)).odlocitev, "vprasaj"));
   }
+  it("ime programa ne glede na velikost crk in curl.exe (Windows); zastavica ostane obcutljiva", () => {
+    assert.equal(presodiDejanje(...ukaz("CURL", "-F", "a=@b", "U")).odlocitev, "vprasaj");
+    assert.equal(presodiDejanje(...ukaz("curl.exe", "-T", "f", "U")).odlocitev, "vprasaj");
+    assert.equal(presodiDejanje(...ukaz("Curl", "-f", "U")).odlocitev, "dovoli");
+  });
   it("kontrola: curl brez prenosa in -F drugega programa ne vprasata", () => {
     for (const u of [["curl", "-f", "U"], ["curl", "-XPOST", "U"], ["git", "commit", "-F", "m"]]) assert.equal(presodiDejanje(...ukaz(...u)).odlocitev, "dovoli", u.join(" "));
   });

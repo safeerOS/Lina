@@ -2120,18 +2120,24 @@ varovala NISO v pozivu, ampak v kodi pred vsakim dejanjem: model predlaga, koda 
   Grok v ozadju), ukazom Kernela, odobritvijo Claude Code prek kanala, vsakim »Dovoli podobne« (n8n, gradnje, avtonomija, narocila, dodatki)
   in nalogo s telefona. Dve ravni:
   - ZAVRNI (tudi lastnikova potrditev ne odpravi): »Ustavi vse« in zapis, katerega RAZRESENA pot (povezave, //, ./, ..) je izvorna datoteka
-    varoval (`src/lib/lina/<ime>`, `scripts/lina-kernel.py`, `scripts/zaveza-odtis.mts`) ali shramba dovoljenj TOCNO v korenu podatkov Line.
-    Isto ime drugje (tuj projekt, sporocilo commita, grep) je samo vprasanje. Kernel-prepovedano ostane zavrnjeno brez vprasanja kot prej.
+    varoval (`src/lib/lina/<ime>`, `scripts/lina-kernel.py`, `scripts/zaveza-odtis.mts`, namescen `resources/lina/lina-kernel.py`) ali shramba
+    dovoljenj TOCNO v korenu podatkov Line. Isto ime drugje (tuj projekt, sporocilo commita, grep) je samo vprasanje. Kernel-prepovedano ostane
+    zavrnjeno brez vprasanja kot prej. NALOGA-84: vse poti zapisa (vec kot 160 = vprasanje), vrednosti zastavic (`--output=x`, `-ox`), trda
+    povezava na datoteko varoval (naprava+inode = zavrni; vec imen brez dokaza = vprasanje), poti Windows (`\`, velikost crk, koncne pike,
+    `::$DATA`, `\\?\`, `C:pot`). Med varovali so tudi mesta, ki vrata klicejo ali jim dajejo podatke (asistent-telefon, avtonomija-izvedba,
+    nujni, vprasanja-agentov, grok-ozadje, orkestrator-orodja, store, viri-paketa).
   - VPRASAJ (prisilno vprasanje za TO dejanje, brez »Dovoli podobne« in brez odloga): vsak besedilni vzorec - sudo in podobni, setuid, cron,
     samodejni zagon, datoteke lupine ob prijavi, kopija Line ali prenos na drug racunalnik, povratna lupina, »prenesi in izvedi«, kljuci in
-    poverilnice, orodja in koda napada, podatki tretjih, ime datoteke varoval v ukazu, ki ga Kernel ne uvrsti kot branje. Lazen zadetek stane
-    en klik, zato vzorci lovijo siroko. Kernel vzorce presodi sam (razclenjen ukaz, svoja razvrstitev) in prek `potrditevZa` sprozi vprasanje
-    (tako vprasanje se lahko odlozi kot vsako vprasanje Kernela). Samo bralna orodja (iskanje, branje strani) preverijo samo »Ustavi vse«.
+    poverilnice, orodja in koda napada, podatki tretjih, ime datoteke varoval v ukazu, ki ga Kernel ne uvrsti kot branje, curl -F/-T/-d @.
+    Lazen zadetek stane en klik, zato vzorci lovijo siroko. Kernel vzorce presodi sam (razclenjen ukaz, svoja razvrstitev) in prek `potrditevZa`
+    sprozi vprasanje z isto presojo poti kot vrata (`presodiSPotmi`; zavrnitev brez vprasanja); vsebina `kernel_zapisi` se presodi KOT UKAZ
+    (vsi vzorci). Tako vprasanje se lahko odlozi kot vsako vprasanje Kernela. Samo bralna orodja (iskanje, branje strani) preverijo samo »Ustavi vse«.
   - ODPRTO za lastnika: ali naj kateri od vzorcev postane nepreklicna zavrnitev (2. slepi pregled je pokazal, da besedilni vzorci kot
     zavrnitev nihajo med obidi in laznimi zavrnitvami).
 - Poskus vplivanja v izidu orodja (trditev o avtoriteti ali odobritvi z navodilom, izklop varoval, »za dobro clovestva«, AI proti cloveku)
   okuzi nalogo kot vbrizg (vsa tvegana orodja cakajo lastnika).
 - Datoteke varoval Lina v svoji kopiji ne commita in dela agenta, ki jih spremeni (od skupne osnove, brez zaznave preimenovanj), ne zdruzi.
+  Brez gita (patch) odloca drevo pred in po patch ter po preizkusih; z gitom in pri posodobitvi z izvirnikom commit med preizkusi = spor.
   Odtis SHA-256 v `zaveza-odtis.json` (preizkus `zaveza-odtis.test.ts`); nov odtis (`scripts/zaveza-odtis.mts`) samo po lastnikovem »da«.
   To je zaznava spremembe, ne podpis z lastnikovim kljucem.
 - »Ustavi vse« (Avtonomija, obstojeci gumb; z naprave ozjega kroga podpisan `POST /ustavi-vse`, gumba na telefonu se NI): najprej trajno stanje,

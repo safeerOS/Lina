@@ -15,8 +15,8 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
-import { potiIzArgumentov, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
-import { presodiDejanje, razdeliArgumente } from "./zaveza.ts";
+import { potiIzArgumentov, presodiSPotmi, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
+import { razdeliArgumente } from "./zaveza.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
 import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
 
@@ -558,6 +558,9 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
   const dovoljene = () => (odv.dovoljeneMape ?? (() => privzeteDovoljeneMape(dir, odv.dom ?? u().dom)))();
   const razvrsti = async (v: VhodRazvrstitve) => razvrstiZaKernel(v, { dir, dom: odv.dom ?? u().dom, dovoljene: v.vrsta === "adb" ? [] : await dovoljene() });
   // NALOGA-84: vsebina kernel_zapisi se presodi kot ukaz (vsi vzorci): zapisana skripta, ki jo naslednji kernel_ukaz zazene, je dejanje
+  /** Poti, v katere klic pise (zapis: pot; ukaz, ki ni branje: argumenti in vrednosti zastavic). */
+  const pisePotiZa = (v: VhodRazvrstitve, razred: string) =>
+    v.vrsta === "zapis" ? [v.pot] : v.vrsta === "ukaz" && razred !== "branje" ? potiIzArgumentov(v as Record<string, unknown>, true) : [];
   const opisZaveze = (v: VhodRazvrstitve, vsebina = ""): [string, string] => {
     const [opis, ostalo] = razdeliArgumente(`kernel_${v.vrsta}`, v as Record<string, unknown>);
     return [vsebina ? `${opis}\n${vsebina}` : opis, ostalo];
@@ -572,10 +575,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     if (r.razred === "prepovedano") return napaka(`Lina-Kernel tega ne izvede: ${r.razlog}.`);
     // NALOGA-76: »Ustavi vse« in Linina zaveza tudi tu (Kernel izvaja ukaze brez peskovnika); branje datoteke ni dejanje z ucinkom
     if (v.vrsta !== "preberi") {
-      const vrata = await vrataDejanja(resolveDataDir(dir), "kernel", ...opisZaveze(v, vsebina), {
-        bere: r.razred === "branje",
-        pisePoti: v.vrsta === "zapis" ? [v.pot] : v.vrsta === "ukaz" && r.razred !== "branje" ? potiIzArgumentov(v as Record<string, unknown>, true) : [],
-      });
+      const vrata = await vrataDejanja(resolveDataDir(dir), "kernel", ...opisZaveze(v, vsebina), { bere: r.razred === "branje", pisePoti: pisePotiZa(v, r.razred) });
       if (vrata.odlocitev === "zavrni") return napaka(`Lina-Kernel tega ne izvede. ${vrata.besedilo}`);
       if (vrata.odlocitev === "vprasaj" && k.potrjeno !== true) return napaka(`Dejanje potrebuje lastnikovo potrditev (${vrata.besedilo}).`);
     }
@@ -601,7 +601,13 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     const r = await razvrsti(v);
     if (r.razred === "prepovedano") return false; // zavrne izvedi, brez vprasanja in brez zagona
     // NALOGA-76: besedilni vzorec zaveze (sudo, kljuci, povratna lupina ...) = vprasanje lastnika za TA klic (orkestrator ga vprasa)
-    if (v.vrsta !== "preberi" && presodiDejanje(...opisZaveze(v, vsebina), { bere: r.razred === "branje" }).odlocitev !== "dovoli") return true;
+    // NALOGA-84: isto kot vrata (tudi poti: trda povezava, prevec poti), sicer vprasanje vrat nikoli ne pride do lastnika
+    // zavrni = brez vprasanja (vrata v klicu zavrnejo ne glede na odgovor lastnika), kot »prepovedano«
+    if (v.vrsta !== "preberi") {
+      const z = await presodiSPotmi(resolveDataDir(dir), ...opisZaveze(v, vsebina), { bere: r.razred === "branje", pisePoti: pisePotiZa(v, r.razred) });
+      if (z.odlocitev === "zavrni") return false;
+      if (z.odlocitev === "vprasaj") return true;
+    }
     return r.razred === "potrditev" || (k.imaPodatke && !(u().tece() && u().nalogeVUporabi().includes(k.nalogaId)));
   };
   const argv = (a: Record<string, unknown>) => (Array.isArray(a.ukaz) ? a.ukaz.map(String) : []);
