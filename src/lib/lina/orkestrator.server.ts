@@ -922,6 +922,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       await rename(path.join(mapa, dnevnik), cilj);
     }
     await unlink(path.join(mapa, pot(id))).catch(brezNapake);
+    // naloga 43: posnetki zaslona naloge (delo/<id>/zaslon) gredo z nalogo (hramba: 30 dni, najvec 50 koncanih)
+    await import("./zaslon-naprave.server.ts").then((z) => z.izbrisiZaslonNaloge(root, id)).catch(() => undefined);
     // naloga 12 #2: verzija izbrisane naloge ostane v indeksu (vec od zadnje): kopija se ne vrne
     const m = await znaneVerzije();
     // naloga 14 N8: ostane varno celo stevilo (sicer ga branje indeksa zavrze in izbris izgine)

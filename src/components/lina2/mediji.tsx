@@ -5,6 +5,8 @@ import {
   nastaviSpominPogovorovFn,
   spominPogovorovFn,
   samoucenjeFn,
+  zaslonStikaloFn,
+  nastaviZaslonStikaloFn,
   nastaviSamoucenjeFn,
   pozabiTemoFn,
   pozabiVseSamoucenjeFn,
@@ -478,6 +480,46 @@ export function SpominPogovorovStikalo({ razred }: { razred: string }) {
           {t2("spominIzbrisi")}
         </button>
       )}
+      {sporocilo ? (
+        <p role="status" className="text-xs text-[var(--color-brass)]">
+          {sporocilo}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Naloga 43: stikalo »Lina sme videti zaslon« (privzeto vklopljeno): posnetki zaslona racunalnika in naprav za naloge lastnika. */
+export function ZaslonStikalo({ razred }: { razred: string }) {
+  const [vklop, setVklop] = useState<boolean | null>(null);
+  const [sporocilo, setSporocilo] = useState("");
+  useEffect(() => {
+    let zivo = true;
+    zaslonStikaloFn()
+      .then((n) => {
+        if (zivo) setVklop(n.vklopljen);
+      })
+      .catch(() => undefined);
+    return () => {
+      zivo = false;
+    };
+  }, []);
+  async function spremeni(nov: boolean) {
+    setSporocilo("");
+    try {
+      setVklop((await nastaviZaslonStikaloFn({ data: { vklop: nov } })).vklopljen);
+    } catch {
+      setSporocilo(t2("zaslonNapaka"));
+    }
+  }
+  if (vklop === null) return null;
+  return (
+    <div className="mt-4">
+      <label className={razred}>
+        <input type="checkbox" checked={vklop} onChange={(e) => void spremeni(e.target.checked)} />
+        {t2("zaslonNaslov")}
+      </label>
+      <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("zaslonOpis")}</p>
       {sporocilo ? (
         <p role="status" className="text-xs text-[var(--color-brass)]">
           {sporocilo}

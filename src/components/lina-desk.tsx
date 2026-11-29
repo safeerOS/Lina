@@ -50,7 +50,7 @@ import { RAZLOGI_KATALOG, razlogOdsotnosti, type NastavitveOdsotnosti } from "@/
 import { obveznoBesedilo, prazenSeznamBesedilo, razdelekViden, vajaNamigBesedilo, veljavenZavihek, zavihki, type ZavihekId } from "@/lib/lina/osebni-nacin.ts";
 import { nizZaVklop, PREVERJENI_OPERATERJI, type Operater, type VrstaPreusmeritve } from "@/lib/lina/iphone.ts";
 import { Podokna } from "@/components/podokna.tsx";
-import { CiscenjeZvokaStikalo, MotivacijaStikalo, SamodejniZagonStikalo, SamoucenjeStikalo, SpominPogovorovStikalo } from "@/components/lina2/mediji.tsx";
+import { CiscenjeZvokaStikalo, MotivacijaStikalo, SamodejniZagonStikalo, SamoucenjeStikalo, SpominPogovorovStikalo, ZaslonStikalo } from "@/components/lina2/mediji.tsx";
 import { StrokeKartica } from "@/components/lina2/stroke-kartica.tsx";
 import { UcenjeLHStikalo } from "@/components/lina2/ucenje-lh-kartica.tsx";
 import { GradnjeStikalo } from "@/components/lina2/racunalnik.tsx";
@@ -2754,6 +2754,7 @@ export function NastavitveVsebina({
               <CiscenjeZvokaStikalo razred={IZBIRA} />
               <SpominPogovorovStikalo razred={IZBIRA} />
               <SamoucenjeStikalo razred={IZBIRA} />
+              <ZaslonStikalo razred={IZBIRA} />
               <UcenjeLHStikalo razred={IZBIRA} />
               <MotivacijaStikalo razred={IZBIRA} />
               <StrokeKartica razred={IZBIRA} />

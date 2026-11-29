@@ -24,6 +24,7 @@ export const FUNKCIJE_LINE: readonly { ime: string; modul: string }[] = [
   { ime: "prilagodljivi kontekst (stroke in izrazi)", modul: "stroke.server.ts" },
   { ime: "cilj naloge", modul: "cilj-naloge.server.ts" },
   { ime: "priponke (slike, PDF, besedilo)", modul: "priponke.ts" },
+  { ime: "posnetek zaslona računalnika in naprav, preizkus aplikacije na telefonu ali TV (adb)", modul: "zaslon-naprave.server.ts" },
   { ime: "dostava paketov iz klepeta", modul: "paket-klepet.server.ts" },
   { ime: "posodobitve programa", modul: "posodobitev.server.ts" },
 ];

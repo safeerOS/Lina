@@ -26,6 +26,8 @@ const F2 = ["seznam_mape", "preberi_datoteko", "isci_splet", "preberi_stran", "p
 /** Naloga 38: orodja programiranja (delo Antigravity, lastnik 28. 11. 2026); register je zaklenjen, nova orodja se dodajo tu z varovali. */
 const PROGRAMIRANJE_BRANJE = ["isci_v_kodi", "odpri_zunanjo_kodo", "preglej_razlike", "poisci_projektne_poti"];
 const PROGRAMIRANJE_PISANJE = ["zazeni_preizkuse", "shrani_nov_zip", "uredi_kodo", "zgradi_deb_paket", "zgradi_apk", "namesti_apk_na_telefon", "ustvari_delovno_kopijo", "odstrani_delovno_kopijo"];
+/** Naloga 43: zaslon in naprave (zaslon-naprave.test.ts preveri potrditve in varovala po orodju). */
+const ZASLON = ["posnetek_zaslona_racunalnika", "posnetek_zaslona_naprave", "drevo_zaslona_naprave", "izberi_aplikacijo_za_preizkus", "preveri_aplikacijo_na_napravi", "dnevnik_aplikacije", "vnos_v_aplikaciji", "vnos_na_napravi"];
 
 /** Mapa podatkov Line in projektna mapa (dovoljena v claude-naloge.json), loceni. */
 async function okolje() {
@@ -118,7 +120,7 @@ describe("naloga 19: register orodij", () => {
   it("definicije: JSON shema objekt, razred tveganja in potrditev po pravilu naloge", async () => {
     const { root } = await okolje();
     const o = poImenu(orodjaLine(root));
-    assert.deepEqual([...o.keys()].sort(), [...F2, ...PROGRAMIRANJE_BRANJE, ...PROGRAMIRANJE_PISANJE].sort());
+    assert.deepEqual([...o.keys()].sort(), [...F2, ...PROGRAMIRANJE_BRANJE, ...PROGRAMIRANJE_PISANJE, ...ZASLON].sort());
     // naloga 38: vsako orodje programiranja, ki pise, gradi, namesca ali brise, vedno caka lastnika; bralna so zasebna (splet za njimi caka)
     for (const i of PROGRAMIRANJE_PISANJE) assert.equal(zahtevaPotrditev(o.get(i)!, false, false), true, i);
     for (const i of PROGRAMIRANJE_BRANJE) assert.equal(o.get(i)!.zasebniIzid, true, i);
