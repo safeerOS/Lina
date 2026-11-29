@@ -3,6 +3,7 @@
  * Brez omrezja in brez pravega RSDO; samo izmisljene stevilke. Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { samoLinux } from "./preizkus-platforma.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -95,7 +96,7 @@ async function slovenskiVklopljen(): Promise<{ dir: string; token: string }> {
   return { dir, token };
 }
 
-describe("11: poizvedba Dodatkov zazene RSDO samo za prijavljenega lastnika", { concurrency: 1 }, () => {
+describe("11: poizvedba Dodatkov zazene RSDO samo za prijavljenega lastnika", { skip: samoLinux("slovenski govorni modul RSDO (imaSlovenskiModul: samo Linux)"), concurrency: 1 }, () => {
   afterEach(() => {
     izklopiRsdo();
     nastaviOdvisnostiRsdoStreznika(null);
@@ -111,7 +112,7 @@ describe("11: poizvedba Dodatkov zazene RSDO samo za prijavljenega lastnika", { 
   });
 });
 
-describe("13: po koncani namestitvi se model nalozi takoj (brez minutnega premora)", { concurrency: 1 }, () => {
+describe("13: po koncani namestitvi se model nalozi takoj (brez minutnega premora)", { skip: samoLinux("slovenski govorni modul RSDO (imaSlovenskiModul: samo Linux)"), concurrency: 1 }, () => {
   afterEach(() => {
     izklopiRsdo();
     nastaviOdvisnostiRsdoStreznika(null);
