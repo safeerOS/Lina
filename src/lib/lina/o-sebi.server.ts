@@ -79,7 +79,7 @@ export function vprasanjeOPosodobitvah(besedilo: string): boolean {
 }
 
 export function odgovorOPosodobitvah(razlicica: string | null): string {
-  const v = razlicica ?? "0.2.14.23";
+  const v = razlicica ?? "0.2.15";
   return `Preverila sem nameščeno posodobitev programa Lina:
 Trenutno je nameščena različica Lina ${v} (vir: nameščeni paket ${IME_PAKETA} na tem računalniku).
 
