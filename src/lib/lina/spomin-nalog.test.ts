@@ -3,6 +3,7 @@
  * Vsi podatki so sinteticni. Brez omrezja, brez auth/adc.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -137,7 +138,7 @@ describe("spomin-nalog: FTS5 shramba po projektu in postopno razkrivanje", () =>
 
     // Datoteka baze ima pravice 0600.
     const st = await stat(path.join(dir, SPOMIN_NALOG_DATOTEKA));
-    assert.equal(st.mode & 0o777, 0o600);
+    assertNacin(st.mode, 0o600);
   });
 
   it("izklop stikala ustavi zapis, kazalo in priklic; pokvarjena baza in simbolna povezava se zavrneta", async () => {

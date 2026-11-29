@@ -3,6 +3,7 @@
  * Vkljucuje meritev prihranka znakov na pravih primerih iz tega repozitorija. Brez omrezja, brez spremembe providers/keys/llm.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -60,7 +61,7 @@ describe("stiskanje-izhodov (Headroom CCR): stiskanje, meritev in reverzibilni p
     const obnovljen = await prikliciIzvirnik(r.kljuc, { dir });
     assert.equal(obnovljen, izvirnik);
     const st = await stat(path.join(dir, CCR_MAPA, `${r.kljuc}.txt`));
-    assert.equal(st.mode & 0o777, 0o600);
+    assertNacin(st.mode, 0o600);
 
     // Iskanje znotraj izvirnika na zahtevo.
     const vrsticaNapake = await prikliciIzvirnik(r.kljuc, { dir, isci: "obratu 42" });

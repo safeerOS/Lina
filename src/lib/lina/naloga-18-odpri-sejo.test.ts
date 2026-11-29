@@ -3,6 +3,7 @@
  * mapa seje po pravilih, ena seja naenkrat, ni-terminala / ni-claude, omejitev poskusov (brez zanke). Vrednosti izmisljene.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { chmodSync, mkdtempSync, rmSync, symlinkSync, mkdirSync, statSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -39,10 +40,10 @@ test("stalen ukaz: terminal + claude s kanalom Line, stalen poziv, mapa seje pod
   // poziv pred variadicnima moznostma (sicer bi ga --dangerously-load-development-channels prebral kot streznik)
   assert.deepEqual(z.args.slice(-6), ["/usr/bin/claude", POZIV_SEJE, "--mcp-config", path.join(root, "kanal", "seja-mcp.json"), "--dangerously-load-development-channels", "server:lina"]);
   assert.equal(z.cwd, path.join(dom, IME_MAPE_SEJE));
-  assert.equal(statSync(z.cwd).mode & 0o777, 0o700);
+  assertNacin(statSync(z.cwd).mode, 0o700);
   const mcp = JSON.parse(readFileSync(path.join(root, "kanal", "seja-mcp.json"), "utf8"));
   assert.equal(mcp.mcpServers.lina.env.LINA_DATA, root);
-  assert.equal(statSync(path.join(root, "kanal", "seja-mcp.json")).mode & 0o777, 0o600);
+  assertNacin(statSync(path.join(root, "kanal", "seja-mcp.json")).mode, 0o600);
   // brez skrivnosti v okolju agenta
   for (const k of Object.keys(z.env)) assert.doesNotMatch(k, /^(ANTHROPIC|OPENAI|GITHUB_TOKEN|SSH_AUTH_SOCK|LINA_)/);
 });

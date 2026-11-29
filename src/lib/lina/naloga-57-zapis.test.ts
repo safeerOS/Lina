@@ -1,6 +1,7 @@
 // NALOGA-57, tocka 1: binarni zapis izkusenj (glava z razlicico, CRC na zapis, 0600, vrtenje, samo kode).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -29,7 +30,7 @@ test("zapis in branje: glava LIZK v1, 0600, vrstni red, polja ohranjena", async 
     assert.equal(await dodajIzkusnjo(zapis({ cas: 1 }), { dir }), true);
     assert.equal(await dodajIzkusnjo(zapis({ cas: 2, izid: "neuspeh", razlog: "napaka" }), { dir }), true);
     const p = path.join(dir, IZKUSNJE_DATOTEKA);
-    assert.equal((await stat(p)).mode & 0o777, 0o600);
+    assertNacin((await stat(p)).mode, 0o600);
     const glava = await readFile(p);
     assert.equal(glava.subarray(0, 16).toString("latin1"), "SQLite format 3\0");
     assert.equal(glava.readUInt32BE(68), IZKUSNJE_APP_ID, "application_id v glavi");

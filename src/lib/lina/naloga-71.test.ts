@@ -16,6 +16,8 @@ mkdirSync(path.join(DOM, ".config", "gcloud"), { recursive: true });
 mkdirSync(PODATKI, { recursive: true });
 // Zacasni HOME in podatki: pravi lastnikov ADC in prave nastavitve Line ostanejo nedotaknjeni.
 process.env.HOME = DOM;
+// naloga 88: os.homedir() na Windows bere USERPROFILE, ne HOME
+process.env.USERPROFILE = DOM;
 process.env.LINA_DATA = PODATKI;
 delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
 after(() => rmSync(KOREN, { recursive: true, force: true }));

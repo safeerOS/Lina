@@ -3,6 +3,7 @@
  * izbris, tuja naprava, vec kljucev istega ponudnika in izbira, ki je prejet zapis ne spremeni. Brez omrezja; kljuci so izmisljeni.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -76,7 +77,7 @@ test("naloga 35 (racunalnik): prehod - obstojeci kljuc ostane, telefon ga dobi v
   assert.ok(!JSON.stringify(odg).includes(K1), "kljuc ne sme biti v odgovoru v cistem besedilu");
   const datoteka = await readFile(path.join(dir, DATOTEKA_KLJUCEV), "utf8");
   assert.ok(!datoteka.includes(K1));
-  if (process.platform !== "win32") assert.equal(statSync(path.join(dir, DATOTEKA_KLJUCEV)).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assertNacin(statSync(path.join(dir, DATOTEKA_KLJUCEV)).mode, 0o600);
   assert.equal((await activeBrain(dir))?.key, K1, "mozgani za klice nespremenjeni");
 });
 

@@ -3,6 +3,7 @@
  * sidro proti okrnitvi, samo lastnik bere. Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -42,7 +43,7 @@ describe("revizija na disku: zapis", () => {
     const { dir } = await nova();
     const izid = await zapisiRevizijo(dir, { vrsta: "preizkus", opis: "prvi", podatki: { a: 1 } }, T(0));
     assert.equal(izid.ok, true);
-    assert.equal(statSync(datoteka(dir)).mode & 0o777, 0o600);
+    assertNacin(statSync(datoteka(dir)).mode, 0o600);
     const v = vrstice(dir);
     assert.equal(v.length, 1);
     const vnos = JSON.parse(v[0]) as Vnos;

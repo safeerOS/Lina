@@ -13,7 +13,7 @@ import { describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { potrdiOpozorilo } from "./opozorilo.server.ts";
 import { AGENTI } from "./claude-naloge.ts";
-import { korakRazporejevalnika, korakVodje, stanjeClaudeNalog, ukazClaudeNalog, type JavnaNaloga, type Odvisnosti } from "./claude-naloge.server.ts";
+import { korakRazporejevalnika, korakVodje, najdiNaPoti, stanjeClaudeNalog, ukazClaudeNalog, type JavnaNaloga, type Odvisnosti } from "./claude-naloge.server.ts";
 import { oceniPrekrivanje, vejaNaloge } from "./claude-naloge-vodja.ts";
 import { odstraniKopijo, poskusnaZdruzitev, privzetoIzvedi, spremenjeneDatoteke, type DepsVodje } from "./claude-naloge-vodja.server.ts";
 import { podpisSeznama } from "./claude-naloge.server.ts";
@@ -36,7 +36,7 @@ function git(cwd: string, ...args: string[]): string {
   }).trim();
 }
 
-const najdi = (x: string) => (PROGRAMI.includes(x) ? (PRAVI.has(x) ? execFileSync("which", [x], { encoding: "utf8" }).trim() : `/usr/bin/${x}`) : null);
+const najdi = (x: string) => (PROGRAMI.includes(x) ? (PRAVI.has(x) ? najdiNaPoti(x) : `/usr/bin/${x}`) : null);
 
 async function okolje(ime: string, o: { prosto?: number; brez?: string } = {}) {
   const osnova = path.join(KOREN, ime);

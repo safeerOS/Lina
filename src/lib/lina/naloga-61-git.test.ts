@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, cp, mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, open, realpath, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -47,7 +47,9 @@ async function okolje(vektor: Vektor, oblika: "worktree" | "izvor" = "worktree")
   if (oblika === "worktree") {
     gitdir = path.join(kopija, ".zlo");
     await cp(path.join(izvor, ".git"), gitdir, { recursive: true });
-    await writeFile(path.join(kopija, ".git"), "gitdir: .zlo\n");
+    // naloga 88: Git for Windows .git v worktreeju skrije; writeFile (ustvari znova) skrito datoteko zavrne z EPERM - prepis na mestu
+    const fh = await open(path.join(kopija, ".git"), "r+");
+    try { await fh.truncate(0); await fh.write("gitdir: .zlo\n", 0); } finally { await fh.close(); }
   }
   if (vektor === "fsmonitor") g(kopija, "config", "core.fsmonitor", skripta);
   if (vektor === "filter") {

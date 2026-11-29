@@ -1,6 +1,7 @@
 // Koncna tocka asistentke za telefon (asistent-streznik.server.ts). Pravi TLS, pripet odtis kot na telefonu (PinnedHttp), pravi
 // podpisi iz Kotlina (vektor) in skozi pravi kanal Claude Code. Vsako varovalo preverjeno z mutacijo (orodja/lina-kanal-mutacije.py).
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { generateKeyPairSync, randomBytes, sign, X509Certificate, type KeyObject } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
@@ -320,8 +321,8 @@ test("TLS: samopodpisano potrdilo EC P-256, odtis se ujema, kljuc 0600; napacen 
     assert.equal(s.odtis, odtisPotrdila(s.cert));
     assert.equal(s.odtis.length, 64);
     if (process.platform !== "win32") {
-      assert.equal(statSync(path.join(s.dir, "asistent-tls", "kljuc.pem")).mode & 0o777, 0o600);
-      assert.equal(statSync(path.join(s.dir, "asistent-tls")).mode & 0o777, 0o700);
+      assertNacin(statSync(path.join(s.dir, "asistent-tls", "kljuc.pem")).mode, 0o600);
+      assertNacin(statSync(path.join(s.dir, "asistent-tls")).mode, 0o700);
     }
     await assert.rejects(zahteva(s.vrata, s.cert, "0".repeat(64), "GET", `${POT}/dogodki?id=x`), /odtis se ne ujema/);
     // ponovni zagon obdrzi isto potrdilo (telefon ga ima pripetega)

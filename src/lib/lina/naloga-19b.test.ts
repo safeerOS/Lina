@@ -3,6 +3,7 @@
  * orodja/n19b-mutacije.py). Komentarji brez sumnikov; nevidni znaki samo prek String.fromCodePoint (nikoli dobesedno v izvorni kodi).
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdir, mkdtemp, readFile, realpath, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -388,6 +389,6 @@ describe("naloga 19b N14: nova datoteka ni berljiva drugim", () => {
     const pot = path.join(proj, "nova.txt");
     const r = await orodje(root, "zapisi_datoteko").izvedi({ pot, vsebina: "x" }, ctx());
     assert.ok("ok" in r && r.ok, JSON.stringify(r));
-    assert.equal((await stat(pot)).mode & 0o777, 0o600);
+    assertNacin((await stat(pot)).mode, 0o600);
   });
 });

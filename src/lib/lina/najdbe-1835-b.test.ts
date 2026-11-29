@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { jeWindows } from "./platforma.server.ts";
 import { describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { predlagajClaudeNalogo, ukazClaudeNalog, type Odvisnosti } from "./claude-naloge.server.ts";
@@ -233,7 +234,8 @@ describe("N7: uvoz narocil ne bere sistemskih ali skritih map", { concurrency: 1
     const skrita = path.join(KOREN, "n7-dom", ".ssh");
     mkdirSync(skrita, { recursive: true });
     writeFileSync(path.join(skrita, "izvoz.csv"), "Nalog;Stranka\nDN-1;Skrito\n");
-    for (const mapa of ["/etc", skrita]) {
+    // naloga 88: na Windows enakovredna sistemska mapa (C:\Windows); /etc je tam navadna mapa na disku C:
+    for (const mapa of [jeWindows() ? path.join(process.env.SystemRoot ?? "C:\\Windows") : "/etc", skrita]) {
       await assert.rejects(uvoziNarocilaLastnik(token, { mapa, potrjeno: true }, podatki), /mapa/, mapa);
       await assert.rejects(uvoziNarocila(mapa, podatki), /mapa/, mapa);
     }

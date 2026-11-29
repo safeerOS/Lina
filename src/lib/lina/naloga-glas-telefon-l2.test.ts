@@ -2,6 +2,7 @@
 // Vsak varnostni preizkus je preverjen BREZ popravka (orodja/lina-glas-telefon-mutacije2.py umakne popravek v kopiji): brez njega pade, z njim uspe.
 // Pravi TLS in pravi WebSocket (odjemalec kot telefon), samo 127.0.0.x, nakljucna vrata.
 import assert from "node:assert/strict";
+import { assertBrezDostopaDrugim, assertNacin } from "./preizkus-nacin.ts";
 import { chmodSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
@@ -244,7 +245,7 @@ test("N-4 star zapis zetona v cistem besedilu (0644): ce sifriranje ne uspe, ne 
     nastaviPrikljucekTelefona(priklop);
     await uskladiGlasTelefona(dir);
     const st = statSync(datoteka);
-    assert.equal(st.mode & 0o077, 0, `pravice ${(st.mode & 0o777).toString(8)}: cisto besedilo ne sme biti berljivo drugim`);
+    assertBrezDostopaDrugim(st.mode, `pravice ${(st.mode & 0o777).toString(8)}: cisto besedilo ne sme biti berljivo drugim`);
     const cert = readFileSync(path.join(dir, "glas-telefon-tls", "potrdilo.pem"), "utf8");
     const od = await odpri({ vrata, cert, odtis: odtisPotrdila(cert) }).catch(() => null);
     assert.notEqual(od?.odziv?.status, 101, "zeton, ki ga ni mogoce sifrirati, ne velja (fail-closed)");

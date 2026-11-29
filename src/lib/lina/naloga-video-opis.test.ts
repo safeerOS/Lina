@@ -1,5 +1,6 @@
 /** Preizkusi prevoda opisa (mediji-opis.server.ts) in generatorja videa (video-generator.server.ts): brez omrezja. Podatki izmisljeni. */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, readFile, readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -121,7 +122,7 @@ describe("video", () => {
     assert.ok(klici.slice(1).every((k) => k.url.endsWith(":fetchPredictOperation") && (k.telo as { operationName: string }).operationName === OP));
     assert.ok(klici.every((k) => k.glave.authorization === "Bearer ya29.z" && !k.url.includes("ya29")));
     const pot = path.join(dir, "slike", z.datoteka);
-    assert.equal((await stat(pot)).mode & 0o777, 0o600);
+    assertNacin((await stat(pot)).mode, 0o600);
     assert.deepEqual(await readFile(pot), MP4);
     const k = await knjiznicaSlik(token, dir);
     assert.equal(k.slike[0].id, z.id);

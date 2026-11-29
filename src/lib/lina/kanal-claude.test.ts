@@ -2,6 +2,7 @@
 // Pravi podproces kanala (scripts/kanal-claude.mts), prava Unix vticnica, lazni Claude Code na stdio, izmisljene naprave s
 // pravimi kljuci EC P-256. Vsako varovalo je preverjeno z umikom v kopiji (orodja/lina-kanal-mutacije.py).
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createPrivateKey, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -390,8 +391,8 @@ test("4.3 / N8 vticnica 0600 v mapi 0700; mapa kanala ali koren kot simbolna pov
   { skip: process.platform === "win32" }, async () => {
   const k = await zazeniKanal();
   try {
-    assert.equal(statSync(k.pot).mode & 0o777, 0o600);
-    assert.equal(statSync(path.dirname(k.pot)).mode & 0o777, 0o700);
+    assertNacin(statSync(k.pot).mode, 0o600);
+    assertNacin(statSync(path.dirname(k.pot)).mode, 0o700);
     assert.equal(statSync(k.pot).isSocket(), true);
   } finally {
     await k.pospravi();
@@ -435,7 +436,7 @@ test("4.3 / N8 vticnica 0600 v mapi 0700; mapa kanala ali koren kot simbolna pov
     // pripraviKanal nove mape jo ustvari 0700 (ne 0755)
     const nova = path.join(await mapa("lk-nova-"), "lina");
     await pripraviKanal([ANA], nova);
-    assert.equal(statSync(nova).mode & 0o777, 0o700);
+    assertNacin(statSync(nova).mode, 0o700);
   } finally {
     for (const d of zacasne) await rm(d, { recursive: true, force: true });
   }

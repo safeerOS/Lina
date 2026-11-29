@@ -4,6 +4,8 @@
  * lazni izvajalec Docker (brez pravega Dockerja v peskovniku).
  */
 import assert from "node:assert/strict";
+import { zapriSpominBazo } from "./spomin-baza.server.ts";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -273,7 +275,7 @@ describe("n8n: priprava lastnika, shranjevanje ključa in prvi vklop", () => {
       assert.ok(!vsebina.includes(kljuc), "API ključ ne sme biti v čistem besedilu na disku");
       assert.ok(!vsebina.includes(lastnik.password), "geslo ne sme biti v čistem besedilu na disku");
       if (process.platform !== "win32") {
-        assert.equal(statSync(datoteka).mode & 0o777, 0o600, "n8n-racun.json mora imeti pravice 0600");
+        assertNacin(statSync(datoteka).mode, 0o600, "n8n-racun.json mora imeti pravice 0600");
       }
 
       // Drugi klic je idempotenten: ne kliče znova /rest/owner/setup niti /rest/api-keys
@@ -436,6 +438,7 @@ describe("n8n: pogovor z Lino (neposredno in prek oznak modela)", () => {
     } finally {
       nastaviPrivzeteOdvisnostiN8n(prej);
       await mock.zapri();
+      zapriSpominBazo(dir); // naloga 88: na Windows odprte baze ni mogoce izbrisati (EBUSY)
       await rm(dir, { recursive: true, force: true });
     }
   });

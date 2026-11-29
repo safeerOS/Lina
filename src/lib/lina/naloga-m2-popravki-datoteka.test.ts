@@ -3,6 +3,7 @@
  * F8 (spomin.json kot simbolna povezava, mapa ali prevelika datoteka). Vsi vzorci so izmisljeni; preizkusna mapa je mkdtemp in se pobrise.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -53,7 +54,7 @@ describe("M2 popravki F7: kopija pokvarjene datoteke", () => {
     await tiho(() => nastaviSpomin(true, token, dir));
     const k = await kopije(dir);
     assert.equal(k.length, 1);
-    assert.equal((await stat(path.join(dir, k[0]))).mode & 0o777, 0o600);
+    assertNacin((await stat(path.join(dir, k[0]))).mode, 0o600);
   });
   it("ponavljajoce pokvarjanje ne kopici kopij (najvec 3)", async () => {
     const { dir, token } = await okolje();

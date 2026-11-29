@@ -3,6 +3,7 @@
  * vprasanja-agentov. Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { fileURLToPath } from "node:url";
 import { mkdtemp, readFile, readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -84,10 +85,10 @@ describe("orkestrator: vecstopenjska naloga", () => {
     assert.equal(new Set(klici.map((k) => k.id)).size, klici.length, "id klicev so enolicni v nalogi");
     // stanje na disku 0600, dnevnik brez vsebine izidov
     const dat = path.join(root, "orkestrator", `${n.id}.json`);
-    assert.equal((await stat(dat)).mode & 0o777, 0o600);
+    assertNacin((await stat(dat)).mode, 0o600);
     const dnevnik = await readFile(path.join(root, "orkestrator", `${n.id}.dnevnik.jsonl`), "utf8");
     assert.equal(dnevnik.includes("vsebina a"), false);
-    assert.equal((await stat(path.join(root, "orkestrator", `${n.id}.dnevnik.jsonl`))).mode & 0o777, 0o600);
+    assertNacin((await stat(path.join(root, "orkestrator", `${n.id}.dnevnik.jsonl`))).mode, 0o600);
   });
 });
 

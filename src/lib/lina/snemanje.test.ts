@@ -2,6 +2,7 @@
  * Snemanje klicev (lastnik 22. 11. 2026: »Se strinjam«, mapa za vsak klic, roki hrambe). Brez omrezja: lazen Twilio in prenos.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtemp, mkdir, readFile, stat, utimes, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -157,7 +158,7 @@ test("z narocilom: posnetek.wav 0600 v mapi klica, nato izbris pri Twiliu", asyn
   await zacniSnemanje(dir, CA, podjetje, odv);
   assert.equal(await koncajSnemanje(dir, klic(true), mapa, odv), "shranjen");
   const info = await stat(path.join(mapa, "posnetek.wav"));
-  assert.equal(info.mode & 0o777, 0o600);
+  assertNacin(info.mode, 0o600);
   assert.equal((await readFile(path.join(mapa, "posnetek.wav"))).length, 1000);
   const del = klici.findIndex((k) => k.method === "DELETE");
   assert.ok(del > klici.findIndex((k) => k.method === "MEDIJ"), "izbris pri Twiliu sele po prenosu");

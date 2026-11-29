@@ -3,6 +3,7 @@
  * Pravi gpg v zacasni zbirki, lazni gh in lazni sudo (nikoli pravi), oddaljeni repozitorij = lokalni bare. Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -154,10 +155,10 @@ describe("naloga 45: kljuci lastnika", { concurrency: 1 }, () => {
     assert.equal(k.mapa, e.mapaKljucev);
     for (const ime of [IME_ZASEBNEGA_B, IME_ZASEBNEGA_A]) {
       const st = await stat(path.join(e.mapaKljucev, ime));
-      assert.equal(st.mode & 0o777, 0o600, ime);
+      assertNacin(st.mode, 0o600, ime);
       assert.match(await readFile(path.join(e.mapaKljucev, ime), "utf8"), /BEGIN PGP PRIVATE KEY BLOCK/);
     }
-    assert.equal((await stat(e.mapaKljucev)).mode & 0o777, 0o700);
+    assertNacin((await stat(e.mapaKljucev)).mode, 0o700);
     const telo = [...(await teloKljuca(k.lastnik.pot)), ...(await teloKljuca(k.ci.pot))];
     assert.ok(telo.length >= 4);
     const podatki = await vseDatoteke(e.root);
@@ -193,7 +194,7 @@ describe("naloga 45: kljuci lastnika", { concurrency: 1 }, () => {
     await mkdir(odprta, { mode: 0o755 });
     await chmod(odprta, 0o755);
     await assert.rejects(pripraviKljuce(e.root, { mapa: odprta }, e.odv), /dostopna drugim/);
-    assert.equal((await stat(odprta)).mode & 0o777, 0o755);
+    assertNacin((await stat(odprta)).mode, 0o755);
     await mkdir(e.mapaKljucev, { recursive: true, mode: 0o700 });
     await writeFile(path.join(e.mapaKljucev, IME_ZASEBNEGA_B), "lastnikova datoteka");
     await assert.rejects(pripraviKljuce(e.root, {}, e.odv), /ne prepisem|drugo mapo/);

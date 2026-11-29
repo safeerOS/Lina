@@ -5,6 +5,8 @@
  * se primerja se z dejansko skripto na tem racunalniku.
  */
 import assert from "node:assert/strict";
+import { samoLinux } from "./preizkus-platforma.ts";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -182,20 +184,20 @@ describe("naloga 59: nadzor in izid", () => {
     return { root, izid, vrstice };
   }
 
-  it("konec: izhodna koda in zadnja vrstica, dnevnik 0600 v mapi podatkov, izid zapisan", async () => {
+  it("konec: izhodna koda in zadnja vrstica, dnevnik 0600 v mapi podatkov, izid zapisan", { skip: samoLinux("Grok v ozadju tece v peskovniku bwrap (programPeskovnika: samo Linux)") }, async () => {
     const { root, izid, vrstice } = await tek("konec", "console.log('vsota ok'); console.error('zadnja vrstica'); process.exit(3)");
     assert.equal(izid.koda, 3);
     assert.equal(izid.razlog, "napaka");
     assert.equal(izid.zadnja, "zadnja vrstica");
     const p = potiTeka(root, ID);
     assert.match(readFileSync(p.dnevnik, "utf8"), /vsota ok/);
-    assert.equal(statSync(p.dnevnik).mode & 0o777, 0o600);
+    assertNacin(statSync(p.dnevnik).mode, 0o600);
     assert.equal(JSON.parse(readFileSync(p.izid, "utf8")).koda, 3);
     assert.ok(vrstice.some((v) => v.startsWith("Konec: napaka, koda 3")), vrstice.join("\n"));
     assert.equal(stanjeVprasanjZaRoot(root).teki.find((t) => t.naloga === ID)?.stanje, "napaka");
   });
 
-  it("obstanek: brez izpisa -> ena vrstica »Obstanek«, tek se nadaljuje do konca", async () => {
+  it("obstanek: brez izpisa -> ena vrstica »Obstanek«, tek se nadaljuje do konca", { skip: samoLinux("Grok v ozadju tece v peskovniku bwrap (programPeskovnika: samo Linux)") }, async () => {
     const { izid, vrstice } = await tek("obstanek", "setTimeout(() => console.log('spet tu'), 400)", { obstanekMs: 100 });
     assert.equal(vrstice.filter((v) => v.startsWith("Obstanek")).length, 1, vrstice.join("\n"));
     assert.equal(izid.obstanek, true);
@@ -203,14 +205,14 @@ describe("naloga 59: nadzor in izid", () => {
     assert.equal(izid.zadnja, "spet tu");
   });
 
-  it("najdaljsi cas: Lina ustavi celo skupino, izid »cas«", async () => {
+  it("najdaljsi cas: Lina ustavi celo skupino, izid »cas«", { skip: samoLinux("Grok v ozadju tece v peskovniku bwrap (programPeskovnika: samo Linux)") }, async () => {
     const { izid, vrstice } = await tek("cas", "setInterval(() => console.log('se delam'), 30)", { najvecMs: 200 });
     assert.equal(izid.razlog, "cas");
     assert.equal(izid.uspeh, false);
     assert.ok(vrstice.some((v) => v.startsWith("Najdaljsi cas")));
   });
 
-  it("dnevnik se ne prepise: drugi zagon z istim id naloge je zavrnjen", async () => {
+  it("dnevnik se ne prepise: drugi zagon z istim id naloge je zavrnjen", { skip: samoLinux("Grok v ozadju tece v peskovniku bwrap (programPeskovnika: samo Linux)") }, async () => {
     const root = path.join(KOREN, "konec");
     await assert.rejects(zazeniGrokVOzadju(root, ID, [process.execPath, "-e", ""], KOREN, {}, { dom: "/nikjer" }));
     // naloga 72 (slepi pregled #3): brez mape posrednika (naloga 70, mkdir brez recursive) mora zavrnitev priti od dnevnika (wx), ne od mape
@@ -219,7 +221,7 @@ describe("naloga 59: nadzor in izid", () => {
   });
 });
 
-describe("naloga 59: najdbe slepega pregleda", () => {
+describe("naloga 59: najdbe slepega pregleda", { skip: samoLinux("Grok v ozadju tece v peskovniku bwrap (programPeskovnika: samo Linux)") }, () => {
   it("P1: seje Groka drugih map so v peskovniku skrite (tmpfs sessions), zapisljiva samo seja kopije", async () => {
     const e = await okolje("p1");
     const s = await e.ukaz({ ukaz: "dodeli", agent: "grok-ozadje", mapa: e.projekt, besedilo: "Dodaj funkcijo vsota.", pogoj: "zdaj" });
@@ -232,7 +234,7 @@ describe("naloga 59: najdbe slepega pregleda", () => {
     assert.ok(pred.indexOf(`--bind ${mapaSejeGroka(e.dom, z.kopija!)}`) > i, "seja kopije mora biti vezana ZA prekrivko");
   });
 
-  it("P2: preklic tekoce naloge v ozadju ustavi celo skupino procesov", async (t) => {
+  it("P2: preklic tekoce naloge v ozadju ustavi celo skupino procesov", { skip: samoLinux("Grok v ozadju tece v peskovniku bwrap (programPeskovnika: samo Linux)") }, async (t) => {
     const e = await okolje("p2");
     let pid = 0;
     e.o.zazeniOzadje = async (root, naloga, _u, cwd, okolje) => {
@@ -256,7 +258,7 @@ describe("naloga 59: najdbe slepega pregleda", () => {
     assert.equal(zivi, false, "proces se zivi");
   });
 
-  it("P5 (svetovalec): preklicana naloga v ozadju ne potisne naslednjih nalog projekta v kopijo (faza vodje koncna)", async (t) => {
+  it("P5 (svetovalec): preklicana naloga v ozadju ne potisne naslednjih nalog projekta v kopijo (faza vodje koncna)", { skip: samoLinux("Grok v ozadju tece v peskovniku bwrap (programPeskovnika: samo Linux)") }, async (t) => {
     const e = await okolje("p5");
     let pid = 0;
     e.o.zazeniOzadje = async (root, naloga, _u, cwd, okolje) =>
@@ -273,7 +275,7 @@ describe("naloga 59: najdbe slepega pregleda", () => {
     assert.equal(pi.kopija, null, "pi mora delati v izvirniku");
   });
 
-  it("P6 (svetovalec): Grok, ki konca brez porocila, ne zaseda mesta: stanje napaka, razlog ozadje-konec", async () => {
+  it("P6 (svetovalec): Grok, ki konca brez porocila, ne zaseda mesta: stanje napaka, razlog ozadje-konec", { skip: samoLinux("Grok v ozadju tece v peskovniku bwrap (programPeskovnika: samo Linux)") }, async () => {
     const e = await okolje("p6");
     let konec!: () => void;
     const koncano = new Promise<void>((r) => (konec = r));
@@ -293,7 +295,7 @@ describe("naloga 59: najdbe slepega pregleda", () => {
     assert.equal(z.vodja?.razlog, "korak");
   });
 
-  it("P3: obdelava vrstic ima mejo (poplava izpisa ne obremeni Line), konec se se zazna", async () => {
+  it("P3: obdelava vrstic ima mejo (poplava izpisa ne obremeni Line), konec se se zazna", { skip: samoLinux("Grok v ozadju tece v peskovniku bwrap (programPeskovnika: samo Linux)") }, async () => {
     const root = path.join(KOREN, "p3");
     mkdirSync(root, { recursive: true });
     let izid!: IzidGroka;
@@ -306,7 +308,7 @@ describe("naloga 59: najdbe slepega pregleda", () => {
     assert.equal(izid.zadnja, "zadnja");
   });
 
-  it("P4: nevidni znaki oznak (U+E0000-E007F) in locila vrstic se odstranijo", () => {
+  it("P4: nevidni znaki oznak (U+E0000-E007F) in locila vrstic se odstranijo", { skip: samoLinux("Grok v ozadju tece v peskovniku bwrap (programPeskovnika: samo Linux)") }, () => {
     assert.equal(ocistiIzpis("a\u{E0041}\u{E0042}b\u2028c").besedilo, "abc");
     // drugi slepi pregled: izbirniki razlicic, nevidni operatorji, mehki vezaj, polnila
     assert.equal(ocistiIzpis("a\uFE0Fb\u2060c\u00ADd\u3164e\u{E0100}f").besedilo, "abcdef");

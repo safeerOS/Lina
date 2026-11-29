@@ -5,6 +5,7 @@
  * Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
@@ -225,7 +226,7 @@ describe("naloga G2 glas: pretvorba, kljuc, predpomnilnik", { concurrency: 1 }, 
     assert.deepEqual(await readFile(path.join(dir, ".sol-zvoka")), sol);
     assert.notDeepEqual(await solZvoka(druga), sol);
     if (process.platform !== "win32") {
-      assert.equal((await stat(path.join(dir, ".sol-zvoka"))).mode & 0o777, 0o600);
+      assertNacin((await stat(path.join(dir, ".sol-zvoka"))).mode, 0o600);
     }
   });
 

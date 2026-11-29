@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -52,7 +53,7 @@ test("datoteka baze nastane z 0600", async () => {
   try {
     await naucilSeJe("zeromq", [{ naslov: "A", besedilo: "b" }], { dir });
     const st = await stat(path.join(dir, SAMOUCENJE_DATOTEKA));
-    assert.equal(st.mode & 0o777, 0o600);
+    assertNacin(st.mode, 0o600);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

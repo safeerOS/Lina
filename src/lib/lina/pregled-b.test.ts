@@ -3,6 +3,7 @@
 // lociti od namena) in B9 (brez odlocitve vodje) sta v rdecem dnevniku teki/01, sem nista prenesena (POROCILO.md).
 // Novi izvozi se uvazajo dinamicno v preizkusu, da preizkus brez popravka pade na trditvi, ne na uvozu cele datoteke.
 import assert from "node:assert/strict";
+import { samoLinux } from "./preizkus-platforma.ts";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -173,7 +174,7 @@ describe("B3: namizje poslje samo spremenjena polja; preklop s telefona in javni
   });
 });
 
-describe("B4: razlogDovoljeneMape zavrne vse pod sistemskimi mapami", () => {
+describe("B4: razlogDovoljeneMape zavrne vse pod sistemskimi mapami", { skip: samoLinux("POSIX sistemske poti; enakovredna preverba za Windows je v naloga-88-windows.test.ts (razlogMape)") }, () => {
   const dom = "/home/ana";
   const podatki = "/home/ana/.local/share/lina";
   for (const m of ["/usr/bin", "/usr/share", "/var/lib", "/usr/lib", "/usr/local/src/x", "/opt/x", "/srv/www", "/snap/bin", "/lib64/x", "/libx32/x", "/bin/x", "/sbin/x", "/etc/x/y", "/boot/efi"]) {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { chmod, mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -116,7 +117,7 @@ describe("NALOGA-58 tocka 3: branje zapisa nikoli ne zrusi vmesnika", () => {
     await writeFile(path.join(dir, DATOTEKA_SPOMINA), JSON.stringify({ v: 1, zapomni: false, osnutek: "geslo123 ostanek" }), { mode: 0o600 });
     await shraniSpominVmesnika({ zapomni: false }, token, dir);
     assert.deepEqual(JSON.parse(await readFile(path.join(dir, DATOTEKA_SPOMINA), "utf8")), prazenSpomin(false));
-    assert.equal((await stat(path.join(dir, DATOTEKA_SPOMINA))).mode & 0o777, 0o600);
+    assertNacin((await stat(path.join(dir, DATOTEKA_SPOMINA))).mode, 0o600);
   });
 });
 

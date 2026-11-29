@@ -5,6 +5,7 @@
  * Imena in stevilke so izmisljeni (Ana Primer, +38640000000). Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
@@ -796,7 +797,7 @@ describe("naloga G3 N1-N7: meje in pot zvoka", { concurrency: 1 }, () => {
     assert.equal(naDisku.length, 32);
     for (const sol of soli) assert.deepEqual(sol, naDisku);
     assert.deepEqual((await readdir(dir)).filter((ime) => ime.includes(".sol-zvoka")), [".sol-zvoka"]);
-    if (process.platform !== "win32") assert.equal((await stat(path.join(dir, ".sol-zvoka"))).mode & 0o777, 0o600);
+    if (process.platform !== "win32") assertNacin((await stat(path.join(dir, ".sol-zvoka"))).mode, 0o600);
     // Veljavna sol drugega procesa ostane, tudi ce jo beremo znova.
     assert.deepEqual(await preberiAliUstvariSol(dir), naDisku);
     // Okrnjen ostanek (stara izdaja): zamenja se s celo soljo, naslednji klici dobijo isto.

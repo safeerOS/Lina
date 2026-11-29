@@ -3,6 +3,7 @@
  * Vsi podatki so sinteticni; brez omrezja, brez auth.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -46,7 +47,7 @@ describe("shramba stroke.json", () => {
     assert.equal((await preberiStanjeStrok(d)).vklopljen, true);
     await nastaviPrilagodljiviKontekst(false, d);
     assert.equal((await preberiStanjeStrok(d)).vklopljen, false);
-    assert.equal((await stat(path.join(d, STROKE_DATOTEKA))).mode & 0o777, 0o600);
+    assertNacin((await stat(path.join(d, STROKE_DATOTEKA))).mode, 0o600);
   });
   it("izbira stroke: samo znani kljuci; odstranitev deluje", async () => {
     const d = await novaMapa();

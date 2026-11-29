@@ -12,7 +12,7 @@ import { describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { potrdiOpozorilo } from "./opozorilo.server.ts";
 import { AGENTI, zgostitevNaloge } from "./claude-naloge.ts";
-import { korakRazporejevalnika, korakVodje, stanjeClaudeNalog, ukazClaudeNalog, type JavnaNaloga, type Odvisnosti } from "./claude-naloge.server.ts";
+import { korakRazporejevalnika, korakVodje, najdiNaPoti, stanjeClaudeNalog, ukazClaudeNalog, type JavnaNaloga, type Odvisnosti } from "./claude-naloge.server.ts";
 import {
   NAJVEC_KROGOV,
   besediloPopravka,
@@ -76,7 +76,7 @@ async function okolje(ime: string, o: { git?: boolean; preizkusi?: "uspe" | "pad
     dom,
     platforma: "linux",
     zagonLine: ZAGON,
-    najdi: (x) => (PROGRAMI.includes(x) ? (PRAVI.has(x) ? execFileSync("which", [x], { encoding: "utf8" }).trim() : `/usr/bin/${x}`) : null),
+    najdi: (x) => (PROGRAMI.includes(x) ? (PRAVI.has(x) ? najdiNaPoti(x) : `/usr/bin/${x}`) : null),
     preveriZagon: async (_p, args) => ({ koda: 0, izpis: args[0] === "models" ? "logged in" : "1.0.0", potekel: false }),
     // terminal se takoj zapre (znan PID, ki ne zivi): naloga je koncana, ko je porocilo (A2: neznan PID bi zasedal do roka)
     zazeni: async (program, args, cwd) => {

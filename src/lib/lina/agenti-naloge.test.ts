@@ -5,6 +5,7 @@
  * ocena trajanja in lasten opomnik, dogodek »naloga koncana«, oznaka [[agent-naloga: ...]], locitev od poti klica.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { fileURLToPath } from "node:url";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -283,7 +284,7 @@ describe("vrsta vnaprej dodeljenih nalog", { concurrency: 1 }, () => {
     assert.equal(e.klici[0]!.cwd, e.projekt);
     assert.ok(!e.klici[0]!.args.some((a) => /dangerously|yolo|--auto|always-approve/.test(a)));
     // naloga 88: POSIX nacin samo zunaj Windows; tam mapo varuje podedovan ACL profila (icacls na testnem PC: SYSTEM, Administrators, uporabnik)
-    if (imaPosixDovoljenja()) assert.equal(statSync(path.join(e.podatki, DATOTEKA_STANJA)).mode & 0o777, 0o600);
+    if (imaPosixDovoljenja()) assertNacin(statSync(path.join(e.podatki, DATOTEKA_STANJA)).mode, 0o600);
     else t.diagnostic("PRESKOCENO na Windows: nacin 0600 nima pomena (imaPosixDovoljenja=false), varuje ACL profila");
     assert.equal(z.ocena?.groba, true);
     assert.equal(Date.parse(z.ocena!.konec) - T0.getTime(), PRIVZETO_TRAJANJE_MS);

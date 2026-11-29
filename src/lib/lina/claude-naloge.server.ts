@@ -119,10 +119,11 @@ import {
   type IzidTocke,
   type PovzetekTock,
 } from "./tocke-naloge.ts";
-import { jeWindows, platformaZdaj, programPeskovnika, ukazTerminala, type Platforma } from "./platforma.server.ts";
+import { jeWindows, koncnicaIzvedljive, platformaZdaj, programPeskovnika, ukazTerminala, type Platforma } from "./platforma.server.ts";
 import { jeNovProjekt, sestaviPregledProjekta } from "./pregled-projekta.server.ts";
 import { kazaloZaProjekt, zapisiOpazanjeNaloge } from "./spomin-nalog.server.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
+import { jeSistemskaMapa } from "./zapiski-mapa.server.ts";
 import { casZagonaProcesa } from "./tunel.server.ts";
 
 export type { DogodekNalogaKoncana } from "./claude-naloge.ts";
@@ -364,15 +365,27 @@ export type MapaAgenta = {
   odstranljiva: boolean;
 };
 
-/** Program na PATH (izvedljiva datoteka) ali null. */
-export function najdiNaPoti(ime: string, okolje: NodeJS.ProcessEnv = process.env): string | null {
+/**
+ * Naloga 88 (pravi Windows): razlogDovoljeneMape pozna samo POSIX sistemske mape - na Windows bi C:\Windows, C:\Program Files in
+ * C:\ProgramData prestale kot dovoljena mapa za agente. Tam dodatno velja jeSistemskaMapa (zapiski-mapa.server.ts); drugod nespremenjeno.
+ */
+export function razlogMape(p: string, dom: string, podatki: string, platforma: Platforma = platformaZdaj()): RazlogNaloge | null {
+  return razlogDovoljeneMape(p, dom, podatki) ?? (jeWindows(platforma) && jeSistemskaMapa(p, platforma) ? "mapa" : null);
+}
+
+/**
+ * Program na PATH (izvedljiva datoteka) ali null. Naloga 88 (pravi Windows): tam je program `<ime>.exe` (koncnicaIzvedljive), PATH loci
+ * podpicje in okolje ima pogosto samo kljuc »Path«; golo ime (npr. lupinska skripta, ki jo pusti npm) Windows ne zazene.
+ */
+export function najdiNaPoti(ime: string, okolje: NodeJS.ProcessEnv = process.env, platforma: Platforma = platformaZdaj()): string | null {
+  const windows = jeWindows(platforma);
   const dom = okolje.HOME ?? homedir();
-  const poti = dopolniPath(okolje.PATH, dom).split(path.delimiter);
+  const poti = dopolniPath(okolje.PATH ?? (windows ? okolje.Path : undefined), dom, windows).split(windows ? ";" : ":");
   const imena = ime === "agy" ? ["agy", "antigravity"] : ime === "antigravity" ? ["antigravity", "agy"] : [ime];
   for (const poskus of imena) {
     for (const mapa of poti) {
-      if (!mapa || !path.isAbsolute(mapa)) continue;
-      const pot = path.join(mapa, poskus);
+      if (!mapa || !(windows ? path.win32.isAbsolute(mapa) : path.isAbsolute(mapa))) continue;
+      const pot = path.join(mapa, poskus + koncnicaIzvedljive(platforma));
       try {
         accessSync(pot, constants.X_OK);
         return pot;
@@ -559,7 +572,7 @@ async function resnicnaMapa(mapa: string, root: string, s: Stanje, o: Odvisnosti
   const dovoljene: string[] = [];
   for (const d of m.dovoljene) {
     const k = await kanonicna(d);
-    if (k && !razlogDovoljeneMape(k, dom, podatki)) dovoljene.push(k);
+    if (k && !razlogMape(k, dom, podatki)) dovoljene.push(k);
   }
   return pricakuj(preveriMapo(prava, { dom, dovoljene, podatki }));
 }
@@ -590,7 +603,7 @@ export async function mejeOrodijOrkestratorja(dir?: string, o: Odvisnosti = {}):
     const scratch = path.join(dom, ".gemini", "antigravity", "scratch");
     const relS = k ? path.relative(scratch, k) : "..";
     const vScratch = relS === "" || (!relS.startsWith("..") && !path.isAbsolute(relS) && !relS.split(/[\\/]+/).some((x) => x.startsWith(".")));
-    if (k && !razlogDovoljeneMape(k, dom, podatki) && (!k.split(/[\\/]+/).some((x) => x.startsWith(".")) || vScratch)) dovoljene.push(k);
+    if (k && !razlogMape(k, dom, podatki) && (!k.split(/[\\/]+/).some((x) => x.startsWith(".")) || vScratch)) dovoljene.push(k);
   }
   const prepovedane = [...(s.prepovedane ?? [])];
   for (const p of s.prepovedane ?? []) {
@@ -2232,7 +2245,7 @@ export async function ukazClaudeNalog(token: string | null, ukaz: unknown, dir?:
         // prava pot; povezava na koren ali /etc je zavrnjena; CodeRabbit in N3).
         const k = await kanonicna(p);
         if (!k) throw new ClaudeNalogaNapaka("mapa-ni");
-        const razlog = razlogDovoljeneMape(p, dom, root) ?? razlogDovoljeneMape(k, kDom, kRoot);
+        const razlog = razlogMape(p, dom, root) ?? razlogMape(k, kDom, kRoot);
         if (razlog) throw new ClaudeNalogaNapaka(razlog);
         mape.push(k);
       }

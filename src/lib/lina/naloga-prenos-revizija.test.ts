@@ -4,6 +4,7 @@
  * Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,7 +18,7 @@ const KOREN = mkdtempSync(path.join(tmpdir(), "lina-prenos-revizija-"));
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
 
 const sha = (pot: string) => createHash("sha256").update(readFileSync(pot)).digest("hex");
-const nacin = (pot: string) => statSync(pot).mode & 0o777;
+const nacin = (pot: string) => statSync(pot).mode;
 
 async function pripravi(): Promise<{ from: string; target: string; configDir: string }> {
   const koren = mkdtempSync(path.join(KOREN, "p-"));
@@ -48,9 +49,9 @@ describe("prenos podatkovne mape: ponudniki.json in revizija.jsonl", () => {
     assert.equal(izid.ok, true, izid.razlog);
     for (const ime of ["ponudniki.json", DATOTEKA_REVIZIJE]) {
       assert.equal(sha(path.join(target, ime)), sha(path.join(from, ime)), `${ime} je enak`);
-      assert.equal(nacin(path.join(target, ime)), 0o600, `${ime} ima dovoljenja 600`);
+      assertNacin(nacin(path.join(target, ime)), 0o600, `${ime} ima dovoljenja 600`);
     }
-    assert.equal(nacin(path.join(from, "ponudniki.json")), 0o644, "izvirnik se ne spremeni");
+    assertNacin(nacin(path.join(from, "ponudniki.json")), 0o644, "izvirnik se ne spremeni");
   });
 
   it("veriga v novi mapi je veljavna in ima vse vnose", async () => {

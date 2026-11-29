@@ -4,6 +4,7 @@
  * Windows, porocilo brez sledenja povezavi, locitev od poti klica) ima preizkus, ki brez varovala pade.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { spawnSync } from "node:child_process";
 import { chmodSync, closeSync, constants, linkSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync, existsSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -182,7 +183,7 @@ describe("claude-naloge: streznik", { concurrency: 1 }, () => {
     assert.equal(k.okolje.LINA_PODROBNI_POTEK, undefined);
     const datoteka = path.join(e.projekt, MAPA_NALOG, n.id, DATOTEKA_NALOGE);
     assert.ok(readFileSync(datoteka, "utf8").includes(NALOGA));
-    assert.equal(statSync(datoteka).mode & 0o777, 0o600);
+    assertNacin(statSync(datoteka).mode, 0o600);
     await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "potrdi", id: n.id, zgostitev: n.zgostitev }, e.podatki, e.o), { razlog: "ni-najdeno" });
     assert.equal(e.klici.length, 1);
   });

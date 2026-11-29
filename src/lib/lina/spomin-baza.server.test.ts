@@ -3,6 +3,7 @@
  * Vsi podatki v preizkusih so SINTETICNI.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -285,9 +286,9 @@ describe("spomin-baza: pravice 0600, simbolne povezave in pokvarjena datoteka", 
     const wal = `${glavna}-wal`;
     const shm = `${glavna}-shm`;
 
-    assert.equal((await lstat(glavna)).mode & 0o777, 0o600);
-    assert.equal((await lstat(wal)).mode & 0o777, 0o600);
-    assert.equal((await lstat(shm)).mode & 0o777, 0o600);
+    assertNacin((await lstat(glavna)).mode, 0o600);
+    assertNacin((await lstat(wal)).mode, 0o600);
+    assertNacin((await lstat(shm)).mode, 0o600);
 
     // Namerno razrahljamo pravice in preverimo, da naslednji zapis vse tri povrne na 0600
     await chmod(glavna, 0o644);
@@ -300,9 +301,9 @@ describe("spomin-baza: pravice 0600, simbolne povezave in pokvarjena datoteka", 
     );
     assert.equal(r2.zapisano, true);
 
-    assert.equal((await lstat(glavna)).mode & 0o777, 0o600);
-    assert.equal((await lstat(wal)).mode & 0o777, 0o600);
-    assert.equal((await lstat(shm)).mode & 0o777, 0o600);
+    assertNacin((await lstat(glavna)).mode, 0o600);
+    assertNacin((await lstat(wal)).mode, 0o600);
+    assertNacin((await lstat(shm)).mode, 0o600);
   });
 
   it("simbolna povezava na spomin.sqlite, -wal ali -shm ni sledena in tarca ostane nedotaknjena", async (t) => {
@@ -326,7 +327,7 @@ describe("spomin-baza: pravice 0600, simbolne povezave in pokvarjena datoteka", 
     );
     await assert.rejects(() => isci("Poskus", 5, { dir }), SpominBazaNeveljavna);
     assert.equal(await readFile(tarca, "utf8"), "NEDOTAKNJENA-VSEBINA");
-    assert.equal((await lstat(tarca)).mode & 0o777, 0o644);
+    assertNacin((await lstat(tarca)).mode, 0o644);
     await unlink(glavna);
 
     // 2. Ustvarimo pravo bazo, nato podtaknemo simbolno povezavo na -wal in -shm
@@ -347,7 +348,7 @@ describe("spomin-baza: pravice 0600, simbolne povezave in pokvarjena datoteka", 
       );
       await assert.rejects(() => isci("Veljaven", 5, { dir }), SpominBazaNeveljavna);
       assert.equal(await readFile(tarca, "utf8"), "NEDOTAKNJENA-VSEBINA");
-      assert.equal((await lstat(tarca)).mode & 0o777, 0o644);
+      assertNacin((await lstat(tarca)).mode, 0o644);
       await unlink(pot);
     }
   });
@@ -427,9 +428,9 @@ describe("spomin-baza: pravice 0600, simbolne povezave in pokvarjena datoteka", 
     assert.equal(najdeno[0].seja, "s-prazna");
 
     if (process.platform !== "win32") {
-      assert.equal((await lstat(dbPath)).mode & 0o777, 0o600);
-      assert.equal((await lstat(`${dbPath}-wal`)).mode & 0o777, 0o600);
-      assert.equal((await lstat(`${dbPath}-shm`)).mode & 0o777, 0o600);
+      assertNacin((await lstat(dbPath)).mode, 0o600);
+      assertNacin((await lstat(`${dbPath}-wal`)).mode, 0o600);
+      assertNacin((await lstat(`${dbPath}-shm`)).mode, 0o600);
     }
 
     zapriSpominBazo(dir);
@@ -457,7 +458,7 @@ describe("spomin-baza: pravice 0600, simbolne povezave in pokvarjena datoteka", 
     const st = await lstat(dbPath);
     assert.equal(st.size, 0);
     if (process.platform !== "win32") {
-      assert.equal(st.mode & 0o777, 0o600);
+      assertNacin(st.mode, 0o600);
     }
     await assert.rejects(() => lstat(`${dbPath}-wal`), { code: "ENOENT" });
     await assert.rejects(() => lstat(`${dbPath}-shm`), { code: "ENOENT" });

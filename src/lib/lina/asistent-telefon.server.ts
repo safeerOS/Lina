@@ -470,7 +470,8 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
       const kljucR = n.globalLink ? await kljucReleja(root) : null;
       let krog: ReadonlySet<string> = new Set(k.dovoljene.keys());
       const claudeIzvajalec = new IzvajalecClaudeCode({
-        pot: potVticnice(root, process.platform, k.imeCevi),
+        // naloga 88: pot ob povezavi (na Windows ime cevi nastane sele s pripraviKanal; brez zetona se povezava sploh ne zacne)
+        pot: async () => potVticnice(root, process.platform, (await preberiKanal(root)).imeCevi),
         zeton: async () => (await preberiKanal(root)).zeton,
         ozjiKrog: () => krog,
         // orodje dodatki v Claude Code: stanje/n8n_seznam takoj, preklop in n8n ustvarjanje/zagon samo po podpisani odobritvi naprave

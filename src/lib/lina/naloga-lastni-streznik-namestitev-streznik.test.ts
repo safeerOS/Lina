@@ -5,6 +5,7 @@
  * Pravi preizkus z dockerjem je loceno (pravi-preizkus-2.ts). Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtempSync, existsSync, readFileSync, rmSync, statSync, writeFileSync, readdirSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -120,7 +121,7 @@ const vsebina = (dir: string) => ({
   env: readFileSync(path.join(dir, "freellmapi", ".env"), "utf8"),
   config: readFileSync(path.join(dir, "freellmapi", "freellmapi.config.json"), "utf8"),
 });
-const dovoljenja = (pot: string) => statSync(pot).mode & 0o777;
+const dovoljenja = (pot: string) => statSync(pot).mode;
 
 describe("namestitev: srecna pot", () => {
   it("ustvari datoteke z dovoljenji 600, zazene docker, vzame kljuc in ga shrani samo za pogovor", async () => {
@@ -129,8 +130,8 @@ describe("namestitev: srecna pot", () => {
     const izid = await namestiLastniStreznik(DA, token, dir, odv);
     assert.deepEqual(izid, { ok: true, naslov: "http://127.0.0.1:3191/v1", vrata: 3191, novoNamescen: true });
     const mapa = path.join(dir, "freellmapi");
-    assert.equal(dovoljenja(mapa), 0o700);
-    for (const ime of ["docker-compose.yml", ".env", "freellmapi.config.json"]) assert.equal(dovoljenja(path.join(mapa, ime)), 0o600, ime);
+    assertNacin(dovoljenja(mapa), 0o700);
+    for (const ime of ["docker-compose.yml", ".env", "freellmapi.config.json"]) assertNacin(dovoljenja(path.join(mapa, ime)), 0o600, ime);
     const v = vsebina(dir);
     assert.deepEqual(jeVarenCompose(v.compose), { ok: true });
     assert.match(v.env, /^ENCRYPTION_KEY=[a-f0-9]{64}\nPORT=3191\nHOST_BIND=127\.0\.0\.1\n$/);
