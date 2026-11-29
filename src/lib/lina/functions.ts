@@ -1718,6 +1718,23 @@ export const pozabiVseSamoucenjeFn = createServerFn({ method: "POST" }).handler(
   return pozabiVseLastnik(await sessionToken());
 });
 
+// --- 29. 11. 2026 (naloga 56): iskanje po dokumentih podjetja za asistentko (privzeto vklopljeno), mapa po izbiri, samo lastnik.
+export const dokumentiFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeDokumentov } = await import("./dokumenti-podjetja.server.ts");
+  return stanjeDokumentov(await sessionToken());
+});
+
+export const nastaviDokumenteFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown; mapa?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviDokumente } = await import("./dokumenti-podjetja.server.ts");
+    return nastaviDokumente(await sessionToken(), { vklop: data?.vklop, mapa: data?.mapa });
+  });
+
 // --- 22. 11. 2026: nastavitve obvestil (enotna odlocitev obvestil, obvestila-odlocitev.ts), samo lastnik.
 export const nastavitveObvestilFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
