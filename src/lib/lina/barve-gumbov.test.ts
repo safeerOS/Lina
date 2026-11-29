@@ -68,6 +68,21 @@ export function beloNaSrednjiBarvi(viri: Record<string, string>): string[] {
   return literali(viri).filter(({ razred }) => /(?<![:\w-])text-white\b/.test(razred) && SREDNJA.test(razred)).map(({ kje }) => kje);
 }
 
+// Temno besedilo (odtenek 700+) na PROSOJNI podlagi (bg-*-NNN/NN) je v temni temi skoraj nevidno (Klici: »Oznaci vse kot
+// preverjeno« 2,51:1, znacka »3« 1,87:1); na prosojni podlagi besedilo iz spremenljivke teme.
+const TEMNO = /(?<![:\w-])text-(emerald|amber|green|teal|sky|blue|rose|red|indigo|violet|purple|slate|gray|zinc)-(700|800|900)(?![\w-])/;
+const PROSOJNA = /(?<![:\w-])bg-[a-z]+-\d+\/\d+/;
+export function temnoNaProsojni(viri: Record<string, string>): string[] {
+  return literali(viri).filter(({ razred }) => TEMNO.test(razred) && PROSOJNA.test(razred)).map(({ kje }) => kje);
+}
+
+test("temno besedilo nikoli na prosojni barvni podlagi (temna tema)", () => {
+  const viri = Object.fromEntries(datoteke(koren).map((p) => [path.relative(koren, p), readFileSync(p, "utf8")]));
+  assert.deepEqual(temnoNaProsojni(viri), []);
+  assert.deepEqual(temnoNaProsojni({ "k.tsx": '"border-emerald-500/30 bg-emerald-500/10 text-emerald-800"\n"bg-amber-500/20 text-amber-800"' }), ["k.tsx:1", "k.tsx:2"]);
+  assert.deepEqual(temnoNaProsojni({ "k.tsx": '"bg-emerald-50 text-emerald-800" "bg-amber-500/20 text-[var(--color-ink)]" "hover:bg-emerald-500/20 text-emerald-800"' }), []);
+});
+
 test("svetlo besedilo (text-white, text-slate-100..400) samo s temno podlago v istem razredu - svetla tema", () => {
   const viri = Object.fromEntries(datoteke(koren).map((p) => [path.relative(koren, p), readFileSync(p, "utf8")]));
   assert.deepEqual(svetloBrezPodlage(viri), []);

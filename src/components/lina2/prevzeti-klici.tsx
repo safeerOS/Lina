@@ -272,7 +272,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
         </div>
 
         {statusMape ? (
-          <div className="mt-3 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 border border-emerald-500/20">
+          <div className="mt-3 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-[var(--color-ink)] border border-emerald-500/20">
             {statusMape}
           </div>
         ) : null}
@@ -316,7 +316,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             }`}
           >
             <span>{t2("kliciNepreverjeni")}</span>
-            <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${filter === "nepreverjeni" ? "bg-white/20 text-white" : "bg-amber-500/20 text-amber-800"}`}>
+            <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${filter === "nepreverjeni" ? "bg-white/20 text-white" : "bg-amber-500/20 text-[var(--color-ink)]"}`}>
               {nepreverjeniCount}
             </span>
           </button>
@@ -359,7 +359,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
           <button
             type="button"
             onClick={oznaciVseKlice}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-500/20 transition-colors"
+            className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-[var(--color-ink)] hover:bg-emerald-500/20 transition-colors"
             title={t2("kliciOznaciVsePreverjeno")}
           >
             <svg className="w-3.5 h-3.5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
