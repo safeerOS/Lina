@@ -136,6 +136,7 @@ jobs:
           grep -q 'resources/lina/kontrola_tiska.py$' vsebina-deb.txt
           # naloga 40: Lina-Kernel (Lina ga zazene sama, lina-kernel.server.ts skriptaKernela)
           grep -q 'resources/lina/lina-kernel.py$' vsebina-deb.txt
+          grep -q 'resources/lina/lina-atspi.py$' vsebina-deb.txt
           grep -q 'resources/lina/podatki/learn-anything-teme.json$' vsebina-deb.txt
           grep -q 'resources/lina/podatki/LEARN-ANYTHING-MIT.txt$' vsebina-deb.txt
           # pregled 0213 C1: licence RNNoise (BSD-3 tocka 2) in ovoja (Apache-2.0 4(a)) morajo biti v paketu

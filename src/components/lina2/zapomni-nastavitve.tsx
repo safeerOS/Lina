@@ -3,6 +3,7 @@ import { FOKUS } from "@/components/ui-lina.tsx";
 import { stanjePredlogovFn } from "@/lib/lina/functions.ts";
 import { t2 } from "./besedila.ts";
 import { ZaslonStikalo } from "./mediji.tsx";
+import { UpravljanjeStikalo } from "./upravljanje-stikalo.tsx";
 import { nastaviPredloge } from "./predlogi-odjemalec.ts";
 import { naloziSpomin, nastaviZapomni, pozabiVse } from "./spomin.ts";
 
@@ -105,6 +106,7 @@ export function ZapomniNastavitve({ razred }: { razred: string }) {
       </p>
 
       <ZaslonStikalo razred={razred} />
+      <UpravljanjeStikalo razred={razred} />
 
       <button
         type="button"

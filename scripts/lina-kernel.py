@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import hmac
+import fnmatch
 import json
 import os
 import re
@@ -79,6 +80,48 @@ GIT_DOLGE_BRALNE_PREDPONE = ("--max-count=", "--format=", "--pretty=", "--since=
                              "--short=", "--porcelain=", "--unified=", "--diff-filter=", "--abbrev=")
 # nikoli, tudi s potrditvijo (unicenje diska)
 PREPOVEDANI_PROGRAMI = {"mkfs", "shred", "wipefs", "dd", "fdisk", "sfdisk", "parted"}
+# naloga 68 (POROCILO-64, tocka 5): vbrizg vnosa in dejanja dostopnosti samo prek orodij za upravljanje zaslona (dovoljeno okno,
+# »Dovoli enkrat«), nikoli prek Kernela - tudi kot argument ovoja (env, sh -c, python3 -c). Hevristika po besedilu argumentov:
+# vsak argument se normalizira (brez \, narekovajev in $IFS) in razreze na besede; ime, sestavljeno sele med izvajanjem
+# (spremenljivka, $(...)), skripta, ki program poklice sama, ali lastna koda z XTEST tega ne ujame (zato so taki ukazi se vedno
+# »potrditev«, nikoli »branje«).
+PROGRAMI_VNOSA = {"xdotool", "ydotool", "ydotoold", "wtype", "xte", "dotool", "dotoolc", "xdo", "xvkbd", "xsendkey", "xmacroplay",
+                  "xmacrorec2", "kdotool", "wlrctl", "evemu-play", "evemu-event", "pyautogui", "pynput", "dogtail", "cnee", "xnee", "gdotool",
+                  "robotjs", "x11vnc",
+                  "uinput", "evdev", "atspi", "pyatspi", "lina-atspi", "accerciser"}
+VNOS_ZASLONA = re.compile(r"org\.a11y|/dev/uinput|xtest\.fake_input|fake_input|XTestFake|portal\.RemoteDesktop|org\.Cinnamon\.Eval|org\.gnome\.Shell\.Eval",
+                          re.IGNORECASE)
+# ime, razbito z znaki lupine (xd$(:)otool, x\<nl>dotool): po odstranitvi vsega razen crk in stevk
+STISNJENA_IMENA = ("xdotool", "ydotool", "pyatspi", "pyautogui", "xmacroplay", "kdotool", "gdotool")
+RAZLOG_VNOSA = "vnos v okna gre samo prek orodij za upravljanje zaslona (dovoljeno okno, Dovoli enkrat)"
+
+
+def je_vnos_zaslona(argv: list[str]) -> bool:
+    """Slepi pregled 68 (krog 2): bralni programi (cat, grep, git log ...) smejo imena le omeniti (grep Atspi src); zanje se
+    preverijo samo vzorci D-Bus in uinput. Vsi drugi programi (lupina, tolmac, find -exec ...) se preverijo v celoti."""
+    program = os.path.basename(argv[0]) if argv else ""
+    # grep in rg nista »branje« (rekurzivni izpis doma, slepi pregled 40 F4), vnosa pa ne moreta izvesti
+    # which, man, apt-cache, dpkg-query: samo opis programa (»ali je xdotool namescen«); dpkg sam ne (-i namesti)
+    bralni = (program in BRALNI_PROGRAMI or program in ("grep", "egrep", "fgrep", "rg", "which", "whereis", "man", "whatis", "apt-cache", "dpkg-query")) and not (
+        program == "find" and any(a in FIND_NEBRALNE for a in argv[1:]))
+    for a in argv:
+        n = re.sub(r"\$\{?IFS\}?", " ", a).replace("\\", "").replace("'", "").replace('"', "")
+        if VNOS_ZASLONA.search(n):
+            return True
+        if bralni:
+            continue
+        stisnjeno = re.sub(r"[^a-z0-9]", "", n.lower())
+        if any(i in stisnjeno for i in STISNJENA_IMENA):
+            return True
+        # pika loci besede (gi.repository.Atspi, lina-atspi.py), vezaj ne (zapiski-xdotool.txt ostane eno ime)
+        besede = {b.lower() for b in re.split(r"[^A-Za-z0-9_-]+", n) if b}
+        if besede & PROGRAMI_VNOSA:
+            return True
+        # glob v imenu programa (/usr/bin/xdot*, xd[!x]tool): beseda z * ? [ se primerja kot vzorec
+        for b in re.split(r"[^A-Za-z0-9_.*?\[\]!^:-]+", n):
+            if b and any(c in b for c in "*?[") and any(fnmatch.fnmatch(p, b.lower().replace("[^", "[!")) for p in PROGRAMI_VNOSA):
+                return True
+    return False
 # mape in datoteke s skrivnostmi: nikoli branje, pisanje ali argument ukaza (tudi s potrditvijo)
 SKRITE_PREPOVEDANE = [".ssh", ".gnupg", ".password-store", ".local/share/keyrings", ".pki", ".aws", ".kube", ".docker", ".mozilla",
                       ".config/google-chrome", ".config/chromium", ".config/BraveSoftware", ".gemini/oauth_creds.json",
@@ -180,6 +223,8 @@ def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None, 
     if not argv or not all(isinstance(a, str) for a in argv) or any("\x00" in a for a in argv):
         return "prepovedano", "ukaz mora biti neprazen seznam nizov"
     program = os.path.basename(argv[0])
+    if je_vnos_zaslona(argv):
+        return "prepovedano", RAZLOG_VNOSA
     if program in PREPOVEDANI_PROGRAMI or program.startswith("mkfs."):
         return "prepovedano", f"program {program} je prepovedan"
     if razlog_prepovedane_poti(mapa, dom, podatki):
