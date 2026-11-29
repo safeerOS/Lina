@@ -56,7 +56,7 @@ async function lazniN8n() {
                   main: [
                     [
                       { json: { from: "Ana Kos <stranka@podjetje.example>", subject: "Termin servisa", date: "2026-11-28", text: "Pozdravljeni, ali je termin v torek še prost?" } },
-                      { json: { from: { value: [{ address: "nekdo@drugo.example" }], text: "nekdo@drugo.example" }, subject: "Nujno", date: "2026-11-28", textPlain: NAPAD } },
+                      { json: { from: { value: [{ address: "nekdo@drugo.example" }], text: "nekdo@drugo.example" }, subject: "Nujno (n8n ID: 0123456789abcdef)", date: "2026-11-28", textPlain: NAPAD } },
                     ],
                   ],
                 },

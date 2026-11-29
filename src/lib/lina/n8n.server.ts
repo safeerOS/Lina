@@ -409,10 +409,11 @@ function besediloPolja(v: unknown): string {
 
 /** Iz enega izdelka sprozilca IMAP (NEPREVERJENO s pravim n8n: polja from, subject, date, text/textPlain/textHtml). */
 function razberiPosto(json: Record<string, unknown>, id: string): PrejetaPosta | null {
-  const od = ocistiBesediloN8n(besediloPolja(json.from), 200);
+  // tudi od in zadeva sta napadalceva: brez oznake potrditve (sicer bi lastnikov »da« po seznamu lahko potrdil tuj predlog)
+  const od = ocistiBesediloN8n(ocistiBesediloPoste(besediloPolja(json.from), 400), 200);
   const naslov = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.exec(od)?.[0] ?? null;
   const surovo = besediloPolja(json.text) || besediloPolja(json.textPlain) || besediloPolja(json.textHtml).replace(/<[^>]*>/g, " ");
-  const zadeva = ocistiBesediloN8n(besediloPolja(json.subject), 200);
+  const zadeva = ocistiBesediloN8n(ocistiBesediloPoste(besediloPolja(json.subject), 400), 200);
   if (!od && !zadeva && !surovo) return null;
   return { id, od, naslov: veljavenEnaslov(naslov) ? naslov : null, zadeva, datum: ocistiBesediloN8n(besediloPolja(json.date), 40), besedilo: ocistiBesediloPoste(surovo, NAJVEC_ZNAKOV_POSTE) };
 }
