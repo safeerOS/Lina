@@ -226,7 +226,7 @@ export function ocenaZetonov(znakov: number): number {
   return Math.ceil(znakov / 4);
 }
 
-export type RazlogUstavitve = "koraki" | "zetoni" | "cas" | "ponovitev" | "preklic" | "napaka" | "varnost" | "izklopljeno" | "rok-pomocnika" | "nadgradnja";
+export type RazlogUstavitve = "koraki" | "zetoni" | "cas" | "ponovitev" | "preklic" | "napaka" | "varnost" | "izklopljeno" | "rok-pomocnika" | "nadgradnja" | "dnevna-meja";
 
 /**
  * Naloga 44 (tocka 14, lastnik: »Kadar dam Lini nalogo ne sme cakati dokler naloga ni koncana«): ob izteku meje kroga Lina naredi

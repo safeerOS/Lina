@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { en, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
-import { asistentFn, asistentSibkejsiFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn } from "@/lib/lina/functions.ts";
+import { asistentFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn } from "@/lib/lina/functions.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
 import { PRIVZETE_NASTAVITVE_OBVESTIL, odlociObvestilo } from "@/lib/lina/obvestila-odlocitev.ts";
 import { pregledDneva, razberiCas, uraBesedilo, type ZapisKoledar } from "@/lib/lina/koledar.ts";
@@ -131,6 +131,8 @@ export function AsistentPanel({
   const [napaka, setNapaka] = useState("");
   // naloga 49: enkratna ponudba sibkejsega modela za zadnje sporocilo (id iz odgovora streznika; nikoli v zgodovini)
   const [sibkejsi, setSibkejsi] = useState<{ id: string; model: string; besedilo: string } | null>(null);
+  /** NALOGA-85: dosezena dnevna meja porabe - lastnik odloci z gumbom (nikoli iz besedila pogovora). */
+  const [mejaPorabe, setMejaPorabe] = useState(false);
   const [namig, setNamig] = useState("");
   const [kopiranoCas, setKopiranoCas] = useState<string | null>(null);
   const [stanje, setStanje] = useState<StanjeMika>("mirno");
@@ -284,6 +286,7 @@ export function AsistentPanel({
     setCaka(true);
     setNapaka("");
     setSibkejsi(null);
+    setMejaPorabe(false);
     setNamig("");
     const oznaka = zPriponkami.length ? `📎 ${zPriponkami.map((p) => p.datoteka.name).join(", ")}` : "";
     setSporocila((prej) => [...prej, { vloga: "lastnik", besedilo: [novo, oznaka].filter(Boolean).join("\n"), cas: new Date().toISOString() }]);
@@ -297,8 +300,10 @@ export function AsistentPanel({
       if (!ziv.current) return;
       setSporocila(izid.zgodovina);
       if (!izid.ok) {
-        setNapaka(sporociloStreznika(izid.sporocilo));
+        // NALOGA-85: vprasanje meje je ze v jeziku uporabnika (streznik), ni »napaka streznika«
+        setNapaka("mejaPorabe" in izid && izid.mejaPorabe ? izid.sporocilo : sporociloStreznika(izid.sporocilo));
         if ("sibkejsi" in izid && izid.sibkejsi) setSibkejsi({ ...izid.sibkejsi, besedilo: novo });
+        if ("mejaPorabe" in izid && izid.mejaPorabe) setMejaPorabe(true);
         // Znanje 22. 11. 2026: ob napaki uporabnikovo besedilo ostane (ne izgine), da lahko samo pritisne Poslji znova.
         if (vsebina === undefined) setBesedilo((prej) => prej || novo);
         // Neuspesno poslane priponke se vrnejo v vrstico, da jih uporabniku ni treba izbrati znova.
@@ -336,6 +341,23 @@ export function AsistentPanel({
       if (ziv.current) setCaka(false);
     }
   }
+  async function nadaljujPoMeji() {
+    if (caka) return;
+    setMejaPorabe(false);
+    try {
+      await nadaljujPorabaDanesFn();
+      if (!ziv.current) return;
+      setNapaka("");
+      setNamig(t2("pogMejaNadaljujeno"));
+    } catch (e) {
+      if (ziv.current) setNapaka(fault(e));
+    }
+  }
+  const gumbMeje = mejaPorabe ? (
+    <button type="button" disabled={caka} className="lina-gumb-majhen mt-1" onClick={() => void nadaljujPoMeji()}>
+      {t2("porNadaljuj")}
+    </button>
+  ) : null;
   const gumbSibkejsi = sibkejsi ? (
     <button type="button" disabled={caka} className="lina-gumb-majhen mt-1" onClick={() => void uporabiSibkejsega()}>
       {t("pogovorSibkejsi")} ({sibkejsi.model}, {t("pogovorSibkejsiNamig")})
@@ -522,6 +544,7 @@ export function AsistentPanel({
           {stanje === "prepisujem" ? <p className="lina-odgovor-stanje">{t("mikPrepisujem")}</p> : null}
           {napaka ? <p role="alert" className="lina-odgovor-napaka">{napaka}</p> : null}
           {gumbSibkejsi}
+          {gumbMeje}
           {namig ? <p className="lina-odgovor-stanje">{namig}</p> : null}
         </div>
         <div className="lina-odgovor-gumbi">
@@ -761,6 +784,7 @@ export function AsistentPanel({
 
         {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)] px-1">{napaka}</p> : null}
         {gumbSibkejsi ? <div className="px-1">{gumbSibkejsi}</div> : null}
+        {gumbMeje ? <div className="px-1">{gumbMeje}</div> : null}
         {namig ? <p className="mt-2 text-sm text-[var(--color-brass)] px-1">{namig}</p> : null}
         {priponke.length ? (
           <ul className="mt-2 flex flex-wrap gap-2 px-1" aria-label={t("pogovorPrilozi")}>

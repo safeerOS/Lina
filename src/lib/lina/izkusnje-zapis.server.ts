@@ -93,7 +93,7 @@ export type UporabaSkila = {
 };
 const SKIL = /^(k-[a-f0-9]{12}|[a-z0-9][a-z0-9-]{0,62})$/;
 /** Razlogi ustavitve naloge, ki niso krivda vescine (enako kot NI_KRIVDA_VESCINE v kalibracija-skilov.ts, razen »zavrnjeno«). */
-const RAZLOGI_NALOGE = new Set(["izklopljeno", "nadgradnja", "varnost", "rok-pomocnika"]);
+const RAZLOGI_NALOGE = new Set(["izklopljeno", "nadgradnja", "varnost", "rok-pomocnika", "dnevna-meja"]);
 /**
  * Generacija brisanja na podatkovno mapo: »Pozabi vse« jo poveca v ISTI vrsti kot zapis, zato zapis, ki ga je nekdo pripravil pred
  * brisanjem (cakajoci odgovor, tekoca naloga), po brisanju ne pride v datoteko (slepi pregled 65 krog 3 #2).

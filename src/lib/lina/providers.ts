@@ -28,6 +28,41 @@ import {
 
 export { pocistiPorabo, posnetekPorabe, razberiPorabo, type PorabaZetonov, type PosnetekPorabe, type ZapisPorabe };
 
+/**
+ * NALOGA-85: dnevna meja porabe (meja-porabe.server.ts). Preizkus jo vklopi z mapo podatkov; sicer pod node:test ni aktivna,
+ * da preizkusi z laznim fetch ne pisejo in ne berejo stevca v privzeti mapi podatkov.
+ * shortcut: zaznava preizkusa po NODE_TEST_CONTEXT (node --test) in VITEST; ce bo vec vrst preizkusov, izrecna registracija ob zagonu streznika.
+ */
+let mapaPorabeZaPreizkus: string | null = null;
+export function nastaviMapoPorabeZaPreizkus(dir: string | null): void {
+  mapaPorabeZaPreizkus = dir;
+}
+function dnevnaMejaAktivna(): { dir?: string } | null {
+  if (mapaPorabeZaPreizkus) return { dir: mapaPorabeZaPreizkus };
+  return process.env.NODE_TEST_CONTEXT || process.env.VITEST ? null : {};
+}
+
+/** Zabelezi porabo uspesnega klica: stevec v pomnilniku in dnevni stevec (brez polja usage ocena 4 znaki = 1 zeton, kot orkestrator). */
+function zabeleziKlic(provider: BrainProvider, model: string, poraba: PorabaZetonov | null, nacin: "pogovor" | "orodja", znakov: () => number): void {
+  zabeleziPorabo(provider, model, poraba, nacin);
+  const dnevna = dnevnaMejaAktivna();
+  if (!dnevna) return;
+  const zetoni = poraba ? poraba.vhod + poraba.izhod : Math.ceil(znakov() / 4);
+  void import("./meja-porabe.server.ts").then((m) => m.pristejDnevniPorabi(provider, model, zetoni, dnevna)).catch(() => undefined);
+}
+
+/** Pred novim klicem: dnevna meja dosezena (null = klic sme). Napaka = klic sme (meja ne sme ustaviti tajnice). */
+async function zavrnitevMeje(provider: BrainProvider, model: string, vsebinaKlica: boolean): Promise<string | null> {
+  const dnevna = dnevnaMejaAktivna();
+  if (!dnevna || vsebinaKlica) return null;
+  try {
+    return await (await import("./meja-porabe.server.ts")).zavrnitevDnevneMeje(provider, model, false, dnevna);
+  } catch {
+    return null;
+  }
+}
+const znakovKlica = (input: { text: string; system?: string }, odgovor: string) => input.text.length + (input.system?.length ?? 0) + odgovor.length;
+
 /** Klici ponudnikov so omejeni, da obešena povezava ne drži tajnice. */
 export const PROVIDER_TIMEOUT_MS = 25_000;
 /** Branje priponk (video, daljsi PDF) traja dlje kot obrat pogovora; rok velja samo za klice s priponkami. */
@@ -135,7 +170,8 @@ export const NEPRICAKOVAN_ODGOVOR = "Ponudnik je vrnil nepričakovan odgovor.";
 
 /** Pravi vzrok zavrnitve ponudnika (lastnik 24. 11. 2026: uporabnik mora izvedeti pravi vzrok, ne »model: <ime>«). */
 /** prijava (naloga 71): prijava v Google (Vertex) manjka ali je potekla; mozgani poskusijo drug kljuc. */
-export type VzrokNapake = "model" | "kljuc" | "dobroimetje" | "omejitev" | "prijava";
+/** meja-porabe (NALOGA-85): dosezena dnevna meja placljivih modelov - lastnik odloci (»Da, nadaljuj danes«), ni prehodna napaka. */
+export type VzrokNapake = "model" | "kljuc" | "dobroimetje" | "omejitev" | "prijava" | "meja-porabe";
 
 /**
  * Vzrok iz statusa IN telesa napake (nikoli samo iz 404: pri OpenRouter in Vertex 404 pomeni tudi drugo).
@@ -275,7 +311,7 @@ async function klicPrekPrehoda(input: ProviderCall): Promise<{ text: string } | 
     try {
       const parsed = JSON.parse(surovo) as Parameters<typeof readText>[0];
       besedilo = readText(parsed);
-      zabeleziPorabo(input.provider, cleanModel(input.model, input.provider), razberiPorabo(parsed), "pogovor");
+      zabeleziKlic(input.provider, cleanModel(input.model, input.provider), razberiPorabo(parsed), "pogovor", () => znakovKlica(input, besedilo));
     } catch { /* ni JSON */ }
     return besedilo ? { text: hideSecret(besedilo.slice(0, mejaZnakov(input.najvecZnakov)), prehod.kljuc) } : { napaka: "Prehod ni vrnil besedila." };
   } catch (error) {
@@ -582,6 +618,9 @@ export async function callProvider(input: ProviderCall): Promise<RezultatPonudni
   }
   const zavrnitev = await zavrnitevZaKlic(input.provider, input.naslov, input.vsebinaKlica !== false || Boolean(input.audio));
   if (zavrnitev) return { ok: false, sporocilo: zavrnitev };
+  // NALOGA-85: dnevna meja samo pred novim klicem brez vsebine klica (pogovor, ozadje); klic tajnice gre vedno skozi
+  const meja = await zavrnitevMeje(input.provider, modelKlica, input.vsebinaKlica !== false || Boolean(input.audio));
+  if (meja) return { ok: false, sporocilo: meja, vzrok: "meja-porabe" };
   if (input.priponke?.length && (input.provider === "custom" || input.vsebinaKlica !== false)) {
     return { ok: false, sporocilo: "Priponke so dovoljene samo v pogovoru z asistentko." };
   }
@@ -713,7 +752,7 @@ async function callLastni(input: ProviderCall): Promise<RezultatPonudnika> {
     if (!response.ok) return { ok: false, sporocilo: hideSecret(`Strežnik je zavrnil klic (${response.status}).`, secret) };
     const izid = lastniOdgovor(raw);
     if (!izid.ok) return { ok: false, sporocilo: hideSecret(izid.sporocilo, secret) };
-    zabeleziPorabo("custom", cleanModel(input.model, "custom"), razberiPoraboIzBesedila(raw), "pogovor");
+    zabeleziKlic("custom", cleanModel(input.model, "custom"), razberiPoraboIzBesedila(raw), "pogovor", () => znakovKlica(input, izid.text));
     return { ok: true, text: hideSecret(izid.text.slice(0, mejaZnakov(input.najvecZnakov)), secret) };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Klic strežnika ni uspel.";
@@ -910,7 +949,9 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
       return { ok: false, sporocilo: hideSecret(besedilo, secret), ...(vzrok ? { vzrok } : {}) };
     }
     const izid = besediloOdgovora(input.provider, raw);
-    if (izid.predmet) zabeleziPorabo(input.provider, cleanModel(input.model, input.provider), razberiPorabo(izid.predmet), "pogovor");
+    // NALOGA-85: zaracunan je tudi odgovor brez besedila (predmet z usage); brez usage se oceni samo uspel odgovor
+    const porabaKlica = izid.predmet ? razberiPorabo(izid.predmet) : null;
+    if (porabaKlica || izid.ok) zabeleziKlic(input.provider, cleanModel(input.model, input.provider), porabaKlica, "pogovor", () => znakovKlica(input, izid.ok ? izid.text : ""));
     if (!izid.ok) return { ok: false, sporocilo: izid.sporocilo };
     const text = izid.text;
     return { ok: true, text: hideSecret(text.slice(0, input.audio ? 2000 : mejaZnakov(input.najvecZnakov)), secret) };
@@ -1502,6 +1543,8 @@ export async function callProviderZOrodji(
   }
   const zavrnitev = await zavrnitevZaKlic(ponudnik.provider, ponudnik.naslov, vsebinaKlica);
   if (zavrnitev) return { ok: false, sporocilo: zavrnitev };
+  const meja = await zavrnitevMeje(ponudnik.provider, model, vsebinaKlica);
+  if (meja) return { ok: false, sporocilo: meja, vzrok: "meja-porabe" };
 
   let zNaslovom = ponudnik;
   if (ponudnik.provider === "omniroute" && !ponudnik.naslov) {
@@ -1564,7 +1607,7 @@ export async function callProviderZOrodji(
     if (!izid.ok) {
       return { ok: false, sporocilo: hideSecret(izid.sporocilo, secret) };
     }
-    zabeleziPorabo(zNaslovom.provider, model, izid.usage, "orodja");
+    zabeleziKlic(zNaslovom.provider, model, izid.usage, "orodja", () => JSON.stringify(sporocila).length + (moznosti.system?.length ?? 0) + izid.besedilo.length + JSON.stringify(izid.klici).length);
     return {
       ...izid,
       besedilo: hideSecret(izid.besedilo, secret),

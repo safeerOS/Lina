@@ -42,6 +42,7 @@ import type { StanjeNamestitve } from "@/lib/lina/omniroute-namestitev.server.ts
 import { jeLokalniPrivzeti, OmniRouteNamestitev } from "@/components/omniroute-namestitev.tsx";
 import { LokalniMozgani } from "@/components/lokalni-mozgani.tsx";
 import { PrimerjavaMozganov, RazvrscanjePoste } from "@/components/primerjava-mozganov.tsx";
+import { MejaPorabeKartica } from "@/components/lina2/poraba.tsx";
 import { stanjeOmnirouteFn, shraniOmnirouteFn, pozabiOmnirouteFn, stanjeNamestitveOmnirouteFn, namestiOmnirouteFn, odstraniOmnirouteFn, preveriOmnirouteFn, readBrainFn, logoutFn, setupOwnerFn, phoneTurn, publishLine, speak, saveBrainFn, checkBrainFn, chooseStorageFn, savePravilaFn, dodajVrzelFn, vajaKlicaFn, preberiSpletFn, preberiPredlogFn, potekSpletaFn, potrdiPredlogFn, zavrziPredlogFn, pogledMapeZapiskovFn, izberiMapoZapiskovFn, odpriMapoZapiskovFn, seznamZapiskovFn, preberiZapisekFn, preberiPosnetekFn, zdruziZapiskeFn, povzetekKlicateljaFn } from "@/lib/lina/functions.ts";
 import type { MapaZapiskov, Zapisek, ZapisekVsebina } from "@/lib/lina/zapiski.ts";
 import { delezKratkih } from "@/lib/lina/povzetek.ts";
@@ -3343,6 +3344,7 @@ export function NastavitveVsebina({
             <KljuciNaprav busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
             <LokalniMozgani busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
             <PrimerjavaMozganov busy={busy} onError={onError} onBusy={onBusy} />
+            <MejaPorabeKartica />
           </div>
         ),
         "nast-shranjevanje": <StoragePanel place={place} busy={busy} onPlace={onPlace} onError={onError} onBusy={onBusy} />,

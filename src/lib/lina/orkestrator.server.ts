@@ -209,6 +209,10 @@ export async function jeOrkestratorVklopljen(dir?: string): Promise<boolean> {
   return n?.vklopljen !== false;
 }
 
+/** NALOGA-85 (slepi pregled #2): ustavljena naloga se po odobritvi ne nadaljuje sama - besedilo to pove. */
+export const USTAVLJENO_DNEVNA_MEJA =
+  "Ustavljeno: dosežena je dnevna meja porabe plačljivih modelov (nov klic modela ni bil poslan). Če želite nadaljevati, v Porabi kliknite »Da, nadaljuj danes« in nalogo zaženite znova.";
+
 export async function nastaviOrkestrator(vklopljen: boolean, dir?: string): Promise<boolean> {
   const root = resolveDataDir(dir);
   const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
@@ -1229,6 +1233,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (ac.signal.aborted) return (await preberi(id)) ?? s;
         if (!r.ok) {
           s.poraba.klici += 1;
+          // NALOGA-85: dnevna meja porabe ni napaka naloge - ustavi z vprasanjem lastniku (gumb »Da, nadaljuj danes« v Porabi)
+          if (r.vzrok === "meja-porabe") {
+            await koncaj(s, "ustavljeno", "dnevna-meja", USTAVLJENO_DNEVNA_MEJA);
+            return s;
+          }
           await koncaj(s, "napaka", "napaka", `Klic modela ni uspel: ${r.sporocilo.slice(0, 200)}`);
           return s;
         }
