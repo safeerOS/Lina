@@ -677,7 +677,8 @@ async function skritoVPeskovniku(root: string | undefined, o: Odvisnosti, agent:
  */
 export async function ovojPreizkusa(root: string, o: Odvisnosti, mapa: string): Promise<string[] | null> {
   const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj());
-  if (!bwrap || !vDelu(root, mapa)) return null;
+  // naloga 69 (N54-1): tudi Linina delovna kopija iz podpisanega stanja razvoja (zazeni_preizkuse v kopiji je sicer vedno brez peskovnika)
+  if (!bwrap || !(vDelu(root, mapa) || (await (await import("./razvojni-tok.server.ts")).kopijaZaPot(root, mapa).catch(() => null)))) return null;
   const s = await preberi(root);
   return [
     bwrap, ...osnovaPeskovnika(), ...(await skritoVPeskovniku(root, o, null)), "--bind", mapa, mapa, ...(await prekrij(await prepovedaneInKljuci(root, s))),

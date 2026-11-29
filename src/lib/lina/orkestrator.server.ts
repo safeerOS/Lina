@@ -24,6 +24,7 @@ import {
   ORODJA_IZVAJANJA,
   ORODJA_KODE,
   jeUspelTek,
+  jeProsnjaZaDovoljenje,
   oznaciNepreverjeneIzide,
   PRAVILA_LINE,
   PRIMER_LASTNIKA,
@@ -75,6 +76,8 @@ const KONCNE_FAZE = ["koncano", "ustavljeno", "napaka"];
 /** Najvec samopregledov, ki vrnejo »se ni dosezeno«, preden naloga konca z oceno (cilj-naloge.ts ima svoj strop). */
 const NAJVEC_SAMOPREGLEDOV = 2;
 const NAJVEC_KLICEV_NA_ODGOVOR = 8;
+/** Naloga 69 (N54-1): po tolikih enakih napakah istega orodja se naloga ustavi kot zastoj. */
+export const NAJVEC_ISTIH_NAPAK = 3;
 /** Zacetek izida vprasaj_lastnika, ko je lastnik res odgovoril (ne rok); naloga 41 po njem ponastavi varovalo nezaupanega besedila. */
 const ODGOVOR_LASTNIKA = "Lastnik je odgovoril:";
 /** Naloga 49: najvec hkrati odlozenih korakov na nalogo; nad mejo naloga caka kot prej (ves tek stoji do odgovora). */
@@ -337,7 +340,10 @@ function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestrat
         opis: "Vprasaj lastnika, ko brez njegove odlocitve ali podatka ne mores naprej. Naloga caka odgovor.",
         parametri: { type: "object", properties: { vprasanje: { type: "string", maxLength: 500 } }, required: ["vprasanje"] },
       },
-      izvedi: async (a) => ({ caka: "lastnik", vprasanje: String(a.vprasanje) }),
+      izvedi: async (a) =>
+        jeProsnjaZaDovoljenje(String(a.vprasanje))
+          ? { ok: true, rezultat: "NI VPRASANO: za dovoljenje koraka lastnika ne sprasuj posebej. Orodje, ki potrebuje potrditev, lastnika vprasa samo ob klicu - poklici ga neposredno. vprasaj_lastnika je samo za podatek ali odlocitev, ki je orodje ne vprasa." }
+          : { caka: "lastnik", vprasanje: String(a.vprasanje) },
     },
     {
       // Naloga gre v obstojeci mehanizem claude-naloge (predlog, ki ga lastnik VEDNO potrdi tam: dovoljenje podobnih za predloge
@@ -1063,6 +1069,16 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         await dodajIzid(s, k, izid.ok ? { ok: true, besedilo: izid.rezultat, zaupno } : { ok: false, besedilo: izid.napaka });
         await zapomniDrevoPoTeku(s, k);
         dogodek(s, "korak-koncan", k.ime, { orodje: k.ime, klicId: k.id });
+        // naloga 69 (N54-1): ista napaka istega orodja (tudi z drugimi argumenti) je zastoj - ustavi z razlogom, preden porabi proracun
+        if (!izid.ok) {
+          const kljuc = `napaka:${odtisKlica(k.ime, { napaka: izid.napaka })}`;
+          s.ponovitve[kljuc] = (s.ponovitve[kljuc] ?? 0) + 1;
+          if (s.ponovitve[kljuc]! >= NAJVEC_ISTIH_NAPAK) {
+            for (const x of [...s.odprti]) await dodajIzid(s, x, { ok: false, besedilo: "Ni izvedeno: naloga je ustavljena (zastoj)." });
+            await koncaj(s, "ustavljeno", "ponovitev", `Ustavljeno (zastoj): orodje ${k.ime} je ${NAJVEC_ISTIH_NAPAK}-krat vrnilo isto napako: ${zakrijZnaneSkrivnosti(izid.napaka).slice(0, 300)} Brez spremembe okolja ne morem naprej (porabljenih žetonov: ${s.poraba.vhod + s.poraba.izhod}).`);
+            return false;
+          }
+        }
       }
       await zapisi(s);
     }

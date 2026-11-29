@@ -35,7 +35,7 @@ async function okolje() {
   const ctx = (potrjeno: boolean): KontekstOrodja => ({ nalogaId: "o-0000000000000053", signal: new AbortController().signal, potrjeno });
   const r = await prava.get("ustvari_delovno_kopijo")!.izvedi({ izvornaPot: proj, imeKopije: "projekt-delo-1" }, ctx(true));
   assert.ok("ok" in r && r.ok, JSON.stringify(r));
-  const kopija = path.join(delo, "projekt-delo-1");
+  const kopija = path.join(delo, "lina-delovne-kopije", "projekt-delo-1"); // naloga 69: Linina mapa kopij
   // isti imeni kot v Lini (orkestrator loci zazeni_preizkuse po imenu); brez potrditve, da preizkus ne caka lastnika
   const ovij = (ime: string): OrodjeOrkestratorja => {
     const o = prava.get(ime)!;
