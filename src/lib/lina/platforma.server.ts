@@ -28,6 +28,11 @@ export function imaSlovenskiModul(platforma: Platforma = platformaZdaj()): boole
   return platforma === "linux";
 }
 
+/** Podatki o grafičnih karticah iz /sys/class/drm (lokalni-mozgani.server.ts): samo Linux. */
+export function imaSysfsGpu(platforma: Platforma = platformaZdaj()): boolean {
+  return platforma === "linux";
+}
+
 /** POSIX dovoljenja (chmod, uid, mode) imajo pomen samo zunaj Windows; tam jih ne uporabljaj kot varnostno mejo. */
 export function imaPosixDovoljenja(platforma: Platforma = platformaZdaj()): boolean {
   return !jeWindows(platforma);
