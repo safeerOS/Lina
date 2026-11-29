@@ -137,3 +137,22 @@ test("zazeni_preizkuse: sprejme specificen varni ukaz", async () => {
     await rm(baza, { recursive: true, force: true });
   }
 });
+
+test("naloga 82: uredi_kodo zamenja dobesedno (nova vsebina z $&, $$, $` in $' se ne razsiri)", async () => {
+  const baza = await realpath(await mkdtemp(path.join(os.tmpdir(), "lina-test-uredi-dolar-")));
+  try {
+    const rootData = path.join(baza, "podatki");
+    const proj = path.join(baza, "projekt");
+    await mkdir(proj, { recursive: true });
+    await nastaviDovoljeneMape(rootData, [proj]);
+    const f = path.join(proj, "skripta.sh");
+    await writeFile(f, "echo start\nPID=x\n", "utf8");
+    const uredi = orodjaLine(rootData).find((o) => o.definicija.ime === "uredi_kodo")!;
+    const nova = "PID=$$; s=\"$&\"; a='$`'; b=\"$'\"";
+    const izid = await uredi.izvedi({ pot: f, vrsta: "zamenjaj", staraVsebina: "PID=x", novaVsebina: nova }, { nalogaId: "t82", signal: new AbortController().signal });
+    assert.ok("ok" in izid && izid.ok);
+    assert.equal(await readFile(f, "utf8"), `echo start\n${nova}\n`);
+  } finally {
+    await rm(baza, { recursive: true, force: true });
+  }
+});
