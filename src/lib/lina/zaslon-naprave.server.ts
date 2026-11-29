@@ -16,6 +16,7 @@
  */
 import { constants, existsSync } from "node:fs";
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { lstat, mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { IzidOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
@@ -87,47 +88,85 @@ const ZASEBNO_OKNO_RACUNALNIKA = /(signal|telegram|whatsapp|thunderbird|evolutio
 
 /* ------------------------------------------------------------------ stikalo */
 
-/** Stikalo: privzeto VKLOPLJENO (ni datoteke); sicer samo izrecni true; neobicajna, pokvarjena ali prevelika datoteka = izklopljeno. */
-export async function jeZaslonVklopljen(dir?: string): Promise<boolean> {
+/**
+ * NALOGA-67: stopnje opazovanja racunalnika. »naloga« (privzeto, kot doslej) = samo ko Lina dela nalogo lastnika; »obcasno« in
+ * »sproti« = poleg tega opazovalec v ozadju (opazovanje.server.ts) shrani kratek besedilni povzetek okna v ospredju; »nikoli« = noben
+ * posnetek, drevo ali opis.
+ */
+export const STOPNJE_OPAZOVANJA = ["nikoli", "naloga", "obcasno", "sproti"] as const;
+export type StopnjaOpazovanja = (typeof STOPNJE_OPAZOVANJA)[number];
+const jeStopnja = (v: unknown): v is StopnjaOpazovanja => typeof v === "string" && (STOPNJE_OPAZOVANJA as readonly string[]).includes(v);
+
+/**
+ * Ni datoteke = »naloga«. Veljavna `stopnja` velja; stara oblika `vklopljen: true` = »naloga« (nikoli navzgor). Vse drugo (false,
+ * neobicajna, pokvarjena ali prevelika datoteka, neznana stopnja) = »nikoli«.
+ */
+export async function stopnjaOpazovanja(dir?: string): Promise<StopnjaOpazovanja> {
   const pot = path.join(resolveDataDir(dir), NASTAVITVE);
   let st;
   try {
     st = await lstat(pot);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return true;
-    return false;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return "naloga";
+    return "nikoli";
   }
-  if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return false;
+  if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return "nikoli";
   let h;
   try {
     h = await open(pot, O_VARNO_BRANJE);
   } catch {
-    return false;
+    return "nikoli";
   }
   try {
     const b = Buffer.alloc(MEJA_NASTAVITEV_B);
     const { bytesRead } = await h.read(b, 0, b.length, 0);
-    const j = JSON.parse(b.subarray(0, bytesRead).toString("utf8")) as { vklopljen?: unknown };
-    return j.vklopljen === true;
+    const j = JSON.parse(b.subarray(0, bytesRead).toString("utf8")) as { vklopljen?: unknown; stopnja?: unknown };
+    if (j.stopnja !== undefined) return jeStopnja(j.stopnja) ? j.stopnja : "nikoli";
+    return j.vklopljen === true ? "naloga" : "nikoli";
   } catch {
-    return false;
+    return "nikoli";
   } finally {
     await h.close().catch(() => undefined);
   }
 }
 
-export async function stanjeZaslonaLastnik(token: string | null, dir?: string): Promise<{ vklopljen: boolean }> {
-  const root = resolveDataDir(dir);
-  await requireOwner(token, root);
-  return { vklopljen: await jeZaslonVklopljen(root) };
+/** Stikalo (naloga 43): privzeto VKLOPLJENO; vklopljeno = katera koli stopnja razen »nikoli«. */
+export async function jeZaslonVklopljen(dir?: string): Promise<boolean> {
+  return (await stopnjaOpazovanja(dir)) !== "nikoli";
 }
 
-export async function nastaviZaslonLastnik(vklop: unknown, token: string | null, dir?: string): Promise<{ vklopljen: boolean }> {
+export async function stanjeZaslonaLastnik(token: string | null, dir?: string): Promise<{ vklopljen: boolean; stopnja: StopnjaOpazovanja }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
-  if (typeof vklop !== "boolean") throw new Error("Neveljavna nastavitev.");
-  await writeJson(root, NASTAVITVE, { vklopljen: vklop });
-  return { vklopljen: vklop };
+  const stopnja = await stopnjaOpazovanja(root);
+  return { vklopljen: stopnja !== "nikoli", stopnja };
+}
+
+/** Nastavitev: `stopnja` (NALOGA-67) ali stara oblika `vklop` (true = »naloga«, false = »nikoli«). */
+export async function nastaviZaslonLastnik(vklop: unknown, token: string | null, dir?: string, stopnja?: unknown): Promise<{ vklopljen: boolean; stopnja: StopnjaOpazovanja }> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  let s: StopnjaOpazovanja;
+  if (stopnja !== undefined) {
+    if (!jeStopnja(stopnja)) throw new Error("Neveljavna nastavitev.");
+    s = stopnja;
+  } else {
+    if (typeof vklop !== "boolean") throw new Error("Neveljavna nastavitev.");
+    s = vklop ? "naloga" : "nikoli";
+  }
+  await writeJson(root, NASTAVITVE, { stopnja: s, vklopljen: s !== "nikoli" });
+  return { vklopljen: s !== "nikoli", stopnja: s };
+}
+
+/**
+ * NALOGA-67: maskiranje v BESEDILU opisa (ne v sliki): e-naslovi, telefonske in kartice (7+ stevk), vrednosti za »geslo/password/
+ * PIN/koda/token:«. Slike same Lina ne maskira; zasebna okna se ne posnamejo (zasebnoNaRacunalniku).
+ */
+export function maskirajOpis(s: string): string {
+  return s
+    .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu, "[skrito]")
+    .replace(/((?:gesl\p{L}*|password|passwort|pin|koda|code|token|api[ _-]?key|kljuc|ključ)\s*[:=]\s*)\S+/giu, "$1[skrito]")
+    .replace(/\+?\d[\d \-/.]{5,}\d/g, (m) => (m.replace(/\D/g, "").length >= 7 ? "[skrito]" : m));
 }
 
 /* ------------------------------------------------------------------ ciste funkcije */
@@ -353,19 +392,101 @@ async function privzetOpis(root: string, png: Buffer, navodilo: string, signal: 
 const napaka = (n: string): IzidOrodja => ({ ok: false, napaka: n });
 const jePng = (b: Buffer) => b.length > 8 && b[0] === 0x89 && b.subarray(1, 4).toString("ascii") === "PNG";
 
-export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): OrodjeOrkestratorja[] {
+/** Skupne odvisnosti orodij zaslona in opazovalca (NALOGA-67). */
+function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
   const root = resolveDataDir(dir);
   const izvedi = odv.izvedi ?? privzetiIzvajalec;
   const okolje = () => odv.okolje ?? process.env;
   const windows = () => odv.windows ?? jeWindows();
   const najdi = (ime: string) => (odv.najdi ?? privzetoNajdi(okolje(), windows()))(ime);
   const zdaj = odv.zdaj ?? Date.now;
+  const opisi = odv.opisi ?? ((png: Buffer, nav: string, s: AbortSignal) => privzetOpis(root, png, nav, s, odv.ponudnik));
+  const besedilo = (b: Buffer) => b.toString("utf8");
+
+  /** Pomanjsa PNG za model (convert, ce je), sicer izvirnik; prevelik izvirnik modelu ne gre. */
+  const zaModel = async (pot: string): Promise<Buffer | null> => {
+    if (najdi("convert") && !windows()) {
+      const cilj = pot.replace(/\.png$/, "-model.png");
+      const ok = await izvedi(najdi("convert")!, [pot, "-resize", "1600x1600>", cilj], { timeout: 30_000 }).then(() => true).catch(() => false);
+      if (ok) {
+        const b = await readFile(cilj).catch(() => null);
+        if (b && jePng(b) && b.length <= NAJVEC_ZA_MODEL_B) return b;
+      }
+    }
+    const b = await readFile(pot);
+    return b.length <= NAJVEC_ZA_MODEL_B ? b : null;
+  };
+
+  const opisPosnetka = async (pot: string, kaj: string, signal: AbortSignal): Promise<string> => {
+    const b = await zaModel(pot);
+    if (!b) return "Opis: posnetek je prevelik za model.";
+    const o = await opisi(b, `Opisi ta posnetek zaslona (${kaj}): napisi, gumbi, odprta okna, sporocila o napakah. Kratko, po slovensko. Vrednosti v poljih obrazcev, gesel in obvestil ne prepisuj.`, signal).catch(() => null);
+    return o ? `Opis (model): ${maskirajOpis(zakrijZnaneSkrivnosti(vidniZnaki(o))).slice(0, 3000)}` : "Opis: model za slike ni na voljo (mozgani asistentke).";
+  };
+
+  /**
+   * Posnetek okna v ospredju na racunalniku v `mapa`, opis z modelom, nato IZBRIS posnetka (in pomanjsane kopije za model):
+   * NALOGA-67 »posnetka ne shrani«. `preden` (ce je) dobi ime okna pred posnetkom - Lina pove, kaj gleda in zakaj.
+   */
+  const zajemiRacunalnik = async (mapa: string, signal: AbortSignal, preden?: (okno: string) => void): Promise<{ napaka: string } | { okno: string; opis: string }> => {
+    const orodje = izberiOrodjeZaslona(okolje(), najdi, windows());
+    if (!orodje) return { napaka: windows() ? "PowerShell ni na voljo." : "Ni zaslona (DISPLAY/WAYLAND_DISPLAY) ali orodja za posnetek (grim, import, gnome-screenshot, scrot, xwd)." };
+    // okno v ospredju: zasebno = zavrnitev
+    // X11: id, razred in naslov okna v ospredju; posname se samo to okno (ne obvestila in okna v ozadju)
+    const oknoX11 = async (): Promise<{ id: string; opis: string } | null> => {
+      const xd = najdi("xdotool");
+      if (!xd || !okolje().DISPLAY || okolje().WAYLAND_DISPLAY) return null;
+      const id = await izvedi(xd, ["getactivewindow"]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
+      if (!/^\d{1,12}$/.test(id)) return null;
+      const raz = await izvedi(xd, ["getwindowclassname", id]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
+      const ime = await izvedi(xd, ["getwindowname", id]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
+      return { id, opis: `${raz}\t${ime}` };
+    };
+    const oknoZdaj = async (): Promise<{ id: string | null; opis: string } | null> =>
+      windows()
+        ? izvedi(orodje.program, ["-NoProfile", "-NonInteractive", "-Command", PS_OKNO], { timeout: 20_000 }).then((r) => ({ id: null, opis: besedilo(r.stdout).trim() })).catch(() => null)
+        : oknoX11();
+    const pred = await oknoZdaj();
+    // brez okna v ospredju (Wayland, brez xdotool) ni posnetka: ves zaslon bi zajel tudi zasebna okna (drugi krog pregleda 43, N7)
+    if (!pred) return { napaka: "Okna v ospredju ni mogoce ugotoviti (Wayland ali brez xdotool), zato posnetka ni." };
+    if (zasebnoNaRacunalniku(pred.opis)) return { napaka: "Posnetek zavrnjen: v ospredju je okno s sporocili, posto ali gesli." };
+    const imeOkna = maskirajOpis(zakrijZnaneSkrivnosti(kratko(pred.opis.replace(/\t/g, " - "), 100))) || "neznano okno";
+    preden?.(imeOkna);
+    await mkdir(mapa, { recursive: true, mode: 0o700 });
+    const pot = path.join(mapa, `racunalnik-${zdaj()}-${randomBytes(3).toString("hex")}.png`);
+    const surova = orodje.pretvori ? `${pot}.xwd` : pot;
+    try {
+      const env = windows() ? { ...okolje(), LINA_ZASLON_CILJ: pot } : okolje();
+      const ok = await izvedi(orodje.program, orodje.args(surova, pred.id), { timeout: 60_000, env }).then(() => true).catch(() => false);
+      if (ok && orodje.pretvori) await izvedi(najdi("convert")!, [`xwd:${surova}`, `png:${pot}`], { timeout: 30_000 }).catch(() => undefined);
+      const st = await stat(pot).catch(() => null);
+      const png = ok && st?.isFile() && st.size <= NAJVEC_PNG_B ? await readFile(pot).catch(() => null) : null;
+      if (!png || !jePng(png)) return { napaka: `Posnetek ni uspel (${path.basename(orodje.program)}).` };
+      // okno se je med posnetkom zamenjalo (npr. na posto): posnetek zavrzen
+      const po = await oknoZdaj();
+      if (!po || po.id !== pred.id || po.opis !== pred.opis || zasebnoNaRacunalniku(po.opis)) {
+        return { napaka: "Posnetek zavrnjen: okno v ospredju se je med posnetkom zamenjalo." };
+      }
+      return { okno: imeOkna, opis: await opisPosnetka(pot, "racunalnik", signal) };
+    } finally {
+      for (const p of [surova, pot, pot.replace(/\.png$/, "-model.png")]) await rm(p, { force: true }).catch(() => undefined);
+    }
+  };
+
+  return { root, izvedi, okolje, windows, najdi, zdaj, besedilo, zaModel, opisPosnetka, zajemiRacunalnik };
+}
+
+/** NALOGA-67: zajem racunalnika za opazovalca v ozadju (ista pot in ista vrata zasebnosti kot orodje naloge). */
+export function zajemRacunalnika(dir?: string, odv: OdvisnostiZaslona = {}) {
+  return pripraviZaslon(dir, odv).zajemiRacunalnik;
+}
+
+export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): OrodjeOrkestratorja[] {
+  const { root, izvedi, zdaj, besedilo, opisPosnetka, zajemiRacunalnik } = pripraviZaslon(dir, odv);
   const pocakaj = odv.pocakaj ?? ((ms: number, signal: AbortSignal) => new Promise<void>((r) => {
     const t = setTimeout(r, ms);
     signal.addEventListener("abort", () => (clearTimeout(t), r()), { once: true });
   }));
-  const opisi = odv.opisi ?? ((png: Buffer, nav: string, s: AbortSignal) => privzetOpis(root, png, nav, s, odv.ponudnik));
-  const besedilo = (b: Buffer) => b.toString("utf8");
 
   const adb = async (naprava: string, args: string[], o?: { maxBuffer?: number; timeout?: number }) => izvedi("adb", ["-s", naprava, ...args], o);
 
@@ -395,27 +516,6 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
     const pot = path.join(m, `${vir.replace(/[^A-Za-z0-9]/g, "_").slice(0, 40)}-${zdaj()}.png`);
     await writeFile(pot, png, { mode: 0o600, flag: "wx" });
     return pot;
-  };
-
-  /** Pomanjsa PNG za model (convert, ce je), sicer izvirnik; prevelik izvirnik modelu ne gre. */
-  const zaModel = async (pot: string): Promise<Buffer | null> => {
-    if (najdi("convert") && !windows()) {
-      const cilj = pot.replace(/\.png$/, "-model.png");
-      const ok = await izvedi(najdi("convert")!, [pot, "-resize", "1600x1600>", cilj], { timeout: 30_000 }).then(() => true).catch(() => false);
-      if (ok) {
-        const b = await readFile(cilj).catch(() => null);
-        if (b && jePng(b) && b.length <= NAJVEC_ZA_MODEL_B) return b;
-      }
-    }
-    const b = await readFile(pot);
-    return b.length <= NAJVEC_ZA_MODEL_B ? b : null;
-  };
-
-  const opisPosnetka = async (pot: string, kaj: string, signal: AbortSignal): Promise<string> => {
-    const b = await zaModel(pot);
-    if (!b) return "Opis: posnetek je prevelik za model.";
-    const o = await opisi(b, `Opisi ta posnetek zaslona (${kaj}): napisi, gumbi, odprta okna, sporocila o napakah. Kratko, po slovensko.`, signal).catch(() => null);
-    return o ? `Opis (model): ${zakrijZnaneSkrivnosti(vidniZnaki(o)).slice(0, 3000)}` : "Opis: model za slike ni na voljo (mozgani asistentke).";
   };
 
   /** Posnetek naprave z vrati zasebnosti pred in po posnetku (okno se vmes ne sme zamenjati). */
@@ -506,52 +606,19 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
       rokMs: 120_000,
       definicija: {
         ime: "posnetek_zaslona_racunalnika",
-        opis: "Posnetek okna v ospredju na tem racunalniku (PNG v delovno mapo naloge) in kratek opis z modelom asistentke. Zasebna okna (posta, klepet, gesla) so zavrnjena. namen = zakaj Lina gleda.",
+        opis: "Pogled na okno v ospredju na tem racunalniku: kratek opis z modelom asistentke; posnetek se po opisu izbrise (ni shranjen). Zasebna okna (posta, klepet, gesla) so zavrnjena. namen = zakaj Lina gleda (lastnik ga vidi).",
         parametri: { type: "object", properties: { namen: { type: "string", minLength: 3, maxLength: 300 } }, required: ["namen"] },
       },
       izvedi: async (a, k) => {
         const off = await vklopljeno();
         if (off) return off;
-        if (!mapaZaslonaNaloge(root, k.nalogaId)) return napaka("Neveljaven id naloge.");
-        const orodje = izberiOrodjeZaslona(okolje(), najdi, windows());
-        if (!orodje) return napaka(windows() ? "PowerShell ni na voljo." : "Ni zaslona (DISPLAY/WAYLAND_DISPLAY) ali orodja za posnetek (grim, import, gnome-screenshot, scrot, xwd).");
-        // okno v ospredju: zasebno = zavrnitev; neznano = posnetek ostane lokalno (modelu ne gre)
-        // X11: id, razred in naslov okna v ospredju; posname se samo to okno (ne obvestila in okna v ozadju)
-        const oknoX11 = async (): Promise<{ id: string; opis: string } | null> => {
-          const xd = najdi("xdotool");
-          if (!xd || !okolje().DISPLAY || okolje().WAYLAND_DISPLAY) return null;
-          const id = await izvedi(xd, ["getactivewindow"]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
-          if (!/^\d{1,12}$/.test(id)) return null;
-          const raz = await izvedi(xd, ["getwindowclassname", id]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
-          const ime = await izvedi(xd, ["getwindowname", id]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
-          return { id, opis: `${raz}\t${ime}` };
-        };
-        const oknoZdaj = async (): Promise<{ id: string | null; opis: string } | null> =>
-          windows()
-            ? izvedi(orodje.program, ["-NoProfile", "-NonInteractive", "-Command", PS_OKNO], { timeout: 20_000 }).then((r) => ({ id: null, opis: besedilo(r.stdout).trim() })).catch(() => null)
-            : oknoX11();
-        const pred = await oknoZdaj();
-        // brez okna v ospredju (Wayland, brez xdotool) ni posnetka: ves zaslon bi zajel tudi zasebna okna (drugi krog pregleda 43, N7)
-        if (!pred) return napaka("Okna v ospredju ni mogoce ugotoviti (Wayland ali brez xdotool), zato posnetka ni.");
-        if (zasebnoNaRacunalniku(pred.opis)) return napaka("Posnetek zavrnjen: v ospredju je okno s sporocili, posto ali gesli.");
-        const m = mapaZaslonaNaloge(root, k.nalogaId)!;
-        await mkdir(m, { recursive: true, mode: 0o700 });
-        const pot = path.join(m, `racunalnik-${zdaj()}.png`);
-        const surova = orodje.pretvori ? `${pot}.xwd` : pot;
-        const env = windows() ? { ...okolje(), LINA_ZASLON_CILJ: pot } : okolje();
-        const ok = await izvedi(orodje.program, orodje.args(surova, pred.id), { timeout: 60_000, env }).then(() => true).catch(() => false);
-        if (ok && orodje.pretvori) await izvedi(najdi("convert")!, [`xwd:${surova}`, `png:${pot}`], { timeout: 30_000 }).catch(() => undefined);
-        if (orodje.pretvori) await rm(surova, { force: true });
-        const st = await stat(pot).catch(() => null);
-        const png = ok && st?.isFile() && st.size <= NAJVEC_PNG_B ? await readFile(pot).catch(() => null) : null;
-        if (!png || !jePng(png)) return napaka(`Posnetek ni uspel (${path.basename(orodje.program)}).`);
-        // okno se je med posnetkom zamenjalo (npr. na posto): posnetek zavrzen
-        const po = await oknoZdaj();
-        if (!po || po.id !== pred.id || po.opis !== pred.opis || zasebnoNaRacunalniku(po.opis)) {
-          await rm(pot, { force: true });
-          return napaka("Posnetek zavrnjen: okno v ospredju se je med posnetkom zamenjalo.");
-        }
-        return { ok: true, rezultat: `Posnetek zaslona: ${pot}\n${await opisPosnetka(pot, "racunalnik", k.signal)}` };
+        const m = mapaZaslonaNaloge(root, k.nalogaId);
+        if (!m) return napaka("Neveljaven id naloge.");
+        // NALOGA-67: Lina pove, kaj gleda in zakaj (dogodek naloge), in da posnetka ne shrani
+        const namen = maskirajOpis(zakrijZnaneSkrivnosti(kratko(typeof a.namen === "string" ? a.namen : "", 200))) || "naloga";
+        const z = await zajemiRacunalnik(m, k.signal, (okno) => k.obvesti?.(`Gledam okno »${okno}«, ker: ${namen}. Posnetka ne shranim.`));
+        if ("napaka" in z) return napaka(z.napaka);
+        return { ok: true, rezultat: `Pogled na okno »${z.okno}« (posnetek ni shranjen).\n${z.opis}` };
       },
     },
     {

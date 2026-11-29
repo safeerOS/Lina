@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import {
   dnevnaMotivacijaFn,
   izbrisiSpominPogovorovFn,
@@ -7,6 +7,8 @@ import {
   samoucenjeFn,
   zaslonStikaloFn,
   nastaviZaslonStikaloFn,
+  povzetkiOpazovanjaFn,
+  pozabiPovzetkeOpazovanjaFn,
   nastaviSamoucenjeFn,
   pozabiTemoFn,
   pozabiVseSamoucenjeFn,
@@ -489,43 +491,90 @@ export function SpominPogovorovStikalo({ razred }: { razred: string }) {
   );
 }
 
-/** Naloga 43: stikalo »Lina sme videti zaslon« (privzeto vklopljeno): posnetki zaslona racunalnika in naprav za naloge lastnika. */
+/**
+ * Naloga 43 + NALOGA-67: opazovanje racunalnika po stopnjah (Nikoli / Samo ko dam nalogo / Obcasni povzetki / Sproti), privzeto
+ * »Samo ko dam nalogo«; pri obcasnih in sprotnih povzetkih seznam, kaj je Lina videla in zakaj, z izbrisom.
+ */
+const STOPNJE = [
+  { id: "nikoli", napis: "opNikoli", opis: "opNikoliOpis" },
+  { id: "naloga", napis: "opNaloga", opis: "opNalogaOpis" },
+  { id: "obcasno", napis: "opObcasno", opis: "opObcasnoOpis" },
+  { id: "sproti", napis: "opSproti", opis: "opSprotiOpis" },
+] as const;
+type Stopnja = (typeof STOPNJE)[number]["id"];
+
 export function ZaslonStikalo({ razred }: { razred: string }) {
-  const [vklop, setVklop] = useState<boolean | null>(null);
+  const [stopnja, setStopnja] = useState<Stopnja | null>(null);
+  const [povzetki, setPovzetki] = useState<Array<{ cas: string; okno: string; opis: string; zakaj: string }>>([]);
   const [sporocilo, setSporocilo] = useState("");
+  const ime = useId();
   useEffect(() => {
     let zivo = true;
     zaslonStikaloFn()
       .then((n) => {
-        if (zivo) setVklop(n.vklopljen);
+        if (zivo) setStopnja(n.stopnja);
+      })
+      .catch(() => undefined);
+    povzetkiOpazovanjaFn()
+      .then((n) => {
+        if (zivo) setPovzetki(n.povzetki);
       })
       .catch(() => undefined);
     return () => {
       zivo = false;
     };
   }, []);
-  async function spremeni(nov: boolean) {
+  async function spremeni(nov: Stopnja) {
     setSporocilo("");
     try {
-      setVklop((await nastaviZaslonStikaloFn({ data: { vklop: nov } })).vklopljen);
+      setStopnja((await nastaviZaslonStikaloFn({ data: { stopnja: nov } })).stopnja);
     } catch {
       setSporocilo(t2("zaslonNapaka"));
     }
   }
-  if (vklop === null) return null;
+  async function pozabiPovzetke() {
+    setSporocilo("");
+    try {
+      setPovzetki((await pozabiPovzetkeOpazovanjaFn()).povzetki);
+    } catch {
+      setSporocilo(t2("zaslonNapaka"));
+    }
+  }
+  if (stopnja === null) return null;
   return (
-    <div className="mt-4">
-      <label className={razred}>
-        <input type="checkbox" checked={vklop} onChange={(e) => void spremeni(e.target.checked)} />
-        {t2("zaslonNaslov")}
-      </label>
-      <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("zaslonOpis")}</p>
+    <fieldset className="mt-4">
+      <legend className="text-xs font-semibold">{t2("opNaslov")}</legend>
+      {STOPNJE.map((s) => (
+        <div key={s.id}>
+          <label className={razred}>
+            <input type="radio" name={`op-${ime}`} value={s.id} checked={stopnja === s.id} aria-describedby={`op-${ime}-${s.id}`} onChange={() => void spremeni(s.id)} />
+            {t2(s.napis)}
+          </label>
+          <p id={`op-${ime}-${s.id}`} className="ml-6 text-xs text-[var(--color-moss)]">{t2(s.opis)}</p>
+        </div>
+      ))}
+      <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("opSkupno")}</p>
+      {povzetki.length ? (
+        <details className="mt-2 text-xs">
+          <summary className="cursor-pointer">{t2("opPovzetki")} ({povzetki.length})</summary>
+          <ul className="mt-1 flex flex-col gap-1">
+            {[...povzetki].reverse().map((p) => (
+              <li key={p.cas} className="rounded-lg border border-[var(--color-rule)] p-2">
+                <p className="font-medium">{new Date(p.cas).toLocaleString()} · {p.okno}</p>
+                <p className="text-[var(--color-moss)]">{p.zakaj}</p>
+                <p className="whitespace-pre-wrap break-words">{p.opis}</p>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="lina-gumb-majhen mt-2" onClick={() => void pozabiPovzetke()}>{t2("opPozabiPovzetke")}</button>
+        </details>
+      ) : null}
       {sporocilo ? (
         <p role="status" className="text-xs text-[var(--color-brass)]">
           {sporocilo}
         </p>
       ) : null}
-    </div>
+    </fieldset>
   );
 }
 

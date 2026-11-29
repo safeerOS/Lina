@@ -387,6 +387,8 @@ export type Orkestrator = {
   indeksObnovljen(): boolean;
   /** Naloga 19: imena orodij v registru (vgrajena + dodana). */
   imenaOrodij(): string[];
+  /** NALOGA-67: razred tveganja orodja iz registra (dnevnik dejanj); neznano orodje = undefined. */
+  razredOrodja(ime: string): import("./orkestrator.ts").RazredTveganja | undefined;
 };
 
 const VELJAVEN_ID = /^o-[a-f0-9]{16}$/;
@@ -1528,6 +1530,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     seznam: seznamVeljavnih,
     indeksObnovljen: () => brezVnosa.size > 0,
     imenaOrodij: () => [...register.keys()],
+    razredOrodja: (ime) => register.get(ime)?.razred,
   };
 }
 
@@ -1568,7 +1571,8 @@ type PotrditevVmesnika = { vprasanjeId: string; zgostitev: string; predogled: st
 export type StanjeOrkestratorja = {
   vklopljen: boolean;
   indeksObnovljen: boolean;
-  naloge: Array<JavnaNalogaOrkestratorja & { potrditev: PotrditevVmesnika | null; odlozene: Array<PotrditevVmesnika & { orodje: string }> }>;
+  /** dejanja (NALOGA-67): dnevnik dejanj iz celega stanja naloge (ne samo iz zadnjih dogodkov). */
+  naloge: Array<JavnaNalogaOrkestratorja & { potrditev: PotrditevVmesnika | null; odlozene: Array<PotrditevVmesnika & { orodje: string }>; dejanja: import("./dnevnik-dejanj.ts").DejanjeAgenta[] }>;
   /** NALOGA-57: samo v odgovoru na ukaz »ucenje-*« (kartica Ucenje iz izkusenj). */
   ucenjeIzkusenj?: import("./ucenje-izkusenj.server.ts").PregledUcenja;
 };
@@ -1580,7 +1584,9 @@ export async function stanjeOrkestratorja(token: string | null, dir?: string): P
   const { stanjeVprasanjZaRoot } = await import("./vprasanja-agentov.server.ts");
   const vprasanja = stanjeVprasanjZaRoot(root).vprasanja;
   // naloga 14 N3: preverjene najprej (stabilno, po zacetku), da podtaknjene nepreverjene z novejsim zacetkom ne skrijejo pravih
-  const naloge = (await orkestrator(dir).seznam()).sort((a, b) => Number(!!a.nepreverjeno) - Number(!!b.nepreverjeno)).slice(0, 20).map((s) => {
+  const { dejanjaNaloge } = await import("./dnevnik-dejanj.ts");
+  const ork = orkestrator(dir);
+  const naloge = (await ork.seznam()).sort((a, b) => Number(!!a.nepreverjeno) - Number(!!b.nepreverjeno)).slice(0, 20).map((s) => {
     const j = javnaNaloga(s);
     const v = j.cakanje?.vprasanjeId && !j.nepreverjeno ? vprasanja.find((x) => x.id === j.cakanje!.vprasanjeId && x.stanje === "caka") : undefined;
     const odlozene = j.nepreverjeno ? [] : j.odlozeni.flatMap((e) => {
@@ -1588,7 +1594,9 @@ export async function stanjeOrkestratorja(token: string | null, dir?: string): P
       return w ? [{ orodje: e.orodje, vprasanjeId: w.id, zgostitev: w.zgostitev, predogled: w.predogled, odrezano: w.odrezano }] : [];
     });
     // potrditev veze zgostitev prikazanega vnosa (ista kot pri vprasanjih agentov): lastnik potrdi natanko to, kar vidi
-    return { ...j, potrditev: v ? { vprasanjeId: v.id, zgostitev: v.zgostitev, predogled: v.predogled, odrezano: v.odrezano } : null, odlozene };
+    // nepreverjena naloga (podtaknjena datoteka) nima dnevnika dejanj: njeni klici niso nujno izvedeni
+    const dejanja = j.nepreverjeno ? [] : dejanjaNaloge(s, (ime) => ork.razredOrodja(ime), zakrijSkrivnosti);
+    return { ...j, potrditev: v ? { vprasanjeId: v.id, zgostitev: v.zgostitev, predogled: v.predogled, odrezano: v.odrezano } : null, odlozene, dejanja };
   });
   return { vklopljen: await jeOrkestratorVklopljen(dir), indeksObnovljen: orkestrator(dir).indeksObnovljen(), naloge };
 }

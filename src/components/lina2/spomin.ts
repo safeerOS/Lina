@@ -1,5 +1,6 @@
 import { pozabiSpominVmesnikaFn, preberiSpominVmesnikaFn, shraniSpominVmesnikaFn } from "@/lib/lina/functions.ts";
 import { ustvariOdjemalecSpomina } from "@/lib/lina/spomin-odjemalec.ts";
+import { verigaPredlogov } from "./predlogi-odjemalec.ts";
 import { DOGODEK_POZABI, pocistiLokalnoShrambo, pocistiPodokna, type PopravekSpomina, type SpominVmesnika } from "@/lib/lina/spomin-vmesnika.ts";
 
 /**
@@ -46,7 +47,8 @@ export async function nastaviZapomni(vklop: boolean): Promise<SpominVmesnika> {
 
 /** »Pozabi«: streznik (zaslon, osnutek, drsniki, filtri, okno) in lokalni zapisi vmesnika v brskalniku. */
 export async function pozabiVse(): Promise<SpominVmesnika> {
-  const s = await odjemalec.pozabiVse();
+  // NALOGA-67: streznik izbrise tudi profil predlogov; obiski na poti morajo pristati pred tem (ista veriga)
+  const s = await verigaPredlogov.vVerigi(() => odjemalec.pozabiVse());
   try {
     pocistiLokalnoShrambo(window.localStorage);
   } catch {

@@ -80,6 +80,9 @@ export async function pozabiSpominVmesnika(token: string | null, dir?: string): 
     const nov = prazenSpomin((await beriZaZapis(root)).zapomni);
     await writeJson(root, DATOTEKA_SPOMINA, nov);
     await odstraniOkno(root);
+    // NALOGA-67: »Pozabi« izbrise tudi profil osebnih predlogov in povzetke opazovanja racunalnika
+    await (await import("./predlogi.server.ts")).pozabiProfilPredlogov(root);
+    await (await import("./opazovanje.server.ts")).pozabiPovzetke(root);
     return nov;
   });
 }

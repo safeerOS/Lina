@@ -10,6 +10,7 @@ import type { BrainPublic, CallSession } from "@/lib/lina/types.ts";
 import type { OznakaLinije } from "@/lib/lina/oznaka-linije.ts";
 import { AsistentPanel, DanesKartica } from "@/components/lina2/pogovor.tsx";
 import { MotivacijaBesedilo } from "./mediji.tsx";
+import { PredlogDomov } from "./predlog-domov.tsx";
 import {
   KLJUC_IZBIRE, NAJVEC_PLOSCIC, STRAN_PLOSCICE, izbirnePloscice, jeOknoVidno, preklopiOkno, preklopiPloscico, privzetaIzbira,
   razberiIzbiro, serializirajIzbiro, vidnePloscice, zadnjiKliciDomov, type IdOkna, type IdPloscice, type IzbiraDomov,
@@ -432,6 +433,9 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
               </li>
             ))}
           </ul>
+          )}
+          {urejanje ? null : (
+            <PredlogDomov pripete={izbira.ploscice} imePloscice={(id) => t(OPIS_PLOSCIC[id].besedilo)} onDodaj={(id) => shraniIzbiro(preklopiPloscico(izbira, id))} />
           )}
         </div>
         <AsistentPanel kompakt brain={brain} ukaz={ukaz} glas={glas} onPrevzeto={onPrevzeto} onOdpriPogovor={() => onOdpri("pogovor")} />

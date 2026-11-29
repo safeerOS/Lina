@@ -161,15 +161,15 @@ describe("naloga 43: izbira orodja za posnetek racunalnika", () => {
 });
 
 describe("naloga 43: posnetek zaslona racunalnika", () => {
-  it("PNG nastane v delovni mapi naloge, model dobi bajte PNG", async () => {
+  // NALOGA-67 (lastnik 29. 11. 2026: »posnetka ne shrani«): PNG nastane v delovni mapi naloge samo za opis in se nato izbrise
+  it("PNG nastane v delovni mapi naloge samo za opis (model dobi bajte PNG), nato je izbrisan", async () => {
     const root = await koren();
     const l = lazno({ fokus: OSPREDJE });
     const r = await poImenu(orodjaLine(root, { zaslon: l.odv })).get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "preverim okno" }, ctx());
     assert.ok("ok" in r && r.ok, JSON.stringify(r));
     const mapa = path.join(root, "delo", NALOGA, "zaslon");
-    const dat = await readdir(mapa);
-    assert.equal(dat.length, 1);
-    assert.deepEqual(await readFile(path.join(mapa, dat[0]!)), PNG);
+    assert.ok(l.klici.some((k) => k[0] === "/lazno/import" && k[k.length - 1]!.startsWith(mapa)), JSON.stringify(l.klici));
+    assert.deepEqual(await readdir(mapa), []);
     assert.match(r.rezultat, /Opis \(model\): Na zaslonu je okno terminala/);
     assert.equal(l.opisi.length, 1);
     assert.deepEqual(l.opisi[0]!.subarray(0, 4), PNG.subarray(0, 4));
@@ -216,7 +216,8 @@ describe("naloga 43: posnetek zaslona racunalnika", () => {
     const o = poImenu(orodjaLine(root, { zaslon: l.odv }));
     const r = await o.get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, ctx());
     assert.ok("ok" in r && r.ok, JSON.stringify(r));
-    assert.equal((await readdir(path.join(root, "delo", NALOGA, "zaslon"))).length, 1);
+    // NALOGA-67: posnetek po opisu izbrisan
+    assert.equal((await readdir(path.join(root, "delo", NALOGA, "zaslon"))).length, 0);
     assert.equal(l.opisi.length, 1);
     // pot ni v ukazu (presledki in narekovaji v poti Windows), samo v okolju
     assert.ok(l.klici.every((k) => !k.join(" ").includes(root)));
