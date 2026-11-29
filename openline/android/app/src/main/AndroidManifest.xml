@@ -172,6 +172,12 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- Naloga 93: zdravje tajnice vsako uro (prijava Google, kljuc ADB, vloga, dovoljenja); nicesar ne spremeni. -->
+        <service
+            android:name=".shell.TajnicaZdravjeJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <service
             android:name=".shell.PairingService"
             android:exported="false"

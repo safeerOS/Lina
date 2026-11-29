@@ -93,6 +93,9 @@ class GeminiLiveOdjemalec(
         }, "lina-konec-klica").start()
     }
     var naNapako: ((String) -> Unit)? = null
+
+    /** Naloga 93: prijava Google ni dala zetona (potek, preklic, brez omrezja); klic gre na drugo pot, uporabnik pa mora izvedeti. */
+    var naNeuspehMozganov: (() -> Unit)? = null
     /** Ob koncu klica: zapis (ime, stevilka, podjetje, sporocilo). Aplikacija ga zapise tudi v datoteko v mapi uporabnika. */
     var naKlicZakljucen: ((ZapisKlica) -> Unit)? = null
     /** Stevilka klicatelja za naslednji klic; nastavi jo aplikacija, preden se klic zacne. */
@@ -237,6 +240,7 @@ class GeminiLiveOdjemalec(
                 val zeton = try { googleZeton.zeton() } catch (e: Exception) { null }
                 val p = projekt()
                 if (zeton == null || p == null) {
+                    naNeuspehMozganov?.invoke()
                     izbiraPoti.neuspeh(pot)
                     return poskusiPovezavo(zacasnaNapaka)
                 }

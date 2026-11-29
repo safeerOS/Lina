@@ -62,7 +62,8 @@ object GoogleOAuth {
         return parametri["code"]?.takeIf { it.isNotEmpty() }
     }
 
-    class Zetona(val dostop: String, val osvezitveni: String?, val potecePoS: Long)
+    /** osvezitveniPotecePoS: Google refresh_token_expires_in (casovno omejena prijava, npr. aplikacija v nacinu Testing); null = brez roka. */
+    class Zetona(val dostop: String, val osvezitveni: String?, val potecePoS: Long, val osvezitveniPotecePoS: Long? = null)
 
     private val json = Json { ignoreUnknownKeys = true }
     private val obrazec = mapOf("Content-Type" to "application/x-www-form-urlencoded")
@@ -70,8 +71,28 @@ object GoogleOAuth {
     private fun razberi(telo: String): Zetona? {
         val o = try { json.parseToJsonElement(telo) as? JsonObject } catch (e: Exception) { null } ?: return null
         val dostop = (o["access_token"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() } ?: return null
-        return Zetona(dostop, (o["refresh_token"] as? JsonPrimitive)?.contentOrNull, (o["expires_in"] as? JsonPrimitive)?.longOrNull ?: 3600L)
+        return Zetona(
+            dostop,
+            (o["refresh_token"] as? JsonPrimitive)?.contentOrNull,
+            (o["expires_in"] as? JsonPrimitive)?.longOrNull ?: 3600L,
+            (o["refresh_token_expires_in"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 },
+        )
     }
+
+    enum class IzidPreverbe { VELJA, ZAVRNJENO, NEZNANO }
+
+    /**
+     * Naloga 93: zdravje tajnice brez porabe denarja - samo osvezitev zetona (ne klic modela). 400/401 = Google je prijavo
+     * zavrnil (potek, preklic) -> nova prijava; drugo (5xx, 429, brez omrezja) = NEZNANO, nikoli lazna napaka ali lazna zelena.
+     */
+    fun preveriPrijavo(prenos: Prenos, osvezitveni: String): Pair<IzidPreverbe, Zetona?> = try {
+        val o = prenos.post(NASLOV_ZETONA, obrazec, "client_id=${enc(ID_ODJEMALCA)}&refresh_token=${enc(osvezitveni)}&grant_type=refresh_token", 20000L)
+        when (o.koda) {
+            200 -> razberi(o.telo)?.let { IzidPreverbe.VELJA to it } ?: (IzidPreverbe.NEZNANO to null)
+            400, 401 -> IzidPreverbe.ZAVRNJENO to null
+            else -> IzidPreverbe.NEZNANO to null
+        }
+    } catch (e: IOException) { IzidPreverbe.NEZNANO to null }
 
     fun zamenjajKodo(prenos: Prenos, koda: String, preverjalnik: String): Zetona? = try {
         val telo = "client_id=${enc(ID_ODJEMALCA)}&code=${enc(koda)}&code_verifier=${enc(preverjalnik)}&grant_type=authorization_code&redirect_uri=${enc(PRESMERITEV)}"
@@ -105,6 +126,14 @@ class GoogleZetonOsvezevalnik(
     @Synchronized fun odjava() { dostop = null; pretece = 0; shramba.izbrisi() }
 
     fun prijavljen(): Boolean = shramba.preberi() != null
+
+    /** Naloga 93: preverba prijave za zdravje tajnice; veljaven odgovor ostane kot dostopni zeton (prihrani naslednjo osvezitev). */
+    @Synchronized fun preveri(): GoogleOAuth.IzidPreverbe {
+        val os = shramba.preberi()?.izpostavi() ?: return GoogleOAuth.IzidPreverbe.NEZNANO
+        val (izid, z) = GoogleOAuth.preveriPrijavo(prenos, os)
+        z?.let { nastavi(it) }
+        return izid
+    }
 
     @Synchronized override fun zeton(): String? {
         dostop?.takeIf { zdaj() < pretece - 60_000 }?.let { return it }

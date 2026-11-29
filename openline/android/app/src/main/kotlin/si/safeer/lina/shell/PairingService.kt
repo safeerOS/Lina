@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.IBinder
 import si.safeer.lina.AppLocale
 import si.safeer.lina.R
+import si.safeer.lina.protocol.AdbTlsIdentity
 import si.safeer.lina.protocol.FailureMessages
 import si.safeer.lina.protocol.ShownError
 import io.github.muntashirakon.adb.android.AdbMdns
@@ -71,15 +72,28 @@ class PairingService : Service() {
             val message = try {
                 ShellLauncher.pair(this, port, code)
                 notify(status(getString(R.string.pair_starting)))
-                when (val result = ShellLauncher.ensureRunning(this)) {
-                    ShellLauncher.Result.Running -> getString(R.string.pair_ready) + "\n" + keepNote()
-                    ShellLauncher.Result.Held -> getString(R.string.pair_ready_held) + "\n" + keepNote()
-                    ShellLauncher.Result.PairingRequired -> getString(R.string.pair_rejected)
-                    ShellLauncher.Result.NeedsWifi -> getString(R.string.pair_need_wifi)
-                    is ShellLauncher.Result.Failed -> getString(R.string.pair_failed, textFor(result.reason))
+                // Naloga 93: seznanitev je USPELA; zavrnitev povezave ponovi z zamiki in je nikoli ne prikazi kot "ni sprejeto".
+                val result = AdbTlsIdentity.launchAfterPair(
+                    attempt = { ShellLauncher.ensureRunning(this, justPaired = true) },
+                    pairingRequired = { it == ShellLauncher.Result.PairingRequired },
+                    sleep = { Thread.sleep(it) },
+                )
+                when (AdbTlsIdentity.messageAfterPair(
+                    running = result == ShellLauncher.Result.Running,
+                    held = result == ShellLauncher.Result.Held,
+                    pairingRequired = result == ShellLauncher.Result.PairingRequired,
+                    needsWifi = result == ShellLauncher.Result.NeedsWifi,
+                )) {
+                    AdbTlsIdentity.PairMessage.READY -> getString(R.string.pair_ready) + "\n" + keepNote()
+                    AdbTlsIdentity.PairMessage.READY_HELD -> getString(R.string.pair_ready_held) + "\n" + keepNote()
+                    AdbTlsIdentity.PairMessage.ACCEPTED_BUT_REFUSED -> getString(R.string.pair_accepted_refused)
+                    AdbTlsIdentity.PairMessage.NEEDS_WIFI -> getString(R.string.pair_need_wifi)
+                    AdbTlsIdentity.PairMessage.FAILED ->
+                        getString(R.string.pair_failed, textFor((result as? ShellLauncher.Result.Failed)?.reason))
                 }
             } catch (error: Exception) {
-                val key = ShownError.resource("pair_error", error.message)
+                // Naloga 93: zamenjan kljuc brez ponastavitve TLS - pot naprej je zapiranje Line, ne nova koda.
+                val key = if (error.message == "restart_required") "pair_restart_required" else ShownError.resource("pair_error", error.message)
                 val id = resources.getIdentifier(key, "string", packageName)
                 if (id != 0) getString(id) else getString(R.string.pair_error)
             }

@@ -17,6 +17,7 @@ class BootReceiver : BroadcastReceiver() {
         GatewayConnectionService.start(app)
         // Naloga 89: po ponovnem zagonu je brezzicno odpravljanje napak pogosto izklopljeno; uporabnik izve takoj.
         AdbKeyWatch.obZagonu(app)
+        TajnicaZdravje.obZagonu(app)
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             Thread { runCatching { ShellLauncher.ensureRunning(app) } }.start()
         }
