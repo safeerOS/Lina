@@ -88,7 +88,8 @@ const VEZAVE: Array<[string, RegExp]> = [
   // NALOGA-84: vsebina kernel_zapisi gre v vrata in v vprasanje lastnika; pot brez gita (patch) preveri datoteke varoval v drevesu
   ["lina-kernel.server.ts", /potrebujePotrditev\(\{ vrsta: "zapis", pot: String\(a\.pot\) \}, k, typeof a\.vsebina === "string" \? a\.vsebina : ""\)/],
   ["lina-kernel.server.ts", /\}, String\(a\.vsebina\)\);/],
-  ["claude-naloge-vodja.server.ts", /\[await odtisVaroval\(zd\.pot\), await odtisVaroval\(nova\)\]/],
+  ["claude-naloge-vodja.server.ts", /const pred = await odtisVaroval\(zd\.pot\);/],
+  ["claude-naloge-vodja.server.ts", /const poPreizkusih = await spremenjenaVarovala\(\);\n\s*if \(poPreizkusih === null \|\| poPreizkusih\.length\) return sporVaroval/],
   ["kanal-claude.server.ts", /vrataDejanja\(this\.root, "kanal-claude", `\$\{orodje\}/],
   ["kanal-claude.server.ts", /vrataDejanja\(this\.root, "kanal-claude", `\$\{dejanje\}/],
   // n8n, gradnje GitHub, avtonomija, narocila, dodatki in n8n s telefona: samodejna odobritev gre samo prek najdiDovoljenje (vrata so v njem)

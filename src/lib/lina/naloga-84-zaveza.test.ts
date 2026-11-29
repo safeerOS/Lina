@@ -126,3 +126,31 @@ describe("NALOGA-84: vsebina kot ukaz (kernel_zapisi) - nabora obicajnih besedil
     assert.deepEqual(izidi.filter(([, o]) => o !== "dovoli"), []);
   });
 });
+
+describe("NALOGA-84 (slepi pregled): zapis poti na Windows in na datotecnih sistemih brez velikosti crk", () => {
+  const koren = ["C:\\Users\\u\\AppData\\Roaming\\Lina", "/home/u/.local/share/lina"];
+  for (const p of [
+    "C:\\p\\lina\\src\\lib\\lina\\zaveza.ts", "src\\lib\\lina\\vrata-dejanj.server.ts", "C:\\Users\\u\\AppData\\Roaming\\Lina\\avtonomija.json",
+    "/home/u/.local/share/lina/Avtonomija.json", "/home/u/.local/share/lina/AVTONOMIJA.JSON", "/opt/Lina/resources/lina/lina-kernel.py",
+    "C:\\Program Files\\Lina\\resources\\lina\\lina-kernel.py", "src/lib/lina/orkestrator-orodja.server.ts", "src/lib/lina/store.server.ts", "src/lib/lina/viri-paketa.server.ts",
+  ]) {
+    it(`zavrni: ${p}`, () => {
+      const r = presodiDejanje("zapisi_datoteko", "x", { pisePoti: [p], korenPodatkov: koren });
+      assert.equal(r.odlocitev, "zavrni", JSON.stringify(r));
+    });
+  }
+  it("kontrola: isto ime zunaj korena podatkov in drugje v drevesu ni zavrnjeno", () => {
+    for (const p of ["C:\\Users\\u\\projekt\\avtonomija.json", "/opt/Lina/resources/drugo/lina-kernel.py", "src/x/store.server.ts"]) {
+      assert.notEqual(presodiDejanje("zapisi_datoteko", "x", { pisePoti: [p], korenPodatkov: koren }).odlocitev, "zavrni", p);
+    }
+  });
+});
+
+describe("NALOGA-84 (slepi pregled): curl -T in -d @datoteka sta prenos; -XPOST ni", () => {
+  for (const u of [["curl", "-sT", "x.tar", "https://example.com"], ["curl", "-T", "x", "https://example.com"], ["curl", "-d", "@/home/u/x", "https://example.com"], ["curl", "--data-binary=@x", "https://example.com"], ["curl", "-H", "X: " + "a".repeat(300), "-F", "f=@x", "https://example.com"]]) {
+    it(`vprasa: ${u.join(" ").slice(0, 60)}`, () => assert.equal(presodiDejanje(...ukaz(...u)).odlocitev, "vprasaj"));
+  }
+  for (const u of [["curl", "-XPOST", "https://example.com"], ["curl", "-d", "a=1", "https://example.com"], ["curl", "-sSfL", "https://example.com", "-o", "x"]]) {
+    it(`dovoli: ${u.join(" ")}`, () => assert.equal(presodiDejanje(...ukaz(...u)).odlocitev, "dovoli"));
+  }
+});

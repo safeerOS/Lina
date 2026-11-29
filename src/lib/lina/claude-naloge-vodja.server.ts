@@ -826,13 +826,20 @@ export async function zdruzi(
     });
     if (r.koda !== 0) return { izid: "spor", zd, izpis: r.izpis };
     // NALOGA-76/84 (zaveza d): delo, ki spremeni datoteke varoval, Lina ne zdruzi sama (kot pri gitu); ni mogoce preveriti = ne zdruzi
-    const [pred, po] = [await odtisVaroval(zd.pot), await odtisVaroval(nova)];
-    const varovala = pred && po ? [...new Set([...pred.keys(), ...po.keys()])].filter((k) => pred.get(k) !== po.get(k)) : null;
-    if (varovala === null || varovala.length) {
-      return { izid: "spor", zd, izpis: `Linina zaveza: delo spremeni datoteke varoval (${(varovala ?? ["ni mogoce preveriti"]).join(", ")}); zdruzi samo lastnik.`, datoteke: varovala ?? [] };
-    }
+    const pred = await odtisVaroval(zd.pot);
+    const spremenjenaVarovala = async () => {
+      const po = await odtisVaroval(nova);
+      return pred && po ? [...new Set([...pred.keys(), ...po.keys()])].filter((k) => pred.get(k) !== po.get(k)) : null;
+    };
+    const sporVaroval = (v: string[] | null): IzidZdruzitve => (
+      { izid: "spor", zd, izpis: `Linina zaveza: delo spremeni datoteke varoval (${(v ?? ["ni mogoce preveriti"]).join(", ")}); zdruzi samo lastnik.`, datoteke: v ?? [] });
+    const varovala = await spremenjenaVarovala();
+    if (varovala === null || varovala.length) return sporVaroval(varovala);
     const p = await preizkusi(d, nova, ukazi, zd.omejeno);
     if (p.izid !== "ok") return { izid: p.izid, zd, izpis: p.izpis };
+    // preizkusi tecejo v novi mapi (ukazi projekta iz dela agenta): znova po njih, sicer bi preizkus sam zapisal datoteko varoval
+    const poPreizkusih = await spremenjenaVarovala();
+    if (poPreizkusih === null || poPreizkusih.length) return sporVaroval(poPreizkusih);
     zd.pot = nova;
     zd.n += 1;
   }
