@@ -60,11 +60,11 @@ export type OdvisnostiOrodij = {
 
 /** Naloga 83: zazeni_preizkuse na Windows (peskovnik bubblewrap je samo Linux; koda projekta se brez njega ne izvaja). */
 export const PRESKUSI_NI_NA_WINDOWS =
-  "Na Windows Lina preizkusov projekta ne zažene: peskovnik (bubblewrap), v katerem tečejo, obstaja samo na Linuxu, brez njega pa Lina kode projekta ne izvaja. Preizkuse poženite sami v terminalu ali na Linuxu.";
+  "Na Windows Lina preizkusov projekta ne zažene: peskovnik (bubblewrap), v katerem tečejo, obstaja samo na Linuxu, brez njega pa Lina kode projekta ne izvaja. Ker commit v delovni kopiji zahteva uspel preizkus, se Linin razvojni tok na Windows ustavi pred commitom: preizkuse in commit naredite na Linuxu.";
 
 /** Naloga 83: zgradi_deb_paket z lokalno: true na Windows. */
 export const DEB_LOKALNO_NI_NA_WINDOWS =
-  "Na Windows Lina paketa .deb ne gradi lokalno (potrebuje dpkg-deb in Linux). Brez »lokalno« Lina gradnjo sproži na GitHubu (racunalnik.yml), ki dela tudi z Windows.";
+  "Na Windows Lina paketa .deb ne gradi lokalno (potrebuje dpkg-deb in Linux). Brez »lokalno« Lina sproži gradnjo na GitHubu (racunalnik.yml) za commit, ki ima uspel poln tek na testnem PC.";
 
 /** Naloga 20: slik na nalogo (ustvari_sliko je praviloma brez potrditve, zato je meja glavna zavora porabe kreditov). */
 export const NAJVEC_SLIK_NA_NALOGO = 8;

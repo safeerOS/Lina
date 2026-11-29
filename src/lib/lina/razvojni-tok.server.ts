@@ -15,7 +15,7 @@ import { createReadStream, createWriteStream, existsSync, accessSync, constants 
 import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { mapaBrezKljukGita, praznaNaprava, sistemskoOkoljeWindows, type Platforma } from "./platforma.server.ts";
+import { jeWindows, mapaBrezKljukGita, praznaNaprava, sistemskoOkoljeWindows, type Platforma } from "./platforma.server.ts";
 import { resolveDataDir } from "./store.server.ts";
 import { IZVRSLJIVE_NASTAVITVE, VARNE_NASTAVITVE } from "./git-varno.ts";
 import {
@@ -174,9 +174,11 @@ const ni = (s: string): never => { throw new RazvojNapaka(s); };
  * drugega. Vedno brez kavljev, fsmonitorja, podmodulov, globalne in sistemske nastavitve (tam so gonilniki filtrov).
  */
 /** Naloga 83: prazna naprava in mapa brez kljuk po platformi (mapaBrezKljukGita: na Windows absolutna pot v mapi podatkov Line). */
-export function gitVarno(platforma?: Platforma, podatki: string = resolveDataDir()): string[] {
+export function gitVarno(platforma?: Platforma, podatki?: string): string[] {
   const nic = praznaNaprava(platforma);
-  return ["-c", "core.fsmonitor=false", "-c", `core.hooksPath=${mapaBrezKljukGita(podatki, platforma)}`, "-c", `core.attributesFile=${nic}`, "-c", "log.showSignature=false", "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-c", "protocol.ext.allow=never", "-c", "gc.auto=0", "-c", "maintenance.auto=false"];
+  // mapa podatkov samo na Windows (na Linuxu /dev/null; brez branja nastavitev ob uvozu)
+  const kljuke = mapaBrezKljukGita(jeWindows(platforma) ? (podatki ?? resolveDataDir()) : "", platforma);
+  return ["-c", "core.fsmonitor=false", "-c", `core.hooksPath=${kljuke}`, "-c", `core.attributesFile=${nic}`, "-c", "log.showSignature=false", "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-c", "protocol.ext.allow=never", "-c", "gc.auto=0", "-c", "maintenance.auto=false"];
 }
 export function gitOkoljeVarno(platforma?: Platforma): Record<string, string> {
   return { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: praznaNaprava(platforma), GIT_ATTR_NOSYSTEM: "1", GIT_NO_REPLACE_OBJECTS: "1" };
