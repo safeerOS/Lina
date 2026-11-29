@@ -907,9 +907,9 @@ export async function asistentPogovor(
     { vloga: "lina" as const, besedilo: odgovor || "…", cas: new Date().toISOString(), ...(izbira ? { mozgani: izbira.mozgani } : {}) },
   ]);
   await zapisiIzmenjavo(root, novo, odgovor || "…");
-  kalibracija?.zapomniOdgovorSSkili(root, SKILI_ASISTENTKE);
   // povzetek celotne zgodovine gre po stari poti (brain), ne k samodejno izbranemu
   void posodobiPovzetek(root, nova, brain);
+  kalibracija?.zapomniOdgovorSSkili(root, SKILI_ASISTENTKE);
   return { ok: true, sporocilo: "", zgodovina: nova };
 }
 
