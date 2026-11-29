@@ -30,6 +30,7 @@ import {
   N8nNapaka,
   VRSTA_IMAP,
   VRSTA_SMTP,
+  jePotPosiljanja,
   type PosiljanjeN8n,
   imaNevidneN8n,
   izluciOznakeN8n,
@@ -207,8 +208,11 @@ async function klicApiN8n(
     try {
       // naloga 56: izvedbe z vsebino poste so lahko velike - telo je omejeno, preden se razcleni
       const besedilo = await beriOmejeno(res, MEJA_TELESA_API);
-      data = besedilo === null ? null : JSON.parse(besedilo);
-    } catch {
+      // slepi pregled 56 (13): prevelik odgovor je napaka, ne prazen seznam (posta bi se sicer pokazala kot prazen predal)
+      if (besedilo === null) throw new N8nNapaka("oblika");
+      data = JSON.parse(besedilo);
+    } catch (e) {
+      if (e instanceof N8nNapaka) throw e;
       data = null;
     }
     return { status: res.status, data, kljuc };
@@ -407,15 +411,35 @@ function besediloPolja(v: unknown): string {
   return "";
 }
 
+/**
+ * Naslov posiljatelja: iz strukturiranega polja (value[0].address) ali iz <...> v besedilu; vec naslovov ali naslov samo v imenu
+ * (»direktor@x« <napadalec@y>) - slepi pregled 56 (7) - da pravi naslov v <...> ali nic.
+ */
+function naslovPosiljatelja(v: unknown): string | null {
+  if (v && typeof v === "object") {
+    const x = v as Record<string, unknown>;
+    const a = Array.isArray(x.value) && x.value.length === 1 ? (x.value[0] as Record<string, unknown> | undefined)?.address : undefined;
+    return veljavenEnaslov(a) ? a : null;
+  }
+  if (typeof v !== "string") return null;
+  const s = v.slice(0, 1000);
+  const v_oklepaju = [...s.matchAll(/<([^<>\s]{3,254})>/g)].map((m) => m[1]!);
+  if (v_oklepaju.length) return v_oklepaju.length === 1 && veljavenEnaslov(v_oklepaju[0]) ? v_oklepaju[0]! : null;
+  const t = s.trim();
+  return veljavenEnaslov(t) ? t : null;
+}
+
 /** Iz enega izdelka sprozilca IMAP (NEPREVERJENO s pravim n8n: polja from, subject, date, text/textPlain/textHtml). */
 function razberiPosto(json: Record<string, unknown>, id: string): PrejetaPosta | null {
-  // tudi od in zadeva sta napadalceva: brez oznake potrditve (sicer bi lastnikov »da« po seznamu lahko potrdil tuj predlog)
-  const od = ocistiBesediloN8n(ocistiBesediloPoste(besediloPolja(json.from), 400), 200);
-  const naslov = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.exec(od)?.[0] ?? null;
-  const surovo = besediloPolja(json.text) || besediloPolja(json.textPlain) || besediloPolja(json.textHtml).replace(/<[^>]*>/g, " ");
-  const zadeva = ocistiBesediloN8n(ocistiBesediloPoste(besediloPolja(json.subject), 400), 200);
+  // vsa polja so napadalceva: najprej skrajsana (pred regexi), brez oznake potrditve (lastnikov »da« po seznamu ne sme potrditi tujega predloga)
+  const polje = (v: unknown, meja: number) => ocistiBesediloN8n(ocistiBesediloPoste(besediloPolja(v).slice(0, meja * 2), meja * 2), meja);
+  const od = polje(json.from, 200);
+  // slepi pregled 56 (1): HTML skrajsan PRED regexom, regex brez < v razredu je linearen
+  const html = besediloPolja(json.textHtml).slice(0, NAJVEC_ZNAKOV_POSTE * 25).replace(/<[^<>]*>/g, " ");
+  const surovo = (besediloPolja(json.text) || besediloPolja(json.textPlain) || html).slice(0, NAJVEC_ZNAKOV_POSTE * 4);
+  const zadeva = polje(json.subject, 200);
   if (!od && !zadeva && !surovo) return null;
-  return { id, od, naslov: veljavenEnaslov(naslov) ? naslov : null, zadeva, datum: ocistiBesediloN8n(besediloPolja(json.date), 40), besedilo: ocistiBesediloPoste(surovo, NAJVEC_ZNAKOV_POSTE) };
+  return { id, od, naslov: naslovPosiljatelja(json.from), zadeva, datum: polje(json.date, 40), besedilo: ocistiBesediloPoste(surovo, NAJVEC_ZNAKOV_POSTE) };
 }
 
 /**
@@ -466,7 +490,8 @@ export async function predlagajPosiljanjeN8n(dir: string | undefined, izvor: Izv
   const zadeva = ocistiBesediloN8n(ocistiBesediloPoste(vhod?.zadeva, 200), 200);
   const besedilo = ocistiBesediloPoste(vhod?.besedilo, NAJVEC_ZNAKOV_ODGOVORA_POSTE);
   if (!veljavenEnaslov(za) || !zadeva || besedilo.length < 2) throw new N8nNapaka("oblika");
-  const tok = (await seznamTokovN8n(root, o)).find((t) => t.posta === "posiljanje" && t.aktiven && t.webhookPot);
+  // slepi pregled 56 (8): samo tok z Linino potjo webhooka (lina-posta-poslji-<nakljucno>), ne prvi tuj tok s Send Email
+  const tok = (await seznamTokovN8n(root, o)).find((t) => t.posta === "posiljanje" && t.aktiven && jePotPosiljanja(t.webhookPot));
   if (!tok) throw new N8nNapaka("ni-najdeno");
   const v: PosiljanjeN8n = { za, zadeva, besedilo };
   const opis = "posiljanje";
@@ -583,7 +608,7 @@ export async function potrdiPredlogN8n(
       if (!tok) throw new N8nNapaka("ni-najdeno");
 
       // naloga 56: tok posiljanja samo s potrjenim vhodom in samo prek webhooka; navaden zagon toka posiljanja ali vhod drugemu toku ne
-      if ((tok.posta === "posiljanje") !== Boolean(prevzet.vhod) || (prevzet.vhod && !tok.webhookPot)) throw new N8nNapaka("oblika");
+      if ((tok.posta === "posiljanje") !== Boolean(prevzet.vhod) || (prevzet.vhod && !jePotPosiljanja(tok.webhookPot))) throw new N8nNapaka("oblika");
       let ok = false;
       if (tok.webhookPot) {
         try {

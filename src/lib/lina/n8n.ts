@@ -3,7 +3,7 @@
  * Nacelo: n8n tece samo na 127.0.0.1, tokovi se ustvarijo neaktivni, ustvarjanje in zagon potekata SAMO po izrecni
  * potrditvi lastnika (vezani na zgostitev predloga). Podprti sta slovenscina in anglescina (SL/EN).
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { Jezik } from "./besedila.ts";
 
 export const N8N_PRIVZETI_NASLOV = "http://127.0.0.1:5678";
@@ -301,9 +301,24 @@ function kategorijaIzOpisa(opis: string): string {
 export const VRSTA_IMAP = "n8n-nodes-base.emailReadImap";
 export const VRSTA_SMTP = "n8n-nodes-base.emailSend";
 export const POT_POSILJANJA = "lina-posta-poslji";
+/** Slepi pregled 56 (2): pot webhooka posiljanja je nakljucna na tok (stran v brskalniku ali drug proces je ne more uganiti). */
+/** Odstrani oznake potrditve »(n8n ID: …)« do stabilnosti (gnezdena oznaka po enem prehodu ne sme ostati). */
+export function brezOznakePotrditveN8n(s: string): string {
+  let prej = "";
+  let zdaj = s;
+  while (zdaj !== prej) {
+    prej = zdaj;
+    zdaj = zdaj.replace(/\(\s*n8n\s+ID\s*:[^)]*\)/gi, "");
+  }
+  return zdaj;
+}
+
+export const jePotPosiljanja = (pot: unknown): boolean => typeof pot === "string" && /^lina-posta-poslji-[a-f0-9]{16}$/.test(pot);
 
 const jePrejetaPosta = (o: string) =>
-  /\b(?:prejet\w*|nov\w*|dohodn\w*|preber\w*|povzem\w*|incoming|new|read|inbox)\b[^.]{0,40}\b(?:po[sš]t\w*|e-?po[sš]t\w*|e-?mail\w*|mail\w*|sporo[cč]il\w*)\b|\binbox\b|\bimap\b/i.test(o);
+  // slepi pregled 56 (19): brez »sporočil« (»pošlji nova sporočila strankam« ni branje poste) in nikoli ob posiljanju
+  !jePosiljanjePoste(o) &&
+  /\b(?:prejet\w*|nov\w*|dohodn\w*|preber\w*|povzem\w*|incoming|new|read|inbox)\b[^.]{0,40}\b(?:po[sš]t\w*|e-?po[sš]t\w*|e-?mail\w*|mail\w*)\b|\binbox\b|\bimap\b/i.test(o);
 const jePosiljanjePoste = (o: string) =>
   /\b(?:po[sš]lj\w*|odgovor\w*|send\w*|reply)\b[^.]{0,40}\b(?:po[sš]t\w*|e-?po[sš]t\w*|e-?mail\w*|mail\w*)\b|\bsmtp\b/i.test(o);
 
@@ -374,7 +389,7 @@ export function sestaviTokIzOpisa(
   } else if (posiljanje) {
     // tok posiljanja: Lina ga zazene samo prek webhooka s potrjenim vhodom (za, zadeva, besedilo)
     sprozilecIme = "Webhook";
-    nodes.push({ id: "lina-trigger-1", name: sprozilecIme, type: "n8n-nodes-base.webhook", typeVersion: 2, position: [240, 300], parameters: { httpMethod: "POST", path: POT_POSILJANJA, responseMode: "onReceived", options: {} } });
+    nodes.push({ id: "lina-trigger-1", name: sprozilecIme, type: "n8n-nodes-base.webhook", typeVersion: 2, position: [240, 300], parameters: { httpMethod: "POST", path: `${POT_POSILJANJA}-${randomBytes(8).toString("hex")}`, responseMode: "lastNode", options: {} } });
   } else if (urnik) {
     sprozilecIme = jezik === "en" ? "Schedule Trigger" : "Urnik";
     const ruleInterval: Record<string, JsonVrednost> =

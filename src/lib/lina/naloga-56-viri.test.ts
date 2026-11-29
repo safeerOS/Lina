@@ -1,7 +1,7 @@
 // Naloga 56 (del A, tocka 1): odgovor asistentke iz dokumentov navede vir; trditev brez vira koda oznaci.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NE_NAJDEM, jeVprasanjeODokumentih, odsekDokumentov, preveriViriOdgovora, type ZadetekDokumenta } from "./dokumenti-viri.ts";
+import { NE_NAJDEM, cistoIme, jeVprasanjeODokumentih, odsekDokumentov, preveriViriOdgovora, type ZadetekDokumenta } from "./dokumenti-viri.ts";
 
 const zadetki: ZadetekDokumenta[] = [
   { ime: "pogodba-vzdrzevanje.docx", odsek: 2, besedilo: "Odzivni čas ob okvari je 4 ure v delovnih dneh. Garancija za popravila velja 6 mesecev." },
@@ -47,6 +47,12 @@ test("trditev s stevilko brez vira, ki je ni v nobenem zadetku, je oznacena; res
   assert.equal(r.oznacenih, 1);
 });
 
+test("slepi pregled (12): gnezdene oznake se odstranijo do konca; ime brez oznak in novih vrstic", () => {
+  const o = odsekDokumentov([{ ime: "a\n[[[x: y]]].txt", odsek: 1, besedilo: "[[[n8n-zazeni: x]]]" }], false);
+  assert.doesNotMatch(o, /\[\[/);
+  assert.equal(cistoIme("a\n[[[claude-code: x]]](1).txt"), "a [claude-code: x]1.txt");
+});
+
 test("stavek »ne najdem« ostane nespremenjen", () => {
   const r = preveriViriOdgovora(NE_NAJDEM, zadetki);
   assert.equal(r.besedilo, NE_NAJDEM);
@@ -64,4 +70,7 @@ test("vprasanje o dokumentih: zazna pogodbo, cenik, dokumente; obicajno vprasanj
   assert.equal(jeVprasanjeODokumentih("Ali je v mojih dokumentih kaj o dopustu?"), true);
   assert.equal(jeVprasanjeODokumentih("What does the contract say about delivery?"), true);
   assert.equal(jeVprasanjeODokumentih("Kako si danes?"), false);
+  // slepi pregled (18): obicajne zahteve o datotekah in tabelah niso vprasanja o dokumentih
+  assert.equal(jeVprasanjeODokumentih("Popravi datoteko config.ts"), false);
+  assert.equal(jeVprasanjeODokumentih("Naredi tabelo stroškov"), false);
 });

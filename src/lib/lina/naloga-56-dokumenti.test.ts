@@ -72,6 +72,29 @@ test("obicajno sporocilo z eno skupno besedo ne dobi odseka (prag dveh izrazov);
   assert.equal(await iskanjeDokumentovAktivno(dir, ""), false);
 });
 
+test("slepi pregled (16): ob izklopu in odstranitvi mape kazalo ne hrani vsebine dokumentov", async () => {
+  await writeFile(path.join(mapa, "zapis.txt"), "Interna šifra skladišča je modra lisica.");
+  const tok = await setupOwner("geslo-test-1234", dir);
+  await nastaviDokumente(tok, { mapa }, dir);
+  assert.equal((await zadetkiDokumentov(dir, "šifra skladišča", { znanje: "" })).length, 1);
+  const { DatabaseSync } = await import("node:sqlite");
+  const vrstic = () => {
+    const db = new DatabaseSync(path.join(dir, "dokumenti.sqlite"));
+    try {
+      return (db.prepare("SELECT COUNT(*) AS n FROM odseki").get() as { n: number }).n;
+    } finally {
+      db.close();
+    }
+  };
+  assert.equal(vrstic() > 0, true);
+  await nastaviDokumente(tok, { mapa: "" }, dir);
+  assert.equal(vrstic(), 0);
+  await nastaviDokumente(tok, { mapa }, dir);
+  await zadetkiDokumentov(dir, "šifra skladišča", { znanje: "" });
+  await nastaviDokumente(tok, { vklop: false }, dir);
+  assert.equal(vrstic(), 0);
+});
+
 test("izklop ustavi iskanje (tudi znanja podjetja)", async () => {
   const tok = await setupOwner("geslo-test-1234", dir);
   await nastaviDokumente(tok, { vklop: false }, dir);

@@ -17,7 +17,7 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { requireOwner } from "./auth.server.ts";
 import { izvleciBesedilo, MEJE_DOKUMENTA } from "./dokument-izvlecek.server.ts";
-import type { ZadetekDokumenta } from "./dokumenti-viri.ts";
+import { cistoIme, type ZadetekDokumenta } from "./dokumenti-viri.ts";
 import { predponaIskanja } from "./iskanje-predpona.ts";
 import { ubeziPoizvedboFts } from "./spomin-baza.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
@@ -28,6 +28,8 @@ export const DOKUMENTI_BAZA = "dokumenti.sqlite";
 export const NAJVEC_DATOTEK = 300;
 export const NAJVEC_GLOBINE = 3;
 export const NAJVEC_BRANJ_NA_KROG = 20;
+export const MEJA_BAJTOV_NA_KROG = 20 * 1024 * 1024;
+export const MEJA_CASA_NA_KROG_MS = 3000;
 export const NAJVEC_ZADETKOV_DOKUMENTOV = 4;
 /** Ime vira za znanje podjetja (polje znanje v katalogu). */
 export const VIR_ZNANJA = "Znanje podjetja";
@@ -126,7 +128,7 @@ async function odpri(root: string): Promise<DatabaseSync> {
 
 // ------------------------------------------------------------------ Indeksiranje
 
-type Datoteka = { pot: string; ime: string; mtime: number; velikost: number };
+type Datoteka = { pot: string; ime: string; mtime: number; velikost: number; dev?: number; ino?: number };
 
 /** Datoteke podprtih vrst v mapi (brez simbolnih povezav, do NAJVEC_GLOBINE map globoko, najvec NAJVEC_DATOTEK). */
 export async function datotekeMape(mapa: string): Promise<Datoteka[]> {
@@ -147,7 +149,7 @@ export async function datotekeMape(mapa: string): Promise<Datoteka[]> {
         if (globina < NAJVEC_GLOBINE) await pojdi(p, globina + 1);
       } else if (v.isFile() && KONCNICE.has(path.extname(v.name).toLowerCase())) {
         const st = await lstat(p).catch(() => null);
-        if (st?.isFile() && st.size > 0 && st.size <= MEJE_DOKUMENTA.bajtov) izid.push({ pot: p, ime: path.relative(mapa, p), mtime: Math.floor(st.mtimeMs), velikost: st.size });
+        if (st?.isFile() && st.size > 0 && st.size <= MEJE_DOKUMENTA.bajtov) izid.push({ pot: p, ime: path.relative(mapa, p), mtime: Math.floor(st.mtimeMs), velikost: st.size, dev: st.dev, ino: st.ino });
       }
     }
   };
@@ -155,12 +157,14 @@ export async function datotekeMape(mapa: string): Promise<Datoteka[]> {
   return izid;
 }
 
-async function preberiVarno(pot: string): Promise<Uint8Array | null> {
-  const h = await open(pot, O_VARNO_BRANJE).catch(() => null);
+async function preberiVarno(d: Datoteka): Promise<Uint8Array | null> {
+  const h = await open(d.pot, O_VARNO_BRANJE).catch(() => null);
   if (!h) return null;
   try {
     const st = await h.stat();
-    if (!st.isFile() || st.size > MEJE_DOKUMENTA.bajtov) return null;
+    // slepi pregled 56 (10): O_NOFOLLOW velja samo za zadnji clen poti; odprta datoteka mora biti ista kot ob pregledu mape
+    // (podmapa, zamenjana s simbolno povezavo, da drug dev/ino)
+    if (!st.isFile() || st.size > MEJE_DOKUMENTA.bajtov || st.dev !== d.dev || st.ino !== d.ino) return null;
     const b = Buffer.alloc(st.size);
     const { bytesRead } = await h.read(b, 0, b.length, 0);
     return b.subarray(0, bytesRead);
@@ -204,12 +208,16 @@ async function uskladi(db: DatabaseSync, mapa: string, znanje: string): Promise<
   const s = stare.get(POT_ZNANJA);
   if (znanje.trim() && (!s || s.mtime !== vir.mtime || s.velikost !== vir.velikost)) zamenjaj(db, vir, razdeliNaOdseke(znanje));
   let prebranih = 0;
+  let bajtov = 0;
+  const zacetek = Date.now();
   for (const d of zdaj) {
     const prej = stare.get(d.pot);
     if (prej && prej.mtime === d.mtime && prej.velikost === d.velikost) continue;
-    if (prebranih >= NAJVEC_BRANJ_NA_KROG) break;
+    // slepi pregled 56 (9): na en krog najvec N branj, MEJA_BAJTOV_NA_KROG in MEJA_CASA_NA_KROG_MS; ostalo ob naslednjem sporocilu
+    if (prebranih >= NAJVEC_BRANJ_NA_KROG || bajtov >= MEJA_BAJTOV_NA_KROG || Date.now() - zacetek > MEJA_CASA_NA_KROG_MS) break;
     prebranih++;
-    const bajti = await preberiVarno(d.pot);
+    bajtov += d.velikost;
+    const bajti = await preberiVarno(d);
     let besedilo = "";
     try {
       besedilo = bajti ? (await izvleciBesedilo(path.basename(d.pot), bajti)).besedilo : "";
@@ -268,7 +276,10 @@ export function zadetkiDokumentov(root: string, vprasanje: string, moznosti: { z
         // (ali edinega, ce ima vprasanje en izraz) - sicer bi vsako obicajno sporocilo dobilo nakljucne odseke.
         const izrazi = izraziVprasanja(vprasanje);
         const prag = Math.min(2, izrazi.length);
-        return vrstice.filter((v) => izrazi.filter((i) => vsebinaZaIskanje(v.besedilo).includes(i)).length >= prag).slice(0, najvec);
+        return vrstice
+          .filter((v) => izrazi.filter((i) => vsebinaZaIskanje(v.besedilo).includes(i)).length >= prag)
+          .slice(0, najvec)
+          .map((v) => ({ ...v, ime: cistoIme(v.ime) }));
       } finally {
         db.close();
       }
@@ -276,6 +287,19 @@ export function zadetkiDokumentov(root: string, vprasanje: string, moznosti: { z
       return [];
     }
   });
+}
+
+async function izprazniKazalo(root: string): Promise<void> {
+  const glavna = path.join(root, DOKUMENTI_BAZA);
+  if (!(await preveriDatoteko(glavna, true))) return;
+  const db = await odpri(root);
+  try {
+    db.exec("DELETE FROM odseki; DELETE FROM datoteke; INSERT INTO odseki_fts(odseki_fts) VALUES ('rebuild');");
+    db.exec("VACUUM");
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } finally {
+    db.close();
+  }
 }
 
 export async function stanjeDokumentov(token: string | null, dir?: string): Promise<NastavitveDokumentov & { datotek: number }> {
@@ -295,5 +319,7 @@ export async function nastaviDokumente(token: string | null, vnos: { vklop?: unk
   let mapa = prej.mapa;
   if (typeof vnos?.mapa === "string") mapa = vnos.mapa.trim() ? await veljavnaMapa(vnos.mapa) : "";
   await writeJson(root, DOKUMENTI_NASTAVITVE, { vklopljen, mapa });
+  // slepi pregled 56 (16): ob izklopu ali menjavi mape kazalo ne hrani vec vsebine starih dokumentov (izpeljan predpomnilnik Line)
+  if (!vklopljen || mapa !== prej.mapa) await vVrsti(() => izprazniKazalo(root));
   return stanjeDokumentov(token, root);
 }

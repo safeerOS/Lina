@@ -26,7 +26,7 @@ import { izluciImeProjekta, odgovorOIzvorniKodi, poisciIzvornoKodo, razresiProje
 import { jeVklopljeno as jeGradnjaVklopljena, obdelajGradnjo } from "./gradnje-github.server.ts";
 import { NAVODILO_OZNAKE_GRADNJE } from "./gradnje-github.ts";
 import { obdelajNeposredniN8n, obdelajOznakeN8n } from "./n8n.server.ts";
-import { NAVODILO_OZNAKE_N8N } from "./n8n.ts";
+import { NAVODILO_OZNAKE_N8N, brezOznakePotrditveN8n } from "./n8n.ts";
 import { paketKlepet, zavrziPaketPredlog } from "./paket-klepet.server.ts";
 import { navodiloOSebi, odgovorOPosodobitvah, odgovorORazlicici, razlicicaLine, vprasanjeOPosodobitvah, vprasanjeORazlicici } from "./o-sebi.server.ts";
 import { NAVODILO_NOVIC, jeOdgovorNovic, vprasanjeONovicah } from "./novice-pogovor.ts";
@@ -124,6 +124,9 @@ const REZERVA_CASA = 100;
  */
 // vsako ime oznake (B1) in hkrati normalizirano ime ([[ Agent-Naloga : -> [agent-naloga:, agenti-naloge.test.ts)
 export const brezOznak = (s: string) => s.replace(/\[\[\s*([\p{L}\p{N}_-]+)\s*:/gu, (_m, ime: string) => `[${ime.toLowerCase()}:`);
+/** Naloga 56 (slepi pregled 3): s podatkom tretjih v oknu brez brezplacnega modela OpenRouter (providers.ts: brez zastavice ga zavrne). */
+export const brezBrezplacnih = <T extends { brezplacniDovoljeni?: boolean; rezervniBrezplacni?: string }>(b: T): T => ({ ...b, brezplacniDovoljeni: false, rezervniBrezplacni: undefined });
+
 /** Linino sporocilo iz nezaupane vsebine (priponka, novice); novice tudi po glavi, ker sinhronizacija zastavic ne nese (slepi pregled V1). */
 export const jePodatek = (s: SporociloAsistenta) =>
   s.vloga === "lina" && Boolean(s.izPriponke || s.izVirov || jeOdgovorNovic(s.besedilo) || s.besedilo.startsWith(GLAVA_POSTE) || s.besedilo.startsWith(GLAVA_OSNUTKA));
@@ -741,11 +744,14 @@ export async function asistentPogovor(
   // Ena pot (29. 11. 2026, lastnik): izbira modela po zahtevnosti (naloga 42) se naredi ENKRAT za vsako sporocilo; ce je v besedilu
   // povezava GitHub (naloga 46), if samo doda branje kode, odgovor pa gre z istim izbranim modelom.
   const povezave = najdiPovezaveGithub(novo);
+  // Naloga 56: zadetki iz dokumentov podjetja kot podatek z oznakami virov (pred izbiro modela: dokumenti so podatek, nikoli brezplacni model);
+  // brez zadetkov in brez vprasanja o dokumentih ostane navodilo enako
+  const dokumenti = await zadetkiDokumentov(root, novo);
   // NALOGA-42: samodejna izbira po zahtevnosti (samo lastnikovo besedilo). null = izbrani model za pogovor ali isti kot za klice.
   // slepi pregled 42 (2): s podatkom tretjih v oknu nikoli brezplacni model (ta se lahko uci na poslanem); koda z GitHuba je podatek tretjih
   let nacrt: Awaited<ReturnType<typeof nacrtMozganov>> = null;
   try {
-    nacrt = await nacrtMozganov(root, { besedilo: novo }, { zaupno: povezave.length > 0 || zgodovinaVMeji(zgodovina, novo).some(jePodatek) });
+    nacrt = await nacrtMozganov(root, { besedilo: novo }, { zaupno: povezave.length > 0 || dokumenti.length > 0 || zgodovinaVMeji(zgodovina, novo).some(jePodatek) });
   } catch (napaka: unknown) {
     // napaka pri izbiri ne ustavi pogovora: velja izbrani model za pogovor ali isti kot za klice
     zapisiNapako("izbira_mozganov_ni_uspela", napaka);
@@ -758,12 +764,15 @@ export async function asistentPogovor(
     nacrt = { ...nacrt, razlog: "lastnik je za to sporočilo izbral šibkejši model", red: [k] };
   }
   // stranski klici (ucenje-lh, koledar, povzetek, omniroute in slovenska rezerva) ostanejo na stari poti; usmerjen je samo glavni odgovor
-  const brain = (await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
+  const izbranZaPogovor = (await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
+  // slepi pregled 56 (3): z dokumenti v oknu tudi rezervni brezplacni model OpenRouter odpade (podatek gre samo placljivemu modelu)
+  const brain = izbranZaPogovor && dokumenti.length ? brezBrezplacnih(izbranZaPogovor) : izbranZaPogovor;
   if (!brain) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
   // Naloga 56: posta prek n8n (branje s povzetkom, osnutek odgovora s predlogom »Dovoli enkrat«). Namero razbere koda; posta je podatek
   // tretjih: locen klic brez oznak, nikoli brezplacni model, sporocilo z oznako izVirov, v spomin samo kratek zapis brez vsebine.
   if (vsiliKandidat === undefined) {
-    const zaupni = (await pogovorBrain(root)) ?? (await nacrtMozganov(root, { besedilo: novo }, { zaupno: true }).catch(() => null))?.red[0] ?? null;
+    const kandidat = (await pogovorBrain(root)) ?? (await nacrtMozganov(root, { besedilo: novo }, { zaupno: true }).catch(() => null))?.red[0] ?? null;
+    const zaupni = kandidat ? brezBrezplacnih(kandidat) : null;
     const posta = zaupni
       ? await obdelajPostoVPogovoru(root, novo, (system, text) =>
           callProvider({ ...zaupni, text: hideSecret(text, zaupni.key), system, maxTokens: 800, najvecZnakov: 3000, najvecVhoda: 50_000, vsebinaKlica: false }),
@@ -826,8 +835,6 @@ export async function asistentPogovor(
   const stroke = await odsekStrokPogovor(root, novo);
   // naucene ucne enote (podatek), ki se nanasajo na sporocilo; oznake [[ ]] so ze nevtralizirane v modulu
   const enote = brezOznak(await ucenjeLHOdsek(root, novo));
-  // Naloga 56: zadetki iz dokumentov podjetja kot podatek z oznakami virov; brez zadetkov in brez vprasanja o dokumentih ostane navodilo enako
-  const dokumenti = await zadetkiDokumentov(root, novo);
   const odsekDok = odsekDokumentov(dokumenti, dokumenti.length === 0 && jeVprasanjeODokumentih(novo) && (await iskanjeDokumentovAktivno(root)));
   // slepi pregled S1: z nezaupano vsebino v oknu modela predlog naloge vedno caka lastnika (brez dovoljenja za podobne); dokumenti so tudi nezaupani
   const podatekVOknu = dokumenti.length > 0 || zgodovinaVMeji(zgodovina, novo).some(jePodatek);
@@ -919,16 +926,21 @@ export async function asistentPogovor(
     }
   }
   // Naloga 56: oznake [Dn] -> ime dokumenta in odsek; stevilka brez opore v viru je oznacena (koda preveri, ne model)
-  if (dokumenti.length) cisto = preveriViriOdgovora(cisto, dokumenti).besedilo;
-  // z vsebino dokumentov v oknu oznake n8n ne pripravijo predloga (vsebina je podatek; neposredni ukazi lastnika gredo mimo modela)
-  const obdelan = await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, cisto, uc.vklopljeno), true, {}, podatekVOknu), true, {}, podatekVOknu), dokumenti.length === 0);
+  // slepi pregled 56 (6): z dokumenti v oknu odgovor modela ne sme nositi oznake potrditve »(n8n ID: …)« (»da« bi potrdil tuj predlog)
+  if (dokumenti.length) cisto = preveriViriOdgovora(brezOznakePotrditveN8n(cisto), dokumenti).besedilo;
+  // z vsebino dokumentov v oknu (kot pri priponkah) oznake ne pripravijo predloga - claude-code, gradnja, n8n, ucenje se samo odstranijo
+  // (slepi pregled 56 (5)); neposredni ukazi lastnika gredo mimo modela
+  const brezDok = dokumenti.length === 0;
+  const obdelan = await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, cisto, uc.vklopljeno && brezDok), brezDok, {}, podatekVOknu), brezDok, {}, podatekVOknu), brezDok);
   // C6: ce je odgovoril rezervni brezplacni model istega ponudnika, lastnik to izve v odgovoru.
   const odgovor = rezultat.povratek && obdelan ? `${obdelan}\n\n(${rezultat.povratek})` : obdelan;
   const nova = await dodajVPogovor(root, [
     { vloga: "lastnik" as const, besedilo: novo, cas },
-    { vloga: "lina" as const, besedilo: odgovor || "…", cas: new Date().toISOString(), ...(izbira ? { mozgani: izbira.mozgani } : {}) },
+    // slepi pregled 56 (4): odgovor iz dokumentov je podatek (izVirov): ne v povzetek, naslednje sporocilo ostane pod varovali podatka
+    { vloga: "lina" as const, besedilo: odgovor || "…", cas: new Date().toISOString(), ...(izbira ? { mozgani: izbira.mozgani } : {}), ...(brezDok ? {} : { izVirov: true as const }) },
   ]);
-  await zapisiIzmenjavo(root, novo, odgovor || "…");
+  // v spomin pogovorov ob dokumentih samo kratek zapis z imeni virov (vsebina dokumenta ne postane trajni spomin)
+  await zapisiIzmenjavo(root, novo, brezDok ? odgovor || "…" : `Odgovorila sem iz dokumentov: ${[...new Set(dokumenti.map((d) => d.ime))].slice(0, 4).join(", ").slice(0, 300)}.`);
   // povzetek celotne zgodovine gre po stari poti (brain), ne k samodejno izbranemu
   void posodobiPovzetek(root, nova, brain);
   return { ok: true, sporocilo: "", zgodovina: nova };
