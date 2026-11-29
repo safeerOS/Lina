@@ -24,6 +24,8 @@ import {
   preglejDodaneVrstice,
   preveriNastavitevTestnegaPc,
   razberiIzidTestnegaPc,
+  dokazPreizkusov,
+  jePreizkusniUkaz,
   razberiNajdbeCodeRabbit,
   razberiNajdbeSlepega,
   razdeliDiff,
@@ -46,7 +48,7 @@ export type Zazeni = (
   program: string,
   args: readonly string[],
   m: { cwd: string; rokMs: number; env?: NodeJS.ProcessEnv; vhodDatoteka?: string; izhodDatoteka?: string },
-) => Promise<{ koda: number; izpis: string; napaka: string }>;
+) => Promise<{ koda: number; izpis: string; napaka: string; odrezano?: boolean }>;
 
 const NAJVEC_IZPISA = 8_000_000;
 
@@ -55,6 +57,7 @@ export const privzetoZazeni: Zazeni = (program, args, m) =>
   new Promise((razresi) => {
     let izpis = "";
     let napaka = "";
+    let odrezano = false;
     const p = spawn(program, [...args], { cwd: m.cwd, env: m.env ?? okoljeOrodij(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     const rok = setTimeout(() => p.kill("SIGTERM"), m.rokMs);
     rok.unref?.();
@@ -63,10 +66,10 @@ export const privzetoZazeni: Zazeni = (program, args, m) =>
     if (m.vhodDatoteka) createReadStream(m.vhodDatoteka).on("error", () => p.stdin.end()).pipe(p.stdin);
     else p.stdin.end();
     if (m.izhodDatoteka) p.stdout.pipe(createWriteStream(m.izhodDatoteka, { mode: 0o600 }));
-    else p.stdout.on("data", (d: Buffer) => { if (izpis.length < NAJVEC_IZPISA) izpis += d.toString("utf8"); });
+    else p.stdout.on("data", (d: Buffer) => { if (izpis.length < NAJVEC_IZPISA) izpis += d.toString("utf8"); else odrezano = true; });
     p.stderr.on("data", (d: Buffer) => { if (napaka.length < 200_000) napaka += d.toString("utf8"); });
     p.once("error", () => { clearTimeout(rok); razresi({ koda: 127, izpis, napaka: "program ni bil zagnan" }); });
-    p.once("close", (k) => { clearTimeout(rok); razresi({ koda: potekel ? 124 : (k ?? 1), izpis, napaka }); });
+    p.once("close", (k) => { clearTimeout(rok); razresi({ koda: potekel ? 124 : (k ?? 1), izpis, napaka, odrezano }); });
   });
 
 /** Okolje otrok: samo dovoljeno (kot okoljeZaGh), brez kljucev ponudnikov in skrivnosti Line. */
@@ -155,6 +158,8 @@ const ni = (s: string): never => { throw new RazvojNapaka(s); };
 async function git(z: Zazeni, kopija: string, args: string[], env?: NodeJS.ProcessEnv, rokMs = 120_000): Promise<string> {
   const r = await z("git", ["-C", kopija, ...args], { cwd: kopija, rokMs, env: env ?? okoljeOrodij() });
   if (r.koda !== 0) ni(`git ${args[0]} ni uspel (koda ${r.koda}).`);
+  // slepi pregled 44 #14: odrezan izpis (diff, show) bi pustil del nepregledan - to ni izid
+  if (r.odrezano) ni(`Izpis git ${args[0]} je prevelik: pregled ni mogoc v celoti.`);
   return r.izpis;
 }
 
@@ -241,10 +246,21 @@ export async function jeKopijaNaloge(root: string, p: string, naloga: string): P
 
 // --- preizkusi in »narejeno« -----------------------------------------------------------------------------------------
 
-export async function zabeleziPreizkus(root: string, mapa: string, koda: number, ukaz: string, z: Zazeni = privzetoZazeni): Promise<void> {
+/** Drevo kopije PRED preizkusom (slepi pregled 44 #21: zapis velja samo za drevo, ki je bilo preizkuseno); null = pot ni v kopiji. */
+export async function drevoPredPreizkusom(root: string, mapa: string, z: Zazeni = privzetoZazeni): Promise<string | null> {
   const k = await kopijaZaPot(root, mapa);
-  if (!k) return;
+  return k ? (await stanjeKopije(k.pot, z)).drevo : null;
+}
+
+/**
+ * Izid preizkusa za drevo kopije. Zapise se samo preizkusni ukaz (jePreizkusniUkaz) in samo, ce je drevo po teku enako drevesu pred
+ * njim (sprememba med tekom = izid ne velja za nobeno drevo).
+ */
+export async function zabeleziPreizkus(root: string, mapa: string, koda: number, ukaz: string, z: Zazeni = privzetoZazeni, drevoPred?: string | null): Promise<void> {
+  const k = await kopijaZaPot(root, mapa);
+  if (!k || !jePreizkusniUkaz(ukaz)) return;
   const st = await stanjeKopije(k.pot, z);
+  if (drevoPred !== undefined && drevoPred !== st.drevo) return;
   await spremeni(root, (s) => { s.preizkusi.push({ kopija: k.pot, drevo: st.drevo, koda, ukaz: ukaz.slice(0, 200), cas: new Date().toISOString() }); });
 }
 
@@ -336,7 +352,8 @@ export async function opraviPregled(root: string, mapa: string, odv: OdvisnostiR
   const st = await stanjeKopije(k.pot, z);
   if (!st.cisto) ni("Kopija ima neshranjene spremembe: pregled velja za commit, najprej shrani_commit.");
   if (!uspelPreizkus(await preberi(root), k.pot, st.drevo)) ni("Za ta commit ni uspesnega lokalnega preizkusa: najprej zazeni_preizkuse.");
-  const diff = await git(z, k.pot, ["diff", "--no-color", "--no-ext-diff", `${k.osnova}..${st.head}`, "--", ".", BREZ_NODE_MODULES], undefined, 120_000);
+  // slepi pregled 44 #8: cel diff commitov (tudi sledena node_modules), brez izjem
+  const diff = await git(z, k.pot, ["diff", "--no-color", "--no-ext-diff", `${k.osnova}..${st.head}`], undefined, 120_000);
   if (!diff.trim()) ni("Med osnovo in vrhom ni razlik: ni cesa pregledati.");
   const najdbe: Najdba[] = [];
   let coderabbit: PregledKode["coderabbit"] = "ni-na-voljo";
@@ -365,9 +382,15 @@ export async function opraviPregled(root: string, mapa: string, odv: OdvisnostiR
     najdbe.push(...n);
     naslednji += n.length;
   }
-  const zapis: PregledKode = { kopija: k.pot, commit: st.head, osnova: k.osnova, cas: new Date().toISOString(), coderabbit, opomba, najdbe, diffSha256: createHash("sha256").update(diff).digest("hex") };
-  await spremeni(root, (s) => { s.pregledi = [...s.pregledi.filter((p) => p.commit !== st.head), zapis]; });
-  return zapis;
+  // slepi pregled 44 #4: ponovni pregled istega commita ne izbrise prejsnjih najdb in oznak (sicer bi ponavljanje »kupilo« prazen pregled)
+  return spremeni(root, (s) => {
+    const prej = s.pregledi.find((p) => p.commit === st.head && p.kopija === k.pot);
+    const odmik = prej ? prej.najdbe.length : 0;
+    const nove = najdbe.map((n) => ({ ...n, id: `${n.id.slice(0, 1)}${odmik + Number(n.id.slice(1))}` }));
+    const zapis: PregledKode = { kopija: k.pot, commit: st.head, osnova: k.osnova, cas: new Date().toISOString(), coderabbit, opomba, najdbe: [...(prej?.najdbe ?? []), ...nove], diffSha256: createHash("sha256").update(diff).digest("hex") };
+    s.pregledi = [...s.pregledi.filter((p) => p !== prej), zapis];
+    return zapis;
+  });
 }
 
 /**
@@ -412,9 +435,20 @@ export async function pregledZa(root: string, commit: string): Promise<PregledKo
 
 // --- poln tek na testnem PC ---------------------------------------------------------------------------------------------
 
+/** Slepi pregled 44 #20: nastavitev testnega PC je podpisana (kdor pise v mapo podatkov, ne preusmeri kode na svoj streznik). */
+async function podpisNastavitve(root: string, n: NastavitevTestnegaPc): Promise<string> {
+  const { kljucCelovitosti } = await import("./keys.server.ts");
+  return createHmac("sha256", await kljucCelovitosti("testni-pc", root)).update(kanonicno(n)).digest("hex");
+}
+
 export async function preberiTestniPc(root: string): Promise<NastavitevTestnegaPc | null> {
   try {
-    return preveriNastavitevTestnegaPc(JSON.parse(await readFile(path.join(mapaRazvoja(root), DATOTEKA_TESTNEGA_PC), "utf8")));
+    const x = JSON.parse(await readFile(path.join(mapaRazvoja(root), DATOTEKA_TESTNEGA_PC), "utf8")) as { nastavitev?: unknown; podpis?: unknown };
+    const n = preveriNastavitevTestnegaPc(x?.nastavitev);
+    if (!n) return null;
+    const p = Buffer.from(typeof x.podpis === "string" ? x.podpis : "");
+    const pr = Buffer.from(await podpisNastavitve(root, n));
+    return p.length === pr.length && timingSafeEqual(p, pr) ? n : null;
   } catch {
     return null;
   }
@@ -426,7 +460,7 @@ export async function nastaviTestniPc(root: string, n: unknown): Promise<Nastavi
   await mkdir(mapaRazvoja(root), { recursive: true, mode: 0o700 });
   const cilj = path.join(mapaRazvoja(root), DATOTEKA_TESTNEGA_PC);
   const zac = `${cilj}.${randomBytes(6).toString("hex")}.tmp`;
-  await writeFile(zac, JSON.stringify(v), { mode: 0o600, flag: "wx" });
+  await writeFile(zac, JSON.stringify({ nastavitev: v, podpis: await podpisNastavitve(root, v) }), { mode: 0o600, flag: "wx" });
   await rename(zac, cilj);
   return v;
 }
@@ -461,6 +495,11 @@ export async function polnPreizkus(root: string, mapa: string, odv: OdvisnostiRa
     await spremeni(root, (s) => { s.teki.push(t); });
     return t;
   };
+  // slepi pregled 44 #9: git archive uposteva export-ignore/export-subst iz .gitattributes commita - arhiv ne bi bil commit
+  const atributi = (await git(z, k.pot, ["ls-tree", "-r", "--name-only", st.head])).split("\n").filter((d) => /(?:^|\/)\.gitattributes$/.test(d));
+  for (const a of atributi) {
+    if (/\bexport-(?:ignore|subst)\b/.test(await git(z, k.pot, ["show", `${st.head}:${a}`]))) ni(`${a} vsebuje export-ignore ali export-subst: arhiv za testni PC ne bi bil enak commitu.`);
+  }
   const zac = await mkdtemp(path.join(os.tmpdir(), "lina-arhiv-"));
   const arhiv = path.join(zac, "izvor.tar");
   try {
@@ -475,6 +514,11 @@ export async function polnPreizkus(root: string, mapa: string, odv: OdvisnostiRa
       const r = await z("ssh", [...ssh, `cat ${oddaljena}/${d}.log`], { cwd: k.pot, rokMs: 5 * 60_000, izhodDatoteka: path.join(mapaTeka, `${d}.log`) });
       if (r.koda !== 0) opomba += ` Dnevnik ${d} ni prenesen (ostane na testnem PC v ${oddaljena}).`;
     }
+    // slepi pregled 44 #10: koda 0 brez povzetka preizkusov (# pass N > 0, # fail 0) ni dokaz, da so preizkusi tekli
+    if (izid.p === 0 && !dokazPreizkusov(await readFile(path.join(mapaTeka, "test.log"), "utf8").catch(() => ""))) {
+      izid.p = 92;
+      opomba += " Dnevnik test nima povzetka uspelih preizkusov (# pass N, # fail 0): tek ni dokaz.";
+    }
     return zapisiTek(izid, opomba.trim());
   } finally {
     await unlink(arhiv).catch(() => undefined);
@@ -483,6 +527,8 @@ export async function polnPreizkus(root: string, mapa: string, odv: OdvisnostiRa
 }
 
 const uspelTek = (s: Stanje, commit: string) => s.teki.some((t) => t.commit === commit && t.uspeh);
+/** Uspel poln tek na testnem PC za commit (lokalna gradnja deb ga zahteva enako kot gradnja na GitHubu; slepi pregled 44 #11). */
+export const jeUspelTek = async (root: string, commit: string) => uspelTek(await preberi(root), commit);
 
 // --- potisk ---------------------------------------------------------------------------------------------------------
 
@@ -492,7 +538,8 @@ const uspelTek = (s: Stanje, commit: string) => s.teki.some((t) => t.commit === 
  */
 export async function pregledZasebnosti(root: string, kopija: string, commit: string, odv: OdvisnostiRazvoja = {}): Promise<ZadetekZasebnosti[]> {
   const z = odv.zazeni ?? privzetoZazeni;
-  const commiti = (await git(z, kopija, ["rev-list", "--max-count=301", commit, "--not", "--remotes"])).split("\n").filter((c) => /^[0-9a-f]{40}$/.test(c));
+  // slepi pregled 44 #7: novi = ki jih ni na origin (commit, ki je ze na drugem oddaljenem repozitoriju, gre na GitHub prvic)
+  const commiti = (await git(z, kopija, ["rev-list", "--max-count=301", commit, "--not", "--remotes=origin"])).split("\n").filter((c) => /^[0-9a-f]{40}$/.test(c));
   if (commiti.length > 300) ni("Vec kot 300 novih commitov: pregleda zasebnosti ne zmorem v enem potisku.");
   const dom = odv.dom ?? os.homedir();
   const uporabnik = odv.uporabnik ?? os.userInfo().username;
@@ -501,11 +548,17 @@ export async function pregledZasebnosti(root: string, kopija: string, commit: st
     const avtor = (await git(z, kopija, ["log", "-1", "--format=%ae%n%ce", c])).split("\n").map((x) => x.trim()).filter(Boolean);
     if (avtor.some((a) => !DOVOLJENI_AVTORJI.has(a))) zadetki.push({ commit: c, datoteka: "", vrsta: "avtor" });
     const sporocilo = (await git(z, kopija, ["log", "-1", "--format=%B", c])).split("\n").map((v) => `+${v}`).join("\n");
-    zadetki.push(...preglejDodaneVrstice(c, `+++ b/(sporocilo commita)\n${sporocilo}`, { dom, uporabnik }));
-    const diff = await git(z, kopija, ["show", "--format=", "--no-color", "--no-ext-diff", "-U0", c, "--", ".", BREZ_NODE_MODULES], undefined, 120_000);
+    zadetki.push(...preglejDodaneVrstice(c, `+++ b/(sporocilo commita)\n@@ sporocilo @@\n${sporocilo}`, { dom, uporabnik }));
+    const diff = await git(z, kopija, ["show", "--format=", "--no-color", "--no-ext-diff", "-U0", c], undefined, 120_000);
     zadetki.push(...preglejDodaneVrstice(c, diff, { dom, uporabnik }));
   }
   return zadetki;
+}
+
+/** Slepi pregled 44 #12 (AGENTS: spremembe .github/ in zaupno/ gredo prek lastnika in neodvisnega pregleda): datoteke tokov v novih commitih. */
+export async function tokoviVCommitih(kopija: string, commit: string, z: Zazeni = privzetoZazeni): Promise<string[]> {
+  const datoteke = await git(z, kopija, ["log", "--format=", "--name-only", "--no-renames", commit, "--not", "--remotes=origin"]);
+  return [...new Set(datoteke.split("\n").map((d) => d.trim()).filter((d) => /^(?:\.github|zaupno)\//.test(d)))];
 }
 
 /**
@@ -525,12 +578,18 @@ export async function potisniVejo(root: string, o: { mapa: string; commit: strin
   if (!uspelTek(await preberi(root), o.commit)) ni("Za ta commit ni uspesnega polnega teka na testnem PC (poln_preizkus).");
   const { REPOZITORIJ, oblikaVeje } = await import("./gradnje-github.ts");
   if (!oblikaVeje(k.veja)) ni("Ime veje kopije ni dovoljeno.");
-  const url = (await git(z, k.pot, ["remote", "get-url", "origin"])).trim();
+  // slepi pregled 44 #19: zasidran naslov GitHuba, tudi naslov za potisk (pushurl)
   const [lastnik, repo] = REPOZITORIJ.split("/");
-  if (!new RegExp(`github\\.com[:/]${lastnik}/${repo}(?:\\.git)?$`).test(url)) ni(`origin ni ${REPOZITORIJ}.`);
+  const pravi = new RegExp(`^(?:https://github\\.com/|git@github\\.com:|ssh://git@github\\.com/)${lastnik}/${repo}(?:\\.git)?$`);
+  for (const a of [["remote", "get-url", "origin"], ["remote", "get-url", "--push", "origin"]]) {
+    const url = (await git(z, k.pot, a)).trim();
+    if (!pravi.test(url)) ni(`origin ni ${REPOZITORIJ}.`);
+  }
+  const tokovi = await tokoviVCommitih(k.pot, o.commit, z);
+  if (tokovi.length) ni(`Novi commiti spreminjajo tokove ali zaupno gradnjo (${tokovi.slice(0, 5).join(", ")}): ta potisk opravi vodja po neodvisnem pregledu.`);
   const zadetki = await pregledZasebnosti(root, k.pot, o.commit, odv);
   if (zadetki.length) ni(`Pregled zasebnosti je ustavil potisk: ${zadetki.slice(0, 10).map((x) => `${x.commit.slice(0, 8)} ${x.datoteka || "-"}: ${x.vrsta}`).join("; ")}.`);
-  const commitov = (await git(z, k.pot, ["rev-list", "--count", o.commit, "--not", "--remotes"])).trim();
+  const commitov = (await git(z, k.pot, ["rev-list", "--count", o.commit, "--not", "--remotes=origin"])).trim();
   const r = await z("git", ["-C", k.pot, "push", "origin", `${o.commit}:refs/heads/${k.veja}`], { cwd: k.pot, rokMs: 5 * 60_000, env: okoljeOrodij(process.env, true) });
   if (r.koda !== 0) ni(`Potisk ni uspel (koda ${r.koda}).`);
   return { veja: k.veja, commit: o.commit, commitov: Number(commitov) || 0 };

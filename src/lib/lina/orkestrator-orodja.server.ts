@@ -520,9 +520,9 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       },
     },
     {
+      // slepi pregled 44 #1: izpis preizkusov je izhod izvedene kode (lahko nese besedilo iz podatkov) - nezaupan, brez zaupenIzid
       razred: "pisanje",
       potrditev: true,
-      zaupenIzid: vKopijiNaloge(root, "mapa"),
       definicija: {
         ime: "zazeni_preizkuse",
         opis: "V peskovniku brez omrezja zazene preizkuse projekta (npr. npm test, npm run typecheck, pytest, ./gradlew test), ki jih prepozna pregled projekta ali podan varni ukaz. Lastnik zagon potrdi.",
@@ -542,7 +542,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const podanUkaz = typeof a.ukaz === "string" ? a.ukaz.trim() : null;
 
         // naloga 44: izid se zapise po drevesu delovne kopije (»narejeno«, commit in pregled zahtevajo uspel preizkus za to drevo)
-        const zapisiIzid = (koda: number, u: string) => razvoj().then((r) => r.zabeleziPreizkus(root, p.pot, koda, u)).catch(() => undefined);
+        const drevoPred = await razvoj().then((r) => r.drevoPredPreizkusom(root, p.pot)).catch(() => null);
+        const zapisiIzid = (koda: number, u: string) => (drevoPred ? razvoj().then((r) => r.zabeleziPreizkus(root, p.pot, koda, u, undefined, drevoPred)).catch(() => undefined) : Promise.resolve());
         if (odv.preizkus) {
           const res = await odv.preizkus(p.pot, podanUkaz ?? "test");
           await zapisiIzid(res.koda, podanUkaz ?? "test");
@@ -889,6 +890,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         if (!st.v.cisto) return napaka("Delovna kopija ima neshranjene spremembe: najprej shrani_commit.");
         const pr = await r.razlogPregleda(root, st.v.head);
         if (pr) return napaka(pr);
+        // slepi pregled 44 #11: tudi lokalna gradnja sele po uspelem polnem teku na testnem PC za ta commit
+        if (!(await r.jeUspelTek(root, st.v.head))) return napaka("Za ta commit ni uspesnega polnega teka na testnem PC (poln_preizkus).");
         if (a.lokalno !== true) {
           const g = await izRazvoja(() => r.sproziGradnjoNaGithubu(root, { tok: "racunalnik.yml", veja: kop.veja, commit: st.v.head }, odv.razvoj ?? {}));
           if (!g.ok) return g;
@@ -1098,7 +1101,9 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         if (!st.ok) return st;
         const pr = await r.razlogPregleda(root, st.v.head);
         const p = await r.pregledZa(root, st.v.head);
-        const naj = p ? p.najdbe.map((n) => `- ${n.id} [${n.vir}, ${n.resnost}, ${n.izid}] ${n.datoteka}${n.vrstica ? `:${n.vrstica}` : ""}: ${n.opis.slice(0, 300)}`).join("\n") : "";
+        // slepi pregled 44 #1: izid je zaupen, zato brez besedila najdb (to je izhod modela iz nezaupanega diffa); samo id, vir, resnost, oznaka
+        const varnaPot = (d: string) => (/^[A-Za-z0-9._/-]{1,200}$/.test(d) ? d : "?");
+        const naj = p ? p.najdbe.map((n) => `- ${n.id} [${n.vir}, ${n.resnost}, ${n.izid}] ${varnaPot(n.datoteka)}${n.vrstica ? `:${n.vrstica}` : ""}`).join("\n") : "";
         return {
           ok: true,
           rezultat:

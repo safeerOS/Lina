@@ -585,7 +585,18 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
       potrditevZa: (a, k) => potrebujePotrditev(vhodUkaza(a), k),
       zasebniIzid: true,
       // naloga 44 (tocka 11): bralni ukaz v delovni kopiji te naloge (git status, ls, cat nad kopijo) ne sprozi varovala po nezaupanem besedilu
-      zaupenIzid: async (a, k) => typeof a.mapa === "string" && (await vKopijiNaloge(a.mapa, k.nalogaId)) && (await razvrsti(vhodUkaza(a))).razred === "branje",
+      // slepi pregled 44 #1: tudi vsaka pot v argumentih (absolutna ali po »=«) mora biti v kopiji; »..« in »~« niso zaupni
+      zaupenIzid: async (a, k) => {
+        if (typeof a.mapa !== "string" || !(await vKopijiNaloge(a.mapa, k.nalogaId)) || (await razvrsti(vhodUkaza(a))).razred !== "branje") return false;
+        const koren = (await import("./razvojni-tok.server.ts")).korenGita(a.mapa);
+        const kop = await koren;
+        if (!kop) return false;
+        return argv(a).slice(1).every((x) => {
+          const v = x.includes("=") ? x.slice(x.indexOf("=") + 1) : x;
+          if (v.split(/[\\/]+/).includes("..") || v.startsWith("~")) return false;
+          return !path.isAbsolute(v) || v === kop || v.startsWith(`${kop}${path.sep}`);
+        });
+      },
       rokMs: 11 * 60_000,
       definicija: {
         ime: "kernel_ukaz",

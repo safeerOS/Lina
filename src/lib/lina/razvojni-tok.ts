@@ -25,6 +25,19 @@ export function razberiIzidTestnegaPc(izpis: string): IzidTestnegaPc {
 
 export const jeUspehTestnegaPc = (i: IzidTestnegaPc) => i.t === 0 && i.p === 0 && i.b === 0;
 
+/**
+ * Slepi pregled 44 #10: izhodna koda 0 ni dokaz, da so preizkusi tekli (npr. "test": "true"). Lina (scripts/test.mjs, node --test)
+ * izpise povzetek TAP: vsaj en uspel preizkus in 0 padcev. Brez tega je korak test neuspeh 92.
+ */
+export function dokazPreizkusov(testLog: string): boolean {
+  const pass = [...testLog.matchAll(/^# pass (\d+)$/gm)].map((m) => Number(m[1]));
+  const fail = [...testLog.matchAll(/^# fail (\d+)$/gm)].map((m) => Number(m[1]));
+  return pass.length > 0 && pass.at(-1)! > 0 && fail.length > 0 && fail.at(-1) === 0;
+}
+
+/** Preizkusni ukaz (zazeni_preizkuse): samo izid ukaza, ki pozene preizkuse, steje kot dokaz za drevo (slepi pregled 44 #10). */
+export const jePreizkusniUkaz = (ukaz: string) => /(?:^|[\s:])(?:test[\w:-]*|check|pytest|unittest|vitest|testDebugUnitTest)(?:$|\s)/.test(ukaz);
+
 /** Nastavitev testnega PC (v Lini, ne v kodi): cilj ssh, kljuc, poti orodij na testnem PC. Neveljavna vrednost = ni nastavitve. */
 export type NastavitevTestnegaPc = { cilj: string; kljuc?: string; nodeBin: string; npm: string; nodeModules: string; meja: string };
 
@@ -107,18 +120,40 @@ export function razberiNajdbeSlepega(odgovor: string, zacetniId = 1): Najdba[] |
   return izhod;
 }
 
-/** Diff po datotekah v kose do meje znakov (vhod modela); datoteka, vecja od meje, je svoj (odrezan) kos z oznako. */
+/**
+ * Diff po datotekah v kose do meje znakov (vhod modela). Datoteka, vecja od meje, se razdeli po vrsticah na vec kosov (vsak z glavo
+ * datoteke) - nikoli odrezana (slepi pregled 44 #5: odrezan del bi ostal nepregledan, pregled pa zapisan kot opravljen).
+ */
 export function razdeliDiff(diff: string, meja = 80_000): string[] {
   const deli = diff.split(/(?=^diff --git )/m).filter((d) => d.trim());
   const kosi: string[] = [];
   let tren = "";
-  for (const d of deli) {
-    const del = d.length > meja ? `${d.slice(0, meja)}\n[datoteka odrezana pri ${meja} znakih]\n` : d;
+  const dodaj = (del: string) => {
     if (tren && tren.length + del.length > meja) {
       kosi.push(tren);
       tren = "";
     }
     tren += del;
+  };
+  for (const d of deli) {
+    if (d.length <= meja) {
+      dodaj(d);
+      continue;
+    }
+    const glava = (d.split("\n").find((v) => v.startsWith("diff --git ")) ?? "diff --git ?").slice(0, 600);
+    let kos = "";
+    for (const v of d.split(/(?<=\n)/)) {
+      // vrstica, daljsa od meje, gre v vec kosov (ne odreze se)
+      for (let i = 0; i < v.length; i += meja - glava.length - 100) {
+        const del = v.slice(i, i + meja - glava.length - 100);
+        if (kos.length + del.length > meja - glava.length - 100) {
+          dodaj(`${glava}\n[nadaljevanje datoteke]\n${kos}`);
+          kos = "";
+        }
+        kos += del;
+      }
+    }
+    if (kos) dodaj(`${glava}\n[nadaljevanje datoteke]\n${kos}`);
   }
   if (tren) kosi.push(tren);
   return kosi;
@@ -127,7 +162,9 @@ export function razdeliDiff(diff: string, meja = 80_000): string[] {
 /** CodeRabbit --agent izpise najdbe kot besedilo; vsak blok, ki se zacne z oznako datoteke, je ena najdba (shortcut: oblika CLI ni dokumentirana, ob spremembi CLI je vse ena najdba). */
 export function razberiNajdbeCodeRabbit(izpis: string, zacetniId = 1): Najdba[] {
   const bloki = izpis.split(/\n(?=(?:={3,}|-{3,})?\s*(?:File|Datoteka):\s)/).map((b) => b.trim()).filter((b) => /(?:File|Datoteka):\s/.test(b));
-  const vse = bloki.length ? bloki : izpis.trim() && !/no (?:issues|findings|comments)/i.test(izpis) ? [izpis.trim()] : [];
+  // slepi pregled 44 #13: »brez najdb« samo, ko je CEL izpis kratko sporocilo brez najdb (citat iz diffa ga ne sme izbrisati)
+  const brez = izpis.trim().length < 300 && /^[^\n]*\bno (?:issues|findings|comments)\b[^\n]*$/i.test(izpis.trim());
+  const vse = bloki.length ? bloki : izpis.trim() && !brez ? [izpis.trim()] : [];
   return vse.slice(0, 200).map((b, i) => {
     const dat = /(?:File|Datoteka):\s*(\S+)/.exec(b)?.[1] ?? "";
     const vr = /(?:Line|Vrstica)s?:\s*(\d+)/i.exec(b)?.[1];
@@ -156,12 +193,22 @@ export function preglejDodaneVrstice(commit: string, diff: string, o: { dom: str
     if (!zadetki.some((z) => z.datoteka === datoteka && z.vrsta === vrsta)) zadetki.push({ commit, datoteka, vrsta });
   };
   const ime = o.uporabnik.length >= 3 ? new RegExp(`(?<![A-Za-z0-9])${o.uporabnik.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9])`, "i") : null;
+  // slepi pregled 44 #6: »+++« je glava datoteke samo PRED prvim @@ te datoteke; v hunku je to dodana vrstica »++...«
+  let vHunku = false;
   for (const v of diff.split("\n")) {
-    if (v.startsWith("+++ ")) {
+    if (v.startsWith("diff --git ")) {
+      vHunku = false;
+      continue;
+    }
+    if (v.startsWith("@@")) {
+      vHunku = true;
+      continue;
+    }
+    if (!vHunku && v.startsWith("+++ ")) {
       datoteka = v.replace(/^\+\+\+ (?:b\/)?/, "").slice(0, 300);
       continue;
     }
-    if (!v.startsWith("+")) continue;
+    if (!vHunku || !v.startsWith("+")) continue;
     const vr = v.slice(1);
     if (pregledOdhodnega(vr).zadetki.length) dodaj("skrivnost");
     if (IP_DOMA.test(vr)) dodaj("IP naprave");
