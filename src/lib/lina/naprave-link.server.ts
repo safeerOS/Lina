@@ -15,7 +15,7 @@
  */
 import { execFile } from "node:child_process";
 import { constants, existsSync } from "node:fs";
-import { lstat, open } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, rm } from "node:fs/promises";
 import path from "node:path";
 import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
 import { jeWindows } from "./platforma.server.ts";
@@ -34,6 +34,10 @@ export type OdvisnostiNaprav = {
   /** Ali je id lastnikova naloga, ki prav zdaj tece (privzeto: zanka orkestratorja v tem procesu, kot Kernel). */
   jeNalogaLastnika?: (nalogaId: string) => Promise<boolean>;
   jezik?: () => Promise<"sl" | "en">;
+  /** Naloga 61 (N2): siv med pregledom datoteke in odtisom tik pred posiljanjem (preizkus: zamenjava datoteke vmes). */
+  predPosiljanjem?: (pot: string) => Promise<void>;
+  /** Mapa zasebnih kopij za posiljanje (privzeto <podatki>/posiljanje; preizkus: zacasna mapa). */
+  mapaPosiljanja?: () => string;
 };
 
 const JE_NALOGA = /^o-[a-f0-9]{16}$/;
@@ -445,15 +449,30 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
         const n = await zaDejanje(k, b, a, "file");
         if (typeof n === "string") return napaka(n);
         // pregled PO svezem seznamu naprav, odtis (naprava, inode, velikost, cas) tik pred posiljanjem (slepi pregled 50, N2)
-        const vsebina = await preveriDatoteko(d.pot, b);
-        if (typeof vsebina === "string") return napaka(vsebina);
-        const zdaj = await lstat(d.pot).catch(() => null);
-        if (!zdaj?.isFile() || zdaj.dev !== vsebina.dev || zdaj.ino !== vsebina.ino || zdaj.size !== vsebina.size || zdaj.mtimeMs !== vsebina.mtimeMs) return napaka(b.datotekaSeJeSpremenila);
-        // shortcut: Control odpre datoteko po imenu za tem odtisom (okno nekaj ms); popolno bi bilo poslati zasebno kopijo, ce bo potreba
-        const r = await klic(b, argumentiLinka({ ukaz: "send", naprava: n.id, vsebina: d.pot }), ROK_POSILJANJA_MS);
-        if (!r.ok) return napaka(r.potekel ? b.posiljanjeNeznano : r.napaka);
-        if (r.j.id !== n.id) return napaka(b.drugaNaprava);
-        return { ok: true, rezultat: `Datoteka ${path.basename(d.pot)} je poslana napravi "${n.ime}" (potrdil lastnik).` };
+        // naloga 61: pregleda in poslje se ZASEBNA kopija (0600 v mapi 0700 pod podatki Line, skrita v peskovnikih), prebrana iz istega
+        // deskriptorja (O_NOFOLLOW): Control odpre po imenu kopijo, ki je drugi uporabniki in peskovnik ne morejo zamenjati; preverjeni
+        // bajti so natanko poslani bajti
+        const baza = odv.mapaPosiljanja?.() ?? path.join(root, "posiljanje");
+        await mkdir(baza, { recursive: true, mode: 0o700 }).catch(() => undefined);
+        const zac = await mkdtemp(path.join(baza, "p-")).catch(() => null);
+        if (!zac) return napaka(b.niDatoteka);
+        let pocisti = true;
+        try {
+          const vsebina = await preveriDatoteko(d.pot, b, path.join(zac, path.basename(d.pot)));
+          if (typeof vsebina === "string") return napaka(vsebina);
+          await odv.predPosiljanjem?.(d.pot);
+          const zdaj = await lstat(d.pot).catch(() => null);
+          if (!zdaj?.isFile() || zdaj.dev !== vsebina.dev || zdaj.ino !== vsebina.ino || zdaj.size !== vsebina.size || zdaj.mtimeMs !== vsebina.mtimeMs) return napaka(b.datotekaSeJeSpremenila);
+          const r = await klic(b, argumentiLinka({ ukaz: "send", naprava: n.id, vsebina: vsebina.kopija }), ROK_POSILJANJA_MS);
+          // shortcut: ob roku ali napaki po klicu Control posiljko morda se ima v vrsti (caka do 24 h) - kopija ostane v
+          // <podatki>/posiljanje/p-* (0700) brez samodejnega ciscenja; ciscenje ob zagonu, ce bo to pogosto
+          pocisti = r.ok;
+          if (!r.ok) return napaka(r.potekel ? b.posiljanjeNeznano : r.napaka);
+          if (r.j.id !== n.id) return napaka(b.drugaNaprava);
+          return { ok: true, rezultat: `Datoteka ${path.basename(d.pot)} je poslana napravi "${n.ime}" (potrdil lastnik).` };
+        } finally {
+          if (pocisti) await rm(zac, { recursive: true, force: true }).catch(() => undefined);
+        }
       },
     },
   ];
@@ -480,24 +499,43 @@ export function jeMedij(glava: Buffer, pripona: string): boolean {
   }
 }
 
-type Odtis = { dev: number; ino: number; size: number; mtimeMs: number };
+type Odtis = { dev: number; ino: number; size: number; mtimeMs: number; kopija: string };
 
 /**
  * Odtis datoteke, ki se sme poslati, ali razlog. Navadna datoteka (odprta brez sledenja povezavi in brez cakanja na FIFO), meja
  * velikosti, besedilo brez skrivnosti, binarna samo medij s pravim podpisom.
  */
-async function preveriDatoteko(pot: string, b: Besedila): Promise<Odtis | string> {
+async function preveriDatoteko(pot: string, b: Besedila, kopija: string): Promise<Odtis | string> {
   const h = await open(pot, O_BRANJE).catch(() => null);
   if (!h) return b.niDatoteka;
   try {
     const st = await h.stat();
     if (!st.isFile()) return b.niDatoteka;
     if (st.size > NAJVEC_DATOTEKE_B) return b.prevelika;
+    // naloga 61: zasebna kopija iz istega deskriptorja; datoteka, ki med kopiranjem zraste ali se spremeni, se ne poslje
+    const k = await open(kopija, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600).catch(() => null);
+    if (!k) return b.niDatoteka;
+    let skupaj = 0;
+    try {
+      const kos = Buffer.alloc(1024 * 1024);
+      for (;;) {
+        const { bytesRead } = await h.read(kos, 0, kos.length, skupaj);
+        if (bytesRead === 0) break;
+        skupaj += bytesRead;
+        if (skupaj > st.size) return b.datotekaSeJeSpremenila;
+        if ((await k.write(kos, 0, bytesRead)).bytesWritten !== bytesRead) return b.datotekaSeJeSpremenila;
+      }
+    } finally {
+      await k.close();
+    }
+    const po = await h.stat();
+    if (skupaj !== st.size || po.size !== st.size || po.mtimeMs !== st.mtimeMs) return b.datotekaSeJeSpremenila;
     const meja = Math.min(st.size, NAJVEC_PREGLEDA_B);
     const buf = Buffer.alloc(meja);
-    const { bytesRead } = await h.read(buf, 0, meja, 0);
+    const kh = await open(kopija, O_BRANJE);
+    const { bytesRead } = await kh.read(buf, 0, meja, 0).finally(() => kh.close());
     const kos = buf.subarray(0, bytesRead);
-    const odtis: Odtis = { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs };
+    const odtis: Odtis = { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, kopija };
     let besedilo: string | null = null;
     if (!kos.subarray(0, 8192).includes(0)) {
       try {
