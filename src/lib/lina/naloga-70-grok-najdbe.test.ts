@@ -43,14 +43,14 @@ async function okoljeGroka(ime: string, x: { pasta?: boolean } = {}) {
   mkdirSync(podatki, { recursive: true });
   const token = await setupOwner("geslo-test-1234", podatki);
   await potrdiOpozorilo(podatki);
-  const ozadje: { ukaz: readonly string[] }[] = [];
+  const ozadje: { ukaz: readonly string[]; okolje: NodeJS.ProcessEnv }[] = [];
   const o: Odvisnosti = {
     dom, platforma: "linux", zagonLine: new Date("2026-11-29T07:00:00.000Z"), preveriZagon: (p, a, r) => preverba(p, a, r),
     najdi: (p) =>
       p === "bwrap" ? "/usr/bin/bwrap" : p === "pasta" ? (x.pasta ? "/usr/bin/pasta" : null) : (AGENTI as readonly string[]).includes(p) ? `/usr/bin/${p}` : najdiNaPoti(p),
     zazeni: async () => 4_100_000,
-    zazeniOzadje: async (_root, _naloga, ukaz) => {
-      ozadje.push({ ukaz });
+    zazeniOzadje: async (_root, _naloga, ukaz, _cwd, okolje) => {
+      ozadje.push({ ukaz, okolje });
       return 4_200_000;
     },
   };
@@ -74,6 +74,38 @@ describe("naloga 70 #1: Grok v ozadju brez omrezja gostitelja", () => {
       assert.deepEqual(ukaz.slice(i + 1), ukazZPosredovalnikom(process.execPath, "/usr/bin/grok", argvGrokOzadje(pozivZaClaude(z.id), z.kopija!)));
     });
   }
+
+  // naloga 72 (slepi pregled #1): v paketu je process.execPath Electron (lupina/main.js: ELECTRON_RUN_AS_NODE=1); okoljeZaAgenta ga ne prenese
+  it("pod Electronom posredovalnik dobi ELECTRON_RUN_AS_NODE=1, sicer ga okolje agenta nima", async () => {
+    const prej = process.env.ELECTRON_RUN_AS_NODE;
+    try {
+      process.env.ELECTRON_RUN_AS_NODE = "1";
+      const e = await okoljeGroka("electron-da");
+      assert.equal(e.ozadje[0]!.okolje.ELECTRON_RUN_AS_NODE, "1");
+      delete process.env.ELECTRON_RUN_AS_NODE;
+      const n = await okoljeGroka("electron-ne");
+      assert.equal(n.ozadje[0]!.okolje.ELECTRON_RUN_AS_NODE, undefined);
+    } finally {
+      if (prej === undefined) delete process.env.ELECTRON_RUN_AS_NODE;
+      else process.env.ELECTRON_RUN_AS_NODE = prej;
+    }
+  });
+
+  it("posredovalnik ELECTRON_RUN_AS_NODE ne preda grok-u (pravi bwrap)", async (t) => {
+    if (!najdiNaPoti("bwrap")) return t.skip("bwrap ni namescen");
+    const argv = ["--die-with-parent", "--unshare-net", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--",
+      ...ukazZPosredovalnikom(process.execPath, process.execPath, ["-e", "console.log('E=' + (process.env.ELECTRON_RUN_AS_NODE ?? 'ni'))"])];
+    const izpis = await new Promise<{ koda: number | null; out: string }>((r) => {
+      const c = spawn("bwrap", argv, { stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH, ELECTRON_RUN_AS_NODE: "1" } });
+      let out = "";
+      c.stdout.on("data", (d) => (out += d));
+      c.stderr.on("data", (d) => (out += d));
+      c.on("close", (koda) => r({ koda, out }));
+    });
+    if (/setting up uid map|Operation not permitted|No permissions to creating new namespace/i.test(izpis.out)) return t.skip(`bwrap brez imenskih prostorov: ${izpis.out.trim()}`);
+    assert.equal(izpis.koda, 0, izpis.out);
+    assert.match(izpis.out, /^E=ni$/m);
+  });
 
   it("seznam posrednika: samo CONNECT na gostitelje Groka in vrata 443", () => {
     for (const g of GROK_GOSTITELJI) assert.deepEqual(ciljPosrednika(`CONNECT ${g}:443 HTTP/1.1\r`), { gostitelj: g, vrata: 443 });

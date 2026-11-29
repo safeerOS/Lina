@@ -5,7 +5,7 @@
  * se primerja se z dejansko skripto na tem racunalniku.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -213,6 +213,9 @@ describe("naloga 59: nadzor in izid", () => {
   it("dnevnik se ne prepise: drugi zagon z istim id naloge je zavrnjen", async () => {
     const root = path.join(KOREN, "konec");
     await assert.rejects(zazeniGrokVOzadju(root, ID, [process.execPath, "-e", ""], KOREN, {}, { dom: "/nikjer" }));
+    // naloga 72 (slepi pregled #3): brez mape posrednika (naloga 70, mkdir brez recursive) mora zavrnitev priti od dnevnika (wx), ne od mape
+    rmdirSync(potiTeka(root, ID).omrezje);
+    await assert.rejects(zazeniGrokVOzadju(root, ID, [process.execPath, "-e", ""], KOREN, {}, { dom: "/nikjer" }), (e: NodeJS.ErrnoException) => e.code === "EEXIST" && String(e.path).endsWith(".log"));
   });
 });
 

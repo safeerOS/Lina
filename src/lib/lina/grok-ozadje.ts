@@ -76,7 +76,7 @@ const s = net.createServer((c) => { const u = net.connect(vticnica); c.pipe(u); 
 s.on("error", (e) => { console.error("Lina: posredovalnik omrezja ni zagnan: " + e.code); process.exit(126); });
 s.listen(${VRATA_POSREDNIKA}, "127.0.0.1", () => {
   const p = "http://127.0.0.1:${VRATA_POSREDNIKA}";
-  const env = { ...process.env, HTTPS_PROXY: p, HTTP_PROXY: p, ALL_PROXY: p, https_proxy: p, http_proxy: p, all_proxy: p, NO_PROXY: "", no_proxy: "" };
+  const env = { ...process.env, ELECTRON_RUN_AS_NODE: undefined, HTTPS_PROXY: p, HTTP_PROXY: p, ALL_PROXY: p, https_proxy: p, http_proxy: p, all_proxy: p, NO_PROXY: "", no_proxy: "" };
   const o = spawn(program, args, { stdio: "inherit", env });
   for (const g of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(g, () => o.kill(g));
   o.on("error", () => process.exit(127));

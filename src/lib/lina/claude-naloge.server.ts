@@ -1170,7 +1170,9 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   try {
     const zazeniOzadje = o.zazeniOzadje ?? ((r: string, n: string, u: readonly string[], c: string, e: NodeJS.ProcessEnv, k?: () => void) => zazeniGrokVOzadju(r, n, u, c, e, { obKoncu: k }));
     const pid = ozadje
-      ? await zazeniOzadje(root, z.id, [...peskovnik, ...ukazZPosredovalnikom(process.execPath, program, argvGrokOzadje(pozivZaClaude(z.id), delovna))], delovna, okoljeZaAgenta(), () => void konecOzadja(root, z.id))
+      // naloga 72: v paketu je process.execPath Electron (lupina/main.js), posredovalnik -e zato potrebuje ELECTRON_RUN_AS_NODE (grok ga ne dobi)
+      ? await zazeniOzadje(root, z.id, [...peskovnik, ...ukazZPosredovalnikom(process.execPath, program, argvGrokOzadje(pozivZaClaude(z.id), delovna))], delovna,
+        { ...okoljeZaAgenta(), ...(process.env.ELECTRON_RUN_AS_NODE ? { ELECTRON_RUN_AS_NODE: "1" } : {}) }, () => void konecOzadja(root, z.id))
       : vLini
         ? await vLini(root, z.id, program, pozivZaClaude(z.id), delovna, okoljeZaAgenta())
         : "razlog" in terminal || !argv
