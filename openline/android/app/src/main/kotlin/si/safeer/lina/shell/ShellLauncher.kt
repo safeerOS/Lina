@@ -49,7 +49,10 @@ object ShellLauncher {
     /** Enkratna seznanitev s 6-mestno kodo iz "Seznani napravo s kodo". */
     fun pair(context: Context, port: Int, code: String) {
         prepare()
-        check(GatewayAdbManager.get(context).pair("127.0.0.1", port, code.trim())) { "pairing rejected" }
+        val adb = GatewayAdbManager.get(context)
+        // Naloga 93: seznanitev bi uspela s kljucem, ki ga TLS ne predstavi; glasno namesto "ni sprejeto" po uspehu.
+        check(!adb.mustRestartBeforePairing()) { "restart_required" }
+        check(adb.pair("127.0.0.1", port, code.trim())) { "pairing rejected" }
         // Najprej cas seznanitve, nato paired: preveri sicer vidi paired=true s starim casom (slepi pregled 2, 3.2).
         AdbKeyWatch.obSeznanitvi(context)
         prefs(context).edit().putBoolean(KEY_PAIRED, true).apply()
@@ -58,8 +61,8 @@ object ShellLauncher {
     /** Poskrbi, da lupina tece. Brez samodejnega tcpip in brez vklopa brezzicnega odpravljanja napak. */
     /** Po vrsti: vzporedni zagoni bi ubili streznik drug drugega (`pkill`) in se stepli za vrata. */
     @Synchronized
-    fun ensureRunning(context: Context): Result =
-        launch(context).also { if (!it.servesAudio()) Log.w(TAG, "shell server not running: $it") }
+    fun ensureRunning(context: Context, justPaired: Boolean = false): Result =
+        launch(context, justPaired).also { if (!it.servesAudio()) Log.w(TAG, "shell server not running: $it") }
 
     /**
      * Ustavi lupino in pozabi lokalni kljuc. Kljuca na telefonu ne brišemo:
@@ -108,7 +111,7 @@ object ShellLauncher {
         return ShellCleanup.wipeStopped(still)
     }
 
-    private fun launch(context: Context): Result {
+    private fun launch(context: Context, justPaired: Boolean): Result {
         val client = ShellClient(context)
         val config = GatewayConfigStore(context).load()
         val signature = ShellAuth.configSignature(client.version, config.wsUrl, config.certSha256, config.deviceToken)
@@ -218,6 +221,8 @@ object ShellLauncher {
             if (ShellLaunchVerdict.shouldMeasure(known)) client.rememberDetach(ShellLaunchVerdict.Kind.HOLD)
             Result.Held
         } catch (_: io.github.muntashirakon.adb.AdbPairingRequiredException) {
+            // Naloga 93: takoj po uspesni seznanitvi zavrnitev ni izguba seznanitve (Android jo je ravno vpisal).
+            if (si.safeer.lina.protocol.AdbTlsIdentity.keepPairedOnRefusal(justPaired)) return Result.PairingRequired
             // Naloga 89: prej le tiho paired=false; Android kljuc po roku sam odstrani, uporabnik mora izvedeti takoj.
             val bilaSeznanjena = isPaired(context)
             AdbKeyWatch.obZahteviSeznanitve(context, bilaSeznanjena)

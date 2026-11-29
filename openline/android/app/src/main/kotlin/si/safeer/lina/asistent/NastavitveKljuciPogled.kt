@@ -202,14 +202,23 @@ class NastavitveKljuciPogled(
         nit.execute {
             val zetona = GoogleOAuth.zamenjajKodo(prenos, koda, zacetek.first)
             val izid = if (zetona == null) PrijavaGoogle.Napaka("koda")
-            else { google.nastavi(zetona); poPrijaviGoogle(zetona.dostop, prenos, googleShramba.projekt()) }
+            else {
+                google.nastavi(zetona)
+                // Naloga 93: rok prijave (ce ga Google pove) za opomnik vnaprej; preverba zdravja pobrise rdece stanje.
+                si.safeer.lina.shell.TajnicaZdravje.poPrijaviGoogle(a, zetona.osvezitveniPotecePoS)
+                poPrijaviGoogle(zetona.dostop, prenos, googleShramba.projekt())
+            }
             glavna.post { if (!a.isFinishing) obdelajIzid(izid, zetona?.dostop) }
         }
     }
 
     private fun obdelajIzid(izid: PrijavaGoogle, zeton: String?) {
         when (izid) {
-            is PrijavaGoogle.Pripravljeno -> { googleShramba.shraniProjekt(izid.projekt.id); googleSporocilo = null; obSpremembi() }
+            is PrijavaGoogle.Pripravljeno -> {
+                googleShramba.shraniProjekt(izid.projekt.id); googleSporocilo = null; obSpremembi()
+                // Naloga 93: sele s shranjenim projektom je prijava popolna - zdaj preveri zdravje (rdece izgine takoj).
+                si.safeer.lina.shell.TajnicaZdravje.poPripravljenemProjektu(a)
+            }
             is PrijavaGoogle.Napaka -> { google.odjava(); googleSporocilo = a.getString(R.string.local_google_err_fmt, izid.sporocilo) }
             is PrijavaGoogle.Izbira -> { izberiProjekt(izid.projekti, zeton ?: return); return }
         }

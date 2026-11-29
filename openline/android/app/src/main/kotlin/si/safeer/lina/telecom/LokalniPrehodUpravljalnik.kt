@@ -83,7 +83,10 @@ object LokalniPrehodUpravljalnik {
             // Dostava paketa (lastnik 23. in 24. 11. 2026): nastavitev se prebere sele, ko se klicatelj predstavi kot dostava.
             odgovorPaketa = { si.safeer.lina.asistent.PaketDostave.odgovorZaKlic(context) },
         ).apply {
+            // Naloga 93: neuspel klic sprozi preverbo zdravja (npr. potekla prijava Google), da vzrok ni tih.
+            naNeuspehMozganov = { si.safeer.lina.shell.TajnicaZdravje.poNeuspelemKlicu(context) }
             naNapako = { razlog ->
+                si.safeer.lina.shell.TajnicaZdravje.poNeuspelemKlicu(context)
                 val manager = context.getSystemService(android.app.NotificationManager::class.java)
                 val channel = android.app.NotificationChannel(
                     "lina_errors",
