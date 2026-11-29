@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { jeGithubNastavljen } from "./github-dostop.server.ts";
 import { requireOwner } from "./auth.server.ts";
 import { mapaPrijave } from "./google-poti.server.ts";
 import { zdravjePrijave } from "./google-prijava-stanje.ts";
@@ -135,7 +136,8 @@ export const BRALCI_POVEZAV: Record<IdPovezave, BralecPovezave> = {
     stanjeN8nBrezOmrezja(await jeN8nVklopljen(root), await imaSifriranKljuc(root, DATOTEKA_RACUNA_N8N, (f) => ciphertext(f.apiKljuc))),
   brave: kljucNastavljen("brave.json", (f) => typeof f.ciphertext === "string"),
   tinyfish: kljucNastavljen("tinyfish.json", (f) => typeof f.ciphertext === "string"),
-  github: kljucNastavljen("github-dostop.json", (f) => f.nacin === "gh" || ciphertext(f.zeton)),
+  // datoteko dostopa GitHub bere samo modul github-dostop (preizkus »kljuc GitHub nikoli ... v izvoz«)
+  github: async (root) => ((await jeGithubNastavljen(root)) ? "nastavljeno" : "ni_nastavljeno"),
   soniox: kljucNastavljen("soniox.json", (f) => typeof f.ciphertext === "string"),
 };
 

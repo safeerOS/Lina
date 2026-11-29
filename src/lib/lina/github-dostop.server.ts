@@ -179,6 +179,11 @@ async function dostop(root: string): Promise<Dostop | null> {
   }
 }
 
+/** Samo ali je dostop shranjen (za pregled povezav, NALOGA-90): brez zetona in brez odsifriranja; datoteko dostopa bere samo ta modul. */
+export async function jeGithubNastavljen(dir?: string): Promise<boolean> {
+  return (await preberiShranjeno(resolveDataDir(dir))) !== null;
+}
+
 export async function zetonZaPrenosGithub(dir?: string): Promise<string | null> {
   const root = resolveDataDir(dir);
   const d = await dostop(root);
