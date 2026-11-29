@@ -252,6 +252,18 @@ class KernelStreznik(unittest.TestCase):
         self.assertFalse(Path(f"/proc/{pid2}").exists() and "sleep" in Path(f"/proc/{pid2}/cmdline").read_bytes().decode(errors="replace"),
                          "ukaz je prezivel ustavitev Kernela")
 
+    def test_f5b_git_diff_brez_repozitorija_ni_bralni(self) -> None:
+        # git sam vklopi --no-index, ko je pot zunaj repozitorija ali delovna mapa ni repozitorij
+        prazna = self.baza / "prazna"
+        prazna.mkdir()
+        tajno = self.baza / "projekt-x"
+        tajno.mkdir()
+        (tajno / "zapiski.txt").write_text("ZASEBNA-VSEBINA")
+        s1, o1 = self.ukaz(["git", "diff", str(prazna), str(tajno)])
+        s2, o2 = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "diff", "prazna", "projekt-x"], "mapa": str(self.baza)})
+        self.assertNotIn("ZASEBNA-VSEBINA", json.dumps(o1) + json.dumps(o2), "git diff zunaj repozitorija je izpisal vsebino brez potrditve")
+        self.assertEqual((s1, s2), (403, 403))
+
     def test_n1_branje_v_delu_pod_skrito_mapo_podatkov(self) -> None:
         # podatki so pod ~/.config (privzeto ~/.local/share/lina): delovna mapa naloge ostane bralna brez vprasanja
         (self.delo / "projekt").mkdir()
@@ -294,7 +306,9 @@ class Razvrstitev(unittest.TestCase):
                 o = subprocess.run([sys.executable, "-I", str(SKRIPTA), "--razvrsti", json.dumps(v), "--podatki", str(dom / "p")],
                                    capture_output=True, text=True, timeout=10, env={"PATH": "/usr/bin:/bin", "HOME": str(dom)})
                 return json.loads(o.stdout)["razred"]
-            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["git", "status"]}), "branje")
+            (dom / "repo" / ".git").mkdir(parents=True)
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["git", "status"], "mapa": str(dom / "repo")}), "branje")
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["git", "status"]}), "potrditev", "git zunaj repozitorija")
             self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["rm", "x"]}), "potrditev")
             self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["rm", "-rf", str(dom)]}), "prepovedano")
             self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["cat", str(dom / ".ssh" / "id_rsa")]}), "prepovedano")
@@ -302,6 +316,9 @@ class Razvrstitev(unittest.TestCase):
             self.assertEqual(r({"vrsta": "zapis", "pot": str(dom / "p" / "delo" / "a.txt")}), "potrditev")
             self.assertEqual(r({"vrsta": "adb", "ukaz": ["devices"]}), "branje")
             self.assertEqual(r({"vrsta": "adb", "ukaz": ["install", "x.apk"]}), "prepovedano")
+            # F9: zlepljena vrednost kratke zastavice se preveri kot pot; N4: id_rsa v imenu druge datoteke ni zavrnjen
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["tail", f"-n{dom / '.ssh' / 'config'}"]}), "prepovedano")
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["cat", str(dom / "docs" / "android_id_rsa.md")]}), "branje")
         finally:
             shutil.rmtree(dom, ignore_errors=True)
 

@@ -544,7 +544,10 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     if (r.razred === "prepovedano") return napaka(`Lina-Kernel tega ne izvede: ${r.razlog}.`);
     // potrditev je iz konteksta (orkestrator jo je dobil od lastnika za TA klic), nikoli iz argumentov modela
     if (r.razred === "potrditev" && k.potrjeno !== true) return napaka(`Dejanje potrebuje lastnikovo potrditev (${r.razlog}).`);
-    const izid = await u().uporabi(k.nalogaId, () => delo(k.potrjeno === true));
+    // preklic naloge (ali rok orodja) med dolgim ukazom: ugasni Kernel - SIGTERM ustavi tudi skupino ukaza (sicer bi tekel do roka)
+    const obPrekinitvi = () => void u().ustavi();
+    k.signal.addEventListener("abort", obPrekinitvi, { once: true });
+    const izid = await u().uporabi(k.nalogaId, () => delo(k.potrjeno === true)).finally(() => k.signal.removeEventListener("abort", obPrekinitvi));
     if (!izid.ok) return napaka(izid.napaka);
     if (izid.zagnan) k.obvesti?.(SPOROCILO_ZAGNALA);
     const besedilo = `${izid.zagnan ? `${SPOROCILO_ZAGNALA}\n` : ""}${izid.izid.besedilo}`;

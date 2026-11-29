@@ -86,6 +86,8 @@ async function okolje() {
   const dnevnikZabelezi = path.join(baza, "zabelezi.log");
   await writeFile(path.join(bin, "adb"), `#!/bin/sh\necho "$@" >> "${dnevnikAdb}"\n`);
   await writeFile(path.join(bin, "zabelezi"), `#!/bin/sh\necho "$@" >> "${dnevnikZabelezi}"\n`);
+  await writeFile(path.join(bin, "spi"), `#!/bin/sh\necho $$ > "${baza}/spi.pid"\nexec sleep 60\n`);
+  await chmod(path.join(bin, "spi"), 0o755);
   await chmod(path.join(bin, "adb"), 0o755);
   await chmod(path.join(bin, "zabelezi"), 0o755);
   const vrata = await prostaVrata();
@@ -185,6 +187,28 @@ describe("naloga 40: Lina sama zazene in ugasne Lina-Kernel", () => {
     t.cas.fn!();
     await cakaj(async () => !ziv(pid3) && !(await poslusa(t.vrata)));
     await o3.ustavi(n3.id);
+  });
+
+  it("preklic naloge med potrjenim dolgim ukazom: ukaz in Kernel se ustavita takoj (ne sele ob roku)", async () => {
+    const t = await okolje();
+    const o = t.nov([odg([klic("kernel_ukaz", { ukaz: ["spi"], rok_s: 120 })]), odg([], "Ni.")]);
+    const n = await o.nova({ cilj: "Dolg ukaz." });
+    assert.equal((await o.teci(n.id)).faza, "caka-potrditev");
+    const v = V.stanjeVprasanjZaRoot(t.root).vprasanja.find((x) => x.naloga === n.id && x.stanje === "caka")!;
+    await V.odgovoriNaVprasanje(t.root, v.id, "dovoli", v.zgostitev, "lastnik");
+    const pidDat = path.join(t.baza, "spi.pid");
+    await cakaj(() => existsSync(pidDat) && readFileSync(pidDat, "utf8").trim().length > 0);
+    const pidUkaza = Number(readFileSync(pidDat, "utf8"));
+    const pidKernela = t.u.pid;
+    assert.ok(ziv(pidUkaza) && ziv(pidKernela));
+    const t0 = Date.now();
+    const s = await o.ustavi(n.id);
+    assert.equal(s.faza, "ustavljeno");
+    assert.ok(Date.now() - t0 < 8000, `preklic je cakal ${Date.now() - t0} ms`);
+    await cakaj(() => !ziv(pidUkaza) && !ziv(pidKernela), 4000).catch(() => undefined);
+    assert.equal(ziv(pidUkaza), false, "potrjen ukaz tece po preklicu naloge");
+    assert.equal(ziv(pidKernela), false);
+    assert.equal(await poslusa(t.vrata), false);
   });
 
   it("zaprtje Line: Kernel ne ostane (obicajen izhod in SIGKILL)", async () => {

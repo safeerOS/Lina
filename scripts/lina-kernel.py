@@ -163,10 +163,13 @@ def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None, 
         return "prepovedano", "argument omenja kljuce ali okolje procesa"
     izjeme = izjeme_branja(podatki, dovoljene or [])
     sistemska = skrita_v_domu(mapa, dom, izjeme)
+    obstojece: list[Path] = []
     for a in argv[1:]:
         for k in _kandidati_poti(a):
             p = Path(k).expanduser()
             p = (p if p.is_absolute() else mapa / p).resolve()
+            if p.exists():
+                obstojece.append(p)
             r = razlog_prepovedane_poti(p, dom, podatki)
             if r:
                 return "prepovedano", f"argument je {r}"
@@ -185,6 +188,10 @@ def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None, 
             return "potrditev", "git ukaz, ki ni samo branje"
         if any(a.startswith("--") and a not in GIT_DOLGE_BRALNE and not a.startswith(GIT_DOLGE_BRALNE_PREDPONE) for a in argv[2:]):
             return "potrditev", "git zastavica, ki ni na seznamu bralnih"
+        # svetovalec: git sam vklopi --no-index (rekurzivni izpis vsebine), ko delovna mapa ni repozitorij ali je pot zunaj njega
+        koren = koren_repozitorija(mapa)
+        if koren is None or any(not _znotraj(koren, p) for p in obstojece):
+            return "potrditev", "git zunaj repozitorija (diff map bi izpisal vsebino)"
     return "branje", "ukaz samo bere"
 
 
@@ -195,6 +202,13 @@ def razvrsti_branje(pot: Path, dom: Path, podatki: Path | None, dovoljene: list[
     if skrita_v_domu(pot, dom, izjeme_branja(podatki, dovoljene or [])):
         return "potrditev", "skrita datoteka v domaci mapi (nastavitve in poverilnice programov)"
     return "branje", "branje datoteke"
+
+
+def koren_repozitorija(mapa: Path) -> Path | None:
+    for d in [mapa, *mapa.parents]:
+        if (d / ".git").exists():
+            return d
+    return None
 
 
 def bralni_git(argv: list[str]) -> list[str]:
