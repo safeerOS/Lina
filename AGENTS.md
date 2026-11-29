@@ -1688,6 +1688,13 @@ prej jaz dodelim?«. Nadgradnja razdelka »Lina sama odpre Claude Code na racuna
   zdaj/HH:MM/po <id> | naloga]] (samo predlog). Kanal in samodejni odgovor samo Claude Code. Preizkusi: agenti-naloge.test.ts,
   agenti-telefon.test.ts, agenti-ui.spec.ts. SE NI: prikaz in dodelitev v aplikaciji Android (strezniske poti so), dovoljene mape
   posebej po agentu (velja skupni seznam dovoljenih map), preizkus s pravim terminalom in pravimi agenti, Windows.
+- **Grok Build v ozadju (lastnik 29. 11. 2026: »Lina ga tudi mora znati uporabljati«; privzeto vklopljeno, s stikalom):** agent
+  `grok-ozadje` (poleg interaktivnega `grok`, ki ostane). `grok -p` z id naloge, `--max-turns 400`, `--permission-mode bypassPermissions`,
+  `--rules` (ne commitaj, ne spreminjaj .git) in ISTA pravila `--deny` kot orodje pomocnik-grok.sh. Dovoljeno SAMO v Linini kopiji pod
+  <podatki>/delo in SAMO v peskovniku bwrap (sicer zavrnitev); bypassPermissions je izjema od pravila »nikoli --dangerously/--yolo«, ker je
+  meja peskovnik, ne dovoljenja agenta. Lina nadzira konec, obstanek (10 min), najdaljsi cas (2 h) in preklic; izpis je nezaupan podatek.
+  Koda: grok-ozadje.ts, grok-ozadje.server.ts; preizkusi naloga-59-grok.test.ts. SE NI: omrezje brez pasta deli loopback gostitelja,
+  prijava Groka (auth.json) je v peskovniku berljiva - odloci lastnik.
 
 ## Lina kot vodja: ocena trajanja, lasten opomnik, pregled in zdruzitev dela vec agentov (lastnik 24. 11. 2026)
 Lastnik: »Ali si bo Lina že znala nastaviti opomnik ter ocenila približno kako dolgo bo delo trajalo ter prebrsti in dopolnito kodo,
