@@ -24,6 +24,8 @@ export function UcenjeIzkusenjKartica() {
   const [stanje, setStanje] = useState<PregledUcenja | null>(null);
   const [napaka, setNapaka] = useState("");
   const [zaposlen, setZaposlen] = useState(false);
+  // naloga 81: izbris in »Pozabi vse« zahtevata drugi klik (kot lhPotrdi, uciPotrdi): kljuc potrjenega dejanja
+  const [potrdi, setPotrdi] = useState<string | null>(null);
 
   /** Ukazi gredo prek obstojecega ukazOrkestratorjaFn (ukazOrkestratorja preveri lastnika); odgovor nosi ucenjeIzkusenj. */
   const poslji = useCallback(async (ukaz: { vrsta: string; vescina?: string; vklop?: boolean; razlicica?: number }) => {
@@ -47,6 +49,7 @@ export function UcenjeIzkusenjKartica() {
       setNapaka(t2("izNapaka"));
     } finally {
       setZaposlen(false);
+      setPotrdi(null);
     }
   }
 
@@ -130,10 +133,10 @@ export function UcenjeIzkusenjKartica() {
                   type="button"
                   disabled={zaposlen}
                   className={gumb}
-                  aria-label={`${t2("izIzbrisi")}: ${opis}`}
-                  onClick={() => void ukaz({ vrsta: "ucenje-izbrisi", vescina: v.id })}
+                  aria-label={`${potrdi === `izbrisi:${v.id}` ? t2("izIzbrisiPotrdi") : t2("izIzbrisi")}: ${opis}`}
+                  onClick={() => (potrdi === `izbrisi:${v.id}` ? void ukaz({ vrsta: "ucenje-izbrisi", vescina: v.id }) : setPotrdi(`izbrisi:${v.id}`))}
                 >
-                  {t2("izIzbrisi")}
+                  {potrdi === `izbrisi:${v.id}` ? t2("izIzbrisiPotrdi") : t2("izIzbrisi")}
                 </button>
                 {(v.zgodovina ?? []).map((r) => {
                   // slepi pregled 65 krog 2 #7: gumb pove, kaj razlicica vsebuje (veriga, opozorilo, datum)
@@ -192,8 +195,8 @@ export function UcenjeIzkusenjKartica() {
         </section>
       ) : null}
       {stanje.statistike.skupaj > 0 || stanje.uporab > 0 ? (
-        <button type="button" disabled={zaposlen} className="self-start text-xs underline disabled:opacity-50" onClick={() => void ukaz({ vrsta: "ucenje-pozabi-vse" })}>
-          {t2("izPozabi")}
+        <button type="button" disabled={zaposlen} className="self-start text-xs underline disabled:opacity-50" onClick={() => (potrdi === "pozabi" ? void ukaz({ vrsta: "ucenje-pozabi-vse" }) : setPotrdi("pozabi"))}>
+          {potrdi === "pozabi" ? t2("izPozabiPotrdi") : t2("izPozabi")}
         </button>
       ) : null}
     </div>
