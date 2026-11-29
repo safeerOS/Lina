@@ -229,6 +229,18 @@ function dejanje(dir: string | undefined, f: (s: Stanje, zdaj: number, sloti: Sl
   });
 }
 
+/** NALOGA-42: zivi kljuci, ki niso v uporabi (npr. drugi kljuc istega ponudnika), za nadomestek ob 429/kvoti. Samo branje. */
+export async function rezervniKljuci(dir?: string): Promise<Array<{ id: string; ponudnik: PonudnikKljuca; oznaka: string; vrednost: string }>> {
+  const root = resolveDataDir(dir);
+  if ((await readJsonFile(root, DATOTEKA_KLJUCEV).catch(() => null)) === null) return [];
+  const s = await preberi(root).catch(() => null);
+  if (!s) return [];
+  const { sloti } = await slotiKljucev(root);
+  return s.st.zapisi
+    .filter((z) => !z.izbrisan && z.vrednost && s.st.aktivni[z.ponudnik] !== z.id && z.vrednost !== sloti[z.ponudnik])
+    .map(({ id, ponudnik, oznaka, vrednost }) => ({ id, ponudnik, oznaka, vrednost }));
+}
+
 export function pregledKljucev(dir?: string, odv: { zdaj?: () => number } = {}): Promise<PregledKljucev> {
   return dejanje(dir, (s) => ({ s }), odv);
 }

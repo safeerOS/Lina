@@ -9,6 +9,7 @@ import { datumDanes, vLjubljani } from "@/lib/lina/ui-videz.ts";
 import { UcenjePopravkovKartica } from "./ucenje-popravkov-kartica.tsx";
 import { odpriSnemanje, type Zaklep } from "./odpiranje-mikrofona.ts";
 import { kopirajBesedilo } from "@/lib/lina/odlozisca.ts";
+import { oznakaMozganov } from "./izbira-mozganov.tsx";
 
 /** Prva stran programa: pogovor z Lino (tipkanje ali govor) in pregled dneva. Videz: styles.css (.zar, .lina-*). */
 export const DOGODEK_KOLEDAR = "lina-koledar";
@@ -17,7 +18,7 @@ function fault(cause: unknown): string {
   return sporociloNapake(cause);
 }
 
-type Sporocilo = { vloga: "lastnik" | "lina"; besedilo: string; cas: string };
+type Sporocilo = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; mozgani?: unknown };
 type IzbranaPriponka = { id: number; datoteka: File };
 /** Iste meje kot pripraviPriponke na strezniku (priponke.ts); tu samo, da uporabnik napako vidi takoj. */
 const NAJVEC_PRIPONK = 5;
@@ -619,6 +620,7 @@ export function AsistentPanel({
                 </div>
                 <div className="flex-1 min-w-0 bg-[var(--color-surface)]/95 border border-[var(--color-rule)]/70 rounded-2xl rounded-tl-sm p-4 sm:p-5 shadow-md text-slate-100 text-[15px] sm:text-base leading-[1.68] break-words space-y-2">
                   <div className="whitespace-pre-wrap break-words">{s.besedilo}</div>
+                  {oznakaMozganov(s.mozgani) ? <p className="text-xs text-[var(--color-moss)]">{oznakaMozganov(s.mozgani)}</p> : null}
                   <div className="mt-3 pt-2.5 border-t border-[var(--color-rule)]/40 flex flex-wrap items-center gap-3 text-xs text-[var(--color-moss)]">
                     <button
                       type="button"

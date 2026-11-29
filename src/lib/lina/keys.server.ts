@@ -997,6 +997,46 @@ export async function pogovorBrain(
   }
 }
 
+/**
+ * NALOGA-42 (izbira-mozganov.server.ts): vsi lastnikovi shranjeni ponudniki in modeli za samodejno izbiro asistentke. Samo
+ * ponudniki.json (nikoli kljuc iz okolja), brezplacni samo s stikalom. rocni = lastnik drzi izbiro modela za pogovor (ima prednost).
+ */
+export async function kandidatiAsistentke(dir?: string): Promise<{ rocni: boolean; kandidati: Array<NonNullable<Awaited<ReturnType<typeof pogovorBrain>>>> }> {
+  const root = resolveDataDir(dir);
+  const { ponudniki, pogovor, brezplacniModeli } = await preberiPonudnike(root);
+  const mk = await masterKey(root);
+  const kandidati: Array<NonNullable<Awaited<ReturnType<typeof pogovorBrain>>>> = [];
+  for (const provider of RED_PONUDNIKOV) {
+    const zapis = ponudniki[provider];
+    if (!zapis) continue;
+    try {
+      let osnova: { key: string; project?: string; location?: string; naslov?: string } | null = null;
+      if (provider === "vertex") {
+        const project = zapis.project ? gcpProject(zapis.project) : "";
+        osnova = project ? { key: "", project, location: gcpLocation(zapis.location) } : null;
+      } else if (provider === "omniroute" || provider === "custom") {
+        const n = provider === "omniroute" ? veljavenNaslovOmniroute(zapis.naslov) : normirajNaslov(zapis.naslov);
+        const naslov = typeof n === "string" ? n : n && n.ok ? n.naslov : null;
+        const k = naslov ? skrivnostZapisa(provider, zapis, mk) : null;
+        osnova = naslov && (k || provider === "custom") ? { key: k ?? "", naslov } : null;
+      } else {
+        const k = skrivnostZapisa(provider, zapis, mk);
+        osnova = k ? { key: k } : null;
+      }
+      if (!osnova) continue;
+      const prosti = provider === "openrouter" && brezplacniModeli;
+      const rezerva = prosti ? { brezplacniDovoljeni: true, rezervniBrezplacni: modeliZapisa(provider, zapis).find(jeTocnoBrezplacen) ?? PRIVZETI_BREZPLACNI } : {};
+      for (const model of modeliZapisa(provider, zapis)) {
+        if (jeBrezplacenModel(model) && !prosti) continue;
+        kandidati.push({ provider, model, ...osnova, ...rezerva });
+      }
+    } catch {
+      /* neveljaven projekt ali naslov: ponudnik ni kandidat */
+    }
+  }
+  return { rocni: Boolean(pogovor), kandidati };
+}
+
 /** Razlog, zakaj asistentka nima mozganov (pogovorBrain je vrnil null), v besedilu za lastnika. */
 export async function razlogBrezAsistentke(dir?: string): Promise<string> {
   const stanje = await preberiPonudnike(resolveDataDir(dir));

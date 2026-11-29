@@ -1,0 +1,124 @@
+import { useEffect, useState } from "react";
+import { izbiraMozganovFn, nastaviIzbiroMozganovFn } from "@/lib/lina/functions.ts";
+import { t2, type Beseda2 } from "./besedila.ts";
+
+/** NALOGA-42: stikalo »Samodejna izbira možganov po zahtevnosti« (privzeto vklopljeno), prvi model stopnje, poraba po ključu. */
+type Stanje = Awaited<ReturnType<typeof izbiraMozganovFn>>;
+const STOPNJE = ["preprosto", "srednje", "zahtevno"] as const;
+const IME_STOPNJE: Record<(typeof STOPNJE)[number], Beseda2> = { preprosto: "mozPreprosto", srednje: "mozSrednje", zahtevno: "mozZahtevno" };
+
+/** Oznaka pod odgovorom: kateri model je odgovoril in zakaj (stopnja). Podatek je z diska, zato samo znani vrednosti. */
+export function oznakaMozganov(m: unknown): string | null {
+  if (!m || typeof m !== "object") return null;
+  const o = m as { model?: unknown; stopnja?: unknown; preklop?: unknown };
+  if (typeof o.model !== "string" || !STOPNJE.includes(o.stopnja as (typeof STOPNJE)[number])) return null;
+  const stopnja = t2(IME_STOPNJE[o.stopnja as (typeof STOPNJE)[number]]);
+  return `${t2("mozOdgovoril")} ${o.model.slice(0, 80)} (${stopnja}${o.preklop === true ? `, ${t2("mozPoPreklopu")}` : ""})`;
+}
+
+export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
+  const [s, setS] = useState<Stanje | null>(null);
+  const [napaka, setNapaka] = useState("");
+  useEffect(() => {
+    let zivo = true;
+    izbiraMozganovFn()
+      .then((n) => {
+        if (zivo) setS(n);
+      })
+      .catch(() => undefined);
+    return () => {
+      zivo = false;
+    };
+  }, []);
+  async function shrani(data: { samodejno?: boolean; stopnja?: string; prvi?: string }) {
+    setNapaka("");
+    try {
+      setS(await nastaviIzbiroMozganovFn({ data }));
+    } catch {
+      setNapaka(t2("mozNapaka"));
+    }
+  }
+  if (s === null) return null;
+  const ime = (id: string) => s.kandidati.find((k) => k.id === id)?.model ?? id;
+  return (
+    <div className="mt-4">
+      <label className={razred}>
+        <input type="checkbox" checked={s.samodejno} onChange={(e) => void shrani({ samodejno: e.target.checked })} />
+        {t2("mozNaslov")}
+      </label>
+      <p id="moz-opis" className="mt-1 text-xs text-[var(--color-moss)]">{t2("mozOpis")}</p>
+      {s.rocni ? <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("mozRocni")}</p> : null}
+      {s.samodejno && !s.rocni && s.kandidati.length > 1 ? (
+        <div className="mt-2 grid gap-2 sm:grid-cols-3">
+          {STOPNJE.map((st) => (
+            <label key={st} className="flex flex-col gap-1 text-xs">
+              <span>
+                {t2("mozPrvi")}: {t2(IME_STOPNJE[st])}
+              </span>
+              <select
+                className="rounded-lg border border-[var(--color-rule)] bg-[var(--color-surface)] px-2 py-1"
+                value={s.prvi[st] ?? ""}
+                aria-describedby="moz-opis"
+                onChange={(e) => void shrani({ stopnja: st, prvi: e.target.value })}
+              >
+                <option value="">
+                  {t2("mozPrivzeto")} ({ime(s.red[st][0] ?? "")})
+                </option>
+                {s.kandidati.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.model}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </div>
+      ) : null}
+      {s.poKljucu.length ? (
+        <table className="mt-3 w-full text-left text-xs">
+          <caption className="text-left font-medium">{t2("mozPoraba")}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t2("mozKljuc")}</th>
+              <th scope="col">{t2("mozKlici")}</th>
+              <th scope="col">{t2("mozNapake")}</th>
+              <th scope="col">{t2("mozPreklopi")}</th>
+              <th scope="col">{t2("mozZetoni")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {s.poKljucu.map((v) => (
+              <tr key={`${v.ponudnik}|${v.oznaka}`}>
+                <td>
+                  {v.ponudnik}
+                  {v.oznaka ? ` (${v.oznaka})` : ""}
+                </td>
+                <td>{v.klici}</td>
+                <td>{v.napake}</td>
+                <td>{v.preklopi}</td>
+                <td>{v.oznaka ? "-" : `${v.vhod}/${v.izhod}`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {s.preklopi.length ? (
+        <div className="mt-2 text-xs">
+          <p className="font-medium">{t2("mozZadnjiPreklopi")}</p>
+          <ul>
+            {s.preklopi.map((p) => (
+              <li key={p.cas}>
+                {p.iz} → {p.na}: {p.vzrok}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {napaka ? (
+        <p role="alert" className="mt-1 text-xs">
+          {napaka}
+        </p>
+      ) : null}
+    </div>
+  );
+}
