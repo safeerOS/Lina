@@ -88,8 +88,12 @@ export function okoljeOrodij(okolje: NodeJS.ProcessEnv = process.env, zGh = fals
 // --- stanje ----------------------------------------------------------------------------------------------------------
 
 export type KopijaRazvoja = { pot: string; izvor: string; veja: string; osnova: string; naloga: string | null; ustvarjeno: string };
-/** naloga: id naloge orkestratorja, ki je preizkus pognala (naloga 53, najprej preizkus); starejsi zapisi brez polja. */
-export type ZapisPreizkusa = { kopija: string; drevo: string; koda: number; ukaz: string; cas: string; naloga?: string };
+/** naloga: id naloge orkestratorja, ki je preizkus pognala (naloga 53, najprej preizkus); starejsi zapisi brez polja.
+ *  preizkusiDrevo / kodaDrevo (naloga 66): sha256 vrstic ls-tree; brez njiju padec pred uspehom ne steje. */
+export type ZapisPreizkusa = {
+  kopija: string; drevo: string; koda: number; ukaz: string; cas: string; naloga?: string;
+  preizkusiDrevo?: string; kodaDrevo?: string;
+};
 export type PregledKode = { kopija: string; commit: string; osnova: string; cas: string; coderabbit: "opravljen" | "ni-na-voljo"; opomba: string; najdbe: Najdba[]; diffSha256: string };
 export type TekTestnegaPc = { kopija: string; commit: string; cas: string; izid: IzidTestnegaPc; mapa: string; uspeh: boolean; opomba: string };
 type Stanje = { v: 1; kopije: KopijaRazvoja[]; preizkusi: ZapisPreizkusa[]; pregledi: PregledKode[]; teki: TekTestnegaPc[]; urejanja: Array<{ naloga: string; kopija: string }>; podpis?: string };
@@ -342,28 +346,66 @@ export async function drevoPredPreizkusom(root: string, mapa: string, z: Zazeni 
  * Izid preizkusa za drevo kopije. Zapise se samo preizkusni ukaz (jePreizkusniUkaz) in samo, ce je drevo po teku enako drevesu pred
  * njim (sprememba med tekom = izid ne velja za nobeno drevo).
  */
+// preizkus: mapa test(s)/__tests__, *.test.*, *.spec.*, test_*.py, *_test.py, *_test.go; ostala izvorna koda je popravek
+const PREIZKUSNA_POT = /(?:^|\/)(?:test|tests|__tests__)(?:\/|$)|(?:^|\/)[^/]+\.(?:test|spec)\.[A-Za-z0-9]+$|(?:^|\/)test_[^/]+\.py$|(?:^|\/)[^/]+_test\.(?:py|go)$/;
+const IZVORNA_KONCNICA = /\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|kt|kts|java|rs|c|h|hh|hpp|cpp|cc|cs|rb|php|swift|vue|svelte|scala)$/;
+
+function zgoscinaVrstic(vrstice: string[]): string {
+  return createHash("sha256").update(vrstice.sort().join("\n")).digest("hex");
+}
+
+/** Odtis preizkusnih datotek in izvora v drevesu. Null: ls-tree ni uspel (zapis ostane, a padec pred uspehom ne steje). */
+async function odtisaVsebine(kopija: string, drevo: string, z: Zazeni): Promise<{ preizkusiDrevo: string; kodaDrevo: string } | null> {
+  let izpis: string;
+  try {
+    izpis = await git(z, kopija, ["ls-tree", "-r", "-z", drevo]);
+  } catch {
+    return null;
+  }
+  const preizkusi: string[] = [];
+  const koda: string[] = [];
+  for (const v of izpis.split("\0")) {
+    if (!v) continue;
+    const tab = v.indexOf("\t");
+    if (tab < 0) continue;
+    const pot = v.slice(tab + 1);
+    if (PREIZKUSNA_POT.test(pot)) preizkusi.push(v);
+    else if (IZVORNA_KONCNICA.test(pot)) koda.push(v);
+  }
+  return { preizkusiDrevo: zgoscinaVrstic(preizkusi), kodaDrevo: zgoscinaVrstic(koda) };
+}
+
 export async function zabeleziPreizkus(root: string, mapa: string, koda: number, ukaz: string, z: Zazeni = privzetoZazeni, drevoPred?: string | null, naloga?: string): Promise<void> {
   const k = await kopijaZaPot(root, mapa);
   if (!k || !jePreizkusniUkaz(ukaz)) return;
   const st = await stanjeKopije(k, z);
   if (drevoPred !== undefined && drevoPred !== st.drevo) return;
-  await spremeni(root, (s) => { s.preizkusi.push({ kopija: k.pot, drevo: st.drevo, koda, ukaz: ukaz.slice(0, 200), cas: new Date().toISOString(), ...(naloga ? { naloga } : {}) }); });
+  const odtis = await odtisaVsebine(k.pot, st.drevo, z);
+  await spremeni(root, (s) => {
+    s.preizkusi.push({
+      kopija: k.pot, drevo: st.drevo, koda, ukaz: ukaz.slice(0, 200), cas: new Date().toISOString(),
+      ...(odtis ?? {}), ...(naloga ? { naloga } : {}),
+    });
+  });
 }
 
 const uspelPreizkus = (s: Stanje, kopija: string, drevo: string) => s.preizkusi.some((p) => p.kopija === kopija && p.drevo === drevo && p.koda === 0);
 
 /**
- * Naloga 53 (najprej preizkus): uspel preizkus TE naloge za drevo in pred njim padec istega ukaza v isti nalogi in kopiji na drugem
- * drevesu. Zapisi drugih nalog in zapisi brez naloge ne stejejo (padec mora pokazati ta naloga). Ne preveri, da je padel prav preizkus
- * novega vedenja (to ostane navodilo modelu).
+ * Naloga 53 in 66 (najprej preizkus): uspel preizkus TE naloge za drevo in pred njim padec istega ukaza v isti nalogi in kopiji.
+ * Padec steje samo, ce so preizkusne datoteke ze enake kot ob uspehu (po njihovi zadnji spremembi) in se izvorna koda razlikuje
+ * (popravek kode je bil med padcem in uspehom). Zapis brez odtisov ne steje. Padec okolja (124, 126/127, signal >= 128) ne steje.
  */
 function padelPredUspehom(s: Stanje, kopija: string, drevo: string, naloga: string): boolean {
   const zapisi = s.preizkusi.filter((p) => p.kopija === kopija && p.naloga === naloga);
   let uspeh = zapisi.length - 1;
   while (uspeh >= 0 && !(zapisi[uspeh]!.drevo === drevo && zapisi[uspeh]!.koda === 0)) uspeh -= 1;
-  // slepi pregled 53 #3: padec na drugem drevesu (med padcem in uspehom se je koda spremenila; nestabilen preizkus na istem drevesu ne steje)
-  // krog 2 S3: padec okolja (rok 124, program ni zagnan 126/127, signal >= 128) ni padec preizkusa
-  return uspeh > 0 && zapisi.slice(0, uspeh).some((p) => p.koda > 0 && p.koda < 124 && p.ukaz === zapisi[uspeh]!.ukaz && p.drevo !== drevo);
+  const u = uspeh >= 0 ? zapisi[uspeh] : undefined;
+  if (!u?.preizkusiDrevo || !u.kodaDrevo) return false;
+  // slepi pregled 53 #3: padec na drugem drevesu (nestabilen preizkus na istem drevesu ne steje)
+  return uspeh > 0 && zapisi.slice(0, uspeh).some((p) =>
+    p.koda > 0 && p.koda < 124 && p.ukaz === u.ukaz && p.drevo !== drevo
+    && p.preizkusiDrevo === u.preizkusiDrevo && !!p.kodaDrevo && p.kodaDrevo !== u.kodaDrevo);
 }
 
 /**
