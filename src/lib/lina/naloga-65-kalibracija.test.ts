@@ -15,7 +15,7 @@ import {
 import { oceniPrejsnjiOdgovor, zapomniOdgovorSSkili } from "./kalibracija-pogovor.server.ts";
 import { N_AB } from "./izkusnje-analiza.ts";
 import type { UcenjeVmesnik } from "./orkestrator-ucenje.ts";
-import { analiziraj, izklopiVescino, nacrtVescin, nastaviKalibracijo, NASTAVITVE_UCENJA_IZKUSENJ, povrniVescino, pozabiVseIzkusnje, pregledUcenja, preberiStanje, zVescinami } from "./ucenje-izkusenj.server.ts";
+import { analiziraj, izklopiVescino, nacrtVescin, nastaviKalibracijo, NASTAVITVE_UCENJA_IZKUSENJ, povrniVescino, pozabiVseIzkusnje, prednostMozganov, pregledUcenja, preberiStanje, zVescinami } from "./ucenje-izkusenj.server.ts";
 
 const mapa = () => mkdtemp(path.join(tmpdir(), "lina-n65-"));
 const O = { register: new Set(["isci_splet", "beri_stran", "pisi_datoteko"]), zahtevaPotrditev: new Set(["pisi_datoteko"]) };
@@ -84,6 +84,21 @@ describe("NALOGA-65 tocka 1: zapis uporabe skila", () => {
       assert.equal((await preberiIzkusnje({ dir })).zapisi.length, 1, "stari zapisi ostanejo");
       const g = await readFile(path.join(dir, IZKUSNJE_DATOTEKA));
       assert.equal(g.readUInt32BE(60), 1, "user_version ostane 1");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("meja velikosti reze vir, ki zaseda vec; izkusnje in uporabe nalog ostanejo", async () => {
+    const dir = await mapa();
+    try {
+      const z: ZapisIzkusnje = { cas: 1, naloga: "", tip: "raziskava", stopnja: "zahtevno", mozgani: "neznano", veriga: [], izid: "uspeh", razlog: "dosezeno", koraki: 1, ms: 1, zetoni: 1, cena: 1, jezik: "sl", znanje: 0, okuzeno: 0, kandidat: "", krak: "" };
+      for (let i = 0; i < 3; i++) await dodajIzkusnjo({ ...z, cas: i + 1 }, { dir });
+      await dodajUporabe([uporaba({ cas: 1 }), uporaba({ cas: 2 })], { dir });
+      await dodajUporabe(Array.from({ length: 8 }, (_, j) => uporaba({ vir: "pogovor", skil: `lina-s${j}`, cas: 10 + j })), { dir, mejaB: 1 });
+      assert.equal((await preberiIzkusnje({ dir })).zapisi.length, 3);
+      assert.deepEqual((await preberiUporabe({ dir, vir: "orkestrator" })).uporabe.map((u) => u.cas), [1, 2]);
+      assert.deepEqual((await preberiUporabe({ dir, vir: "pogovor" })).uporabe.map((u) => u.cas), [12, 13, 14, 15, 16, 17], "najstarejsa cetrtina pogovora");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -368,6 +383,21 @@ describe("NALOGA-65 priklop: orkestrator (zVescinami) in pogovor asistentke", ()
       assert.equal(uporabe.find((x) => x.naloga === naloge[0])!.popravek, 1, "lastnik je zavrnil korak");
       assert.deepEqual([uporabe.find((x) => x.naloga === naloge[1])!.razveljavitev, uporabe.find((x) => x.naloga === naloge[1])!.razlog], [1, "preklic"]);
       assert.ok(new Set(uporabe.map((x) => x.krak)).size === 2, "oba kraka");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("nacrt je enak, ce ga prvi zahteva klic modela (prednostMozganov) in ne predKorakom", async () => {
+    const dir = await mapa();
+    try {
+      const v = vescina({ poskus: { razlicica: 2, veriga: ["isci_splet", "beri_stran"], opozorilo: "cas", zakaj: { sprememba: "opozorilo", razlog: "cas", n: 20, neuspehov: 10 }, cas: 1 } });
+      await writeFile(path.join(dir, NASTAVITVE_UCENJA_IZKUSENJ), JSON.stringify({ vklopljen: true, vescine: [v] }));
+      const u = zVescinami(golo, { dir, orodja: O, podatki: () => null });
+      const n = Array.from({ length: 40 }, (_, i) => `o-${(i + 100).toString(16).padStart(16, "0")}`).find((x) => krakRazlicice(x, ID, 2) === "nova")!;
+      await prednostMozganov(dir, n, "raziskava");
+      const enote = await u.predKorakom({ tip: "raziskava", cilj: "x", korak: 0, naloga: n });
+      assert.ok(enote.some((e) => e.besedilo.includes(OPOZORILA.cas)), "krak nova dobi vsebino poskusa tudi, ce je nacrt nastal v klicu modela");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
