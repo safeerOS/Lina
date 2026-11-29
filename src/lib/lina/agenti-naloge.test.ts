@@ -67,6 +67,8 @@ async function okolje(ime: string, p = preverba()) {
   mkdirSync(projekt, { recursive: true });
   mkdirSync(podatki, { recursive: true });
   const token = await setupOwner("geslo-test-1234", podatki);
+  // naloga 60: ta datoteka preverja vedenje BREZ samodejnih map (naloga sama v projektu dela v izvirniku); privzeti vklop pokriva naloga-60-mape.test.ts
+  await ukazClaudeNalog(token, { ukaz: "samodejne-mape", vklopljeno: false }, podatki);
   await potrdiOpozorilo(podatki); // brez potrditve opozorila Lina agentov ne zaganja (opozorilo.test.ts)
   const klici: Klic[] = [];
   const o: Odvisnosti = {

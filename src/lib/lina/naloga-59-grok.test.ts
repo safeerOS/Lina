@@ -38,6 +38,8 @@ async function okolje(ime: string, x: { bwrap?: boolean; platforma?: NodeJS.Plat
   writeFileSync(path.join(projekt, "a.txt"), "a");
   mkdirSync(podatki, { recursive: true });
   const token = await setupOwner("geslo-test-1234", podatki);
+  // naloga 60: ta datoteka preverja vedenje BREZ samodejnih map (naloga sama v projektu dela v izvirniku); privzeti vklop pokriva naloga-60-mape.test.ts
+  await ukazClaudeNalog(token, { ukaz: "samodejne-mape", vklopljeno: false }, podatki);
   await potrdiOpozorilo(podatki);
   const ozadje: { ukaz: readonly string[]; cwd: string; naloga: string }[] = [];
   const terminal: string[] = [];

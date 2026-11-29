@@ -23,7 +23,7 @@ export type FazaVodje = (typeof FAZE)[number];
 /** Faze, v katerih Lina z nalogo nima vec dela (lastnik odloci ali je konec). */
 export const KONCNE_FAZE: readonly FazaVodje[] = ["zdruzeno", "prazno", "lastnik", "uveljavljeno"];
 
-export const RAZLOGI_VODJE = ["diff", "korak", "krogi", "spor", "preizkusi", "brez-meje", "brez-preizkusov", "zdruzitev", "brez-peskovnika", "obrati", "skrivnost"] as const;
+export const RAZLOGI_VODJE = ["diff", "korak", "krogi", "spor", "preizkusi", "brez-meje", "brez-preizkusov", "zdruzitev", "brez-peskovnika", "obrati", "skrivnost", "odcep"] as const;
 export type RazlogVodje = (typeof RAZLOGI_VODJE)[number];
 
 /**
@@ -83,7 +83,42 @@ export type VodjaNaloge = {
   /** Tocka 7: besedilo razloga za lastnika (koda opisa in podrobnost). */
   opis?: OpisNapake;
   podrobnost?: string;
+  /** Naloga 60: veja kopije (lina/<agent>-<id>); manjka pri starih zapisih (lina/<id>). */
+  veja?: string;
+  /** Naloga 60: id naloge, od katere veje je kopija odcepljena (prekrivanje datotek); zdruzi se sele po njej. */
+  odcep?: string;
+  /** Naloga 60: zapis lastnistva (naprava:inode mape kopije ob nastanku); brez ujemanja Lina kopije ne odstrani. */
+  lastnistvo?: string;
+  /** Naloga 60: datoteke spora iz poskusne zdruzitve (git merge-tree), za porocilo lastniku. */
+  sporDatoteke?: string[];
+  /** Naloga 60: kopija je odstranjena po uspesni uveljavitvi (porocila so v arhivu). */
+  odstranjeno?: string;
 };
+
+/** Naloga 60: veja delovne kopije za agenta in nalogo (git ref brez posebnih znakov: agent in id sta iz zaprtega seznama / hex). */
+export function vejaNaloge(agent: string, id: string): string {
+  return `lina/${agent.replace(/[^a-z0-9-]/g, "-")}-${id}`;
+}
+
+/**
+ * Naloga 60: ali nova naloga (besedilo) spreminja iste datoteke kot tekoca (njene spremenjene datoteke)? »da« = besedilo imenuje
+ * spremenjeno datoteko (pot ali ime z koncnico); »dvom« = imenuje njeno mapo ali ime brez koncnice (vsaj 4 znaki); sicer »ne«.
+ */
+export function oceniPrekrivanje(besedilo: string, datoteke: readonly string[]): "da" | "ne" | "dvom" {
+  const b = besedilo.toLowerCase().replace(/\\/g, "/");
+  const beseda = (x: string) => new RegExp(`(^|[^a-z0-9_.\\-/])${x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9_\\-])`).test(b);
+  let dvom = false;
+  for (const d of datoteke) {
+    const p = d.toLowerCase().replace(/\\/g, "/").replace(/^\.\//, "");
+    const ime = p.split("/").pop() ?? "";
+    if (!ime) continue;
+    if (beseda(p) || beseda(ime)) return "da";
+    const stem = ime.replace(/\.[^.]+$/, "");
+    const mapa = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+    if ((stem.length >= 4 && stem !== ime && beseda(stem)) || (mapa.length >= 3 && b.includes(mapa))) dvom = true;
+  }
+  return dvom ? "dvom" : "ne";
+}
 
 /** Navodilo pregledovalcu: nevtralno, brez opisa naloge, porocila agenta ali besed »popravek/varno« (skil safeer-pregled-kot-coderabbit). */
 export function navodiloPregleda(): string {

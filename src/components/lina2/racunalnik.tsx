@@ -109,6 +109,12 @@ function opisRazloga(r: RazlogNaloge): string {
       return t("vdRNiZdruzitve");
     case "ozadje-konec":
       return t("rcROzadjeKonec");
+    case "caka-odcep":
+      return t("agRCakaOdcep");
+    case "prostor":
+      return t("agRProstor");
+    case "ni-lina-kopija":
+      return t("agRNiLinaKopija");
     default:
       return `${t("rcRSplosno")} (${r})`;
   }
@@ -513,6 +519,7 @@ const RAZLOG_VODJE: Record<RazlogVodje, Beseda> = {
   "brez-peskovnika": "vdRBrezPeskovnika",
   obrati: "vdRObrati",
   skrivnost: "vdRSkrivnost",
+  odcep: "vdROdcep",
 };
 
 /** Tocka 7: besedilo razloga (SL/EN) namesto kode. */
@@ -559,6 +566,7 @@ export function VodjaStanje({ v }: { v: VodjaNaloge }) {
       {v.najdbe !== null ? ` · ${v.najdbe < 0 ? t("vdNajdbeNeberljivo") : `${t("vdNajdbe")}: ${v.najdbe}`}` : ""}
       {v.razlog ? ` · ${t(RAZLOG_VODJE[v.razlog])}` : ""}
       <OpisRazloga opis={v.opis} podrobnost={v.podrobnost} />
+      {v.sporDatoteke?.length ? <span className="block break-all font-mono text-xs">{t("vdSporDatoteke")}: {v.sporDatoteke.join(", ")}</span> : null}
     </p>
   );
 }
@@ -589,6 +597,7 @@ export function VodjaKartica({ stanje, zaposlen, onUkaz }: { stanje: JavnoStanje
           ))}
         </select>
       </label>
+      <MapeAgentov stanje={stanje} zaposlen={zaposlen} onUkaz={onUkaz} />
       {projekti.map((p) => (
         <ProjektVodje
           key={p}
@@ -601,6 +610,77 @@ export function VodjaKartica({ stanje, zaposlen, onUkaz }: { stanje: JavnoStanje
         />
       ))}
     </div>
+  );
+}
+
+/** Naloga 60: stikalo samodejnih map, prag prostora in seznam Lininih delovnih map z »Odstrani« (potrditev v dveh korakih). */
+function MapeAgentov({ stanje, zaposlen, onUkaz }: { stanje: JavnoStanjeNalog; zaposlen: boolean; onUkaz: (u: Record<string, unknown>) => Promise<boolean> }) {
+  const [prag, setPrag] = useState(String(stanje.pragProstoraMB));
+  const [potrdi, setPotrdi] = useState<string | null>(null);
+  const mb = (b: number | null) => (b === null ? t("mpNeznano") : `${(b / (1024 * 1024)).toFixed(1)} MB`);
+  return (
+    <section className="border-t border-[var(--color-rule)] pt-3" aria-label={t("mpNaslov")}>
+      <p className="font-semibold text-sm">{t("mpNaslov")}</p>
+      <p className="text-sm text-[var(--color-moss)]">{t("mpNamig")}</p>
+      <label className="mt-1 flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={stanje.samodejneMape}
+          disabled={zaposlen}
+          onChange={(e) => void onUkaz({ ukaz: "samodejne-mape", vklopljeno: e.target.checked })}
+        />
+        {t("mpStikalo")}
+      </label>
+      <form
+        className="mt-1 flex flex-wrap items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void onUkaz({ ukaz: "samodejne-mape", vklopljeno: stanje.samodejneMape, pragMB: Number(prag) });
+        }}
+      >
+        <label className="grid gap-1 text-sm">
+          {t("mpPrag")}
+          <input type="number" min={100} max={1000000} step={1} value={prag} onChange={(e) => setPrag(e.target.value)} className={POLJE} />
+        </label>
+        <button type="submit" disabled={zaposlen} className="lina-gumb-majhen">{t("mpShrani")}</button>
+      </form>
+      {stanje.mapeAgentov.length === 0 ? <p className="mt-1 text-sm text-[var(--color-moss)]">{t("mpPrazno")}</p> : null}
+      <ul className="mt-1 text-sm">
+        {stanje.mapeAgentov.map((m) => (
+          <li key={m.id} className="py-1">
+            <span className="font-semibold">{m.agent}</span> · {t(STANJE[m.stanje])}
+            {m.faza ? ` · ${t(FAZA[m.faza])}` : ""} · {t("mpVelikost")} {mb(m.velikost)}
+            <span className="block break-words text-xs">{m.naloga}</span>
+            <span className="block break-all font-mono text-xs">{m.pot}</span>
+            {m.veja ? <span className="block break-all font-mono text-xs">{t("vdVeja")}: {m.veja}</span> : null}
+            {m.odstranljiva && potrdi !== m.id ? (
+              <button type="button" className="lina-gumb-majhen mt-1" disabled={zaposlen} onClick={() => setPotrdi(m.id)}>
+                {t("mpOdstrani")}
+              </button>
+            ) : null}
+            {potrdi === m.id ? (
+              <span className="mt-1 flex flex-wrap items-center gap-2" role="group" aria-label={t("mpPotrdi")}>
+                <span>{t("mpPotrdi")}</span>
+                <button
+                  type="button"
+                  className="lina-gumb-majhen"
+                  disabled={zaposlen}
+                  onClick={() => {
+                    setPotrdi(null);
+                    void onUkaz({ ukaz: "odstrani-mapo", id: m.id, potrdi: true });
+                  }}
+                >
+                  {t("mpDa")}
+                </button>
+                <button type="button" className="lina-gumb-majhen" onClick={() => setPotrdi(null)} autoFocus>
+                  {t("mpNe")}
+                </button>
+              </span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

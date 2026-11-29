@@ -15,7 +15,7 @@ import { najvecObratovAgentov } from "./varovala-agentov.server.ts";
 import { spawn } from "node:child_process";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { constants, accessSync, existsSync, realpathSync } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, readlink, realpath, rename, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, readlink, realpath, rename, statfs, writeFile } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -77,8 +77,10 @@ import {
   jeArgvPreizkusa,
   jeKoncnaFaza,
   navodiloPregleda,
+  oceniPrekrivanje,
   opisNapake,
   razberiNajdbe,
+  vejaNaloge,
   type RazlogVodje,
   type VlogaNaloge,
   type VodjaNaloge,
@@ -86,12 +88,15 @@ import {
 import {
   diffKopije,
   git as gitVodje,
+  idMapeKopije,
   izvoziZdruzitev,
   jeZdruzitev,
+  odstraniKopijo,
   osveziZIzvirnikom,
   pripraviPregled,
   pripraviSporMape,
   privzetoIzvedi,
+  spremenjeneDatoteke,
   ustvariKopijo,
   uveljavi,
   vDelu,
@@ -149,7 +154,14 @@ type Stanje = {
    */
   podpisMap?: string;
   podpisPrepovedanih?: string;
+  /** Naloga 60: Lina sama da vsaki nalogi agenta svojo delovno kopijo (manjkajoc = vklopljeno, lastnikova ideja). */
+  samodejneMape?: boolean;
+  /** Naloga 60: najmanj prostega prostora (MB) v mapi podatkov Line za novo kopijo; pod pragom naloga caka (privzeto PRIVZETI_PRAG_MB). */
+  pragProstoraMB?: number;
 };
+
+/** Naloga 60: privzeti prag prostega prostora za novo delovno kopijo (MB). */
+export const PRIVZETI_PRAG_MB = 2048;
 
 /** Zagon terminala; vrne PID, ce proces terminala po zagonu se zivi (za stetje hkratnih, N5). */
 export type Zagon = (program: string, args: readonly string[], cwd: string, okolje: NodeJS.ProcessEnv) => Promise<number | void>;
@@ -221,6 +233,8 @@ export function okoljeZaAgenta(okolje: NodeJS.ProcessEnv = process.env): NodeJS.
 }
 
 export type Odvisnosti = {
+  /** Naloga 60: prosti prostor v MB za mapo (privzeto statfs); null = ni mogoce izmeriti (kopija se ne ustvari). */
+  prostoMB?: (mapa: string) => Promise<number | null>;
   dom?: string;
   najdi?: (ime: string) => string | null;
   /** Razresi simbolne povezave programa (x-terminal-emulator, N7); privzeto realpath. */
@@ -322,6 +336,25 @@ export type JavnoStanjeNalog = {
   zdruzitve: JavnaZdruzitev[];
   /** N7: omrezje agentov z omejenimi mapami - »loceno« (pasta) ali »gostitelj« (namig: namesti passt); null, ce takega agenta ni. */
   omrezjeAgentov: "loceno" | "gostitelj" | null;
+  /** Naloga 60: stikalo samodejnih delovnih map, prag prostora (MB) in seznam kopij, ki jih je ustvarila Lina. */
+  samodejneMape: boolean;
+  pragProstoraMB: number;
+  mapeAgentov: MapaAgenta[];
+};
+
+/** Naloga 60: delovna mapa naloge, ki jo je ustvarila Lina (seznam v vmesniku z gumbom »Odstrani«). */
+export type MapaAgenta = {
+  id: string;
+  agent: AgentId;
+  naloga: string;
+  stanje: StanjeNaloge;
+  faza: VodjaNaloge["faza"] | null;
+  pot: string;
+  veja: string | null;
+  /** Bajtov brez node_modules in .git (meja stetja); null = ni mogoce izmeriti. */
+  velikost: number | null;
+  /** Lina jo sme odstraniti zdaj (zdruzeno v izvirnik, naloga ne tece). */
+  odstranljiva: boolean;
 };
 
 /** Program na PATH (izvedljiva datoteka) ali null. */
@@ -468,6 +501,8 @@ async function preberi(root: string): Promise<Stanje> {
       zdruzitve: Object.fromEntries(Object.entries(s.zdruzitve && typeof s.zdruzitve === "object" ? s.zdruzitve : {}).filter(([k, v]) => jeZdruzitev(v, root) && v.projekt === k)),
       ...(typeof s.podpisMap === "string" ? { podpisMap: s.podpisMap } : {}),
       ...(typeof s.podpisPrepovedanih === "string" ? { podpisPrepovedanih: s.podpisPrepovedanih } : {}),
+      ...(typeof s.samodejneMape === "boolean" ? { samodejneMape: s.samodejneMape } : {}),
+      ...(Number.isInteger(s.pragProstoraMB) && s.pragProstoraMB! >= 100 && s.pragProstoraMB! <= 1_000_000 ? { pragProstoraMB: s.pragProstoraMB } : {}),
     };
   } catch {
     return { v: 1, mape: [], naloge: [], agenti: {}, prepovedane: [] };
@@ -1031,7 +1066,10 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   await preveriPrepoved(agent, z.mapa, s);
   // Lina kot vodja: v istem projektu ze dela drug agent -> ta naloga dobi svojo kopijo (nikoli ista mapa, nikoli prepis)
   // naloga 59: agent v ozadju VEDNO v Linini kopiji (nikoli v izvirnem projektu)
-  const vKopiji = ozadje || z.kopija !== undefined || (!z.vloga && potrebujeKopijo(s, z));
+  // naloga 60: s stikalom samodejnih map (privzeto vklopljeno) VSAKA glavna naloga dobi svojo kopijo; ce kopija ne uspe in naloga je v
+  // projektu sama, dela v izvirniku kot pred nalogo 60 (A1 se vedno prepreci drugo nalogo v isti mapi)
+  const nujnaKopija = ozadje || z.kopija !== undefined || (!z.vloga && potrebujeKopijo(s, z));
+  let vKopiji = nujnaKopija || (!z.vloga && s.samodejneMape !== false);
   // A1: v isti mapi, nad- ali podmapi ze dela drug agent (ziv terminal ali neznan PID do roka) - ne hkrati na istih datotekah.
   // Velja za nalogo brez kopije (tudi ce sosednja dela v kopiji: previdno); naloga v svoji kopiji ne dela na izvirniku.
   const casZagona = o.casZagona ?? casZagonaProcesa;
@@ -1041,12 +1079,26 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
     throw new ClaudeNalogaNapaka("mapa-zasedena");
   }
   if (z.kopija === undefined && vKopiji) {
+    const d = depsVodje(o);
+    // naloga 60: premalo prostora za kopijo -> naloga caka (drug disk samo po lastnikovi izbiri; te izbire se ni)
+    const prosto = await (o.prostoMB ?? prostoMBPrivzeto)(root);
+    if (prosto === null || prosto < (s.pragProstoraMB ?? PRIVZETI_PRAG_MB)) throw new ClaudeNalogaNapaka("prostor");
+    // naloga 60: tekoca naloga v istem projektu spreminja iste datoteke -> odcep od njene veje ali cakanje
+    const odcep = await izberiOdcep(d, s, z);
     try {
-      const k = await ustvariKopijo(depsVodje(o), root, z.id, z.mapa);
+      const k = await ustvariKopijo(d, root, z.id, z.mapa, { veja: vejaNaloge(agent, z.id), ...(odcep ? { od: odcep.od } : {}) });
       z.kopija = k.kopija;
-      z.vodja = { projekt: z.mapa, git: k.git, osnova: k.osnova, faza: "dela", krog: 0, najdbe: null, pregledovalec: s.pregledovalec ?? "claude" };
+      z.vodja = {
+        projekt: z.mapa, git: k.git, osnova: k.osnova, faza: "dela", krog: 0, najdbe: null, pregledovalec: s.pregledovalec ?? "claude",
+        ...(k.veja ? { veja: k.veja } : {}), ...(odcep ? { odcep: odcep.id } : {}),
+      };
+      const lastnistvo = await idMapeKopije(k.kopija);
+      if (lastnistvo) z.vodja.lastnistvo = lastnistvo;
     } catch {
-      throw new ClaudeNalogaNapaka("kopija");
+      if (nujnaKopija || odcep) throw new ClaudeNalogaNapaka("kopija");
+      vKopiji = false;
+      // nazaj v izvirnik: A1 kot za nalogo brez kopije (zgornja preverba je veljala za kopijo)
+      if (s.naloge.some((n) => n !== z && ista(n) && terminalZaseda(n, zivi(n, casZagona), zdaj))) throw new ClaudeNalogaNapaka("mapa-zasedena");
     }
   }
   if (z.kopija !== undefined && !vDelu(root, z.kopija)) throw new ClaudeNalogaNapaka("kopija");
@@ -1175,6 +1227,97 @@ function potrebujeKopijo(s: Stanje, z: ZapisNaloge): boolean {
       n.mapa === z.mapa &&
       ((n.kopija === undefined && (n.stanje === "tece" || n.stanje === "zaganja")) || (n.vodja !== undefined && !jeKoncnaFaza(n.vodja.faza))),
   ) || (s.zdruzitve?.[z.mapa]?.naloge.length ?? 0) > 0; // zdruzeno delo caka na »Uveljavi«: izvirnik se ne sme premakniti mimo njega
+}
+
+/** Naloga 60: prosti prostor v MB (statfs, prostor za neskrbnika); null ob napaki. */
+async function prostoMBPrivzeto(mapa: string): Promise<number | null> {
+  try {
+    const st = await statfs(mapa);
+    return Math.floor((Number(st.bavail) * Number(st.bsize)) / (1024 * 1024));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Naloga 60, tocka 2: ce tekoca naloga v istem projektu (git kopija, faza ni koncna) spreminja iste datoteke, se nova kopija odcepi od
+ * njenega pregledanega commita (glava). Prekrivanje oceni oceniPrekrivanje iz besedila nove naloge in datotek tekoce; »dvom«, prekrivanje
+ * z delom, ki se ni zapisano (glave ni - agent se dela), ali prekrivanje z vec nalogami = cakanje (»caka-odcep«). Samo branje gita.
+ */
+async function izberiOdcep(d: DepsVodje, s: Stanje, z: ZapisNaloge): Promise<{ id: string; od: string } | null> {
+  if (z.vloga) return null;
+  let izbrana: { id: string; od: string } | null = null;
+  for (const n of s.naloge) {
+    const v = n.vodja;
+    if (n.id === z.id || n.vloga || n.mapa !== z.mapa || n.kopija === undefined || !v?.git || jeKoncnaFaza(v.faza)) continue;
+    const datoteke = await spremenjeneDatoteke(d, v.projekt, n.kopija, v.osnova);
+    const ocena = datoteke === null ? "dvom" : oceniPrekrivanje(z.besedilo, datoteke);
+    if (ocena === "ne") continue;
+    if (ocena === "dvom" || !v.glava || izbrana) throw new ClaudeNalogaNapaka("caka-odcep");
+    izbrana = { id: n.id, od: v.glava };
+  }
+  return izbrana;
+}
+
+/**
+ * Naloga 60, tocka 4: odstrani kopijo glavne naloge m (samo Linina git kopija z zapisom lastnistva, odstraniKopijo preveri vse). Porocila
+ * gredo v arhiv; vse naloge z isto kopijo (popravek, spor) berejo naprej iz arhiva (nov id mape naloge, ker je arhiv nova mapa).
+ */
+async function odstraniKopijoNaloge(root: string, s: Stanje, m: ZapisNaloge, o: Odvisnosti, zahtevajZdruzeno: boolean, zdaj: Date): Promise<void> {
+  const v = m.vodja;
+  if (!v?.git || m.kopija === undefined || v.odstranjeno) throw new Error("odstrani: ni kopije");
+  const stara = m.kopija;
+  const arhiv = await odstraniKopijo(depsVodje(o), root, m.id, { projekt: v.projekt, kopija: stara, lastnistvo: v.lastnistvo, glava: v.glava, zahtevajZdruzeno });
+  v.odstranjeno = zdaj.toISOString();
+  for (const n of s.naloge) {
+    if (n.kopija !== stara) continue;
+    n.kopija = arhiv;
+    const mapaNaloge = path.join(arhiv, MAPA_NALOG, n.id);
+    if (n.mapaId) n.mapaId = await idMape(mapaNaloge).catch(() => n.mapaId);
+  }
+}
+
+/** Naloga 60: velikost mape v bajtih (brez node_modules, .git; brez sledenja povezavam; meja 200 000 vnosov), predpomnjena 60 s. */
+const velikosti = new Map<string, { b: number | null; do: number }>();
+async function velikostMape(p: string): Promise<number | null> {
+  const prej = velikosti.get(p);
+  if (prej && prej.do > Date.now()) return prej.b;
+  let b = 0;
+  let n = 0;
+  const vrsta = [p];
+  try {
+    while (vrsta.length) {
+      const mapa = vrsta.pop()!;
+      for (const e of await readdir(mapa, { withFileTypes: true })) {
+        if (++n > 200_000) throw new Error("prevec");
+        if (mapa === p && (e.name === "node_modules" || e.name === ".git")) continue;
+        const pot = path.join(mapa, e.name);
+        if (e.isDirectory()) vrsta.push(pot);
+        else if (e.isFile()) b += (await lstat(pot)).size;
+      }
+    }
+  } catch {
+    velikosti.set(p, { b: null, do: Date.now() + 60_000 });
+    return null;
+  }
+  velikosti.set(p, { b, do: Date.now() + 60_000 });
+  return b;
+}
+
+const TECE: readonly StanjeNaloge[] = ["tece", "zaganja", "dodeljeno"];
+
+async function mapeAgentov(root: string, s: Stanje): Promise<MapaAgenta[]> {
+  const izid: MapaAgenta[] = [];
+  for (const z of s.naloge) {
+    const v = z.vodja;
+    if (z.vloga || z.kopija === undefined || !v || v.odstranjeno || !vDelu(root, z.kopija)) continue;
+    izid.push({
+      id: z.id, agent: z.agent ?? "claude", naloga: z.besedilo.slice(0, 200), stanje: z.stanje, faza: v.faza, pot: z.kopija, veja: v.veja ?? null,
+      velikost: await velikostMape(z.kopija),
+      odstranljiva: v.git && !!v.lastnistvo && !!v.glava && !TECE.includes(z.stanje) && jeKoncnaFaza(v.faza) && v.faza !== "zdruzeno",
+    });
+  }
+  return izid;
 }
 
 function depsVodje(o: Odvisnosti, root?: string): DepsVodje {
@@ -1319,7 +1462,19 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
   const cakajo = s.naloge
     .filter((m) => m.vodja?.faza === "zdruzi" && m.kopija !== undefined)
     .sort((a, b) => Date.parse(a.koncano ?? "") - Date.parse(b.koncano ?? ""));
-  const m = cakajo[0];
+  // naloga 60: odcepljena naloga nosi commite naloge, od katere je odcepljena - zdruzi se sele, ko je ta zdruzena (sicer bi nepregledano
+  // delo prislo mimo pregleda); ce je ta ustavljena pri lastniku ali ne obstaja vec, odloci lastnik
+  const zdruzena = (id: string | undefined) => {
+    const f = s.naloge.find((n) => n.id === id)?.vodja?.faza;
+    return f === "zdruzeno" || f === "uveljavljeno";
+  };
+  for (const c of cakajo) {
+    const od = c.vodja!.odcep;
+    if (!od || zdruzena(od)) continue;
+    const a = s.naloge.find((n) => n.id === od);
+    if (!a?.vodja || jeKoncnaFaza(a.vodja.faza)) return { id: c.id, izvedi: async () => null, zapisi: (_s, m2) => vLastnika(m2, "odcep") };
+  }
+  const m = cakajo.find((c) => !c.vodja!.odcep || zdruzena(c.vodja!.odcep));
   if (!m) return osvezitev(root, s, d);
   const v = m.vodja!;
   const prej = s.zdruzitve?.[v.projekt];
@@ -1347,6 +1502,8 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
           m2.vodja!.osnova = spor.osnova;
         }
         m2.vodja!.faza = "spor";
+        // naloga 60: datoteke spora iz poskusne zdruzitve (merge-tree) za lastnika; zdruzitev se ni dotaknila
+        if (r.datoteke?.length) m2.vodja!.sporDatoteke = r.datoteke;
         dodajKorak(s2, m2, "spor", m2.agent ?? "claude", besediloSpora(r.zd.git, spor ? spor.vir : r.zd.veja!), m2.kopija!, zdaj);
       }
     },
@@ -1461,7 +1618,8 @@ export async function korakRazporejevalnika(dir: string | undefined, o: Odvisnos
       } catch (e) {
         const razlog = e instanceof ClaudeNalogaNapaka ? e.razlog : "zagon";
         // polna meja ali zasedena mapa (A1): ostane »dodeljeno« in poskusi znova v naslednjem koraku
-        if (razlog === "mapa-zasedena") z.razlog = razlog;
+        // naloga 60: cakanje na odcep ali prostor na disku je enako cakanje (ostane »dodeljeno«, razlog viden)
+        if (razlog === "mapa-zasedena" || razlog === "caka-odcep" || razlog === "prostor") z.razlog = razlog;
         else if (razlog !== "polno-hkratne") {
           z.stanje = "napaka";
           z.razlog = razlog;
@@ -1546,6 +1704,7 @@ async function javno(root: string, s: Stanje, o: Odvisnosti, zdaj: Date): Promis
     // neberljiv kljuc celovitosti ne podre zavihka (stanje se vrne tudi po ze zapisanem ukazu): steje kot nepotrjeno
     prepovedaneNepotrjene: !(await seznamVelja(root, "prepovedane", s.prepovedane ?? [], s.podpisPrepovedanih).catch(() => false)),
     pregledovalec: s.pregledovalec ?? "claude", preizkusi: s.preizkusi ?? {}, zdruzitve, omrezjeAgentov,
+    samodejneMape: s.samodejneMape !== false, pragProstoraMB: s.pragProstoraMB ?? PRIVZETI_PRAG_MB, mapeAgentov: await mapeAgentov(root, s),
   };
 }
 
@@ -1735,7 +1894,7 @@ function absolutnaPot(m: unknown): string {
   return path.resolve(m.trim());
 }
 
-const Z_GESLOM = ["pripravi", "potrdi", "mape", "dodeli", "agenti", "prepovedane", "uveljavi", "pregledovalec", "preizkusi", "vodja-zdruzi", "opusti-zdruzitev", "zdruzitev-znova", "izvozi-zdruzitev", "predlagaj-tocke"];
+const Z_GESLOM = ["pripravi", "potrdi", "mape", "dodeli", "agenti", "prepovedane", "uveljavi", "pregledovalec", "preizkusi", "vodja-zdruzi", "opusti-zdruzitev", "zdruzitev-znova", "izvozi-zdruzitev", "predlagaj-tocke", "samodejne-mape", "odstrani-mapo"];
 
 export async function ukazClaudeNalog(token: string | null, ukaz: unknown, dir?: string, o: Odvisnosti = {}, zdaj = new Date()): Promise<JavnoStanjeNalog> {
   const root = resolveDataDir(dir);
@@ -1859,6 +2018,13 @@ export async function ukazClaudeNalog(token: string | null, ukaz: unknown, dir?:
           throw new ClaudeNalogaNapaka("izvirnik");
         }
         for (const m of s.naloge) if (m.vodja?.faza === "zdruzeno" && zd.naloge.includes(m.id)) m.vodja.faza = "uveljavljeno";
+        // naloga 60, tocka 4: po uspesni zdruzitvi v izvirnik Lina odstrani SVOJE kopije teh nalog (vsak pogoj v odstraniKopijo; neuspeh
+        // pusti kopijo, lastnik jo vidi v seznamu map)
+        for (const m of s.naloge) {
+          if (m.vodja?.faza === "uveljavljeno" && zd.naloge.includes(m.id) && m.vodja.git && !m.vodja.odstranjeno) {
+            await odstraniKopijoNaloge(root, s, m, o, true, zdaj).catch(() => undefined);
+          }
+        }
         const ostale = { ...s.zdruzitve };
         delete ostale[projekt];
         s.zdruzitve = ostale;
@@ -1917,6 +2083,38 @@ export async function ukazClaudeNalog(token: string | null, ukaz: unknown, dir?:
         const ostale = { ...s.zdruzitve };
         delete ostale[projekt];
         s.zdruzitve = ostale;
+        await zapisi(root, s);
+      });
+      break;
+    }
+    case "samodejne-mape": {
+      // naloga 60: stikalo (privzeto vklopljeno) in prag prostega prostora za kopijo (MB, 100..1 000 000)
+      if (typeof u.vklopljeno !== "boolean") throw new ClaudeNalogaNapaka("ukaz");
+      const prag = u.pragMB === undefined ? undefined : Number(u.pragMB);
+      if (prag !== undefined && (!Number.isInteger(prag) || prag < 100 || prag > 1_000_000)) throw new ClaudeNalogaNapaka("ukaz");
+      await vVrsti(root, async () => {
+        const s = await preberi(root);
+        s.samodejneMape = u.vklopljeno as boolean;
+        if (prag !== undefined) s.pragProstoraMB = prag;
+        await zapisi(root, s);
+      });
+      break;
+    }
+    case "odstrani-mapo": {
+      // naloga 60, tocka 5: lastnikov gumb »Odstrani« s potrditvijo; samo Linina kopija koncane naloge, vse zapisano (veja ostane)
+      const id = u.id;
+      if (!jeIdNaloge(id) || u.potrdi !== true) throw new ClaudeNalogaNapaka("ni-najdeno");
+      await vVrsti(root, async () => {
+        if (vodjaDela.has(root)) throw new ClaudeNalogaNapaka("zaposleno");
+        const s = await preberi(root);
+        const m = s.naloge.find((n) => n.id === id && !n.vloga);
+        const mapa = m ? (await mapeAgentov(root, s)).find((x) => x.id === id) : undefined;
+        if (!m || !mapa?.odstranljiva) throw new ClaudeNalogaNapaka("ni-lina-kopija");
+        try {
+          await odstraniKopijoNaloge(root, s, m, o, false, zdaj);
+        } catch {
+          throw new ClaudeNalogaNapaka("ni-lina-kopija");
+        }
         await zapisi(root, s);
       });
       break;

@@ -61,6 +61,8 @@ async function okolje(ime: string, o: { git?: boolean; preizkusi?: "uspe" | "pad
     git(projekt, "commit", "-q", "-m", "zacetek");
   }
   const token = await setupOwner("geslo-test-1234", podatki);
+  // naloga 60: ta datoteka preverja vedenje BREZ samodejnih map (naloga sama v projektu dela v izvirniku); privzeti vklop pokriva naloga-60-mape.test.ts
+  await ukazClaudeNalog(token, { ukaz: "samodejne-mape", vklopljeno: false }, podatki);
   await potrdiOpozorilo(podatki);
   const klici: Klic[] = [];
   const preizkusi: { program: string; args: readonly string[]; cwd: string; okolje: NodeJS.ProcessEnv }[] = [];
@@ -219,7 +221,8 @@ describe("vodja: kopija za vsakega agenta na istem projektu", { concurrency: 1 }
     assert.equal(e.klici.at(-1)!.cwd, druga.kopija);
     assert.ok(existsSync(path.join(druga.kopija!, ".lina-naloge", druga.id, "NALOGA.md")));
     assert.ok(!existsSync(path.join(e.projekt, ".lina-naloge", druga.id)));
-    assert.equal(git(druga.kopija!, "rev-parse", "--abbrev-ref", "HEAD"), `lina/${druga.id}`);
+    // naloga 60: veja lina/<agent>-<id>
+    assert.equal(git(druga.kopija!, "rev-parse", "--abbrev-ref", "HEAD"), `lina/${druga.agent}-${druga.id}`);
     // node_modules ni kopiran, je povezava na izvirnik (preizkusi v kopiji delujejo)
     assert.ok(lstatSync(path.join(druga.kopija!, "node_modules")).isSymbolicLink());
     assert.equal(druga.vodja?.faza, "dela");

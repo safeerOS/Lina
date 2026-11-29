@@ -259,7 +259,7 @@ async function poveziOdvisnosti(projekt: string, kopija: string): Promise<void> 
   }
 }
 
-export type Kopija = { kopija: string; git: boolean; osnova: string };
+export type Kopija = { kopija: string; git: boolean; osnova: string; veja?: string };
 
 /**
  * N11: simbolna povezava v kopiji, ki kaze ven iz kopije (dobesedno ali razreseno), bi agentu dala zapis mimo diffa in pregleda - kopija se
@@ -284,17 +284,24 @@ async function preveriPovezave(koren: string): Promise<void> {
   }
 }
 
-/** Kopija za nalogo: git worktree na veji lina/<id> (cist repozitorij) ali kopija mape (osnova + delo) v <podatki>/delo/<id>/. */
-export async function ustvariKopijo(d: DepsVodje, root: string, id: string, projekt: string): Promise<Kopija> {
+/**
+ * Kopija za nalogo: git worktree na veji `veja` (privzeto lina/<id>; naloga 60: lina/<agent>-<id>) iz vrha izvirnika ali iz commita `od`
+ * (naloga 60: odcep od veje tekoce naloge, ki spreminja iste datoteke - osnova je potem `od`), sicer kopija mape v <podatki>/delo/<id>/.
+ */
+export async function ustvariKopijo(d: DepsVodje, root: string, id: string, projekt: string, o: { veja?: string; od?: string } = {}): Promise<Kopija> {
   const mapa = path.join(root, MAPA_DELA, id);
   await mkdir(mapa, { recursive: true, mode: 0o700 });
   const kopija = path.join(mapa, "delo");
   const glava = await cistGit(d, projekt);
+  if (o.od !== undefined && (!glava || !jeCommit(o.od))) throw new Error("kopija: odcep");
   if (glava) {
-    await gitOk(d, projekt, ["worktree", "add", "-q", "-b", `lina/${id}`, kopija, glava]);
+    const veja = o.veja ?? `lina/${id}`;
+    if (!/^lina\/[a-z0-9-]+$/.test(veja)) throw new Error("kopija: veja");
+    const osnova = o.od ?? glava;
+    await gitOk(d, projekt, ["worktree", "add", "-q", "-b", veja, kopija, osnova]);
     await preveriPovezave(kopija);
     await poveziOdvisnosti(projekt, kopija);
-    return { kopija, git: true, osnova: glava };
+    return { kopija, git: true, osnova, veja };
   }
   const osnova = path.join(mapa, "osnova");
   await kopirajMapo(projekt, osnova);
@@ -334,13 +341,13 @@ export type Diff = { pot: string; sha: string; prazen: boolean; glava?: string }
  * Diff dela naloge od osnove (krog = stevilka pregleda). git: Lina sama zapise vse spremembe v kopiji na veji lina/<id> (tudi nesledene;
  * brez .lina-naloge in node_modules) in vzame `git diff osnova..HEAD`; sicer diff -ruN osnova delo.
  */
-export async function diffKopije(d: DepsVodje, root: string, id: string, kopija: string, v: Pick<VodjaNaloge, "git" | "osnova" | "projekt">, krog: number): Promise<Diff> {
+export async function diffKopije(d: DepsVodje, root: string, id: string, kopija: string, v: Pick<VodjaNaloge, "git" | "osnova" | "projekt" | "veja">, krog: number): Promise<Diff> {
   if (!vDelu(root, kopija)) throw new Error("kopija zunaj dela");
   if (v.git ? !jeCommit(v.osnova) : !vDelu(root, v.osnova)) throw new Error("osnova");
   const pot = path.join(root, MAPA_DELA, id, `krog-${krog}.diff`);
   if (v.git) {
     await preveriWorktree(v.projekt, kopija);
-    if ((await gitOk(d, kopija, ["rev-parse", "--abbrev-ref", "HEAD"])) !== `lina/${id}`) throw new Error("veja kopije ni lina/<id>");
+    if ((await gitOk(d, kopija, ["rev-parse", "--abbrev-ref", "HEAD"])) !== (v.veja ?? `lina/${id}`)) throw new Error("veja kopije ni lina/<id>");
     const brez = [":(exclude)" + MAPA_NALOG, ":(exclude)node_modules"];
     await gitOk(d, kopija, ["add", "-A", "--", ".", ...brez]);
     const r = await git(d, kopija, ["diff", "--cached", "--quiet"]);
@@ -461,7 +468,88 @@ async function diffZdruzitve(d: DepsVodje, root: string, zd: Zdruzitev): Promise
   return { pot, zgostitev: zgostitevUveljavitve(zd.projekt, zd.osnova, (await shaDatoteke(pot)).sha) };
 }
 
-export type IzidZdruzitve = { izid: "ok" | "spor" | "padlo" | "brez-meje" | "brez-peskovnika"; zd: Zdruzitev; izpis: string };
+export type IzidZdruzitve = { izid: "ok" | "spor" | "padlo" | "brez-meje" | "brez-peskovnika"; zd: Zdruzitev; izpis: string; datoteke?: string[] };
+
+/**
+ * Naloga 60: poskusna zdruzitev `git merge-tree --write-tree` (git >= 2.38; ne spremeni drevesa, indeksa ne vej). Izhod 0 = brez spora,
+ * 1 = spor (datoteke iz --name-only), drugo (star git, napaka) = ni mogoce preveriti -> napaka, nikoli »brez spora«.
+ */
+export async function poskusnaZdruzitev(d: DepsVodje, cwd: string, a: string, b: string): Promise<{ spor: boolean; datoteke: string[] }> {
+  if (!jeCommit(a) || !jeCommit(b)) throw new Error("merge-tree: commit");
+  const r = await git(d, cwd, ["merge-tree", "--write-tree", "--name-only", "--no-messages", a, b]);
+  if (r.koda === 0) return { spor: false, datoteke: [] };
+  if (r.koda !== 1) throw new Error(`merge-tree: ${(r.napaka || r.izpis || `izhod ${r.koda}`).slice(0, 200)}`);
+  // prva vrstica je drevo; nato imena datotek s sporom (vidni znaki, najvec 50)
+  const datoteke = [...new Set(r.izpis.split("\n").slice(1).map((v) => v.replace(/[^\x20-\x7e -ɏ]/g, "").trim()).filter(Boolean))].slice(0, 50);
+  return { spor: true, datoteke };
+}
+
+/**
+ * Naloga 60: datoteke, ki jih je naloga spremenila v svoji kopiji (sledene od osnove, tudi nezapisane, in nove nesledene; brez .lina-naloge
+ * in node_modules). Samo branje (git diff, ls-files); null = ni mogoce prebrati (klicatelj to steje kot dvom).
+ */
+export async function spremenjeneDatoteke(d: DepsVodje, projekt: string, kopija: string, osnova: string): Promise<string[] | null> {
+  try {
+    if (!jeCommit(osnova)) return null;
+    await preveriWorktree(projekt, kopija);
+    const brez = [":(exclude)" + MAPA_NALOG, ":(exclude)node_modules"];
+    const sledene = await gitOk(d, kopija, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", osnova, "--", ".", ...brez]);
+    const nove = await gitOk(d, kopija, ["ls-files", "--others", "--exclude-standard", "--", ".", ...brez]);
+    return [...new Set(`${sledene}\n${nove}`.split("\n").map((v) => v.trim()).filter((v) => v && v !== "node_modules"))];
+  } catch {
+    return null;
+  }
+}
+
+/** Naloga 60: zapis lastnistva mape (naprava:inode brez sledenja povezavi). */
+export async function idMapeKopije(p: string): Promise<string | null> {
+  const st = await lstat(p).catch(() => null);
+  return st && st.isDirectory() && !st.isSymbolicLink() ? `${st.dev}:${st.ino}` : null;
+}
+
+/**
+ * Naloga 60: odstrani git worktree kopije naloge, ki ga je ustvarila Lina. Pogoji (vsak neuspeh = zavrnitev, nic se ne izbrise):
+ * pot pod <podatki>/delo/<id>/delo, ni povezava, zapis lastnistva se ujema, .git kaze v <projekt>/.git/worktrees, ni nezapisanih sprememb
+ * (razen .lina-naloge in povezave node_modules), commit naloge je ze v izvirniku (merge-base --is-ancestor). Porocila (.lina-naloge) se
+ * pred odstranitvijo prekopirajo v <podatki>/delo/<id>/arhiv. Veja ostane (brez brisanja zgodovine). Vrne pot arhiva.
+ */
+export async function odstraniKopijo(
+  d: DepsVodje,
+  root: string,
+  id: string,
+  v: { projekt: string; kopija: string; lastnistvo?: string; glava?: string; zahtevajZdruzeno?: boolean },
+): Promise<string> {
+  const pricakovana = path.join(root, MAPA_DELA, id, "delo");
+  if (!/^[a-f0-9]{8,32}$/.test(id) || path.resolve(v.kopija) !== pricakovana || !vDelu(root, v.kopija)) throw new Error("odstrani: pot");
+  const st = await lstat(pricakovana).catch(() => null);
+  if (!st || st.isSymbolicLink() || !st.isDirectory()) throw new Error("odstrani: ni mape");
+  if (!v.lastnistvo || (await idMapeKopije(pricakovana)) !== v.lastnistvo) throw new Error("odstrani: lastnistvo");
+  // realna pot mora ostati v delu (nadmapa ni zamenjana s povezavo)
+  const resnicna = await realpath(pricakovana);
+  const delo = await realpath(path.join(root, MAPA_DELA));
+  if (!znotraj(delo, resnicna)) throw new Error("odstrani: pot");
+  await preveriWorktree(v.projekt, pricakovana);
+  if (!jeCommit(v.glava)) throw new Error("odstrani: commit");
+  const status = await gitOk(d, pricakovana, ["status", "--porcelain", "--untracked-files=all", "--", ".", ":(exclude)" + MAPA_NALOG, ":(exclude)node_modules"]);
+  if (status.split("\n").some((x) => x.trim())) throw new Error("odstrani: nezapisano");
+  const vrh = await gitOk(d, pricakovana, ["rev-parse", "--verify", "HEAD"]);
+  if (vrh !== v.glava) throw new Error("odstrani: nezapisano");
+  // samodejna odstranitev samo po zdruzitvi v izvirnik; lastnikov gumb tudi prej (vse je zapisano na veji, ki ostane)
+  if (v.zahtevajZdruzeno !== false) {
+    const vIzvirniku = await git(d, v.projekt, ["merge-base", "--is-ancestor", v.glava, "HEAD"]);
+    if (vIzvirniku.koda !== 0) throw new Error("odstrani: ni zdruzeno");
+  }
+  const arhiv = path.join(root, MAPA_DELA, id, "arhiv");
+  const nalogeV = path.join(pricakovana, MAPA_NALOG);
+  if (await obstaja(nalogeV)) {
+    if (!(await lstat(nalogeV)).isDirectory()) throw new Error("odstrani: naloge");
+    await mkdir(arhiv, { recursive: true, mode: 0o700 });
+    await cp(nalogeV, path.join(arhiv, MAPA_NALOG), { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+  }
+  const r = await git(d, v.projekt, ["worktree", "remove", "--force", pricakovana]);
+  if (r.koda !== 0) throw new Error(`odstrani: ${(r.napaka || r.izpis).slice(0, 200)}`);
+  return arhiv;
+}
 
 /**
  * Zdruzi delo naloge v zdruzitev projekta (po vrsti, ena naenkrat). git: merge --no-ff veje lina/<id> v worktree zdruzitve, spor ->
@@ -490,6 +578,9 @@ export async function zdruzi(
     await gitOk(d, zd.pot, ["reset", "-q", "--hard", zd.glava]);
     // natanko pregledani commit (agent je lahko po pregledu na veji se kaj zapisal)
     if (!jeCommit(z.vodja.glava)) throw new Error("zdruzitev: ni pregledanega commita");
+    // naloga 60: najprej poskusna zdruzitev brez dotika drevesa; spor = brez zdruzitve, datoteke spora za porocilo
+    const poskus = await poskusnaZdruzitev(d, zd.pot, zd.glava, z.vodja.glava);
+    if (poskus.spor) return { izid: "spor", zd, izpis: poskus.datoteke.join("\n"), datoteke: poskus.datoteke };
     const m = await git(d, zd.pot, ["merge", "--no-ff", "--no-edit", "-m", `Lina: zdruzi nalogo ${z.id}`, z.vodja.glava]);
     if (m.koda !== 0) {
       await git(d, zd.pot, ["merge", "--abort"]);

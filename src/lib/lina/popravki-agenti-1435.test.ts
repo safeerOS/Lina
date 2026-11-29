@@ -69,6 +69,8 @@ async function okoljeNalog(ime: string, zazeniPid: number | null = process.pid) 
   writeFileSync(path.join(dom, ".Xauthority"), "piskotek");
   writeFileSync(path.join(projekt, "a.txt"), "x\n");
   const token = await setupOwner("geslo-test-1234", podatki);
+  // naloga 60: ta datoteka preverja vedenje BREZ samodejnih map (naloga sama v projektu dela v izvirniku); privzeti vklop pokriva naloga-60-mape.test.ts
+  await ukazClaudeNalog(token, { ukaz: "samodejne-mape", vklopljeno: false }, podatki);
   await potrdiOpozorilo(podatki);
   const klici: { program: string; args: readonly string[]; cwd: string }[] = [];
   const preverbe: { program: string; args: readonly string[] }[] = [];
