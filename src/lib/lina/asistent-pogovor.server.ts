@@ -14,6 +14,7 @@ import { prikliciSpomin, stevecIzbrisaSpomina, zapisiIzmenjavo } from "./spomin-
 import { jeSamoucenjeVklopljeno } from "./samoucenje-baza.server.ts";
 import { izluciUci, naucSeVOzadju, odsekSamoucenja, prikliciZnanje } from "./samoucenje-pogovor.server.ts";
 import { odsekPravilIzPopravkov, zabeleziPopravek } from "./ucenje-popravkov.server.ts";
+import { jePopravekLastnika } from "./ucenje-popravkov.ts";
 import { naucIzDokumenta, odsekStrokPogovor, zabeleziPogovorLastnika } from "./stroke.server.ts";
 import { ucenjeLHOdsek, ucenjeLHSporocilo } from "./ucenje-lh-vrata.server.ts";
 import { besediloDatotek, oznakaPriponk, pripraviPriponke, type PripravljenoBesedilo } from "./priponke.ts";
@@ -676,6 +677,9 @@ export async function asistentPogovor(
   }
   const zdaj = new Date();
   const zadnjiLinin = [...zgodovina].reverse().find((s) => s.vloga === "lina")?.besedilo ?? "";
+  // NALOGA-65 (b): izid prejsnjega odgovora s skili (popravek ali »ne« = neuspeh) - pred vsemi zgodnjimi izhodi; samo kode
+  const kalibracija = await import("./kalibracija-pogovor.server.ts");
+  await kalibracija.oceniPrejsnjiOdgovor(root, { popravek: jePopravekLastnika(novo), zavrnjeno: potrditevVPogovoru(novo) === "ne" }).catch(() => 0);
   // napoved velja samo za sporocilo takoj za njo - tudi ponovitev s sibkejsim (krog 2 #1) jo porabi
   const napovedano = napovediVprasanj.get(root) ?? null;
   napovediVprasanj.delete(root);
@@ -901,6 +905,7 @@ export async function asistentPogovor(
     { vloga: "lina" as const, besedilo: odgovor || "…", cas: new Date().toISOString(), ...(izbira ? { mozgani: izbira.mozgani } : {}) },
   ]);
   await zapisiIzmenjavo(root, novo, odgovor || "…");
+  kalibracija.zapomniOdgovorSSkili(root, SKILI_ASISTENTKE);
   // povzetek celotne zgodovine gre po stari poti (brain), ne k samodejno izbranemu
   void posodobiPovzetek(root, nova, brain);
   return { ok: true, sporocilo: "", zgodovina: nova };

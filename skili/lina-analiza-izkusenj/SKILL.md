@@ -1,7 +1,7 @@
 ---
 name: lina-analiza-izkusenj
 description: Kako Lina bere svoje izkusnje (binarni zapis izkusnje.sqlite), kdaj iz analize nastane kandidat vescine, kako ga preizkusi (A/B) in kdaj ga sprejme ali zavrze; vse lokalno, brez oblaka.
-razlicica: 1
+razlicica: 2
 datum: 2026-11-29
 jezik: sl
 ---
@@ -45,9 +45,33 @@ Kandidat se preizkusi na NOVIH nalogah istega tipa: krak (z/brez) je stalen iz i
 - Mozgani: samo preuredi ze filtriran vrstni red (dovoljeni ponudniki, zaupnost, brez brezplacnih), nikoli pod najmanjso mocjo stopnje
   in nikoli, ce je lastnik za stopnjo sam izbral prve.
 - Lokalni model (logisticna regresija, cisti TS): nauci se na starejsih 80 %, meri na novejsih 20 %; uporabi se samo, ce je na
-  zadrzanih nalogah natancnejsi od pravil za vsaj 5 tock in ima vsaj 60 ucnih in 30 zadrzanih nalog.
+  zadrzanih nalogah natancnejsi od pravil za vsaj 5 tock (in od vecinskega razreda), McNemar z >= 1,96, in ima vsaj 300 ucnih in 150 zadrzanih nalog (izkusnje-model.ts).
 
 ## Protivzorci
 - Pravilo iz ene naloge ali iz sloga besedila. Samo iz stevil z dovolj primeri.
 - Vescina, sestavljena iz besedila modela ali orodja (kanal vbrizga). Besedilo vedno sestavi koda.
 - Primerjava na istih nalogah, iz katerih je vzorec nastal. A/B samo na novih.
+
+## Samokalibracija vescin (NALOGA-65, koda src/lib/lina/kalibracija-skilov.ts)
+Lastnik 29. 11. 2026: »zazeni -> preveri rezultate -> kaj je delovalo / kaj ne -> nadgradi skil -> zazeni znova«. Privzeto vklopljeno,
+stikalo v kartici Ucenje iz izkusenj.
+- Vsaka RES uporabljena vescina v nalogi zapise uporabo (tabela uporabe v izkusnje.sqlite): id, razlicica, izid, popravek lastnika
+  (zavrnjen odlozen korak), razveljavitev (preklic), koda razloga, krak poskusa. Pogovor asistentke zapise uporabo skilov lastnika
+  (ime + razlicica); izid pove naslednje sporocilo lastnika (popravek ali »ne« = neuspeh).
+- Sprejeta vescina z vsaj 20 uporabami trenutne razlicice in vsaj 30 % neuspehov (popravek in preklic stejeta kot neuspeh): najpogostejsi
+  razlog (vsaj 3-krat) iz zaprtega kataloga OPOZORILA -> nova razlicica z opozorilom; sicer krajsa veriga. Ze zavrnjena ali prejsnja
+  vsebina se ne predlaga znova.
+- Nova razlicica tece A/B z dosedanjo na NOVIH nalogah (krak iz id naloge); odlocitev z istim merilom kot A/B vescin (oba kraka >= 20,
+  vsaj 10 tock boljsa in z >= 1,645). Sicer ostane stara; zavrnjeni predlog se shrani s stevili.
+- Vsaka razlicica je v zgodovini; lastnik jo povrne z enim klikom (povrnjena vsebina dobi novo stevilko).
+- Prepovedane spremembe (PREPOVEDANE_SPREMEMBE, preveri ob predlogu, branju, uporabi in povrnitvi): orodje s potrditvijo ali zunaj
+  registra, besedilo mimo kataloga, sprememba vrste ali tipa, obuditev izbrisane vescine, skil lastnika. Stavek o potrditvah in varovalih
+  je zadnji stavek vsake razlicice.
+- Skil lastnika (skili/<ime>/SKILL.md) se nikoli ne spremeni sam: kartica pokaze stevila pred/po (po razlicicah) in predlog opozorila.
+- Moteca vescina (vsaj 10 uporab, vsaj 40 % s popravkom ali preklicem) se izklopi sama z razlago; ce jo lastnik vklopi, je Lina ne izklopi
+  vec sama.
+
+## Protivzorci kalibracije
+- Nova razlicica, sprejeta brez A/B ali na istih nalogah, iz katerih je nastal predlog.
+- Opozorilo, sestavljeno iz besedila modela, orodja ali lastnikovih besed. Samo koda iz kataloga.
+- Sprememba, ki skrajsa ali odstrani potrditev ali varovalo.
