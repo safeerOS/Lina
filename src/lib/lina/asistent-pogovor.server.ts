@@ -676,6 +676,9 @@ export async function asistentPogovor(
   }
   const zdaj = new Date();
   const zadnjiLinin = [...zgodovina].reverse().find((s) => s.vloga === "lina")?.besedilo ?? "";
+  // napoved velja samo za sporocilo takoj za njo - tudi ponovitev s sibkejsim (krog 2 #1) jo porabi
+  const napovedano = napovediVprasanj.get(root) ?? null;
+  napovediVprasanj.delete(root);
   // naloga 49 (slepi pregled #1): klik »Da, uporabi sibkejsega« ponovi samo odgovor modela - nobena bliznjica kode (potrditve »da«,
   // paket, n8n, delovna kopija ...) se ob ponovitvi ne izvede (sicer bi stari »da« potrdil predlog, ki ga lastnik ni videl)
   if (vsiliKandidat === undefined) {
@@ -683,8 +686,6 @@ export async function asistentPogovor(
   const paket = await paketKlepet(root, token, novo, zdaj);
   if (paket !== null) return zakljuci(paket);
   // Naloga 44 (tocka 8): »da«/»ne« na vprasanje orkestratorja; napoved velja samo za sporocilo takoj za njo (vsako drugo jo izbrise)
-  const napovedano = napovediVprasanj.get(root) ?? null;
-  napovediVprasanj.delete(root);
   const potrditevOrkestratorja = await obdelajPotrditevOrkestratorja(root, token, novo, napovedano, zdaj);
   if (potrditevOrkestratorja !== null) {
     if (!potrditevOrkestratorja.napoved) return zakljuci(potrditevOrkestratorja.besedilo);
@@ -775,9 +776,10 @@ export async function asistentPogovor(
   // Ucenje postopkov (modul ucenje-lh, AGPL, 25. 11. 2026): odloca koda iz lastnikovega besedila (sestava enote, ura, odgovor v uri);
   // po paketu in n8n (njihov »da« ima prednost), samo v tem pogovoru (ne priponke, ne klici). Brez modula vrne null.
   // Izrecen koledarski ukaz med uro gre koledarju (ura ostane na istem koraku); navodilo s korakom »opomnik« se vseeno shrani kot enota.
-  const ucenje = await ucenjeLHSporocilo(root, novo, brain, zdaj, besedilo.trim().length > MEJA_BESEDILA, jeKoledarskaNamera(novo));
+  // krog 2 #2: ponovitev s sibkejsim je samo odgovor modela - ura ucenja in koledar se ob njej ne izvedeta znova
+  const ucenje = vsiliKandidat === undefined ? await ucenjeLHSporocilo(root, novo, brain, zdaj, besedilo.trim().length > MEJA_BESEDILA, jeKoledarskaNamera(novo)) : null;
   if (ucenje !== null) return zakljuci(ucenje);
-  if (jeKoledarskaNamera(novo)) {
+  if (vsiliKandidat === undefined && jeKoledarskaNamera(novo)) {
     // Model samo razbere naslov in cas; zapis in potrditev naredi koda, zato Lina ne more trditi, kar ni zapisano.
     const izl = await callProvider({ ...brain, text: novo, system: navodiloIzluscenja(zdaj), maxTokens: 200, najvecZnakov: 1000, timeoutMs: 12_000, vsebinaKlica: false });
     const razbrano = izl.ok ? razberiIzluscenje(izl.text, zdaj) : null;

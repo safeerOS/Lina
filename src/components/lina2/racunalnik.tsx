@@ -940,7 +940,7 @@ export function GradnjeKartica() {
     setNapaka("");
     try {
       // slepi pregled 49 #7: v lastnikov cilj gre samo commit (40 hex) in tok z zaprtega seznama - ime veje je besedilo z GitHuba
-      if (!/^[0-9a-f]{40}$/.test(g.commit)) return;
+      if (!/^[0-9a-f]{40}$/.test(g.commit)) return setNapaka(t("ghRCommit"));
       const cilj = `Preglej kodo commita ${g.commit} pred gradnjo ${g.tok}: ustvari delovno kopijo, zazeni preizkuse in preglej_kodo za ta commit (osnova je privzeta veja, ne ta commit). Ne potiskaj in ne gradi.`;
       const r = await ukazOrkestratorjaFn({ data: { ukaz: { vrsta: "nova", cilj } } });
       if (r.ok) {
