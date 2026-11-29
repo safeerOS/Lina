@@ -301,7 +301,7 @@ class KernelStreznik(unittest.TestCase):
             os.utime(repo / "f.txt")
             if z is znak:
                 s, o = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "status", "--short"], "mapa": str(repo)})
-                self.assertEqual(s, 200, o)
+                self.assertEqual(s, 403, o)
             else:
                 # kontrola: navaden git status v istem repozitoriju filter res zazene (sicer preizkus nic ne dokaze)
                 subprocess.run(["git", "status", "--short"], cwd=repo, env=okolje, capture_output=True, timeout=20)
@@ -337,7 +337,7 @@ class KernelStreznik(unittest.TestCase):
                 subprocess.run(["git", "status", "--short"], cwd=repo, env=okolje, capture_output=True, timeout=20)
             else:
                 s, o = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "status", "--short"], "mapa": str(repo)})
-                self.assertEqual(s, 200, o)
+                self.assertEqual(s, 403, o)
         self.assertTrue(kontrola.exists(), "kontrola: navaden git status ni zagnal kavlja post-index-change")
         self.assertFalse(znak.exists(), "bralni git status je zagnal kavelj repozitorija")
 
@@ -351,6 +351,29 @@ class KernelStreznik(unittest.TestCase):
         s2, o2 = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "log", "-1", "--oneline"], "mapa": str(repo)})
         self.assertEqual((s1, s2), (403, 403), (o1, o2))
         self.assertTrue(o1.get("potrebna_potrditev") and o2.get("potrebna_potrditev"), (o1, o2))
+
+    def test_n82_git_obidi_zadnjega_kroga_samo_s_potrditvijo(self) -> None:
+        repo, okolje = self._repo_z_napadom()
+        znak = self.baza / "znak-textconv"
+        (repo / ".gitattributes").write_text("* diff=x\n")
+        (repo / ".git" / "info" / "attributes").write_text("")
+        subprocess.run(["git", "config", "diff.x.textconv", f"sh -c 'touch {znak}; cat \"$1\"' -"], cwd=repo, env=okolje, check=True, timeout=20)
+        (repo / "f.txt").write_text("b\n")
+        subprocess.run(["git", "add", "f.txt"], cwd=repo, env=okolje, check=True, timeout=20)
+        (repo / "d" / ".git").mkdir(parents=True)
+        skrito = self.baza / "zunaj"
+        skrito.mkdir()
+        (skrito / "tajno.txt").write_text("SKRIVNOST-82\n")
+        izidi = [
+            self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "status", "-v"], "mapa": str(repo)}),
+            self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "status", "--short"], "mapa": str(repo / "d")}),
+        ]
+        subprocess.run(["git", "config", "core.worktree", str(skrito)], cwd=repo, env=okolje, check=True, timeout=20)
+        izidi.append(self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "diff"], "mapa": str(repo)}))
+        self.assertFalse(znak.exists(), "git status -v je zagnal textconv")
+        self.assertNotIn("SKRIVNOST-82", json.dumps([o for _, o in izidi]))
+        self.assertEqual([s for s, _ in izidi], [403, 403, 403], izidi)
+        self.assertTrue(all(o.get("potrebna_potrditev") for _, o in izidi), izidi)
 
     def test_n82_bralni_git_log_ne_zazene_gpg_programa(self) -> None:
         repo, okolje = self._repo_z_napadom()
@@ -369,7 +392,7 @@ class KernelStreznik(unittest.TestCase):
         self.assertTrue(znak.exists(), "kontrola: navaden git log %G? ni zagnal gpg.program")
         znak.unlink()
         s, o = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "log", "-1", "--format=%G?"], "mapa": str(repo)})
-        self.assertEqual(s, 200, o)
+        self.assertEqual(s, 403, o)
         self.assertFalse(znak.exists(), "bralni git log je zagnal gpg.program iz konfiguracije repozitorija")
 
     def test_f5b_git_diff_brez_repozitorija_ni_bralni(self) -> None:
@@ -427,7 +450,7 @@ class Razvrstitev(unittest.TestCase):
                                    capture_output=True, text=True, timeout=10, env={"PATH": "/usr/bin:/bin", "HOME": str(dom)})
                 return json.loads(o.stdout)["razred"]
             (dom / "repo" / ".git").mkdir(parents=True)
-            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["git", "status"], "mapa": str(dom / "repo")}), "branje")
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["git", "status"], "mapa": str(dom / "repo")}), "potrditev", "naloga 82: git vedno s potrditvijo")
             self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["git", "status"]}), "potrditev", "git zunaj repozitorija")
             self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["rm", "x"]}), "potrditev")
             self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["rm", "-rf", str(dom)]}), "prepovedano")
