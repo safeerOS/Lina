@@ -591,11 +591,19 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
         const koren = (await import("./razvojni-tok.server.ts")).korenGita(a.mapa);
         const kop = await koren;
         if (!kop) return false;
-        return argv(a).slice(1).every((x) => {
-          const v = x.includes("=") ? x.slice(x.indexOf("=") + 1) : x;
-          if (v.split(/[\\/]+/).includes("..") || v.startsWith("~")) return false;
-          return !path.isAbsolute(v) || v === kop || v.startsWith(`${kop}${path.sep}`);
-        });
+        // ponovni slepi pregled 44 #5: moznost s potjo (-f/x, --x=/y, a=b=/c) ni zaupna; pot se razresi (realpath, tudi simbolne povezave)
+        const { realpath } = await import("node:fs/promises");
+        for (const x of argv(a).slice(1)) {
+          if (x.startsWith("-") || x.includes("=")) {
+            if (/[\\/~]/.test(x)) return false;
+            continue;
+          }
+          if (x.startsWith("~")) return false;
+          const cwd = String(a.mapa);
+          const r = await realpath(path.resolve(cwd, x)).catch(() => path.resolve(cwd, x));
+          if (r !== kop && !r.startsWith(`${kop}${path.sep}`)) return false;
+        }
+        return true;
       },
       rokMs: 11 * 60_000,
       definicija: {

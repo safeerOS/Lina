@@ -422,9 +422,10 @@ export async function oznaciNajdbo(root: string, o: { mapa: string; commit: stri
 /** Tocka 3: razlog, zakaj commit se ne sme v gradnjo ali potisk (ni pregleda ali je odprta najdba); null = pregled je opravljen. */
 export async function razlogPregleda(root: string, commit: string | null): Promise<string | null> {
   if (!commit || !/^[0-9a-f]{40}$/.test(commit)) return "Commit ni znan: pregleda ni.";
-  const p = (await preberi(root)).pregledi.find((x) => x.commit === commit);
-  if (!p) return `Za commit ${commit.slice(0, 12)} ni pregleda kode (preglej_kodo: CodeRabbit in slepi pregled).`;
-  const odprte = odprteNajdbe(p.najdbe);
+  // ponovni slepi pregled 44 #9: vsi zapisi istega commita (dve kopiji) - odprta najdba v kateremkoli ustavi
+  const vsi = (await preberi(root)).pregledi.filter((x) => x.commit === commit);
+  if (!vsi.length) return `Za commit ${commit.slice(0, 12)} ni pregleda kode (preglej_kodo: CodeRabbit in slepi pregled).`;
+  const odprte = odprteNajdbe(vsi.flatMap((p) => p.najdbe));
   if (odprte.length) return `Pregled commita ${commit.slice(0, 12)} ima ${odprte.length} neoznacenih najdb (${odprte.slice(0, 5).map((n) => n.id).join(", ")}): vsaka mora biti popravljena s preizkusom ali zavrnjena z razlogom.`;
   return null;
 }
@@ -496,10 +497,13 @@ export async function polnPreizkus(root: string, mapa: string, odv: OdvisnostiRa
     return t;
   };
   // slepi pregled 44 #9: git archive uposteva export-ignore/export-subst iz .gitattributes commita - arhiv ne bi bil commit
-  const atributi = (await git(z, k.pot, ["ls-tree", "-r", "--name-only", st.head])).split("\n").filter((d) => /(?:^|\/)\.gitattributes$/.test(d));
+  // ponovni slepi pregled 44 #3: -z (brez narekovajev) in tudi $GIT_DIR/info/attributes
+  const atributi = (await git(z, k.pot, ["ls-tree", "-r", "-z", "--name-only", st.head])).split("\0").filter((d) => /(?:^|\/)\.gitattributes$/i.test(d));
   for (const a of atributi) {
     if (/\bexport-(?:ignore|subst)\b/.test(await git(z, k.pot, ["show", `${st.head}:${a}`]))) ni(`${a} vsebuje export-ignore ali export-subst: arhiv za testni PC ne bi bil enak commitu.`);
   }
+  const info = (await git(z, k.pot, ["rev-parse", "--path-format=absolute", "--git-path", "info/attributes"])).trim();
+  if (/\bexport-(?:ignore|subst)\b/.test(await readFile(info, "utf8").catch(() => ""))) ni("info/attributes repozitorija vsebuje export-ignore ali export-subst: arhiv ne bi bil enak commitu.");
   const zac = await mkdtemp(path.join(os.tmpdir(), "lina-arhiv-"));
   const arhiv = path.join(zac, "izvor.tar");
   try {
@@ -549,7 +553,8 @@ export async function pregledZasebnosti(root: string, kopija: string, commit: st
     if (avtor.some((a) => !DOVOLJENI_AVTORJI.has(a))) zadetki.push({ commit: c, datoteka: "", vrsta: "avtor" });
     const sporocilo = (await git(z, kopija, ["log", "-1", "--format=%B", c])).split("\n").map((v) => `+${v}`).join("\n");
     zadetki.push(...preglejDodaneVrstice(c, `+++ b/(sporocilo commita)\n@@ sporocilo @@\n${sporocilo}`, { dom, uporabnik }));
-    const diff = await git(z, kopija, ["show", "--format=", "--no-color", "--no-ext-diff", "-U0", c], undefined, 120_000);
+    // ponovni slepi pregled 44 #12: merge commit proti prvemu staršu (kombiniran diff --cc bi skril dodane vrstice)
+    const diff = await git(z, kopija, ["-c", "core.quotePath=false", "show", "--format=", "--no-color", "--no-ext-diff", "--diff-merges=first-parent", "-U0", c], undefined, 120_000);
     zadetki.push(...preglejDodaneVrstice(c, diff, { dom, uporabnik }));
   }
   return zadetki;
@@ -557,8 +562,9 @@ export async function pregledZasebnosti(root: string, kopija: string, commit: st
 
 /** Slepi pregled 44 #12 (AGENTS: spremembe .github/ in zaupno/ gredo prek lastnika in neodvisnega pregleda): datoteke tokov v novih commitih. */
 export async function tokoviVCommitih(kopija: string, commit: string, z: Zazeni = privzetoZazeni): Promise<string[]> {
-  const datoteke = await git(z, kopija, ["log", "--format=", "--name-only", "--no-renames", commit, "--not", "--remotes=origin"]);
-  return [...new Set(datoteke.split("\n").map((d) => d.trim()).filter((d) => /^(?:\.github|zaupno)\//.test(d)))];
+  // ponovni slepi pregled 44 #2: -z in quotePath=false (pot z ne-ASCII znaki ni v narekovajih), -m: tudi datoteke merge commitov
+  const datoteke = await git(z, kopija, ["-c", "core.quotePath=false", "log", "-m", "-z", "--format=", "--name-only", "--no-renames", commit, "--not", "--remotes=origin"]);
+  return [...new Set(datoteke.split("\0").map((d) => d.replace(/^\n+/, "")).filter((d) => /^(?:\.github|zaupno)\//i.test(d)))];
 }
 
 /**
@@ -581,16 +587,19 @@ export async function potisniVejo(root: string, o: { mapa: string; commit: strin
   // slepi pregled 44 #19: zasidran naslov GitHuba, tudi naslov za potisk (pushurl)
   const [lastnik, repo] = REPOZITORIJ.split("/");
   const pravi = new RegExp(`^(?:https://github\\.com/|git@github\\.com:|ssh://git@github\\.com/)${lastnik}/${repo}(?:\\.git)?$`);
-  for (const a of [["remote", "get-url", "origin"], ["remote", "get-url", "--push", "origin"]]) {
-    const url = (await git(z, k.pot, a)).trim();
-    if (!pravi.test(url)) ni(`origin ni ${REPOZITORIJ}.`);
+  // ponovni slepi pregled 44 #4: vsi naslovi (--all), natanko en za potisk; potisk na ta naslov, brez kavljev
+  let naslov = "";
+  for (const a of [["remote", "get-url", "--all", "origin"], ["remote", "get-url", "--push", "--all", "origin"]]) {
+    const urls = (await git(z, k.pot, a)).split("\n").map((u) => u.trim()).filter(Boolean);
+    if (urls.length !== 1 || !pravi.test(urls[0]!)) ni(`origin ni ${REPOZITORIJ} (natanko en naslov).`);
+    naslov = urls[0]!;
   }
   const tokovi = await tokoviVCommitih(k.pot, o.commit, z);
   if (tokovi.length) ni(`Novi commiti spreminjajo tokove ali zaupno gradnjo (${tokovi.slice(0, 5).join(", ")}): ta potisk opravi vodja po neodvisnem pregledu.`);
   const zadetki = await pregledZasebnosti(root, k.pot, o.commit, odv);
   if (zadetki.length) ni(`Pregled zasebnosti je ustavil potisk: ${zadetki.slice(0, 10).map((x) => `${x.commit.slice(0, 8)} ${x.datoteka || "-"}: ${x.vrsta}`).join("; ")}.`);
   const commitov = (await git(z, k.pot, ["rev-list", "--count", o.commit, "--not", "--remotes=origin"])).trim();
-  const r = await z("git", ["-C", k.pot, "push", "origin", `${o.commit}:refs/heads/${k.veja}`], { cwd: k.pot, rokMs: 5 * 60_000, env: okoljeOrodij(process.env, true) });
+  const r = await z("git", ["-C", k.pot, "-c", "core.hooksPath=/dev/null", "push", naslov, `${o.commit}:refs/heads/${k.veja}`], { cwd: k.pot, rokMs: 5 * 60_000, env: okoljeOrodij(process.env, true) });
   if (r.koda !== 0) ni(`Potisk ni uspel (koda ${r.koda}).`);
   return { veja: k.veja, commit: o.commit, commitov: Number(commitov) || 0 };
 }

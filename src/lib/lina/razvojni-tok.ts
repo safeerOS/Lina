@@ -36,7 +36,9 @@ export function dokazPreizkusov(testLog: string): boolean {
 }
 
 /** Preizkusni ukaz (zazeni_preizkuse): samo izid ukaza, ki pozene preizkuse, steje kot dokaz za drevo (slepi pregled 44 #10). */
-export const jePreizkusniUkaz = (ukaz: string) => /(?:^|[\s:])(?:test[\w:-]*|check|pytest|unittest|vitest|testDebugUnitTest)(?:$|\s)/.test(ukaz);
+export const jePreizkusniUkaz = (ukaz: string) =>
+  // ponovni slepi pregled 44 #8: zaprt seznam (ne vsak ukaz z besedo test)
+  /^(?:test|npm test|npm run test(?::[A-Za-z0-9_-]+)?|npm run typecheck|pnpm test|yarn test|pytest|python3 -m unittest|cargo test|go test(?: \.\/\.\.\.)?|\.\/gradlew (?:test|check|testDebugUnitTest)|gradle (?:test|check))$/.test(ukaz.trim());
 
 /** Nastavitev testnega PC (v Lini, ne v kodi): cilj ssh, kljuc, poti orodij na testnem PC. Neveljavna vrednost = ni nastavitve. */
 export type NastavitevTestnegaPc = { cilj: string; kljuc?: string; nodeBin: string; npm: string; nodeModules: string; meja: string };
@@ -196,7 +198,7 @@ export function preglejDodaneVrstice(commit: string, diff: string, o: { dom: str
   // slepi pregled 44 #6: »+++« je glava datoteke samo PRED prvim @@ te datoteke; v hunku je to dodana vrstica »++...«
   let vHunku = false;
   for (const v of diff.split("\n")) {
-    if (v.startsWith("diff --git ")) {
+    if (/^diff --(?:git|cc|combined) /.test(v)) {
       vHunku = false;
       continue;
     }

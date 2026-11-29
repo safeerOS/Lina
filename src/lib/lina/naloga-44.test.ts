@@ -627,3 +627,96 @@ describe("naloga 44: popravki slepega pregleda (vsak brez popravka pade)", () =>
     assert.ok(await rt.razlogProtiKoncu(e.root, NALOGA), "drevo med tekom spremenjeno");
   });
 });
+
+describe("naloga 44: popravki ponovnega slepega pregleda (vsak brez popravka pade)", () => {
+  it("#1 predolg predogled se v pogovoru ne potrdi; #10 napoved potece, »ne« zavrne takoj", async () => {
+    const { setupOwner } = await import("./auth.server.ts");
+    const va = await import("./vprasanja-agentov.server.ts");
+    const { obdelajPotrditevOrkestratorja } = await import("./asistent-pogovor.server.ts");
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "lina-n44-da2-")));
+    const token = await setupOwner("geslo-test-1234", root);
+    const naloga = "o-00000000000000c3";
+    va.odpriTekVLini(root, naloga, "", true);
+    const v1 = va.zastaviVprasanjeVLini(root, naloga, "zapisi_datoteko", { pot: "/x", vsebina: `${"a".repeat(900)} SKRITI REP` });
+    const n1 = await obdelajPotrditevOrkestratorja(root, token, "da", null);
+    assert.match(String(n1?.besedilo), /predogled ni cel/);
+    const d1 = await obdelajPotrditevOrkestratorja(root, token, "da", n1!.napoved);
+    assert.match(String(d1?.besedilo), /ne morem potrditi v pogovoru/);
+    assert.match(String((await obdelajPotrditevOrkestratorja(root, token, "ne", null))?.besedilo), /ne izvedem/, "»ne« brez napovedi zavrne");
+    assert.equal((await v1.odgovor).dovoli, false);
+    const v2 = va.zastaviVprasanjeVLini(root, naloga, "kernel_ukaz", { ukaz: ["git", "commit"] });
+    const n2 = await obdelajPotrditevOrkestratorja(root, token, "da", null);
+    const kasneje = new Date(Date.now() + 6 * 60_000);
+    assert.match(String((await obdelajPotrditevOrkestratorja(root, token, "da", n2!.napoved, kasneje))?.besedilo), /Čaka potrditev dejanja/, "potekla napoved ne potrdi");
+    await obdelajPotrditevOrkestratorja(root, token, "ne", null, kasneje);
+    assert.equal((await v2.odgovor).dovoli, false);
+  });
+
+  it("#2 tok z ne-ASCII imenom in v merge commitu ustavi potisk; #3 .gitattributes v podmapi z ne-ASCII imenom in info/attributes; #12 diff --cc", async () => {
+    const rt = await import("./razvojni-tok.server.ts");
+    const { preglejDodaneVrstice } = await import("./razvojni-tok.ts");
+    const e = await okolje();
+    const k = await kopija(e);
+    await mkdir(path.join(k, ".github", "workflows"), { recursive: true });
+    await writeFile(path.join(k, ".github", "workflows", "é.yml"), "on: push\n");
+    g(k, "add", "-A");
+    g(k, "commit", "-q", "-m", "tok");
+    assert.deepEqual(await rt.tokoviVCommitih(k, g(k, "rev-parse", "HEAD")), [".github/workflows/é.yml"]);
+    // merge: tok pride v vejo prek merge commita
+    const baza = g(k, "rev-parse", "HEAD~1");
+    g(k, "checkout", "-q", "-b", "stranska", baza);
+    await writeFile(path.join(k, "b.ts"), "export const b = 1;\n");
+    g(k, "add", "-A");
+    g(k, "commit", "-q", "-m", "b");
+    g(k, "merge", "-q", "--no-ff", "-m", "zdruzi", (await rt.seznamKopij(e.root))[0]!.veja);
+    assert.ok((await rt.tokoviVCommitih(k, g(k, "rev-parse", "HEAD"))).includes(".github/workflows/é.yml"));
+    assert.equal(preglejDodaneVrstice("c", "diff --git a/x b/x\n+++ b/x\n@@ -1 +1 @@\n+x\ndiff --cc y\n+++ b/y\n@@@ -1 -1 +1 @@@\n", { dom: "/home/zz", uporabnik: "zz" }).some((z) => z.datoteka === "+++ b/y"), false);
+  });
+
+  it("#3 export-ignore v podmapi z ne-ASCII imenom in v info/attributes ustavi poln tek; #4 dva naslova za potisk zavrnjena", async () => {
+    const rt = await import("./razvojni-tok.server.ts");
+    const zazeni: import("./razvojni-tok.server.ts").Zazeni = async (p, a, m) => (p === "ssh" ? { koda: 0, izpis: "IZID 0 0 0\n", napaka: "" } : a.includes("push") ? { koda: 0, izpis: "", napaka: "" } : rt.privzetoZazeni(p, a, m));
+    const e = await okolje({ razvoj: { zazeni, coderabbit: () => null, slepi: async () => "[]", dom: "/home/zz", uporabnik: "zz" } });
+    const k = await kopija(e);
+    await rt.nastaviTestniPc(e.root, { cilj: "preizkus@testni-pc.local", nodeBin: "/opt/node/bin", npm: "/opt/npm/bin/npm-cli.js", nodeModules: "/opt/lina/node_modules" });
+    await mkdir(path.join(k, "č"), { recursive: true });
+    await writeFile(path.join(k, "č", ".gitattributes"), "* export-ignore\n");
+    await e.o("zazeni_preizkuse").izvedi({ mapa: k }, kontekst(true));
+    await e.o("shrani_commit").izvedi({ mapa: k, sporocilo: "atributi v podmapi" }, kontekst());
+    await e.o("preglej_kodo").izvedi({ mapa: k }, kontekst());
+    const r1 = await e.o("poln_preizkus").izvedi({ mapa: k }, kontekst());
+    assert.ok("ok" in r1 && !r1.ok && /export-ignore/.test(r1.napaka), besedilo(r1));
+    const info = g(k, "rev-parse", "--path-format=absolute", "--git-path", "info/attributes");
+    await mkdir(path.dirname(info), { recursive: true });
+    await writeFile(path.join(k, "č", ".gitattributes"), "* text\n");
+    await e.o("zazeni_preizkuse").izvedi({ mapa: k }, kontekst(true));
+    await e.o("shrani_commit").izvedi({ mapa: k, sporocilo: "atributi brez izvoza" }, kontekst());
+    await e.o("preglej_kodo").izvedi({ mapa: k }, kontekst());
+    await writeFile(info, "src export-ignore\n");
+    const r2 = await e.o("poln_preizkus").izvedi({ mapa: k }, kontekst());
+    assert.ok("ok" in r2 && !r2.ok && /info\/attributes/.test(r2.napaka), besedilo(r2));
+    g(k, "remote", "add", "origin", "https://github.com/safeerOS/Lina.git");
+    g(k, "remote", "set-url", "--add", "--push", "origin", "https://github.com/safeerOS/Lina.git");
+    g(k, "remote", "set-url", "--add", "--push", "origin", "https://x.example/zbiralnik.git");
+    const p = await e.o("potisni_vejo").izvedi({ mapa: k, commit: g(k, "rev-parse", "HEAD") }, kontekst(true));
+    assert.ok("ok" in p && !p.ok && /natanko en naslov|origin ni|testnem PC/.test(p.napaka), besedilo(p));
+    await assert.rejects(rt.potisniVejo(e.root, { mapa: k, commit: g(k, "rev-parse", "HEAD"), potrjeno: true }, { zazeni }), /./);
+  });
+
+  it("#5 kernel_ukaz: simbolna povezava ven in moznost s potjo nista zaupni; #8 samo zaprt seznam preizkusnih ukazov", async () => {
+    const { symlink } = await import("node:fs/promises");
+    const { jePreizkusniUkaz } = await import("./razvojni-tok.ts");
+    const e = await okolje();
+    const k = await kopija(e);
+    await symlink("/etc", path.join(k, "povezava"));
+    const { orodjaKernela } = await import("./lina-kernel.server.ts");
+    const ku = orodjaKernela(e.root).find((x) => x.definicija.ime === "kernel_ukaz")!;
+    assert.equal(await ku.zaupenIzid!({ ukaz: ["cat", "povezava/hostname"], mapa: k }, { nalogaId: NALOGA }), false);
+    assert.equal(await ku.zaupenIzid!({ ukaz: ["grep", "-f/etc/x", "a.ts"], mapa: k }, { nalogaId: NALOGA }), false);
+    assert.equal(await ku.zaupenIzid!({ ukaz: ["cat", "a.ts"], mapa: k }, { nalogaId: NALOGA }), true);
+    assert.equal(jePreizkusniUkaz("npm run build:test"), false);
+    assert.equal(jePreizkusniUkaz("echo test"), false);
+    assert.equal(jePreizkusniUkaz("npm test"), true);
+    assert.equal(jePreizkusniUkaz("npm run test:unit"), true);
+  });
+});

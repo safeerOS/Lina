@@ -356,7 +356,11 @@ export function potrditevVPogovoru(besedilo: string): "da" | "ne" | null {
   return null;
 }
 
-export type NapovedVprasanja = { id: string; zgostitev: string };
+export type NapovedVprasanja = { id: string; zgostitev: string; cas?: number };
+/** Ponovni slepi pregled 44 #10: napoved velja najvec 5 minut. */
+const ROK_NAPOVEDI_MS = 5 * 60_000;
+/** Ponovni slepi pregled 44 #1: v pogovoru se potrdi samo vnos, ki je v celoti v prikazanem predogledu. */
+const NAJVEC_PREDOGLEDA = 800;
 /** Zadnja napoved vprasanja v pogovoru na racunalnik (podatki); vsako naslednje sporocilo lastnika jo porabi ali izbrise. */
 const napovediVprasanj = new Map<string, NapovedVprasanja>();
 
@@ -385,16 +389,18 @@ export async function obdelajPotrditevOrkestratorja(
     return { besedilo: `Čaka ${cakajo.length + predlogi} potrditev (${kaj}${predlogi ? `, predlogi nalog: ${predlogi}` : ""}), zato »${novo.trim()}« ni enoznačen. Potrdite jih posamično v zavihku Računalnik ali na telefonu.`, napoved: null };
   }
   const v = cakajo[0]!;
-  if (!napovedano || napovedano.id !== v.id || napovedano.zgostitev !== v.zgostitev) {
-    const predogled = v.predogled.slice(0, 800);
+  const predolg = v.odrezano || v.predogled.length > NAJVEC_PREDOGLEDA;
+  // »ne« zavrne takoj (varna smer); »da« sele po napovedi istega vprasanja v zadnjih 5 minutah
+  const veljavna = !!napovedano && napovedano.id === v.id && napovedano.zgostitev === v.zgostitev && zdaj.getTime() - (napovedano.cas ?? 0) <= ROK_NAPOVEDI_MS;
+  if (odlocitev === "da" && !veljavna) {
     return {
-      besedilo: `Čaka potrditev dejanja »${v.orodje}«${v.nevarno ? ` (${v.razlogi.join(", ")})` : ""}:\n${predogled}${v.odrezano ? "\n[predogled ni cel - potrdite v zavihku Računalnik]" : ""}\nČe ga želite izvesti, odgovorite »da« (velja samo za to dejanje), sicer »ne«.`,
-      napoved: { id: v.id, zgostitev: v.zgostitev },
+      besedilo: `Čaka potrditev dejanja »${v.orodje}«${v.nevarno ? ` (${v.razlogi.join(", ")})` : ""}:\n${v.predogled.slice(0, NAJVEC_PREDOGLEDA)}${predolg ? "\n[predogled ni cel - potrdite v zavihku Računalnik]" : "\nČe ga želite izvesti, odgovorite »da« (velja samo za to dejanje), sicer »ne«."}`,
+      napoved: { id: v.id, zgostitev: v.zgostitev, cas: zdaj.getTime() },
     };
   }
-  if (odlocitev === "da" && v.odrezano) return { besedilo: `Dejanja »${v.orodje}« ne morem potrditi v pogovoru, ker predogled ni cel. Preglejte ga v zavihku Računalnik.`, napoved: null };
+  if (odlocitev === "da" && predolg) return { besedilo: `Dejanja »${v.orodje}« ne morem potrditi v pogovoru, ker predogled ni cel. Preglejte ga v zavihku Računalnik.`, napoved: null };
   try {
-    await odgovorVprasanja(token, { id: v.id, odlocitev: odlocitev === "da" ? "dovoli" : "zavrni", zgostitev: napovedano.zgostitev }, root);
+    await odgovorVprasanja(token, { id: v.id, odlocitev: odlocitev === "da" ? "dovoli" : "zavrni", zgostitev: odlocitev === "da" ? napovedano!.zgostitev : v.zgostitev }, root);
   } catch (e) {
     if (e instanceof Error && /geslo/.test(e.message)) return { besedilo: "Za potrditev dejanja je potrebno geslo lastnika (Nastavitve > Geslo) in naloga, začeta z geslom.", napoved: null };
     return { besedilo: `Odgovora na »${v.orodje}« nisem mogla zapisati (vprašanje je morda že zaprto). Preverite zavihek Računalnik.`, napoved: null };
