@@ -17,7 +17,12 @@ function zaporedno<T>(root: string, delo: () => Promise<T>): Promise<T> {
 }
 
 async function beri(root: string): Promise<SpominVmesnika> {
-  return razberiSpomin(await readJsonFile<unknown>(root, DATOTEKA_SPOMINA).catch(() => null));
+  try {
+    return razberiSpomin(await readJsonFile<unknown>(root, DATOTEKA_SPOMINA));
+  } catch {
+    // Pokvarjen ali neberljiv zapis: izklopljeno do izrecnega vklopa (izklop uporabnika se ne vklopi tiho).
+    return prazenSpomin(false);
+  }
 }
 
 async function odstraniOkno(root: string): Promise<void> {
@@ -36,8 +41,9 @@ export async function shraniSpominVmesnika(popravek: unknown, token: string | nu
   return zaporedno(root, async () => {
     const star = await beri(root);
     const nov = uporabiPopravek(star, popravek);
-    if (!nov.zapomni) await odstraniOkno(root);
+    // Najprej stikalo na disk, sele nato brisanje okna: lupina pred zapisom okna bere stikalo (pregled N2).
     if (JSON.stringify(nov) !== JSON.stringify(star)) await writeJson(root, DATOTEKA_SPOMINA, nov);
+    if (!nov.zapomni) await odstraniOkno(root);
     return nov;
   });
 }
@@ -48,8 +54,8 @@ export async function pozabiSpominVmesnika(token: string | null, dir?: string): 
   await requireOwner(token, root);
   return zaporedno(root, async () => {
     const nov = prazenSpomin((await beri(root)).zapomni);
-    await odstraniOkno(root);
     await writeJson(root, DATOTEKA_SPOMINA, nov);
+    await odstraniOkno(root);
     return nov;
   });
 }

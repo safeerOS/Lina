@@ -142,6 +142,8 @@ function shraniOkno() {
   try {
     fs.writeFileSync(zacasna, zapisOkna(okno.getNormalBounds(), okno.isMaximized()), { mode: 0o600 });
     fs.renameSync(zacasna, cilj);
+    // Stikalo je bilo med zapisom izklopljeno (streznik je okno ze odstranil): zapis ne sme ostati.
+    if (!smemZapomnitiOkno(beriPodatek("spomin-vmesnika.json"))) fs.unlinkSync(cilj);
   } catch {
     /* okno se naslednjic odpre privzeto */
   }

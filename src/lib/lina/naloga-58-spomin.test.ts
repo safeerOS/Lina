@@ -12,6 +12,7 @@ import {
   DATOTEKA_OKNA,
   DATOTEKA_SPOMINA,
   NAJDALJSI_OSNUTEK,
+  OHRANI_OB_POZABI,
   PREDPONA_LOKALNIH,
   pocistiLokalnoShrambo,
   prazenSpomin,
@@ -56,8 +57,8 @@ class LaznaShramba {
 }
 
 describe("NALOGA-58 tocka 3: branje zapisa nikoli ne zrusi vmesnika", () => {
-  it("pokvarjen, tuj ali star zapis da privzete vrednosti (stikalo vklopljeno)", () => {
-    for (const z of [null, "x", 42, [], { v: 0, stran: "koledar" }, { v: 99, osnutek: "a" }, { v: 1, stran: 5, osnutek: {}, drsniki: "x" }]) {
+  it("manjkajoc, star ali tuj zapis da privzete vrednosti (stikalo vklopljeno)", () => {
+    for (const z of [null, undefined, { v: 0, stran: "koledar" }, { v: 99, osnutek: "a" }, { v: 1, stran: 5, osnutek: {}, drsniki: "x" }]) {
       const s = razberiSpomin(z);
       assert.equal(s.zapomni, true);
       assert.equal(s.stran, null);
@@ -65,14 +66,17 @@ describe("NALOGA-58 tocka 3: branje zapisa nikoli ne zrusi vmesnika", () => {
       assert.deepEqual(s.drsniki, {});
     }
   });
-  it("izklop stikala prezivi tudi zapis neznane razlicice", () => {
+  it("izklop stikala prezivi tudi zapis neznane razlicice; vrednost, ki ni objekt, izklopi", () => {
     assert.equal(razberiSpomin({ v: 99, zapomni: false }).zapomni, false);
+    for (const z of ["x", 42, [], true]) assert.deepEqual(razberiSpomin(z), prazenSpomin(false), String(z));
   });
-  it("pokvarjen JSON na disku: branje vrne privzeto, naslednji zapis ga popravi", async () => {
+  it("pokvarjen JSON na disku: brez zrusitve, stikalo izklopljeno (ne vklopi se tiho), izrecen vklop zapis popravi", async () => {
     const { dir, token } = await nova();
     await writeFile(path.join(dir, DATOTEKA_SPOMINA), "{ to ni json", { mode: 0o600 });
-    assert.deepEqual(await preberiSpominVmesnika(token, dir), prazenSpomin());
-    await shraniSpominVmesnika({ stran: "koledar" }, token, dir);
+    assert.deepEqual(await preberiSpominVmesnika(token, dir), prazenSpomin(false));
+    await shraniSpominVmesnika({ stran: "koledar", osnutek: "zasebno" }, token, dir);
+    assert.equal(await readFile(path.join(dir, DATOTEKA_SPOMINA), "utf8"), "{ to ni json", "osnutek se ob izklopu ne zapise");
+    await shraniSpominVmesnika({ zapomni: true, stran: "koledar" }, token, dir);
     assert.equal(JSON.parse(await readFile(path.join(dir, DATOTEKA_SPOMINA), "utf8")).stran, "koledar");
     assert.equal((await stat(path.join(dir, DATOTEKA_SPOMINA))).mode & 0o777, 0o600);
   });
@@ -117,6 +121,12 @@ describe("NALOGA-58 tocka 2: samo lastnik, bel seznam polj, meje", () => {
     assert.deepEqual(s.filtri, {});
     assert.equal(({} as Record<string, unknown>).x, undefined);
     assert.equal(uporabiPopravek(prazenSpomin(), { osnutek: "a".repeat(NAJDALJSI_OSNUTEK + 50) }).osnutek.length, NAJDALJSI_OSNUTEK);
+  });
+  it("pregled velikega popravka je omejen tudi pri neveljavnih kljucih", () => {
+    const drsniki: Record<string, number> = {};
+    for (let i = 0; i < 300; i++) drsniki[`X${i}`] = 1;
+    drsniki.veljaven = 5;
+    assert.deepEqual(uporabiPopravek(prazenSpomin(), { drsniki }).drsniki, {});
   });
   it("meja vnosov obdrzi najnovejse, ne najstarejse", () => {
     let s = prazenSpomin();
@@ -173,9 +183,14 @@ describe("NALOGA-58 tocka 4: stikalo in »Pozabi«", () => {
   });
   it("»Pozabi« v brskalniku odstrani vse lokalne zapise Line, tujih ne", () => {
     const sh = new LaznaShramba();
-    for (const k of ["lina-tema", "lina2-menu-zmanjsan", "lina.podokno.nast", "lina-glas-odgovor", "tuja-stran"]) sh.setItem(k, "1");
+    for (const k of ["lina-tema", "lina2-menu-zmanjsan", "lina.podokno.nast", "lina-glas-odgovor", "tuja-stran", "lina-klici-preverjeni", "lina-klici-ogled"]) sh.setItem(k, "1");
     assert.equal(pocistiLokalnoShrambo(sh), 4);
-    assert.deepEqual([...sh.m.keys()], ["tuja-stran"]);
+    assert.deepEqual([...sh.m.keys()], ["tuja-stran", "lina-klici-preverjeni", "lina-klici-ogled"], "preverjeni klici so podatek, ne nastavitev");
+  });
+  it("ohranjeni kljuci so res kljuci preverjenih klicev (preverjeni-klici.ts)", () => {
+    const vir = readFileSync(path.join(TU, "preverjeni-klici.ts"), "utf8");
+    const kljuci = [...vir.matchAll(/export const KLJUC_\w+ = "([^"]+)"/g)].map((m) => m[1]).sort();
+    assert.deepEqual([...OHRANI_OB_POZABI].sort(), kljuci);
   });
   it("vsak kljuc localStorage v src ima predpono »lina« (sicer bi ga »Pozabi« izpustil)", () => {
     const datoteke: string[] = [];
@@ -214,9 +229,10 @@ describe("NALOGA-58: velikost in polozaj okna lupine (Electron, pomocniki.js)", 
     assert.equal(malo?.width, 640);
     assert.equal(malo?.height, 480);
   });
-  it("stikalo: manjkajoc ali pokvarjen spomin = vklopljeno (privzeto lastnika)", () => {
+  it("stikalo: manjkajoc spomin = vklopljeno (privzeto lastnika), pokvarjen = izklopljeno", () => {
     assert.equal(lupina.smemZapomnitiOkno(""), true);
-    assert.equal(lupina.smemZapomnitiOkno("{"), true);
+    assert.equal(lupina.smemZapomnitiOkno("{"), false, "pokvarjen = izklopljeno, kot na strezniku");
+    assert.equal(lupina.smemZapomnitiOkno("[]"), false);
     assert.equal(lupina.smemZapomnitiOkno('{"v":1,"zapomni":true}'), true);
     assert.equal(lupina.smemZapomnitiOkno('{"v":1,"zapomni":false}'), false);
   });
@@ -224,5 +240,7 @@ describe("NALOGA-58: velikost in polozaj okna lupine (Electron, pomocniki.js)", 
     const vir = readFileSync(path.resolve(SRC, "..", "lupina", "main.js"), "utf8");
     assert.match(vir, /oknoZaObnovo\(beriPodatek\("okno-lupine\.json"\)/);
     assert.match(vir, /okno\.on\("close", \(e\) => \{ clearTimeout\(zamik\); shraniOkno\(\);/);
+    // Dirka z izklopom: po zapisu se stikalo prebere znova in zapis odstrani (pregled N2).
+    assert.match(vir, /fs\.renameSync\(zacasna, cilj\);\n\s*\/\/[^\n]*\n\s*if \(!smemZapomnitiOkno\(beriPodatek\("spomin-vmesnika\.json"\)\)\) fs\.unlinkSync\(cilj\);/);
   });
 });

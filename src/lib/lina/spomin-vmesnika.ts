@@ -40,8 +40,10 @@ function slovar<T>(v: unknown, vrednost: (x: unknown) => T | null): Record<strin
   const izid: Record<string, T> = {};
   if (!v || typeof v !== "object" || Array.isArray(v)) return izid;
   let n = 0;
+  let pregledanih = 0;
   for (const [k, x] of Object.entries(v)) {
-    if (n >= NAJVEC_VNOSOV) break;
+    // Meja pregleda tudi za neveljavne kljuce (velik popravek iz odjemalca, pregled N6).
+    if (n >= NAJVEC_VNOSOV || ++pregledanih > 200) break;
     const ok = IME.test(k) ? vrednost(x) : null;
     if (ok === null) continue;
     izid[k] = ok;
@@ -68,10 +70,12 @@ const drsnik = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x
 
 /**
  * Zapis z diska ali iz omrezja -> veljaven spomin. Pokvarjen, star (druga razlicica) ali tuj zapis da privzete vrednosti;
- * pri neznani razlicici ostane samo stikalo (izklop uporabnika se ne sme izgubiti).
+ * pri neznani razlicici ostane samo stikalo (izklop uporabnika se ne sme izgubiti); vrednost, ki ni objekt, izklopi.
  */
 export function razberiSpomin(zapis: unknown): SpominVmesnika {
-  if (!zapis || typeof zapis !== "object" || Array.isArray(zapis)) return prazenSpomin();
+  // Ni zapisa = privzeto vklopljeno (lastnik); pokvarjen zapis = izklopljeno, da se izklop uporabnika ne vklopi tiho (pregled N3).
+  if (zapis === null || zapis === undefined) return prazenSpomin();
+  if (typeof zapis !== "object" || Array.isArray(zapis)) return prazenSpomin(false);
   const z = zapis as Record<string, unknown>;
   const zapomni = z.zapomni !== false;
   if (z.v !== RAZLICICA_SPOMINA || !zapomni) return prazenSpomin(zapomni);
@@ -113,16 +117,18 @@ export function uporabiPopravek(trenutni: SpominVmesnika, popravek: unknown): Sp
 
 /**
  * Vsi lokalni zapisi vmesnika Line v brskalniku imajo predpono »lina« (lina-, lina2-, lina.); preizkus
- * spomin-vmesnika.test.ts zaklene, da nov kljuc localStorage ne uide »Pozabi«.
+ * naloga-58-spomin.test.ts zaklene, da nov kljuc localStorage ne uide »Pozabi«.
  */
 export const PREDPONA_LOKALNIH = "lina";
+/** Delovni podatki, ne nastavitve vmesnika: kateri klici so preverjeni (preverjeni-klici.ts). »Pozabi« jih ne izbrise (pregled N1). */
+export const OHRANI_OB_POZABI: ReadonlySet<string> = new Set(["lina-klici-preverjeni", "lina-klici-ogled"]);
 
 /** »Pozabi«: odstrani vse lokalne zapise vmesnika (seja je piskotek HttpOnly, ostane). Vrne stevilo odstranjenih. */
 export function pocistiLokalnoShrambo(shramba: Pick<Storage, "length" | "key" | "removeItem">): number {
   const kljuci: string[] = [];
   for (let i = 0; i < shramba.length; i++) {
     const k = shramba.key(i);
-    if (k !== null && k.startsWith(PREDPONA_LOKALNIH)) kljuci.push(k);
+    if (k !== null && k.startsWith(PREDPONA_LOKALNIH) && !OHRANI_OB_POZABI.has(k)) kljuci.push(k);
   }
   for (const k of kljuci) shramba.removeItem(k);
   return kljuci.length;

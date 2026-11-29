@@ -125,12 +125,17 @@ function koncajDovoljen(argv, dodatno, zeton) {
 const NAJMANJSE_OKNO = { width: 640, height: 480 };
 const ZAPIS_OKNA = 1;
 
-/** Stikalo »Zapomni si moje nastavitve vmesnika« iz spomin-vmesnika.json (pise streznik); manjka ali je pokvarjeno = vklopljeno. */
+/**
+ * Stikalo »Zapomni si moje nastavitve vmesnika« iz spomin-vmesnika.json (pise streznik). Manjka (prazno besedilo) = vklopljeno
+ * (privzeto lastnika); pokvarjeno = izklopljeno, kot na strezniku (spomin-vmesnika.ts razberiSpomin).
+ */
 function smemZapomnitiOkno(besediloSpomina) {
+  if (besediloSpomina === "") return true;
   try {
-    return JSON.parse(besediloSpomina).zapomni !== false;
+    const z = JSON.parse(besediloSpomina);
+    return !!z && typeof z === "object" && !Array.isArray(z) && z.zapomni !== false;
   } catch {
-    return true;
+    return false;
   }
 }
 
