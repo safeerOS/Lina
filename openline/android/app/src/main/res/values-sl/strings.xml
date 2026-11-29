@@ -131,7 +131,8 @@
     <string name="shell_channel">Zvok klica</string>
     <string name="shell_lost">Zvok klica je ugasnil. Brezžično odpravljanje napak ali Wi-Fi je odpadel.</string>
     <string name="adbkey_lost">Android je odstranil seznanitev Line, zato Lina v klicu ne sliši in ne govori. Tapnite za ponovno seznanitev.</string>
-    <string name="adbkey_soon">Android bo v enem dnevu odstranil seznanitev Line. Tapnite in jo obnovite, da bo Lina v klicu še slišala in govorila.</string>
+    <string name="adbkey_expired">Androidov rok za seznanitev Line je potekel. Če Lina v klicu ne sliši ali ne govori, tapnite za ponovno seznanitev.</string>
+    <string name="adbkey_soon">Androidov rok za seznanitev Line poteče v enem dnevu. Tapnite in jo obnovite, da bo Lina v klicu še slišala in govorila.</string>
     <string name="adbkey_unknown">Android seznanitev Line čez čas sam odstrani. Tapnite in jo enkrat obnovite, da vas Lina lahko pravočasno opomni.</string>
     <string name="adbkey_wireless_off">Brezžično odpravljanje napak je izklopljeno, zato Lina zvoka klica ne more znova zagnati. Tapnite za vklop.</string>
     <string name="adbkey_pair_note_general">Če Android to seznanitev odstrani, vas Lina takoj obvesti.</string>

@@ -132,7 +132,8 @@
     <string name="shell_channel">Audio de las llamadas</string>
     <string name="shell_lost">El audio de las llamadas se ha detenido. Se ha perdido la depuración inalámbrica o el Wi-Fi.</string>
     <string name="adbkey_lost">Android ha quitado la vinculación de Lina, así que Lina no puede oír ni hablar en las llamadas. Toque para vincular de nuevo.</string>
-    <string name="adbkey_soon">Android quitará la vinculación de Lina en menos de un día. Toque para vincular de nuevo y que Lina siga oyendo y hablando en las llamadas.</string>
+    <string name="adbkey_expired">Ha vencido el plazo de Android para la vinculación de Lina. Si Lina no oye o no habla en las llamadas, toque para vincular de nuevo.</string>
+    <string name="adbkey_soon">El plazo de Android para la vinculación de Lina vence en menos de un día. Toque para vincular de nuevo y que Lina siga oyendo y hablando en las llamadas.</string>
     <string name="adbkey_unknown">Android quita por sí solo la vinculación de Lina al cabo de un tiempo. Toque y vincule de nuevo una vez para que Lina pueda avisarle a tiempo.</string>
     <string name="adbkey_wireless_off">La depuración inalámbrica está desactivada, así que Lina no puede reiniciar el audio de las llamadas. Toque para activarla.</string>
     <string name="adbkey_pair_note_general">Si Android quita esta vinculación, Lina le avisa enseguida.</string>

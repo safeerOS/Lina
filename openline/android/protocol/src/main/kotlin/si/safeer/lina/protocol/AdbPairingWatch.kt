@@ -27,6 +27,8 @@ object AdbPairingWatch {
         val allowedMs: Long,
         val wirelessOn: Boolean,
         val nowMs: Long,
+        /** Android brezzicno sam izklopi ob izgubi ali menjavi Wi-Fi (AdbDebuggingManager A16 650-693): brez Wi-Fi ni opozorila. */
+        val onWifi: Boolean = true,
     )
 
     /** Kot AdbKeyStore.getAllowedConnectionTime: brez vrednosti ali neberljivo = privzeto. */
@@ -35,14 +37,17 @@ object AdbPairingWatch {
     fun verdict(f: Facts): Verdict {
         if (!f.watchOn || !f.paired) return Verdict.QUIET
         // Kot AdbKeyStore.filterOutOldKeys: 0 = brez izteka; vsaka druga vrednost (tudi negativna) velja.
-        if (f.allowedMs != 0L) {
-            if (f.pairedAtMs <= 0L) return Verdict.UNKNOWN_AGE
+        val known = f.allowedMs != 0L && f.pairedAtMs > 0L
+        if (known) {
             val end = f.pairedAtMs + f.allowedMs
             // isKeyAuthorized: dovoljeno le, ce now < zadnja + dovoljeno.
             if (f.nowMs >= end) return Verdict.EXPIRED
             if (f.nowMs >= end - WARN_BEFORE_MS) return Verdict.EXPIRES_SOON
         }
-        return if (f.wirelessOn) Verdict.QUIET else Verdict.WIRELESS_OFF
+        // Izklop pred neznano starostjo: enkratni opomnik ne sme za vedno skriti izklopa.
+        if (!f.wirelessOn) return if (f.onWifi) Verdict.WIRELESS_OFF else Verdict.QUIET
+        if (f.allowedMs != 0L && !known) return Verdict.UNKNOWN_AGE
+        return Verdict.QUIET
     }
 
     /** Isto stanje iste seznanitve obvesti enkrat; QUIET pozabi, da naslednji izklop spet obvesti. */
@@ -53,8 +58,8 @@ object AdbPairingWatch {
         return key != lastKey
     }
 
-    /** Po EXPIRED Lina ne sme vec trditi, da je seznanjena: Android kljuca ne sprejme vec. */
-    fun forgetsPairing(v: Verdict): Boolean = v == Verdict.EXPIRED
+    // EXPIRED je samo izracun ure in seznanitve NE pozabi: AOSP za Android 17 in adbd ni preverjen, napacna predpostavka bi vsakih
+    // 7 dni pokvarila delujoco seznanitev. Pozabi jo samo dejanska zavrnitev (AdbPairingRequiredException v ShellLauncher).
 
     /**
      * Zagon lupine je vrnil AdbPairingRequiredException. Uporabnik izve takoj, ce je bila Lina prej seznanjena

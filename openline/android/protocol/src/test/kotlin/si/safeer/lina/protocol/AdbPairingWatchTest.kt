@@ -19,7 +19,8 @@ class AdbPairingWatchTest {
         at: Long = t0,
         allowed: Long = week,
         wireless: Boolean = true,
-    ) = AdbPairingWatch.Facts(on, paired, at, allowed, wireless, now)
+        wifi: Boolean = true,
+    ) = AdbPairingWatch.Facts(on, paired, at, allowed, wireless, now, wifi)
 
     @Test
     fun `nastavitev brez vrednosti je 7 dni kot v AOSP`() {
@@ -43,8 +44,19 @@ class AdbPairingWatchTest {
         assertEquals(Verdict.EXPIRES_SOON, AdbPairingWatch.verdict(f(t0 + week - 1)))
         // isKeyAuthorized: now < zadnja + dovoljeno; ob meji kljuc ne velja vec
         assertEquals(Verdict.EXPIRED, AdbPairingWatch.verdict(f(t0 + week)))
-        assertTrue(AdbPairingWatch.forgetsPairing(Verdict.EXPIRED))
-        assertFalse(AdbPairingWatch.forgetsPairing(Verdict.EXPIRES_SOON))
+    }
+
+    @Test
+    fun `brez Wi-Fi ni opozorila o izklopu - Android ga izklopi sam`() {
+        assertEquals(Verdict.QUIET, AdbPairingWatch.verdict(f(t0 + day, wireless = false, wifi = false)))
+        // iztek velja tudi brez Wi-Fi: rok tece neodvisno od omrezja
+        assertEquals(Verdict.EXPIRES_SOON, AdbPairingWatch.verdict(f(t0 + 6 * day, wireless = false, wifi = false)))
+    }
+
+    @Test
+    fun `neznana starost ne skrije izklopa za vedno`() {
+        assertEquals(Verdict.WIRELESS_OFF, AdbPairingWatch.verdict(f(t0, at = 0, wireless = false)))
+        assertEquals(Verdict.QUIET, AdbPairingWatch.verdict(f(t0, at = 0, wireless = false, wifi = false)))
     }
 
     @Test

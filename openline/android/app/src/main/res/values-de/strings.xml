@@ -132,7 +132,8 @@
     <string name="shell_channel">Anruf-Audio</string>
     <string name="shell_lost">Das Anruf-Audio wurde gestoppt. Das kabellose Debugging oder das WLAN ist ausgefallen.</string>
     <string name="adbkey_lost">Android hat Linas Kopplung entfernt, daher kann Lina im Anruf weder hören noch sprechen. Tippen Sie, um neu zu koppeln.</string>
-    <string name="adbkey_soon">Android entfernt Linas Kopplung innerhalb eines Tages. Tippen Sie, um neu zu koppeln, damit Lina im Anruf weiter hört und spricht.</string>
+    <string name="adbkey_expired">Die Frist von Android für Linas Kopplung ist abgelaufen. Wenn Lina im Anruf nicht hört oder spricht, tippen Sie, um neu zu koppeln.</string>
+    <string name="adbkey_soon">Die Frist von Android für Linas Kopplung endet innerhalb eines Tages. Tippen Sie, um neu zu koppeln, damit Lina im Anruf weiter hört und spricht.</string>
     <string name="adbkey_unknown">Android entfernt Linas Kopplung nach einiger Zeit von selbst. Tippen Sie und koppeln Sie einmal neu, damit Lina Sie rechtzeitig erinnern kann.</string>
     <string name="adbkey_wireless_off">Kabelloses Debugging ist aus, daher kann Lina das Anruf-Audio nicht neu starten. Tippen Sie zum Einschalten.</string>
     <string name="adbkey_pair_note_general">Wenn Android diese Kopplung entfernt, meldet Lina es sofort.</string>

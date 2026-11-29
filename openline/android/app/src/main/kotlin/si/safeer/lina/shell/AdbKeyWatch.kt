@@ -88,7 +88,7 @@ object AdbKeyWatch {
     fun obZahteviSeznanitve(c: Context, bilaSeznanjena: Boolean) {
         if (!AdbPairingWatch.notifyOnPairingRequired(bilaSeznanjena)) return
         shramba(c).edit().putBoolean(K_IZGUBLJENO, true).apply()
-        if (obvesti(c, Verdict.EXPIRED)) shramba(c).edit().putString(K_ZADNJE, AdbPairingWatch.noticeKey(Verdict.EXPIRED, seznanjeno(c))).apply()
+        if (obvesti(c, Verdict.EXPIRED, dejanskaIzguba = true)) shramba(c).edit().putString(K_ZADNJE, AdbPairingWatch.noticeKey(Verdict.EXPIRED, seznanjeno(c))).apply()
     }
 
     private fun seznanjeno(c: Context): Long = shramba(c).getLong(K_SEZNANJENO, 0L)
@@ -126,12 +126,9 @@ object AdbKeyWatch {
             allowedMs = dovoljenoMs(c),
             wirelessOn = runCatching { Settings.Global.getInt(cr, NASTAVITEV_BREZZICNO, 0) == 1 }.getOrDefault(false),
             nowMs = System.currentTimeMillis(),
+            onWifi = si.safeer.lina.transport.DeviceHealth.isOnWifi(c),
         )
         val v = AdbPairingWatch.verdict(dejstva)
-        if (AdbPairingWatch.forgetsPairing(v)) {
-            ShellLauncher.forgetPairedFlag(c)
-            shramba(c).edit().putBoolean(K_IZGUBLJENO, true).apply()
-        }
         val zadnje = shramba(c).getString(K_ZADNJE, null)
         if (v == Verdict.QUIET) {
             // izgubljena seznanitev ostane v obvestilu do nove seznanitve
@@ -146,12 +143,13 @@ object AdbKeyWatch {
         c.getSystemService(NotificationManager::class.java)?.cancel(ID_OBVESTILA)
     }
 
-    private fun obvesti(c: Context, v: Verdict): Boolean {
+    /** dejanskaIzguba: adbd je kljuc zavrnil; sicer je EXPIRED samo izracun ure in besedilo izgube ne trdi. */
+    private fun obvesti(c: Context, v: Verdict, dejanskaIzguba: Boolean = false): Boolean {
         if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         val nm = c.getSystemService(NotificationManager::class.java) ?: return false
         nm.createNotificationChannel(NotificationChannel(KANAL, c.getString(R.string.shell_channel), NotificationManager.IMPORTANCE_DEFAULT))
         val (besedilo, dejanje) = when (v) {
-            Verdict.EXPIRED -> c.getString(R.string.adbkey_lost) to SEZNANI
+            Verdict.EXPIRED -> c.getString(if (dejanskaIzguba) R.string.adbkey_lost else R.string.adbkey_expired) to SEZNANI
             Verdict.EXPIRES_SOON -> c.getString(R.string.adbkey_soon) to SEZNANI
             Verdict.UNKNOWN_AGE -> c.getString(R.string.adbkey_unknown) to SEZNANI
             Verdict.WIRELESS_OFF -> c.getString(R.string.adbkey_wireless_off) to BREZZICNO

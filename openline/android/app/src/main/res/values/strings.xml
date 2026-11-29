@@ -132,7 +132,8 @@
     <string name="shell_channel">Call audio</string>
     <string name="shell_lost">Call audio stopped. Wireless debugging or Wi-Fi dropped.</string>
     <string name="adbkey_lost">Android removed Lina\'s pairing, so Lina can\'t hear or speak in calls. Tap to pair again.</string>
-    <string name="adbkey_soon">Android will remove Lina\'s pairing within a day. Tap to pair again so Lina keeps hearing and speaking in calls.</string>
+    <string name="adbkey_expired">Android\'s time limit for Lina\'s pairing has passed. If Lina doesn\'t hear or speak in calls, tap to pair again.</string>
+    <string name="adbkey_soon">Android\'s time limit for Lina\'s pairing ends within a day. Tap to pair again so Lina keeps hearing and speaking in calls.</string>
     <string name="adbkey_unknown">Android removes Lina\'s pairing on its own after a while. Tap to pair again once, so Lina can remind you in time.</string>
     <string name="adbkey_wireless_off">Wireless debugging is off, so Lina can\'t restart call audio. Tap to turn it on.</string>
     <string name="adbkey_pair_note_general">If Android removes this pairing, Lina tells you at once.</string>

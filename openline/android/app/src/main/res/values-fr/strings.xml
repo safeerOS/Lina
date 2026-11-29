@@ -132,7 +132,8 @@
     <string name="shell_channel">Audio des appels</string>
     <string name="shell_lost">L’audio des appels s’est arrêté. Le débogage sans fil ou le Wi-Fi s’est interrompu.</string>
     <string name="adbkey_lost">Android a supprimé l’association de Lina : Lina ne peut plus entendre ni parler pendant les appels. Appuyez pour associer à nouveau.</string>
-    <string name="adbkey_soon">Android supprimera l’association de Lina d’ici un jour. Appuyez pour associer à nouveau afin que Lina continue d’entendre et de parler pendant les appels.</string>
+    <string name="adbkey_expired">Le délai d’Android pour l’association de Lina est écoulé. Si Lina n’entend pas ou ne parle pas pendant les appels, appuyez pour associer à nouveau.</string>
+    <string name="adbkey_soon">Le délai d’Android pour l’association de Lina expire d’ici un jour. Appuyez pour associer à nouveau afin que Lina continue d’entendre et de parler pendant les appels.</string>
     <string name="adbkey_unknown">Android supprime de lui-même l’association de Lina au bout d’un certain temps. Appuyez et associez à nouveau une fois pour que Lina puisse vous prévenir à temps.</string>
     <string name="adbkey_wireless_off">Le débogage sans fil est désactivé : Lina ne peut pas relancer l’audio des appels. Appuyez pour l’activer.</string>
     <string name="adbkey_pair_note_general">Si Android supprime cette association, Lina vous prévient tout de suite.</string>

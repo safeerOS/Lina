@@ -132,7 +132,8 @@
     <string name="shell_channel">Audio delle chiamate</string>
     <string name="shell_lost">L’audio delle chiamate si è interrotto. Il debug wireless o il Wi-Fi si è disconnesso.</string>
     <string name="adbkey_lost">Android ha rimosso l’accoppiamento di Lina, quindi Lina non può sentire né parlare nelle chiamate. Tocca per accoppiare di nuovo.</string>
-    <string name="adbkey_soon">Android rimuoverà l’accoppiamento di Lina entro un giorno. Tocca per accoppiare di nuovo, così Lina continua a sentire e parlare nelle chiamate.</string>
+    <string name="adbkey_expired">Il termine di Android per l’accoppiamento di Lina è scaduto. Se Lina non sente o non parla nelle chiamate, tocca per accoppiare di nuovo.</string>
+    <string name="adbkey_soon">Il termine di Android per l’accoppiamento di Lina scade entro un giorno. Tocca per accoppiare di nuovo, così Lina continua a sentire e parlare nelle chiamate.</string>
     <string name="adbkey_unknown">Android rimuove da solo l’accoppiamento di Lina dopo un po’. Tocca e accoppia di nuovo una volta, così Lina può avvisarti in tempo.</string>
     <string name="adbkey_wireless_off">Il debug wireless è disattivato, quindi Lina non può riavviare l’audio delle chiamate. Tocca per attivarlo.</string>
     <string name="adbkey_pair_note_general">Se Android rimuove questo accoppiamento, Lina ti avvisa subito.</string>

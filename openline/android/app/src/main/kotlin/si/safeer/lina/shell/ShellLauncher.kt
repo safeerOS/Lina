@@ -54,11 +54,6 @@ object ShellLauncher {
         AdbKeyWatch.obSeznanitvi(context)
     }
 
-    /** Naloga 89: seznanitev je po Androidovem roku potekla; nova je potrebna. */
-    fun forgetPairedFlag(context: Context) {
-        prefs(context).edit().putBoolean(KEY_PAIRED, false).apply()
-    }
-
     /** Poskrbi, da lupina tece. Brez samodejnega tcpip in brez vklopa brezzicnega odpravljanja napak. */
     /** Po vrsti: vzporedni zagoni bi ubili streznik drug drugega (`pkill`) in se stepli za vrata. */
     @Synchronized
