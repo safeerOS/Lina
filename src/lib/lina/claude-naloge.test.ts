@@ -376,6 +376,8 @@ describe("claude-naloge: locitev", () => {
       "lib/lina/zagon.server.ts",
       // 29. 11. 2026 (naloga 43): zaslon-naprave uvaza samo vidniZnaki (cistilo nevidnih znakov); orodje asistentke, ni na poti klica
       "lib/lina/zaslon-naprave.server.ts",
+      // 29. 11. 2026 (naloga 45): sifriranje preveri lokalno nastavitev gita s seznamom vodje (VARNE_NASTAVITVE); orodje asistentke, pot klica ga ne uvaza
+      "lib/lina/zaupno.server.ts",
     ]);
   });
 

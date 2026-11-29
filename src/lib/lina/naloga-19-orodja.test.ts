@@ -25,7 +25,9 @@ import * as vrataLH from "./ucenje-lh-vrata.server.ts";
 const F2 = ["seznam_mape", "preberi_datoteko", "isci_splet", "preberi_stran", "poisci_v_znanju", "zapisi_datoteko", "ustvari_opomnik", "ustvari_sliko", "preberi_novice"];
 /** Naloga 38: orodja programiranja (delo Antigravity, lastnik 28. 11. 2026); register je zaklenjen, nova orodja se dodajo tu z varovali. */
 const PROGRAMIRANJE_BRANJE = ["isci_v_kodi", "odpri_zunanjo_kodo", "preglej_razlike", "poisci_projektne_poti"];
-const PROGRAMIRANJE_PISANJE = ["zazeni_preizkuse", "shrani_nov_zip", "uredi_kodo", "zgradi_deb_paket", "zgradi_apk", "namesti_apk_na_telefon", "ustvari_delovno_kopijo", "odstrani_delovno_kopijo"];
+const PROGRAMIRANJE_PISANJE = ["zazeni_preizkuse", "shrani_nov_zip", "uredi_kodo", "zgradi_deb_paket", "zgradi_apk", "namesti_apk_na_telefon", "ustvari_delovno_kopijo", "odstrani_delovno_kopijo",
+  // naloga 45: sifriranje (zaupno.server.ts), vsa s potrditvijo
+  "sifriraj_mapo", "pripravi_zaupno_gradnjo", "preberi_zaupni_izid"];
 /** Naloga 43: zaslon in naprave (zaslon-naprave.test.ts preveri potrditve in varovala po orodju). */
 const ZASLON = ["posnetek_zaslona_racunalnika", "posnetek_zaslona_naprave", "drevo_zaslona_naprave", "izberi_aplikacijo_za_preizkus", "preveri_aplikacijo_na_napravi", "dnevnik_aplikacije", "vnos_v_aplikaciji", "vnos_na_napravi"];
 

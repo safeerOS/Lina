@@ -24,6 +24,7 @@ import { resolveDataDir } from "./store.server.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { orodjaZaslona, pozabiAplikacijoNaloge, type OdvisnostiZaslona } from "./zaslon-naprave.server.ts";
+import { orodjaZaupno, type ZaupnoOdv } from "./zaupno.server.ts";
 
 export type OdvisnostiOrodij = {
   /** DNS in povezava HTTPS (preizkus: lazni splet); privzeto splet.server.ts. */
@@ -40,6 +41,8 @@ export type OdvisnostiOrodij = {
   preizkus?: (mapa: string, ukaz: string) => Promise<{ koda: number; izpis: string }>;
   /** Naloga 43 (preizkus): lazni adb, orodje za posnetek in model za opis posnetka. */
   zaslon?: OdvisnostiZaslona;
+  /** Naloga 45 (preizkus): domaca mapa, zacasna zbirka gpg, lazni gh. */
+  zaupno?: ZaupnoOdv;
 };
 
 /** Naloga 20: slik na nalogo (ustvari_sliko je praviloma brez potrditve, zato je meja glavna zavora porabe kreditov). */
@@ -69,7 +72,7 @@ const jeVZunanjiKodi = async (root: string, p: string) => {
   return znotraj(path.join(k, "zunanja-koda"), p) || znotraj(path.join(root, "zunanja-koda"), p);
 };
 
-const SKRIVNOSTNO_IME = /^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\..+)?|.+\.(?:pem|key|p12|pfx|jks|keystore|gpg|kdbx|tfvars|tfstate(?:\.backup)?)|credentials.*\.json|secrets?\..+|\.env.*|\.netrc|\.pgpass)$/i;
+const SKRIVNOSTNO_IME = /^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\..+)?|.+\.(?:pem|key|p12|pfx|jks|keystore|gpg|asc|kdbx|tfvars|tfstate(?:\.backup)?)|credentials.*\.json|secrets?\..+|\.env.*|\.netrc|\.pgpass)$/i;
 
 /**
  * Pot za orodje: absolutna, brez .. in kontrolnih znakov; v dovoljeni mapi lastnika, brez skritega dela, ne v mapi podatkov Line ali nad
@@ -1112,6 +1115,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     },
     // naloga 43: zaslon racunalnika in naprav, preizkus aplikacije na napravi (zaslon-naprave.server.ts)
     ...orodjaZaslona(dir, odv.zaslon),
+    // naloga 45: sifriranje in zaupna gradnja (zaupno.server.ts); potisk in skrivnost nista orodji modela
+    ...orodjaZaupno(root, dovoljenaPot, odv.zaupno),
   ];
 }
 

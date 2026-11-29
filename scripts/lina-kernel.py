@@ -86,9 +86,9 @@ SKRITE_PREPOVEDANE = [".ssh", ".gnupg", ".password-store", ".local/share/keyring
                       ".config/rclone", ".bash_history", ".zsh_history", ".python_history", ".var/app"]
 # slepi pregled 40 R6: tudi v nizu argumenta (sh -c "cat ~/.ssh/id_rsa", okolje procesa z zetonom) nikoli, tudi s potrditvijo
 # hevristika (ni zagotovilo: pot, sestavljena med izvajanjem, je ne ujame; tak ukaz je vedno »potrditev«)
-NIZI_PREPOVEDANI = re.compile(r"(?:^|[/~\s'\"=])\.(?:ssh|gnupg|password-store)(?:/|$|[\s'\"])|(?:^|[/~\s'\"=])id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?(?:$|[\s'\"])|/proc/[^\s]*environ|lina-kernel\.zeton")
+NIZI_PREPOVEDANI = re.compile(r"(?:^|[/~\s'\"=])\.(?:ssh|gnupg|password-store)(?:/|$|[\s'\"])|(?:^|[/~\s'\"=])id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?(?:$|[\s'\"])|/proc/[^\s]*environ|lina-kernel\.zeton|Lina-kljuci|lina-izhodi-zasebni|lina-ci-kljuc-A")
 SKRIVNOSTNO_IME = re.compile(
-    r"^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\..+)?|.+\.(?:pem|key|p12|pfx|jks|keystore|gpg|kdbx|tfvars|tfstate(?:\.backup)?|zeton|kljuc)"
+    r"^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\..+)?|.+\.(?:pem|key|p12|pfx|jks|keystore|gpg|asc|kdbx|tfvars|tfstate(?:\.backup)?|zeton|kljuc)"
     r"|credentials.*\.json|secrets?\..+|\.env.*|\.netrc|\.pgpass|\.kljuc|\.git-credentials|lina-kernel\.zeton)$",
     re.IGNORECASE,
 )
@@ -104,8 +104,33 @@ def _znotraj(koren: Path, pot: Path) -> bool:
         return False
 
 
+def mape_kljucev_lastnika(dom: Path, podatki: Path | None) -> list[Path]:
+    """Naloga 45: mapa kljucev, ki jih je Lina predala lastniku (privzeta in iz zaupno/stanje.json); poskodovano stanje = cel dom."""
+    mape = [dom / "Dokumenti" / "Lina-kljuci"]
+    stanje = podatki / "zaupno" / "stanje.json" if podatki is not None else None
+    if stanje is not None and stanje.exists():
+        try:
+            mapa = json.loads(stanje.read_text(encoding="utf-8")).get("lastnik", {}).get("mapa")
+            if isinstance(mapa, str) and os.path.isabs(mapa):
+                mape.append(Path(mapa))
+        except (OSError, ValueError, AttributeError):
+            mape.append(dom)
+    return [m.resolve() for m in mape]
+
+
+def nizi_mape_kljucev(dom: Path, podatki: Path | None) -> list[str]:
+    nizi: set[str] = set()
+    for m in mape_kljucev_lastnika(dom, podatki):
+        if m == dom.resolve():
+            continue  # poskodovano stanje: dom je ze prepovedan kot mapa, niz bi zaprl vse ukaze
+        nizi.update({str(m), m.name})
+        if _znotraj(dom.resolve(), m):
+            nizi.add("~/" + str(m.relative_to(dom.resolve())))
+    return sorted(n for n in nizi if len(n) >= 4)
+
+
 def prepovedane_mape(dom: Path, podatki: Path | None) -> list[Path]:
-    mape = [(dom / p).resolve() for p in SKRITE_PREPOVEDANE]
+    mape = [(dom / p).resolve() for p in SKRITE_PREPOVEDANE] + mape_kljucev_lastnika(dom, podatki)
     if podatki is not None:
         mape.append(podatki.resolve())
     return mape
@@ -161,6 +186,10 @@ def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None, 
         return "prepovedano", "delovna mapa je prepovedana"
     if any(NIZI_PREPOVEDANI.search(a) for a in argv):
         return "prepovedano", "argument omenja kljuce ali okolje procesa"
+    # naloga 45: niz z lastnikovo mapo kljucev (absolutno, ~/ ali ime mape), tudi ce ni privzeta
+    nizi_kljucev = nizi_mape_kljucev(dom, podatki)
+    if any(n in a for a in argv for n in nizi_kljucev):
+        return "prepovedano", "argument omenja mapo lastnikovih kljucev"
     izjeme = izjeme_branja(podatki, dovoljene or [])
     sistemska = skrita_v_domu(mapa, dom, izjeme)
     obstojece: list[Path] = []
