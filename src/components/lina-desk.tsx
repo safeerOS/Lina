@@ -41,6 +41,7 @@ import { OMNIROUTE_NE_TECE, OMNIROUTE_PRIVZETI_NASLOV } from "@/lib/lina/omnirou
 import type { StanjeNamestitve } from "@/lib/lina/omniroute-namestitev.server.ts";
 import { jeLokalniPrivzeti, OmniRouteNamestitev } from "@/components/omniroute-namestitev.tsx";
 import { LokalniMozgani } from "@/components/lokalni-mozgani.tsx";
+import { PrimerjavaMozganov, RazvrscanjePoste } from "@/components/primerjava-mozganov.tsx";
 import { stanjeOmnirouteFn, shraniOmnirouteFn, pozabiOmnirouteFn, stanjeNamestitveOmnirouteFn, namestiOmnirouteFn, odstraniOmnirouteFn, preveriOmnirouteFn, readBrainFn, logoutFn, setupOwnerFn, phoneTurn, publishLine, speak, saveBrainFn, checkBrainFn, chooseStorageFn, savePravilaFn, dodajVrzelFn, vajaKlicaFn, preberiSpletFn, preberiPredlogFn, potekSpletaFn, potrdiPredlogFn, zavrziPredlogFn, pogledMapeZapiskovFn, izberiMapoZapiskovFn, odpriMapoZapiskovFn, seznamZapiskovFn, preberiZapisekFn, preberiPosnetekFn, zdruziZapiskeFn, povzetekKlicateljaFn } from "@/lib/lina/functions.ts";
 import type { MapaZapiskov, Zapisek, ZapisekVsebina } from "@/lib/lina/zapiski.ts";
 import { delezKratkih } from "@/lib/lina/povzetek.ts";
@@ -3341,6 +3342,7 @@ export function NastavitveVsebina({
             <ModelAsistentke brain={mind} busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
             <KljuciNaprav busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
             <LokalniMozgani busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
+            <PrimerjavaMozganov busy={busy} onError={onError} onBusy={onBusy} />
           </div>
         ),
         "nast-shranjevanje": <StoragePanel place={place} busy={busy} onPlace={onPlace} onError={onError} onBusy={onBusy} />,
@@ -4133,6 +4135,7 @@ function DodatkiPanel({ pravila, busy, onChange, onSave, onError }: { pravila: P
         ))}
       </ul>
       <p className="mt-2 max-w-prose text-xs text-[var(--color-moss)]">{t("uiDodatkiOpomba")}</p>
+      <RazvrscanjePoste busy={busy} onError={onError} />
       <SonioxNastavitve
         vklop={pravila.sonioxVklop === true}
         busy={busy}

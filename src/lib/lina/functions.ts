@@ -2584,3 +2584,57 @@ export const potrdiNapravoVOmrezjuFn = createServerFn({ method: "POST" })
     await potrdiMojoNapravo(n.naslov, token);
     return { brain, naslov: n.naslov };
   });
+
+// ---- NALOGA-86: slepa primerjava mozganov in razvrscanje poste (zamisli iz Odysseus, koda napisana na novo) ----------------
+
+export const stanjePrimerjaveFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjePrimerjave } = await import("./primerjava-mozganov.server.ts");
+  const { jeRazvrscanjeVklopljeno } = await import("./posta-pogovor.server.ts");
+  const token = await sessionToken();
+  return { ...(await stanjePrimerjave(token)), razvrscanje: await jeRazvrscanjeVklopljeno() };
+});
+
+export const nastaviPrimerjavoFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => ({ vklop: data?.vklop !== false }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviPrimerjavo } = await import("./primerjava-mozganov.server.ts");
+    return nastaviPrimerjavo(data.vklop, await sessionToken());
+  });
+
+export const zacniPrimerjavoFn = createServerFn({ method: "POST" })
+  .validator((data: { vprasanje?: unknown; a?: unknown; b?: unknown }) => ({
+    vprasanje: typeof data?.vprasanje === "string" ? data.vprasanje : "",
+    a: typeof data?.a === "string" ? data.a : "",
+    b: typeof data?.b === "string" ? data.b : "",
+  }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { zacniPrimerjavo } = await import("./primerjava-mozganov.server.ts");
+    return zacniPrimerjavo(data, await sessionToken());
+  });
+
+export const glasujPrimerjavoFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown; glas?: unknown }) => ({
+    id: typeof data?.id === "string" ? data.id : "",
+    glas: data?.glas === "1" || data?.glas === "2" || data?.glas === "enako" ? data.glas : "",
+  }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { glasujPrimerjavo } = await import("./primerjava-mozganov.server.ts");
+    return glasujPrimerjavo(data, await sessionToken());
+  });
+
+export const nastaviRazvrscanjePosteFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => ({ vklop: data?.vklop !== false }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviRazvrscanje } = await import("./posta-pogovor.server.ts");
+    return nastaviRazvrscanje(data.vklop, await sessionToken());
+  });
