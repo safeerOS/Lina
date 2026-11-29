@@ -1004,8 +1004,9 @@ export async function pogovorBrain(
 export async function kandidatiAsistentke(dir?: string): Promise<{ rocni: boolean; kandidati: Array<NonNullable<Awaited<ReturnType<typeof pogovorBrain>>>> }> {
   const root = resolveDataDir(dir);
   const { ponudniki, pogovor, brezplacniModeli } = await preberiPonudnike(root);
-  const mk = await masterKey(root);
   const kandidati: Array<NonNullable<Awaited<ReturnType<typeof pogovorBrain>>>> = [];
+  if (!Object.keys(ponudniki).length) return { rocni: Boolean(pogovor), kandidati };
+  const mk = await masterKey(root);
   for (const provider of RED_PONUDNIKOV) {
     const zapis = ponudniki[provider];
     if (!zapis) continue;

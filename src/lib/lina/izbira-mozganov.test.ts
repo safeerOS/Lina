@@ -16,7 +16,7 @@ import { activeBrain, izberiModelPogovora, nastaviBrezplacneModele, saveBrain, s
 import { dodajKljucMozganov } from "./kljuci-mozganov.server.ts";
 import { callProvider } from "./providers.ts";
 import { izmeri, NALOGE_MERITVE, povzemi } from "./izbira-mozganov-meritev.ts";
-import { DOVOLJENI_MOZGANI_PROGRAMIRANJA } from "./orkestrator.server.ts";
+import { DOVOLJENI_MOZGANI_PROGRAMIRANJA, nastaviMozganeProgramiranja, nastaviOrkestrator, ustvariOrkestrator } from "./orkestrator.server.ts";
 import { nastaviToplePovezave } from "./povezave.server.ts";
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
 
@@ -170,6 +170,13 @@ describe("asistentka: samodejna izbira med lastnikovimi kljuci", () => {
     const c = await asistentPogovor("hvala", token, dir);
     assert.equal(c.ok, true, c.sporocilo);
     assert.deepEqual(zahtevki.map((z) => z.model), ["gemini-3.5-flash-lite"]);
+  });
+
+  it("koledar (izluscenje casa) ostane na stari poti, ne gre samodejno izbranemu", async () => {
+    const { dir, token } = await pripravi();
+    await asistentPogovor("Opomni me jutri ob 9.00, da pokličem dobavitelja.", token, dir);
+    assert.ok(zahtevki.length >= 1);
+    assert.ok(zahtevki.every((z) => z.gostitelj === "api.x.ai"), JSON.stringify(zahtevki));
   });
 
   it("klici ostanejo na ponudniku, ki ga je lastnik izbral za klice (kljuci.json se ne spremeni)", async () => {
@@ -376,5 +383,47 @@ describe("meritev: usmerjanje proti vedno najmocnejsi / najcenejsi (lazni ponudn
     assert.ok(p.najcenejsi.uspesnih < 15);
     assert.ok(p.usmerjanje.vhod < p.najmocnejsi.vhod, `${p.usmerjanje.vhod} < ${p.najmocnejsi.vhod}`);
     assert.equal(p.usmerjanje.nalog, 15);
+  });
+});
+
+describe("orkestrator s privzetim klicem modela (vhodna tocka ustvariOrkestrator)", () => {
+  const KLJUC_OR = "sk-or-izmisljen-kljuc-glavni-01";
+  const KLJUC_OR_2 = "sk-or-izmisljen-kljuc-rezerva-02";
+  const brez = { oceni: null, ucenje: null, imaGeslo: async () => true } as const;
+  const beri = { razred: "branje" as const, definicija: { ime: "beri", opis: "beri", parametri: { type: "object" as const, properties: {} } }, izvedi: async () => ({ ok: true as const, rezultat: "vsebina" }) };
+
+  async function pripraviOR(): Promise<{ dir: string; token: string }> {
+    const p = await pripravi();
+    await saveBrain({ provider: "openrouter", model: "anthropic/claude-opus-5-5", key: KLJUC_OR }, p.token, p.dir);
+    await saveBrain({ provider: "grok", model: "grok-4.7", key: KLJUC_GROK }, p.token, p.dir);
+    await dodajKljucMozganov({ ponudnik: "openrouter", oznaka: "Rezerva", kljuc: KLJUC_OR_2 }, p.dir);
+    await nastaviOrkestrator(true, p.dir);
+    zahtevki = [];
+    return p;
+  }
+
+  it("samo dovoljeni za programiranje; nadomestek v prvem obratu, nato pripet do konca teka", async () => {
+    const { dir } = await pripraviOR();
+    let rezerva = 0;
+    odziv = (z) => {
+      if (z.gostitelj !== "openrouter.ai") return ok(z.gostitelj);
+      if (z.kljuc === KLJUC_OR) return new Response('{"error":{"code":429,"message":"rate"}}', { status: 429 });
+      return rezerva++ === 0
+        ? Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "beri", arguments: "{}" } }] }, finish_reason: "tool_calls" }] })
+        : Response.json({ choices: [{ message: { content: "Koncano z dokazom." }, finish_reason: "stop" }] });
+    };
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.deepEqual(zahtevki.map((z) => `${z.gostitelj}|${z.kljuc === KLJUC_OR ? "glavni" : z.kljuc === KLJUC_OR_2 ? "rezerva" : z.kljuc}`), ["openrouter.ai|glavni", "openrouter.ai|rezerva", "openrouter.ai|rezerva"], `faza ${s.faza}`);
+  });
+
+  it("izbrani mozgani za programiranje imajo prednost (brez samodejne izbire)", async () => {
+    const { dir } = await pripraviOR();
+    await nastaviMozganeProgramiranja("gemini", dir);
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    await o.teci(n.id);
+    assert.ok(!zahtevki.some((z) => z.gostitelj === "openrouter.ai"), JSON.stringify(zahtevki));
   });
 });

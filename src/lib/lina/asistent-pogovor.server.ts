@@ -639,7 +639,8 @@ export async function asistentPogovor(
   // NALOGA-42: samodejna izbira po zahtevnosti (samo lastnikovo besedilo). null = izbrani model za pogovor ali isti kot za klice.
   // slepi pregled 42 (2): s podatkom tretjih v oknu nikoli brezplacni model (ta se lahko uci na poslanem)
   const nacrt = await nacrtMozganov(root, { besedilo: novo }, { zaupno: zgodovinaVMeji(zgodovina, novo).some(jePodatek) }).catch(() => null);
-  const brain = nacrt?.red[0] ?? (await pogovorBrain(root));
+  // stranski klici (ucenje-lh, koledar, povzetek, omniroute in slovenska rezerva) ostanejo na stari poti; usmerjen je samo glavni odgovor
+  const brain = (await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
   if (!brain) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
   // Ucenje postopkov (modul ucenje-lh, AGPL, 25. 11. 2026): odloca koda iz lastnikovega besedila (sestava enote, ura, odgovor v uri);
   // po paketu in n8n (njihov »da« ima prednost), samo v tem pogovoru (ne priponke, ne klici). Brez modula vrne null.
@@ -742,7 +743,7 @@ export async function asistentPogovor(
     }
     return { ok: false, sporocilo, zgodovina };
   }
-  let cisto = hideSecret(rezultat.text, brain.key).replace(/^Lina:\s*/i, "").trim();
+  let cisto = hideSecret(rezultat.text, izbira?.izbran.key ?? brain.key).replace(/^Lina:\s*/i, "").trim();
   if (/^mcp_[a-z0-9_]+\s*\([^)]*\)\s*$/i.test(cisto)) {
     cisto = "Model je namesto odgovora vrnil klic orodja. Poskusite znova ali izberite drug model v Nastavitve → Računalnik in ključi.";
   }
@@ -760,8 +761,8 @@ export async function asistentPogovor(
     { vloga: "lina" as const, besedilo: odgovor || "…", cas: new Date().toISOString(), ...(izbira ? { mozgani: izbira.mozgani } : {}) },
   ]);
   await zapisiIzmenjavo(root, novo, odgovor || "…");
-  // povzetek celotne zgodovine gre po stari poti (izbran model za pogovor ali isti kot klici), ne k samodejno izbranemu
-  void posodobiPovzetek(root, nova, nacrt ? ((await pogovorBrain(root).catch(() => null)) ?? brain) : brain);
+  // povzetek celotne zgodovine gre po stari poti (brain), ne k samodejno izbranemu
+  void posodobiPovzetek(root, nova, brain);
   return { ok: true, sporocilo: "", zgodovina: nova };
 }
 

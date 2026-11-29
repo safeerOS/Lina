@@ -1783,9 +1783,12 @@ Lastnik: »OmniRoute ponuja več brezplacbih modelov zato kot ponudnika pri mož
 - Lastnik 29. 11. 2026 (NALOGA-42): »Imam vnešenih več api lina naj lahko preklaplja med njimi glede na zahtevnost naloge«. To B9 za
   vlogo ASISTENTKE (pogovor in naloge, ne klici) razsiri: stikalo »Samodejna izbira možganov po zahtevnosti« (privzeto vklopljeno,
   besedilo pove, da gredo sporocila kateremu koli vnesenemu ponudniku) pomeni, da so vsi kljuci v ponudniki.json in v naboru kljucev
-  dolocani za asistentko. Nikoli kljuc iz okolja, brezplacni samo s stikalom C6 in nikoli za orkestrator, rocna izbira modela za
-  pogovor in mozgani za programiranje imajo prednost, klici ostanejo na activeBrain. Nadomestek ob 429/kvoti/5xx/roku samo na kljuc
-  iste ali vecje moci, sicer vprasa. Koda: src/lib/lina/izbira-mozganov.ts in .server.ts; telefon samostojna/IzbiraMozganov.kt.
+  dolocani za asistentko. Nikoli kljuc iz okolja; brezplacni samo s stikalom C6, nikoli za orkestrator in nikoli, ko je v oknu
+  podatek tretjih (jePodatek); placljivi kandidat nima rezervnega brezplacnega (C6 ob 402 se pri samodejni izbiri ne sprozi).
+  Rocna izbira modela za pogovor in mozgani za programiranje imajo prednost, klici ostanejo na activeBrain. Usmerjen je samo glavni
+  odgovor asistentke in orkestrator; stranski klici (koledar, ucenje-lh, povzetek, priponke, novice ...) ostanejo na pogovorBrain.
+  Nadomestek ob 429/kvoti/5xx/roku samo na kljuc iste ali vecje moci, nic se ne shrani, sicer vprasa. Koda: src/lib/lina/
+  izbira-mozganov.ts in .server.ts; telefon samostojna/IzbiraMozganov.kt (v app/ se ni vpeto).
 - Lastnik 24. 11. 2026: »Če ga ne moremo uporabiti ga odstranimo ne ponujamo kar ne deluje«. Lina pokaze agenta SAMO, ce je preverjen
   zagon z nalogo brez okna (preverba ob zaznavi z rokom, npr. --version v 10 s); ce preverba ne uspe, ga ne ponudi (ne kot »ne dela«).
 - Grok Build (`grok`, xAI, preverjeno 24. 11. 2026: grok 1.0.13, neinteraktivno `grok -p "<poziv>"` ali podukaz `agent`) je na seznamu
