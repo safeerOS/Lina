@@ -1688,6 +1688,13 @@ prej jaz dodelim?«. Nadgradnja razdelka »Lina sama odpre Claude Code na racuna
   zdaj/HH:MM/po <id> | naloga]] (samo predlog). Kanal in samodejni odgovor samo Claude Code. Preizkusi: agenti-naloge.test.ts,
   agenti-telefon.test.ts, agenti-ui.spec.ts. SE NI: prikaz in dodelitev v aplikaciji Android (strezniske poti so), dovoljene mape
   posebej po agentu (velja skupni seznam dovoljenih map), preizkus s pravim terminalom in pravimi agenti, Windows.
+- **Grok Build v ozadju (lastnik 29. 11. 2026: »Lina ga tudi mora znati uporabljati«; privzeto vklopljeno, s stikalom):** agent
+  `grok-ozadje` (poleg interaktivnega `grok`, ki ostane). `grok -p` z id naloge, `--max-turns 400`, `--permission-mode bypassPermissions`,
+  `--rules` (ne commitaj, ne spreminjaj .git) in ISTA pravila `--deny` kot orodje pomocnik-grok.sh. Dovoljeno SAMO v Linini kopiji pod
+  <podatki>/delo in SAMO v peskovniku bwrap (sicer zavrnitev); bypassPermissions je izjema od pravila »nikoli --dangerously/--yolo«, ker je
+  meja peskovnik, ne dovoljenja agenta. Lina nadzira konec, obstanek (10 min), najdaljsi cas (2 h) in preklic; izpis je nezaupan podatek.
+  Koda: grok-ozadje.ts, grok-ozadje.server.ts; preizkusi naloga-59-grok.test.ts. SE NI: omrezje brez pasta deli loopback gostitelja,
+  prijava Groka (auth.json) je v peskovniku berljiva - odloci lastnik.
 
 ## Lina kot vodja: ocena trajanja, lasten opomnik, pregled in zdruzitev dela vec agentov (lastnik 24. 11. 2026)
 Lastnik: »Ali si bo Lina že znala nastaviti opomnik ter ocenila približno kako dolgo bo delo trajalo ter prebrsti in dopolnito kodo,
@@ -1746,6 +1753,36 @@ safeer-pregled-kot-coderabbit, safeer-vodja-projektov:
   brez gita (patch jih ne prenese -> spor), prikaz na telefonu, preizkus s pravimi agenti in terminalom, mesane vrste kopij v istem
   projektu (prva naloga kot git worktree, kasnejsa kot kopija mape, ker je bil izvirnik med tem umazan -> druga gre k lastniku z razlogom
   »zdruzitev«; verjetno, kadar agent hkrati ureja izvirnik).
+- **Lina sama dodeli delovne mape (lastnik 29. 11. 2026: »Lina mu mora sama znati dodeliti delovne mape, tako njemu in ostalim agentom
+  kot tudi sebi«; privzeto vklopljeno, s stikalom):** vsaka glavna naloga agenta (claude, agy, opencode, kimi, pi, grok, grok-ozadje) dobi
+  SVOJO kopijo pod <podatki>/delo/<id>/delo na veji lina/<agent>-<id>, tudi ce je v projektu sama (prej samo ob drugem agentu); Lina sama
+  v svoji nalogi (orodje ustvari_delovno_kopijo) dobi vejo lina/lina-<naloga>-<zig>. Isti agent ali dve nalogi nikoli v isti mapi.
+  Samodejna kopija SAMO, ce jo tok vodje lahko pripelje do konca: cist git repozitorij (koren = mapa, nastavitev gita na seznamu
+  VARNE_NASTAVITVE), meja pomnilnika za preizkuse (systemd-run, ne Windows) in pripravljen pregledovalec. Sicer naloga, ki je v projektu
+  sama, dela v izvirniku kot prej (A1 velja); enako, ce kopija ne uspe. Nujne kopije (drug agent v projektu, grok-ozadje) ostanejo kot
+  zgoraj. Naloga v kopiji se v projektu pokaze sele po pregledu, zdruzitvi in lastnikovem »Uveljavi«.
+  Izhodisce: vrh izvirnika; ce tekoca naloga v istem projektu spreminja iste datoteke (besedilo nove naloge imenuje njeno spremenjeno
+  datoteko = da; ime brez koncnice ali mapa kot cela beseda = dvom), se kopija odcepi od njenega commita (glava), osnova diffa je ta
+  commit; zdruzi se sele, ko je prva zdruzena IN je ta commit v zdruzitvi (merge-base --is-ancestor; sicer, ali prva pri lastniku ali
+  preklicana -> druga k lastniku, razlog »odcep«); ob dvomu ali nezapisanem delu prve naloga caka (»caka-odcep«). Datoteke tekoce naloge
+  Lina bere prek upravne mape iz <projekt>/.git/worktrees (GIT_DIR/GIT_WORK_TREE, GIT_OPTIONAL_LOCKS=0), nikoli prek .git kopije.
+  Premalo prostega prostora v mapi podatkov (prag v kartici, privzeto 2048 MB; preveri se samo, ko se kopija res ustvarja) -> naloga caka
+  (»prostor«); drug disk SE NI (vezava na vDelu in peskovnik). Zdruzitev: najprej poskusna `git merge-tree --write-tree`; izhod 1 = spor
+  (zdruzitev se ne dotakne, datoteke spora v vodja.sporDatoteke, naprej po pravilu zgoraj: spor razresi agent v locenem koraku; ce je
+  kopija ze odstranjena -> lastnik); drug izhod (git < 2.38) = ni znano, prava zdruzitev z merge --abort ob sporu kot prej.
+  Odstranitev: po uspesnem »Uveljavi« Lina odstrani SVOJE kopije zdruzenih nalog, lastnik pa z gumbom »Odstrani« (potrditev) kopijo
+  koncane naloge. Pogoji (vsak neuspeh = zavrnitev): pot natanko <podatki>/delo/<id>/delo, ni povezava, zapis lastnistva dev:ino ob
+  nastanku, upravna mapa iz izvirnika = cilj .git kopije, HEAD na veji lina/*, agent v kopiji ne dela vec, commit v izvirniku (samodejno;
+  gumb tudi prej - veja ostane), brez podmodulov, in SUROVA primerjava: lasten obhod diska (bajtna imena, lstat) mora dati natanko drevo
+  commita (zgostitev bloba brez filtrov ali, ob eol/ident, natanko izhod `git cat-file --filters`; bit izvrsljivosti lastnika; povezave;
+  nic odvec - ignorirano, prazne mape, .git v podmapi, FIFO -, nic manjkajocega), upravna mapa brez MERGE_HEAD/rebase/refs/worktree in
+  brez commitov samo v reflogu HEAD kopije; primerjava se ponovi tik pred brisanjem. Seznam nacinov skrivanja ni deloval (5 krogov
+  slepega pregleda), zato pozitivna primerjava. Porocila gredo v <podatki>/delo/<id>/arhiv-<oznaka> (samo datoteke in mape, meja 5000 /
+  100 MB), veja ostane. Kartica »Delovne mape agentov« (stikalo, prag, seznam: agent, naloga, stanje, faza, pot, veja, velikost; »Odstrani«
+  z dvostopenjsko potrditvijo). Koda: claude-naloge-vodja.ts (vejaNaloge, oceniPrekrivanje), claude-naloge-vodja.server.ts
+  (poskusnaZdruzitev, spremenjeneDatoteke, jeCistGit, kopijaEnakaCommitu, odstraniKopijo), claude-naloge.server.ts (zazeniZapis,
+  izberiOdcep, mapeAgentov, ukaza samodejne-mape, odstrani-mapo). Preizkusi: naloga-60-mape.test.ts, agenti-ui.spec.ts. SE NI: drug disk,
+  kopija mape (brez gita) se ne odstrani, kopija z amend/reset/rebase (commiti v reflogu) se ne da odstraniti, prikaz na telefonu, Windows.
 
 ## Objava Line na safeer.si in opozorilo uporabniku (lastnik 24. 11. 2026)
 Lastnik: »ga boš objavil na spletni strani od Safeer.si v odelku Lina kjer boš dal screnshote računalniske različnice in android ter

@@ -236,7 +236,7 @@ describe("naloga 59: najdbe slepega pregleda", () => {
       return pid;
     };
     // rdeci tek ne sme viseti: proces se ubije tudi, ce preklic ne deluje
-    t.after(() => { try { process.kill(-pid, "SIGKILL"); } catch { /* ze ustavljen */ } });
+    t.after(() => { if (pid > 1) try { process.kill(-pid, "SIGKILL"); } catch { /* ze ustavljen */ } });
     const s = await e.ukaz({ ukaz: "dodeli", agent: "grok-ozadje", mapa: e.projekt, besedilo: "Dodaj funkcijo vsota.", pogoj: "zdaj" });
     const z = s.naloge[0]!;
     assert.equal(z.stanje, "tece");
@@ -250,6 +250,43 @@ describe("naloga 59: najdbe slepega pregleda", () => {
       try { process.kill(pid, 0); } catch { zivi = false; }
     }
     assert.equal(zivi, false, "proces se zivi");
+  });
+
+  it("P5 (svetovalec): preklicana naloga v ozadju ne potisne naslednjih nalog projekta v kopijo (faza vodje koncna)", async (t) => {
+    const e = await okolje("p5");
+    let pid = 0;
+    e.o.zazeniOzadje = async (root, naloga, _u, cwd, okolje) =>
+      (pid = await zazeniGrokVOzadju(root, naloga, [process.execPath, "-e", "setInterval(() => {}, 1000)"], cwd, okolje, { dom: "/nikjer" }));
+    t.after(() => { if (pid > 1) try { process.kill(-pid, "SIGKILL"); } catch { /* ze ustavljen */ } });
+    const najdi = e.o.najdi!;
+    e.o.najdi = (p) => (p === "xterm" ? "/usr/bin/xterm" : najdi(p));
+    const s = await e.ukaz({ ukaz: "dodeli", agent: "grok-ozadje", mapa: e.projekt, besedilo: "Dodaj funkcijo vsota.", pogoj: "zdaj" });
+    const po = await e.ukaz({ ukaz: "preklici", id: s.naloge[0]!.id });
+    assert.equal(po.naloge.find((n) => n.id === s.naloge[0]!.id)?.vodja?.faza, "prazno");
+    const s2 = await e.ukaz({ ukaz: "dodeli", agent: "pi", mapa: e.projekt, besedilo: "Preglej kodo.", pogoj: "zdaj" });
+    const pi = s2.naloge.find((n) => n.agent === "pi")!;
+    assert.equal(pi.stanje, "tece", String(pi.razlog));
+    assert.equal(pi.kopija, null, "pi mora delati v izvirniku");
+  });
+
+  it("P6 (svetovalec): Grok, ki konca brez porocila, ne zaseda mesta: stanje napaka, razlog ozadje-konec", async () => {
+    const e = await okolje("p6");
+    let konec!: () => void;
+    const koncano = new Promise<void>((r) => (konec = r));
+    e.o.zazeniOzadje = async (root, naloga, _u, cwd, okolje, obKoncu) =>
+      zazeniGrokVOzadju(root, naloga, [process.execPath, "-e", "process.exit(2)"], cwd, okolje, { dom: "/nikjer", obKoncu: () => (obKoncu?.(), konec()) });
+    const s = await e.ukaz({ ukaz: "dodeli", agent: "grok-ozadje", mapa: e.projekt, besedilo: "Dodaj funkcijo vsota.", pogoj: "zdaj" });
+    await koncano;
+    let z = s.naloge[0]!;
+    for (let i = 0; i < 100 && z.stanje !== "napaka"; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      z = (await stanjeClaudeNalog(e.token, e.podatki, e.o)).naloge.find((n) => n.id === z.id)!;
+    }
+    assert.equal(z.stanje, "napaka");
+    assert.equal(z.razlog, "ozadje-konec");
+    // drugi slepi pregled: delo v kopiji ni zavrzeno - lastnik odloci (faza lastnik, razlog korak)
+    assert.equal(z.vodja?.faza, "lastnik");
+    assert.equal(z.vodja?.razlog, "korak");
   });
 
   it("P3: obdelava vrstic ima mejo (poplava izpisa ne obremeni Line), konec se se zazna", async () => {
@@ -266,6 +303,8 @@ describe("naloga 59: najdbe slepega pregleda", () => {
   });
 
   it("P4: nevidni znaki oznak (U+E0000-E007F) in locila vrstic se odstranijo", () => {
-    assert.equal(ocistiIzpis("a\u{E0041}\u{E0042}b c").besedilo, "abc");
+    assert.equal(ocistiIzpis("a\u{E0041}\u{E0042}b\u2028c").besedilo, "abc");
+    // drugi slepi pregled: izbirniki razlicic, nevidni operatorji, mehki vezaj, polnila
+    assert.equal(ocistiIzpis("a\uFE0Fb\u2060c\u00ADd\u3164e\u{E0100}f").besedilo, "abcdef");
   });
 });

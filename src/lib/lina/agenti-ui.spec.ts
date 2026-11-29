@@ -15,6 +15,7 @@ const agent = (id: StanjeAgenta["id"], x: Partial<StanjeAgenta> = {}): StanjeAge
 
 const STANJE: JavnoStanjeNalog = {
   naVoljo: true, razlogNiNaVoljo: null, geslo: true, mape: [], prepovedane: ["/home/a/scit"], prepovedaneNepotrjene: false, naloge: [], pregledovalec: "claude", preizkusi: {}, zdruzitve: [], omrezjeAgentov: null,
+  samodejneMape: true, pragProstoraMB: 2048, mapeAgentov: [],
   agenti: [agent("claude"), agent("agy", { vklopljen: false }), agent("opencode", { stanje: "ni-najden", pot: null }), agent("kimi"), agent("pi"), agent("grok", { stanje: "prijava" })],
 };
 
@@ -222,5 +223,31 @@ describe("besedila agentov v sl IN en", () => {
       expect(en[k].trim(), k).not.toBe("");
     }
     expect(en.agDodeli).not.toBe(sl.agDodeli);
+  });
+});
+
+describe("Naloga 60: delovne mape agentov", () => {
+  const mapa = {
+    id: "a1b2c3d4e5f60718", agent: "pi" as const, naloga: "Popravi b.txt.", stanje: "koncano" as const, faza: "lastnik" as const,
+    pot: "/d/delo/a1b2c3d4e5f60718/delo", veja: "lina/pi-a1b2c3d4e5f60718", velikost: 3 * 1024 * 1024, odstranljiva: true,
+  };
+  const html = renderToStaticMarkup(createElement(VodjaKartica, { stanje: { ...STANJE, mapeAgentov: [mapa, { ...mapa, id: "ff", odstranljiva: false }] }, zaposlen: false, onUkaz: ni }));
+
+  it("stikalo (privzeto vklopljeno), prag, seznam z agentom, potjo, vejo, velikostjo; Odstrani samo pri odstranljivi", () => {
+    expect(html).toContain(sl.mpStikalo);
+    expect(html).toMatch(/type="checkbox" checked=""/);
+    expect(html).toContain(sl.mpPrag);
+    expect(html).toContain("/d/delo/a1b2c3d4e5f60718/delo");
+    expect(html).toContain("lina/pi-a1b2c3d4e5f60718");
+    expect(html).toContain("3.0 MB");
+    expect(html.split(`>${sl.mpOdstrani}<`).length - 1).toBe(1);
+  });
+
+  it("besedila naloge 60 v sl in en", () => {
+    for (const k of ["mpNaslov", "mpStikalo", "mpOdstrani", "mpPotrdi", "agRCakaOdcep", "agRProstor", "agRNiLinaKopija", "vdROdcep", "vdSporDatoteke"] as const) {
+      expect(sl[k]).toBeTruthy();
+      expect(en[k]).toBeTruthy();
+      expect(en[k]).not.toBe(sl[k]);
+    }
   });
 });

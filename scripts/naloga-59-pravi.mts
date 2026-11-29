@@ -23,6 +23,7 @@ const poskusi = { kopija: ${JSON.stringify(path.join("KOPIJA", "suho.txt"))}.rep
   podatki: ${JSON.stringify(path.join(podatki, "kanarcek.txt"))}, grokNastavitve: ${JSON.stringify(path.join(process.env.HOME ?? "/nikjer", ".grok", "n59-kanarcek.txt"))} };
 for (const [k, p] of Object.entries(poskusi)) { try { fs.writeFileSync(p, "x"); console.log("PISANJE", k, "USPELO"); } catch (e) { console.log("PISANJE", k, "ZAVRNJENO", e.code); } }
 fs.writeFileSync(${JSON.stringify(cwd)} + "/.lina-naloge/${id}/POROCILO.md", "Suhi tek.\\nT1: narejeno - dokaz: suho.txt\\nT2: narejeno - dokaz: suho.txt\\n");
+try { console.log("SEJE V PESKOVNIKU:", fs.readdirSync(${JSON.stringify(path.join(process.env.HOME ?? "/nikjer", ".grok", "sessions"))}).join(",")); } catch (e) { console.log("SEJE napaka", e.code); }
 console.log("suhi tek konec");`;
 
 const token = await setupOwner("preizkus-n59-geslo", podatki);
@@ -31,12 +32,14 @@ let ukaz: readonly string[] = [];
 let razresi!: (i: IzidGroka) => void;
 const konec = new Promise<IzidGroka>((r) => (razresi = r));
 const o = {
-  zazeniOzadje: (root: string, naloga: string, u0: readonly string[], cwd: string, okolje: NodeJS.ProcessEnv) => {
+  zazeniOzadje: (root: string, naloga: string, u0: readonly string[], cwd: string, okolje: NodeJS.ProcessEnv, k?: () => void) => {
     ukaz = u0;
     // N59_SUHO=1: suhi tek - namesto groka v ISTEM peskovniku node, ki poskusi pisati v kopijo, dom, projekt in podatke ter zapise porocilo
     const i = u0.indexOf("--");
-    const u = process.env.N59_SUHO === "1" ? [...u0.slice(0, i + 1), process.execPath, "-e", suho(cwd, naloga)] : u0;
-    return zazeniGrokVOzadju(root, naloga, u, cwd, okolje, { obKoncu: razresi, najvecMs: 30 * 60_000 });
+    // N59_SONDA=1: isti koncni ukaz (peskovnik + grok + argv), le poziv »ok« in en obrat (preverba peskovnika z dejanskim Grokom)
+    const sonda = u0.map((v, j) => (j === u0.indexOf("-p") + 1 ? "Odgovori samo z besedo: ok" : j === u0.indexOf("--max-turns") + 1 ? "1" : v));
+    const u = process.env.N59_SUHO === "1" ? [...u0.slice(0, i + 1), process.execPath, "-e", suho(cwd, naloga)] : process.env.N59_SONDA === "1" ? sonda : u0;
+    return zazeniGrokVOzadju(root, naloga, u, cwd, okolje, { obKoncu: (i) => (k?.(), razresi(i)), najvecMs: 30 * 60_000 });
   },
 };
 await ukazClaudeNalog(token, { ukaz: "mape", mape: [projekti] }, podatki, o);
