@@ -57,3 +57,77 @@ describe("naloga 49 tocka 6: Gradle se lokalno ne poganja", () => {
     assert.doesNotMatch(e.o("zazeni_preizkuse").definicija.opis, /\.\/gradlew test/);
   });
 });
+
+describe("naloga 49 tocka 3: nastavitev testnega PC v vmesniku", () => {
+  // naslov je sestavljen iz delov (v repozitoriju ni dobesednega naslova domacega omrezja)
+  const NASLOV = ["testni", "pc", "primer", "local"].join(".");
+  const OBR = { naslov: NASLOV, uporabnik: "preizkus", kljuc: "", nodeBin: "/opt/node/bin", npm: "/opt/npm/bin/npm-cli.js", nodeModules: "/opt/lina/node_modules", meja: "3G" };
+
+  async function lastnik() {
+    const e = await okolje();
+    const { setupOwner } = await import("./auth.server.ts");
+    const token = await setupOwner("geslo-test-1234", e.root);
+    return { ...e, token, rt: await import("./razvojni-tok.server.ts") };
+  }
+  async function vseDatoteke(d: string): Promise<string[]> {
+    const { readdir } = await import("node:fs/promises");
+    const out: string[] = [];
+    for (const x of await readdir(d, { withFileTypes: true })) {
+      const p = path.join(d, x.name);
+      if (x.isDirectory()) out.push(...(await vseDatoteke(p)));
+      else if (x.isFile()) out.push(p);
+    }
+    return out;
+  }
+
+  it("shrani iz obrazca (samo lastnik): cilj = uporabnik@naslov, podpisano; neveljavna polja zavrnjena", async () => {
+    const e = await lastnik();
+    await assert.rejects(e.rt.shraniTestniPcLastnika("napacen", OBR, e.root));
+    const s = await e.rt.shraniTestniPcLastnika(e.token, OBR, e.root);
+    assert.equal(s.nastavljen, true);
+    assert.deepEqual(s.obrazec, OBR);
+    assert.equal((await e.rt.preberiTestniPc(e.root))?.cilj, `preizkus@${NASLOV}`);
+    for (const slab of [{ uporabnik: "-oProxyCommand=x" }, { naslov: `${NASLOV} -v` }, { nodeModules: "relativna/pot" }, { meja: "1T" }, { kljuc: "/a/../b" }]) {
+      await assert.rejects(e.rt.shraniTestniPcLastnika(e.token, { ...OBR, ...slab }, e.root), JSON.stringify(slab));
+    }
+    assert.deepEqual((await e.rt.stanjeTestnegaPcLastnika(e.token, e.root)).obrazec, OBR, "zavrnjen vnos ne prepise veljavne nastavitve");
+  });
+
+  for (const [ime, kode, stopnja, vzorec] of [
+    ["meja deluje", [0], "ok", /Meja pomnilnika .* deluje/],
+    ["ssh ne deluje", [255], "ssh", /Povezava ssh ni uspela/],
+    ["brez uporabniske seje systemd", [1, 0], "systemd", /loginctl enable-linger/],
+  ] as const) {
+    it(`»Preveri povezavo«: ${ime} - stalno sporocilo brez naslova; isti ssh kot poln tek`, async () => {
+      const e = await lastnik();
+      await e.rt.shraniTestniPcLastnika(e.token, OBR, e.root);
+      const klici: string[][] = [];
+      let i = 0;
+      const zazeni = async (program: string, args: readonly string[]) => {
+        klici.push([program, ...args]);
+        const koda = kode[Math.min(i++, kode.length - 1)]!;
+        // lazni ssh izpise naslov (kot pravi ssh v napakah) - ne sme priti v izid
+        return { koda, izpis: `izpis ${NASLOV}`, napaka: `ssh: connect to host ${NASLOV} port 22: refused` };
+      };
+      const r = await e.rt.preveriTestniPcLastnika(e.token, e.root, { zazeni });
+      assert.equal(r.stopnja, stopnja);
+      assert.equal(r.ok, stopnja === "ok");
+      assert.match(r.sporocilo, vzorec);
+      assert.ok(!JSON.stringify(r).includes(NASLOV), "naslov ni v izidu");
+      assert.deepEqual(klici[0]!.slice(0, 5), ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]);
+      assert.match(klici[0]!.at(-1)!, /^systemd-run --user --scope -q -p MemoryMax=\S+ -p MemorySwapMax=0 true$/);
+      for (const p of await vseDatoteke(e.root)) {
+        if (p.endsWith(path.join("razvoj", "testni-pc.json"))) continue;
+        const { readFile } = await import("node:fs/promises");
+        assert.ok(!(await readFile(p, "latin1")).includes(NASLOV), `naslov ni zapisan v ${p}`);
+      }
+      await assert.rejects(e.rt.preveriTestniPcLastnika("napacen", e.root, { zazeni }), "samo lastnik");
+    });
+  }
+
+  it("orodja modela ne morejo nastaviti testnega PC (v registru ni orodja za nastavitev)", async () => {
+    const e = await okolje();
+    const imena = orodjaLine(e.root).map((o) => o.definicija.ime);
+    assert.ok(!imena.some((x) => /testn|testni_pc|nastavi_testni/i.test(x)), imena.join(", "));
+  });
+});

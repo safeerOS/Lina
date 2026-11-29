@@ -54,6 +54,7 @@ import { CiscenjeZvokaStikalo, MotivacijaStikalo, SamodejniZagonStikalo, Samouce
 import { StrokeKartica } from "@/components/lina2/stroke-kartica.tsx";
 import { UcenjeLHStikalo } from "@/components/lina2/ucenje-lh-kartica.tsx";
 import { IzbiraMozganovStikalo } from "@/components/lina2/izbira-mozganov.tsx";
+import { TestniPcKartica } from "@/components/lina2/testni-pc.tsx";
 import { GradnjeStikalo } from "@/components/lina2/racunalnik.tsx";
 import { ObvestilaNastavitve } from "@/components/lina2/obvestila-nastavitve.tsx";
 import {
@@ -2761,6 +2762,7 @@ export function NastavitveVsebina({
               <MotivacijaStikalo razred={IZBIRA} />
               <StrokeKartica razred={IZBIRA} />
               <GradnjeStikalo razred={IZBIRA} />
+              <TestniPcKartica razred={IZBIRA} />
               <ObvestilaNastavitve razred={IZBIRA} />
               {pravila.nacinKlica !== "osebna" ? (
                 <label className={`${IZBIRA} mt-2`}>

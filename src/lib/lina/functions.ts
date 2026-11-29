@@ -1144,6 +1144,29 @@ export const asistentFn = createServerFn({ method: "POST" })
     return asistentPogovor(String(data?.besedilo ?? ""), await sessionToken(), undefined, Array.isArray(data?.priponke) ? data.priponke : undefined);
   });
 
+/** Naloga 49 (tocka 3): nastavitev testnega PC v Nastavitvah (samo lastnik). */
+export const testniPcFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeTestnegaPcLastnika } = await import("./razvojni-tok.server.ts");
+  return stanjeTestnegaPcLastnika(await sessionToken());
+});
+export const shraniTestniPcFn = createServerFn({ method: "POST" })
+  .validator((data: Record<string, unknown>) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { shraniTestniPcLastnika } = await import("./razvojni-tok.server.ts");
+    // ves obrazec gre funkciji, ki ima svoj seznam polj (opazanje 0096: ovoj ne nasteva polj)
+    return shraniTestniPcLastnika(await sessionToken(), data);
+  });
+export const preveriTestniPcFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { preveriTestniPcLastnika } = await import("./razvojni-tok.server.ts");
+  return preveriTestniPcLastnika(await sessionToken());
+});
+
 /** Naloga 49: lastnikov klik »Da, uporabi sibkejsega« (enkratna ponudba za eno sporocilo; id je iz odgovora asistentFn). */
 export const asistentSibkejsiFn = createServerFn({ method: "POST" })
   .validator((data: { id?: string }) => data ?? {})
