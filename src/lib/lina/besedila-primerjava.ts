@@ -11,7 +11,10 @@ export const slP = {
   premalo: "Za primerjavo potrebujete vsaj dva možgana (ključa ali lokalne možgane).",
   prviMozgan: "Prvi možgani",
   drugiMozgan: "Drugi možgani",
+  novaPrimerjava: "Nova primerjava",
   vprasanje: "Vprašanje za oba",
+  enaka: "Izberite dva različna možgana.",
+  prispela: "Prišla sta oba odgovora. Izberite boljšega.",
   zasebnost: "Vprašanje gre obema izbranima ponudnikoma. Ob vklopljenem »Samo moje naprave« se primerjava z oblakom ne začne.",
   primerjaj: "Primerjaj",
   caka: "Čakam oba odgovora …",
@@ -20,9 +23,9 @@ export const slP = {
   enako: "Enako dobra",
   razkritje: "Odgovor 1: {prvi}. Odgovor 2: {drugi}.",
   tabela: "Dosedanji izidi",
-  vrsticaIzida: "{oznaka}: {zmage} zmag, {porazi} porazov, {izenaceno} neodločenih",
+  vrsticaIzida: "{oznaka}: zmage {zmage}, porazi {porazi}, neodločeno {izenaceno}",
   razvrscanje: "Razvrsti prejeto pošto (nujno, povpraševanje, račun, novice)",
-  razvrscanjeOpis: "Ko Lina prebere pošto prek n8n, vsako sporočilo označi z vrsto. Razvršča koda na tem računalniku, nič ne gre ven; vrstni red in številke sporočil ostanejo.",
+  razvrscanjeOpis: "Ko Lina prebere pošto prek n8n, vsako sporočilo označi z vrsto. Razvršča koda na tem računalniku; razvrščanje ne pošlje ničesar ven. Vrstni red in številke sporočil ostanejo.",
 };
 export type BesedaP = keyof typeof slP;
 
@@ -32,10 +35,13 @@ const enP: Record<BesedaP, string> = {
   stikalo: "Blind brains comparison",
   izklopljena: "Blind comparison is turned off.",
   premalo: "A comparison needs at least two brains (keys or local brains).",
-  prviMozgan: "First brains",
-  drugiMozgan: "Second brains",
+  prviMozgan: "First model",
+  drugiMozgan: "Second model",
+  novaPrimerjava: "New comparison",
   vprasanje: "Question for both",
-  zasebnost: "The question goes to both chosen providers. With »Only my devices« on, a comparison with the cloud does not start.",
+  enaka: "Choose two different models.",
+  prispela: "Both answers have arrived. Choose the better one.",
+  zasebnost: "The question goes to both chosen providers. With “Only my devices” on, a comparison with the cloud does not start.",
   primerjaj: "Compare",
   caka: "Waiting for both answers …",
   odgovor: "Answer {st}",
@@ -43,9 +49,9 @@ const enP: Record<BesedaP, string> = {
   enako: "Equally good",
   razkritje: "Answer 1: {prvi}. Answer 2: {drugi}.",
   tabela: "Results so far",
-  vrsticaIzida: "{oznaka}: {zmage} wins, {porazi} losses, {izenaceno} ties",
+  vrsticaIzida: "{oznaka}: wins {zmage}, losses {porazi}, ties {izenaceno}",
   razvrscanje: "Sort received mail (urgent, inquiry, invoice, newsletters)",
-  razvrscanjeOpis: "When Lina reads mail through n8n, she labels each message with its kind. The labelling is done by code on this computer, nothing leaves it; the order and numbers of the messages stay the same.",
+  razvrscanjeOpis: "When Lina reads mail through n8n, she labels each message with its kind. The labelling is done by code on this computer and sends nothing out. The order and numbers of the messages stay the same.",
 };
 
 export function tP(kljuc: BesedaP, jezik: string = jezikVmesnika()): string {

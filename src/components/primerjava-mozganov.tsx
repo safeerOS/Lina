@@ -4,10 +4,10 @@
  * Imena pred glasom ne pridejo s streznika (primerjava-mozganov.server.ts). Tu tudi stikalo »Razvrsti prejeto pošto«
  * (RazvrscanjePoste, v Nastavitve > Dodatki).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { GUMB, GUMB_OBROBA, NAMIG, OZNAKA_POLJA, POLJE, Podrazdelek, Razdelek } from "@/components/ui-lina.tsx";
 import { tP } from "@/lib/lina/besedila-primerjava.ts";
-import { glasujPrimerjavoFn, nastaviPrimerjavoFn, nastaviRazvrscanjePosteFn, stanjePrimerjaveFn, zacniPrimerjavoFn } from "@/lib/lina/functions.ts";
+import { glasujPrimerjavoFn, nastaviPrimerjavoFn, nastaviRazvrscanjePosteFn, stanjePrimerjaveFn, stanjeRazvrscanjaFn, zacniPrimerjavoFn } from "@/lib/lina/functions.ts";
 import { vstavi } from "@/lib/lina/ui-videz.ts";
 
 type Stanje = Awaited<ReturnType<typeof stanjePrimerjaveFn>>;
@@ -25,6 +25,11 @@ export function PrimerjavaMozganov({ busy, onError, onBusy }: { busy: boolean; o
   const [odprta, setOdprta] = useState<Odprta | null>(null);
   const [razkritje, setRazkritje] = useState("");
   const [caka, setCaka] = useState(false);
+  // po glasu gumbi izginejo: fokus gre na razkritje, da uporabnik tipkovnice ne izgubi polozaja
+  const razkritjeRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (razkritje) razkritjeRef.current?.focus();
+  }, [razkritje]);
 
   const osvezi = async () => {
     const s = await stanjePrimerjaveFn();
@@ -53,7 +58,7 @@ export function PrimerjavaMozganov({ busy, onError, onBusy }: { busy: boolean; o
 
   return (
     <Razdelek id="nast-primerjava" naslov={tP("naslov")} opis={tP("opis")}>
-      <label className="flex items-center gap-3 text-sm" htmlFor="stikalo-primerjava">
+      <label className="flex min-h-11 items-center gap-3 text-sm" htmlFor="stikalo-primerjava">
         <input
           id="stikalo-primerjava"
           type="checkbox"
@@ -78,7 +83,7 @@ export function PrimerjavaMozganov({ busy, onError, onBusy }: { busy: boolean; o
       {stanje.vklop && !dovolj ? <p className={NAMIG}>{tP("premalo")}</p> : null}
 
       {stanje.vklop && dovolj ? (
-        <Podrazdelek naslov={tP("vprasanje")} opis={tP("zasebnost")} id="primerjava-vprasanje">
+        <Podrazdelek naslov={tP("novaPrimerjava")} opis={tP("zasebnost")} id="primerjava-vprasanje">
           <div className="grid gap-3 sm:grid-cols-2">
             {(
               [
@@ -121,9 +126,15 @@ export function PrimerjavaMozganov({ busy, onError, onBusy }: { busy: boolean; o
           >
             {tP("primerjaj")}
           </button>
+          {a && a === b ? <p className={NAMIG}>{tP("enaka")}</p> : null}
           <div aria-live="polite" className="mt-2 text-sm text-[var(--color-ink)]">
             {caka ? <p>{tP("caka")}</p> : null}
-            {razkritje ? <p data-razkritje="da">{razkritje}</p> : null}
+            {odprta ? <p>{tP("prispela")}</p> : null}
+            {razkritje ? (
+              <p ref={razkritjeRef} tabIndex={-1} data-razkritje="da">
+                {razkritje}
+              </p>
+            ) : null}
           </div>
           {odprta ? (
             <div className="mt-3 grid gap-3 md:grid-cols-2">
@@ -176,9 +187,11 @@ export function PrimerjavaMozganov({ busy, onError, onBusy }: { busy: boolean; o
 /** Stikalo »Razvrsti prejeto pošto« (privzeto vklopljeno), v Nastavitve > Dodatki pod n8n. */
 export function RazvrscanjePoste({ busy, onError }: { busy: boolean; onError: (message: string) => void }) {
   const [vklop, setVklop] = useState<boolean | null>(null);
+  // en zahtevek naenkrat: pozen odgovor ne prepise novejse izbire
+  const [poteka, setPoteka] = useState(false);
   useEffect(() => {
-    void stanjePrimerjaveFn()
-      .then((s) => setVklop(s.razvrscanje))
+    void stanjeRazvrscanjaFn()
+      .then((s) => setVklop(s.vklop))
       .catch((e) => onError(napaka(e)));
   }, []);
   if (vklop === null) return null;
@@ -190,13 +203,15 @@ export function RazvrscanjePoste({ busy, onError }: { busy: boolean; onError: (m
           type="checkbox"
           role="switch"
           aria-checked={vklop}
-          disabled={busy}
+          disabled={busy || poteka}
           checked={vklop}
           onChange={(e) => {
             const v = e.target.checked;
+            setPoteka(true);
             void nastaviRazvrscanjePosteFn({ data: { vklop: v } })
               .then((r) => setVklop(r.vklop))
-              .catch((err) => onError(napaka(err)));
+              .catch((err) => onError(napaka(err)))
+              .finally(() => setPoteka(false));
           }}
         />
         {tP("razvrscanje")}

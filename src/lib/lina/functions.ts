@@ -2615,9 +2615,16 @@ export const stanjePrimerjaveFn = createServerFn({ method: "GET" }).handler(asyn
   noStore();
   clearLegacyCookie();
   const { stanjePrimerjave } = await import("./primerjava-mozganov.server.ts");
+  return stanjePrimerjave(await sessionToken());
+});
+
+/** Stikalo razvrscanja poste (samo lastnik; lastno branje, brez desifriranja kljucev mozganov). */
+export const stanjeRazvrscanjaFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  await requireOwner(await sessionToken(), resolveDataDir());
   const { jeRazvrscanjeVklopljeno } = await import("./posta-pogovor.server.ts");
-  const token = await sessionToken();
-  return { ...(await stanjePrimerjave(token)), razvrscanje: await jeRazvrscanjeVklopljeno() };
+  return { vklop: await jeRazvrscanjeVklopljeno() };
 });
 
 export const nastaviPrimerjavoFn = createServerFn({ method: "POST" })

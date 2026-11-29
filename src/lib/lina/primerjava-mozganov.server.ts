@@ -22,6 +22,7 @@ import { IME_PONUDNIKA } from "./types.ts";
 export const DATOTEKA_PRIMERJAVE = "primerjava-mozganov.json";
 export const NAJVEC_ZNAKOV_VPRASANJA = 4000;
 export const NAJVEC_ZNAKOV_ODGOVORA = 4000;
+export const NAJVEC_ZETONOV = 1000;
 /** Nedokoncana primerjava (brez glasu) velja 30 min, potem se pozabi. */
 export const ROK_MS = 30 * 60_000;
 const NAJVEC_ODPRTIH = 20;
@@ -96,7 +97,7 @@ export async function zacniPrimerjavo(
   vhod: { vprasanje?: unknown; a?: unknown; b?: unknown },
   token: string | null,
   dir?: string,
-  odv: { nakljucno?: () => number } = {},
+  odv: { nakljucno?: () => number; klic?: typeof callProvider } = {},
 ): Promise<{ id: string; odgovori: [string, string] }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
@@ -115,12 +116,18 @@ export async function zacniPrimerjavo(
     if (zavrnitev) throw new Error(zavrnitev);
   }
   const klic = (k: typeof ka) =>
-    callProvider({
+    (odv.klic ?? callProvider)({
       ...k,
       text: vprasanje,
       vsebinaKlica: false,
+      // slepi pregled 86 (1, 2): primerja se natanko izbrani model neposredno pri ponudniku - brez samodejne zamenjave modela
+      // (ki bi novega tudi shranila) in brez shranjenega prehoda OmniRoute
+      brezZamenjave: true,
+      prehod: { vklop: false, kljuc: "" },
       timeoutMs: ROK_KLICA_MS,
       zgornjiRokMs: Math.min(ROK_KLICA_MS, PROVIDER_TIMEOUT_PRIPONKE_MS),
+      // kot glavni pogovor asistentke (asistent-pogovor.server.ts); privzetek callProvider je 32 zetonov (odrezan odgovor)
+      maxTokens: NAJVEC_ZETONOV,
       najvecZnakov: NAJVEC_ZNAKOV_ODGOVORA,
     });
   const [ra, rb] = await Promise.all([klic(ka), klic(kb)]);
@@ -128,6 +135,7 @@ export async function zacniPrimerjavo(
   const mb = { id: idKandidata(kb), oznaka: oznakaMozgana(kb.provider, kb.model) };
   const besedilo = (r: typeof ra, m: Mozgan): string => {
     if (!r.ok) throw new Error(`Primerjava ni uspela: ${m.oznaka} ni odgovoril (${r.sporocilo}).`);
+    if (r.povratek) throw new Error(`Primerjava ni uspela: namesto ${m.oznaka} je odgovoril drug model (${r.povratek}).`);
     if (!r.text.trim()) throw new Error(`Primerjava ni uspela: ${m.oznaka} je vrnil prazen odgovor.`);
     return r.text.trim();
   };
@@ -152,6 +160,7 @@ export async function glasujPrimerjavo(
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   if (vhod.glas !== "1" && vhod.glas !== "2" && vhod.glas !== "enako") throw new Error("Neveljaven glas.");
+  if (!(await jePrimerjavaVklopljena(root))) throw new Error("Slepa primerjava je izklopljena (Nastavitve → Možgani).");
   const o = typeof vhod.id === "string" ? odprte.get(vhod.id) : undefined;
   if (!o || Date.now() - o.cas > ROK_MS) throw new Error("Te primerjave ni več (potekla ali že ocenjena). Začnite novo.");
   odprte.delete(vhod.id as string);
