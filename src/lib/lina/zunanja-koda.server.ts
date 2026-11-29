@@ -260,18 +260,19 @@ function preveriIdSeje(sejaId: string): void {
 }
 
 /**
- * Besedilo za diff (lastnik ga potrdi). Binarna datoteka (NUL v prvih 8 KiB) = ena vrstica z velikostjo in sha256. Besedilo z neveljavnim
- * UTF-8 se POKAZE (nadomestni znaki) in dobi vrstico s sha256 bajtov: en slab bajt ne sme skriti vsebine (slepi pregled popravkov #1),
- * sprememba bajtov pa vseeno spremeni zgostitev.
+ * Besedilo za diff (lastnik ga potrdi). Vsebina se pokaze VEDNO: cist UTF-8 kot je; datoteka z NUL ali neveljavnim UTF-8 kot izgubno
+ * dekodirano besedilo z dodano vrstico velikosti in sha256 (slepi pregled popravkov #1 in svetovalec: en bajt 0xFF ali 0x00 ne sme
+ * skriti vsebine), zato sprememba bajtov vseeno spremeni zgostitev.
  */
 function kotBesedilo(b: Buffer): string {
-  const vsota = () => createHash("sha256").update(b).digest("hex");
-  if (b.subarray(0, 8192).includes(0)) return `[binarna datoteka, ${b.length} B, sha256 ${vsota()}]`;
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(b);
-  } catch {
-    return `${b.toString("utf8")}\n[neveljaven UTF-8, ${b.length} B, sha256 ${vsota()}]`;
+  if (!b.includes(0)) {
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(b);
+    } catch {
+      /* spodaj */
+    }
   }
+  return `${b.toString("utf8")}\n[ni cisto besedilo (NUL ali neveljaven UTF-8), ${b.length} B, sha256 ${createHash("sha256").update(b).digest("hex")}]`;
 }
 
 const besedila = (m: Map<string, Buffer>) => new Map([...m].map(([p, b]) => [p, kotBesedilo(b)] as const));
