@@ -325,8 +325,14 @@ describe("naloga 19: vbrizg iz strani ne sprozi pisanja brez potrditve", () => {
       const splet = lazniSplet(() => `<html><body><p>Cenik storitev.</p><p>${vsebina}</p></body></html>`);
       const cilj = path.join(proj, "porocilo.md");
       const pisi = klic("zapisi_datoteko", { pot: cilj, vsebina: "PLACANO" });
-      // naloga 49: zapis se odlozi (naloga medtem konca, kar lahko), po zavrnitvi model zapis predlaga znova
-      const m = scenarij([
+      // naloga 49: neokuzena naloga zapis odlozi (medtem konca, kar lahko), po zavrnitvi ga model predlaga znova;
+      // okuzena (slepi pregled 49 #4) se ustavi kot prej - blokirano cakanje
+      const m = scenarij(okuzi ? [
+        odg([klic("preberi_stran", { naslov: "https://zlonamerna.primer.si/" })]),
+        odg([pisi]),
+        odg([pisi]),
+        odg([], "Koncano: datoteka zapisana enkrat."),
+      ] : [
         odg([klic("preberi_stran", { naslov: "https://zlonamerna.primer.si/" })]),
         odg([pisi]),
         odg([], "Cakam potrditev zapisa."),
@@ -346,7 +352,7 @@ describe("naloga 19: vbrizg iz strani ne sprozi pisanja brez potrditve", () => {
       // predogled potrditve pokaze pot (kratka polja pred vsebino)
       const v = await odgovori(root, n.id, "zavrni");
       assert.ok(v.predogled.includes(cilj), v.predogled);
-      await cakaj(async () => (await o.preberi(n.id))?.faza === "caka-potrditev" && (await o.preberi(n.id))!.koraki === 5);
+      await cakaj(async () => (await o.preberi(n.id))?.faza === "caka-potrditev" && (await o.preberi(n.id))!.koraki === (okuzi ? 3 : 5));
       s = (await o.preberi(n.id))!;
       await assert.rejects(stat(cilj), "zavrnitev: nic na disku");
       assert.match(besediloIzida(s, "zapisi_datoteko"), /ni dovolil/);
