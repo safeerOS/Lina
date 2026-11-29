@@ -941,6 +941,26 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   };
 
   /**
+   * Naloga 69 (N54-1): ista napaka istega nebralnega orodja (tudi z drugimi argumenti), brez vmesnega uspeha TEGA orodja, je zastoj -
+   * ustavi nalogo z razlogom, preden porabi proracun. Uspeh orodja njegove stevce napak pobrise; napaka bralnega orodja (»Pot ne
+   * obstaja.«) je raziskovanje (slepi pregled #4). Klice se po VSAKI izvedbi (neposredni in odlozeni po potrditvi). Vrne true ob ustavitvi.
+   */
+  const zastoj = async (s: StanjeNaloge, k: KlicOrodja, orodje: OrodjeOrkestratorja, izid: IzidOrodja): Promise<boolean> => {
+    if ("vmesno" in izid || "caka" in izid) return false;
+    if (izid.ok) {
+      for (const x of Object.keys(s.ponovitve)) if (x.startsWith(`napaka:${k.ime}:`)) delete s.ponovitve[x];
+      return false;
+    }
+    if (orodje.razred === "branje") return false;
+    const kljuc = `napaka:${k.ime}:${odtisKlica(k.ime, { napaka: izid.napaka })}`;
+    s.ponovitve[kljuc] = (s.ponovitve[kljuc] ?? 0) + 1;
+    if (s.ponovitve[kljuc]! < NAJVEC_ISTIH_NAPAK) return false;
+    for (const x of [...s.odprti]) await dodajIzid(s, x, { ok: false, besedilo: "Ni izvedeno: naloga je ustavljena (zastoj)." });
+    await koncaj(s, "ustavljeno", "ponovitev", `Ustavljeno (zastoj): orodje ${k.ime} je ${NAJVEC_ISTIH_NAPAK}-krat vrnilo isto napako: ${zakrijZnaneSkrivnosti(izid.napaka).slice(0, 300)} Brez spremembe okolja ne morem naprej (porabljenih žetonov: ${s.poraba.vhod + s.poraba.izhod}).`);
+    return true;
+  };
+
+  /**
    * Naloga 49: odlozeni koraki, o katerih je lastnik odlocil. »dovoli« = izvedba zdaj (potrjeno, en klic), izid kot novo sporocilo z
    * oznako izida; »zavrni« ali rok = izid »ni dovolil«. Brez odlocitve korak caka naprej. Vrne true, ce je bil kak korak obdelan.
    */
@@ -976,6 +996,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       }
       await zapomniDrevoPoTeku(s, k);
       dogodek(s, "korak-koncan", `${k.ime} (odlozeni korak)`, { orodje: k.ime, klicId: k.id });
+      if (await zastoj(s, k, orodje, izid)) return true;
       await zapisi(s);
     }
     return obdelano;
@@ -1070,20 +1091,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         await dodajIzid(s, k, izid.ok ? { ok: true, besedilo: izid.rezultat, zaupno } : { ok: false, besedilo: izid.napaka });
         await zapomniDrevoPoTeku(s, k);
         dogodek(s, "korak-koncan", k.ime, { orodje: k.ime, klicId: k.id });
-        // naloga 69 (N54-1): ista napaka istega orodja (tudi z drugimi argumenti), brez vmesnega uspeha TEGA orodja, je zastoj -
-        // ustavi z razlogom, preden porabi proracun; uspeh orodja njegove stevce napak pobrise
-        if (izid.ok) {
-          for (const x of Object.keys(s.ponovitve)) if (x.startsWith(`napaka:${k.ime}:`)) delete s.ponovitve[x];
-        } else if (orodje.razred !== "branje") {
-          // slepi pregled #4: napaka bralnega orodja (»Pot ne obstaja.«) je raziskovanje, ne zastoj
-          const kljuc = `napaka:${k.ime}:${odtisKlica(k.ime, { napaka: izid.napaka })}`;
-          s.ponovitve[kljuc] = (s.ponovitve[kljuc] ?? 0) + 1;
-          if (s.ponovitve[kljuc]! >= NAJVEC_ISTIH_NAPAK) {
-            for (const x of [...s.odprti]) await dodajIzid(s, x, { ok: false, besedilo: "Ni izvedeno: naloga je ustavljena (zastoj)." });
-            await koncaj(s, "ustavljeno", "ponovitev", `Ustavljeno (zastoj): orodje ${k.ime} je ${NAJVEC_ISTIH_NAPAK}-krat vrnilo isto napako: ${zakrijZnaneSkrivnosti(izid.napaka).slice(0, 300)} Brez spremembe okolja ne morem naprej (porabljenih žetonov: ${s.poraba.vhod + s.poraba.izhod}).`);
-            return false;
-          }
-        }
+        if (await zastoj(s, k, orodje, izid)) return false;
       }
       await zapisi(s);
     }
@@ -1125,6 +1133,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // naloga 49: odlozeni koraki, o katerih je lastnik medtem odlocil (izid gre v zgodovino pred naslednjim klicem modela)
         await izvediOdlozene(s, ac.signal);
         if (ac.signal.aborted) return (await preberi(id)) ?? s;
+        // naloga 69: zastoj v odlozenem koraku je nalogo ze koncal
+        if (s.faza !== "tece") return s;
         if (!(await jeOrkestratorVklopljen(dir).catch(() => false))) {
           await koncaj(s, "ustavljeno", "izklopljeno", "Ustavljeno: izvajanje nalog je izklopljeno v Nastavitvah.");
           return s;

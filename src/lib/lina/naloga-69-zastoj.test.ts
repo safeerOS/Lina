@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 import { ustvariOrkestrator, type KlicModela } from "./orkestrator.server.ts";
+import { odgovoriNaVprasanje, stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
 
 /** Meja iz naloge 69 zapisana dobesedno (ne uvozena), da preizkus ujame tudi spremembo meje. */
 const NAJVEC_ISTIH_NAPAK = 3;
@@ -81,4 +82,38 @@ test("zastoj (slepi pregled #4): napake bralnega orodja (raziskovanje poti) ne u
   const s = await o.teci((await o.nova({ cilj: "Poisci datoteko." })).id);
   assert.equal(n, 5);
   assert.notEqual(s.razlog, "ponovitev");
+});
+
+test("zastoj tudi pri orodju s potrditvijo (pravi zazeni_preizkuse): lastnik potrdi vsak korak, po 3 enakih napakah ustavljeno", { timeout: 30_000 }, async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "lina-n69zp-"));
+  let izvedeno = 0;
+  // kot pravo orodje: razred pisanje, potrditev true (korak gre v odlozene in se izvede po lastnikovem »dovoli«)
+  const preizkus: OrodjeOrkestratorja = {
+    razred: "pisanje",
+    potrditev: true,
+    definicija: { ime: "zazeni_preizkuse", opis: "x", parametri: { type: "object", properties: { ukaz: { type: "string" } } } },
+    izvedi: async () => (izvedeno++, { ok: false, napaka: "Peskovnik (bwrap) za to mapo ni na voljo: preizkusi se ne pozenejo." }),
+  };
+  let klicev = 0;
+  const model: KlicModela = async () => {
+    klicev++;
+    return { ok: true, besedilo: "", klici: [{ id: `k${klicev}`, ime: "zazeni_preizkuse", argumenti: { ukaz: `npm test -- ${klicev}` } }], usage: { vhod: 10_000, izhod: 50, predpomnjeni: 0 }, razlogKonca: "orodje" };
+  };
+  const o = ustvariOrkestrator(root, { ...brez, klicModela: model, orodja: [preizkus] });
+  const n = await o.nova({ cilj: "Popravi kodo in zazeni preizkuse." });
+  void o.teci(n.id);
+  const konec = Date.now() + 25_000;
+  for (;;) {
+    const s = await o.preberi(n.id);
+    if (s && (s.faza === "ustavljeno" || s.faza === "koncano")) break;
+    if (Date.now() > konec || klicev > 30) break;
+    const v = stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.naloga === n.id && x.stanje === "caka");
+    if (v) await odgovoriNaVprasanje(root, v.id, "dovoli", v.zgostitev, "lastnik");
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  const s = (await o.preberi(n.id))!;
+  assert.equal(s.faza, "ustavljeno", `faza ${s.faza}, izvedeno ${izvedeno}, klicev ${klicev}`);
+  assert.equal(s.razlog, "ponovitev");
+  assert.equal(izvedeno, NAJVEC_ISTIH_NAPAK);
+  assert.ok(s.dogodki.some((d) => /zastoj.*zazeni_preizkuse/s.test(d.besedilo)));
 });
