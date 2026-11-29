@@ -170,7 +170,9 @@ describe("NALOGA-84 (2. slepi pregled): oblike poti na Windows, curl, cas presoj
   for (const u of [["curl", "-sd", "@f", "U"], ["curl", "-sd@f", "U"], ["curl", "-#T", "f", "U"], ["curl", "--json", "@f", "U"], ["curl", "--data-urlencode", "x@f", "U"], ["curl", "-H", `X: ${"a".repeat(250)}`, "--upload-file", "f", "U"], ["curl", "-H", `X: ${"a".repeat(250)}`, "--form", "f=@x", "U"]]) {
     it(`vprasa: ${u.join(" ").slice(0, 50)}`, () => assert.equal(presodiDejanje(...ukaz(...u)).odlocitev, "vprasaj"));
   }
-  for (const u of [["curl", "U", "&&", "git", "commit", "-F", "m"], ["curl", "--json", "{\"a\":1}", "U"], ["curl", "-d", "a=1", "U"]]) {
+  // »curl U && git commit -F m« vprasa (3. slepi pregled: preverba se ne ustavi pri ; & |, sicer -sT za User-Agent s »;« ne vprasa) - sprejeto lazno vprasanje
+  it("sprejeto lazno vprasanje: -F drugega programa v isti vrstici za curl", () => assert.equal(presodiDejanje(...ukaz("curl", "U", "&&", "git", "commit", "-F", "m")).odlocitev, "vprasaj"));
+  for (const u of [["curl", "--json", "{\"a\":1}", "U"], ["curl", "-d", "a=1", "U"]]) {
     it(`dovoli: ${u.join(" ")}`, () => assert.equal(presodiDejanje(...ukaz(...u)).odlocitev, "dovoli"));
   }
   it("povratna lupina z vticnico se vedno vprasa (linearni vzorec)", () => {
