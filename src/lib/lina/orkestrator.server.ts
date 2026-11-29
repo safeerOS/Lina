@@ -655,8 +655,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     s.razlog = razlog;
     s.odprti = [];
     s.cakanje = null;
-    // naloga 49: konec naloge zapre tudi vprasanja odlozenih korakov; kasnejsi »dovoli« nima vec cesa izvesti (poOdlozenem)
-    for (const e of s.odlozeni ?? []) if (e.vprasanjeId) prekliciVprasanjeVLini(root, e.vprasanjeId);
+    // naloga 49: vprasanja odlozenih korakov zapre koncajTekVLini spodaj (vsa vprasanja naloge); kasnejsi »dovoli« nima cesa izvesti
     delete s.odlozeni;
     for (const k of odlocitveOdlozenih.keys()) if (k.startsWith(`${s.id}/`)) odlocitveOdlozenih.delete(k);
     // naloga 12 #12: potrditev v pomnilniku ne prezivi konca naloge (vrnjeno stanje z istim klicem bi jo porabilo)
