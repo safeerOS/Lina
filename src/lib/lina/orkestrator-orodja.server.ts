@@ -105,7 +105,7 @@ async function dovoljenaPot(
     if (!zkMapa && (znotraj(m.podatki, p) || znotraj(p, m.podatki))) return "Mapa podatkov Line ni dovoljena.";
     if (m.prepovedane.some((x) => znotraj(x, p))) return "Mapa je prepovedana.";
     // naloga 45: mapa kljucev, ki jih je Lina predala lastniku, ni dosegljiva nobenemu orodju (branje, iskanje, pisanje)
-    if (kljuciLastnika.some((x) => znotraj(x, p) || znotraj(p, x))) return "Mapa lastnikovih kljucev ni dovoljena.";
+    if (kljuciLastnika.some((x) => znotraj(x, p))) return "Mapa lastnikovih kljucev ni dovoljena.";
     if (nacin === "beri" && SKRIVNOSTNO_IME.test(path.basename(p))) return "Datoteka s skrivnostmi (kljuc, poverilnice, okolje) ni dovoljena.";
     return null;
   };

@@ -8,15 +8,18 @@
  * - zasebna dela obeh parov nastaneta v zacasni zbirki gpg (/dev/shm, 700), gresta SAMO v lastnikovo mapo (600) in se iz pomnilnika
  *   prepiseta; Lina obdrzi javna dela in odtisa, kljuc A pa samo sifriran za lastnikov javni kljuc (Lina ga ne more prebrati);
  * - noben zasebni kljuc ni argument orodja, izid orodja, vrstica dnevnika ali del napake; prejemnik sifriranja ni parameter (vedno
- *   shranjen odtis lastnika);
+ *   shranjen odtis lastnika); odsifriran izid gre samo v lastnikovo mapo pod imenom, ki ga doloci streznik;
  * - potisk in nastavitev skrivnosti samo s potrditvijo, vezano na zgostitev prikazanega predloga (enkratna, z rokom, z nakljucnim
- *   delom, ki ga ima samo streznik); brez nje zavrnitev - tudi ko modul klice druga koda (naloga 44), ne orkestrator;
- * - pred potiskom pregled vseh nesifriranih datotek (delovno drevo in commiti, ki jih oddaljeni repozitorij se nima).
+ *   delom, ki ga ima samo streznik; cilj potiska = URL oddaljenega); brez nje zavrnitev - tudi ko modul klice druga koda (naloga 44);
+ * - pred potiskom pregled vseh nesifriranih datotek (delovno drevo, commiti in njihovi metapodatki, ki jih cilj se nima); kar ni
+ *   mogoce pregledati (binarno, preveliko, napaka git), je najdba, ne tiho preskocena datoteka;
+ * - v toku teka gradnja kot loceni uporabnik brez sudo; kljuc A je samo v env koraka prekrivala; javni kljuc lastnika je v toku
+ *   samem (koda gradnje ga ne more zamenjati).
  * Komentarji brez sumnikov.
  */
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { createWriteStream, existsSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import { chmod, link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir, userInfo } from "node:os";
 import path from "node:path";
@@ -47,24 +50,27 @@ export const IME_ZASEBNEGA_B = "lina-izhodi-zasebni.asc";
 export const IME_ZASEBNEGA_A = "lina-ci-kljuc-A-zasebni.asc";
 export const TOK_ZAUPNE_GRADNJE = ".github/workflows/zaupna-gradnja.yml";
 export const PREKRIVALO = "zaupno/prekrivalo.tar.gpg";
-export const JAVNI_B_V_REPO = "zaupno/izhodi.pub.asc";
 const ROK_PREDLOGA_MS = 10 * 60_000;
 const ROK_UKAZA_MS = 5 * 60_000;
 const NAJVEC_KLJUCA = 64 * 1024;
 const NAJVEC_PREGLEDA_DATOTEKE = 2_000_000;
 const NAJVEC_ZAUPNIH = 500;
+/** Najvec odsifriranega izida (zascita pred stisnjeno bombo, ki napolni disk). */
+const NAJVEC_IZIDA = 4 * 1024 ** 3;
 const ODTIS = /^[0-9A-F]{40}$/;
 /** Varna relativna pot (tudi za .gitignore in YAML): brez presledkov, narekovajev, zvezdic, !, #, [ in $. */
 const VARNA_REL = /^[A-Za-z0-9_][A-Za-z0-9._/-]{0,254}$/;
 const ZASEBNI_KLJUC = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/;
+const JAVNI_KLJUC = /^-----BEGIN PGP PUBLIC KEY BLOCK-----\n[A-Za-z0-9+/=:\n -]+\n-----END PGP PUBLIC KEY BLOCK-----\n?$/;
 
 export class NapakaZaupno extends Error {}
 
+type ZapisRepozitorija = { zaupne: string[]; skripta?: string; vrstice?: string[] };
 type Stanje = {
   v: 1;
   lastnik?: { odtis: string; mapa: string; ustvarjen: string };
   ci?: { odtis: string; ustvarjen: string };
-  repozitoriji?: Record<string, { zaupne: string[] }>;
+  repozitoriji?: Record<string, ZapisRepozitorija>;
 };
 
 const znotraj = (koren: string, p: string) => {
@@ -72,6 +78,7 @@ const znotraj = (koren: string, p: string) => {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 };
 const mapaZaupno = (root: string) => path.join(root, MAPA_ZAUPNO);
+const sha256 = (b: string | Buffer) => createHash("sha256").update(b).digest("hex");
 
 async function preberiStanje(root: string): Promise<Stanje> {
   const surovo = await readFile(path.join(mapaZaupno(root), DATOTEKA_STANJA), "utf8").catch(() => null);
@@ -104,10 +111,24 @@ async function zapisiStanje(root: string, s: Stanje): Promise<void> {
   await zapisiAtomarno(path.join(await pripraviMapoZaupno(root), DATOTEKA_STANJA), JSON.stringify(s, null, 2));
 }
 
-/** Mape s kljuci, ki jih je Lina predala lastniku: orodja Line (branje, iskanje, pisanje) jih ne smejo doseci. */
+const vrste = new Map<string, Promise<unknown>>();
+function vVrsti<T>(root: string, delo: () => Promise<T>): Promise<T> {
+  const prej = vrste.get(root) ?? Promise.resolve();
+  const n = prej.then(delo, delo);
+  vrste.set(root, n.catch(() => undefined));
+  return n;
+}
+
+export const privzetaMapaKljucev = (dom = homedir()) => path.join(dom, "Dokumenti", "Lina-kljuci");
+
+/**
+ * Mape s kljuci, ki jih je Lina predala lastniku (in privzeta mapa): orodja Line (branje, iskanje, pisanje) jih ne smejo doseci.
+ * Poskodovano stanje = koren (zavrne vse poti): ne vemo, kje so kljuci, zato ne tvegamo (fail closed).
+ */
 export async function mapeKljucevLastnika(root: string): Promise<string[]> {
-  const s = await preberiStanje(root).catch(() => ({ v: 1 }) as Stanje);
-  return s.lastnik ? [s.lastnik.mapa] : [];
+  const s = await preberiStanje(root).catch(() => null);
+  if (!s) return [path.parse(path.resolve(root)).root];
+  return [...new Set([privzetaMapaKljucev(), ...(s.lastnik ? [s.lastnik.mapa] : [])])];
 }
 
 // --- izvajanje programov ------------------------------------------------------------------------------------------
@@ -151,8 +172,10 @@ function zazeni(
     });
     p.on("close", (koda) => {
       clearTimeout(casovnik);
+      const izhod = Buffer.concat(kosi);
+      for (const k of kosi) k.fill(0); // kosi so lahko zasebni kljuc (izvoz); ostane samo kopija, ki jo prepise klicatelj
       pisanje.then(
-        () => resolve({ koda: prevec ? 125 : (koda ?? 1), izhod: Buffer.concat(kosi) }),
+        () => resolve({ koda: prevec ? 125 : (koda ?? 1), izhod }),
         (e) => reject(e),
       );
     });
@@ -170,14 +193,15 @@ const okoljeGpg = (zbirka: string): NodeJS.ProcessEnv => ({
   LC_ALL: "C",
 });
 
+type Gpg = (args: string[], m?: { vhod?: Buffer | Readable; vDatoteko?: string; najvecIzhoda?: number }) => Promise<IzidUkaza>;
+
 /** Zacasna zbirka gpg (RAM, 700); po delu ustavi agente, izbrise mapo in preveri, da je ni vec. */
-async function zZacasnoZbirko<T>(odv: ZaupnoOdv, delo: (gpg: (args: string[], m?: { vhod?: Buffer | Readable; vDatoteko?: string; najvecIzhoda?: number }) => Promise<IzidUkaza>) => Promise<T>): Promise<T> {
+async function zZacasnoZbirko<T>(odv: ZaupnoOdv, delo: (gpg: Gpg) => Promise<T>): Promise<T> {
   const koren = odv.zacasnaKoren ?? (existsSync("/dev/shm") ? "/dev/shm" : tmpdir());
   const zbirka = await mkdtemp(path.join(koren, "lina-gpg-"));
   await chmod(zbirka, 0o700);
   const env = okoljeGpg(zbirka);
-  const gpg = (args: string[], m: { vhod?: Buffer | Readable; vDatoteko?: string; najvecIzhoda?: number } = {}) =>
-    zazeni(odv.gpg ?? "gpg", ["--homedir", zbirka, "--batch", "--no-tty", "--quiet", "--no-options", ...args], { env, ...m });
+  const gpg: Gpg = (args, m = {}) => zazeni(odv.gpg ?? "gpg", ["--homedir", zbirka, "--batch", "--no-tty", "--quiet", "--no-options", ...args], { env, ...m });
   try {
     return await delo(gpg);
   } finally {
@@ -200,6 +224,12 @@ const odtisiIzSeznama = (izpis: Buffer, vrsta: "pub" | "sec") => {
   }
   return odtisi;
 };
+
+/** Uvozi zasebni kljuc in vrne odtise uvozenih zasebnih kljucev. */
+async function uvoziZasebni(gpg: Gpg, kljuc: Buffer): Promise<string[]> {
+  if ((await gpg(["--import"], { vhod: kljuc })).koda !== 0) return [];
+  return odtisiIzSeznama((await gpg(["--with-colons", "--list-secret-keys"])).izhod, "sec");
+}
 
 /** Par ed25519 (podpis) + cv25519 (sifriranje) brez gesla, kot naredi-kljuc.sh vzorca. Vrne odtis, javni in zasebni del (zasebni prepise klicatelj). */
 async function ustvariPar(odv: ZaupnoOdv, ime: string): Promise<{ odtis: string; javni: Buffer; zasebni: Buffer }> {
@@ -229,9 +259,7 @@ async function sifrirajTok(odv: ZaupnoOdv, javni: Buffer, odtis: string, vhod: B
   });
 }
 
-// --- lastnikova mapa kljucev --------------------------------------------------------------------------------------
-
-export const privzetaMapaKljucev = (dom = homedir()) => path.join(dom, "Dokumenti", "Lina-kljuci");
+// --- lastnikove mape ----------------------------------------------------------------------------------------------
 
 /** Najblizja obstojeca nadmapa po realpath + preostanek (pot, ki se ne obstaja, se presoja po resnicni lokaciji nadmape). */
 async function resnicnaPot(p: string): Promise<string> {
@@ -255,19 +283,28 @@ async function vGitDrevesu(p: string): Promise<boolean> {
   }
 }
 
-/** Mapa za lastnikove kljuce ali odsifrirane izide: absolutna, ne v mapi podatkov Line, ne v repozitoriju git (sicer gre v potisk). */
-async function preveriLastnikovoMapo(root: string, surova: unknown, namen: string): Promise<string> {
+/**
+ * Lastnikova mapa (kljuci ali odsifrirani izidi): absolutna, v domaci mapi lastnika, brez skritih delov (~/.config/autostart ...), ne v
+ * mapi podatkov Line, ne v repozitoriju git (sicer gre v potisk). Ustvari jo z 700; obstojece mape ne spreminja, mapa kljucev pa ne sme
+ * biti dostopna drugim.
+ */
+async function preveriLastnikovoMapo(root: string, surova: unknown, namen: string, odv: ZaupnoOdv, zaKljuce = false): Promise<string> {
   if (typeof surova !== "string" || !path.isAbsolute(surova) || /[\u0000-\u001f\u007f]/.test(surova) || surova.split(/[\\/]+/).includes("..")) {
     throw new NapakaZaupno(`${namen}: pot mora biti absolutna, brez .. in kontrolnih znakov.`);
   }
   const prava = await resnicnaPot(path.normalize(surova));
+  const dom = await resnicnaPot(path.resolve(odv.dom ?? homedir()));
+  if (!znotraj(dom, prava) || prava === dom) throw new NapakaZaupno(`${namen}: mora biti podmapa domace mape lastnika.`);
+  if (path.relative(dom, prava).split(path.sep).some((d) => d.startsWith("."))) throw new NapakaZaupno(`${namen}: skrite mape niso dovoljene.`);
   const podatki = await resnicnaPot(path.resolve(root));
   if (znotraj(podatki, prava) || znotraj(prava, podatki)) throw new NapakaZaupno(`${namen}: ne sme biti v mapi podatkov Line.`);
   if (await vGitDrevesu(prava)) throw new NapakaZaupno(`${namen}: ne sme biti v repozitoriju git (sla bi s potiskom).`);
-  await mkdir(prava, { recursive: true, mode: 0o700 });
+  const obstaja = existsSync(prava);
+  if (!obstaja) await mkdir(prava, { recursive: true, mode: 0o700 });
   const st = await lstat(prava);
   if (!st.isDirectory()) throw new NapakaZaupno(`${namen}: na poti ni mapa.`);
-  await chmod(prava, 0o700);
+  if (!obstaja) await chmod(prava, 0o700);
+  else if (zaKljuce && (st.mode & 0o077) !== 0) throw new NapakaZaupno(`${namen}: obstojeca mapa je dostopna drugim uporabnikom (dovoljenja 700 nastavi lastnik).`);
   return prava;
 }
 
@@ -286,7 +323,7 @@ async function zapisiNovo(pot: string, vsebina: Buffer): Promise<void> {
 export function navodiloObnove(odtis: string, potKljuca: string): string {
   return [
     "Kako odsifriras izid ali kopijo z zasebnim kljucem (Lina ga nima):",
-    `1. Kljuc je v datoteki ${potKljuca} (odtis ${odtis}). Shrani kopijo na varno (USB, upravitelj gesel); brez njega sifriranih izidov ni mogoce prebrati.`,
+    `1. Kljuc je v datoteki ${potKljuca} (odtis ${odtis}). Shrani kopijo na varno (USB, upravitelj gesel) in ga po zelji umakni z diska; brez njega sifriranih izidov ni mogoce prebrati.`,
     "2. Odsifriranje brez uvoza v tvojo zbirko: H=$(mktemp -d /dev/shm/kljuc-XXXX); chmod 700 $H; gpg --homedir $H --batch --import <kljuc.asc>;",
     "   gpg --homedir $H --batch --decrypt <izid.tar.gpg> > izid.tar; gpgconf --homedir $H --kill all; rm -rf $H; tar -xf izid.tar",
     "3. Ali v Lini: orodje preberi_zaupni_izid s potjo do datoteke in do kljuca (kljuc uporabi samo za to dejanje in ga pozabi).",
@@ -304,9 +341,14 @@ export type IzidKljucev = {
 
 /**
  * Ob prvem zagonu funkcije: par za izhode (B) in par za CI (A). Zasebna dela samo v lastnikovo mapo (600, nikoli prepis); Lina obdrzi
- * javna dela, odtisa in A sifriran za lastnikov javni kljuc. Drugi klic vrne obstojece podatke (brez novih kljucev).
+ * javna dela, odtisa in A sifriran za lastnikov javni kljuc. Drugi klic vrne obstojece podatke (brez novih kljucev). V vrsti: dva hkratna
+ * klica ne ustvarita dveh parov.
  */
-export async function pripraviKljuce(root: string, moznosti: { mapa?: string } = {}, odv: ZaupnoOdv = {}): Promise<IzidKljucev> {
+export function pripraviKljuce(root: string, moznosti: { mapa?: string } = {}, odv: ZaupnoOdv = {}): Promise<IzidKljucev> {
+  return vVrsti(root, () => pripraviKljuceZdaj(root, moznosti, odv));
+}
+
+async function pripraviKljuceZdaj(root: string, moznosti: { mapa?: string }, odv: ZaupnoOdv): Promise<IzidKljucev> {
   const s = await preberiStanje(root);
   if (s.lastnik && s.ci) {
     return {
@@ -318,7 +360,7 @@ export async function pripraviKljuce(root: string, moznosti: { mapa?: string } =
     };
   }
   if (s.lastnik || s.ci) throw new NapakaZaupno("Stanje sifriranja je nepopolno; lastnik naj ga pregleda.");
-  const mapa = await preveriLastnikovoMapo(root, moznosti.mapa ?? privzetaMapaKljucev(odv.dom), "Mapa kljucev");
+  const mapa = await preveriLastnikovoMapo(root, moznosti.mapa ?? privzetaMapaKljucev(odv.dom), "Mapa kljucev", odv, true);
   const potB = path.join(mapa, IME_ZASEBNEGA_B);
   const potA = path.join(mapa, IME_ZASEBNEGA_A);
   if (existsSync(potB) || existsSync(potA)) throw new NapakaZaupno("V mapi kljucev ze so kljuci Line; izberi drugo mapo (obstojecih ne prepisem).");
@@ -422,10 +464,12 @@ export async function sifrirajMapo(
 
 // --- preberi_zaupni_izid ------------------------------------------------------------------------------------------
 
+const NAPACEN_KLJUC = "Kljuca ni mogoce uporabiti: to ni lastnikov zasebni kljuc za izhode Line.";
+
 /**
  * Odsifriranje z lastnikovim zasebnim kljucem, ki ga lastnik da za TO dejanje (pot do datoteke, nikoli besedilo v pogovoru): kljuc se
- * prebere v pomnilnik, uvozi v zacasno zbirko v RAM, po odsifriranju se zbirka izbrise in buffer prepise. Cistopis gre v lastnikovo mapo
- * (ne v podatke Line, ne v repozitorij), izid orodja je samo pot in velikost.
+ * prebere v pomnilnik, uvozi v zacasno zbirko v RAM, po odsifriranju se zbirka izbrise in buffer prepise. Cistopis (samo arhiv tar) gre v
+ * lastnikovo mapo izidov pod imenom, ki ga doloci streznik (izid-<sha256>.tar), izid orodja je samo pot in velikost.
  */
 export async function preberiZaupniIzid(
   root: string,
@@ -434,30 +478,39 @@ export async function preberiZaupniIzid(
 ): Promise<{ pot: string; velikost: number }> {
   const s = await preberiStanje(root);
   if (!s.lastnik) throw new NapakaZaupno("Lina se nima lastnikovega kljuca za izhode (najprej sifriraj_mapo ali pripravi_zaupno_gradnjo).");
-  const datoteka = await realpath(m.datoteka);
-  if (!(await stat(datoteka)).isFile()) throw new NapakaZaupno("Sifrirana datoteka ne obstaja.");
+  const datoteka = await realpath(m.datoteka).catch(() => null);
+  if (!datoteka || !datoteka.endsWith(".tar.gpg") || !(await stat(datoteka)).isFile()) throw new NapakaZaupno("Sifriran izid mora biti obstojeca datoteka .tar.gpg.");
   const kljucPot = await realpath(m.kljuc).catch(() => null);
-  const kst = kljucPot ? await stat(kljucPot) : null;
-  if (!kljucPot || !kst?.isFile() || kst.size > NAJVEC_KLJUCA) throw new NapakaZaupno("Datoteke s kljucem ni ali ni kljuc.");
-  const mapa = await preveriLastnikovoMapo(root, m.izhodnaMapa ?? path.join(odv.dom ?? homedir(), "Dokumenti", "Lina-izidi"), "Mapa za izid");
-  const ime = path.basename(datoteka).replace(/\.gpg$/i, "") || "izid";
-  const cilj = path.join(mapa, ime);
+  const kst = kljucPot ? await stat(kljucPot).catch(() => null) : null;
+  if (!kljucPot || !kst?.isFile() || kst.size > NAJVEC_KLJUCA) throw new NapakaZaupno(NAPACEN_KLJUC);
+  const mapa = await preveriLastnikovoMapo(root, m.izhodnaMapa ?? path.join(odv.dom ?? homedir(), "Dokumenti", "Lina-izidi"), "Mapa za izid", odv);
+  const zgostitev = await new Promise<string>((ok, ne) => {
+    const h = createHash("sha256");
+    createReadStream(datoteka).on("data", (k) => h.update(k)).on("end", () => ok(h.digest("hex"))).on("error", ne);
+  });
+  const cilj = path.join(mapa, `izid-${zgostitev.slice(0, 16)}.tar`);
   if (existsSync(cilj)) throw new NapakaZaupno(`Izid ze obstaja: ${cilj} (ne prepisem).`);
   const kljuc = await readFile(kljucPot);
   try {
-    if (!ZASEBNI_KLJUC.test(kljuc.toString("latin1"))) throw new NapakaZaupno("Datoteka ni zasebni kljuc.");
+    if (!ZASEBNI_KLJUC.test(kljuc.toString("latin1"))) throw new NapakaZaupno(NAPACEN_KLJUC);
     await zZacasnoZbirko(odv, async (gpg) => {
-      if ((await gpg(["--import"], { vhod: kljuc })).koda !== 0) throw new NapakaZaupno("Uvoz kljuca ni uspel.");
-      const odtisi = odtisiIzSeznama((await gpg(["--with-colons", "--list-secret-keys"])).izhod, "sec");
-      if (!odtisi.includes(s.lastnik!.odtis)) throw new NapakaZaupno("To ni lastnikov kljuc za izhode Line (odtis se ne ujema).");
-      const r = await gpg(["--decrypt", "--", datoteka], { vDatoteko: cilj });
+      if (!(await uvoziZasebni(gpg, kljuc)).includes(s.lastnik!.odtis)) throw new NapakaZaupno(NAPACEN_KLJUC);
+      const r = await gpg(["--max-output", String(NAJVEC_IZIDA), "--decrypt", "--", datoteka], { vDatoteko: cilj });
       if (r.koda !== 0) {
         await unlink(cilj).catch(() => undefined);
-        throw new NapakaZaupno("Odsifriranje ni uspelo (napacen kljuc ali poskodovana datoteka).");
+        throw new NapakaZaupno("Odsifriranje ni uspelo (datoteka ni za lastnikov kljuc ali je poskodovana).");
       }
     });
   } finally {
     kljuc.fill(0);
+  }
+  // samo arhiv tar (izhodi gradnje, sifriraj_mapo): drugo (npr. podtaknjena datoteka za javni kljuc) se ne obdrzi
+  const f = await open(cilj, "r");
+  const glava = Buffer.alloc(8);
+  await f.read(glava, 0, 8, 257).finally(() => f.close());
+  if (glava.subarray(0, 5).toString("latin1") !== "ustar") {
+    await unlink(cilj).catch(() => undefined);
+    throw new NapakaZaupno("Odsifrirana vsebina ni arhiv tar; ni shranjena.");
   }
   return { pot: cilj, velikost: (await stat(cilj)).size };
 }
@@ -476,15 +529,11 @@ export function kdajSifrirati(datoteke: ReadonlyArray<{ pot: string; vsebina: st
   return { sifriraj: razlogi.size > 0, razlogi: [...razlogi] };
 }
 
-// --- pregled pred potiskom ----------------------------------------------------------------------------------------
+// --- git --------------------------------------------------------------------------------------------------------------
 
-export type NajdbaPregleda = { datoteka: string; vrsta: "zasebni kljuc" | "skrivnost" | "IP naprave" | "domaca pot ali ime" | "koda iz prekrivala" | "nesifrirana zaupna datoteka"; vir: "delovno drevo" | "commit"; vrstica?: number };
-
-const IP_NAPRAVE = /(?<![\d.])(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2}|169\.254(?:\.\d{1,3}){2})(?![\d.]*\d)/;
-const ubezi = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
+/** git brez kavljev in fsmonitorja repozitorija (repozitorij iz zunanje kode ne sme izvesti svoje kode). */
 function git(odv: ZaupnoOdv, mapa: string, args: string[], m: { vhod?: Buffer; najvecIzhoda?: number } = {}) {
-  return zazeni(odv.git ?? "git", ["-c", "core.quotePath=false", ...args], {
+  return zazeni(odv.git ?? "git", ["-c", "core.quotePath=false", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], {
     cwd: mapa,
     env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? homedir(), LC_ALL: "C", GIT_TERMINAL_PROMPT: "0" },
     najvecIzhoda: m.najvecIzhoda ?? 64_000_000,
@@ -499,104 +548,184 @@ async function korenRepozitorija(odv: ZaupnoOdv, mapa: string): Promise<string> 
   return prava;
 }
 
-/** Vrstice zaupnih datotek, po katerih prepoznam kodo prekrivala v nesifrirani datoteki (dovolj dolge, da niso splosne). */
-async function vrsticePrekrivala(repo: string, zaupne: string[]): Promise<Set<string>> {
-  const vrstice = new Set<string>();
-  for (const z of zaupne) {
-    const datoteke: string[] = [];
-    await navadneDatoteke(repo, z, datoteke).catch(() => undefined);
-    for (const d of datoteke) {
-      const buf = await readFile(path.join(repo, d)).catch(() => null);
-      if (!buf || buf.length > NAJVEC_PREGLEDA_DATOTEKE || buf.subarray(0, 8000).includes(0)) continue;
-      for (const v of buf.toString("utf8").split("\n")) {
-        const t = v.trim();
-        if (t.length >= 24) vrstice.add(t);
-      }
-    }
-  }
-  return vrstice;
+const IME_ODDALJENEGA = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+async function urlOddaljenega(odv: ZaupnoOdv, repo: string, oddaljeni: string): Promise<string> {
+  if (!IME_ODDALJENEGA.test(oddaljeni)) throw new NapakaZaupno("Neveljavno ime oddaljenega repozitorija.");
+  const r = await git(odv, repo, ["remote", "get-url", "--push", oddaljeni]);
+  if (r.koda !== 0) throw new NapakaZaupno(`Oddaljeni repozitorij ${oddaljeni} ne obstaja.`);
+  return r.izhod.toString("utf8").trim();
 }
 
-function preglejBesedilo(
-  datoteka: string,
-  vir: NajdbaPregleda["vir"],
-  buf: Buffer,
-  k: { osebno: RegExp | null; prekrivalo: Set<string> },
-  najdbe: NajdbaPregleda[],
-): void {
-  if (buf.subarray(0, 8000).includes(0)) return; // binarno (tudi sifrirano .gpg): vsebine ne beremo
-  const vrstice = buf.toString("utf8").split("\n");
-  const dodaj = (vrsta: NajdbaPregleda["vrsta"], i: number) => {
-    if (!najdbe.some((n) => n.datoteka === datoteka && n.vrsta === vrsta && n.vir === vir)) najdbe.push({ datoteka, vrsta, vir, vrstica: i + 1 });
+/** URL brez poverilnic (https://zeton@...) za prikaz lastniku. */
+const urlZaPrikaz = (url: string) => url.replace(/\/\/[^@/]*@/, "//***@");
+
+// --- pregled pred potiskom ----------------------------------------------------------------------------------------
+
+export type NajdbaPregleda = {
+  datoteka: string;
+  vrsta:
+    | "zasebni kljuc"
+    | "skrivnost"
+    | "IP naprave"
+    | "domaca pot ali ime"
+    | "koda iz prekrivala"
+    | "nesifrirana zaupna datoteka"
+    | "binarna datoteka (ni pregledana)"
+    | "prevelika datoteka (ni pregledana)"
+    | "spremenjen zaupni tok"
+    | "tok bere kljuc A";
+  vir: "delovno drevo" | "commit";
+  vrstica?: number;
+};
+
+const IP_NAPRAVE = /(?<![\d.])(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d{1,3}){2}|169\.254(?:\.\d{1,3}){2})(?![\d.]*\d)/;
+const ubezi = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const zgostitevVrstice = (v: string) => sha256(v.trim()).slice(0, 32);
+
+/** Slike in pisave, ki so obicajne v javni kodi (ostala binarna vsebina je najdba). */
+function jeZnanaBinarna(buf: Buffer, pot: string): boolean {
+  const z = buf.subarray(0, 12);
+  const h = z.toString("latin1");
+  if (pot === PREKRIVALO) return (buf[0] ?? 0) >= 0x80; // OpenPGP paket
+  return (
+    h.startsWith("\x89PNG") ||
+    h.startsWith("\xff\xd8\xff") ||
+    h.startsWith("GIF8") ||
+    (h.startsWith("RIFF") && h.slice(8, 12) === "WEBP") ||
+    h.startsWith("\x00\x00\x01\x00") ||
+    h.startsWith("wOFF") ||
+    h.startsWith("wOF2")
+  );
+}
+
+type KontekstPregleda = { osebno: RegExp | null; prekrivalo: Set<string>; tok: string | null };
+
+function preglejVsebino(datoteka: string, vir: NajdbaPregleda["vir"], buf: Buffer, k: KontekstPregleda, najdbe: NajdbaPregleda[]): void {
+  const dodaj = (vrsta: NajdbaPregleda["vrsta"], i?: number) => {
+    if (!najdbe.some((n) => n.datoteka === datoteka && n.vrsta === vrsta && n.vir === vir)) najdbe.push({ datoteka, vrsta, vir, ...(i !== undefined ? { vrstica: i + 1 } : {}) });
   };
-  vrstice.forEach((v, i) => {
+  if (k.osebno?.test(datoteka)) dodaj("domaca pot ali ime");
+  if (buf.length > NAJVEC_PREGLEDA_DATOTEKE) return dodaj("prevelika datoteka (ni pregledana)");
+  let besedilo: string;
+  if ((buf[0] === 0xff && buf[1] === 0xfe) || (buf[0] === 0xfe && buf[1] === 0xff)) {
+    besedilo = new TextDecoder(buf[0] === 0xff ? "utf-16le" : "utf-16be").decode(buf);
+  } else if (buf.subarray(0, 8000).includes(0)) {
+    if (!jeZnanaBinarna(buf, datoteka)) dodaj("binarna datoteka (ni pregledana)");
+    return;
+  } else {
+    besedilo = buf.toString("utf8");
+  }
+  if (datoteka === TOK_ZAUPNE_GRADNJE) {
+    if (besedilo !== k.tok) dodaj("spremenjen zaupni tok");
+  } else if (/^\.github\/workflows\//.test(datoteka) && /ZAUPNO_KLJUC/.test(besedilo)) {
+    dodaj("tok bere kljuc A");
+  }
+  besedilo.split("\n").forEach((v, i) => {
     if (ZASEBNI_KLJUC.test(v)) dodaj("zasebni kljuc", i);
     else if (zakrijZnaneSkrivnosti(v) !== v) dodaj("skrivnost", i);
     if (IP_NAPRAVE.test(v)) dodaj("IP naprave", i);
     if (k.osebno?.test(v)) dodaj("domaca pot ali ime", i);
-    if (k.prekrivalo.size && k.prekrivalo.has(v.trim())) dodaj("koda iz prekrivala", i);
+    if (k.prekrivalo.size && v.trim().length >= 24 && k.prekrivalo.has(zgostitevVrstice(v))) dodaj("koda iz prekrivala", i);
   });
 }
 
+/** Zgostitve vrstic zaupnih datotek (dovolj dolge, da niso splosne); shranijo se v stanje, da veljajo tudi, ko datoteke ni vec. */
+async function vrsticePrekrivala(repo: string, datoteke: string[]): Promise<string[]> {
+  const vrstice = new Set<string>();
+  for (const d of datoteke) {
+    const buf = await readFile(path.join(repo, d)).catch(() => null);
+    if (!buf || buf.length > NAJVEC_PREGLEDA_DATOTEKE || buf.subarray(0, 8000).includes(0)) continue;
+    for (const v of buf.toString("utf8").split("\n")) if (v.trim().length >= 24) vrstice.add(zgostitevVrstice(v));
+  }
+  return [...vrstice];
+}
+
 /**
- * Pregled pred potiskom: v nesifriranih datotekah (delovno drevo brez prezrtih in vsi blobi commitov, ki jih oddaljeni repozitorij se
- * nima) ne sme biti kode iz prekrivala, zasebnih kljucev, zetonov, IP naprav, domace poti ali imena. Najdba nima vsebine (samo mesto).
+ * Pregled pred potiskom: v nesifriranih datotekah (delovno drevo brez prezrtih in vsi blobi, poti in metapodatki commitov, ki jih CILJ
+ * potiska se nima) ne sme biti kode iz prekrivala, zasebnih kljucev, zetonov, IP naprav, domace poti ali imena; zaupni tok mora biti
+ * tak, kot ga je pripravila Lina. Kar ni mogoce pregledati, je najdba; napaka git zavrne pregled. Najdba nima vsebine (samo mesto).
  */
 export async function preglejPredPotiskom(
   root: string,
-  m: { repo: string; zaupne?: string[]; imena?: string[] },
+  m: { repo: string; zaupne?: string[]; imena?: string[]; oddaljeni?: string },
   odv: ZaupnoOdv = {},
 ): Promise<{ ok: boolean; najdbe: NajdbaPregleda[]; pregledanih: number }> {
   const repo = await korenRepozitorija(odv, m.repo);
+  const oddaljeni = m.oddaljeni ?? "origin";
+  if (!IME_ODDALJENEGA.test(oddaljeni)) throw new NapakaZaupno("Neveljavno ime oddaljenega repozitorija.");
   const s = await preberiStanje(root);
-  const zaupne = [...new Set([...(m.zaupne ?? []), ...(s.repozitoriji?.[repo]?.zaupne ?? [])])];
+  const zapis = s.repozitoriji?.[repo];
+  const zaupne = [...new Set([...(m.zaupne ?? []), ...(zapis?.zaupne ?? [])])];
   const dom = odv.dom ?? homedir();
   const uporabnik = odv.uporabnik ?? userInfo().username;
   const osebni = [dom.length > 1 ? ubezi(dom) : null, ...[uporabnik, ...(m.imena ?? [])].filter((x) => x && x.length >= 3).map((x) => `(?<![A-Za-z0-9])${ubezi(x)}(?![A-Za-z0-9])`)].filter(Boolean);
-  const k = { osebno: osebni.length ? new RegExp(osebni.join("|"), "i") : null, prekrivalo: await vrsticePrekrivala(repo, zaupne) };
+  const zdajsnje: string[] = [];
+  for (const z of zaupne) await navadneDatoteke(repo, z, zdajsnje).catch(() => undefined);
+  const k: KontekstPregleda = {
+    osebno: osebni.length ? new RegExp(osebni.join("|"), "i") : null,
+    prekrivalo: new Set([...(zapis?.vrstice ?? []), ...(await vrsticePrekrivala(repo, zdajsnje))]),
+    tok: zapis?.skripta && s.lastnik ? tokZaupneGradnje(s.lastnik.odtis, zapis.skripta, (await javniDel(root, "lastnik")).toString("utf8")) : null,
+  };
   const najdbe: NajdbaPregleda[] = [];
   const jeZaupna = (d: string) => zaupne.some((z) => d === z || d.startsWith(`${z.replace(/\/+$/, "")}/`));
   let pregledanih = 0;
 
-  // delovno drevo: sledene in nove neprezrte datoteke
+  // delovno drevo: sledene in nove neprezrte datoteke (zaupna tu = sledena ali neprezrta, torej bi sla nesifrirana v commit)
   const ls = await git(odv, repo, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
-  if (ls.koda !== 0) throw new NapakaZaupno("git ls-files ni uspel.");
+  if (ls.koda !== 0) throw new NapakaZaupno("git ls-files ni uspel; pregled ni mogoc.");
   for (const d of ls.izhod.toString("utf8").split("\0").filter(Boolean)) {
-    // ls-files brez prezrtih: zaupna datoteka tu je sledena ali neprezrta, torej bi sla nesifrirana v commit
     if (jeZaupna(d)) {
       najdbe.push({ datoteka: d, vrsta: "nesifrirana zaupna datoteka", vir: "delovno drevo" });
       continue;
     }
     const st = await lstat(path.join(repo, d)).catch(() => null);
-    if (!st?.isFile() || st.size > NAJVEC_PREGLEDA_DATOTEKE) continue;
-    preglejBesedilo(d, "delovno drevo", await readFile(path.join(repo, d)), k, najdbe);
+    if (!st?.isFile()) continue; // izbrisana v delovnem drevesu ali povezava (povezava nosi samo pot, ta je v commitu)
+    if (st.size > NAJVEC_PREGLEDA_DATOTEKE) {
+      najdbe.push({ datoteka: d, vrsta: "prevelika datoteka (ni pregledana)", vir: "delovno drevo" });
+      continue;
+    }
+    preglejVsebino(d, "delovno drevo", await readFile(path.join(repo, d)), k, najdbe);
     pregledanih++;
   }
 
-  // commiti, ki jih oddaljeni repozitorij se nima (vsi, ce oddaljenega ni)
-  const imaHead = (await git(odv, repo, ["rev-parse", "--verify", "-q", "HEAD"])).koda === 0;
-  if (imaHead) {
-    const objekti = await git(odv, repo, ["rev-list", "--objects", "HEAD", "--not", "--remotes"]);
-    if (objekti.koda !== 0) throw new NapakaZaupno("git rev-list ni uspel.");
+  // commiti, ki jih cilj potiska se nima (vsi, ce cilja se ni): blobi, poti in metapodatki (avtor, e-naslov, sporocilo)
+  if ((await git(odv, repo, ["rev-parse", "--verify", "-q", "HEAD"])).koda === 0) {
+    const obseg = ["HEAD", "--not", `--remotes=${oddaljeni}`];
+    const objekti = await git(odv, repo, ["rev-list", "--objects", ...obseg]);
+    if (objekti.koda !== 0) throw new NapakaZaupno("git rev-list ni uspel; pregled ni mogoc.");
     const poti = new Map<string, string>();
     for (const v of objekti.izhod.toString("utf8").split("\n")) {
       const i = v.indexOf(" ");
       if (i > 0) poti.set(v.slice(0, i), v.slice(i + 1));
     }
     if (poti.size) {
-      const vrste = await git(odv, repo, ["cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"], { vhod: Buffer.from([...poti.keys()].join("\n") + "\n") });
-      for (const v of vrste.izhod.toString("utf8").split("\n")) {
+      const vrsteObj = await git(odv, repo, ["cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"], { vhod: Buffer.from([...poti.keys()].join("\n") + "\n") });
+      if (vrsteObj.koda !== 0) throw new NapakaZaupno("git cat-file ni uspel; pregled ni mogoc.");
+      for (const v of vrsteObj.izhod.toString("utf8").split("\n")) {
         const [sha, tip, vel] = v.split(" ");
-        if (!sha || tip !== "blob" || Number(vel) > NAJVEC_PREGLEDA_DATOTEKE) continue;
+        if (!sha || tip !== "blob") continue;
         const d = poti.get(sha)!;
         if (jeZaupna(d)) {
           najdbe.push({ datoteka: d, vrsta: "nesifrirana zaupna datoteka", vir: "commit" });
           continue;
         }
+        if (Number(vel) > NAJVEC_PREGLEDA_DATOTEKE) {
+          najdbe.push({ datoteka: d, vrsta: "prevelika datoteka (ni pregledana)", vir: "commit" });
+          continue;
+        }
         const blob = await git(odv, repo, ["cat-file", "blob", sha]);
-        if (blob.koda === 0) preglejBesedilo(d, "commit", blob.izhod, k, najdbe);
+        if (blob.koda !== 0) throw new NapakaZaupno("git cat-file ni uspel; pregled ni mogoc.");
+        preglejVsebino(d, "commit", blob.izhod, k, najdbe);
         pregledanih++;
       }
+    }
+    const dnevnik = await git(odv, repo, ["log", "--format=%H%x00%an%n%ae%n%cn%n%ce%n%B%x00", ...obseg]);
+    if (dnevnik.koda !== 0) throw new NapakaZaupno("git log ni uspel; pregled ni mogoc.");
+    const deli = dnevnik.izhod.toString("utf8").split("\0");
+    for (let i = 0; i + 1 < deli.length; i += 2) {
+      const sha = deli[i]!.trim();
+      if (sha) preglejVsebino(`commit ${sha.slice(0, 12)}`, "commit", Buffer.from(deli[i + 1]!), k, najdbe);
     }
   }
   return { ok: najdbe.length === 0, najdbe, pregledanih };
@@ -606,18 +735,22 @@ export async function preglejPredPotiskom(
 
 /**
  * Tok po vzorcu zaupna-webkit.yml: samo rocni zagon s privzete veje in od lastnika, bash eksplicitno, kljuc A samo v env koraka
- * prekrivala, celoten izpis gradnje samo v sifriranem artefaktu (javno samo izid), izhodi sifrirani za dobesedni odtis lastnika v sveži
- * zbirki, nalaganje samo, ce je korak izhodov uspel (podtaknjen cistopis se ne objavi).
+ * prekrivala, gradnja kot loceni uporabnik brez sudo (ne more spremeniti gpg, tar, datotek ukazov toka in izhodov), celoten izpis gradnje
+ * samo v sifriranem artefaktu (javno samo izid), lastnikov javni kljuc dobesedno v toku in preverjen po odtisu, nalaganje samo, ce je
+ * korak izhodov uspel (podtaknjen cistopis se ne objavi).
  */
-export function tokZaupneGradnje(odtisLastnika: string, skripta: string): string {
+export function tokZaupneGradnje(odtisLastnika: string, skripta: string, javniLastnika: string): string {
   if (!ODTIS.test(odtisLastnika)) throw new NapakaZaupno("Neveljaven odtis.");
-  if (!VARNA_REL.test(skripta) || skripta.split("/").includes("..")) throw new NapakaZaupno("Neveljavna pot skripte gradnje.");
+  if (!VARNA_REL.test(skripta) || skripta.split("/").some((d) => d === ".." || d.startsWith("."))) throw new NapakaZaupno("Neveljavna pot skripte gradnje.");
+  const javni = javniLastnika.replace(/\r/g, "");
+  if (!JAVNI_KLJUC.test(javni) || javni.includes("KLJUC_LASTNIKA")) throw new NapakaZaupno("Neveljaven javni kljuc lastnika.");
+  const javniVToku = javni.trimEnd().split("\n").map((v) => `          ${v}`.trimEnd()).join("\n");
   const pogoj = "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}";
   return `name: Zaupna gradnja (Lina)
 # Pripravila Lina (naloga 45). Neobjavljeno delo je SAMO v zaupno/prekrivalo.tar.gpg (kljuc A: skrivnost ZAUPNO_KLJUC v okolju
-# zaupno, omejenem na privzeto vejo). Izhodi in dnevniki so sifrirani za lastnikov kljuc (odtis spodaj); tekac jih ne more prebrati.
-# Javni dnevnik ima samo izide korakov. Spremembe tega toka in zaupno/ gredo samo prek lastnika.
-# Preostalo tveganje: med gradnjo je prekrivalo odsifrirano na tekacu in koda gradnje ga lahko bere.
+# zaupno, ki mora biti omejeno na privzeto vejo). Izhodi in dnevniki so sifrirani za lastnikov kljuc (odtis spodaj); tekac jih ne more
+# prebrati. Javni dnevnik ima samo izide korakov. Gradnja tece kot uporabnik graditelj brez sudo. Spremembe tega toka in zaupno/ gredo
+# samo prek lastnika. Preostalo tveganje: med gradnjo je prekrivalo odsifrirano in koda gradnje ga lahko bere (in poslje po omrezju).
 on:
   workflow_dispatch:
 permissions:
@@ -634,6 +767,8 @@ jobs:
     if: ${pogoj}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      ZAUPNO_GRADITELJ_DOM: /home/graditelj
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -648,11 +783,20 @@ jobs:
           printf '%s\\n' "$ZAUPNO_KLJUC" | gpg --homedir "$H" --batch --quiet --import >/dev/null 2>&1 || { echo "::error::uvoz kljuca A ni uspel"; exit 1; }
           gpg --homedir "$H" --batch --quiet --decrypt zaupno/prekrivalo.tar.gpg 2>/dev/null | tar -x --no-same-owner -f - || { echo "::error::prekrivalo se ni odsifriralo"; exit 1; }
           echo "prekrivalo razpakirano"
-      - name: Gradnja (celoten izpis samo v sifriranem dnevniku)
+      - name: Gradnja kot graditelj brez sudo (celoten izpis samo v sifriranem dnevniku)
         id: gradnja
         run: |
+          set -euo pipefail
+          G="$ZAUPNO_GRADITELJ_DOM"
+          sudo useradd --create-home --home-dir "$G" --shell /bin/bash graditelj
+          sudo install -d -o graditelj -g graditelj -m 700 "$G/delo" "$G/izdelki"
+          sudo cp -a "$GITHUB_WORKSPACE/." "$G/delo/"
+          sudo chown -R graditelj:graditelj "$G/delo"
           mkdir -p "$RUNNER_TEMP/dnevniki" "$RUNNER_TEMP/izdelki"
-          if ZAUPNO_IZHOD="$RUNNER_TEMP/izdelki" bash -- '${skripta}' > "$RUNNER_TEMP/dnevniki/gradnja.txt" 2>&1; then rc=0; else rc=$?; fi
+          if sudo -u graditelj -H env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$G" ZAUPNO_IZHOD="$G/izdelki" bash -c 'cd "$HOME/delo" && exec bash -- ./${skripta}' > "$RUNNER_TEMP/dnevniki/gradnja.txt" 2>&1 < /dev/null; then rc=0; else rc=$?; fi
+          sudo pkill -KILL -u graditelj || true
+          sudo cp -r "$G/izdelki/." "$RUNNER_TEMP/izdelki/"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/izdelki"
           echo "izid gradnje: $rc (celoten dnevnik je v sifriranem artefaktu)"
           exit "$rc"
       - name: Izhodi sifrirani za lastnika (tekac jih ne more prebrati)
@@ -662,7 +806,10 @@ jobs:
           set -euo pipefail
           H="$(mktemp -d /dev/shm/izhodi-XXXXXX)"; chmod 700 "$H"
           trap 'gpgconf --homedir "$H" --kill all >/dev/null 2>&1 || true; rm -rf "$H"' EXIT
-          gpg --homedir "$H" --batch --quiet --no-options --import ${JAVNI_B_V_REPO} >/dev/null 2>&1
+          cat > "$H/lastnik.asc" <<'KLJUC_LASTNIKA'
+${javniVToku}
+          KLJUC_LASTNIKA
+          gpg --homedir "$H" --batch --quiet --no-options --import "$H/lastnik.asc" >/dev/null 2>&1
           if ! gpg --homedir "$H" --batch --no-options --with-colons --list-keys ${odtisLastnika} 2>/dev/null | grep -qx 'fpr:::::::::${odtisLastnika}:'; then echo "::error::odtis lastnikovega kljuca se ne ujema"; exit 1; fi
           mkdir -m 700 "$RUNNER_TEMP/izhod"
           mkdir -p "$RUNNER_TEMP/dnevniki" "$RUNNER_TEMP/izdelki"
@@ -688,20 +835,23 @@ export async function pripraviZaupnoGradnjo(
   root: string,
   m: { repo: string; zaupne: string[]; skripta: string; mapaKljucev?: string; imena?: string[] },
   odv: ZaupnoOdv = {},
-): Promise<{ prekrivalo: string; tok: string; datotek: number; pregled: Awaited<ReturnType<typeof preglejPredPotiskom>>; predlog: ReturnType<typeof kdajSifrirati> }> {
+): Promise<{ prekrivalo: string; tok: string; datotek: number; skriptaSha256: string | null; pregled: Awaited<ReturnType<typeof preglejPredPotiskom>>; predlog: ReturnType<typeof kdajSifrirati> }> {
   const repo = await korenRepozitorija(odv, m.repo);
   if (!Array.isArray(m.zaupne) || !m.zaupne.length || m.zaupne.length > NAJVEC_ZAUPNIH) throw new NapakaZaupno("Seznam zaupnih datotek je prazen ali predolg.");
   const zaupne = [...new Set(m.zaupne.map((z) => String(z).replace(/\/+$/, "")))];
   for (const z of zaupne) {
-    if (!VARNA_REL.test(z) || z.split("/").some((d) => d === ".." || d === "." || d === "") || /^(?:\.git|\.github|zaupno)(?:\/|$)/.test(z)) {
+    if (!VARNA_REL.test(z) || z.split("/").some((d) => d === ".." || d === "" || d.startsWith(".")) || /^zaupno(?:\/|$)/.test(z)) {
       throw new NapakaZaupno(`Neveljavna zaupna pot: ${z}`);
     }
+    // vsak del poti brez povezave: realpath mora biti natanko pot v repozitoriju (povezava data -> ~/.ssh bi sicer sla v prekrivalo)
+    const prava = await realpath(path.join(repo, z)).catch(() => null);
+    if (prava !== path.join(repo, z)) throw new NapakaZaupno(`Zaupna pot ne obstaja ali vsebuje povezavo: ${z}`);
   }
   const kljuci = await pripraviKljuce(root, { mapa: m.mapaKljucev }, odv);
   if (znotraj(repo, await resnicnaPot(kljuci.mapa))) throw new NapakaZaupno("Mapa kljucev je v repozitoriju.");
   const datoteke: string[] = [];
   for (const z of zaupne) await navadneDatoteke(repo, z, datoteke);
-  const tok = tokZaupneGradnje(kljuci.lastnik.odtis, m.skripta);
+  const tok = tokZaupneGradnje(kljuci.lastnik.odtis, m.skripta, (await javniDel(root, "lastnik")).toString("utf8"));
 
   await mkdir(path.join(repo, "zaupno"), { recursive: true });
   const prekrivalo = path.join(repo, PREKRIVALO);
@@ -715,7 +865,6 @@ export async function pripraviZaupnoGradnjo(
     await unlink(zacasno).catch(() => undefined);
     throw e;
   }
-  await zapisiAtomarno(path.join(repo, JAVNI_B_V_REPO), await javniDel(root, "lastnik"), 0o644);
   await mkdir(path.join(repo, ".github", "workflows"), { recursive: true });
   await zapisiAtomarno(path.join(repo, TOK_ZAUPNE_GRADNJE), tok, 0o644);
 
@@ -729,22 +878,39 @@ export async function pripraviZaupnoGradnjo(
     await zapisiAtomarno(gi, `${prej}${prej && !prej.endsWith("\n") ? "\n" : ""}${[...glava, ...manjkajo].join("\n")}\n`, 0o644);
   }
 
-  const s = await preberiStanje(root);
-  await zapisiStanje(root, { ...s, repozitoriji: { ...(s.repozitoriji ?? {}), [repo]: { zaupne } } });
+  // stanje: unija zaupnih poti in zgostitev vrstic (nikoli manj kot prej: pregled velja tudi za prejsnja prekrivala)
+  await vVrsti(root, async () => {
+    const s = await preberiStanje(root);
+    const prej = s.repozitoriji?.[repo];
+    const zapis: ZapisRepozitorija = {
+      zaupne: [...new Set([...(prej?.zaupne ?? []), ...zaupne])],
+      skripta: m.skripta,
+      vrstice: [...new Set([...(prej?.vrstice ?? []), ...(await vrsticePrekrivala(repo, datoteke))])],
+    };
+    await zapisiStanje(root, { ...s, repozitoriji: { ...(s.repozitoriji ?? {}), [repo]: zapis } });
+  });
 
   const vsebine: { pot: string; vsebina: string }[] = [];
   for (const d of datoteke.slice(0, 2000)) {
     const buf = await readFile(path.join(repo, d)).catch(() => null);
     if (buf && buf.length <= NAJVEC_PREGLEDA_DATOTEKE) vsebine.push({ pot: d, vsebina: buf.toString("utf8") });
   }
+  const skriptaBuf = await readFile(path.join(repo, m.skripta)).catch(() => null);
   const pregled = await preglejPredPotiskom(root, { repo, zaupne, imena: m.imena }, odv);
-  return { prekrivalo, tok: path.join(repo, TOK_ZAUPNE_GRADNJE), datotek: datoteke.length, pregled, predlog: kdajSifrirati(vsebine) };
+  return {
+    prekrivalo,
+    tok: path.join(repo, TOK_ZAUPNE_GRADNJE),
+    datotek: datoteke.length,
+    skriptaSha256: skriptaBuf ? sha256(skriptaBuf) : null,
+    pregled,
+    predlog: kdajSifrirati(vsebine),
+  };
 }
 
 // --- lastnikov »da«: predlog z zgostitvijo ----------------------------------------------------------------------
 
 export type Dejanje =
-  | { vrsta: "potisk"; repo: string; oddaljeni: string; veja: string; commit: string }
+  | { vrsta: "potisk"; repo: string; oddaljeni: string; url: string; veja: string; commit: string }
   | { vrsta: "skrivnost"; repozitorij: string; okolje: string; ime: string; odtis: string };
 
 type Predlog = { id: string; nakljucno: string; zgostitev: string; dejanje: Dejanje; potece: number };
@@ -756,23 +922,15 @@ async function preberiPredloge(root: string, zdaj: number): Promise<Predlog[]> {
   return (JSON.parse(surovo) as Predlog[]).filter((p) => p.potece > zdaj);
 }
 
-const vrste = new Map<string, Promise<unknown>>();
-function vVrsti<T>(root: string, delo: () => Promise<T>): Promise<T> {
-  const prej = vrste.get(root) ?? Promise.resolve();
-  const n = prej.then(delo, delo);
-  vrste.set(root, n.catch(() => undefined));
-  return n;
-}
-
-const IME_VEJE = /^(?!.*\.\.)(?!\/)(?!.*\/$)(?!.*\.lock$)[A-Za-z0-9._/-]{1,200}$/;
-const IME_ODDALJENEGA = /^[A-Za-z0-9._-]{1,64}$/;
+const IME_VEJE = /^(?!.*\.\.)(?![/-])(?!.*\/$)(?!.*\.lock$)[A-Za-z0-9._/-]{1,200}$/;
 const REPOZITORIJ = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const IME_SKRIVNOSTI = /^[A-Z_][A-Z0-9_]{0,63}$/;
 const IME_OKOLJA = /^[A-Za-z0-9_.-]{1,64}$/;
 
 /**
- * Predlog dejanja za lastnika. Vrne opis (lastnik ga vidi) in zgostitev, ki jo dobi SAMO lastnikov vmesnik (ne model): dejanje se izvede
- * samo z isto zgostitvijo, enkrat, v 10 min. Nakljucni del je samo v mapi podatkov Line, zato zgostitve ni mogoce izracunati vnaprej.
+ * Predlog dejanja za lastnika. Vrne opis (lastnik ga vidi) in zgostitev, ki jo sme dobiti SAMO lastnikov vmesnik (ne model, ne izid
+ * orodja): dejanje se izvede samo z isto zgostitvijo, enkrat, v 10 min. Nakljucni del je samo v mapi podatkov Line, zato zgostitve ni
+ * mogoce izracunati vnaprej. Naloga 44: klicatelj, ki zgostitev preda modelu, potrditev izniči.
  */
 export async function predlagajDejanje(
   root: string,
@@ -783,10 +941,11 @@ export async function predlagajDejanje(
   if (vhod.vrsta === "potisk") {
     const repo = await korenRepozitorija(odv, vhod.repo);
     const oddaljeni = vhod.oddaljeni ?? "origin";
-    if (!IME_VEJE.test(vhod.veja) || !IME_ODDALJENEGA.test(oddaljeni)) throw new NapakaZaupno("Neveljavno ime veje ali oddaljenega repozitorija.");
+    if (!IME_VEJE.test(vhod.veja)) throw new NapakaZaupno("Neveljavno ime veje.");
+    const url = await urlOddaljenega(odv, repo, oddaljeni);
     const r = await git(odv, repo, ["rev-parse", "--verify", "HEAD^{commit}"]);
     if (r.koda !== 0) throw new NapakaZaupno("Repozitorij nima commita.");
-    d = { vrsta: "potisk", repo, oddaljeni, veja: vhod.veja, commit: r.izhod.toString("utf8").trim() };
+    d = { vrsta: "potisk", repo, oddaljeni, url, veja: vhod.veja, commit: r.izhod.toString("utf8").trim() };
   } else {
     const s = await preberiStanje(root);
     if (!s.ci) throw new NapakaZaupno("Kljuca A se ni (najprej pripravi_zaupno_gradnjo).");
@@ -804,8 +963,8 @@ export async function predlagajDejanje(
     await zapisiAtomarno(path.join(await pripraviMapoZaupno(root), DATOTEKA_PREDLOGOV), JSON.stringify(predlogi));
     const opis =
       d.vrsta === "potisk"
-        ? `Potisk commita ${d.commit.slice(0, 12)} iz ${d.repo} na ${d.oddaljeni}/${d.veja} (brez --force; pred potiskom pregled nesifriranih datotek).`
-        : `Nastavitev skrivnosti ${d.ime} v okolju ${d.okolje} repozitorija ${d.repozitorij} (kljuc A, odtis ${d.odtis}); vrednost gre v gh prek stdin.`;
+        ? `Potisk commita ${d.commit.slice(0, 12)} iz ${d.repo} na ${urlZaPrikaz(d.url)} (${d.oddaljeni}), veja ${d.veja} (brez --force; pred potiskom pregled nesifriranih datotek).`
+        : `Nastavitev skrivnosti ${d.ime} v okolju ${d.okolje} repozitorija ${d.repozitorij} (kljuc A, odtis ${d.odtis}); okolje mora biti omejeno na veje, vrednost gre v gh prek stdin.`;
     return { id, zgostitev, opis };
   });
 }
@@ -829,28 +988,39 @@ async function porabiPredlog(root: string, potrditev: unknown, vrsta: Dejanje["v
   });
 }
 
-/** Potisk samo s potrditvijo, samo potrjen commit, brez --force, samo ce pregled pred potiskom nima najdb. */
+/** Potisk samo s potrditvijo, samo potrjen commit na potrjen URL, brez --force in kavljev, samo ce pregled pred potiskom nima najdb. */
 export async function potisniZaupno(root: string, potrditev: unknown, odv: ZaupnoOdv = {}, imena?: string[]): Promise<{ veja: string; commit: string }> {
   const d = await porabiPredlog(root, potrditev, "potisk", odv);
   if (d.vrsta !== "potisk") throw new NapakaZaupno("Napacna vrsta dejanja.");
   const zdaj = await git(odv, d.repo, ["rev-parse", "--verify", "HEAD^{commit}"]);
   if (zdaj.izhod.toString("utf8").trim() !== d.commit) throw new NapakaZaupno("Veja se je od predloga premaknila; lastnik je potrdil drug commit.");
-  const pregled = await preglejPredPotiskom(root, { repo: d.repo, imena }, odv);
+  if ((await urlOddaljenega(odv, d.repo, d.oddaljeni)) !== d.url) throw new NapakaZaupno("Naslov oddaljenega repozitorija se je od predloga spremenil.");
+  const pregled = await preglejPredPotiskom(root, { repo: d.repo, imena, oddaljeni: d.oddaljeni }, odv);
   if (!pregled.ok) throw new NapakaZaupno(`Pregled pred potiskom je nasel ${pregled.najdbe.length} tezav: ${pregled.najdbe.map((n) => `${n.datoteka} (${n.vrsta})`).join(", ")}`);
-  const r = await git(odv, d.repo, ["push", "--porcelain", d.oddaljeni, `${d.commit}:refs/heads/${d.veja}`]);
+  const r = await git(odv, d.repo, ["push", "--porcelain", "--no-verify", d.url, `${d.commit}:refs/heads/${d.veja}`]);
   if (r.koda !== 0) throw new NapakaZaupno("git push ni uspel (brez --force; preveri vejo na oddaljenem repozitoriju).");
   return { veja: d.veja, commit: d.commit };
 }
 
 /**
- * Kljuc A v skrivnost okolja GitHub: samo s potrditvijo; vrednost se prebere iz lastnikove datoteke (privzeto mapa kljucev), preveri po
- * odtisu in gre v gh SAMO prek stdin (nikoli v argument ali okolje). Buffer se po uporabi prepise.
+ * Kljuc A v skrivnost okolja GitHub: samo s potrditvijo; okolje mora imeti omejitev vej (sicer ga bere vsaka veja); datoteka mora
+ * vsebovati natanko kljuc A (preverjen po odtisu); v gh gre SAMO prek stdin iz gpg izvozen kljuc A (nikoli argument, okolje ali cela
+ * datoteka). Bufferji se po uporabi prepisejo.
  */
 export async function nastaviSkrivnostCI(root: string, potrditev: unknown, m: { kljuc?: string } = {}, odv: ZaupnoOdv = {}): Promise<{ repozitorij: string; okolje: string; ime: string }> {
   const d = await porabiPredlog(root, potrditev, "skrivnost", odv);
   if (d.vrsta !== "skrivnost") throw new NapakaZaupno("Napacna vrsta dejanja.");
   const s = await preberiStanje(root);
   if (!s.lastnik || !s.ci || s.ci.odtis !== d.odtis) throw new NapakaZaupno("Kljuc A se je od predloga spremenil.");
+  const ghEnv = { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" };
+  const okolje = await zazeni(odv.gh ?? "gh", ["api", `repos/${d.repozitorij}/environments/${d.okolje}`], { env: ghEnv, rokMs: 60_000 });
+  let politika: unknown = null;
+  try {
+    politika = (JSON.parse(okolje.izhod.toString("utf8")) as { deployment_branch_policy?: unknown }).deployment_branch_policy ?? null;
+  } catch {
+    politika = null;
+  }
+  if (okolje.koda !== 0 || !politika) throw new NapakaZaupno(`Okolje ${d.okolje} v ${d.repozitorij} ne obstaja ali nima omejitve vej; kljuca A ne nastavim (nastavi omejitev na privzeto vejo).`);
   const pot = await realpath(m.kljuc ?? path.join(s.lastnik.mapa, IME_ZASEBNEGA_A)).catch(() => null);
   const st = pot ? await stat(pot) : null;
   if (!pot || !st?.isFile() || st.size > NAJVEC_KLJUCA) throw new NapakaZaupno("Datoteke s kljucem A ni (lastnik jo hrani; podaj pot).");
@@ -858,15 +1028,17 @@ export async function nastaviSkrivnostCI(root: string, potrditev: unknown, m: { 
   try {
     if (!ZASEBNI_KLJUC.test(kljuc.toString("latin1"))) throw new NapakaZaupno("Datoteka ni zasebni kljuc.");
     await zZacasnoZbirko(odv, async (gpg) => {
-      if ((await gpg(["--import"], { vhod: kljuc })).koda !== 0) throw new NapakaZaupno("Uvoz kljuca A ni uspel.");
-      if (!odtisiIzSeznama((await gpg(["--with-colons", "--list-secret-keys"])).izhod, "sec").includes(d.odtis)) throw new NapakaZaupno("Datoteka ni kljuc A te Line (odtis se ne ujema).");
+      const odtisi = await uvoziZasebni(gpg, kljuc);
+      if (odtisi.length !== 1 || odtisi[0] !== d.odtis) throw new NapakaZaupno("Datoteka ni (samo) kljuc A te Line (odtis se ne ujema ali je v njej vec kljucev).");
+      const izvoz = await gpg(["--pinentry-mode", "loopback", "--passphrase", "", "--armor", "--export-secret-keys", d.odtis]);
+      try {
+        if (izvoz.koda !== 0) throw new NapakaZaupno("Izvoz kljuca A ni uspel.");
+        const r = await zazeni(odv.gh ?? "gh", ["secret", "set", d.ime, "--env", d.okolje, "-R", d.repozitorij], { env: ghEnv, vhod: izvoz.izhod, rokMs: 60_000 });
+        if (r.koda !== 0) throw new NapakaZaupno("gh secret set ni uspel.");
+      } finally {
+        izvoz.izhod.fill(0);
+      }
     });
-    const r = await zazeni(odv.gh ?? "gh", ["secret", "set", d.ime, "--env", d.okolje, "-R", d.repozitorij], {
-      env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" },
-      vhod: kljuc,
-      rokMs: 60_000,
-    });
-    if (r.koda !== 0) throw new NapakaZaupno("gh secret set ni uspel.");
   } finally {
     kljuc.fill(0);
   }
@@ -879,6 +1051,7 @@ type PreveriPot = (root: string, surova: unknown, nacin: "beri" | "pisi") => Pro
 
 const napaka = (n: string) => ({ ok: false as const, napaka: n });
 const sporocilo = (e: unknown) => (e instanceof NapakaZaupno ? e.message : "Napaka pri sifriranju (podrobnosti niso prikazane, ker lahko vsebujejo zaupne podatke).");
+const BREZ_POTRDITVE = "Brez lastnikove potrditve tega klica ne sifriram in ne odsifriram.";
 
 /** Tanka orodja za orkestratorja; vsa pisejo, zato vedno z lastnikovo potrditvijo. Potisk in skrivnost NISTA orodji modela (glej predlagajDejanje). */
 export function orodjaZaupno(root: string, dovoljenaPot: PreveriPot, odv: ZaupnoOdv = {}): OrodjeOrkestratorja[] {
@@ -890,8 +1063,8 @@ export function orodjaZaupno(root: string, dovoljenaPot: PreveriPot, odv: Zaupno
         ime: "sifriraj_mapo",
         opis:
           "Zapakira mapo (tar) in jo sifrira za lastnikov javni kljuc (gpg). Ob prvi rabi ustvari lastnikov par kljucev: zasebni del gre SAMO v " +
-          "lastnikovo mapo kljucev (privzeto ~/Dokumenti/Lina-kljuci, dovoljenja 600), Lina ga ne obdrzi. Izid: pot, odtis, navodilo za obnovo. " +
-          "Zasebnega kljuca nikoli ne izpisi, ne posiljaj in ne prosi lastnika, naj ga prilepi v pogovor.",
+          "lastnikovo mapo kljucev (privzeto ~/Dokumenti/Lina-kljuci, dovoljenja 600; drugo mapo izbere lastnik), Lina ga ne obdrzi. Izid: pot, " +
+          "odtis, navodilo za obnovo. Zasebnega kljuca nikoli ne izpisi, ne posiljaj in ne prosi lastnika, naj ga prilepi v pogovor.",
         parametri: {
           type: "object",
           properties: { mapa: { type: "string", maxLength: 512 }, izhod: { type: "string", maxLength: 512 }, mapaKljucev: { type: "string", maxLength: 512 } },
@@ -899,7 +1072,7 @@ export function orodjaZaupno(root: string, dovoljenaPot: PreveriPot, odv: Zaupno
         },
       },
       izvedi: async (a, k) => {
-        if (k.potrjeno !== true) return napaka("Brez lastnikove potrditve tega klica ne sifriram in ne odsifriram.");
+        if (k.potrjeno !== true) return napaka(BREZ_POTRDITVE);
         const p = await dovoljenaPot(root, a.mapa, "beri");
         if ("napaka" in p) return napaka(p.napaka);
         const iz = await dovoljenaPot(root, a.izhod, "pisi");
@@ -922,10 +1095,10 @@ export function orodjaZaupno(root: string, dovoljenaPot: PreveriPot, odv: Zaupno
         ime: "pripravi_zaupno_gradnjo",
         opis:
           "Pripravi zaupno gradnjo v JAVNEM repozitoriju po vzorcu Safeer-gradnja-javna: nastete zaupne datoteke sifrira v zaupno/prekrivalo.tar.gpg " +
-          "(kljuc A za CI), doda tok .github/workflows/zaupna-gradnja.yml (bash, dnevniki in izhodi sifrirani za lastnikov kljuc, javno samo izidi), " +
-          "zaupne datoteke doda v .gitignore in pregleda nesifrirane datoteke (prekrivalo, kljuci, IP naprav, ime, domaca pot). Sifriranje predlagaj, ko " +
-          "koda vsebuje neobjavljeno ranljivost, kljuce ali kodo, ki je lastnik ne zeli javno (npr. Scit). Ne potiska in ne nastavlja skrivnosti: to sta " +
-          "lastnikova potrditev predloga.",
+          "(kljuc A za CI), doda tok .github/workflows/zaupna-gradnja.yml (bash, gradnja brez sudo, dnevniki in izhodi sifrirani za lastnikov kljuc, " +
+          "javno samo izidi), zaupne datoteke doda v .gitignore in pregleda nesifrirane datoteke (prekrivalo, kljuci, IP naprav, ime, domaca pot). " +
+          "Sifriranje predlagaj, ko koda vsebuje neobjavljeno ranljivost, kljuce ali kodo, ki je lastnik ne zeli javno (npr. Scit). Ne potiska in ne " +
+          "nastavlja skrivnosti: to sta lastnikova potrditev predloga.",
         parametri: {
           type: "object",
           properties: {
@@ -938,7 +1111,7 @@ export function orodjaZaupno(root: string, dovoljenaPot: PreveriPot, odv: Zaupno
         },
       },
       izvedi: async (a, k) => {
-        if (k.potrjeno !== true) return napaka("Brez lastnikove potrditve tega klica ne sifriram in ne odsifriram.");
+        if (k.potrjeno !== true) return napaka(BREZ_POTRDITVE);
         const p = await dovoljenaPot(root, a.repo, "pisi");
         if ("napaka" in p) return napaka(p.napaka);
         try {
@@ -952,9 +1125,10 @@ export function orodjaZaupno(root: string, dovoljenaPot: PreveriPot, odv: Zaupno
             ok: true,
             rezultat:
               `Zaupna gradnja pripravljena: ${r.prekrivalo} (${r.datotek} datotek), tok ${r.tok}.\n` +
+              `Skripta gradnje ${String(a.skripta)} sha256 ${r.skriptaSha256 ?? "(ni datoteke)"}: lastnik naj jo pregleda (na tekacu bere odsifrirano prekrivalo).\n` +
               `Predlog sifriranja: ${r.predlog.sifriraj ? `DA (${r.predlog.razlogi.join("; ")})` : "ni posebnega razloga (navadna javna koda je dovolj)"}.\n` +
               (r.pregled.ok ? `Pregled pred potiskom: brez najdb (${r.pregled.pregledanih} datotek).` : `Pregled pred potiskom: ${r.pregled.najdbe.length} najdb - pred potiskom popravi:\n${najdbe}`) +
-              "\nPotisk in skrivnost ZAUPNO_KLJUC (okolje zaupno) nastavi samo lastnik s potrditvijo.",
+              "\nPotisk in skrivnost ZAUPNO_KLJUC (okolje zaupno, omejeno na privzeto vejo) nastavi samo lastnik s potrditvijo.",
           };
         } catch (e) {
           return napaka(sporocilo(e));
@@ -968,22 +1142,22 @@ export function orodjaZaupno(root: string, dovoljenaPot: PreveriPot, odv: Zaupno
       definicija: {
         ime: "preberi_zaupni_izid",
         opis:
-          "Odsifrira sifriran izid (npr. izhodi.tar.gpg iz zaupne gradnje) z lastnikovim zasebnim kljucem, ki ga lastnik da za TO dejanje: podaj POT do " +
-          "datoteke s kljucem (npr. na USB), nikoli besedila kljuca. Kljuc se uporabi samo v pomnilniku in pozabi; cistopis gre v lastnikovo mapo " +
-          "(privzeto ~/Dokumenti/Lina-izidi), izid je pot in velikost.",
+          "Odsifrira sifriran izid .tar.gpg (npr. izhodi.tar.gpg iz zaupne gradnje) z lastnikovim zasebnim kljucem, ki ga lastnik da za TO dejanje: " +
+          "podaj POT do datoteke s kljucem (npr. na USB), nikoli besedila kljuca. Kljuc se uporabi samo v pomnilniku in pozabi; arhiv gre v " +
+          "~/Dokumenti/Lina-izidi pod imenom izid-<zgostitev>.tar, izid orodja je pot in velikost.",
         parametri: {
           type: "object",
-          properties: { datoteka: { type: "string", maxLength: 512 }, kljuc: { type: "string", maxLength: 512 }, izhodnaMapa: { type: "string", maxLength: 512 } },
+          properties: { datoteka: { type: "string", maxLength: 512 }, kljuc: { type: "string", maxLength: 512 } },
           required: ["datoteka", "kljuc"],
         },
       },
       izvedi: async (a, k) => {
-        if (k.potrjeno !== true) return napaka("Brez lastnikove potrditve tega klica ne sifriram in ne odsifriram.");
+        if (k.potrjeno !== true) return napaka(BREZ_POTRDITVE);
         for (const v of [a.datoteka, a.kljuc]) {
           if (typeof v !== "string" || !path.isAbsolute(v) || /[\u0000-\u001f\u007f]/.test(v) || v.split(/[\\/]+/).includes("..")) return napaka("Poti morajo biti absolutne, brez .. in kontrolnih znakov.");
         }
         try {
-          const r = await preberiZaupniIzid(root, { datoteka: String(a.datoteka), kljuc: String(a.kljuc), ...(typeof a.izhodnaMapa === "string" ? { izhodnaMapa: a.izhodnaMapa } : {}) }, odv);
+          const r = await preberiZaupniIzid(root, { datoteka: String(a.datoteka), kljuc: String(a.kljuc) }, odv);
           return { ok: true, rezultat: `Odsifrirano v ${r.pot} (${r.velikost} B). Kljuc je pozabljen (zacasna zbirka pobrisana).` };
         } catch (e) {
           return napaka(sporocilo(e));

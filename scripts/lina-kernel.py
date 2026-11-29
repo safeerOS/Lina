@@ -104,8 +104,22 @@ def _znotraj(koren: Path, pot: Path) -> bool:
         return False
 
 
+def mape_kljucev_lastnika(dom: Path, podatki: Path | None) -> list[Path]:
+    """Naloga 45: mapa kljucev, ki jih je Lina predala lastniku (privzeta in iz zaupno/stanje.json); poskodovano stanje = cel dom."""
+    mape = [dom / "Dokumenti" / "Lina-kljuci"]
+    stanje = podatki / "zaupno" / "stanje.json" if podatki is not None else None
+    if stanje is not None and stanje.exists():
+        try:
+            mapa = json.loads(stanje.read_text(encoding="utf-8")).get("lastnik", {}).get("mapa")
+            if isinstance(mapa, str) and os.path.isabs(mapa):
+                mape.append(Path(mapa))
+        except (OSError, ValueError, AttributeError):
+            mape.append(dom)
+    return [m.resolve() for m in mape]
+
+
 def prepovedane_mape(dom: Path, podatki: Path | None) -> list[Path]:
-    mape = [(dom / p).resolve() for p in SKRITE_PREPOVEDANE]
+    mape = [(dom / p).resolve() for p in SKRITE_PREPOVEDANE] + mape_kljucev_lastnika(dom, podatki)
     if podatki is not None:
         mape.append(podatki.resolve())
     return mape
