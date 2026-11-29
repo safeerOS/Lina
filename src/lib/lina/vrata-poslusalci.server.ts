@@ -38,7 +38,7 @@ export async function poslusalciVrat(vrata: number, beri: Beri = privzetoBeri): 
       const [naslov, v] = s[1].split(":");
       if (v?.toUpperCase() !== cilj) continue;
       const uid = Number(s[7]);
-      if (Number.isInteger(uid)) izid.push({ zanka: jeZanka(naslov), vse: /^0+$/.test(naslov), uid });
+      if (Number.isInteger(uid)) izid.push({ zanka: jeZanka(naslov), vse: /^0+$/.test(naslov) || naslov.toUpperCase() === "0000000000000000FFFF000000000000", uid });
     }
   }
   return prebrano ? izid : null;

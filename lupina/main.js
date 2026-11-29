@@ -104,8 +104,9 @@ async function zazeniStreznik() {
     strez = null;
     if (koncujem) return;
     // naloga 87 (R4-14): sesutje streznika ni vec tiho (stdio je ignore, dnevnika ni) - lastnik vidi kodo izhoda
-    // samo pravo sesutje (koda != 0 brez signala); SIGTERM ob odjavi ali zaustavitvi ni sesutje
-    if (naslov && app.isReady() && signal === null && koda !== 0) dialog.showErrorBox("Lina", `Strežnik Line se je nepričakovano ustavil (koda ${koda ?? signal ?? "?"}). Lina se bo zaprla; odprite jo znova.`);
+    // SIGTERM/SIGINT/SIGHUP (odjava, zaustavitev) in cist izhod 0 nista sesutje; SIGKILL (OOM), SIGSEGV, SIGABRT in koda != 0 sta
+    const sesutje = signal ? !["SIGTERM", "SIGINT", "SIGHUP"].includes(signal) : koda !== 0;
+    if (naslov && app.isReady() && sesutje) dialog.showErrorBox("Lina", `Strežnik Line se je nepričakovano ustavil (koda ${koda ?? signal ?? "?"}). Lina se bo zaprla; odprite jo znova.`);
     app.quit();
   });
   await pocakajStreznik(vrata);

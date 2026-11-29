@@ -55,7 +55,11 @@ export function posodobiRacunalnike(sprememba: (r: SeznanjenRacunalnik[]) => Sez
     const data = await readJsonFile<{ racunalniki?: SeznanjenRacunalnik[] }>(root, DATOTEKA_MOJI_RACUNALNIKI).catch(() => {
       throw new Error("Seznama racunalnikov ni mogoce prebrati; Lina ga ne prepise.");
     });
-    const nov = sprememba(Array.isArray(data?.racunalniki) ? data!.racunalniki : []);
+    // drugi krog #11: veljaven JSON napacne oblike ni prazen seznam
+    if (data !== null && (typeof data !== "object" || Array.isArray(data) || (data.racunalniki !== undefined && !Array.isArray(data.racunalniki)))) {
+      throw new Error("Seznam racunalnikov ni v pricakovani obliki; Lina ga ne prepise.");
+    }
+    const nov = sprememba(data?.racunalniki ?? []);
     await shraniSeznanjeneRacunalnike(nov, root);
     return nov;
   });

@@ -203,7 +203,10 @@ function tujPoslusalec(vrata, beri, uid) {
       if (s.length < 8 || s[3] !== "0A" || (s[1].split(":")[1] || "").toUpperCase() !== cilj) continue;
       // samo zanka ali vsi naslovi (povezave na 127.0.0.1); root ni tuj
       const naslov = s[1].split(":")[0];
-      const naZanki = (naslov.length === 8 && naslov.slice(6, 8).toUpperCase() === "7F") || /^0+$/.test(naslov) || naslov.toUpperCase() === "00000000000000000000000001000000";
+      const h = naslov.toUpperCase();
+      // kot jeZanka/vse v vrata-poslusalci.server.ts: 127/8, ::1, ::ffff:127.x, 0.0.0.0, ::, ::ffff:0.0.0.0
+      const naZanki = (h.length === 8 && h.slice(6, 8) === "7F") || /^0+$/.test(h) || h === "00000000000000000000000001000000"
+        || (h.startsWith("0000000000000000FFFF0000") && (h.slice(30, 32) === "7F" || h === "0000000000000000FFFF000000000000"));
       if (naZanki && Number(s[7]) !== mojUid && Number(s[7]) !== 0) return true;
     }
   }
