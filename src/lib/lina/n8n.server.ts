@@ -398,13 +398,47 @@ export async function predlagajZagonTokaN8n(
  */
 const PARAMETRI_SMTP: Record<string, string> = { toEmail: "={{ $json.body.za }}", subject: "={{ $json.body.zadeva }}", text: "={{ $json.body.besedilo }}" };
 const DOVOLJENE_VRSTE_POSILJANJA = new Set(["n8n-nodes-base.webhook", "n8n-nodes-base.set", VRSTA_SMTP]);
+/**
+ * Naloga 70 (Grokov slepi pregled #3): SMTP samo z dovoljenimi kljuci (html, priloge, cc/bcc, replyTo - na vrhu ali v options - zavrnjeni);
+ * fromEmail vpise lastnik v n8n, a samo kot dobesedno besedilo (ne izraz). Set samo Linina predloga: imena iz PRIPRAVA_SET, dobesedne
+ * vrednosti (ime »body.besedilo« ali izraz »={{…}}« bi pred SMTP prepisal potrjeno telo).
+ */
+const KLJUCI_SMTP = new Set([...Object.keys(PARAMETRI_SMTP), "fromEmail", "emailFormat", "options", "resource", "operation"]);
+const IMENA_SET = new Set(["naloga", "kategorija", "urnik", "ustvarila"]);
+const zapis = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const dobesedno = (v: unknown) => typeof v === "string" && !v.startsWith("=") && !v.includes("{{");
+
+function jeLininSmtp(p: Record<string, unknown>): boolean {
+  const options = p.options === undefined ? {} : zapis(p.options);
+  return Object.keys(p).every((k) => KLJUCI_SMTP.has(k)) && Object.entries(PARAMETRI_SMTP).every(([k, v]) => p[k] === v)
+    && (p.fromEmail === undefined || dobesedno(p.fromEmail)) && (p.emailFormat === undefined || p.emailFormat === "text")
+    && (p.resource === undefined || p.resource === "email") && (p.operation === undefined || p.operation === "send")
+    && !!options && Object.entries(options).every(([k, v]) => k === "appendAttribution" && typeof v === "boolean");
+}
+
+function jeLininSet(p: Record<string, unknown>): boolean {
+  if (!Object.keys(p).every((k) => k === "assignments" || k === "options")) return false;
+  if (p.options !== undefined && Object.keys(zapis(p.options) ?? { x: 1 }).length) return false;
+  const a = zapis(p.assignments);
+  if (!a || Object.keys(a).some((k) => k !== "assignments") || !Array.isArray(a.assignments)) return false;
+  return a.assignments.every((x) => {
+    const d = zapis(x);
+    return !!d && Object.keys(d).every((k) => ["id", "name", "value", "type"].includes(k)) && IMENA_SET.has(String(d.name))
+      && dobesedno(d.value) && d.type === "string";
+  });
+}
+
 export function jeLininTokPosiljanja(surov: unknown): boolean {
   const vozlisca = (surov as { nodes?: unknown })?.nodes;
   if (!Array.isArray(vozlisca)) return false;
   const smtp = vozlisca.filter((n) => (n as { type?: unknown })?.type === VRSTA_SMTP);
   if (smtp.length !== 1 || !vozlisca.every((n) => DOVOLJENE_VRSTE_POSILJANJA.has(String((n as { type?: unknown })?.type)))) return false;
-  const p = ((smtp[0] as { parameters?: unknown }).parameters ?? {}) as Record<string, unknown>;
-  return Object.entries(PARAMETRI_SMTP).every(([k, v]) => p[k] === v) && !p.ccEmail && !p.bccEmail;
+  const params = (n: unknown) => zapis((n as { parameters?: unknown }).parameters ?? {});
+  return vozlisca.every((n) => {
+    const p = params(n);
+    const vrsta = (n as { type?: unknown }).type;
+    return !!p && (vrsta === VRSTA_SMTP ? jeLininSmtp(p) : vrsta === "n8n-nodes-base.set" ? jeLininSet(p) : true);
+  });
 }
 
 export type PrejetaPosta = { id: string; od: string; naslov: string | null; zadeva: string; datum: string; besedilo: string };

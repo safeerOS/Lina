@@ -8,12 +8,16 @@
  */
 import { spawn } from "node:child_process";
 import { chmod, lstat, mkdir, open, writeFile } from "node:fs/promises";
+import net from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
 import { ownerExists } from "./auth.server.ts";
 import {
   NAJVEC_BAJTOV_DNEVNIKA,
+  NAJVEC_BAJTOV_GLAVE,
   NAJVEC_OBDELANIH_VRSTIC,
+  VTICNICA_POSREDNIKA,
+  ciljPosrednika,
   izidGroka,
   ocistiIzpis,
   presojaNadzora,
@@ -43,15 +47,78 @@ export type MoznostiOzadja = {
   /** Kako pogosto Lina preveri obstanek in cas. */
   preverjajMs?: number;
   dom?: string;
+  /** Povezava posrednika do gostitelja s seznama (preizkusi: lokalni streznik namesto xAI). */
+  povezi?: Povezi;
   /** Klic ob koncu (preizkusi); izid je ze zapisan. */
   obKoncu?: (izid: IzidGroka) => void;
 };
 
-/** Pot dnevnika in izida teka (id naloge izda koda). */
-export function potiTeka(root: string, naloga: string): { dnevnik: string; izid: string } {
+/** Pot dnevnika, izida in mape vticnice posrednika teka (id naloge izda koda). */
+export function potiTeka(root: string, naloga: string): { dnevnik: string; izid: string; omrezje: string } {
   if (!/^[a-f0-9]{16}$/.test(naloga)) throw new Error("id naloge");
   const m = path.join(path.resolve(root), MAPA_OZADJA);
-  return { dnevnik: path.join(m, `${naloga}.log`), izid: path.join(m, `${naloga}.izid.json`) };
+  return { dnevnik: path.join(m, `${naloga}.log`), izid: path.join(m, `${naloga}.izid.json`), omrezje: path.join(m, `${naloga}.omrezje`) };
+}
+
+const ROK_GLAVE_MS = 10_000;
+export type Povezi = (gostitelj: string, vrata: number) => net.Socket;
+
+/**
+ * Naloga 70: posrednik CONNECT na vticnici Unix v NOVI mapi (0700; obstojeca = napaka). Peskovnik jo veze samo za branje
+ * (MAPA_OMREZJA_V_PESKOVNIKU); vse, kar ni ciljPosrednika (gostitelj s seznama, vrata 443), dobi 403. Glava najvec NAJVEC_BAJTOV_GLAVE in
+ * ROK_GLAVE_MS; bajti za glavo (zacetek TLS) gredo naprej. Napaka poslusanja = izjema (zagon Groka se ne zgodi, nikoli omrezje gostitelja).
+ */
+export async function zazeniPosrednikGroka(mapa: string, povezi: Povezi = (g, v) => net.connect(v, g)): Promise<{ vticnica: string; zapri: () => void }> {
+  const vticnica = path.join(mapa, VTICNICA_POSREDNIKA);
+  // sun_path ima 108 bajtov (z nicelnim znakom)
+  if (Buffer.byteLength(vticnica) > 107) throw new Error("pot vticnice posrednika je predolga");
+  await mkdir(mapa, { mode: 0o700 });
+  const odprte = new Set<net.Socket>();
+  const streznik = net.createServer((c) => {
+    odprte.add(c);
+    c.on("close", () => odprte.delete(c));
+    c.on("error", () => c.destroy());
+    c.setTimeout(ROK_GLAVE_MS, () => c.destroy());
+    let glava = Buffer.alloc(0);
+    const beri = (d: Buffer) => {
+      glava = Buffer.concat([glava, d]);
+      const konec = glava.indexOf("\r\n\r\n");
+      if (konec < 0) {
+        if (glava.length > NAJVEC_BAJTOV_GLAVE) c.end("HTTP/1.1 431 Request Header Fields Too Large\r\n\r\n");
+        return;
+      }
+      c.off("data", beri);
+      c.pause();
+      const cilj = konec <= NAJVEC_BAJTOV_GLAVE ? ciljPosrednika(glava.subarray(0, konec).toString("latin1")) : null;
+      if (!cilj) return void c.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+      const ostanek = glava.subarray(konec + 4);
+      const t = povezi(cilj.gostitelj, cilj.vrata);
+      odprte.add(t);
+      t.on("close", () => odprte.delete(t));
+      t.on("error", () => c.destroy());
+      c.on("close", () => t.destroy());
+      t.once("connect", () => {
+        c.setTimeout(0);
+        c.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+        if (ostanek.length) t.write(ostanek);
+        c.pipe(t);
+        t.pipe(c);
+        c.resume();
+      });
+    };
+    c.on("data", beri);
+  });
+  await new Promise<void>((r, z) => {
+    streznik.once("error", z);
+    streznik.listen(vticnica, () => r());
+  });
+  return {
+    vticnica,
+    zapri: () => {
+      streznik.close();
+      for (const s of odprte) s.destroy();
+    },
+  };
 }
 
 function ustavi(pid: number | undefined, sig: NodeJS.Signals): void {
@@ -64,7 +131,7 @@ function ustavi(pid: number | undefined, sig: NodeJS.Signals): void {
 }
 
 /**
- * Zazene ukaz (ukaz[0] = bwrap ali pasta, ki ovije grok) in vrne PID vodje skupine. Napaka zagona = izjema (zazeniZapis: stanje »napaka«).
+ * Zazene ukaz (ukaz[0] = bwrap, ki ovije posredovalnik in grok) in vrne PID vodje skupine; prej posrednik omrezja (zazeniPosrednikGroka). Napaka zagona = izjema (zazeniZapis: stanje »napaka«).
  * Nadzor: konec (izhodna koda, zadnja vrstica), obstanek (brez izpisa obstanekMs -> ena vrstica »obstanek«, tek tece naprej) in najdaljsi
  * tek (najvecMs -> SIGTERM skupini, po 5 s SIGKILL).
  */
@@ -78,7 +145,12 @@ export async function zazeniGrokVOzadju(
   const st = await lstat(mapa);
   if (!st.isDirectory() || st.isSymbolicLink()) throw new Error("mapa ozadja ni mapa");
   await chmod(mapa, 0o700);
-  const dnevnik = await open(poti.dnevnik, "wx", 0o600);
+  // naloga 70: posrednik PRED zagonom (peskovnik veze njegovo mapo); brez njega ni zagona
+  const posrednik = await zazeniPosrednikGroka(poti.omrezje, m.povezi);
+  const dnevnik = await open(poti.dnevnik, "wx", 0o600).catch((e) => {
+    posrednik.zapri();
+    throw e;
+  });
   const dom = m.dom ?? homedir();
   const vrstice: string[] = [];
   let bajtov = 0;
@@ -96,6 +168,7 @@ export async function zazeniGrokVOzadju(
       otrok.once("error", z);
     });
   } catch (e) {
+    posrednik.zapri();
     await dnevnik.close();
     koncajTekVLini(root, naloga, false);
     throw e;
@@ -150,6 +223,7 @@ export async function zazeniGrokVOzadju(
   nadzor.unref?.();
 
   otrok.once("close", (koda, signal) => {
+    posrednik.zapri();
     clearInterval(nadzor);
     clearTimeout(rokKill);
     teki.delete(kljuc);

@@ -13,7 +13,7 @@ import { setupOwner } from "./auth.server.ts";
 import { potrdiOpozorilo } from "./opozorilo.server.ts";
 import { AGENTI, OPIS_AGENTOV, izluciPredloge, pozivZaClaude } from "./claude-naloge.ts";
 import { najdiNaPoti, stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti, type PreverbaZagona } from "./claude-naloge.server.ts";
-import { GROK_DENY, argvGrokOzadje, denyIzSkripte, izidGroka, mapaSejeGroka, ocistiIzpis, presojaNadzora, PRAVILO_GROKA, VTICNICA_VODJE } from "./grok-ozadje.ts";
+import { GROK_DENY, ukazZPosredovalnikom, argvGrokOzadje, denyIzSkripte, izidGroka, mapaSejeGroka, ocistiIzpis, presojaNadzora, PRAVILO_GROKA, VTICNICA_VODJE } from "./grok-ozadje.ts";
 import { potiTeka, zazeniGrokVOzadju } from "./grok-ozadje.server.ts";
 import { stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
 import type { IzidGroka } from "./grok-ozadje.ts";
@@ -108,7 +108,8 @@ describe("naloga 59: zagon samo v kopiji in peskovniku", () => {
     assert.notEqual(cwd, e.projekt);
     assert.equal(ukaz[0], "/usr/bin/bwrap");
     const i = ukaz.indexOf("--");
-    assert.deepEqual(ukaz.slice(i + 1), ["/usr/bin/grok", ...argvGrokOzadje(pozivZaClaude(z.id), z.kopija!)]);
+    // naloga 70: za »--« je Linin posredovalnik omrezja (node -e), nato grok
+    assert.deepEqual(ukaz.slice(i + 1), ukazZPosredovalnikom(process.execPath, "/usr/bin/grok", argvGrokOzadje(pozivZaClaude(z.id), z.kopija!)));
     const pred = ukaz.slice(0, i);
     const binds = pred.flatMap((v, j) => (v === "--bind" ? [pred[j + 1]!] : []));
     const seja = mapaSejeGroka(e.dom, z.kopija!);
