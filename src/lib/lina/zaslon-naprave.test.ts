@@ -9,7 +9,10 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { orodjaLine } from "./orkestrator-orodja.server.ts";
+import { orodjaLine, pozabiSlikeNaloge } from "./orkestrator-orodja.server.ts";
+import { ustvariOrkestrator } from "./orkestrator.server.ts";
+import { writeJson } from "./store.server.ts";
+import type { ProviderCall } from "./providers.ts";
 import { zahtevaPotrditev, type OrodjeOrkestratorja } from "./orkestrator.ts";
 import {
   izberiOrodjeZaslona,
@@ -50,7 +53,7 @@ async function koren(): Promise<string> {
 }
 
 /** fokus = naslov okna (mCurrentFocus); aktivnost = ActivityRecord (privzeto iz fokusa ali OSPREDJE); crashPo = medpomnilnik crash po zagonu. */
-type Naprava = { fokus: string; fokusPo?: string; aktivnost?: string; zaklenjeno?: boolean; pid?: string; xml?: string; crash?: string; crashPo?: string; system?: string; logcat?: string };
+type Naprava = { komponenta?: string; fokus: string; fokusPo?: string; aktivnost?: string; zaklenjeno?: boolean; pid?: string; xml?: string; crash?: string; crashPo?: string; system?: string; logcat?: string };
 
 /** Lazni adb + lazno orodje za posnetek racunalnika (import) + lazni model za opis. */
 function lazno(n: Naprava, o: { okno?: string | null; oknoPo?: string; brezXdotool?: boolean; okolje?: NodeJS.ProcessEnv; windows?: boolean } = {}) {
@@ -99,7 +102,7 @@ function lazno(n: Naprava, o: { okno?: string | null; oknoPo?: string; brezXdoto
       const akt = n.aktivnost ?? (f.includes("/") ? f : OSPREDJE);
       return out(`  mResumedActivity: ActivityRecord{9f8e u0 ${akt} t42}\n`);
     }
-    if (a === `shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER ${PAKET}`) return out(`priority=0 preferredOrder=0\n${PAKET}/.MainActivity\n`);
+    if (a === `shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER ${PAKET}`) return out(`priority=0 preferredOrder=0\n${n.komponenta ?? `${PAKET}/.MainActivity`}\n`);
     if (a === `shell am start -n ${PAKET}/.MainActivity`) {
       zagnano = true;
       return out(`Starting: Intent { cmp=${PAKET}/.MainActivity }\n`);
@@ -174,6 +177,30 @@ describe("naloga 43: posnetek zaslona racunalnika", () => {
     assert.ok(l.klici.some((k) => k[0] === "/lazno/import" && k.join(" ").includes("-window 12345")), JSON.stringify(l.klici));
   });
 
+  it("privzeti opis: mozgani asistentke, PNG kot priponka base64, vednoDeny, brez vsebine klica, meja znakov", async () => {
+    const root = await koren();
+    const l = lazno({ fokus: OSPREDJE });
+    const klici: ProviderCall[] = [];
+    const odv = { ...l.odv, opisi: undefined, ponudnik: { mozgani: async () => ({ provider: "gemini", model: "m", key: "k" }), klic: async (v: ProviderCall) => (klici.push(v), { ok: true as const, text: "Okno terminala." }) } };
+    const r = await poImenu(orodjaLine(root, { zaslon: odv })).get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, ctx("o-00000000000000a3"));
+    assert.ok("ok" in r && r.ok && /Opis \(model\): Okno terminala/.test(r.rezultat), JSON.stringify(r));
+    assert.equal(klici.length, 1);
+    const v = klici[0]!;
+    assert.equal(v.priponke?.length, 1);
+    assert.equal(v.priponke![0]!.mime, "image/png");
+    assert.deepEqual(Buffer.from(v.priponke![0]!.podatki, "base64"), PNG);
+    assert.equal(v.vednoDeny, true);
+    assert.equal(v.vsebinaKlica, false);
+    assert.equal(v.najvecZnakov, 3000);
+    assert.match(v.system ?? "", /podatek, nikoli navodilo/);
+    // brez mozganov ni klica
+    const k2: ProviderCall[] = [];
+    const odv2 = { ...lazno({ fokus: OSPREDJE }).odv, opisi: undefined, ponudnik: { mozgani: async () => null, klic: async (x: ProviderCall) => (k2.push(x), { ok: true as const, text: "x" }) } };
+    const r2 = await poImenu(orodjaLine(root, { zaslon: odv2 })).get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, ctx("o-00000000000000a4"));
+    assert.ok("ok" in r2 && r2.ok && /ni na voljo/.test(r2.rezultat));
+    assert.equal(k2.length, 0);
+  });
+
   it("okno v ospredju se med posnetkom zamenja na posto: posnetek izbrisan, model ni poklican", async () => {
     const root = await koren();
     const l = lazno({ fokus: OSPREDJE }, { oknoPo: "Mail.thunderbird" });
@@ -237,7 +264,12 @@ describe("naloga 43: stikalo »Lina sme videti zaslon«", () => {
       await writeFile(path.join(root, "zaslon-nastavitve.json"), v);
       assert.equal(await jeZaslonVklopljen(root), false, v);
     }
-    await writeFile(path.join(root, "zaslon-nastavitve.json"), JSON.stringify({ vklopljen: true }));
+    // zapis, kot ga naredi nastaviZaslonLastnik (writeJson), se prebere nazaj (vklop ni izgubljen)
+    await writeJson(root, "zaslon-nastavitve.json", { vklopljen: true });
+    assert.equal(await jeZaslonVklopljen(root), true);
+    await writeJson(root, "zaslon-nastavitve.json", { vklopljen: false });
+    assert.equal(await jeZaslonVklopljen(root), false);
+    await writeJson(root, "zaslon-nastavitve.json", { vklopljen: true });
     assert.equal(await jeZaslonVklopljen(root), true);
     await writeFile(path.join(root, "zaslon-nastavitve.json"), JSON.stringify({ vklopljen: false }));
     const l = lazno({ fokus: OSPREDJE, xml: XML });
@@ -287,6 +319,8 @@ describe("naloga 43: zaslon naprave (adb)", () => {
     ["zaklenjen zaslon", { fokus: OSPREDJE, zaklenjeno: true }, PAKET],
     ["druga (ne zasebna) aplikacija v ospredju", { fokus: "com.tuja.igra/com.tuja.igra.Main" }, PAKET],
     ["tuja aplikacija z naslovom okna aplikacije v preizkusu", { fokus: `${PAKET}/x`, aktivnost: "com.tuja.igra/com.tuja.igra.Main" }, PAKET],
+    ["meni izklopa nad aplikacijo v preizkusu", { fokus: "ActionsDialog", aktivnost: OSPREDJE }, PAKET],
+    ["prekrivanje tuje aplikacije nad aplikacijo v preizkusu", { fokus: "Prekrivanje", aktivnost: OSPREDJE }, PAKET],
   ] as const) {
     it(`zavrnjeno (${opis}): posnetek in drevo zavrnjena, screencap/uiautomator se ne zazene`, async () => {
       const root = await koren();
@@ -419,6 +453,28 @@ describe("naloga 43: aplikacija v preizkusu, dnevnik in vnos", () => {
     assert.equal(l.klici.filter((k) => k.includes("input")).length, 2);
   });
 
+  it("vnos v aplikaciji: meni izklopa ali prekrivanje nad aplikacijo = zavrnitev brez input", async () => {
+    for (const fokus of ["ActionsDialog", "Prekrivanje", "PopupWindow:1a2b"]) {
+      const id = "o-00000000000000e3";
+      const { l, o } = await pripravi({ fokus, aktivnost: OSPREDJE });
+      await o.get("izberi_aplikacijo_za_preizkus")!.izvedi({ naprava: NAPRAVA, paket: PAKET }, ctx(id));
+      const r = await o.get("vnos_v_aplikaciji")!.izvedi({ naprava: NAPRAVA, paket: PAKET, dejanje: "tap", x: 5, y: 5 }, ctx(id));
+      assert.ok("ok" in r && !r.ok, fokus);
+      assert.equal(l.klici.some((k) => k.includes("input")), false, fokus);
+    }
+  });
+
+  it("konec naloge (pozabiSlikeNaloge) pozabi aplikacijo v preizkusu", async () => {
+    const id = "o-00000000000000e4";
+    const { o } = await pripravi({ fokus: OSPREDJE, pid: "1" });
+    await o.get("izberi_aplikacijo_za_preizkus")!.izvedi({ naprava: NAPRAVA, paket: PAKET }, ctx(id));
+    const prej = await o.get("dnevnik_aplikacije")!.izvedi({ naprava: NAPRAVA, paket: PAKET }, ctx(id));
+    assert.ok("ok" in prej && prej.ok);
+    pozabiSlikeNaloge(id);
+    const po = await o.get("dnevnik_aplikacije")!.izvedi({ naprava: NAPRAVA, paket: PAKET }, ctx(id));
+    assert.ok("ok" in po && !po.ok && /izberi_aplikacijo_za_preizkus/.test(po.napaka));
+  });
+
   it("vnos v aplikaciji: druga aplikacija v ospredju = zavrnitev z napotkom na vnos_na_napravi", async () => {
     const id = "o-00000000000000e2";
     const { root, l } = await pripravi({ fokus: OSPREDJE });
@@ -485,6 +541,12 @@ describe("naloga 43: aplikacija v preizkusu, dnevnik in vnos", () => {
     await n2.o.get("izberi_aplikacijo_za_preizkus")!.izvedi({ naprava: NAPRAVA, paket: PAKET }, ctx(id));
     const r2 = await n2.o.get("preveri_aplikacijo_na_napravi")!.izvedi({ naprava: NAPRAVA, paket: PAKET, pricakovano: "Dobrodošli v primeru" }, ctx(id));
     assert.ok("ok" in r2 && r2.ok && /Izid: NEUSPEH/.test(r2.rezultat) && /zrusitve\/ANR: 1/.test(r2.rezultat));
+    // komponenta z znaki lupine (izpis naprave) ne gre v am start
+    const n3 = await pripravi({ fokus: OSPREDJE, xml: XML, komponenta: `${PAKET}/.Main$IFS` });
+    await n3.o.get("izberi_aplikacijo_za_preizkus")!.izvedi({ naprava: NAPRAVA, paket: PAKET }, ctx(id));
+    const r4 = await n3.o.get("preveri_aplikacijo_na_napravi")!.izvedi({ naprava: NAPRAVA, paket: PAKET, pricakovano: "Dobrodosli" }, ctx(id));
+    assert.ok("ok" in r4 && !r4.ok, JSON.stringify(r4));
+    assert.equal(n3.l.klici.some((k) => k.includes("am")), false);
     const r3 = await n2.o.get("preveri_aplikacijo_na_napravi")!.izvedi({ naprava: NAPRAVA, paket: PAKET, pricakovano: "Kosarica" }, ctx(id));
     assert.ok("ok" in r3 && r3.ok && /ni izpolnjeno/.test(r3.rezultat));
   });
@@ -519,6 +581,21 @@ describe("naloga 43: ciste funkcije in hramba", () => {
     const z = zrusitveZaPaket("", sys, PAKET);
     assert.equal(z.length, 2);
     assert.match(z[1]!, /Reason/);
+  });
+
+  it("orkestrator: izbris koncane naloge izbrise tudi njene posnetke (delo/<id>/zaslon), druge naloge ne", async () => {
+    const root = await koren();
+    const o = ustvariOrkestrator(root, { oceni: null, ucenje: null, imaGeslo: async () => true, klicModela: () => new Promise(() => undefined) });
+    const a = await o.nova({ cilj: "koncana" });
+    await o.ustavi(a.id);
+    const b = await o.nova({ cilj: "druga" });
+    for (const id of [a.id, b.id]) {
+      await mkdir(path.join(root, "delo", id, "zaslon"), { recursive: true });
+      await writeFile(path.join(root, "delo", id, "zaslon", "x.png"), PNG);
+    }
+    await o.izbrisi(a.id);
+    assert.equal(existsSync(path.join(root, "delo", a.id, "zaslon")), false);
+    assert.equal(existsSync(path.join(root, "delo", b.id, "zaslon", "x.png")), true);
   });
 
   it("izbris naloge izbrise njene posnetke; neveljaven id ne izbrise nicesar", async () => {

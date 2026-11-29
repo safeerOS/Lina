@@ -38,6 +38,8 @@ export type OdvisnostiZaslona = {
   najdi?: (ime: string) => string | null;
   okolje?: NodeJS.ProcessEnv;
   windows?: boolean;
+  /** Privzeti opis (preizkus): mozgani in klic ponudnika namesto keys.server.ts in providers.ts. */
+  ponudnik?: { mozgani?: () => Promise<(Record<string, unknown> & { provider: string; model: string; key: string }) | null>; klic?: (vhod: import("./providers.ts").ProviderCall) => Promise<import("./providers.ts").RezultatPonudnika> };
   /** Opis posnetka z modelom (null = modela ni); privzeto mozgani asistentke. */
   opisi?: (png: Buffer, navodilo: string, signal: AbortSignal) => Promise<string | null>;
   /** Cakanje po zagonu aplikacije (preizkus: brez cakanja). */
@@ -200,7 +202,8 @@ export function razcleniFokus(izpis: string, aktivnosti = ""): FokusNaprave | nu
   const okno = m[1]!;
   const r = /(?:mResumedActivity|topResumedActivity)[:=]\s*ActivityRecord\{\S+ u\d+ ([A-Za-z0-9_.]+)\/([A-Za-z0-9_.$]+)[\s}]/.exec(aktivnosti);
   const izNaslova = okno.includes("/") ? okno.split("/", 1)[0] : null;
-  const paket = r && JE_PAKET.test(r[1]!) && (izNaslova === null || izNaslova === r[1]) ? r[1]! : null;
+  // okno brez paketa v naslovu (meni izklopa, prekrivanje, PopupWindow) nad aplikacijo ni aplikacija: paket ni znan (fail-closed)
+  const paket = r && JE_PAKET.test(r[1]!) && izNaslova === r[1] ? r[1]! : null;
   return { paket, aktivnost: paket ? r![2]! : null, okno, zaklenjeno };
 }
 
@@ -324,12 +327,13 @@ function privzetoNajdi(okolje: NodeJS.ProcessEnv, windows: boolean): (ime: strin
   };
 }
 
-async function privzetOpis(root: string, png: Buffer, navodilo: string, signal: AbortSignal): Promise<string | null> {
-  const [{ pogovorBrain }, { callProvider }] = await Promise.all([import("./keys.server.ts"), import("./providers.ts")]);
-  const b = await pogovorBrain(root).catch(() => null);
+async function privzetOpis(root: string, png: Buffer, navodilo: string, signal: AbortSignal, odv: OdvisnostiZaslona["ponudnik"] = {}): Promise<string | null> {
+  const mozgani = odv.mozgani ?? (async () => (await import("./keys.server.ts")).pogovorBrain(root));
+  const klic = odv.klic ?? (async (v: import("./providers.ts").ProviderCall) => (await import("./providers.ts")).callProvider(v));
+  const b = await mozgani().catch(() => null);
   if (!b || b.provider === "custom") return null;
-  const r = await callProvider({
-    ...b,
+  const r = await klic({
+    ...(b as unknown as import("./providers.ts").ProviderCall),
     // naloga 9 V11: izid orkestratorja ni pogovor lastnika (deny tudi za :free)
     vednoDeny: true,
     vsebinaKlica: false,
@@ -360,7 +364,7 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
     const t = setTimeout(r, ms);
     signal.addEventListener("abort", () => (clearTimeout(t), r()), { once: true });
   }));
-  const opisi = odv.opisi ?? ((png: Buffer, nav: string, s: AbortSignal) => privzetOpis(root, png, nav, s));
+  const opisi = odv.opisi ?? ((png: Buffer, nav: string, s: AbortSignal) => privzetOpis(root, png, nav, s, odv.ponudnik));
   const besedilo = (b: Buffer) => b.toString("utf8");
 
   const adb = async (naprava: string, args: string[], o?: { maxBuffer?: number; timeout?: number }) => izvedi("adb", ["-s", naprava, ...args], o);
@@ -646,7 +650,7 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
         // samo zagon (am start zaganjalne aktivnosti); monkey bi poslal se nakljucen dogodek
         const res = await adb(n, ["shell", "cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.LAUNCHER", paket]).then((r) => besedilo(r.stdout)).catch(() => "");
         const komp = res.split(/\r?\n/).map((v) => v.trim()).filter(Boolean).pop() ?? "";
-        if (!new RegExp(`^${ubezi(paket)}/[A-Za-z0-9_.$]{1,200}$`).test(komp)) return napaka(`Aplikacija ${paket} nima zaganjalne aktivnosti.`);
+        if (!new RegExp(`^${ubezi(paket)}/[A-Za-z0-9_.]{1,200}$`).test(komp)) return napaka(`Aplikacija ${paket} nima zaganjalne aktivnosti.`);
         const zagon = await adb(n, ["shell", "am", "start", "-n", komp], { timeout: 30_000 }).then((r) => besedilo(r.stdout) + besedilo(r.stderr)).catch(() => null);
         if (zagon === null || /Error|Exception/i.test(zagon)) return napaka(`Aplikacije ${paket} ni bilo mogoce zagnati.`);
         await pocakaj((typeof a.cakajSekund === "number" ? a.cakajSekund : 5) * 1000, k.signal);
