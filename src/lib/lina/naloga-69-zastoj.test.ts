@@ -38,22 +38,24 @@ test("zastoj: ista napaka orodja s spremenjenimi argumenti ustavi nalogo z razlo
   assert.match(s.dogodki.at(-1)!.besedilo, /zastoj.*zazeni_preizkuse.*Peskovnik/s);
 });
 
-test("zastoj: razlicne napake ne ustavijo (samo ista napaka je zastoj)", async () => {
+test("zastoj: enaka staticna napaka z vmesnim uspehom istega orodja ne ustavi (stevec se pobrise)", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "lina-n69z-"));
   let n = 0;
+  // dobesedno besedilo pravega orodja (orkestrator-orodja.server.ts dovoljenaPot): »Pot ne obstaja.« brez poti
   const beri: OrodjeOrkestratorja = {
     razred: "branje",
     definicija: { ime: "beri", opis: "x", parametri: { type: "object", properties: { pot: { type: "string" } } } },
-    izvedi: async (a) => (n++, { ok: false, napaka: `Pot ne obstaja: ${String(a.pot)}` }),
+    izvedi: async (a) => (n++, String(a.pot).endsWith("/ok") ? { ok: true, rezultat: "vsebina" } : { ok: false, napaka: "Pot ne obstaja." }),
   };
+  const poti = ["/x/1", "/x/2", "/x/ok", "/x/3", "/x/4", "/x/ok", "/x/5"];
   let i = 0;
   const model: KlicModela = async () => {
-    i++;
-    if (i > 4) return { ok: true, besedilo: "Datotek ni.", klici: [], usage: { vhod: 10, izhod: 5, predpomnjeni: 0 }, razlogKonca: "konec" };
-    return { ok: true, besedilo: "", klici: [{ id: `k${i}`, ime: "beri", argumenti: { pot: `/x/${i}` } }], usage: { vhod: 10, izhod: 5, predpomnjeni: 0 }, razlogKonca: "orodje" };
+    const p = poti[i++];
+    if (!p) return { ok: true, besedilo: "Prebrano.", klici: [], usage: { vhod: 10, izhod: 5, predpomnjeni: 0 }, razlogKonca: "konec" };
+    return { ok: true, besedilo: "", klici: [{ id: `k${i}`, ime: "beri", argumenti: { pot: p } }], usage: { vhod: 10, izhod: 5, predpomnjeni: 0 }, razlogKonca: "orodje" };
   };
   const o = ustvariOrkestrator(root, { ...brez, klicModela: model, orodja: [beri] });
   const s = await o.teci((await o.nova({ cilj: "Preberi datoteke." })).id);
-  assert.equal(n, 4);
+  assert.equal(n, poti.length);
   assert.notEqual(s.razlog, "ponovitev");
 });

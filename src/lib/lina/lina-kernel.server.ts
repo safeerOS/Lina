@@ -530,7 +530,9 @@ async function privzeteDovoljeneMape(dir: string | undefined, dom?: string): Pro
   // naloga 44: tudi kopije iz stanja razvoja (ustvarjene v dovoljeni mapi lastnika, ne samo v scratch)
   const { seznamKopij } = await import("./razvojni-tok.server.ts");
   const zapisane = (await seznamKopij(resolveDataDir(dir)).catch(() => [])).map((k) => k.pot);
-  return [path.join(resolveDataDir(dir), "delo"), ...(await seznamDelovnihKopij(dom).catch(() => [])), ...zapisane];
+  const { mejeOrodijOrkestratorja } = await import("./claude-naloge.server.ts");
+  const baze = (await mejeOrodijOrkestratorja(dir).catch(() => ({ dovoljene: [] as string[] }))).dovoljene;
+  return [path.join(resolveDataDir(dir), "delo"), ...(await seznamDelovnihKopij(dom, undefined, baze).catch(() => [])), ...zapisane];
 }
 
 const izpisUkaza = (i: KernelUkazIzid) =>

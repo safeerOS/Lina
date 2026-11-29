@@ -60,7 +60,8 @@ test("N54-3: angleski koledarski ukazi iz meritve 54 so namera (slovenski ostane
   for (const t of ["Remind me tomorrow at 9:00 to call the supplier.", "Add a meeting with Petra on Friday at 14:30 to my calendar.", "Remind me on Wednesday at 8:15 to pay the electricity bill.", "Opomni me jutri ob 9.00, da pokličem dobavitelja."]) {
     assert.equal(jeKoledarskaNamera(t), true, t);
   }
-  for (const t of ["What is on my mind?", "Summarise this email for me.", "Kaj je danes na sporedu?"]) assert.equal(jeKoledarskaNamera(t), false, t);
+  for (const t of ["What is on my mind?", "Summarise this email for me.", "Kaj je danes na sporedu?", "What's on my calendar tomorrow?", "Is there anything in my calendar on Friday?"]) assert.equal(jeKoledarskaNamera(t), false, t);
+  assert.equal(jeKoledarskaNamera("Put the dentist appointment on my calendar for Monday at 10:00."), true);
 });
 
 test("N54-3: EN opomnik zapise koda (koledar) in potrdi v anglescini", async () => {
@@ -92,6 +93,10 @@ const PRAVI = [
   "Pošljem ga, ko potrdite.",
   "I can add it to your calendar if you say \"Remind me tomorrow at 9:00\".",
   "Here is a short summary of the email.",
+  "Zapisala sem osnutek: Pozdravljeni, v priponki je ponudba.",
+  "Ustvarila sem predlog naloge za Claude Code; potrdite ga v zavihku Računalnik.",
+  "I've put together a summary of the document.",
+  "Dodala sem odstavek o cenah v povzetek.",
 ];
 
 test("N54-3: trditve dejanj iz meritve 54 so prepoznane, vprasanja in osnutki niso", () => {
@@ -102,11 +107,11 @@ test("N54-3: trditve dejanj iz meritve 54 so prepoznane, vprasanja in osnutki ni
 test("N54-3: lazna trditev modela dobi oznako kode (EN in SL), pravi odgovor ne", async () => {
   const en = await pripravi("en", () => LAZNE_EN[0]!);
   const z = await asistentPogovor("Can you take care of the supplier call tomorrow?", en.token, en.dir);
-  assert.match(zadnji(z), /I did NOT do this/);
+  assert.match(zadnji(z), /I did NOT do this in this reply/);
   assert.equal((await koledarBeri(en.dir)).length, 0);
   const sl = await pripravi("sl", () => LAZNE_SL[3]!);
   const s = await asistentPogovor("Se boš spomnila na dobavitelja?", sl.token, sl.dir);
-  assert.match(zadnji(s), /tega NISEM izvedla/);
+  assert.match(zadnji(s), /tega v tem odgovoru NISEM izvedla/);
   const p = await pripravi("sl", () => PRAVI[0]!);
   const q = await asistentPogovor("Kaj predlagaš za petek?", p.token, p.dir);
   assert.doesNotMatch(zadnji(q), /NISEM izvedla/);

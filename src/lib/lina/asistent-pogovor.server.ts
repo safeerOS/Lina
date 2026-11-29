@@ -814,10 +814,14 @@ export async function asistentPogovor(
   if (ucenje !== null) return zakljuci(ucenje);
   if (vsiliKandidat === undefined && jeKoledarskaNamera(novo)) {
     // Model samo razbere naslov in cas; zapis in potrditev naredi koda, zato Lina ne more trditi, kar ni zapisano.
-    const izl = await callProvider({ ...brain, text: novo, system: navodiloIzluscenja(zdaj), maxTokens: 200, najvecZnakov: 1000, timeoutMs: 12_000, vsebinaKlica: false });
+    // naloga 69 (N54-4): mocan model tudi tu dobi daljsi rok (p90 pro 12,8 s je nad prejsnjimi 12 s)
+    const rokIzl = rokPogovora(brain.provider, brain.model);
+    const izl = await callProvider({ ...brain, text: novo, system: navodiloIzluscenja(zdaj), maxTokens: 200, najvecZnakov: 1000, timeoutMs: rokIzl ?? 12_000, zgornjiRokMs: rokIzl, vsebinaKlica: false });
     const razbrano = izl.ok ? razberiIzluscenje(izl.text, zdaj) : null;
     // naloga 69 (N54-3): potrditev v jeziku vmesnika (EN ukaz je prej dobil slovensko potrditev ali pa je sel modelu)
     const en = (await razresiJezikUporabnika(root)) === "en";
+    // napaka modela (rok, kljuc) ni »nisem razbrala casa«: lastnik dobi vzrok in ve, da ni nic zapisano
+    if (!izl.ok) return zakljuci(`${izl.sporocilo} ${en ? "Nothing was saved." : "Nič ni zapisano."}`);
     if (!razbrano) {
       return zakljuci(en ? "I could not work out the exact time. Say for example: \"Remind me tomorrow at 9:00 to call the supplier\"." : "Nisem razbrala točnega časa. Povejte na primer: »opomni me jutri ob 9.00, da pokličem dobavitelja«.");
     }
@@ -917,7 +921,7 @@ export async function asistentPogovor(
       sporocilo = "Ponudnik modela ni pravočasno odgovoril (504). Poskusite znova.";
     } else if (!izbira && /aborted due to timeout|timed? ?out|ni odgovoril pravočasno/i.test(sporocilo)) {
       // naloga 69 (N54-4): izrecen rok namesto surovega »The operation was aborted due to timeout«
-      const rok = Math.round((rokPogovora(brain.provider, brain.model) ?? 25_000) / 1000);
+      const rok = Math.round((brain.provider === "omniroute" ? 12_000 : rokPogovora(brain.provider, brain.model) ?? 25_000) / 1000);
       sporocilo = `Model ${brain.model} ni odgovoril v ${rok} s. Poskusite znova ali v Nastavitve → Računalnik in ključi izberite hitrejši model (ali vklopite samodejno izbiro možganov, ki preklopi na nadomestni model).`;
     }
     // slepi pregled #1: kratka potrditev (»da«, »ok«) ni sporocilo, ki bi ga lastnik ponovil s sibkejsim modelom
@@ -941,7 +945,8 @@ export async function asistentPogovor(
     }
   }
   // naloga 69 (N54-3): model v pogovoru nima orodij - trditev o opravljenem dejanju je neizvedena; koda jo oznaci (velja za vse modele)
-  const neizvedeno = trdiDejanje(cisto);
+  // z oznako [[...]] koda iz odgovora pripravi predlog (lastnik ga potrdi) - takrat besedilo o predlogu ni lazna trditev
+  const neizvedeno = !/\[\[/.test(cisto) && trdiDejanje(cisto);
   // Naloga 56: oznake [Dn] -> ime dokumenta in odsek; stevilka brez opore v viru je oznacena (koda preveri, ne model)
   // slepi pregled 56 (6): z dokumenti v oknu odgovor modela ne sme nositi oznake potrditve »(n8n ID: …)« (»da« bi potrdil tuj predlog)
   // krog 2 (2): s podatkom v oknu (tudi iz zgodovine) model ne sme ponoviti oznake potrditve; prave doda koda pozneje

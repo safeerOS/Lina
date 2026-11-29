@@ -31,7 +31,7 @@ async function tek(vprasanje: string) {
 for (const v of [
   "Ali dovoliš zapis testne datoteke test/leto.test.js za TDD preizkus prestopnih let?",
   "Ali dovoliš ustvarjanje varne delovne kopije za razvoj funkcije jePrestopno?",
-  "Ali lahko zaženem preizkuse v delovni kopiji?",
+  "Ali smem zagnati preizkuse v delovni kopiji?",
   "May I write the test file test/leto.test.js?",
   "Do you allow creating a working copy?",
 ]) {
@@ -48,9 +48,26 @@ for (const v of [
   "Zavrnili ste ustvarjanje delovne kopije. Kako naj nadaljujem?",
   "Kateri primer leta naj uporabim v preizkusu?",
   "Which calendar should I use for the meeting?",
+  "Can I use the existing branch or should I create a new one?",
+  "Ali lahko uporabim obstoječo vejo ali naj naredim novo?",
 ]) {
   test(`pravo vprasanje caka lastnika: ${v}`, async () => {
     const { s } = await tek(v);
     assert.equal(s.faza, "caka-lastnika");
   });
 }
+
+test("N54-5: orkestrator lahko samostojno delo dodeli Groku v ozadju (grok-ozadje), brez tihe zamenjave agenta", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "lina-n69g-"));
+  const agenti: string[] = [];
+  let i = 0;
+  const model: KlicModela = async () => {
+    i++;
+    if (i === 1) return { ok: true, besedilo: "", klici: [{ id: "d1", ime: "dodeli_pomocniku", argumenti: { mapa: "/x/projekt", naloga: "Popravi preizkus.", agent: "grok-ozadje" } }], usage: { vhod: 10, izhod: 5, predpomnjeni: 0 }, razlogKonca: "orodje" };
+    return { ok: true, besedilo: "Koncano.", klici: [], usage: { vhod: 10, izhod: 5, predpomnjeni: 0 }, razlogKonca: "konec" };
+  };
+  const o = ustvariOrkestrator(root, { ...brez, klicModela: model, orodja: [], predlagajPomocniku: async (_m, _b, agent) => (agenti.push(agent), { id: "pomocnik-1" }) });
+  const s = await o.teci((await o.nova({ cilj: "Popravi preizkus v projektu." })).id);
+  assert.deepEqual(agenti, ["grok-ozadje"]);
+  assert.equal(s.faza, "caka-pomocnika");
+});

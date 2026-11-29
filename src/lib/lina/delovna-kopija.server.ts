@@ -350,8 +350,10 @@ export async function odstraniDelovnoKopijo(
   // naloga 44: tudi kopija, ki jo je Lina zapisala v stanje razvoja (kopije; ustvarjena v dovoljeni mapi lastnika)
   const ciljK = (await realpath(cilj).catch(() => null)) ?? cilj;
   const zapisana = (options.kopije ?? []).includes(ciljK);
-  if (st.isSymbolicLink() || !st.isDirectory() || (!zapisana && (nadK !== bazaK || !path.basename(cilj).includes("-delo-")))) {
-    return { ok: false, sporocilo: "Odstranim lahko samo delovno kopijo, ki jo je ustvarila Lina (mapa *-delo-* neposredno v scratch)." };
+  // naloga 69: tudi kopija brez gita (ni v stanju razvoja) neposredno v Linini mapi kopij, z istim pravilom imena kot prej v scratch
+  const vLinini = path.basename(nadK) === MAPA_KOPIJ_LINE && !(await lstat(path.dirname(cilj)).catch(() => null))?.isSymbolicLink();
+  if (st.isSymbolicLink() || !st.isDirectory() || (!zapisana && ((nadK !== bazaK && !vLinini) || !path.basename(cilj).includes("-delo-")))) {
+    return { ok: false, sporocilo: "Odstranim lahko samo delovno kopijo, ki jo je ustvarila Lina (mapa *-delo-* neposredno v lina-delovne-kopije ali scratch)." };
   }
 
   // Preveri ali je git worktree
@@ -393,10 +395,22 @@ export async function odstraniDelovnoKopijo(
 /**
  * Seznam vseh aktivnih delovnih kopij, ki jih je ustvarila Lina.
  */
-export async function seznamDelovnihKopij(dom?: string, izvedi: IzvajalecUkazov = privzetiIzvajalec): Promise<string[]> {
+export async function seznamDelovnihKopij(dom?: string, izvedi: IzvajalecUkazov = privzetiIzvajalec, baze: readonly string[] = []): Promise<string[]> {
   const home = dom ?? os.homedir();
   const scratchBaza = path.join(home, ".gemini/antigravity/scratch");
   const najdene: string[] = [];
+  // naloga 69: Linine mape kopij v dovoljenih mapah (izvor neposredno v dovoljeni mapi ali eno raven nize)
+  // shortcut: globlje ugnezden izvor se ne najde (kopija z gitom je vseeno v stanju razvoja); ob potrebi zapis kopij brez gita v stanje
+  const mapeKopij: string[] = [];
+  for (const b of baze) {
+    mapeKopij.push(path.join(b, MAPA_KOPIJ_LINE));
+    for (const v of await readdir(b, { withFileTypes: true }).catch(() => [])) if (v.isDirectory() && !v.name.startsWith(".")) mapeKopij.push(path.join(b, v.name, MAPA_KOPIJ_LINE));
+  }
+  for (const m of mapeKopij) {
+    const st = await lstat(m).catch(() => null);
+    if (!st || st.isSymbolicLink() || !st.isDirectory()) continue;
+    for (const v of await readdir(m, { withFileTypes: true }).catch(() => [])) if (v.isDirectory() && v.name.includes("-delo-")) najdene.push(path.join(m, v.name));
+  }
 
   if (existsSync(scratchBaza)) {
     try {

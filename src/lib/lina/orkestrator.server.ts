@@ -356,10 +356,11 @@ function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestrat
       zasebniIzid: true,
       definicija: {
         ime: "dodeli_pomocniku",
-        opis: "Lina delo opravlja sama s svojimi orodji (branje, pisanje, iskanje po kodi, preizkusi). Pomocniku (claude, opencode, agy, pi, grok) delo dodeli SAMO, kadar oceni, da potrebuje pomocnika (obsezno delo ali posebne zunanje zmoznosti). Lastnik vsak predlog potrdi; izid pride nazaj.",
+        // naloga 69 (N54-5): samostojno delo brez okna zna samo grok-ozadje; ostali agenti odprejo okno terminala na namizju
+        opis: "Lina delo opravlja sama s svojimi orodji (branje, pisanje, iskanje po kodi, preizkusi). Pomocniku delo dodeli SAMO, kadar oceni, da potrebuje pomocnika (obsezno delo ali posebne zunanje zmoznosti). Za samostojno delo brez lastnika uporabi grok-ozadje (tece v ozadju, v peskovniku in Linini kopiji). claude, opencode, agy, pi in grok odprejo okno terminala na namizju lastnika in delajo samo, ko je lastnik ob racunalniku. Lastnik vsak predlog potrdi; izid pride nazaj.",
         parametri: {
           type: "object",
-          properties: { mapa: { type: "string", maxLength: 500 }, naloga: { type: "string", maxLength: NAJVEC_ZNAKOV_NALOGE_LINE }, agent: { type: "string", enum: ["claude", "opencode", "agy", "pi", "grok"] } },
+          properties: { mapa: { type: "string", maxLength: 500 }, naloga: { type: "string", maxLength: NAJVEC_ZNAKOV_NALOGE_LINE }, agent: { type: "string", enum: ["claude", "opencode", "agy", "pi", "grok", "grok-ozadje"] } },
           required: ["mapa", "naloga"],
         },
       },
@@ -1069,9 +1070,12 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         await dodajIzid(s, k, izid.ok ? { ok: true, besedilo: izid.rezultat, zaupno } : { ok: false, besedilo: izid.napaka });
         await zapomniDrevoPoTeku(s, k);
         dogodek(s, "korak-koncan", k.ime, { orodje: k.ime, klicId: k.id });
-        // naloga 69 (N54-1): ista napaka istega orodja (tudi z drugimi argumenti) je zastoj - ustavi z razlogom, preden porabi proracun
-        if (!izid.ok) {
-          const kljuc = `napaka:${odtisKlica(k.ime, { napaka: izid.napaka })}`;
+        // naloga 69 (N54-1): ista napaka istega orodja (tudi z drugimi argumenti), brez vmesnega uspeha TEGA orodja, je zastoj -
+        // ustavi z razlogom, preden porabi proracun; uspeh orodja njegove stevce napak pobrise
+        if (izid.ok) {
+          for (const x of Object.keys(s.ponovitve)) if (x.startsWith(`napaka:${k.ime}:`)) delete s.ponovitve[x];
+        } else {
+          const kljuc = `napaka:${k.ime}:${odtisKlica(k.ime, { napaka: izid.napaka })}`;
           s.ponovitve[kljuc] = (s.ponovitve[kljuc] ?? 0) + 1;
           if (s.ponovitve[kljuc]! >= NAJVEC_ISTIH_NAPAK) {
             for (const x of [...s.odprti]) await dodajIzid(s, x, { ok: false, besedilo: "Ni izvedeno: naloga je ustavljena (zastoj)." });

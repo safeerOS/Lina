@@ -112,3 +112,22 @@ test("N54-1: mapa, ki ni Linina kopija, se v peskovniku ne zazene (fail-closed o
   assert.ok("ok" in x && !x.ok);
   assert.match((x as { napaka: string }).napaka, /Peskovnik/);
 });
+
+test("N54-2: kopija brez gita v Linini mapi je na seznamu kopij in jo Lina sme odstraniti; tuja mapa ob njej ne", async () => {
+  const { ustvariDelovnoKopijo, seznamDelovnihKopij, odstraniDelovnoKopijo } = await import("./delovna-kopija.server.ts");
+  const baza = await realpath(await mkdtemp(path.join(os.tmpdir(), "lina-n69n-")));
+  const dovoljena = path.join(baza, "delo");
+  const proj = path.join(dovoljena, "zapiski");
+  await mkdir(proj, { recursive: true });
+  await writeFile(path.join(proj, "a.txt"), "a\n");
+  const r = await ustvariDelovnoKopijo({ izvornaPot: proj, imeKopije: "zapiski-delo-1", nacin: "kopija", dom: path.join(baza, "dom"), meje: { dovoljene: [dovoljena], prepovedane: [] } });
+  assert.ok(r.ok, JSON.stringify(r));
+  const kopija = path.join(dovoljena, "lina-delovne-kopije", "zapiski-delo-1");
+  assert.deepEqual(await seznamDelovnihKopij(path.join(baza, "dom"), undefined, [dovoljena]), [kopija]);
+  const tuja = path.join(dovoljena, "lina-delovne-kopije", "lastnikova");
+  await mkdir(tuja);
+  assert.equal((await odstraniDelovnoKopijo(tuja, { dom: path.join(baza, "dom") })).ok, false);
+  assert.ok(existsSync(tuja));
+  assert.equal((await odstraniDelovnoKopijo(kopija, { dom: path.join(baza, "dom") })).ok, true);
+  assert.equal(existsSync(kopija), false);
+});

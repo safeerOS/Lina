@@ -171,6 +171,10 @@ export function vzrokNapake(status: number, surovo: string): VzrokNapake | null 
  */
 export function sporociloKljuca(provider: BrainProvider, status: number, surovo: string): string {
   const ime = IME_PONUDNIKA[provider];
+  // Vertex nima kljuca: 401/403 pomeni prijavo Google Cloud ali pravice projekta
+  if (provider === "vertex") {
+    return `Prijava Google Cloud (${ime}) nima dovoljenja ali je potekla (${status}). En korak: v Nastavitve → Računalnik in ključi kliknite »Prijava z Google« in preverite projekt.`;
+  }
   if (/API_KEY_SERVICE_BLOCKED/.test(surovo)) {
     return `Ključ ${ime} je blokiran za ta API (${status}, API_KEY_SERVICE_BLOCKED). En korak: v Nastavitve → Računalnik in ključi vnesite nov ključ ${ime} (ali izberite Vertex in kliknite »Prijava z Google«).`;
   }
@@ -592,7 +596,8 @@ async function callLastni(input: ProviderCall): Promise<RezultatPonudnika> {
       ...(input.system !== undefined ? { system: input.system } : {}),
       ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
     });
-    const response = await lastniFetch(url, input.signal ? { ...init, signal: input.signal } : init, input.timeoutMs);
+    // naloga 69: izrecno daljsi rok velja tudi za lasten streznik
+    const response = await lastniFetch(url, input.signal ? { ...init, signal: input.signal } : init, input.timeoutMs, Math.max(PROVIDER_TIMEOUT_MS, input.zgornjiRokMs ?? 0));
     if (response.status >= 300 && response.status < 400) return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
     const raw = await besediloZMejo(response, NAJVEC_BAJTOV_ODGOVORA);
     if (!response.ok) return { ok: false, sporocilo: hideSecret(`Strežnik je zavrnil klic (${response.status}).`, secret) };
