@@ -115,7 +115,7 @@ export function oceniPrekrivanje(besedilo: string, datoteke: readonly string[]):
     if (beseda(p) || beseda(ime)) return "da";
     const stem = ime.replace(/\.[^.]+$/, "");
     const mapa = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
-    if ((stem.length >= 4 && stem !== ime && beseda(stem)) || (mapa.length >= 3 && b.includes(mapa))) dvom = true;
+    if ((stem.length >= 4 && stem !== ime && beseda(stem)) || (mapa.length >= 3 && beseda(mapa))) dvom = true;
   }
   return dvom ? "dvom" : "ne";
 }

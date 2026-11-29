@@ -1266,6 +1266,7 @@ async function izberiOdcep(d: DepsVodje, s: Stanje, z: ZapisNaloge): Promise<{ i
 async function odstraniKopijoNaloge(root: string, s: Stanje, m: ZapisNaloge, o: Odvisnosti, zahtevajZdruzeno: boolean, zdaj: Date): Promise<void> {
   const v = m.vodja;
   if (!v?.git || m.kopija === undefined || v.odstranjeno) throw new Error("odstrani: ni kopije");
+  if (kopijaZiva(s, m.kopija, o, zdaj)) throw new Error("odstrani: agent dela");
   const stara = m.kopija;
   const arhiv = await odstraniKopijo(depsVodje(o), root, m.id, { projekt: v.projekt, kopija: stara, lastnistvo: v.lastnistvo, glava: v.glava, zahtevajZdruzeno });
   v.odstranjeno = zdaj.toISOString();
@@ -1306,7 +1307,13 @@ async function velikostMape(p: string): Promise<number | null> {
 
 const TECE: readonly StanjeNaloge[] = ["tece", "zaganja", "dodeljeno"];
 
-async function mapeAgentov(root: string, s: Stanje): Promise<MapaAgenta[]> {
+/** Slepi pregled #3: v kopiji se dela kateri koli agent (glavna naloga, popravek, spor) - ziv terminal ali neznan PID do roka. */
+function kopijaZiva(s: Stanje, kopija: string, o: Odvisnosti, zdaj: Date): boolean {
+  const casZagona = o.casZagona ?? casZagonaProcesa;
+  return s.naloge.some((n) => n.kopija === kopija && (TECE.includes(n.stanje) || terminalZaseda(n, zivi(n, casZagona), zdaj)));
+}
+
+async function mapeAgentov(root: string, s: Stanje, o: Odvisnosti = {}, zdaj = new Date()): Promise<MapaAgenta[]> {
   const izid: MapaAgenta[] = [];
   for (const z of s.naloge) {
     const v = z.vodja;
@@ -1314,7 +1321,7 @@ async function mapeAgentov(root: string, s: Stanje): Promise<MapaAgenta[]> {
     izid.push({
       id: z.id, agent: z.agent ?? "claude", naloga: z.besedilo.slice(0, 200), stanje: z.stanje, faza: v.faza, pot: z.kopija, veja: v.veja ?? null,
       velikost: await velikostMape(z.kopija),
-      odstranljiva: v.git && !!v.lastnistvo && !!v.glava && !TECE.includes(z.stanje) && jeKoncnaFaza(v.faza) && v.faza !== "zdruzeno",
+      odstranljiva: v.git && !!v.lastnistvo && !!v.glava && !kopijaZiva(s, z.kopija, o, zdaj) && jeKoncnaFaza(v.faza) && v.faza !== "zdruzeno",
     });
   }
   return izid;
@@ -1484,7 +1491,7 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
     id: m.id,
     izvedi: async () => {
       const omejeno = OPIS_AGENTOV[jeAgent(m.agent) ? m.agent : "claude"].omejeneMape;
-      const r = await zdruzi(d, root, prej, { id: m.id, vodja: v, omejeno }, diff, nastavljeni);
+      const r = await zdruzi(d, root, prej, { id: m.id, vodja: v, omejeno, ...(v.odcep ? { odcepOsnova: v.osnova } : {}) }, diff, nastavljeni);
       const spor = r.izid === "spor" && !r.zd.git ? await pripraviSporMape(root, m.id, r.zd, diff) : null;
       return { r, spor };
     },
@@ -1496,7 +1503,12 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
       else if (r.izid === "padlo") vLastnika(m2, "preizkusi");
       else if (r.izid === "brez-meje") vLastnika(m2, "brez-meje");
       else if (r.izid === "brez-peskovnika") vLastnika(m2, "brez-peskovnika");
-      else {
+      else if (r.izid === "odcep") vLastnika(m2, "odcep");
+      // slepi pregled #6: kopija je odstranjena (porocila v arhivu, ni worktree) - razresitve ne dobi agent, odloci lastnik
+      else if (m2.vodja!.odstranjeno && r.zd.git) {
+        if (r.datoteke?.length) m2.vodja!.sporDatoteke = r.datoteke;
+        vLastnika(m2, "spor");
+      } else {
         if (spor) {
           m2.kopija = spor.kopija;
           m2.vodja!.osnova = spor.osnova;
@@ -1704,7 +1716,7 @@ async function javno(root: string, s: Stanje, o: Odvisnosti, zdaj: Date): Promis
     // neberljiv kljuc celovitosti ne podre zavihka (stanje se vrne tudi po ze zapisanem ukazu): steje kot nepotrjeno
     prepovedaneNepotrjene: !(await seznamVelja(root, "prepovedane", s.prepovedane ?? [], s.podpisPrepovedanih).catch(() => false)),
     pregledovalec: s.pregledovalec ?? "claude", preizkusi: s.preizkusi ?? {}, zdruzitve, omrezjeAgentov,
-    samodejneMape: s.samodejneMape !== false, pragProstoraMB: s.pragProstoraMB ?? PRIVZETI_PRAG_MB, mapeAgentov: await mapeAgentov(root, s),
+    samodejneMape: s.samodejneMape !== false, pragProstoraMB: s.pragProstoraMB ?? PRIVZETI_PRAG_MB, mapeAgentov: await mapeAgentov(root, s, o, zdaj),
   };
 }
 
@@ -2108,7 +2120,7 @@ export async function ukazClaudeNalog(token: string | null, ukaz: unknown, dir?:
         if (vodjaDela.has(root)) throw new ClaudeNalogaNapaka("zaposleno");
         const s = await preberi(root);
         const m = s.naloge.find((n) => n.id === id && !n.vloga);
-        const mapa = m ? (await mapeAgentov(root, s)).find((x) => x.id === id) : undefined;
+        const mapa = m ? (await mapeAgentov(root, s, o, zdaj)).find((x) => x.id === id) : undefined;
         if (!m || !mapa?.odstranljiva) throw new ClaudeNalogaNapaka("ni-lina-kopija");
         try {
           await odstraniKopijoNaloge(root, s, m, o, false, zdaj);

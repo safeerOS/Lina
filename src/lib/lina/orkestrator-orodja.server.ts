@@ -1084,7 +1084,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const izid = await ustvariDelovnoKopijo({
           meje: await mejeOrodijOrkestratorja(root),
           izvornaPot: String(a.izvornaPot ?? "").trim(),
-          ...(oznaka ? { veja: vejaNaloge("lina", oznaka) } : {}),
+          // slepi pregled #11: casovni zig, da drugi klic v isti nalogi ne trci z obstojeco vejo
+          ...(oznaka ? { veja: `${vejaNaloge("lina", oznaka)}-${Date.now().toString(36)}` } : {}),
           imeKopije: typeof a.imeKopije === "string" ? a.imeKopije.trim() : undefined,
           nacin: a.nacin === "kopija" ? "kopija" : a.nacin === "git-worktree" ? "git-worktree" : "samodejno",
         });

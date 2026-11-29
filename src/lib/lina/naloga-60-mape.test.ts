@@ -15,7 +15,7 @@ import { potrdiOpozorilo } from "./opozorilo.server.ts";
 import { AGENTI } from "./claude-naloge.ts";
 import { korakRazporejevalnika, korakVodje, stanjeClaudeNalog, ukazClaudeNalog, type JavnaNaloga, type Odvisnosti } from "./claude-naloge.server.ts";
 import { oceniPrekrivanje, vejaNaloge } from "./claude-naloge-vodja.ts";
-import { odstraniKopijo, poskusnaZdruzitev, privzetoIzvedi, type DepsVodje } from "./claude-naloge-vodja.server.ts";
+import { odstraniKopijo, poskusnaZdruzitev, privzetoIzvedi, spremenjeneDatoteke, type DepsVodje } from "./claude-naloge-vodja.server.ts";
 import { podpisSeznama } from "./claude-naloge.server.ts";
 import { orodjaLine } from "./orkestrator-orodja.server.ts";
 import { realpathSync } from "node:fs";
@@ -130,6 +130,9 @@ describe("naloga 60: cista logika", () => {
     // del drugega imena ni zadetek
     assert.equal(oceniPrekrivanje("Uredi ab.txt", ["b.txt"]), "ne");
     assert.equal(oceniPrekrivanje("x", []), "ne");
+    // slepi pregled #9: mapa samo kot cela beseda (»src« ni v »resource«)
+    assert.equal(oceniPrekrivanje("Dodaj resource za library.", ["lib/a.ts"]), "ne");
+    assert.equal(oceniPrekrivanje("Uredi vse v src/lib.", ["src/lib/a.ts"]), "dvom");
   });
 });
 
@@ -320,7 +323,7 @@ describe("naloga 60: poskusna zdruzitev in odstranitev", () => {
     assert.equal(g.vodja?.faza, "uveljavljeno");
     assert.ok(g.vodja?.odstranjeno, "kopija ni odstranjena");
     assert.ok(!existsSync(a.kopija!), "mapa kopije se obstaja");
-    assert.equal(g.kopija, path.join(e.podatki, "delo", a.id, "arhiv"));
+    assert.match(g.kopija ?? "", new RegExp(`^${path.join(e.podatki, "delo", a.id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/arhiv-[0-9a-f]{6}$`));
     assert.match(g.porocilo ?? "", /Narejeno/);
     assert.equal(git(e.projekt, "rev-parse", "--verify", `lina/claude-${a.id}`).length, 40, "veja ostane");
     assert.equal(readFileSync(path.join(e.projekt, "c.txt"), "utf8"), "nova\n");
@@ -371,6 +374,107 @@ describe("naloga 60: Lina sama sebi", () => {
     const o = orodjaLine(root, {}).find((x) => x.definicija.ime === "ustvari_delovno_kopijo")!;
     const r = await o.izvedi({ izvornaPot: proj, imeKopije: "projekt-delo-1" }, { nalogaId: "o-00000000000000ab", signal: new AbortController().signal, potrjeno: true });
     assert.ok("ok" in r && r.ok, JSON.stringify(r));
-    assert.equal(git(path.join(delo, "projekt-delo-1"), "rev-parse", "--abbrev-ref", "HEAD"), "lina/lina-o-00000000000000ab");
+    assert.match(git(path.join(delo, "projekt-delo-1"), "rev-parse", "--abbrev-ref", "HEAD"), /^lina\/lina-o-00000000000000ab-[0-9a-z]+$/);
+    // slepi pregled #11: drugi klic v isti nalogi ne trci z vejo prvega
+    const r2 = await o.izvedi({ izvornaPot: proj, imeKopije: "projekt-delo-2" }, { nalogaId: "o-00000000000000ab", signal: new AbortController().signal, potrjeno: true });
+    assert.ok("ok" in r2 && r2.ok, JSON.stringify(r2));
+  });
+});
+
+describe("naloga 60: najdbe slepega pregleda (krog 1)", () => {
+  it("#1 prva naloga po odcepu prepise zgodovino in zdruzi drug commit: odcepljena NE gre v zdruzitev (lastnik, odcep)", async () => {
+    const e = await okolje("p1-prepis");
+    const a = await dodeli(e, "claude", "Popravi b.txt.");
+    const osnova = git(a.kopija!, "rev-parse", "HEAD");
+    writeFileSync(path.join(a.kopija!, "b.txt"), "prva\nA1\n");
+    porocilo(a.kopija!, a.id, "Narejeno.");
+    await e.korak();
+    const b = await dodeli(e, "pi", "Dopolni b.txt.");
+    assert.equal(b.vodja?.odcep, a.id);
+    const a1 = (await naloga(e, a.id)).vodja!.glava!;
+    assert.equal(b.vodja?.osnova, a1);
+    // pregled prve najde napako -> popravek: agent prepise zgodovino (A2 ni potomec A1)
+    await e.korak();
+    const pa = await korakZa(e, a.id, "pregled");
+    porocilo(pa!.kopija!, pa!.id, "NAJDBE: 1\nnapaka v b.txt");
+    await e.korak();
+    await e.korak();
+    const pop = await korakZa(e, a.id, "popravek");
+    assert.ok(pop, "ni popravka");
+    git(a.kopija!, "reset", "-q", "--hard", osnova);
+    writeFileSync(path.join(a.kopija!, "b.txt"), "prva\nA2\n");
+    porocilo(a.kopija!, pop.id, "Popravljeno.");
+    for (let i = 0; i < 3; i++) await e.korak();
+    const pa2 = await korakZa(e, a.id, "pregled");
+    porocilo(pa2!.kopija!, pa2!.id, "NAJDBE: 0");
+    for (let i = 0; i < 3; i++) await e.korak();
+    assert.equal((await naloga(e, a.id)).vodja?.faza, "zdruzeno");
+    const zd = (await e.stanje()).zdruzitve[0]!;
+    assert.throws(() => git(zd.pot, "merge-base", "--is-ancestor", a1, "HEAD"), "A1 ni v zdruzitvi");
+    // druga konca, pregled 0 -> ne zdruzi (A1 bi prisel mimo pregleda)
+    writeFileSync(path.join(b.kopija!, "b.txt"), "prva\nA1\nB\n");
+    porocilo(b.kopija!, b.id, "Narejeno.");
+    for (let i = 0; i < 3; i++) await e.korak();
+    const pb = await korakZa(e, b.id, "pregled");
+    porocilo(pb!.kopija!, pb!.id, "NAJDBE: 0");
+    for (let i = 0; i < 3; i++) await e.korak();
+    const g = await naloga(e, b.id);
+    assert.equal(g.vodja?.faza, "lastnik");
+    assert.equal(g.vodja?.razlog, "odcep");
+    assert.equal(readFileSync(path.join(zd.pot, "b.txt"), "utf8"), "prva\nA2\n");
+  });
+
+  it("#2 datoteke tekoce naloge se berejo prek upravne mape izvirnika, ne prek .git kopije (agent ga lahko zamenja)", async () => {
+    const e = await okolje("p2-git");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    const osnova = git(a.kopija!, "rev-parse", "HEAD");
+    writeFileSync(path.join(a.kopija!, "b.txt"), "prva\nA\n");
+    // agent zamenja .git kopije z lastnim repozitorijem (drugacna vsebina, druga zgodovina)
+    const tuj = path.join(a.kopija!, "tuj");
+    mkdirSync(tuj);
+    git(tuj, "init", "-q", "-b", "x");
+    writeFileSync(path.join(tuj, "z.txt"), "z\n");
+    git(tuj, "add", "-A");
+    git(tuj, "commit", "-q", "-m", "tuj");
+    writeFileSync(path.join(a.kopija!, ".git"), `gitdir: ${path.join(tuj, ".git")}\n`);
+    const dat = await spremenjeneDatoteke(deps(), e.projekt, a.kopija!, osnova);
+    assert.ok(dat, "datotek ni bilo mogoce prebrati");
+    assert.ok(dat.includes("b.txt"), JSON.stringify(dat));
+  });
+
+  it("#3 odstranitev zavrne kopijo s pravo mapo node_modules (delo agenta, ki ga git ignorira)", async () => {
+    const e = await okolje("p3-nm");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    const v = (await naloga(e, a.id)).vodja!;
+    const glava = git(a.kopija!, "rev-parse", "HEAD");
+    mkdirSync(path.join(a.kopija!, "node_modules", "x"), { recursive: true });
+    writeFileSync(path.join(a.kopija!, "node_modules", "x", "i.js"), "delo\n");
+    await assert.rejects(odstraniKopijo(deps(), e.podatki, a.id, { projekt: e.projekt, kopija: a.kopija!, lastnistvo: v.lastnistvo, glava, zahtevajZdruzeno: false }), /nezapisano/);
+    assert.ok(existsSync(path.join(a.kopija!, "node_modules", "x", "i.js")));
+  });
+
+  it("#4 git brez merge-tree --write-tree (izhod 129): poskus vrne »ni znano«, ne napake (zdruzitev ostane pri merge + abort)", async () => {
+    const e = await okolje("p4-star-git");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    const g = git(a.kopija!, "rev-parse", "HEAD");
+    const d = deps();
+    const star: DepsVodje = { ...d, izvedi: (p, args, o) => (args.includes("merge-tree") ? Promise.resolve({ koda: 129, izpis: "", potekel: false, napaka: "usage" }) : d.izvedi(p, args, o)) };
+    const r = await poskusnaZdruzitev(star, a.kopija!, g, g);
+    assert.equal(r.spor, null);
+  });
+
+  it("#7 arhiv porocil kopira samo datoteke in mape (FIFO agenta ne ustavi odstranitve)", async () => {
+    const e = await okolje("p7-fifo");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    await koncajInPreglej(e, a, (k) => {
+      writeFileSync(path.join(k, "c.txt"), "nova\n");
+      execFileSync("mkfifo", [path.join(k, ".lina-naloge", a.id, "cev")]);
+    });
+    const zd = (await e.stanje()).zdruzitve[0]!;
+    await e.ukaz({ ukaz: "uveljavi", projekt: e.projekt, zgostitev: zd.zgostitev });
+    const g = await naloga(e, a.id);
+    assert.ok(g.vodja?.odstranjeno, "kopija ni odstranjena");
+    assert.ok(!existsSync(path.join(g.kopija!, ".lina-naloge", a.id, "cev")));
+    assert.match(g.porocilo ?? "", /Narejeno/);
   });
 });
