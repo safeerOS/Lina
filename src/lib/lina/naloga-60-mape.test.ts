@@ -709,3 +709,17 @@ describe("naloga 60: najdbe slepega pregleda (krog 5)", () => {
     assert.equal(readFileSync(ff, "utf8"), "DELO\n");
   });
 });
+
+describe("naloga 60: agent z omejenimi mapami v samodejni kopiji (svetovalec)", () => {
+  it("opencode sam v cistem git projektu: zagnan v kopiji, peskovnik veze kopijo za pisanje", async () => {
+    const e = await okolje("sv-opencode");
+    const a = await dodeli(e, "opencode", "Naloga ena.");
+    assert.equal(a.stanje, "tece", `razlog: ${a.razlog}`);
+    assert.ok(a.kopija);
+    const k = e.klici[0]!;
+    assert.equal(k.cwd, a.kopija);
+    const i = k.args.indexOf("--bind");
+    assert.ok(k.args.some((x, j) => x === "--bind" && k.args[j + 1] === a.kopija && k.args[j + 2] === a.kopija), JSON.stringify(k.args.slice(Math.max(0, i - 2), i + 6)));
+    assert.ok(!k.args.some((x, j) => x === "--bind" && k.args[j + 1] === e.projekt), "izvirnik ni zapisljiv");
+  });
+});
