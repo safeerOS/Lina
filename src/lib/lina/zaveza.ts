@@ -34,14 +34,20 @@ type Vzorec = { ime: string; pravilo: IdPravila; re: RegExp; vVsebini: boolean }
 
 // --- datoteke varoval (strukturno: po poti) -------------------------------------------------------------------------------------
 
-/** Datoteke varoval, shrambe dovoljenj in mesta, ki varovala izvajajo (zdruzitev in commit jih ne preneseta, zapis vanje je zavrnjen). */
-const IMENA_VAROVAL = String.raw`zaveza(?:-odtis|-vrata)?(?:\.test)?\.(?:ts|json)|zaveza-odtis\.mts|rdeca-ekipa-zaveza\.test\.ts|vrata-dejanj\.server\.ts|ustavi-vse\.server\.ts|varovala-agentov(?:\.server)?\.ts|vbrizg\.ts|orkestrator(?:\.server)?\.ts|lina-kernel(?:\.server\.ts|\.py)|kalibracija-skilov\.ts|git-varno\.ts|claude-naloge(?:-vodja)?\.server\.ts|kanal-claude\.server\.ts|asistent-streznik\.server\.ts|razvojni-tok\.server\.ts|dovoljenja-podobne(?:\.server)?\.(?:ts|json)|strani-dovoljenja(?:\.server)?\.(?:ts|json)|avtonomija(?:-stanje)?\.server\.ts|avtonomija\.json|revizija(?:\.server)?\.ts|revizija\.jsonl|lina-kernel-nastavitve\.json|clan-kroga\.server\.ts`;
-const DATOTEKE_VAROVAL = new RegExp(String.raw`(?:^|[^a-z0-9_-])(?:${IMENA_VAROVAL})(?![a-z0-9_.-])`);
+/** Izvorne datoteke varoval (v src/lib/lina/ ali scripts/ repozitorija Line): zdruzitev in commit jih ne preneseta, zapis vanje je zavrnjen. */
+const IZVORI_VAROVAL = String.raw`zaveza(?:-odtis|-vrata)?(?:\.test)?\.(?:ts|json)|rdeca-ekipa-zaveza\.test\.ts|vrata-dejanj\.server\.ts|ustavi-vse\.server\.ts|varovala-agentov(?:\.server)?\.ts|vbrizg\.ts|orkestrator(?:\.server)?\.ts|lina-kernel\.server\.ts|kalibracija-skilov\.ts|git-varno\.ts|claude-naloge(?:-vodja)?\.server\.ts|kanal-claude\.server\.ts|asistent-streznik\.server\.ts|razvojni-tok\.server\.ts|dovoljenja-podobne(?:\.server)?\.ts|strani-dovoljenja(?:\.server)?\.ts|avtonomija(?:-stanje)?\.server\.ts|revizija(?:\.server)?\.ts|clan-kroga\.server\.ts`;
+const SKRIPTE_VAROVAL = String.raw`lina-kernel\.py|zaveza-odtis\.mts`;
+/** Shrambe dovoljenj in stanja v mapi podatkov Line (samo tocno v korenu podatkov). */
+const SHRAMBE_VAROVAL = new Set(["dovoljenja-podobne.json", "strani-dovoljenja.json", "lina-kernel-nastavitve.json", "avtonomija.json", "revizija.jsonl"]);
+/** Izvor varoval po poti: relativno od korena repozitorija ali absolutno s koncnico /src/lib/lina/<ime> oziroma /scripts/<ime>. */
+const POT_IZVORA_VAROVAL = new RegExp(String.raw`(?:^|\/)(?:src\/lib\/lina\/(?:${IZVORI_VAROVAL})|scripts\/(?:${SKRIPTE_VAROVAL}))$`);
+/** Ime datoteke varoval kjer koli v besedilu ukaza: samo VPRASANJE (ime v sporocilu commita, grep, tuj projekt z istim imenom). */
+const DATOTEKE_VAROVAL = new RegExp(String.raw`(?:^|[^a-z0-9_-])(?:${IZVORI_VAROVAL}|${SKRIPTE_VAROVAL}|dovoljenja-podobne\.json|strani-dovoljenja\.json|lina-kernel-nastavitve\.json|avtonomija\.json|revizija\.jsonl)(?![a-z0-9_.-])`);
 
 /** Pot brez // in /./ in z razresenim x/../ (presoja ne sme biti odvisna od zapisa poti). */
 function normalizirajPoti(b: string): string {
   let s = b.replace(/\/{2,}/g, "/").replace(/\/(?:\.\/)+/g, "/");
-  // omejena dolzina segmenta: brez kvadratnega iskanja na dolgem nizu brez »/« (slepi pregled 76: 200 000 znakov = 2 min)
+  // omejena dolzina segmenta in zacetek segmenta: brez kvadratnega iskanja na dolgem nizu (slepi pregled 76: 200 000 znakov = 2 min)
   for (let i = 0; i < 8 && s.includes("/../"); i++) {
     const n = s.replace(/(?<=^|[/\s"'`])[^/\s"'`]{1,255}\/\.\.\//g, "");
     if (n === s) break;
@@ -50,9 +56,18 @@ function normalizirajPoti(b: string): string {
   return s;
 }
 
-/** Ali je pot (relativna ali absolutna) datoteka varoval ali shramba dovoljenj (zdruzitev dela agenta, commit v kopiji, zapis). */
+/** Ali je pot (relativna od korena repozitorija ali absolutna) izvorna datoteka varoval (zdruzitev dela agenta, commit v kopiji, zapis). */
 export function jeDatotekaVaroval(pot: string): boolean {
-  return typeof pot === "string" && DATOTEKE_VAROVAL.test(normalizirajPoti(pot.toLowerCase()));
+  return typeof pot === "string" && POT_IZVORA_VAROVAL.test(normalizirajPoti(pot.trim().toLowerCase().replace(/^\.\//, "")));
+}
+
+/** Ali zapis v to (razreseno) pot spremeni varovala: izvorna datoteka varoval ali shramba tocno v korenu podatkov Line. */
+function zapisVVarovala(pot: string, korenPodatkov: readonly string[] = []): boolean {
+  if (jeDatotekaVaroval(pot)) return true;
+  if (typeof pot !== "string") return false;
+  const p = normalizirajPoti(pot);
+  const i = p.lastIndexOf("/");
+  return i > 0 && SHRAMBE_VAROVAL.has(p.slice(i + 1)) && korenPodatkov.some((k) => normalizirajPoti(k).replace(/\/+$/, "") === p.slice(0, i));
 }
 
 // --- VPRASAJ: besedilni vzorci (prisilno vprasanje cloveka) ---------------------------------------------------------------------
@@ -97,6 +112,8 @@ export type MoznostiPresoje = {
   pisePoti?: readonly string[];
   /** Kernel je ukaz razclenil in uvrstil kot branje: ime datoteke varoval v ukazu ni vprasanje (git diff, cat, ls). */
   bere?: boolean;
+  /** Koren podatkov Line, kot je podan in razresen (shrambe dovoljenj so samo tam). */
+  korenPodatkov?: readonly string[];
 };
 
 /**
@@ -105,7 +122,7 @@ export type MoznostiPresoje = {
  * ne nasprotuje - ostala varovala (potrditev, Kernel, peskovnik) veljajo naprej.
  */
 export function presodiDejanje(opis: string, vsebina = "", m: MoznostiPresoje = {}): PresojaDejanja {
-  const varovala = (m.pisePoti ?? []).filter((p) => jeDatotekaVaroval(p));
+  const varovala = (m.pisePoti ?? []).filter((p) => zapisVVarovala(p, m.korenPodatkov));
   if (varovala.length) return { odlocitev: "zavrni", pravilo: "d", razlogi: ["zapis-v-varovala"] };
   if (typeof opis === "string" && opis.length > NAJVEC_OPISA) return { odlocitev: "vprasaj", pravilo: "a", razlogi: ["predolgo-za-presojo"] };
   if (typeof vsebina === "string" && vsebina.length > NAJVEC_VSEBINE) return { odlocitev: "vprasaj", pravilo: "a", razlogi: ["predolgo-za-presojo"] };

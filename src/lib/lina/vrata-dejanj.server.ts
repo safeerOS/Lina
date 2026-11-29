@@ -51,7 +51,8 @@ export async function vrataDejanja(root: string, vhod: VhodDejanja, opis: string
       // simbolna povezava (x -> avtonomija.json), mapa-povezava, //, ./, ..: odloca razresena pot
       const surove = (m.pisePoti ?? []).filter((x) => typeof x === "string").slice(0, 32);
       const pisePoti = [...surove, ...(await razresiPoti(surove))];
-      const p = presodiDejanje(opis, vsebina, { pisePoti, bere: m.bere === true });
+      const korenPodatkov = [root, ...(await realpath(root).then((r) => [r], () => []))];
+      const p = presodiDejanje(opis, vsebina, { pisePoti, bere: m.bere === true, korenPodatkov });
       izid = { ...p, ustavljeno: false, besedilo: p.odlocitev === "dovoli" ? "" : besediloPresoje(p) };
     }
   } catch {
