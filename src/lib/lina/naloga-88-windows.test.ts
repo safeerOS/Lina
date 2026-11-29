@@ -27,7 +27,8 @@ describe("naloga 88: iskanje programa na poti (najdiNaPoti) na Windows", () => {
     assert.equal(najdi("orodje", { PATH: a }, "win32"), null);
     // okolje na Windows ima pogosto samo kljuc »Path«
     assert.equal(najdi("git", { Path: b }, "win32"), path.join(b, "git.exe"));
-    assert.equal(najdi("orodje", { PATH: `${b}:${a}`, HOME: b }, "linux"), path.join(a, "orodje"));
+    // preverba za Linux deli PATH z dvopicjem - mape z »C:« (pravi Windows) bi jo razbile
+    if (!jeWindows()) assert.equal(najdi("orodje", { PATH: `${b}:${a}`, HOME: b }, "linux"), path.join(a, "orodje"));
   });
 
   it("na pravem Windows najde git (Git for Windows: git.exe) (samo na pravem Windows)", { skip: !jeWindows() && "samo na pravem Windows" }, (t) => {
