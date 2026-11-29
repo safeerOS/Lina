@@ -34,10 +34,10 @@ const izhodisce = (id: string) => {
   return { X: Number(/Absolute upper-left X:\s*(-?\d+)/.exec(i)![1]), Y: Number(/Absolute upper-left Y:\s*(-?\d+)/.exec(i)![1]) };
 };
 
-async function odpri(naslov: string, o: { vozlisc?: number; polozaj?: string; brezDostopnosti?: boolean } = {}) {
+async function odpri(naslov: string, o: { vozlisc?: number; polozaj?: string; brezDostopnosti?: boolean; drugoOkno?: boolean } = {}) {
   const dnevnik = path.join(mapa, `${naslov}.jsonl`);
   const env = { ...process.env, ...(o.brezDostopnosti ? { NO_AT_BRIDGE: "1", GTK_A11Y: "none" } : {}) };
-  const p = spawn("/usr/bin/python3", [OKNO_PY, "--dnevnik", dnevnik, "--trajanje", "240", "--naslov", naslov, "--polozaj", o.polozaj ?? "100,100", ...(o.vozlisc ? ["--vozlisc", String(o.vozlisc)] : [])], { env, stdio: "ignore" });
+  const p = spawn("/usr/bin/python3", [OKNO_PY, "--dnevnik", dnevnik, "--trajanje", "240", "--naslov", naslov, "--polozaj", o.polozaj ?? "100,100", ...(o.vozlisc ? ["--vozlisc", String(o.vozlisc)] : []), ...(o.drugoOkno ? ["--drugo-okno"] : [])], { env, stdio: "ignore" });
   otroci.push(p);
   const id = spawnSync("xdotool", ["search", "--sync", "--name", `^${naslov}$`], { encoding: "utf8", timeout: 30_000 }).stdout.trim().split("\n")[0]!;
   assert.match(id, /^\d+$/, `okno ${naslov} se ni odprlo`);
@@ -180,6 +180,41 @@ describe("naloga 68: zivo na Xvfb (izolirano vodilo)", { skip: ZIVO ? false : "s
     // vezava je skupna modulu (ista naloga): kratka meja velja samo za ta primerek orodij
     const r = tekst(await orodje(kratko, "najdi_v_oknu_racunalnika").izvedi({ ime: "Element 1999" }, k(n)));
     assert.match(r, /Elementa »Element 1999« ni v dovoljenem oknu \(časovna meja iskanja\)/, r);
+  });
+
+  it("tocka 5: drugo okno iste aplikacije ni dovoljeno; id drugega elementa z imenom, ki ga lastnik ni potrdil, je zavrnjen", async () => {
+    const g = await odpri("LINA-ZIVO-G", { drugoOkno: true, polozaj: "150,150" });
+    await pocakaj(800);
+    const id2 = spawnSync("xdotool", ["search", "--sync", "--name", "^LINA-ZIVO-G-2$"], { encoding: "utf8", timeout: 30_000 }).stdout.trim().split("\n")[0]!;
+    // naloga 1 = prvo okno, naloga 2 = drugo okno istega procesa
+    await v_ospredje(g.id);
+    assert.match(await dovoli(t, "o-000000000000a071"), /LINA-ZIVO-G«/);
+    const g1 = await najdi(t, "o-000000000000a071", "Gumb 1", "push button");
+    const g2 = await najdi(t, "o-000000000000a071", "Gumb 2", "push button");
+    await v_ospredje(id2);
+    assert.match(await dovoli(t, "o-000000000000a072"), /LINA-ZIVO-G-2«/);
+    // element prvega okna v nalogi drugega okna: zavrnjen (isti proces, drugo okno)
+    const z = tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: g1.id, vloga: g1.vloga, ime: g1.ime, dejanje: "klik", namen: "preizkus" }, k("o-000000000000a072", true)));
+    assert.match(z, /Zavrnjeno/, z);
+    // lastnik je potrdil »Gumb 1«, model poslal id gumba 2: zavrnjeno
+    const z2 = tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: g2.id, vloga: g2.vloga, ime: "Gumb 1", dejanje: "klik", namen: "preizkus" }, k("o-000000000000a071", true)));
+    assert.match(z2, /ni vec tisti, ki ga je lastnik potrdil/, z2);
+    await pocakaj(300);
+    const d = await dogodki(g.dnevnik);
+    assert.equal(d.filter((x) => x.dogodek === "klik" || x.dogodek === "klik-okno-2").length, 0, JSON.stringify(d));
+  });
+
+  it("tocka 4: pomocnik sam zavrne vnos v polje z geslom (tudi mimo preverbe v Lini)", async () => {
+    const n = "o-000000000000a071";
+    const drevo = tekst(await orodje(t, "drevo_okna_racunalnika").izvedi({ namen: "preizkus", najvec: 300 }, k(n)));
+    const id = /\[geslo\] "Geslo" id=(\d+)/.exec(drevo)![1]!;
+    const { vezavaNaloge } = await import("./upravljanje-zaslona.server.ts");
+    const v = vezavaNaloge(n)!;
+    const r = spawnSync("/usr/bin/python3", ["-I", path.join(KOREN, "scripts", "lina-atspi.py"), "dejanje", JSON.stringify({ pid: v.pid, bus: v.bus, okno: v.okno, id, vloga: "geslo", ime: "Geslo", vrsta: "vnesi", besedilo: "x", zasebno: "posta" })], { encoding: "utf8", timeout: 20_000 });
+    assert.equal(JSON.parse(r.stdout.trim()).koda, "geslo", r.stdout);
+    const g = otroci.find((p) => p.spawnargs.includes("LINA-ZIVO-G"))!;
+    assert.ok(g);
+    assert.equal((await dogodki(path.join(mapa, "LINA-ZIVO-G.jsonl"))).filter((x) => x.dogodek === "geslo-spremenjeno").length, 0);
   });
 
   it("tocka 6: dovoljeno okno, ki med nalogo postane zasebno (naslov »Pošta«), je zavrnjeno sproti", async () => {
