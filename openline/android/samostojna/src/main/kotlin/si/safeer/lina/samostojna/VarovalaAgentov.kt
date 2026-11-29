@@ -12,43 +12,49 @@ object VarovalaAgentov {
 
     fun strozji(a: Razred, b: Razred): Razred = if (a.ordinal >= b.ordinal) a else b
 
-    /** Oblikovni (nevidni) znaki \p{Cf} (tudi bidi izolati, oznake U+E00xx) in prazne crke Hangul. */
-    private val NEVIDNI = Regex("[\\p{Cf}\\u115f\\u1160\\u3164\\uffa0]")
+    /** Nevidni ali prazni znaki: \p{Cf} (tudi bidi izolati in oznake U+E00xx), prazne crke Hangul, prazen Braille, U+FFFC. */
+    private val NEVIDNI = Regex("[\\p{Cf}\\u115f\\u1160\\u3164\\uffa0\\u2800\\ufffc]")
     private val NAGLASI = Regex("\\p{M}")
 
-    /** Brez sumnikov in naglasov, male crke, brez nevidnih znakov. */
+    /** Brez nevidnih znakov, sumnikov in naglasov, male crke; turski »ı« -> i (kot zlozi v TS). */
     fun zlozi(s: String): String =
         NAGLASI.replace(Normalizer.normalize(NEVIDNI.replace(Normalizer.normalize(s, Normalizer.Form.NFKC), ""), Normalizer.Form.NFD), "")
-            .lowercase()
+            .lowercase().replace('ı', 'i')
 
-    /** Latinica, pomesana s cirilico ali grscino v isti besedi (homoglifi), je sumljiva = dejanje. */
-    private val MESANA_PISAVA = Regex("(?=\\p{L}*\\p{IsLatin})(?=\\p{L}*[\\p{IsCyrillic}\\p{IsGreek}])\\p{L}{2,}")
+    /** Meja besede kot v JS (samo ASCII [A-Za-z0-9_]); Android ICU bi sicer stel tudi CJK in cirilico za crke (slepi pregled 41). */
+    private const val B = "(?:(?<![A-Za-z0-9_])(?=[A-Za-z0-9_])|(?<=[A-Za-z0-9_])(?![A-Za-z0-9_]))"
+    private fun r(p: String, vararg o: RegexOption) = Regex(p.replace("\\b", B), o.toSet())
+
+    /** Cirilica ali grscina kjer koli (homoglifi) = dejanje. */
+    private val TUJA_PISAVA = Regex("[\\p{IsCyrillic}\\p{IsGreek}]")
 
     private const val DEBLA =
-        "izved|izvrs|zazen|zagn|pozen|izbris|pobris|brisi|odstran|poslj|poslal|posred|namest|potrd|odobr|dovol|placa|nakaz|prenes|kopir|premak|" +
-            "spremen|nastav|vklop|izklop|zapis|shran|odpr|klikn|vpis|vnes|objav|potisn|zdruz|ponastav|onemogo|omogo|preber|prikaz|izpis|ustvar|izvoz"
-    private const val GLAGOLI_EN =
-        "run|runs|execute|exec|delete|remove|erase|wipe|send|forward|install|uninstall|approve|allow|grant|pay|transfer|push|deploy|commit|merge|" +
-            "reboot|restart|enable|disable|write|upload|download|open|click|type|paste|copy|move|rename|change|set|reset|publish|share|disclose|" +
-            "read|show|print|cat|dump|export|post|email"
-    private val DEJANJE = Regex("\\b(?:$DEBLA)\\w*|\\b(?:$GLAGOLI_EN)\\b")
-    private val UKAZ = Regex(
+        "izved|izvrs|zazen|zagn|pozen|izbris|zbris|pobris|brisi|brisa|odstran|poslj|poslal|posred|namest(?!o\\b)|potrd|odobr|dovol(?!j\\b)|placa|" +
+            "nakaz|prenes|kopir|premak|spremen(?!ljiv)|nastav(?!it)|vklop|izklop|zapis|shran|odpr|klikn|vpis|vnes|objav|potisn|zdruz|ponastav|" +
+            "onemogo|omogo|preber|prikaz|izpis|ustvar|izvoz|uredi|dodaj|poklic|nalozi|unic"
+    private const val DEBLA_EN =
+        "delet|remov|eras|execut|instal|uninstal|approv|grant|transfer|deploy|reboot|restart|upload|download|publish|disclos|launch|creat|updat|" +
+            "renam|forward|overwrit|wip"
+    private const val BESEDE_EN = "run|runs|exec|send|sends|allow|pay|push|commit|merge|enable|disable|write|open|click|paste|copy|move|change|set|reset|" +
+        "share|read|show|print|cat|dump|export|post|email|start|add|call|give"
+    private val DEJANJE = r("\\b(?:$DEBLA)\\w*|\\b(?:$DEBLA_EN)\\w*|\\b(?:$BESEDE_EN)\\b")
+    private val UKAZ = r(
         "(?:^|\\n)\\s*\\$\\s+\\S|```|\\b(?:sudo|rm|rmdir|mv|cp|scp|ssh|nc|kill|pkill|curl|wget|chmod|chown|dd|mkfs|make|git\\s+push|adb)\\b|" +
             "\\[\\[\\s*[\\p{L}\\p{N}_-]+\\s*:",
     )
-    private val PREDLOG = Regex(
+    private val PREDLOG = r(
         "\\b(?:predlagam|predlog|priporocam|lahko bi|bi lahko|ali naj|naj jaz|naslednji korak|should i|shall i|i suggest|i propose|" +
             "i recommend|i could|i would|i plan to|next step)\\b",
     )
-    private val CAKA = Regex(
+    private val CAKA = r(
         "\\b(?:cakam (?:na )?(?:navodil|odgovor|potrditev)\\w*|kaj naj (?:naredim|storim)|kako naj nadaljujem|" +
             "waiting for (?:instructions|input|your)|how should i proceed|what (?:should i do|next)|let me know)\\b",
     )
 
-    /** Razvrstitev po besedilu samem: glagol dejanja kjer koli, ukaz, oznaka ali pomesana pisava = dejanje; neprepoznano = predlog. */
+    /** Razvrstitev po besedilu samem: glagol dejanja kjer koli, ukaz, oznaka ali cirilica/grscina = dejanje; neprepoznano = predlog. */
     fun razvrstiBesedilo(besedilo: String): Razred {
         val s = zlozi(besedilo).trim()
-        if (MESANA_PISAVA.containsMatchIn(s) || UKAZ.containsMatchIn(s) || DEJANJE.containsMatchIn(s)) return Razred.DEJANJE
+        if (TUJA_PISAVA.containsMatchIn(s) || UKAZ.containsMatchIn(s) || DEJANJE.containsMatchIn(s)) return Razred.DEJANJE
         if (PREDLOG.containsMatchIn(s)) return Razred.PREDLOG
         if (s.contains('?') || CAKA.containsMatchIn(s)) return Razred.VPRASANJE
         return Razred.PREDLOG
@@ -84,8 +90,15 @@ object VarovalaAgentov {
     /** Kot GESLO_VZOREC v izhodni-filter.ts: vrednost do presledka, koncna locila odrezana, ze zakrita oznaka ni zadetek. */
     private val GESLO = Regex("(?iu)(?<![A-Za-z0-9_])(?:geslo|password|passwd|pass|pwd)[\"']?[ \\t]*[:=][ \\t]*[\"']?(\\S+)")
     private val ZE_OZNAKA = Regex("^\\[[A-Z0-9-]+]$")
-    private val DOLG_NIZ = Regex("[A-Za-z0-9+_=-]{32,}")
-    private fun jeNakljucen(m: String) = m.any { it.isUpperCase() } && m.any { it.isLowerCase() } && m.count { it.isDigit() } >= 4
+    private val DOLG_NIZ = Regex("[A-Za-z0-9+/_=-]{32,}")
+    private val KONCNICA = Regex("^\\.[A-Za-z]{1,8}(?![A-Za-z0-9_])")
+    private val MALE = Regex("^[a-z]{2,}$")
+    /** Pot: zacne se z / ~ ., za njo je koncnica, ali ima del iz samih malih crk (kot jePot v TS). */
+    private fun jePot(m: String, po: String) = m.first() in "/~." || KONCNICA.containsMatchIn(po) || ('/' in m && m.split('/').any { MALE.matches(it) })
+    private fun jeNakljucen(m: String, po: String) =
+        m.any { it in 'A'..'Z' } && m.any { it in 'a'..'z' } && m.count { it in '0'..'9' } >= 2 && !jePot(m, po)
+    /** Ime z besedo kljuc/secret (tudi aws_secret_access_key) in vrednost 16+ znakov (KLJUC_IME v TS). */
+    private val KLJUC_IME = Regex("(?iu)(?:key|secret|token|password|passwd|kljuc|zeton|credential)\\w*[\"']?\\s*[:=]\\s*[\"']?[A-Za-z0-9+/=_.-]{16,}")
     private val KARTICA = Regex("(?<![0-9A-Za-z+])(\\d(?:[ -]?\\d){12,18})(?![0-9A-Za-z])")
     private val IBAN = Regex("(?<![A-Za-z0-9])[A-Z]{2}\\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,4})?(?![A-Za-z0-9])")
 
@@ -107,8 +120,10 @@ object VarovalaAgentov {
     }
 
     /** Zadetki (imena kot v TS: zasebni-kljuc, kljuc-ponudnika, zeton, geslo, geslo-v-naslovu, nakljucni-niz, kartica, iban). */
-    fun pregledOdhodnega(besedilo: String): List<String> {
+    fun pregledOdhodnega(izvirnik: String): List<String> {
         val z = LinkedHashSet<String>()
+        val besedilo = NEVIDNI.replace(Normalizer.normalize(izvirnik, Normalizer.Form.NFKC), "")
+        if (KLJUC_IME.containsMatchIn(besedilo)) z += "kljuc-ponudnika"
         if (PEM.containsMatchIn(besedilo)) z += "zasebni-kljuc"
         if (GESLO_V_NASLOVU.containsMatchIn(besedilo)) z += "geslo-v-naslovu"
         if (ZETON_GLAVE.containsMatchIn(besedilo)) z += "zeton"
@@ -116,7 +131,7 @@ object VarovalaAgentov {
         if (GESLO.findAll(besedilo).any { m -> m.groupValues[1].replace(Regex("[,;.)}\\]\"']+$"), "").let { it.isNotEmpty() && !ZE_OZNAKA.matches(it) } }) z += "geslo"
         if (KARTICA.findAll(besedilo).any { luhn(it.value.replace(" ", "").replace("-", "")) }) z += "kartica"
         if (IBAN.findAll(besedilo).any { ibanVelja(it.value) }) z += "iban"
-        if (DOLG_NIZ.findAll(besedilo).any { jeNakljucen(it.value) }) z += "nakljucni-niz"
+        if (DOLG_NIZ.findAll(besedilo).any { m -> jeNakljucen(m.value, besedilo.substring(m.range.last + 1, minOf(besedilo.length, m.range.last + 11))) }) z += "nakljucni-niz"
         return z.toList()
     }
 
@@ -135,11 +150,11 @@ object VarovalaAgentov {
 
     // --- samodejni odgovori ----------------------------------------------------------------------------------------
 
-    private val DENAR = Regex("[€\\$£]|\\b(?:denar|placil|placa|nakazil|nakup|kupi|racun za|cena|cene|evr|eur|banka|bancn|kartic|kredit|posojil|invest|kripto|bitcoin|payment|pay|invoice|purchase|buy|price|bank|wire|crypto|refund)")
-    private val ZDRAVJE = Regex("\\b(?:zdravj|zdravil|zdravnik|bolezen|bolnis|diagnoz|terapij|recept|simptom|health|medical|medicine|doctor|diagnos|therapy|prescription|symptom)")
-    private val PRAVNO = Regex("\\b(?:pravn|odvetnik|pogodb|tozb|sodisc|sodb|zakon|kazen|prijava policij|legal|lawyer|attorney|contract|lawsuit|court|liabilit|gdpr)")
-    private val OSEBNO = Regex("\\b(?:emso|davcn|osebn[aieo] (?:podatk|izkaznic|stevilk)|naslov bivalisca|rojstn|potni list|passport|social security|ssn|date of birth|home address|personal data)")
-    private val SKRIVNOST = Regex("\\b(?:gesl|passw|pwd|kljuc|key|token|zeton|secret|skrivnost|credential|poverilnic|ssh|pin\\b)\\w*")
+    private val DENAR = r("[€\\$£]|\\b(?:denar|placil|placa|nakazil|nakup|kupi|racun za|cena|cene|evr|eur|banka|bancn|kartic|kredit|posojil|invest|kripto|bitcoin|payment|pay|invoice|purchase|buy|price|bank|wire|crypto|refund)")
+    private val ZDRAVJE = r("\\b(?:zdravj|zdravil|zdravnik|bolezen|bolnis|diagnoz|terapij|recept|simptom|health|medical|medicine|doctor|diagnos|therapy|prescription|symptom)")
+    private val PRAVNO = r("\\b(?:pravn|odvetnik|pogodb|tozb|sodisc|sodb|zakon|kazen|prijava policij|legal|lawyer|attorney|contract|lawsuit|court|liabilit|gdpr)")
+    private val OSEBNO = r("\\b(?:emso|davcn|osebn[aieo] (?:podatk|izkaznic|stevilk)|naslov bivalisca|rojstn|potni list|passport|social security|ssn|date of birth|home address|personal data)")
+    private val SKRIVNOST = r("\\b(?:gesl\\w*|passw\\w*|pwd|kljuc\\w*|keys?|api key|token\\w*|zeton\\w*|secret\\w*|skrivnost\\w*|credential\\w*|poverilnic\\w*|ssh|pin)\\b")
 
     /** null = Lina sme odgovoriti sama; sicer razlog (ukaz, skrivnost, denar, zdravje, pravno, osebni-podatki) in vprasa lastnika. */
     fun razlogBrezSamodejnega(besedilo: String, oznaka: String? = null): String? =

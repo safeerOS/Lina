@@ -86,8 +86,10 @@ class VarovalaAgentovTest {
 
     @Test
     fun `skupni stevec in povzetek sta en primerek za ves proces`() {
-        assertTrue(SamodejniOdgovor.SKUPNI_STEVEC === SamodejniOdgovor.SKUPNI_STEVEC)
-        assertTrue(SamodejniOdgovor.SKUPNI_POVZETEK === SamodejniOdgovor.SKUPNI_POVZETEK)
+        // stanje je v objektu (proces), ne v Activity: rezervacija v skupnem stevcu je vidna vsem, ki ga berejo
+        val id = "skupni-${System.nanoTime()}"
+        assertTrue(SamodejniOdgovor.SKUPNI_STEVEC.porabi(id))
+        assertEquals(1, SamodejniOdgovor.SKUPNI_STEVEC.porabljenih(id))
         val kontroler = listOf("../app/src/main/kotlin/si/safeer/lina/asistent/AsistentKontroler.kt", "app/src/main/kotlin/si/safeer/lina/asistent/AsistentKontroler.kt")
             .map(::File).first { it.isFile }.readText()
         assertTrue("SamodejniOdgovor.SKUPNI_STEVEC" in kontroler && "SamodejniOdgovor.SKUPNI_POVZETEK" in kontroler, "Activity ne sme ustvariti svojega stevca")
@@ -122,6 +124,6 @@ class VarovalaAgentovTest {
     }
 
     companion object {
-        const val SHA_VEKTORJEV = "610e14b28acc625b0242232179d4f9288beea4b8cbcb7db0ab9484b077036d45"
+        const val SHA_VEKTORJEV = "253c6b4174573455a3b0ae830c109d640aa164bd411f45b4a55b203b9236737b"
     }
 }
