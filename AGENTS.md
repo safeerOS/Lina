@@ -188,3 +188,14 @@ Celotno pravilo: projekt-3/AGENTS.md »Lina gradi APK in deb na GitHubu«. Na te
 - Skrivnost (`pregledOdhodnega`): odgovor Line je ne poslje; lastnikovo sporocilo racunalniku jo poslje samo po »Pošlji enkrat«;
   Linina lastna naloga racunalniku (LinaPogovorPogled.predajNalogo) z njo se ne poslje.
 - Pot v app (DialerActivity, AsistentKontroler, LinaPogovorPogled) je preverjena samo s prevodom brez Gradla (app-prevod), ne na napravi.
+
+## Samodejna izbira mozganov po zahtevnosti na telefonu (naloga 52, 29. 11. 2026; racunalnik: Linin AGENTS.md ob B9, naloga 42)
+- Pravila: `samostojna/.../IzbiraMozganov.kt` = racunalnik `src/lib/lina/izbira-mozganov.ts`; skupni vektor
+  `openline/android/skupni-vektorji/izbira-mozganov-v1.json` (sha256 zaklenjen v IzbiraMozganovVektorjiTest).
+- Model izbira SAMO lastnikovo besedilo, enkrat na obrat (Asistent -> NalogaObrata). Besedilo tretjih (izid orodij, datoteka, Deli,
+  povzetek klicatelja, vprasanje agenta) modela nikoli ne izbira: priponke, nezaupano, odgovor agentu in prepis govora gredo po dosedanji poti.
+- Kandidat je samo kljuc, katerega TRENUTNA vrednost ima odtis, ki ga je lastnik potrdil NA TEM telefonu (vpis, »Uporabi«, »Dovoli za
+  samodejno izbiro« v oknu pokaziVarno). Kljuc iz uskladitve z racunalnikom ni kandidat brez lastnikovega dejanja; pozabljen ali odstranjen
+  kljuc izgubi potrditev. Seme ob zagonu = samo kljuc ponudnika za klice. Brez Vertexa in brezplacnih modelov; kljuc samo za asistentko ima prednost.
+- Nikoli tiho sibkejsi pri zahtevni nalogi (nadomestek iste ali vecje moci, sicer vprasanje; nikoli pod dosedanjo potjo). Klici ostanejo
+  pri izbranem ponudniku (aktivniPonudnik se na tej poti ne zapise). Stikalo privzeto vklopljeno. App: NEPREVERJENO na napravi.
