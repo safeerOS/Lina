@@ -174,15 +174,14 @@ type NacrtNaloge = NacrtVescin & { uporabljenoAB: boolean; sprejeta: string; /**
 const nacrtiNalog = new Map<string, NacrtNaloge>();
 /** Kljuc: podatkovna mapa + id naloge (id je enolicen samo znotraj mape). */
 const kljucNacrta = (dir: string | undefined, naloga: string) => `${resolveDataDir(dir)}\0${naloga}`;
-/** Register zadnjega zVescinami za podatkovno mapo: nacrt je enak ne glede na to, ali ga prvi zahteva predKorakom ali klic modela. */
-const orodjaPoMapi = new Map<string, OrodjaZaUcenje>();
-async function nacrtNaloge(dir: string | undefined, naloga: string, tip: string, orodja = orodjaPoMapi.get(resolveDataDir(dir))): Promise<NacrtNaloge> {
+async function nacrtNaloge(dir: string | undefined, naloga: string, tip: string, orodja?: OrodjaZaUcenje): Promise<NacrtNaloge> {
   const kljuc = kljucNacrta(dir, naloga);
   let n = nacrtiNalog.get(kljuc);
   if (!n) {
     const s = await preberiStanje(dir).catch(() => null);
     n = { ...(s ? nacrtVescin(s, naloga, tip, orodja) : { uporabljene: [], kandidat: "", krak: "" as const }), uporabljenoAB: false, sprejeta: "", uporabljeno: new Set<string>(), generacija: generacijaIzkusenj(dir) };
-    // brez registra (zVescinami se ni bil zgrajen) nacrt ni dokoncen - ne zapomni si ga (slepi pregled 65 krog 3 #6)
+    // brez registra (klic modela pred predKorakom) nacrt ni dokoncen - ne zapomni si ga; predKorakom ga sestavi z registrom
+    // (nacrt je zato enak ne glede na vrstni red klicev; slepi pregled 65 krog 3 #6)
     if (!orodja) return n;
     nacrtiNalog.set(kljuc, n);
     // naloga brez konca (izbrisana sredi teka) ne sme rasti v nedogled: najstarejsi nacrt gre ven
@@ -289,7 +288,6 @@ export type PodatkiNaloge = { naloga: string; tip: string; cilj: string; stopnja
  * (samo kode in stevila) in nacrtuje analizo. podatki(id) da orkestrator iz stanja naloge (ne iz besedila modela).
  */
 export function zVescinami(u: UcenjeVmesnik, o: { dir?: string; orodja: OrodjaZaUcenje; podatki: (naloga: string) => PodatkiNaloge | null }): UcenjeVmesnik {
-  orodjaPoMapi.set(resolveDataDir(o.dir), o.orodja);
   return {
     async predKorakom(v) {
       const enote = await u.predKorakom(v);
