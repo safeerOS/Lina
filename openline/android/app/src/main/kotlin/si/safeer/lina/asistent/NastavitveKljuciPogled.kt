@@ -139,8 +139,6 @@ class NastavitveKljuciPogled(
     private fun izberiPonudnika(p: Ponudnik) {
         if (p == SkupniKljuci.aktivniPonudnik(a) || caka) return
         SkupniKljuci.nastaviAktivnegaPonudnika(a, p)
-        // naloga 52: ponudnik, ki ga lastnik izbere na tem telefonu, je potrjen za samodejno izbiro (ce in ko ima kljuc)
-        if (p != Ponudnik.VERTEX && runCatching { SkupniKljuci.shrambaZaPonudnika(a, p).preberi() != null }.getOrDefault(false)) nastavitveAsistentke.potrdiPonudnika(p.id)
         kljucVnos.setText("")
         kljucVnos.error = null
         googleSporocilo = null
@@ -173,7 +171,7 @@ class NastavitveKljuciPogled(
                     is SamodejniModel.Izbira.Napaka -> if (izbira.vzrok == null) p.model else { kljucVnos.error = izbira.sporocilo; return@post }
                 }
                 SkupniKljuci.shrambaZaPonudnika(a, p).shrani(KljucGemini(k))
-                nastavitveAsistentke.potrdiPonudnika(p.id) // naloga 52: lastnik je ta kljuc vpisal na tem telefonu
+                nastavitveAsistentke.potrdiKljuc(p.id, k) // naloga 52: lastnik je ta kljuc vpisal na tem telefonu
                 ModelShrambaAndroid(a).shrani(p, model)
                 val sporocilo = if (izbira is SamodejniModel.Izbira.Model) a.getString(R.string.local_key_model_fmt, model) else a.getString(R.string.local_key_model_unchecked_fmt, model)
                 android.widget.Toast.makeText(a, sporocilo, android.widget.Toast.LENGTH_LONG).show()
@@ -347,7 +345,8 @@ class NastavitveKljuciPogled(
         vrstica(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.brains_auto_note) }, 4)
         osveziVse.add { samodejno.isChecked = nastavitveAsistentke.samodejnaIzbira() }
         samodejno.setOnCheckedChangeListener { _, v ->
-            if (v != nastavitveAsistentke.samodejnaIzbira()) { nastavitveAsistentke.nastaviSamodejnoIzbiro(v); obSpremembi() }
+            // brez obSpremembi: kandidati se zgradijo ob vsakem obratu, odgovor v teku se ne zavrze
+            if (v != nastavitveAsistentke.samodejnaIzbira()) nastavitveAsistentke.nastaviSamodejnoIzbiro(v)
         }
     }
 

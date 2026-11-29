@@ -443,7 +443,10 @@ class LinaPogovorPogled(
             // Lastnik 24. 11. 2026: model, ki ga ponudnik ne pozna vec, Lina sama zamenja z delujocim istega ponudnika.
             ?: if (jeVertex()) VertexOdjemalec(google, { googleShramba.projekt() }, prenos = prenos)
             else SamodejniOdjemalec(SkupniKljuci.aktivniPonudnik(a), SkupniKljuci.shrambaZaPonudnika(a, SkupniKljuci.aktivniPonudnik(a)), prenos, ModelShrambaAndroid(a))
-        return if (usmerjeno) si.safeer.lina.samostojna.UsmerjeniOdjemalec({ kandidatiAsistentke() }, { dosedanji }) else dosedanji
+        if (!usmerjeno) return dosedanji
+        // dosedanja pot kot kandidat (za spodnjo mejo moci pri zahtevni nalogi); samo, ce je to ponudnik za klice s kljucem
+        val privzetiKandidat = if (dosedanji is SamodejniOdjemalec) SkupniKljuci.aktivniPonudnik(a).let { p -> si.safeer.lina.samostojna.KandidatMozganov(p.id, ModelShrambaAndroid(a).beri(p) ?: p.model) } else null
+        return si.safeer.lina.samostojna.UsmerjeniOdjemalec({ kandidatiAsistentke() }, { dosedanji }, privzetiKandidat = { privzetiKandidat })
     }
 
     /**
@@ -452,13 +455,14 @@ class LinaPogovorPogled(
      */
     private fun kandidatiAsistentke(): List<Pair<si.safeer.lina.samostojna.KandidatMozganov, si.safeer.lina.samostojna.PonudnikOdjemalec>> {
         val n = AsistentkaShramba(a)
-        if (!n.samodejnaIzbira() || SkupniKljuci.shrambaAsistentke(a).preberi() != null) return emptyList()
-        val aktivni = SkupniKljuci.aktivniPonudnik(a)
-        if (aktivni == Ponudnik.VERTEX) return emptyList()
+        // kljuc samo za asistentko (A4) ima prednost - tudi ce ga Keystore ta hip ne odpre (zapis obstaja): takrat ne usmerjamo drugam
+        val kljucAsistentke = SkupniKljuci.shrambaAsistentke(a)
+        if (!n.samodejnaIzbira() || (kljucAsistentke as? KeystoreShranjevalnik)?.imaZapis() == true || kljucAsistentke.preberi() != null) return emptyList()
+        if (SkupniKljuci.aktivniPonudnik(a) == Ponudnik.VERTEX) return emptyList()
         val modeli = ModelShrambaAndroid(a)
         return si.safeer.lina.samostojna.UsmerjanjeObrata.kandidati(
-            n.potrjeniPonudniki(), aktivni,
-            { p -> runCatching { SkupniKljuci.shrambaZaPonudnika(a, p).preberi() != null }.getOrDefault(false) },
+            n.potrjeniOdtisi(),
+            { p -> runCatching { SkupniKljuci.shrambaZaPonudnika(a, p).preberi()?.izpostavi() }.getOrNull() },
             { p -> modeli.beri(p) ?: p.model },
         ).map { k -> Ponudnik.izId(k.ponudnik).let { p -> k to SamodejniOdjemalec(p, SkupniKljuci.shrambaZaPonudnika(a, p), prenos, modeli) } }
     }

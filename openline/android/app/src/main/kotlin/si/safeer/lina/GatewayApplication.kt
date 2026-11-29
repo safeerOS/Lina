@@ -18,9 +18,8 @@ class GatewayApplication : Application() {
         val opozorilo = si.safeer.lina.config.OpozoriloShramba(this)
         si.safeer.lina.podpis.NapravaKljuc.smeDelati = { opozorilo.smeDelati() }
         opozorilo.namestitev()
-        // Naloga 52: seme potrjenih ponudnikov (samodejna izbira mozganov) pred vsako uskladitvijo kljucev - na sveži namestitvi prazno,
-        // zato kljuc, ki ga kasneje v prazno mesto vpise samo racunalnik, ni kandidat; po posodobitvi so potrjeni ze vpisani kljuci.
-        runCatching { si.safeer.lina.asistent.AsistentkaShramba(this).potrjeniPonudniki() }
+        // Naloga 52: seme potrjenih kljucev (samodejna izbira mozganov) pred vsako uskladitvijo: samo kljuc ponudnika za klice.
+        runCatching { si.safeer.lina.asistent.AsistentkaShramba(this).potrjeniOdtisi() }
         // Lastnik: nikoli posnetek zvoka. Posnetki Lininega izhoda iz 0.2.13 (files/lina_zvok/zajem) se izbrisejo; napaka ne ustavi zagona (0214 A4).
         val files = filesDir
         Thread({ runCatching { si.safeer.lina.samostojna.izbrisiStarePosnetkeZvoka(files) } }, "lina-pocisti-zvok").start()

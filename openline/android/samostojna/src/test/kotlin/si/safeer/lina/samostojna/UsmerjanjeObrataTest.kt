@@ -81,18 +81,60 @@ class UsmerjanjeObrataTest {
     }
 
     @Test
-    fun `kandidati samo potrjeni s kljucem, brez Vertexa in brezplacnih`() {
-        val kljuci = setOf(Ponudnik.GEMINI, Ponudnik.CLAUDE, Ponudnik.GROK, Ponudnik.OPENROUTER)
+    fun `kandidat samo s potrjenim odtisom trenutne vrednosti kljuca`() {
+        val sloti = mutableMapOf<Ponudnik, String?>(
+            Ponudnik.GEMINI to "gemini-kljuc-lastnika-1234", Ponudnik.CLAUDE to "claude-kljuc-lastnika-1234",
+            Ponudnik.GROK to "grok-kljuc-iz-uskladitve", Ponudnik.OPENROUTER to "or-kljuc-lastnika-1234",
+        )
         val modeli = mapOf(Ponudnik.OPENROUTER to "meta-llama/llama-3.3-70b-instruct:free")
-        fun k(potrjeni: Set<String>, aktivni: Ponudnik) = UsmerjanjeObrata.kandidati(potrjeni, aktivni, { it in kljuci }, { modeli[it] ?: it.model }).map { it.ponudnik }
-        // grok je samo iz uskladitve (ni potrjen na telefonu): ni kandidat
-        assertEquals(listOf("gemini", "claude"), k(setOf("claude"), Ponudnik.GEMINI))
-        // brezplacni model OpenRouter ni kandidat, tudi ce je potrjen
-        assertEquals(listOf("gemini", "claude"), k(setOf("claude", "openrouter"), Ponudnik.GEMINI))
-        // brez kljuca ni kandidat (openai)
-        assertEquals(listOf("gemini"), k(setOf("openai"), Ponudnik.GEMINI))
+        val potrjeni = mutableMapOf(
+            "gemini" to UsmerjanjeObrata.odtis("gemini-kljuc-lastnika-1234"),
+            "claude" to UsmerjanjeObrata.odtis("claude-kljuc-lastnika-1234"),
+            "openrouter" to UsmerjanjeObrata.odtis("or-kljuc-lastnika-1234"),
+            "vertex" to UsmerjanjeObrata.odtis("x"),
+        )
+        fun k() = UsmerjanjeObrata.kandidati(potrjeni, { sloti[it] }, { modeli[it] ?: it.model }).map { it.ponudnik }
+        // grok: kljuc je v mestu samo iz uskladitve (brez odtisa); openrouter: brezplacni model
+        assertEquals(listOf("gemini", "claude"), k())
+        // racunalnik zamenja VREDNOST potrjenega kljuca (isti ponudnik): ni vec kandidat
+        sloti[Ponudnik.CLAUDE] = "claude-kljuc-napadalca-9999"
+        assertEquals(listOf("gemini"), k())
+        // lastnik kljuc pozabi, uskladitev vpise novega v prazno mesto: ni kandidat
+        sloti[Ponudnik.GEMINI] = null
+        assertTrue(k().isEmpty())
+        sloti[Ponudnik.GEMINI] = "gemini-kljuc-iz-uskladitve"
+        assertTrue(k().isEmpty())
+        // kontrola: lastnik na telefonu potrdi vrednost, ki je zdaj v mestu
+        potrjeni["gemini"] = UsmerjanjeObrata.odtis("gemini-kljuc-iz-uskladitve")
+        assertEquals(listOf("gemini"), k())
         // Vertex nikoli
-        assertEquals(listOf("claude"), k(setOf("claude", "vertex"), Ponudnik.VERTEX))
-        assertTrue(k(emptySet(), Ponudnik.OPENAI).isEmpty())
+        assertTrue("vertex" !in k())
+    }
+
+    @Test
+    fun `zahtevna naloga ne gre k sibkejsemu od dosedanje poti`() {
+        val lite = lazni(Rezultat.Besedilo("lite")); val flash = lazni(Rezultat.Besedilo("flash")); val privzeti = lazni(Rezultat.Besedilo("opus po dosedanji poti"))
+        // mocni kljuc (opus) ni vec med kandidati (odstranjen ali neberljiv), dosedanja pot pa je opus
+        val o = UsmerjeniOdjemalec(
+            { listOf(KandidatMozganov("gemini", "gemini-3.5-flash-lite") to lite, KandidatMozganov("gemini", "gemini-3.8-flash") to flash) },
+            { privzeti }, privzetiKandidat = { KandidatMozganov("claude", "claude-opus-5-5") },
+        )
+        val a = Asistent(o, "S")
+        a.povej("Popravi napako v kodi funkcije za izvoz računov.")
+        assertEquals(1, privzeti.klici); assertEquals(0, lite.klici + flash.klici)
+        // kontrola: preprosta naloga gre k najcenejsemu kandidatu
+        a.povej("Živjo!")
+        assertEquals(1, lite.klici); assertEquals(1, privzeti.klici)
+    }
+
+    @Test
+    fun `kandidati se zgradijo enkrat na obrat, tudi s krogi orodij`() {
+        var gradenj = 0
+        val lite = lazni(Rezultat.Besedilo("[[koledar: 2026-12-01]]"), Rezultat.Besedilo("Ob 9.00 imate sestanek."))
+        val opus = lazni(Rezultat.Besedilo("opus"))
+        val o = UsmerjeniOdjemalec({ gradenj++; listOf(KandidatMozganov("gemini", "gemini-3.5-flash-lite") to lite, KandidatMozganov("claude", "claude-opus-5-5") to opus) }, { lazni(Rezultat.Besedilo("x")) })
+        Asistent(o, "S", koledar = koledar).povej("Kaj imam 1. decembra?")
+        assertEquals(2, lite.klici)
+        assertEquals(1, gradenj)
     }
 }

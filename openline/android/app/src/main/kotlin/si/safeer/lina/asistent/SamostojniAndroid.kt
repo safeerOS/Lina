@@ -173,24 +173,31 @@ class AsistentkaShramba(private val context: Context) {
     fun nastaviSamodejnoIzbiro(v: Boolean) { prefs().edit().putBoolean("samodejna_izbira_mozganov", v).apply() }
 
     /**
-     * Naloga 52: ponudniki, katerih kljuc je lastnik vpisal ali izbral NA TEM telefonu (kljuc, ki ga je v prazno mesto vpisala samo
-     * uskladitev z racunalnikom, ni kandidat samodejne izbire).
-     * shortcut: ob prvem branju po posodobitvi so potrjeni vsi ponudniki, ki ze imajo kljuc (tudi iz uskladitve pred posodobitvijo);
-     * izvora starih kljucev ni mogoce vec ugotoviti.
+     * Naloga 52: ponudnik -> odtis vrednosti kljuca, ki jo je lastnik potrdil NA TEM telefonu (vpis kljuca, »Uporabi« na seznamu).
+     * Kandidat samodejne izbire je samo ponudnik, katerega trenutni kljuc ima ta odtis (UsmerjanjeObrata.kandidati); kljuc, ki ga
+     * vpise ali zamenja uskladitev z racunalnikom, ni kandidat, dokler ga lastnik ne potrdi.
+     * Seme (prvi klic, GatewayApplication.onCreate): samo trenutni kljuc ponudnika za klice - temu je asistentka ze dosedaj posiljala
+     * pogovor; ostale kljuce lastnik potrdi tako, da jih vpise ali izbere na tem telefonu.
      */
-    fun potrjeniPonudniki(): Set<String> {
-        prefs().getStringSet(POTRJENI, null)?.let { return it.toSet() }
-        val seme = Ponudnik.entries.filter { it != Ponudnik.VERTEX && runCatching { SkupniKljuci.shrambaZaPonudnika(context, it).preberi() != null }.getOrDefault(false) }
-            .map { it.id }.toSet()
-        prefs().edit().putStringSet(POTRJENI, seme).apply()
+    fun potrjeniOdtisi(): Map<String, String> {
+        val shranjeno = prefs().getStringSet(POTRJENI, null)
+        if (shranjeno != null) return shranjeno.mapNotNull { v -> v.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+        val aktivni = SkupniKljuci.aktivniPonudnik(context)
+        val vrednost = if (aktivni == Ponudnik.VERTEX) null else runCatching { SkupniKljuci.shrambaZaPonudnika(context, aktivni).preberi()?.izpostavi() }.getOrNull()
+        val seme = if (vrednost != null) mapOf(aktivni.id to si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(vrednost)) else emptyMap()
+        shrani(seme)
         return seme
     }
-    fun potrdiPonudnika(id: String) {
-        if (id == Ponudnik.VERTEX.id || Ponudnik.entries.none { it.id == id }) return
-        prefs().edit().putStringSet(POTRJENI, potrjeniPonudniki() + id).apply()
+
+    /** Lastnik je na tem telefonu vpisal ali izbral [vrednost] za ponudnika [id]. */
+    fun potrdiKljuc(id: String, vrednost: String) {
+        if (id == Ponudnik.VERTEX.id || Ponudnik.entries.none { it.id == id } || vrednost.isEmpty()) return
+        shrani(potrjeniOdtisi() + (id to si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(vrednost)))
     }
 
-    private companion object { const val POTRJENI = "potrjeni_ponudniki_mozganov" }
+    private fun shrani(m: Map<String, String>) { prefs().edit().putStringSet(POTRJENI, m.map { "${it.key}=${it.value}" }.toSet()).apply() }
+
+    private companion object { const val POTRJENI = "potrjeni_odtisi_mozganov" }
 }
 
 /** Twilio Account SID ni skrivnost (zeton je v Keystore), zato navadne nastavitve. */
