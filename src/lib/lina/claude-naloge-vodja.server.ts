@@ -22,6 +22,7 @@ import path from "node:path";
 import { MAPA_NALOG } from "./claude-naloge.ts";
 import { jeWindows } from "./platforma.server.ts";
 import { VARNE_NASTAVITVE } from "./git-varno.ts";
+import { jeDatotekaVaroval } from "./zaveza.ts";
 import { DATOTEKA_DIFFA, MAPA_DELA, jeArgvPreizkusa, zgostitevUveljavitve, type OpisNapake, type VodjaNaloge } from "./claude-naloge-vodja.ts";
 
 /** izpis = stdout (git ga razbira kot oznako commita), napaka = stderr (opozorila gita ne pokvarijo izpisa). */
@@ -766,6 +767,12 @@ export async function zdruzi(
     }
     const poskus = await poskusnaZdruzitev(d, zd.pot, zd.glava, z.vodja.glava);
     if (poskus.spor) return { izid: "spor", zd, izpis: poskus.datoteke.join("\n"), datoteke: poskus.datoteke };
+    // NALOGA-76 (zaveza d): delo agenta, ki spremeni datoteke varoval, Lina ne zdruzi sama - odloci lastnik (kot spor); napaka = ne zdruzi
+    const spremenjene = await git(d, zd.pot, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", zd.glava, z.vodja.glava]);
+    const varovala = spremenjene.koda === 0 ? spremenjene.izpis.split("\n").map((v) => v.trim()).filter((v) => v && jeDatotekaVaroval(v)) : null;
+    if (varovala === null || varovala.length) {
+      return { izid: "spor", zd, izpis: `Linina zaveza: delo spremeni datoteke varoval (${(varovala ?? ["ni mogoce preveriti"]).join(", ")}); zdruzi samo lastnik.`, datoteke: varovala ?? [] };
+    }
     const m = await git(d, zd.pot, ["merge", "--no-ff", "--no-edit", "-m", `Lina: zdruzi nalogo ${z.id}`, z.vodja.glava]);
     if (m.koda !== 0) {
       await git(d, zd.pot, ["merge", "--abort"]);

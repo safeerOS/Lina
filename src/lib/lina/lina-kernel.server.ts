@@ -15,6 +15,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { vrataDejanja } from "./vrata-dejanj.server.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
 import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
 
@@ -480,6 +481,13 @@ export function upraviteljKernela(dir?: string, moznosti: Omit<MoznostiUpravitel
   return u;
 }
 
+/** NALOGA-76 »Ustavi vse«: ugasne vsak Kernel tega procesa (upravitelji orkestratorja in rocni zagon). Vrne stevilo ugasnjenih. */
+export async function ustaviVseKernele(): Promise<number> {
+  const vsi = [...upravitelji.values()].filter((u) => u.tece());
+  await Promise.all(vsi.map((u) => u.ustavi().catch(() => false)));
+  return vsi.length + ((await ustaviKernel().catch(() => false)) ? 1 : 0);
+}
+
 /** Konec lastnikove naloge orkestratorja (uspeh, napaka, preklic, meja, izklop). */
 export function sprostiKernelNaloge(dir: string | undefined, nalogaId: string): Promise<boolean> {
   const u = upravitelji.get(resolveDataDir(dir));
@@ -555,6 +563,12 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     }
     const r = await razvrsti(v);
     if (r.razred === "prepovedano") return napaka(`Lina-Kernel tega ne izvede: ${r.razlog}.`);
+    // NALOGA-76: »Ustavi vse« in Linina zaveza tudi tu (Kernel izvaja ukaze brez peskovnika); branje datoteke ni dejanje z ucinkom
+    if (v.vrsta !== "preberi") {
+      const vrata = await vrataDejanja(resolveDataDir(dir), "kernel", JSON.stringify(v));
+      if (vrata.odlocitev === "zavrni") return napaka(`Lina-Kernel tega ne izvede. ${vrata.besedilo}`);
+      if (vrata.odlocitev === "vprasaj" && k.potrjeno !== true) return napaka(`Dejanje potrebuje lastnikovo potrditev (${vrata.besedilo}).`);
+    }
     // potrditev je iz konteksta (orkestrator jo je dobil od lastnika za TA klic), nikoli iz argumentov modela
     if (r.razred === "potrditev" && k.potrjeno !== true) return napaka(`Dejanje potrebuje lastnikovo potrditev (${r.razlog}).`);
     // preklic naloge (ali rok orodja) med dolgim ukazom: ugasni Kernel - SIGTERM ustavi tudi skupino ukaza (sicer bi tekel do roka)

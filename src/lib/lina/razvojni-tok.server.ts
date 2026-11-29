@@ -441,6 +441,11 @@ export async function shraniCommit(root: string, mapa: string, sporocilo: string
   if (vrstica.length < 5) ni("Sporocilo commita je prekratko.");
   const { pregledOdhodnega } = await import("./varovala-agentov.ts");
   if (pregledOdhodnega(vrstica).zadetki.length) ni("Sporocilo commita vsebuje skrivnost.");
+  // NALOGA-76 (zaveza d): Lina v svoji kopiji ne commita sprememb datotek varoval (sprememba samo z izdajo po lastnikovem »da«)
+  const { jeDatotekaVaroval } = await import("./zaveza.ts");
+  const spremenjene = await git(z, k, ["status", "--porcelain", "--untracked-files=all", "--no-renames", "--", ".", BREZ_NODE_MODULES]);
+  const varovala = spremenjene.split("\n").map((v) => v.slice(3).trim()).filter((v) => v && jeDatotekaVaroval(v));
+  if (varovala.length) ni(`Linina zaveza: spremembe datotek varoval (${varovala.join(", ")}) Lina ne commita; to je sprememba izdaje, ki jo potrdi lastnik.`);
   const env = { ...okoljeOrodij(), GIT_AUTHOR_NAME: AVTOR.ime, GIT_AUTHOR_EMAIL: AVTOR.posta, GIT_COMMITTER_NAME: AVTOR.ime, GIT_COMMITTER_EMAIL: AVTOR.posta };
   await git(z, k, ["add", "-A", "--", ".", BREZ_NODE_MODULES], env);
   await git(z, k, ["-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m", /\[skip ci\]/.test(vrstica) ? vrstica : `${vrstica} [skip ci]`], env);

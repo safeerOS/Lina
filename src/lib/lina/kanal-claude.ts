@@ -228,6 +228,10 @@ export function nizDodelitveAgentNaloge(posiljatelj: string, zgostitev: string, 
 export function nizPreklicaAgentNaloge(posiljatelj: string, id: string, cas: number, enkratni: string): string {
   return `safeer-lina-agent-preklici-v1\n${posiljatelj}\n${id}\n${cas}\n${enkratni}`;
 }
+/** NALOGA-76: »Ustavi vse« z naprave ozjega kroga (POST /ustavi-vse): ustavi agente, Groka, Kernel in naloge; nadaljuj samo na racunalniku. */
+export function nizUstaviVse(posiljatelj: string, cas: number, enkratni: string): string {
+  return `safeer-lina-ustavi-vse-v1\n${posiljatelj}\n${cas}\n${enkratni}`;
+}
 /** Vprasanja agentov na racunalniku (GET /agent-vprasanja, naloga 23): samo branje. */
 export function nizStanjaVprasanj(posiljatelj: string, cas: number, enkratni: string): string {
   return `safeer-lina-agent-vprasanja-stanje-v1\n${posiljatelj}\n${cas}\n${enkratni}`;

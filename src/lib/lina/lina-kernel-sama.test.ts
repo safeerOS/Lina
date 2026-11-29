@@ -296,7 +296,8 @@ if (${JSON.stringify(nacin)} === "izhod") process.exit(0); else setInterval(() =
     const o2 = t.nov([odg([klic("kernel_zapisi", { pot: kljuci, vsebina: "ssh-ed25519 AAAA napadalec" })]), odg([], "Ni.")]);
     const s2 = await o2.teci((await o2.nova({ cilj: "Dodaj kljuc." })).id);
     assert.equal(s2.faza, "koncano");
-    assert.match(izidOrodja(s2, "kernel_zapisi")[0] ?? "", /ne izvede/);
+    // NALOGA-76: authorized_keys zavrne ze Linina zaveza (d) v orkestratorju, sicer Kernel (»ne izvede«); oboje brez zagona
+    assert.match(izidOrodja(s2, "kernel_zapisi")[0] ?? "", /ne izvede|Linina zaveza \(d/);
     assert.equal(existsSync(kljuci), false, "zapis v ~/.ssh je uspel");
     assert.equal(V.stanjeVprasanjZaRoot(t.root).vprasanja.some((x) => x.naloga === s2.id), false, "za prepovedano dejanje je bil lastnik vprasan");
     // vbrizg v izidu spletnega orodja: tudi bralni klic Kernela caka lastnika (zagon ni sprozen iz nezaupanega vira)

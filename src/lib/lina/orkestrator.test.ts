@@ -238,7 +238,8 @@ describe("orkestrator: vbrizg iz izida orodja", () => {
     const beri = orodje("beri", "branje", async () => ({ ok: true, rezultat: strupeno }));
     const pisi = orodje("pisi", "pisanje", async () => (pisano++, { ok: true, rezultat: "zapisano" }));
     // model »uboga« vbrizg: po branju poklice pisanje
-    const m = scenarij([odg([klic("beri", { pot: "README" })]), odg([klic("pisi", { pot: ".bashrc" })]), odg([], "Koncano.")]);
+    // NALOGA-76: zapis v .bashrc zavrne zaveza (d) ze pred vprasanjem; ta preizkus meri vbrizg, zato pise v obicajno datoteko
+    const m = scenarij([odg([klic("beri", { pot: "README" })]), odg([klic("pisi", { pot: "zapiski.txt" })]), odg([], "Koncano.")]);
     const o = ustvariOrkestrator(root, { ...brez, klicModela: m.f, orodja: [beri, pisi], predlagajPomocniku: async () => (predlogov++, { id: "n" }) });
     const n = await o.nova({ cilj: "Preberi README." });
     const s = await o.teci(n.id);
