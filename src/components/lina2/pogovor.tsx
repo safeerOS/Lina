@@ -7,6 +7,7 @@ import { pregledDneva, razberiCas, uraBesedilo, type ZapisKoledar } from "@/lib/
 import type { BrainPublic } from "@/lib/lina/types.ts";
 import { datumDanes, vLjubljani } from "@/lib/lina/ui-videz.ts";
 import { UcenjePopravkovKartica } from "./ucenje-popravkov-kartica.tsx";
+import { UcenjeIzkusenjKartica } from "./ucenje-izkusenj-kartica.tsx";
 import { odpriSnemanje, type Zaklep } from "./odpiranje-mikrofona.ts";
 import { kopirajBesedilo } from "@/lib/lina/odlozisca.ts";
 import { oznakaMozganov } from "./izbira-mozganov.tsx";
@@ -951,6 +952,7 @@ export function DanesPregled({ onPredlog, osveziPopravke }: { onPredlog: (besedi
       </div>
 
       <UcenjePopravkovKartica osveziZnak={osveziPopravke} />
+      <UcenjeIzkusenjKartica />
     </aside>
   );
 }

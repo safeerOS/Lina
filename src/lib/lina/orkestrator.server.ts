@@ -237,10 +237,13 @@ export async function nastaviMozganeProgramiranja(
 
 export const DOVOLJENI_MOZGANI_PROGRAMIRANJA = new Set(["gemini", "vertex", "openrouter", "omniroute"]);
 
-async function privzetiKlicModela(dir: string): Promise<KlicModela> {
+/** NALOGA-57: naloga, za katero je klic (prednost naucenih mozganov) in povratni klic z mozgani, ki so odgovorili (ponudnik|model). */
+type UcenjeKlica = { naloga: string; tip: string; naMozgane: (id: string) => void };
+
+async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicModela> {
   const { pogovorBrain, activeBrain } = await import("./keys.server.ts");
   const { callProviderZOrodji } = await import("./providers.ts");
-  const { klicZNadomestnim, nacrtMozganov } = await import("./izbira-mozganov.server.ts");
+  const { klicZNadomestnim, nacrtMozganov, nastavitveIzbire } = await import("./izbira-mozganov.server.ts");
   // NALOGA-42: model, ki je odgovoril na prvi obrat, velja do konca teka (podpisi Gemini in id-ji klicev orodij so vezani na ponudnika)
   let pripet: Parameters<typeof callProviderZOrodji>[0] | null = null;
   return async (sporocila, orodja, moznosti) => {
@@ -252,13 +255,25 @@ async function privzetiKlicModela(dir: string): Promise<KlicModela> {
       if (pripet) return callProviderZOrodji(pripet, sporocila, orodja, { ...moznosti, vsebinaKlica: false });
       const nacrt = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true }).catch(() => null);
       if (nacrt) {
+        if (uc) {
+          // NALOGA-57: nauceno samo preuredi ze filtriran red (nikoli pod najmanjso mocjo, nikoli mimo lastnikove izbire stopnje)
+          const { prednostMozganov } = await import("./ucenje-izkusenj.server.ts");
+          const { preurediMozgane } = await import("./izkusnje-model.ts");
+          const p = await prednostMozganov(dir, uc.naloga, uc.tip).catch(() => ({ model: null }));
+          const lastnikIzbral = !!(await nastavitveIzbire(dir).catch(() => ({ prvi: {} as Record<string, string> }))).prvi[nacrt.stopnja];
+          nacrt.red = preurediMozgane(nacrt.red, { stopnja: nacrt.stopnja, tip: uc.tip, lastnikIzbral, ...p });
+        }
         const klic = (m: Parameters<typeof callProviderZOrodji>[0]) => callProviderZOrodji(m, sporocila, orodja, { ...moznosti, vsebinaKlica: false });
         if (sporocila.some((s) => s.vloga === "asistent")) {
           pripet = nacrt.red[0]!;
+          uc?.naMozgane(`${pripet.provider}|${pripet.model}`);
           return klic(pripet);
         }
         const izid = await klicZNadomestnim(nacrt, klic);
-        if (izid.rezultat.ok) pripet = izid.izbran;
+        if (izid.rezultat.ok) {
+          pripet = izid.izbran;
+          uc?.naMozgane(`${pripet.provider}|${pripet.model}`);
+        }
         return izid.rezultat;
       }
     }
@@ -289,6 +304,7 @@ async function privzetiKlicModela(dir: string): Promise<KlicModela> {
         sporocilo: "Za programiranje izberite primerne možgane (Gemini, OpenRouter ali OmniRoute) v Nastavitvah.",
       };
     }
+    uc?.naMozgane(`${brain.provider}|${brain.model}`);
     // naloga 41: callProviderZOrodji nima izhodnega filtra (callProvider ga ima) - skrivnosti ne gredo v oblak
     return callProviderZOrodji(brain, zakrijZaModel(sporocila), orodja, { ...moznosti, vsebinaKlica: false });
   };
@@ -497,7 +513,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     const d = await drevoZaKlic(k);
     if (d) s.drevesaPreizkusov = { ...s.drevesaPreizkusov, [odtisKlica(k.ime, k.argumenti)]: d };
   };
-  let klicModela: KlicModela | null = o.klicModela ?? null;
+  const klicModela: KlicModela | null = o.klicModela ?? null;
+  // NALOGA-57: privzeti klic modela na NALOGO (prej en za vse naloge procesa: model prve naloge je ostal pripet vsem naslednjim)
+  const klicNaloge = new Map<string, KlicModela>();
+  const mozganiNaloge = new Map<string, string>();
+  const podatkiUcenja = new Map<string, import("./ucenje-izkusenj.server.ts").PodatkiNaloge>();
   let ucenje: UcenjeVmesnik | null | undefined = o.ucenje;
   // naloga 9 V11: samopregled dobi izid, sestavljen iz izidov orodij - OpenRouter vedno z deny (tudi :free s stikalom)
   const oceni: Oceni | null = o.oceni === undefined
@@ -718,7 +738,14 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
 
   const ucenjeZa = async (s: StanjeNaloge): Promise<UcenjeVmesnik | null> => {
     if (!s.ucenje) return null;
-    if (ucenje === undefined) ucenje = await izberiUcenje(dir).catch(() => null);
+    if (ucenje === undefined) {
+      const osnovno = await izberiUcenje(dir).catch(() => null);
+      // NALOGA-57: binarni zapis izkusnje in naucene vescine (samo ob privzetem ucenju; vstavljeno ucenje v preizkusih ostane golo)
+      const { zVescinami } = await import("./ucenje-izkusenj.server.ts");
+      const imena = new Set(register.keys());
+      const zahtevaPotrditev = new Set([...register.values()].filter((x) => x.potrditev === true || !!x.potrditevZa || x.razred === "zunanje").map((x) => x.definicija.ime));
+      ucenje = osnovno ? zVescinami(osnovno, { dir, orodja: { register: imena, zahtevaPotrditev }, podatki: (id) => podatkiUcenja.get(id) ?? null }) : null;
+    }
     return ucenje;
   };
 
@@ -752,8 +779,23 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // naloga 19: izkusnja vsakega orodja (uspehi, napake, cas) za LearnHarness
       const imena = [...new Set([...s.delovalo, ...s.ni])];
       const orodja = imena.map((ime) => ({ ime, ok: s.delovalo.filter((x) => x === ime).length, napak: s.ni.filter((x) => x === ime).length, ms: Math.round(s.casiOrodij?.[ime] ?? 0) }));
-      await u.poNalogi({ tip: s.tip, izid, delovalo: [...new Set(s.delovalo)], ni: [...new Set(s.ni)], orodja, razlog: String(razlog ?? faza), koraki: s.koraki, naloga: s.id, cas: iso() }).catch(() => undefined);
+      // NALOGA-57: polja binarne izkusnje iz stanja naloge (kode in stevila; veriga iz zaporedja izidov orodij, samo imena iz registra)
+      const veriga = s.sporocila.flatMap((x) => (x.vloga === "orodje" && register.has(x.ime) ? [x.ime] : [])).filter((x, i, a) => x !== a[i - 1]);
+      const mozgani = mozganiNaloge.get(s.id) ?? "neznano";
+      const { oceniModel } = await import("./izbira-mozganov.ts");
+      const j = mozgani.indexOf("|");
+      podatkiUcenja.set(s.id, {
+        naloga: s.id, tip: s.tip, cilj: s.cilj, stopnja: "zahtevno", mozgani, veriga, zetoni: s.poraba.vhod + s.poraba.izhod, ms: s.casMs,
+        cena: j > 0 ? oceniModel(mozgani.slice(0, j) as Parameters<typeof oceniModel>[0], mozgani.slice(j + 1)).cena : 2, okuzeno: s.okuzeno, znanje: s.enoteUcenja.length > 0,
+      });
+      try {
+        await u.poNalogi({ tip: s.tip, izid, delovalo: [...new Set(s.delovalo)], ni: [...new Set(s.ni)], orodja, razlog: String(razlog ?? faza), koraki: s.koraki, naloga: s.id, cas: iso() }).catch(() => undefined);
+      } finally {
+        podatkiUcenja.delete(s.id);
+      }
     }
+    klicNaloge.delete(s.id);
+    mozganiNaloge.delete(s.id);
   };
 
   /** Izid klica gre v zgodovino kot podatek; vbrizg okuzi nalogo. */
@@ -1073,7 +1115,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         }
         const u = await ucenjeZa(s);
         if (u) {
-          const enote = (await u.predKorakom({ tip: s.tip, cilj: s.cilj, korak: s.koraki }).catch(() => [])).filter((e) => !s!.enoteUcenja.includes(e.naslov)).slice(0, 5);
+          const enote = (await u.predKorakom({ tip: s.tip, cilj: s.cilj, korak: s.koraki, naloga: s.id }).catch(() => [])).filter((e) => !s!.enoteUcenja.includes(e.naslov)).slice(0, 5);
           if (enote.length) {
             // pregled V1: izkusnje in enote so na disku (lahko podtaknjene) - vbrizg v njih okuzi nalogo kot vbrizg v izidu orodja
             const v = zaznajVbrizg(enote.map((e) => `${e.naslov}\n${e.besedilo}`).join("\n"));
@@ -1086,12 +1128,17 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
             dogodek(s, "ucenje", `V kontekst: ${enote.length} izkusenj (${enote[0]!.vir}).`);
           }
         }
-        if (!klicModela) klicModela = await privzetiKlicModela(root);
+        let km = klicModela ?? klicNaloge.get(s.id);
+        if (!km) {
+          const nalogaId = s.id;
+          km = await privzetiKlicModela(root, { naloga: nalogaId, tip: s.tip, naMozgane: (m) => mozganiNaloge.set(nalogaId, m) });
+          klicNaloge.set(nalogaId, km);
+        }
         s.koraki += 1;
         dogodek(s, "korak-zacet", `Klic modela ${s.koraki}`);
         await zapisi(s);
         const t0 = zdaj();
-        const r = await klicModela(skrciZgodovino(s.sporocila), definicije, { system: NAVODILO_ORKESTRATORJA, signal: ac.signal, predpomniPredpono: true });
+        const r = await km(skrciZgodovino(s.sporocila), definicije, { system: NAVODILO_ORKESTRATORJA, signal: ac.signal, predpomniPredpono: true });
         s.casMs += Math.max(0, zdaj() - t0);
         if (ac.signal.aborted) return (await preberi(id)) ?? s;
         if (!r.ok) {
