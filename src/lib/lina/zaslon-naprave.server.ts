@@ -460,22 +460,28 @@ function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
     if (!orodje) return { napaka: windows() ? "PowerShell ni na voljo." : "Ni zaslona (DISPLAY/WAYLAND_DISPLAY) ali orodja za posnetek (grim, import, gnome-screenshot, scrot, xwd)." };
     // okno v ospredju: zasebno = zavrnitev
     // X11: id, razred in naslov okna v ospredju; posname se samo to okno (ne obvestila in okna v ozadju)
-    const oknoX11 = async (): Promise<{ id: string; opis: string } | null> => {
+    const oknoX11 = async (): Promise<{ id: string; opis: string } | "brez-razreda" | null> => {
       const xd = najdi("xdotool");
       if (!xd || !okolje().DISPLAY || okolje().WAYLAND_DISPLAY) return null;
       const id = await izvedi(xd, ["getactivewindow"]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
       if (!/^\d{1,12}$/.test(id)) return null;
-      const raz = await izvedi(xd, ["getwindowclassname", id]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
+      // naloga 81: xdotool 3.20160805 (Mint 22) nima getwindowclassname - razred iz xprop WM_CLASS (kot upravljanje-zaslona.server.ts)
+      const xp = najdi("xprop");
+      const wm = xp ? await izvedi(xp, ["-id", id, "WM_CLASS"], { timeout: 5000 }).then((r) => besedilo(r.stdout)).catch(() => "") : "";
+      const raz = /"([^"]*)"\s*$/.exec(wm.trim())?.[1] || (await izvedi(xd, ["getwindowclassname", id]).then((r) => besedilo(r.stdout).trim()).catch(() => ""));
+      // brez razreda bi zasebno okno prepoznal samo naslov (ki ga doloci aplikacija): ni posnetka
+      if (!raz) return "brez-razreda";
       const ime = await izvedi(xd, ["getwindowname", id]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
       return { id, opis: `${raz}\t${ime}` };
     };
-    const oknoZdaj = async (): Promise<{ id: string | null; opis: string } | null> =>
+    const oknoZdaj = async (): Promise<{ id: string | null; opis: string } | "brez-razreda" | null> =>
       windows()
         ? izvedi(orodje.program, ["-NoProfile", "-NonInteractive", "-Command", PS_OKNO], { timeout: 20_000 }).then((r) => ({ id: null, opis: besedilo(r.stdout).trim() })).catch(() => null)
         : oknoX11();
     const pred = await oknoZdaj();
     // brez okna v ospredju (Wayland, brez xdotool) ni posnetka: ves zaslon bi zajel tudi zasebna okna (drugi krog pregleda 43, N7)
     if (!pred) return { napaka: "Okna v ospredju ni mogoce ugotoviti (Wayland ali brez xdotool), zato posnetka ni." };
+    if (pred === "brez-razreda") return { napaka: "Razreda okna v ospredju ni mogoce ugotoviti (xprop WM_CLASS; ce xprop ni namescen: paket x11-utils), zato posnetka ni." };
     if (zasebnoNaRacunalniku(pred.opis)) return { napaka: "Posnetek zavrnjen: v ospredju je okno s sporocili, posto ali gesli." };
     // narekovaji iz naslova okna (ki ga doloci tuja aplikacija ali stran) ne smejo zapreti navedka v sporocilu lastniku
     const imeOkna = maskirajOpis(zakrijZnaneSkrivnosti(kratko(pred.opis.replace(/\t/g, " - "), 100))).replace(/[«»"]/g, "'") || "neznano okno";
@@ -494,7 +500,7 @@ function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
       if (!png || !jePng(png)) return { napaka: `Posnetek ni uspel (${path.basename(orodje.program)}).` };
       // okno se je med posnetkom zamenjalo (npr. na posto): posnetek zavrzen
       const po = await oknoZdaj();
-      if (!po || po.id !== pred.id || po.opis !== pred.opis || zasebnoNaRacunalniku(po.opis)) {
+      if (!po || po === "brez-razreda" || po.id !== pred.id || po.opis !== pred.opis || zasebnoNaRacunalniku(po.opis)) {
         return { napaka: "Posnetek zavrnjen: okno v ospredju se je med posnetkom zamenjalo." };
       }
       if (predOpisom && !(await predOpisom())) return { napaka: "Pogled preklican med posnetkom; nic ni poslano.", preskok: true };

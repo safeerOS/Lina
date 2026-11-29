@@ -132,7 +132,12 @@ function nacrtajOsvezitev(pridobi: () => Promise<PridobljenZeton>, zdaj: number,
       .catch((napaka: unknown) => {
         // Preklicana ali neveljavna prijava (invalid_grant, brez ADC): ponavljanje ne pomaga in bi vsako minuto klicalo Google
         // do izteka zetona (pregled A5). Veriga se ustavi; nov klic ali ponovna prijava jo zazene znova.
-        if (vrstaNapakePrijave(napaka) !== null) return;
+        // naloga 81 (pregled 80 #3): stanje prijave se zabelezi takoj (obvestilo »Prijava je potekla«), ne sele ob naslednjem klicu
+        const vrsta = vrstaNapakePrijave(napaka);
+        if (vrsta !== null) {
+          if (rod === rodZetona) zabeleziZdravjePrijave(vrsta);
+          return;
+        }
         // Druga napaka ne podre veljavnega zetona; pri »vedno« poskusimo znova, dokler zeton velja.
         if (osvezujVedno && osvezevanjeVklop && rod === rodZetona && shranjen && Date.now() + PONOVITEV_OSVEZITVE_MS < shranjen.do) {
           postaviCasovnik(osvezi, PONOVITEV_OSVEZITVE_MS);

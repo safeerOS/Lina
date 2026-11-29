@@ -12,8 +12,8 @@
  * Groka za to kopijo; podatki Line, kljuci doma in prepovedane mape so skriti. Pravila --deny so samo dodatna ovira (»bash -c« ali
  * »python« jih obide), zato brez peskovnika ali kopije zagon ni mogoc (fail-closed). Naloga 70: omrezje samo do GROK_GOSTITELJI prek
  * Lininega posrednika (brez TCP loopbacka gostitelja in Lininega streznika). Ostane: kar je berljivo pod --ro-bind / (tudi ~/.grok), lahko gre
- * na streznike xAI; datotecne vticnice Unix gostitelja zunaj skritih map (npr. v ~/.local/share, ~/.cache) so dosegljive (slepi pregled 70
- * #1, velja za vse agente v bwrap); namestitev paketov (npm, pip) v peskovniku ne deluje.
+ * na streznike xAI; vticnice Unix gostitelja, vezane PO zagonu peskovnika (ob zagonu so prekrite: naloga 81, maskeVticnic v
+ * claude-naloge.server.ts); namestitev paketov (npm, pip) v peskovniku ne deluje.
  */
 import path from "node:path";
 import { razvrstiSporociloAgenta, zakrijZaPosiljanje, type RazredSporocila, type ZadetekSkrivnosti } from "./varovala-agentov.ts";

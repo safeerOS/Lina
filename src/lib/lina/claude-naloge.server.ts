@@ -711,6 +711,54 @@ async function skritoVPeskovniku(root: string | undefined, o: Odvisnosti, agent:
 }
 
 /**
+ * Naloga 81 (POROCILO-70, slepi pregled #1): datotecne vticnice Unix gostitelja (~/.local/share/<program>/*.socket, ~/.cache/webkitgtk/bus-proxy-*)
+ * so iz peskovnika dosegljive tudi z --unshare-net (imenski prostor datotek, ne omrezja) - vsako vezano vticnico iz /proc/net/unix (jedro, brez
+ * hoje po disku) prekrije /dev/null (prekrij). Maske gredo na KONEC ukaza bwrap (za vsemi --bind: zapisljiva mapa naloge, mapa DNS pod /run);
+ * v prekriti mapi (tmpfs) bwrap cilj ustvari. Abstraktne vticnice (@) loci --unshare-net.
+ * shortcut: vticnica, vezana sele po zagonu peskovnika, ni prekrita; za popolno zaporo seznam dovoljenih vezav namesto --ro-bind /.
+ */
+async function vticniceGostitelja(): Promise<string[]> {
+  const tabela = await readFile("/proc/net/unix", "utf8").catch(() => "");
+  const poti = new Set<string>();
+  for (const vrstica of tabela.split("\n").slice(1)) {
+    // Num RefCount Protocol Flags Type St Inode Path - pot je vse za sedmim poljem (lahko vsebuje presledke)
+    const p = /^\s*(?:\S+\s+){7}(\/.*)$/.exec(vrstica)?.[1];
+    if (p) poti.add(p);
+  }
+  const izid: string[] = [];
+  // kanonicna pot (kot prekrij): primerjava z argv bwrap in maska veljata za isto pot tudi prek simbolne povezave (drugi krog pregleda 81 #4)
+  for (const p of poti) if ((await lstat(p).catch(() => null))?.isSocket()) izid.push(await realpath(p).catch(() => p));
+  return [...new Set(izid)];
+}
+
+const OPERACIJE_BWRAP: Readonly<Record<string, number>> = {
+  "--tmpfs": 1, "--dev": 1, "--proc": 1, "--dir": 1, "--bind": 2, "--ro-bind": 2, "--bind-try": 2, "--ro-bind-try": 2, "--dev-bind": 2,
+  "--dev-bind-try": 2, "--symlink": 2, "--setenv": 2, "--unsetenv": 1, "--chdir": 1, "--perms": 1,
+};
+
+/**
+ * Naloga 81: maske vticnic gostitelja - VEDNO zadnje pred --chdir (poznejsi --bind bi vticnico znova odkril, slepi pregled 81 #2, #4).
+ * Maska samo tam, kjer je vticnica v peskovniku res vidna z gostitelja: zadnja vezava nad njo je »--bind X X« (tudi --ro-bind / /). Pod tmpfs
+ * (/run, /tmp, skrite mape) ali pod vezavo z drugim izvorom (npr. mapa posrednika Groka) maske ni - sicer bi v prekriti mapi nastala datoteka.
+ */
+async function maskeVticnic(argv: readonly string[]): Promise<string[]> {
+  const vezave: { cilj: string; vidno: boolean }[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const op = argv[i]!;
+    const n = Object.hasOwn(OPERACIJE_BWRAP, op) ? OPERACIJE_BWRAP[op] : undefined;
+    if (n === undefined) continue;
+    if (["--tmpfs", "--dev", "--proc"].includes(op)) vezave.push({ cilj: argv[i + 1]!, vidno: false });
+    else if (op.includes("bind")) vezave.push({ cilj: argv[i + 2]!, vidno: argv[i + 1] === argv[i + 2] });
+    i += n;
+  }
+  const vidne = (await vticniceGostitelja()).filter((v) => {
+    const zadnja = vezave.filter((z) => v === z.cilj || v.startsWith(z.cilj.endsWith("/") ? z.cilj : `${z.cilj}/`)).at(-1);
+    return zadnja?.vidno === true;
+  });
+  return prekrij(vidne);
+}
+
+/**
  * N4: predpona bwrap za preizkuse v mapi zdruzitve (dela agenta z omejenimi mapami): brez omrezja in vodila seje, podatki Line, kljuci doma
  * in prepovedane mape skriti, zapisljiva samo mapa zdruzitve. Brez bwrap null (preizkusi se ne pozenejo).
  */
@@ -719,10 +767,10 @@ export async function ovojPreizkusa(root: string, o: Odvisnosti, mapa: string): 
   // naloga 69 (N54-1): tudi Linina delovna kopija iz podpisanega stanja razvoja (zazeni_preizkuse v kopiji je sicer vedno brez peskovnika)
   if (!bwrap || !(vDelu(root, mapa) || (await (await import("./razvojni-tok.server.ts")).kopijaZaPot(root, mapa).catch(() => null)))) return null;
   const s = await preberi(root);
-  return [
+  const ukaz = [
     bwrap, ...osnovaPeskovnika(), ...(await skritoVPeskovniku(root, o, null)), "--bind", mapa, mapa, ...(await prekrij(await prepovedaneInKljuci(root, s))),
-    "--chdir", mapa, "--",
   ];
+  return [...ukaz, ...(await maskeVticnic(ukaz)), "--chdir", mapa, "--"];
 }
 
 /** Preverba ob zaznavi: bwrap z isto osnovo zares zazene ukaz (uporabniski imenski prostori dovoljeni, AppArmor ga ne ustavi). */
@@ -808,10 +856,11 @@ async function ovojPeskovnika(root: string, agent: AgentId, z: ZapisNaloge, delo
   // imenski prostor brez omrezja, ven samo Linin posrednik s seznamom gostiteljev (grok-ozadje.ts GROK_GOSTITELJI), mapa vticnice samo za branje
   const ozadje = OPIS_AGENTOV[agent].ozadje === true;
   const net = ozadje ? { pred: [], dns: [] } : await omrezjeAgenta(root, o);
-  return [
-    ...net.pred, bwrap, ...osnovaPeskovnika(process.env, ozadje), ...net.dns, ...nastavitve, ...(await skritoVPeskovniku(root, o, agent)), ...pisanje,
-    ...(ozadje ? [...(await vezaveGroka(dom, delovna)), "--ro-bind", potiTeka(root, z.id).omrezje, MAPA_OMREZJA_V_PESKOVNIKU] : []), ...skrij, "--chdir", delovna, "--",
+  const ukaz = [
+    bwrap, ...osnovaPeskovnika(process.env, ozadje), ...net.dns, ...nastavitve, ...(await skritoVPeskovniku(root, o, agent)), ...pisanje,
+    ...(ozadje ? [...(await vezaveGroka(dom, delovna)), "--ro-bind", potiTeka(root, z.id).omrezje, MAPA_OMREZJA_V_PESKOVNIKU] : []), ...skrij,
   ];
+  return [...net.pred, ...ukaz, ...(await maskeVticnic(ukaz)), "--chdir", delovna, "--"];
 }
 
 /**
@@ -1021,10 +1070,11 @@ async function preverbaVPeskovniku(agent: AgentId, s: Stanje, o: Odvisnosti, pre
   const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj())!;
   const dom = o.dom ?? homedir();
   const net = await omrezjeAgenta(root, o);
-  const predpona = [
+  const plasti = [
     ...osnovaPeskovnika(process.env, false), ...net.dns, ...(await nastavitveAgenta(agent, dom)), ...(await skritoVPeskovniku(root, o, agent)),
-    ...(await prekrij(await prepovedaneInKljuci(root, s))), "--chdir", "/tmp", "--",
+    ...(await prekrij(await prepovedaneInKljuci(root, s))),
   ];
+  const predpona = [...plasti, ...(await maskeVticnic(plasti)), "--chdir", "/tmp", "--"];
   const [prvi, ...pred] = [...net.pred, bwrap];
   return (program, args, rokMs) => preveri(prvi!, [...pred, ...predpona, program, ...args], rokMs);
 }

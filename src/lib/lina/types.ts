@@ -566,6 +566,8 @@ export const PREDLOGI_BREZPLACNIH = [
 ] as const;
 export const PRIVZETI_BREZPLACNI = PREDLOGI_BREZPLACNIH[0];
 export const BREZPLACNI_SAMO_ASISTENTKA = "Brezplačni modeli so samo za asistentko.";
+/** Naloga 81 (POROCILO-56, odprto 0): s podatkom tretjih v oknu (dokumenti, posta, novice, priponke) brezplacni model ni dovoljen tudi s stikalom. */
+export const BREZPLACNI_PODATEK_TRETJIH = "Brezplačni model ni dovoljen, ko so v pogovoru podatki tretjih (dokumenti, pošta, novice ali priponke). Izberite plačljiv model asistentke.";
 
 /** Privzeta lokacija Vertex AI. global deluje za gemini-3-flash-preview. */
 export const DEFAULT_VERTEX_LOCATION = "global";

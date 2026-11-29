@@ -50,7 +50,7 @@ function RootComponent() {
     };
   }, []);
   return (
-    <html lang={jezik ?? "sl"} data-theme="dark">
+    <html lang={jezik ?? "sl"} data-theme="dark" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: SKRIPT_TEMA }} />
         <HeadContent />

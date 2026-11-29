@@ -5,6 +5,7 @@ import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
 import { datumInUra } from "@/lib/lina/ui-videz.ts";
 import { Ikona } from "./domov.tsx";
 import { sl2, t2, type Beseda2 } from "./besedila.ts";
+import { oznakaOrodja } from "./oznake-orodij.ts";
 import type { DejanjeAgenta, SkupinaDejanja } from "@/lib/lina/dnevnik-dejanj.ts";
 
 const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
@@ -200,13 +201,13 @@ function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUk
       <DnevnikDejanj dejanja={n.dejanja} izpuscenih={n.dejanjIzpuscenih} />
       {n.potrditev ? (
         <div className="mt-2 rounded-lg border border-[var(--color-rule)] p-2">
-          <p className="text-sm">{n.faza === "caka-lastnika" ? t("orkCakaLastnika") : t("orkCakaPotrditev")}: {n.cakanje?.orodje}</p>
+          <p className="text-sm">{n.faza === "caka-lastnika" ? t("orkCakaLastnika") : t("orkCakaPotrditev")}: {n.cakanje ? <>{oznakaOrodja(n.cakanje.orodje)} <ImeOrodja ime={n.cakanje.orodje} /></> : null}</p>
           <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">{n.potrditev.predogled}</pre>
         </div>
       ) : null}
       {n.odlozene.map((d) => (
         <div key={d.vprasanjeId} className="mt-2 rounded-lg border border-[var(--color-rule)] p-2">
-          <p className="text-sm">{t("orkOdlozeno")}: {d.orodje}</p>
+          <p className="text-sm">{t("orkOdlozeno")}: {oznakaOrodja(d.orodje)} <ImeOrodja ime={d.orodje} /></p>
           <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">{d.predogled}</pre>
           {ukazi ? (
             <div className="mt-2 flex flex-wrap gap-2">
@@ -292,4 +293,9 @@ function DnevnikDejanj({ dejanja, izpuscenih }: { dejanja: DejanjeAgenta[] | nul
       })}
     </details>
   );
+}
+
+/** Naloga 81 (slepi pregled #12): surovo ime orodja ostane vidno (tipkovnica in dotik ne pokazeta title). */
+function ImeOrodja({ ime }: { ime: string }) {
+  return oznakaOrodja(ime) === ime ? null : <span className="text-xs text-[var(--color-moss)]">({ime})</span>;
 }

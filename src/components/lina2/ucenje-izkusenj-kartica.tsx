@@ -3,6 +3,10 @@ import { ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import type { PregledUcenja } from "@/lib/lina/ucenje-izkusenj.server.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
 
+/** Naloga 81: potrditev izbrisa velja 15 s (tudi za tipkovnico in bralnik zaslona); drugi klik prej kot v 400 ms (dvojni klik) ni potrditev. */
+const POTRDITEV_POTECE_MS = 15_000;
+const NAJMANJ_DO_POTRDITVE_MS = 400;
+
 const odst = (u: number, n: number) => `${n ? Math.round((u / n) * 100) : 0} % (n=${n})`;
 const vstavi = (k: Beseda2, v: Record<string, string>) => Object.entries(v).reduce((s, [a, b]) => s.replace(`{${a}}`, b), t2(k));
 const STANJE: Record<string, Beseda2> = { preizkus: "izPreizkus", sprejeta: "izSprejeta", zavrnjena: "izZavrnjena" };
@@ -24,6 +28,20 @@ export function UcenjeIzkusenjKartica() {
   const [stanje, setStanje] = useState<PregledUcenja | null>(null);
   const [napaka, setNapaka] = useState("");
   const [zaposlen, setZaposlen] = useState(false);
+  // naloga 81: izbris in »Pozabi vse« zahtevata drugi klik (kot lhPotrdi, uciPotrdi): kljuc potrjenega dejanja
+  const [potrdi, setPotrdiStanje] = useState<string | null>(null);
+  const [potrdiOd, setPotrdiOd] = useState(0);
+  const setPotrdi = (k: string | null) => {
+    setPotrdiStanje(k);
+    setPotrdiOd(Date.now());
+  };
+  // slepi pregled 81 #10: potrditev poteče; drugi klik prej kot v NAJMANJ_DO_POTRDITVE_MS (dvojni klik) ni potrditev
+  useEffect(() => {
+    if (!potrdi) return;
+    const t = setTimeout(() => setPotrdiStanje(null), POTRDITEV_POTECE_MS);
+    return () => clearTimeout(t);
+  }, [potrdi, potrdiOd]);
+  const potrjeno = (k: string) => potrdi === k && Date.now() - potrdiOd >= NAJMANJ_DO_POTRDITVE_MS;
 
   /** Ukazi gredo prek obstojecega ukazOrkestratorjaFn (ukazOrkestratorja preveri lastnika); odgovor nosi ucenjeIzkusenj. */
   const poslji = useCallback(async (ukaz: { vrsta: string; vescina?: string; vklop?: boolean; razlicica?: number }) => {
@@ -47,6 +65,7 @@ export function UcenjeIzkusenjKartica() {
       setNapaka(t2("izNapaka"));
     } finally {
       setZaposlen(false);
+      setPotrdi(null);
     }
   }
 
@@ -130,10 +149,10 @@ export function UcenjeIzkusenjKartica() {
                   type="button"
                   disabled={zaposlen}
                   className={gumb}
-                  aria-label={`${t2("izIzbrisi")}: ${opis}`}
-                  onClick={() => void ukaz({ vrsta: "ucenje-izbrisi", vescina: v.id })}
+                  aria-label={`${potrdi === `izbrisi:${v.id}` ? t2("izIzbrisiPotrdi") : t2("izIzbrisi")}: ${opis}`}
+                  onClick={() => (potrjeno(`izbrisi:${v.id}`) ? void ukaz({ vrsta: "ucenje-izbrisi", vescina: v.id }) : setPotrdi(`izbrisi:${v.id}`))}
                 >
-                  {t2("izIzbrisi")}
+                  {potrdi === `izbrisi:${v.id}` ? t2("izIzbrisiPotrdi") : t2("izIzbrisi")}
                 </button>
                 {(v.zgodovina ?? []).map((r) => {
                   // slepi pregled 65 krog 2 #7: gumb pove, kaj razlicica vsebuje (veriga, opozorilo, datum)
@@ -192,10 +211,13 @@ export function UcenjeIzkusenjKartica() {
         </section>
       ) : null}
       {stanje.statistike.skupaj > 0 || stanje.uporab > 0 ? (
-        <button type="button" disabled={zaposlen} className="self-start text-xs underline disabled:opacity-50" onClick={() => void ukaz({ vrsta: "ucenje-pozabi-vse" })}>
-          {t2("izPozabi")}
+        <button type="button" disabled={zaposlen} className="self-start text-xs underline disabled:opacity-50" onClick={() => (potrjeno("pozabi") ? void ukaz({ vrsta: "ucenje-pozabi-vse" }) : setPotrdi("pozabi"))}>
+          {potrdi === "pozabi" ? t2("izPozabiPotrdi") : t2("izPozabi")}
         </button>
       ) : null}
+      <span className="sr-only" aria-live="polite">
+        {potrdi ? (potrdi === "pozabi" ? t2("izPozabiPotrdi") : t2("izIzbrisiPotrdi")) : ""}
+      </span>
     </div>
   );
 }
