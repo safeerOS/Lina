@@ -14,7 +14,7 @@ import { odsekPravilIzPopravkov, zabeleziPopravek } from "./ucenje-popravkov.ser
 import { naucIzDokumenta, odsekStrokPogovor, zabeleziPogovorLastnika } from "./stroke.server.ts";
 import { ucenjeLHOdsek, ucenjeLHSporocilo } from "./ucenje-lh-vrata.server.ts";
 import { besediloDatotek, oznakaPriponk, pripraviPriponke, type PripravljenoBesedilo } from "./priponke.ts";
-import { najdiPovezaveGithub, vMejiZnakov } from "./github-koda.ts";
+import { najdiPovezaveGithub, vMejiZnakov, type PovezavaGithub } from "./github-koda.ts";
 import { besedilaKode, GithubKodaNapaka, povzetekBranja, preberiKodoGithub, type OdvGithubKoda } from "./github-koda.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { predlagajClaudeNalogo, predlagajClaudeNalogoPodrobno, stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti } from "./claude-naloge.server.ts";
@@ -664,24 +664,14 @@ export async function asistentPogovor(
   // Naloga 37 A / 46: povezavo GitHub v lastnikovem besedilu prebere koda (seznam in vsebina prek API), model dobi kodo kot podatek
   // (pot priponk: oznake podatka, brez dejanj) - nikoli ne prosi, naj lastnik kodo prilepi.
   if (povezave.length) {
-    const besedila: PripravljenoBesedilo[] = [];
-    const glave: string[] = [];
-    for (const p of povezave) {
-      try {
-        const k = await preberiKodoGithub(p, root, odvGithub);
-        glave.push(povzetekBranja(k, true));
-        // naloga 46 (slepi pregled N7, svetovalec): meja razdeljena po povezavah, da prva ne izrine druge; lastnik izve za izpust
-        const vse = besedilaKode(k).map((d) => ({ ime: d.pot, besedilo: d.besedilo }));
-        const kos = vMejiZnakov(vse, Math.floor(NAJVEC_ZNAKOV_GITHUB_POGOVOR / povezave.length));
-        if (kos.length < vse.length) glave.push(`Zaradi meje dolžine ${vse.length - kos.length} datotek iz ${k.repozitorij} ni v sporočilu.`);
-        besedila.push(...kos);
-      } catch (e) {
-        glave.push(`Povezave github.com/${p.lastnik}/${p.repo} nisem mogla prebrati: ${e instanceof GithubKodaNapaka ? e.message : "napaka pri branju"}`);
-      }
-    }
+    const { besedila, glave } = await kodaIzPovezavGithub(povezave, root, odvGithub);
+    // nobena povezava ni dala kode: lastnik izve, zakaj (Lina ne ugiba o kodi, ki je ni videla)
     if (!besedila.length) return zakljuci(glave.join("\n"));
+    // Koda je dolga in tuja, zato odgovor pripravi pot za dolge podatke (do 100 000 znakov, brez dejanj iz odgovora modela),
+    // z ISTIM nacrtom modela kot navadno sporocilo.
+    const oznaka = `[GitHub: ${povezave.map((p) => `${p.lastnik}/${p.repo}`).join(", ")}]`;
     try {
-      return await pogovorSPriponkami(root, zgodovina, `${novo}\n\n[program: ${glave.join(" ")}]`, undefined, { besedila, oznaka: `[GitHub: ${povezave.map((p) => `${p.lastnik}/${p.repo}`).join(", ")}]` }, nacrt);
+      return await pogovorSPriponkami(root, zgodovina, `${novo}\n\n[program: ${glave.join(" ")}]`, undefined, { besedila, oznaka }, nacrt);
     } catch (napaka: unknown) {
       // koda je prebrana, spodletel je odgovor modela: lastnik dobi povzetek branja in jasno sporocilo, v dnevnik gre vzrok
       console.error("LINA GITHUB ODGOVOR NAPAKA:", napaka instanceof Error ? napaka.message : String(napaka));
@@ -816,6 +806,38 @@ export async function asistentPogovor(
  * Pogovor s priponkami (22. 11. 2026). Koledarskih namer ne obravnava (sporocilo se nanasa na datoteko). Vsebina datotek
  * se ne shrani: v zgodovini in spominu ostaneta besedilo lastnika in imena datotek.
  */
+/**
+ * Prebere kodo iz vseh povezav GitHub v sporocilu (naloga 37 A / 46). Vrne besedila datotek (podatek za model) in glave
+ * (povzetek za lastnika: kaj je prebrano, kaj je izpusceno, katere povezave ni bilo mogoce prebrati).
+ * Napaka ene povezave ne ustavi drugih; vzrok gre v dnevnik brez vsebine in brez zetona.
+ */
+async function kodaIzPovezavGithub(
+  povezave: PovezavaGithub[],
+  root: string,
+  odv?: OdvGithubKoda,
+): Promise<{ besedila: PripravljenoBesedilo[]; glave: string[] }> {
+  const besedila: PripravljenoBesedilo[] = [];
+  const glave: string[] = [];
+  // naloga 46 (slepi pregled N7, svetovalec): meja razdeljena po povezavah, da prva ne izrine druge
+  const mejaNaPovezavo = Math.floor(NAJVEC_ZNAKOV_GITHUB_POGOVOR / povezave.length);
+  for (const p of povezave) {
+    try {
+      const koda = await preberiKodoGithub(p, root, odv);
+      glave.push(povzetekBranja(koda, true));
+      const vse = besedilaKode(koda).map((d) => ({ ime: d.pot, besedilo: d.besedilo }));
+      const vMeji = vMejiZnakov(vse, mejaNaPovezavo);
+      // lastnik izve za izpust
+      if (vMeji.length < vse.length) glave.push(`Zaradi meje dolžine ${vse.length - vMeji.length} datotek iz ${koda.repozitorij} ni v sporočilu.`);
+      besedila.push(...vMeji);
+    } catch (napaka: unknown) {
+      const znana = napaka instanceof GithubKodaNapaka;
+      if (!znana) console.error("LINA GITHUB BRANJE NAPAKA:", napaka instanceof Error ? napaka.name : typeof napaka);
+      glave.push(`Povezave github.com/${p.lastnik}/${p.repo} nisem mogla prebrati: ${znana ? napaka.message : "napaka pri branju"}`);
+    }
+  }
+  return { besedila, glave };
+}
+
 async function pogovorSPriponkami(
   root: string,
   zgodovina: SporociloAsistenta[],
