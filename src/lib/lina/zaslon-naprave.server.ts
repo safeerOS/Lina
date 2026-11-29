@@ -465,7 +465,12 @@ function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
       if (!xd || !okolje().DISPLAY || okolje().WAYLAND_DISPLAY) return null;
       const id = await izvedi(xd, ["getactivewindow"]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
       if (!/^\d{1,12}$/.test(id)) return null;
-      const raz = await izvedi(xd, ["getwindowclassname", id]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
+      // naloga 81: xdotool 3.20160805 (Mint 22) nima getwindowclassname - razred iz xprop WM_CLASS (kot upravljanje-zaslona.server.ts)
+      const xp = najdi("xprop");
+      const wm = xp ? await izvedi(xp, ["-id", id, "WM_CLASS"]).then((r) => besedilo(r.stdout)).catch(() => "") : "";
+      const raz = /"([^"]*)"\s*$/.exec(wm.trim())?.[1] || (await izvedi(xd, ["getwindowclassname", id]).then((r) => besedilo(r.stdout).trim()).catch(() => ""));
+      // brez razreda bi zasebno okno prepoznal samo naslov (ki ga doloci aplikacija): ni posnetka
+      if (!raz) return null;
       const ime = await izvedi(xd, ["getwindowname", id]).then((r) => besedilo(r.stdout).trim()).catch(() => "");
       return { id, opis: `${raz}\t${ime}` };
     };
