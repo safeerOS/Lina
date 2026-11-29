@@ -52,16 +52,19 @@ export function UcenjeIzkusenjKartica() {
       </label>
       <p className="text-xs text-[var(--color-moss)]">{t2("izOpis")}</p>
       {napaka ? <p role="alert" className="text-xs text-[var(--color-signal)]">{napaka}</p> : null}
-      <p className="text-xs">{vstavi("izZapisov", { n: String(stanje.statistike.skupaj) })}</p>
+      <p className="text-xs">
+        {vstavi("izZapisov", { n: String(stanje.statistike.skupaj) })}
+        {stanje.preskocenih > 0 ? ` · ${vstavi("izPreskocenih", { n: String(stanje.preskocenih) })}` : ""}
+      </p>
       {stanje.vescine.length === 0 ? (
         <p className="text-xs text-[var(--color-brass)]">{t2("izPrazno")}</p>
       ) : (
         <ul className="flex flex-col gap-2">
-          {stanje.vescine.map((v) => (
+          {stanje.vescine.map((v) => {
+            const opis = v.vrsta === "veriga" ? vstavi("izVeriga", { tip: v.tip, veriga: (v.veriga ?? []).join(" → ") }) : vstavi("izMozgani", { tip: v.tip, mozgani: v.mozgani ?? "" });
+            return (
             <li key={v.id} className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] p-2.5 text-xs">
-              <p className="font-medium">
-                {v.vrsta === "veriga" ? vstavi("izVeriga", { tip: v.tip, veriga: (v.veriga ?? []).join(" → ") }) : vstavi("izMozgani", { tip: v.tip, mozgani: v.mozgani ?? "" })}
-              </p>
+              <p className="font-medium">{opis}</p>
               <p className="text-[var(--color-moss)]">
                 {v.izklop ? t2("izIzklopljena") : t2(STANJE[v.stanje] ?? "izPreizkus")} ·{" "}
                 {vstavi("izOdkritje", { a: odst(v.odkritje.uspehov, v.odkritje.n), b: odst(v.odkritje.uspehovPrimerjava, v.odkritje.nPrimerjava) })}
@@ -72,6 +75,7 @@ export function UcenjeIzkusenjKartica() {
                   type="button"
                   disabled={zaposlen}
                   className="rounded-full border border-[var(--color-rule)] px-3 py-1 text-xs disabled:opacity-50"
+                  aria-label={`${v.izklop ? t2("izVklopi") : t2("izIzklopi")}: ${opis}`}
                   onClick={() => void ukaz({ vrsta: "vescina", id: v.id, vklop: !!v.izklop })}
                 >
                   {v.izklop ? t2("izVklopi") : t2("izIzklopi")}
@@ -80,13 +84,15 @@ export function UcenjeIzkusenjKartica() {
                   type="button"
                   disabled={zaposlen}
                   className="rounded-full border border-[var(--color-rule)] px-3 py-1 text-xs disabled:opacity-50"
+                  aria-label={`${t2("izIzbrisi")}: ${opis}`}
                   onClick={() => void ukaz({ vrsta: "izbrisi", id: v.id })}
                 >
                   {t2("izIzbrisi")}
                 </button>
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       <p className="text-xs text-[var(--color-moss)]">

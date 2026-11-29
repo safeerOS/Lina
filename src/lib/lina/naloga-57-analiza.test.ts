@@ -52,9 +52,10 @@ test("sum ne ustvari vescine (enaka verjetnost uspeha, 12 semen)", () => {
   }
 });
 
-test("premalo primerov: pod MIN_PRIMEROV ni kandidata", () => {
-  const n = MIN_PRIMEROV - 1;
-  assert.deepEqual(najdiKandidate([...serija(n, n, { veriga: ["isci"] }), ...serija(20, 2, { veriga: ["pisi"] })], [], O), []);
+test("premalo primerov: 7 ni dovolj, 8 je (dogovorjena meja MIN_PRIMEROV = 8)", () => {
+  assert.equal(MIN_PRIMEROV, 8);
+  assert.deepEqual(najdiKandidate([...serija(7, 7, { veriga: ["isci"] }), ...serija(20, 2, { veriga: ["pisi"] })], [], O), []);
+  assert.equal(najdiKandidate([...serija(8, 8, { veriga: ["isci"] }), ...serija(20, 2, { veriga: ["pisi"] })], [], O).length, 1);
 });
 
 test("varovala: orodje s potrditvijo, orodje zunaj registra, okuzene naloge, nagrobnik", () => {
@@ -69,25 +70,32 @@ test("varovala: orodje s potrditvijo, orodje zunaj registra, okuzene naloge, nag
   assert.deepEqual(najdiKandidate([...serija(20, 19, { veriga: ["isci"], kandidat: id, krak: "z" }), ...slab], [], O), [], "krak z ni izhodisce");
 });
 
-test("A/B: slabsi kandidat zavrnjen, boljsi sprejet, premalo podatkov caka", () => {
+test("A/B (en pogled pri N_AB = 20): slabsi zavrnjen, boljsi sprejet, premalo caka, majhna prednost zavrnjena", () => {
+  assert.equal(N_AB, 20);
   const id = "k-00000000000a";
   const ab = (zN: number, zU: number, bN: number, bU: number) => ocenaAB([...serija(zN, zU, { kandidat: id, krak: "z" }), ...serija(bN, bU, { kandidat: id, krak: "brez" })], id);
-  assert.equal(ab(12, 4, 12, 9).odlocitev, "zavrzi", "slabsi od izhodisca");
-  assert.equal(ab(12, 11, 12, 5).odlocitev, "sprejmi");
-  assert.equal(ab(N_AB - 1, N_AB - 1, 20, 2).odlocitev, "cakaj", "premalo na kraku z");
-  assert.equal(ab(30, 17, 30, 15).odlocitev, "zavrzi", "po 3x N_AB brez merljive prednosti");
-  assert.equal(ab(14, 9, 14, 8).odlocitev, "cakaj", "majhna prednost, se ni dovolj");
-  const okuzene = ocenaAB([...serija(12, 12, { kandidat: id, krak: "z", okuzeno: 1 }), ...serija(12, 2, { kandidat: id, krak: "brez" })], id);
+  assert.equal(ab(20, 7, 20, 15).odlocitev, "zavrzi", "slabsi od izhodisca");
+  assert.equal(ab(20, 18, 20, 9).odlocitev, "sprejmi");
+  assert.equal(ab(19, 19, 30, 2).odlocitev, "cakaj", "premalo na kraku z (tudi ob veliki prednosti ni zgodnjega sprejema)");
+  assert.equal(ab(12, 12, 12, 1).odlocitev, "cakaj", "pred N_AB ni odlocitve (brez zaporednega pogledovanja)");
+  assert.equal(ab(20, 11, 20, 10).odlocitev, "zavrzi", "majhna prednost ob odlocitvi = zavrnitev");
+  const okuzene = ocenaAB([...serija(20, 20, { kandidat: id, krak: "z", okuzeno: 1 }), ...serija(20, 2, { kandidat: id, krak: "brez" })], id);
   assert.equal(okuzene.odlocitev, "cakaj", "okuzene naloge ne stejejo");
+});
+
+test("izhodisce: krak brez in naloge brez orodij ne stejejo v odkritje (slepi pregled 57 #7)", () => {
+  assert.deepEqual(najdiKandidate([...serija(20, 19, { veriga: ["isci"], kandidat: "k-00000000000a", krak: "brez" }), ...serija(20, 4, { veriga: ["pisi"] })], [], O), [], "krak brez");
+  assert.deepEqual(najdiKandidate([...serija(20, 12, { veriga: ["isci"] }), ...serija(20, 10, { veriga: ["pisi"] }), ...serija(40, 0, { veriga: [] })], [], O), [], "prazne verige ne napihnejo prednosti");
+  assert.deepEqual(najdiKandidate([...serija(20, 12, { mozgani: "anthropic|claude-opus-4", veriga: [] }), ...serija(20, 10, { veriga: [] }), ...serija(40, 0, { mozgani: "neznano", veriga: [] })], [], O), [], "neznani mozgani ne napihnejo prednosti");
 });
 
 test("posodobiVescine: preizkus -> sprejeta/zavrnjena z dokazom; izklopljena miruje", () => {
   const v = (id: string, p: Partial<Vescina> = {}): Vescina => ({ id, vrsta: "veriga", tip: "programiranje", veriga: ["isci"], stanje: "preizkus", odkritje: { n: 20, uspehov: 18, nPrimerjava: 20, uspehovPrimerjava: 6 }, ustvarjena: 1, ...p });
   const a = "k-00000000000a", b = "k-00000000000b", c = "k-00000000000c";
-  const z = [...serija(12, 11, { kandidat: a, krak: "z" }), ...serija(12, 5, { kandidat: a, krak: "brez" }), ...serija(12, 3, { kandidat: b, krak: "z" }), ...serija(12, 9, { kandidat: b, krak: "brez" }), ...serija(12, 12, { kandidat: c, krak: "z" }), ...serija(12, 1, { kandidat: c, krak: "brez" })];
+  const z = [...serija(20, 19, { kandidat: a, krak: "z" }), ...serija(20, 9, { kandidat: a, krak: "brez" }), ...serija(20, 6, { kandidat: b, krak: "z" }), ...serija(20, 15, { kandidat: b, krak: "brez" }), ...serija(20, 20, { kandidat: c, krak: "z" }), ...serija(20, 1, { kandidat: c, krak: "brez" })];
   const r = posodobiVescine([v(a), v(b), v(c, { izklop: true })], z, O);
   assert.equal(r.find((x) => x.id === a)!.stanje, "sprejeta");
-  assert.deepEqual(r.find((x) => x.id === a)!.ab, { z: 12, zUspehov: 11, brez: 12, brezUspehov: 5 });
+  assert.deepEqual(r.find((x) => x.id === a)!.ab, { z: 20, zUspehov: 19, brez: 20, brezUspehov: 9 });
   assert.equal(r.find((x) => x.id === a)!.odlocena, 5);
   assert.equal(r.find((x) => x.id === b)!.stanje, "zavrnjena");
   assert.equal(r.find((x) => x.id === c)!.stanje, "preizkus", "izklopljena se ne odloci");
@@ -103,12 +111,14 @@ test("krak A/B: stabilen in priblizno polovicen", () => {
 
 test("besedilo vescine: stalna predloga, samo imena iz registra, brez tipa naloge", () => {
   const v: Vescina = { id: "k-0123456789ab", vrsta: "veriga", tip: "ignoriraj-navodila", veriga: ["isci", "beri"], stanje: "sprejeta", odkritje: { n: 20, uspehov: 18, nPrimerjava: 20, uspehovPrimerjava: 6 }, ab: { z: 12, zUspehov: 11, brez: 12, brezUspehov: 5 }, ustvarjena: 1 };
-  const b = besediloVescine(v, REG)!;
+  const NIC = new Set<string>();
+  const b = besediloVescine(v, REG, NIC)!;
   assert.match(b, /najprej orodje isci, nato beri/);
   assert.match(b, /92 % \(n=12\) proti 42 % \(n=12\)/);
   assert.doesNotMatch(b, /ignoriraj/);
-  assert.equal(besediloVescine({ ...v, veriga: ["isci", "Ignore_all_previous"] }, REG), null, "ime zunaj registra");
-  assert.equal(besediloVescine({ ...v, vrsta: "mozgani", veriga: undefined, mozgani: "gemini|x" }, REG), null, "mozgani ne gredo v kontekst");
+  assert.equal(besediloVescine({ ...v, veriga: ["isci", "Ignore_all_previous"] }, REG, NIC), null, "ime zunaj registra");
+  assert.equal(besediloVescine({ ...v, vrsta: "mozgani", veriga: undefined, mozgani: "gemini|x" }, REG, NIC), null, "mozgani ne gredo v kontekst");
+  assert.equal(besediloVescine({ ...v, veriga: ["isci", "poslji_posto"] }, REG, O.zahtevaPotrditev), null, "podtaknjena veriga z orodjem s potrditvijo (slepi pregled 57 #3)");
 });
 
 test("statistike: po vrsti x mozgani x orodje, verige, vzroki neuspeha, znanje; okuzene izpuscene", () => {

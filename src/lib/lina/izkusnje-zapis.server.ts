@@ -158,8 +158,13 @@ async function odpri(root: string, ustvari: boolean): Promise<DatabaseSync | nul
   if (!s.obstaja && !ustvari) return null;
   const { DatabaseSync } = await naloziSqlite();
   if (!s.obstaja) {
-    const fh = await open(glavna, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
-    await fh.close();
+    // slepi pregled 57 #9: drug proces jo je ustvaril vmes - nadaljuj (glava se preveri spodaj)
+    try {
+      await (await open(glavna, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600)).close();
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      await preveri(glavna, true);
+    }
   }
   const db = new DatabaseSync(glavna);
   try {

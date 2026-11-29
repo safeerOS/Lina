@@ -28,18 +28,27 @@ function podatki(n: number, pravilaPrav: boolean, seme = 7): ZapisIzkusnje[] {
 }
 
 test("model premaga pravila na zadrzanih podatkih -> sprejet (stevila zapisana)", () => {
-  const m = naucIinPrimerjaj(podatki(400, false), 9)!;
+  const m = naucIinPrimerjaj(podatki(1000, false), 9)!;
   assert.ok(m, "model");
-  assert.equal(m.ucnih, 320);
-  assert.equal(m.zadrzanih, 80);
-  assert.ok(m.natancnostModela >= m.natancnostPravil + 0.05, `model ${m.natancnostModela} pravila ${m.natancnostPravil}`);
+  assert.equal(m.ucnih, 800);
+  assert.equal(m.zadrzanih, 200);
+  assert.ok(m.natancnostModela >= Math.max(m.natancnostPravil, m.natancnostVecine) + 0.05, `model ${m.natancnostModela} pravila ${m.natancnostPravil} vecina ${m.natancnostVecine}`);
+  assert.ok(m.mcnemarZ >= 1.96, `McNemar ${m.mcnemarZ}`);
   assert.equal(m.sprejet, true);
   assert.ok(napovej(m.utezi, { tip: "prevod", stopnja: "zahtevno", mozgani: FLASH }) > napovej(m.utezi, { tip: "prevod", stopnja: "zahtevno", mozgani: OPUS }));
 });
 
 test("ko so pravila ze prava, model ni sprejet (ne premaga za PREDNOST)", () => {
-  const m = naucIinPrimerjaj(podatki(400, true), 9)!;
+  const m = naucIinPrimerjaj(podatki(1000, true), 9)!;
   assert.equal(m.sprejet, false, `model ${m.natancnostModela} pravila ${m.natancnostPravil}`);
+});
+
+test("izid brez signala (nakljucen): model ni sprejet, tudi ce pravila vedno zgresijo (slepi pregled 57 #4)", () => {
+  const r = prng(3);
+  // vsi mozgani sibki (flash): pravila pri zahtevno vedno napovejo neuspeh; uspeh nakljucen 60 % - vecinski razred ze premaga pravila
+  const z = Array.from({ length: 1000 }, (_, i) => zapis(i, r() < 0.5 ? "a" : "b", FLASH, r() < 0.6));
+  const m = naucIinPrimerjaj(z, 1)!;
+  assert.equal(m.sprejet, false, `model ${m.natancnostModela} pravila ${m.natancnostPravil} vecina ${m.natancnostVecine}`);
 });
 
 test("premalo podatkov: brez modela; okuzene in neznani mozgani ne stejejo", () => {
@@ -60,7 +69,7 @@ test("preurediMozgane: nauceno samo preuredi, nikoli pod najmanjso mocjo in niko
   assert.equal(prvi(preurediMozgane(red, { stopnja: "zahtevno", tip: "x", lastnikIzbral: false, prednost: "gemini|tuj" })), OPUS, "kandidata ni v redu");
   assert.equal(preurediMozgane(red, { stopnja: "zahtevno", tip: "x", lastnikIzbral: false, prednost: SONNET }).length, 3, "noben kandidat ni dodan ali odstranjen");
   // model: pri »prevod« napove flash, a zahtevno ga ne dovoli; pri srednje ga sme postaviti na prvo mesto
-  const m = naucIinPrimerjaj(podatki(400, false), 9)!;
+  const m = naucIinPrimerjaj(podatki(1000, false), 9)!;
   assert.equal(prvi(preurediMozgane(red, { stopnja: "zahtevno", tip: "prevod", lastnikIzbral: false, model: sprejet(m) })) !== FLASH, true);
   assert.equal(prvi(preurediMozgane(red, { stopnja: "srednje", tip: "prevod", lastnikIzbral: false, model: sprejet(m) })), FLASH);
   assert.equal(prvi(preurediMozgane(red, { stopnja: "srednje", tip: "prevod", lastnikIzbral: false, model: { ...m, sprejet: false } })), OPUS, "nesprejet model ne vpliva");

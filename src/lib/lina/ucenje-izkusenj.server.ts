@@ -43,13 +43,14 @@ function veljavnaVescina(x: unknown): Vescina | null {
   if (v.vrsta !== "veriga" && v.vrsta !== "mozgani") return null;
   if (!["preizkus", "sprejeta", "zavrnjena", "izbrisana"].includes(v.stanje as string)) return null;
   const d = v.odkritje as Record<string, unknown> | undefined;
-  if (!d || !nn(d.n) || !nn(d.uspehov) || !nn(d.nPrimerjava) || !nn(d.uspehovPrimerjava)) return null;
+  // uspehov <= n (podtaknjena datoteka ne sme kazati 5000 % - slepi pregled 57 #3)
+  if (!d || !nn(d.n) || !nn(d.uspehov) || !nn(d.nPrimerjava) || !nn(d.uspehovPrimerjava) || (d.uspehov as number) > (d.n as number) || (d.uspehovPrimerjava as number) > (d.nPrimerjava as number)) return null;
   if (!nn(v.ustvarjena, 1e14) || (v.odlocena !== undefined && !nn(v.odlocena, 1e14))) return null;
   const veriga = v.veriga;
   if (v.vrsta === "veriga" && !(Array.isArray(veriga) && veriga.length >= 1 && veriga.length <= 3 && veriga.every((o) => typeof o === "string" && ORODJE.test(o)))) return null;
   if (v.vrsta === "mozgani" && !(typeof v.mozgani === "string" && MOZGANI.test(v.mozgani))) return null;
   const ab = v.ab as Record<string, unknown> | undefined;
-  if (ab !== undefined && !(ab && nn(ab.z) && nn(ab.zUspehov) && nn(ab.brez) && nn(ab.brezUspehov))) return null;
+  if (ab !== undefined && !(ab && nn(ab.z) && nn(ab.zUspehov) && nn(ab.brez) && nn(ab.brezUspehov) && (ab.zUspehov as number) <= (ab.z as number) && (ab.brezUspehov as number) <= (ab.brez as number))) return null;
   return {
     id: v.id, vrsta: v.vrsta, tip: v.tip, stanje: v.stanje as Vescina["stanje"], ustvarjena: v.ustvarjena as number,
     odkritje: { n: d.n as number, uspehov: d.uspehov as number, nPrimerjava: d.nPrimerjava as number, uspehovPrimerjava: d.uspehovPrimerjava as number },
@@ -63,9 +64,11 @@ function veljavnaVescina(x: unknown): Vescina | null {
 function veljavenModel(x: unknown): LokalniModel | null {
   if (!x || typeof x !== "object") return null;
   const m = x as Record<string, unknown>;
-  if (!Array.isArray(m.utezi) || m.utezi.length !== DIM || !m.utezi.every(kon)) return null;
-  if (!nn(m.ucnih) || !nn(m.zadrzanih) || !kon(m.natancnostModela) || !kon(m.natancnostPravil) || typeof m.sprejet !== "boolean" || !nn(m.cas, 1e14)) return null;
-  return { utezi: m.utezi as number[], ucnih: m.ucnih as number, zadrzanih: m.zadrzanih as number, natancnostModela: m.natancnostModela as number, natancnostPravil: m.natancnostPravil as number, sprejet: m.sprejet, cas: m.cas as number };
+  const utez = (x: unknown) => kon(x) && Math.abs(x as number) <= 1e6;
+  const delez = (x: unknown) => kon(x) && (x as number) >= 0 && (x as number) <= 1;
+  if (!Array.isArray(m.utezi) || m.utezi.length !== DIM || !m.utezi.every(utez)) return null;
+  if (!nn(m.ucnih) || !nn(m.zadrzanih) || !delez(m.natancnostModela) || !delez(m.natancnostPravil) || !delez(m.natancnostVecine) || !kon(m.mcnemarZ) || typeof m.sprejet !== "boolean" || !nn(m.cas, 1e14)) return null;
+  return { utezi: m.utezi as number[], ucnih: m.ucnih as number, zadrzanih: m.zadrzanih as number, natancnostModela: m.natancnostModela as number, natancnostPravil: m.natancnostPravil as number, natancnostVecine: m.natancnostVecine as number, mcnemarZ: m.mcnemarZ as number, sprejet: m.sprejet, cas: m.cas as number };
 }
 
 /** Ni datoteke = vklopljeno (lastnikova ideja). Pokvarjena ali tuja datoteka = izklopljeno in brez vescin. */
@@ -79,8 +82,10 @@ export async function preberiStanje(dir?: string): Promise<Stanje> {
   if (d === null) return { vklopljen: true, vescine: [], model: null };
   if (typeof d !== "object" || Array.isArray(d)) return { vklopljen: false, vescine: [], model: null };
   const o = d as Record<string, unknown>;
-  const vescine = (Array.isArray(o.vescine) ? o.vescine : []).map(veljavnaVescina).filter((v): v is Vescina => v !== null);
-  return { vklopljen: o.vklopljen !== false, vescine: vescine.filter((v, i) => vescine.findIndex((x) => x.id === v.id) === i).slice(0, 500), model: veljavenModel(o.model) };
+  // slepi pregled 57 #8: najprej obrezi (najnovejsih 500 na koncu seznama), nato brez podvojenih v O(n)
+  const videni = new Set<string>();
+  const vescine = (Array.isArray(o.vescine) ? o.vescine.slice(-500) : []).map(veljavnaVescina).filter((v): v is Vescina => v !== null && !videni.has(v.id) && !!videni.add(v.id));
+  return { vklopljen: o.vklopljen !== false, vescine, model: veljavenModel(o.model) };
 }
 
 let vrsta: Promise<unknown> = Promise.resolve();
@@ -105,6 +110,42 @@ export type OrodjaZaUcenje = { register: ReadonlySet<string>; zahtevaPotrditev: 
 export type NacrtVescin = { uporabljene: Vescina[]; kandidat: string; krak: Krak };
 
 /**
+ * Slepi pregled 57 #2: nacrt vescin se za nalogo doloci ENKRAT (prvi predKorakom ali prvi klic modela) in se zapomni; zapis izkusnje ob
+ * koncu vzame ta nacrt in zabelezi, kaj je bilo RES uporabljeno (nasvet dodan, mozgani res preurejeni). Po ponovnem zagonu se nacrt
+ * izracuna znova iz istega stanja (krak je stalen iz id naloge).
+ */
+type NacrtNaloge = NacrtVescin & { uporabljenoAB: boolean; sprejeta: string };
+const nacrtiNalog = new Map<string, NacrtNaloge>();
+/** Kljuc: podatkovna mapa + id naloge (id je enolicen samo znotraj mape). */
+const kljucNacrta = (dir: string | undefined, naloga: string) => `${resolveDataDir(dir)}\0${naloga}`;
+async function nacrtNaloge(dir: string | undefined, naloga: string, tip: string): Promise<NacrtNaloge> {
+  const kljuc = kljucNacrta(dir, naloga);
+  let n = nacrtiNalog.get(kljuc);
+  if (!n) {
+    const s = await preberiStanje(dir).catch(() => null);
+    n = { ...(s ? nacrtVescin(s, naloga, tip) : { uporabljene: [], kandidat: "", krak: "" as const }), uporabljenoAB: false, sprejeta: "" };
+    nacrtiNalog.set(kljuc, n);
+    // naloga brez konca (izbrisana sredi teka) ne sme rasti v nedogled: najstarejsi nacrt gre ven
+    if (nacrtiNalog.size > 1000) nacrtiNalog.delete(nacrtiNalog.keys().next().value!);
+  }
+  return n;
+}
+/** Vescina je bila RES uporabljena v nalogi (nasvet v kontekstu ali mozgani na prvem mestu). */
+export function oznaciUporabo(dir: string | undefined, naloga: string, id: string): void {
+  const n = nacrtiNalog.get(kljucNacrta(dir, naloga));
+  if (!n) return;
+  if (id === n.kandidat && n.krak === "z") n.uporabljenoAB = true;
+  else if (!n.sprejeta && n.uporabljene.some((v) => v.id === id && v.stanje === "sprejeta")) n.sprejeta = id;
+}
+/** Kandidat in krak za zapis: »z« samo, ce je bil kandidat res uporabljen; »s« samo, ce je bila sprejeta vescina res uporabljena. */
+function kandidatZaZapis(n: NacrtNaloge | undefined): { kandidat: string; krak: Krak } {
+  if (!n) return { kandidat: "", krak: "" };
+  if (n.krak === "brez") return { kandidat: n.kandidat, krak: "brez" };
+  if (n.krak === "z" && n.uporabljenoAB) return { kandidat: n.kandidat, krak: "z" };
+  return n.sprejeta ? { kandidat: n.sprejeta, krak: "s" } : { kandidat: "", krak: "" };
+}
+
+/**
  * Za nalogo: sprejete vescine tipa veljajo vedno; en kandidat v preizkusu (najmanjsi id) dobi krak iz id naloge. Isti izid za isto
  * nalogo ob vsakem klicu (tudi po ponovnem zagonu), zato zapis izkusnje ve, katera vescina je veljala.
  */
@@ -121,19 +162,23 @@ export function nacrtVescin(s: Stanje, naloga: string, tip: string): NacrtVescin
   return sprejete.length ? { uporabljene: sprejete, kandidat: sprejete[0]!.id, krak: "s" } : { uporabljene: [], kandidat: "", krak: "" };
 }
 
-/** Prednost mozganov za nalogo: sprejeta ali kandidat (krak z) vrste mozgani; lokalni model, ce je sprejet. */
-export async function prednostMozganov(dir: string | undefined, naloga: string, tip: string): Promise<{ mozgani?: string; model: LokalniModel | null }> {
+/**
+ * Prednost mozganov za nalogo: sprejeta ali kandidat (krak z) vrste mozgani; lokalni model, ce je sprejet. Kljuci so imena moznosti
+ * preurediMozgane (slepi pregled 57 #1: prej »mozgani« namesto »prednost« - vescina mozganov ni delovala). id = vescina za oznaciUporabo.
+ */
+export async function prednostMozganov(dir: string | undefined, naloga: string, tip: string): Promise<{ prednost?: string; id?: string; model: LokalniModel | null }> {
   const s = await preberiStanje(dir).catch(() => null);
   if (!s?.vklopljen) return { model: null };
-  const m = nacrtVescin(s, naloga, tip).uporabljene.find((v) => v.vrsta === "mozgani");
-  return { ...(m?.mozgani ? { mozgani: m.mozgani } : {}), model: s.model?.sprejet ? s.model : null };
+  const m = (await nacrtNaloge(dir, naloga, tip)).uporabljene.find((v) => v.vrsta === "mozgani");
+  return { ...(m?.mozgani ? { prednost: m.mozgani, id: m.id } : {}), model: s.model?.sprejet ? s.model : null };
 }
 
 // --- zapis po nalogi in analiza v ozadju ----------------------------------------------------------------------------
 
 /** Jezik naloge iz cilja (koda, ne besedilo): sumniki ali pogoste slovenske besede = sl. */
 export function jezikCilja(cilj: string): ZapisIzkusnje["jezik"] {
-  if (/[čšžČŠŽ]|(?<![\p{L}])(in|je|za|na|ki|da|ali|pri|naredi|napisi|poisci)(?![\p{L}])/iu.test(cilj)) return "sl";
+  // brez »in«, »na«, »da«: so tudi angleske (slepi pregled 57 #10)
+  if (/[čšžČŠŽ]|(?<![\p{L}])(je|za|ki|ali|pri|naredi|napisi|poisci|preveri|prosim|datoteko)(?![\p{L}])/iu.test(cilj)) return "sl";
   if (/(?<![\p{L}])(the|and|for|with|please|write|find|make)(?![\p{L}])/iu.test(cilj)) return "en";
   return "drugo";
 }
@@ -154,6 +199,8 @@ export function nacrtujAnalizo(dir: string | undefined, orodja: OrodjaZaUcenje, 
 export async function analiziraj(dir: string | undefined, orodja: OrodjaZaUcenje, zdaj = Date.now()): Promise<Stanje> {
   if (!(await jeUcenjeIzkusenjVklopljeno(dir))) return preberiStanje(dir);
   const { zapisi } = await preberiIzkusnje({ dir, najvec: 5000 });
+  // ucenje modela je sinhrono: najvec NAJVEC_ZA_UCENJE zapisov in 100 epoh (~10 M operacij); pred tem en obrat zanke dogodkov
+  await new Promise((r) => setImmediate(r));
   const model = naucIinPrimerjaj(zapisi, zdaj);
   return spremeni(dir, (s) => (s.vklopljen ? { ...s, vescine: posodobiVescine(s.vescine, zapisi, { ...orodja, zdaj }), model: model ?? s.model } : null));
 }
@@ -169,26 +216,35 @@ export function zVescinami(u: UcenjeVmesnik, o: { dir?: string; orodja: OrodjaZa
     async predKorakom(v) {
       const enote = await u.predKorakom(v);
       if (!v.naloga) return enote;
-      const s = await preberiStanje(o.dir).catch(() => null);
-      if (!s) return enote;
-      const dodatne = nacrtVescin(s, v.naloga, v.tip).uporabljene.flatMap((x) => {
-        const b = besediloVescine(x, o.orodja.register);
-        return b ? [{ naslov: `Naucena vescina ${x.id}`, besedilo: b, vir: "izkusnje" }] : [];
+      const n = await nacrtNaloge(o.dir, v.naloga, v.tip);
+      const naloga = v.naloga;
+      const dodatne = n.uporabljene.flatMap((x) => {
+        const b = besediloVescine(x, o.orodja.register, o.orodja.zahtevaPotrditev);
+        if (!b) return [];
+        oznaciUporabo(o.dir, naloga, x.id);
+        return [{ naslov: `Naucena vescina ${x.id}`, besedilo: b, vir: "izkusnje" }];
       });
       return [...dodatne, ...enote];
     },
     poKoraku: (v) => u.poKoraku(v),
     async poNalogi(i) {
-      await u.poNalogi(i);
+      // slepi pregled 57 #10: napaka osnovnega ucenja ne sme tiho izgubiti binarnega zapisa
+      try {
+        await u.poNalogi(i);
+      } catch {
+        /* zapis izkusnje gre naprej */
+      }
+      const n = nacrtiNalog.get(kljucNacrta(o.dir, i.naloga));
+      nacrtiNalog.delete(kljucNacrta(o.dir, i.naloga));
       const s = await preberiStanje(o.dir).catch(() => null);
       const p = o.podatki(i.naloga);
       if (!s?.vklopljen || !p) return;
-      const n = nacrtVescin(s, p.naloga, p.tip);
+      const k = kandidatZaZapis(n);
       const ok = await dodajIzkusnjo({
         cas: Date.now(), naloga: /^o-[a-f0-9]{16}$/.test(p.naloga) ? p.naloga : "", tip: normirajTip(p.tip), stopnja: p.stopnja, mozgani: p.mozgani,
         veriga: p.veriga.filter((x) => o.orodja.register.has(x)).slice(0, 8), izid: i.izid, razlog: normirajTip(i.razlog),
         koraki: Math.max(0, Math.floor(i.koraki)), ms: Math.max(0, Math.round(p.ms)), zetoni: Math.max(0, Math.round(p.zetoni)), cena: Math.max(0, Math.min(4, Math.round(p.cena))),
-        jezik: jezikCilja(p.cilj), znanje: p.znanje || n.uporabljene.length > 0 ? 1 : 0, okuzeno: p.okuzeno ? 1 : 0, kandidat: n.kandidat, krak: n.krak,
+        jezik: jezikCilja(p.cilj), znanje: p.znanje || k.krak === "z" || k.krak === "s" ? 1 : 0, okuzeno: p.okuzeno ? 1 : 0, ...k,
       }, { dir: o.dir }).catch(() => false);
       if (ok) nacrtujAnalizo(o.dir, o.orodja);
     },

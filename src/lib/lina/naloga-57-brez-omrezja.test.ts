@@ -38,14 +38,14 @@ test("zapis, analiza in pregled tecejo z onemogocenim fetch", async () => {
     throw new Error("omrezje v ucenju");
   }) as typeof fetch;
   try {
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < 460; i++) {
       await dodajIzkusnjo({ cas: i, naloga: "", tip: "t", stopnja: "zahtevno", mozgani: i % 2 ? "gemini|gemini-2.5-flash" : "anthropic|claude-opus-4", veriga: i % 3 ? ["beri"] : ["pisi"], izid: i % 3 ? "uspeh" : "neuspeh", razlog: "x", koraki: 1, ms: 1, zetoni: 1, cena: 1, jezik: "sl", znanje: 0, okuzeno: 0, kandidat: "", krak: "" }, { dir });
     }
     const s = await analiziraj(dir, { register: new Set(["beri", "pisi"]), zahtevaPotrditev: new Set() }, 1);
     assert.ok(s.vescine.length >= 1, "vzorec beri > pisi najden");
     assert.ok(s.model, "model naucen");
     const p = await pregledUcenja(dir);
-    assert.equal(p.statistike.skupaj, 120);
+    assert.equal(p.statistike.skupaj, 460);
   } finally {
     globalThis.fetch = prej;
     await rm(dir, { recursive: true, force: true });

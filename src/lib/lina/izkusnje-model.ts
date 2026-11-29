@@ -9,12 +9,18 @@ import type { ZapisIzkusnje } from "./izkusnje-zapis.server.ts";
 
 const KOSI = 16;
 export const DIM = 1 + KOSI + 2 + 3 + KOSI + KOSI;
-/** Najmanj zapisov za ucenje in za zadrzani del; razlika natancnosti za sprejem. */
-export const MIN_UCNIH = 60;
-export const MIN_ZADRZANIH = 30;
+/**
+ * Vrata sprejema (slepi pregled 57 #4: 30 zadrzanih je v sumu): najmanj ucnih in zadrzanih zapisov, prednost natancnosti pred
+ * VECJIM od pravil in vecinskega razreda, in McNemarjev z (model prav/pravila narobe proti obratno) >= Z_MCNEMAR.
+ */
+export const MIN_UCNIH = 300;
+export const MIN_ZADRZANIH = 150;
 export const PREDNOST = 0.05;
+export const Z_MCNEMAR = 1.96;
+/** Najvec zapisov za ucenje (meja casa na glavni niti: 2000 x 100 epoh x DIM ~ 10 M operacij). */
+export const NAJVEC_ZA_UCENJE = 2000;
 
-export type LokalniModel = { utezi: number[]; ucnih: number; zadrzanih: number; natancnostModela: number; natancnostPravil: number; sprejet: boolean; cas: number };
+export type LokalniModel = { utezi: number[]; ucnih: number; zadrzanih: number; natancnostModela: number; natancnostPravil: number; natancnostVecine: number; mcnemarZ: number; sprejet: boolean; cas: number };
 export type VhodModela = Pick<ZapisIzkusnje, "tip" | "stopnja" | "mozgani">;
 
 function kos(s: string): number {
@@ -50,7 +56,7 @@ export const napovej = (utezi: readonly number[], v: VhodModela): number => sigm
 /** Deterministicno ucenje (gradientni spust po vrsti, L2). Pomnilnik: DIM stevil + vhod. */
 export function nauci(zapisi: readonly VhodModela[], izidi: readonly number[], o: { epoh?: number; korak?: number; l2?: number } = {}): number[] {
   const w = new Array<number>(DIM).fill(0);
-  const epoh = o.epoh ?? 300, eta = o.korak ?? 0.2, l2 = o.l2 ?? 1e-3;
+  const epoh = o.epoh ?? 100, eta = o.korak ?? 0.2, l2 = o.l2 ?? 1e-3;
   const X = zapisi.map(znacilke);
   for (let e = 0; e < epoh; e++) {
     for (let i = 0; i < X.length; i++) {
@@ -70,18 +76,22 @@ export const napovedPravil = (v: VhodModela): number => (mocMozganov(v.mozgani) 
  * natancnost modela >= pravila + PREDNOST. Okuzene in neznani mozgani izpusceni.
  */
 export function naucIinPrimerjaj(zapisi: readonly ZapisIzkusnje[], zdaj: number): LokalniModel | null {
-  const d = zapisi.filter((z) => z.okuzeno === 0 && z.mozgani !== "neznano").slice().sort((a, b) => a.cas - b.cas);
+  const d = zapisi.filter((z) => z.okuzeno === 0 && z.mozgani !== "neznano").slice().sort((a, b) => a.cas - b.cas).slice(-NAJVEC_ZA_UCENJE);
   if (d.length < MIN_UCNIH + MIN_ZADRZANIH) return null;
   const meja = Math.floor(d.length * 0.8);
   const ucni = d.slice(0, meja), zadrzani = d.slice(meja);
   const y = (z: ZapisIzkusnje) => (z.izid === "uspeh" ? 1 : 0);
   const utezi = nauci(ucni, ucni.map(y));
-  const pravilnih = (f: (v: VhodModela) => number) => zadrzani.filter((z) => (f(z) >= 0.5 ? 1 : 0) === y(z)).length / zadrzani.length;
-  const natancnostModela = pravilnih((v) => napovej(utezi, v));
-  const natancnostPravil = pravilnih(napovedPravil);
+  const prav = (f: (v: VhodModela) => number) => zadrzani.map((z) => (f(z) >= 0.5 ? 1 : 0) === y(z));
+  const pm = prav((v) => napovej(utezi, v)), pp = prav(napovedPravil);
+  const vecina = ucni.filter((z) => y(z) === 1).length * 2 >= ucni.length ? 1 : 0;
+  const delez = (a: boolean[]) => a.filter(Boolean).length / a.length;
+  const natancnostModela = delez(pm), natancnostPravil = delez(pp), natancnostVecine = delez(prav(() => vecina));
+  const b = pm.filter((x, i) => x && !pp[i]).length, c = pm.filter((x, i) => !x && pp[i]).length;
+  const mcnemarZ = b + c > 0 ? (b - c) / Math.sqrt(b + c) : 0;
   return {
-    utezi, ucnih: ucni.length, zadrzanih: zadrzani.length, natancnostModela, natancnostPravil, cas: zdaj,
-    sprejet: ucni.length >= MIN_UCNIH && zadrzani.length >= MIN_ZADRZANIH && natancnostModela >= natancnostPravil + PREDNOST,
+    utezi, ucnih: ucni.length, zadrzanih: zadrzani.length, natancnostModela, natancnostPravil, natancnostVecine, mcnemarZ, cas: zdaj,
+    sprejet: ucni.length >= MIN_UCNIH && zadrzani.length >= MIN_ZADRZANIH && natancnostModela >= Math.max(natancnostPravil, natancnostVecine) + PREDNOST && mcnemarZ >= Z_MCNEMAR,
   };
 }
 

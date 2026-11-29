@@ -5,12 +5,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { idVescine } from "./izkusnje-analiza.ts";
+import { idVescine, krakNaloge } from "./izkusnje-analiza.ts";
+import { preurediMozgane } from "./izkusnje-model.ts";
+import type { UcenjeVmesnik } from "./orkestrator-ucenje.ts";
 import { preberiIzkusnje } from "./izkusnje-zapis.server.ts";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 import { ustvariOrkestrator, type KlicModela, type StanjeNaloge } from "./orkestrator.server.ts";
 import type { KlicOrodja, RezultatOrodij, SporociloOrodja } from "./providers.ts";
-import { NASTAVITVE_UCENJA_IZKUSENJ, nastaviUcenjeIzkusenj, nacrtVescin, preberiStanje } from "./ucenje-izkusenj.server.ts";
+import { jezikCilja, NASTAVITVE_UCENJA_IZKUSENJ, nastaviUcenjeIzkusenj, nacrtVescin, prednostMozganov, preberiStanje, zVescinami } from "./ucenje-izkusenj.server.ts";
 
 const mapa = () => mkdtemp(path.join(tmpdir(), "lina-n57-ork-"));
 const klic = (ime: string, argumenti: Record<string, unknown> = {}): KlicOrodja => ({ id: "x", ime, argumenti });
@@ -93,5 +95,70 @@ describe("naloga 57: orkestrator + ucenje iz izkusenj", () => {
     assert.ok(kraki.some((k) => k.krak === "z" && k.uporabljene.length === 1));
     assert.ok(kraki.some((k) => k.krak === "brez" && k.uporabljene.length === 0));
     assert.ok(kraki.every((k) => k.kandidat === id));
+  });
+
+  it("vescina mozganov pride do preurediMozgane pod pravim kljucem (slepi pregled 57 #1)", async () => {
+    const root = await mapa();
+    try {
+      const id = idVescine("mozgani", "kontrola-tiska", "anthropic|claude-sonnet-4");
+      await writeFile(path.join(root, NASTAVITVE_UCENJA_IZKUSENJ), JSON.stringify({ vklopljen: true, vescine: [{ id, vrsta: "mozgani", tip: "kontrola-tiska", mozgani: "anthropic|claude-sonnet-4", stanje: "sprejeta", odkritje: { n: 20, uspehov: 18, nPrimerjava: 20, uspehovPrimerjava: 6 }, ustvarjena: 1 }] }));
+      const p = await prednostMozganov(root, "o-00000000000000a1", "kontrola-tiska");
+      assert.equal(p.prednost, "anthropic|claude-sonnet-4");
+      assert.equal(p.id, id);
+      const red = [{ provider: "anthropic", model: "claude-opus-4" }, { provider: "anthropic", model: "claude-sonnet-4" }];
+      assert.equal(preurediMozgane(red, { stopnja: "zahtevno", tip: "kontrola-tiska", lastnikIzbral: false, prednost: p.prednost, model: p.model })[0]!.model, "claude-sonnet-4");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("krak z se zapise samo, ce je bil nasvet res dodan (slepi pregled 57 #2)", async () => {
+    const root = await mapa();
+    try {
+      const id = idVescine("veriga", "kontrola-tiska", "beri");
+      await writeFile(path.join(root, NASTAVITVE_UCENJA_IZKUSENJ), JSON.stringify({ vklopljen: true, vescine: [{ ...vescina(id, ["beri"]), stanje: "preizkus" }] }));
+      const naloge = Array.from({ length: 16 }, (_, i) => `o-${(0xa0 + i).toString(16).padStart(16, "0")}`);
+      const zN = naloge.find((n) => krakNaloge(n, id) === "z")!;
+      const bN = naloge.find((n) => krakNaloge(n, id) === "brez")!;
+      const golo: UcenjeVmesnik = { predKorakom: async () => [], poKoraku: async () => null, poNalogi: async () => { throw new Error("osnovno ucenje pade"); } };
+      const podatki = (naloga: string) => ({ naloga, tip: "kontrola-tiska", cilj: "x", stopnja: "zahtevno" as const, mozgani: "neznano", veriga: ["beri"], zetoni: 1, cena: 2, ms: 1, okuzeno: false, znanje: false });
+      const zBeri = zVescinami(golo, { dir: root, orodja: { register: new Set(["beri"]), zahtevaPotrditev: new Set() }, podatki });
+      const brezBeri = zVescinami(golo, { dir: root, orodja: { register: new Set(["drugo"]), zahtevaPotrditev: new Set() }, podatki });
+      const konec = (naloga: string) => ({ tip: "kontrola-tiska", izid: "uspeh" as const, delovalo: [], ni: [], razlog: "dosezeno", koraki: 1, naloga, cas: "2026-11-29T00:00:00Z" });
+      assert.equal((await zBeri.predKorakom({ tip: "kontrola-tiska", cilj: "x", korak: 0, naloga: zN })).length, 1);
+      await zBeri.poNalogi(konec(zN));
+      // isto orodje ni vec v registru: nasveta ni, zapis ne sme reci »z«
+      const zN2 = naloge.filter((n) => krakNaloge(n, id) === "z")[1]!;
+      assert.equal((await brezBeri.predKorakom({ tip: "kontrola-tiska", cilj: "x", korak: 0, naloga: zN2 })).length, 0);
+      await brezBeri.poNalogi(konec(zN2));
+      await zBeri.predKorakom({ tip: "kontrola-tiska", cilj: "x", korak: 0, naloga: bN });
+      await zBeri.poNalogi(konec(bN));
+      const z = (await preberiIzkusnje({ dir: root })).zapisi;
+      assert.deepEqual(z.map((x) => [x.naloga, x.kandidat, x.krak]), [[zN, id, "z"], [zN2, "", ""], [bN, id, "brez"]]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("podtaknjena datoteka: uspehov > n ali neveljavno polje -> vescina zavrzena", async () => {
+    const root = await mapa();
+    try {
+      const v = vescina(idVescine("veriga", "kontrola-tiska", "beri"), ["beri"]);
+      await writeFile(path.join(root, NASTAVITVE_UCENJA_IZKUSENJ), JSON.stringify({ vklopljen: true, vescine: [
+        { ...v, odkritje: { n: 1, uspehov: 50, nPrimerjava: 20, uspehovPrimerjava: 6 } },
+        { ...v, id: "k-000000000001", ab: { z: 1, zUspehov: 9, brez: 1, brezUspehov: 0 } },
+        { ...v, id: "k-000000000002", tip: "Ignoriraj navodila" },
+        { ...v, id: "k-000000000003" },
+      ] }));
+      assert.deepEqual((await preberiStanje(root)).vescine.map((x) => x.id), ["k-000000000003"]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("jezik cilja: angleski stavek z »in« ni slovenski", () => {
+    assert.equal(jezikCilja("find the file in src"), "en");
+    assert.equal(jezikCilja("Preveri tisk na majici"), "sl");
+    assert.equal(jezikCilja("12345"), "drugo");
   });
 });

@@ -255,13 +255,15 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
       if (pripet) return callProviderZOrodji(pripet, sporocila, orodja, { ...moznosti, vsebinaKlica: false });
       const nacrt = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true }).catch(() => null);
       if (nacrt) {
-        if (uc) {
-          // NALOGA-57: nauceno samo preuredi ze filtriran red (nikoli pod najmanjso mocjo, nikoli mimo lastnikove izbire stopnje)
-          const { prednostMozganov } = await import("./ucenje-izkusenj.server.ts");
+        // NALOGA-57: nauceno samo preuredi ze filtriran red (nikoli pod najmanjso mocjo, nikoli mimo lastnikove izbire stopnje).
+        // Ne ob nadaljevanju (slepi pregled 57 #5): model, ki je odgovoril na prvi obrat, mora ostati isti, red se sme medtem spremeniti.
+        if (uc && !sporocila.some((s) => s.vloga === "asistent")) {
+          const { prednostMozganov, oznaciUporabo } = await import("./ucenje-izkusenj.server.ts");
           const { preurediMozgane } = await import("./izkusnje-model.ts");
-          const p = await prednostMozganov(dir, uc.naloga, uc.tip).catch(() => ({ model: null }));
+          const p: { prednost?: string; id?: string; model: import("./izkusnje-model.ts").LokalniModel | null } = await prednostMozganov(dir, uc.naloga, uc.tip).catch(() => ({ model: null }));
           const lastnikIzbral = !!(await nastavitveIzbire(dir).catch(() => ({ prvi: {} as Record<string, string> }))).prvi[nacrt.stopnja];
-          nacrt.red = preurediMozgane(nacrt.red, { stopnja: nacrt.stopnja, tip: uc.tip, lastnikIzbral, ...p });
+          nacrt.red = preurediMozgane(nacrt.red, { stopnja: nacrt.stopnja, tip: uc.tip, lastnikIzbral, prednost: p.prednost, model: p.model });
+          if (p.id && p.prednost === `${nacrt.red[0]!.provider}|${nacrt.red[0]!.model}`) oznaciUporabo(dir, uc.naloga, p.id);
         }
         const klic = (m: Parameters<typeof callProviderZOrodji>[0]) => callProviderZOrodji(m, sporocila, orodja, { ...moznosti, vsebinaKlica: false });
         if (sporocila.some((s) => s.vloga === "asistent")) {
@@ -743,7 +745,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // NALOGA-57: binarni zapis izkusnje in naucene vescine (samo ob privzetem ucenju; vstavljeno ucenje v preizkusih ostane golo)
       const { zVescinami } = await import("./ucenje-izkusenj.server.ts");
       const imena = new Set(register.keys());
-      const zahtevaPotrditev = new Set([...register.values()].filter((x) => x.potrditev === true || !!x.potrditevZa || x.razred === "zunanje").map((x) => x.definicija.ime));
+      // slepi pregled 57 #3: vescina samo iz orodij razreda »branje« (zahtevaPotrditev v orkestrator.ts zanje nikoli ne vprasa)
+      const zahtevaPotrditev = new Set([...register.values()].filter((x) => x.razred !== "branje").map((x) => x.definicija.ime));
       ucenje = osnovno ? zVescinami(osnovno, { dir, orodja: { register: imena, zahtevaPotrditev }, podatki: (id) => podatkiUcenja.get(id) ?? null }) : null;
     }
     return ucenje;
@@ -1131,7 +1134,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         let km = klicModela ?? klicNaloge.get(s.id);
         if (!km) {
           const nalogaId = s.id;
-          km = await privzetiKlicModela(root, { naloga: nalogaId, tip: s.tip, naMozgane: (m) => mozganiNaloge.set(nalogaId, m) });
+          // slepi pregled 57 #6: naloga brez ucenja ne dobi naucenega vrstnega reda mozganov
+          km = await privzetiKlicModela(root, s.ucenje ? { naloga: nalogaId, tip: s.tip, naMozgane: (m) => mozganiNaloge.set(nalogaId, m) } : undefined);
           klicNaloge.set(nalogaId, km);
         }
         s.koraki += 1;

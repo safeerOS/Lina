@@ -17,13 +17,14 @@ export const MIN_RAZLIKA = 0.15;
  * 2,58 da 19/19, 3,0 da 4/1 (n57-orodja/meri-sum.mts). Lazen kandidat mora nato prestati se A/B na novih nalogah.
  */
 export const Z_ODKRITJE = 3.0;
-/** Najmanj nalog na krak A/B pred odlocitvijo. */
-export const N_AB = 10;
-/** Sprejem: krak z vescino boljsi za vsaj toliko IN z >= Z_AB (enostransko ~95 %). */
+/**
+ * A/B z enim samim pogledom (slepi pregled 57 #7: odlocanje po vsaki nalogi od n=10 dalje je zaporedno pogledovanje in poveca delez
+ * laznih sprejemov): odlocitev sele, ko imata OBA kraka vsaj N_AB nalog, in samo enkrat.
+ */
+export const N_AB = 20;
+/** Sprejem: krak z vescino boljsi za vsaj toliko IN z >= Z_AB (enostransko ~95 %); sicer zavrnitev. */
 export const AB_RAZLIKA = 0.1;
 export const Z_AB = 1.645;
-/** Po toliko nalogah na krak brez sprejema se kandidat zavrze. */
-export const N_AB_NAJVEC = 3 * N_AB;
 export const NAJVEC_VESCIN = 40;
 
 export type StanjeVescine = "preizkus" | "sprejeta" | "zavrnjena" | "izbrisana";
@@ -64,8 +65,8 @@ export function idVescine(vrsta: Vescina["vrsta"], tip: string, kaj: string): st
   return `k-${(h & 0xffffffffffffn).toString(16).padStart(12, "0")}`;
 }
 
-/** Izhodiscne naloge: brez uporabljene vescine (krak brez ali prazno) in ne okuzene. */
-export const jeIzhodisce = (z: ZapisIzkusnje) => z.okuzeno === 0 && (z.krak === "" || z.krak === "brez");
+/** Izhodiscne naloge: brez vescine (krak prazno; krak »brez« ima lahko sprejete vescine - slepi pregled 57 #7) in ne okuzene. */
+export const jeIzhodisce = (z: ZapisIzkusnje) => z.okuzeno === 0 && z.krak === "";
 const uspeh = (z: ZapisIzkusnje) => z.izid === "uspeh";
 const zacetek = (v: readonly string[]) => v.slice(0, 3).join(">");
 
@@ -136,9 +137,10 @@ export function najdiKandidate(
   const izh = zapisi.filter(jeIzhodisce);
   const tipi = new Set(izh.map((z) => z.tip));
   for (const tip of tipi) {
-    const t = izh.filter((z) => z.tip === tip);
-    const skupajU = t.filter(uspeh).length;
-    const preveri = (vrsta: Vescina["vrsta"], kljuc: (z: ZapisIzkusnje) => string, dovoljen: (k: string) => boolean) => {
+    const vTipu = izh.filter((z) => z.tip === tip);
+    // primerjalna skupina brez nalog brez orodij oz. z neznanimi mozgani (sicer napihnejo prednost vsakega vzorca - slepi pregled 57 #7)
+    const preveri = (vrsta: Vescina["vrsta"], t: readonly ZapisIzkusnje[], kljuc: (z: ZapisIzkusnje) => string, dovoljen: (k: string) => boolean) => {
+      const skupajU = t.filter(uspeh).length;
       for (const k of new Set(t.map(kljuc))) {
         if (!dovoljen(k)) continue;
         const v = t.filter((z) => kljuc(z) === k);
@@ -155,8 +157,8 @@ export function najdiKandidate(
         });
       }
     };
-    preveri("veriga", (z) => zacetek(z.veriga), (k) => k !== "" && k.split(">").every((x) => o.register.has(x) && !o.zahtevaPotrditev.has(x)));
-    preveri("mozgani", (z) => z.mozgani, (k) => k !== "neznano");
+    preveri("veriga", vTipu.filter((z) => z.veriga.length > 0), (z) => zacetek(z.veriga), (k) => k.split(">").every((x) => o.register.has(x) && !o.zahtevaPotrditev.has(x)));
+    preveri("mozgani", vTipu.filter((z) => z.mozgani !== "neznano"), (z) => z.mozgani, () => true);
   }
   return izhod;
 }
@@ -176,9 +178,7 @@ export function ocenaAB(zapisi: readonly ZapisIzkusnje[], id: string): Odlocitev
   const zStat = zDvehDelezev(zU, z, bU, b);
   const r = { z, zUspehov: zU, brez: b, brezUspehov: bU, zStat };
   if (z < N_AB || b < N_AB) return { odlocitev: "cakaj", ...r };
-  if (delez(zU, z) - delez(bU, b) >= AB_RAZLIKA && zStat >= Z_AB) return { odlocitev: "sprejmi", ...r };
-  if (delez(zU, z) <= delez(bU, b) || (z >= N_AB_NAJVEC && b >= N_AB_NAJVEC)) return { odlocitev: "zavrzi", ...r };
-  return { odlocitev: "cakaj", ...r };
+  return { odlocitev: delez(zU, z) - delez(bU, b) >= AB_RAZLIKA && zStat >= Z_AB ? "sprejmi" : "zavrzi", ...r };
 }
 
 /** Posodobi stanja kandidatov v preizkusu po A/B in doda nove kandidate (najvec NAJVEC_VESCIN aktivnih). */
@@ -204,8 +204,9 @@ const odstotek = (u: number, n: number) => `${Math.round(delez(u, n) * 100)} %`;
  * Besedilo vescine za kontekst modela: stalna predloga, samo imena orodij, ki so ZDAJ v registru (datoteka je lahko podtaknjena),
  * in stevila. Vescina mozganov ne gre v kontekst (vpliva samo na vrstni red mozganov). null = ni kaj povedati.
  */
-export function besediloVescine(v: Vescina, register: ReadonlySet<string>): string | null {
-  if (v.vrsta !== "veriga" || !v.veriga?.length || !v.veriga.every((x) => /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(x) && register.has(x))) return null;
+export function besediloVescine(v: Vescina, register: ReadonlySet<string>, zahtevaPotrditev: ReadonlySet<string>): string | null {
+  // slepi pregled 57 #3: tudi ob uporabi samo bralna orodja iz registra (podtaknjena »sprejeta« veriga z orodjem s potrditvijo ne gre v kontekst)
+  if (v.vrsta !== "veriga" || !v.veriga?.length || !v.veriga.every((x) => /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(x) && register.has(x) && !zahtevaPotrditev.has(x))) return null;
   const [prvo, ...ostala] = v.veriga;
   const d = v.ab && v.stanje === "sprejeta" ? `${odstotek(v.ab.zUspehov, v.ab.z)} (n=${v.ab.z}) proti ${odstotek(v.ab.brezUspehov, v.ab.brez)} (n=${v.ab.brez})` : `${odstotek(v.odkritje.uspehov, v.odkritje.n)} (n=${v.odkritje.n}) proti ${odstotek(v.odkritje.uspehovPrimerjava, v.odkritje.nPrimerjava)} (n=${v.odkritje.nPrimerjava})`;
   return `Iz preteklih nalog te vrste se je obneslo: najprej orodje ${prvo}${ostala.length ? `, nato ${ostala.join(", nato ")}` : ""}. Uspesnost ${d}. To je nasvet; potrditve in varovala veljajo enako.`;
