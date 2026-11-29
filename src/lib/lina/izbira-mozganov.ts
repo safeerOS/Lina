@@ -64,7 +64,11 @@ export function oceniModel(provider: BrainProvider, model: string): Ocena {
   const m = model.toLowerCase();
   if (jeBrezplacenModel(model)) return { moc: 1, cena: 0 };
   if (/opus|(^|[-/.])pro($|[-/.])|ultra|-max($|-)/.test(m)) return { moc: 4, cena: 4 };
-  if (/(^|[-/.:])(lite|mini|nano|haiku|small|fast|\d+b)($|[-/.:])/.test(m)) return { moc: 1, cena: 1 };
+  if (/(^|[-/.:])(lite|mini|nano|haiku|small|fast)($|[-/.:])/.test(m)) return { moc: 1, cena: 1 };
+  // NALOGA-48: stevilo parametrov v imenu je sibek kazalnik (Hoffmann in sod. 2022, Chinchilla, razd. 4: 70B premaga 280B);
+  // samo majhen model (< 15B) je sibek, vecji (70b, 235b) ni »najsibkejsi« - gre na sredino kot neznan.
+  const milijard = /(?:^|[-/.:])(\d+(?:\.\d+)?)b(?:$|[-/.:])/.exec(m);
+  if (milijard && Number(milijard[1]) < 15) return { moc: 1, cena: 1 };
   if (/flash/.test(m)) return { moc: 2, cena: 1 };
   if (/sonnet/.test(m)) return { moc: 3, cena: 3 };
   if (provider === "omniroute" && m === "auto") return { moc: 2, cena: 1 };

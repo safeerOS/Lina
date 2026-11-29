@@ -254,14 +254,14 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       },
       izvedi: async (a) => {
         const q = String(a.poizvedba);
-        const [{ isciZnanje }, { isci }, { SEJA_ASISTENTA }] = await Promise.all([import("./samoucenje-baza.server.ts"), import("./spomin-baza.server.ts"), import("./spomin-pogovor.server.ts")]);
+        const [{ isciZnanje }, { isci }, { SEJA_ASISTENTA }, { virZnanja }] = await Promise.all([import("./samoucenje-baza.server.ts"), import("./spomin-baza.server.ts"), import("./spomin-pogovor.server.ts"), import("./samoucenje-pogovor.server.ts")]);
         const [znanje, spomin] = await Promise.all([
           isciZnanje(q, { dir: root, najvec: 5 }).catch(() => []),
           // naloga 19b N12: samo pogovori asistentke (ne klicateljev, ko se bodo zapisovali)
           isci(q, 5, { dir: root, seja: SEJA_ASISTENTA, katerakoli: true }).catch(() => []),
         ]);
         const vrstice = [
-          ...znanje.map((z) => `[znanje ${z.tema}] ${z.naslov}: ${z.besedilo.slice(0, 800)}`),
+          ...znanje.map((z) => `[znanje ${z.tema}] ${z.naslov}: ${z.besedilo.slice(0, 800)}${virZnanja(z.url)}`), // NALOGA-48: vir
           ...spomin.map((o) => `[pogovor ${new Date(o.cas).toISOString().slice(0, 10)} ${o.vloga}] ${o.besedilo.slice(0, 800)}`),
         ];
         return { ok: true, rezultat: vrstice.length ? vrstice.join("\n") : "Ni zadetkov." };

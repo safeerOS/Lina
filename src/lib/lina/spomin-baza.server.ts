@@ -17,6 +17,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { predponaIskanja } from "./iskanje-predpona.ts";
 import { jeSkrivnost } from "./spomin.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
 
@@ -209,7 +210,8 @@ export function ubeziPoizvedboFts(poizvedba: string, katerakoli = false): string
   }
   if (katerakoli) {
     const dolge = edinstveni.filter((e) => e.length - 3 >= 3);
-    return (dolge.length ? dolge : edinstveni).join(" OR ");
+    // NALOGA-48: predpona ujame druge oblike besede (iskanje-predpona.ts); enaki predponi = en izraz
+    return [...new Set((dolge.length ? dolge : edinstveni).map((e) => `"${predponaIskanja(e.slice(1, -2))}"*`))].join(" OR ");
   }
   return edinstveni.join(" ");
 }
