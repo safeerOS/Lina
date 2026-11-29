@@ -252,6 +252,26 @@ class KernelStreznik(unittest.TestCase):
         self.assertFalse(Path(f"/proc/{pid2}").exists() and "sleep" in Path(f"/proc/{pid2}/cmdline").read_bytes().decode(errors="replace"),
                          "ukaz je prezivel ustavitev Kernela")
 
+    def test_n1_branje_v_delu_pod_skrito_mapo_podatkov(self) -> None:
+        # podatki so pod ~/.config (privzeto ~/.local/share/lina): delovna mapa naloge ostane bralna brez vprasanja
+        (self.delo / "projekt").mkdir()
+        (self.delo / "projekt" / "README.md").write_text("projekt")
+        s1, o1 = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(self.delo / "projekt" / "README.md")})
+        s2, o2 = self._zahteva("POST", "/api/terminal", {"ukaz": ["ls"], "mapa": str(self.delo / "projekt")})
+        s3, _ = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(self.delo / "projekt" / ".git" / "config")})
+        self.assertEqual((s1, s2), (200, 200), (o1, o2))
+        self.assertIn("README.md", o2["stdout"])
+        self.assertIn(s3, (403, 404))
+
+    def test_f2_potomec_v_ozadju_ne_prezivi_ukaza(self) -> None:
+        pid_dat = self.baza / "pid3"
+        status, o = self.ukaz(["sh", "-c", f"sleep 30 > /dev/null 2>&1 & echo $! > {pid_dat}"], potrjeno=True, rok_s=10)
+        self.assertEqual(status, 200, o)
+        pid = int(pid_dat.read_text())
+        time.sleep(0.3)
+        self.assertFalse(Path(f"/proc/{pid}").exists() and "sleep" in Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace"),
+                         "proces v ozadju je prezivel ukaz")
+
     def test_f13_ne_ascii_zeton(self) -> None:
         z = urllib.request.Request(f"http://127.0.0.1:{self.vrata}/api/stanje", method="GET", headers={"Authorization": "Bearer čšž".encode().decode("latin-1")})
         try:

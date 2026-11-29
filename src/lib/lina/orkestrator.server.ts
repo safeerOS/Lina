@@ -744,9 +744,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     if (s.faza !== "tece" || s.nepreverjeno) return s;
     const ac = new AbortController();
     prekinitve.set(id, ac);
-    zankeVTeku.add(id);
-    odpriTekVLini(root, s.id, "", s.gesloObZacetku);
     try {
+      // drugi krog F3: znotraj try (izjema v odpriTekVLini ne pusti id v mnozici za vedno)
+      zankeVTeku.add(id);
+      odpriTekVLini(root, s.id, "", s.gesloObZacetku);
       for (;;) {
         // drug klic (ustavi, odgovor) je lahko stanje spremenil na disku
         const sveze = await preberi(id);

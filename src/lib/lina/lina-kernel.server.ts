@@ -134,12 +134,17 @@ export function razvrstiZaKernel(
 const zetoniZagona = new Map<number, string>();
 /** Zeton Kernela, ki ga je Lina zagnala na teh vratih (preizkus: preverba, da ga ni v argv). */
 export const zetonZagona = (vrata: number): string | undefined => zetoniZagona.get(vrata);
-const zetonZa = (vrata: number, dir?: string) => zetoniZagona.get(vrata) ?? dobiKernelZeton(dir);
+// drugi krog: brez zetona zagona (Kernel je medtem ugasnil) se ne poslje nic - trajni zeton iz datoteke bi dobil, kdor je vrata zasedel
+const zetonZa = (vrata: number, _dir?: string): string => {
+  const z = zetoniZagona.get(vrata);
+  if (!z) throw new Error("Lina-Kernel ne tece (ni ga zagnala Lina).");
+  return z;
+};
 
 /** Preveri dosegljivost in stanje Lina-Kernel strežnika (brez klica adb; seznam naprav samo z zAdb). */
 export async function preveriKernelStanje(vrata = PRIVZETA_VRATA, dir?: string, zAdb = false): Promise<KernelStanje | null> {
-  const zeton = zetonZa(vrata, dir);
   try {
+    const zeton = zetonZa(vrata, dir);
     const odziv = await fetch(`http://${PRIVZETI_HOST}:${vrata}/api/stanje${zAdb ? "?adb=1" : ""}`, {
       method: "GET",
       headers: {
@@ -189,9 +194,11 @@ export async function izvediKernelUkaz(
   vrata = PRIVZETA_VRATA,
   dir?: string,
   potrjeno = false,
+  dovoljeneMape?: string[],
 ): Promise<KernelUkazIzid> {
   try {
-    const r = await poslji<KernelUkazIzid & { napaka?: string }>(vrata, dir, "/api/terminal", { ukaz, mapa, rok_s, okolje, ...(potrjeno ? { potrjeno: true } : {}) }, (rok_s + 5) * 1000);
+    const telo = { ukaz, mapa, rok_s, okolje, ...(potrjeno ? { potrjeno: true } : {}), ...(dovoljeneMape?.length ? { dovoljene_mape: dovoljeneMape } : {}) };
+    const r = await poslji<KernelUkazIzid & { napaka?: string }>(vrata, dir, "/api/terminal", telo, (rok_s + 5) * 1000);
     if (r.status !== 200 || !r.telo) {
       return { uspeh: false, koda: r.status, stdout: "", stderr: `Napaka strežnika (${r.status}): ${r.telo?.napaka ?? r.besedilo.slice(0, 500)}`, trajanje_ms: 0 };
     }
@@ -208,9 +215,11 @@ export async function kernelPreberiDatoteko(
   vrata = PRIVZETA_VRATA,
   dir?: string,
   potrjeno = false,
+  dovoljeneMape?: string[],
 ): Promise<KernelDatotekaIzid> {
   try {
-    const r = await poslji<KernelDatotekaIzid>(vrata, dir, "/api/datoteke/preberi", { pot, najvec_bajtov: najvecBajtov, ...(potrjeno ? { potrjeno: true } : {}) }, 5000);
+    const telo = { pot, najvec_bajtov: najvecBajtov, ...(potrjeno ? { potrjeno: true } : {}), ...(dovoljeneMape?.length ? { dovoljene_mape: dovoljeneMape } : {}) };
+    const r = await poslji<KernelDatotekaIzid>(vrata, dir, "/api/datoteke/preberi", telo, 5000);
     return r.telo ?? { uspeh: false, napaka: `Napaka strežnika (${r.status})` };
   } catch (napaka) {
     return { uspeh: false, napaka: napaka instanceof Error ? napaka.message : String(napaka) };
@@ -348,7 +357,7 @@ export class UpraviteljKernela {
     const poslusa = new Promise<boolean>((r) => {
       p.stdout!.on("data", (d: Buffer) => {
         if (izpis.length < 4096) izpis += String(d);
-        if (izpis.includes(`posluša na http://${PRIVZETI_HOST}:${this.vrata}`)) r(true);
+        if (izpis.includes(`LINA-KERNEL-PRIPRAVLJEN ${this.vrata}\n`)) r(true);
       });
       p.once("exit", () => r(false));
       setTimeout(() => r(false), 5000).unref?.();
@@ -524,7 +533,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
   const u = () => odv.upravitelj ?? upraviteljKernela(dir);
   const jeLastnikova = (id: string) => (odv.jeNalogaLastnika ?? privzetoJeNalogaLastnika)(id);
   const dovoljene = () => (odv.dovoljeneMape ?? (() => privzeteDovoljeneMape(dir, odv.dom ?? u().dom)))();
-  const razvrsti = async (v: VhodRazvrstitve) => razvrstiZaKernel(v, { dir, dom: odv.dom ?? u().dom, dovoljene: v.vrsta === "zapis" ? await dovoljene() : [] });
+  const razvrsti = async (v: VhodRazvrstitve) => razvrstiZaKernel(v, { dir, dom: odv.dom ?? u().dom, dovoljene: v.vrsta === "adb" ? [] : await dovoljene() });
   /** Skupna pot vsakega klica: stikalo, lastnikova naloga, pravilo, zagon po potrebi, sporocilo o zagonu. */
   const klic = async (k: KontekstOrodja, v: VhodRazvrstitve, delo: (potrjeno: boolean) => Promise<{ ok: boolean; besedilo: string }>): Promise<IzidOrodja> => {
     if (!(await jeKernelVklopljen(dir).catch(() => false))) return napaka("Lina-Kernel je v nastavitvah izklopljen (Nastavitve > Agenti).");
@@ -572,7 +581,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
         const v = vhodUkaza(a);
         if (!argv(a).length) return Promise.resolve(napaka("Ukaz mora biti neprazen seznam argumentov."));
         return klic(k, v, async (potrjeno) => {
-          const i = await izvediKernelUkaz(argv(a), typeof a.mapa === "string" ? a.mapa : undefined, typeof a.rok_s === "number" ? a.rok_s : 60, undefined, u().vrata, dir, potrjeno);
+          const i = await izvediKernelUkaz(argv(a), typeof a.mapa === "string" ? a.mapa : undefined, typeof a.rok_s === "number" ? a.rok_s : 60, undefined, u().vrata, dir, potrjeno, await dovoljene());
           return { ok: i.uspeh, besedilo: izpisUkaza(i) };
         });
       },
@@ -589,7 +598,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
       },
       izvedi: (a, k) =>
         klic(k, { vrsta: "preberi", pot: String(a.pot) }, async (potrjeno) => {
-          const i = await kernelPreberiDatoteko(String(a.pot), 200_000, u().vrata, dir, potrjeno);
+          const i = await kernelPreberiDatoteko(String(a.pot), 200_000, u().vrata, dir, potrjeno, await dovoljene());
           return { ok: i.uspeh, besedilo: i.uspeh ? (i.vsebina ?? "").slice(0, 6000) : `Branje ni uspelo: ${i.napaka ?? "napaka"}` };
         }),
     },
