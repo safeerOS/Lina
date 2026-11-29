@@ -201,6 +201,26 @@ function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUk
           <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">{n.potrditev.predogled}</pre>
         </div>
       ) : null}
+      {n.odlozene.map((d) => (
+        <div key={d.vprasanjeId} className="mt-2 rounded-lg border border-[var(--color-rule)] p-2">
+          <p className="text-sm">{t("orkOdlozeno")}: {d.orodje}</p>
+          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">{d.predogled}</pre>
+          {ukazi ? (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {d.odrezano ? null : (
+                <button type="button" disabled={zaposlen} className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50"
+                  onClick={() => void onUkaz({ vrsta: "potrdi", id: n.id, vprasanjeId: d.vprasanjeId, zgostitev: d.zgostitev })}>
+                  {t("orkPotrdi")}
+                </button>
+              )}
+              <button type="button" disabled={zaposlen} className="lina-gumb-majhen"
+                onClick={() => void onUkaz({ vrsta: "zavrni", id: n.id, vprasanjeId: d.vprasanjeId, zgostitev: d.zgostitev })}>
+                {t("orkZavrni")}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ))}
       {ukazi && n.faza === "caka-pomocnika" ? <p className="mt-2 text-sm">{t("orkCakaPomocnika")}</p> : null}
       {n.odgovor ? (
         <div className="mt-2">

@@ -369,7 +369,8 @@ describe("naloga 20: ustvari_sliko v orkestratorju", () => {
     const s = await o.teci((await o.nova({ cilj: "Preberi stran." })).id);
     assert.equal(s.okuzeno, true);
     assert.equal(s.faza, "caka-potrditev");
-    assert.equal(s.odprti[0]!.ime, "ustvari_sliko");
+    // naloga 49: odlozen ali blokiran klic - v obeh primerih brez potrditve ni zahteve generatorju
+    assert.equal((s.odlozeni?.[0]?.klic ?? s.odprti[0])!.ime, "ustvari_sliko");
     assert.equal(klici.length, 0);
   });
 });

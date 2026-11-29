@@ -390,7 +390,8 @@ describe("naloga 45: sifriranje in odsifriranje", { concurrency: 1 }, () => {
     await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano");
     const konec = (await o.preberi(n.id))!;
     assert.equal(konec.faza, "koncano");
-    const izid = konec.sporocila.filter((x) => x.vloga === "orodje").map((x) => (x.vloga === "orodje" ? String(x.rezultat) : "")).join("\n");
+    // naloga 49: izid odlozenega (potrjenega) klica je sporocilo z oznako izida
+    const izid = konec.sporocila.map((x) => (x.vloga === "orodje" ? String(x.rezultat) : x.vloga === "uporabnik" && x.izid ? x.besedilo : "")).join("\n");
     assert.ok(izid.includes(path.join(e.mapaKljucev, IME_ZASEBNEGA_B)) && izid.includes(path.join(e.mapaKljucev, IME_ZASEBNEGA_A)), izid);
     assert.match(izid, /odtis [0-9A-F]{40}[\s\S]*odtis [0-9A-F]{40}/);
     assert.equal(existsSync(path.join(e.dom, "Javno")), false, "model ni preusmeril kljucev");

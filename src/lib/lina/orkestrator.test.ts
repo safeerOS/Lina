@@ -199,8 +199,9 @@ describe("orkestrator: tvegano orodje caka potrditev", () => {
     await potrdiVprasanje(root, n.id, "zavrni");
     await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano");
     assert.deepEqual(poslano, [{ komu: "A" }]);
-    const izid = m.vhodi[2]!.filter((x) => x.vloga === "orodje").at(-1) as Extract<SporociloOrodja, { vloga: "orodje" }>;
-    assert.match(String(izid.rezultat), /ni dovolil/);
+    // naloga 49: koraka sta odlozena; izid zavrnjenega B je sporocilo z oznako izida (klic NI izveden)
+    const izid = m.vhodi.at(-1)!.filter((x) => x.vloga === "uporabnik" && x.izid?.ime === "poslji").at(-1) as Extract<SporociloOrodja, { vloga: "uporabnik" }>;
+    assert.match(izid.besedilo, /ni dovolil/);
   });
 });
 
