@@ -53,6 +53,16 @@ const GLAVA_LUPINE = "x-lina-lupina";
  * izvoru se glava odstrani, tudi ce bi jo nastavila stran. Brez gesla streznik po tem zetonu loci okno Line od drugih lokalnih procesov
  * (ne od zlonamernega procesa istega uporabnika: meja je geslo lastnika, naloga 11 N2).
  */
+/** Naloga 82: isti izvor kot streznik Line (predpona niza ni dovolj: http://127.0.0.1:<vrata>@tuj.example/ je drug gostitelj). */
+function istiIzvor(url, naslov) {
+  if (typeof url !== "string" || !naslov) return false;
+  try {
+    return new URL(url).origin === naslov;
+  } catch {
+    return false;
+  }
+}
+
 function glaveZaStreznik(url, naslov, zeton, glave) {
   const izid = {};
   for (const [k, v] of Object.entries(glave || {})) if (k.toLowerCase() !== GLAVA_LUPINE) izid[k] = v;
@@ -175,4 +185,4 @@ function zapisOkna(meje, povecano) {
   return JSON.stringify({ v: ZAPIS_OKNA, x: meje.x, y: meje.y, width: meje.width, height: meje.height, povecano: povecano === true });
 }
 
-module.exports = { APP_ID, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
+module.exports = { APP_ID, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };

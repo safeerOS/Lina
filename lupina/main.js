@@ -7,7 +7,7 @@ const http = require("http");
 const net = require("net");
 const path = require("path");
 const fs = require("fs");
-const { APP_ID, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
+const { APP_ID, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
 
 const NAMESTITEV = app.isPackaged ? path.join(process.resourcesPath, "lina") : path.join(__dirname, "..");
 const IKONA = path.join(__dirname, "ikona.png");
@@ -114,7 +114,7 @@ function pokazi() {
 
 // Mikrofon (samo zvok) in obvestila dovoli samo strani lokalnega streznika Line; vse drugo je zavrnjeno.
 function dovoliDovoljenja() {
-  const lokalno = (url) => typeof url === "string" && naslov !== "" && url.startsWith(naslov);
+  const lokalno = (url) => istiIzvor(url, naslov);
   session.defaultSession.setPermissionRequestHandler((wc, dovoljenje, odgovori, podrobnosti) => {
     const zvok = dovoljenje === "media" && Array.isArray(podrobnosti.mediaTypes) && podrobnosti.mediaTypes.every((m) => m === "audio");
     odgovori(lokalno(podrobnosti.requestingUrl) && (zvok || dovoljenje === "notifications"));
@@ -183,7 +183,7 @@ function ustvariOkno() {
   const zavihek = najdiZavihek(process.argv);
   okno.loadURL(zavihek ? `${naslov}#${zavihek}` : naslov);
   okno.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: "deny" }; });
-  okno.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(naslov)) e.preventDefault(); });
+  okno.webContents.on("will-navigate", (e, url) => { if (!istiIzvor(url, naslov)) e.preventDefault(); });
   okno.on("close", (e) => { clearTimeout(zamik); shraniOkno(); if (!koncujem) { e.preventDefault(); okno.hide(); } }); // Lina ostane v ozadju
   okno.on("closed", () => { okno = null; });
 }
