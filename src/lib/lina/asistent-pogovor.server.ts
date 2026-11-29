@@ -361,6 +361,60 @@ export function potrditevVPogovoru(besedilo: string): "da" | "ne" | null {
   return null;
 }
 
+export type NapovedVprasanja = { id: string; zgostitev: string; cas?: number };
+/** Ponovni slepi pregled 44 #10: napoved velja najvec 5 minut. */
+const ROK_NAPOVEDI_MS = 5 * 60_000;
+/** Ponovni slepi pregled 44 #1: v pogovoru se potrdi samo vnos, ki je v celoti v prikazanem predogledu. */
+const NAJVEC_PREDOGLEDA = 800;
+/** Zadnja napoved vprasanja v pogovoru na racunalnik (podatki); vsako naslednje sporocilo lastnika jo porabi ali izbrise. */
+const napovediVprasanj = new Map<string, NapovedVprasanja>();
+
+/**
+ * Naloga 44 (tocka 8): vprasanje orkestratorja (»Ga izvedem?«, tudi kernel_*) lastnik potrdi ali zavrne z »da«/»ne« v namiznem
+ * pogovoru. Slepi pregled 44 #3: »da« velja samo, ce je Lina TIK PRED tem v pogovoru pokazala predogled natanko tega vprasanja
+ * (napoved: id in zgostitev); prvi »da« zato samo pokaze predogled. Velja samo lastnikovo sporocilo v seji lastnika (requireOwner);
+ * en »da« = en klic (odgovorVprasanja z zgostitvijo napovedi, »dovoli« z geslom kot v zavihku Racunalnik). Ob vec cakajocih
+ * vprasanjih ali hkratnem predlogu naloge »da« ni enoznacen: Lina nasteje, kaj caka, in ne potrdi nicesar.
+ */
+export async function obdelajPotrditevOrkestratorja(
+  root: string,
+  token: string | null,
+  novo: string,
+  napovedano: NapovedVprasanja | null,
+  zdaj = new Date(),
+): Promise<{ besedilo: string; napoved: NapovedVprasanja | null } | null> {
+  const odlocitev = potrditevVPogovoru(novo);
+  if (!odlocitev) return null;
+  const { stanjeVprasanj, odgovorVprasanja } = await import("./vprasanja-agentov.server.ts");
+  const cakajo = (await stanjeVprasanj(token, root)).vprasanja.filter((v) => v.stanje === "caka" && Date.parse(v.cas) <= zdaj.getTime());
+  if (!cakajo.length) return null;
+  const predlogi = (await stanjeClaudeNalog(token, root, {}, zdaj).catch(() => ({ naloge: [] as Array<{ stanje: string }> }))).naloge.filter((n) => n.stanje === "caka").length;
+  if (cakajo.length > 1 || predlogi > 0) {
+    const kaj = cakajo.map((v) => `»${v.orodje}«`).join(", ");
+    return { besedilo: `Čaka ${cakajo.length + predlogi} potrditev (${kaj}${predlogi ? `, predlogi nalog: ${predlogi}` : ""}), zato »${novo.trim()}« ni enoznačen. Potrdite jih posamično v zavihku Računalnik ali na telefonu.`, napoved: null };
+  }
+  const v = cakajo[0]!;
+  const predolg = v.odrezano || v.predogled.length > NAJVEC_PREDOGLEDA;
+  // »ne« zavrne takoj (varna smer); »da« sele po napovedi istega vprasanja v zadnjih 5 minutah
+  // krog 3 #9: ura nazaj (negativna razlika) napovedi ne podaljsa
+  const starost = zdaj.getTime() - (napovedano?.cas ?? 0);
+  const veljavna = !!napovedano && napovedano.id === v.id && napovedano.zgostitev === v.zgostitev && starost >= 0 && starost <= ROK_NAPOVEDI_MS;
+  if (odlocitev === "da" && !veljavna) {
+    return {
+      besedilo: `Čaka potrditev dejanja »${v.orodje}«${v.nevarno ? ` (${v.razlogi.join(", ")})` : ""}:\n${v.predogled.slice(0, NAJVEC_PREDOGLEDA)}${predolg ? "\n[predogled ni cel - potrdite v zavihku Računalnik]" : "\nČe ga želite izvesti, odgovorite »da« (velja samo za to dejanje), sicer »ne«."}`,
+      napoved: { id: v.id, zgostitev: v.zgostitev, cas: zdaj.getTime() },
+    };
+  }
+  if (odlocitev === "da" && predolg) return { besedilo: `Dejanja »${v.orodje}« ne morem potrditi v pogovoru, ker predogled ni cel. Preglejte ga v zavihku Računalnik.`, napoved: null };
+  try {
+    await odgovorVprasanja(token, { id: v.id, odlocitev: odlocitev === "da" ? "dovoli" : "zavrni", zgostitev: odlocitev === "da" ? napovedano!.zgostitev : v.zgostitev }, root);
+  } catch (e) {
+    if (e instanceof Error && /geslo/.test(e.message)) return { besedilo: "Za potrditev dejanja je potrebno geslo lastnika (Nastavitve > Geslo) in naloga, začeta z geslom.", napoved: null };
+    return { besedilo: `Odgovora na »${v.orodje}« nisem mogla zapisati (vprašanje je morda že zaprto). Preverite zavihek Računalnik.`, napoved: null };
+  }
+  return { besedilo: odlocitev === "da" ? `Potrdila sem »${v.orodje}« (en klic). Naloga nadaljuje.` : `Dejanja »${v.orodje}« ne izvedem.`, napoved: null };
+}
+
 /**
  * Neposredna potrditev ali preklic cakajoce naloge lastnika z »da« ali »ne« v pogovoru
  * (lastnik 28. 11. 2026: »da lahko potrditev vsega izvedem kar direktno v pogovoru kot s tabo«).
@@ -609,6 +663,21 @@ export async function asistentPogovor(
   // Navodilo za dostavo (paket-klepet.server.ts): samo iz lastnikovega besedila, pred koledarjem in modelom; shrani sele po »da«.
   const paket = await paketKlepet(root, token, novo, zdaj);
   if (paket !== null) return zakljuci(paket);
+  // Naloga 44 (tocka 8): »da«/»ne« na vprasanje orkestratorja; napoved velja samo za sporocilo takoj za njo (vsako drugo jo izbrise)
+  const napovedano = napovediVprasanj.get(root) ?? null;
+  napovediVprasanj.delete(root);
+  const potrditevOrkestratorja = await obdelajPotrditevOrkestratorja(root, token, novo, napovedano, zdaj);
+  if (potrditevOrkestratorja !== null) {
+    if (!potrditevOrkestratorja.napoved) return zakljuci(potrditevOrkestratorja.besedilo);
+    napovediVprasanj.set(root, potrditevOrkestratorja.napoved);
+    // predogled je vnos modela (podatek): v pogovor z oznako izVirov, v spomin samo kratek zapis brez predogleda
+    const nova = await dodajVPogovor(root, [
+      { vloga: "lastnik" as const, besedilo: novo, cas: new Date().toISOString() },
+      { vloga: "lina" as const, besedilo: potrditevOrkestratorja.besedilo, cas: new Date().toISOString(), izVirov: true as const },
+    ]);
+    await zapisiIzmenjavo(root, novo, "Pokazala sem dejanje, ki čaka potrditev.");
+    return { ok: true, sporocilo: "", zgodovina: nova };
+  }
   // Neposredna potrditev ali preklic cakajoce naloge lastnika z »da« ali »ne«
   const potrditevNaloge = await obdelajPotrditevNaloge(root, token, novo, zdaj);
   if (potrditevNaloge !== null) return zakljuci(potrditevNaloge);

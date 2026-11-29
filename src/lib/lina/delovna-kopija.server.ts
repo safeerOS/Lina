@@ -83,6 +83,8 @@ export type IzidDelovneKopije =
       delovnaPot: string;
       nacin: "git-worktree" | "kopija";
       veja?: string;
+      /** Naloga 44: commit izvora, iz katerega je kopija nastala (osnova za pregled kode); null pri navadni kopiji ali neveljavnem izpisu. */
+      osnova?: string | null;
       cas: string;
       sporocilo: string;
     }
@@ -195,12 +197,13 @@ export async function ustvariDelovnoKopijo(moznosti: MoznostiDelovneKopije): Pro
   if (moznosti.ciljnaMapa && path.isAbsolute(moznosti.ciljnaMapa)) {
     cilj = path.resolve(moznosti.ciljnaMapa);
   } else {
+    // naloga 44: kopija mora biti v dovoljeni mapi lastnika, sicer je orodja (uredi_kodo, zapisi_datoteko) ne morejo urejati
     const scratchBaza = path.join(home, ".gemini/antigravity/scratch");
-    if (existsSync(scratchBaza)) {
-      cilj = path.join(scratchBaza, varnoIme);
-    } else {
-      cilj = path.join(path.dirname(izvor), varnoIme);
-    }
+    const kandidati = [...(existsSync(scratchBaza) ? [path.join(scratchBaza, varnoIme)] : []), path.join(path.dirname(izvor), varnoIme)];
+    const meje = moznosti.meje;
+    const dovoljen = kandidati.find((c) => meje.dovoljene.some((d) => znotraj(d, c)) && !meje.prepovedane.some((x) => znotraj(x, c)));
+    if (!dovoljen) return { ok: false, napaka: `Delovne kopije nimam kam ustvariti v dovoljeni mapi lastnika (nadmapa izvora ${path.dirname(izvor)} ni dovoljena).` };
+    cilj = dovoljen;
   }
 
   if (existsSync(cilj)) {
@@ -216,7 +219,10 @@ export async function ustvariDelovnoKopijo(moznosti: MoznostiDelovneKopije): Pro
   if (jeGit) {
     const veja = moznosti.veja?.trim() || `lina-delo-${zig}`;
     try {
-      await izvedi("git", ["worktree", "add", "-b", veja, cilj, "HEAD"], { cwd: izvor });
+      // naloga 44: osnova = trenutni vrh izvora (pregled kode primerja osnova..vrh kopije)
+      const vrh = (await izvedi("git", ["rev-parse", "HEAD"], { cwd: izvor }).catch(() => ({ stdout: "" }))).stdout.trim();
+      const osnova = /^[0-9a-f]{40}$/.test(vrh) ? vrh : null;
+      await izvedi("git", ["worktree", "add", "-b", veja, cilj, osnova ?? "HEAD"], { cwd: izvor });
 
       // Ce ima izvor node_modules, ga povezi s symlinkom, da je koda takoj pripravljena
       if (moznosti.poveziNodeModules !== false) {
@@ -247,6 +253,7 @@ export async function ustvariDelovnoKopijo(moznosti: MoznostiDelovneKopije): Pro
         delovnaPot: cilj,
         nacin: "git-worktree",
         veja,
+        osnova,
         cas: new Date().toISOString(),
         sporocilo:
           `Ustvarila sem samostojno delovno kopijo prek Git Worktree:\n` +
@@ -311,7 +318,7 @@ export async function ustvariDelovnoKopijo(moznosti: MoznostiDelovneKopije): Pro
  */
 export async function odstraniDelovnoKopijo(
   delovnaPot: string,
-  options: { izvornaPot?: string; force?: boolean; izvedi?: IzvajalecUkazov; dom?: string } = {},
+  options: { izvornaPot?: string; force?: boolean; izvedi?: IzvajalecUkazov; dom?: string; kopije?: readonly string[] } = {},
 ): Promise<{ ok: boolean; sporocilo: string }> {
   const izvedi = options.izvedi ?? privzetiIzvajalec;
   // naloga 38: brise se SAMO kopija, ki jo je ustvarila Lina: neposredna podmapa scratch z »-delo-« v imenu, ne povezava (prej katera koli pot, prazna = cwd)
@@ -324,7 +331,10 @@ export async function odstraniDelovnoKopijo(
   const baza = path.join(options.dom ?? os.homedir(), ".gemini/antigravity/scratch");
   const bazaK = (await realpath(baza).catch(() => null)) ?? baza;
   const nadK = (await realpath(path.dirname(cilj)).catch(() => null)) ?? path.dirname(cilj);
-  if (st.isSymbolicLink() || !st.isDirectory() || nadK !== bazaK || !path.basename(cilj).includes("-delo-")) {
+  // naloga 44: tudi kopija, ki jo je Lina zapisala v stanje razvoja (kopije; ustvarjena v dovoljeni mapi lastnika)
+  const ciljK = (await realpath(cilj).catch(() => null)) ?? cilj;
+  const zapisana = (options.kopije ?? []).includes(ciljK);
+  if (st.isSymbolicLink() || !st.isDirectory() || (!zapisana && (nadK !== bazaK || !path.basename(cilj).includes("-delo-")))) {
     return { ok: false, sporocilo: "Odstranim lahko samo delovno kopijo, ki jo je ustvarila Lina (mapa *-delo-* neposredno v scratch)." };
   }
 
@@ -336,7 +346,9 @@ export async function odstraniDelovnoKopijo(
       // naloga 38: neshranjene spremembe v kopiji se ne izgubijo brez izrecnega force
       const stanje = await izvedi("git", ["status", "--porcelain"], { cwd: cilj }).catch(() => null);
       if (!stanje) return { ok: false, sporocilo: `Stanja kopije ${cilj} ni bilo mogoce prebrati (git status): ne brisem.` };
-      if (stanje.stdout.trim() && !options.force) return { ok: false, sporocilo: `Kopija ${cilj} ima neshranjene spremembe: ne brisem.` };
+      // node_modules je povezava, ki jo je ustvarila Lina (ni neshranjeno delo)
+      const neshranjeno = stanje.stdout.split("\n").filter((v) => v.trim() && !/^\?\? node_modules\/?$/.test(v.trim()));
+      if (neshranjeno.length && !options.force) return { ok: false, sporocilo: `Kopija ${cilj} ima neshranjene spremembe: ne brisem.` };
       await izvedi("git", ["worktree", "remove", "--force", cilj], { cwd: cilj });
       return { ok: true, sporocilo: `Git delovno drevo ${cilj} je bilo uspesno odstranjeno.` };
     } catch {

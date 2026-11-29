@@ -843,7 +843,8 @@ const nadomestniId = (pred: string, n: number) => `${pred}-${randomUUID().slice(
 export type SporociloOrodja =
   | { vloga: "uporabnik"; besedilo: string }
   | { vloga: "asistent"; besedilo?: string; klici?: ReadonlyArray<KlicOrodja> }
-  | { vloga: "orodje"; id: string; ime: string; rezultat: string | Record<string, unknown>; napaka?: boolean };
+  /** zaupno (naloga 44): izid je iz Lininega bralnega orodja nad delovno kopijo naloge - ne sprozi varovala po nezaupanem besedilu. */
+  | { vloga: "orodje"; id: string; ime: string; rezultat: string | Record<string, unknown>; napaka?: boolean; zaupno?: boolean };
 
 export type MoznostiOrodij = {
   system?: string;

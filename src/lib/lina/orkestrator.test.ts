@@ -132,7 +132,8 @@ describe("orkestrator: meje", () => {
     const sa = await a.teci((await a.nova({ cilj: "a", proracun: { najvecKorakov: 3 } })).id);
     assert.equal(sa.faza, "ustavljeno");
     assert.equal(sa.razlog, "koraki");
-    assert.equal(sa.koraki, 3);
+    // naloga 44 (tocka 14): po izteku kroga Lina nadaljuje sama; ustavi se po zadnjem krogu (NAJVEC_KROGOV + 1 krogov po 3 korake)
+    assert.equal(sa.koraki, 3 * 3);
 
     const b = ustvariOrkestrator(root, { ...brez, klicModela: vedno({ vhod: 600, izhod: 100, predpomnjeni: 0 }).f, orodja: [beri] });
     const sb = await b.teci((await b.nova({ cilj: "b", proracun: { najvecZetonov: 1000 } })).id);

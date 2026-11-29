@@ -55,6 +55,12 @@ export type OrodjeOrkestratorja = {
    * kernel_preberi, preberi_stran). Varovalo po nezaupanem besedilu (nezaupanoPoLastniku) ga ne ustavi; potrditevPoZasebnih in okuzba ga.
    */
   samoBere?: boolean;
+  /**
+   * Naloga 44 (tocka 11): izid TEGA klica ni nezaupano besedilo (bralno orodje Line ali Kernela nad delovno kopijo, ki jo je ustvarila
+   * ta naloga). Brez polja ali ob napaki je izid nezaupan (splet, e-posta, klicatelj, druga naprava, pomocnik, zunanja koda, datoteke
+   * zunaj kopije naloge).
+   */
+  zaupenIzid?: (argumenti: Record<string, unknown>, k: { nalogaId: string }) => Promise<boolean>;
   /** Rok izvedbe orodja (privzeto ROK_ORODJA_MS); po roku se signal prekine in izid je napaka. */
   rokMs?: number;
   izvedi: (argumenti: Record<string, unknown>, k: KontekstOrodja) => Promise<IzidOrodja>;
@@ -200,6 +206,16 @@ export function ocenaZetonov(znakov: number): number {
 
 export type RazlogUstavitve = "koraki" | "zetoni" | "cas" | "ponovitev" | "preklic" | "napaka" | "varnost" | "izklopljeno" | "rok-pomocnika" | "nadgradnja";
 
+/**
+ * Naloga 44 (tocka 14, lastnik: »Kadar dam Lini nalogo ne sme cakati dokler naloga ni koncana«): ob izteku meje kroga Lina naredi
+ * vmesno porocilo in nadaljuje sama v naslednjem krogu z enako mejo; skupaj najvec NAJVEC_KROGOV + 1 krogov (meja porabe ostane).
+ */
+export const NAJVEC_KROGOV = 2;
+export function proracunKroga(p: Proracun, krog: number): Proracun {
+  const k = Math.min(Math.max(0, Math.floor(krog)), NAJVEC_KROGOV) + 1;
+  return { ...p, najvecKorakov: p.najvecKorakov * k, najvecZetonov: p.najvecZetonov * k, rokMs: p.rokMs * k };
+}
+
 export function presezenaMeja(p: Proracun, poraba: Poraba, casMs: number, koraki: number): RazlogUstavitve | null {
   if (koraki >= p.najvecKorakov) return "koraki";
   if (poraba.vhod + poraba.izhod >= p.najvecZetonov) return "zetoni";
@@ -287,6 +303,9 @@ export const NAVODILO_ORKESTRATORJA =
   "Cikel ponavljaj samostojno, dokler gradnja ali preizkusi niso uspesni; vsako dejanje s potrditvijo lastnik potrdi sproti (potrditve ne obidi in je ne zdruzuj). Najvec 5 poskusov popravka iste napake, nato porocaj lastniku. " +
   "5. Ciscenje (De-Sloppify): odstrani morebitne zacasne debug izpise in preveri cistost kode. " +
   "6. Pomoc drugega agenta: ce je naloga preobsezna ali zahteva drugega agenta (npr. Claude Code ali zunanjega agenta), uporabi dodeli_pomocniku (mapa, naloga, agent). Lastnik bo predlog potrdil na telefonu ali racunalniku. " +
+  "Razvojni tok (naloga 44; koda zavrne preskok koraka): kodo urejaj samo v delovni kopiji (ustvari_delovno_kopijo, nikoli glavno drevo), " +
+  "po spremembi zazeni_preizkuse (narejeno sele s kodo 0), shrani_commit, preglej_kodo (vsako najdbo popravi s preizkusom ali zavrni z razlogom: oznaci_najdbo), " +
+  "poln_preizkus na testnem PC, potisni_vejo (lastnik potrdi), nato zgradi_apk ali zgradi_deb_paket na GitHubu (nikoli lokalni Gradle); stanje_razvoja pove naslednji korak. " +
   "Lina-Kernel (kernel_ukaz, kernel_preberi, kernel_zapisi, kernel_adb) uporabi samo, ko druga orodja naloge ne zmorejo; ukaz je seznam argumentov, Kernel se zazene in ugasne sam. " +
   "7. Namestitev APK (namesti_apk_na_telefon) samo na napravo, ki jo izrecno imenuje lastnik (serijska stevilka); najprej testna naprava ali emulator, nikoli lastnikov vsakodnevni telefon brez njegovega izrecnega da. " +
   "8. Sifriranje: ko koda vsebuje neobjavljeno ranljivost, kljuce ali kodo, ki je lastnik ne zeli javno (npr. Scit), predlagaj pripravi_zaupno_gradnjo ali sifriraj_mapo; sicer navadna javna koda. Zasebnih kljucev nikoli ne izpisi, ne posiljaj in ne prosi zanje v pogovoru (preberi_zaupni_izid dobi samo pot do kljuca). " +
