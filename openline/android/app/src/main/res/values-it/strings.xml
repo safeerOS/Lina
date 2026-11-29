@@ -865,8 +865,8 @@
     <string name="keys_sync_row_used_fmt">%1$s · %2$s · %3$s (in uso su questo telefono)</string>
     <string name="keys_sync_use">Usa su questo telefono</string>
     <string name="keys_sync_allow_auto">Consenti per la scelta automatica del cervello</string>
-    <string name="keys_sync_allow_confirm_fmt">Lina potrà usare la chiave «%1$s» (%2$s, …%3$s) per la scelta automatica del cervello. Consenti solo se è la tua chiave.</string>
-    <string name="keys_sync_allow_changed_fmt">La chiave per %1$s è cambiata da quando l’hai consentita (ora «%2$s», …%3$s). Consenti solo se l’hai sostituita tu.</string>
+    <string name="keys_sync_allow_confirm_fmt">Lina potrà usare la chiave «%1$s» (%2$s, %3$s) per la scelta automatica del cervello. Consenti solo se è la tua chiave.</string>
+    <string name="keys_sync_allow_changed_fmt">La chiave per %1$s è cambiata da quando l’hai consentita (ora «%2$s», %3$s). Consenti solo se l’hai sostituita tu.</string>
     <string name="keys_sync_remove">Rimuovi</string>
     <string name="keys_sync_remove_confirm_fmt">Rimuovere la chiave «%1$s» su tutti i tuoi dispositivi?</string>
     <string name="lina_calls_unreviewed_fmt">● Da verificare: %1$d</string>

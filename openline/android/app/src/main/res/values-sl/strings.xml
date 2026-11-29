@@ -871,8 +871,8 @@
     <string name="keys_sync_row_used_fmt">%1$s · %2$s · %3$s (v uporabi na tem telefonu)</string>
     <string name="keys_sync_use">Uporabi na tem telefonu</string>
     <string name="keys_sync_allow_auto">Dovoli za samodejno izbiro možganov</string>
-    <string name="keys_sync_allow_confirm_fmt">Lina bo ključ »%1$s« (%2$s, …%3$s) lahko uporabila za samodejno izbiro možganov. Dovolite samo, če je to vaš ključ.</string>
-    <string name="keys_sync_allow_changed_fmt">Ključ za %1$s se je spremenil, odkar ste ga dovolili (zdaj »%2$s«, …%3$s). Dovolite samo, če ste ga zamenjali sami.</string>
+    <string name="keys_sync_allow_confirm_fmt">Lina bo ključ »%1$s« (%2$s, %3$s) lahko uporabila za samodejno izbiro možganov. Dovolite samo, če je to vaš ključ.</string>
+    <string name="keys_sync_allow_changed_fmt">Ključ za %1$s se je spremenil, odkar ste ga dovolili (zdaj »%2$s«, %3$s). Dovolite samo, če ste ga zamenjali sami.</string>
     <string name="keys_sync_remove_confirm_fmt">Odstranim ključ »%1$s« na vseh vaših napravah?</string>
     <string name="keys_sync_remove">Odstrani</string>
     <!-- Preverjeni klici -->
