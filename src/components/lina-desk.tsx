@@ -1311,6 +1311,7 @@ function StoragePanel({
           {note}
         </p>
       ) : null}
+      <ZapomniNastavitve razred={IZBIRA} />
     </Razdelek>
   );
 }
@@ -2761,7 +2762,6 @@ export function NastavitveVsebina({
               <ZaslonStikalo razred={IZBIRA} />
               <UcenjeLHStikalo razred={IZBIRA} />
               <MotivacijaStikalo razred={IZBIRA} />
-              <ZapomniNastavitve razred={IZBIRA} />
               <StrokeKartica razred={IZBIRA} />
               <GradnjeStikalo razred={IZBIRA} />
               <TestniPcKartica razred={IZBIRA} />
