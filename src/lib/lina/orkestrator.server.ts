@@ -24,6 +24,7 @@ import {
   ORODJA_IZVAJANJA,
   ORODJA_KODE,
   jeUspelTek,
+  jeProsnjaZaDovoljenje,
   oznaciNepreverjeneIzide,
   PRAVILA_LINE,
   PRIMER_LASTNIKA,
@@ -75,6 +76,8 @@ const KONCNE_FAZE = ["koncano", "ustavljeno", "napaka"];
 /** Najvec samopregledov, ki vrnejo »se ni dosezeno«, preden naloga konca z oceno (cilj-naloge.ts ima svoj strop). */
 const NAJVEC_SAMOPREGLEDOV = 2;
 const NAJVEC_KLICEV_NA_ODGOVOR = 8;
+/** Naloga 69 (N54-1): po tolikih enakih napakah istega orodja se naloga ustavi kot zastoj. */
+export const NAJVEC_ISTIH_NAPAK = 3;
 /** Zacetek izida vprasaj_lastnika, ko je lastnik res odgovoril (ne rok); naloga 41 po njem ponastavi varovalo nezaupanega besedila. */
 const ODGOVOR_LASTNIKA = "Lastnik je odgovoril:";
 /** Naloga 49: najvec hkrati odlozenih korakov na nalogo; nad mejo naloga caka kot prej (ves tek stoji do odgovora). */
@@ -337,7 +340,10 @@ function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestrat
         opis: "Vprasaj lastnika, ko brez njegove odlocitve ali podatka ne mores naprej. Naloga caka odgovor.",
         parametri: { type: "object", properties: { vprasanje: { type: "string", maxLength: 500 } }, required: ["vprasanje"] },
       },
-      izvedi: async (a) => ({ caka: "lastnik", vprasanje: String(a.vprasanje) }),
+      izvedi: async (a) =>
+        jeProsnjaZaDovoljenje(String(a.vprasanje))
+          ? { ok: true, rezultat: "NI VPRASANO: za dovoljenje koraka lastnika ne sprasuj posebej. Orodje, ki potrebuje potrditev, lastnika vprasa samo ob klicu - poklici ga neposredno. vprasaj_lastnika je samo za podatek ali odlocitev, ki je orodje ne vprasa." }
+          : { caka: "lastnik", vprasanje: String(a.vprasanje) },
     },
     {
       // Naloga gre v obstojeci mehanizem claude-naloge (predlog, ki ga lastnik VEDNO potrdi tam: dovoljenje podobnih za predloge
@@ -350,10 +356,11 @@ function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestrat
       zasebniIzid: true,
       definicija: {
         ime: "dodeli_pomocniku",
-        opis: "Lina delo opravlja sama s svojimi orodji (branje, pisanje, iskanje po kodi, preizkusi). Pomocniku (claude, opencode, agy, pi, grok) delo dodeli SAMO, kadar oceni, da potrebuje pomocnika (obsezno delo ali posebne zunanje zmoznosti). Lastnik vsak predlog potrdi; izid pride nazaj.",
+        // naloga 69 (N54-5): samostojno delo brez okna zna samo grok-ozadje; ostali agenti odprejo okno terminala na namizju
+        opis: "Lina delo opravlja sama s svojimi orodji (branje, pisanje, iskanje po kodi, preizkusi). Pomocniku delo dodeli SAMO, kadar oceni, da potrebuje pomocnika (obsezno delo ali posebne zunanje zmoznosti). Za samostojno delo brez lastnika uporabi grok-ozadje (tece v ozadju, v peskovniku in Linini kopiji). claude, opencode, agy, pi in grok odprejo okno terminala na namizju lastnika in delajo samo, ko je lastnik ob racunalniku. Lastnik vsak predlog potrdi; izid pride nazaj.",
         parametri: {
           type: "object",
-          properties: { mapa: { type: "string", maxLength: 500 }, naloga: { type: "string", maxLength: NAJVEC_ZNAKOV_NALOGE_LINE }, agent: { type: "string", enum: ["claude", "opencode", "agy", "pi", "grok"] } },
+          properties: { mapa: { type: "string", maxLength: 500 }, naloga: { type: "string", maxLength: NAJVEC_ZNAKOV_NALOGE_LINE }, agent: { type: "string", enum: ["claude", "opencode", "agy", "pi", "grok", "grok-ozadje"] } },
           required: ["mapa", "naloga"],
         },
       },
@@ -947,6 +954,26 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   };
 
   /**
+   * Naloga 69 (N54-1): ista napaka istega nebralnega orodja (tudi z drugimi argumenti), brez vmesnega uspeha TEGA orodja, je zastoj -
+   * ustavi nalogo z razlogom, preden porabi proracun. Uspeh orodja njegove stevce napak pobrise; napaka bralnega orodja (»Pot ne
+   * obstaja.«) je raziskovanje (slepi pregled #4). Klice se po VSAKI izvedbi (neposredni in odlozeni po potrditvi). Vrne true ob ustavitvi.
+   */
+  const zastoj = async (s: StanjeNaloge, k: KlicOrodja, orodje: OrodjeOrkestratorja, izid: IzidOrodja): Promise<boolean> => {
+    if ("vmesno" in izid || "caka" in izid) return false;
+    if (izid.ok) {
+      for (const x of Object.keys(s.ponovitve)) if (x.startsWith(`napaka:${k.ime}:`)) delete s.ponovitve[x];
+      return false;
+    }
+    if (orodje.razred === "branje") return false;
+    const kljuc = `napaka:${k.ime}:${odtisKlica(k.ime, { napaka: izid.napaka })}`;
+    s.ponovitve[kljuc] = (s.ponovitve[kljuc] ?? 0) + 1;
+    if (s.ponovitve[kljuc]! < NAJVEC_ISTIH_NAPAK) return false;
+    for (const x of [...s.odprti]) await dodajIzid(s, x, { ok: false, besedilo: "Ni izvedeno: naloga je ustavljena (zastoj)." });
+    await koncaj(s, "ustavljeno", "ponovitev", `Ustavljeno (zastoj): orodje ${k.ime} je ${NAJVEC_ISTIH_NAPAK}-krat vrnilo isto napako: ${zakrijZnaneSkrivnosti(izid.napaka).slice(0, 300)} Brez spremembe okolja ne morem naprej (porabljenih žetonov: ${s.poraba.vhod + s.poraba.izhod}).`);
+    return true;
+  };
+
+  /**
    * Naloga 49: odlozeni koraki, o katerih je lastnik odlocil. »dovoli« = izvedba zdaj (potrjeno, en klic), izid kot novo sporocilo z
    * oznako izida; »zavrni« ali rok = izid »ni dovolil«. Brez odlocitve korak caka naprej. Vrne true, ce je bil kak korak obdelan.
    */
@@ -983,6 +1010,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       }
       await zapomniDrevoPoTeku(s, k);
       dogodek(s, "korak-koncan", `${k.ime} (odlozeni korak)`, { orodje: k.ime, klicId: k.id });
+      if (await zastoj(s, k, orodje, izid)) return true;
       await zapisi(s);
     }
     return obdelano;
@@ -1077,6 +1105,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         await dodajIzid(s, k, izid.ok ? { ok: true, besedilo: izid.rezultat, zaupno } : { ok: false, besedilo: izid.napaka });
         await zapomniDrevoPoTeku(s, k);
         dogodek(s, "korak-koncan", k.ime, { orodje: k.ime, klicId: k.id });
+        if (await zastoj(s, k, orodje, izid)) return false;
       }
       await zapisi(s);
     }
@@ -1118,6 +1147,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // naloga 49: odlozeni koraki, o katerih je lastnik medtem odlocil (izid gre v zgodovino pred naslednjim klicem modela)
         await izvediOdlozene(s, ac.signal);
         if (ac.signal.aborted) return (await preberi(id)) ?? s;
+        // naloga 69: zastoj v odlozenem koraku je nalogo ze koncal
+        if (s.faza !== "tece") return s;
         if (!(await jeOrkestratorVklopljen(dir).catch(() => false))) {
           await koncaj(s, "ustavljeno", "izklopljeno", "Ustavljeno: izvajanje nalog je izklopljeno v Nastavitvah.");
           return s;

@@ -54,6 +54,8 @@ export type ProviderCall = {
   naslov?: string;
   /** Rok klica v ms. Privzeto 25 s; obrat telefonskega pogovora ima krajsega, da klic ne molci. */
   timeoutMs?: number;
+  /** Naloga 69: zgornja meja roka nad 25 s (samo izrecno, npr. mocan model v pogovoru); najvec PROVIDER_TIMEOUT_PRIPONKE_MS. */
+  zgornjiRokMs?: number;
   /** Prekinitev od zunaj (npr. spekulativni klic, ki ni vec potreben). */
   signal?: AbortSignal;
   /** Zvok za prepis govora (samo Gemini in Vertex): base64 brez predpone. */
@@ -161,6 +163,22 @@ export function vzrokNapake(status: number, surovo: string): VzrokNapake | null 
     return "model";
   }
   return null;
+}
+
+/**
+ * Naloga 69: kateri kljuc ne deluje in en korak za lastnika. Iz telesa napake se bere samo znana oznaka (API_KEY_SERVICE_BLOCKED),
+ * besedilo ponudnika se ne prenese.
+ */
+export function sporociloKljuca(provider: BrainProvider, status: number, surovo: string): string {
+  const ime = IME_PONUDNIKA[provider];
+  // Vertex nima kljuca: 401/403 pomeni prijavo Google Cloud ali pravice projekta
+  if (provider === "vertex") {
+    return `Prijava Google Cloud (${ime}) nima dovoljenja ali je potekla (${status}). En korak: v Nastavitve → Računalnik in ključi kliknite »Prijava z Google« in preverite projekt.`;
+  }
+  if (/API_KEY_SERVICE_BLOCKED/.test(surovo)) {
+    return `Ključ ${ime} je blokiran za ta API (${status}, API_KEY_SERVICE_BLOCKED). En korak: v Nastavitve → Računalnik in ključi vnesite nov ključ ${ime} (ali izberite Vertex in kliknite »Prijava z Google«).`;
+  }
+  return `Ključ ${ime} ni veljaven ali nima dovoljenja (${status}). En korak: v Nastavitve → Računalnik in ključi vnesite nov ključ ${ime}.`;
 }
 
 /** Razumljivo besedilo za vzrok (brez imena modela iz telesa napake). */
@@ -578,7 +596,8 @@ async function callLastni(input: ProviderCall): Promise<RezultatPonudnika> {
       ...(input.system !== undefined ? { system: input.system } : {}),
       ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
     });
-    const response = await lastniFetch(url, input.signal ? { ...init, signal: input.signal } : init, input.timeoutMs);
+    // naloga 69: izrecno daljsi rok velja tudi za lasten streznik
+    const response = await lastniFetch(url, input.signal ? { ...init, signal: input.signal } : init, input.timeoutMs, Math.max(PROVIDER_TIMEOUT_MS, input.zgornjiRokMs ?? 0));
     if (response.status >= 300 && response.status < 400) return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
     const raw = await besediloZMejo(response, NAJVEC_BAJTOV_ODGOVORA);
     if (!response.ok) return { ok: false, sporocilo: hideSecret(`Strežnik je zavrnil klic (${response.status}).`, secret) };
@@ -753,7 +772,8 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
       secret = await vertexAccessToken();
     }
     const { url, init } = providerRequest(input.provider === "vertex" ? { ...input, key: secret } : input);
-    const zgornjaMeja = input.priponke?.length ? PROVIDER_TIMEOUT_PRIPONKE_MS : (input.provider === "omniroute" ? 60_000 : PROVIDER_TIMEOUT_MS);
+    // naloga 69 (N54-4): klicatelj sme izrecno dovoliti daljsi rok (mocan model v pogovoru), najvec kot pri priponkah
+    const zgornjaMeja = input.priponke?.length ? PROVIDER_TIMEOUT_PRIPONKE_MS : (input.provider === "omniroute" ? 60_000 : Math.min(PROVIDER_TIMEOUT_PRIPONKE_MS, Math.max(PROVIDER_TIMEOUT_MS, input.zgornjiRokMs ?? 0)));
     const timeoutMs = input.timeoutMs ?? (input.provider === "omniroute" ? 45_000 : undefined);
     const response = await (input.provider === "omniroute" ? omnirouteFetch : httpsFetch)(url, input.signal ? { ...init, signal: input.signal } : init, timeoutMs, zgornjaMeja);
     if (input.provider === "vertex" && response.status === 401) pozabiZeton();
@@ -770,7 +790,9 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
         const r = await napakaOpenRouter(input, response.status, secret);
         return !r.ok && vzrok ? { ...r, vzrok } : r;
       }
-      return { ok: false, sporocilo: hideSecret(`Ponudnik je zavrnil klic (${response.status}).`, secret), ...(vzrok ? { vzrok } : {}) };
+      // naloga 69: neveljaven ali blokiran kljuc - lastnik izve, kateri kljuc in en korak (ne gola stevilka statusa)
+      const besedilo = vzrok === "kljuc" ? sporociloKljuca(input.provider, response.status, raw) : `Ponudnik je zavrnil klic (${response.status}).`;
+      return { ok: false, sporocilo: hideSecret(besedilo, secret), ...(vzrok ? { vzrok } : {}) };
     }
     const izid = besediloOdgovora(input.provider, raw);
     if (izid.predmet) zabeleziPorabo(input.provider, cleanModel(input.model, input.provider), razberiPorabo(izid.predmet), "pogovor");

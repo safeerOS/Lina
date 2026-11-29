@@ -147,7 +147,7 @@ describe("naloga 53: popravki slepega pregleda", () => {
     const ctx: KontekstOrodja = { nalogaId: N, signal: new AbortController().signal, potrjeno: true };
     const ok = async (ime: string, a: Record<string, unknown>) => { const r = await or.get(ime)!.izvedi(a, ctx); assert.ok("ok" in r && r.ok, JSON.stringify(r)); };
     await ok("ustvari_delovno_kopijo", { izvornaPot: proj, imeKopije: "k" });
-    const k = path.join(delo, "k");
+    const k = path.join(delo, "lina-delovne-kopije", "k"); // naloga 69: Linina mapa kopij
     await ok("uredi_kodo", { pot: path.join(k, "a.ts"), vrsta: "zapisi", novaVsebina: "export const a = 2;\n" });
     await ok("zazeni_preizkuse", { mapa: k });
     await ok("zazeni_preizkuse", { mapa: k });

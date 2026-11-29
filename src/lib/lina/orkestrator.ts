@@ -189,6 +189,19 @@ export type Proracun = {
  */
 export const NAJVEC_PONOVITEV = 3;
 
+/**
+ * Naloga 69 (N54-7): vprasaj_lastnika s prosnjo za dovoljenje koraka (»Ali dovolis zapis ...?«) je drugo vprasanje za isto odlocitev -
+ * potrditev zahteva orodje samo ob klicu. Tako vprasanje gre modelu nazaj brez lastnika.
+ * shortcut: samo izrecni glagoli dovoljenja (SL in EN); druga oblika gre lastniku kot prej (fail-open v smeri vprasanja).
+ */
+export function jeProsnjaZaDovoljenje(vprasanje: string): boolean {
+  const f = vprasanje.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+  // samo izrecni glagoli dovoljenja (meritev 54: vedno »Ali dovolis«); »Can I ... or should I ...?« je odlocitev in gre lastniku
+  // slepi pregled #3: brez »smem« in »may I« (»Smem vedeti, katero geslo ...?« je vprasanje po podatku)
+  // ponovitev 69: sibek model rece tudi »Prosim, potrdite zapisovanje ...« - samo potrditev DEJANJA (ne »potrdite, ali je pot prava«)
+  return /^(ali\s+(mi\s+)?(dovolis|dovolite)|dovolis\b|dovolite\b|(do|would)\s+you\s+(allow|approve|permit)\b|(prosim,?\s+)?potrdi(te)?(,?\s+prosim)?\s+(zapis\w*|ustvar\w*|zagon\w*|urejanje|sprememb\w*|uporabo|brisanje|izbris\w*|posiljanje)\b|(please\s+)?(confirm|approve)\s+(writing|creating|running|editing|deleting|sending|the\s+(creation|write|run|edit))\b)/u.test(f);
+}
+
 /** DIZAJN razdelek 3: obratov <= 60, cas <= 45 min; zetoni po skilu safeer-lina-stroski-llm najprej izmeriti, zato zmerna meja. */
 export const PRIVZETI_PRORACUN: Proracun = { najvecKorakov: 40, najvecZetonov: 400_000, rokMs: 45 * 60_000, najvecPonovitev: NAJVEC_PONOVITEV };
 const STROPI: Proracun = { najvecKorakov: 60, najvecZetonov: 2_000_000, rokMs: 120 * 60_000, najvecPonovitev: 10 };

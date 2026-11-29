@@ -144,7 +144,8 @@ describe("OpenRouter v mozganih Line", () => {
     // Isti status pri drugem ponudniku ne dobi besedila OpenRouter.
     globalThis.fetch = lazniFetch(401, {}, []);
     const openai = await checkBrain({ provider: "openai", key: KLJUC }, token, dir);
-    assert.deepEqual(openai, { ok: false, sporocilo: "Ponudnik je zavrnil klic (401)." });
+    // naloga 69: kateri kljuc in en korak namesto gole stevilke statusa
+    assert.deepEqual(openai, { ok: false, sporocilo: "Ključ OpenAI ni veljaven ali nima dovoljenja (401). En korak: v Nastavitve → Računalnik in ključi vnesite nov ključ OpenAI." });
     assert.equal(razlogOpenRouter(200), null);
   });
 

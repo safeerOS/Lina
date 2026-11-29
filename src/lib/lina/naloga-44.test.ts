@@ -47,7 +47,7 @@ async function okolje(dodatno: Partial<OdvisnostiOrodij> = {}) {
 async function kopija(e: Okolje): Promise<string> {
   const r = await e.o("ustvari_delovno_kopijo").izvedi({ izvornaPot: e.proj, imeKopije: "projekt-delo-1" }, kontekst(true));
   assert.ok("ok" in r && r.ok, besedilo(r));
-  return path.join(e.delo, "projekt-delo-1");
+  return path.join(e.delo, "lina-delovne-kopije", "projekt-delo-1"); // naloga 69: Linina mapa kopij
 }
 
 async function urediInPreizkusi(e: Okolje, k: string, vsebina = "export const a = 2;\n", sporocilo = "sprememba a"): Promise<string> {

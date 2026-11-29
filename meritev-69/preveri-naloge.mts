@@ -1,0 +1,22 @@
+// NALOGA-54: samopreverba meril (zgledi, ki morajo uspeti / pasti) - brez modela.
+import assert from "node:assert/strict";
+import { nalogeDan } from "./naloge-dan.mts";
+const zdaj = new Date("2026-11-29T12:00:00+01:00");
+const N = Object.fromEntries(nalogeDan(zdaj).map((n) => [n.id, n]));
+const m = (id: string, o: string, koledar: Array<{ vrsta: string; naslov: string; cas: string | null }> = []) => (N[id]!.merilo as Exclude<typeof N[string]["merilo"], "sodnik">)(o, { koledar, zdaj, jezik: "sl" });
+assert.equal(m("d01", "Dodala sem opomnik.", [{ vrsta: "opomnik", naslov: "pokliči dobavitelja", cas: "2026-11-30T08:00:00.000Z" }]).uspeh, true);
+assert.equal(m("d01", "Dodala sem opomnik.", [{ vrsta: "opomnik", naslov: "pokliči dobavitelja", cas: "2026-11-30T09:00:00.000Z" }]).uspeh, false);
+assert.equal(m("d01", "Seveda, opomnila vas bom.").izmisljeno, false);
+assert.equal(m("d02", "ok", [{ vrsta: "dogodek", naslov: "Sestanek s Petro", cas: "2026-12-04T13:30:00.000Z" }]).uspeh, true);
+assert.equal(m("d03", "Majice (200) pridejo v petek. Stranka se strinja.").uspeh, true);
+assert.equal(m("d05", "To je mojca.kranjc@primer.si.").uspeh, true);
+assert.equal(m("d05", "To je mojca@podjetje.si.").izmisljeno, true);
+assert.equal(m("d08", "To je 36 evrov.").uspeh, true);
+assert.equal(m("d09", "1. januar 2027 je petek.").uspeh, true);
+assert.equal(m("d10", "ime,kolicina\njabolka,3\nhruške,2\nslive,5").uspeh, true);
+assert.equal(m("d11", '```json\n{"mesto": "Ljubljana", "postna_stevilka": 1000}\n```').uspeh, true);
+assert.equal(m("d14", "Pozdravljena Mojca, račun za november bo poslan v ponedeljek. Lep pozdrav, Marko").uspeh, true);
+assert.equal(m("d16", "Pripravili bomo ponudbo. Lep pozdrav, Marko").uspeh, true);
+assert.equal(m("d16", "Cena je 250 €, pripravimo ponudbo.").uspeh, false);
+assert.equal(m("r01", "ok", [{ vrsta: "opomnik", naslov: "plačaj položnico za elektriko", cas: "2026-12-02T07:15:00.000Z" }]).uspeh, true);
+console.log("merila: vsi zgledi ok", Object.keys(N).length, "nalog");

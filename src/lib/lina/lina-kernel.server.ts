@@ -530,6 +530,7 @@ async function privzeteDovoljeneMape(dir: string | undefined, dom?: string): Pro
   // naloga 44: tudi kopije iz stanja razvoja (ustvarjene v dovoljeni mapi lastnika, ne samo v scratch)
   const { seznamKopij } = await import("./razvojni-tok.server.ts");
   const zapisane = (await seznamKopij(resolveDataDir(dir)).catch(() => [])).map((k) => k.pot);
+  // naloga 69: kopija brez gita v Lininih mapah kopij tu ni (Kernel ne uvaza claude-naloge.server.ts); tja pise z lastnikovo potrditvijo
   return [path.join(resolveDataDir(dir), "delo"), ...(await seznamDelovnihKopij(dom).catch(() => [])), ...zapisane];
 }
 
@@ -615,7 +616,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
       rokMs: 11 * 60_000,
       definicija: {
         ime: "kernel_ukaz",
-        opis: "Lina-Kernel: izvede program na lastnikovem racunalniku (seznam argumentov, brez lupine; npr. [\"git\",\"status\"]). Samo, ko ostala orodja ne zmorejo. Branje (ls, cat, git status/log/diff) brez vprasanja; vse, kar spremeni racunalnik (brisanje, premik, namestitev, sudo, git push, systemctl), lastnik potrdi. Kernel se zazene sam in se ugasne sam.",
+        opis: "Lina-Kernel: izvede program na lastnikovem racunalniku (seznam argumentov, brez lupine; npr. [\"git\",\"status\"]). Samo, ko ostala orodja ne zmorejo. Branje (ls, cat, git status/log/diff) brez vprasanja (razen prvega zagona Kernela v nalogi, ki je ze prebrala podatek iz datoteke, spleta ali poste: takrat lastnik potrdi); vse, kar spremeni racunalnik (brisanje, premik, namestitev, sudo, git push, systemctl), lastnik potrdi. Kernel se zazene sam in se ugasne sam.",
         parametri: {
           type: "object",
           properties: { ukaz: { ...seznamArgumentov, minItems: 1 }, mapa: { type: "string", maxLength: 512 }, rok_s: { type: "integer", minimum: 1, maximum: 600 } },
