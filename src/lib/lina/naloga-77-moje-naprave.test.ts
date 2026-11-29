@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
-import { activeBrain, readBrain, shraniLastniStreznik, uporabiLokalneZaKlice } from "./keys.server.ts";
+import { activeBrain, odstraniLastniStreznik, readBrain, shraniLastniStreznik, uporabiLokalneZaKlice } from "./keys.server.ts";
 import {
   jeMojaNaprava,
   nastaviSamoMojeNaprave,
@@ -17,7 +17,7 @@ import {
   SPOROCILO_SAMO_MOJE,
   zapisiMojoNapravo,
 } from "./moje-naprave.server.ts";
-import { callProvider, callProviderZOrodji } from "./providers.ts";
+import { callProvider, callProviderZOrodji, httpsFetch, omnirouteFetch } from "./providers.ts";
 
 const praviFetch = globalThis.fetch;
 const staroOkolje = process.env.LINA_DATA;
@@ -99,6 +99,22 @@ describe("NALOGA-77 (7): tajnica dobi lokalne mozgane samo na uporabnikovi napra
     assert.equal(await activeBrain(dir), null);
     assert.equal((await readBrain(token, dir)).nastavljen, false);
   });
+
+  it("slepi pregled 77 #5: izbira za klice je vezana na naslov - pozneje potrjena druga naprava klicev ne dobi sama", async () => {
+    await shraniLastniStreznik({ naslov: LOKALNI, model: "lina-lokalni" }, token, dir);
+    await zapisiMojoNapravo(LOKALNI, "lina", dir);
+    await uporabiLokalneZaKlice(token, dir);
+    await shraniLastniStreznik({ naslov: LAN, model: "m" }, token, dir);
+    await potrdiMojoNapravo(LAN, token, dir);
+    assert.equal(await activeBrain(dir), null);
+  });
+
+  it("slepi pregled 77 #4: odstranjen lastni strežnik ni več potrjena naprava", async () => {
+    await shraniLastniStreznik({ naslov: LAN, model: "m" }, token, dir);
+    await potrdiMojoNapravo(LAN, token, dir);
+    await odstraniLastniStreznik(token, dir);
+    assert.equal(await jeMojaNaprava(LAN, dir), false);
+  });
 });
 
 describe("NALOGA-77 (10): naprava v domacem omrezju", () => {
@@ -120,6 +136,14 @@ describe("NALOGA-77 (10): naprava v domacem omrezju", () => {
     await assert.rejects(potrdiMojoNapravo("http://127.0.0.1:3192/v1", token, dir), /prehod/);
     await potrdiMojoNapravo("http://127.0.0.1:11434/v1", token, dir);
   });
+
+  it("slepi pregled 77 #4: prehod, namescen PO potrditvi na istih vratih, ni vec moja naprava (preverba ob uporabi)", async () => {
+    await potrdiMojoNapravo("http://127.0.0.1:3193/v1", token, dir);
+    assert.equal(await jeMojaNaprava("http://127.0.0.1:3193/v1", dir), true);
+    mkdirSync(path.join(dir, "freellmapi"), { recursive: true });
+    writeFileSync(path.join(dir, "freellmapi", ".env"), "PORT=3193\n");
+    assert.equal(await jeMojaNaprava("http://127.0.0.1:3193/v1", dir), false);
+  });
 });
 
 describe("NALOGA-77 (9): stikalo »Samo moje naprave«", () => {
@@ -138,6 +162,13 @@ describe("NALOGA-77 (9): stikalo »Samo moje naprave«", () => {
     const lokalno = await callProvider({ provider: "custom", model: "m", key: "", naslov: LOKALNI, text: "x", vsebinaKlica: false });
     assert.equal(lokalno.ok, true);
     assert.deepEqual(klici, [`${LOKALNI}/chat/completions`]);
+  });
+
+  it("slepi pregled 77 #1: skupni tocki httpsFetch in omnirouteFetch (preizkusni klici, seznam modelov, govor) zavrneta", async () => {
+    await nastaviSamoMojeNaprave(true, token, dir);
+    await assert.rejects(httpsFetch("https://api.openai.com/v1/models"), /Samo moje naprave/);
+    await assert.rejects(omnirouteFetch("http://127.0.0.1:20128/v1/models"), /Samo moje naprave/);
+    assert.equal(klici.length, 0);
   });
 
   it("izklopljeno: oblacni ponudnik dela kot prej", async () => {

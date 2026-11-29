@@ -169,6 +169,8 @@ export async function ustvariSliko(root: string, opis: unknown, m: MoznostiGener
   }
   const url = naslovSlik(projekt, model);
   // mapa, ki ni navadna mapa, zavrne PRED placljivimi zahtevami (pred zapisom se preveri se enkrat)
+  // NALOGA-77 (slepi pregled 77 #1): stikalo »Samo moje naprave« - poziv ne gre v oblak
+  await (await import("./moje-naprave.server.ts")).zavrniCeSamoMojeNaprave(root);
   await mapaKnjiznice(root);
   m.signal?.throwIfAborted();
   const { poziv, prevedeno } = await pripraviPoziv(besedilo, root, m.prevedi ?? prevajalnikPoZahtevnosti(projekt, { fetch: m.fetch, zeton: m.zeton }), m.namigRsdo);

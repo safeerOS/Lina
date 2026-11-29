@@ -9,6 +9,7 @@
  * zapis ponudnikov ne izbrise. Komentarji so brez sumnikov.
  */
 import { readFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { normirajNaslov } from "./lastni-streznik.ts";
@@ -38,8 +39,11 @@ async function preberiNapravo(root: string): Promise<ZapisNaprave | null> {
 export async function jeMojaNaprava(naslov: unknown, dir?: string): Promise<boolean> {
   const n = normirajNaslov(naslov);
   if (!n.ok || !n.lokalen) return false;
-  const z = await preberiNapravo(resolveDataDir(dir));
-  return z !== null && z.naslov === n.naslov;
+  const root = resolveDataDir(dir);
+  const z = await preberiNapravo(root);
+  if (z === null || z.naslov !== n.naslov) return false;
+  // Slepi pregled 77 #4: prehod v oblak se preveri tudi ob uporabi (npr. freellmapi, namescen po potrditvi na istih vratih).
+  return z.vir === "lina" || (await razlogPrehoda(n.naslov, root)) === null;
 }
 
 /** Potrjena naprava za prikaz (naslov in vir) ali null. */
@@ -51,6 +55,17 @@ export async function mojaNaprava(dir?: string): Promise<{ naslov: string; vir: 
 /** Vrata prehodov na tem racunalniku, ki posredujejo v oblak (freellmapi, OmniRoute): tak naslov ni »moja naprava«. */
 async function vrataPrehodov(root: string): Promise<number[]> {
   const vrata = [Number(new URL(OMNIROUTE_PRIVZETI_NASLOV).port)];
+  // OmniRoute na drugih vratih (shranjen naslov prehoda ali ponudnika)
+  for (const ime of ["ponudniki.json", "kljuci.json"]) {
+    const f = await readJsonFile<{ provider?: unknown; naslov?: unknown; ponudniki?: { omniroute?: { naslov?: unknown } } }>(root, ime).catch(() => null);
+    for (const x of [f?.ponudniki?.omniroute?.naslov, ime === "kljuci.json" && f?.provider === "omniroute" ? f?.naslov : undefined]) {
+      try {
+        if (typeof x === "string" && new URL(x).port) vrata.push(Number(new URL(x).port));
+      } catch {
+        /* neveljaven naslov */
+      }
+    }
+  }
   try {
     const env = await readFile(path.join(root, MAPA_FREELLMAPI, ".env"), "utf8");
     const m = /^PORT=(\d{2,5})$/m.exec(env);
@@ -65,17 +80,32 @@ async function vrataPrehodov(root: string): Promise<number[]> {
  * Zapise potrjeno napravo. vir »lina« sme podati samo namestitev lokalnih mozganov (streznik, ki ga je zagnala Lina);
  * vir »potrdil« je izrecen klik lastnika. Naslov prehoda v oblak (freellmapi, OmniRoute) se zavrne.
  */
-export async function zapisiMojoNapravo(naslov: unknown, vir: VirNaprave, dir?: string): Promise<{ naslov: string }> {
+/** Razlog, zakaj naslov na tem racunalniku ni »moja naprava« (prehod v oblak), ali null. Vsi naslovi tega racunalnika, ne samo 127.x. */
+async function razlogPrehoda(naslov: string, root: string): Promise<string | null> {
+  const url = new URL(naslov);
+  const vrata = Number(url.port || (url.protocol === "https:" ? 443 : 80));
+  const h = url.hostname.replace(/^\[|\]$/g, "");
+  const tega = h === "localhost" || h === "::1" || h.startsWith("127.") || Object.values(os.networkInterfaces()).flat().some((i) => i?.address === h);
+  if (tega && (await vrataPrehodov(root)).includes(vrata)) {
+    return "Ta naslov je prehod, ki pošilja v oblak (OmniRoute ali freellmapi), zato ni vaša naprava za lokalne možgane.";
+  }
+  return null;
+}
+
+/** Suha preverba pred shranjevanjem (slepi pregled 77 #6): normiran naslov ali napaka, nic se ne zapise. */
+export async function preveriMojoNapravo(naslov: unknown, vir: VirNaprave, dir?: string): Promise<string> {
   const root = resolveDataDir(dir);
   const n = normirajNaslov(naslov);
   if (!n.ok) throw new Error(n.razlog);
   if (!n.lokalen) throw new Error("Potrdite lahko samo napravo na tem računalniku ali v domačem omrežju (zasebni naslov).");
-  const url = new URL(n.naslov);
-  const vrata = Number(url.port || (url.protocol === "https:" ? 443 : 80));
-  const zanka = url.hostname === "localhost" || url.hostname === "[::1]" || url.hostname.startsWith("127.");
-  if (zanka && vir !== "lina" && (await vrataPrehodov(root)).includes(vrata)) {
-    throw new Error("Ta naslov je prehod, ki pošilja v oblak (OmniRoute ali freellmapi), zato ni vaša naprava za lokalne možgane.");
-  }
+  const razlog = vir === "lina" ? null : await razlogPrehoda(n.naslov, root);
+  if (razlog) throw new Error(razlog);
+  return n.naslov;
+}
+
+export async function zapisiMojoNapravo(naslov: unknown, vir: VirNaprave, dir?: string): Promise<{ naslov: string }> {
+  const root = resolveDataDir(dir);
+  const n = { naslov: await preveriMojoNapravo(naslov, vir, root) };
   await writeJson(root, DATOTEKA_NAPRAVE, { naslov: n.naslov, vir, potrjeno: new Date().toISOString() } satisfies ZapisNaprave);
   return { naslov: n.naslov };
 }
@@ -106,6 +136,11 @@ export async function samoMojeNaprave(dir?: string): Promise<boolean> {
   } catch {
     return true;
   }
+}
+
+/** Za poti na internet zunaj klica modela (slike, video, prevod): napaka z razlogom, ce je stikalo vklopljeno. */
+export async function zavrniCeSamoMojeNaprave(dir?: string): Promise<void> {
+  if (await samoMojeNaprave(dir)) throw new Error(SPOROCILO_SAMO_MOJE);
 }
 
 export async function nastaviSamoMojeNaprave(vklop: unknown, token: string | null, dir?: string): Promise<{ vklop: boolean }> {

@@ -40,6 +40,7 @@ import {
   zagotoviLokalne,
   type Odvisnosti,
 } from "./lokalni-mozgani.server.ts";
+import { lastniOdgovor } from "./lastni-streznik.ts";
 import { jeMojaNaprava } from "./moje-naprave.server.ts";
 import { callProvider } from "./providers.ts";
 
@@ -98,10 +99,15 @@ describe("NALOGA-77 (2, 6): viri in streznik", () => {
     for (const u of ["http://github.com/x", "https://evil.com/x", "https://hf.co.evil.com/x", "https://evilhf.co/x", "https://github.com:8443/x", "https://u:p@github.com/x", "nic"]) assert.equal(jeDovoljenGostiteljPrenosa(u), false, u);
   });
 
+  it("lastniOdgovor: razmislek z le zakljucnim </think> (llama-server + Qwen3) ni odgovor", () => {
+    assert.deepEqual(lastniOdgovor('{"choices":[{"message":{"content":"Razmislim ... Ljubljana.\\n</think>\\n\\nLjubljana"},"finish_reason":"stop"}]}'), { ok: true, text: "Ljubljana" });
+  });
+
   it("argumenti streznika: samo 127.0.0.1, brez spletnega vmesnika in /slots, kljuc iz datoteke, brez omrezja", () => {
     const a = argumentiStreznika({ model: "/m.gguf", vrata: 18480, datotekaKljuca: "/k", niti: 7, gpu: false });
     assert.equal(a[a.indexOf("--host") + 1], "127.0.0.1");
     for (const z of ["--no-webui", "--no-slots", "--offline", "--api-key-file"]) assert.ok(a.includes(z), z);
+    assert.equal(a[a.indexOf("--chat-template-kwargs") + 1], '{"enable_thinking":false}');
     assert.ok(!a.includes("0.0.0.0"));
     assert.ok(!a.some((x) => x === "--api-key"), "kljuc ni v ukazni vrstici");
     assert.throws(() => argumentiStreznika({ model: "/m", vrata: 80, datotekaKljuca: "/k", niti: 1, gpu: false }));
@@ -137,7 +143,7 @@ const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const IZV = { datoteka: "llama-lazen.tar.gz", sha256: sha(VSEBINA_IZV), velikost: VSEBINA_IZV.length, url: "https://github.com/ggml-org/llama.cpp/releases/download/b1/llama-lazen.tar.gz", arhiv: "tar.gz" as const, pospesevanje: "cpu" as const };
 const MODEL: ModelLokalni = { id: "lazen", ime: "Lazen 0.1B", parametri: 0.1, repo: "Qwen/Lazen-GGUF", revizija: "a".repeat(40), datoteka: "lazen.gguf", sha256: sha(VSEBINA_MODELA), velikost: VSEBINA_MODELA.length, preizkusni: true };
 
-type Lazno = { zagoni: string[][]; ubiti: number; zahteve: string[] };
+type Lazno = { zagoni: string[][]; ubiti: number; zahteve: string[]; pokvarjenZagon?: boolean };
 
 function lazneOdvisnosti(l: Lazno, prekrsek: Partial<{ shaModela: string; preusmeriNa: string }> = {}): Odvisnosti {
   return {
@@ -149,6 +155,10 @@ function lazneOdvisnosti(l: Lazno, prekrsek: Partial<{ shaModela: string; preusm
       if (u.startsWith("https://huggingface.co/")) return new Response(null, { status: 302, headers: { location: "https://us.aws.cdn.hf.co/m" } });
       if (u === "https://us.aws.cdn.hf.co/m") return new Response(VSEBINA_MODELA);
       if (u.endsWith("/health")) return new Response('{"status":"ok"}');
+      if (u.endsWith("/v1/models")) {
+        const k = (init?.headers as Record<string, string> | undefined)?.authorization ?? "";
+        return new Response("{}", { status: /^Bearer .{20,}/.test(k) ? 200 : 401 });
+      }
       if (u.endsWith("/chat/completions")) {
         const telo = JSON.parse(String(init?.body ?? "{}")) as { messages?: Array<{ content?: string }> };
         assert.match(String((init?.headers as Record<string, string>)?.authorization), /^Bearer .{20,}/);
@@ -160,7 +170,8 @@ function lazneOdvisnosti(l: Lazno, prekrsek: Partial<{ shaModela: string; preusm
     zazeni: (_ukaz, args) => {
       l.zagoni.push(args);
       const o = new EventEmitter() as unknown as ChildProcess & { exitCode: number | null };
-      (o as { exitCode: number | null }).exitCode = null;
+      (o as { exitCode: number | null }).exitCode = l.pokvarjenZagon ? 1 : null;
+      (o as { signalCode: string | null }).signalCode = null;
       (o as unknown as { kill: (s?: string) => boolean }).kill = () => {
         l.ubiti++;
         (o as { exitCode: number | null }).exitCode = 0;
@@ -251,6 +262,14 @@ describe("NALOGA-77 (2, 3, 5): namestitev, zagon na zahtevo, odstranitev", () =>
     assert.equal(l.zagoni.length, 2, "klic je zagnal streznik");
     await zagotoviLokalne("http://127.0.0.1:9999/v1", dir);
     assert.equal(l.zagoni.length, 2, "tuj naslov ne zazene nicesar");
+    // slepi pregled 77 #2: Linin naslov, strežnik se ne zažene -> klic ne gre nikamor (ne ključ ne vsebina)
+    await ustaviLokalne();
+    l.pokvarjenZagon = true;
+    const prej = l.zahteve.filter((z) => z.endsWith("/chat/completions")).length;
+    const ne = await callProvider({ ...b!, text: "Zasebno", vsebinaKlica: false });
+    assert.deepEqual(ne, { ok: false, sporocilo: "Lokalni možgani se niso zagnali, zato klica nisem poslala." });
+    assert.equal(l.zahteve.filter((z) => z.endsWith("/chat/completions")).length, prej);
+    l.pokvarjenZagon = false;
     // tuja datoteka zraven Linine mape ostane
     writeFileSync(path.join(dir, "tuje.txt"), "x");
     await odstraniLokalne(token, dir);
@@ -258,7 +277,16 @@ describe("NALOGA-77 (2, 3, 5): namestitev, zagon na zahtevo, odstranitev", () =>
     assert.equal(existsSync(path.join(dir, "tuje.txt")), true);
     assert.equal(await jeMojaNaprava(st.naslov, dir), false);
     assert.equal((await pogovorBrain(dir))?.provider ?? null, null);
-    assert.equal(l.ubiti, 2);
+    assert.ok(l.ubiti >= 2);
+  });
+
+  it("ostanki neuspele namestitve brez oznake: odstranitev pobrise samo Linino mapo", async () => {
+    mkdirSync(path.join(korenLokalnih(dir), "modeli"), { recursive: true });
+    writeFileSync(path.join(korenLokalnih(dir), "modeli", "x.gguf.delno"), "x");
+    writeFileSync(path.join(dir, "tuje.txt"), "x");
+    await odstraniLokalne(token, dir);
+    assert.equal(existsSync(korenLokalnih(dir)), false);
+    assert.equal(existsSync(path.join(dir, "tuje.txt")), true);
   });
 
   it("napacna vsota modela: namestitev se ustavi z razlogom, nic ni nastavljeno", async () => {

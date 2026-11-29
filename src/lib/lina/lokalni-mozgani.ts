@@ -188,6 +188,8 @@ export function argumentiStreznika(v: { model: string; vrata: number; datotekaKl
     "--offline",
     "--api-key-file", v.datotekaKljuca,
     "--reasoning-budget", "0",
+    // Izmerjeno 29. 11. 2026 (pravi tek, Qwen3 0.6B): sam --reasoning-budget 0 razmisljanja ni izklopil (odgovor z »</think>«).
+    "--chat-template-kwargs", '{"enable_thinking":false}',
     ...(v.gpu ? ["-ngl", "999"] : ["-ngl", "0"]),
   ];
   // Varovalo: streznik nikoli na vseh vmesnikih.

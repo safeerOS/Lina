@@ -142,6 +142,9 @@ export function lastniOdgovor(telo: string): LastniOdgovor {
   const sporocilo = izbira?.message;
   let vsebina = izDelov(sporocilo?.content);
   vsebina = vsebina.replace(/<think>[\s\S]*?<\/think>/gi, "");
+  // NALOGA-77 (izmerjeno: llama-server + Qwen3): predloga odpre <think> v pozivu, v odgovoru je samo zakljucni </think>.
+  const zakljucni = vsebina.toLowerCase().lastIndexOf("</think>");
+  if (zakljucni >= 0) vsebina = vsebina.slice(zakljucni + "</think>".length);
   const odprt = vsebina.search(/<think>/i);
   if (odprt >= 0) vsebina = vsebina.slice(0, odprt);
   vsebina = vsebina.trim();

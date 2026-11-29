@@ -2577,7 +2577,9 @@ export const potrdiNapravoVOmrezjuFn = createServerFn({ method: "POST" })
     if (!n.ok) throw new Error(n.razlog);
     if (!n.lokalen) throw new Error("Potrdite lahko samo napravo na tem računalniku ali v domačem omrežju (zasebni naslov).");
     const { shraniLastniStreznik } = await import("./keys.server.ts");
-    const { potrdiMojoNapravo } = await import("./moje-naprave.server.ts");
+    const { potrdiMojoNapravo, preveriMojoNapravo } = await import("./moje-naprave.server.ts");
+    await requireOwner(token, resolveDataDir());
+    await preveriMojoNapravo(n.naslov, "potrdil");
     const brain = await shraniLastniStreznik({ naslov: n.naslov, model: data.model || undefined, uporabiZaPogovor: true }, token);
     await potrdiMojoNapravo(n.naslov, token);
     return { brain, naslov: n.naslov };

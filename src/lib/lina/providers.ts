@@ -401,7 +401,25 @@ export function providerRequest(input: ProviderCall): { url: string; init: Reque
 }
 
 /** Brez sledenja preusmeritvam in z omejitvijo (privzeto in najvec 25 s). */
+/**
+ * NALOGA-77 (slepi pregled 77 #1): stikalo »Samo moje naprave« tudi v skupnih tockah za ponudnike na internetu (httpsFetch,
+ * omnirouteFetch): preizkusni klici, seznami modelov, prepis in sinteza prek teh poti. Napaka pri branju = zavrnitev.
+ */
+async function zavrniCeSamoMoje(): Promise<void> {
+  let samo = true;
+  let sporocilo = "Nastavitve »Samo moje naprave« ni mogoče prebrati, zato klica nisem poslala.";
+  try {
+    const m = await import("./moje-naprave.server.ts");
+    samo = await m.samoMojeNaprave();
+    sporocilo = m.SPOROCILO_SAMO_MOJE;
+  } catch {
+    /* ostane zavrnitev */
+  }
+  if (samo) throw new Error(sporocilo);
+}
+
 export async function httpsFetch(url: string, init: RequestInit = {}, timeoutMs = PROVIDER_TIMEOUT_MS, zgornjaMeja = PROVIDER_TIMEOUT_MS): Promise<Response> {
+  await zavrniCeSamoMoje();
   const parsed = new URL(url);
   if (parsed.protocol !== "https:") throw new Error("Klic je dovoljen samo prek https.");
   const rok = Math.max(500, Math.min(Math.min(zgornjaMeja, PROVIDER_TIMEOUT_PRIPONKE_MS), Math.round(timeoutMs)));
@@ -421,6 +439,7 @@ export async function httpsFetch(url: string, init: RequestInit = {}, timeoutMs 
  * Brez toplega bazena (ta je samo za Googlove gostitelje).
  */
 export async function omnirouteFetch(url: string, init: RequestInit = {}, timeoutMs = PROVIDER_TIMEOUT_MS, zgornjaMeja = PROVIDER_TIMEOUT_MS): Promise<Response> {
+  await zavrniCeSamoMoje();
   if (!veljavenNaslovOmniroute(url)) throw new Error("Naslov OmniRoute ni veljaven: http samo za 127.0.0.1 ali localhost, sicer https.");
   const rok = Math.max(500, Math.min(Math.min(zgornjaMeja, PROVIDER_TIMEOUT_PRIPONKE_MS), Math.round(timeoutMs)));
   const zacetek = performance.now();
@@ -471,14 +490,16 @@ async function zavrnitevZaKlic(provider: BrainProvider, naslov: string | undefin
 }
 
 /** NALOGA-77: Linin lokalni streznik tece samo, ko ga rabimo - zazene se pred klicem (za drug naslov nic). */
-async function zagotoviLokalneZa(naslov: string | undefined): Promise<void> {
+/** false = Linin lokalni naslov brez nasega zivega streznika: ne posljemo (slepi pregled 77 #2, tuj poslusalec na vratih). */
+async function zagotoviLokalneZa(naslov: string | undefined): Promise<boolean> {
   try {
     const { zagotoviLokalne } = await import("./lokalni-mozgani.server.ts");
-    await zagotoviLokalne(naslov);
+    return await zagotoviLokalne(naslov);
   } catch {
-    /* klic sam vrne napako, ce streznika ni */
+    return false;
   }
 }
+const LOKALNI_NI_ZAGNAN = "Lokalni možgani se niso zagnali, zato klica nisem poslala.";
 
 export async function callProvider(input: ProviderCall): Promise<RezultatPonudnika> {
   const modelKlica = cleanModel(input.model, input.provider);
@@ -619,7 +640,7 @@ async function callLastni(input: ProviderCall): Promise<RezultatPonudnika> {
       ...(input.system !== undefined ? { system: input.system } : {}),
       ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
     });
-    await zagotoviLokalneZa(naslov.naslov);
+    if (!(await zagotoviLokalneZa(naslov.naslov))) return { ok: false, sporocilo: LOKALNI_NI_ZAGNAN };
     // naloga 69: izrecno daljsi rok velja tudi za lasten streznik
     const response = await lastniFetch(url, input.signal ? { ...init, signal: input.signal } : init, input.timeoutMs, Math.max(PROVIDER_TIMEOUT_MS, input.zgornjiRokMs ?? 0));
     if (response.status >= 300 && response.status < 400) return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
@@ -1427,7 +1448,7 @@ export async function callProviderZOrodji(
     );
     const reqInit = moznosti.signal ? { ...init, signal: moznosti.signal } : init;
     const rok = moznosti.timeoutMs ?? PROVIDER_TIMEOUT_PRIPONKE_MS;
-    if (zNaslovom.provider === "custom") await zagotoviLokalneZa(zNaslovom.naslov);
+    if (zNaslovom.provider === "custom" && !(await zagotoviLokalneZa(zNaslovom.naslov))) return { ok: false, sporocilo: LOKALNI_NI_ZAGNAN };
     const response =
       zNaslovom.provider === "custom"
         ? await lastniFetch(url, reqInit, rok, PROVIDER_TIMEOUT_PRIPONKE_MS)

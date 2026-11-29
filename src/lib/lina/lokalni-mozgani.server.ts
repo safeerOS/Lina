@@ -11,8 +11,9 @@
  */
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { createWriteStream, existsSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import { mkdir, readdir, readFile, realpath, rename, rm, statfs, writeFile } from "node:fs/promises";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -325,13 +326,22 @@ function okolje(koren: string, mapaStreznika: string): Record<string, string> {
   return env;
 }
 
-async function pripravljen(odv: Pick<Odvisnosti, "fetch">, vrata: number, rokMs: number, otrok: ChildProcess): Promise<boolean> {
+const ziv = (o: ChildProcess) => o.exitCode === null && o.signalCode === null;
+
+/**
+ * Slepi pregled 77 #2: pripravljen je samo NAS streznik - /v1/models z nasim kljucem (tuj poslusalec na vratih kljuca ne pozna
+ * ali ga ne sme dobiti: kljuc gre samo na naslov, kjer tece nas otrok) in otrok je po odgovoru se ziv.
+ */
+async function pripravljen(odv: Pick<Odvisnosti, "fetch">, vrata: number, rokMs: number, otrok: ChildProcess, kljuc: string): Promise<boolean> {
   const konec = Date.now() + rokMs;
   while (Date.now() < konec) {
-    if (otrok.exitCode !== null) return false;
+    if (!ziv(otrok)) return false;
     try {
-      const r = await odv.fetch(`http://127.0.0.1:${vrata}/health`, { redirect: "error", signal: AbortSignal.timeout(2000) });
-      if (r.ok) return true;
+      const h = await odv.fetch(`http://127.0.0.1:${vrata}/health`, { redirect: "error", signal: AbortSignal.timeout(2000) });
+      if (h.ok && ziv(otrok)) {
+        const r = await odv.fetch(`http://127.0.0.1:${vrata}/v1/models`, { redirect: "error", headers: { authorization: `Bearer ${kljuc}` }, signal: AbortSignal.timeout(2000) });
+        if (r.ok && ziv(otrok)) return true;
+      }
     } catch {
       /* se nalaga */
     }
@@ -346,15 +356,51 @@ function ponastaviMirovanje(s: Globalno): void {
   s.mirovanje.unref?.();
 }
 
+/** Slepi pregled 77 #3: nas llama-server iz prejsnjega zagona Line (po SIGKILL ali sesutju) - samo, ce je izvrsljiva datoteka nasa (Linux /proc). */
+async function ustaviSiroto(pid: number | undefined, streznik: string): Promise<void> {
+  if (!pid || !Number.isInteger(pid) || pid <= 1) return;
+  try {
+    if ((await realpath(`/proc/${pid}/exe`)) !== streznik) return;
+    process.kill(pid, "SIGTERM");
+  } catch {
+    /* ni procesa ali ni Linux (Windows: NEPREVERJENO, sirota ostane do odjave) */
+  }
+}
+
+/** Ali so vrata na 127.0.0.1 prosta (nihce ne poslusa). */
+function vrataProsta(vrata: number): Promise<boolean> {
+  return new Promise((r) => {
+    const st = net.createServer();
+    st.once("error", () => r(false));
+    st.listen(vrata, "127.0.0.1", () => st.close(() => r(true)));
+  });
+}
+
+/** Proste vrata: zeljena, sicer nakljucna prosta od sistema. */
+async function izberiVrata(zeljena: number): Promise<number> {
+  if (await vrataProsta(zeljena)) return zeljena;
+  return new Promise((r, z) => {
+    const st = net.createServer();
+    st.once("error", z);
+    st.listen(0, "127.0.0.1", () => {
+      const a = st.address();
+      st.close(() => (a && typeof a === "object" ? r(a.port) : z(new Error("ni vrat"))));
+    });
+  });
+}
+
 async function zazeni(root: string, oznaka: Oznaka, odv: Odvisnosti): Promise<void> {
   const s = g();
-  if (s.otrok && s.otrok.exitCode === null) return;
+  if (s.otrok && ziv(s.otrok)) return;
   const koren = path.join(root, MAPA);
   const streznik = await realpath(oznaka.streznik);
   const model = await realpath(oznaka.datotekaModela);
   // Varovalo: zaganjamo samo datoteke znotraj Linine mape (oznako bi lahko kdo spremenil na disku).
   const pravi = await realpath(koren);
   if (!streznik.startsWith(pravi + path.sep) || !model.startsWith(pravi + path.sep)) throw new NapakaNamestitve("Namestitev lokalnih možganov ni veljavna.");
+  await ustaviSiroto(oznaka.pid, streznik);
+  // Tuj poslusalec na nasih vratih: ne zazenemo in kljuca ne posljemo (pripravljen to preveri se z avtentikacijo).
+  if (!(await vrataProsta(oznaka.vrata))) throw new NapakaNamestitve("Vrata lokalnih možganov zaseda drug program.");
   const izvajalnik = odv.izvajalnik(kljucPlatforme(odv.platforma, odv.arh), "vulkan");
   const gpu = izvajalnik !== null && oznaka.izvajalnik === izvajalnik.datoteka;
   const args = argumentiStreznika({ model, vrata: oznaka.vrata, datotekaKljuca: path.join(koren, KLJUC), niti: Math.max(1, os.cpus().length - 1), gpu });
@@ -364,7 +410,8 @@ async function zazeni(root: string, oznaka: Oznaka, odv: Odvisnosti): Promise<vo
   otrok.once("exit", () => {
     if (g().otrok === otrok) g().otrok = null;
   });
-  if (!(await pripravljen(odv, oznaka.vrata, odv.rokZagonaMs, otrok))) {
+  if (otrok.pid) await writeJson(koren, OZNAKA, { ...oznaka, pid: otrok.pid }).catch(() => undefined);
+  if (!(await pripravljen(odv, oznaka.vrata, odv.rokZagonaMs, otrok, await kljucApi(koren)))) {
     otrok.kill("SIGKILL");
     s.otrok = null;
     throw new NapakaNamestitve("Lokalni strežnik se ni zagnal. Morda je zaseden pomnilnik ali vrata.");
@@ -376,22 +423,26 @@ async function zazeni(root: string, oznaka: Oznaka, odv: Odvisnosti): Promise<vo
  * Pred klicem modela (callProvider/callProviderZOrodji, ogrevanje klica): ce je naslov Linin lokalni streznik, ga zazene (ce ne tece)
  * in podaljsa mirovanje. Za drug naslov ne naredi nicesar. Napake ne vrze (klic sam vrne razumljivo napako, ce streznika ni).
  */
-export async function zagotoviLokalne(naslov: string | undefined, dir?: string): Promise<void> {
+export async function zagotoviLokalne(naslov: string | undefined, dir?: string): Promise<boolean> {
+  let nas = false;
   try {
     const root = resolveDataDir(dir);
     const oznaka = await preberiOznako(root);
-    if (!oznaka || naslov !== naslovLokalnih(oznaka.vrata)) return;
+    if (!oznaka || naslov !== naslovLokalnih(oznaka.vrata)) return true;
+    nas = true;
     const s = g();
-    if (s.otrok && s.otrok.exitCode === null) {
+    if (s.otrok && ziv(s.otrok)) {
       ponastaviMirovanje(s);
-      return;
+      return true;
     }
     s.zaganjam ??= zazeni(root, oznaka, s.odv ?? privzeteOdvisnosti()).finally(() => {
       g().zaganjam = null;
     });
     await s.zaganjam;
+    return s.otrok !== null && ziv(s.otrok);
   } catch {
-    /* klic vrne svojo napako */
+    // Slepi pregled 77 #2: Linin naslov brez nasega zivega streznika - klica (kljuc, vsebina) ne posljemo nikomur na teh vratih.
+    return !nas;
   }
 }
 
@@ -552,6 +603,8 @@ async function izvediNamestitev(root: string, token: string | null, izbran: unkn
   nastaviFazo("model", model.velikost);
   await mkdir(path.join(koren, "modeli"), { recursive: true, mode: 0o700 });
   const datotekaModela = path.join(koren, "modeli", model.datoteka);
+  // Slepi pregled 77 #9: obstojeca datoteka (prejsnja namestitev) se uporabi samo z ujemajoco vsoto.
+  if (existsSync(datotekaModela) && !(await vsotaDatoteke(datotekaModela, model.sha256))) await rm(datotekaModela, { force: true });
   if (!existsSync(datotekaModela)) {
     const delna = `${datotekaModela}.delno`;
     await prenesiPreverjeno(odv, urlModela(model), delna, model, (b) => (g().preneseno = b));
@@ -562,7 +615,7 @@ async function izvediNamestitev(root: string, token: string | null, izbran: unkn
   nastaviFazo("zagon");
   const kljuc = randomBytes(24).toString("base64url");
   await writeFile(path.join(koren, KLJUC), `${kljuc}\n`, { mode: 0o600 });
-  const oznaka: Oznaka = { izvajalnik: izvajalnik.datoteka, streznik, model: model.id, datotekaModela, vrata: odv.vrata };
+  const oznaka: Oznaka = { izvajalnik: izvajalnik.datoteka, streznik, model: model.id, datotekaModela, vrata: await izberiVrata(odv.vrata) };
   await writeJson(koren, OZNAKA, oznaka);
   await zazeni(root, oznaka, odv);
 
@@ -595,8 +648,9 @@ export async function odstraniLokalne(token: string | null, dir?: string): Promi
     }
     const { pozabiMojoNapravo } = await import("./moje-naprave.server.ts");
     await pozabiMojoNapravo(root, { samoNaslov: naslov });
-    await rm(path.join(root, MAPA), { recursive: true, force: true });
   }
+  // Slepi pregled 77 #8: mapa lokalni-mozgani je samo Linina (tudi ostanki neuspele namestitve brez oznake).
+  await rm(path.join(root, MAPA), { recursive: true, force: true });
   nastaviMocLokalnih(null);
   nastaviFazo("caka");
   g().napaka = null;
@@ -606,4 +660,14 @@ export async function odstraniLokalne(token: string | null, dir?: string): Promi
 /** Ali je Lina namestila lokalne mozgane (oznaka v mapi). */
 export async function lokalniNamesceni(dir?: string): Promise<boolean> {
   return (await preberiOznako(resolveDataDir(dir))) !== null;
+}
+
+async function vsotaDatoteke(pot: string, pricakovana: string): Promise<boolean> {
+  const hash = createHash("sha256");
+  try {
+    await pipeline(createReadStream(pot), hash);
+    return vsotaEnaka(hash.digest("hex"), pricakovana);
+  } catch {
+    return false;
+  }
 }
