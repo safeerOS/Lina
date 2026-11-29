@@ -1005,7 +1005,7 @@ export function GradnjeKartica() {
           <select value={tok} onChange={(e) => setTok(e.target.value as Tok)} className={POLJE}>
             {stanje.tokovi.map((x) => (
               <option key={x.tok} value={x.tok}>
-                {x.vrsta === "apk" ? t("ghTokApk") : t("ghTokDeb")}
+                {x.vrsta === "apk" ? t("ghTokApk") : x.vrsta === "zaupno" ? t("ghTokZaupno") : t("ghTokDeb")}
               </option>
             ))}
           </select>

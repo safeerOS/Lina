@@ -684,7 +684,10 @@ export async function potisniVejo(root: string, o: { mapa: string; commit: strin
  * opravljen pregled kode in uspel poln tek na testnem PC; veja na GitHubu mora biti PRAV na tem commitu (predlog prebere vrh veje).
  * Nastane predlog gradnje, ki ga potrdi lastnik (gradnje-github: potrdi -> gh workflow run); spremljanje prebere opozorila in sha256.
  */
-export async function sproziGradnjoNaGithubu(root: string, o: { tok: "gradnja.yml" | "racunalnik.yml"; veja: string; commit: string }, odv: OdvisnostiRazvoja = {}): Promise<import("./gradnje-github.server.ts").ZapisGradnje> {
+export async function sproziGradnjoNaGithubu(root: string, o: { tok: import("./gradnje-github.ts").Tok; veja: string; commit: string }, odv: OdvisnostiRazvoja = {}): Promise<import("./gradnje-github.server.ts").ZapisGradnje> {
+  // naloga 49: zaprt seznam tokov (gradnja.yml, racunalnik.yml in zaupna-gradnja.yml iz naloge 45) - vse gredo skozi ista vrata
+  const { jeTok } = await import("./gradnje-github.ts");
+  if (!jeTok(o.tok)) ni("Tok ni na zaprtem seznamu gradenj.");
   const pr = await razlogPregleda(root, o.commit);
   if (pr) ni(pr);
   if (!uspelTek(await preberi(root), o.commit)) ni("Za ta commit ni uspesnega polnega teka na testnem PC: gradnja na GitHubu se ne sprozi.");

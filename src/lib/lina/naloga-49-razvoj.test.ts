@@ -131,3 +131,97 @@ describe("naloga 49 tocka 3: nastavitev testnega PC v vmesniku", () => {
     assert.ok(!imena.some((x) => /testn|testni_pc|nastavi_testni/i.test(x)), imena.join(", "));
   });
 });
+
+describe("naloga 49 tocka 4: zaupna gradnja skozi ista vrata", () => {
+  const SHA = "a".repeat(40);
+  function lazniGh(klici: string[], stanje: { teki: string }) {
+    return async (_p: string, args: readonly string[]) => {
+      const a = args.join(" ");
+      klici.push(a);
+      if (a.startsWith("api --paginate repos/safeerOS/Lina/branches")) return "main\nfunkcija\n";
+      if (a.startsWith("api repos/safeerOS/Lina/branches/")) return `${SHA}\n`;
+      if (a === "api repos/safeerOS/Lina --jq .default_branch") return "main\n";
+      if (a.startsWith("run list")) return stanje.teki;
+      if (a.startsWith("run view")) return JSON.stringify({ status: "completed", conclusion: "success", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), jobs: [] });
+      return "";
+    };
+  }
+
+  it("zaupni tok je na zaprtem seznamu: samo privzeta veja, pregled kode pred zagonom, izhodi se ne prenesejo in ne namestijo", async () => {
+    const e = await okolje();
+    const { setupOwner } = await import("./auth.server.ts");
+    const token = await setupOwner("geslo-test-1234", e.root);
+    const gg = await import("./gradnje-github.server.ts");
+    const { TOKOVI } = await import("./gradnje-github.ts");
+    assert.equal(TOKOVI["zaupna-gradnja.yml"].vrsta, "zaupno");
+    const klici: string[] = [];
+    const st = { teki: "[]" };
+    let pregled: string | null = "Commit ni pregledan.";
+    const o = { spremljaj: false, najdi: (p: string) => (p === "gh" ? "/opt/gh/bin/gh" : null), izvedi: lazniGh(klici, st), pregled: async () => pregled };
+    assert.equal(await gg.predlagajGradnjo(e.root, "zaupna-gradnja.yml", "funkcija", o, "lastnik", true), null, "zaupni tok samo s privzete veje");
+    const z = (await gg.predlagajGradnjo(e.root, "zaupna-gradnja.yml", "main", o, "lastnik", true))!;
+    assert.ok(z, "predlog za privzeto vejo");
+    await assert.rejects(gg.ukazGradenj(token, { ukaz: "potrdi", id: z.id, zgostitev: z.zgostitev }, e.root, o), { razlog: "pregled" });
+    assert.ok(!klici.some((a) => a.startsWith("workflow run")), "brez pregleda ni zagona");
+    pregled = null;
+    await gg.ukazGradenj(token, { ukaz: "potrdi", id: z.id, zgostitev: z.zgostitev }, e.root, o);
+    assert.ok(klici.some((a) => a.startsWith("workflow run zaupna-gradnja.yml -R safeerOS/Lina --ref main")));
+    st.teki = JSON.stringify([{ databaseId: 900, headSha: SHA, createdAt: new Date(Date.now() + 1000).toISOString() }]);
+    await gg.spremljajGradnje(e.root, o);
+    await gg.spremljajGradnje(e.root, o);
+    const g = (await gg.stanjeGradenj(token, e.root, o)).gradnje.find((x) => x.id === z.id)!;
+    assert.equal(g.stanje, "koncano");
+    assert.equal(g.lahkoNamesti, false, "zaupnih izhodov Lina ne namesti");
+    assert.ok(!klici.some((a) => a.startsWith("run download")), "sifrirani izhodi se ne prenesejo");
+  });
+
+  it("sproziGradnjoNaGithubu: tok zunaj zaprtega seznama zavrnjen; zaupni tok brez pregleda zavrnjen", async () => {
+    const e = await okolje();
+    const rt = await import("./razvojni-tok.server.ts");
+    await assert.rejects(rt.sproziGradnjoNaGithubu(e.root, { tok: "tuj-tok.yml" as never, veja: "main", commit: SHA }), /zaprtem seznamu/);
+    await assert.rejects(rt.sproziGradnjoNaGithubu(e.root, { tok: "zaupna-gradnja.yml", veja: "main", commit: SHA }), /pregled/i);
+  });
+
+  it("potisk zaupne kode: brez pregleda kode in polnega teka zavrnjen ze ob predlogu; vrata se preverijo znova ob izvedbi", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const z = await import("./zaupno.server.ts");
+    const e = await okolje();
+    const repo = path.join(e.delo, "repo");
+    const gol = path.join(e.baza, "gol.git");
+    const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=Safeer", "-c", "user.email=info@safeer.si", "-c", "commit.gpgsign=false", ...a], { cwd, encoding: "utf8" }).trim();
+    await mkdir(repo, { recursive: true });
+    g(e.baza, "init", "-q", "--bare", gol);
+    g(repo, "init", "-q", "-b", "main");
+    await writeFile(path.join(repo, "a.txt"), "a\n");
+    g(repo, "add", "a.txt");
+    g(repo, "commit", "-q", "-m", "a");
+    g(repo, "remote", "add", "origin", gol);
+    const odv = { dom: path.join(e.baza, "dom"), zacasnaKoren: e.baza, uporabnik: "anaprimer" };
+    await assert.rejects(z.predlagajDejanje(e.root, { vrsta: "potisk", repo, veja: "zaupno" }, odv), /ista vrata/, "privzeta vrata: ni pregleda, ni teka");
+    let vrata: string | null = null;
+    const pr = await z.predlagajDejanje(e.root, { vrsta: "potisk", repo, veja: "zaupno" }, { ...odv, vrata: async () => vrata });
+    vrata = "Pregled kode za commit ni opravljen.";
+    await assert.rejects(z.potisniZaupno(e.root, { id: pr.id, zgostitev: pr.zgostitev }, { ...odv, vrata: async () => vrata }), /ista vrata/);
+    assert.equal(g(gol, "branch", "--list"), "", "nic ni potisnjeno");
+  });
+});
+
+describe("naloga 49 tocka 4: zgostitev potrditve zaupnega dejanja nikoli v izid orodja modela", () => {
+  it("predlagajDejanje, potisniZaupno in nastaviSkrivnostCI klice samo zaupno.server.ts (ne orodje, ne pogovor, ne vmesnik modela)", async () => {
+    const { readdir, readFile } = await import("node:fs/promises");
+    const koren = path.resolve(import.meta.dirname, "../..");
+    const klicatelji: string[] = [];
+    const preglej = async (d: string): Promise<void> => {
+      for (const x of await readdir(d, { withFileTypes: true })) {
+        const p = path.join(d, x.name);
+        if (x.isDirectory()) await preglej(p);
+        else if (/\.(ts|tsx|mts|mjs)$/.test(x.name) && !/\.(test|spec)\./.test(x.name) && /\b(predlagajDejanje|potisniZaupno|nastaviSkrivnostCI)\b/.test(await readFile(p, "utf8"))) klicatelji.push(path.relative(koren, p));
+      }
+    };
+    await preglej(koren);
+    assert.deepEqual(klicatelji, [path.join("lib", "lina", "zaupno.server.ts")]);
+    const e = await okolje();
+    const imena = orodjaLine(e.root).map((o) => o.definicija.ime);
+    assert.ok(!imena.some((x) => /potisni_zaupno|nastavi_skrivnost|predlagaj_dejanje/.test(x)), imena.join(", "));
+  });
+});

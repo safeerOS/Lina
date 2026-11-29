@@ -42,7 +42,25 @@ export type ZaupnoOdv = {
   /** Uporabnisko ime za pregled pred potiskom (privzeto userInfo().username). */
   uporabnik?: string;
   zdaj?: () => number;
+  /**
+   * Naloga 49 (tocka 4): ista vrata kot navadna gradnja - pregled kode in uspel poln tek na testnem PC za commit (razvojni-tok).
+   * Vrne razlog zavrnitve ali null. Privzeto razvojni-tok; preizkusi lahko podajo svoja.
+   */
+  vrata?: (root: string, commit: string) => Promise<string | null>;
 };
+
+/** Naloga 49: privzeta vrata potiska zaupne kode (pregled kode + poln tek za TA commit); napaka = zavrnitev. */
+async function vrataPotiska(root: string, commit: string, odv: ZaupnoOdv): Promise<string | null> {
+  if (odv.vrata) return odv.vrata(root, commit).catch(() => "Vrat ni bilo mogoce preveriti.");
+  try {
+    const rt = await import("./razvojni-tok.server.ts");
+    const pr = await rt.razlogPregleda(root, commit);
+    if (pr) return pr;
+    return (await rt.jeUspelTek(root, commit)) ? null : "Za ta commit ni uspesnega polnega teka na testnem PC (poln_preizkus).";
+  } catch {
+    return "Vrat (pregled kode, poln tek) ni bilo mogoce preveriti.";
+  }
+}
 
 export const MAPA_ZAUPNO = "zaupno";
 const DATOTEKA_STANJA = "stanje.json";
@@ -1026,6 +1044,9 @@ export async function predlagajDejanje(
     const r = await git(odv, repo, ["rev-parse", "--verify", "HEAD^{commit}"]);
     if (r.koda !== 0) throw new NapakaZaupno("Repozitorij nima commita.");
     d = { vrsta: "potisk", repo, oddaljeni, url, veja: vhod.veja, commit: r.izhod.toString("utf8").trim() };
+    // naloga 49: vrata ze ob predlogu (lastnik ne potrdi potiska, ki bi ga koda nato zavrnila)
+    const v = await vrataPotiska(root, d.commit, odv);
+    if (v) throw new NapakaZaupno(`Potisk zaupne kode gre skozi ista vrata kot gradnja: ${v}`);
   } else {
     const s = await preberiStanje(root);
     if (!s.ci) throw new NapakaZaupno("Kljuca A se ni (najprej pripravi_zaupno_gradnjo).");
@@ -1076,6 +1097,9 @@ export async function potisniZaupno(root: string, potrditev: unknown, odv: Zaupn
   const zdaj = await git(odv, d.repo, ["rev-parse", "--verify", "HEAD^{commit}"]);
   if (zdaj.izhod.toString("utf8").trim() !== d.commit) throw new NapakaZaupno("Veja se je od predloga premaknila; lastnik je potrdil drug commit.");
   if ((await urlOddaljenega(odv, d.repo, d.oddaljeni)) !== d.url) throw new NapakaZaupno("Naslov oddaljenega repozitorija se je od predloga spremenil.");
+  // naloga 49: ista vrata kot navadna gradnja tudi ob izvedbi (pregled kode ali tek sta lahko medtem razveljavljena)
+  const vrata = await vrataPotiska(root, d.commit, odv);
+  if (vrata) throw new NapakaZaupno(`Potisk zaupne kode gre skozi ista vrata kot gradnja: ${vrata}`);
   // nastavitev se je lahko spremenila po predlogu (agent, zunanja koda): preveri pred vsakim ukazom, ki gre na omrezje
   await preveriNastavitveRepo(odv, d.repo);
   // lokalne sledilne veje lahko lazejo (podtaknjene ali zastarele): pregled od dejanskih vrhov cilja, ki jih lokalno imamo

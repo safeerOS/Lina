@@ -46,7 +46,8 @@ async function okolje() {
   const dom = path.join(baza, "dom", IME);
   const shm = path.join(baza, "shm");
   for (const m of [root, dom, shm]) await mkdir(m, { recursive: true });
-  const odv: ZaupnoOdv = { dom, zacasnaKoren: shm, uporabnik: IME };
+  // naloga 49: vrata potiska (pregled kode in poln tek za commit) so tu odprta; zaprta vrata preizkusa naloga-49-razvoj.test.ts
+  const odv: ZaupnoOdv = { dom, zacasnaKoren: shm, uporabnik: IME, vrata: async () => null };
   return { baza, root, dom, shm, odv, mapaKljucev: path.join(dom, "Dokumenti", "Lina-kljuci") };
 }
 

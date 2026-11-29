@@ -57,6 +57,7 @@ import {
   type RazlogGradnje,
   type StanjeGradnje,
   type Tok,
+  type VrstaGradnje,
 } from "./gradnje-github.ts";
 import type { IzidZagona } from "./posodobitev.server.ts";
 import { kljucObsega, nizDovoljenja } from "./dovoljenja-podobne.ts";
@@ -141,7 +142,7 @@ export type JavnoStanjeGradenj = {
   vklopljeno: boolean;
   geslo: boolean;
   gh: boolean;
-  tokovi: Array<{ tok: Tok; vrsta: "apk" | "deb"; paket: string }>;
+  tokovi: Array<{ tok: Tok; vrsta: VrstaGradnje; paket: string }>;
   veje: string[];
   /** Veje, iz katerih se sme namestiti deb (lastnik jih oznaci; privzeto privzeta veja repozitorija, ce je znana). */
   namestitevVeje: string[];
@@ -393,7 +394,7 @@ function javna(s: Stanje, g: ZapisGradnje, zdaj: Date, dovoljene: string[] | nul
     .map((x) => Date.parse(x.konec!) - Date.parse(x.zacetekTeka!));
   const zacetek = Date.parse(g.zacetekTeka ?? g.potrjeno ?? "");
   const ocenaKonca = AKTIVNA.includes(g.stanje) && Number.isFinite(zacetek) ? new Date(oceniKonec(zacetek, trajanja, vrsta)).toISOString() : null;
-  const lahkoNamesti = g.stanje === "koncano" && g.paket !== null && g.commit !== null
+  const lahkoNamesti = g.stanje === "koncano" && g.paket !== null && g.commit !== null && vrsta !== "zaupno"
     && (vrsta === "deb" ? dovoljene === null || dovoljene.includes(g.veja) : g.podpis === "ujema" && dovoljene !== null && dovoljene.includes(g.veja));
   return { ...g, stanje: jePotekel(g, zdaj) ? "poteklo" : g.stanje, ocenaKonca, lahkoNamesti };
 }
@@ -438,6 +439,11 @@ async function dodajPredlog(root: string, izvor: IzvorGradnje, tok: unknown, vej
     // lastnik potrdi tocno ta commit (A-3); privzeta veja se prebere enkrat (veja, dovoljena za namestitev, ce je lastnik ne doloci)
     const commit = await vrhVeje(o, root, v);
     s.privzeta ??= await privzetaVeja(o, root);
+    // naloga 49: zaupni tok tece samo s privzete veje (pogoj v toku); predlog za drugo vejo bi bil prazen tek
+    if (TOKOVI[tok].vrsta === "zaupno" && (!s.privzeta || v !== s.privzeta)) {
+      await zapisi(root, s);
+      throw new GradnjaNapaka("veja");
+    }
     const g: ZapisGradnje = {
       id: randomBytes(8).toString("hex"),
       izvor,
@@ -801,6 +807,11 @@ async function korak(o: Odv, root: string, g: ZapisGradnje): Promise<void> {
   g.anotacije = await anotacije(o, root, tek.opravila);
   if (tek.conclusion !== "success") {
     g.stanje = "neuspesno";
+    return;
+  }
+  // naloga 49: zaupna gradnja - izhodi ostanejo sifrirani na GitHubu (lastnikov kljuc); Lina jih ne prenese
+  if (TOKOVI[g.tok].vrsta === "zaupno") {
+    g.stanje = "koncano";
     return;
   }
   g.stanje = "prenasa";
