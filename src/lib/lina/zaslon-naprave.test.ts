@@ -76,7 +76,8 @@ function lazno(n: Naprava, o: { okno?: string | null; brezXdotool?: boolean; oko
     }
     if (a === "exec-out screencap -p") return out(PNG);
     if (a === "exec-out uiautomator dump /dev/tty") return out(`${n.xml ?? ""}UI hierchary dumped to: /dev/tty`);
-    if (a.startsWith("shell pm path ")) return out(a.endsWith(PAKET) ? "package:/data/app/base.apk\n" : "");
+    // namesceno je vse razen com.ni.namescena (zasebno aplikacijo mora zavrniti koda, ne lazni pm)
+    if (a.startsWith("shell pm path ")) return out(a.endsWith("com.ni.namescena") ? "" : "package:/data/app/base.apk\n");
     if (a.startsWith("shell monkey ")) return out("Events injected: 1\n");
     if (a.startsWith("shell pidof ")) return out(n.pid ? `${n.pid}\n` : "");
     if (a.startsWith("logcat -d --pid=")) return out(n.logcat ?? "");
@@ -401,9 +402,10 @@ describe("naloga 43: ciste funkcije in hramba", () => {
     const m = path.join(root, "delo", NALOGA, "zaslon");
     await mkdir(m, { recursive: true });
     await writeFile(path.join(m, "a.png"), PNG);
-    await mkdir(path.join(root, "delo", "drugo"), { recursive: true });
+    // "../drugo" bi brez preverbe id kazal na <podatki>/drugo/zaslon
+    await mkdir(path.join(root, "drugo", "zaslon"), { recursive: true });
     await izbrisiZaslonNaloge(root, "../drugo");
-    assert.equal(existsSync(path.join(root, "delo", "drugo")), true);
+    assert.equal(existsSync(path.join(root, "drugo", "zaslon")), true);
     await izbrisiZaslonNaloge(root, NALOGA);
     assert.equal(existsSync(m), false);
   });
