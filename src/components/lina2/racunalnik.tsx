@@ -107,6 +107,8 @@ function opisRazloga(r: RazlogNaloge): string {
       return t("vdRZaposleno");
     case "ni-zdruzitve":
       return t("vdRNiZdruzitve");
+    case "ozadje-konec":
+      return t("rcROzadjeKonec");
     default:
       return `${t("rcRSplosno")} (${r})`;
   }

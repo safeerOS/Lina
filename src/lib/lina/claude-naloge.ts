@@ -50,6 +50,8 @@ export const RAZLOGI = [
   "mapa-zasedena", "mapa-povezava", "besedilo-nevidni", "peskovnik",
   // Lina kot vodja (claude-naloge-vodja): kopija ni uspela, izvirnik se je spremenil od osnove, zdruzitev tece, ni zdruzitve
   "kopija", "izvirnik", "zaposleno", "ni-zdruzitve",
+  // naloga 59: agent v ozadju se je koncal brez porocila (izid v dnevniku teka)
+  "ozadje-konec",
 ] as const;
 export type RazlogNaloge = (typeof RAZLOGI)[number];
 

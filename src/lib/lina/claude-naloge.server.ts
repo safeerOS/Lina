@@ -242,7 +242,7 @@ export type Odvisnosti = {
    */
   zazeniVLini?: (root: string, naloga: string, program: string, poziv: string, cwd: string, okolje: NodeJS.ProcessEnv) => Promise<number>;
   /** Naloga 59: zagon agenta v ozadju (ukaz = peskovnik + program + argv); privzeto zazeniGrokVOzadju. */
-  zazeniOzadje?: (root: string, naloga: string, ukaz: readonly string[], cwd: string, okolje: NodeJS.ProcessEnv) => Promise<number>;
+  zazeniOzadje?: (root: string, naloga: string, ukaz: readonly string[], cwd: string, okolje: NodeJS.ProcessEnv, obKoncu?: () => void) => Promise<number>;
 };
 
 export type JavnaNaloga = {
@@ -1101,8 +1101,9 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   z.razlog = null;
   await zapisi(root, s);
   try {
+    const zazeniOzadje = o.zazeniOzadje ?? ((r: string, n: string, u: readonly string[], c: string, e: NodeJS.ProcessEnv, k?: () => void) => zazeniGrokVOzadju(r, n, u, c, e, { obKoncu: k }));
     const pid = ozadje
-      ? await (o.zazeniOzadje ?? zazeniGrokVOzadju)(root, z.id, [...peskovnik, program, ...argvGrokOzadje(pozivZaClaude(z.id), delovna)], delovna, okoljeZaAgenta())
+      ? await zazeniOzadje(root, z.id, [...peskovnik, program, ...argvGrokOzadje(pozivZaClaude(z.id), delovna)], delovna, okoljeZaAgenta(), () => void konecOzadja(root, z.id))
       : vLini
         ? await vLini(root, z.id, program, pozivZaClaude(z.id), delovna, okoljeZaAgenta())
         : "razlog" in terminal || !argv
@@ -1118,6 +1119,22 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
     z.razlog = "zagon";
   }
   await zapisi(root, s);
+}
+
+/**
+ * Naloga 59: konec agenta v ozadju je gotov (izhod procesa). Brez porocila naloga ne sme zasedati mesta do roka 2 h (stejeMedHkratne):
+ * stanje »napaka«, razlog »ozadje-konec«; s porocilom ostane obicajna pot (razporejevalnik: koncano/nepopolno, vodja).
+ */
+async function konecOzadja(root: string, id: string): Promise<void> {
+  await vVrsti(root, async () => {
+    const s = await preberi(root);
+    const z = s.naloge.find((n) => n.id === id);
+    if (!z || (z.stanje !== "tece" && z.stanje !== "zaganja") || (await preberiPorocilo(root, z))) return;
+    z.stanje = "napaka";
+    z.razlog = "ozadje-konec";
+    if (z.vodja && !jeKoncnaFaza(z.vodja.faza)) z.vodja.faza = "prazno";
+    await zapisi(root, s);
+  }).catch(() => undefined);
 }
 
 // ------------------------------------------------------------------ dogodek »naloga koncana«
@@ -1950,6 +1967,8 @@ async function preklici(root: string, id: unknown): Promise<void> {
     if (!z) throw new ClaudeNalogaNapaka("ni-najdeno");
     if (ozadje(z)) ustaviGrokVOzadju(root, z.id);
     z.stanje = "preklicano";
+    // preklicano delo se ne pregleda in ne zdruzi: faza vodje koncna, sicer bi vsaka nova naloga v projektu sla v kopijo (potrebujeKopijo)
+    if (z.vodja && !jeKoncnaFaza(z.vodja.faza)) z.vodja.faza = "prazno";
     await zapisi(root, s);
   });
 }
