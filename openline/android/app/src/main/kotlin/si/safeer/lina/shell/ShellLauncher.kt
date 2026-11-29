@@ -72,6 +72,8 @@ object ShellLauncher {
     @Synchronized
     fun stopAndWipe(context: Context): Boolean {
         val client = ShellClient(context)
+        // seznanjanje, odprto v prejsnji lupini, zapri, preden lupina izgine (slepi pregled 94, 3)
+        AdbKeyWatch.zapriOdprto(context, client)
         client.exit()
         var acknowledged = false
         runCatching {

@@ -3,6 +3,7 @@ package si.safeer.lina.shell
 import android.os.Process
 import android.util.Log
 import si.safeer.lina.audio.CallAudioEngine
+import si.safeer.lina.protocol.AdbPairingRenewal
 import si.safeer.lina.protocol.MediaStream
 import si.safeer.lina.protocol.ShellAuth
 import si.safeer.lina.protocol.ShellCrashGuard
@@ -99,14 +100,50 @@ object ShellServerMain {
                 }
             }
             "stop" -> engine.stop(op["callId"]?.takeIf { it.isNotEmpty() })
+            // Naloga 94: geslo izbere Lina, gre samo po overjenem 127.0.0.1 in nikoli v dnevnik.
+            AdbPairingRenewal.OP_OPEN -> {
+                val secret = AdbPairingRenewal.parseOpen(raw)
+                    ?: return JSONObject().put("ok", false).put("error", "zavrnjeno")
+                if (!pairingWindow.tryOpen()) return JSONObject().put("ok", false).put("error", "odprto")
+                // cuvaj tece od trenutka odprtja okna, tudi ce klic spodaj pade (odgovor sistema se je lahko izgubil)
+                Thread({
+                    Thread.sleep(AdbPairingRenewal.WINDOW_MS)
+                    // dokler zapiranje ne uspe (mrtev binder, zaposlen sistem), poskusa znova; okno ostane zaprto za nova odprtja
+                    while (pairingWindow.overdue()) {
+                        if (closePairing()) break
+                        Thread.sleep(PAIRING_CLOSE_RETRY_MS)
+                    }
+                }, "lina-seznanjanje-cuvaj").apply { isDaemon = true }.start()
+                if (!runCatching { AdbPairingBinder.open(secret.name, secret.password) }.isSuccess) {
+                    closePairing()
+                    return JSONObject().put("ok", false).put("error", "adb")
+                }
+            }
+            // Tudi brez odprtega okna: po smrti prejsnje lupine je seznanjanje morda se odprto (native_pairing_wait nima roka).
+            AdbPairingRenewal.OP_CLOSE -> {
+                if (!closePairing()) return JSONObject().put("ok", false).put("error", "adb")
+            }
             "exit" -> Thread {
                 engine.stop()
+                // odprto seznanjanje ne sme preziveti lupine (cuvaj umre z njo; slepi pregled 94, 3); nekaj kratkih poskusov
+                var poskusi = 3
+                while (pairingWindow.isOpen() && !closePairing() && --poskusi > 0) Thread.sleep(300)
                 Thread.sleep(200)
                 exitProcess(0)
             }.start()
             else -> return JSONObject().put("ok", false).put("error", "unknown op")
         }
         return ok
+    }
+
+    private val pairingWindow = AdbPairingRenewal.Window { android.os.SystemClock.elapsedRealtime() }
+    private const val PAIRING_CLOSE_RETRY_MS = 5_000L
+
+    /** Okno je zaprto sele, ko disablePairing uspe. */
+    private fun closePairing(): Boolean {
+        val closed = runCatching { AdbPairingBinder.close() }.isSuccess
+        if (closed) pairingWindow.close()
+        return closed
     }
 
     private fun exitWith(message: String): Nothing {

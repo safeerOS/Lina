@@ -114,10 +114,20 @@ class ShellClient(context: Context) {
 
     fun exit(): JSONObject? = request(JSONObject().put("op", "exit"))
 
-    private fun request(body: JSONObject, timeoutMs: Int = ShellAuth.HANDSHAKE_TIMEOUT_MS): JSONObject? {
+    /** Naloga 94: lupina odpre seznanjanje z geslom Line; zahteva ni JSONObject, da geslo ne gre skozi toString v dnevnik. */
+    fun openPairing(secret: si.safeer.lina.protocol.AdbPairingRenewal.Secret): Boolean =
+        requestRaw(si.safeer.lina.protocol.AdbPairingRenewal.openRequest(secret))?.optBoolean("ok") == true
+
+    fun closePairing(): Boolean =
+        request(JSONObject().put("op", si.safeer.lina.protocol.AdbPairingRenewal.OP_CLOSE))?.optBoolean("ok") == true
+
+
+    private fun request(body: JSONObject, timeoutMs: Int = ShellAuth.HANDSHAKE_TIMEOUT_MS): JSONObject? =
+        requestRaw(body.toString(), timeoutMs)
+
+    private fun requestRaw(line: String, timeoutMs: Int = ShellAuth.HANDSHAKE_TIMEOUT_MS): JSONObject? {
         val current = port
         if (current <= 0) return null
-        val line = body.toString()
         if (ShellAuth.requestCarriesSecrets(line) || line.contains(token)) return null
         val reply = ShellClientProtocol.exchange(current, token, line, timeoutMs) ?: return null
         return runCatching { JSONObject(reply) }.getOrNull()

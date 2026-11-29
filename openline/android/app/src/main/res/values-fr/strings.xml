@@ -154,6 +154,9 @@
     <string name="adbkey_switch">Me prévenir avant qu’Android supprime l’association de l’audio des appels</string>
     <string name="adbkey_switch_note">Par défaut, Android supprime les associations de débogage sans fil après 7 jours, même si elles sont utilisées. Lina vérifie environ deux fois par jour, vous prévient environ un jour avant et vous signale quand le débogage sans fil est désactivé. Si l’association est perdue, Lina vous prévient toujours.</string>
     <string name="adbkey_lost_status">Android a supprimé l’association de Lina : Lina ne peut plus entendre ni parler pendant les appels. Appuyez sur le bouton ci-dessous pour associer à nouveau.</string>
+    <string name="adbkey_renew_switch">Renouveler automatiquement l\'association pour le son des appels</string>
+    <string name="adbkey_renew_note">Environ tous les 5 jours, tant que le son des appels fonctionne et que vous êtes sur le Wi-Fi où le débogage sans fil est activé, Lina renouvelle elle-même son association. L\'association reste ouverte quelques secondes seulement, pour la clé de Lina uniquement. Si le renouvellement échoue, Lina vous le rappelle comme avant.</string>
+    <string name="adbkey_renew_next">L\'association se renouvelle automatiquement ; prochaine : %1$s</string>
     <plurals name="adbkey_pair_note">
         <item quantity="one">Android supprime cette association de lui-même après %1$d jour ; Lina vous prévient la veille et dès qu’elle constate sa disparition.</item>
         <item quantity="many">Android supprime cette association de lui-même après %1$d jours ; Lina vous prévient la veille et dès qu’elle constate sa disparition.</item>

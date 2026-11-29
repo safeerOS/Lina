@@ -114,6 +114,15 @@ class NastavitveMeni(
             setOnCheckedChangeListener { _, vklop -> si.safeer.lina.shell.AdbKeyWatch.nastavi(a, vklop) }
         }, lp(12))
         plosca.addView(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.adbkey_switch_note) }, lp(4))
+        // Naloga 94: samodejna obnova lastne seznanitve (privzeto vklopljeno).
+        plosca.addView(android.widget.CheckBox(a).apply {
+            setText(R.string.adbkey_renew_switch)
+            setTextAppearance(R.style.Gw_Body)
+            minimumHeight = dp(48)
+            isChecked = si.safeer.lina.shell.AdbKeyWatch.obnovaVklopljena(a)
+            setOnCheckedChangeListener { _, vklop -> si.safeer.lina.shell.AdbKeyWatch.nastaviObnovo(a, vklop) }
+        }, lp(12))
+        plosca.addView(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.adbkey_renew_note) }, lp(4))
     }
 
     private fun naslovInOpis(p: Podmeni): Pair<Int, Int> = when (p) {

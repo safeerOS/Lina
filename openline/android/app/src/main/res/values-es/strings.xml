@@ -154,6 +154,9 @@
     <string name="adbkey_switch">Avisarme antes de que Android quite la vinculación del audio de las llamadas</string>
     <string name="adbkey_switch_note">Android quita por defecto las vinculaciones de depuración inalámbrica tras 7 días, aunque se usen. Lina lo comprueba unas dos veces al día, le avisa aproximadamente un día antes y le dice si la depuración inalámbrica está desactivada. Si se pierde la vinculación, Lina siempre le avisa.</string>
     <string name="adbkey_lost_status">Android ha quitado la vinculación de Lina, así que Lina no puede oír ni hablar en las llamadas. Toque el botón de abajo para vincular de nuevo.</string>
+    <string name="adbkey_renew_switch">Renovar automáticamente la vinculación del audio de llamadas</string>
+    <string name="adbkey_renew_note">Aproximadamente cada 5 días, mientras el audio de llamadas funciona y está en la red Wi-Fi con la depuración inalámbrica activada, Lina renueva su propia vinculación. La vinculación queda abierta solo unos segundos y solo para la clave de Lina. Si la renovación falla, Lina se lo recordará como hasta ahora.</string>
+    <string name="adbkey_renew_next">La vinculación se renueva automáticamente; próxima: %1$s</string>
     <plurals name="adbkey_pair_note">
         <item quantity="one">Android quita esta vinculación por sí solo tras %1$d día; Lina le avisa un día antes y cuando detecta que ha desaparecido.</item>
         <item quantity="many">Android quita esta vinculación por sí solo tras %1$d días; Lina le avisa un día antes y cuando detecta que ha desaparecido.</item>

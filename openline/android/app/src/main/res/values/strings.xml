@@ -154,6 +154,9 @@
     <string name="adbkey_switch">Remind me before Android removes the call-audio pairing</string>
     <string name="adbkey_switch_note">Android removes Wireless debugging pairings after 7 days by default, even while they are in use. Lina checks about twice a day, reminds you about a day before and tells you when Wireless debugging is off. If the pairing is lost, Lina always tells you.</string>
     <string name="adbkey_lost_status">Android removed Lina\'s pairing, so Lina can\'t hear or speak in calls. Tap the button below to pair again.</string>
+    <string name="adbkey_renew_switch">Renew the call-audio pairing automatically</string>
+    <string name="adbkey_renew_note">About every 5 days, while call audio is running and you are on the Wi-Fi where Wireless debugging is on, Lina renews its own pairing by itself. Pairing stays open for a few seconds only, for Lina\'s key. If renewal fails, Lina reminds you as before.</string>
+    <string name="adbkey_renew_next">The pairing renews automatically; next: %1$s</string>
     <plurals name="adbkey_pair_note">
         <item quantity="one">Android removes this pairing by itself after %1$d day; Lina reminds you a day before and tells you when it notices it is gone.</item>
         <item quantity="other">Android removes this pairing by itself after %1$d days; Lina reminds you a day before and tells you when it notices it is gone.</item>
