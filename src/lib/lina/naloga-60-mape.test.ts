@@ -597,3 +597,66 @@ describe("naloga 60: brez slepe ulice (svetovalec)", () => {
     assert.equal((await e.stanje()).mapeAgentov.length, 0);
   });
 });
+
+describe("naloga 60: najdbe slepega pregleda (krog 4, surova primerjava)", () => {
+  async function zavrni(ime: string, priprava: (k: string, e: E) => void) {
+    const e = await okolje(ime);
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    const v = (await naloga(e, a.id)).vodja!;
+    priprava(a.kopija!, e);
+    const glava = git(a.kopija!, "rev-parse", "HEAD");
+    await assert.rejects(odstraniKopijo(deps(), e.podatki, a.id, { projekt: e.projekt, kopija: a.kopija!, lastnistvo: v.lastnistvo, glava, zahtevajZdruzeno: false }), /nezapisano/, ime);
+    assert.ok(existsSync(a.kopija!), ime);
+  }
+  const commit = (k: string) => {
+    git(k, "add", "-A", "--", ".", ":(exclude).lina-naloge");
+    git(k, "commit", "-q", "-m", "delo");
+  };
+
+  it("#1 atribut ident: vsebina na disku ni ta v commitu -> zavrne", async () => {
+    await zavrni("k4-ident", (k) => {
+      writeFileSync(path.join(k, ".gitattributes"), "* ident\n");
+      writeFileSync(path.join(k, "f.txt"), "x $Id: SKRIVNO DELO $ y\n");
+      commit(k);
+    });
+  });
+
+  it("#2 .git v podmapi (gnezden repozitorij z lastno zgodovino) -> zavrne", async () => {
+    await zavrni("k4-gnezden", (k) => {
+      mkdirSync(path.join(k, "sub"));
+      writeFileSync(path.join(k, "sub", "a.txt"), "a\n");
+      commit(k);
+      git(path.join(k, "sub"), "init", "-q", "-b", "m");
+      git(path.join(k, "sub"), "add", "-A");
+      git(path.join(k, "sub"), "commit", "-q", "-m", "samo tu");
+    });
+  });
+
+  it("#4 izvrsljivost ob core.filemode=false -> zavrne", async () => {
+    await zavrni("k4-filemode", (k, e) => {
+      git(e.projekt, "config", "core.filemode", "false");
+      execFileSync("chmod", ["+x", path.join(k, "a.txt")]);
+    });
+  });
+
+  it("#5 commit samo v refs/worktree (izbrisal bi ga remove) -> zavrne", async () => {
+    await zavrni("k4-refs", (k) => {
+      writeFileSync(path.join(k, "z.txt"), "z\n");
+      commit(k);
+      git(k, "update-ref", "refs/worktree/shranjeno", "HEAD");
+      git(k, "reset", "-q", "--hard", "HEAD~1");
+    });
+  });
+
+  it("#6 prazna mapa (ni v commitu) -> zavrne; cista kopija se odstrani", async () => {
+    await zavrni("k4-prazna", (k) => mkdirSync(path.join(k, "prazna")));
+    const e = await okolje("k4-cista");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    const v = (await naloga(e, a.id)).vodja!;
+    writeFileSync(path.join(a.kopija!, "c.txt"), "c\n");
+    execFileSync("ln", ["-s", "c.txt", path.join(a.kopija!, "povezava")]);
+    commit(a.kopija!);
+    await odstraniKopijo(deps(), e.podatki, a.id, { projekt: e.projekt, kopija: a.kopija!, lastnistvo: v.lastnistvo, glava: git(a.kopija!, "rev-parse", "HEAD"), zahtevajZdruzeno: false });
+    assert.ok(!existsSync(a.kopija!));
+  });
+});

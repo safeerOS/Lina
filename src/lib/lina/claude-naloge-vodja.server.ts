@@ -531,6 +531,83 @@ async function upravnaMapa(projekt: string, kopija: string): Promise<string | nu
   return null;
 }
 
+/**
+ * Pregled krog 4: ali je kopija na disku NATANKO drevo commita `vrh`? Lasten obhod (lstat, brez sledenja povezavam): vsaka datoteka ima
+ * blob z isto surovo vsebino (zgostitev brez filtrov, ident, eol) in isti bit izvrsljivosti, povezava isti cilj, vsaka mapa je predpona
+ * poti v drevesu; nic odvec (tudi ignorirano, prazne mape, .git v podmapi, FIFO), nic manjkajoce, brez podmodulov. Izjeme samo na korenu:
+ * datoteka .git, .lina-naloge (porocila gredo v arhiv) in povezava node_modules. Meja: NAJVEC_DATOTEK vnosov, NAJVEC_BAJTOV_KOPIJE.
+ */
+export async function kopijaEnakaCommitu(d: DepsVodje, kopija: string, vrh: string, zacasna: string): Promise<boolean> {
+  try {
+    if (!jeCommit(vrh)) return false;
+    // izpis v Linino zacasno datoteko (veliko drevo preseze mejo izpisa v pomnilniku; meja MEJA_DIFFA_B ubije git)
+    const r = await git(d, kopija, ["ls-tree", "-r", "-z", "--full-tree", vrh], zacasna);
+    const izpis = r.koda === 0 ? await readFile(zacasna, "utf8") : null;
+    await unlink(zacasna).catch(() => undefined);
+    if (izpis === null) return false;
+    const drevo = new Map<string, { nacin: string; oid: string }>();
+    const mape = new Set<string>();
+    for (const v of izpis.split("\0")) {
+      if (!v) continue;
+      const m = /^(\d{6}) (\w+) ([0-9a-f]{40,64})\t(.+)$/s.exec(v);
+      if (!m || m[2] !== "blob") return false; // podmodul (commit) ali neznano
+      drevo.set(m[4]!, { nacin: m[1]!, oid: m[3]! });
+      const deli = m[4]!.split("/");
+      for (let k = 1; k < deli.length; k++) mape.add(deli.slice(0, k).join("/"));
+    }
+    const videno = new Set<string>();
+    let vnosov = 0;
+    let bajtov = 0;
+    const vrsta = [""];
+    while (vrsta.length) {
+      const rel = vrsta.pop()!;
+      for (const e of await readdir(path.join(kopija, rel), { withFileTypes: true })) {
+        if (++vnosov > NAJVEC_DATOTEK) return false;
+        const p = rel ? `${rel}/${e.name}` : e.name;
+        const abs = path.join(kopija, p);
+        const st = await lstat(abs);
+        if (!rel && e.name === ".git" && st.isFile()) continue;
+        if (!rel && e.name === MAPA_NALOG && st.isDirectory()) continue;
+        if (!rel && e.name === "node_modules" && st.isSymbolicLink()) continue;
+        if (st.isDirectory()) {
+          if (!mape.has(p)) return false;
+          vrsta.push(p);
+          continue;
+        }
+        const t = drevo.get(p);
+        if (!t) return false;
+        let vsebina: Buffer;
+        if (st.isSymbolicLink()) {
+          if (t.nacin !== "120000") return false;
+          vsebina = Buffer.from(await readlink(abs, { encoding: "buffer" }));
+        } else if (st.isFile()) {
+          const izvrsljiva = (st.mode & 0o111) !== 0;
+          if (t.nacin !== (izvrsljiva ? "100755" : "100644")) return false;
+          bajtov += st.size;
+          if (bajtov > NAJVEC_BAJTOV_KOPIJE) return false;
+          vsebina = await readFile(abs);
+        } else return false;
+        const glava = Buffer.from(`blob ${vsebina.length}\0`);
+        const oid = createHash(t.oid.length === 64 ? "sha256" : "sha1").update(glava).update(vsebina).digest("hex");
+        if (oid !== t.oid) return false;
+        videno.add(p);
+      }
+    }
+    return videno.size === drevo.size;
+  } catch {
+    return false;
+  }
+}
+
+/** Krog 4 #5: upravna mapa brez stanja, ki ga remove izbrise (zdruzevanje, rebase, bisect, refs/worktree). */
+async function upravaBrezStanja(d: DepsVodje, uprava: string): Promise<boolean> {
+  for (const ime of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply", "sequencer"]) {
+    if (await obstaja(path.join(uprava, ime))) return false;
+  }
+  const r = await git(d, uprava, ["for-each-ref", "--format=%(refname)", "refs/worktree", "refs/bisect", "refs/rewritten"]);
+  return r.koda === 0 && r.izpis.trim() === "";
+}
+
 /** Naloga 60: zapis lastnistva mape (naprava:inode brez sledenja povezavi). */
 export async function idMapeKopije(p: string): Promise<string | null> {
   const st = await lstat(p).catch(() => null);
@@ -585,21 +662,10 @@ export async function odstraniKopijo(
   if (oznake.split("\n").some((x) => x.trim() && !x.startsWith("H "))) throw new Error("odstrani: nezapisano");
   const vrh = await gitOk(dz, pricakovana, ["rev-parse", "--verify", "HEAD"]);
   if (vrh !== pricakovanVrh) throw new Error("odstrani: nezapisano");
-  // svetovalec po krogu 3: POZITIVNA preverba namesto seznama nacinov skrivanja - svez zacasen indeks iz commita (brez skip-worktree,
-  // assume-unchanged in podatkov o stanju), osvezitev po vsebini, nato: nobena sledena datoteka ne odstopa in nobena datoteka na disku
-  // ni zunaj commita (brez pravil izkljucitve: tudi ignorirane), razen .lina-naloge in Linine povezave node_modules
-  const indeks = path.join(root, MAPA_DELA, id, `indeks-${randomBytes(4).toString("hex")}`);
-  const di: DepsVodje = { ...dz, okolje: { ...dz.okolje, GIT_INDEX_FILE: indeks } };
-  try {
-    await gitOk(di, pricakovana, ["read-tree", vrh]);
-    await git(di, pricakovana, ["update-index", "-q", "--refresh"]);
-    if ((await gitOk(di, pricakovana, ["diff-files", "--name-only"])) !== "") throw new Error("odstrani: nezapisano");
-    const izven = (await gitOk(di, pricakovana, ["ls-files", "--others", "-z"])).split("\0").filter((x) => x && x !== "node_modules" && !x.startsWith(`${MAPA_NALOG}/`));
-    if (izven.length) throw new Error("odstrani: nezapisano");
-  } finally {
-    // Linina zacasna datoteka (ustvaril jo je git zgoraj); nic drugega
-    await unlink(indeks).catch(() => undefined);
-  }
+  // pregled krog 4: POZITIVNA surova primerjava (brez filtrov, atributov in nastavitev gita) - disk mora biti natanko commit
+  const drevoIzpis = () => path.join(root, MAPA_DELA, id, `drevo-${randomBytes(4).toString("hex")}`);
+  if (!(await kopijaEnakaCommitu(dz, pricakovana, vrh, drevoIzpis()))) throw new Error("odstrani: nezapisano");
+  if (!(await upravaBrezStanja(dz, uprava))) throw new Error("odstrani: nezapisano");
   // samodejna odstranitev samo po zdruzitvi v izvirnik; lastnikov gumb tudi prej (vse je zapisano na veji, ki ostane)
   if (v.zahtevajZdruzeno !== false) {
     const vIzvirniku = await git(d, v.projekt, ["merge-base", "--is-ancestor", pricakovanVrh, "HEAD"]);
@@ -624,6 +690,8 @@ export async function odstraniKopijo(
       },
     });
   }
+  // krog 4 #7: se enkrat tik pred brisanjem (agent bi lahko pisal med arhiviranjem)
+  if (!(await kopijaEnakaCommitu(dz, pricakovana, vrh, drevoIzpis()))) throw new Error("odstrani: nezapisano");
   const r = await git(d, v.projekt, ["worktree", "remove", "--force", pricakovana]);
   if (r.koda !== 0) throw new Error(`odstrani: ${(r.napaka || r.izpis).slice(0, 200)}`);
   return arhiv;
