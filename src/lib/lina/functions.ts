@@ -2206,12 +2206,15 @@ export const dodajSeznanjenRacunalnikFn = createServerFn({ method: "POST" })
     await requireOwner(await sessionToken(), root);
     if (typeof data?.ime !== "string" || !data.ime.trim()) throw new Error("Ime računalnika je obvezno.");
     if (typeof data?.odtis !== "string" || !data.odtis.trim()) throw new Error("Odtis potrdila je obvezen.");
-    const id = typeof data.id === "string" && data.id.trim() ? data.id.trim() : "n-" + data.odtis.slice(0, 16).toLowerCase();
-    const { dodajAliPosodobiRacunalnik } = await import("./racunalniki-mreza.server.ts");
+    const { dodajAliPosodobiRacunalnik, normirajOdtis } = await import("./racunalniki-mreza.server.ts");
+    // naloga 96 (R1-9a): odtis se pripne ob preverbi stanja - samo SHA-256 (64 hex, dvopicja dovoljena)
+    const odtis = normirajOdtis(data.odtis);
+    if (!odtis) throw new Error("Odtis potrdila mora biti SHA-256 (64 šestnajstiških znakov).");
+    const id = typeof data.id === "string" && data.id.trim() ? data.id.trim() : "n-" + odtis.slice(0, 16);
     const posodobljeni = await dodajAliPosodobiRacunalnik({
       id,
       ime: data.ime.trim().slice(0, 60),
-      odtis: data.odtis.trim(),
+      odtis,
       naslov: typeof data.naslov === "string" ? data.naslov.trim() : undefined,
       vrata: typeof data.vrata === "number" ? data.vrata : undefined,
       releId: typeof data.releId === "string" ? data.releId.trim() : undefined,
@@ -2242,7 +2245,7 @@ export const preveriOddaljeneRacunalnikeFn = createServerFn({ method: "POST" }).
   // naloga 87 (R1-9b): omrezje brez zaklepa, zapis samo izida po id v zaporedni vrsti (hkratno dodan ali odstranjen racunalnik ostane)
   const izidi = new Map<string, NonNullable<Awaited<ReturnType<typeof preberiSeznanjeneRacunalnike>>[number]["zadnjaObremenitev"]>>();
   for (const r of await preberiSeznanjeneRacunalnike(root)) {
-    izidi.set(r.id, { ...(await preveriStanjeOddaljenegaRacunalnika(r)), preverjenoOb: new Date().toISOString() });
+    izidi.set(r.id, { ...(await preveriStanjeOddaljenegaRacunalnika(r, 5000, { dir: root })), preverjenoOb: new Date().toISOString() });
   }
   const racunalniki = await posodobiRacunalnike((sez) => sez.map((r) => (izidi.has(r.id) ? { ...r, zadnjaObremenitev: izidi.get(r.id) } : r)), root);
   return { ok: true as const, racunalniki };

@@ -17,6 +17,8 @@ import { AsistentStreznik, NAJDALJSI_ROK_SLIKE_MS, POT, POT_SLIKA_KONTROLE } fro
 import { idIzKljuca, nizSlikeKontrole } from "./kanal-claude.ts";
 import { pripraviKanal } from "./kanal-claude.server.ts";
 import type { Izvajalec } from "./asistent.server.ts";
+import { POT_STANJA, izberiRacunalnikZaNalogo, dodajAliPosodobiRacunalnik, normirajOdtis, preveriStanjeOddaljenegaRacunalnika, type SeznanjenRacunalnik } from "./racunalniki-mreza.server.ts";
+import type { KljucReleja } from "./rele-lina.server.ts";
 
 const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const praviFetch = globalThis.fetch;
@@ -253,5 +255,81 @@ describe("R1-11d: rok sprejema telesa po velikosti fotografije", () => {
     } finally {
       await b.s.ustavi();
     }
+  });
+});
+
+describe("R1-9a: preverba stanja oddaljenega racunalnika (podpis, pripet odtis)", () => {
+  const RAC = naprava();
+  const kljuc: KljucReleja = { javni: RAC.kljuc, id: RAC.id, podpisi: (d) => sign("sha256", d, RAC.zasebni).toString("base64") };
+  const OBREMENITEV = { ime: "Delovni", jedra: 8, obremenitev5: 1.5, prostMb: 6000 };
+  async function oddaljeni(naSeznamu: boolean) {
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-n96-rac-"));
+    await pripraviKanal(naSeznamu ? [{ id: RAC.id, kljuc: RAC.kljuc }] : [{ id: ANA.id, kljuc: ANA.kljuc }], dir);
+    const s = new AsistentStreznik({ root: dir, izvajalec: IZVAJALEC, dnevnik: () => {}, obremenitev: () => OBREMENITEV });
+    const z = await s.zazeni();
+    let zahtev = 0;
+    (s as unknown as { streznik: Server }).streznik.on("request", () => zahtev++);
+    const r = (o: Partial<SeznanjenRacunalnik> = {}): SeznanjenRacunalnik => ({ id: "n-0123456789abcdef", ime: "Drugi", odtis: z.odtis, naslov: "127.0.0.1", vrata: z.vrata, ...o });
+    return { s, r, odtis: z.odtis, zahtev: () => zahtev };
+  }
+
+  it("pot je prava pot streznika asistentke", () => {
+    assert.equal(POT_STANJA, `${POT}/stanje`);
+  });
+
+  it("racunalnik na seznamu: dosegljiv z obremenitvijo iz podpisanega odgovora (odtis z dvopicji in velikimi crkami)", async () => {
+    const o = await oddaljeni(true);
+    try {
+      const zDvopicji = o.odtis.toUpperCase().match(/../g)!.join(":");
+      assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika(o.r({ odtis: zDvopicji }), 5000, { kljuc }), { dosegljiv: true, obremenitev5: 1.5, prostMb: 6000, jedra: 8 });
+      assert.equal(o.zahtev(), 1);
+    } finally {
+      await o.s.ustavi();
+    }
+  });
+
+  it("racunalnik ni na seznamu: razlog ni-dovoljenja (ne »nedosegljiv«)", async () => {
+    const o = await oddaljeni(false);
+    try {
+      assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika(o.r(), 5000, { kljuc }), { dosegljiv: false, razlog: "ni-dovoljenja" });
+      assert.equal(o.zahtev(), 1);
+    } finally {
+      await o.s.ustavi();
+    }
+  });
+
+  it("napacen odtis: razlog odtis, streznik ne dobi nobene zahteve (podpis ne odide)", async () => {
+    const o = await oddaljeni(true);
+    try {
+      assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika(o.r({ odtis: "ab".repeat(32) }), 5000, { kljuc }), { dosegljiv: false, razlog: "odtis" });
+      assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika(o.r({ odtis: "odtis-tezki" }), 5000, { kljuc }), { dosegljiv: false, razlog: "odtis" });
+      await premor(100);
+      assert.equal(o.zahtev(), 0);
+    } finally {
+      await o.s.ustavi();
+    }
+  });
+
+  it("samo Global Link: razlog rele brez omrezja; zaprta vrata: nedosegljiv", async () => {
+    assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika({ id: "n-1", ime: "x", odtis: "ab".repeat(32), releId: "rele-1234" }, 500, { kljuc }), { dosegljiv: false, razlog: "rele" });
+    const o = await oddaljeni(true);
+    const vrata = o.r().vrata;
+    await o.s.ustavi();
+    assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika(o.r({ vrata }), 2000, { kljuc }), { dosegljiv: false, razlog: "nedosegljiv" });
+  });
+
+  it("normirajOdtis sprejme samo SHA-256", () => {
+    assert.equal(normirajOdtis("AB:".repeat(31) + "AB"), "ab".repeat(32));
+    for (const x of ["", "ab".repeat(31), "zz".repeat(32), 5, null]) assert.equal(normirajOdtis(x), null);
+  });
+
+  it("razdelitev dela: dosegljiv racunalnik brez izmerjene obremenitve ni izbran (prej je stel kot 0)", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-n96-izb-"));
+    await dodajAliPosodobiRacunalnik({ id: "n-brez", ime: "Brez meritve", odtis: "ab".repeat(32), naslov: "192.168.1.60", dovoliPredajo: true }, dir);
+    const izbira = await izberiRacunalnikZaNalogo(dir, {
+      lokalnaObremenitev: () => ({ ime: "Ta", jedra: 4, obremenitev5: 6, prostMb: 4000 }),
+      preveriOddaljenega: async () => ({ dosegljiv: true }),
+    });
+    assert.equal(izbira.cilj, "lokalno");
   });
 });
