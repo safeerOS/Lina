@@ -253,9 +253,9 @@ describe("NALOGA-85: dnevna meja - streznik", () => {
     pocistiStanjaPorabe();
     const pot = path.join(dir, "poraba-dnevna.json");
     const prej = await readFile(pot, "utf8");
+    if (process.platform === "win32" || process.getuid?.() === 0) return; // chmod na Windows nic ne naredi, root bere vse: pogoj ne nastane
     await chmod(pot, 0o000);
     try {
-      if (process.getuid?.() === 0) return; // root bere vse: pogoj preizkusa ne nastane
       await assert.rejects(readFile(pot, "utf8"), "kontrola: datoteka je res neberljiva");
       await assert.rejects(pristejDnevniPorabi("grok", "grok-4", 5, { zdaj, dir }));
       assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), null, "brez stanja ni zavrnitve (tajnica in pogovor ne obstaneta)");
@@ -269,12 +269,15 @@ describe("NALOGA-85: dnevna meja - streznik", () => {
   it("slepi pregled #9: neuspel zapis nastavitve lastnik izve (ne lazen uspeh); stevec klica zapis prezre", async () => {
     const { dir, token } = await pripravi();
     await stanjeMejePorabe(token, dir, zdaj); // stanje nalozeno, nato mapa brez pisanja
-    if (process.getuid?.() === 0) return;
+    if (process.platform === "win32" || process.getuid?.() === 0) return; // pogoj (mapa brez pisanja) ne nastane
     await chmod(dir, 0o500);
     try {
       await assert.rejects(writeFile(path.join(dir, "kontrola.txt"), "x"), "kontrola: v mapo res ni mogoce pisati");
       await assert.rejects(shraniMejoPorabe({ dnevnaMejaZetonov: 50_000 }, token, dir));
       await assert.rejects(nadaljujPorabaDanes(token, dir, zdaj));
+      const s = await stanjeMejePorabe(token, dir, zdaj);
+      assert.equal(s.dnevnaMejaZetonov, 100_000, "neuspel zapis ne spremeni nastavitve v pomnilniku");
+      assert.equal(s.meja, 100_000, "neuspel zapis ne odobri nadaljevanja");
     } finally {
       await chmod(dir, 0o700);
     }

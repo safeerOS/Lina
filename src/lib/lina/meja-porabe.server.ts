@@ -121,8 +121,10 @@ export async function shraniMejoPorabe(popravek: unknown, token: string | null, 
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const s = await stanjeZa(root);
-  s.nastavitve = normirajMejoPorabe(popravek, s.nastavitve);
-  await zapisi(root, s, DATOTEKA_MEJE, () => s.nastavitve);
+  // najprej disk, nato pomnilnik: ob neuspelem zapisu ostane stara nastavitev (vmesnik pokaze napako, ne nove vrednosti)
+  const nove = normirajMejoPorabe(popravek, s.nastavitve);
+  await zapisi(root, s, DATOTEKA_MEJE, () => nove);
+  s.nastavitve = nove;
   return povzetekPorabe(s.nastavitve, s.dnevnik, zdaj);
 }
 
@@ -133,7 +135,9 @@ export async function nadaljujPorabaDanes(token: string | null, dir?: string, zd
   const s = await stanjeZa(root);
   const dan = danPorabe(zdaj);
   const krat = s.dnevnik.odobreno?.dan === dan ? s.dnevnik.odobreno.krat : 0;
-  s.dnevnik.odobreno = { dan, krat: Math.min(100, krat + 1) };
-  await zapisi(root, s, DATOTEKA_PORABE, () => s.dnevnik);
+  // najprej disk: neuspel zapis ne odobri (ponovni klik ne doda dveh mej)
+  const odobreno = { dan, krat: Math.min(100, krat + 1) };
+  await zapisi(root, s, DATOTEKA_PORABE, () => ({ ...s.dnevnik, odobreno }));
+  s.dnevnik.odobreno = odobreno;
   return povzetekPorabe(s.nastavitve, s.dnevnik, zdaj);
 }

@@ -300,7 +300,8 @@ export function AsistentPanel({
       if (!ziv.current) return;
       setSporocila(izid.zgodovina);
       if (!izid.ok) {
-        setNapaka(sporociloStreznika(izid.sporocilo));
+        // NALOGA-85: vprasanje meje je ze v jeziku uporabnika (streznik), ni »napaka streznika«
+        setNapaka("mejaPorabe" in izid && izid.mejaPorabe ? izid.sporocilo : sporociloStreznika(izid.sporocilo));
         if ("sibkejsi" in izid && izid.sibkejsi) setSibkejsi({ ...izid.sibkejsi, besedilo: novo });
         if ("mejaPorabe" in izid && izid.mejaPorabe) setMejaPorabe(true);
         // Znanje 22. 11. 2026: ob napaki uporabnikovo besedilo ostane (ne izgine), da lahko samo pritisne Poslji znova.
