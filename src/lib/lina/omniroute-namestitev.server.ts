@@ -21,6 +21,7 @@ import { odsifrirajSkrivnost, odstraniOmnirouteNaslova, saveBrain, sifrirajSkriv
 import ZAKLEP from "./omniroute-zaklep.json" with { type: "json" };
 import { veljavenNaslovOmniroute } from "./omniroute.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { poslusaZunajZanke, tujPoslusalec } from "./vrata-poslusalci.server.ts";
 
 export const OMNIROUTE_RAZLICICA = "3.8.54";
 /** npm 11.21.3: sha512 iz registra (npm view npm@11.21.3 dist.integrity), preverjeno 26. 11. 2026. */
@@ -63,6 +64,8 @@ export type Odvisnosti = {
   rokOdgovoraMs: number;
   prostor: (dir: string) => Promise<number>;
   npm: { razlicica: string; sha512: string };
+  /** Naloga 87 (R3-4, R3-17): kdo posluša na vratih (privzeto /proc/net na Linuxu; preizkus: nadomestek). */
+  vrataDrzi?: { tuj: (vrata: number) => Promise<boolean>; zunajZanke: (vrata: number) => Promise<boolean> };
 };
 
 export function privzeteOdvisnosti(): Odvisnosti {
@@ -240,6 +243,8 @@ async function seznamModelov(odv: Odvisnosti, naslov: string, kljuc: string): Pr
 
 /** Kljuc API ustvari Lina: prijava z geslom, ki ga je nastavila, nato POST /api/keys (nadzorna plosca na isti zanki). */
 async function ustvariKljuc(odv: Odvisnosti, vrata: number, geslo: string): Promise<string> {
+  // naloga 87 (R3-4): geslo nadzorne plosce samo nasemu OmniRoute, ne poslusalcu drugega uporabnika na istih vratih
+  if (await (odv.vrataDrzi?.tuj ?? tujPoslusalec)(vrata)) throw new NapakaNamestitve(TUJ_POSLUSALEC(vrata));
   const osnova = `http://127.0.0.1:${vrata}`;
   const glave = { "content-type": "application/json", origin: osnova };
   const prijava = await odv.fetch(`${osnova}/api/auth/login`, { method: "POST", headers: glave, body: JSON.stringify({ password: geslo }), redirect: "error", signal: AbortSignal.timeout(odv.rokOdgovoraMs) });
@@ -325,6 +330,8 @@ function zazeniNamescenega(root: string, odv: Odvisnosti): Promise<Skrivnosti> {
   return s.zaganjam;
 }
 
+const TUJ_POSLUSALEC = (vrata: number) => `Vrata ${vrata} drži program drugega uporabnika tega računalnika; Lina mu gesla in ključa ne pošlje.`;
+
 async function zazeniEnkrat(root: string, odv: Odvisnosti): Promise<Skrivnosti> {
   const s = g();
   const koren = path.join(root, MAPA);
@@ -335,7 +342,7 @@ async function zazeniEnkrat(root: string, odv: Odvisnosti): Promise<Skrivnosti> 
     // Na vratih ze nekaj tece: prevzamemo ga samo, ce je nas proces (streznik.pid + delovna mapa) in sprejme nas kljuc; tujega ne ustavimo
     // in mu kljuca ne posljemo (pregled 2, CodeRabbit: odgovor seznama ni dokaz lastnistva).
     const pid = await nasProces(koren);
-    const modeli = pid && sk.kljuc ? await seznamModelov(odv, naslov, sk.kljuc) : null;
+    const modeli = pid && sk.kljuc && !(await (odv.vrataDrzi?.tuj ?? tujPoslusalec)(odv.vrata)) ? await seznamModelov(odv, naslov, sk.kljuc) : null;
     if (pid && modeli && modeli.length > 0) {
       s.sirotaPid = pid;
       prijaviIzhod(s);
@@ -372,15 +379,25 @@ async function zazeniEnkrat(root: string, odv: Odvisnosti): Promise<Skrivnosti> 
   const zacetek = Date.now();
   while (Date.now() - zacetek < odv.rokZagonaMs) {
     if (s.otrok !== otrok) throw new NapakaNamestitve("OmniRoute se je ob zagonu ustavil.");
+    let odgovoril = false;
     try {
       const r = await odv.fetch(`${naslov}/models`, { redirect: "error", signal: AbortSignal.timeout(2000) });
       await r.body?.cancel();
       // 503 med zagonom ni pripravljen; 401/403 je OmniRoute, ki zahteva kljuc (CodeRabbit).
-      if (r.ok || r.status === 401 || r.status === 403) return sk;
-      await new Promise((ok) => setTimeout(ok, 500));
+      odgovoril = r.ok || r.status === 401 || r.status === 403;
     } catch {
-      await new Promise((ok) => setTimeout(ok, 500));
+      /* se zaganja */
     }
+    if (odgovoril) {
+      // naloga 87 (R3-4, R3-17): odgovoril je lahko poslusalec drugega uporabnika (vrata zasedel pred otrokom) ali OmniRoute,
+      // ki ne uposteva HOSTNAME in posluša tudi v omrezju - v obeh primerih ga ustavimo in mu nic ne posljemo (zunaj try: napaka
+      // se ne sme izgubiti v ponovnem poskusu)
+      const drzi = odv.vrataDrzi ?? { tuj: tujPoslusalec, zunajZanke: poslusaZunajZanke };
+      if (await drzi.tuj(odv.vrata)) { otrok.kill("SIGTERM"); throw new NapakaNamestitve(TUJ_POSLUSALEC(odv.vrata)); }
+      if (await drzi.zunajZanke(odv.vrata)) { otrok.kill("SIGTERM"); throw new NapakaNamestitve("OmniRoute posluša tudi zunaj tega računalnika (ne samo na 127.0.0.1), zato ga je Lina ustavila."); }
+      return sk;
+    }
+    await new Promise((ok) => setTimeout(ok, 500));
   }
   otrok.kill("SIGTERM");
   throw new NapakaNamestitve(`OmniRoute se ni zagnal v ${Math.round(odv.rokZagonaMs / 1000)} sekundah.`);
