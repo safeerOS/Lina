@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { callProvider } from "./providers.ts";
+import { callProvider, jeNavodiloKljucaGemini } from "./providers.ts";
 import { rokPogovora } from "./izbira-mozganov.ts";
 import { nastaviToplePovezave } from "./povezave.server.ts";
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
@@ -60,6 +60,7 @@ test("kljuc blokiran za Gemini API: ime ponudnika, oznaka in en korak, brez klju
   const s = (r as { sporocilo: string }).sporocilo;
   // Zdruzitev 80: Gemini dobi navodilo naloge 71 po vzroku (ime ponudnika, oznaka, korak s povezavo); namen 69 ostane.
   assert.match(s, /^Gemini: ključ je omejen .*\(API_KEY_SERVICE_BLOCKED\)\. V Google Cloud Console/);
+  assert.equal(jeNavodiloKljucaGemini(s), true, s);
   assert.equal(s.includes(KLJUC), false);
   assert.equal(s.includes("Requests to this API"), false);
 });

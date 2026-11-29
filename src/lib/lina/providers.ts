@@ -168,17 +168,14 @@ export function vzrokNapake(status: number, surovo: string): VzrokNapake | null 
 }
 
 /**
- * Naloga 69: kateri kljuc ne deluje in en korak za lastnika. Iz telesa napake se bere samo znana oznaka (API_KEY_SERVICE_BLOCKED),
- * besedilo ponudnika se ne prenese.
+ * Naloga 69: kateri kljuc ne deluje in en korak za lastnika; besedilo ponudnika se ne prenese.
+ * Gemini (tudi API_KEY_SERVICE_BLOCKED) dobi navodilo naloge 71 (navodiloKljucaGemini) pred tem klicem (zdruzitev 80).
  */
-export function sporociloKljuca(provider: BrainProvider, status: number, surovo: string): string {
+export function sporociloKljuca(provider: BrainProvider, status: number, _surovo: string): string {
   const ime = IME_PONUDNIKA[provider];
   // Vertex nima kljuca: 401/403 pomeni prijavo Google Cloud ali pravice projekta
   if (provider === "vertex") {
     return `Prijava Google Cloud (${ime}) nima dovoljenja ali je potekla (${status}). En korak: v Nastavitvah → Možgani kliknite »Prijava z Google« in preverite projekt.`;
-  }
-  if (/API_KEY_SERVICE_BLOCKED/.test(surovo)) {
-    return `Ključ ${ime} je blokiran za ta API (${status}, API_KEY_SERVICE_BLOCKED). En korak: v Nastavitve → Računalnik in ključi vnesite nov ključ ${ime} (ali izberite Vertex in kliknite »Prijava z Google«).`;
   }
   return `Ključ ${ime} ni veljaven ali nima dovoljenja (${status}). En korak: v Nastavitve → Računalnik in ključi vnesite nov ključ ${ime}.`;
 }
