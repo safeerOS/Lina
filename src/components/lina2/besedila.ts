@@ -338,6 +338,13 @@ export const sl2 = {
   kliciOznaciPreverjen: "Označi kot preverjeno",
   kliciPreverjen: "Preverjen",
   kliciNovoOznaka: "Novo",
+  zapNaslov: "Zasebnost",
+  zapStikalo: "Zapomni si moje nastavitve vmesnika",
+  zapOpis: "Lina se ob ponovnem zagonu odpre, kjer ste ostali: zadnji zaslon in zavihek, nedokončano sporočilo, položaj v dolgih seznamih, filter klicev ter velikost in položaj okna. Vse ostane na tem računalniku; nič ne gre tretjim ali v oblak.",
+  zapPozabi: "Pozabi",
+  zapPozabiOpis: "Izbriše vse zapomnjeno in nastavitve vmesnika v tem brskalniku (tema, ploščice, meni). Prijava ostane.",
+  zapPozabljeno: "Pozabljeno.",
+  zapNapaka: "Shranjevanje ni uspelo. Poskusite znova.",
 } as const;
 
 export type Beseda2 = keyof typeof sl2;
@@ -675,6 +682,13 @@ export const en2: { [K in Beseda2]: string } = {
   kliciOznaciPreverjen: "Mark as checked",
   kliciPreverjen: "Checked",
   kliciNovoOznaka: "New",
+  zapNaslov: "Privacy",
+  zapStikalo: "Remember my interface settings",
+  zapOpis: "When Lina starts again she opens where you left off: the last screen and tab, an unfinished message, the position in long lists, the call filter, and the window size and position. Everything stays on this computer; nothing goes to third parties or the cloud.",
+  zapPozabi: "Forget",
+  zapPozabiOpis: "Erases everything remembered and the interface settings in this browser (theme, tiles, menu). You stay signed in.",
+  zapPozabljeno: "Forgotten.",
+  zapNapaka: "Saving failed. Please try again.",
 };
 
 /** Privzeto jezik vmesnika (glej jezikVmesnika v lib/lina/besedila.ts). */

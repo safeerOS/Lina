@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import type { CallSession, StorageView, Pravila } from "@/lib/lina/types.ts";
 import { lokalizacija, t } from "@/lib/lina/besedila.ts";
 import { t2 } from "./besedila.ts";
@@ -8,6 +8,7 @@ import { odpriMapoPodatkovFn, odpriMapoZapiskovFn } from "@/lib/lina/functions.t
 import type { TelefonLinije } from "@/lib/lina/oznaka-linije.ts";
 import { LinaDesk } from "@/components/lina-desk.tsx";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
+import { naloziSpomin, zapomniSi } from "./spomin.ts";
 
 type Props = {
   calls: CallSession[];
@@ -38,8 +39,11 @@ function formatirajDatum(isoString?: string): string {
   }
 }
 
+const FILTRI_KLICEV = ["vsi", "nepreverjeni", "telefon", "racunalnik", "nujno"] as const;
+type FilterKlicev = (typeof FILTRI_KLICEV)[number];
+
 export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vdelanProps }: Props) {
-  const [filter, setFilter] = useState<"vsi" | "nepreverjeni" | "telefon" | "racunalnik" | "nujno">("vsi");
+  const [filter, setFilter] = useState<FilterKlicev>("vsi");
   const [iskanje, setIskanje] = useState("");
   const [odprtiPrepisi, setOdprtiPrepisi] = useState<Record<string, boolean>>({});
   const [kopirano, setKopirano] = useState(false);
@@ -49,6 +53,25 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
   const [pokaziSimulator, setPokaziSimulator] = useState(false);
 
   const { jePreverjen, nepreverjeniCount, oznaciKlic, oznaciVseKlice } = usePreverjeniKlici(calls);
+
+  // NALOGA-58: zadnji filter klicev ostane (iskalni niz ne: lahko je ime ali stevilka klicatelja).
+  const [filterNalozen, setFilterNalozen] = useState(false);
+  useEffect(() => {
+    let zivo = true;
+    void naloziSpomin().then((sp) => {
+      if (!zivo) return;
+      const f = sp.filtri["klici.filter"];
+      if (FILTRI_KLICEV.includes(f as FilterKlicev)) setFilter(f as FilterKlicev);
+      if (sp.filtri["klici.kratki"] === "1") setKratkiKlici(true);
+      setFilterNalozen(true);
+    });
+    return () => {
+      zivo = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (filterNalozen) zapomniSi({ filtri: { "klici.filter": filter, "klici.kratki": kratkiKlici ? "1" : "0" } });
+  }, [filter, kratkiKlici, filterNalozen]);
 
   const mapaPot = storage?.mapa || "~/.config/Lina/podatki";
 
@@ -64,6 +87,10 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
     }
     return { skupaj: calls.length, telefon, racunalnik, nujni, nepreverjeni: nepreverjeniCount };
   }, [calls, nepreverjeniCount]);
+  // Gumb »nujno« je viden samo, ko so nujni klici; zapomnjen »nujno« brez njih bi dal prazen seznam brez izbranega gumba.
+  useEffect(() => {
+    if (filter === "nujno" && stevilke.nujni === 0) setFilter("vsi");
+  }, [filter, stevilke.nujni]);
 
   // Filtriraj in uredi klice (najnovejši na vrhu)
   const filtriraniKlici = useMemo(() => {
@@ -298,6 +325,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
           <button
             type="button"
             onClick={() => setFilter("vsi")}
+            aria-pressed={filter === "vsi"}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               filter === "vsi"
                 ? "bg-[var(--aurora-1)] text-white shadow-sm"
@@ -309,6 +337,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
           <button
             type="button"
             onClick={() => setFilter("nepreverjeni")}
+            aria-pressed={filter === "nepreverjeni"}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 ${
               filter === "nepreverjeni"
                 ? "bg-amber-600 text-white shadow-sm"
@@ -323,6 +352,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
           <button
             type="button"
             onClick={() => setFilter("telefon")}
+            aria-pressed={filter === "telefon"}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               filter === "telefon"
                 ? "bg-[var(--aurora-1)] text-white shadow-sm"
@@ -334,6 +364,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
           <button
             type="button"
             onClick={() => setFilter("racunalnik")}
+            aria-pressed={filter === "racunalnik"}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               filter === "racunalnik"
                 ? "bg-[var(--aurora-1)] text-white shadow-sm"
@@ -346,6 +377,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             <button
               type="button"
               onClick={() => setFilter("nujno")}
+              aria-pressed={filter === "nujno"}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                 filter === "nujno"
                   ? "bg-rose-600 text-white shadow-sm"

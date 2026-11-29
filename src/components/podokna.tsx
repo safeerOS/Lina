@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { t } from "@/lib/lina/besedila.ts";
+import { naloziSpomin, zapomniSi, zapomniVklopljen } from "@/components/lina2/spomin.ts";
 import {
   filtrirajPodokna,
   jePodoknoId,
@@ -46,7 +47,7 @@ export function Podokna<D extends DefinicijaPodoken>({
   useEffect(() => {
     if (zacetno && jePodoknoId(vidnaRef.current, zacetno)) {
       setAktivno(zacetno);
-      shraniPodokno(def, zacetno);
+      if (zapomniVklopljen()) shraniPodokno(def, zacetno);
     }
   }, [def, vidniIdji, zacetno]);
 
@@ -59,7 +60,7 @@ export function Podokna<D extends DefinicijaPodoken>({
       const cilj = podoknoZaRazdelek(vidnaRef.current, sidro);
       if (!cilj) return false;
       setAktivno(cilj);
-      shraniPodokno(def, cilj);
+      if (zapomniVklopljen()) shraniPodokno(def, cilj);
       const id = sidro.replace(/^#/, "");
       window.requestAnimationFrame(() => {
         document.getElementById(id)?.scrollIntoView({ block: "nearest" });
@@ -67,22 +68,36 @@ export function Podokna<D extends DefinicijaPodoken>({
       return true;
     };
 
+    let zivo = true;
     if (!odpriSidro() && !zacetno) {
       const shranjeno = preberiPodokno(vidnaRef.current);
       if (shranjeno) setAktivno(shranjeno);
+      // NALOGA-58: localStorage se z novimi vrati lupine izgubi; spomin na strezniku ostane.
+      else
+        void naloziSpomin().then((sp) => {
+          const id = sp.podokna[def.predpona];
+          if (zivo && id && jePodoknoId(vidnaRef.current, id)) setAktivno(id);
+        });
     }
 
     const obSpremembiSidra = () => {
       odpriSidro();
     };
     window.addEventListener("hashchange", obSpremembiSidra);
-    return () => window.removeEventListener("hashchange", obSpremembiSidra);
+    return () => {
+      zivo = false;
+      window.removeEventListener("hashchange", obSpremembiSidra);
+    };
   }, [def, vidniIdji, zacetno]);
 
   function izberi(id: string, zFokusom: boolean) {
     if (!jePodoknoId(vidna, id)) return;
     setAktivno(id);
-    shraniPodokno(def, id);
+    // NALOGA-58: ob izklopljenem »Zapomni si« se podokno ne zapomni niti v brskalniku.
+    if (zapomniVklopljen()) {
+      shraniPodokno(def, id);
+      zapomniSi({ podokna: { [def.predpona]: id } });
+    }
     if (!zFokusom) return;
     const gumb = gumbi.current[id];
     gumb?.focus();
