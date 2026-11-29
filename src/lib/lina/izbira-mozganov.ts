@@ -60,7 +60,17 @@ export function razvrstiZahtevnost(opis: OpisNaloge): Razvrstitev {
  * tabela s ceniki z datumom in virom.
  */
 export type Ocena = { moc: number; cena: number };
+
+/** NALOGA-77: moc lokalnih mozganov Line iz meritve ob namestitvi (lokalni-mozgani.server.ts), ne iz imena. null = ni meritve. */
+let mocLokalnih: number | null = null;
+export const ALIAS_LOKALNIH = "lina-lokalni";
+export function nastaviMocLokalnih(moc: number | null): void {
+  mocLokalnih = moc === null ? null : Math.max(1, Math.min(4, Math.round(moc)));
+}
+
 export function oceniModel(provider: BrainProvider, model: string): Ocena {
+  // Lokalni mozgani: brez meritve najsibkejsi (ne ugibamo moci iz imena), cena 0 (tece na uporabnikovem racunalniku).
+  if (provider === "custom" && model === ALIAS_LOKALNIH) return { moc: mocLokalnih ?? 1, cena: 0 };
   const m = model.toLowerCase();
   if (jeBrezplacenModel(model)) return { moc: 1, cena: 0 };
   if (/opus|(^|[-/.])pro($|[-/.])|ultra|-max($|-)/.test(m)) return { moc: 4, cena: 4 };

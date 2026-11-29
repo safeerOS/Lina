@@ -2508,3 +2508,77 @@ export const nastaviUpravljanjeStikaloFn = createServerFn({ method: "POST" })
     const { nastaviUpravljanjeLastnik } = await import("./upravljanje-zaslona.server.ts");
     return nastaviUpravljanjeLastnik(data?.vklop, await sessionToken());
   });
+
+// ---- NALOGA-77: lokalni mozgani in »Samo moje naprave« ----------------------------------------------------------------------
+
+export const stanjeLokalnihFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const token = await sessionToken();
+  const { stanjeLokalnih } = await import("./lokalni-mozgani.server.ts");
+  const { mojaNaprava, samoMojeNaprave } = await import("./moje-naprave.server.ts");
+  const stanje = await stanjeLokalnih(token);
+  return { ...stanje, samoMoje: await samoMojeNaprave(), naprava: await mojaNaprava() };
+});
+
+export const namestiLokalneFn = createServerFn({ method: "POST" })
+  .validator((data: { soglasje?: unknown }) => ({ soglasje: data?.soglasje === true }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { namestiLokalne } = await import("./lokalni-mozgani.server.ts");
+    return namestiLokalne({ soglasje: data.soglasje }, await sessionToken());
+  });
+
+export const odstraniLokalneFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { odstraniLokalne } = await import("./lokalni-mozgani.server.ts");
+  return odstraniLokalne(await sessionToken());
+});
+
+export const nastaviPonudboLokalnihFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => ({ vklop: data?.vklop !== false }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviPonudbo } = await import("./lokalni-mozgani.server.ts");
+    return nastaviPonudbo(data.vklop, await sessionToken());
+  });
+
+export const nastaviSamoMojeNapraveFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => ({ vklop: data?.vklop === true }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviSamoMojeNaprave } = await import("./moje-naprave.server.ts");
+    return nastaviSamoMojeNaprave(data.vklop, await sessionToken());
+  });
+
+export const uporabiLokalneZaKliceFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { uporabiLokalneZaKlice } = await import("./keys.server.ts");
+  return uporabiLokalneZaKlice(await sessionToken());
+});
+
+/** Strezik v domacem omrezju: shrani naslov in ga potrdi kot lastnikovo napravo (izrecen klik, vezano na naslov). */
+export const potrdiNapravoVOmrezjuFn = createServerFn({ method: "POST" })
+  .validator((data: { naslov?: unknown; model?: unknown }) => ({
+    naslov: typeof data?.naslov === "string" ? data.naslov : "",
+    model: typeof data?.model === "string" ? data.model : "",
+  }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const token = await sessionToken();
+    const { normirajNaslov } = await import("./lastni-streznik.ts");
+    const n = normirajNaslov(data.naslov);
+    if (!n.ok) throw new Error(n.razlog);
+    if (!n.lokalen) throw new Error("Potrdite lahko samo napravo na tem računalniku ali v domačem omrežju (zasebni naslov).");
+    const { shraniLastniStreznik } = await import("./keys.server.ts");
+    const { potrdiMojoNapravo } = await import("./moje-naprave.server.ts");
+    const brain = await shraniLastniStreznik({ naslov: n.naslov, model: data.model || undefined, uporabiZaPogovor: true }, token);
+    await potrdiMojoNapravo(n.naslov, token);
+    return { brain, naslov: n.naslov };
+  });

@@ -470,6 +470,16 @@ async function zavrnitevZaKlic(provider: BrainProvider, naslov: string | undefin
   }
 }
 
+/** NALOGA-77: Linin lokalni streznik tece samo, ko ga rabimo - zazene se pred klicem (za drug naslov nic). */
+async function zagotoviLokalneZa(naslov: string | undefined): Promise<void> {
+  try {
+    const { zagotoviLokalne } = await import("./lokalni-mozgani.server.ts");
+    await zagotoviLokalne(naslov);
+  } catch {
+    /* klic sam vrne napako, ce streznika ni */
+  }
+}
+
 export async function callProvider(input: ProviderCall): Promise<RezultatPonudnika> {
   const modelKlica = cleanModel(input.model, input.provider);
   // B3 (lastnik 24. 11. 2026): brezplacen model (lahko uci na pozivih) nikoli ne dobi vsebine klica, ne glede na ponudnika ali prehod.
@@ -609,6 +619,7 @@ async function callLastni(input: ProviderCall): Promise<RezultatPonudnika> {
       ...(input.system !== undefined ? { system: input.system } : {}),
       ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
     });
+    await zagotoviLokalneZa(naslov.naslov);
     // naloga 69: izrecno daljsi rok velja tudi za lasten streznik
     const response = await lastniFetch(url, input.signal ? { ...init, signal: input.signal } : init, input.timeoutMs, Math.max(PROVIDER_TIMEOUT_MS, input.zgornjiRokMs ?? 0));
     if (response.status >= 300 && response.status < 400) return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
@@ -1416,6 +1427,7 @@ export async function callProviderZOrodji(
     );
     const reqInit = moznosti.signal ? { ...init, signal: moznosti.signal } : init;
     const rok = moznosti.timeoutMs ?? PROVIDER_TIMEOUT_PRIPONKE_MS;
+    if (zNaslovom.provider === "custom") await zagotoviLokalneZa(zNaslovom.naslov);
     const response =
       zNaslovom.provider === "custom"
         ? await lastniFetch(url, reqInit, rok, PROVIDER_TIMEOUT_PRIPONKE_MS)

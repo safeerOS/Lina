@@ -1,4 +1,6 @@
 import { requireOwner } from "./auth.server.ts";
+import { predlogLokalnihZaZasebno } from "./lokalni-mozgani.ts";
+import { lokalniNamesceni } from "./lokalni-mozgani.server.ts";
 import { opisZadetkov, pregledOdhodnega } from "./varovala-agentov.ts";
 import { casBesedilo, casBesediloEn, jeKoledarskaNamera, navodiloIzluscenja, odgovorDneva, razberiIzluscenje, vprasanjeDneva } from "./koledar.ts";
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
@@ -969,7 +971,10 @@ export async function asistentPogovor(
   const obdelan = brezDok ? obdelanSurovo : brezOznakInPotrditve(obdelanSurovo);
   // C6: ce je odgovoril rezervni brezplacni model istega ponudnika, lastnik to izve v odgovoru.
   const zOpombo = neizvedeno && obdelan ? `${obdelan}\n\n${opombaNeizvedenega(jezik)}` : obdelan;
-  const odgovor = rezultat.povratek && zOpombo ? `${zOpombo}\n\n(${rezultat.povratek})` : zOpombo;
+  const sPovratkom = rezultat.povratek && zOpombo ? `${zOpombo}\n\n(${rezultat.povratek})` : zOpombo;
+  // NALOGA-77 (4): dokumenti podjetja so zasebni podatki - ce jih je obdelal oblak in ima lastnik lokalne mozgane, Lina to predlaga.
+  const predlog = dokumenti.length && sPovratkom ? predlogLokalnihZaZasebno(brain.provider, await lokalniNamesceni(root).catch(() => false), jezik) : null;
+  const odgovor = predlog ? `${sPovratkom}\n\n${predlog}` : sPovratkom;
   const nova = await dodajVPogovor(root, [
     { vloga: "lastnik" as const, besedilo: novo, cas },
     // slepi pregled 56 (4): odgovor iz dokumentov je podatek (izVirov): ne v povzetek, naslednje sporocilo ostane pod varovali podatka
