@@ -34,7 +34,7 @@ async function okolje(kode: number[]) {
   const ctx = (nalogaId: string): KontekstOrodja => ({ nalogaId, signal: new AbortController().signal, potrjeno: true });
   const r = await prava.get("ustvari_delovno_kopijo")!.izvedi({ izvornaPot: proj, imeKopije: "projekt-delo-1" }, ctx("o-00000000000000aa"));
   assert.ok("ok" in r && r.ok, JSON.stringify(r));
-  const kopija = path.join(delo, "projekt-delo-1");
+  const kopija = path.join(delo, "lina-delovne-kopije", "projekt-delo-1"); // naloga 69: Linina mapa kopij
   const ovij = (ime: string): OrodjeOrkestratorja => {
     const o = prava.get(ime)!;
     return { definicija: o.definicija, razred: "branje", izvedi: (a, k) => o.izvedi(a, { ...k, potrjeno: true }) };

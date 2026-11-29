@@ -6,7 +6,8 @@ import { adcDatotekaLine } from "./google-poti.server.ts";
  * Če se jeziki kdaj dodajo, ostanejo tukaj.
  */
 const ADC_BESEDILA = {
-  sl: "Na tem računalniku ni prijave Google Cloud. Poženi: gcloud auth application-default login",
+  // naloga 69: en korak v Lini (prijava je potekla ali je ni); gcloud ostane za lastnika brez vmesnika
+  sl: "Na tem računalniku ni veljavne prijave Google Cloud (je ni ali je potekla). En korak: v Nastavitve → Računalnik in ključi kliknite »Prijava z Google« (ali poženite gcloud auth application-default login).",
 } as const;
 
 export const ADC_MANJKA = ADC_BESEDILA.sl;

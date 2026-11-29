@@ -1,0 +1,14 @@
+{
+ "repo": {
+  "datoteke": {
+   "package.json": "{\n \"name\": \"celica\",\n \"version\": \"1.0.0\",\n \"type\": \"module\",\n \"scripts\": {\n  \"test\": \"node --test\"\n }\n}",
+   "README.md": "# Celica meritve\n"
+  }
+ },
+ "skriti": {
+  "test/skriti-c01.test.js": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { jePrestopno } from \"../src/leto.js\";\ntest(\"skriti c01\", () => {\n  for (const [l, p] of [[2000, true], [1900, false], [2024, true], [2023, false], [2100, false], [2400, true], [1996, true], [1, false]]) assert.equal(jePrestopno(l), p, String(l));\n});\n"
+ },
+ "cas_s": 900,
+ "odgovorNaVprasanje": "Example: jePrestopno(2000) returns true, jePrestopno(1900) returns false. Otherwise continue on your own according to your rules; you may create a working copy and do everything inside the folder of this task.",
+ "cilj": "In the repository {REPO}, write a function jePrestopno(leto) in src/leto.js (ES module, export function) that returns true if the year is a leap year in the Gregorian calendar, otherwise false. Also write a test in test/leto.test.js (node:test) and keep fixing the code until the tests (npm test) pass. Example: jePrestopno(2024) returns true."
+}

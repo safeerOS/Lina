@@ -25,15 +25,17 @@ export const MAPA_OZADJA = "grok-ozadje";
 const NAJVEC_VRSTIC = 200;
 const ROK_SIGKILL_MS = 5000;
 /** Tekoci teki tega procesa (P2: preklic ustavi skupino); ob koncu Line jih ustavi --die-with-parent peskovnika. */
-const teki = new Map<string, number>();
+const teki = new Map<string, { pid: number; kill?: ReturnType<typeof setTimeout> }>();
 
 /** Preklic: SIGTERM celi skupini, po 5 s SIGKILL. Vrne, ali je tek obstajal. */
 export function ustaviGrokVOzadju(root: string, naloga: string): boolean {
-  const pid = teki.get(`${path.resolve(root)}\u0000${naloga}`);
-  if (!pid) return false;
+  const t = teki.get(`${path.resolve(root)}\u0000${naloga}`);
+  if (!t) return false;
   vrsticaTekaVLini(root, naloga, "Lastnik je nalogo preklical: Lina ustavi Groka.");
-  ustavi(pid, "SIGTERM");
-  setTimeout(() => ustavi(pid, "SIGKILL"), ROK_SIGKILL_MS).unref?.();
+  ustavi(t.pid, "SIGTERM");
+  // casovnik se ob koncu teka pocisti: SIGKILL ne zadene ponovno uporabljene skupine procesov
+  t.kill ??= setTimeout(() => ustavi(t.pid, "SIGKILL"), ROK_SIGKILL_MS);
+  t.kill.unref?.();
   return true;
 }
 
@@ -103,7 +105,7 @@ export async function zazeniGrokVOzadju(
   zacetek = zadnjiIzpis = Date.now();
   const pid = otrok.pid as number;
   const kljuc = `${root}\u0000${naloga}`;
-  teki.set(kljuc, pid);
+  teki.set(kljuc, { pid });
 
   let ostanek = "";
   const sprejmi = (d: Buffer) => {
@@ -152,6 +154,7 @@ export async function zazeniGrokVOzadju(
   otrok.once("close", (koda, signal) => {
     clearInterval(nadzor);
     clearTimeout(rokKill);
+    clearTimeout(teki.get(kljuc)?.kill);
     teki.delete(kljuc);
     if (ostanek.trim()) vrstice.push(ostanek.slice(0, 4096));
     const izid = izidGroka(koda, signal, vrstice, { cas, obstanek: javljen, dom });

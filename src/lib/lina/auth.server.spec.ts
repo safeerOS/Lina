@@ -123,7 +123,7 @@ describe("naloga D", () => {
     });
     expect(result).toEqual({ ok: false, sporocilo: ADC_MANJKA });
     expect(result.ok === false && result.sporocilo).toBe(
-      "Na tem računalniku ni prijave Google Cloud. Poženi: gcloud auth application-default login",
+      "Na tem računalniku ni veljavne prijave Google Cloud (je ni ali je potekla). En korak: v Nastavitve → Računalnik in ključi kliknite »Prijava z Google« (ali poženite gcloud auth application-default login).",
     );
     expect(fetchMock).not.toHaveBeenCalled();
   });

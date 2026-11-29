@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   dnevnaMotivacijaFn,
   izbrisiSpominPogovorovFn,
@@ -7,6 +7,8 @@ import {
   samoucenjeFn,
   zaslonStikaloFn,
   nastaviZaslonStikaloFn,
+  povzetkiOpazovanjaFn,
+  pozabiPovzetkeOpazovanjaFn,
   nastaviSamoucenjeFn,
   pozabiTemoFn,
   pozabiVseSamoucenjeFn,
@@ -23,6 +25,7 @@ import {
 } from "@/lib/lina/functions.ts";
 import { jezikVmesnika } from "@/lib/lina/besedila.ts";
 import { t2 } from "./besedila.ts";
+import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
 
 /**
  * Lina 2.0, 22. 11. 2026: okno Slike in video (generator Gemini image (od naloge 20; Imagen ugasnjen)/Veo iz slike-generator.server.ts in video-generator.server.ts),
@@ -489,43 +492,139 @@ export function SpominPogovorovStikalo({ razred }: { razred: string }) {
   );
 }
 
-/** Naloga 43: stikalo »Lina sme videti zaslon« (privzeto vklopljeno): posnetki zaslona racunalnika in naprav za naloge lastnika. */
+/**
+ * Naloga 43 + NALOGA-67: opazovanje racunalnika po stopnjah (Nikoli / Samo ko dam nalogo / Obcasni povzetki / Sproti), privzeto
+ * »Samo ko dam nalogo«; pri obcasnih in sprotnih povzetkih seznam, kaj je Lina videla in zakaj, z izbrisom.
+ */
+const STOPNJE = [
+  { id: "nikoli", napis: "opNikoli", opis: "opNikoliOpis" },
+  { id: "naloga", napis: "opNaloga", opis: "opNalogaOpis" },
+  { id: "obcasno", napis: "opObcasno", opis: "opObcasnoOpis" },
+  { id: "sproti", napis: "opSproti", opis: "opSprotiOpis" },
+] as const;
+type Stopnja = (typeof STOPNJE)[number]["id"];
+
 export function ZaslonStikalo({ razred }: { razred: string }) {
-  const [vklop, setVklop] = useState<boolean | null>(null);
+  const [stopnja, setStopnja] = useState<Stopnja | null>(null);
+  const [povzetki, setPovzetki] = useState<Array<{ cas: string; okno: string; opis: string; zakaj: "obcasno" | "sproti" }>>([]);
   const [sporocilo, setSporocilo] = useState("");
+  const [caka, setCaka] = useState(false);
+  const zahteva = useRef(0);
+  const ime = useId();
+  // »Pozabi« (Zasebnost) izbrise povzetke tudi na strezniku: seznam se izprazni takoj
+  useEffect(() => {
+    const pozabi = () => setPovzetki([]);
+    window.addEventListener(DOGODEK_POZABI, pozabi);
+    return () => window.removeEventListener(DOGODEK_POZABI, pozabi);
+  }, []);
   useEffect(() => {
     let zivo = true;
     zaslonStikaloFn()
       .then((n) => {
-        if (zivo) setVklop(n.vklopljen);
+        if (zivo) setStopnja(n.stopnja);
+      })
+      .catch(() => undefined);
+    povzetkiOpazovanjaFn()
+      .then((n) => {
+        if (zivo) setPovzetki(n.povzetki);
       })
       .catch(() => undefined);
     return () => {
       zivo = false;
     };
   }, []);
-  async function spremeni(nov: boolean) {
+  // prehod s puscicami cez visje stopnje ni izbira: visja stopnja gre na streznik sele, ko ostane izbrana 700 ms; nizja (umik) takoj.
+  // Vsaka izbira razveljavi odgovor prejsnje zahteve; ob napaki se prebere pravo stanje streznika.
+  const zamik = useRef<number | null>(null);
+  const cakajoca = useRef<Stopnja | null>(null);
+  function izberi(nov: Stopnja) {
+    setSporocilo("");
+    ++zahteva.current;
+    setStopnja(nov);
+    setCaka(true);
+    if (zamik.current !== null) window.clearTimeout(zamik.current);
+    zamik.current = null;
+    cakajoca.current = null;
+    if (nov === "nikoli" || nov === "naloga") return void spremeni(nov);
+    cakajoca.current = nov;
+    zamik.current = window.setTimeout(() => {
+      zamik.current = null;
+      cakajoca.current = null;
+      void spremeni(nov);
+    }, 700);
+  }
+  // odhod z zaslona pred iztekom zamika: izbira se poslje takoj (ne izgubi se)
+  useEffect(
+    () => () => {
+      if (zamik.current !== null && cakajoca.current) {
+        window.clearTimeout(zamik.current);
+        void nastaviZaslonStikaloFn({ data: { stopnja: cakajoca.current } }).catch(() => undefined);
+      }
+    },
+    [],
+  );
+  async function spremeni(nov: Stopnja) {
+    const moja = ++zahteva.current;
+    try {
+      const r = await nastaviZaslonStikaloFn({ data: { stopnja: nov } });
+      if (moja !== zahteva.current) return;
+      setStopnja(r.stopnja);
+      // nizja stopnja izbrise povzetke na strezniku
+      if (nov === "nikoli" || nov === "naloga") setPovzetki([]);
+    } catch {
+      if (moja !== zahteva.current) return;
+      setSporocilo(t2("zaslonNapaka"));
+      await zaslonStikaloFn()
+        .then((n) => moja === zahteva.current && setStopnja(n.stopnja))
+        .catch(() => undefined);
+    } finally {
+      if (moja === zahteva.current) setCaka(false);
+    }
+  }
+  async function pozabiPovzetke() {
     setSporocilo("");
     try {
-      setVklop((await nastaviZaslonStikaloFn({ data: { vklop: nov } })).vklopljen);
+      setPovzetki((await pozabiPovzetkeOpazovanjaFn()).povzetki);
+      setSporocilo(t2("opIzbrisano"));
     } catch {
       setSporocilo(t2("zaslonNapaka"));
     }
   }
-  if (vklop === null) return null;
+  if (stopnja === null) return null;
   return (
-    <div className="mt-4">
-      <label className={razred}>
-        <input type="checkbox" checked={vklop} onChange={(e) => void spremeni(e.target.checked)} />
-        {t2("zaslonNaslov")}
-      </label>
-      <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("zaslonOpis")}</p>
+    <fieldset className="mt-4">
+      <legend className="text-xs font-semibold">{t2("opNaslov")}</legend>
+      {STOPNJE.map((s) => (
+        <div key={s.id}>
+          <label className={razred}>
+            <input type="radio" name={`op-${ime}`} value={s.id} checked={stopnja === s.id} aria-busy={caka} aria-describedby={`op-${ime}-${s.id}`} onChange={() => izberi(s.id)} />
+            {t2(s.napis)}
+          </label>
+          <p id={`op-${ime}-${s.id}`} className="ml-6 text-xs text-[var(--color-moss)]">{t2(s.opis)}</p>
+        </div>
+      ))}
+      <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("opSkupno")}</p>
+      {povzetki.length ? (
+        <details className="mt-2 text-xs">
+          <summary className="cursor-pointer">{t2("opPovzetki")} ({povzetki.length})</summary>
+          <ul className="mt-1 flex flex-col gap-1">
+            {[...povzetki].reverse().map((p) => (
+              <li key={p.cas} className="rounded-lg border border-[var(--color-rule)] p-2">
+                <p className="font-medium">{new Date(p.cas).toLocaleString()} · {p.okno}</p>
+                <p className="text-[var(--color-moss)]">{t2(p.zakaj === "sproti" ? "opZakajSproti" : "opZakajObcasno")}</p>
+                <p className="whitespace-pre-wrap break-words">{p.opis}</p>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="lina-gumb-majhen mt-2" onClick={() => void pozabiPovzetke()}>{t2("opPozabiPovzetke")}</button>
+        </details>
+      ) : null}
       {sporocilo ? (
         <p role="status" className="text-xs text-[var(--color-brass)]">
           {sporocilo}
         </p>
       ) : null}
-    </div>
+    </fieldset>
   );
 }
 

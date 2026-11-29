@@ -9,6 +9,8 @@
  * - Samo strukturirana polja in kode (imena orodij iz registra, stevila, nastevanja) - nikoli vsebina pogovora, cilj ali besedilo
  *   modela/orodja. Vsako polje se preveri ob zapisu IN ob branju (datoteko lahko podtakne tretji).
  * - Dovoljenja 0600, brez sledenja simbolni povezavi. Brez omrezja (preizkus naloga-57-brez-omrezja.test.ts).
+ * - NALOGA-65: druga tabela `uporabe` (uporaba skila ali naucene vescine z izidom) v ISTI datoteki; nastane z IF NOT EXISTS, zato
+ *   datoteka razlicice 1 ostane veljavna (user_version se ne spremeni, stara koda tabelo prezre). Enaka pravila: samo kode, CRC, meja.
  */
 import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
@@ -23,6 +25,7 @@ export const IZKUSNJE_APP_ID = 0x4c495a4b;
 export const IZKUSNJE_RAZLICICA = 1;
 export const NAJVEC_ZAPISOV = 20000;
 export const IZKUSNJE_MEJA_B = 8 * 1024 * 1024;
+export const NAJVEC_UPORAB = 20000;
 
 const SQLITE_GLAVA = Buffer.from("SQLite format 3\0", "ascii");
 const O_VARNO = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
@@ -68,6 +71,38 @@ export type ZapisIzkusnje = {
   krak: Krak;
 };
 
+/** NALOGA-65: ena uporaba skila lastnika (ime) ali naucene vescine (k-id) z izidom. Samo kode in stevila. */
+export type UporabaSkila = {
+  cas: number;
+  vir: "orkestrator" | "pogovor";
+  /** ime skila lastnika [a-z0-9-] ali id naucene vescine k-<12 hex> */
+  skil: string;
+  /** razlicica skila (glava SKILL.md) ali naucene vescine */
+  razlicica: number;
+  /** id naloge orkestratorja ali prazno (pogovor) */
+  naloga: string;
+  izid: IzidIzkusnje;
+  /** lastnik je popravil Lino ali zavrnil predlagano dejanje */
+  popravek: 0 | 1;
+  /** lastnik je nalogo ustavil (preklic) */
+  razveljavitev: 0 | 1;
+  /** krak poskusa nove razlicice: stara, nova ali prazno (ni poskusa) */
+  krak: "" | "stara" | "nova";
+  /** koda razloga izida [a-z0-9-] (npr. koraki, cas, popravek, zavrnjeno, preklic, dosezeno) */
+  razlog: string;
+};
+const SKIL = /^(k-[a-f0-9]{12}|[a-z0-9][a-z0-9-]{0,62})$/;
+/** Razlogi ustavitve naloge, ki niso krivda vescine (enako kot NI_KRIVDA_VESCINE v kalibracija-skilov.ts, razen »zavrnjeno«). */
+const RAZLOGI_NALOGE = new Set(["izklopljeno", "nadgradnja", "varnost", "rok-pomocnika"]);
+/**
+ * Generacija brisanja na podatkovno mapo: »Pozabi vse« jo poveca v ISTI vrsti kot zapis, zato zapis, ki ga je nekdo pripravil pred
+ * brisanjem (cakajoci odgovor, tekoca naloga), po brisanju ne pride v datoteko (slepi pregled 65 krog 3 #2).
+ */
+const generacije = new Map<string, number>();
+export const generacijaIzkusenj = (dir?: string) => generacije.get(resolveDataDir(dir)) ?? 0;
+const VIRI = new Set(["orkestrator", "pogovor"]);
+const KRAKI_RAZLICICE = new Set(["", "stara", "nova"]);
+
 const IME_ORODJA = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const KODA = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const MOZGANI = /^(neznano|[a-z0-9-]{2,24}\|[A-Za-z0-9._:/@-]{1,100})$/;
@@ -101,6 +136,36 @@ export function veljavenZapis(z: unknown): ZapisIzkusnje | null {
     cas, naloga, tip, stopnja: stopnja as ZapisIzkusnje["stopnja"], mozgani, veriga: [...veriga] as string[], izid: izid as IzidIzkusnje, razlog,
     koraki, ms, zetoni, cena, jezik: jezik as ZapisIzkusnje["jezik"], znanje: v.znanje, okuzeno: v.okuzeno, kandidat, krak: krak as Krak,
   };
+}
+
+/** Preveri uporabo skila; null = zavrnjena. */
+export function veljavnaUporaba(z: unknown): UporabaSkila | null {
+  if (!z || typeof z !== "object") return null;
+  const v = z as Record<string, unknown>;
+  const cas = cel(v.cas, 1e14), razlicica = cel(v.razlicica, 1e6);
+  if (cas === null || razlicica === null || razlicica < 1) return null;
+  if (typeof v.vir !== "string" || !VIRI.has(v.vir) || typeof v.skil !== "string" || !SKIL.test(v.skil)) return null;
+  if (typeof v.naloga !== "string" || !NALOGA.test(v.naloga) || typeof v.izid !== "string" || !IZIDI.has(v.izid)) return null;
+  if (typeof v.krak !== "string" || !KRAKI_RAZLICICE.has(v.krak)) return null;
+  if ((v.popravek !== 0 && v.popravek !== 1) || (v.razveljavitev !== 0 && v.razveljavitev !== 1)) return null;
+  if (typeof v.razlog !== "string" || !KODA.test(v.razlog)) return null;
+  // slepi pregled 65 krog 3 #4: razlog, ki ga kalibracija izpusti, mora ustrezati viru in izidu (podtaknjena vrstica ne skrije neuspeha)
+  if (v.razlog === "zavrnjeno" && !(v.vir === "pogovor" && v.izid === "nepopolno" && v.popravek === 0)) return null;
+  if (RAZLOGI_NALOGE.has(v.razlog) && v.vir !== "orkestrator") return null;
+  return { cas, vir: v.vir as UporabaSkila["vir"], skil: v.skil, razlicica, naloga: v.naloga, izid: v.izid as IzidIzkusnje, popravek: v.popravek, razveljavitev: v.razveljavitev, krak: v.krak as UporabaSkila["krak"], razlog: v.razlog };
+}
+const kanonicnoUporabe = (u: UporabaSkila) => JSON.stringify([u.cas, u.vir, u.skil, u.razlicica, u.naloga, u.izid, u.popravek, u.razveljavitev, u.krak, u.razlog]);
+export const vsotaUporabe = (u: UporabaSkila): number => crc32(Buffer.from(kanonicnoUporabe(u), "utf8")) >>> 0;
+function uporabaIzKanonicne(podatki: string): UporabaSkila | null {
+  let a: unknown;
+  try {
+    a = JSON.parse(podatki);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(a) || a.length !== 10) return null;
+  const [cas, vir, skil, razlicica, naloga, izid, popravek, razveljavitev, krak, razlog] = a;
+  return veljavnaUporaba({ cas, vir, skil, razlicica, naloga, izid, popravek, razveljavitev, krak, razlog });
 }
 
 /** Kanonicna oblika za kontrolno vsoto (vrstni red polj je del formata razlicice 1). */
@@ -182,6 +247,8 @@ async function odpri(root: string, ustvari: boolean): Promise<DatabaseSync | nul
     } else if (app !== IZKUSNJE_APP_ID || raz !== IZKUSNJE_RAZLICICA) {
       throw new IzkusnjeNeveljavne();
     }
+    // NALOGA-65: tudi v obstojeci datoteki razlicice 1 (iz naloge 57); samo pri pisanju (slepi pregled 65 #10: branje ne pise)
+    if (ustvari) db.exec("CREATE TABLE IF NOT EXISTS uporabe (id INTEGER PRIMARY KEY AUTOINCREMENT, vir TEXT NOT NULL, podatki TEXT NOT NULL, vsota INTEGER NOT NULL);");
   } catch (e) {
     try {
       db.close();
@@ -202,7 +269,81 @@ async function velikost(root: string): Promise<number> {
   return n;
 }
 
-export type MoznostiZapisa = { dir?: string; najvec?: number; mejaB?: number };
+export type MoznostiZapisa = { dir?: string; najvec?: number; mejaB?: number; /** zapisi samo, ce od te generacije ni bilo brisanja */ generacija?: number };
+
+const imaUporabe = (db: DatabaseSync) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'uporabe'").get();
+
+/**
+ * Meja vrstic (zapisi skupaj, uporabe po viru) in meja velikosti datoteke: ob preseganju gre ven najstarejsa cetrtina tabele, ki zaseda
+ * VEC prostora (slepi pregled 65 #10: rast uporab ne sme brisati izkusenj, ce jih je manj). WAL se skrci ob checkpoint.
+ */
+async function obrezi(db: DatabaseSync, root: string, tabela: "zapisi" | "uporabe", najvec: number, mejaB?: number, vir?: string): Promise<void> {
+  if (tabela === "zapisi") db.prepare("DELETE FROM zapisi WHERE id <= (SELECT max(id) FROM zapisi) - ?").run(Math.max(1, najvec));
+  else db.prepare("DELETE FROM uporabe WHERE vir = ? AND id IN (SELECT id FROM uporabe WHERE vir = ? ORDER BY id DESC LIMIT -1 OFFSET ?)").run(vir ?? "", vir ?? "", Math.max(1, najvec));
+  if ((await velikost(root)) > (mejaB ?? IZKUSNJE_MEJA_B)) {
+    const bajtov = (t: string) => Number((db.prepare(`SELECT coalesce(sum(length(podatki)), 0) AS b FROM ${t}`).get() as { b: number }).b);
+    if (imaUporabe(db) && bajtov("uporabe") > bajtov("zapisi")) {
+      // v tabeli uporabe samo vir, ki zaseda vec (pogovor ne izrine uporab nalog - slepi pregled 65 krog 2 #10)
+      const v = db.prepare("SELECT vir, count(*) AS n FROM uporabe GROUP BY vir ORDER BY sum(length(podatki)) DESC LIMIT 1").get() as { vir: string; n: number };
+      db.prepare("DELETE FROM uporabe WHERE id IN (SELECT id FROM uporabe WHERE vir = ? ORDER BY id LIMIT ?)").run(v.vir, Math.max(1, Math.floor(Number(v.n) / 4)));
+    } else {
+      const n = Number((db.prepare("SELECT count(*) AS n FROM zapisi").get() as { n: number }).n);
+      if (n > 0) db.prepare("DELETE FROM zapisi WHERE id IN (SELECT id FROM zapisi ORDER BY id LIMIT ?)").run(Math.max(1, Math.floor(n / 4)));
+    }
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;");
+  }
+}
+
+/**
+ * NALOGA-65: doda uporabe skila v eni transakciji (samo dodajanje, meja NAJVEC_UPORAB na VIR: pogovor ne izrine uporab nalog -
+ * slepi pregled 65 #3). Vse uporabe v klicu morajo biti istega vira. false = zavrnjena (neveljavno polje).
+ */
+export function dodajUporabe(uporabe: readonly UporabaSkila[], o: MoznostiZapisa = {}): Promise<boolean> {
+  return vVrsti(async () => {
+    const u = uporabe.map(veljavnaUporaba);
+    if (!u.length || u.some((x) => x === null) || new Set(u.map((x) => x!.vir)).size !== 1) return false;
+    const root = resolveDataDir(o.dir);
+    if (o.generacija !== undefined && o.generacija !== (generacije.get(root) ?? 0)) return false;
+    const db = (await odpri(root, true))!;
+    try {
+      const st = db.prepare("INSERT INTO uporabe (vir, podatki, vsota) VALUES (?, ?, ?)");
+      db.exec("BEGIN");
+      try {
+        for (const x of u as UporabaSkila[]) st.run(x.vir, kanonicnoUporabe(x), vsotaUporabe(x));
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+      await obrezi(db, root, "uporabe", o.najvec ?? NAJVEC_UPORAB, o.mejaB, u[0]!.vir);
+      return true;
+    } finally {
+      db.close();
+    }
+  });
+}
+
+/** Zadnjih `najvec` uporab enega vira (od najstarejse); pokvarjene ali z napacnim virom preskocene in prestete. */
+export function preberiUporabe(o: { dir?: string; najvec?: number; vir: UporabaSkila["vir"] }): Promise<{ uporabe: UporabaSkila[]; preskocenih: number }> {
+  return vVrsti(async () => {
+    const db = await odpri(resolveDataDir(o.dir), false);
+    if (!db) return { uporabe: [], preskocenih: 0 };
+    try {
+      if (!imaUporabe(db)) return { uporabe: [], preskocenih: 0 };
+      const vrstice = db.prepare("SELECT podatki, vsota FROM uporabe WHERE vir = ? ORDER BY id DESC LIMIT ?").all(o.vir, Math.max(1, Math.min(o.najvec ?? 5000, NAJVEC_UPORAB))) as Array<{ podatki: unknown; vsota: unknown }>;
+      const uporabe: UporabaSkila[] = [];
+      let preskocenih = 0;
+      for (const v of vrstice.reverse()) {
+        const u = typeof v.podatki === "string" ? uporabaIzKanonicne(v.podatki) : null;
+        if (u && u.vir === o.vir && kanonicnoUporabe(u) === v.podatki && Number(v.vsota) === vsotaUporabe(u)) uporabe.push(u);
+        else preskocenih += 1;
+      }
+      return { uporabe, preskocenih };
+    } finally {
+      db.close();
+    }
+  });
+}
 
 /** Doda en zapis (samo dodajanje) in zavrti najstarejse nad mejo. false = zapis zavrnjen (neveljavno polje). */
 export function dodajIzkusnjo(zapis: ZapisIzkusnje, o: MoznostiZapisa = {}): Promise<boolean> {
@@ -213,14 +354,7 @@ export function dodajIzkusnjo(zapis: ZapisIzkusnje, o: MoznostiZapisa = {}): Pro
     const db = (await odpri(root, true))!;
     try {
       db.prepare("INSERT INTO zapisi (podatki, vsota) VALUES (?, ?)").run(kanonicno(z), vsotaZapisa(z));
-      const najvec = Math.max(1, o.najvec ?? NAJVEC_ZAPISOV);
-      db.prepare("DELETE FROM zapisi WHERE id <= (SELECT max(id) FROM zapisi) - ?").run(najvec);
-      // meja velikosti: ob preseganju odstrani najstarejso cetrtino (WAL se skrci ob checkpoint)
-      if ((await velikost(root)) > (o.mejaB ?? IZKUSNJE_MEJA_B)) {
-        const n = Number((db.prepare("SELECT count(*) AS n FROM zapisi").get() as { n: number }).n);
-        db.prepare("DELETE FROM zapisi WHERE id IN (SELECT id FROM zapisi ORDER BY id LIMIT ?)").run(Math.max(1, Math.floor(n / 4)));
-        db.exec("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;");
-      }
+      await obrezi(db, root, "zapisi", o.najvec ?? NAJVEC_ZAPISOV, o.mejaB);
       return true;
     } finally {
       db.close();
@@ -261,13 +395,15 @@ export function preberiIzkusnje(o: { dir?: string; najvec?: number } = {}): Prom
   });
 }
 
-/** Lastnikov izbris vseh izkusenj (vrstice; datoteka ostane z glavo). */
+/** Lastnikov izbris vseh izkusenj in uporab skilov (vrstice; datoteka ostane z glavo). */
 export function pozabiIzkusnje(o: { dir?: string } = {}): Promise<number> {
   return vVrsti(async () => {
+    generacije.set(resolveDataDir(o.dir), (generacije.get(resolveDataDir(o.dir)) ?? 0) + 1);
     const db = await odpri(resolveDataDir(o.dir), false);
     if (!db) return 0;
     try {
       const r = db.prepare("DELETE FROM zapisi").run();
+      if (imaUporabe(db)) db.prepare("DELETE FROM uporabe").run();
       db.exec("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;");
       return Number(r.changes);
     } finally {

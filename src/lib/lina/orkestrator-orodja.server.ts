@@ -1081,9 +1081,14 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       izvedi: async (a, k) => {
         const { ustvariDelovnoKopijo } = await import("./delovna-kopija.server.ts");
         const { mejeOrodijOrkestratorja } = await import("./claude-naloge.server.ts");
+        // naloga 60: Lina sama sebi dodeli mapo kot agentom - veja lina/lina-<naloga> (brez naloge ostane lina-delo-<cas>)
+        const { vejaNaloge } = await import("./claude-naloge-vodja.ts");
+        const oznaka = (k?.nalogaId ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40);
         const izid = await ustvariDelovnoKopijo({
           meje: await mejeOrodijOrkestratorja(root),
           izvornaPot: String(a.izvornaPot ?? "").trim(),
+          // slepi pregled #11: casovni zig, da drugi klic v isti nalogi ne trci z obstojeco vejo
+          ...(oznaka ? { veja: `${vejaNaloge("lina", oznaka)}-${Date.now().toString(36)}` } : {}),
           imeKopije: typeof a.imeKopije === "string" ? a.imeKopije.trim() : undefined,
           nacin: a.nacin === "kopija" ? "kopija" : a.nacin === "git-worktree" ? "git-worktree" : "samodejno",
         });

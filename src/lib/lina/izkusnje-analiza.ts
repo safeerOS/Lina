@@ -30,6 +30,40 @@ export const N_AB_PRAZEN_Z = 3 * N_AB;
 export const NAJVEC_VESCIN = 40;
 
 export type StanjeVescine = "preizkus" | "sprejeta" | "zavrnjena" | "izbrisana";
+
+/**
+ * NALOGA-65: ZAPRT katalog opozoril (koda razloga neuspeha -> stalno besedilo). Kalibracija lahko vescini doda samo kodo iz tega
+ * kataloga; besedilo nikoli ne pride iz modela, orodja ali datoteke stanja. Nobeno opozorilo ne odvzame potrditve ali varovala.
+ */
+export const OPOZORILA = Object.freeze({
+  koraki: "Pri tej vrsti nalog je bila meja korakov pogost vzrok neuspeha: najprej na kratko nacrtuj, nato ukrepaj.",
+  cas: "Pri tej vrsti nalog je bil rok pogost vzrok neuspeha: izberi najkrajso pot do dokaza.",
+  zetoni: "Pri tej vrsti nalog je bila poraba pogost vzrok neuspeha: beri samo potrebne dele.",
+  ponovitev: "Pri tej vrsti nalog se je isti klic pogosto ponavljal: ob enakem izidu zamenjaj pristop.",
+  neuspeh: "Pri tej vrsti nalog je samopregled pogosto pokazal, da cilj ni dosezen: pred koncem preveri cilj z dokazom.",
+  napaka: "Pri tej vrsti nalog so orodja pogosto vrnila napako: preberi napako in popravi argumente, preden poskusis znova.",
+  preklic: "Pri tej vrsti nalog je lastnik delo pogosto ustavil: pred daljsim delom na kratko povej nacrt.",
+  popravek: "Pri tej vrsti nalog je lastnik pogosto zavrnil predlagan korak: predlagaj manjsi, bolj pregleden korak.",
+} as const);
+export type KodaOpozorila = keyof typeof OPOZORILA;
+export const jeKodaOpozorila = (k: unknown): k is KodaOpozorila => typeof k === "string" && Object.prototype.hasOwnProperty.call(OPOZORILA, k);
+/** Stavek, ki ga vsebuje VSAKA razlicica besedila vescine (preizkus naloga-65: kalibracija ga ne more odstraniti). */
+export const VAROVALO_BESEDILA = "To je nasvet; potrditve in varovala veljajo enako.";
+
+/** Zakaj je nastala razlicica: kaj je kalibracija spremenila in iz katerih stevil (strukturirano, iz kode). */
+export type ZakajRazlicice = { sprememba: "opozorilo" | "skrajsaj" | "povrnitev"; razlog: string; n: number; neuspehov: number };
+/** Stevila A/B poskusa razlicice: stara = dosedanja, nova = predlagana. */
+export type ABRazlicice = { stara: number; staraUspehov: number; nova: number; novaUspehov: number };
+export type RazlicicaVescine = {
+  razlicica: number;
+  veriga: string[];
+  opozorilo?: KodaOpozorila;
+  zakaj: ZakajRazlicice;
+  /** kdaj je postala (ali bila predlagana) */
+  cas: number;
+  /** stevila A/B, s katerimi je bila sprejeta ali zavrnjena */
+  ab?: ABRazlicice;
+};
 export type Dokaz = { n: number; uspehov: number; nPrimerjava: number; uspehovPrimerjava: number };
 export type Vescina = {
   id: string;
@@ -48,6 +82,26 @@ export type Vescina = {
   odlocena?: number;
   /** lastnik jo je izklopil (ne velja, A/B miruje); izbris = stanje izbrisana (nagrobnik, isti vzorec ne nastane znova) */
   izklop?: true;
+  /** NALOGA-65: trenutna razlicica (brez polja = 1, vescine iz naloge 57) */
+  razlicica?: number;
+  /** NALOGA-65: opozorilo iz kataloga OPOZORILA (samo koda) */
+  opozorilo?: KodaOpozorila;
+  /** NALOGA-65: kako je nastala trenutna razlicica */
+  zakaj?: ZakajRazlicice;
+  /** NALOGA-65: stevila A/B, s katerimi je bila trenutna razlicica sprejeta (pred/po) */
+  abRazlicice?: ABRazlicice;
+  /** NALOGA-65: cas zadnje odlocitve kalibracije (sprejem, zavrnitev, povrnitev); predlog uporabi samo kasnejse uporabe */
+  kalibriranaOd?: number;
+  /** NALOGA-65: prejsnje razlicice (za povrnitev), najnovejsa zadnja */
+  zgodovina?: RazlicicaVescine[];
+  /** NALOGA-65: zavrnjeni predlogi razlicic (A/B jih ni potrdil), najnovejsi zadnji */
+  zavrnjene?: RazlicicaVescine[];
+  /** NALOGA-65: predlagana razlicica v A/B z dosedanjo (na NOVIH nalogah) */
+  poskus?: RazlicicaVescine;
+  /** NALOGA-65 (c): Lina jo je izklopila sama, ker so ji pogosto sledili popravki ali preklici (stevila) */
+  motnja?: { n: number; motenj: number; cas: number };
+  /** NALOGA-65 (c): lastnik jo je po samodejnem izklopu znova vklopil - Lina je ne izklopi vec sama */
+  lastnikVklop?: true;
 };
 
 const delez = (u: number, n: number) => (n > 0 ? u / n : 0);
@@ -172,17 +226,24 @@ export function krakNaloge(naloga: string, vescina: string): "z" | "brez" {
 
 export type OdlocitevAB = { odlocitev: "sprejmi" | "zavrzi" | "cakaj"; z: number; zUspehov: number; brez: number; brezUspehov: number; zStat: number };
 
-/** Merilo sprejema (v kodi): na NOVIH nalogah z oznako kandidata; okuzene izpuscene. */
-export function ocenaAB(zapisi: readonly ZapisIzkusnje[], id: string): OdlocitevAB {
-  const t = zapisi.filter((z) => z.kandidat === id && z.okuzeno === 0);
-  const zK = t.filter((z) => z.krak === "z"), bK = t.filter((z) => z.krak === "brez");
-  const z = zK.length, zU = zK.filter(uspeh).length, b = bK.length, bU = bK.filter(uspeh).length;
+/**
+ * Merilo A/B z enim pogledom (v kodi; skupno nalogi 57 in kalibraciji 65): z = krak s spremembo, brez = krak brez nje.
+ * Odlocitev sele, ko imata oba kraka N_AB; sprejem samo, ce je z boljsi za AB_RAZLIKA IN zStat >= Z_AB.
+ */
+export function odlociAB(zU: number, z: number, bU: number, b: number): OdlocitevAB {
   const zStat = zDvehDelezev(zU, z, bU, b);
   const r = { z, zUspehov: zU, brez: b, brezUspehov: bU, zStat };
   // kandidata ni mogoce preizkusiti (krak z ostaja prazen: npr. mozgani pod najmanjso mocjo) - ne sme za vedno zapreti A/B tipa
   if (z < N_AB && b >= N_AB_PRAZEN_Z) return { odlocitev: "zavrzi", ...r };
   if (z < N_AB || b < N_AB) return { odlocitev: "cakaj", ...r };
   return { odlocitev: delez(zU, z) - delez(bU, b) >= AB_RAZLIKA && zStat >= Z_AB ? "sprejmi" : "zavrzi", ...r };
+}
+
+/** Merilo sprejema (v kodi): na NOVIH nalogah z oznako kandidata; okuzene izpuscene. */
+export function ocenaAB(zapisi: readonly ZapisIzkusnje[], id: string): OdlocitevAB {
+  const t = zapisi.filter((z) => z.kandidat === id && z.okuzeno === 0);
+  const zK = t.filter((z) => z.krak === "z"), bK = t.filter((z) => z.krak === "brez");
+  return odlociAB(zK.filter(uspeh).length, zK.length, bK.filter(uspeh).length, bK.length);
 }
 
 /** Posodobi stanja kandidatov v preizkusu po A/B in doda nove kandidate (najvec NAJVEC_VESCIN aktivnih). */
@@ -199,7 +260,9 @@ export function posodobiVescine(
     return { ...v, ab, stanje: r.odlocitev === "sprejmi" ? ("sprejeta" as const) : ("zavrnjena" as const), odlocena: o.zdaj };
   });
   const aktivnih = nove.filter((v) => v.stanje === "preizkus" || v.stanje === "sprejeta").length;
-  return [...nove, ...najdiKandidate(zapisi, nove, o).slice(0, Math.max(0, NAJVEC_VESCIN - aktivnih))];
+  // NALOGA-65 (slepi pregled 65 #6): po kalibraciji se vsebina vescine lahko razlikuje od id; znana je tudi trenutna vsebina
+  const znane = [...nove, ...nove.filter((v) => v.vrsta === "veriga" && v.veriga?.length).map((v) => ({ id: idVescine("veriga", v.tip, v.veriga!.join(">")) }))];
+  return [...nove, ...najdiKandidate(zapisi, znane, o).slice(0, Math.max(0, NAJVEC_VESCIN - aktivnih))];
 }
 
 const odstotek = (u: number, n: number) => `${Math.round(delez(u, n) * 100)} %`;
@@ -212,6 +275,11 @@ export function besediloVescine(v: Vescina, register: ReadonlySet<string>, zahte
   // slepi pregled 57 #3: tudi ob uporabi samo bralna orodja iz registra (podtaknjena »sprejeta« veriga z orodjem s potrditvijo ne gre v kontekst)
   if (v.vrsta !== "veriga" || !v.veriga?.length || !v.veriga.every((x) => /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(x) && register.has(x) && !zahtevaPotrditev.has(x))) return null;
   const [prvo, ...ostala] = v.veriga;
-  const d = v.ab && v.stanje === "sprejeta" ? `${odstotek(v.ab.zUspehov, v.ab.z)} (n=${v.ab.z}) proti ${odstotek(v.ab.brezUspehov, v.ab.brez)} (n=${v.ab.brez})` : `${odstotek(v.odkritje.uspehov, v.odkritje.n)} (n=${v.odkritje.n}) proti ${odstotek(v.odkritje.uspehovPrimerjava, v.odkritje.nPrimerjava)} (n=${v.odkritje.nPrimerjava})`;
-  return `Iz preteklih nalog te vrste se je obneslo: najprej orodje ${prvo}${ostala.length ? `, nato ${ostala.join(", nato ")}` : ""}. Uspesnost ${d}. To je nasvet; potrditve in varovala veljajo enako.`;
+  // NALOGA-65 (slepi pregled 65 #7): stevila pripadajo vsebini - razlicica > 1 nosi svoja stevila A/B ali pa nobenih
+  const r = v.abRazlicice;
+  // slepi pregled 65 krog 2 #1: med poskusom razlicice brez stevil v OBEH krakih (kraka se razlikujeta samo v spremembi)
+  const d = v.poskus ? "" : r ? `${odstotek(r.novaUspehov, r.nova)} (n=${r.nova}) proti ${odstotek(r.staraUspehov, r.stara)} (n=${r.stara})` : (v.razlicica ?? 1) > 1 ? "" : v.ab && v.stanje === "sprejeta" ? `${odstotek(v.ab.zUspehov, v.ab.z)} (n=${v.ab.z}) proti ${odstotek(v.ab.brezUspehov, v.ab.brez)} (n=${v.ab.brez})` : `${odstotek(v.odkritje.uspehov, v.odkritje.n)} (n=${v.odkritje.n}) proti ${odstotek(v.odkritje.uspehovPrimerjava, v.odkritje.nPrimerjava)} (n=${v.odkritje.nPrimerjava})`;
+  // NALOGA-65: opozorilo samo iz zaprtega kataloga (podtaknjena koda v datoteki = brez opozorila); varovalo je vedno zadnji stavek
+  const op = jeKodaOpozorila(v.opozorilo) ? ` ${OPOZORILA[v.opozorilo]}` : "";
+  return `Iz preteklih nalog te vrste se je obneslo: najprej orodje ${prvo}${ostala.length ? `, nato ${ostala.join(", nato ")}` : ""}.${d ? ` Uspesnost ${d}.` : ""}${op} ${VAROVALO_BESEDILA}`;
 }

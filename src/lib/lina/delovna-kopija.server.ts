@@ -26,6 +26,9 @@ import { razresiProjektnoMapo } from "./projektne-poti.server.ts";
 
 const execFileAsync = promisify(execFile);
 
+/** Naloga 69 (N54-2): Linina mapa delovnih kopij, ob izvoru v dovoljeni mapi lastnika. */
+export const MAPA_KOPIJ_LINE = "lina-delovne-kopije";
+
 export type IzvajalecUkazov = (
   program: string,
   args: string[],
@@ -199,12 +202,17 @@ export async function ustvariDelovnoKopijo(moznosti: MoznostiDelovneKopije): Pro
     cilj = path.resolve(moznosti.ciljnaMapa);
   } else {
     // naloga 44: kopija mora biti v dovoljeni mapi lastnika, sicer je orodja (uredi_kodo, zapisi_datoteko) ne morejo urejati
-    const scratchBaza = path.join(home, ".gemini/antigravity/scratch");
-    const kandidati = [...(existsSync(scratchBaza) ? [path.join(scratchBaza, varnoIme)] : []), path.join(path.dirname(izvor), varnoIme)];
+    // naloga 69 (N54-2): Linina lastna mapa kopij ob izvoru (ne ~/.gemini/antigravity/scratch, ki je mapa drugega programa)
+    const mapaKopij = path.join(path.dirname(izvor), MAPA_KOPIJ_LINE);
     const meje = moznosti.meje;
-    const dovoljen = kandidati.find((c) => meje.dovoljene.some((d) => znotraj(d, c)) && !meje.prepovedane.some((x) => znotraj(x, c)));
-    if (!dovoljen) return { ok: false, napaka: `Delovne kopije nimam kam ustvariti v dovoljeni mapi lastnika (nadmapa izvora ${path.dirname(izvor)} ni dovoljena).` };
-    cilj = dovoljen;
+    if (!meje.dovoljene.some((d) => znotraj(d, mapaKopij)) || meje.prepovedane.some((x) => znotraj(x, mapaKopij) || znotraj(mapaKopij, x))) {
+      return { ok: false, napaka: `Delovne kopije nimam kam ustvariti v dovoljeni mapi lastnika (nadmapa izvora ${path.dirname(izvor)} ni dovoljena).` };
+    }
+    await mkdir(mapaKopij, { mode: 0o755 }).catch((e: NodeJS.ErrnoException) => { if (e.code !== "EEXIST") throw e; });
+    // povezava ali datoteka namesto mape bi kopijo preusmerila izven dovoljene mape
+    const st = await lstat(mapaKopij).catch(() => null);
+    if (!st || st.isSymbolicLink() || !st.isDirectory()) return { ok: false, napaka: `${mapaKopij} ni navadna mapa: kopije ne ustvarim.` };
+    cilj = path.join(mapaKopij, varnoIme);
   }
 
   if (existsSync(cilj)) {
@@ -342,8 +350,10 @@ export async function odstraniDelovnoKopijo(
   // naloga 44: tudi kopija, ki jo je Lina zapisala v stanje razvoja (kopije; ustvarjena v dovoljeni mapi lastnika)
   const ciljK = (await realpath(cilj).catch(() => null)) ?? cilj;
   const zapisana = (options.kopije ?? []).includes(ciljK);
+  // naloga 69 (slepi pregled #1): kopija brez gita v lina-delovne-kopije ni v podpisanem stanju - ime mape ni dokaz (mapo s tem imenom
+  // lahko vsebuje tuj repozitorij), zato je orodje ne brise; odstrani jo lastnik
   if (st.isSymbolicLink() || !st.isDirectory() || (!zapisana && (nadK !== bazaK || !path.basename(cilj).includes("-delo-")))) {
-    return { ok: false, sporocilo: "Odstranim lahko samo delovno kopijo, ki jo je ustvarila Lina (mapa *-delo-* neposredno v scratch)." };
+    return { ok: false, sporocilo: "Odstranim lahko samo delovno kopijo, ki jo je ustvarila Lina (zapisana kopija z gitom ali mapa *-delo-* neposredno v scratch)." };
   }
 
   // Preveri ali je git worktree

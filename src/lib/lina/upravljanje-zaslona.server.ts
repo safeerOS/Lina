@@ -3,8 +3,8 @@
  * kazalca in fokusa); posnetek in model z vidom (posnetek_zaslona_racunalnika, naloga 43) samo pomagata najti element, kadar drevesa
  * ni; klik z xdotool je zadnja moznost. Tipkanja z xdotool ni nikoli (besedilo gre v okno s fokusom, ne v izbrano okno).
  * Pravila (lastnik 29. 11. 2026):
- * - stikalo »Lina sme upravljati racunalnik« privzeto VKLOPLJENO; poleg njega velja stikalo »Lina sme videti zaslon« (naloga 43,
- *   pri nalogi 67 stopnja »Nikoli«): izklopljeno = ni drevesa, posnetka ali dejanja;
+ * - stikalo »Lina sme upravljati racunalnik« privzeto VKLOPLJENO; poleg njega velja opazovanje racunalnika (naloga 67, jeZaslonVklopljen):
+ *   stopnja »Nikoli« = ni drevesa, posnetka ali dejanja; upravljanje tece samo v nalogi lastnika (tudi pri »Samo ko dam nalogo«);
  * - samo okno, ki ga lastnik dovoli za nalogo (dovoli_okno_racunalnika, »Dovoli enkrat«); vezava = id okna X11, PID in cas zagona
  *   procesa, ime aplikacije na vodilu AT-SPI in pot objekta okna; zastarela ali tuja referenca je zavrnjena;
  * - vsako dejanje (klik, vnos) samo z lastnikovo potrditvijo »Dovoli enkrat« (en »da« = eno dejanje), tudi v dovoljenem oknu;
@@ -187,7 +187,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
 
   /** Stikali: videti (naloga 43/67) za vse, upravljati za vezavo in dejanja. */
   const stikali = async (dejanje: boolean): Promise<IzidOrodja | null> => {
-    if (!(await jeZaslonVklopljen(root))) return napaka("Lina ne sme videti zaslona: stikalo »Lina sme videti zaslon« je izklopljeno (Nastavitve).");
+    if (!(await jeZaslonVklopljen(root))) return napaka("Lina ne sme videti zaslona: opazovanje računalnika je »Nikoli« (Nastavitve > Podatki > Zasebnost).");
     if (dejanje && !(await jeUpravljanjeVklopljeno(root))) return napaka("Lina ne sme upravljati računalnika: stikalo »Lina sme upravljati računalnik« je izklopljeno (Nastavitve).");
     return null;
   };

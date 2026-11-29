@@ -61,6 +61,8 @@ export async function handleZagonRequest(request: Request, dir?: string): Promis
   await import("./keys.server.ts").then((m) => m.preslikajUmaknjeneModele(dir)).catch(() => undefined);
   // orkestrator (25. 11. 2026): nadaljuje naloge iz shranjenega stanja in caka konec nalog pomocnikov; napaka ne podre zagona
   await import("./orkestrator.server.ts").then((m) => m.zazeniOrkestrator(dir)).catch(() => undefined);
+  // NALOGA-67: opazovanje racunalnika v ozadju samo pri stopnji »Obcasni povzetki« ali »Sproti« (privzeto »Samo ko dam nalogo«)
+  await import("./opazovanje.server.ts").then((m) => m.zazeniOpazovanje(dir)).catch(() => undefined);
   // telefon za asistentko: zazene se samo, ce ga je lastnik vklopil (privzeto izklopljeno); napaka ne podre zagona glasu
   await uskladiAsistenta(dir).catch(() => undefined);
   // naloga 15: ob menjavi omrezja (Wi-Fi -> kabel) Lina sama preide na nov naslov in vrne Global Link (vsakih 30 s)

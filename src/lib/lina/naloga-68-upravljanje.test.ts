@@ -482,6 +482,18 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     assert.deepEqual({ x: l.klici.length, p: l.pomocnikKlici.length }, prej);
   });
 
+  it("naloga 67: stopnja opazovanja »Nikoli« zavrne vsa orodja; »Samo ko dam nalogo« (privzeto) jih dovoli", async () => {
+    const root = await koren();
+    const l = lazno();
+    const t = await dovoljeno(l, root);
+    await writeJson(root, "zaslon-nastavitve.json", { stopnja: "nikoli", vklopljen: false });
+    const prej = l.pomocnikKlici.length;
+    for (const o of t) assert.match(tekst(await o.izvedi({ namen: "x x x", ime: "Shrani", id: "7", vloga: "push button", dejanje: "klik", x: 1, y: 1, okno: PRIVZETO_OKNO.xid, aplikacija: "Gedit", naslov: PRIVZETO_OKNO.naslov }, k(true))), /»Nikoli«/, o.definicija.ime);
+    assert.equal(l.pomocnikKlici.length, prej);
+    await writeJson(root, "zaslon-nastavitve.json", { stopnja: "naloga", vklopljen: true });
+    assert.match(tekst(await orodje(t, "drevo_okna_racunalnika").izvedi({ namen: "poglej" }, k())), /^Drevo okna/);
+  });
+
   it("tocka 7: v kodi orodja ni tipkanja z xdotool (type/key) ne ydotool/wtype", async () => {
     const src = await readFile(new URL("./upravljanje-zaslona.server.ts", import.meta.url), "utf8");
     const brezKomentarjev = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
