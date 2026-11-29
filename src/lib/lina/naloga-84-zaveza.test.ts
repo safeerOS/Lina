@@ -186,3 +186,28 @@ describe("NALOGA-84 (2. slepi pregled): oblike poti na Windows, curl, cas presoj
     }
   });
 });
+
+describe("NALOGA-84 (3. slepi pregled): curl brez ozkega okna, koren z dvopicjem, oblike Windows, linearna presoja poti", () => {
+  const H = `X: ${"a".repeat(320)}`;
+  for (const u of [["curl", "-A", "Mozilla/5.0 (X11; Linux x86_64)", "-sT", "/home/u/.x", "https://e.com"], ["curl", "https://e.com/?a=1&b=2", "-d", "@/home/u/f"],
+    ["curl", "-H", H, "-d", "@f", "U"], ["curl", "-H", H, "-sT", "f", "U"], ["curl", "-H", H, "--upload-file", "f", "U"], ["curl", "-pT", "f", "U"], ["curl", "--data-ascii", "@f", "U"]]) {
+    it(`vprasa: ${u.join(" ").slice(0, 60)}`, () => assert.equal(presodiDejanje(...ukaz(...u)).odlocitev, "vprasaj"));
+  }
+  it("kontrola: curl brez prenosa in -F drugega programa ne vprasata", () => {
+    for (const u of [["curl", "-f", "U"], ["curl", "-XPOST", "U"], ["git", "commit", "-F", "m"]]) assert.equal(presodiDejanje(...ukaz(...u)).odlocitev, "dovoli", u.join(" "));
+  });
+  const koren = ["/home/u/lina:2", "C:\\Users\\u\\AppData\\Roaming\\Lina"];
+  for (const p of ["/home/u/lina:2/avtonomija.json", "\\\\?\\\\C:\\Users\\u\\AppData\\Roaming\\Lina\\avtonomija.json", "\\\\localhost\\C$\\Users\\u\\AppData\\Roaming\\Lina\\avtonomija.json"]) {
+    it(`zavrni: ${p}`, () => assert.equal(presodiDejanje("zapisi_datoteko", "x", { pisePoti: [p], korenPodatkov: koren }).odlocitev, "zavrni"));
+  }
+  it("kontrola: navadna datoteka v korenu z dvopicjem ni zavrnjena", () => {
+    assert.equal(presodiDejanje("zapisi_datoteko", "x", { pisePoti: ["/home/u/lina:2/delo/x.json"], korenPodatkov: koren }).odlocitev, "dovoli");
+  });
+  it("presoja dolge poti z dvopicji je linearna (300 000 znakov pod 1 s)", () => {
+    for (const v of [`${"a:".repeat(150_000)}/`, `${"a:".repeat(150_000)}/x`]) {
+      const t = performance.now();
+      presodiDejanje("zapisi_datoteko", "x", { pisePoti: [v], korenPodatkov: [v] });
+      assert.ok(performance.now() - t < 1000, `${Math.round(performance.now() - t)} ms`);
+    }
+  });
+});

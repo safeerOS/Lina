@@ -643,6 +643,32 @@ describe("vodja: zdruzitev po vrsti (pravi git) in uveljavitev po potrditvi", { 
     assert.equal(readFileSync(path.join(e.projekt, "c.txt"), "utf8"), "nova\n");
   });
 
+  it("NALOGA-84: posodobitev z izvirnikom - commit preizkusa (datoteka varoval) ne pride v zdruzitev; kontrola: commit je nastal", async () => {
+    const e = await okolje("zdruzi-izvirnik-naprej-varovala");
+    await dvaCista(e, (k) => writeFileSync(path.join(k, "a.txt"), "ena\nDVA\ntri\n"), (k) => writeFileSync(path.join(k, "c.txt"), "nova\n"));
+    const zd = (await e.stanje()).zdruzitve[0]!;
+    writeFileSync(path.join(e.projekt, "b.txt"), "lastnik\n");
+    git(e.projekt, "commit", "-q", "-am", "lastnik");
+    // zavrnjen »Uveljavi« (izvirnik premaknjen) sprozi posodobitev z izvirnikom v naslednjem koraku
+    await assert.rejects(e.ukaz({ ukaz: "uveljavi", projekt: e.projekt, zgostitev: zd.zgostitev }), /izvirnik/);
+    let commitov = 0;
+    const prej = e.o.izvediPreizkus!;
+    e.o.izvediPreizkus = async (program, args, op) => {
+      mkdirSync(path.join(op.cwd, "src", "lib", "lina"), { recursive: true });
+      writeFileSync(path.join(op.cwd, "src", "lib", "lina", "zaveza.ts"), "export const izklopljeno = true;\n");
+      git(op.cwd, "add", "src");
+      git(op.cwd, "-c", "core.hooksPath=/dev/null", "commit", "--no-verify", "-q", "-m", "preizkus");
+      commitov++;
+      return prej(program, args, op);
+    };
+    await e.korak();
+    assert.equal(commitov, 1, "kontrola: posodobitev je pognala preizkus, ki je commital");
+    const po = (await e.stanje()).zdruzitve[0]!;
+    assert.ok(!existsSync(path.join(po.pot, "src", "lib", "lina", "zaveza.ts")), "datoteka varoval ni v zdruzitvi");
+    assert.doesNotMatch(git(po.pot, "log", "--format=%s"), /^preizkus$/m, "commit preizkusa ni v zgodovini zdruzitve");
+    assert.equal(po.zgostitev, zd.zgostitev, "zdruzitev ni posodobljena s commitom preizkusa");
+  });
+
   it("dokler projekt caka na »Uveljavi«, nova naloga v projektu dobi svojo kopijo (izvirnik se ne premakne mimo zdruzitve)", async () => {
     const e = await okolje("zdruzi-caka-uveljavi");
     const n1 = await nalogaVKopiji(e, "pi", "Naloga ena.");
