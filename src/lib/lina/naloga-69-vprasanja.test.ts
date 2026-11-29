@@ -32,6 +32,10 @@ for (const v of [
   "Ali dovoliš zapis testne datoteke test/leto.test.js za TDD preizkus prestopnih let?",
   "Ali dovoliš ustvarjanje varne delovne kopije za razvoj funkcije jePrestopno?",
   "Ali mi dovolite zagon preizkusov v delovni kopiji?",
+  // ponovitev c01-sl-sibek na 49bd596 (meritev-69/izidi/n69-c01-sl-sibek.vprasanja.jsonl)
+  "Prosim, potrdite zapisovanje nove datoteke s preizkusi test/leto.test.js.",
+  "Prosim, potrdite ustvarjanje delovne kopije repozitorija, da lahko varno TDD-izvedemo nalogo.",
+  "Please confirm creating the working copy.",
   "Do you allow creating a working copy?",
 ]) {
   test(`prosnja za dovoljenje ne caka lastnika: ${v}`, async () => {
@@ -51,6 +55,8 @@ for (const v of [
   "Ali lahko uporabim obstoječo vejo ali naj naredim novo?",
   "Smem vedeti, katero geslo naj uporabim?",
   "May I have the API key for the staging server?",
+  "Potrdite, ali je pot /home/projekt prava?",
+  "Please confirm which branch to use.",
 ]) {
   test(`pravo vprasanje caka lastnika: ${v}`, async () => {
     const { s } = await tek(v);
