@@ -2087,7 +2087,7 @@ Preizkusi: `naloga-49-odlog.test.ts`, `naloga-49-sibkejsi.test.ts`, `naloga-49-r
   ali modelu v oblaku.
 - Gradnja lastnika iz zavihka brez pregleda: samo predlog z izvorom »lastnik«, strogo `brezPregleda: true`, ne zaupna, ne s »podobne«;
   zapis dobi oznako `brezPregleda`. Lina, telefon in oznaka v pogovoru brez pregleda nikoli ne gradijo.
-- Gradle: `zazeni_preizkuse` zavrne vsak ukaz z gradle/gradlew (podan ali privzet); omejitev: skripta npm, ki sama klice gradlew, ni zaprta.
+- Gradle: `zazeni_preizkuse` zavrne vsak ukaz z gradle/gradlew (podan ali privzet) in skripto npm/pnpm/yarn, ki ga klice (pre/post, gnezdeno do globine 5, naloga 81); omejitev: npx, run-s, sh build.sh in podobni zaganjalniki niso zaznani (pravilo ravnanja, ne varnostna meja).
 
 ## Zasebnost po kategorijah, osebni predlogi, opazovanje racunalnika, dnevnik dejanj (naloga 67, 29. 11. 2026; dodatek naloge 58)
 Preizkus: `naloga-67.test.ts`.
