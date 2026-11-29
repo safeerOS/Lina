@@ -13,12 +13,12 @@ if [ -z "${LINA_ZASLON_IZOLIRANO:-}" ]; then
   BAZA=${LINA_ZASLON_TMP:-$KOREN/.preizkus-zaslona}
   mkdir -p -m 700 "$BAZA" || exit 2
   ZACASNO=$(mktemp -d "$BAZA/t.XXXXXX") || exit 2
-  mkdir -m 700 "$ZACASNO/run" "$ZACASNO/dom" || exit 2
+  mkdir -m 700 "$ZACASNO/run" "$ZACASNO/dom" "$ZACASNO/tmp" || exit 2
   case "$ZACASNO" in /run/user*) echo "ZAVRNJENO: zacasna mapa pod /run/user" >&2; exit 3;; esac
   UID_=$(id -u)
   PRED=$(ls -la "/run/user/$UID_/at-spi" 2>&1)
   NODE=$(command -v node)
-  env -i PATH=/usr/bin:/bin HOME="$ZACASNO/dom" XDG_RUNTIME_DIR="$ZACASNO/run" LANG=C.UTF-8 LC_ALL=C.UTF-8 \
+  env -i PATH=/usr/bin:/bin HOME="$ZACASNO/dom" XDG_RUNTIME_DIR="$ZACASNO/run" TMPDIR="$ZACASNO/tmp" LANG=C.UTF-8 LC_ALL=C.UTF-8 \
     LINA_ZASLON_IZOLIRANO=1 LINA_ZASLON_ZASLON="$ZASLON" LINA_ZASLON_ZIVO=1 LINA_PODROBNI_POTEK=1 LINA_ZASLON_NODE="$NODE" \
     /usr/bin/dbus-run-session -- /bin/bash "$0" "$@"
   IZ=$?

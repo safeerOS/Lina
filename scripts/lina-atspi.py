@@ -276,6 +276,8 @@ def ukaz_drevo(Atspi, arg):
 def ukaz_najdi(Atspi, arg):
     _, okno = dovoljeno_okno(Atspi, arg)
     ime, vloga = arg.get("ime"), arg.get("vloga")
+    if ime is None and vloga is None:
+        napaka("argumenti", "manjka ime ali vloga")
     rok = time.monotonic() + min(max(int(arg.get("rokMs", 2000)), 1), 10000) / 1000
     vrsta = [(okno, 0)]
     pregledano = 0

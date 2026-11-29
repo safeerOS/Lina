@@ -181,7 +181,10 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
     if (!najdi("xdotool")) return NAVODILA.xdotool;
     const xid = await xdotool(["getactivewindow"]);
     if (!xid || !/^\d{1,12}$/.test(xid)) return "Okna v ospredju ni mogoče ugotoviti.";
-    const razred = (await xdotool(["getwindowclassname", xid])) ?? "";
+    // razred iz WM_CLASS (xprop): xdotool 3.20160805 (Mint 22) ukaza getwindowclassname nima
+    const xp = najdi("xprop");
+    const wm = xp ? await izvedi(xp, ["-id", xid, "WM_CLASS"], { timeout: 5000, env: okolje() }).then((r) => besedilo(r.stdout)).catch(() => "") : "";
+    const razred = /"([^"]*)"\s*$/.exec(wm.trim())?.[1] ?? "";
     const naslov = (await xdotool(["getwindowname", xid])) ?? "";
     const pidS = (await xdotool(["getwindowpid", xid])) ?? "";
     const pid = /^\d{1,9}$/.test(pidS) ? Number(pidS) : 0;
@@ -337,8 +340,8 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
       zasebniIzid: true,
       definicija: {
         ime: "najdi_v_oknu_racunalnika",
-        opis: "Poišče element v dovoljenem oknu po imenu (in vlogi, npr. »push button«, »text«); vrne id za dejanje. Po časovni meji jasna napaka »elementa ni«.",
-        parametri: { type: "object", properties: { ime: { type: "string", minLength: 1, maxLength: 200 }, vloga: { type: "string", maxLength: 40 } }, required: ["ime"] },
+        opis: "Poišče element v dovoljenem oknu po imenu in/ali vlogi (npr. »push button«, »text«, »paragraph«); vrne id za dejanje. Po časovni meji jasna napaka »elementa ni«.",
+        parametri: { type: "object", properties: { ime: { type: "string", minLength: 1, maxLength: 200 }, vloga: { type: "string", minLength: 1, maxLength: 40 } }, required: [] },
       },
       izvedi: async (a, k) => {
         const off = await stikali(false);
@@ -348,8 +351,11 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
         const v = await vezava(k.nalogaId);
         if (typeof v === "string") return napaka(v);
         if (!v.bus || !v.okno) return napaka("Aplikacija nima drevesa dostopnosti. Pot B: posnetek_zaslona_racunalnika in klik_v_oknu_racunalnika (z »Dovoli enkrat«).");
-        const h = await pomocnik("najdi", { ...argVezave(v), ime: a.ime, ...(typeof a.vloga === "string" && a.vloga ? { vloga: a.vloga } : {}), rokMs: rokIskanja() });
-        if (h.koda === "rok" || h.koda === "ni_elementa") return napaka(`Elementa »${kratko(a.ime)}« ni v dovoljenem oknu${h.koda === "rok" ? " (časovna meja iskanja)" : ""}.`);
+        const ime = typeof a.ime === "string" && a.ime ? a.ime : null;
+        const vloga = typeof a.vloga === "string" && a.vloga ? a.vloga : null;
+        if (!ime && !vloga) return napaka("Navedi ime ali vlogo elementa.");
+        const h = await pomocnik("najdi", { ...argVezave(v), ...(ime ? { ime } : {}), ...(vloga ? { vloga } : {}), rokMs: rokIskanja() });
+        if (h.koda === "rok" || h.koda === "ni_elementa") return napaka(`Elementa »${kratko(ime ?? vloga)}« ni v dovoljenem oknu${h.koda === "rok" ? " (časovna meja iskanja)" : ""}.`);
         if (h.ok !== true || !h.element || typeof h.element !== "object") return napaka(razlogPomocnika(h));
         return { ok: true, rezultat: `Najden: ${vrsticaElementa(h.element as Record<string, unknown>).trim()}` };
       },

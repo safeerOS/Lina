@@ -64,7 +64,6 @@ function lazno(l: Partial<Lazno> = {}) {
     if (ime === "xdotool") {
       const [u] = args;
       if (u === "getactivewindow") return ok(`${o.oknoPo ? o.oknoPo(aktivnih++) : o.okno.xid}\n`);
-      if (u === "getwindowclassname") return ok(o.okno.razred);
       if (u === "getwindowname") return ok(o.okno.naslov);
       if (u === "getwindowpid") return ok(String(o.okno.pid));
       if (u === "getmouselocation") return ok(`X=${kazalec.x}\nY=${kazalec.y}\nSCREEN=0\nWINDOW=${o.podTocko ?? o.okno.xid}`);
@@ -76,6 +75,7 @@ function lazno(l: Partial<Lazno> = {}) {
       throw new Error(`neznan xdotool ${args.join(" ")}`);
     }
     if (ime === "xwininfo") return ok(o.geometrija ?? PRIVZETA_GEO);
+    if (ime === "xprop") return ok(`WM_CLASS(STRING) = "${o.okno.razred.toLowerCase()}", "${o.okno.razred}"\n`);
     if (ime === "python3") {
       if (o.signal) throw Object.assign(new Error("signal"), { signal: o.signal });
       const ukaz = args[2]!;
