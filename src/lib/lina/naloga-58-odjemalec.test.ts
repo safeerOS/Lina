@@ -69,11 +69,72 @@ describe("NALOGA-58 odjemalec spomina", () => {
     await o.nalozi();
     o.zapomni({ osnutek: "pol stavka" });
     assert.equal((await o.nalozi()).osnutek, "pol stavka", "pred posiljanjem");
-    o.zapomni({ osnutek: "" });
+    s.zadrzi(true);
+    c.sprozi(); // prvi zapis (»pol stavka«) na poti
+    o.zapomni({ osnutek: "" }); // sporocilo poslano
     assert.equal((await o.nalozi()).osnutek, "", "poslano sporocilo se ne vrne kot osnutek");
+    s.zadrzi(false);
+    s.spusti(); // odgovor prvega zapisa (z »pol stavka«) pride zdaj
+    await pocakaj();
+    assert.equal((await o.nalozi()).osnutek, "", "zapozneli odgovor ne vrne starega osnutka");
     c.sprozi();
     await pocakaj();
-    assert.deepEqual(s.dnevnik, ['shrani {"osnutek":""}']);
+    await pocakaj();
+    assert.deepEqual(s.dnevnik, ['shrani {"osnutek":"pol stavka"}', 'shrani {"osnutek":""}']);
+    assert.equal(s.stanje().osnutek, "");
+  });
+
+  it("dve posiljanji na poti: streznik ju dobi po vrsti, »Pozabi« pocaka obe", async () => {
+    const s = laznStreznik();
+    const c = rocniCasovnik();
+    const o = ustvariOdjemalecSpomina(s.fn, { casovnik: c });
+    await o.nalozi();
+    s.zadrzi(true);
+    o.zapomni({ osnutek: "A" });
+    c.sprozi();
+    o.zapomni({ osnutek: "AB" });
+    c.sprozi();
+    await pocakaj();
+    assert.deepEqual(s.dnevnik, ['shrani {"osnutek":"A"}'], "drugo pocaka prvo");
+    const pozabi = o.pozabiVse();
+    s.zadrzi(false);
+    for (let i = 0; i < 6; i++) {
+      s.spusti();
+      await pocakaj();
+    }
+    await pozabi;
+    assert.deepEqual(s.dnevnik, ['shrani {"osnutek":"A"}', 'shrani {"osnutek":"AB"}', "pozabi"]);
+    assert.equal(s.stanje().osnutek, "");
+    assert.equal((await o.nalozi()).osnutek, "");
+  });
+
+  it("izklop med zapisom na poti: zapis gre pred izklopom, potem nic vec", async () => {
+    const s = laznStreznik();
+    const c = rocniCasovnik();
+    const o = ustvariOdjemalecSpomina(s.fn, { casovnik: c });
+    await o.nalozi();
+    o.zapomni({ stran: "koledar" });
+    c.sprozi();
+    await o.nastaviZapomni(false);
+    o.zapomni({ stran: "imenik" });
+    c.sprozi();
+    await pocakaj();
+    assert.deepEqual(s.dnevnik, ['shrani {"stran":"koledar"}', 'shrani {"zapomni":false}']);
+    assert.deepEqual(s.stanje(), prazenSpomin(false));
+  });
+
+  it("neuspel »Pozabi« javi napako; naslednji zapisi delujejo", async () => {
+    const s = laznStreznik();
+    const c = rocniCasovnik();
+    const o = ustvariOdjemalecSpomina(s.fn, { casovnik: c });
+    await o.nalozi();
+    s.pade(true);
+    await assert.rejects(o.pozabiVse());
+    s.pade(false);
+    o.zapomni({ stran: "imenik" });
+    c.sprozi();
+    await pocakaj();
+    assert.equal(s.stanje().stran, "imenik");
   });
 
   it("»Pozabi« pocaka zapis na poti; zastarel odgovor ne prepise pozabljenega stanja", async () => {

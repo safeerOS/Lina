@@ -52,18 +52,19 @@ async function odstraniOkno(root: string): Promise<void> {
 export async function preberiSpominVmesnika(token: string | null, dir?: string): Promise<SpominVmesnika> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
-  return (await beri(root)).spomin;
+  // Neberljiv zapis javi napako: odjemalec ga ne predpomni kot izklop in poskusi znova (pregled 4).
+  return beriZaZapis(root);
 }
 
 export async function shraniSpominVmesnika(popravek: unknown, token: string | null, dir?: string): Promise<SpominVmesnika> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   return zaporedno(root, async () => {
-    const star = await beriZaZapis(root);
+    const izklop = !!popravek && typeof popravek === "object" && (popravek as { zapomni?: unknown }).zapomni === false;
+    // Izrecen izklop ne potrebuje starega zapisa: zapise cist izklop tudi cez neberljivo ali pokvarjeno datoteko.
+    const star = izklop ? prazenSpomin(false) : await beriZaZapis(root);
     const nov = uporabiPopravek(star, popravek);
     // Najprej stikalo na disk, sele nato brisanje okna: lupina pred zapisom okna bere stikalo (pregled N2).
-    // Izrecen izklop vedno zapise cist zapis (tudi cez pokvarjeno datoteko, ki bi lahko se hranila osnutek).
-    const izklop = !!popravek && typeof popravek === "object" && (popravek as { zapomni?: unknown }).zapomni === false;
     if (izklop || JSON.stringify(nov) !== JSON.stringify(star)) await writeJson(root, DATOTEKA_SPOMINA, nov);
     // Stikalo je ze izklopljeno na disku; lupina pri izklopu okna ne bere ne pise, zato napaka brisanja izklopa ne razveljavi.
     if (!nov.zapomni) await odstraniOkno(root).catch(() => undefined);

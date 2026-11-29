@@ -47,7 +47,7 @@ export function Podokna<D extends DefinicijaPodoken>({
   useEffect(() => {
     if (zacetno && jePodoknoId(vidnaRef.current, zacetno)) {
       setAktivno(zacetno);
-      shraniPodokno(def, zacetno);
+      if (zapomniVklopljen()) shraniPodokno(def, zacetno);
     }
   }, [def, vidniIdji, zacetno]);
 
@@ -60,7 +60,7 @@ export function Podokna<D extends DefinicijaPodoken>({
       const cilj = podoknoZaRazdelek(vidnaRef.current, sidro);
       if (!cilj) return false;
       setAktivno(cilj);
-      shraniPodokno(def, cilj);
+      if (zapomniVklopljen()) shraniPodokno(def, cilj);
       const id = sidro.replace(/^#/, "");
       window.requestAnimationFrame(() => {
         document.getElementById(id)?.scrollIntoView({ block: "nearest" });

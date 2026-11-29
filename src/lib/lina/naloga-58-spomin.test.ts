@@ -89,19 +89,27 @@ describe("NALOGA-58 tocka 3: branje zapisa nikoli ne zrusi vmesnika", () => {
     await writeFile(path.join(dir, DATOTEKA_SPOMINA), "null", { mode: 0o600 });
     assert.equal((await preberiSpominVmesnika(token, dir)).zapomni, false);
   });
-  it("neberljiva datoteka: prikaz izklopljen, zapis in »Pozabi« javita napako in ne prepiseta", async () => {
+  it("neberljiva datoteka: branje, zapis in »Pozabi« javijo napako in ne prepisejo; izrecen izklop uspe", async (t) => {
+    if (process.platform === "win32" || process.getuid?.() === 0) return t.skip("chmod 000 ne prepreci branja");
     const { dir, token } = await nova();
     const f = path.join(dir, DATOTEKA_SPOMINA);
     await writeFile(f, JSON.stringify({ v: 1, zapomni: true, stran: "imenik" }), { mode: 0o600 });
     await chmod(f, 0o000);
     try {
-      assert.equal((await preberiSpominVmesnika(token, dir)).zapomni, false);
+      await assert.rejects(preberiSpominVmesnika(token, dir), "odjemalec napake ne predpomni kot izklop");
       await assert.rejects(shraniSpominVmesnika({ stran: "koledar" }, token, dir));
       await assert.rejects(pozabiSpominVmesnika(token, dir));
     } finally {
       await chmod(f, 0o600);
     }
     assert.equal(JSON.parse(await readFile(f, "utf8")).stran, "imenik", "vsebina nespremenjena");
+    await chmod(f, 0o000);
+    try {
+      assert.equal((await shraniSpominVmesnika({ zapomni: false }, token, dir)).zapomni, false);
+    } finally {
+      await chmod(f, 0o600);
+    }
+    assert.deepEqual(JSON.parse(await readFile(f, "utf8")), prazenSpomin(false));
   });
   it("izrecen izklop prepise pokvarjeno ali nenormalizirano datoteko s cistim zapisom", async () => {
     const { dir, token } = await nova();
@@ -302,6 +310,7 @@ describe("NALOGA-58: velikost in polozaj okna lupine (Electron, pomocniki.js)", 
     assert.match(vir, /zadnjiZapisOkna = zapisOkna\(okno\.getNormalBounds\(\), okno\.isMaximized\(\)\);/);
     assert.match(vir, /okno\.on\("close", \(e\) => \{ clearTimeout\(zamik\); shraniOkno\(\);/);
     // Dirka z izklopom: po zapisu se stikalo prebere znova in zapis odstrani (pregled N2).
-    assert.match(vir, /fs\.renameSync\(zacasna, cilj\);(?:\n[^\n]*){1,3}\n\s*if \(!smemZapomnitiOkno\(beriPodatek\("spomin-vmesnika\.json"\)\)\) fs\.unlinkSync\(cilj\);/);
+    assert.match(vir, /fs\.renameSync\(zacasna, cilj\);(?:\n[^\n]*){1,4}\n\s*if \(zdaj !== "" && !smemZapomnitiOkno\(zdaj\)\) fs\.unlinkSync\(cilj\);/);
+    assert.match(vir, /const zdaj = beriPodatek\("spomin-vmesnika\.json"\);/);
   });
 });

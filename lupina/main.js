@@ -150,8 +150,9 @@ function shraniOkno() {
     fs.writeFileSync(zacasna, zapis, { mode: 0o600 });
     fs.renameSync(zacasna, cilj);
     zadnjiZapisOkna = zapis;
-    // Stikalo je bilo med zapisom izklopljeno (streznik je okno ze odstranil): zapis ne sme ostati.
-    if (!smemZapomnitiOkno(beriPodatek("spomin-vmesnika.json"))) fs.unlinkSync(cilj);
+    // Stikalo je bilo med zapisom izklopljeno (streznik je okno ze odstranil): zapis ne sme ostati. Neberljivo ("") ni izklop.
+    const zdaj = beriPodatek("spomin-vmesnika.json");
+    if (zdaj !== "" && !smemZapomnitiOkno(zdaj)) fs.unlinkSync(cilj);
   } catch {
     try {
       fs.unlinkSync(zacasna);

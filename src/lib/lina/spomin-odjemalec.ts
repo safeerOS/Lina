@@ -65,10 +65,11 @@ export function ustvariOdjemalecSpomina(fn: StrezniskeFunkcije, moznosti: Moznos
     const p = cakajoce;
     cakajoce = {};
     if (Object.keys(p).length === 0) return;
-    // Brez preverbe rodu: »Pozabi« in stikalo ta odgovor pocakata in ga nato prepiseta s svojim.
-    zadnjePosiljanje = fn
-      .shrani(p)
-      .then((s) => nastaviZnan(razberiSpomin(s)))
+    // Posiljanja v verigi (pregled 4): na streznik pridejo po vrsti, »Pozabi« in stikalo pocakata vsa, ne samo zadnjega.
+    // Odgovor je stanje streznika; kar je medtem cakalo, se uporabi nanj, da predpomnilnik ne skoci nazaj.
+    zadnjePosiljanje = zadnjePosiljanje
+      .then(() => fn.shrani(p))
+      .then((s) => nastaviZnan(uporabiPopravek(razberiSpomin(s), cakajoce)))
       .catch(() => undefined);
   }
 

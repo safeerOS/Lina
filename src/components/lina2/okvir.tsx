@@ -89,6 +89,7 @@ export function Lina2Okvir(props: Props) {
       const rod = rodSpomina();
       cakam = window.setTimeout(() => {
         cakam = 0;
+        if (rod !== rodSpomina()) return;
         const y = Math.round(window.scrollY);
         drsniki.current[prikazana.current] = y;
         // Zamik, ki se je zacel pred »Pozabi« ali izklopom, se zavrze (rod).
