@@ -4,7 +4,7 @@
  * seznamu, naredi kratek preizkusni klic in vrne SAMO model, ki je odgovoril. Vedno isti ponudnik in isti kljuc (B9).
  * Brezplacni (:free) modeli se samodejno nikoli ne izberejo (za klice so prepovedani, za asistentko zahtevajo soglasje).
  */
-import { besediloZMejo, httpsFetch, omnirouteFetch, preizkusiModel, razlogVzroka, type VzrokNapake } from "./providers.ts";
+import { besediloZMejo, httpsFetch, jeNavodiloKljucaGemini, omnirouteFetch, preizkusiModel, razlogVzroka, type VzrokNapake } from "./providers.ts";
 import { OMNIROUTE_PRIVZETI_NASLOV, veljavenNaslovOmniroute } from "./omniroute.ts";
 import { IME_PONUDNIKA, jeBrezplacenModel, PRIPOROCENI_MODELI, type BrainProvider } from "./types.ts";
 
@@ -149,7 +149,9 @@ export async function izberiDelujocModel(o: {
     });
     if (r.ok) return { ok: true, model, ...(seznam ? { seznam } : {}) };
     if (r.vzrok === "model") continue;
-    if (r.vzrok) return { ok: false, sporocilo: razlogVzroka(provider, r.vzrok), vzrok: r.vzrok };
+    // Naloga 71: stalno navodilo za kljuc Gemini (z vzrokom in povezavo) ostane; drugje splosni razlog brez telesa ponudnika.
+    // Vzrok »prijava« gre naprej (zamenjava modela med delovanjem: preklop na drug kljuc); shranjevanje Vertexa te izbire ne uporablja.
+    if (r.vzrok) return { ok: false, sporocilo: jeNavodiloKljucaGemini(r.sporocilo) ? r.sporocilo : razlogVzroka(provider, r.vzrok), vzrok: r.vzrok };
     return { ok: false, sporocilo: r.sporocilo };
   }
   return {

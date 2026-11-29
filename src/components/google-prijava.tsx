@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { samodejniProjekt } from "@/lib/lina/google-projekti.ts";
 import { t } from "@/lib/lina/besedila.ts";
 import { KorakiSlika } from "@/components/koraki-slika.tsx";
@@ -67,7 +67,7 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
     if (!kodaSePotrebuje) setKoda("");
   }, [kodaSePotrebuje]);
 
-  const caka = s?.prijava.faza === "caka" || s?.namestitev.faza === "tece";
+  const caka = s?.prijava.faza === "caka" || s?.namestitev.faza === "tece" || s?.preverba === "tece";
   useEffect(() => {
     if (!caka) return;
     const id = setInterval(() => void osvezi(), 1500);
@@ -113,6 +113,7 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
   return (
     <div className="mt-3 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-sheet)] text-[var(--color-ink)] p-4 text-sm" role="group" aria-label="Google">
       {s.klicTece ? <p className="mb-2 text-xs text-[var(--color-brass)]">{t("gpMedKlicem")}</p> : null}
+      <StanjePreverbe s={s} />
 
       {s.prijava.faza === "caka" ? (
         <>
@@ -185,7 +186,7 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
         <p role="status">{t("gpNamestitevTece")}</p>
       ) : s.prijavljen ? (
         <>
-          <p>{t("gpPrijavljen")}</p>
+          {s.zdravje === "potekla" ? null : <p>{t("gpPrijavljen")}</p>}
           {projekti.length === 0 ? (
             <details className="mt-2 text-xs">
               <summary className="cursor-pointer font-semibold">{t("gpKakoNaslov")}</summary>
@@ -211,6 +212,11 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
             </label>
           ) : null}
           <div className="mt-3 flex flex-wrap gap-2">
+            {s.zdravje === "potekla" ? (
+              <button type="button" disabled={blokirano} onClick={() => void izvedi(() => zacniGoogleFn())} className={`${gumb} bg-[var(--color-ink-fill)] disabled:opacity-50`}>
+                {t("gpGumb")}
+              </button>
+            ) : null}
             <button
               type="button"
               disabled={blokirano}
@@ -273,6 +279,114 @@ export function GooglePrijava({ project, onProject, onError, onSamodejniProjekt 
           </button>
         </>
       )}
+    </div>
+  );
+}
+
+/** Naloga 71: potekla ali manjkajoca prijava in izid preverbe po prijavi, v navadnem jeziku. */
+function StanjePreverbe({ s }: { s: StanjeGoogleRacuna }) {
+  const tezava = s.prijava.faza !== "caka" && s.preverba !== "tece" && s.preverba !== "deluje" && (s.zdravje === "potekla" || s.zdravje === "manjka");
+  return (
+    <>
+      {tezava ? (
+        <p role="alert" className="mb-2 font-medium text-[var(--color-brass)]">
+          {t(s.zdravje === "potekla" ? "gpPotekla" : "gpManjka")}
+        </p>
+      ) : null}
+      {s.preverba === "tece" ? (
+        <p role="status" className="mb-2">{t("gpPreverjam")}</p>
+      ) : s.preverba === "deluje" ? (
+        <p role="status" className="mb-2 font-medium">{t("gpDeluje")}</p>
+      ) : s.preverba === "napaka" ? (
+        <p role="alert" className="mb-2 text-[var(--color-brass)]">{t("gpPreverbaNapaka")}</p>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Naloga 71 (lastnik 29. 11. 2026): obvestilo na Domovu, ko prijava v Google potece ali manjka. En gumb odpre Googlovo prijavo
+ * v brskalniku (isti potek kot v Nastavitvah); po prijavi Lina sama preveri in pove »Prijava deluje«. Vse, kar zahteva vec
+ * (namestitev gcloud, koda brez brskalnika, napaka, klic v teku), gre v Nastavitve.
+ */
+export function GooglePrijavaObvestilo({ onNastavitve }: { onNastavitve: () => void }) {
+  const [s, setS] = useState<StanjeGoogleRacuna | null>(null);
+  const [videl, setVidel] = useState(false);
+  const [zaposlen, setZaposlen] = useState(false);
+  const osvezi = useCallback(async () => {
+    try {
+      setS(await stanjeGoogleFn());
+    } catch {
+      /* brez prijave v Lino ali brez streznika: obvestila ni */
+    }
+  }, []);
+  useEffect(() => {
+    void osvezi();
+  }, [osvezi]);
+  const tece = s?.prijava.faza === "caka" || s?.preverba === "tece";
+  useEffect(() => {
+    const id = setInterval(() => void osvezi(), tece ? 1500 : 60_000);
+    return () => clearInterval(id);
+  }, [tece, osvezi]);
+  const tezava = !!s && s.preverba !== "deluje" && (s.zdravje === "potekla" || s.zdravje === "manjka");
+  useEffect(() => {
+    if (tezava) setVidel(true);
+  }, [tezava]);
+  if (!s || !(tezava || (videl && (tece || s.preverba !== "mirno")))) return null;
+
+  const gumb = "rounded-full px-4 py-2 text-sm text-white bg-[var(--color-ink-fill)] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
+  const nastavitve = (
+    <button type="button" className={gumb} onClick={onNastavitve}>
+      {t("gpOdpriNastavitve")}
+    </button>
+  );
+  let vsebina: ReactNode;
+  if (s.prijava.faza === "caka") {
+    vsebina = s.prijava.potrebnaKoda ? (
+      <>
+        <p role="status">{t("gpBrezBrskalnika")}</p>
+        {nastavitve}
+      </>
+    ) : (
+      <p role="status">{t("gpCaka")}</p>
+    );
+  } else if (s.preverba === "tece") {
+    vsebina = <p role="status">{t("gpPreverjam")}</p>;
+  } else if (s.preverba === "deluje") {
+    vsebina = <p role="status" className="font-medium">{t("gpDeluje")}</p>;
+  } else {
+    const enGumb = s.gcloudNajden && !s.klicTece;
+    vsebina = (
+      <>
+        {s.prijava.faza === "napaka" ? <p role="alert">{besediloNapakePrijave(s.prijava.vzrok)}</p> : null}
+        {s.preverba === "napaka" ? <p role="alert">{t("gpPreverbaNapaka")}</p> : null}
+        <p role="alert" className="font-medium">{t(s.zdravje === "potekla" ? "gpPotekla" : "gpManjka")}</p>
+        <p className="text-xs">{t("gpMedPrijavo")}</p>
+        {enGumb ? (
+          <button
+            type="button"
+            className={gumb}
+            disabled={zaposlen}
+            onClick={() => {
+              setZaposlen(true);
+              void zacniGoogleFn()
+                .then(setS)
+                .catch(() => onNastavitve())
+                .finally(() => setZaposlen(false));
+            }}
+          >
+            {t("gpGumb")}
+          </button>
+        ) : (
+          nastavitve
+        )}
+      </>
+    );
+  }
+  // relative z-10: lik Line (.lina-scena-lik, top -2.5rem) bi sicer prekril obvestilo (meritev 1440x900, 29. 11. 2026).
+  return (
+    <div className="lina-google-obvestilo relative z-10 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-sheet)] px-4 py-3 text-sm text-[var(--color-ink)]" role="group" aria-label="Google">
+      {vsebina}
     </div>
   );
 }

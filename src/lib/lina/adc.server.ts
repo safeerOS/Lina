@@ -1,22 +1,14 @@
 import { GoogleAuth } from "google-auth-library";
 import { adcDatotekaLine } from "./google-poti.server.ts";
+import { ADC_MANJKA, PRIJAVA_POTEKLA, vrstaNapakePrijave, zabeleziZdravjePrijave } from "./google-prijava-stanje.ts";
 
 /**
- * Vmesnik je slovenski, zato je besedilo samo v slovenščini.
- * Če se jeziki kdaj dodajo, ostanejo tukaj.
+ * Besedilo brez ukaza za terminal (naloga 71; lastnik 29. 11. 2026); definicija v google-prijava-stanje.ts.
+ * Namen naloge 69 (en korak v Lini, ko prijave ni ali je potekla) ostane: ADC_MANJKA in PRIJAVA_POTEKLA povesta, kaj klikniti.
  */
-const ADC_BESEDILA = {
-  // naloga 69: en korak v Lini (prijava je potekla ali je ni); gcloud ostane za lastnika brez vmesnika
-  sl: "Na tem računalniku ni veljavne prijave Google Cloud (je ni ali je potekla). En korak: v Nastavitve → Računalnik in ključi kliknite »Prijava z Google« (ali poženite gcloud auth application-default login).",
-} as const;
-
-export const ADC_MANJKA = ADC_BESEDILA.sl;
+export { ADC_MANJKA };
 
 const OBSEG = "https://www.googleapis.com/auth/cloud-platform";
-
-function manjkaPrijava(message: string): boolean {
-  return /could not load the default credentials|application_default_credentials|enoent|no_adc|invalid_grant/i.test(message);
-}
 
 export type PridobljenZeton = { token: string; pretece: number | null };
 
@@ -140,7 +132,7 @@ function nacrtajOsvezitev(pridobi: () => Promise<PridobljenZeton>, zdaj: number,
       .catch((napaka: unknown) => {
         // Preklicana ali neveljavna prijava (invalid_grant, brez ADC): ponavljanje ne pomaga in bi vsako minuto klicalo Google
         // do izteka zetona (pregled A5). Veriga se ustavi; nov klic ali ponovna prijava jo zazene znova.
-        if (manjkaPrijava(napaka instanceof Error ? napaka.message : "")) return;
+        if (vrstaNapakePrijave(napaka) !== null) return;
         // Druga napaka ne podre veljavnega zetona; pri »vedno« poskusimo znova, dokler zeton velja.
         if (osvezujVedno && osvezevanjeVklop && rod === rodZetona && shranjen && Date.now() + PONOVITEV_OSVEZITVE_MS < shranjen.do) {
           postaviCasovnik(osvezi, PONOVITEV_OSVEZITVE_MS);
@@ -212,6 +204,8 @@ export async function vertexAccessToken(
     tek.catch(() => undefined);
     const { token, pretece } = await Promise.race([tek, rok]);
     if (!token) throw new Error("Could not load the default credentials.");
+    // Pozen izid po pozabi ali menjavi racuna ne prepise stanja prijave (slepi pregled 2).
+    if (rod === rodZetona) zabeleziZdravjePrijave("deluje");
     // Ce je bil zeton medtem pozabljen (odjava, menjava projekta), ga ne shranimo nazaj.
     if (rod === rodZetona && pretece !== null && pretece - REZERVA_IZTEKA_MS > zdaj) {
       shranjen = { token, do: pretece - REZERVA_IZTEKA_MS };
@@ -219,8 +213,11 @@ export async function vertexAccessToken(
     }
     return token;
   } catch (error) {
-    const raw = error instanceof Error ? error.message : "";
-    if (!raw || manjkaPrijava(raw) || raw === ADC_MANJKA) throw new Error(ADC_MANJKA);
+    // Naloga 71: potekla (zavrnjena, pokvarjena) in manjkajoca prijava imata vsaka svoje besedilo; omrezje ni napaka prijave.
+    const vrsta = vrstaNapakePrijave(error);
+    if (vrsta && rod === rodZetona) zabeleziZdravjePrijave(vrsta);
+    if (vrsta === "potekla") throw new Error(PRIJAVA_POTEKLA);
+    if (vrsta === "manjka") throw new Error(ADC_MANJKA);
     throw new Error("Prijava Google Cloud ni uspela.");
   } finally {
     if (casovnik) clearTimeout(casovnik);

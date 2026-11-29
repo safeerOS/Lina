@@ -127,9 +127,13 @@ export async function klicZNadomestnim<T extends { ok: boolean; sporocilo?: stri
   const poskusi = [nacrt.red[0]!, ...nadomestki(nacrt.red)];
   const oznaka = (m: Mozgani, i: number): OznakaMozganov => ({ ponudnik: m.provider, model: m.model, stopnja: nacrt.stopnja, razlog: nacrt.razlog, ...(i > 0 ? { preklop: true as const } : {}) });
   let vzrok = "";
+  // Naloga 71 (slepi pregled 2, krog 2): vsi kandidati Vertex uporabljajo isto prijavo - po zavrnjeni prijavi jih ne klicemo znova.
+  let prijavaZavrnjena = false;
   for (let i = 0; i < poskusi.length; i++) {
     const m = poskusi[i]!;
+    if (prijavaZavrnjena && m.provider === "vertex") continue;
     const r = await klic(m);
+    if (!r.ok && r.vzrok === "prijava") prijavaZavrnjena = true;
     zabelezi(m, r.ok, i > 0);
     if (r.ok || !jePrehodnaNapaka(r)) return { rezultat: r, mozgani: oznaka(m, i), izbran: m };
     // opis iz vrste napake, ne surovo sporocilo ponudnika (to lahko nosi telo odgovora); kljuc nikoli

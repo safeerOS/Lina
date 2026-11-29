@@ -17,6 +17,7 @@ import {
   razberiIzbiro, serializirajIzbiro, vidnePloscice, zadnjiKliciDomov, type IdOkna, type IdPloscice, type IzbiraDomov,
 } from "./domov-izbira.ts";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
+import { GooglePrijavaObvestilo } from "@/components/google-prijava.tsx";
 
 const OGLED = "lina-klici-ogled";
 
@@ -324,6 +325,7 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
 
   return (
     <section className="mt-5 flex flex-col gap-5">
+      <GooglePrijavaObvestilo onNastavitve={() => onOdpri("nastavitve")} />
       <div className="lina-scena">
         <img className="lina-scena-lik" src="/lina/lina-domov.webp" alt="" width={802} height={1100} loading="eager" decoding="async" />
         <div className="lina-scena-sredina">
