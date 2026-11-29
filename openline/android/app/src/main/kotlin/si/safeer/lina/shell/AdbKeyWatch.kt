@@ -1,0 +1,173 @@
+package si.safeer.lina.shell
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import si.safeer.lina.DialerActivity
+import si.safeer.lina.R
+import si.safeer.lina.protocol.AdbPairingWatch
+import si.safeer.lina.protocol.AdbPairingWatch.Verdict
+
+/**
+ * Naloga 89: Android seznanitev Line za brezzicno odpravljanje napak po `adb_allowed_connection_time` (privzeto 7 dni) sam
+ * odstrani, povezava je ne podaljsa (AOSP, glej AdbPairingWatch). Lina zato dan prej opomni, ob izgubi ali izklopu takoj
+ * obvesti in v aplikaciji pove, kaj ne dela. Stikalo (privzeto vklopljeno) izklopi samo periodicno preverbo; obvestilo ob
+ * dejanski izgubi (AdbPairingRequiredException) ostane. Nic ne vklaplja in ne spreminja nastavitev: samo bere dve nastavitvi.
+ * NEPREVERJENO na napravi (app se lokalno ne prevaja).
+ */
+object AdbKeyWatch {
+    private const val SHRAMBA = "adb_kljuc"
+    private const val K_VKLOP = "opozorila"
+    private const val K_SEZNANJENO = "seznanjeno_ms"
+    private const val K_ZADNJE = "zadnje_obvestilo"
+    private const val K_IZGUBLJENO = "izgubljeno"
+    private const val ID_NALOGE = 8901
+    private const val ID_OBVESTILA = 7005
+    private const val KANAL = "shell"
+    private const val NASTAVITEV_CAS = "adb_allowed_connection_time"
+    private const val NASTAVITEV_BREZZICNO = "adb_wifi_enabled"
+
+    /** Dotik obvestila: DialerActivity zacne ponovno seznanitev (PairingService) ali odpre Brezzicno odpravljanje napak. */
+    const val SEZNANI = "si.safeer.lina.SEZNANI_ZNOVA"
+    const val BREZZICNO = "si.safeer.lina.ODPRI_BREZZICNO"
+
+    private fun shramba(c: Context) = c.applicationContext.getSharedPreferences(SHRAMBA, Context.MODE_PRIVATE)
+
+    fun vklopljeno(c: Context): Boolean = shramba(c).getBoolean(K_VKLOP, true)
+
+    fun nastavi(c: Context, vklop: Boolean) {
+        shramba(c).edit().putBoolean(K_VKLOP, vklop).apply()
+        if (vklop) nacrtuj(c) else c.getSystemService(JobScheduler::class.java)?.cancel(ID_NALOGE)
+    }
+
+    /** Android je seznanitev odstranil (ali je potekla); velja do nove seznanitve. */
+    fun izgubljeno(c: Context): Boolean = shramba(c).getBoolean(K_IZGUBLJENO, false)
+
+    fun dovoljenoMs(c: Context): Long =
+        AdbPairingWatch.allowedMs(runCatching { Settings.Global.getString(c.contentResolver, NASTAVITEV_CAS) }.getOrNull())
+
+    /** Uspesna seznanitev: Android je cas kljuca nastavil zdaj (onPairingResult). */
+    fun obSeznanitvi(c: Context) {
+        shramba(c).edit().putLong(K_SEZNANJENO, System.currentTimeMillis()).remove(K_ZADNJE).putBoolean(K_IZGUBLJENO, false).apply()
+        preklici(c)
+        nacrtuj(c)
+    }
+
+    /** Uporabnik je sam ustavil lupino in pozabil kljuc: ni kaj opominjati. */
+    fun pozabi(c: Context) {
+        shramba(c).edit().remove(K_SEZNANJENO).remove(K_ZADNJE).putBoolean(K_IZGUBLJENO, false).apply()
+        preklici(c)
+    }
+
+    /** Zagon lupine je vrnil AdbPairingRequiredException. */
+    fun obZahteviSeznanitve(c: Context, bilaSeznanjena: Boolean) {
+        if (!AdbPairingWatch.notifyOnPairingRequired(bilaSeznanjena)) return
+        shramba(c).edit().putBoolean(K_IZGUBLJENO, true).apply()
+        if (obvesti(c, Verdict.EXPIRED)) shramba(c).edit().putString(K_ZADNJE, AdbPairingWatch.noticeKey(Verdict.EXPIRED, seznanjeno(c))).apply()
+    }
+
+    private fun seznanjeno(c: Context): Long = shramba(c).getLong(K_SEZNANJENO, 0L)
+
+    /** Periodicno (12 h, brez omrezja, prezivi ponovni zagon); ze nacrtovane ne nadomesti. */
+    fun nacrtuj(c: Context) {
+        if (!vklopljeno(c)) return
+        val js = c.getSystemService(JobScheduler::class.java) ?: return
+        if (js.getPendingJob(ID_NALOGE) != null) return
+        runCatching {
+            js.schedule(
+                JobInfo.Builder(ID_NALOGE, ComponentName(c, AdbKeyWatchJob::class.java))
+                    .setPeriodic(AdbPairingWatch.PERIOD_MS)
+                    .setPersisted(true)
+                    .build(),
+            )
+        }
+    }
+
+    /** Ob zagonu aplikacije ali telefona: nacrt in takojsnja preverba (po ponovnem zagonu je brezzicno pogosto izklopljeno). */
+    fun obZagonu(c: Context) {
+        val ac = c.applicationContext
+        nacrtuj(ac)
+        Thread({ runCatching { preveri(ac) } }, "lina-adb-kljuc").start()
+    }
+
+    /** Ena preverba; samo branje dveh nastavitev in lastne shrambe. */
+    @Synchronized
+    fun preveri(c: Context): Verdict {
+        val cr = c.contentResolver
+        val dejstva = AdbPairingWatch.Facts(
+            watchOn = vklopljeno(c),
+            paired = ShellLauncher.isPaired(c),
+            pairedAtMs = seznanjeno(c),
+            allowedMs = dovoljenoMs(c),
+            wirelessOn = runCatching { Settings.Global.getInt(cr, NASTAVITEV_BREZZICNO, 0) == 1 }.getOrDefault(false),
+            nowMs = System.currentTimeMillis(),
+        )
+        val v = AdbPairingWatch.verdict(dejstva)
+        if (AdbPairingWatch.forgetsPairing(v)) {
+            ShellLauncher.forgetPairedFlag(c)
+            shramba(c).edit().putBoolean(K_IZGUBLJENO, true).apply()
+        }
+        val zadnje = shramba(c).getString(K_ZADNJE, null)
+        if (v == Verdict.QUIET) {
+            // izgubljena seznanitev ostane v obvestilu do nove seznanitve
+            if (!izgubljeno(c)) { preklici(c); shramba(c).edit().remove(K_ZADNJE).apply() }
+        } else if (AdbPairingWatch.shouldNotify(v, dejstva.pairedAtMs, zadnje) && obvesti(c, v)) {
+            shramba(c).edit().putString(K_ZADNJE, AdbPairingWatch.noticeKey(v, dejstva.pairedAtMs)).apply()
+        }
+        return v
+    }
+
+    private fun preklici(c: Context) {
+        c.getSystemService(NotificationManager::class.java)?.cancel(ID_OBVESTILA)
+    }
+
+    private fun obvesti(c: Context, v: Verdict): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        val nm = c.getSystemService(NotificationManager::class.java) ?: return false
+        nm.createNotificationChannel(NotificationChannel(KANAL, c.getString(R.string.shell_channel), NotificationManager.IMPORTANCE_DEFAULT))
+        val (besedilo, dejanje) = when (v) {
+            Verdict.EXPIRED -> c.getString(R.string.adbkey_lost) to SEZNANI
+            Verdict.EXPIRES_SOON -> c.getString(R.string.adbkey_soon) to SEZNANI
+            Verdict.UNKNOWN_AGE -> c.getString(R.string.adbkey_unknown) to SEZNANI
+            Verdict.WIRELESS_OFF -> c.getString(R.string.adbkey_wireless_off) to BREZZICNO
+            Verdict.QUIET -> return false
+        }
+        val namen = Intent(c, DialerActivity::class.java).setAction(dejanje).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pi = PendingIntent.getActivity(c, ID_OBVESTILA, namen, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = Notification.Builder(c, KANAL)
+            .setSmallIcon(R.drawable.ic_stat_lina)
+            .setContentTitle(c.getString(R.string.app_name))
+            .setContentText(besedilo)
+            .setStyle(Notification.BigTextStyle().bigText(besedilo))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        return runCatching { nm.notify(ID_OBVESTILA, n) }.isSuccess
+    }
+}
+
+/** JobScheduler: periodicna preverba seznanitve (samo branje nastavitev; nicesar ne vklopi). */
+class AdbKeyWatchJob : JobService() {
+    override fun onStartJob(p: JobParameters): Boolean {
+        val ac = applicationContext
+        Thread({
+            runCatching { AdbKeyWatch.preveri(ac) }
+            jobFinished(p, false)
+        }, "lina-adb-kljuc").start()
+        return true
+    }
+
+    override fun onStopJob(p: JobParameters): Boolean = false
+}

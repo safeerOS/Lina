@@ -1,0 +1,110 @@
+package si.safeer.lina.protocol
+
+import si.safeer.lina.protocol.AdbPairingWatch.Verdict
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class AdbPairingWatchTest {
+    private val day = AdbPairingWatch.DAY_MS
+    private val week = AdbPairingWatch.DEFAULT_ALLOWED_MS
+    private val t0 = 1_800_000_000_000L
+
+    private fun f(
+        now: Long,
+        on: Boolean = true,
+        paired: Boolean = true,
+        at: Long = t0,
+        allowed: Long = week,
+        wireless: Boolean = true,
+    ) = AdbPairingWatch.Facts(on, paired, at, allowed, wireless, now)
+
+    @Test
+    fun `nastavitev brez vrednosti je 7 dni kot v AOSP`() {
+        assertEquals(week, AdbPairingWatch.allowedMs(null))
+        assertEquals(week, AdbPairingWatch.allowedMs("ni stevilo"))
+        assertEquals(600_000L, AdbPairingWatch.allowedMs(" 600000 "))
+        assertEquals(0L, AdbPairingWatch.allowedMs("0"))
+    }
+
+    @Test
+    fun `stikalo izklopljeno ali ni seznanjeno - tiho`() {
+        assertEquals(Verdict.QUIET, AdbPairingWatch.verdict(f(t0 + 8 * day, on = false)))
+        assertEquals(Verdict.QUIET, AdbPairingWatch.verdict(f(t0 + 8 * day, paired = false)))
+    }
+
+    @Test
+    fun `razpored - opomnik dan pred iztekom, izguba ob izteku`() {
+        assertEquals(Verdict.QUIET, AdbPairingWatch.verdict(f(t0 + 5 * day)))
+        assertEquals(Verdict.QUIET, AdbPairingWatch.verdict(f(t0 + 6 * day - 1)))
+        assertEquals(Verdict.EXPIRES_SOON, AdbPairingWatch.verdict(f(t0 + 6 * day)))
+        assertEquals(Verdict.EXPIRES_SOON, AdbPairingWatch.verdict(f(t0 + week - 1)))
+        // isKeyAuthorized: now < zadnja + dovoljeno; ob meji kljuc ne velja vec
+        assertEquals(Verdict.EXPIRED, AdbPairingWatch.verdict(f(t0 + week)))
+        assertTrue(AdbPairingWatch.forgetsPairing(Verdict.EXPIRED))
+        assertFalse(AdbPairingWatch.forgetsPairing(Verdict.EXPIRES_SOON))
+    }
+
+    @Test
+    fun `naloga tece na 12 h - opomnik ne zgresi okna`() {
+        assertTrue(AdbPairingWatch.PERIOD_MS < AdbPairingWatch.WARN_BEFORE_MS)
+    }
+
+    @Test
+    fun `0 pomeni brez izteka - ostane le preverba brezzicnega`() {
+        assertEquals(Verdict.QUIET, AdbPairingWatch.verdict(f(t0 + 400 * day, allowed = 0)))
+        assertEquals(Verdict.WIRELESS_OFF, AdbPairingWatch.verdict(f(t0 + 400 * day, allowed = 0, wireless = false)))
+        assertEquals(Verdict.QUIET, AdbPairingWatch.verdict(f(t0, at = 0, allowed = 0)))
+    }
+
+    @Test
+    fun `kratka preizkusna vrednost - 10 min`() {
+        val ten = 600_000L
+        assertEquals(Verdict.EXPIRES_SOON, AdbPairingWatch.verdict(f(t0 + 1, allowed = ten)))
+        assertEquals(Verdict.EXPIRED, AdbPairingWatch.verdict(f(t0 + ten, allowed = ten)))
+    }
+
+    @Test
+    fun `negativna vrednost - kljuc takoj potece kot v filterOutOldKeys`() {
+        assertEquals(Verdict.EXPIRED, AdbPairingWatch.verdict(f(t0, allowed = -1)))
+    }
+
+    @Test
+    fun `seznanitev pred to razlicico - neznana starost`() {
+        assertEquals(Verdict.UNKNOWN_AGE, AdbPairingWatch.verdict(f(t0, at = 0)))
+    }
+
+    @Test
+    fun `izklopljeno brezzicno odpravljanje - obvestilo`() {
+        assertEquals(Verdict.WIRELESS_OFF, AdbPairingWatch.verdict(f(t0 + day, wireless = false)))
+        // iztek je pomembnejsi od izklopa: brez nove seznanitve vklop ne pomaga
+        assertEquals(Verdict.EXPIRED, AdbPairingWatch.verdict(f(t0 + week, wireless = false)))
+    }
+
+    @Test
+    fun `zaznava - isto stanje iste seznanitve obvesti enkrat`() {
+        val k = AdbPairingWatch.noticeKey(Verdict.WIRELESS_OFF, t0)
+        assertTrue(AdbPairingWatch.shouldNotify(Verdict.WIRELESS_OFF, t0, null))
+        assertFalse(AdbPairingWatch.shouldNotify(Verdict.WIRELESS_OFF, t0, k))
+        assertTrue(AdbPairingWatch.shouldNotify(Verdict.EXPIRES_SOON, t0, k))
+        assertTrue(AdbPairingWatch.shouldNotify(Verdict.WIRELESS_OFF, t0 + 1, k))
+        assertFalse(AdbPairingWatch.shouldNotify(Verdict.QUIET, t0, k))
+        assertNull(AdbPairingWatch.noticeKey(Verdict.QUIET, t0))
+    }
+
+    @Test
+    fun `zaznava ob zagonu - izguba prej seznanjene Line ni tiha`() {
+        assertTrue(AdbPairingWatch.notifyOnPairingRequired(wasPaired = true))
+        assertFalse(AdbPairingWatch.notifyOnPairingRequired(wasPaired = false))
+    }
+
+    @Test
+    fun `stavek ob seznanitvi - dnevi iz nastavitve`() {
+        assertEquals(7L, AdbPairingWatch.daysForNote(week))
+        assertEquals(1L, AdbPairingWatch.daysForNote(day))
+        assertNull(AdbPairingWatch.daysForNote(600_000L))
+        assertNull(AdbPairingWatch.daysForNote(0L))
+    }
+}

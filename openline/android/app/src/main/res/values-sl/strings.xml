@@ -130,6 +130,20 @@
     <string name="connection_offline">Ni povezave</string>
     <string name="shell_channel">Zvok klica</string>
     <string name="shell_lost">Zvok klica je ugasnil. Brezžično odpravljanje napak ali Wi-Fi je odpadel.</string>
+    <string name="adbkey_lost">Android je odstranil seznanitev Line, zato Lina v klicu ne sliši in ne govori. Tapnite za ponovno seznanitev.</string>
+    <string name="adbkey_soon">Android bo v enem dnevu odstranil seznanitev Line. Tapnite in jo obnovite, da bo Lina v klicu še slišala in govorila.</string>
+    <string name="adbkey_unknown">Android seznanitev Line čez čas sam odstrani. Tapnite in jo enkrat obnovite, da vas Lina lahko pravočasno opomni.</string>
+    <string name="adbkey_wireless_off">Brezžično odpravljanje napak je izklopljeno, zato Lina zvoka klica ne more znova zagnati. Tapnite za vklop.</string>
+    <string name="adbkey_pair_note_general">Če Android to seznanitev odstrani, vas Lina takoj obvesti.</string>
+    <string name="adbkey_switch">Opomni me, preden Android odstrani seznanitev za zvok klica</string>
+    <string name="adbkey_switch_note">Android seznanitve brezžičnega odpravljanja napak privzeto odstrani po 7 dneh, tudi med uporabo. Lina preveri dvakrat na dan, vas dan prej opomni in pove, ko je brezžično odpravljanje napak izklopljeno. Ob izgubi seznanitve vas Lina obvesti vedno.</string>
+    <string name="adbkey_lost_status">Android je odstranil seznanitev Line, zato Lina v klicu ne sliši in ne govori. Tapnite gumb spodaj za ponovno seznanitev.</string>
+    <plurals name="adbkey_pair_note">
+        <item quantity="one">Android to seznanitev po %1$d dnevu sam odstrani; Lina vas dan prej opomni in takoj obvesti, če je ni več.</item>
+        <item quantity="two">Android to seznanitev po %1$d dneh sam odstrani; Lina vas dan prej opomni in takoj obvesti, če je ni več.</item>
+        <item quantity="few">Android to seznanitev po %1$d dneh sam odstrani; Lina vas dan prej opomni in takoj obvesti, če je ni več.</item>
+        <item quantity="other">Android to seznanitev po %1$d dneh sam odstrani; Lina vas dan prej opomni in takoj obvesti, če je ni več.</item>
+    </plurals>
     <string name="audio_returned">Zvok klica je ugasnil. Klic je spet na slušalki.</string>
     <string name="shell_still_running">Zvok klica še teče. Izklopite brezžično odpravljanje napak in poskusite znova.</string>
     <string name="telecom_action_failed">Telefon tega ni naredil.</string>

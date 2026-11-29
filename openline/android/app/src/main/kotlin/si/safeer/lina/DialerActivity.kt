@@ -331,6 +331,7 @@ class DialerActivity : Activity() {
         }
         if (sprejmiDeljenje(intent)) return
         if (odpriPosodobitev(intent)) return
+        if (odpriSeznanitev(intent)) return
         fillAdvancedFields()
         applyDialIntent(intent)
         applyPairingIntent(intent)
@@ -627,8 +628,17 @@ class DialerActivity : Activity() {
         }
         // Naloga 28: posodobitev z GitHuba (stikalo privzeto vklopljeno); obvestilo odpre Nastavitve > Posodobitev.
         si.safeer.lina.asistent.PosodobitevLine.obZagonu(this)
+        // Naloga 89: opomnik pred iztekom seznanitve ADB in obvestilo ob izgubi (stikalo v Nastavitve > Klici).
+        si.safeer.lina.shell.AdbKeyWatch.obZagonu(this)
         // samo ob prvem odprtju: po zasuku zaslona namen ostane v getIntent() in ne sme znova odpreti zaslona
-        if (!poZasuku) odpriPosodobitev(intent)
+        if (!poZasuku) { odpriPosodobitev(intent); odpriSeznanitev(intent) }
+    }
+
+    /** Naloga 89: dotik obvestila o seznanitvi ADB - ponovna seznanitev ali zaslon Brezzicno odpravljanje napak. */
+    private fun odpriSeznanitev(i: Intent?): Boolean = when (i?.action) {
+        si.safeer.lina.shell.AdbKeyWatch.SEZNANI -> { startAudioSetup(); true }
+        si.safeer.lina.shell.AdbKeyWatch.BREZZICNO -> { openWirelessDebugging(); true }
+        else -> false
     }
 
     /** Dotik obvestila »Na voljo je Lina X.Y.Z«: Nastavitve > Posodobitev z gumbom Posodobi. */
@@ -1246,7 +1256,12 @@ class DialerActivity : Activity() {
                 } else {
                     Triple(false, getString(R.string.audio_stopped), getString(R.string.start))
                 }
-            CallAudioBridge.Status.SETUP_REQUIRED -> Triple(false, getString(R.string.audio_setup), getString(R.string.set_up))
+            CallAudioBridge.Status.SETUP_REQUIRED -> Triple(
+                false,
+                // Naloga 89: po izgubi seznanitve jasno, kaj ne dela, ne splosno navodilo za prvo nastavitev.
+                getString(if (si.safeer.lina.shell.AdbKeyWatch.izgubljeno(this)) R.string.adbkey_lost_status else R.string.audio_setup),
+                getString(R.string.set_up),
+            )
         }
         stepAudio.render(done, text, action)
     }
