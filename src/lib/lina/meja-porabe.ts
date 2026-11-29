@@ -23,6 +23,12 @@ const NAJVEC_DNI = 62;
 const NAJVEC_ODOBRITEV = 100;
 const PONUDNIKI: ReadonlySet<string> = new Set<BrainProvider>(["gemini", "vertex", "openai", "claude", "grok", "openrouter", "omniroute", "custom"]);
 const DAN = /^\d{4}-\d{2}-\d{2}$/;
+/** Pravi koledarski dan (2026-02-30 ali 9999-99-99 ne). */
+function jeDan(v: string): boolean {
+  if (!DAN.test(v)) return false;
+  const d = new Date(`${v}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
 
 function jeObjekt(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -68,23 +74,28 @@ export function normirajDnevnik(v: unknown): DnevnikPorabe {
   const o = jeObjekt(v) ? v : {};
   if (jeObjekt(o.dnevi)) {
     for (const [dan, x] of Object.entries(o.dnevi)) {
-      if (!DAN.test(dan) || !jeObjekt(x)) continue;
+      if (!jeDan(dan) || !jeObjekt(x)) continue;
       const poPonudniku: DanPorabe["poPonudniku"] = {};
       if (jeObjekt(x.poPonudniku)) for (const [p, n] of Object.entries(x.poPonudniku)) if (PONUDNIKI.has(p)) poPonudniku[p as BrainProvider] = celo(n);
       d.dnevi[dan] = { zetoni: celo(x.zetoni), klici: celo(x.klici), poPonudniku };
     }
   }
-  if (jeObjekt(o.odobreno) && typeof o.odobreno.dan === "string" && DAN.test(o.odobreno.dan)) {
+  if (jeObjekt(o.odobreno) && typeof o.odobreno.dan === "string" && jeDan(o.odobreno.dan)) {
     d.odobreno = { dan: o.odobreno.dan, krat: Math.min(NAJVEC_ODOBRITEV, celo(o.odobreno.krat)) };
   }
-  if (jeObjekt(o.opozorjeno) && typeof o.opozorjeno.dan === "string" && DAN.test(o.opozorjeno.dan)) {
+  if (jeObjekt(o.opozorjeno) && typeof o.opozorjeno.dan === "string" && jeDan(o.opozorjeno.dan)) {
     d.opozorjeno = { dan: o.opozorjeno.dan, pri: celo(o.opozorjeno.pri) };
   }
   obrezi(d);
   return d;
 }
 
-function obrezi(d: DnevnikPorabe): void {
+/**
+ * Najvec NAJVEC_DNI dni. slepi pregled 85 #4: z danes se zavrzejo tudi dnevi PO danasnjem (podtaknjeni ali napacna ura), sicer bi
+ * 62 »prihodnjih« dni vsak dan izrinilo danasnjega in meja ne bi nikoli veljala.
+ */
+function obrezi(d: DnevnikPorabe, danes?: string): void {
+  if (danes) for (const dan of Object.keys(d.dnevi)) if (dan > danes) delete d.dnevi[dan];
   const dnevi = Object.keys(d.dnevi).sort();
   for (const dan of dnevi.slice(0, Math.max(0, dnevi.length - NAJVEC_DNI))) delete d.dnevi[dan];
 }
@@ -95,7 +106,7 @@ export function pristejPorabo(d: DnevnikPorabe, dan: string, provider: BrainProv
   x.zetoni += n;
   x.klici += 1;
   x.poPonudniku[provider] = (x.poPonudniku[provider] ?? 0) + n;
-  obrezi(d);
+  obrezi(d, dan);
 }
 
 export function mejaDanes(n: NastavitveMejePorabe, d: DnevnikPorabe, dan: string): number {

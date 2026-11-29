@@ -31,13 +31,18 @@ function useStanjePorabe() {
 export function MejaPorabeNastavitve({ s, onS }: { s: PovzetekPorabe; onS: (s: PovzetekPorabe) => void }) {
   const [meja, setMeja] = useState(String(s.dnevnaMejaZetonov));
   const [napaka, setNapaka] = useState(false);
+  const [neveljavno, setNeveljavno] = useState(false);
+  const [shranjujem, setShranjujem] = useState(false);
   useEffect(() => setMeja(String(s.dnevnaMejaZetonov)), [s.dnevnaMejaZetonov]);
   async function shrani(popravek: { vklop?: boolean; dnevnaMejaZetonov?: number }) {
     setNapaka(false);
+    setShranjujem(true);
     try {
       onS(await shraniMejoPorabeFn({ data: { popravek } }));
     } catch {
       setNapaka(true);
+    } finally {
+      setShranjujem(false);
     }
   }
   return (
@@ -45,25 +50,29 @@ export function MejaPorabeNastavitve({ s, onS }: { s: PovzetekPorabe; onS: (s: P
       <legend className="text-sm font-semibold">{t2("porMejaNaslov")}</legend>
       <p className="text-xs text-[var(--color-moss)]">{t2("porMejaOpis")}</p>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={s.vklop} onChange={(e) => void shrani({ vklop: e.target.checked })} />
+        <input type="checkbox" checked={s.vklop} disabled={shranjujem} onChange={(e) => void shrani({ vklop: e.target.checked })} />
         {t2("porMejaStikalo")}
       </label>
       <form
         className="flex flex-wrap items-center gap-2 text-sm"
         onSubmit={(e) => {
           e.preventDefault();
-          const n = Number(meja.replace(/[.\s]/g, ""));
-          if (Number.isFinite(n) && n > 0) void shrani({ dnevnaMejaZetonov: n });
+          // locila tisocic v sl (.) in en (,) ter presledki; manj od 10 000 ali ne-stevilo ni tiho popravljeno
+          const n = Number(meja.replace(/[.,\s\u00a0]/g, ""));
+          const ok = Number.isInteger(n) && n >= 10_000;
+          setNeveljavno(!ok);
+          if (ok) void shrani({ dnevnaMejaZetonov: n });
         }}
       >
         <label className="flex items-center gap-2">
           {t2("porMejaZetonov")}
           <input className={`${POLJE} w-36`} inputMode="numeric" value={meja} onChange={(e) => setMeja(e.target.value)} disabled={!s.vklop} />
         </label>
-        <button type="submit" className="lina-gumb-majhen" disabled={!s.vklop}>
+        <button type="submit" className="lina-gumb-majhen" disabled={!s.vklop || shranjujem}>
           {t2("porShrani")}
         </button>
       </form>
+      {neveljavno ? <p className="text-xs text-[var(--color-signal)]" role="alert">{t2("porNeveljavno")}</p> : null}
       {napaka ? <p className="text-xs text-[var(--color-signal)]" role="alert">{t2("porNapaka")}</p> : null}
     </fieldset>
   );

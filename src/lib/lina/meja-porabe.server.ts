@@ -27,6 +27,8 @@ const DATOTEKA_PORABE = "poraba-dnevna.json";
 const DATOTEKA_MEJE = "meja-porabe.json";
 
 /** Brez stevilk v besedilu: pogovor besedila s »503« ipd. prepise v napako ponudnika. */
+export const SPOROCILO_DNEVNA_MEJA_EN =
+  "The daily usage limit for paid models is reached, so I did not send this request (no unexpected bill). Shall I continue? Click »Yes, continue today« (adds one more daily limit) or wait until tomorrow. Secretary calls continue. Details: Usage.";
 export const SPOROCILO_DNEVNA_MEJA =
   "Dosežena je dnevna meja porabe plačljivih modelov, zato tega klica nisem poslala (da ne nastane nepričakovan račun). Ali nadaljujem? Kliknite »Da, nadaljuj danes« (doda še eno dnevno mejo) ali počakajte do jutri. Klici tajnice tečejo naprej. Stanje: Poraba.";
 
@@ -38,22 +40,25 @@ type Moznosti = { zdaj?: Date; dir?: string };
 function stanjeZa(root: string): Promise<Stanje> {
   let s = stanja.get(root);
   if (!s) {
+    // slepi pregled 85 #3: manjkajoca datoteka = prazno stanje; pokvarjena se premakne (.pokvarjen); druga napaka branja (EACCES,
+    // EIO) zavrne stanje, da prazen stevec ne prepise diska - naslednji klic poskusi znova
     s = (async () => ({
-      dnevnik: normirajDnevnik(await readJsonFile(root, DATOTEKA_PORABE).catch(() => null)),
-      nastavitve: normirajMejoPorabe(await readJsonFile(root, DATOTEKA_MEJE).catch(() => null)),
+      dnevnik: normirajDnevnik(await readJsonFile(root, DATOTEKA_PORABE, { premakniPokvarjen: true })),
+      nastavitve: normirajMejoPorabe(await readJsonFile(root, DATOTEKA_MEJE, { premakniPokvarjen: true })),
       vrsta: Promise.resolve(),
     }))();
     stanja.set(root, s);
-    // neuspelo branje se ne zapomni (naslednji klic poskusi znova)
     s.catch(() => stanja.delete(root));
   }
   return s;
 }
 
-/** Zapis po vrsti; napaka zapisa ne ustavi klica modela (stevec v pomnilniku ostane pravilen). */
+/** Zapis po vrsti; stevec v pomnilniku ostane pravilen tudi ob napaki zapisa (klic modela jo prezre, nastavitev jo javi). */
 function zapisi(root: string, s: Stanje, ime: string, vrednost: () => unknown): Promise<void> {
-  s.vrsta = s.vrsta.then(() => writeJson(root, ime, vrednost())).catch(() => undefined);
-  return s.vrsta;
+  const zapis = s.vrsta.then(() => writeJson(root, ime, vrednost()));
+  s.vrsta = zapis.catch(() => undefined);
+  // slepi pregled 85 #9: klicatelj izve za neuspel zapis (nastavitev lastnika ne javi uspeha); vrsta ostane zdrava
+  return zapis;
 }
 
 /** Samo za preizkuse: pozabi stanje v pomnilniku (posnema ponovni zagon). */
@@ -73,6 +78,8 @@ export async function pristejDnevniPorabi(provider: BrainProvider, model: string
 /**
  * Pred NOVIM klicem: besedilo zavrnitve, ce je dnevna meja dosezena in lastnik ni rekel »nadaljuj«, sicer null.
  * vsebinaKlica = klic tajnice: nikoli zavrnjen (klic v teku se dokonca). Napaka branja = ni zavrnitve (meja ne sme ustaviti tajnice).
+ * shortcut: preverba pred klicem, stetje po odgovoru (brez rezervacije) - socasni klici pri 99 % mejo presezejo za najvec svoj odgovor;
+ * ce bo vec socasnih nalog, rezervacija ocene vhoda ob preverbi.
  */
 export async function zavrnitevDnevneMeje(provider: BrainProvider, model: string, vsebinaKlica: boolean, o: Moznosti = {}): Promise<string | null> {
   if (vsebinaKlica || !stejeVMejo(provider, model)) return null;

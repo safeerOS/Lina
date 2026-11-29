@@ -1,7 +1,7 @@
 import { requireOwner } from "./auth.server.ts";
 import { predlogLokalnihZaZasebno } from "./lokalni-mozgani.ts";
 import { lokalniNamesceni } from "./lokalni-mozgani.server.ts";
-import { opozoriloDnevneMeje } from "./meja-porabe.server.ts";
+import { opozoriloDnevneMeje, SPOROCILO_DNEVNA_MEJA_EN } from "./meja-porabe.server.ts";
 import { opisZadetkov, pregledOdhodnega } from "./varovala-agentov.ts";
 import { casBesedilo, casBesediloEn, jeKoledarskaNamera, navodiloIzluscenja, odgovorDneva, razberiIzluscenje, vprasanjeDneva } from "./koledar.ts";
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
@@ -832,6 +832,8 @@ export async function asistentPogovor(
     const razbrano = izl.ok ? razberiIzluscenje(izl.text, zdaj) : null;
     // naloga 69 (N54-3): potrditev v jeziku vmesnika (EN ukaz je prej dobil slovensko potrditev ali pa je sel modelu)
     const en = (await razresiJezikUporabnika(root)) === "en";
+    // slepi pregled 85 #7: dnevna meja ni odgovor Line - lastnik dobi vprasanje z gumbom, v zgodovino ne gre nic
+    if (!izl.ok && izl.vzrok === "meja-porabe") return { ok: false, sporocilo: en ? SPOROCILO_DNEVNA_MEJA_EN : izl.sporocilo, zgodovina, mejaPorabe: true };
     // napaka modela (rok, kljuc) ni »nisem razbrala casa«: lastnik dobi vzrok in ve, da ni nic zapisano
     if (!izl.ok) return zakljuci(`${izl.sporocilo} ${en ? "Nothing was saved." : "Nič ni zapisano."}`);
     if (!razbrano) {
@@ -925,7 +927,7 @@ export async function asistentPogovor(
   const cas = new Date().toISOString();
   if (!rezultat.ok) {
     // NALOGA-85: dnevna meja porabe - Lina vprasa (gumb »Da, nadaljuj danes«), besedilo se ne prepise v napako ponudnika
-    if ("vzrok" in rezultat && rezultat.vzrok === "meja-porabe") return { ok: false, sporocilo: rezultat.sporocilo, zgodovina, mejaPorabe: true };
+    if ("vzrok" in rezultat && rezultat.vzrok === "meja-porabe") return { ok: false, sporocilo: jezik === "en" ? SPOROCILO_DNEVNA_MEJA_EN : rezultat.sporocilo, zgodovina, mejaPorabe: true };
     let sporocilo = rezultat.sporocilo;
     if (sporocilo.includes("502")) {
       sporocilo = "Ponudnik modela je začasno nedosegljiv (502 - napaka oddaljenega prehoda). Poskusite znova čez trenutek ali izberite drug model v Nastavitve → Računalnik in ključi.";
@@ -1152,7 +1154,7 @@ async function pogovorSPriponkami(
   }
   if (!rezultat.ok) {
     // NALOGA-85: dnevna meja porabe - Lina vprasa (gumb »Da, nadaljuj danes«), besedilo se ne prepise v napako ponudnika
-    if ("vzrok" in rezultat && rezultat.vzrok === "meja-porabe") return { ok: false, sporocilo: rezultat.sporocilo, zgodovina, mejaPorabe: true };
+    if ("vzrok" in rezultat && rezultat.vzrok === "meja-porabe") return { ok: false, sporocilo: jezik === "en" ? SPOROCILO_DNEVNA_MEJA_EN : rezultat.sporocilo, zgodovina, mejaPorabe: true };
     let sporocilo = rezultat.sporocilo;
     if (sporocilo.includes("502")) {
       sporocilo = "Ponudnik modela je začasno nedosegljiv (502 - napaka oddaljenega prehoda). Poskusite znova čez trenutek ali izberite drug model v Nastavitve → Računalnik in ključi.";

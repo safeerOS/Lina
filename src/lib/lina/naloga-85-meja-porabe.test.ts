@@ -6,7 +6,7 @@
  * Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -32,11 +32,12 @@ import {
   stanjeMejePorabe,
   zavrnitevDnevneMeje,
   SPOROCILO_DNEVNA_MEJA,
+  SPOROCILO_DNEVNA_MEJA_EN,
 } from "./meja-porabe.server.ts";
 import { ALIAS_LOKALNIH } from "./izbira-mozganov.ts";
 import { setupOwner } from "./auth.server.ts";
 import { callProvider, callProviderZOrodji, nastaviMapoPorabeZaPreizkus } from "./providers.ts";
-import { ustvariOrkestrator } from "./orkestrator.server.ts";
+import { USTAVLJENO_DNEVNA_MEJA, ustvariOrkestrator } from "./orkestrator.server.ts";
 import { asistentPogovor } from "./asistent-pogovor.server.ts";
 import { shraniLastniStreznik } from "./keys.server.ts";
 
@@ -149,6 +150,16 @@ describe("NALOGA-85: dnevna meja - cista logika", () => {
     assert.equal(Object.keys(e.dnevi).length, 62);
     assert.equal(Object.keys(e.dnevi).sort()[0], "2026-01-09", "najstarejsi dnevi odidejo");
   });
+  it("slepi pregled #4: podtaknjeni prihodnji dnevi ne izrinejo danasnjega; neveljaven koledarski dan zavrzen", () => {
+    const dnevi: Record<string, unknown> = { "2026-02-30": { zetoni: 9 }, "9999-99-99": { zetoni: 9 } };
+    for (let i = 0; i < 62; i++) dnevi[`2027-${String(1 + Math.floor(i / 28)).padStart(2, "0")}-${String(1 + (i % 28)).padStart(2, "0")}`] = { zetoni: 0 };
+    const d = normirajDnevnik({ dnevi });
+    assert.equal("2026-02-30" in d.dnevi || "9999-99-99" in d.dnevi, false);
+    pristejPorabo(d, "2026-11-29", "grok", 100_000);
+    assert.equal(d.dnevi["2026-11-29"]?.zetoni, 100_000, "danasnji dan ostane");
+    assert.equal(Object.keys(d.dnevi).some((k) => k > "2026-11-29"), false, "dnevi po danes so zavrzeni");
+    assert.equal(stopnjaMeje({ vklop: true, dnevnaMejaZetonov: 100_000 }, d, "2026-11-29"), "dosezena");
+  });
 });
 
 describe("NALOGA-85: dnevna meja - streznik", () => {
@@ -228,6 +239,31 @@ describe("NALOGA-85: dnevna meja - streznik", () => {
     assert.equal(s.danes.zetoni, 500_000);
     assert.equal(s.vklop, false);
     assert.equal(s.dnevnaMejaZetonov, 100_000, "delni popravek ne izbrise druge nastavitve");
+  });
+
+  it("slepi pregled #3: pokvarjena datoteka se premakne (.pokvarjen); neberljiva ne ponastavi in ne prepise stevca, nastavitev javi napako", async () => {
+    const { dir, token } = await pripravi();
+    await pristejDnevniPorabi("grok", "grok-4", 100_000, { zdaj, dir });
+    pocistiStanjaPorabe();
+    await writeFile(path.join(dir, "poraba-dnevna.json"), "{pokvarjeno", "utf8");
+    assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), null);
+    assert.equal((await stat(path.join(dir, "poraba-dnevna.json.pokvarjen"))).isFile(), true, "dokaz ostane");
+    // neberljiva (EACCES): stanje se ne nalozi, nic se ne zapise cez
+    await pristejDnevniPorabi("grok", "grok-4", 100_000, { zdaj, dir });
+    pocistiStanjaPorabe();
+    const pot = path.join(dir, "poraba-dnevna.json");
+    const prej = await readFile(pot, "utf8");
+    await chmod(pot, 0o000);
+    try {
+      if (process.getuid?.() === 0) return; // root bere vse: pogoj preizkusa ne nastane
+      await assert.rejects(readFile(pot, "utf8"), "kontrola: datoteka je res neberljiva");
+      await assert.rejects(pristejDnevniPorabi("grok", "grok-4", 5, { zdaj, dir }));
+      assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), null, "brez stanja ni zavrnitve (tajnica in pogovor ne obstaneta)");
+      await assert.rejects(shraniMejoPorabe({ dnevnaMejaZetonov: 50_000 }, token, dir));
+    } finally {
+      await chmod(pot, 0o600);
+    }
+    assert.equal(await readFile(pot, "utf8"), prej, "stevec na disku ni prepisan");
   });
 
   it("nastavitve in pregled samo za lastnika", async () => {
@@ -313,7 +349,7 @@ describe("NALOGA-85: meja skozi prave poti (callProvider, orodja, pogovor, orkes
     const s = await o.teci((await o.nova({ cilj: "Preberi a." })).id);
     assert.equal(s.faza, "ustavljeno");
     assert.equal(s.razlog, "dnevna-meja");
-    assert.ok(s.dogodki.some((d) => d.besedilo === SPOROCILO_DNEVNA_MEJA), "lastnik vidi vprasanje v dogodkih naloge");
+    assert.ok(s.dogodki.some((d) => d.besedilo === USTAVLJENO_DNEVNA_MEJA), "lastnik vidi, da je naloga ustavljena in jo po odobritvi zazene znova");
   });
 
   it("pogovor z asistentko: pri 100 % vrne mejaPorabe in besedilo brez prepisa, ponudnik ni poklican; pri 80 % opozorilo v odgovoru", async () => {
@@ -335,5 +371,6 @@ describe("NALOGA-85: meja skozi prave poti (callProvider, orodja, pogovor, orkes
     assert.equal(b.sporocilo, SPOROCILO_DNEVNA_MEJA);
     assert.equal((b as { mejaPorabe?: true }).mejaPorabe, true);
     assert.equal(klici.length, n, "ponudnik ni poklican");
+    assert.notEqual(SPOROCILO_DNEVNA_MEJA_EN, SPOROCILO_DNEVNA_MEJA);
   });
 });
