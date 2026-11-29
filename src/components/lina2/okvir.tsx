@@ -20,7 +20,7 @@ import { PrevzetiKliciPanel } from "./prevzeti-klici.tsx";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
 import { t2 } from "./besedila.ts";
 import { cakajocaVprasanja, jeStran, menijStrani, najdiStran, veljavnaStran, type Stran } from "./okvir-meni.ts";
-import { naloziSpomin, zapomniSi } from "./spomin.ts";
+import { naloziSpomin, rodSpomina, zapomniSi } from "./spomin.ts";
 import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
 
 /**
@@ -86,11 +86,13 @@ export function Lina2Okvir(props: Props) {
     let cakam = 0;
     const obDrsenju = () => {
       if (!spominNalozen.current || cakam) return;
+      const rod = rodSpomina();
       cakam = window.setTimeout(() => {
         cakam = 0;
         const y = Math.round(window.scrollY);
         drsniki.current[prikazana.current] = y;
-        zapomniSi({ drsniki: { [prikazana.current]: y } });
+        // Zamik, ki se je zacel pred »Pozabi« ali izklopom, se zavrze (rod).
+        zapomniSi({ drsniki: { [prikazana.current]: y } }, rod);
       }, 300);
     };
     window.addEventListener("scroll", obDrsenju, { passive: true });

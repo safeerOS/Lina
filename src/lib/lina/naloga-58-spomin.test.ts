@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -13,12 +13,15 @@ import {
   DATOTEKA_SPOMINA,
   NAJDALJSI_OSNUTEK,
   OHRANI_OB_POZABI,
+  PREDPONA_PODOKEN,
+  pocistiPodokna,
   PREDPONA_LOKALNIH,
   pocistiLokalnoShrambo,
   prazenSpomin,
   razberiSpomin,
   uporabiPopravek,
 } from "./spomin-vmesnika.ts";
+import { kljucPodokna, NASTAVITVE } from "./podokna-definicije.ts";
 import { pozabiSpominVmesnika, preberiSpominVmesnika, shraniSpominVmesnika } from "./spomin-vmesnika.server.ts";
 
 // NALOGA-58 (29. 11. 2026): Lina si zapomni, kje je uporabnik ostal; stikalo (privzeto vklopljeno) in »Pozabi«.
@@ -80,6 +83,25 @@ describe("NALOGA-58 tocka 3: branje zapisa nikoli ne zrusi vmesnika", () => {
     assert.equal(await readFile(path.join(dir, DATOTEKA_SPOMINA), "utf8"), "{ to ni json", "osnutek se ob izklopu ne zapise");
     await shraniSpominVmesnika({ zapomni: true, stran: "koledar" }, token, dir);
     assert.equal(JSON.parse(await readFile(path.join(dir, DATOTEKA_SPOMINA), "utf8")).stran, "koledar");
+  });
+  it("vsebina `null` je pokvarjena (izklop), ne »ni datoteke«", async () => {
+    const { dir, token } = await nova();
+    await writeFile(path.join(dir, DATOTEKA_SPOMINA), "null", { mode: 0o600 });
+    assert.equal((await preberiSpominVmesnika(token, dir)).zapomni, false);
+  });
+  it("neberljiva datoteka: prikaz izklopljen, zapis in »Pozabi« javita napako in ne prepiseta", async () => {
+    const { dir, token } = await nova();
+    const f = path.join(dir, DATOTEKA_SPOMINA);
+    await writeFile(f, JSON.stringify({ v: 1, zapomni: true, stran: "imenik" }), { mode: 0o600 });
+    await chmod(f, 0o000);
+    try {
+      assert.equal((await preberiSpominVmesnika(token, dir)).zapomni, false);
+      await assert.rejects(shraniSpominVmesnika({ stran: "koledar" }, token, dir));
+      await assert.rejects(pozabiSpominVmesnika(token, dir));
+    } finally {
+      await chmod(f, 0o600);
+    }
+    assert.equal(JSON.parse(await readFile(f, "utf8")).stran, "imenik", "vsebina nespremenjena");
   });
   it("izrecen izklop prepise pokvarjeno ali nenormalizirano datoteko s cistim zapisom", async () => {
     const { dir, token } = await nova();
@@ -189,6 +211,19 @@ describe("NALOGA-58 tocka 4: stikalo in »Pozabi«", () => {
     assert.doesNotMatch(await readFile(path.join(dir, DATOTEKA_SPOMINA), "utf8"), /skrivni osnutek/);
     await assert.rejects(stat(path.join(dir, DATOTEKA_OKNA)), { code: "ENOENT" });
   });
+  it("»Pozabi« pri izklopljenem stikalu stikalo pusti izklopljeno", async () => {
+    const { dir, token } = await nova();
+    await shraniSpominVmesnika({ zapomni: false }, token, dir);
+    assert.deepEqual(await pozabiSpominVmesnika(token, dir), prazenSpomin(false));
+    assert.equal((await preberiSpominVmesnika(token, dir)).zapomni, false);
+  });
+  it("izklop v brskalniku odstrani samo zapomnjena podokna (tema, meni ostanejo)", () => {
+    assert.ok(kljucPodokna(NASTAVITVE).startsWith(PREDPONA_PODOKEN), "predpona se ujema s podokna-definicije.ts");
+    const sh = new LaznaShramba();
+    for (const k of [kljucPodokna(NASTAVITVE), "lina.podokno.znanje", "lina-tema", "lina2-menu-zmanjsan"]) sh.setItem(k, "1");
+    assert.equal(pocistiPodokna(sh), 2);
+    assert.deepEqual([...sh.m.keys()], ["lina-tema", "lina2-menu-zmanjsan"]);
+  });
   it("»Pozabi« v brskalniku odstrani vse lokalne zapise Line, tujih ne", () => {
     const sh = new LaznaShramba();
     for (const k of ["lina-tema", "lina2-menu-zmanjsan", "lina.podokno.nast", "lina-glas-odgovor", "tuja-stran", "lina-klici-preverjeni", "lina-klici-ogled"]) sh.setItem(k, "1");
@@ -262,8 +297,11 @@ describe("NALOGA-58: velikost in polozaj okna lupine (Electron, pomocniki.js)", 
     const vir = readFileSync(path.resolve(SRC, "..", "lupina", "main.js"), "utf8");
     assert.match(vir, /oknoZaObnovo\(beriPodatek\("okno-lupine\.json"\) \?\? ""/);
     assert.match(vir, /return e && e\.code === "ENOENT" \? null : "";/, "samo manjkajoca datoteka je »ni zapisa«");
+    // Nespremenjeno okno se ne zapise znova (»Pozabi« velja do naslednjega premika, ne do zaprtja).
+    assert.match(vir, /if \(zapis === zadnjiZapisOkna\) return;/);
+    assert.match(vir, /zadnjiZapisOkna = zapisOkna\(okno\.getNormalBounds\(\), okno\.isMaximized\(\)\);/);
     assert.match(vir, /okno\.on\("close", \(e\) => \{ clearTimeout\(zamik\); shraniOkno\(\);/);
     // Dirka z izklopom: po zapisu se stikalo prebere znova in zapis odstrani (pregled N2).
-    assert.match(vir, /fs\.renameSync\(zacasna, cilj\);\n\s*\/\/[^\n]*\n\s*if \(!smemZapomnitiOkno\(beriPodatek\("spomin-vmesnika\.json"\)\)\) fs\.unlinkSync\(cilj\);/);
+    assert.match(vir, /fs\.renameSync\(zacasna, cilj\);(?:\n[^\n]*){1,3}\n\s*if \(!smemZapomnitiOkno\(beriPodatek\("spomin-vmesnika\.json"\)\)\) fs\.unlinkSync\(cilj\);/);
   });
 });

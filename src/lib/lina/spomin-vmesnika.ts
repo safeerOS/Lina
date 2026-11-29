@@ -129,6 +129,20 @@ export const OHRANI_OB_POZABI: ReadonlySet<string> = new Set(["lina-klici-prever
 /** Dogodek na window po »Pozabi«: komponente pozabijo tudi stanje v pomnilniku (drsniki, osnutek v polju). */
 export const DOGODEK_POZABI = "lina-pozabi";
 
+/** Predpona zapomnjenih podoken v localStorage (podokna-definicije.ts KLJUC_PREDPONA; zaklene preizkus). */
+export const PREDPONA_PODOKEN = "lina.podokno.";
+
+/** Izklop stikala: odstrani zapomnjena podokna v brskalniku (izrecne nastavitve - tema, meni, ploscice - ostanejo). */
+export function pocistiPodokna(shramba: Pick<Storage, "length" | "key" | "removeItem">): number {
+  const kljuci: string[] = [];
+  for (let i = 0; i < shramba.length; i++) {
+    const k = shramba.key(i);
+    if (k !== null && k.startsWith(PREDPONA_PODOKEN)) kljuci.push(k);
+  }
+  for (const k of kljuci) shramba.removeItem(k);
+  return kljuci.length;
+}
+
 /** »Pozabi«: odstrani vse lokalne zapise vmesnika (seja je piskotek HttpOnly, ostane). Vrne stevilo odstranjenih. */
 export function pocistiLokalnoShrambo(shramba: Pick<Storage, "length" | "key" | "removeItem">): number {
   const kljuci: string[] = [];

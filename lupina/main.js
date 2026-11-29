@@ -135,18 +135,29 @@ function beriPodatek(ime) {
   }
 }
 
+// Zadnje zapisane (ali ob odprtju obnovljene) meje: nespremenjeno okno se ne zapise znova, zato »Pozabi« velja do naslednjega
+// premika ali spremembe velikosti, ne samo do zaprtja okna (pregled 3).
+let zadnjiZapisOkna = "";
+
 function shraniOkno() {
   if (!okno || okno.isDestroyed() || okno.isMinimized() || okno.isFullScreen() || !mapaPodatkovLupine) return;
+  const zapis = zapisOkna(okno.getNormalBounds(), okno.isMaximized());
+  if (zapis === zadnjiZapisOkna) return;
   if (!smemZapomnitiOkno(beriPodatek("spomin-vmesnika.json"))) return;
   const cilj = path.join(mapaPodatkovLupine, "okno-lupine.json");
   const zacasna = `${cilj}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(zacasna, zapisOkna(okno.getNormalBounds(), okno.isMaximized()), { mode: 0o600 });
+    fs.writeFileSync(zacasna, zapis, { mode: 0o600 });
     fs.renameSync(zacasna, cilj);
+    zadnjiZapisOkna = zapis;
     // Stikalo je bilo med zapisom izklopljeno (streznik je okno ze odstranil): zapis ne sme ostati.
     if (!smemZapomnitiOkno(beriPodatek("spomin-vmesnika.json"))) fs.unlinkSync(cilj);
   } catch {
-    /* okno se naslednjic odpre privzeto */
+    try {
+      fs.unlinkSync(zacasna);
+    } catch {
+      /* zacasne datoteke ni */
+    }
   }
 }
 
@@ -161,6 +172,7 @@ function ustvariOkno() {
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
   });
   if (shranjeno?.povecano) okno.maximize();
+  zadnjiZapisOkna = zapisOkna(okno.getNormalBounds(), okno.isMaximized());
   let zamik = null;
   const kasneje = () => {
     clearTimeout(zamik);

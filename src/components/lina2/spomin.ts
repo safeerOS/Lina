@@ -1,62 +1,26 @@
 import { pozabiSpominVmesnikaFn, preberiSpominVmesnikaFn, shraniSpominVmesnikaFn } from "@/lib/lina/functions.ts";
-import { DOGODEK_POZABI, pocistiLokalnoShrambo, prazenSpomin, razberiSpomin, type PopravekSpomina, type SpominVmesnika } from "@/lib/lina/spomin-vmesnika.ts";
+import { ustvariOdjemalecSpomina } from "@/lib/lina/spomin-odjemalec.ts";
+import { DOGODEK_POZABI, pocistiLokalnoShrambo, pocistiPodokna, type PopravekSpomina, type SpominVmesnika } from "@/lib/lina/spomin-vmesnika.ts";
 
 /**
- * NALOGA-58: odjemalec spomina vmesnika. Spomin se nalozi enkrat na zagon strani; zapisi se zdruzijo in gredo na streznik
- * z zamikom (tipkanje osnutka, drsnik), ob skritju strani takoj. Napaka (odjava, brez streznika) nikoli ne zrusi vmesnika.
+ * NALOGA-58: odjemalec spomina vmesnika v brskalniku (logika in preizkus: src/lib/lina/spomin-odjemalec.ts). Napaka (odjava,
+ * brez streznika) nikoli ne zrusi vmesnika.
  */
-let nalozen: Promise<SpominVmesnika> | null = null;
-let cakajoce: PopravekSpomina = {};
-let casovnik: ReturnType<typeof setTimeout> | null = null;
-const ZAMIK_MS = 600;
-// »Pozabi« in stikalo pocakata zadnje posiljanje (da ne pristane za njima) in z rodom zavrzeta zastarel odgovor (pregled 2 N2).
-let zadnjePosiljanje: Promise<unknown> = Promise.resolve();
-let rod = 0;
+const odjemalec = ustvariOdjemalecSpomina({
+  preberi: () => preberiSpominVmesnikaFn(),
+  shrani: (p) => shraniSpominVmesnikaFn({ data: p }),
+  pozabi: () => pozabiSpominVmesnikaFn(),
+});
 
-export function naloziSpomin(): Promise<SpominVmesnika> {
-  nalozen ??= preberiSpominVmesnikaFn()
-    .then(razberiSpomin)
-    .catch(() => prazenSpomin());
-  return nalozen;
-}
+export const naloziSpomin = odjemalec.nalozi;
+export const izprazniSpomin = odjemalec.izprazni;
+export const zapomniVklopljen = odjemalec.zapomniVklopljen;
+/** Rod ob nastanku zapisa (npr. ob zacetku zamika drsnika); zapis, ki je nastal pred »Pozabi« ali izklopom, se zavrze. */
+export const rodSpomina = odjemalec.rodZdaj;
 
-function zdruziPopravek(a: PopravekSpomina, b: PopravekSpomina): PopravekSpomina {
-  return {
-    ...a,
-    ...b,
-    ...(a.podokna || b.podokna ? { podokna: { ...a.podokna, ...b.podokna } } : {}),
-    ...(a.drsniki || b.drsniki ? { drsniki: { ...a.drsniki, ...b.drsniki } } : {}),
-    ...(a.filtri || b.filtri ? { filtri: { ...a.filtri, ...b.filtri } } : {}),
-  };
-}
-
-export function izprazniSpomin(): void {
-  if (casovnik) clearTimeout(casovnik);
-  casovnik = null;
-  const p = cakajoce;
-  cakajoce = {};
-  if (Object.keys(p).length === 0) return;
-  const moj = rod;
-  zadnjePosiljanje = shraniSpominVmesnikaFn({ data: p })
-    .then((s) => {
-      if (moj === rod) nalozen = Promise.resolve(razberiSpomin(s));
-    })
-    .catch(() => undefined);
-}
-
-async function ustaviCakajoce(): Promise<void> {
-  rod++;
-  cakajoce = {};
-  if (casovnik) clearTimeout(casovnik);
-  casovnik = null;
-  await zadnjePosiljanje;
-}
-
-/** Zapomni si (z zamikom). Ce je stikalo izklopljeno, streznik popravek zavrze. */
-export function zapomniSi(popravek: PopravekSpomina): void {
-  cakajoce = zdruziPopravek(cakajoce, popravek);
-  if (casovnik) clearTimeout(casovnik);
-  casovnik = setTimeout(izprazniSpomin, ZAMIK_MS);
+/** Zapomni si (z zamikom). Ce je stikalo izklopljeno, se nic ne poslje (in streznik bi zavrgel). */
+export function zapomniSi(popravek: PopravekSpomina, odRodu?: number): void {
+  odjemalec.zapomni(popravek, odRodu);
 }
 
 if (typeof document !== "undefined") {
@@ -67,22 +31,27 @@ if (typeof document !== "undefined") {
 }
 
 export async function nastaviZapomni(vklop: boolean): Promise<SpominVmesnika> {
-  await ustaviCakajoce();
-  const s = razberiSpomin(await shraniSpominVmesnikaFn({ data: { zapomni: vklop } }));
-  nalozen = Promise.resolve(s);
+  const s = await odjemalec.nastaviZapomni(vklop);
+  if (!s.zapomni) {
+    // Izklop: tudi zapomnjena podokna v brskalniku (tema, meni, ploscice so izrecne nastavitve in ostanejo).
+    try {
+      pocistiPodokna(window.localStorage);
+    } catch {
+      /* brez shrambe ni cesa pocistiti */
+    }
+    window.dispatchEvent(new Event(DOGODEK_POZABI));
+  }
   return s;
 }
 
-/** »Pozabi«: streznik (zaslon, osnutek, drsniki, filtri, okno) in vsi lokalni zapisi vmesnika v brskalniku. */
+/** »Pozabi«: streznik (zaslon, osnutek, drsniki, filtri, okno) in lokalni zapisi vmesnika v brskalniku. */
 export async function pozabiVse(): Promise<SpominVmesnika> {
-  await ustaviCakajoce();
+  const s = await odjemalec.pozabiVse();
   try {
     pocistiLokalnoShrambo(window.localStorage);
   } catch {
     /* brez shrambe ni cesa pocistiti */
   }
-  const s = razberiSpomin(await pozabiSpominVmesnikaFn());
-  nalozen = Promise.resolve(s);
   window.dispatchEvent(new Event(DOGODEK_POZABI));
   return s;
 }

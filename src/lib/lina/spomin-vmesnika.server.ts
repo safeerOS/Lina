@@ -2,10 +2,10 @@
  * NALOGA-58: spomin vmesnika na strezniku (spomin-vmesnika.ts). Branje in zapis samo lastnik (osnutek je vsebina pogovora),
  * zapis zaporedno in atomarno (writeJson, 0600), pokvarjen zapis da privzete vrednosti in se ob naslednjem zapisu prepise.
  */
-import { unlink } from "node:fs/promises";
+import { readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
-import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { resolveDataDir, writeJson } from "./store.server.ts";
 import { DATOTEKA_OKNA, DATOTEKA_SPOMINA, prazenSpomin, razberiSpomin, uporabiPopravek, type SpominVmesnika } from "./spomin-vmesnika.ts";
 
 const vrste = new Map<string, Promise<unknown>>();
@@ -16,13 +16,30 @@ function zaporedno<T>(root: string, delo: () => Promise<T>): Promise<T> {
   return zdaj;
 }
 
-async function beri(root: string): Promise<SpominVmesnika> {
+/**
+ * Ni datoteke = privzeto (vklopljeno); pokvarjena ali vsebina `null` = izklopljeno do izrecnega vklopa (izklop uporabnika se ne
+ * vklopi tiho). Neberljiva (EACCES, EBUSY ...) = izklopljeno za prikaz, zapis in »Pozabi« pa javita napako (ne prepiseta).
+ */
+async function beri(root: string): Promise<{ spomin: SpominVmesnika; neberljiv: boolean }> {
+  let besedilo: string;
   try {
-    return razberiSpomin(await readJsonFile<unknown>(root, DATOTEKA_SPOMINA));
-  } catch {
-    // Pokvarjen ali neberljiv zapis: izklopljeno do izrecnega vklopa (izklop uporabnika se ne vklopi tiho).
-    return prazenSpomin(false);
+    besedilo = await readFile(path.join(root, DATOTEKA_SPOMINA), "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { spomin: prazenSpomin(), neberljiv: false };
+    return { spomin: prazenSpomin(false), neberljiv: true };
   }
+  try {
+    const z: unknown = JSON.parse(besedilo);
+    return { spomin: razberiSpomin(z === null ? "pokvarjen" : z), neberljiv: false };
+  } catch {
+    return { spomin: prazenSpomin(false), neberljiv: false };
+  }
+}
+
+async function beriZaZapis(root: string): Promise<SpominVmesnika> {
+  const { spomin, neberljiv } = await beri(root);
+  if (neberljiv) throw new Error("Spomina vmesnika ni mogoče prebrati; nič ni spremenjeno.");
+  return spomin;
 }
 
 /** Samo »ni datoteke« je uspeh; drugo (EPERM, EBUSY) javi napako, da »Pozabi« ne trdi »Pozabljeno«, ce okno ostane. */
@@ -35,14 +52,14 @@ async function odstraniOkno(root: string): Promise<void> {
 export async function preberiSpominVmesnika(token: string | null, dir?: string): Promise<SpominVmesnika> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
-  return beri(root);
+  return (await beri(root)).spomin;
 }
 
 export async function shraniSpominVmesnika(popravek: unknown, token: string | null, dir?: string): Promise<SpominVmesnika> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   return zaporedno(root, async () => {
-    const star = await beri(root);
+    const star = await beriZaZapis(root);
     const nov = uporabiPopravek(star, popravek);
     // Najprej stikalo na disk, sele nato brisanje okna: lupina pred zapisom okna bere stikalo (pregled N2).
     // Izrecen izklop vedno zapise cist zapis (tudi cez pokvarjeno datoteko, ki bi lahko se hranila osnutek).
@@ -59,7 +76,7 @@ export async function pozabiSpominVmesnika(token: string | null, dir?: string): 
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   return zaporedno(root, async () => {
-    const nov = prazenSpomin((await beri(root)).zapomni);
+    const nov = prazenSpomin((await beriZaZapis(root)).zapomni);
     await writeJson(root, DATOTEKA_SPOMINA, nov);
     await odstraniOkno(root);
     return nov;
