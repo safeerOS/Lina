@@ -705,7 +705,28 @@ async function prepovedaneInKljuci(root: string | undefined, s: Stanje): Promise
 async function skritoVPeskovniku(root: string | undefined, o: Odvisnosti, agent: AgentId | null): Promise<string[]> {
   const dom = o.dom ?? homedir();
   const tuje = AGENTI.filter((a) => a !== agent).flatMap((a) => OPIS_AGENTOV[a].nastavitve ?? []);
-  return prekrij([...(root ? [root] : []), ...[...SKRITO_V_DOMU, ...tuje].map((r) => path.join(dom, r))]);
+  const skrite = [...(root ? [root] : []), ...[...SKRITO_V_DOMU, ...tuje].map((r) => path.join(dom, r))];
+  // vticnice v ze skritih mapah ostanejo pod tmpfs (bwrap jim ne bi smel ustvarjati cilja)
+  return prekrij([...skrite, ...(await vticniceGostitelja()).filter((v) => !vPrepovedani(v, skrite))]);
+}
+
+/**
+ * Naloga 81 (POROCILO-70, slepi pregled #1): datotecne vticnice Unix gostitelja (~/.local/share/<program>/*.socket, ~/.cache/webkitgtk/bus-proxy-*)
+ * so iz peskovnika dosegljive tudi z --unshare-net (imenski prostor datotek, ne omrezja) - vsako vezano vticnico iz /proc/net/unix (jedro, brez
+ * hoje po disku) prekrije /dev/null (prekrij). /tmp, /run in /dev so v osnovi ze prekriti; abstraktne vticnice (@) loci --unshare-net.
+ * shortcut: vticnica, vezana sele po zagonu peskovnika, ni prekrita; za popolno zaporo seznam dovoljenih vezav namesto --ro-bind /.
+ */
+async function vticniceGostitelja(): Promise<string[]> {
+  const tabela = await readFile("/proc/net/unix", "utf8").catch(() => "");
+  const poti = new Set<string>();
+  for (const vrstica of tabela.split("\n").slice(1)) {
+    // Num RefCount Protocol Flags Type St Inode Path - pot je vse za sedmim poljem (lahko vsebuje presledke)
+    const p = /^\s*(?:\S+\s+){7}(\/.*)$/.exec(vrstica)?.[1];
+    if (p && !/^\/(?:proc|tmp|run|dev)\//.test(p)) poti.add(p);
+  }
+  const izid: string[] = [];
+  for (const p of poti) if ((await lstat(p).catch(() => null))?.isSocket()) izid.push(p);
+  return izid;
 }
 
 /**
