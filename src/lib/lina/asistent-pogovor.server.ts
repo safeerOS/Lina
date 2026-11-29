@@ -655,7 +655,7 @@ export async function asistentPogovor(
     nacrt = await nacrtMozganov(root, { besedilo: novo }, { zaupno: povezave.length > 0 || zgodovinaVMeji(zgodovina, novo).some(jePodatek) });
   } catch (napaka: unknown) {
     // napaka pri izbiri ne ustavi pogovora: velja izbrani model za pogovor ali isti kot za klice
-    console.error("LINA IZBIRA MOZGANOV NAPAKA:", napaka instanceof Error ? napaka.message : String(napaka));
+    zapisiNapako("izbira_mozganov_ni_uspela", napaka);
     nacrt = null;
   }
   // stranski klici (ucenje-lh, koledar, povzetek, omniroute in slovenska rezerva) ostanejo na stari poti; usmerjen je samo glavni odgovor
@@ -674,7 +674,7 @@ export async function asistentPogovor(
       return await pogovorSPriponkami(root, zgodovina, `${novo}\n\n[program: ${glave.join(" ")}]`, undefined, { besedila, oznaka }, nacrt);
     } catch (napaka: unknown) {
       // koda je prebrana, spodletel je odgovor modela: lastnik dobi povzetek branja in jasno sporocilo, v dnevnik gre vzrok
-      console.error("LINA GITHUB ODGOVOR NAPAKA:", napaka instanceof Error ? napaka.message : String(napaka));
+      zapisiNapako("github_odgovor_ni_uspel", napaka, { repozitoriji: povezave.map((p) => `${p.lastnik}/${p.repo}`) });
       return zakljuci(`${glave.join("\n")}\nKodo sem prebrala, odgovora pa nisem mogla pripraviti. Poskusite znova čez trenutek.`);
     }
   }
@@ -807,6 +807,21 @@ export async function asistentPogovor(
  * se ne shrani: v zgodovini in spominu ostaneta besedilo lastnika in imena datotek.
  */
 /**
+ * Strukturiran zapis napake v dnevnik: dogodek, ime in kratko sporocilo napake ter podan kontekst (npr. repozitorij).
+ * Nikoli poln URL, zeton ali vsebina sporocila; sporocilo lastniku ostane splosno.
+ */
+function zapisiNapako(dogodek: string, napaka: unknown, kontekst: Record<string, unknown> = {}): void {
+  console.error(
+    JSON.stringify({
+      dogodek,
+      ...kontekst,
+      imeNapake: napaka instanceof Error ? napaka.name : "NeznanaNapaka",
+      sporociloNapake: (napaka instanceof Error ? napaka.message : String(napaka)).slice(0, 200),
+    }),
+  );
+}
+
+/**
  * Prebere kodo iz vseh povezav GitHub v sporocilu (naloga 37 A / 46). Vrne besedila datotek (podatek za model) in glave
  * (povzetek za lastnika: kaj je prebrano, kaj je izpusceno, katere povezave ni bilo mogoce prebrati).
  * Napaka ene povezave ne ustavi drugih; vzrok gre v dnevnik brez vsebine in brez zetona.
@@ -831,7 +846,7 @@ async function kodaIzPovezavGithub(
       besedila.push(...vMeji);
     } catch (napaka: unknown) {
       const znana = napaka instanceof GithubKodaNapaka;
-      if (!znana) console.error("LINA GITHUB BRANJE NAPAKA:", napaka instanceof Error ? napaka.name : typeof napaka);
+      zapisiNapako("github_branje_ni_uspelo", napaka, { repozitorij: `${p.lastnik}/${p.repo}` });
       glave.push(`Povezave github.com/${p.lastnik}/${p.repo} nisem mogla prebrati: ${znana ? napaka.message : "napaka pri branju"}`);
     }
   }
