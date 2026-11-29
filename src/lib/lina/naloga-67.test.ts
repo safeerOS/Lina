@@ -279,7 +279,9 @@ describe("naloga 67 (3): stopnje opazovanja racunalnika", () => {
     const p = await korakOpazovanja(dir, st, { odv: l.odv, zdaj: ZDAJ });
     assert.ok(p);
     assert.equal(p.okno, "Gedit - zapiski.txt");
-    assert.match(p.zakaj, /Občasni povzetki/);
+    assert.equal(p.zakaj, "obcasno");
+    // razlog prevede vmesnik (sl in en), ne streznik
+    assert.match(readFileSync(path.join(SRC, "components/lina2/mediji.tsx"), "utf8"), /t2\(p\.zakaj === "sproti" \? "opZakajSproti" : "opZakajObcasno"\)/);
     assert.deepEqual(await vseDatoteke(path.join(dir, "delo")), []);
     assert.equal(await korakOpazovanja(dir, st, { odv: l.odv, zdaj: ZDAJ + RAZMIK.obcasno - 1 }), null);
     assert.equal(l.posnetki(), 1);

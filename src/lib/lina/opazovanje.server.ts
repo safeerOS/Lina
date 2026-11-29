@@ -17,12 +17,8 @@ export const NAJVEC_POVZETKOV = 20;
 export const RAZMIK: Readonly<Record<"obcasno" | "sproti", number>> = { obcasno: 30 * 60_000, sproti: 2 * 60_000 };
 export const RAZMIK_ISTEGA_OKNA = 10 * 60_000;
 const UTRIP_MS = 60_000;
-const ZAKAJ: Readonly<Record<"obcasno" | "sproti", string>> = {
-  obcasno: "Občasni povzetek, ker ste v Nastavitve > Zasebnost izbrali »Občasni povzetki«.",
-  sproti: "Sprotni povzetek, ker ste v Nastavitve > Zasebnost izbrali »Sproti«.",
-};
-
-export type PovzetekOpazovanja = { cas: string; okno: string; opis: string; zakaj: string };
+/** zakaj = stopnja, ki je pogled sprozila (besedilo in prevod naredi vmesnik). */
+export type PovzetekOpazovanja = { cas: string; okno: string; opis: string; zakaj: "obcasno" | "sproti" };
 export type StanjeOpazovalca = { zadnji: number; zadnjeOkno: string; zadnjeOknoCas?: number; vTeku: boolean; stopnja?: StopnjaOpazovanja };
 
 const NAJVEC_DATOTEKA_B = 256_000;
@@ -37,9 +33,9 @@ async function beriPovzetke(root: string): Promise<PovzetekOpazovanja[]> {
     const s = z && typeof z === "object" ? (z as { povzetki?: unknown }).povzetki : null;
     if (!Array.isArray(s)) return [];
     return s
-      .filter((p): p is PovzetekOpazovanja => !!p && typeof p === "object" && ["cas", "okno", "opis", "zakaj"].every((k) => typeof (p as Record<string, unknown>)[k] === "string"))
+      .filter((p): p is PovzetekOpazovanja => !!p && typeof p === "object" && ["cas", "okno", "opis"].every((k) => typeof (p as Record<string, unknown>)[k] === "string") && ((p as { zakaj?: unknown }).zakaj === "obcasno" || (p as { zakaj?: unknown }).zakaj === "sproti"))
       .slice(-NAJVEC_POVZETKOV)
-      .map((p) => ({ cas: p.cas.slice(0, 40), okno: p.okno.slice(0, 120), opis: p.opis.slice(0, 3000), zakaj: p.zakaj.slice(0, 200) }));
+      .map((p) => ({ cas: p.cas.slice(0, 40), okno: p.okno.slice(0, 120), opis: p.opis.slice(0, 3000), zakaj: p.zakaj }));
   } catch {
     return [];
   }
@@ -87,7 +83,7 @@ export async function korakOpazovanja(
     if ("napaka" in z || !z.opisan) return null;
     st.zadnjeOkno = z.okno;
     st.zadnjeOknoCas = zdaj;
-    const p: PovzetekOpazovanja = { cas: new Date(zdaj).toISOString(), okno: z.okno, opis: z.opis, zakaj: ZAKAJ[stopnja] };
+    const p: PovzetekOpazovanja = { cas: new Date(zdaj).toISOString(), okno: z.okno, opis: z.opis, zakaj: stopnja };
     const zapisan = await zaporedno(root, async () => {
       // »Pozabi« ali izklop med posnetkom: povzetek iz starega rodu se ne zapise (datoteka ne nastane znova)
       if (rodZdaj(root) !== rod || (await stopnjaOpazovanja(root)) !== stopnja) return false;

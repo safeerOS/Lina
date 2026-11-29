@@ -506,7 +506,7 @@ type Stopnja = (typeof STOPNJE)[number]["id"];
 
 export function ZaslonStikalo({ razred }: { razred: string }) {
   const [stopnja, setStopnja] = useState<Stopnja | null>(null);
-  const [povzetki, setPovzetki] = useState<Array<{ cas: string; okno: string; opis: string; zakaj: string }>>([]);
+  const [povzetki, setPovzetki] = useState<Array<{ cas: string; okno: string; opis: string; zakaj: "obcasno" | "sproti" }>>([]);
   const [sporocilo, setSporocilo] = useState("");
   const [caka, setCaka] = useState(false);
   const zahteva = useRef(0);
@@ -583,7 +583,7 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
             {[...povzetki].reverse().map((p) => (
               <li key={p.cas} className="rounded-lg border border-[var(--color-rule)] p-2">
                 <p className="font-medium">{new Date(p.cas).toLocaleString()} · {p.okno}</p>
-                <p className="text-[var(--color-moss)]">{p.zakaj}</p>
+                <p className="text-[var(--color-moss)]">{t2(p.zakaj === "sproti" ? "opZakajSproti" : "opZakajObcasno")}</p>
                 <p className="whitespace-pre-wrap break-words">{p.opis}</p>
               </li>
             ))}
