@@ -101,7 +101,9 @@ describe("naloga 83: okolje za git in gh na Windows", () => {
     assert.ok(!gitVarno("win32", podatki).includes("core.hooksPath=NUL"));
     assert.equal(gitOkoljeVarno("win32").GIT_CONFIG_GLOBAL, "NUL");
     assert.ok(gitVarno("linux", "/x").includes("core.hooksPath=/dev/null"));
-    assert.deepEqual(m.GIT_VARNO, gitVarno("linux"), "na Linuxu konstanta enaka kot pred nalogo 83");
+    // Najdba CodeRabbit: GIT_VARNO uporabi platformo, na kateri tece preizkus (na Windows je drugacna).
+    if (process.platform !== "win32") assert.deepEqual(m.GIT_VARNO, gitVarno("linux"), "na Linuxu konstanta enaka kot pred nalogo 83");
+    else assert.deepEqual(m.GIT_VARNO, gitVarno("win32"), "na Windows konstanta za Windows");
     assert.equal(gitOkoljeVarno("linux").GIT_CONFIG_GLOBAL, "/dev/null");
     assert.ok(!gitVarno("win32", podatki).some((a) => a.includes("/dev/null")));
   });

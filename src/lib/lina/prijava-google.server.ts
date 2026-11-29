@@ -2,7 +2,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
-import { ukazZagona, type Platforma } from "./platforma.server.ts";
+import { jeWindows, ukazZagona, type Platforma } from "./platforma.server.ts";
 import { jeVeljavnaKodaPrijave } from "./prijava-koda.ts";
 
 /**
@@ -143,15 +143,55 @@ export function ukazPrijave(gcloud: string, platforma?: Platforma): { ukaz: stri
 }
 
 /** Naloga 83: execFile gcloud prek ukazZagona (gcloud.cmd na Windows); izjema ob zagonu (EINVAL, neveljavna pot) = napaka v povratnem klicu, ne izjema. */
-function izvediGcloud(
+export function izvediGcloud(
   gcloud: string,
   args: string[],
   o: { timeout: number; maxBuffer?: number; env: NodeJS.ProcessEnv },
   povratno: (napaka: Error | null, stdout: string) => void,
 ): void {
+  // Najdba CodeRabbit (preverjeno na pravem Windows 29. 11. 2026): timeout v execFile ubije samo cmd.exe, gcloud (Python) pa
+  // ostane. Rok zato merimo sami in ob poteku ustavimo CELO drevo (taskkill /T na Windows, skupina procesov drugod).
   try {
     const u = ukazZagona(gcloud, args);
-    execFile(u.ukaz, u.args, { windowsHide: true, windowsVerbatimArguments: u.windowsVerbatimArguments, encoding: "utf8", ...o }, (e, stdout) => povratno(e, String(stdout ?? "")));
+    const { timeout, maxBuffer = 1_000_000, env } = o;
+    let potekel = false;
+    let koncano = false;
+    let izpis = "";
+    let preveliko = false;
+    // spawn (ne execFile): execFile ne upošteva detached, zato skupine procesov za ustaviDrevo ni (preverjeno 29. 11. 2026).
+    const otrok = spawn(u.ukaz, u.args, {
+      windowsHide: true,
+      windowsVerbatimArguments: u.windowsVerbatimArguments,
+      detached: !jeWindows(),
+      env,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const konec = (napaka: Error | null) => {
+      if (koncano) return;
+      koncano = true;
+      clearTimeout(rok);
+      povratno(napaka, izpis);
+    };
+    const rok = setTimeout(() => {
+      potekel = true;
+      ustaviDrevo(otrok);
+      konec(Object.assign(new Error(`gcloud: rok ${timeout} ms potekel`), { killed: true }));
+    }, timeout);
+    otrok.stdout?.setEncoding("utf8");
+    otrok.stdout?.on("data", (d: string) => {
+      if (izpis.length + d.length > maxBuffer) {
+        preveliko = true;
+        ustaviDrevo(otrok);
+        return;
+      }
+      izpis += d;
+    });
+    otrok.on("error", (e) => konec(e));
+    otrok.on("close", (koda, signal) => {
+      if (potekel) return;
+      if (preveliko) return konec(new Error("gcloud: izpis presega mejo"));
+      konec(koda === 0 ? null : Object.assign(new Error(`gcloud: izhod ${koda ?? signal}`), { code: koda, signal }));
+    });
   } catch (e) {
     povratno(e instanceof Error ? e : new Error(String(e)), "");
   }
