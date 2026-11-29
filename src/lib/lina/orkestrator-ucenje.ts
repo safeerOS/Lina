@@ -29,7 +29,7 @@ export type PreverbaKoraka = { razumevanje: "ok" | "dvom"; opomba: string };
 
 export interface UcenjeVmesnik {
   /** Pred korakom: ustrezne ucne enote in izkusnje za ta tip naloge. */
-  predKorakom(v: { tip: string; cilj: string; korak: number }): Promise<UcnaEnota[]>;
+  predKorakom(v: { tip: string; cilj: string; korak: number; /** NALOGA-57: id naloge (krak A/B naucene vescine) */ naloga?: string }): Promise<UcnaEnota[]>;
   /** Po koraku: preverba izida koraka (napaka ali prazno = dvom). */
   poKoraku(v: { tip: string; korak: number; orodje: string; ok: boolean; dolzina: number }): Promise<PreverbaKoraka | null>;
   /** Po nalogi: zapis izkusnje z dokazom. */
