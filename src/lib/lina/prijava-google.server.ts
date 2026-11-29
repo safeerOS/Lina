@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
+import { ukazZagona, type Platforma } from "./platforma.server.ts";
 import { jeVeljavnaKodaPrijave } from "./prijava-koda.ts";
 
 /**
@@ -136,9 +137,24 @@ export function potAdc(mapaKonfig: string): string {
   return join(mapaKonfig, "application_default_credentials.json");
 }
 
-/** Ukazna vrstica prijave: privzeti brskalnik (brez --no-launch-browser), ADC za knjiznico google-auth. */
-export function ukazPrijave(gcloud: string): { ukaz: string; args: string[] } {
-  return { ukaz: gcloud, args: ["auth", "application-default", "login", "--quiet"] };
+/** Ukazna vrstica prijave: privzeti brskalnik (brez --no-launch-browser), ADC za knjiznico google-auth. Na Windows gcloud.cmd prek cmd.exe (naloga 83). */
+export function ukazPrijave(gcloud: string, platforma?: Platforma): { ukaz: string; args: string[]; windowsVerbatimArguments?: true } {
+  return ukazZagona(gcloud, ["auth", "application-default", "login", "--quiet"], platforma);
+}
+
+/** Naloga 83: execFile gcloud prek ukazZagona (gcloud.cmd na Windows); izjema ob zagonu (EINVAL, neveljavna pot) = napaka v povratnem klicu, ne izjema. */
+function izvediGcloud(
+  gcloud: string,
+  args: string[],
+  o: { timeout: number; maxBuffer?: number; env: NodeJS.ProcessEnv },
+  povratno: (napaka: Error | null, stdout: string) => void,
+): void {
+  try {
+    const u = ukazZagona(gcloud, args);
+    execFile(u.ukaz, u.args, { windowsHide: true, windowsVerbatimArguments: u.windowsVerbatimArguments, encoding: "utf8", ...o }, (e, stdout) => povratno(e, String(stdout ?? "")));
+  } catch (e) {
+    povratno(e instanceof Error ? e : new Error(String(e)), "");
+  }
 }
 
 /** Projekti iz izpisa `gcloud projects list --format=json`; samo veljavni ID-ji (male crke, stevilke, vezaj). */
@@ -211,7 +227,6 @@ export function zacniPrijavo(gcloud: string, mapaKonfig: string, moznosti: Mozno
   if (otrok) return stanjePrijave();
   const dnevnik = moznosti.dnevnik ?? (() => {});
   const rokMs = moznosti.rokMs ?? ROK_PRIJAVE_MS;
-  const { ukaz, args } = ukazPrijave(gcloud);
   zahtevalaKodo = false;
   poslanaKoda = null;
   stanje = { ...mirno(), faza: "caka" };
@@ -233,7 +248,15 @@ export function zacniPrijavo(gcloud: string, mapaKonfig: string, moznosti: Mozno
     koncaj({ ...mirno(), faza: "napaka", vzrok, sporocilo: SPOROCILA[vzrok], podrobnosti });
     dnevnik(`prijava Google: napaka, vzrok ${vzrok}`);
   };
-  const proces = spawn(ukaz, args, { windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"], env: okoljeGcloud(mapaKonfig) });
+  let proces: ChildProcess;
+  try {
+    const { ukaz, args, windowsVerbatimArguments } = ukazPrijave(gcloud);
+    proces = spawn(ukaz, args, { windowsHide: true, windowsVerbatimArguments, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"], env: okoljeGcloud(mapaKonfig) });
+  } catch {
+    // naloga 83: sinhrona izjema (Windows .cmd brez lupine = EINVAL, neveljavna pot) je napaka zagona, ne vecno »caka«
+    napaka("zagon");
+    return stanjePrijave();
+  }
   otrok = proces;
   proces.stdin?.on("error", () => {});
   proces.stdout?.on("data", pridobi);
@@ -285,11 +308,8 @@ export function preklicPrijave(): StanjePrijave {
 /** Seznam projektov uporabnika po prijavi (gcloud projects list). Prazen seznam ob napaki. */
 export function preberiProjekte(gcloud: string, mapaKonfig: string, rokMs = 15_000): Promise<{ id: string; ime: string }[]> {
   return new Promise((resolve) => {
-    execFile(
-      gcloud,
-      ["projects", "list", "--format=json", "--quiet"],
-      { windowsHide: true, timeout: rokMs, maxBuffer: 2_000_000, env: okoljeGcloud(mapaKonfig) },
-      (napaka, stdout) => resolve(napaka ? [] : razberiProjekte(stdout)),
+    izvediGcloud(gcloud, ["projects", "list", "--format=json", "--quiet"], { timeout: rokMs, maxBuffer: 2_000_000, env: okoljeGcloud(mapaKonfig) }, (napaka, stdout) =>
+      resolve(napaka ? [] : razberiProjekte(stdout)),
     );
   });
 }
@@ -300,11 +320,8 @@ export function preberiProjekte(gcloud: string, mapaKonfig: string, rokMs = 15_0
  */
 export function preveriPrijavo(gcloud: string, mapaKonfig: string, rokMs = 20_000): Promise<boolean> {
   return new Promise((resolve) => {
-    execFile(
-      gcloud,
-      ["auth", "application-default", "print-access-token", "--quiet"],
-      { windowsHide: true, timeout: rokMs, maxBuffer: 64_000, env: okoljeGcloud(mapaKonfig) },
-      (napaka, stdout) => resolve(!napaka && String(stdout).trim().length > 0),
+    izvediGcloud(gcloud, ["auth", "application-default", "print-access-token", "--quiet"], { timeout: rokMs, maxBuffer: 64_000, env: okoljeGcloud(mapaKonfig) }, (napaka, stdout) =>
+      resolve(!napaka && stdout.trim().length > 0),
     );
   });
 }
@@ -319,7 +336,7 @@ export async function pozabiGoogle(
   pozabiZeton: () => void,
   preklici: (gcloud: string, env: NodeJS.ProcessEnv) => Promise<void> = (g, env) =>
     new Promise((resolve) => {
-      execFile(g, ["auth", "application-default", "revoke", "--quiet"], { windowsHide: true, timeout: 20_000, env }, () => resolve());
+      izvediGcloud(g, ["auth", "application-default", "revoke", "--quiet"], { timeout: 20_000, env }, () => resolve());
     }),
 ): Promise<void> {
   preklicPrijave();

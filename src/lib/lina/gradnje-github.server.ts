@@ -63,6 +63,7 @@ import type { IzidZagona } from "./posodobitev.server.ts";
 import { kljucObsega, nizDovoljenja } from "./dovoljenja-podobne.ts";
 import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { preveriPodpisNaprave } from "./kanal-claude.ts";
+import { sistemskoOkoljeWindows, type Platforma } from "./platforma.server.ts";
 import { resolveDataDir } from "./store.server.ts";
 
 export const DATOTEKA_STANJA = "gradnje-github.json";
@@ -156,7 +157,7 @@ export type JavnoStanjeGradenj = {
  * (OPENAI_, ANTHROPIC_, XAI_, OPENROUTER_, GEMINI_, GOOGLE_API_KEY ...) in skrivnosti Line ne gredo v otroke. GH_ in GITHUB_ samo za gh
  * (zGh); brez vprasanj v terminalu, brez barv in obvestil o posodobitvi.
  */
-export function okoljeZaGh(okolje: NodeJS.ProcessEnv = process.env, zGh = true): NodeJS.ProcessEnv {
+export function okoljeZaGh(okolje: NodeJS.ProcessEnv = process.env, zGh = true, platforma?: Platforma): NodeJS.ProcessEnv {
   const dovoljeno = (k: string): boolean =>
     /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|TMPDIR|TZ|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS|JAVA_HOME|SSL_CERT_FILE|SSL_CERT_DIR)$/.test(k) ||
     /^(XDG|LC)_[A-Z_]+$/.test(k) ||
@@ -164,6 +165,8 @@ export function okoljeZaGh(okolje: NodeJS.ProcessEnv = process.env, zGh = true):
     // B4 (1750): isto pravilo kot github-dostop - zeton okolja ne prevlada nad prijavo, ki jo je lastnik izbral v Nastavitvah > GitHub
     (zGh && /^(GH|GITHUB)_[A-Z_]+$/.test(k) && !/^(GH|GITHUB)_(ENTERPRISE_)?TOKEN$/.test(k));
   return {
+    // naloga 83: na Windows tudi Path, SystemRoot, TEMP in profil (kot okoljeOrodij); na Linuxu prazno
+    ...sistemskoOkoljeWindows(okolje, platforma),
     ...Object.fromEntries(Object.entries(okolje).filter(([k, v]) => typeof v === "string" && dovoljeno(k))),
     GH_PROMPT_DISABLED: "1",
     NO_COLOR: "1",
