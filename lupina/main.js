@@ -126,11 +126,12 @@ function dovoliDovoljenja() {
 }
 
 // NALOGA-58: okno se odpre v zadnji velikosti in na zadnjem mestu, ce stikalo »Zapomni si« v Lini ni izklopljeno.
+// null samo, ce datoteke ni; neberljiva datoteka da "" (stikalo jo steje za izklop, okno pa za pokvarjen zapis).
 function beriPodatek(ime) {
   try {
     return fs.readFileSync(path.join(mapaPodatkovLupine, ime), "utf8");
-  } catch {
-    return "";
+  } catch (e) {
+    return e && e.code === "ENOENT" ? null : "";
   }
 }
 
@@ -151,7 +152,7 @@ function shraniOkno() {
 
 function ustvariOkno() {
   const shranjeno = smemZapomnitiOkno(beriPodatek("spomin-vmesnika.json"))
-    ? oknoZaObnovo(beriPodatek("okno-lupine.json"), screen.getAllDisplays().map((d) => d.workArea))
+    ? oknoZaObnovo(beriPodatek("okno-lupine.json") ?? "", screen.getAllDisplays().map((d) => d.workArea))
     : null;
   okno = new BrowserWindow({
     width: 1100, height: 760, title: "Lina", icon: IKONA, autoHideMenuBar: true,

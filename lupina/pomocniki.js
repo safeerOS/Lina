@@ -126,14 +126,14 @@ const NAJMANJSE_OKNO = { width: 640, height: 480 };
 const ZAPIS_OKNA = 1;
 
 /**
- * Stikalo »Zapomni si moje nastavitve vmesnika« iz spomin-vmesnika.json (pise streznik). Manjka (prazno besedilo) = vklopljeno
- * (privzeto lastnika); pokvarjeno = izklopljeno, kot na strezniku (spomin-vmesnika.ts razberiSpomin).
+ * Stikalo »Zapomni si moje nastavitve vmesnika« iz spomin-vmesnika.json (pise streznik). Datoteke ni (null) = vklopljeno
+ * (privzeto lastnika); prazna, neberljiva ali pokvarjena = izklopljeno, kot na strezniku (spomin-vmesnika.ts razberiSpomin).
  */
 function smemZapomnitiOkno(besediloSpomina) {
-  if (besediloSpomina === "") return true;
+  if (besediloSpomina === null) return true;
   try {
     const z = JSON.parse(besediloSpomina);
-    return !!z && typeof z === "object" && !Array.isArray(z) && z.zapomni !== false;
+    return !!z && typeof z === "object" && !Array.isArray(z) && (z.zapomni === undefined || z.zapomni === true);
   } catch {
     return false;
   }

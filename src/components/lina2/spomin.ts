@@ -1,5 +1,5 @@
 import { pozabiSpominVmesnikaFn, preberiSpominVmesnikaFn, shraniSpominVmesnikaFn } from "@/lib/lina/functions.ts";
-import { pocistiLokalnoShrambo, prazenSpomin, razberiSpomin, type PopravekSpomina, type SpominVmesnika } from "@/lib/lina/spomin-vmesnika.ts";
+import { DOGODEK_POZABI, pocistiLokalnoShrambo, prazenSpomin, razberiSpomin, type PopravekSpomina, type SpominVmesnika } from "@/lib/lina/spomin-vmesnika.ts";
 
 /**
  * NALOGA-58: odjemalec spomina vmesnika. Spomin se nalozi enkrat na zagon strani; zapisi se zdruzijo in gredo na streznik
@@ -9,6 +9,9 @@ let nalozen: Promise<SpominVmesnika> | null = null;
 let cakajoce: PopravekSpomina = {};
 let casovnik: ReturnType<typeof setTimeout> | null = null;
 const ZAMIK_MS = 600;
+// »Pozabi« in stikalo pocakata zadnje posiljanje (da ne pristane za njima) in z rodom zavrzeta zastarel odgovor (pregled 2 N2).
+let zadnjePosiljanje: Promise<unknown> = Promise.resolve();
+let rod = 0;
 
 export function naloziSpomin(): Promise<SpominVmesnika> {
   nalozen ??= preberiSpominVmesnikaFn()
@@ -33,11 +36,20 @@ export function izprazniSpomin(): void {
   const p = cakajoce;
   cakajoce = {};
   if (Object.keys(p).length === 0) return;
-  void shraniSpominVmesnikaFn({ data: p })
+  const moj = rod;
+  zadnjePosiljanje = shraniSpominVmesnikaFn({ data: p })
     .then((s) => {
-      nalozen = Promise.resolve(razberiSpomin(s));
+      if (moj === rod) nalozen = Promise.resolve(razberiSpomin(s));
     })
     .catch(() => undefined);
+}
+
+async function ustaviCakajoce(): Promise<void> {
+  rod++;
+  cakajoce = {};
+  if (casovnik) clearTimeout(casovnik);
+  casovnik = null;
+  await zadnjePosiljanje;
 }
 
 /** Zapomni si (z zamikom). Ce je stikalo izklopljeno, streznik popravek zavrze. */
@@ -55,9 +67,7 @@ if (typeof document !== "undefined") {
 }
 
 export async function nastaviZapomni(vklop: boolean): Promise<SpominVmesnika> {
-  cakajoce = {};
-  if (casovnik) clearTimeout(casovnik);
-  casovnik = null;
+  await ustaviCakajoce();
   const s = razberiSpomin(await shraniSpominVmesnikaFn({ data: { zapomni: vklop } }));
   nalozen = Promise.resolve(s);
   return s;
@@ -65,9 +75,7 @@ export async function nastaviZapomni(vklop: boolean): Promise<SpominVmesnika> {
 
 /** »Pozabi«: streznik (zaslon, osnutek, drsniki, filtri, okno) in vsi lokalni zapisi vmesnika v brskalniku. */
 export async function pozabiVse(): Promise<SpominVmesnika> {
-  cakajoce = {};
-  if (casovnik) clearTimeout(casovnik);
-  casovnik = null;
+  await ustaviCakajoce();
   try {
     pocistiLokalnoShrambo(window.localStorage);
   } catch {
@@ -75,5 +83,6 @@ export async function pozabiVse(): Promise<SpominVmesnika> {
   }
   const s = razberiSpomin(await pozabiSpominVmesnikaFn());
   nalozen = Promise.resolve(s);
+  window.dispatchEvent(new Event(DOGODEK_POZABI));
   return s;
 }

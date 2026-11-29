@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -27,7 +27,7 @@ const SRC = path.resolve(TU, "..", "..");
 const zahtevaj = createRequire(import.meta.url);
 const lupina = zahtevaj("../../../lupina/pomocniki.js") as {
   oknoZaObnovo: (b: string, d: Array<{ x: number; y: number; width: number; height: number }>) => null | Record<string, number | boolean>;
-  smemZapomnitiOkno: (b: string) => boolean;
+  smemZapomnitiOkno: (b: string | null) => boolean;
   zapisOkna: (m: { x: number; y: number; width: number; height: number }, p: boolean) => string;
 };
 
@@ -69,6 +69,8 @@ describe("NALOGA-58 tocka 3: branje zapisa nikoli ne zrusi vmesnika", () => {
   it("izklop stikala prezivi tudi zapis neznane razlicice; vrednost, ki ni objekt, izklopi", () => {
     assert.equal(razberiSpomin({ v: 99, zapomni: false }).zapomni, false);
     for (const z of ["x", 42, [], true]) assert.deepEqual(razberiSpomin(z), prazenSpomin(false), String(z));
+    for (const v of ["false", 0, null, "da"]) assert.equal(razberiSpomin({ v: 1, zapomni: v, stran: "imenik" }).zapomni, false, `zapomni=${JSON.stringify(v)}`);
+    assert.equal(razberiSpomin({ v: 1, zapomni: true }).zapomni, true);
   });
   it("pokvarjen JSON na disku: brez zrusitve, stikalo izklopljeno (ne vklopi se tiho), izrecen vklop zapis popravi", async () => {
     const { dir, token } = await nova();
@@ -78,6 +80,12 @@ describe("NALOGA-58 tocka 3: branje zapisa nikoli ne zrusi vmesnika", () => {
     assert.equal(await readFile(path.join(dir, DATOTEKA_SPOMINA), "utf8"), "{ to ni json", "osnutek se ob izklopu ne zapise");
     await shraniSpominVmesnika({ zapomni: true, stran: "koledar" }, token, dir);
     assert.equal(JSON.parse(await readFile(path.join(dir, DATOTEKA_SPOMINA), "utf8")).stran, "koledar");
+  });
+  it("izrecen izklop prepise pokvarjeno ali nenormalizirano datoteko s cistim zapisom", async () => {
+    const { dir, token } = await nova();
+    await writeFile(path.join(dir, DATOTEKA_SPOMINA), JSON.stringify({ v: 1, zapomni: false, osnutek: "geslo123 ostanek" }), { mode: 0o600 });
+    await shraniSpominVmesnika({ zapomni: false }, token, dir);
+    assert.deepEqual(JSON.parse(await readFile(path.join(dir, DATOTEKA_SPOMINA), "utf8")), prazenSpomin(false));
     assert.equal((await stat(path.join(dir, DATOTEKA_SPOMINA))).mode & 0o777, 0o600);
   });
 });
@@ -186,11 +194,21 @@ describe("NALOGA-58 tocka 4: stikalo in »Pozabi«", () => {
     for (const k of ["lina-tema", "lina2-menu-zmanjsan", "lina.podokno.nast", "lina-glas-odgovor", "tuja-stran", "lina-klici-preverjeni", "lina-klici-ogled"]) sh.setItem(k, "1");
     assert.equal(pocistiLokalnoShrambo(sh), 4);
     assert.deepEqual([...sh.m.keys()], ["tuja-stran", "lina-klici-preverjeni", "lina-klici-ogled"], "preverjeni klici so podatek, ne nastavitev");
+    sh.setItem("lina-obvestilo-posodobitve", "0.2.15");
+    pocistiLokalnoShrambo(sh);
+    assert.equal(sh.getItem("lina-obvestilo-posodobitve"), "0.2.15", "javljena posodobitev se po Pozabi ne javi znova");
   });
-  it("ohranjeni kljuci so res kljuci preverjenih klicev (preverjeni-klici.ts)", () => {
+  it("ohranjeni kljuci so res kljuci preverjenih klicev (preverjeni-klici.ts) in obvestila posodobitve (okvir.tsx)", () => {
     const vir = readFileSync(path.join(TU, "preverjeni-klici.ts"), "utf8");
-    const kljuci = [...vir.matchAll(/export const KLJUC_\w+ = "([^"]+)"/g)].map((m) => m[1]).sort();
-    assert.deepEqual([...OHRANI_OB_POZABI].sort(), kljuci);
+    const kljuci = [...vir.matchAll(/export const KLJUC_\w+ = "([^"]+)"/g)].map((m) => m[1]);
+    const okvir = readFileSync(path.join(SRC, "components", "lina2", "okvir.tsx"), "utf8");
+    kljuci.push(/KLJUC_OBVESTILA_POSODOBITVE = "([^"]+)"/.exec(okvir)?.[1] ?? "");
+    assert.deepEqual([...OHRANI_OB_POZABI].sort(), kljuci.sort());
+  });
+  it("»Pozabi« javi napako, ce okna ne more odstraniti (ne trdi »Pozabljeno«)", async () => {
+    const { dir, token } = await nova();
+    await mkdir(path.join(dir, DATOTEKA_OKNA));
+    await assert.rejects(pozabiSpominVmesnika(token, dir));
   });
   it("vsak kljuc localStorage v src ima predpono »lina« (sicer bi ga »Pozabi« izpustil)", () => {
     const datoteke: string[] = [];
@@ -230,15 +248,18 @@ describe("NALOGA-58: velikost in polozaj okna lupine (Electron, pomocniki.js)", 
     assert.equal(malo?.height, 480);
   });
   it("stikalo: manjkajoc spomin = vklopljeno (privzeto lastnika), pokvarjen = izklopljeno", () => {
-    assert.equal(lupina.smemZapomnitiOkno(""), true);
+    assert.equal(lupina.smemZapomnitiOkno(null), true, "datoteke ni = privzeto vklopljeno");
+    assert.equal(lupina.smemZapomnitiOkno(""), false, "prazna ali neberljiva = izklopljeno");
     assert.equal(lupina.smemZapomnitiOkno("{"), false, "pokvarjen = izklopljeno, kot na strezniku");
     assert.equal(lupina.smemZapomnitiOkno("[]"), false);
+    assert.equal(lupina.smemZapomnitiOkno('{"v":1,"zapomni":"false"}'), false);
     assert.equal(lupina.smemZapomnitiOkno('{"v":1,"zapomni":true}'), true);
     assert.equal(lupina.smemZapomnitiOkno('{"v":1,"zapomni":false}'), false);
   });
   it("main.js okno ustvari iz shranjenega zapisa in ga shrani ob zaprtju", () => {
     const vir = readFileSync(path.resolve(SRC, "..", "lupina", "main.js"), "utf8");
-    assert.match(vir, /oknoZaObnovo\(beriPodatek\("okno-lupine\.json"\)/);
+    assert.match(vir, /oknoZaObnovo\(beriPodatek\("okno-lupine\.json"\) \?\? ""/);
+    assert.match(vir, /return e && e\.code === "ENOENT" \? null : "";/, "samo manjkajoca datoteka je »ni zapisa«");
     assert.match(vir, /okno\.on\("close", \(e\) => \{ clearTimeout\(zamik\); shraniOkno\(\);/);
     // Dirka z izklopom: po zapisu se stikalo prebere znova in zapis odstrani (pregled N2).
     assert.match(vir, /fs\.renameSync\(zacasna, cilj\);\n\s*\/\/[^\n]*\n\s*if \(!smemZapomnitiOkno\(beriPodatek\("spomin-vmesnika\.json"\)\)\) fs\.unlinkSync\(cilj\);/);

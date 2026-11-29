@@ -21,6 +21,7 @@ import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
 import { t2 } from "./besedila.ts";
 import { cakajocaVprasanja, jeStran, menijStrani, najdiStran, veljavnaStran, type Stran } from "./okvir-meni.ts";
 import { naloziSpomin, zapomniSi } from "./spomin.ts";
+import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
 
 /**
  * Lina 2.0: lupina programa (leva zlozljiva navigacija, zgornja vrstica, vsebina). Zasloni z lastnimi podatki
@@ -71,6 +72,13 @@ export function Lina2Okvir(props: Props) {
   useEffect(() => {
     if (spominNalozen.current) zapomniSi({ stran: aktivnaStran });
   }, [aktivnaStran]);
+  useEffect(() => {
+    const pozabi = () => {
+      drsniki.current = {};
+    };
+    window.addEventListener(DOGODEK_POZABI, pozabi);
+    return () => window.removeEventListener(DOGODEK_POZABI, pozabi);
+  }, []);
   // Drsnik pripada zaslonu, ki je prikazan ob koncu zamika (ref), ne zaslonu ob zacetku drsenja.
   const prikazana = useRef(aktivnaStran);
   prikazana.current = aktivnaStran;

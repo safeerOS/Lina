@@ -77,7 +77,8 @@ export function razberiSpomin(zapis: unknown): SpominVmesnika {
   if (zapis === null || zapis === undefined) return prazenSpomin();
   if (typeof zapis !== "object" || Array.isArray(zapis)) return prazenSpomin(false);
   const z = zapis as Record<string, unknown>;
-  const zapomni = z.zapomni !== false;
+  // Vklopljeno samo, ce polja ni ali je true; vsaka druga vrednost (»false«, 0, null) je izklop (pregled 2, N5).
+  const zapomni = z.zapomni === undefined || z.zapomni === true;
   if (z.v !== RAZLICICA_SPOMINA || !zapomni) return prazenSpomin(zapomni);
   return {
     v: RAZLICICA_SPOMINA,
@@ -120,8 +121,13 @@ export function uporabiPopravek(trenutni: SpominVmesnika, popravek: unknown): Sp
  * naloga-58-spomin.test.ts zaklene, da nov kljuc localStorage ne uide »Pozabi«.
  */
 export const PREDPONA_LOKALNIH = "lina";
-/** Delovni podatki, ne nastavitve vmesnika: kateri klici so preverjeni (preverjeni-klici.ts). »Pozabi« jih ne izbrise (pregled N1). */
-export const OHRANI_OB_POZABI: ReadonlySet<string> = new Set(["lina-klici-preverjeni", "lina-klici-ogled"]);
+/**
+ * Ni nastavitev vmesnika, »Pozabi« jih ne izbrise: kateri klici so preverjeni (preverjeni-klici.ts, delovni podatek, pregled N1) in
+ * katera posodobitev je ze bila javljena (okvir.tsx; sicer bi se obvestilo ponovilo, pregled 2 N6).
+ */
+export const OHRANI_OB_POZABI: ReadonlySet<string> = new Set(["lina-klici-preverjeni", "lina-klici-ogled", "lina-obvestilo-posodobitve"]);
+/** Dogodek na window po »Pozabi«: komponente pozabijo tudi stanje v pomnilniku (drsniki, osnutek v polju). */
+export const DOGODEK_POZABI = "lina-pozabi";
 
 /** »Pozabi«: odstrani vse lokalne zapise vmesnika (seja je piskotek HttpOnly, ostane). Vrne stevilo odstranjenih. */
 export function pocistiLokalnoShrambo(shramba: Pick<Storage, "length" | "key" | "removeItem">): number {

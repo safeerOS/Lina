@@ -11,6 +11,7 @@ import { odpriSnemanje, type Zaklep } from "./odpiranje-mikrofona.ts";
 import { kopirajBesedilo } from "@/lib/lina/odlozisca.ts";
 import { oznakaMozganov } from "./izbira-mozganov.tsx";
 import { naloziSpomin, zapomniSi } from "./spomin.ts";
+import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
 
 /** Prva stran programa: pogovor z Lino (tipkanje ali govor) in pregled dneva. Videz: styles.css (.zar, .lina-*). */
 export const DOGODEK_KOLEDAR = "lina-koledar";
@@ -164,6 +165,11 @@ export function AsistentPanel({
   useEffect(() => {
     if (osnutekNalozen.current) zapomniSi({ osnutek: besedilo });
   }, [besedilo]);
+  useEffect(() => {
+    const pozabi = () => setBesedilo("");
+    window.addEventListener(DOGODEK_POZABI, pozabi);
+    return () => window.removeEventListener(DOGODEK_POZABI, pozabi);
+  }, []);
 
   useEffect(() => {
     ziv.current = true;

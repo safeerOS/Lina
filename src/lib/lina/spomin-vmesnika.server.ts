@@ -25,8 +25,11 @@ async function beri(root: string): Promise<SpominVmesnika> {
   }
 }
 
+/** Samo »ni datoteke« je uspeh; drugo (EPERM, EBUSY) javi napako, da »Pozabi« ne trdi »Pozabljeno«, ce okno ostane. */
 async function odstraniOkno(root: string): Promise<void> {
-  await unlink(path.join(root, DATOTEKA_OKNA)).catch(() => undefined);
+  await unlink(path.join(root, DATOTEKA_OKNA)).catch((e: NodeJS.ErrnoException) => {
+    if (e.code !== "ENOENT") throw e;
+  });
 }
 
 export async function preberiSpominVmesnika(token: string | null, dir?: string): Promise<SpominVmesnika> {
@@ -42,7 +45,9 @@ export async function shraniSpominVmesnika(popravek: unknown, token: string | nu
     const star = await beri(root);
     const nov = uporabiPopravek(star, popravek);
     // Najprej stikalo na disk, sele nato brisanje okna: lupina pred zapisom okna bere stikalo (pregled N2).
-    if (JSON.stringify(nov) !== JSON.stringify(star)) await writeJson(root, DATOTEKA_SPOMINA, nov);
+    // Izrecen izklop vedno zapise cist zapis (tudi cez pokvarjeno datoteko, ki bi lahko se hranila osnutek).
+    const izklop = !!popravek && typeof popravek === "object" && (popravek as { zapomni?: unknown }).zapomni === false;
+    if (izklop || JSON.stringify(nov) !== JSON.stringify(star)) await writeJson(root, DATOTEKA_SPOMINA, nov);
     if (!nov.zapomni) await odstraniOkno(root);
     return nov;
   });
