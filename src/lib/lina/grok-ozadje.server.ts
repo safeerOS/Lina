@@ -13,6 +13,7 @@ import path from "node:path";
 import { ownerExists } from "./auth.server.ts";
 import {
   NAJVEC_BAJTOV_DNEVNIKA,
+  NAJVEC_OBDELANIH_VRSTIC,
   izidGroka,
   ocistiIzpis,
   presojaNadzora,
@@ -23,6 +24,18 @@ import { koncajTekVLini, odpriTekVLini, vrsticaTekaVLini } from "./vprasanja-age
 export const MAPA_OZADJA = "grok-ozadje";
 const NAJVEC_VRSTIC = 200;
 const ROK_SIGKILL_MS = 5000;
+/** Tekoci teki tega procesa (P2: preklic ustavi skupino); ob koncu Line jih ustavi --die-with-parent peskovnika. */
+const teki = new Map<string, number>();
+
+/** Preklic: SIGTERM celi skupini, po 5 s SIGKILL. Vrne, ali je tek obstajal. */
+export function ustaviGrokVOzadju(root: string, naloga: string): boolean {
+  const pid = teki.get(`${path.resolve(root)}\u0000${naloga}`);
+  if (!pid) return false;
+  vrsticaTekaVLini(root, naloga, "Lastnik je nalogo preklical: Lina ustavi Groka.");
+  ustavi(pid, "SIGTERM");
+  setTimeout(() => ustavi(pid, "SIGKILL"), ROK_SIGKILL_MS).unref?.();
+  return true;
+}
 
 export type MoznostiOzadja = {
   obstanekMs?: number;
@@ -73,6 +86,7 @@ export async function zazeniGrokVOzadju(
   let zadnjiIzpis = zacetek;
   let javljen = false;
   let cas = false;
+  let obdelanih = 0;
 
   odpriTekVLini(root, naloga, cwd, await ownerExists(root));
   const otrok = spawn(ukaz[0]!, ukaz.slice(1), { cwd, env: okolje, detached: true, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, shell: false });
@@ -88,6 +102,8 @@ export async function zazeniGrokVOzadju(
   }
   zacetek = zadnjiIzpis = Date.now();
   const pid = otrok.pid as number;
+  const kljuc = `${root}\u0000${naloga}`;
+  teki.set(kljuc, pid);
 
   let ostanek = "";
   const sprejmi = (d: Buffer) => {
@@ -102,6 +118,12 @@ export async function zazeniGrokVOzadju(
     ostanek = (deli.pop() ?? "").slice(-4096);
     for (const v of deli) {
       if (!v.trim()) continue;
+      // P3: nad mejo se vrstica samo zapomni kot zadnja (brez ciscenja in prikaza)
+      if (++obdelanih > NAJVEC_OBDELANIH_VRSTIC) {
+        if (obdelanih === NAJVEC_OBDELANIH_VRSTIC + 1) vrsticaTekaVLini(root, naloga, `Prevec izpisa: Lina prikaze samo prvih ${NAJVEC_OBDELANIH_VRSTIC} vrstic in konec.`);
+        vrstice[Math.max(0, vrstice.length - 1)] = v.slice(0, 4096);
+        continue;
+      }
       vrstice.push(v.slice(0, 4096));
       if (vrstice.length > NAJVEC_VRSTIC) vrstice.shift();
       const c = ocistiIzpis(v, dom).besedilo;
@@ -130,6 +152,7 @@ export async function zazeniGrokVOzadju(
   otrok.once("close", (koda, signal) => {
     clearInterval(nadzor);
     clearTimeout(rokKill);
+    teki.delete(kljuc);
     if (ostanek.trim()) vrstice.push(ostanek.slice(0, 4096));
     const izid = izidGroka(koda, signal, vrstice, { cas, obstanek: javljen, dom });
     void (async () => {

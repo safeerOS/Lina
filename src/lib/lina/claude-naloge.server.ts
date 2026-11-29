@@ -122,7 +122,7 @@ import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.t
 import { jeTveganoDejanje } from "./dovoljenja-podobne.ts";
 import { zazeniVLini } from "./vprasanja-agentov.server.ts";
 import { argvGrokOzadje, mapaSejeGroka } from "./grok-ozadje.ts";
-import { zazeniGrokVOzadju } from "./grok-ozadje.server.ts";
+import { ustaviGrokVOzadju, zazeniGrokVOzadju } from "./grok-ozadje.server.ts";
 
 export const DATOTEKA_STANJA = "claude-naloge.json";
 const NAJVEC_MAP = 10;
@@ -779,6 +779,7 @@ async function ovojPeskovnika(root: string, agent: AgentId, z: ZapisNaloge, delo
 async function vezaveGroka(dom: string, delovna: string): Promise<string[]> {
   const g = path.join(dom, ".grok");
   const seja = mapaSejeGroka(dom, delovna);
+  // P1: seje drugih map (prejsnji interaktivni pogovori) niso vidne; vezana je samo seja te kopije
   await mkdir(seja, { recursive: true, mode: 0o700 });
   // seja ne sme biti povezava ven iz ~/.grok/sessions (kanonicno)
   const k = await kanonicna(seja);
@@ -786,7 +787,7 @@ async function vezaveGroka(dom: string, delovna: string): Promise<string[]> {
   if (!k || !seje || path.dirname(k) !== seje || !(await lstat(k)).isDirectory()) throw new ClaudeNalogaNapaka("peskovnik");
   const prazne = [];
   for (const r of ["logs", "memtrace"]) if ((await lstat(path.join(g, r)).catch(() => null))?.isDirectory()) prazne.push("--tmpfs", path.join(g, r));
-  return [...prazne, "--bind", k, k, ...(await prekrij([path.join(g, "leader.sock")]))];
+  return [...prazne, "--tmpfs", seje, "--bind", k, k, ...(await prekrij([path.join(g, "leader.sock")]))];
 }
 
 /**
@@ -1943,8 +1944,11 @@ async function preklici(root: string, id: unknown): Promise<void> {
   if (!jeIdNaloge(id)) throw new ClaudeNalogaNapaka("ni-najdeno");
   await vVrsti(root, async () => {
     const s = await preberi(root);
-    const z = s.naloge.find((n) => n.id === id && (n.stanje === "dodeljeno" || n.stanje === "zamujeno"));
+    // naloga 59 (P2): tekoco nalogo v ozadju (ni terminala, ki bi ga lastnik zaprl) preklic ustavi
+    const ozadje = (n: ZapisNaloge) => (n.stanje === "tece" || n.stanje === "zaganja") && OPIS_AGENTOV[n.agent ?? "claude"]?.ozadje === true;
+    const z = s.naloge.find((n) => n.id === id && (n.stanje === "dodeljeno" || n.stanje === "zamujeno" || ozadje(n)));
     if (!z) throw new ClaudeNalogaNapaka("ni-najdeno");
+    if (ozadje(z)) ustaviGrokVOzadju(root, z.id);
     z.stanje = "preklicano";
     await zapisi(root, s);
   });

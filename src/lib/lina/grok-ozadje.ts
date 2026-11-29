@@ -27,6 +27,16 @@ export const NAJVEC_TEKA_MS = 2 * 60 * 60_000;
 /** Dnevnik teka na disku najvec toliko bajtov (vec se ne zapise; konec teka se vseeno zazna). */
 export const NAJVEC_BAJTOV_DNEVNIKA = 8 * 1024 * 1024;
 const NAJVEC_ZNAKOV_ZADNJE = 500;
+/** Najvec vrstic, ki jih Lina obdela (ciscenje, prikaz); nad mejo samo dnevnik do NAJVEC_BAJTOV_DNEVNIKA in zadnja vrstica (P3). */
+export const NAJVEC_OBDELANIH_VRSTIC = 20_000;
+
+/**
+ * Stalno pravilo (--rules, brez podatkov naloge). Pravi tek 29. 11. 2026: git izvirnika je v peskovniku samo za branje (commit naredi Lina v
+ * diffKopije), zato je Grok .git kopije preimenoval in naredil svoj repozitorij - zdruzitev to zavrne (preveriWorktree, »git kopije«).
+ */
+export const PRAVILO_GROKA =
+  "Delas v Linini kopiji projekta v peskovniku. Ne poganjaj git commit, git init ali git checkout in ne spreminjaj, ne premikaj in ne brisi .git: " +
+  "commit naredi Lina. Spremembe pusti v delovni mapi in jih nastej v porocilu.";
 
 export function pravilaDeny(): string[] {
   return GROK_DENY.flatMap((u) => ["--deny", `Bash(${u}:*)`]);
@@ -36,7 +46,7 @@ export function pravilaDeny(): string[] {
 export function argvGrokOzadje(poziv: string, cwd: string, najvecObratov = GROK_NAJVEC_OBRATOV): string[] {
   return [
     "-p", poziv, "--cwd", cwd, "--max-turns", String(najvecObratov), "--permission-mode", "bypassPermissions",
-    "--leader-socket", VTICNICA_VODJE, ...pravilaDeny(),
+    "--leader-socket", VTICNICA_VODJE, "--rules", PRAVILO_GROKA, ...pravilaDeny(),
   ];
 }
 
@@ -72,7 +82,8 @@ export type IzidGroka = {
 };
 
 // nadzorni in smerni znaki (kot ocistiPorocilo v claude-naloge.ts)
-const NADZORNI = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g;
+// in znaki oznak U+E0000-E01EF (nevidno besedilo za model) ter locila vrstic (slepi pregled P4)
+const NADZORNI = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff\u{E0000}-\u{E01EF}]/gu;
 
 /** Vrstica izpisa agenta za prikaz ali model: brez nadzornih znakov in oznak z ucinkom ([[ -> [), skrivnosti zakrite, z mejo dolzine. */
 export function ocistiIzpis(v: string, dom?: string, meja = NAJVEC_ZNAKOV_ZADNJE): { besedilo: string; zadetki: ZadetekSkrivnosti[] } {

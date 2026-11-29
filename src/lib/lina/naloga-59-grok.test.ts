@@ -13,7 +13,7 @@ import { setupOwner } from "./auth.server.ts";
 import { potrdiOpozorilo } from "./opozorilo.server.ts";
 import { AGENTI, OPIS_AGENTOV, izluciPredloge, pozivZaClaude } from "./claude-naloge.ts";
 import { najdiNaPoti, stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti, type PreverbaZagona } from "./claude-naloge.server.ts";
-import { GROK_DENY, argvGrokOzadje, denyIzSkripte, izidGroka, mapaSejeGroka, presojaNadzora, VTICNICA_VODJE } from "./grok-ozadje.ts";
+import { GROK_DENY, argvGrokOzadje, denyIzSkripte, izidGroka, mapaSejeGroka, ocistiIzpis, presojaNadzora, PRAVILO_GROKA, VTICNICA_VODJE } from "./grok-ozadje.ts";
 import { potiTeka, zazeniGrokVOzadju } from "./grok-ozadje.server.ts";
 import { stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
 import type { IzidGroka } from "./grok-ozadje.ts";
@@ -69,7 +69,10 @@ describe("naloga 59: argv in pravila --deny", () => {
 
   it("argv: -p z id naloge, --cwd kopije, --max-turns, bypassPermissions, vticnica vodje v /tmp peskovnika, vsa pravila --deny", () => {
     const a = argvGrokOzadje(pozivZaClaude(ID), "/k/delo");
-    assert.deepEqual(a.slice(0, 11), ["-p", pozivZaClaude(ID), "--cwd", "/k/delo", "--max-turns", "400", "--permission-mode", "bypassPermissions", "--leader-socket", VTICNICA_VODJE, "--deny"]);
+    assert.deepEqual(a.slice(0, 13), ["-p", pozivZaClaude(ID), "--cwd", "/k/delo", "--max-turns", "400", "--permission-mode", "bypassPermissions", "--leader-socket", VTICNICA_VODJE, "--rules", PRAVILO_GROKA, "--deny"]);
+    // pravi tek: Grok je zamenjal .git kopije - pravilo prepove commit in spremembo .git (commit naredi Lina)
+    assert.match(PRAVILO_GROKA, /git commit/);
+    assert.match(PRAVILO_GROKA, /\.git/);
     assert.ok(VTICNICA_VODJE.startsWith("/tmp/"));
     const deny = a.flatMap((v, i) => (a[i - 1] === "--deny" ? [v] : []));
     assert.deepEqual(deny, GROK_DENY.map((u) => `Bash(${u}:*)`));
@@ -209,5 +212,58 @@ describe("naloga 59: nadzor in izid", () => {
   it("dnevnik se ne prepise: drugi zagon z istim id naloge je zavrnjen", async () => {
     const root = path.join(KOREN, "konec");
     await assert.rejects(zazeniGrokVOzadju(root, ID, [process.execPath, "-e", ""], KOREN, {}, { dom: "/nikjer" }));
+  });
+});
+
+describe("naloga 59: najdbe slepega pregleda", () => {
+  it("P1: seje Groka drugih map so v peskovniku skrite (tmpfs sessions), zapisljiva samo seja kopije", async () => {
+    const e = await okolje("p1");
+    const s = await e.ukaz({ ukaz: "dodeli", agent: "grok-ozadje", mapa: e.projekt, besedilo: "Dodaj funkcijo vsota.", pogoj: "zdaj" });
+    const z = s.naloge[0]!;
+    const { ukaz } = e.ozadje[0]!;
+    const pred = ukaz.slice(0, ukaz.indexOf("--")).join(" ");
+    const seje = path.join(e.dom, ".grok", "sessions");
+    const i = pred.indexOf(`--tmpfs ${seje} `);
+    assert.ok(i >= 0, "sessions ni prekrit");
+    assert.ok(pred.indexOf(`--bind ${mapaSejeGroka(e.dom, z.kopija!)}`) > i, "seja kopije mora biti vezana ZA prekrivko");
+  });
+
+  it("P2: preklic tekoce naloge v ozadju ustavi celo skupino procesov", async () => {
+    const e = await okolje("p2");
+    let pid = 0;
+    e.o.zazeniOzadje = async (root, naloga, _u, cwd, okolje) => {
+      pid = await zazeniGrokVOzadju(root, naloga, [process.execPath, "-e", "setInterval(() => {}, 1000)"], cwd, okolje, { dom: "/nikjer" });
+      return pid;
+    };
+    const s = await e.ukaz({ ukaz: "dodeli", agent: "grok-ozadje", mapa: e.projekt, besedilo: "Dodaj funkcijo vsota.", pogoj: "zdaj" });
+    const z = s.naloge[0]!;
+    assert.equal(z.stanje, "tece");
+    process.kill(pid, 0);
+    const po = await e.ukaz({ ukaz: "preklici", id: z.id });
+    assert.equal(po.naloge.find((n) => n.id === z.id)?.stanje, "preklicano");
+    const rok = Date.now() + 8000;
+    let zivi = true;
+    while (zivi && Date.now() < rok) {
+      await new Promise((r) => setTimeout(r, 50));
+      try { process.kill(pid, 0); } catch { zivi = false; }
+    }
+    assert.equal(zivi, false, "proces se zivi");
+  });
+
+  it("P3: obdelava vrstic ima mejo (poplava izpisa ne obremeni Line), konec se se zazna", async () => {
+    const root = path.join(KOREN, "p3");
+    mkdirSync(root, { recursive: true });
+    let izid!: IzidGroka;
+    await new Promise<void>((r) => {
+      void zazeniGrokVOzadju(root, ID, [process.execPath, "-e", "for (let i = 0; i < 60000; i++) console.log('v' + i); console.log('zadnja')"], KOREN, {}, { dom: "/nikjer", obKoncu: (i) => ((izid = i), r()) });
+    });
+    const vrstice = stanjeVprasanjZaRoot(root).teki.find((t) => t.naloga === ID)!.vrstice;
+    assert.ok(vrstice.some((v) => v.startsWith("Prevec izpisa")), "brez opozorila o meji");
+    assert.equal(izid.koda, 0);
+    assert.equal(izid.zadnja, "zadnja");
+  });
+
+  it("P4: nevidni znaki oznak (U+E0000-E007F) in locila vrstic se odstranijo", () => {
+    assert.equal(ocistiIzpis("a\u{E0041}\u{E0042}b c").besedilo, "abc");
   });
 });
