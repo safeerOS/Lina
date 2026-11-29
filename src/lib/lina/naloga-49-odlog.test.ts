@@ -81,6 +81,10 @@ describe("naloga 49: odlog potrditvenega koraka", () => {
     const konec = (await o.preberi(n.id))!;
     assert.equal(konec.odlozeni, undefined);
     assert.match(besedila(m.vhodi.at(-1)!), /Izid ODLOZENEGA koraka pisi/);
+    // naloga 78: izid odlozenega klica nese id istega klica (dnevnik dejanj ga pari po id, ne po imenu)
+    const idPisi = konec.sporocila.flatMap((x) => (x.vloga === "asistent" ? x.klici ?? [] : [])).find((k) => k.ime === "pisi")!.id;
+    const izid = konec.sporocila.find((x) => x.vloga === "uporabnik" && x.izid);
+    assert.equal(izid?.vloga === "uporabnik" ? izid.izid?.id : undefined, idPisi);
     assert.equal(konec.odgovor, "Koncano: vse narejeno.");
   });
 

@@ -835,7 +835,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     const zaupno = izid.ok && izid.zaupno && !ovito.vbrizg.length;
     if (pozno) {
       // naloga 49: klic k.id ima ze (zacasni) izid; pravi izid odlozenega klica pride kot novo sporocilo z oznako izida (varovala ga stejejo)
-      s.sporocila.push({ vloga: "uporabnik", besedilo: `Izid ODLOZENEGA koraka ${k.ime} (klic ${k.id}), ki ga je zdaj ${izid.ok ? "izvedla koda po lastnikovi potrditvi" : "koda zakljucila brez izvedbe"}:\n${ovito.besedilo}`, izid: { ime: k.ime, ...(zaupno ? { zaupno: true as const } : {}), ...(izid.ok ? {} : { napaka: true as const }) } });
+      s.sporocila.push({ vloga: "uporabnik", besedilo: `Izid ODLOZENEGA koraka ${k.ime} (klic ${k.id}), ki ga je zdaj ${izid.ok ? "izvedla koda po lastnikovi potrditvi" : "koda zakljucila brez izvedbe"}:\n${ovito.besedilo}`, izid: { ime: k.ime, id: k.id, ...(zaupno ? { zaupno: true as const } : {}), ...(izid.ok ? {} : { napaka: true as const }) } });
     } else {
       s.sporocila.push({ vloga: "orodje", id: k.id, ime: k.ime, rezultat: ovito.besedilo, ...(izid.ok ? {} : { napaka: true }), ...(zaupno ? { zaupno: true } : {}) });
     }

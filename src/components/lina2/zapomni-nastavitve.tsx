@@ -27,11 +27,8 @@ export function ZapomniNastavitve({ razred }: { razred: string }) {
         if (zivo) setPredlogi(s.vklop);
       })
       .catch(() => {
-        // stanja ni bilo mogoce prebrati: stikalo se ne pokaze kot izklopljeno (streznik morda steje), ampak napaka
-        if (zivo) {
-          setPredlogi(false);
-          setPredlogiNapaka(true);
-        }
+        // stanja ni bilo mogoce prebrati: stanje je neznano (streznik morda steje) - ne kot izklop; izklop ostane na voljo (naloga 78)
+        if (zivo) setPredlogiNapaka(true);
       });
     return () => {
       zivo = false;
@@ -57,7 +54,9 @@ export function ZapomniNastavitve({ razred }: { razred: string }) {
     setPredlogi(nov);
     setCaka(true);
     try {
-      setPredlogi((await nastaviPredloge(nov)).vklop);
+      const r = await nastaviPredloge(nov);
+      setPredlogi(r.vklop);
+      setPredlogiNapaka(false);
     } catch {
       setPredlogi(prej);
       setSporocilo(t2("zapNapaka"));
@@ -77,7 +76,7 @@ export function ZapomniNastavitve({ razred }: { razred: string }) {
       setCaka(false);
     }
   }
-  if (vklop === null || predlogi === null) return null;
+  if (vklop === null || (predlogi === null && !predlogiNapaka)) return null;
   return (
     <section className="mt-4" aria-labelledby="zap-naslov">
       <h3 id="zap-naslov" className="text-sm font-medium">
@@ -95,11 +94,25 @@ export function ZapomniNastavitve({ razred }: { razred: string }) {
       </p>
 
       <h4 className="mt-3 text-xs font-semibold">{t2("zapPredNaslov")}</h4>
-      <label className={razred}>
-        <input type="checkbox" checked={predlogi} disabled={caka || predlogiNapaka} aria-describedby="zap-pred-opis" onChange={(e) => void spremeniPredloge(e.target.checked)} />
-        {t2("zapPredStikalo")}
-      </label>
-      {predlogiNapaka ? <p role="status" className="text-xs text-[var(--color-brass)]">{t2("zapPredNapaka")}</p> : null}
+      {predlogiNapaka ? (
+        <>
+          <p role="status" className="text-xs text-[var(--color-brass)]">{t2("zapPredNapaka")}</p>
+          <button
+            type="button"
+            disabled={caka}
+            aria-describedby="zap-pred-opis"
+            className={`mt-1 min-h-11 rounded-full px-3 py-1 text-xs text-[var(--color-signal)] hover:bg-[var(--color-surface)] ${FOKUS}`}
+            onClick={() => void spremeniPredloge(false)}
+          >
+            {t2("zapPredIzklopi")}
+          </button>
+        </>
+      ) : (
+        <label className={razred}>
+          <input type="checkbox" checked={predlogi === true} disabled={caka} aria-describedby="zap-pred-opis" onChange={(e) => void spremeniPredloge(e.target.checked)} />
+          {t2("zapPredStikalo")}
+        </label>
+      )}
       <p id="zap-pred-opis" className="mt-1 text-xs text-[var(--color-moss)]">
         {t2("zapPredOpis")}
       </p>

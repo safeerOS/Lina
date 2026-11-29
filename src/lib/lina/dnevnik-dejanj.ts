@@ -46,14 +46,14 @@ function cilj(a: KlicOrodja["argumenti"], zakrij: (s: string) => string): string
 /**
  * Vsak klic orodja iz registra natanko enkrat, v vrstnem redu klicev. Stanje: izid brez napake = izvedeno; izid z napako (tudi
  * zavrnjena potrditev) = ni-uspelo; odprt ali odlozen klic brez izida = caka; drugo = neznano. Odlozen klic, ki je bil po potrditvi
- * izveden, ima izid v sporocilu lastnika (izid.ime) - pripise se prvemu takemu klicu po vrsti.
+ * izveden, ima izid v sporocilu lastnika - pripise se samo klicu z istim id (izid.id), nikoli po imenu orodja (naloga 78).
  */
 export function dejanjaNaloge(s: Stanje, razred: (ime: string) => RazredTveganja | undefined, zakrij: (s: string) => string): DejanjeAgenta[] {
   const izidi = new Map<string, { napaka: boolean; odlozeno: boolean }>();
-  const odlozeniIzidi: Array<{ ime: string; napaka: boolean; porabljen: boolean }> = [];
+  const odlozeniIzidi = new Map<string, { napaka: boolean }>();
   for (const x of s.sporocila) {
     if (x.vloga === "orodje") izidi.set(x.id, { napaka: x.napaka === true, odlozeno: x.odlozeno === true });
-    else if (x.vloga === "uporabnik" && x.izid) odlozeniIzidi.push({ ime: x.izid.ime, napaka: x.izid.napaka === true, porabljen: false });
+    else if (x.vloga === "uporabnik" && x.izid?.id) odlozeniIzidi.set(x.izid.id, { napaka: x.izid.napaka === true });
   }
   const cakajo = new Set([...s.odprti.map((k) => k.id), ...(s.odlozeni ?? []).map((e) => e.klic.id)]);
   const izid: DejanjeAgenta[] = [];
@@ -70,8 +70,7 @@ export function dejanjaNaloge(s: Stanje, razred: (ime: string) => RazredTveganja
       if (i && !i.odlozeno) stanje = i.napaka ? "ni-uspelo" : "izvedeno";
       else if (cakajo.has(k.id)) stanje = "caka";
       else if (i?.odlozeno) {
-        const o = odlozeniIzidi.find((e) => !e.porabljen && e.ime === k.ime);
-        if (o) o.porabljen = true;
+        const o = odlozeniIzidi.get(k.id);
         stanje = o ? (o.napaka ? "ni-uspelo" : "izvedeno") : "neznano";
       } else stanje = "neznano";
       izid.push({ orodje: k.ime, skupina: SKUPINA_RAZREDA[r], stanje, cilj: cilj(k.argumenti, zakrij) });

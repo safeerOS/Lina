@@ -536,7 +536,6 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
   // prehod s puscicami cez visje stopnje ni izbira: visja stopnja gre na streznik sele, ko ostane izbrana 700 ms; nizja (umik) takoj.
   // Vsaka izbira razveljavi odgovor prejsnje zahteve; ob napaki se prebere pravo stanje streznika.
   const zamik = useRef<number | null>(null);
-  const cakajoca = useRef<Stopnja | null>(null);
   function izberi(nov: Stopnja) {
     setSporocilo("");
     ++zahteva.current;
@@ -544,22 +543,17 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
     setCaka(true);
     if (zamik.current !== null) window.clearTimeout(zamik.current);
     zamik.current = null;
-    cakajoca.current = null;
     if (nov === "nikoli" || nov === "naloga") return void spremeni(nov);
-    cakajoca.current = nov;
     zamik.current = window.setTimeout(() => {
       zamik.current = null;
-      cakajoca.current = null;
       void spremeni(nov);
     }, 700);
   }
-  // odhod z zaslona pred iztekom zamika: izbira se poslje takoj (ne izgubi se)
+  // naloga 78: odhod z zaslona pred iztekom zamika visjo stopnjo zavrze (ob dvomu velja nizja, ki je ze na strezniku)
   useEffect(
     () => () => {
-      if (zamik.current !== null && cakajoca.current) {
-        window.clearTimeout(zamik.current);
-        void nastaviZaslonStikaloFn({ data: { stopnja: cakajoca.current } }).catch(() => undefined);
-      }
+      if (zamik.current !== null) window.clearTimeout(zamik.current);
+      zamik.current = null;
     },
     [],
   );

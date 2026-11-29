@@ -863,8 +863,9 @@ function shemaZaGemini(v: unknown): unknown {
 const nadomestniId = (pred: string, n: number) => `${pred}-${randomUUID().slice(0, 8)}-${n}`;
 
 export type SporociloOrodja =
-  /** izid (naloga 49): sporocilo nese izid ODLOZENEGA klica (izveden po lastnikovi potrditvi) - varovala ga stejejo kot izid orodja. */
-  | { vloga: "uporabnik"; besedilo: string; izid?: { ime: string; zaupno?: true; napaka?: true } }
+  /** izid (naloga 49): sporocilo nese izid ODLOZENEGA klica (izveden po lastnikovi potrditvi) - varovala ga stejejo kot izid orodja.
+   * id (naloga 78): id istega klica; dnevnik dejanj pari izid samo po njem (stari zapisi brez id = neznano). */
+  | { vloga: "uporabnik"; besedilo: string; izid?: { ime: string; id?: string; zaupno?: true; napaka?: true } }
   | { vloga: "asistent"; besedilo?: string; klici?: ReadonlyArray<KlicOrodja> }
   /** zaupno (naloga 44): izid je iz Lininega bralnega orodja nad delovno kopijo naloge - ne sprozi varovala po nezaupanem besedilu.
    * odlozeno (naloga 49): zacasni izid kode »caka lastnika« (klic NI izveden); varovala ga ne stejejo kot podatek. */
