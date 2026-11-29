@@ -288,11 +288,13 @@ async function preveriPovezave(koren: string): Promise<void> {
  * Kopija za nalogo: git worktree na veji `veja` (privzeto lina/<id>; naloga 60: lina/<agent>-<id>) iz vrha izvirnika ali iz commita `od`
  * (naloga 60: odcep od veje tekoce naloge, ki spreminja iste datoteke - osnova je potem `od`), sicer kopija mape v <podatki>/delo/<id>/.
  */
-export async function ustvariKopijo(d: DepsVodje, root: string, id: string, projekt: string, o: { veja?: string; od?: string } = {}): Promise<Kopija> {
+export async function ustvariKopijo(d: DepsVodje, root: string, id: string, projekt: string, o: { veja?: string; od?: string; samoGit?: boolean } = {}): Promise<Kopija> {
+  const glava = await cistGit(d, projekt);
+  // pregled krog 2 #5: samodejna kopija (naloga 60) samo za cist git - kopija mape je velika in se ne odstrani
+  if (o.samoGit && !glava) throw new Error("kopija: ni git");
   const mapa = path.join(root, MAPA_DELA, id);
   await mkdir(mapa, { recursive: true, mode: 0o700 });
   const kopija = path.join(mapa, "delo");
-  const glava = await cistGit(d, projekt);
   if (o.od !== undefined && (!glava || !jeCommit(o.od))) throw new Error("kopija: odcep");
   if (glava) {
     const veja = o.veja ?? `lina/${id}`;
@@ -500,7 +502,8 @@ export async function spremenjeneDatoteke(d: DepsVodje, projekt: string, kopija:
     // peskovniku ne more pisati) prek GIT_DIR/GIT_WORK_TREE; .git kopije se ne bere
     const uprava = await upravnaMapa(projekt, kopija);
     if (!uprava) return null;
-    const dz: DepsVodje = { ...d, okolje: { ...d.okolje, GIT_DIR: uprava, GIT_WORK_TREE: kopija } };
+    // pregled krog 2 #8: branje brez neobveznega zaklepa indeksa (ne trci z git add v diffKopije)
+    const dz: DepsVodje = { ...d, okolje: { ...d.okolje, GIT_DIR: uprava, GIT_WORK_TREE: kopija, GIT_OPTIONAL_LOCKS: "0" } };
     const brez = [":(exclude)" + MAPA_NALOG, ":(exclude)node_modules"];
     const sledene = await gitOk(dz, kopija, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", osnova, "--", ".", ...brez]);
     const nove = await gitOk(dz, kopija, ["ls-files", "--others", "--exclude-standard", "--", ".", ...brez]);
@@ -539,7 +542,7 @@ export async function odstraniKopijo(
   d: DepsVodje,
   root: string,
   id: string,
-  v: { projekt: string; kopija: string; lastnistvo?: string; glava?: string; zahtevajZdruzeno?: boolean },
+  v: { projekt: string; kopija: string; lastnistvo?: string; glava?: string; osnova?: string; zahtevajZdruzeno?: boolean },
 ): Promise<string> {
   const pricakovana = path.join(root, MAPA_DELA, id, "delo");
   if (!/^[a-f0-9]{8,32}$/.test(id) || path.resolve(v.kopija) !== pricakovana || !vDelu(root, v.kopija)) throw new Error("odstrani: pot");
@@ -551,17 +554,26 @@ export async function odstraniKopijo(
   const delo = await realpath(path.join(root, MAPA_DELA));
   if (!znotraj(delo, resnicna)) throw new Error("odstrani: pot");
   await preveriWorktree(v.projekt, pricakovana);
-  if (!jeCommit(v.glava)) throw new Error("odstrani: commit");
+  // pregled krog 2 #4: kopija brez dela (prazno, neuspel zagon) nima glave - takrat mora biti vrh enak osnovi
+  const pricakovanVrh = v.glava ?? (v.zahtevajZdruzeno === false ? v.osnova : undefined);
+  if (!jeCommit(pricakovanVrh)) throw new Error("odstrani: commit");
+  // pregled krog 2 #2: git prek upravne mape iz izvirnika (ne prek .git kopije, ki bi lahko kazal na tujo kopijo)
+  const uprava = await upravnaMapa(v.projekt, pricakovana);
+  if (!uprava) throw new Error("odstrani: uprava");
+  const dz: DepsVodje = { ...d, okolje: { ...d.okolje, GIT_DIR: uprava, GIT_WORK_TREE: pricakovana } };
   // slepi pregled #3: tudi ignorirane datoteke so delo (worktree remove --force jih izbrise); node_modules sme biti samo Linina povezava
   const nm = await lstat(path.join(pricakovana, "node_modules")).catch(() => null);
   if (nm && !nm.isSymbolicLink()) throw new Error("odstrani: nezapisano");
-  const status = await gitOk(d, pricakovana, ["status", "--porcelain", "--ignored", "--untracked-files=all", "--", ".", ":(exclude)" + MAPA_NALOG, ":(exclude)node_modules"]);
+  const status = await gitOk(dz, pricakovana, ["status", "--porcelain", "--ignored", "--untracked-files=all", "--", ".", ":(exclude)" + MAPA_NALOG, ":(exclude)node_modules"]);
   if (status.split("\n").some((x) => x.trim())) throw new Error("odstrani: nezapisano");
-  const vrh = await gitOk(d, pricakovana, ["rev-parse", "--verify", "HEAD"]);
-  if (vrh !== v.glava) throw new Error("odstrani: nezapisano");
+  // pregled krog 2 #1: skip-worktree/assume-unchanged skrije spremembe pred statusom - vsaka oznaka razen H = zavrnitev
+  const oznake = await gitOk(dz, pricakovana, ["ls-files", "-v", "--", ".", ":(exclude)" + MAPA_NALOG]);
+  if (oznake.split("\n").some((x) => x.trim() && !x.startsWith("H "))) throw new Error("odstrani: nezapisano");
+  const vrh = await gitOk(dz, pricakovana, ["rev-parse", "--verify", "HEAD"]);
+  if (vrh !== pricakovanVrh) throw new Error("odstrani: nezapisano");
   // samodejna odstranitev samo po zdruzitvi v izvirnik; lastnikov gumb tudi prej (vse je zapisano na veji, ki ostane)
   if (v.zahtevajZdruzeno !== false) {
-    const vIzvirniku = await git(d, v.projekt, ["merge-base", "--is-ancestor", v.glava, "HEAD"]);
+    const vIzvirniku = await git(d, v.projekt, ["merge-base", "--is-ancestor", pricakovanVrh, "HEAD"]);
     if (vIzvirniku.koda !== 0) throw new Error("odstrani: ni zdruzeno");
   }
   // slepi pregled #7: nova mapa arhiva za vsak poskus (delni prejsnji ne blokira), samo datoteke in mape, meja stevila in bajtov

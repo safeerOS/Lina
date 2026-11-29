@@ -478,3 +478,45 @@ describe("naloga 60: najdbe slepega pregleda (krog 1)", () => {
     assert.match(g.porocilo ?? "", /Narejeno/);
   });
 });
+
+describe("naloga 60: najdbe slepega pregleda (krog 2)", () => {
+  it("#1 skip-worktree skrije spremembo pred statusom: odstranitev zavrne", async () => {
+    const e = await okolje("k2-skip");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    const v = (await naloga(e, a.id)).vodja!;
+    const glava = git(a.kopija!, "rev-parse", "HEAD");
+    git(a.kopija!, "update-index", "--skip-worktree", "a.txt");
+    writeFileSync(path.join(a.kopija!, "a.txt"), "skrito delo\n");
+    assert.equal(git(a.kopija!, "status", "--porcelain", "--", ".", ":(exclude).lina-naloge"), "", "status spremembe ne vidi");
+    await assert.rejects(odstraniKopijo(deps(), e.podatki, a.id, { projekt: e.projekt, kopija: a.kopija!, lastnistvo: v.lastnistvo, glava, zahtevajZdruzeno: false }), /nezapisano/);
+    assert.equal(readFileSync(path.join(a.kopija!, "a.txt"), "utf8"), "skrito delo\n");
+  });
+
+  it("#4 kopija brez dela (brez glave, vrh = osnova): lastnikov gumb jo sme odstraniti; s spremembo ne", async () => {
+    const e = await okolje("k2-brez-glave");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    const v = (await naloga(e, a.id)).vodja!;
+    assert.equal(v.glava, undefined);
+    // samodejna odstranitev (zahtevaj zdruzeno) brez glave: zavrnjeno
+    await assert.rejects(odstraniKopijo(deps(), e.podatki, a.id, { projekt: e.projekt, kopija: a.kopija!, lastnistvo: v.lastnistvo, osnova: v.osnova }), /commit/);
+    writeFileSync(path.join(a.kopija!, "nova.txt"), "x\n");
+    await assert.rejects(odstraniKopijo(deps(), e.podatki, a.id, { projekt: e.projekt, kopija: a.kopija!, lastnistvo: v.lastnistvo, osnova: v.osnova, zahtevajZdruzeno: false }), /nezapisano/);
+    git(a.kopija!, "add", "nova.txt");
+    git(a.kopija!, "commit", "-q", "-m", "x");
+    await assert.rejects(odstraniKopijo(deps(), e.podatki, a.id, { projekt: e.projekt, kopija: a.kopija!, lastnistvo: v.lastnistvo, osnova: v.osnova, zahtevajZdruzeno: false }), /nezapisano/, "commit mimo osnove");
+    const b = await dodeli(e, "pi", "Naloga dve.");
+    const vb = (await naloga(e, b.id)).vodja!;
+    await odstraniKopijo(deps(), e.podatki, b.id, { projekt: e.projekt, kopija: b.kopija!, lastnistvo: vb.lastnistvo, osnova: vb.osnova, zahtevajZdruzeno: false });
+    assert.ok(!existsSync(b.kopija!));
+    assert.ok(existsSync(path.join(e.projekt, "a.txt")));
+  });
+
+  it("#5 umazan izvirnik (ni cist git): samodejna kopija se ne ustvari, naloga sama v projektu dela v izvirniku kot prej", async () => {
+    const e = await okolje("k2-umazan");
+    writeFileSync(path.join(e.projekt, "a.txt"), "lastnikovo nezapisano\n");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    assert.equal(a.kopija, null);
+    assert.equal(e.klici[0]!.cwd, e.projekt);
+    assert.ok(!existsSync(path.join(e.podatki, "delo", a.id, "osnova")), "kopija mape ni nastala");
+  });
+});

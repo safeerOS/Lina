@@ -1086,7 +1086,7 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
     // naloga 60: tekoca naloga v istem projektu spreminja iste datoteke -> odcep od njene veje ali cakanje
     const odcep = await izberiOdcep(d, s, z);
     try {
-      const k = await ustvariKopijo(d, root, z.id, z.mapa, { veja: vejaNaloge(agent, z.id), ...(odcep ? { od: odcep.od } : {}) });
+      const k = await ustvariKopijo(d, root, z.id, z.mapa, { veja: vejaNaloge(agent, z.id), ...(odcep ? { od: odcep.od } : {}), ...(nujnaKopija ? {} : { samoGit: true }) });
       z.kopija = k.kopija;
       z.vodja = {
         projekt: z.mapa, git: k.git, osnova: k.osnova, faza: "dela", krog: 0, najdbe: null, pregledovalec: s.pregledovalec ?? "claude",
@@ -1268,7 +1268,7 @@ async function odstraniKopijoNaloge(root: string, s: Stanje, m: ZapisNaloge, o: 
   if (!v?.git || m.kopija === undefined || v.odstranjeno) throw new Error("odstrani: ni kopije");
   if (kopijaZiva(s, m.kopija, o, zdaj)) throw new Error("odstrani: agent dela");
   const stara = m.kopija;
-  const arhiv = await odstraniKopijo(depsVodje(o), root, m.id, { projekt: v.projekt, kopija: stara, lastnistvo: v.lastnistvo, glava: v.glava, zahtevajZdruzeno });
+  const arhiv = await odstraniKopijo(depsVodje(o), root, m.id, { projekt: v.projekt, kopija: stara, lastnistvo: v.lastnistvo, glava: v.glava, osnova: v.osnova, zahtevajZdruzeno });
   v.odstranjeno = zdaj.toISOString();
   for (const n of s.naloge) {
     if (n.kopija !== stara) continue;
@@ -1291,7 +1291,8 @@ async function velikostMape(p: string): Promise<number | null> {
       const mapa = vrsta.pop()!;
       for (const e of await readdir(mapa, { withFileTypes: true })) {
         if (++n > 200_000) throw new Error("prevec");
-        if (mapa === p && (e.name === "node_modules" || e.name === ".git")) continue;
+        // pregled krog 2 #9: odvisnosti in git na vseh globinah se ne stejejo
+        if (e.name === "node_modules" || e.name === ".git") continue;
         const pot = path.join(mapa, e.name);
         if (e.isDirectory()) vrsta.push(pot);
         else if (e.isFile()) b += (await lstat(pot)).size;
@@ -1321,7 +1322,7 @@ async function mapeAgentov(root: string, s: Stanje, o: Odvisnosti = {}, zdaj = n
     izid.push({
       id: z.id, agent: z.agent ?? "claude", naloga: z.besedilo.slice(0, 200), stanje: z.stanje, faza: v.faza, pot: z.kopija, veja: v.veja ?? null,
       velikost: await velikostMape(z.kopija),
-      odstranljiva: v.git && !!v.lastnistvo && !!v.glava && !kopijaZiva(s, z.kopija, o, zdaj) && jeKoncnaFaza(v.faza) && v.faza !== "zdruzeno",
+      odstranljiva: v.git && !!v.lastnistvo && !kopijaZiva(s, z.kopija, o, zdaj) && jeKoncnaFaza(v.faza) && v.faza !== "zdruzeno",
     });
   }
   return izid;
