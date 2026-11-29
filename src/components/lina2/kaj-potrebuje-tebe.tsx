@@ -8,7 +8,7 @@ import { NAMIG, Podrazdelek } from "@/components/ui-lina.tsx";
 import { tF, type BesedaF } from "@/lib/lina/besedila-founderos.ts";
 import { kajPotrebujeTebeFn, nastaviKajPotrebujeFn, stanjeKajPotrebujeFn, stanjePovezavFn } from "@/lib/lina/functions.ts";
 import {
-  STRAN_VIRA, jeNapakaVira, skupajPotreb, vrsticePotreb, zKlici,
+  SIDRO_VIRA, STRAN_VIRA, jeNapakaVira, skupajPotreb, vrsticePotreb, zKlici,
   type IdPovezave, type IzidVira, type KajPotrebujeTebe, type Povezava, type StanjePovezave, type VirPotrebe,
 } from "@/lib/lina/kaj-potrebuje-tebe.ts";
 
@@ -30,13 +30,16 @@ export function KajPotrebujeTebeKartica({ nepregledaniKlici, onOdpri, kdaj }: {
   /** Oblika casa iz Domova (ljubljanski cas). */
   kdaj?: (iso: string) => string;
 }) {
-  const [stanje, setStanje] = useState<KajPotrebujeTebe | null>(null);
+  const [stanje, setStanje] = useState<KajPotrebujeTebe | "napaka" | null>(null);
   useEffect(() => {
     let ziv = true;
+    let zadnji = 0;
     const osvezi = () => {
+      // samo najnovejsi odgovor velja (pocasen star odgovor ne prepise novejsega)
+      const st = ++zadnji;
       void kajPotrebujeTebeFn()
-        .then((s) => (ziv ? setStanje(s) : undefined))
-        .catch(() => (ziv ? setStanje(null) : undefined));
+        .then((s) => (ziv && st === zadnji ? setStanje(s) : undefined))
+        .catch(() => (ziv && st === zadnji ? setStanje("napaka") : undefined));
     };
     osvezi();
     const c = setInterval(osvezi, OSVEZI_MS);
@@ -50,11 +53,20 @@ export function KajPotrebujeTebeKartica({ nepregledaniKlici, onOdpri, kdaj }: {
 
 /** Izris brez nalaganja (preizkus: naloga-90-founderos-ui.spec.ts). */
 export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kdaj }: {
-  stanje: KajPotrebujeTebe | null;
+  stanje: KajPotrebujeTebe | "napaka" | null;
   nepregledaniKlici: number;
   onOdpri: (stran: string) => void;
   kdaj?: (iso: string) => string;
 }) {
+  if (stanje === "napaka") {
+    // celote ni bilo mogoce prebrati: kartica pove, da ne vidi, kaj caka (ne izgine tiho)
+    return (
+      <section className="lina-kartica" aria-labelledby="lina-kaj-potrebuje-naslov" data-kaj-potrebuje="">
+        <h3 id="lina-kaj-potrebuje-naslov">{tF("naslov")}</h3>
+        <p className="mt-2 text-sm" role="status">{tF("napakaCelote")}</p>
+      </section>
+    );
+  }
   if (!stanje?.vklop) return null;
   const viri = zKlici(stanje.viri, nepregledaniKlici);
   const vrstice = vrsticePotreb(viri);
@@ -74,7 +86,12 @@ export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kda
               <button
                 type="button"
                 className="flex min-h-11 w-full items-center gap-3 rounded-lg border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-left text-sm text-[var(--color-ink)]"
-                onClick={() => onOdpri(STRAN_VIRA[v.vir])}
+                onClick={() => {
+                  const sidro = SIDRO_VIRA[v.vir];
+                  // sidro pred odprtjem: podokna.tsx ga prebere ob prikazu strani ali ob hashchange
+                  if (sidro && typeof window !== "undefined") window.location.hash = sidro;
+                  onOdpri(STRAN_VIRA[v.vir]);
+                }}
               >
                 <span className={`lina2-pika ${jeNapakaVira(v) ? "lina2-pika-slaba" : "lina2-pika-neznano"}`} aria-hidden="true" />
                 <span className="flex-1">
@@ -155,7 +172,7 @@ export function StanjePovezavPregled() {
 export function StanjePovezavSeznam({ povezave, napaka }: { povezave: Povezava[] | null; napaka: boolean }) {
   return (
     <Podrazdelek id="stanje-povezav" naslov={tF("povezaveNaslov")} opis={tF("povezaveOpis")}>
-      {napaka ? <p className="text-sm">{tF("napaka")}</p> : null}
+      {napaka ? <p className="text-sm" role="status">{tF("napakaCelote")}</p> : null}
       {povezave ? (
         <ul className="grid gap-2">
           {povezave.map((p) => (

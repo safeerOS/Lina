@@ -13,7 +13,7 @@ import { DATOTEKA_RACUNA_N8N } from "./n8n-priprava.server.ts";
 import { DATOTEKA_ZADNJE_POSTE, jeRazvrscanjeVklopljeno } from "./posta-pogovor.server.ts";
 import { razvrstiSporocilo } from "./posta-razvrscanje.ts";
 import { potAdc } from "./prijava-google.server.ts";
-import { stanjeRegistracijeSip } from "./sip/sluzba-sip.server.ts";
+import { preberiNastavitveSip, stanjeRegistracijeSip } from "./sip/sluzba-sip.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
 
@@ -110,9 +110,9 @@ export async function kajPotrebujeTebe(
 
 // ------------------------------------------------------------------ Stanje povezav
 
-/** Prisotnost shranjenega sifriranega kljuca (brez desifriranja). */
+/** Prisotnost shranjenega sifriranega kljuca (brez desifriranja). Manjka = false; neberljiva ali pokvarjena datoteka vrze (= napaka). */
 async function imaSifriranKljuc(root: string, ime: string, polje: (f: Record<string, unknown>) => unknown): Promise<boolean> {
-  const f = await readJsonFile<Record<string, unknown>>(root, ime).catch(() => null);
+  const f = await readJsonFile<Record<string, unknown>>(root, ime);
   return !!f && typeof f === "object" && !!polje(f);
 }
 
@@ -124,7 +124,11 @@ const kljucNastavljen = (ime: string, polje: (f: Record<string, unknown>) => unk
 
 export const BRALCI_POVEZAV: Record<IdPovezave, BralecPovezave> = {
   google: async (root) => stanjeGoogla(zdravjePrijave(), existsSync(potAdc(mapaPrijave(root)))),
-  sip: async (root, token) => stanjeSipa((await stanjeRegistracijeSip(token, root)).stanje),
+  // sluzba SIP obstaja sele po uskladiSip; brez nje »izklopljen« ne pomeni »ni nastavitev« (slepi pregled 90, 3)
+  sip: async (root, token) => {
+    const z = stanjeSipa((await stanjeRegistracijeSip(token, root)).stanje);
+    return z === "ni_nastavljeno" && (await preberiNastavitveSip(token, root)).nastavljen ? "nastavljeno" : z;
+  },
   // Twilio se preveri ob shranjevanju (twilio-racun.server.ts povezi); zivega stanja ni, zato nikoli zelena
   twilio: kljucNastavljen("twilio.json", (f) => typeof f.sid === "string" && f.sid && typeof f.kljucSid === "string" && f.kljucSid),
   n8n: async (root) =>

@@ -8,7 +8,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { KajPotrebujeTebePogled, StanjePovezavSeznam } from "../../components/lina2/kaj-potrebuje-tebe.tsx";
 import { nastaviJezikVmesnika } from "./besedila.ts";
 import { slF, tF } from "./besedila-founderos.ts";
-import type { KajPotrebujeTebe } from "./kaj-potrebuje-tebe.ts";
+import { SIDRO_VIRA, STRAN_VIRA, type KajPotrebujeTebe } from "./kaj-potrebuje-tebe.ts";
+import { NASTAVITVE, ZNANJE, podoknoZaRazdelek } from "./podokna-definicije.ts";
+import { menijStrani } from "../../components/lina2/okvir-meni.ts";
 
 const ni = () => undefined;
 const S: KajPotrebujeTebe = {
@@ -21,7 +23,7 @@ const S: KajPotrebujeTebe = {
     { vir: "avtonomija", napaka: true },
   ],
 };
-const izris = (stanje: KajPotrebujeTebe | null, klici = 0) =>
+const izris = (stanje: KajPotrebujeTebe | "napaka" | null, klici = 0) =>
   renderToStaticMarkup(createElement(KajPotrebujeTebePogled, { stanje, nepregledaniKlici: klici, onOdpri: ni, kdaj: () => "danes, 20.30" }));
 
 afterEach(() => nastaviJezikVmesnika("sl"));
@@ -43,10 +45,18 @@ describe("NALOGA-90: kartica Kaj potrebuje vas", () => {
     expect((h.match(/<button type="button"/g) ?? []).length).toBe(5);
   });
 
-  it("prazno: besedilo »Nič ne čaka«; izklopljeno ali neprebrano: kartice ni", () => {
+  it("prazno: besedilo »Nič ne čaka«; izklopljeno ali se nalaga: kartice ni; napaka celote je vidna (slepi pregled 90, 4)", () => {
     expect(izris({ vklop: true, viri: [] })).toContain(slF.prazno);
     expect(izris({ vklop: false, viri: [] })).toBe("");
     expect(izris(null)).toBe("");
+    expect(izris("napaka")).toContain(slF.napakaCelote);
+  });
+
+  it("sidra vodijo v obstojece podokno (slepi pregled 90, 2); strani virov so v meniju", () => {
+    expect(podoknoZaRazdelek(ZNANJE, `#${SIDRO_VIRA.avtonomija}`)).toBe("avtonomija");
+    expect(podoknoZaRazdelek(NASTAVITVE, `#${SIDRO_VIRA.povezave}`)).toBe("dodatki");
+    const ids = menijStrani(undefined).map((m) => m.id as string);
+    for (const st of Object.values(STRAN_VIRA)) expect(ids).toContain(st);
   });
 
   it("anglesko", () => {

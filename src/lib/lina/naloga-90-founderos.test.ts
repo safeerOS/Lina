@@ -186,6 +186,25 @@ describe("NALOGA-90 (2): stanje povezav", () => {
     }
   });
 
+  it("pokvarjena datoteka kljuca je napaka, ne ni_nastavljeno (slepi pregled 90, 1)", async () => {
+    const { dir, token } = await nova();
+    writeFileSync(path.join(dir, "brave.json"), "{pokvarjeno");
+    const r = await stanjePovezav(token, dir);
+    assert.equal(r.povezave.find((p) => p.id === "brave")?.stanje, "napaka");
+    const k = await kajPotrebujeTebe(token, dir, ZDAJ);
+    assert.deepEqual(k.viri.find((v) => v.vir === "povezave"), { vir: "povezave", stevilo: 1, najstarejse: null });
+  });
+
+  it("SIP z nastavitvami, a brez zagnane sluzbe: nastavljeno, ne ni_nastavljeno (slepi pregled 90, 3)", async () => {
+    const { dir, token } = await nova();
+    writeFileSync(path.join(dir, "sip.json"), JSON.stringify({
+      registrar: "sip.ponudnik.example", vrata: 5060, domena: "ponudnik.example", uporabnik: "101", avtUporabnik: "101", expires: 600,
+      geslo: { ciphertext: "x", iv: "y", tag: "z" },
+    }));
+    const r = await stanjePovezav(token, dir);
+    assert.equal(r.povezave.find((p) => p.id === "sip")?.stanje, "nastavljeno");
+  });
+
   it("samo lastnik", async () => {
     const { dir } = await nova();
     await assert.rejects(stanjePovezav(null, dir));

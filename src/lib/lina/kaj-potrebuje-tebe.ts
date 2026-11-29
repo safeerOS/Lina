@@ -30,6 +30,9 @@ export const STRAN_VIRA: Record<VirPotrebe, string> = {
   klici: "klic",
 };
 
+/** Sidro (id razdelka) za globoko povezavo v podokno (podokna.tsx bere #sidro); brez sidra = privzeto podokno strani. */
+export const SIDRO_VIRA: Partial<Record<VirPotrebe, string>> = { avtonomija: "zn-avtonomija", povezave: "nast-dodatki" };
+
 export const jeNapakaVira = (i: IzidVira): i is { vir: VirPotrebe; napaka: true } => "napaka" in i;
 
 /** Vrstice za prikaz: samo viri z vsaj enim cakajocim ali z napako branja, v stalnem vrstnem redu. */
