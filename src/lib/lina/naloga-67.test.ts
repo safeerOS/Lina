@@ -616,7 +616,8 @@ describe("naloga 67: najdbe slepega pregleda (krog 5, popravki)", () => {
   it("V2 vmesnik: vsaka izbira razveljavi prejsnji odgovor, napaka prebere pravo stanje, umik takoj, odhod cakajoco zavrze (naloga 78)", () => {
     const m = readFileSync(path.join(SRC, "components/lina2/mediji.tsx"), "utf8");
     assert.match(m, /function izberi\(nov: Stopnja\) \{\s*setSporocilo\(""\);\s*\+\+zahteva\.current;/);
-    assert.match(m, /if \(nov === "nikoli" \|\| nov === "naloga"\) return void spremeni\(nov\);/);
+    // naloga 78: umik glede na potrjeno stopnjo (tudi sproti -> obcasno) takoj; vrstni red preverja naloga-78.test.ts (brezZamika)
+    assert.match(m, /if \(brezZamika\(nov, potrjena\.current\)\) \{/);
     assert.match(m, /await zaslonStikaloFn\(\)/);
     assert.doesNotMatch(m, /cakajoca/);
   });

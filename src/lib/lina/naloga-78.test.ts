@@ -26,6 +26,27 @@ describe("naloga 78 / najdba 1: odhod z zaslona pred 700 ms ne shrani visje stop
   });
 });
 
+describe("naloga 78 / najdba 1b (slepi pregled): znizanje glede na potrjeno stopnjo gre takoj, zamik samo za dvig", () => {
+  it("brezZamika: sproti -> obcasno takoj, naloga -> obcasno z zamikom, nikoli/naloga vedno takoj", async () => {
+    const { brezZamika } = (await import("./stopnja-opazovanja.ts" as string)) as { brezZamika: (nov: string, potrjena: string) => boolean };
+    assert.equal(brezZamika("obcasno", "sproti"), true, "znizanje z »Sproti« na »Obcasno« ne caka (odhod ga ne sme zavreci)");
+    assert.equal(brezZamika("obcasno", "naloga"), false, "dvig caka 700 ms");
+    assert.equal(brezZamika("sproti", "obcasno"), false);
+    assert.equal(brezZamika("sproti", "sproti"), true, "brez spremembe ni dviga");
+    for (const p of ["nikoli", "naloga", "obcasno", "sproti"]) {
+      assert.equal(brezZamika("nikoli", p), true);
+      assert.equal(brezZamika("naloga", p), true);
+    }
+  });
+  it("komponenta odloca z brezZamika glede na stopnjo, potrjeno s streznika", () => {
+    const m = koda("components/lina2/mediji.tsx");
+    assert.match(m, /if \(brezZamika\(nov, potrjena\.current\)\) \{[^}]*potrjena\.current = nov;\s*return void spremeni\(nov\);/);
+    // potrjena = branje ob zagonu, takojsnji umik, najnovejsi odgovor zapisa, branje po napaki; zastarel odgovor je ne premakne
+    assert.equal(m.match(/potrjena\.current = /g)?.length, 4);
+    assert.match(m, /if \(moja !== zahteva\.current\) return;\s*potrjena\.current = r\.stopnja;/);
+  });
+});
+
 describe("naloga 78 / najdba 2: napaka branja predlogov ne skrije in ne onemogoci izklopa", () => {
   const z = koda("components/lina2/zapomni-nastavitve.tsx");
   it("ob napaki branja stikalo ni prikazano kot izklopljeno", () => {
@@ -37,7 +58,11 @@ describe("naloga 78 / najdba 2: napaka branja predlogov ne skrije in ne onemogoc
   it("ob napaki je na voljo gumb za izklop (nastaviPredloge(false)); vklop ostane nedosegljiv", () => {
     assert.match(z, /predlogiNapaka \? \([\s\S]*?onClick=\{\(\) => void spremeniPredloge\(false\)\}[\s\S]*?t2\("zapPredIzklopi"\)/);
     // uspel zapis izklopa pove pravo stanje: napaka branja ni vec aktualna
-    assert.match(z, /const r = await nastaviPredloge\(nov\);\s*setPredlogi\(r\.vklop\);\s*setPredlogiNapaka\(false\);/);
+    assert.match(z, /const r = await nastaviPredloge\(nov\);\s*setPredlogi\(r\.vklop\);\s*if \(predlogiNapaka\) setFokusPolja\(true\);\s*setPredlogiNapaka\(false\);/);
+  });
+  it("po uspelem izklopu iz napake fokus ne pade na body: polje ga dobi (gumb se odmontira)", () => {
+    assert.match(z, /if \(predlogiNapaka\) setFokusPolja\(true\);/);
+    assert.match(z, /<input type="checkbox" checked=\{predlogi === true\} autoFocus=\{fokusPolja\}/);
   });
   it("besedilo (sl in en) pove, da stetje lahko tece, in ima gumb za izklop", () => {
     const b = koda("components/lina2/besedila.ts");

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { brezZamika } from "@/lib/lina/stopnja-opazovanja.ts";
 import {
   dnevnaMotivacijaFn,
   izbrisiSpominPogovorovFn,
@@ -510,6 +511,8 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
   const [sporocilo, setSporocilo] = useState("");
   const [caka, setCaka] = useState(false);
   const zahteva = useRef(0);
+  // zadnja stopnja, ki jo je potrdil streznik (naloga 78: od nje se meri, ali je izbira dvig)
+  const potrjena = useRef<Stopnja>("nikoli");
   const ime = useId();
   // »Pozabi« (Zasebnost) izbrise povzetke tudi na strezniku: seznam se izprazni takoj
   useEffect(() => {
@@ -521,7 +524,9 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
     let zivo = true;
     zaslonStikaloFn()
       .then((n) => {
-        if (zivo) setStopnja(n.stopnja);
+        if (!zivo) return;
+        potrjena.current = n.stopnja;
+        setStopnja(n.stopnja);
       })
       .catch(() => undefined);
     povzetkiOpazovanjaFn()
@@ -533,7 +538,7 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
       zivo = false;
     };
   }, []);
-  // prehod s puscicami cez visje stopnje ni izbira: visja stopnja gre na streznik sele, ko ostane izbrana 700 ms; nizja (umik) takoj.
+  // prehod s puscicami cez visje stopnje ni izbira: dvig nad potrjeno stopnjo gre na streznik sele, ko ostane izbran 700 ms; umik takoj.
   // Vsaka izbira razveljavi odgovor prejsnje zahteve; ob napaki se prebere pravo stanje streznika.
   const zamik = useRef<number | null>(null);
   function izberi(nov: Stopnja) {
@@ -543,7 +548,11 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
     setCaka(true);
     if (zamik.current !== null) window.clearTimeout(zamik.current);
     zamik.current = null;
-    if (nov === "nikoli" || nov === "naloga") return void spremeni(nov);
+    if (brezZamika(nov, potrjena.current)) {
+      // umik velja takoj tudi za naslednjo izbiro (dvig takoj za njim caka zamik, tudi ce odgovor se ni prisel)
+      potrjena.current = nov;
+      return void spremeni(nov);
+    }
     zamik.current = window.setTimeout(() => {
       zamik.current = null;
       void spremeni(nov);
@@ -561,7 +570,9 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
     const moja = ++zahteva.current;
     try {
       const r = await nastaviZaslonStikaloFn({ data: { stopnja: nov } });
+      // odgovor starejse zahteve ne premakne potrjene stopnje (zastarel visji odgovor bi dovolil dvig brez zamika)
       if (moja !== zahteva.current) return;
+      potrjena.current = r.stopnja;
       setStopnja(r.stopnja);
       // nizja stopnja izbrise povzetke na strezniku
       if (nov === "nikoli" || nov === "naloga") setPovzetki([]);
@@ -569,7 +580,11 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
       if (moja !== zahteva.current) return;
       setSporocilo(t2("zaslonNapaka"));
       await zaslonStikaloFn()
-        .then((n) => moja === zahteva.current && setStopnja(n.stopnja))
+        .then((n) => {
+          if (moja !== zahteva.current) return;
+          potrjena.current = n.stopnja;
+          setStopnja(n.stopnja);
+        })
         .catch(() => undefined);
     } finally {
       if (moja === zahteva.current) setCaka(false);

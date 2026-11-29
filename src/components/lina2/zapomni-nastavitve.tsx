@@ -15,6 +15,8 @@ export function ZapomniNastavitve({ razred }: { razred: string }) {
   const [vklop, setVklop] = useState<boolean | null>(null);
   const [predlogi, setPredlogi] = useState<boolean | null>(null);
   const [predlogiNapaka, setPredlogiNapaka] = useState(false);
+  // po izklopu iz napake se gumb odmontira: fokus dobi polje, ki ga nadomesti (tipkovnica ne izgubi mesta)
+  const [fokusPolja, setFokusPolja] = useState(false);
   const [sporocilo, setSporocilo] = useState("");
   const [caka, setCaka] = useState(false);
   useEffect(() => {
@@ -56,6 +58,7 @@ export function ZapomniNastavitve({ razred }: { razred: string }) {
     try {
       const r = await nastaviPredloge(nov);
       setPredlogi(r.vklop);
+      if (predlogiNapaka) setFokusPolja(true);
       setPredlogiNapaka(false);
     } catch {
       setPredlogi(prej);
@@ -109,7 +112,7 @@ export function ZapomniNastavitve({ razred }: { razred: string }) {
         </>
       ) : (
         <label className={razred}>
-          <input type="checkbox" checked={predlogi === true} disabled={caka} aria-describedby="zap-pred-opis" onChange={(e) => void spremeniPredloge(e.target.checked)} />
+          <input type="checkbox" checked={predlogi === true} autoFocus={fokusPolja} disabled={caka} aria-describedby="zap-pred-opis" onChange={(e) => void spremeniPredloge(e.target.checked)} />
           {t2("zapPredStikalo")}
         </label>
       )}
