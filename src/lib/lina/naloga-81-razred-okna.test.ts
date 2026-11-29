@@ -18,7 +18,8 @@ after(async () => {
 /** xdotool kot na Mint 22 (neznan ukaz getwindowclassname pade), xprop vrne WM_CLASS; naslov okna je nedolzen. */
 function lazno(razred: string | null, o: { xprop?: boolean } = {}) {
   const klici: string[][] = [];
-  const izvedi: IzvajalecZaslona = async (program, args) => {
+  const roki: (number | undefined)[] = [];
+  const izvedi: IzvajalecZaslona = async (program, args, opc) => {
     klici.push([program, ...args]);
     const out = (s: string) => ({ stdout: Buffer.from(s), stderr: Buffer.alloc(0) });
     if (program === "/lazno/xdotool") {
@@ -28,6 +29,7 @@ function lazno(razred: string | null, o: { xprop?: boolean } = {}) {
     }
     if (program === "/lazno/xprop") {
       assert.deepEqual(args, ["-id", "4242", "WM_CLASS"]);
+      roki.push(opc?.timeout);
       return out(razred === null ? "WM_CLASS:  not found.\n" : `WM_CLASS(STRING) = "${razred.toLowerCase()}", "${razred}"\n`);
     }
     if (program === "/lazno/import") {
@@ -37,7 +39,7 @@ function lazno(razred: string | null, o: { xprop?: boolean } = {}) {
     throw new Error(`neznan program ${program}`);
   };
   const najdi = (ime: string) => (ime === "xdotool" || ime === "import" || (ime === "xprop" && o.xprop !== false) ? `/lazno/${ime}` : null);
-  return { klici, odv: { izvedi, najdi, okolje: { DISPLAY: ":0", PATH: "/lazno" }, windows: false, opisi: async () => "Okno urejevalnika.", zdaj: () => 1_700_000_000_000 } };
+  return { klici, roki, odv: { izvedi, najdi, okolje: { DISPLAY: ":0", PATH: "/lazno" }, windows: false, opisi: async () => "Okno urejevalnika.", zdaj: () => 1_700_000_000_000 } };
 }
 
 async function mapa() {
@@ -54,6 +56,8 @@ describe("naloga 81: razred okna v ospredju prek xprop (xdotool brez getwindowcl
     assert.ok("napaka" in izid, JSON.stringify(izid));
     assert.match(izid.napaka, /zavrnjen/);
     assert.equal(l.klici.filter((k) => k[0] === "/lazno/import").length, 0, "posnetka ne sme biti");
+    // slepi pregled 81 #9: xprop z lastnim rokom (kot upravljanje-zaslona.server.ts)
+    assert.ok(l.roki.length > 0 && l.roki.every((r) => r === 5000), JSON.stringify(l.roki));
   });
 
   it("kontrola: nezasebno okno (Gedit) se posname, razred pride v ime okna", async () => {
@@ -70,6 +74,8 @@ describe("naloga 81: razred okna v ospredju prek xprop (xdotool brez getwindowcl
     const l = lazno("Gedit", { xprop: false });
     const izid = await zajemRacunalnika(m, l.odv)(path.join(m, "zaslon"), new AbortController().signal);
     assert.ok("napaka" in izid, JSON.stringify(izid));
+    // slepi pregled 81 #9: sporocilo pove pravi vzrok (xprop), ne Waylanda
+    assert.match(izid.napaka, /xprop/);
     assert.equal(l.klici.filter((k) => k[0] === "/lazno/import").length, 0, "brez razreda ni posnetka");
   });
 });

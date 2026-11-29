@@ -230,5 +230,5 @@ export function predlogLokalnihZaZasebno(provider: string, lokalniNamesceni: boo
   if (provider === "custom" || !lokalniNamesceni) return null;
   return jezik === "sl"
     ? "Namig: za zasebne podatke lahko izberete lokalne možgane (Nastavitve → Možgani), da nič ne gre v oblak."
-    : "Tip: for private data you can choose local brains (Settings → Brains) so nothing goes to the cloud.";
+    : "Tip: for private data you can choose local brains (Settings → AI) so nothing goes to the cloud.";
 }

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { sl } from "./besedila.ts";
+import { en, sl } from "./besedila.ts";
 import { NASTAVITVE } from "./podokna-definicije.ts";
 
 const MAPA = path.dirname(new URL(import.meta.url).pathname);
@@ -21,6 +21,22 @@ describe("naloga 81: poti »Nastavitve → …« v sporocilih kazejo na obstojec
       if (!/\.tsx?$/.test(ime) || /\.(test|spec)\.tsx?$/.test(ime)) continue;
       const besedilo = readFileSync(path.join(MAPA, ime), "utf8");
       for (const m of besedilo.matchAll(/Nastavitve → ([^."»«`]+)/g)) {
+        if (!oznake.some((o) => m[1]!.startsWith(o))) napacne.push(`${ime}: ${m[0].slice(0, 60)}`);
+      }
+    }
+    assert.deepEqual(napacne, []);
+  });
+
+  it("enako v angleskih besedilih: »Settings → X« zacne z oznako podokna (en; slepi pregled 81 #11)", () => {
+    const oznake = NASTAVITVE.podokna.map((p) => (en as Record<string, string>)[p.oznaka]).filter((x): x is string => typeof x === "string");
+    assert.ok(oznake.includes("AI"), JSON.stringify(oznake));
+    const napacne: string[] = [];
+    for (const ime of readdirSync(MAPA)) {
+      if (!/\.tsx?$/.test(ime) || /\.(test|spec)\.tsx?$/.test(ime)) continue;
+      const besedilo = readFileSync(path.join(MAPA, ime), "utf8");
+      for (const m of besedilo.matchAll(/Settings → ([^."»«`]+)/g)) {
+        // »V računu OpenRouter … Settings → Privacy« je pot v racunu ponudnika, ne v Lini
+        if (/OpenRouter/.test(besedilo.slice(Math.max(0, m.index! - 60), m.index))) continue;
         if (!oznake.some((o) => m[1]!.startsWith(o))) napacne.push(`${ime}: ${m[0].slice(0, 60)}`);
       }
     }

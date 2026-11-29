@@ -2078,7 +2078,7 @@ export const en: { [K in Beseda]: string } = {
   zapiskiOdpri: "Open",
   zapiskiPovzetek: "Summary of all messages",
   zapiskiPovzetekNaslov: "Call summary",
-  zapiskiPovzetekBrez: "Lina has no brains for a summary yet. Choose a provider in Settings → Brains.",
+  zapiskiPovzetekBrez: "Lina has no brains for a summary yet. Choose a provider in Settings → AI.",
   zapiskiKlicev: "Calls",
   zapiskiOdpriMapo: "Open notes folder",
   zapiskiZapri: "Close note",

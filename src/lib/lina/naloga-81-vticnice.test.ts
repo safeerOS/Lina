@@ -25,6 +25,11 @@ const ODJEMALEC = `const c = require("node:net").connect(process.argv[1]);
 c.on("data", (d) => { console.log("DOBIL " + d.toString().trim()); process.exit(0); });
 c.on("error", (e) => { console.log("NAPAKA " + e.code); process.exit(0); });`;
 
+/** Samo povezava (vticnica gostitelja, ki ne odgovori prva, npr. varlink): POVEZAN ali napaka. */
+const SAMO_POVEZAVA = `const c = require("node:net").connect(process.argv[1]);
+c.on("connect", () => { console.log("POVEZAN"); process.exit(0); });
+c.on("error", (e) => { console.log("NAPAKA " + e.code); process.exit(0); });`;
+
 async function poslusaj(pot: string): Promise<void> {
   mkdirSync(path.dirname(pot), { recursive: true });
   const s = net.createServer((c) => c.end("SKRIVNOST\n"));
@@ -32,7 +37,7 @@ async function poslusaj(pot: string): Promise<void> {
   await new Promise<void>((r) => s.listen(pot, r));
 }
 
-async function izPeskovnika(ime: string, vticnica: string): Promise<string> {
+async function izPeskovnika(ime: string, vticnica: string, odjemalec = ODJEMALEC): Promise<string> {
   const root = path.join(KOREN, ime, "podatki");
   const dom = path.join(KOREN, ime, "dom");
   const mapa = path.join(root, "delo", "zdruzitev-n81", "delo");
@@ -41,7 +46,7 @@ async function izPeskovnika(ime: string, vticnica: string): Promise<string> {
   const ovoj = await ovojPreizkusa(root, { dom, najdi: (x) => (x === "bwrap" ? BWRAP : null), platforma: "linux" }, mapa);
   assert.ok(ovoj, "ovoj peskovnika");
   const [program, ...args] = ovoj!;
-  const r = await promisify(execFile)(program!, [...args, process.execPath, "-e", ODJEMALEC, vticnica], { timeout: 20_000 });
+  const r = await promisify(execFile)(program!, [...args, process.execPath, "-e", odjemalec, vticnica], { timeout: 20_000 });
   return r.stdout.trim();
 }
 
@@ -63,6 +68,20 @@ describe("naloga 81: vticnice Unix v domu niso dosegljive iz peskovnika", { skip
     await poslusaj(vt);
     const izpis = await izPeskovnika(ime, vt);
     assert.doesNotMatch(izpis, /DOBIL/, izpis);
+  });
+
+  it("vticnica v ZAPISLJIVI mapi naloge (--bind za skrivanjem) je prekrita (slepi pregled 81 #2)", async () => {
+    const ime = "zapisljiva";
+    const vt = path.join(KOREN, ime, "podatki", "delo", "zdruzitev-n81", "delo", "dev.sock");
+    await poslusaj(vt);
+    assert.equal(await izPeskovnika(ime, vt), "NAPAKA ECONNREFUSED");
+  });
+
+  const DNS = "/run/systemd/resolve/io.systemd.Resolve";
+  it("vticnica v mapi razresevalnika DNS (vezana nazaj pod /run) ni dosegljiva (slepi pregled 81 #4)", { skip: existsSync(DNS) ? false : "ni systemd-resolved" }, async () => {
+    const zGostitelja = await promisify(execFile)(process.execPath, ["-e", SAMO_POVEZAVA, DNS], { timeout: 20_000 });
+    assert.equal(zGostitelja.stdout.trim(), "POVEZAN", "kontrola: z gostitelja dosegljiva");
+    assert.match(await izPeskovnika("dns", DNS, SAMO_POVEZAVA), /^NAPAKA (ECONNREFUSED|ENOENT|EACCES)$/);
   });
 
   it("vticnica zunaj doma (/var/tmp) je prekrita; kontrola: z gostitelja odgovori, v peskovniku pot obstaja (ECONNREFUSED, ne ENOENT)", async () => {

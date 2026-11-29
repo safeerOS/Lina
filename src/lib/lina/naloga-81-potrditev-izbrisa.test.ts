@@ -15,12 +15,19 @@ describe("naloga 81: izbris v kartici ucenja iz izkusenj samo po potrditvi", () 
   it("ukaz ucenje-izbrisi se poslje samo, ko je ista vescina ze potrjena (drugi klik)", () => {
     const klici = [...vir.matchAll(/vrsta: "ucenje-izbrisi"/g)];
     assert.equal(klici.length, 1);
-    assert.match(vir, /potrdi === `izbrisi:\$\{v\.id\}` \? void ukaz\(\{ vrsta: "ucenje-izbrisi", vescina: v\.id \}\) : setPotrdi\(`izbrisi:\$\{v\.id\}`\)/);
+    assert.match(vir, /potrjeno\(`izbrisi:\$\{v\.id\}`\) \? void ukaz\(\{ vrsta: "ucenje-izbrisi", vescina: v\.id \}\) : setPotrdi\(`izbrisi:\$\{v\.id\}`\)/);
   });
 
   it("ukaz ucenje-pozabi-vse se poslje samo po potrditvi", () => {
     assert.equal([...vir.matchAll(/vrsta: "ucenje-pozabi-vse"/g)].length, 1);
-    assert.match(vir, /potrdi === "pozabi" \? void ukaz\(\{ vrsta: "ucenje-pozabi-vse" \}\) : setPotrdi\("pozabi"\)/);
+    assert.match(vir, /potrjeno\("pozabi"\) \? void ukaz\(\{ vrsta: "ucenje-pozabi-vse" \}\) : setPotrdi\("pozabi"\)/);
+    assert.match(vir, /const potrjeno = \(k: string\) => potrdi === k && Date\.now\(\) - potrdiOd >= NAJMANJ_DO_POTRDITVE_MS/);
+  });
+
+  it("potrditev poteče in je sporocena bralniku zaslona; hiter dvojni klik ni potrditev (slepi pregled 81 #10)", () => {
+    assert.match(vir, /aria-live="polite"/);
+    assert.match(vir, /POTRDITEV_POTECE_MS/);
+    assert.match(vir, /NAJMANJ_DO_POTRDITVE_MS/);
   });
 
   it("potrditveni besedili obstajata v sl in en in se razlikujeta od gumbov", () => {

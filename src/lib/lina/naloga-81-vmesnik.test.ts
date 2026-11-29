@@ -53,5 +53,9 @@ describe("naloga 81: vmesnik", () => {
     assert.doesNotMatch(vir, /\{t\("orkOdlozeno"\)\}: \{d\.orodje\}/);
     assert.match(vir, /oznakaOrodja\(n\.cakanje/);
     assert.match(vir, /oznakaOrodja\(d\.orodje/);
+    // slepi pregled 81 #12: surovo ime ostane vidno kot besedilo (ne samo title, ki ga tipkovnica in dotik ne pokazeta)
+    assert.match(vir, /<ImeOrodja ime=\{n\.cakanje\.orodje\} \/>/);
+    assert.match(vir, /<ImeOrodja ime=\{d\.orodje\} \/>/);
+    assert.doesNotMatch(vir, /title=\{(n\.cakanje\?|d)\.orodje\}/);
   });
 });

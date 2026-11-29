@@ -14,7 +14,7 @@ import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestra
 const kontekst = (): KontekstOrodja => ({ nalogaId: "o-00000000000000c1", signal: new AbortController().signal, potrjeno: true });
 const besedilo = (i: IzidOrodja) => ("ok" in i ? (i.ok ? i.rezultat : i.napaka) : JSON.stringify(i));
 
-async function okolje(skripte: Record<string, string>, odv: OdvisnostiOrodij = {}) {
+async function okolje(skripte: Record<string, string>, odv: OdvisnostiOrodij = {}, dodatne: Record<string, string> = {}) {
   const baza = await realpath(await mkdtemp(path.join(os.tmpdir(), "lina-n81g-")));
   const root = path.join(baza, "podatki");
   const delo = path.join(baza, "delo");
@@ -22,6 +22,7 @@ async function okolje(skripte: Record<string, string>, odv: OdvisnostiOrodij = {
   await mkdir(proj, { recursive: true });
   await mkdir(root, { recursive: true });
   await writeFile(path.join(proj, "package.json"), JSON.stringify({ name: "p", scripts: skripte }));
+  for (const [ime, vsebina] of Object.entries(dodatne)) await writeFile(path.join(proj, ime), vsebina);
   await writeFile(path.join(root, "claude-naloge.json"), JSON.stringify({ v: 1, mape: [delo], naloge: [], prepovedane: [], podpisMap: await podpisSeznama(root, "mape", [delo]), podpisPrepovedanih: await podpisSeznama(root, "prepovedane", []) }));
   const orodja = new Map(orodjaLine(root, odv).map((o) => [o.definicija.ime, o]));
   const o = (ime: string): OrodjeOrkestratorja => orodja.get(ime) ?? assert.fail(ime);
@@ -35,7 +36,13 @@ describe("naloga 81: Gradle prek skripte npm se lokalno ne pozene", () => {
     { opis: "npm test -> pretest z Gradlom", skripte: { pretest: "gradle check", test: "node --test" }, ukaz: "npm test" },
     { opis: "npm test -> npm run x -> gradlew (gnezdeno)", skripte: { test: "npm run x", x: "./gradlew check" }, ukaz: "npm test" },
     { opis: "yarn android -> gradlew", skripte: { android: "./gradlew test" }, ukaz: "yarn android" },
-    { opis: "brez ukaza: privzeti npm test -> gradlew", skripte: { test: "./gradlew test" } },
+    // slepi pregled 81
+    { opis: "gnezdeno z zastavico: npm run --silent x", skripte: { test: "npm run --silent x", x: "./gradlew check" }, ukaz: "npm test" },
+    { opis: "gnezdeno run-script", skripte: { test: "npm run-script x", x: "gradle check" }, ukaz: "npm test" },
+    { opis: "locila: cd a&&gradle test", skripte: { test: "cd a&&gradle test" }, ukaz: "npm test" },
+    { opis: "locila: ./gradlew;", skripte: { test: "./gradlew; echo ok" }, ukaz: "npm test" },
+    { opis: "narekovaji: \"./gradlew\" test", skripte: { test: "\"./gradlew\" test" }, ukaz: "npm test" },
+    { opis: "veriga gnezdenja globlja od meje (fail-closed)", skripte: { test: "npm run a1", a1: "npm run a2", a2: "npm run a3", a3: "npm run a4", a4: "npm run a5", a5: "npm run a6", a6: "npm run a7", a7: "echo konec" }, ukaz: "npm test" },
   ];
   for (const p of primeri) {
     it(`zavrne: ${p.opis}`, async () => {
@@ -47,6 +54,27 @@ describe("naloga 81: Gradle prek skripte npm se lokalno ne pozene", () => {
       assert.deepEqual(teklo, [], "nic ni teklo");
     });
   }
+
+  it("pnpm <ime> brez »run« (pregled projekta s pnpm-lock.yaml) -> gradlew: zavrnjeno", async () => {
+    const teklo: string[] = [];
+    const e = await okolje({ android: "./gradlew assembleDebug" }, { preizkus: async (_m, u) => (teklo.push(u), { koda: 0, izpis: "" }) }, { "pnpm-lock.yaml": "lockfileVersion: '9.0'\n" });
+    const r = await e.o("zazeni_preizkuse").izvedi({ mapa: e.proj, ukaz: "pnpm android" }, kontekst());
+    assert.match(besedilo(r), /Gradle se lokalno ne poganja/);
+    assert.deepEqual(teklo, []);
+  });
+
+  it("brez ukaza, PRAVA pot (brez nadomestka): privzeti npm test s skripto Gradle zavrnjen pred peskovnikom", async () => {
+    const e = await okolje({ test: "./gradlew test" });
+    const r = await e.o("zazeni_preizkuse").izvedi({ mapa: e.proj }, kontekst());
+    assert.match(besedilo(r), /Gradle se lokalno ne poganja/);
+  });
+
+  it("brez ukaza, mesan projekt (pytest + npm test z Gradlom): izbran ukaz brez Gradla, ne zavrnitev zaradi Gradla", async () => {
+    const e = await okolje({ test: "./gradlew test" }, {}, { "pytest.ini": "[pytest]\n" });
+    const r = await e.o("zazeni_preizkuse").izvedi({ mapa: e.proj }, kontekst());
+    assert.doesNotMatch(besedilo(r), /Gradle se lokalno ne poganja/);
+    assert.match(besedilo(r), /Peskovnik/);
+  });
 
   it("kontrola: npm test brez Gradla tece (nadomestek preizkusa dobi ukaz)", async () => {
     const teklo: string[] = [];
