@@ -465,6 +465,16 @@
                     android:id="@+id/stepAudio"
                     layout="@layout/item_setup_step" />
 
+                <!-- Naloga 93: Znova seznani je vedno dosegljiv v koraku Zvok klica, tudi ko drzana seja se dela (READY). -->
+                <Button
+                    android:id="@+id/stepAudioRepair"
+                    style="@style/Gw.Button"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="38dp"
+                    android:text="@string/zdravje_znova_seznani"
+                    android:visibility="gone" />
+
                 <include
                     android:id="@+id/stepBattery"
                     layout="@layout/item_setup_step" />

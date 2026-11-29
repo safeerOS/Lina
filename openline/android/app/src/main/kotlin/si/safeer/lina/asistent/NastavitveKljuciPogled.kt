@@ -202,7 +202,12 @@ class NastavitveKljuciPogled(
         nit.execute {
             val zetona = GoogleOAuth.zamenjajKodo(prenos, koda, zacetek.first)
             val izid = if (zetona == null) PrijavaGoogle.Napaka("koda")
-            else { google.nastavi(zetona); poPrijaviGoogle(zetona.dostop, prenos, googleShramba.projekt()) }
+            else {
+                google.nastavi(zetona)
+                // Naloga 93: rok prijave (ce ga Google pove) za opomnik vnaprej; preverba zdravja pobrise rdece stanje.
+                si.safeer.lina.shell.TajnicaZdravje.poPrijaviGoogle(a, zetona.osvezitveniPotecePoS)
+                poPrijaviGoogle(zetona.dostop, prenos, googleShramba.projekt())
+            }
             glavna.post { if (!a.isFinishing) obdelajIzid(izid, zetona?.dostop) }
         }
     }

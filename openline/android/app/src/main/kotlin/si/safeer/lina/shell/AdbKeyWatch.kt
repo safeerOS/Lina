@@ -53,7 +53,7 @@ object AdbKeyWatch {
      * (nespremenljiva; tuja aplikacija njene vsebine ne prebere). Slepi pregled n89, najdba 2.
      */
     @Synchronized
-    private fun zeton(c: Context): String = shramba(c).getString(K_ZETON, null) ?: java.util.UUID.randomUUID().toString().also {
+    internal fun zeton(c: Context): String = shramba(c).getString(K_ZETON, null) ?: java.util.UUID.randomUUID().toString().also {
         shramba(c).edit().putString(K_ZETON, it).apply()
     }
 
@@ -156,9 +156,6 @@ object AdbKeyWatch {
 
     /** dejanskaIzguba: adbd je kljuc zavrnil; sicer je EXPIRED samo izracun ure in besedilo izgube ne trdi. */
     private fun obvesti(c: Context, v: Verdict, dejanskaIzguba: Boolean = false): Boolean {
-        if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
-        val nm = c.getSystemService(NotificationManager::class.java) ?: return false
-        nm.createNotificationChannel(NotificationChannel(KANAL, c.getString(R.string.shell_channel), NotificationManager.IMPORTANCE_DEFAULT))
         val (besedilo, dejanje) = when (v) {
             Verdict.EXPIRED -> c.getString(if (dejanskaIzguba) R.string.adbkey_lost else R.string.adbkey_expired) to SEZNANI
             Verdict.EXPIRES_SOON -> c.getString(R.string.adbkey_soon) to SEZNANI
@@ -166,17 +163,8 @@ object AdbKeyWatch {
             Verdict.WIRELESS_OFF -> c.getString(R.string.adbkey_wireless_off) to BREZZICNO
             Verdict.QUIET -> return false
         }
-        val namen = Intent(c, DialerActivity::class.java).setAction(dejanje).putExtra(EXTRA_ZETON, zeton(c)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val pi = PendingIntent.getActivity(c, ID_OBVESTILA, namen, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = Notification.Builder(c, KANAL)
-            .setSmallIcon(R.drawable.ic_stat_lina)
-            .setContentTitle(c.getString(R.string.app_name))
-            .setContentText(besedilo)
-            .setStyle(Notification.BigTextStyle().bigText(besedilo))
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-            .build()
-        return runCatching { nm.notify(ID_OBVESTILA, n) }.isSuccess
+        // Naloga 93: en mehanizem obvestil za zdravje tajnice (kanal z visoko prednostjo, zeton, en dotik do resitve).
+        return TajnicaZdravje.objavi(c, ID_OBVESTILA, besedilo, Intent(c, DialerActivity::class.java).setAction(dejanje))
     }
 }
 

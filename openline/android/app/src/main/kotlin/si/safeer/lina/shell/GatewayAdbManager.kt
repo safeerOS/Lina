@@ -55,6 +55,10 @@ class GatewayAdbManager private constructor(context: Context) : AbsAdbConnection
 
     override fun getCertificate(): Certificate = certificate
 
+    /** Naloga 93: isti kljuc za kratko sondo zdravja (TajnicaZdravje), ki drzane seje ne odpre in ne zapre. */
+    fun kljuc(): PrivateKey = privateKey
+    fun certifikat(): Certificate = certificate
+
     /** Javni kljuc v obliki vrstice iz adb_keys. Brisanje te datoteke iz lupine ne deluje. */
     fun adbPublicKeyLine(): String {
         val publicKey = certificate.publicKey

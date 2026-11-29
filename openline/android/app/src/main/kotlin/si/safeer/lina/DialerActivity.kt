@@ -350,6 +350,8 @@ class DialerActivity : Activity() {
         renderSteps()
         renderLines()
         refreshAudioStatus()
+        // Naloga 93: zdravje tajnice ob vrnitvi v aplikacijo (najvec vsakih 5 min), nato posteno stanje na prvem zaslonu.
+        si.safeer.lina.shell.TajnicaZdravje.obVrnitvi(this) { runOnUiThread { if (!isFinishing) { renderConnection(); renderAudioStep() } } }
         handler.post(ticker)
         runCatching {
             getSystemService(ConnectivityManager::class.java).registerNetworkCallback(
@@ -451,6 +453,8 @@ class DialerActivity : Activity() {
                 else -> startAudioSetup()
             }
         }
+        // Naloga 93: seznanitev znova je vedno tu (prej samo v Nastavitve > Klici, kjer je lastnik ni nasel).
+        findViewById<Button>(R.id.stepAudioRepair).setOnClickListener { startAudioSetup() }
 
         numberInput = findViewById(R.id.numberInput)
         findViewById<View>(R.id.callButton).setOnClickListener { requestOrDial(numberInput.text.toString().trim()) }
@@ -630,6 +634,8 @@ class DialerActivity : Activity() {
         si.safeer.lina.asistent.PosodobitevLine.obZagonu(this)
         // Naloga 89: opomnik pred iztekom seznanitve ADB in obvestilo ob izgubi (stikalo v Nastavitve > Klici).
         si.safeer.lina.shell.AdbKeyWatch.obZagonu(this)
+        // Naloga 93: urna naloga zdravja tajnice; takojsnjo preverbo opravi onResume (obVrnitvi), da ne tece dvakrat.
+        si.safeer.lina.shell.TajnicaZdravje.nacrtuj(applicationContext)
         // samo ob prvem odprtju: po zasuku zaslona namen ostane v getIntent() in ne sme znova odpreti zaslona
         if (!poZasuku) { odpriPosodobitev(intent); odpriSeznanitev(intent) }
     }
@@ -637,14 +643,33 @@ class DialerActivity : Activity() {
     /** Naloga 89: dotik obvestila o seznanitvi ADB - ponovna seznanitev ali zaslon Brezzicno odpravljanje napak. */
     private fun odpriSeznanitev(i: Intent?): Boolean {
         val akcija = i?.action
-        if (akcija != si.safeer.lina.shell.AdbKeyWatch.SEZNANI && akcija != si.safeer.lina.shell.AdbKeyWatch.BREZZICNO) return false
+        if (akcija != si.safeer.lina.shell.AdbKeyWatch.SEZNANI && akcija != si.safeer.lina.shell.AdbKeyWatch.BREZZICNO &&
+            akcija != si.safeer.lina.shell.TajnicaZdravje.ODPRI) return false
         // Aktivnost je izvozena: brez Lininega zetona (samo v nase PendingIntent) akcijo prezri (slepi pregled n89, najdba 2).
         if (!si.safeer.lina.shell.AdbKeyWatch.namenJeLinin(this, i)) return true
         // Ponovno ustvarjanje iz Nedavnih ne sme znova sprozti seznanitve (najdba 3; task obdrzi korenski namen, vzorec izZgodovine).
         if ((i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return true
         setIntent(Intent(i).apply { action = null; removeExtra(si.safeer.lina.shell.AdbKeyWatch.EXTRA_ZETON) })
-        if (akcija == si.safeer.lina.shell.AdbKeyWatch.SEZNANI) startAudioSetup() else openWirelessDebugging()
+        when (akcija) {
+            si.safeer.lina.shell.AdbKeyWatch.SEZNANI -> startAudioSetup()
+            si.safeer.lina.shell.AdbKeyWatch.BREZZICNO -> openWirelessDebugging()
+            else -> odpriResitevZdravja(i.getStringExtra(si.safeer.lina.shell.TajnicaZdravje.EXTRA_VZROK))
+        }
         return true
+    }
+
+    /** Naloga 93: en dotik obvestila zdravja do resitve (ponovna prijava brez terminala, seznanitev, vloga, baterija). */
+    private fun odpriResitevZdravja(vzrok: String?) {
+        when (runCatching { si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.valueOf(vzrok ?: "") }.getOrNull()) {
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.PRIJAVA_GOOGLE_POTEKLA,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.PRIJAVA_GOOGLE_KMALU,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.MOZGANI_NISO_NASTAVLJENI,
+            -> odpriNastavitveKljucev()
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.KLJUC_ADB_PREKLICAN -> startAudioSetup()
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.NI_PRIVZETA_ZA_KLICE -> requestDialerRole()
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.BATERIJA_OMEJENA -> requestBackgroundRunning()
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.DOVOLJENJA_KLICEV, null -> showTab(Zavihek.TELEFON)
+        }
     }
 
     /** Dotik obvestila »Na voljo je Lina X.Y.Z«: Nastavitve > Posodobitev z gumbom Posodobi. */
@@ -1184,6 +1209,9 @@ class DialerActivity : Activity() {
         val host = config.wsUrl.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: config.wsUrl
         val (color, text) = when {
             pairingMessage != null -> R.color.ring to pairingMessage!!
+            // Naloga 93: napaka zdravja je rdeca tudi, ce je kljuc "nastavljen" (prej zeleno ob potekli prijavi Google).
+            si.safeer.lina.shell.TajnicaZdravje.skupno(this) == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA ->
+                R.color.bad to (si.safeer.lina.shell.TajnicaZdravje.besediloStanja(this) ?: getString(R.string.zdravje_napaka))
             pcConnected -> R.color.live to getString(R.string.lina_answers_pc)
             !isDefault -> R.color.bad to getString(R.string.lina_silent_no_role)
             localReady -> R.color.live to getString(R.string.lina_answers_local)
@@ -1251,7 +1279,10 @@ class DialerActivity : Activity() {
         val held = ShellClient(this).sessionHeld()
         val (done, text, action) = when (audioStatus) {
             null -> Triple(false, getString(R.string.audio_checking), null)
-            CallAudioBridge.Status.READY -> Triple(
+            // Naloga 93: drzana seja zvok se nosi, nova povezava pa je bila zavrnjena - ne zeleno, ampak posteno stanje.
+            CallAudioBridge.Status.READY -> if (si.safeer.lina.shell.TajnicaZdravje.adb(this) == si.safeer.lina.protocol.ZdravjeTajnice.Adb.PREKLICAN) {
+                Triple(false, getString(R.string.zdravje_adb_preklican_stanje), getString(R.string.wireless_debugging))
+            } else Triple(
                 true,
                 if (held) getString(R.string.audio_ready_held) else getString(R.string.audio_ready_detached),
                 getString(R.string.wireless_debugging),
@@ -1270,6 +1301,9 @@ class DialerActivity : Activity() {
             )
         }
         stepAudio.render(done, text, action)
+        // Pri SETUP_REQUIRED je glavno dejanje ze Nastavi (seznanitev); sicer je Znova seznani dodaten gumb.
+        findViewById<View>(R.id.stepAudioRepair).visibility =
+            if (audioStatus == null || audioStatus == CallAudioBridge.Status.SETUP_REQUIRED) View.GONE else View.VISIBLE
     }
 
     /**
