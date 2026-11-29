@@ -232,6 +232,8 @@ export function navodiloKljucaGemini(status: number, surovo: string): { sporocil
   }
   if (ima("API_KEY_INVALID", "API_KEY_EXPIRED")) return { sporocilo: NAVODILA_GEMINI.neveljaven, vzrok: "kljuc" };
   if (ima("SERVICE_DISABLED")) return { sporocilo: NAVODILA_GEMINI.izklopljen, vzrok: "kljuc" };
+  // naloga 81 (pregled 80 #4): 429 z obracunom ali dobroimetjem ni omejitev (cakanje ne pomaga)
+  if (vzrokNapake(status, surovo) === "dobroimetje") return { sporocilo: razlogVzroka("gemini", "dobroimetje"), vzrok: "dobroimetje" };
   if (status === 429 || e.status === "RESOURCE_EXHAUSTED") return { sporocilo: NAVODILA_GEMINI.kvota, vzrok: "omejitev" };
   if (status === 401 || status === 403) return { sporocilo: NAVODILA_GEMINI.dovoljenje, vzrok: "kljuc" };
   return null;
