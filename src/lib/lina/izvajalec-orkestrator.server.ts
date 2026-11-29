@@ -22,8 +22,11 @@ type AktivnaNalogaOrkestratorja = {
   naDogodek: (d: Dogodek) => void;
   ustavljeno: boolean;
   casovnik?: ReturnType<typeof setInterval>;
-  /** Naloga 38: vprasanje, ki je bilo poslano napravi te naloge, in zgostitev prikaza, ki jo je naprava videla. */
-  poslano?: { zahtevaId: string; zgostitev: string; orodje: string; predogled: string };
+  /**
+   * Naloga 38: vprasanja, poslana napravi te naloge, in zgostitev prikaza, ki jo je naprava videla. Naloga 87 (R2-10): vec hkrati
+   * (cakanje + odlozeni koraki), po zahtevaId.
+   */
+  poslano: Map<string, { zgostitev: string; orodje: string; predogled: string }>;
 };
 
 export class IzvajalecOrkestrator implements Izvajalec {
@@ -52,6 +55,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
       posiljatelj: naloga.posiljatelj,
       naDogodek,
       ustavljeno: false,
+      poslano: new Map(),
     };
     this.aktivne.set(naloga.id, zapis);
 
@@ -62,7 +66,18 @@ export class IzvajalecOrkestrator implements Izvajalec {
 
     let zadnjiStDogodka = 0;
     let zadnjaFaza = "";
-    let poslanoCakanjeId: string | null = null;
+    // naloga 87 (R2-10): vprasanje v odlozenem koraku (faza caka-potrditev brez cakanja) gre telefonu kot odobritev, iz shrambe
+    const posljiOdlozeno = (vprasanjeId: string, klic: { ime: string; argumenti?: Record<string, unknown> }) => {
+      if (zapis.poslano.has(vprasanjeId)) return;
+      const shranjeno = stanjeVprasanjZaRoot(this.root).vprasanja.find((x) => x.id === vprasanjeId && x.stanje === "caka");
+      if (!shranjeno) return;
+      const orodje = shranjeno.orodje ?? klic.ime;
+      const opis = orodje.startsWith("kernel_") ? `Ga izvedem? (${orodje})` : `Potrditev za izvedbo orodja ${orodje}`;
+      const predogled = shranjeno.predogled ?? JSON.stringify(klic.argumenti ?? {}).slice(0, 1000);
+      const zg = zgostitevPrikaza(orodje, predogled, opis);
+      zapis.poslano.set(vprasanjeId, { zgostitev: zg, orodje, predogled });
+      naDogodek({ vrsta: "odobritev", zahtevaId: vprasanjeId, orodje, opis, predogled, zgostitev: zg });
+    };
 
     const opazuj = async () => {
       if (zapis.ustavljeno) return;
@@ -80,8 +95,9 @@ export class IzvajalecOrkestrator implements Izvajalec {
       }
 
       // Preveri vprašanja in potrditve (npr. dodeli_pomocniku ali tvegano orodje)
-      if (stanje.cakanje && stanje.cakanje.vprasanjeId && poslanoCakanjeId !== stanje.cakanje.vprasanjeId) {
-        poslanoCakanjeId = stanje.cakanje.vprasanjeId;
+      for (const e of stanje.odlozeni ?? []) if (e.vprasanjeId) posljiOdlozeno(e.vprasanjeId, e.klic);
+
+      if (stanje.cakanje && stanje.cakanje.vprasanjeId && !zapis.poslano.has(stanje.cakanje.vprasanjeId)) {
         const k = stanje.odprti.find((x) => x.id === stanje.cakanje!.klicId);
         // naloga 38 (Q1): telefon vidi predogled in orodje SHRANJENEGA vprasanja (to se odobri), ne surovih argumentov modela
         const shranjeno = stanjeVprasanjZaRoot(this.root).vprasanja.find((x) => x.id === stanje.cakanje!.vprasanjeId);
@@ -92,7 +108,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
           : orodje.startsWith("kernel_") ? `Ga izvedem? (${orodje})` : `Potrditev za izvedbo orodja ${orodje}`);
         const predogled = shranjeno?.predogled ?? JSON.stringify(k?.argumenti ?? (stanje.cakanje.pomocnik ? { pomocnik: stanje.cakanje.pomocnik } : {})).slice(0, 1000);
         const zg = zgostitevPrikaza(orodje, predogled, opis);
-        zapis.poslano = { zahtevaId: stanje.cakanje.vprasanjeId, zgostitev: zg, orodje, predogled };
+        zapis.poslano.set(stanje.cakanje.vprasanjeId, { zgostitev: zg, orodje, predogled });
         naDogodek({
           vrsta: "odobritev",
           zahtevaId: stanje.cakanje.vprasanjeId,
@@ -136,8 +152,8 @@ export class IzvajalecOrkestrator implements Izvajalec {
 
     // naloga 38: naprava odobri samo vprasanje, ki ga je ta naloga poslala njej, in samo z zgostitvijo prikaza, ki ga je videla
     // (prej: katero koli cakajoce vprasanje in brez zgostitve je streznik vstavil pravo - odobritev brez ogleda)
-    const p = a.poslano;
-    if (!p || p.zahtevaId !== zahtevaId) throw new Error("Vprasanje ne pripada tej nalogi.");
+    const p = a.poslano.get(zahtevaId);
+    if (!p) throw new Error("Vprasanje ne pripada tej nalogi.");
     if (dovoli && (typeof zgostitev !== "string" || zgostitev !== p.zgostitev)) throw new Error("Zgostitev prikaza se ne ujema.");
     const stanje = stanjeVprasanjZaRoot(this.root);
     const vprasanje = stanje.vprasanja.find((x) => x.id === zahtevaId && x.stanje === "caka");
