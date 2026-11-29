@@ -123,7 +123,7 @@ function vprasanjeBrezNadomestka(nacrt: NacrtMozganov, poskuseni: readonly Mozga
 export async function klicZNadomestnim<T extends { ok: boolean; sporocilo?: string; vzrok?: string }>(
   nacrt: NacrtMozganov,
   klic: (m: Mozgani) => Promise<T>,
-): Promise<{ rezultat: T | { ok: false; sporocilo: string }; mozgani: OznakaMozganov; izbran: Mozgani }> {
+): Promise<{ rezultat: T | { ok: false; sporocilo: string }; mozgani: OznakaMozganov; izbran: Mozgani; sibkejsi?: Mozgani }> {
   const poskusi = [nacrt.red[0]!, ...nadomestki(nacrt.red)];
   const oznaka = (m: Mozgani, i: number): OznakaMozganov => ({ ponudnik: m.provider, model: m.model, stopnja: nacrt.stopnja, razlog: nacrt.razlog, ...(i > 0 ? { preklop: true as const } : {}) });
   let vzrok = "";
@@ -140,7 +140,9 @@ export async function klicZNadomestnim<T extends { ok: boolean; sporocilo?: stri
     if (preklopi.length > NAJVEC_PREKLOPOV) preklopi.shift();
     console.warn(`LINA MOZGANI: preklop ${zapis.iz} -> ${zapis.na} (${nacrt.stopnja}): ${vzrok}`);
   }
-  return { rezultat: { ok: false, sporocilo: vprasanjeBrezNadomestka(nacrt, poskusi, vzrok) }, mozgani: oznaka(poskusi[0]!, 0), izbran: poskusi[0]! };
+  // naloga 49: sibkejsi kandidat (iz istega nacrta, torej z istim filtrom zaupnosti) za lastnikov enkraten »Da, uporabi sibkejsega«
+  const sibkejsi = nacrt.red.find((k) => !poskusi.includes(k));
+  return { rezultat: { ok: false, sporocilo: vprasanjeBrezNadomestka(nacrt, poskusi, vzrok) }, mozgani: oznaka(poskusi[0]!, 0), izbran: poskusi[0]!, ...(sibkejsi ? { sibkejsi } : {}) };
 }
 
 // --- nastavitve (samo lastnik) ----------------------------------------------------------------------------------------

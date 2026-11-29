@@ -4,6 +4,9 @@ import { casBesedilo, jeKoledarskaNamera, navodiloIzluscenja, odgovorDneva, razb
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
 import { activeBrain, pogovorBrain, razlogBrezAsistentke } from "./keys.server.ts";
 import { klicZNadomestnim, nacrtMozganov, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
+import { idKandidata } from "./izbira-mozganov.ts";
+import { IME_PONUDNIKA } from "./types.ts";
+import { randomBytes } from "node:crypto";
 import { hideSecret, callProvider } from "./providers.ts";
 import { loadPravila } from "./pravila.server.ts";
 import { navodiloSkilov, SKILI_ASISTENTKE, type SkilAsistentke } from "./skili-asistentka.ts";
@@ -632,6 +635,16 @@ export async function pomagajZSlovenskimModelom(
   return null;
 }
 
+/**
+ * Naloga 49 (tocka 2): enkratna ponudba sibkejsega modela za TO sporocilo, ko najmocnejsi kljuc ni dosegljiv. Id je nakljucen (128 bit),
+ * gre samo v odgovor vmesniku (ne v zgodovino, ne modelu), velja 10 minut, porabi ga en klik lastnika (requireOwner). Brez klika se ne
+ * zgodi nic; nastavitve se ne spremenijo (ni »vedno«).
+ */
+const ROK_PONUDBE_MS = 10 * 60_000;
+const NAJVEC_PONUDB = 20;
+const ponudbeSibkejsega = new Map<string, { root: string; besedilo: string; kandidat: string; potece: number }>();
+export type PonudbaSibkejsega = { id: string; model: string };
+
 export async function asistentPogovor(
   besedilo: string,
   token: string | null,
@@ -639,7 +652,9 @@ export async function asistentPogovor(
   priponke?: unknown,
   odvNovic?: NovicePogovorOdv,
   odvGithub?: OdvGithubKoda,
-): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[] }> {
+  /** Naloga 49: kandidat iz porabljene ponudbe (samo asistentPogovorSibkejsi) - velja samo za to sporocilo. */
+  vsiliKandidat?: string,
+): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; sibkejsi?: PonudbaSibkejsega }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const zgodovina = await asistentZgodovina(token, root);
@@ -726,6 +741,12 @@ export async function asistentPogovor(
     // napaka pri izbiri ne ustavi pogovora: velja izbrani model za pogovor ali isti kot za klice
     zapisiNapako("izbira_mozganov_ni_uspela", napaka);
     nacrt = null;
+  }
+  if (vsiliKandidat !== undefined) {
+    // kandidat mora biti v nacrtu ZDAJ (isti filter zaupnosti: s podatkom tretjih nikoli brezplacni); samo ta, brez nadomestkov
+    const k = nacrt?.red.find((x) => idKandidata(x) === vsiliKandidat);
+    if (!nacrt || !k) return { ok: false, sporocilo: "Šibkejši model za to sporočilo ni več na voljo. Pošljite sporočilo znova.", zgodovina };
+    nacrt = { ...nacrt, razlog: "lastnik je za to sporočilo izbral šibkejši model", red: [k] };
   }
   // stranski klici (ucenje-lh, koledar, povzetek, omniroute in slovenska rezerva) ostanejo na stari poti; usmerjen je samo glavni odgovor
   const brain = (await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
@@ -846,6 +867,13 @@ export async function asistentPogovor(
     } else if (sporocilo.includes("504")) {
       sporocilo = "Ponudnik modela ni pravočasno odgovoril (504). Poskusite znova.";
     }
+    if (izbira?.sibkejsi && vsiliKandidat === undefined) {
+      const id = randomBytes(16).toString("hex");
+      for (const [k, v] of ponudbeSibkejsega) if (v.potece <= Date.now() || ponudbeSibkejsega.size >= NAJVEC_PONUDB) ponudbeSibkejsega.delete(k);
+      ponudbeSibkejsega.set(id, { root, besedilo: novo, kandidat: idKandidata(izbira.sibkejsi), potece: Date.now() + ROK_PONUDBE_MS });
+      const model = `${IME_PONUDNIKA[izbira.sibkejsi.provider]} ${izbira.sibkejsi.model}`;
+      return { ok: false, sporocilo: `${sporocilo} Za to eno sporočilo lahko kliknete »Da, uporabi šibkejšega«.`, zgodovina, sibkejsi: { id, model } };
+    }
     return { ok: false, sporocilo, zgodovina };
   }
   let cisto = hideSecret(rezultat.text, izbira?.izbran.key ?? brain.key).replace(/^Lina:\s*/i, "").trim();
@@ -869,6 +897,18 @@ export async function asistentPogovor(
   // povzetek celotne zgodovine gre po stari poti (brain), ne k samodejno izbranemu
   void posodobiPovzetek(root, nova, brain);
   return { ok: true, sporocilo: "", zgodovina: nova };
+}
+
+/** Naloga 49 (tocka 2): lastnikov klik »Da, uporabi sibkejsega« - porabi ponudbo (enkratno) in odgovori na TO sporocilo s sibkejsim modelom. */
+export async function asistentPogovorSibkejsi(id: unknown, token: string | null, dir?: string): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[] }> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  const p = typeof id === "string" ? ponudbeSibkejsega.get(id) : undefined;
+  if (typeof id === "string") ponudbeSibkejsega.delete(id);
+  if (!p || p.root !== root || p.potece <= Date.now()) {
+    return { ok: false, sporocilo: "Ponudba šibkejšega modela je potekla ali je že porabljena. Pošljite sporočilo znova.", zgodovina: await asistentZgodovina(token, root) };
+  }
+  return asistentPogovor(p.besedilo, token, root, undefined, undefined, undefined, p.kandidat);
 }
 
 /**

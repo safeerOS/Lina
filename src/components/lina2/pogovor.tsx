@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { en, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
-import { asistentFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn } from "@/lib/lina/functions.ts";
+import { asistentFn, asistentSibkejsiFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn } from "@/lib/lina/functions.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
 import { PRIVZETE_NASTAVITVE_OBVESTIL, odlociObvestilo } from "@/lib/lina/obvestila-odlocitev.ts";
 import { pregledDneva, razberiCas, uraBesedilo, type ZapisKoledar } from "@/lib/lina/koledar.ts";
@@ -125,6 +125,8 @@ export function AsistentPanel({
   const [besedilo, setBesedilo] = useState("");
   const [caka, setCaka] = useState(false);
   const [napaka, setNapaka] = useState("");
+  // naloga 49: enkratna ponudba sibkejsega modela za zadnje sporocilo (id iz odgovora streznika; nikoli v zgodovini)
+  const [sibkejsi, setSibkejsi] = useState<{ id: string; model: string; besedilo: string } | null>(null);
   const [namig, setNamig] = useState("");
   const [kopiranoCas, setKopiranoCas] = useState<string | null>(null);
   const [stanje, setStanje] = useState<StanjeMika>("mirno");
@@ -255,6 +257,7 @@ export function AsistentPanel({
     setAktivno(true);
     setCaka(true);
     setNapaka("");
+    setSibkejsi(null);
     setNamig("");
     const oznaka = zPriponkami.length ? `📎 ${zPriponkami.map((p) => p.datoteka.name).join(", ")}` : "";
     setSporocila((prej) => [...prej, { vloga: "lastnik", besedilo: [novo, oznaka].filter(Boolean).join("\n"), cas: new Date().toISOString() }]);
@@ -269,6 +272,7 @@ export function AsistentPanel({
       setSporocila(izid.zgodovina);
       if (!izid.ok) {
         setNapaka(sporociloStreznika(izid.sporocilo));
+        if ("sibkejsi" in izid && izid.sibkejsi) setSibkejsi({ ...izid.sibkejsi, besedilo: novo });
         // Znanje 22. 11. 2026: ob napaki uporabnikovo besedilo ostane (ne izgine), da lahko samo pritisne Poslji znova.
         if (vsebina === undefined) setBesedilo((prej) => prej || novo);
         // Neuspesno poslane priponke se vrnejo v vrstico, da jih uporabniku ni treba izbrati znova.
@@ -286,6 +290,31 @@ export function AsistentPanel({
       if (ziv.current) setCaka(false);
     }
   }
+
+  /** Naloga 49: en klik = to eno sporocilo s sibkejsim modelom (streznik ponudbo porabi; brez klika se ne zgodi nic). */
+  async function uporabiSibkejsega() {
+    const p = sibkejsi;
+    if (!p || caka) return;
+    setSibkejsi(null);
+    setCaka(true);
+    setNapaka("");
+    try {
+      const izid = await asistentSibkejsiFn({ data: { id: p.id } });
+      if (!ziv.current) return;
+      setSporocila(izid.zgodovina);
+      if (!izid.ok) setNapaka(sporociloStreznika(izid.sporocilo));
+      else setBesedilo((prej) => (prej === p.besedilo ? "" : prej));
+    } catch (e) {
+      setNapaka(fault(e));
+    } finally {
+      if (ziv.current) setCaka(false);
+    }
+  }
+  const gumbSibkejsi = sibkejsi ? (
+    <button type="button" disabled={caka} className="lina-gumb-majhen mt-1" onClick={() => void uporabiSibkejsega()}>
+      {t("pogovorSibkejsi")} ({sibkejsi.model}, {t("pogovorSibkejsiNamig")})
+    </button>
+  ) : null;
 
   async function zacniSnemanje() {
     setAktivno(true);
@@ -466,6 +495,7 @@ export function AsistentPanel({
           {poslusam ? <p className="lina-odgovor-stanje">{t("mikPoslusam")}</p> : null}
           {stanje === "prepisujem" ? <p className="lina-odgovor-stanje">{t("mikPrepisujem")}</p> : null}
           {napaka ? <p role="alert" className="lina-odgovor-napaka">{napaka}</p> : null}
+          {gumbSibkejsi}
           {namig ? <p className="lina-odgovor-stanje">{namig}</p> : null}
         </div>
         <div className="lina-odgovor-gumbi">
@@ -704,6 +734,7 @@ export function AsistentPanel({
         </div>
 
         {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)] px-1">{napaka}</p> : null}
+        {gumbSibkejsi ? <div className="px-1">{gumbSibkejsi}</div> : null}
         {namig ? <p className="mt-2 text-sm text-[var(--color-brass)] px-1">{namig}</p> : null}
         {priponke.length ? (
           <ul className="mt-2 flex flex-wrap gap-2 px-1" aria-label={t("pogovorPrilozi")}>
