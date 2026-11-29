@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -272,7 +273,7 @@ describe("naloga-izhodni-filter: vgradnja v callProvider", { concurrency: 1 }, (
   });
 
   it("besedilni preizkus: vgradnja v providers.ts, cistost izhodni-filter.ts in locen dnevnik .server.ts", async () => {
-    const koren = path.dirname(new URL(import.meta.url).pathname);
+    const koren = path.dirname(fileURLToPath(import.meta.url));
     const providersKoda = await readFile(path.join(koren, "providers.ts"), "utf8");
     const cistaKoda = await readFile(path.join(koren, "izhodni-filter.ts"), "utf8");
     const streznikKoda = await readFile(path.join(koren, "izhodni-filter.server.ts"), "utf8");

@@ -4,6 +4,7 @@
  * XDG_RUNTIME_DIR in HOME); brez LINA_ZASLON_ZIVO=1 ali na lastnikovem zaslonu/vodilu se preskocijo. Tocke iz POROCILA-64, razdelek 6.
  */
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { after, before, describe, it } from "node:test";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, readFile } from "node:fs/promises";
@@ -20,7 +21,7 @@ const ZIVO =
   !okolje.XDG_RUNTIME_DIR.startsWith("/run/user") &&
   !(okolje.DBUS_SESSION_BUS_ADDRESS ?? "").includes("/run/user/");
 
-const KOREN = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..", "..");
+const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const OKNO_PY = path.join(KOREN, "scripts", "preizkus", "okno-atspi.py");
 const otroci: ChildProcess[] = [];
 let mapa = "";

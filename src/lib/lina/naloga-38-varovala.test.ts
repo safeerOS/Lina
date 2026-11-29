@@ -1,6 +1,7 @@
 // Naloga 38: varovala za orodja, uvozena iz dela Antigravity (slepi pregled A/B/C). Vsak preizkus je VARNO pognati tudi na drevesu
 // brez popravkov (557f6d0): nic ne zazene prave naprave, ne brise zunaj zacasne mape in ne kopira mape same vase.
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { spawn } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -193,7 +194,7 @@ test("naloga 82: dopolniPath na Windows PATH pusti nespremenjen (\\usr\\bin na k
   assert.equal(dopolniPath(undefined, "C:\\Users\\u", true), "");
   // kopija v vticniku (ne sme uvoziti kode Line) mora ostati enaka tej funkciji
   const telo = (s: string) => s.slice(s.indexOf("function dopolniPath"), s.indexOf("\n}\n", s.indexOf("function dopolniPath"))).split("\n").slice(1).join("\n");
-  const koren = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../..");
+  const koren = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
   const vticnik = await readFile(path.join(koren, "server/plugins/lina-zagon.ts"), "utf8");
   const lina = await readFile(path.join(koren, "src/lib/lina/claude-naloge.server.ts"), "utf8");
   assert.ok(telo(lina).includes("if (windows)"), "varovalo Windows v claude-naloge.server.ts");
@@ -219,7 +220,7 @@ test("A12/A13: Lina-Kernel - lupina in ADB, ki spremeni napravo, sta zavrnjena; 
   await mkdir(bin);
   await writeFile(path.join(bin, "adb"), `#!/bin/sh\necho "$@" >> "${baza}/adb-klici"\n`);
   await chmod(path.join(bin, "adb"), 0o755);
-  const skripta = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../../scripts/lina-kernel.py");
+  const skripta = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../scripts/lina-kernel.py");
   const proc = spawn("python3", ["-I", skripta, "--host", "127.0.0.1", "--port", String(vrata)], {
     env: { PATH: `${bin}:/usr/bin:/bin`, HOME: baza, LINA_KERNEL_TOKEN: zeton },
     stdio: ["ignore", "pipe", "pipe"],

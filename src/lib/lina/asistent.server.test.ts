@@ -15,7 +15,7 @@ import { IzvajalecClaudeCode, type Dogodek, type Izvajalec, type Naloga } from "
 import {
   AsistentStreznik, NAJVEC_NEZNANIH_NA_MINUTO, NAJVEC_POVEZAV_NA_NASLOV, NAJVEC_ZAHTEV_NA_MINUTO, NAJVEC_ZAVRNITEV_NA_MINUTO, POT, odtisPotrdila, potrdiloAsistenta, ustvariPotrdilo, zasebenNaslov, zasebenOdjemalec,
 } from "./asistent-streznik.server.ts";
-import { idIzKljuca, nizDogodkov, nizNaloge, nizOdobritve, nizUstavitve, potVticnice, zgostitevPrikaza, type Dokaz } from "./kanal-claude.ts";
+import { idIzKljuca, nizDogodkov, nizNaloge, nizOdobritve, nizUstavitve, zgostitevPrikaza, type Dokaz } from "./kanal-claude.ts";
 import { preberiKanal, pripraviKanal } from "./kanal-claude.server.ts";
 
 const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -341,20 +341,21 @@ function zagonKanala(dir: string) {
 
 test("od telefona do Claude Code: naloga v sejo, zahteva za odobritev na telefon, podpisana odobritev v Claude Code, izid nazaj", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-"));
-  await pripraviKanal([ANA], dir);
+  // naloga 88: pot iz pripraviKanal (na Windows ime cevi iz nastavitve kanala; potK brez imena tam vrze PRED try in kanal ostane ziv)
+  const { pot: potK } = await pripraviKanal([ANA], dir);
   const p: ChildProcess = zagonKanala(dir);
   const izhod: Array<Record<string, any>> = [];
   let ost = "";
   p.stdout!.setEncoding("utf8");
   p.stdout!.on("data", (k: string) => { ost += k; let i; while ((i = ost.indexOf("\n")) >= 0) { izhod.push(JSON.parse(ost.slice(0, i))); ost = ost.slice(i + 1); } });
   const poslji = (x: unknown) => p.stdin!.write(JSON.stringify(x) + "\n");
-  const izv = new IzvajalecClaudeCode({ pot: potVticnice(dir), zeton: async () => (await preberiKanal(dir)).zeton, ozjiKrog: () => new Set([ANA.id]) });
+  const izv = new IzvajalecClaudeCode({ pot: potK, zeton: async () => (await preberiKanal(dir)).zeton, ozjiKrog: () => new Set([ANA.id]) });
   const s = new AsistentStreznik({ root: dir, izvajalec: izv, dnevnik: () => {} });
   try {
     poslji({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "lazni-claude", version: "0" } } });
     await caka(() => izhod.some((x) => x.id === 1), 15000);
     poslji({ jsonrpc: "2.0", method: "notifications/initialized" });
-    await caka(() => existsSync(potVticnice(dir)));
+    await caka(() => existsSync(potK));
     const { vrata, odtis } = await s.zazeni();
     const { cert } = await potrdiloAsistenta(dir);
     const z = (m: string, pot: string, t?: unknown) => zahteva(vrata, cert, odtis, m, pot, t);
@@ -387,7 +388,8 @@ test("od telefona do Claude Code: naloga v sejo, zahteva za odobritev na telefon
 
 test("naloga 25 (slepi pregled 1): /ustavi med zacni (izvajalec bere programe) - naloga ne pride v sejo Claude Code, POST 409", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-"));
-  await pripraviKanal([ANA], dir);
+  // naloga 88: pot iz pripraviKanal (na Windows ime cevi iz nastavitve kanala; potK brez imena tam vrze PRED try in kanal ostane ziv)
+  const { pot: potK } = await pripraviKanal([ANA], dir);
   const p: ChildProcess = zagonKanala(dir);
   const izhod: Array<Record<string, any>> = [];
   let ost = "";
@@ -397,7 +399,7 @@ test("naloga 25 (slepi pregled 1): /ustavi med zacni (izvajalec bere programe) -
   let odpri!: () => void;
   const vrata = new Promise<void>((r) => { odpri = r; });
   let beri = 0;
-  const izv = new IzvajalecClaudeCode({ pot: potVticnice(dir), zeton: async () => (await preberiKanal(dir)).zeton, ozjiKrog: () => new Set([ANA.id]),
+  const izv = new IzvajalecClaudeCode({ pot: potK, zeton: async () => (await preberiKanal(dir)).zeton, ozjiKrog: () => new Set([ANA.id]),
     programi: async () => { if (++beri === 1) await vrata; return []; } });
   const s = new AsistentStreznik({ root: dir, izvajalec: izv, dnevnik: () => {} });
   let r: Promise<{ status: number }> | undefined;
@@ -405,7 +407,7 @@ test("naloga 25 (slepi pregled 1): /ustavi med zacni (izvajalec bere programe) -
     poslji({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "lazni-claude", version: "0" } } });
     await caka(() => izhod.some((x) => x.id === 1), 15000);
     poslji({ jsonrpc: "2.0", method: "notifications/initialized" });
-    await caka(() => existsSync(potVticnice(dir)));
+    await caka(() => existsSync(potK));
     const { vrata: v, odtis } = await s.zazeni();
     const { cert } = await potrdiloAsistenta(dir);
     const z = (m: string, pot: string, t?: unknown) => zahteva(v, cert, odtis, m, pot, t);

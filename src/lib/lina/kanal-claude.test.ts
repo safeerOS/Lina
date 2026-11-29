@@ -114,6 +114,9 @@ function zagonKanala(dir: string, okolje: Record<string, string> = {}) {
 async function zazeniKanal(o: { krog?: Naprava[]; okolje?: Record<string, string>; pripravi?: boolean; init?: boolean; dir?: string } = {}): Promise<Kanal> {
   const dir = o.dir ?? (await mkdtemp(path.join(tmpdir(), "lk-")));
   if (o.pripravi !== false) await pripraviKanal(o.krog ?? [ANA, BOR], dir);
+  // naloga 88: pot PRED zagonom kanala (na Windows ime cevi iz nastavitve; brez nastavitve cevi ni, pot ostane prazna)
+  const { imeCevi } = await preberiKanal(dir);
+  const pot = (() => { try { return potVticnice(dir, undefined, imeCevi); } catch { return ""; } })();
   const p = zagonKanala(dir, o.okolje);
   const izhodi: Array<Record<string, any>> = [];
   let ostanek = "";
@@ -130,7 +133,7 @@ async function zazeniKanal(o: { krog?: Naprava[]; okolje?: Record<string, string
   p.stderr!.on("data", (k) => { napake += String(k); });
   const poslji = (x: unknown) => { p.stdin!.write((typeof x === "string" ? x : JSON.stringify(x)) + "\n"); };
   const k: Kanal = {
-    p, dir, pot: potVticnice(dir), izhod: izhodi, napake: () => napake, poslji,
+    p, dir, pot, izhod: izhodi, napake: () => napake, poslji,
     obvestila: (m) => izhodi.filter((x) => x.method === m),
     pospravi: async () => {
       if (p.exitCode === null && p.signalCode === null) await izhod(p, 1);

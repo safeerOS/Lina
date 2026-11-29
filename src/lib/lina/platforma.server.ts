@@ -119,6 +119,16 @@ export function ukazZagona(program: string, args: readonly string[], platforma: 
   return { ukaz: cmd, args: ["/d", "/v:off", "/s", "/c", `"${deli.map((d) => `"${d}"`).join(" ")}"`], windowsVerbatimArguments: true };
 }
 
+/**
+ * Naloga 88 (preverjeno na pravem Windows 29. 11. 2026): prisilna ustavitev CELEGA drevesa procesov. Na Windows process.kill(-pid) ne
+ * deluje, otrok.kill() pa ustavi samo neposrednega otroka (cmd.exe agenta .cmd) - potomec ostane ziv in drzi cevi odprte. Windows:
+ * taskkill /T /F z absolutno potjo; drugod null = SIGKILL skupini procesov (otrok zagnan z detached).
+ */
+export function ukazUstavitveDrevesa(pid: number, platforma: Platforma = platformaZdaj(), okolje: NodeJS.ProcessEnv = process.env): { ukaz: string; args: string[] } | null {
+  if (!jeWindows(platforma)) return null;
+  return { ukaz: path.win32.join(okolje.SystemRoot || okolje.SYSTEMROOT || "C:\\Windows", "System32", "taskkill.exe"), args: ["/pid", String(pid), "/T", "/F"] };
+}
+
 /** Prazna naprava za datoteke v nastavitvah gita (prazen globalni config, atributi): "NUL" na Windows, sicer /dev/null. */
 export function praznaNaprava(platforma: Platforma = platformaZdaj()): string {
   return jeWindows(platforma) ? "NUL" : "/dev/null";

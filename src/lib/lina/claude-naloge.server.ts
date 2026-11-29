@@ -97,6 +97,7 @@ import {
   pripraviPregled,
   pripraviSporMape,
   privzetoIzvedi,
+  ubijDrevo,
   spremenjeneDatoteke,
   ukazZMejo,
   ustvariKopijo,
@@ -420,7 +421,8 @@ const ROK_PREVERBE_MS = 8000;
 /**
  * Preverba zagona brez okna (vodja 24. 11. 03:15: »agent se pokaze samo po uspesni preverbi zagona brez okna«): program dobi okolje agenta
  * BREZ DISPLAY in WAYLAND_DISPLAY (namizni program ne odpre okna), odklopljen v svoji skupini procesov, izpis omejen. Po roku je ubita
- * CELA skupina s SIGKILL (24. 11.: `timeout` freebuffa ni ustavil, ker je program ignoriral SIGTERM in imel otroke).
+ * CELA skupina s SIGKILL (24. 11.: `timeout` freebuffa ni ustavil, ker je program ignoriral SIGTERM in imel otroke); na Windows celo drevo s
+ * taskkill /T (naloga 88: agent .cmd je cmd.exe -> node, otrok.kill je ustavil samo cmd.exe).
  */
 export const privzetaPreverba: PreverbaZagona = (program, args, rokMs) =>
   new Promise((razresi) => {
@@ -445,11 +447,7 @@ export const privzetaPreverba: PreverbaZagona = (program, args, rokMs) =>
     otrok.stderr?.on("data", beri);
     const rok = setTimeout(() => {
       potekel = true;
-      try {
-        process.kill(-(otrok.pid as number), "SIGKILL");
-      } catch {
-        otrok.kill("SIGKILL");
-      }
+      ubijDrevo(otrok);
     }, rokMs);
     // ce bi kak potomec obdrzal cevi odprte, preverba vseeno konca
     const varovalo = setTimeout(() => konec(null), rokMs + 2000);

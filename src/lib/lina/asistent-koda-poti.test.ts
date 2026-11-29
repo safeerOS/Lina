@@ -22,6 +22,8 @@ for (const [mapa, oznaka] of [
   n38Write(n38Join(n38Dom, mapa, oznaka), "{}");
 }
 process.env.HOME = n38Dom;
+// naloga 88: os.homedir() na Windows bere USERPROFILE, ne HOME - brez tega je preizkus na pravem Windows bral pravo domaco mapo
+process.env.USERPROFILE = n38Dom;
 
 test("Lina samostojno odgovori na vprašanje o poti do izvorne kode brez klica zunanjega modela", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lina-koda-"));

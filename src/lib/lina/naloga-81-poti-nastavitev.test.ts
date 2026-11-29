@@ -4,13 +4,14 @@
  * obstojecega podokna Nastavitev (sl, podokna-definicije.ts).
  */
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { en, sl } from "./besedila.ts";
 import { NASTAVITVE } from "./podokna-definicije.ts";
 
-const MAPA = path.dirname(new URL(import.meta.url).pathname);
+const MAPA = path.dirname(fileURLToPath(import.meta.url));
 
 describe("naloga 81: poti »Nastavitve → …« v sporocilih kazejo na obstojece podokno", () => {
   it("vsaka pot se zacne z oznako podokna Nastavitev", () => {

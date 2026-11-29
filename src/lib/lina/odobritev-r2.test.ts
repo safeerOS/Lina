@@ -12,7 +12,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { IzvajalecClaudeCode, type Dogodek } from "./asistent.server.ts";
 import {
-  NAJVEC_PREDOGLED, dokazPrijave, idIzKljuca, nizNaloge, nizOdobritve, ocistiZaTelefon, potVticnice, zgostitevPrikaza, type Dokaz,
+  NAJVEC_PREDOGLED, dokazPrijave, idIzKljuca, nizNaloge, nizOdobritve, ocistiZaTelefon, zgostitevPrikaza, type Dokaz,
 } from "./kanal-claude.ts";
 import { preberiKanal, pripraviKanal, type NapravaKroga } from "./kanal-claude.server.ts";
 
@@ -50,7 +50,7 @@ type Kanal = { p: ChildProcess; dir: string; pot: string; izhod: Array<Record<st
 
 async function zazeniKanal(): Promise<Kanal> {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-r2-"));
-  await pripraviKanal([ANA], dir);
+  const { pot } = await pripraviKanal([ANA], dir); // naloga 88: na Windows ime cevi iz nastavitve kanala
   const p = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", SKRIPTA], {
     cwd: KOREN, env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LINA_DATA: dir }, stdio: ["pipe", "pipe", "pipe"],
   });
@@ -65,7 +65,7 @@ async function zazeniKanal(): Promise<Kanal> {
   p.stderr!.on("data", () => {});
   const poslji = (x: unknown) => { p.stdin!.write(JSON.stringify(x) + "\n"); };
   const k: Kanal = {
-    p, dir, pot: potVticnice(dir), izhod, poslji, obvestila: (m) => izhod.filter((x) => x.method === m),
+    p, dir, pot, izhod, poslji, obvestila: (m) => izhod.filter((x) => x.method === m),
     pospravi: async () => {
       if (p.exitCode === null && p.signalCode === null) { p.kill("SIGTERM"); await new Promise((r) => p.once("exit", r)); }
       await rm(dir, { recursive: true, force: true });

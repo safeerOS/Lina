@@ -18,6 +18,7 @@ import {
   zgostitevPrikaza, type DodatekTelefona, type Dokaz,
 } from "./kanal-claude.ts";
 import { preberiKanal, pripraviKanal } from "./kanal-claude.server.ts";
+import { jeWindows } from "./platforma.server.ts";
 import { loadPravila, nastaviDodatekIzTelefona, poSpremembiDodatkov, type UskladitevDodatkov } from "./pravila.server.ts";
 
 const premor = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -234,8 +235,9 @@ test("dodatki: stanje za telefon = shranjeno stikalo + dejansko stanje; branje D
 
 /** Lazni kanal: opravi prijavo z zetonom kanala, zapise, kar posilja Lina, in poslje, kar preizkus zeli. */
 async function lazniKanal(dir: string) {
-  const { zeton } = await preberiKanal(dir);
-  const pot = potVticnice(dir);
+  // naloga 88: na Windows imenovana cev z imenom iz nastavitve kanala (kot asistent-telefon.server.ts)
+  const { zeton, imeCevi } = await preberiKanal(dir);
+  const pot = potVticnice(dir, undefined, imeCevi);
   const prejeto: Array<Record<string, any>> = [];
   let sock: net.Socket | null = null;
   const srv = net.createServer((s) => {
@@ -259,7 +261,7 @@ async function lazniKanal(dir: string) {
     });
   });
   const { mkdir } = await import("node:fs/promises");
-  await mkdir(path.dirname(pot), { recursive: true, mode: 0o700 });
+  if (!jeWindows()) await mkdir(path.dirname(pot), { recursive: true, mode: 0o700 });
   await new Promise<void>((ok) => srv.listen(pot, ok));
   return {
     pot, prejeto, poslji: (o: unknown) => sock!.write(JSON.stringify(o) + "\n"),

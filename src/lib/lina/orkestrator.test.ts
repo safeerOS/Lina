@@ -3,6 +3,7 @@
  * vprasanja-agentov. Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { mkdtemp, readFile, readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -383,7 +384,7 @@ describe("orkestrator: samopregled, stikalo in locitev", () => {
   });
 
   it("pot klica (tajnica) orkestratorja ne uvaza", async () => {
-    const dir = path.dirname(new URL(import.meta.url).pathname);
+    const dir = path.dirname(fileURLToPath(import.meta.url));
     for (const f of ["voice.server.ts", "service.server.ts", "twilio.server.ts", "brain.ts"]) {
       const v = await readFile(path.join(dir, f), "utf8").catch(() => "");
       assert.equal(/orkestrator/.test(v), false, f);
