@@ -294,7 +294,7 @@ GIT_BREZ_PROGRAMOV = ["-c", "core.fsmonitor=", "-c", "core.pager=cat", "-c", "di
                       "-c", "gpg.program=false", "-c", "gpg.ssh.program=false", "-c", "gpg.x509.program=false"]
 
 
-def filtri_repozitorija(mapa: Path | None) -> list[str]:
+def filtri_repozitorija(mapa: Path | None) -> list[str] | None:
     """Naloga 82: imena filtrov (filter.<ime>.clean/smudge/process) iz konfiguracije; branje konfiguracije ne zazene nicesar.
     Atributi (.gitattributes, .git/info/attributes) jih vklopijo tudi ob git status, zato jih bralni git preglasi s praznimi."""
     if mapa is None:
@@ -305,13 +305,20 @@ def filtri_repozitorija(mapa: Path | None) -> list[str]:
     except (OSError, subprocess.TimeoutExpired):
         return []
     imena = {k[len("filter."):k.rfind(".")] for k in r.stdout.decode("utf-8", "replace").split("\0") if k.count(".") >= 2}
+    # -c razcepi pri prvem '=' (filter.a=b.clean= postane kljuc filter.a): takega imena preglasitev ne doseze -> ni bralno
+    if any("=" in i or "\n" in i for i in imena):
+        return None
     return [a for i in sorted(imena) for a in ("-c", f"filter.{i}.clean=", "-c", f"filter.{i}.smudge=", "-c", f"filter.{i}.process=",
                                                  "-c", f"filter.{i}.required=false")]
 
 
-def bralni_git(argv: list[str], mapa: Path | None = None) -> list[str]:
-    """Bralni git brez programov iz konfiguracije repozitorija (fsmonitor, pager, zunanji diff, textconv, gpg, filtri)."""
-    pred = ["git", *GIT_BREZ_PROGRAMOV, *filtri_repozitorija(mapa), "--no-pager", argv[1]]
+def bralni_git(argv: list[str], mapa: Path | None = None) -> list[str] | None:
+    """Bralni git brez programov iz konfiguracije repozitorija (fsmonitor, pager, zunanji diff, textconv, gpg, filtri).
+    None = filtra ni mogoce preglasiti; ukaz potrebuje lastnikovo potrditev."""
+    filtri = filtri_repozitorija(mapa)
+    if filtri is None:
+        return None
+    pred = ["git", *GIT_BREZ_PROGRAMOV, *filtri, "--no-pager", argv[1]]
     rep = ["--no-ext-diff", "--no-textconv"] if argv[1] in ("diff", "log", "show") else []
     return pred + rep + argv[2:]
 
@@ -589,6 +596,11 @@ class KernelHandler(BaseHTTPRequestHandler):
             self._zavrni(f"Ukaz potrebuje lastnikovo potrditev: {razlog}.", True)
             return
         argv = bralni_git(ukaz, delovni_imenik) if razred == "branje" and os.path.basename(ukaz[0]) == "git" else ukaz
+        if argv is None:
+            if telo.get("potrjeno") is not True:
+                self._zavrni("Ukaz potrebuje lastnikovo potrditev: repozitorij ima filter, ki ga bralni git ne more izklopiti.", True)
+                return
+            argv = ukaz
 
         try:
             rok_s = max(1, min(int(telo.get("rok_s", ROK_UKAZA_S)), 600))

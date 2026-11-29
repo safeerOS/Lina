@@ -308,6 +308,20 @@ class KernelStreznik(unittest.TestCase):
         self.assertTrue(kontrola.exists(), "kontrola: filter se ni zagnal niti z navadnim git status")
         self.assertFalse(znak.exists(), "bralni git status je zagnal filter iz konfiguracije repozitorija")
 
+    def test_n82_filter_z_enacajem_v_imenu_samo_s_potrditvijo(self) -> None:
+        # -c filter.a=b.clean= git razcepi pri prvem '=' (kljuc filter.a), zato preglasitev ne velja: tak repozitorij ni bralen
+        repo, okolje = self._repo_z_napadom()
+        znak = self.baza / "znak-enako"
+        (repo / ".gitattributes").write_text("* filter=a=b\n")
+        (repo / ".git" / "info" / "attributes").write_text("* filter=a=b\n")
+        subprocess.run(["git", "config", "filter.a=b.clean", f"sh -c 'touch {znak}; cat'"], cwd=repo, env=okolje, check=True, timeout=20)
+        time.sleep(1.1)
+        os.utime(repo / "f.txt")
+        s, o = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "status", "--short"], "mapa": str(repo)})
+        self.assertFalse(znak.exists(), "bralni git status je zagnal filter z '=' v imenu")
+        self.assertEqual(s, 403, o)
+        self.assertTrue(o.get("potrebna_potrditev"), o)
+
     def test_n82_bralni_git_log_ne_zazene_gpg_programa(self) -> None:
         repo, okolje = self._repo_z_napadom()
         znak = self.baza / "znak-gpg"
