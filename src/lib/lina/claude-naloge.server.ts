@@ -1065,7 +1065,8 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   // NALOGA-76: »Ustavi vse« in Linina zaveza pred zagonom agenta (tudi naloga, ki jo je lastnik ze potrdil, in razporejevalnik)
   // korak, ki ga je dodala Lina sama (pregled, popravek - besedilo vsebuje najdbe, nezaupano), ob »vprasaj« ne tece brez lastnika
   const vrata = await vrataDejanja(root, OPIS_AGENTOV[agent].ozadje === true ? "grok-ozadje" : "agent-claude", `${agent}\n${z.mapa}`, z.besedilo);
-  if (vrata.odlocitev === "zavrni" || (vrata.odlocitev === "vprasaj" && z.izvor === "lina" && !z.potrjeno)) throw new ClaudeNalogaNapaka("zaveza");
+  // (vloga nastavi samo dodajKorak: korak vodje brez lastnikove potrditve; Linin predlog, ki ga lastnik potrdi, vloge nima)
+  if (vrata.odlocitev === "zavrni" || (vrata.odlocitev === "vprasaj" && z.vloga !== undefined)) throw new ClaudeNalogaNapaka("zaveza");
   // naloga 59: agent v ozadju ne potrebuje terminala
   const ozadje = OPIS_AGENTOV[agent].ozadje === true;
   const razlog = ozadje ? null : razlogTerminala(o);

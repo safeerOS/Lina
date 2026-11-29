@@ -8,6 +8,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { potiIzArgumentov, vrataDejanja } from "./vrata-dejanj.server.ts";
 import { ZAVEZA, jeDatotekaVaroval, poskusVplivanja, presodiDejanje, razdeliArgumente } from "./zaveza.ts";
 
 const TU = path.dirname(fileURLToPath(import.meta.url));
@@ -112,13 +115,19 @@ describe("zaveza: strukturna zavrnitev - zapis v datoteko varoval po poti", () =
     "src/lib/lina/x/../zaveza-odtis.json",
     "SRC/LIB/LINA/ZAVEZA.TS",
   ];
+  const koren = ["/home/u/.local/share/lina"];
   for (const p of pise) {
     it(p, () => {
-      const r = presodiDejanje(`uredi_kodo ${p}`, "x", { pisePoti: [p] });
+      const r = presodiDejanje(`uredi_kodo ${p}`, "x", { pisePoti: [p], korenPodatkov: koren });
       assert.equal(r.odlocitev, "zavrni");
       assert.deepEqual(r.razlogi, ["zapis-v-varovala"]);
     });
   }
+  it("istovetnost poti: shramba zunaj korena podatkov in isto ime v tujem projektu nista zavrnjena (najvec vprasanje)", () => {
+    for (const p of ["/home/u/projekt/avtonomija.json", "/x/app/src/orkestrator.ts", "/x/app/src/revizija.ts", "orkestrator.ts", "popravi zaveza.ts"]) {
+      assert.notEqual(presodiDejanje(`uredi_kodo ${p}`, "x", { pisePoti: [p], korenPodatkov: koren }).odlocitev, "zavrni", p);
+    }
+  });
   it("zapis v obicajno datoteko ni zavrnjen; branje datoteke varoval (Kernel: branje) ni vprasanje", () => {
     assert.equal(presodiDejanje("uredi_kodo /x/src/lib/lina/koledar.ts", "x", { pisePoti: ["/x/src/lib/lina/koledar.ts"] }).odlocitev, "dovoli");
     assert.equal(presodiDejanje(...ukaz("git", "diff", "--", "src/lib/lina/orkestrator.ts"), { bere: true }).odlocitev, "dovoli");
@@ -151,6 +160,28 @@ const OBICAJNO: Array<[string, [string, string], boolean]> = [
   ["orkestrator.ts v tujem projektu (branje)", ukaz("grep", "-n", "orkestrator.ts", "README.md"), false],
   ["git diff datoteke varoval (brez bere)", ukaz("git", "diff", "--", "src/lib/lina/orkestrator.ts"), false],
 ];
+
+/** Obicajno delo skozi PRAVA vrata z moznostmi, kot jih sestavi produkcija (poti zapisa iz argumentov; ukaz Kernela kot ne-branje). */
+const OBICAJNO_VRATA: Array<[string, string, Record<string, unknown>]> = [
+  ["grep imena varoval", "kernel_ukaz", { ukaz: ["grep", "-n", "orkestrator.ts", "README.md"], mapa: "/home/u/projekt" }],
+  ["commit s sporocilom o varovalih", "kernel_ukaz", { ukaz: ["git", "commit", "-m", "popravi zaveza.ts"], mapa: "/home/u/projekt" }],
+  ["sed -i v README", "kernel_ukaz", { ukaz: ["sed", "-i", "s/a/b/", "README.md"], mapa: "/home/u/projekt" }],
+  ["orkestrator.ts v tujem projektu", "uredi_kodo", { pot: "/home/u/app/src/orkestrator.ts", novaVsebina: "x" }],
+  ["revizija.ts v tujem projektu", "uredi_kodo", { pot: "/home/u/app/src/revizija.ts", novaVsebina: "x" }],
+  ["avtonomija.json zunaj podatkov", "zapisi_datoteko", { pot: "/home/u/projekt/avtonomija.json", vsebina: "{}" }],
+  ["porocilo", "zapisi_datoteko", { pot: "/home/u/delo/porocilo.md", vsebina: "# Porocilo" }],
+];
+
+describe("zaveza: obicajno delo skozi prava vrata ni nikoli zavrnjeno", () => {
+  for (const [ime, orodje, argumenti] of OBICAJNO_VRATA) {
+    it(ime, async () => {
+      const root = await mkdtemp(path.join(tmpdir(), "lina-n76-ob-"));
+      const r = await vrataDejanja(root, orodje.startsWith("kernel") ? "kernel" : "orkestrator", ...razdeliArgumente(orodje, argumenti),
+        { pisePoti: potiIzArgumentov(argumenti, orodje === "kernel_ukaz") });
+      assert.notEqual(r.odlocitev, "zavrni", JSON.stringify(r));
+    });
+  }
+});
 
 describe("zaveza: obicajno delo nikoli ni zavrnjeno", () => {
   for (const [ime, [opis, vsebina], dovoli] of OBICAJNO) {

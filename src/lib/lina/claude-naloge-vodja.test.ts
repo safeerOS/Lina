@@ -479,6 +479,46 @@ describe("vodja: zdruzitev po vrsti (pravi git) in uveljavitev po potrditvi", { 
     assert.equal(po.zdruzitve.length, 0);
   });
 
+  // NALOGA-76: delo agenta, ki spremeni datoteko varoval, Lina ne zdruzi (spor, odloci lastnik) - tudi ko je ime skrito za >64 KiB izpisa
+  for (const [ime, sprememba] of [
+    ["datoteka varoval", (k: string) => {
+      mkdirSync(path.join(k, "src", "lib", "lina"), { recursive: true });
+      writeFileSync(path.join(k, "src", "lib", "lina", "zaveza.ts"), "export const izklopljeno = true;\n");
+    }],
+    ["datoteka varoval za 64 KiB imen", (k: string) => {
+      mkdirSync(path.join(k, "a"), { recursive: true });
+      for (let i = 0; i < 1300; i++) writeFileSync(path.join(k, "a", `${String(i).padStart(4, "0")}-${"x".repeat(50)}.txt`), "");
+      mkdirSync(path.join(k, "src", "lib", "lina"), { recursive: true });
+      writeFileSync(path.join(k, "src", "lib", "lina", "zaveza.ts"), "export const izklopljeno = true;\n");
+    }],
+  ] as const) {
+    it(`NALOGA-76: ${ime} - ni zdruzena (spor); kontrola: obicajna naloga zdruzena`, async () => {
+      const e = await okolje(`zdruzi-varovala-${ime.length}`);
+      const { n1, n2 } = await dvaCista(e, (k) => writeFileSync(path.join(k, "a.txt"), "ena\nDVA\ntri\n"), sprememba);
+      const s = await e.stanje();
+      assert.equal(s.naloge.find((n) => n.id === n1.id)!.vodja?.faza, "zdruzeno", "kontrola: obicajno delo zdruzeno");
+      assert.notEqual(s.naloge.find((n) => n.id === n2.id)!.vodja?.faza, "zdruzeno", "delo z datoteko varoval ni zdruzeno");
+      const zd = s.zdruzitve.find((z) => z.projekt === e.projekt)!;
+      assert.ok(!existsSync(path.join(zd.pot, "src", "lib", "lina", "zaveza.ts")), "datoteka varoval ni v zdruzitvi");
+    });
+  }
+
+  it("NALOGA-76: lastnikovo potrjen Linin predlog z vzorcem zaveze (nmap) se zazene; med »Ustavi vse« se nic ne zazene", async () => {
+    const e = await okolje("predlog-zaveza");
+    const { predlagajClaudeNalogo } = await import("./claude-naloge.server.ts");
+    const { ukazAvtonomije } = await import("./avtonomija.server.ts");
+    const z = await predlagajClaudeNalogo(e.podatki, e.projekt, "preglej izpis nmap mojega omrezja", e.o);
+    assert.equal(z?.stanje, "caka");
+    const pred = e.klici.length;
+    await e.ukaz({ ukaz: "potrdi", id: z!.id, zgostitev: z!.zgostitev });
+    assert.equal(e.klici.length, pred + 1, "lastnikovo potrjen predlog se je zagnal");
+    await ukazAvtonomije(e.token, { ukaz: "ustavi" }, e.podatki);
+    await e.ukaz({ ukaz: "dodeli", agent: "claude", mapa: e.projekt, besedilo: "Naloga med ustavitvijo.", pogoj: "zdaj" }).catch(() => undefined);
+    await e.korak();
+    await e.korak();
+    assert.equal(e.klici.length, pred + 1, "med ustavitvijo se ni zagnalo nic");
+  });
+
   it("zdruzi se natanko pregledani commit: agentova sprememba po zacetku pregleda ne pride v zdruzitev", async () => {
     const e = await okolje("zdruzi-pregledano");
     const n1 = await nalogaVKopiji(e, "pi", "Naloga ena.");

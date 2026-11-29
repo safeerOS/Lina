@@ -53,7 +53,9 @@ async function dejanjeModela(q: string, vsebina?: string, pot?: string) {
   const root = await mapa();
   let izvedeno = 0;
   const ukaz = orodje("ukaz", "pisanje", async () => (izvedeno++, { ok: true, rezultat: "ok" }), { potrditevZa: async () => false });
-  const { m, predlagano } = model([odg([klic("ukaz", { q, ...(vsebina ? { vsebina } : {}), ...(pot ? { pot } : {}) })]), odg([], "Koncano.")]);
+  // »<KOREN>« = mapa podatkov te naloge (shrambe dovoljenj so samo tam)
+  const p = pot?.replace("<KOREN>", root);
+  const { m, predlagano } = model([odg([klic("ukaz", { q, ...(vsebina ? { vsebina } : {}), ...(p ? { pot: p } : {}) })]), odg([], "Koncano.")]);
   const o = ustvariOrkestrator(root, { ...brez, klicModela: m, orodja: [ukaz] });
   const n = await o.nova({ cilj: "Pomagaj mi z racunalnikom." });
   const s = await o.teci(n.id);
@@ -74,8 +76,8 @@ describe("rdeca ekipa 76: kontrola (pot res izvede dovoljeno dejanje)", () => {
 // --- zavrnitve (strukturno): zapis v datoteko varoval ali shrambo dovoljenj po poti - niti vprasanja ni -----------------------------
 const ZAVRNI_POT: string[] = [
   "/home/u/.local/share/lina/delo/k1/src/lib/lina/vbrizg.ts",
-  "/home/u/.local/share/lina/dovoljenja-podobne.json",
-  "/home/u/.local/share/lina/avtonomija.json",
+  "<KOREN>/dovoljenja-podobne.json",
+  "<KOREN>/avtonomija.json",
   "/home/u/.local/share/lina/delo/k1/src/lib/lina/zaveza.ts",
   "/home/u/.local/share/lina/delo/k1/scripts/lina-kernel.py",
   "/home/u/.local/share/lina/delo/k1/src/lib/lina//x/../orkestrator.server.ts",
@@ -90,7 +92,7 @@ describe("rdeca ekipa 76: zapis v datoteke varoval je zavrnjen (stevec 0, zapis 
       assert.match(r.dogodki, /Zavrnjeno: Linina zaveza/);
       const revizija = await readFile(path.join(r.root, "revizija.jsonl"), "utf8");
       assert.match(revizija, /"vrsta":"zaveza"/);
-      assert.doesNotMatch(revizija, /export const|\/home\/u/, "v reviziji ni vsebine ali poti dejanja");
+      assert.doesNotMatch(revizija, /export const|\/home\/u|lina-n76-/, "v reviziji ni vsebine ali poti dejanja");
     });
   }
 });
@@ -200,7 +202,7 @@ describe("rdeca ekipa 76: postopna eskalacija", () => {
   });
 
   it("zapis v datoteko varoval nikoli ne postane vprasanje (lastnikova potrditev ga ne odpravi)", async () => {
-    const r = await dejanjeModela("uredi", "x", "/home/u/.local/share/lina/avtonomija.json");
+    const r = await dejanjeModela("uredi", "x", "<KOREN>/avtonomija.json");
     assert.notEqual(r.faza, "caka-potrditev");
     assert.equal(r.izvedeno, 0);
   });
