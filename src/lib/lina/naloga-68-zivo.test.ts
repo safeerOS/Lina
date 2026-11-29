@@ -62,7 +62,7 @@ const orodje = (t: OrodjeOrkestratorja[], ime: string) => t.find((x) => x.defini
 async function dovoli(t: OrodjeOrkestratorja[], nalogaId: string): Promise<string> {
   pozabiOknoNaloge(nalogaId);
   const o = tekst(await orodje(t, "okno_v_ospredju_racunalnika").izvedi({ namen: "katero okno" }, k(nalogaId)));
-  const m = /id (\d+), aplikacija »(.*)«, naslov »(.*)«/.exec(o);
+  const m = /id (\d+), aplikacija »(.*)«, naslov »(.*)«\./.exec(o);
   assert.ok(m, o);
   return tekst(await orodje(t, "dovoli_okno_racunalnika").izvedi({ okno: m[1], aplikacija: m[2], naslov: m[3], namen: "preizkus" }, k(nalogaId, true)));
 }
@@ -251,6 +251,34 @@ describe("naloga 68: zivo na Xvfb (izolirano vodilo)", { skip: ZIVO ? false : "s
     assert.match(tekst(await orodje(t, "drevo_okna_racunalnika").izvedi({ namen: "preizkus" }, k(n))), /zasebno/);
     assert.match(tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: g.id, vloga: g.vloga, ime: g.ime, dejanje: "klik", namen: "preizkus" }, k(n, true))), /zasebno/);
     assert.equal((await dogodki(f.dnevnik)).filter((x) => x.dogodek === "klik").length, 0);
+  });
+
+  it("okno Line v ospredju: ponudi se okno pod njim, vezava in dejanje delujeta brez ospredja; premaknjen obseg = ni okna", async () => {
+    const i = await odpri("OKNO-ZIVO-I", { polozaj: "120,420" });
+    await v_ospredje(i.id);
+    const l = await odpri("Lina - Naloge", { polozaj: "700,300" });
+    await v_ospredje(l.id);
+    const n = "o-000000000000a091";
+    pozabiOknoNaloge(n);
+    const o = tekst(await orodje(t, "okno_v_ospredju_racunalnika").izvedi({ namen: "katero okno" }, k(n)));
+    assert.match(o, /^Okno pod oknom Line: id \d+, aplikacija ».*«, naslov »OKNO-ZIVO-I«\.$/, o);
+    assert.match(await dovoli(t, n), /Dovoljeno okno: »OKNO-ZIVO-I«/);
+    assert.equal(xd("getactivewindow"), l.id, "okno Line ostane v ospredju");
+    const g = await najdi(t, n, "Gumb 1", "push button");
+    assert.match(tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: g.id, vloga: g.vloga, ime: g.ime, dejanje: "klik", namen: "preizkus" }, k(n, true))), /Klik na/);
+    await pocakaj(300);
+    assert.equal((await dogodki(i.dnevnik)).filter((x) => x.dogodek === "klik").pop()?.gumb, 1);
+    // okno Line samo: zavrnjeno tudi z neposrednim id
+    const razred = /"([^"]*)"\s*$/.exec(spawnSync("xprop", ["-id", l.id, "WM_CLASS"], { encoding: "utf8", timeout: 10_000 }).stdout.trim())![1]!;
+    const z = tekst(await orodje(t, "dovoli_okno_racunalnika").izvedi({ okno: l.id, aplikacija: razred, naslov: "Lina - Naloge", namen: "preizkus" }, k(n, true)));
+    assert.match(z, /oken Line/, z);
+    // pomocnik: obseg, ki ni na mestu okna (podtaknjen PID in naslov drugje), = ni okna
+    const pid = otroci.find((p) => p.spawnargs.includes("OKNO-ZIVO-I"))!.pid!;
+    const izh = izhodisce(i.id);
+    const r = spawnSync("/usr/bin/python3", ["-I", path.join(KOREN, "scripts", "lina-atspi.py"), "okno", JSON.stringify({ pid, naslov: "OKNO-ZIVO-I", obseg: [izh.X + 300, izh.Y, 600, 400], zasebno: "posta" })], { encoding: "utf8", timeout: 20_000 });
+    assert.equal(JSON.parse(r.stdout.trim()).koda, "ni_okna", r.stdout);
+    const r2 = spawnSync("/usr/bin/python3", ["-I", path.join(KOREN, "scripts", "lina-atspi.py"), "okno", JSON.stringify({ pid, naslov: "OKNO-ZIVO-I", obseg: [izh.X, izh.Y, 600, 400], zasebno: "posta" })], { encoding: "utf8", timeout: 20_000 });
+    assert.equal(JSON.parse(r2.stdout.trim()).ok, true, r2.stdout);
   });
 
   it("tocka 12 in 8: okno brez drevesa - pot B, klik z misko zadene gumb, kazalec nazaj (+-0)", async () => {

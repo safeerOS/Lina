@@ -367,7 +367,7 @@ class Razvrstitev(unittest.TestCase):
                          ["python3", "-c", "from evdev import UInput"],
                          # krog 2: ime razbito z znaki lupine, glob z [!x], drugi programi in vmesniki D-Bus
                          ["sh", "-c", "xd$(:)otool key a"], ["sh", "-c", "xd`:`otool key a"], ["sh", "-c", "xdot{ool,ool} key a"],
-                         ["sh", "-c", "/usr/bin/xd[!x]tool"], ["cnee", "--replay"], ["gdbus", "call", "--dest", "org.Cinnamon", "--method", "org.Cinnamon.Eval"]):
+                         ["sh", "-c", "/usr/bin/xd[!x]tool"], ["cnee", "--replay"]):
                 razred, razlog = r(argv)
                 self.assertEqual(razred, "prepovedano", argv)
                 self.assertIn("upravljanje zaslona", razlog, argv)
@@ -378,6 +378,12 @@ class Razvrstitev(unittest.TestCase):
             # bralni programi smejo imena omeniti (regresija kroga 2)
             self.assertNotEqual(r(["grep", "-rn", "Atspi", str(dom)])[0], "prepovedano")
             self.assertEqual(r(["cat", str(dom / "uinput.md")])[0], "branje")
+            # nastavitve namizja in opis programa niso vnos (3. preverba)
+            self.assertNotEqual(r(["gsettings", "get", "org.cinnamon.desktop.interface", "gtk-theme"])[0], "prepovedano")
+            self.assertNotEqual(r(["gsettings", "get", "org.gnome.shell", "favorite-apps"])[0], "prepovedano")
+            for argv in (["which", "xdotool"], ["dpkg-query", "-W", "xdotool"], ["apt-cache", "policy", "xdotool"], ["man", "xdotool"]):
+                self.assertNotEqual(r(argv)[0], "prepovedano", argv)
+            self.assertEqual(r(["gdbus", "call", "--session", "--dest", "org.Cinnamon", "--object-path", "/org/Cinnamon", "--method", "org.Cinnamon.Eval", "1"])[0], "prepovedano")
         finally:
             shutil.rmtree(dom, ignore_errors=True)
 

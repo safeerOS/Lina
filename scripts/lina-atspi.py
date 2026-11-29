@@ -393,7 +393,9 @@ def ukaz_dejanje(Atspi, arg):
     rok = time.monotonic() + min(max(int(arg.get("rokMs", 2000)), 1), 10000) / 1000
     o = najdi_po_id(Atspi, okno, eid, rok)
     # lastnik je potrdil vlogo in ime: drug element pod istim id (ali preimenovan) se ne sprozi
-    if ime_vloge(Atspi, o) != vloga or (o.get_name() or "") != ime:
+    # ime, kot ga vidi model in lastnik (Lina ga skrajsa na 120 znakov in strne presledke), ali natancno ime
+    pravo = o.get_name() or ""
+    if ime_vloge(Atspi, o) != vloga or (pravo != ime and " ".join(pravo.split())[:120] != ime):
         napaka("drug_element", "element ni vec tisti, ki ga je lastnik potrdil (vloga ali ime se razlikuje)")
     if je_geslo(Atspi, o, strogo=(vrsta == "vnesi")):
         napaka("geslo", "polje z geslom: Lina gesel ne vnasa in ne bere")

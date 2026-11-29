@@ -218,14 +218,32 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
     return [g.X, g.Y, g.WIDTH, g.HEIGHT].every((n) => Number.isInteger(n)) ? g : null;
   };
 
-  /** Okno v ospredju (X11): id, razred, naslov, PID (_NET_WM_PID nastavi aplikacija: zato se preveri se v AT-SPI). */
-  const oknoVOspredju = async (): Promise<{ xid: string; razred: string; naslov: string; pid: number } | string> => {
+  /**
+   * Okno, ki ga lastnik dovoli (X11): id, razred, naslov, PID (_NET_WM_PID nastavi aplikacija: zato se preveri se v AT-SPI). Kadar je
+   * v ospredju okno Line (lastnik je pravkar napisal nalogo), je to najvisje okno pod njim (_NET_CLIENT_LIST_STACKING), ki ni okno
+   * Line in ni pomanjsano; zasebnost se preveri po izbiri (zasebno okno pod Lino se ne preskoci).
+   */
+  const oknoVOspredju = async (): Promise<{ xid: string; razred: string; naslov: string; pid: number; podLino: boolean } | string> => {
     if (!program("xdotool")) return NAVODILA.xdotool;
     const xid = await xdotool(["getactivewindow"]);
     if (!xid || !/^\d{1,12}$/.test(xid)) return "Okna v ospredju ni mogoče ugotoviti.";
-    const { razred, naslov, pid } = await podatkiOkna(xid);
-    if (!pid) return "Okno v ospredju nima procesa (PID), zato ga Lina ne more vezati.";
-    return { xid, razred, naslov, pid };
+    const prvo = await podatkiOkna(xid);
+    if (!LASTNO_OKNO.test(`${prvo.razred}\t${prvo.naslov}`)) {
+      if (!prvo.pid) return "Okno v ospredju nima procesa (PID), zato ga Lina ne more vezati.";
+      return { xid, ...prvo, podLino: false };
+    }
+    const xp = program("xprop");
+    const sklad = xp ? await izvedi(xp, ["-root", "_NET_CLIENT_LIST_STACKING"], { timeout: 5000, env: ozkoOkolje() }).then((r) => besedilo(r.stdout)).catch(() => "") : "";
+    const idji = [...sklad.matchAll(/0x[0-9a-fA-F]{1,10}/g)].map((m) => String(parseInt(m[0], 16))).reverse();
+    for (const id of idji.slice(0, 30)) {
+      if (id === xid) continue;
+      const d = await podatkiOkna(id);
+      if (!d.pid || LASTNO_OKNO.test(`${d.razred}\t${d.naslov}`)) continue;
+      const stanje = await izvedi(xp!, ["-id", id, "_NET_WM_STATE"], { timeout: 5000, env: ozkoOkolje() }).then((r) => besedilo(r.stdout)).catch(() => "");
+      if (/_NET_WM_STATE_HIDDEN/.test(stanje)) continue;
+      return { xid: id, ...d, podLino: true };
+    }
+    return "Pod oknom Line ni drugega okna (odprite okno, ki naj ga Lina upravlja).";
   };
 
   /** Klic pomocnika lina-atspi.py; napaka (manjka python, signal dbind, neveljaven izhod) = odgovor z navodilom. */
@@ -233,6 +251,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
     const py = python();
     if (!py) return { ok: false, koda: "python", napaka: NAVODILA.python };
     const skripta = odv.skripta ?? skriptaAtspi();
+    if (!odv.skripta && !existsSync(skripta)) return { ok: false, koda: "napaka", napaka: "pomočnik dostopnosti (lina-atspi.py) ni nameščen z Lino; namestite Lino znova" };
     try {
       const r = await izvedi(py, ["-I", skripta, ukaz, JSON.stringify({ ...arg, zasebno: VZOREC_ZA_POMOCNIKA })], { timeout: ROK_POMOCNIKA_MS, env: ozkoOkolje(), maxBuffer: 4_000_000 });
       const vrstica = besedilo(r.stdout).trim().split("\n").pop() ?? "";
@@ -308,7 +327,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
       zasebniIzid: true,
       definicija: {
         ime: "okno_v_ospredju_racunalnika",
-        opis: "Katero okno je v ospredju na tem računalniku (id, aplikacija in naslov), da ga lastnik lahko dovoli za upravljanje (dovoli_okno_racunalnika z istim id, aplikacijo in naslovom). Zasebna okna (pošta, klepet, gesla) in okna Line so zavrnjena.",
+        opis: "Katero okno je v ospredju na tem računalniku (če je v ospredju Lina, najvišje okno pod njo: id, aplikacija in naslov), da ga lastnik lahko dovoli za upravljanje (dovoli_okno_racunalnika z istim id, aplikacijo in naslovom). Zasebna okna (pošta, klepet, gesla) in okna Line so zavrnjena.",
         parametri: { type: "object", properties: { namen: { type: "string", minLength: 3, maxLength: 300 } }, required: ["namen"] },
       },
       izvedi: async () => {
@@ -319,7 +338,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
         const o = await oknoVOspredju();
         if (typeof o === "string") return napaka(o);
         if (prepovedanoOkno(o.razred, o.naslov)) return napaka("V ospredju je zasebno okno (pošta, klepet ali gesla) ali okno Line: Lina ga ne upravlja.");
-        return { ok: true, rezultat: `Okno v ospredju: id ${o.xid}, aplikacija »${kratko(o.razred, 80)}«, naslov »${kratko(o.naslov, 200)}«.` };
+        return { ok: true, rezultat: `Okno ${o.podLino ? "pod oknom Line" : "v ospredju"}: id ${o.xid}, aplikacija »${kratko(o.razred, 80)}«, naslov »${kratko(o.naslov, 200)}«.` };
       },
     },
     {

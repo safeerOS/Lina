@@ -156,6 +156,14 @@ export async function zgradiDebPaket(moznosti: MoznostiDebGradnje): Promise<Izid
       }
     }
 
+    // naloga 68: pomocnik dostopnosti za upravljanje zaslona (upravljanje-zaslona.server.ts skriptaAtspi); starejsi osnovni paket ga nima
+    const atspiSrc = path.join(koren, "scripts/lina-atspi.py");
+    if ((await stat(atspiSrc).catch(() => null))?.isFile()) {
+      const atspiDst = path.join(tmpRoot, "opt/Lina/resources/lina/lina-atspi.py");
+      await copyFile(atspiSrc, atspiDst);
+      await chmod(atspiDst, 0o644);
+    }
+
     const controlPot = path.join(tmpRoot, "DEBIAN/control");
     let controlContent = await readFile(controlPot, "utf8");
 

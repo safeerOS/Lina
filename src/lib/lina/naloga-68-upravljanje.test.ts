@@ -34,6 +34,11 @@ async function koren(): Promise<string> {
 type Okno = { xid: string; razred: string; naslov: string; pid: number };
 type Lazno = {
   okno: Okno;
+  /** vsa okna (id -> okno); privzeto samo okno */
+  okna?: Okno[];
+  /** _NET_CLIENT_LIST_STACKING (spodaj -> zgoraj, hex) */
+  sklad?: string[];
+  skrita?: string[];
   /** okno v ospredju po n-tem klicu getactivewindow (za preklop med pripravo klika) */
   oknoPo?: (n: number) => string;
   podTocko?: string;
@@ -67,12 +72,13 @@ function lazno(l: Partial<Lazno> = {}) {
     klici.push([ime, ...args]);
     vsiKlici.push([ime, ...args]);
     const ok = (s: string) => ({ stdout: Buffer.from(s), stderr: Buffer.alloc(0) });
+    const okno = (id: string | undefined) => (o.okna ?? [o.okno]).find((w) => w.xid === id) ?? (id === o.okno.xid ? o.okno : undefined);
     if (ime === "xdotool") {
       if (o.zakasnitev) await new Promise((r) => setTimeout(r, 2));
       const [u] = args;
       if (u === "getactivewindow") return ok(`${o.oknoPo ? o.oknoPo(aktivnih++) : o.okno.xid}\n`);
-      if (u === "getwindowname") return ok(o.okno.naslov);
-      if (u === "getwindowpid") return ok(String(o.okno.pid));
+      if (u === "getwindowname") return okno(args[1]) ? ok(okno(args[1])!.naslov) : Promise.reject(new Error("BadWindow"));
+      if (u === "getwindowpid") return okno(args[1]) ? ok(String(okno(args[1])!.pid)) : Promise.reject(new Error("BadWindow"));
       if (u === "getmouselocation") return ok(`X=${kazalec.x}\nY=${kazalec.y}\nSCREEN=0\nWINDOW=${o.podTocko ?? o.okno.xid}`);
       if (u === "mousemove") {
         const [x, y] = args.filter((a) => /^\d+$/.test(a)).map(Number);
@@ -83,7 +89,12 @@ function lazno(l: Partial<Lazno> = {}) {
       throw new Error(`neznan xdotool ${args.join(" ")}`);
     }
     if (ime === "xwininfo") return ok(o.geometrija ?? PRIVZETA_GEO);
-    if (ime === "xprop") return ok(`WM_CLASS(STRING) = "${o.okno.razred.toLowerCase()}", "${o.okno.razred}"\n`);
+    if (ime === "xprop") {
+      if (args[0] === "-root") return ok(`_NET_CLIENT_LIST_STACKING(WINDOW): window id # ${(o.sklad ?? []).join(", ")}\n`);
+      if (args[2] === "_NET_WM_STATE") return ok(`_NET_WM_STATE(ATOM) = ${(o.skrita ?? []).includes(args[1]!) ? "_NET_WM_STATE_HIDDEN" : ""}\n`);
+      const w = okno(args[1]);
+      return w ? ok(`WM_CLASS(STRING) = "${w.razred.toLowerCase()}", "${w.razred}"\n`) : Promise.reject(new Error("BadWindow"));
+    }
     if (ime === "python3") {
       if (o.signal) throw Object.assign(new Error("signal"), { signal: o.signal });
       const ukaz = args[2]!;
@@ -250,7 +261,8 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     const lina: Okno = { xid: "88", razred: "Lina", naslov: "Lina - Naloge", pid: 55 };
     const l3 = lazno({ okno: lina });
     const t3 = orodjaUpravljanja(root, l3.odv);
-    assert.match(tekst(await orodje(t3, "okno_v_ospredju_racunalnika").izvedi({ namen: "katero" }, k())), /okno Line/);
+    // Lina sama v ospredju in pod njo nic: ni ponujena
+    assert.match(tekst(await orodje(t3, "okno_v_ospredju_racunalnika").izvedi({ namen: "katero" }, k())), /Pod oknom Line ni drugega okna/);
     assert.match(tekst(await orodje(t3, "dovoli_okno_racunalnika").izvedi({ okno: "88", aplikacija: "Lina", naslov: "Lina - Naloge", namen: "x x x" }, k(true))), /oken Line/);
     assert.match(String(l2.pomocnikKlici.find((x) => x.ukaz === "okno")?.arg.zasebno), /lina/, "pomocnik dobi tudi vzorec oken Line");
   });
@@ -335,7 +347,10 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
       orodje(t2, "klik_v_oknu_racunalnika").izvedi({ x: 20, y: 20, namen: "drugi" }, { ...k(true), nalogaId: n2 }),
     ]);
     const miska = l2.klici.slice(prej).filter((x) => x[1] === "mousemove" || x[1] === "click").map((x) => x.filter((a) => a !== "--sync").slice(1).join(" "));
-    assert.deepEqual(miska, ["mousemove 110 110", "click 1", "mousemove 700 650", "mousemove 120 120", "click 1", "mousemove 700 650"]);
+    // vrstni red nalog ni dolocen, prepletanja pa ni: vsak klik je cela trojka (premik, klik, nazaj)
+    const trojke = [miska.slice(0, 3).join(" | "), miska.slice(3, 6).join(" | ")].sort();
+    assert.equal(miska.length, 6, miska.join(", "));
+    assert.deepEqual(trojke, ["mousemove 110 110 | click 1 | mousemove 700 650", "mousemove 120 120 | click 1 | mousemove 700 650"]);
     pozabiOknoNaloge(n2);
   });
 
@@ -349,6 +364,27 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
       assert.match(tekst(r), /ni vrnil okna/, JSON.stringify(odg));
       assert.equal(vezavaNaloge(NALOGA), undefined);
     }
+  });
+
+  it("okno Line v ospredju (lastnik je pravkar napisal nalogo): ponujeno je najvisje okno pod njim, ki ni Line in ni pomanjsano", async () => {
+    const root = await koren();
+    const lina: Okno = { xid: "100", razred: "Lina", naslov: "Lina", pid: 10 };
+    const lina2: Okno = { xid: "101", razred: "lina-lupina", naslov: "Lina - Naloge", pid: 10 };
+    const skrito: Okno = { xid: "102", razred: "Xed", naslov: "skrito.txt", pid: 30 };
+    const cilj: Okno = { xid: "4194311", razred: "Gedit", naslov: "zapiski.txt - Urejevalnik", pid: 4242 };
+    const spodaj: Okno = { xid: "50", razred: "Nemo", naslov: "Domov", pid: 20 };
+    const hex = (w: Okno) => `0x${Number(w.xid).toString(16)}`;
+    const l = lazno({ okno: lina, okna: [lina, lina2, skrito, cilj, spodaj], sklad: [spodaj, cilj, skrito, lina2, lina].map(hex), skrita: ["102"] });
+    const t = orodjaUpravljanja(root, l.odv);
+    const r = tekst(await orodje(t, "okno_v_ospredju_racunalnika").izvedi({ namen: "katero" }, k()));
+    assert.equal(r, "Okno pod oknom Line: id 4194311, aplikacija »Gedit«, naslov »zapiski.txt - Urejevalnik«.");
+    // zasebno okno pod Lino se ne preskoci: zavrnjeno
+    const posta: Okno = { xid: "60", razred: "Thunderbird", naslov: "Prejeto", pid: 70 };
+    const l2 = lazno({ okno: lina, okna: [lina, posta, cilj], sklad: [cilj, posta, lina].map(hex) });
+    assert.match(tekst(await orodjaUpravljanja(root, l2.odv)[0]!.izvedi({ namen: "katero" }, k())), /zasebno okno/);
+    // samo Lina: jasno sporocilo
+    const l3 = lazno({ okno: lina, okna: [lina], sklad: [hex(lina)] });
+    assert.match(tekst(await orodjaUpravljanja(root, l3.odv)[0]!.izvedi({ namen: "katero" }, k())), /Pod oknom Line ni drugega okna/);
   });
 
   it("M1: okno brez drevesa - spremenjen naslov ali naslov v zasebno ali drug PID = zavrnjeno sproti", async () => {

@@ -89,7 +89,7 @@ PROGRAMI_VNOSA = {"xdotool", "ydotool", "ydotoold", "wtype", "xte", "dotool", "d
                   "xmacrorec2", "kdotool", "wlrctl", "evemu-play", "evemu-event", "pyautogui", "pynput", "dogtail", "cnee", "xnee", "gdotool",
                   "robotjs", "x11vnc",
                   "uinput", "evdev", "atspi", "pyatspi", "lina-atspi", "accerciser"}
-VNOS_ZASLONA = re.compile(r"org\.a11y|/dev/uinput|xtest\.fake_input|fake_input|XTestFake|portal\.RemoteDesktop|org\.Cinnamon|org\.gnome\.Shell",
+VNOS_ZASLONA = re.compile(r"org\.a11y|/dev/uinput|xtest\.fake_input|fake_input|XTestFake|portal\.RemoteDesktop|org\.Cinnamon\.Eval|org\.gnome\.Shell\.Eval",
                           re.IGNORECASE)
 # ime, razbito z znaki lupine (xd$(:)otool, x\<nl>dotool): po odstranitvi vsega razen crk in stevk
 STISNJENA_IMENA = ("xdotool", "ydotool", "pyatspi", "pyautogui", "xmacroplay", "kdotool", "gdotool")
@@ -101,7 +101,9 @@ def je_vnos_zaslona(argv: list[str]) -> bool:
     preverijo samo vzorci D-Bus in uinput. Vsi drugi programi (lupina, tolmac, find -exec ...) se preverijo v celoti."""
     program = os.path.basename(argv[0]) if argv else ""
     # grep in rg nista »branje« (rekurzivni izpis doma, slepi pregled 40 F4), vnosa pa ne moreta izvesti
-    bralni = (program in BRALNI_PROGRAMI or program in ("grep", "egrep", "fgrep", "rg")) and not (program == "find" and any(a in FIND_NEBRALNE for a in argv[1:]))
+    # which, man, apt-cache, dpkg-query: samo opis programa (»ali je xdotool namescen«); dpkg sam ne (-i namesti)
+    bralni = (program in BRALNI_PROGRAMI or program in ("grep", "egrep", "fgrep", "rg", "which", "whereis", "man", "whatis", "apt-cache", "dpkg-query")) and not (
+        program == "find" and any(a in FIND_NEBRALNE for a in argv[1:]))
     for a in argv:
         n = re.sub(r"\$\{?IFS\}?", " ", a).replace("\\", "").replace("'", "").replace('"', "")
         if VNOS_ZASLONA.search(n):
