@@ -386,7 +386,7 @@ export function jePotekel(z: ZapisNaloge, zdaj: Date): boolean {
  */
 const OZNAKA = /\[\[claude-code:\s*([^|\]\n]{1,512})\|([^\]]{1,8000})\]\]/g;
 /** Predlog drugemu agentu (24. 11. 2026): [[agent-naloga: <agent> | <mapa> | <zdaj | HH:MM | po <id>> | <naloga>]]. */
-const OZNAKA_AGENTA = /\[\[agent-naloga:\s*([a-z]{1,20})\s*\|([^|\]\n]{1,512})\|([^|\]\n]{1,40})\|([^\]]{1,8000})\]\]/g;
+const OZNAKA_AGENTA = /\[\[agent-naloga:\s*([a-z][a-z-]{0,19})\s*\|([^|\]\n]{1,512})\|([^|\]\n]{1,40})\|([^\]]{1,8000})\]\]/g;
 export type PredlogNaloge = { mapa: string; naloga: string; agent?: string; pogoj?: string };
 export function izluciPredloge(odgovor: string): { besedilo: string; predlogi: PredlogNaloge[] } {
   const predlogi: PredlogNaloge[] = [];
@@ -408,14 +408,14 @@ export const NAVODILO_OZNAKE =
   " Ko lastnik zeli, da Claude Code na njegovem racunalniku opravi nalogo v projektni mapi, dodaj na konec odgovora oznako " +
   "[[claude-code: <absolutna pot do projektne mape> | <ozka naloga: cilj, datoteke, merilo konca>]]. Oznaka nicesar ne zazene: " +
   "lastnik predlog vidi in potrdi v zavihku Racunalnik. Ne trdi, da naloga tece, dokler je lastnik ne potrdi." +
-  " Za drugega agenta (agy, opencode, pi, grok) ali kasnejsi zagon uporabi [[agent-naloga: <agent> | <absolutna pot> | <zdaj ali HH:MM ali po <id naloge>> | <ozka naloga>]];" +
+  " Za drugega agenta (agy, opencode, pi, grok, grok-ozadje = Grok v ozadju brez terminala) ali kasnejsi zagon uporabi [[agent-naloga: <agent> | <absolutna pot> | <zdaj ali HH:MM ali po <id naloge>> | <ozka naloga>]];" +
   " tudi to je samo predlog, ki ga lastnik potrdi." +
   " Pot projekta vzemi samo iz lastnikovih besed ali pogovora; ce je ne ves, ga vprasaj in oznake ne dodaj (imena mape si nikoli ne izmisli).";
 
 // ------------------------------------------------------------------ Lina vodi vse agente (lastnik 24. 11. 2026)
 
 /** Dovoljeni agenti. Freebuff je odstranjen (vodja 24. 11. 03:15: nima ukazne vrstice, --help obvisi v oknu). */
-export const AGENTI = ["claude", "agy", "opencode", "kimi", "pi", "grok"] as const;
+export const AGENTI = ["claude", "agy", "opencode", "kimi", "pi", "grok", "grok-ozadje"] as const;
 export type AgentId = (typeof AGENTI)[number];
 export function jeAgent(v: unknown): v is AgentId {
   return typeof v === "string" && (AGENTI as readonly string[]).includes(v);
@@ -435,11 +435,17 @@ export type OpisAgenta = {
   nastavitve?: readonly string[];
   /** Dodatna preverba prijave (izpis se bere: »Not signed in« pride z izhodno kodo 0). */
   prijava?: readonly string[];
+  /**
+   * Naloga 59: tece brez terminala (grok -p, grok-ozadje.ts), samo v Linini kopiji pod <podatki>/delo in samo v peskovniku bwrap (sicer
+   * zavrnitev »peskovnik«/»kopija«); nadzor konca, obstanka in casa v grok-ozadje.server.ts.
+   */
+  ozadje?: boolean;
 };
 
 /**
  * Argv za interaktivni zagon v terminalu z zacetnim pozivom (samo id naloge), preverjeno z --help 24. 11. 2026; nikoli
- * --dangerously-*, --yolo, --auto ali --always-approve.
+ * --dangerously-*, --yolo, --auto ali --always-approve. Edina izjema je grok-ozadje (--permission-mode bypassPermissions): dovoljen samo v
+ * peskovniku bwrap in Linini kopiji, ker je meja peskovnik, ne dovoljenja agenta (razlog v grok-ozadje.ts).
  */
 export const OPIS_AGENTOV: Readonly<Record<AgentId, OpisAgenta>> = {
   // claude 2.1.331: »Usage: claude [options] [command] [prompt]« - privzeto interaktivno
@@ -455,8 +461,10 @@ export const OPIS_AGENTOV: Readonly<Record<AgentId, OpisAgenta>> = {
   kimi: { ime: "Kimi", program: "kimi", kanal: false, zacetniPoziv: false, omejeneMape: false },
   // pi 1.4.0: »# Interactive mode with initial prompt: pi "List all .ts files in src/"«
   pi: { ime: "Pi", program: "pi", kanal: false, zacetniPoziv: true, omejeneMape: false },
-  // grok 1.0.13: »[PROMPT] Initial prompt for the interactive session«; -p je en obrat in izhod (ni za nalogo)
-  grok: { ime: "Grok Build", program: "grok", kanal: false, zacetniPoziv: true, omejeneMape: false, prijava: ["models"] },
+  // grok 1.0.13: »[PROMPT] Initial prompt for the interactive session« - interaktivno v terminalu (lastnik potrdi vsako dejanje)
+  grok: { ime: "Grok Build (terminal)", program: "grok", kanal: false, zacetniPoziv: true, omejeneMape: false, prijava: ["models"] },
+  // grok 1.0.13: »-p, --single <PROMPT> Single-turn prompt« z --max-turns izvede celo nalogo v enem pozivu (naloga 59, grok-ozadje.ts)
+  "grok-ozadje": { ime: "Grok Build (v ozadju)", program: "grok", kanal: false, zacetniPoziv: true, omejeneMape: false, prijava: ["models"], ozadje: true },
 };
 
 export function argvAgenta(agent: AgentId, poziv: string): string[] | null {
@@ -466,6 +474,9 @@ export function argvAgenta(agent: AgentId, poziv: string): string[] | null {
     case "opencode":
       return ["--prompt", poziv];
     case "kimi":
+      return null;
+    case "grok-ozadje":
+      // argv z --cwd kopije sestavi zazeniZapis (argvGrokOzadje); ta pot (terminal) za ozadje ne obstaja
       return null;
     default:
       return [poziv];

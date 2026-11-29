@@ -378,7 +378,7 @@ export function NalogaVrstica({ n, zaposlen, onUkaz }: { n: JavnaNaloga; zaposle
         </p>
       ) : null}
       {n.razlog && n.stanje === "napaka" ? <p className="mt-1 text-xs text-[var(--color-signal)]">{opisRazloga(n.razlog)}</p> : null}
-      {n.stanje === "dodeljeno" || n.stanje === "zamujeno" ? (
+      {n.stanje === "dodeljeno" || n.stanje === "zamujeno" || (n.agent === "grok-ozadje" && (n.stanje === "tece" || n.stanje === "zaganja")) ? (
         <div className="mt-2 flex flex-wrap gap-2">
           {n.stanje === "zamujeno" ? (
             <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "potrdi", id: n.id, zgostitev: n.zgostitev })}>
@@ -746,6 +746,7 @@ export function AgentiKartica({ stanje, zaposlen, onUkaz }: { stanje: JavnoStanj
             <span className={a.stanje === "pripravljen" ? "text-xs" : "text-xs text-[var(--color-signal)]"}>{opisStanjaAgenta(a)}</span>
             {a.kanal ? <span className="text-xs text-[var(--color-brass)]">{t("agKanalDa")}</span> : null}
             {a.omejeneMape ? <span className="text-xs text-[var(--color-moss)]">{t("agOmejene")}</span> : null}
+            {a.ozadje ? <span className="text-xs text-[var(--color-moss)]">{t("agOzadje")}</span> : null}
             {!a.zacetniPoziv && a.stanje !== "ni-najden" ? <span className="text-xs text-[var(--color-moss)]">{t("agKimiBrezPoziva")}</span> : null}
           </li>
         ))}

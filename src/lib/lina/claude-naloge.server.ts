@@ -121,6 +121,8 @@ export type { DogodekNalogaKoncana } from "./claude-naloge.ts";
 import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { jeTveganoDejanje } from "./dovoljenja-podobne.ts";
 import { zazeniVLini } from "./vprasanja-agentov.server.ts";
+import { argvGrokOzadje, mapaSejeGroka } from "./grok-ozadje.ts";
+import { ustaviGrokVOzadju, zazeniGrokVOzadju } from "./grok-ozadje.server.ts";
 
 export const DATOTEKA_STANJA = "claude-naloge.json";
 const NAJVEC_MAP = 10;
@@ -239,6 +241,8 @@ export type Odvisnosti = {
    * zagon terminala (o.zazeni, preizkusi) in tega ne, ostane pri terminalu.
    */
   zazeniVLini?: (root: string, naloga: string, program: string, poziv: string, cwd: string, okolje: NodeJS.ProcessEnv) => Promise<number>;
+  /** Naloga 59: zagon agenta v ozadju (ukaz = peskovnik + program + argv); privzeto zazeniGrokVOzadju. */
+  zazeniOzadje?: (root: string, naloga: string, ukaz: readonly string[], cwd: string, okolje: NodeJS.ProcessEnv) => Promise<number>;
 };
 
 export type JavnaNaloga = {
@@ -299,6 +303,8 @@ export type StanjeAgenta = {
   kanal: boolean;
   zacetniPoziv: boolean;
   omejeneMape: boolean;
+  /** Naloga 59: tece v ozadju (brez terminala) v kopiji in peskovniku; brez polja = terminal. */
+  ozadje?: boolean;
 };
 
 export type JavnoStanjeNalog = {
@@ -761,8 +767,27 @@ async function ovojPeskovnika(root: string, agent: AgentId, z: ZapisNaloge, delo
   const net = await omrezjeAgenta(root, o);
   return [
     ...net.pred, bwrap, ...osnovaPeskovnika(process.env, false), ...net.dns, ...nastavitve, ...(await skritoVPeskovniku(root, o, agent)), ...pisanje,
-    ...skrij, "--chdir", delovna, "--",
+    ...(OPIS_AGENTOV[agent].ozadje ? await vezaveGroka(dom, delovna) : []), ...skrij, "--chdir", delovna, "--",
   ];
+}
+
+/**
+ * Naloga 59: Grok v ozadju. ~/.grok ostane samo za branje (prijava, nastavitve, vticniki - N10: zapis bi se izvedel zunaj peskovnika ob
+ * naslednjem interaktivnem zagonu); zapisljiva je samo mapa seje za to kopijo; dnevnika in sledi sta prazen tmpfs; vticnica vodje je prekrita
+ * (-p se ne poveze na vodjo zunaj peskovnika; argv ima --leader-socket v /tmp peskovnika). Preverjeno 29. 11. 2026 z grok 1.0.13 -p.
+ */
+async function vezaveGroka(dom: string, delovna: string): Promise<string[]> {
+  const g = path.join(dom, ".grok");
+  const seja = mapaSejeGroka(dom, delovna);
+  // P1: seje drugih map (prejsnji interaktivni pogovori) niso vidne; vezana je samo seja te kopije
+  await mkdir(seja, { recursive: true, mode: 0o700 });
+  // seja ne sme biti povezava ven iz ~/.grok/sessions (kanonicno)
+  const k = await kanonicna(seja);
+  const seje = await kanonicna(path.join(g, "sessions"));
+  if (!k || !seje || path.dirname(k) !== seje || !(await lstat(k)).isDirectory()) throw new ClaudeNalogaNapaka("peskovnik");
+  const prazne = [];
+  for (const r of ["logs", "memtrace"]) if ((await lstat(path.join(g, r)).catch(() => null))?.isDirectory()) prazne.push("--tmpfs", path.join(g, r));
+  return [...prazne, "--tmpfs", seje, "--bind", k, k, ...(await prekrij([path.join(g, "leader.sock")]))];
 }
 
 /**
@@ -931,7 +956,7 @@ async function stanjeAgentov(s: Stanje, o: Odvisnosti, osvezi = false, root?: st
       if (prej && prej.pot === pot && prej.do > Date.now()) p = prej;
       else {
         // A4: agent z omejenimi mapami brez delujocega peskovnika se ne zaganja niti za --version
-        p = opis.omejeneMape && !(await peskovnikDeluje(o, preveri))
+        p = (opis.omejeneMape || opis.ozadje) && !(await peskovnikDeluje(o, preveri))
           ? { pot, stanje: "brez-peskovnika", razlicica: "" }
           : await preveriAgenta(id, pot, opis.omejeneMape ? await preverbaVPeskovniku(id, s, o, preveri, root) : preveri);
         pomnilnik.set(id, { ...p, do: Date.now() + ROK_PREDPOMNILNIKA_MS });
@@ -939,7 +964,7 @@ async function stanjeAgentov(s: Stanje, o: Odvisnosti, osvezi = false, root?: st
     }
     izid.push({
       id, ime: opis.ime, pot, stanje: p?.stanje ?? "ni-najden", razlicica: p?.razlicica ?? "", vklopljen,
-      kanal: opis.kanal, zacetniPoziv: opis.zacetniPoziv, omejeneMape: opis.omejeneMape,
+      kanal: opis.kanal, zacetniPoziv: opis.zacetniPoziv, omejeneMape: opis.omejeneMape, ...(opis.ozadje ? { ozadje: true } : {}),
     });
   }
   return izid;
@@ -994,7 +1019,9 @@ async function steviloHkratnih(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
 async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnosti, zdaj: Date): Promise<void> {
   const agent = z.agent ?? "claude";
   if (!jeAgent(agent) || zgostitevNaloge(z.mapa, z.besedilo, agent) !== z.zgostitev) throw new ClaudeNalogaNapaka("zgostitev");
-  const razlog = razlogTerminala(o);
+  // naloga 59: agent v ozadju ne potrebuje terminala
+  const ozadje = OPIS_AGENTOV[agent].ozadje === true;
+  const razlog = ozadje ? null : razlogTerminala(o);
   if (razlog) throw new ClaudeNalogaNapaka(razlog);
   const program = await agentZaNalogo(agent, s, o, root);
   // Opozorilo ob prvem zagonu (lastnik 24. 11. 2026): brez potrditve »Razumem« Lina ne zazene nobenega agenta (tudi iz razporejevalnika).
@@ -1003,7 +1030,8 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   if ((await resnicnaMapa(z.mapa, root, s, o)) !== z.mapa) throw new ClaudeNalogaNapaka("mapa");
   await preveriPrepoved(agent, z.mapa, s);
   // Lina kot vodja: v istem projektu ze dela drug agent -> ta naloga dobi svojo kopijo (nikoli ista mapa, nikoli prepis)
-  const vKopiji = z.kopija !== undefined || (!z.vloga && potrebujeKopijo(s, z));
+  // naloga 59: agent v ozadju VEDNO v Linini kopiji (nikoli v izvirnem projektu)
+  const vKopiji = ozadje || z.kopija !== undefined || (!z.vloga && potrebujeKopijo(s, z));
   // A1: v isti mapi, nad- ali podmapi ze dela drug agent (ziv terminal ali neznan PID do roka) - ne hkrati na istih datotekah.
   // Velja za nalogo brez kopije (tudi ce sosednja dela v kopiji: previdno); naloga v svoji kopiji ne dela na izvirniku.
   const casZagona = o.casZagona ?? casZagonaProcesa;
@@ -1024,7 +1052,8 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   if (z.kopija !== undefined && !vDelu(root, z.kopija)) throw new ClaudeNalogaNapaka("kopija");
   const delovna = z.kopija ?? z.mapa;
   // A4: agent z omejenimi mapami samo v peskovniku (tudi s praznim seznamom prepovedanih); pred NALOGA.md, da zavrnitev ne pusti sledi
-  const peskovnik = OPIS_AGENTOV[agent].omejeneMape ? await ovojPeskovnika(root, agent, z, delovna, s, o) : [];
+  const peskovnik = OPIS_AGENTOV[agent].omejeneMape || ozadje ? await ovojPeskovnika(root, agent, z, delovna, s, o) : [];
+  if (ozadje && (z.kopija === undefined || !peskovnik.length)) throw new ClaudeNalogaNapaka("peskovnik");
 
   // slepi pregled: pregledovalec dobi samo diff (brez pregleda projekta in spomina prejsnjih nalog)
   const slepo = z.vloga === "pregled";
@@ -1059,7 +1088,7 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   const vLini = agent === "claude" && !peskovnik.length && !jeWindows(o.platforma ?? platformaZdaj())
     ? (o.zazeniVLini ?? (o.zazeni ? null : zazeniVLini))
     : null;
-  if ("razlog" in terminal || !argv) throw new ClaudeNalogaNapaka("ni-terminala");
+  if (!ozadje && ("razlog" in terminal || !argv)) throw new ClaudeNalogaNapaka("ni-terminala");
   z.potrjeno = zdaj.toISOString();
   z.mapaId = await idMape(mapaNaloge);
   const ocena = ocenaTrajanja(s.naloge, agent, z.besedilo.length);
@@ -1072,9 +1101,13 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   z.razlog = null;
   await zapisi(root, s);
   try {
-    const pid = vLini
-      ? await vLini(root, z.id, program, pozivZaClaude(z.id), delovna, okoljeZaAgenta())
-      : await (o.zazeni ?? privzetiZagonTerminala)(terminal.program, [...terminal.predpona, ...peskovnik, program, ...argv], delovna, okoljeZaAgenta());
+    const pid = ozadje
+      ? await (o.zazeniOzadje ?? zazeniGrokVOzadju)(root, z.id, [...peskovnik, program, ...argvGrokOzadje(pozivZaClaude(z.id), delovna)], delovna, okoljeZaAgenta())
+      : vLini
+        ? await vLini(root, z.id, program, pozivZaClaude(z.id), delovna, okoljeZaAgenta())
+        : "razlog" in terminal || !argv
+          ? Promise.reject(new ClaudeNalogaNapaka("ni-terminala"))
+          : await (o.zazeni ?? privzetiZagonTerminala)(terminal.program, [...terminal.predpona, ...peskovnik, program, ...argv], delovna, okoljeZaAgenta());
     z.stanje = "tece";
     if (typeof pid === "number") {
       z.pid = pid;
@@ -1488,7 +1521,7 @@ async function javno(root: string, s: Stanje, o: Odvisnosti, zdaj: Date): Promis
     projekt, pot, git, veja, naloge, zgostitev, diff, osvezi: osvezi === true, razlog: razlog ?? null, opis: opis ?? null, podrobnost: podrobnost ?? null,
     izvoz: izvoz ?? null,
   }));
-  const omejeni = agenti.some((a) => a.omejeneMape && a.pot && a.stanje !== "brez-peskovnika");
+  const omejeni = agenti.some((a) => (a.omejeneMape || a.ozadje) && a.pot && a.stanje !== "brez-peskovnika");
   const omrezjeAgentov = !omejeni ? null : (await pastaDeluje(o)) ? "loceno" : "gostitelj";
   return {
     naVoljo: razlog === null, razlogNiNaVoljo: razlog, geslo: await ownerExists(root), mape: s.mape, naloge, agenti, prepovedane: s.prepovedane ?? [],
@@ -1911,8 +1944,11 @@ async function preklici(root: string, id: unknown): Promise<void> {
   if (!jeIdNaloge(id)) throw new ClaudeNalogaNapaka("ni-najdeno");
   await vVrsti(root, async () => {
     const s = await preberi(root);
-    const z = s.naloge.find((n) => n.id === id && (n.stanje === "dodeljeno" || n.stanje === "zamujeno"));
+    // naloga 59 (P2): tekoco nalogo v ozadju (ni terminala, ki bi ga lastnik zaprl) preklic ustavi
+    const ozadje = (n: ZapisNaloge) => (n.stanje === "tece" || n.stanje === "zaganja") && OPIS_AGENTOV[n.agent ?? "claude"]?.ozadje === true;
+    const z = s.naloge.find((n) => n.id === id && (n.stanje === "dodeljeno" || n.stanje === "zamujeno" || ozadje(n)));
     if (!z) throw new ClaudeNalogaNapaka("ni-najdeno");
+    if (ozadje(z)) ustaviGrokVOzadju(root, z.id);
     z.stanje = "preklicano";
     await zapisi(root, s);
   });

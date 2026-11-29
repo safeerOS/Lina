@@ -1,0 +1,3 @@
+# 24. 11. 2026 04:10 VZROK, da Grok ni nic naredil: v nacinu -p z acceptEdits ukaz Bash caka odobritev, ki je nihce ne da - Grok konca po prvem odgovoru. bypassPermissions + --deny pravila: preverjeno, da deny za brisanje se vedno zavrne.
+  --deny "Bash($R:*)" --deny "Bash(mv:*)" --deny "Bash(docker:*)" --deny "Bash(sudo:*)" --deny "Bash(pkexec:*)" --deny "Bash(git push:*)" \
+  --deny "Bash(curl:*)" --deny "Bash(wget:*)" --deny "Bash(npm install:*)" --deny "Bash(gh:*)" --deny "Bash(adb:*)" --deny "Bash(freebuff:*)" \

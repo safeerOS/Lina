@@ -94,7 +94,7 @@ function porocilo(mapa: string, id: string, mtime: Date) {
 
 describe("agenti: seznam in argv (preverjeno z --help 24. 11. 2026)", () => {
   it("dovoljeni agenti so natanko claude, agy, opencode, kimi, pi, grok (freebuff odstranjen)", () => {
-    assert.deepEqual([...AGENTI], ["claude", "agy", "opencode", "kimi", "pi", "grok"]);
+    assert.deepEqual([...AGENTI], ["claude", "agy", "opencode", "kimi", "pi", "grok", "grok-ozadje"]); // naloga 59: grok v ozadju
   });
 
   it("argv za interaktivni zagon z zacetnim pozivom, tocno po --help; kimi nima zacetnega poziva", () => {
@@ -119,7 +119,7 @@ describe("agenti: seznam in argv (preverjeno z --help 24. 11. 2026)", () => {
     e.o.najdi = (x) => (x === "opencode" ? null : ["xterm", "bwrap", ...AGENTI].includes(x as never) ? `/usr/bin/${x}` : null);
     const s = await stanjeClaudeNalog(e.token, e.podatki, e.o, T0);
     const po = Object.fromEntries(s.agenti.map((a) => [a.id, a.stanje]));
-    assert.deepEqual(po, { claude: "pripravljen", agy: "pripravljen", opencode: "ni-najden", kimi: "pripravljen", pi: "ne-deluje", grok: "prijava" });
+    assert.deepEqual(po, { claude: "pripravljen", agy: "pripravljen", opencode: "ni-najden", kimi: "pripravljen", pi: "ne-deluje", grok: "prijava", "grok-ozadje": "prijava" });
     // A4: pred --version agenta z omejenimi mapami se preveri peskovnik (bwrap ... -- /bin/sh -c :)
     assert.ok(p.klici.every((k) => / --version$/.test(k) || k === "grok models" || (k.startsWith("bwrap ") && k.endsWith(" -- /bin/sh -c :"))), p.klici.join(";"));
     assert.ok(p.klici.includes("grok models"));
