@@ -80,8 +80,12 @@ describe("naloga 41: varovalo orodij po nezaupanem besedilu", () => {
     const o3 = ustvariOrkestrator(root3, { ...brez, klicModela: m3, orodja: [beri, splet3], rokVprasanjaMs: 30 });
     const n3 = await o3.nova({ cilj: "Poisci b." });
     await o3.teci(n3.id);
-    await cakaj(async () => (await o3.preberi(n3.id))?.faza === "caka-potrditev");
+    // naloga 49: splet se odlozi; tudi njegovo vprasanje ima rok 30 ms (rok = zavrnitev), zato je faza »caka-potrditev« lahko zelo kratka -
+    // na pocasnem racunalniku jo preverba zgresi (testni PC 29. 11. 2026). Trdi se izid: naloga konca, splet se nikoli ne izvede.
+    await cakaj(async () => ["caka-potrditev", "koncano"].includes((await o3.preberi(n3.id))?.faza ?? ""));
+    await cakaj(async () => (await o3.preberi(n3.id))?.faza === "koncano");
     assert.equal(spleta3, 0);
+    assert.ok((await o3.preberi(n3.id))!.sporocila.some((x) => x.vloga === "uporabnik" && x.izid?.ime === "splet" && /ni dovolil/.test(x.besedilo)), "splet je bil odlozen in ob roku zavrnjen");
   });
 
   it("odgovor z naprave (/nadaljuj, lahko samodejen) ni lastnikovo sporocilo: varovala ne ponastavi in gre v nalogo kot podatek", async () => {
