@@ -9,6 +9,7 @@ import {
 } from "@/lib/lina/functions.ts";
 import type { SeznanjenRacunalnik, StanjeMreze } from "@/lib/lina/racunalniki-mreza.server.ts";
 import { Ikona } from "./domov.tsx";
+import { t2 } from "./besedila.ts";
 
 const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
 
@@ -55,7 +56,7 @@ export function MojiRacunalnikiKartica() {
         setStanje({ ...stanje, racunalniki: res.racunalniki });
       }
     } catch (e) {
-      setNapaka(e instanceof Error ? e.message : "Napaka pri preverjanju.");
+      setNapaka(e instanceof Error ? e.message : t2("mrNapakaPreveri"));
     } finally {
       setZaposlen(false);
     }
@@ -68,11 +69,11 @@ export function MojiRacunalnikiKartica() {
     try {
       const res = await sinhronizirajKljuceMrezeFn();
       if (res.ok) {
-        setSporocilo(`Ključi usklajeni (${res.uspesni.length} računalnikov).`);
+        setSporocilo(t2("mrKljuciUsklajeni").replace("{n}", String(res.uspesni.length)));
         void osvezi();
       }
     } catch (e) {
-      setNapaka(e instanceof Error ? e.message : "Napaka pri usklajevanju ključev.");
+      setNapaka(e instanceof Error ? e.message : t2("mrNapakaUskladi"));
     } finally {
       setZaposlen(false);
     }
@@ -88,7 +89,7 @@ export function MojiRacunalnikiKartica() {
         setStanje({ ...stanje, racunalniki: res.racunalniki });
       }
     } catch (e) {
-      setNapaka(e instanceof Error ? e.message : "Napaka pri odstranjevanju.");
+      setNapaka(e instanceof Error ? e.message : t2("mrNapakaOdstrani"));
     } finally {
       setZaposlen(false);
     }
@@ -120,7 +121,7 @@ export function MojiRacunalnikiKartica() {
         setPokaziDodaj(false);
       }
     } catch (e) {
-      setNapaka(e instanceof Error ? e.message : "Napaka pri dodajanju računalnika.");
+      setNapaka(e instanceof Error ? e.message : t2("mrNapakaDodaj"));
     } finally {
       setZaposlen(false);
     }
@@ -139,7 +140,7 @@ export function MojiRacunalnikiKartica() {
           disabled={zaposlen}
           className="text-xs text-[var(--color-moss)] hover:underline"
         >
-          {zaposlen ? "..." : "↻ Osveži"}
+          {zaposlen ? "..." : t2("splOsvezi")}
         </button>
       </div>
 
@@ -151,7 +152,7 @@ export function MojiRacunalnikiKartica() {
           <div className="flex items-center justify-between font-medium">
             <span>{t("mrTaRacunalnik")}: {stanje.lokalni.ime}</span>
             <span className="text-[var(--aurora-1)] font-semibold">
-              {(stanje.lokalni.obremenitev5 ?? 0).toFixed(2)} ({((stanje.lokalni.obremenitev5 ?? 0) / Math.max(1, stanje.lokalni.jedra ?? 1)).toFixed(2)} / jedro)
+              {(stanje.lokalni.obremenitev5 ?? 0).toFixed(2)} ({((stanje.lokalni.obremenitev5 ?? 0) / Math.max(1, stanje.lokalni.jedra ?? 1)).toFixed(2)} {t2("mrNaJedro")})
             </span>
           </div>
           <div className="mt-1 flex gap-3 text-[var(--color-moss)]">
@@ -243,7 +244,7 @@ export function MojiRacunalnikiKartica() {
           onClick={() => setPokaziDodaj(!pokaziDodaj)}
           className="lina-gumb-majhen"
         >
-          {pokaziDodaj ? "Zapri" : `+ ${t("mrDodajNaslov")}`}
+          {pokaziDodaj ? t2("splZapri") : `+ ${t("mrDodajNaslov")}`}
         </button>
       </div>
 
@@ -258,7 +259,7 @@ export function MojiRacunalnikiKartica() {
               value={novoIme}
               onChange={(e) => setNovoIme(e.target.value)}
               className={POLJE}
-              placeholder="npr. Domači strežnik"
+              placeholder={t2("mrImeNamig")}
             />
           </label>
 
@@ -323,7 +324,7 @@ export function MojiRacunalnikiKartica() {
               onClick={() => setPokaziDodaj(false)}
               className="lina-gumb-majhen"
             >
-              Prekliči
+              {t2("splPreklici")}
             </button>
             <button
               type="submit"

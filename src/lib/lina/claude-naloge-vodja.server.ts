@@ -21,6 +21,7 @@ import { chmod, copyFile, cp, lstat, mkdir, open, readdir, readFile, readlink, r
 import path from "node:path";
 import { MAPA_NALOG } from "./claude-naloge.ts";
 import { jeWindows } from "./platforma.server.ts";
+import { VARNE_NASTAVITVE } from "./git-varno.ts";
 import { DATOTEKA_DIFFA, MAPA_DELA, jeArgvPreizkusa, zgostitevUveljavitve, type OpisNapake, type VodjaNaloge } from "./claude-naloge-vodja.ts";
 
 /** izpis = stdout (git ga razbira kot oznako commita), napaka = stderr (opozorila gita ne pokvarijo izpisa). */
@@ -157,12 +158,8 @@ const GIT_NASTAVITVE = [
 /** N1: brez globalne in sistemske nastavitve in atributov (tam so lahko gonilniki filtrov, npr. lfs) - velja samo lokalna, ki se preveri. */
 const GIT_OKOLJE = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1" };
 
-/**
- * N1: kljuci lokalne nastavitve, ki ne morejo izvesti ukaza ali premakniti repozitorija (seznam dovoljenih, fail-closed). Vse drugo
- * (filter.*, merge.*.driver, diff.*, include*, core.worktree, core.sshCommand, gpg.*, alias.* ...) = zavrnitev.
- */
-export const VARNE_NASTAVITVE =
-  /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|eol|safecrlf|quotepath|hookspath|fsmonitor|attributesfile|longpaths|checkstat|trustctime)|extensions\.(objectformat|worktreeconfig)|remote\..+\.(url|pushurl|fetch|prune|prunetags|tagopt|mirror|skipdefaultupdate|gh-resolved)|branch\..+\.(remote|pushremote|merge|rebase|description|vscode-merge-base)|submodule\..+\.(url|active)|user\.(name|email)|(commit|tag)\.gpgsign|init\.defaultbranch|pull\.(rebase|ff)|push\.default|lfs\.repositoryformatversion)$/i;
+// naloga 61: seznam je v git-varno.ts (uporabi ga tudi razvojni-tok.server.ts); izvoz ostane za zaupno.server.ts
+export { VARNE_NASTAVITVE };
 
 /** Klic gita brez preverbe (samo za preverbo nastavitve). */
 async function gitSurovo(d: DepsVodje, cwd: string, args: readonly string[], izhod?: string): Promise<IzidUkaza> {

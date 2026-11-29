@@ -349,7 +349,7 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
                   <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
                 </span>
                 <span className="lina-posodobitev-znacka">
-                  {stanjeZagona === "delam" ? "Posodabljanje …" : stanjeZagona === "zacela" ? "Zagnano" : stanjeZagona === "napaka" ? "Napaka" : "Nova posodobitev"}
+                  {stanjeZagona === "delam" ? t2("posZnackaDelam") : stanjeZagona === "zacela" ? t2("posZnackaZagnano") : stanjeZagona === "napaka" ? t2("splNapaka") : t2("posZnackaNova")}
                 </span>
               </div>
               <h2>

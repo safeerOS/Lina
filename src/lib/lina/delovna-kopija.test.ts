@@ -38,7 +38,10 @@ test("ustvariDelovnoKopijo: simulacija preko laznega izvajalca", async () => {
     await writeFile(path.join(fakeRepo, "index.ts"), "console.log('test');");
 
     const ukazi: string[][] = [];
-    const lazniIzvajalec = async (program: string, args: string[]) => {
+    const lazniIzvajalec = async (program: string, vsi: string[]) => {
+      // naloga 61: pred podukazom so zastavice -c (GIT_VARNO)
+      const args = [...vsi];
+      while (args[0] === "-c") args.splice(0, 2);
       ukazi.push([program, ...args]);
       if (args[0] === "rev-parse") return { stdout: "true\n", stderr: "" };
       if (args[0] === "worktree" && args[1] === "add") {

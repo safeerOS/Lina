@@ -930,7 +930,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const r = await razvoj();
         const kop = await r.kopijaZaPot(root, p.pot);
         if (!kop) return napaka("Gradnja samo iz Linine delovne kopije (ustvari_delovno_kopijo).");
-        const st = await izRazvoja(() => r.stanjeKopije(kop.pot));
+        const st = await izRazvoja(() => r.stanjeKopije(kop));
         if (!st.ok) return st;
         if (!st.v.cisto) return napaka("Delovna kopija ima neshranjene spremembe: najprej shrani_commit.");
         const pr = await r.razlogPregleda(root, st.v.head);
@@ -990,7 +990,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const r = await razvoj();
         const kop = await r.kopijaZaPot(root, p.pot);
         if (!kop) return napaka("Gradnja samo iz Linine delovne kopije (ustvari_delovno_kopijo).");
-        const st = await izRazvoja(() => r.stanjeKopije(kop.pot));
+        const st = await izRazvoja(() => r.stanjeKopije(kop));
         if (!st.ok) return st;
         if (!st.v.cisto) return napaka("Delovna kopija ima neshranjene spremembe: najprej shrani_commit.");
         const g = await izRazvoja(() => r.sproziGradnjoNaGithubu(root, { tok: "gradnja.yml", veja: kop.veja, commit: st.v.head }, odv.razvoj ?? {}));
@@ -1122,8 +1122,12 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       },
       izvedi: async (a) => {
         const { odstraniDelovnoKopijo } = await import("./delovna-kopija.server.ts");
-        const kopije = (await (await razvoj()).seznamKopij(root)).map((x) => x.pot);
-        const izid = await odstraniDelovnoKopijo(typeof a.delovnaPot === "string" ? a.delovnaPot.trim() : "", { kopije });
+        const zapisi = await (await razvoj()).seznamKopij(root);
+        const kopije = zapisi.map((x) => x.pot);
+        const pot = typeof a.delovnaPot === "string" ? a.delovnaPot.trim() : "";
+        // naloga 61: izvor iz podpisanega stanja - git v kopiji tece z upravno mapo worktreeja v izvoru (ne z .git kopije)
+        const prava = await import("node:fs/promises").then((f) => f.realpath(pot)).catch(() => null);
+        const izid = await odstraniDelovnoKopijo(pot, { kopije, izvornaPot: zapisi.find((x) => x.pot === prava)?.izvor });
         if (!izid.ok) return napaka(izid.sporocilo);
         return { ok: true, rezultat: izid.sporocilo };
       },
@@ -1142,7 +1146,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const r = await razvoj();
         const kop = typeof a.mapa === "string" ? await r.kopijaZaPot(root, a.mapa) : null;
         if (!kop) return napaka("Pot ni v Linini delovni kopiji.");
-        const st = await izRazvoja(() => r.stanjeKopije(kop.pot));
+        const st = await izRazvoja(() => r.stanjeKopije(kop));
         if (!st.ok) return st;
         const pr = await r.razlogPregleda(root, st.v.head);
         const p = await r.pregledZa(root, st.v.head);

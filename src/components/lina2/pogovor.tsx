@@ -13,6 +13,7 @@ import { kopirajBesedilo } from "@/lib/lina/odlozisca.ts";
 import { oznakaMozganov } from "./izbira-mozganov.tsx";
 import { naloziSpomin, zapomniSi } from "./spomin.ts";
 import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
+import { t2 } from "./besedila.ts";
 
 /** Prva stran programa: pogovor z Lino (tipkanje ali govor) in pregled dneva. Videz: styles.css (.zar, .lina-*). */
 export const DOGODEK_KOLEDAR = "lina-koledar";
@@ -546,7 +547,7 @@ export function AsistentPanel({
         {/* Vrh pogovora */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--color-rule)]/40">
           <div>
-            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-white flex items-center gap-3">
+            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--color-ink)] flex items-center gap-3">
               <span>{t("pogovorNaslov")}</span>
             </h2>
             <p className="mt-1 text-sm text-[var(--color-moss)] leading-relaxed">{t("pogovorNamig")}</p>
@@ -559,9 +560,9 @@ export function AsistentPanel({
                 className="lina2-model rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-2.5 py-1 text-xs text-[var(--color-ink)] focus:outline-none focus:border-[var(--aurora-1)]"
                 value={pogovorModel ? `${pogovorModel.provider}|${pogovorModel.model}` : ""}
                 onChange={(e) => void onIzberiModel(e.target.value)}
-                title="Izbira modela za pogovor"
+                title={t2("pogModelIzbira")}
               >
-                <option value="">Privzeti model</option>
+                <option value="">{t2("pogModelPrivzeti")}</option>
                 {brain.shranjeni?.map((p) => (
                   <optgroup key={p.provider} label={p.provider}>
                     {p.modeli.map((m) => (
@@ -577,11 +578,11 @@ export function AsistentPanel({
             {/* Povezava mozganov */}
             <div className="flex items-center gap-2 rounded-full border border-[var(--color-rule)]/50 bg-[var(--color-surface)]/70 px-3 py-1 text-xs text-[var(--color-moss)]">
               <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${brain.nastavljen ? "bg-[var(--aurora-2)] shadow-[0_0_8px_var(--aurora-2)]" : "bg-amber-400"}`} />
-              <span className="font-medium text-slate-200">{brain.nastavljen ? `${brain.provider ?? ""} ${brain.model}`.trim() : t("pogovorNepovezano")}</span>
+              <span className="font-medium text-[var(--color-ink)]">{brain.nastavljen ? `${brain.provider ?? ""} ${brain.model}`.trim() : t("pogovorNepovezano")}</span>
             </div>
 
             {/* Stikalo za glas */}
-            <label className="flex cursor-pointer items-center gap-2 rounded-full border border-[var(--color-rule)]/50 bg-[var(--color-surface)]/50 px-3 py-1 text-xs text-slate-300 hover:bg-[var(--color-surface)] transition-colors">
+            <label className="flex cursor-pointer items-center gap-2 rounded-full border border-[var(--color-rule)]/50 bg-[var(--color-surface)]/50 px-3 py-1 text-xs text-[var(--color-moss)] hover:bg-[var(--color-surface)] transition-colors">
               <input type="checkbox" checked={glasOn} onChange={(e) => nastaviGlas(e.target.checked)} className="h-3.5 w-3.5 accent-[var(--aurora-1)]" />
               <span>{t("glasOdgovor")}</span>
             </label>
@@ -589,15 +590,15 @@ export function AsistentPanel({
             {/* Gumb za preklop stranske vrstice */}
             <button
               type="button"
-              className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors ${prikaziDanes ? "border-[var(--aurora-1)]/60 bg-[var(--aurora-1)]/15 text-white" : "border-[var(--color-rule)] text-[var(--color-moss)] hover:text-white hover:bg-[var(--color-surface)]"}`}
+              className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors ${prikaziDanes ? "border-[var(--aurora-1)]/60 bg-[var(--aurora-1)]/15 text-[var(--color-ink)]" : "border-[var(--color-rule)] text-[var(--color-moss)] hover:text-[var(--color-ink)] hover:bg-[var(--color-surface)]"}`}
               onClick={() => setPrikaziDanes((p) => !p)}
-              title={prikaziDanes ? "Skrij stranski pregled dneva" : "Prikaži stranski pregled dneva"}
+              title={prikaziDanes ? t2("pogSkrijPregled") : t2("pogPrikaziPregled")}
             >
               <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <rect x="3" y="3" width="18" height="18" rx="2" />
                 <path d="M15 3v18" />
               </svg>
-              <span>{prikaziDanes ? "Polna širina" : "Pregled dneva"}</span>
+              <span>{prikaziDanes ? t2("pogPolnaSirina") : t2("pogPregledDneva")}</span>
             </button>
           </div>
         </div>
@@ -625,22 +626,22 @@ export function AsistentPanel({
               <div className="w-16 h-16 rounded-full border border-[var(--aurora-1)]/30 bg-[var(--color-surface)] flex items-center justify-center shadow-lg">
                 <img src="/lina/lina-ikona.webp" alt="Lina" className="w-12 h-12 rounded-full object-cover" />
               </div>
-              <p className="text-base font-medium text-white">{t("pogovorPrazno")}</p>
-              <p className="text-xs text-[var(--color-moss)]">Zastavite vprašanje, naročite pripravo programske kode, testiranje ali gradnjo paketov.</p>
+              <p className="text-base font-medium text-[var(--color-ink)]">{t("pogovorPrazno")}</p>
+              <p className="text-xs text-[var(--color-moss)]">{t2("pogPraznoNamig")}</p>
             </div>
           ) : null}
 
           {sporocila.map((s, i) =>
             s.vloga === "lastnik" ? (
               <div key={`${s.cas}-${i}`} className="flex flex-col items-end w-full group">
-                <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-gradient-to-r from-[var(--aurora-1)] to-[#5c4ce4] text-white px-5 py-3.5 shadow-md shadow-indigo-950/40 text-[15px] sm:text-base leading-relaxed break-words select-text">
+                <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-gradient-to-r from-[var(--color-ink-fill)] to-[#5c4ce4] text-white px-5 py-3.5 shadow-md shadow-indigo-950/40 text-[15px] sm:text-base leading-relaxed break-words select-text">
                   <span className="whitespace-pre-wrap">{s.besedilo}</span>
                 </div>
                 <div className="mt-1 mr-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2">
                   <button
                     type="button"
                     className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-xs transition-all ${
-                      kopiranoCas === s.cas ? "text-emerald-300 font-medium" : "text-slate-400 hover:text-white"
+                      kopiranoCas === s.cas ? "text-[var(--color-ink)] font-medium" : "text-[var(--color-moss)] hover:text-[var(--color-ink)]"
                     }`}
                     onClick={async () => {
                       const uspeh = await kopirajBesedilo(s.besedilo);
@@ -656,8 +657,8 @@ export function AsistentPanel({
                   >
                     {kopiranoCas === s.cas ? (
                       <>
-                        <svg className="w-3 h-3 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
-                        <span className="text-emerald-400">{t("pogovorKopirano")}</span>
+                        <svg className="w-3 h-3 text-[var(--color-ink)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                        <span className="text-[var(--color-ink)]">{t("pogovorKopirano")}</span>
                       </>
                     ) : (
                       <>
@@ -673,7 +674,7 @@ export function AsistentPanel({
                 <div className="w-9 h-9 rounded-full border-2 border-[var(--aurora-1)]/40 shadow-sm shrink-0 bg-[var(--color-surface)] overflow-hidden mt-0.5">
                   <img src="/lina/lina-ikona.webp" alt="Lina" className="w-full h-full object-cover" />
                 </div>
-                <div className="flex-1 min-w-0 bg-[var(--color-surface)]/95 border border-[var(--color-rule)]/70 rounded-2xl rounded-tl-sm p-4 sm:p-5 shadow-md text-slate-100 text-[15px] sm:text-base leading-[1.68] break-words space-y-2">
+                <div className="flex-1 min-w-0 bg-[var(--color-surface)]/95 border border-[var(--color-rule)]/70 rounded-2xl rounded-tl-sm p-4 sm:p-5 shadow-md text-[var(--color-ink)] text-[15px] sm:text-base leading-[1.68] break-words space-y-2">
                   <div className="whitespace-pre-wrap break-words">{s.besedilo}</div>
                   {oznakaMozganov(s.mozgani) ? <p className="text-xs text-[var(--color-moss)]">{oznakaMozganov(s.mozgani)}</p> : null}
                   <div className="mt-3 pt-2.5 border-t border-[var(--color-rule)]/40 flex flex-wrap items-center gap-3 text-xs text-[var(--color-moss)]">
@@ -681,8 +682,8 @@ export function AsistentPanel({
                       type="button"
                       className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition-all ${
                         kopiranoCas === s.cas
-                          ? "border-emerald-500/70 bg-emerald-500/15 text-emerald-300 font-medium shadow-sm"
-                          : "border-[var(--color-rule)]/60 bg-[var(--color-sheet)]/80 hover:bg-[var(--color-surface)] text-[var(--color-moss)] hover:text-white"
+                          ? "border-emerald-500/70 bg-emerald-500/15 text-[var(--color-ink)] font-medium shadow-sm"
+                          : "border-[var(--color-rule)]/60 bg-[var(--color-sheet)]/80 hover:bg-[var(--color-surface)] text-[var(--color-moss)] hover:text-[var(--color-ink)]"
                       }`}
                       onClick={async () => {
                         const uspeh = await kopirajBesedilo(s.besedilo);
@@ -698,8 +699,8 @@ export function AsistentPanel({
                     >
                       {kopiranoCas === s.cas ? (
                         <>
-                          <svg className="w-3.5 h-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
-                          <span className="text-emerald-400 font-medium">{t("pogovorKopirano")}</span>
+                          <svg className="w-3.5 h-3.5 text-[var(--color-ink)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                          <span className="text-[var(--color-ink)] font-medium">{t("pogovorKopirano")}</span>
                         </>
                       ) : (
                         <>
@@ -718,25 +719,25 @@ export function AsistentPanel({
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 text-white font-medium px-3 py-1 text-xs shadow-md transition-all"
+                          className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-emerald-700 to-teal-700 hover:opacity-95 text-white font-medium px-3 py-1 text-xs shadow-md transition-all"
                           onClick={() => void poslji("da")}
                         >
                           <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
-                          <span>{t("paketPotrdi") || "Potrdi in izvedi"}</span>
+                          <span>{t("paketPotrdi")}</span>
                         </button>
                         <button
                           type="button"
-                          className="flex items-center gap-1 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)]/80 hover:bg-white/10 text-slate-300 px-2.5 py-1 text-xs transition-colors"
+                          className="flex items-center gap-1 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)]/80 hover:bg-[var(--color-surface)] text-[var(--color-moss)] px-2.5 py-1 text-xs transition-colors"
                           onClick={() => void poslji("ne")}
                         >
-                          <span>Prekliči</span>
+                          <span>{t2("splPreklici")}</span>
                         </button>
                       </div>
                     ) : null}
                     {s.besedilo.length > 400 || sporocila[i - 1]?.besedilo.includes("📎") ? (
                       <button
                         type="button"
-                        className="flex items-center gap-1.5 rounded-lg border border-[var(--color-rule)]/60 bg-[var(--color-sheet)]/80 hover:bg-[var(--color-surface)] px-2.5 py-1 text-xs text-[var(--color-moss)] hover:text-white transition-colors"
+                        className="flex items-center gap-1.5 rounded-lg border border-[var(--color-rule)]/60 bg-[var(--color-sheet)]/80 hover:bg-[var(--color-surface)] px-2.5 py-1 text-xs text-[var(--color-moss)] hover:text-[var(--color-ink)] transition-colors"
                         onClick={() => shraniKotDatoteko(s.besedilo, s.cas)}
                       >
                         <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
@@ -764,11 +765,11 @@ export function AsistentPanel({
         {priponke.length ? (
           <ul className="mt-2 flex flex-wrap gap-2 px-1" aria-label={t("pogovorPrilozi")}>
             {priponke.map((p) => (
-              <li key={p.id} className="flex items-center gap-1 rounded-full border border-[var(--color-rule)] bg-[var(--color-surface)] py-1 pl-3 pr-1 text-xs text-slate-200">
+              <li key={p.id} className="flex items-center gap-1 rounded-full border border-[var(--color-rule)] bg-[var(--color-surface)] py-1 pl-3 pr-1 text-xs text-[var(--color-ink)]">
                 <span className="max-w-48 truncate">📎 {p.datoteka.name}</span>
                 <button
                   type="button"
-                  className="rounded-full px-2 py-0.5 hover:bg-white/10"
+                  className="rounded-full px-2 py-0.5 hover:bg-[var(--color-rule)]"
                   aria-label={`${t("pogovorOdstraniPriponko")}: ${p.datoteka.name}`}
                   title={t("pogovorOdstraniPriponko")}
                   onClick={() => setPriponke((prej) => prej.filter((x) => x.id !== p.id))}
@@ -795,7 +796,7 @@ export function AsistentPanel({
               rows={2}
               maxLength={2000}
               aria-label={t("pogovorPolje")}
-              placeholder="Vprašajte Lino ali napišite ukaz / programersko nalogo (Enter za pošiljanje, Shift+Enter za novo vrstico) ..."
+              placeholder={t2("pogPoljeNamig")}
               onChange={(event) => setBesedilo(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
@@ -803,7 +804,7 @@ export function AsistentPanel({
                   void poslji();
                 }
               }}
-              className="w-full resize-none bg-transparent px-2 py-1 text-[15px] sm:text-base text-white placeholder:text-[var(--color-moss)]/70 focus:outline-none"
+              className="w-full resize-none bg-transparent px-2 py-1 text-[15px] sm:text-base text-[var(--color-ink)] placeholder:text-[var(--color-moss)]/70 focus:outline-none"
             />
             {poslusam || stanje === "prepisujem" ? (
               <div className="absolute inset-0 flex flex-col justify-center gap-1 rounded-xl border border-[var(--aurora-1)] bg-[var(--color-surface)] px-3">
@@ -841,7 +842,7 @@ export function AsistentPanel({
               />
               <button
                 type="button"
-                className="shrink-0 rounded-full border border-[var(--color-rule)]/60 bg-[var(--color-sheet)]/60 p-2 text-[var(--color-moss)] hover:text-white hover:bg-[var(--color-sheet)] transition-colors"
+                className="shrink-0 rounded-full border border-[var(--color-rule)]/60 bg-[var(--color-sheet)]/60 p-2 text-[var(--color-moss)] hover:text-[var(--color-ink)] hover:bg-[var(--color-sheet)] transition-colors"
                 aria-label={t("pogovorPrilozi")}
                 title={t("pogovorPrilozi")}
                 disabled={caka}
@@ -853,14 +854,14 @@ export function AsistentPanel({
 
             <div className="flex items-center gap-3">
               {govori ? (
-                <button type="button" onClick={utisaj} className="rounded-full border border-[var(--color-rule)] px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10">
+                <button type="button" onClick={utisaj} className="rounded-full border border-[var(--color-rule)] px-3 py-1.5 text-xs text-[var(--color-ink)] hover:bg-[var(--color-rule)]">
                   {t("glasUtisaj")}
                 </button>
               ) : null}
               <button
                 type="submit"
                 disabled={caka || (!besedilo.trim() && priponke.length === 0)}
-                className="rounded-xl bg-gradient-to-r from-[var(--aurora-1)] to-[#5c4ce4] px-5 py-2 text-sm font-medium text-white shadow-md hover:opacity-95 disabled:opacity-40 transition-all flex items-center gap-2"
+                className="rounded-xl bg-gradient-to-r from-[var(--color-ink-fill)] to-[#5c4ce4] px-5 py-2 text-sm font-medium text-white shadow-md hover:opacity-95 disabled:opacity-40 transition-all flex items-center gap-2"
               >
                 <span>{t("pogovorPosli")}</span>
                 <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M12 5l7 7-7 7" /></svg>

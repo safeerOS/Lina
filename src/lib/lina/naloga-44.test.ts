@@ -762,7 +762,8 @@ describe("naloga 44: popravki tretjega slepega pregleda (vsak brez popravka pade
     g(k, "remote", "add", "origin", "https://github.com/safeerOS/Lina.git");
     g(k, "config", "url.https://x.example/.pushInsteadOf", "https://github.com/");
     const p1 = await e.o("potisni_vejo").izvedi({ mapa: k, commit: head }, kontekst(true));
-    assert.ok("ok" in p1 && !p1.ok && /preusmerijo/.test(p1.napaka), besedilo(p1));
+    // naloga 61: url.*.pushInsteadOf ni med varnimi nastavitvami kopije - potisk ustavi ze preverba nastavitve (strozje od #4)
+    assert.ok("ok" in p1 && !p1.ok && /preusmerijo|ni varna \(url\./.test(p1.napaka), besedilo(p1));
     g(k, "config", "--unset", "url.https://x.example/.pushInsteadOf");
     const p2 = await e.o("potisni_vejo").izvedi({ mapa: k, commit: head }, kontekst(true));
     assert.ok("ok" in p2 && p2.ok, besedilo(p2));

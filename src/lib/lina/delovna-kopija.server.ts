@@ -112,7 +112,8 @@ export function casovniZig(d = new Date()): string {
 export async function jeGitRepozitorij(mapa: string, izvedi: IzvajalecUkazov = privzetiIzvajalec): Promise<boolean> {
   if (!existsSync(mapa)) return false;
   try {
-    const izid = await izvedi("git", ["rev-parse", "--is-inside-work-tree"], { cwd: mapa });
+    const { GIT_VARNO, GIT_OKOLJE_VARNO } = await import("./razvojni-tok.server.ts");
+    const izid = await izvedi("git", [...GIT_VARNO, "rev-parse", "--is-inside-work-tree"], { cwd: mapa, env: { ...process.env, ...GIT_OKOLJE_VARNO } });
     return izid.stdout.trim() === "true";
   } catch {
     return false;
@@ -219,10 +220,17 @@ export async function ustvariDelovnoKopijo(moznosti: MoznostiDelovneKopije): Pro
   if (jeGit) {
     const veja = moznosti.veja?.trim() || `lina-delo-${zig}`;
     try {
+      // naloga 61 (slepi pregled, 2. krog #1): agent brez kopije lahko pise v izvirni projekt (kavlji, filtri smudge) - worktree add
+      // brez kavljev in globalne nastavitve, nastavitev izvora brez izvrsljivih kljucev, sicer kopije ne ustvarim
+      const { GIT_VARNO, GIT_OKOLJE_VARNO, nevarnaNastavitev } = await import("./razvojni-tok.server.ts");
+      const envIzvora: NodeJS.ProcessEnv = { ...process.env, ...GIT_OKOLJE_VARNO };
+      const nast = await izvedi("git", [...GIT_VARNO, "config", "--list", "--show-scope", "-z"], { cwd: izvor, env: envIzvora }).catch(() => null);
+      const nevarna = nast ? nevarnaNastavitev(nast.stdout, true) : "ni prebrana";
+      if (nevarna) return { ok: false, napaka: `Nastavitev gita izvora ni varna (${nevarna}): kopije ne ustvarim (ukaz bi se izvedel zunaj peskovnika).` };
       // naloga 44: osnova = trenutni vrh izvora (pregled kode primerja osnova..vrh kopije)
-      const vrh = (await izvedi("git", ["rev-parse", "HEAD"], { cwd: izvor }).catch(() => ({ stdout: "" }))).stdout.trim();
+      const vrh = (await izvedi("git", [...GIT_VARNO, "rev-parse", "HEAD"], { cwd: izvor, env: envIzvora }).catch(() => ({ stdout: "" }))).stdout.trim();
       const osnova = /^[0-9a-f]{40}$/.test(vrh) ? vrh : null;
-      await izvedi("git", ["worktree", "add", "-b", veja, cilj, osnova ?? "HEAD"], { cwd: izvor });
+      await izvedi("git", [...GIT_VARNO, "worktree", "add", "-b", veja, cilj, osnova ?? "HEAD"], { cwd: izvor, env: envIzvora });
 
       // Ce ima izvor node_modules, ga povezi s symlinkom, da je koda takoj pripravljena
       if (moznosti.poveziNodeModules !== false) {
@@ -344,12 +352,21 @@ export async function odstraniDelovnoKopijo(
   if (jeWorktree) {
     try {
       // naloga 38: neshranjene spremembe v kopiji se ne izgubijo brez izrecnega force
-      const stanje = await izvedi("git", ["status", "--porcelain"], { cwd: cilj }).catch(() => null);
+      // naloga 61: .git kopije je zapisljiv iz peskovnika - git samo z varnimi zastavicami in po preverbi nastavitve (sicer ne brisem)
+      const { GIT_VARNO, GIT_OKOLJE_VARNO, nevarnaNastavitev, upravnaMapaKopije } = await import("./razvojni-tok.server.ts");
+      const um = options.izvornaPot ? await upravnaMapaKopije({ pot: ciljK, izvor: options.izvornaPot }) : null;
+      const env: NodeJS.ProcessEnv = { ...process.env, ...GIT_OKOLJE_VARNO, ...(um ? { GIT_DIR: um, GIT_WORK_TREE: ciljK } : {}) };
+      const nast = await izvedi("git", [...GIT_VARNO, "config", "--list", "--show-scope", "-z"], { cwd: cilj, env }).catch(() => null);
+      const nevarna = nast ? nevarnaNastavitev(nast.stdout, !!um) : "ni prebrana";
+      if (nevarna) return { ok: false, sporocilo: `Nastavitev gita v kopiji ${cilj} ni varna (${nevarna}): ne brisem.` };
+      const stanje = await izvedi("git", [...GIT_VARNO, "status", "--porcelain", "--ignore-submodules=all"], { cwd: cilj, env }).catch(() => null);
       if (!stanje) return { ok: false, sporocilo: `Stanja kopije ${cilj} ni bilo mogoce prebrati (git status): ne brisem.` };
       // node_modules je povezava, ki jo je ustvarila Lina (ni neshranjeno delo)
       const neshranjeno = stanje.stdout.split("\n").filter((v) => v.trim() && !/^\?\? node_modules\/?$/.test(v.trim()));
       if (neshranjeno.length && !options.force) return { ok: false, sporocilo: `Kopija ${cilj} ima neshranjene spremembe: ne brisem.` };
-      await izvedi("git", ["worktree", "remove", "--force", cilj], { cwd: cilj });
+      // s pripeto upravno mapo odstrani worktree izvor (lastnikova nastavitev), sicer kopija po preverbi nastavitve
+      if (um) await izvedi("git", [...GIT_VARNO, "worktree", "remove", "--force", cilj], { cwd: options.izvornaPot!, env: { ...process.env, ...GIT_OKOLJE_VARNO } });
+      else await izvedi("git", [...GIT_VARNO, "worktree", "remove", "--force", cilj], { cwd: cilj, env });
       return { ok: true, sporocilo: `Git delovno drevo ${cilj} je bilo uspesno odstranjeno.` };
     } catch {
       // ce git worktree remove vrze napako, poskusi standardno brisanje

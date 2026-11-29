@@ -4,7 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from "node:fs/promises";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rename, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -18,6 +19,8 @@ import { orodjaLine } from "./orkestrator-orodja.server.ts";
 const DOVOLJENI_UKAZI = new Set(["devices", "capabilities", "info", "apps", "run", "text", "send"]);
 const NALOGA = "o-0123456789abcdef";
 const SL = BESEDILA_NAPRAV.sl;
+/** Naloga 61: zasebne kopije za posiljanje (preizkus ne pise v podatke Line). */
+const POSILJANJE = path.join(tmpdir(), `lina-n61-posiljanje-${process.pid}`);
 
 const NAPRAVE = {
   ok: true,
@@ -64,7 +67,7 @@ function orodja(odv: OdvisnostiNaprav & { dovoljena?: string } = {}) {
     const prava = await realpath(p).catch(() => null);
     return prava ? { pot: prava } : { napaka: "Pot ne obstaja." };
   };
-  const o = orodjaNaprav("/nikjer", dovoljenaPot, { najdi: () => "/lazni/safeerctl", jeNalogaLastnika: async (id) => id === NALOGA, jezik: async () => "sl", ...odv });
+  const o = orodjaNaprav("/nikjer", dovoljenaPot, { najdi: () => "/lazni/safeerctl", jeNalogaLastnika: async (id) => id === NALOGA, jezik: async () => "sl", mapaPosiljanja: () => POSILJANJE, ...odv });
   return new Map(o.map((x) => [x.definicija.ime, x])) as Map<string, OrodjeOrkestratorja>;
 }
 
@@ -256,7 +259,11 @@ describe("naloga 50: povezane naprave prek Safeer Linka", () => {
     assert.equal(besedilo(await poslji(path.join(dovoljena, "cev.txt"))), SL.niDatoteka);
     assert.ok(!l.klici.some((x) => x.args[0] === "send"));
     assert.ok((await poslji(path.join(dovoljena, "zapis.txt"))).ok);
-    assert.deepEqual(l.klici.at(-1)!.args, ["send", "--json", "--to", "tel-2", "--", path.join(dovoljena, "zapis.txt")]);
+    // naloga 61: poslje se zasebna kopija z istim imenom (ne izvirnik), po posiljanju odstranjena
+    const poslano = l.klici.at(-1)!.args;
+    assert.deepEqual(poslano.slice(0, 5), ["send", "--json", "--to", "tel-2", "--"]);
+    assert.ok(poslano[5]!.startsWith(POSILJANJE + path.sep) && path.basename(poslano[5]!) === "zapis.txt", poslano[5]);
+    assert.equal(existsSync(poslano[5]!), false, "zasebna kopija po posiljanju ostala");
     assert.ok((await poslji(path.join(dovoljena, "slika.png"))).ok);
     assert.ok(!l.klici.some((x) => x.args.includes("--notify")));
     assert.equal(besedilo(await klici(o, "naprava_poslji_datoteko", { ...a, pot: path.join(dovoljena, "zapis.txt") }, k(false))), SL.potrditev);
@@ -328,5 +335,66 @@ describe("naloga 50: povezane naprave prek Safeer Linka", () => {
     assert.ok(r.ok, besedilo(r));
     assert.deepEqual((await readFile(izpis, "utf8")).trimEnd().split("\n"), ["text", "--json", "--to", "tel-2", "--", t]);
     await assert.rejects(readFile(past));
+  });
+});
+
+describe("naloga 61 (N2 iz 50): datoteka zamenjana med pregledom in posiljanjem", () => {
+  const a = { naprava: "tel-2", ime_naprave: "Testni telefon" };
+  async function priprava(predPosiljanjem?: (pot: string) => Promise<void>, send?: (args: string[]) => IzidLinka) {
+    const { baza, dovoljena } = await mapa();
+    const pot = path.join(dovoljena, "zapis.txt");
+    await writeFile(pot, "Seznam za trgovino\n");
+    await writeFile(path.join(baza, "kljuc.txt"), "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n");
+    const l = lazni(send ? { send } : {});
+    const o = orodja({ izvedi: l.izvedi, dovoljena, predPosiljanjem });
+    await klici(o, "naprave_seznam", { namen: "seznam" });
+    return { baza, pot, l, poslji: () => klici(o, "naprava_poslji_datoteko", { ...a, pot }, k(true)) };
+  }
+
+  it("drug inode (nova datoteka preimenovana cez izvirnik) po pregledu: posiljanje zavrnjeno", async () => {
+    const e = await priprava(async (p) => {
+      await writeFile(`${p}.nov`, "Seznam za trgovino\n");
+      await rename(`${p}.nov`, p);
+    });
+    assert.equal(besedilo(await e.poslji()), SL.datotekaSeJeSpremenila);
+    assert.ok(!e.l.klici.some((x) => x.args[0] === "send"));
+  });
+
+  it("simbolna povezava na kljuc namesto datoteke po pregledu: posiljanje zavrnjeno", async () => {
+    let baza = "";
+    const e = await priprava(async (p) => {
+      await unlink(p);
+      await symlink(path.join(baza, "kljuc.txt"), p);
+    });
+    baza = e.baza;
+    assert.equal(besedilo(await e.poslji()), SL.datotekaSeJeSpremenila);
+    assert.ok(!e.l.klici.some((x) => x.args[0] === "send"));
+  });
+
+  it("izvirnik spremenjen po odtisu (Control bere po imenu): Control dobi zasebno kopijo 0600 s preverjeno vsebino", async () => {
+    let izvirnik = "";
+    let prebrano = "";
+    let nacin = 0;
+    const e = await priprava(undefined, (args) => {
+      // napadalec spremeni izvirnik tik preden Control odpre datoteko po imenu
+      writeFileSync(izvirnik, "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n");
+      prebrano = readFileSync(args.at(-1)!, "utf8");
+      nacin = statSync(args.at(-1)!).mode & 0o777;
+      return { koda: 0, stdout: JSON.stringify({ ok: true, id: args[3] }), potekel: false, ni: false };
+    });
+    izvirnik = e.pot;
+    assert.ok((await e.poslji()).ok);
+    assert.equal(prebrano, "Seznam za trgovino\n");
+    assert.equal(nacin, 0o600);
+  });
+
+  it("rok pri posiljanju: kopija ostane (Control jo morda se bere), napaka izid neznan", async () => {
+    let kopija = "";
+    const e = await priprava(undefined, (args) => {
+      kopija = args.at(-1)!;
+      return { koda: null, stdout: "", potekel: true, ni: false };
+    });
+    assert.equal(besedilo(await e.poslji()), SL.posiljanjeNeznano);
+    assert.ok(existsSync(kopija));
   });
 });
