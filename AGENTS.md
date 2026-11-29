@@ -1757,22 +1757,32 @@ safeer-pregled-kot-coderabbit, safeer-vodja-projektov:
   kot tudi sebi«; privzeto vklopljeno, s stikalom):** vsaka glavna naloga agenta (claude, agy, opencode, kimi, pi, grok, grok-ozadje) dobi
   SVOJO kopijo pod <podatki>/delo/<id>/delo na veji lina/<agent>-<id>, tudi ce je v projektu sama (prej samo ob drugem agentu); Lina sama
   v svoji nalogi (orodje ustvari_delovno_kopijo) dobi vejo lina/lina-<naloga>-<zig>. Isti agent ali dve nalogi nikoli v isti mapi.
-  Samodejna kopija samo za CIST git repozitorij (koren = mapa); umazan izvirnik ali mapa brez gita: naloga, ki je v projektu sama, dela v
-  izvirniku kot prej (kopija mape bi bila velika in se ne odstrani - odloci lastnik, ce zeli drugace); enako, ce kopija ne uspe (A1 velja). Izhodisce: vrh izvirnika; ce tekoca naloga v istem projektu
-  spreminja iste datoteke (besedilo nove naloge imenuje njeno spremenjeno datoteko; ime brez koncnice ali mapa = dvom), se kopija odcepi
-  od njenega PREGLEDANEGA commita (glava), osnova diffa je ta commit, zdruzi se sele, ko je prva zdruzena (prva pri lastniku ali
-  preklicana -> druga k lastniku, razlog »odcep«); ob dvomu ali nezapisanem delu prve naloga caka (»caka-odcep«). Premalo prostega
-  prostora v mapi podatkov (prag v kartici, privzeto 2048 MB) -> naloga caka (»prostor«); drug disk SE NI (lastnik ga ni izbral; vezava
-  na vDelu in peskovnik). Zdruzitev: najprej poskusna `git merge-tree --write-tree` (git >= 2.38, drugi izhod = napaka, nikoli »brez
-  spora«); spor = zdruzitev se ne dotakne, datoteke spora v vodja.sporDatoteke (vmesnik) in naprej po pravilu zgoraj (spor razresi
-  agent v locenem koraku). Odstranitev: po uspesnem »Uveljavi« Lina odstrani SVOJE kopije zdruzenih nalog (pot <podatki>/delo/<id>/delo,
-  ni povezava, zapis lastnistva dev:ino ob nastanku, git prek upravne mape iz <projekt>/.git/worktrees (ista kot cilj .git kopije), brez
-  nezapisanega dela - tudi ignoriranega, skip-worktree/assume-unchanged, podmodula, prave mape node_modules -, HEAD na veji lina/*, agent ne
-  dela vec, commit v izvirniku); porocila gredo v <podatki>/delo/<id>/arhiv-<oznaka> (samo datoteke in mape, meja), veja ostane. Kartica »Delovne mape agentov« (stikalo, prag, seznam: agent, naloga, stanje,
-  faza, pot, veja, velikost; »Odstrani« z dvostopenjsko potrditvijo samo za Linino kopijo koncane naloge). Koda: claude-naloge-vodja.ts
-  (vejaNaloge, oceniPrekrivanje), claude-naloge-vodja.server.ts (poskusnaZdruzitev, spremenjeneDatoteke, odstraniKopijo),
-  claude-naloge.server.ts (zazeniZapis, izberiOdcep, mapeAgentov, ukaza samodejne-mape, odstrani-mapo). Preizkusi: naloga-60-mape.test.ts,
-  agenti-ui.spec.ts. SE NI: drug disk, kopija mape (brez gita) se ne odstrani samodejno, prikaz na telefonu, Windows.
+  Samodejna kopija SAMO, ce jo tok vodje lahko pripelje do konca: cist git repozitorij (koren = mapa, nastavitev gita na seznamu
+  VARNE_NASTAVITVE), meja pomnilnika za preizkuse (systemd-run, ne Windows) in pripravljen pregledovalec. Sicer naloga, ki je v projektu
+  sama, dela v izvirniku kot prej (A1 velja); enako, ce kopija ne uspe. Nujne kopije (drug agent v projektu, grok-ozadje) ostanejo kot
+  zgoraj. Naloga v kopiji se v projektu pokaze sele po pregledu, zdruzitvi in lastnikovem »Uveljavi«.
+  Izhodisce: vrh izvirnika; ce tekoca naloga v istem projektu spreminja iste datoteke (besedilo nove naloge imenuje njeno spremenjeno
+  datoteko = da; ime brez koncnice ali mapa kot cela beseda = dvom), se kopija odcepi od njenega commita (glava), osnova diffa je ta
+  commit; zdruzi se sele, ko je prva zdruzena IN je ta commit v zdruzitvi (merge-base --is-ancestor; sicer, ali prva pri lastniku ali
+  preklicana -> druga k lastniku, razlog »odcep«); ob dvomu ali nezapisanem delu prve naloga caka (»caka-odcep«). Datoteke tekoce naloge
+  Lina bere prek upravne mape iz <projekt>/.git/worktrees (GIT_DIR/GIT_WORK_TREE, GIT_OPTIONAL_LOCKS=0), nikoli prek .git kopije.
+  Premalo prostega prostora v mapi podatkov (prag v kartici, privzeto 2048 MB; preveri se samo, ko se kopija res ustvarja) -> naloga caka
+  (»prostor«); drug disk SE NI (vezava na vDelu in peskovnik). Zdruzitev: najprej poskusna `git merge-tree --write-tree`; izhod 1 = spor
+  (zdruzitev se ne dotakne, datoteke spora v vodja.sporDatoteke, naprej po pravilu zgoraj: spor razresi agent v locenem koraku; ce je
+  kopija ze odstranjena -> lastnik); drug izhod (git < 2.38) = ni znano, prava zdruzitev z merge --abort ob sporu kot prej.
+  Odstranitev: po uspesnem »Uveljavi« Lina odstrani SVOJE kopije zdruzenih nalog, lastnik pa z gumbom »Odstrani« (potrditev) kopijo
+  koncane naloge. Pogoji (vsak neuspeh = zavrnitev): pot natanko <podatki>/delo/<id>/delo, ni povezava, zapis lastnistva dev:ino ob
+  nastanku, upravna mapa iz izvirnika = cilj .git kopije, HEAD na veji lina/*, agent v kopiji ne dela vec, commit v izvirniku (samodejno;
+  gumb tudi prej - veja ostane), brez podmodulov, in SUROVA primerjava: lasten obhod diska (bajtna imena, lstat) mora dati natanko drevo
+  commita (zgostitev bloba brez filtrov ali, ob eol/ident, natanko izhod `git cat-file --filters`; bit izvrsljivosti lastnika; povezave;
+  nic odvec - ignorirano, prazne mape, .git v podmapi, FIFO -, nic manjkajocega), upravna mapa brez MERGE_HEAD/rebase/refs/worktree in
+  brez commitov samo v reflogu HEAD kopije; primerjava se ponovi tik pred brisanjem. Seznam nacinov skrivanja ni deloval (5 krogov
+  slepega pregleda), zato pozitivna primerjava. Porocila gredo v <podatki>/delo/<id>/arhiv-<oznaka> (samo datoteke in mape, meja 5000 /
+  100 MB), veja ostane. Kartica »Delovne mape agentov« (stikalo, prag, seznam: agent, naloga, stanje, faza, pot, veja, velikost; »Odstrani«
+  z dvostopenjsko potrditvijo). Koda: claude-naloge-vodja.ts (vejaNaloge, oceniPrekrivanje), claude-naloge-vodja.server.ts
+  (poskusnaZdruzitev, spremenjeneDatoteke, jeCistGit, kopijaEnakaCommitu, odstraniKopijo), claude-naloge.server.ts (zazeniZapis,
+  izberiOdcep, mapeAgentov, ukaza samodejne-mape, odstrani-mapo). Preizkusi: naloga-60-mape.test.ts, agenti-ui.spec.ts. SE NI: drug disk,
+  kopija mape (brez gita) se ne odstrani, kopija z amend/reset/rebase (commiti v reflogu) se ne da odstraniti, prikaz na telefonu, Windows.
 
 ## Objava Line na safeer.si in opozorilo uporabniku (lastnik 24. 11. 2026)
 Lastnik: »ga boš objavil na spletni strani od Safeer.si v odelku Lina kjer boš dal screnshote računalniske različnice in android ter
