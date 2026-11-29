@@ -22,6 +22,7 @@ import { IME_PONUDNIKA } from "./types.ts";
 export const DATOTEKA_PRIMERJAVE = "primerjava-mozganov.json";
 export const NAJVEC_ZNAKOV_VPRASANJA = 4000;
 export const NAJVEC_ZNAKOV_ODGOVORA = 4000;
+export const NAJVEC_ZETONOV = 1000;
 /** Nedokoncana primerjava (brez glasu) velja 30 min, potem se pozabi. */
 export const ROK_MS = 30 * 60_000;
 const NAJVEC_ODPRTIH = 20;
@@ -125,6 +126,8 @@ export async function zacniPrimerjavo(
       prehod: { vklop: false, kljuc: "" },
       timeoutMs: ROK_KLICA_MS,
       zgornjiRokMs: Math.min(ROK_KLICA_MS, PROVIDER_TIMEOUT_PRIPONKE_MS),
+      // kot glavni pogovor asistentke (asistent-pogovor.server.ts); privzetek callProvider je 32 zetonov (odrezan odgovor)
+      maxTokens: NAJVEC_ZETONOV,
       najvecZnakov: NAJVEC_ZNAKOV_ODGOVORA,
     });
   const [ra, rb] = await Promise.all([klic(ka), klic(kb)]);

@@ -5,7 +5,7 @@
  * Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -110,6 +110,13 @@ describe("NALOGA-86 (1): slepa primerjava mozganov", () => {
     await glasujPrimerjavo({ id: r.id, glas: "enako" }, token, dir);
     const disk = readFileSync(path.join(dir, DATOTEKA_PRIMERJAVE), "utf8");
     assert.ok(!disk.includes("majic") && !disk.includes("Odgovor iz"), "vsebina na disku");
+    // cela podatkovna mapa (dnevniki porabe, filtra, revizija ...): ne vprasanje ne odgovora
+    for (const ime of readdirSync(dir, { recursive: true }) as string[]) {
+      const pot = path.join(dir, ime);
+      if (!statSync(pot).isFile()) continue;
+      const vsebina = readFileSync(pot).toString("utf8");
+      for (const niz of ["belo barvo", "temno majico", ODG_G, ODG_C]) assert.ok(!vsebina.includes(niz), `»${niz}« v ${ime}`);
+    }
     const z = JSON.parse(disk) as { izidi: Record<string, { izenaceno: number }> };
     assert.equal(z.izidi[A]!.izenaceno, 1);
     assert.equal(z.izidi[B]!.izenaceno, 1);
@@ -145,6 +152,8 @@ describe("NALOGA-86 (1): slepa primerjava mozganov", () => {
       assert.equal((v.prehod as { vklop?: unknown } | undefined)?.vklop, false);
       assert.equal(v.vsebinaKlica, false);
       assert.ok((v.najvecZnakov ?? 0) >= 4000);
+      // privzetek callProvider je 32 zetonov: brez izrecne meje bi bila odgovora odrezana
+      assert.ok((v.maxTokens ?? 0) >= 1000, `maxTokens ${v.maxTokens}`);
     }
     const zamenjan: typeof callProvider = async (v) => ({ ok: true, text: "x", ...(v.provider === "gemini" ? { povratek: "Lina je preklopila na drug model." } : {}) });
     await assert.rejects(zacniPrimerjavo({ vprasanje: VPRASANJE, a: A, b: B }, token, dir, { klic: zamenjan }), /drug model/);
