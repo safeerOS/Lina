@@ -591,15 +591,22 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
         const koren = (await import("./razvojni-tok.server.ts")).korenGita(a.mapa);
         const kop = await koren;
         if (!kop) return false;
-        // ponovni slepi pregled 44 #5: moznost s potjo (-f/x, --x=/y, a=b=/c) ni zaupna; pot se razresi (realpath, tudi simbolne povezave)
+        // slepi pregledi 44 (#5, krog 3 #1-#3): zaupni so samo goli argumenti; moznost brez vrednosti in poti (ne rekurzivna, ki sledi
+        // povezavam), vsaka pot (tudi po »--«) se razresi z realpath v kopijo; »=«, »/« v moznosti, »~« = nezaupano
         const { realpath } = await import("node:fs/promises");
+        const cwd = String(a.mapa);
+        const REKURZIVNE = new Set(["-R", "-r", "-L", "-H", "--recursive", "--dereference-recursive", "--dereference", "--follow"]);
+        let poti = false;
         for (const x of argv(a).slice(1)) {
-          if (x.startsWith("-") || x.includes("=")) {
-            if (/[\\/~]/.test(x)) return false;
+          if (!poti && x === "--") {
+            poti = true;
             continue;
           }
-          if (x.startsWith("~")) return false;
-          const cwd = String(a.mapa);
+          if (!poti && x.startsWith("-")) {
+            if (!/^-{1,2}[A-Za-z][A-Za-z0-9-]*$/.test(x) || REKURZIVNE.has(x) || /^-[A-Za-z]*[RrLH]/.test(x) && !x.startsWith("--")) return false;
+            continue;
+          }
+          if (x.includes("=") || x.startsWith("~") || /[\u0000-\u001f]/.test(x)) return false;
           const r = await realpath(path.resolve(cwd, x)).catch(() => path.resolve(cwd, x));
           if (r !== kop && !r.startsWith(`${kop}${path.sep}`)) return false;
         }

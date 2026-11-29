@@ -391,7 +391,9 @@ export async function obdelajPotrditevOrkestratorja(
   const v = cakajo[0]!;
   const predolg = v.odrezano || v.predogled.length > NAJVEC_PREDOGLEDA;
   // »ne« zavrne takoj (varna smer); »da« sele po napovedi istega vprasanja v zadnjih 5 minutah
-  const veljavna = !!napovedano && napovedano.id === v.id && napovedano.zgostitev === v.zgostitev && zdaj.getTime() - (napovedano.cas ?? 0) <= ROK_NAPOVEDI_MS;
+  // krog 3 #9: ura nazaj (negativna razlika) napovedi ne podaljsa
+  const starost = zdaj.getTime() - (napovedano?.cas ?? 0);
+  const veljavna = !!napovedano && napovedano.id === v.id && napovedano.zgostitev === v.zgostitev && starost >= 0 && starost <= ROK_NAPOVEDI_MS;
   if (odlocitev === "da" && !veljavna) {
     return {
       besedilo: `Čaka potrditev dejanja »${v.orodje}«${v.nevarno ? ` (${v.razlogi.join(", ")})` : ""}:\n${v.predogled.slice(0, NAJVEC_PREDOGLEDA)}${predolg ? "\n[predogled ni cel - potrdite v zavihku Računalnik]" : "\nČe ga želite izvesti, odgovorite »da« (velja samo za to dejanje), sicer »ne«."}`,

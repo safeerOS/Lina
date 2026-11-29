@@ -482,10 +482,11 @@ export async function polnPreizkus(root: string, mapa: string, odv: OdvisnostiRa
   const pr = await razlogPregleda(root, st.head);
   if (pr) ni(`Poln tek sele po pregledu kode. ${pr}`);
   const kratko = st.head.slice(0, 12);
-  const mapaTeka = path.join(mapaRazvoja(root), "teki", `${zig()}-${kratko}`);
-  await mkdir(mapaTeka, { recursive: true, mode: 0o700 });
+  // krog 3 #7: vsak tek svojo novo mapo (lokalno in na testnem PC), stari dnevnik ne more biti dokaz novega teka
+  await mkdir(path.join(mapaRazvoja(root), "teki"), { recursive: true, mode: 0o700 });
+  const mapaTeka = await mkdtemp(path.join(mapaRazvoja(root), "teki", `${zig()}-${kratko}-`));
   const ssh = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", ...(n.kljuc ? ["-i", n.kljuc] : []), n.cilj];
-  const oddaljena = `/tmp/lina-preveri-${kratko}`;
+  const oddaljena = `/tmp/lina-preveri-${kratko}-${randomBytes(4).toString("hex")}`;
   const zapisiTek = async (izid: IzidTestnegaPc, opomba: string): Promise<TekTestnegaPc> => {
     const t: TekTestnegaPc = { kopija: k.pot, commit: st.head, cas: new Date().toISOString(), izid, mapa: mapaTeka, uspeh: jeUspehTestnegaPc(izid), opomba };
     const kode = { typecheck: izid.t, test: izid.p, build: izid.b };
@@ -504,10 +505,14 @@ export async function polnPreizkus(root: string, mapa: string, odv: OdvisnostiRa
   }
   const info = (await git(z, k.pot, ["rev-parse", "--path-format=absolute", "--git-path", "info/attributes"])).trim();
   if (/\bexport-(?:ignore|subst)\b/.test(await readFile(info, "utf8").catch(() => ""))) ni("info/attributes repozitorija vsebuje export-ignore ali export-subst: arhiv ne bi bil enak commitu.");
+  // krog 3 #6: ident in filter spremenita vsebino arhiva (razsiritev, smudge)
+  for (const a of atributi) {
+    if (/(?:^|\s)(?:ident|filter=\S+)/m.test(await git(z, k.pot, ["show", `${st.head}:${a}`]))) ni(`${a} vsebuje ident ali filter: arhiv za testni PC ne bi bil enak commitu.`);
+  }
   const zac = await mkdtemp(path.join(os.tmpdir(), "lina-arhiv-"));
   const arhiv = path.join(zac, "izvor.tar");
   try {
-    await git(z, k.pot, ["archive", "--format=tar", "-o", arhiv, st.head], undefined, 300_000);
+    await git(z, k.pot, ["-c", "core.autocrlf=false", "-c", "core.attributesFile=/dev/null", "archive", "--format=tar", "-o", arhiv, st.head], undefined, 300_000);
     const prenos = await z("ssh", [...ssh, `rm -rf ${oddaljena} && mkdir -p ${oddaljena} && tar -x -C ${oddaljena} && ln -s ${n.nodeModules} ${oddaljena}/node_modules`], { cwd: k.pot, rokMs: 10 * 60_000, vhodDatoteka: arhiv });
     if (prenos.koda !== 0) return zapisiTek({ t: 90, p: 90, b: 90 }, prenos.koda === 255 ? "Testni PC ni dosegljiv (ssh 255): tek NI opravljen." : `Priprava kopije na testnem PC ni uspela (koda ${prenos.koda}).`);
     const tek = await z("ssh", [...ssh, ukazTestnegaPc(n, oddaljena)], { cwd: k.pot, rokMs: 60 * 60_000 });
@@ -549,8 +554,9 @@ export async function pregledZasebnosti(root: string, kopija: string, commit: st
   const uporabnik = odv.uporabnik ?? os.userInfo().username;
   const zadetki: ZadetekZasebnosti[] = [];
   for (const c of commiti) {
-    const avtor = (await git(z, kopija, ["log", "-1", "--format=%ae%n%ce", c])).split("\n").map((x) => x.trim()).filter(Boolean);
-    if (avtor.some((a) => !DOVOLJENI_AVTORJI.has(a))) zadetki.push({ commit: c, datoteka: "", vrsta: "avtor" });
+    // krog 3 #11: tudi ime avtorja in commiterja (lastnikovo ime ne gre na GitHub)
+    const [ae, ce, an, cn] = (await git(z, kopija, ["log", "-1", "--format=%ae%n%ce%n%an%n%cn", c])).split("\n").map((x) => x.trim());
+    if (![ae, ce].every((a) => DOVOLJENI_AVTORJI.has(a ?? "")) || an !== "Safeer" || cn !== "Safeer") zadetki.push({ commit: c, datoteka: "", vrsta: "avtor" });
     const sporocilo = (await git(z, kopija, ["log", "-1", "--format=%B", c])).split("\n").map((v) => `+${v}`).join("\n");
     zadetki.push(...preglejDodaneVrstice(c, `+++ b/(sporocilo commita)\n@@ sporocilo @@\n${sporocilo}`, { dom, uporabnik }));
     // ponovni slepi pregled 44 #12: merge commit proti prvemu staršu (kombiniran diff --cc bi skril dodane vrstice)
@@ -587,6 +593,9 @@ export async function potisniVejo(root: string, o: { mapa: string; commit: strin
   // slepi pregled 44 #19: zasidran naslov GitHuba, tudi naslov za potisk (pushurl)
   const [lastnik, repo] = REPOZITORIJ.split("/");
   const pravi = new RegExp(`^(?:https://github\\.com/|git@github\\.com:|ssh://git@github\\.com/)${lastnik}/${repo}(?:\\.git)?$`);
+  // krog 3 #4: nastavitve gita, ki preusmerijo potisk ali ukaz ssh (insteadOf, pushInsteadOf, sshCommand, receivepack, proxy) = ni potiska
+  const preusmeritve = await z("git", ["-C", k.pot, "config", "--get-regexp", "^(url\\..*\\.(push)?insteadof|core\\.sshcommand|remote\\..*\\.(receivepack|proxy)|http\\..*proxy)$"], { cwd: k.pot, rokMs: 30_000, env: okoljeOrodij(process.env, true) });
+  if (preusmeritve.koda === 0 && preusmeritve.izpis.trim()) ni("Nastavitve gita preusmerijo potisk ali ukaz ssh (insteadOf, sshCommand, receivepack, proxy): potiska ne izvedem.");
   // ponovni slepi pregled 44 #4: vsi naslovi (--all), natanko en za potisk; potisk na ta naslov, brez kavljev
   let naslov = "";
   for (const a of [["remote", "get-url", "--all", "origin"], ["remote", "get-url", "--push", "--all", "origin"]]) {
@@ -601,6 +610,8 @@ export async function potisniVejo(root: string, o: { mapa: string; commit: strin
   const commitov = (await git(z, k.pot, ["rev-list", "--count", o.commit, "--not", "--remotes=origin"])).trim();
   const r = await z("git", ["-C", k.pot, "-c", "core.hooksPath=/dev/null", "push", naslov, `${o.commit}:refs/heads/${k.veja}`], { cwd: k.pot, rokMs: 5 * 60_000, env: okoljeOrodij(process.env, true) });
   if (r.koda !== 0) ni(`Potisk ni uspel (koda ${r.koda}).`);
+  // krog 3 #10: potisk na naslov ne posodobi sledilne veje; brez nje bi naslednji pregled znova stel ze potisnjene commite
+  await z("git", ["-C", k.pot, "update-ref", `refs/remotes/origin/${k.veja}`, o.commit], { cwd: k.pot, rokMs: 30_000 });
   return { veja: k.veja, commit: o.commit, commitov: Number(commitov) || 0 };
 }
 

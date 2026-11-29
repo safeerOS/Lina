@@ -1102,9 +1102,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const pr = await r.razlogPregleda(root, st.v.head);
         const p = await r.pregledZa(root, st.v.head);
         // slepi pregled 44 #1: izid je zaupen, zato brez besedila najdb (to je izhod modela iz nezaupanega diffa); samo id, vir, resnost, oznaka
-        // ponovni slepi pregled 44 #11: kratka pot s koncnico, brez dolgih stavkov z vezaji
-        const varnaPot = (d: string) => (/^[A-Za-z0-9._/-]{1,80}\.[A-Za-z0-9]{1,8}$/.test(d) && !/(?:[A-Za-z]+-){3}/.test(d) ? d : "?");
-        const naj = p ? p.najdbe.map((n) => `- ${n.id} [${n.vir}, ${n.resnost}, ${n.izid}] ${varnaPot(n.datoteka)}${n.vrstica ? `:${n.vrstica}` : ""}`).join("\n") : "";
+        // krog 3 #5: brez imena datoteke (izbere ga model pregledovalca); samo id, vir, resnost, oznaka in vrstica
+        const naj = p ? p.najdbe.map((n) => `- ${n.id} [${n.vir}, ${n.resnost}, ${n.izid}]${n.vrstica ? ` vrstica ${n.vrstica}` : ""}`).join("\n") : "";
         return {
           ok: true,
           rezultat:

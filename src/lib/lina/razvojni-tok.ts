@@ -38,7 +38,8 @@ export function dokazPreizkusov(testLog: string): boolean {
 /** Preizkusni ukaz (zazeni_preizkuse): samo izid ukaza, ki pozene preizkuse, steje kot dokaz za drevo (slepi pregled 44 #10). */
 export const jePreizkusniUkaz = (ukaz: string) =>
   // ponovni slepi pregled 44 #8: zaprt seznam (ne vsak ukaz z besedo test)
-  /^(?:test|npm test|npm run test(?::[A-Za-z0-9_-]+)?|npm run typecheck|pnpm test|yarn test|pytest|python3 -m unittest|cargo test|go test(?: \.\/\.\.\.)?|\.\/gradlew (?:test|check|testDebugUnitTest)|gradle (?:test|check))$/.test(ukaz.trim());
+  // krog 3 #8: brez typecheck (ni preizkus), presledki normirani
+  /^(?:test|npm test|npm run test(?::[A-Za-z0-9_-]+)?|pnpm test|yarn test|pytest|python3 -m unittest|cargo test|go test(?: \.\/\.\.\.)?|\.\/gradlew (?:test|check|testDebugUnitTest)|gradle (?:test|check))$/.test(ukaz.trim().replace(/\s+/g, " "));
 
 /** Nastavitev testnega PC (v Lini, ne v kodi): cilj ssh, kljuc, poti orodij na testnem PC. Neveljavna vrednost = ni nastavitve. */
 export type NastavitevTestnegaPc = { cilj: string; kljuc?: string; nodeBin: string; npm: string; nodeModules: string; meja: string };
