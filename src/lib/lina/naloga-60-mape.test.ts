@@ -374,7 +374,10 @@ describe("naloga 60: Lina sama sebi", () => {
     const o = orodjaLine(root, {}).find((x) => x.definicija.ime === "ustvari_delovno_kopijo")!;
     const r = await o.izvedi({ izvornaPot: proj, imeKopije: "projekt-delo-1" }, { nalogaId: "o-00000000000000ab", signal: new AbortController().signal, potrjeno: true });
     assert.ok("ok" in r && r.ok, JSON.stringify(r));
-    assert.match(git(path.join(delo, "projekt-delo-1"), "rev-parse", "--abbrev-ref", "HEAD"), /^lina\/lina-o-00000000000000ab-[0-9a-z]+$/);
+    // naloga 75: od naloge 69 (N54-2) je kopija v <nadmapa izvora>/lina-delovne-kopije - pot iz izida, ne sestavljena (sicer git v cwd, ki ne obstaja: ENOENT)
+    const kopija = (r as unknown as { delovnaPot: string }).delovnaPot;
+    assert.equal(kopija, path.join(delo, "lina-delovne-kopije", "projekt-delo-1"));
+    assert.match(git(kopija, "rev-parse", "--abbrev-ref", "HEAD"), /^lina\/lina-o-00000000000000ab-[0-9a-z]+$/);
     // slepi pregled #11: drugi klic v isti nalogi ne trci z vejo prvega
     const r2 = await o.izvedi({ izvornaPot: proj, imeKopije: "projekt-delo-2" }, { nalogaId: "o-00000000000000ab", signal: new AbortController().signal, potrjeno: true });
     assert.ok("ok" in r2 && r2.ok, JSON.stringify(r2));

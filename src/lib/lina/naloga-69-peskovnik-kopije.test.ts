@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, realpath, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -104,6 +104,40 @@ test("N54-1: zazeni_preizkuse v Linini kopiji tece v pravem peskovniku, vrata »
   assert.match((zeleno as { rezultat: string }).rezultat, /uspesno opravljeni \(koda 0/);
   const { razlogProtiKoncu } = await import("./razvojni-tok.server.ts");
   assert.equal(await razlogProtiKoncu(e.root, e.ctx.nalogaId!), null);
+});
+
+test("naloga 75: program preizkusov izven sistemske poti (nvm, ~/.local, testni PC) se v peskovniku najde z mapo na PATH", { skip: !imaBwrap && "bwrap ni na voljo" }, async (t) => {
+  const { najdiNaPoti } = await import("./claude-naloge.server.ts");
+  if (najdiNaPoti("yarn")) return t.skip("yarn je na sistemski poti: nadomestek ne bi bil izven nje");
+  // ne pod os.tmpdir(): peskovnik ima --tmpfs /tmp (kot node-bin testnega PC v domu)
+  const bin = await mkdtemp(path.join(os.homedir(), "lina-n75-pot-"));
+  const PATH = process.env.PATH;
+  try {
+    // yarn potrebuje drug program iz ISTE mape prek PATH (kot npm -> #!/usr/bin/env node): sama polna pot ne zadosca
+    await writeFile(path.join(bin, "yarn"), '#!/bin/sh\nexec lina-n75-pomocnik "$@"\n', { mode: 0o755 });
+    await writeFile(path.join(bin, "lina-n75-pomocnik"), '#!/bin/sh\necho "N75-POT-OK $*"\n', { mode: 0o755 });
+    process.env.PATH = `${PATH}${path.delimiter}${bin}`;
+    const e = await okolje();
+    const r = await e.orodja.get("ustvari_delovno_kopijo")!.izvedi({ izvornaPot: e.proj, imeKopije: "projekt-delo-1" }, e.ctx);
+    assert.ok("ok" in r && r.ok, JSON.stringify(r));
+    const x = await e.orodja.get("zazeni_preizkuse")!.izvedi({ mapa: (r as unknown as { delovnaPot: string }).delovnaPot, ukaz: "yarn test" }, e.ctx);
+    assert.ok("ok" in x && x.ok, JSON.stringify(x));
+    assert.match((x as { rezultat: string }).rezultat, /uspesno opravljeni \(koda 0, ukaz: yarn test\):\s*N75-POT-OK test/);
+  } finally {
+    process.env.PATH = PATH;
+    await rm(bin, { recursive: true, force: true });
+  }
+});
+
+test("naloga 75: programa preizkusov ni nikjer - jasna napaka, brez zagona", { skip: !imaBwrap && "bwrap ni na voljo" }, async (t) => {
+  const { najdiNaPoti } = await import("./claude-naloge.server.ts");
+  if (najdiNaPoti("pnpm")) return t.skip("pnpm je namescen");
+  const e = await okolje();
+  const r = await e.orodja.get("ustvari_delovno_kopijo")!.izvedi({ izvornaPot: e.proj, imeKopije: "projekt-delo-1" }, e.ctx);
+  assert.ok("ok" in r && r.ok, JSON.stringify(r));
+  const x = await e.orodja.get("zazeni_preizkuse")!.izvedi({ mapa: (r as unknown as { delovnaPot: string }).delovnaPot, ukaz: "pnpm test" }, e.ctx);
+  assert.ok("ok" in x && !x.ok, JSON.stringify(x));
+  assert.match((x as { napaka: string }).napaka, /pnpm/);
 });
 
 test("N54-1: mapa, ki ni Linina kopija, se v peskovniku ne zazene (fail-closed ostane)", { skip: !imaBwrap && "bwrap ni na voljo" }, async () => {
