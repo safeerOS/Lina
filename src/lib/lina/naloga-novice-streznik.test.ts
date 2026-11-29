@@ -676,7 +676,7 @@ describe("novice: ocenjevanje z modelom", () => {
     const vidno: Vidno[] = [];
     globalThis.fetch = lazniModel(() => ({ vsebina: deset(8) }), vidno);
     const izid = await noviceOceni(token, dir, odv);
-    assert.deepEqual(izid, { ok: false, sporocilo: "Lina še nima možganov. Izberite ponudnika v Nastavitve → Računalnik in ključi." });
+    assert.deepEqual(izid, { ok: false, sporocilo: "Lina še nima možganov. Izberite ponudnika v Nastavitve → Možgani." });
     assert.equal(vidno.length, 0);
   });
 

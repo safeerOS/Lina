@@ -179,7 +179,7 @@ export function sporociloKljuca(provider: BrainProvider, status: number, _surovo
   if (provider === "vertex") {
     return `Prijava Google Cloud (${ime}) nima dovoljenja ali je potekla (${status}). En korak: v Nastavitvah → Možgani kliknite »Prijava z Google« in preverite projekt.`;
   }
-  return `Ključ ${ime} ni veljaven ali nima dovoljenja (${status}). En korak: v Nastavitve → Računalnik in ključi vnesite nov ključ ${ime}.`;
+  return `Ključ ${ime} ni veljaven ali nima dovoljenja (${status}). En korak: v Nastavitve → Možgani vnesite nov ključ ${ime}.`;
 }
 
 /** Razumljivo besedilo za vzrok (brez imena modela iz telesa napake). */

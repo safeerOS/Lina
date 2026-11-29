@@ -859,7 +859,7 @@ export const sl = {
     pogovorLina: "Lina",
     pogovorPremislja: "Lina razmišlja …",
     pogovorPovezano: "Možgani povezani",
-    pogovorNepovezano: "Možgani niso nastavljeni (Nastavitve → Računalnik in ključi)",
+    pogovorNepovezano: "Možgani niso nastavljeni (Nastavitve → Možgani)",
     // UI-1 (videz, 16. 11. 2026): besedila zaslonov nastavitev, prvih korakov, seznama in podrobnosti klica.
     uiTabKlic: "Klic",
     uiTabTelefon: "Telefon",
@@ -2621,7 +2621,7 @@ export const en: { [K in Beseda]: string } = {
     pogovorLina: "Lina",
     pogovorPremislja: "Lina is thinking …",
     pogovorPovezano: "Brain connected",
-    pogovorNepovezano: "Brain not set up (Settings → Computer and keys)",
+    pogovorNepovezano: "Brain not set up (Settings → AI)",
   // UI-1 (videz, 16. 11. 2026)
   uiTabKlic: "Call",
   uiTabTelefon: "Phone",

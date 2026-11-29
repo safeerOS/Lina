@@ -925,7 +925,7 @@ export async function asistentPogovor(
   if (!rezultat.ok) {
     let sporocilo = rezultat.sporocilo;
     if (sporocilo.includes("502")) {
-      sporocilo = "Ponudnik modela je začasno nedosegljiv (502 - napaka oddaljenega prehoda). Poskusite znova čez trenutek ali izberite drug model v Nastavitve → Računalnik in ključi.";
+      sporocilo = "Ponudnik modela je začasno nedosegljiv (502 - napaka oddaljenega prehoda). Poskusite znova čez trenutek ali izberite drug model v Nastavitve → Možgani.";
     } else if (sporocilo.includes("503")) {
       sporocilo = "Ponudnik modela je začasno preobremenjen (503). Poskusite znova čez trenutek.";
     } else if (sporocilo.includes("504")) {
@@ -933,7 +933,7 @@ export async function asistentPogovor(
     } else if (!izbira && /aborted due to timeout|timed? ?out|ni odgovoril pravočasno/i.test(sporocilo)) {
       // naloga 69 (N54-4): izrecen rok namesto surovega »The operation was aborted due to timeout«
       const rok = Math.round((brain.provider === "omniroute" ? 12_000 : rokPogovora(brain.provider, brain.model) ?? 25_000) / 1000);
-      sporocilo = `Model ${brain.model} ni odgovoril v ${rok} s. Poskusite znova ali v Nastavitve → Računalnik in ključi izberite hitrejši model (ali vklopite samodejno izbiro možganov, ki preklopi na nadomestni model).`;
+      sporocilo = `Model ${brain.model} ni odgovoril v ${rok} s. Poskusite znova ali v Nastavitve → Možgani izberite hitrejši model (ali vklopite samodejno izbiro možganov, ki preklopi na nadomestni model).`;
     }
     // slepi pregled #1: kratka potrditev (»da«, »ok«) ni sporocilo, ki bi ga lastnik ponovil s sibkejsim modelom
     if (izbira?.sibkejsi && vsiliKandidat === undefined && potrditevVPogovoru(novo) === null) {
@@ -947,7 +947,7 @@ export async function asistentPogovor(
   }
   let cisto = hideSecret(rezultat.text, izbira?.izbran.key ?? brain.key).replace(/^Lina:\s*/i, "").trim();
   if (/^mcp_[a-z0-9_]+\s*\([^)]*\)\s*$/i.test(cisto)) {
-    cisto = "Model je namesto odgovora vrnil klic orodja. Poskusite znova ali izberite drug model v Nastavitve → Računalnik in ključi.";
+    cisto = "Model je namesto odgovora vrnil klic orodja. Poskusite znova ali izberite drug model v Nastavitve → Možgani.";
   }
   if (jezik === "sl" && brain.provider !== "custom" && jeAngleskiOdgovor(cisto)) {
     const slovenskiOdgovor = await pomagajZSlovenskimModelom(root, cisto, novo);
@@ -1147,7 +1147,7 @@ async function pogovorSPriponkami(
   if (!rezultat.ok) {
     let sporocilo = rezultat.sporocilo;
     if (sporocilo.includes("502")) {
-      sporocilo = "Ponudnik modela je začasno nedosegljiv (502 - napaka oddaljenega prehoda). Poskusite znova čez trenutek ali izberite drug model v Nastavitve → Računalnik in ključi.";
+      sporocilo = "Ponudnik modela je začasno nedosegljiv (502 - napaka oddaljenega prehoda). Poskusite znova čez trenutek ali izberite drug model v Nastavitve → Možgani.";
     } else if (sporocilo.includes("503")) {
       sporocilo = "Ponudnik modela je začasno preobremenjen (503). Poskusite znova čez trenutek.";
     } else if (sporocilo.includes("504")) {

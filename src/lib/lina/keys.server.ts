@@ -1049,11 +1049,11 @@ export async function kandidatiAsistentke(dir?: string): Promise<{ rocni: boolea
 /** Razlog, zakaj asistentka nima mozganov (pogovorBrain je vrnil null), v besedilu za lastnika. */
 export async function razlogBrezAsistentke(dir?: string): Promise<string> {
   const stanje = await preberiPonudnike(resolveDataDir(dir));
-  if (!stanje.pogovor) return "Lina še nima možganov. Izberite ponudnika v Nastavitve → Računalnik in ključi.";
+  if (!stanje.pogovor) return "Lina še nima možganov. Izberite ponudnika v Nastavitve → Možgani.";
   if (jeBrezplacenModel(stanje.pogovor.model) && !stanje.brezplacniModeli) {
     return "OpenRouter: vklopite stikalo za brezplačne modele.";
   }
-  return "Izbrani ponudnik asistentke ni na voljo (ključ ali nastavitev ni veljavna). Shranite ključ znova ali izberite drug model v Nastavitve → Računalnik in ključi.";
+  return "Izbrani ponudnik asistentke ni na voljo (ključ ali nastavitev ni veljavna). Shranite ključ znova ali izberite drug model v Nastavitve → Možgani.";
 }
 
 // ---- Lasten OpenAI-zdruzljiv streznik (freellmapi, LM Studio, Ollama, lokalni mozgani Line; naloga #43 in NALOGA-77) -----
