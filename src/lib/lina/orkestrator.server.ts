@@ -786,7 +786,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       const orodja = imena.map((ime) => ({ ime, ok: s.delovalo.filter((x) => x === ime).length, napak: s.ni.filter((x) => x === ime).length, ms: Math.round(s.casiOrodij?.[ime] ?? 0) }));
       // NALOGA-57: polja binarne izkusnje iz stanja naloge (kode in stevila; veriga iz zaporedja izidov orodij, samo imena iz registra)
       const veriga = s.sporocila.flatMap((x) => (x.vloga === "orodje" && register.has(x.ime) ? [x.ime] : [])).filter((x, i, a) => x !== a[i - 1]);
-      const mozgani = mozganiNaloge.get(s.id) ?? "neznano";
+      const { jeIdMozganov } = await import("./izkusnje-zapis.server.ts");
+      const izbrani = mozganiNaloge.get(s.id) ?? "neznano";
+      // model z nenavadnim imenom (npr. lastni ponudnik) ne sme izgubiti zapisa: »neznano«
+      const mozgani = jeIdMozganov(izbrani) ? izbrani : "neznano";
       const { oceniModel } = await import("./izbira-mozganov.ts");
       const j = mozgani.indexOf("|");
       podatkiUcenja.set(s.id, {
@@ -1562,7 +1565,13 @@ export async function zazeniOrkestrator(dir?: string): Promise<void> {
 
 type PotrditevVmesnika = { vprasanjeId: string; zgostitev: string; predogled: string; odrezano: boolean };
 /** odlozene (naloga 49): potrditve odlozenih korakov (lastnik vsakega potrdi ali zavrne posebej; naloga medtem tece). */
-export type StanjeOrkestratorja = { vklopljen: boolean; indeksObnovljen: boolean; naloge: Array<JavnaNalogaOrkestratorja & { potrditev: PotrditevVmesnika | null; odlozene: Array<PotrditevVmesnika & { orodje: string }> }> };
+export type StanjeOrkestratorja = {
+  vklopljen: boolean;
+  indeksObnovljen: boolean;
+  naloge: Array<JavnaNalogaOrkestratorja & { potrditev: PotrditevVmesnika | null; odlozene: Array<PotrditevVmesnika & { orodje: string }> }>;
+  /** NALOGA-57: samo v odgovoru na ukaz »ucenje-*« (kartica Ucenje iz izkusenj). */
+  ucenjeIzkusenj?: import("./ucenje-izkusenj.server.ts").PregledUcenja;
+};
 
 export async function stanjeOrkestratorja(token: string | null, dir?: string): Promise<StanjeOrkestratorja> {
   const root = resolveDataDir(dir);
@@ -1599,6 +1608,19 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
   // nova naloga, odgovor namesto lastnika (gre v nalogo kot besedilo lastnika, brez ovojnice) in izbris: brez gesla samo okno lupine
   if ((u.vrsta === "nova" || u.vrsta === "odgovor" || u.vrsta === "izbrisi") && !izLupine && !(await (await import("./auth.server.ts")).ownerExists(root))) {
     throw new OrkestratorNapaka("geslo");
+  }
+  // NALOGA-57: ucenje iz izkusenj (samo lastnik - requireOwner zgoraj): pregled, stikalo, izklop/izbris vescine, pozabi vse
+  if (typeof u.vrsta === "string" && u.vrsta.startsWith("ucenje-")) {
+    const uc = await import("./ucenje-izkusenj.server.ts");
+    const vid = typeof u.vescina === "string" ? u.vescina : "";
+    let pregled: import("./ucenje-izkusenj.server.ts").PregledUcenja;
+    if (u.vrsta === "ucenje-pregled") pregled = await uc.pregledUcenja(root);
+    else if (u.vrsta === "ucenje-stikalo" && typeof u.vklop === "boolean") pregled = await uc.nastaviUcenjeIzkusenj(u.vklop, root);
+    else if (u.vrsta === "ucenje-vescina" && typeof u.vklop === "boolean") pregled = await uc.izklopiVescino(vid, !u.vklop, root);
+    else if (u.vrsta === "ucenje-izbrisi") pregled = await uc.izbrisiVescino(vid, root);
+    else if (u.vrsta === "ucenje-pozabi-vse") pregled = await uc.pozabiVseIzkusnje(root);
+    else throw new Error("Neznan ukaz.");
+    return { ...(await stanjeOrkestratorja(token, dir)), ucenjeIzkusenj: pregled };
   }
   if (u.vrsta === "nova") {
     const s = await o.nova({ cilj: u.cilj, tip: u.tip });

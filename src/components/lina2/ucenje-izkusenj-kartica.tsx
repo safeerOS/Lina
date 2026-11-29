@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { pregledUcenjaIzkusenjFn, ukazUcenjaIzkusenjFn } from "@/lib/lina/functions.ts";
+import { ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import type { PregledUcenja } from "@/lib/lina/ucenje-izkusenj.server.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
 
@@ -16,18 +16,24 @@ export function UcenjeIzkusenjKartica() {
   const [napaka, setNapaka] = useState("");
   const [zaposlen, setZaposlen] = useState(false);
 
+  /** Ukazi gredo prek obstojecega ukazOrkestratorjaFn (ukazOrkestratorja preveri lastnika); odgovor nosi ucenjeIzkusenj. */
+  const poslji = useCallback(async (ukaz: { vrsta: string; vescina?: string; vklop?: boolean }) => {
+    const r = await ukazOrkestratorjaFn({ data: { ukaz } });
+    if (!r.ok || !r.stanje.ucenjeIzkusenj) throw new Error("ukaz");
+    return r.stanje.ucenjeIzkusenj;
+  }, []);
   const osvezi = useCallback(() => {
-    void pregledUcenjaIzkusenjFn()
+    void poslji({ vrsta: "ucenje-pregled" })
       .then(setStanje)
       .catch(() => undefined);
-  }, []);
+  }, [poslji]);
   useEffect(osvezi, [osvezi]);
 
-  async function ukaz(data: { vrsta: string; id?: string; vklop?: boolean }) {
+  async function ukaz(data: { vrsta: string; vescina?: string; vklop?: boolean }) {
     setNapaka("");
     setZaposlen(true);
     try {
-      setStanje(await ukazUcenjaIzkusenjFn({ data }));
+      setStanje(await poslji(data));
     } catch {
       setNapaka(t2("izNapaka"));
     } finally {
@@ -46,7 +52,7 @@ export function UcenjeIzkusenjKartica() {
           className="mt-0.5 h-4 w-4 accent-[var(--aurora-1)]"
           checked={stanje.vklopljen}
           disabled={zaposlen}
-          onChange={(e) => void ukaz({ vrsta: "stikalo", vklop: e.target.checked })}
+          onChange={(e) => void ukaz({ vrsta: "ucenje-stikalo", vklop: e.target.checked })}
         />
         <span>{t2("izStikalo")}</span>
       </label>
@@ -76,7 +82,7 @@ export function UcenjeIzkusenjKartica() {
                   disabled={zaposlen}
                   className="rounded-full border border-[var(--color-rule)] px-3 py-1 text-xs disabled:opacity-50"
                   aria-label={`${v.izklop ? t2("izVklopi") : t2("izIzklopi")}: ${opis}`}
-                  onClick={() => void ukaz({ vrsta: "vescina", id: v.id, vklop: !!v.izklop })}
+                  onClick={() => void ukaz({ vrsta: "ucenje-vescina", vescina: v.id, vklop: !!v.izklop })}
                 >
                   {v.izklop ? t2("izVklopi") : t2("izIzklopi")}
                 </button>
@@ -85,7 +91,7 @@ export function UcenjeIzkusenjKartica() {
                   disabled={zaposlen}
                   className="rounded-full border border-[var(--color-rule)] px-3 py-1 text-xs disabled:opacity-50"
                   aria-label={`${t2("izIzbrisi")}: ${opis}`}
-                  onClick={() => void ukaz({ vrsta: "izbrisi", id: v.id })}
+                  onClick={() => void ukaz({ vrsta: "ucenje-izbrisi", vescina: v.id })}
                 >
                   {t2("izIzbrisi")}
                 </button>
@@ -101,7 +107,7 @@ export function UcenjeIzkusenjKartica() {
           : t2("izModelNi")}
       </p>
       {stanje.statistike.skupaj > 0 ? (
-        <button type="button" disabled={zaposlen} className="self-start text-xs underline disabled:opacity-50" onClick={() => void ukaz({ vrsta: "pozabi-vse" })}>
+        <button type="button" disabled={zaposlen} className="self-start text-xs underline disabled:opacity-50" onClick={() => void ukaz({ vrsta: "ucenje-pozabi-vse" })}>
           {t2("izPozabi")}
         </button>
       ) : null}

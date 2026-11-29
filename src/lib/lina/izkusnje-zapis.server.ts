@@ -71,6 +71,8 @@ export type ZapisIzkusnje = {
 const IME_ORODJA = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const KODA = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const MOZGANI = /^(neznano|[a-z0-9-]{2,24}\|[A-Za-z0-9._:/@-]{1,100})$/;
+/** id mozganov (ponudnik|model), ki ga zapis sprejme; drugacen id orkestrator zapise kot »neznano« (zapis se ne izgubi). */
+export const jeIdMozganov = (m: string) => MOZGANI.test(m);
 const NALOGA = /^(|o-[a-f0-9]{16})$/;
 const KANDIDAT = /^(|k-[a-f0-9]{12})$/;
 const STOPNJE = new Set(["preprosto", "srednje", "zahtevno"]);

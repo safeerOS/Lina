@@ -2399,29 +2399,3 @@ export const nastaviIzbiroMozganovFn = createServerFn({ method: "POST" })
     // cel vhod gre naprej; seznam dovoljenih polj je samo v nastaviIzbiroMozganov
     return nastaviIzbiroMozganov(data ?? {}, await sessionToken());
   });
-
-// --- NALOGA-57 (29. 11. 2026): ucenje iz lastnih izkusenj (binarni zapis, naucene vescine, lokalni model) - samo lastnik.
-export const pregledUcenjaIzkusenjFn = createServerFn({ method: "GET" }).handler(async () => {
-  noStore();
-  clearLegacyCookie();
-  const root = resolveDataDir();
-  await requireOwner(await sessionToken(), root);
-  const { pregledUcenja } = await import("./ucenje-izkusenj.server.ts");
-  return pregledUcenja(root);
-});
-
-export const ukazUcenjaIzkusenjFn = createServerFn({ method: "POST" })
-  .validator((data: { vrsta?: unknown; id?: unknown; vklop?: unknown }) => data)
-  .handler(async ({ data }) => {
-    noStore();
-    clearLegacyCookie();
-    const root = resolveDataDir();
-    await requireOwner(await sessionToken(), root);
-    const u = await import("./ucenje-izkusenj.server.ts");
-    const id = typeof data?.id === "string" ? data.id : "";
-    if (data?.vrsta === "stikalo" && typeof data.vklop === "boolean") return u.nastaviUcenjeIzkusenj(data.vklop, root);
-    if (data?.vrsta === "vescina" && typeof data.vklop === "boolean") return u.izklopiVescino(id, !data.vklop, root);
-    if (data?.vrsta === "izbrisi") return u.izbrisiVescino(id, root);
-    if (data?.vrsta === "pozabi-vse") return u.pozabiVseIzkusnje(root);
-    throw new Error("Neznan ukaz.");
-  });
