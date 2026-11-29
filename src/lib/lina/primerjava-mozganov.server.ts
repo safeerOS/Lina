@@ -123,7 +123,7 @@ export async function zacniPrimerjavo(
       // slepi pregled 86 (1, 2): primerja se natanko izbrani model neposredno pri ponudniku - brez samodejne zamenjave modela
       // (ki bi novega tudi shranila) in brez shranjenega prehoda OmniRoute
       brezZamenjave: true,
-      prehod: { vklop: false, kljuc: "" },
+      prehod: { vklop: false, naslov: "", klici: false, kljuc: "" },
       timeoutMs: ROK_KLICA_MS,
       zgornjiRokMs: Math.min(ROK_KLICA_MS, PROVIDER_TIMEOUT_PRIPONKE_MS),
       // kot glavni pogovor asistentke (asistent-pogovor.server.ts); privzetek callProvider je 32 zetonov (odrezan odgovor)
