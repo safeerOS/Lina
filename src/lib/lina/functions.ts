@@ -1614,24 +1614,6 @@ export const izbrisiSpominPogovorovFn = createServerFn({ method: "POST" }).handl
   return izbrisiSpominPogovorov(await sessionToken());
 });
 
-// --- NALOGA-42: samodejna izbira mozganov po zahtevnosti (privzeto vklopljeno), prvi model stopnje, poraba po kljucu.
-export const izbiraMozganovFn = createServerFn({ method: "GET" }).handler(async () => {
-  noStore();
-  clearLegacyCookie();
-  const { stanjeIzbire } = await import("./izbira-mozganov.server.ts");
-  return stanjeIzbire(await sessionToken());
-});
-
-export const nastaviIzbiroMozganovFn = createServerFn({ method: "POST" })
-  .validator((data: { samodejno?: unknown; stopnja?: unknown; prvi?: unknown }) => data)
-  .handler(async ({ data }) => {
-    noStore();
-    clearLegacyCookie();
-    const { nastaviIzbiroMozganov } = await import("./izbira-mozganov.server.ts");
-    // cel vhod gre naprej; seznam dovoljenih polj je samo v nastaviIzbiroMozganov
-    return nastaviIzbiroMozganov(data ?? {}, await sessionToken());
-  });
-
 // --- 22. 11. 2026: samoucenje Line (privzeto vklopljeno, lastnik): stikalo, seznam naucenih tem, pozabi temo / vse.
 export const samoucenjeFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
@@ -2322,4 +2304,22 @@ export const ukazN8nFn = createServerFn({ method: "POST" })
       if (e instanceof N8nNapaka) return { ok: false as const, razlog: e.razlog };
       throw e;
     }
+  });
+
+// --- NALOGA-42: samodejna izbira mozganov po zahtevnosti (privzeto vklopljeno), prvi model stopnje, poraba po kljucu.
+export const izbiraMozganovFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeIzbire } = await import("./izbira-mozganov.server.ts");
+  return stanjeIzbire(await sessionToken());
+});
+
+export const nastaviIzbiroMozganovFn = createServerFn({ method: "POST" })
+  .validator((data: { samodejno?: unknown; stopnja?: unknown; prvi?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviIzbiroMozganov } = await import("./izbira-mozganov.server.ts");
+    // cel vhod gre naprej; seznam dovoljenih polj je samo v nastaviIzbiroMozganov
+    return nastaviIzbiroMozganov(data ?? {}, await sessionToken());
   });
