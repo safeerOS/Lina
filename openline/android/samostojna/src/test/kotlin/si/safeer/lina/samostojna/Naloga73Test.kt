@@ -144,6 +144,22 @@ class Naloga73Test {
     }
 
     @Test
+    fun `slepi pregled - brez kvadratnega iskanja, trditev v oklepajih, ozek 403, connect timeout`() {
+        val vnos = besediloZPriponkami("Koliko?", listOf(PripravljenaPriponka.Besedilna("a.txt", "48")))
+        val zacetek = System.nanoTime()
+        stevilkeBrezViraPriponk("\n".repeat(300_000) + "Stane 55 EUR.", vnos)
+        val ms = (System.nanoTime() - zacetek) / 1_000_000
+        assertTrue(ms < 2000, "praznih vrstic ne sme preiskovati kvadratno: $ms ms")
+        assertTrue(TrditveDejanj.trdiDejanje("[[Opomnik sem nastavila za jutri ob 9.00]]"), "trditev v [[...]] ni vrstica dejanja")
+        assertTrue(TrditveDejanj.trdiDejanje("Budilko sem nastavila.\n[[budilka: 25:99|x]]"))
+        assertNull(napakaKljuca(403, "Country, region, or territory not supported"))
+        assertNull(napakaKljuca(403, "<html>403 Forbidden</html>"))
+        assertEquals(NAPAKA_KLJUC_NEVELJAVEN, napakaKljuca(403, "Your API key was reported as leaked. Please use another API key."))
+        val e = java.net.http.HttpConnectTimeoutException("HTTP connect timed out")
+        assertEquals("Brez povezave", (gemini(Vrze(e)).poslji(listOf(Sporocilo("user", "x")), "") as Rezultat.Napaka).sporocilo)
+    }
+
+    @Test
     fun `Vertex - 401 je zavrnjena prijava (brez odjave), 403 ostane`() {
         fun vertex(k: Int) = VertexOdjemalec({ "zeton" }, { "moj-projekt-1" }, prenos = Zaporedje(k to """{"error":{"code":$k,"message":"x"}}""")).also { it.spanje = {} }
             .poslji(listOf(Sporocilo("user", "x")), "") as Rezultat.Napaka

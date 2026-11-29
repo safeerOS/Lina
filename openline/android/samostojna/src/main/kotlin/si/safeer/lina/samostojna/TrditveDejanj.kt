@@ -14,6 +14,8 @@ object TrditveDejanj {
     // enako kot guards.ts fold na racunalniku: NFD, brez naglasov, male crke (č -> c)
     private fun fold(s: String): String =
         Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase()
+    /** Samo znane vrstice dejanj in orodij (slepi pregled 73 (2): trditev v »[[...]]« sama ni vrstica dejanja in se preveri). */
+    private val VRSTICA_DEJANJA = Regex("(?m)^[ \\t]*\\[\\[(opomnik|dogodek|zapisek|budilka|nemoti|svetlost|iskanje|beri|koledar|racunalnik):[^\\n]*]][ \\t]*$")
     /** Zanikanje tik pred glagolom (»nisem nastavila opomnika«, »I have not set«) ni trditev. */
     private val ZANIKANJE_PRED = Regex("\\b(nisem|ni|ne|se ni|not|never)\\s+((ga|jo|ju|jih|to|vam|ti|se|si|se|ze)\\s+)?$")
     private val ZANIKANJE_V = Regex("\\b(not|never)\\b|n't\\b")
@@ -39,7 +41,7 @@ object TrditveDejanj {
     /** Ali besedilo modela (brez vrstic [[...]]) trdi opravljen zapis/nastavitev/posiljanje ali obljublja opomnik. */
     fun trdiDejanje(besedilo: String): Boolean {
         // en presledek (brez kvadratnega iskanja pri dolgih vrstah presledkov), najvec 8000 znakov - kot racunalnik
-        val f = fold(besedilo.take(8000).replace(Regex("\\[\\[[\\s\\S]*?]]"), " ").replace('’', '\'').replace(Regex("\\s+"), " "))
+        val f = fold(besedilo.take(8000).replace(VRSTICA_DEJANJA, " ").replace('’', '\'').replace(Regex("\\s+"), " "))
         if (OBLJUBA.containsMatchIn(f)) return true
         for (m in GLAGOL.findAll(f)) {
             val i = m.range.first

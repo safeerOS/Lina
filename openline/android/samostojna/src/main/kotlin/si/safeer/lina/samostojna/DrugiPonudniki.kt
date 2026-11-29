@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.IOException
 import java.net.SocketTimeoutException
+import java.net.http.HttpConnectTimeoutException
 import java.net.http.HttpTimeoutException
 
 /**
@@ -72,10 +73,14 @@ const val NAPAKA_KLJUC_NEVELJAVEN = "Ključ neveljaven"
  * API_KEY_SERVICE_BLOCKED, »... are blocked«); neveljaven = 401/403 ali Googlov 400 »API key not valid / expired«.
  * Sporocilo ponudnika se ne prenese (lahko vsebuje del kljuca ali projekt).
  */
+private val KLJUC_V_SPOROCILU = Regex("api[ _-]?key", RegexOption.IGNORE_CASE)
+
 fun napakaKljuca(koda: Int?, sporocilo: String): String? = when {
     koda == 403 && (sporocilo.contains("API_KEY_SERVICE_BLOCKED") || Regex("\\b(are|is) blocked\\b", RegexOption.IGNORE_CASE).containsMatchIn(sporocilo)) -> NAPAKA_KLJUC_BLOKIRAN
-    koda == 401 || koda == 403 -> NAPAKA_KLJUC_NEVELJAVEN
-    koda == 400 && Regex("api[ _]?key", RegexOption.IGNORE_CASE).containsMatchIn(sporocilo) -> NAPAKA_KLJUC_NEVELJAVEN
+    koda == 401 -> NAPAKA_KLJUC_NEVELJAVEN
+    // slepi pregled 73 (3): 403 je tudi regija, moderacija, posrednik (HTML) - kljuc samo, ce ga sporocilo omenja
+    koda == 403 && KLJUC_V_SPOROCILU.containsMatchIn(sporocilo) -> NAPAKA_KLJUC_NEVELJAVEN
+    koda == 400 && KLJUC_V_SPOROCILU.containsMatchIn(sporocilo) -> NAPAKA_KLJUC_NEVELJAVEN
     else -> null
 }
 
@@ -90,6 +95,9 @@ internal fun posljiZPonovitvami(
     while (true) {
         val odgovor = try {
             prenos.post(url, glave, telo, ROK_ODGOVORA_MS)
+        } catch (e: HttpConnectTimeoutException) {
+            // slepi pregled 73 (4): podrazred HttpTimeoutException, a povezave ni bilo
+            return Rezultat.Napaka(null, "Brez povezave")
         } catch (e: HttpTimeoutException) {
             // naloga 73 (= racunalnik 69): iztek roka ni »brez povezave« (HttpTimeoutException je IOException, zato pred njo)
             return Rezultat.Napaka(null, NAPAKA_ROK)

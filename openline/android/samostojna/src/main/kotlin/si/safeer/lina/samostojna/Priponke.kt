@@ -130,7 +130,7 @@ const val NAVODILO_PRIPONK =
 const val ZAPIS_BREZ_VIRA = "[program: nekaterih številk iz tega odgovora v priloženi datoteki ni]"
 
 private val STEVILKA = Regex("\\d+")
-private val OZNAKA_SEZNAMA = Regex("(?m)^\\s*\\d{1,2}[.)]\\s")
+private val OZNAKA_SEZNAMA = Regex("(?m)^[ \\t]*\\d{1,2}[.)][ \\t]")
 
 /**
  * Naloga 73 (= racunalnik 56 »(brez vira v dokumentih)«): ce je v [vnos] besedilna datoteka, ali ima odgovor zaporedje stevk (vsaj 2),
@@ -141,5 +141,6 @@ fun stevilkeBrezViraPriponk(odgovor: String, vnos: String): Boolean {
     if (!vnos.contains("--- Začetek datoteke »")) return false
     fun brezNicel(s: String) = s.trimStart('0').ifEmpty { "0" }
     val vir = STEVILKA.findAll(vnos).map { brezNicel(it.value) }.toSet()
-    return STEVILKA.findAll(OZNAKA_SEZNAMA.replace(odgovor, " ")).any { it.value.length >= 2 && brezNicel(it.value) !in vir }
+    // slepi pregled 73 (1): [ \t] namesto \s (prazne vrstice brez vracanja) in najvec 8000 znakov kot TrditveDejanj
+    return STEVILKA.findAll(OZNAKA_SEZNAMA.replace(odgovor.take(8000), " ")).any { it.value.length >= 2 && brezNicel(it.value) !in vir }
 }
