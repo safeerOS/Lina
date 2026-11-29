@@ -5,7 +5,7 @@
  * se primerja se z dejansko skripto na tem racunalniku.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -13,7 +13,7 @@ import { setupOwner } from "./auth.server.ts";
 import { potrdiOpozorilo } from "./opozorilo.server.ts";
 import { AGENTI, OPIS_AGENTOV, izluciPredloge, pozivZaClaude } from "./claude-naloge.ts";
 import { najdiNaPoti, stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti, type PreverbaZagona } from "./claude-naloge.server.ts";
-import { GROK_DENY, argvGrokOzadje, denyIzSkripte, izidGroka, mapaSejeGroka, ocistiIzpis, presojaNadzora, PRAVILO_GROKA, VTICNICA_VODJE } from "./grok-ozadje.ts";
+import { GROK_DENY, ukazZPosredovalnikom, argvGrokOzadje, denyIzSkripte, izidGroka, mapaSejeGroka, ocistiIzpis, presojaNadzora, PRAVILO_GROKA, VTICNICA_VODJE } from "./grok-ozadje.ts";
 import { potiTeka, zazeniGrokVOzadju } from "./grok-ozadje.server.ts";
 import { stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
 import type { IzidGroka } from "./grok-ozadje.ts";
@@ -108,7 +108,8 @@ describe("naloga 59: zagon samo v kopiji in peskovniku", () => {
     assert.notEqual(cwd, e.projekt);
     assert.equal(ukaz[0], "/usr/bin/bwrap");
     const i = ukaz.indexOf("--");
-    assert.deepEqual(ukaz.slice(i + 1), ["/usr/bin/grok", ...argvGrokOzadje(pozivZaClaude(z.id), z.kopija!)]);
+    // naloga 70: za »--« je Linin posredovalnik omrezja (node -e), nato grok
+    assert.deepEqual(ukaz.slice(i + 1), ukazZPosredovalnikom(process.execPath, "/usr/bin/grok", argvGrokOzadje(pozivZaClaude(z.id), z.kopija!)));
     const pred = ukaz.slice(0, i);
     const binds = pred.flatMap((v, j) => (v === "--bind" ? [pred[j + 1]!] : []));
     const seja = mapaSejeGroka(e.dom, z.kopija!);
@@ -212,6 +213,9 @@ describe("naloga 59: nadzor in izid", () => {
   it("dnevnik se ne prepise: drugi zagon z istim id naloge je zavrnjen", async () => {
     const root = path.join(KOREN, "konec");
     await assert.rejects(zazeniGrokVOzadju(root, ID, [process.execPath, "-e", ""], KOREN, {}, { dom: "/nikjer" }));
+    // naloga 72 (slepi pregled #3): brez mape posrednika (naloga 70, mkdir brez recursive) mora zavrnitev priti od dnevnika (wx), ne od mape
+    rmdirSync(potiTeka(root, ID).omrezje);
+    await assert.rejects(zazeniGrokVOzadju(root, ID, [process.execPath, "-e", ""], KOREN, {}, { dom: "/nikjer" }), (e: NodeJS.ErrnoException) => e.code === "EEXIST" && String(e.path).endsWith(".log"));
   });
 });
 

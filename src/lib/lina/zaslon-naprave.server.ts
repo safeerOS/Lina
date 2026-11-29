@@ -84,7 +84,7 @@ const ZASEBNA_AKTIVNOST = /(sporocil|klepet|chat|messag|conversation|inbox|sms|m
 const ZASEBNO_OKNO = /(NotificationShade|StatusBar|Keyguard|Bouncer|LockScreen)/i;
 /** Okna racunalnika s sporocili, posto, klepetom in gesli (razred ali naslov). */
 /** ApplicationFrameHost: aplikacije UWP (Posta, Outlook) na Windows nimajo lastnega imena procesa - zavrnjene vse. */
-const ZASEBNO_OKNO_RACUNALNIKA = /(signal|telegram|whatsapp|thunderbird|evolution|geary|mailspring|element|discord|slack|messenger|viber|skype|teams|keepass|bitwarden|1password|seahorse|keyring|safeer.?link|sporo[cč]il|klepet|mail|outlook|inbox|prejeto|gmail|proton|po[sš]ta|bank|nlb|paypal|revolut|lastpass|dashlane|authenticator|gesl|password|applicationframehost)/i;
+export const ZASEBNO_OKNO_RACUNALNIKA = /(signal|telegram|whatsapp|thunderbird|evolution|geary|mailspring|element|discord|slack|messenger|viber|skype|teams|keepass|bitwarden|1password|seahorse|keyring|safeer.?link|sporo[cč]il|klepet|mail|outlook|inbox|prejeto|gmail|proton|po[sš]ta|bank|nlb|paypal|revolut|lastpass|dashlane|authenticator|gesl|password|applicationframehost)/i;
 
 /* ------------------------------------------------------------------ stikalo */
 

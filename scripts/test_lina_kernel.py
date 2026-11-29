@@ -346,6 +346,50 @@ class Razvrstitev(unittest.TestCase):
         finally:
             shutil.rmtree(dom, ignore_errors=True)
 
+    def test_vnos_zaslona_prepovedan(self) -> None:
+        """Naloga 68 (POROCILO-64 tocka 15): vbrizg vnosa in dejanja AT-SPI prek Kernela so prepovedani, tudi v ovoju."""
+        dom = Path(tempfile.mkdtemp(prefix="lina-n68-razv-")).resolve()
+        try:
+            def r(argv: list[str]) -> tuple[str, str]:
+                o = subprocess.run([sys.executable, "-I", str(SKRIPTA), "--razvrsti", json.dumps({"vrsta": "ukaz", "ukaz": argv}), "--podatki", str(dom / "p")],
+                                   capture_output=True, text=True, timeout=10, env={"PATH": "/usr/bin:/bin", "HOME": str(dom)})
+                j = json.loads(o.stdout)
+                return j["razred"], j.get("razlog", "")
+            for argv in (["xdotool", "type", "abc"], ["/usr/bin/xdotool", "click", "1"], ["xdotool", "key", "ctrl+w"], ["ydotool", "type", "x"],
+                         ["wtype", "x"], ["xte", "key Return"], ["env", "DISPLAY=:0", "xdotool", "type", "x"], ["sh", "-c", "sleep 1; xdotool type x"],
+                         ["python3", "-c", "import pyatspi"], ["python3", "-c", "from gi.repository import Atspi"], ["python3", "lina-atspi.py", "dejanje", "{}"],
+                         # obidi iz slepega pregleda 68 (H1): ubezniki, narekovaji, $IFS, preusmeritve, glob, drugi programi, D-Bus
+                         ["sh", "-c", "\\xdotool key a"], ["sh", "-c", "xdotool$IFS key a"], ["sh", "-c", "xdotool${IFS}key a"],
+                         ["sh", "-c", "xdotool>/dev/null key a"], ["sh", "-c", 'x""dotool key a'], ["sh", "-c", "'xdo'tool key a"],
+                         ["sh", "-c", "/usr/bin/xdot* key a"], ["sh", "-c", "/usr/bin/xdoto?l key a"], ["xmacroplay", ":0"],
+                         ["python3", "-c", "import pyautogui"], ["python3", "-c", "importlib.import_module('gi.repository.Atspi')"],
+                         ["gdbus", "call", "--session", "--dest", "org.a11y.Bus", "--object-path", "/org/a11y/bus"],
+                         ["python3", "-c", "from evdev import UInput"],
+                         # krog 2: ime razbito z znaki lupine, glob z [!x], drugi programi in vmesniki D-Bus
+                         ["sh", "-c", "xd$(:)otool key a"], ["sh", "-c", "xd`:`otool key a"], ["sh", "-c", "xdot{ool,ool} key a"],
+                         ["sh", "-c", "/usr/bin/xd[!x]tool"], ["cnee", "--replay"],
+                         # krog 3: programi, ki zazenejo drug program, pot do programa, razbit Eval
+                         ["git", "-c", "alias.x=!xdotool key a", "x"], ["rg", "--pre", "xdotool", "x", "."], ["man", "-P", "xdotool key a", "ls"],
+                         ["/tmp/cat", "xdotool"], ["busctl", "--user", "call", "org.gnome.Shell", "/org/gnome/Shell", "org.gnome.Shell", "Eval", "s", "x"]):
+                razred, razlog = r(argv)
+                self.assertEqual(razred, "prepovedano", argv)
+                self.assertIn("upravljanje zaslona", razlog, argv)
+            # podobna imena niso zavrnjena
+            self.assertEqual(r(["ls", str(dom)])[0], "branje")
+            self.assertEqual(r(["cat", str(dom / "zapiski-xdotool.txt")])[0], "branje")
+            self.assertEqual(r(["cat", str(dom / "mouse.txt")])[0], "branje")
+            # bralni programi smejo imena omeniti (regresija kroga 2)
+            self.assertNotEqual(r(["grep", "-rn", "Atspi", str(dom)])[0], "prepovedano")
+            self.assertEqual(r(["cat", str(dom / "uinput.md")])[0], "branje")
+            # nastavitve namizja in opis programa niso vnos (3. preverba)
+            self.assertNotEqual(r(["gsettings", "get", "org.cinnamon.desktop.interface", "gtk-theme"])[0], "prepovedano")
+            self.assertNotEqual(r(["gsettings", "get", "org.gnome.shell", "favorite-apps"])[0], "prepovedano")
+            for argv in (["which", "xdotool"], ["dpkg-query", "-W", "xdotool"], ["apt-cache", "policy", "xdotool"]):
+                self.assertNotEqual(r(argv)[0], "prepovedano", argv)
+            self.assertEqual(r(["gdbus", "call", "--session", "--dest", "org.Cinnamon", "--object-path", "/org/Cinnamon", "--method", "org.Cinnamon.Eval", "1"])[0], "prepovedano")
+        finally:
+            shutil.rmtree(dom, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

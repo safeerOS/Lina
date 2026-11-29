@@ -61,6 +61,10 @@
         "to": "lina/lina-kernel.py"
       },
       {
+        "from": "../scripts/lina-atspi.py",
+        "to": "lina/lina-atspi.py"
+      },
+      {
         "from": "../src/lib/lina/podatki",
         "to": "lina/podatki"
       },
