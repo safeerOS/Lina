@@ -6,6 +6,7 @@ import {
   nastaviNacrtDiagramFn,
   nastaviKernelFn,
   nastaviOrkestratorFn,
+  nastaviPraviloProgramiranjaFn,
   nastaviVarovalaAgentovFn,
   stanjeAgentPomociFn,
 } from "@/lib/lina/functions.ts";
@@ -21,6 +22,9 @@ export function NacrtStikalo({ id }: { id: string }) {
   // naloga 40: Lina-Kernel po potrebi (lastnikova ideja: privzeto vklopljen)
   const [kernel, setKernel] = useState(true);
   const [mozgani, setMozgani] = useState<string>("gemini");
+  // naloga 53: pravila programiranja (lastnikova ideja: privzeto vklopljeno)
+  const [najprejPreizkus, setNajprejPreizkus] = useState(true);
+  const [primer, setPrimer] = useState(true);
   // naloga 41: najvec sporocil med agenti brez lastnika (privzeto 4; spremeni samo lastnik tukaj)
   const [obrati, setObrati] = useState(4);
   const [nalozeno, setNalozeno] = useState(false);
@@ -33,6 +37,8 @@ export function NacrtStikalo({ id }: { id: string }) {
         setOrk(s.orkestrator);
         setKernel(s.kernel);
         setObrati(s.najvecObratov);
+        setNajprejPreizkus(s.najprejPreizkus);
+        setPrimer(s.primerVhodIzhod);
         if (s.mozganiProgramiranja) setMozgani(s.mozganiProgramiranja);
         setNalozeno(true);
       })
@@ -72,6 +78,36 @@ export function NacrtStikalo({ id }: { id: string }) {
           }}
         />
         <span><strong>{t("orkStikaloNaslov")}.</strong> {t("orkStikalo")}</span>
+      </label>
+      <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm" htmlFor="ork-najprej-preizkus">
+        <input
+          id="ork-najprej-preizkus"
+          type="checkbox"
+          className="mt-1 h-4 w-4"
+          checked={najprejPreizkus}
+          disabled={!nalozeno || !ork}
+          onChange={(e) => {
+            const v = e.target.checked;
+            setNajprejPreizkus(v);
+            void nastaviPraviloProgramiranjaFn({ data: { pravilo: "najprejPreizkus", vklop: v } }).then((r) => setNajprejPreizkus(r.vklopljen)).catch(() => setNajprejPreizkus(!v));
+          }}
+        />
+        <span><strong>{t("orkNajprejPreizkusNaslov")}.</strong> {t("orkNajprejPreizkus")}</span>
+      </label>
+      <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm" htmlFor="ork-primer-vhod-izhod">
+        <input
+          id="ork-primer-vhod-izhod"
+          type="checkbox"
+          className="mt-1 h-4 w-4"
+          checked={primer}
+          disabled={!nalozeno || !ork}
+          onChange={(e) => {
+            const v = e.target.checked;
+            setPrimer(v);
+            void nastaviPraviloProgramiranjaFn({ data: { pravilo: "primerVhodIzhod", vklop: v } }).then((r) => setPrimer(r.vklopljen)).catch(() => setPrimer(!v));
+          }}
+        />
+        <span><strong>{t("orkPrimerNaslov")}.</strong> {t("orkPrimer")}</span>
       </label>
       <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm" htmlFor="kernel-vklop">
         <input

@@ -1389,6 +1389,18 @@ export const nastaviOrkestratorFn = createServerFn({ method: "POST" })
     return { vklopljen: await nastaviOrkestrator(data.vklop, root) };
   });
 
+/** Naloga 53: stikala pravil programiranja (najprej preizkus ...); privzeto vklopljena, spremeni samo lastnik. */
+export const nastaviPraviloProgramiranjaFn = createServerFn({ method: "POST" })
+  .validator((data: { pravilo?: unknown; vklop?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const { nastaviPraviloProgramiranja } = await import("./orkestrator.server.ts");
+    return { vklopljen: await nastaviPraviloProgramiranja(data?.pravilo, data?.vklop, root) };
+  });
+
 /** Naloga 40: stikalo »Lina-Kernel (Lina sama zažene orodja računalnika)«; izklop takoj ugasne tekoci Kernel. */
 export const nastaviKernelFn = createServerFn({ method: "POST" })
   .validator((data: { vklop?: unknown }) => data)
@@ -1963,6 +1975,9 @@ export const stanjeAgentPomociFn = createServerFn({ method: "GET" }).handler(asy
     nacrtDiagram: await jeNacrtVklopljen(root),
     orkestrator: orkNast.vklopljen !== false,
     mozganiProgramiranja: orkNast.mozganiProgramiranja ?? "gemini",
+    // naloga 53: pravila programiranja (privzeto vklopljena)
+    najprejPreizkus: orkNast.najprejPreizkus !== false,
+    primerVhodIzhod: orkNast.primerVhodIzhod !== false,
     // naloga 40: Lina sama zazene in ugasne Lina-Kernel (privzeto vklopljeno)
     kernel: await (await import("./lina-kernel.server.ts")).jeKernelVklopljen(root),
     // naloga 41: meja sporocil med agenti brez lastnika
