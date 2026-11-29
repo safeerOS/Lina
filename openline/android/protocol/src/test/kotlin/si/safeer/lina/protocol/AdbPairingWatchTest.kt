@@ -108,8 +108,19 @@ class AdbPairingWatchTest {
 
     @Test
     fun `zaznava ob zagonu - izguba prej seznanjene Line ni tiha`() {
-        assertTrue(AdbPairingWatch.notifyOnPairingRequired(wasPaired = true))
-        assertFalse(AdbPairingWatch.notifyOnPairingRequired(wasPaired = false))
+        assertTrue(AdbPairingWatch.notifyOnPairingRequired(wasPaired = true, pairedAtMs = t0, nowMs = t0 + day))
+        assertTrue(AdbPairingWatch.notifyOnPairingRequired(wasPaired = true, pairedAtMs = 0, nowMs = t0))
+        assertFalse(AdbPairingWatch.notifyOnPairingRequired(wasPaired = false, pairedAtMs = t0, nowMs = t0 + day))
+    }
+
+    @Test
+    fun `tik po seznanitvi ni obvestila o odstranitvi`() {
+        val g = AdbPairingWatch.PAIRING_GRACE_MS
+        assertFalse(AdbPairingWatch.notifyOnPairingRequired(true, t0, t0))
+        assertFalse(AdbPairingWatch.notifyOnPairingRequired(true, t0, t0 + g - 1))
+        assertTrue(AdbPairingWatch.notifyOnPairingRequired(true, t0, t0 + g))
+        // ura nazaj (pairedAt v prihodnosti) ne utisa izgube
+        assertTrue(AdbPairingWatch.notifyOnPairingRequired(true, t0, t0 - 1))
     }
 
     @Test

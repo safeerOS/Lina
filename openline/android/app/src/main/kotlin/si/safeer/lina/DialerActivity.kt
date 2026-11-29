@@ -640,7 +640,8 @@ class DialerActivity : Activity() {
         if (akcija != si.safeer.lina.shell.AdbKeyWatch.SEZNANI && akcija != si.safeer.lina.shell.AdbKeyWatch.BREZZICNO) return false
         // Aktivnost je izvozena: brez Lininega zetona (samo v nase PendingIntent) akcijo prezri (slepi pregled n89, najdba 2).
         if (!si.safeer.lina.shell.AdbKeyWatch.namenJeLinin(this, i)) return true
-        // Ponovno ustvarjanje iz Nedavnih ne sme znova sprozti seznanitve (najdba 3).
+        // Ponovno ustvarjanje iz Nedavnih ne sme znova sprozti seznanitve (najdba 3; task obdrzi korenski namen, vzorec izZgodovine).
+        if ((i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return true
         setIntent(Intent(i).apply { action = null; removeExtra(si.safeer.lina.shell.AdbKeyWatch.EXTRA_ZETON) })
         if (akcija == si.safeer.lina.shell.AdbKeyWatch.SEZNANI) startAudioSetup() else openWirelessDebugging()
         return true

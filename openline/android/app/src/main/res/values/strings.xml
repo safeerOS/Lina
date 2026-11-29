@@ -136,13 +136,13 @@
     <string name="adbkey_soon">Android\'s time limit for Lina\'s pairing ends within a day. Tap to pair again so Lina keeps hearing and speaking in calls.</string>
     <string name="adbkey_unknown">Android removes Lina\'s pairing on its own after a while. Tap to pair again once, so Lina can remind you in time.</string>
     <string name="adbkey_wireless_off">Wireless debugging is off, so Lina can\'t restart call audio. Tap to turn it on.</string>
-    <string name="adbkey_pair_note_general">If Android removes this pairing, Lina tells you at once.</string>
+    <string name="adbkey_pair_note_general">If Android removes this pairing, Lina tells you when it notices.</string>
     <string name="adbkey_switch">Remind me before Android removes the call-audio pairing</string>
     <string name="adbkey_switch_note">Android removes Wireless debugging pairings after 7 days by default, even while they are in use. Lina checks about twice a day, reminds you about a day before and tells you when Wireless debugging is off. If the pairing is lost, Lina always tells you.</string>
     <string name="adbkey_lost_status">Android removed Lina\'s pairing, so Lina can\'t hear or speak in calls. Tap the button below to pair again.</string>
     <plurals name="adbkey_pair_note">
-        <item quantity="one">Android removes this pairing by itself after %1$d day; Lina reminds you a day before and tells you at once if it is gone.</item>
-        <item quantity="other">Android removes this pairing by itself after %1$d days; Lina reminds you a day before and tells you at once if it is gone.</item>
+        <item quantity="one">Android removes this pairing by itself after %1$d day; Lina reminds you a day before and tells you when it notices it is gone.</item>
+        <item quantity="other">Android removes this pairing by itself after %1$d days; Lina reminds you a day before and tells you when it notices it is gone.</item>
     </plurals>
     <string name="audio_returned">Call audio stopped. The call is back on the handset.</string>
     <string name="shell_still_running">Call audio is still running. Turn off Wireless debugging and try again.</string>

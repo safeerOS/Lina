@@ -65,7 +65,11 @@ object AdbPairingWatch {
      * Zagon lupine je vrnil AdbPairingRequiredException. Uporabnik izve takoj, ce je bila Lina prej seznanjena
      * (prej je ShellLauncher le tiho postavil paired=false). Stikalo tega ne izklopi: izguba ni nikoli tiha.
      */
-    fun notifyOnPairingRequired(wasPaired: Boolean): Boolean = wasPaired
+    fun notifyOnPairingRequired(wasPaired: Boolean, pairedAtMs: Long, nowMs: Long): Boolean =
+        // Tik po seznanitvi PairingService ze pokaze pair_rejected; »Android je odstranil« bi bilo neresnicno (slepi pregled 2, 2.2).
+        wasPaired && !(pairedAtMs > 0L && nowMs - pairedAtMs in 0 until PAIRING_GRACE_MS)
+
+    const val PAIRING_GRACE_MS = 120_000L
 
     /**
      * Izvozena aktivnost sprejme akcijo iz obvestila le z zetonom, ki ga nosi samo Linina PendingIntent (slepi pregled n89, 2).

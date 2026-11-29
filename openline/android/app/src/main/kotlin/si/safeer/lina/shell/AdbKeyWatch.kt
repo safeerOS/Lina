@@ -22,8 +22,8 @@ import si.safeer.lina.protocol.AdbPairingWatch.Verdict
 
 /**
  * Naloga 89: Android seznanitev Line za brezzicno odpravljanje napak po `adb_allowed_connection_time` (privzeto 7 dni) sam
- * odstrani, povezava je ne podaljsa (AOSP, glej AdbPairingWatch). Lina zato dan prej opomni, ob izgubi ali izklopu takoj
- * obvesti in v aplikaciji pove, kaj ne dela. Stikalo (privzeto vklopljeno) izklopi samo periodicno preverbo; obvestilo ob
+ * odstrani, povezava je ne podaljsa (AOSP, glej AdbPairingWatch). Lina zato priblizno dan prej opomni, izklop pokaze ob preverbi,
+ * izgubo ob prvem neuspelem zagonu lupine (klic, odprtje Line), in v aplikaciji pove, kaj ne dela. Stikalo (privzeto vklopljeno) izklopi samo periodicno preverbo; obvestilo ob
  * dejanski izgubi (AdbPairingRequiredException) ostane. Nic ne vklaplja in ne spreminja nastavitev: samo bere dve nastavitvi.
  * NEPREVERJENO na napravi (app se lokalno ne prevaja).
  */
@@ -37,7 +37,7 @@ object AdbKeyWatch {
     // 7005 ze uporablja LokalniPrehodUpravljalnik (slepi pregled n89, najdba 1): obvestili bi se prepisali.
     private const val ID_OBVESTILA = 7007
     private const val K_ZETON = "zeton_namena"
-    const val EXTRA_ZETON ="si.safeer.lina.extra.ZETON_SEZNANITVE"
+    const val EXTRA_ZETON = "si.safeer.lina.extra.ZETON_SEZNANITVE"
     private const val KANAL = "shell"
     private const val NASTAVITEV_CAS = "adb_allowed_connection_time"
     private const val NASTAVITEV_BREZZICNO = "adb_wifi_enabled"
@@ -52,6 +52,7 @@ object AdbKeyWatch {
      * DialerActivity je izvozena: akcijo SEZNANI/BREZZICNO sprejme samo z zetonom, ki ga nosi le Linina PendingIntent
      * (nespremenljiva; tuja aplikacija njene vsebine ne prebere). Slepi pregled n89, najdba 2.
      */
+    @Synchronized
     private fun zeton(c: Context): String = shramba(c).getString(K_ZETON, null) ?: java.util.UUID.randomUUID().toString().also {
         shramba(c).edit().putString(K_ZETON, it).apply()
     }
@@ -62,7 +63,10 @@ object AdbKeyWatch {
 
     fun nastavi(c: Context, vklop: Boolean) {
         shramba(c).edit().putBoolean(K_VKLOP, vklop).apply()
-        if (vklop) nacrtuj(c) else c.getSystemService(JobScheduler::class.java)?.cancel(ID_NALOGE)
+        if (vklop) { nacrtuj(c); return }
+        c.getSystemService(JobScheduler::class.java)?.cancel(ID_NALOGE)
+        // opomnik ali izklop izgine s stikalom; obvestilo o dejanski izgubi ostane (slepi pregled 2, 5.3)
+        if (!izgubljeno(c)) { preklici(c); shramba(c).edit().remove(K_ZADNJE).apply() }
     }
 
     /** Android je seznanitev odstranil (ali je potekla); velja do nove seznanitve. */
@@ -72,6 +76,7 @@ object AdbKeyWatch {
         AdbPairingWatch.allowedMs(runCatching { Settings.Global.getString(c.contentResolver, NASTAVITEV_CAS) }.getOrNull())
 
     /** Uspesna seznanitev: Android je cas kljuca nastavil zdaj (onPairingResult). */
+    @Synchronized
     fun obSeznanitvi(c: Context) {
         shramba(c).edit().putLong(K_SEZNANJENO, System.currentTimeMillis()).remove(K_ZADNJE).putBoolean(K_IZGUBLJENO, false).apply()
         preklici(c)
@@ -79,14 +84,19 @@ object AdbKeyWatch {
     }
 
     /** Uporabnik je sam ustavil lupino in pozabil kljuc: ni kaj opominjati. */
+    @Synchronized
     fun pozabi(c: Context) {
         shramba(c).edit().remove(K_SEZNANJENO).remove(K_ZADNJE).putBoolean(K_IZGUBLJENO, false).apply()
         preklici(c)
     }
 
-    /** Zagon lupine je vrnil AdbPairingRequiredException. */
+    /**
+     * Zagon lupine je vrnil AdbPairingRequiredException. Klice se PRED zapisom paired=false in pod isto kljucavnico kot preveri
+     * (slepi pregled 2, 3.1: preveri bi sicer obvestilo o izgubi preklical ali prepisal).
+     */
+    @Synchronized
     fun obZahteviSeznanitve(c: Context, bilaSeznanjena: Boolean) {
-        if (!AdbPairingWatch.notifyOnPairingRequired(bilaSeznanjena)) return
+        if (!AdbPairingWatch.notifyOnPairingRequired(bilaSeznanjena, seznanjeno(c), System.currentTimeMillis())) return
         shramba(c).edit().putBoolean(K_IZGUBLJENO, true).apply()
         if (obvesti(c, Verdict.EXPIRED, dejanskaIzguba = true)) shramba(c).edit().putString(K_ZADNJE, AdbPairingWatch.noticeKey(Verdict.EXPIRED, seznanjeno(c))).apply()
     }
@@ -121,10 +131,11 @@ object AdbKeyWatch {
         val cr = c.contentResolver
         val dejstva = AdbPairingWatch.Facts(
             watchOn = vklopljeno(c),
-            paired = ShellLauncher.isPaired(c),
+            paired = ShellLauncher.isPaired(c) && !izgubljeno(c),
             pairedAtMs = seznanjeno(c),
             allowedMs = dovoljenoMs(c),
-            wirelessOn = runCatching { Settings.Global.getInt(cr, NASTAVITEV_BREZZICNO, 0) == 1 }.getOrDefault(false),
+            // neberljiva ali manjkajoca nastavitev = neznano, ne 'izklopljeno' (slepi pregled 2, 5.2)
+            wirelessOn = runCatching { Settings.Global.getInt(cr, NASTAVITEV_BREZZICNO) == 1 }.getOrDefault(true),
             nowMs = System.currentTimeMillis(),
             onWifi = si.safeer.lina.transport.DeviceHealth.isOnWifi(c),
         )
