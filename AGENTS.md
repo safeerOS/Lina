@@ -1756,8 +1756,9 @@ safeer-pregled-kot-coderabbit, safeer-vodja-projektov:
 - **Lina sama dodeli delovne mape (lastnik 29. 11. 2026: »Lina mu mora sama znati dodeliti delovne mape, tako njemu in ostalim agentom
   kot tudi sebi«; privzeto vklopljeno, s stikalom):** vsaka glavna naloga agenta (claude, agy, opencode, kimi, pi, grok, grok-ozadje) dobi
   SVOJO kopijo pod <podatki>/delo/<id>/delo na veji lina/<agent>-<id>, tudi ce je v projektu sama (prej samo ob drugem agentu); Lina sama
-  v svoji nalogi (orodje ustvari_delovno_kopijo) dobi vejo lina/lina-<naloga>. Isti agent ali dve nalogi nikoli v isti mapi. Ce kopija ne
-  uspe in je naloga v projektu sama, dela v izvirniku kot prej (A1 velja). Izhodisce: vrh izvirnika; ce tekoca naloga v istem projektu
+  v svoji nalogi (orodje ustvari_delovno_kopijo) dobi vejo lina/lina-<naloga>-<zig>. Isti agent ali dve nalogi nikoli v isti mapi.
+  Samodejna kopija samo za CIST git repozitorij (koren = mapa); umazan izvirnik ali mapa brez gita: naloga, ki je v projektu sama, dela v
+  izvirniku kot prej (kopija mape bi bila velika in se ne odstrani - odloci lastnik, ce zeli drugace); enako, ce kopija ne uspe (A1 velja). Izhodisce: vrh izvirnika; ce tekoca naloga v istem projektu
   spreminja iste datoteke (besedilo nove naloge imenuje njeno spremenjeno datoteko; ime brez koncnice ali mapa = dvom), se kopija odcepi
   od njenega PREGLEDANEGA commita (glava), osnova diffa je ta commit, zdruzi se sele, ko je prva zdruzena (prva pri lastniku ali
   preklicana -> druga k lastniku, razlog »odcep«); ob dvomu ali nezapisanem delu prve naloga caka (»caka-odcep«). Premalo prostega
@@ -1765,8 +1766,9 @@ safeer-pregled-kot-coderabbit, safeer-vodja-projektov:
   na vDelu in peskovnik). Zdruzitev: najprej poskusna `git merge-tree --write-tree` (git >= 2.38, drugi izhod = napaka, nikoli »brez
   spora«); spor = zdruzitev se ne dotakne, datoteke spora v vodja.sporDatoteke (vmesnik) in naprej po pravilu zgoraj (spor razresi
   agent v locenem koraku). Odstranitev: po uspesnem »Uveljavi« Lina odstrani SVOJE kopije zdruzenih nalog (pot <podatki>/delo/<id>/delo,
-  ni povezava, zapis lastnistva dev:ino ob nastanku, .git v <projekt>/.git/worktrees, brez nezapisanega dela, commit v izvirniku);
-  porocila gredo v <podatki>/delo/<id>/arhiv, veja ostane. Kartica »Delovne mape agentov« (stikalo, prag, seznam: agent, naloga, stanje,
+  ni povezava, zapis lastnistva dev:ino ob nastanku, git prek upravne mape iz <projekt>/.git/worktrees (ista kot cilj .git kopije), brez
+  nezapisanega dela - tudi ignoriranega, skip-worktree/assume-unchanged, podmodula, prave mape node_modules -, HEAD na veji lina/*, agent ne
+  dela vec, commit v izvirniku); porocila gredo v <podatki>/delo/<id>/arhiv-<oznaka> (samo datoteke in mape, meja), veja ostane. Kartica »Delovne mape agentov« (stikalo, prag, seznam: agent, naloga, stanje,
   faza, pot, veja, velikost; »Odstrani« z dvostopenjsko potrditvijo samo za Linino kopijo koncane naloge). Koda: claude-naloge-vodja.ts
   (vejaNaloge, oceniPrekrivanje), claude-naloge-vodja.server.ts (poskusnaZdruzitev, spremenjeneDatoteke, odstraniKopijo),
   claude-naloge.server.ts (zazeniZapis, izberiOdcep, mapeAgentov, ukaza samodejne-mape, odstrani-mapo). Preizkusi: naloga-60-mape.test.ts,
