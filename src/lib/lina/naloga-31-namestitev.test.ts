@@ -186,6 +186,26 @@ describe("naloga 31: Lina namesti OmniRoute (nadomestni register)", () => {
     assert.ok(env.HOME?.startsWith(korenOmniroute(dir)));
   });
 
+  it("naloga 87 (R3-4, R3-17): vrata drugega uporabnika ali poslusanje zunaj zanke - zagon se ustavi, geslo in kljuc ne gresta", async () => {
+    for (const [drzi, vzorec] of [[{ tuj: async () => true, zunajZanke: async () => false }, /drugega uporabnika/], [{ tuj: async () => false, zunajZanke: async () => true }, /zunaj tega računalnika/]] as const) {
+      await ustaviOmniroute();
+      const n = await nova();
+      await namestiOmniroute(n.token, n.dir, { ...odvisnosti(), vrataDrzi: drzi });
+      await pocakajNamestitev();
+      const st = await stanjeNamestitve(n.token, n.dir);
+      assert.match(st.napaka ?? "", vzorec);
+      assert.equal(st.pripravljeno, false);
+      const b = await readBrain(n.token, n.dir);
+      assert.equal(b.shranjeni?.find((p) => p.provider === "omniroute"), undefined, "kljuc OmniRoute je bil shranjen");
+    }
+    await ustaviOmniroute();
+    // nazaj na obicajno namestitev za preizkuse, ki sledijo (prava preverba /proc/net: nas poslusalec na zanki)
+    ({ dir, token } = await nova());
+    await namestiOmniroute(token, dir, odvisnosti());
+    await pocakajNamestitev();
+    assert.equal((await stanjeNamestitve(token, dir)).pripravljeno, true);
+  });
+
   it("poslusa samo zanko: na naslovu omrezne kartice vrata niso dosegljiva", async (t) => {
     const ip = Object.values(networkInterfaces())
       .flat()
