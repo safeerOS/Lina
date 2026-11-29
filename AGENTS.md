@@ -1949,18 +1949,21 @@ varovala-agentov-v1.json` (sha256 zaklenjen v obeh preizkusih - spremeni oba hkr
   sporocila (cilj ali odgovor na vprasaj_lastnika) v nalogo vstopil izid orodja, vsako orodje, ki ni samo bralno, caka lastnika - tudi
   Lina-Kernel `kernel_ukaz` (tudi `ls`), `kernel_zapisi`, `kernel_adb`, `ustvari_sliko`. Samo branje (`samoBere`): `kernel_preberi`,
   `isci_splet`, `preberi_stran`, `preberi_novice` (po zasebnih podatkih splet caka vseeno). Odgovor s telefona (/nadaljuj) je lahko
-  samodejen: v nalogo gre kot podatek in varovala ne ponastavi (`izNaprave`).
+  samodejen: v nalogo gre kot podatek, varovala ne ponastavi in ga sam vklopi (`izNaprave`). Gol »da/ne/ok« na vprasanje, ki ga je
+  sestavil model, varovala ne ponastavi (slepi pregled 41); ponastavi samo lastnikovo besedilo.
 - Razvrstitev sporocil agentov: vprasanje / predlog / dejanje po besedilu, strozja od oznake posiljatelja (`razvrstiSporociloAgenta`);
-  neprepoznano = predlog. Racunalnik doda `razred` dogodku odgovora Claude Code za telefon; telefon odgovori sam samo na vprasanje.
+  dejanje = glagol dejanja kjer koli (vse oblike, debla), ukaz lupine, oznaka [[ ali latinica, pomesana s cirilico/grscino; nevidni
+  znaki \p{Cf} se odstranijo; neprepoznano = predlog. Racunalnik doda `razred` dogodku odgovora Claude Code za telefon; telefon odgovori sam samo na vprasanje.
   Dejanje nikoli samodejno (Zavrni ali Dovoli enkrat). ODPRTO za lastnika: strukturirane odobritve Claude Code (gumb) se po odlocitvi
   »velja za podobne« (19. in 24. 11.) se vedno lahko odobrijo samodejno - naloga 41 tega ni spremenila.
 - Skrivnosti v odhodnem (`pregledOdhodnega`, vzorci iz izhodni-filter.ts + zasebni kljuci, gesla v URL, glave, dolgi nakljucni nizi;
-  domaca pot -> ~): USTAVI - najdbe vodje kot popravek agentu (lastnik, razlog `skrivnost`), predlog naloge agentu (brez dovoljenja
+  dolg niz = 32+ znakov brez »/« z velikimi, malimi in vsaj 4 stevkami; domaca pot -> ~): USTAVI - najdbe vodje kot popravek agentu (lastnik, razlog `skrivnost`), predlog naloge agentu (brez dovoljenja
   podobnih, opozorilo v pogovoru), samodejni odgovor telefona, lastnikovo sporocilo s telefona (»Pošlji enkrat«). ZAKRIJE - odgovor
   Claude Code na napravo, vhod modela orkestratorja v oblaku (`zakrijZaModel`; poti ostanejo).
 - Meja obratov: najvec 4 sporocila agent-agent v niti brez lastnika (Nastavitve > Agenti, 1-10, samo seja lastnika:
-  `nastaviVarovalaAgentov`). Vodja: popravek gre samo, ce gre v mejo tudi njegov pregled (privzeto 2 pregleda, razlog `obrati`).
-  Telefon: 2 samodejna odgovora na nalogo (vprasanje + odgovor = 2), lastnikov odgovor stevec ponastavi.
+  `nastaviVarovalaAgentov`; zapis podpisan s kljucem celovitosti - nepodpisana vrednost velja samo, ce je strozja od 4). Vodja: popravek gre samo, ce gre v mejo tudi njegov pregled (privzeto 2 pregleda, razlog `obrati`).
+  Telefon: 2 samodejna odgovora na nalogo (vprasanje + odgovor = 2), lastnikov odgovor stevec ponastavi; stevec in povzetek sta
+  eden za ves proces (SKUPNI_STEVEC), smrt procesa ju izgubi. Linina lastna naloga racunalniku s skrivnostjo se ne poslje.
 - Samodejni odgovor (telefon, `Asistent.odgovorZaClaudeCode`): en klic modela brez orodij; pred klicem `SamodejniOdgovor.vhod` -
   dejanje, predlog, denar, zdravje, pravno, osebni podatki ali skrivnost gre lastniku brez klica modela. Racunalnik sam agentom ne
   odgovarja (ni poti). Povzetek samodejnih in prepuscenih ob naslednjem odprtju (telefon, samo v pomnilniku).

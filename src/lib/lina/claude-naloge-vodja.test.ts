@@ -315,7 +315,7 @@ describe("vodja: slepi pregled (najvec 3 krogi)", { concurrency: 1 }, () => {
   it("najdbe -> popravek istemu agentu v isti kopiji -> nov pregled; po 3 krogih z najdbami lastnik", async () => {
     const e = await okolje("pregled-krogi");
     // naloga 41: privzeta meja 4 sporocil med agenti bi ustavila ze po 2 pregledih; lastnik jo je zvisal na 10
-    writeFileSync(path.join(e.podatki, "varovala-agentov.json"), JSON.stringify({ najvecObratov: 10 }));
+    await (await import("./varovala-agentov.server.ts")).nastaviVarovalaAgentov(e.token, 10, e.podatki);
     const druga = await nalogaVKopiji(e);
     await koncaj(e, druga, (k) => writeFileSync(path.join(k, "b.txt"), "prva\nnapaka\n"));
     for (let krog = 1; krog <= NAJVEC_KROGOV; krog++) {

@@ -10,6 +10,7 @@ import { describe, it } from "node:test";
 import { zahtevaPotrditev, type OrodjeOrkestratorja } from "./orkestrator.ts";
 import { ustvariOrkestrator, type KlicModela } from "./orkestrator.server.ts";
 import type { KlicOrodja, RezultatOrodij } from "./providers.ts";
+import type { Odvisnosti } from "./claude-naloge.server.ts";
 
 const mapa = () => mkdtemp(path.join(tmpdir(), "lina-n41-"));
 let st = 0;
@@ -100,6 +101,32 @@ describe("naloga 41: varovalo orodij po nezaupanem besedilu", () => {
     assert.match(String(izid.rezultat), /^<<<PODATEK/, "odgovor naprave je ovit kot podatek");
   });
 
+  it("slepi pregled 41: gol »da« na vprasanje modela ne ponastavi; samodejen odgovor z naprave sam vklopi varovalo", async () => {
+    // (a) beri -> vprasaj_lastnika (»Naj nadaljujem?«) -> lastnik napise samo »da« -> ukaz s pravilom brez vprasanja caka
+    const root = await mapa();
+    let pisano = 0;
+    const beri = orodje("beri", "branje", async () => ({ ok: true, rezultat: "x" }));
+    const pisi = orodje("pisi", "pisanje", async () => (pisano++, { ok: true, rezultat: "ok" }), { potrditevZa: async () => false });
+    const m = scenarij([odg([klic("beri", { q: "a" })]), odg([klic("vprasaj_lastnika", { vprasanje: "Naj nadaljujem?" })]), odg([klic("pisi", { q: "b" })]), odg([], "Koncano.")]);
+    const o = ustvariOrkestrator(root, { ...brez, klicModela: m, orodja: [beri, pisi] });
+    const n = await o.nova({ cilj: "Uredi." });
+    await o.teci(n.id);
+    await o.odgovorLastnika(n.id, "da");
+    await cakaj(async () => (await o.preberi(n.id))?.faza === "caka-potrditev");
+    assert.equal(pisano, 0);
+    // (b) brez prejsnjega izida: odgovor z naprave je edini nezaupan vhod in sam ustavi naslednje pisanje
+    const root2 = await mapa();
+    let pisano2 = 0;
+    const pisi2 = orodje("pisi", "pisanje", async () => (pisano2++, { ok: true, rezultat: "ok" }), { potrditevZa: async () => false });
+    const m2 = scenarij([odg([klic("vprasaj_lastnika", { vprasanje: "Kam?" })]), odg([klic("pisi", { q: "b" })]), odg([], "Koncano.")]);
+    const o2 = ustvariOrkestrator(root2, { ...brez, klicModela: m2, orodja: [pisi2] });
+    const n2 = await o2.nova({ cilj: "Uredi." });
+    await o2.teci(n2.id);
+    await o2.odgovorLastnika(n2.id, "V mapo docs.", true);
+    await cakaj(async () => (await o2.preberi(n2.id))?.faza === "caka-potrditev");
+    assert.equal(pisano2, 0);
+  });
+
   it("splet je samo branje: iskanje in branje strani po izidu orodja tecejo; po zasebnih podatkih cakajo", async () => {
     const { orodjaLine } = await import("./orkestrator-orodja.server.ts");
     const root = await mapa();
@@ -151,7 +178,7 @@ describe("naloga 41: razvrstitev, skrivnosti in samodejni odgovori (skupni vekto
   it("vektorji so enaki kot na telefonu (skupni-vektorji/varovala-agentov-v1.json, VarovalaAgentovTest.SHA_VEKTORJEV)", async () => {
     const { createHash } = await import("node:crypto");
     const b = await readFile(new URL("./varovala-agentov-vektorji.json", import.meta.url));
-    assert.equal(createHash("sha256").update(b).digest("hex"), "42202adc09060ea05884659201b284a77efe81f7643d7652d0665956b31a6623");
+    assert.equal(createHash("sha256").update(b).digest("hex"), "610e14b28acc625b0242232179d4f9288beea4b8cbcb7db0ab9484b077036d45");
     assert.equal(v.razlogObcutljivo("Korak 1 je narejen."), null);
     assert.equal(v.razlogObcutljivo("Narejeno, geslo za bazo je v .env."), "skrivnost");
   });
@@ -170,12 +197,13 @@ describe("naloga 41: odhodno v oblak in rahljanje samo lastnik", () => {
     const { zakrijZaModel } = await import("./orkestrator.ts");
     const ven = zakrijZaModel([
       { vloga: "uporabnik", besedilo: "Nastavi kljuc sk-ant-api03-AbCdEf0123456789xyzQ v /home/ana/p/.env" },
-      { vloga: "orodje", id: "1", ime: "beri", rezultat: "TOKEN=ghp_ABCDEFGHIJKLMNOPQRSTuvwx0123\n/home/ana/p/a.ts" },
+      { vloga: "orodje", id: "1", ime: "beri", rezultat: "TOKEN=ghp_ABCDEFGHIJKLMNOPQRSTuvwx0123\n/home/ana/p/a.ts\n/home/ana/Projekti/Aplikacija2/src/main/Main2024Kotlin1.kt" },
     ]);
     const vse = JSON.stringify(ven);
     assert.equal(vse.includes("sk-ant-api03"), false);
     assert.equal(vse.includes("ghp_ABCD"), false);
     assert.match(vse, /\/home\/ana\/p\/a\.ts/);
+    assert.match(vse, /Aplikacija2\/src\/main\/Main2024Kotlin1\.kt/, "slepi pregled 41 R3: pot z velikimi crkami in stevkami ostane");
   });
 
   it("meja sporocil med agenti: brez seje lastnika se ne spremeni; neveljavna vrednost zavrnjena; neberljiva datoteka = 4", async () => {
@@ -192,6 +220,15 @@ describe("naloga 41: odhodno v oblak in rahljanje samo lastnik", () => {
     assert.equal(await najvecObratovAgentov(root), 6);
     await writeFile(path.join(root, "varovala-agentov.json"), "{pokvarjeno");
     assert.equal(await najvecObratovAgentov(root), 4);
+    // slepi pregled 41 R6: program istega uporabnika brez kljuca meje ne zvisa; strozjo vrednost lahko zapise
+    await writeFile(path.join(root, "varovala-agentov.json"), JSON.stringify({ najvecObratov: 10 }));
+    assert.equal(await najvecObratovAgentov(root), 4);
+    await writeFile(path.join(root, "varovala-agentov.json"), JSON.stringify({ najvecObratov: 10, podpis: "0".repeat(64) }));
+    assert.equal(await najvecObratovAgentov(root), 4);
+    await writeFile(path.join(root, "varovala-agentov.json"), JSON.stringify({ najvecObratov: 2 }));
+    assert.equal(await najvecObratovAgentov(root), 2);
+    assert.equal(await nastaviVarovalaAgentov(token, 9, root), 9);
+    assert.equal(await najvecObratovAgentov(root), 9);
   });
 
   it("nobeno orodje orkestratorja in nobena pot telefona ne spremeni varoval (datoteka varovala-agentov.json)", async () => {
@@ -206,5 +243,42 @@ describe("naloga 41: odhodno v oblak in rahljanje samo lastnik", () => {
     assert.deepEqual(pisejo.sort(), ["functions.ts", "varovala-agentov.server.ts"], "edina pot je streznisko dejanje lastnika");
     const fn = await readFile(path.join(mapaLib, "functions.ts"), "utf8");
     assert.match(fn, /nastaviVarovalaAgentov\(await sessionToken\(\)/, "streznisko dejanje poda sejo lastnika");
+  });
+});
+
+describe("naloga 41: predlog naloge agentu s skrivnostjo caka lastnika tudi z dovoljenjem za podobne", () => {
+  it("nakljucni kljuc v besedilu -> caka (brez zagona); ista nevtralna naloga se po dovoljenju zazene", async () => {
+    const { mkdirSync } = await import("node:fs");
+    const { setupOwner } = await import("./auth.server.ts");
+    const { potrdiOpozorilo } = await import("./opozorilo.server.ts");
+    const { predlagajClaudeNalogo, ukazClaudeNalog } = await import("./claude-naloge.server.ts");
+    const { jeTveganoDejanje } = await import("./dovoljenja-podobne.ts");
+    const osnova = await mapa();
+    const dom = path.join(osnova, "dom");
+    const podatki = path.join(osnova, "podatki");
+    const projekt = path.join(dom, "projekt");
+    mkdirSync(projekt, { recursive: true });
+    mkdirSync(podatki, { recursive: true });
+    const token = await setupOwner("geslo-test-1234", podatki);
+    await potrdiOpozorilo(podatki);
+    const klici: string[] = [];
+    const o: Odvisnosti = {
+      dom,
+      platforma: "linux",
+      najdi: (p) => (p === "x-terminal-emulator" || p === "claude" ? `/usr/bin/${p}` : null),
+      razresi: (p) => (p.endsWith("/x-terminal-emulator") ? "/usr/bin/xterm" : p),
+      preveriZagon: async () => ({ koda: 0, izpis: "2.1.331 (Claude Code)", potekel: false }),
+      zazeni: async (_program, _args, cwd) => (klici.push(cwd), 4_194_301),
+    };
+    const p = await ukazClaudeNalog(token, { ukaz: "pripravi", mapa: projekt, besedilo: "prva" }, podatki, o);
+    await ukazClaudeNalog(token, { ukaz: "potrdi", id: p.naloge[0]!.id, zgostitev: p.naloge[0]!.zgostitev, podobne: true }, podatki, o);
+    const besedilo = "dodaj preizkus za vrednost Xy7Qp2Lm9Rt4Vb8Nc1Zd6Hf3Jk5Ws0Ae v razclenjevalniku";
+    assert.equal(jeTveganoDejanje(besedilo), false, "preizkus zahteva besedilo, ki ga obstojece varovalo ne ujame");
+    const prej = klici.length;
+    const z = await predlagajClaudeNalogo(podatki, projekt, besedilo, o);
+    assert.equal(z?.stanje, "caka");
+    assert.equal(klici.length, prej);
+    const z2 = await predlagajClaudeNalogo(podatki, projekt, "dodaj preizkus za razclenjevalnik datumov", o);
+    assert.notEqual(z2?.stanje, "caka", "kontrola: dovoljenje za podobne se vedno deluje");
   });
 });
