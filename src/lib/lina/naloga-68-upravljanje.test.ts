@@ -43,6 +43,8 @@ type Lazno = {
   brezPythona?: boolean;
   brezXdotool?: boolean;
   zagon?: string | null;
+  /** vsak klic xdotool pocaka na naslednji krog dogodkov (tokovi dveh nalog se lahko prepletejo) */
+  zakasnitev?: boolean;
   /** uporabnik premakne misko med pripravo klika (kazalec ni tam, kamor ga je dala Lina) */
   uporabnikPremakne?: boolean;
   okolje?: NodeJS.ProcessEnv;
@@ -66,6 +68,7 @@ function lazno(l: Partial<Lazno> = {}) {
     vsiKlici.push([ime, ...args]);
     const ok = (s: string) => ({ stdout: Buffer.from(s), stderr: Buffer.alloc(0) });
     if (ime === "xdotool") {
+      if (o.zakasnitev) await new Promise((r) => setTimeout(r, 2));
       const [u] = args;
       if (u === "getactivewindow") return ok(`${o.oknoPo ? o.oknoPo(aktivnih++) : o.okno.xid}\n`);
       if (u === "getwindowname") return ok(o.okno.naslov);
@@ -321,7 +324,7 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     const t = await dovoljeno(l, root);
     assert.match(tekst(await orodje(t, "klik_v_oknu_racunalnika").izvedi({ x: 50, y: 60, namen: "pritisni" }, k(true))), /kazalec premika; klika ni bilo/);
     assert.equal(l.klici.some((x) => x[1] === "click"), false);
-    const l2 = lazno({ pomocnik: brezDrevesa });
+    const l2 = lazno({ pomocnik: brezDrevesa, zakasnitev: true });
     const t2 = await dovoljeno(l2, root);
     const n2 = "o-00000000000000b2";
     const r2 = await orodje(t2, "dovoli_okno_racunalnika").izvedi({ okno: PRIVZETO_OKNO.xid, aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "drugo" }, { ...k(true), nalogaId: n2 });
@@ -334,6 +337,18 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     const miska = l2.klici.slice(prej).filter((x) => x[1] === "mousemove" || x[1] === "click").map((x) => x.filter((a) => a !== "--sync").slice(1).join(" "));
     assert.deepEqual(miska, ["mousemove 110 110", "click 1", "mousemove 700 650", "mousemove 120 120", "click 1", "mousemove 700 650"]);
     pozabiOknoNaloge(n2);
+  });
+
+  it("odgovor pomocnika »ok« brez imena vodila ali poti okna ni okno brez drevesa (ne odpre klika z misko)", async () => {
+    const root = await koren();
+    for (const odg of [{ ok: true, bus: null, okno: "12" }, { ok: true, bus: ":1.4", okno: "" }, { ok: true }]) {
+      const l = lazno({ pomocnik: (u, a) => (u === "okno" ? odg : privzetPomocnik(u, a)) });
+      const t = orodjaUpravljanja(root, l.odv);
+      pozabiOknoNaloge(NALOGA);
+      const r = await orodje(t, "dovoli_okno_racunalnika").izvedi({ okno: PRIVZETO_OKNO.xid, aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "uredi" }, k(true));
+      assert.match(tekst(r), /ni vrnil okna/, JSON.stringify(odg));
+      assert.equal(vezavaNaloge(NALOGA), undefined);
+    }
   });
 
   it("M1: okno brez drevesa - spremenjen naslov ali naslov v zasebno ali drug PID = zavrnjeno sproti", async () => {
