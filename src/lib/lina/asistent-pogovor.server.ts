@@ -14,6 +14,7 @@ import { prikliciSpomin, stevecIzbrisaSpomina, zapisiIzmenjavo } from "./spomin-
 import { jeSamoucenjeVklopljeno } from "./samoucenje-baza.server.ts";
 import { izluciUci, naucSeVOzadju, odsekSamoucenja, prikliciZnanje } from "./samoucenje-pogovor.server.ts";
 import { odsekPravilIzPopravkov, zabeleziPopravek } from "./ucenje-popravkov.server.ts";
+import { jePopravekLastnika } from "./ucenje-popravkov.ts";
 import { naucIzDokumenta, odsekStrokPogovor, zabeleziPogovorLastnika } from "./stroke.server.ts";
 import { ucenjeLHOdsek, ucenjeLHSporocilo } from "./ucenje-lh-vrata.server.ts";
 import { besediloDatotek, oznakaPriponk, pripraviPriponke, type PripravljenoBesedilo } from "./priponke.ts";
@@ -665,6 +666,11 @@ export async function asistentPogovor(
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const zgodovina = await asistentZgodovina(token, root);
+  // NALOGA-65 (b): izid prejsnjega odgovora s skili (popravek ali »ne« = neuspeh) - pred vsemi zgodnjimi izhodi (tudi priponke), samo kode;
+  // v ozadju (ne zadrzi odgovora), napaka uvoza ali zapisa ne podre pogovora
+  const kalibracija = await import("./kalibracija-pogovor.server.ts").catch(() => null);
+  const zaOceno = besedilo.trim().slice(0, MEJA_BESEDILA);
+  void kalibracija?.oceniPrejsnjiOdgovor(root, { popravek: jePopravekLastnika(zaOceno), potrditev: potrditevVPogovoru(zaOceno), brezBesedila: kalibracija.brezBesedila(zaOceno, priponke) }).catch(() => 0);
   const imaPriponke = Array.isArray(priponke) && priponke.length > 0;
   // Priponka je podatek: nikoli ne nastavi navodila za dostavo, cakajoci predlog pa zavrze (»da« potem ne shrani starega).
   if (imaPriponke) {
@@ -949,6 +955,7 @@ export async function asistentPogovor(
   await zapisiIzmenjavo(root, novo, brezDok ? odgovor || "…" : `Odgovorila sem iz dokumentov podjetja (${dokumenti.length} odsekov).`);
   // povzetek celotne zgodovine gre po stari poti (brain), ne k samodejno izbranemu
   void posodobiPovzetek(root, nova, brain);
+  kalibracija?.zapomniOdgovorSSkili(root, SKILI_ASISTENTKE);
   return { ok: true, sporocilo: "", zgodovina: nova };
 }
 
