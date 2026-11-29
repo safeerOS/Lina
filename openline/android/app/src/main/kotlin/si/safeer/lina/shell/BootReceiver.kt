@@ -15,6 +15,8 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action !in HANDLED) return
         val app = context.applicationContext
         GatewayConnectionService.start(app)
+        // Naloga 89: po ponovnem zagonu je brezzicno odpravljanje napak pogosto izklopljeno; uporabnik izve takoj.
+        AdbKeyWatch.obZagonu(app)
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             Thread { runCatching { ShellLauncher.ensureRunning(app) } }.start()
         }

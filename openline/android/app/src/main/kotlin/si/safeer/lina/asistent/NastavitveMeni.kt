@@ -105,6 +105,15 @@ class NastavitveMeni(
             setOnCheckedChangeListener { _, vklop -> ZmanjsanjeHrupa.nastavi(a, vklop) }
         }, lp(12))
         plosca.addView(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.set_noise_reduction_note) }, lp(4))
+        // Naloga 89: opomnik pred iztekom seznanitve ADB (privzeto vklopljeno); obvestilo ob dejanski izgubi ostane vedno.
+        plosca.addView(android.widget.CheckBox(a).apply {
+            setText(R.string.adbkey_switch)
+            setTextAppearance(R.style.Gw_Body)
+            minimumHeight = dp(48)
+            isChecked = si.safeer.lina.shell.AdbKeyWatch.vklopljeno(a)
+            setOnCheckedChangeListener { _, vklop -> si.safeer.lina.shell.AdbKeyWatch.nastavi(a, vklop) }
+        }, lp(12))
+        plosca.addView(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.adbkey_switch_note) }, lp(4))
     }
 
     private fun naslovInOpis(p: Podmeni): Pair<Int, Int> = when (p) {

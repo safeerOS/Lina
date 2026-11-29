@@ -50,6 +50,8 @@ object ShellLauncher {
     fun pair(context: Context, port: Int, code: String) {
         prepare()
         check(GatewayAdbManager.get(context).pair("127.0.0.1", port, code.trim())) { "pairing rejected" }
+        // Najprej cas seznanitve, nato paired: preveri sicer vidi paired=true s starim casom (slepi pregled 2, 3.2).
+        AdbKeyWatch.obSeznanitvi(context)
         prefs(context).edit().putBoolean(KEY_PAIRED, true).apply()
     }
 
@@ -101,6 +103,7 @@ object ShellLauncher {
             .putBoolean("adb_session_held", false)
             .remove("detach_verdict")
             .apply()
+        AdbKeyWatch.pozabi(context)
         if (!acknowledged && still) Log.w(TAG, "pkill ni potrdil konca")
         return ShellCleanup.wipeStopped(still)
     }
@@ -215,6 +218,9 @@ object ShellLauncher {
             if (ShellLaunchVerdict.shouldMeasure(known)) client.rememberDetach(ShellLaunchVerdict.Kind.HOLD)
             Result.Held
         } catch (_: io.github.muntashirakon.adb.AdbPairingRequiredException) {
+            // Naloga 89: prej le tiho paired=false; Android kljuc po roku sam odstrani, uporabnik mora izvedeti takoj.
+            val bilaSeznanjena = isPaired(context)
+            AdbKeyWatch.obZahteviSeznanitve(context, bilaSeznanjena)
             prefs(context).edit().putBoolean(KEY_PAIRED, false).apply()
             Result.PairingRequired
         } catch (e: Exception) {

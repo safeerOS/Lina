@@ -131,6 +131,19 @@
     <string name="connection_offline">Nicht verbunden</string>
     <string name="shell_channel">Anruf-Audio</string>
     <string name="shell_lost">Das Anruf-Audio wurde gestoppt. Das kabellose Debugging oder das WLAN ist ausgefallen.</string>
+    <string name="adbkey_lost">Android hat Linas Kopplung entfernt, daher kann Lina im Anruf weder hören noch sprechen. Tippen Sie, um neu zu koppeln.</string>
+    <string name="adbkey_expired">Die Frist von Android für Linas Kopplung ist abgelaufen. Wenn Lina im Anruf nicht hört oder spricht, tippen Sie, um neu zu koppeln.</string>
+    <string name="adbkey_soon">Die Frist von Android für Linas Kopplung endet innerhalb eines Tages. Tippen Sie, um neu zu koppeln, damit Lina im Anruf weiter hört und spricht.</string>
+    <string name="adbkey_unknown">Android entfernt Linas Kopplung nach einiger Zeit von selbst. Tippen Sie und koppeln Sie einmal neu, damit Lina Sie rechtzeitig erinnern kann.</string>
+    <string name="adbkey_wireless_off">Kabelloses Debugging ist aus, daher kann Lina das Anruf-Audio nicht neu starten. Tippen Sie zum Einschalten.</string>
+    <string name="adbkey_pair_note_general">Wenn Android diese Kopplung entfernt, meldet Lina es, sobald sie es bemerkt.</string>
+    <string name="adbkey_switch">Erinnern, bevor Android die Kopplung für das Anruf-Audio entfernt</string>
+    <string name="adbkey_switch_note">Android entfernt Kopplungen für kabelloses Debugging standardmäßig nach 7 Tagen, auch wenn sie genutzt werden. Lina prüft etwa zweimal täglich, erinnert etwa einen Tag vorher und meldet, wenn kabelloses Debugging aus ist. Geht die Kopplung verloren, meldet Lina das immer.</string>
+    <string name="adbkey_lost_status">Android hat Linas Kopplung entfernt, daher kann Lina im Anruf weder hören noch sprechen. Tippen Sie auf die Schaltfläche unten, um neu zu koppeln.</string>
+    <plurals name="adbkey_pair_note">
+        <item quantity="one">Android entfernt diese Kopplung nach %1$d Tag von selbst; Lina erinnert Sie einen Tag vorher und meldet es, sobald sie das Fehlen bemerkt.</item>
+        <item quantity="other">Android entfernt diese Kopplung nach %1$d Tagen von selbst; Lina erinnert Sie einen Tag vorher und meldet es, sobald sie das Fehlen bemerkt.</item>
+    </plurals>
     <string name="audio_returned">Das Anruf-Audio wurde gestoppt. Der Anruf liegt wieder am Hörer.</string>
     <string name="shell_still_running">Das Anruf-Audio läuft noch. Schalten Sie das kabellose Debugging aus und versuchen Sie es erneut.</string>
     <string name="telecom_action_failed">Das Telefon hat das nicht ausgeführt.</string>

@@ -72,8 +72,8 @@ class PairingService : Service() {
                 ShellLauncher.pair(this, port, code)
                 notify(status(getString(R.string.pair_starting)))
                 when (val result = ShellLauncher.ensureRunning(this)) {
-                    ShellLauncher.Result.Running -> getString(R.string.pair_ready)
-                    ShellLauncher.Result.Held -> getString(R.string.pair_ready_held)
+                    ShellLauncher.Result.Running -> getString(R.string.pair_ready) + "\n" + keepNote()
+                    ShellLauncher.Result.Held -> getString(R.string.pair_ready_held) + "\n" + keepNote()
                     ShellLauncher.Result.PairingRequired -> getString(R.string.pair_rejected)
                     ShellLauncher.Result.NeedsWifi -> getString(R.string.pair_need_wifi)
                     is ShellLauncher.Result.Failed -> getString(R.string.pair_failed, textFor(result.reason))
@@ -137,6 +137,13 @@ class PairingService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.pair_channel), NotificationManager.IMPORTANCE_HIGH),
         )
+    }
+
+    /** Naloga 89: en stavek, da Android seznanitev sam odstrani in da Lina opomni (ne trdi, da jo ohranja). */
+    private fun keepNote(): String {
+        val days = si.safeer.lina.protocol.AdbPairingWatch.daysForNote(AdbKeyWatch.dovoljenoMs(this))
+        return if (days != null) resources.getQuantityString(R.plurals.adbkey_pair_note, days.toInt(), days.toInt())
+        else getString(R.string.adbkey_pair_note_general)
     }
 
     private fun textFor(code: String?): String {
