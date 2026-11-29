@@ -65,6 +65,7 @@ import {
   type PodoknoNastavitev,
   type PodoknoZnanja,
 } from "@/lib/lina/podokna-definicije.ts";
+import { t2 } from "./lina2/besedila.ts";
 
 type Tab = RazdelekLine;
 
@@ -684,7 +685,7 @@ export function LinaDesk({
                 {call.order.materialName}
                 {call.order.quantity ? ` · ${call.order.quantity} kos` : ""}
               </p>
-              <p className="text-xs text-[var(--color-brass)]">{call.order.notes || "Brez mer"}</p>
+              <p className="text-xs text-[var(--color-brass)]">{call.order.notes || t2("deskBrezMer")}</p>
             </article>
           ))}
         </section>
@@ -2332,7 +2333,7 @@ export function Knowledge({
               </label>
             ))}
             <label className="text-sm sm:col-span-2">
-              O delavnici
+              {t2("deskODelavnici")}
               <textarea
                 value={catalog.company.about}
                 onChange={(event) => patchCompany("about", event.target.value)}
@@ -2449,7 +2450,7 @@ export function Knowledge({
                           checked={product.materialIds.includes(material.id) || product.materialIds.includes(material.name)}
                           onChange={() => toggleMaterial(index, material)}
                         />
-                        {material.name || "brez imena"}
+                        {material.name || t2("deskBrezImena")}
                       </label>
                     ))}
                   </div>
@@ -3579,7 +3580,7 @@ function Vrzeli({
     <div id="zn-vrzeli" className="rounded-3xl bg-[var(--color-sheet)] p-4">
       <h2 className="display text-2xl">{t("vrzeliNaslov")}</h2>
       <p className="mt-1 text-xs text-[var(--color-moss)]">
-        {"Odprtih: "}
+        {t2("deskOdprtih")}
         {openGaps.length}
       </p>
       {openGaps.length === 0 ? <p className="mt-2 text-sm">{t("vrzeliPrazno")}</p> : null}
