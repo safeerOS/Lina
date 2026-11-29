@@ -124,6 +124,7 @@ async function okoljeGradenj(ime: string, primerjava: () => string) {
   const o: OdvisnostiGradenj = {
     dom,
     spremljaj: false,
+    pregled: async () => null, // naloga 44: vrata pregleda kode preizkusa naloga-44.test.ts
     zdaj: () => st.ura,
     najdi: (p) => (p === "gh" ? "/opt/gh/bin/gh" : null),
     izvedi: async (_program, args) => {

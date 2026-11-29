@@ -894,6 +894,8 @@ function opisRazlogaGradnje(r: RazlogGradnje): string {
       return t("ghRVeje");
     case "commit":
       return t("ghRCommit");
+    case "pregled":
+      return t("ghRPregled");
     case "veja-namestitev":
       return t("ghRVejaNamestitev");
     case "prevelik":

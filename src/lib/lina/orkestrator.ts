@@ -55,6 +55,12 @@ export type OrodjeOrkestratorja = {
    * kernel_preberi, preberi_stran). Varovalo po nezaupanem besedilu (nezaupanoPoLastniku) ga ne ustavi; potrditevPoZasebnih in okuzba ga.
    */
   samoBere?: boolean;
+  /**
+   * Naloga 44 (tocka 11): izid TEGA klica ni nezaupano besedilo (bralno orodje Line ali Kernela nad delovno kopijo, ki jo je ustvarila
+   * ta naloga). Brez polja ali ob napaki je izid nezaupan (splet, e-posta, klicatelj, druga naprava, pomocnik, zunanja koda, datoteke
+   * zunaj kopije naloge).
+   */
+  zaupenIzid?: (argumenti: Record<string, unknown>, k: { nalogaId: string }) => Promise<boolean>;
   /** Rok izvedbe orodja (privzeto ROK_ORODJA_MS); po roku se signal prekine in izid je napaka. */
   rokMs?: number;
   izvedi: (argumenti: Record<string, unknown>, k: KontekstOrodja) => Promise<IzidOrodja>;

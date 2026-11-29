@@ -101,8 +101,9 @@ describe("naloga 41: varovalo orodij po nezaupanem besedilu", () => {
     assert.match(String(izid.rezultat), /^<<<PODATEK/, "odgovor naprave je ovit kot podatek");
   });
 
-  it("slepi pregled 41: gol »da« na vprasanje modela ne ponastavi; samodejen odgovor z naprave sam vklopi varovalo", async () => {
-    // (a) beri -> vprasaj_lastnika (»Naj nadaljujem?«) -> lastnik napise samo »da« -> ukaz s pravilom brez vprasanja caka
+  it("naloga 44 (tocka 11, odlocitev lastnika): lastnikov »da« ponastavi varovalo; samodejen odgovor z naprave sam vklopi varovalo", async () => {
+    // (a) beri -> vprasaj_lastnika (»Naj nadaljujem?«) -> lastnik napise samo »da« -> vsako lastnikovo sporocilo ponastavi varovalo
+    // (prej slepi pregled 41 R4: kratek odgovor ni ponastavil; lastnik 29. 11.: Lina naj Kernel sama uporablja za njegovo nalogo)
     const root = await mapa();
     let pisano = 0;
     const beri = orodje("beri", "branje", async () => ({ ok: true, rezultat: "x" }));
@@ -112,8 +113,8 @@ describe("naloga 41: varovalo orodij po nezaupanem besedilu", () => {
     const n = await o.nova({ cilj: "Uredi." });
     await o.teci(n.id);
     await o.odgovorLastnika(n.id, "da");
-    await cakaj(async () => (await o.preberi(n.id))?.faza === "caka-potrditev");
-    assert.equal(pisano, 0);
+    await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano");
+    assert.equal(pisano, 1);
     // (b) brez prejsnjega izida: odgovor z naprave je edini nezaupan vhod in sam ustavi naslednje pisanje
     const root2 = await mapa();
     let pisano2 = 0;

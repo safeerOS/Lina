@@ -26,6 +26,11 @@ export const NASTAVITVE_KERNELA = "lina-kernel-nastavitve.json";
 export const MIROVANJE_MS = 10 * 60_000;
 export const SPOROCILO_ZAGNALA = "Orodja računalnika sem zagnala.";
 export const SPOROCILO_UGASNILA = "Orodja računalnika sem ugasnila.";
+/** Naloga 44 (tocka 9): kratko sporocilo Line v pogovor (ugasnitev brez naloge: mirovanje, stikalo); napaka zapisa ne ustavi ugasnitve. */
+async function obvestiLastnika(root: string, besedilo: string): Promise<void> {
+  const { dodajSporociloLine } = await import("./asistent-pogovor.server.ts");
+  await dodajSporociloLine(root, besedilo).catch(() => undefined);
+}
 
 // V paketu (deb) je skripta v resources/lina (kot kontrola_tiska.py); v razvoju v scripts/ projekta.
 const SKRIPTA_RAZVOJ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "scripts", "lina-kernel.py");
@@ -93,7 +98,8 @@ export async function jeKernelVklopljen(dir?: string): Promise<boolean> {
 export async function nastaviKernel(vklopljen: boolean, dir?: string): Promise<boolean> {
   const root = resolveDataDir(dir);
   await writeJson(root, NASTAVITVE_KERNELA, { vklopljen: vklopljen === true });
-  if (vklopljen !== true) await upraviteljKernela(dir).ustavi();
+  // naloga 44 (tocka 9): lastnik izve, da so orodja ugasnjena, tudi ob izklopu stikala (prej samo ob koncu naloge)
+  if (vklopljen !== true && (await upraviteljKernela(dir).ustavi())) await obvestiLastnika(root, SPOROCILO_UGASNILA);
   return vklopljen === true;
 }
 
@@ -277,6 +283,8 @@ export type MoznostiUpravitelja = {
   mirovanjeMs?: number;
   /** Preizkus: lazni casovnik za mirovanje. */
   casovnik?: { nastavi: (fn: () => void, ms: number) => unknown; pocisti: (h: unknown) => void };
+  /** Naloga 44 (tocka 9): sporocilo lastniku v pogovor ob ugasnitvi zaradi mirovanja (privzeto zapis v pogovor asistentke). */
+  obvesti?: (besedilo: string) => void | Promise<void>;
 };
 
 export class UpraviteljKernela {
@@ -445,7 +453,8 @@ export class UpraviteljKernela {
       if (this.aktivnih === 0 && this.tece()) {
         this.casMirovanja = this.casovnik.nastavi(() => {
           this.casMirovanja = null;
-          if (this.aktivnih === 0) void this.ustavi();
+          // naloga 44 (tocka 9): ugasnitev zaradi mirovanja lastnik izve v pogovoru
+          if (this.aktivnih === 0) void this.ustavi().then((ustavljen) => (ustavljen ? (this.o.obvesti ?? ((b: string) => obvestiLastnika(resolveDataDir(this.dir), b)))(SPOROCILO_UGASNILA) : undefined)).catch(() => undefined);
         }, this.o.mirovanjeMs ?? MIROVANJE_MS);
       }
     }
@@ -518,7 +527,10 @@ async function privzetoJeNalogaLastnika(id: string): Promise<boolean> {
 
 async function privzeteDovoljeneMape(dir: string | undefined, dom?: string): Promise<string[]> {
   const { seznamDelovnihKopij } = await import("./delovna-kopija.server.ts");
-  return [path.join(resolveDataDir(dir), "delo"), ...(await seznamDelovnihKopij(dom).catch(() => []))];
+  // naloga 44: tudi kopije iz stanja razvoja (ustvarjene v dovoljeni mapi lastnika, ne samo v scratch)
+  const { seznamKopij } = await import("./razvojni-tok.server.ts");
+  const zapisane = (await seznamKopij(resolveDataDir(dir)).catch(() => [])).map((k) => k.pot);
+  return [path.join(resolveDataDir(dir), "delo"), ...(await seznamDelovnihKopij(dom).catch(() => [])), ...zapisane];
 }
 
 const izpisUkaza = (i: KernelUkazIzid) =>
@@ -566,11 +578,14 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
   const vhodUkaza = (a: Record<string, unknown>): VhodRazvrstitve => ({ vrsta: "ukaz", ukaz: argv(a), ...(typeof a.mapa === "string" ? { mapa: a.mapa } : {}) });
   const vhodAdb = (a: Record<string, unknown>): VhodRazvrstitve => ({ vrsta: "adb", ukaz: argv(a), ...(typeof a.naprava === "string" ? { naprava: a.naprava } : {}) });
   const seznamArgumentov = { type: "array", items: { type: "string", maxLength: 4000 }, maxItems: 64 } as const;
+  const vKopijiNaloge = async (p: string, naloga: string) => (await import("./razvojni-tok.server.ts")).jeKopijaNaloge(resolveDataDir(dir), p, naloga);
   return [
     {
       razred: "pisanje",
       potrditevZa: (a, k) => potrebujePotrditev(vhodUkaza(a), k),
       zasebniIzid: true,
+      // naloga 44 (tocka 11): bralni ukaz v delovni kopiji te naloge (git status, ls, cat nad kopijo) ne sprozi varovala po nezaupanem besedilu
+      zaupenIzid: async (a, k) => typeof a.mapa === "string" && (await vKopijiNaloge(a.mapa, k.nalogaId)) && (await razvrsti(vhodUkaza(a))).razred === "branje",
       rokMs: 11 * 60_000,
       definicija: {
         ime: "kernel_ukaz",
@@ -595,6 +610,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
       razred: "pisanje",
       potrditevZa: (a, k) => potrebujePotrditev({ vrsta: "preberi", pot: String(a.pot) }, k),
       zasebniIzid: true,
+      zaupenIzid: async (a, k) => typeof a.pot === "string" && vKopijiNaloge(a.pot, k.nalogaId),
       samoBere: true, // naloga 41: varovalo po nezaupanem besedilu ustavi ukaz, pisanje in adb, branje ne (zagon po podatkih caka vseeno, F3)
       definicija: {
         ime: "kernel_preberi",
@@ -620,11 +636,17 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
           required: ["pot", "vsebina"],
         },
       },
-      izvedi: (a, k) =>
-        klic(k, { vrsta: "zapis", pot: String(a.pot) }, async (potrjeno) => {
+      izvedi: async (a, k) => {
+        // naloga 44 (tocka 1): koda se ureja samo v Linini delovni kopiji (glavno drevo repozitorija je zavrnjeno tudi za Kernel)
+        const { razlogProtiUrejanju, zabeleziUrejanje } = await import("./razvojni-tok.server.ts");
+        const glavno = await razlogProtiUrejanju(resolveDataDir(dir), String(a.pot));
+        if (glavno) return napaka(glavno);
+        await zabeleziUrejanje(resolveDataDir(dir), String(a.pot), k.nalogaId);
+        return klic(k, { vrsta: "zapis", pot: String(a.pot) }, async (potrjeno) => {
           const i = await kernelZapisiDatoteko(String(a.pot), String(a.vsebina), true, u().vrata, dir, { potrjeno, dovoljeneMape: await dovoljene() });
           return { ok: i.uspeh, besedilo: i.uspeh ? `Zapisano: ${i.pot} (${i.velikost} B).` : `Zapis ni uspel: ${i.napaka ?? "napaka"}` };
-        }),
+        });
+      },
     },
     {
       razred: "pisanje",

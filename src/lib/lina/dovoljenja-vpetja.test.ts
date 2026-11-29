@@ -125,6 +125,7 @@ async function okoljeGradenj(ime: string) {
   const o: OdvisnostiGradenj = {
     dom,
     spremljaj: false,
+    pregled: async () => null, // naloga 44: vrata pregleda kode preizkusa naloga-44.test.ts
     // vsak zagon premakne uro za 4 h: tok ni vec zaseden (ROK_TEKA_MS), zato lahko preizkus zazene isti tok znova
     zdaj: () => ura,
     najdi: (p) => (p === "gh" ? "/opt/gh/bin/gh" : null),

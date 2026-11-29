@@ -132,6 +132,8 @@ export type Odvisnosti = {
   spremljaj?: boolean;
   /** Meja prenosa in razpakiranja v bajtih (privzeto NAJVEC_PRENOS; preizkusi manjso). */
   najvecPrenos?: number;
+  /** Naloga 44: razlog, zakaj commit se ni pregledan (null = pregled opravljen); privzeto razvojni-tok.server.ts razlogProtiGradnji. */
+  pregled?: (root: string, commit: string | null) => Promise<string | null>;
 };
 
 export type JavnaGradnja = ZapisGradnje & { ocenaKonca: string | null; lahkoNamesti: boolean };
@@ -229,6 +231,7 @@ function odv(o: Odvisnosti) {
     namestiDeb: o.namestiDeb ?? privzetoNamestiDeb,
     spremljaj: o.spremljaj ?? true,
     najvecPrenos: o.najvecPrenos ?? NAJVEC_PRENOS,
+    pregled: o.pregled ?? (async (root: string, commit: string | null) => (await import("./razvojni-tok.server.ts")).razlogProtiGradnji(root, commit)),
     surovo: o,
   };
 }
@@ -486,6 +489,8 @@ async function potrdi(root: string, id: unknown, zgostitev: unknown, o: Odv): Pr
       await zapisi(root, s);
       throw new GradnjaNapaka("poteklo");
     }
+    // naloga 44: brez pregleda kode za TA commit se tok ne zazene (zavihek, telefon in dovoljenje za podobne gredo vsi skozi potrdi)
+    if (await o.pregled(root, g.commit).catch(() => "napaka pregleda")) throw new GradnjaNapaka("pregled");
     const kljuc = `${root}\u0000${g.tok}`;
     if (zasedeni.has(kljuc) || s.gradnje.some((x) => x.tok === g.tok && zasedaTok(x, zdaj))) throw new GradnjaNapaka("tok-zaseden");
     zasedeni.add(kljuc);
@@ -1068,6 +1073,22 @@ export async function ukazGradenj(token: string | null, ukaz: unknown, dir?: str
   }
   const s = await preberi(root);
   return { ...javno(root, s, o, await preberiNastavitve(root), await ownerExists(root)), ...(namestitev ? { namestitev } : {}) };
+}
+
+/**
+ * Naloga 44: predlog, ki ga razvojni tok ne sme uporabiti (veja na GitHubu je na drugem commitu, kot ga je preveril), postane poteklo
+ * z razlogom commit - sicer bi zasedel mesto cakajocih Lininih predlogov in lastnik bi potrdil commit brez pregleda.
+ */
+export async function opustiPredlog(dir: string | undefined, id: string): Promise<void> {
+  const root = resolveDataDir(dir);
+  await vVrsti(root, async () => {
+    const s = await preberi(root);
+    const g = s.gradnje.find((x) => x.id === id);
+    if (!g || g.stanje !== "caka") return;
+    g.stanje = "poteklo";
+    g.razlog = "commit";
+    await zapisi(root, s);
+  });
 }
 
 /** Lina (asistentka) predlaga gradnjo iz oznake v odgovoru; izid je samo predlog. Napaka nikoli ne podre pogovora (null). */

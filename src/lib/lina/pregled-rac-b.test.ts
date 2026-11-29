@@ -184,6 +184,7 @@ describe("B-7 meja Lininih predlogov gradnje", () => {
     const o = {
       dom,
       spremljaj: false,
+      pregled: async () => null, // naloga 44: vrata pregleda kode preizkusa naloga-44.test.ts
       zdaj: () => new Date(2026, 10, 24, 9, 5, 0),
       najdi: (p: string) => (p === "gh" ? "/opt/gh/bin/gh" : null),
       izvedi: async (_p: string, args: readonly string[]) => {

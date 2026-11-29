@@ -37,6 +37,8 @@ export type OdvisnostiOrodij = {
   slike?: Pick<MoznostiGeneriranja, "fetch" | "zeton" | "prevedi" | "nakljucno"> & { mozgani?: () => Promise<{ provider?: unknown; project?: unknown } | null> };
   /** Preizkusi programske kode (nadomestek za testno izvajanje brez pravega bwrapa). */
   preizkus?: (mapa: string, ukaz: string) => Promise<{ koda: number; izpis: string }>;
+  /** Naloga 44: odvisnosti razvojnega toka (preizkus: lazni git, ssh, coderabbit, model slepega pregleda). */
+  razvoj?: import("./razvojni-tok.server.ts").OdvisnostiRazvoja;
 };
 
 /** Naloga 20: slik na nalogo (ustvari_sliko je praviloma brez potrditve, zato je meja glavna zavora porabe kreditov). */
@@ -52,6 +54,20 @@ const NAJVEC_ZNAKOV_ZAPISA = 200_000;
 const ROK_SPLETA_MS = 90_000;
 
 const napaka = (n: string) => ({ ok: false as const, napaka: n });
+/** Naloga 44: napaka razvojnega toka (RazvojNapaka) gre modelu kot razlog; druge napake ostanejo izjeme (orkestrator jih ovije). */
+const razvoj = () => import("./razvojni-tok.server.ts");
+async function izRazvoja<T>(delo: () => Promise<T>): Promise<{ ok: true; v: T } | { ok: false; napaka: string }> {
+  const { RazvojNapaka } = await razvoj();
+  try {
+    return { ok: true, v: await delo() };
+  } catch (e) {
+    if (e instanceof RazvojNapaka) return napaka(e.message);
+    throw e;
+  }
+}
+/** Naloga 44 (tocka 11): izid bralnega orodja nad delovno kopijo TE naloge ni nezaupano besedilo. */
+const vKopijiNaloge = (root: string, kljuc: string) => async (a: Record<string, unknown>, k: { nalogaId: string }) =>
+  typeof a[kljuc] === "string" && (await razvoj()).jeKopijaNaloge(root, a[kljuc] as string, k.nalogaId);
 const znotraj = (koren: string, p: string) => {
   const rel = path.relative(koren, p);
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
@@ -172,6 +188,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     {
       razred: "branje",
       zasebniIzid: true,
+      zaupenIzid: vKopijiNaloge(root, "pot"),
       definicija: {
         ime: "seznam_mape",
         opis: "Seznam datotek in podmap v mapi, ki jo je lastnik dovolil (absolutna pot). Skrite datoteke niso prikazane.",
@@ -191,6 +208,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     {
       razred: "branje",
       zasebniIzid: true,
+      zaupenIzid: vKopijiNaloge(root, "pot"),
       definicija: {
         ime: "preberi_datoteko",
         opis: `Prebere besedilno datoteko v dovoljeni mapi lastnika (absolutna pot, najvec ${NAJVEC_BAJTOV_DATOTEKE / 1_000_000} MB). Vrne do ${KOS_DATOTEKE} znakov od znaka od (privzeto 0).`,
@@ -319,9 +337,13 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           required: ["pot", "vsebina"],
         },
       },
-      izvedi: async (a) => {
+      izvedi: async (a, k) => {
         const p = await dovoljenaPot(root, a.pot, "pisi");
         if ("napaka" in p) return napaka(p.napaka);
+        // naloga 44 (tocka 1): koda se ureja samo v Linini delovni kopiji, nikoli v glavnem drevesu repozitorija
+        const glavno = await (await razvoj()).razlogProtiUrejanju(root, p.pot);
+        if (glavno) return napaka(glavno);
+        if (k?.nalogaId) await (await razvoj()).zabeleziUrejanje(root, p.pot, k.nalogaId);
         const vsebina = String(a.vsebina);
         const st = await lstat(p.pot).catch(() => null);
         if (st && !st.isFile()) return napaka("Na poti je mapa ali povezava; zapis ni dovoljen.");
@@ -437,6 +459,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     {
       razred: "branje",
       zasebniIzid: true,
+      zaupenIzid: vKopijiNaloge(root, "mapa"),
       definicija: {
         ime: "isci_v_kodi",
         opis: "Išče besedilo ali enostaven vzorec v datotekah v dovoljeni mapi ali delovni mapi zunanje kode. Preskoči skrite datoteke, .git, node_modules, binarne datoteke in skrivnosti.",
@@ -499,6 +522,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     {
       razred: "pisanje",
       potrditev: true,
+      zaupenIzid: vKopijiNaloge(root, "mapa"),
       definicija: {
         ime: "zazeni_preizkuse",
         opis: "V peskovniku brez omrezja zazene preizkuse projekta (npr. npm test, npm run typecheck, pytest, ./gradlew test), ki jih prepozna pregled projekta ali podan varni ukaz. Lastnik zagon potrdi.",
@@ -517,8 +541,11 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
 
         const podanUkaz = typeof a.ukaz === "string" ? a.ukaz.trim() : null;
 
+        // naloga 44: izid se zapise po drevesu delovne kopije (»narejeno«, commit in pregled zahtevajo uspel preizkus za to drevo)
+        const zapisiIzid = (koda: number, u: string) => razvoj().then((r) => r.zabeleziPreizkus(root, p.pot, koda, u)).catch(() => undefined);
         if (odv.preizkus) {
           const res = await odv.preizkus(p.pot, podanUkaz ?? "test");
+          await zapisiIzid(res.koda, podanUkaz ?? "test");
           return { ok: true, rezultat: `Izid preizkusa (koda ${res.koda}):\n${zakrijZnaneSkrivnosti(res.izpis.slice(0, 4000))}` };
         }
 
@@ -527,7 +554,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
 
         let ukaz: string;
         if (podanUkaz) {
-          const VARNI_UKAZ_VZOREC = /^(?:npm\s+(?:test|run\s+[a-zA-Z0-9_:-]+)|pnpm\s+(?:test|run\s+[a-zA-Z0-9_:-]+)|yarn\s+(?:test|[a-zA-Z0-9_:-]+)|\.\/gradlew\s+(?:--[a-zA-Z0-9_-]+(?:=\S+)?\s+)*(?::[a-zA-Z0-9_:-]+\s+)*(?:test|check|testDebugUnitTest|compileDebugKotlin|compileReleaseKotlin|assembleDebug|assembleRelease|assemble|build|clean)|gradle\s+(?:test|check|build)|pytest|python3\s+-m\s+unittest|cargo\s+test|go\s+test(?:\s+\.\/\.\.\.)?)$/;
+          const VARNI_UKAZ_VZOREC = /^(?:npm\s+(?:test|run\s+[a-zA-Z0-9_:-]+)|pnpm\s+(?:test|run\s+[a-zA-Z0-9_:-]+)|yarn\s+(?:test|[a-zA-Z0-9_:-]+)|\.\/gradlew\s+(?:--[a-zA-Z0-9_-]+(?:=\S+)?\s+)*(?::[a-zA-Z0-9_:-]+\s+)*(?:test|check|testDebugUnitTest|compileDebugKotlin|compileReleaseKotlin)|gradle\s+(?:test|check)|pytest|python3\s+-m\s+unittest|cargo\s+test|go\s+test(?:\s+\.\/\.\.\.)?)$/;
           if (!pregled.ukaziZaPreverbo.includes(podanUkaz) && !VARNI_UKAZ_VZOREC.test(podanUkaz)) {
             return napaka(`Ukaz ni med varnimi ukazi za preverbo projekta (${pregled.ukaziZaPreverbo.join(", ") || "ni zaznanih"}).`);
           }
@@ -572,11 +599,13 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
             windowsHide: true,
           });
           const izpis = (r.stdout + (r.stderr ? "\n" + r.stderr : "")).slice(0, 4000);
+          await zapisiIzid(0, ukaz);
           return { ok: true, rezultat: `Preizkusi uspesno opravljeni (koda 0, ukaz: ${ukaz}):\n${zakrijZnaneSkrivnosti(izpis)}` };
         } catch (e: unknown) {
           const nap = e as { code?: number; stdout?: string; stderr?: string; message?: string };
           const koda = typeof nap.code === "number" ? nap.code : 1;
           const izpis = ((nap.stdout ?? "") + "\n" + (nap.stderr ?? nap.message ?? "")).slice(0, 4000);
+          await zapisiIzid(koda === 0 ? 1 : koda, ukaz);
           return { ok: true, rezultat: `Preizkusi niso uspeli (koda ${koda}, ukaz: ${ukaz}):\n${zakrijZnaneSkrivnosti(izpis)}` };
         } finally {
           if (ukaz.includes("gradlew")) {
@@ -757,11 +786,15 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           required: ["pot", "novaVsebina"],
         },
       },
-      izvedi: async (a) => {
+      izvedi: async (a, k) => {
         const vrsta = a.vrsta === "zapisi" ? "zapisi" : "zamenjaj";
         const ustvariMape = a.ustvariMape === true;
         const p = await dovoljenaPot(root, a.pot, "pisi", { ustvariMape });
         if ("napaka" in p) return napaka(p.napaka);
+        // naloga 44 (tocka 1): samo v Linini delovni kopiji
+        const glavno = await (await razvoj()).razlogProtiUrejanju(root, p.pot);
+        if (glavno) return napaka(glavno);
+        if (k?.nalogaId) await (await razvoj()).zabeleziUrejanje(root, p.pot, k.nalogaId);
 
         const novaVsebina = String(a.novaVsebina ?? "");
         let celotnaNova: string;
@@ -812,18 +845,22 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       },
     },
     {
+      // naloga 44 (tocka 4): privzeto gradnja na GitHubu (racunalnik.yml); lokalna gradnja deb samo z izrecnim lokalno: true (lastnik jo
+      // vidi v potrditvi). Obe poti: delovna kopija, cist commit, opravljen pregled kode za ta commit.
       razred: "pisanje",
       potrditev: true,
+      rokMs: 3 * 60_000,
       definicija: {
         ime: "zgradi_deb_paket",
         opis:
-          "Zgradi Debian (.deb) paket za namestitev Line na racunalnik. " +
-          "Po potrebi izvede npm run build, posodobi razlicico in velikost v DEBIAN/control, " +
-          "izracuna md5sums in zapakira paket z dpkg-deb ter preveri veljavnost s posodobi.sh.",
+          "Zgradi Debian (.deb) paket Line za racunalnik. Privzeto na GitHub Actions (tok racunalnik.yml) za vrh delovne kopije: veja mora biti " +
+          "potisnjena (potisni_vejo), commit pregledan (preglej_kodo) in preizkusen na testnem PC (poln_preizkus); lastnik zagon potrdi. " +
+          "Lokalna gradnja samo z lokalno: true, kadar jo lastnik izrecno zeli.",
         parametri: {
           type: "object",
           properties: {
             mapa: { type: "string", maxLength: 512 },
+            lokalno: { type: "boolean" },
             novaRazlicica: { type: "string", maxLength: 32 },
             izhodnaMapa: { type: "string", maxLength: 512 },
             vkljuciKernel: { type: "boolean" },
@@ -844,6 +881,19 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           if ("napaka" in iz) return napaka(`Izhodna mapa: ${iz.napaka}`);
           izhodnaMapa = path.dirname(iz.pot);
         }
+        const r = await razvoj();
+        const kop = await r.kopijaZaPot(root, p.pot);
+        if (!kop) return napaka("Gradnja samo iz Linine delovne kopije (ustvari_delovno_kopijo).");
+        const st = await izRazvoja(() => r.stanjeKopije(kop.pot));
+        if (!st.ok) return st;
+        if (!st.v.cisto) return napaka("Delovna kopija ima neshranjene spremembe: najprej shrani_commit.");
+        const pr = await r.razlogPregleda(root, st.v.head);
+        if (pr) return napaka(pr);
+        if (a.lokalno !== true) {
+          const g = await izRazvoja(() => r.sproziGradnjoNaGithubu(root, { tok: "racunalnik.yml", veja: kop.veja, commit: st.v.head }, odv.razvoj ?? {}));
+          if (!g.ok) return g;
+          return { ok: true, rezultat: `Predlog gradnje deb na GitHubu (racunalnik.yml, veja ${kop.veja}, commit ${st.v.head.slice(0, 12)}) caka lastnikovo potrditev v zavihku Racunalnik ali na telefonu (id ${g.v.id}). Po teku Lina sporoci izid, opozorila CI in sha256.` };
+        }
 
         const { zgradiDebPaket } = await import("./gradnja-paketov.server.ts");
         const izid = await zgradiDebPaket({
@@ -860,7 +910,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         return {
           ok: true,
           rezultat:
-            `Debian paket uspesno zgrajen!\n` +
+            `Debian paket uspesno zgrajen (lokalno, po lastnikovi izbiri)!\n` +
             `- Datoteka: ${izid.pot}\n` +
             `- Razlicica: ${izid.razlicica}\n` +
             `- SHA-256: ${izid.sha256}\n` +
@@ -873,60 +923,31 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       },
     },
     {
+      // naloga 44 (tocka 4; odlocitev lastnika 19. 11.: »Gradle se lokalno ne poganja«): APK vedno na GitHubu (gradnja.yml), nikoli lokalni Gradle
       razred: "pisanje",
       potrditev: true,
+      rokMs: 3 * 60_000,
       definicija: {
         ime: "zgradi_apk",
         opis:
-          "Zgradi Android APK paket za mobilno asistentko Lina z orodjem Gradle (assembleDebug). " +
-          "Po gradnji paket samodejno podpise s kljucem Safeer (apksigner) in obvezno ustavi Gradle procese v ozadju.",
-        parametri: {
-          type: "object",
-          properties: {
-            mapa: { type: "string", maxLength: 512 },
-            razlicica: { type: "string", enum: ["debug", "release"] },
-            podpisi: { type: "boolean" },
-            izhodnaMapa: { type: "string", maxLength: 512 },
-          },
-          required: ["mapa"],
-        },
+          "Zgradi Android APK Line na GitHub Actions (tok gradnja.yml) za vrh delovne kopije - nikoli lokalni Gradle. Veja mora biti potisnjena " +
+          "(potisni_vejo), commit pregledan (preglej_kodo) in preizkusen na testnem PC (poln_preizkus); lastnik zagon potrdi. Po teku Lina " +
+          "sporoci izid, opozorila CI, pot in sha256 ter preveri podpis.",
+        parametri: { type: "object", properties: { mapa: { type: "string", maxLength: 512 } }, required: ["mapa"] },
       },
       izvedi: async (a) => {
         const p = await dovoljenaPot(root, a.mapa, "pisi");
         if ("napaka" in p) return napaka(p.napaka);
         if (await jeVZunanjiKodi(root, p.pot)) return napaka("Zunanja koda (zip, GitHub) se ne gradi in ne podpise s kljucem Safeer.");
-        let izhodnaMapa: string | undefined;
-        if (typeof a.izhodnaMapa === "string" && a.izhodnaMapa.trim()) {
-          const iz = await dovoljenaPot(root, path.join(a.izhodnaMapa.trim(), "paket.apk"), "pisi");
-          if ("napaka" in iz) return napaka(`Izhodna mapa: ${iz.napaka}`);
-          izhodnaMapa = path.dirname(iz.pot);
-        }
-
-        const { zgradiApk } = await import("./gradnja-paketov.server.ts");
-        const izid = await zgradiApk({
-          korenProjekta: p.pot,
-          razlicica: a.razlicica === "release" ? "release" : "debug",
-          podpisi: a.podpisi !== false,
-          izhodnaMapa,
-        });
-
-        if (!izid.ok) return napaka(izid.napaka ?? "Gradnja Android APK ni uspela.");
-
-        return {
-          ok: true,
-          rezultat:
-            `Android APK paket uspesno zgrajen!\n` +
-            `- Datoteka: ${izid.pot}\n` +
-            `- Paket: ${izid.paket} (razlicica ${izid.versionName}, koda ${izid.versionCode})\n` +
-            `- Podpisan s kljucem Safeer: ${izid.podpisan ? "DA" : "NE"}\n` +
-            `- SHA-256: ${izid.sha256}\n` +
-            `- Velikost: ${izid.velikostBajtov} B\n` +
-            `- Gradle procesi: ustavljeni (--stop).`,
-          pot: izid.pot,
-          sha256: izid.sha256,
-          versionName: izid.versionName,
-          versionCode: izid.versionCode,
-        };
+        const r = await razvoj();
+        const kop = await r.kopijaZaPot(root, p.pot);
+        if (!kop) return napaka("Gradnja samo iz Linine delovne kopije (ustvari_delovno_kopijo).");
+        const st = await izRazvoja(() => r.stanjeKopije(kop.pot));
+        if (!st.ok) return st;
+        if (!st.v.cisto) return napaka("Delovna kopija ima neshranjene spremembe: najprej shrani_commit.");
+        const g = await izRazvoja(() => r.sproziGradnjoNaGithubu(root, { tok: "gradnja.yml", veja: kop.veja, commit: st.v.head }, odv.razvoj ?? {}));
+        if (!g.ok) return g;
+        return { ok: true, rezultat: `Predlog gradnje APK na GitHubu (gradnja.yml, veja ${kop.veja}, commit ${st.v.head.slice(0, 12)}) caka lastnikovo potrditev v zavihku Racunalnik ali na telefonu (id ${g.v.id}). Lokalnega Gradla ne poganjam.` };
       },
     },
     {
@@ -1004,7 +1025,9 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           required: ["izvornaPot"],
         },
       },
-      izvedi: async (a) => {
+      // naloga 44: izid sestavi koda Line (poti, veja), ni nezaupano besedilo
+      zaupenIzid: async () => true,
+      izvedi: async (a, k) => {
         const { ustvariDelovnoKopijo } = await import("./delovna-kopija.server.ts");
         const { mejeOrodijOrkestratorja } = await import("./claude-naloge.server.ts");
         const izid = await ustvariDelovnoKopijo({
@@ -1015,10 +1038,15 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         });
 
         if (!izid.ok) return napaka(izid.napaka);
+        // naloga 44 (tocka 1): kopija gre v stanje razvoja (urejanje, preizkusi, pregled in gradnja se vezejo nanjo in na nalogo)
+        if (izid.nacin === "git-worktree") {
+          if (!izid.osnova || !izid.veja) return napaka(`Kopija ${izid.delovnaPot} je nastala, a osnovnega commita ni bilo mogoce prebrati: ne uporabljam je.`);
+          await (await razvoj()).zabeleziKopijo(root, { pot: izid.delovnaPot, izvor: izid.izvornaPot, veja: izid.veja, osnova: izid.osnova, naloga: k?.nalogaId ?? null });
+        }
 
         return {
           ok: true,
-          rezultat: izid.sporocilo,
+          rezultat: `${izid.sporocilo}${izid.osnova ? `\n- Osnova: ${izid.osnova}` : ""}\nKodo urejaj samo tu; naprej: preizkusi (zazeni_preizkuse), shrani_commit, preglej_kodo, poln_preizkus, potisni_vejo (lastnik potrdi), zgradi_*.`,
           delovnaPot: izid.delovnaPot,
           izvornaPot: izid.izvornaPot,
           nacin: izid.nacin,
@@ -1046,9 +1074,128 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       },
       izvedi: async (a) => {
         const { odstraniDelovnoKopijo } = await import("./delovna-kopija.server.ts");
-        const izid = await odstraniDelovnoKopijo(typeof a.delovnaPot === "string" ? a.delovnaPot.trim() : "");
+        const kopije = (await (await razvoj()).seznamKopij(root)).map((x) => x.pot);
+        const izid = await odstraniDelovnoKopijo(typeof a.delovnaPot === "string" ? a.delovnaPot.trim() : "", { kopije });
         if (!izid.ok) return napaka(izid.sporocilo);
         return { ok: true, rezultat: izid.sporocilo };
+      },
+    },
+    {
+      // naloga 44 (tocka 5): stanje razvojnega toka za vrh kopije - kateri koraki so opravljeni za TA commit in kaj je naslednje
+      razred: "branje",
+      zasebniIzid: true,
+      zaupenIzid: async () => true,
+      definicija: {
+        ime: "stanje_razvoja",
+        opis: "Pokaze stanje delovne kopije (vrh, neshranjene spremembe) in korake toka za vrh: preizkus, pregled kode (odprte najdbe), poln tek na testnem PC. Pove naslednji korak.",
+        parametri: { type: "object", properties: { mapa: { type: "string", maxLength: 512 } }, required: ["mapa"] },
+      },
+      izvedi: async (a) => {
+        const r = await razvoj();
+        const kop = typeof a.mapa === "string" ? await r.kopijaZaPot(root, a.mapa) : null;
+        if (!kop) return napaka("Pot ni v Linini delovni kopiji.");
+        const st = await izRazvoja(() => r.stanjeKopije(kop.pot));
+        if (!st.ok) return st;
+        const pr = await r.razlogPregleda(root, st.v.head);
+        const p = await r.pregledZa(root, st.v.head);
+        const naj = p ? p.najdbe.map((n) => `- ${n.id} [${n.vir}, ${n.resnost}, ${n.izid}] ${n.datoteka}${n.vrstica ? `:${n.vrstica}` : ""}: ${n.opis.slice(0, 300)}`).join("\n") : "";
+        return {
+          ok: true,
+          rezultat:
+            `Kopija ${kop.pot} (veja ${kop.veja}, osnova ${kop.osnova.slice(0, 12)}), vrh ${st.v.head.slice(0, 12)}, ${st.v.cisto ? "brez neshranjenih sprememb" : `neshranjenih sprememb: ${st.v.spremembe.length}`}.\n` +
+            `Pregled kode za vrh: ${pr ?? "opravljen, brez odprtih najdb"}${p ? ` (${p.opomba})` : ""}\n${naj}`,
+        };
+      },
+    },
+    {
+      // naloga 38: vsako pisanje lastnik potrdi (commit v kopiji ni izjema)
+      razred: "pisanje",
+      potrditev: true,
+      definicija: {
+        ime: "shrani_commit",
+        opis: "Shrani spremembe delovne kopije v commit (avtor Safeer, [skip ci]). Samo ce ima trenutno drevo uspel preizkus (zazeni_preizkuse s kodo 0).",
+        parametri: { type: "object", properties: { mapa: { type: "string", maxLength: 512 }, sporocilo: { type: "string", minLength: 5, maxLength: 200 } }, required: ["mapa", "sporocilo"] },
+      },
+      izvedi: async (a) => {
+        const r = await razvoj();
+        const c = await izRazvoja(() => r.shraniCommit(root, String(a.mapa), String(a.sporocilo)));
+        return c.ok ? { ok: true, rezultat: `Commit ${c.v.commit} v ${c.v.kopija}. Naprej: preglej_kodo za ta commit.` } : c;
+      },
+    },
+    {
+      // diff gre lastnikovemu modelu programiranja (isti kot naloga); izid je besedilo modela iz kode - nezaupan (brez zaupenIzid)
+      razred: "zunanje",
+      potrditev: false,
+      rokMs: 40 * 60_000,
+      definicija: {
+        ime: "preglej_kodo",
+        opis: "Pregled kode za vrh delovne kopije pred gradnjo: CodeRabbit (ce je namescen in prijavljen) in slepi varnostni pregled (samo git diff osnova..vrh, model napadalca). Zapis ostane ob commitu; gradnja in potisk stojita, dokler vsaka najdba ni popravljena ali zavrnjena (oznaci_najdbo).",
+        parametri: { type: "object", properties: { mapa: { type: "string", maxLength: 512 } }, required: ["mapa"] },
+      },
+      izvedi: async (a) => {
+        const r = await razvoj();
+        const p = await izRazvoja(() => r.opraviPregled(root, String(a.mapa), odv.razvoj ?? {}));
+        if (!p.ok) return p;
+        const vrstice = p.v.najdbe.map((n) => `- ${n.id} [${n.vir}, ${n.resnost}] ${n.datoteka}${n.vrstica ? `:${n.vrstica}` : ""}: ${n.opis.slice(0, 400)}${n.scenarij ? ` Scenarij: ${n.scenarij.slice(0, 300)}` : ""}`);
+        return { ok: true, rezultat: `Pregled commita ${p.v.commit.slice(0, 12)}: ${p.v.opomba} Slepi pregled opravljen. Najdb: ${p.v.najdbe.length}.\n${vrstice.join("\n")}${p.v.najdbe.length ? "\nVsako najdbo popravi (nov commit s preizkusom, nato nov pregled) ali zavrni z razlogom (oznaci_najdbo; zavrnitev potrdi lastnik)." : "\nNaprej: poln_preizkus."}` };
+      },
+    },
+    {
+      razred: "pisanje",
+      potrditevZa: async (a) => a.izid === "zavrnjeno",
+      definicija: {
+        ime: "oznaci_najdbo",
+        opis: "Oznaci najdbo pregleda kode: popravljeno (popravek v novejsem commitu z uspelim preizkusom; razlog opise preizkus) ali zavrnjeno (razlog; lastnik potrdi).",
+        parametri: {
+          type: "object",
+          properties: {
+            mapa: { type: "string", maxLength: 512 },
+            commit: { type: "string", minLength: 40, maxLength: 40 },
+            id: { type: "string", maxLength: 10 },
+            izid: { type: "string", enum: ["popravljeno", "zavrnjeno"] },
+            razlog: { type: "string", minLength: 10, maxLength: 1000 },
+          },
+          required: ["mapa", "commit", "id", "izid", "razlog"],
+        },
+      },
+      izvedi: async (a, k) => {
+        const r = await razvoj();
+        const n = await izRazvoja(() => r.oznaciNajdbo(root, { mapa: String(a.mapa), commit: String(a.commit), id: String(a.id), izid: a.izid === "zavrnjeno" ? "zavrnjeno" : "popravljeno", razlog: String(a.razlog), potrjeno: k.potrjeno === true }));
+        return n.ok ? { ok: true, rezultat: `Najdba ${n.v.id} oznacena: ${n.v.izid}.` } : n;
+      },
+    },
+    {
+      // koda gre na lastnikov testni PC (nastavitev v Lini); izid vsebuje izpise preizkusov - nezaupan
+      razred: "zunanje",
+      potrditev: false,
+      rokMs: 80 * 60_000,
+      definicija: {
+        ime: "poln_preizkus",
+        opis: "Poln tek na testnem PC za vrh delovne kopije (commit): typecheck, vsi preizkusi, build, z mejo pomnilnika; celotni dnevniki lokalno. Sele po pregledu kode. Nedosegljiv testni PC ni uspeh.",
+        parametri: { type: "object", properties: { mapa: { type: "string", maxLength: 512 } }, required: ["mapa"] },
+      },
+      izvedi: async (a) => {
+        const r = await razvoj();
+        const t = await izRazvoja(() => r.polnPreizkus(root, String(a.mapa), odv.razvoj ?? {}));
+        if (!t.ok) return t;
+        const izid = `typecheck ${t.v.izid.t}, test ${t.v.izid.p}, build ${t.v.izid.b}`;
+        if (!t.v.uspeh) return napaka(`Poln tek za ${t.v.commit.slice(0, 12)} NI uspel (${izid}). ${t.v.opomba} Vzrok vsakega padca je NEDOKAZAN, dokler ga ne dokazes; dnevniki: ${t.v.mapa}.`);
+        return { ok: true, rezultat: `Poln tek za ${t.v.commit.slice(0, 12)} uspel (${izid}); dnevniki: ${t.v.mapa}. ${t.v.opomba} Naprej: potisni_vejo (lastnik potrdi).` };
+      },
+    },
+    {
+      razred: "zunanje",
+      potrditev: true,
+      rokMs: 10 * 60_000,
+      definicija: {
+        ime: "potisni_vejo",
+        opis: "Potisne vejo delovne kopije na GitHub (safeerOS/Lina) za gradnjo. Lastnik potrdi vsak potisk (en da = en potisk). Pred potiskom: pregled kode brez odprtih najdb, uspel poln tek na testnem PC, pregled zasebnosti in skrivnosti vseh novih commitov. Brez --force.",
+        parametri: { type: "object", properties: { mapa: { type: "string", maxLength: 512 }, commit: { type: "string", minLength: 40, maxLength: 40 } }, required: ["mapa", "commit"] },
+      },
+      izvedi: async (a, k) => {
+        const r = await razvoj();
+        const p = await izRazvoja(() => r.potisniVejo(root, { mapa: String(a.mapa), commit: String(a.commit), potrjeno: k.potrjeno === true }, odv.razvoj ?? {}));
+        return p.ok ? { ok: true, rezultat: `Veja ${p.v.veja} potisnjena na GitHub (commit ${p.v.commit.slice(0, 12)}, novih commitov ${p.v.commitov}). Naprej: zgradi_apk ali zgradi_deb_paket.` } : p;
       },
     },
     {

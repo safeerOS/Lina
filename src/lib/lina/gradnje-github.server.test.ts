@@ -70,6 +70,7 @@ async function okolje(ime: string, l: Lazno = {}) {
   const o: Odvisnosti = {
     dom,
     spremljaj: false,
+    pregled: async () => null, // naloga 44: vrata pregleda kode preizkusa naloga-44.test.ts
     zdaj: () => zdaj,
     najdi: (p) => (p === "gh" ? "/opt/gh/bin/gh" : p === "apksigner" ? "/opt/sdk/build-tools/36.0.0/apksigner" : p === "xdg-user-dir" ? "/usr/bin/xdg-user-dir" : p === "xdg-open" ? "/usr/bin/xdg-open" : null),
     izvedi: async (program, args, m) => {
@@ -496,7 +497,8 @@ describe("gradnje-github.server: pomozno in locitev", () => {
       .map((d) => path.relative(SRC, d).split(path.sep).join("/"))
       .filter((d) => !/\/gradnje-github(\.server)?\.ts$/.test(d))
       .sort();
-    assert.deepEqual(uvozniki, ["components/lina2/racunalnik.tsx", "lib/lina/asistent-pogovor.server.ts", "lib/lina/asistent-telefon.server.ts", "lib/lina/functions.ts"]);
+    // naloga 44: razvojni tok asistentke (orkestrator) sprozi gradnjo prek ene funkcije; tajnica ga ne uvaza
+    assert.deepEqual(uvozniki, ["components/lina2/racunalnik.tsx", "lib/lina/asistent-pogovor.server.ts", "lib/lina/asistent-telefon.server.ts", "lib/lina/functions.ts", "lib/lina/razvojni-tok.server.ts"]);
     assert.ok(existsSync(path.join(SRC, "lib/lina/gradnje-github.server.ts")));
   });
 });
