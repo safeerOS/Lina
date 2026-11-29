@@ -165,17 +165,8 @@ export function RacunalnikPanel() {
   return (
     <section className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <div className="flex min-w-0 flex-col gap-5">
-        <form
-          className="lina-kartica flex flex-col gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            // oznaka gre v besedilo: lastnik jo vidi v predlogu, zgostitev jo pokrije
-            const b = najprejNacrt && !besedilo.trimStart().startsWith(OZNAKA_NACRTA) ? `${OZNAKA_NACRTA} ${besedilo.trimStart()}` : besedilo;
-            void ukaz({ ukaz: "pripravi", mapa, besedilo: b }).then((ok) => {
-              if (ok) setBesedilo("");
-            });
-          }}
-        >
+        {/* naloga 63: obrazec gesla ni vec znotraj obrazca naloge (gnezden <form>: oddaja gesla je sprozila tudi »pripravi«) */}
+        <div className="lina-kartica flex flex-col gap-3">
           <h3><Ikona ime="racunalnik" /> {t("rcNaslov")}</h3>
           <p className="text-sm text-[var(--color-moss)]">{t("rcNamig")}</p>
           {stanje && !stanje.geslo ? (
@@ -185,6 +176,17 @@ export function RacunalnikPanel() {
             </div>
           ) : null}
           {niNaVoljo ? <p className="text-sm text-[var(--color-signal)]">{niNaVoljo}</p> : null}
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              // oznaka gre v besedilo: lastnik jo vidi v predlogu, zgostitev jo pokrije
+              const b = najprejNacrt && !besedilo.trimStart().startsWith(OZNAKA_NACRTA) ? `${OZNAKA_NACRTA} ${besedilo.trimStart()}` : besedilo;
+              void ukaz({ ukaz: "pripravi", mapa, besedilo: b }).then((ok) => {
+                if (ok) setBesedilo("");
+              });
+            }}
+          >
           <label className="grid gap-1 text-sm">
             {t("rcMapa")}
             <input value={mapa} onChange={(e) => setMapa(e.target.value)} maxLength={512} spellCheck={false} autoComplete="off" className={POLJE} />
@@ -201,7 +203,8 @@ export function RacunalnikPanel() {
           <button type="submit" disabled={zaposlen || !mapa.trim() || !besedilo.trim()} className="self-start rounded-full bg-[var(--color-signal)] px-5 py-2 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
             {t("rcPripravi")}
           </button>
-        </form>
+          </form>
+        </div>
         <form
           className="lina-kartica flex flex-col gap-3"
           onSubmit={(e) => {
