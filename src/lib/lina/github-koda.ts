@@ -9,9 +9,9 @@ import { jeImeRacuna, jeRepozitorij } from "./github-dostop.ts";
 
 /**
  * Skriti znaki (oblikovni Cf, privzeto prezrti, zasebna raba, locila vrstic). Lasten izraz: claude-naloge.ts ne sme na pot klica
- * (claude-naloge.test.ts zaklene uvoznike), enak nabor kot tam.
+ * (claude-naloge.test.ts zaklene uvoznike); nabor kot tam in prazni znaki iz vbrizg.ts (Hangul, Braille, U+FFFC).
  */
-const SKRITI = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]|\p{Cf}|\p{Default_Ignorable_Code_Point}|\p{Co}/gu;
+const SKRITI = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u115f\u1160\u2800\u3164\uffa0\ufffc]|\p{Cf}|\p{Default_Ignorable_Code_Point}|\p{Co}/gu;
 
 export type PovezavaGithub = {
   lastnik: string;
@@ -125,16 +125,18 @@ export function varnoBesedilo(s: string): string {
  * Naloga 46 (slepi pregled N7): datoteke vseh povezav enega sporocila skupaj v meji znakov - vhod modela potem ne odreze konca
  * (oznake konca podatka in vabila na odgovor). Datoteka, ki ne gre vec v mejo, se izpusti (kasnejsa manjsa lahko gre).
  */
-export function vMejiZnakov<T extends { besedilo: string }>(seznam: readonly T[], meja: number): T[] {
+export function vMejiZnakov<T extends { besedilo: string; ime?: string }>(seznam: readonly T[], meja: number): T[] {
   let ostane = meja;
-  return seznam.filter((d) => (d.besedilo.length <= ostane ? ((ostane -= d.besedilo.length), true) : false));
+  // okvir datoteke v vhodu modela: oznaki zacetka in konca z imenom (priponke.ts besediloDatotek)
+  const cena = (d: T) => d.besedilo.length + 2 * (d.ime?.length ?? 0) + 120;
+  return seznam.filter((d) => (cena(d) <= ostane ? ((ostane -= cena(d)), true) : false));
 }
 
 /** Naloga 46: vsebina z GitHuba za model - skriti znaki (oznake U+E00xx, smer besedila) postanejo vidni <U+XXXX>. */
 export function vidnaVsebina(s: string): string {
   // CRLF (datoteke iz Windows) ni skrit znak
   // ZWJ in VS16 (sestavljeni emoji) ostaneta; osamljeni nadomestni znaki postanejo U+FFFD
-  return (s.replace(/\r\n?/g, "\n") as string & { toWellFormed(): string }).toWellFormed().replace(SKRITI, (c) =>
+  return (s.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n") as string & { toWellFormed(): string }).toWellFormed().replace(SKRITI, (c) =>
     c === "\u200d" || c === "\ufe0f" ? c : `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`);
 }
 

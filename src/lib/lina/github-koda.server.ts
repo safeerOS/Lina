@@ -49,6 +49,7 @@ export class GithubKodaNapaka extends Error {}
 
 const API = "https://api.github.com";
 const NAJVEC_BAJTOV_ODGOVORA = 12 * 1024 * 1024;
+const NAJVEC_ZNAKOV_STRUKTURE = 12_000;
 const ROK_MS = 60_000;
 
 /** Naloga 46: gostitelji za branje kode (pogovor, preberi_github) in za prenos zipa (odpri_zunanjo_kodo). */
@@ -189,14 +190,15 @@ export async function preberiKodoGithub(p: PovezavaGithub, dir?: string, o: OdvG
   }
   const { veja, pot } = p.vrsta === "repo" ? { veja: info.default_branch, pot: "" } : vejaInPot(p.deli, [...veje.keys()]);
   const sha = veje.get(veja) ?? (/^[0-9a-f]{40}$/.test(veja) ? veja : null);
-  if (!sha) throw new GithubKodaNapaka(`Veje »${varnoBesedilo(veja)}« v repozitoriju ${repo} ne najdem.`);
+  // naloga 46 (slepi pregled 2, N1): ime veje je lahko privzeta veja napadalca - sporocilo gre v pogovor, zato brez imena
+  if (!sha) throw new GithubKodaNapaka(`Veje iz povezave v repozitoriju ${repo} ne najdem.`);
 
   const drevoJson = (await api(`repos/${repo}/git/trees/${sha}?recursive=1`)) as { tree?: unknown; truncated?: unknown } | null;
   if (!drevoJson || !Array.isArray(drevoJson.tree)) throw new GithubKodaNapaka("Seznama datotek ni bilo mogoce prebrati.");
   const drevo: VnosDrevesa[] = (drevoJson.tree as Array<Record<string, unknown>>)
     .filter((v) => typeof v?.path === "string" && typeof v.type === "string" && typeof v.sha === "string")
     .map((v) => ({ path: v.path as string, type: v.type as string, sha: v.sha as string, size: typeof v.size === "number" ? v.size : 0, ...(typeof v.mode === "string" ? { mode: v.mode } : {}) }));
-  if (pot && !drevo.some((v) => v.path === pot || v.path.startsWith(`${pot}/`))) throw new GithubKodaNapaka(`Poti »${varnoBesedilo(pot)}« na veji ${varnoBesedilo(veja)} ni.`);
+  if (pot && !drevo.some((v) => v.path === pot || v.path.startsWith(`${pot}/`))) throw new GithubKodaNapaka(`Poti iz povezave v repozitoriju ${repo} ni.`);
   const { izbrane, vseh, berljivih } = izberiDatoteke(drevo, pot);
 
   const datoteke: DatotekaKode[] = [];
@@ -235,5 +237,8 @@ export function povzetekBranja(k: KodaGithub, brezImen = false): string {
 export function besedilaKode(k: KodaGithub): DatotekaKode[] {
   // naloga 46: veja in pot (lahko od lastnika repozitorija) samo v podatku; vsebina s skritimi znaki vidno oznacena (slepi pregled N4)
   const glava = `veja: ${varnoBesedilo(k.veja)}${k.pot ? `\npot: ${varnoBesedilo(k.pot)}` : ""}\n`;
-  return [{ pot: `${k.repozitorij} (struktura)`, besedilo: glava + k.seznam.join("\n") }, ...k.datoteke.map((d) => ({ pot: `${k.repozitorij}/${d.pot}`, besedilo: vidnaVsebina(d.besedilo) }))];
+  const seznam = k.seznam.join("\n");
+  // struktura ima svojo mejo (400 poti po 400 znakov bi izrinilo vse datoteke iz skupne meje pogovora)
+  const struktura = seznam.length > NAJVEC_ZNAKOV_STRUKTURE ? `${seznam.slice(0, NAJVEC_ZNAKOV_STRUKTURE)}\n[… seznam je daljsi]` : seznam;
+  return [{ pot: `${k.repozitorij} (struktura)`, besedilo: glava + struktura }, ...k.datoteke.map((d) => ({ pot: `${k.repozitorij}/${d.pot}`, besedilo: vidnaVsebina(d.besedilo) }))];
 }
