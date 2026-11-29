@@ -1,4 +1,5 @@
 import { requireOwner } from "./auth.server.ts";
+import { opisZadetkov, pregledOdhodnega } from "./varovala-agentov.ts";
 import { casBesedilo, jeKoledarskaNamera, navodiloIzluscenja, odgovorDneva, razberiIzluscenje, vprasanjeDneva } from "./koledar.ts";
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
 import { activeBrain, pogovorBrain, razlogBrezAsistentke } from "./keys.server.ts";
@@ -341,6 +342,9 @@ export async function obdelajClaudeCode(root: string, odgovor: string, dovoliPre
     izid = z.stanje === "caka" ? `(Predlog naloge za ${komu} v mapi »${p.mapa}« čaka vašo potrditev. Odgovorite z »da« ali kliknite spodnji gumb za zagon.)`
       : `(Naloga za ${komu} v mapi »${p.mapa}« je potrjena po vašem dovoljenju za podobne naloge; preklic v Nastavitvah > Dovoljenja.)`;
   }
+  // naloga 41: lastnik pred potrditvijo izve, da bi agentu poslal nekaj, kar je videti kot skrivnost
+  const skrivnosti = pregledOdhodnega(p.naloga).zadetki;
+  if (izidPodrobno.uspeh && skrivnosti.length) izid += ` (Opozorilo: besedilo naloge vsebuje ${opisZadetkov(skrivnosti)}. Agentu ga pošljem samo, če to nalogo potrdite.)`;
   return `${brezTrditev}\n\n${izid}`.trim();
 }
 

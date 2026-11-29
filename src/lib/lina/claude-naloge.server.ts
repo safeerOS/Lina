@@ -10,6 +10,8 @@
  * prepovedane mape za Gemini/Google agente, vrsta vnaprej dodeljenih nalog (dodelitev = potrditev za en zagon, zgostitev se ob zagonu
  * preveri) z razporejevalnikom, ocena trajanja iz zgodovine, lasten opomnik in dogodek »naloga koncana« (agenti-naloge.test.ts).
  */
+import { pregledOdhodnega, smeSeObrat } from "./varovala-agentov.ts";
+import { najvecObratovAgentov } from "./varovala-agentov.server.ts";
 import { spawn } from "node:child_process";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { constants, accessSync, existsSync, realpathSync } from "node:fs";
@@ -1230,6 +1232,8 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
       if (k.stanje !== "koncano") continue;
       if (v.faza !== "pregled") return diffInPregled();
       const porocilo = (await preberiPorocilo(root, k))?.besedilo ?? "";
+      // naloga 41: meja sporocil agent-agent brez lastnika (pregled = diff drugemu agentu, popravek = najdbe nazaj)
+      const meja = await najvecObratovAgentov(root);
       return {
         id: m.id,
         izvedi: async () => null,
@@ -1238,6 +1242,10 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
           m2.vodja!.najdbe = najdbe;
           if (najdbe === 0) m2.vodja!.faza = "zdruzi";
           else if (m2.vodja!.krog >= NAJVEC_KROGOV) vLastnika(m2, "krogi");
+          // poslanih je ze krog pregledov in krog-1 popravkov; popravek gre samo, ce gre v mejo tudi njegov pregled
+          else if (!smeSeObrat(2 * m2.vodja!.krog, meja)) vLastnika(m2, "obrati");
+          // najdbe so besedilo drugega agenta: skrivnost iz njih ne gre agentu brez lastnika
+          else if (pregledOdhodnega(besediloPopravka(porocilo)).zadetki.length) vLastnika(m2, "skrivnost");
           else {
             m2.vodja!.faza = "popravek";
             dodajKorak(s2, m2, "popravek", m2.agent ?? "claude", besediloPopravka(porocilo), kopija, zdaj);
@@ -1581,7 +1589,8 @@ export async function predlagajClaudeNalogoPodrobno(
     // B1 (1750): obseg ne vsebuje besedila naloge, zato tvegano besedilo (brisanje, push, posiljanje, placilo, kljuci, sudo,
     // namestitev; lahko vbrizgano iz vsebine, ki jo bere model) vedno caka lastnika.
     // Naloga 8 (pregled V2): predlog orkestratorja (besedilo izbere model, ki bere izide orodij) dovoljenja podobnih ne uporabi.
-    if (!agent.brezDovoljenjaPodobnih && !jeTveganoDejanje(z.besedilo) && await najdiDovoljenje(root, "naloga-agentu", { agent: z.agent ?? "claude", mapa: z.mapa }, {}, zdaj)) {
+    // Naloga 41: skrivnost v besedilu (kljuc, geslo, zeton) ne gre agentu brez lastnikove potrditve TE naloge (brez dovoljenja podobnih)
+    if (!agent.brezDovoljenjaPodobnih && !jeTveganoDejanje(z.besedilo) && !pregledOdhodnega(z.besedilo).zadetki.length && await najdiDovoljenje(root, "naloga-agentu", { agent: z.agent ?? "claude", mapa: z.mapa }, {}, zdaj)) {
       try {
         await potrdi(root, z.id, z.zgostitev, o, zdaj);
       } catch {

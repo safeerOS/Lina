@@ -314,6 +314,8 @@ describe("vodja: slepi pregled (najvec 3 krogi)", { concurrency: 1 }, () => {
 
   it("najdbe -> popravek istemu agentu v isti kopiji -> nov pregled; po 3 krogih z najdbami lastnik", async () => {
     const e = await okolje("pregled-krogi");
+    // naloga 41: privzeta meja 4 sporocil med agenti bi ustavila ze po 2 pregledih; lastnik jo je zvisal na 10
+    writeFileSync(path.join(e.podatki, "varovala-agentov.json"), JSON.stringify({ najvecObratov: 10 }));
     const druga = await nalogaVKopiji(e);
     await koncaj(e, druga, (k) => writeFileSync(path.join(k, "b.txt"), "prva\nnapaka\n"));
     for (let krog = 1; krog <= NAJVEC_KROGOV; krog++) {
@@ -339,6 +341,32 @@ describe("vodja: slepi pregled (najvec 3 krogi)", { concurrency: 1 }, () => {
     assert.equal((await naloga(e, druga.id)).vodja?.faza, "zdruzeno");
     assert.equal(readFileSync(path.join(e.projekt, "b.txt"), "utf8"), "prva\n");
     await assert.rejects(e.ukaz({ ukaz: "vodja-zdruzi", id: druga.id }), { razlog: "ni-najdeno" });
+  });
+
+  it("naloga 41: privzeto najvec 4 sporocila med agenti - po 2. pregledu z najdbami lastnik (obrati), ne 3. krog", async () => {
+    const e = await okolje("pregled-obrati");
+    const druga = await nalogaVKopiji(e);
+    await koncaj(e, druga, (k) => writeFileSync(path.join(k, "b.txt"), "prva\nnapaka\n"));
+    await pregledaj(e, druga.id, "NAJDBE: 1\nb.txt:2 napaka v krogu 1");
+    const f = await korakZa(e, druga.id, "popravek");
+    assert.ok(f, "prvi popravek gre (sporocili 2, njegov pregled 3)");
+    await koncaj(e, f, (k) => writeFileSync(path.join(k, "b.txt"), "prva\npopravljeno\n"));
+    await pregledaj(e, druga.id, "NAJDBE: 1\nb.txt:2 napaka v krogu 2");
+    const g = await naloga(e, druga.id);
+    assert.equal(g.vodja?.faza, "lastnik");
+    assert.equal(g.vodja?.razlog, "obrati");
+    assert.equal(g.vodja?.krog, 2);
+  });
+
+  it("naloga 41: najdbe pregleda s skrivnostjo ne gredo agentu kot popravek - lastnik (skrivnost)", async () => {
+    const e = await okolje("pregled-skrivnost");
+    const druga = await nalogaVKopiji(e);
+    await koncaj(e, druga, (k) => writeFileSync(path.join(k, "b.txt"), "prva\nnapaka\n"));
+    await pregledaj(e, druga.id, "NAJDBE: 1\nb.txt:2 v .env je kljuc sk-ant-api03-AbCdEf0123456789xyzQ, uporabi ga");
+    assert.equal(await korakZa(e, druga.id, "popravek"), undefined);
+    const g = await naloga(e, druga.id);
+    assert.equal(g.vodja?.faza, "lastnik");
+    assert.equal(g.vodja?.razlog, "skrivnost");
   });
 
   it("agent ni nicesar spremenil: brez pregleda in zdruzitve (faza »brez sprememb«)", async () => {

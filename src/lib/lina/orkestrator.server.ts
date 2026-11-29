@@ -30,6 +30,7 @@ import {
   ustvariRegister,
   vnosZaPotrditev,
   zahtevaPotrditev,
+  zakrijZaModel,
   type IzidOrodja,
   type OrodjeOrkestratorja,
   type Poraba,
@@ -218,7 +219,8 @@ async function privzetiKlicModela(dir: string): Promise<KlicModela> {
         sporocilo: "Za programiranje izberite primerne možgane (Gemini, OpenRouter ali OmniRoute) v Nastavitvah.",
       };
     }
-    return callProviderZOrodji(brain, sporocila, orodja, { ...moznosti, vsebinaKlica: false });
+    // naloga 41: callProviderZOrodji nima izhodnega filtra (callProvider ga ima) - skrivnosti ne gredo v oblak
+    return callProviderZOrodji(brain, zakrijZaModel(sporocila), orodja, { ...moznosti, vsebinaKlica: false });
   };
 }
 

@@ -6,6 +6,7 @@ import {
   nastaviNacrtDiagramFn,
   nastaviKernelFn,
   nastaviOrkestratorFn,
+  nastaviVarovalaAgentovFn,
   stanjeAgentPomociFn,
 } from "@/lib/lina/functions.ts";
 
@@ -20,6 +21,8 @@ export function NacrtStikalo({ id }: { id: string }) {
   // naloga 40: Lina-Kernel po potrebi (lastnikova ideja: privzeto vklopljen)
   const [kernel, setKernel] = useState(true);
   const [mozgani, setMozgani] = useState<string>("gemini");
+  // naloga 41: najvec sporocil med agenti brez lastnika (privzeto 4; spremeni samo lastnik tukaj)
+  const [obrati, setObrati] = useState(4);
   const [nalozeno, setNalozeno] = useState(false);
   useEffect(() => {
     let zivo = true;
@@ -29,6 +32,7 @@ export function NacrtStikalo({ id }: { id: string }) {
         setVklop(s.nacrtDiagram);
         setOrk(s.orkestrator);
         setKernel(s.kernel);
+        setObrati(s.najvecObratov);
         if (s.mozganiProgramiranja) setMozgani(s.mozganiProgramiranja);
         setNalozeno(true);
       })
@@ -84,6 +88,26 @@ export function NacrtStikalo({ id }: { id: string }) {
         />
         <span><strong>{t("kernelStikaloNaslov")}.</strong> {t("kernelStikalo")}</span>
       </label>
+      <div className="mt-4 flex flex-col gap-1 text-sm">
+        <label htmlFor="agenti-obrati-izbira" className="font-medium text-[var(--color-ink)]">
+          {t("obratiNaslov")}
+        </label>
+        <p className="text-xs text-[var(--color-moss)]">{t("obratiOpis")}</p>
+        <select
+          id="agenti-obrati-izbira"
+          value={obrati}
+          disabled={!nalozeno}
+          onChange={(e) => {
+            const prej = obrati;
+            const n = Number(e.target.value);
+            setObrati(n);
+            void nastaviVarovalaAgentovFn({ data: { najvecObratov: n } }).then((r) => setObrati(r.najvecObratov)).catch(() => setObrati(prej));
+          }}
+          className="mt-1 max-w-xs rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-1.5 text-sm outline-none focus:border-[var(--aurora-1)]"
+        >
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </div>
       <div className="mt-4 flex flex-col gap-1 text-sm">
         <label htmlFor="ork-mozgani-izbira" className="font-medium text-[var(--color-ink)]">
           {t("orkMozganiNaslov")}

@@ -23,7 +23,7 @@ export type FazaVodje = (typeof FAZE)[number];
 /** Faze, v katerih Lina z nalogo nima vec dela (lastnik odloci ali je konec). */
 export const KONCNE_FAZE: readonly FazaVodje[] = ["zdruzeno", "prazno", "lastnik", "uveljavljeno"];
 
-export const RAZLOGI_VODJE = ["diff", "korak", "krogi", "spor", "preizkusi", "brez-meje", "brez-preizkusov", "zdruzitev", "brez-peskovnika"] as const;
+export const RAZLOGI_VODJE = ["diff", "korak", "krogi", "spor", "preizkusi", "brez-meje", "brez-preizkusov", "zdruzitev", "brez-peskovnika", "obrati", "skrivnost"] as const;
 export type RazlogVodje = (typeof RAZLOGI_VODJE)[number];
 
 /**

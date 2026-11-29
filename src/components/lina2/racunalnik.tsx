@@ -508,6 +508,8 @@ const RAZLOG_VODJE: Record<RazlogVodje, Beseda> = {
   "brez-preizkusov": "vdRPreizkusi",
   zdruzitev: "vdRZdruzitev",
   "brez-peskovnika": "vdRBrezPeskovnika",
+  obrati: "vdRObrati",
+  skrivnost: "vdRSkrivnost",
 };
 
 /** Tocka 7: besedilo razloga (SL/EN) namesto kode. */

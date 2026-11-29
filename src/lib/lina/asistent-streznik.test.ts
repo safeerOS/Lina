@@ -589,7 +589,7 @@ test("od telefona do Claude Code: vprasanje -> /nadaljuj v isti chat_id -> konca
     await caka(() => kanalska().length === 1);
     poslji({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "reply", arguments: { chat_id: n.id, text: "Kje je nacrt?", vrsta: "vprasanje" } } });
     let d = await z("GET", dogodkiUrl(ANA, n.id, "&od=0&caka=10"));
-    assert.deepEqual(d.telo, { dogodki: [{ vrsta: "stanje", besedilo: "Kje je nacrt?", tip: "vprasanje", st: 1 }], koncano: false });
+    assert.deepEqual(d.telo, { dogodki: [{ vrsta: "stanje", besedilo: "Kje je nacrt?", tip: "vprasanje", razred: "vprasanje", st: 1 }], koncano: false });
     assert.equal((await z("POST", `${POT}/nadaljuj`, telefonNadaljuj(ANA, n.id, "Nacrt je v docs/nacrt.md."))).status, 202);
     await caka(() => kanalska().length === 2);
     assert.deepEqual(kanalska()[1].params, { content: "Nacrt je v docs/nacrt.md.", meta: { chat_id: n.id, naprava: ANA.id, nadaljevanje: "da" } });
@@ -602,7 +602,7 @@ test("od telefona do Claude Code: vprasanje -> /nadaljuj v isti chat_id -> konca
     assert.equal(d.telo.koncano, false);
     poslji({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "reply", arguments: { chat_id: n.id, text: "Delam korak 3." } } });
     d = await z("GET", dogodkiUrl(ANA, n.id, "&od=2&caka=10"));
-    assert.deepEqual(d.telo, { dogodki: [{ vrsta: "stanje", besedilo: "Delam korak 3.", tip: "vmesno", st: 3 }], koncano: false });
+    assert.deepEqual(d.telo, { dogodki: [{ vrsta: "stanje", besedilo: "Delam korak 3.", tip: "vmesno", razred: "predlog", st: 3 }], koncano: false });
   } finally {
     await s.ustavi();
     izv.zapri();

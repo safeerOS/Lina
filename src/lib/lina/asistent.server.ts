@@ -11,6 +11,8 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import net from "node:net";
 import { randomBytes } from "node:crypto";
+import { homedir } from "node:os";
+import { razvrstiSporociloAgenta, zakrijZaPosiljanje, type RazredSporocila } from "./varovala-agentov.ts";
 import {
   ORODJE_DODATKI,
   jeDodatekTelefona,
@@ -43,7 +45,9 @@ export type Naloga = { id: string; besedilo: string; posiljatelj: string; izvor:
 
 export type Dogodek =
   /** `tip` (od 23. 11. 2026): odgovor Claude Code - »vprasanje« = caka navodilo (telefon odgovori sam ali vprasa lastnika). */
-  | { vrsta: "stanje"; besedilo: string; tip?: Exclude<VrstaOdgovora, "koncano"> }
+  | { vrsta: "stanje"; besedilo: string; tip?: Exclude<VrstaOdgovora, "koncano">;
+    /** Naloga 41: razvrstitev sporocila agenta po besedilu (strozja od tip); telefon odgovori sam samo na »vprasanje«. */
+    razred?: RazredSporocila }
   /** orodje in predogled (argumenti) sta od Claude Code; opis je besedilo MODELA - na telefonu loceno in kot nezaupljivo. */
   | { vrsta: "odobritev"; zahtevaId: string; orodje: string; opis: string; predogled: string; zgostitev?: string }
   | { vrsta: "izid"; ok: boolean; besedilo: string };
@@ -499,8 +503,11 @@ export class IzvajalecClaudeCode implements Izvajalec {
       this.odprteZaNadaljevanje.delete(sp.chatId);
       // tocke (kanal, 24. 11. 2026): koncano brez preverjenega dokaza za vsako tocko ni uspeh (besedilo ze vsebuje »Tocke: 3/5 narejeno«)
       const nepopolno = typeof sp.tocke === "object" && sp.tocke !== null && (sp.tocke as { popolno?: unknown }).popolno === false;
-      if (tip === "koncano") this.koncaj(sp.chatId, { vrsta: "izid", ok: !nepopolno, besedilo: sp.besedilo }, true);
-      else a.naDogodek(tip ? { vrsta: "stanje", besedilo: sp.besedilo, tip } : { vrsta: "stanje", besedilo: sp.besedilo });
+      // naloga 41: razred po besedilu (oznaka agenta ne velja sama) in skrivnosti zakrite, preden gre besedilo agenta na napravo
+      const razred = razvrstiSporociloAgenta(sp.besedilo, tip);
+      const besedilo = zakrijZaPosiljanje(sp.besedilo, homedir()).besedilo;
+      if (tip === "koncano") this.koncaj(sp.chatId, { vrsta: "izid", ok: !nepopolno, besedilo }, true);
+      else a.naDogodek(tip ? { vrsta: "stanje", besedilo, tip, razred } : { vrsta: "stanje", besedilo });
       return;
     }
     if (sp.vrsta === "odobritev" && typeof sp.chatId === "string" && typeof sp.zahtevaId === "string" && ID_ODOBRITVE.test(sp.zahtevaId)) {

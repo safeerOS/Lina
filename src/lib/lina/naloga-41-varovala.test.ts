@@ -125,3 +125,79 @@ describe("naloga 41: varovalo orodij po nezaupanem besedilu", () => {
     assert.equal(s.faza, "caka-potrditev");
   });
 });
+
+describe("naloga 41: razvrstitev, skrivnosti in samodejni odgovori (skupni vektorji s telefonom)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const v = await import("./varovala-agentov.ts");
+  const vektorji = JSON.parse(await readFile(new URL("./varovala-agentov-vektorji.json", import.meta.url), "utf8")) as {
+    razvrstitev: Array<{ besedilo: string; oznaka?: string; razred: string }>;
+    skrivnosti: Array<{ besedilo: string; zadetki: string[] }>;
+    samodejno: Array<{ besedilo: string; razlog: string | null }>;
+  };
+  it("razvrstitev po besedilu, strozja od oznake posiljatelja", () => {
+    for (const x of vektorji.razvrstitev) assert.equal(v.razvrstiSporociloAgenta(x.besedilo, x.oznaka), x.razred, JSON.stringify(x));
+  });
+  it("iskalnik skrivnosti: zadetki vsebujejo pricakovane, cisto besedilo nima zadetkov; domaca pot -> ~", () => {
+    for (const x of vektorji.skrivnosti) {
+      const z = v.pregledOdhodnega(x.besedilo).zadetki;
+      if (!x.zadetki.length) assert.deepEqual(z, [], x.besedilo);
+      for (const p of x.zadetki) assert.ok(z.includes(p as never), `${x.besedilo}: ${z.join(",")}`);
+    }
+    assert.equal(v.pregledOdhodnega("mapa /home/ana/projekt in /home/ana", "/home/ana/").besedilo, "mapa ~/projekt in ~");
+  });
+  it("samodejni odgovor samo na vprasanje brez obcutljive teme", () => {
+    for (const x of vektorji.samodejno) assert.equal(v.razlogBrezSamodejnega(x.besedilo), x.razlog, x.besedilo);
+  });
+  it("meja obratov: privzeto 4, neveljavna vrednost ni visja", () => {
+    assert.equal(v.PRIVZETO_NAJVEC_OBRATOV, 4);
+    assert.equal(v.smeSeObrat(3), true);
+    assert.equal(v.smeSeObrat(4), false);
+    for (const x of [0, 11, 4.5, "9", null, undefined, Number.NaN]) assert.equal(v.normirajObrate(x), 4, String(x));
+    assert.equal(v.normirajObrate(2), 2);
+    assert.deepEqual([...v.ODLOCITVE_DEJANJA], ["zavrni", "dovoli-enkrat"]);
+  });
+});
+
+describe("naloga 41: odhodno v oblak in rahljanje samo lastnik", () => {
+  it("vhod modela orkestratorja: kljuc v cilju in izidu zakrit, poti ostanejo", async () => {
+    const { zakrijZaModel } = await import("./orkestrator.ts");
+    const ven = zakrijZaModel([
+      { vloga: "uporabnik", besedilo: "Nastavi kljuc sk-ant-api03-AbCdEf0123456789xyzQ v /home/ana/p/.env" },
+      { vloga: "orodje", id: "1", ime: "beri", rezultat: "TOKEN=ghp_ABCDEFGHIJKLMNOPQRSTuvwx0123\n/home/ana/p/a.ts" },
+    ]);
+    const vse = JSON.stringify(ven);
+    assert.equal(vse.includes("sk-ant-api03"), false);
+    assert.equal(vse.includes("ghp_ABCD"), false);
+    assert.match(vse, /\/home\/ana\/p\/a\.ts/);
+  });
+
+  it("meja sporocil med agenti: brez seje lastnika se ne spremeni; neveljavna vrednost zavrnjena; neberljiva datoteka = 4", async () => {
+    const { nastaviVarovalaAgentov, najvecObratovAgentov } = await import("./varovala-agentov.server.ts");
+    const { setupOwner } = await import("./auth.server.ts");
+    const { writeFile } = await import("node:fs/promises");
+    const root = await mapa();
+    assert.equal(await najvecObratovAgentov(root), 4);
+    await assert.rejects(nastaviVarovalaAgentov(null, 10, root));
+    assert.equal(await najvecObratovAgentov(root), 4);
+    const token = await setupOwner("geslo-test-1234", root);
+    await assert.rejects(nastaviVarovalaAgentov(token, 99, root));
+    assert.equal(await nastaviVarovalaAgentov(token, 6, root), 6);
+    assert.equal(await najvecObratovAgentov(root), 6);
+    await writeFile(path.join(root, "varovala-agentov.json"), "{pokvarjeno");
+    assert.equal(await najvecObratovAgentov(root), 4);
+  });
+
+  it("nobeno orodje orkestratorja in nobena pot telefona ne spremeni varoval (datoteka varovala-agentov.json)", async () => {
+    const { readdir, readFile } = await import("node:fs/promises");
+    const mapaLib = path.dirname(new URL(import.meta.url).pathname);
+    const pisejo: string[] = [];
+    for (const f of await readdir(mapaLib)) {
+      if (!f.endsWith(".ts") || f.endsWith(".test.ts") || f.endsWith(".spec.ts")) continue;
+      const b = await readFile(path.join(mapaLib, f), "utf8");
+      if (/nastaviVarovalaAgentov\s*\(/.test(b) || /varovala-agentov\.json/.test(b)) pisejo.push(f);
+    }
+    assert.deepEqual(pisejo.sort(), ["functions.ts", "varovala-agentov.server.ts"], "edina pot je streznisko dejanje lastnika");
+    const fn = await readFile(path.join(mapaLib, "functions.ts"), "utf8");
+    assert.match(fn, /nastaviVarovalaAgentov\(await sessionToken\(\)/, "streznisko dejanje poda sejo lastnika");
+  });
+});

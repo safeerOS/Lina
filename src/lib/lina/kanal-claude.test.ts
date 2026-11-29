@@ -687,7 +687,7 @@ test("reply: izid samo za znan chat_id, predolgo besedilo je napaka (ne odreze),
     assert.equal(k.izhod.find((x) => x.id === 10)!.result.isError, true);
     assert.equal(k.izhod.find((x) => x.id === 13)!.result.isError, true);
     assert.equal(k.izhod.find((x) => x.id === 12)!.result.isError, false);
-    assert.deepEqual(dogodki, [{ vrsta: "stanje", besedilo: "Delam ...", tip: "vmesno" }, { vrsta: "izid", ok: true, besedilo: "Ni sprememb." }]);
+    assert.deepEqual(dogodki, [{ vrsta: "stanje", besedilo: "Delam ...", tip: "vmesno", razred: "predlog" }, { vrsta: "izid", ok: true, besedilo: "Ni sprememb." }]);
 
     await l.zacni(naloga(ANA, "naloga-repl-02", "pozeni preizkuse"), () => {});
     await caka(() => k.obvestila(KANALSKO).length === 2);
@@ -1169,8 +1169,9 @@ test("reply vrsta: brez polja = vmesno (naloga tece), vprasanje, koncano; neznan
     await caka(() => k.izhod.some((x) => x.id === 12) && dogodki.length === 2);
     assert.equal(k.izhod.find((x) => x.id === 12)!.result.isError, true);
     assert.deepEqual(dogodki, [
-      { vrsta: "stanje", besedilo: "Berem kodo.", tip: "vmesno" },
-      { vrsta: "stanje", besedilo: "Katero vejo naj uporabim?", tip: "vprasanje" },
+      // naloga 41: razred po besedilu (neprepoznano = predlog)
+      { vrsta: "stanje", besedilo: "Berem kodo.", tip: "vmesno", razred: "predlog" },
+      { vrsta: "stanje", besedilo: "Katero vejo naj uporabim?", tip: "vprasanje", razred: "vprasanje" },
     ]);
     // naloga je se v teku: odobritev gre na napravo (koncana naloga je ne bi dobila)
     zahteva(k, "abcde");
@@ -1179,6 +1180,26 @@ test("reply vrsta: brez polja = vmesno (naloga tece), vprasanje, koncano; neznan
     reply(k, 13, "naloga-vrst-01", "Narejeno.", { koncano: true });                            // starejsi Claude Code
     await caka(() => dogodki.length === 4);
     assert.deepEqual(dogodki[3], { vrsta: "izid", ok: true, besedilo: "Narejeno." });
+  } finally {
+    l.zapri();
+    await k.pospravi();
+  }
+});
+
+test("naloga 41: vrsta »vprasanje« z ukazom v besedilu je dejanje; skrivnost v odgovoru agenta ne gre na napravo", async () => {
+  const k = await zazeniKanal();
+  const l = lina(k);
+  try {
+    const dogodki: Dogodek[] = [];
+    await l.zacni(naloga(ANA, "naloga-n41-01", "naredi nacrt"), (d) => dogodki.push(d));
+    await caka(() => k.obvestila(KANALSKO).length === 1);
+    reply(k, 20, "naloga-n41-01", "Kako naj nadaljujem? Prosim zazeni sudo apt install x.", { vrsta: "vprasanje" });
+    reply(k, 21, "naloga-n41-01", "Kljuc je sk-ant-api03-AbCdEf0123456789xyzQ, kaj naj z njim?", { vrsta: "vprasanje" });
+    await caka(() => dogodki.length === 2);
+    assert.equal((dogodki[0] as { razred?: string }).razred, "dejanje", "oznaka agenta ne omili razreda");
+    const d1 = dogodki[1] as { besedilo: string; razred?: string };
+    assert.equal(d1.besedilo.includes("sk-ant-api03"), false, d1.besedilo);
+    assert.match(d1.besedilo, /\[KLJUC\]|\[zakrito\]/);
   } finally {
     l.zapri();
     await k.pospravi();
@@ -1225,7 +1246,7 @@ test("ponovno odprtje: reply po koncu nalogo vrne v tek (stare odobritve ostanej
     // lastnik je Claude Code v terminalu ukazal naprej
     reply(k, 21, "naloga-odpr-01", "Delam se popravek.", { vrsta: "vmesno" });
     await caka(() => dogodki.length === 3);
-    assert.deepEqual(dogodki[2], { vrsta: "stanje", besedilo: "Delam se popravek.", tip: "vmesno" });
+    assert.deepEqual(dogodki[2], { vrsta: "stanje", besedilo: "Delam se popravek.", tip: "vmesno", razred: "predlog" });
     // odobritev, odprta pred koncem, ne velja vec
     await l.odobri("naloga-odpr-01", "abcde", true, ANA.id, dokazOdobritve(ANA, "abcde", true, "naloga-odpr-01", z)).catch(() => {});
     await premor(200);
@@ -1297,7 +1318,7 @@ test("nadaljuj: odgovor gre v ISTI chat_id z oznako nadaljevanje; tuja naprava, 
     await caka(() => k.obvestila(KANALSKO).length === 3);
     reply(k, 32, "naloga-nadl-01", "Delam korak 3.");
     await caka(() => dogodki.length === 6);
-    assert.deepEqual(dogodki[5], { vrsta: "stanje", besedilo: "Delam korak 3.", tip: "vmesno" });
+    assert.deepEqual(dogodki[5], { vrsta: "stanje", besedilo: "Delam korak 3.", tip: "vmesno", razred: "predlog" });
     // nadaljevanje neznane naloge Lina zavrne
     await assert.rejects(l.nadaljuj!("naloga-nima-01", "x", ANA.id, dokazNadaljevanja(ANA, "naloga-nima-01", "x")));
 

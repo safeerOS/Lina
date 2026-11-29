@@ -1370,6 +1370,16 @@ export const nastaviKernelFn = createServerFn({ method: "POST" })
     return { vklopljen: await nastaviKernel(data.vklop, root) };
   });
 
+/** Naloga 41: najvec sporocil med agenti v eni niti brez lastnika (1-10, privzeto 4); spremeni ga samo lastnik v vmesniku. */
+export const nastaviVarovalaAgentovFn = createServerFn({ method: "POST" })
+  .validator((data: { najvecObratov?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviVarovalaAgentov } = await import("./varovala-agentov.server.ts");
+    return { najvecObratov: await nastaviVarovalaAgentov(await sessionToken(), data?.najvecObratov, resolveDataDir()) };
+  });
+
 /** Nacrt naloge (nacrt.html) za izoliran okvir: varno prebran in ovit s CSP na strezniku; brez nacrta null. */
 export const nacrtClaudeNalogeFn = createServerFn({ method: "POST" })
   .validator((data: { id?: unknown }) => data)
@@ -1906,6 +1916,8 @@ export const stanjeAgentPomociFn = createServerFn({ method: "GET" }).handler(asy
     mozganiProgramiranja: orkNast.mozganiProgramiranja ?? "gemini",
     // naloga 40: Lina sama zazene in ugasne Lina-Kernel (privzeto vklopljeno)
     kernel: await (await import("./lina-kernel.server.ts")).jeKernelVklopljen(root),
+    // naloga 41: meja sporocil med agenti brez lastnika
+    najvecObratov: await (await import("./varovala-agentov.server.ts")).najvecObratovAgentov(root),
   };
 });
 
