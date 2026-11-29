@@ -871,6 +871,7 @@
     <string name="keys_sync_row_fmt">%1$s · %2$s · %3$s</string>
     <string name="keys_sync_row_used_fmt">%1$s · %2$s · %3$s (in use on this phone)</string>
     <string name="keys_sync_use">Use on this phone</string>
+    <string name="keys_sync_allow_auto">Allow for automatic choice of brains</string>
     <string name="keys_sync_remove">Remove</string>
     <string name="keys_sync_remove_confirm_fmt">Remove the key “%1$s” on all your devices?</string>
     <!-- Preverjeni klici -->

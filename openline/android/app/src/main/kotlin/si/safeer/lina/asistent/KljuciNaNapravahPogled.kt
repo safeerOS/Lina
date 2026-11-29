@@ -157,6 +157,18 @@ class KljuciNaNapravahPogled(
                     setOnClickListener { vOzadju { SinhronKljucev.uporabi(UskladitevKljucev.shramba(a), UskladitevKljucev.sloti(a), jaz(), System.currentTimeMillis(), v.id).also { if (it == null) potrdiCeVUporabi(v.ponudnik, v.odtis) } } }
                 }, 4)
             }
+            // naloga 52: kljuc v uporabi, ki ga lastnik na tem telefonu se ni potrdil za samodejno izbiro mozganov (npr. prisel z uskladitvijo
+            // ali je bil v mestu pred posodobitvijo) - en lastnikov dotik; potrdi se samo izrisana vrednost (oznaka in zadnji 4 znaki zgoraj)
+            if (v.vUporabi && v.ponudnik != Ponudnik.VERTEX.id && AsistentkaShramba(a).potrjeniOdtisi()[v.ponudnik] != v.odtis) {
+                vrstica(seznam, Button(a, null, 0, R.style.Gw_Button).apply {
+                    text = a.getString(R.string.keys_sync_allow_auto)
+                    contentDescription = "${a.getString(R.string.keys_sync_allow_auto)}: $opis"
+                    setOnClickListener {
+                        isEnabled = false
+                        nit.execute { potrdiCeVUporabi(v.ponudnik, v.odtis); glavna.post { if (!a.isFinishing) narisi() } }
+                    }
+                }, 4)
+            }
             vrstica(seznam, Button(a, null, 0, R.style.Gw_Button).apply {
                 text = a.getString(R.string.keys_sync_remove)
                 contentDescription = "${a.getString(R.string.keys_sync_remove)}: $opis"

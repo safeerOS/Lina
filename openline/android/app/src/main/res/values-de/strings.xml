@@ -864,6 +864,7 @@
     <string name="keys_sync_row_fmt">%1$s · %2$s · %3$s</string>
     <string name="keys_sync_row_used_fmt">%1$s · %2$s · %3$s (auf diesem Telefon verwendet)</string>
     <string name="keys_sync_use">Auf diesem Telefon verwenden</string>
+    <string name="keys_sync_allow_auto">Für die automatische Wahl des Gehirns erlauben</string>
     <string name="keys_sync_remove">Entfernen</string>
     <string name="keys_sync_remove_confirm_fmt">Schlüssel „%1$s“ auf allen Ihren Geräten entfernen?</string>
     <string name="lina_calls_unreviewed_fmt">● Nicht geprüft: %1$d</string>
