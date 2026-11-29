@@ -2438,3 +2438,20 @@ export const nastaviIzbiroMozganovFn = createServerFn({ method: "POST" })
     // cel vhod gre naprej; seznam dovoljenih polj je samo v nastaviIzbiroMozganov
     return nastaviIzbiroMozganov(data ?? {}, await sessionToken());
   });
+
+// --- Naloga 68: stikalo »Lina sme upravljati racunalnik« (privzeto vklopljeno, lastnikova ideja), samo lastnik.
+export const upravljanjeStikaloFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeUpravljanjaLastnik } = await import("./upravljanje-zaslona.server.ts");
+  return stanjeUpravljanjaLastnik(await sessionToken());
+});
+
+export const nastaviUpravljanjeStikaloFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviUpravljanjeLastnik } = await import("./upravljanje-zaslona.server.ts");
+    return nastaviUpravljanjeLastnik(data?.vklop, await sessionToken());
+  });

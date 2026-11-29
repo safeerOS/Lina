@@ -346,6 +346,27 @@ class Razvrstitev(unittest.TestCase):
         finally:
             shutil.rmtree(dom, ignore_errors=True)
 
+    def test_vnos_zaslona_prepovedan(self) -> None:
+        """Naloga 68 (POROCILO-64 tocka 15): vbrizg vnosa in dejanja AT-SPI prek Kernela so prepovedani, tudi v ovoju."""
+        dom = Path(tempfile.mkdtemp(prefix="lina-n68-razv-")).resolve()
+        try:
+            def r(argv: list[str]) -> tuple[str, str]:
+                o = subprocess.run([sys.executable, "-I", str(SKRIPTA), "--razvrsti", json.dumps({"vrsta": "ukaz", "ukaz": argv}), "--podatki", str(dom / "p")],
+                                   capture_output=True, text=True, timeout=10, env={"PATH": "/usr/bin:/bin", "HOME": str(dom)})
+                j = json.loads(o.stdout)
+                return j["razred"], j.get("razlog", "")
+            for argv in (["xdotool", "type", "abc"], ["/usr/bin/xdotool", "click", "1"], ["xdotool", "key", "ctrl+w"], ["ydotool", "type", "x"],
+                         ["wtype", "x"], ["xte", "key Return"], ["env", "DISPLAY=:0", "xdotool", "type", "x"], ["sh", "-c", "sleep 1; xdotool type x"],
+                         ["python3", "-c", "import pyatspi"], ["python3", "-c", "from gi.repository import Atspi"], ["python3", "lina-atspi.py", "dejanje", "{}"]):
+                razred, razlog = r(argv)
+                self.assertEqual(razred, "prepovedano", argv)
+                self.assertIn("upravljanje zaslona", razlog, argv)
+            # podobna imena niso zavrnjena
+            self.assertEqual(r(["ls", str(dom)])[0], "branje")
+            self.assertEqual(r(["cat", str(dom / "zapiski-xdotool.txt")])[0], "branje")
+        finally:
+            shutil.rmtree(dom, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

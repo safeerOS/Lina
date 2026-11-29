@@ -24,6 +24,7 @@ import { resolveDataDir } from "./store.server.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { orodjaZaslona, pozabiAplikacijoNaloge, type OdvisnostiZaslona } from "./zaslon-naprave.server.ts";
+import { orodjaUpravljanja, pozabiOknoNaloge, type OdvisnostiUpravljanja } from "./upravljanje-zaslona.server.ts";
 import { orodjaZaupno, type ZaupnoOdv } from "./zaupno.server.ts";
 import { orodjaNaprav, pozabiNapraveNaloge, type OdvisnostiNaprav } from "./naprave-link.server.ts";
 
@@ -42,6 +43,8 @@ export type OdvisnostiOrodij = {
   preizkus?: (mapa: string, ukaz: string) => Promise<{ koda: number; izpis: string }>;
   /** Naloga 43 (preizkus): lazni adb, orodje za posnetek in model za opis posnetka. */
   zaslon?: OdvisnostiZaslona;
+  /** Naloga 68 (preizkus): lazni xdotool in pomocnik AT-SPI. */
+  upravljanje?: OdvisnostiUpravljanja;
   /** Naloga 45 (preizkus): domaca mapa, zacasna zbirka gpg, lazni gh. */
   zaupno?: ZaupnoOdv;
   /** Naloga 37 (preizkus): omrezje za preberi_github. */
@@ -1310,6 +1313,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     },
     // naloga 43: zaslon racunalnika in naprav, preizkus aplikacije na napravi (zaslon-naprave.server.ts)
     ...orodjaZaslona(dir, odv.zaslon),
+    // naloga 68: upravljanje dovoljenega okna racunalnika prek AT-SPI (upravljanje-zaslona.server.ts)
+    ...orodjaUpravljanja(dir, odv.upravljanje),
     // naloga 45: sifriranje in zaupna gradnja (zaupno.server.ts); potisk in skrivnost nista orodji modela
     ...orodjaZaupno(root, dovoljenaPot, odv.zaupno),
     // naloga 50: povezane naprave prek Safeer Linka (naprave-link.server.ts); rename in internet nista orodji modela
@@ -1324,6 +1329,7 @@ const slikNaNalogo = new Map<string, number>();
 export function pozabiSlikeNaloge(nalogaId: string): void {
   slikNaNalogo.delete(nalogaId);
   pozabiAplikacijoNaloge(nalogaId); // naloga 43: aplikacija v preizkusu ne prezivi konca naloge
+  pozabiOknoNaloge(nalogaId); // naloga 68: dovoljeno okno ne prezivi konca naloge
   pozabiNapraveNaloge(nalogaId); // naloga 50: seznam naprav in aplikacij ne prezivi konca naloge
 }
 

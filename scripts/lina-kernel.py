@@ -79,6 +79,12 @@ GIT_DOLGE_BRALNE_PREDPONE = ("--max-count=", "--format=", "--pretty=", "--since=
                              "--short=", "--porcelain=", "--unified=", "--diff-filter=", "--abbrev=")
 # nikoli, tudi s potrditvijo (unicenje diska)
 PREPOVEDANI_PROGRAMI = {"mkfs", "shred", "wipefs", "dd", "fdisk", "sfdisk", "parted"}
+# naloga 68 (POROCILO-64, tocka 5): vbrizg vnosa in dejanja dostopnosti samo prek orodij za upravljanje zaslona (dovoljeno okno,
+# »Dovoli enkrat«), nikoli prek Kernela - tudi kot argument ovoja (env, sh -c, python3 -c). Hevristika po besedilu argumentov:
+# skripta, ki program poklice sama, je ne ujame (zato ostale poti ostanejo »potrditev«).
+VNOS_ZASLONA = re.compile(r"(?:^|[\s/;&|`(\"'=])(?:xdotool|ydotool|ydotoold|wtype|xte|dotool|dotoolc|xdo|xvkbd|xsendkey)(?:$|[\s;&|)`\"'])"
+                          r"|pyatspi|import\s+Atspi|['\"]Atspi['\"]|lina-atspi|/dev/uinput", re.IGNORECASE)
+RAZLOG_VNOSA = "vnos v okna gre samo prek orodij za upravljanje zaslona (dovoljeno okno, Dovoli enkrat)"
 # mape in datoteke s skrivnostmi: nikoli branje, pisanje ali argument ukaza (tudi s potrditvijo)
 SKRITE_PREPOVEDANE = [".ssh", ".gnupg", ".password-store", ".local/share/keyrings", ".pki", ".aws", ".kube", ".docker", ".mozilla",
                       ".config/google-chrome", ".config/chromium", ".config/BraveSoftware", ".gemini/oauth_creds.json",
@@ -180,6 +186,8 @@ def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None, 
     if not argv or not all(isinstance(a, str) for a in argv) or any("\x00" in a for a in argv):
         return "prepovedano", "ukaz mora biti neprazen seznam nizov"
     program = os.path.basename(argv[0])
+    if any(VNOS_ZASLONA.search(a) for a in argv):
+        return "prepovedano", RAZLOG_VNOSA
     if program in PREPOVEDANI_PROGRAMI or program.startswith("mkfs."):
         return "prepovedano", f"program {program} je prepovedan"
     if razlog_prepovedane_poti(mapa, dom, podatki):
