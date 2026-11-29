@@ -72,7 +72,8 @@ export async function githubGet(
   const dovoljen = (n: string): URL => {
     const u = new URL(n);
     if (u.protocol !== "https:" || u.username || u.password || u.port || !o.dovoljeni.has(u.hostname)) {
-      throw new GithubKodaNapaka("Nedovoljena preusmeritev na tuj gostitelj: " + varnoBesedilo(u.hostname));
+      // brez imena gostitelja: sporocilo gre v pogovor zunaj oznak podatka (slepi pregled 3)
+      throw new GithubKodaNapaka("Nedovoljena preusmeritev na tuj gostitelj.");
     }
     return u;
   };
