@@ -13,7 +13,7 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { constants, createReadStream, existsSync } from "node:fs";
-import { chmod, mkdir, open, readFile, readdir, rename, rm } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { jeLinuxAmd64 } from "./platforma.server.ts";
@@ -358,8 +358,27 @@ export async function kandidatGithub(o: Odv, sveze = false, paket: ImePaketa = I
   return kandidat;
 }
 
+/**
+ * Naloga 87 (R3-6): vir »mapa« nima podpisa (vsota je iz same datoteke), zato mapa in paket ne smeta biti zapisljiva drugim uporabnikom
+ * (deljena particija, /tmp): sicer bi tuj .deb namestil pkexec kot root. Lastnik je ta uporabnik ali root, brez pisanja za skupino/druge.
+ */
+export async function samoLastnikovaPot(
+  p: string,
+  uid = typeof process.getuid === "function" ? process.getuid() : -1,
+  gid = typeof process.getgid === "function" ? process.getgid() : -1,
+): Promise<boolean> {
+  if (uid < 0) return true; // Windows: dovoljenja POSIX niso na voljo (vir mapa je samo za razvojni Linux)
+  // stat sledi povezavi: presoja se cilj (povezava v /tmp ne obide preverbe); neobstojeca pot pade v naslednjih korakih
+  const st = await stat(p).catch(() => null);
+  if (!st) return true;
+  // skupina sme pisati samo, ce je to lastnikova skupina (Ubuntu umask 002: zasebna skupina uporabnika)
+  return (st.uid === uid || st.uid === 0) && (st.mode & 0o002) === 0 && ((st.mode & 0o020) === 0 || st.gid === gid);
+}
+
 async function kandidatMapa(o: Odv, mapa: string, paket: ImePaketa = IME_PAKETA): Promise<Kandidat | null> {
+  if (!(await samoLastnikovaPot(mapa))) return null;
   const deb = najnovejsiPaket(await o.beriMapo(mapa).catch(() => []), paket);
+  if (deb && !(await samoLastnikovaPot(path.join(mapa, deb.ime)))) return null;
   return deb ? { razlicica: deb.razlicica, vir: "mapa", ime: deb.ime, pot: path.join(mapa, deb.ime) } : null;
 }
 
