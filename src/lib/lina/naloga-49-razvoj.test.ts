@@ -225,3 +225,54 @@ describe("naloga 49 tocka 4: zgostitev potrditve zaupnega dejanja nikoli v izid 
     assert.ok(!imena.some((x) => /potisni_zaupno|nastavi_skrivnost|predlagaj_dejanje/.test(x)), imena.join(", "));
   });
 });
+
+describe("naloga 49 tocka 5: gradnja lastnika iz zavihka brez pregleda", () => {
+  const SHA = "b".repeat(40);
+  async function pripravi() {
+    const e = await okolje();
+    const { setupOwner } = await import("./auth.server.ts");
+    const token = await setupOwner("geslo-test-1234", e.root);
+    const gg = await import("./gradnje-github.server.ts");
+    const klici: string[] = [];
+    const o = {
+      spremljaj: false,
+      najdi: (p: string) => (p === "gh" ? "/opt/gh/bin/gh" : null),
+      izvedi: async (_p: string, args: readonly string[]) => {
+        const a = args.join(" ");
+        klici.push(a);
+        if (a.startsWith("api --paginate repos/safeerOS/Lina/branches")) return "main\nfunkcija\n";
+        if (a.startsWith("api repos/safeerOS/Lina/branches/")) return `${SHA}\n`;
+        if (a === "api repos/safeerOS/Lina --jq .default_branch") return "main\n";
+        if (a.startsWith("run list")) return "[]";
+        return "";
+      },
+      pregled: async () => "Za commit ni pregleda kode.",
+    };
+    return { ...e, token, gg, klici, o };
+  }
+  const zagnano = (klici: string[]) => klici.some((a) => a.startsWith("workflow run"));
+
+  it("lastnikov predlog: brez izrecnega ukaza zavrnjen (»pregled«); »Zgradi brez pregleda« zazene in zapise oznako", async () => {
+    const { root, token, gg, klici, o } = await pripravi();
+    const z = (await gg.predlagajGradnjo(root, "gradnja.yml", "funkcija", o, "lastnik", true))!;
+    await assert.rejects(gg.ukazGradenj(token, { ukaz: "potrdi", id: z.id, zgostitev: z.zgostitev }, root, o), { razlog: "pregled" });
+    await assert.rejects(gg.ukazGradenj(token, { ukaz: "potrdi", id: z.id, zgostitev: z.zgostitev, brezPregleda: "true" }, root, o), { razlog: "pregled" }, "samo strogo true");
+    await assert.rejects(gg.ukazGradenj(token, { ukaz: "potrdi", id: z.id, zgostitev: z.zgostitev, brezPregleda: true, podobne: true }, root, o), { razlog: "pregled" }, "nikoli z dovoljenjem za podobne");
+    assert.equal(zagnano(klici), false);
+    await gg.ukazGradenj(token, { ukaz: "potrdi", id: z.id, zgostitev: z.zgostitev, brezPregleda: true }, root, o);
+    assert.equal(zagnano(klici), true);
+    const g = (await gg.stanjeGradenj(token, root, o)).gradnje.find((x) => x.id === z.id)!;
+    assert.equal(g.brezPregleda, true, "gradnja brez pregleda je oznacena v zapisu");
+    await assert.rejects(gg.ukazGradenj("napacen", { ukaz: "potrdi", id: z.id, zgostitev: z.zgostitev, brezPregleda: true }, root, o), "samo lastnik");
+  });
+
+  it("Linin in telefonski predlog: »brez pregleda« ne velja (Lina sama brez pregleda nikoli ne gradi)", async () => {
+    const { root, token, gg, klici, o } = await pripravi();
+    const lina = (await gg.predlagajGradnjo(root, "gradnja.yml", "funkcija", o, "lina", true))!;
+    await assert.rejects(gg.ukazGradenj(token, { ukaz: "potrdi", id: lina.id, zgostitev: lina.zgostitev, brezPregleda: true }, root, o), { razlog: "pregled" });
+    const tel = (await gg.predlagajGradnjo(root, "racunalnik.yml", "funkcija", o, "telefon", true))!;
+    await assert.rejects(gg.ukazGradenj(token, { ukaz: "potrdi", id: tel.id, zgostitev: tel.zgostitev, brezPregleda: true }, root, o), { razlog: "pregled" });
+    await assert.rejects(gg.telefonPotrdi(root, tel.id, tel.zgostitev, o), { razlog: "pregled" });
+    assert.equal(zagnano(klici), false);
+  });
+});

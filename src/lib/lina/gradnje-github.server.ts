@@ -113,6 +113,8 @@ export type ZapisGradnje = {
   obvesceno: boolean;
   /** Stevilo zacetih prenosov (A-4): prenos, ki ga prekine ponovni zagon, se ne ponavlja v nedogled. */
   poskusiPrenosa: number;
+  /** Naloga 49 (tocka 5): lastnik je v zavihku izrecno zgradil commit brez pregleda kode (zapis ostane; pregled se ne zapise). */
+  brezPregleda?: true;
 };
 
 /** privzeta: privzeta veja repozitorija z GitHuba (privzeto edina veja, dovoljena za namestitev deb; A-3). */
@@ -481,7 +483,12 @@ async function dodajPredlog(root: string, izvor: IzvorGradnje, tok: unknown, vej
  */
 const zasedeni = new Set<string>();
 
-async function potrdi(root: string, id: unknown, zgostitev: unknown, o: Odv): Promise<{ tok: Tok; veja: string }> {
+/**
+ * brezPregleda (naloga 49, tocka 5): lastnikov izrecen ukaz »Zgradi brez pregleda« iz zavihka (ukazGradenj, seja lastnika, strogo true)
+ * velja SAMO za predlog z izvorom »lastnik«. Linin predlog, telefon, dovoljenje za podobne in oznaka v pogovoru ga nikoli ne dobijo:
+ * Lina sama brez pregleda ne gradi.
+ */
+async function potrdi(root: string, id: unknown, zgostitev: unknown, o: Odv, brezPregleda = false): Promise<{ tok: Tok; veja: string }> {
   if (typeof id !== "string" || !ID.test(id)) throw new GradnjaNapaka("ni-najdeno");
   await predpogoj(root);
   const izid = await vVrsti(root, async () => {
@@ -496,7 +503,12 @@ async function potrdi(root: string, id: unknown, zgostitev: unknown, o: Odv): Pr
       throw new GradnjaNapaka("poteklo");
     }
     // naloga 44: brez pregleda kode za TA commit se tok ne zazene (zavihek, telefon in dovoljenje za podobne gredo vsi skozi potrdi)
-    if (await o.pregled(root, g.commit).catch(() => "napaka pregleda")) throw new GradnjaNapaka("pregled");
+    const razlogPregleda = await o.pregled(root, g.commit).catch(() => "napaka pregleda");
+    if (razlogPregleda && !(brezPregleda && g.izvor === "lastnik")) throw new GradnjaNapaka("pregled");
+    if (razlogPregleda) {
+      g.brezPregleda = true;
+      console.warn(`LINA GRADNJA: lastnik je zagnal ${g.tok} za commit ${g.commit.slice(0, 12)} brez pregleda kode (izrecen ukaz v zavihku).`);
+    }
     const kljuc = `${root}\u0000${g.tok}`;
     if (zasedeni.has(kljuc) || s.gradnje.some((x) => x.tok === g.tok && zasedaTok(x, zdaj))) throw new GradnjaNapaka("tok-zaseden");
     zasedeni.add(kljuc);
@@ -1013,7 +1025,10 @@ export async function ukazGradenj(token: string | null, ukaz: unknown, dir?: str
       await dodajPredlog(root, "lastnik", u.tok, u.veja, o);
       break;
     case "potrdi": {
-      const g = await potrdi(root, u.id, u.zgostitev, o);
+      // naloga 49: »Zgradi brez pregleda« samo kot izrecen ukaz lastnika v zavihku (strogo true), nikoli z dovoljenjem za podobne
+      const brez = u.brezPregleda === true;
+      if (brez && u.podobne === true) throw new GradnjaNapaka("pregled");
+      const g = await potrdi(root, u.id, u.zgostitev, o, brez);
       // »Velja tudi za vse podobne« (samo strogo true iz seje lastnika): isti tok in ista veja; namestitev ostane vsakic
       if (u.podobne === true) await zapisiDovoljenje(root, "gradnja", { tok: g.tok, veja: g.veja }, { kdo: "lastnik" });
       break;
