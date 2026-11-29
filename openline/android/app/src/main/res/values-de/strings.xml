@@ -140,6 +140,9 @@
     <string name="adbkey_switch">Erinnern, bevor Android die Kopplung für das Anruf-Audio entfernt</string>
     <string name="adbkey_switch_note">Android entfernt Kopplungen für kabelloses Debugging standardmäßig nach 7 Tagen, auch wenn sie genutzt werden. Lina prüft etwa zweimal täglich, erinnert etwa einen Tag vorher und meldet, wenn kabelloses Debugging aus ist. Geht die Kopplung verloren, meldet Lina das immer.</string>
     <string name="adbkey_lost_status">Android hat Linas Kopplung entfernt, daher kann Lina im Anruf weder hören noch sprechen. Tippen Sie auf die Schaltfläche unten, um neu zu koppeln.</string>
+    <string name="adbkey_renew_switch">Kopplung für den Anrufton automatisch erneuern</string>
+    <string name="adbkey_renew_note">Etwa alle 5 Tage erneuert Lina ihre eigene Kopplung selbst, solange der Anrufton läuft und Sie im WLAN mit aktiviertem kabellosem Debugging sind. Die Kopplung ist nur wenige Sekunden und nur für Linas Schlüssel offen. Schlägt die Erneuerung fehl, erinnert Lina Sie wie bisher.</string>
+    <string name="adbkey_renew_next">Die Kopplung wird automatisch erneuert; nächste: %1$s</string>
     <plurals name="adbkey_pair_note">
         <item quantity="one">Android entfernt diese Kopplung nach %1$d Tag von selbst; Lina erinnert Sie einen Tag vorher und meldet es, sobald sie das Fehlen bemerkt.</item>
         <item quantity="other">Android entfernt diese Kopplung nach %1$d Tagen von selbst; Lina erinnert Sie einen Tag vorher und meldet es, sobald sie das Fehlen bemerkt.</item>

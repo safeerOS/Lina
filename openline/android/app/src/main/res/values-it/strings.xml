@@ -140,6 +140,9 @@
     <string name="adbkey_switch">Avvisami prima che Android rimuova l’accoppiamento dell’audio delle chiamate</string>
     <string name="adbkey_switch_note">Per impostazione predefinita Android rimuove gli accoppiamenti del debug wireless dopo 7 giorni, anche se usati. Lina controlla circa due volte al giorno, ti avvisa circa un giorno prima e ti dice quando il debug wireless è disattivato. Se l’accoppiamento si perde, Lina ti avvisa sempre.</string>
     <string name="adbkey_lost_status">Android ha rimosso l’accoppiamento di Lina, quindi Lina non può sentire né parlare nelle chiamate. Tocca il pulsante qui sotto per accoppiare di nuovo.</string>
+    <string name="adbkey_renew_switch">Rinnova automaticamente l\'associazione per l\'audio delle chiamate</string>
+    <string name="adbkey_renew_note">Circa ogni 5 giorni, mentre l\'audio delle chiamate è attivo e sei sulla rete Wi-Fi con il debug wireless attivo, Lina rinnova da sola la propria associazione. L\'associazione resta aperta solo pochi secondi e solo per la chiave di Lina. Se il rinnovo non riesce, Lina te lo ricorda come prima.</string>
+    <string name="adbkey_renew_next">L\'associazione si rinnova automaticamente; prossima: %1$s</string>
     <plurals name="adbkey_pair_note">
         <item quantity="one">Android rimuove da solo questo accoppiamento dopo %1$d giorno; Lina ti avvisa un giorno prima e quando si accorge che non c’è più.</item>
         <item quantity="many">Android rimuove da solo questo accoppiamento dopo %1$d giorni; Lina ti avvisa un giorno prima e quando si accorge che non c’è più.</item>

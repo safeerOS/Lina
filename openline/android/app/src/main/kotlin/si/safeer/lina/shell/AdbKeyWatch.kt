@@ -64,7 +64,8 @@ object AdbKeyWatch {
     fun nastavi(c: Context, vklop: Boolean) {
         shramba(c).edit().putBoolean(K_VKLOP, vklop).apply()
         if (vklop) { nacrtuj(c); return }
-        c.getSystemService(JobScheduler::class.java)?.cancel(ID_NALOGE)
+        // naloga je skupna z obnovo (naloga 94): ustavi jo sele, ko sta izklopljena oba
+        if (!obnovaVklopljena(c)) c.getSystemService(JobScheduler::class.java)?.cancel(ID_NALOGE)
         // opomnik ali izklop izgine s stikalom; obvestilo o dejanski izgubi ostane (slepi pregled 2, 5.3)
         if (!izgubljeno(c)) { preklici(c); shramba(c).edit().remove(K_ZADNJE).apply() }
     }
@@ -105,7 +106,7 @@ object AdbKeyWatch {
 
     /** Periodicno (12 h, brez omrezja, prezivi ponovni zagon); ze nacrtovane ne nadomesti. */
     fun nacrtuj(c: Context) {
-        if (!vklopljeno(c)) return
+        if (!vklopljeno(c) && !obnovaVklopljena(c)) return
         val js = c.getSystemService(JobScheduler::class.java) ?: return
         if (js.getPendingJob(ID_NALOGE) != null) return
         runCatching {
@@ -122,7 +123,8 @@ object AdbKeyWatch {
     fun obZagonu(c: Context) {
         val ac = c.applicationContext
         nacrtuj(ac)
-        Thread({ runCatching { preveri(ac) } }, "lina-adb-kljuc").start()
+        // Naloga 94: najprej obnova (uspeh preklice opomnik), nato preverba naloge 89.
+        Thread({ runCatching { obnovi(ac) }; runCatching { preveri(ac) } }, "lina-adb-kljuc").start()
     }
 
     /** Ena preverba; samo branje dveh nastavitev in lastne shrambe. */
@@ -148,6 +150,109 @@ object AdbKeyWatch {
             shramba(c).edit().putString(K_ZADNJE, AdbPairingWatch.noticeKey(v, dejstva.pairedAtMs)).apply()
         }
         return v
+    }
+
+    // --- Naloga 94: samodejna obnova lastne seznanitve (AdbPairingRenewal) ---
+    private const val K_OBNOVA = "samodejna_obnova"
+    private const val K_POSKUS = "obnova_poskus_ms"
+    /** Seznanjanje je bilo odprto in zapiranje ni potrjeno: naslednja preverba z zivo lupino ga zapre. */
+    private const val K_ODPRTO = "obnova_odprto"
+    private const val VRSTA_SEZNANJANJA = "_adb-tls-pairing._tcp"
+    private val obnovaTece = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun obnovaVklopljena(c: Context): Boolean = shramba(c).getBoolean(K_OBNOVA, true)
+
+    fun nastaviObnovo(c: Context, vklop: Boolean) {
+        shramba(c).edit().putBoolean(K_OBNOVA, vklop).apply()
+        if (vklop) nacrtuj(c) else if (!vklopljeno(c)) c.getSystemService(JobScheduler::class.java)?.cancel(ID_NALOGE)
+    }
+
+    /** Za Pripravo telefona; null = obnova ne tece (izklop, ni seznanjeno, izgubljeno, Android ne odstranjuje, neznana starost). */
+    fun naslednjaObnova(c: Context): Long? {
+        if (!obnovaVklopljena(c) || !ShellLauncher.isPaired(c) || izgubljeno(c)) return null
+        return si.safeer.lina.protocol.AdbPairingRenewal.nextAt(seznanjeno(c), dovoljenoMs(c))?.takeIf { it > 0L }
+    }
+
+    /**
+     * Ce je cas, lupina za nekaj sekund odpre seznanjanje z nakljucnim geslom, Lina se seznani s svojim kljucem na 127.0.0.1,
+     * lupina zapre. Uspeh osvezi cas seznanitve (obSeznanitvi); neuspeh nicesar ne pozabi, opomnik naloge 89 ostane.
+     * Klici izven glavne niti; hkrati tece najvec ena obnova.
+     */
+    fun obnovi(c: Context) {
+        if (!obnovaTece.compareAndSet(false, true)) return
+        try {
+            val client = ShellClient(c)
+            val tece = client.isRunning()
+            if (tece && shramba(c).getBoolean(K_ODPRTO, false) && client.closePairing()) {
+                shramba(c).edit().putBoolean(K_ODPRTO, false).apply()
+            }
+            val cr = c.contentResolver
+            val now = System.currentTimeMillis()
+            val dejstva = si.safeer.lina.protocol.AdbPairingRenewal.Facts(
+                enabled = obnovaVklopljena(c),
+                paired = ShellLauncher.isPaired(c),
+                lost = izgubljeno(c),
+                pairedAtMs = seznanjeno(c),
+                allowedMs = dovoljenoMs(c),
+                // neberljivo tu pomeni NE: vrat brez dokaza o potrjenem omrezju ne odpiramo
+                wirelessOn = runCatching { Settings.Global.getInt(cr, NASTAVITEV_BREZZICNO) == 1 }.getOrDefault(false),
+                onWifi = si.safeer.lina.transport.DeviceHealth.isOnWifi(c),
+                shellRunning = tece,
+                lastAttemptMs = shramba(c).getLong(K_POSKUS, 0L),
+                nowMs = now,
+            )
+            if (si.safeer.lina.protocol.AdbPairingRenewal.decide(dejstva) != si.safeer.lina.protocol.AdbPairingRenewal.Decision.RENEW) return
+            shramba(c).edit().putLong(K_POSKUS, now).putBoolean(K_ODPRTO, true).commit()
+            val skrivnost = si.safeer.lina.protocol.AdbPairingRenewal.newSecret(java.security.SecureRandom())
+            val izid = runCatching {
+                si.safeer.lina.protocol.AdbPairingRenewal.run(object : si.safeer.lina.protocol.AdbPairingRenewal.Steps {
+                    override fun open(secret: si.safeer.lina.protocol.AdbPairingRenewal.Secret) = client.openPairing(secret)
+                    override fun findPort(secret: si.safeer.lina.protocol.AdbPairingRenewal.Secret, timeoutMs: Long) = najdiVrata(c, secret.name, timeoutMs)
+                    override fun pair(port: Int, secret: si.safeer.lina.protocol.AdbPairingRenewal.Secret) =
+                        runCatching { ShellLauncher.pair(c, port, secret.password) }.isSuccess
+                    override fun close() {
+                        if (client.closePairing()) shramba(c).edit().putBoolean(K_ODPRTO, false).apply()
+                    }
+                }, skrivnost)
+            }.getOrNull()
+            // brez gesla in vrat v dnevniku
+            android.util.Log.i("AdbKeyWatch", "obnova seznanitve: ${izid ?: "napaka"}")
+        } finally {
+            obnovaTece.set(false)
+        }
+    }
+
+    /** mDNS kot PairingService; sprejme samo storitev z nasim nakljucnim imenom, naslov zavrze (seznanitev gre na 127.0.0.1). */
+    @Suppress("DEPRECATION")
+    private fun najdiVrata(c: Context, ime: String, rokMs: Long): Int? {
+        val nsd = c.getSystemService(android.net.nsd.NsdManager::class.java) ?: return null
+        val vrata = java.util.concurrent.atomic.AtomicInteger(-1)
+        val razreseno = java.util.concurrent.atomic.AtomicBoolean(false)
+        val konec = java.util.concurrent.CountDownLatch(1)
+        val iskanje = object : android.net.nsd.NsdManager.DiscoveryListener {
+            override fun onServiceFound(info: android.net.nsd.NsdServiceInfo) {
+                if (info.serviceName != ime || !razreseno.compareAndSet(false, true)) return
+                nsd.resolveService(info, object : android.net.nsd.NsdManager.ResolveListener {
+                    override fun onServiceResolved(r: android.net.nsd.NsdServiceInfo) {
+                        if (r.serviceName == ime) vrata.set(r.port)
+                        konec.countDown()
+                    }
+                    override fun onResolveFailed(r: android.net.nsd.NsdServiceInfo, napaka: Int) { konec.countDown() }
+                })
+            }
+            override fun onStartDiscoveryFailed(t: String, napaka: Int) { konec.countDown() }
+            override fun onStopDiscoveryFailed(t: String, napaka: Int) = Unit
+            override fun onDiscoveryStarted(t: String) = Unit
+            override fun onDiscoveryStopped(t: String) = Unit
+            override fun onServiceLost(info: android.net.nsd.NsdServiceInfo) = Unit
+        }
+        nsd.discoverServices(VRSTA_SEZNANJANJA, android.net.nsd.NsdManager.PROTOCOL_DNS_SD, iskanje)
+        try {
+            konec.await(rokMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } finally {
+            runCatching { nsd.stopServiceDiscovery(iskanje) }
+        }
+        return vrata.get().takeIf { it > 0 }
     }
 
     private fun preklici(c: Context) {
@@ -185,6 +290,7 @@ class AdbKeyWatchJob : JobService() {
     override fun onStartJob(p: JobParameters): Boolean {
         val ac = applicationContext
         Thread({
+            runCatching { AdbKeyWatch.obnovi(ac) }
             runCatching { AdbKeyWatch.preveri(ac) }
             jobFinished(p, false)
         }, "lina-adb-kljuc").start()

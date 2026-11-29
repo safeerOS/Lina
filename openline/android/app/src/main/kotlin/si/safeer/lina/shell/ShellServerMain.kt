@@ -3,6 +3,7 @@ package si.safeer.lina.shell
 import android.os.Process
 import android.util.Log
 import si.safeer.lina.audio.CallAudioEngine
+import si.safeer.lina.protocol.AdbPairingRenewal
 import si.safeer.lina.protocol.MediaStream
 import si.safeer.lina.protocol.ShellAuth
 import si.safeer.lina.protocol.ShellCrashGuard
@@ -99,6 +100,30 @@ object ShellServerMain {
                 }
             }
             "stop" -> engine.stop(op["callId"]?.takeIf { it.isNotEmpty() })
+            // Naloga 94: geslo izbere Lina, gre samo po overjenem 127.0.0.1 in nikoli v dnevnik.
+            AdbPairingRenewal.OP_OPEN -> {
+                val secret = AdbPairingRenewal.parseOpen(raw)
+                    ?: return JSONObject().put("ok", false).put("error", "zavrnjeno")
+                if (!pairingWindow.tryOpen()) return JSONObject().put("ok", false).put("error", "odprto")
+                if (!runCatching { AdbPairingBinder.open(secret.name, secret.password) }.isSuccess) {
+                    runCatching { AdbPairingBinder.close() }
+                    pairingWindow.close()
+                    return JSONObject().put("ok", false).put("error", "adb")
+                }
+                Thread({
+                    Thread.sleep(AdbPairingRenewal.WINDOW_MS)
+                    if (pairingWindow.overdue()) {
+                        runCatching { AdbPairingBinder.close() }
+                        pairingWindow.close()
+                    }
+                }, "lina-seznanjanje-cuvaj").apply { isDaemon = true }.start()
+            }
+            // Tudi brez odprtega okna: po smrti prejsnje lupine je seznanjanje morda se odprto (native_pairing_wait nima roka).
+            AdbPairingRenewal.OP_CLOSE -> {
+                val closed = runCatching { AdbPairingBinder.close() }.isSuccess
+                pairingWindow.close()
+                if (!closed) return JSONObject().put("ok", false).put("error", "adb")
+            }
             "exit" -> Thread {
                 engine.stop()
                 Thread.sleep(200)
@@ -108,6 +133,8 @@ object ShellServerMain {
         }
         return ok
     }
+
+    private val pairingWindow = AdbPairingRenewal.Window { System.currentTimeMillis() }
 
     private fun exitWith(message: String): Nothing {
         Log.e(TAG, message)

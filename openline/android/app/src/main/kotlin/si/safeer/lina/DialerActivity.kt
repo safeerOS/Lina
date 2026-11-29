@@ -1253,7 +1253,7 @@ class DialerActivity : Activity() {
             null -> Triple(false, getString(R.string.audio_checking), null)
             CallAudioBridge.Status.READY -> Triple(
                 true,
-                if (held) getString(R.string.audio_ready_held) else getString(R.string.audio_ready_detached),
+                (if (held) getString(R.string.audio_ready_held) else getString(R.string.audio_ready_detached)) + obnovaVrstica(),
                 getString(R.string.wireless_debugging),
             )
             CallAudioBridge.Status.STOPPED ->
@@ -1270,6 +1270,13 @@ class DialerActivity : Activity() {
             )
         }
         stepAudio.render(done, text, action)
+    }
+
+    /** Naloga 94: »Seznanitev se obnavlja samodejno; naslednja: <datum>«; prazno, ko obnova ne tece. */
+    private fun obnovaVrstica(): String {
+        val ob = si.safeer.lina.shell.AdbKeyWatch.naslednjaObnova(this) ?: return ""
+        val datum = android.text.format.DateFormat.getMediumDateFormat(this).format(java.util.Date(maxOf(ob, System.currentTimeMillis())))
+        return "\n" + getString(R.string.adbkey_renew_next, datum)
     }
 
     /**
