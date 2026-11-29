@@ -11,7 +11,7 @@ import { setupOwner } from "./auth.server.ts";
 import { stanjeAvtonomije } from "./avtonomija.server.ts";
 import { zabeleziZdravjePrijave } from "./google-prijava-stanje.ts";
 import {
-  jeNapakaVira, skupajPotreb, stanjeGoogla, stanjeSipa, vrsticePotreb, zKlici, type IzidVira,
+  jeNapakaVira, jePrijavaObvezna, skupajPotreb, stanjeGoogla, stanjeSipa, vrsticePotreb, zKlici, type IzidVira,
 } from "./kaj-potrebuje-tebe.ts";
 import {
   DATOTEKA_KAJ_POTREBUJE, jeKajPotrebujeVklopljeno, kajPotrebujeTebe, nastaviKajPotrebuje, stanjePovezav,
@@ -34,10 +34,11 @@ const predlog = (id: string, stanje: string, ustvarjeno: string) => ({
 });
 
 describe("NALOGA-90 (1): kaj potrebuje tebe", () => {
-  it("samo lastnik; tuj ali prazen zeton zavrnjen", async () => {
+  it("samo lastnik; tuj ali prazen zeton zavrnjen z napako seje, ki jo kartica skrije (ne »ne morem prebrati«)", async () => {
     const { dir } = await nova();
-    await assert.rejects(kajPotrebujeTebe(null, dir, ZDAJ));
-    await assert.rejects(kajPotrebujeTebe("napacen", dir, ZDAJ));
+    await assert.rejects(kajPotrebujeTebe(null, dir, ZDAJ), (e) => jePrijavaObvezna(e));
+    await assert.rejects(kajPotrebujeTebe("napacen", dir, ZDAJ), (e) => jePrijavaObvezna(e));
+    assert.equal(jePrijavaObvezna(new Error("EACCES")), false);
   });
 
   it("zbere cakajoce iz pravih datotek: predlogi n8n (brez poteklih), nujna posta; brez besedila poste v odgovoru", async () => {

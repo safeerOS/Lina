@@ -33,6 +33,12 @@ export const STRAN_VIRA: Record<VirPotrebe, string> = {
 /** Sidro (id razdelka) za globoko povezavo v podokno (podokna.tsx bere #sidro); brez sidra = privzeto podokno strani. */
 export const SIDRO_VIRA: Partial<Record<VirPotrebe, string>> = { avtonomija: "zn-avtonomija", povezave: "nast-dodatki" };
 
+/** Napaka seje (LinaAuthError, auth.server.ts:21): ni lastnika ali je seja potekla - kartice ni, to ni »ne morem prebrati«. */
+export function jePrijavaObvezna(napaka: unknown): boolean {
+  const m = napaka instanceof Error ? napaka.message : typeof napaka === "string" ? napaka : "";
+  return m.includes("Prijava je obvezna.");
+}
+
 export const jeNapakaVira = (i: IzidVira): i is { vir: VirPotrebe; napaka: true } => "napaka" in i;
 
 /** Vrstice za prikaz: samo viri z vsaj enim cakajocim ali z napako branja, v stalnem vrstnem redu. */

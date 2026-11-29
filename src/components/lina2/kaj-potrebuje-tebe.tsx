@@ -8,7 +8,7 @@ import { NAMIG, Podrazdelek } from "@/components/ui-lina.tsx";
 import { tF, type BesedaF } from "@/lib/lina/besedila-founderos.ts";
 import { kajPotrebujeTebeFn, nastaviKajPotrebujeFn, stanjeKajPotrebujeFn, stanjePovezavFn } from "@/lib/lina/functions.ts";
 import {
-  SIDRO_VIRA, STRAN_VIRA, jeNapakaVira, skupajPotreb, vrsticePotreb, zKlici,
+  SIDRO_VIRA, STRAN_VIRA, jeNapakaVira, jePrijavaObvezna, skupajPotreb, vrsticePotreb, zKlici,
   type IdPovezave, type IzidVira, type KajPotrebujeTebe, type Povezava, type StanjePovezave, type VirPotrebe,
 } from "@/lib/lina/kaj-potrebuje-tebe.ts";
 
@@ -51,7 +51,7 @@ export function KajPotrebujeTebeKartica({ nepregledaniKlici, onOdpri, kdaj, stra
       const st = ++zadnji;
       void kajPotrebujeTebeFn()
         .then((s) => (ziv && st === zadnji ? setStanje(s) : undefined))
-        .catch(() => (ziv && st === zadnji ? setStanje("napaka") : undefined));
+        .catch((e) => (ziv && st === zadnji ? setStanje(jePrijavaObvezna(e) ? null : "napaka") : undefined));
     };
     osvezi();
     const c = setInterval(osvezi, OSVEZI_MS);
