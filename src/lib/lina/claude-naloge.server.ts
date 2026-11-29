@@ -198,7 +198,9 @@ export function standardnePoti(dom: string = homedir()): string[] {
   ];
 }
 
-export function dopolniPath(pathNiz?: string, dom: string = homedir()): string {
+export function dopolniPath(pathNiz?: string, dom: string = homedir(), windows: boolean = jeWindows()): string {
+  // naloga 82: na Windows bi bile /usr/bin ... mape na korenu trenutnega diska (ustvari jih lahko vsak uporabnik) pred sistemskimi
+  if (windows) return pathNiz ?? "";
   const obstojece = (pathNiz ?? "").split(path.delimiter).filter(Boolean);
   const prednostne = [
     path.join(dom, ".local/bin"),

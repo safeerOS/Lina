@@ -910,7 +910,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
             return napaka(`Besedilo staraVsebina se v datoteki pojavi ${pojavitve}-krat. Navedite vec konteksta za enolicno zamenjavo.`);
           }
 
-          celotnaNova = obstojeca.replace(staraVsebina, novaVsebina);
+          // naloga 82: funkcija kot zamenjava - sicer replace razsiri $&, $$, $` in $' v novi vsebini (lupina, regex)
+          celotnaNova = obstojeca.replace(staraVsebina, () => novaVsebina);
         } else {
           celotnaNova = novaVsebina;
         }

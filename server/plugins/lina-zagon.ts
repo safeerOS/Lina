@@ -12,7 +12,9 @@ const ZETONI = Symbol.for("lina.zetoni.lupine");
 type Globalno = { [KLJUC]?: string; [ZETONI]?: { lupina?: string; koncaj?: string; prevzeto?: boolean } };
 
 /** Standardne poti za uporabniske in sistemske programe, ki v GUI okoljih (desktop/systemd) pogosto manjkajo v PATH. */
-function dopolniPath(pathNiz?: string, dom: string = homedir()): string {
+function dopolniPath(pathNiz?: string, dom: string = homedir(), windows: boolean = process.platform === "win32"): string {
+  // naloga 82: na Windows bi bile /usr/bin ... mape na korenu trenutnega diska (ustvari jih lahko vsak uporabnik) pred sistemskimi
+  if (windows) return pathNiz ?? "";
   const obstojece = (pathNiz ?? "").split(path.delimiter).filter(Boolean);
   const prednostne = [
     path.join(dom, ".local/bin"),

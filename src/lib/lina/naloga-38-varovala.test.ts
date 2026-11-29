@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -185,6 +185,20 @@ test("A10/C9: dopolniPath - sistemske mape pred uporabniskimi", () => {
   const p = dopolniPath("/home/u/.local/bin:/usr/bin:/bin", "/home/u").split(path.delimiter);
   assert.ok(p.indexOf("/usr/bin") < p.indexOf("/home/u/.local/bin"), p.join(":"));
   assert.ok(p.indexOf("/bin") < p.indexOf("/home/u/bin"), p.join(":"));
+});
+
+test("naloga 82: dopolniPath na Windows PATH pusti nespremenjen (\\usr\\bin na korenu diska lahko ustvari vsak uporabnik)", async () => {
+  const win = "C:\\Windows\\system32;C:\\Program Files\\Git\\cmd";
+  assert.equal(dopolniPath(win, "C:\\Users\\u", true), win);
+  assert.equal(dopolniPath(undefined, "C:\\Users\\u", true), "");
+  // kopija v vticniku (ne sme uvoziti kode Line) mora ostati enaka tej funkciji
+  const telo = (s: string) => s.slice(s.indexOf("function dopolniPath"), s.indexOf("\n}\n", s.indexOf("function dopolniPath"))).split("\n").slice(1).join("\n");
+  const koren = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../..");
+  const vticnik = await readFile(path.join(koren, "server/plugins/lina-zagon.ts"), "utf8");
+  const lina = await readFile(path.join(koren, "src/lib/lina/claude-naloge.server.ts"), "utf8");
+  assert.ok(telo(lina).includes("if (windows)"), "varovalo Windows v claude-naloge.server.ts");
+  assert.equal(telo(vticnik), telo(lina), "telo dopolniPath v vticniku in v claude-naloge.server.ts");
+  assert.match(vticnik, /function dopolniPath\(pathNiz\?: string, dom: string = homedir\(\), windows: boolean = process\.platform === "win32"\)/);
 });
 
 async function prostaVrata(): Promise<number> {
