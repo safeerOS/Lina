@@ -42,6 +42,7 @@ import type { StanjeNamestitve } from "@/lib/lina/omniroute-namestitev.server.ts
 import { jeLokalniPrivzeti, OmniRouteNamestitev } from "@/components/omniroute-namestitev.tsx";
 import { LokalniMozgani } from "@/components/lokalni-mozgani.tsx";
 import { PrimerjavaMozganov, RazvrscanjePoste } from "@/components/primerjava-mozganov.tsx";
+import { KajPotrebujeStikalo, StanjePovezavPregled } from "@/components/lina2/kaj-potrebuje-tebe.tsx";
 import { MejaPorabeKartica } from "@/components/lina2/poraba.tsx";
 import { stanjeOmnirouteFn, shraniOmnirouteFn, pozabiOmnirouteFn, stanjeNamestitveOmnirouteFn, namestiOmnirouteFn, odstraniOmnirouteFn, preveriOmnirouteFn, readBrainFn, logoutFn, setupOwnerFn, phoneTurn, publishLine, speak, saveBrainFn, checkBrainFn, chooseStorageFn, savePravilaFn, dodajVrzelFn, vajaKlicaFn, preberiSpletFn, preberiPredlogFn, potekSpletaFn, potrdiPredlogFn, zavrziPredlogFn, pogledMapeZapiskovFn, izberiMapoZapiskovFn, odpriMapoZapiskovFn, seznamZapiskovFn, preberiZapisekFn, preberiPosnetekFn, zdruziZapiskeFn, povzetekKlicateljaFn } from "@/lib/lina/functions.ts";
 import type { MapaZapiskov, Zapisek, ZapisekVsebina } from "@/lib/lina/zapiski.ts";
@@ -4138,6 +4139,8 @@ function DodatkiPanel({ pravila, busy, onChange, onSave, onError }: { pravila: P
       </ul>
       <p className="mt-2 max-w-prose text-xs text-[var(--color-moss)]">{t("uiDodatkiOpomba")}</p>
       <RazvrscanjePoste busy={busy} onError={onError} />
+      <KajPotrebujeStikalo busy={busy} onError={onError} />
+      <StanjePovezavPregled />
       <SonioxNastavitve
         vklop={pravila.sonioxVklop === true}
         busy={busy}
