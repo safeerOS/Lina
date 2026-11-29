@@ -464,8 +464,9 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
           const zdaj = await lstat(d.pot).catch(() => null);
           if (!zdaj?.isFile() || zdaj.dev !== vsebina.dev || zdaj.ino !== vsebina.ino || zdaj.size !== vsebina.size || zdaj.mtimeMs !== vsebina.mtimeMs) return napaka(b.datotekaSeJeSpremenila);
           const r = await klic(b, argumentiLinka({ ukaz: "send", naprava: n.id, vsebina: vsebina.kopija }), ROK_POSILJANJA_MS);
-          // shortcut: po roku Control morda se bere kopijo - ostane v <podatki>/posiljanje/p-* (0700) brez samodejnega ciscenja; ciscenje ob zagonu, ce bo rok pogost
-          if (!r.ok && r.potekel) pocisti = false;
+          // shortcut: ob roku ali napaki po klicu Control posiljko morda se ima v vrsti (caka do 24 h) - kopija ostane v
+          // <podatki>/posiljanje/p-* (0700) brez samodejnega ciscenja; ciscenje ob zagonu, ce bo to pogosto
+          pocisti = r.ok;
           if (!r.ok) return napaka(r.potekel ? b.posiljanjeNeznano : r.napaka);
           if (r.j.id !== n.id) return napaka(b.drugaNaprava);
           return { ok: true, rezultat: `Datoteka ${path.basename(d.pot)} je poslana napravi "${n.ime}" (potrdil lastnik).` };

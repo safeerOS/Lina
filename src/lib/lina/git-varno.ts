@@ -6,7 +6,7 @@
  * (filter.*, merge.*.driver, diff.*, include*, core.worktree, core.sshCommand, gpg.*, alias.* ...) = zavrnitev.
  */
 export const VARNE_NASTAVITVE =
-  /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|eol|safecrlf|quotepath|hookspath|fsmonitor|attributesfile|longpaths|checkstat|trustctime)|extensions\.(objectformat|worktreeconfig)|remote\..+\.(url|pushurl|fetch|prune|prunetags|tagopt|mirror|skipdefaultupdate|gh-resolved)|branch\..+\.(remote|pushremote|merge|rebase|description|vscode-merge-base)|submodule\..+\.(url|active)|user\.(name|email)|(commit|tag)\.gpgsign|init\.defaultbranch|pull\.(rebase|ff)|push\.default|lfs\.repositoryformatversion)$/i;
+  /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|eol|safecrlf|quotepath|hookspath|fsmonitor|attributesfile|longpaths|checkstat|trustctime)|extensions\.(objectformat|worktreeconfig)|remote\..+\.(url|pushurl|fetch|prune|prunetags|tagopt|mirror|skipdefaultupdate|gh-resolved)|branch\..+\.(remote|pushremote|merge|rebase|description|vscode-merge-base)|submodule\..+\.(url|active)|user\.(name|email)|(commit|tag)\.gpgsign|init\.defaultbranch|pull\.(rebase|ff)|push\.default|lfs\.repositoryformatversion|coderabbit\..+)$/i;
 
 /**
  * Naloga 61 (svetovalec po slepem pregledu): agent brez kopije ima izvirni projekt zapisljiv (ovojPeskovnika), zato tudi pripeta
@@ -14,5 +14,5 @@ export const VARNE_NASTAVITVE =
  * dovoljenih), da lastnikovi neizvrsljivi kljuci (coderabbit.*, branch.*) ne ustavijo razvojnega toka.
  */
 export const IZVRSLJIVE_NASTAVITVE =
-  /^(filter\.|include(if)?\.|gpg\.|credential\.|url\.|uploadpack\.|pager\.|diff\..+\.(textconv|command)$|merge\..+\.driver$|core\.(sshcommand|gitproxy|askpass|pager|editor|alternaterefscommand|worktree)$|remote\..+\.(uploadpack|receivepack|proxy|vcs)$|sequence\.editor$|submodule\..+\.update$)/i;
+  /^(filter\.|include(if)?\.|gpg\.|credential\.|url\.|uploadpack\.|pager\.|diff\..+\.(textconv|command)$|merge\..+\.driver$|core\.(sshcommand|gitproxy|askpass|pager|editor|alternaterefscommand|worktree)$|remote\..+\.(uploadpack|receivepack|proxy|vcs)$|sequence\.editor$|submodule\..+\.update$|http\.|protocol\.|diff\.external$|extensions\.partialclone$|remote\..+\.(promisor|partialclonefilter)$)/i;
 

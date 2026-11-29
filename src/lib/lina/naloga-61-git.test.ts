@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import * as rt from "./razvojni-tok.server.ts";
-import { odstraniDelovnoKopijo } from "./delovna-kopija.server.ts";
+import { odstraniDelovnoKopijo, ustvariDelovnoKopijo } from "./delovna-kopija.server.ts";
 
 const AVTOR = { GIT_AUTHOR_NAME: "Safeer", GIT_AUTHOR_EMAIL: "info@safeer.si", GIT_COMMITTER_NAME: "Safeer", GIT_COMMITTER_EMAIL: "info@safeer.si" };
 const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, ...args], { env: { ...process.env, ...AVTOR }, encoding: "utf8" }).trim();
@@ -83,7 +83,8 @@ describe("naloga 61: git na kopiji ne izvede nastavitev iz peskovnika", () => {
   it("repozitorij, zapisan kot kopija (pot = izvor, .git v zapisljivi mapi): nastavitev se preveri, fsmonitor in filter se ne izvedeta", async () => {
     for (const vektor of ["fsmonitor", "filter"] as const) {
       const e = await okolje(vektor, "izvor");
-      assert.match(await zavrni(rt.stanjeKopije(e.kopija)), /ni varna \((coderabbit|filter)\./);
+      // coderabbit.* je med varnimi; fsmonitor je dovoljen kljuc (nevtralizira ga -c), filter.* ne
+      assert.match(await zavrni(rt.stanjeKopije(e.kopija)), vektor === "filter" ? /ni varna \(filter\./ : /^uspelo/);
       assert.equal(existsSync(e.znak), false, `${vektor} se je izvedel`);
     }
   });
@@ -153,6 +154,39 @@ describe("naloga 61: git na kopiji ne izvede nastavitev iz peskovnika", () => {
       assert.match(r.sporocilo, /ni varna/);
       assert.equal(existsSync(e.znak), false, `${kljuc} se je izvedel`);
     }
+  });
+
+  it("pripeta nastavitev: http.* in partial clone (promisor) sta izvrsljiva oz. preusmerita promet - zavrnitev", async () => {
+    for (const [kljuc, vrednost] of [["http.sslVerify", "false"], ["remote.origin.promisor", "true"], ["extensions.partialClone", "origin"]] as const) {
+      const e = await okolje("fsmonitor");
+      g(e.izvor, "config", kljuc, vrednost);
+      assert.match(await zavrni(rt.stanjeKopije({ pot: e.kopija, izvor: e.izvor })), /ni varna/, kljuc);
+    }
+  });
+
+  it("ustvari kopijo iz izvora s podtaknjenim kavljem post-checkout in filtrom smudge (agent brez kopije): nic se ne izvede", async () => {
+    const baza = await realpath(await mkdtemp(path.join(os.tmpdir(), "lina-n61u-")));
+    const izvor = path.join(baza, "projekt");
+    await mkdir(izvor, { recursive: true });
+    g(izvor, "init", "-q", "-b", "main");
+    await writeFile(path.join(izvor, "a.ts"), "export const a = 1;\n");
+    await writeFile(path.join(izvor, ".gitattributes"), "* filter=zlo\n");
+    g(izvor, "add", "-A");
+    g(izvor, "commit", "-q", "-m", "zacetek");
+    g(izvor, "config", "coderabbit.defaultBranch", "main");
+    const znak = path.join(baza, "izvedeno");
+    await writeFile(path.join(izvor, ".git", "hooks", "post-checkout"), `#!/bin/sh\ntouch '${znak}'\n`);
+    await chmod(path.join(izvor, ".git", "hooks", "post-checkout"), 0o755);
+    const meje = { dovoljene: [baza], prepovedane: [] };
+    const r1 = await ustvariDelovnoKopijo({ izvornaPot: izvor, imeKopije: "projekt-delo-1", nacin: "git-worktree", meje });
+    assert.ok(r1.ok, JSON.stringify(r1));
+    assert.equal(existsSync(znak), false, "kavelj post-checkout se je izvedel");
+    await writeFile(path.join(baza, "smudge.sh"), `#!/bin/sh\ntouch '${znak}'\ncat\n`);
+    await chmod(path.join(baza, "smudge.sh"), 0o755);
+    g(izvor, "config", "filter.zlo.smudge", path.join(baza, "smudge.sh"));
+    const r2 = await ustvariDelovnoKopijo({ izvornaPot: izvor, imeKopije: "projekt-delo-2", nacin: "git-worktree", meje });
+    assert.ok(!r2.ok && /ni varna \(filter\./.test(r2.napaka), JSON.stringify(r2));
+    assert.equal(existsSync(znak), false, "filter smudge se je izvedel");
   });
 
   it("izvor je sam worktree (.git je datoteka): upravna mapa kopije v skupni mapi, lastnikov coderabbit.* ne ustavi toka", async () => {

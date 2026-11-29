@@ -165,7 +165,7 @@ const ni = (s: string): never => { throw new RazvojNapaka(s); };
  * navadna kopija z .git): lokalna nastavitev samo iz VARNE_NASTAVITVE in remote samo origin, sicer zavrnitev, preden se pozene karkoli
  * drugega. Vedno brez kavljev, fsmonitorja, podmodulov, globalne in sistemske nastavitve (tam so gonilniki filtrov).
  */
-export const GIT_VARNO = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null", "-c", "log.showSignature=false", "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all"];
+export const GIT_VARNO = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null", "-c", "log.showSignature=false", "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-c", "protocol.ext.allow=never", "-c", "gc.auto=0", "-c", "maintenance.auto=false"];
 export const GIT_OKOLJE_VARNO = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_ATTR_NOSYSTEM: "1", GIT_NO_REPLACE_OBJECTS: "1" };
 
 /**
@@ -764,6 +764,8 @@ export async function potisniVejo(root: string, o: { mapa: string; commit: strin
   // krog 3 #4: nastavitve gita, ki preusmerijo potisk ali ukaz ssh (insteadOf, pushInsteadOf, sshCommand, receivepack, proxy) = ni potiska
   const pripeto = await okoljeKopije(z, k);
   const preusmeritve = await z("git", ["-C", k.pot, ...GIT_VARNO, "config", "--get-regexp", "^(url\\..*\\.(push)?insteadof|core\\.sshcommand|remote\\..*\\.(receivepack|proxy)|http\\..*proxy)$"], { cwd: k.pot, rokMs: 30_000, env: { ...okoljeOrodij(process.env, true), GIT_CONFIG_NOSYSTEM: "1", ...pripeto } });
+  // slepi pregled 61 (2. krog) #7: koda 1 = ni zadetka; druga koda = nastavitev ni prebrana
+  if (preusmeritve.koda !== 0 && preusmeritve.koda !== 1) ni("Nastavitev gita kopije ni bilo mogoce prebrati: potiska ne izvedem.");
   if (preusmeritve.koda === 0 && preusmeritve.izpis.trim()) ni("Nastavitve gita preusmerijo potisk ali ukaz ssh (insteadOf, sshCommand, receivepack, proxy): potiska ne izvedem.");
   // ponovni slepi pregled 44 #4: vsi naslovi (--all), natanko en za potisk; potisk na ta naslov, brez kavljev
   let naslov = "";

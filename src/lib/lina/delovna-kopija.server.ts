@@ -112,7 +112,8 @@ export function casovniZig(d = new Date()): string {
 export async function jeGitRepozitorij(mapa: string, izvedi: IzvajalecUkazov = privzetiIzvajalec): Promise<boolean> {
   if (!existsSync(mapa)) return false;
   try {
-    const izid = await izvedi("git", ["rev-parse", "--is-inside-work-tree"], { cwd: mapa });
+    const { GIT_VARNO, GIT_OKOLJE_VARNO } = await import("./razvojni-tok.server.ts");
+    const izid = await izvedi("git", [...GIT_VARNO, "rev-parse", "--is-inside-work-tree"], { cwd: mapa, env: { ...process.env, ...GIT_OKOLJE_VARNO } });
     return izid.stdout.trim() === "true";
   } catch {
     return false;
@@ -219,10 +220,17 @@ export async function ustvariDelovnoKopijo(moznosti: MoznostiDelovneKopije): Pro
   if (jeGit) {
     const veja = moznosti.veja?.trim() || `lina-delo-${zig}`;
     try {
+      // naloga 61 (slepi pregled, 2. krog #1): agent brez kopije lahko pise v izvirni projekt (kavlji, filtri smudge) - worktree add
+      // brez kavljev in globalne nastavitve, nastavitev izvora brez izvrsljivih kljucev, sicer kopije ne ustvarim
+      const { GIT_VARNO, GIT_OKOLJE_VARNO, nevarnaNastavitev } = await import("./razvojni-tok.server.ts");
+      const envIzvora: NodeJS.ProcessEnv = { ...process.env, ...GIT_OKOLJE_VARNO };
+      const nast = await izvedi("git", [...GIT_VARNO, "config", "--list", "--show-scope", "-z"], { cwd: izvor, env: envIzvora }).catch(() => null);
+      const nevarna = nast ? nevarnaNastavitev(nast.stdout, true) : "ni prebrana";
+      if (nevarna) return { ok: false, napaka: `Nastavitev gita izvora ni varna (${nevarna}): kopije ne ustvarim (ukaz bi se izvedel zunaj peskovnika).` };
       // naloga 44: osnova = trenutni vrh izvora (pregled kode primerja osnova..vrh kopije)
-      const vrh = (await izvedi("git", ["rev-parse", "HEAD"], { cwd: izvor }).catch(() => ({ stdout: "" }))).stdout.trim();
+      const vrh = (await izvedi("git", [...GIT_VARNO, "rev-parse", "HEAD"], { cwd: izvor, env: envIzvora }).catch(() => ({ stdout: "" }))).stdout.trim();
       const osnova = /^[0-9a-f]{40}$/.test(vrh) ? vrh : null;
-      await izvedi("git", ["worktree", "add", "-b", veja, cilj, osnova ?? "HEAD"], { cwd: izvor });
+      await izvedi("git", [...GIT_VARNO, "worktree", "add", "-b", veja, cilj, osnova ?? "HEAD"], { cwd: izvor, env: envIzvora });
 
       // Ce ima izvor node_modules, ga povezi s symlinkom, da je koda takoj pripravljena
       if (moznosti.poveziNodeModules !== false) {
