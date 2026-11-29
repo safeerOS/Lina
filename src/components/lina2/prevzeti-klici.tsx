@@ -87,6 +87,10 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
     }
     return { skupaj: calls.length, telefon, racunalnik, nujni, nepreverjeni: nepreverjeniCount };
   }, [calls, nepreverjeniCount]);
+  // Gumb »nujno« je viden samo, ko so nujni klici; zapomnjen »nujno« brez njih bi dal prazen seznam brez izbranega gumba.
+  useEffect(() => {
+    if (filter === "nujno" && stevilke.nujni === 0) setFilter("vsi");
+  }, [filter, stevilke.nujni]);
 
   // Filtriraj in uredi klice (najnovejši na vrhu)
   const filtriraniKlici = useMemo(() => {
@@ -321,6 +325,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
           <button
             type="button"
             onClick={() => setFilter("vsi")}
+            aria-pressed={filter === "vsi"}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               filter === "vsi"
                 ? "bg-[var(--aurora-1)] text-white shadow-sm"
@@ -332,6 +337,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
           <button
             type="button"
             onClick={() => setFilter("nepreverjeni")}
+            aria-pressed={filter === "nepreverjeni"}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 ${
               filter === "nepreverjeni"
                 ? "bg-amber-600 text-white shadow-sm"
@@ -346,6 +352,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
           <button
             type="button"
             onClick={() => setFilter("telefon")}
+            aria-pressed={filter === "telefon"}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               filter === "telefon"
                 ? "bg-[var(--aurora-1)] text-white shadow-sm"
@@ -357,6 +364,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
           <button
             type="button"
             onClick={() => setFilter("racunalnik")}
+            aria-pressed={filter === "racunalnik"}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               filter === "racunalnik"
                 ? "bg-[var(--aurora-1)] text-white shadow-sm"
@@ -369,6 +377,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             <button
               type="button"
               onClick={() => setFilter("nujno")}
+              aria-pressed={filter === "nujno"}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                 filter === "nujno"
                   ? "bg-rose-600 text-white shadow-sm"

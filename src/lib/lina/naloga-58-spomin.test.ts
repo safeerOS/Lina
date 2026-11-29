@@ -205,10 +205,12 @@ describe("NALOGA-58 tocka 4: stikalo in »Pozabi«", () => {
     kljuci.push(/KLJUC_OBVESTILA_POSODOBITVE = "([^"]+)"/.exec(okvir)?.[1] ?? "");
     assert.deepEqual([...OHRANI_OB_POZABI].sort(), kljuci.sort());
   });
-  it("»Pozabi« javi napako, ce okna ne more odstraniti (ne trdi »Pozabljeno«)", async () => {
+  it("»Pozabi« javi napako, ce okna ne more odstraniti (ne trdi »Pozabljeno«); izklop kljub temu uspe in velja", async () => {
     const { dir, token } = await nova();
     await mkdir(path.join(dir, DATOTEKA_OKNA));
     await assert.rejects(pozabiSpominVmesnika(token, dir));
+    assert.equal((await shraniSpominVmesnika({ zapomni: false }, token, dir)).zapomni, false);
+    assert.equal(lupina.smemZapomnitiOkno(await readFile(path.join(dir, DATOTEKA_SPOMINA), "utf8")), false);
   });
   it("vsak kljuc localStorage v src ima predpono »lina« (sicer bi ga »Pozabi« izpustil)", () => {
     const datoteke: string[] = [];

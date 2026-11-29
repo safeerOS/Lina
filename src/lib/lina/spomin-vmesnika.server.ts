@@ -48,7 +48,8 @@ export async function shraniSpominVmesnika(popravek: unknown, token: string | nu
     // Izrecen izklop vedno zapise cist zapis (tudi cez pokvarjeno datoteko, ki bi lahko se hranila osnutek).
     const izklop = !!popravek && typeof popravek === "object" && (popravek as { zapomni?: unknown }).zapomni === false;
     if (izklop || JSON.stringify(nov) !== JSON.stringify(star)) await writeJson(root, DATOTEKA_SPOMINA, nov);
-    if (!nov.zapomni) await odstraniOkno(root);
+    // Stikalo je ze izklopljeno na disku; lupina pri izklopu okna ne bere ne pise, zato napaka brisanja izklopa ne razveljavi.
+    if (!nov.zapomni) await odstraniOkno(root).catch(() => undefined);
     return nov;
   });
 }
