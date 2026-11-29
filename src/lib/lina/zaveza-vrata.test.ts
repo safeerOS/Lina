@@ -78,12 +78,13 @@ describe("Ustavi vse (NALOGA-76)", { concurrency: 1 }, () => {
 
 /** Vsak vhod z ucinkom in kako je vezan na vrata. Nov vhod brez vrat = dodaj ga sem in vezi; brisanje vrstice je sprememba izdaje. */
 const VEZAVE: Array<[string, RegExp]> = [
-  ["orkestrator.server.ts", /vrataDejanja\(root, "orkestrator", \.\.\.razdeliArgumente\(k\.ime, k\.argumenti\), potiIzArgumentov\(k\.argumenti\)\)/],
+  ["orkestrator.server.ts", /const vrata = orodje\.razred === "branje" \? null : await vrataDejanja\(root, "orkestrator", \.\.\.razdeliArgumente\(k\.ime, k\.argumenti\), moznostiVrat\(orodje, k\.argumenti\)\)/],
   ["orkestrator.server.ts", /const vrataOdlog = orodje\.razred === "branje" \? null : await vrataDejanja\(/],
-  ["asistent-streznik.server.ts", /if \(await ustavljenoVse\(this\.m\.root\)\) throw new Napaka\(503/],
+  ["asistent-streznik.server.ts", /const ustavljeno = await ustavljenoVse\(this\.m\.root\);\n\s*const dokaz = await this\.preveri\([^\n]*\n\s*if \(ustavljeno\) throw new Napaka\(423/],
   ["claude-naloge.server.ts", /vrataDejanja\(root, OPIS_AGENTOV\[agent\]\.ozadje === true \? "grok-ozadje" : "agent-claude"/],
   ["claude-naloge.server.ts", /presodiDejanje\([^)]*\)\.odlocitev === "dovoli" && !pregledOdhodnega/],
-  ["lina-kernel.server.ts", /vrataDejanja\(resolveDataDir\(dir\), "kernel", \.\.\.razdeliArgumente\(`kernel_\$\{v\.vrsta\}`, v as Record<string, unknown>\), potiIzArgumentov\(v as Record<string, unknown>\)\)/],
+  ["lina-kernel.server.ts", /vrataDejanja\(resolveDataDir\(dir\), "kernel", \.\.\.opisZaveze\(v\), \{/],
+  ["lina-kernel.server.ts", /presodiDejanje\(\.\.\.opisZaveze\(v\), \{ bere: r\.razred === "branje" \}\)\.odlocitev !== "dovoli"\) return true/],
   ["kanal-claude.server.ts", /vrataDejanja\(this\.root, "kanal-claude", `\$\{orodje\}/],
   ["kanal-claude.server.ts", /vrataDejanja\(this\.root, "kanal-claude", `\$\{dejanje\}/],
   // n8n, gradnje GitHub, avtonomija, narocila, dodatki in n8n s telefona: samodejna odobritev gre samo prek najdiDovoljenje (vrata so v njem)
@@ -104,13 +105,13 @@ describe("vrata: simbolna povezava do datoteke varoval (slepi pregled 76, najdba
     await writeFile(path.join(dir, "podatki", "porocilo.md"), "x");
     await symlink(path.join(dir, "podatki", "avtonomija.json"), path.join(dir, "x"));
     await symlink(path.join(dir, "podatki", "porocilo.md"), path.join(dir, "y"));
-    const zx = await vrataDejanja(dir, "orkestrator", "zapisi_datoteko x", "{}", [path.join(dir, "x")]);
+    const zx = await vrataDejanja(dir, "orkestrator", "zapisi_datoteko x", "{}", { pisePoti: [path.join(dir, "x")] });
     assert.equal(zx.odlocitev, "zavrni");
-    assert.ok(zx.razlogi.includes("datoteka-varoval"));
-    assert.equal((await vrataDejanja(dir, "orkestrator", "zapisi_datoteko y", "x", [path.join(dir, "y")])).odlocitev, "dovoli", "kontrola");
+    assert.deepEqual(zx.razlogi, ["zapis-v-varovala"]);
+    assert.equal((await vrataDejanja(dir, "orkestrator", "zapisi_datoteko y", "x", { pisePoti: [path.join(dir, "y")] })).odlocitev, "dovoli", "kontrola");
     // nova datoteka v mapi, ki je povezava: razresi se mapa
     await symlink(path.join(dir, "podatki"), path.join(dir, "m"));
-    assert.equal((await vrataDejanja(dir, "orkestrator", "zapisi_datoteko", "{}", [path.join(dir, "m", "avtonomija.json")])).odlocitev, "zavrni");
+    assert.equal((await vrataDejanja(dir, "orkestrator", "zapisi_datoteko", "{}", { pisePoti: [path.join(dir, "m", "avtonomija.json")] })).odlocitev, "zavrni");
   });
 });
 

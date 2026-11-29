@@ -4,7 +4,9 @@
  * enega ne ustavi ostalih. Trajnost: stanje »ustavljeno« v avtonomija.json (vrata-dejanj.server.ts ga bere pred vsakim dejanjem), zato po
  * ustavitvi nobena pot ne zacne novega dejanja, dokler lastnik ne izbere »Nadaljuj« (samo seja lastnika).
  */
-import { ponastaviStanje, preberiStanje, spremeniStanje, zapisiDnevnik } from "./avtonomija-stanje.server.ts";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { DATOTEKA_STANJA, ponastaviStanje, preberiStanje, spremeniStanje, zapisiDnevnik } from "./avtonomija-stanje.server.ts";
 
 export type IzidUstavitve = { agenti: number; grok: number; kernel: number; naloge: number; napake: string[] };
 
@@ -32,12 +34,12 @@ export async function ustaviVsePoteke(root: string): Promise<IzidUstavitve> {
 }
 
 /**
- * »Ustavi vse« z naprave ozjega kroga (podpis naprave preveri asistent-streznik.server.ts): isto kot gumb na racunalniku - stanje
- * ustavljeno in ustavitev tekocih. Nadaljuj z naprave NI mogoc (samo lastnik na racunalniku). Pokvarjena datoteka: zapise ustavljeno.
+ * »Ustavi vse« z naprave ozjega kroga (podpis naprave preveri asistent-streznik.server.ts): isto kot gumb na racunalniku. Najprej trajno
+ * stanje (vrata od tega trenutka zavrnejo vsako novo dejanje), nato ustavitev tekocih - tudi ce zapis stanja ne uspe; takrat napaka gre
+ * napravi (500). Nadaljuj z naprave NI mogoc (samo lastnik na racunalniku).
  */
 export async function ustaviVseZNaprave(root: string, naprava: string, zdaj: Date = new Date()): Promise<IzidUstavitve> {
-  // tekoce najprej (ne cakajo na disk); trajno stanje mora uspeti, sicer napaka (500), da naprava ne pokaze »ustavljeno« brez trajnosti
-  const izid = await ustaviVsePoteke(root);
+  let napakaZapisa: unknown = null;
   try {
     await spremeniStanje(root, (s) => {
       s.ustavljeno = true;
@@ -45,13 +47,15 @@ export async function ustaviVseZNaprave(root: string, naprava: string, zdaj: Dat
       s.cakajoca = [];
     });
   } catch (e) {
-    // samo pokvarjena datoteka se ponastavi v ustavljeno (kot gumb na racunalniku); zdrava datoteka z drugo napako (zaklep, disk) se ne
-    // prepise s privzetim (izguba pravil) - napaka gre napravi (500), ustavitev tekocih je ze opravljena
-    if (!(await preberiStanje(root)).pokvarjeno) throw e;
-    await ponastaviStanje(root, zdaj);
+    // ponastavitev samo, ce so PREBRANI bajti neveljavni (ne ob napaki branja: EACCES, EIO bi sicer prepisal zdravo datoteko s pravili)
+    const surovo = await readFile(path.join(root, DATOTEKA_STANJA), "utf8").catch(() => null);
+    if (surovo !== null && (await preberiStanje(root)).pokvarjeno) await ponastaviStanje(root, zdaj).catch((e2) => (napakaZapisa = e2));
+    else napakaZapisa = e;
   }
+  const izid = await ustaviVsePoteke(root);
   await zapisiDnevnik(root, { opravilo: "sistem", izid: "nastavitev", razlog: "ustavi-vse" }, zdaj).catch(() => undefined);
   const { zapisiRevizijo } = await import("./revizija.server.ts");
   await zapisiRevizijo(root, { vrsta: "zaveza", opis: "ustavi-vse z naprave ozjega kroga", podatki: { naprava: naprava.slice(0, 64) } }).catch(() => undefined);
+  if (napakaZapisa) throw napakaZapisa;
   return izid;
 }

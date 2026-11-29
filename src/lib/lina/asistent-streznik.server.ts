@@ -757,9 +757,11 @@ export class AsistentStreznik {
     if (typeof besedilo !== "string" || !besedilo.trim() || besedilo.length > NAJVEC_ZNAKOV || !praviUnicode(besedilo)) {
       throw new Napaka(400, "oblika", "Besedilo je prazno, predolgo ali ni veljaven Unicode.");
     }
-    // NALOGA-76: med »Ustavi vse« nova naloga s telefona ne zacne (in ne odpre seje Claude Code); pred podpisom, da ostane brez await do rezervacije
-    if (await ustavljenoVse(this.m.root)) throw new Napaka(503, "ustavljeno", "Lastnik je ustavil vse (»Ustavi vse«); nadaljuje lahko samo na racunalniku.");
+    // NALOGA-76: med »Ustavi vse« nova naloga s telefona ne zacne (in ne odpre seje Claude Code). Zastavica se prebere pred podpisom (brez
+    // novega await med podpisom in rezervacijo), zavrnitev pa sele po podpisu (nepodpisan posiljatelj ne izve, da je ustavljeno).
+    const ustavljeno = await ustavljenoVse(this.m.root);
     const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizNaloge(id, posiljatelj as string, besedilo, c, e));
+    if (ustavljeno) throw new Napaka(423, "ustavljeno", "Lastnik je ustavil vse (»Ustavi vse«); nadaljuje lahko samo na racunalniku.");
     // naloga 25 N4: od tu do rezervacije brez await - dve socasni oddaji istega id: ena izvedba, druga 409 »obstaja«
     const obstaja = () => new Napaka(409, "obstaja", "Naloga s tem id ze obstaja.");
     const tece = this.zacenja.get(id);

@@ -826,6 +826,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     zavrnitveLastnika.delete(s.id);
   };
 
+  /** NALOGA-76: poti zapisa (ne za samo bralna orodja) in ali orodje zavezo preveri samo (Kernel). */
+  const moznostiVrat = (orodje: OrodjeOrkestratorja, a: Record<string, unknown>) =>
+    ({ pisePoti: orodje.samoBere ? [] : potiIzArgumentov(a), bere: orodje.samoBere === true, samoUstavitev: orodje.zavezaVOrodju === true });
+
   /** Izid klica gre v zgodovino kot podatek; vbrizg okuzi nalogo. */
   const dodajIzid = async (s: StanjeNaloge, k: KlicOrodja, izid: { ok: boolean; besedilo: string; odLastnika?: boolean; zaupno?: boolean }, pozno = false) => {
     // besedilo lastnika (odgovor na vprasanje) ni nezaupan podatek: brez ovojnice in brez zaznave (lastnik ne okuzi svoje naloge)
@@ -1000,7 +1004,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         continue;
       }
       // NALOGA-76: lastnik je potrdil, a med tem je morda »Ustavi vse« - vrata tudi pred odlozenim korakom
-      const vrataOdlog = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), potiIzArgumentov(k.argumenti));
+      const vrataOdlog = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), moznostiVrat(orodje, k.argumenti));
       if (vrataOdlog?.odlocitev === "zavrni") {
         s.odlozeni = (s.odlozeni ?? []).filter((x) => x !== e);
         dogodek(s, "napaka", `Zavrnjeno: ${vrataOdlog.besedilo}`, { orodje: k.ime, klicId: k.id });
@@ -1044,7 +1048,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         continue;
       }
       // NALOGA-76: »Ustavi vse« in Linina zaveza pred vsakim orodjem z ucinkom; zavrnitve ne odpravi niti lastnikova potrditev
-      const vrata = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), potiIzArgumentov(k.argumenti));
+      const vrata = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), moznostiVrat(orodje, k.argumenti));
       if (vrata?.odlocitev === "zavrni") {
         potrjeniVProcesu.delete(kljucPotrditve(s, k));
         await dodajIzid(s, k, { ok: false, besedilo: `Ni izvedeno. ${vrata.besedilo} Tega dejanja ne ponavljaj in ga ne opisi kot opravljenega.` });

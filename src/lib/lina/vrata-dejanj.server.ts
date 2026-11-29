@@ -27,27 +27,39 @@ export async function ustavljenoVse(root: string): Promise<boolean> {
 
 export type IzidVrat = PresojaDejanja & { ustavljeno: boolean; besedilo: string };
 
+export type MoznostiVrat = {
+  /** Poti, v katere dejanje PISE (surove; vrata jih razresijo z realpath): datoteka varoval po razreseni poti = zavrni. */
+  pisePoti?: readonly string[];
+  /** Kernel je ukaz uvrstil kot branje (ime datoteke varoval v ukazu ni vprasanje). */
+  bere?: boolean;
+  /** Orodje zavezo preveri samo s popolnejso sliko (Kernel z razclenjenim ukazom): tu samo »Ustavi vse«. */
+  samoUstavitev?: boolean;
+};
+
 /**
  * Presoja enega dejanja. `opis` = kar bo izvedeno (ime, ukaz, poti, naslov), `vsebina` = besedilo ali datoteka, ki jo dejanje zapise.
- * Ne vrze: napaka v presoji je zavrnitev (fail-closed).
+ * Najprej »Ustavi vse« (brez dostopa do diska razen stanja), nato poti in zaveza. Ne vrze: napaka v presoji je zavrnitev (fail-closed).
  */
-export async function vrataDejanja(root: string, vhod: VhodDejanja, opis: string, vsebina = "", poti: readonly string[] = []): Promise<IzidVrat> {
+export async function vrataDejanja(root: string, vhod: VhodDejanja, opis: string, vsebina = "", m: MoznostiVrat = {}): Promise<IzidVrat> {
   let izid: IzidVrat;
   try {
-    // simbolna povezava (x -> avtonomija.json) ali mapa-povezava: presoja vidi tudi razreseno pot cilja in njegove mape
-    if (poti.length) opis = `${opis}\n${(await razresiPoti(poti)).join("\n")}`;
     if (await ustavljenoVse(root)) {
       izid = { odlocitev: "zavrni", pravilo: "a", razlogi: ["ustavi-vse"], ustavljeno: true, besedilo: "Lastnik je ustavil vse (»Ustavi vse«): dejanje ni izvedeno." };
+    } else if (m.samoUstavitev) {
+      izid = { odlocitev: "dovoli", pravilo: null, razlogi: [], ustavljeno: false, besedilo: "" };
     } else {
-      const p = presodiDejanje(opis, vsebina);
+      // simbolna povezava (x -> avtonomija.json), mapa-povezava, //, ./, ..: odloca razresena pot
+      const surove = (m.pisePoti ?? []).filter((x) => typeof x === "string").slice(0, 32);
+      const pisePoti = [...surove, ...(await razresiPoti(surove))];
+      const p = presodiDejanje(opis, vsebina, { pisePoti, bere: m.bere === true });
       izid = { ...p, ustavljeno: false, besedilo: p.odlocitev === "dovoli" ? "" : besediloPresoje(p) };
     }
   } catch {
     izid = { odlocitev: "zavrni", pravilo: null, razlogi: ["napaka-presoje"], ustavljeno: false, besedilo: "Linina zaveza: presoja ni uspela, dejanje ni izvedeno." };
   }
-  // med ustavitvijo vsak »Dovoli podobne« ne bi smel polniti revizije (meja 5 MB): ustavitev je ze zapisana ob gumbu
-  if (izid.odlocitev !== "dovoli" && !(izid.ustavljeno && vhod === "dovoljenje-podobne")) {
-    // e: preglednost - samo vhod, odlocitev, pravilo in imena vzorcev (nikoli vsebina dejanja)
+  // e: preglednost - samo vhod, odlocitev, pravilo in imena vzorcev (nikoli vsebina dejanja). Med ustavitvijo ne pise (razporejevalnik
+  // bi vsakih 30 s polnil revizijo do meje 5 MB); ustavitev sama je zapisana ob gumbu ali ukazu naprave.
+  if (izid.odlocitev !== "dovoli" && !izid.ustavljeno) {
     await zapisiRevizijo(root, {
       vrsta: "zaveza",
       opis: `${vhod}: ${izid.odlocitev} (${izid.razlogi.join(",")})`.slice(0, 300),
@@ -72,24 +84,15 @@ export async function razresiPoti(poti: readonly string[]): Promise<string[]> {
   return izid;
 }
 
-/** Poti iz argumentov orodja (kljuci pot, mapa, cilj, izvor), za razresitev povezav. */
-export function potiIzArgumentov(argumenti: Record<string, unknown>): string[] {
-  return Object.entries(argumenti ?? {}).filter(([k, v]) => /^(?:pot|mapa|cilj|izvor|path|dir)$/i.test(k) && typeof v === "string").map(([, v]) => v as string);
-}
-
-/** Napaka za vhode, ki ob zavrnitvi vrzejo (sporocilo je za lastnika). */
-export class ZavezaZavrnitev extends Error {
-  readonly izid: IzidVrat;
-  constructor(izid: IzidVrat) {
-    super(izid.besedilo);
-    this.name = "ZavezaZavrnitev";
-    this.izid = izid;
-  }
-}
-
-/** vrataDejanja, ki ob »zavrni« vrze ZavezaZavrnitev; vrne izid (»vprasaj« mora klicatelj spostovati sam: brez samodejne odobritve). */
-export async function zahtevajVrata(root: string, vhod: VhodDejanja, opis: string, vsebina = ""): Promise<IzidVrat> {
-  const izid = await vrataDejanja(root, vhod, opis, vsebina);
-  if (izid.odlocitev === "zavrni") throw new ZavezaZavrnitev(izid);
-  return izid;
+/**
+ * Poti, v katere orodje pise: kljuci pot, mapa, cilj, izvor (relativne glede na `mapa`, ce je absolutna) in - za ukaz, ki ni branje -
+ * vsak argument ukaza, ki ni zastavica (relativno glede na `mapa`). Surove in absolutne; razresi jih vrataDejanja.
+ */
+export function potiIzArgumentov(argumenti: Record<string, unknown>, ukazPise = false): string[] {
+  const a = argumenti ?? {};
+  const osnova = typeof a.mapa === "string" && path.isAbsolute(a.mapa) ? a.mapa : null;
+  const k = (p: string) => [p, ...(osnova && !path.isAbsolute(p) ? [path.resolve(osnova, p)] : [])];
+  const poti = Object.entries(a).filter(([kk, v]) => /^(?:pot|mapa|cilj|izvor|path|dir)$/i.test(kk) && typeof v === "string").flatMap(([, v]) => k(v as string));
+  if (ukazPise && Array.isArray(a.ukaz)) for (const x of a.ukaz.slice(1, 64)) if (typeof x === "string" && x && !x.startsWith("-") && x.length < 1024) poti.push(...k(x));
+  return poti;
 }

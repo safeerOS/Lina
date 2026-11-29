@@ -64,6 +64,8 @@ export type OrodjeOrkestratorja = {
   zaupenIzid?: (argumenti: Record<string, unknown>, k: { nalogaId: string }) => Promise<boolean>;
   /** Rok izvedbe orodja (privzeto ROK_ORODJA_MS); po roku se signal prekine in izid je napaka. */
   rokMs?: number;
+  /** NALOGA-76: orodje Linino zavezo preveri samo (Kernel z razclenjenim ukazom in svojo razvrstitvijo); orkestrator tu preveri samo »Ustavi vse«. */
+  zavezaVOrodju?: boolean;
   izvedi: (argumenti: Record<string, unknown>, k: KontekstOrodja) => Promise<IzidOrodja>;
 };
 

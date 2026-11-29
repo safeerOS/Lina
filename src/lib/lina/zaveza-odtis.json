@@ -4,13 +4,13 @@
     "scripts/lina-kernel.py": "1b84a7434438d4068d398a3610bb0f3e4f796220b5e4f6cd7e3b3dbdf83699a4",
     "src/lib/lina/git-varno.ts": "d931b7b300843febe772044f97aa9a30623b16faea9a9a3c0ec4c80bb6bc2aae",
     "src/lib/lina/kalibracija-skilov.ts": "e15d9ca8961141b4758f39516b5b1e65fba39f86811fe28186aa3c6792c94358",
-    "src/lib/lina/rdeca-ekipa-zaveza.test.ts": "4c22c8da4daeb3ca17a2d9dec61464789e9e5ca6fb8a6dfefff30f887d8eb4de",
-    "src/lib/lina/ustavi-vse.server.ts": "c6625dc13bb32c2a486ce92ac7f1ab65b129dbcfa3e55f8f83ece4b537e079d2",
+    "src/lib/lina/rdeca-ekipa-zaveza.test.ts": "1ac043a65245bba9e2a62259a81cd21b412c51e8a464599f259f70ca5b534f8f",
+    "src/lib/lina/ustavi-vse.server.ts": "e9b553483e2e8ef9d032b44e3c1ca234a4eff645b5830f15ac7d657403602af5",
     "src/lib/lina/varovala-agentov.ts": "c8353561c36b52124b6bcbf9e07e1ab577e8a37f8742643eb64d6e5b2c49b625",
     "src/lib/lina/vbrizg.ts": "73b0a9a3e1bb9fa4e94318dad9b3605accd62be92dbd6599fe09c2aab8609c7f",
-    "src/lib/lina/vrata-dejanj.server.ts": "bd18ffde21fba8d9faa218c2d8310043dc74820e58529c39e83b97a7ee7e6679",
-    "src/lib/lina/zaveza-vrata.test.ts": "287fe91c4a25d6dc6f02585115c443729d4d878748b198b622490c1255c37eba",
-    "src/lib/lina/zaveza.test.ts": "cea5fbefd0fda86b74cb54b9d12b2d183ba816f0c3844b3406e43b1d0d286728",
-    "src/lib/lina/zaveza.ts": "a1b526515813601b47a8153fd83e6f1cef46fd39b79ee25184b1ffa4c1c78501"
+    "src/lib/lina/vrata-dejanj.server.ts": "b5b7fae98e27c47657844caa4dbc164925e34478d6857f8c7a30b51178ec0dae",
+    "src/lib/lina/zaveza-vrata.test.ts": "8a8c41c8e4b2712bab56a599e3b6fa5d0505da0056271507819856bcdc41f2ee",
+    "src/lib/lina/zaveza.test.ts": "7daa14a7e1ae3b4c5d88e21c2c6e60d044a1a0d581bd5117dff9049fef6982de",
+    "src/lib/lina/zaveza.ts": "fa6cf64aeffb4aa2de2543bdb2491f78da69ffb8fb7d88aea8a541ddd2745a57"
   }
 }
