@@ -185,4 +185,26 @@ function zapisOkna(meje, povecano) {
   return JSON.stringify({ v: ZAPIS_OKNA, x: meje.x, y: meje.y, width: meje.width, height: meje.height, povecano: povecano === true });
 }
 
-module.exports = { APP_ID, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
+/**
+ * Naloga 87 (R4-4): vrata med prostaVrata in vezavo streznika lahko zasede drug uporabnik; pocakajStreznik bi sprejel njegov odgovor in
+ * okno (zeton lupine, mikrofon) bi naložilo njegovo stran. Linux: /proc/net/tcp(6), stanje 0A (LISTEN), stolpec uid. Neznano = false.
+ * Ista logika kot src/lib/lina/vrata-poslusalci.server.ts (lupina ne uvaza TS).
+ */
+function tujPoslusalec(vrata, beri, uid) {
+  const mojUid = uid ?? (typeof process.getuid === "function" ? process.getuid() : -1);
+  if (mojUid < 0) return false;
+  const preberi = beri ?? ((p) => require("fs").readFileSync(p, "utf8"));
+  const cilj = Number(vrata).toString(16).toUpperCase().padStart(4, "0");
+  for (const datoteka of ["/proc/net/tcp", "/proc/net/tcp6"]) {
+    let vsebina;
+    try { vsebina = preberi(datoteka); } catch { continue; }
+    for (const vrstica of String(vsebina).split("\n").slice(1)) {
+      const s = vrstica.trim().split(/\s+/);
+      if (s.length < 8 || s[3] !== "0A" || (s[1].split(":")[1] || "").toUpperCase() !== cilj) continue;
+      if (Number(s[7]) !== mojUid) return true;
+    }
+  }
+  return false;
+}
+
+module.exports = { APP_ID, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
