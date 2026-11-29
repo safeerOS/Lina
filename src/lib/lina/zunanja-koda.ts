@@ -11,7 +11,7 @@
 
 import { createHash } from "node:crypto";
 import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
-import { jeImeRacuna, jeRepozitorij } from "./github-dostop.ts";
+import { razberiPovezavoGithub, varnoBesedilo } from "./github-koda.ts";
 
 export type MejeZipa = {
   najvecBajtovZip: number;
@@ -443,44 +443,22 @@ function ustvariVrsticniDiff(staro: string, novo: string): string[] {
 
 /**
  * Razcleni GitHub URL oblike https://github.com/<owner>/<repo> ali .../tree/<ref>.
+ * Naloga 46: ista razclemba kot pogovor in preberi_github (razberiPovezavoGithub), tu samo prevod v obliko za zipball.
  */
 export function razclenGithubPovezavo(
   url: string,
 ): { ok: true; owner: string; repo: string; ref?: string } | { ok: false; napaka: string } {
   if (typeof url !== "string") return { ok: false, napaka: "Povezava mora biti niz." };
-  if (url.includes("..") || url.includes("\\")) {
-    return { ok: false, napaka: "Povezava vsebuje nedovoljene znake (.. ali \\)." };
+  const p = razberiPovezavoGithub(url);
+  if (!p) {
+    return { ok: false, napaka: "Povezava mora biti na repozitorij github.com (npr. https://github.com/lastnik/repozitorij ali .../tree/<veja>)." };
   }
-  let parsed: URL;
-  try {
-    parsed = new URL(url.trim());
-  } catch {
-    return { ok: false, napaka: "Neveljaven URL naslov." };
-  }
-
-  if (parsed.hostname !== "github.com") {
-    return { ok: false, napaka: "Dovoljene so samo povezave na gostitelj github.com." };
-  }
-
-  const deli = parsed.pathname.split("/").filter(Boolean);
-  if (deli.length < 2) {
-    return { ok: false, napaka: "Povezava mora vsebovati lastnika in repozitorij (npr. https://github.com/lastnik/repozitorij)." };
-  }
-
-  const [owner, rawRepo, ...ostalo] = deli;
-  const repo = rawRepo.replace(/\.git$/, "");
-
-  if (!jeImeRacuna(owner) || !jeRepozitorij(owner + "/" + repo)) {
-    return { ok: false, napaka: "Neveljavno ime lastnika ali repozitorija (" + owner + "/" + repo + ")." };
-  }
-
   let ref: string | undefined;
-  if (ostalo.length >= 2 && ostalo[0] === "tree") {
-    ref = ostalo.slice(1).join("/");
-    if (!/^[A-Za-z0-9._/-]{1,100}$/.test(ref) || ref.includes("..")) {
-      return { ok: false, napaka: "Neveljaven sklic na vejo (ref): " + ref };
+  if (p.vrsta === "tree") {
+    ref = p.deli.join("/");
+    if (!/^[A-Za-z0-9._/-]{1,100}$/.test(ref)) {
+      return { ok: false, napaka: "Neveljaven sklic na vejo (ref): " + varnoBesedilo(ref) };
     }
   }
-
-  return { ok: true, owner, repo, ...(ref ? { ref } : {}) };
+  return { ok: true, owner: p.lastnik, repo: p.repo, ...(ref ? { ref } : {}) };
 }

@@ -22,7 +22,7 @@ import { odgovoriNaVprasanje, stanjeVprasanjZaRoot, telefonVprasanja } from "./v
 import * as vrataLH from "./ucenje-lh-vrata.server.ts";
 
 // naloga 20: ustvari_sliko (generator slik, brez potrditve, meja na nalogo) - preizkusi v naloga-20-slike.test.ts
-const F2 = ["seznam_mape", "preberi_datoteko", "isci_splet", "preberi_stran", "poisci_v_znanju", "zapisi_datoteko", "ustvari_opomnik", "ustvari_sliko", "preberi_novice"];
+const F2 = ["seznam_mape", "preberi_datoteko", "isci_splet", "preberi_stran", "poisci_v_znanju", "zapisi_datoteko", "ustvari_opomnik", "ustvari_sliko", "preberi_novice", "preberi_github"];
 /** Naloga 38: orodja programiranja (delo Antigravity, lastnik 28. 11. 2026); register je zaklenjen, nova orodja se dodajo tu z varovali. */
 const PROGRAMIRANJE_BRANJE = ["isci_v_kodi", "odpri_zunanjo_kodo", "preglej_razlike", "poisci_projektne_poti"];
 const PROGRAMIRANJE_PISANJE = ["zazeni_preizkuse", "shrani_nov_zip", "uredi_kodo", "zgradi_deb_paket", "zgradi_apk", "namesti_apk_na_telefon", "ustvari_delovno_kopijo", "odstrani_delovno_kopijo",
@@ -137,7 +137,7 @@ describe("naloga 19: register orodij", () => {
       assert.equal(zahtevaPotrditev(o.get(i)!, false, true), false, i);
     }
     // splet: brez potrditve, a po zaznanem vbrizgu (okuzeno) caka lastnika
-    for (const i of ["isci_splet", "preberi_stran", "preberi_novice"]) {
+    for (const i of ["isci_splet", "preberi_stran", "preberi_novice", "preberi_github"]) {
       assert.equal(zahtevaPotrditev(o.get(i)!, false, true), false, i);
       assert.equal(zahtevaPotrditev(o.get(i)!, true, true), true, i);
     }

@@ -1978,3 +1978,15 @@ varovala-agentov-v1.json` (sha256 zaklenjen v obeh preizkusih - spremeni oba hkr
   odgovarja (ni poti). Povzetek samodejnih in prepuscenih ob naslednjem odprtju (telefon, samo v pomnilniku).
 - Rahljanje samo lastnik: meja obratov samo prek streznisko dejanja s sejo lastnika (preizkus isce vse zapise datoteke
   varovala-agentov.json); ni orodja, oznake ali poti sinhronizacije, ki bi jo spremenila. Predlog strozje nastavitve s strani Line: v kodi se ni.
+
+## Lina bere kodo iz povezave GitHub (naloga 46, lastnik 27. 11. 2026: »Lina bo morala znati tudi prebrati kodo iz github linka«)
+- ENA pot: razclemba samo `razberiPovezavoGithub` (github-koda.ts; `razclenGithubPovezavo` za zip je prevod), prenos samo `githubGet`
+  (github-koda.server.ts: preusmeritve rocno, vsak skok https in gostitelj s seznama PRED zahtevo, zeton samo za api.github.com, telo
+  po kosih z mejo). Zasebno branje gre prek `githubZahteva` (zaprt seznam, `redirect: "error"`). Skupni vektor:
+  openline/android/skupni-vektorji/github-koda.json (telefon GithubKoda.kt se ni).
+- Pogovor: povezava v lastnikovem besedilu -> Lina prebere kodo (repozitorij, /tree/, /blob/), orodje `preberi_github` isto; cel
+  repozitorij v delovno kopijo -> `odpri_zunanjo_kodo` (razred zunanje: po nezaupanem besedilu ali okuzbi caka lastnika).
+- Vsebina je nezaupan podatek: brez simbolnih povezav, poti brez skritih znakov/narekovajev, skriti znaki v vsebini vidni <U+XXXX>,
+  meja podatka z nakljucnim #id (priponke.ts), ime veje samo v podatku, oznaka ucenja se odstrani, v spomin gre samo dejstvo,
+  meja 70 000 znakov razdeljena po povezavah. Lasten streznik (custom) odreze uporabnikovo besedilo na 4000 znakov
+  (lastni-streznik.ts) - koda iz GitHuba je tam okrnjena (odprto).

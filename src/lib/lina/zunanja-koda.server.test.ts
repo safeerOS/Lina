@@ -81,15 +81,13 @@ describe("zunanja-koda.server: streznik in potek", () => {
       ];
       const zipBuf = ustvariZip(ghDatoteke);
 
-      const lazniFetch = async () => {
-        return {
-          ok: true,
-          status: 200,
-          statusText: "OK",
-          url: "https://codeload.github.com/safeer-si/lina-test/legacy.zip/main",
-          arrayBuffer: async () => zipBuf.buffer.slice(zipBuf.byteOffset, zipBuf.byteOffset + zipBuf.byteLength),
-        } as unknown as Response;
+      // naloga 46: pravi Response (prenos bere glave in telo po kosih); url = koncni naslov po preusmeritvi
+      const odziv = (url: string) => {
+        const r = new Response(new Uint8Array(zipBuf), { status: 200 });
+        Object.defineProperty(r, "url", { value: url });
+        return r;
       };
+      const lazniFetch = async () => odziv("https://codeload.github.com/safeer-si/lina-test/legacy.zip/main");
 
       const info = await odpriGithubRepozitorij("https://github.com/safeer-si/lina-test", {
         dir: tmpDir,
@@ -105,14 +103,7 @@ describe("zunanja-koda.server: streznik in potek", () => {
       assert.ok(pkg.includes("gh-projekt"));
 
       // Preizkus zavrnitve nevarne preusmeritve na tuj gostitelj
-      const zlonamerniFetch = async () => {
-        return {
-          ok: true,
-          status: 200,
-          url: "https://zlonamerna-stran.com/tuj.zip",
-          arrayBuffer: async () => zipBuf.buffer,
-        } as unknown as Response;
-      };
+      const zlonamerniFetch = async () => odziv("https://zlonamerna-stran.com/tuj.zip");
 
       await assert.rejects(
         () => odpriGithubRepozitorij("https://github.com/safeer-si/lina-test", {

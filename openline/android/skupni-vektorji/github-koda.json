@@ -1,0 +1,24 @@
+{
+  "opis": "Naloga 37 A in 46: razclemba povezave GitHub in izbira veje (racunalnik github-koda.ts za pogovor, preberi_github in zip; telefon GithubKoda.kt se ni). Zavrnitve (presledki, tabulator, nova vrstica, .., \\, %2e, podcrtaj v imenu racuna, uporabnik v naslovu) so del pogodbe.",
+  "povezave": [
+    { "url": "https://github.com/safeerOS/Lina", "izid": { "lastnik": "safeerOS", "repo": "Lina", "vrsta": "repo", "deli": [] } },
+    { "url": "https://github.com/safeerOS/Lina/tree/lina-android-0214-delo", "izid": { "lastnik": "safeerOS", "repo": "Lina", "vrsta": "tree", "deli": ["lina-android-0214-delo"] } },
+    { "url": "https://www.github.com/o/r/blob/main/src/A.kt?plain=1#L3", "izid": { "lastnik": "o", "repo": "r", "vrsta": "blob", "deli": ["main", "src", "A.kt"] } },
+    { "url": "https://github.com/o/r/pulls", "izid": null },
+    { "url": "https://github.com/settings/tokens", "izid": null },
+    { "url": "https://github.com/o/r/tree/main/../x", "izid": null },
+    { "url": "https://evil.com/github.com/o/r", "izid": null },
+    { "url": "https://github.com/dober/repo/blob/main/.\t./.\t./drugi/repo", "izid": null },
+    { "url": "https://github.com/o/r/tree/main/.\n./x", "izid": null },
+    { "url": "https://github.com/o/r/tree/main/a\\b", "izid": null },
+    { "url": "https://github.com/o/r/tree/main/%2e%2e/x", "izid": null },
+    { "url": "https://github.com/o_x/r", "izid": null },
+    { "url": "https://github.com/o/r/tree/main/a b", "izid": null },
+    { "url": "https://user:pass@github.com/o/r", "izid": null }
+  ],
+  "veje": [
+    { "deli": ["funkcija", "nova", "src"], "veje": ["main", "funkcija/nova"], "izid": { "veja": "funkcija/nova", "pot": "src" } },
+    { "deli": ["main"], "veje": ["main"], "izid": { "veja": "main", "pot": "" } },
+    { "deli": ["neznana", "a"], "veje": ["main"], "izid": { "veja": "neznana", "pot": "a" } }
+  ]
+}

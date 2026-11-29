@@ -24,6 +24,7 @@ import {
   type RazlikeIzid,
 } from "./zunanja-koda.ts";
 import { zetonZaPrenosGithub } from "./github-dostop.server.ts";
+import { GithubKodaNapaka, GOSTITELJI_ZIPA, githubGet } from "./github-koda.server.ts";
 
 export const MAPA_ZUNANJE_KODE = "zunanja-koda";
 export const MAPA_IZDELKOV = "izdelki";
@@ -143,7 +144,6 @@ export async function odpriGithubRepozitorij(
   }
 
   const { owner, repo, ref } = pregled;
-  const klicatelj = moznosti.fetchOdv ?? fetch;
 
   // Pridobi zeton za zasebne repozitorije, ce je na voljo
   let authZeton = moznosti.zeton;
@@ -152,62 +152,20 @@ export async function odpriGithubRepozitorij(
   }
 
   const apiUrl = "https://api.github.com/repos/" + owner + "/" + repo + "/zipball" + (ref ? "/" + encodeURIComponent(ref) : "");
-  const headers: Record<string, string> = {
-    "User-Agent": "Safeer-Lina",
-    Accept: "application/vnd.github+json",
-  };
-  if (authZeton) {
-    headers.Authorization = "Bearer " + authZeton;
-  }
-
-  const odziv = await klicatelj(apiUrl, {
-    method: "GET",
-    headers,
-    redirect: "follow",
-  });
-
-  if (!odziv.ok) {
-    throw new ZunanjaKodaNapaka("Napaka pri prenosu GitHub repozitorija: HTTP " + odziv.status + " " + odziv.statusText);
-  }
-
-  // Preverimo gostitelja po morebitnih preusmeritvah
-  if (odziv.url) {
-    const ciljniHost = new URL(odziv.url).hostname;
-    if (ciljniHost !== "api.github.com" && ciljniHost !== "codeload.github.com") {
-      throw new ZunanjaKodaNapaka("Nedovoljena preusmeritev na tuj gostitelj: " + ciljniHost);
-    }
-  }
-
   const maxVelikost = moznosti.meje?.najvecBajtovZip ?? PRIVZETE_MEJE_ZIPA.najvecBajtovZip;
-  const cl = odziv.headers?.get?.("content-length");
-  if (cl && Number(cl) > maxVelikost) {
-    throw new ZunanjaKodaNapaka(`ZIP arhiv presega največjo dovoljeno velikost (${cl} > ${maxVelikost} B).`);
+  // naloga 46: isti prenos kot branje kode v pogovoru (githubGet): preusmeritve rocno, vsak skok na api.github.com ali
+  // codeload.github.com PREDEN gre zahteva tja, zeton samo za api.github.com, telo z mejo med branjem
+  let odziv: Awaited<ReturnType<typeof githubGet>>;
+  try {
+    odziv = await githubGet(apiUrl, { dovoljeni: GOSTITELJI_ZIPA, najvecBajtov: maxVelikost, rokMs: 120_000, ...(authZeton ? { zeton: authZeton } : {}), ...(moznosti.fetchOdv ? { fetch: moznosti.fetchOdv } : {}) });
+  } catch (e) {
+    if (e instanceof GithubKodaNapaka) throw new ZunanjaKodaNapaka(e.message);
+    throw new ZunanjaKodaNapaka("Napaka pri prenosu GitHub repozitorija (omrezje).");
   }
-
-  let buf: Buffer;
-  if (odziv.body) {
-    const bralnik = odziv.body.getReader();
-    const deli: Uint8Array[] = [];
-    let skupaj = 0;
-    while (true) {
-      const { done, value } = await bralnik.read();
-      if (done) break;
-      if (value) {
-        skupaj += value.length;
-        if (skupaj > maxVelikost) {
-          throw new ZunanjaKodaNapaka(`Prejeti ZIP arhiv presega največjo dovoljeno velikost (${skupaj} > ${maxVelikost} B).`);
-        }
-        deli.push(value);
-      }
-    }
-    buf = Buffer.concat(deli);
-  } else {
-    const arrayBuf = await odziv.arrayBuffer();
-    if (arrayBuf.byteLength > maxVelikost) {
-      throw new ZunanjaKodaNapaka(`Prejeti ZIP arhiv presega največjo dovoljeno velikost (${arrayBuf.byteLength} > ${maxVelikost} B).`);
-    }
-    buf = Buffer.from(arrayBuf);
+  if (odziv.status < 200 || odziv.status > 299) {
+    throw new ZunanjaKodaNapaka("Napaka pri prenosu GitHub repozitorija: HTTP " + odziv.status);
   }
+  const buf = odziv.bajti;
 
   const sha256Izvirnika = createHash("sha256").update(buf).digest("hex");
 
