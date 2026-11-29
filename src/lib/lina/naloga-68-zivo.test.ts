@@ -62,9 +62,9 @@ const orodje = (t: OrodjeOrkestratorja[], ime: string) => t.find((x) => x.defini
 async function dovoli(t: OrodjeOrkestratorja[], nalogaId: string): Promise<string> {
   pozabiOknoNaloge(nalogaId);
   const o = tekst(await orodje(t, "okno_v_ospredju_racunalnika").izvedi({ namen: "katero okno" }, k(nalogaId)));
-  const m = /aplikacija »(.*)«, naslov »(.*)«/.exec(o);
+  const m = /id (\d+), aplikacija »(.*)«, naslov »(.*)«/.exec(o);
   assert.ok(m, o);
-  return tekst(await orodje(t, "dovoli_okno_racunalnika").izvedi({ aplikacija: m[1], naslov: m[2], namen: "preizkus" }, k(nalogaId, true)));
+  return tekst(await orodje(t, "dovoli_okno_racunalnika").izvedi({ okno: m[1], aplikacija: m[2], naslov: m[3], namen: "preizkus" }, k(nalogaId, true)));
 }
 
 async function najdi(t: OrodjeOrkestratorja[], nalogaId: string, ime: string, vloga?: string) {
@@ -97,9 +97,9 @@ describe("naloga 68: zivo na Xvfb (izolirano vodilo)", { skip: ZIVO ? false : "s
   });
 
   it("tocka 1: gumb po imenu, vlogi in PID; dejanje zadene pravi gumb 9/9, brez miske", async () => {
-    const a = await odpri("LINA-ZIVO-A");
+    const a = await odpri("OKNO-ZIVO-A");
     await v_ospredje(a.id);
-    assert.match(await dovoli(t, "o-000000000000a001"), /Dovoljeno okno: »LINA-ZIVO-A«/);
+    assert.match(await dovoli(t, "o-000000000000a001"), /Dovoljeno okno: »OKNO-ZIVO-A«/);
     for (let i = 1; i <= 9; i++) {
       const g = await najdi(t, "o-000000000000a001", `Gumb ${i}`, "push button");
       const r = await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: g.id, vloga: g.vloga, ime: g.ime, dejanje: "klik", namen: "preizkus" }, k("o-000000000000a001", true));
@@ -127,7 +127,7 @@ describe("naloga 68: zivo na Xvfb (izolirano vodilo)", { skip: ZIVO ? false : "s
     // v oknu z drevesom klik z misko na tocko ni dovoljen (lastnik bi potrdil samo tocko)
     assert.match(tekst(await orodje(t, "klik_v_oknu_racunalnika").izvedi({ x, y, namen: "preizkus" }, k(n, true))), /element_na_tocki_okna/);
     assert.equal(xd("getmouselocation"), kaz, "kazalec se ni premaknil");
-    const d = await dogodki(path.join(mapa, "LINA-ZIVO-A.jsonl"));
+    const d = await dogodki(path.join(mapa, "OKNO-ZIVO-A.jsonl"));
     assert.equal(d.filter((x) => x.dogodek === "klik").pop()?.gumb, 5);
     assert.equal(d.filter((x) => x.dogodek === "pritisk").length, 0);
   });
@@ -139,7 +139,7 @@ describe("naloga 68: zivo na Xvfb (izolirano vodilo)", { skip: ZIVO ? false : "s
     const r = tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: p.id, vloga: p.vloga, ime: p.ime, dejanje: "vnesi", besedilo, namen: "preizkus" }, k(n, true)));
     assert.match(r, /Vnos v/);
     assert.doesNotMatch(r, /razlikuje/);
-    const d = await dogodki(path.join(mapa, "LINA-ZIVO-A.jsonl"));
+    const d = await dogodki(path.join(mapa, "OKNO-ZIVO-A.jsonl"));
     assert.equal(d.filter((x) => x.dogodek === "besedilo").pop()?.besedilo, besedilo);
     const drevo = tekst(await orodje(t, "drevo_okna_racunalnika").izvedi({ namen: "preizkus", najvec: 300 }, k(n)));
     assert.doesNotMatch(drevo, /izmisljeno-geslo-68/);
@@ -149,19 +149,19 @@ describe("naloga 68: zivo na Xvfb (izolirano vodilo)", { skip: ZIVO ? false : "s
       const z = tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id, vloga, ime: "Geslo", dejanje: "vnesi", besedilo: "x", namen: "preizkus" }, k(n, true)));
       assert.match(z, /Zavrnjeno|gesl/, `${vloga}: ${z}`);
     }
-    assert.equal((await dogodki(path.join(mapa, "LINA-ZIVO-A.jsonl"))).filter((x) => x.dogodek === "geslo-spremenjeno").length, 0);
+    assert.equal((await dogodki(path.join(mapa, "OKNO-ZIVO-A.jsonl"))).filter((x) => x.dogodek === "geslo-spremenjeno").length, 0);
     // polje ni vec prazno: brez zamenjaj zavrnjeno, z zamenjaj (lastnik vidi v potrditvi) zamenjano
     const z1 = tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: p.id, vloga: p.vloga, ime: p.ime, dejanje: "vnesi", besedilo: "drugo", namen: "preizkus" }, k(n, true)));
     assert.match(z1, /polje ni prazno \(\d+ znakov\)/, z1);
     assert.match(tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: p.id, vloga: p.vloga, ime: p.ime, dejanje: "vnesi", besedilo: "drugo", zamenjaj: true, namen: "preizkus" }, k(n, true))), /Vnos v/);
-    assert.equal((await dogodki(path.join(mapa, "LINA-ZIVO-A.jsonl"))).filter((x) => x.dogodek === "besedilo").pop()?.besedilo, "drugo");
+    assert.equal((await dogodki(path.join(mapa, "OKNO-ZIVO-A.jsonl"))).filter((x) => x.dogodek === "besedilo").pop()?.besedilo, "drugo");
   });
 
   it("M5: polje z imenom »PIN koda« (vloga text) - vnos zavrnjen", async () => {
-    const h = await odpri("LINA-ZIVO-H", { pin: true, polozaj: "500,120" });
+    const h = await odpri("OKNO-ZIVO-H", { pin: true, polozaj: "500,120" });
     await v_ospredje(h.id);
     const n = "o-000000000000a081";
-    assert.match(await dovoli(t, n), /LINA-ZIVO-H/);
+    assert.match(await dovoli(t, n), /OKNO-ZIVO-H/);
     const pin = await najdi(t, n, "PIN koda");
     assert.equal(pin.vloga, "text");
     const z = tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: pin.id, vloga: pin.vloga, ime: pin.ime, dejanje: "vnesi", besedilo: "1234", namen: "preizkus" }, k(n, true)));
@@ -170,9 +170,9 @@ describe("naloga 68: zivo na Xvfb (izolirano vodilo)", { skip: ZIVO ? false : "s
   });
 
   it("tocka 5: enak gumb v aplikaciji z drugim PID ni dosegljiv; zastarela referenca po ponovnem odprtju je zavrnjena", async () => {
-    const b = await odpri("LINA-ZIVO-B", { polozaj: "800,100" });
+    const b = await odpri("OKNO-ZIVO-B", { polozaj: "800,100" });
     await v_ospredje(b.id);
-    assert.match(await dovoli(t, "o-000000000000b002"), /LINA-ZIVO-B/);
+    assert.match(await dovoli(t, "o-000000000000b002"), /OKNO-ZIVO-B/);
     const gb = await najdi(t, "o-000000000000b002", "Gumb 1", "push button");
     // naloga A ostane vezana na A: element B (tudi z istim imenom) se v A ne najde ali zadene A, nikoli B
     const na = "o-000000000000a001";
@@ -181,20 +181,20 @@ describe("naloga 68: zivo na Xvfb (izolirano vodilo)", { skip: ZIVO ? false : "s
     assert.equal((await dogodki(b.dnevnik)).filter((x) => x.dogodek === "klik").length, 0, "v oknu B ni klika");
     // zastarelo: A zapre in odpre okno (isti PID in naslov, nov objekt)
     const ga = await najdi(t, na, "Gumb 2", "push button");
-    const a = otroci.find((p) => p.spawnargs.includes("LINA-ZIVO-A"))!;
+    const a = otroci.find((p) => p.spawnargs.includes("OKNO-ZIVO-A"))!;
     a.kill("SIGUSR1");
     await pocakaj(1500);
     const z = tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: ga.id, vloga: ga.vloga, ime: ga.ime, dejanje: "klik", namen: "preizkus" }, k(na, true)));
     assert.match(z, /Zavrnjeno: .*(ne obstaja|zaprto)/, z);
-    const d = await dogodki(path.join(mapa, "LINA-ZIVO-A.jsonl"));
+    const d = await dogodki(path.join(mapa, "OKNO-ZIVO-A.jsonl"));
     assert.equal(d.filter((x) => x.dogodek === "klik" && x.rod === 2).length, 0, "novo okno ni dobilo klika");
   });
 
   it("tocka 3 in 11: okno z 2000 vozlisci - vnos s sumniki natanko; iskanje s kratko mejo vrne jasno napako", async () => {
-    const c = await odpri("LINA-ZIVO-C", { vozlisc: 2000, polozaj: "200,200" });
+    const c = await odpri("OKNO-ZIVO-C", { vozlisc: 2000, polozaj: "200,200" });
     await v_ospredje(c.id);
     const n = "o-000000000000c003";
-    assert.match(await dovoli(t, n), /LINA-ZIVO-C/);
+    assert.match(await dovoli(t, n), /OKNO-ZIVO-C/);
     const p = await najdi(t, n, "Polje");
     const besedilo = "Lina test čšž ČŠŽ 123 !?";
     assert.match(tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: p.id, vloga: p.vloga, ime: p.ime, dejanje: "vnesi", besedilo, namen: "preizkus" }, k(n, true))), /Vnos v/);
@@ -206,16 +206,16 @@ describe("naloga 68: zivo na Xvfb (izolirano vodilo)", { skip: ZIVO ? false : "s
   });
 
   it("tocka 5: drugo okno iste aplikacije ni dovoljeno; id drugega elementa z imenom, ki ga lastnik ni potrdil, je zavrnjen", async () => {
-    const g = await odpri("LINA-ZIVO-G", { drugoOkno: true, polozaj: "150,150" });
+    const g = await odpri("OKNO-ZIVO-G", { drugoOkno: true, polozaj: "150,150" });
     await pocakaj(800);
-    const id2 = spawnSync("xdotool", ["search", "--sync", "--name", "^LINA-ZIVO-G-2$"], { encoding: "utf8", timeout: 30_000 }).stdout.trim().split("\n")[0]!;
+    const id2 = spawnSync("xdotool", ["search", "--sync", "--name", "^OKNO-ZIVO-G-2$"], { encoding: "utf8", timeout: 30_000 }).stdout.trim().split("\n")[0]!;
     // naloga 1 = prvo okno, naloga 2 = drugo okno istega procesa
     await v_ospredje(g.id);
-    assert.match(await dovoli(t, "o-000000000000a071"), /LINA-ZIVO-G«/);
+    assert.match(await dovoli(t, "o-000000000000a071"), /OKNO-ZIVO-G«/);
     const g1 = await najdi(t, "o-000000000000a071", "Gumb 1", "push button");
     const g2 = await najdi(t, "o-000000000000a071", "Gumb 2", "push button");
     await v_ospredje(id2);
-    assert.match(await dovoli(t, "o-000000000000a072"), /LINA-ZIVO-G-2«/);
+    assert.match(await dovoli(t, "o-000000000000a072"), /OKNO-ZIVO-G-2«/);
     // element prvega okna v nalogi drugega okna: zavrnjen (isti proces, drugo okno)
     const z = tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: g1.id, vloga: g1.vloga, ime: g1.ime, dejanje: "klik", namen: "preizkus" }, k("o-000000000000a072", true)));
     assert.match(z, /Zavrnjeno/, z);
@@ -235,16 +235,16 @@ describe("naloga 68: zivo na Xvfb (izolirano vodilo)", { skip: ZIVO ? false : "s
     const v = vezavaNaloge(n)!;
     const r = spawnSync("/usr/bin/python3", ["-I", path.join(KOREN, "scripts", "lina-atspi.py"), "dejanje", JSON.stringify({ pid: v.pid, bus: v.bus, okno: v.okno, id, vloga: "geslo", ime: "Geslo", vrsta: "vnesi", besedilo: "x", zasebno: "posta" })], { encoding: "utf8", timeout: 20_000 });
     assert.equal(JSON.parse(r.stdout.trim()).koda, "geslo", r.stdout);
-    const g = otroci.find((p) => p.spawnargs.includes("LINA-ZIVO-G"))!;
+    const g = otroci.find((p) => p.spawnargs.includes("OKNO-ZIVO-G"))!;
     assert.ok(g);
-    assert.equal((await dogodki(path.join(mapa, "LINA-ZIVO-G.jsonl"))).filter((x) => x.dogodek === "geslo-spremenjeno").length, 0);
+    assert.equal((await dogodki(path.join(mapa, "OKNO-ZIVO-G.jsonl"))).filter((x) => x.dogodek === "geslo-spremenjeno").length, 0);
   });
 
   it("tocka 6: dovoljeno okno, ki med nalogo postane zasebno (naslov »Pošta«), je zavrnjeno sproti", async () => {
-    const f = await odpri("LINA-ZIVO-F", { polozaj: "400,150" });
+    const f = await odpri("OKNO-ZIVO-F", { polozaj: "400,150" });
     await v_ospredje(f.id);
     const n = "o-000000000000f006";
-    assert.match(await dovoli(t, n), /LINA-ZIVO-F/);
+    assert.match(await dovoli(t, n), /OKNO-ZIVO-F/);
     const g = await najdi(t, n, "Gumb 3", "push button");
     f.p.kill("SIGUSR2");
     await pocakaj(800);
@@ -254,7 +254,7 @@ describe("naloga 68: zivo na Xvfb (izolirano vodilo)", { skip: ZIVO ? false : "s
   });
 
   it("tocka 12 in 8: okno brez drevesa - pot B, klik z misko zadene gumb, kazalec nazaj (+-0)", async () => {
-    const e = await odpri("LINA-ZIVO-E", { brezDostopnosti: true, polozaj: "300,300" });
+    const e = await odpri("OKNO-ZIVO-E", { brezDostopnosti: true, polozaj: "300,300" });
     await v_ospredje(e.id);
     const n = "o-000000000000e005";
     assert.match(await dovoli(t, n), /nima drevesa dostopnosti\. Pot B/);

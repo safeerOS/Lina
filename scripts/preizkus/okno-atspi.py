@@ -11,7 +11,7 @@ import sys
 import time
 
 # samo v izolaciji zaslon-xvfb.sh (lasten Xvfb in vodilo), nikoli na zaslonu seje; pred uvozom Gtk (ta se ob uvozu poveze na zaslon)
-if os.environ.get("LINA_ZASLON_IZOLIRANO") != "1":
+if os.environ.get("LINA_ZASLON_IZOLIRANO") != "1" or os.environ.get("DISPLAY", ":0").split(".")[0] in (":0", ":1", ""):
     sys.exit("okno-atspi.py tece samo prek scripts/preizkus/zaslon-xvfb.sh")
 
 import gi  # noqa: E402
@@ -22,7 +22,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 p = argparse.ArgumentParser()
 p.add_argument("--dnevnik", required=True)
 p.add_argument("--trajanje", type=int, default=120)
-p.add_argument("--naslov", default="LINA-TEST-68")
+p.add_argument("--naslov", default="TEST-68")
 p.add_argument("--polozaj", default="100,100")
 p.add_argument("--vozlisc", type=int, default=0)
 p.add_argument("--drugo-okno", action="store_true", help="isti proces odpre se okno <naslov>-2 z enakimi gumbi")

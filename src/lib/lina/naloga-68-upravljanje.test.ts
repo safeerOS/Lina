@@ -132,7 +132,7 @@ const tekst = (r: IzidOrodja) => ("ok" in r && r.ok ? r.rezultat : "napaka" in r
 async function dovoljeno(l: ReturnType<typeof lazno>, root: string) {
   const t = orodjaUpravljanja(root, l.odv);
   pozabiOknoNaloge(NALOGA);
-  const r = await orodje(t, "dovoli_okno_racunalnika").izvedi({ aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "shrani zapiske" }, k(true));
+  const r = await orodje(t, "dovoli_okno_racunalnika").izvedi({ okno: PRIVZETO_OKNO.xid, aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "shrani zapiske" }, k(true));
   assert.equal("ok" in r && r.ok, true, tekst(r));
   return t;
 }
@@ -174,7 +174,7 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     assert.equal(l.pomocnikKlici.filter((x) => x.ukaz === "dejanje").length, prej + 1, "en »da« = en klic");
     // naslednji klic iz konteksta brez potrditve: zavrnjen (potrditev ne velja naprej)
     assert.match(tekst(await dej.izvedi(arg, k(false))), /Dovoli enkrat/);
-    assert.match(tekst(await orodje(t, "dovoli_okno_racunalnika").izvedi({ aplikacija: "Gedit", naslov: PRIVZETO_OKNO.naslov, namen: "x x x" }, k(false))), /Dovoli enkrat/);
+    assert.match(tekst(await orodje(t, "dovoli_okno_racunalnika").izvedi({ okno: PRIVZETO_OKNO.xid, aplikacija: "Gedit", naslov: PRIVZETO_OKNO.naslov, namen: "x x x" }, k(false))), /Dovoli enkrat/);
     assert.match(tekst(await orodje(t, "klik_v_oknu_racunalnika").izvedi({ x: 10, y: 10, namen: "klik" }, k(false))), /Dovoli enkrat/);
   });
 
@@ -218,7 +218,7 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     const l = lazno({ okno: zas });
     const t = orodjaUpravljanja(root, l.odv);
     assert.match(tekst(await orodje(t, "okno_v_ospredju_racunalnika").izvedi({ namen: "katero okno" }, k())), /zasebno/);
-    assert.match(tekst(await orodje(t, "dovoli_okno_racunalnika").izvedi({ aplikacija: zas.razred, naslov: zas.naslov, namen: "preberi" }, k(true))), /Zasebnih/);
+    assert.match(tekst(await orodje(t, "dovoli_okno_racunalnika").izvedi({ okno: zas.xid, aplikacija: zas.razred, naslov: zas.naslov, namen: "preberi" }, k(true))), /Zasebnih/);
     assert.equal(l.pomocnikKlici.length, 0);
     // dovoljeno okno brskalnika se med nalogo spremeni v posto: pomocnik (vzorec iz Line) zavrne
     const l2 = lazno({ pomocnik: (u, a) => (u === "okno" ? privzetPomocnik(u, a) : { ok: false, koda: "zasebno", napaka: "okno je zasebno" }) });
@@ -234,9 +234,22 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     const l = lazno();
     const t = orodjaUpravljanja(root, l.odv);
     pozabiOknoNaloge(NALOGA);
-    const r = await orodje(t, "dovoli_okno_racunalnika").izvedi({ aplikacija: "Gedit", naslov: "drugo okno", namen: "uredi" }, k(true));
-    assert.match(tekst(r), /drugo okno/);
+    const r = await orodje(t, "dovoli_okno_racunalnika").izvedi({ okno: PRIVZETO_OKNO.xid, aplikacija: "Gedit", naslov: "drugo okno", namen: "uredi" }, k(true));
+    assert.match(tekst(r), /ne tisto, ki ga je lastnik potrdil/);
     assert.equal(vezavaNaloge(NALOGA), undefined);
+    // potrditev da v ospredje okno Line: vezava gre po id okna, ki ga je lastnik videl, ne po ospredju
+    const l2 = lazno({ oknoPo: () => "999" });
+    const t2 = orodjaUpravljanja(root, l2.odv);
+    const r2 = await orodje(t2, "dovoli_okno_racunalnika").izvedi({ okno: PRIVZETO_OKNO.xid, aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "uredi" }, k(true));
+    assert.equal("ok" in r2 && r2.ok, true, tekst(r2));
+    assert.equal(vezavaNaloge(NALOGA)?.xid, PRIVZETO_OKNO.xid);
+    // okna Line (tudi okno s potrditvijo) Lina nikoli ne upravlja
+    const lina: Okno = { xid: "88", razred: "Lina", naslov: "Lina - Naloge", pid: 55 };
+    const l3 = lazno({ okno: lina });
+    const t3 = orodjaUpravljanja(root, l3.odv);
+    assert.match(tekst(await orodje(t3, "okno_v_ospredju_racunalnika").izvedi({ namen: "katero" }, k())), /okno Line/);
+    assert.match(tekst(await orodje(t3, "dovoli_okno_racunalnika").izvedi({ okno: "88", aplikacija: "Lina", naslov: "Lina - Naloge", namen: "x x x" }, k(true))), /oken Line/);
+    assert.match(String(l2.pomocnikKlici.find((x) => x.ukaz === "okno")?.arg.zasebno), /lina/, "pomocnik dobi tudi vzorec oken Line");
   });
 
   it("tocka 5: zastarela referenca (zaprto okno, nov proces z istim PID) in tuj element - dejanje zavrnjeno", async () => {
@@ -262,7 +275,7 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
   it("tocka 8: klik z xdotool - preklop fokusa med pripravo zavrne klik; kazalec se vrne na prvotni polozaj (+-0)", async () => {
     const root = await koren();
     // brez drevesa (pot B), okno v ospredju se po premiku kazalca zamenja
-    const l = lazno({ pomocnik: () => ({ ok: false, koda: "brez_drevesa", napaka: "ni drevesa" }), oknoPo: (n) => (n < 3 ? PRIVZETO_OKNO.xid : "555") });
+    const l = lazno({ pomocnik: () => ({ ok: false, koda: "brez_drevesa", napaka: "ni drevesa" }), oknoPo: (n) => (n < 1 ? PRIVZETO_OKNO.xid : "555") });
     const t = await dovoljeno(l, root);
     assert.match(tekst(await orodje(t, "drevo_okna_racunalnika").izvedi({ namen: "poglej" }, k())), /Pot B/);
     const r = await orodje(t, "klik_v_oknu_racunalnika").izvedi({ x: 50, y: 60, namen: "pritisni gumb" }, k(true));
@@ -311,7 +324,7 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     const l2 = lazno({ pomocnik: brezDrevesa });
     const t2 = await dovoljeno(l2, root);
     const n2 = "o-00000000000000b2";
-    const r2 = await orodje(t2, "dovoli_okno_racunalnika").izvedi({ aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "drugo" }, { ...k(true), nalogaId: n2 });
+    const r2 = await orodje(t2, "dovoli_okno_racunalnika").izvedi({ okno: PRIVZETO_OKNO.xid, aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "drugo" }, { ...k(true), nalogaId: n2 });
     assert.equal("ok" in r2 && r2.ok, true, tekst(r2));
     const prej = l2.klici.length;
     await Promise.all([
@@ -368,7 +381,7 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     const l = lazno({ pomocnik: () => ({ ok: false, koda: "brez_drevesa", napaka: "ni drevesa" }) });
     const t = orodjaUpravljanja(root, l.odv);
     pozabiOknoNaloge(NALOGA);
-    const r = await orodje(t, "dovoli_okno_racunalnika").izvedi({ aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "uredi" }, k(true));
+    const r = await orodje(t, "dovoli_okno_racunalnika").izvedi({ okno: PRIVZETO_OKNO.xid, aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "uredi" }, k(true));
     assert.match(tekst(r), /nima drevesa dostopnosti\. Pot B: posnetek_zaslona_racunalnika .* klik_v_oknu_racunalnika \(vsak klik z »Dovoli enkrat«\)/);
     assert.match(tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: "7", vloga: "push button", ime: "Shrani", dejanje: "klik", namen: "x x x" }, k(true))), /klik_v_oknu_racunalnika/);
   });
@@ -384,18 +397,18 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     for (const [o, re] of prim) {
       const l = lazno(o);
       const t = orodjaUpravljanja(root, l.odv);
-      for (const i of ["okno_v_ospredju_racunalnika", "dovoli_okno_racunalnika"]) assert.match(tekst(await orodje(t, i).izvedi({ aplikacija: "a", naslov: "b", namen: "x x x" }, k(true))), re, i);
+      for (const i of ["okno_v_ospredju_racunalnika", "dovoli_okno_racunalnika"]) assert.match(tekst(await orodje(t, i).izvedi({ okno: "1", aplikacija: "a", naslov: "b", namen: "x x x" }, k(true))), re, i);
       assert.equal(l.klici.length, 0, "nic se ne zazene");
     }
     const sig = lazno({ signal: "SIGTRAP" });
-    assert.match(tekst(await orodjaUpravljanja(root, sig.odv).find((x) => x.definicija.ime === "dovoli_okno_racunalnika")!.izvedi({ aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "x x x" }, k(true))), /Vodilo dostopnosti/);
+    assert.match(tekst(await orodjaUpravljanja(root, sig.odv).find((x) => x.definicija.ime === "dovoli_okno_racunalnika")!.izvedi({ okno: PRIVZETO_OKNO.xid, aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "x x x" }, k(true))), /Vodilo dostopnosti/);
     const brezPy = lazno({ brezPythona: true });
-    assert.match(tekst(await orodjaUpravljanja(root, brezPy.odv).find((x) => x.definicija.ime === "dovoli_okno_racunalnika")!.izvedi({ aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "x x x" }, k(true))), /sudo apt install python3-gi gir1\.2-atspi-2\.0 \(Lina ne namešča/);
+    assert.match(tekst(await orodjaUpravljanja(root, brezPy.odv).find((x) => x.definicija.ime === "dovoli_okno_racunalnika")!.izvedi({ okno: PRIVZETO_OKNO.xid, aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "x x x" }, k(true))), /sudo apt install python3-gi gir1\.2-atspi-2\.0 \(Lina ne namešča/);
     const brezXd = lazno({ brezXdotool: true });
     assert.match(tekst(await orodjaUpravljanja(root, brezXd.odv)[0]!.izvedi({ namen: "x x x" }, k())), new RegExp(NAVODILA.xdotool.slice(0, 30)));
     // pomocnik ob manjkajocem vodilu vrne kodo (brez signala): enako navodilo
     const nv = lazno({ pomocnik: () => ({ ok: false, koda: "ni_vodila", napaka: "x" }) });
-    assert.match(tekst(await orodjaUpravljanja(root, nv.odv).find((x) => x.definicija.ime === "dovoli_okno_racunalnika")!.izvedi({ aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "x x x" }, k(true))), /odjavite in znova prijavite/);
+    assert.match(tekst(await orodjaUpravljanja(root, nv.odv).find((x) => x.definicija.ime === "dovoli_okno_racunalnika")!.izvedi({ okno: PRIVZETO_OKNO.xid, aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "x x x" }, k(true))), /odjavite in znova prijavite/);
   });
 
   it("tocka 14: stikalo »Lina sme videti zaslon« izklopljeno - ni drevesa, posnetka ali dejanja; »upravljati« izklopljeno - ni dejanj", async () => {
@@ -405,14 +418,14 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     const prej = { x: l.klici.length, p: l.pomocnikKlici.length };
     await writeJson(root, "zaslon-nastavitve.json", { vklopljen: false });
     for (const o of t) {
-      const r = await o.izvedi({ namen: "x x x", ime: "Shrani", id: "7", vloga: "push button", dejanje: "klik", x: 1, y: 1, aplikacija: "Gedit", naslov: PRIVZETO_OKNO.naslov }, k(true));
+      const r = await o.izvedi({ namen: "x x x", ime: "Shrani", id: "7", vloga: "push button", dejanje: "klik", x: 1, y: 1, okno: PRIVZETO_OKNO.xid, aplikacija: "Gedit", naslov: PRIVZETO_OKNO.naslov }, k(true));
       assert.match(tekst(r), /ne sme videti zaslona/, o.definicija.ime);
     }
     assert.deepEqual({ x: l.klici.length, p: l.pomocnikKlici.length }, prej, "nic ni bilo klicano");
     await writeJson(root, "zaslon-nastavitve.json", { vklopljen: true });
     await writeJson(root, "upravljanje-zaslona.json", { vklopljen: false });
     for (const i of DEJANJA) {
-      const r = await orodje(t, i).izvedi({ namen: "x x x", id: "7", vloga: "push button", ime: "Shrani", dejanje: "klik", x: 1, y: 1, aplikacija: "Gedit", naslov: PRIVZETO_OKNO.naslov }, k(true));
+      const r = await orodje(t, i).izvedi({ namen: "x x x", id: "7", vloga: "push button", ime: "Shrani", dejanje: "klik", x: 1, y: 1, okno: PRIVZETO_OKNO.xid, aplikacija: "Gedit", naslov: PRIVZETO_OKNO.naslov }, k(true));
       assert.match(tekst(r), /ne sme upravljati/, i);
     }
     assert.deepEqual({ x: l.klici.length, p: l.pomocnikKlici.length }, prej);

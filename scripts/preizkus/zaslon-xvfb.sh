@@ -34,7 +34,8 @@ if [ -z "${LINA_ZASLON_IZOLIRANO:-}" ]; then
 fi
 XR=$(realpath -e "${XDG_RUNTIME_DIR:-/nic}" 2>/dev/null) || { echo "ZAVRNJENO: XDG_RUNTIME_DIR ne obstaja" >&2; exit 3; }
 case "$XR" in /run/user*) echo "ZAVRNJENO: XDG_RUNTIME_DIR=$XR" >&2; exit 3;; esac
-case "${DBUS_SESSION_BUS_ADDRESS:-}" in *"/run/user/"*) echo "ZAVRNJENO: vodilo seje lastnika" >&2; exit 3;; esac
+# vodilo seje mora biti tisto, ki ga je pravkar ustvaril dbus-run-session (unix:path=/tmp/dbus-...)
+case "${DBUS_SESSION_BUS_ADDRESS:-}" in unix:path=/tmp/dbus-*) ;; *) echo "ZAVRNJENO: vodilo seje ni zasebno (${DBUS_SESSION_BUS_ADDRESS:-})" >&2; exit 3;; esac
 [ -z "${AT_SPI_BUS_ADDRESS:-}" ] || { echo "ZAVRNJENO: AT_SPI_BUS_ADDRESS je nastavljen" >&2; exit 3; }
 Xvfb ":$LINA_ZASLON_ZASLON" -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &
 X=$!

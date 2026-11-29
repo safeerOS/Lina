@@ -24,7 +24,7 @@ NAJVEC_VOZLISC = 5000
 NAJVEC_BESEDILA = 2000
 POT_PREDPONA = "/org/a11y/atspi/accessible/"
 # odmik okna AT-SPI od okna X11 (okvir upravljalnika oken, sence)
-TOLERANCA_OBSEGA = 80
+TOLERANCA_OBSEGA = 48
 KLIK_DEJANJA = ("click", "press", "activate", "toggle", "jump")
 
 
@@ -86,11 +86,13 @@ def ime_vloge(Atspi, o):
         return "neznano"
 
 
-IME_GESLA = re.compile(r"gesl|geslo|password|passwort|passphrase|mot de passe|contrase|\bpin\b|lozink|kod[ae]? za|security code|cvv|cvc", re.IGNORECASE)
+IME_GESLA = re.compile(r"gesl|password|passwort|passwd|\bpwd\b|passphrase|mot de passe|contrase|\bpin\b|lozink|kod[ae]? za|security code|"
+                       r"cvv|cvc|secret|skrivn|token|zeton|žeton|\botp\b|[sš]ifr|api[ _-]?key|kljuc api|ključ api", re.IGNORECASE)
 
 
-def je_geslo(Atspi, o):
-    """Polje z geslom: vloga PASSWORD_TEXT ali atribut (spletna polja: input-type, text-input-type) z »password«."""
+def je_geslo(Atspi, o, strogo=False):
+    """Polje z geslom: vloga PASSWORD_TEXT ali atribut (spletna polja: input-type, text-input-type) z »password«.
+    strogo (vnos, branje besedila): neberljivi atributi = geslo."""
     try:
         if o.get_role() == Atspi.Role.PASSWORD_TEXT:
             return True
@@ -100,7 +102,7 @@ def je_geslo(Atspi, o):
         at = o.get_attributes() or {}
         return any("password" in str(k).lower() or "password" in str(v).lower() for k, v in dict(at).items())
     except Exception:  # noqa: BLE001
-        return False
+        return strogo
 
 
 def ime_gesla(o):
@@ -146,31 +148,40 @@ def vid(o):
 
 
 def najdi_aplikacijo(Atspi, pid, bus=None):
-    """Aplikacija po PID z vodila (get_process_id = GetConnectionUnixProcessID), ne po imenu, ki ga nastavi aplikacija."""
+    """Aplikacija po PID z vodila (get_process_id = GetConnectionUnixProcessID), ne po imenu, ki ga nastavi aplikacija.
+    Register mora biti prebran v celoti: napaka pri kateri koli aplikaciji je napaka, ne »aplikacije ni« (sicer bi zasedena
+    aplikacija z drevesom postala okno brez drevesa in klik z misko)."""
     d = Atspi.get_desktop(0)
     zadetki = []
     for i in range(min(d.get_child_count(), 500)):
         try:
             a = d.get_child_at_index(i)
-            if a is None or a.get_process_id() != pid:
+            if a is None:
                 continue
-            if bus is not None and ime_vodila(a) != bus:
-                continue
-            zadetki.append(a)
+            p = a.get_process_id()
         except Exception:  # noqa: BLE001
+            napaka("napaka", "registra dostopnosti ni mogoce prebrati v celoti")
+        if p != pid:
             continue
+        if bus is not None and ime_vodila(a) != bus:
+            continue
+        zadetki.append(a)
     return zadetki
 
 
 def okna_aplikacije(Atspi, a):
     okna = []
-    for i in range(min(a.get_child_count(), 200)):
+    try:
+        n = min(a.get_child_count(), 200)
+    except Exception:  # noqa: BLE001
+        napaka("napaka", "oken aplikacije ni mogoce prebrati")
+    for i in range(n):
         try:
             c = a.get_child_at_index(i)
-            if c is not None:
-                okna.append(c)
         except Exception:  # noqa: BLE001
-            continue
+            napaka("napaka", "oken aplikacije ni mogoce prebrati")
+        if c is not None:
+            okna.append(c)
     return okna
 
 
@@ -241,8 +252,8 @@ def opis_vozlisca(Atspi, o, g):
             v["dejanja"] = [Atspi.Action.get_action_name(o, i) for i in range(min(Atspi.Action.get_n_actions(o), 8))]
     except Exception:  # noqa: BLE001
         pass
-    # besedilo polj samo, ce ni geslo (vloga) - pri geslu se get_text nikoli ne poklice
-    if not je_geslo(Atspi, o):
+    # besedilo polj samo, ce ni geslo (vloga, atribut, ime polja) - pri geslu se get_text nikoli ne poklice
+    if not je_geslo(Atspi, o, strogo=True) and not ime_gesla(o):
         try:
             if o.get_text_iface() is not None and v["vloga"] in ("text", "entry", "terminal", "paragraph", "editbar", "combo box", "spin button"):
                 v["besedilo"] = Atspi.Text.get_text(o, 0, min(Atspi.Text.get_character_count(o), 200))
@@ -284,28 +295,25 @@ def ukaz_okno(Atspi, arg):
         if all(not okna_aplikacije(Atspi, a) for a in apps):
             napaka("brez_drevesa", "aplikacija nima drevesa dostopnosti")
         napaka("ni_okna", "okna s tem naslovom ni v drevesu dostopnosti")
-    # _NET_WM_PID in naslov nastavi aplikacija sama: okno mora biti tudi v AT-SPI aktivno (ospredje), sicer bi tuje okno s
-    # podtaknjenim PID in naslovom vezalo okno druge aplikacije
-    aktivna = []
-    for a, o in kand:
-        try:
-            if o.get_state_set().contains(Atspi.StateType.ACTIVE):
-                aktivna.append((a, o))
-        except Exception:  # noqa: BLE001
-            continue
-    # okno X11 in okno AT-SPI morata lezati na istem mestu (PID in naslov lahko podtakne druga aplikacija)
+    # _NET_WM_PID in naslov nastavi aplikacija sama: okno X11 in okno AT-SPI morata lezati na istem mestu z isto velikostjo
+    # (lastnik okno potrdi, ko je v ospredju lahko okno Line, zato ospredje ni pogoj)
     def ujema(o):
         try:
             e = o.get_extents(Atspi.CoordType.SCREEN)
         except Exception:  # noqa: BLE001
             return False
         return all(abs(a - b) <= TOLERANCA_OBSEGA for a, b in zip((e.x, e.y, e.width, e.height), obseg))
-    aktivna = [(a, o) for a, o in aktivna if ujema(o)]
-    if not aktivna:
-        napaka("ni_okna", "okno s tem naslovom ni aktivno ali ni na mestu okna v ospredju")
-    if len(aktivna) > 1:
-        napaka("dvoumno", "vec aktivnih oken z enakim naslovom")
-    a, o = aktivna[0]
+    na_mestu = [(a, o) for a, o in kand if ujema(o)]
+    if not na_mestu:
+        napaka("ni_okna", "okno s tem naslovom ni na mestu potrjenega okna")
+    if len(na_mestu) > 1:
+        aktivna = [(a, o) for a, o in na_mestu if o.get_state_set().contains(Atspi.StateType.ACTIVE)]
+        if len(aktivna) != 1:
+            napaka("dvoumno", "vec oken z enakim naslovom na istem mestu")
+        na_mestu = aktivna
+    a, o = na_mestu[0]
+    if ime_vodila(a) is None or not vid(o):
+        napaka("napaka", "okno nima imena na vodilu dostopnosti")
     preveri_zasebno(arg, a, o)
     izhod({"ok": True, "bus": ime_vodila(a), "okno": vid(o), "pid": a.get_process_id(), "vloga": ime_vloge(Atspi, o)})
 
@@ -387,7 +395,7 @@ def ukaz_dejanje(Atspi, arg):
     # lastnik je potrdil vlogo in ime: drug element pod istim id (ali preimenovan) se ne sprozi
     if ime_vloge(Atspi, o) != vloga or (o.get_name() or "") != ime:
         napaka("drug_element", "element ni vec tisti, ki ga je lastnik potrdil (vloga ali ime se razlikuje)")
-    if je_geslo(Atspi, o):
+    if je_geslo(Atspi, o, strogo=(vrsta == "vnesi")):
         napaka("geslo", "polje z geslom: Lina gesel ne vnasa in ne bere")
     if vrsta == "klik":
         if o.get_action_iface() is None or Atspi.Action.get_n_actions(o) < 1:

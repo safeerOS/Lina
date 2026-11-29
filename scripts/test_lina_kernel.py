@@ -364,7 +364,10 @@ class Razvrstitev(unittest.TestCase):
                          ["sh", "-c", "/usr/bin/xdot* key a"], ["sh", "-c", "/usr/bin/xdoto?l key a"], ["xmacroplay", ":0"],
                          ["python3", "-c", "import pyautogui"], ["python3", "-c", "importlib.import_module('gi.repository.Atspi')"],
                          ["gdbus", "call", "--session", "--dest", "org.a11y.Bus", "--object-path", "/org/a11y/bus"],
-                         ["python3", "-c", "from evdev import UInput"]):
+                         ["python3", "-c", "from evdev import UInput"],
+                         # krog 2: ime razbito z znaki lupine, glob z [!x], drugi programi in vmesniki D-Bus
+                         ["sh", "-c", "xd$(:)otool key a"], ["sh", "-c", "xd`:`otool key a"], ["sh", "-c", "xdot{ool,ool} key a"],
+                         ["sh", "-c", "/usr/bin/xd[!x]tool"], ["cnee", "--replay"], ["gdbus", "call", "--dest", "org.Cinnamon", "--method", "org.Cinnamon.Eval"]):
                 razred, razlog = r(argv)
                 self.assertEqual(razred, "prepovedano", argv)
                 self.assertIn("upravljanje zaslona", razlog, argv)
@@ -372,6 +375,9 @@ class Razvrstitev(unittest.TestCase):
             self.assertEqual(r(["ls", str(dom)])[0], "branje")
             self.assertEqual(r(["cat", str(dom / "zapiski-xdotool.txt")])[0], "branje")
             self.assertEqual(r(["cat", str(dom / "mouse.txt")])[0], "branje")
+            # bralni programi smejo imena omeniti (regresija kroga 2)
+            self.assertNotEqual(r(["grep", "-rn", "Atspi", str(dom)])[0], "prepovedano")
+            self.assertEqual(r(["cat", str(dom / "uinput.md")])[0], "branje")
         finally:
             shutil.rmtree(dom, ignore_errors=True)
 
