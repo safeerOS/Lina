@@ -32,7 +32,7 @@ export const MIN_MOTNJA = 0.5;
 /** Poskus brez odlocitve po tem casu se zavrze (nova razlicica ne dobiva nalog v nedogled - slepi pregled 65 #3). */
 export const ROK_POSKUSA_MS = 60 * 86_400_000;
 /** Razlogi, ki niso posledica vescine (lastnikovo stikalo, nadgradnja, varnostni filter ponudnika, rok pomocnika): ne stejejo. */
-export const NI_KRIVDA_VESCINE: ReadonlySet<string> = new Set(["izklopljeno", "nadgradnja", "varnost", "rok-pomocnika", "zavrnjeno"]);
+export const NI_KRIVDA_VESCINE: ReadonlySet<string> = new Set(["izklopljeno", "nadgradnja", "varnost", "rok-pomocnika", "zavrnjeno", "dnevna-meja"]);
 /** »zavrnjeno« = lastnikov »ne« v pogovoru: steje v vplivu na uporabnika (zavrnjen predlog), ne kot neuspeh skila (ni znano, na kaj se nanasa). */
 /** Skil lastnika: predlog samo z vsaj toliko uporabami in vsaj tolikšnim delezem neuspehov. */
 export const N_PREDLOG_LASTNIKU = 20;

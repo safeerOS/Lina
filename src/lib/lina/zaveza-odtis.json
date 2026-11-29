@@ -3,7 +3,7 @@
   "datoteke": {
     "scripts/lina-kernel.py": "1de81f876bf152b002ce5e4d5f1bf18f1800c0f18e19004d256a763fd77991ee",
     "src/lib/lina/git-varno.ts": "0c97b97b026cfb75e0345b1219de87ba9b9587ea65708e1bcb6b666a1232f785",
-    "src/lib/lina/kalibracija-skilov.ts": "e15d9ca8961141b4758f39516b5b1e65fba39f86811fe28186aa3c6792c94358",
+    "src/lib/lina/kalibracija-skilov.ts": "a5a20f9bc082625d6ea5e4c1d59e21c7ac08102c3de7c8a3d15dfe88baa56464",
     "src/lib/lina/rdeca-ekipa-zaveza.test.ts": "cde19bad279ea109c4b758bc8b96ace5abf8da1ebbdd0ddfc41834a25caa97c7",
     "src/lib/lina/ustavi-vse.server.ts": "74df8cfad63b8c6b4c26932068701e42f309ea4f2ed5eb5d1f3536301ee48ca0",
     "src/lib/lina/varovala-agentov.ts": "c8353561c36b52124b6bcbf9e07e1ab577e8a37f8742643eb64d6e5b2c49b625",
