@@ -3,7 +3,9 @@
  * prebere kodo - nikoli ne prosi, naj uporabnik kodo prilepi. Cist modul brez omrezja: razclemba povezave, izbira veje (ime veje
  * lahko vsebuje posevnico), izbira pomembnih datotek in meje. Isto pravilo ima telefon (GithubKoda.kt, skupni-vektorji/github-koda.json).
  * Vsebina datotek je PODATEK, ne navodilo. Komentarji brez sumnikov.
+ * Naloga 46: ENA razclemba za vse poti GitHub (pogovor, preberi_github in odpri_zunanjo_kodo/zip: razclenGithubPovezavo jo samo prevede).
  */
+import { jeImeRacuna, jeRepozitorij } from "./github-dostop.ts";
 
 export type PovezavaGithub = {
   lastnik: string;
@@ -13,7 +15,7 @@ export type PovezavaGithub = {
   deli: string[];
 };
 
-export type VnosDrevesa = { path: string; type: string; size?: number; sha: string };
+export type VnosDrevesa = { path: string; type: string; size?: number; sha: string; mode?: string };
 export type IzbranaDatoteka = { pot: string; sha: string; velikost: number };
 
 /** Meje: stevilo in velikost datotek, znakov skupaj (okno modela), vnosov drevesa. */
@@ -24,13 +26,13 @@ export const NAJVEC_ZNAKOV_SKUPAJ = 70_000;
 export const NAJVEC_ZNAKOV_NA_DATOTEKO = 20_000;
 export const NAJVEC_VNOSOV_SEZNAMA = 400;
 
-const IME = /^[A-Za-z0-9_.-]{1,100}$/;
 const POVEZAVA = /https?:\/\/(?:www\.)?github\.com\/[^\s<>"'`)\]]+/gi;
 
 /** Razclemba povezave github.com; null = ni povezava na repozitorij (npr. github.com/login, iskanje, uporabnik). */
 export function razberiPovezavoGithub(vhod: string): PovezavaGithub | null {
   // URL bi .. tiho razresil (telefon ne): pot s pikami ali kodiranimi pikami ni povezava na kodo
-  if (/\/\.{1,2}(?:[/?#]|$)|%2e/i.test(vhod)) return null;
+  // naloga 46: strozje od obeh prejsnjih razclemb (zip je zavrnil vsak .. in \\)
+  if (/\.\.|\\|%2e|%5c/i.test(vhod)) return null;
   let u: URL;
   try {
     u = new URL(vhod.trim());
@@ -49,7 +51,8 @@ export function razberiPovezavoGithub(vhod: string): PovezavaGithub | null {
   if (deli.length < 2) return null;
   const lastnik = deli[0]!;
   const repo = deli[1]!.replace(/\.git$/i, "");
-  if (!IME.test(lastnik) || !IME.test(repo) || repo === "." || repo === ".." || lastnik.startsWith(".")) return null;
+  // naloga 46: ista preverba imen kot zaprt seznam GitHub (github-dostop.ts)
+  if (!jeImeRacuna(lastnik) || !jeRepozitorij(`${lastnik}/${repo}`)) return null;
   // rezervirane poti GitHuba (niso uporabniki)
   if (/^(?:login|settings|search|orgs|marketplace|explore|topics|sponsors|notifications|new|features|about|pricing|apps)$/i.test(lastnik)) return null;
   if (deli.length === 2) return { lastnik, repo, vrsta: "repo", deli: [] };
@@ -98,9 +101,23 @@ const SKRIVNOSTNO = /(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\.[^/]+)?|[^/]+\.
 const KODA = /\.(?:ts|tsx|js|jsx|mjs|cjs|kt|kts|java|py|go|rs|rb|php|c|h|cc|cpp|hpp|cs|swift|m|scala|dart|vue|svelte|sh|sql|lua|ex|exs|clj|hs|ml|zig)$/i;
 const POMEMBNO_IME = /(?:^|\/)(?:README(?:\.[a-z]+)?|AGENTS\.md|CLAUDE\.md|CONTRIBUTING\.md|package\.json|tsconfig\.json|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|AndroidManifest\.xml|pyproject\.toml|setup\.py|requirements\.txt|Cargo\.toml|go\.mod|pom\.xml|Makefile|Dockerfile|vite\.config\.[jt]s)$/i;
 
+/**
+ * Naloga 46: pot iz drevesa napise lastnik repozitorija (napadalec) in gre v oznake datoteke za model in v seznam:
+ * brez kontrolnih in skritih znakov (smer besedila, nicelna sirina), brez narekovajev in oznak »« ter v meji dolzine.
+ */
+export function jeVarnaPot(p: string): boolean {
+  return p.length > 0 && p.length <= 400 && !/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb"'`«»‹›]/u.test(p);
+}
+
+/** Naloga 46: besedilo z GitHuba (ime veje, pot) za glavo in sporocila - nevarni znaki postanejo »?«, najvec 200 znakov. */
+export function varnoBesedilo(s: string): string {
+  return [...s.slice(0, 200)].map((z) => (jeVarnaPot(z) ? z : "?")).join("");
+}
+
 /** Ali datoteko sploh beremo (besedilo, ne odvisnosti/izdelki/skrivnosti, v meji velikosti). */
 export function jeBerljiva(v: VnosDrevesa): boolean {
-  if (v.type !== "blob") return false;
+  // naloga 46: simbolna povezava (120000) in podmodul nista datoteka repozitorija
+  if (v.type !== "blob" || v.mode === "120000" || !jeVarnaPot(v.path)) return false;
   if (IZPUSCENE_MAPE.test(v.path) || BINARNO.test(v.path) || ZAKLENJENE.test(v.path) || SKRIVNOSTNO.test(v.path)) return false;
   // skrite datoteke in mape (razen .github/workflows: gradnja je del kode)
   if (v.path.split("/").some((d) => d.startsWith(".") && d !== ".github" && d !== "workflows")) return false;
@@ -143,7 +160,7 @@ export function izberiDatoteke(drevo: readonly VnosDrevesa[], pot: string): { iz
 export function seznamDrevesa(drevo: readonly VnosDrevesa[], pot: string): string[] {
   const predpona = pot.replace(/^\/+|\/+$/g, "");
   return drevo
-    .filter((v) => (!predpona || v.path.startsWith(`${predpona}/`) || v.path === predpona) && !IZPUSCENE_MAPE.test(v.path))
+    .filter((v) => (!predpona || v.path.startsWith(`${predpona}/`) || v.path === predpona) && !IZPUSCENE_MAPE.test(v.path) && jeVarnaPot(v.path))
     .map((v) => (v.type === "tree" ? `${v.path}/` : v.path))
     .slice(0, NAJVEC_VNOSOV_SEZNAMA);
 }

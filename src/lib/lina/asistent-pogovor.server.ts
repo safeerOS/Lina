@@ -899,7 +899,9 @@ async function pogovorSPriponkami(
       cistoPriponke = slovenskiOdgovor;
     }
   }
-  const obdelan = (await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, cistoPriponke, uc.vklopljeno), false), false), false)) || "…";
+  // naloga 46: koda z GitHuba je podatek - oznaka ucenja iz odgovora se samo odstrani (README ne sme zagnati ucenja v ozadju)
+  const zaUcenje = prebrano ? izluciUci(cistoPriponke).besedilo : cistoPriponke;
+  const obdelan = (await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, zaUcenje, !prebrano && uc.vklopljeno), false), false), false)) || "…";
   const odgovor = rezultat.povratek ? `${obdelan}\n\n(${rezultat.povratek})` : obdelan;
   const zapisLastnika = `${besedilo.trim().slice(0, MEJA_BESEDILA)}${besedilo.trim() ? "\n" : ""}${oznaka}`;
   const cas = new Date().toISOString();

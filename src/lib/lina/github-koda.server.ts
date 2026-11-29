@@ -11,6 +11,7 @@ import {
   NAJVEC_ZNAKOV_NA_DATOTEKO,
   rawPot,
   seznamDrevesa,
+  varnoBesedilo,
   vejaInPot,
   type PovezavaGithub,
   type VnosDrevesa,
@@ -49,16 +50,78 @@ const API = "https://api.github.com";
 const NAJVEC_BAJTOV_ODGOVORA = 12 * 1024 * 1024;
 const ROK_MS = 60_000;
 
+/** Naloga 46: gostitelji za branje kode (pogovor, preberi_github) in za prenos zipa (odpri_zunanjo_kodo). */
+export const GOSTITELJI_BRANJA: ReadonlySet<string> = new Set(["api.github.com", "raw.githubusercontent.com"]);
+export const GOSTITELJI_ZIPA: ReadonlySet<string> = new Set(["api.github.com", "codeload.github.com"]);
+const PREUSMERITVE = new Set([301, 302, 303, 307, 308]);
+
+export type OdgovorGithub = { status: number; bajti: Buffer; glave: Headers };
+
+/**
+ * Naloga 46: EN prenos za vse poti GitHub. Preusmeritve rocno (najvec 5): vsak skok https, brez uporabnika/vrat in z gostiteljem s
+ * seznama, PREDEN gre zahteva tja. Zeton samo v glavi za api.github.com (nikoli raw, codeload ali drug streznik). Telo se bere po
+ * kosih z mejo bajtov (ogromna datoteka ali neskoncen tok ne napolni pomnilnika).
+ */
+export async function githubGet(
+  url: string,
+  o: { dovoljeni: ReadonlySet<string>; najvecBajtov: number; zeton?: string; fetch?: typeof fetch; rokMs?: number },
+): Promise<OdgovorGithub> {
+  const f = o.fetch ?? globalThis.fetch;
+  const dovoljen = (n: string): URL => {
+    const u = new URL(n);
+    if (u.protocol !== "https:" || u.username || u.password || u.port || !o.dovoljeni.has(u.hostname)) {
+      throw new GithubKodaNapaka("Nedovoljena preusmeritev na tuj gostitelj: " + varnoBesedilo(u.hostname));
+    }
+    return u;
+  };
+  let naslov = url;
+  for (let skok = 0; skok <= 5; skok++) {
+    const u = dovoljen(naslov);
+    const glave: Record<string, string> = { Accept: "application/vnd.github+json", "User-Agent": "Lina" };
+    if (o.zeton && u.hostname === "api.github.com") glave.Authorization = `Bearer ${o.zeton}`;
+    const r = await f(naslov, { method: "GET", headers: glave, redirect: "manual", signal: AbortSignal.timeout(o.rokMs ?? 20_000) });
+    // fetch, ki je preusmeritvi vseeno sledil, pove koncni naslov: tudi ta mora biti na seznamu
+    if (r.url) dovoljen(r.url);
+    if (PREUSMERITVE.has(r.status)) {
+      const kam = r.headers.get("location");
+      await r.body?.cancel().catch(() => undefined);
+      if (!kam) throw new GithubKodaNapaka("GitHub je vrnil preusmeritev brez cilja.");
+      naslov = new URL(kam, naslov).toString();
+      continue;
+    }
+    return { status: r.status, bajti: await preberiZMejo(r, o.najvecBajtov), glave: r.headers };
+  }
+  throw new GithubKodaNapaka("Prevec preusmeritev.");
+}
+
+async function preberiZMejo(r: Response, meja: number): Promise<Buffer> {
+  const prevec = (n: number) => new GithubKodaNapaka(`Odgovor presega največjo dovoljeno velikost (${n} > ${meja} B).`);
+  const cl = Number(r.headers.get("content-length") ?? "0");
+  if (cl > meja) throw prevec(cl);
+  if (!r.body) {
+    const ab = await r.arrayBuffer();
+    if (ab.byteLength > meja) throw prevec(ab.byteLength);
+    return Buffer.from(ab);
+  }
+  const bralnik = r.body.getReader();
+  const deli: Uint8Array[] = [];
+  let skupaj = 0;
+  for (;;) {
+    const { done, value } = await bralnik.read();
+    if (done) break;
+    skupaj += value.length;
+    if (skupaj > meja) {
+      await bralnik.cancel().catch(() => undefined);
+      throw prevec(skupaj);
+    }
+    deli.push(value);
+  }
+  return Buffer.concat(deli);
+}
+
 const privzetoAnonimno = async (url: string): Promise<OdgovorAnonimno> => {
-  const h = new URL(url).hostname;
-  if (h !== "api.github.com" && h !== "raw.githubusercontent.com") throw new GithubKodaNapaka("Nedovoljen streznik.");
-  // brez preusmeritev: drug streznik ni dovoljen
-  const r = await fetch(url, { redirect: "error", headers: { Accept: "application/vnd.github+json", "User-Agent": "Lina" }, signal: AbortSignal.timeout(20_000) });
-  const dolzina = Number(r.headers.get("content-length") ?? "0");
-  if (dolzina > NAJVEC_BAJTOV_ODGOVORA) throw new GithubKodaNapaka("Odgovor je prevelik.");
-  const telo = await r.text();
-  if (telo.length > NAJVEC_BAJTOV_ODGOVORA) throw new GithubKodaNapaka("Odgovor je prevelik.");
-  return { status: r.status, telo, preostalo: r.headers.get("x-ratelimit-remaining") };
+  const r = await githubGet(url, { dovoljeni: GOSTITELJI_BRANJA, najvecBajtov: NAJVEC_BAJTOV_ODGOVORA });
+  return { status: r.status, telo: r.bajti.toString("utf8"), preostalo: r.glave.get("x-ratelimit-remaining") };
 };
 
 const SPOROCILO_MEJA = "GitHub je omejil branje brez prijave (60 zahtev na uro). Povežite GitHub v Nastavitve → GitHub ali poskusite čez eno uro.";
@@ -125,14 +188,14 @@ export async function preberiKodoGithub(p: PovezavaGithub, dir?: string, o: OdvG
   }
   const { veja, pot } = p.vrsta === "repo" ? { veja: info.default_branch, pot: "" } : vejaInPot(p.deli, [...veje.keys()]);
   const sha = veje.get(veja) ?? (/^[0-9a-f]{40}$/.test(veja) ? veja : null);
-  if (!sha) throw new GithubKodaNapaka(`Veje »${veja.slice(0, 100)}« v repozitoriju ${repo} ne najdem.`);
+  if (!sha) throw new GithubKodaNapaka(`Veje »${varnoBesedilo(veja)}« v repozitoriju ${repo} ne najdem.`);
 
   const drevoJson = (await api(`repos/${repo}/git/trees/${sha}?recursive=1`)) as { tree?: unknown; truncated?: unknown } | null;
   if (!drevoJson || !Array.isArray(drevoJson.tree)) throw new GithubKodaNapaka("Seznama datotek ni bilo mogoce prebrati.");
   const drevo: VnosDrevesa[] = (drevoJson.tree as Array<Record<string, unknown>>)
     .filter((v) => typeof v?.path === "string" && typeof v.type === "string" && typeof v.sha === "string")
-    .map((v) => ({ path: v.path as string, type: v.type as string, sha: v.sha as string, size: typeof v.size === "number" ? v.size : 0 }));
-  if (pot && !drevo.some((v) => v.path === pot || v.path.startsWith(`${pot}/`))) throw new GithubKodaNapaka(`Poti »${pot.slice(0, 200)}« na veji ${veja} ni.`);
+    .map((v) => ({ path: v.path as string, type: v.type as string, sha: v.sha as string, size: typeof v.size === "number" ? v.size : 0, ...(typeof v.mode === "string" ? { mode: v.mode } : {}) }));
+  if (pot && !drevo.some((v) => v.path === pot || v.path.startsWith(`${pot}/`))) throw new GithubKodaNapaka(`Poti »${varnoBesedilo(pot)}« na veji ${varnoBesedilo(veja)} ni.`);
   const { izbrane, vseh, berljivih } = izberiDatoteke(drevo, pot);
 
   const datoteke: DatotekaKode[] = [];
@@ -154,9 +217,13 @@ export async function preberiKodoGithub(p: PovezavaGithub, dir?: string, o: OdvG
   return { repozitorij: repo, veja, pot, prijava, zaseben, seznam: seznamDrevesa(drevo, pot), datoteke, vseh, berljivih, okrnjeno: drevoJson.truncated === true };
 }
 
+/** Naloga 46: ime veje za povezavo v izidu orodja (napise ga lastnik repozitorija). */
+export const varnaVeja = (v: string): string => varnoBesedilo(v);
+
 /** Glava za model in uporabnika (koda sestavi dejstva, model jih ne ugiba). */
 export function povzetekBranja(k: KodaGithub): string {
-  const kje = `${k.repozitorij}, veja ${k.veja}${k.pot ? `, pot ${k.pot}` : ""}`;
+  // naloga 46: ime veje in pot napise lastnik repozitorija ali povezave - brez skritih znakov in narekovajev
+  const kje = `${k.repozitorij}, veja ${varnoBesedilo(k.veja)}${k.pot ? `, pot ${varnoBesedilo(k.pot)}` : ""}`;
   return `Prebrala sem kodo z GitHuba (${kje}${k.zaseben ? ", zasebni repozitorij" : ""}): ${k.datoteke.length} izbranih od ${k.berljivih} berljivih datotek (vseh ${k.vseh})${k.okrnjeno ? "; seznam GitHuba je okrnjen" : ""}.`;
 }
 

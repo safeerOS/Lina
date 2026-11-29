@@ -314,7 +314,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           // ovojnica izida ima 8000 znakov: ena datoteka (/blob/) cela, mapa = struktura in seznam izbranih (vsebino nato po /blob/)
           if (k.datoteke.length === 1 && p.vrsta === "blob") return { ok: true, rezultat: `${g.povzetekBranja(k)}\n--- ${k.datoteke[0]!.pot} ---\n${k.datoteke[0]!.besedilo}` };
           const izbrane = k.datoteke.map((d) => `${d.pot} (${d.besedilo.length} znakov)`).join("\n");
-          return { ok: true, rezultat: `${g.povzetekBranja(k)}\nVsebino ene datoteke preberi s povezavo https://github.com/${k.repozitorij}/blob/${k.veja}/<pot>.\nIzbrane datoteke:\n${izbrane}\nStruktura:\n${k.seznam.slice(0, 150).join("\n")}` };
+          return { ok: true, rezultat: `${g.povzetekBranja(k)}\nVsebino ene datoteke preberi s povezavo https://github.com/${k.repozitorij}/blob/${g.varnaVeja(k.veja)}/<pot>.\nIzbrane datoteke:\n${izbrane}\nStruktura:\n${k.seznam.slice(0, 150).join("\n")}` };
         } catch (e) {
           return napaka(e instanceof g.GithubKodaNapaka ? e.message : "Branje GitHuba ni uspelo.");
         }
