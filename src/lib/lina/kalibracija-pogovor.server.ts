@@ -28,11 +28,6 @@ export function zapomniOdgovorSSkili(dir: string | undefined, skili: readonly Sk
   cakajoci.set(root, { skili: skili.map((s) => ({ ime: s.ime, razlicica: s.razlicica })), cas: zdaj, generacija: generacijaIzkusenj(root) });
 }
 
-/** Lastnikov »Pozabi vse«: cakajoci odgovor se ne zapise vec. */
-export function pozabiCakajoci(dir: string | undefined): void {
-  cakajoci.delete(resolveDataDir(dir));
-}
-
 /** Ob naslednjem sporocilu lastnika: zapis izida prejsnjega odgovora za vsak skil, ki je veljal. Vrne stevilo zapisanih uporab. */
 export async function oceniPrejsnjiOdgovor(dir: string | undefined, o: { popravek: boolean; potrditev: "da" | "ne" | null; brezBesedila: boolean }, zdaj = Date.now()): Promise<number> {
   const root = resolveDataDir(dir);

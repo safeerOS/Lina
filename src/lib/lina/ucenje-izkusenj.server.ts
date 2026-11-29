@@ -406,10 +406,10 @@ export async function izbrisiVescino(id: string, dir?: string): Promise<PregledU
 
 /**
  * Lastnik izbrise vse izkusnje in uporabe (binarni zapis) in lokalni model; nagrobniki in shranjene razlicice vescin ostanejo.
- * NALOGA-65: poskus razlicice se prekine (njegovi podatki so izbrisani), cakajoci odgovor pogovora se pozabi.
+ * NALOGA-65: poskus razlicice se prekine (njegovi podatki so izbrisani), predlogi samo iz novih uporab.
  */
 export async function pozabiVseIzkusnje(dir?: string): Promise<PregledUcenja> {
-  (await import("./kalibracija-pogovor.server.ts").catch(() => null))?.pozabiCakajoci(dir);
+  // cakajoci odgovor pogovora in tekoce naloge po brisanju ne zapisejo nicesar (generacija brisanja v izkusnje-zapis)
   await pozabiIzkusnje({ dir });
   const zdaj = Date.now();
   // vse vescine: naslednji predlog samo iz novih uporab (stari so izbrisani); poskus se prekine
