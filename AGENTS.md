@@ -1554,7 +1554,7 @@ uporabnik vklopil ter zapisoval pogovor, izklopil se bo samo ko ga bo uporabnik 
   (npr. 10) brez lastnika, nikoli odobritev v lastnikovem imenu, nikoli brisanje/push/sudo v navodilu, vsak samodejni odgovor viden v
   zavihku Racunalnik (lastnik ga lahko ustavi). Ce Lina ne ve, vprasa lastnika. V KODI 24. 11. 2026: POST /nadaljuj (podpis naprave
   nizNadaljevanja, samo naprava naloge, nikoli ustavljena naloga, besedilna odobritev zavrnjena) -> kanal v isti chat_id
-  (nadaljevanje="da"); telefon SamodejniOdgovor (meja 10, samo zadnje vprasanje, varovala v kodi, pregled izida, gumb Ustavi).
+  (nadaljevanje="da"); telefon SamodejniOdgovor (meja 10, od naloge 41 meja 2 odgovora = 4 sporocila agent-agent, samo zadnje vprasanje, varovala v kodi, pregled izida, gumb Ustavi).
   OMEJITEV: samo dokler je aplikacija odprta; modul app NI preveden, na napravi NEPREVERJENO.
 ## Sedanja aplikacija Lina: slovenski model RSDO (lastnik 23. 11. 2026)
 Tudi v sedanji aplikaciji (ne samo na strezniku) se RSDO nalozi v pomnilnik ob vklopu stikala »slovenski« in ostane nalozen, dokler
