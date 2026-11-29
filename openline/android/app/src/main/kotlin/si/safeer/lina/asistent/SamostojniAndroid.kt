@@ -167,6 +167,30 @@ class AsistentkaShramba(private val context: Context) {
     fun shraniModel(m: String) { prefs().edit().putString("asistentka_model", m).apply() }
     fun brezplacni(): Boolean = prefs().getBoolean("asistentka_brezplacni", false)
     fun nastaviBrezplacne(v: Boolean) { prefs().edit().putBoolean("asistentka_brezplacni", v).apply() }
+
+    /** Naloga 52: samodejna izbira mozganov po zahtevnosti (lastnik 29. 11. 2026: privzeto vklopljena). */
+    fun samodejnaIzbira(): Boolean = prefs().getBoolean("samodejna_izbira_mozganov", true)
+    fun nastaviSamodejnoIzbiro(v: Boolean) { prefs().edit().putBoolean("samodejna_izbira_mozganov", v).apply() }
+
+    /**
+     * Naloga 52: ponudniki, katerih kljuc je lastnik vpisal ali izbral NA TEM telefonu (kljuc, ki ga je v prazno mesto vpisala samo
+     * uskladitev z racunalnikom, ni kandidat samodejne izbire).
+     * shortcut: ob prvem branju po posodobitvi so potrjeni vsi ponudniki, ki ze imajo kljuc (tudi iz uskladitve pred posodobitvijo);
+     * izvora starih kljucev ni mogoce vec ugotoviti.
+     */
+    fun potrjeniPonudniki(): Set<String> {
+        prefs().getStringSet(POTRJENI, null)?.let { return it.toSet() }
+        val seme = Ponudnik.entries.filter { it != Ponudnik.VERTEX && runCatching { SkupniKljuci.shrambaZaPonudnika(context, it).preberi() != null }.getOrDefault(false) }
+            .map { it.id }.toSet()
+        prefs().edit().putStringSet(POTRJENI, seme).apply()
+        return seme
+    }
+    fun potrdiPonudnika(id: String) {
+        if (id == Ponudnik.VERTEX.id || Ponudnik.entries.none { it.id == id }) return
+        prefs().edit().putStringSet(POTRJENI, potrjeniPonudniki() + id).apply()
+    }
+
+    private companion object { const val POTRJENI = "potrjeni_ponudniki_mozganov" }
 }
 
 /** Twilio Account SID ni skrivnost (zeton je v Keystore), zato navadne nastavitve. */

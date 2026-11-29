@@ -75,6 +75,7 @@ class KljuciNaNapravahPogled(
             val o = oznaka.text.toString(); val k = kljuc.text.toString()
             vOzadju {
                 SinhronKljucev.dodaj(UskladitevKljucev.shramba(a), UskladitevKljucev.sloti(a), jaz(), System.currentTimeMillis(), p, o, k)
+                    .also { if (it == null) AsistentkaShramba(a).potrdiPonudnika(p) } // naloga 52: vpisan na tem telefonu
             }
         }
         narisi()
@@ -141,7 +142,7 @@ class KljuciNaNapravahPogled(
                 vrstica(seznam, Button(a, null, 0, R.style.Gw_Button).apply {
                     text = a.getString(R.string.keys_sync_use)
                     contentDescription = "${a.getString(R.string.keys_sync_use)}: $opis"
-                    setOnClickListener { vOzadju { SinhronKljucev.uporabi(UskladitevKljucev.shramba(a), UskladitevKljucev.sloti(a), jaz(), System.currentTimeMillis(), v.id) } }
+                    setOnClickListener { vOzadju { SinhronKljucev.uporabi(UskladitevKljucev.shramba(a), UskladitevKljucev.sloti(a), jaz(), System.currentTimeMillis(), v.id).also { if (it == null) AsistentkaShramba(a).potrdiPonudnika(v.ponudnik) } } }
                 }, 4)
             }
             vrstica(seznam, Button(a, null, 0, R.style.Gw_Button).apply {

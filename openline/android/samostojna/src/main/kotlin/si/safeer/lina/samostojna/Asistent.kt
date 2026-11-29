@@ -186,6 +186,8 @@ class Asistent(
         var dodano = 1
         obrezi()
 
+        // Naloga 52: zahtevnost obrata iz lastnikovega besedila, enkrat - krogi orodij (izid spleta, koledarja) je ne spremenijo.
+        (odjemalec as? NalogaObrata)?.nastaviNalogo(UsmerjanjeObrata.razvrstitev(vnos, priponke.isNotEmpty()))
         var rezultat = odjemalec.poslji(zgodovina, navodilo)
 
         // Orodja: najvec dva kroga na vprasanje. Rezultat s spleta je nezaupan podatek, ne navodilo.
@@ -315,7 +317,9 @@ class Asistent(
         }.getOrDefault("")
         val navodilo = sistemskoNavodilo + navodiloPovzetkaSeje(povzetek) + navodiloZapiskov(zapiskiZdaj()) + navodiloSpomina(priklic) +
             (if (izid) SamodejniOdgovor.NAVODILO_IZID else SamodejniOdgovor.NAVODILO)
-        val r = try { odjemalec.poslji(kontekst + Sporocilo("user", SamodejniOdgovor.poziv(naloga, vprasanje, izid)), navodilo) }
+        // Naloga 52: besedilo agenta ne izbira modela - dosedanja pot.
+        (odjemalec as? NalogaObrata)?.nastaviNalogo(null)
+        val r = try { odjemalec.poslji(kontekst +Sporocilo("user", SamodejniOdgovor.poziv(naloga, vprasanje, izid)), navodilo) }
             catch (e: Exception) { Rezultat.Napaka(null, e.javaClass.simpleName) }
         // T2 (pregled 1915): v nezaupani seji (besedilo klicatelja, Deli, dokument) Lina nicesar ne poslje sama; predlog gre lastniku.
         val nezaupana = zadnjiObratPoOrodjih || jeNezaupano(povzetek) || jeNezaupano(priklic) || kontekst.any { jeNezaupano(it.besedilo) }

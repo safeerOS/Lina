@@ -547,6 +547,8 @@
     <string name="asist_or_consent">Modelli gratuiti: il fornitore può usare i tuoi messaggi per l’addestramento. Solo per l’assistente, mai per le chiamate. Nel tuo account OpenRouter attiva Settings → Privacy → Enable free endpoints that may train on inputs. Ho capito e consento i modelli gratuiti per l’assistente.</string>
     <string name="asist_or_free_switch">Consenti modelli gratuiti (solo assistente)</string>
     <string name="asist_or_free_note">Il fornitore di un modello gratuito può usare i tuoi messaggi per l’addestramento. Vale solo per le conversazioni con l’assistente, mai per le chiamate. Nel tuo account OpenRouter devi attivare anche Settings → Privacy → Enable free endpoints that may train on inputs.</string>
+    <string name="brains_auto_switch">Scelta automatica del cervello in base alla difficoltà</string>
+    <string name="brains_auto_note">Le attività semplici vanno alla più economica delle tue chiavi, quelle impegnative alla più potente. Se una chiave raggiunge un limite o una quota, Lina passa a un’altra tua chiave di potenza uguale o maggiore, mai in silenzio a una più debole. Solo chiavi inserite o scelte su questo telefono. Le chiamate restano sempre al fornitore scelto.</string>
     <string name="asist_or_save">Salva la chiave dell’assistente</string>
     <string name="asist_or_forget">Rimuovi la chiave dell’assistente</string>
     <string name="asist_or_ready_fmt">L’assistente usa OpenRouter (%1$s). Le chiamate restano su: %2$s.</string>

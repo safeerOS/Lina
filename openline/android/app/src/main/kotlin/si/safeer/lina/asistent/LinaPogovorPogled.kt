@@ -432,13 +432,35 @@ class LinaPogovorPogled(
         }
     }
 
-    private fun odjemalecAsistentke(): si.safeer.lina.samostojna.PonudnikOdjemalec {
+    /**
+     * [usmerjeno] (naloga 52): samo za pogovor asistentke - glavni odgovor zaupanega obrata brez priponk izbere mozgane po zahtevnosti
+     * (UsmerjeniOdjemalec, odlocitev v Asistent); vse ostalo (prepis govora, priponke, nezaupano, odgovor agentu) gre po dosedanji poti.
+     */
+    private fun odjemalecAsistentke(usmerjeno: Boolean = false): si.safeer.lina.samostojna.PonudnikOdjemalec {
         // A4, C (24. 11. 2026): kljuc samo za asistentko ima prednost; brez njega isti ponudnik kot klici (A6).
         val nastavitveAsistentke = AsistentkaShramba(a)
-        return IzbiraAsistentke.odjemalec(SkupniKljuci.shrambaAsistentke(a), nastavitveAsistentke.model(), nastavitveAsistentke.brezplacni(), prenos)
+        val dosedanji = IzbiraAsistentke.odjemalec(SkupniKljuci.shrambaAsistentke(a), nastavitveAsistentke.model(), nastavitveAsistentke.brezplacni(), prenos)
             // Lastnik 24. 11. 2026: model, ki ga ponudnik ne pozna vec, Lina sama zamenja z delujocim istega ponudnika.
             ?: if (jeVertex()) VertexOdjemalec(google, { googleShramba.projekt() }, prenos = prenos)
             else SamodejniOdjemalec(SkupniKljuci.aktivniPonudnik(a), SkupniKljuci.shrambaZaPonudnika(a, SkupniKljuci.aktivniPonudnik(a)), prenos, ModelShrambaAndroid(a))
+        return if (usmerjeno) si.safeer.lina.samostojna.UsmerjeniOdjemalec({ kandidatiAsistentke() }, { dosedanji }) else dosedanji
+    }
+
+    /**
+     * Naloga 52: kandidati ob vsakem obratu (na niti pogovora). Prazno = dosedanja pot: stikalo izklopljeno, kljuc samo za asistentko (A4),
+     * prijava Google (Vertex) kot ponudnik za klice. Klici berejo aktivniPonudnik, ki ga ta pot nikoli ne zapise.
+     */
+    private fun kandidatiAsistentke(): List<Pair<si.safeer.lina.samostojna.KandidatMozganov, si.safeer.lina.samostojna.PonudnikOdjemalec>> {
+        val n = AsistentkaShramba(a)
+        if (!n.samodejnaIzbira() || SkupniKljuci.shrambaAsistentke(a).preberi() != null) return emptyList()
+        val aktivni = SkupniKljuci.aktivniPonudnik(a)
+        if (aktivni == Ponudnik.VERTEX) return emptyList()
+        val modeli = ModelShrambaAndroid(a)
+        return si.safeer.lina.samostojna.UsmerjanjeObrata.kandidati(
+            n.potrjeniPonudniki(), aktivni,
+            { p -> runCatching { SkupniKljuci.shrambaZaPonudnika(a, p).preberi() != null }.getOrDefault(false) },
+            { p -> modeli.beri(p) ?: p.model },
+        ).map { k -> Ponudnik.izId(k.ponudnik).let { p -> k to SamodejniOdjemalec(p, SkupniKljuci.shrambaZaPonudnika(a, p), prenos, modeli) } }
     }
 
     private fun trenutniAsistent(): Asistent {
@@ -446,7 +468,7 @@ class LinaPogovorPogled(
         val danes = zdaj.toLocalDate()
         val obstojeci = asistent
         if (obstojeci != null && asistentDan == danes) return obstojeci
-        val odjemalec = odjemalecAsistentke()
+        val odjemalec = odjemalecAsistentke(usmerjeno = true)
         val orodja = nastavitveKljuci.orodja()
         val navodilo = SistemskoNavodilo.zgradi(zdaj, iskanje = orodja.iskanjeNaVoljo, branje = orodja.branjeNaVoljo, koledar = true)
         vprasajZaKoledar()

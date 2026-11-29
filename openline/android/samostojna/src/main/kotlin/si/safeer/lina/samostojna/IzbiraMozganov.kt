@@ -98,24 +98,58 @@ object IzbiraMozganov {
 }
 
 /**
- * Odjemalec asistentke, ki za vsak obrat izbere mozgane po zahtevnosti zadnjega lastnikovega sporocila (vloga "user") in ob
- * prehodni napaki (429, kvota, 5xx, brez povezave/rok) poskusi naslednjega iste ali vecje moci. Nic ne shrani. Ko enako mocnih ni
- * vec, vrne napako z vprasanjem (nikoli tiho sibkejsega). [prvi] = lastnikova izbira prvega modela po stopnjah.
+ * Naloga 52: Asistent odjemalcu pove nalogo obrata ENKRAT na lastnikov obrat (iz lastnikovega besedila, preden ga doseze izid orodja);
+ * null = obrat brez samodejne izbire (priponke, nezaupano besedilo, odgovor agentu) - takrat velja dosedanja pot.
+ */
+interface NalogaObrata {
+    fun nastaviNalogo(r: Razvrstitev?)
+}
+
+object UsmerjanjeObrata {
+    /** Samodejno se izbira samo za glavni odgovor zaupanega obrata brez priponk; besedilo tretjih (datoteka, Deli, klicatelj) nikoli ne izbira modela. */
+    fun razvrstitev(vnos: String, priponke: Boolean): Razvrstitev? =
+        if (priponke || Asistent.jeNezaupano(vnos)) null else IzbiraMozganov.razvrsti(vnos)
+
+    /**
+     * Kandidati na telefonu: ponudnik za klice in ponudniki, katerih kljuc je lastnik vpisal ali izbral NA TEM telefonu ([potrjeni]) -
+     * kljuc, ki ga je v prazno mesto vpisala samo uskladitev z racunalnikom, ni kandidat (zlonamerni racunalnik v paru ne doloci, kam gre
+     * pogovor). Brez Vertexa (prijava Google, ne kljuc) in brez brezplacnih modelov (ti so samo za kljuc asistentke s soglasjem C6).
+     */
+    fun kandidati(potrjeni: Set<String>, aktivni: Ponudnik, imaKljuc: (Ponudnik) -> Boolean, model: (Ponudnik) -> String): List<KandidatMozganov> =
+        Ponudnik.entries.filter { it != Ponudnik.VERTEX && (it == aktivni || it.id in potrjeni) && imaKljuc(it) }
+            .map { KandidatMozganov(it.id, model(it)) }
+            .filter { !jeBrezplacenModel(it.model) }
+}
+
+/**
+ * Odjemalec asistentke: za glavni odgovor obrata izbere mozgane po [NalogaObrata] (ne po zgodovini - vanjo pisejo tudi orodja in program)
+ * in ob prehodni napaki (429, kvota, 5xx, brez povezave/rok) poskusi naslednjega iste ali vecje moci. Nic ne shrani. Ko enako mocnih ni
+ * vec, vrne napako z vprasanjem (nikoli tiho sibkejsega). Brez naloge ali z manj kot dvema kandidatoma gre vse k [privzeti] (dosedanja
+ * pot). [kandidati] se zgradijo ob vsakem obratu (izklop stikala ali odstranjen kljuc velja takoj). [prvi] = lastnikov prvi model po stopnjah.
  */
 class UsmerjeniOdjemalec(
-    private val kandidati: List<Pair<KandidatMozganov, PonudnikOdjemalec>>,
+    private val kandidati: () -> List<Pair<KandidatMozganov, PonudnikOdjemalec>>,
+    private val privzeti: () -> PonudnikOdjemalec,
     private val prvi: Map<Stopnja, String> = emptyMap(),
-) : PonudnikOdjemalec {
-    /** Kdo je odgovoril na zadnji obrat in zakaj (za oznako ob odgovoru). */
-    var zadnja: Pair<KandidatMozganov, Razvrstitev>? = null
+) : PonudnikOdjemalec, NalogaObrata {
+    @Volatile private var naloga: Razvrstitev? = null
+
+    /** Kdo je odgovoril na zadnji obrat in zakaj (null = dosedanja pot). */
+    @Volatile var zadnja: Pair<KandidatMozganov, Razvrstitev>? = null
         private set
 
+    override fun nastaviNalogo(r: Razvrstitev?) { naloga = r }
+
     override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat {
-        if (kandidati.isEmpty()) return Rezultat.Napaka(null, "Manjka kljuc")
-        val r = IzbiraMozganov.razvrsti(zgodovina.lastOrNull { it.vloga == "user" }?.besedilo ?: "")
-        val red = IzbiraMozganov.vrstniRed(r.stopnja, kandidati.map { it.first }, prvi[r.stopnja])
+        val r = naloga
+        val vsi = if (r == null) emptyList() else kandidati()
+        if (r == null || vsi.size < 2) {
+            zadnja = null
+            return privzeti().poslji(zgodovina, sistemsko)
+        }
+        val red = IzbiraMozganov.vrstniRed(r.stopnja, vsi.map { it.first }, prvi[r.stopnja])
         for (k in listOf(red[0]) + IzbiraMozganov.nadomestki(red)) {
-            val izid = kandidati.first { it.first === k }.second.poslji(zgodovina, sistemsko)
+            val izid = vsi.first { it.first === k }.second.poslji(zgodovina, sistemsko)
             val prehodna = izid is Rezultat.Napaka && IzbiraMozganov.jePrehodna(izid.koda, izid.koda == null && izid.sporocilo == "Brez povezave")
             if (!prehodna) {
                 zadnja = k to r

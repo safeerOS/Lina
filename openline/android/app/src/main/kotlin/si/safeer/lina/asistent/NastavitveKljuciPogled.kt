@@ -139,6 +139,8 @@ class NastavitveKljuciPogled(
     private fun izberiPonudnika(p: Ponudnik) {
         if (p == SkupniKljuci.aktivniPonudnik(a) || caka) return
         SkupniKljuci.nastaviAktivnegaPonudnika(a, p)
+        // naloga 52: ponudnik, ki ga lastnik izbere na tem telefonu, je potrjen za samodejno izbiro (ce in ko ima kljuc)
+        if (p != Ponudnik.VERTEX && runCatching { SkupniKljuci.shrambaZaPonudnika(a, p).preberi() != null }.getOrDefault(false)) nastavitveAsistentke.potrdiPonudnika(p.id)
         kljucVnos.setText("")
         kljucVnos.error = null
         googleSporocilo = null
@@ -171,6 +173,7 @@ class NastavitveKljuciPogled(
                     is SamodejniModel.Izbira.Napaka -> if (izbira.vzrok == null) p.model else { kljucVnos.error = izbira.sporocilo; return@post }
                 }
                 SkupniKljuci.shrambaZaPonudnika(a, p).shrani(KljucGemini(k))
+                nastavitveAsistentke.potrdiPonudnika(p.id) // naloga 52: lastnik je ta kljuc vpisal na tem telefonu
                 ModelShrambaAndroid(a).shrani(p, model)
                 val sporocilo = if (izbira is SamodejniModel.Izbira.Model) a.getString(R.string.local_key_model_fmt, model) else a.getString(R.string.local_key_model_unchecked_fmt, model)
                 android.widget.Toast.makeText(a, sporocilo, android.widget.Toast.LENGTH_LONG).show()
@@ -337,6 +340,14 @@ class NastavitveKljuciPogled(
         pozabi.setOnClickListener { kljucAsistentke.izbrisi(); sporocilo = null; obSpremembi(); narisi() }
         stikalo.setOnCheckedChangeListener { _, v ->
             if (v != nastavitveAsistentke.brezplacni()) { nastavitveAsistentke.nastaviBrezplacne(v); obSpremembi(); narisi() }
+        }
+        // Naloga 52: samodejna izbira mozganov po zahtevnosti (privzeto vklopljena; klici ostanejo pri izbranem ponudniku).
+        val samodejno = Switch(a).apply { setTextAppearance(R.style.Gw_Body); setText(R.string.brains_auto_switch); isChecked = nastavitveAsistentke.samodejnaIzbira() }
+            .also { vrstica(it, 16) }
+        vrstica(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.brains_auto_note) }, 4)
+        osveziVse.add { samodejno.isChecked = nastavitveAsistentke.samodejnaIzbira() }
+        samodejno.setOnCheckedChangeListener { _, v ->
+            if (v != nastavitveAsistentke.samodejnaIzbira()) { nastavitveAsistentke.nastaviSamodejnoIzbiro(v); obSpremembi() }
         }
     }
 

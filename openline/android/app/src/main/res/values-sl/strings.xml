@@ -548,6 +548,8 @@
     <string name="asist_or_consent">Brezplačni modeli: ponudnik lahko vaša sporočila uporabi za učenje. Velja samo za asistentko, nikoli za klice. V računu OpenRouter vklopite Settings → Privacy → Enable free endpoints that may train on inputs. Razumem in dovolim brezplačne modele za asistentko.</string>
     <string name="asist_or_free_switch">Dovoli brezplačne modele (samo asistentka)</string>
     <string name="asist_or_free_note">Ponudnik brezplačnega modela lahko vaša sporočila uporabi za učenje. Velja samo za pogovor z asistentko, nikoli za klice. V računu OpenRouter morate vklopiti tudi Settings → Privacy → Enable free endpoints that may train on inputs.</string>
+    <string name="brains_auto_switch">Samodejna izbira možganov po zahtevnosti</string>
+    <string name="brains_auto_note">Preproste naloge gredo k najcenejšemu od vaših ključev, zahtevne k najmočnejšemu. Ko ključ doseže omejitev ali kvoto, Lina preklopi na drug vaš ključ enake ali večje moči, nikoli tiho na šibkejšega. Samo ključi, ki ste jih vpisali ali izbrali na tem telefonu. Klici vedno ostanejo pri izbranem ponudniku.</string>
     <string name="asist_or_save">Shrani ključ za asistentko</string>
     <string name="asist_or_forget">Odstrani ključ za asistentko</string>
     <string name="asist_or_ready_fmt">Asistentka uporablja OpenRouter (%1$s). Klici ostanejo na: %2$s.</string>

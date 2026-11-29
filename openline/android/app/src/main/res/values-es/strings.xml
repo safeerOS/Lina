@@ -547,6 +547,8 @@
     <string name="asist_or_consent">Modelos gratuitos: el proveedor puede usar sus mensajes para entrenamiento. Solo para la asistente, nunca para llamadas. En su cuenta de OpenRouter active Settings → Privacy → Enable free endpoints that may train on inputs. Entiendo y permito modelos gratuitos para la asistente.</string>
     <string name="asist_or_free_switch">Permitir modelos gratuitos (solo asistente)</string>
     <string name="asist_or_free_note">El proveedor de un modelo gratuito puede usar sus mensajes para entrenamiento. Solo para conversaciones con la asistente, nunca para llamadas. En su cuenta de OpenRouter también debe activar Settings → Privacy → Enable free endpoints that may train on inputs.</string>
+    <string name="brains_auto_switch">Elección automática del cerebro según la dificultad</string>
+    <string name="brains_auto_note">Las tareas sencillas van a la más barata de sus claves y las exigentes a la más potente. Si una clave alcanza un límite o una cuota, Lina cambia a otra de sus claves de igual o mayor potencia, nunca en silencio a una más débil. Solo claves que introdujo o eligió en este teléfono. Las llamadas siempre se quedan con el proveedor elegido.</string>
     <string name="asist_or_save">Guardar clave de la asistente</string>
     <string name="asist_or_forget">Quitar clave de la asistente</string>
     <string name="asist_or_ready_fmt">La asistente usa OpenRouter (%1$s). Las llamadas siguen en: %2$s.</string>

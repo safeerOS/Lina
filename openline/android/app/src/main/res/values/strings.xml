@@ -549,6 +549,8 @@
     <string name="asist_or_consent">Free models: the provider may use your messages for training. Applies to the assistant only, never to calls. In your OpenRouter account enable Settings → Privacy → Enable free endpoints that may train on inputs. I understand and allow free models for the assistant.</string>
     <string name="asist_or_free_switch">Allow free models (assistant only)</string>
     <string name="asist_or_free_note">The provider of a free model may use your messages for training. Applies only to conversations with the assistant, never to calls. In your OpenRouter account you must also enable Settings → Privacy → Enable free endpoints that may train on inputs.</string>
+    <string name="brains_auto_switch">Automatic choice of brains by task difficulty</string>
+    <string name="brains_auto_note">Simple tasks go to the cheapest of your keys, demanding ones to the strongest. If a key hits a limit or quota, Lina switches to another of your keys of the same or greater strength and never silently to a weaker one. Only keys you entered or chose on this phone. Calls always stay with the selected provider.</string>
     <string name="asist_or_save">Save assistant key</string>
     <string name="asist_or_forget">Remove assistant key</string>
     <string name="asist_or_ready_fmt">The assistant uses OpenRouter (%1$s). Calls stay on: %2$s.</string>

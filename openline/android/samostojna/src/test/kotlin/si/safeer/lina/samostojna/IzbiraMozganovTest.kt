@@ -83,16 +83,24 @@ class UsmerjeniOdjemalecTest {
         override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat { klici++; return izid() }
     }
     private val ok = { Rezultat.Besedilo("Odgovor.") }
+    private val privzeti = Lazni { Rezultat.Besedilo("Dosedanja pot.") }
+
+    /** Naloga 52: nalogo obrata pove Asistent (iz lastnikovega besedila); tu jo nastavi preizkus enako kot Asistent. */
+    private fun usmerjen(k: List<Pair<KandidatMozganov, PonudnikOdjemalec>>) = UsmerjeniOdjemalec({ k }, { privzeti })
+    private fun UsmerjeniOdjemalec.povej(besedilo: String, zgodovina: List<Sporocilo> = listOf(Sporocilo("user", besedilo))): Rezultat {
+        nastaviNalogo(IzbiraMozganov.razvrsti(besedilo)); return poslji(zgodovina, "")
+    }
 
     @Test
     fun preprostoNajcenejsiZahtevnoNajmocnejsi() {
         val lite = Lazni(ok); val opus = Lazni(ok)
-        val o = UsmerjeniOdjemalec(listOf(KandidatMozganov("gemini", "gemini-3.5-flash-lite") to lite, KandidatMozganov("claude", "claude-opus-5-5") to opus))
-        o.poslji(listOf(Sporocilo("user", "Živjo!")), "")
+        val o = usmerjen(listOf(KandidatMozganov("gemini", "gemini-3.5-flash-lite") to lite, KandidatMozganov("claude", "claude-opus-5-5") to opus))
+        o.povej("Živjo!")
         assertEquals(1, lite.klici); assertEquals(0, opus.klici)
-        o.poslji(listOf(Sporocilo("user", "Živjo!"), Sporocilo("model", "Živjo."), Sporocilo("user", "Popravi napako v kodi funkcije za izvoz računov.")), "")
+        o.povej("Popravi napako v kodi funkcije za izvoz računov.")
         assertEquals(1, opus.klici)
         assertEquals("claude-opus-5-5", o.zadnja?.first?.model)
+        assertEquals(0, privzeti.klici)
     }
 
     @Test
@@ -100,24 +108,49 @@ class UsmerjeniOdjemalecTest {
         val opus = Lazni { Rezultat.Napaka(429, "omejitev") }
         val rezerva = Lazni(ok)
         val lite = Lazni(ok)
-        val o = UsmerjeniOdjemalec(listOf(
+        val o = usmerjen(listOf(
             KandidatMozganov("claude", "claude-opus-5-5") to opus,
             KandidatMozganov("gemini", "gemini-3.5-flash-lite") to lite,
             KandidatMozganov("claude", "claude-opus-5-5", "Rezerva") to rezerva,
         ))
-        assertTrue(o.poslji(listOf(Sporocilo("user", "Sprogramiraj skripto v Pythonu.")), "") is Rezultat.Besedilo)
+        assertTrue(o.povej("Sprogramiraj skripto v Pythonu.") is Rezultat.Besedilo)
         assertEquals(1, rezerva.klici); assertEquals(0, lite.klici)
-        val brez = UsmerjeniOdjemalec(listOf(KandidatMozganov("claude", "claude-opus-5-5") to Lazni { Rezultat.Napaka(null, "Brez povezave") }, KandidatMozganov("gemini", "gemini-3.5-flash-lite") to lite))
-        val r = brez.poslji(listOf(Sporocilo("user", "Sprogramiraj skripto v Pythonu.")), "")
+        val brez = usmerjen(listOf(KandidatMozganov("claude", "claude-opus-5-5") to Lazni { Rezultat.Napaka(null, "Brez povezave") }, KandidatMozganov("gemini", "gemini-3.5-flash-lite") to lite))
+        val r = brez.povej("Sprogramiraj skripto v Pythonu.")
         assertTrue(r is Rezultat.Napaka && r.sporocilo.contains("Šibkejšega modela nisem uporabila sama"))
         assertEquals(0, lite.klici)
+        assertEquals(0, privzeti.klici)
     }
 
     @Test
     fun napakaKljucaBrezPreklopa() {
         val opus = Lazni { Rezultat.Napaka(401, "kljuc") }; val rezerva = Lazni(ok)
-        val o = UsmerjeniOdjemalec(listOf(KandidatMozganov("claude", "claude-opus-5-5") to opus, KandidatMozganov("claude", "claude-opus-5-5", "Rezerva") to rezerva))
-        assertTrue(o.poslji(listOf(Sporocilo("user", "Sprogramiraj skripto v Pythonu.")), "") is Rezultat.Napaka)
+        val o = usmerjen(listOf(KandidatMozganov("claude", "claude-opus-5-5") to opus, KandidatMozganov("claude", "claude-opus-5-5", "Rezerva") to rezerva))
+        assertTrue(o.povej("Sprogramiraj skripto v Pythonu.") is Rezultat.Napaka)
         assertEquals(0, rezerva.klici)
+    }
+
+    @Test
+    fun brezNalogeAliZEnimKandidatomDosedanjaPot() {
+        val lite = Lazni(ok); val opus = Lazni(ok)
+        val o = usmerjen(listOf(KandidatMozganov("gemini", "gemini-3.5-flash-lite") to lite, KandidatMozganov("claude", "claude-opus-5-5") to opus))
+        o.nastaviNalogo(null)
+        o.poslji(listOf(Sporocilo("user", "Sprogramiraj skripto v Pythonu.")), "")
+        assertEquals(1, privzeti.klici); assertEquals(0, lite.klici + opus.klici); assertEquals(null, o.zadnja)
+        val en = usmerjen(listOf(KandidatMozganov("claude", "claude-opus-5-5") to opus))
+        en.povej("Sprogramiraj skripto v Pythonu.")
+        assertEquals(2, privzeti.klici); assertEquals(0, opus.klici)
+    }
+
+    @Test
+    fun kandidatiObVsakemObratu() {
+        val lite = Lazni(ok); val opus = Lazni(ok)
+        var vklopljeno = true
+        val o = UsmerjeniOdjemalec({ if (vklopljeno) listOf(KandidatMozganov("gemini", "gemini-3.5-flash-lite") to lite, KandidatMozganov("claude", "claude-opus-5-5") to opus) else emptyList() }, { privzeti })
+        o.povej("Živjo!")
+        assertEquals(1, lite.klici)
+        vklopljeno = false
+        o.povej("Živjo!")
+        assertEquals(1, lite.klici); assertEquals(1, privzeti.klici)
     }
 }
