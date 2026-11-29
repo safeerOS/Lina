@@ -462,13 +462,21 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const st = await lstat(p.pot).catch(() => null);
         if (!st) return napaka("Datoteka ne obstaja; novo datoteko ustvari z zapisi_datoteko.");
         if (!st.isFile()) return napaka("Na poti je mapa ali povezava; dodajanje ni dovoljeno.");
-        const besedilo = String(a.besedilo);
-        // brez O_CREAT (ne ustvari) in z O_NOFOLLOW (povezava, podtaknjena vmes, ni sledena); Windows O_NOFOLLOW nima
+        let besedilo = String(a.besedilo);
+        // brez O_CREAT (ne ustvari), O_NOFOLLOW (povezava, podtaknjena vmes, ni sledena), O_NONBLOCK (cev ne obesi); Windows jih nima
         const { constants } = await import("node:fs");
-        const f = await open(p.pot, constants.O_WRONLY | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0));
+        const f = await open(p.pot, constants.O_RDWR | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
         try {
-          const prej = (await f.stat()).size;
-          await f.write(besedilo);
+          const ss = await f.stat();
+          if (!ss.isFile()) return napaka("Na poti ni navadna datoteka; dodajanje ni dovoljeno.");
+          const prej = ss.size;
+          // prebere samo zadnji bajt: brez locila bi se zadnja vrstica zlepila z novo
+          if (prej > 0 && !besedilo.startsWith("\n")) {
+            const z = Buffer.alloc(1);
+            await f.read(z, 0, 1, prej - 1);
+            if (z[0] !== 0x0a) besedilo = `\n${besedilo}`;
+          }
+          await f.writeFile(besedilo);
           const zdaj = (await f.stat()).size;
           return { ok: true, rezultat: `Dodano na konec: ${p.pot} (+${Buffer.byteLength(besedilo, "utf8")} B; prej ${prej} B, zdaj ${zdaj} B).` };
         } finally {
@@ -902,8 +910,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     {
       razred: "pisanje",
       potrditev: true,
-      // NALOGA-92: nacin zapisi je zapis cele datoteke (vrata prepisa); zamenjaj gradi novo vsebino iz datoteke na disku
-      prepisCele: (a) => (a.vrsta === "zapisi" ? { pot: a.pot, vsebina: a.novaVsebina } : null),
+      // NALOGA-92: zapisi = cela datoteka; zamenjaj = vrata izracunajo rezultat iz datoteke na disku (skrajsanje vprasa tudi tu)
+      prepisCele: (a) => (a.vrsta === "zapisi" ? { pot: a.pot, vsebina: a.novaVsebina } : { pot: a.pot, stara: a.staraVsebina, nova: a.novaVsebina }),
       definicija: {
         ime: "uredi_kodo",
         opis:

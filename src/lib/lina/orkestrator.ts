@@ -67,8 +67,8 @@ export type OrodjeOrkestratorja = {
   rokMs?: number;
   /** NALOGA-76: orodje Linino zavezo preveri samo (Kernel z razclenjenim ukazom in svojo razvrstitvijo); orkestrator tu preveri samo »Ustavi vse«. */
   zavezaVOrodju?: boolean;
-  /** NALOGA-92: klic zapise CELO datoteko (pot, nova vsebina) - obstojeca gre skozi vrata prepisa (vprasanje ob skrajsanju, zavrnitev iz odrezanega branja). */
-  prepisCele?: (argumenti: Record<string, unknown>) => { pot: unknown; vsebina: unknown } | null;
+  /** NALOGA-92: klic prepise obstojeco datoteko (cela vsebina ali zamenjava stara -> nova) - gre skozi vrata prepisa (vprasanje ob skrajsanju, zavrnitev iz odrezanega branja). */
+  prepisCele?: (argumenti: Record<string, unknown>) => { pot: unknown; vsebina?: unknown; stara?: unknown; nova?: unknown } | null;
   izvedi: (argumenti: Record<string, unknown>, k: KontekstOrodja) => Promise<IzidOrodja>;
 };
 

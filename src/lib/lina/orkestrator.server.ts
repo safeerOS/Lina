@@ -127,6 +127,8 @@ export type StanjeNaloge = {
   drevesaPreizkusov?: Record<string, string>;
   /** NALOGA-92: poti, ki jih je bralno orodje v tej nalogi vrnilo samo delno; zapis cele datoteke iz njih vrata zavrnejo. */
   odrezanaBranja?: string[];
+  /** NALOGA-92: velikost in vrstice datoteke ob prvem prepisu v tej nalogi (postopno krajsanje se primerja z njim). */
+  izhodiscaPrepisov?: Record<string, { velikost: number; vrstic: number }>;
   /** Naloga 53: vprasanje za primer vhod -> izhod (caka = vprasano, brez odgovora; dan = odgovor je v zgodovini). */
   primer?: "caka" | "dan";
   okuzeno: boolean;
@@ -466,6 +468,7 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   if (!obj(x.ponovitve) || !Object.values(x.ponovitve).every(st)) return "ponovitve";
   if (x.primer !== undefined && x.primer !== "caka" && x.primer !== "dan") return "primer";
   if (x.drevesaPreizkusov !== undefined && !(obj(x.drevesaPreizkusov) && Object.values(x.drevesaPreizkusov).every((v) => niz(v) && /^[0-9a-f]{40}$/.test(v as string)))) return "drevesaPreizkusov";
+  if (x.izhodiscaPrepisov !== undefined && !(obj(x.izhodiscaPrepisov) && Object.keys(x.izhodiscaPrepisov).length <= NAJVEC_ODREZANIH && Object.values(x.izhodiscaPrepisov).every((v) => obj(v) && st(v.velikost) && st(v.vrstic)))) return "izhodiscaPrepisov";
   if (x.odrezanaBranja !== undefined && !(nizi(x.odrezanaBranja) && (x.odrezanaBranja as string[]).length <= NAJVEC_ODREZANIH)) return "odrezanaBranja";
   for (const p of ["okuzeno", "ucenje", "gesloObZacetku"]) if (typeof x[p] !== "boolean") return p;
   if (x.nepreverjeno !== undefined && typeof x.nepreverjeno !== "boolean") return "nepreverjeno";
@@ -839,7 +842,13 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   const moznostiVrat = (s: StanjeNaloge, orodje: OrodjeOrkestratorja, a: Record<string, unknown>) =>
     // samo bralno orodje (iskanje, branje strani) nima ucinka, za katerega bi veljali vzorci ukazov: samo »Ustavi vse«
     // NALOGA-92: zapis cele datoteke gre skozi vrata prepisa tudi pri orodju, ki zavezo preveri samo (kernel_zapisi)
-    ({ pisePoti: orodje.samoBere ? [] : potiIzArgumentov(a), bere: orodje.samoBere === true, samoUstavitev: orodje.zavezaVOrodju === true || orodje.samoBere === true, prepis: orodje.prepisCele?.(a) ?? null, odrezanaBranja: s.odrezanaBranja ?? [] });
+    ({ pisePoti: orodje.samoBere ? [] : potiIzArgumentov(a), bere: orodje.samoBere === true, samoUstavitev: orodje.zavezaVOrodju === true || orodje.samoBere === true, prepis: orodje.prepisCele?.(a) ?? null, odrezanaBranja: s.odrezanaBranja ?? [], izhodiscaPrepisov: s.izhodiscaPrepisov ?? {} });
+  /** NALOGA-92: prvo stanje datoteke pred prepisom v tej nalogi ostane izhodisce (zapise se z nalogo). */
+  const zapomniIzhodisce = (s: StanjeNaloge, v: { prepisStanje?: { pot: string; velikost: number; vrstic: number } } | null) => {
+    const p = v?.prepisStanje;
+    if (!p || s.izhodiscaPrepisov?.[p.pot] || Object.keys(s.izhodiscaPrepisov ?? {}).length >= NAJVEC_ODREZANIH) return;
+    s.izhodiscaPrepisov = { ...s.izhodiscaPrepisov, [p.pot]: { velikost: p.velikost, vrstic: p.vrstic } };
+  };
 
   /** Izid klica gre v zgodovino kot podatek; vbrizg okuzi nalogo. */
   const dodajIzid = async (s: StanjeNaloge, k: KlicOrodja, izid: { ok: boolean; besedilo: string; odLastnika?: boolean; zaupno?: boolean }, pozno = false) => {
@@ -967,7 +976,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       izid = { ok: false, napaka: `Orodje ni uspelo: ${e instanceof Error ? e.message.slice(0, 200) : "napaka"}` };
     }
     // NALOGA-92: odrezano branje gre v stanje naloge (zapisano z nalogo, velja tudi po ponovnem zagonu)
-    if ("ok" in izid && izid.ok && typeof izid.odrezano === "string") s.odrezanaBranja = [...new Set([...(s.odrezanaBranja ?? []), izid.odrezano])].slice(-NAJVEC_ODREZANIH);
+    if ("ok" in izid && izid.ok && typeof izid.odrezano === "string") s.odrezanaBranja = [...(s.odrezanaBranja ?? []).filter((x) => x !== izid.odrezano), izid.odrezano].slice(-NAJVEC_ODREZANIH);
     s.casMs += Math.max(0, zdaj() - t0);
     s.casiOrodij = { ...s.casiOrodij, [k.ime]: (s.casiOrodij?.[k.ime] ?? 0) + Math.max(0, zdaj() - t0) };
     return izid;
@@ -1018,6 +1027,15 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       }
       // NALOGA-76: lastnik je potrdil, a med tem je morda »Ustavi vse« - vrata tudi pred odlozenim korakom
       const vrataOdlog = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), moznostiVrat(s, orodje, k.argumenti));
+      zapomniIzhodisce(s, vrataOdlog);
+      // NALOGA-92: lastnik je potrdil obicajno vprasanje; ce vrata zdaj vprasajo (datoteka se je medtem spremenila), korak ni izveden
+      if (vrataOdlog?.odlocitev === "vprasaj") {
+        s.odlozeni = (s.odlozeni ?? []).filter((x) => x !== e);
+        dogodek(s, "napaka", `Odlozeni korak ni izveden: ${vrataOdlog.besedilo}`, { orodje: k.ime, klicId: k.id });
+        await dodajIzid(s, k, { ok: false, besedilo: "Odlozeni korak NI izveden: od lastnikove potrditve se je stanje spremenilo in korak potrebuje novo vprasanje. Ce je se potreben, ga poklici znova." }, true);
+        await zapisi(s);
+        continue;
+      }
       if (vrataOdlog?.odlocitev === "zavrni") {
         s.odlozeni = (s.odlozeni ?? []).filter((x) => x !== e);
         dogodek(s, "napaka", `Zavrnjeno: ${vrataOdlog.besedilo}`, { orodje: k.ime, klicId: k.id });
@@ -1062,6 +1080,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       }
       // NALOGA-76: »Ustavi vse« in Linina zaveza pred vsakim orodjem z ucinkom; zavrnitve ne odpravi niti lastnikova potrditev
       const vrata = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), moznostiVrat(s, orodje, k.argumenti));
+      zapomniIzhodisce(s, vrata);
       if (vrata?.odlocitev === "zavrni") {
         potrjeniVProcesu.delete(kljucPotrditve(s, k));
         await dodajIzid(s, k, { ok: false, besedilo: `Ni izvedeno. ${vrata.besedilo} Tega dejanja ne ponavljaj in ga ne opisi kot opravljenega.` });

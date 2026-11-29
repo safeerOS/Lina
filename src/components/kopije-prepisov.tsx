@@ -10,19 +10,23 @@ import { kopijePrepisovFn, povrniKopijoPrepisaFn } from "@/lib/lina/functions.ts
 const BESEDILA = {
   sl: {
     naslov: "Prejšnje različice datotek",
-    razlaga: "Preden Lina ali njen agent prepiše obstoječo datoteko, shrani njeno prejšnjo različico (zadnjih 30). Napačen prepis vrnete z enim klikom.",
+    razlaga: "Preden Lina ali njen agent prepiše obstoječo datoteko, shrani njeno prejšnjo različico (zadnji dan vse, starejše zadnjih 30). Napačen prepis vrnete z enim klikom.",
     prazno: "Ni shranjenih različic.",
     povrni: "Povrni prejšnjo različico",
     povrnjeno: "Povrnjeno",
     velikost: "B",
+    odtis: "odtis",
+    vec: "Za isto datoteko je lahko več različic: najstarejša je stanje pred prvim prepisom.",
   },
   en: {
     naslov: "Previous file versions",
-    razlaga: "Before Lina or her agent overwrites an existing file, she saves its previous version (last 30). Undo a wrong overwrite with one click.",
+    razlaga: "Before Lina or her agent overwrites an existing file, she saves its previous version (all from the last day, older ones the last 30). Undo a wrong overwrite with one click.",
     prazno: "No saved versions.",
     povrni: "Restore previous version",
     povrnjeno: "Restored",
     velikost: "B",
+    odtis: "hash",
+    vec: "One file can have several versions: the oldest is the state before the first overwrite.",
   },
 } as const;
 
@@ -66,7 +70,7 @@ export function KopijePrepisov({ onError }: { onError: (m: string) => void }) {
   return (
     <section aria-labelledby="kp-naslov" className="grid gap-3">
       <h3 id="kp-naslov" className="text-lg">{t.naslov}</h3>
-      <p className="text-sm text-[var(--color-moss)]">{t.razlaga}</p>
+      <p className="text-sm text-[var(--color-moss)]">{t.razlaga} {t.vec}</p>
       {sporocilo ? <p role="status" className="text-sm">{sporocilo}</p> : null}
       {kopije.length === 0 ? (
         <p className="text-sm text-[var(--color-moss)]">{t.prazno}</p>
@@ -76,7 +80,7 @@ export function KopijePrepisov({ onError }: { onError: (m: string) => void }) {
             <li key={k.id} className="grid gap-1 rounded-xl border border-[var(--color-rule)] p-3 text-sm">
               <span className="break-all">{k.pot}</span>
               <span className="text-[var(--color-moss)]">
-                {new Date(k.cas).toLocaleString(jezikVmesnika() === "sl" ? "sl-SI" : "en-GB")} · {k.velikost} {t.velikost} · {k.vir}
+                {new Date(k.cas).toLocaleString(jezikVmesnika() === "sl" ? "sl-SI" : "en-GB")} · {k.velikost} {t.velikost} · {k.vir} · {t.odtis} {k.odtis}
               </span>
               <button type="button" className={gumb} disabled={zaposlen} onClick={() => void povrni(k.id)} aria-label={`${t.povrni}: ${k.pot}`}>
                 {t.povrni}

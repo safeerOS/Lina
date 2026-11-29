@@ -248,7 +248,7 @@ describe("NALOGA-92: dodaj_na_konec", () => {
     assert.ok(d, "orodje dodaj_na_konec obstaja");
     assert.notEqual(d.razred, "branje");
     const cilj = path.join(proj, "VELIK.log");
-    const prej = Buffer.concat([Buffer.from([0xff, 0xfe, 0x80]), Buffer.alloc(2_100_000, 0x61)]);
+    const prej = Buffer.concat([Buffer.from([0xff, 0xfe, 0x80]), Buffer.alloc(2_100_000, 0x61), Buffer.from("\n")]);
     await writeFile(cilj, prej);
     const r = await d.izvedi({ pot: cilj, besedilo: "nova vrstica\n" }, ctx());
     assert.equal(uspeh(r), true, JSON.stringify(r));
@@ -290,13 +290,14 @@ describe("NALOGA-92: kopije pred prepisom in povrnitev", () => {
     assert.equal((await k.povrniKopijo(root, "../x")).ok, false);
   });
 
-  it("omejitev: najvec NAJVEC_KOPIJ kopij (najstarejse odidejo), kopije so 0600", async () => {
+  it("omejitev: kopije, starejse od 24 h, najvec NAJVEC_KOPIJ (najstarejse odidejo), kopije so 0600", async () => {
     const { root, proj } = await okolje();
     const k = await kopije();
     const cilj = path.join(proj, "b.md");
+    const davno = Date.now() - 3 * 24 * 60 * 60_000;
     for (let i = 0; i < k.NAJVEC_KOPIJ + 3; i++) {
       await writeFile(cilj, `razlicica ${i}\n`);
-      assert.equal((await k.kopijaPredPrepisom(root, cilj, "preizkus")).ok, true);
+      assert.equal((await k.kopijaPredPrepisom(root, cilj, "preizkus", davno + i * 1000)).ok, true);
     }
     const sez = await k.seznamKopij(root);
     assert.equal(sez.length, k.NAJVEC_KOPIJ);
@@ -304,5 +305,120 @@ describe("NALOGA-92: kopije pred prepisom in povrnitev", () => {
     assert.equal(st.mode & 0o777, 0o600);
     // najnovejsa je prva
     assert.equal(await readFile(path.join(root, "kopije-prepisov", `${sez[0]!.id}.kopija`), "utf8"), `razlicica ${k.NAJVEC_KOPIJ + 2}\n`);
+  });
+});
+
+describe("NALOGA-92: najdbe slepega pregleda", () => {
+  it("#1 pot s koncno / ali /. ne obide vrat prepisa in kopije", async () => {
+    const { root, proj } = await okolje();
+    const cilj = path.join(proj, "DNEVNIK.md");
+    await writeFile(cilj, dnevnik(3000));
+    for (const pot of [`${cilj}/`, `${cilj}/.`]) {
+      const v = await vrataDejanja(root, "kernel", "kernel_zapis", "", { prepis: { pot, vsebina: "x\n" } });
+      assert.equal(v.odlocitev, "vprasaj", pot);
+    }
+    const k = await kopije();
+    const r = await k.kopijaPredPrepisom(root, `${cilj}/`, "preizkus");
+    assert.ok(r.ok && r.id, JSON.stringify(r));
+    assert.equal((await k.seznamKopij(root))[0]!.pot, cilj);
+  });
+
+  it("#2 postopno krajsanje v isti nalogi: primerjava z izhodiscem naloge (prvi prepis te poti)", async () => {
+    const { root, proj } = await okolje();
+    const cilj = path.join(proj, "DNEVNIK.md");
+    await writeFile(cilj, dnevnik(1000));
+    const izhodisce = { [cilj]: { velikost: Buffer.byteLength(dnevnik(1000)), vrstic: 1000 } };
+    // 600 vrstic: proti trenutni datoteki (1000) samo 40 % manj - proti izhodiscu enako; 400 vrstic po prejsnjih korakih: proti izhodiscu 60 %
+    await writeFile(cilj, dnevnik(700));
+    const v = await vrataDejanja(root, "orkestrator", "zapisi_datoteko", "", { prepis: { pot: cilj, vsebina: dnevnik(560) }, izhodiscaPrepisov: izhodisce });
+    assert.equal(v.odlocitev, "vprasaj");
+    assert.match(v.besedilo, /1\.000 vrstic/);
+    // kontrola: brez izhodisca isti zapis (560 od 700 = 80 %) ne vprasa
+    assert.equal((await vrataDejanja(root, "orkestrator", "zapisi_datoteko", "", { prepis: { pot: cilj, vsebina: dnevnik(560) } })).odlocitev, "dovoli");
+  });
+
+  it("#2 orkestrator zapise izhodisce v stanje naloge ob prvem prepisu poti", async () => {
+    const { root, proj } = await okolje();
+    const cilj = path.join(proj, "seznam.md");
+    await writeFile(cilj, dnevnik(100));
+    const m = scenarij([odg([klic("zapisi_datoteko", { pot: cilj, vsebina: dnevnik(90), prepisi: true })]), odg([], "Konec.")]);
+    const o = ustvariOrkestrator(root, { ...brez, klicModela: m.f, orodja: orodjaLine(root) });
+    const n = await o.nova({ cilj: "Uredi seznam." });
+    await o.teci(n.id);
+    const s = (await o.preberi(n.id)) as StanjeNaloge & { izhodiscaPrepisov?: Record<string, { velikost: number; vrstic: number }> };
+    assert.equal(s.izhodiscaPrepisov?.[cilj]?.vrstic, 100);
+  });
+
+  it("#3 enaka vsebina se ne kopira znova; mlade kopije ne odidejo zaradi stevila (napadalec ne izrine izvirnika)", async () => {
+    const { root, proj } = await okolje();
+    const k = await kopije();
+    const zrtev = path.join(proj, "zrtev.md");
+    await writeFile(zrtev, "izvirnik\n");
+    const prva = await k.kopijaPredPrepisom(root, zrtev, "preizkus");
+    const druga = await k.kopijaPredPrepisom(root, zrtev, "preizkus");
+    assert.ok(prva.ok && druga.ok && prva.id === druga.id, "ista vsebina = ista kopija");
+    for (let i = 0; i < k.NAJVEC_KOPIJ + 5; i++) {
+      const f = path.join(proj, `smeti-${i}.md`);
+      await writeFile(f, `smeti ${i}\n`);
+      assert.equal((await k.kopijaPredPrepisom(root, f, "preizkus")).ok, true);
+    }
+    assert.ok((await k.seznamKopij(root)).some((e) => e.pot === zrtev), "kopija zrtve (mlajsa od 24 h) ostane");
+  });
+
+  it("#4 uredi_kodo 'zamenjaj', ki izbrise skoraj vso datoteko: vprasanje s stevilkami", async () => {
+    const { root, proj } = await okolje();
+    const cilj = path.join(proj, "koda.ts");
+    const vse = dnevnik(200, "// koda");
+    await writeFile(cilj, vse);
+    const v = await vrataDejanja(root, "orkestrator", "uredi_kodo", "", { prepis: { pot: cilj, stara: vse.slice(0, -40), nova: "x" } });
+    assert.equal(v.odlocitev, "vprasaj");
+    assert.match(v.besedilo, /200 vrstic/);
+    // zamenjaj je priporocena pot za odrezano prebrano datoteko: (c) zanjo ne velja
+    const majhna = await vrataDejanja(root, "orkestrator", "uredi_kodo", "", { prepis: { pot: cilj, stara: "// koda 7: delo opravljeno", nova: "// koda 7: popravljeno" }, odrezanaBranja: [cilj] });
+    assert.equal(majhna.odlocitev, "dovoli");
+  });
+
+  it("#5 odlozen prepis, ki ob izvedbi zahteva vprasanje vrat, ni izveden (datoteka cela)", async () => {
+    const { root, proj } = await okolje();
+    const cilj = path.join(proj, "DNEVNIK.md");
+    await writeFile(cilj, dnevnik(10));
+    const izvirnik = dnevnik(10);
+    // celotna: true - sicer prepis vecje datoteke zavrne ze N5 (obs. 0154: en sam vzrok za izid)
+    const pisi = klic("zapisi_datoteko", { pot: cilj, vsebina: dnevnik(9), prepisi: true, celotna: true });
+    const m = scenarij([odg([pisi]), odg([], "Cakam."), odg([], "Konec.")]);
+    const o = ustvariOrkestrator(root, { ...brez, klicModela: m.f, orodja: orodjaLine(root) });
+    const n = await o.nova({ cilj: "Uredi dnevnik." });
+    const s = await o.teci(n.id);
+    assert.equal((s.odlozeni ?? []).length, 1, "9 od 10 vrstic: vrata dovolijo, korak je odlozen z obicajno potrditvijo");
+    // medtem datoteka zraste (drug zapis): ob lastnikovem da bi isti zapis izgubil vecino vrstic
+    await writeFile(cilj, dnevnik(3000));
+    await odgovori(root, n.id, "dovoli");
+    await cakaj(async () => (await o.preberi(n.id))?.odlozeni?.length === 0);
+    assert.equal(await readFile(cilj, "utf8"), dnevnik(3000));
+    assert.notEqual(izvirnik, dnevnik(3000));
+  });
+
+  it("#8 dodaj_na_konec: datoteka brez koncne nove vrstice dobi locilo (zadnja vrstica se ne zlepi)", async () => {
+    const { root, proj } = await okolje();
+    const d = poImenu(orodjaLine(root)).get("dodaj_na_konec");
+    assert.ok(d, "orodje dodaj_na_konec obstaja");
+    const cilj = path.join(proj, "dn.md");
+    await writeFile(cilj, "prva");
+    assert.equal(uspeh(await d.izvedi({ pot: cilj, besedilo: "druga\n" }, ctx())), true);
+    assert.equal(await readFile(cilj, "utf8"), "prva\ndruga\n");
+  });
+
+  it("#10 povrnitev ne pise v datoteko varoval", async () => {
+    const { root } = await okolje();
+    const k = await kopije();
+    const mapa = path.join(root, "repo", "src", "lib", "lina");
+    await mkdir(mapa, { recursive: true });
+    const cilj = path.join(mapa, "zaveza.ts");
+    await writeFile(cilj, "staro\n");
+    assert.equal((await k.kopijaPredPrepisom(root, cilj, "preizkus")).ok, true);
+    await writeFile(cilj, "novo\n");
+    const [e] = await k.seznamKopij(root);
+    assert.equal((await k.povrniKopijo(root, e!.id)).ok, false);
+    assert.equal(await readFile(cilj, "utf8"), "novo\n");
   });
 });

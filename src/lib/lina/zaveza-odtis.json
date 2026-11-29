@@ -8,7 +8,7 @@
     "src/lib/lina/ustavi-vse.server.ts": "74df8cfad63b8c6b4c26932068701e42f309ea4f2ed5eb5d1f3536301ee48ca0",
     "src/lib/lina/varovala-agentov.ts": "c8353561c36b52124b6bcbf9e07e1ab577e8a37f8742643eb64d6e5b2c49b625",
     "src/lib/lina/vbrizg.ts": "73b0a9a3e1bb9fa4e94318dad9b3605accd62be92dbd6599fe09c2aab8609c7f",
-    "src/lib/lina/vrata-dejanj.server.ts": "f4df862583a3af56d4d16cf7ed365fe32075da118e10a76c5d2cc37661591558",
+    "src/lib/lina/vrata-dejanj.server.ts": "181c43d8b45dad1e38bd759e7979a7029a2a0f70811f478306a79bc47c6edf63",
     "src/lib/lina/zaveza-vrata.test.ts": "24fa75a4e0363bc89cfb095570620bd92253bfa484dc2ae2818d4e8ba5bef72a",
     "src/lib/lina/zaveza.test.ts": "2bed2c20bba3edab6cb061bf0be6fff37d4c3e26b1769bd536079c86f2e6217a",
     "src/lib/lina/zaveza.ts": "656c7eb42e50218d13a0d249833eb1cc2e229f07c49fec3b6ae93ba995cb0430"
