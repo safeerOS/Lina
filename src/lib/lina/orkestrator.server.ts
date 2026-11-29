@@ -18,6 +18,8 @@ import { oceniZModelom, type Oceni } from "./cilj-naloge.server.ts";
 import {
   NAVODILO_ORKESTRATORJA,
   normirajProracun,
+  NAJVEC_KROGOV,
+  proracunKroga,
   ocenaZetonov,
   odtisKlica,
   ovijPodatek,
@@ -102,6 +104,8 @@ export type StanjeNaloge = {
   enoteUcenja: string[];
   cilja: StanjeCilja;
   samopregledov: number;
+  /** Naloga 44 (tocka 14): stevilo samodejnih nadaljevanj po izteku meje kroga (privzeto 0; najvec NAJVEC_KROGOV). */
+  krogi?: number;
   gesloObZacetku: boolean;
   delovalo: string[];
   ni: string[];
@@ -355,6 +359,7 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   if (!obj(x.ponovitve) || !Object.values(x.ponovitve).every(st)) return "ponovitve";
   for (const p of ["okuzeno", "ucenje", "gesloObZacetku"]) if (typeof x[p] !== "boolean") return p;
   if (x.nepreverjeno !== undefined && typeof x.nepreverjeno !== "boolean") return "nepreverjeno";
+  if (x.krogi !== undefined && !(Number.isSafeInteger(x.krogi) && (x.krogi as number) >= 0 && (x.krogi as number) <= NAJVEC_KROGOV)) return "krogi";
   if (x.verzija !== undefined && !(Number.isSafeInteger(x.verzija) && (x.verzija as number) >= 0)) return "verzija";
   if (!nizi(x.enoteUcenja)) return "enoteUcenja";
   const ci = x.cilja;
@@ -797,7 +802,15 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           await koncaj(s, "ustavljeno", "izklopljeno", "Ustavljeno: izvajanje nalog je izklopljeno v Nastavitvah.");
           return s;
         }
-        const meja = presezenaMeja(s.proracun, s.poraba, s.casMs, s.koraki);
+        const meja = presezenaMeja(proracunKroga(s.proracun, s.krogi ?? 0), s.poraba, s.casMs, s.koraki);
+        // naloga 44 (tocka 14): iztek meje kroga ni konec naloge - vmesno porocilo in nadaljevanje brez lastnikovega »nadaljuj«
+        if (meja && (s.krogi ?? 0) < NAJVEC_KROGOV) {
+          s.krogi = (s.krogi ?? 0) + 1;
+          dogodek(s, "vmesno", `Vmesno poročilo: dosežena meja kroga (${meja}); korakov ${s.koraki}, žetonov ${s.poraba.vhod + s.poraba.izhod}. Nadaljujem sama (krog ${s.krogi + 1} od ${NAJVEC_KROGOV + 1}).`);
+          s.sporocila.push({ vloga: "uporabnik", besedilo: "Dosezena je meja kroga. Na kratko sporoci vmesni izid (porocaj_vmesno) in nadaljuj do merila konca." });
+          await zapisi(s);
+          continue;
+        }
         if (meja) {
           await koncaj(s, "ustavljeno", meja, `Ustavljeno: dosezena meja (${meja}).`);
           return s;

@@ -357,6 +357,34 @@ export function potrditevVPogovoru(besedilo: string): "da" | "ne" | null {
 }
 
 /**
+ * Naloga 44 (tocka 8): vprasanje orkestratorja (»Ga izvedem?«, tudi kernel_*) lastnik potrdi ali zavrne z »da«/»ne« v namiznem
+ * pogovoru. Velja samo lastnikovo sporocilo v seji lastnika (requireOwner v asistentPogovor), napisano PO vprasanju; en »da« = en klic
+ * (odgovorVprasanja zapre natanko to vprasanje z njegovo zgostitvijo, »dovoli« z geslom lastnika kot v zavihku Racunalnik). Ce caka vec
+ * vprasanj ali hkrati predlog naloge pomocniku, »da« ni enoznacen: Lina nasteje, kaj caka, in ne potrdi nicesar.
+ */
+export async function obdelajPotrditevOrkestratorja(root: string, token: string | null, novo: string, zdaj = new Date()): Promise<string | null> {
+  const odlocitev = potrditevVPogovoru(novo);
+  if (!odlocitev) return null;
+  const { stanjeVprasanj, odgovorVprasanja } = await import("./vprasanja-agentov.server.ts");
+  const cakajo = (await stanjeVprasanj(token, root)).vprasanja.filter((v) => v.stanje === "caka" && Date.parse(v.cas) <= zdaj.getTime());
+  if (!cakajo.length) return null;
+  const predlogi = (await stanjeClaudeNalog(token, root, {}, zdaj).catch(() => ({ naloge: [] as Array<{ stanje: string }> }))).naloge.filter((n) => n.stanje === "caka").length;
+  if (cakajo.length > 1 || predlogi > 0) {
+    const kaj = cakajo.map((v) => `»${v.orodje}«`).join(", ");
+    return `Čaka ${cakajo.length + predlogi} potrditev (${kaj}${predlogi ? `, predlogi nalog: ${predlogi}` : ""}), zato »${novo.trim()}« ni enoznačen. Potrdite jih posamično v zavihku Računalnik ali na telefonu.`;
+  }
+  const v = cakajo[0]!;
+  if (odlocitev === "da" && v.odrezano) return `Dejanja »${v.orodje}« ne morem potrditi v pogovoru, ker predogled ni cel. Preglejte ga v zavihku Računalnik.`;
+  try {
+    await odgovorVprasanja(token, { id: v.id, odlocitev: odlocitev === "da" ? "dovoli" : "zavrni", zgostitev: v.zgostitev }, root);
+  } catch (e) {
+    if (e instanceof Error && /geslo/.test(e.message)) return "Za potrditev dejanja je potrebno geslo lastnika (Nastavitve > Geslo) in naloga, začeta z geslom.";
+    return `Odgovora na »${v.orodje}« nisem mogla zapisati (vprašanje je morda že zaprto). Preverite zavihek Računalnik.`;
+  }
+  return odlocitev === "da" ? `Potrdila sem »${v.orodje}« (en klic). Naloga nadaljuje.` : `Dejanja »${v.orodje}« ne izvedem.`;
+}
+
+/**
  * Neposredna potrditev ali preklic cakajoce naloge lastnika z »da« ali »ne« v pogovoru
  * (lastnik 28. 11. 2026: »da lahko potrditev vsega izvedem kar direktno v pogovoru kot s tabo«).
  */
@@ -603,6 +631,9 @@ export async function asistentPogovor(
   // Navodilo za dostavo (paket-klepet.server.ts): samo iz lastnikovega besedila, pred koledarjem in modelom; shrani sele po »da«.
   const paket = await paketKlepet(root, token, novo, zdaj);
   if (paket !== null) return zakljuci(paket);
+  // Naloga 44 (tocka 8): »da«/»ne« na vprasanje orkestratorja (ob vec cakajocih ali hkratnem predlogu naloge vprasa, katero)
+  const potrditevOrkestratorja = await obdelajPotrditevOrkestratorja(root, token, novo, zdaj);
+  if (potrditevOrkestratorja !== null) return zakljuci(potrditevOrkestratorja);
   // Neposredna potrditev ali preklic cakajoce naloge lastnika z »da« ali »ne«
   const potrditevNaloge = await obdelajPotrditevNaloge(root, token, novo, zdaj);
   if (potrditevNaloge !== null) return zakljuci(potrditevNaloge);

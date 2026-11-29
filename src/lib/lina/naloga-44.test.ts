@@ -409,3 +409,66 @@ describe("naloga 44 (tocka 9): obvestilo o ugasnitvi orodij", () => {
     assert.deepEqual(obvestila, [SPOROCILO_UGASNILA]);
   });
 });
+
+describe("naloga 44 (tocka 8): »da« v namiznem pogovoru na vprasanje orkestratorja", () => {
+  const priprava = async () => {
+    const { setupOwner } = await import("./auth.server.ts");
+    const va = await import("./vprasanja-agentov.server.ts");
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "lina-n44-da-")));
+    const token = await setupOwner("geslo-test-1234", root);
+    const naloga = `o-${Math.random().toString(16).slice(2, 10).padEnd(16, "0")}`;
+    va.odpriTekVLini(root, naloga, "", true);
+    return { root, token, naloga, va };
+  };
+  it("en cakajoc klic: »da« ga potrdi (en klic), »ne« zavrne; brez vprasanja »da« ni potrditev", async () => {
+    const { obdelajPotrditevOrkestratorja } = await import("./asistent-pogovor.server.ts");
+    const { root, token, naloga, va } = await priprava();
+    assert.equal(await obdelajPotrditevOrkestratorja(root, token, "da"), null, "nic ne caka");
+    const v1 = va.zastaviVprasanjeVLini(root, naloga, "kernel_ukaz", { ukaz: ["git", "commit"] });
+    assert.match(String(await obdelajPotrditevOrkestratorja(root, token, "da")), /Potrdila sem »kernel_ukaz« \(en klic\)/);
+    assert.deepEqual(await v1.odgovor, { dovoli: true, kdo: "lastnik", sporocilo: "" });
+    assert.equal(await obdelajPotrditevOrkestratorja(root, token, "da"), null, "drugi »da« nima vec vprasanja");
+    const v2 = va.zastaviVprasanjeVLini(root, naloga, "zapisi_datoteko", { pot: "/x" });
+    assert.match(String(await obdelajPotrditevOrkestratorja(root, token, "ne")), /ne izvedem/);
+    assert.equal((await v2.odgovor).dovoli, false);
+  });
+  it("dve cakajoci vprasanji: »da« ni enoznacen in ne potrdi nicesar; navadno besedilo ni potrditev", async () => {
+    const { obdelajPotrditevOrkestratorja } = await import("./asistent-pogovor.server.ts");
+    const { root, token, naloga, va } = await priprava();
+    va.zastaviVprasanjeVLini(root, naloga, "kernel_ukaz", { ukaz: ["rm", "x"] });
+    va.zastaviVprasanjeVLini(root, naloga, "potisni_vejo", { mapa: "/k", commit: "a".repeat(40) });
+    assert.match(String(await obdelajPotrditevOrkestratorja(root, token, "da")), /ni enoznačen/);
+    assert.equal(va.stanjeVprasanjZaRoot(root).vprasanja.filter((v) => v.stanje === "caka").length, 2);
+    assert.equal(await obdelajPotrditevOrkestratorja(root, token, "Kaj delaš?"), null);
+  });
+});
+
+describe("naloga 44 (tocki 14 in 15): naloga tece naprej sama; ustavi samo izbrano", () => {
+  const brez = { oceni: null, ucenje: null, imaGeslo: async () => true, sprostiKernel: async () => false, razlogKonca: async () => null } as const;
+  const beri = (izvedeno: string[]): OrodjeOrkestratorja => ({ razred: "branje", definicija: { ime: "beri", opis: "beri", parametri: { type: "object", properties: { q: { type: "string" } } } }, izvedi: async (a) => (izvedeno.push(String(a.q)), { ok: true, rezultat: "x" }) });
+  it("iztek meje kroga: vmesno porocilo in nadaljevanje brez lastnika; po zadnjem krogu ustavljeno", async () => {
+    const { ustvariOrkestrator } = await import("./orkestrator.server.ts");
+    const { NAJVEC_KROGOV } = await import("./orkestrator.ts");
+    const root = await mkdtemp(path.join(os.tmpdir(), "lina-n44-krog-"));
+    const izvedeno: string[] = [];
+    let i = 0;
+    const o = ustvariOrkestrator(root, { ...brez, orodja: [beri(izvedeno)], klicModela: async () => ({ ok: true, besedilo: "", klici: [{ id: "x", ime: "beri", argumenti: { q: `k${++i}` } }], usage: { vhod: 1, izhod: 1, predpomnjeni: 0 }, razlogKonca: "orodje" }) });
+    const n = await o.nova({ cilj: "Dolga naloga.", proracun: { najvecKorakov: 2 } });
+    const s = await o.teci(n.id);
+    assert.equal(s.faza, "ustavljeno");
+    assert.equal(s.razlog, "koraki");
+    assert.equal(s.koraki, 2 * (NAJVEC_KROGOV + 1), "vsak krog ima svojo mejo");
+    assert.equal(s.dogodki.filter((d) => d.vrsta === "vmesno" && /Vmesno poročilo/.test(d.besedilo)).length, NAJVEC_KROGOV);
+  });
+  it("dve nalogi: ustavi prvo, druga konca; vsaka ima svoje stanje", async () => {
+    const { ustvariOrkestrator } = await import("./orkestrator.server.ts");
+    const root = await mkdtemp(path.join(os.tmpdir(), "lina-n44-dve-"));
+    const o = ustvariOrkestrator(root, { ...brez, orodja: [beri([])], klicModela: async () => ({ ok: true, besedilo: "Koncano.", klici: [], usage: { vhod: 1, izhod: 1, predpomnjeni: 0 }, razlogKonca: "konec" }) });
+    const a = await o.nova({ cilj: "Prva." });
+    const b = await o.nova({ cilj: "Druga." });
+    await o.ustavi(a.id);
+    const sb = await o.teci(b.id);
+    assert.equal((await o.preberi(a.id))?.faza, "ustavljeno");
+    assert.equal(sb.faza, "koncano");
+  });
+});
