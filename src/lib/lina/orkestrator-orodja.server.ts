@@ -573,7 +573,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           required: ["mapa"],
         },
       },
-      izvedi: async (a) => {
+      izvedi: async (a, kont) => {
         const p = await dovoljenaPot(root, a.mapa, "pisi");
         if ("napaka" in p) return napaka(p.napaka);
 
@@ -584,7 +584,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
 
         // naloga 44: izid se zapise po drevesu delovne kopije (»narejeno«, commit in pregled zahtevajo uspel preizkus za to drevo)
         const drevoPred = await razvoj().then((r) => r.drevoPredPreizkusom(root, p.pot)).catch(() => null);
-        const zapisiIzid = (koda: number, u: string) => (drevoPred ? razvoj().then((r) => r.zabeleziPreizkus(root, p.pot, koda, u, undefined, drevoPred)).catch(() => undefined) : Promise.resolve());
+        const zapisiIzid = (koda: number, u: string) => (drevoPred ? razvoj().then((r) => r.zabeleziPreizkus(root, p.pot, koda, u, undefined, drevoPred, kont?.nalogaId)).catch(() => undefined) : Promise.resolve());
         if (odv.preizkus) {
           const res = await odv.preizkus(p.pot, podanUkaz ?? "test");
           await zapisiIzid(res.koda, podanUkaz ?? "test");

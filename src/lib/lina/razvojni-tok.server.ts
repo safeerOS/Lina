@@ -87,7 +87,8 @@ export function okoljeOrodij(okolje: NodeJS.ProcessEnv = process.env, zGh = fals
 // --- stanje ----------------------------------------------------------------------------------------------------------
 
 export type KopijaRazvoja = { pot: string; izvor: string; veja: string; osnova: string; naloga: string | null; ustvarjeno: string };
-export type ZapisPreizkusa = { kopija: string; drevo: string; koda: number; ukaz: string; cas: string };
+/** naloga: id naloge orkestratorja, ki je preizkus pognala (naloga 53, najprej preizkus); starejsi zapisi brez polja. */
+export type ZapisPreizkusa = { kopija: string; drevo: string; koda: number; ukaz: string; cas: string; naloga?: string };
 export type PregledKode = { kopija: string; commit: string; osnova: string; cas: string; coderabbit: "opravljen" | "ni-na-voljo"; opomba: string; najdbe: Najdba[]; diffSha256: string };
 export type TekTestnegaPc = { kopija: string; commit: string; cas: string; izid: IzidTestnegaPc; mapa: string; uspeh: boolean; opomba: string };
 type Stanje = { v: 1; kopije: KopijaRazvoja[]; preizkusi: ZapisPreizkusa[]; pregledi: PregledKode[]; teki: TekTestnegaPc[]; urejanja: Array<{ naloga: string; kopija: string }>; podpis?: string };
@@ -256,21 +257,33 @@ export async function drevoPredPreizkusom(root: string, mapa: string, z: Zazeni 
  * Izid preizkusa za drevo kopije. Zapise se samo preizkusni ukaz (jePreizkusniUkaz) in samo, ce je drevo po teku enako drevesu pred
  * njim (sprememba med tekom = izid ne velja za nobeno drevo).
  */
-export async function zabeleziPreizkus(root: string, mapa: string, koda: number, ukaz: string, z: Zazeni = privzetoZazeni, drevoPred?: string | null): Promise<void> {
+export async function zabeleziPreizkus(root: string, mapa: string, koda: number, ukaz: string, z: Zazeni = privzetoZazeni, drevoPred?: string | null, naloga?: string): Promise<void> {
   const k = await kopijaZaPot(root, mapa);
   if (!k || !jePreizkusniUkaz(ukaz)) return;
   const st = await stanjeKopije(k.pot, z);
   if (drevoPred !== undefined && drevoPred !== st.drevo) return;
-  await spremeni(root, (s) => { s.preizkusi.push({ kopija: k.pot, drevo: st.drevo, koda, ukaz: ukaz.slice(0, 200), cas: new Date().toISOString() }); });
+  await spremeni(root, (s) => { s.preizkusi.push({ kopija: k.pot, drevo: st.drevo, koda, ukaz: ukaz.slice(0, 200), cas: new Date().toISOString(), ...(naloga ? { naloga } : {}) }); });
 }
 
 const uspelPreizkus = (s: Stanje, kopija: string, drevo: string) => s.preizkusi.some((p) => p.kopija === kopija && p.drevo === drevo && p.koda === 0);
 
 /**
- * Tocka 5: »narejeno« sele z izidom preizkusa. Za vsako kopijo, ki jo je naloga urejala, mora za TRENUTNO drevo obstajati uspel
- * preizkus (koda 0). Vrne razlog (naloga se ne konca kot narejena) ali null.
+ * Naloga 53 (najprej preizkus): uspel preizkus TE naloge za drevo in pred njim padec istega ukaza v isti nalogi in kopiji. Zapisi drugih
+ * nalog in zapisi brez naloge ne stejejo (padec mora pokazati ta naloga).
  */
-export async function razlogProtiKoncu(root: string, naloga: string, z: Zazeni = privzetoZazeni): Promise<string | null> {
+function padelPredUspehom(s: Stanje, kopija: string, drevo: string, naloga: string): boolean {
+  const zapisi = s.preizkusi.filter((p) => p.kopija === kopija && p.naloga === naloga);
+  let uspeh = zapisi.length - 1;
+  while (uspeh >= 0 && !(zapisi[uspeh]!.drevo === drevo && zapisi[uspeh]!.koda === 0)) uspeh -= 1;
+  return uspeh > 0 && zapisi.slice(0, uspeh).some((p) => p.koda !== 0 && p.ukaz === zapisi[uspeh]!.ukaz);
+}
+
+/**
+ * Tocka 5: »narejeno« sele z izidom preizkusa. Za vsako kopijo, ki jo je naloga urejala, mora za TRENUTNO drevo obstajati uspel
+ * preizkus (koda 0). Naloga 53 (stikalo najprejPreizkus): ista naloga je pred tem uspehom pokazala padec istega preizkusa.
+ * Vrne razlog (naloga se ne konca kot narejena) ali null.
+ */
+export async function razlogProtiKoncu(root: string, naloga: string, z: Zazeni = privzetoZazeni, m: { najprejPreizkus?: boolean } = {}): Promise<string | null> {
   const s = await preberi(root);
   for (const u of s.urejanja.filter((x) => x.naloga === naloga)) {
     if (!existsSync(u.kopija)) continue;
@@ -281,6 +294,9 @@ export async function razlogProtiKoncu(root: string, naloga: string, z: Zazeni =
       return `Stanja delovne kopije ${u.kopija} ni bilo mogoce prebrati: narejeno ni dokazano.`;
     }
     if (!uspelPreizkus(s, u.kopija, st.drevo)) return `V delovni kopiji ${u.kopija} po zadnji spremembi ni uspesnega preizkusa (zazeni_preizkuse s kodo 0).`;
+    if (m.najprejPreizkus && !padelPredUspehom(s, u.kopija, st.drevo, naloga)) {
+      return `Najprej preizkus: v delovni kopiji ${u.kopija} ta naloga ni pokazala padca preizkusa pred uspehom. Zapisi preizkus za zahtevano novo vedenje, zazeni ga (zazeni_preizkuse mora pasti), nato popravi kodo in isti preizkus zazeni znova (koda 0).`;
+    }
   }
   return null;
 }

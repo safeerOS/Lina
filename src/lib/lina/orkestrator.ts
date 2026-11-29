@@ -296,6 +296,13 @@ export function preimenujKlice(klici: ReadonlyArray<KlicOrodja>, korak: number):
   return klici.map((k, i) => ({ ...k, id: `k${korak}-${i + 1}` }));
 }
 
+/** Naloga 53: oznaka dodatka pravil k prvemu sporocilu naloge (napise ga Lina po stikalih, ne lastnik). */
+export const PRAVILA_LINE = "PRAVILA LINE ZA TO NALOGO (stikala v Nastavitvah > Agenti):";
+/** Naloga 53 (stikalo najprejPreizkus): koda ob koncu preveri padec in uspeh istega preizkusa v tej nalogi (razvojni-tok.server.ts). */
+export const NAVODILO_NAJPREJ_PREIZKUS =
+  "- Najprej preizkus: pri programerski nalogi najprej zapisi preizkus za zahtevano novo vedenje, ga zazeni z zazeni_preizkuse in pokazi, " +
+  "da pade; sele nato spremeni kodo. Narejeno je sele, ko isti preizkus (isti ukaz) uspe - brez padca pred uspehom Lina naloge ne konca kot narejene.";
+
 export const NAVODILO_ORKESTRATORJA =
   "Si Lina, asistentka, ki samostojno izvede nalogo lastnika z orodji. Delaj po korakih: najprej kratek nacrt (orodje porocaj_vmesno), " +
   "nato orodja; po vsakem pomembnem koraku porocaj_vmesno z izidom. " +

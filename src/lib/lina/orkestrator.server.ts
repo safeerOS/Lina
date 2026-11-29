@@ -19,6 +19,8 @@ import {
   NAVODILO_ORKESTRATORJA,
   normirajProracun,
   NAJVEC_KROGOV,
+  NAVODILO_NAJPREJ_PREIZKUS,
+  PRAVILA_LINE,
   proracunKroga,
   ocenaZetonov,
   odtisKlica,
@@ -168,7 +170,21 @@ export class OrkestratorNapaka extends Error {
 export type NastavitveOrkestratorja = {
   vklopljen?: boolean;
   mozganiProgramiranja?: "gemini" | "vertex" | "openrouter" | "omniroute";
+  /** Naloga 53 (lastnikova ideja, privzeto vklopljeno): pri programiranju najprej preizkus, ki pade, nato koda. */
+  najprejPreizkus?: boolean;
 };
+
+/** Naloga 53: stikala pravil programiranja (privzeto vklopljena; izklop samo z izrecnim false). */
+export type PraviloProgramiranja = "najprejPreizkus";
+const PRAVILA_PROGRAMIRANJA: ReadonlySet<string> = new Set<PraviloProgramiranja>(["najprejPreizkus"]);
+
+export async function nastaviPraviloProgramiranja(pravilo: unknown, vklop: unknown, dir?: string): Promise<boolean> {
+  if (typeof pravilo !== "string" || !PRAVILA_PROGRAMIRANJA.has(pravilo) || typeof vklop !== "boolean") throw new OrkestratorNapaka("oblika");
+  const root = resolveDataDir(dir);
+  const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
+  await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, [pravilo]: vklop });
+  return vklop;
+}
 
 export async function jeOrkestratorVklopljen(dir?: string): Promise<boolean> {
   const n = await readJsonFile<NastavitveOrkestratorja>(resolveDataDir(dir), NASTAVITVE_ORKESTRATORJA).catch(() => null);
@@ -190,6 +206,7 @@ export async function preberiNastavitveOrkestratorja(dir?: string): Promise<Nast
     mozganiProgramiranja: (n?.mozganiProgramiranja && DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(n.mozganiProgramiranja))
       ? n.mozganiProgramiranja
       : undefined,
+    najprejPreizkus: n?.najprejPreizkus !== false,
   };
 }
 
@@ -453,7 +470,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   const zdaj = o.zdaj ?? Date.now;
   const iso = () => new Date(zdaj()).toISOString();
   const rokVprasanja = o.rokVprasanjaMs;
-  const razlogKonca = o.razlogKonca ?? (async (id: string) => (await import("./razvojni-tok.server.ts")).razlogProtiKoncu(root, id));
+  // naloga 53: stikalo »najprej preizkus« se prebere ob vsakem koncu (izklop velja tudi za nalogo, ki ze tece); napaka branja = vklopljeno
+  const razlogKonca = o.razlogKonca ?? (async (id: string) => (await import("./razvojni-tok.server.ts")).razlogProtiKoncu(root, id, undefined, {
+    najprejPreizkus: (await preberiNastavitveOrkestratorja(root).catch(() => null))?.najprejPreizkus !== false,
+  }));
   const drevoPreizkusa = o.drevoPreizkusa ?? (async (m: string) => (await import("./razvojni-tok.server.ts")).drevoPredPreizkusom(root, m));
   /** Naloga 53: drevo kopije za klic zazeni_preizkuse (drugi klici in napaka = null: stetje ponovitev kot prej). */
   const drevoZaKlic = (k: KlicOrodja) =>
@@ -1189,6 +1209,14 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     return vse.filter((x): x is StanjeNaloge => !!x).sort((a, b) => b.zacetek.localeCompare(a.zacetek));
   };
 
+  /** Naloga 53: pravila programiranja po stikalih (dodatek k prvemu sporocilu naloge; besedilo Line, ne lastnika). */
+  const pravilaNaloge = async (): Promise<string> => {
+    const n = await preberiNastavitveOrkestratorja(root).catch(() => null);
+    const deli: string[] = [];
+    if (n?.najprejPreizkus !== false) deli.push(NAVODILO_NAJPREJ_PREIZKUS);
+    return deli.length ? `\n\n${PRAVILA_LINE}\n${deli.join("\n")}` : "";
+  };
+
   const teci = (id: string): Promise<StanjeNaloge> => {
     const tece = tecejo.get(id);
     if (tece) return tece;
@@ -1209,7 +1237,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       const imaGeslo = o.imaGeslo ?? (async () => (await import("./auth.server.ts")).ownerExists(root));
       const s: StanjeNaloge = {
         id: `o-${randomBytes(8).toString("hex")}`, cilj, tip: normirajTip(v.tip), faza: "tece", razlog: null, odgovor: null, ocena: null,
-        sporocila: [{ vloga: "uporabnik", besedilo: `NALOGA LASTNIKA:\n${cilj}` }], odprti: [], cakanje: null, dogodki: [], stDogodka: 0, koraki: 0,
+        sporocila: [{ vloga: "uporabnik", besedilo: `NALOGA LASTNIKA:\n${cilj}${await pravilaNaloge()}` }], odprti: [], cakanje: null, dogodki: [], stDogodka: 0, koraki: 0,
         poraba: { vhod: 0, izhod: 0, klici: 0, ocenjeno: false }, casMs: 0, proracun: normirajProracun(v.proracun), ponovitve: {}, okuzeno: false,
         ucenje: ucenje !== null, enoteUcenja: [], cilja: zacetnoStanje(), samopregledov: 0, gesloObZacetku: await imaGeslo().catch(() => false),
         delovalo: [], ni: [], zacetek: iso(), posodobljeno: iso(),
