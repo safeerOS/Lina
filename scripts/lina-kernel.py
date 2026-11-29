@@ -86,7 +86,7 @@ SKRITE_PREPOVEDANE = [".ssh", ".gnupg", ".password-store", ".local/share/keyring
                       ".config/rclone", ".bash_history", ".zsh_history", ".python_history", ".var/app"]
 # slepi pregled 40 R6: tudi v nizu argumenta (sh -c "cat ~/.ssh/id_rsa", okolje procesa z zetonom) nikoli, tudi s potrditvijo
 # hevristika (ni zagotovilo: pot, sestavljena med izvajanjem, je ne ujame; tak ukaz je vedno »potrditev«)
-NIZI_PREPOVEDANI = re.compile(r"(?:^|[/~\s'\"=])\.(?:ssh|gnupg|password-store)(?:/|$|[\s'\"])|(?:^|[/~\s'\"=])id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?(?:$|[\s'\"])|/proc/[^\s]*environ|lina-kernel\.zeton")
+NIZI_PREPOVEDANI = re.compile(r"(?:^|[/~\s'\"=])\.(?:ssh|gnupg|password-store)(?:/|$|[\s'\"])|(?:^|[/~\s'\"=])id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?(?:$|[\s'\"])|/proc/[^\s]*environ|lina-kernel\.zeton|Lina-kljuci|lina-izhodi-zasebni|lina-ci-kljuc-A")
 SKRIVNOSTNO_IME = re.compile(
     r"^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\..+)?|.+\.(?:pem|key|p12|pfx|jks|keystore|gpg|asc|kdbx|tfvars|tfstate(?:\.backup)?|zeton|kljuc)"
     r"|credentials.*\.json|secrets?\..+|\.env.*|\.netrc|\.pgpass|\.kljuc|\.git-credentials|lina-kernel\.zeton)$",

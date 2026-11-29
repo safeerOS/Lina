@@ -165,6 +165,16 @@ class KernelStreznik(unittest.TestCase):
             s2, o2 = self.ukaz(["cat", str(m / "opomba.txt")], potrjeno=True)
             self.assertNotIn("ZASEBNO-N45", json.dumps(o) + json.dumps(o2))
             self.assertEqual((status, s2), (403, 403), str(m))
+        # niz lupine z imenom kljuca ali mape kljucev: prepovedano tudi s potrditvijo
+        for niz in ("cd ~/Dokumenti/Lina-kljuci && cat opomba.txt", "cd ~/USB-kljuci && sed -n 1,9p lina-izhodi-zasebni.asc"):
+            s3, o3 = self.ukaz(["sh", "-c", niz], potrjeno=True)
+            self.assertNotIn("ZASEBNO-N45", json.dumps(o3))
+            self.assertEqual(s3, 403, niz + " " + json.dumps(o3))
+        # pozitivna kontrola: navadna datoteka v domu se prebere
+        (self.dom / "navadno.txt").write_text("JAVNO-N45")
+        s4, o4 = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(self.dom / "navadno.txt")})
+        self.assertEqual(s4, 200, json.dumps(o4))
+        self.assertIn("JAVNO-N45", json.dumps(o4))
 
     def test_pisanje_zunaj_dela_samo_s_potrditvijo(self) -> None:
         zunaj = self.baza / "zunaj.txt"

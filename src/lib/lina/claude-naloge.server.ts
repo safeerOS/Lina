@@ -550,6 +550,8 @@ export async function mejeOrodijOrkestratorja(dir?: string, o: Odvisnosti = {}):
     const k = await kanonicna(p);
     if (k) prepovedane.push(k);
   }
+  // naloga 45: mapa kljucev, ki jih je Lina predala lastniku, je prepovedana vsem orodjem, sprehajalcem in delovnim kopijam
+  prepovedane.push(...(await (await import("./zaupno.server.ts")).mapeKljucevLastnika(root)));
   return { dovoljene, podatki, prepovedane };
 }
 
@@ -650,7 +652,9 @@ async function prekrij(poti: Iterable<string>): Promise<string[]> {
 async function skritoVPeskovniku(root: string | undefined, o: Odvisnosti, agent: AgentId | null): Promise<string[]> {
   const dom = o.dom ?? homedir();
   const tuje = AGENTI.filter((a) => a !== agent).flatMap((a) => OPIS_AGENTOV[a].nastavitve ?? []);
-  return prekrij([...(root ? [root] : []), ...[...SKRITO_V_DOMU, ...tuje].map((r) => path.join(dom, r))]);
+  // naloga 45: mapa lastnikovih kljucev je v peskovniku vsakega agenta prekrita
+  const kljuci = root ? await (await import("./zaupno.server.ts")).mapeKljucevLastnika(root) : [];
+  return prekrij([...(root ? [root] : []), ...[...SKRITO_V_DOMU, ...tuje].map((r) => path.join(dom, r)), ...kljuci]);
 }
 
 /**

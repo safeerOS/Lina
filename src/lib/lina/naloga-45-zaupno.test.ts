@@ -3,14 +3,15 @@
  * Pravi gpg v zacasni zbirki, lazni gh in lazni sudo (nikoli pravi), oddaljeni repozitorij = lokalni bare. Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
-import { podpisSeznama } from "./claude-naloge.server.ts";
+import { mejeOrodijOrkestratorja, ovojPreizkusa, podpisSeznama } from "./claude-naloge.server.ts";
+import { razlogIzvoraKopije } from "./delovna-kopija.server.ts";
 import { orodjaLine } from "./orkestrator-orodja.server.ts";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 import {
@@ -264,6 +265,8 @@ describe("naloga 45: sifriranje in odsifriranje", { concurrency: 1 }, () => {
       assert.equal(o.get(i)!.razred, "pisanje", i);
     }
     assert.deepEqual(Object.keys((o.get("preberi_zaupni_izid")!.definicija.parametri as { properties: object }).properties).sort(), ["datoteka", "kljuc"]);
+    // mapo kljucev izbere samo lastnik (vmesnik), model je ne more preusmeriti (oblak, javna mapa)
+    for (const i of ["sifriraj_mapo", "pripravi_zaupno_gradnjo"]) assert.ok(!("mapaKljucev" in (o.get(i)!.definicija.parametri as { properties: object }).properties), i);
     const mapa = path.join(e.baza, "m");
     await mkdir(mapa);
     await writeFile(path.join(mapa, "a.txt"), "x");
@@ -310,6 +313,16 @@ describe("naloga 45: sifriranje in odsifriranje", { concurrency: 1 }, () => {
     // nadmapa (dom) ostane dosegljiva za zakonito rabo
     const dom = await o.get("seznam_mape")!.izvedi({ pot: proj }, ctx());
     assert.ok("ok" in dom && dom.ok, JSON.stringify(dom));
+    // sprehajalci, delovna kopija in peskovnik berejo seznam prepovedanih: mapa kljucev je v njem
+    const isci = await o.get("isci_v_kodi")!.izvedi({ mapa: proj, poizvedba: "ZASEBNA-OPOMBA" }, ctx());
+    assert.doesNotMatch(JSON.stringify(isci), /ZASEBNA-OPOMBA.*opomba|Lina-kljuci/);
+    const meje = await mejeOrodijOrkestratorja(e.root);
+    assert.ok(meje.prepovedane.includes(e.mapaKljucev), JSON.stringify(meje.prepovedane));
+    assert.match(razlogIzvoraKopije(path.join(proj, "Dokumenti"), proj, meje) ?? "", /prepovedana/);
+    // peskovnik pomocnikov (bwrap): mapa kljucev je prekrita s praznim tmpfs
+    const ovoj = (await ovojPreizkusa(e.root, { najdi: (i: string) => (i === "bwrap" ? "/usr/bin/bwrap" : null), platforma: "linux", dom: e.dom } as Parameters<typeof ovojPreizkusa>[1], path.join(e.root, "delo", "x")))!;
+    const i = ovoj.indexOf(e.mapaKljucev);
+    assert.ok(i > 0 && ovoj[i - 1] === "--tmpfs", JSON.stringify(ovoj));
     // kopija kljuca drugje v dovoljeni mapi: ime .asc je skrivnost
     await writeFile(path.join(proj, "kopija.asc"), await readFile(path.join(e.mapaKljucev, IME_ZASEBNEGA_B)));
     const r = await o.get("preberi_datoteko")!.izvedi({ pot: path.join(proj, "kopija.asc") }, ctx());
@@ -398,12 +411,15 @@ describe("naloga 45: zaupna gradnja v javnem repozitoriju", { concurrency: 1 }, 
     await mkdir(runnerTemp);
     const bin = await lazniSudo(e.baza);
     const kljucA = await readFile(path.join(e.mapaKljucev, IME_ZASEBNEGA_A), "utf8");
-    const zazeni = (skripta: string, okolje: Record<string, string> = {}) =>
-      execFileSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", skripta], {
+    const zazeni = (skripta: string, okolje: Record<string, string> = {}) => {
+      const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", skripta], {
         cwd: tekac,
         env: { PATH: `${bin}:${process.env.PATH!}`, HOME: path.join(e.baza, "runner-dom"), RUNNER_TEMP: runnerTemp, GITHUB_WORKSPACE: tekac, GITHUB_ENV: path.join(runnerTemp, "github-env"), ZAUPNO_GRADITELJ_DOM: path.join(e.baza, "graditelj"), ...okolje },
         encoding: "utf8",
       });
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      return r.stdout + r.stderr; // javni dnevnik Actions = stdout IN stderr koraka
+    };
     const [, prekrivalo, gradnja, izhodi] = tok;
     const javno: string[] = [];
     javno.push(zazeni(prekrivalo!.run!, { ZAUPNO_KLJUC: kljucA }));
@@ -430,6 +446,32 @@ describe("naloga 45: zaupna gradnja v javnem repozitoriju", { concurrency: 1 }, 
     assert.equal(await readFile(path.join(x, "izdelki", "paket.txt"), "utf8"), "izdelek\n");
   });
 
+  it("gradnja s povezavo ali novo vrstico v imenu izdelka pade, javni dnevnik (stdout in stderr) pa ne nosi imen ali vsebine", async () => {
+    const e = await okolje();
+    const k = await pripraviKljuce(e.root, {}, e.odv);
+    const tok = koraki(tokZaupneGradnje(k.lastnik.odtis, "g.sh", (await readFile(path.join(e.root, "zaupno", "lastnik.pub.asc"), "utf8"))));
+    const bin = await lazniSudo(e.baza);
+    for (const [i, skripta] of [
+      'ln -s /etc/passwd "$ZAUPNO_IZHOD/SKRIVNO-IME"\n',
+      'touch "$ZAUPNO_IZHOD/$(printf \'a\\n::warning::SKRIVNO-IME\')"\n',
+    ].entries()) {
+      const tekac = path.join(e.baza, `tekac-${i}`);
+      await mkdir(tekac);
+      await writeFile(path.join(tekac, "g.sh"), skripta);
+      const rt = path.join(e.baza, `rt-${i}`);
+      await mkdir(rt);
+      const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", tok[2]!.run!], {
+        cwd: tekac,
+        env: { PATH: `${bin}:${process.env.PATH!}`, RUNNER_TEMP: rt, GITHUB_WORKSPACE: tekac, ZAUPNO_GRADITELJ_DOM: path.join(e.baza, `graditelj-${i}`) },
+        encoding: "utf8",
+      });
+      assert.notEqual(r.status, 0, skripta);
+      assert.match(r.stdout, /izdelki vsebujejo povezave ali posebne datoteke/);
+      assert.doesNotMatch(r.stdout + r.stderr, /SKRIVNO-IME|passwd/);
+      assert.deepEqual(await readdir(path.join(rt, "izdelki")), []);
+    }
+  });
+
   it("korak izhodov pade, ce javni kljuc v toku ni kljuc z odtisom lastnika", async () => {
     const e = await okolje();
     const k = await pripraviKljuce(e.root, {}, e.odv);
@@ -450,6 +492,12 @@ describe("naloga 45: zaupna gradnja v javnem repozitoriju", { concurrency: 1 }, 
     await writeFile(path.join(ssh, "id_ed25519"), "ZASEBNO");
     await symlink(ssh, path.join(repo, "data"));
     await assert.rejects(pripraviZaupnoGradnjo(e.root, { repo, zaupne: ["data/id_ed25519"], skripta: "g.sh" }, e.odv), /povezavo/);
+    // zaupno/ kot povezava drugam: prekrivalo bi se zapisalo na tuje mesto
+    await writeFile(path.join(repo, "x.c"), "x\n");
+    await symlink(ssh, path.join(repo, "zaupno"));
+    await assert.rejects(pripraviZaupnoGradnjo(e.root, { repo, zaupne: ["x.c"], skripta: "x.c" }, e.odv), /povezava/);
+    assert.equal(existsSync(path.join(ssh, "prekrivalo.tar.gpg")), false);
+    await unlink(path.join(repo, "zaupno"));
     await mkdir(path.join(repo, ".skrito"));
     await assert.rejects(pripraviZaupnoGradnjo(e.root, { repo, zaupne: [".skrito"], skripta: "g.sh" }, e.odv), /Neveljavna/);
     await writeFile(path.join(repo, "a.c"), "static int prva_zaupna_datoteka_vrstica = 1;\n");
@@ -489,6 +537,8 @@ describe("naloga 45: zaupna gradnja v javnem repozitoriju", { concurrency: 1 }, 
     await writeFile(path.join(repo, `${IME}-zapiski`, "a.txt"), "x\n");
     await mkdir(path.join(repo, ".github", "workflows"), { recursive: true });
     await writeFile(path.join(repo, ".github", "workflows", "drug.yml"), "jobs:\n  x:\n    steps:\n      - run: echo ${{ secrets.ZAUPNO_KLJUC }} | base64\n");
+    await writeFile(path.join(repo, ".github", "workflows", "mali.yml"), "jobs:\n  x:\n    steps:\n      - run: echo ${{ secrets.zaupno_kljuc }}\n");
+    await writeFile(path.join(repo, ".github", "workflows", "vse.yml"), "jobs:\n  x:\n    environment:\n      name: zaupno\n    steps:\n      - run: echo '${{ toJSON(secrets) }}'\n");
     const tok = path.join(repo, ".github", "workflows", "zaupna-gradnja.yml");
     const pravTok = await readFile(tok, "utf8");
     await writeFile(tok, pravTok.replace("sudo -u graditelj -H env -i", "env"));
@@ -505,12 +555,14 @@ describe("naloga 45: zaupna gradnja v javnem repozitoriju", { concurrency: 1 }, 
       "velika.txt:prevelika datoteka (ni pregledana)",
       `${IME}-zapiski/a.txt:domaca pot ali ime`,
       ".github/workflows/drug.yml:tok bere kljuc A",
+      ".github/workflows/mali.yml:tok bere kljuc A",
+      ".github/workflows/vse.yml:tok bere kljuc A",
       ".github/workflows/zaupna-gradnja.yml:spremenjen zaupni tok",
     ]) assert.ok(vrste.has(v), `${v} ${JSON.stringify(p.najdbe)}`);
     assert.ok(!vrste.has("ikona.png:binarna datoteka (ni pregledana)"), "slika ni najdba");
     assert.doesNotMatch(JSON.stringify(p.najdbe), /192\.168|abc|zaupna_vrstica|ghp_/, "najdba ne nosi vsebine");
     // skrivnost commitana in nato izbrisana; ime v metapodatkih commita
-    for (const d of ["kopija.c", "nastavitve.json", "avtor.txt", "k.txt", "utf16.txt", "skrito.bin", "velika.txt", "ikona.png", `${IME}-zapiski/a.txt`, ".github/workflows/drug.yml"]) await unlink(path.join(repo, d));
+    for (const d of ["kopija.c", "nastavitve.json", "avtor.txt", "k.txt", "utf16.txt", "skrito.bin", "velika.txt", "ikona.png", `${IME}-zapiski/a.txt`, ".github/workflows/drug.yml", ".github/workflows/mali.yml", ".github/workflows/vse.yml"]) await unlink(path.join(repo, d));
     await writeFile(tok, pravTok);
     await writeFile(path.join(repo, "zeton.txt"), "ghp_abcdefghijklmnopqrstuvwxyz0123\n");
     g(repo, "add", "zeton.txt");
@@ -588,6 +640,32 @@ describe("naloga 45: potisk in skrivnost samo z lastnikovim da", { concurrency: 
     await assert.rejects(potisniZaupno(e.root, { id: pr5.id, zgostitev: pr5.zgostitev }, e.odv), /brez --force/);
   });
 
+  it("potisk: podtaknjena sledilna veja ne skrije commita; nevarna lokalna nastavitev (core.sshCommand, url.insteadOf) zavrne", async () => {
+    const e = await okolje();
+    const { repo, gol } = await zOddaljenim(e.baza);
+    await writeFile(path.join(repo, "tv.txt"), "192.168.1.50\n");
+    g(repo, "add", "tv.txt");
+    g(repo, "commit", "-q", "-m", "tv");
+    g(repo, "rm", "-q", "tv.txt");
+    g(repo, "commit", "-q", "-m", "brez tv"); // IP je samo v zgodovini, ne v delovnem drevesu
+    g(repo, "update-ref", "refs/remotes/origin/main", "HEAD"); // lazno: cilj teh commitov nima
+    const pr = await predlagajDejanje(e.root, { vrsta: "potisk", repo, veja: "zaupno" }, e.odv);
+    await assert.rejects(potisniZaupno(e.root, { id: pr.id, zgostitev: pr.zgostitev }, e.odv), /Pregled pred potiskom.*tv\.txt/);
+    assert.throws(() => execFileSync("git", ["-C", gol, "rev-parse", "--verify", "-q", "refs/heads/zaupno"], { stdio: "pipe" }));
+    for (const url of ["-oProxyCommand=touch /tmp/n45-znak", "ext::sh -c touch% /tmp/n45-znak"]) {
+      const r3 = await repozitorij(e.baza, `u-${url.length}`);
+      g(r3, "config", "remote.origin.url", url);
+      await assert.rejects(predlagajDejanje(e.root, { vrsta: "potisk", repo: r3, veja: "x" }, e.odv), /ni dovoljen/, url);
+    }
+    for (const [kljuc, vrednost] of [["core.sshCommand", "touch /tmp/n45-znak"], ["url.https://napad.invalid/.pushInsteadOf", gol]]) {
+      const r2 = await repozitorij(e.baza, `r-${kljuc.length}`);
+      g(r2, "remote", "add", "origin", gol);
+      g(r2, "config", kljuc, vrednost);
+      await assert.rejects(predlagajDejanje(e.root, { vrsta: "potisk", repo: r2, veja: "x" }, e.odv), /nastavitev/, kljuc);
+      await assert.rejects(preglejPredPotiskom(e.root, { repo: r2 }, e.odv), /nastavitev/, kljuc);
+    }
+  });
+
   it("potisk: sprememba naslova oddaljenega po predlogu zavrnjena; ime z - zavrnjeno; kavelj pre-push repozitorija se ne izvede", async () => {
     const e = await okolje();
     const { repo, gol } = await zOddaljenim(e.baza);
@@ -613,10 +691,23 @@ describe("naloga 45: potisk in skrivnost samo z lastnikovim da", { concurrency: 
     const gh = path.join(e.baza, "lazni-gh");
     const zapis = path.join(e.baza, "gh-klici");
     const politika = path.join(e.baza, "politika.json");
+    const pravila = path.join(e.baza, "pravila.json");
     await writeFile(politika, JSON.stringify({ name: "zaupno", deployment_branch_policy: null }));
+    await writeFile(pravila, JSON.stringify({ total_count: 0, branch_policies: [] }));
     await writeFile(
       gh,
-      `#!/bin/bash\nif [ "$1" = api ]; then cat '${politika}'; exit 0; fi\nprintf '%s\\n' "$@" > '${zapis}.argv'\ncat > '${zapis}.stdin'\nenv > '${zapis}.env'\n`,
+      [
+        "#!/bin/bash",
+        'if [ "$1" = api ]; then case "$3" in',
+        "  */deployment-branch-policies) cat '" + pravila + "';;",
+        "  */environments/*) cat '" + politika + "';;",
+        '  repos/*) echo \'{"default_branch":"main"}\';;',
+        "esac; exit 0; fi",
+        `printf '%s\\n' "$@" > '${zapis}.argv'`,
+        `cat > '${zapis}.stdin'`,
+        `env > '${zapis}.env'`,
+        "",
+      ].join("\n"),
       { mode: 0o755 },
     );
     const odv = { ...e.odv, gh };
@@ -626,12 +717,25 @@ describe("naloga 45: potisk in skrivnost samo z lastnikovim da", { concurrency: 
     g(repo, "remote", "add", "origin", path.join(e.baza, "x.git"));
     const prP = await predlagajDejanje(e.root, { vrsta: "potisk", repo, veja: "x" }, odv);
     await assert.rejects(nastaviSkrivnostCI(e.root, { id: prP.id, zgostitev: prP.zgostitev }, {}, odv), /ne ustreza/, "potrditev potiska ne velja za skrivnost");
-    // okolje brez omejitve vej: zavrnjeno
-    const pr0 = await predlagajDejanje(e.root, { vrsta: "skrivnost", repozitorij: "primer/zaupna-gradnja" }, odv);
-    await assert.rejects(nastaviSkrivnostCI(e.root, { id: pr0.id, zgostitev: pr0.zgostitev }, {}, odv), /omejitve vej/);
-    assert.equal(existsSync(`${zapis}.argv`), false);
+    // okolje brez omejitve, z zascitenimi vejami ali s pravilom, ki ni natanko privzeta veja: zavrnjeno
+    for (const [pol, pra] of [
+      [null, []],
+      [{ protected_branches: true, custom_branch_policies: false }, []],
+      [{ protected_branches: false, custom_branch_policies: true }, [{ name: "*", type: "branch" }]],
+      [{ protected_branches: false, custom_branch_policies: true }, [{ name: "main", type: "branch" }, { name: "razvoj", type: "branch" }]],
+      [{ protected_branches: false, custom_branch_policies: true }, [{ name: "main", type: "tag" }]],
+    ] as const) {
+      await writeFile(politika, JSON.stringify({ name: "zaupno", deployment_branch_policy: pol }));
+      await writeFile(pravila, JSON.stringify({ total_count: pra.length, branch_policies: pra }));
+      const pr0 = await predlagajDejanje(e.root, { vrsta: "skrivnost", repozitorij: "primer/zaupna-gradnja" }, odv);
+      await assert.rejects(nastaviSkrivnostCI(e.root, { id: pr0.id, zgostitev: pr0.zgostitev }, {}, odv), /natanko privzeto vejo/, JSON.stringify([pol, pra]));
+      assert.equal(existsSync(`${zapis}.argv`), false);
+    }
+    await assert.rejects(predlagajDejanje(e.root, { vrsta: "skrivnost", repozitorij: "../x" }, odv), /Neveljaven/);
+    await assert.rejects(predlagajDejanje(e.root, { vrsta: "skrivnost", repozitorij: "a/b", okolje: ".." }, odv), /Neveljaven/);
 
-    await writeFile(politika, JSON.stringify({ name: "zaupno", deployment_branch_policy: { protected_branches: true, custom_branch_policies: false } }));
+    await writeFile(politika, JSON.stringify({ name: "zaupno", deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } }));
+    await writeFile(pravila, JSON.stringify({ total_count: 1, branch_policies: [{ name: "main", type: "branch" }] }));
     const pr = await predlagajDejanje(e.root, { vrsta: "skrivnost", repozitorij: "primer/zaupna-gradnja" }, odv);
     assert.match(pr.opis, /ZAUPNO_KLJUC.*zaupno.*primer\/zaupna-gradnja/);
     await nastaviSkrivnostCI(e.root, { id: pr.id, zgostitev: pr.zgostitev }, {}, odv);
@@ -647,6 +751,7 @@ describe("naloga 45: potisk in skrivnost samo z lastnikovim da", { concurrency: 
     const argv = await readFile(`${zapis}.argv`, "utf8");
     assert.deepEqual(argv.trim().split("\n"), ["secret", "set", "ZAUPNO_KLJUC", "--env", "zaupno", "-R", "primer/zaupna-gradnja"]);
     const envIzpis = await readFile(`${zapis}.env`, "utf8");
+    assert.doesNotMatch(envIzpis, /^LINA_PODROBNI_POTEK=/m, "gh ne dobi okolja streznika");
     for (const t of await teloKljuca(path.join(e.mapaKljucev, IME_ZASEBNEGA_A))) assert.ok(!argv.includes(t) && !envIzpis.includes(t));
     // tuj kljuc ali datoteka z vec kljuci (A + B) se ne poslje
     const oba = path.join(e.dom, "oba.asc");
