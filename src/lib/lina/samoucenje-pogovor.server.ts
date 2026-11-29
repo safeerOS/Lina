@@ -125,7 +125,9 @@ export function vrsticaZnanja(z: PoglavjeZapis): string {
 
 /** NALOGA-48 (RAG, Lewis in sod. 2020, razd. 1; In-Context RALM, Ram in sod. 2023, razd. 1): vir zraven, da ga odgovor lahko navede. */
 export function virZnanja(url: string | undefined): string {
-  return typeof url === "string" && /^https?:\/\/\S+$/i.test(url.trim()) ? ` (vir: ${varnoEnaVrstica(url.trim(), 200)})` : "";
+  const u = typeof url === "string" ? url.trim() : "";
+  // predolga povezava se izpusti, ne odreze (odrezana bi bila neveljaven vir)
+  return u.length <= 300 && /^https?:\/\/\S+$/i.test(u) ? ` (vir: ${varnoEnaVrstica(u, 300)})` : "";
 }
 
 /** Priklic naucenega znanja za vprasanje. Prazen niz ob izklopu, brez zadetkov ali napaki. */
