@@ -108,6 +108,14 @@ export function pozabiOknoNaloge(nalogaId: string): void {
 /** Za preizkuse. */
 export const vezavaNaloge = (nalogaId: string): VezavaOkna | undefined => vezave.get(nalogaId);
 
+/** Ena miska na racunalniku: vsi kliki z misko (vse naloge) tecejo zaporedno. */
+let vrstaMiske: Promise<unknown> = Promise.resolve();
+function zaporednoMiska<T>(delo: () => Promise<T>): Promise<T> {
+  const zdaj = vrstaMiske.then(delo, delo);
+  vrstaMiske = zdaj.catch(() => undefined);
+  return zdaj;
+}
+
 /* ------------------------------------------------------------------ privzete odvisnosti */
 
 const privzetiIzvajalec: IzvajalecZaslona = (program, args, o) =>
@@ -136,6 +144,7 @@ export const NAVODILA = {
   wayland: "Na Waylandu Lina oken še ne upravlja (ni izmerjeno). Uporabite sejo X11 (Cinnamon) ali naredite dejanje sami.",
   windows: "Na Windows Lina oken še ne upravlja (UI Automation še ni izmerjen). Dejanje naredite sami.",
   zaslon: "Ni zaslona (DISPLAY): Lina ne teče v grafični seji.",
+  xwininfo: "Manjka program xwininfo. Namestite ga sami: sudo apt install x11-utils (Lina ne namešča paketov).",
 } as const;
 
 type OdgovorPomocnika = Record<string, unknown> & { ok?: boolean; koda?: string; napaka?: string };
@@ -151,8 +160,16 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
   const zagonProcesa = odv.zagonProcesa ?? privzetZagonProcesa;
   const rokIskanja = () => odv.rokIskanjaMs ?? ROK_ISKANJA_MS;
   const besedilo = (b: Buffer | undefined) => (b ? b.toString("utf8") : "");
-  // sistemski python ima gi in Atspi (linuxbrew python na PATH jih nima)
-  const python = () => (odv.najdi ? najdi("python3") : existsSync("/usr/bin/python3") ? "/usr/bin/python3" : najdi("python3"));
+  // sistemski programi z absolutno potjo (linuxbrew python na PATH nima gi in Atspi; PATH lahko vsebuje mape, kamor pise uporabnik)
+  const program = (ime: string) => (odv.najdi ? najdi(ime) : existsSync(`/usr/bin/${ime}`) ? `/usr/bin/${ime}` : najdi(ime));
+  const python = () => program("python3");
+  /** Otroci dobijo samo spremenljivke za zaslon in vodilo (brez kljucev in zetonov iz okolja Line) in stalen PATH. */
+  const ozkoOkolje = (): NodeJS.ProcessEnv => {
+    const e = okolje();
+    const izid: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin" };
+    for (const k of ["DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "WAYLAND_DISPLAY", "HOME", "LANG", "LC_ALL"]) if (e[k]) izid[k] = e[k];
+    return izid;
+  };
 
   /** Okolje, v katerem upravljanje sploh lahko tece; null = da, sicer razlog z navodilom. */
   const okoljeRazlog = (): string | null => {
@@ -171,23 +188,37 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
   };
 
   const xdotool = async (args: string[]): Promise<string | null> => {
-    const xd = najdi("xdotool");
+    const xd = program("xdotool");
     if (!xd) return null;
-    return izvedi(xd, args, { timeout: 5000, env: okolje() }).then((r) => besedilo(r.stdout).trim()).catch(() => null);
+    return izvedi(xd, args, { timeout: 5000, env: ozkoOkolje() }).then((r) => besedilo(r.stdout).trim()).catch(() => null);
+  };
+
+  /** Razred (WM_CLASS prek xprop: xdotool 3.20160805 na Mint 22 ukaza getwindowclassname nima), naslov in PID okna X11. */
+  const podatkiOkna = async (xid: string): Promise<{ razred: string; naslov: string; pid: number }> => {
+    const xp = program("xprop");
+    const wm = xp ? await izvedi(xp, ["-id", xid, "WM_CLASS"], { timeout: 5000, env: ozkoOkolje() }).then((r) => besedilo(r.stdout)).catch(() => "") : "";
+    const razred = /"([^"]*)"\s*$/.exec(wm.trim())?.[1] ?? "";
+    const naslov = (await xdotool(["getwindowname", xid])) ?? "";
+    const pidS = (await xdotool(["getwindowpid", xid])) ?? "";
+    return { razred, naslov, pid: /^\d{1,9}$/.test(pidS) ? Number(pidS) : 0 };
+  };
+
+  /** Absolutni pravokotnik vsebine okna (xwininfo; xdotool getwindowgeometry pod upravljalnikom oken zgresi okvir). */
+  const obsegOkna = async (xid: string): Promise<{ X: number; Y: number; WIDTH: number; HEIGHT: number } | null> => {
+    const xw = program("xwininfo");
+    if (!xw) return null;
+    const info = await izvedi(xw, ["-id", xid], { timeout: 5000, env: ozkoOkolje() }).then((r) => besedilo(r.stdout)).catch(() => "");
+    const polje = (ime: string) => Number(new RegExp(`^\\s*${ime}:\\s*(-?\\d+)\\s*$`, "m").exec(info)?.[1] ?? NaN);
+    const g = { X: polje("Absolute upper-left X"), Y: polje("Absolute upper-left Y"), WIDTH: polje("Width"), HEIGHT: polje("Height") };
+    return [g.X, g.Y, g.WIDTH, g.HEIGHT].every((n) => Number.isInteger(n)) ? g : null;
   };
 
   /** Okno v ospredju (X11): id, razred, naslov, PID (_NET_WM_PID nastavi aplikacija: zato se preveri se v AT-SPI). */
   const oknoVOspredju = async (): Promise<{ xid: string; razred: string; naslov: string; pid: number } | string> => {
-    if (!najdi("xdotool")) return NAVODILA.xdotool;
+    if (!program("xdotool")) return NAVODILA.xdotool;
     const xid = await xdotool(["getactivewindow"]);
     if (!xid || !/^\d{1,12}$/.test(xid)) return "Okna v ospredju ni mogoče ugotoviti.";
-    // razred iz WM_CLASS (xprop): xdotool 3.20160805 (Mint 22) ukaza getwindowclassname nima
-    const xp = najdi("xprop");
-    const wm = xp ? await izvedi(xp, ["-id", xid, "WM_CLASS"], { timeout: 5000, env: okolje() }).then((r) => besedilo(r.stdout)).catch(() => "") : "";
-    const razred = /"([^"]*)"\s*$/.exec(wm.trim())?.[1] ?? "";
-    const naslov = (await xdotool(["getwindowname", xid])) ?? "";
-    const pidS = (await xdotool(["getwindowpid", xid])) ?? "";
-    const pid = /^\d{1,9}$/.test(pidS) ? Number(pidS) : 0;
+    const { razred, naslov, pid } = await podatkiOkna(xid);
     if (!pid) return "Okno v ospredju nima procesa (PID), zato ga Lina ne more vezati.";
     return { xid, razred, naslov, pid };
   };
@@ -198,7 +229,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
     if (!py) return { ok: false, koda: "python", napaka: NAVODILA.python };
     const skripta = odv.skripta ?? skriptaAtspi();
     try {
-      const r = await izvedi(py, ["-I", skripta, ukaz, JSON.stringify({ ...arg, zasebno: ZASEBNO_OKNO_RACUNALNIKA.source })], { timeout: ROK_POMOCNIKA_MS, env: okolje(), maxBuffer: 4_000_000 });
+      const r = await izvedi(py, ["-I", skripta, ukaz, JSON.stringify({ ...arg, zasebno: ZASEBNO_OKNO_RACUNALNIKA.source })], { timeout: ROK_POMOCNIKA_MS, env: ozkoOkolje(), maxBuffer: 4_000_000 });
       const vrstica = besedilo(r.stdout).trim().split("\n").pop() ?? "";
       const j = JSON.parse(vrstica) as unknown;
       if (!j || typeof j !== "object") throw new Error("izhod");
@@ -228,7 +259,15 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
       vezave.delete(nalogaId);
       return "Zavrnjeno: dovoljena aplikacija ne teče več (okno je bilo zaprto). Okno znova dovoli z dovoli_okno_racunalnika.";
     }
-    if (zasebnoNaRacunalniku(`${v.razred}\t${v.naslov}`)) return "Zavrnjeno: okno je zasebno.";
+    // sproti: okno X11 se obstaja z istim procesom; naslov in razred zdaj (zavihek brskalnika se lahko spremeni v posto)
+    const zdaj = await podatkiOkna(v.xid);
+    if (zdaj.pid !== v.pid) {
+      vezave.delete(nalogaId);
+      return "Zavrnjeno: dovoljenega okna ni več (zaprto ali ga ima drug proces). Okno znova dovoli z dovoli_okno_racunalnika.";
+    }
+    if (zasebnoNaRacunalniku(`${zdaj.razred}\t${zdaj.naslov}`) || zasebnoNaRacunalniku(`${v.razred}\t${v.naslov}`)) return "Zavrnjeno: okno je zdaj zasebno (pošta, klepet ali gesla).";
+    // brez drevesa Lina vsebine okna ne vidi: spremenjen naslov = drugo stanje okna, ki ga lastnik ni potrdil
+    if (!v.bus && zdaj.naslov !== v.naslov) return `Zavrnjeno: naslov okna se je spremenil (»${kratko(zdaj.naslov, 200)}«). Okno znova dovoli z dovoli_okno_racunalnika.`;
     return v;
   };
 
@@ -243,6 +282,16 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
     const bes = vloga === "geslo" ? " (vsebina skrita)" : typeof e.besedilo === "string" && e.besedilo ? ` besedilo "${kratko(e.besedilo, 200)}"` : "";
     const glob = typeof e.globina === "number" && e.globina >= 0 ? "  ".repeat(Math.min(e.globina, 12)) : "";
     return `${glob}- [${vloga}] "${ime}" id=${kratko(e.id, 20)}${ob}${st}${dej}${bes}`;
+  };
+
+  /** Tocka v oknu (od levega zgornjega kota vsebine) v zaslonske koordinate; zunaj okna = razlog. */
+  const tocka = async (v: VezavaOkna, a: Record<string, unknown>): Promise<{ x: number; y: number; ax: number; ay: number } | string> => {
+    const x = a.x as number, y = a.y as number;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0) return "x in y morata biti nenegativni celi števili.";
+    const g = await obsegOkna(v.xid);
+    if (!g) return program("xwininfo") ? "Okna ni več (geometrija)." : NAVODILA.xwininfo;
+    if (x >= g.WIDTH || y >= g.HEIGHT) return `Točka (${x},${y}) je zunaj dovoljenega okna (${g.WIDTH}x${g.HEIGHT}).`;
+    return { x, y, ax: g.X + x, ay: g.Y + y };
   };
 
   const zahtevaPotrjeno = (k: KontekstOrodja): IzidOrodja | null => (k.potrjeno === true ? null : napaka("Dejanje potrebuje lastnikovo potrditev »Dovoli enkrat«."));
@@ -296,7 +345,9 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
         if (zasebnoNaRacunalniku(`${o.razred}\t${o.naslov}`)) return napaka("Zasebnih oken (pošta, klepet, gesla) Lina ne upravlja.");
         const zagon = await zagonProcesa(o.pid);
         if (!zagon) return napaka("Procesa okna ni mogoče preveriti.");
-        const h = await pomocnik("okno", { pid: o.pid, naslov: o.naslov });
+        const ob = await obsegOkna(o.xid);
+        if (!ob) return napaka(program("xwininfo") ? "Okna ni mogoče izmeriti (xwininfo)." : NAVODILA.xwininfo);
+        const h = await pomocnik("okno", { pid: o.pid, naslov: o.naslov, obseg: [ob.X, ob.Y, ob.WIDTH, ob.HEIGHT] });
         if (h.ok !== true && h.koda !== "brez_drevesa") return napaka(razlogPomocnika(h));
         const bus = h.ok === true && typeof h.bus === "string" ? h.bus : null;
         const okno = h.ok === true && typeof h.okno === "string" ? h.okno : null;
@@ -365,7 +416,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
       potrditev: true,
       definicija: {
         ime: "dejanje_v_oknu_racunalnika",
-        opis: "Klik (dejanje dostopnosti, brez miške) ali vnos besedila v element dovoljenega okna; vedno lastnikova potrditev »Dovoli enkrat«. Navedi id, vlogo in ime elementa iz drevesa (lastnik jih vidi) ter namen. V polja z geslom Lina ne vnaša.",
+        opis: "Klik (dejanje dostopnosti, brez miške) ali vnos besedila v element dovoljenega okna; vedno lastnikova potrditev »Dovoli enkrat«. Navedi id, vlogo in ime elementa iz drevesa (lastnik jih vidi) ter namen. Vnos v neprazno polje zamenja vsebino samo z zamenjaj: true. V polja z geslom Lina ne vnaša.",
         parametri: {
           type: "object",
           properties: {
@@ -374,6 +425,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
             ime: { type: "string", maxLength: 200 },
             dejanje: { type: "string", enum: ["klik", "vnesi"] },
             besedilo: { type: "string", maxLength: NAJVEC_BESEDILA },
+            zamenjaj: { type: "boolean" },
             namen: { type: "string", minLength: 3, maxLength: 300 },
           },
           required: ["id", "vloga", "ime", "dejanje", "namen"],
@@ -396,10 +448,34 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
           const z = zakrijZaPosiljanje(a.besedilo).zadetki;
           if (z.length) return napaka(`Besedilo vsebuje skrivnost (${opisZadetkov(z)}): Lina ga ne vnese v tuje okno.`);
         }
-        const h = await pomocnik("dejanje", { ...argVezave(v), id: a.id, vloga: a.vloga, ime: a.ime, vrsta: a.dejanje, ...(a.dejanje === "vnesi" ? { besedilo: a.besedilo } : {}), rokMs: rokIskanja() });
+        const h = await pomocnik("dejanje", { ...argVezave(v), id: a.id, vloga: a.vloga, ime: a.ime, vrsta: a.dejanje, ...(a.dejanje === "vnesi" ? { besedilo: a.besedilo, zamenjaj: a.zamenjaj === true } : {}), rokMs: rokIskanja() });
         if (h.ok !== true) return napaka(razlogPomocnika(h));
         const opis = `[${kratko(a.vloga, 40)}] »${kratko(a.ime)}«`;
         return { ok: true, rezultat: a.dejanje === "klik" ? `Klik na ${opis} v oknu »${kratko(v.naslov, 200)}« (potrdil lastnik).` : `Vnos v ${opis} v oknu »${kratko(v.naslov, 200)}«${h.enako === true ? "" : " (besedilo v polju se razlikuje od vnesenega)"} (potrdil lastnik).` };
+      },
+    },
+    {
+      razred: "branje",
+      zasebniIzid: true,
+      definicija: {
+        ime: "element_na_tocki_okna",
+        opis: "Kateri element dostopnosti je na točki (x,y) dovoljenega okna, merjeno od levega zgornjega kota okna (kot na posnetku okna); brez miške. Vrne id, vlogo in ime za dejanje_v_oknu_racunalnika (lastnik jih vidi v potrditvi).",
+        parametri: { type: "object", properties: { x: { type: "integer", minimum: 0, maximum: 10000 }, y: { type: "integer", minimum: 0, maximum: 10000 } }, required: ["x", "y"] },
+      },
+      izvedi: async (a, k) => {
+        const off = await stikali(false);
+        if (off) return off;
+        const r = okoljeRazlog();
+        if (r) return napaka(r);
+        const v = await vezava(k.nalogaId);
+        if (typeof v === "string") return napaka(v);
+        if (!v.bus || !v.okno) return napaka("Aplikacija nima drevesa dostopnosti. Pot B: klik_v_oknu_racunalnika (z »Dovoli enkrat«).");
+        const t = await tocka(v, a);
+        if (typeof t === "string") return napaka(t);
+        const h = await pomocnik("na_tocki", { ...argVezave(v), x: t.ax, y: t.ay });
+        if (h.koda === "ni_elementa") return napaka(`Na točki (${t.x},${t.y}) ni elementa dovoljenega okna.`);
+        if (h.ok !== true || !h.element || typeof h.element !== "object") return napaka(razlogPomocnika(h));
+        return { ok: true, rezultat: `Na (${t.x},${t.y}): ${vrsticaElementa(h.element as Record<string, unknown>).trim()}` };
       },
     },
     {
@@ -407,7 +483,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
       potrditev: true,
       definicija: {
         ime: "klik_v_oknu_racunalnika",
-        opis: "Klik na točko (x,y) v dovoljenem oknu, merjeno od levega zgornjega kota okna (kot na posnetku okna); vedno »Dovoli enkrat«. Najprej element dostopnosti na tej točki (brez miške), sicer miška z xdotool (zadnja možnost: okno se preveri pred in po kliku, kazalec se vrne).",
+        opis: "Samo za okno BREZ drevesa dostopnosti: klik z miško na točko (x,y) v dovoljenem oknu, merjeno od levega zgornjega kota okna (kot na posnetku okna); vedno »Dovoli enkrat«. Okno se preveri pred in po kliku, kazalec se vrne; klik lahko ob preklopu okna zadene drugo okno. Okno z drevesom: element_na_tocki_okna in dejanje_v_oknu_racunalnika.",
         parametri: {
           type: "object",
           properties: { x: { type: "integer", minimum: 0, maximum: 10000 }, y: { type: "integer", minimum: 0, maximum: 10000 }, namen: { type: "string", minLength: 3, maxLength: 300 } },
@@ -423,50 +499,33 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
         if (r) return napaka(r);
         const v = await vezava(k.nalogaId);
         if (typeof v === "string") return napaka(v);
-        const x = a.x as number, y = a.y as number;
-        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0) return napaka("x in y morata biti nenegativni celi števili.");
-        if (!najdi("xdotool")) return napaka(NAVODILA.xdotool);
-        // xwininfo: absolutno izhodisce vsebine okna (kot posnetek okna); xdotool getwindowgeometry pod upravljalnikom oken zgresi okvir
-        const xw = najdi("xwininfo");
-        if (!xw) return napaka("Manjka program xwininfo. Namestite ga sami: sudo apt install x11-utils (Lina ne namešča paketov).");
-        const info = await izvedi(xw, ["-id", v.xid], { timeout: 5000, env: okolje() }).then((r) => besedilo(r.stdout)).catch(() => "");
-        const polje = (ime: string) => Number(new RegExp(`^\\s*${ime}:\\s*(-?\\d+)\\s*$`, "m").exec(info)?.[1] ?? NaN);
-        const g = { X: polje("Absolute upper-left X"), Y: polje("Absolute upper-left Y"), WIDTH: polje("Width"), HEIGHT: polje("Height") };
-        if (![g.X, g.Y, g.WIDTH, g.HEIGHT].every((n) => Number.isInteger(n))) return napaka("Okna ni več (geometrija).");
-        if (x >= g.WIDTH! || y >= g.HEIGHT!) return napaka(`Točka (${x},${y}) je zunaj dovoljenega okna (${g.WIDTH}x${g.HEIGHT}).`);
-        const ax = g.X! + x, ay = g.Y! + y;
-        // pot A: element dostopnosti na tocki (brez kazalca)
-        if (v.bus && v.okno) {
-          const t = await pomocnik("na_tocki", { ...argVezave(v), x: ax, y: ay });
-          const e = t.ok === true && t.element && typeof t.element === "object" ? (t.element as Record<string, unknown>) : null;
-          if (e && e.vloga === "geslo") return napaka("Na tej točki je polje z geslom: Lina gesel ne vnaša.");
-          if (e && Array.isArray(e.dejanja) && e.dejanja.length) {
-            const h = await pomocnik("dejanje", { ...argVezave(v), id: e.id, vloga: e.vloga, ime: e.ime, vrsta: "klik", rokMs: rokIskanja() });
-            // neuspelo dejanje dostopnosti se ne prelije v klik z misko (dejanje bi se lahko izvedlo dvakrat)
-            if (h.ok !== true) return napaka(razlogPomocnika(h));
-            return { ok: true, rezultat: `Klik na [${kratko(e.vloga, 40)}] »${kratko(e.ime)}« na (${x},${y}) prek dostopnosti, brez miške (potrdil lastnik).` };
+        // lastnik potrdi samo tocko: pri oknu z drevesom bi element razresila sele izvedba, zato tam samo element_na_tocki + dejanje
+        if (v.bus && v.okno) return napaka("Okno ima drevo dostopnosti: najprej element_na_tocki_okna, nato dejanje_v_oknu_racunalnika z id, vlogo in imenom (lastnik jih potrdi).");
+        if (!program("xdotool")) return napaka(NAVODILA.xdotool);
+        // ena miska za vse naloge: klik ene naloge ne sme teci med preverbo in klikom druge
+        return zaporednoMiska(async () => {
+          const t = await tocka(v, a);
+          if (typeof t === "string") return napaka(t);
+          const aktivno = async () => (await xdotool(["getactivewindow"])) === v.xid;
+          const lokacija = async () => Object.fromEntries(((await xdotool(["getmouselocation", "--shell"])) ?? "").split("\n").map((l) => l.split("=")).filter((d) => d.length === 2));
+          const m = await lokacija();
+          if (!/^\d+$/.test(m.X ?? "") || !/^\d+$/.test(m.Y ?? "")) return napaka("Položaja kazalca ni mogoče prebrati.");
+          if (!(await aktivno())) return napaka("Zavrnjeno: dovoljeno okno ni v ospredju (klik bi lahko zadel drugo okno).");
+          const nazaj = async () => void (await xdotool(["mousemove", "--sync", m.X!, m.Y!]));
+          if ((await xdotool(["mousemove", "--sync", String(t.ax), String(t.ay)])) === null) return napaka("Kazalca ni bilo mogoče premakniti (xdotool).");
+          const pod = await lokacija();
+          // okno pod tocko mora biti dovoljeno okno (prekrivanje, obvestilo), se v ospredju, kazalec pa tam, kamor ga je dala Lina
+          // (drugace ga premika uporabnik)
+          if (pod.WINDOW !== v.xid || pod.X !== String(t.ax) || pod.Y !== String(t.ay) || !(await aktivno())) {
+            await nazaj();
+            return napaka("Zavrnjeno: na tej točki je drugo okno, okno v ospredju se je zamenjalo ali se kazalec premika; klika ni bilo.");
           }
-          if (t.ok !== true && t.koda !== "ni_elementa") return napaka(razlogPomocnika(t));
-        }
-        // pot B: miska (xdotool click); nikoli type ali key
-        const aktivno = async () => (await xdotool(["getactivewindow"])) === v.xid;
-        const lok = await xdotool(["getmouselocation", "--shell"]);
-        const m = Object.fromEntries((lok ?? "").split("\n").map((l) => l.split("=")).filter((d) => d.length === 2));
-        if (!/^\d+$/.test(m.X ?? "") || !/^\d+$/.test(m.Y ?? "")) return napaka("Položaja kazalca ni mogoče prebrati.");
-        if (!(await aktivno())) return napaka("Zavrnjeno: dovoljeno okno ni v ospredju (klik bi lahko zadel drugo okno).");
-        const nazaj = async () => void (await xdotool(["mousemove", m.X!, m.Y!]));
-        if ((await xdotool(["mousemove", String(ax), String(ay)])) === null) return napaka("Kazalca ni bilo mogoče premakniti (xdotool).");
-        const pod = Object.fromEntries(((await xdotool(["getmouselocation", "--shell"])) ?? "").split("\n").map((l) => l.split("=")).filter((d) => d.length === 2));
-        // okno pod tocko mora biti dovoljeno okno (prekrivanje, obvestilo) in se vedno v ospredju
-        if (pod.WINDOW !== v.xid || !(await aktivno())) {
+          const klik = await xdotool(["click", "1"]);
           await nazaj();
-          return napaka("Zavrnjeno: na tej točki je drugo okno ali se je okno v ospredju zamenjalo; klika ni bilo.");
-        }
-        const klik = await xdotool(["click", "1"]);
-        await nazaj();
-        if (klik === null) return napaka("Klik ni uspel (xdotool).");
-        const po = await aktivno();
-        return { ok: true, rezultat: `Klik z miško na (${x},${y}) v oknu »${kratko(v.naslov, 200)}« (potrdil lastnik). ${OPOZORILO_KLIKA}${po ? "" : " Po kliku v ospredju ni več dovoljeno okno."}` };
+          if (klik === null) return napaka("Klik ni uspel (xdotool).");
+          const po = await aktivno();
+          return { ok: true, rezultat: `Klik z miško na (${t.x},${t.y}) v oknu »${kratko(v.naslov, 200)}« (potrdil lastnik). ${OPOZORILO_KLIKA}${po ? "" : " Po kliku v ospredju ni več dovoljeno okno."}` };
+        });
       },
     },
   ];

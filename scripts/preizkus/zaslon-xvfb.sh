@@ -9,12 +9,15 @@ KOREN=$(cd "$(dirname "$0")/../.." && pwd)
 if [ -z "${LINA_ZASLON_IZOLIRANO:-}" ]; then
   [ $# -ge 1 ] || { echo "uporaba: $0 <ukaz ...>" >&2; exit 2; }
   ZASLON=${LINA_ZASLON_ZASLON:-168}
+  case "$ZASLON" in ''|*[!0-9]*) echo "ZAVRNJENO: zaslon mora biti stevilka" >&2; exit 2;; esac
+  [ "$ZASLON" -ge 10 ] || { echo "ZAVRNJENO: zaslon :$ZASLON (pod 10 so pravi zasloni seje)" >&2; exit 2; }
   if [ -e "/tmp/.X11-unix/X$ZASLON" ]; then echo "zaslon :$ZASLON je zaseden" >&2; exit 2; fi
   BAZA=${LINA_ZASLON_TMP:-$KOREN/.preizkus-zaslona}
   mkdir -p -m 700 "$BAZA" || exit 2
   ZACASNO=$(mktemp -d "$BAZA/t.XXXXXX") || exit 2
+  ZACASNO=$(realpath -e "$ZACASNO") || exit 2
+  case "$ZACASNO" in /run/user*|/tmp/.X11-unix*) echo "ZAVRNJENO: zacasna mapa pod /run/user" >&2; exit 3;; esac
   mkdir -m 700 "$ZACASNO/run" "$ZACASNO/dom" "$ZACASNO/tmp" || exit 2
-  case "$ZACASNO" in /run/user*) echo "ZAVRNJENO: zacasna mapa pod /run/user" >&2; exit 3;; esac
   UID_=$(id -u)
   PRED=$(ls -la "/run/user/$UID_/at-spi" 2>&1)
   NODE=$(command -v node)
@@ -29,7 +32,8 @@ if [ -z "${LINA_ZASLON_IZOLIRANO:-}" ]; then
   echo "IZHOD $IZ"
   exit $IZ
 fi
-case "${XDG_RUNTIME_DIR:-}" in /run/user*|"") echo "ZAVRNJENO: XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-}" >&2; exit 3;; esac
+XR=$(realpath -e "${XDG_RUNTIME_DIR:-/nic}" 2>/dev/null) || { echo "ZAVRNJENO: XDG_RUNTIME_DIR ne obstaja" >&2; exit 3; }
+case "$XR" in /run/user*) echo "ZAVRNJENO: XDG_RUNTIME_DIR=$XR" >&2; exit 3;; esac
 case "${DBUS_SESSION_BUS_ADDRESS:-}" in *"/run/user/"*) echo "ZAVRNJENO: vodilo seje lastnika" >&2; exit 3;; esac
 [ -z "${AT_SPI_BUS_ADDRESS:-}" ] || { echo "ZAVRNJENO: AT_SPI_BUS_ADDRESS je nastavljen" >&2; exit 3; }
 Xvfb ":$LINA_ZASLON_ZASLON" -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &

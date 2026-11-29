@@ -23,6 +23,8 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 NAJVEC_VOZLISC = 5000
 NAJVEC_BESEDILA = 2000
 POT_PREDPONA = "/org/a11y/atspi/accessible/"
+# odmik okna AT-SPI od okna X11 (okvir upravljalnika oken, sence)
+TOLERANCA_OBSEGA = 80
 KLIK_DEJANJA = ("click", "press", "activate", "toggle", "jump")
 
 
@@ -84,16 +86,58 @@ def ime_vloge(Atspi, o):
         return "neznano"
 
 
+IME_GESLA = re.compile(r"gesl|geslo|password|passwort|passphrase|mot de passe|contrase|\bpin\b|lozink|kod[ae]? za|security code|cvv|cvc", re.IGNORECASE)
+
+
 def je_geslo(Atspi, o):
+    """Polje z geslom: vloga PASSWORD_TEXT ali atribut (spletna polja: input-type, text-input-type) z »password«."""
     try:
-        return o.get_role() == Atspi.Role.PASSWORD_TEXT
+        if o.get_role() == Atspi.Role.PASSWORD_TEXT:
+            return True
     except Exception:  # noqa: BLE001
         return True  # neznano = ne beri in ne pisi
+    try:
+        at = o.get_attributes() or {}
+        return any("password" in str(k).lower() or "password" in str(v).lower() for k, v in dict(at).items())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def ime_gesla(o):
+    """Ime polja (ali starsa, npr. napis) kaze na geslo ali kodo: vnos zavrnjen tudi, ce vloga ni PASSWORD_TEXT."""
+    p = o
+    for _ in range(2):
+        try:
+            if p is None:
+                return False
+            if IME_GESLA.search(p.get_name() or "") or IME_GESLA.search(p.get_description() or ""):
+                return True
+            p = p.get_parent()
+        except Exception:  # noqa: BLE001
+            return True
+    return False
 
 
 def ime_vodila(o):
     """Ime povezave aplikacije na vodilu (Atspi.Application.bus_name), ne ime, ki ga nastavi aplikacija."""
     return getattr(getattr(o, "app", None), "bus_name", None)
+
+
+def otroci(o, bus):
+    """Otroci vozlisca, ki pripadajo dovoljeni aplikaciji (isto ime na vodilu); otrok, ki kaze v drugo aplikacijo, se izpusti."""
+    try:
+        n = min(o.get_child_count(), 2000)
+    except Exception:  # noqa: BLE001
+        return []
+    izid = []
+    for i in range(n):
+        try:
+            c = o.get_child_at_index(i)
+        except Exception:  # noqa: BLE001
+            c = None
+        if c is not None and ime_vodila(c) == bus:
+            izid.append(c)
+    return izid
 
 
 def vid(o):
@@ -152,14 +196,15 @@ def dovoljeno_okno(Atspi, arg):
     if len(apps) != 1:
         napaka("zastarelo", "dovoljena aplikacija ne tece vec (okno je bilo zaprto)")
     for o in okna_aplikacije(Atspi, apps[0]):
-        if vid(o) == okno:
+        if vid(o) == okno and ime_vodila(o) == bus:
             preveri_zasebno(arg, apps[0], o)
             return apps[0], o
     napaka("zastarelo", "dovoljeno okno ne obstaja vec (zaprto ali ponovno odprto)")
 
 
 def obhod(Atspi, koren, rok, najvec):
-    """Obhod v sirino z mejo casa in vozlisc; vrne (vozlisca, prekinjeno)."""
+    """Obhod v sirino z mejo casa in vozlisc, samo vozlisca aplikacije okna; vrne (vozlisca, prekinjeno)."""
+    bus = ime_vodila(koren)
     vrsta = [(koren, 0)]
     izid = []
     while vrsta:
@@ -169,17 +214,7 @@ def obhod(Atspi, koren, rok, najvec):
             return izid, "meja"
         o, g = vrsta.pop(0)
         izid.append((o, g))
-        try:
-            n = min(o.get_child_count(), 2000)
-        except Exception:  # noqa: BLE001
-            continue
-        for i in range(n):
-            try:
-                c = o.get_child_at_index(i)
-            except Exception:  # noqa: BLE001
-                c = None
-            if c is not None:
-                vrsta.append((c, g + 1))
+        vrsta.extend((c, g + 1) for c in otroci(o, bus))
     return izid, None
 
 
@@ -219,7 +254,7 @@ def opis_vozlisca(Atspi, o, g):
 def najdi_po_id(Atspi, okno, eid, rok):
     vozl, prek = obhod(Atspi, okno, rok, NAJVEC_VOZLISC)
     for o, _ in vozl:
-        if vid(o) == eid:
+        if vid(o) == eid and ime_vodila(o) == ime_vodila(okno):
             return o
     if prek == "rok":
         napaka("rok", "elementa ni (casovna meja iskanja)")
@@ -228,9 +263,11 @@ def najdi_po_id(Atspi, okno, eid, rok):
 
 def ukaz_okno(Atspi, arg):
     """Okno v ospredju (pid in naslov iz X11) v AT-SPI: natanko eno okno aplikacije s tem imenom."""
-    pid, naslov = arg.get("pid"), arg.get("naslov")
+    pid, naslov, obseg = arg.get("pid"), arg.get("naslov"), arg.get("obseg")
     if not isinstance(pid, int) or not isinstance(naslov, str):
         napaka("argumenti", "manjka pid ali naslov")
+    if not (isinstance(obseg, list) and len(obseg) == 4 and all(isinstance(v, int) for v in obseg)):
+        napaka("argumenti", "manjka obseg okna X11")
     apps = najdi_aplikacijo(Atspi, pid)
     if not apps:
         napaka("brez_drevesa", "aplikacija ni v drevesu dostopnosti")
@@ -256,8 +293,16 @@ def ukaz_okno(Atspi, arg):
                 aktivna.append((a, o))
         except Exception:  # noqa: BLE001
             continue
+    # okno X11 in okno AT-SPI morata lezati na istem mestu (PID in naslov lahko podtakne druga aplikacija)
+    def ujema(o):
+        try:
+            e = o.get_extents(Atspi.CoordType.SCREEN)
+        except Exception:  # noqa: BLE001
+            return False
+        return all(abs(a - b) <= TOLERANCA_OBSEGA for a, b in zip((e.x, e.y, e.width, e.height), obseg))
+    aktivna = [(a, o) for a, o in aktivna if ujema(o)]
     if not aktivna:
-        napaka("ni_okna", "okno s tem naslovom ni aktivno v drevesu dostopnosti")
+        napaka("ni_okna", "okno s tem naslovom ni aktivno ali ni na mestu okna v ospredju")
     if len(aktivna) > 1:
         napaka("dvoumno", "vec aktivnih oken z enakim naslovom")
     a, o = aktivna[0]
@@ -279,6 +324,7 @@ def ukaz_najdi(Atspi, arg):
     if ime is None and vloga is None:
         napaka("argumenti", "manjka ime ali vloga")
     rok = time.monotonic() + min(max(int(arg.get("rokMs", 2000)), 1), 10000) / 1000
+    bus = ime_vodila(okno)
     vrsta = [(okno, 0)]
     pregledano = 0
     while vrsta:
@@ -289,18 +335,11 @@ def ukaz_najdi(Atspi, arg):
         try:
             if (ime is None or o.get_name() == ime) and (vloga is None or ime_vloge(Atspi, o) == vloga) and o is not okno:
                 izhod({"ok": True, "element": opis_vozlisca(Atspi, o, g), "pregledano": pregledano})
-            n = min(o.get_child_count(), 2000)
         except Exception:  # noqa: BLE001
             continue
         if pregledano > NAJVEC_VOZLISC:
             break
-        for i in range(n):
-            try:
-                c = o.get_child_at_index(i)
-            except Exception:  # noqa: BLE001
-                c = None
-            if c is not None:
-                vrsta.append((c, g + 1))
+        vrsta.extend((c, g + 1) for c in otroci(o, bus))
     napaka("ni_elementa", "elementa ni v dovoljenem oknu")
 
 
@@ -309,7 +348,7 @@ def je_potomec(okno, o):
     for _ in range(200):
         if p is None:
             return False
-        if vid(p) == vid(okno) and getattr(p, "path", None) == getattr(okno, "path", None):
+        if getattr(p, "path", None) == getattr(okno, "path", None) and ime_vodila(p) == ime_vodila(okno):
             return True
         try:
             p = p.get_parent()
@@ -330,7 +369,7 @@ def ukaz_na_tocki(Atspi, arg):
             c = o.get_accessible_at_point(x, y, Atspi.CoordType.SCREEN)
         except Exception:  # noqa: BLE001
             c = None
-        if c is None or vid(c) == vid(o):
+        if c is None or vid(c) == vid(o) or ime_vodila(c) != ime_vodila(okno):
             break
         o = c
     if o is okno or not je_potomec(okno, o):
@@ -354,7 +393,10 @@ def ukaz_dejanje(Atspi, arg):
         if o.get_action_iface() is None or Atspi.Action.get_n_actions(o) < 1:
             napaka("brez_dejanja", "element nima dejanja (klik)")
         imena = [Atspi.Action.get_action_name(o, i) for i in range(Atspi.Action.get_n_actions(o))]
-        idx = next((i for i, n in enumerate(imena) if n in KLIK_DEJANJA), 0)
+        idx = next((i for i, n in enumerate(imena) if n in KLIK_DEJANJA), None)
+        # brez znanega dejanja klika se ne izvede dejanje 0 (lahko je »delete« ali »close«)
+        if idx is None:
+            napaka("brez_dejanja", "element nima dejanja klika (ima: " + ", ".join(imena[:5])[:120] + ")")
         ok = Atspi.Action.do_action(o, idx)
         izhod({"ok": bool(ok), "dejanje": imena[idx], "element": opis_vozlisca(Atspi, o, -1)})
     if vrsta == "vnesi":
@@ -363,6 +405,15 @@ def ukaz_dejanje(Atspi, arg):
             napaka("argumenti", "besedilo do 2000 znakov")
         if o.get_editable_text_iface() is None or not o.get_state_set().contains(Atspi.StateType.EDITABLE):
             napaka("ni_polja", "element ni urejljivo polje")
+        if ime_gesla(o):
+            napaka("geslo", "polje je oznaceno kot geslo ali koda: Lina gesel ne vnasa")
+        # set_text_contents zamenja celo vsebino: neprazno polje samo z izrecnim zamenjaj (lastnik ga vidi v potrditvi)
+        try:
+            prej = Atspi.Text.get_character_count(o) if o.get_text_iface() is not None else 0
+        except Exception:  # noqa: BLE001
+            prej = 1
+        if prej > 0 and arg.get("zamenjaj") is not True:
+            napaka("ni_prazno", f"polje ni prazno ({prej} znakov); zamenjava vsebine potrebuje zamenjaj: true")
         ok = Atspi.EditableText.set_text_contents(o, besedilo)
         zdaj = Atspi.Text.get_text(o, 0, Atspi.Text.get_character_count(o)) if o.get_text_iface() is not None else None
         izhod({"ok": bool(ok), "enako": zdaj == besedilo, "element": {"id": vid(o), "vloga": ime_vloge(Atspi, o), "ime": o.get_name() or ""}})

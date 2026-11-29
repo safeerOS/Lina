@@ -5,10 +5,16 @@ SIGUSR1: okno se zapre in odpre znova z istim naslovom (zastarela referenca); SI
 """
 import argparse
 import json
+import os
 import signal
+import sys
 import time
 
-import gi
+# samo v izolaciji zaslon-xvfb.sh (lasten Xvfb in vodilo), nikoli na zaslonu seje; pred uvozom Gtk (ta se ob uvozu poveze na zaslon)
+if os.environ.get("LINA_ZASLON_IZOLIRANO") != "1":
+    sys.exit("okno-atspi.py tece samo prek scripts/preizkus/zaslon-xvfb.sh")
+
+import gi  # noqa: E402
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
@@ -20,6 +26,7 @@ p.add_argument("--naslov", default="LINA-TEST-68")
 p.add_argument("--polozaj", default="100,100")
 p.add_argument("--vozlisc", type=int, default=0)
 p.add_argument("--drugo-okno", action="store_true", help="isti proces odpre se okno <naslov>-2 z enakimi gumbi")
+p.add_argument("--pin", action="store_true", help="dodatno vidno polje z imenom »PIN koda« (vloga text, ne geslo)")
 a = p.parse_args()
 izhod = open(a.dnevnik, "a", buffering=1)
 
@@ -57,6 +64,11 @@ def ustvari():
     geslo.set_text("izmisljeno-geslo-68")
     geslo.connect("changed", lambda e: zapisi(dogodek="geslo-spremenjeno", rod=rod))
     g.attach(geslo, 0, 4, 3, 1)
+    if a.pin:
+        pin = Gtk.Entry()
+        pin.get_accessible().set_name("PIN koda")
+        pin.connect("changed", lambda e: zapisi(dogodek="pin-spremenjeno", rod=rod))
+        g.attach(pin, 0, 5, 3, 1)
     glavni.pack_start(g, True, True, 0)
     if a.vozlisc:
         sw = Gtk.ScrolledWindow()

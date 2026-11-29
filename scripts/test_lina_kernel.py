@@ -357,13 +357,21 @@ class Razvrstitev(unittest.TestCase):
                 return j["razred"], j.get("razlog", "")
             for argv in (["xdotool", "type", "abc"], ["/usr/bin/xdotool", "click", "1"], ["xdotool", "key", "ctrl+w"], ["ydotool", "type", "x"],
                          ["wtype", "x"], ["xte", "key Return"], ["env", "DISPLAY=:0", "xdotool", "type", "x"], ["sh", "-c", "sleep 1; xdotool type x"],
-                         ["python3", "-c", "import pyatspi"], ["python3", "-c", "from gi.repository import Atspi"], ["python3", "lina-atspi.py", "dejanje", "{}"]):
+                         ["python3", "-c", "import pyatspi"], ["python3", "-c", "from gi.repository import Atspi"], ["python3", "lina-atspi.py", "dejanje", "{}"],
+                         # obidi iz slepega pregleda 68 (H1): ubezniki, narekovaji, $IFS, preusmeritve, glob, drugi programi, D-Bus
+                         ["sh", "-c", "\\xdotool key a"], ["sh", "-c", "xdotool$IFS key a"], ["sh", "-c", "xdotool${IFS}key a"],
+                         ["sh", "-c", "xdotool>/dev/null key a"], ["sh", "-c", 'x""dotool key a'], ["sh", "-c", "'xdo'tool key a"],
+                         ["sh", "-c", "/usr/bin/xdot* key a"], ["sh", "-c", "/usr/bin/xdoto?l key a"], ["xmacroplay", ":0"],
+                         ["python3", "-c", "import pyautogui"], ["python3", "-c", "importlib.import_module('gi.repository.Atspi')"],
+                         ["gdbus", "call", "--session", "--dest", "org.a11y.Bus", "--object-path", "/org/a11y/bus"],
+                         ["python3", "-c", "from evdev import UInput"]):
                 razred, razlog = r(argv)
                 self.assertEqual(razred, "prepovedano", argv)
                 self.assertIn("upravljanje zaslona", razlog, argv)
             # podobna imena niso zavrnjena
             self.assertEqual(r(["ls", str(dom)])[0], "branje")
             self.assertEqual(r(["cat", str(dom / "zapiski-xdotool.txt")])[0], "branje")
+            self.assertEqual(r(["cat", str(dom / "mouse.txt")])[0], "branje")
         finally:
             shutil.rmtree(dom, ignore_errors=True)
 

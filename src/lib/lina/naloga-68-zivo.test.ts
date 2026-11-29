@@ -34,10 +34,10 @@ const izhodisce = (id: string) => {
   return { X: Number(/Absolute upper-left X:\s*(-?\d+)/.exec(i)![1]), Y: Number(/Absolute upper-left Y:\s*(-?\d+)/.exec(i)![1]) };
 };
 
-async function odpri(naslov: string, o: { vozlisc?: number; polozaj?: string; brezDostopnosti?: boolean; drugoOkno?: boolean } = {}) {
+async function odpri(naslov: string, o: { vozlisc?: number; polozaj?: string; brezDostopnosti?: boolean; drugoOkno?: boolean; pin?: boolean } = {}) {
   const dnevnik = path.join(mapa, `${naslov}.jsonl`);
   const env = { ...process.env, ...(o.brezDostopnosti ? { NO_AT_BRIDGE: "1", GTK_A11Y: "none" } : {}) };
-  const p = spawn("/usr/bin/python3", [OKNO_PY, "--dnevnik", dnevnik, "--trajanje", "240", "--naslov", naslov, "--polozaj", o.polozaj ?? "100,100", ...(o.vozlisc ? ["--vozlisc", String(o.vozlisc)] : []), ...(o.drugoOkno ? ["--drugo-okno"] : [])], { env, stdio: "ignore" });
+  const p = spawn("/usr/bin/python3", [OKNO_PY, "--dnevnik", dnevnik, "--trajanje", "240", "--naslov", naslov, "--polozaj", o.polozaj ?? "100,100", ...(o.vozlisc ? ["--vozlisc", String(o.vozlisc)] : []), ...(o.drugoOkno ? ["--drugo-okno"] : []), ...(o.pin ? ["--pin"] : [])], { env, stdio: "ignore" });
   otroci.push(p);
   const id = spawnSync("xdotool", ["search", "--sync", "--name", `^${naslov}$`], { encoding: "utf8", timeout: 30_000 }).stdout.trim().split("\n")[0]!;
   assert.match(id, /^\d+$/, `okno ${naslov} se ni odprlo`);
@@ -118,8 +118,14 @@ describe("naloga 68: zivo na Xvfb (izolirano vodilo)", { skip: ZIVO ? false : "s
     const x = g.obseg[0]! + Math.floor(g.obseg[2]! / 2) - Number(geo.X);
     const y = g.obseg[1]! + Math.floor(g.obseg[3]! / 2) - Number(geo.Y);
     const kaz = xd("getmouselocation");
-    const r = tekst(await orodje(t, "klik_v_oknu_racunalnika").izvedi({ x, y, namen: "preizkus" }, k(n, true)));
-    assert.match(r, /\[push button\] »Gumb 5« .*prek dostopnosti, brez miške/, r);
+    // neodvisna preverba lokacije: get_accessible_at_point na sredini obsega vrne isti gumb (brez kazalca)
+    const e = tekst(await orodje(t, "element_na_tocki_okna").izvedi({ x, y }, k(n)));
+    const m = /\[(.+?)\] "(.*?)" id=(\d+)/.exec(e);
+    assert.ok(m && m[2] === "Gumb 5" && m[3] === g.id, e);
+    const r = tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: m[3], vloga: m[1], ime: m[2], dejanje: "klik", namen: "preizkus" }, k(n, true)));
+    assert.match(r, /Klik na \[push button\] »Gumb 5«/, r);
+    // v oknu z drevesom klik z misko na tocko ni dovoljen (lastnik bi potrdil samo tocko)
+    assert.match(tekst(await orodje(t, "klik_v_oknu_racunalnika").izvedi({ x, y, namen: "preizkus" }, k(n, true))), /element_na_tocki_okna/);
     assert.equal(xd("getmouselocation"), kaz, "kazalec se ni premaknil");
     const d = await dogodki(path.join(mapa, "LINA-ZIVO-A.jsonl"));
     assert.equal(d.filter((x) => x.dogodek === "klik").pop()?.gumb, 5);
@@ -144,6 +150,23 @@ describe("naloga 68: zivo na Xvfb (izolirano vodilo)", { skip: ZIVO ? false : "s
       assert.match(z, /Zavrnjeno|gesl/, `${vloga}: ${z}`);
     }
     assert.equal((await dogodki(path.join(mapa, "LINA-ZIVO-A.jsonl"))).filter((x) => x.dogodek === "geslo-spremenjeno").length, 0);
+    // polje ni vec prazno: brez zamenjaj zavrnjeno, z zamenjaj (lastnik vidi v potrditvi) zamenjano
+    const z1 = tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: p.id, vloga: p.vloga, ime: p.ime, dejanje: "vnesi", besedilo: "drugo", namen: "preizkus" }, k(n, true)));
+    assert.match(z1, /polje ni prazno \(\d+ znakov\)/, z1);
+    assert.match(tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: p.id, vloga: p.vloga, ime: p.ime, dejanje: "vnesi", besedilo: "drugo", zamenjaj: true, namen: "preizkus" }, k(n, true))), /Vnos v/);
+    assert.equal((await dogodki(path.join(mapa, "LINA-ZIVO-A.jsonl"))).filter((x) => x.dogodek === "besedilo").pop()?.besedilo, "drugo");
+  });
+
+  it("M5: polje z imenom »PIN koda« (vloga text) - vnos zavrnjen", async () => {
+    const h = await odpri("LINA-ZIVO-H", { pin: true, polozaj: "500,120" });
+    await v_ospredje(h.id);
+    const n = "o-000000000000a081";
+    assert.match(await dovoli(t, n), /LINA-ZIVO-H/);
+    const pin = await najdi(t, n, "PIN koda");
+    assert.equal(pin.vloga, "text");
+    const z = tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: pin.id, vloga: pin.vloga, ime: pin.ime, dejanje: "vnesi", besedilo: "1234", namen: "preizkus" }, k(n, true)));
+    assert.match(z, /geslo ali koda/, z);
+    assert.equal((await dogodki(h.dnevnik)).filter((x) => x.dogodek === "pin-spremenjeno").length, 0);
   });
 
   it("tocka 5: enak gumb v aplikaciji z drugim PID ni dosegljiv; zastarela referenca po ponovnem odprtju je zavrnjena", async () => {

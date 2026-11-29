@@ -43,6 +43,8 @@ type Lazno = {
   brezPythona?: boolean;
   brezXdotool?: boolean;
   zagon?: string | null;
+  /** uporabnik premakne misko med pripravo klika (kazalec ni tam, kamor ga je dala Lina) */
+  uporabnikPremakne?: boolean;
   okolje?: NodeJS.ProcessEnv;
   windows?: boolean;
 };
@@ -54,10 +56,12 @@ function lazno(l: Partial<Lazno> = {}) {
   const o: Lazno = { okno: PRIVZETO_OKNO, ...l };
   const klici: string[][] = [];
   const pomocnikKlici: Array<{ ukaz: string; arg: Record<string, unknown> }> = [];
+  const okolja: NodeJS.ProcessEnv[] = [];
   let aktivnih = 0;
   let kazalec = { x: 700, y: 650 };
-  const izvedi: IzvajalecZaslona = async (program, args) => {
+  const izvedi: IzvajalecZaslona = async (program, args, op) => {
     const ime = path.basename(program);
+    okolja.push(op?.env ?? {});
     klici.push([ime, ...args]);
     vsiKlici.push([ime, ...args]);
     const ok = (s: string) => ({ stdout: Buffer.from(s), stderr: Buffer.alloc(0) });
@@ -68,7 +72,8 @@ function lazno(l: Partial<Lazno> = {}) {
       if (u === "getwindowpid") return ok(String(o.okno.pid));
       if (u === "getmouselocation") return ok(`X=${kazalec.x}\nY=${kazalec.y}\nSCREEN=0\nWINDOW=${o.podTocko ?? o.okno.xid}`);
       if (u === "mousemove") {
-        kazalec = { x: Number(args[1]), y: Number(args[2]) };
+        const [x, y] = args.filter((a) => /^\d+$/.test(a)).map(Number);
+        kazalec = o.uporabnikPremakne ? { x: x! + 3, y: y! } : { x: x!, y: y! };
         return ok("");
       }
       if (u === "click") return ok("");
@@ -89,12 +94,12 @@ function lazno(l: Partial<Lazno> = {}) {
   const odv: OdvisnostiUpravljanja = {
     izvedi,
     najdi: (ime) => (ime === "xdotool" && o.brezXdotool) || (ime === "python3" && o.brezPythona) ? null : `/usr/bin/${ime}`,
-    okolje: o.okolje ?? { DISPLAY: ":168", PATH: "/usr/bin" },
+    okolje: o.okolje ?? { DISPLAY: ":168", PATH: "/home/x/.local/bin:/usr/bin", LINA_SKRIVNI_KLJUC: "sk-skrivno", XAUTHORITY: "/home/x/.Xauthority" },
     windows: o.windows ?? false,
     zagonProcesa: async () => (o.zagon === undefined ? "123456" : o.zagon),
     skripta: "/lazno/lina-atspi.py",
   };
-  return { odv, klici, pomocnikKlici, kazalec: () => kazalec };
+  return { odv, klici, pomocnikKlici, okolja, okno: o.okno, kazalec: () => kazalec };
 }
 
 const DREVO = [
@@ -133,14 +138,17 @@ async function dovoljeno(l: ReturnType<typeof lazno>, root: string) {
 }
 
 const DEJANJA = ["dovoli_okno_racunalnika", "dejanje_v_oknu_racunalnika", "klik_v_oknu_racunalnika"];
+const BRANJE = ["okno_v_ospredju_racunalnika", "drevo_okna_racunalnika", "najdi_v_oknu_racunalnika", "element_na_tocki_okna"];
+const brezDrevesa = () => ({ ok: false, koda: "brez_drevesa", napaka: "ni drevesa" });
 
 describe("naloga 68: upravljanje dovoljenega okna", () => {
   it("registracija: orodja so v orodjih Line; dejanja so pisanje s potrditvijo, branje ostane branje", async () => {
     const imena = orodjaLine(await koren()).map((o) => o.definicija.ime);
-    for (const i of ["okno_v_ospredju_racunalnika", "drevo_okna_racunalnika", "najdi_v_oknu_racunalnika", ...DEJANJA]) assert.ok(imena.includes(i), i);
+    for (const i of [...BRANJE, ...DEJANJA]) assert.ok(imena.includes(i), i);
     const t = orodjaUpravljanja(await koren(), lazno().odv);
+    assert.equal(t.length, BRANJE.length + DEJANJA.length);
     for (const i of DEJANJA) assert.equal(orodje(t, i).razred, "pisanje", i);
-    for (const i of ["okno_v_ospredju_racunalnika", "drevo_okna_racunalnika", "najdi_v_oknu_racunalnika"]) assert.equal(orodje(t, i).razred, "branje", i);
+    for (const i of BRANJE) assert.equal(orodje(t, i).razred, "branje", i);
   });
 
   it("stikalo »upravljati« je privzeto vklopljeno; pokvarjena datoteka = izklopljeno", async () => {
@@ -271,22 +279,78 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     const t3 = await dovoljeno(l3, root);
     const r3 = await orodje(t3, "klik_v_oknu_racunalnika").izvedi({ x: 50, y: 60, namen: "pritisni" }, k(true));
     assert.match(tekst(r3), /lahko ob preklopu okna zadene drugo okno/);
-    const premiki = l3.klici.filter((x) => x[1] === "mousemove").map((x) => x.slice(2).join(","));
+    const premiki = l3.klici.filter((x) => x[1] === "mousemove").map((x) => x.slice(2).filter((a) => a !== "--sync").join(","));
     assert.deepEqual(premiki, ["150,160", "700,650"]);
     assert.deepEqual(l3.kazalec(), { x: 700, y: 650 });
     // tocka zunaj okna: zavrnjeno brez premika
     assert.match(tekst(await orodje(t3, "klik_v_oknu_racunalnika").izvedi({ x: 600, y: 10, namen: "pritisni" }, k(true))), /zunaj/);
   });
 
-  it("tocka 2 (enota): klik na tocko gre najprej prek elementa dostopnosti, brez miske", async () => {
+  it("tocka 2 (enota): okno z drevesom - tocka se razresi v element PRED potrditvijo (element_na_tocki_okna); klik z misko zavrnjen", async () => {
     const root = await koren();
     const l = lazno();
     const t = await dovoljeno(l, root);
-    const r = await orodje(t, "klik_v_oknu_racunalnika").izvedi({ x: 300, y: 125, namen: "shrani" }, k(true));
-    assert.match(tekst(r), /prek dostopnosti, brez miške/);
-    assert.equal(l.klici.some((x) => x[1] === "mousemove" || x[1] === "click"), false);
+    const r = await orodje(t, "element_na_tocki_okna").izvedi({ x: 300, y: 125 }, k());
+    assert.match(tekst(r), /^Na \(300,125\): - \[push button\] "Shrani" id=7/);
     const nt = l.pomocnikKlici.find((x) => x.ukaz === "na_tocki")!;
     assert.deepEqual([nt.arg.x, nt.arg.y], [400, 225], "zaslonske koordinate = okno + tocka");
+    assert.equal(l.pomocnikKlici.some((x) => x.ukaz === "dejanje"), false, "branje ne sprozi dejanja");
+    // klik na tocko v oknu z drevesom: lastnik bi potrdil samo tocko, ne elementa - zavrnjeno, brez miske
+    const z = await orodje(t, "klik_v_oknu_racunalnika").izvedi({ x: 300, y: 125, namen: "shrani" }, k(true));
+    assert.match(tekst(z), /element_na_tocki_okna, nato dejanje_v_oknu_racunalnika/);
+    assert.equal(l.klici.some((x) => x[1] === "mousemove" || x[1] === "click"), false);
+    assert.match(tekst(await orodje(t, "element_na_tocki_okna").izvedi({ x: 600, y: 10 }, k())), /zunaj/);
+  });
+
+  it("H3: klik z misko - uporabnik premika misko = zavrnjeno; kliki vseh nalog tecejo zaporedno", async () => {
+    const root = await koren();
+    const l = lazno({ pomocnik: brezDrevesa, uporabnikPremakne: true });
+    const t = await dovoljeno(l, root);
+    assert.match(tekst(await orodje(t, "klik_v_oknu_racunalnika").izvedi({ x: 50, y: 60, namen: "pritisni" }, k(true))), /kazalec premika; klika ni bilo/);
+    assert.equal(l.klici.some((x) => x[1] === "click"), false);
+    const l2 = lazno({ pomocnik: brezDrevesa });
+    const t2 = await dovoljeno(l2, root);
+    const n2 = "o-00000000000000b2";
+    const r2 = await orodje(t2, "dovoli_okno_racunalnika").izvedi({ aplikacija: PRIVZETO_OKNO.razred, naslov: PRIVZETO_OKNO.naslov, namen: "drugo" }, { ...k(true), nalogaId: n2 });
+    assert.equal("ok" in r2 && r2.ok, true, tekst(r2));
+    const prej = l2.klici.length;
+    await Promise.all([
+      orodje(t2, "klik_v_oknu_racunalnika").izvedi({ x: 10, y: 10, namen: "prvi" }, k(true)),
+      orodje(t2, "klik_v_oknu_racunalnika").izvedi({ x: 20, y: 20, namen: "drugi" }, { ...k(true), nalogaId: n2 }),
+    ]);
+    const miska = l2.klici.slice(prej).filter((x) => x[1] === "mousemove" || x[1] === "click").map((x) => x.filter((a) => a !== "--sync").slice(1).join(" "));
+    assert.deepEqual(miska, ["mousemove 110 110", "click 1", "mousemove 700 650", "mousemove 120 120", "click 1", "mousemove 700 650"]);
+    pozabiOknoNaloge(n2);
+  });
+
+  it("M1: okno brez drevesa - spremenjen naslov ali naslov v zasebno ali drug PID = zavrnjeno sproti", async () => {
+    const root = await koren();
+    const l = lazno({ pomocnik: brezDrevesa, okno: { ...PRIVZETO_OKNO } });
+    const t = await dovoljeno(l, root);
+    l.okno.naslov = "Druga stran - Urejevalnik";
+    assert.match(tekst(await orodje(t, "klik_v_oknu_racunalnika").izvedi({ x: 5, y: 5, namen: "x x x" }, k(true))), /naslov okna se je spremenil/);
+    l.okno.naslov = "Gmail - Prejeto";
+    assert.match(tekst(await orodje(t, "klik_v_oknu_racunalnika").izvedi({ x: 5, y: 5, namen: "x x x" }, k(true))), /zasebno/);
+    l.okno.naslov = PRIVZETO_OKNO.naslov;
+    l.okno.pid = 777;
+    assert.match(tekst(await orodje(t, "klik_v_oknu_racunalnika").izvedi({ x: 5, y: 5, namen: "x x x" }, k(true))), /dovoljenega okna ni več/);
+    assert.equal(l.klici.some((x) => x[1] === "click"), false);
+  });
+
+  it("M3, M4, L2: vezava poslje obseg okna X11; vnos poslje zamenjaj; otroci dobijo ozko okolje in sistemske poti", async () => {
+    const root = await koren();
+    const l = lazno({ pomocnik: (u, a) => (u === "dejanje" && a.zamenjaj !== true ? { ok: false, koda: "ni_prazno", napaka: "polje ni prazno (5 znakov); zamenjava vsebine potrebuje zamenjaj: true" } : privzetPomocnik(u, a)) });
+    const t = await dovoljeno(l, root);
+    assert.deepEqual(l.pomocnikKlici.find((x) => x.ukaz === "okno")?.arg.obseg, [100, 100, 600, 400]);
+    const dej = orodje(t, "dejanje_v_oknu_racunalnika");
+    assert.match(tekst(await dej.izvedi({ id: "14", vloga: "text", ime: "Polje", dejanje: "vnesi", besedilo: "novo", namen: "vnos" }, k(true))), /polje ni prazno .*zamenjaj: true/);
+    assert.match(tekst(await dej.izvedi({ id: "14", vloga: "text", ime: "Polje", dejanje: "vnesi", besedilo: "novo", zamenjaj: true, namen: "vnos" }, k(true))), /^Vnos v/);
+    assert.ok(l.okolja.length > 0);
+    for (const e of l.okolja) {
+      assert.equal(e.PATH, "/usr/bin:/bin");
+      assert.equal(e.LINA_SKRIVNI_KLJUC, undefined, "kljuci iz okolja Line ne gredo otrokom");
+      assert.equal(e.DISPLAY, ":168");
+    }
   });
 
   it("tocka 11 (enota): casovna meja iskanja gre pomocniku; rok = jasna napaka »elementa ni«", async () => {
