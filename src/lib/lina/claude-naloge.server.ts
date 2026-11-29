@@ -1291,8 +1291,8 @@ async function velikostMape(p: string): Promise<number | null> {
       const mapa = vrsta.pop()!;
       for (const e of await readdir(mapa, { withFileTypes: true })) {
         if (++n > 200_000) throw new Error("prevec");
-        // pregled krog 2 #9: odvisnosti in git na vseh globinah se ne stejejo
-        if (e.name === "node_modules" || e.name === ".git") continue;
+        // pregled krog 3 #5: samo na korenu (Linina povezava node_modules in datoteka .git); povezave se ne stejejo nikjer
+        if (mapa === p && (e.name === "node_modules" || e.name === ".git")) continue;
         const pot = path.join(mapa, e.name);
         if (e.isDirectory()) vrsta.push(pot);
         else if (e.isFile()) b += (await lstat(pot)).size;

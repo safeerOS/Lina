@@ -559,13 +559,22 @@ export async function odstraniKopijo(
   if (!jeCommit(pricakovanVrh)) throw new Error("odstrani: commit");
   // pregled krog 2 #2: git prek upravne mape iz izvirnika (ne prek .git kopije, ki bi lahko kazal na tujo kopijo)
   const uprava = await upravnaMapa(v.projekt, pricakovana);
-  if (!uprava) throw new Error("odstrani: uprava");
+  // pregled krog 3 #4: ista upravna mapa, kot jo je odobril preveriWorktree (cilj .git kopije)
+  const gitKopije = (await preberiMalo(path.join(pricakovana, ".git")))?.match(/^gitdir: (.+)\n?$/)?.[1];
+  const ciljGit = gitKopije && path.isAbsolute(gitKopije) ? await realpath(gitKopije).catch(() => null) : null;
+  if (!uprava || !ciljGit || (await realpath(uprava).catch(() => null)) !== ciljGit) throw new Error("odstrani: uprava");
   const dz: DepsVodje = { ...d, okolje: { ...d.okolje, GIT_DIR: uprava, GIT_WORK_TREE: pricakovana } };
   // slepi pregled #3: tudi ignorirane datoteke so delo (worktree remove --force jih izbrise); node_modules sme biti samo Linina povezava
   const nm = await lstat(path.join(pricakovana, "node_modules")).catch(() => null);
   if (nm && !nm.isSymbolicLink()) throw new Error("odstrani: nezapisano");
-  const status = await gitOk(dz, pricakovana, ["status", "--porcelain", "--ignored", "--untracked-files=all", "--", ".", ":(exclude)" + MAPA_NALOG, ":(exclude)node_modules"]);
+  // pregled krog 3 #1: podmodul (tudi z ignore=all v .gitmodules) skrije delo - status brez izjeme za podmodule, podmodul = zavrnitev
+  const status = await gitOk(dz, pricakovana, ["status", "--porcelain", "--ignored", "--untracked-files=all", "--ignore-submodules=none", "--", ".", ":(exclude)" + MAPA_NALOG, ":(exclude)node_modules"]);
   if (status.split("\n").some((x) => x.trim())) throw new Error("odstrani: nezapisano");
+  const vpisi = await gitOk(dz, pricakovana, ["ls-files", "-s", "--", "."]);
+  if (vpisi.split("\n").some((x) => x.startsWith("160000 "))) throw new Error("odstrani: nezapisano");
+  // pregled krog 3 #3: commiti na locenem HEAD so dosegljivi samo prek reflogov upravne mape, ki jo remove izbrise
+  const naVeji = await git(dz, pricakovana, ["symbolic-ref", "-q", "HEAD"]);
+  if (naVeji.koda !== 0 || !naVeji.izpis.trim().startsWith("refs/heads/lina/")) throw new Error("odstrani: nezapisano");
   // pregled krog 2 #1: skip-worktree/assume-unchanged skrije spremembe pred statusom - vsaka oznaka razen H = zavrnitev
   const oznake = await gitOk(dz, pricakovana, ["ls-files", "-v", "--", ".", ":(exclude)" + MAPA_NALOG]);
   if (oznake.split("\n").some((x) => x.trim() && !x.startsWith("H "))) throw new Error("odstrani: nezapisano");

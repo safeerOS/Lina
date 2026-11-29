@@ -520,3 +520,35 @@ describe("naloga 60: najdbe slepega pregleda (krog 2)", () => {
     assert.ok(!existsSync(path.join(e.podatki, "delo", a.id, "osnova")), "kopija mape ni nastala");
   });
 });
+
+describe("naloga 60: najdbe slepega pregleda (krog 3)", () => {
+  it("#1 delo v podmodulu z ignore=all: odstranitev zavrne", async () => {
+    const e = await okolje("k3-podmodul");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    const v = (await naloga(e, a.id)).vodja!;
+    // vgnezden repozitorij kot gitlink (160000) in .gitmodules z ignore=all (brez absolutne poti)
+    const sub = path.join(a.kopija!, "s");
+    mkdirSync(sub);
+    git(sub, "init", "-q", "-b", "m");
+    writeFileSync(path.join(sub, "x.txt"), "x\n");
+    git(sub, "add", "-A");
+    git(sub, "commit", "-q", "-m", "x");
+    writeFileSync(path.join(a.kopija!, ".gitmodules"), '[submodule "s"]\n\tpath = s\n\turl = ./s\n\tignore = all\n');
+    git(a.kopija!, "add", "-A", "--", ".", ":(exclude).lina-naloge");
+    git(a.kopija!, "commit", "-q", "-m", "podmodul");
+    writeFileSync(path.join(a.kopija!, "s", "wip.txt"), "delo\n");
+    const glava = git(a.kopija!, "rev-parse", "HEAD");
+    await assert.rejects(odstraniKopijo(deps(), e.podatki, a.id, { projekt: e.projekt, kopija: a.kopija!, lastnistvo: v.lastnistvo, glava, zahtevajZdruzeno: false }), /nezapisano/);
+    assert.ok(existsSync(path.join(a.kopija!, "s", "wip.txt")));
+  });
+
+  it("#3 locen HEAD (commiti samo v reflogu): odstranitev zavrne", async () => {
+    const e = await okolje("k3-detached");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    const v = (await naloga(e, a.id)).vodja!;
+    const glava = git(a.kopija!, "rev-parse", "HEAD");
+    git(a.kopija!, "checkout", "-q", "--detach");
+    await assert.rejects(odstraniKopijo(deps(), e.podatki, a.id, { projekt: e.projekt, kopija: a.kopija!, lastnistvo: v.lastnistvo, glava, zahtevajZdruzeno: false }), /nezapisano/);
+    assert.ok(existsSync(a.kopija!));
+  });
+});
