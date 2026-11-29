@@ -1601,6 +1601,23 @@ export const izbrisiSpominPogovorovFn = createServerFn({ method: "POST" }).handl
   return izbrisiSpominPogovorov(await sessionToken());
 });
 
+// --- Naloga 43: stikalo »Lina sme videti zaslon« (privzeto vklopljeno, lastnikova ideja), samo lastnik.
+export const zaslonStikaloFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeZaslonaLastnik } = await import("./zaslon-naprave.server.ts");
+  return stanjeZaslonaLastnik(await sessionToken());
+});
+
+export const nastaviZaslonStikaloFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviZaslonLastnik } = await import("./zaslon-naprave.server.ts");
+    return nastaviZaslonLastnik(data?.vklop, await sessionToken());
+  });
+
 // --- 22. 11. 2026: samoucenje Line (privzeto vklopljeno, lastnik): stikalo, seznam naucenih tem, pozabi temo / vse.
 export const samoucenjeFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
