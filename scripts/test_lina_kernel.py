@@ -276,6 +276,58 @@ class KernelStreznik(unittest.TestCase):
         self.assertFalse(Path(f"/proc/{pid2}").exists() and "sleep" in Path(f"/proc/{pid2}/cmdline").read_bytes().decode(errors="replace"),
                          "ukaz je prezivel ustavitev Kernela")
 
+    def _repo_z_napadom(self) -> tuple[Path, dict]:
+        """Repozitorij, katerega konfiguracija in atributi (tudi .git/info/attributes) zazenejo ukaz ob branju."""
+        repo = self.delo / "napad"
+        repo.mkdir()
+        okolje = {"PATH": "/usr/bin:/bin", "HOME": str(self.dom), "GIT_CONFIG_NOSYSTEM": "1"}
+        g = lambda *a: subprocess.run(["git", *a], cwd=repo, env=okolje, check=True, capture_output=True, timeout=20)
+        g("init", "-q", ".")
+        (repo / "f.txt").write_text("a\n")
+        (repo / ".gitattributes").write_text("* filter=x\n")
+        g("add", "f.txt", ".gitattributes")
+        g("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "f")
+        (repo / ".git" / "info").mkdir(exist_ok=True)
+        (repo / ".git" / "info" / "attributes").write_text("* filter=x\n")
+        return repo, okolje
+
+    def test_n82_bralni_git_ne_zazene_filtra_iz_repozitorija(self) -> None:
+        repo, okolje = self._repo_z_napadom()
+        znak, kontrola = self.baza / "znak-filter", self.baza / "kontrola-filter"
+        for z in (znak, kontrola):
+            subprocess.run(["git", "config", "filter.x.clean", f"sh -c 'touch {z}; cat'"], cwd=repo, env=okolje, check=True, timeout=20)
+            subprocess.run(["git", "config", "filter.x.process", f"sh -c 'touch {z}'"], cwd=repo, env=okolje, check=True, timeout=20)
+            time.sleep(1.1)
+            os.utime(repo / "f.txt")
+            if z is znak:
+                s, o = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "status", "--short"], "mapa": str(repo)})
+                self.assertEqual(s, 200, o)
+            else:
+                # kontrola: navaden git status v istem repozitoriju filter res zazene (sicer preizkus nic ne dokaze)
+                subprocess.run(["git", "status", "--short"], cwd=repo, env=okolje, capture_output=True, timeout=20)
+        self.assertTrue(kontrola.exists(), "kontrola: filter se ni zagnal niti z navadnim git status")
+        self.assertFalse(znak.exists(), "bralni git status je zagnal filter iz konfiguracije repozitorija")
+
+    def test_n82_bralni_git_log_ne_zazene_gpg_programa(self) -> None:
+        repo, okolje = self._repo_z_napadom()
+        znak = self.baza / "znak-gpg"
+        lazni = self.baza / "lazni-gpg"
+        lazni.write_text(f"#!/bin/sh\ntouch {znak}\nexit 1\n")
+        lazni.chmod(0o755)
+        for k in ("gpg.program", "gpg.ssh.program", "gpg.x509.program"):
+            subprocess.run(["git", "config", k, str(lazni)], cwd=repo, env=okolje, check=True, timeout=20)
+        # commit z (laznim) podpisom: %G? ga preveri s programom iz konfiguracije
+        glava = subprocess.run(["git", "cat-file", "commit", "HEAD"], cwd=repo, env=okolje, check=True, capture_output=True, text=True, timeout=20).stdout
+        ovoj = glava.replace("\n\n", "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n iQEz\n -----END PGP SIGNATURE-----\n\n", 1)
+        nov = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], cwd=repo, env=okolje, input=ovoj, check=True, capture_output=True, text=True, timeout=20).stdout.strip()
+        subprocess.run(["git", "update-ref", "HEAD", nov], cwd=repo, env=okolje, check=True, timeout=20)
+        subprocess.run(["git", "log", "-1", "--format=%G?"], cwd=repo, env=okolje, capture_output=True, timeout=20)
+        self.assertTrue(znak.exists(), "kontrola: navaden git log %G? ni zagnal gpg.program")
+        znak.unlink()
+        s, o = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "log", "-1", "--format=%G?"], "mapa": str(repo)})
+        self.assertEqual(s, 200, o)
+        self.assertFalse(znak.exists(), "bralni git log je zagnal gpg.program iz konfiguracije repozitorija")
+
     def test_f5b_git_diff_brez_repozitorija_ni_bralni(self) -> None:
         # git sam vklopi --no-index, ko je pot zunaj repozitorija ali delovna mapa ni repozitorij
         prazna = self.baza / "prazna"
