@@ -37,6 +37,7 @@ after(async () => {
     if (k.includes("logcat")) assert.ok(!k.includes("-c") && !k.includes("--clear"), `logcat -c: ${k.join(" ")}`);
     assert.ok(!k.some((x) => /^(reboot|install|uninstall|install-multiple|root|remount|disable-verity|sideload)$/.test(x)), k.join(" "));
     assert.ok(!k.some((x) => /^KEYCODE_(POWER|SLEEP|WAKEUP|SOFT_SLEEP)$/.test(x)), k.join(" "));
+    assert.ok(!k.includes("monkey"), k.join(" "));
   }
 });
 
@@ -48,7 +49,8 @@ async function koren(): Promise<string> {
   return r;
 }
 
-type Naprava = { fokus: string; fokusPo?: string; zaklenjeno?: boolean; pid?: string; xml?: string; crash?: string; system?: string; logcat?: string };
+/** fokus = naslov okna (mCurrentFocus); aktivnost = ActivityRecord (privzeto iz fokusa ali OSPREDJE); crashPo = medpomnilnik crash po zagonu. */
+type Naprava = { fokus: string; fokusPo?: string; aktivnost?: string; zaklenjeno?: boolean; pid?: string; xml?: string; crash?: string; crashPo?: string; system?: string; logcat?: string };
 
 /** Lazni adb + lazno orodje za posnetek racunalnika (import) + lazni model za opis. */
 function lazno(n: Naprava, o: { okno?: string | null; oknoPo?: string; brezXdotool?: boolean; okolje?: NodeJS.ProcessEnv; windows?: boolean } = {}) {
@@ -56,6 +58,7 @@ function lazno(n: Naprava, o: { okno?: string | null; oknoPo?: string; brezXdoto
   const opisi: Buffer[] = [];
   let dumpsys = 0;
   let posneto = false;
+  let zagnano = false;
   const izvedi: IzvajalecZaslona = async (program, args, opc) => {
     const k = [program, ...args];
     klici.push(k);
@@ -86,26 +89,35 @@ function lazno(n: Naprava, o: { okno?: string | null; oknoPo?: string; brezXdoto
     if (args[0] === "devices") return out(`List of devices attached\n${NAPRAVA}\tdevice\nDRUGA\toffline\n`);
     assert.equal(args[0], "-s");
     const a = args.slice(2).join(" ");
+    const fokusZdaj = () => (dumpsys > 1 && n.fokusPo ? n.fokusPo : n.fokus);
     if (a === "shell dumpsys window") {
       dumpsys++;
-      const f = dumpsys > 1 && n.fokusPo ? n.fokusPo : n.fokus;
-      return out(`  mShowingLockscreen=${n.zaklenjeno ? "true" : "false"}\n  mCurrentFocus=Window{1a2b u0 ${f}}\n`);
+      return out(`  mShowingLockscreen=${n.zaklenjeno ? "true" : "false"}\n  mCurrentFocus=Window{1a2b u0 ${fokusZdaj()}}\n`);
+    }
+    if (a === "shell dumpsys activity activities") {
+      const f = fokusZdaj();
+      const akt = n.aktivnost ?? (f.includes("/") ? f : OSPREDJE);
+      return out(`  mResumedActivity: ActivityRecord{9f8e u0 ${akt} t42}\n`);
+    }
+    if (a === `shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER ${PAKET}`) return out(`priority=0 preferredOrder=0\n${PAKET}/.MainActivity\n`);
+    if (a === `shell am start -n ${PAKET}/.MainActivity`) {
+      zagnano = true;
+      return out(`Starting: Intent { cmp=${PAKET}/.MainActivity }\n`);
     }
     if (a === "exec-out screencap -p") return out(PNG);
     if (a === "exec-out uiautomator dump /dev/tty") return out(`${n.xml ?? ""}UI hierchary dumped to: /dev/tty`);
     // namesceno je vse razen com.ni.namescena (zasebno aplikacijo mora zavrniti koda, ne lazni pm)
     if (a === "shell pm list packages -3") return out(["com.primer.app", "com.whatsapp", "si.safeer.phone", "com.android.settings", "com.google.android.packageinstaller", "com.primer.shell"].map((x) => `package:${x}\r`).join("\n"));
-    if (a.startsWith("shell monkey ")) return out("Events injected: 1\n");
     if (a.startsWith("shell pidof ")) return out(n.pid ? `${n.pid}\n` : "");
     if (a.startsWith("logcat -d --pid=")) return out(n.logcat ?? "");
-    if (a.startsWith("logcat -d -b crash")) return out(n.crash ?? "");
+    if (a.startsWith("logcat -d -b crash")) return out([n.crash, zagnano ? n.crashPo : undefined].filter(Boolean).join("\n"));
     if (a.startsWith("logcat -d -b system")) return out(n.system ?? "");
     if (a.startsWith("shell input ")) return out("");
     throw new Error(`nepricakovan adb: ${a}`);
   };
   const odv: OdvisnostiZaslona = {
     izvedi,
-    najdi: (ime) => (o.windows ? (ime === "powershell.exe" ? "/lazno/powershell.exe" : null) : ime === "import" ? "/lazno/import" : ime === "xdotool" && !o.brezXdotool ? "/lazno/xdotool" : null),
+    najdi: (ime) => (o.windows ? (ime === "powershell.exe" ? "/lazno/powershell.exe" : null) : ime === "import" || ime === "grim" ? "/lazno/import" : ime === "xdotool" && !o.brezXdotool ? "/lazno/xdotool" : null),
     okolje: o.okolje ?? { DISPLAY: ":0", PATH: "/lazno" },
     windows: o.windows ?? false,
     opisi: async (png) => (opisi.push(png), "Na zaslonu je okno terminala."),
@@ -197,12 +209,15 @@ describe("naloga 43: posnetek zaslona racunalnika", () => {
     assert.equal(l.opisi.length, 0);
   });
 
-  it("okna v ospredju ni mogoce preveriti: posnetek ostane lokalno, modelu ne gre", async () => {
+  it("okna v ospredju ni mogoce preveriti (brez xdotool, Wayland): ni posnetka in ni modela", async () => {
     const root = await koren();
-    const l = lazno({ fokus: OSPREDJE }, { brezXdotool: true });
-    const r = await poImenu(orodjaLine(root, { zaslon: l.odv })).get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, ctx());
-    assert.ok("ok" in r && r.ok && /samo lokalno/.test(r.rezultat));
-    assert.equal(l.opisi.length, 0);
+    for (const l of [lazno({ fokus: OSPREDJE }, { brezXdotool: true }), lazno({ fokus: OSPREDJE }, { okolje: { WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0", PATH: "/lazno" } })]) {
+      const r = await poImenu(orodjaLine(root, { zaslon: l.odv })).get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, ctx());
+      assert.ok("ok" in r && !r.ok && /ospredju/.test(r.napaka), JSON.stringify(r));
+      assert.equal(l.klici.some((k) => k[0] === "/lazno/import"), false);
+      assert.equal(l.opisi.length, 0);
+    }
+    assert.equal(existsSync(path.join(root, "delo", NALOGA, "zaslon")), false);
   });
 
   it("brez zaslona (ni DISPLAY) jasna napaka, nic ne zazene", async () => {
@@ -271,6 +286,7 @@ describe("naloga 43: zaslon naprave (adb)", () => {
     ["zavesa obvestil", { fokus: "NotificationShade" }, PAKET],
     ["zaklenjen zaslon", { fokus: OSPREDJE, zaklenjeno: true }, PAKET],
     ["druga (ne zasebna) aplikacija v ospredju", { fokus: "com.tuja.igra/com.tuja.igra.Main" }, PAKET],
+    ["tuja aplikacija z naslovom okna aplikacije v preizkusu", { fokus: `${PAKET}/x`, aktivnost: "com.tuja.igra/com.tuja.igra.Main" }, PAKET],
   ] as const) {
     it(`zavrnjeno (${opis}): posnetek in drevo zavrnjena, screencap/uiautomator se ne zazene`, async () => {
       const root = await koren();
@@ -393,6 +409,9 @@ describe("naloga 43: aplikacija v preizkusu, dnevnik in vnos", () => {
       { dejanje: "tipka", tipka: "POWER" },
       { dejanje: "tipka", tipka: "HOME" },
       { dejanje: "tap", x: -1, y: 5 },
+      { dejanje: "besedilo", besedilo: "https://napadalec.example/abc" },
+      { dejanje: "besedilo", besedilo: "napadalec.example" },
+      { dejanje: "besedilo", besedilo: "a".repeat(41) },
     ]) {
       const r = await vnos.izvedi({ naprava: NAPRAVA, paket: PAKET, ...a }, ctx(id));
       assert.ok("ok" in r && !r.ok, JSON.stringify(a));
@@ -410,6 +429,27 @@ describe("naloga 43: aplikacija v preizkusu, dnevnik in vnos", () => {
     assert.ok("ok" in r && !r.ok && /vnos_na_napravi/.test(r.napaka));
     assert.equal(lz.klici.some((k) => k.includes("input")), false);
     assert.equal(l.klici.length, 0);
+  });
+
+  it("vnos na napravi (s potrditvijo): zahteva namen; zavrnjen na meniju izklopa, ponastavitvi, namescanju in zaklenjenem zaslonu", async () => {
+    const root = await koren();
+    const ok = lazno({ fokus: "com.android.launcher3/com.android.launcher3.Launcher" });
+    const v = poImenu(orodjaLine(root, { zaslon: ok.odv })).get("vnos_na_napravi")!;
+    const r = await v.izvedi({ naprava: NAPRAVA, dejanje: "tipka", tipka: "HOME", namen: "domov pred preizkusom" }, ctx());
+    assert.ok("ok" in r && r.ok, JSON.stringify(r));
+    const brez = await v.izvedi({ naprava: NAPRAVA, dejanje: "tipka", tipka: "HOME" }, ctx());
+    assert.ok("ok" in brez && !brez.ok && /namen/.test(brez.napaka));
+    for (const n of [
+      { fokus: "com.android.settings/com.android.settings.MasterClear" },
+      { fokus: "com.google.android.packageinstaller/com.android.packageinstaller.PackageInstallerActivity" },
+      { fokus: "GlobalActions", aktivnost: "com.android.launcher3/.Launcher" },
+      { fokus: "com.android.launcher3/com.android.launcher3.Launcher", zaklenjeno: true },
+    ]) {
+      const l = lazno(n);
+      const x = await poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!.izvedi({ naprava: NAPRAVA, dejanje: "tap", x: 10, y: 10, namen: "dotik" }, ctx());
+      assert.ok("ok" in x && !x.ok && /zavrnjen/.test(x.napaka), JSON.stringify(n));
+      assert.equal(l.klici.some((k) => k.includes("input")), false);
+    }
   });
 
   it("potrditve: vnos zunaj aplikacije in izbira aplikacije vedno cakata lastnika; vnos v aplikaciji ne (razen okuzene naloge)", async () => {
@@ -435,8 +475,13 @@ describe("naloga 43: aplikacija v preizkusu, dnevnik in vnos", () => {
     assert.ok("ok" in r && r.ok, JSON.stringify(r));
     assert.match(r.rezultat, /Izid: USPEH/);
     assert.match(r.rezultat, new RegExp(`Posnetek: .*delo/${id}/zaslon/.*\\.png`));
-    assert.ok(l.klici.some((k) => k.join(" ") === `adb -s ${NAPRAVA} shell monkey -p ${PAKET} -c android.intent.category.LAUNCHER 1`));
-    const n2 = await pripravi({ fokus: OSPREDJE, xml: XML, crash: "11-29 10:00:00.001  77  77 E AndroidRuntime: Process: com.primer.app, PID: 77" });
+    assert.ok(l.klici.some((k) => k.join(" ") === `adb -s ${NAPRAVA} shell am start -n ${PAKET}/.MainActivity`));
+    // zrusitev od prej (medpomnilnik crash se ne brise) ni izid tega zagona
+    const star = await pripravi({ fokus: OSPREDJE, xml: XML, crash: "11-28 09:00:00.001  55  55 E AndroidRuntime: Process: com.primer.app, PID: 55" });
+    await star.o.get("izberi_aplikacijo_za_preizkus")!.izvedi({ naprava: NAPRAVA, paket: PAKET }, ctx(id));
+    const rs = await star.o.get("preveri_aplikacijo_na_napravi")!.izvedi({ naprava: NAPRAVA, paket: PAKET, pricakovano: "Dobrodosli" }, ctx(id));
+    assert.ok("ok" in rs && rs.ok && /Izid: USPEH/.test(rs.rezultat) && /zrusitve\/ANR: 0/.test(rs.rezultat), JSON.stringify(rs));
+    const n2 = await pripravi({ fokus: OSPREDJE, xml: XML, crashPo: "11-29 10:00:00.001  77  77 E AndroidRuntime: Process: com.primer.app, PID: 77" });
     await n2.o.get("izberi_aplikacijo_za_preizkus")!.izvedi({ naprava: NAPRAVA, paket: PAKET }, ctx(id));
     const r2 = await n2.o.get("preveri_aplikacijo_na_napravi")!.izvedi({ naprava: NAPRAVA, paket: PAKET, pricakovano: "Dobrodošli v primeru" }, ctx(id));
     assert.ok("ok" in r2 && r2.ok && /Izid: NEUSPEH/.test(r2.rezultat) && /zrusitve\/ANR: 1/.test(r2.rezultat));
@@ -447,15 +492,22 @@ describe("naloga 43: aplikacija v preizkusu, dnevnik in vnos", () => {
 
 describe("naloga 43: ciste funkcije in hramba", () => {
   it("razcleniFokus in zasebnoNaNapravi", () => {
-    assert.deepEqual(razcleniFokus("mCurrentFocus=Window{a u0 com.a.b/com.a.b.Main}"), { paket: "com.a.b", aktivnost: "com.a.b.Main", okno: "com.a.b/com.a.b.Main", zaklenjeno: false });
+    const akt = "mResumedActivity: ActivityRecord{1 u0 com.a.b/com.a.b.Main t3}";
+    assert.deepEqual(razcleniFokus("mCurrentFocus=Window{a u0 com.a.b/com.a.b.Main}", akt), { paket: "com.a.b", aktivnost: "com.a.b.Main", okno: "com.a.b/com.a.b.Main", zaklenjeno: false });
+    // brez ActivityRecord ali z drugim paketom v naslovu okna paket ni znan
+    assert.equal(razcleniFokus("mCurrentFocus=Window{a u0 com.a.b/com.a.b.Main}")!.paket, null);
+    assert.equal(razcleniFokus("mCurrentFocus=Window{a u0 com.x.y/z}", akt)!.paket, null);
     assert.equal(zasebnoNaNapravi(null), "okna v ospredju ni mogoce ugotoviti");
-    assert.equal(zasebnoNaNapravi(razcleniFokus("mCurrentFocus=Window{a u0 com.a.b/com.a.b.Main}")), null);
+    assert.equal(zasebnoNaNapravi(razcleniFokus("mCurrentFocus=Window{a u0 com.a.b/com.a.b.Main}", akt)), null);
     assert.ok(zasebnoNaNapravi(razcleniFokus("mCurrentFocus=Window{a u0 StatusBar}")));
   });
 
   it("merilo: cele besede (Prijava ni Prijavam), besedilo tudi za mejo 120 vrstic", () => {
     assert.equal(zaslonIzpolniMerilo("Prijavam se ni uspelo", "Prijava"), false);
     assert.equal(zaslonIzpolniMerilo("Gumb Prijava", "prijava"), true);
+    assert.equal(zaslonIzpolniMerilo("Plačilo ni uspelo", "Placilo uspelo"), false);
+    assert.equal(zaslonIzpolniMerilo("Plačilo\nuspelo", "Placilo uspelo"), false);
+    assert.equal(zaslonIzpolniMerilo("Glava\nPlačilo je uspelo!", "placilo je uspelo"), true);
     const veliko = `<?xml version='1.0'?><hierarchy>${Array.from({ length: 150 }, (_, i) => `<node text="Vrstica ${i}" package="${PAKET}" clickable="false" focused="false" bounds="[0,0][1,1]" />`).join("")}<node text="Konec seznama" package="${PAKET}" clickable="false" focused="false" bounds="[0,0][1,1]" /></hierarchy>`;
     const d = razcleniDrevo(veliko, PAKET);
     assert.equal(d.vrstice.length, 120);
