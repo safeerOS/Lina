@@ -15,12 +15,13 @@
 import { obremenitevRacunalnika, type ObremenitevRacunalnika } from "./obremenitev.server.ts";
 import { createHash, generateKeyPairSync, randomBytes, sign, timingSafeEqual, X509Certificate, createPrivateKey } from "node:crypto";
 import { constants as fsKonstante } from "node:fs";
-import { chmod, lstat, mkdir, open, readFile, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:https";
 import { constants as cryptoKonstante } from "node:crypto";
 import { TLSSocket, createSecureContext, type SecureContext } from "node:tls";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { imaPosixDovoljenja } from "./platforma.server.ts";
 import type { Socket } from "node:net";
 import { Transform, type Duplex } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -200,15 +201,34 @@ export async function potrdiloAsistenta(root: string): Promise<{ cert: string; k
     const key = await readFile(pk, "utf8");
     const x = new X509Certificate(cert);
     if (x.checkPrivateKey(createPrivateKey(key)) && new Date(x.validTo).getTime() > Date.now() + 30 * 24 * 3600_000) {
+      // naloga 87 (R1-13a): obstojec kljuc (obnova iz kopije, starejsa namestitev) ne ostane berljiv drugim
+      if (imaPosixDovoljenja()) await chmod(pk, 0o600);
       return { cert, key, odtis: odtisPotrdila(cert) };
     }
   } catch {
     // ni potrdila ali je pokvarjeno: novo
   }
   const nov = ustvariPotrdilo();
-  await writeFile(pk, nov.key, { mode: 0o600 });
+  // naloga 87 (R1-13a): mode velja samo za novo datoteko (obstojeca bi obdrzala 0644): nov kljuc v zacasno 0600 (wx), nato rename
+  const zac = `${pk}.${randomBytes(6).toString("hex")}.zacasno`;
+  await writeFile(zac, nov.key, { mode: 0o600, flag: "wx" });
+  await rename(zac, pk);
   await writeFile(pc, nov.cert, { mode: 0o644 });
   return { ...nov, odtis: odtisPotrdila(nov.cert) };
+}
+
+/**
+ * Naloga 87 (R1-13c): kljuc omejitev po naslovu. IPv6 po omrezju /64 (zasebni naslovi IPv6 se menjajo znotraj /64 - ena naprava bi sicer
+ * obsla mejo na naslov), IPv4 in ::ffff:IPv4 kot so. Zanka ostane natancna (jeLokalno bere surovi naslov vticnice).
+ */
+export function kljucOmejitve(naslov: string): string {
+  const x = naslov.toLowerCase().split("%")[0];
+  if (!x.includes(":") || x.startsWith("::ffff:") || x === "::1") return x;
+  const [glava, rep] = x.split("::");
+  const g = glava ? glava.split(":") : [];
+  const r = rep ? rep.split(":") : [];
+  const polno = rep === undefined ? g : [...g, ...Array<string>(Math.max(0, 8 - g.length - r.length)).fill("0"), ...r];
+  return `${polno.slice(0, 4).map((h) => h.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
 // ------------------------------------------------------------------ streznik
@@ -255,6 +275,8 @@ export function dogodkiDoMeje<T>(dogodki: T[], najvec: number): T[] {
 }
 /** Najdaljse cakanje na nov dogodek (dolgo poizvedovanje) - manj zahtev s telefona, takojsnja dostava. */
 export const NAJDLJE_CAKA_S = 25;
+/** Naloga 87 (R1-3b): vticnica brez prometa (ne bere, ne pise) se zapre po tem roku; vec kot dvakratno dolgo poizvedovanje. */
+export const ROK_MIROVANJA_MS = 60_000;
 /** Neuspesnih poizvedb po neznanem id na minuto z enega naslova; nato 429 (ugibanje id-jev). */
 export const NAJVEC_NEZNANIH_NA_MINUTO = 30;
 export const POT = "/api/asistent/v1";
@@ -354,6 +376,8 @@ export type MoznostiStreznika = {
   dnevnik?: (s: string) => void;
   /** Za preizkuse: branje seznana naprav (preizkus steje, kdaj streznik bere in desifrira kanal-claude.json). */
   preberiKanal?: typeof preberiKanal;
+  /** Za preizkuse: rok mirovanja vticnice v ms (privzeto ROK_MIROVANJA_MS). */
+  rokMirovanja?: number;
   /** Za preizkuse: rok TLS rokovanja v ms (privzeto ROK_ROKOVANJA_MS). */
   rokRokovanja?: number;
   /** F5: omogoci vhod za oddaljeni prehod (privzeto izklopljeno; streznik se vseeno veze samo na zasebni naslov). */
@@ -483,13 +507,16 @@ export class AsistentStreznik {
     s.requestTimeout = 10_000;
     s.maxHeadersCount = 30;
     s.maxConnections = NAJVEC_POVEZAV;
+    // naloga 87 (R1-3b): headersTimeout ne zajame vticnice, ki po rokovanju ne poslje nicesar (izmerjeno) - brez roka mirovanja bi
+    // 8 tihih kanalov releja (ali LAN povezav) za vedno zasedlo mesta; dolgo poizvedovanje caka najvec NAJDLJE_CAKA_S
+    s.timeout = this.m.rokMirovanja ?? ROK_MIROVANJA_MS;
     s.on("tlsClientError", () => undefined);
     // surova vticnica pred TLS: omejitev na naslov, preden se zacne drago rokovanje
     s.on("connection", (v: Duplex) => {
       const vticnica = v as Socket;
-      const a = vticnica.remoteAddress ?? "";
+      const a = kljucOmejitve(vticnica.remoteAddress ?? "");
       const n = (this.povezave.get(a) ?? 0) + 1;
-      if (n > (this.zetonPrehoda && this.jeLokalno(a) ? NAJVEC_POVEZAV_PREHOD : NAJVEC_POVEZAV_NA_NASLOV)) { vticnica.destroy(); return; }
+      if (n > (this.zetonPrehoda && this.jeLokalno(vticnica.remoteAddress) ? NAJVEC_POVEZAV_PREHOD : NAJVEC_POVEZAV_NA_NASLOV)) { vticnica.destroy(); return; }
       this.povezave.set(a, n);
       vticnica.once("close", () => {
         const m = (this.povezave.get(a) ?? 1) - 1;
@@ -602,7 +629,7 @@ export class AsistentStreznik {
   }
 
   private async zahteva(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    let vir = req.socket.remoteAddress ?? "";
+    let vir = kljucOmejitve(req.socket.remoteAddress ?? "");
     // A2: skupni vir vseh kanalov istega transporta (samo oddaljena pot); omejitve tecejo po kanalu IN skupno
     let skupni: string | null = null;
     try {
@@ -981,7 +1008,8 @@ export class AsistentStreznik {
     if (!nova().length && !n.koncano && caka > 0) {
       await new Promise<void>((ok) => {
         const t = setTimeout(() => { n.cakajo.delete(koncaj); ok(); }, caka * 1000);
-        const koncaj = () => { clearTimeout(t); ok(); };
+        // naloga 87 (R1-11b): zaprt poizvedek (req close) se odstrani sam, ne ostane v n.cakajo do konca naloge
+        const koncaj = () => { clearTimeout(t); n.cakajo.delete(koncaj); ok(); };
         n.cakajo.add(koncaj);
         req.once("close", koncaj);
       });
@@ -1177,7 +1205,7 @@ export class AsistentStreznik {
     const koda = url.searchParams.get("koda") ?? "";
     const st = KODA_SEZNANITVE.test(koda) ? this.m.seznanitve?.stanje(koda) ?? null : null;
     if (!st) {
-      this.neznan(req.socket.remoteAddress ?? "");
+      this.neznan(kljucOmejitve(req.socket.remoteAddress ?? ""));
       throw new Napaka(404, "ni", "Ni take seznanitve.");
     }
     return { stanje: st };
