@@ -7,7 +7,8 @@
  *   (opozorilo iz zaprtega kataloga ali krajsa veriga) -> A/B z dosedanjo na NOVIH nalogah (odlociAB, en pogled) -> sprejeta samo,
  *   ce je merljivo boljsa; sicer ostane stara. Vsaka razlicica je shranjena (zgodovina), povrnitev z enim ukazom.
  * - Skil lastnika (skili/<ime>/SKILL.md, preveden v program) se NIKOLI ne spremeni: zanj nastane samo predlog s stevili.
- * - Prepovedane spremembe (PREPOVEDANE_SPREMEMBE) zavrne preveriRazlicico ob predlogu, ob branju datoteke, ob uporabi in ob povrnitvi.
+ * - Prepovedane spremembe (PREPOVEDANE_SPREMEMBE) zavrne preveriRazlicico ob predlogu, ob vsakem krogu kalibracije (poskus iz datoteke),
+ *   ob nacrtu naloge (poskus se uporabi samo, ce prestane preverbo) in ob povrnitvi; besediloVescine ob uporabi preveri se register in potrditve.
  * - (c) Moteca vescina (pogosto ji sledi popravek ali preklic lastnika) se izklopi sama, z razlago v stevilih; lastnik jo lahko vklopi.
  */
 import { createHash } from "node:crypto";
@@ -31,7 +32,8 @@ export const MIN_MOTNJA = 0.5;
 /** Poskus brez odlocitve po tem casu se zavrze (nova razlicica ne dobiva nalog v nedogled - slepi pregled 65 #3). */
 export const ROK_POSKUSA_MS = 60 * 86_400_000;
 /** Razlogi, ki niso posledica vescine (lastnikovo stikalo, nadgradnja, varnostni filter ponudnika, rok pomocnika): ne stejejo. */
-export const NI_KRIVDA_VESCINE: ReadonlySet<string> = new Set(["izklopljeno", "nadgradnja", "varnost", "rok-pomocnika"]);
+export const NI_KRIVDA_VESCINE: ReadonlySet<string> = new Set(["izklopljeno", "nadgradnja", "varnost", "rok-pomocnika", "zavrnjeno"]);
+/** »zavrnjeno« = lastnikov »ne« v pogovoru: steje v vplivu na uporabnika (zavrnjen predlog), ne kot neuspeh skila (ni znano, na kaj se nanasa). */
 /** Skil lastnika: predlog samo z vsaj toliko uporabami in vsaj tolikšnim delezem neuspehov. */
 export const N_PREDLOG_LASTNIKU = 20;
 
@@ -195,6 +197,8 @@ export function kalibriraj(vescine: readonly Vescina[], uporabe: readonly Uporab
       const p = { ...v.poskus, ab: r.ab };
       if (r.odlocitev === "sprejmi") return brezNedolocenih(uveljavi(v, p, o.zdaj));
       const { poskus: _p, ...brez } = v;
+      // slepi pregled 65 krog 2 #2: potekel brez dovolj podatkov NI zavrnjen (ista vsebina se lahko predlaga znova, iz novih uporab)
+      if (r.odlocitev === "cakaj") return { ...brez, kalibriranaOd: o.zdaj };
       // zavrnjen ali potekel: ostane stara; naslednji predlog samo iz NOVIH uporab
       return { ...brez, zavrnjene: zadnjih([...(v.zavrnjene ?? []), p]), kalibriranaOd: o.zdaj };
     }
@@ -233,7 +237,7 @@ export type PredlogSkilaLastnika = {
  */
 export function predlogiSkilovLastnika(uporabe: readonly UporabaSkila[]): PredlogSkilaLastnika[] {
   const poSkilu = new Map<string, UporabaSkila[]>();
-  for (const u of uporabe) if (!u.skil.startsWith("k-")) poSkilu.set(u.skil, [...(poSkilu.get(u.skil) ?? []), u]);
+  for (const u of uporabe) if (!u.skil.startsWith("k-") && steje(u)) poSkilu.set(u.skil, [...(poSkilu.get(u.skil) ?? []), u]);
   const izhod: PredlogSkilaLastnika[] = [];
   for (const [skil, us] of [...poSkilu].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     const r = Math.max(...us.map((u) => u.razlicica));

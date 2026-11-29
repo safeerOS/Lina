@@ -57,7 +57,7 @@ Lastnik 29. 11. 2026: »zazeni -> preveri rezultate -> kaj je delovalo / kaj ne 
 stikalo v kartici Ucenje iz izkusenj.
 - Vsaka RES uporabljena vescina v nalogi zapise uporabo (tabela uporabe v izkusnje.sqlite): id, razlicica, izid, popravek lastnika
   (zavrnjen odlozen korak), razveljavitev (preklic), koda razloga, krak poskusa. Pogovor asistentke zapise uporabo skilov lastnika
-  (ime + razlicica); izid pove naslednje sporocilo lastnika (popravek ali »ne« = neuspeh).
+  (ime + razlicica); izid pove naslednje sporocilo lastnika (popravek = neuspeh, »ne« = zavrnjen predlog, »da« ali priponka = brez zapisa).
 - Sprejeta vescina z vsaj 20 uporabami trenutne razlicice in vsaj 30 % neuspehov (popravek in preklic stejeta kot neuspeh): najpogostejsi
   razlog (vsaj 3-krat) iz zaprtega kataloga OPOZORILA -> nova razlicica z opozorilom; sicer krajsa veriga. Ze zavrnjena ali prejsnja
   vsebina se ne predlaga znova.
@@ -68,8 +68,11 @@ stikalo v kartici Ucenje iz izkusenj.
   registra, besedilo mimo kataloga, sprememba vrste ali tipa, obuditev izbrisane vescine, skil lastnika. Stavek o potrditvah in varovalih
   je zadnji stavek vsake razlicice.
 - Skil lastnika (skili/<ime>/SKILL.md) se nikoli ne spremeni sam: kartica pokaze stevila pred/po (po razlicicah) in predlog opozorila.
-- Moteca vescina (vsaj 10 uporab, vsaj 40 % s popravkom ali preklicem) se izklopi sama z razlago; ce jo lastnik vklopi, je Lina ne izklopi
-  vec sama.
+- Moteca vescina (vsaj 20 uporab, vsaj 50 % s popravkom ali preklicem; popravek je zavrnjen korak ali potrditev v nalogi, ne »ne« na
+  vprasanje) se izklopi sama z razlago; ce jo lastnik vklopi, je Lina ne izklopi vec sama.
+- Kraki poskusa iz SHA-256 (neodvisni od A/B kandidatov); oba kraka samo iz nalog po zacetku poskusa; predlog samo iz uporab po zadnji
+  odlocitvi; razlogi brez krivde vescine (izklop, nadgradnja, varnostni filter, rok pomocnika, »ne« v pogovoru) ne stejejo. Poskus brez
+  dovolj nalog po 60 dneh se prekine (ni zavrnjen). Med poskusom besedilo nima stevil uspesnosti v nobenem kraku.
 
 ## Protivzorci kalibracije
 - Nova razlicica, sprejeta brez A/B ali na istih nalogah, iz katerih je nastal predlog.

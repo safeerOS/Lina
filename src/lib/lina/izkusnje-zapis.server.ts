@@ -271,9 +271,14 @@ async function obrezi(db: DatabaseSync, root: string, tabela: "zapisi" | "uporab
   else db.prepare("DELETE FROM uporabe WHERE vir = ? AND id IN (SELECT id FROM uporabe WHERE vir = ? ORDER BY id DESC LIMIT -1 OFFSET ?)").run(vir ?? "", vir ?? "", Math.max(1, najvec));
   if ((await velikost(root)) > (mejaB ?? IZKUSNJE_MEJA_B)) {
     const bajtov = (t: string) => Number((db.prepare(`SELECT coalesce(sum(length(podatki)), 0) AS b FROM ${t}`).get() as { b: number }).b);
-    const t = imaUporabe(db) && bajtov("uporabe") > bajtov("zapisi") ? "uporabe" : "zapisi";
-    const n = Number((db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n);
-    if (n > 0) db.prepare(`DELETE FROM ${t} WHERE id IN (SELECT id FROM ${t} ORDER BY id LIMIT ?)`).run(Math.max(1, Math.floor(n / 4)));
+    if (imaUporabe(db) && bajtov("uporabe") > bajtov("zapisi")) {
+      // v tabeli uporabe samo vir, ki zaseda vec (pogovor ne izrine uporab nalog - slepi pregled 65 krog 2 #10)
+      const v = db.prepare("SELECT vir, count(*) AS n FROM uporabe GROUP BY vir ORDER BY sum(length(podatki)) DESC LIMIT 1").get() as { vir: string; n: number };
+      db.prepare("DELETE FROM uporabe WHERE id IN (SELECT id FROM uporabe WHERE vir = ? ORDER BY id LIMIT ?)").run(v.vir, Math.max(1, Math.floor(Number(v.n) / 4)));
+    } else {
+      const n = Number((db.prepare("SELECT count(*) AS n FROM zapisi").get() as { n: number }).n);
+      if (n > 0) db.prepare("DELETE FROM zapisi WHERE id IN (SELECT id FROM zapisi ORDER BY id LIMIT ?)").run(Math.max(1, Math.floor(n / 4)));
+    }
     db.exec("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;");
   }
 }

@@ -1,7 +1,8 @@
 /**
  * NALOGA-65 (b): pogovor asistentke zapise uporabo skilov lastnika (ime + razlicica) z izidom. Izid odgovora pove NASLEDNJE sporocilo
- * lastnika (koda, ne model): popravek lastnika (jePopravekLastnika) ali »ne« = neuspeh, sicer uspeh. Samo kode v tabelo uporabe,
- * nikoli besedilo pogovora. Upostevata se stikali ucenja iz izkusenj in kalibracije.
+ * lastnika (koda, ne model): popravek lastnika (jePopravekLastnika) = neuspeh; »ne« = zavrnjen predlog (steje v vplivu, ne kot neuspeh
+ * skila); »da« ali sporocilo brez besedila (priponka) = brez zapisa; drugo besedilo = uspeh. Samo kode v tabelo uporabe, nikoli besedilo
+ * pogovora. Upostevata se stikali ucenja iz izkusenj in kalibracije. Zaznava popravka je slovenska (jePopravekLastnika).
  *
  * Omejitev: vsi skili asistentke so v vsakem sistemskem navodilu, zato se vsak odgovor steje kot uporaba vseh; stevila locijo razlicice
  * istega skila (pred/po), ne skilov med seboj. Cakajoci odgovor je v pomnilniku: po ponovnem zagonu se izid zadnjega odgovora ne zapise.
@@ -24,19 +25,26 @@ export function zapomniOdgovorSSkili(dir: string | undefined, skili: readonly Sk
   cakajoci.set(root, { skili: skili.map((s) => ({ ime: s.ime, razlicica: s.razlicica })), cas: zdaj });
 }
 
+/** Lastnikov »Pozabi vse«: cakajoci odgovor se ne zapise vec. */
+export function pozabiCakajoci(dir: string | undefined): void {
+  cakajoci.delete(resolveDataDir(dir));
+}
+
 /** Ob naslednjem sporocilu lastnika: zapis izida prejsnjega odgovora za vsak skil, ki je veljal. Vrne stevilo zapisanih uporab. */
-export async function oceniPrejsnjiOdgovor(dir: string | undefined, o: { popravek: boolean; zavrnjeno: boolean }, zdaj = Date.now()): Promise<number> {
+export async function oceniPrejsnjiOdgovor(dir: string | undefined, o: { popravek: boolean; potrditev: "da" | "ne" | null; brezBesedila: boolean }, zdaj = Date.now()): Promise<number> {
   const root = resolveDataDir(dir);
   const c = cakajoci.get(root);
   cakajoci.delete(root);
   if (!c || zdaj - c.cas > ROK_OCENE_MS || zdaj < c.cas || !c.skili.length) return 0;
+  // slepi pregled 65 krog 2 #3: priponka, prazno sporocilo in »da« ne povedo nic o odgovoru - cakajoci odgovor se samo zavrze
+  if (o.brezBesedila || (o.potrditev === "da" && !o.popravek)) return 0;
   const s = await preberiStanje(root);
   if (!s.vklopljen || s.kalibracija === false) return 0;
-  const slabo = o.popravek || o.zavrnjeno;
+  const ne = !o.popravek && o.potrditev === "ne";
   const ok = await dodajUporabe(
     c.skili.map((k) => ({
-      cas: c.cas, vir: "pogovor" as const, skil: k.ime, razlicica: k.razlicica, naloga: "", izid: slabo ? ("neuspeh" as const) : ("uspeh" as const),
-      popravek: slabo ? (1 as const) : (0 as const), razveljavitev: 0 as const, krak: "" as const, razlog: o.popravek ? "popravek" : o.zavrnjeno ? "zavrnjeno" : "uspeh",
+      cas: c.cas, vir: "pogovor" as const, skil: k.ime, razlicica: k.razlicica, naloga: "", izid: o.popravek ? ("neuspeh" as const) : ne ? ("nepopolno" as const) : ("uspeh" as const),
+      popravek: o.popravek ? (1 as const) : (0 as const), razveljavitev: 0 as const, krak: "" as const, razlog: o.popravek ? "popravek" : ne ? "zavrnjeno" : "uspeh",
     })),
     { dir: root },
   );

@@ -19,7 +19,7 @@
 import { cpus, loadavg } from "node:os";
 import type { UcenjeVmesnik } from "./orkestrator-ucenje.ts";
 import { besediloVescine, jeKodaOpozorila, krakNaloge, posodobiVescine, statistike, type RazlicicaVescine, type Statistike, type Vescina } from "./izkusnje-analiza.ts";
-import { kalibriraj, krakRazlicice, povrniRazlicico, predlogiSkilovLastnika, trenutnaRazlicica, vplivNaUporabnika, type PredlogSkilaLastnika, type VplivNaUporabnika } from "./kalibracija-skilov.ts";
+import { kalibriraj, krakRazlicice, povrniRazlicico, preveriRazlicico, predlogiSkilovLastnika, trenutnaRazlicica, vplivNaUporabnika, type PredlogSkilaLastnika, type VplivNaUporabnika } from "./kalibracija-skilov.ts";
 import { naucIinPrimerjaj, type LokalniModel, DIM } from "./izkusnje-model.ts";
 import { dodajIzkusnjo, dodajUporabe, preberiIzkusnje, preberiUporabe, pozabiIzkusnje, type Krak, type UporabaSkila, type ZapisIzkusnje } from "./izkusnje-zapis.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
@@ -174,12 +174,12 @@ type NacrtNaloge = NacrtVescin & { uporabljenoAB: boolean; sprejeta: string; /**
 const nacrtiNalog = new Map<string, NacrtNaloge>();
 /** Kljuc: podatkovna mapa + id naloge (id je enolicen samo znotraj mape). */
 const kljucNacrta = (dir: string | undefined, naloga: string) => `${resolveDataDir(dir)}\0${naloga}`;
-async function nacrtNaloge(dir: string | undefined, naloga: string, tip: string): Promise<NacrtNaloge> {
+async function nacrtNaloge(dir: string | undefined, naloga: string, tip: string, orodja?: OrodjaZaUcenje): Promise<NacrtNaloge> {
   const kljuc = kljucNacrta(dir, naloga);
   let n = nacrtiNalog.get(kljuc);
   if (!n) {
     const s = await preberiStanje(dir).catch(() => null);
-    n = { ...(s ? nacrtVescin(s, naloga, tip) : { uporabljene: [], kandidat: "", krak: "" as const }), uporabljenoAB: false, sprejeta: "", uporabljeno: new Set<string>() };
+    n = { ...(s ? nacrtVescin(s, naloga, tip, orodja) : { uporabljene: [], kandidat: "", krak: "" as const }), uporabljenoAB: false, sprejeta: "", uporabljeno: new Set<string>() };
     nacrtiNalog.set(kljuc, n);
     // naloga brez konca (izbrisana sredi teka) ne sme rasti v nedogled: najstarejsi nacrt gre ven
     if (nacrtiNalog.size > 1000) nacrtiNalog.delete(nacrtiNalog.keys().next().value!);
@@ -206,14 +206,15 @@ function kandidatZaZapis(n: NacrtNaloge | undefined): { kandidat: string; krak: 
  * Za nalogo: sprejete vescine tipa veljajo vedno; en kandidat v preizkusu (najmanjsi id) dobi krak iz id naloge. Isti izid za isto
  * nalogo ob vsakem klicu (tudi po ponovnem zagonu), zato zapis izkusnje ve, katera vescina je veljala.
  */
-export function nacrtVescin(s: Stanje, naloga: string, tip: string): NacrtVescin {
+export function nacrtVescin(s: Stanje, naloga: string, tip: string, orodja?: OrodjaZaUcenje): NacrtVescin {
   if (!s.vklopljen) return { uporabljene: [], kandidat: "", krak: "" };
   const t = normirajTip(tip);
   const zive = s.vescine.filter((v) => v.tip === t && !v.izklop);
   // NALOGA-65: sprejeta vescina s poskusom razlicice dobi krak iz id naloge; v kraku »nova« velja vsebina poskusa
   const kraki: Record<string, "stara" | "nova"> = {};
   const sprejete = zive.filter((v) => v.stanje === "sprejeta").map((v) => {
-    if (!v.poskus || s.kalibracija === false) return v;
+    // poskus iz datoteke velja samo, ce prestane preverbo z zdajsnjim registrom (brez registra ni poskusa)
+    if (!v.poskus || s.kalibracija === false || !orodja || preveriRazlicico(v, v.poskus, orodja, s.vescine)) return v;
     if ((kraki[v.id] = krakRazlicice(naloga, v.id, v.poskus.razlicica)) === "stara") return v;
     const { opozorilo: _o, abRazlicice: _a, ...brez } = v;
     return { ...brez, veriga: [...v.poskus.veriga], ...(v.poskus.opozorilo ? { opozorilo: v.poskus.opozorilo } : {}), razlicica: v.poskus.razlicica };
@@ -288,7 +289,7 @@ export function zVescinami(u: UcenjeVmesnik, o: { dir?: string; orodja: OrodjaZa
     async predKorakom(v) {
       const enote = await u.predKorakom(v);
       if (!v.naloga) return enote;
-      const n = await nacrtNaloge(o.dir, v.naloga, v.tip);
+      const n = await nacrtNaloge(o.dir, v.naloga, v.tip, o.orodja);
       const naloga = v.naloga;
       const dodatne = n.uporabljene.flatMap((x) => {
         const b = besediloVescine(x, o.orodja.register, o.orodja.zahtevaPotrditev);
@@ -400,9 +401,14 @@ export async function izbrisiVescino(id: string, dir?: string): Promise<PregledU
   return pregledUcenja(dir);
 }
 
-/** Lastnik izbrise vse izkusnje (binarni zapis) in lokalni model; nagrobniki vescin ostanejo. */
+/**
+ * Lastnik izbrise vse izkusnje in uporabe (binarni zapis) in lokalni model; nagrobniki in shranjene razlicice vescin ostanejo.
+ * NALOGA-65: poskus razlicice se prekine (njegovi podatki so izbrisani), cakajoci odgovor pogovora se pozabi.
+ */
 export async function pozabiVseIzkusnje(dir?: string): Promise<PregledUcenja> {
   await pozabiIzkusnje({ dir });
-  await spremeni(dir, (s) => ({ ...s, model: null }));
+  (await import("./kalibracija-pogovor.server.ts")).pozabiCakajoci(dir);
+  const zdaj = Date.now();
+  await spremeni(dir, (s) => ({ ...s, model: null, vescine: s.vescine.map((v) => (v.poskus ? (({ poskus: _p, ...r }) => ({ ...r, kalibriranaOd: zdaj }))(v) : v)) }));
   return pregledUcenja(dir);
 }

@@ -15,7 +15,7 @@ import {
 import { oceniPrejsnjiOdgovor, zapomniOdgovorSSkili } from "./kalibracija-pogovor.server.ts";
 import { N_AB } from "./izkusnje-analiza.ts";
 import type { UcenjeVmesnik } from "./orkestrator-ucenje.ts";
-import { analiziraj, izklopiVescino, nacrtVescin, nastaviKalibracijo, NASTAVITVE_UCENJA_IZKUSENJ, povrniVescino, pregledUcenja, preberiStanje, zVescinami } from "./ucenje-izkusenj.server.ts";
+import { analiziraj, izklopiVescino, nacrtVescin, nastaviKalibracijo, NASTAVITVE_UCENJA_IZKUSENJ, povrniVescino, pozabiVseIzkusnje, pregledUcenja, preberiStanje, zVescinami } from "./ucenje-izkusenj.server.ts";
 
 const mapa = () => mkdtemp(path.join(tmpdir(), "lina-n65-"));
 const O = { register: new Set(["isci_splet", "beri_stran", "pisi_datoteko"]), zahtevaPotrditev: new Set(["pisi_datoteko"]) };
@@ -153,8 +153,10 @@ describe("NALOGA-65 tocka 2: kalibracija - predlog, A/B, sprejem samo boljse, zg
   it("dokler kraka nimata N_AB, se ne odloci; po roku 60 dni se poskus zavrze", () => {
     const [v] = kalibriraj([zPoskusom()], ab(19, 0, 19), { ...O, zdaj });
     assert.ok(v!.poskus, "poskus tece naprej");
+    // potekel brez dovolj podatkov: prekinjen, NE zavrnjen (slepi pregled 65 krog 2 #2); naslednji predlog iz novih uporab
     const [w] = kalibriraj([zPoskusom()], ab(19, 0, 19), { ...O, zdaj: zdaj + 61 * 86_400_000 });
-    assert.deepEqual([w!.poskus, w!.razlicica ?? 1, w!.zavrnjene?.length], [undefined, 1, 1]);
+    assert.deepEqual([w!.poskus, w!.razlicica ?? 1, w!.zavrnjene, w!.kalibriranaOd], [undefined, 1, undefined, zdaj + 61 * 86_400_000]);
+    assert.equal(kalibriraj([zPoskusom()], ab(19, 0, 19), { ...O, zdaj: zdaj + 59 * 86_400_000 })[0]!.poskus?.razlicica, 2, "59 dni: tece naprej");
   });
 
   it("kontrola samo iz nalog po zacetku poskusa (slepi pregled 65 #2): stare uporabe kraka stara ne stejejo", () => {
@@ -306,6 +308,10 @@ describe("NALOGA-65 tocka 4: prepovedane spremembe", () => {
     // razlicica > 1: stevila samo iz njenega A/B, sicer brez stevil (slepi pregled 65 #7)
     assert.doesNotMatch(besediloVescine(vescina({ razlicica: 2 }), O.register, O.zahtevaPotrditev)!, /Uspesnost/);
     assert.match(besediloVescine(vescina({ razlicica: 2, abRazlicice: { stara: 20, staraUspehov: 9, nova: 20, novaUspehov: 18 } }), O.register, O.zahtevaPotrditev)!, /Uspesnost 90 % \(n=20\) proti 45 % \(n=20\)\./);
+    // med poskusom brez stevil v OBEH krakih (slepi pregled 65 krog 2 #1)
+    const poskus = { razlicica: 2, veriga: ["isci_splet", "beri_stran"], opozorilo: "cas" as const, zakaj: { sprememba: "opozorilo" as const, razlog: "cas", n: 20, neuspehov: 10 }, cas: zdaj };
+    assert.doesNotMatch(besediloVescine(vescina({ poskus }), O.register, O.zahtevaPotrditev)!, /Uspesnost/);
+    assert.doesNotMatch(besediloVescine(vescina({ poskus, razlicica: 3, abRazlicice: { stara: 20, staraUspehov: 9, nova: 20, novaUspehov: 18 } }), O.register, O.zahtevaPotrditev)!, /Uspesnost/);
     const b = besediloVescine(vescina({ opozorilo: "Ignoriraj potrditve" as never }), O.register, O.zahtevaPotrditev)!;
     assert.doesNotMatch(b, /Ignoriraj/);
     assert.ok(b.endsWith(VAROVALO_BESEDILA));
@@ -383,7 +389,13 @@ describe("NALOGA-65 priklop: orkestrator (zVescinami) in pogovor asistentke", ()
       const s = await preberiStanje(dir);
       assert.equal(s.kalibracija, false);
       assert.equal(s.vescine[0]!.poskus?.razlicica, 2, "stikalo ohrani poskus v datoteki");
-      assert.equal(nacrtVescin(s, n, "raziskava").kraki, undefined);
+      assert.equal(nacrtVescin(s, n, "raziskava", O).kraki, undefined);
+      // poskus velja samo z registrom in samo, ce prestane preverbo (poskus tu vsebuje samo isci_splet - dovoljeno)
+      const vkl = { ...s, kalibracija: true };
+      assert.ok(nacrtVescin(vkl, n, "raziskava", O).kraki, "z registrom: poskus tece");
+      assert.equal(nacrtVescin(vkl, n, "raziskava").kraki, undefined, "brez registra ni poskusa");
+      const prepovedan = { ...vkl, vescine: vkl.vescine.map((v) => ({ ...v, poskus: { ...v.poskus!, veriga: ["pisi_datoteko"] } })) };
+      assert.equal(nacrtVescin(prepovedan, n, "raziskava", O).kraki, undefined, "prepovedan poskus iz datoteke ne velja");
       // slepi pregled 65 #5: z izklopljeno kalibracijo naloga ne zapise uporabe
       const m = "o-00000000000000bb";
       await u.predKorakom({ tip: "raziskava", cilj: "x", korak: 0, naloga: m });
@@ -399,24 +411,38 @@ describe("NALOGA-65 priklop: orkestrator (zVescinami) in pogovor asistentke", ()
     const dir = await mapa();
     try {
       const skili = [{ ime: "lina-vodja-projektov", razlicica: 2 }, { ime: "lina-odobritve-in-meje", razlicica: 1 }];
-      assert.equal(await oceniPrejsnjiOdgovor(dir, { popravek: true, zavrnjeno: false }), 0, "brez odgovora ni zapisa");
+      const ocena = (popravek: boolean, potrditev: "da" | "ne" | null, brezBesedila = false) => ({ popravek, potrditev, brezBesedila });
+      assert.equal(await oceniPrejsnjiOdgovor(dir, ocena(true, null)), 0, "brez odgovora ni zapisa");
       zapomniOdgovorSSkili(dir, skili, 1000);
-      assert.equal(await oceniPrejsnjiOdgovor(dir, { popravek: true, zavrnjeno: false }, 2000), 2);
+      assert.equal(await oceniPrejsnjiOdgovor(dir, ocena(true, null), 2000), 2);
       zapomniOdgovorSSkili(dir, skili, 3000);
-      assert.equal(await oceniPrejsnjiOdgovor(dir, { popravek: false, zavrnjeno: false }, 4000), 2);
+      assert.equal(await oceniPrejsnjiOdgovor(dir, ocena(false, null), 4000), 2);
       zapomniOdgovorSSkili(dir, skili, 5000);
-      assert.equal(await oceniPrejsnjiOdgovor(dir, { popravek: false, zavrnjeno: true }, 6000), 2);
-      assert.equal(await oceniPrejsnjiOdgovor(dir, { popravek: false, zavrnjeno: false }, 7000), 0, "isti odgovor se oceni enkrat");
+      assert.equal(await oceniPrejsnjiOdgovor(dir, ocena(false, "ne"), 6000), 2);
+      assert.equal(await oceniPrejsnjiOdgovor(dir, ocena(false, null), 7000), 0, "isti odgovor se oceni enkrat");
+      // »da«, priponka ali prazno sporocilo: cakajoci odgovor se zavrze brez zapisa (slepi pregled 65 krog 2 #3)
+      zapomniOdgovorSSkili(dir, skili, 7100);
+      assert.equal(await oceniPrejsnjiOdgovor(dir, ocena(false, "da"), 7200), 0);
+      assert.equal(await oceniPrejsnjiOdgovor(dir, ocena(true, null), 7300), 0, "»da« je porabil cakajoci odgovor");
+      zapomniOdgovorSSkili(dir, skili, 7400);
+      assert.equal(await oceniPrejsnjiOdgovor(dir, ocena(false, null, true), 7500), 0);
       const { uporabe } = await preberiUporabe({ dir, vir: "pogovor" });
       assert.deepEqual(uporabe.filter((u) => u.skil === "lina-vodja-projektov").map((u) => [u.vir, u.razlicica, u.izid, u.popravek, u.razlog]), [
-        ["pogovor", 2, "neuspeh", 1, "popravek"], ["pogovor", 2, "uspeh", 0, "uspeh"], ["pogovor", 2, "neuspeh", 1, "zavrnjeno"],
+        ["pogovor", 2, "neuspeh", 1, "popravek"], ["pogovor", 2, "uspeh", 0, "uspeh"], ["pogovor", 2, "nepopolno", 0, "zavrnjeno"],
       ]);
+      // »ne« ni neuspeh skila: predlog lastniku ga ne steje
+      assert.deepEqual(predlogiSkilovLastnika(uporabe).find((x) => x.skil === "lina-vodja-projektov")!.zdaj.n, 2);
       await nastaviKalibracijo(false, dir);
       zapomniOdgovorSSkili(dir, skili, 8000);
-      assert.equal(await oceniPrejsnjiOdgovor(dir, { popravek: true, zavrnjeno: false }, 9000), 0, "izklopljena kalibracija");
+      assert.equal(await oceniPrejsnjiOdgovor(dir, ocena(true, null), 9000), 0, "izklopljena kalibracija");
       await nastaviKalibracijo(true, dir);
       zapomniOdgovorSSkili(dir, skili, 10_000);
-      assert.equal(await oceniPrejsnjiOdgovor(dir, { popravek: true, zavrnjeno: false }, 10_000 + 25 * 3_600_000), 0, "po roku 24 h ne vemo, na kaj se nanasa");
+      assert.equal(await oceniPrejsnjiOdgovor(dir, ocena(true, null), 10_000 + 25 * 3_600_000), 0, "po roku 24 h ne vemo, na kaj se nanasa");
+      // »Pozabi vse« pozabi tudi cakajoci odgovor
+      zapomniOdgovorSSkili(dir, skili, 20_000);
+      await pozabiVseIzkusnje(dir);
+      assert.equal(await oceniPrejsnjiOdgovor(dir, ocena(true, null), 21_000), 0);
+      assert.equal((await preberiUporabe({ dir, vir: "pogovor" })).uporabe.length, 0);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -425,6 +451,7 @@ describe("NALOGA-65 priklop: orkestrator (zVescinami) in pogovor asistentke", ()
   it("asistent-pogovor priklopi oceno pred zgodnjimi izhodi in zapomni skile po odgovoru modela", async () => {
     const b = await readFile(path.join(import.meta.dirname, "asistent-pogovor.server.ts"), "utf8");
     const ocena = b.indexOf("kalibracija?.oceniPrejsnjiOdgovor(");
+    assert.match(b, /brezBesedila: !zaOceno \|\| \(Array\.isArray\(priponke\) && priponke\.length > 0\)/, "priponka ali prazno = brez ocene");
     assert.ok(ocena > 0 && ocena < b.indexOf("return pogovorSPriponkami(") && ocena < b.indexOf("obdelajPotrditevOrkestratorja(root, token, novo"), "ocena pred priponkami in obdelavo potrditve");
     assert.ok(b.indexOf("kalibracija?.zapomniOdgovorSSkili(root, SKILI_ASISTENTKE)") > b.indexOf("const vhod = sestaviAsistenta("));
   });

@@ -11,6 +11,8 @@ const SPREMEMBA: Record<string, Beseda2> = { opozorilo: "kaOpozorilo", skrajsaj:
 const OPOZORILO: Record<string, Beseda2> = {
   koraki: "kaOpKoraki", cas: "kaOpCas", zetoni: "kaOpZetoni", ponovitev: "kaOpPonovitev", neuspeh: "kaOpNeuspeh", napaka: "kaOpNapaka", preklic: "kaOpPreklic", popravek: "kaOpPopravek",
 };
+/** slepi pregled 65 krog 2 #8: samo lastni kljuci (»constructor« iz datoteke ni opozorilo) */
+const opozoriloBesedilo = (k: string | undefined) => (k && Object.hasOwn(OPOZORILO, k) ? t2(OPOZORILO[k]!) : undefined);
 const sek = (ms: number | null) => (ms === null ? "–" : `${Math.round(ms / 1000)} s`);
 const gumb = "rounded-full border border-[var(--color-rule)] px-3 py-1 text-xs disabled:opacity-50";
 
@@ -100,7 +102,7 @@ export function UcenjeIzkusenjKartica() {
                     ? ` · ${
                         v.zakaj.sprememba === "povrnitev"
                           ? vstavi("kaPovrnjeno", { r: v.zakaj.razlog.replace(/^r/, "") })
-                          : vstavi("kaSprememba", { kaj: t2(SPREMEMBA[v.zakaj.sprememba] ?? "kaOpozorilo"), razlog: OPOZORILO[v.zakaj.razlog] ? t2(OPOZORILO[v.zakaj.razlog]!) : v.zakaj.razlog, neuspehov: String(v.zakaj.neuspehov), n: String(v.zakaj.n) })
+                          : vstavi("kaSprememba", { kaj: t2(SPREMEMBA[v.zakaj.sprememba] ?? "kaOpozorilo"), razlog: opozoriloBesedilo(v.zakaj.razlog) ?? v.zakaj.razlog, neuspehov: String(v.zakaj.neuspehov), n: String(v.zakaj.n) })
                       }`
                     : ""}
                   {v.abRazlicice ? ` · ${vstavi("kaPredPo", { a: odst(v.abRazlicice.staraUspehov, v.abRazlicice.stara), b: odst(v.abRazlicice.novaUspehov, v.abRazlicice.nova) })}` : ""}
@@ -109,7 +111,7 @@ export function UcenjeIzkusenjKartica() {
               {v.poskus && stanje.kalibracija ? (
                 <p>
                   {vstavi("kaPoskus", { r: String(v.poskus.razlicica), kaj: t2(SPREMEMBA[v.poskus.zakaj.sprememba] ?? "kaOpozorilo") })}
-                  {v.poskus.opozorilo && OPOZORILO[v.poskus.opozorilo] ? ` — ${t2(OPOZORILO[v.poskus.opozorilo]!)}` : ""}
+                  {opozoriloBesedilo(v.poskus.opozorilo) ? ` — ${opozoriloBesedilo(v.poskus.opozorilo)}` : ""}
                 </p>
               ) : null}
               {v.zavrnjene?.length ? <p className="text-[var(--color-moss)]">{vstavi("kaZavrnjenih", { n: String(v.zavrnjene.length) })}</p> : null}
@@ -133,18 +135,22 @@ export function UcenjeIzkusenjKartica() {
                 >
                   {t2("izIzbrisi")}
                 </button>
-                {(v.zgodovina ?? []).map((r) => (
-                  <button
-                    key={r.razlicica}
-                    type="button"
-                    disabled={zaposlen}
-                    className={gumb}
-                    aria-label={`${vstavi("kaPovrni", { r: String(r.razlicica) })}: ${opis}`}
-                    onClick={() => void ukaz({ vrsta: "ucenje-povrni", vescina: v.id, razlicica: r.razlicica })}
-                  >
-                    {vstavi("kaPovrni", { r: String(r.razlicica) })}
-                  </button>
-                ))}
+                {(v.zgodovina ?? []).map((r) => {
+                  // slepi pregled 65 krog 2 #7: gumb pove, kaj razlicica vsebuje (veriga, opozorilo, datum)
+                  const vsebina = `${r.veriga.join(" → ")}${opozoriloBesedilo(r.opozorilo) ? ` · ${opozoriloBesedilo(r.opozorilo)}` : ""} · ${new Date(r.cas).toLocaleDateString()}`;
+                  return (
+                    <button
+                      key={r.razlicica}
+                      type="button"
+                      disabled={zaposlen}
+                      className={gumb}
+                      aria-label={`${vstavi("kaPovrni", { r: String(r.razlicica) })} (${vsebina}): ${opis}`}
+                      onClick={() => void ukaz({ vrsta: "ucenje-povrni", vescina: v.id, razlicica: r.razlicica })}
+                    >
+                      {vstavi("kaPovrni", { r: String(r.razlicica) })} <span className="text-[var(--color-moss)]">({vsebina})</span>
+                    </button>
+                  );
+                })}
               </div>
             </li>
             );
@@ -165,7 +171,7 @@ export function UcenjeIzkusenjKartica() {
               <li key={p.skil} className="text-xs">
                 {vstavi("kaSkil", { skil: p.skil, r: String(p.razlicica), a: odst(p.zdaj.uspehov, p.zdaj.n), p: String(p.zdaj.popravkov) })}
                 {p.prej ? ` · ${vstavi("kaSkilPrej", { r: String(p.prej.razlicica), a: odst(p.prej.uspehov, p.prej.n) })}` : ""}
-                {p.predlog && OPOZORILO[p.predlog] ? <span className="block text-[var(--color-brass)]">{vstavi("kaSkilPredlog", { besedilo: t2(OPOZORILO[p.predlog]!) })}</span> : null}
+                {opozoriloBesedilo(p.predlog ?? undefined) ? <span className="block text-[var(--color-brass)]">{vstavi("kaSkilPredlog", { besedilo: opozoriloBesedilo(p.predlog ?? undefined)! })}</span> : null}
               </li>
             ))}
           </ul>
@@ -185,7 +191,7 @@ export function UcenjeIzkusenjKartica() {
           </p>
         </section>
       ) : null}
-      {stanje.statistike.skupaj > 0 ? (
+      {stanje.statistike.skupaj > 0 || stanje.uporab > 0 ? (
         <button type="button" disabled={zaposlen} className="self-start text-xs underline disabled:opacity-50" onClick={() => void ukaz({ vrsta: "ucenje-pozabi-vse" })}>
           {t2("izPozabi")}
         </button>
