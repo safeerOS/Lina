@@ -22,16 +22,38 @@ import { odgovoriNaVprasanje, stanjeVprasanjZaRoot, telefonVprasanja } from "./v
 import * as vrataLH from "./ucenje-lh-vrata.server.ts";
 
 // naloga 20: ustvari_sliko (generator slik, brez potrditve, meja na nalogo) - preizkusi v naloga-20-slike.test.ts
-const F2 = ["seznam_mape", "preberi_datoteko", "isci_splet", "preberi_stran", "poisci_v_znanju", "zapisi_datoteko", "ustvari_opomnik", "ustvari_sliko", "preberi_novice", "preberi_github"];
+// Pravilo za vse sezname spodaj: vsaka naloga ima SVOJO vrstico z vejico na koncu; nova naloga doda novo vrstico na koncu skupine.
+// Tako dve veji nikoli ne spremenita iste vrstice (spori zdruzitev 43, 44, 45, 46 dne 29. 11. 2026).
+const F2 = [
+  "seznam_mape", "preberi_datoteko", "isci_splet", "preberi_stran", "poisci_v_znanju", "zapisi_datoteko", "ustvari_opomnik", // naloga 19
+  "ustvari_sliko", // naloga 20
+  "preberi_novice", // naloga 32
+  "preberi_github", // naloga 37 / 46
+];
 /** Naloga 38: orodja programiranja (delo Antigravity, lastnik 28. 11. 2026); register je zaklenjen, nova orodja se dodajo tu z varovali. */
-const PROGRAMIRANJE_BRANJE = ["isci_v_kodi", "odpri_zunanjo_kodo", "preglej_razlike", "poisci_projektne_poti", "stanje_razvoja"];
+const PROGRAMIRANJE_BRANJE = [
+  "isci_v_kodi", "odpri_zunanjo_kodo", "preglej_razlike", "poisci_projektne_poti", // naloga 38
+  "stanje_razvoja", // naloga 44
+];
 // naloga 44: koraki razvojnega toka brez lastnih potrditev (pregled kode, poln tek na testnem PC, oznaka najdbe; zavrnitev najdbe potrdi lastnik)
 const RAZVOJ_BREZ_POTRDITVE = ["preglej_kodo", "poln_preizkus", "oznaci_najdbo"];
-const PROGRAMIRANJE_PISANJE = ["zazeni_preizkuse", "shrani_nov_zip", "uredi_kodo", "zgradi_deb_paket", "zgradi_apk", "namesti_apk_na_telefon", "ustvari_delovno_kopijo", "odstrani_delovno_kopijo", "shrani_commit", "potisni_vejo",
-  // naloga 45: sifriranje (zaupno.server.ts), vsa s potrditvijo
-  "sifriraj_mapo", "pripravi_zaupno_gradnjo", "preberi_zaupni_izid"];
+const PROGRAMIRANJE_PISANJE = [
+  "zazeni_preizkuse", "shrani_nov_zip", "uredi_kodo", "zgradi_deb_paket", "zgradi_apk", "namesti_apk_na_telefon", "ustvari_delovno_kopijo", "odstrani_delovno_kopijo", // naloga 38
+  "shrani_commit", "potisni_vejo", // naloga 44: razvojni tok
+  "sifriraj_mapo", "pripravi_zaupno_gradnjo", "preberi_zaupni_izid", // naloga 45: sifriranje (zaupno.server.ts), vsa s potrditvijo
+];
 /** Naloga 43: zaslon in naprave (zaslon-naprave.test.ts preveri potrditve in varovala po orodju). */
-const ZASLON = ["posnetek_zaslona_racunalnika", "posnetek_zaslona_naprave", "drevo_zaslona_naprave", "izberi_aplikacijo_za_preizkus", "preveri_aplikacijo_na_napravi", "dnevnik_aplikacije", "vnos_v_aplikaciji", "vnos_na_napravi"];
+const ZASLON = [
+  "posnetek_zaslona_racunalnika", "posnetek_zaslona_naprave", "drevo_zaslona_naprave", "izberi_aplikacijo_za_preizkus", "preveri_aplikacijo_na_napravi", "dnevnik_aplikacije", "vnos_v_aplikaciji", "vnos_na_napravi", // naloga 43
+];
+/** Cel register: vsaka skupina v svoji vrstici; nova skupina = nova vrstica na koncu. */
+const VSA_ORODJA = [
+  ...F2,
+  ...PROGRAMIRANJE_BRANJE,
+  ...PROGRAMIRANJE_PISANJE,
+  ...RAZVOJ_BREZ_POTRDITVE, // naloga 44
+  ...ZASLON, // naloga 43
+];
 
 /** Mapa podatkov Line in projektna mapa (dovoljena v claude-naloge.json), loceni. */
 async function okolje() {
@@ -127,7 +149,7 @@ describe("naloga 19: register orodij", () => {
   it("definicije: JSON shema objekt, razred tveganja in potrditev po pravilu naloge", async () => {
     const { root } = await okolje();
     const o = poImenu(orodjaLine(root));
-    assert.deepEqual([...o.keys()].sort(), [...F2, ...PROGRAMIRANJE_BRANJE, ...PROGRAMIRANJE_PISANJE, ...RAZVOJ_BREZ_POTRDITVE, ...ZASLON].sort());
+    assert.deepEqual([...o.keys()].sort(), [...VSA_ORODJA].sort());
     for (const i of RAZVOJ_BREZ_POTRDITVE) assert.equal(zahtevaPotrditev(o.get(i)!, true, true), true, `${i}: okuzena naloga caka lastnika`);
     // naloga 38: vsako orodje programiranja, ki pise, gradi, namesca ali brise, vedno caka lastnika; bralna so zasebna (splet za njimi caka)
     for (const i of PROGRAMIRANJE_PISANJE) assert.equal(zahtevaPotrditev(o.get(i)!, false, false), true, i);
