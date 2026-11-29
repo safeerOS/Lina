@@ -318,6 +318,12 @@
     <string name="local_notes_title">Notes</string>
     <string name="local_note_delete">Supprimer</string>
     <string name="local_err_offline">Pas de connexion à Google.</string>
+    <string name="local_action_not_done">(Note de Lina : je n’ai PAS fait cela dans cette réponse - rien n’a été enregistré, réglé comme rappel ou alarme, ni envoyé. Pour un rappel, dites par exemple : « Rappelle-moi demain à 9 h d’appeler le fournisseur ».)</string>
+    <string name="local_no_source_numbers">(Certains nombres de cette réponse ne figurent pas dans le fichier joint.)</string>
+    <string name="local_err_timeout">Le modèle n’a pas répondu en %1$d s. Réessayez ou choisissez un autre modèle dans Réglages > Cerveau et clés.</string>
+    <string name="local_err_key_blocked">La clé est bloquée pour ce service. Une étape : dans Réglages > Cerveau et clés, saisissez une nouvelle clé (ou connectez-vous avec Google).</string>
+    <string name="local_err_key_invalid">La clé n’est pas valide ou n’a pas l’autorisation. Une étape : dans Réglages > Cerveau et clés, saisissez une nouvelle clé.</string>
+    <string name="local_google_rejected">Google n’a pas accepté la connexion. Une étape : dans Réglages > Cerveau et clés, déconnectez-vous de Google et reconnectez-vous.</string>
     <string name="local_err_generic">Lina n’a pas pu répondre : %1$s</string>
     <string name="assistant_computer_title">Ordinateur (facultatif)</string>
     <string name="dial_backspace">Effacer le chiffre (appui long : tout effacer)</string>

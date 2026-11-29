@@ -318,6 +318,12 @@
     <string name="local_notes_title">Note</string>
     <string name="local_note_delete">Elimina</string>
     <string name="local_err_offline">Nessuna connessione a Google.</string>
+    <string name="local_action_not_done">(Nota di Lina: in questa risposta NON l\'ho fatto - non è stato salvato nulla, né impostato come promemoria o sveglia, né inviato. Per un promemoria dica ad esempio: «Ricordami domani alle 9:00 di chiamare il fornitore».)</string>
+    <string name="local_no_source_numbers">(Alcuni numeri di questa risposta non sono nel file allegato.)</string>
+    <string name="local_err_timeout">Il modello non ha risposto entro %1$d s. Riprovi o scelga un altro modello in Impostazioni > Cervello e chiavi.</string>
+    <string name="local_err_key_blocked">La chiave è bloccata per questo servizio. Un passo: in Impostazioni > Cervello e chiavi inserisca una nuova chiave (o acceda con Google).</string>
+    <string name="local_err_key_invalid">La chiave non è valida o non ha l\'autorizzazione. Un passo: in Impostazioni > Cervello e chiavi inserisca una nuova chiave.</string>
+    <string name="local_google_rejected">Google non ha accettato l\'accesso. Un passo: in Impostazioni > Cervello e chiavi esca da Google e acceda di nuovo.</string>
     <string name="local_err_generic">Lina non ha potuto rispondere: %1$s</string>
     <string name="assistant_computer_title">Computer (facoltativo)</string>
     <string name="dial_backspace">Cancella cifra (tieni premuto per cancellare tutto)</string>

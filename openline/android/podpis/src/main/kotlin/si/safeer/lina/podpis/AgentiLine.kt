@@ -69,7 +69,8 @@ sealed class IzidAgentov {
  * nezaupljiv: neznane vrednosti = zavrzen ves odgovor.
  */
 object AgentiLine {
-    val AGENTI = setOf("claude", "agy", "opencode", "kimi", "pi", "grok")
+    // naloga 73: racunalnik 0.2.15 (naloga 59) poslje tudi »grok-ozadje«; brez njega je telefon zavrgel ves odgovor /agent-naloge
+    val AGENTI = setOf("claude", "agy", "opencode", "kimi", "pi", "grok", "grok-ozadje")
     /** Imena iz stalne tabele telefona (claude-naloge.ts OPIS_AGENTOV). Odgovor streznika sem ne pride. */
     val IMENA: Map<String, String> = mapOf(
         "claude" to "Claude Code",
@@ -77,8 +78,11 @@ object AgentiLine {
         "opencode" to "opencode (Gemini)",
         "kimi" to "Kimi",
         "pi" to "Pi",
-        "grok" to "Grok Build",
+        "grok" to "Grok Build (terminal)",
+        "grok-ozadje" to "Grok Build (v ozadju)",
     )
+    /** Ime, ki ga je poslal racunalnik pred 0.2.15 (naloga 59 je »grok« preimenovala); velja samo za ujemanje, ne za prikaz. */
+    private val PREJSNJA_IMENA: Map<String, String> = mapOf("grok" to "Grok Build")
 
     /** Id in ime iz tabele, za okno pred podpisom. */
     fun prikazAgenta(id: String): String {
@@ -87,7 +91,7 @@ object AgentiLine {
     }
 
     /** Ime iz odgovora se ujema s tabelo. Prazno ali drugo ime: dodelitve ne podpisi. */
-    fun imeUjema(id: String, imeIzOdgovora: String): Boolean = IMENA[id] == imeIzOdgovora
+    fun imeUjema(id: String, imeIzOdgovora: String): Boolean = IMENA[id] == imeIzOdgovora || PREJSNJA_IMENA[id] == imeIzOdgovora
     /** »nepopolno« (24. 11. 2026): agent je koncal, ni pa vsake tocke z dokazom (claude-naloge.server.ts stanjeKonca). */
     val STANJA = setOf("caka", "zaganja", "tece", "koncano", "odklonjeno", "poteklo", "napaka", "dodeljeno", "zamujeno", "preklicano", "nepopolno")
     /** tocke-naloge.ts RAZLOGI_TOCKE. */

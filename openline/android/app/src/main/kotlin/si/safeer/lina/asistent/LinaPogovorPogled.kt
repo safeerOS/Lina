@@ -778,7 +778,15 @@ class LinaPogovorPogled(
                 if (mojRod != rod) { odstraniZadnjo(); caka = false; osvezi(); return@post }
                 odstraniZadnjo()
                 val besedilo = when (odgovor) {
-                    is Odgovor.Besedilo -> if (dodatek.isBlank()) odgovor.besedilo else odgovor.besedilo.trimEnd() + "\n\n" + dodatek
+                    is Odgovor.Besedilo -> {
+                        // naloga 73: opombo o neizvedenem dejanju in stevilki brez vira doda aplikacija (jezik vmesnika), ne model
+                        val opombe = listOfNotNull(
+                            if (odgovor.neizvedeno) a.getString(R.string.local_action_not_done) else null,
+                            if (odgovor.brezVira) a.getString(R.string.local_no_source_numbers) else null,
+                        ).joinToString("\n")
+                        val zOpombo = if (opombe.isEmpty()) odgovor.besedilo else odgovor.besedilo.trimEnd() + "\n\n" + opombe
+                        if (dodatek.isBlank()) zOpombo else zOpombo.trimEnd() + "\n\n" + dodatek
+                    }
                     is Odgovor.Zapisek -> {
                         shraniZapiske(dodajZapisek(zapiski.beri(), odgovor.besedilo, System.currentTimeMillis(), UUID.randomUUID().toString()))
                         a.getString(R.string.local_note_saved, odgovor.besedilo)
@@ -817,6 +825,11 @@ class LinaPogovorPogled(
                     is Odgovor.Napaka -> when (odgovor.sporocilo) {
                         "Brez povezave" -> a.getString(R.string.local_err_offline)
                         "Prijava poteka" -> { google.odjava(); a.getString(R.string.local_google_relogin) }
+                        // naloga 73 (= racunalnik 69): en korak namesto surovega opisa ponudnika
+                        si.safeer.lina.samostojna.NAPAKA_ROK -> a.getString(R.string.local_err_timeout, (si.safeer.lina.samostojna.ROK_ODGOVORA_MS / 1000).toInt())
+                        si.safeer.lina.samostojna.NAPAKA_KLJUC_BLOKIRAN -> a.getString(R.string.local_err_key_blocked)
+                        si.safeer.lina.samostojna.NAPAKA_KLJUC_NEVELJAVEN -> a.getString(R.string.local_err_key_invalid)
+                        si.safeer.lina.samostojna.NAPAKA_PRIJAVA_ZAVRNJENA -> a.getString(R.string.local_google_rejected)
                         else -> a.getString(R.string.local_err_generic, odgovor.sporocilo)
                     }
                 }

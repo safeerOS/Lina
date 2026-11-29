@@ -107,6 +107,9 @@ fun vklopiVertex(zeton: String, prenos: Prenos, projekt: ProjektGoogle): Prijava
     })
 }
 
+/** Oznaka napake: Google ni sprejel prijave (401) - aplikacija pokaze en korak iz virov. */
+const val NAPAKA_PRIJAVA_ZAVRNJENA = "Prijava zavrnjena"
+
 /** Vertex AI (Gemini prek Google Cloud): isto telo kot Gemini, zeton namesto kljuca, naslov vgrajen. */
 class VertexOdjemalec(
     private val zeton: GoogleZeton,
@@ -126,6 +129,9 @@ class VertexOdjemalec(
             r = posljiZPonovitvami(prenos, url, mapOf("Authorization" to "Bearer $t"), gradiTelo(zgodovina, sistemsko), spanje, ::razberiOdgovor)
             if (!(r is Rezultat.Napaka && (r.koda == 404 || r.sporocilo.contains("was not found", ignoreCase = true)))) break
         }
+        // naloga 73: 401 = Google zetona ni sprejel (preklican, potekel). Ne »Prijava poteka«: ta aplikacijo odjavi; uporabnik odloci sam.
+        // 403 je pravica projekta, ne prijava - ostane kot prej.
+        if (r is Rezultat.Napaka && r.koda == 401) return Rezultat.Napaka(401, NAPAKA_PRIJAVA_ZAVRNJENA)
         return if (r is Rezultat.Napaka && jeNapakaObracuna(r.sporocilo)) Rezultat.Napaka(r.koda, sporociloBrezObracuna(p)) else r
     }
 }

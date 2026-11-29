@@ -172,7 +172,7 @@ class UsmerjeniOdjemalec(
         }
         for (k in listOf(red[0]) + IzbiraMozganov.nadomestki(red)) {
             val izid = vsi.first { it.first === k }.second.poslji(zgodovina, sistemsko)
-            val prehodna = izid is Rezultat.Napaka && IzbiraMozganov.jePrehodna(izid.koda, izid.koda == null && izid.sporocilo == "Brez povezave")
+            val prehodna = izid is Rezultat.Napaka && IzbiraMozganov.jePrehodna(izid.koda, izid.koda == null && (izid.sporocilo == "Brez povezave" || izid.sporocilo == NAPAKA_ROK))
             if (!prehodna) {
                 zadnja = k to r
                 return izid

@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.net.http.HttpTimeoutException
 
 /**
@@ -58,6 +59,26 @@ val PREDLOGI_BREZPLACNIH = listOf("google/gemma-4-31b-it:free", "nvidia/nemotron
 val PRIVZETI_BREZPLACNI = PREDLOGI_BREZPLACNIH[0]
 const val SOGLASJE_BREZPLACNI = "Za brezplačne modele potrdite obvestilo (ponudnik lahko sporočila uporabi za učenje)."
 
+/** Rok enega odgovora modela (prej vgrajen 30 s; besedilo za uporabnika ga navede). */
+const val ROK_ODGOVORA_MS = 30000L
+/** Oznaka napake: model ni odgovoril v [ROK_ODGOVORA_MS] (aplikacija pokaze besedilo iz virov). */
+const val NAPAKA_ROK = "Rok"
+/** Oznaki napake kljuca (naloga 73 = racunalnik 69 sporociloKljuca): aplikacija pokaze besedilo z enim korakom iz virov. */
+const val NAPAKA_KLJUC_BLOKIRAN = "Ključ blokiran"
+const val NAPAKA_KLJUC_NEVELJAVEN = "Ključ neveljaven"
+
+/**
+ * Napaka kljuca iz statusa in sporocila ponudnika, ali null. Blokiran = kljuc velja, a ta API je zanj zaprt (Google 403
+ * API_KEY_SERVICE_BLOCKED, »... are blocked«); neveljaven = 401/403 ali Googlov 400 »API key not valid / expired«.
+ * Sporocilo ponudnika se ne prenese (lahko vsebuje del kljuca ali projekt).
+ */
+fun napakaKljuca(koda: Int?, sporocilo: String): String? = when {
+    koda == 403 && (sporocilo.contains("API_KEY_SERVICE_BLOCKED") || Regex("\\b(are|is) blocked\\b", RegexOption.IGNORE_CASE).containsMatchIn(sporocilo)) -> NAPAKA_KLJUC_BLOKIRAN
+    koda == 401 || koda == 403 -> NAPAKA_KLJUC_NEVELJAVEN
+    koda == 400 && Regex("api[ _]?key", RegexOption.IGNORE_CASE).containsMatchIn(sporocilo) -> NAPAKA_KLJUC_NEVELJAVEN
+    else -> null
+}
+
 /** Skupna zanka: privzeto do 3 poskusov pri 429 in 5xx, drugace takoj; odgovor nad 1 MB je zavrnjen. Kljuca nikoli ne vstavi v sporocilo napake. */
 internal fun posljiZPonovitvami(
     prenos: Prenos, url: String, glave: Map<String, String>, telo: String, spanje: (Long) -> Unit,
@@ -68,12 +89,16 @@ internal fun posljiZPonovitvami(
     var odlogMs = 500L
     while (true) {
         val odgovor = try {
-            prenos.post(url, glave, telo, 30000L)
+            prenos.post(url, glave, telo, ROK_ODGOVORA_MS)
+        } catch (e: HttpTimeoutException) {
+            // naloga 73 (= racunalnik 69): iztek roka ni »brez povezave« (HttpTimeoutException je IOException, zato pred njo)
+            return Rezultat.Napaka(null, NAPAKA_ROK)
+        } catch (e: SocketTimeoutException) {
+            // HttpURLConnection (AndroidPrenos): »connect timed out« = ni povezave, branje = model ni odgovoril v roku
+            return Rezultat.Napaka(null, if (e.message.orEmpty().contains("connect", ignoreCase = true)) "Brez povezave" else NAPAKA_ROK)
         } catch (e: IOException) {
             return Rezultat.Napaka(null, "Brez povezave")
         } catch (e: InterruptedException) {
-            return Rezultat.Napaka(null, "Brez povezave")
-        } catch (e: HttpTimeoutException) {
             return Rezultat.Napaka(null, "Brez povezave")
         }
         if (odgovor.telo.length > 1024 * 1024) return Rezultat.Napaka(null, "Odgovor prevelik")
@@ -166,6 +191,7 @@ class OpenAiOdjemalec(
         val r = posljiZPonovitvami(sledi, url, glave, gradiTelo(zgodovina, sistemsko, m), spanje, ::razberi)
         if (r !is Rezultat.Napaka) return r
         if (openRouter) razlogOpenRouter(koda, m)?.let { return Rezultat.Napaka(koda, it) }
+        napakaKljuca(koda, r.sporocilo)?.let { return Rezultat.Napaka(koda, it) }
         // C10: ponudnik lahko v sporocilu napake ponovi kljuc - kljuc nikoli v sporocilo (kot hideSecret na racunalniku).
         return Rezultat.Napaka(r.koda, r.sporocilo.replace(kljuc.izpostavi(), "••••"))
     }

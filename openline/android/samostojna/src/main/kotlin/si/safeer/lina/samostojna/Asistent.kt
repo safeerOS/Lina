@@ -4,7 +4,11 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeParseException
 
 sealed class Odgovor {
-    class Besedilo(val besedilo: String) : Odgovor()
+    /**
+     * [neizvedeno]: model trdi dejanje, ki ga aplikacija ni izvedla (naloga 73 = racunalnik 69); [brezVira]: odgovor ima stevilko,
+     * ki je v priloženi datoteki ni (naloga 73 = racunalnik 56). Opombo v jeziku vmesnika doda aplikacija.
+     */
+    class Besedilo(val besedilo: String, val neizvedeno: Boolean = false, val brezVira: Boolean = false) : Odgovor()
     class Zapisek(val besedilo: String) : Odgovor()
     class Opomnik(val besedilo: String, val cas: String) : Odgovor()
     /** Nov dogodek v koledarju telefona: zapise ga aplikacija po uporabnikovi potrditvi, ne model. */
@@ -253,10 +257,31 @@ class Asistent(
                 val izModela = PredajaNaloge.brezLazneTrditve(brezOrodij, stanje, sprejeta = zadnjaNaloga != null && !jeZahtevaZaNovoNalogo(vnos))
                 // Po zadnjem krogu orodij je lahko ostala samo vrstica orodja (navodilo jih zahteva brez besedila); nadomestni stavek ne gre v spomin.
                 val besedilo = izModela.ifEmpty { BREZ_ODGOVORA }
-                zgodovina.add(Sporocilo("model", besedilo))
+                // Naloga 73: odlocitev PRED zapisom v zgodovino, da model v naslednjem obratu vidi, da dejanja ni bilo. Dejanje je samo
+                // razclenjena vrstica [[...]] (pokvarjena vrstica, npr. neveljaven cas, ni dejanje).
+                val dejanje = if (izModela.isEmpty()) null else dejanjeIzVrstic(izModela, sistemVklopljen)
+                val neizvedeno = dejanje == null && izModela.isNotEmpty() && TrditveDejanj.trdiDejanje(izModela)
+                val brezVira = dejanje == null && izModela.isNotEmpty() && priponke.isEmpty() && stevilkeBrezViraPriponk(izModela, vnos)
+                val zapis = besedilo + (if (neizvedeno) "\n\n" + TrditveDejanj.zapisNeizvedenega(izModela) else "") +
+                    (if (brezVira) "\n\n$ZAPIS_BREZ_VIRA" else "")
+                zgodovina.add(Sporocilo("model", zapis))
                 obrezi()
-                if (izModela.isNotEmpty()) { runCatching { spomin?.zapisi(oznaciNezaupano(vnos), besedilo) }; zapomni(vnos, besedilo) }
+                if (izModela.isNotEmpty()) { runCatching { spomin?.zapisi(oznaciNezaupano(vnos), zapis) }; zapomni(vnos, zapis) }
+                return dejanje ?: Odgovor.Besedilo(besedilo, neizvedeno, brezVira)
+            }
+            is Rezultat.Napaka -> {
+                repeat(dodano) { if (zgodovina.isNotEmpty()) zgodovina.removeAt(zgodovina.size - 1) } // uporabnik lahko ponovi
+                return Odgovor.Napaka(rezultat.sporocilo)
+            }
+            is Rezultat.Zavrnjeno -> {
+                repeat(dodano) { if (zgodovina.isNotEmpty()) zgodovina.removeAt(zgodovina.size - 1) }
+                return Odgovor.Napaka("Zavrnjeno: ${rezultat.razlog}")
+            }
+        }
+    }
 
+    /** Prva razclenjena vrstica dejanja v odgovoru ali null (brez stranskih ucinkov; dejanje izvede aplikacija). */
+    private fun dejanjeIzVrstic(besedilo: String, sistemVklopljen: Boolean): Odgovor? {
                 val vrstice = besedilo.lines()
                 for (vrstica in vrstice) {
                     val obrezana = vrstica.trim()
@@ -290,18 +315,7 @@ class Asistent(
                         }
                     }
                 }
-
-                return Odgovor.Besedilo(besedilo)
-            }
-            is Rezultat.Napaka -> {
-                repeat(dodano) { if (zgodovina.isNotEmpty()) zgodovina.removeAt(zgodovina.size - 1) } // uporabnik lahko ponovi
-                return Odgovor.Napaka(rezultat.sporocilo)
-            }
-            is Rezultat.Zavrnjeno -> {
-                repeat(dodano) { if (zgodovina.isNotEmpty()) zgodovina.removeAt(zgodovina.size - 1) }
-                return Odgovor.Napaka("Zavrnjeno: ${rezultat.razlog}")
-            }
-        }
+                return null
     }
 
     /**

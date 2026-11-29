@@ -88,7 +88,10 @@ class MoskaOblikaTest {
         val a = Asistent(odj, "n")
         assertEquals("Zapisala sem sporočilo.", (a.povej("zapiši") as Odgovor.Besedilo).besedilo)
         a.povej("hvala")
-        assertEquals("Zapisala sem sporočilo.", poslano.last().first { it.vloga == "model" }.besedilo)
+        // naloga 73: brez vrstice [[zapisek: ...]] je to neizvedena trditev, zato zgodovina dobi se zapis programa za prvo vrstico
+        val z = poslano.last().first { it.vloga == "model" }.besedilo
+        assertEquals("Zapisala sem sporočilo.", z.lines().first())
+        assertTrue(z.contains("NI izvedla"), z)
     }
 
     @Test fun `navedek ali osnutek v uporabnikovem imenu ostane dobeseden`() {

@@ -290,6 +290,12 @@
     <string name="local_notes_title">Zapiski</string>
     <string name="local_note_delete">Izbriši</string>
     <string name="local_err_offline">Ni povezave z Googlom.</string>
+    <string name="local_action_not_done">(Opomba Line: tega v tem odgovoru NISEM izvedla - nič ni zapisano, nastavljeno kot opomnik ali budilka ali poslano. Za opomnik recite na primer: »Opomni me jutri ob 9.00, da pokličem dobavitelja«.)</string>
+    <string name="local_no_source_numbers">(Nekaterih številk iz tega odgovora v priloženi datoteki ni.)</string>
+    <string name="local_err_timeout">Model ni odgovoril v %1$d s. Poskusite znova ali izberite drug model v Nastavitve > Možgani in ključi.</string>
+    <string name="local_err_key_blocked">Ključ je za to storitev blokiran. En korak: v Nastavitve > Možgani in ključi vnesite nov ključ (ali se prijavite z Googlom).</string>
+    <string name="local_err_key_invalid">Ključ ni veljaven ali nima dovoljenja. En korak: v Nastavitve > Možgani in ključi vnesite nov ključ.</string>
+    <string name="local_google_rejected">Google prijave ni sprejel. En korak: v Nastavitve > Možgani in ključi se odjavite iz Googla in se prijavite znova.</string>
     <string name="local_err_generic">Lina ni mogla odgovoriti: %1$s</string>
     <string name="assistant_computer_title">Računalnik (neobvezno)</string>
     <string name="dial_backspace">Izbriši številko (dolg pritisk izbriše vse)</string>

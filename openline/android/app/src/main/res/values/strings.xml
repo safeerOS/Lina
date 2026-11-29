@@ -290,6 +290,12 @@
     <string name="local_notes_title">Notes</string>
     <string name="local_note_delete">Delete</string>
     <string name="local_err_offline">No connection to Google.</string>
+    <string name="local_action_not_done">(Lina\'s note: I did NOT do this in this reply - nothing was saved, set as a reminder or alarm, or sent. For a reminder, say for example: \"Remind me tomorrow at 9:00 to call the supplier\".)</string>
+    <string name="local_no_source_numbers">(Some numbers in this reply are not in the attached file.)</string>
+    <string name="local_err_timeout">The model did not answer within %1$d s. Try again, or choose another model in Settings > Brain and keys.</string>
+    <string name="local_err_key_blocked">The key is blocked for this service. One step: in Settings > Brain and keys enter a new key (or sign in with Google).</string>
+    <string name="local_err_key_invalid">The key is not valid or has no permission. One step: in Settings > Brain and keys enter a new key.</string>
+    <string name="local_google_rejected">Google did not accept the sign-in. One step: in Settings > Brain and keys sign out of Google and sign in again.</string>
     <string name="local_err_generic">Lina could not answer: %1$s</string>
     <string name="assistant_computer_title">Computer (optional)</string>
     <string name="dial_backspace">Delete digit (hold to clear)</string>
