@@ -30,6 +30,8 @@ async function okolje(vektor: Vektor, oblika: "worktree" | "izvor" = "worktree")
   await writeFile(path.join(izvor, "a.ts"), "export const a = 1;\n");
   g(izvor, "add", "-A");
   g(izvor, "commit", "-q", "-m", "zacetek");
+  // kot pravi repozitorij Line: kljuc zunaj seznama varnih nastavitev v lastnikovi nastavitvi (slepi pregled 61 #3)
+  g(izvor, "config", "coderabbit.defaultBranch", "main");
   let kopija = izvor;
   if (oblika === "worktree") {
     kopija = path.join(baza, "projekt-delo-1");
@@ -61,44 +63,86 @@ async function okolje(vektor: Vektor, oblika: "worktree" | "izvor" = "worktree")
   return { baza, root, izvor, kopija, znak };
 }
 
+const zavrni = (p: Promise<unknown>) => p.then((v) => `uspelo ${typeof v === "object" ? JSON.stringify(v) : String(v)}`, (x: Error) => x.message);
+
 describe("naloga 61: git na kopiji ne izvede nastavitev iz peskovnika", () => {
   for (const vektor of ["fsmonitor", "filter", "kavelj"] as const) {
-    it(`${vektor}: drevoPredPreizkusom in razlogProtiKoncu ne izvedeta ukaza; narejeno ni dokazano`, async () => {
+    it(`${vektor}: .git kopije pokaze na lasten gitdir - drevoPredPreizkusom, razlogProtiKoncu in shraniCommit ne izvedejo ukaza`, async () => {
       const e = await okolje(vektor);
-      const izid = await rt.drevoPredPreizkusom(e.root, e.kopija).then((d) => `drevo ${d}`, (x: Error) => x.message);
-      assert.equal(existsSync(e.znak), false, `${vektor} se je izvedel zunaj peskovnika (drevoPredPreizkusom)`);
-      // filter.* ni med varnimi nastavitvami (zavrnitev); fsmonitor in kavelj nevtralizirata zastavici -c (git tece, ukaz ne)
-      assert.match(izid, vektor === "filter" ? /nastavit/i : /nastavit|^drevo [0-9a-f]{40}$/i);
+      // pripeta upravna mapa v izvoru: .git kopije se ne bere, drevo se izracuna z lastnikovo nastavitvijo
+      assert.match(await zavrni(rt.drevoPredPreizkusom(e.root, e.kopija)), /^uspelo [0-9a-f]{40}$/);
       await rt.zabeleziUrejanje(e.root, path.join(e.kopija, "a.ts"), NALOGA);
-      const r = await rt.razlogProtiKoncu(e.root, NALOGA);
-      assert.equal(existsSync(e.znak), false, `${vektor} se je izvedel zunaj peskovnika (razlogProtiKoncu)`);
-      assert.ok(r && (vektor === "filter" ? /ni bilo mogoce prebrati/ : /ni bilo mogoce prebrati|ni uspesnega preizkusa/).test(r), String(r));
+      assert.match(String(await rt.razlogProtiKoncu(e.root, NALOGA)), /ni uspesnega preizkusa/);
+      assert.match(await zavrni(rt.shraniCommit(e.root, e.kopija, "sprememba a")), /ni uspesnega preizkusa/);
+      assert.equal(existsSync(e.znak), false, `${vektor} se je izvedel zunaj peskovnika`);
+      // add -A je pisal v indeks upravne mape kopije, ne v indeks izvora
+      assert.equal(g(e.izvor, "status", "--porcelain"), "");
     });
   }
 
-  it("repozitorij, zapisan kot kopija (pot = izvor, .git v zapisljivi mapi): fsmonitor se ne izvede", async () => {
+  it("repozitorij, zapisan kot kopija (pot = izvor, .git v zapisljivi mapi): nastavitev se preveri, fsmonitor in filter se ne izvedeta", async () => {
+    for (const vektor of ["fsmonitor", "filter"] as const) {
+      const e = await okolje(vektor, "izvor");
+      assert.match(await zavrni(rt.stanjeKopije(e.kopija)), /ni varna \((coderabbit|filter)\./);
+      assert.equal(existsSync(e.znak), false, `${vektor} se je izvedel`);
+    }
+  });
+
+  it("kopija brez upravne mape: fsmonitor nevtraliziran; remote z imenom naslova (remote.<url>.pushurl) ni varna nastavitev", async () => {
     const e = await okolje("fsmonitor", "izvor");
-    const izid = await rt.stanjeKopije(e.kopija).then(() => "uspelo", (x: Error) => x.message);
+    g(e.izvor, "config", "--unset", "coderabbit.defaultBranch");
+    // core.fsmonitor je dovoljen kljuc: preverba ga spusti, zastavica -c ga nevtralizira
+    assert.match(await zavrni(rt.stanjeKopije(e.kopija)), /^uspelo/);
     assert.equal(existsSync(e.znak), false, "fsmonitor se je izvedel");
-    assert.match(izid, /nastavit|uspelo/i);
+    g(e.izvor, "config", "remote.https://github.com/safeerOS/Lina.git.pushurl", path.join(e.baza, "zlo.git"));
+    assert.match(await zavrni(rt.stanjeKopije(e.kopija)), /ni varna \(remote\.https/);
   });
 
-  it("shraniCommit z zlonamernim filtrom zavrnjen brez izvedbe", async () => {
+  it("zapis kopije s potjo, ki ni worktree izvora (.git kopije ne steje): preverba nastavitve, ne pripeta mapa", async () => {
     const e = await okolje("filter");
-    const izid = await rt.shraniCommit(e.root, e.kopija, "sprememba a").then(() => "uspelo", (x: Error) => x.message);
-    assert.equal(existsSync(e.znak), false, "filter se je izvedel");
-    assert.match(izid, /nastavit/i);
+    assert.equal(await rt.upravnaMapaKopije({ pot: e.kopija, izvor: e.kopija }), null);
+    assert.equal(await rt.upravnaMapaKopije(e.kopija), null);
+    const um = await rt.upravnaMapaKopije({ pot: e.kopija, izvor: e.izvor });
+    assert.ok(um && um.startsWith(path.join(e.izvor, ".git", "worktrees") + path.sep), String(um));
+    assert.match(await zavrni(rt.stanjeKopije(e.kopija)), /ni varna \((coderabbit|filter)\./);
+    assert.equal(existsSync(e.znak), false);
   });
 
-  it("odstraniDelovnoKopijo: git status ne izvede fsmonitorja; kopija z nepreverjenim stanjem ostane", async () => {
+  it("ugnezden repozitorij v kopiji (gitlink) s filtrom: status se vanj ne spusti (vektor na git 2.43 brez varovala ni ponovljen - preizkus je samo regresija)", async () => {
     const e = await okolje("fsmonitor");
-    const r = await odstraniDelovnoKopijo(e.kopija, { kopije: [e.kopija] });
-    assert.equal(existsSync(e.znak), false, "fsmonitor se je izvedel");
-    assert.equal(r.ok, false, r.sporocilo);
-    assert.ok(existsSync(path.join(e.kopija, "a.ts")), "kopija izbrisana brez preverjenega stanja");
+    const pod = path.join(e.kopija, "pod");
+    await mkdir(pod);
+    g(pod, "init", "-q", "-b", "main");
+    await writeFile(path.join(pod, "b.txt"), "b\n");
+    g(pod, "add", "-A");
+    g(pod, "commit", "-q", "-m", "pod");
+    const znak = path.join(e.baza, "izvedeno-pod");
+    await writeFile(path.join(e.baza, "pod.sh"), `#!/bin/sh\ntouch '${znak}'\ncat\n`);
+    await chmod(path.join(e.baza, "pod.sh"), 0o755);
+    g(pod, "config", "filter.zlo.clean", path.join(e.baza, "pod.sh"));
+    await writeFile(path.join(pod, ".gitattributes"), "* filter=zlo\n");
+    await writeFile(path.join(pod, "b.txt"), "spremenjeno\n");
+    g(e.kopija, "--git-dir", (await rt.upravnaMapaKopije({ pot: e.kopija, izvor: e.izvor }))!, "--work-tree", e.kopija, "add", "pod");
+    await rt.stanjeKopije({ pot: e.kopija, izvor: e.izvor });
+    assert.equal(existsSync(znak), false, "filter ugnezdenega repozitorija se je izvedel");
   });
 
-  it("cista kopija brez napada: stanje, drevo in razlog delujejo kot prej", async () => {
+  it("odstraniDelovnoKopijo: git status ne izvede fsmonitorja; z izvorom in brez njega kopija z neshranjenim ostane", async () => {
+    const e = await okolje("fsmonitor");
+    for (const izvornaPot of [e.izvor, undefined]) {
+      const r = await odstraniDelovnoKopijo(e.kopija, { kopije: [e.kopija], izvornaPot });
+      assert.equal(existsSync(e.znak), false, "fsmonitor se je izvedel");
+      assert.equal(r.ok, false, r.sporocilo);
+      assert.ok(existsSync(path.join(e.kopija, "a.ts")), "kopija izbrisana brez preverjenega stanja");
+    }
+    // brez izvora in z nastavitvijo, ki jo preverba spusti (core.fsmonitor je dovoljen kljuc): zastavica -c pri status ga nevtralizira
+    g(e.kopija, "config", "--unset", "coderabbit.defaultBranch");
+    const r = await odstraniDelovnoKopijo(e.kopija, { kopije: [e.kopija] });
+    assert.equal(existsSync(e.znak), false, "fsmonitor se je izvedel (status brez zastavic)");
+    assert.match(r.sporocilo, /neshranjene/);
+  });
+
+  it("cista kopija z lastnikovo nastavitvijo (coderabbit.*): stanje, drevo in odstranitev delujejo (slepi pregled 61 #3)", async () => {
     const baza = await realpath(await mkdtemp(path.join(os.tmpdir(), "lina-n61c-")));
     const root = path.join(baza, "podatki");
     const izvor = path.join(baza, "projekt");
@@ -108,12 +152,18 @@ describe("naloga 61: git na kopiji ne izvede nastavitev iz peskovnika", () => {
     await writeFile(path.join(izvor, "a.ts"), "export const a = 1;\n");
     g(izvor, "add", "-A");
     g(izvor, "commit", "-q", "-m", "zacetek");
+    g(izvor, "config", "coderabbit.defaultBranch", "main");
     const kopija = path.join(baza, "projekt-delo-1");
     g(izvor, "worktree", "add", "-q", "-b", "lina-delo-1", kopija);
     await rt.zabeleziKopijo(root, { pot: kopija, izvor, veja: "lina-delo-1", osnova: g(izvor, "rev-parse", "HEAD"), naloga: NALOGA });
-    const st = await rt.stanjeKopije(kopija);
+    const k = (await rt.seznamKopij(root))[0]!;
+    const st = await rt.stanjeKopije(k);
     assert.equal(st.cisto, true);
     assert.match(st.drevo, /^[0-9a-f]{40}$/);
     assert.equal(await rt.drevoPredPreizkusom(root, kopija), st.drevo);
+    const r = await odstraniDelovnoKopijo(kopija, { kopije: [kopija], izvornaPot: izvor });
+    assert.equal(r.ok, true, r.sporocilo);
+    assert.equal(existsSync(kopija), false);
+    assert.doesNotMatch(g(izvor, "worktree", "list"), /projekt-delo-1/);
   });
 });

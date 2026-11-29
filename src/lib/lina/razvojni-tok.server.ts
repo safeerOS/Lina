@@ -12,7 +12,7 @@
 import { spawn } from "node:child_process";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync, accessSync, constants } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { resolveDataDir } from "./store.server.ts";
@@ -158,25 +158,28 @@ export class RazvojNapaka extends Error {}
 const ni = (s: string): never => { throw new RazvojNapaka(s); };
 
 /**
- * Naloga 61 (najdba 6 iz 53): kopijo (tudi njeno datoteko .git) peskovnik zazeni_preizkuse veze za pisanje, zato nastavitev
- * repozitorija ni zaupanja vredna. Vsak git na kopiji: brez kavljev, fsmonitorja, globalne in sistemske
- * nastavitve (tam so gonilniki filtrov), lokalna nastavitev pa samo iz VARNE_NASTAVITVE (filter.*, diff.*, include*, core.worktree,
- * core.sshCommand ... = zavrnitev, preden se pozene karkoli drugega). Vzorec kot git() v claude-naloge-vodja.server.ts.
+ * Naloga 61 (najdba 6 iz 53): kopijo (tudi njeno datoteko .git) peskovnik zazeni_preizkuse veze za pisanje, zato .git kopije ni
+ * zaupanja vreden. Kopija, ki je worktree izvora: git tece z GIT_DIR = upravna mapa v <izvor>/.git/worktrees (zunaj peskovnika; najdena
+ * po zapisu kopije v podpisanem stanju, ne po .git kopije) - nastavitev je lastnikova. Kopija brez upravne mape v izvoru (pot = izvor,
+ * navadna kopija z .git): lokalna nastavitev samo iz VARNE_NASTAVITVE in remote samo origin, sicer zavrnitev, preden se pozene karkoli
+ * drugega. Vedno brez kavljev, fsmonitorja, podmodulov, globalne in sistemske nastavitve (tam so gonilniki filtrov).
  */
-export const GIT_VARNO = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null", "-c", "log.showSignature=false", "-c", "submodule.recurse=false"];
-export const GIT_OKOLJE_VARNO = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_ATTR_NOSYSTEM: "1" };
+export const GIT_VARNO = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null", "-c", "log.showSignature=false", "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all"];
+export const GIT_OKOLJE_VARNO = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_ATTR_NOSYSTEM: "1", GIT_NO_REPLACE_OBJECTS: "1" };
 
-/** Izpis `git config --list --show-scope -z` -> prvi kljuc, ki ni med varnimi (obseg »command« so samo nase zastavice -c); null = varno. */
+/** Izpis `git config --list --show-scope -z` -> prvi kljuc, ki ni varen (obseg »command« so samo nase zastavice -c); null = varno. */
 export function nevarnaNastavitev(izpis: string): string | null {
   const deli = izpis.split("\0");
   for (let i = 0; i + 1 < deli.length; i += 2) {
     const ime = deli[i + 1]!.split("\n")[0] ?? "";
-    if (deli[i] !== "command" && !VARNE_NASTAVITVE.test(ime)) return ime.slice(0, 80);
+    if (deli[i] === "command") continue;
+    // slepi pregled 61 #1: remote z imenom, ki je enako naslovu (remote.<url>.pushurl), preusmeri potisk na ta naslov
+    if (!VARNE_NASTAVITVE.test(ime) || (/^remote\./i.test(ime) && !/^remote\.origin\./i.test(ime))) return ime.slice(0, 80);
   }
   return null;
 }
 
-/** Preverba pred VSAKIM gitom na kopiji (`git config --list` sam ne izvede nicesar). */
+/** Preverba nastavitve kopije brez upravne mape v izvoru (`git config --list` sam ne izvede nicesar). */
 export async function preveriNastavitveKopije(z: Zazeni, kopija: string): Promise<void> {
   const r = await z("git", ["-C", kopija, ...GIT_VARNO, "config", "--list", "--show-scope", "-z"], { cwd: kopija, rokMs: 30_000, env: { ...okoljeOrodij(), ...GIT_OKOLJE_VARNO } });
   if (r.koda !== 0 || r.odrezano) ni("Nastavitev gita v kopiji ni bilo mogoce preveriti: git v njej ne zaganjam.");
@@ -184,9 +187,44 @@ export async function preveriNastavitveKopije(z: Zazeni, kopija: string): Promis
   if (k) ni(`Nastavitev gita v kopiji ni varna (${k}): git v njej ne zaganjam (nastavitev je lahko zapisal program v peskovniku).`);
 }
 
-async function git(z: Zazeni, kopija: string, args: string[], env?: NodeJS.ProcessEnv, rokMs = 120_000): Promise<string> {
-  await preveriNastavitveKopije(z, kopija);
-  const r = await z("git", ["-C", kopija, ...GIT_VARNO, ...args], { cwd: kopija, rokMs, env: { ...(env ?? okoljeOrodij()), ...GIT_OKOLJE_VARNO } });
+/** Kopija po poti (stara oblika, preizkusi) ali zapis kopije (pot + izvor iz podpisanega stanja). */
+export type CiljGita = string | Pick<KopijaRazvoja, "pot" | "izvor">;
+const potCilja = (c: CiljGita) => (typeof c === "string" ? c : c.pot);
+
+/**
+ * Upravna mapa worktreeja kopije v <izvor>/.git/worktrees (njen zapis gitdir kaze na <kopija>/.git); null = ni je.
+ * shortcut: izvor, ki je sam worktree (.git je datoteka), nima upravne mape tu - kopija gre na preverbo nastavitve.
+ */
+export async function upravnaMapaKopije(c: CiljGita): Promise<string | null> {
+  if (typeof c === "string") return null;
+  const pot = await realpath(c.pot).catch(() => null);
+  const izvor = await realpath(c.izvor).catch(() => null);
+  if (!pot || !izvor || pot === izvor) return null;
+  const gd = path.join(izvor, ".git");
+  if (!(await lstat(gd).catch(() => null))?.isDirectory()) return null;
+  const wt = path.join(await realpath(gd), "worktrees");
+  const rel = path.relative(pot, wt);
+  if (!rel.startsWith("..") && !path.isAbsolute(rel)) return null;
+  for (const ime of await readdir(wt).catch(() => [] as string[])) {
+    const zapis = (await readFile(path.join(wt, ime, "gitdir"), "utf8").catch(() => "")).trim();
+    if (!zapis || path.basename(zapis) !== ".git") continue;
+    if ((await realpath(path.dirname(path.resolve(wt, ime, zapis))).catch(() => null)) === pot) return path.join(wt, ime);
+  }
+  return null;
+}
+
+/** Okolje gita za kopijo: pripeta upravna mapa (GIT_DIR, GIT_WORK_TREE) ali preverjena nastavitev (prazno). */
+async function okoljeKopije(z: Zazeni, c: CiljGita): Promise<NodeJS.ProcessEnv> {
+  const um = await upravnaMapaKopije(c);
+  if (um) return { GIT_DIR: um, GIT_WORK_TREE: potCilja(c) };
+  await preveriNastavitveKopije(z, potCilja(c));
+  return {};
+}
+
+async function git(z: Zazeni, c: CiljGita, args: string[], env?: NodeJS.ProcessEnv, rokMs = 120_000): Promise<string> {
+  const kopija = potCilja(c);
+  const pripeto = await okoljeKopije(z, c);
+  const r = await z("git", ["-C", kopija, ...GIT_VARNO, ...args], { cwd: kopija, rokMs, env: { ...(env ?? okoljeOrodij()), ...GIT_OKOLJE_VARNO, ...pripeto } });
   if (r.koda !== 0) ni(`git ${args[0]} ni uspel (koda ${r.koda}).`);
   // slepi pregled 44 #14: odrezan izpis (diff, show) bi pustil del nepregledan - to ni izid
   if (r.odrezano) ni(`Izpis git ${args[0]} je prevelik: pregled ni mogoc v celoti.`);
@@ -210,10 +248,10 @@ export async function korenGita(p: string): Promise<string | null> {
 export type StanjeKopije = { head: string; cisto: boolean; drevo: string; spremembe: string[] };
 
 /** HEAD, ali je drevo cisto (brez node_modules) in drevo vsebine (git write-tree prek zacasnega indeksa; po commitu enako drevesu commita). */
-export async function stanjeKopije(kopija: string, z: Zazeni = privzetoZazeni): Promise<StanjeKopije> {
+export async function stanjeKopije(kopija: CiljGita, z: Zazeni = privzetoZazeni): Promise<StanjeKopije> {
   const head = (await git(z, kopija, ["rev-parse", "HEAD"])).trim();
   if (!/^[0-9a-f]{40}$/.test(head)) ni("HEAD ni veljaven commit.");
-  const spremembe = (await git(z, kopija, ["status", "--porcelain", "--untracked-files=all", "--", ".", BREZ_NODE_MODULES])).split("\n").filter((v) => v.trim());
+  const spremembe = (await git(z, kopija, ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all", "--", ".", BREZ_NODE_MODULES])).split("\n").filter((v) => v.trim());
   const zac = await mkdtemp(path.join(os.tmpdir(), "lina-drevo-"));
   const indeks = path.join(zac, "index");
   try {
@@ -279,7 +317,7 @@ export async function jeKopijaNaloge(root: string, p: string, naloga: string): P
 /** Drevo kopije PRED preizkusom (slepi pregled 44 #21: zapis velja samo za drevo, ki je bilo preizkuseno); null = pot ni v kopiji. */
 export async function drevoPredPreizkusom(root: string, mapa: string, z: Zazeni = privzetoZazeni): Promise<string | null> {
   const k = await kopijaZaPot(root, mapa);
-  return k ? (await stanjeKopije(k.pot, z)).drevo : null;
+  return k ? (await stanjeKopije(k, z)).drevo : null;
 }
 
 /**
@@ -289,7 +327,7 @@ export async function drevoPredPreizkusom(root: string, mapa: string, z: Zazeni 
 export async function zabeleziPreizkus(root: string, mapa: string, koda: number, ukaz: string, z: Zazeni = privzetoZazeni, drevoPred?: string | null, naloga?: string): Promise<void> {
   const k = await kopijaZaPot(root, mapa);
   if (!k || !jePreizkusniUkaz(ukaz)) return;
-  const st = await stanjeKopije(k.pot, z);
+  const st = await stanjeKopije(k, z);
   if (drevoPred !== undefined && drevoPred !== st.drevo) return;
   await spremeni(root, (s) => { s.preizkusi.push({ kopija: k.pot, drevo: st.drevo, koda, ukaz: ukaz.slice(0, 200), cas: new Date().toISOString(), ...(naloga ? { naloga } : {}) }); });
 }
@@ -321,7 +359,7 @@ export async function razlogProtiKoncu(root: string, naloga: string, z: Zazeni =
     if (!existsSync(u.kopija)) continue;
     let st: StanjeKopije;
     try {
-      st = await stanjeKopije(u.kopija, z);
+      st = await stanjeKopije(s.kopije.find((x) => x.pot === u.kopija) ?? u.kopija, z);
     } catch {
       return `Stanja delovne kopije ${u.kopija} ni bilo mogoce prebrati: narejeno ni dokazano.`;
     }
@@ -336,7 +374,7 @@ export async function razlogProtiKoncu(root: string, naloga: string, z: Zazeni =
 /** Commit v kopiji: samo drevo z uspelim preizkusom; avtor Safeer, [skip ci]; sporocilo brez skrivnosti. */
 export async function shraniCommit(root: string, mapa: string, sporocilo: string, z: Zazeni = privzetoZazeni): Promise<{ commit: string; kopija: string }> {
   const k = (await kopijaZaPot(root, mapa)) ?? ni("Pot ni v Linini delovni kopiji.");
-  const st = await stanjeKopije(k.pot, z);
+  const st = await stanjeKopije(k, z);
   if (st.cisto) ni("V kopiji ni sprememb za commit.");
   if (!uspelPreizkus(await preberi(root), k.pot, st.drevo)) ni("Za trenutne spremembe ni uspesnega preizkusa: najprej zazeni_preizkuse (koda 0), nato commit.");
   const vrstica = sporocilo.replace(/[\u0000-\u001f\u007f\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 200);
@@ -344,9 +382,9 @@ export async function shraniCommit(root: string, mapa: string, sporocilo: string
   const { pregledOdhodnega } = await import("./varovala-agentov.ts");
   if (pregledOdhodnega(vrstica).zadetki.length) ni("Sporocilo commita vsebuje skrivnost.");
   const env = { ...okoljeOrodij(), GIT_AUTHOR_NAME: AVTOR.ime, GIT_AUTHOR_EMAIL: AVTOR.posta, GIT_COMMITTER_NAME: AVTOR.ime, GIT_COMMITTER_EMAIL: AVTOR.posta };
-  await git(z, k.pot, ["add", "-A", "--", ".", BREZ_NODE_MODULES], env);
-  await git(z, k.pot, ["-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m", /\[skip ci\]/.test(vrstica) ? vrstica : `${vrstica} [skip ci]`], env);
-  const commit = (await git(z, k.pot, ["rev-parse", "HEAD"])).trim();
+  await git(z, k, ["add", "-A", "--", ".", BREZ_NODE_MODULES], env);
+  await git(z, k, ["-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m", /\[skip ci\]/.test(vrstica) ? vrstica : `${vrstica} [skip ci]`], env);
+  const commit = (await git(z, k, ["rev-parse", "HEAD"])).trim();
   return { commit, kopija: k.pot };
 }
 
@@ -397,11 +435,11 @@ const NAJVEC_KOSOV = 8;
 export async function opraviPregled(root: string, mapa: string, odv: OdvisnostiRazvoja = {}): Promise<PregledKode> {
   const z = odv.zazeni ?? privzetoZazeni;
   const k = (await kopijaZaPot(root, mapa)) ?? ni("Pot ni v Linini delovni kopiji.");
-  const st = await stanjeKopije(k.pot, z);
+  const st = await stanjeKopije(k, z);
   if (!st.cisto) ni("Kopija ima neshranjene spremembe: pregled velja za commit, najprej shrani_commit.");
   if (!uspelPreizkus(await preberi(root), k.pot, st.drevo)) ni("Za ta commit ni uspesnega lokalnega preizkusa: najprej zazeni_preizkuse.");
   // slepi pregled 44 #8: cel diff commitov (tudi sledena node_modules), brez izjem
-  const diff = await git(z, k.pot, ["diff", "--no-color", "--no-ext-diff", `${k.osnova}..${st.head}`], undefined, 120_000);
+  const diff = await git(z, k, ["diff", "--no-color", "--no-ext-diff", `${k.osnova}..${st.head}`], undefined, 120_000);
   if (!diff.trim()) ni("Med osnovo in vrhom ni razlik: ni cesa pregledati.");
   const najdbe: Najdba[] = [];
   let coderabbit: PregledKode["coderabbit"] = "ni-na-voljo";
@@ -452,10 +490,10 @@ export async function oznaciNajdbo(root: string, o: { mapa: string; commit: stri
   if (razlog.length < 10) ni("Razlog mora imeti vsaj 10 znakov.");
   if (o.izid === "zavrnjeno" && o.potrjeno !== true) ni("Zavrnitev najdbe potrdi lastnik.");
   if (o.izid === "popravljeno") {
-    const st = await stanjeKopije(k.pot, z);
+    const st = await stanjeKopije(k, z);
     if (st.head === o.commit) ni("Popravek mora biti v novejsem commitu (shrani_commit).");
-    await preveriNastavitveKopije(z, k.pot);
-    const r = await z("git", ["-C", k.pot, ...GIT_VARNO, "merge-base", "--is-ancestor", o.commit, st.head], { cwd: k.pot, rokMs: 30_000, env: { ...okoljeOrodij(), ...GIT_OKOLJE_VARNO } });
+    const pripeto = await okoljeKopije(z, k);
+    const r = await z("git", ["-C", k.pot, ...GIT_VARNO, "merge-base", "--is-ancestor", o.commit, st.head], { cwd: k.pot, rokMs: 30_000, env: { ...okoljeOrodij(), ...GIT_OKOLJE_VARNO, ...pripeto } });
     if (r.koda !== 0) ni("Vrh kopije ni potomec pregledanega commita.");
     if (!st.cisto || !uspelPreizkus(await preberi(root), k.pot, st.drevo)) ni("Popravek nima uspesnega preizkusa za vrh kopije.");
   }
@@ -588,7 +626,7 @@ export async function polnPreizkus(root: string, mapa: string, odv: OdvisnostiRa
   const z = odv.zazeni ?? privzetoZazeni;
   const n = (await preberiTestniPc(root)) ?? ni("Testni PC ni nastavljen (Nastavitve: cilj ssh, poti node, npm in node_modules na testnem PC).");
   const k = (await kopijaZaPot(root, mapa)) ?? ni("Pot ni v Linini delovni kopiji.");
-  const st = await stanjeKopije(k.pot, z);
+  const st = await stanjeKopije(k, z);
   if (!st.cisto) ni("Kopija ima neshranjene spremembe: poln tek velja za commit.");
   const pr = await razlogPregleda(root, st.head);
   if (pr) ni(`Poln tek sele po pregledu kode. ${pr}`);
@@ -610,20 +648,20 @@ export async function polnPreizkus(root: string, mapa: string, odv: OdvisnostiRa
   };
   // slepi pregled 44 #9: git archive uposteva export-ignore/export-subst iz .gitattributes commita - arhiv ne bi bil commit
   // ponovni slepi pregled 44 #3: -z (brez narekovajev) in tudi $GIT_DIR/info/attributes
-  const atributi = (await git(z, k.pot, ["ls-tree", "-r", "-z", "--name-only", st.head])).split("\0").filter((d) => /(?:^|\/)\.gitattributes$/i.test(d));
+  const atributi = (await git(z, k, ["ls-tree", "-r", "-z", "--name-only", st.head])).split("\0").filter((d) => /(?:^|\/)\.gitattributes$/i.test(d));
   for (const a of atributi) {
-    if (/\bexport-(?:ignore|subst)\b/.test(await git(z, k.pot, ["show", `${st.head}:${a}`]))) ni(`${a} vsebuje export-ignore ali export-subst: arhiv za testni PC ne bi bil enak commitu.`);
+    if (/\bexport-(?:ignore|subst)\b/.test(await git(z, k, ["show", `${st.head}:${a}`]))) ni(`${a} vsebuje export-ignore ali export-subst: arhiv za testni PC ne bi bil enak commitu.`);
   }
-  const info = (await git(z, k.pot, ["rev-parse", "--path-format=absolute", "--git-path", "info/attributes"])).trim();
+  const info = (await git(z, k, ["rev-parse", "--path-format=absolute", "--git-path", "info/attributes"])).trim();
   if (/\bexport-(?:ignore|subst)\b/.test(await readFile(info, "utf8").catch(() => ""))) ni("info/attributes repozitorija vsebuje export-ignore ali export-subst: arhiv ne bi bil enak commitu.");
   // krog 3 #6: ident in filter spremenita vsebino arhiva (razsiritev, smudge)
   for (const a of atributi) {
-    if (/(?:^|\s)(?:ident|filter=\S+)/m.test(await git(z, k.pot, ["show", `${st.head}:${a}`]))) ni(`${a} vsebuje ident ali filter: arhiv za testni PC ne bi bil enak commitu.`);
+    if (/(?:^|\s)(?:ident|filter=\S+)/m.test(await git(z, k, ["show", `${st.head}:${a}`]))) ni(`${a} vsebuje ident ali filter: arhiv za testni PC ne bi bil enak commitu.`);
   }
   const zac = await mkdtemp(path.join(os.tmpdir(), "lina-arhiv-"));
   const arhiv = path.join(zac, "izvor.tar");
   try {
-    await git(z, k.pot, ["-c", "core.autocrlf=false", "-c", "core.attributesFile=/dev/null", "archive", "--format=tar", "-o", arhiv, st.head], undefined, 300_000);
+    await git(z, k, ["-c", "core.autocrlf=false", "-c", "core.attributesFile=/dev/null", "archive", "--format=tar", "-o", arhiv, st.head], undefined, 300_000);
     const prenos = await z("ssh", [...ssh, `rm -rf ${oddaljena} && mkdir -p ${oddaljena} && tar -x -C ${oddaljena} && ln -s ${n.nodeModules} ${oddaljena}/node_modules`], { cwd: k.pot, rokMs: 10 * 60_000, vhodDatoteka: arhiv });
     if (prenos.koda !== 0) return zapisiTek({ t: 90, p: 90, b: 90 }, prenos.koda === 255 ? "Testni PC ni dosegljiv (ssh 255): tek NI opravljen." : `Priprava kopije na testnem PC ni uspela (koda ${prenos.koda}).`);
     const tek = await z("ssh", [...ssh, ukazTestnegaPc(n, oddaljena)], { cwd: k.pot, rokMs: 60 * 60_000 });
@@ -656,7 +694,8 @@ export const jeUspelTek = async (root: string, commit: string) => uspelTek(await
  * Tocka 4: pregled zasebnosti VSEH commitov, ki bi sli na GitHub (`rev-list commit --not --remotes`): avtor Safeer, v dodanih vrsticah
  * in sporocilih brez skrivnosti, IP naprav domacega omrezja, domace poti in uporabniskega imena. Vrne zadetke (brez vrednosti).
  */
-export async function pregledZasebnosti(root: string, kopija: string, commit: string, odv: OdvisnostiRazvoja = {}): Promise<ZadetekZasebnosti[]> {
+export async function pregledZasebnosti(root: string, pot: string, commit: string, odv: OdvisnostiRazvoja = {}): Promise<ZadetekZasebnosti[]> {
+  const kopija: CiljGita = (await kopijaZaPot(root, pot)) ?? pot;
   const z = odv.zazeni ?? privzetoZazeni;
   // slepi pregled 44 #7: novi = ki jih ni na origin (commit, ki je ze na drugem oddaljenem repozitoriju, gre na GitHub prvic)
   const commiti = (await git(z, kopija, ["rev-list", "--max-count=301", commit, "--not", "--remotes=origin"])).split("\n").filter((c) => /^[0-9a-f]{40}$/.test(c));
@@ -678,7 +717,7 @@ export async function pregledZasebnosti(root: string, kopija: string, commit: st
 }
 
 /** Slepi pregled 44 #12 (AGENTS: spremembe .github/ in zaupno/ gredo prek lastnika in neodvisnega pregleda): datoteke tokov v novih commitih. */
-export async function tokoviVCommitih(kopija: string, commit: string, z: Zazeni = privzetoZazeni): Promise<string[]> {
+export async function tokoviVCommitih(kopija: CiljGita, commit: string, z: Zazeni = privzetoZazeni): Promise<string[]> {
   // ponovni slepi pregled 44 #2: -z in quotePath=false (pot z ne-ASCII znaki ni v narekovajih), -m: tudi datoteke merge commitov
   const datoteke = await git(z, kopija, ["-c", "core.quotePath=false", "log", "-m", "-z", "--format=", "--name-only", "--no-renames", commit, "--not", "--remotes=origin"]);
   return [...new Set(datoteke.split("\0").map((d) => d.replace(/^\n+/, "")).filter((d) => /^(?:\.github|zaupno)\//i.test(d)))];
@@ -693,7 +732,7 @@ export async function potisniVejo(root: string, o: { mapa: string; commit: strin
   const z = odv.zazeni ?? privzetoZazeni;
   if (o.potrjeno !== true) ni("Potisk potrdi lastnik (en »da« = en potisk).");
   const k = (await kopijaZaPot(root, o.mapa)) ?? ni("Pot ni v Linini delovni kopiji.");
-  const st = await stanjeKopije(k.pot, z);
+  const st = await stanjeKopije(k, z);
   if (st.head !== o.commit) ni("Vrh kopije ni potrjeni commit.");
   if (!st.cisto) ni("Kopija ima neshranjene spremembe.");
   const pr = await razlogPregleda(root, o.commit);
@@ -705,26 +744,27 @@ export async function potisniVejo(root: string, o: { mapa: string; commit: strin
   const [lastnik, repo] = REPOZITORIJ.split("/");
   const pravi = new RegExp(`^(?:https://github\\.com/|git@github\\.com:|ssh://git@github\\.com/)${lastnik}/${repo}(?:\\.git)?$`);
   // krog 3 #4: nastavitve gita, ki preusmerijo potisk ali ukaz ssh (insteadOf, pushInsteadOf, sshCommand, receivepack, proxy) = ni potiska
-  const preusmeritve = await z("git", ["-C", k.pot, "config", "--get-regexp", "^(url\\..*\\.(push)?insteadof|core\\.sshcommand|remote\\..*\\.(receivepack|proxy)|http\\..*proxy)$"], { cwd: k.pot, rokMs: 30_000, env: okoljeOrodij(process.env, true) });
+  const pripeto = await okoljeKopije(z, k);
+  const preusmeritve = await z("git", ["-C", k.pot, ...GIT_VARNO, "config", "--get-regexp", "^(url\\..*\\.(push)?insteadof|core\\.sshcommand|remote\\..*\\.(receivepack|proxy)|http\\..*proxy)$"], { cwd: k.pot, rokMs: 30_000, env: { ...okoljeOrodij(process.env, true), GIT_CONFIG_NOSYSTEM: "1", ...pripeto } });
   if (preusmeritve.koda === 0 && preusmeritve.izpis.trim()) ni("Nastavitve gita preusmerijo potisk ali ukaz ssh (insteadOf, sshCommand, receivepack, proxy): potiska ne izvedem.");
   // ponovni slepi pregled 44 #4: vsi naslovi (--all), natanko en za potisk; potisk na ta naslov, brez kavljev
   let naslov = "";
   for (const a of [["remote", "get-url", "--all", "origin"], ["remote", "get-url", "--push", "--all", "origin"]]) {
-    const urls = (await git(z, k.pot, a)).split("\n").map((u) => u.trim()).filter(Boolean);
+    const urls = (await git(z, k, a)).split("\n").map((u) => u.trim()).filter(Boolean);
     if (urls.length !== 1 || !pravi.test(urls[0]!)) ni(`origin ni ${REPOZITORIJ} (natanko en naslov).`);
     naslov = urls[0]!;
   }
-  const tokovi = await tokoviVCommitih(k.pot, o.commit, z);
+  const tokovi = await tokoviVCommitih(k, o.commit, z);
   if (tokovi.length) ni(`Novi commiti spreminjajo tokove ali zaupno gradnjo (${tokovi.slice(0, 5).join(", ")}): ta potisk opravi vodja po neodvisnem pregledu.`);
   const zadetki = await pregledZasebnosti(root, k.pot, o.commit, odv);
   if (zadetki.length) ni(`Pregled zasebnosti je ustavil potisk: ${zadetki.slice(0, 10).map((x) => `${x.commit.slice(0, 8)} ${x.datoteka || "-"}: ${x.vrsta}`).join("; ")}.`);
-  const commitov = (await git(z, k.pot, ["rev-list", "--count", o.commit, "--not", "--remotes=origin"])).trim();
-  // naloga 61: nastavitev kopije preverjena tik pred potiskom; globalna ostane (prijava gh), sistemska ne
-  await preveriNastavitveKopije(z, k.pot);
-  const r = await z("git", ["-C", k.pot, ...GIT_VARNO, "push", naslov, `${o.commit}:refs/heads/${k.veja}`], { cwd: k.pot, rokMs: 5 * 60_000, env: { ...okoljeOrodij(process.env, true), GIT_CONFIG_NOSYSTEM: "1" } });
+  const commitov = (await git(z, k, ["rev-list", "--count", o.commit, "--not", "--remotes=origin"])).trim();
+  // naloga 61: pripeta upravna mapa ali nastavitev kopije preverjena tik pred potiskom; globalna ostane (prijava gh), sistemska ne
+  const pripetoPotisk = await okoljeKopije(z, k);
+  const r = await z("git", ["-C", k.pot, ...GIT_VARNO, "push", naslov, `${o.commit}:refs/heads/${k.veja}`], { cwd: k.pot, rokMs: 5 * 60_000, env: { ...okoljeOrodij(process.env, true), GIT_CONFIG_NOSYSTEM: "1", ...pripetoPotisk } });
   if (r.koda !== 0) ni(`Potisk ni uspel (koda ${r.koda}).`);
   // krog 3 #10: potisk na naslov ne posodobi sledilne veje; brez nje bi naslednji pregled znova stel ze potisnjene commite
-  await z("git", ["-C", k.pot, ...GIT_VARNO, "update-ref", `refs/remotes/origin/${k.veja}`, o.commit], { cwd: k.pot, rokMs: 30_000, env: { ...okoljeOrodij(), ...GIT_OKOLJE_VARNO } });
+  await z("git", ["-C", k.pot, ...GIT_VARNO, "update-ref", `refs/remotes/origin/${k.veja}`, o.commit], { cwd: k.pot, rokMs: 30_000, env: { ...okoljeOrodij(), ...GIT_OKOLJE_VARNO, ...pripetoPotisk } });
   return { veja: k.veja, commit: o.commit, commitov: Number(commitov) || 0 };
 }
 

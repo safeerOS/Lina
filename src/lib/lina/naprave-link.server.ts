@@ -449,8 +449,9 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
         const n = await zaDejanje(k, b, a, "file");
         if (typeof n === "string") return napaka(n);
         // pregled PO svezem seznamu naprav, odtis (naprava, inode, velikost, cas) tik pred posiljanjem (slepi pregled 50, N2)
-        // naloga 61: pregleda in poslje se ZASEBNA kopija (0600 v mapi 0700), prebrana iz istega deskriptorja (O_NOFOLLOW): Control
-        // odpre po imenu kopijo, ki je nihce drug ne more zamenjati; preverjeni bajti so natanko poslani bajti
+        // naloga 61: pregleda in poslje se ZASEBNA kopija (0600 v mapi 0700 pod podatki Line, skrita v peskovnikih), prebrana iz istega
+        // deskriptorja (O_NOFOLLOW): Control odpre po imenu kopijo, ki je drugi uporabniki in peskovnik ne morejo zamenjati; preverjeni
+        // bajti so natanko poslani bajti
         const baza = odv.mapaPosiljanja?.() ?? path.join(root, "posiljanje");
         await mkdir(baza, { recursive: true, mode: 0o700 }).catch(() => undefined);
         const zac = await mkdtemp(path.join(baza, "p-")).catch(() => null);
@@ -463,7 +464,7 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
           const zdaj = await lstat(d.pot).catch(() => null);
           if (!zdaj?.isFile() || zdaj.dev !== vsebina.dev || zdaj.ino !== vsebina.ino || zdaj.size !== vsebina.size || zdaj.mtimeMs !== vsebina.mtimeMs) return napaka(b.datotekaSeJeSpremenila);
           const r = await klic(b, argumentiLinka({ ukaz: "send", naprava: n.id, vsebina: vsebina.kopija }), ROK_POSILJANJA_MS);
-          // shortcut: po roku Control morda se bere kopijo - ostane v <podatki>/posiljanje (0700), dokler je ne pocisti lastnik ali nov zagon
+          // shortcut: po roku Control morda se bere kopijo - ostane v <podatki>/posiljanje/p-* (0700) brez samodejnega ciscenja; ciscenje ob zagonu, ce bo rok pogost
           if (!r.ok && r.potekel) pocisti = false;
           if (!r.ok) return napaka(r.potekel ? b.posiljanjeNeznano : r.napaka);
           if (r.j.id !== n.id) return napaka(b.drugaNaprava);
@@ -521,7 +522,7 @@ async function preveriDatoteko(pot: string, b: Besedila, kopija: string): Promis
         if (bytesRead === 0) break;
         skupaj += bytesRead;
         if (skupaj > st.size) return b.datotekaSeJeSpremenila;
-        await k.write(kos, 0, bytesRead);
+        if ((await k.write(kos, 0, bytesRead)).bytesWritten !== bytesRead) return b.datotekaSeJeSpremenila;
       }
     } finally {
       await k.close();
