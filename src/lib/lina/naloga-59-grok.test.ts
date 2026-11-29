@@ -228,13 +228,15 @@ describe("naloga 59: najdbe slepega pregleda", () => {
     assert.ok(pred.indexOf(`--bind ${mapaSejeGroka(e.dom, z.kopija!)}`) > i, "seja kopije mora biti vezana ZA prekrivko");
   });
 
-  it("P2: preklic tekoce naloge v ozadju ustavi celo skupino procesov", async () => {
+  it("P2: preklic tekoce naloge v ozadju ustavi celo skupino procesov", async (t) => {
     const e = await okolje("p2");
     let pid = 0;
     e.o.zazeniOzadje = async (root, naloga, _u, cwd, okolje) => {
       pid = await zazeniGrokVOzadju(root, naloga, [process.execPath, "-e", "setInterval(() => {}, 1000)"], cwd, okolje, { dom: "/nikjer" });
       return pid;
     };
+    // rdeci tek ne sme viseti: proces se ubije tudi, ce preklic ne deluje
+    t.after(() => { try { process.kill(-pid, "SIGKILL"); } catch { /* ze ustavljen */ } });
     const s = await e.ukaz({ ukaz: "dodeli", agent: "grok-ozadje", mapa: e.projekt, besedilo: "Dodaj funkcijo vsota.", pogoj: "zdaj" });
     const z = s.naloge[0]!;
     assert.equal(z.stanje, "tece");
