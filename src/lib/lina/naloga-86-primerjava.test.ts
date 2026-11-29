@@ -11,8 +11,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
-import { saveBrain } from "./keys.server.ts";
-import { nastaviSamoMojeNaprave, SPOROCILO_SAMO_MOJE } from "./moje-naprave.server.ts";
+import { saveBrain, shraniLastniStreznik } from "./keys.server.ts";
+import { nastaviSamoMojeNaprave, SPOROCILO_SAMO_MOJE, zapisiMojoNapravo } from "./moje-naprave.server.ts";
+import type { callProvider } from "./providers.ts";
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
 import { nastaviToplePovezave } from "./povezave.server.ts";
 import {
@@ -34,6 +35,7 @@ const ODG_C = "Odgovor iz drugega vira o tisku majic.";
 const VPRASANJE = "Kako natisnem belo barvo na temno majico?";
 const A = "gemini|gemini-3.5-flash-lite";
 const B = "claude|claude-opus-5-5";
+const LOKALNI = "http://127.0.0.1:3186/v1";
 let zahtevki: string[] = [];
 let staroOkolje: string | undefined;
 
@@ -47,6 +49,7 @@ beforeEach(() => {
     zahtevki.push(u.hostname);
     if (u.hostname === "generativelanguage.googleapis.com") return Response.json({ candidates: [{ content: { parts: [{ text: ODG_G }] }, finishReason: "STOP" }] });
     if (u.hostname === "api.anthropic.com") return Response.json({ type: "message", content: [{ type: "text", text: ODG_C }], stop_reason: "end_turn" });
+    if (u.hostname === "127.0.0.1") return Response.json({ choices: [{ message: { content: "Lokalni odgovor." }, finish_reason: "stop" }] });
     throw new Error(`nepricakovan naslov ${u.hostname}`);
   }) as typeof fetch;
 });
@@ -117,6 +120,42 @@ describe("NALOGA-86 (1): slepa primerjava mozganov", () => {
     await nastaviSamoMojeNaprave(true, token, dir);
     await assert.rejects(zacniPrimerjavo({ vprasanje: VPRASANJE, a: A, b: B }, token, dir), (e: Error) => e.message === SPOROCILO_SAMO_MOJE);
     assert.deepEqual(zahtevki, []);
+  });
+
+  it("»Samo moje naprave« z enim lokalnim (potrjena naprava) in enim oblakom: tudi lokalna polovica ne gre ven", async () => {
+    const { dir, token } = await pripravi();
+    await shraniLastniStreznik({ naslov: LOKALNI, key: "lokalni-izmisljen-kljuc-0086", model: "qwen3-8b", uporabiZaPogovor: false }, token, dir);
+    await zapisiMojoNapravo(LOKALNI, "potrdil", dir);
+    const lokalni = (await stanjePrimerjave(token, dir)).mozgani.find((m) => m.id.startsWith("custom|"));
+    assert.ok(lokalni, "lokalni mozgani niso med izbiro");
+    await nastaviSamoMojeNaprave(true, token, dir);
+    zahtevki = [];
+    await assert.rejects(zacniPrimerjavo({ vprasanje: VPRASANJE, a: lokalni.id, b: A }, token, dir), (e: Error) => e.message === SPOROCILO_SAMO_MOJE);
+    assert.deepEqual(zahtevki, [], "polovica primerjave je sla ven");
+  });
+
+  it("klic ponudnika: izbrani model brez samodejne zamenjave in brez prehoda; »povratek« (drug model) ustavi primerjavo", async () => {
+    const { dir, token } = await pripravi();
+    const vhodi: Array<Parameters<typeof callProvider>[0]> = [];
+    const klic: typeof callProvider = async (v) => (vhodi.push(v), { ok: true, text: `odgovor ${v.model}` });
+    await zacniPrimerjavo({ vprasanje: VPRASANJE, a: A, b: B }, token, dir, { klic });
+    assert.equal(vhodi.length, 2);
+    for (const v of vhodi) {
+      assert.equal(v.brezZamenjave, true);
+      assert.equal((v.prehod as { vklop?: unknown } | undefined)?.vklop, false);
+      assert.equal(v.vsebinaKlica, false);
+      assert.ok((v.najvecZnakov ?? 0) >= 4000);
+    }
+    const zamenjan: typeof callProvider = async (v) => ({ ok: true, text: "x", ...(v.provider === "gemini" ? { povratek: "Lina je preklopila na drug model." } : {}) });
+    await assert.rejects(zacniPrimerjavo({ vprasanje: VPRASANJE, a: A, b: B }, token, dir, { klic: zamenjan }), /drug model/);
+  });
+
+  it("glas po izklopu stikala ni sprejet", async () => {
+    const { dir, token } = await pripravi();
+    const r = await zacniPrimerjavo({ vprasanje: VPRASANJE, a: A, b: B }, token, dir);
+    await nastaviPrimerjavo(false, token, dir);
+    await assert.rejects(glasujPrimerjavo({ id: r.id, glas: "1" }, token, dir), /izklopljena/);
+    assert.deepEqual((await stanjePrimerjave(token, dir)).izidi, []);
   });
 
   it("izklopljeno stikalo zavrne primerjavo brez zahtevka; vklop jo vrne", async () => {

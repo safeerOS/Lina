@@ -27,6 +27,12 @@ describe("NALOGA-86 (2): razvrscanje poste", () => {
     ["novicnik s »takoj« ni nujen", { od: "newsletter@trgovina.example", zadeva: "Akcija! Kupite takoj", besedilo: "Odjava od novic spodaj." }, "novice"],
     ["no-reply potrditev narocila ni povprasevanje", { od: "no-reply@trgovina.example", zadeva: "Potrditev naročila", besedilo: "Hvala za naročilo." }, "novice"],
     ["navadno sporocilo", { od: "kolega@podjetje.example", zadeva: "Sestanek", besedilo: "Se vidimo v sredo." }, "ostalo"],
+    // slepi pregled 86 (4): lazni zadetki
+    ["»takoj ko« ni nujno", { od: "a@b.example", zadeva: "Fotografije", besedilo: "Pošljite jih takoj ko boste utegnili." }, "ostalo"],
+    ["»danes dobil« ni »danes do«", { od: "a@b.example", zadeva: "Paket", besedilo: "Paket sem danes dobil, hvala." }, "ostalo"],
+    ["»računam na vas« ni racun", { od: "a@b.example", zadeva: "Sejem", besedilo: "Računam na vas v petek." }, "ostalo"],
+    ["promocijske majice so povprasevanje, ne novice", { od: "kupec@x.example", zadeva: "Majice", besedilo: "Zanima me cena promocijskih majic." }, "povprasevanje"],
+    ["noga novicnika na koncu dolgega besedila", { od: "info@trgovina.example", zadeva: "Takoj izkoristite", besedilo: `${"Besedilo novice. ".repeat(80)}Unsubscribe` }, "novice"],
   ];
   for (const [ime, p, vrsta] of primeri) {
     it(ime, () => assert.equal(razvrstiSporocilo(p), vrsta));

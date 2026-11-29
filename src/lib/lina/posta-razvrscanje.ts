@@ -23,19 +23,23 @@ const ZACETEK = 600;
 
 /** Zacetek besede tudi pred c/s/z s stresico (JS \b pozna samo ASCII). */
 const beseda = (vzorec: string) => new RegExp(`(?<![\\p{L}\\d])(?:${vzorec})`, "iu");
-const NUJNO = beseda("nujn|takoj|urgent|asap|zadnji opomin|final notice|immediately|[cč]im prej|do danes|danes do|rok je danes|deadline today");
+/** Konec besede (za cele besede in besedne zveze, ne korene). */
+const K = "(?![\\p{L}\\d])";
+// slepi pregled 86 (4): »takoj ko« ni nujnost, »danes dobil« ni »danes do«, »računam« ni racun, »promocijske majice« niso novice
+const NUJNO = beseda(`nujn|takoj(?!\\s+ko${K})|urgent|asap${K}|zadnji opomin|final notice|immediately|[cč]im prej${K}|do danes${K}|danes do${K}|rok je danes|deadline today`);
 const POVPRASEVANJE = beseda("povpra[sš]evanj|ponudb|predra[cč]un|cenik|zanima me|zanimajo me|naro[cč]il|quote|quotation|inquiry|enquiry|request for proposal|price list");
-const RACUN = beseda("ra[cč]un(?!aln|sk)|faktur|invoice|pla[cč]il|opomin|dobropis|payment|receipt");
-const NOVICE = beseda("newsletter|novi[cč]nik|e-?novice|odjava od|unsubscribe|akcij\\p{L}* tedna|promo|webinar");
+const RACUN = beseda("ra[cč]un(?!aln|sk|am|a[sš]|ate|ajo|anj)|faktur|invoice|pla[cč]il|opomin|dobropis|payment|receipt");
+const NOVICE = beseda(`newsletter|novi[cč]nik|e-?novice|odjava od|unsubscribe|akcij\\p{L}* tedna${K}|webinar`);
 const BREZ_ODGOVORA = /(?<![\p{L}\d])(?:no-?reply|ne-?odgovarjaj|newsletter|news|marketing|obvestila)@/iu;
 
 export function razvrstiSporocilo(p: { od?: string; zadeva?: string; besedilo?: string }): VrstaPoste {
   const zadeva = p.zadeva ?? "";
   const od = p.od ?? "";
-  const telo = (p.besedilo ?? "").slice(0, ZACETEK);
+  const celo = p.besedilo ?? "";
+  const telo = celo.slice(0, ZACETEK);
   const vse = `${zadeva}\n${telo}`;
-  // nujnost iz zadeve ali besedila; mnozicna posta (no-reply, novicnik) ni nujna, tudi ce pise »takoj«
-  const mnozicna = BREZ_ODGOVORA.test(od) || NOVICE.test(vse);
+  // nujnost iz zadeve ali besedila; mnozicna posta (no-reply, novicnik) ni nujna, tudi ce pise »takoj«; noga novicnika je na koncu
+  const mnozicna = BREZ_ODGOVORA.test(od) || NOVICE.test(vse) || NOVICE.test(celo.slice(-ZACETEK));
   if (!mnozicna && NUJNO.test(vse)) return "nujno";
   if (!mnozicna && POVPRASEVANJE.test(vse)) return "povprasevanje";
   if (RACUN.test(zadeva) || (!mnozicna && RACUN.test(telo))) return "racun";
