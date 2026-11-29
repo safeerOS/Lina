@@ -61,6 +61,7 @@ export function potiTeka(root: string, naloga: string): { dnevnik: string; izid:
 }
 
 const ROK_GLAVE_MS = 10_000;
+export const NAJVEC_POVEZAV = 64;
 export type Povezi = (gostitelj: string, vrata: number) => net.Socket;
 
 /**
@@ -108,9 +109,15 @@ export async function zazeniPosrednikGroka(mapa: string, povezi: Povezi = (g, v)
     };
     c.on("data", beri);
   });
+  // slepi pregled 70 #3: najvec NAJVEC_POVEZAV hkrati (deskriptorji Line); napaka po zagonu (EMFILE) ne podre Line
+  streznik.maxConnections = NAJVEC_POVEZAV;
   await new Promise<void>((r, z) => {
     streznik.once("error", z);
-    streznik.listen(vticnica, () => r());
+    streznik.listen(vticnica, () => {
+      streznik.off("error", z);
+      streznik.on("error", () => undefined);
+      r();
+    });
   });
   return {
     vticnica,
@@ -160,9 +167,11 @@ export async function zazeniGrokVOzadju(
   let cas = false;
   let obdelanih = 0;
 
-  odpriTekVLini(root, naloga, cwd, await ownerExists(root));
-  const otrok = spawn(ukaz[0]!, ukaz.slice(1), { cwd, env: okolje, detached: true, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, shell: false });
+  let otrok: ReturnType<typeof spawn>;
+  // slepi pregled 70 #3: tudi izjema pred zagonom (ownerExists, odpriTekVLini, sinhroni spawn) zapre posrednik
   try {
+    odpriTekVLini(root, naloga, cwd, await ownerExists(root));
+    otrok = spawn(ukaz[0]!, ukaz.slice(1), { cwd, env: okolje, detached: true, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, shell: false });
     await new Promise<void>((r, z) => {
       otrok.once("spawn", () => r());
       otrok.once("error", z);

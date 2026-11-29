@@ -18,7 +18,7 @@ import { potrdiOpozorilo } from "./opozorilo.server.ts";
 import { AGENTI, pozivZaClaude } from "./claude-naloge.ts";
 import { najdiNaPoti, podpisSeznama, ukazClaudeNalog, type Odvisnosti, type PreverbaZagona } from "./claude-naloge.server.ts";
 import { GROK_GOSTITELJI, MAPA_OMREZJA_V_PESKOVNIKU, VRATA_POSREDNIKA, argvGrokOzadje, ciljPosrednika, ukazZPosredovalnikom } from "./grok-ozadje.ts";
-import { potiTeka, zazeniPosrednikGroka } from "./grok-ozadje.server.ts";
+import { NAJVEC_POVEZAV, potiTeka, zazeniPosrednikGroka } from "./grok-ozadje.server.ts";
 import { nevarnaNastavitev } from "./razvojni-tok.server.ts";
 import { jeLininTokPosiljanja } from "./n8n.server.ts";
 import { sestaviTokIzOpisa } from "./n8n.ts";
@@ -103,6 +103,24 @@ describe("naloga 70 #1: Grok v ozadju brez omrezja gostitelja", () => {
     p.zapri();
     cilj.close();
     await assert.rejects(zazeniPosrednikGroka(mapa));
+  });
+
+  it("posrednik: najvec NAJVEC_POVEZAV hkratnih povezav, naslednja je zaprta", async () => {
+    const mapa = path.join(await realpath(await mkdtemp(path.join(os.tmpdir(), "n70m-"))), "o");
+    const p = await zazeniPosrednikGroka(mapa);
+    const odprte: net.Socket[] = [];
+    for (let i = 0; i < NAJVEC_POVEZAV; i++) {
+      await new Promise<void>((r) => { const c = net.connect(p.vticnica, () => r()); odprte.push(c); c.on("error", () => undefined); });
+    }
+    const zaprta = await new Promise<boolean>((r) => {
+      const c = net.connect(p.vticnica);
+      c.on("error", () => undefined);
+      c.on("close", () => r(true));
+      setTimeout(() => r(false), 3000).unref();
+    });
+    assert.equal(zaprta, true);
+    for (const c of odprte) c.destroy();
+    p.zapri();
   });
 
   it("pravi bwrap: proces v peskovniku ne doseze streznika na loopbacku gostitelja, prek posrednika pa samo seznam", async (t) => {
