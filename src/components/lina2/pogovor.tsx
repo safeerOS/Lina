@@ -333,7 +333,10 @@ export function AsistentPanel({
       const izid = await asistentSibkejsiFn({ data: { id: p.id } });
       if (!ziv.current) return;
       setSporocila(izid.zgodovina);
-      if (!izid.ok) setNapaka(sporociloStreznika(izid.sporocilo));
+      // drugi krog #8: tudi ta pot lahko doseze dnevno mejo - vprasanje z gumbom, ne »napaka streznika«
+      const meja = "mejaPorabe" in izid && izid.mejaPorabe === true;
+      if (meja) setMejaPorabe(true);
+      if (!izid.ok) setNapaka(meja ? izid.sporocilo : sporociloStreznika(izid.sporocilo));
       else setBesedilo((prej) => (prej === p.besedilo ? "" : prej));
     } catch (e) {
       setNapaka(fault(e));

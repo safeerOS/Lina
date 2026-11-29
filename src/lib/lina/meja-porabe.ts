@@ -20,6 +20,7 @@ export const NAJMANJ_DNEVNA_MEJA = 10_000;
 export const NAJVEC_DNEVNA_MEJA = 100_000_000;
 export const PRIVZETA_MEJA_PORABE: NastavitveMejePorabe = { vklop: true, dnevnaMejaZetonov: PRIVZETA_DNEVNA_MEJA_ZETONOV };
 const NAJVEC_DNI = 62;
+const NAJVEC_DNI_NALAGANJE = 400;
 const NAJVEC_ODOBRITEV = 100;
 const PONUDNIKI: ReadonlySet<string> = new Set<BrainProvider>(["gemini", "vertex", "openai", "claude", "grok", "openrouter", "omniroute", "custom"]);
 const DAN = /^\d{4}-\d{2}-\d{2}$/;
@@ -43,6 +44,17 @@ export function normirajMejoPorabe(v: unknown, prej: NastavitveMejePorabe = PRIV
     dnevnaMejaZetonov:
       typeof m === "number" && Number.isFinite(m) ? Math.min(NAJVEC_DNEVNA_MEJA, Math.max(NAJMANJ_DNEVNA_MEJA, Math.floor(m))) : prej.dnevnaMejaZetonov,
   };
+}
+
+/**
+ * Vnos meje v obrazcu: samo cela stevila - stevke ali skupine po 3 z locilom tisocic (sl ».«, en »,«, presledek). Decimalke, eksponent
+ * in vrednosti izven meja vrnejo null (napaka v vmesniku, ne tihi popravek na strezniku).
+ */
+export function razberiVnosMeje(vnos: string): number | null {
+  const v = vnos.trim();
+  if (!/^\d+$/.test(v) && !/^\d{1,3}([.,\s\u00a0]\d{3})+$/.test(v)) return null;
+  const n = Number(v.replace(/\D/g, ""));
+  return Number.isSafeInteger(n) && n >= NAJMANJ_DNEVNA_MEJA && n <= NAJVEC_DNEVNA_MEJA ? n : null;
 }
 
 /** Steje se vse razen lokalnih mozganov Line in brezplacnih modelov (en vir: oceniModel cena 0). Lasten strezik se steje (lahko je prehod v oblak). */
@@ -86,18 +98,19 @@ export function normirajDnevnik(v: unknown): DnevnikPorabe {
   if (jeObjekt(o.opozorjeno) && typeof o.opozorjeno.dan === "string" && jeDan(o.opozorjeno.dan)) {
     d.opozorjeno = { dan: o.opozorjeno.dan, pri: celo(o.opozorjeno.pri) };
   }
-  obrezi(d);
+  // ob nalaganju danes ni znan: ohlapna meja (proti napihnjeni datoteki), natancno obrezovanje ob pristevanju
+  obrezi(d, undefined, NAJVEC_DNI_NALAGANJE);
   return d;
 }
 
 /**
- * Najvec NAJVEC_DNI dni. slepi pregled 85 #4: z danes se zavrzejo tudi dnevi PO danasnjem (podtaknjeni ali napacna ura), sicer bi
- * 62 »prihodnjih« dni vsak dan izrinilo danasnjega in meja ne bi nikoli veljala.
+ * Najvec `najvec` dni; najstarejsi odidejo, DANASNJI NIKOLI (slepi pregled 85 #4 in drugi krog #2, #3): podtaknjeni »prihodnji« dnevi
+ * ne izrinejo danasnjega, ura v preteklosti (zagon brez NTP) pa ne izbrise pravih dni.
  */
-function obrezi(d: DnevnikPorabe, danes?: string): void {
-  if (danes) for (const dan of Object.keys(d.dnevi)) if (dan > danes) delete d.dnevi[dan];
-  const dnevi = Object.keys(d.dnevi).sort();
-  for (const dan of dnevi.slice(0, Math.max(0, dnevi.length - NAJVEC_DNI))) delete d.dnevi[dan];
+function obrezi(d: DnevnikPorabe, danes?: string, najvec = NAJVEC_DNI): void {
+  const dnevi = Object.keys(d.dnevi).filter((k) => k !== danes).sort();
+  const prevec = Object.keys(d.dnevi).length - najvec;
+  for (const dan of dnevi.slice(0, Math.max(0, prevec))) delete d.dnevi[dan];
 }
 
 export function pristejPorabo(d: DnevnikPorabe, dan: string, provider: BrainProvider, zetoni: number): void {
@@ -125,6 +138,8 @@ export function stopnjaMeje(n: NastavitveMejePorabe, d: DnevnikPorabe, dan: stri
 }
 
 export type PovzetekPorabe = NastavitveMejePorabe & {
+  /** Stanja na disku ni bilo mogoce prebrati: meja velja s stevcem v pomnilniku, nic se ne zapise. */
+  samoPomnilnik?: true;
   dan: string;
   danes: DanPorabe;
   mesec: { zetoni: number; klici: number };

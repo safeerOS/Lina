@@ -997,7 +997,7 @@ export async function asistentPogovor(
 }
 
 /** Naloga 49 (tocka 2): lastnikov klik »Da, uporabi sibkejsega« - porabi ponudbo (enkratno) in odgovori na TO sporocilo s sibkejsim modelom. */
-export async function asistentPogovorSibkejsi(id: unknown, token: string | null, dir?: string): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[] }> {
+export async function asistentPogovorSibkejsi(id: unknown, token: string | null, dir?: string): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; mejaPorabe?: true }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const p = typeof id === "string" ? ponudbeSibkejsega.get(id) : undefined;
