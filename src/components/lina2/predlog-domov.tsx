@@ -50,9 +50,12 @@ export function PredlogDomov({ pripete, dovoljene, imePloscice, imeZaslona, onDo
   }
   return (
     <aside className="lina-osebni-predlog" aria-labelledby="lina-osebni-predlog-naslov" aria-live="polite">
-      <p id="lina-osebni-predlog-naslov" className="lina-osebni-predlog-naslov">{vstavi(t2("prdBesedilo"), { p: ime })}</p>
-      <p className="lina-osebni-predlog-ker">{vstavi(t2("prdKer"), { s: zaslon, d: String(predlog.dni), n: String(predlog.obiskov) })}</p>
-      {poln ? <p className="lina-osebni-predlog-ker">{t2("prdPolno")}</p> : null}
+      {/* en odstavek: pri 1366x768 kartica ne sme seci pod spodnjo vrstico z ukazom (meritev) */}
+      <p className="lina-osebni-predlog-ker">
+        <strong id="lina-osebni-predlog-naslov" className="lina-osebni-predlog-naslov">{vstavi(t2("prdBesedilo"), { p: ime })}</strong>{" "}
+        {vstavi(t2("prdKer"), { s: zaslon, d: String(predlog.dni), n: String(predlog.obiskov) })}
+        {poln ? ` ${t2("prdPolno")}` : null}
+      </p>
       <div className="lina-osebni-predlog-gumbi">
         {poln ? null : (
           <button type="button" className={`lina-gumb-majhen ${FOKUS}`} disabled={zaposlen} onClick={() => onDodaj(predlog.ploscica)}>

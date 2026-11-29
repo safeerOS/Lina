@@ -1852,14 +1852,14 @@
 
 /* NALOGA-67: osebni predlog na Domovu (pod ploscicami; ne prekrije obraza, kompakten) */
 .lina-osebni-predlog {
-  margin-top: .8rem;
-  padding: .7rem .9rem;
+  margin-top: .6rem;
+  padding: .5rem .8rem;
   border: 1px solid var(--color-rule);
   border-radius: 1rem;
   background: var(--color-surface);
   color: var(--color-ink);
   font-size: .85rem;
 }
-.lina-osebni-predlog-naslov { font-weight: 600; margin: 0; }
-.lina-osebni-predlog-ker { margin: .2rem 0 0; color: var(--color-moss); font-size: .78rem; }
-.lina-osebni-predlog-gumbi { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+.lina-osebni-predlog-naslov { font-weight: 600; color: var(--color-ink); }
+.lina-osebni-predlog-ker { margin: 0; color: var(--color-moss); font-size: .78rem; line-height: 1.35; }
+.lina-osebni-predlog-gumbi { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .35rem; }
