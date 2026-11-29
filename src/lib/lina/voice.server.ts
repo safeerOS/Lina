@@ -991,6 +991,13 @@ async function obdelajVoiceZahtevo(
           await zRezervo(opravilo.razlog || (imaGlas ? "glasNapaka" : "glasNiVertex"), opravilo.status, "odgovor");
           return zakljuci(govor(result.reply, null, origin));
         }
+        // Naloga 47: priprava kosov se bere z diska (activeBrain, jePripravljen); zadnji skok ali skok po trdi meji ne sme vrniti
+        // se enega Redirecta (peti skok, cez mejo obrata) - kot spodaj pri kosih v teku gre odgovor v rezervo. Odklopnika ne sprozimo:
+        // zamudil je model (besedilo), ne sinteza; kot pri !result zgoraj.
+        if (zadnje || ostane() <= 0) {
+          await zRezervo("glasPrepozen", null, "odgovor");
+          return zakljuci(govor(result.reply, null, origin));
+        }
         return poslji(`${await vmesniStavek(povzetek)}${skokNa(od)}`);
       }
       // Kosi od »od« naprej, ki so ze pripravljeni: predvajamo jih v vrstnem redu, vsakega natanko enkrat.

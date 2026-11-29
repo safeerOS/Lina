@@ -25,6 +25,7 @@ import {
   ponastaviOdklopnik,
   PREMOR_OMEJITVE_MS,
   solZvoka,
+  sproziOdklopnik,
   stanjeGlasu,
   ustaviCiscenjeZvoka,
   ZAMIKI_PRIPRAVE_MS,
@@ -204,10 +205,16 @@ describe("naloga G3c: odgovor modela ne pade v glas posrednika", { concurrency: 
     assert.equal(NAJVEC_CAKANJ, 4);
     const dir = await poZagonu();
     const visi = zapora();
-    lazniGlas([{ vzorec: /hrastov les|sporočite/, visi }]);
+    const klici = lazniGlas([{ vzorec: /hrastov les|sporočite/, visi }]);
     let zdaj = 1_800_000_000_000;
     const moznosti = { model, cakajMs: 5, cakajNaprejMs: 5, ura: () => zdaj };
+    // Naloga 47 (29. 11. 2026): lazna ura preskoci 12 s, resnicnega casa pa je bilo ~10 ms; pod obremenitvijo obrat (zapis na
+    // disk) takrat se ni bil koncan in zahteva je pravilno vrnila skok (besedila ni, rezerve ni mogoce povedati). Preizkus
+    // trde meje zato najprej pocaka, da je besedilo znano in sinteza obeh kosov tece (dogodek, ne cas).
+    const steviloPrvih = () => klici.filter((besedilo) => besedilo === PRVI).length;
     await doOdgovoraModela(dir, "CA-G3C-2", moznosti);
+    await dokler(() => steviloPrvih() === 1 && klici.includes(DRUGI));
+    assert.ok(steviloPrvih() === 1 && klici.includes(DRUGI), "sinteza odgovora se ni zacela");
     zdaj += TRDA_MEJA_OBRATA_MS - 1;
     assert.match(await klic(dir, "/api/voice/turn?obr=2&cak=1", { CallSid: "CA-G3C-2", From: OD }, moznosti), /cak=2/);
     zdaj += 1;
@@ -221,12 +228,43 @@ describe("naloga G3c: odgovor modela ne pade v glas posrednika", { concurrency: 
     ponastaviOdklopnik();
     const drugi = await poZagonu();
     await doOdgovoraModela(drugi, "CA-G3C-2B", moznosti);
+    // Isto kot zgoraj: brez zapisanega obrata bi cak=4 povedal »nisemSlisala« iz posnetka (<Play>), ne rezerve.
+    await dokler(() => steviloPrvih() === 2);
+    assert.equal(steviloPrvih(), 2, "sinteza drugega odgovora se ni zacela");
     for (let k = 1; k < NAJVEC_CAKANJ; k += 1) {
       assert.match(await klic(drugi, `/api/voice/turn?obr=2&cak=${k}`, { CallSid: "CA-G3C-2B", From: OD }, moznosti), new RegExp(`cak=${k + 1}<`));
     }
     const zadnji = await klic(drugi, `/api/voice/turn?obr=2&cak=${NAJVEC_CAKANJ}`, { CallSid: "CA-G3C-2B", From: OD }, moznosti);
     assert.match(zadnji, /<Say language="sl-SI">/);
     assert.doesNotMatch(zadnji, /cak=/);
+    visi.spusti();
+  });
+
+  it("zadnji skok po trdi meji: besedilo pride med cakanjem, kosi se niso pripravljeni - rezerva, nikoli peti skok", async () => {
+    // Naloga 47 (29. 11. 2026): med »besedilo znano« in »kosi nastavljeni« zvokPoKosih bere disk (activeBrain v pravem klicu,
+    // jePripravljen ob odprtem odklopniku). Zahteva cak=4 je takrat vrnila Redirect cak=5 namesto rezerve. Obrat zadrzi preizkus,
+    // odprt odklopnik da bralni korak brez lazne ure; vrstni red je dolocen, ne odvisen od obremenitve racunalnika.
+    const dir = await poZagonu();
+    const visi = zapora();
+    const obrat = zapora();
+    lazniGlas([{ vzorec: /hrastov les|sporočite/, visi }]);
+    let zdaj = 1_800_000_000_000;
+    const moznosti = { model, cakajMs: 5, cakajNaprejMs: 5, ura: () => zdaj, zadrziObrat: () => obrat.caka };
+    await doOdgovoraModela(dir, "CA-G3C-2C", moznosti);
+    for (let k = 1; k < NAJVEC_CAKANJ; k += 1) {
+      assert.match(await klic(dir, `/api/voice/turn?obr=2&cak=${k}`, { CallSid: "CA-G3C-2C", From: OD }, moznosti), new RegExp(`cak=${k + 1}<`));
+    }
+    zdaj += TRDA_MEJA_OBRATA_MS;
+    sproziOdklopnik(dir);
+    const zadnji = klic(dir, `/api/voice/turn?obr=2&cak=${NAJVEC_CAKANJ}`, { CallSid: "CA-G3C-2C", From: OD }, { ...moznosti, cakajNaprejMs: 3_000 });
+    // Zahteva ze caka na besedilo (vrstica »zadnje« v oddaj), sele nato se obrat zapise.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    obrat.spusti();
+    const twiml = await zadnji;
+    assert.doesNotMatch(twiml, /cak=/);
+    assert.match(twiml, /<Say language="sl-SI">Na voljo imamo hrastov les\. Prosim, sporočite/);
+    assert.match(twiml, /<Gather [^>]*turn\?obr=3"/);
+    assert.deepEqual((await dnevnik(dir)).map((z) => [z.razlog, z.kje]), [["glasPrepozen", "odgovor"]]);
     visi.spusti();
   });
 
