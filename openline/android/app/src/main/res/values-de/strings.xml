@@ -536,6 +536,7 @@
     <string name="assistant_auto_limit">Lina hat in dieser Aufgabe bereits %1$d-mal geantwortet.</string>
     <string name="assistant_secret_confirm">Die Nachricht enthält etwas, das wie ein Geheimnis aussieht (%1$s). Trotzdem an den Computer senden?</string>
     <string name="assistant_secret_send_once">Einmal senden</string>
+    <string name="local_task_skrivnost">Ich habe die Aufgabe nicht an den Computer gesendet: Sie enthält %1$s. Wenn Sie sie wirklich senden möchten, senden Sie sie selbst im Tab Computer.</string>
     <string name="assistant_auto_no_brain">Für Lina ist kein Modell eingerichtet.</string>
     <string name="assistant_auto_busy">Senden ist belegt.</string>
     <!-- Kljuc OpenRouter samo za asistentko (lastnik 24. 11. 2026) -->

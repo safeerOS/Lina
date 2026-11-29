@@ -69,9 +69,9 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
     /** Koncana naloga, ki jo telefon se spremlja: Claude Code jo lahko odpre znova (lastnik v terminalu ali odgovor). */
     private var spremljana: String? = null
     /** Samodejni odgovori Line: najvec 2 na nalogo (naloga 41), lastnik jih lahko ustavi (SamodejniOdgovor.Stevec, preizkusi v modulu samostojna). */
-    val samodejni = si.safeer.lina.samostojna.SamodejniOdgovor.Stevec()
+    val samodejni = si.safeer.lina.samostojna.SamodejniOdgovor.SKUPNI_STEVEC
     /** Naloga 41: povzetek samodejnih odgovorov in prepuscenih odlocitev za lastnika (DialerActivity.onResume). */
-    val povzetekSamodejnih = si.safeer.lina.samostojna.SamodejniOdgovor.Povzetek()
+    val povzetekSamodejnih = si.safeer.lina.samostojna.SamodejniOdgovor.SKUPNI_POVZETEK
     /** Klic ob vprasanju Claude Code (glavna nit): id naloge, besedilo naloge, vprasanje. */
     var naVprasanje: ((String, String, String) -> Unit)? = null
     /** Klic ob uspesnem izidu naloge (glavna nit): id, besedilo naloge, izid - Lina ga pregleda (23. 11. 2026, tocka (c)). */

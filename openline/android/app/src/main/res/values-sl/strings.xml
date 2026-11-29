@@ -537,6 +537,7 @@
     <string name="assistant_auto_limit">Lina je v tej nalogi odgovorila že %1$d-krat.</string>
     <string name="assistant_secret_confirm">Sporočilo vsebuje nekaj, kar je videti kot skrivnost (%1$s). Ga res pošljem računalniku?</string>
     <string name="assistant_secret_send_once">Pošlji enkrat</string>
+    <string name="local_task_skrivnost">Naloge nisem poslala računalniku: vsebuje %1$s. Če jo res želite poslati, jo pošljite sami v zavihku Računalnik.</string>
     <string name="assistant_auto_no_brain">Lina nima nastavljenega modela.</string>
     <string name="assistant_auto_busy">Pošiljanje je zasedeno.</string>
     <!-- Kljuc OpenRouter samo za asistentko (lastnik 24. 11. 2026) -->

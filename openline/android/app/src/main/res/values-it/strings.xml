@@ -536,6 +536,7 @@
     <string name="assistant_auto_limit">Lina ha già risposto %1$d volte in questa attività.</string>
     <string name="assistant_secret_confirm">Il messaggio contiene qualcosa che sembra un segreto (%1$s). Inviarlo comunque al computer?</string>
     <string name="assistant_secret_send_once">Invia una volta</string>
+    <string name="local_task_skrivnost">Non ho inviato l\'attività al computer: contiene %1$s. Se vuoi davvero inviarla, inviala tu dalla scheda Computer.</string>
     <string name="assistant_auto_no_brain">Lina non ha un modello configurato.</string>
     <string name="assistant_auto_busy">L’invio è occupato.</string>
     <!-- Kljuc OpenRouter samo za asistentko (lastnik 24. 11. 2026) -->

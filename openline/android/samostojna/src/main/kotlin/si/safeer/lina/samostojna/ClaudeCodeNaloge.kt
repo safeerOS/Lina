@@ -163,6 +163,13 @@ object SamodejniOdgovor {
      */
     const val NAJVEC_NA_NALOGO = VarovalaAgentov.PRIVZETO_NAJVEC_OBRATOV / 2
     const val NAJVEC_ZNAKOV = 2000
+
+    /**
+     * Naloga 41 (slepi pregled T2/T3): en stevec in en povzetek za ves proces aplikacije - nova Activity (zasuk, ponovno odprtje) meje in
+     * lastnikove ustavitve ne ponastavi. shortcut: smrt procesa ju izgubi; trajna shramba, ce se izkaze potrebna.
+     */
+    val SKUPNI_STEVEC by lazy { Stevec() }
+    val SKUPNI_POVZETEK by lazy { Povzetek() }
     private const val OZNAKA_LASTNIK = "[[vprasaj_lastnika:"
 
     sealed class Odlocitev {
@@ -286,7 +293,7 @@ object SamodejniOdgovor {
 
     /**
      * Naloga 41 (tocka 6): kar je Lina medtem sama odgovorila ali prepustila lastniku; ob naslednjem odprtju en povzetek (ne obvestilo
-     * za vsako sporocilo). shortcut: samo v pomnilniku aplikacije (ponovni zagon ga izgubi), trajna shramba ce lastnik zeli.
+     * za vsako sporocilo). shortcut: samo v pomnilniku procesa (SKUPNI_POVZETEK; smrt procesa ga izgubi), trajna shramba ce lastnik zeli.
      */
     class Povzetek {
         private val odgovorila = ArrayList<String>()

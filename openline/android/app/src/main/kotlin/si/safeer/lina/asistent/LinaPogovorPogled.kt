@@ -827,6 +827,9 @@ class LinaPogovorPogled(
      * racunalnik -> »nisem mogla poslati« in ponudba, da jo telefon shrani in poslje, ko bo racunalnik dosegljiv.
      */
     private fun predajNalogo(asist: Asistent, besedilo: String) {
+        // naloga 41 (slepi pregled T1): Linina naloga s skrivnostjo ne gre racunalniku sama - lastnik jo lahko poslje sam (potrditev)
+        val zadetki = si.safeer.lina.samostojna.VarovalaAgentov.pregledOdhodnega(besedilo)
+        if (zadetki.isNotEmpty()) return obvestilo(a.getString(R.string.local_task_skrivnost, si.safeer.lina.samostojna.VarovalaAgentov.opisZadetkov(zadetki)))
         posljiRacunalniku(besedilo) { izid, id -> izidNaloge(asist, besedilo, izid, id, ponudiShranitev = true) }
     }
 

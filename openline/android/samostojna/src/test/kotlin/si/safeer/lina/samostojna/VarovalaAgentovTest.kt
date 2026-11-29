@@ -85,6 +85,16 @@ class VarovalaAgentovTest {
     }
 
     @Test
+    fun `skupni stevec in povzetek sta en primerek za ves proces`() {
+        assertTrue(SamodejniOdgovor.SKUPNI_STEVEC === SamodejniOdgovor.SKUPNI_STEVEC)
+        assertTrue(SamodejniOdgovor.SKUPNI_POVZETEK === SamodejniOdgovor.SKUPNI_POVZETEK)
+        val kontroler = listOf("../app/src/main/kotlin/si/safeer/lina/asistent/AsistentKontroler.kt", "app/src/main/kotlin/si/safeer/lina/asistent/AsistentKontroler.kt")
+            .map(::File).first { it.isFile }.readText()
+        assertTrue("SamodejniOdgovor.SKUPNI_STEVEC" in kontroler && "SamodejniOdgovor.SKUPNI_POVZETEK" in kontroler, "Activity ne sme ustvariti svojega stevca")
+        assertTrue("if (!samodejno) samodejni.ponastavi(id)" in kontroler, "lastnikov odgovor ponastavi stevec")
+    }
+
+    @Test
     fun `povzetek samodejnih ob odprtju enkrat`() {
         val p = SamodejniOdgovor.Povzetek()
         assertNull(p.prevzemi())
@@ -112,6 +122,6 @@ class VarovalaAgentovTest {
     }
 
     companion object {
-        const val SHA_VEKTORJEV = "42202adc09060ea05884659201b284a77efe81f7643d7652d0665956b31a6623"
+        const val SHA_VEKTORJEV = "610e14b28acc625b0242232179d4f9288beea4b8cbcb7db0ab9484b077036d45"
     }
 }
