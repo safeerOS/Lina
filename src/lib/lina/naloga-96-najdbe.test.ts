@@ -1,11 +1,15 @@
 // NALOGA-96: prave, a v nalogi 87 nepopravljene najdbe (POROCILO-87.md). Vsak preizkus pade brez popravka (rdeci tek v porocilu).
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, mkdtemp, realpath, symlink, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, it } from "node:test";
 import { callProvider } from "./providers.ts";
 import { lastniZahtevek } from "./lastni-streznik.ts";
+import { HRAMBA_KOPIJE_MS, orodjaNaprav, pocistiStareKopije, type IzidLinka, type IzvajalecLinka } from "./naprave-link.server.ts";
+import type { KontekstOrodja } from "./orkestrator.ts";
 
 const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const praviFetch = globalThis.fetch;
@@ -70,5 +74,81 @@ describe("R3-16b: vhod lastnega streznika in prehoda ni tiho odrezan na 4000", (
     assert.equal(r.ok, true);
     assert.equal(telesa.length, 1, "en klic, prek prehoda");
     assert.equal(zadnja(telesa[0]!).length, 9000);
+  });
+});
+
+describe("R1-12b: zasebne kopije posiljanja (posiljanje/p-*)", () => {
+  const NALOGA = "o-0123456789abcdef";
+  const NAPRAVE = { ok: true, devices: [{ id: "tel-2", name: "Testni telefon", platform: "phone", kind: "screen", capabilities: ["text", "file"], this: false }] };
+  const k: KontekstOrodja = { nalogaId: NALOGA, signal: new AbortController().signal, potrjeno: true };
+
+  async function pripravi(send: IzidLinka) {
+    const baza = await realpath(await mkdtemp(path.join(tmpdir(), "lina-n96-")));
+    const dovoljena = path.join(baza, "dovoljena");
+    const posiljanje = path.join(baza, "posiljanje");
+    await mkdir(dovoljena);
+    await writeFile(path.join(dovoljena, "zapis.txt"), "navadno besedilo\n");
+    const klici: string[][] = [];
+    const izvedi: IzvajalecLinka = async (_p, args) => {
+      klici.push(args);
+      if (args[0] === "devices") return { koda: 0, stdout: JSON.stringify(NAPRAVE), potekel: false, ni: false };
+      if (args[0] === "send") return send;
+      throw new Error(`nepricakovan podukaz ${args[0]}`);
+    };
+    const dovoljenaPot = async (_r: string, p: unknown) => (typeof p === "string" && p.startsWith(dovoljena + path.sep) ? { pot: await realpath(p) } : { napaka: "ni" });
+    const o = new Map(orodjaNaprav("/nikjer", dovoljenaPot, { najdi: () => "/lazni/safeerctl", izvedi, jeNalogaLastnika: async (id) => id === NALOGA, jezik: async () => "sl", mapaPosiljanja: () => posiljanje }).map((x) => [x.definicija.ime, x]));
+    await o.get("naprave_seznam")!.izvedi({ namen: "seznam" }, { ...k, potrjeno: false });
+    const poslji = () => o.get("naprava_poslji_datoteko")!.izvedi({ naprava: "tel-2", ime_naprave: "Testni telefon", pot: path.join(dovoljena, "zapis.txt") }, k) as Promise<{ ok: boolean; napaka?: string }>;
+    const kopija = () => klici.filter((a) => a[0] === "send").at(-1)?.[5];
+    return { baza, posiljanje, poslji, kopija };
+  }
+
+  it("dokoncna zavrnitev Controla (berljiv odgovor z napako): kopija se odstrani takoj", async () => {
+    const p = await pripravi({ koda: 1, stdout: JSON.stringify({ ok: false, code: "ni_naprave" }), potekel: false, ni: false });
+    assert.equal((await p.poslji()).ok, false);
+    const kopija = p.kopija();
+    assert.ok(kopija?.startsWith(p.posiljanje + path.sep), String(kopija));
+    assert.equal(existsSync(kopija!), false, "kopija po dokoncni napaki ostala");
+    assert.equal(existsSync(path.dirname(kopija!)), false);
+  });
+
+  it("kontrola: rok in neberljiv odgovor (Control jo morda se ima v vrsti) kopijo pustita", async () => {
+    for (const send of [{ koda: null, stdout: "", potekel: true, ni: false }, { koda: 1, stdout: "Segmentation fault", potekel: false, ni: false }]) {
+      const p = await pripravi(send);
+      assert.equal((await p.poslji()).ok, false);
+      assert.equal(existsSync(p.kopija()!), true, JSON.stringify(send));
+    }
+  });
+
+  it("pocistiStareKopije odstrani samo lastne mape p-XXXXXX, starejse od 25 h; povezave, datoteke in tuja imena ostanejo", async () => {
+    assert.equal(HRAMBA_KOPIJE_MS, 25 * 3600_000);
+    const baza = await realpath(await mkdtemp(path.join(tmpdir(), "lina-n96-c-")));
+    const zdaj = Date.now();
+    const staro = new Date(zdaj - 26 * 3600_000);
+    const mlado = new Date(zdaj - 24 * 3600_000);
+    const tarca = path.join(baza, "tarca");
+    await mkdir(tarca);
+    await writeFile(path.join(tarca, "lastnikova.txt"), "x");
+    for (const [ime, cas] of [["p-Ab12Cd", staro], ["p-Ef34Gh", mlado], ["tuje", staro]] as const) {
+      await mkdir(path.join(baza, ime));
+      await writeFile(path.join(baza, ime, "a.txt"), "a");
+      await utimes(path.join(baza, ime), cas, cas);
+    }
+    await writeFile(path.join(baza, "p-Ij56Kl"), "datoteka");
+    await utimes(path.join(baza, "p-Ij56Kl"), staro, staro);
+    await symlink(tarca, path.join(baza, "p-Mn78Op"));
+    await utimes(tarca, staro, staro);
+    assert.deepEqual(await pocistiStareKopije(baza, zdaj), ["p-Ab12Cd"]);
+    for (const ostane of ["p-Ef34Gh", "tuje", "p-Ij56Kl", "p-Mn78Op", "tarca/lastnikova.txt"]) assert.equal(existsSync(path.join(baza, ostane)), true, ostane);
+    assert.equal(existsSync(path.join(baza, "p-Ab12Cd")), false);
+  });
+
+  it("posiljanje samo pocisti stare lastne kopije prejsnjih neznanih izidov", async () => {
+    const p = await pripravi({ koda: 0, stdout: JSON.stringify({ ok: true, id: "tel-2" }), potekel: false, ni: false });
+    await mkdir(path.join(p.posiljanje, "p-Qr90St"), { recursive: true });
+    const staro = new Date(Date.now() - 26 * 3600_000);
+    await utimes(path.join(p.posiljanje, "p-Qr90St"), staro, staro);
+    assert.equal((await p.poslji()).ok, true);
+    assert.equal(existsSync(path.join(p.posiljanje, "p-Qr90St")), false);
   });
 });
