@@ -199,3 +199,16 @@ Celotno pravilo: projekt-3/AGENTS.md »Lina gradi APK in deb na GitHubu«. Na te
   kljuc izgubi potrditev. Seme ob zagonu = samo kljuc ponudnika za klice. Brez Vertexa in brezplacnih modelov; kljuc samo za asistentko ima prednost.
 - Nikoli tiho sibkejsi pri zahtevni nalogi (nadomestek iste ali vecje moci, sicer vprasanje; nikoli pod dosedanjo potjo). Klici ostanejo
   pri izbranem ponudniku (aktivniPonudnik se na tej poti ne zapise). Stikalo privzeto vklopljeno. App: NEPREVERJENO na napravi.
+
+## Uskladitev z racunalnikom 0.2.15 (naloga 73, 29. 11. 2026; racunalnik: naloge 56, 59, 69)
+- Lina ne trdi dejanja, ki ga ni izvedla: `samostojna/.../TrditveDejanj.kt` = racunalnik `src/lib/lina/trditve-dejanj.ts` (isti stavki
+  meritve 54 v Naloga73Test). Na telefonu je dejanje SAMO razclenjena vrstica [[opomnik|dogodek|zapisek|budilka|nemoti|svetlost]];
+  trditev brez nje -> `Odgovor.Besedilo(neizvedeno = true)`, opombo v jeziku vmesnika doda aplikacija (local_action_not_done),
+  zgodovina dobi zapis »[program: ... NI izvedla ...]«, da ga model vidi. Odlocitev je PRED zapisom v zgodovino in spomin.
+- Priložena besedilna datoteka: navodilo za vir (ime datoteke) in natancen stavek NE_NAJDEM_V_DATOTEKI; stevilka (>= 2 stevki), ki je
+  ni ne v datoteki ne v vprasanju -> `brezVira` (local_no_source_numbers). Binarnih priponk koda ne bere. Telefon dokumentov iz
+  iskanja NE poslje modelu sam (LokalniDokumenti.kt) - vira iz znanja zato ni.
+- Napake z enim korakom (besedila v vseh 6 jezikih): NAPAKA_KLJUC_BLOKIRAN / NAPAKA_KLJUC_NEVELJAVEN (Gemini, OpenAI, Grok; surovo
+  sporocilo ponudnika ne gre naprej), NAPAKA_ROK (iztek ROK_ODGOVORA_MS ni vec »Brez povezave«; za samodejno izbiro je prehoden),
+  NAPAKA_PRIJAVA_ZAVRNJENA (Vertex 401; NE »Prijava poteka«, ki aplikacijo odjavi). Claude ostane s surovim sporocilom.
+- Agenti: AgentiLine.AGENTI ima `grok-ozadje`; `grok` je »Grok Build (terminal)« (prejsnje ime »Grok Build« se se ujema).
