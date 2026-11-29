@@ -14,5 +14,6 @@ export const VARNE_NASTAVITVE =
  * dovoljenih), da lastnikovi neizvrsljivi kljuci (coderabbit.*, branch.*) ne ustavijo razvojnega toka.
  */
 export const IZVRSLJIVE_NASTAVITVE =
-  /^(filter\.|include(if)?\.|gpg\.|credential\.|url\.|uploadpack\.|pager\.|diff\..+\.(textconv|command)$|merge\..+\.driver$|core\.(sshcommand|gitproxy|askpass|pager|editor|alternaterefscommand|worktree)$|remote\..+\.(uploadpack|receivepack|proxy|vcs)$|sequence\.editor$|submodule\..+\.update$|http\.|protocol\.|diff\.external$|extensions\.partialclone$|remote\..+\.(promisor|partialclonefilter)$)/i;
+  // naloga 70: trace2.* (cilj sledi = pot zapisa); git 2.43 ga iz lokalne nastavitve ne bere (preverjeno), zavrnjen za prihodnje razlicice
+  /^(trace2\.|filter\.|include(if)?\.|gpg\.|credential\.|url\.|uploadpack\.|pager\.|diff\..+\.(textconv|command)$|merge\..+\.driver$|core\.(sshcommand|gitproxy|askpass|pager|editor|alternaterefscommand|worktree)$|remote\..+\.(uploadpack|receivepack|proxy|vcs)$|sequence\.editor$|submodule\..+\.update$|http\.|protocol\.|diff\.external$|extensions\.partialclone$|remote\..+\.(promisor|partialclonefilter)$)/i;
 

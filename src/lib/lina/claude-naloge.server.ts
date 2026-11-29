@@ -128,8 +128,8 @@ export type { DogodekNalogaKoncana } from "./claude-naloge.ts";
 import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { jeTveganoDejanje } from "./dovoljenja-podobne.ts";
 import { zazeniVLini } from "./vprasanja-agentov.server.ts";
-import { argvGrokOzadje, mapaSejeGroka } from "./grok-ozadje.ts";
-import { ustaviGrokVOzadju, zazeniGrokVOzadju } from "./grok-ozadje.server.ts";
+import { MAPA_OMREZJA_V_PESKOVNIKU, argvGrokOzadje, mapaSejeGroka, ukazZPosredovalnikom } from "./grok-ozadje.ts";
+import { potiTeka, ustaviGrokVOzadju, zazeniGrokVOzadju } from "./grok-ozadje.server.ts";
 
 export const DATOTEKA_STANJA = "claude-naloge.json";
 const NAJVEC_MAP = 10;
@@ -802,10 +802,13 @@ async function ovojPeskovnika(root: string, agent: AgentId, z: ZapisNaloge, delo
   // N10 (vodja 24. 11.): lastne mape nastavitev zapisljive (prijava, zgodovina) PRED skrivanjem: skrito in prepovedano zmaga tudi prek povezave
   const nastavitve = await nastavitveAgenta(agent, dom);
   const skrij = await prekrij(await prepovedaneInKljuci(root, s));
-  const net = await omrezjeAgenta(root, o);
+  // naloga 70 (Grokov slepi pregled #1): agent v ozadju (bypassPermissions) NIKOLI z omrezjem gostitelja ali pasta (ves splet): lasten
+  // imenski prostor brez omrezja, ven samo Linin posrednik s seznamom gostiteljev (grok-ozadje.ts GROK_GOSTITELJI), mapa vticnice samo za branje
+  const ozadje = OPIS_AGENTOV[agent].ozadje === true;
+  const net = ozadje ? { pred: [], dns: [] } : await omrezjeAgenta(root, o);
   return [
-    ...net.pred, bwrap, ...osnovaPeskovnika(process.env, false), ...net.dns, ...nastavitve, ...(await skritoVPeskovniku(root, o, agent)), ...pisanje,
-    ...(OPIS_AGENTOV[agent].ozadje ? await vezaveGroka(dom, delovna) : []), ...skrij, "--chdir", delovna, "--",
+    ...net.pred, bwrap, ...osnovaPeskovnika(process.env, ozadje), ...net.dns, ...nastavitve, ...(await skritoVPeskovniku(root, o, agent)), ...pisanje,
+    ...(ozadje ? [...(await vezaveGroka(dom, delovna)), "--ro-bind", potiTeka(root, z.id).omrezje, MAPA_OMREZJA_V_PESKOVNIKU] : []), ...skrij, "--chdir", delovna, "--",
   ];
 }
 
@@ -1167,7 +1170,7 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   try {
     const zazeniOzadje = o.zazeniOzadje ?? ((r: string, n: string, u: readonly string[], c: string, e: NodeJS.ProcessEnv, k?: () => void) => zazeniGrokVOzadju(r, n, u, c, e, { obKoncu: k }));
     const pid = ozadje
-      ? await zazeniOzadje(root, z.id, [...peskovnik, program, ...argvGrokOzadje(pozivZaClaude(z.id), delovna)], delovna, okoljeZaAgenta(), () => void konecOzadja(root, z.id))
+      ? await zazeniOzadje(root, z.id, [...peskovnik, ...ukazZPosredovalnikom(process.execPath, program, argvGrokOzadje(pozivZaClaude(z.id), delovna))], delovna, okoljeZaAgenta(), () => void konecOzadja(root, z.id))
       : vLini
         ? await vLini(root, z.id, program, pozivZaClaude(z.id), delovna, okoljeZaAgenta())
         : "razlog" in terminal || !argv
@@ -1722,7 +1725,8 @@ async function javno(root: string, s: Stanje, o: Odvisnosti, zdaj: Date): Promis
     projekt, pot, git, veja, naloge, zgostitev, diff, osvezi: osvezi === true, razlog: razlog ?? null, opis: opis ?? null, podrobnost: podrobnost ?? null,
     izvoz: izvoz ?? null,
   }));
-  const omejeni = agenti.some((a) => (a.omejeneMape || a.ozadje) && a.pot && a.stanje !== "brez-peskovnika");
+  // naloga 70: agent v ozadju ima vedno loceno omrezje (posrednik), namig za passt velja samo za agente z omejenimi mapami
+  const omejeni = agenti.some((a) => a.omejeneMape && a.pot && a.stanje !== "brez-peskovnika");
   const omrezjeAgentov = !omejeni ? null : (await pastaDeluje(o)) ? "loceno" : "gostitelj";
   return {
     naVoljo: razlog === null, razlogNiNaVoljo: razlog, geslo: await ownerExists(root), mape: s.mape, naloge, agenti, prepovedane: s.prepovedane ?? [],

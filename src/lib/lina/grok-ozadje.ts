@@ -10,7 +10,10 @@
  * Zakaj je bypassPermissions tu dovoljen (drugje nikoli --dangerously-*, --yolo, --always-approve): meja je peskovnik bwrap
  * (claude-naloge.server.ts ovojPeskovnika), ne pravila --deny. Zapisljiva je samo Linina kopija naloge pod <podatki>/delo in mapa seje
  * Groka za to kopijo; podatki Line, kljuci doma in prepovedane mape so skriti. Pravila --deny so samo dodatna ovira (»bash -c« ali
- * »python« jih obide), zato brez peskovnika ali kopije zagon ni mogoc (fail-closed).
+ * »python« jih obide), zato brez peskovnika ali kopije zagon ni mogoc (fail-closed). Naloga 70: omrezje samo do GROK_GOSTITELJI prek
+ * Lininega posrednika (brez TCP loopbacka gostitelja in Lininega streznika). Ostane: kar je berljivo pod --ro-bind / (tudi ~/.grok), lahko gre
+ * na streznike xAI; datotecne vticnice Unix gostitelja zunaj skritih map (npr. v ~/.local/share, ~/.cache) so dosegljive (slepi pregled 70
+ * #1, velja za vse agente v bwrap); namestitev paketov (npm, pip) v peskovniku ne deluje.
  */
 import path from "node:path";
 import { razvrstiSporociloAgenta, zakrijZaPosiljanje, type RazredSporocila, type ZadetekSkrivnosti } from "./varovala-agentov.ts";
@@ -37,6 +40,54 @@ export const NAJVEC_OBDELANIH_VRSTIC = 20_000;
 export const PRAVILO_GROKA =
   "Delas v Linini kopiji projekta v peskovniku. Ne poganjaj git commit, git init ali git checkout in ne spreminjaj, ne premikaj in ne brisi .git: " +
   "commit naredi Lina. Spremembe pusti v delovni mapi in jih nastej v porocilu.";
+
+/**
+ * Naloga 70 (Grokov slepi pregled #1): Grok v ozadju tece BREZ omrezja gostitelja (bwrap --unshare-net, tudi ce pasta obstaja - pasta da
+ * ves splet). Edina pot ven je Linin posrednik CONNECT na vticnici Unix (grok-ozadje.server.ts zazeniPosrednikGroka), ki pusti samo
+ * GROK_GOSTITELJI na vratih 443. Grok (reqwest) vticnice Unix kot posrednika ne zna (izmerjeno 29. 11. 2026: 60 s brez povezave), zato v
+ * peskovniku tece KODA_POSREDOVALNIKA (Linin node -e): 127.0.0.1:VRATA_POSREDNIKA -> vticnica, nato grok s HTTPS_PROXY.
+ * Gostitelji izmerjeni s pravim tekom grok 1.0.13 -p (n70-poskus/posrednik.log): api.x.ai, cli-chat-proxy.grok.com, grok.com; zavrnjena sta
+ * bila api.mixpanel.com (telemetrija) in registry.npmjs.org, tek je kljub temu uspel (koda 0).
+ * shortcut: osvezitev prijave (auth.x.ai) ni izmerjena; ce bo potrebna, Grok javi napako prijave (fail-closed), dodaj gostitelja z meritvijo.
+ */
+export const GROK_GOSTITELJI = ["api.x.ai", "cli-chat-proxy.grok.com", "grok.com"] as const;
+/** Mapa vticnice v peskovniku (prazen tmpfs /tmp peskovnika) in vrata posredovalnika na loopbacku lastnega imenskega prostora omrezja. */
+export const MAPA_OMREZJA_V_PESKOVNIKU = "/tmp/lina-omrezje";
+export const VTICNICA_POSREDNIKA = "p.sock";
+export const VRATA_POSREDNIKA = 18443;
+export const NAJVEC_BAJTOV_GLAVE = 8192;
+
+/** Prva vrstica zahteve posredniku: samo »CONNECT <gostitelj s seznama>:443 HTTP/1.x«; IP, druga vrata in druge metode = null. */
+export function ciljPosrednika(glava: string): { gostitelj: string; vrata: 443 } | null {
+  const m = /^CONNECT ([A-Za-z0-9.-]{1,253}):(\d{1,5}) HTTP\/1\.[01]\r?$/.exec(glava.split("\n")[0] ?? "");
+  if (!m || m[2] !== "443") return null;
+  const g = m[1]!.toLowerCase();
+  return (GROK_GOSTITELJI as readonly string[]).includes(g) ? { gostitelj: g, vrata: 443 } : null;
+}
+
+/**
+ * Posredovalnik v peskovniku (node -e; argv: <vticnica> <program> <argumenti...>). Ne odloca nicesar: vse povezave gredo na vticnico, kjer
+ * seznam preveri Lina zunaj peskovnika. Koda izhoda = koda Groka (signal -> 128 + st.); SIGTERM/SIGINT/SIGHUP gre otroku.
+ */
+export const KODA_POSREDOVALNIKA = `
+const net = require("node:net"); const { spawn } = require("node:child_process"); const os = require("node:os");
+const [vticnica, program, ...args] = process.argv.slice(1);
+const s = net.createServer((c) => { const u = net.connect(vticnica); c.pipe(u); u.pipe(c); u.on("error", () => c.destroy()); c.on("error", () => u.destroy()); });
+s.on("error", (e) => { console.error("Lina: posredovalnik omrezja ni zagnan: " + e.code); process.exit(126); });
+s.listen(${VRATA_POSREDNIKA}, "127.0.0.1", () => {
+  const p = "http://127.0.0.1:${VRATA_POSREDNIKA}";
+  const env = { ...process.env, HTTPS_PROXY: p, HTTP_PROXY: p, ALL_PROXY: p, https_proxy: p, http_proxy: p, all_proxy: p, NO_PROXY: "", no_proxy: "" };
+  const o = spawn(program, args, { stdio: "inherit", env });
+  for (const g of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(g, () => o.kill(g));
+  o.on("error", () => process.exit(127));
+  o.on("exit", (k, g) => process.exit(k ?? 128 + (os.constants.signals[g] ?? 1)));
+});
+`;
+
+/** Ukaz za »--« peskovnika: node posredovalnik, nato grok z argv. */
+export function ukazZPosredovalnikom(node: string, program: string, argv: readonly string[]): string[] {
+  return [node, "-e", KODA_POSREDOVALNIKA, "--", `${MAPA_OMREZJA_V_PESKOVNIKU}/${VTICNICA_POSREDNIKA}`, program, ...argv];
+}
 
 export function pravilaDeny(): string[] {
   return GROK_DENY.flatMap((u) => ["--deny", `Bash(${u}:*)`]);
