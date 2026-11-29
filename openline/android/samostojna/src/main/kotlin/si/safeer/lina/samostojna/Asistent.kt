@@ -307,6 +307,8 @@ class Asistent(
      * podatek. Varovala (brisanje, push, sudo, odobritev, [[...]]) preveri koda - model ne more podpisati nicesar, kar jih zadene.
      */
     fun odgovorZaClaudeCode(naloga: String, vprasanje: String, izid: Boolean = false): SamodejniOdgovor.Odlocitev {
+        // naloga 41: dejanje, predlog ali obcutljiva tema v sporocilu agenta - lastnik, brez klica modela
+        SamodejniOdgovor.vhod(vprasanje, izid)?.let { return SamodejniOdgovor.Odlocitev.VprasajLastnika(it) }
         val kontekst = zgodovina.toList().let { if (it.lastOrNull()?.vloga == "user") it.dropLast(1) else it }.takeLast(20)
         val priklic = runCatching {
             spomin?.prikliči("$naloga\n$vprasanje", kontekst.map { it.besedilo }, VECJI_PRIKLIC, ZNAKOV_VECJEGA_PRIKLICA) ?: ""

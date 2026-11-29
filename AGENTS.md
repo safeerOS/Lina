@@ -178,3 +178,13 @@ Celotno pravilo: projekt-3/AGENTS.md »Lina gradi APK in deb na GitHubu«. Na te
 - Nova naloga s telefona gre na najmanj obremenjen dosegljiv racunalnik (load5/jedro, prag 1,25, prost RAM >= 1500 MB; RazdelitevDela.cilj); uporabnik lahko izbere rocno (»Uporabi samo tega«) ali racunalnik izkljuci. Vse poti naloge (poizvedbe, odgovori, nadaljevanje, ustavitev) gredo racunalniku ob oddaji (Racunalniki.zaNalogo), izbira v zavihku ali nova seznanitev ga ne zamenjata; dolgovan /ustavi gre vsem racunalnikom. Telefon dela eno nalogo naenkrat (hkratni nalogi na dveh racunalnikih: v kodi se ni).
 - Zapisi klicev in pogovor se sinhronizirajo samo z GLAVNIM racunalnikom (prvi seznanjeni); sinhronizacija z vec racunalniki (vrsta po racunalniku) in podpis, ki veze ciljni racunalnik (ponovitev podpisane zahteve z enega racunalnika na drugega v oknu 2 min): v kodi se ni.
 - Racunalnik z racunalnikom (predaja naloge, »Moji racunalniki« na racunalniku): v kodi se ni - odlocitev vodje (0.2.14 ali naslednji sklop).
+
+## Varovala sporocil z agenti na telefonu (naloga 41, 29. 11. 2026; zamisel github.com/mrlegendary25/slopstream, Apache-2.0, koda ni prevzeta)
+- Pravila: `openline/android/samostojna/.../VarovalaAgentov.kt` = racunalnik `src/lib/lina/varovala-agentov.ts` (veja lina-0215-kernel);
+  skupni vektorji `openline/android/skupni-vektorji/varovala-agentov-v1.json` (sha256 zaklenjen v obeh preizkusih; vsebuje LAZNE kljuce).
+- Samodejni odgovor Claude Code: `SamodejniOdgovor.vhod` pred klicem modela - dejanje, predlog, denar, zdravje, pravno, osebni podatki
+  ali skrivnost gre lastniku. Najvec 2 samodejna odgovora na nalogo (4 sporocila agent-agent), lastnikov odgovor stevec ponastavi;
+  `SKUPNI_STEVEC`/`SKUPNI_POVZETEK` za ves proces (smrt procesa ju izgubi). Povzetek samodejnih ob odprtju (DialerActivity.onResume).
+- Skrivnost (`pregledOdhodnega`): odgovor Line je ne poslje; lastnikovo sporocilo racunalniku jo poslje samo po »Pošlji enkrat«;
+  Linina lastna naloga racunalniku (LinaPogovorPogled.predajNalogo) z njo se ne poslje.
+- Pot v app (DialerActivity, AsistentKontroler, LinaPogovorPogled) je preverjena samo s prevodom brez Gradla (app-prevod), ne na napravi.

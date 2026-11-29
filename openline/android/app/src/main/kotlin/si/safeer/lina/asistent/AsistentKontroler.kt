@@ -68,8 +68,10 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
     var nalogaBesedilo: String? = null; private set
     /** Koncana naloga, ki jo telefon se spremlja: Claude Code jo lahko odpre znova (lastnik v terminalu ali odgovor). */
     private var spremljana: String? = null
-    /** Samodejni odgovori Line: najvec 10 na nalogo, lastnik jih lahko ustavi (SamodejniOdgovor.Stevec, preizkusi v modulu samostojna). */
-    val samodejni = si.safeer.lina.samostojna.SamodejniOdgovor.Stevec()
+    /** Samodejni odgovori Line: najvec 2 na nalogo (naloga 41), lastnik jih lahko ustavi (SamodejniOdgovor.Stevec, preizkusi v modulu samostojna). */
+    val samodejni = si.safeer.lina.samostojna.SamodejniOdgovor.SKUPNI_STEVEC
+    /** Naloga 41: povzetek samodejnih odgovorov in prepuscenih odlocitev za lastnika (DialerActivity.onResume). */
+    val povzetekSamodejnih = si.safeer.lina.samostojna.SamodejniOdgovor.SKUPNI_POVZETEK
     /** Klic ob vprasanju Claude Code (glavna nit): id naloge, besedilo naloge, vprasanje. */
     var naVprasanje: ((String, String, String) -> Unit)? = null
     /** Klic ob uspesnem izidu naloge (glavna nit): id, besedilo naloge, izid - Lina ga pregleda (23. 11. 2026, tocka (c)). */
@@ -781,6 +783,8 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
                 posiljam = false
                 if (odg is OdgovorLine.Ok && n != null) {
                     cakaOdgovor = false
+                    // naloga 41: lastnikov odgovor je lastnikovo dejanje - meja sporocil med agenti se zacne znova
+                    if (!samodejno) samodejni.ponastavi(id)
                     dodaj(context.getString(if (samodejno) si.safeer.lina.R.string.assistant_auto_answered else si.safeer.lina.R.string.assistant_owner_answered,
                         samodejni.porabljenih(id), si.safeer.lina.samostojna.SamodejniOdgovor.NAJVEC_NA_NALOGO, n.besedilo))
                     if (nalogaId == null && spremljana == id) { nalogaId = id; spremljana = null; izid = null }

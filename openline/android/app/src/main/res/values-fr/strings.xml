@@ -534,6 +534,9 @@
     <string name="assistant_claude_asks">Claude Code demande : « %1$s »\n%2$s Répondez dans l’onglet Ordinateur.</string>
     <string name="assistant_auto_off">Vous avez arrêté les réponses automatiques pour cette tâche.</string>
     <string name="assistant_auto_limit">Lina a déjà répondu %1$d fois dans cette tâche.</string>
+    <string name="assistant_secret_confirm">Le message contient quelque chose qui ressemble à un secret (%1$s). L\'envoyer quand même à l\'ordinateur ?</string>
+    <string name="assistant_secret_send_once">Envoyer une fois</string>
+    <string name="local_task_skrivnost">Je n\'ai pas envoyé la tâche à l\'ordinateur : elle contient %1$s. Si vous voulez vraiment l\'envoyer, envoyez-la vous-même dans l\'onglet Ordinateur.</string>
     <string name="assistant_auto_no_brain">Aucun modèle n’est configuré pour Lina.</string>
     <string name="assistant_auto_busy">L’envoi est occupé.</string>
     <!-- Kljuc OpenRouter samo za asistentko (lastnik 24. 11. 2026) -->

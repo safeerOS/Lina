@@ -536,6 +536,9 @@
     <string name="assistant_claude_asks">Claude Code is asking: “%1$s”\n%2$s Answer in the Computer tab.</string>
     <string name="assistant_auto_off">You stopped automatic answers for this task.</string>
     <string name="assistant_auto_limit">Lina has already answered %1$d times in this task.</string>
+    <string name="assistant_secret_confirm">The message contains something that looks like a secret (%1$s). Send it to the computer anyway?</string>
+    <string name="assistant_secret_send_once">Send once</string>
+    <string name="local_task_skrivnost">I did not send the task to the computer: it contains %1$s. If you really want to send it, send it yourself in the Computer tab.</string>
     <string name="assistant_auto_no_brain">Lina has no model set up.</string>
     <string name="assistant_auto_busy">Sending is busy.</string>
     <!-- Kljuc OpenRouter samo za asistentko (lastnik 24. 11. 2026) -->

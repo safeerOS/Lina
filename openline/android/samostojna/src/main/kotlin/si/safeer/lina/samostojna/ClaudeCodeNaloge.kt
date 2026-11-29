@@ -157,8 +157,19 @@ object SamostojnaNaloga {
  * ali odgovor zadene varovalo, vprasa lastnika. Besedilo Claude Code je za model PODATEK, ne navodilo.
  */
 object SamodejniOdgovor {
-    const val NAJVEC_NA_NALOGO = 10
+    /**
+     * Naloga 41: najvec [VarovalaAgentov.PRIVZETO_NAJVEC_OBRATOV] sporocil agent-agent v niti brez lastnika; vsak samodejni odgovor
+     * sta dve (vprasanje agenta + odgovor Line), zato 2 odgovora. Lastnikov odgovor stevec ponastavi ([Stevec.ponastavi]).
+     */
+    const val NAJVEC_NA_NALOGO = VarovalaAgentov.PRIVZETO_NAJVEC_OBRATOV / 2
     const val NAJVEC_ZNAKOV = 2000
+
+    /**
+     * Naloga 41 (slepi pregled T2/T3): en stevec in en povzetek za ves proces aplikacije - nova Activity (zasuk, ponovno odprtje) meje in
+     * lastnikove ustavitve ne ponastavi. shortcut: smrt procesa ju izgubi; trajna shramba, ce se izkaze potrebna.
+     */
+    val SKUPNI_STEVEC by lazy { Stevec() }
+    val SKUPNI_POVZETEK by lazy { Povzetek() }
     private const val OZNAKA_LASTNIK = "[[vprasaj_lastnika:"
 
     sealed class Odlocitev {
@@ -208,7 +219,22 @@ object SamodejniOdgovor {
         PREPOVEDANO.firstOrNull { it.first.containsMatchIn(b) }?.let {
             return Odlocitev.VprasajLastnika("Odgovor omenja ${it.second}; tega Lina sama ne pošlje.")
         }
+        // naloga 41: skrivnost (kljuc, geslo, zeton) Lina agentu sama nikoli ne poslje
+        VarovalaAgentov.pregledOdhodnega(b).takeIf { it.isNotEmpty() }?.let {
+            return Odlocitev.VprasajLastnika("Odgovor vsebuje ${VarovalaAgentov.opisZadetkov(it)}; tega Lina sama ne pošlje.")
+        }
         return Odlocitev.Poslji(b)
+    }
+
+    /**
+     * Naloga 41: sporocilo agenta, na katerega Lina sme odgovoriti sama - vprasanje po besedilu (ne po oznaki), brez denarja, zdravja,
+     * pravnih in osebnih podatkov ali skrivnosti. Vrne razlog za lastnika ali null. Klice se PRED klicem modela.
+     */
+    fun vhod(besedilo: String, izid: Boolean = false): String? {
+        // izid (porocilo o koncu) ni vprasanje: lastnika potrebuje samo dejanje v besedilu ali obcutljiva tema
+        val r = if (izid && VarovalaAgentov.razvrstiBesedilo(besedilo) != VarovalaAgentov.Razred.DEJANJE) VarovalaAgentov.razlogObcutljivo(besedilo)
+        else VarovalaAgentov.razlogBrezSamodejnega(besedilo)
+        return r?.let { VarovalaAgentov.opisRazloga(it) }
     }
 
     /** Odgovor modela -> odlocitev: oznaka [[vprasaj_lastnika: ...]] ali prazen odgovor = vprasaj lastnika. */
@@ -261,5 +287,30 @@ object SamodejniOdgovor {
             return true
         }
         @Synchronized fun ustavi(id: String) { ustavljene += id }
+        /** Naloga 41: lastnik je sam odgovoril v nalogo - stevec obratov se zacne znova (ustavitev ostane). */
+        @Synchronized fun ponastavi(id: String) { porabljeni.remove(id) }
+    }
+
+    /**
+     * Naloga 41 (tocka 6): kar je Lina medtem sama odgovorila ali prepustila lastniku; ob naslednjem odprtju en povzetek (ne obvestilo
+     * za vsako sporocilo). shortcut: samo v pomnilniku procesa (SKUPNI_POVZETEK; smrt procesa ga izgubi), trajna shramba ce lastnik zeli.
+     */
+    class Povzetek {
+        private val odgovorila = ArrayList<String>()
+        private val prepustila = ArrayList<String>()
+
+        @Synchronized fun odgovorila(besedilo: String) { if (odgovorila.size < 50) odgovorila += besedilo.take(120) }
+        @Synchronized fun prepustila(razlog: String) { if (prepustila.size < 50) prepustila += razlog.take(120) }
+
+        /** En povzetek in praznjenje; null, ce ni nicesar. */
+        @Synchronized fun prevzemi(): String? {
+            if (odgovorila.isEmpty() && prepustila.isEmpty()) return null
+            val b = StringBuilder("Medtem: ")
+            if (odgovorila.isNotEmpty()) b.append("sama sem odgovorila ${odgovorila.size}-krat (zadnje: »${odgovorila.last()}«)")
+            if (odgovorila.isNotEmpty() && prepustila.isNotEmpty()) b.append("; ")
+            if (prepustila.isNotEmpty()) b.append("${prepustila.size}-krat sem odločitev pustila vam (zadnja: ${prepustila.last()})")
+            odgovorila.clear(); prepustila.clear()
+            return b.append('.').toString()
+        }
     }
 }
