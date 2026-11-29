@@ -1,5 +1,6 @@
 /** Preizkusi Lininega generatorja slik (slike-generator.server.ts): brez omrezja, lazni fetch in zeton. Podatki so izmisljeni. */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -102,7 +103,7 @@ describe("generirajSliko", () => {
     assert.deepEqual(izid.slike.map((s) => path.extname(s.datoteka)), [".png", ".png"]);
     for (const s of izid.slike) {
       const pot = path.join(dir, MAPA_SLIK, s.datoteka);
-      assert.equal((await stat(pot)).mode & 0o777, 0o600);
+      assertNacin((await stat(pot)).mode, 0o600);
       assert.equal((await readFile(pot)).length, s.bajtov);
     }
     assert.deepEqual((await knjiznicaSlik(token, dir)).slike.map((s) => s.id), izid.slike.map((s) => s.id));

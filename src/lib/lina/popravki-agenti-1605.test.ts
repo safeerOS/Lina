@@ -14,7 +14,7 @@ import { potrdiOpozorilo } from "./opozorilo.server.ts";
 import { AGENTI, terminalZaseda, type ZapisNaloge } from "./claude-naloge.ts";
 import { opisNapake } from "./claude-naloge-vodja.ts";
 import { en, sl } from "./besedila.ts";
-import { ovojPreizkusa, privzetiZagonTerminala, stanjeClaudeNalog, ukazClaudeNalog, zdruzitevPoNeuspehu, type Odvisnosti, type PreverbaZagona } from "./claude-naloge.server.ts";
+import { najdiNaPoti, ovojPreizkusa, privzetiZagonTerminala, stanjeClaudeNalog, ukazClaudeNalog, zdruzitevPoNeuspehu, type Odvisnosti, type PreverbaZagona } from "./claude-naloge.server.ts";
 import { diffKopije, izvoziZdruzitev, privzetoIzvedi, uveljavi, ustvariKopijo, zdruzi, type DepsVodje } from "./claude-naloge-vodja.server.ts";
 
 const KOREN = mkdtempSync(path.join(process.env.HOME && existsSync(process.env.HOME) ? process.env.HOME : homedir(), "lina-1605-"));
@@ -27,11 +27,7 @@ function git(cwd: string, ...args: string[]): string {
   }).trim();
 }
 const najdiPravo = (x: string) => {
-  try {
-    return execFileSync("which", [x], { encoding: "utf8" }).trim() || null;
-  } catch {
-    return null;
-  }
+  return najdiNaPoti(x); // naloga 88: ukaza which na Windows ni; najdiNaPoti najde tudi git.exe
 };
 function deps(): DepsVodje {
   return {

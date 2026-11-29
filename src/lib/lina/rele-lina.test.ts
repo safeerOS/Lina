@@ -3,6 +3,7 @@
 // glave X-Safeer-Key/Time/Signature (SHA256withECDSA nad METODA\nPOT\nCAS\nsha256(telo)). Skozi kanal tece TLS LININEGA potrdila
 // (telefon pripne odtis kot doma); rele vidi samo sifrirane bajte.
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { createHash, generateKeyPairSync, randomBytes, sign, verify, createPublicKey, type KeyObject } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { request, type RequestOptions } from "node:https";
@@ -488,7 +489,7 @@ test("kljuc releja Line: EC P-256, id kot v Safeer Linku, datoteka 0600, ob drug
     assert.equal(preveriPodpis("GET", "/v1/listen", Buffer.alloc(0), { "x-safeer-key": g["X-Safeer-Key"], "x-safeer-time": g["X-Safeer-Time"], "x-safeer-signature": g["X-Safeer-Signature"] }), a.id);
     if (process.platform !== "win32") {
       const { statSync } = await import("node:fs");
-      assert.equal(statSync(path.join(dir, "rele-lina", "kljuc.pem")).mode & 0o777, 0o600);
+      assertNacin(statSync(path.join(dir, "rele-lina", "kljuc.pem")).mode, 0o600);
     }
   } finally {
     await rm(dir, { recursive: true, force: true });

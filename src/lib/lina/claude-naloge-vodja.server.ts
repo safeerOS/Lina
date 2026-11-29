@@ -14,13 +14,13 @@
  *   prejsnjo potrditev zdruzitve, ki je tudi varnostna kopija pred zdruzitvijo).
  * Tajnica (klici) te datoteke ne uvaza (kanal-claude.test.ts PREPOVEDANO_ZA_KLIC: claude-naloge*).
  */
-import { spawn } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, createWriteStream } from "node:fs";
 import { chmod, copyFile, cp, lstat, mkdir, open, readdir, readFile, readlink, realpath, symlink, unlink } from "node:fs/promises";
 import path from "node:path";
 import { MAPA_NALOG } from "./claude-naloge.ts";
-import { jeWindows } from "./platforma.server.ts";
+import { jeWindows, ukazUstavitveDrevesa } from "./platforma.server.ts";
 import { VARNE_NASTAVITVE } from "./git-varno.ts";
 import { jeDatotekaVaroval } from "./zaveza.ts";
 import { DATOTEKA_DIFFA, MAPA_DELA, jeArgvPreizkusa, zgostitevUveljavitve, type OpisNapake, type VodjaNaloge } from "./claude-naloge-vodja.ts";
@@ -80,6 +80,24 @@ export const MEJA_POMNILNIKA = "3G";
 /** Mape, ki ne gredo v kopijo ali diff: odvisnosti (povezava na izvirnik), naloge Line, git. */
 const IZPUSCENO = new Set(["node_modules", MAPA_NALOG, ".git"]);
 
+/** SIGKILL celemu drevesu otroka, zagnanega z detached (privzetoIzvedi, privzetaPreverba): skupina procesov, na Windows taskkill /T. */
+export function ubijDrevo(otrok: ChildProcess): void {
+  const pid = otrok.pid;
+  if (!pid) return;
+  const u = ukazUstavitveDrevesa(pid);
+  if (u) {
+    execFile(u.ukaz, u.args, { windowsHide: true }, (napaka) => {
+      if (napaka) otrok.kill("SIGKILL");
+    });
+    return;
+  }
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    otrok.kill("SIGKILL");
+  }
+}
+
 export const privzetoIzvedi: Izvedi = (program, args, o) =>
   new Promise((razresi) => {
     let izpis = "";
@@ -99,11 +117,7 @@ export const privzetoIzvedi: Izvedi = (program, args, o) =>
     });
     const ubij = () => {
       potekel = true;
-      try {
-        process.kill(-(otrok.pid as number), "SIGKILL");
-      } catch {
-        otrok.kill("SIGKILL");
-      }
+      ubijDrevo(otrok);
     };
     const konec = (koda: number | null) => {
       if (koncano) return;

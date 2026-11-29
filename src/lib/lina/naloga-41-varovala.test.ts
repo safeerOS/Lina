@@ -3,6 +3,7 @@
  * THREAT_MODEL.md - koda ni prevzeta). Del 1: varovalo orodij po nezaupanem besedilu v orkestratorju.
  */
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -241,7 +242,7 @@ describe("naloga 41: odhodno v oblak in rahljanje samo lastnik", () => {
 
   it("nobeno orodje orkestratorja in nobena pot telefona ne spremeni varoval (datoteka varovala-agentov.json)", async () => {
     const { readdir, readFile } = await import("node:fs/promises");
-    const mapaLib = path.dirname(new URL(import.meta.url).pathname);
+    const mapaLib = path.dirname(fileURLToPath(import.meta.url));
     const pisejo: string[] = [];
     for (const f of await readdir(mapaLib)) {
       if (!f.endsWith(".ts") || f.endsWith(".test.ts") || f.endsWith(".spec.ts")) continue;

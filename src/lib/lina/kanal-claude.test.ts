@@ -2,6 +2,7 @@
 // Pravi podproces kanala (scripts/kanal-claude.mts), prava Unix vticnica, lazni Claude Code na stdio, izmisljene naprave s
 // pravimi kljuci EC P-256. Vsako varovalo je preverjeno z umikom v kopiji (orodja/lina-kanal-mutacije.py).
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createPrivateKey, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -114,6 +115,9 @@ function zagonKanala(dir: string, okolje: Record<string, string> = {}) {
 async function zazeniKanal(o: { krog?: Naprava[]; okolje?: Record<string, string>; pripravi?: boolean; init?: boolean; dir?: string } = {}): Promise<Kanal> {
   const dir = o.dir ?? (await mkdtemp(path.join(tmpdir(), "lk-")));
   if (o.pripravi !== false) await pripraviKanal(o.krog ?? [ANA, BOR], dir);
+  // naloga 88: pot PRED zagonom kanala (na Windows ime cevi iz nastavitve; brez nastavitve cevi ni, pot ostane prazna)
+  const { imeCevi } = await preberiKanal(dir);
+  const pot = (() => { try { return potVticnice(dir, undefined, imeCevi); } catch { return ""; } })();
   const p = zagonKanala(dir, o.okolje);
   const izhodi: Array<Record<string, any>> = [];
   let ostanek = "";
@@ -130,7 +134,7 @@ async function zazeniKanal(o: { krog?: Naprava[]; okolje?: Record<string, string
   p.stderr!.on("data", (k) => { napake += String(k); });
   const poslji = (x: unknown) => { p.stdin!.write((typeof x === "string" ? x : JSON.stringify(x)) + "\n"); };
   const k: Kanal = {
-    p, dir, pot: potVticnice(dir), izhod: izhodi, napake: () => napake, poslji,
+    p, dir, pot, izhod: izhodi, napake: () => napake, poslji,
     obvestila: (m) => izhodi.filter((x) => x.method === m),
     pospravi: async () => {
       if (p.exitCode === null && p.signalCode === null) await izhod(p, 1);
@@ -387,8 +391,8 @@ test("4.3 / N8 vticnica 0600 v mapi 0700; mapa kanala ali koren kot simbolna pov
   { skip: process.platform === "win32" }, async () => {
   const k = await zazeniKanal();
   try {
-    assert.equal(statSync(k.pot).mode & 0o777, 0o600);
-    assert.equal(statSync(path.dirname(k.pot)).mode & 0o777, 0o700);
+    assertNacin(statSync(k.pot).mode, 0o600);
+    assertNacin(statSync(path.dirname(k.pot)).mode, 0o700);
     assert.equal(statSync(k.pot).isSocket(), true);
   } finally {
     await k.pospravi();
@@ -432,7 +436,7 @@ test("4.3 / N8 vticnica 0600 v mapi 0700; mapa kanala ali koren kot simbolna pov
     // pripraviKanal nove mape jo ustvari 0700 (ne 0755)
     const nova = path.join(await mapa("lk-nova-"), "lina");
     await pripraviKanal([ANA], nova);
-    assert.equal(statSync(nova).mode & 0o777, 0o700);
+    assertNacin(statSync(nova).mode, 0o700);
   } finally {
     for (const d of zacasne) await rm(d, { recursive: true, force: true });
   }

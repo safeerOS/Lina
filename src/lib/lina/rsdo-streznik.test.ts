@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { samoLinux } from "./preizkus-platforma.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -81,7 +82,7 @@ afterEach(() => {
 });
 after(() => izklopiRsdo());
 
-test("vklop zazene proces, prepis gre prek njega, izklop ga ustavi", async () => {
+test("vklop zazene proces, prepis gre prek njega, izklop ga ustavi", { skip: samoLinux("slovenski govorni modul RSDO (imaSlovenskiModul: samo Linux)") }, async () => {
   const dnevnik = nastavi("ok");
   assert.equal(stanjeRsdo().stanje, "izklopljen");
   const zagon = uskladiRsdo(true);
@@ -128,7 +129,7 @@ test("brez ustavitve ob nedejavnosti: po 3 urah brez zahtev proces tece", async 
   assert.equal(await prepisiPrekStreznika("/tmp/e.wav"), "prepis:e.wav");
 });
 
-test("po padcu se zazene znova; po 3 ponovitvah v 5 min stanje napaka z razlogom", async () => {
+test("po padcu se zazene znova; po 3 ponovitvah v 5 min stanje napaka z razlogom", { skip: samoLinux("slovenski govorni modul RSDO (imaSlovenskiModul: samo Linux)") }, async () => {
   let dnevnik = nastavi("pade-enkrat");
   await vklopiRsdo();
   await pocakaj(() => stanjeRsdo().stanje === "pripravljen");
@@ -181,7 +182,7 @@ test("rok zahteve: null, proces se zazene znova; rok nalaganja in prevelik izhod
   await pocakaj(() => vrstice(dnevnik, "zagon").length === 2);
 });
 
-test("modul ni namescen: napaka ni-namescen, uskladi poskusi znova sele po minuti", async () => {
+test("modul ni namescen: napaka ni-namescen, uskladi poskusi znova sele po minuti", { skip: samoLinux("slovenski govorni modul RSDO (imaSlovenskiModul: samo Linux)") }, async () => {
   let ura = 0;
   let klicev = 0;
   nastaviOdvisnostiRsdoStreznika({ ukaz: async () => (klicev++, { napaka: "ni-namescen" }), zdaj: () => ura });
@@ -194,7 +195,7 @@ test("modul ni namescen: napaka ni-namescen, uskladi poskusi znova sele po minut
   assert.equal(klicev, 2);
 });
 
-test("prepisiRsdo: pripravljen proces nadomesti CLI; potPrepisaZa ne zahteva prostega RAM", async () => {
+test("prepisiRsdo: pripravljen proces nadomesti CLI; potPrepisaZa ne zahteva prostega RAM", { skip: samoLinux("slovenski govorni modul RSDO (imaSlovenskiModul: samo Linux)") }, async () => {
   nastavi("ok");
   const klici: string[][] = [];
   const izv: Izvajalec = async (program, args) => {
@@ -217,7 +218,7 @@ test("prepisiRsdo: pripravljen proces nadomesti CLI; potPrepisaZa ne zahteva pro
   assert.equal((await potPrepisaZa({ dodatekVklopljen: false }, { izvajalec: izv, dom })).razlog, "uporabnik-izklopil");
 });
 
-test("stikalo v pravilih: vklop nalozi, shranjevanje brez spremembe ne ustavi, izklop ustavi", async () => {
+test("stikalo v pravilih: vklop nalozi, shranjevanje brez spremembe ne ustavi, izklop ustavi", { skip: samoLinux("slovenski govorni modul RSDO (imaSlovenskiModul: samo Linux)") }, async () => {
   const dnevnik = nastavi("ok");
   const dir = mkdtempSync(path.join(tmpdir(), "lina-rsdo-pravila-"));
   const zeton = await setupOwner("geslo-test-1234", dir);
@@ -287,7 +288,7 @@ async function zazeniStarsa(nacin: string): Promise<{ stars: ReturnType<typeof s
   return { stars, otrok };
 }
 
-test("konec Line (process.exit): otrok, ki konca vhoda ne uposteva, se vedno ne ostane siroce", async () => {
+test("konec Line (process.exit): otrok, ki konca vhoda ne uposteva, se vedno ne ostane siroce", { skip: samoLinux("slovenski govorni modul RSDO (imaSlovenskiModul: samo Linux)") }, async () => {
   const { stars, otrok } = await zazeniStarsa("trmast");
   assert.ok(ziv(otrok));
   stars.stdin!.write("konec\n");
@@ -295,7 +296,7 @@ test("konec Line (process.exit): otrok, ki konca vhoda ne uposteva, se vedno ne 
   await pocakaj(() => !ziv(otrok));
 });
 
-test("Lina ubita s SIGKILL: otrok konca ob koncu vhoda", async () => {
+test("Lina ubita s SIGKILL: otrok konca ob koncu vhoda", { skip: samoLinux("slovenski govorni modul RSDO (imaSlovenskiModul: samo Linux)") }, async () => {
   const { stars, otrok } = await zazeniStarsa("ok");
   stars.kill("SIGKILL");
   await new Promise((r) => stars.once("exit", r));
@@ -421,7 +422,7 @@ test("pregled 029, najdba 15: besedilo procesa brez krmilnih znakov in najvec NA
   assert.match(b, /^a b c d/);
 });
 
-test("pregled 029, najdba 18: rsdo-streznik.py zazna siroto tudi pod subreaperjem (stars ni 1)", async (t) => {
+test("pregled 029, najdba 18: rsdo-streznik.py zazna siroto tudi pod subreaperjem (stars ni 1)", { skip: samoLinux("slovenski govorni modul RSDO (imaSlovenskiModul: samo Linux)") }, async (t) => {
   if (spawnSync("python3", ["--version"]).status !== 0) return t.skip("python3 ni na voljo");
   const skripta = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "scripts", "rsdo-streznik.py");
   const koda = [
@@ -536,7 +537,7 @@ test("naloga 3, CodeRabbit 029b: stikalo vklopljeno, proces v napaki - prepis pr
 
 const omejeno = <T>(p: Promise<T>, ms: number): Promise<T | "rok"> => Promise.race([p, new Promise<"rok">((r) => setTimeout(() => r("rok"), ms))]);
 
-test("naloga 3, pregled 029b najdba 6: izklop takoj po neuspelem zagonu (ENOENT, brez dogodka exit) - nov vklop ne visi", async () => {
+test("naloga 3, pregled 029b najdba 6: izklop takoj po neuspelem zagonu (ENOENT, brez dogodka exit) - nov vklop ne visi", { skip: samoLinux("slovenski govorni modul RSDO (imaSlovenskiModul: samo Linux)") }, async () => {
   nastaviOdvisnostiRsdoStreznika({ ukaz: async () => ({ program: path.join(mapa, "ni-takega-pythona"), args: [] }), premorPonovitveMs: 10 });
   await vklopiRsdo();
   izklopiRsdo();

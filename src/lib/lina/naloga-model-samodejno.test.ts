@@ -5,6 +5,7 @@
  * Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -308,12 +309,12 @@ describe("ob shranjevanju kljuca Lina sama izbere delujoc model", { concurrency:
   });
 
   it("okno Mozgani: model pod Napredno, samodejno ob shranjevanju, rocni model samo ce ga uporabnik spremeni", async () => {
-    const koda = await readFile(path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..", "components", "lina-desk.tsx"), "utf8");
+    const koda = await readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "components", "lina-desk.tsx"), "utf8");
     assert.match(koda, /model: rocniModel \? model : ""/);
     assert.match(koda, /samodejno: !rocniModel/);
     assert.match(koda, /<summary[^>]*>\{t\("uiNapredno"\)\}<\/summary>[\s\S]{0,200}htmlFor="model"/);
     assert.match(koda, /setModel\(event\.target\.value\);\s*setRocniModel\(true\)/);
-    const besedila = await readFile(path.join(path.dirname(new URL(import.meta.url).pathname), "besedila.ts"), "utf8");
+    const besedila = await readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), "besedila.ts"), "utf8");
     assert.equal(besedila.match(/uiNapredno:/g)?.length, 2, "sl in en");
     assert.equal(besedila.match(/uiModelSamodejno:/g)?.length, 2, "sl in en");
   });

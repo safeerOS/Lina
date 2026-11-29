@@ -5,10 +5,13 @@
  * ocena trajanja in lasten opomnik, dogodek »naloga koncana«, oznaka [[agent-naloga: ...]], locitev od poti klica.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
+import { fileURLToPath } from "node:url";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { imaPosixDovoljenja, jeWindows } from "./platforma.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { potrdiOpozorilo } from "./opozorilo.server.ts";
 import {
@@ -127,18 +130,27 @@ describe("agenti: seznam in argv (preverjeno z --help 24. 11. 2026)", () => {
 });
 
 describe("preverba zagona brez okna", () => {
-  it("obviselega programa ne caka: po roku ubije celo skupino procesov (tudi ce ignorira SIGTERM) in ne preda zaslona", async () => {
+  // naloga 88: program je skripta Node (process.execPath), ne #!/bin/sh - isti preizkus tece na Linuxu in na pravem Windows
+  it("obviselega programa ne caka: po roku ubije celo drevo procesov (tudi ce ignorira SIGTERM) in ne preda zaslona", async () => {
     const mapa = mkdtempSync(path.join(tmpdir(), "lina-agent-obvisi-"));
-    const skripta = path.join(mapa, "obvisi");
+    const skripta = path.join(mapa, "obvisi.mjs");
     const pidi = path.join(mapa, "pidi");
-    writeFileSync(skripta, `#!/bin/sh\ntrap '' TERM\necho "zaslon=[$DISPLAY$WAYLAND_DISPLAY]"\nsleep 30 &\necho "$$ $!" > ${pidi}\nwait\n`);
-    chmodSync(skripta, 0o755);
+    writeFileSync(skripta, [
+      `import { spawn } from "node:child_process";`,
+      `import { writeFileSync } from "node:fs";`,
+      `process.on("SIGTERM", () => {});`,
+      "console.log(`zaslon=[${process.env.DISPLAY ?? \"\"}${process.env.WAYLAND_DISPLAY ?? \"\"}]`);",
+      // otrok podeduje cevi (kot sleep v lupini): brez ustavitve drevesa bi drzal izpis odprt
+      `const otrok = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "inherit" });`,
+      `writeFileSync(${JSON.stringify(pidi)}, process.pid + " " + otrok.pid);`,
+      `setInterval(() => {}, 1000);`,
+    ].join("\n"));
     const prej = { d: process.env.DISPLAY, w: process.env.WAYLAND_DISPLAY };
     process.env.DISPLAY = ":99";
     process.env.WAYLAND_DISPLAY = "wayland-9";
     const zacetek = Date.now();
     try {
-      const izid = await privzetaPreverba(skripta, ["--version"], 700);
+      const izid = await privzetaPreverba(process.execPath, [skripta, "--version"], 1500);
       assert.equal(izid.potekel, true);
       assert.ok(Date.now() - zacetek < 5000, "preverba je cakala predolgo");
       assert.match(izid.izpis, /zaslon=\[\]/);
@@ -154,14 +166,50 @@ describe("preverba zagona brez okna", () => {
 
   it("hiter program: koda in izpis (omejen)", async () => {
     const mapa = mkdtempSync(path.join(tmpdir(), "lina-agent-hiter-"));
-    const skripta = path.join(mapa, "hiter");
-    writeFileSync(skripta, `#!/bin/sh\necho 2.1.0\nhead -c 100000 /dev/zero | tr '\\0' x\n`);
-    chmodSync(skripta, 0o755);
-    const izid = await privzetaPreverba(skripta, ["--version"], 3000);
+    const skripta = path.join(mapa, "hiter.mjs");
+    writeFileSync(skripta, `process.stdout.write("2.1.0\\n" + "x".repeat(100000));\n`);
+    const izid = await privzetaPreverba(process.execPath, [skripta, "--version"], 5000);
     assert.equal(izid.koda, 0);
     assert.equal(izid.potekel, false);
     assert.match(izid.izpis, /^2\.1\.0/);
     assert.ok(izid.izpis.length <= 4096);
+  });
+
+  it("naloga 88: ustavitev drevesa na Windows je taskkill /T /F z absolutno potjo (simulirana platforma); drugod skupina procesov", async () => {
+    const m = (await import("./platforma.server.ts")) as Record<string, unknown>;
+    assert.equal(typeof m.ukazUstavitveDrevesa, "function", "ukazUstavitveDrevesa manjka");
+    const u = m.ukazUstavitveDrevesa as (pid: number, p?: NodeJS.Platform, o?: NodeJS.ProcessEnv) => { ukaz: string; args: string[] } | null;
+    assert.deepEqual(u(4242, "win32", { SystemRoot: "D:\\Win" }), { ukaz: "D:\\Win\\System32\\taskkill.exe", args: ["/pid", "4242", "/T", "/F"] });
+    assert.equal(u(4242, "win32", {})!.ukaz, "C:\\Windows\\System32\\taskkill.exe");
+    assert.equal(u(4242, "linux"), null);
+  });
+
+  // Na pravem Windows 29. 11. 2026 brez popravka rdec: agent .cmd tece kot cmd.exe -> node; otrok.kill ustavi samo cmd.exe, potomec ostane.
+  it("naloga 88: agent .cmd (vmesni cmd.exe) - po roku ustavljen tudi potomec (samo na pravem Windows)", { skip: !jeWindows() && "samo na pravem Windows: cmd.exe in taskkill" }, async () => {
+    const mapa = mkdtempSync(path.join(tmpdir(), "lina-agent-cmd-"));
+    const pidi = path.join(mapa, "pidi");
+    const otrok = path.join(mapa, "otrok.mjs");
+    writeFileSync(otrok, `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(pidi)}, String(process.pid)); setInterval(() => {}, 1000);`);
+    const bat = path.join(mapa, "agent.cmd");
+    writeFileSync(bat, `@echo off\r\n"${process.execPath}" "${otrok}"\r\n`);
+    const cmd = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe");
+    const zacetek = Date.now();
+    const izid = await privzetaPreverba(cmd, ["/d", "/c", bat], 2500);
+    const trajanje = Date.now() - zacetek;
+    await new Promise((r) => setTimeout(r, 1000));
+    const pid = Number(readFileSync(pidi, "utf8"));
+    let ziv = false;
+    try {
+      process.kill(pid, 0);
+      ziv = true;
+    } catch {
+      /* ustavljen */
+    }
+    // potomca ustavi preizkus sam, PREDEN preveri: zivi potomec drzi cevi in proces preizkusov se ne bi koncal (visenje celega nabora)
+    if (ziv) process.kill(pid);
+    assert.equal(ziv, false, `potomec ${pid} se zivi`);
+    assert.equal(izid.potekel, true);
+    assert.ok(trajanje < 4400, `preverba je cakala ${trajanje} ms (potomec je drzal cevi)`);
   });
 });
 
@@ -223,7 +271,7 @@ describe("prepovedane mape za opencode (Gemini) in agy", { concurrency: 1 }, () 
 });
 
 describe("vrsta vnaprej dodeljenih nalog", { concurrency: 1 }, () => {
-  it("dodelitev »zdaj« je potrditev za en zagon: terminal z argv agenta, stanje 0600, ocena in opomnik", async () => {
+  it("dodelitev »zdaj« je potrditev za en zagon: terminal z argv agenta, stanje 0600, ocena in opomnik", async (t) => {
     const e = await okolje("zdaj");
     const s = await e.ukaz({ ukaz: "dodeli", agent: "agy", mapa: e.projekt, besedilo: "Dodaj preizkus.", pogoj: "zdaj" });
     const z = s.naloge[0]!;
@@ -235,7 +283,9 @@ describe("vrsta vnaprej dodeljenih nalog", { concurrency: 1 }, () => {
     assert.deepEqual(args.slice(args.indexOf("--") + 1), ["/usr/bin/agy", "--prompt-interactive", pozivZaClaude(z.id)]);
     assert.equal(e.klici[0]!.cwd, e.projekt);
     assert.ok(!e.klici[0]!.args.some((a) => /dangerously|yolo|--auto|always-approve/.test(a)));
-    assert.equal(statSync(path.join(e.podatki, DATOTEKA_STANJA)).mode & 0o777, 0o600);
+    // naloga 88: POSIX nacin samo zunaj Windows; tam mapo varuje podedovan ACL profila (icacls na testnem PC: SYSTEM, Administrators, uporabnik)
+    if (imaPosixDovoljenja()) assertNacin(statSync(path.join(e.podatki, DATOTEKA_STANJA)).mode, 0o600);
+    else t.diagnostic("PRESKOCENO na Windows: nacin 0600 nima pomena (imaPosixDovoljenja=false), varuje ACL profila");
     assert.equal(z.ocena?.groba, true);
     assert.equal(Date.parse(z.ocena!.konec) - T0.getTime(), PRIVZETO_TRAJANJE_MS);
     assert.equal(z.opomnik?.cas, z.ocena!.konec);
@@ -425,7 +475,7 @@ describe("vrsta vnaprej dodeljenih nalog", { concurrency: 1 }, () => {
   });
 
   it("razporejevalnik tece: zagon Line (zagon.server.ts) zazene casovnik", () => {
-    const vir = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "zagon.server.ts"), "utf8");
+    const vir = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "zagon.server.ts"), "utf8");
     assert.match(vir, /^import \{ zazeniRazporejevalnik \} from "\.\/claude-naloge\.server\.ts";$/m);
     assert.match(vir, /^\s+zazeniRazporejevalnik\(dir\);$/m);
   });

@@ -3,6 +3,7 @@
  * pravi /usr/bin/safeerctl bi spremenil lastnikove naprave. Imena in id naprav so izmisljeni. Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rename, symlink, unlink, writeFile } from "node:fs/promises";
@@ -385,7 +386,7 @@ describe("naloga 61 (N2 iz 50): datoteka zamenjana med pregledom in posiljanjem"
     izvirnik = e.pot;
     assert.ok((await e.poslji()).ok);
     assert.equal(prebrano, "Seznam za trgovino\n");
-    assert.equal(nacin, 0o600);
+    assertNacin(nacin, 0o600);
   });
 
   it("rok pri posiljanju: kopija ostane (Control jo morda se bere), napaka izid neznan", async () => {

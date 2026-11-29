@@ -1,6 +1,7 @@
 // Koncna tocka asistentke za telefon (asistent-streznik.server.ts). Pravi TLS, pripet odtis kot na telefonu (PinnedHttp), pravi
 // podpisi iz Kotlina (vektor) in skozi pravi kanal Claude Code. Vsako varovalo preverjeno z mutacijo (orodja/lina-kanal-mutacije.py).
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, sign, X509Certificate, type KeyObject } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
@@ -10,13 +11,14 @@ import { request } from "node:https";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { fileURLToPath } from "node:url";
 import { IzvajalecClaudeCode, type Dogodek, type Izvajalec, type Naloga } from "./asistent.server.ts";
 import {
   AsistentStreznik, NAJVEC_NEZNANIH_NA_MINUTO, NAJVEC_POVEZAV_NA_NASLOV, NAJVEC_ZAHTEV_NA_MINUTO, NAJVEC_ZAVRNITEV_NA_MINUTO, POT, odtisPotrdila, potrdiloAsistenta, ustvariPotrdilo, zasebenNaslov, zasebenOdjemalec,
   dogodkiDoMeje, NAJVEC_ODGOVOR_DOGODKOV_B, POTI_ODDALJENO, POT_SLIKA_KONTROLE, ponovitevUstavitve,
 } from "./asistent-streznik.server.ts";
-import { OKNO_PODPISA_MS, idIzKljuca, nizDogodkov, nizNadaljevanja, nizNaloge, nizOdobritve, nizKljucev, nizSinhron, nizSlikeKontrole, nizUstavitve, potVticnice, zgostitevPrikaza, zgostitevSinhron, type Dokaz } from "./kanal-claude.ts";
+import { OKNO_PODPISA_MS, idIzKljuca, nizDogodkov, nizNadaljevanja, nizNaloge, nizOdobritve, nizKljucev, nizSinhron, nizSlikeKontrole, nizUstavitve, zgostitevPrikaza, zgostitevSinhron, type Dokaz } from "./kanal-claude.ts";
 import { preberiKanal, pripraviKanal } from "./kanal-claude.server.ts";
 import { nizDovoljenjaOdobritve } from "./dovoljenja-podobne.ts";
 import { najdiDovoljenje } from "./dovoljenja-podobne.server.ts";
@@ -325,8 +327,8 @@ test("TLS: samopodpisano potrdilo EC P-256, odtis se ujema, kljuc 0600; napacen 
     assert.equal(s.odtis, odtisPotrdila(s.cert));
     assert.equal(s.odtis.length, 64);
     if (process.platform !== "win32") {
-      assert.equal(statSync(path.join(s.dir, "asistent-tls", "kljuc.pem")).mode & 0o777, 0o600);
-      assert.equal(statSync(path.join(s.dir, "asistent-tls")).mode & 0o777, 0o700);
+      assertNacin(statSync(path.join(s.dir, "asistent-tls", "kljuc.pem")).mode, 0o600);
+      assertNacin(statSync(path.join(s.dir, "asistent-tls")).mode, 0o700);
     }
     await assert.rejects(zahteva(s.vrata, s.cert, "0".repeat(64), "GET", `${POT}/dogodki?id=x`), /odtis se ne ujema/);
     // ponovni zagon obdrzi isto potrdilo (telefon ga ima pripetega)
@@ -346,20 +348,21 @@ function zagonKanala(dir: string) {
 
 test("od telefona do Claude Code: naloga v sejo, zahteva za odobritev na telefon, podpisana odobritev v Claude Code, izid nazaj", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-"));
-  await pripraviKanal([ANA], dir);
+  // naloga 88: pot iz pripraviKanal (na Windows ime cevi iz nastavitve kanala; potK brez imena tam vrze PRED try in kanal ostane ziv)
+  const { pot: potK } = await pripraviKanal([ANA], dir);
   const p: ChildProcess = zagonKanala(dir);
   const izhod: Array<Record<string, any>> = [];
   let ost = "";
   p.stdout!.setEncoding("utf8");
   p.stdout!.on("data", (k: string) => { ost += k; let i; while ((i = ost.indexOf("\n")) >= 0) { izhod.push(JSON.parse(ost.slice(0, i))); ost = ost.slice(i + 1); } });
   const poslji = (x: unknown) => p.stdin!.write(JSON.stringify(x) + "\n");
-  const izv = new IzvajalecClaudeCode({ pot: potVticnice(dir), zeton: async () => (await preberiKanal(dir)).zeton, ozjiKrog: () => new Set([ANA.id]) });
+  const izv = new IzvajalecClaudeCode({ pot: potK, zeton: async () => (await preberiKanal(dir)).zeton, ozjiKrog: () => new Set([ANA.id]) });
   const s = new AsistentStreznik({ root: dir, izvajalec: izv, dnevnik: () => {} });
   try {
     poslji({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "lazni-claude", version: "0" } } });
     await caka(() => izhod.some((x) => x.id === 1), 15000);
     poslji({ jsonrpc: "2.0", method: "notifications/initialized" });
-    await caka(() => existsSync(potVticnice(dir)));
+    await caka(() => existsSync(potK));
     const { vrata, odtis } = await s.zazeni();
     const { cert } = await potrdiloAsistenta(dir);
     const z = (m: string, pot: string, t?: unknown) => zahteva(vrata, cert, odtis, m, pot, t);
@@ -566,21 +569,22 @@ test("stanje naloge: vprasanje ni konec; koncano konca; vmesni odgovor po koncu 
 
 test("od telefona do Claude Code: vprasanje -> /nadaljuj v isti chat_id -> koncano -> /nadaljuj odpre znova", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-"));
-  await pripraviKanal([ANA], dir);
+  // naloga 88: pot iz pripraviKanal (na Windows ime cevi iz nastavitve kanala; potK brez imena tam vrze PRED try in kanal ostane ziv)
+  const { pot: potK } = await pripraviKanal([ANA], dir);
   const p: ChildProcess = zagonKanala(dir);
   const izhod: Array<Record<string, any>> = [];
   let ost = "";
   p.stdout!.setEncoding("utf8");
   p.stdout!.on("data", (k: string) => { ost += k; let i; while ((i = ost.indexOf("\n")) >= 0) { izhod.push(JSON.parse(ost.slice(0, i))); ost = ost.slice(i + 1); } });
   const poslji = (x: unknown) => p.stdin!.write(JSON.stringify(x) + "\n");
-  const izv = new IzvajalecClaudeCode({ pot: potVticnice(dir), zeton: async () => (await preberiKanal(dir)).zeton, ozjiKrog: () => new Set([ANA.id]) });
+  const izv = new IzvajalecClaudeCode({ pot: potK, zeton: async () => (await preberiKanal(dir)).zeton, ozjiKrog: () => new Set([ANA.id]) });
   const s = new AsistentStreznik({ root: dir, izvajalec: izv, dnevnik: () => {} });
   const kanalska = () => izhod.filter((x) => x.method === "notifications/claude/channel");
   try {
     poslji({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "lazni-claude", version: "0" } } });
     await caka(() => izhod.some((x) => x.id === 1), 15000);
     poslji({ jsonrpc: "2.0", method: "notifications/initialized" });
-    await caka(() => existsSync(potVticnice(dir)));
+    await caka(() => existsSync(potK));
     const { vrata, odtis } = await s.zazeni();
     const { cert } = await potrdiloAsistenta(dir);
     const z = (m: string, pot: string, t?: unknown) => zahteva(vrata, cert, odtis, m, pot, t);
@@ -718,7 +722,7 @@ function glaveSlike(d: Naprava, bajti: Buffer, cas?: number): Record<string, str
 }
 const status = (r: { status: number } | { napaka: string }) => ("status" in r ? r.status : r.napaka);
 
-test("kontrola tiska: podpisana fotografija s telefona se samo shrani v prejeto; nepodpisana, tuja, spremenjena, ne-slika in prevelika se zavrnejo", async () => {
+test("kontrola tiska: podpisana fotografija s telefona se samo shrani v prejeto; nepodpisana, tuja, spremenjena, ne-slika in prevelika se zavrnejo", async (t) => {
   const s = await streznik({ krog: [{ id: ANA.id, kljuc: ANA.kljuc }] });
   try {
     const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(2000)]);
@@ -730,7 +734,9 @@ test("kontrola tiska: podpisana fotografija s telefona se samo shrani v prejeto;
     assert.match(r.telo.id, /^\d{8}-\d{6}-[a-f0-9]{6}\.jpg$/);
     const pot = path.join(s.dir, "kontrola-tiska", "prejeto", r.telo.id);
     assert.ok(existsSync(pot));
-    assert.equal(statSync(pot).mode & 0o777, 0o600);
+    // naloga 88: POSIX nacin samo zunaj Windows; tam mapo varuje podedovan ACL profila (icacls na testnem PC: SYSTEM, Administrators, uporabnik)
+    if (imaPosixDovoljenja()) assertNacin(statSync(pot).mode, 0o600);
+    else t.diagnostic("PRESKOCENO na Windows: nacin 0600 nima pomena (imaPosixDovoljenja=false), varuje ACL profila");
     assert.equal(status(await posljiSliko(s, jpg, glave)), 403);                                   // ponovitev
     const druga = Buffer.concat([jpg.subarray(0, 100), Buffer.alloc(10)]);
     assert.equal(status(await posljiSliko(s, druga, glaveSlike(ANA, jpg))), 403);                 // telo ne ustreza podpisani zgostitvi

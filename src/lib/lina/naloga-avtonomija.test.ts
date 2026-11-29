@@ -6,6 +6,7 @@
  * Vsak preizkus je napisan tako, da brez ustrezne preverbe pade (mutacije: ogled/lina-avtonomija-1511/MUTACIJE.md).
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -672,7 +673,7 @@ describe("dnevni povzetek (urnik)", { concurrency: 1 }, () => {
     assert.ok(!besedilo.includes("500"), "znesek iz klica ne gre v povzetek");
     assert.ok(besedilo.includes("[vsebuje znesek"));
     assert.ok(!besedilo.includes("+386"));
-    assert.equal(statSync(datoteka).mode & 0o777, 0o600);
+    assertNacin(statSync(datoteka).mode, 0o600);
     const pred = readFileSync(datoteka, "utf8");
     await writeFile(datoteka, "ZNAMENJE");
     await tikAvtonomije(dir, new Date(2026, 10, 16, 9, 0));

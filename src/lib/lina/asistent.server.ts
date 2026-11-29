@@ -243,8 +243,11 @@ export function besediloZPrograni(besedilo: string, programi: string[]): string 
 }
 
 export type MoznostiClaudeCode = {
-  /** Pot vticnice kanala (kanal-claude.ts potVticnice). */
-  pot: string;
+  /**
+   * Pot vticnice kanala (kanal-claude.ts potVticnice) ali funkcija, ki jo da ob povezavi. Naloga 88 (pravi Windows): ime cevi nastane sele s
+   * pripraviKanal, zato ga strežnik za telefon ob zagonu se nima - izracun ob zagonu je vrgel izjemo in strežnik se ni zagnal.
+   */
+  pot: string | (() => Promise<string>);
   /** Zeton kanala iz sifrirane nastavitve (kanal-claude.server.ts preberiKanal); nikoli v dnevnik in nikoli po vticnici. */
   zeton: () => Promise<string | null>;
   /** ID-ji naprav, ki jih je Safeer Link preveril kot ozji krog (core/link_dostop.py). */
@@ -340,8 +343,9 @@ export class IzvajalecClaudeCode implements Izvajalec {
       const zeton = await this.m.zeton();
       if (this.zaprto) throw new Error("Izvajalec je zaprt.");
       if (!zeton) throw new Error("Kanal ni pripravljen.");
+      const pot = typeof this.m.pot === "string" ? this.m.pot : await this.m.pot();
       return await new Promise<net.Socket>((ok, ne) => {
-        const s = (this.m.povezi ?? net.connect)(this.m.pot);
+        const s = (this.m.povezi ?? net.connect)(pot);
         this.vPrijavi = s;
         const vrstice = new Vrstice();
         const c = randomBytes(24).toString("base64url");

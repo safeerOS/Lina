@@ -3,6 +3,8 @@
  * vprasanja-agentov. Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
+import { fileURLToPath } from "node:url";
 import { mkdtemp, readFile, readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -83,10 +85,10 @@ describe("orkestrator: vecstopenjska naloga", () => {
     assert.equal(new Set(klici.map((k) => k.id)).size, klici.length, "id klicev so enolicni v nalogi");
     // stanje na disku 0600, dnevnik brez vsebine izidov
     const dat = path.join(root, "orkestrator", `${n.id}.json`);
-    assert.equal((await stat(dat)).mode & 0o777, 0o600);
+    assertNacin((await stat(dat)).mode, 0o600);
     const dnevnik = await readFile(path.join(root, "orkestrator", `${n.id}.dnevnik.jsonl`), "utf8");
     assert.equal(dnevnik.includes("vsebina a"), false);
-    assert.equal((await stat(path.join(root, "orkestrator", `${n.id}.dnevnik.jsonl`))).mode & 0o777, 0o600);
+    assertNacin((await stat(path.join(root, "orkestrator", `${n.id}.dnevnik.jsonl`))).mode, 0o600);
   });
 });
 
@@ -383,7 +385,7 @@ describe("orkestrator: samopregled, stikalo in locitev", () => {
   });
 
   it("pot klica (tajnica) orkestratorja ne uvaza", async () => {
-    const dir = path.dirname(new URL(import.meta.url).pathname);
+    const dir = path.dirname(fileURLToPath(import.meta.url));
     for (const f of ["voice.server.ts", "service.server.ts", "twilio.server.ts", "brain.ts"]) {
       const v = await readFile(path.join(dir, f), "utf8").catch(() => "");
       assert.equal(/orkestrator/.test(v), false, f);

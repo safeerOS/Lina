@@ -6,6 +6,7 @@
  * 4 trace2.* pri pripeti nastavitvi zavrnjen (utrditev; git 2.43 ga lokalno ne bere).
  */
 import assert from "node:assert/strict";
+import { samoLinux } from "./preizkus-platforma.ts";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
@@ -114,7 +115,7 @@ describe("naloga 70 #1: Grok v ozadju brez omrezja gostitelja", () => {
       "CONNECT api.x.ai.zlo.si:443 HTTP/1.1", "CONNECT zlo-api.x.ai:443 HTTP/1.1", "CONNECT localhost:443 HTTP/1.1"]) assert.equal(ciljPosrednika(v), null, v);
   });
 
-  it("posrednik: tuj gostitelj 403, gostitelj s seznama gre naprej z bajti za glavo; obstojeca mapa = napaka", async () => {
+  it("posrednik: tuj gostitelj 403, gostitelj s seznama gre naprej z bajti za glavo; obstojeca mapa = napaka", { skip: samoLinux("posrednik Groka je Unix vticnica v peskovniku bwrap (samo Linux)") }, async () => {
     const cilj = net.createServer((c) => c.once("data", (d) => c.end(`odmev:${d.toString()}`)));
     await new Promise<void>((r) => cilj.listen(0, "127.0.0.1", () => r()));
     const vrata = (cilj.address() as net.AddressInfo).port;
@@ -137,7 +138,7 @@ describe("naloga 70 #1: Grok v ozadju brez omrezja gostitelja", () => {
     await assert.rejects(zazeniPosrednikGroka(mapa));
   });
 
-  it("posrednik: najvec NAJVEC_POVEZAV hkratnih povezav, naslednja je zaprta", async () => {
+  it("posrednik: najvec NAJVEC_POVEZAV hkratnih povezav, naslednja je zaprta", { skip: samoLinux("posrednik Groka je Unix vticnica v peskovniku bwrap (samo Linux)") }, async () => {
     const mapa = path.join(await realpath(await mkdtemp(path.join(os.tmpdir(), "n70m-"))), "o");
     const p = await zazeniPosrednikGroka(mapa);
     const odprte: net.Socket[] = [];

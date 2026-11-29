@@ -7,6 +7,7 @@
  * na nalogo, izkusnja v ucenju) in slika na telefon (podpisana pot doma). Podatki izmisljeni. Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { execFile } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, stat, symlink, writeFile } from "node:fs/promises";
@@ -163,7 +164,7 @@ describe("naloga 20: generirajSliko", () => {
     assert.equal(izid.zavrnjenih, 1);
     assert.deepEqual(izid.slike.map((s) => path.extname(s.datoteka)), [".png", ".jpg"]);
     assert.ok(izid.slike.every((s) => s.model === PRIVZETI_MODEL_SLIK && s.opis === "pes bere casopis" && s.poziv === "EN: pes bere casopis"));
-    for (const s of izid.slike) assert.equal((await stat(path.join(dir, MAPA_SLIK, s.datoteka))).mode & 0o777, 0o600);
+    for (const s of izid.slike) assertNacin((await stat(path.join(dir, MAPA_SLIK, s.datoteka))).mode, 0o600);
     assert.deepEqual((await knjiznicaSlik(token, dir)).slike.map((s) => s.id), izid.slike.map((s) => s.id));
   });
 

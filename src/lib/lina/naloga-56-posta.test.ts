@@ -4,6 +4,8 @@
  * Nadomestni n8n je pravi HTTP streznik na 127.0.0.1 (izmisljena posta); model je lazni lasten streznik (vsak klic se steje).
  */
 import assert from "node:assert/strict";
+import { zapriSpominBazo } from "./spomin-baza.server.ts";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { randomBytes } from "node:crypto";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -153,6 +155,7 @@ afterEach(async () => {
   await mock.zapri();
   if (staroOkolje === undefined) delete process.env.LINA_DATA;
   else process.env.LINA_DATA = staroOkolje;
+  zapriSpominBazo(dir); // naloga 88: na Windows odprte baze (spomin.sqlite) ni mogoce izbrisati (EBUSY)
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -187,7 +190,7 @@ describe("naloga 56: e-posta prek n8n", () => {
     assert.doesNotMatch(b, /\[\[|n8n ID: 0123456789abcdef/);
     assert.equal(r.zgodovina.at(-1)!.izVirov, true);
     assert.equal(predlogi().length, 0);
-    assert.equal(statSync(path.join(dir, DATOTEKA_ZADNJE_POSTE)).mode & 0o777, 0o600);
+    assertNacin(statSync(path.join(dir, DATOTEKA_ZADNJE_POSTE)).mode, 0o600);
     // glava sama (brez zastavice, npr. po sinhronizaciji) je dovolj, da sporocilo velja za podatek
     assert.equal(jePodatek({ vloga: "lina", besedilo: b, cas: "" }), true);
   });

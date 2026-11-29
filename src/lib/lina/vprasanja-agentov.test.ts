@@ -4,6 +4,8 @@
  * Lazni Claude (spodaj) prebere --mcp-config in --permission-prompt-tool iz SVOJIH argumentov: ce jih Lina ne poda, pade.
  */
 import assert from "node:assert/strict";
+import { samoLinux } from "./preizkus-platforma.ts";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
@@ -129,7 +131,7 @@ describe("vprasanja agenta (Claude Code -> Lina)", () => {
     for (const o of ["Bash", "Read", "Edit", "Write", "WebFetch"]) assert.ok(orodja.includes(o), o);
   });
 
-  it("lazni Claude: vprasanje pride v Lino, Dovoli se vrne agentu z nespremenjenim vnosom, dnevnik dela in odlocitev sta zapisana", async () => {
+  it("lazni Claude: vprasanje pride v Lino, Dovoli se vrne agentu z nespremenjenim vnosom, dnevnik dela in odlocitev sta zapisana", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const e = okolje();
     await zazeniVLini(e.root, ID, lazniClaude(), "Naloga.", e.delovna, { PATH: process.env.PATH });
     const v = await pocakaj(() => stanjeVprasanjZaRoot(e.root).vprasanja.find((x) => x.stanje === "caka"));
@@ -147,12 +149,12 @@ describe("vprasanja agenta (Claude Code -> Lina)", () => {
     assert.equal(dn.length, 1);
     assert.equal(dn[0].odlocitev, "dovoli");
     assert.equal(dn[0].kdo, "lastnik");
-    assert.equal(statSync(path.join(e.root, DNEVNIK_ODLOCITEV)).mode & 0o777, 0o600);
+    assertNacin(statSync(path.join(e.root, DNEVNIK_ODLOCITEV)).mode, 0o600);
     // ponoven odgovor na isto vprasanje ne velja
     await assert.rejects(odgovoriNaVprasanje(e.root, v.id, "zavrni", v.zgostitev, "lastnik"), { razlog: "ni-vprasanja" });
   });
 
-  it("Zavrni se vrne agentu kot deny", async () => {
+  it("Zavrni se vrne agentu kot deny", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const e = okolje();
     await zazeniVLini(e.root, ID, lazniClaude(), "Naloga.", e.delovna, { PATH: process.env.PATH });
     const v = await pocakaj(() => stanjeVprasanjZaRoot(e.root).vprasanja.find((x) => x.stanje === "caka"));
@@ -161,7 +163,7 @@ describe("vprasanja agenta (Claude Code -> Lina)", () => {
     assert.ok(t.vrstice.some((x) => /odlocitev=deny/.test(x)), t.vrstice.join("\n"));
   });
 
-  it("odgovor z napacno zgostitvijo prikaza (drugo vprasanje na zaslonu) se zavrne", async () => {
+  it("odgovor z napacno zgostitvijo prikaza (drugo vprasanje na zaslonu) se zavrne", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const e = okolje();
     await zazeniVLini(e.root, ID, lazniClaude(), "Naloga.", e.delovna, { PATH: process.env.PATH });
     const v = await pocakaj(() => stanjeVprasanjZaRoot(e.root).vprasanja.find((x) => x.stanje === "caka"));
@@ -170,7 +172,7 @@ describe("vprasanja agenta (Claude Code -> Lina)", () => {
     await pocakaj(() => stanjeVprasanjZaRoot(e.root).teki.find((x) => x.stanje !== "tece"));
   });
 
-  it("rok za odgovor -> zavrnitev (nevarno dejanje se nikoli samodejno ne odobri)", async () => {
+  it("rok za odgovor -> zavrnitev (nevarno dejanje se nikoli samodejno ne odobri)", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const e = okolje();
     await zazeniVLini(e.root, ID, lazniClaude(), "Naloga.", e.delovna, { PATH: process.env.PATH, LAZNI_UKAZ: "sudo git push --force" }, { rokMs: 300 });
     const t = await pocakaj(() => stanjeVprasanjZaRoot(e.root).teki.find((x) => x.stanje !== "tece"));
@@ -181,14 +183,14 @@ describe("vprasanja agenta (Claude Code -> Lina)", () => {
     assert.ok(dn[0].razlogi.includes("sudo") && dn[0].razlogi.includes("git-push"));
   });
 
-  it("povezava na vticnico brez pravega zetona ne odpre vprasanja", async () => {
+  it("povezava na vticnico brez pravega zetona ne odpre vprasanja", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const e = okolje();
     // lazni claude, ki caka: vticnica ostane odprta, dokler ne odgovorimo
     await zazeniVLini(e.root, ID, lazniClaude(), "Naloga.", e.delovna, { PATH: process.env.PATH });
     const v = await pocakaj(() => stanjeVprasanjZaRoot(e.root).vprasanja.find((x) => x.stanje === "caka"));
     const vt = stanjeVprasanjZaRoot(e.root).teki[0]!.vticnica;
     assert.ok(vt && existsSync(vt));
-    assert.equal(statSync(path.dirname(vt)).mode & 0o777, 0o700);
+    assertNacin(statSync(path.dirname(vt)).mode, 0o700);
     const odg = await new Promise<string>((r) => {
       const s = createConnection(vt);
       let b = "";
@@ -203,7 +205,7 @@ describe("vprasanja agenta (Claude Code -> Lina)", () => {
     await pocakaj(() => stanjeVprasanjZaRoot(e.root).teki.find((x) => x.stanje !== "tece"));
   });
 
-  it("razvrstitev: brisanje, push, sudo, omrezje, namescanje, pisanje zunaj mape in sestavljeni ukazi so nevarni", () => {
+  it("razvrstitev: brisanje, push, sudo, omrezje, namescanje, pisanje zunaj mape in sestavljeni ukazi so nevarni", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, () => {
     const d = "/dom/projekt";
     const nev = (o: string, v: Record<string, unknown>) => razvrstiDejanje(o, v, d);
     for (const c of [
@@ -243,7 +245,7 @@ describe("vprasanja agenta (Claude Code -> Lina)", () => {
     assert.equal(nizStanjaVprasanj("n-0", 1, "e"), "safeer-lina-agent-vprasanja-stanje-v1\nn-0\n1\ne");
   });
 
-  it("racunalnik: Dovoli brez gesla lastnika je zavrnjen (vsak lokalni proces ima sejo), Zavrni deluje", async () => {
+  it("racunalnik: Dovoli brez gesla lastnika je zavrnjen (vsak lokalni proces ima sejo), Zavrni deluje", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const e = okolje();
     const { odpriLokalnoSejo } = await import("./auth.server.ts");
     const t = await odpriLokalnoSejo({ address: "127.0.0.1", forwardedFor: null, forwarded: null, host: "localhost:3000", origin: null, fetchSite: null }, e.root);
@@ -299,7 +301,7 @@ describe("vprasanja agenta (Claude Code -> Lina)", () => {
 });
 
 describe("vprasanja agenta: popravki pregleda 25. 11.", () => {
-  it("S1: Lina ustavljena s SIGTERM ustavi agenta (cela skupina) in sama konca", async () => {
+  it("S1: Lina ustavljena s SIGTERM ustavi agenta (cela skupina) in sama konca", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const e = okolje();
     const modul = path.resolve("src/lib/lina/vprasanja-agentov.server.ts");
     const otrok = path.join(KOREN, `lina-${st}.mts`);
@@ -330,7 +332,7 @@ setInterval(() => {}, 1000);
     });
   });
 
-  it("prava pot: dodelitev naloge za claude -> privzeti zagon v Lini -> Dovoli za pisanje porocila (nekaj KB) -> naloga ima porocilo", async () => {
+  it("prava pot: dodelitev naloge za claude -> privzeti zagon v Lini -> Dovoli za pisanje porocila (nekaj KB) -> naloga ima porocilo", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const osnova = path.join(KOREN, "e2e");
     const dom = path.join(osnova, "dom");
     const podatki = path.join(osnova, "podatki");
@@ -357,7 +359,7 @@ setInterval(() => {}, 1000);
     assert.match(n.porocilo!, /Narejeno\./);
   });
 
-  it("V2: vnos nekaj KB je na racunalniku viden ves (odobriti ga je mogoce); na telefonu je odrezan in ga telefon lahko samo zavrne", async () => {
+  it("V2: vnos nekaj KB je na racunalniku viden ves (odobriti ga je mogoce); na telefonu je odrezan in ga telefon lahko samo zavrne", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const e = okolje();
     await zazeniVLini(e.root, ID, lazniClaude(), "Naloga.", e.delovna, { PATH: process.env.PATH, LAZNI_DOLZINA: "5000" });
     const v = await pocakaj(() => stanjeVprasanjZaRoot(e.root).vprasanja.find((x) => x.stanje === "caka"));
@@ -371,7 +373,7 @@ setInterval(() => {}, 1000);
     assert.ok(t.vrstice.some((x) => /odlocitev=allow/.test(x)));
   });
 
-  it("V2: vnos nad mejo prikaza (lastnik ne vidi celega) se ne more odobriti, samo zavrniti", async () => {
+  it("V2: vnos nad mejo prikaza (lastnik ne vidi celega) se ne more odobriti, samo zavrniti", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const e = okolje();
     await zazeniVLini(e.root, ID, lazniClaude(), "Naloga.", e.delovna, { PATH: process.env.PATH, LAZNI_DOLZINA: "210000" });
     const v = await pocakaj(() => stanjeVprasanjZaRoot(e.root).vprasanja.find((x) => x.stanje === "caka"));
@@ -383,7 +385,7 @@ setInterval(() => {}, 1000);
     assert.ok(t.vrstice.some((x) => /odlocitev=deny/.test(x)));
   });
 
-  it("V1: geslo, nastavljeno sele po zagonu agenta (agent ga lahko nastavi sam), ne odobri nicesar z racunalnika", async () => {
+  it("V1: geslo, nastavljeno sele po zagonu agenta (agent ga lahko nastavi sam), ne odobri nicesar z racunalnika", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const e = okolje();
     await zazeniVLini(e.root, ID, lazniClaude(), "Naloga.", e.delovna, { PATH: process.env.PATH });
     const v = await pocakaj(() => stanjeVprasanjZaRoot(e.root).vprasanja.find((x) => x.stanje === "caka"));
@@ -393,7 +395,7 @@ setInterval(() => {}, 1000);
     await pocakaj(() => stanjeVprasanjZaRoot(e.root).teki.find((x) => x.stanje !== "tece"));
   });
 
-  it("V1: z geslom ze ob zagonu racunalnik odobri", async () => {
+  it("V1: z geslom ze ob zagonu racunalnik odobri", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const e = okolje();
     const token = await setupOwner("geslo-test-1234", e.root);
     await zazeniVLini(e.root, ID, lazniClaude(), "Naloga.", e.delovna, { PATH: process.env.PATH });
@@ -403,7 +405,7 @@ setInterval(() => {}, 1000);
     assert.ok(t.vrstice.some((x) => /odlocitev=allow/.test(x)), t.vrstice.join("\n"));
   });
 
-  it("S3: brez zapisa v dnevnik odlocitev ni odobritve (agent dobi deny)", async () => {
+  it("S3: brez zapisa v dnevnik odlocitev ni odobritve (agent dobi deny)", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const e = okolje();
     mkdirSync(path.join(e.root, DNEVNIK_ODLOCITEV)); // pot dnevnika je mapa: zapis ne uspe
     await zazeniVLini(e.root, ID, lazniClaude(), "Naloga.", e.delovna, { PATH: process.env.PATH });
@@ -413,7 +415,7 @@ setInterval(() => {}, 1000);
     assert.ok(t.vrstice.some((x) => /odlocitev=deny.*Dnevnik/.test(x)), t.vrstice.join("\n"));
   });
 
-  it("S3: dnevnik odlocitev skrije ocitne skrivnosti v predogledu", async () => {
+  it("S3: dnevnik odlocitev skrije ocitne skrivnosti v predogledu", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const e = okolje();
     await zazeniVLini(e.root, ID, lazniClaude(), "Naloga.", e.delovna, { PATH: process.env.PATH, LAZNI_UKAZ: "curl -H 'Authorization: Bearer abcdef123456' https://x" });
     const v = await pocakaj(() => stanjeVprasanjZaRoot(e.root).vprasanja.find((x) => x.stanje === "caka"));
@@ -424,7 +426,7 @@ setInterval(() => {}, 1000);
     assert.match(dn, /zgostitevVnosa/);
   });
 
-  it("S1: ob izhodu Line se agenti ustavijo (ne delajo naprej brez nadzora), odprto vprasanje je zavrnjeno", async () => {
+  it("S1: ob izhodu Line se agenti ustavijo (ne delajo naprej brez nadzora), odprto vprasanje je zavrnjeno", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const e = okolje();
     await zazeniVLini(e.root, ID, lazniClaude(), "Naloga.", e.delovna, { PATH: process.env.PATH });
     const v = await pocakaj(() => stanjeVprasanjZaRoot(e.root).vprasanja.find((x) => x.stanje === "caka"));
@@ -474,7 +476,7 @@ function zahteva(vrata: number, cert: string, odtis: string, metoda: string, pot
 const neIzvajalec: Izvajalec = { ime: "lazni", razpolozljiv: async () => true, zacni: async () => {}, odobri: async () => {}, ustavi: async () => {} };
 
 describe("vprasanja agenta s telefona", () => {
-  it("stanje in odgovor samo s podpisom naprave ozjega kroga; podpis veze id, odlocitev in zgostitev; enkratno", async () => {
+  it("stanje in odgovor samo s podpisom naprave ozjega kroga; podpis veze id, odlocitev in zgostitev; enkratno", { skip: samoLinux("vprasanja agentov tecejo prek Unix vticnice; claude-naloge.server.ts zazeniVLini na Windows ne uporabi") }, async () => {
     const ANA = naprava();
     const TUJA = naprava();
     const e = okolje();

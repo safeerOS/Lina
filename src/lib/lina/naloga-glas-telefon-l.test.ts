@@ -2,6 +2,7 @@
 // Vsak varnostni preizkus je preverjen BREZ popravka (izvorna koda iz osnove cf6de61, preizkus ostane): brez popravka pade, s popravkom uspe.
 // Pravi TLS in pravi WebSocket (odjemalec kot telefon), samo 127.0.0.x, nakljucna vrata.
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { chmodSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
@@ -380,7 +381,7 @@ test("L-08 zeton v glas-telefon-zeton.json ni v cistem besedilu; star zapis se s
   try {
     await shraniZetonGlasaTelefona(dir, ZETON);
     assert.equal(readFileSync(datoteka, "utf8").includes(ZETON), false, "zeton ne sme biti v cistem besedilu");
-    assert.equal(statSync(datoteka).mode & 0o777, 0o600);
+    assertNacin(statSync(datoteka).mode, 0o600);
     // star zapis (pred popravkom) v cistem besedilu
     await writeFile(datoteka, JSON.stringify({ zeton: ZETON }), { mode: 0o600 });
     nastaviPrikljucekTelefona(priklop);
@@ -412,11 +413,11 @@ test("L-09 kljuc.pem: obstojec kljuc z odprtimi pravicami se ob zagonu popravi n
   try {
     const prvi = await potrdiloVMapi(dir, "t", "preizkus");
     const mapa = path.join(dir, "t");
-    assert.equal(statSync(path.join(mapa, "kljuc.pem")).mode & 0o777, 0o600);
+    assertNacin(statSync(path.join(mapa, "kljuc.pem")).mode, 0o600);
     chmodSync(path.join(mapa, "kljuc.pem"), 0o644);
     const drugi = await potrdiloVMapi(dir, "t", "preizkus");
     assert.equal(drugi.odtis, prvi.odtis, "potrdilo ostane isto (odtis na telefonu)");
-    assert.equal(statSync(path.join(mapa, "kljuc.pem")).mode & 0o777, 0o600);
+    assertNacin(statSync(path.join(mapa, "kljuc.pem")).mode, 0o600);
     assert.deepEqual(readdirSync(mapa).sort(), ["kljuc.pem", "potrdilo.pem"]);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

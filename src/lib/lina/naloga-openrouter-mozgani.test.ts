@@ -5,6 +5,7 @@
  * Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -150,7 +151,7 @@ describe("OpenRouter v mozganih Line", () => {
   });
 
   it("okno Mozgani (LinaDesk, ki ga uporablja Lina 2.0) ponudi OpenRouter", async () => {
-    const koren = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..", "components");
+    const koren = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "components");
     // 21. 11. 2026: mrtva kopija components/lina2/lina-desk.tsx (nikjer uvozena) je odstranjena z dovoljenjem lastnika.
     for (const datoteka of ["lina-desk.tsx"]) {
       const koda = await readFile(path.join(koren, datoteka), "utf8");

@@ -18,6 +18,8 @@ for (const [mapa, oznaka] of [
   n38Write(n38Join(n38Dom, mapa, oznaka), "{}");
 }
 process.env.HOME = n38Dom;
+// naloga 88: os.homedir() na Windows bere USERPROFILE, ne HOME
+process.env.USERPROFILE = n38Dom;
 
 describe("razresiProjektnoMapo", () => {
   it("samodejno razreši računalniški projekt ob omembi računalnika ali deb", async () => {

@@ -3,6 +3,7 @@
  * Vsi podatki so sinteticni. Brez omrezja, brez auth/adc.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtemp, readFile, readdir, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -138,7 +139,7 @@ describe("ucenje-popravkov: shramba, stikalo in potrditev Shrani", () => {
 
     // Datoteka ima pravice 0600.
     const fstat = await stat(path.join(dir, POPRAVKI_DATOTEKA));
-    assert.equal(fstat.mode & 0o777, 0o600);
+    assertNacin(fstat.mode, 0o600);
 
     // Brisanje trajnega pravila deluje.
     await izbrisiPraviloPopravka(k.id, dir);

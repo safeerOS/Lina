@@ -4,12 +4,13 @@
  * Projekt nima jsdom: preverjeno z branjem izvorne kode komponente.
  */
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { en2, sl2 } from "../../components/lina2/besedila.ts";
 
-const vir = readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../components/lina2/ucenje-izkusenj-kartica.tsx"), "utf8");
+const vir = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../components/lina2/ucenje-izkusenj-kartica.tsx"), "utf8");
 
 describe("naloga 81: izbris v kartici ucenja iz izkusenj samo po potrditvi", () => {
   it("ukaz ucenje-izbrisi se poslje samo, ko je ista vescina ze potrjena (drugi klik)", () => {

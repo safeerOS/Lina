@@ -5,13 +5,14 @@
  * - POROCILO-50: kartica potrditve orkestratorja prikaze surovo ime orodja (naprava_poslji_datoteko); oznake niso bile v besedilih.
  */
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { en, sl } from "./besedila.ts";
 import { oznakaOrodja } from "../../components/lina2/oznake-orodij.ts";
 
-const KOREN = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const beri = (p: string) => readFileSync(path.join(KOREN, p), "utf8");
 
 describe("naloga 81: vmesnik", () => {

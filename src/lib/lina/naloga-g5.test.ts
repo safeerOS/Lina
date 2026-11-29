@@ -5,6 +5,7 @@
  * dokaz z mutacijo je v porocilu lina-g5-porocilo.md.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { lstatSync, readFileSync } from "node:fs";
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -184,7 +185,7 @@ describe("G5: mapa zapiskov", () => {
     const m = await preveriMapoZapiskov(cilj, dir, { ustvari: true });
     assert.equal(m.ok, true, m.razlog);
     assert.equal(m.mapa, await realpath(cilj));
-    assert.equal((await lstat(cilj)).mode & 0o777, 0o700);
+    assertNacin((await lstat(cilj)).mode, 0o700);
   });
 
   it("neveljavno: ~, relativna pot, prazen NUL, datoteka namesto mape", async () => {
@@ -275,8 +276,8 @@ describe("G5: zapisek ob koncu klica", () => {
     assert.equal(izid.call.zapisek, datoteke[0] + ZAP);
     const knjiga = await readJsonFile<Record<string, CallSession>>(dir, "calls.json");
     assert.equal(knjiga?.k1.zapisek, datoteke[0] + ZAP);
-    assert.equal((await lstat(path.join(mapa, datoteke[0]))).mode & 0o777, 0o700, "mapa klica 0700");
-    assert.equal((await lstat(path.join(mapa, datoteke[0], "zapisek.md"))).mode & 0o777, 0o600);
+    assertNacin((await lstat(path.join(mapa, datoteke[0]))).mode, 0o700, "mapa klica 0700");
+    assertNacin((await lstat(path.join(mapa, datoteke[0], "zapisek.md"))).mode, 0o600);
     assert.equal((await seznamZapiskov(token, dir)).length, 1);
   });
 

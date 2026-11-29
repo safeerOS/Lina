@@ -6,6 +6,7 @@
  * Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import { Prevzorcevalnik } from "./live/zvok.ts";
@@ -171,7 +172,7 @@ describe("prepisiRsdo: ciscenje pred RSDO za stikalom", { timeout: 30000 }, () =
       },
     });
     assert.equal(besedilo, "dober dan");
-    assert.equal(nacin, 0o600, "ociscen glas klicatelja samo za lastnika");
+    assertNacin(nacin, 0o600, "ociscen glas klicatelja samo za lastnika");
     assert.notEqual(ino, inoFfmpeg, "zapis v novo datoteko in rename (okrnjen zapis ne zamenja izvirnika)");
   });
 

@@ -3,6 +3,7 @@
  * ki zapise klic (program, argv) in vrne pripravljen izpis. Vsako varovalo ima preizkus, ki brez njega pade.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -455,7 +456,7 @@ describe("gradnje-github.server: pomozno in locitev", () => {
   it("stanje je v podatkovni mapi z dovoljenji 0600", async () => {
     const e = await okolje("dovoljenja");
     await zgradi(e);
-    assert.equal(statSync(path.join(e.podatki, DATOTEKA_STANJA)).mode & 0o777, 0o600);
+    assertNacin(statSync(path.join(e.podatki, DATOTEKA_STANJA)).mode, 0o600);
   });
 
   it("oznaka v pogovoru: obdelajGradnjo odstrani oznako in ustvari samo predlog; pri priponkah samo odstrani", async () => {
