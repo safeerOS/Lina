@@ -7,6 +7,12 @@
  */
 import { jeImeRacuna, jeRepozitorij } from "./github-dostop.ts";
 
+/**
+ * Skriti znaki (oblikovni Cf, privzeto prezrti, zasebna raba, locila vrstic). Lasten izraz: claude-naloge.ts ne sme na pot klica
+ * (claude-naloge.test.ts zaklene uvoznike), enak nabor kot tam.
+ */
+const SKRITI = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]|\p{Cf}|\p{Default_Ignorable_Code_Point}|\p{Co}/gu;
+
 export type PovezavaGithub = {
   lastnik: string;
   repo: string;
@@ -32,7 +38,8 @@ const POVEZAVA = /https?:\/\/(?:www\.)?github\.com\/[^\s<>"'`)\]]+/gi;
 export function razberiPovezavoGithub(vhod: string): PovezavaGithub | null {
   // URL bi .. tiho razresil (telefon ne): pot s pikami ali kodiranimi pikami ni povezava na kodo
   // naloga 46: strozje od obeh prejsnjih razclemb (zip je zavrnil vsak .. in \\)
-  if (/\.\.|\\|%2e|%5c/i.test(vhod)) return null;
+  // URL bi presledke, tabulatorje in nove vrstice tiho odstranil in nato razresil .. (slepi pregled 46, N2)
+  if (/\.\.|\\|%2e|%5c|[\s\u0000-\u001f\u007f]/i.test(vhod.trim())) return null;
   let u: URL;
   try {
     u = new URL(vhod.trim());
@@ -106,12 +113,29 @@ const POMEMBNO_IME = /(?:^|\/)(?:README(?:\.[a-z]+)?|AGENTS\.md|CLAUDE\.md|CONTR
  * brez kontrolnih in skritih znakov (smer besedila, nicelna sirina), brez narekovajev in oznak »« ter v meji dolzine.
  */
 export function jeVarnaPot(p: string): boolean {
-  return p.length > 0 && p.length <= 400 && !/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb"'`«»‹›]/u.test(p);
+  return p.length > 0 && p.length <= 400 && !new RegExp(SKRITI.source, "u").test(p) && !/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb"'`«»‹›]/u.test(p);
 }
 
 /** Naloga 46: besedilo z GitHuba (ime veje, pot) za glavo in sporocila - nevarni znaki postanejo »?«, najvec 200 znakov. */
 export function varnoBesedilo(s: string): string {
   return [...s.slice(0, 200)].map((z) => (jeVarnaPot(z) ? z : "?")).join("");
+}
+
+/**
+ * Naloga 46 (slepi pregled N7): datoteke vseh povezav enega sporocila skupaj v meji znakov - vhod modela potem ne odreze konca
+ * (oznake konca podatka in vabila na odgovor). Datoteka, ki ne gre vec v mejo, se izpusti (kasnejsa manjsa lahko gre).
+ */
+export function vMejiZnakov<T extends { besedilo: string }>(seznam: readonly T[], meja: number): T[] {
+  let ostane = meja;
+  return seznam.filter((d) => (d.besedilo.length <= ostane ? ((ostane -= d.besedilo.length), true) : false));
+}
+
+/** Naloga 46: vsebina z GitHuba za model - skriti znaki (oznake U+E00xx, smer besedila) postanejo vidni <U+XXXX>. */
+export function vidnaVsebina(s: string): string {
+  // CRLF (datoteke iz Windows) ni skrit znak
+  // ZWJ in VS16 (sestavljeni emoji) ostaneta; osamljeni nadomestni znaki postanejo U+FFFD
+  return (s.replace(/\r\n?/g, "\n") as string & { toWellFormed(): string }).toWellFormed().replace(SKRITI, (c) =>
+    c === "\u200d" || c === "\ufe0f" ? c : `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`);
 }
 
 /** Ali datoteko sploh beremo (besedilo, ne odvisnosti/izdelki/skrivnosti, v meji velikosti). */

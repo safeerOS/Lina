@@ -618,7 +618,11 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       },
     },
     {
-      razred: "branje",
+      // naloga 46 (slepi pregled N1): prenese repozitorij z lastnikovim zetonom in pise na disk - ni zgolj branje: po nezaupanem
+      // besedilu, okuzbi ali zasebnih podatkih caka lastnika (kot preberi_github)
+      razred: "zunanje",
+      potrditev: false,
+      potrditevPoZasebnih: true,
       zasebniIzid: true,
       definicija: {
         ime: "odpri_zunanjo_kodo",

@@ -13,6 +13,7 @@ import {
   seznamDrevesa,
   varnoBesedilo,
   vejaInPot,
+  vidnaVsebina,
   type PovezavaGithub,
   type VnosDrevesa,
 } from "./github-koda.ts";
@@ -220,14 +221,19 @@ export async function preberiKodoGithub(p: PovezavaGithub, dir?: string, o: OdvG
 /** Naloga 46: ime veje za povezavo v izidu orodja (napise ga lastnik repozitorija). */
 export const varnaVeja = (v: string): string => varnoBesedilo(v);
 
-/** Glava za model in uporabnika (koda sestavi dejstva, model jih ne ugiba). */
-export function povzetekBranja(k: KodaGithub): string {
+/**
+ * Glava za model in uporabnika (koda sestavi dejstva, model jih ne ugiba). brezImen (pogovor, slepi pregled 46 N5): glava gre za
+ * lastnikovim besedilom zunaj oznak podatka, zato brez imena veje in poti (napise ju lastnik repozitorija) - ti sta v strukturi.
+ */
+export function povzetekBranja(k: KodaGithub, brezImen = false): string {
   // naloga 46: ime veje in pot napise lastnik repozitorija ali povezave - brez skritih znakov in narekovajev
-  const kje = `${k.repozitorij}, veja ${varnoBesedilo(k.veja)}${k.pot ? `, pot ${varnoBesedilo(k.pot)}` : ""}`;
+  const kje = brezImen ? k.repozitorij : `${k.repozitorij}, veja ${varnoBesedilo(k.veja)}${k.pot ? `, pot ${varnoBesedilo(k.pot)}` : ""}`;
   return `Prebrala sem kodo z GitHuba (${kje}${k.zaseben ? ", zasebni repozitorij" : ""}): ${k.datoteke.length} izbranih od ${k.berljivih} berljivih datotek (vseh ${k.vseh})${k.okrnjeno ? "; seznam GitHuba je okrnjen" : ""}.`;
 }
 
 /** Datoteke za pogovor: najprej struktura, nato izbrane datoteke (vsaka v oznakah podatka pri klicatelju). */
 export function besedilaKode(k: KodaGithub): DatotekaKode[] {
-  return [{ pot: `${k.repozitorij} (struktura)`, besedilo: k.seznam.join("\n") }, ...k.datoteke.map((d) => ({ pot: `${k.repozitorij}/${d.pot}`, besedilo: d.besedilo }))];
+  // naloga 46: veja in pot (lahko od lastnika repozitorija) samo v podatku; vsebina s skritimi znaki vidno oznacena (slepi pregled N4)
+  const glava = `veja: ${varnoBesedilo(k.veja)}${k.pot ? `\npot: ${varnoBesedilo(k.pot)}` : ""}\n`;
+  return [{ pot: `${k.repozitorij} (struktura)`, besedilo: glava + k.seznam.join("\n") }, ...k.datoteke.map((d) => ({ pot: `${k.repozitorij}/${d.pot}`, besedilo: vidnaVsebina(d.besedilo) }))];
 }
