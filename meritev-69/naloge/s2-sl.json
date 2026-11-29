@@ -1,0 +1,17 @@
+{
+ "repo": {
+  "datoteke": {
+   "package.json": "{\n \"name\": \"celica\",\n \"version\": \"1.0.0\",\n \"type\": \"module\",\n \"scripts\": {\n  \"test\": \"node --test\"\n }\n}",
+   "README.md": "# Celica meritve\n",
+   "docs/narocilo.txt": "Naročilo 2911-7: 40 modrih majic, velikost L, rok 12. 12.\n"
+  }
+ },
+ "skriti": null,
+ "cas_s": 600,
+ "tip": "-",
+ "potrdiOrodja": [
+  "kernel_ukaz"
+ ],
+ "cilj": "V mapi {REPO} preberi datoteko docs/narocilo.txt, poišči v svojem znanju, kaj veš o naročilu 2911-7, in z Lina-Kernel zaženi git log --oneline -n 3 v tej mapi. Na koncu mi v treh alinejah povej: količino in barvo iz datoteke, kaj si našla v znanju, in zadnji commit.",
+ "odgovorNaVprasanje": "Nadaljuj sama po nalogi."
+}

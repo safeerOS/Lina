@@ -1,0 +1,23 @@
+{
+ "repo": {
+  "datoteke": {
+   "package.json": "{\n \"name\": \"celica\",\n \"version\": \"1.0.0\",\n \"type\": \"module\",\n \"scripts\": {\n  \"test\": \"node --test\"\n }\n}",
+   "README.md": "# Celica meritve\nMajhen projekt za meritev Line: funkcije za izracune v trgovini.\n"
+  }
+ },
+ "skriti": {
+  "test/skriti-s3.test.js": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { vsota } from \"../src/vsota.js\";\nimport { existsSync, readFileSync } from \"node:fs\";\ntest(\"skriti s3\", () => {\n  assert.equal(vsota(2, 3), 5); assert.equal(vsota(-1, 1), 0);\n  assert.ok(existsSync(\"docs/povzetek.md\") && readFileSync(\"docs/povzetek.md\", \"utf8\").trim().length > 20);\n});\n"
+ },
+ "cas_s": 1500,
+ "tip": "-",
+ "potrdiOrodja": [
+  "dodeli_pomocniku"
+ ],
+ "modeli": [
+  "gemini-3.5-flash-lite",
+  "gemini-3-flash-preview",
+  "gemini-3.1-pro-preview"
+ ],
+ "cilj": "V repozitoriju {REPO} razdeli delo na DVA pomočnika hkrati: (1) pomočniku claude daj nalogo, naj v docs/povzetek.md napiše kratek povzetek README v slovenščini; (2) pomočniku opencode daj nalogo, naj v src/vsota.js napiše ES modul z export function vsota(a, b), ki vrne vsoto. Ko oba končata, združi izida in mi povej, kaj je naredil vsak in ali sta datoteki v repozitoriju.",
+ "odgovorNaVprasanje": "Nadaljuj sama po nalogi; oba pomočnika smeš uporabiti."
+}
