@@ -75,6 +75,15 @@ export function oceniModel(provider: BrainProvider, model: string): Ocena {
   return { moc: 2, cena: 2 };
 }
 
+/**
+ * Naloga 69 (N54-4): rok glavnega klica pogovora po moci modela. Meritev 54 (gemini-3.1-pro-preview, 52 pogovornih klicev): mediana
+ * 8-11 s, p90 12,8 s med uspelimi, 3 od 42 odrezani pri 25 s. Mocni modeli (moc >= 3, razmisljanje) dobijo 60 s, ostali privzetih 25 s.
+ */
+export const ROK_POGOVORA_MOCNEGA_MS = 60_000;
+export function rokPogovora(provider: BrainProvider, model: string): number | undefined {
+  return oceniModel(provider, model).moc >= 3 ? ROK_POGOVORA_MOCNEGA_MS : undefined;
+}
+
 export type Kandidat = { provider: BrainProvider; model: string; oznaka?: string };
 export const idKandidata = (k: Pick<Kandidat, "provider" | "model">) => `${k.provider}|${k.model}`;
 
