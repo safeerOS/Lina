@@ -333,6 +333,19 @@ export function navodiloObnove(odtis: string, potKljuca: string): string {
   ].join("\n");
 }
 
+/** Besedilo za lastnika ob NOVIH kljucih (oba: za izhode in za CI); brez vsebine kljucev. */
+export function besediloNovihKljucev(k: IzidKljucev): string {
+  if (!k.novo) return "";
+  return [
+    "",
+    `NOVA kljuca sta v lastnikovi mapi ${k.mapa} (Lina ju nima):`,
+    `- za odsifriranje izidov: ${k.lastnik.pot} (odtis ${k.lastnik.odtis})`,
+    `- za CI (skrivnost ZAUPNO_KLJUC v okolju zaupno, nastavi jo samo lastnik): ${k.ci.pot} (odtis ${k.ci.odtis})`,
+    "Shrani ju se na varno (USB, upravitelj gesel) in ju po zelji umakni z diska.",
+    k.navodilo,
+  ].join("\n");
+}
+
 export type IzidKljucev = {
   mapa: string;
   lastnik: { odtis: string; pot: string };
@@ -644,8 +657,9 @@ function preglejVsebino(datoteka: string, vir: NajdbaPregleda["vir"], buf: Buffe
   if ((buf[0] === 0xff && buf[1] === 0xfe) || (buf[0] === 0xfe && buf[1] === 0xff)) {
     besedilo = new TextDecoder(buf[0] === 0xff ? "utf-16le" : "utf-16be").decode(buf);
   } else if (buf.subarray(0, 8000).includes(0)) {
-    if (!jeZnanaBinarna(buf, datoteka)) dodaj("binarna datoteka (ni pregledana)");
-    return;
+    if (!jeZnanaBinarna(buf, datoteka)) return dodaj("binarna datoteka (ni pregledana)");
+    // slika ali pisava z znano glavo: vsebina se vseeno preisce (glava je lahko samo preobleka za kodo ali zeton)
+    besedilo = buf.toString("latin1");
   } else {
     besedilo = buf.toString("utf8");
   }
@@ -872,7 +886,7 @@ export async function pripraviZaupnoGradnjo(
   root: string,
   m: { repo: string; zaupne: string[]; skripta: string; mapaKljucev?: string; imena?: string[] },
   odv: ZaupnoOdv = {},
-): Promise<{ prekrivalo: string; tok: string; datotek: number; skriptaSha256: string | null; pregled: Awaited<ReturnType<typeof preglejPredPotiskom>>; predlog: ReturnType<typeof kdajSifrirati> }> {
+): Promise<{ prekrivalo: string; tok: string; datotek: number; skriptaSha256: string | null; kljuci: IzidKljucev; pregled: Awaited<ReturnType<typeof preglejPredPotiskom>>; predlog: ReturnType<typeof kdajSifrirati> }> {
   const repo = await korenRepozitorija(odv, m.repo);
   if (!Array.isArray(m.zaupne) || !m.zaupne.length || m.zaupne.length > NAJVEC_ZAUPNIH) throw new NapakaZaupno("Seznam zaupnih datotek je prazen ali predolg.");
   const zaupne = [...new Set(m.zaupne.map((z) => String(z).replace(/\/+$/, "")))];
@@ -940,6 +954,7 @@ export async function pripraviZaupnoGradnjo(
     tok: path.join(repo, TOK_ZAUPNE_GRADNJE),
     datotek: datoteke.length,
     skriptaSha256: skriptaBuf ? sha256(skriptaBuf) : null,
+    kljuci,
     pregled,
     predlog: kdajSifrirati(vsebine),
   };
@@ -1135,10 +1150,7 @@ export function orodjaZaupno(root: string, dovoljenaPot: PreveriPot, odv: Zaupno
         if ("napaka" in iz) return napaka(`Izhod: ${iz.napaka}`);
         try {
           const r = await sifrirajMapo(root, { mapa: p.pot, izhod: iz.pot }, odv);
-          const novo = r.kljuci.novo
-            ? `\nNOV kljuc za odsifriranje je v ${r.kljuci.lastnik.pot} (odtis ${r.kljuci.lastnik.odtis}). Lastnik naj ga shrani se na varno (USB, upravitelj gesel); Lina ga nima.\n${r.kljuci.navodilo}`
-            : "";
-          return { ok: true, rezultat: `Sifrirano: ${r.izhod} (${r.datotek} datotek, prejemnik odtis ${r.odtis}).${novo}` };
+          return { ok: true, rezultat: `Sifrirano: ${r.izhod} (${r.datotek} datotek, prejemnik odtis ${r.odtis}).${besediloNovihKljucev(r.kljuci)}` };
         } catch (e) {
           return napaka(sporocilo(e));
         }
@@ -1183,7 +1195,8 @@ export function orodjaZaupno(root: string, dovoljenaPot: PreveriPot, odv: Zaupno
               `Skripta gradnje ${String(a.skripta)} sha256 ${r.skriptaSha256 ?? "(ni datoteke)"}: lastnik naj jo pregleda (na tekacu bere odsifrirano prekrivalo).\n` +
               `Predlog sifriranja: ${r.predlog.sifriraj ? `DA (${r.predlog.razlogi.join("; ")})` : "ni posebnega razloga (navadna javna koda je dovolj)"}.\n` +
               (r.pregled.ok ? `Pregled pred potiskom: brez najdb (${r.pregled.pregledanih} datotek).` : `Pregled pred potiskom: ${r.pregled.najdbe.length} najdb - pred potiskom popravi:\n${najdbe}`) +
-              "\nPotisk in skrivnost ZAUPNO_KLJUC (okolje zaupno, omejeno na privzeto vejo) nastavi samo lastnik s potrditvijo.",
+              "\nPotisk in skrivnost ZAUPNO_KLJUC (okolje zaupno, omejeno na privzeto vejo) nastavi samo lastnik s potrditvijo." +
+              besediloNovihKljucev(r.kljuci),
           };
         } catch (e) {
           return napaka(sporocilo(e));

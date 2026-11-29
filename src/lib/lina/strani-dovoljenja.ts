@@ -30,7 +30,8 @@ const NAJVEC_GOSTITELJ = 253;
 const OZNAKA_DNS = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const IPV4 = /^\d+\.\d+\.\d+\.\d+$/;
 const NEVIDNI_ZNAKI = /[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
-const PEM_KLJUC = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/gi;
+// naloga 45: tudi OpenPGP (»PRIVATE KEY BLOCK«)
+const PEM_KLJUC = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/gi;
 const BEARER_ZETON = /\b(Bearer[ \t]+)[A-Za-z0-9._~+/-]{16,}/gi;
 
 /**

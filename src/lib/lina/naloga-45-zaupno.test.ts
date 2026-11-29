@@ -14,6 +14,11 @@ import { mejeOrodijOrkestratorja, ovojPreizkusa, podpisSeznama } from "./claude-
 import { razlogIzvoraKopije } from "./delovna-kopija.server.ts";
 import { orodjaLine } from "./orkestrator-orodja.server.ts";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
+import { ustvariOrkestrator, type KlicModela } from "./orkestrator.server.ts";
+import type { KlicOrodja, RezultatOrodij } from "./providers.ts";
+import { vsebujeSkrivnost } from "./revizija.ts";
+import { vsebinaStraniKotPodatek } from "./strani-dovoljenja.ts";
+import { odgovoriNaVprasanje, stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
 import {
   IME_ZASEBNEGA_A,
   IME_ZASEBNEGA_B,
@@ -334,11 +339,63 @@ describe("naloga 45: sifriranje in odsifriranje", { concurrency: 1 }, () => {
     assert.equal("ok" in zaprto && zaprto.ok, false);
   });
 
-  it("zakrijZnaneSkrivnosti zakrije tudi zasebni kljuc OpenPGP", () => {
+  it("zasebni kljuc OpenPGP: zakrit v izidih, prepoznan v reviziji in na spletni strani", () => {
     const k = "pred\n-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQVYBGVzZXNrcml2bm9zdA==\n-----END PGP PRIVATE KEY BLOCK-----\npo";
     const z = zakrijZnaneSkrivnosti(k);
     assert.doesNotMatch(z, /lQVYBGVz/);
     assert.match(z, /^pred\n\[zakrit zasebni kljuc\]\npo$/);
+    assert.equal(vsebujeSkrivnost(k), true);
+    assert.doesNotMatch(vsebinaStraniKotPodatek(k, "https://primer.si/"), /lQVYBGVz/);
+  });
+
+  it("prava povezava: orodja skozi orodjaLine (prava dovoljenaPot) in potrditev orkestratorja; ob prvem kljucu lastnik vidi OBA kljuca", async () => {
+    const e = await okolje();
+    const proj = path.join(e.dom, "projekti");
+    await mkdir(proj, { recursive: true });
+    const podpisi = { podpisMap: await podpisSeznama(e.root, "mape", [proj]), podpisPrepovedanih: await podpisSeznama(e.root, "prepovedane", []) };
+    await writeFile(path.join(e.root, "claude-naloge.json"), JSON.stringify({ v: 1, mape: [proj], naloge: [], prepovedane: [], ...podpisi }));
+    const repo = await repozitorij(proj);
+    await writeFile(path.join(repo, "zaupno.c"), "int zaupna_funkcija_brez_objave(void) { return 7; }\n");
+    const klic = (ime: string, argumenti: Record<string, unknown>): KlicOrodja => ({ id: "x", ime, argumenti });
+    const odg = (klici: KlicOrodja[], besedilo = ""): RezultatOrodij => ({ ok: true, besedilo, klici, usage: { vhod: 10, izhod: 5, predpomnjeni: 0 }, razlogKonca: klici.length ? "orodje" : "konec" });
+    const koraki = [
+      // model poskusi podtakniti mapo kljucev: parametra v shemi ni, klic je zavrnjen brez izvedbe
+      odg([klic("pripravi_zaupno_gradnjo", { repo, zaupne: ["zaupno.c"], skripta: "zaupno.c", mapaKljucev: path.join(e.dom, "Javno") })]),
+      odg([klic("pripravi_zaupno_gradnjo", { repo, zaupne: ["zaupno.c"], skripta: "zaupno.c" })]),
+      odg([], "Koncano."),
+    ];
+    let i = 0;
+    const model: KlicModela = async () => koraki[Math.min(i++, koraki.length - 1)]!;
+    const o = ustvariOrkestrator(e.root, { oceni: null, ucenje: null, imaGeslo: async () => true, klicModela: model, orodja: orodjaLine(e.root, { zaupno: e.odv }) });
+    const n = await o.nova({ cilj: "Pripravi zaupno gradnjo." });
+    const s = await o.teci(n.id);
+    assert.equal(s.faza, "caka-potrditev");
+    assert.equal(existsSync(e.mapaKljucev), false, "pred potrditvijo ni kljucev");
+    assert.equal(existsSync(path.join(repo, "zaupno", "prekrivalo.tar.gpg")), false);
+    const cakaj = async (fn: () => Promise<boolean>) => {
+      for (let t = 0; t < 1000 && !(await fn()); t++) await new Promise((r) => setTimeout(r, 10));
+    };
+    await cakaj(async () => stanjeVprasanjZaRoot(e.root).vprasanja.some((v) => v.naloga === n.id && v.stanje === "caka"));
+    const v = stanjeVprasanjZaRoot(e.root).vprasanja.find((x) => x.naloga === n.id && x.stanje === "caka")!;
+    await odgovoriNaVprasanje(e.root, v.id, "dovoli", v.zgostitev, "lastnik");
+    await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano");
+    const konec = (await o.preberi(n.id))!;
+    assert.equal(konec.faza, "koncano");
+    const izid = konec.sporocila.filter((x) => x.vloga === "orodje").map((x) => (x.vloga === "orodje" ? String(x.rezultat) : "")).join("\n");
+    assert.ok(izid.includes(path.join(e.mapaKljucev, IME_ZASEBNEGA_B)) && izid.includes(path.join(e.mapaKljucev, IME_ZASEBNEGA_A)), izid);
+    assert.match(izid, /odtis [0-9A-F]{40}[\s\S]*odtis [0-9A-F]{40}/);
+    assert.equal(existsSync(path.join(e.dom, "Javno")), false, "model ni preusmeril kljucev");
+    // nikjer v podatkih Line (tudi zgodovina naloge) ni zasebnega kljuca
+    const telo = [...(await teloKljuca(path.join(e.mapaKljucev, IME_ZASEBNEGA_B))), ...(await teloKljuca(path.join(e.mapaKljucev, IME_ZASEBNEGA_A)))];
+    for (const p of await vseDatoteke(e.root)) {
+      const vsebina = await readFile(p, "latin1");
+      assert.doesNotMatch(vsebina, /PRIVATE KEY/, p);
+      for (const t of telo) assert.ok(!vsebina.includes(t), p);
+    }
+    // sifriraj_mapo skozi orodjaLine: izhod zunaj dovoljenih map zavrnjen (prava dovoljenaPot)
+    const r = await orodjaLine(e.root, { zaupno: e.odv }).find((x) => x.definicija.ime === "sifriraj_mapo")!.izvedi({ mapa: repo, izhod: path.join(e.baza, "zunaj.tar.gpg") }, ctx());
+    assert.equal("ok" in r && r.ok, false);
+    assert.equal(existsSync(path.join(e.baza, "zunaj.tar.gpg")), false);
   });
 
   it("kdaj sifrirati: Scit, ranljivost, kljuci = da; navadna koda = ne", () => {
@@ -533,6 +590,8 @@ describe("naloga 45: zaupna gradnja v javnem repozitoriju", { concurrency: 1 }, 
     await writeFile(path.join(repo, "skrito.bin"), Buffer.concat([Buffer.from([0, 0, 0, 0]), Buffer.from("static const char *zaupna_vrstica_prekrivala")]));
     await writeFile(path.join(repo, "velika.txt"), "a".repeat(2_100_000));
     await writeFile(path.join(repo, "ikona.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]));
+    // »slika« z glavo GIF8, ki nosi zeton in vrstico prekrivala: glava ni izgovor za nepregledano vsebino
+    await writeFile(path.join(repo, "preobleka.gif"), Buffer.concat([Buffer.from("GIF89a"), Buffer.from([0]), Buffer.from("\nghp_abcdefghijklmnopqrstuvwxyz0123\nstatic const char *zaupna_vrstica_prekrivala = \"x\";\n")]));
     await mkdir(path.join(repo, `${IME}-zapiski`));
     await writeFile(path.join(repo, `${IME}-zapiski`, "a.txt"), "x\n");
     await mkdir(path.join(repo, ".github", "workflows"), { recursive: true });
@@ -558,11 +617,13 @@ describe("naloga 45: zaupna gradnja v javnem repozitoriju", { concurrency: 1 }, 
       ".github/workflows/mali.yml:tok bere kljuc A",
       ".github/workflows/vse.yml:tok bere kljuc A",
       ".github/workflows/zaupna-gradnja.yml:spremenjen zaupni tok",
+      "preobleka.gif:skrivnost",
+      "preobleka.gif:koda iz prekrivala",
     ]) assert.ok(vrste.has(v), `${v} ${JSON.stringify(p.najdbe)}`);
     assert.ok(!vrste.has("ikona.png:binarna datoteka (ni pregledana)"), "slika ni najdba");
     assert.doesNotMatch(JSON.stringify(p.najdbe), /192\.168|abc|zaupna_vrstica|ghp_/, "najdba ne nosi vsebine");
     // skrivnost commitana in nato izbrisana; ime v metapodatkih commita
-    for (const d of ["kopija.c", "nastavitve.json", "avtor.txt", "k.txt", "utf16.txt", "skrito.bin", "velika.txt", "ikona.png", `${IME}-zapiski/a.txt`, ".github/workflows/drug.yml", ".github/workflows/mali.yml", ".github/workflows/vse.yml"]) await unlink(path.join(repo, d));
+    for (const d of ["kopija.c", "nastavitve.json", "avtor.txt", "k.txt", "utf16.txt", "skrito.bin", "velika.txt", "ikona.png", "preobleka.gif", `${IME}-zapiski/a.txt`, ".github/workflows/drug.yml", ".github/workflows/mali.yml", ".github/workflows/vse.yml"]) await unlink(path.join(repo, d));
     await writeFile(tok, pravTok);
     await writeFile(path.join(repo, "zeton.txt"), "ghp_abcdefghijklmnopqrstuvwxyz0123\n");
     g(repo, "add", "zeton.txt");

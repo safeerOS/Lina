@@ -38,7 +38,7 @@ const SKRIVNOSTI: RegExp[] = [
   /\bBearer\s+[A-Za-z0-9._~+/-]{16,}/i,
   /\bAIza[0-9A-Za-z_-]{30,}/,
   /\bgh[pousr]_[A-Za-z0-9]{30,}/,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/, // naloga 45: tudi OpenPGP
 ];
 
 export function vsebujeSkrivnost(besedilo: string): boolean {

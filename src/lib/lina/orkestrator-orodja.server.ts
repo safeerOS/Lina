@@ -23,7 +23,7 @@ import { KAKOVOSTI_SLIK, RAZMERJA_SLIK, izberiGeneratorSlik, type KakovostSlike,
 import { resolveDataDir } from "./store.server.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
-import { orodjaZaupno } from "./zaupno.server.ts";
+import { orodjaZaupno, type ZaupnoOdv } from "./zaupno.server.ts";
 
 export type OdvisnostiOrodij = {
   /** DNS in povezava HTTPS (preizkus: lazni splet); privzeto splet.server.ts. */
@@ -38,6 +38,8 @@ export type OdvisnostiOrodij = {
   slike?: Pick<MoznostiGeneriranja, "fetch" | "zeton" | "prevedi" | "nakljucno"> & { mozgani?: () => Promise<{ provider?: unknown; project?: unknown } | null> };
   /** Preizkusi programske kode (nadomestek za testno izvajanje brez pravega bwrapa). */
   preizkus?: (mapa: string, ukaz: string) => Promise<{ koda: number; izpis: string }>;
+  /** Naloga 45 (preizkus): domaca mapa, zacasna zbirka gpg, lazni gh. */
+  zaupno?: ZaupnoOdv;
 };
 
 /** Naloga 20: slik na nalogo (ustvari_sliko je praviloma brez potrditve, zato je meja glavna zavora porabe kreditov). */
@@ -1106,7 +1108,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       },
     },
     // naloga 45: sifriranje in zaupna gradnja (zaupno.server.ts); potisk in skrivnost nista orodji modela
-    ...orodjaZaupno(root, dovoljenaPot),
+    ...orodjaZaupno(root, dovoljenaPot, odv.zaupno),
   ];
 }
 
