@@ -563,7 +563,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       potrditev: true,
       definicija: {
         ime: "zazeni_preizkuse",
-        opis: "V peskovniku brez omrezja zazene preizkuse projekta (npr. npm test, npm run typecheck, pytest, ./gradlew test), ki jih prepozna pregled projekta ali podan varni ukaz. Lastnik zagon potrdi.",
+        opis: "V peskovniku brez omrezja zazene preizkuse projekta (npr. npm test, npm run typecheck, pytest), ki jih prepozna pregled projekta ali podan varni ukaz. Gradle se lokalno ne poganja: preizkuse Androida preveri CI (zgradi_apk sprozi gradnja.yml). Lastnik zagon potrdi.",
         parametri: {
           type: "object",
           properties: {
@@ -578,6 +578,9 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         if ("napaka" in p) return napaka(p.napaka);
 
         const podanUkaz = typeof a.ukaz === "string" ? a.ukaz.trim() : null;
+        // naloga 49 (odlocitev lastnika 19. 11. 2026): Gradle se lokalno ne poganja - ne podan ukaz ne zaznan privzeti
+        const GRADLE = /(?:^|[\s/])gradlew?(?:\.bat)?(?:\s|$)/i;
+        if (podanUkaz && GRADLE.test(podanUkaz)) return napaka("Gradle se lokalno ne poganja (odlocitev lastnika): preizkuse Androida preveri CI - zgradi_apk sprozi gradnja.yml na GitHubu.");
 
         // naloga 44: izid se zapise po drevesu delovne kopije (»narejeno«, commit in pregled zahtevajo uspel preizkus za to drevo)
         const drevoPred = await razvoj().then((r) => r.drevoPredPreizkusom(root, p.pot)).catch(() => null);
@@ -593,16 +596,17 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
 
         let ukaz: string;
         if (podanUkaz) {
-          const VARNI_UKAZ_VZOREC = /^(?:npm\s+(?:test|run\s+[a-zA-Z0-9_:-]+)|pnpm\s+(?:test|run\s+[a-zA-Z0-9_:-]+)|yarn\s+(?:test|[a-zA-Z0-9_:-]+)|\.\/gradlew\s+(?:--[a-zA-Z0-9_-]+(?:=\S+)?\s+)*(?::[a-zA-Z0-9_:-]+\s+)*(?:test|check|testDebugUnitTest|compileDebugKotlin|compileReleaseKotlin)|gradle\s+(?:test|check)|pytest|python3\s+-m\s+unittest|cargo\s+test|go\s+test(?:\s+\.\/\.\.\.)?)$/;
+          const VARNI_UKAZ_VZOREC = /^(?:npm\s+(?:test|run\s+[a-zA-Z0-9_:-]+)|pnpm\s+(?:test|run\s+[a-zA-Z0-9_:-]+)|yarn\s+(?:test|[a-zA-Z0-9_:-]+)|pytest|python3\s+-m\s+unittest|cargo\s+test|go\s+test(?:\s+\.\/\.\.\.)?)$/;
           if (!pregled.ukaziZaPreverbo.includes(podanUkaz) && !VARNI_UKAZ_VZOREC.test(podanUkaz)) {
             return napaka(`Ukaz ni med varnimi ukazi za preverbo projekta (${pregled.ukaziZaPreverbo.join(", ") || "ni zaznanih"}).`);
           }
           ukaz = podanUkaz;
         } else {
-          if (pregled.ukaziZaPreverbo.length === 0) {
-            return napaka("V mapi projekta ni zaznanih varnih ukazov za preverbo (npr. test v package.json ali pytest).");
+          const brezGradla = pregled.ukaziZaPreverbo.filter((u) => !GRADLE.test(u));
+          if (brezGradla.length === 0) {
+            return napaka("V mapi projekta ni zaznanih varnih ukazov za preverbo (npr. test v package.json ali pytest). Gradle se lokalno ne poganja: preizkuse Androida preveri CI (zgradi_apk).");
           }
-          ukaz = pregled.ukaziZaPreverbo[0]!;
+          ukaz = brezGradla[0]!;
         }
 
         const { ovojPreizkusa } = await import("./claude-naloge.server.ts");
@@ -646,10 +650,6 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           const izpis = ((nap.stdout ?? "") + "\n" + (nap.stderr ?? nap.message ?? "")).slice(0, 4000);
           await zapisiIzid(koda === 0 ? 1 : koda, ukaz);
           return { ok: true, rezultat: `Preizkusi niso uspeli (koda ${koda}, ukaz: ${ukaz}):\n${zakrijZnaneSkrivnosti(izpis)}` };
-        } finally {
-          if (ukaz.includes("gradlew")) {
-            await execFileAsync(celotenProgram, [...ovoj.slice(1), deliUkaza[0]!, "--stop"], { cwd: p.pot, env }).catch(() => undefined);
-          }
         }
       },
     },

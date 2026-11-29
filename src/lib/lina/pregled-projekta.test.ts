@@ -76,8 +76,8 @@ describe("pregled-projekta (claude-code-setup): zaznava in prvi zagon", () => {
     const pa = await zaznajPregledProjekta(android);
     assert.ok(pa.jeziki.includes("Kotlin"));
     assert.ok(pa.testnaOrodja.includes("Gradle / JUnit"));
-    assert.ok(pa.ukaziZaPreverbo.includes("./gradlew test"));
-    assert.ok(pa.ukaziZaPreverbo.includes("./gradlew testDebugUnitTest"));
+    // naloga 49: Gradle se lokalno ne poganja (odlocitev lastnika 19. 11.) - zaznan je kot orodje, ukaza za preverbo ni
+    assert.ok(!pa.ukaziZaPreverbo.some((u) => /gradle/i.test(u)), pa.ukaziZaPreverbo.join(", "));
 
     const py = await novaMapa();
     await writeFile(path.join(py, "pyproject.toml"), "[tool.pytest.ini_options]\ntestpaths = ['tests']\n");
