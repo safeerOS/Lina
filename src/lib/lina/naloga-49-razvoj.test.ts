@@ -266,6 +266,14 @@ describe("naloga 49 tocka 5: gradnja lastnika iz zavihka brez pregleda", () => {
     await assert.rejects(gg.ukazGradenj("napacen", { ukaz: "potrdi", id: z.id, zgostitev: z.zgostitev, brezPregleda: true }, root, o), "samo lastnik");
   });
 
+  it("slepi pregled #2: zaupna gradnja nikoli brez pregleda, tudi na lastnikov izrecni ukaz", async () => {
+    const { root, token, gg, klici, o } = await pripravi();
+    const z = (await gg.predlagajGradnjo(root, "zaupna-gradnja.yml", "main", o, "lastnik", true))!;
+    assert.ok(z);
+    await assert.rejects(gg.ukazGradenj(token, { ukaz: "potrdi", id: z.id, zgostitev: z.zgostitev, brezPregleda: true }, root, o), { razlog: "pregled" });
+    assert.equal(zagnano(klici), false);
+  });
+
   it("Linin in telefonski predlog: »brez pregleda« ne velja (Lina sama brez pregleda nikoli ne gradi)", async () => {
     const { root, token, gg, klici, o } = await pripravi();
     const lina = (await gg.predlagajGradnjo(root, "gradnja.yml", "funkcija", o, "lina", true))!;

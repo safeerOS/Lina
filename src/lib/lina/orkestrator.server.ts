@@ -874,7 +874,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // naloga 49 (tocka 1): korak, odprt v tem procesu, se odlozi - vprasanje gre lastniku, naloga nadaljuje z drugimi koraki.
         // Klic z diska (zDiska), orodja, ki sama cakajo, in nad mejo odlozenih: naloga caka kot prej.
         const odlozeni = s.odlozeni ?? [];
-        if (!zDiska && !BREZ_ODLOGA.has(k.ime)) {
+        // slepi pregled 49 #4: okuzena naloga (zaznan vbrizg) se ob tveganem koraku ustavi kot prej - z okuzenim kontekstom ne dela naprej
+        if (!zDiska && !s.okuzeno && !BREZ_ODLOGA.has(k.ime)) {
           const isti = odlozeni.find((e) => odtisKlica(e.klic.ime, e.klic.argumenti) === odtis);
           if (isti || odlozeni.length < NAJVEC_ODLOZENIH) {
             if (!isti) s.odlozeni = [...odlozeni, { klic: { id: k.id, ime: k.ime, argumenti: k.argumenti }, vprasanjeId: zastaviOdlozen(s, k) }];

@@ -504,7 +504,8 @@ async function potrdi(root: string, id: unknown, zgostitev: unknown, o: Odv, bre
     }
     // naloga 44: brez pregleda kode za TA commit se tok ne zazene (zavihek, telefon in dovoljenje za podobne gredo vsi skozi potrdi)
     const razlogPregleda = await o.pregled(root, g.commit).catch(() => "napaka pregleda");
-    if (razlogPregleda && !(brezPregleda && g.izvor === "lastnik")) throw new GradnjaNapaka("pregled");
+    // slepi pregled 49 #2: zaupna gradnja (kljuc A v toku) nikoli brez pregleda, tudi na lastnikov ukaz
+    if (razlogPregleda && !(brezPregleda && g.izvor === "lastnik" && TOKOVI[g.tok].vrsta !== "zaupno")) throw new GradnjaNapaka("pregled");
     if (razlogPregleda) {
       g.brezPregleda = true;
       console.warn(`LINA GRADNJA: lastnik je zagnal ${g.tok} za commit ${g.commit.slice(0, 12)} brez pregleda kode (izrecen ukaz v zavihku).`);

@@ -675,6 +675,10 @@ export async function asistentPogovor(
     return { ok: true as const, sporocilo: "", zgodovina: nova };
   }
   const zdaj = new Date();
+  const zadnjiLinin = [...zgodovina].reverse().find((s) => s.vloga === "lina")?.besedilo ?? "";
+  // naloga 49 (slepi pregled #1): klik »Da, uporabi sibkejsega« ponovi samo odgovor modela - nobena bliznjica kode (potrditve »da«,
+  // paket, n8n, delovna kopija ...) se ob ponovitvi ne izvede (sicer bi stari »da« potrdil predlog, ki ga lastnik ni videl)
+  if (vsiliKandidat === undefined) {
   // Navodilo za dostavo (paket-klepet.server.ts): samo iz lastnikovega besedila, pred koledarjem in modelom; shrani sele po »da«.
   const paket = await paketKlepet(root, token, novo, zdaj);
   if (paket !== null) return zakljuci(paket);
@@ -707,7 +711,6 @@ export async function asistentPogovor(
   }
   // Neposredni n8n ukazi lastnika (seznam, predlog, potrditev/preklic zadnjega predloga): odloca koda iz BESEDILA LASTNIKA, po paketu
   // (njegov »da« ima prednost, ce caka njegov predlog). Zagon istega toka brez vprasanja samo z lastnikovim dovoljenjem za podobne.
-  const zadnjiLinin = [...zgodovina].reverse().find((s) => s.vloga === "lina")?.besedilo ?? "";
   const n8nOdgovor = await obdelajNeposredniN8n(root, novo, zadnjiLinin);
   if (n8nOdgovor !== null) return zakljuci(n8nOdgovor);
   // Sporedu dneva ne razlaga model: odgovor sestavi koda iz koledarja, zato ne more izmisliti dogodka.
@@ -728,6 +731,7 @@ export async function asistentPogovor(
     // v spomin samo zapis brez naslovov virov (priklic jih ne vrne kot Linino besedo)
     await zapisiIzmenjavo(root, novo, novice.tema ? `Prebrala sem novice o temi »${novice.tema}«.` : "Prebrala sem novice dneva.");
     return { ok: true, sporocilo: "", zgodovina: nova };
+  }
   }
   // Ena pot (29. 11. 2026, lastnik): izbira modela po zahtevnosti (naloga 42) se naredi ENKRAT za vsako sporocilo; ce je v besedilu
   // povezava GitHub (naloga 46), if samo doda branje kode, odgovor pa gre z istim izbranim modelom.
@@ -867,7 +871,8 @@ export async function asistentPogovor(
     } else if (sporocilo.includes("504")) {
       sporocilo = "Ponudnik modela ni pravočasno odgovoril (504). Poskusite znova.";
     }
-    if (izbira?.sibkejsi && vsiliKandidat === undefined) {
+    // slepi pregled #1: kratka potrditev (»da«, »ok«) ni sporocilo, ki bi ga lastnik ponovil s sibkejsim modelom
+    if (izbira?.sibkejsi && vsiliKandidat === undefined && potrditevVPogovoru(novo) === null) {
       const id = randomBytes(16).toString("hex");
       for (const [k, v] of ponudbeSibkejsega) if (v.potece <= Date.now() || ponudbeSibkejsega.size >= NAJVEC_PONUDB) ponudbeSibkejsega.delete(k);
       ponudbeSibkejsega.set(id, { root, besedilo: novo, kandidat: idKandidata(izbira.sibkejsi), potece: Date.now() + ROK_PONUDBE_MS });

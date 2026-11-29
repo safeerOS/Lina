@@ -124,6 +124,21 @@ describe("naloga 49 tocka 2: »Da, uporabi sibkejsega«", () => {
     assert.ok(!zahtevki.some((z) => z.gostitelj === "generativelanguage.googleapis.com"), "brez novega klika ni sibkejsega");
   });
 
+  it("slepi pregled #1: kratka potrditev (»ok«, »da«) ne dobi ponudbe - klik ne bi smel ponoviti potrditve", async () => {
+    const { dir, token } = await pripravi();
+    // lastnik za preproste naloge izbere najmocnejsi model: brez nadomestka iste moci bi sicer nastala ponudba sibkejsega
+    const { nastaviIzbiroMozganov } = await import("./izbira-mozganov.server.ts");
+    await nastaviIzbiroMozganov({ stopnja: "preprosto", prvi: "claude|claude-opus-5-5" }, token, dir);
+    odziv = mrtevClaude;
+    const kontrola = (await pogovor.asistentPogovor("Kako si?", token, dir)) as Izid;
+    assert.ok(kontrola.sibkejsi, "kontrola: navadno kratko sporocilo dobi ponudbo");
+    for (const b of ["ok", "da"]) {
+      const r = (await pogovor.asistentPogovor(b, token, dir)) as Izid;
+      assert.equal(r.ok, false, b);
+      assert.equal(r.sibkejsi, undefined, b);
+    }
+  });
+
   it("neznan ali izmisljen id ne naredi nicesar", async () => {
     const { dir, token } = await pripravi();
     assert.ok(sibkejsiFn);
