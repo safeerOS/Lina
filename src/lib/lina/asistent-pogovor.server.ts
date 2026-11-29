@@ -12,7 +12,9 @@ import { izluciUci, naucSeVOzadju, odsekSamoucenja, prikliciZnanje } from "./sam
 import { odsekPravilIzPopravkov, zabeleziPopravek } from "./ucenje-popravkov.server.ts";
 import { naucIzDokumenta, odsekStrokPogovor, zabeleziPogovorLastnika } from "./stroke.server.ts";
 import { ucenjeLHOdsek, ucenjeLHSporocilo } from "./ucenje-lh-vrata.server.ts";
-import { besediloDatotek, oznakaPriponk, pripraviPriponke } from "./priponke.ts";
+import { besediloDatotek, oznakaPriponk, pripraviPriponke, type PripravljenoBesedilo } from "./priponke.ts";
+import { najdiPovezaveGithub } from "./github-koda.ts";
+import { besedilaKode, GithubKodaNapaka, povzetekBranja, preberiKodoGithub, type OdvGithubKoda } from "./github-koda.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { predlagajClaudeNalogo, predlagajClaudeNalogoPodrobno, stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti } from "./claude-naloge.server.ts";
 import { NAVODILO_OZNAKE, imaNevidne, izluciPredloge } from "./claude-naloge.ts";
@@ -579,6 +581,7 @@ export async function asistentPogovor(
   dir?: string,
   priponke?: unknown,
   odvNovic?: NovicePogovorOdv,
+  odvGithub?: OdvGithubKoda,
 ): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[] }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
@@ -638,6 +641,25 @@ export async function asistentPogovor(
     // v spomin samo zapis brez naslovov virov (priklic jih ne vrne kot Linino besedo)
     await zapisiIzmenjavo(root, novo, novice.tema ? `Prebrala sem novice o temi »${novice.tema}«.` : "Prebrala sem novice dneva.");
     return { ok: true, sporocilo: "", zgodovina: nova };
+  }
+  // Naloga 37 A: povezavo GitHub v lastnikovem besedilu prebere koda (seznam in vsebina prek API), model dobi kodo kot podatek
+  // (pot priponk: oznake podatka, brez dejanj) - nikoli ne prosi, naj lastnik kodo prilepi.
+  const povezave = najdiPovezaveGithub(novo);
+  if (povezave.length) {
+    const besedila: PripravljenoBesedilo[] = [];
+    const glave: string[] = [];
+    for (const p of povezave) {
+      try {
+        const k = await preberiKodoGithub(p, root, odvGithub);
+        glave.push(povzetekBranja(k));
+        for (const d of besedilaKode(k)) besedila.push({ ime: d.pot, besedilo: d.besedilo });
+      } catch (e) {
+        glave.push(`Povezave github.com/${p.lastnik}/${p.repo} nisem mogla prebrati: ${e instanceof GithubKodaNapaka ? e.message : "napaka pri branju"}`);
+      }
+    }
+    if (!besedila.length) return zakljuci(glave.join("\n"));
+    const izid = await pogovorSPriponkami(root, zgodovina, `${novo}\n\n[program: ${glave.join(" ")}]`, undefined, { besedila, oznaka: `[GitHub: ${povezave.map((p) => `${p.lastnik}/${p.repo}`).join(", ")}]` });
+    return izid;
   }
   // Izbrani model za pogovor (izbirnik v ukazni vrstici) ali, ce ga ni, isti ponudnik kot za klice.
   const brain = await pogovorBrain(root);
@@ -777,20 +799,23 @@ async function pogovorSPriponkami(
   zgodovina: SporociloAsistenta[],
   besedilo: string,
   priponke: unknown,
+  /** Naloga 37: datoteke, ki jih je prebrala koda (GitHub, zip) - podatek kot priponka, iz njih se Lina ne uci izrazov. */
+  prebrano?: { besedila: PripravljenoBesedilo[]; oznaka: string },
 ): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[] }> {
   const brain = await pogovorBrain(root);
   if (!brain) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
-  const pripravljeno = pripraviPriponke(priponke, brain.provider);
-  if (!pripravljeno.ok) return { ok: false, sporocilo: pripravljeno.sporocilo, zgodovina };
+  const iz = pripraviPriponke(priponke, brain.provider);
+  if (!iz.ok) return { ok: false, sporocilo: iz.sporocilo, zgodovina };
+  const pripravljeno = prebrano ? { ...iz, besedila: [...iz.besedila, ...prebrano.besedila] } : iz;
   const zahteva = besedilo.trim().slice(0, MEJA_BESEDILA) || PRIVZETA_ZAHTEVA_PRIPONKE;
-  const oznaka = oznakaPriponk(pripravljeno.binarne, pripravljeno.besedila);
+  const oznaka = prebrano ? prebrano.oznaka : oznakaPriponk(pripravljeno.binarne, pripravljeno.besedila);
   const zaModel = `${zahteva}\n${besediloDatotek(pripravljeno.besedila, pripravljeno.binarne)}`;
   const pravila = await loadPravila(root);
   const spomin = await prikliciSpomin(root, zahteva, zgodovinaVMeji(zgodovina, zaModel, 100_000).map((s) => s.besedilo));
   const uc = await samoucenjeOdsek(root, zahteva);
   // Prilagodljivi kontekst: besedilne priponke so lastnikovi dokumenti (predlogi izrazov z imenom vira; vsebina se ne shrani).
   if (besedilo.trim()) await zabeleziPogovorLastnika(root, besedilo.trim().slice(0, MEJA_BESEDILA));
-  for (const b of pripravljeno.besedila) await naucIzDokumenta(root, b.ime, b.besedilo);
+  if (!prebrano) for (const b of pripravljeno.besedila) await naucIzDokumenta(root, b.ime, b.besedilo);
   const stroke = await odsekStrokPogovor(root, `${zahteva}\n${pripravljeno.besedila.map((b) => b.besedilo).join("\n")}`.slice(0, 50_000));
   const jezik = await razresiJezikUporabnika(root);
   const vhod = sestaviAsistenta(zgodovina, zaModel, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${stroke}`, { najvecZnakov: 100_000, razlicica: await razlicicaLine(), jezik });

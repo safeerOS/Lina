@@ -98,6 +98,7 @@ const POIZVEDBA: Record<string, RegExp> = {
   status: /^(?:queued|in_progress|completed|success|failure)$/,
   event: /^workflow_dispatch$/,
   ref: VEJA,
+  recursive: /^1$/,
 };
 
 /**
@@ -120,6 +121,9 @@ const DOVOLJENE: ReadonlyArray<readonly ["GET" | "POST", RegExp]> = [
   ["GET", /^repos\/R\/check-runs\/N\/annotations$/],
   ["GET", /^repos\/R\/contents\/\.github\/workflows\/F$/],
   ["GET", /^repos\/R\/zipball(?:\/.*)?$/],
+  // naloga 37 A: branje kode (samo branje; drevo in vsebina po SHA, zato pot datoteke nikoli ne gre v naslov)
+  ["GET", /^repos\/R\/git\/trees\/[0-9a-f]{40}$/],
+  ["GET", /^repos\/R\/git\/blobs\/[0-9a-f]{40}$/],
   ["POST", /^repos\/R\/actions\/workflows\/F\/dispatches$/],
 ];
 

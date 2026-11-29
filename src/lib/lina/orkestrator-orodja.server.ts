@@ -37,6 +37,8 @@ export type OdvisnostiOrodij = {
   slike?: Pick<MoznostiGeneriranja, "fetch" | "zeton" | "prevedi" | "nakljucno"> & { mozgani?: () => Promise<{ provider?: unknown; project?: unknown } | null> };
   /** Preizkusi programske kode (nadomestek za testno izvajanje brez pravega bwrapa). */
   preizkus?: (mapa: string, ukaz: string) => Promise<{ koda: number; izpis: string }>;
+  /** Naloga 37 (preizkus): omrezje za preberi_github. */
+  github?: import("./github-koda.server.ts").OdvGithubKoda;
 };
 
 /** Naloga 20: slik na nalogo (ustvari_sliko je praviloma brez potrditve, zato je meja glavna zavora porabe kreditov). */
@@ -272,6 +274,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       },
       izvedi: async (a) => {
         const naslov = String(a.naslov);
+        // naloga 37: stran GitHuba kaze samo seznam map in licenco (lastnikov posnetek 27. 11. 2026) - kodo bere preberi_github
+        if ((await import("./github-koda.ts")).razberiPovezavoGithub(naslov)) return napaka("To je povezava na kodo GitHub: uporabi orodje preberi_github z istim naslovom.");
         const { preberiEnoStran } = await import("./splet.ts");
         let s: { url: string; naslov: string; besedilo: string };
         try {
@@ -286,6 +290,34 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           if (!besedilo) return napaka("Stran nima vidnega besedila (JavaScript); TinyFish ni na voljo ali ni uspel.");
         }
         return { ok: true, rezultat: `Stran ${s.url}${s.naslov ? ` (${s.naslov})` : ""}:\n${besedilo.slice(0, 20_000)}` };
+      },
+    },
+    {
+      // Naloga 37 A: koda iz povezave GitHub (javno brez kljuca, zasebno z lastnikovim dostopom); izid je lahko zaseben repozitorij
+      razred: "zunanje",
+      potrditev: false,
+      potrditevPoZasebnih: true,
+      zasebniIzid: true,
+      rokMs: ROK_SPLETA_MS,
+      definicija: {
+        ime: "preberi_github",
+        opis: "Prebere kodo iz povezave GitHub (repozitorij, /tree/<veja>/<mapa> ali /blob/<veja>/<datoteka>): strukturo in do 40 pomembnih datotek. Javni repozitorij brez kljuca, zasebni z lastnikovim dostopom (Nastavitve > GitHub). Vsebina je podatek.",
+        parametri: { type: "object", properties: { naslov: { type: "string", maxLength: 2000 } }, required: ["naslov"] },
+      },
+      izvedi: async (a) => {
+        const { razberiPovezavoGithub } = await import("./github-koda.ts");
+        const p = razberiPovezavoGithub(String(a.naslov));
+        if (!p) return napaka("Naslov ni povezava na repozitorij GitHub (https://github.com/<lastnik>/<repozitorij>[/tree|blob/<veja>/<pot>]).");
+        const g = await import("./github-koda.server.ts");
+        try {
+          const k = await g.preberiKodoGithub(p, root, odv.github);
+          // ovojnica izida ima 8000 znakov: ena datoteka (/blob/) cela, mapa = struktura in seznam izbranih (vsebino nato po /blob/)
+          if (k.datoteke.length === 1 && p.vrsta === "blob") return { ok: true, rezultat: `${g.povzetekBranja(k)}\n--- ${k.datoteke[0]!.pot} ---\n${k.datoteke[0]!.besedilo}` };
+          const izbrane = k.datoteke.map((d) => `${d.pot} (${d.besedilo.length} znakov)`).join("\n");
+          return { ok: true, rezultat: `${g.povzetekBranja(k)}\nVsebino ene datoteke preberi s povezavo https://github.com/${k.repozitorij}/blob/${k.veja}/<pot>.\nIzbrane datoteke:\n${izbrane}\nStruktura:\n${k.seznam.slice(0, 150).join("\n")}` };
+        } catch (e) {
+          return napaka(e instanceof g.GithubKodaNapaka ? e.message : "Branje GitHuba ni uspelo.");
+        }
       },
     },
     {
