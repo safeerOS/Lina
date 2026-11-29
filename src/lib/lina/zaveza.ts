@@ -63,7 +63,7 @@ function normalizirajPoti(b: string): string {
  * brez koncnih pik in presledkov segmenta in brez toka NTFS (ime::$DATA, ime:x) - Windows vse to odpre kot isto datoteko.
  */
 const poenotiPot = (p: string) => normalizirajPoti(p.trim().replace(/\\/g, "/").toLowerCase()
-  .replace(/^\/\/[?.]\//, "").replace(/^([a-z]):(?!\/)/, "$1:/").replace(/(?<=[^/:]):[^/]*$/, "").replace(/[. ]+(?=\/|$)/g, ""));
+  .replace(/^\/\/[?.]\//, "").replace(/^([a-z]):(?!\/)/, "$1:/").replace(/(?<=[^/:]):[^/]*$/, "").replace(/(?<=[^/. ])[. ]+(?=\/|$)/g, ""));
 
 /** Ali je pot (relativna od korena repozitorija ali absolutna) izvorna datoteka varoval (zdruzitev dela agenta, commit v kopiji, zapis). */
 export function jeDatotekaVaroval(pot: string): boolean {

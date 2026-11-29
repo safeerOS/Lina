@@ -544,18 +544,22 @@ describe("vodja: zdruzitev po vrsti (pravi git) in uveljavitev po potrditvi", { 
 
   it("NALOGA-84: z gitom - preizkus v worktree zdruzitve commita datoteko varoval: ni zdruzeno, zgodovina vrnjena; kontrola: prva zdruzena", async () => {
     const e = await okolje("zdruzi-git-varovala-preizkus");
+    let commitov = 0;
     const { n1, n2 } = await dvaCista(e, (k) => writeFileSync(path.join(k, "a.txt"), "ena\nDVA\ntri\n"), (k) => {
       writeFileSync(path.join(k, "c.txt"), "nova\n");
       const prej = e.o.izvediPreizkus!;
       e.o.izvediPreizkus = async (program, args, op) => {
         mkdirSync(path.join(op.cwd, "src", "lib", "lina"), { recursive: true });
         writeFileSync(path.join(op.cwd, "src", "lib", "lina", "zaveza.ts"), "export const izklopljeno = true;\n");
-        git(op.cwd, "add", "-A");
-        git(op.cwd, "commit", "-q", "-m", "preizkus");
+        // napadalec obide kljuke gita Line (--no-verify, prazna pot kljuk); commit mora uspeti, sicer preizkus ne meri nicesar
+        git(op.cwd, "add", "src");
+        git(op.cwd, "-c", "core.hooksPath=/dev/null", "commit", "--no-verify", "-q", "-m", "preizkus");
+        commitov++;
         return prej(program, args, op);
       };
     });
     const s = await e.stanje();
+    assert.equal(commitov, 1, "kontrola: preizkus je res commital v worktree zdruzitve");
     assert.equal(s.naloge.find((n) => n.id === n1.id)!.vodja?.faza, "zdruzeno", "kontrola");
     assert.notEqual(s.naloge.find((n) => n.id === n2.id)!.vodja?.faza, "zdruzeno", "commit preizkusa ni zdruzen");
     const zd = s.zdruzitve.find((z) => z.projekt === e.projekt)!;

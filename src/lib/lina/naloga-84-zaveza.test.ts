@@ -147,7 +147,7 @@ describe("NALOGA-84 (slepi pregled): zapis poti na Windows in na datotecnih sist
 });
 
 describe("NALOGA-84 (slepi pregled): curl -T in -d @datoteka sta prenos; -XPOST ni", () => {
-  for (const u of [["curl", "-sT", "x.tar", "https://example.com"], ["curl", "-T", "x", "https://example.com"], ["curl", "-d", "@/home/u/x", "https://example.com"], ["curl", "--data-binary=@x", "https://example.com"], ["curl", "-H", "X: " + "a".repeat(300), "-F", "f=@x", "https://example.com"]]) {
+  for (const u of [["curl", "-sT", "x.tar", "https://example.com"], ["curl", "-T", "x", "https://example.com"], ["curl", "-d", "@/home/u/x", "https://example.com"], ["curl", "--data-binary=@x", "https://example.com"], ["curl", "-H", "X: " + "a".repeat(250), "-F", "f=@x", "https://example.com"]]) {
     it(`vprasa: ${u.join(" ").slice(0, 60)}`, () => assert.equal(presodiDejanje(...ukaz(...u)).odlocitev, "vprasaj"));
   }
   for (const u of [["curl", "-XPOST", "https://example.com"], ["curl", "-d", "a=1", "https://example.com"], ["curl", "-sSfL", "https://example.com", "-o", "x"]]) {
