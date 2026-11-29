@@ -268,14 +268,16 @@ export async function zabeleziPreizkus(root: string, mapa: string, koda: number,
 const uspelPreizkus = (s: Stanje, kopija: string, drevo: string) => s.preizkusi.some((p) => p.kopija === kopija && p.drevo === drevo && p.koda === 0);
 
 /**
- * Naloga 53 (najprej preizkus): uspel preizkus TE naloge za drevo in pred njim padec istega ukaza v isti nalogi in kopiji. Zapisi drugih
- * nalog in zapisi brez naloge ne stejejo (padec mora pokazati ta naloga).
+ * Naloga 53 (najprej preizkus): uspel preizkus TE naloge za drevo in pred njim padec istega ukaza v isti nalogi in kopiji na drugem
+ * drevesu. Zapisi drugih nalog in zapisi brez naloge ne stejejo (padec mora pokazati ta naloga). Ne preveri, da je padel prav preizkus
+ * novega vedenja (to ostane navodilo modelu).
  */
 function padelPredUspehom(s: Stanje, kopija: string, drevo: string, naloga: string): boolean {
   const zapisi = s.preizkusi.filter((p) => p.kopija === kopija && p.naloga === naloga);
   let uspeh = zapisi.length - 1;
   while (uspeh >= 0 && !(zapisi[uspeh]!.drevo === drevo && zapisi[uspeh]!.koda === 0)) uspeh -= 1;
-  return uspeh > 0 && zapisi.slice(0, uspeh).some((p) => p.koda !== 0 && p.ukaz === zapisi[uspeh]!.ukaz);
+  // slepi pregled 53 #3: padec na drugem drevesu (med padcem in uspehom se je koda spremenila; nestabilen preizkus na istem drevesu ne steje)
+  return uspeh > 0 && zapisi.slice(0, uspeh).some((p) => p.koda !== 0 && p.ukaz === zapisi[uspeh]!.ukaz && p.drevo !== drevo);
 }
 
 /**

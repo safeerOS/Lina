@@ -72,24 +72,7 @@ describe("naloga 53 (tocka 3): en primer vhod -> izhod", () => {
     assert.equal(p.faza, "koncano");
   });
 
-  it("odgovor z naprave je podatek (ovojnica), ne lastnikovo sporocilo", async () => {
-    let i = 0;
-    let drugiPoziv: SporociloOrodja[] = [];
-    const { o } = await orkestrator(async (sp) => {
-      i += 1;
-      if (i === 1) {
-        await vRoku(o.odgovorLastnika(id, "vsota([2]) -> 2", true));
-        return { ok: true, besedilo: "", klici: [{ id: "a", ime: "beri", argumenti: { q: "a" } }], usage, razlogKonca: "orodje" };
-      }
-      drugiPoziv = sp;
-      return { ok: true, besedilo: "Narejeno.", klici: [], usage, razlogKonca: "konec" };
-    });
-    const n = await o.nova({ cilj: CILJ });
-    const id = n.id;
-    await o.teci(id);
-    const m = drugiPoziv.find((x) => x.vloga === "uporabnik" && x.besedilo.includes("vsota([2]) -> 2"));
-    assert.ok(m && m.vloga === "uporabnik" && m.besedilo.includes("<<<PODATEK") && m.izid?.ime === "vprasaj_lastnika", JSON.stringify(m));
-  });
+  // odgovor z naprave: zavrnjen (slepi pregled 53 #5) - naloga-53-pregled.test.ts
 
   const brez = (s: { dogodki: Array<{ vrsta: string }> }) => s.dogodki.filter((d) => d.vrsta === "vprasanje").length;
   it("kontrole: opis s primerom in naloga brez kode - brez vprasanja", async () => {
