@@ -3,6 +3,7 @@ import { t } from "@/lib/lina/besedila.ts";
 import { preberiSipFn, shraniSipFn, pozabiSipFn, stanjeSipFn } from "@/lib/lina/functions.ts";
 import { GUMB, GUMB_OBROBA, OZNAKA_POLJA, POLJE, Razdelek, Znacka } from "@/components/ui-lina.tsx";
 import type { StanjeRegistracije } from "@/lib/lina/sip/sluzba-sip.server.ts";
+import { t2 } from "./lina2/besedila.ts";
 
 export function SipNastavitve({ onError }: { onError: (message: string) => void }) {
   const [registrar, setRegistrar] = useState("");
@@ -31,7 +32,7 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
       setAvtUporabnik(data.avtUporabnik || "");
       setExpires(data.expires || 300);
       setImaGeslo(data.imaGeslo);
-    }).catch((e) => onError(e.message || "Napaka pri branju SIP nastavitev"));
+    }).catch((e) => onError(e.message || t2("napakaSip")));
     return () => { ziv = false; };
   }, [onError]);
 
@@ -74,7 +75,7 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
       const s = await stanjeSipFn();
       setStanje(s);
     } catch (cause: any) {
-      onError(cause.message || "Napaka");
+      onError(cause.message || t2("splNapaka"));
     } finally {
       setBusy(false);
       setDela("");
@@ -99,7 +100,7 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
       setGeslo("");
       setStanje(null);
     } catch (cause: any) {
-      onError(cause.message || "Napaka");
+      onError(cause.message || t2("splNapaka"));
     } finally {
       setBusy(false);
       setDela("");

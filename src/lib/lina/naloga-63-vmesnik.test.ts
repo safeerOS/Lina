@@ -11,8 +11,8 @@ import { en, sl } from "./besedila.ts";
 // geslo lastnika). Pravilo: besedilo, ki ga uporabnik vidi (JSX besedilo, title/placeholder/aria-label/alt, niz kot otrok
 // JSX), gre skozi t/t2/tD. Preverba isce slovenske crke in pogoste slovenske besede brez stresic.
 const koren = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../components");
-// pogoste slovenske besede brez stresic (slepi pregled 63: »Izbira modela za pogovor«, »Privzeti model« sta usla)
-const SLOVENSKO = /[čšžČŠŽ]|\b(NUJNO|V teku|Zapri|Shrani|Novo geslo|Aktivno|Osvezi|Preglej|Napaka|Izbira|Privzet[a-z]*|za|pri|je|ni|bo)\b/;
+// pogoste slovenske besede brez stresic (slepi pregled 63, kroga 1 in 2: »Izbira modela za pogovor«, »Brez mer«, »O delavnici« ...)
+const SLOVENSKO = /[čšžČŠŽ]|\b(NUJNO|V teku|Zapri|Shrani|Novo geslo|Aktivno|Osvezi|Preglej|Napaka|Izbira|Privzet[a-z]*|[Bb]rez|Odprtih|jedro|delavnic[a-z]*|Potrdi|za|pri|je|ni|bo)\b/;
 const ATRIBUTI = new Set(["title", "placeholder", "aria-label", "alt"]);
 // Ime jezika v izbirniku jezika je namerno v svojem jeziku.
 const DOVOLJENO = new Set(["Slovenščina"]);
@@ -42,7 +42,7 @@ function prikazan(v: ts.Node): string | null {
   if (b === null) return null;
   let a: ts.Node = v.parent;
   while (ts.isConditionalExpression(a) || ts.isParenthesizedExpression(a) || (ts.isBinaryExpression(a) && [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(a.operatorToken.kind))) a = a.parent;
-  if (ts.isCallExpression(a) && ts.isIdentifier(a.expression) && /^set[A-Z]/.test(a.expression.text)) return b;
+  if (ts.isCallExpression(a) && ts.isIdentifier(a.expression) && /^(set|on)[A-Z]/.test(a.expression.text)) return b;
   if (ts.isJsxExpression(a)) a = a.parent;
   if (ts.isJsxAttribute(a)) return ATRIBUTI.has(a.name.getText()) ? b : null;
   return ts.isJsxElement(a) || ts.isJsxFragment(a) ? b : null;
@@ -101,8 +101,9 @@ test("preverba ujame tudi nize v set*(…), predloge in besede brez stresic (sle
     "setSporocilo(`Ključi usklajeni (${n} računalnikov).`);",
     'const a = <select title="Izbira modela za pogovor"><option>Privzeti model</option></select>;',
     'setNapaka(t2("kljuc")); const b = <p>{`${n} min`}</p>;',
+    'onError(e.message || "Napaka pri branju"); const c = <p>{x.notes || "Brez mer"}</p>;',
   ].join("\n");
-  assert.deepEqual(trdaSlovenskaBesedila({ "y.tsx": vir }).map((x) => x.split(":").slice(0, 2).join(":")), ["y.tsx:1", "y.tsx:2", "y.tsx:3", "y.tsx:3"]);
+  assert.deepEqual(trdaSlovenskaBesedila({ "y.tsx": vir }).map((x) => x.split(":").slice(0, 2).join(":")), ["y.tsx:1", "y.tsx:2", "y.tsx:3", "y.tsx:3", "y.tsx:5", "y.tsx:5"]);
 });
 
 test("v komponentah ni gnezdenega <form> in obrazec gesla ni znotraj obrazca (Racunalnik, naloga 63)", () => {

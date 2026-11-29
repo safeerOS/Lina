@@ -698,7 +698,7 @@ export function AsistentPanel({
                           onClick={() => void poslji("da")}
                         >
                           <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
-                          <span>{t("paketPotrdi") || "Potrdi in izvedi"}</span>
+                          <span>{t("paketPotrdi")}</span>
                         </button>
                         <button
                           type="button"
@@ -744,7 +744,7 @@ export function AsistentPanel({
                 <span className="max-w-48 truncate">📎 {p.datoteka.name}</span>
                 <button
                   type="button"
-                  className="rounded-full px-2 py-0.5 hover:bg-[var(--color-surface)]"
+                  className="rounded-full px-2 py-0.5 hover:bg-[var(--color-rule)]"
                   aria-label={`${t("pogovorOdstraniPriponko")}: ${p.datoteka.name}`}
                   title={t("pogovorOdstraniPriponko")}
                   onClick={() => setPriponke((prej) => prej.filter((x) => x.id !== p.id))}
@@ -829,7 +829,7 @@ export function AsistentPanel({
 
             <div className="flex items-center gap-3">
               {govori ? (
-                <button type="button" onClick={utisaj} className="rounded-full border border-[var(--color-rule)] px-3 py-1.5 text-xs text-[var(--color-ink)] hover:bg-[var(--color-surface)]">
+                <button type="button" onClick={utisaj} className="rounded-full border border-[var(--color-rule)] px-3 py-1.5 text-xs text-[var(--color-ink)] hover:bg-[var(--color-rule)]">
                   {t("glasUtisaj")}
                 </button>
               ) : null}

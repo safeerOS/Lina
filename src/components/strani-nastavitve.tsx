@@ -3,6 +3,7 @@ import { t } from "@/lib/lina/besedila.ts";
 import { seznamStraniFn, dovoliStranFn, preklicStranFn } from "@/lib/lina/functions.ts";
 import { razvrstiStrani, preveriVnos, povzetekStrani } from "@/lib/lina/strani-ui.ts";
 import type { DovoljenaStran } from "@/lib/lina/strani-dovoljenja.ts";
+import { t2 } from "./lina2/besedila.ts";
 
 export function StraniNastavitve({ onError }: { onError: (sporocilo: string) => void }) {
   const [seznam, setSeznam] = useState<DovoljenaStran[] | null>(null);
@@ -16,7 +17,7 @@ export function StraniNastavitve({ onError }: { onError: (sporocilo: string) => 
       setSeznam(s);
     } catch (e) {
       setSeznam([]);
-      onError(e instanceof Error ? e.message : "Napaka pri nalaganju");
+      onError(e instanceof Error ? e.message : t2("napakaNalaganje"));
     }
   }
 

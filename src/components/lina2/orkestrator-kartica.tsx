@@ -4,7 +4,7 @@ import { stanjeOrkestratorjaFn, ukazOrkestratorjaFn } from "@/lib/lina/functions
 import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
 import { datumInUra } from "@/lib/lina/ui-videz.ts";
 import { Ikona } from "./domov.tsx";
-import { t2 } from "./besedila.ts";
+import { sl2, t2 } from "./besedila.ts";
 
 const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
 const KONCNE = ["koncano", "ustavljeno", "napaka"];
@@ -145,7 +145,7 @@ export function OrkestratorKartica() {
                 disabled={zaposlen || (zkVir === "zip" ? !zkPot.trim() : !zkUrl.trim())}
                 onClick={() => {
                   const virPodatek = zkVir === "zip" ? zkPot.trim() : zkUrl.trim();
-                  const ciljNaloge = `Zunanja koda (${virPodatek}): ${zkNavodilo.trim() || t2("orkNamigCilja")}`;
+                  const ciljNaloge = `Zunanja koda (${virPodatek}): ${zkNavodilo.trim() || sl2.orkNamigCilja}`;
                   void ukaz({ vrsta: "nova", cilj: ciljNaloge }).then((ok) => {
                     if (ok) {
                       setZkPot("");

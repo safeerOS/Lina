@@ -152,7 +152,7 @@ export function MojiRacunalnikiKartica() {
           <div className="flex items-center justify-between font-medium">
             <span>{t("mrTaRacunalnik")}: {stanje.lokalni.ime}</span>
             <span className="text-[var(--aurora-1)] font-semibold">
-              {(stanje.lokalni.obremenitev5 ?? 0).toFixed(2)} ({((stanje.lokalni.obremenitev5 ?? 0) / Math.max(1, stanje.lokalni.jedra ?? 1)).toFixed(2)} / jedro)
+              {(stanje.lokalni.obremenitev5 ?? 0).toFixed(2)} ({((stanje.lokalni.obremenitev5 ?? 0) / Math.max(1, stanje.lokalni.jedra ?? 1)).toFixed(2)} {t2("mrNaJedro")})
             </span>
           </div>
           <div className="mt-1 flex gap-3 text-[var(--color-moss)]">
