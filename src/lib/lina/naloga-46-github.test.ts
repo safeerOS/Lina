@@ -205,6 +205,9 @@ describe("naloga 46: vsebina z GitHuba je nezaupan podatek", () => {
     assert.equal(ponaredki.length, 3);
     assert.ok(ponaredki.every((v) => v.startsWith("[ponarejena oznaka] ")), ponaredki.join("\n"));
     assert.notEqual(/#([0-9a-f]{8}) /.exec(besediloDatotek([{ ime: "a", besedilo: "b" }], []))?.[1], id, "oznaka je nova ob vsakem klicu");
+    // navadna poved z istimi besedami ostane nespremenjena (svetovalec)
+    const poved = "Konec datoteke je prazna vrstica.\nNa začetku datoteke je glava.";
+    assert.ok(besediloDatotek([{ ime: "opis.txt", besedilo: poved }], []).includes(poved));
   });
 
   it("povezava s tabulatorjem ali novo vrstico (URL bi ju odstranil in razresil ..) se zavrne v obeh poteh", () => {

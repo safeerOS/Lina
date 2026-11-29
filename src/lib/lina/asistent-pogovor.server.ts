@@ -654,15 +654,15 @@ export async function asistentPogovor(
       try {
         const k = await preberiKodoGithub(p, root, odvGithub);
         glave.push(povzetekBranja(k, true));
-        for (const d of besedilaKode(k)) besedila.push({ ime: d.pot, besedilo: d.besedilo });
+        // naloga 46 (slepi pregled N7, svetovalec): meja razdeljena po povezavah, da prva ne izrine druge; lastnik izve za izpust
+        const vse = besedilaKode(k).map((d) => ({ ime: d.pot, besedilo: d.besedilo }));
+        const kos = vMejiZnakov(vse, Math.floor(NAJVEC_ZNAKOV_GITHUB_POGOVOR / povezave.length));
+        if (kos.length < vse.length) glave.push(`Zaradi meje dolžine ${vse.length - kos.length} datotek iz ${k.repozitorij} ni v sporočilu.`);
+        besedila.push(...kos);
       } catch (e) {
         glave.push(`Povezave github.com/${p.lastnik}/${p.repo} nisem mogla prebrati: ${e instanceof GithubKodaNapaka ? e.message : "napaka pri branju"}`);
       }
     }
-    // naloga 46 (slepi pregled N7): skupna meja za vse povezave, da vhod modela ne odreze konca (oznake konca podatka in vabila)
-    const vseh = besedila.length;
-    besedila.splice(0, besedila.length, ...vMejiZnakov(besedila, NAJVEC_ZNAKOV_GITHUB_POGOVOR));
-    if (besedila.length < vseh) glave.push(`Zaradi meje dolžine ${vseh - besedila.length} datotek ni v sporočilu.`);
     if (!besedila.length) return zakljuci(glave.join("\n"));
     const izid = await pogovorSPriponkami(root, zgodovina, `${novo}\n\n[program: ${glave.join(" ")}]`, undefined, { besedila, oznaka: `[GitHub: ${povezave.map((p) => `${p.lastnik}/${p.repo}`).join(", ")}]` });
     return izid;
