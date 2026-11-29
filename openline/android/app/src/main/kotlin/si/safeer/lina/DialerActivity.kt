@@ -63,6 +63,8 @@ import si.safeer.lina.protocol.GatewayUrl
 import si.safeer.lina.protocol.NoticePermission
 import si.safeer.lina.protocol.ShellLoss
 import si.safeer.lina.protocol.ShownError
+import si.safeer.lina.protocol.PostavitevTipkovnice
+import android.view.WindowInsets
 import java.util.UUID
 
 class DialerActivity : Activity() {
@@ -412,14 +414,48 @@ class DialerActivity : Activity() {
 
     private fun bindViews() {
         // Zgoraj in ob straneh odmik dobi vsebina, spodnji odmik (navigacijska vrstica sistema) spodnja navigacija.
-        findViewById<View>(R.id.okno).setOnApplyWindowInsetsListener { okno, insets ->
+        val oknoPogled = findViewById<View>(R.id.okno)
+        oknoPogled.setOnApplyWindowInsetsListener { okno, insets -> uporabiOdmike(okno, insets); insets }
+        // Naloga 93 (A): po koncu animacije tipkovnice (skrij s puscico, nazaj, kretnjo) se postavitev znova izracuna iz
+        // TRENUTNIH insetov; prej je ostalo stanje zadnje dostave (vnos dvignjen, meni skrit - lastnik 29. 11. 2026).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            oknoPogled.setWindowInsetsAnimationCallback(object : android.view.WindowInsetsAnimation.Callback(android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                override fun onProgress(insets: WindowInsets, animacije: MutableList<android.view.WindowInsetsAnimation>): WindowInsets = insets
+                override fun onEnd(animacija: android.view.WindowInsetsAnimation) {
+                    if (animacija.typeMask and WindowInsets.Type.ime() != 0) preracunajOdmike()
+                }
+            })
+        }
+        bindViewsNaprej()
+    }
+
+    /** Naloga 93 (A): isti izracun kot ob dostavi insetov, a iz trenutnih (rootWindowInsets); varno, ce insetov se ni. */
+    private fun preracunajOdmike() {
+        val okno = findViewById<View>(R.id.okno) ?: return
+        okno.rootWindowInsets?.let { uporabiOdmike(okno, it) } ?: okno.requestApplyInsets()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Vrnitev iz drugega okna (razdeljen zaslon, nedavne, plavajoca tipkovnica): insete preberi znova.
+        if (hasFocus) preracunajOdmike()
+    }
+
+    private fun uporabiOdmike(okno: View, insets: WindowInsets) {
             val view = findViewById<View>(R.id.root)
             val b = SistemskeVrstice.odmiki(insets)
             // Tipkovnica: ob robu do roba je zaslon ne zmanjsa sam, zato drsno obmocje dobi spodnji odmik v visini tipkovnice,
             // spodnja navigacija se skrije, polje v fokusu pa se pomakne nad tipkovnico (lastnik 18. 11. 2026: ni videl, kaj tipka).
-            val tipkovnica = SistemskeVrstice.visinaTipkovnice(insets)
+            // Naloga 93: en vir resnice - ime + navigationBars; meni Line je viden, ko ni tipkovnice na dnu.
+            val postavitev = PostavitevTipkovnice.izInsetov(
+                Build.VERSION.SDK_INT,
+                imeVidna = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && insets.isVisible(WindowInsets.Type.ime()),
+                imeSpodaj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) insets.getInsets(WindowInsets.Type.ime()).bottom else 0,
+                navSpodaj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) insets.getInsets(WindowInsets.Type.navigationBars()).bottom else b[3],
+            )
+            val tipkovnica = postavitev.spodnjiOdmik
             val nav = findViewById<View>(R.id.navBar)
-            nav.visibility = if (tipkovnica > 0) View.GONE else View.VISIBLE
+            nav.visibility = if (postavitev.navViden) View.VISIBLE else View.GONE
             // Vsebina se ne sme drsati pod vrstico stanja (lastnik 22. 11. 2026: prekrivanje); odmik je izven obmocja risanja.
             (view as android.view.ViewGroup).clipToPadding = true
             // Prenova 22. 11. 2026: odmik vrstice stanja in tipkovnice dobi celotno okno; zgornja vrstica in vrstica za vnos
@@ -435,8 +471,9 @@ class DialerActivity : Activity() {
                     else pokaziVDrsnemObmocju(view as android.widget.ScrollView, f)
                 }
             }
-            insets
-        }
+    }
+
+    private fun bindViewsNaprej() {
         connectionDot = findViewById(R.id.connectionDot)
         connectionText = findViewById(R.id.connectionText)
         stepRole = Step(findViewById(R.id.stepRole), 1, getString(R.string.step_role_title))
