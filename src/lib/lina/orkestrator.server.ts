@@ -84,6 +84,8 @@ export const NAJVEC_ISTIH_NAPAK = 3;
 const ODGOVOR_LASTNIKA = "Lastnik je odgovoril:";
 /** Naloga 49: najvec hkrati odlozenih korakov na nalogo; nad mejo naloga caka kot prej (ves tek stoji do odgovora). */
 export const NAJVEC_ODLOZENIH = 5;
+/** NALOGA-92: najvec zapomnjenih odrezanih branj na nalogo (najstarejsa odidejo). */
+const NAJVEC_ODREZANIH = 200;
 /** Naloga 49: orodja, ki sama cakajo (pomocnik), se ne odlozijo - njihov izid je cakanje, ne izid. */
 const BREZ_ODLOGA = new Set(["dodeli_pomocniku", "vprasaj_lastnika"]);
 /** Kratek odgovor (manj kot 3 besede: »da«, »Da, prosim.«, »seveda«) na vprasanje, ki ga je sestavil model, ni lastnikovo sporocilo. */
@@ -123,6 +125,8 @@ export type StanjeNaloge = {
   ponovitve: Record<string, number>;
   /** Naloga 53: drevo delovne kopije po zadnjem teku zazeni_preizkuse (po odtisu klica); drugacno drevo pred novim tekom = nov poskus. */
   drevesaPreizkusov?: Record<string, string>;
+  /** NALOGA-92: poti, ki jih je bralno orodje v tej nalogi vrnilo samo delno; zapis cele datoteke iz njih vrata zavrnejo. */
+  odrezanaBranja?: string[];
   /** Naloga 53: vprasanje za primer vhod -> izhod (caka = vprasano, brez odgovora; dan = odgovor je v zgodovini). */
   primer?: "caka" | "dan";
   okuzeno: boolean;
@@ -462,6 +466,7 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   if (!obj(x.ponovitve) || !Object.values(x.ponovitve).every(st)) return "ponovitve";
   if (x.primer !== undefined && x.primer !== "caka" && x.primer !== "dan") return "primer";
   if (x.drevesaPreizkusov !== undefined && !(obj(x.drevesaPreizkusov) && Object.values(x.drevesaPreizkusov).every((v) => niz(v) && /^[0-9a-f]{40}$/.test(v as string)))) return "drevesaPreizkusov";
+  if (x.odrezanaBranja !== undefined && !(nizi(x.odrezanaBranja) && (x.odrezanaBranja as string[]).length <= NAJVEC_ODREZANIH)) return "odrezanaBranja";
   for (const p of ["okuzeno", "ucenje", "gesloObZacetku"]) if (typeof x[p] !== "boolean") return p;
   if (x.nepreverjeno !== undefined && typeof x.nepreverjeno !== "boolean") return "nepreverjeno";
   if (x.krogi !== undefined && !(Number.isSafeInteger(x.krogi) && (x.krogi as number) >= 0 && (x.krogi as number) <= NAJVEC_KROGOV)) return "krogi";
@@ -831,9 +836,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   };
 
   /** NALOGA-76: poti zapisa (ne za samo bralna orodja) in ali orodje zavezo preveri samo (Kernel). */
-  const moznostiVrat = (orodje: OrodjeOrkestratorja, a: Record<string, unknown>) =>
+  const moznostiVrat = (s: StanjeNaloge, orodje: OrodjeOrkestratorja, a: Record<string, unknown>) =>
     // samo bralno orodje (iskanje, branje strani) nima ucinka, za katerega bi veljali vzorci ukazov: samo »Ustavi vse«
-    ({ pisePoti: orodje.samoBere ? [] : potiIzArgumentov(a), bere: orodje.samoBere === true, samoUstavitev: orodje.zavezaVOrodju === true || orodje.samoBere === true });
+    // NALOGA-92: zapis cele datoteke gre skozi vrata prepisa tudi pri orodju, ki zavezo preveri samo (kernel_zapisi)
+    ({ pisePoti: orodje.samoBere ? [] : potiIzArgumentov(a), bere: orodje.samoBere === true, samoUstavitev: orodje.zavezaVOrodju === true || orodje.samoBere === true, prepis: orodje.prepisCele?.(a) ?? null, odrezanaBranja: s.odrezanaBranja ?? [] });
 
   /** Izid klica gre v zgodovino kot podatek; vbrizg okuzi nalogo. */
   const dodajIzid = async (s: StanjeNaloge, k: KlicOrodja, izid: { ok: boolean; besedilo: string; odLastnika?: boolean; zaupno?: boolean }, pozno = false) => {
@@ -960,6 +966,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     } catch (e) {
       izid = { ok: false, napaka: `Orodje ni uspelo: ${e instanceof Error ? e.message.slice(0, 200) : "napaka"}` };
     }
+    // NALOGA-92: odrezano branje gre v stanje naloge (zapisano z nalogo, velja tudi po ponovnem zagonu)
+    if ("ok" in izid && izid.ok && typeof izid.odrezano === "string") s.odrezanaBranja = [...new Set([...(s.odrezanaBranja ?? []), izid.odrezano])].slice(-NAJVEC_ODREZANIH);
     s.casMs += Math.max(0, zdaj() - t0);
     s.casiOrodij = { ...s.casiOrodij, [k.ime]: (s.casiOrodij?.[k.ime] ?? 0) + Math.max(0, zdaj() - t0) };
     return izid;
@@ -1009,7 +1017,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         continue;
       }
       // NALOGA-76: lastnik je potrdil, a med tem je morda »Ustavi vse« - vrata tudi pred odlozenim korakom
-      const vrataOdlog = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), moznostiVrat(orodje, k.argumenti));
+      const vrataOdlog = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), moznostiVrat(s, orodje, k.argumenti));
       if (vrataOdlog?.odlocitev === "zavrni") {
         s.odlozeni = (s.odlozeni ?? []).filter((x) => x !== e);
         dogodek(s, "napaka", `Zavrnjeno: ${vrataOdlog.besedilo}`, { orodje: k.ime, klicId: k.id });
@@ -1053,7 +1061,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         continue;
       }
       // NALOGA-76: »Ustavi vse« in Linina zaveza pred vsakim orodjem z ucinkom; zavrnitve ne odpravi niti lastnikova potrditev
-      const vrata = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), moznostiVrat(orodje, k.argumenti));
+      const vrata = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), moznostiVrat(s, orodje, k.argumenti));
       if (vrata?.odlocitev === "zavrni") {
         potrjeniVProcesu.delete(kljucPotrditve(s, k));
         await dodajIzid(s, k, { ok: false, besedilo: `Ni izvedeno. ${vrata.besedilo} Tega dejanja ne ponavljaj in ga ne opisi kot opravljenega.` });
@@ -1115,7 +1123,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         s.faza = "caka-potrditev";
         s.cakanje = { klicId: k.id, vprasanjeId: null };
         k.zacet = true;
-        s.cakanje.vprasanjeId = zastavi(s, k.ime, vnosZaPotrditev(k.argumenti));
+        // NALOGA-92: razlog zaveze (npr. »datoteka ima 3.412 vrstic, nova vsebina 9«) je prvi v vprasanju, ki ga lastnik vidi
+        s.cakanje.vprasanjeId = zastavi(s, k.ime, zavezaVprasa ? { opozorilo_line: vrata!.besedilo, ...Object.fromEntries(Object.entries(vnosZaPotrditev(k.argumenti)).filter(([x]) => x !== "opozorilo_line")) } : vnosZaPotrditev(k.argumenti));
         dogodek(s, "caka-potrditev", `Caka potrditev: ${k.ime}`, { orodje: k.ime, klicId: k.id });
         await zapisi(s);
         return false;

@@ -11,6 +11,7 @@
 
 import { ChildProcess, execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -575,6 +576,8 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
       const vrata = await vrataDejanja(resolveDataDir(dir), "kernel", ...opisZaveze(v, vsebina), {
         bere: r.razred === "branje",
         pisePoti: v.vrsta === "zapis" ? [v.pot] : v.vrsta === "ukaz" && r.razred !== "branje" ? potiIzArgumentov(v as Record<string, unknown>, true) : [],
+        // NALOGA-92: tudi tu (obramba v globino; orkestrator je vprasal ze pred klicem): prepis brez potrditve se ne izvede
+        prepis: v.vrsta === "zapis" ? { pot: v.pot, vsebina } : null,
       });
       if (vrata.odlocitev === "zavrni") return napaka(`Lina-Kernel tega ne izvede. ${vrata.besedilo}`);
       if (vrata.odlocitev === "vprasaj" && k.potrjeno !== true) return napaka(`Dejanje potrebuje lastnikovo potrditev (${vrata.besedilo}).`);
@@ -675,16 +678,24 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
         opis: "Lina-Kernel: prebere besedilno datoteko kjer koli na racunalniku (absolutna pot), razen datotek s kljuci in poverilnicami. Za dovoljene mape lastnika raje preberi_datoteko.",
         parametri: { type: "object", properties: { pot: { type: "string", maxLength: 512 } }, required: ["pot"] },
       },
-      izvedi: (a, k) =>
-        klic(k, { vrsta: "preberi", pot: String(a.pot) }, async (potrjeno) => {
+      izvedi: async (a, k) => {
+        // NALOGA-92: izid nad 6000 znakov je odrezan - oznaka za model in pot v stanje naloge (zapis cele datoteke iz tega je zavrnjen)
+        let odrezano = false;
+        const r = await klic(k, { vrsta: "preberi", pot: String(a.pot) }, async (potrjeno) => {
           const i = await kernelPreberiDatoteko(String(a.pot), 200_000, u().vrata, dir, potrjeno, await dovoljene());
-          return { ok: i.uspeh, besedilo: i.uspeh ? (i.vsebina ?? "").slice(0, 6000) : `Branje ni uspelo: ${i.napaka ?? "napaka"}` };
-        }),
+          const v = i.vsebina ?? "";
+          odrezano = i.uspeh && v.length > 6000;
+          return { ok: i.uspeh, besedilo: i.uspeh ? `${v.slice(0, 6000)}${odrezano ? `\n[odrezano: prikazanih 6000 od ${v.length} znakov; cele datoteke iz tega ne zapisuj]` : ""}` : `Branje ni uspelo: ${i.napaka ?? "napaka"}` };
+        });
+        return "ok" in r && r.ok && odrezano ? { ...r, odrezano: await realpath(String(a.pot)).catch(() => path.normalize(String(a.pot))) } : r;
+      },
     },
     {
       razred: "pisanje",
       zavezaVOrodju: true,
       potrditevZa: (a, k) => potrebujePotrditev({ vrsta: "zapis", pot: String(a.pot) }, k, typeof a.vsebina === "string" ? a.vsebina : ""),
+      // NALOGA-92: zapis cele datoteke - orkestrator ga da skozi vrata prepisa (vprasanje s stevilkami, zavrnitev iz odrezanega branja)
+      prepisCele: (a) => ({ pot: a.pot, vsebina: a.vsebina }),
       zasebniIzid: true,
       definicija: {
         ime: "kernel_zapisi",
@@ -702,6 +713,9 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
         if (glavno) return napaka(glavno);
         await zabeleziUrejanje(resolveDataDir(dir), String(a.pot), k.nalogaId);
         return klic(k, { vrsta: "zapis", pot: String(a.pot) }, async (potrjeno) => {
+          // NALOGA-92: kopija obstojece datoteke pred prepisom (Povrni prejsnjo razlicico); brez kopije ni zapisa
+          const kop = path.isAbsolute(String(a.pot)) ? await (await import("./kopije-prepisov.server.ts")).kopijaPredPrepisom(resolveDataDir(dir), String(a.pot), "kernel_zapisi") : { ok: true as const };
+          if (!kop.ok) return { ok: false, besedilo: kop.napaka };
           const i = await kernelZapisiDatoteko(String(a.pot), String(a.vsebina), true, u().vrata, dir, { potrjeno, dovoljeneMape: await dovoljene() });
           return { ok: i.uspeh, besedilo: i.uspeh ? `Zapisano: ${i.pot} (${i.velikost} B).` : `Zapis ni uspel: ${i.napaka ?? "napaka"}` };
         }, String(a.vsebina));

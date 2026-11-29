@@ -258,7 +258,9 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         // oznaka v glavi (ovojnica lahko odreze rep izida)
         const nezvesto = nezvestoBranje(buf);
         const oznaka = nezvesto ? ` [NI DOBESEDNO: ${nezvesto}; prepis te datoteke samo s celotna: true]` : "";
-        return { ok: true, rezultat: `Datoteka ${p.pot} (${besedilo.length} znakov, od ${od})${oznaka}:\n${kos}${naprej}` };
+        // NALOGA-92: model ni videl cele datoteke dobesedno -> pot gre v stanje naloge (zapis cele datoteke iz tega vrata zavrnejo)
+        const odrezano = od > 0 || !!naprej || !!nezvesto;
+        return { ok: true, rezultat: `Datoteka ${p.pot} (${besedilo.length} znakov, od ${od})${oznaka}:\n${kos}${naprej}`, ...(odrezano ? { odrezano: p.pot } : {}) };
       },
     },
     {
@@ -383,6 +385,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     {
       razred: "pisanje",
       potrditev: true,
+      prepisCele: (a) => ({ pot: a.pot, vsebina: a.vsebina }),
       definicija: {
         ime: "zapisi_datoteko",
         opis: "Zapise besedilno datoteko v dovoljeni mapi lastnika (lastnik vsak zapis potrdi). Obstojece ne prepise, razen s prepisi: true. Datoteko, ki je preberi_datoteko ni vrnil dobesedno (NI DOBESEDNO), prepise samo z dodatnim celotna: true, ko je vsebina v celoti nova. Ne brise in ne ustvarja map.",
@@ -422,6 +425,9 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         if (nezvesto && a.celotna !== true) {
           return napaka(`Datoteke ni mogoce prebrati dobesedno (${nezvesto}); prepis samo z celotna: true, ko je vsebina v celoti nova.`);
         }
+        // NALOGA-92: brez kopije (Povrni prejsnjo razlicico) ni prepisa
+        const kop = await (await import("./kopije-prepisov.server.ts")).kopijaPredPrepisom(root, p.pot, "zapisi_datoteko");
+        if (!kop.ok) return napaka(kop.napaka);
         const zacasna = path.join(path.dirname(p.pot), `.${path.basename(p.pot)}.${randomBytes(6).toString("hex")}.lina-zapis`);
         try {
           await writeFile(zacasna, vsebina, { flag: "wx", mode: st.mode & 0o777 });
@@ -431,7 +437,43 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           await unlink(zacasna).catch(() => undefined);
           throw e;
         }
-        return { ok: true, rezultat: `Prepisano: ${p.pot} (${vsebina.length} znakov).` };
+        return { ok: true, rezultat: `Prepisano: ${p.pot} (${vsebina.length} znakov; prejsnja razlicica je shranjena).` };
+      },
+    },
+    {
+      // NALOGA-92: dnevniki, zapisniki, seznami - samo dodajanje (O_APPEND), brez branja obstojece vsebine in brez nove datoteke
+      razred: "pisanje",
+      potrditev: true,
+      definicija: {
+        ime: "dodaj_na_konec",
+        opis: "Doda besedilo na KONEC obstojece besedilne datoteke v dovoljeni mapi lastnika (lastnik potrdi). Obstojece vsebine ne bere in ne spremeni, zato je varno tudi za velike datoteke. Za dnevnike, zapisnike, sezname in porocila VEDNO to orodje, nikoli zapis cele datoteke. Nove datoteke ne ustvari (za to zapisi_datoteko).",
+        parametri: {
+          type: "object",
+          properties: { pot: { type: "string", maxLength: 512 }, besedilo: { type: "string", minLength: 1, maxLength: NAJVEC_ZNAKOV_ZAPISA } },
+          required: ["pot", "besedilo"],
+        },
+      },
+      izvedi: async (a, k) => {
+        const p = await dovoljenaPot(root, a.pot, "pisi");
+        if ("napaka" in p) return napaka(p.napaka);
+        const glavno = await (await razvoj()).razlogProtiUrejanju(root, p.pot);
+        if (glavno) return napaka(glavno);
+        if (k?.nalogaId) await (await razvoj()).zabeleziUrejanje(root, p.pot, k.nalogaId);
+        const st = await lstat(p.pot).catch(() => null);
+        if (!st) return napaka("Datoteka ne obstaja; novo datoteko ustvari z zapisi_datoteko.");
+        if (!st.isFile()) return napaka("Na poti je mapa ali povezava; dodajanje ni dovoljeno.");
+        const besedilo = String(a.besedilo);
+        // brez O_CREAT (ne ustvari) in z O_NOFOLLOW (povezava, podtaknjena vmes, ni sledena); Windows O_NOFOLLOW nima
+        const { constants } = await import("node:fs");
+        const f = await open(p.pot, constants.O_WRONLY | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0));
+        try {
+          const prej = (await f.stat()).size;
+          await f.write(besedilo);
+          const zdaj = (await f.stat()).size;
+          return { ok: true, rezultat: `Dodano na konec: ${p.pot} (+${Buffer.byteLength(besedilo, "utf8")} B; prej ${prej} B, zdaj ${zdaj} B).` };
+        } finally {
+          await f.close();
+        }
       },
     },
     {
@@ -860,6 +902,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     {
       razred: "pisanje",
       potrditev: true,
+      // NALOGA-92: nacin zapisi je zapis cele datoteke (vrata prepisa); zamenjaj gradi novo vsebino iz datoteke na disku
+      prepisCele: (a) => (a.vrsta === "zapisi" ? { pot: a.pot, vsebina: a.novaVsebina } : null),
       definicija: {
         ime: "uredi_kodo",
         opis:
@@ -921,6 +965,9 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           await mkdir(path.dirname(p.pot), { recursive: true });
         }
 
+        // NALOGA-92: kopija obstojece datoteke pred prepisom (oba nacina); brez kopije ni zapisa
+        const kop = await (await import("./kopije-prepisov.server.ts")).kopijaPredPrepisom(root, p.pot, "uredi_kodo");
+        if (!kop.ok) return napaka(kop.napaka);
         const zacasna = path.join(path.dirname(p.pot), `.${path.basename(p.pot)}.${randomBytes(6).toString("hex")}.lina-uredi`);
         try {
           await writeFile(zacasna, celotnaNova, "utf8");

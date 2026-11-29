@@ -1,0 +1,90 @@
+import { useCallback, useEffect, useState } from "react";
+import type { JavnaKopija } from "@/lib/lina/kopije-prepisov.server.ts";
+import { jezikVmesnika } from "@/lib/lina/besedila.ts";
+import { kopijePrepisovFn, povrniKopijoPrepisaFn } from "@/lib/lina/functions.ts";
+
+/**
+ * NALOGA-92: kopije, ki jih Lina naredi pred vsakim prepisom obstojece datoteke (zapisi_datoteko, uredi_kodo, kernel_zapisi), in gumb
+ * »Povrni prejsnjo razlicico«. Povrnitev je povratna (trenutna razlicica se shrani pred povrnitvijo). Prikazano samo lastniku (seja).
+ */
+const BESEDILA = {
+  sl: {
+    naslov: "Prejšnje različice datotek",
+    razlaga: "Preden Lina ali njen agent prepiše obstoječo datoteko, shrani njeno prejšnjo različico (zadnjih 30). Napačen prepis vrnete z enim klikom.",
+    prazno: "Ni shranjenih različic.",
+    povrni: "Povrni prejšnjo različico",
+    povrnjeno: "Povrnjeno",
+    velikost: "B",
+  },
+  en: {
+    naslov: "Previous file versions",
+    razlaga: "Before Lina or her agent overwrites an existing file, she saves its previous version (last 30). Undo a wrong overwrite with one click.",
+    prazno: "No saved versions.",
+    povrni: "Restore previous version",
+    povrnjeno: "Restored",
+    velikost: "B",
+  },
+} as const;
+
+const gumb = "w-fit rounded-xl border border-[var(--color-rule)] px-4 py-2 text-sm disabled:opacity-50";
+
+export function KopijePrepisov({ onError }: { onError: (m: string) => void }) {
+  const t = BESEDILA[jezikVmesnika() === "sl" ? "sl" : "en"];
+  const [kopije, setKopije] = useState<JavnaKopija[] | null>(null);
+  const [zaposlen, setZaposlen] = useState(false);
+  const [sporocilo, setSporocilo] = useState("");
+
+  const osvezi = useCallback(async () => {
+    try {
+      setKopije((await kopijePrepisovFn()).kopije);
+    } catch (cause) {
+      onError(cause instanceof Error ? cause.message : "");
+    }
+  }, [onError]);
+
+  useEffect(() => {
+    void osvezi();
+  }, [osvezi]);
+
+  async function povrni(id: string) {
+    setZaposlen(true);
+    setSporocilo("");
+    onError("");
+    try {
+      const r = await povrniKopijoPrepisaFn({ data: { id } });
+      if (r.ok) setSporocilo(`${t.povrnjeno}: ${r.pot}`);
+      else onError(r.napaka);
+      await osvezi();
+    } catch (cause) {
+      onError(cause instanceof Error ? cause.message : "");
+    } finally {
+      setZaposlen(false);
+    }
+  }
+
+  if (!kopije) return null;
+  return (
+    <section aria-labelledby="kp-naslov" className="grid gap-3">
+      <h3 id="kp-naslov" className="text-lg">{t.naslov}</h3>
+      <p className="text-sm text-[var(--color-moss)]">{t.razlaga}</p>
+      {sporocilo ? <p role="status" className="text-sm">{sporocilo}</p> : null}
+      {kopije.length === 0 ? (
+        <p className="text-sm text-[var(--color-moss)]">{t.prazno}</p>
+      ) : (
+        <ul className="grid gap-2">
+          {kopije.map((k) => (
+            <li key={k.id} className="grid gap-1 rounded-xl border border-[var(--color-rule)] p-3 text-sm">
+              <span className="break-all">{k.pot}</span>
+              <span className="text-[var(--color-moss)]">
+                {new Date(k.cas).toLocaleString(jezikVmesnika() === "sl" ? "sl-SI" : "en-GB")} · {k.velikost} {t.velikost} · {k.vir}
+              </span>
+              <button type="button" className={gumb} disabled={zaposlen} onClick={() => void povrni(k.id)} aria-label={`${t.povrni}: ${k.pot}`}>
+                {t.povrni}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

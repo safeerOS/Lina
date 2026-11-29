@@ -26,6 +26,7 @@ import { NujnoOznaka } from "@/components/nujno-oznaka.tsx";
 import { NujniKlici } from "@/components/nujni-klici.tsx";
 import { PrepisKlica, ZnackaTelefon } from "@/components/klic-telefon.tsx";
 import { Avtonomija } from "@/components/avtonomija.tsx";
+import { KopijePrepisov } from "@/components/kopije-prepisov.tsx";
 import { ModelAsistentke } from "@/components/model-asistentke.tsx";
 import { KljuciNaprav } from "@/components/kljuci-naprav.tsx";
 import { tM } from "@/lib/lina/besedila-mozgani.ts";
@@ -2532,6 +2533,7 @@ export function Knowledge({
           <div id="zn-avtonomija" className="grid gap-5 rounded-3xl bg-[var(--color-sheet)] p-4">
             <h2 className="display text-2xl">{t("samostojnoNaslov")}</h2>
             <Avtonomija onError={onError} />
+            <KopijePrepisov onError={onError} />
           </div>
         ),
         "zn-spomin": (

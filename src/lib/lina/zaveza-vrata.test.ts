@@ -78,7 +78,7 @@ describe("Ustavi vse (NALOGA-76)", { concurrency: 1 }, () => {
 
 /** Vsak vhod z ucinkom in kako je vezan na vrata. Nov vhod brez vrat = dodaj ga sem in vezi; brisanje vrstice je sprememba izdaje. */
 const VEZAVE: Array<[string, RegExp]> = [
-  ["orkestrator.server.ts", /const vrata = orodje\.razred === "branje" \? null : await vrataDejanja\(root, "orkestrator", \.\.\.razdeliArgumente\(k\.ime, k\.argumenti\), moznostiVrat\(orodje, k\.argumenti\)\)/],
+  ["orkestrator.server.ts", /const vrata = orodje\.razred === "branje" \? null : await vrataDejanja\(root, "orkestrator", \.\.\.razdeliArgumente\(k\.ime, k\.argumenti\), moznostiVrat\(s, orodje, k\.argumenti\)\)/], // NALOGA-92: stanje naloge (odrezana branja) gre v vrata prepisa
   ["orkestrator.server.ts", /const vrataOdlog = orodje\.razred === "branje" \? null : await vrataDejanja\(/],
   ["asistent-streznik.server.ts", /const ustavljeno = await ustavljenoVse\(this\.m\.root\);\n\s*const dokaz = await this\.preveri\([^\n]*\n\s*if \(ustavljeno\) throw new Napaka\(423/],
   ["claude-naloge.server.ts", /vrataDejanja\(root, OPIS_AGENTOV\[agent\]\.ozadje === true \? "grok-ozadje" : "agent-claude"/],

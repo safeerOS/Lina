@@ -6,7 +6,7 @@
  * Vsaka zavrnitev in vsako prisilno vprasanje gre v revizijo (veriga SHA-256, revizija.jsonl), ki jo clovek vidi - brez vsebine dejanja.
  * Bralno stikalo iz avtonomija-stanje.server.ts (samo preberiStanje; meja v naloga-avtonomija-uvozi.test.ts).
  */
-import { readdir, realpath, stat } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { preberiStanje } from "./avtonomija-stanje.server.ts";
@@ -35,7 +35,58 @@ export type MoznostiVrat = {
   bere?: boolean;
   /** Orodje zavezo preveri samo s popolnejso sliko (Kernel z razclenjenim ukazom): tu samo »Ustavi vse«. */
   samoUstavitev?: boolean;
+  /** NALOGA-92: dejanje zapise CELO datoteko (pot, nova vsebina); obstojeca datoteka gre skozi vrata prepisa (tudi pri samoUstavitev). */
+  prepis?: { pot: unknown; vsebina: unknown } | null;
+  /** NALOGA-92: poti, ki jih je ta naloga prebrala odrezano (stanje naloge); zapis cele datoteke iz njih je zavrnjen. */
+  odrezanaBranja?: readonly string[];
 };
+
+/** NALOGA-92: oznake odreza, ki jih dodajo bralna orodja (preberi_datoteko, kernel_preberi, seznam_mape). */
+export const OZNAKE_ODREZA: readonly string[] = Object.freeze(["[nadaljevanje: ponovi z od=", "[NI DOBESEDNO:", "[odrezano"]);
+/** Vecje obstojece datoteke vrata ne preberejo za primerjavo vrstic: prepis take datoteke je vedno vprasanje. */
+const NAJVEC_BRANJA_PREPISA = 20 * 1024 * 1024;
+
+/** 3412 -> »3.412« (kot jih pise lastnik; Intl sl-SI stirimestnih stevil ne loci). */
+const st = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+const nepraznaVrstice = (s: string) => s.split("\n").map((x) => x.replace(/\r$/, "")).filter((x) => x.trim() !== "");
+
+/**
+ * NALOGA-92: zapis cele datoteke cez obstojeco. Zavrni: pot je naloga prebrala odrezano ali nova vsebina nosi oznako odreza, ki je v
+ * datoteki ni (model je videl samo del). Vprasaj: (a) nova vsebina je za vec kot polovico krajsa (bajti) ali (b) vec kot 20 % nepraznih
+ * vrstic obstojece datoteke v novi ni (vecmnozica). Nova datoteka ali ne-navadna datoteka: null (to zavrne orodje).
+ */
+export async function presodiPrepis(prepis: { pot: unknown; vsebina: unknown }, odrezana: readonly string[] = []): Promise<IzidVrat | null> {
+  const { pot, vsebina } = prepis;
+  if (typeof pot !== "string" || !path.isAbsolute(pot) || typeof vsebina !== "string") return null;
+  const s = await stat(pot).catch(() => null);
+  if (!s?.isFile()) return null;
+  const prava = await realpath(pot).catch(() => pot);
+  const vprasaj = (razlogi: string[], besedilo: string): IzidVrat => ({ odlocitev: "vprasaj", pravilo: "a", razlogi, ustavljeno: false, besedilo });
+  const zavrnitev: IzidVrat = {
+    odlocitev: "zavrni", pravilo: "a", razlogi: ["prepis-iz-odrezanega"], ustavljeno: false,
+    besedilo: `Datoteka ${pot} je bila prebrana odrezano (videl si samo del), zato je ne zapisem celotne iz prebranega - izgubil bi ostalo. Za nove vrstice uporabi dodaj_na_konec, za spremembo dela uredi_kodo (vrsta zamenjaj).`,
+  };
+  if (odrezana.includes(prava) || odrezana.includes(path.normalize(pot))) return zavrnitev;
+  const novaB = Buffer.byteLength(vsebina, "utf8");
+  if (s.size > NAJVEC_BRANJA_PREPISA) {
+    return vprasaj(["prepis-prevelik"], `Datoteka ${pot} ima ${st(s.size)} B (prevelika za primerjavo), nova vsebina ${st(novaB)} B - ali res prepišem celo datoteko?`);
+  }
+  const stara = (await readFile(prava)).toString("utf8");
+  if (OZNAKE_ODREZA.some((o) => vsebina.includes(o) && !stara.includes(o))) return zavrnitev;
+  const sv = nepraznaVrstice(stara);
+  const nv = nepraznaVrstice(vsebina);
+  const ostanek = new Map<string, number>();
+  for (const v of nv) ostanek.set(v, (ostanek.get(v) ?? 0) + 1);
+  let manjka = 0;
+  for (const v of sv) {
+    const n = ostanek.get(v) ?? 0;
+    if (n > 0) ostanek.set(v, n - 1);
+    else manjka++;
+  }
+  const razlogi = [...(novaB * 2 < s.size ? ["prepis-skrajsa"] : []), ...(manjka * 5 > sv.length ? ["prepis-izgubi-vrstice"] : [])];
+  if (!razlogi.length) return null;
+  return vprasaj(razlogi, `Datoteka ${pot} ima ${st(sv.length)} vrstic (${st(s.size)} B), nova vsebina ${st(nv.length)} vrstic (${st(novaB)} B)${manjka ? `; ${st(manjka)} obstoječih vrstic v novi ni` : ""} - ali res prepišem? Prejšnja različica se shrani (Povrni prejšnjo različico).`);
+}
 
 /**
  * Presoja enega dejanja. `opis` = kar bo izvedeno (ime, ukaz, poti, naslov), `vsebina` = besedilo ali datoteka, ki jo dejanje zapise.
@@ -66,6 +117,12 @@ export async function vrataDejanja(root: string, vhod: VhodDejanja, opis: string
     }
   } catch {
     izid = { odlocitev: "zavrni", pravilo: null, razlogi: ["napaka-presoje"], ustavljeno: false, besedilo: "Linina zaveza: presoja ni uspela, dejanje ni izvedeno." };
+  }
+  // NALOGA-92: vrata prepisa (tudi za orodja, ki zavezo preverijo sama); napaka branja obstojece datoteke = vprasanje
+  if (!izid.ustavljeno && izid.odlocitev !== "zavrni" && m.prepis) {
+    const pp = await presodiPrepis(m.prepis, m.odrezanaBranja).catch((): IzidVrat => ({ odlocitev: "vprasaj", pravilo: "a", razlogi: ["prepis-ni-preverjen"], ustavljeno: false, besedilo: "Obstoječe datoteke ni bilo mogoče primerjati z novo vsebino - ali res prepišem celo datoteko?" }));
+    if (pp?.odlocitev === "zavrni" || (pp && izid.odlocitev === "dovoli")) izid = pp;
+    else if (pp) izid = { ...izid, razlogi: [...pp.razlogi, ...izid.razlogi], besedilo: `${pp.besedilo} ${izid.besedilo}` };
   }
   // e: preglednost - samo vhod, odlocitev, pravilo in imena vzorcev (nikoli vsebina dejanja). Med ustavitvijo ne pise (razporejevalnik
   // bi vsakih 30 s polnil revizijo do meje 5 MB); ustavitev sama je zapisana ob gumbu ali ukazu naprave.
