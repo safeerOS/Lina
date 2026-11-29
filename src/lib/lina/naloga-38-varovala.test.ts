@@ -315,12 +315,12 @@ test("A11/C6: naprava ne odobri tujega vprasanja in ne odobri brez zgostitve pri
     const izv = new IzvajalecOrkestrator({ root });
     // naloga n1 telefona je poslala svoje vprasanje »lastno«; id je vprasanje DRUGE naloge, zgostitve ni
     const aktivne = (izv as unknown as { aktivne: Map<string, unknown> }).aktivne;
-    aktivne.set("n1", { orkestratorId: "o1", posiljatelj: "tel", naDogodek: () => undefined, ustavljeno: false, poslano: { zahtevaId: "lastno", zgostitev: "z", orodje: "x", predogled: "x" } });
+    aktivne.set("n1", { orkestratorId: "o1", posiljatelj: "tel", naDogodek: () => undefined, ustavljeno: false, poslano: new Map([["lastno", { zgostitev: "z", orodje: "x", predogled: "x" }]]) });
     await assert.rejects(izv.odobri("n1", id, true, "tel"), /ne pripada/);
     assert.equal(v.stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.id === id)?.stanje, "caka", "tuje vprasanje odobreno");
     // lastno vprasanje: brez ali z napacno zgostitvijo prikaza zavrnjeno, z ujemajoco odobreno (pozitivna pot)
     const shr = v.stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.id === id)!;
-    aktivne.set("n2", { orkestratorId: "o2", posiljatelj: "tel", naDogodek: () => undefined, ustavljeno: false, poslano: { zahtevaId: id, zgostitev: "prikaz-z", orodje: shr.orodje, predogled: shr.predogled } });
+    aktivne.set("n2", { orkestratorId: "o2", posiljatelj: "tel", naDogodek: () => undefined, ustavljeno: false, poslano: new Map([[id, { zgostitev: "prikaz-z", orodje: shr.orodje, predogled: shr.predogled }]]) });
     await assert.rejects(izv.odobri("n2", id, true, "tel"), /Zgostitev/);
     await assert.rejects(izv.odobri("n2", id, true, "tel", undefined, "druga"), /Zgostitev/);
     await assert.rejects(izv.odobri("n2", id, true, "drug-telefon", undefined, "prikaz-z"), /ne pripada/);
@@ -328,5 +328,21 @@ test("A11/C6: naprava ne odobri tujega vprasanja in ne odobri brez zgostitve pri
     assert.equal(v.stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.id === id)?.stanje, "dovoljeno");
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("naloga 87 (R2-17b): isci_v_kodi po preklicu (rok orodja) ne isce naprej in ne vrne zadetkov", async () => {
+  const e = await okolje((b) => [path.join(b, "projekt")]);
+  try {
+    const projekt = path.join(e.baza, "projekt");
+    for (let i = 0; i < 20; i++) await writeFile(path.join(projekt, `f${i}.txt`), "iskani niz\n");
+    const ac = new AbortController();
+    ac.abort();
+    const r = await e.orodje("isci_v_kodi").izvedi({ mapa: projekt, poizvedba: "iskani" }, { nalogaId: "o-n87", signal: ac.signal });
+    assert.ok("napaka" in r && /prekinjeno/.test(r.napaka), JSON.stringify(r).slice(0, 200));
+    const z = await e.orodje("isci_v_kodi").izvedi({ mapa: projekt, poizvedba: "iskani" }, kontekst);
+    assert.ok(!("napaka" in z) && /Najdeni zadetki \(20\)/.test(String(z.rezultat)), JSON.stringify(z).slice(0, 200));
+  } finally {
+    await e.pocisti();
   }
 });
