@@ -105,7 +105,8 @@
   border-radius: 999px;
   margin-left: auto;
   padding: .1rem .6rem;
-  font-size: .72rem;
+  /* naloga 63: besedilo na Domovu najmanj 13 px (meritev-domov-odgovor; znacka je bila 11,5 px) */
+  font-size: .8125rem;
 }
 
 .lina-gumb-majhen {
@@ -191,6 +192,8 @@
   border-radius: 50%;
   width: 1.5rem;
   height: 1.5rem;
+  /* naloga 63: splosni min-height 44px za gumbe (styles.css) je krog raztegnil v oval */
+  min-height: 1.5rem;
   position: relative;
 }
 
@@ -1132,6 +1135,15 @@
   gap: 1rem;
   min-width: 0;
   padding-top: 1rem;
+  /* naloga 63: z vec karticami (klici, koledar, misel dneva) je stolpec presegel visino scene in prekril kartice pod sceno
+     ter segel pod spodnjo vrstico; zdaj ostane v sceni in se pomika sam (rob za senco kartic). */
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  margin-inline: -.5rem;
+  padding-inline: .5rem;
+  padding-bottom: 1rem;
 }
 
 .lina-karta {
@@ -1349,10 +1361,13 @@
     grid-column: 1 / 3;
     grid-row: 3;
     flex-direction: row;
+    /* naloga 63: stiri kartice v eni vrsti so bile pri 1100 px pretesne (imena odrezana); prelom v dve vrsti */
+    flex-wrap: wrap;
+    overflow: visible;
     padding-top: 0;
   }
   .lina-scena-desno > * {
-    flex: 1 1 0;
+    flex: 1 1 18rem;
     min-width: 0;
   }
 }
