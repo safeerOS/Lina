@@ -36,7 +36,8 @@ object IzbiraMozganov {
         "^(živjo|zdravo|hej|hvala|lp|dober dan|dobro jutro|dober večer|ok|okej|hi|hello|hey|thanks|thank you|good morning)\\b[\\s!.,?]*$",
         RegexOption.IGNORE_CASE,
     )
-    private val PREVOD_POVZETEK = beseda("prevedi|prevod|povzemi|povzetek|translate|summari[sz]e|summary")
+    private val MILIJARDE = Regex("(?:^|[-/.:])(\\d+(?:\\.\\d+)?)b(?:$|[-/.:])")
+    private val PREVOD_POVZETEK =beseda("prevedi|prevod|povzemi|povzetek|translate|summari[sz]e|summary")
 
     fun razvrsti(besedilo: String, orodja: Boolean = false): Razvrstitev {
         val t = besedilo.trim()
@@ -57,7 +58,10 @@ object IzbiraMozganov {
         val m = model.lowercase()
         if (jeBrezplacenModel(model)) return Ocena(1, 0)
         if (Regex("opus|(^|[-/.])pro($|[-/.])|ultra|-max($|-)").containsMatchIn(m)) return Ocena(4, 4)
-        if (Regex("(^|[-/.:])(lite|mini|nano|haiku|small|fast|\\d+b)($|[-/.:])").containsMatchIn(m)) return Ocena(1, 1)
+        if (Regex("(^|[-/.:])(lite|mini|nano|haiku|small|fast)($|[-/.:])").containsMatchIn(m)) return Ocena(1, 1)
+        // NALOGA-48/52 (kot racunalnik 17fab8c): stevilo parametrov je sibek kazalnik (Chinchilla); sibek je samo model < 15B.
+        val milijard = MILIJARDE.find(m)?.groupValues?.get(1)?.toDoubleOrNull()
+        if (milijard != null && milijard < 15) return Ocena(1, 1)
         if (m.contains("flash")) return Ocena(2, 1)
         if (m.contains("sonnet")) return Ocena(3, 3)
         if (ponudnik == "omniroute" && m == "auto") return Ocena(2, 1)
