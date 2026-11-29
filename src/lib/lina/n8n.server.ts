@@ -28,6 +28,9 @@ import {
   NAJVEC_PREDLOGOV_N8N,
   NAJVEC_TOKOV_N8N,
   N8nNapaka,
+  VRSTA_IMAP,
+  VRSTA_SMTP,
+  type PosiljanjeN8n,
   imaNevidneN8n,
   izluciOznakeN8n,
   jeKratkaPotrditev,
@@ -55,6 +58,8 @@ import { resolveDataDir } from "./store.server.ts";
 
 export const DATOTEKA_PREDLOGOV_N8N = "n8n-predlogi.json";
 const ROK_API_MS = 12_000;
+/** Najvec znakov odgovora API n8n, ki se razcleni (naloga 56: izvedbe z vsebino poste). */
+const MEJA_TELESA_API = 2_000_000;
 const ID_PREDLOGA = /^[a-f0-9]{16}$/;
 
 type StanjeDatoteka = { v: 1; predlogi: PredlogN8n[] };
@@ -155,6 +160,25 @@ async function zagotoviKljuc(root: string, o: Odv): Promise<string> {
   return kljuc;
 }
 
+/** Prebere telo do `meja` bajtov; daljse telo prekine in vrne null (pomnilnik ne raste z odgovorom). */
+async function beriOmejeno(res: Response, meja: number): Promise<string | null> {
+  if (!res.body) return "";
+  const bralnik = res.body.getReader();
+  const kosi: Uint8Array[] = [];
+  let skupaj = 0;
+  for (;;) {
+    const { done, value } = await bralnik.read();
+    if (done) break;
+    skupaj += value.byteLength;
+    if (skupaj > meja) {
+      await bralnik.cancel().catch(() => undefined);
+      return null;
+    }
+    kosi.push(value);
+  }
+  return Buffer.concat(kosi).toString("utf8");
+}
+
 async function klicApiN8n(
   root: string,
   o: Odv,
@@ -181,7 +205,9 @@ async function klicApiN8n(
     }
     let data: unknown = null;
     try {
-      data = await res.json();
+      // naloga 56: izvedbe z vsebino poste so lahko velike - telo je omejeno, preden se razcleni
+      const besedilo = await beriOmejeno(res, MEJA_TELESA_API);
+      data = besedilo === null ? null : JSON.parse(besedilo);
     } catch {
       data = null;
     }
@@ -210,6 +236,9 @@ function razberiTok(surov: unknown): TokN8n | null {
   const aktiven = x.active === true;
   const posodobljen = typeof x.updatedAt === "string" ? x.updatedAt.slice(0, 40) : null;
   let webhookPot: string | null = null;
+  const vrste = Array.isArray(x.nodes) ? (x.nodes as Array<Record<string, unknown>>).map((n) => n?.type) : [];
+  // posiljanje ima prednost: tok, ki posilja, nikoli ne velja za samo bralnega
+  const posta = vrste.includes(VRSTA_SMTP) ? ("posiljanje" as const) : vrste.includes(VRSTA_IMAP) ? ("branje" as const) : null;
   if (aktiven && Array.isArray(x.nodes)) {
     for (const n of x.nodes as Array<Record<string, unknown>>) {
       if (n?.type === "n8n-nodes-base.webhook" && n.parameters && typeof n.parameters === "object") {
@@ -221,7 +250,7 @@ function razberiTok(surov: unknown): TokN8n | null {
       }
     }
   }
-  return { id, ime, aktiven, posodobljen, ...(webhookPot ? { webhookPot } : {}) };
+  return { id, ime, aktiven, posodobljen, ...(webhookPot ? { webhookPot } : {}), ...(posta ? { posta } : {}) };
 }
 
 /** Prebere seznam tokov iz lokalnega n8n (samo branje; ob prvi rabi pripravi racun in kljuc). */
@@ -313,6 +342,9 @@ export async function predlagajZagonTokaN8n(
   if (!(await jeN8nVklopljen(root))) throw new N8nNapaka("izklopljeno");
   if (typeof cilj !== "string" || imaNevidneN8n(cilj)) throw new N8nNapaka("oblika");
   const tok = await najdiTok(root, o, cilj, moznosti.samoId === true);
+  // naloga 56: tok, ki posilja e-posto, se zazene SAMO prek predlagajPosiljanjeN8n (potrjen prejemnik, zadeva, besedilo) -
+  // nikoli kot navaden zagon (lastnik, telefon, kanal, dovoljenje za podobne)
+  if (tok.posta === "posiljanje") throw new N8nNapaka("oblika");
   const povzetek = o.jezik === "en" ? `Run workflow "${tok.ime}" (ID: ${tok.id}).` : `Zagon toka »${tok.ime}« (ID: ${tok.id}).`;
   return vVrsti(root, async () => {
     const s = await preberiPredloge(root);
@@ -335,6 +367,134 @@ export async function predlagajZagonTokaN8n(
       rezultat: null,
       izvedbaId: null,
       razlog: null,
+    };
+    s.predlogi.push(p);
+    await zapisiPredloge(root, s);
+    return p;
+  });
+}
+
+// ------------------------------------------------------------------ Naloga 56: e-posta prek n8n (IMAP branje, SMTP posiljanje)
+
+export type PrejetaPosta = { id: string; od: string; naslov: string | null; zadeva: string; datum: string; besedilo: string };
+export const NAJVEC_ZNAKOV_POSTE = 4000;
+export const NAJVEC_ZNAKOV_ODGOVORA_POSTE = 1500;
+const E_NASLOV = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+$/;
+
+export function veljavenEnaslov(v: unknown): v is string {
+  return typeof v === "string" && v.length <= 254 && E_NASLOV.test(v);
+}
+
+/** Besedilo iz nezaupanega vira za predlog: brez nevidnih znakov (vrstice ostanejo) in brez oznake potrditve »(n8n ID: …)«. */
+export function ocistiBesediloPoste(v: unknown, meja: number): string {
+  if (typeof v !== "string") return "";
+  const s = v
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\p{Cf}\p{Zl}\p{Zp}\u{E0000}-\u{E007F}\u{FE00}-\u{FE0F}]/gu, " ")
+    .replace(/\(\s*n8n\s+ID\s*:/gi, "(n8n-ID ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return Array.from(s).slice(0, meja).join("");
+}
+
+function besediloPolja(v: unknown): string {
+  if (typeof v === "string") return v;
+  if (v && typeof v === "object") {
+    const x = v as Record<string, unknown>;
+    if (typeof x.text === "string") return x.text;
+    if (Array.isArray(x.value)) return x.value.map((a) => (a && typeof a === "object" ? String((a as Record<string, unknown>).address ?? "") : "")).join(", ");
+  }
+  return "";
+}
+
+/** Iz enega izdelka sprozilca IMAP (NEPREVERJENO s pravim n8n: polja from, subject, date, text/textPlain/textHtml). */
+function razberiPosto(json: Record<string, unknown>, id: string): PrejetaPosta | null {
+  const od = ocistiBesediloN8n(besediloPolja(json.from), 200);
+  const naslov = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.exec(od)?.[0] ?? null;
+  const surovo = besediloPolja(json.text) || besediloPolja(json.textPlain) || besediloPolja(json.textHtml).replace(/<[^>]*>/g, " ");
+  const zadeva = ocistiBesediloN8n(besediloPolja(json.subject), 200);
+  if (!od && !zadeva && !surovo) return null;
+  return { id, od, naslov: veljavenEnaslov(naslov) ? naslov : null, zadeva, datum: ocistiBesediloN8n(besediloPolja(json.date), 40), besedilo: ocistiBesediloPoste(surovo, NAJVEC_ZNAKOV_POSTE) };
+}
+
+/**
+ * Prejeta posta iz izvedb toka z vozliscem Email Trigger (IMAP): samo BRANJE prek API n8n (izvedba toka se ne sprozi, gesla ostanejo v n8n).
+ * Vsebina je NEZAUPAN podatek (klicatelj jo da modelu samo kot podatek).
+ */
+export async function prejetaPostaN8n(dir: string | undefined, odvisnosti: OdvisnostiN8n = {}, najvec = 10): Promise<PrejetaPosta[]> {
+  const root = resolveDataDir(dir);
+  const o = odv(odvisnosti);
+  if (!(await jeN8nVklopljen(root))) throw new N8nNapaka("izklopljeno");
+  const tok = (await seznamTokovN8n(root, o)).find((t) => t.posta === "branje");
+  if (!tok) throw new N8nNapaka("ni-najdeno");
+  const n = Math.min(Math.max(1, najvec), 20);
+  const r = await klicApiN8n(root, o, "GET", `/api/v1/executions?workflowId=${encodeURIComponent(tok.id)}&includeData=true&limit=${n}`);
+  if (r.status < 200 || r.status >= 300) throw new N8nNapaka("ni-povezave");
+  const izvedbe = Array.isArray((r.data as { data?: unknown })?.data) ? ((r.data as { data: unknown[] }).data) : [];
+  const posta: PrejetaPosta[] = [];
+  for (const iz of izvedbe) {
+    const e = iz as { id?: unknown; data?: { resultData?: { runData?: Record<string, unknown> } } };
+    const tek = e?.data?.resultData?.runData;
+    if (!tek || typeof tek !== "object") continue;
+    const id = ocistiBesediloN8n(String(e.id ?? ""), 64);
+    for (const teki of Object.values(tek)) {
+      const izdelki = (teki as Array<{ data?: { main?: Array<Array<{ json?: unknown }>> } }>)?.[0]?.data?.main?.[0];
+      if (!Array.isArray(izdelki)) continue;
+      izdelki.forEach((iz2, i) => {
+        if (posta.length >= n || !iz2?.json || typeof iz2.json !== "object") return;
+        const p = razberiPosto(iz2.json as Record<string, unknown>, `${id}-${i}`);
+        if (p) posta.push(p);
+      });
+      break; // prvo vozlisce (sprozilec IMAP) nosi posto
+    }
+    if (posta.length >= n) break;
+  }
+  return posta;
+}
+
+/**
+ * Predlog POSILJANJA e-poste prek toka s Send Email (SMTP) in webhookom. Prejemnik in zadeva sta doloceni s kodo (iz prejete poste),
+ * model da samo besedilo. Nic se ne poslje, dokler lastnik ne potrdi ENKRAT (zgostitev veze prejemnika, zadevo in besedilo);
+ * dovoljenje za podobne za posiljanje ne velja.
+ */
+export async function predlagajPosiljanjeN8n(dir: string | undefined, izvor: IzvorN8n, vhod: PosiljanjeN8n, odvisnosti: OdvisnostiN8n = {}): Promise<PredlogN8n> {
+  const root = resolveDataDir(dir);
+  const o = odv(odvisnosti);
+  if (!(await jeN8nVklopljen(root))) throw new N8nNapaka("izklopljeno");
+  const za = typeof vhod?.za === "string" ? vhod.za.trim() : "";
+  const zadeva = ocistiBesediloN8n(ocistiBesediloPoste(vhod?.zadeva, 200), 200);
+  const besedilo = ocistiBesediloPoste(vhod?.besedilo, NAJVEC_ZNAKOV_ODGOVORA_POSTE);
+  if (!veljavenEnaslov(za) || !zadeva || besedilo.length < 2) throw new N8nNapaka("oblika");
+  const tok = (await seznamTokovN8n(root, o)).find((t) => t.posta === "posiljanje" && t.aktiven && t.webhookPot);
+  if (!tok) throw new N8nNapaka("ni-najdeno");
+  const v: PosiljanjeN8n = { za, zadeva, besedilo };
+  const opis = "posiljanje";
+  const povzetek =
+    o.jezik === "en"
+      ? `Send email - To: ${za}; Subject: ${zadeva}; Text: «${besedilo}». It is sent only after your one-time confirmation (Allow once).`
+      : `Pošljem e-pošto - Za: ${za}; Zadeva: ${zadeva}; Besedilo: «${besedilo}». Pošlje se samo po vaši enkratni potrditvi (Dovoli enkrat).`;
+  return vVrsti(root, async () => {
+    const s = await preberiPredloge(root);
+    const zdaj = o.zdaj();
+    preveriMejoCakajocih(s.predlogi, izvor, zdaj);
+    const p: PredlogN8n = {
+      id: randomBytes(8).toString("hex"),
+      vrsta: "zazeni",
+      izvor,
+      stanje: "caka",
+      zgostitev: zgostitevPredlogaN8n({ vrsta: "zazeni", tokId: tok.id, imeToka: tok.ime, opis, vhod: v }),
+      ustvarjeno: zdaj.toISOString(),
+      potrjeno: null,
+      zakljuceno: null,
+      tokId: tok.id,
+      imeToka: tok.ime,
+      opis,
+      definicija: null,
+      povzetek,
+      rezultat: null,
+      izvedbaId: null,
+      razlog: null,
+      vhod: v,
     };
     s.predlogi.push(p);
     await zapisiPredloge(root, s);
@@ -384,6 +544,8 @@ export async function potrdiPredlogN8n(
       throw new N8nNapaka("poteklo");
     }
     if (p.zgostitev !== zgostitev) throw new N8nNapaka("zgostitev");
+    // naloga 56: zgostitev posiljanja se izracuna znova iz vsebine (spremenjen prejemnik/besedilo v datoteki = neujemanje)
+    if (p.vhod && zgostitevPredlogaN8n({ vrsta: p.vrsta, tokId: p.tokId, imeToka: p.imeToka, opis: p.opis, vhod: p.vhod }) !== zgostitev) throw new N8nNapaka("zgostitev");
     p.potrjeno = zdaj.toISOString();
     // Zacasno oznaci kot zakljucen/v obdelavi, da ponovna potrditev takoj pade
     p.stanje = "napaka";
@@ -419,13 +581,15 @@ export async function potrdiPredlogN8n(
       const tok = razberiTok((rTok.data as { data?: unknown })?.data ?? rTok.data);
       if (!tok) throw new N8nNapaka("ni-najdeno");
 
+      // naloga 56: tok posiljanja samo s potrjenim vhodom in samo prek webhooka; navaden zagon toka posiljanja ali vhod drugemu toku ne
+      if ((tok.posta === "posiljanje") !== Boolean(prevzet.vhod) || (prevzet.vhod && !tok.webhookPot)) throw new N8nNapaka("oblika");
       let ok = false;
       if (tok.webhookPot) {
         try {
           const wh = await o.fetchFn(`${o.naslov}/webhook/${tok.webhookPot}`, {
             method: "POST",
             headers: { "content-type": "application/json", accept: "application/json" },
-            body: JSON.stringify({ izvor: "lina" }),
+            body: JSON.stringify(prevzet.vhod ? { izvor: "lina", za: prevzet.vhod.za, zadeva: prevzet.vhod.zadeva, besedilo: prevzet.vhod.besedilo } : { izvor: "lina" }),
             redirect: "manual",
             signal: AbortSignal.timeout(ROK_API_MS),
           });
@@ -501,7 +665,7 @@ async function predlagajZagonLastnika(root: string, cilj: string, o: Odv): Promi
 
 /** Lastnikova izbira »Velja tudi za vse podobne« ob potrditvi ZAGONA (samo strogo true; ustvarjanje toka nikoli). */
 async function dovoliPodobneZagone(root: string, p: PredlogN8n, podobne: unknown, o: Odv): Promise<void> {
-  if (podobne !== true || p.vrsta !== "zazeni" || !veljavenIdTokaN8n(p.tokId)) return;
+  if (podobne !== true || p.vrsta !== "zazeni" || p.vhod || !veljavenIdTokaN8n(p.tokId)) return;
   await zapisiDovoljenje(root, "n8n-zagon", { tok: p.tokId }, { kdo: "lastnik" }, o.zdaj()).catch(() => undefined);
 }
 

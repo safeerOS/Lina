@@ -34,6 +34,7 @@ import { noviceZaPogovor, type NovicePogovorOdv } from "./novice.server.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
 import { iskanjeDokumentovAktivno, zadetkiDokumentov } from "./dokumenti-podjetja.server.ts";
 import { jeVprasanjeODokumentih, odsekDokumentov, preveriViriOdgovora } from "./dokumenti-viri.ts";
+import { GLAVA_OSNUTKA, GLAVA_POSTE, obdelajPostoVPogovoru } from "./posta-pogovor.server.ts";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
@@ -124,7 +125,8 @@ const REZERVA_CASA = 100;
 // vsako ime oznake (B1) in hkrati normalizirano ime ([[ Agent-Naloga : -> [agent-naloga:, agenti-naloge.test.ts)
 export const brezOznak = (s: string) => s.replace(/\[\[\s*([\p{L}\p{N}_-]+)\s*:/gu, (_m, ime: string) => `[${ime.toLowerCase()}:`);
 /** Linino sporocilo iz nezaupane vsebine (priponka, novice); novice tudi po glavi, ker sinhronizacija zastavic ne nese (slepi pregled V1). */
-export const jePodatek = (s: SporociloAsistenta) => s.vloga === "lina" && Boolean(s.izPriponke || s.izVirov || jeOdgovorNovic(s.besedilo));
+export const jePodatek = (s: SporociloAsistenta) =>
+  s.vloga === "lina" && Boolean(s.izPriponke || s.izVirov || jeOdgovorNovic(s.besedilo) || s.besedilo.startsWith(GLAVA_POSTE) || s.besedilo.startsWith(GLAVA_OSNUTKA));
 /** Slepi pregled S5: podatek v vhodu modela najvec toliko znakov (sicer en odgovor z novicami izrine starejso zgodovino). */
 const MEJA_PODATKA_V_ZGODOVINI = 600;
 const vrsticaZgodovine = (s: SporociloAsistenta) =>
@@ -758,6 +760,24 @@ export async function asistentPogovor(
   // stranski klici (ucenje-lh, koledar, povzetek, omniroute in slovenska rezerva) ostanejo na stari poti; usmerjen je samo glavni odgovor
   const brain = (await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
   if (!brain) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
+  // Naloga 56: posta prek n8n (branje s povzetkom, osnutek odgovora s predlogom »Dovoli enkrat«). Namero razbere koda; posta je podatek
+  // tretjih: locen klic brez oznak, nikoli brezplacni model, sporocilo z oznako izVirov, v spomin samo kratek zapis brez vsebine.
+  if (vsiliKandidat === undefined) {
+    const zaupni = (await pogovorBrain(root)) ?? (await nacrtMozganov(root, { besedilo: novo }, { zaupno: true }).catch(() => null))?.red[0] ?? null;
+    const posta = zaupni
+      ? await obdelajPostoVPogovoru(root, novo, (system, text) =>
+          callProvider({ ...zaupni, text: hideSecret(text, zaupni.key), system, maxTokens: 800, najvecZnakov: 3000, najvecVhoda: 50_000, vsebinaKlica: false }),
+        )
+      : null;
+    if (posta !== null) {
+      const nova = await dodajVPogovor(root, [
+        { vloga: "lastnik" as const, besedilo: novo, cas: new Date().toISOString() },
+        { vloga: "lina" as const, besedilo: posta.besedilo, cas: new Date().toISOString(), ...(posta.podatek ? { izVirov: true as const } : {}) },
+      ]);
+      await zapisiIzmenjavo(root, novo, posta.podatek ? "Prebrala sem e-pošto prek n8n (vsebina ni v spominu)." : posta.besedilo);
+      return { ok: true, sporocilo: "", zgodovina: nova };
+    }
+  }
   // Naloga 37 A / 46: povezavo GitHub v lastnikovem besedilu prebere koda (seznam in vsebina prek API), model dobi kodo kot podatek
   // (pot priponk: oznake podatka, brez dejanj) - nikoli ne prosi, naj lastnik kodo prilepi.
   if (povezave.length) {
