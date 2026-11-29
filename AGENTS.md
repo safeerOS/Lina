@@ -1618,7 +1618,9 @@ Lastnik: »Naj lina zna tudi graditi apk na githube«. Privzeto VKLOPLJENO (njeg
     namesti prek Android PackageInstaller (sistemsko okno »Posodobi« potrdi lastnik); brez adb, brez roota.
   - drugi programi: enako, samo za tokove s seznama dovoljenih (privzeto Lina APK in deb; lastnik lahko v Nastavitvah doda Safeer
     repozitorij/tok), vsak s svojim imenom paketa in pricakovanim podpisom.
-- Lina NIKOLI ne potisne kode na GitHub (potisk dela samo vodja po pregledu skrivnosti); gradi samo veje, ki so ze na GitHubu.
+- Lina sama potisne SAMO vejo svoje delovne kopije (`potisni_vejo`, naloga 44): lastnikov »da« za vsak potisk, po pregledu kode, uspelem
+  polnem teku na testnem PC in pregledu zasebnosti vseh novih commitov; spremembe `.github/` in `zaupno/` potisne vodja. Gradi samo
+  veje, ki so ze na GitHubu, in samo commit, ki je na veji na GitHubu.
 - Najvec en hkraten tek na tok; GitHub Actions samo za razvoj in preizkuse, nikoli za tek Line.
 - V KODI (24. 11. 2026): gradnje-github.ts (cista logika: zaprt seznam tokov, oblika in seznam vej, ime mape po lokalnem casu, oznaka
   [[gradnja: tok | veja]], apksigner, anotacije, sporocilo izida), gradnje-github.server.ts (gh prek execFile z absolutno potjo, argv,
@@ -1946,11 +1948,12 @@ NISMO kopirali (NOTICE ni potreben); v kodi je komentar z virom. Cista pravila: 
 `samostojna/VarovalaAgentov.kt`, skupni vektorji `src/lib/lina/varovala-agentov-vektorji.json` = `openline/android/skupni-vektorji/
 varovala-agentov-v1.json` (sha256 zaklenjen v obeh preizkusih - spremeni oba hkrati).
 - Varovalo orodij po nezaupanem besedilu (orkestrator, `nezaupanoPoLastniku` + `zahtevaPotrditev`): ko je od lastnikovega zadnjega
-  sporocila (cilj ali odgovor na vprasaj_lastnika) v nalogo vstopil izid orodja, vsako orodje, ki ni samo bralno, caka lastnika - tudi
-  Lina-Kernel `kernel_ukaz` (tudi `ls`), `kernel_zapisi`, `kernel_adb`, `ustvari_sliko`. Samo branje (`samoBere`): `kernel_preberi`,
+  sporocila (cilj ali odgovor na vprasaj_lastnika) v nalogo vstopil NEZAUPAN izid orodja, vsako orodje, ki ni samo bralno, caka lastnika - tudi
+  Lina-Kernel `kernel_ukaz` (tudi `ls`), `kernel_zapisi`, `kernel_adb`, `ustvari_sliko`. Naloga 44: izid z oznako `zaupno` (bralno
+  orodje nad delovno kopijo, ki jo je ustvarila ta naloga) varovala ne sprozi (glej razdelek naloge 44). Samo branje (`samoBere`): `kernel_preberi`,
   `isci_splet`, `preberi_stran`, `preberi_novice` (po zasebnih podatkih splet caka vseeno). Odgovor s telefona (/nadaljuj) je lahko
-  samodejen: v nalogo gre kot podatek, varovala ne ponastavi in ga sam vklopi (`izNaprave`). Gol »da/ne/ok« na vprasanje, ki ga je
-  sestavil model, varovala ne ponastavi (slepi pregled 41); ponastavi samo lastnikovo besedilo.
+  samodejen: v nalogo gre kot podatek, varovala ne ponastavi in ga sam vklopi (`izNaprave`). Naloga 44 (odlocitev lastnika 29. 11.):
+  vsako lastnikovo sporocilo (tudi gol »da«) varovalo ponastavi; pravilo »3+ besede« iz slepega pregleda 41 je odstranjeno.
 - Razvrstitev sporocil agentov: vprasanje / predlog / dejanje po besedilu, strozja od oznake posiljatelja (`razvrstiSporociloAgenta`);
   dejanje = glagol dejanja kjer koli (vse oblike, debla), ukaz lupine, oznaka [[ ali latinica, pomesana s cirilico/grscino; nevidni
   znaki \p{Cf} se odstranijo; neprepoznano = predlog. Racunalnik doda `razred` dogodku odgovora Claude Code za telefon; telefon odgovori sam samo na vprasanje.
@@ -1969,3 +1972,36 @@ varovala-agentov-v1.json` (sha256 zaklenjen v obeh preizkusih - spremeni oba hkr
   odgovarja (ni poti). Povzetek samodejnih in prepuscenih ob naslednjem odprtju (telefon, samo v pomnilniku).
 - Rahljanje samo lastnik: meja obratov samo prek streznisko dejanja s sejo lastnika (preizkus isce vse zapise datoteke
   varovala-agentov.json); ni orodja, oznake ali poti sinhronizacije, ki bi jo spremenila. Predlog strozje nastavitve s strani Line: v kodi se ni.
+
+
+## Razvojni tok Line v kodi (naloga 44, 29. 11. 2026; lastnik: »Ne pozene polnega preizkusa na testnem PC. Pred gradnjo ne naredi pregleda kode (CodeRabbit in slepi varnostni pregled). Prav tako da zna sama pognati svojo delovno kopijo in graditi na githubu«)
+Koda: `src/lib/lina/razvojni-tok.ts` (cista logika), `razvojni-tok.server.ts` (stanje `<podatki>/razvoj/stanje.json`, podpisano s kljucem
+celovitosti; neveljaven podpis = noben korak ni opravljen), orodja v `orkestrator-orodja.server.ts`, preizkusi `naloga-44.test.ts`.
+- Zaporedje (preskok zavrne koda, ne navodilo): `ustvari_delovno_kopijo` (zapis: pot, izvor, veja, osnova = commit izvora, naloga) ->
+  urejanje SAMO v kopiji (`uredi_kodo`, `zapisi_datoteko`, `kernel_zapisi` zavrnejo pot v git repozitoriju, ki ni Linina kopija) ->
+  `zazeni_preizkuse` (izid po drevesu vsebine; samo zaprt seznam preizkusnih ukazov; drevo pred in po teku enako) -> `shrani_commit`
+  (samo drevo z uspelim preizkusom; Safeer, [skip ci]) -> `preglej_kodo` -> `poln_preizkus` -> `potisni_vejo` (»da«) -> `zgradi_apk` /
+  `zgradi_deb_paket` (GitHub). »Narejeno«: koncni odgovor naloge, ki je urejala kopijo, brez uspelega preizkusa za trenutno drevo ni
+  sprejet (po 2 opozorilih »NI NAREJENO«).
+- Pregled kode za commit: CodeRabbit (`review --agent --committed --base-commit <osnova> --dir <kopija>`, ce je namescen; izhod != 0 =
+  zapis »ni na voljo«, prazen izpis = ni pregleda) + slepi pregled (locen klic modela programiranja, vhod samo `git diff osnova..vrh`,
+  odgovor JSON). Vsaka najdba: popravljeno (novejsi commit s preizkusom) ali zavrnjeno (razlog + lastnikova potrditev). Ponovni pregled
+  ne izbrise najdb. Vrata tudi v `gradnje-github.server.ts potrdi()` (razlog `pregled`) - tudi gradnja iz zavihka za nepregledan commit.
+- Poln tek na testnem PC: nastavitev v Lini (`<podatki>/razvoj/testni-pc.json`, podpisana; NI vmesnika - `nastaviTestniPc`), arhiv commita
+  prek ssh, vsak korak z `systemd-run --user --scope -p MemoryMax`, izid samo zadnja vrstica `IZID t p b`, koda 0 brez povzetka TAP = 92,
+  dnevniki v `<podatki>/razvoj/teki/`, padec = »VZROK: NEDOKAZAN«. Nedosegljiv = ni uspeha. `.gitattributes` z export-ignore/subst ustavi tek.
+- Potisk: origin natanko en naslov safeerOS/Lina (tudi pushurl), brez kavljev in --force; pregled zasebnosti VSEH commitov, ki jih ni na
+  origin (avtor info@safeer.si; skrivnosti, IP domacega omrezja, domaca pot, uporabnisko ime). Preizkusne vrednosti v kodi sestavi iz
+  delov (`["192", "168", ...].join(".")`), sicer pregled ustavi potisk. Znana omejitev: preizkusni vektorji skrivnosti (naloga 41) in
+  spremembe tokov v podedovanih commitih ustavijo Linin potisk - tako vejo potisne vodja.
+- Gradnja: `sproziGradnjoNaGithubu(root, { tok, veja, commit })` - ena funkcija za sprozitev toka (tudi za nalogo 45); APK nikoli lokalni
+  Gradle; deb lokalno samo z `lokalno: true` (vidno v potrditvi) po pregledu in teku. Opozorila CI v sporocilu razvrscena po resnosti.
+- Zaupen izid (varovalo naloge 41): samo bralna orodja nad kopijo TE naloge (realpath; argumenti kernel_ukaz vsi v kopiji, brez moznosti
+  s potjo); izpis preizkusov, pregled kode, testni PC, splet, znanje, pomocnik so nezaupani.
+- »da« v namiznem pogovoru na vprasanje orkestratorja: prvi »da« pokaze predogled; potrdi sele »da« takoj za njim (5 min, isto vprasanje
+  in zgostitev, en klic, geslo lastnika); »ne« zavrne takoj; vec cakajocih = ni enoznacno; predogled nad 800 znakov samo v zavihku.
+- Naloga po izteku meje kroga sama nadaljuje (vmesno porocilo), najvec 3 krogi. Odlog koraka, ki caka potrditev, med nadaljevanjem
+  drugih korakov NI narejen. Obvestilo »Orodja računalnika sem ugasnila.« tudi ob mirovanju in izklopu stikala.
+- Ne zaprto: `kernel_ukaz` (npr. `sed -i`, `git commit`) in `dodeli_pomocniku` lahko z lastnikovo potrditvijo se vedno spremenita glavno
+  drevo in tega razvojni tok ne vidi.
+

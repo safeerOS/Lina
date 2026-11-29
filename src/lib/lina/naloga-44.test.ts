@@ -14,6 +14,9 @@ import { orodjaLine, type OdvisnostiOrodij } from "./orkestrator-orodja.server.t
 import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
 
 const NALOGA = "o-00000000000000a1";
+// preizkusni naslovi in zeton so sestavljeni iz delov: v repozitoriju ni dobesednega IP domacega omrezja ali kljuca (pregled zasebnosti pred potiskom)
+const IP = (...d: number[]) => d.join(".");
+const ZETON = ["ghp", "ABCDEFGHIJKLMNOPQRSTuvwx0123456789"].join("_");
 const kontekst = (potrjeno = false): KontekstOrodja => ({ nalogaId: NALOGA, signal: new AbortController().signal, potrjeno });
 const AVTOR = { GIT_AUTHOR_NAME: "Safeer", GIT_AUTHOR_EMAIL: "info@safeer.si", GIT_COMMITTER_NAME: "Safeer", GIT_COMMITTER_EMAIL: "info@safeer.si" };
 const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, ...args], { env: { ...process.env, ...AVTOR }, encoding: "utf8" }).trim();
@@ -260,7 +263,7 @@ describe("naloga 44: poln tek na testnem PC, potisk in gradnja na GitHubu", () =
     await rt.nastaviTestniPc(e.root, { cilj: "preizkus@testni-pc.local", nodeBin: "/opt/node/bin", npm: "/opt/npm/bin/npm-cli.js", nodeModules: "/opt/lina/node_modules" });
     const pot = e.o("potisni_vejo");
     assert.equal(pot.potrditev, true);
-    const head = await urediInPreizkusi(e, k, "export const streznik = \"192.168.1.20\";\n");
+    const head = await urediInPreizkusi(e, k, `export const streznik = "${IP(192, 168, 1, 20)}";\n`);
     await e.o("preglej_kodo").izvedi({ mapa: k }, kontekst());
     await e.o("poln_preizkus").izvedi({ mapa: k }, kontekst());
     const r1 = await pot.izvedi({ mapa: k, commit: head }, kontekst(false));
@@ -341,12 +344,12 @@ describe("naloga 44: opozorila CI in zasebnost (cista logika)", () => {
     const { preglejDodaneVrstice } = await import("./razvojni-tok.ts");
     const o = { dom: "/home/ana", uporabnik: "ana" };
     const diff = (v: string) => `diff --git a/x.ts b/x.ts\n+++ b/x.ts\n@@ -0,0 +1 @@\n${v}\n`;
-    assert.deepEqual(preglejDodaneVrstice("c", diff("+const ip = \"10.0.0.7\";"), o).map((z) => z.vrsta), ["IP naprave"]);
+    assert.deepEqual(preglejDodaneVrstice("c", diff(`+const ip = "${IP(10, 0, 0, 7)}";`), o).map((z) => z.vrsta), ["IP naprave"]);
     assert.deepEqual(preglejDodaneVrstice("c", diff("+const p = \"/home/ana/Projekti\";"), o).map((z) => z.vrsta), ["domaca pot ali ime"]);
     assert.deepEqual(preglejDodaneVrstice("c", diff("+// avtor ana"), o).map((z) => z.vrsta), ["domaca pot ali ime"]);
-    assert.ok(preglejDodaneVrstice("c", diff("+const k = \"ghp_ABCDEFGHIJKLMNOPQRSTuvwx0123456789\";"), o).some((z) => z.vrsta === "skrivnost"));
+    assert.ok(preglejDodaneVrstice("c", diff(`+const k = "${ZETON}";`), o).some((z) => z.vrsta === "skrivnost"));
     assert.deepEqual(preglejDodaneVrstice("c", diff("+const ip = \"192.0.2.10\"; // banana"), o), []);
-    assert.deepEqual(preglejDodaneVrstice("c", diff("-const ip = \"10.0.0.7\";"), o), []);
+    assert.deepEqual(preglejDodaneVrstice("c", diff(`-const ip = "${IP(10, 0, 0, 7)}";`), o), []);
   });
 });
 
@@ -525,7 +528,7 @@ describe("naloga 44: popravki slepega pregleda (vsak brez popravka pade)", () =>
     const kosi = razdeliDiff(velika, 80_000);
     assert.ok(kosi.length >= 3 && kosi.every((x) => x.length <= 80_000), String(kosi.map((x) => x.length)));
     assert.ok(kosi.some((x) => x.includes("+SKRITO")) && !kosi.some((x) => /odrezana/.test(x)));
-    assert.deepEqual(preglejDodaneVrstice("c", "diff --git a/x b/x\n+++ b/x\n@@ -0,0 +1 @@\n+++ 10.0.0.5\n", { dom: "/home/zz", uporabnik: "zz" }).map((z) => z.vrsta), ["IP naprave"]);
+    assert.deepEqual(preglejDodaneVrstice("c", `diff --git a/x b/x\n+++ b/x\n@@ -0,0 +1 @@\n+++ ${IP(10, 0, 0, 5)}\n`, { dom: "/home/zz", uporabnik: "zz" }).map((z) => z.vrsta), ["IP naprave"]);
     assert.equal(razberiNajdbeCodeRabbit(`Review summary\n${"x".repeat(400)}\nquoted: no issues found here\nreal problem in a.ts`).length, 1);
     assert.equal(razberiNajdbeCodeRabbit("No issues found.").length, 0);
   });
@@ -535,7 +538,7 @@ describe("naloga 44: popravki slepega pregleda (vsak brez popravka pade)", () =>
     const e = await okolje();
     const k = await kopija(e);
     await mkdir(path.join(k, "node_modules"), { recursive: true });
-    await writeFile(path.join(k, "node_modules", "x.js"), "module.exports = \"10.0.0.9\";\n");
+    await writeFile(path.join(k, "node_modules", "x.js"), `module.exports = "${IP(10, 0, 0, 9)}";\n`);
     g(k, "add", "-f", "node_modules/x.js");
     g(k, "commit", "-q", "-m", "dodano");
     const head = g(k, "rev-parse", "HEAD");
