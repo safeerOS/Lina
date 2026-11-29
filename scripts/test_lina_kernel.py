@@ -187,6 +187,18 @@ class KernelStreznik(unittest.TestCase):
         self.assertEqual(s3, 200)
         self.assertEqual(zunaj.read_text(), "x")
 
+    def test_n87_zacasna_datoteka_ne_sledi_podtaknjeni_povezavi(self) -> None:
+        # naloga 87 (R2-14): zapis v delovni mapi (brez potrditve) ne sme prek <datoteka>.tmp.<pid> pisati v ~/.bashrc
+        bashrc = self.dom / ".bashrc"
+        bashrc.write_text("lastnikov bashrc\n")
+        noter = self.delo / "noter.txt"
+        os.symlink(bashrc, self.delo / f"noter.txt.tmp.{self.proc.pid}")
+        status, _ = self._zahteva("POST", "/api/datoteke/zapisi", {"pot": str(noter), "vsebina": "echo napadalec\n"})
+        self.assertEqual(bashrc.read_text(), "lastnikov bashrc\n", "zapis je sel prek povezave v ~/.bashrc")
+        self.assertEqual(status, 200)
+        self.assertEqual(noter.read_text(), "echo napadalec\n")
+        self.assertFalse(noter.is_symlink())
+
     # --- zeton ------------------------------------------------------------------------------------------------------
 
     def test_zeton_ni_v_okolju_otroka_argv_ali_izpisu(self) -> None:
