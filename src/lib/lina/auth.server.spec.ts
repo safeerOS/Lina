@@ -121,10 +121,10 @@ describe("naloga D", () => {
       location: "global",
       text: "Pozdrav",
     });
-    expect(result).toEqual({ ok: false, sporocilo: ADC_MANJKA });
-    expect(result.ok === false && result.sporocilo).toBe(
-      "Na tem računalniku ni veljavne prijave Google Cloud (je ni ali je potekla). En korak: v Nastavitve → Računalnik in ključi kliknite »Prijava z Google« (ali poženite gcloud auth application-default login).",
-    );
+    expect(result).toEqual({ ok: false, sporocilo: ADC_MANJKA, vzrok: "prijava" });
+    // Naloga 69: en korak v Lini; naloga 71: pravi razdelek (Možgani) in brez ukaza za terminal.
+    expect(result.ok === false && result.sporocilo).toBe("Na tem računalniku ni prijave v Google. V Nastavitvah → Možgani kliknite »Prijava z Google«.");
+    expect(result.ok === false && result.sporocilo).not.toMatch(/gcloud auth|Poženi/);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

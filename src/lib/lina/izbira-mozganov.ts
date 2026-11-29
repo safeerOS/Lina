@@ -116,10 +116,10 @@ export function nadomestki<K extends Kandidat>(red: readonly K[]): K[] {
   return red.slice(1).filter((k) => oceniModel(k.provider, k.model).moc >= moc);
 }
 
-/** Napaka, ob kateri Lina poskusi naslednji kljuc: 429, porabljena kvota/dobroimetje, 5xx, casovna omejitev. */
+/** Napaka, ob kateri Lina poskusi naslednji kljuc: 429, porabljena kvota/dobroimetje, 5xx, casovna omejitev, potekla prijava Google (naloga 71). */
 export function jePrehodnaNapaka(r: { ok: boolean; sporocilo?: string; vzrok?: string }): boolean {
   if (r.ok) return false;
-  if (r.vzrok === "omejitev" || r.vzrok === "dobroimetje") return true;
+  if (r.vzrok === "omejitev" || r.vzrok === "dobroimetje" || r.vzrok === "prijava") return true;
   const s = r.sporocilo ?? "";
   return /\(5\d\d\)|pravočasno|timed? ?out|aborted due to timeout|ni dosegljiv/i.test(s);
 }
@@ -128,6 +128,7 @@ export function jePrehodnaNapaka(r: { ok: boolean; sporocilo?: string; vzrok?: s
 export function opisPrehodne(r: { sporocilo?: string; vzrok?: string }): string {
   if (r.vzrok === "omejitev") return "dosežena omejitev zahtevkov";
   if (r.vzrok === "dobroimetje") return "porabljena kvota ali ni dobroimetja";
+  if (r.vzrok === "prijava") return "prijava v Google ni veljavna - čakam, da se znova prijavite (Nastavitve → Možgani → »Prijava z Google«)";
   if (/\(5\d\d\)/.test(r.sporocilo ?? "")) return "strežnik ponudnika ne odgovarja";
   return "ponudnik ni odgovoril pravočasno";
 }

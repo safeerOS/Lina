@@ -58,7 +58,8 @@ test("kljuc blokiran za Gemini API: ime ponudnika, oznaka in en korak, brez klju
   const r = await callProvider({ provider: "gemini", model: "gemini-3.5-flash-lite", key: KLJUC, text: "Pozdrav", vsebinaKlica: false });
   assert.equal(r.ok, false);
   const s = (r as { sporocilo: string }).sporocilo;
-  assert.match(s, /Ključ Gemini je blokiran za ta API \(403, API_KEY_SERVICE_BLOCKED\)\. En korak: /);
+  // Zdruzitev 80: Gemini dobi navodilo naloge 71 po vzroku (ime ponudnika, oznaka, korak s povezavo); namen 69 ostane.
+  assert.match(s, /^Gemini: ključ je omejen .*\(API_KEY_SERVICE_BLOCKED\)\. V Google Cloud Console/);
   assert.equal(s.includes(KLJUC), false);
   assert.equal(s.includes("Requests to this API"), false);
 });
@@ -72,5 +73,11 @@ test("neveljaven kljuc (401): kateri kljuc in en korak", async () => {
 
 test("potekla prijava Google (ADC): en korak v Lini", async () => {
   const { ADC_MANJKA } = await import("./adc.server.ts");
-  assert.match(ADC_MANJKA, /je ni ali je potekla\)\. En korak: v Nastavitve → Računalnik in ključi kliknite »Prijava z Google«/);
+  // Zdruzitev 80: naloga 71 loci manjkajoco in poteklo prijavo; obe povesta en korak v Lini (Možgani), brez ukaza za terminal.
+  const { PRIJAVA_POTEKLA } = await import("./google-prijava-stanje.ts");
+  for (const b of [ADC_MANJKA, PRIJAVA_POTEKLA]) {
+    assert.match(b, /V Nastavitvah → Možgani kliknite »Prijava z Google«/);
+    assert.doesNotMatch(b, /gcloud/);
+  }
+  assert.match(PRIJAVA_POTEKLA, /potekla/);
 });

@@ -8,6 +8,7 @@ import { constants as FS, readdirSync, unlinkSync } from "node:fs";
 import { chmod, link, mkdir, open, readdir, readFile, realpath, rename, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { ADC_MANJKA, pozabiZeton, vertexAccessToken } from "./adc.server.ts";
+import { jeNapakaPrijave } from "./google-prijava-stanje.ts";
 import {
   cistoBesedilo,
   jeKljucZvoka,
@@ -193,7 +194,7 @@ async function sintetizirajVertexJedro(
   try {
     zeton = await merjeno("zeton", () => (odvisnosti.zeton ?? (() => vertexAccessToken()))());
   } catch (error) {
-    throw new NapakaGlasu(error instanceof Error && error.message === ADC_MANJKA ? "glasNiPrijave" : "glasNapaka", null, "zeton");
+    throw new NapakaGlasu(error instanceof Error && (error.message === ADC_MANJKA || jeNapakaPrijave(error.message)) ? "glasNiPrijave" : "glasNapaka", null, "zeton");
   }
   if (!zeton) throw new NapakaGlasu("glasNiPrijave");
   let odgovor: Response;
