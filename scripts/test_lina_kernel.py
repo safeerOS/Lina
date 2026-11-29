@@ -166,7 +166,7 @@ class KernelStreznik(unittest.TestCase):
             self.assertNotIn("ZASEBNO-N45", json.dumps(o) + json.dumps(o2))
             self.assertEqual((status, s2), (403, 403), str(m))
         # niz lupine z imenom kljuca ali mape kljucev: prepovedano tudi s potrditvijo
-        for niz in ("cd ~/Dokumenti/Lina-kljuci && cat opomba.txt", "cd ~/USB-kljuci && sed -n 1,9p lina-izhodi-zasebni.asc"):
+        for niz in ("cd ~/Dokumenti/Lina-kljuci && cat opomba.txt", "cd ~/USB-kljuci && cat *", f"cat {druga}/*"):
             s3, o3 = self.ukaz(["sh", "-c", niz], potrjeno=True)
             self.assertNotIn("ZASEBNO-N45", json.dumps(o3))
             self.assertEqual(s3, 403, niz + " " + json.dumps(o3))

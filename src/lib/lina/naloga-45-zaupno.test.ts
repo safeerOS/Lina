@@ -319,15 +319,24 @@ describe("naloga 45: sifriranje in odsifriranje", { concurrency: 1 }, () => {
     const dom = await o.get("seznam_mape")!.izvedi({ pot: proj }, ctx());
     assert.ok("ok" in dom && dom.ok, JSON.stringify(dom));
     // sprehajalci, delovna kopija in peskovnik berejo seznam prepovedanih: mapa kljucev je v njem
+    await writeFile(path.join(proj, "vidno.txt"), "ZASEBNA-OPOMBA tudi tukaj\n");
     const isci = await o.get("isci_v_kodi")!.izvedi({ mapa: proj, poizvedba: "ZASEBNA-OPOMBA" }, ctx());
-    assert.doesNotMatch(JSON.stringify(isci), /ZASEBNA-OPOMBA.*opomba|Lina-kljuci/);
+    assert.match(JSON.stringify(isci), /vidno\.txt/, "pozitivna kontrola: iskanje dela");
+    assert.doesNotMatch(JSON.stringify(isci), /opomba\.txt|Lina-kljuci/);
     const meje = await mejeOrodijOrkestratorja(e.root);
     assert.ok(meje.prepovedane.includes(e.mapaKljucev), JSON.stringify(meje.prepovedane));
     assert.match(razlogIzvoraKopije(path.join(proj, "Dokumenti"), proj, meje) ?? "", /prepovedana/);
     // peskovnik pomocnikov (bwrap): mapa kljucev je prekrita s praznim tmpfs
     const ovoj = (await ovojPreizkusa(e.root, { najdi: (i: string) => (i === "bwrap" ? "/usr/bin/bwrap" : null), platforma: "linux", dom: e.dom } as Parameters<typeof ovojPreizkusa>[1], path.join(e.root, "delo", "x")))!;
-    const i = ovoj.indexOf(e.mapaKljucev);
+    const i = ovoj.lastIndexOf(e.mapaKljucev);
     assert.ok(i > 0 && ovoj[i - 1] === "--tmpfs", JSON.stringify(ovoj));
+    // prekritje je ZA vsemi --bind (bind nadmape bi sicer mapo kljucev znova odkril)
+    assert.ok(i > ovoj.lastIndexOf("--bind"), JSON.stringify(ovoj));
+    // mapa kljucev v stanju mora biti absolutna, sicer je stanje poskodovano (vse zaprto)
+    const st = JSON.parse(await readFile(path.join(e.root, "zaupno", "stanje.json"), "utf8"));
+    await writeFile(path.join(e.root, "zaupno", "stanje.json"), JSON.stringify({ ...st, lastnik: { ...st.lastnik, mapa: "relativna" } }));
+    assert.deepEqual(await mapeKljucevLastnika(e.root), ["/"]);
+    await writeFile(path.join(e.root, "zaupno", "stanje.json"), JSON.stringify(st));
     // kopija kljuca drugje v dovoljeni mapi: ime .asc je skrivnost
     await writeFile(path.join(proj, "kopija.asc"), await readFile(path.join(e.mapaKljucev, IME_ZASEBNEGA_B)));
     const r = await o.get("preberi_datoteko")!.izvedi({ pot: path.join(proj, "kopija.asc") }, ctx());
@@ -412,6 +421,8 @@ describe("naloga 45: zaupna gradnja v javnem repozitoriju", { concurrency: 1 }, 
     const besedilo = tokZaupneGradnje(odtis, "zaupno-gradnja.sh", LAZNI_JAVNI);
     assert.match(besedilo, /^defaults:\n  run:\n    shell: bash$/m);
     assert.match(besedilo, /^on:\n  workflow_dispatch:\npermissions:\n  contents: read$/m);
+    assert.match(besedilo, /github\.actor == github\.repository_owner && github\.triggering_actor == github\.repository_owner/);
+    assert.doesNotMatch(besedilo, /\bvars\./, "spremenljivko repozitorija lahko nastavi sodelavec");
     const k = koraki(besedilo);
     assert.ok(k.length >= 5);
     const sSkrivnostjo = k.filter((x) => x.besedilo.includes("secrets."));
@@ -598,6 +609,9 @@ describe("naloga 45: zaupna gradnja v javnem repozitoriju", { concurrency: 1 }, 
     await writeFile(path.join(repo, ".github", "workflows", "drug.yml"), "jobs:\n  x:\n    steps:\n      - run: echo ${{ secrets.ZAUPNO_KLJUC }} | base64\n");
     await writeFile(path.join(repo, ".github", "workflows", "mali.yml"), "jobs:\n  x:\n    steps:\n      - run: echo ${{ secrets.zaupno_kljuc }}\n");
     await writeFile(path.join(repo, ".github", "workflows", "vse.yml"), "jobs:\n  x:\n    environment:\n      name: zaupno\n    steps:\n      - run: echo '${{ toJSON(secrets) }}'\n");
+    await writeFile(path.join(repo, ".github", "workflows", "tok.yml"), "jobs:\n  x:\n    environment: {url: x, name: zaupno}\n    steps: []\n");
+    await writeFile(path.join(repo, ".github", "workflows", "tuj.yml"), "jobs:\n  x:\n    uses: tuj/repo/.github/workflows/w.yml@main\n");
+    await writeFile(path.join(repo, ".github", "workflows", "navaden.yml"), "jobs:\n  x:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: gh release list\n        env:\n          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n");
     const tok = path.join(repo, ".github", "workflows", "zaupna-gradnja.yml");
     const pravTok = await readFile(tok, "utf8");
     await writeFile(tok, pravTok.replace("sudo -u graditelj -H env -i", "env"));
@@ -616,14 +630,17 @@ describe("naloga 45: zaupna gradnja v javnem repozitoriju", { concurrency: 1 }, 
       ".github/workflows/drug.yml:tok bere kljuc A",
       ".github/workflows/mali.yml:tok bere kljuc A",
       ".github/workflows/vse.yml:tok bere kljuc A",
+      ".github/workflows/tok.yml:tok bere kljuc A",
+      ".github/workflows/tuj.yml:tok bere kljuc A",
       ".github/workflows/zaupna-gradnja.yml:spremenjen zaupni tok",
       "preobleka.gif:skrivnost",
       "preobleka.gif:koda iz prekrivala",
     ]) assert.ok(vrste.has(v), `${v} ${JSON.stringify(p.najdbe)}`);
     assert.ok(!vrste.has("ikona.png:binarna datoteka (ni pregledana)"), "slika ni najdba");
+    assert.ok(![...vrste].some((v) => v.startsWith(".github/workflows/navaden.yml")), "tok samo z GITHUB_TOKEN ni najdba");
     assert.doesNotMatch(JSON.stringify(p.najdbe), /192\.168|abc|zaupna_vrstica|ghp_/, "najdba ne nosi vsebine");
     // skrivnost commitana in nato izbrisana; ime v metapodatkih commita
-    for (const d of ["kopija.c", "nastavitve.json", "avtor.txt", "k.txt", "utf16.txt", "skrito.bin", "velika.txt", "ikona.png", "preobleka.gif", `${IME}-zapiski/a.txt`, ".github/workflows/drug.yml", ".github/workflows/mali.yml", ".github/workflows/vse.yml"]) await unlink(path.join(repo, d));
+    for (const d of ["kopija.c", "nastavitve.json", "avtor.txt", "k.txt", "utf16.txt", "skrito.bin", "velika.txt", "ikona.png", "preobleka.gif", `${IME}-zapiski/a.txt`, ".github/workflows/drug.yml", ".github/workflows/mali.yml", ".github/workflows/vse.yml", ".github/workflows/tok.yml", ".github/workflows/tuj.yml", ".github/workflows/navaden.yml"]) await unlink(path.join(repo, d));
     await writeFile(tok, pravTok);
     await writeFile(path.join(repo, "zeton.txt"), "ghp_abcdefghijklmnopqrstuvwxyz0123\n");
     g(repo, "add", "zeton.txt");
@@ -637,6 +654,22 @@ describe("naloga 45: zaupna gradnja v javnem repozitoriju", { concurrency: 1 }, 
     const cist = await repozitorij(e.baza, "cist");
     await writeFile(path.join(cist, "a.txt"), "verzija 10.2.3, streznik 8.8.8.8, 127.0.0.1, uporabnik ana\n");
     assert.equal((await preglejPredPotiskom(e.root, { repo: cist }, e.odv)).ok, true);
+  });
+
+  it("veliko sifrirano prekrivalo (> 2 MB) ni najdba; nesifrirana vsebina na poti prekrivala je", async () => {
+    const e = await okolje();
+    const repo = await repozitorij(e.baza);
+    const { randomBytes } = await import("node:crypto");
+    await writeFile(path.join(repo, "velik.bin"), randomBytes(3 * 1024 * 1024));
+    const r = await pripraviZaupnoGradnjo(e.root, { repo, zaupne: ["velik.bin"], skripta: "velik.bin" }, e.odv);
+    assert.ok((await stat(path.join(repo, "zaupno", "prekrivalo.tar.gpg"))).size > 2_000_000);
+    assert.equal(r.pregled.ok, true, JSON.stringify(r.pregled.najdbe));
+    g(repo, "add", "-A");
+    g(repo, "commit", "-q", "-m", "prekrivalo");
+    assert.equal((await preglejPredPotiskom(e.root, { repo }, e.odv)).ok, true);
+    await writeFile(path.join(repo, "zaupno", "prekrivalo.tar.gpg"), "nesifriran tar s kodo\n");
+    const p = await preglejPredPotiskom(e.root, { repo }, e.odv);
+    assert.ok(p.najdbe.some((n) => n.datoteka === "zaupno/prekrivalo.tar.gpg" && n.vrsta === "nesifrirana zaupna datoteka"), JSON.stringify(p.najdbe));
   });
 
   it("pregled pred potiskom: commiti, ki so samo na drugem oddaljenem (zrcalo), se pregledajo za cilj origin", async () => {
@@ -713,6 +746,13 @@ describe("naloga 45: potisk in skrivnost samo z lastnikovim da", { concurrency: 
     const pr = await predlagajDejanje(e.root, { vrsta: "potisk", repo, veja: "zaupno" }, e.odv);
     await assert.rejects(potisniZaupno(e.root, { id: pr.id, zgostitev: pr.zgostitev }, e.odv), /Pregled pred potiskom.*tv\.txt/);
     assert.throws(() => execFileSync("git", ["-C", gol, "rev-parse", "--verify", "-q", "refs/heads/zaupno"], { stdio: "pipe" }));
+    // nastavitev, spremenjena PO predlogu (pred lastnikovim da): potisk zavrnjen, nic ne gre na omrezje
+    const r4 = await repozitorij(e.baza, "po-predlogu");
+    g(r4, "remote", "add", "origin", gol);
+    const pr4 = await predlagajDejanje(e.root, { vrsta: "potisk", repo: r4, veja: "po-predlogu" }, e.odv);
+    g(r4, "config", "core.sshCommand", "touch /tmp/n45-znak");
+    await assert.rejects(potisniZaupno(e.root, { id: pr4.id, zgostitev: pr4.zgostitev }, e.odv), /nastavitev/);
+    assert.throws(() => execFileSync("git", ["-C", gol, "rev-parse", "--verify", "-q", "refs/heads/po-predlogu"], { stdio: "pipe" }));
     for (const url of ["-oProxyCommand=touch /tmp/n45-znak", "ext::sh -c touch% /tmp/n45-znak"]) {
       const r3 = await repozitorij(e.baza, `u-${url.length}`);
       g(r3, "config", "remote.origin.url", url);

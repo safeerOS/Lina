@@ -118,6 +118,17 @@ def mape_kljucev_lastnika(dom: Path, podatki: Path | None) -> list[Path]:
     return [m.resolve() for m in mape]
 
 
+def nizi_mape_kljucev(dom: Path, podatki: Path | None) -> list[str]:
+    nizi: set[str] = set()
+    for m in mape_kljucev_lastnika(dom, podatki):
+        if m == dom.resolve():
+            continue  # poskodovano stanje: dom je ze prepovedan kot mapa, niz bi zaprl vse ukaze
+        nizi.update({str(m), m.name})
+        if _znotraj(dom.resolve(), m):
+            nizi.add("~/" + str(m.relative_to(dom.resolve())))
+    return sorted(n for n in nizi if len(n) >= 4)
+
+
 def prepovedane_mape(dom: Path, podatki: Path | None) -> list[Path]:
     mape = [(dom / p).resolve() for p in SKRITE_PREPOVEDANE] + mape_kljucev_lastnika(dom, podatki)
     if podatki is not None:
@@ -175,6 +186,10 @@ def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None, 
         return "prepovedano", "delovna mapa je prepovedana"
     if any(NIZI_PREPOVEDANI.search(a) for a in argv):
         return "prepovedano", "argument omenja kljuce ali okolje procesa"
+    # naloga 45: niz z lastnikovo mapo kljucev (absolutno, ~/ ali ime mape), tudi ce ni privzeta
+    nizi_kljucev = nizi_mape_kljucev(dom, podatki)
+    if any(n in a for a in argv for n in nizi_kljucev):
+        return "prepovedano", "argument omenja mapo lastnikovih kljucev"
     izjeme = izjeme_branja(podatki, dovoljene or [])
     sistemska = skrita_v_domu(mapa, dom, izjeme)
     obstojece: list[Path] = []

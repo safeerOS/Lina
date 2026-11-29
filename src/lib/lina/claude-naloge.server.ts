@@ -649,12 +649,18 @@ async function prekrij(poti: Iterable<string>): Promise<string[]> {
   return izid;
 }
 
+/**
+ * Naloga 45: prepovedane mape in mapa kljucev, ki jih je Lina predala lastniku. Prekrijejo se ZADNJE (za vsemi --bind), sicer bi bind
+ * nadmape (npr. naloga v ~/Dokumenti) mapo kljucev znova odkril.
+ */
+async function prepovedaneInKljuci(root: string | undefined, s: Stanje): Promise<string[]> {
+  return [...(s.prepovedane ?? []), ...(root ? await (await import("./zaupno.server.ts")).mapeKljucevLastnika(root) : [])];
+}
+
 async function skritoVPeskovniku(root: string | undefined, o: Odvisnosti, agent: AgentId | null): Promise<string[]> {
   const dom = o.dom ?? homedir();
   const tuje = AGENTI.filter((a) => a !== agent).flatMap((a) => OPIS_AGENTOV[a].nastavitve ?? []);
-  // naloga 45: mapa lastnikovih kljucev je v peskovniku vsakega agenta prekrita
-  const kljuci = root ? await (await import("./zaupno.server.ts")).mapeKljucevLastnika(root) : [];
-  return prekrij([...(root ? [root] : []), ...[...SKRITO_V_DOMU, ...tuje].map((r) => path.join(dom, r)), ...kljuci]);
+  return prekrij([...(root ? [root] : []), ...[...SKRITO_V_DOMU, ...tuje].map((r) => path.join(dom, r))]);
 }
 
 /**
@@ -666,7 +672,7 @@ export async function ovojPreizkusa(root: string, o: Odvisnosti, mapa: string): 
   if (!bwrap || !vDelu(root, mapa)) return null;
   const s = await preberi(root);
   return [
-    bwrap, ...osnovaPeskovnika(), ...(await skritoVPeskovniku(root, o, null)), "--bind", mapa, mapa, ...(await prekrij(s.prepovedane ?? [])),
+    bwrap, ...osnovaPeskovnika(), ...(await skritoVPeskovniku(root, o, null)), "--bind", mapa, mapa, ...(await prekrij(await prepovedaneInKljuci(root, s))),
     "--chdir", mapa, "--",
   ];
 }
@@ -749,7 +755,7 @@ async function ovojPeskovnika(root: string, agent: AgentId, z: ZapisNaloge, delo
   const pisanje = [...new Set([...(z.kopija ? [z.kopija] : [z.mapa]), delovna])].flatMap((p) => ["--bind", p, p]);
   // N10 (vodja 24. 11.): lastne mape nastavitev zapisljive (prijava, zgodovina) PRED skrivanjem: skrito in prepovedano zmaga tudi prek povezave
   const nastavitve = await nastavitveAgenta(agent, dom);
-  const skrij = await prekrij(s.prepovedane ?? []);
+  const skrij = await prekrij(await prepovedaneInKljuci(root, s));
   const net = await omrezjeAgenta(root, o);
   return [
     ...net.pred, bwrap, ...osnovaPeskovnika(process.env, false), ...net.dns, ...nastavitve, ...(await skritoVPeskovniku(root, o, agent)), ...pisanje,
@@ -947,7 +953,7 @@ async function preverbaVPeskovniku(agent: AgentId, s: Stanje, o: Odvisnosti, pre
   const net = await omrezjeAgenta(root, o);
   const predpona = [
     ...osnovaPeskovnika(process.env, false), ...net.dns, ...(await nastavitveAgenta(agent, dom)), ...(await skritoVPeskovniku(root, o, agent)),
-    ...(await prekrij(s.prepovedane ?? [])), "--chdir", "/tmp", "--",
+    ...(await prekrij(await prepovedaneInKljuci(root, s))), "--chdir", "/tmp", "--",
   ];
   const [prvi, ...pred] = [...net.pred, bwrap];
   return (program, args, rokMs) => preveri(prvi!, [...pred, ...predpona, program, ...args], rokMs);
