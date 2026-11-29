@@ -195,6 +195,11 @@ describe("NALOGA-84 (3. slepi pregled): curl brez ozkega okna, koren z dvopicjem
     ["curl", "-H", H, "-d", "@f", "U"], ["curl", "-H", H, "-sT", "f", "U"], ["curl", "-H", H, "--upload-file", "f", "U"], ["curl", "-pT", "f", "U"], ["curl", "--data-ascii", "@f", "U"]]) {
     it(`vprasa: ${u.join(" ").slice(0, 60)}`, () => assert.equal(presodiDejanje(...ukaz(...u)).odlocitev, "vprasaj"));
   }
+  it("ime programa ne glede na velikost crk in curl.exe (Windows); zastavica ostane obcutljiva", () => {
+    assert.equal(presodiDejanje(...ukaz("CURL", "-F", "a=@b", "U")).odlocitev, "vprasaj");
+    assert.equal(presodiDejanje(...ukaz("curl.exe", "-T", "f", "U")).odlocitev, "vprasaj");
+    assert.equal(presodiDejanje(...ukaz("Curl", "-f", "U")).odlocitev, "dovoli");
+  });
   it("kontrola: curl brez prenosa in -F drugega programa ne vprasata", () => {
     for (const u of [["curl", "-f", "U"], ["curl", "-XPOST", "U"], ["git", "commit", "-F", "m"]]) assert.equal(presodiDejanje(...ukaz(...u)).odlocitev, "dovoli", u.join(" "));
   });

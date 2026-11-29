@@ -94,7 +94,7 @@ const CURL_ZASTAVICA = /(?:^|\s)["']?(?:-[sSfLkvigGInNqjJORZaBp#0-9]*(?:[FT]|d(?
 
 /** curl z zastavico prenosa v isti vrstici, najvec 1000 znakov za besedo curl (linearno: zastavice in pojavitve curl po vrsti). */
 function curlPrenos(s: string): boolean {
-  const curli = Array.from(s.matchAll(/\bcurl\b/g), (m) => m.index);
+  const curli = Array.from(s.matchAll(/\bcurl(?:\.exe)?\b/gi), (m) => m.index);
   if (!curli.length) return false;
   let i = -1;
   for (const m of s.matchAll(CURL_ZASTAVICA)) {

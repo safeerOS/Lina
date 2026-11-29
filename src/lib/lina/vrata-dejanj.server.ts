@@ -49,19 +49,7 @@ export async function vrataDejanja(root: string, vhod: VhodDejanja, opis: string
     } else if (m.samoUstavitev) {
       izid = { odlocitev: "dovoli", pravilo: null, razlogi: [], ustavljeno: false, besedilo: "" };
     } else {
-      // simbolna povezava (x -> avtonomija.json), mapa-povezava, //, ./, ..: odloca razresena pot
-      // NALOGA-84: vse poti (ukaz ima najvec 64 argumentov, vsak do dve poti); vec = vprasanje, nikoli tiho odrezano
-      const surove = (m.pisePoti ?? []).filter((x) => typeof x === "string");
-      const razresene = surove.length > NAJVEC_POTI ? [] : await razresiPoti(surove);
-      // trda povezava na datoteko varoval: realpath je ne razkrije, istovetnost (naprava, inode) jo
-      const trde = surove.length > NAJVEC_POTI ? { varovala: [], neznane: 0 } : await trdePovezave(root, razresene);
-      const pisePoti = [...surove, ...razresene, ...trde.varovala];
-      const korenPodatkov = [root, ...(await realpath(root).then((r) => [r], () => []))];
-      const p0 = presodiDejanje(opis, vsebina, { pisePoti, bere: m.bere === true, korenPodatkov });
-      const p: PresojaDejanja = p0.odlocitev === "zavrni" ? p0
-        : surove.length > NAJVEC_POTI ? { odlocitev: "vprasaj", pravilo: "a", razlogi: [...p0.razlogi, "prevec-poti"] }
-        : trde.neznane ? { odlocitev: "vprasaj", pravilo: "a", razlogi: [...p0.razlogi, "trda-povezava"] }
-        : p0;
+      const p = await presodiSPotmi(root, opis, vsebina, m);
       izid = { ...p, ustavljeno: false, besedilo: p.odlocitev === "dovoli" ? "" : besediloPresoje(p) };
     }
   } catch {
@@ -77,6 +65,26 @@ export async function vrataDejanja(root: string, vhod: VhodDejanja, opis: string
     }).catch(() => undefined);
   }
   return izid;
+}
+
+/**
+ * Zaveza s potmi zapisa (brez »Ustavi vse« in brez revizije): isto, kot odloci vrataDejanja. Za orodje, ki mora PRED vprasanjem lastnika
+ * vedeti, ali bo vrata vprasala (Kernel `potrditevZa`) - sicer vprasanje poti (trda povezava, prevec poti) nikoli ne pride do lastnika.
+ */
+export async function presodiSPotmi(root: string, opis: string, vsebina = "", m: Pick<MoznostiVrat, "pisePoti" | "bere"> = {}): Promise<PresojaDejanja> {
+  // simbolna povezava (x -> avtonomija.json), mapa-povezava, //, ./, ..: odloca razresena pot
+  // NALOGA-84: vse poti (ukaz ima najvec 64 argumentov, vsak do dve poti); vec = vprasanje, nikoli tiho odrezano
+  const surove = (m.pisePoti ?? []).filter((x) => typeof x === "string");
+  const razresene = surove.length > NAJVEC_POTI ? [] : await razresiPoti(surove);
+  // trda povezava na datoteko varoval: realpath je ne razkrije, istovetnost (naprava, inode) jo
+  const trde = surove.length > NAJVEC_POTI ? { varovala: [], neznane: 0 } : await trdePovezave(root, razresene);
+  const pisePoti = [...surove, ...razresene, ...trde.varovala];
+  const korenPodatkov = [root, ...(await realpath(root).then((r) => [r], () => []))];
+  const p0 = presodiDejanje(opis, vsebina, { pisePoti, bere: m.bere === true, korenPodatkov });
+  return p0.odlocitev === "zavrni" ? p0
+    : surove.length > NAJVEC_POTI ? { odlocitev: "vprasaj", pravilo: "a", razlogi: [...p0.razlogi, "prevec-poti"] }
+    : trde.neznane ? { odlocitev: "vprasaj", pravilo: "a", razlogi: [...p0.razlogi, "trda-povezava"] }
+    : p0;
 }
 
 /** Najvec poti, ki jih vrata presodijo (64 argumentov ukaza x 2 + kljuci); vec = vprasanje. */
