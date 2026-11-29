@@ -9,6 +9,11 @@ export function platformaZdaj(): Platforma {
   return process.platform;
 }
 
+/** Linux (npr. branje GPU iz sysfs); edino mesto za to vejitev (platforma-ena.test.ts). */
+export function jeLinux(platforma: Platforma = platformaZdaj()): boolean {
+  return platforma === "linux";
+}
+
 export function jeWindows(platforma: Platforma = platformaZdaj()): boolean {
   return platforma === "win32";
 }
