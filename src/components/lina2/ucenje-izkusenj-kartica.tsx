@@ -3,8 +3,8 @@ import { ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import type { PregledUcenja } from "@/lib/lina/ucenje-izkusenj.server.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
 
-/** Naloga 81: potrditev izbrisa velja 5 s; drugi klik prej kot v 400 ms (dvojni klik) ni potrditev. */
-const POTRDITEV_POTECE_MS = 5000;
+/** Naloga 81: potrditev izbrisa velja 15 s (tudi za tipkovnico in bralnik zaslona); drugi klik prej kot v 400 ms (dvojni klik) ni potrditev. */
+const POTRDITEV_POTECE_MS = 15_000;
 const NAJMANJ_DO_POTRDITVE_MS = 400;
 
 const odst = (u: number, n: number) => `${n ? Math.round((u / n) * 100) : 0} % (n=${n})`;

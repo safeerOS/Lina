@@ -481,7 +481,7 @@ function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
     const pred = await oknoZdaj();
     // brez okna v ospredju (Wayland, brez xdotool) ni posnetka: ves zaslon bi zajel tudi zasebna okna (drugi krog pregleda 43, N7)
     if (!pred) return { napaka: "Okna v ospredju ni mogoce ugotoviti (Wayland ali brez xdotool), zato posnetka ni." };
-    if (pred === "brez-razreda") return { napaka: "Razreda okna v ospredju ni mogoce ugotoviti (namestite xprop, paket x11-utils), zato posnetka ni." };
+    if (pred === "brez-razreda") return { napaka: "Razreda okna v ospredju ni mogoce ugotoviti (xprop WM_CLASS; ce xprop ni namescen: paket x11-utils), zato posnetka ni." };
     if (zasebnoNaRacunalniku(pred.opis)) return { napaka: "Posnetek zavrnjen: v ospredju je okno s sporocili, posto ali gesli." };
     // narekovaji iz naslova okna (ki ga doloci tuja aplikacija ali stran) ne smejo zapreti navedka v sporocilu lastniku
     const imeOkna = maskirajOpis(zakrijZnaneSkrivnosti(kratko(pred.opis.replace(/\t/g, " - "), 100))).replace(/[«»"]/g, "'") || "neznano okno";

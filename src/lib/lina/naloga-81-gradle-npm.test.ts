@@ -42,6 +42,8 @@ describe("naloga 81: Gradle prek skripte npm se lokalno ne pozene", () => {
     { opis: "locila: cd a&&gradle test", skripte: { test: "cd a&&gradle test" }, ukaz: "npm test" },
     { opis: "locila: ./gradlew;", skripte: { test: "./gradlew; echo ok" }, ukaz: "npm test" },
     { opis: "narekovaji: \"./gradlew\" test", skripte: { test: "\"./gradlew\" test" }, ukaz: "npm test" },
+    { opis: "npm run t -> skripta »t« z Gradlom (drugi krog pregleda 81 #1)", skripte: { t: "./gradlew test", test: "node --test" }, ukaz: "npm run t" },
+    { opis: "preusmeritev: ./gradlew>log", skripte: { test: "./gradlew>log" }, ukaz: "npm test" },
     { opis: "veriga gnezdenja globlja od meje (fail-closed)", skripte: { test: "npm run a1", a1: "npm run a2", a2: "npm run a3", a3: "npm run a4", a4: "npm run a5", a5: "npm run a6", a6: "npm run a7", a7: "echo konec" }, ukaz: "npm test" },
   ];
   for (const p of primeri) {

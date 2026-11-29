@@ -724,8 +724,9 @@ async function vticniceGostitelja(): Promise<string[]> {
     if (p) poti.add(p);
   }
   const izid: string[] = [];
-  for (const p of poti) if ((await lstat(p).catch(() => null))?.isSocket()) izid.push(p);
-  return izid;
+  // kanonicna pot (kot prekrij): primerjava z argv bwrap in maska veljata za isto pot tudi prek simbolne povezave (drugi krog pregleda 81 #4)
+  for (const p of poti) if ((await lstat(p).catch(() => null))?.isSocket()) izid.push(await realpath(p).catch(() => p));
+  return [...new Set(izid)];
 }
 
 const OPERACIJE_BWRAP: Readonly<Record<string, number>> = {
@@ -742,7 +743,7 @@ async function maskeVticnic(argv: readonly string[]): Promise<string[]> {
   const vezave: { cilj: string; vidno: boolean }[] = [];
   for (let i = 0; i < argv.length; i++) {
     const op = argv[i]!;
-    const n = OPERACIJE_BWRAP[op];
+    const n = Object.hasOwn(OPERACIJE_BWRAP, op) ? OPERACIJE_BWRAP[op] : undefined;
     if (n === undefined) continue;
     if (["--tmpfs", "--dev", "--proc"].includes(op)) vezave.push({ cilj: argv[i + 1]!, vidno: false });
     else if (op.includes("bind")) vezave.push({ cilj: argv[i + 2]!, vidno: argv[i + 1] === argv[i + 2] });
