@@ -159,13 +159,23 @@ class KljuciNaNapravahPogled(
             }
             // naloga 52: kljuc v uporabi, ki ga lastnik na tem telefonu se ni potrdil za samodejno izbiro mozganov (npr. prisel z uskladitvijo
             // ali je bil v mestu pred posodobitvijo) - en lastnikov dotik; potrdi se samo izrisana vrednost (oznaka in zadnji 4 znaki zgoraj)
-            if (v.vUporabi && v.ponudnik != Ponudnik.VERTEX.id && AsistentkaShramba(a).potrjeniOdtisi()[v.ponudnik] != v.odtis) {
+            val prejsnji = AsistentkaShramba(a).potrjeniOdtisi()[v.ponudnik]
+            if (v.vUporabi && v.ponudnik != Ponudnik.VERTEX.id && prejsnji != v.odtis) {
                 vrstica(seznam, Button(a, null, 0, R.style.Gw_Button).apply {
                     text = a.getString(R.string.keys_sync_allow_auto)
                     contentDescription = "${a.getString(R.string.keys_sync_allow_auto)}: $opis"
+                    filterTouchesWhenObscured = true
                     setOnClickListener {
-                        isEnabled = false
-                        nit.execute { potrdiCeVUporabi(v.ponudnik, v.odtis); glavna.post { if (!a.isFinishing) narisi() } }
+                        // potrditveno okno brez dotikov skozi prekrivno plast; ce je bil za ponudnika potrjen DRUG kljuc, izrecno opozorilo
+                        val sporocilo = if (prejsnji != null) a.getString(R.string.keys_sync_allow_changed_fmt, ponudnik, v.oznaka, v.namig)
+                            else a.getString(R.string.keys_sync_allow_confirm_fmt, v.oznaka, ponudnik, v.namig)
+                        AlertDialog.Builder(a).setMessage(sporocilo)
+                            .setPositiveButton(R.string.keys_sync_allow_auto) { _, _ ->
+                                isEnabled = false
+                                nit.execute { potrdiCeVUporabi(v.ponudnik, v.odtis); glavna.post { if (!a.isFinishing) narisi() } }
+                            }
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .pokaziVarno()
                     }
                 }, 4)
             }

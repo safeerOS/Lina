@@ -865,6 +865,8 @@
     <string name="keys_sync_row_used_fmt">%1$s · %2$s · %3$s (en uso en este teléfono)</string>
     <string name="keys_sync_use">Usar en este teléfono</string>
     <string name="keys_sync_allow_auto">Permitir para la elección automática del cerebro</string>
+    <string name="keys_sync_allow_confirm_fmt">Lina podrá usar la clave «%1$s» (%2$s, …%3$s) para la elección automática del cerebro. Permítalo solo si es su clave.</string>
+    <string name="keys_sync_allow_changed_fmt">La clave de %1$s ha cambiado desde que la permitió (ahora «%2$s», …%3$s). Permítalo solo si la cambió usted.</string>
     <string name="keys_sync_remove">Eliminar</string>
     <string name="keys_sync_remove_confirm_fmt">¿Eliminar la clave «%1$s» en todos sus dispositivos?</string>
     <string name="lina_calls_unreviewed_fmt">● Sin revisar: %1$d</string>
