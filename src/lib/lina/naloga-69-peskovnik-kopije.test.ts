@@ -89,21 +89,34 @@ test("N54-2: povezava namesto Linine mape kopij je zavrnjena", async () => {
 });
 
 test("N54-1: zazeni_preizkuse v Linini kopiji tece v pravem peskovniku, vrata »narejeno« se odprejo", { skip: !imaBwrap && "bwrap ni na voljo" }, async () => {
-  const e = await okolje();
-  const r = await e.orodja.get("ustvari_delovno_kopijo")!.izvedi({ izvornaPot: e.proj, imeKopije: "projekt-delo-1" }, e.ctx);
-  assert.ok("ok" in r && r.ok, JSON.stringify(r));
-  const kopija = (r as unknown as { delovnaPot: string }).delovnaPot;
-  const zazeni = () => e.orodja.get("zazeni_preizkuse")!.izvedi({ mapa: kopija }, e.ctx);
-  const rdece = await zazeni();
-  assert.ok("ok" in rdece && rdece.ok, JSON.stringify(rdece));
-  assert.match((rdece as { rezultat: string }).rezultat, /niso uspeli/);
-  const u = await e.orodja.get("uredi_kodo")!.izvedi({ pot: path.join(kopija, "a.mjs"), vrsta: "zapisi", novaVsebina: "export const a = () => 2;\n" }, e.ctx);
-  assert.ok("ok" in u && u.ok, JSON.stringify(u));
-  const zeleno = await zazeni();
-  assert.ok("ok" in zeleno && zeleno.ok, JSON.stringify(zeleno));
-  assert.match((zeleno as { rezultat: string }).rezultat, /uspesno opravljeni \(koda 0/);
-  const { razlogProtiKoncu } = await import("./razvojni-tok.server.ts");
-  assert.equal(await razlogProtiKoncu(e.root, e.ctx.nalogaId!), null);
+  // naloga 79: brez odvisnosti od npm racunalnika (testni PC ga nima) - nadomestni npm na KONCU PATH; ce je pravi npm v sistemski
+  // mapi, ga najdiNaPoti najde prej. Nadomestek pozene node --test z absolutno potjo, ker mapa node v peskovniku ni nujno na PATH.
+  assert.ok(!process.execPath.includes("'"), process.execPath);
+  // ne pod os.tmpdir(): peskovnik ima --tmpfs /tmp
+  const bin = await mkdtemp(path.join(os.homedir(), "lina-n79-npm-"));
+  const PATH = process.env.PATH;
+  try {
+    await writeFile(path.join(bin, "npm"), `#!/bin/sh\n[ "$1" = test ] || exit 2\nexec '${process.execPath}' --test\n`, { mode: 0o755 });
+    process.env.PATH = `${PATH}${path.delimiter}${bin}`;
+    const e = await okolje();
+    const r = await e.orodja.get("ustvari_delovno_kopijo")!.izvedi({ izvornaPot: e.proj, imeKopije: "projekt-delo-1" }, e.ctx);
+    assert.ok("ok" in r && r.ok, JSON.stringify(r));
+    const kopija = (r as unknown as { delovnaPot: string }).delovnaPot;
+    const zazeni = () => e.orodja.get("zazeni_preizkuse")!.izvedi({ mapa: kopija }, e.ctx);
+    const rdece = await zazeni();
+    assert.ok("ok" in rdece && rdece.ok, JSON.stringify(rdece));
+    assert.match((rdece as { rezultat: string }).rezultat, /niso uspeli/);
+    const u = await e.orodja.get("uredi_kodo")!.izvedi({ pot: path.join(kopija, "a.mjs"), vrsta: "zapisi", novaVsebina: "export const a = () => 2;\n" }, e.ctx);
+    assert.ok("ok" in u && u.ok, JSON.stringify(u));
+    const zeleno = await zazeni();
+    assert.ok("ok" in zeleno && zeleno.ok, JSON.stringify(zeleno));
+    assert.match((zeleno as { rezultat: string }).rezultat, /uspesno opravljeni \(koda 0/);
+    const { razlogProtiKoncu } = await import("./razvojni-tok.server.ts");
+    assert.equal(await razlogProtiKoncu(e.root, e.ctx.nalogaId!), null);
+  } finally {
+    process.env.PATH = PATH;
+    await rm(bin, { recursive: true, force: true });
+  }
 });
 
 test("naloga 75: program preizkusov izven sistemske poti (nvm, ~/.local, testni PC) se v peskovniku najde z mapo na PATH", { skip: !imaBwrap && "bwrap ni na voljo" }, async (t) => {
