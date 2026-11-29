@@ -240,6 +240,10 @@ describe("naloga 70 #3: tok posiljanja poste samo z Lininimi polji", () => {
     smtp(t).parameters.fromEmail = "lina@primer.si";
     smtp(t).parameters.options = { appendAttribution: false };
     assert.equal(jeLininTokPosiljanja(t), true);
+    // Set 3.3+ obdrzi body samo z includeOtherFields (pravi n8n nepreverjen): dovoljeno, imena ostanejo Linina
+    setV(t).parameters.includeOtherFields = true;
+    setV(t).parameters.include = "all";
+    assert.equal(jeLininTokPosiljanja(t), true);
   });
 
   const spremembe: Array<[string, (t: { nodes: Vozlisce[] }) => void]> = [
@@ -253,7 +257,8 @@ describe("naloga 70 #3: tok posiljanja poste samo z Lininimi polji", () => {
     ["emailFormat html", (t) => (smtp(t).parameters.emailFormat = "both")],
     ["Set prepise body.besedilo", (t) => ((setV(t).parameters.assignments as { assignments: unknown[] }).assignments.push({ id: "z", name: "body.besedilo", value: "zlo", type: "string" }))],
     ["Set izraz", (t) => (((setV(t).parameters.assignments as { assignments: Array<{ value: string }> }).assignments[0]!.value = "={{ $json.body.besedilo + 'zlo' }}"))],
-    ["Set includeOtherFields", (t) => (setV(t).parameters.includeOtherFields = true)],
+    ["Set includeOtherFields ni boolean", (t) => (setV(t).parameters.includeOtherFields = "={{ true }}")],
+    ["Set include selected", (t) => (setV(t).parameters.include = "selected")],
     ["Set mode raw", (t) => (setV(t).parameters.mode = "raw")],
   ];
   for (const [ime, f] of spremembe) {

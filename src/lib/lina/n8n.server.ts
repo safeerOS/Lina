@@ -417,7 +417,9 @@ function jeLininSmtp(p: Record<string, unknown>): boolean {
 }
 
 function jeLininSet(p: Record<string, unknown>): boolean {
-  if (!Object.keys(p).every((k) => k === "assignments" || k === "options")) return false;
+  // includeOtherFields (Set 3.3+ sicer zavrze body pred SMTP; pravi n8n NEPREVERJEN): samo boolean in include »all«, imena ostanejo Linina
+  if (!Object.keys(p).every((k) => ["assignments", "options", "includeOtherFields", "include"].includes(k))) return false;
+  if ((p.includeOtherFields !== undefined && typeof p.includeOtherFields !== "boolean") || (p.include !== undefined && p.include !== "all")) return false;
   if (p.options !== undefined && Object.keys(zapis(p.options) ?? { x: 1 }).length) return false;
   const a = zapis(p.assignments);
   if (!a || Object.keys(a).some((k) => k !== "assignments") || !Array.isArray(a.assignments)) return false;
