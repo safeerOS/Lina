@@ -85,6 +85,34 @@ class ZdravjeTajniceTest {
     }
 
     @Test
+    fun neznanoNePobriseZnaneNapakeZelenoPaZahtevaSvezoMeritev() {
+        assertEquals(Adb.PREKLICAN, ZdravjeTajnice.ohrani(Adb.PREKLICAN, Adb.NEZNANO))
+        assertEquals(Adb.VELJA, ZdravjeTajnice.ohrani(Adb.PREKLICAN, Adb.VELJA))
+        assertEquals(Adb.NEZNANO, ZdravjeTajnice.ohrani(Adb.VELJA, Adb.NEZNANO))
+        assertEquals(Google.ZAVRNJENO, ZdravjeTajnice.ohrani(Google.ZAVRNJENO, Google.NEZNANO))
+        assertEquals(Google.VELJA, ZdravjeTajnice.ohrani(Google.ZAVRNJENO, Google.VELJA))
+        assertEquals(Google.NEZNANO, ZdravjeTajnice.ohrani(Google.VELJA, Google.NEZNANO))
+        // brez omrezja ostane obvestilo o potekli prijavi (prej: preklic in ponovni heads-up)
+        val d = vRedu.copy(google = ZdravjeTajnice.ohrani(Google.ZAVRNJENO, Google.NEZNANO))
+        assertEquals(Vzrok.PRIJAVA_GOOGLE_POTEKLA, obvestilo(d))
+    }
+
+    @Test
+    fun brezSeznanitveInZvokaNiZeleno() {
+        val d = vRedu.copy(adb = Adb.NI_SEZNANJENO, zvokTece = false)
+        assertEquals(Stanje.NI_NASTAVLJENO, ZdravjeTajnice.skupno(d))
+        assertNull(obvestilo(d), "prva nastavitev ni obvestilo, ampak korak Zvok klica")
+        assertEquals(Stanje.POVEZANO, ZdravjeTajnice.skupno(vRedu.copy(adb = Adb.NI_SEZNANJENO, zvokTece = true)), "samostojna lupina")
+    }
+
+    @Test
+    fun besediloRdeceVrsticeJePrvaNapaka() {
+        val t = ZdravjeTajnice.tezave(vRedu.copy(google = Google.NI_PRIJAVLJEN, privzetaZaKlice = false))
+        assertEquals(Vzrok.MOZGANI_NISO_NASTAVLJENI, t.first().vzrok)
+        assertEquals(Vzrok.NI_PRIVZETA_ZA_KLICE, ZdravjeTajnice.prvaNapaka(t))
+    }
+
+    @Test
     fun istiVzrokEnkratPoIzginotjuSpet() {
         assertTrue(ZdravjeTajnice.najObvesti(Vzrok.PRIJAVA_GOOGLE_POTEKLA, null))
         assertFalse(ZdravjeTajnice.najObvesti(Vzrok.PRIJAVA_GOOGLE_POTEKLA, "PRIJAVA_GOOGLE_POTEKLA"))

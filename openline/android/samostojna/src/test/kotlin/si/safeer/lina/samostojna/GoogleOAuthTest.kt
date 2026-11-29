@@ -84,7 +84,9 @@ class GoogleOAuthTest {
         assertEquals(GoogleOAuth.IzidPreverbe.VELJA, GoogleOAuth.preveriPrijavo(ok, "1//r").first)
         assertEquals(listOf(GoogleOAuth.NASLOV_ZETONA), ok.naslovi, "samo osvezitev zetona, nikoli model")
         assertEquals(GoogleOAuth.IzidPreverbe.ZAVRNJENO, GoogleOAuth.preveriPrijavo(Lazen(listOf(OdgovorHttp(400, """{"error":"invalid_grant"}"""))), "r").first)
-        assertEquals(GoogleOAuth.IzidPreverbe.ZAVRNJENO, GoogleOAuth.preveriPrijavo(Lazen(listOf(OdgovorHttp(401, "{}"))), "r").first)
+        assertEquals(GoogleOAuth.IzidPreverbe.NEZNANO, GoogleOAuth.preveriPrijavo(Lazen(listOf(OdgovorHttp(401, """{"error":"invalid_client"}"""))), "r").first, "napaka odjemalca ni potek prijave")
+        assertEquals(GoogleOAuth.IzidPreverbe.NEZNANO, GoogleOAuth.preveriPrijavo(Lazen(listOf(OdgovorHttp(400, """{"error":"invalid_request"}"""))), "r").first)
+        assertEquals(GoogleOAuth.IzidPreverbe.NEZNANO, GoogleOAuth.preveriPrijavo(Lazen(listOf(OdgovorHttp(400, "ni json"))), "r").first)
         for (k in listOf(500, 503, 429)) assertEquals(GoogleOAuth.IzidPreverbe.NEZNANO, GoogleOAuth.preveriPrijavo(Lazen(listOf(OdgovorHttp(k, ""))), "r").first, "koda $k")
         val brez = object : Prenos {
             override fun post(url: String, glave: Map<String, String>, telo: String, casMs: Long): OdgovorHttp = throw java.io.IOException("brez omrezja")

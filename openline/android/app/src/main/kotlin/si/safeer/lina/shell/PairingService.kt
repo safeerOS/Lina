@@ -78,6 +78,7 @@ class PairingService : Service() {
                     pairingRequired = { it == ShellLauncher.Result.PairingRequired },
                     sleep = { Thread.sleep(it) },
                 )
+                if (result == ShellLauncher.Result.Running || result == ShellLauncher.Result.Held) TajnicaZdravje.poSeznanitvi(this)
                 when (AdbTlsIdentity.messageAfterPair(
                     running = result == ShellLauncher.Result.Running,
                     held = result == ShellLauncher.Result.Held,

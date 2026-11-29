@@ -81,15 +81,19 @@ object GoogleOAuth {
 
     enum class IzidPreverbe { VELJA, ZAVRNJENO, NEZNANO }
 
+    private fun jeInvalidGrant(telo: String): Boolean =
+        ((try { json.parseToJsonElement(telo) as? JsonObject } catch (e: Exception) { null })?.get("error") as? JsonPrimitive)?.contentOrNull == "invalid_grant"
+
     /**
      * Naloga 93: zdravje tajnice brez porabe denarja - samo osvezitev zetona (ne klic modela). 400/401 = Google je prijavo
      * zavrnil (potek, preklic) -> nova prijava; drugo (5xx, 429, brez omrezja) = NEZNANO, nikoli lazna napaka ali lazna zelena.
      */
     fun preveriPrijavo(prenos: Prenos, osvezitveni: String): Pair<IzidPreverbe, Zetona?> = try {
         val o = prenos.post(NASLOV_ZETONA, obrazec, "client_id=${enc(ID_ODJEMALCA)}&refresh_token=${enc(osvezitveni)}&grant_type=refresh_token", 20000L)
-        when (o.koda) {
-            200 -> razberi(o.telo)?.let { IzidPreverbe.VELJA to it } ?: (IzidPreverbe.NEZNANO to null)
-            400, 401 -> IzidPreverbe.ZAVRNJENO to null
+        when {
+            o.koda == 200 -> razberi(o.telo)?.let { IzidPreverbe.VELJA to it } ?: (IzidPreverbe.NEZNANO to null)
+            // Samo invalid_grant pomeni potek/preklic prijave (RFC 6749 5.2); invalid_client/invalid_request ni stvar uporabnika.
+            o.koda == 400 && jeInvalidGrant(o.telo) -> IzidPreverbe.ZAVRNJENO to null
             else -> IzidPreverbe.NEZNANO to null
         }
     } catch (e: IOException) { IzidPreverbe.NEZNANO to null }

@@ -702,7 +702,9 @@ class DialerActivity : Activity() {
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.PRIJAVA_GOOGLE_KMALU,
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.MOZGANI_NISO_NASTAVLJENI,
             -> odpriNastavitveKljucev()
-            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.KLJUC_ADB_PREKLICAN -> startAudioSetup()
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.KLJUC_ADB_PREKLICAN,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.ZVOK_KLICA_NI_NASTAVLJEN,
+            -> startAudioSetup()
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.NI_PRIVZETA_ZA_KLICE -> requestDialerRole()
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.BATERIJA_OMEJENA -> requestBackgroundRunning()
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.DOVOLJENJA_KLICEV, null -> showTab(Zavihek.TELEFON)

@@ -164,7 +164,8 @@ object AdbKeyWatch {
             Verdict.QUIET -> return false
         }
         // Naloga 93: en mehanizem obvestil za zdravje tajnice (kanal z visoko prednostjo, zeton, en dotik do resitve).
-        return TajnicaZdravje.objavi(c, ID_OBVESTILA, besedilo, Intent(c, DialerActivity::class.java).setAction(dejanje))
+        // Samo izguba/potek je napaka (tajnica ne sprejema klicev); opomnik in izklop brezzicnega ostaneta opomnika.
+        return TajnicaZdravje.objavi(c, ID_OBVESTILA, besedilo, Intent(c, DialerActivity::class.java).setAction(dejanje), napaka = v == Verdict.EXPIRED)
     }
 }
 

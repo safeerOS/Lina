@@ -28,6 +28,7 @@ object ZdravjeTajnice {
         KLJUC_ADB_PREKLICAN,
         NI_PRIVZETA_ZA_KLICE,
         DOVOLJENJA_KLICEV,
+        ZVOK_KLICA_NI_NASTAVLJEN,
         PRIJAVA_GOOGLE_KMALU,
         BATERIJA_OMEJENA,
     }
@@ -67,6 +68,8 @@ object ZdravjeTajnice {
             out += Tezava(Vzrok.MOZGANI_NISO_NASTAVLJENI, Stanje.NI_NASTAVLJENO)
         }
         if (d.adb == Adb.PREKLICAN) out += Tezava(Vzrok.KLJUC_ADB_PREKLICAN, Stanje.NAPAKA)
+        // Slepi pregled n93 (4): brez seznanitve in brez tekoce lupine ni zvoka klica - nikoli zeleno.
+        if (d.adb == Adb.NI_SEZNANJENO && !d.zvokTece) out += Tezava(Vzrok.ZVOK_KLICA_NI_NASTAVLJEN, Stanje.NI_NASTAVLJENO)
         if (!d.privzetaZaKlice) out += Tezava(Vzrok.NI_PRIVZETA_ZA_KLICE, Stanje.NAPAKA)
         if (!d.dovoljenjaKlicev) out += Tezava(Vzrok.DOVOLJENJA_KLICEV, Stanje.NAPAKA)
         if (!d.baterijaBrezOmejitev) out += Tezava(Vzrok.BATERIJA_OMEJENA, Stanje.NI_NASTAVLJENO)
@@ -85,6 +88,17 @@ object ZdravjeTajnice {
     /** Vzrok, o katerem obvestimo zdaj. Napake vedno; opomnik (kmalu, baterija) samo ob vklopljenem stikalu. */
     fun zaObvestilo(t: List<Tezava>, opomniki: Boolean): Vzrok? =
         t.firstOrNull { it.stanje == Stanje.NAPAKA || (opomniki && (it.vzrok == Vzrok.PRIJAVA_GOOGLE_KMALU)) }?.vzrok
+
+    /** Besedilo rdece vrstice: prva NAPAKA, ne prva tezava (slepi pregled n93, 5). */
+    fun prvaNapaka(t: List<Tezava>): Vzrok? = t.firstOrNull { it.stanje == Stanje.NAPAKA }?.vzrok
+
+    /**
+     * Slepi pregled n93 (1): meritev brez izida (brez omrezja, brez Wi-Fi, med klicem) ne sme pobrisati zadnje izmerjene vrednosti,
+     * sicer znana napaka in obvestilo utripata. Lepljiva je samo napaka (do izmerjene popravljene); zelena zahteva svezo meritev.
+     */
+    fun ohrani(prej: Adb, zdaj: Adb): Adb = if (zdaj == Adb.NEZNANO && prej == Adb.PREKLICAN) prej else zdaj
+
+    fun ohrani(prej: Google, zdaj: Google): Google = if (zdaj == Google.NEZNANO && prej == Google.ZAVRNJENO) prej else zdaj
 
     /** Isti vzrok obvestimo enkrat; ko izgine, se pozabi, da naslednja odpoved spet obvesti. */
     fun najObvesti(vzrok: Vzrok?, zadnji: String?): Boolean = vzrok != null && vzrok.name != zadnji

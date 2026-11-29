@@ -44,12 +44,16 @@ object TajnicaZdravje {
     private const val K_SKUPNO = "skupno"
     private const val K_VZROKI = "vzroki"
     private const val K_ADB = "adb"
+    private const val K_GOOGLE = "google"
+    private const val K_NAPAKA = "prva_napaka"
+    private val tece = java.util.concurrent.atomic.AtomicBoolean(false)
     private const val K_ZADNJE = "zadnje_obvestilo"
     private const val K_ZADNJA = "zadnja_preverba"
     private const val K_GOOGLE_ROK = "google_rok"
     private const val ID_NALOGE = 9301
     private const val ID_OBVESTILA = 9301
     const val KANAL = "zdravje_tajnice"
+    private const val KANAL_OPOMNIK = "shell"
     const val ODPRI = "si.safeer.lina.ODPRI_ZDRAVJE"
     const val EXTRA_VZROK = "si.safeer.lina.extra.VZROK"
 
@@ -64,11 +68,19 @@ object TajnicaZdravje {
 
     fun adb(c: Context): Adb = runCatching { Adb.valueOf(shramba(c).getString(K_ADB, null) ?: "") }.getOrDefault(Adb.NEZNANO)
 
-    /** Po prijavi Google: rok osvezitvenega zetona (ce ga Google pove) in takojsnja preverba, da rdece izgine. */
+    /** Po prijavi Google: rok osvezitvenega zetona (ce ga Google pove). Preverbo sprozi poPripravljenemProjektu (projekt je shranjen kasneje). */
     fun poPrijaviGoogle(c: Context, osvezitveniPotecePoS: Long?) {
         val e = shramba(c).edit()
         if (osvezitveniPotecePoS != null) e.putLong(K_GOOGLE_ROK, System.currentTimeMillis() + osvezitveniPotecePoS * 1000) else e.remove(K_GOOGLE_ROK)
         e.apply()
+    }
+
+    /** Slepi pregled n93 (3): projekt Google je shranjen - sele zdaj preverba vidi popolno prijavo in rdece izgine. */
+    fun poPripravljenemProjektu(c: Context) = vOzadju(c)
+
+    /** Slepi pregled n93 (2): uspesna seznanitev ali zagon lupine - kljuc velja, rdece in obvestilo izgineta takoj. */
+    fun poSeznanitvi(c: Context) {
+        shramba(c).edit().putString(K_ADB, Adb.VELJA.name).apply()
         vOzadju(c)
     }
 
@@ -90,9 +102,14 @@ object TajnicaZdravje {
         vOzadju(c)
     }
 
+    /** Ena preverba naenkrat: ce ze tece, se nova ne zacne (slepi pregled n93, 7); obIzidu tece v vsakem primeru. */
     private fun vOzadju(c: Context, obIzidu: () -> Unit = {}) {
         val ac = c.applicationContext
-        Thread({ runCatching { preveri(ac) }.onFailure { Log.w(TAG, "preverba", it) }; obIzidu() }, "lina-zdravje").start()
+        if (!tece.compareAndSet(false, true)) { obIzidu(); return }
+        Thread({
+            try { runCatching { preveri(ac) }.onFailure { Log.w(TAG, "preverba", it) } } finally { tece.set(false) }
+            obIzidu()
+        }, "lina-zdravje").start()
     }
 
     fun nacrtuj(c: Context) {
@@ -102,6 +119,8 @@ object TajnicaZdravje {
             js.schedule(
                 JobInfo.Builder(ID_NALOGE, ComponentName(c, TajnicaZdravjeJob::class.java))
                     .setPeriodic(ZdravjeTajnice.PERIOD_MS)
+                    // brez omrezja meritev ne da izida (slepi pregled n93, 1)
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                     .setPersisted(true)
                     .build(),
             )
@@ -111,12 +130,13 @@ object TajnicaZdravje {
     @Synchronized
     fun preveri(c: Context): Stanje {
         val vertex = si.safeer.lina.asistent.SkupniKljuci.aktivniPonudnik(c) == Ponudnik.VERTEX
+        val prejGoogle = runCatching { Google.valueOf(shramba(c).getString(K_GOOGLE, null) ?: "") }.getOrDefault(Google.NEZNANO)
         val d = ZdravjeTajnice.Dejstva(
             vertex = vertex,
-            google = if (vertex) google(c) else Google.NI_V_RABI,
+            google = if (vertex) ZdravjeTajnice.ohrani(prejGoogle, google(c)) else Google.NI_V_RABI,
             googleRokMs = shramba(c).getLong(K_GOOGLE_ROK, 0L),
             imaKljucApi = !vertex && si.safeer.lina.asistent.SkupniKljuci.preberiKljucAktivnegaPonudnika(c) != null,
-            adb = sondaAdb(c),
+            adb = ZdravjeTajnice.ohrani(adb(c), sondaAdb(c)),
             zvokTece = si.safeer.lina.audio.CallAudioBridge.status(c) == si.safeer.lina.audio.CallAudioBridge.Status.READY,
             privzetaZaKlice = runCatching { c.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER) }.getOrDefault(false),
             dovoljenjaKlicev = c.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED,
@@ -131,6 +151,8 @@ object TajnicaZdravje {
             .putString(K_SKUPNO, skupno.name)
             .putString(K_VZROKI, tezave.joinToString(",") { it.vzrok.name })
             .putString(K_ADB, d.adb.name)
+            .putString(K_GOOGLE, d.google.name)
+            .putString(K_NAPAKA, ZdravjeTajnice.prvaNapaka(tezave)?.name ?: "")
             .putLong(K_ZADNJA, d.zdajMs)
             .apply()
         if (vzrok == null) {
@@ -172,6 +194,9 @@ object TajnicaZdravje {
             if (s.autoConnect(c, 8_000L)) Adb.VELJA else Adb.NEZNANO
         } catch (_: io.github.muntashirakon.adb.AdbPairingRequiredException) {
             Adb.PREKLICAN
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            Adb.NEZNANO
         } catch (e: Exception) {
             Adb.NEZNANO
         } finally {
@@ -192,29 +217,40 @@ object TajnicaZdravje {
             Vzrok.KLJUC_ADB_PREKLICAN -> R.string.zdravje_adb_preklican
             Vzrok.NI_PRIVZETA_ZA_KLICE -> R.string.zdravje_vloga
             Vzrok.DOVOLJENJA_KLICEV -> R.string.zdravje_dovoljenja
+            Vzrok.ZVOK_KLICA_NI_NASTAVLJEN -> R.string.audio_setup
             Vzrok.BATERIJA_OMEJENA -> R.string.zdravje_baterija
         },
     )
 
-    fun besediloStanja(c: Context): String? = vzroki(c).firstOrNull()?.let { besedilo(c, it) }
+    /** Besedilo rdece vrstice prvega zaslona: prva NAPAKA (ne prva tezava). */
+    fun besediloStanja(c: Context): String? =
+        runCatching { Vzrok.valueOf(shramba(c).getString(K_NAPAKA, null) ?: "") }.getOrNull()?.let { besedilo(c, it) }
 
     private fun obvesti(c: Context, v: Vzrok): Boolean =
         objavi(c, ID_OBVESTILA, besedilo(c, v), Intent(c, DialerActivity::class.java).setAction(ODPRI).putExtra(EXTRA_VZROK, v.name))
 
-    /** Skupno obvestilo tajnice (tudi AdbKeyWatch): visoka prednost, en dotik do resitve, zeton proti tujim namenom. */
-    fun objavi(c: Context, id: Int, tekst: String, namen: Intent): Boolean {
+    /**
+     * Skupno obvestilo tajnice (tudi AdbKeyWatch): en dotik do resitve, zeton proti tujim namenom. napaka=true: tajnica ne
+     * sprejema klicev - kanal z visoko prednostjo in naslov "Lina ne more sprejemati klicev"; sicer (opomnik) prejsnji kanal
+     * "shell" s privzeto pomembnostjo in naslov Lina (slepi pregled n93, 6).
+     */
+    fun objavi(c: Context, id: Int, tekst: String, namen: Intent, napaka: Boolean = true): Boolean {
         if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         val nm = c.getSystemService(NotificationManager::class.java) ?: return false
         // Nov id kanala: obstojecemu kanalu ("shell", privzeta pomembnost) Android pomembnosti ne dovoli zvisati.
-        nm.createNotificationChannel(NotificationChannel(KANAL, c.getString(R.string.zdravje_kanal), NotificationManager.IMPORTANCE_HIGH))
+        val kanal = if (napaka) KANAL else KANAL_OPOMNIK
+        nm.createNotificationChannel(
+            if (napaka) NotificationChannel(KANAL, c.getString(R.string.zdravje_kanal), NotificationManager.IMPORTANCE_HIGH)
+            else NotificationChannel(KANAL_OPOMNIK, c.getString(R.string.shell_channel), NotificationManager.IMPORTANCE_DEFAULT),
+        )
         namen.putExtra(AdbKeyWatch.EXTRA_ZETON, AdbKeyWatch.zeton(c)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pi = PendingIntent.getActivity(c, id, namen, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = Notification.Builder(c, KANAL)
+        val n = Notification.Builder(c, kanal)
             .setSmallIcon(R.drawable.ic_stat_lina)
-            .setContentTitle(c.getString(R.string.zdravje_naslov))
+            .setContentTitle(c.getString(if (napaka) R.string.zdravje_naslov else R.string.app_name))
             .setContentText(tekst)
             .setStyle(Notification.BigTextStyle().bigText(tekst))
-            .setCategory(Notification.CATEGORY_ERROR)
+            .setCategory(if (napaka) Notification.CATEGORY_ERROR else Notification.CATEGORY_REMINDER)
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()

@@ -214,7 +214,11 @@ class NastavitveKljuciPogled(
 
     private fun obdelajIzid(izid: PrijavaGoogle, zeton: String?) {
         when (izid) {
-            is PrijavaGoogle.Pripravljeno -> { googleShramba.shraniProjekt(izid.projekt.id); googleSporocilo = null; obSpremembi() }
+            is PrijavaGoogle.Pripravljeno -> {
+                googleShramba.shraniProjekt(izid.projekt.id); googleSporocilo = null; obSpremembi()
+                // Naloga 93: sele s shranjenim projektom je prijava popolna - zdaj preveri zdravje (rdece izgine takoj).
+                si.safeer.lina.shell.TajnicaZdravje.poPripravljenemProjektu(a)
+            }
             is PrijavaGoogle.Napaka -> { google.odjava(); googleSporocilo = a.getString(R.string.local_google_err_fmt, izid.sporocilo) }
             is PrijavaGoogle.Izbira -> { izberiProjekt(izid.projekti, zeton ?: return); return }
         }
