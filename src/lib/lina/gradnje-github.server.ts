@@ -441,8 +441,9 @@ async function dodajPredlog(root: string, izvor: IzvorGradnje, tok: unknown, vej
     // lastnik potrdi tocno ta commit (A-3); privzeta veja se prebere enkrat (veja, dovoljena za namestitev, ce je lastnik ne doloci)
     const commit = await vrhVeje(o, root, v);
     s.privzeta ??= await privzetaVeja(o, root);
-    // naloga 49: zaupni tok tece samo s privzete veje (pogoj v toku); predlog za drugo vejo bi bil prazen tek
-    if (TOKOVI[tok].vrsta === "zaupno" && (!s.privzeta || v !== s.privzeta)) {
+    // naloga 49: zaupni tok tece samo s privzete veje (pogoj v toku); predlog za drugo vejo bi bil prazen tek. Telefon ga ne predlaga
+    // (aplikacija na telefonu pozna samo APK in deb).
+    if (TOKOVI[tok].vrsta === "zaupno" && (izvor === "telefon" || !s.privzeta || v !== s.privzeta)) {
       await zapisi(root, s);
       throw new GradnjaNapaka("veja");
     }
@@ -588,6 +589,8 @@ async function brezSpremembGradnje(root: string, g: ZapisGradnje, o: Odv): Promi
  * geslo, veja, commit, zaseden tok). Samo ZAGON gradnje; namestitev deb/APK se vedno vprasa posebej. Neuspeh pusti predlog cakati.
  */
 async function potrdiPoDovoljenju(root: string, g: ZapisGradnje, o: Odv, naprava?: { naprava: string; kljuci: ReadonlyMap<string, string> }): Promise<ZapisGradnje> {
+  // naloga 49: zaupna gradnja (kljuc A v toku) vedno caka lastnikov »da« za TA zagon - dovoljenje za podobne zanjo ne velja
+  if (TOKOVI[g.tok].vrsta === "zaupno") return g;
   if (!(await najdiDovoljenje(root, "gradnja", { tok: g.tok, veja: g.veja }, naprava ?? {}, o.zdaj()))) return g;
   if (!(await brezSpremembGradnje(root, g, o))) return g;
   try {
@@ -1030,8 +1033,9 @@ export async function ukazGradenj(token: string | null, ukaz: unknown, dir?: str
       const brez = u.brezPregleda === true;
       if (brez && u.podobne === true) throw new GradnjaNapaka("pregled");
       const g = await potrdi(root, u.id, u.zgostitev, o, brez);
-      // »Velja tudi za vse podobne« (samo strogo true iz seje lastnika): isti tok in ista veja; namestitev ostane vsakic
-      if (u.podobne === true) await zapisiDovoljenje(root, "gradnja", { tok: g.tok, veja: g.veja }, { kdo: "lastnik" });
+      // »Velja tudi za vse podobne« (samo strogo true iz seje lastnika): isti tok in ista veja; namestitev ostane vsakic.
+      // Naloga 49: za zaupno gradnjo se dovoljenje ne zapise (vsak zagon potrdi lastnik).
+      if (u.podobne === true && TOKOVI[g.tok].vrsta !== "zaupno") await zapisiDovoljenje(root, "gradnja", { tok: g.tok, veja: g.veja }, { kdo: "lastnik" });
       break;
     }
     case "odkloni":
@@ -1167,7 +1171,9 @@ export async function telefonStanje(dir: string, odvisnosti: Odvisnosti = {}): P
   const s = await preberi(root);
   // po ponovnem zagonu Line se spremljanje nadaljuje tudi, ce stanje bere samo telefon
   if (o.spremljaj && s.gradnje.some((g) => AKTIVNA.includes(g.stanje))) zazeniSpremljanje(root, odvisnosti);
-  return javno(root, s, o, n, geslo);
+  // naloga 49: aplikacija na telefonu strogo bere samo tokova APK in deb (GradnjeLine.kt vNaboru) - zaupni tok in njegove gradnje izpusti
+  const j = javno(root, s, o, n, geslo);
+  return { ...j, tokovi: j.tokovi.filter((x) => x.vrsta !== "zaupno"), gradnje: j.gradnje.filter((g) => TOKOVI[g.tok].vrsta !== "zaupno") };
 }
 
 /** Predlog s telefona; ce je TA naprava (s podpisom) ze dovolila podobne gradnje, se zazene brez druge potrditve. */

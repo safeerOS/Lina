@@ -1117,10 +1117,10 @@ function GradnjaVrstica({ g, zaposlen, onUkaz, onSporocilo, brezPregleda = false
       <div className="mt-2 flex flex-wrap gap-2">
         {g.stanje === "caka" ? (
           <>
-            <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "potrdi", id: g.id, zgostitev: g.zgostitev, podobne })}>
+            <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "potrdi", id: g.id, zgostitev: g.zgostitev, podobne: podobne && !zaupno })}>
               {t("ghPotrdi")}
             </button>
-            <PodobneIzbira id={`podobne-gradnja-${g.id}`} izbrano={podobne} onIzbira={setPodobne} onemogoceno={zaposlen} />
+            {zaupno ? null : <PodobneIzbira id={`podobne-gradnja-${g.id}`} izbrano={podobne} onIzbira={setPodobne} onemogoceno={zaposlen} />}
             <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "odkloni", id: g.id })}>
               {t("ghOdkloni")}
             </button>

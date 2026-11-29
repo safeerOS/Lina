@@ -139,6 +139,22 @@ describe("naloga 49 tocka 2: »Da, uporabi sibkejsega«", () => {
     }
   });
 
+  it("krog 2 #3: ponovitev s sibkejsim ne izvede bliznjic kode (»shrani« ne shrani predloga paketa, ki je nastal medtem)", async () => {
+    const { dir, token } = await pripravi();
+    const { nastaviIzbiroMozganov } = await import("./izbira-mozganov.server.ts");
+    await nastaviIzbiroMozganov({ stopnja: "preprosto", prvi: "claude|claude-opus-5-5" }, token, dir);
+    odziv = mrtevClaude;
+    // »shrani« ni kratka potrditev pogovora (potrditevVPogovoru), zato dobi ponudbo; paket ga sprejme kot »da«
+    const r = (await pogovor.asistentPogovor("shrani", token, dir)) as Izid;
+    assert.ok(r.sibkejsi, "kontrola: ponudba nastane");
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(path.join(dir, "paket-predlog.json"), JSON.stringify({ mesto: "pri sosedu", do: "", cas: Date.now() }));
+    const k = await sibkejsiFn!(r.sibkejsi!.id, token, dir);
+    assert.equal(k.ok, true, k.sporocilo);
+    const { loadPravila } = await import("./pravila.server.ts");
+    assert.ok(!(await loadPravila(dir)).paketNavodilo, "predlog paketa NI shranjen s ponovitvijo");
+  });
+
   it("neznan ali izmisljen id ne naredi nicesar", async () => {
     const { dir, token } = await pripravi();
     assert.ok(sibkejsiFn);

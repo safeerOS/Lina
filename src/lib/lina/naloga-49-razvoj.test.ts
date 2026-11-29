@@ -284,3 +284,47 @@ describe("naloga 49 tocka 5: gradnja lastnika iz zavihka brez pregleda", () => {
     assert.equal(zagnano(klici), false);
   });
 });
+
+describe("naloga 49 tocka 4: zaupna gradnja vedno z lastnikovim »da« za zagon; telefon je ne vidi", () => {
+  const SHA = "c".repeat(40);
+  it("»velja za podobne« ne velja za zaupno gradnjo; telefon ne dobi zaupnega toka in ga ne predlaga", async () => {
+    const e = await okolje();
+    const { setupOwner } = await import("./auth.server.ts");
+    const token = await setupOwner("geslo-test-1234", e.root);
+    const gg = await import("./gradnje-github.server.ts");
+    const klici: string[] = [];
+    const o = {
+      spremljaj: false,
+      najdi: (p: string) => (p === "gh" ? "/opt/gh/bin/gh" : null),
+      izvedi: async (_p: string, args: readonly string[]) => {
+        const a = args.join(" ");
+        klici.push(a);
+        if (a.startsWith("api --paginate repos/safeerOS/Lina/branches")) return "main\n";
+        if (a.startsWith("api repos/safeerOS/Lina/branches/")) return `${SHA}\n`;
+        if (a === "api repos/safeerOS/Lina --jq .default_branch") return "main\n";
+        if (a.startsWith("run list")) return st.teki;
+        if (a.startsWith("run view")) return JSON.stringify({ status: "completed", conclusion: "success", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), jobs: [] });
+        return "";
+      },
+      pregled: async () => null,
+    };
+    const st = { teki: "[]" };
+    const z = (await gg.predlagajGradnjo(e.root, "zaupna-gradnja.yml", "main", o, "lastnik", true))!;
+    await gg.ukazGradenj(token, { ukaz: "potrdi", id: z.id, zgostitev: z.zgostitev, podobne: true }, e.root, o);
+    const zagonov = () => klici.filter((a) => a.startsWith("workflow run zaupna-gradnja.yml")).length;
+    assert.equal(zagonov(), 1);
+    // prvi tek konca (tok je spet prost), sicer bi drugi predlog cakal ze zaradi zasedenega toka
+    st.teki = JSON.stringify([{ databaseId: 901, headSha: SHA, createdAt: new Date(Date.now() + 1000).toISOString() }]);
+    await gg.spremljajGradnje(e.root, o);
+    await gg.spremljajGradnje(e.root, o);
+    assert.equal((await gg.stanjeGradenj(token, e.root, o)).gradnje.find((x) => x.id === z.id)?.stanje, "koncano");
+    // drugi predlog (npr. Linina oznaka v pogovoru) po »podobne« NE steka sam
+    const z2 = (await gg.predlagajGradnjo(e.root, "zaupna-gradnja.yml", "main", o, "lina", false))!;
+    assert.equal(z2.stanje, "caka", "zaupna gradnja vedno caka lastnika");
+    assert.equal(zagonov(), 1);
+    const tel = await gg.telefonStanje(e.root, o);
+    assert.ok(!tel.tokovi.some((x) => x.tok === "zaupna-gradnja.yml"), "telefon ne dobi zaupnega toka");
+    assert.ok(!tel.gradnje.some((x) => x.tok === "zaupna-gradnja.yml"), "telefon ne dobi zaupnih gradenj");
+    await assert.rejects(gg.telefonPredlog(e.root, "zaupna-gradnja.yml", "main", o), "telefon zaupne gradnje ne predlaga");
+  });
+});
