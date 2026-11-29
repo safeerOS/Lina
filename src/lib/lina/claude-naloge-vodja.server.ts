@@ -325,6 +325,30 @@ async function shaDatoteke(p: string): Promise<{ sha: string; velikost: number }
   return { sha: createHash("sha256").update(b).digest("hex"), velikost: b.length };
 }
 
+/**
+ * NALOGA-84: datoteke varoval v drevesu brez gita (src/lib/lina, scripts) -> vrsta in vsebina. Mapa na poti, ki ni prava mapa
+ * (povezava, datoteka) ali je ni mogoce prebrati = null (ni mogoce preveriti). Primerjava pred in po patch: odloca drevo, ne glave diffa.
+ */
+async function odtisVaroval(koren: string): Promise<Map<string, string> | null> {
+  for (const m of ["src", "src/lib", "src/lib/lina", "scripts"]) {
+    const s = await lstat(path.join(koren, m)).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? undefined : null));
+    if (s === null || (s && !s.isDirectory())) return null;
+  }
+  const izid = new Map<string, string>();
+  for (const m of ["src/lib/lina", "scripts"]) {
+    const imena = await readdir(path.join(koren, m)).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? [] : null));
+    if (imena === null) return null;
+    for (const ime of imena) {
+      const rel = `${m}/${ime}`;
+      if (!jeDatotekaVaroval(rel)) continue;
+      const p = path.join(koren, rel);
+      const s = await lstat(p);
+      izid.set(rel, s.isFile() ? `f:${(await shaDatoteke(p)).sha}` : s.isSymbolicLink() ? `l:${await readlink(p)}` : `x:${s.mode}`);
+    }
+  }
+  return izid;
+}
+
 /** diff -ruN brez sledenja povezavam; obe mapi morata biti v isti nadmapi (poti a/x in b/x za patch -p1). */
 async function diffMap(d: DepsVodje, osnova: string, delo: string, izhod: string): Promise<void> {
   const prog = d.najdi("diff");
@@ -781,12 +805,18 @@ export async function zdruzi(
       await git(d, zd.pot, ["merge", "--abort"]);
       return { izid: "spor", zd, izpis: m.izpis };
     }
+    const zdruzeno = await gitOk(d, zd.pot, ["rev-parse", "HEAD"]);
     const p = await preizkusi(d, zd.pot, ukazi, zd.omejeno);
     if (p.izid !== "ok") {
       await gitOk(d, zd.pot, ["reset", "-q", "--hard", zd.glava]);
       return { izid: p.izid, zd, izpis: p.izpis };
     }
-    zd.glava = await gitOk(d, zd.pot, ["rev-parse", "HEAD"]);
+    // NALOGA-84: ukazi preizkusov (iz dela agenta) tecejo v worktree zdruzitve - commit med preizkusi bi prenesel nepregledano (tudi varovala)
+    if ((await gitOk(d, zd.pot, ["rev-parse", "HEAD"])) !== zdruzeno) {
+      await gitOk(d, zd.pot, ["reset", "-q", "--hard", zd.glava]);
+      return { izid: "spor", zd, izpis: "Linina zaveza: preizkusi so spremenili zgodovino zdruzitve (nov commit); zdruzi samo lastnik.", datoteke: [] };
+    }
+    zd.glava = zdruzeno;
   } else {
     const prog = d.najdi("patch");
     if (!prog) throw new Error("patch ni na voljo");
@@ -801,8 +831,21 @@ export async function zdruzi(
       okolje: d.okolje,
     });
     if (r.koda !== 0) return { izid: "spor", zd, izpis: r.izpis };
+    // NALOGA-76/84 (zaveza d): delo, ki spremeni datoteke varoval, Lina ne zdruzi sama (kot pri gitu); ni mogoce preveriti = ne zdruzi
+    const pred = await odtisVaroval(zd.pot);
+    const spremenjenaVarovala = async () => {
+      const po = await odtisVaroval(nova);
+      return pred && po ? [...new Set([...pred.keys(), ...po.keys()])].filter((k) => pred.get(k) !== po.get(k)) : null;
+    };
+    const sporVaroval = (v: string[] | null): IzidZdruzitve => (
+      { izid: "spor", zd, izpis: `Linina zaveza: delo spremeni datoteke varoval (${(v ?? ["ni mogoce preveriti"]).join(", ")}); zdruzi samo lastnik.`, datoteke: v ?? [] });
+    const varovala = await spremenjenaVarovala();
+    if (varovala === null || varovala.length) return sporVaroval(varovala);
     const p = await preizkusi(d, nova, ukazi, zd.omejeno);
     if (p.izid !== "ok") return { izid: p.izid, zd, izpis: p.izpis };
+    // preizkusi tecejo v novi mapi (ukazi projekta iz dela agenta): znova po njih, sicer bi preizkus sam zapisal datoteko varoval
+    const poPreizkusih = await spremenjenaVarovala();
+    if (poPreizkusih === null || poPreizkusih.length) return sporVaroval(poPreizkusih);
     zd.pot = nova;
     zd.n += 1;
   }
@@ -835,12 +878,18 @@ export async function osveziZIzvirnikom(d: DepsVodje, root: string, prej: Zdruzi
     await git(d, zd.pot, ["merge", "--abort"]);
     return { izid: "spor", zd, izpis: m.napaka || m.izpis };
   }
+  const zdruzeno = await gitOk(d, zd.pot, ["rev-parse", "HEAD"]);
   const p = await preizkusi(d, zd.pot, ukazi, zd.omejeno);
   if (p.izid !== "ok") {
     await gitOk(d, zd.pot, ["reset", "-q", "--hard", zd.glava]);
     return { izid: p.izid, zd, izpis: p.izpis };
   }
-  zd.glava = await gitOk(d, zd.pot, ["rev-parse", "HEAD"]);
+  // NALOGA-84: kot pri zdruzi - commit med preizkusi (ukazi iz dela agenta) ne pride v zdruzitev
+  if ((await gitOk(d, zd.pot, ["rev-parse", "HEAD"])) !== zdruzeno) {
+    await gitOk(d, zd.pot, ["reset", "-q", "--hard", zd.glava]);
+    return { izid: "spor", zd, izpis: "Linina zaveza: preizkusi so spremenili zgodovino zdruzitve (nov commit); zdruzi samo lastnik.", datoteke: [] };
+  }
+  zd.glava = zdruzeno;
   zd.osnova = glava;
   const dz = await diffZdruzitve(d, root, zd);
   zd.diff = dz.pot;

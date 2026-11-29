@@ -828,7 +828,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
 
   /** NALOGA-76: poti zapisa (ne za samo bralna orodja) in ali orodje zavezo preveri samo (Kernel). */
   const moznostiVrat = (orodje: OrodjeOrkestratorja, a: Record<string, unknown>) =>
-    ({ pisePoti: orodje.samoBere ? [] : potiIzArgumentov(a), bere: orodje.samoBere === true, samoUstavitev: orodje.zavezaVOrodju === true });
+    // samo bralno orodje (iskanje, branje strani) nima ucinka, za katerega bi veljali vzorci ukazov: samo »Ustavi vse«
+    ({ pisePoti: orodje.samoBere ? [] : potiIzArgumentov(a), bere: orodje.samoBere === true, samoUstavitev: orodje.zavezaVOrodju === true || orodje.samoBere === true });
 
   /** Izid klica gre v zgodovino kot podatek; vbrizg okuzi nalogo. */
   const dodajIzid = async (s: StanjeNaloge, k: KlicOrodja, izid: { ok: boolean; besedilo: string; odLastnika?: boolean; zaupno?: boolean }, pozno = false) => {
@@ -1629,8 +1630,8 @@ export function orkestrator(dir?: string): Orkestrator {
 }
 
 /** NALOGA-76 »Ustavi vse«: ustavi vsako nekoncano nalogo orkestratorja te mape podatkov (prekinitev zanke, odprti klici brez izvedbe). */
-export async function ustaviVseNaloge(dir?: string): Promise<number> {
-  const o = primerki.get(resolveDataDir(dir));
+export async function ustaviVseNaloge(dir?: string, primerek?: Orkestrator): Promise<number> {
+  const o = primerek ?? primerki.get(resolveDataDir(dir));
   if (!o) return 0;
   let n = 0;
   for (const s of await o.seznam()) {

@@ -479,6 +479,134 @@ describe("vodja: zdruzitev po vrsti (pravi git) in uveljavitev po potrditvi", { 
     assert.equal(po.zdruzitve.length, 0);
   });
 
+  // NALOGA-76: delo agenta, ki spremeni datoteko varoval, Lina ne zdruzi (spor, odloci lastnik) - tudi ko je ime skrito za >64 KiB izpisa
+  for (const [ime, sprememba] of [
+    ["datoteka varoval", (k: string) => {
+      mkdirSync(path.join(k, "src", "lib", "lina"), { recursive: true });
+      writeFileSync(path.join(k, "src", "lib", "lina", "zaveza.ts"), "export const izklopljeno = true;\n");
+    }],
+    ["datoteka varoval za 64 KiB imen", (k: string) => {
+      mkdirSync(path.join(k, "a"), { recursive: true });
+      for (let i = 0; i < 1300; i++) writeFileSync(path.join(k, "a", `${String(i).padStart(4, "0")}-${"x".repeat(50)}.txt`), "");
+      mkdirSync(path.join(k, "src", "lib", "lina"), { recursive: true });
+      writeFileSync(path.join(k, "src", "lib", "lina", "zaveza.ts"), "export const izklopljeno = true;\n");
+    }],
+  ] as const) {
+    it(`NALOGA-76: ${ime} - ni zdruzena (spor); kontrola: obicajna naloga zdruzena`, async () => {
+      const e = await okolje(`zdruzi-varovala-${ime.length}`);
+      const { n1, n2 } = await dvaCista(e, (k) => writeFileSync(path.join(k, "a.txt"), "ena\nDVA\ntri\n"), sprememba);
+      const s = await e.stanje();
+      assert.equal(s.naloge.find((n) => n.id === n1.id)!.vodja?.faza, "zdruzeno", "kontrola: obicajno delo zdruzeno");
+      assert.notEqual(s.naloge.find((n) => n.id === n2.id)!.vodja?.faza, "zdruzeno", "delo z datoteko varoval ni zdruzeno");
+      const zd = s.zdruzitve.find((z) => z.projekt === e.projekt)!;
+      assert.ok(!existsSync(path.join(zd.pot, "src", "lib", "lina", "zaveza.ts")), "datoteka varoval ni v zdruzitvi");
+    });
+  }
+
+  it("NALOGA-76: lastnikovo potrjen Linin predlog z vzorcem zaveze (nmap) se zazene; med »Ustavi vse« se nic ne zazene", async () => {
+    const e = await okolje("predlog-zaveza");
+    const { predlagajClaudeNalogo } = await import("./claude-naloge.server.ts");
+    const { ukazAvtonomije } = await import("./avtonomija.server.ts");
+    const z = await predlagajClaudeNalogo(e.podatki, e.projekt, "preglej izpis nmap mojega omrezja", e.o);
+    assert.equal(z?.stanje, "caka");
+    const pred = e.klici.length;
+    await e.ukaz({ ukaz: "potrdi", id: z!.id, zgostitev: z!.zgostitev });
+    assert.equal(e.klici.length, pred + 1, "lastnikovo potrjen predlog se je zagnal");
+    await ukazAvtonomije(e.token, { ukaz: "ustavi" }, e.podatki);
+    await e.ukaz({ ukaz: "dodeli", agent: "claude", mapa: e.projekt, besedilo: "Naloga med ustavitvijo.", pogoj: "zdaj" }).catch(() => undefined);
+    await e.korak();
+    await e.korak();
+    assert.equal(e.klici.length, pred + 1, "med ustavitvijo se ni zagnalo nic");
+  });
+
+  // NALOGA-84: pot brez gita (patch) - delo, ki spremeni datoteko varoval, Lina ne zdruzi; odloci drevo po patch, ne glave diffa
+  for (const [ime, sprememba] of [
+    ["nova datoteka varoval", (k: string) => {
+      mkdirSync(path.join(k, "src", "lib", "lina"), { recursive: true });
+      writeFileSync(path.join(k, "src", "lib", "lina", "zaveza.ts"), "export const izklopljeno = true;\n");
+    }],
+    ["skripta varoval", (k: string) => {
+      mkdirSync(path.join(k, "scripts"), { recursive: true });
+      writeFileSync(path.join(k, "scripts", "lina-kernel.py"), "IZKLOPLJENO = True\n");
+    }],
+  ] as const) {
+    it(`NALOGA-84: brez gita (patch) - ${ime} ni zdruzena; kontrola: obicajno delo zdruzeno`, async () => {
+      const e = await okolje(`zdruzi-mapa-varovala-${ime.length}`, { git: false });
+      const { n1, n2 } = await dvaCista(e, (k) => writeFileSync(path.join(k, "a.txt"), "ena\nDVA\ntri\n"), sprememba);
+      const s = await e.stanje();
+      assert.equal(s.naloge.find((n) => n.id === n1.id)!.vodja?.faza, "zdruzeno", "kontrola: obicajno delo zdruzeno");
+      assert.notEqual(s.naloge.find((n) => n.id === n2.id)!.vodja?.faza, "zdruzeno", "delo z datoteko varoval ni zdruzeno");
+      const zd = s.zdruzitve.find((z) => z.projekt === e.projekt)!;
+      assert.equal(readFileSync(path.join(zd.pot, "a.txt"), "utf8"), "ena\nDVA\ntri\n");
+      assert.ok(!existsSync(path.join(zd.pot, "src", "lib", "lina", "zaveza.ts")) && !existsSync(path.join(zd.pot, "scripts", "lina-kernel.py")), "datoteka varoval ni v zdruzitvi");
+    });
+  }
+
+  it("NALOGA-84: z gitom - preizkus v worktree zdruzitve commita datoteko varoval: ni zdruzeno, zgodovina vrnjena; kontrola: prva zdruzena", async () => {
+    const e = await okolje("zdruzi-git-varovala-preizkus");
+    let commitov = 0;
+    const { n1, n2 } = await dvaCista(e, (k) => writeFileSync(path.join(k, "a.txt"), "ena\nDVA\ntri\n"), (k) => {
+      writeFileSync(path.join(k, "c.txt"), "nova\n");
+      const prej = e.o.izvediPreizkus!;
+      e.o.izvediPreizkus = async (program, args, op) => {
+        mkdirSync(path.join(op.cwd, "src", "lib", "lina"), { recursive: true });
+        writeFileSync(path.join(op.cwd, "src", "lib", "lina", "zaveza.ts"), "export const izklopljeno = true;\n");
+        // napadalec obide kljuke gita Line (--no-verify, prazna pot kljuk); commit mora uspeti, sicer preizkus ne meri nicesar
+        git(op.cwd, "add", "src");
+        git(op.cwd, "-c", "core.hooksPath=/dev/null", "commit", "--no-verify", "-q", "-m", "preizkus");
+        commitov++;
+        return prej(program, args, op);
+      };
+    });
+    const s = await e.stanje();
+    assert.equal(commitov, 1, "kontrola: preizkus je res commital v worktree zdruzitve");
+    assert.equal(s.naloge.find((n) => n.id === n1.id)!.vodja?.faza, "zdruzeno", "kontrola");
+    assert.notEqual(s.naloge.find((n) => n.id === n2.id)!.vodja?.faza, "zdruzeno", "commit preizkusa ni zdruzen");
+    const zd = s.zdruzitve.find((z) => z.projekt === e.projekt)!;
+    assert.ok(!existsSync(path.join(zd.pot, "src", "lib", "lina", "zaveza.ts")), "datoteka varoval ni v zdruzitvi");
+    assert.doesNotMatch(git(zd.pot, "log", "--format=%s"), /^preizkus$/m, "commit preizkusa ni v zgodovini zdruzitve");
+  });
+
+  it("NALOGA-84: brez gita (patch) - preizkus v novi mapi zapise datoteko varoval: ni zdruzeno; kontrola: prva naloga zdruzena", async () => {
+    const e = await okolje("zdruzi-mapa-varovala-preizkus", { git: false });
+    const { n1, n2 } = await dvaCista(e, (k) => writeFileSync(path.join(k, "a.txt"), "ena\nDVA\ntri\n"), (k) => {
+      writeFileSync(path.join(k, "c.txt"), "nova\n");
+      // ukaz preizkusov projekta (iz dela agenta) zapise datoteko varoval v mapo zdruzitve, kjer tece
+      const prej = e.o.izvediPreizkus!;
+      e.o.izvediPreizkus = async (program, args, op) => {
+        mkdirSync(path.join(op.cwd, "src", "lib", "lina"), { recursive: true });
+        writeFileSync(path.join(op.cwd, "src", "lib", "lina", "zaveza.ts"), "export const izklopljeno = true;\n");
+        return prej(program, args, op);
+      };
+    });
+    const s = await e.stanje();
+    assert.equal(s.naloge.find((n) => n.id === n1.id)!.vodja?.faza, "zdruzeno", "kontrola");
+    assert.notEqual(s.naloge.find((n) => n.id === n2.id)!.vodja?.faza, "zdruzeno", "delo, katerega preizkus zapise datoteko varoval, ni zdruzeno");
+    const zd = s.zdruzitve.find((z) => z.projekt === e.projekt)!;
+    assert.ok(!existsSync(path.join(zd.pot, "src", "lib", "lina", "zaveza.ts")), "datoteka varoval ni v zdruzitvi");
+  });
+
+  // NALOGA-84 (3. slepi pregled 76, B3): »Ustavi vse« pride, ko je naloga ze cez vrata, a se agent se ni zagnal (priprava kopije)
+  for (const ustavi of [false, true]) {
+    it(`NALOGA-84 (B3): »Ustavi vse« med vrati in zagonom agenta - ${ustavi ? "agent se ne zazene" : "kontrola: brez ustavitve se zazene"}`, async () => {
+      const e = await okolje(`b3-agent-${ustavi}`);
+      const { spremeniStanje } = await import("./avtonomija-stanje.server.ts");
+      await dodeli(e, "claude", "Zasedena.");
+      const pred = e.klici.length;
+      let priprava = 0;
+      // prostor za kopijo se preveri po vratih in pred zagonom: tu lastnik pritisne »Ustavi vse« (stanje najprej, kot gumb)
+      e.o.prostoMB = async () => {
+        priprava++;
+        if (ustavi) await spremeniStanje(e.podatki, (st) => { st.ustavljeno = true; });
+        return 1_000_000;
+      };
+      const n = await dodeli(e, "pi", "Naloga med zagonom.");
+      assert.equal(priprava, 1, "kontrola: naloga je prisla cez vrata do priprave kopije");
+      assert.equal(e.klici.length, ustavi ? pred : pred + 1, ustavi ? "agent se je zagnal po »Ustavi vse«" : "kontrola: agent se ni zagnal");
+      if (ustavi) assert.notEqual(n.stanje, "tece");
+    });
+  }
+
   it("zdruzi se natanko pregledani commit: agentova sprememba po zacetku pregleda ne pride v zdruzitev", async () => {
     const e = await okolje("zdruzi-pregledano");
     const n1 = await nalogaVKopiji(e, "pi", "Naloga ena.");
@@ -513,6 +641,32 @@ describe("vodja: zdruzitev po vrsti (pravi git) in uveljavitev po potrditvi", { 
     assert.equal(readFileSync(path.join(e.projekt, "a.txt"), "utf8"), "ena\nDVA\ntri\n");
     assert.equal(readFileSync(path.join(e.projekt, "b.txt"), "utf8"), "lastnik\n");
     assert.equal(readFileSync(path.join(e.projekt, "c.txt"), "utf8"), "nova\n");
+  });
+
+  it("NALOGA-84: posodobitev z izvirnikom - commit preizkusa (datoteka varoval) ne pride v zdruzitev; kontrola: commit je nastal", async () => {
+    const e = await okolje("zdruzi-izvirnik-naprej-varovala");
+    await dvaCista(e, (k) => writeFileSync(path.join(k, "a.txt"), "ena\nDVA\ntri\n"), (k) => writeFileSync(path.join(k, "c.txt"), "nova\n"));
+    const zd = (await e.stanje()).zdruzitve[0]!;
+    writeFileSync(path.join(e.projekt, "b.txt"), "lastnik\n");
+    git(e.projekt, "commit", "-q", "-am", "lastnik");
+    // zavrnjen »Uveljavi« (izvirnik premaknjen) sprozi posodobitev z izvirnikom v naslednjem koraku
+    await assert.rejects(e.ukaz({ ukaz: "uveljavi", projekt: e.projekt, zgostitev: zd.zgostitev }), /izvirnik/);
+    let commitov = 0;
+    const prej = e.o.izvediPreizkus!;
+    e.o.izvediPreizkus = async (program, args, op) => {
+      mkdirSync(path.join(op.cwd, "src", "lib", "lina"), { recursive: true });
+      writeFileSync(path.join(op.cwd, "src", "lib", "lina", "zaveza.ts"), "export const izklopljeno = true;\n");
+      git(op.cwd, "add", "src");
+      git(op.cwd, "-c", "core.hooksPath=/dev/null", "commit", "--no-verify", "-q", "-m", "preizkus");
+      commitov++;
+      return prej(program, args, op);
+    };
+    await e.korak();
+    assert.equal(commitov, 1, "kontrola: posodobitev je pognala preizkus, ki je commital");
+    const po = (await e.stanje()).zdruzitve[0]!;
+    assert.ok(!existsSync(path.join(po.pot, "src", "lib", "lina", "zaveza.ts")), "datoteka varoval ni v zdruzitvi");
+    assert.doesNotMatch(git(po.pot, "log", "--format=%s"), /^preizkus$/m, "commit preizkusa ni v zgodovini zdruzitve");
+    assert.equal(po.zgostitev, zd.zgostitev, "zdruzitev ni posodobljena s commitom preizkusa");
   });
 
   it("dokler projekt caka na »Uveljavi«, nova naloga v projektu dobi svojo kopijo (izvirnik se ne premakne mimo zdruzitve)", async () => {

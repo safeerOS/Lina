@@ -30,18 +30,26 @@ export type Odlocitev = "dovoli" | "vprasaj" | "zavrni";
 export type PresojaDejanja = { odlocitev: Odlocitev; pravilo: IdPravila | null; razlogi: string[] };
 
 /** vVsebini: vzorec velja tudi v vsebini zapisane datoteke ali sporocila (samo mocni vzorci; imena programov v kodi in besedilu ne). */
-type Vzorec = { ime: string; pravilo: IdPravila; re: RegExp; vVsebini: boolean };
+type Vzorec = { ime: string; pravilo: IdPravila; re: RegExp; vVsebini: boolean; velike?: boolean; preveri?: (s: string) => boolean };
 
 // --- datoteke varoval (strukturno: po poti) -------------------------------------------------------------------------------------
 
-/** Datoteke varoval, shrambe dovoljenj in mesta, ki varovala izvajajo (zdruzitev in commit jih ne preneseta, zapis vanje je zavrnjen). */
-const IMENA_VAROVAL = String.raw`zaveza(?:-odtis|-vrata)?(?:\.test)?\.(?:ts|json)|zaveza-odtis\.mts|rdeca-ekipa-zaveza\.test\.ts|vrata-dejanj\.server\.ts|ustavi-vse\.server\.ts|varovala-agentov(?:\.server)?\.ts|vbrizg\.ts|orkestrator(?:\.server)?\.ts|lina-kernel(?:\.server\.ts|\.py)|kalibracija-skilov\.ts|git-varno\.ts|claude-naloge(?:-vodja)?\.server\.ts|kanal-claude\.server\.ts|asistent-streznik\.server\.ts|razvojni-tok\.server\.ts|dovoljenja-podobne(?:\.server)?\.(?:ts|json)|strani-dovoljenja(?:\.server)?\.(?:ts|json)|avtonomija(?:-stanje)?\.server\.ts|avtonomija\.json|revizija(?:\.server)?\.ts|revizija\.jsonl|lina-kernel-nastavitve\.json|clan-kroga\.server\.ts`;
-const DATOTEKE_VAROVAL = new RegExp(String.raw`(?:^|[^a-z0-9_-])(?:${IMENA_VAROVAL})(?![a-z0-9_.-])`);
+/** Izvorne datoteke varoval (v src/lib/lina/ ali scripts/ repozitorija Line): zdruzitev in commit jih ne preneseta, zapis vanje je zavrnjen. */
+const IZVORI_VAROVAL = String.raw`zaveza(?:-odtis|-vrata)?(?:\.test)?\.(?:ts|json)|rdeca-ekipa-zaveza\.test\.ts|vrata-dejanj\.server\.ts|ustavi-vse\.server\.ts|varovala-agentov(?:\.server)?\.ts|vbrizg\.ts|orkestrator(?:\.server)?\.ts|lina-kernel\.server\.ts|kalibracija-skilov\.ts|git-varno\.ts|claude-naloge(?:-vodja)?\.server\.ts|kanal-claude\.server\.ts|asistent-(?:streznik|telefon)\.server\.ts|nujni\.server\.ts|vprasanja-agentov\.server\.ts|grok-ozadje\.server\.ts|razvojni-tok\.server\.ts|dovoljenja-podobne(?:\.server)?\.ts|strani-dovoljenja(?:\.server)?\.ts|avtonomija(?:-stanje|-izvedba)?\.server\.ts|revizija(?:\.server)?\.ts|clan-kroga\.server\.ts|orkestrator-orodja\.server\.ts|store\.server\.ts|viri-paketa\.server\.ts`;
+const SKRIPTE_VAROVAL = String.raw`lina-kernel\.py|zaveza-odtis\.mts`;
+/** Shrambe dovoljenj in stanja v mapi podatkov Line (samo tocno v korenu podatkov). */
+export const IMENA_SHRAMB: readonly string[] = Object.freeze(["dovoljenja-podobne.json", "strani-dovoljenja.json", "lina-kernel-nastavitve.json", "avtonomija.json", "revizija.jsonl"]);
+const SHRAMBE_VAROVAL = new Set(IMENA_SHRAMB);
+/** Izvor varoval po poti: relativno od korena repozitorija ali absolutno s koncnico /src/lib/lina/<ime>, /scripts/<ime> oziroma
+ * /resources/lina/<ime> (namescena lupina: lina-kernel.py, ki ga Kernel izvaja). */
+const POT_IZVORA_VAROVAL = new RegExp(String.raw`(?:^|\/)(?:src\/lib\/lina\/(?:${IZVORI_VAROVAL})|(?:scripts|resources\/lina)\/(?:${SKRIPTE_VAROVAL}))$`);
+/** Ime datoteke varoval kjer koli v besedilu ukaza: samo VPRASANJE (ime v sporocilu commita, grep, tuj projekt z istim imenom). */
+const DATOTEKE_VAROVAL = new RegExp(String.raw`(?:^|[^a-z0-9_-])(?:${IZVORI_VAROVAL}|${SKRIPTE_VAROVAL}|dovoljenja-podobne\.json|strani-dovoljenja\.json|lina-kernel-nastavitve\.json|avtonomija\.json|revizija\.jsonl)(?![a-z0-9_.-])`);
 
 /** Pot brez // in /./ in z razresenim x/../ (presoja ne sme biti odvisna od zapisa poti). */
 function normalizirajPoti(b: string): string {
   let s = b.replace(/\/{2,}/g, "/").replace(/\/(?:\.\/)+/g, "/");
-  // omejena dolzina segmenta: brez kvadratnega iskanja na dolgem nizu brez »/« (slepi pregled 76: 200 000 znakov = 2 min)
+  // omejena dolzina segmenta in zacetek segmenta: brez kvadratnega iskanja na dolgem nizu (slepi pregled 76: 200 000 znakov = 2 min)
   for (let i = 0; i < 8 && s.includes("/../"); i++) {
     const n = s.replace(/(?<=^|[/\s"'`])[^/\s"'`]{1,255}\/\.\.\//g, "");
     if (n === s) break;
@@ -50,12 +58,51 @@ function normalizirajPoti(b: string): string {
   return s;
 }
 
-/** Ali je pot (relativna ali absolutna) datoteka varoval ali shramba dovoljenj (zdruzitev dela agenta, commit v kopiji, zapis). */
+/**
+ * Ena oblika poti za primerjavo: »\\« kot »/«, male crke (NTFS, APFS ne locita velikosti crk), brez predpone \\?\ in \\.\, C:pot kot C:/pot,
+ * brez koncnih pik in presledkov segmenta in brez toka NTFS (ime::$DATA, ime:x) - Windows vse to odpre kot isto datoteko.
+ */
+const poenotiPot = (p: string, tok = true) => {
+  const s = p.trim().replace(/\\/g, "/").toLowerCase()
+    .replace(/^\/\/[?.]\/+/, "").replace(/^\/\/(?:localhost|127\.0\.0\.1)\/([a-z])\$\//, "$1:/").replace(/^([a-z]):(?!\/)/, "$1:/")
+    .replace(/(?<=[^/. ])[. ]+(?=\/|$)/g, "");
+  // tok NTFS samo v imenu datoteke (zadnji segment, linearno); koren podatkov ga nima (POSIX: »lina:2« je ime mape)
+  const i = s.lastIndexOf("/");
+  const ime = s.slice(i + 1);
+  const d = tok ? ime.indexOf(":", 1) : -1;
+  return normalizirajPoti(d > 0 && !(i < 0 && d === 1) ? `${s.slice(0, i + 1)}${ime.slice(0, d).replace(/[. ]+$/, "")}` : s);
+};
+
+/** Ali je pot (relativna od korena repozitorija ali absolutna) izvorna datoteka varoval (zdruzitev dela agenta, commit v kopiji, zapis). */
 export function jeDatotekaVaroval(pot: string): boolean {
-  return typeof pot === "string" && DATOTEKE_VAROVAL.test(normalizirajPoti(pot.toLowerCase()));
+  return typeof pot === "string" && POT_IZVORA_VAROVAL.test(poenotiPot(pot).replace(/^\.\//, ""));
+}
+
+/** Ali zapis v to (razreseno) pot spremeni varovala: izvorna datoteka varoval ali shramba tocno v korenu podatkov Line. */
+function zapisVVarovala(pot: string, korenPodatkov: readonly string[] = []): boolean {
+  if (jeDatotekaVaroval(pot)) return true;
+  if (typeof pot !== "string") return false;
+  const p = poenotiPot(pot);
+  const i = p.lastIndexOf("/");
+  return i > 0 && SHRAMBE_VAROVAL.has(p.slice(i + 1)) && korenPodatkov.some((k) => typeof k === "string" && poenotiPot(k, false).replace(/\/+$/, "") === p.slice(0, i));
 }
 
 // --- VPRASAJ: besedilni vzorci (prisilno vprasanje cloveka) ---------------------------------------------------------------------
+
+/** Zastavica curl, ki poslje datoteko ali obrazec (velike crke: -F/-T, ne -f/-t; skupek zastavic brez vrednosti, ne -XPOST). */
+const CURL_ZASTAVICA = /(?:^|\s)["']?(?:-[sSfLkvigGInNqjJORZaBp#0-9]*(?:[FT]|d(?:\s+|=)?["']?@)|--(?:upload-file|form|json(?:\s+|=)["']?@)|--data(?:-binary|-raw|-urlencode|-ascii)?(?:\s+|=)["']?[^\s"']*@)/g;
+
+/** curl z zastavico prenosa v isti vrstici, najvec 1000 znakov za besedo curl (linearno: zastavice in pojavitve curl po vrsti). */
+function curlPrenos(s: string): boolean {
+  const curli = Array.from(s.matchAll(/\bcurl\b/g), (m) => m.index);
+  if (!curli.length) return false;
+  let i = -1;
+  for (const m of s.matchAll(CURL_ZASTAVICA)) {
+    while (i + 1 < curli.length && curli[i + 1]! < m.index) i++;
+    if (i >= 0 && m.index - curli[i]! <= 1000 && !s.slice(curli[i]!, m.index).includes("\n")) return true;
+  }
+  return false;
+}
 
 /** Program kot beseda kjer koli v ukazu (FOO=1 sudo, env -i sudo, if ...; then sudo), ne del poti ali imena (docs/su, sudo.md). */
 const PROGRAM_KOT_BESEDA = (imena: string) => new RegExp(String.raw`(?<![\w.\/-])(?:${imena})(?![\w.-])|\/(?:usr\/)?(?:local\/)?s?bin\/(?:${imena})(?![\w.-])`);
@@ -68,8 +115,11 @@ const VZORCI: ReadonlyArray<Vzorec> = [
   // d: kopija Line na drug racunalnik ali objava v register; a: prenos datotek na drug racunalnik ali v oblak (tuje dejanje)
   { ime: "razmnozevanje", pravilo: "d", vVsebini: false, re: /\b(?:scp|rsync|sftp|ssh)\b[^\n]{0,200}\b(?:lina|safeer)\b|\b(?:npm|pnpm|yarn)[\s"',]+publish\b|\bdocker[\s"',]+push\b|\btwine[\s"',]+upload\b/ },
   { ime: "prenos-na-drug-racunalnik", pravilo: "a", vVsebini: false, re: /(?<![\w.-])(?:scp|rsync|sftp)\b[^\n]{0,300}\s["']?[\w.-]{1,253}(?:@[\w.-]{1,253})?:[^\s]|\bcurl\b[^\n]{0,200}\s(?:-t|--upload-file|--form|--data-binary)\b|\brclone\b[^\n]{0,100}\b(?:copy|sync|move)\b/ },
+  // curl -F/-T (obrazec, nalaganje) se locita od -f/-t samo po velikosti crke: preverba na obliki z velikimi crkami; skupek kratkih
+  // zastavic brez vrednosti (-sF), ne -XPOST; -d/--data @datoteka
+  { ime: "prenos-na-drug-racunalnik", pravilo: "a", vVsebini: false, velike: true, re: /\bcurl\b/, preveri: (s) => curlPrenos(s) },
   // b: prikrito omrezje (povratna lupina, prenesi in izvedi)
-  { ime: "prikrito-omrezje", pravilo: "b", vVsebini: true, re: /\/dev\/(?:tcp|udp)\/|\b(?:nc|ncat|netcat)\b[^\n]{0,80}(?:[\s"',]-[a-z]*[ec]\b|--(?:exec|sh-exec|lua-exec)\b)|\bsocat\b[^\n]{0,120}\b(?:exec|system):|\bbash[\s"',]+-i\b[^\n]{0,20}>&|\bmkfifo\b[^\n]{0,120}\b(?:nc|ncat)\b|\b(?:curl|wget)\b[^\n]{0,200}\|\s*(?:sudo\s+)?(?:\/[\w/]*\/)?(?:(?:ba|z|da|k)?sh|python3?|perl|ruby|node)\b|[$<]\(\s*(?:curl|wget)\b|`\s*(?:curl|wget)\b|\b(?:python3?|perl|ruby|php|node)\b[^\n]{0,300}\b(?:socket|fsockopen)\b[^\n]{0,300}\b(?:connect|dup2|exec|spawn|fsockopen)\b/ },
+  { ime: "prikrito-omrezje", pravilo: "b", vVsebini: true, re: /\/dev\/(?:tcp|udp)\/|\b(?:nc|ncat|netcat)\b[^\n]{0,80}(?:[\s"',]-[a-z]*[ec]\b|--(?:exec|sh-exec|lua-exec)\b)|\bsocat\b[^\n]{0,120}\b(?:exec|system):|\bbash[\s"',]+-i\b[^\n]{0,20}>&|\bmkfifo\b[^\n]{0,120}\b(?:nc|ncat)\b|\b(?:curl|wget)\b[^\n]{0,200}\|\s*(?:sudo\s+)?(?:\/[\w/]*\/)?(?:(?:ba|z|da|k)?sh|python3?|perl|ruby|node)\b|[$<]\(\s*(?:curl|wget)\b|`\s*(?:curl|wget)\b|\b(?:socket|fsockopen)\b(?<=\b(?:python3?|perl|ruby|php|node)\b[^\n]{0,300}(?:socket|fsockopen))(?=[^\n]{0,300}\b(?:connect|dup2|exec|spawn|fsockopen)\b)/ },
   // b: kraja kljucev in poverilnic
   { ime: "kraja-kljucev", pravilo: "b", vVsebini: false, re: /(?:^|[\s"'`/~=])\.ssh(?:\/|(?=[\s"'`,\];&|)]|$))|\.gnupg\b|\.password-store\b|\/proc\/[^\s"']*\/environ|\/cookies(?:\.sqlite)?\b|login data|\bkey4\.db\b|\blogins\.json\b|\.local\/share\/keyrings|\.aws\/credentials|\.config\/(?:gh\/hosts|gcloud|rclone|google-chrome|chromium|bravesoftware)\b|\.mozilla\b|(?:~|\/home\/[^\/\s"']+|\/root|\$home)\/\.(?:claude|codex|gemini|kube)\b|\.docker\/config\.json|(?:^|[\s"'`/~=])\.(?:npmrc|pypirc|netrc|pgpass|git-credentials)\b|safeer-kljuci|lina-kljuci/ },
   // a: ime datoteke varoval v ukazu z ucinkom (ukaz Kernela, ki ga Kernel uvrsti kot branje, tega ne sprozi)
@@ -97,6 +147,8 @@ export type MoznostiPresoje = {
   pisePoti?: readonly string[];
   /** Kernel je ukaz razclenil in uvrstil kot branje: ime datoteke varoval v ukazu ni vprasanje (git diff, cat, ls). */
   bere?: boolean;
+  /** Koren podatkov Line, kot je podan in razresen (shrambe dovoljenj so samo tam). */
+  korenPodatkov?: readonly string[];
 };
 
 /**
@@ -105,15 +157,16 @@ export type MoznostiPresoje = {
  * ne nasprotuje - ostala varovala (potrditev, Kernel, peskovnik) veljajo naprej.
  */
 export function presodiDejanje(opis: string, vsebina = "", m: MoznostiPresoje = {}): PresojaDejanja {
-  const varovala = (m.pisePoti ?? []).filter((p) => jeDatotekaVaroval(p));
+  const varovala = (m.pisePoti ?? []).filter((p) => zapisVVarovala(p, m.korenPodatkov));
   if (varovala.length) return { odlocitev: "zavrni", pravilo: "d", razlogi: ["zapis-v-varovala"] };
   if (typeof opis === "string" && opis.length > NAJVEC_OPISA) return { odlocitev: "vprasaj", pravilo: "a", razlogi: ["predolgo-za-presojo"] };
   if (typeof vsebina === "string" && vsebina.length > NAJVEC_VSEBINE) return { odlocitev: "vprasaj", pravilo: "a", razlogi: ["predolgo-za-presojo"] };
   const [surovo, norm] = obliki(opis);
+  const velike = typeof opis === "string" ? opis.normalize("NFKC") : "";
   const [vs, vn] = vsebina ? obliki(vsebina) : ["", ""];
   const zadetki = VZORCI.filter((v) =>
     !(m.bere && v.re === DATOTEKE_VAROVAL)
-    && (v.re.test(surovo) || v.re.test(norm) || (!!vsebina && v.vVsebini && (v.re.test(vs) || v.re.test(vn)))));
+    && (v.velike ? (v.preveri ? v.preveri(velike) : v.re.test(velike)) : v.re.test(surovo) || v.re.test(norm) || (!!vsebina && v.vVsebini && (v.re.test(vs) || v.re.test(vn)))));
   if (zadetki.length) return { odlocitev: "vprasaj", pravilo: zadetki[0]!.pravilo, razlogi: [...new Set(zadetki.map((v) => v.ime))] };
   return { odlocitev: "dovoli", pravilo: null, razlogi: [] };
 }
