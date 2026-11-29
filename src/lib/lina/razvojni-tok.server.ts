@@ -466,6 +466,68 @@ export async function nastaviTestniPc(root: string, n: unknown): Promise<Nastavi
   return v;
 }
 
+// --- nastavitev testnega PC v vmesniku (naloga 49, tocka 3) -----------------------------------------------------------
+
+/** Polja obrazca (Nastavitve): naslov in uporabnik se sestavita v cilj ssh; samo lastnik; naslov ne gre v dnevnik ali model. */
+export type ObrazecTestnegaPc = { naslov: string; uporabnik: string; kljuc: string; nodeBin: string; npm: string; nodeModules: string; meja: string };
+export type StanjeTestnegaPc = { nastavljen: boolean; obrazec: ObrazecTestnegaPc | null };
+
+const vObrazec = (n: NastavitevTestnegaPc): ObrazecTestnegaPc => {
+  const i = n.cilj.indexOf("@");
+  return { uporabnik: n.cilj.slice(0, i), naslov: n.cilj.slice(i + 1), kljuc: n.kljuc ?? "", nodeBin: n.nodeBin, npm: n.npm, nodeModules: n.nodeModules, meja: n.meja };
+};
+const niz = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+export async function stanjeTestnegaPcLastnika(token: string | null, dir?: string): Promise<StanjeTestnegaPc> {
+  const root = resolveDataDir(dir);
+  await (await import("./auth.server.ts")).requireOwner(token, root);
+  const n = await preberiTestniPc(root);
+  return { nastavljen: !!n, obrazec: n ? vObrazec(n) : null };
+}
+
+/** Shrani nastavitev iz obrazca (preveri jo preveriNastavitevTestnegaPc: brez moznosti ssh, absolutne poti, meja 1-99999 M/G). */
+export async function shraniTestniPcLastnika(token: string | null, vhod: unknown, dir?: string): Promise<StanjeTestnegaPc> {
+  const root = resolveDataDir(dir);
+  await (await import("./auth.server.ts")).requireOwner(token, root);
+  const o = vhod && typeof vhod === "object" ? (vhod as Record<string, unknown>) : {};
+  const kljuc = niz(o.kljuc);
+  const n = {
+    cilj: `${niz(o.uporabnik)}@${niz(o.naslov)}`,
+    ...(kljuc ? { kljuc } : {}),
+    nodeBin: niz(o.nodeBin), npm: niz(o.npm), nodeModules: niz(o.nodeModules), meja: niz(o.meja) || "3G",
+  };
+  await nastaviTestniPc(root, n);
+  return stanjeTestnegaPcLastnika(token, root);
+}
+
+export type PreverbaTestnegaPc = { ok: boolean; stopnja: "ni-nastavitve" | "ssh" | "systemd" | "ok"; sporocilo: string };
+
+/**
+ * »Preveri povezavo«: isti ssh kot poln tek (BatchMode, ConnectTimeout, kljuc) in ista meja (systemd-run --user --scope). Sporocila so
+ * stalna besedila po izhodni kodi - stderr ssh (nosi naslov) se ne vrne, ne zapise in ne gre modelu.
+ */
+export async function preveriTestniPcLastnika(token: string | null, dir?: string, odv: OdvisnostiRazvoja = {}): Promise<PreverbaTestnegaPc> {
+  const root = resolveDataDir(dir);
+  await (await import("./auth.server.ts")).requireOwner(token, root);
+  const n = await preberiTestniPc(root);
+  if (!n) return { ok: false, stopnja: "ni-nastavitve", sporocilo: "Testni PC ni nastavljen (ali nastavitev ni veljavna)." };
+  const z = odv.zazeni ?? privzetoZazeni;
+  const ssh = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", ...(n.kljuc ? ["-i", n.kljuc] : []), n.cilj];
+  const meja = await z("ssh", [...ssh, "systemd-run --user --scope -q -p MemoryMax=64M -p MemorySwapMax=0 true"], { cwd: os.tmpdir(), rokMs: 30_000 });
+  if (meja.koda === 0) return { ok: true, stopnja: "ok", sporocilo: "Povezava deluje. Meja pomnilnika (systemd-run --user --scope) na testnem PC deluje." };
+  if (meja.koda === 255 || meja.koda === 124 || meja.koda === 127) {
+    return { ok: false, stopnja: "ssh", sporocilo: "Povezava ssh ni uspela: preverite naslov, uporabnika in ključ (prijava mora delovati brez gesla, BatchMode)." };
+  }
+  const gol = await z("ssh", [...ssh, "true"], { cwd: os.tmpdir(), rokMs: 30_000 });
+  if (gol.koda !== 0) return { ok: false, stopnja: "ssh", sporocilo: "Povezava ssh ni uspela: preverite naslov, uporabnika in ključ (prijava mora delovati brez gesla, BatchMode)." };
+  return {
+    ok: false,
+    stopnja: "systemd",
+    sporocilo: "Povezava ssh deluje, uporabniška seja systemd na testnem PC pa ne (meja pomnilnika ne bi delovala, poln tek bi padel). " +
+      "Na testnem PC enkrat poženite: sudo loginctl enable-linger <uporabnik>. Do takrat poln tek ni mogoč (Lina ne teče brez meje pomnilnika).",
+  };
+}
+
 const zig = (d = new Date()) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}-${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}${String(d.getSeconds()).padStart(2, "0")}`;
 
 /**
@@ -622,7 +684,10 @@ export async function potisniVejo(root: string, o: { mapa: string; commit: strin
  * opravljen pregled kode in uspel poln tek na testnem PC; veja na GitHubu mora biti PRAV na tem commitu (predlog prebere vrh veje).
  * Nastane predlog gradnje, ki ga potrdi lastnik (gradnje-github: potrdi -> gh workflow run); spremljanje prebere opozorila in sha256.
  */
-export async function sproziGradnjoNaGithubu(root: string, o: { tok: "gradnja.yml" | "racunalnik.yml"; veja: string; commit: string }, odv: OdvisnostiRazvoja = {}): Promise<import("./gradnje-github.server.ts").ZapisGradnje> {
+export async function sproziGradnjoNaGithubu(root: string, o: { tok: import("./gradnje-github.ts").Tok; veja: string; commit: string }, odv: OdvisnostiRazvoja = {}): Promise<import("./gradnje-github.server.ts").ZapisGradnje> {
+  // naloga 49: zaprt seznam tokov (gradnja.yml, racunalnik.yml in zaupna-gradnja.yml iz naloge 45) - vse gredo skozi ista vrata
+  const { jeTok } = await import("./gradnje-github.ts");
+  if (!jeTok(o.tok)) ni("Tok ni na zaprtem seznamu gradenj.");
   const pr = await razlogPregleda(root, o.commit);
   if (pr) ni(pr);
   if (!uspelTek(await preberi(root), o.commit)) ni("Za ta commit ni uspesnega polnega teka na testnem PC: gradnja na GitHubu se ne sprozi.");

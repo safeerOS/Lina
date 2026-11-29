@@ -14,6 +14,7 @@ import {
   ukazClaudeNalogFn,
   ukazGradenjFn,
   ukazN8nFn,
+  ukazOrkestratorjaFn,
 } from "@/lib/lina/functions.ts";
 import { t2 } from "./besedila.ts";
 import type { JavnaNaloga, JavnaZdruzitev, JavnoStanjeNalog, StanjeAgenta } from "@/lib/lina/claude-naloge.server.ts";
@@ -929,6 +930,29 @@ export function GradnjeKartica() {
   const [napaka, setNapaka] = useState("");
   const [sporocilo, setSporocilo] = useState("");
   const [zaposlen, setZaposlen] = useState(false);
+  // naloga 49: predlog lastnika, ki ga je streznik zavrnil zaradi manjkajocega pregleda (ponudi izbiro)
+  const [brezPregledaZa, setBrezPregledaZa] = useState<string | null>(null);
+
+  /** »Najprej preglej«: Lina dobi nalogo (lastnik jo je zacel v tem zavihku), da commit pregleda po razvojnem toku; gradnja ostane cakati. */
+  async function najprejPreglej(g: JavnaGradnja) {
+    if (!g.commit) return;
+    setZaposlen(true);
+    setNapaka("");
+    try {
+      // slepi pregled 49 #7: v lastnikov cilj gre samo commit (40 hex) in tok z zaprtega seznama - ime veje je besedilo z GitHuba
+      if (!/^[0-9a-f]{40}$/.test(g.commit)) return setNapaka(t("ghRCommit"));
+      const cilj = `Preglej kodo commita ${g.commit} pred gradnjo ${g.tok}: ustvari delovno kopijo, zazeni preizkuse in preglej_kodo za ta commit (osnova je privzeta veja, ne ta commit). Ne potiskaj in ne gradi.`;
+      const r = await ukazOrkestratorjaFn({ data: { ukaz: { vrsta: "nova", cilj } } });
+      if (r.ok) {
+        setBrezPregledaZa(null);
+        setSporocilo(t("ghPregledZacet"));
+      } else setNapaka(`${t("ghRSplosno")} (${r.razlog})`);
+    } catch {
+      setNapaka(t("ghRSplosno"));
+    } finally {
+      setZaposlen(false);
+    }
+  }
 
   const osvezi = useCallback(() => {
     void preberiStanjeGradenj(() => stanjeGradenjFn()).then((r) => {
@@ -963,6 +987,8 @@ export function GradnjeKartica() {
     try {
       const r = await ukazGradenjFn({ data: { ukaz: u } });
       if (!r.ok) {
+        // naloga 49 (tocka 5): commit brez pregleda - lastnik dobi izbiro »Najprej preglej« ali izrecno »Zgradi brez pregleda«
+        if (r.razlog === "pregled" && u.ukaz === "potrdi" && typeof u.id === "string") setBrezPregledaZa(u.id);
         setNapaka(opisRazlogaGradnje(r.razlog));
         osvezi();
         return false;
@@ -1005,7 +1031,7 @@ export function GradnjeKartica() {
           <select value={tok} onChange={(e) => setTok(e.target.value as Tok)} className={POLJE}>
             {stanje.tokovi.map((x) => (
               <option key={x.tok} value={x.tok}>
-                {x.vrsta === "apk" ? t("ghTokApk") : t("ghTokDeb")}
+                {x.vrsta === "apk" ? t("ghTokApk") : x.vrsta === "zaupno" ? t("ghTokZaupno") : t("ghTokDeb")}
               </option>
             ))}
           </select>
@@ -1037,7 +1063,7 @@ export function GradnjeKartica() {
       ) : (
         <ul className="divide-y divide-[var(--color-rule)]">
           {stanje.gradnje.map((g) => (
-            <GradnjaVrstica key={g.id} g={g} zaposlen={zaposlen} onUkaz={ukaz} onSporocilo={setSporocilo} />
+            <GradnjaVrstica key={g.id} g={g} zaposlen={zaposlen} onUkaz={ukaz} onSporocilo={setSporocilo} brezPregleda={brezPregledaZa === g.id && g.izvor === "lastnik" && g.tok !== "zaupna-gradnja.yml"} onPreglej={() => void najprejPreglej(g)} />
           ))}
         </ul>
       )}
@@ -1045,8 +1071,9 @@ export function GradnjeKartica() {
   );
 }
 
-function GradnjaVrstica({ g, zaposlen, onUkaz, onSporocilo }: { g: JavnaGradnja; zaposlen: boolean; onUkaz: (u: Record<string, unknown>) => Promise<boolean>; onSporocilo: (s: string) => void }) {
+function GradnjaVrstica({ g, zaposlen, onUkaz, onSporocilo, brezPregleda = false, onPreglej }: { g: JavnaGradnja; zaposlen: boolean; onUkaz: (u: Record<string, unknown>) => Promise<boolean>; onSporocilo: (s: string) => void; brezPregleda?: boolean; onPreglej?: () => void }) {
   const apk = g.tok === "gradnja.yml";
+  const zaupno = g.tok === "zaupna-gradnja.yml";
   // pregled 0225 A-3: deb se namesti kot skrbnik; pred namestitvijo lastnik vidi vejo, commit in sha256 in potrdi se enkrat
   const [potrjujem, setPotrjujem] = useState(false);
   // »Velja tudi za vse podobne« (isti tok, ista veja) velja samo za ZAGON; namestitev se vedno potrdi posebej
@@ -1056,7 +1083,7 @@ function GradnjaVrstica({ g, zaposlen, onUkaz, onSporocilo }: { g: JavnaGradnja;
     <li className="py-3 text-sm">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="font-semibold">{t(STANJE_GRADNJE[g.stanje])}</span>
-        <span>{apk ? t("ghTokApk") : t("ghTokDeb")} · {g.veja}</span>
+        <span>{apk ? t("ghTokApk") : zaupno ? t("ghTokZaupno") : t("ghTokDeb")} · {g.veja}</span>
         <span className="text-xs text-[var(--color-moss)]">{g.izvor === "lina" ? t("ghIzvorLina") : g.izvor === "telefon" ? t("ghIzvorTelefon") : t("ghIzvorLastnik")}</span>
         <span className="ml-auto text-xs tabular-nums text-[var(--color-brass)]">{ura(g.konec ?? g.ustvarjeno)}</span>
       </div>
@@ -1090,14 +1117,27 @@ function GradnjaVrstica({ g, zaposlen, onUkaz, onSporocilo }: { g: JavnaGradnja;
       <div className="mt-2 flex flex-wrap gap-2">
         {g.stanje === "caka" ? (
           <>
-            <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "potrdi", id: g.id, zgostitev: g.zgostitev, podobne })}>
+            <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "potrdi", id: g.id, zgostitev: g.zgostitev, podobne: podobne && !zaupno })}>
               {t("ghPotrdi")}
             </button>
-            <PodobneIzbira id={`podobne-gradnja-${g.id}`} izbrano={podobne} onIzbira={setPodobne} onemogoceno={zaposlen} />
+            {zaupno ? null : <PodobneIzbira id={`podobne-gradnja-${g.id}`} izbrano={podobne} onIzbira={setPodobne} onemogoceno={zaposlen} />}
             <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "odkloni", id: g.id })}>
               {t("ghOdkloni")}
             </button>
           </>
+        ) : null}
+        {g.stanje === "caka" && brezPregleda ? (
+          <div className="flex w-full flex-col gap-2" role="group" aria-label={t("ghRPregled")}>
+            <p className="text-xs text-[var(--color-signal)]">{t("ghBrezPregledaOpozorilo")}</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => onPreglej?.()}>
+                {t("ghNajprejPreglej")}
+              </button>
+              <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "potrdi", id: g.id, zgostitev: g.zgostitev, brezPregleda: true })}>
+                {t("ghBrezPregleda")}
+              </button>
+            </div>
+          </div>
         ) : null}
         {g.mapa ? (
           <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "odpri", id: g.id })}>

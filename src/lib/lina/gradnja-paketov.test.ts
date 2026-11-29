@@ -9,7 +9,6 @@ import {
   md5Datoteke,
   poisciNajnovejsiDeb,
   zgradiDebPaket,
-  zgradiApk,
   namestiApk,
 } from "./gradnja-paketov.server.ts";
 
@@ -97,40 +96,6 @@ test("zgradiDebPaket: simulacija gradnje z laznim izvajalcem", async () => {
     assert.ok(izid.pot?.endsWith("lina-lupina_0.2.14.2_amd64.deb"));
     assert.ok(izid.sha256);
     assert.ok(ukazi.some((u) => u.program === "dpkg-deb" && u.args[0] === "--root-owner-group"));
-  } finally {
-    await rm(tmp, { recursive: true, force: true });
-  }
-});
-
-test("zgradiApk: simulacija gradnje z laznim izvajalcem in ustavljanjem gradlew --stop", async () => {
-  const tmp = await mkdtemp(path.join(os.tmpdir(), "lina-test-apk-sim-"));
-  try {
-    const koren = path.join(tmp, "android");
-    await mkdir(koren, { recursive: true });
-    await writeFile(path.join(koren, "gradlew"), "#!/bin/bash\n", { mode: 0o755 });
-
-    const apkDir = path.join(koren, "app/build/outputs/apk/debug");
-    await mkdir(apkDir, { recursive: true });
-    await writeFile(path.join(apkDir, "app-debug.apk"), "nov debug apk");
-
-    const ukazi: Array<{ program: string; args: string[] }> = [];
-
-    const izid = await zgradiApk({
-      korenProjekta: koren,
-      razlicica: "debug",
-      podpisi: false,
-      izvedi: async (program, args) => {
-        ukazi.push({ program, args });
-        return { stdout: "", stderr: "" };
-      },
-    });
-
-    assert.equal(izid.ok, true);
-    assert.ok(izid.pot?.endsWith("app-debug.apk"));
-    assert.ok(izid.sha256);
-    assert.equal(izid.paket, "si.safeer.lina");
-    // Preveri, da je bil poklican --stop za pospravljanje ozadja
-    assert.ok(ukazi.some((u) => u.args.includes("--stop")));
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

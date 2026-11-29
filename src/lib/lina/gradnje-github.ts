@@ -10,7 +10,7 @@ export const REPOZITORIJ = "safeerOS/Lina";
 /** SHA-256 certifikata stalnega kljuca Line (CN=Safeer Lina), prebrano z apksigner iz zgrajenega APK 22. 11. 2026. */
 export const PODPIS_LINE = "166efb0a3c4afd12b036010eac681581d6821256ffb21565109074e52e8247bd";
 
-export type VrstaGradnje = "apk" | "deb";
+export type VrstaGradnje = "apk" | "deb" | "zaupno";
 /**
  * artefakt: ime artefakta s paketom (upload-artifact v .github/workflows); prenese se SAMO ta (gh run download -n), ne porocila
  * preizkusov in drugi artefakti (pregled 0225 A-4: gradnja.yml nalozi tudi globoka Gradle porocila »testna-porocila«).
@@ -18,6 +18,8 @@ export type VrstaGradnje = "apk" | "deb";
 export const TOKOVI = {
   "gradnja.yml": { vrsta: "apk", paket: "si.safeer.lina", podpis: PODPIS_LINE, privzetoMs: 12 * 60_000, artefakt: "lina-apk-debug" },
   "racunalnik.yml": { vrsta: "deb", paket: "lina-lupina", podpis: null, privzetoMs: 10 * 60_000, artefakt: "lina-deb" },
+  // naloga 49 (tocka 4): zaupna gradnja (naloga 45) - samo privzeta veja; izhodi so sifrirani za lastnika, Lina jih ne prenese in ne namesti
+  "zaupna-gradnja.yml": { vrsta: "zaupno", paket: "zaupno-izhodi", podpis: null, privzetoMs: 15 * 60_000, artefakt: "zaupno-izhodi" },
 } as const satisfies Record<string, { vrsta: VrstaGradnje; paket: string; podpis: string | null; privzetoMs: number; artefakt: string }>;
 export type Tok = keyof typeof TOKOVI;
 
@@ -224,7 +226,7 @@ export function razberiAnotacije(izpis: string): Anotacija[] {
 /** Ocena konca: zacetek + mediana trajanj prejsnjih uspesnih gradenj istega toka (ali privzeto). */
 export function oceniKonec(zacetek: number, trajanja: readonly number[], vrsta: VrstaGradnje): number {
   const t = trajanja.filter((x) => Number.isFinite(x) && x > 0).sort((a, b) => a - b);
-  const privzeto = vrsta === "apk" ? TOKOVI["gradnja.yml"].privzetoMs : TOKOVI["racunalnik.yml"].privzetoMs;
+  const privzeto = Object.values(TOKOVI).find((x) => x.vrsta === vrsta)?.privzetoMs ?? TOKOVI["racunalnik.yml"].privzetoMs;
   return zacetek + (t.length ? t[Math.floor((t.length - 1) / 2)]! : privzeto);
 }
 
@@ -274,8 +276,14 @@ export function sporociloIzida(g: {
   podpis: PodpisGradnje | null;
   anotacije: readonly Anotacija[];
 }): string {
-  const vrsta = TOKOVI[g.tok].vrsta === "apk" ? "APK za telefon" : "deb za racunalnik";
+  const vrsta = { apk: "APK za telefon", deb: "deb za racunalnik", zaupno: "zaupna (sifrirana)" }[TOKOVI[g.tok].vrsta];
   const ura = g.konec ? new Date(g.konec).toLocaleTimeString("sl-SI", { hour: "2-digit", minute: "2-digit" }) : "";
+  // naloga 49: zaupna gradnja nima paketa za prenos - izid je sifriran na GitHubu (artefakt zaupno-izhodi), odsifrira ga lastnik
+  if (TOKOVI[g.tok].vrsta === "zaupno") {
+    return g.zakljucek === "success"
+      ? `Zaupna gradnja (veja ${g.veja}) je uspela${ura ? ` ob ${ura}` : ""}. Izhodi so šifrirani za vaš ključ (artefakt zaupno-izhodi na GitHubu); Lina jih ne prenese in ne namesti. ${opozorilaCi(g.anotacije)}`
+      : `Zaupna gradnja (veja ${g.veja}) ni uspela${ura ? ` (${ura})` : ""}: ${g.zakljucek ?? "napaka"}. ${opozorilaCi(g.anotacije)} Podrobnosti so v zavihku Računalnik.`;
+  }
   if (g.zakljucek !== "success" || !g.mapa || !g.paket) {
     return `Gradnja ${vrsta} (veja ${g.veja}) ni uspela${ura ? ` (${ura})` : ""}: ${g.zakljucek ?? "napaka"}. ${opozorilaCi(g.anotacije)} Podrobnosti so v zavihku Računalnik.`;
   }

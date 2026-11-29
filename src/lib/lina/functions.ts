@@ -73,7 +73,7 @@ import { prekliciDovoljenje, seznamDovoljenj } from "./dovoljenja-podobne.server
 import { pozabiNastavitveSip, preberiNastavitveSip, shraniNastavitveSip, stanjeRegistracijeSip } from "./sip/sluzba-sip.server.ts";
 import { nastaviPot, pot } from "./pot.server.ts";
 import { llmConfigured } from "./llm.server.ts";
-import { asistentPogovor, asistentZgodovina } from "./asistent-pogovor.server.ts";
+import { asistentPogovor, asistentPogovorSibkejsi, asistentZgodovina } from "./asistent-pogovor.server.ts";
 import { govorZaBesedilo, prepisiZvok } from "./glas-pogovor.server.ts";
 import { koledarDodaj, koledarIzbrisi, koledarSeznam, koledarSpremeni } from "./koledar.server.ts";
 import { imenikSeznam, imenikShrani, imenikIzbrisi } from "./imenik.server.ts";
@@ -1142,6 +1142,38 @@ export const asistentFn = createServerFn({ method: "POST" })
     clearLegacyCookie();
     // Priponke preveri pripraviPriponke (vrsta po vsebini, velikost, ponudnik); tu gre naprej samo seznam.
     return asistentPogovor(String(data?.besedilo ?? ""), await sessionToken(), undefined, Array.isArray(data?.priponke) ? data.priponke : undefined);
+  });
+
+/** Naloga 49 (tocka 3): nastavitev testnega PC v Nastavitvah (samo lastnik). */
+export const testniPcFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeTestnegaPcLastnika } = await import("./razvojni-tok.server.ts");
+  return stanjeTestnegaPcLastnika(await sessionToken());
+});
+export const shraniTestniPcFn = createServerFn({ method: "POST" })
+  .validator((data: Record<string, unknown>) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { shraniTestniPcLastnika } = await import("./razvojni-tok.server.ts");
+    // ves obrazec gre funkciji, ki ima svoj seznam polj (opazanje 0096: ovoj ne nasteva polj)
+    return shraniTestniPcLastnika(await sessionToken(), data);
+  });
+export const preveriTestniPcFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { preveriTestniPcLastnika } = await import("./razvojni-tok.server.ts");
+  return preveriTestniPcLastnika(await sessionToken());
+});
+
+/** Naloga 49: lastnikov klik »Da, uporabi sibkejsega« (enkratna ponudba za eno sporocilo; id je iz odgovora asistentFn). */
+export const asistentSibkejsiFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: string }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    return asistentPogovorSibkejsi(typeof data?.id === "string" ? data.id : null, await sessionToken());
   });
 
 export const koledarSeznamFn = createServerFn({ method: "GET" }).handler(async () => {

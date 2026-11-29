@@ -2006,22 +2006,43 @@ celovitosti; neveljaven podpis = noben korak ni opravljen), orodja v `orkestrato
 - Pregled kode za commit: CodeRabbit (`review --agent --committed --base-commit <osnova> --dir <kopija>`, ce je namescen; izhod != 0 =
   zapis »ni na voljo«, prazen izpis = ni pregleda) + slepi pregled (locen klic modela programiranja, vhod samo `git diff osnova..vrh`,
   odgovor JSON). Vsaka najdba: popravljeno (novejsi commit s preizkusom) ali zavrnjeno (razlog + lastnikova potrditev). Ponovni pregled
-  ne izbrise najdb. Vrata tudi v `gradnje-github.server.ts potrdi()` (razlog `pregled`) - tudi gradnja iz zavihka za nepregledan commit.
-- Poln tek na testnem PC: nastavitev v Lini (`<podatki>/razvoj/testni-pc.json`, podpisana; NI vmesnika - `nastaviTestniPc`), arhiv commita
+  ne izbrise najdb. Vrata tudi v `gradnje-github.server.ts potrdi()` (razlog `pregled`) - tudi gradnja iz zavihka za nepregledan commit
+  (naloga 49: lastnik v zavihku izbere »Najprej preglej« ali izrecno »Zgradi brez pregleda«; glej razdelek naloge 49).
+- Poln tek na testnem PC: nastavitev v Lini (`<podatki>/razvoj/testni-pc.json`, podpisana; vmesnik v Nastavitvah od naloge 49), arhiv commita
   prek ssh, vsak korak z `systemd-run --user --scope -p MemoryMax`, izid samo zadnja vrstica `IZID t p b`, koda 0 brez povzetka TAP = 92,
   dnevniki v `<podatki>/razvoj/teki/`, padec = »VZROK: NEDOKAZAN«. Nedosegljiv = ni uspeha. `.gitattributes` z export-ignore/subst ustavi tek.
 - Potisk: origin natanko en naslov safeerOS/Lina (tudi pushurl), brez kavljev in --force; pregled zasebnosti VSEH commitov, ki jih ni na
   origin (avtor info@safeer.si; skrivnosti, IP domacega omrezja, domaca pot, uporabnisko ime). Preizkusne vrednosti v kodi sestavi iz
   delov (`["192", "168", ...].join(".")`), sicer pregled ustavi potisk. Znana omejitev: preizkusni vektorji skrivnosti (naloga 41) in
   spremembe tokov v podedovanih commitih ustavijo Linin potisk - tako vejo potisne vodja.
-- Gradnja: `sproziGradnjoNaGithubu(root, { tok, veja, commit })` - ena funkcija za sprozitev toka (tudi za nalogo 45); APK nikoli lokalni
-  Gradle; deb lokalno samo z `lokalno: true` (vidno v potrditvi) po pregledu in teku. Opozorila CI v sporocilu razvrscena po resnosti.
+- Gradnja: `sproziGradnjoNaGithubu(root, { tok, veja, commit })` - ena funkcija za sprozitev toka (zaprt seznam: gradnja.yml, racunalnik.yml,
+  zaupna-gradnja.yml od naloge 49); APK nikoli lokalni Gradle (tudi `zazeni_preizkuse` Gradla ne pozene, naloga 49); deb lokalno samo z
+  `lokalno: true` (vidno v potrditvi) po pregledu in teku. Opozorila CI v sporocilu razvrscena po resnosti.
 - Zaupen izid (varovalo naloge 41): samo bralna orodja nad kopijo TE naloge (realpath; argumenti kernel_ukaz vsi v kopiji, brez moznosti
   s potjo); izpis preizkusov, pregled kode, testni PC, splet, znanje, pomocnik so nezaupani.
 - »da« v namiznem pogovoru na vprasanje orkestratorja: prvi »da« pokaze predogled; potrdi sele »da« takoj za njim (5 min, isto vprasanje
   in zgostitev, en klic, geslo lastnika); »ne« zavrne takoj; vec cakajocih = ni enoznacno; predogled nad 800 znakov samo v zavihku.
-- Naloga po izteku meje kroga sama nadaljuje (vmesno porocilo), najvec 3 krogi. Odlog koraka, ki caka potrditev, med nadaljevanjem
-  drugih korakov NI narejen. Obvestilo »Orodja računalnika sem ugasnila.« tudi ob mirovanju in izklopu stikala.
+- Naloga po izteku meje kroga sama nadaljuje (vmesno porocilo), najvec 3 krogi. Odlog koraka, ki caka potrditev: naloga 49. Obvestilo
+  »Orodja računalnika sem ugasnila.« tudi ob mirovanju in izklopu stikala.
 - Ne zaprto: `kernel_ukaz` (npr. `sed -i`, `git commit`) in `dodeli_pomocniku` lahko z lastnikovo potrditvijo se vedno spremenita glavno
   drevo in tega razvojni tok ne vidi.
 
+## Dokoncanje razvojnega toka (naloga 49, 29. 11. 2026; lastnik: »Kadar dam Lini nalogo ne sme cakati dokler naloga ni koncana«, »Imam vnesenih vec api lina naj lahko preklaplja med njimi«, »Lina more tudi znati narediti enkripcijo ter delati z enkripcijo v javnem repozitoriju«)
+Preizkusi: `naloga-49-odlog.test.ts`, `naloga-49-sibkejsi.test.ts`, `naloga-49-razvoj.test.ts`.
+- Odlog potrditve (orkestrator.server.ts `odlozeni`): korak, ki caka lastnika, se odlozi; model dobi »CAKA LASTNIKA, nadaljuj z drugim«
+  (oznaka `odlozeno`, ni podatek za varovala), naloga dela naprej; drugi pisalni klici istega paketa se ne izvedejo. Odlocitev samo v
+  pomnilniku procesa (po zagonu novo vprasanje); »dovoli« = ena izvedba v zanki, izid kot sporocilo z oznako `izid` (varovala ga stejejo kot
+  izid orodja). Koncni odgovor ob cakajocih koracih = faza »caka-potrditev« brez `cakanje`, odgovor nasteje koda. Ne odlozi se: klic z
+  diska, `dodeli_pomocniku`, `vprasaj_lastnika`, vec kot 5, OKUZENA naloga (blokira kot prej).
+- »Da, uporabi sibkejsega« (pogovor na racunalniku): enkratna ponudba (128 bit, 10 min, samo lastnik, ne v zgodovini) za TO sporocilo;
+  ponovitev je samo odgovor modela (brez bliznjic kode); kratka potrditev (»da«, »ok«) ponudbe ne dobi; nastavitve se ne spremenijo.
+  ODPRTO: orkestrator pripne model za ves primerek (`privzetiKlicModela` `pripet`), ne za nalogo - zato gumba za nalogo orkestratorja ni.
+- Testni PC v Nastavitvah (`TestniPcKartica`): samo lastnik; »Preveri povezavo« = isti ssh in `systemd-run --user --scope` kot poln tek,
+  stalna sporocila brez naslova; brez seje systemd navodilo `loginctl enable-linger` (nadomestne poti s prlimit ni).
+- Zaupna gradnja: potisk zaupne kode (`predlagajDejanje`, `potisniZaupno`) zahteva pregled kode in uspel poln tek za commit (ob predlogu in
+  ob izvedbi). Zaupni tok samo za privzeto vejo, nikoli brez pregleda, nikoli z »velja za podobne«, ne na telefonu (telefonStanje ga
+  izpusti, aplikacija pozna samo APK in deb); izhodi se ne prenesejo in ne namestijo. ODPRTO za vodjo: pregled zaupne kode gre CodeRabbitu
+  ali modelu v oblaku.
+- Gradnja lastnika iz zavihka brez pregleda: samo predlog z izvorom »lastnik«, strogo `brezPregleda: true`, ne zaupna, ne s »podobne«;
+  zapis dobi oznako `brezPregleda`. Lina, telefon in oznaka v pogovoru brez pregleda nikoli ne gradijo.
+- Gradle: `zazeni_preizkuse` zavrne vsak ukaz z gradle/gradlew (podan ali privzet); omejitev: skripta npm, ki sama klice gradlew, ni zaprta.

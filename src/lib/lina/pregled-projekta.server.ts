@@ -183,10 +183,7 @@ export async function zaznajPregledProjekta(mapa: string): Promise<PregledProjek
     if (/kotlin|build\.gradle\.kts/i.test(vsebina) || ima("build.gradle.kts") || ima("settings.gradle.kts")) jeziki.add("Kotlin");
     if (/java|android/i.test(vsebina) || ima("build.gradle")) jeziki.add(/android/i.test(vsebina) ? "Android/Java" : "Java");
     testnaOrodja.add(/junit/i.test(vsebina) ? "Gradle / JUnit" : "Gradle test");
-    const gw = ima("gradlew") ? "./gradlew" : "gradle";
-    dodajUkaz(`${gw} test`);
-    if (/android/i.test(vsebina)) dodajUkaz(`${gw} testDebugUnitTest`);
-    else dodajUkaz(`${gw} check`);
+    // naloga 49 (odlocitev lastnika 19. 11. 2026): Gradle se lokalno ne poganja - preizkusi Androida gredo na CI (gradnja.yml), zato tu ni ukaza
   }
 
   // 3. Python

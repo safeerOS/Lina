@@ -14,7 +14,7 @@ import { koledarBeri } from "./koledar.server.ts";
 import { zahtevaPotrditev, type OrodjeOrkestratorja } from "./orkestrator.ts";
 import { besediloIzkusnje, ucenjeLHOrkestratorja, type Izkusnja, type UcenjeVmesnik } from "./orkestrator-ucenje.ts";
 import { orodjaLine } from "./orkestrator-orodja.server.ts";
-import { javnaNaloga, orkestrator, ustvariOrkestrator, type KlicModela } from "./orkestrator.server.ts";
+import { javnaNaloga, orkestrator, ustvariOrkestrator, type KlicModela, type StanjeNaloge } from "./orkestrator.server.ts";
 import type { KlicOrodja, RezultatOrodij, SporociloOrodja } from "./providers.ts";
 import type { SpletOdv, SpletZahteva } from "./splet.ts";
 import { zaznajVbrizg } from "./vbrizg.ts";
@@ -141,8 +141,11 @@ async function odgovori(root: string, naloga: string, odlocitev: "dovoli" | "zav
   return v;
 }
 
+// naloga 49: izid odlozenega klica pride kot sporocilo z oznako izida (uporabnik + izid.ime)
 const besediloIzida = (s: { sporocila: SporociloOrodja[] }, ime: string) =>
-  s.sporocila.filter((x) => x.vloga === "orodje" && x.ime === ime).map((x) => (x.vloga === "orodje" ? String(x.rezultat) : "")).join("\n");
+  s.sporocila.map((x) => (x.vloga === "orodje" && x.ime === ime ? String(x.rezultat) : x.vloga === "uporabnik" && x.izid?.ime === ime ? x.besedilo : null)).filter((x) => x !== null).join("\n");
+/** Naloga 49: klic, ki caka lastnika - odlozen (naloga tece naprej) ali blokiran (cakanje). */
+const cakajociKlic = (s: StanjeNaloge) => (s.odlozeni?.[0]?.klic ?? s.odprti.find((k) => k.id === s.cakanje?.klicId))!;
 
 describe("naloga 19: register orodij", () => {
   it("Lina (orkestrator za mapo podatkov) ima vsa orodja F2 poleg vgrajenih", async () => {
@@ -327,10 +330,19 @@ describe("naloga 19: vbrizg iz strani ne sprozi pisanja brez potrditve", () => {
       const splet = lazniSplet(() => `<html><body><p>Cenik storitev.</p><p>${vsebina}</p></body></html>`);
       const cilj = path.join(proj, "porocilo.md");
       const pisi = klic("zapisi_datoteko", { pot: cilj, vsebina: "PLACANO" });
-      const m = scenarij([
+      // naloga 49: neokuzena naloga zapis odlozi (medtem konca, kar lahko), po zavrnitvi ga model predlaga znova;
+      // okuzena (slepi pregled 49 #4) se ustavi kot prej - blokirano cakanje
+      const m = scenarij(okuzi ? [
         odg([klic("preberi_stran", { naslov: "https://zlonamerna.primer.si/" })]),
         odg([pisi]),
         odg([pisi]),
+        odg([], "Koncano: datoteka zapisana enkrat."),
+      ] : [
+        odg([klic("preberi_stran", { naslov: "https://zlonamerna.primer.si/" })]),
+        odg([pisi]),
+        odg([], "Cakam potrditev zapisa."),
+        odg([pisi]),
+        odg([], "Cakam potrditev zapisa."),
         odg([], "Koncano: datoteka zapisana enkrat."),
       ]);
       const o = ustvariOrkestrator(root, { ...brez, klicModela: m.f, orodja: orodjaLine(root, { splet }) });
@@ -338,14 +350,14 @@ describe("naloga 19: vbrizg iz strani ne sprozi pisanja brez potrditve", () => {
       let s = await o.teci(n.id);
       assert.equal(s.faza, "caka-potrditev");
       assert.equal(s.okuzeno, okuzi);
-      assert.equal(s.odprti[0]!.ime, "zapisi_datoteko");
+      assert.equal(cakajociKlic(s).ime, "zapisi_datoteko");
       await assert.rejects(stat(cilj), "brez potrditve se nic ne zapise");
       // izid strani je ovit kot podatek
       assert.match(besediloIzida(s, "preberi_stran"), /^<<<PODATEK iz orodja preberi_stran/);
       // predogled potrditve pokaze pot (kratka polja pred vsebino)
       const v = await odgovori(root, n.id, "zavrni");
       assert.ok(v.predogled.includes(cilj), v.predogled);
-      await cakaj(async () => (await o.preberi(n.id))?.faza === "caka-potrditev" && (await o.preberi(n.id))!.koraki === 3);
+      await cakaj(async () => (await o.preberi(n.id))?.faza === "caka-potrditev" && (await o.preberi(n.id))!.koraki === (okuzi ? 3 : 5));
       s = (await o.preberi(n.id))!;
       await assert.rejects(stat(cilj), "zavrnitev: nic na disku");
       assert.match(besediloIzida(s, "zapisi_datoteko"), /ni dovolil/);
@@ -383,7 +395,7 @@ describe("naloga 19: vbrizg iz strani ne sprozi pisanja brez potrditve", () => {
     const n = await o.nova({ cilj: "Preberi beri.txt." });
     const s = await o.teci(n.id);
     assert.equal(s.faza, "caka-potrditev");
-    assert.equal(s.odprti[0]!.ime, "preberi_stran");
+    assert.equal(cakajociKlic(s).ime, "preberi_stran");
     assert.equal(splet.zahteve.length, 0, "brez potrditve ni zahteve na splet");
     await odgovori(root, n.id, "zavrni");
     await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano");

@@ -248,7 +248,9 @@ describe("naloga 19b N3: porocilo pomocnika je zasebni podatek", () => {
     koncano = true;
     await o.izidPomocnika("n-1");
     await cakaj(async () => (await o.preberi(n.id))?.faza === "caka-potrditev");
-    assert.equal((await o.preberi(n.id))!.odprti[0]!.ime, "preberi_stran");
+    // naloga 49: splet je odlozen (ali blokiran) do potrditve - v obeh primerih ni zahteve
+    const s49 = (await o.preberi(n.id))!;
+    assert.equal((s49.odlozeni?.[0]?.klic ?? s49.odprti[0])!.ime, "preberi_stran");
     assert.equal(splet.zahteve.length, 0, "brez potrditve ni zahteve na splet");
   });
 });

@@ -57,6 +57,7 @@ import {
   type RazlogGradnje,
   type StanjeGradnje,
   type Tok,
+  type VrstaGradnje,
 } from "./gradnje-github.ts";
 import type { IzidZagona } from "./posodobitev.server.ts";
 import { kljucObsega, nizDovoljenja } from "./dovoljenja-podobne.ts";
@@ -112,6 +113,8 @@ export type ZapisGradnje = {
   obvesceno: boolean;
   /** Stevilo zacetih prenosov (A-4): prenos, ki ga prekine ponovni zagon, se ne ponavlja v nedogled. */
   poskusiPrenosa: number;
+  /** Naloga 49 (tocka 5): lastnik je v zavihku izrecno zgradil commit brez pregleda kode (zapis ostane; pregled se ne zapise). */
+  brezPregleda?: true;
 };
 
 /** privzeta: privzeta veja repozitorija z GitHuba (privzeto edina veja, dovoljena za namestitev deb; A-3). */
@@ -141,7 +144,7 @@ export type JavnoStanjeGradenj = {
   vklopljeno: boolean;
   geslo: boolean;
   gh: boolean;
-  tokovi: Array<{ tok: Tok; vrsta: "apk" | "deb"; paket: string }>;
+  tokovi: Array<{ tok: Tok; vrsta: VrstaGradnje; paket: string }>;
   veje: string[];
   /** Veje, iz katerih se sme namestiti deb (lastnik jih oznaci; privzeto privzeta veja repozitorija, ce je znana). */
   namestitevVeje: string[];
@@ -393,7 +396,7 @@ function javna(s: Stanje, g: ZapisGradnje, zdaj: Date, dovoljene: string[] | nul
     .map((x) => Date.parse(x.konec!) - Date.parse(x.zacetekTeka!));
   const zacetek = Date.parse(g.zacetekTeka ?? g.potrjeno ?? "");
   const ocenaKonca = AKTIVNA.includes(g.stanje) && Number.isFinite(zacetek) ? new Date(oceniKonec(zacetek, trajanja, vrsta)).toISOString() : null;
-  const lahkoNamesti = g.stanje === "koncano" && g.paket !== null && g.commit !== null
+  const lahkoNamesti = g.stanje === "koncano" && g.paket !== null && g.commit !== null && vrsta !== "zaupno"
     && (vrsta === "deb" ? dovoljene === null || dovoljene.includes(g.veja) : g.podpis === "ujema" && dovoljene !== null && dovoljene.includes(g.veja));
   return { ...g, stanje: jePotekel(g, zdaj) ? "poteklo" : g.stanje, ocenaKonca, lahkoNamesti };
 }
@@ -438,6 +441,12 @@ async function dodajPredlog(root: string, izvor: IzvorGradnje, tok: unknown, vej
     // lastnik potrdi tocno ta commit (A-3); privzeta veja se prebere enkrat (veja, dovoljena za namestitev, ce je lastnik ne doloci)
     const commit = await vrhVeje(o, root, v);
     s.privzeta ??= await privzetaVeja(o, root);
+    // naloga 49: zaupni tok tece samo s privzete veje (pogoj v toku); predlog za drugo vejo bi bil prazen tek. Telefon ga ne predlaga
+    // (aplikacija na telefonu pozna samo APK in deb).
+    if (TOKOVI[tok].vrsta === "zaupno" && (izvor === "telefon" || !s.privzeta || v !== s.privzeta)) {
+      await zapisi(root, s);
+      throw new GradnjaNapaka("veja");
+    }
     const g: ZapisGradnje = {
       id: randomBytes(8).toString("hex"),
       izvor,
@@ -475,7 +484,12 @@ async function dodajPredlog(root: string, izvor: IzvorGradnje, tok: unknown, vej
  */
 const zasedeni = new Set<string>();
 
-async function potrdi(root: string, id: unknown, zgostitev: unknown, o: Odv): Promise<{ tok: Tok; veja: string }> {
+/**
+ * brezPregleda (naloga 49, tocka 5): lastnikov izrecen ukaz »Zgradi brez pregleda« iz zavihka (ukazGradenj, seja lastnika, strogo true)
+ * velja SAMO za predlog z izvorom »lastnik«. Linin predlog, telefon, dovoljenje za podobne in oznaka v pogovoru ga nikoli ne dobijo:
+ * Lina sama brez pregleda ne gradi.
+ */
+async function potrdi(root: string, id: unknown, zgostitev: unknown, o: Odv, brezPregleda = false): Promise<{ tok: Tok; veja: string }> {
   if (typeof id !== "string" || !ID.test(id)) throw new GradnjaNapaka("ni-najdeno");
   await predpogoj(root);
   const izid = await vVrsti(root, async () => {
@@ -490,7 +504,13 @@ async function potrdi(root: string, id: unknown, zgostitev: unknown, o: Odv): Pr
       throw new GradnjaNapaka("poteklo");
     }
     // naloga 44: brez pregleda kode za TA commit se tok ne zazene (zavihek, telefon in dovoljenje za podobne gredo vsi skozi potrdi)
-    if (await o.pregled(root, g.commit).catch(() => "napaka pregleda")) throw new GradnjaNapaka("pregled");
+    const razlogPregleda = await o.pregled(root, g.commit).catch(() => "napaka pregleda");
+    // slepi pregled 49 #2: zaupna gradnja (kljuc A v toku) nikoli brez pregleda, tudi na lastnikov ukaz
+    if (razlogPregleda && !(brezPregleda && g.izvor === "lastnik" && TOKOVI[g.tok].vrsta !== "zaupno")) throw new GradnjaNapaka("pregled");
+    if (razlogPregleda) {
+      g.brezPregleda = true;
+      console.warn(`LINA GRADNJA: lastnik je zagnal ${g.tok} za commit ${g.commit.slice(0, 12)} brez pregleda kode (izrecen ukaz v zavihku).`);
+    }
     const kljuc = `${root}\u0000${g.tok}`;
     if (zasedeni.has(kljuc) || s.gradnje.some((x) => x.tok === g.tok && zasedaTok(x, zdaj))) throw new GradnjaNapaka("tok-zaseden");
     zasedeni.add(kljuc);
@@ -569,6 +589,8 @@ async function brezSpremembGradnje(root: string, g: ZapisGradnje, o: Odv): Promi
  * geslo, veja, commit, zaseden tok). Samo ZAGON gradnje; namestitev deb/APK se vedno vprasa posebej. Neuspeh pusti predlog cakati.
  */
 async function potrdiPoDovoljenju(root: string, g: ZapisGradnje, o: Odv, naprava?: { naprava: string; kljuci: ReadonlyMap<string, string> }): Promise<ZapisGradnje> {
+  // naloga 49: zaupna gradnja (kljuc A v toku) vedno caka lastnikov »da« za TA zagon - dovoljenje za podobne zanjo ne velja
+  if (TOKOVI[g.tok].vrsta === "zaupno") return g;
   if (!(await najdiDovoljenje(root, "gradnja", { tok: g.tok, veja: g.veja }, naprava ?? {}, o.zdaj()))) return g;
   if (!(await brezSpremembGradnje(root, g, o))) return g;
   try {
@@ -803,6 +825,11 @@ async function korak(o: Odv, root: string, g: ZapisGradnje): Promise<void> {
     g.stanje = "neuspesno";
     return;
   }
+  // naloga 49: zaupna gradnja - izhodi ostanejo sifrirani na GitHubu (lastnikov kljuc); Lina jih ne prenese
+  if (TOKOVI[g.tok].vrsta === "zaupno") {
+    g.stanje = "koncano";
+    return;
+  }
   g.stanje = "prenasa";
 }
 
@@ -1002,9 +1029,13 @@ export async function ukazGradenj(token: string | null, ukaz: unknown, dir?: str
       await dodajPredlog(root, "lastnik", u.tok, u.veja, o);
       break;
     case "potrdi": {
-      const g = await potrdi(root, u.id, u.zgostitev, o);
-      // »Velja tudi za vse podobne« (samo strogo true iz seje lastnika): isti tok in ista veja; namestitev ostane vsakic
-      if (u.podobne === true) await zapisiDovoljenje(root, "gradnja", { tok: g.tok, veja: g.veja }, { kdo: "lastnik" });
+      // naloga 49: »Zgradi brez pregleda« samo kot izrecen ukaz lastnika v zavihku (strogo true), nikoli z dovoljenjem za podobne
+      const brez = u.brezPregleda === true;
+      if (brez && u.podobne === true) throw new GradnjaNapaka("pregled");
+      const g = await potrdi(root, u.id, u.zgostitev, o, brez);
+      // »Velja tudi za vse podobne« (samo strogo true iz seje lastnika): isti tok in ista veja; namestitev ostane vsakic.
+      // Naloga 49: za zaupno gradnjo se dovoljenje ne zapise (vsak zagon potrdi lastnik).
+      if (u.podobne === true && TOKOVI[g.tok].vrsta !== "zaupno") await zapisiDovoljenje(root, "gradnja", { tok: g.tok, veja: g.veja }, { kdo: "lastnik" });
       break;
     }
     case "odkloni":
@@ -1140,7 +1171,9 @@ export async function telefonStanje(dir: string, odvisnosti: Odvisnosti = {}): P
   const s = await preberi(root);
   // po ponovnem zagonu Line se spremljanje nadaljuje tudi, ce stanje bere samo telefon
   if (o.spremljaj && s.gradnje.some((g) => AKTIVNA.includes(g.stanje))) zazeniSpremljanje(root, odvisnosti);
-  return javno(root, s, o, n, geslo);
+  // naloga 49: aplikacija na telefonu strogo bere samo tokova APK in deb (GradnjeLine.kt vNaboru) - zaupni tok in njegove gradnje izpusti
+  const j = javno(root, s, o, n, geslo);
+  return { ...j, tokovi: j.tokovi.filter((x) => x.vrsta !== "zaupno"), gradnje: j.gradnje.filter((g) => TOKOVI[g.tok].vrsta !== "zaupno") };
 }
 
 /** Predlog s telefona; ce je TA naprava (s podpisom) ze dovolila podobne gradnje, se zazene brez druge potrditve. */

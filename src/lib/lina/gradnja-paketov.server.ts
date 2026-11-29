@@ -1,12 +1,11 @@
 /**
  * Samodejna gradnja in preverjanje paketov Line (lastnik 28. 11. 2026):
  * 1. Debian (.deb) paket za namestitev na racunalnik (dpkg-deb --root-owner-group -b, posodobi.sh --preveri).
- * 2. Android APK paket za mobilno asistentko (Gradle assembleDebug, apksigner s kljucem Safeer, ./gradlew --stop).
+ * 2. (naloga 49: lokalna gradnja APK z Gradlom je odstranjena; APK gradi CI - gradnja.yml.)
  * 3. Brezzicna namestitev APK na telefon prek ADB (adb -s <naprava> install -r).
  *
  * Varnost:
  * - Brez osebnih poti v sporocilih ali dnevnikih (~ ali splosne poti).
- * - Gradle procesi se na koncu vedno ustavijo (./gradlew --stop).
  * - Preverjanje celovitosti in kontrolnih vsot (SHA-256, md5sums).
  * Komentarji brez sumnikov.
  */
@@ -249,137 +248,8 @@ async function copyDirRecursive(src: string, dst: string): Promise<void> {
 }
 
 // --- Android APK paket ----------------------------------------------------------------------------------------------
+// naloga 49: lokalna gradnja APK (zgradiApk, Gradle) je odstranjena - nima klicatelja; APK gradi samo CI (gradnja.yml, zgradi_apk).
 
-export type MoznostiApkGradnje = {
-  korenProjekta: string; // npr. pot do openline/android z gradlew
-  razlicica?: "debug" | "release";
-  podpisi?: boolean;
-  izhodnaMapa?: string;
-  izvedi?: IzvajalecUkazov;
-};
-
-export type IzidApkGradnje = {
-  ok: boolean;
-  pot?: string;
-  sha256?: string;
-  velikostBajtov?: number;
-  podpisan?: boolean;
-  paket?: string;
-  versionName?: string;
-  versionCode?: number;
-  napaka?: string;
-};
-
-export async function zgradiApk(moznosti: MoznostiApkGradnje): Promise<IzidApkGradnje> {
-  const izvedi = moznosti.izvedi ?? privzetiIzvajalec;
-  const koren = path.resolve(moznosti.korenProjekta);
-  const gradlew = path.join(koren, "gradlew");
-  const gwStat = await stat(gradlew).catch(() => null);
-  if (!gwStat) {
-    return { ok: false, napaka: `gradlew ni bil najden v ${koren}.` };
-  }
-
-  const home = os.homedir();
-  const androidHome = process.env.ANDROID_HOME || path.join(home, "Android/Sdk");
-  const javaHome = process.env.JAVA_HOME || "/usr/lib/jvm/java-17-openjdk-amd64";
-  const okolje: NodeJS.ProcessEnv = {
-    ...process.env,
-    ANDROID_HOME: androidHome,
-    JAVA_HOME: javaHome,
-    PATH: `${path.join(javaHome, "bin")}:${process.env.PATH || ""}`,
-  };
-
-  const opravilo = moznosti.razlicica === "release" ? "assembleRelease" : "assembleDebug";
-
-  try {
-    await izvedi(gradlew, ["--max-workers=2", opravilo], {
-      cwd: koren,
-      env: okolje,
-      timeout: 300_000,
-    });
-  } catch (e: unknown) {
-    const err = e as { stderr?: string; stdout?: string; message?: string };
-    const errText = (err.stderr || err.stdout || err.message || "Gradnja APK ni uspela").slice(0, 500);
-    return { ok: false, napaka: `Gradle gradnja ni uspela: ${errText}` };
-  } finally {
-    // Obvezno ciscenje za seboj po pravilih projekta (AGENTS.md)
-    await izvedi(gradlew, ["--stop"], { cwd: koren, env: okolje }).catch(() => undefined);
-  }
-
-  const debugApk = path.join(koren, "app/build/outputs/apk/debug/app-debug.apk");
-  const apkStat = await stat(debugApk).catch(() => null);
-  if (!apkStat || !apkStat.isFile()) {
-    return { ok: false, napaka: "Zgrajen app-debug.apk ni bil najden v app/build/outputs/apk/debug." };
-  }
-
-  let koncniApk = debugApk;
-  let podpisan = false;
-
-  if (moznosti.podpisi !== false) {
-    const keystore = path.join(home, ".config/safeer-kljuci/lina-android.jks");
-    const gesloDat = path.join(home, ".config/safeer-kljuci/lina-android.geslo");
-    const apksigner = path.join(androidHome, "build-tools/36.0.0/apksigner");
-
-    const ksStat = await stat(keystore).catch(() => null);
-    const gStat = await stat(gesloDat).catch(() => null);
-    const asStat = await stat(apksigner).catch(() => null);
-
-    if (ksStat && gStat && asStat) {
-      const izhodna = moznosti.izhodnaMapa ? path.resolve(moznosti.izhodnaMapa) : path.dirname(debugApk);
-      await mkdir(izhodna, { recursive: true }).catch(() => undefined);
-      const podpisanApk = path.join(izhodna, "lina-app-signed-debug.apk");
-      await copyFile(debugApk, podpisanApk);
-
-      try {
-        await izvedi(apksigner, [
-          "sign",
-          "--ks",
-          keystore,
-          "--ks-pass",
-          `file:${gesloDat}`,
-          "--ks-key-alias",
-          "lina",
-          podpisanApk,
-        ]);
-        await izvedi(apksigner, ["verify", "--print-certs", podpisanApk]);
-        koncniApk = podpisanApk;
-        podpisan = true;
-      } catch (e: unknown) {
-        const err = e as { stderr?: string; message?: string };
-        return { ok: false, napaka: `Podpisovanje APK ni uspelo: ${(err.stderr || err.message || "").slice(0, 300)}` };
-      }
-    }
-  }
-
-  const stKoncni = await stat(koncniApk);
-  const sha = await sha256Datoteke(koncniApk);
-
-  let versionName = "0.2.14";
-  let versionCode = 214;
-  const aaptPath = path.join(androidHome, "build-tools/36.0.0/aapt");
-  if (await stat(aaptPath).catch(() => null)) {
-    try {
-      const aRes = await izvedi(aaptPath, ["dump", "badging", koncniApk]);
-      const mVerName = aRes.stdout.match(/versionName='([^']+)'/);
-      const mVerCode = aRes.stdout.match(/versionCode='([^']+)'/);
-      if (mVerName && mVerName[1]) versionName = mVerName[1];
-      if (mVerCode && mVerCode[1]) versionCode = parseInt(mVerCode[1], 10);
-    } catch {
-      // uporabi privzeto
-    }
-  }
-
-  return {
-    ok: true,
-    pot: koncniApk,
-    sha256: sha,
-    velikostBajtov: stKoncni.size,
-    podpisan,
-    paket: "si.safeer.lina",
-    versionName,
-    versionCode,
-  };
-}
 
 // --- Namestitev APK na telefon prek ADB ------------------------------------------------------------------------------
 
