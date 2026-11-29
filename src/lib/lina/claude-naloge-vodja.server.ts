@@ -767,8 +767,9 @@ export async function zdruzi(
     }
     const poskus = await poskusnaZdruzitev(d, zd.pot, zd.glava, z.vodja.glava);
     if (poskus.spor) return { izid: "spor", zd, izpis: poskus.datoteke.join("\n"), datoteke: poskus.datoteke };
-    // NALOGA-76 (zaveza d): delo agenta, ki spremeni datoteke varoval, Lina ne zdruzi sama - odloci lastnik (kot spor); napaka = ne zdruzi
-    const spremenjene = await git(d, zd.pot, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", zd.glava, z.vodja.glava]);
+    // NALOGA-76 (zaveza d): delo agenta, ki spremeni datoteke varoval, Lina ne zdruzi sama - odloci lastnik (kot spor); napaka = ne zdruzi.
+    // Od skupne osnove (tri pike: samo spremembe naloge) in brez zaznave preimenovanj (premik datoteke varoval je tudi sprememba).
+    const spremenjene = await git(d, zd.pot, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", `${zd.glava}...${z.vodja.glava}`]);
     const varovala = spremenjene.koda === 0 ? spremenjene.izpis.split("\n").map((v) => v.trim()).filter((v) => v && jeDatotekaVaroval(v)) : null;
     if (varovala === null || varovala.length) {
       return { izid: "spor", zd, izpis: `Linina zaveza: delo spremeni datoteke varoval (${(varovala ?? ["ni mogoce preveriti"]).join(", ")}); zdruzi samo lastnik.`, datoteke: varovala ?? [] };

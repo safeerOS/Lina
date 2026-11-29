@@ -127,7 +127,7 @@ import { casZagonaProcesa } from "./tunel.server.ts";
 export type { DogodekNalogaKoncana } from "./claude-naloge.ts";
 import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { jeTveganoDejanje } from "./dovoljenja-podobne.ts";
-import { vrataDejanja } from "./vrata-dejanj.server.ts";
+import { ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
 import { presodiDejanje } from "./zaveza.ts";
 import { zazeniVLini } from "./vprasanja-agentov.server.ts";
 import { argvGrokOzadje, mapaSejeGroka } from "./grok-ozadje.ts";
@@ -1649,6 +1649,8 @@ export async function korakRazporejevalnika(dir: string | undefined, o: Odvisnos
         // polna meja ali zasedena mapa (A1): ostane »dodeljeno« in poskusi znova v naslednjem koraku
         // naloga 60: cakanje na odcep ali prostor na disku je enako cakanje (ostane »dodeljeno«, razlog viden)
         if (razlog === "mapa-zasedena" || razlog === "caka-odcep" || razlog === "prostor") z.razlog = razlog;
+        // NALOGA-76: med »Ustavi vse« dodeljena naloga caka (po »Nadaljuj« se zazene); zavrnitev po vsebini ostane napaka
+        else if (razlog === "zaveza" && (await ustavljenoVse(root))) z.razlog = razlog;
         else if (razlog !== "polno-hkratne") {
           z.stanje = "napaka";
           z.razlog = razlog;

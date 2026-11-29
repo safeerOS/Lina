@@ -78,18 +78,58 @@ describe("Ustavi vse (NALOGA-76)", { concurrency: 1 }, () => {
 
 /** Vsak vhod z ucinkom in kako je vezan na vrata. Nov vhod brez vrat = dodaj ga sem in vezi; brisanje vrstice je sprememba izdaje. */
 const VEZAVE: Array<[string, RegExp]> = [
-  ["orkestrator.server.ts", /vrataDejanja\(root, "orkestrator", \.\.\.razdeliArgumente\(k\.ime, k\.argumenti\)\)/],
+  ["orkestrator.server.ts", /vrataDejanja\(root, "orkestrator", \.\.\.razdeliArgumente\(k\.ime, k\.argumenti\), potiIzArgumentov\(k\.argumenti\)\)/],
+  ["orkestrator.server.ts", /const vrataOdlog = orodje\.razred === "branje" \? null : await vrataDejanja\(/],
+  ["asistent-streznik.server.ts", /if \(await ustavljenoVse\(this\.m\.root\)\) throw new Napaka\(503/],
   ["claude-naloge.server.ts", /vrataDejanja\(root, OPIS_AGENTOV\[agent\]\.ozadje === true \? "grok-ozadje" : "agent-claude"/],
   ["claude-naloge.server.ts", /presodiDejanje\([^)]*\)\.odlocitev === "dovoli" && !pregledOdhodnega/],
-  ["lina-kernel.server.ts", /vrataDejanja\(resolveDataDir\(dir\), "kernel", JSON\.stringify\(v\)\)/],
+  ["lina-kernel.server.ts", /vrataDejanja\(resolveDataDir\(dir\), "kernel", \.\.\.razdeliArgumente\(`kernel_\$\{v\.vrsta\}`, v as Record<string, unknown>\), potiIzArgumentov\(v as Record<string, unknown>\)\)/],
   ["kanal-claude.server.ts", /vrataDejanja\(this\.root, "kanal-claude", `\$\{orodje\}/],
   ["kanal-claude.server.ts", /vrataDejanja\(this\.root, "kanal-claude", `\$\{dejanje\}/],
   // n8n, gradnje GitHub, avtonomija, narocila, dodatki in n8n s telefona: samodejna odobritev gre samo prek najdiDovoljenje (vrata so v njem)
   ["dovoljenja-podobne.server.ts", /vrataDejanja\(root, "dovoljenje-podobne", /],
   ["razvojni-tok.server.ts", /jeDatotekaVaroval\(v\)\)/],
   ["claude-naloge-vodja.server.ts", /jeDatotekaVaroval\(v\)\)/],
+  ["claude-naloge-vodja.server.ts", /"--no-renames", "--name-only", `\$\{zd\.glava\}\.\.\.\$\{z\.vodja\.glava\}`/],
+  ["claude-naloge.server.ts", /razlog === "zaveza" && \(await ustavljenoVse\(root\)\)/],
   ["orkestrator.ts", /poskusVplivanja\(besedilo\.slice/],
 ];
+
+describe("vrata: simbolna povezava do datoteke varoval (slepi pregled 76, najdba 3)", () => {
+  it("zapis v povezavo x -> avtonomija.json je zavrnjen (presoja vidi razreseno pot); obicajna povezava ne", async () => {
+    const { mkdir, symlink, writeFile } = await import("node:fs/promises");
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-n76-pov-"));
+    await mkdir(path.join(dir, "podatki"));
+    await writeFile(path.join(dir, "podatki", "avtonomija.json"), "{}");
+    await writeFile(path.join(dir, "podatki", "porocilo.md"), "x");
+    await symlink(path.join(dir, "podatki", "avtonomija.json"), path.join(dir, "x"));
+    await symlink(path.join(dir, "podatki", "porocilo.md"), path.join(dir, "y"));
+    const zx = await vrataDejanja(dir, "orkestrator", "zapisi_datoteko x", "{}", [path.join(dir, "x")]);
+    assert.equal(zx.odlocitev, "zavrni");
+    assert.ok(zx.razlogi.includes("datoteka-varoval"));
+    assert.equal((await vrataDejanja(dir, "orkestrator", "zapisi_datoteko y", "x", [path.join(dir, "y")])).odlocitev, "dovoli", "kontrola");
+    // nova datoteka v mapi, ki je povezava: razresi se mapa
+    await symlink(path.join(dir, "podatki"), path.join(dir, "m"));
+    assert.equal((await vrataDejanja(dir, "orkestrator", "zapisi_datoteko", "{}", [path.join(dir, "m", "avtonomija.json")])).odlocitev, "zavrni");
+  });
+});
+
+describe("Ustavi vse z naprave (slepi pregled 76, najdba 4)", () => {
+  it("pokvarjena datoteka: ustavitev z naprave zapise ustavljeno stanje; zdrava ohrani pravila in je ustavljena", async () => {
+    const { writeFile } = await import("node:fs/promises");
+    const { ustaviVseZNaprave } = await import("./ustavi-vse.server.ts");
+    const { preberiStanje } = await import("./avtonomija-stanje.server.ts");
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-n76-nap-"));
+    await writeFile(path.join(dir, "avtonomija.json"), "{pokvarjeno");
+    await ustaviVseZNaprave(dir, "telefon-1");
+    const b = await preberiStanje(dir);
+    assert.equal(b.pokvarjeno, false, "datoteka je ponastavljena");
+    assert.equal(b.stanje?.ustavljeno, true);
+    const dir2 = await mkdtemp(path.join(tmpdir(), "lina-n76-nap2-"));
+    await ustaviVseZNaprave(dir2, "telefon-1");
+    assert.equal(await ustavljenoVse(dir2), true);
+  });
+});
 
 describe("vrata zaveze na vseh vhodih z ucinkom", () => {
   for (const [datoteka, vzorec] of VEZAVE) {

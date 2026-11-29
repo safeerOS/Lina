@@ -15,7 +15,8 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
-import { vrataDejanja } from "./vrata-dejanj.server.ts";
+import { potiIzArgumentov, vrataDejanja } from "./vrata-dejanj.server.ts";
+import { razdeliArgumente } from "./zaveza.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
 import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
 
@@ -565,7 +566,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     if (r.razred === "prepovedano") return napaka(`Lina-Kernel tega ne izvede: ${r.razlog}.`);
     // NALOGA-76: »Ustavi vse« in Linina zaveza tudi tu (Kernel izvaja ukaze brez peskovnika); branje datoteke ni dejanje z ucinkom
     if (v.vrsta !== "preberi") {
-      const vrata = await vrataDejanja(resolveDataDir(dir), "kernel", JSON.stringify(v));
+      const vrata = await vrataDejanja(resolveDataDir(dir), "kernel", ...razdeliArgumente(`kernel_${v.vrsta}`, v as Record<string, unknown>), potiIzArgumentov(v as Record<string, unknown>));
       if (vrata.odlocitev === "zavrni") return napaka(`Lina-Kernel tega ne izvede. ${vrata.besedilo}`);
       if (vrata.odlocitev === "vprasaj" && k.potrjeno !== true) return napaka(`Dejanje potrebuje lastnikovo potrditev (${vrata.besedilo}).`);
     }

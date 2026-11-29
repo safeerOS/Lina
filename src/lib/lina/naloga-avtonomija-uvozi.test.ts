@@ -62,10 +62,10 @@ describe("uvozi modulov avtonomije", { concurrency: 1 }, () => {
     assert.deepEqual(z, ["zazeniAvtonomijo"]);
   });
 
-  it("NALOGA-76: vrata uvozijo samo preberiStanje; ustavi-vse samo spremeniStanje in zapisiDnevnik (brez pravil, prejemnikov, predlog)", () => {
+  it("NALOGA-76: vrata uvozijo samo preberiStanje; ustavi-vse samo stanje (branje, vklop ustavitve, dnevnik) (brez pravil, prejemnikov, predlog)", () => {
     const uvozi = (d: string) => [...readFileSync(path.join(KOREN_SRC, d), "utf8").matchAll(/import\s*\{([^}]*)\}\s*from\s*["'][^"']*avtonomija[^"']*["']/g)].map((m) => m[1].trim());
     assert.deepEqual(uvozi("lib/lina/vrata-dejanj.server.ts"), ["preberiStanje"]);
-    assert.deepEqual(uvozi("lib/lina/ustavi-vse.server.ts"), ["spremeniStanje, zapisiDnevnik"]);
+    assert.deepEqual(uvozi("lib/lina/ustavi-vse.server.ts"), ["ponastaviStanje, preberiStanje, spremeniStanje, zapisiDnevnik"]);
     const vir = readFileSync(path.join(KOREN_SRC, "lib/lina/ustavi-vse.server.ts"), "utf8");
     assert.doesNotMatch(vir, /ustavljeno = false/, "z naprave samo ustavitev, nikoli nadaljevanje");
   });

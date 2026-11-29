@@ -58,7 +58,7 @@ import { zaznajVbrizg } from "./vbrizg.ts";
 import type { DefinicijaOrodja, KlicOrodja, MoznostiOrodij, RezultatOrodij, SporociloOrodja } from "./providers.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
-import { ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
+import { potiIzArgumentov, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
 import { razdeliArgumente } from "./zaveza.ts";
 import { SPOROCILO_UGASNILA, orodjaKernela, sprostiKernelNaloge } from "./lina-kernel.server.ts";
 import { koncajTekVLini, odpriTekVLini, prekliciVprasanjeVLini, vrsticaTekaVLini, zastaviVprasanjeVLini, type OdgovorVLini } from "./vprasanja-agentov.server.ts";
@@ -999,6 +999,15 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         await zapisi(s);
         continue;
       }
+      // NALOGA-76: lastnik je potrdil, a med tem je morda »Ustavi vse« - vrata tudi pred odlozenim korakom
+      const vrataOdlog = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), potiIzArgumentov(k.argumenti));
+      if (vrataOdlog?.odlocitev === "zavrni") {
+        s.odlozeni = (s.odlozeni ?? []).filter((x) => x !== e);
+        dogodek(s, "napaka", `Zavrnjeno: ${vrataOdlog.besedilo}`, { orodje: k.ime, klicId: k.id });
+        await dodajIzid(s, k, { ok: false, besedilo: `Odlozeni korak NI izveden. ${vrataOdlog.besedilo}` }, true);
+        await zapisi(s);
+        continue;
+      }
       // pisi naprej: po ponovnem zagonu je izid odlozenega klica neznan (ne ponovi ga)
       e.zacet = true;
       dogodek(s, "korak-zacet", `Lastnik je potrdil odlozeni korak ${k.ime}.`, { orodje: k.ime, klicId: k.id });
@@ -1035,7 +1044,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         continue;
       }
       // NALOGA-76: »Ustavi vse« in Linina zaveza pred vsakim orodjem z ucinkom; zavrnitve ne odpravi niti lastnikova potrditev
-      const vrata = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti));
+      const vrata = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), potiIzArgumentov(k.argumenti));
       if (vrata?.odlocitev === "zavrni") {
         potrjeniVProcesu.delete(kljucPotrditve(s, k));
         await dodajIzid(s, k, { ok: false, besedilo: `Ni izvedeno. ${vrata.besedilo} Tega dejanja ne ponavljaj in ga ne opisi kot opravljenega.` });
