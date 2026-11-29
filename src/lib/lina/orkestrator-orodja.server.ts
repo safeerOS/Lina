@@ -23,6 +23,7 @@ import { KAKOVOSTI_SLIK, RAZMERJA_SLIK, izberiGeneratorSlik, type KakovostSlike,
 import { resolveDataDir } from "./store.server.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
+import { mapeKljucevLastnika, orodjaZaupno } from "./zaupno.server.ts";
 
 export type OdvisnostiOrodij = {
   /** DNS in povezava HTTPS (preizkus: lazni splet); privzeto splet.server.ts. */
@@ -66,7 +67,7 @@ const jeVZunanjiKodi = async (root: string, p: string) => {
   return znotraj(path.join(k, "zunanja-koda"), p) || znotraj(path.join(root, "zunanja-koda"), p);
 };
 
-const SKRIVNOSTNO_IME = /^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\..+)?|.+\.(?:pem|key|p12|pfx|jks|keystore|gpg|kdbx|tfvars|tfstate(?:\.backup)?)|credentials.*\.json|secrets?\..+|\.env.*|\.netrc|\.pgpass)$/i;
+const SKRIVNOSTNO_IME = /^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\..+)?|.+\.(?:pem|key|p12|pfx|jks|keystore|gpg|asc|kdbx|tfvars|tfstate(?:\.backup)?)|credentials.*\.json|secrets?\..+|\.env.*|\.netrc|\.pgpass)$/i;
 
 /**
  * Pot za orodje: absolutna, brez .. in kontrolnih znakov; v dovoljeni mapi lastnika, brez skritega dela, ne v mapi podatkov Line ali nad
@@ -84,6 +85,7 @@ async function dovoljenaPot(
   }
   const { mejeOrodijOrkestratorja } = await import("./claude-naloge.server.ts");
   const m = await mejeOrodijOrkestratorja(root);
+  const kljuciLastnika = await mapeKljucevLastnika(root);
   if (!m.dovoljene.length) return { napaka: m.razlog ?? "Ni dovoljenih map: lastnik jih doda v zavihku Racunalnik (dovoljene mape)." };
   const preveri = (p: string): string | null => {
     const zkKoren = path.join(m.podatki, "zunanja-koda");
@@ -102,6 +104,8 @@ async function dovoljenaPot(
     if (path.relative(koren, p).split(/[\\/]+/).some((d) => d.startsWith("."))) return "Skrite poti (ime s piko) niso dovoljene.";
     if (!zkMapa && (znotraj(m.podatki, p) || znotraj(p, m.podatki))) return "Mapa podatkov Line ni dovoljena.";
     if (m.prepovedane.some((x) => znotraj(x, p))) return "Mapa je prepovedana.";
+    // naloga 45: mapa kljucev, ki jih je Lina predala lastniku, ni dosegljiva nobenemu orodju (branje, iskanje, pisanje)
+    if (kljuciLastnika.some((x) => znotraj(x, p) || znotraj(p, x))) return "Mapa lastnikovih kljucev ni dovoljena.";
     if (nacin === "beri" && SKRIVNOSTNO_IME.test(path.basename(p))) return "Datoteka s skrivnostmi (kljuc, poverilnice, okolje) ni dovoljena.";
     return null;
   };
@@ -1104,6 +1108,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         };
       },
     },
+    // naloga 45: sifriranje in zaupna gradnja (zaupno.server.ts); potisk in skrivnost nista orodji modela
+    ...orodjaZaupno(root, dovoljenaPot),
   ];
 }
 
