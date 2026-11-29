@@ -1123,7 +1123,7 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
 
 /**
  * Naloga 59: konec agenta v ozadju je gotov (izhod procesa). Brez porocila naloga ne sme zasedati mesta do roka 2 h (stejeMedHkratne):
- * stanje »napaka«, razlog »ozadje-konec«; s porocilom ostane obicajna pot (razporejevalnik: koncano/nepopolno, vodja).
+ * stanje »napaka«, razlog »ozadje-konec«, vodja k lastniku; s porocilom ostane obicajna pot (razporejevalnik: koncano/nepopolno, vodja).
  */
 async function konecOzadja(root: string, id: string): Promise<void> {
   await vVrsti(root, async () => {
@@ -1132,7 +1132,8 @@ async function konecOzadja(root: string, id: string): Promise<void> {
     if (!z || (z.stanje !== "tece" && z.stanje !== "zaganja") || (await preberiPorocilo(root, z))) return;
     z.stanje = "napaka";
     z.razlog = "ozadje-konec";
-    if (z.vodja && !jeKoncnaFaza(z.vodja.faza)) z.vodja.faza = "prazno";
+    // delo v kopiji ostane: odloci lastnik (koncna faza, zato projekt ni zaklenjen v kopije); preklic pa je ze lastnikova odlocitev (prazno)
+    if (z.vodja && !jeKoncnaFaza(z.vodja.faza)) vLastnika(z, "korak");
     await zapisi(root, s);
   }).catch(() => undefined);
 }

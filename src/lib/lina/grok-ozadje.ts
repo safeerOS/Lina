@@ -82,8 +82,9 @@ export type IzidGroka = {
 };
 
 // nadzorni in smerni znaki (kot ocistiPorocilo v claude-naloge.ts)
-// in znaki oznak U+E0000-E01EF (nevidno besedilo za model) ter locila vrstic (slepi pregled P4)
-const NADZORNI = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff\u{E0000}-\u{E01EF}]/gu;
+// vsi nadzorni (Cc) in oblikovni (Cf: smerni, nevidni operatorji, mehki vezaj, oznake E00xx) znaki, locila vrstic/odstavkov, izbirniki
+// razlicic in prazne crke (drugi slepi pregled); izpis je ena vrstica, zato tudi tabulator
+const NADZORNI = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\uFE00-\uFE0F\u034F\u115F\u1160\u3164\uFFA0\u{E0100}-\u{E01EF}]/gu;
 
 /** Vrstica izpisa agenta za prikaz ali model: brez nadzornih znakov in oznak z ucinkom ([[ -> [), skrivnosti zakrite, z mejo dolzine. */
 export function ocistiIzpis(v: string, dom?: string, meja = NAJVEC_ZNAKOV_ZADNJE): { besedilo: string; zadetki: ZadetekSkrivnosti[] } {
