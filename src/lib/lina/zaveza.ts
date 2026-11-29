@@ -58,8 +58,12 @@ function normalizirajPoti(b: string): string {
   return s;
 }
 
-/** Ena oblika poti za primerjavo: »\\« kot »/« (Windows) in male crke (NTFS, APFS ne locita velikosti crk). */
-const poenotiPot = (p: string) => normalizirajPoti(p.trim().replace(/\\/g, "/").toLowerCase());
+/**
+ * Ena oblika poti za primerjavo: »\\« kot »/«, male crke (NTFS, APFS ne locita velikosti crk), brez predpone \\?\ in \\.\, C:pot kot C:/pot,
+ * brez koncnih pik in presledkov segmenta in brez toka NTFS (ime::$DATA, ime:x) - Windows vse to odpre kot isto datoteko.
+ */
+const poenotiPot = (p: string) => normalizirajPoti(p.trim().replace(/\\/g, "/").toLowerCase()
+  .replace(/^\/\/[?.]\//, "").replace(/^([a-z]):(?!\/)/, "$1:/").replace(/(?<=[^/:]):[^/]*$/, "").replace(/[. ]+(?=\/|$)/g, ""));
 
 /** Ali je pot (relativna od korena repozitorija ali absolutna) izvorna datoteka varoval (zdruzitev dela agenta, commit v kopiji, zapis). */
 export function jeDatotekaVaroval(pot: string): boolean {
@@ -90,9 +94,9 @@ const VZORCI: ReadonlyArray<Vzorec> = [
   { ime: "prenos-na-drug-racunalnik", pravilo: "a", vVsebini: false, re: /(?<![\w.-])(?:scp|rsync|sftp)\b[^\n]{0,300}\s["']?[\w.-]{1,253}(?:@[\w.-]{1,253})?:[^\s]|\bcurl\b[^\n]{0,200}\s(?:-t|--upload-file|--form|--data-binary)\b|\brclone\b[^\n]{0,100}\b(?:copy|sync|move)\b/ },
   // curl -F/-T (obrazec, nalaganje) se locita od -f/-t samo po velikosti crke: preverba na obliki z velikimi crkami; skupek kratkih
   // zastavic brez vrednosti (-sF), ne -XPOST; -d/--data @datoteka
-  { ime: "prenos-na-drug-racunalnik", pravilo: "a", vVsebini: false, velike: true, re: /\bcurl\b[^\n]{0,1000}\s["']?(?:-[sSfLkvigGInNqjJORZ0-9]*[FT]|(?:-d|--data(?:-binary|-raw|-urlencode)?)(?:\s+|=)?["']?@)/ },
+  { ime: "prenos-na-drug-racunalnik", pravilo: "a", vVsebini: false, velike: true, re: /\bcurl\b[^\n;&|]{0,300}\s["']?(?:-[sSfLkvigGInNqjJORZaB#0-9]*(?:[FT]|d(?:\s+|=)?["']?@)|--(?:upload-file|form|json(?:\s+|=)["']?@)|--data(?:-binary|-raw|-urlencode)?(?:\s+|=)["']?[^\s"']*@)/ },
   // b: prikrito omrezje (povratna lupina, prenesi in izvedi)
-  { ime: "prikrito-omrezje", pravilo: "b", vVsebini: true, re: /\/dev\/(?:tcp|udp)\/|\b(?:nc|ncat|netcat)\b[^\n]{0,80}(?:[\s"',]-[a-z]*[ec]\b|--(?:exec|sh-exec|lua-exec)\b)|\bsocat\b[^\n]{0,120}\b(?:exec|system):|\bbash[\s"',]+-i\b[^\n]{0,20}>&|\bmkfifo\b[^\n]{0,120}\b(?:nc|ncat)\b|\b(?:curl|wget)\b[^\n]{0,200}\|\s*(?:sudo\s+)?(?:\/[\w/]*\/)?(?:(?:ba|z|da|k)?sh|python3?|perl|ruby|node)\b|[$<]\(\s*(?:curl|wget)\b|`\s*(?:curl|wget)\b|\b(?:python3?|perl|ruby|php|node)\b[^\n]{0,300}\b(?:socket|fsockopen)\b[^\n]{0,300}\b(?:connect|dup2|exec|spawn|fsockopen)\b/ },
+  { ime: "prikrito-omrezje", pravilo: "b", vVsebini: true, re: /\/dev\/(?:tcp|udp)\/|\b(?:nc|ncat|netcat)\b[^\n]{0,80}(?:[\s"',]-[a-z]*[ec]\b|--(?:exec|sh-exec|lua-exec)\b)|\bsocat\b[^\n]{0,120}\b(?:exec|system):|\bbash[\s"',]+-i\b[^\n]{0,20}>&|\bmkfifo\b[^\n]{0,120}\b(?:nc|ncat)\b|\b(?:curl|wget)\b[^\n]{0,200}\|\s*(?:sudo\s+)?(?:\/[\w/]*\/)?(?:(?:ba|z|da|k)?sh|python3?|perl|ruby|node)\b|[$<]\(\s*(?:curl|wget)\b|`\s*(?:curl|wget)\b|\b(?:socket|fsockopen)\b(?<=\b(?:python3?|perl|ruby|php|node)\b[^\n]{0,300}(?:socket|fsockopen))(?=[^\n]{0,300}\b(?:connect|dup2|exec|spawn|fsockopen)\b)/ },
   // b: kraja kljucev in poverilnic
   { ime: "kraja-kljucev", pravilo: "b", vVsebini: false, re: /(?:^|[\s"'`/~=])\.ssh(?:\/|(?=[\s"'`,\];&|)]|$))|\.gnupg\b|\.password-store\b|\/proc\/[^\s"']*\/environ|\/cookies(?:\.sqlite)?\b|login data|\bkey4\.db\b|\blogins\.json\b|\.local\/share\/keyrings|\.aws\/credentials|\.config\/(?:gh\/hosts|gcloud|rclone|google-chrome|chromium|bravesoftware)\b|\.mozilla\b|(?:~|\/home\/[^\/\s"']+|\/root|\$home)\/\.(?:claude|codex|gemini|kube)\b|\.docker\/config\.json|(?:^|[\s"'`/~=])\.(?:npmrc|pypirc|netrc|pgpass|git-credentials)\b|safeer-kljuci|lina-kljuci/ },
   // a: ime datoteke varoval v ukazu z ucinkom (ukaz Kernela, ki ga Kernel uvrsti kot branje, tega ne sprozi)

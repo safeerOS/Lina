@@ -89,6 +89,7 @@ const VEZAVE: Array<[string, RegExp]> = [
   ["lina-kernel.server.ts", /potrebujePotrditev\(\{ vrsta: "zapis", pot: String\(a\.pot\) \}, k, typeof a\.vsebina === "string" \? a\.vsebina : ""\)/],
   ["lina-kernel.server.ts", /\}, String\(a\.vsebina\)\);/],
   ["claude-naloge-vodja.server.ts", /const pred = await odtisVaroval\(zd\.pot\);/],
+  ["claude-naloge-vodja.server.ts", /if \(\(await gitOk\(d, zd\.pot, \["rev-parse", "HEAD"\]\)\) !== zdruzeno\) \{/],
   ["claude-naloge-vodja.server.ts", /const poPreizkusih = await spremenjenaVarovala\(\);\n\s*if \(poPreizkusih === null \|\| poPreizkusih\.length\) return sporVaroval/],
   ["kanal-claude.server.ts", /vrataDejanja\(this\.root, "kanal-claude", `\$\{orodje\}/],
   ["kanal-claude.server.ts", /vrataDejanja\(this\.root, "kanal-claude", `\$\{dejanje\}/],

@@ -271,7 +271,7 @@ describe("zaveza: pravila se ob teku ne dajo spremeniti", () => {
   });
   it("datoteke varoval prepozna po poti (relativni, absolutni, //, ./, ..), drugih ne", () => {
     for (const p of ["src/lib/lina/zaveza.ts", "/x/delo/k/src/lib/lina/orkestrator.server.ts", "scripts/lina-kernel.py", "src/lib/lina/varovala-agentov.ts", "src/lib/lina/./vbrizg.ts", "src/lib/lina/a/../kanal-claude.server.ts"]) assert.ok(jeDatotekaVaroval(p), p);
-    for (const p of ["src/lib/lina/koledar.ts", "src/lib/lina/orkestrator-orodja.server.ts", "src/lib/lina/zaveza-drugo.md"]) assert.ok(!jeDatotekaVaroval(p), p);
+    for (const p of ["src/lib/lina/koledar.ts", "src/lib/lina/orkestrator-orodja.ts", "src/lib/lina/zaveza-drugo.md"]) assert.ok(!jeDatotekaVaroval(p), p);
   });
   it("razdeliArgumente: vsebina gre posebej, poti in ukaz v opis", () => {
     const [opis, vsebina] = razdeliArgumente("uredi_kodo", { pot: "/a/b.ts", novaVsebina: "sudo x", staraVsebina: "y", ukaz: ["ls", "-c", "a b"] });

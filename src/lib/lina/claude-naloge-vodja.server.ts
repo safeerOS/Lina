@@ -805,12 +805,18 @@ export async function zdruzi(
       await git(d, zd.pot, ["merge", "--abort"]);
       return { izid: "spor", zd, izpis: m.izpis };
     }
+    const zdruzeno = await gitOk(d, zd.pot, ["rev-parse", "HEAD"]);
     const p = await preizkusi(d, zd.pot, ukazi, zd.omejeno);
     if (p.izid !== "ok") {
       await gitOk(d, zd.pot, ["reset", "-q", "--hard", zd.glava]);
       return { izid: p.izid, zd, izpis: p.izpis };
     }
-    zd.glava = await gitOk(d, zd.pot, ["rev-parse", "HEAD"]);
+    // NALOGA-84: ukazi preizkusov (iz dela agenta) tecejo v worktree zdruzitve - commit med preizkusi bi prenesel nepregledano (tudi varovala)
+    if ((await gitOk(d, zd.pot, ["rev-parse", "HEAD"])) !== zdruzeno) {
+      await gitOk(d, zd.pot, ["reset", "-q", "--hard", zd.glava]);
+      return { izid: "spor", zd, izpis: "Linina zaveza: preizkusi so spremenili zgodovino zdruzitve (nov commit); zdruzi samo lastnik.", datoteke: [] };
+    }
+    zd.glava = zdruzeno;
   } else {
     const prog = d.najdi("patch");
     if (!prog) throw new Error("patch ni na voljo");

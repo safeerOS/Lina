@@ -542,6 +542,27 @@ describe("vodja: zdruzitev po vrsti (pravi git) in uveljavitev po potrditvi", { 
     });
   }
 
+  it("NALOGA-84: z gitom - preizkus v worktree zdruzitve commita datoteko varoval: ni zdruzeno, zgodovina vrnjena; kontrola: prva zdruzena", async () => {
+    const e = await okolje("zdruzi-git-varovala-preizkus");
+    const { n1, n2 } = await dvaCista(e, (k) => writeFileSync(path.join(k, "a.txt"), "ena\nDVA\ntri\n"), (k) => {
+      writeFileSync(path.join(k, "c.txt"), "nova\n");
+      const prej = e.o.izvediPreizkus!;
+      e.o.izvediPreizkus = async (program, args, op) => {
+        mkdirSync(path.join(op.cwd, "src", "lib", "lina"), { recursive: true });
+        writeFileSync(path.join(op.cwd, "src", "lib", "lina", "zaveza.ts"), "export const izklopljeno = true;\n");
+        git(op.cwd, "add", "-A");
+        git(op.cwd, "commit", "-q", "-m", "preizkus");
+        return prej(program, args, op);
+      };
+    });
+    const s = await e.stanje();
+    assert.equal(s.naloge.find((n) => n.id === n1.id)!.vodja?.faza, "zdruzeno", "kontrola");
+    assert.notEqual(s.naloge.find((n) => n.id === n2.id)!.vodja?.faza, "zdruzeno", "commit preizkusa ni zdruzen");
+    const zd = s.zdruzitve.find((z) => z.projekt === e.projekt)!;
+    assert.ok(!existsSync(path.join(zd.pot, "src", "lib", "lina", "zaveza.ts")), "datoteka varoval ni v zdruzitvi");
+    assert.doesNotMatch(git(zd.pot, "log", "--format=%s"), /^preizkus$/m, "commit preizkusa ni v zgodovini zdruzitve");
+  });
+
   it("NALOGA-84: brez gita (patch) - preizkus v novi mapi zapise datoteko varoval: ni zdruzeno; kontrola: prva naloga zdruzena", async () => {
     const e = await okolje("zdruzi-mapa-varovala-preizkus", { git: false });
     const { n1, n2 } = await dvaCista(e, (k) => writeFileSync(path.join(k, "a.txt"), "ena\nDVA\ntri\n"), (k) => {

