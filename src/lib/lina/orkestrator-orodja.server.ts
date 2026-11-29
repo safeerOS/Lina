@@ -587,6 +587,26 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         // naloga 49 (odlocitev lastnika 19. 11. 2026): Gradle se lokalno ne poganja - ne podan ukaz ne zaznan privzeti
         const GRADLE = /(?:^|[\s/])gradlew?(?:\.bat)?(?:\s|$)/i;
         if (podanUkaz && GRADLE.test(podanUkaz)) return napaka("Gradle se lokalno ne poganja (odlocitev lastnika): preizkuse Androida preveri CI - zgradi_apk sprozi gradnja.yml na GitHubu.");
+        // naloga 81 (POROCILO-49 #6): tudi skripta npm/pnpm/yarn (s pre/post in gnezdenimi »npm run«), ki klice Gradle
+        const gradleVSkripti = async (u: string): Promise<boolean> => {
+          const m = /^(?:npm|pnpm)\s+(?:(test)|run\s+(\S+))$|^yarn\s+(?:run\s+)?(\S+)$/.exec(u);
+          if (!m) return false;
+          const pkg = await readFile(path.join(p.pot, "package.json"), "utf8").then((t) => JSON.parse(t) as { scripts?: Record<string, unknown> }).catch(() => null);
+          const skripte = pkg?.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {};
+          const videno = new Set<string>();
+          const preveri = (ime: string, globina: number): boolean => {
+            if (videno.has(ime) || globina > 5) return false;
+            videno.add(ime);
+            return [`pre${ime}`, ime, `post${ime}`].some((n) => {
+              const s = skripte[n];
+              if (typeof s !== "string") return false;
+              if (GRADLE.test(s)) return true;
+              return [...s.matchAll(/\b(?:npm|pnpm|yarn)\s+(?:run\s+)?([\w:.-]+)/g)].some((g) => preveri(g[1]!, globina + 1));
+            });
+          };
+          return preveri(m[1] ?? m[2] ?? m[3]!, 0);
+        };
+        if (await gradleVSkripti(podanUkaz ?? "npm test")) return napaka("Gradle se lokalno ne poganja (odlocitev lastnika): skripta v package.json klice Gradle - preizkuse Androida preveri CI (zgradi_apk).");
 
         // naloga 44: izid se zapise po drevesu delovne kopije (»narejeno«, commit in pregled zahtevajo uspel preizkus za to drevo)
         const drevoPred = await razvoj().then((r) => r.drevoPredPreizkusom(root, p.pot)).catch(() => null);
@@ -613,6 +633,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
             return napaka("V mapi projekta ni zaznanih varnih ukazov za preverbo (npr. test v package.json ali pytest). Gradle se lokalno ne poganja: preizkuse Androida preveri CI (zgradi_apk).");
           }
           ukaz = brezGradla[0]!;
+          if (await gradleVSkripti(ukaz)) return napaka("Gradle se lokalno ne poganja (odlocitev lastnika): skripta v package.json klice Gradle - preizkuse Androida preveri CI (zgradi_apk).");
         }
 
         const { ovojPreizkusa, najdiNaPoti } = await import("./claude-naloge.server.ts");
