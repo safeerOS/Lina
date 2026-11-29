@@ -17,7 +17,7 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, createWriteStream } from "node:fs";
-import { chmod, copyFile, cp, lstat, mkdir, open, readdir, readFile, readlink, realpath, symlink } from "node:fs/promises";
+import { chmod, copyFile, cp, lstat, mkdir, open, readdir, readFile, readlink, realpath, symlink, unlink } from "node:fs/promises";
 import path from "node:path";
 import { MAPA_NALOG } from "./claude-naloge.ts";
 import { jeWindows } from "./platforma.server.ts";
@@ -212,6 +212,11 @@ async function gitOk(d: DepsVodje, cwd: string, args: readonly string[]): Promis
   const r = await git(d, cwd, args);
   if (r.koda !== 0) throw new Error(`git ${args[0]}: ${(r.napaka || r.izpis).slice(0, 300)}`);
   return r.izpis.trim();
+}
+
+/** Naloga 60: izvirnik je cist git repozitorij (koren = mapa) - samo tak dobi samodejno kopijo. */
+export async function jeCistGit(d: DepsVodje, projekt: string): Promise<boolean> {
+  return (await cistGit(d, projekt)) !== null;
 }
 
 /** Commit HEAD, ce je mapa koren git repozitorija brez nezapisanih sprememb (razen nalog Line); sicer null (kopija mape). */
@@ -580,6 +585,21 @@ export async function odstraniKopijo(
   if (oznake.split("\n").some((x) => x.trim() && !x.startsWith("H "))) throw new Error("odstrani: nezapisano");
   const vrh = await gitOk(dz, pricakovana, ["rev-parse", "--verify", "HEAD"]);
   if (vrh !== pricakovanVrh) throw new Error("odstrani: nezapisano");
+  // svetovalec po krogu 3: POZITIVNA preverba namesto seznama nacinov skrivanja - svez zacasen indeks iz commita (brez skip-worktree,
+  // assume-unchanged in podatkov o stanju), osvezitev po vsebini, nato: nobena sledena datoteka ne odstopa in nobena datoteka na disku
+  // ni zunaj commita (brez pravil izkljucitve: tudi ignorirane), razen .lina-naloge in Linine povezave node_modules
+  const indeks = path.join(root, MAPA_DELA, id, `indeks-${randomBytes(4).toString("hex")}`);
+  const di: DepsVodje = { ...dz, okolje: { ...dz.okolje, GIT_INDEX_FILE: indeks } };
+  try {
+    await gitOk(di, pricakovana, ["read-tree", vrh]);
+    await git(di, pricakovana, ["update-index", "-q", "--refresh"]);
+    if ((await gitOk(di, pricakovana, ["diff-files", "--name-only"])) !== "") throw new Error("odstrani: nezapisano");
+    const izven = (await gitOk(di, pricakovana, ["ls-files", "--others", "-z"])).split("\0").filter((x) => x && x !== "node_modules" && !x.startsWith(`${MAPA_NALOG}/`));
+    if (izven.length) throw new Error("odstrani: nezapisano");
+  } finally {
+    // Linina zacasna datoteka (ustvaril jo je git zgoraj); nic drugega
+    await unlink(indeks).catch(() => undefined);
+  }
   // samodejna odstranitev samo po zdruzitvi v izvirnik; lastnikov gumb tudi prej (vse je zapisano na veji, ki ostane)
   if (v.zahtevajZdruzeno !== false) {
     const vIzvirniku = await git(d, v.projekt, ["merge-base", "--is-ancestor", pricakovanVrh, "HEAD"]);

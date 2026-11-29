@@ -28,8 +28,6 @@ async function okolje(ime: string, ziv: boolean) {
   mkdirSync(path.join(projekt, "pod"), { recursive: true });
   mkdirSync(podatki, { recursive: true });
   const token = await setupOwner("geslo-test-1234", podatki);
-  // naloga 60: ta datoteka preverja vedenje BREZ samodejnih map (naloga sama v projektu dela v izvirniku); privzeti vklop pokriva naloga-60-mape.test.ts
-  await ukazClaudeNalog(token, { ukaz: "samodejne-mape", vklopljeno: false }, podatki);
   await potrdiOpozorilo(podatki);
   const klici: { cwd: string; args: readonly string[] }[] = [];
   let cas = "123";

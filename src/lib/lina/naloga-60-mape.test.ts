@@ -38,7 +38,7 @@ function git(cwd: string, ...args: string[]): string {
 
 const najdi = (x: string) => (PROGRAMI.includes(x) ? (PRAVI.has(x) ? execFileSync("which", [x], { encoding: "utf8" }).trim() : `/usr/bin/${x}`) : null);
 
-async function okolje(ime: string, o: { prosto?: number } = {}) {
+async function okolje(ime: string, o: { prosto?: number; brez?: string } = {}) {
   const osnova = path.join(KOREN, ime);
   const dom = path.join(osnova, "dom");
   const podatki = path.join(osnova, "podatki");
@@ -60,7 +60,7 @@ async function okolje(ime: string, o: { prosto?: number } = {}) {
     dom,
     platforma: "linux",
     zagonLine: ZAGON,
-    najdi,
+    najdi: (x) => (x === o.brez ? null : najdi(x)),
     prostoMB: async () => o.prosto ?? 50_000,
     preveriZagon: async (_p, args) => ({ koda: 0, izpis: args[0] === "models" ? "logged in" : "1.0.0", potekel: false }),
     // zivi = terminal se dela (PID tega procesa), sicer znan PID, ki ne zivi
@@ -550,5 +550,50 @@ describe("naloga 60: najdbe slepega pregleda (krog 3)", () => {
     git(a.kopija!, "checkout", "-q", "--detach");
     await assert.rejects(odstraniKopijo(deps(), e.podatki, a.id, { projekt: e.projekt, kopija: a.kopija!, lastnistvo: v.lastnistvo, glava, zahtevajZdruzeno: false }), /nezapisano/);
     assert.ok(existsSync(a.kopija!));
+  });
+});
+
+describe("naloga 60: brez slepe ulice (svetovalec)", () => {
+  it("umazan izvirnik in premalo prostora: naloga sama v projektu dela v izvirniku (ne caka na prostor, ki ga ne rabi)", async () => {
+    const e = await okolje("sv-umazan-prostor", { prosto: 10 });
+    writeFileSync(path.join(e.projekt, "a.txt"), "nezapisano\n");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    assert.equal(a.stanje, "tece");
+    assert.equal(a.kopija, null);
+  });
+
+  it("brez systemd-run (meje pomnilnika za preizkuse): samodejne kopije ni, naloga v izvirniku", async () => {
+    const e = await okolje("sv-brez-meje", { brez: "systemd-run" });
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    assert.equal(a.kopija, null);
+    assert.equal(e.klici[0]!.cwd, e.projekt);
+  });
+
+  it("pregledovalec (claude) izklopljen: samodejne kopije ni, naloga drugega agenta v izvirniku", async () => {
+    const e = await okolje("sv-brez-pregleda");
+    await e.ukaz({ ukaz: "agenti", agenti: { claude: false } });
+    const a = await dodeli(e, "pi", "Naloga ena.");
+    assert.equal(a.kopija, null);
+    assert.equal(e.klici[0]!.cwd, e.projekt);
+  });
+
+  it("lastnikov »Odstrani« (potrditev) za koncano nalogo pri lastniku: kopija izgine, porocilo se bere iz arhiva, veja ostane", async () => {
+    const e = await okolje("sv-odstrani-gumb");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    writeFileSync(path.join(a.kopija!, "c.txt"), "nova\n");
+    porocilo(a.kopija!, a.id, "Narejeno.");
+    await e.korak();
+    const pa = await korakZa(e, a.id, "pregled");
+    await e.ukaz({ ukaz: "preklici", id: pa!.id });
+    await e.korak();
+    assert.equal((await naloga(e, a.id)).vodja?.faza, "lastnik");
+    const m = (await e.stanje()).mapeAgentov.find((x) => x.id === a.id);
+    assert.equal(m?.odstranljiva, true, JSON.stringify(m));
+    await e.ukaz({ ukaz: "odstrani-mapo", id: a.id, potrdi: true });
+    const g = await naloga(e, a.id);
+    assert.ok(!existsSync(a.kopija!));
+    assert.match(g.porocilo ?? "", /Narejeno/);
+    assert.equal(git(e.projekt, "rev-parse", "--verify", `lina/claude-${a.id}`).length, 40);
+    assert.equal((await e.stanje()).mapeAgentov.length, 0);
   });
 });

@@ -90,6 +90,7 @@ import {
   git as gitVodje,
   idMapeKopije,
   izvoziZdruzitev,
+  jeCistGit,
   jeZdruzitev,
   odstraniKopijo,
   osveziZIzvirnikom,
@@ -97,6 +98,7 @@ import {
   pripraviSporMape,
   privzetoIzvedi,
   spremenjeneDatoteke,
+  ukazZMejo,
   ustvariKopijo,
   uveljavi,
   vDelu,
@@ -1070,6 +1072,15 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   // projektu sama, dela v izvirniku kot pred nalogo 60 (A1 se vedno prepreci drugo nalogo v isti mapi)
   const nujnaKopija = ozadje || z.kopija !== undefined || (!z.vloga && potrebujeKopijo(s, z));
   let vKopiji = nujnaKopija || (!z.vloga && s.samodejneMape !== false);
+  // svetovalec: samodejna kopija (ne nujna) samo, ce jo tok vodje lahko pripelje do konca - cist git, meja pomnilnika za preizkuse
+  // (systemd-run, ne Windows) in pripravljen pregledovalec; sicer naloga, ki je v projektu sama, dela v izvirniku kot prej (brez slepe ulice)
+  if (z.kopija === undefined && vKopiji && !nujnaKopija) {
+    const d = depsVodje(o);
+    const pregledovalec = s.pregledovalec ?? "claude";
+    const doKonca = ukazZMejo(d.najdi, d.platforma, ["true"]) !== null && (await jeCistGit(d, z.mapa))
+      && (await agentZaNalogo(pregledovalec, s, o, root).then(() => true, () => false));
+    if (!doKonca) vKopiji = false;
+  }
   // A1: v isti mapi, nad- ali podmapi ze dela drug agent (ziv terminal ali neznan PID do roka) - ne hkrati na istih datotekah.
   // Velja za nalogo brez kopije (tudi ce sosednja dela v kopiji: previdno); naloga v svoji kopiji ne dela na izvirniku.
   const casZagona = o.casZagona ?? casZagonaProcesa;
