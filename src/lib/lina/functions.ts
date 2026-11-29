@@ -1737,6 +1737,7 @@ export const zabeleziObiskFn = createServerFn({ method: "POST" })
   .validator((data: { stran?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
+    clearLegacyCookie();
     const { zabeleziObiskLastnik } = await import("./predlogi.server.ts");
     return zabeleziObiskLastnik(data?.stran, await sessionToken());
   });

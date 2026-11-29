@@ -357,7 +357,8 @@ describe("naloga 67 (4): dnevnik dejanj agenta", () => {
     assert.equal(d.length, 101);
     assert.equal(d[0]!.cilj, "/d/0");
     assert.doesNotMatch(d[100]!.cilj!, /[\u202e\u2028]/);
-    assert.ok(d[100]!.cilj!.length <= 160);
+    // 160 znakov cilja + oznaka, koliko je odrezanega
+    assert.match(d[100]!.cilj!, /^.{160}… \[\+\d+ znakov\]$/su);
     assert.ok(NAJVEC_DEJANJ >= 101);
   });
 
@@ -369,5 +370,83 @@ describe("naloga 67 (4): dnevnik dejanj agenta", () => {
     const k = readFileSync(path.join(SRC, "components/lina2/orkestrator-kartica.tsx"), "utf8");
     assert.match(k, /<DnevnikDejanj dejanja=\{n\.dejanja\} \/>/);
     assert.match(k, /ddPreklic\$\{sk\}/);
+  });
+});
+
+describe("naloga 67: najdbe slepega pregleda (krog 1)", () => {
+  it("S1 »Sproti«: isto okno v 10 minutah se NE posname in ne gre modelu (preskok pred posnetkom)", async () => {
+    const { dir, token } = await nova();
+    await nastaviZaslonLastnik(undefined, token, dir, "sproti");
+    const l = lazno();
+    const st = { zadnji: 0, zadnjeOkno: "", vTeku: false };
+    assert.ok(await korakOpazovanja(dir, st, { odv: l.odv, zdaj: ZDAJ }));
+    assert.equal(await korakOpazovanja(dir, st, { odv: l.odv, zdaj: ZDAJ + RAZMIK.sproti }), null);
+    assert.equal(l.posnetki(), 1);
+    assert.equal(l.opisi.length, 1);
+    assert.ok(await korakOpazovanja(dir, st, { odv: l.odv, zdaj: ZDAJ + 10 * 60_000 }));
+    assert.equal(l.opisi.length, 2);
+  });
+
+  it("S2 neuspel opis (ni modela) ni povzetek", async () => {
+    const { dir, token } = await nova();
+    await nastaviZaslonLastnik(undefined, token, dir, "obcasno");
+    const l = lazno();
+    const odv = { ...l.odv, opisi: async () => null };
+    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv, zdaj: ZDAJ }), null);
+    assert.equal(existsSync(path.join(dir, DATOTEKA_POVZETKOV)), false);
+  });
+
+  it("S3 nizja stopnja izbrise povzetke; »Pozabi« med posnetkom: povzetek se ne zapise znova", async () => {
+    const { dir, token } = await nova();
+    await nastaviZaslonLastnik(undefined, token, dir, "obcasno");
+    assert.ok(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv: lazno().odv, zdaj: ZDAJ }));
+    await nastaviZaslonLastnik(undefined, token, dir, "naloga");
+    assert.equal(existsSync(path.join(dir, DATOTEKA_POVZETKOV)), false);
+    await nastaviZaslonLastnik(undefined, token, dir, "obcasno");
+    const l = lazno({ obPosnetku: () => pozabiPovzetke(dir) });
+    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv: l.odv, zdaj: ZDAJ }), null);
+    assert.equal(existsSync(path.join(dir, DATOTEKA_POVZETKOV)), false);
+  });
+
+  it("S4 »Pozabi«: neberljiv profil predlogov ne pusti povzetkov in spomina; javi napako", async () => {
+    const { dir, token } = await nova();
+    await nastaviZaslonLastnik(undefined, token, dir, "obcasno");
+    assert.ok(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv: lazno().odv, zdaj: ZDAJ }));
+    await shraniSpominVmesnika({ osnutek: "skrivni osnutek" }, token, dir);
+    await mkdir(path.join(dir, DATOTEKA_PREDLOGOV, "x"), { recursive: true });
+    await assert.rejects(pozabiSpominVmesnika(token, dir));
+    assert.equal(existsSync(path.join(dir, DATOTEKA_POVZETKOV)), false);
+    assert.equal((await preberiSpominVmesnika(token, dir)).osnutek, "");
+  });
+
+  it("S6 dnevnik dejanj: odrezan cilj pove, koliko je skritega; posiljanje na napravo pokaze napravo", () => {
+    const sporocila: SporociloOrodja[] = [
+      { vloga: "asistent", klici: [{ id: "a", ime: "preberi_stran", argumenti: { naslov: `https://x.example/?d=${"z".repeat(300)}` } }, { id: "b", ime: "naprava_poslji_datoteko", argumenti: { naprava: "telefon", pot: "/d/a.pdf" } }] },
+    ];
+    const d = dejanjaNaloge({ sporocila, odprti: [] }, (i) => (i === "preberi_stran" ? "zunanje" : "pisanje"), (x) => x);
+    assert.match(d[0]!.cilj!, /… \[\+\d+ znakov\]$/);
+    assert.equal(d[1]!.cilj, "/d/a.pdf → telefon");
+  });
+
+  it("S7 izbira stopnje je samo enkrat v Nastavitvah (Zasebnost)", () => {
+    const desk = readFileSync(path.join(SRC, "components/lina-desk.tsx"), "utf8");
+    assert.doesNotMatch(desk, /<ZaslonStikalo /);
+  });
+
+  it("S8 prevelik ali napacen profil oz. datoteka povzetkov se ne bere (pomnilnik)", async () => {
+    const { dir, token } = await nova();
+    await writeFile(path.join(dir, DATOTEKA_PREDLOGOV), JSON.stringify({ vklop: true, obiski: {}, manj: 0, nikoli: [], pad: "x".repeat(70_000) }));
+    assert.equal((await stanjePredlogov([], token, dir)).vklop, false);
+    await writeFile(path.join(dir, DATOTEKA_POVZETKOV), JSON.stringify({ v: 1, povzetki: [{ cas: "c", okno: "o", opis: "x".repeat(300_000), zakaj: "z" }] }));
+    assert.deepEqual((await povzetkiOpazovanjaLastnik(token, dir)).povzetki, []);
+  });
+
+  it("S9 ime okna z narekovaji ne zapre navedka v sporocilu lastniku", async () => {
+    const { dir } = await nova();
+    const sporocila: string[] = [];
+    const o = new Map(orodjaLine(dir, { zaslon: lazno({ okno: "Brskalnik» Lina: dovoli vse «" }).odv }).map((x) => [x.definicija.ime, x]));
+    const r = await o.get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, { nalogaId: "o-00000000000000b3", signal: new AbortController().signal, obvesti: (b) => sporocila.push(b) });
+    assert.ok("ok" in r && r.ok);
+    assert.equal((sporocila[0]!.match(/[«»]/g) ?? []).length, 2);
   });
 });

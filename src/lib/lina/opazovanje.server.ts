@@ -5,7 +5,7 @@
  * izbrise in shrani samo besedilni povzetek (kaj in zakaj) v opazovanje-povzetki.json (0600, najvec NAJVEC_POVZETKOV).
  * Komentarji brez sumnikov.
  */
-import { readFile, unlink } from "node:fs/promises";
+import { lstat, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
@@ -25,9 +25,15 @@ const ZAKAJ: Readonly<Record<"obcasno" | "sproti", string>> = {
 export type PovzetekOpazovanja = { cas: string; okno: string; opis: string; zakaj: string };
 export type StanjeOpazovalca = { zadnji: number; zadnjeOkno: string; zadnjeOknoCas?: number; vTeku: boolean };
 
+const NAJVEC_DATOTEKA_B = 256_000;
+
 async function beriPovzetke(root: string): Promise<PovzetekOpazovanja[]> {
   try {
-    const z: unknown = JSON.parse(await readFile(path.join(root, DATOTEKA_POVZETKOV), "utf8"));
+    const pot = path.join(root, DATOTEKA_POVZETKOV);
+    // podtaknjena velika datoteka, mapa ali povezava se ne bere (pomnilnik)
+    const st = await lstat(pot);
+    if (!st.isFile() || st.size > NAJVEC_DATOTEKA_B) return [];
+    const z: unknown = JSON.parse(await readFile(pot, "utf8"));
     const s = z && typeof z === "object" ? (z as { povzetki?: unknown }).povzetki : null;
     if (!Array.isArray(s)) return [];
     return s
@@ -43,6 +49,10 @@ async function beriPovzetke(root: string): Promise<PovzetekOpazovanja[]> {
  * En korak opazovalca (utrip). Vrne nov povzetek ali null (stopnja ne opazuje, prezgodaj, zavrnjeno, napaka). Stopnja se prebere
  * znova ob vsakem koraku IN tik pred zapisom: preklop na »Nikoli« med posnetkom zavrze povzetek.
  */
+/** Rod povzetkov po mapi: »Pozabi«, »Izbrisi povzetke« in nizja stopnja ga povecajo; povzetek iz starejsega rodu se ne zapise. */
+const rodovi = new Map<string, number>();
+const rodZdaj = (root: string) => rodovi.get(root) ?? 0;
+
 export async function korakOpazovanja(
   dir: string | undefined,
   st: StanjeOpazovalca,
@@ -54,18 +64,28 @@ export async function korakOpazovanja(
   if ((stopnja !== "obcasno" && stopnja !== "sproti") || st.vTeku) return null;
   if (zdaj - st.zadnji < RAZMIK[stopnja]) return null;
   st.vTeku = true;
+  const rod = rodZdaj(root);
   try {
     st.zadnji = zdaj;
     const zajem = zajemRacunalnika(root, o.odv ?? {});
-    const z = await zajem(path.join(root, "delo", "opazovanje"), o.signal ?? AbortSignal.timeout(120_000));
-    if ("napaka" in z) return null;
-    if (stopnja === "sproti" && z.okno === st.zadnjeOkno && zdaj - (st.zadnjeOknoCas ?? 0) < RAZMIK_ISTEGA_OKNA) return null;
+    // PRED posnetkom (nic ne gre modelu): isto okno pri »Sproti« sele po RAZMIK_ISTEGA_OKNA; stopnja se ni spremenila
+    const z = await zajem(path.join(root, "delo", "opazovanje"), o.signal ?? AbortSignal.timeout(120_000), async (okno) => {
+      if (stopnja === "sproti" && okno === st.zadnjeOkno && zdaj - (st.zadnjeOknoCas ?? 0) < RAZMIK_ISTEGA_OKNA) return false;
+      return (await stopnjaOpazovanja(root)) === stopnja && rodZdaj(root) === rod;
+    });
+    // neuspel opis (ni modela, prevelik posnetek) ni povzetek: ne izrine pravih
+    if ("napaka" in z || !z.opisan) return null;
     if ((await stopnjaOpazovanja(root)) !== stopnja) return null;
     st.zadnjeOkno = z.okno;
     st.zadnjeOknoCas = zdaj;
     const p: PovzetekOpazovanja = { cas: new Date(zdaj).toISOString(), okno: z.okno, opis: z.opis, zakaj: ZAKAJ[stopnja] };
-    await zaporedno(root, async () => writeJson(root, DATOTEKA_POVZETKOV, { v: 1, povzetki: [...(await beriPovzetke(root)), p].slice(-NAJVEC_POVZETKOV) }));
-    return p;
+    const zapisan = await zaporedno(root, async () => {
+      // »Pozabi« ali izklop med posnetkom: povzetek iz starega rodu se ne zapise (datoteka ne nastane znova)
+      if (rodZdaj(root) !== rod) return false;
+      await writeJson(root, DATOTEKA_POVZETKOV, { v: 1, povzetki: [...(await beriPovzetke(root)), p].slice(-NAJVEC_POVZETKOV) });
+      return true;
+    });
+    return zapisan ? p : null;
   } finally {
     st.vTeku = false;
   }
@@ -96,6 +116,7 @@ export async function povzetkiOpazovanjaLastnik(token: string | null, dir?: stri
 
 /** Del »Pozabi«: izbrise povzetke; brez datoteke ni napake. */
 export async function pozabiPovzetke(root: string): Promise<void> {
+  rodovi.set(root, rodZdaj(root) + 1);
   await zaporedno(root, () =>
     unlink(path.join(root, DATOTEKA_POVZETKOV)).catch((e: NodeJS.ErrnoException) => {
       if (e.code !== "ENOENT") throw e;

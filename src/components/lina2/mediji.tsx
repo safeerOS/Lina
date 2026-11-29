@@ -507,6 +507,7 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
   const [stopnja, setStopnja] = useState<Stopnja | null>(null);
   const [povzetki, setPovzetki] = useState<Array<{ cas: string; okno: string; opis: string; zakaj: string }>>([]);
   const [sporocilo, setSporocilo] = useState("");
+  const [caka, setCaka] = useState(false);
   const ime = useId();
   useEffect(() => {
     let zivo = true;
@@ -526,10 +527,15 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
   }, []);
   async function spremeni(nov: Stopnja) {
     setSporocilo("");
+    setCaka(true);
     try {
       setStopnja((await nastaviZaslonStikaloFn({ data: { stopnja: nov } })).stopnja);
+      // nizja stopnja izbrise povzetke na strezniku
+      if (nov === "nikoli" || nov === "naloga") setPovzetki([]);
     } catch {
       setSporocilo(t2("zaslonNapaka"));
+    } finally {
+      setCaka(false);
     }
   }
   async function pozabiPovzetke() {
@@ -547,7 +553,7 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
       {STOPNJE.map((s) => (
         <div key={s.id}>
           <label className={razred}>
-            <input type="radio" name={`op-${ime}`} value={s.id} checked={stopnja === s.id} aria-describedby={`op-${ime}-${s.id}`} onChange={() => void spremeni(s.id)} />
+            <input type="radio" name={`op-${ime}`} value={s.id} checked={stopnja === s.id} disabled={caka} aria-describedby={`op-${ime}-${s.id}`} onChange={() => void spremeni(s.id)} />
             {t2(s.napis)}
           </label>
           <p id={`op-${ime}-${s.id}`} className="ml-6 text-xs text-[var(--color-moss)]">{t2(s.opis)}</p>

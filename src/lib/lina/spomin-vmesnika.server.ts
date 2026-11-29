@@ -77,12 +77,20 @@ export async function pozabiSpominVmesnika(token: string | null, dir?: string): 
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   return zaporedno(root, async () => {
-    const nov = prazenSpomin((await beriZaZapis(root)).zapomni);
-    await writeJson(root, DATOTEKA_SPOMINA, nov);
-    await odstraniOkno(root);
-    // NALOGA-67: »Pozabi« izbrise tudi profil osebnih predlogov in povzetke opazovanja racunalnika
-    await (await import("./predlogi.server.ts")).pozabiProfilPredlogov(root);
-    await (await import("./opazovanje.server.ts")).pozabiPovzetke(root);
-    return nov;
+    // NALOGA-67: »Pozabi« izbrise tudi povzetke opazovanja (najprej, najbolj obcutljivi) in profil osebnih predlogov. Vsak del se
+    // poskusi neodvisno: napaka enega ne pusti drugih; ce kateri ne uspe, »Pozabi« javi napako (ne trdi »Pozabljeno«).
+    const deli = await Promise.allSettled([
+      import("./opazovanje.server.ts").then((m) => m.pozabiPovzetke(root)),
+      import("./predlogi.server.ts").then((m) => m.pozabiProfilPredlogov(root)),
+      (async () => {
+        const nov = prazenSpomin((await beriZaZapis(root)).zapomni);
+        await writeJson(root, DATOTEKA_SPOMINA, nov);
+        await odstraniOkno(root);
+        return nov;
+      })(),
+    ]);
+    const napaka = deli.find((d) => d.status === "rejected");
+    if (napaka) throw (napaka as PromiseRejectedResult).reason;
+    return (deli[2] as PromiseFulfilledResult<SpominVmesnika>).value;
   });
 }

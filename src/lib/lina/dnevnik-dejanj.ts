@@ -28,16 +28,19 @@ export const SKUPINA_RAZREDA: Readonly<Record<RazredTveganja, SkupinaDejanja>> =
 
 type Stanje = { sporocila: ReadonlyArray<SporociloOrodja>; odprti: ReadonlyArray<{ id: string }>; odlozeni?: ReadonlyArray<{ klic: { id: string } }> };
 
+const cisto = (v: string, zakrij: (s: string) => string) => {
+  // nevidni in krmilni znaki ven (napis ne sme zamenjati smeri ali skriti dela poti)
+  const s = zakrij(v.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, " ").replace(/\s+/g, " ").trim());
+  // odrezan cilj pove, koliko je skritega (dolg naslov lahko v repu nese podatke ven)
+  return s.length > NAJDALJSI_CILJ ? `${s.slice(0, NAJDALJSI_CILJ)}… [+${s.length - NAJDALJSI_CILJ} znakov]` : s;
+};
+
+/** Prvo polje z belega seznama; naprava se doda, ce ni prvo polje (posiljanje datoteke ali besedila na napravo). */
 function cilj(a: KlicOrodja["argumenti"], zakrij: (s: string) => string): string | null {
-  for (const k of POLJA_CILJA) {
-    const v = a?.[k];
-    if (typeof v === "string" && v.trim()) {
-      // nevidni in krmilni znaki ven (napis ne sme zamenjati smeri ali skriti dela poti)
-      const s = zakrij(v.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, " ").replace(/\s+/g, " ").trim());
-      return s.length > NAJDALJSI_CILJ ? `${s.slice(0, NAJDALJSI_CILJ - 1)}…` : s;
-    }
-  }
-  return null;
+  const k = POLJA_CILJA.find((x) => typeof a?.[x] === "string" && (a[x] as string).trim());
+  if (!k) return null;
+  const n = k !== "naprava" && typeof a?.naprava === "string" && a.naprava.trim() ? ` → ${cisto(a.naprava, zakrij)}` : "";
+  return `${cisto(a[k] as string, zakrij)}${n}`;
 }
 
 /**

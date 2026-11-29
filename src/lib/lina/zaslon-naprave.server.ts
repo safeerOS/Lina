@@ -155,6 +155,8 @@ export async function nastaviZaslonLastnik(vklop: unknown, token: string | null,
     s = vklop ? "naloga" : "nikoli";
   }
   await writeJson(root, NASTAVITVE, { stopnja: s, vklopljen: s !== "nikoli" });
+  // NALOGA-67: umik je enako preprost kot vklop - brez obcasnih/sprotnih povzetkov se shranjeni povzetki izbrisejo
+  if (s === "nikoli" || s === "naloga") await (await import("./opazovanje.server.ts")).pozabiPovzetke(root);
   return { vklopljen: s !== "nikoli", stopnja: s };
 }
 
@@ -417,18 +419,25 @@ function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
     return b.length <= NAJVEC_ZA_MODEL_B ? b : null;
   };
 
-  const opisPosnetka = async (pot: string, kaj: string, signal: AbortSignal): Promise<string> => {
+  /** ok = model je opisal (opazovalec shrani samo take); sicer besedilo razloga. Rezanje pred maskiranjem (meja casa regexov). */
+  const opisPosnetkaZ = async (pot: string, kaj: string, signal: AbortSignal): Promise<{ ok: boolean; besedilo: string }> => {
     const b = await zaModel(pot);
-    if (!b) return "Opis: posnetek je prevelik za model.";
+    if (!b) return { ok: false, besedilo: "Opis: posnetek je prevelik za model." };
     const o = await opisi(b, `Opisi ta posnetek zaslona (${kaj}): napisi, gumbi, odprta okna, sporocila o napakah. Kratko, po slovensko. Vrednosti v poljih obrazcev, gesel in obvestil ne prepisuj.`, signal).catch(() => null);
-    return o ? `Opis (model): ${maskirajOpis(zakrijZnaneSkrivnosti(vidniZnaki(o))).slice(0, 3000)}` : "Opis: model za slike ni na voljo (mozgani asistentke).";
+    return o ? { ok: true, besedilo: `Opis (model): ${maskirajOpis(zakrijZnaneSkrivnosti(vidniZnaki(o.slice(0, 6000)))).slice(0, 3000)}` } : { ok: false, besedilo: "Opis: model za slike ni na voljo (mozgani asistentke)." };
   };
+  const opisPosnetka = async (pot: string, kaj: string, signal: AbortSignal): Promise<string> => (await opisPosnetkaZ(pot, kaj, signal)).besedilo;
 
   /**
    * Posnetek okna v ospredju na racunalniku v `mapa`, opis z modelom, nato IZBRIS posnetka (in pomanjsane kopije za model):
-   * NALOGA-67 »posnetka ne shrani«. `preden` (ce je) dobi ime okna pred posnetkom - Lina pove, kaj gleda in zakaj.
+   * NALOGA-67 »posnetka ne shrani«. `preden` (ce je) dobi ime okna PRED posnetkom: orodje naloge pove, kaj gleda in zakaj; opazovalec
+   * vrne false, ce posnetka ne sme biti (isto okno, stopnja se je spremenila) - takrat ni posnetka in nic ne gre modelu.
    */
-  const zajemiRacunalnik = async (mapa: string, signal: AbortSignal, preden?: (okno: string) => void): Promise<{ napaka: string } | { okno: string; opis: string }> => {
+  const zajemiRacunalnik = async (
+    mapa: string,
+    signal: AbortSignal,
+    preden?: (okno: string) => boolean | void | Promise<boolean | void>,
+  ): Promise<{ napaka: string; preskok?: true } | { okno: string; opis: string; opisan: boolean }> => {
     const orodje = izberiOrodjeZaslona(okolje(), najdi, windows());
     if (!orodje) return { napaka: windows() ? "PowerShell ni na voljo." : "Ni zaslona (DISPLAY/WAYLAND_DISPLAY) ali orodja za posnetek (grim, import, gnome-screenshot, scrot, xwd)." };
     // okno v ospredju: zasebno = zavrnitev
@@ -450,8 +459,9 @@ function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
     // brez okna v ospredju (Wayland, brez xdotool) ni posnetka: ves zaslon bi zajel tudi zasebna okna (drugi krog pregleda 43, N7)
     if (!pred) return { napaka: "Okna v ospredju ni mogoce ugotoviti (Wayland ali brez xdotool), zato posnetka ni." };
     if (zasebnoNaRacunalniku(pred.opis)) return { napaka: "Posnetek zavrnjen: v ospredju je okno s sporocili, posto ali gesli." };
-    const imeOkna = maskirajOpis(zakrijZnaneSkrivnosti(kratko(pred.opis.replace(/\t/g, " - "), 100))) || "neznano okno";
-    preden?.(imeOkna);
+    // narekovaji iz naslova okna (ki ga doloci tuja aplikacija ali stran) ne smejo zapreti navedka v sporocilu lastniku
+    const imeOkna = maskirajOpis(zakrijZnaneSkrivnosti(kratko(pred.opis.replace(/\t/g, " - "), 100))).replace(/[«»"]/g, "'") || "neznano okno";
+    if ((await preden?.(imeOkna)) === false) return { napaka: "Pogled preskocen.", preskok: true };
     await mkdir(mapa, { recursive: true, mode: 0o700 });
     const pot = path.join(mapa, `racunalnik-${zdaj()}-${randomBytes(3).toString("hex")}.png`);
     const surova = orodje.pretvori ? `${pot}.xwd` : pot;
@@ -467,13 +477,14 @@ function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
       if (!po || po.id !== pred.id || po.opis !== pred.opis || zasebnoNaRacunalniku(po.opis)) {
         return { napaka: "Posnetek zavrnjen: okno v ospredju se je med posnetkom zamenjalo." };
       }
-      return { okno: imeOkna, opis: await opisPosnetka(pot, "racunalnik", signal) };
+      const o = await opisPosnetkaZ(pot, "racunalnik", signal);
+      return { okno: imeOkna, opis: o.besedilo, opisan: o.ok };
     } finally {
       for (const p of [surova, pot, pot.replace(/\.png$/, "-model.png")]) await rm(p, { force: true }).catch(() => undefined);
     }
   };
 
-  return { root, izvedi, okolje, windows, najdi, zdaj, besedilo, zaModel, opisPosnetka, zajemiRacunalnik };
+  return { root, izvedi, zdaj, besedilo, opisPosnetka, zajemiRacunalnik };
 }
 
 /** NALOGA-67: zajem racunalnika za opazovalca v ozadju (ista pot in ista vrata zasebnosti kot orodje naloge). */

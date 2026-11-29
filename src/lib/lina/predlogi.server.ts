@@ -3,7 +3,7 @@
  * locena od spomina vmesnika: kategoriji (funkcionalno, osebni predlogi) se vklapljata in izklapljata neodvisno.
  * Ni datoteke = privzeto vklopljeno; pokvarjena = izklopljeno; neberljiva (EACCES ...) = napaka pri zapisu (nic se ne prepise).
  */
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
@@ -29,15 +29,25 @@ function zaporedno<T>(root: string, delo: () => Promise<T>): Promise<T> {
   return zdaj;
 }
 
+const NAJVEC_DATOTEKA_B = 64_000;
+
+/** Omejeno branje: mapa, povezava ali prevelika datoteka (podtaknjena) = pokvarjeno (izklopljeno), ne bere se v pomnilnik. */
+async function preberiOmejeno(pot: string): Promise<string | null> {
+  const st = await lstat(pot);
+  if (!st.isFile() || st.size > NAJVEC_DATOTEKA_B) return null;
+  return readFile(pot, "utf8");
+}
+
 async function beri(root: string, zaZapis: boolean): Promise<ProfilPredlogov> {
-  let b: string;
+  let b: string | null;
   try {
-    b = await readFile(path.join(root, DATOTEKA_PREDLOGOV), "utf8");
+    b = await preberiOmejeno(path.join(root, DATOTEKA_PREDLOGOV));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return prazenProfil();
     if (zaZapis) throw new Error("Profila predlogov ni mogoče prebrati; nič ni spremenjeno.");
     return prazenProfil(false);
   }
+  if (b === null) return prazenProfil(false);
   try {
     return razberiProfil(JSON.parse(b));
   } catch {
@@ -97,16 +107,16 @@ export async function nastaviPredlogeLastnik(vklop: unknown, token: string | nul
 /** Del »Pozabi« (Nastavitve > Zasebnost): izbrise profil uporabe; brez datoteke ni cesa brisati. Klice ga strezniski »Pozabi«. */
 export async function pozabiProfilPredlogov(root: string): Promise<void> {
   await zaporedno(root, async () => {
-    let b: string;
+    let b: string | null;
     try {
-      b = await readFile(path.join(root, DATOTEKA_PREDLOGOV), "utf8");
+      b = await preberiOmejeno(path.join(root, DATOTEKA_PREDLOGOV));
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
       throw new Error("Profila predlogov ni mogoče prebrati; nič ni pozabljeno.");
     }
     let p: ProfilPredlogov;
     try {
-      p = razberiProfil(JSON.parse(b));
+      p = b === null ? prazenProfil(false) : razberiProfil(JSON.parse(b));
     } catch {
       p = prazenProfil(false);
     }

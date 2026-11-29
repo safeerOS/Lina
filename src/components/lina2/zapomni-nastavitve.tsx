@@ -14,6 +14,7 @@ import { naloziSpomin, nastaviZapomni, pozabiVse } from "./spomin.ts";
 export function ZapomniNastavitve({ razred }: { razred: string }) {
   const [vklop, setVklop] = useState<boolean | null>(null);
   const [predlogi, setPredlogi] = useState<boolean | null>(null);
+  const [predlogiNapaka, setPredlogiNapaka] = useState(false);
   const [sporocilo, setSporocilo] = useState("");
   const [caka, setCaka] = useState(false);
   useEffect(() => {
@@ -26,7 +27,11 @@ export function ZapomniNastavitve({ razred }: { razred: string }) {
         if (zivo) setPredlogi(s.vklop);
       })
       .catch(() => {
-        if (zivo) setPredlogi(false);
+        // stanja ni bilo mogoce prebrati: stikalo se ne pokaze kot izklopljeno (streznik morda steje), ampak napaka
+        if (zivo) {
+          setPredlogi(false);
+          setPredlogiNapaka(true);
+        }
       });
     return () => {
       zivo = false;
@@ -91,9 +96,10 @@ export function ZapomniNastavitve({ razred }: { razred: string }) {
 
       <h4 className="mt-3 text-xs font-semibold">{t2("zapPredNaslov")}</h4>
       <label className={razred}>
-        <input type="checkbox" checked={predlogi} disabled={caka} aria-describedby="zap-pred-opis" onChange={(e) => void spremeniPredloge(e.target.checked)} />
+        <input type="checkbox" checked={predlogi} disabled={caka || predlogiNapaka} aria-describedby="zap-pred-opis" onChange={(e) => void spremeniPredloge(e.target.checked)} />
         {t2("zapPredStikalo")}
       </label>
+      {predlogiNapaka ? <p role="status" className="text-xs text-[var(--color-brass)]">{t2("zapPredNapaka")}</p> : null}
       <p id="zap-pred-opis" className="mt-1 text-xs text-[var(--color-moss)]">
         {t2("zapPredOpis")}
       </p>

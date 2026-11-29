@@ -48,12 +48,15 @@ export async function nastaviZapomni(vklop: boolean): Promise<SpominVmesnika> {
 /** »Pozabi«: streznik (zaslon, osnutek, drsniki, filtri, okno) in lokalni zapisi vmesnika v brskalniku. */
 export async function pozabiVse(): Promise<SpominVmesnika> {
   // NALOGA-67: streznik izbrise tudi profil predlogov; obiski na poti morajo pristati pred tem (ista veriga)
-  const s = await verigaPredlogov.vVerigi(() => odjemalec.pozabiVse());
   try {
-    pocistiLokalnoShrambo(window.localStorage);
-  } catch {
-    /* brez shrambe ni cesa pocistiti */
+    return await verigaPredlogov.vVerigi(() => odjemalec.pozabiVse());
+  } finally {
+    // tudi ce del na strezniku ne uspe: lokalno se pocisti vseeno (vec izbrisanega je varno), napaka gre naprej uporabniku
+    try {
+      pocistiLokalnoShrambo(window.localStorage);
+    } catch {
+      /* brez shrambe ni cesa pocistiti */
+    }
+    window.dispatchEvent(new Event(DOGODEK_POZABI));
   }
-  window.dispatchEvent(new Event(DOGODEK_POZABI));
-  return s;
 }
