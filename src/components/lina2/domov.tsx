@@ -435,7 +435,7 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
           </ul>
           )}
           {urejanje ? null : (
-            <PredlogDomov pripete={izbira.ploscice} imePloscice={(id) => t(OPIS_PLOSCIC[id].besedilo)} onDodaj={(id) => shraniIzbiro(preklopiPloscico(izbira, id))} />
+            <PredlogDomov pripete={izbira.ploscice} imePloscice={(id) => t(OPIS_PLOSCIC[id].besedilo)} onDodaj={(id) => (izbira.ploscice.includes(id) ? undefined : shraniIzbiro(preklopiPloscico(izbira, id)))} />
           )}
         </div>
         <AsistentPanel kompakt brain={brain} ukaz={ukaz} glas={glas} onPrevzeto={onPrevzeto} onOdpriPogovor={() => onOdpri("pogovor")} />

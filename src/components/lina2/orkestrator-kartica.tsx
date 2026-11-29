@@ -265,7 +265,9 @@ function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUk
 const SKUPINE: SkupinaDejanja[] = ["dostop", "sprememba", "zunanje", "peskovnik"];
 
 /** NALOGA-67: dnevnik dejanj agenta - dostopi, spremembe, zunanje storitve in kako se dejanje prekliče (iz celega stanja naloge). */
-function DnevnikDejanj({ dejanja }: { dejanja: DejanjeAgenta[] }) {
+function DnevnikDejanj({ dejanja }: { dejanja: DejanjeAgenta[] | null }) {
+  // nepreverjena naloga (podtaknjeno ali pokvarjeno stanje): dnevnika ni mogoce preveriti - ne trdi, da dejanj ni
+  if (dejanja === null) return <p className="mt-2 text-xs text-[var(--color-signal)]">{t2("ddNepreverjeno")}</p>;
   return (
     <details className="mt-2 rounded-lg border border-[var(--color-rule)] p-2 text-xs">
       <summary className="cursor-pointer font-medium">{t2("ddNaslov")} ({dejanja.length})</summary>
@@ -275,7 +277,7 @@ function DnevnikDejanj({ dejanja }: { dejanja: DejanjeAgenta[] }) {
         if (!d.length) return null;
         return (
           <section key={sk} className="mt-2">
-            <h5 className="font-semibold">{t2(`dd${sk}` as Beseda2)}</h5>
+            <h4 className="font-semibold">{t2(`dd${sk}` as Beseda2)}</h4>
             <ul className="mt-1 flex flex-col gap-0.5">
               {d.map((x, i) => (
                 <li key={i} className="break-words">

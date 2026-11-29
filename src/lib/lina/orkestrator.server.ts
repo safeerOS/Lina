@@ -1572,7 +1572,7 @@ export type StanjeOrkestratorja = {
   vklopljen: boolean;
   indeksObnovljen: boolean;
   /** dejanja (NALOGA-67): dnevnik dejanj iz celega stanja naloge (ne samo iz zadnjih dogodkov). */
-  naloge: Array<JavnaNalogaOrkestratorja & { potrditev: PotrditevVmesnika | null; odlozene: Array<PotrditevVmesnika & { orodje: string }>; dejanja: import("./dnevnik-dejanj.ts").DejanjeAgenta[] }>;
+  naloge: Array<JavnaNalogaOrkestratorja & { potrditev: PotrditevVmesnika | null; odlozene: Array<PotrditevVmesnika & { orodje: string }>; dejanja: import("./dnevnik-dejanj.ts").DejanjeAgenta[] | null }>;
   /** NALOGA-57: samo v odgovoru na ukaz »ucenje-*« (kartica Ucenje iz izkusenj). */
   ucenjeIzkusenj?: import("./ucenje-izkusenj.server.ts").PregledUcenja;
 };
@@ -1595,7 +1595,7 @@ export async function stanjeOrkestratorja(token: string | null, dir?: string): P
     });
     // potrditev veze zgostitev prikazanega vnosa (ista kot pri vprasanjih agentov): lastnik potrdi natanko to, kar vidi
     // nepreverjena naloga (podtaknjena datoteka) nima dnevnika dejanj: njeni klici niso nujno izvedeni
-    const dejanja = j.nepreverjeno ? [] : dejanjaNaloge(s, (ime) => ork.razredOrodja(ime), zakrijSkrivnosti);
+    const dejanja = j.nepreverjeno ? null : dejanjaNaloge(s, (ime) => ork.razredOrodja(ime), zakrijSkrivnosti);
     return { ...j, potrditev: v ? { vprasanjeId: v.id, zgostitev: v.zgostitev, predogled: v.predogled, odrezano: v.odrezano } : null, odlozene, dejanja };
   });
   return { vklopljen: await jeOrkestratorVklopljen(dir), indeksObnovljen: orkestrator(dir).indeksObnovljen(), naloge };

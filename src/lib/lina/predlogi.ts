@@ -131,7 +131,9 @@ export function nastaviVklop(p: ProfilPredlogov, vklop: unknown): ProfilPredlogo
  * Odjemalec: obiski, »Pozabi« in izklop gredo po vrsti v ENI verigi (zapis na poti ne pristane za brisanjem, obisk po »Pozabi« pa
  * se steje sele za njim). Napaka enega koraka ne ustavi verige.
  */
-export function ustvariVerigoObiskov(poslji: (stran: string) => Promise<unknown>) {
+export const ROK_OBISKA_MS = 10_000;
+
+export function ustvariVerigoObiskov(poslji: (stran: string) => Promise<unknown>, rokMs = ROK_OBISKA_MS) {
   let veriga: Promise<unknown> = Promise.resolve();
   const vVerigi = <T,>(delo: () => Promise<T>): Promise<T> => {
     const p = veriga.then(delo, delo);
@@ -140,7 +142,14 @@ export function ustvariVerigoObiskov(poslji: (stran: string) => Promise<unknown>
   };
   return {
     obisk(stran: string): void {
-      void vVerigi(() => poslji(stran)).catch(() => undefined);
+      // obvisel obisk ne sme za vedno ustaviti »Pozabi« in izklopa (pozni zapis je najvec en obisk)
+      void vVerigi(
+        () =>
+          new Promise<void>((res) => {
+            const t = setTimeout(res, rokMs);
+            poslji(stran).then(() => res(), () => res()).finally(() => clearTimeout(t));
+          }),
+      ).catch(() => undefined);
     },
     vVerigi,
   };

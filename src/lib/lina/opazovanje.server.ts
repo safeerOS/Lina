@@ -5,7 +5,7 @@
  * izbrise in shrani samo besedilni povzetek (kaj in zakaj) v opazovanje-povzetki.json (0600, najvec NAJVEC_POVZETKOV).
  * Komentarji brez sumnikov.
  */
-import { lstat, readFile, unlink } from "node:fs/promises";
+import { lstat, readFile, rm, unlink } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
@@ -72,10 +72,10 @@ export async function korakOpazovanja(
     const z = await zajem(path.join(root, "delo", "opazovanje"), o.signal ?? AbortSignal.timeout(120_000), async (okno) => {
       if (stopnja === "sproti" && okno === st.zadnjeOkno && zdaj - (st.zadnjeOknoCas ?? 0) < RAZMIK_ISTEGA_OKNA) return false;
       return (await stopnjaOpazovanja(root)) === stopnja && rodZdaj(root) === rod;
-    });
+    }, async () => (await stopnjaOpazovanja(root)) === stopnja && rodZdaj(root) === rod);
     // neuspel opis (ni modela, prevelik posnetek) ni povzetek: ne izrine pravih
+    // stopnja je preverjena tik pred opisom (predOpisom); znizanje stopnje med opisom poveca rod (pozabiPovzetke) in zapis zavrne
     if ("napaka" in z || !z.opisan) return null;
-    if ((await stopnjaOpazovanja(root)) !== stopnja) return null;
     st.zadnjeOkno = z.okno;
     st.zadnjeOknoCas = zdaj;
     const p: PovzetekOpazovanja = { cas: new Date(zdaj).toISOString(), okno: z.okno, opis: z.opis, zakaj: ZAKAJ[stopnja] };
@@ -104,6 +104,9 @@ export function zazeniOpazovanje(dir?: string): void {
   const root = resolveDataDir(dir);
   if (zagnani.has(root)) return;
   zagnani.add(root);
+  // posnetek, ki je ostal po prisilnem koncu procesa (SIGKILL, izpad) sredi opisa, se ob zagonu izbrise (samo prava mapa, ne povezava)
+  const mapa = path.join(root, "delo", "opazovanje");
+  void lstat(mapa).then((s) => (s.isDirectory() ? rm(mapa, { recursive: true, force: true }) : undefined)).catch(() => undefined);
   const st: StanjeOpazovalca = { zadnji: 0, zadnjeOkno: "", vTeku: false };
   setInterval(() => void korakOpazovanja(root, st).catch(() => undefined), UTRIP_MS).unref();
 }

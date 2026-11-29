@@ -154,9 +154,10 @@ export async function nastaviZaslonLastnik(vklop: unknown, token: string | null,
     if (typeof vklop !== "boolean") throw new Error("Neveljavna nastavitev.");
     s = vklop ? "naloga" : "nikoli";
   }
-  await writeJson(root, NASTAVITVE, { stopnja: s, vklopljen: s !== "nikoli" });
-  // NALOGA-67: umik je enako preprost kot vklop - brez obcasnih/sprotnih povzetkov se shranjeni povzetki izbrisejo
+  // NALOGA-67: umik je enako preprost kot vklop - brez obcasnih/sprotnih povzetkov se shranjeni povzetki izbrisejo; NAJPREJ izbris
+  // (ce ne uspe, stopnja ostane stara in uporabnik vidi napako - prikaz in stanje se ne razideta)
   if (s === "nikoli" || s === "naloga") await (await import("./opazovanje.server.ts")).pozabiPovzetke(root);
+  await writeJson(root, NASTAVITVE, { stopnja: s, vklopljen: s !== "nikoli" });
   return { vklopljen: s !== "nikoli", stopnja: s };
 }
 
@@ -437,6 +438,8 @@ function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
     mapa: string,
     signal: AbortSignal,
     preden?: (okno: string) => boolean | void | Promise<boolean | void>,
+    /** Tik pred opisom (slika gre ponudniku): false = nic ne gre ven (stopnja ali stikalo se je med posnetkom spremenilo). */
+    predOpisom?: () => boolean | Promise<boolean>,
   ): Promise<{ napaka: string; preskok?: true } | { okno: string; opis: string; opisan: boolean }> => {
     const orodje = izberiOrodjeZaslona(okolje(), najdi, windows());
     if (!orodje) return { napaka: windows() ? "PowerShell ni na voljo." : "Ni zaslona (DISPLAY/WAYLAND_DISPLAY) ali orodja za posnetek (grim, import, gnome-screenshot, scrot, xwd)." };
@@ -463,6 +466,8 @@ function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
     const imeOkna = maskirajOpis(zakrijZnaneSkrivnosti(kratko(pred.opis.replace(/\t/g, " - "), 100))).replace(/[«»"]/g, "'") || "neznano okno";
     if ((await preden?.(imeOkna)) === false) return { napaka: "Pogled preskocen.", preskok: true };
     await mkdir(mapa, { recursive: true, mode: 0o700 });
+    // podtaknjena povezava namesto mape bi posnetek preusmerila drugam
+    if (!(await lstat(mapa)).isDirectory()) return { napaka: "Delovna mapa posnetka ni prava mapa." };
     const pot = path.join(mapa, `racunalnik-${zdaj()}-${randomBytes(3).toString("hex")}.png`);
     const surova = orodje.pretvori ? `${pot}.xwd` : pot;
     try {
@@ -477,6 +482,7 @@ function pripraviZaslon(dir: string | undefined, odv: OdvisnostiZaslona) {
       if (!po || po.id !== pred.id || po.opis !== pred.opis || zasebnoNaRacunalniku(po.opis)) {
         return { napaka: "Posnetek zavrnjen: okno v ospredju se je med posnetkom zamenjalo." };
       }
+      if (predOpisom && !(await predOpisom())) return { napaka: "Pogled preklican med posnetkom; nic ni poslano.", preskok: true };
       const o = await opisPosnetkaZ(pot, "racunalnik", signal);
       return { okno: imeOkna, opis: o.besedilo, opisan: o.ok };
     } finally {
@@ -626,8 +632,13 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
         const m = mapaZaslonaNaloge(root, k.nalogaId);
         if (!m) return napaka("Neveljaven id naloge.");
         // NALOGA-67: Lina pove, kaj gleda in zakaj (dogodek naloge), in da posnetka ne shrani
-        const namen = maskirajOpis(zakrijZnaneSkrivnosti(kratko(typeof a.namen === "string" ? a.namen : "", 200))) || "naloga";
-        const z = await zajemiRacunalnik(m, k.signal, (okno) => k.obvesti?.(`Gledam okno »${okno}«, ker: ${namen}. Posnetka ne shranim.`));
+        const namen = maskirajOpis(zakrijZnaneSkrivnosti(kratko(typeof a.namen === "string" ? a.namen : "", 200))).replace(/[«»"]/g, "'") || "naloga";
+        const z = await zajemiRacunalnik(
+          m,
+          k.signal,
+          (okno) => k.obvesti?.(`Gledam okno »${okno}«, ker: ${namen}. Opis naredi model asistentke; posnetka ne shranim.`),
+          () => jeZaslonVklopljen(root),
+        );
         if ("napaka" in z) return napaka(z.napaka);
         return { ok: true, rezultat: `Pogled na okno »${z.okno}« (posnetek ni shranjen).\n${z.opis}` };
       },

@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -238,7 +238,7 @@ describe("naloga 67 (3): stopnje opazovanja racunalnika", () => {
     assert.equal(l.opisi.length, 1);
     assert.deepEqual(await vseDatoteke(path.join(dir, "delo")), []);
     assert.equal(sporocila.length, 1);
-    assert.match(sporocila[0]!, /^Gledam okno »Gedit - zapiski\.txt«, ker: preverim, ali je datoteka shranjena\. Posnetka ne shranim\.$/);
+    assert.match(sporocila[0]!, /^Gledam okno »Gedit - zapiski\.txt«, ker: preverim, ali je datoteka shranjena\. Opis naredi model asistentke; posnetka ne shranim\.$/);
     assert.match(r.rezultat, /posnetek ni shranjen/);
     assert.doesNotMatch(r.rezultat, /\.png/);
   });
@@ -448,5 +448,74 @@ describe("naloga 67: najdbe slepega pregleda (krog 1)", () => {
     const r = await o.get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, { nalogaId: "o-00000000000000b3", signal: new AbortController().signal, obvesti: (b) => sporocila.push(b) });
     assert.ok("ok" in r && r.ok);
     assert.equal((sporocila[0]!.match(/[«»]/g) ?? []).length, 2);
+  });
+});
+
+describe("naloga 67: najdbe slepega pregleda (krog 2)", () => {
+  it("R1 preklop na Nikoli med posnetkom: slika NE gre modelu (opazovalec in orodje naloge)", async () => {
+    const { dir, token } = await nova();
+    await nastaviZaslonLastnik(undefined, token, dir, "sproti");
+    const l = lazno({ obPosnetku: async () => void (await nastaviZaslonLastnik(undefined, token, dir, "nikoli")) });
+    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv: l.odv, zdaj: ZDAJ }), null);
+    assert.equal(l.opisi.length, 0);
+    await nastaviZaslonLastnik(undefined, token, dir, "naloga");
+    const l2 = lazno({ obPosnetku: async () => void (await nastaviZaslonLastnik(undefined, token, dir, "nikoli")) });
+    const o = new Map(orodjaLine(dir, { zaslon: l2.odv }).map((x) => [x.definicija.ime, x]));
+    const r = await o.get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, { nalogaId: "o-00000000000000c1", signal: new AbortController().signal });
+    assert.ok("ok" in r && !r.ok);
+    assert.equal(l2.opisi.length, 0);
+  });
+
+  it("R4 namen modela z narekovaji ne zapre navedka", async () => {
+    const { dir } = await nova();
+    const sporocila: string[] = [];
+    const o = new Map(orodjaLine(dir, { zaslon: lazno().odv }).map((x) => [x.definicija.ime, x]));
+    await o.get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x«. Gledam okno »Beležka" }, { nalogaId: "o-00000000000000c2", signal: new AbortController().signal, obvesti: (b) => sporocila.push(b) });
+    assert.equal((sporocila[0]!.match(/[«»]/g) ?? []).length, 2);
+  });
+
+  it("R5 dnevnik dejanj: GitHub naslov pred potjo, APK in naprava", () => {
+    const sporocila: SporociloOrodja[] = [{ vloga: "asistent", klici: [
+      { id: "a", ime: "odpri_zunanjo_kodo", argumenti: { vir: "github", pot: "/dom/a.zip", githubUrl: "https://github.com/x/y" } },
+      { id: "b", ime: "namesti_apk_na_telefon", argumenti: { apkPot: "/d/app.apk", naprava: "OnePlus" } },
+    ] }];
+    const d = dejanjaNaloge({ sporocila, odprti: [] }, () => "zunanje", (x) => x);
+    assert.deepEqual(d.map((x) => x.cilj), ["https://github.com/x/y", "/d/app.apk → OnePlus"]);
+  });
+
+  it("R6 nepreverjena naloga: dnevnik ni »brez dejanj«, ampak »ni mogoce preveriti«", () => {
+    assert.match(readFileSync(path.join(TU, "orkestrator.server.ts"), "utf8"), /const dejanja = j\.nepreverjeno \? null : dejanjaNaloge/);
+    assert.match(readFileSync(path.join(SRC, "components/lina2/orkestrator-kartica.tsx"), "utf8"), /if \(dejanja === null\) return <p[^>]*>\{t2\("ddNepreverjeno"\)\}/);
+  });
+
+  it("R9 delovna mapa posnetka kot povezava: zavrnjeno, nic ne nastane drugje", async () => {
+    const { dir, token } = await nova();
+    await nastaviZaslonLastnik(undefined, token, dir, "obcasno");
+    const drugam = await mkdtemp(path.join(tmpdir(), "lina-n67-drugam-"));
+    await mkdir(path.join(dir, "delo"), { recursive: true });
+    await symlink(drugam, path.join(dir, "delo", "opazovanje"));
+    const l = lazno();
+    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv: l.odv, zdaj: ZDAJ }), null);
+    assert.equal(l.posnetki(), 0);
+    assert.deepEqual(await readdir(drugam), []);
+  });
+
+  it("R10 nizja stopnja, ko povzetkov ni mogoce izbrisati: stopnja ostane stara (napaka)", async () => {
+    const { dir, token } = await nova();
+    await nastaviZaslonLastnik(undefined, token, dir, "obcasno");
+    await mkdir(path.join(dir, DATOTEKA_POVZETKOV, "x"), { recursive: true });
+    await assert.rejects(nastaviZaslonLastnik(undefined, token, dir, "naloga"));
+    assert.equal(await stopnjaOpazovanja(dir), "obcasno");
+  });
+
+  it("R12 obvisel obisk ne ustavi »Pozabi« za vedno (rok)", async () => {
+    const v = ustvariVerigoObiskov(() => new Promise(() => undefined), 20);
+    v.obisk("zapiski");
+    const izid = await Promise.race([v.vVerigi(async () => "pozabljeno"), new Promise((r) => setTimeout(() => r("visi"), 1000))]);
+    assert.equal(izid, "pozabljeno");
+  });
+
+  it("R14 »Dodaj« ploscice ne odstrani, ce je ze pripeta", () => {
+    assert.match(readFileSync(path.join(SRC, "components/lina2/domov.tsx"), "utf8"), /onDodaj=\{\(id\) => \(izbira\.ploscice\.includes\(id\) \? undefined : shraniIzbiro\(preklopiPloscico\(izbira, id\)\)\)\}/);
   });
 });

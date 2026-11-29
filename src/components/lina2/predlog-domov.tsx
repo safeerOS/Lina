@@ -40,7 +40,7 @@ export function PredlogDomov({ pripete, imePloscice, onDodaj }: { pripete: IdPlo
     }
   }
   return (
-    <aside className="lina-osebni-predlog" aria-labelledby="lina-osebni-predlog-naslov">
+    <aside className="lina-osebni-predlog" aria-labelledby="lina-osebni-predlog-naslov" aria-live="polite">
       <p id="lina-osebni-predlog-naslov" className="lina-osebni-predlog-naslov">{vstavi(t2("prdBesedilo"), { p: ime })}</p>
       <p className="lina-osebni-predlog-ker">{vstavi(t2("prdKer"), { s: ime, d: String(predlog.dni), n: String(predlog.obiskov) })}</p>
       {poln ? <p className="lina-osebni-predlog-ker">{t2("prdPolno")}</p> : null}

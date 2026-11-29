@@ -48,8 +48,9 @@ export async function nastaviZapomni(vklop: boolean): Promise<SpominVmesnika> {
 /** »Pozabi«: streznik (zaslon, osnutek, drsniki, filtri, okno) in lokalni zapisi vmesnika v brskalniku. */
 export async function pozabiVse(): Promise<SpominVmesnika> {
   // NALOGA-67: streznik izbrise tudi profil predlogov; obiski na poti morajo pristati pred tem (ista veriga)
+  let s: SpominVmesnika;
   try {
-    return await verigaPredlogov.vVerigi(() => odjemalec.pozabiVse());
+    s = await verigaPredlogov.vVerigi(() => odjemalec.pozabiVse());
   } finally {
     // tudi ce del na strezniku ne uspe: lokalno se pocisti vseeno (vec izbrisanega je varno), napaka gre naprej uporabniku
     try {
@@ -57,6 +58,8 @@ export async function pozabiVse(): Promise<SpominVmesnika> {
     } catch {
       /* brez shrambe ni cesa pocistiti */
     }
-    window.dispatchEvent(new Event(DOGODEK_POZABI));
   }
+  // stanje vmesnika (drsniki, osnutek) se ponastavi samo, ce je streznik res pozabil
+  window.dispatchEvent(new Event(DOGODEK_POZABI));
+  return s;
 }

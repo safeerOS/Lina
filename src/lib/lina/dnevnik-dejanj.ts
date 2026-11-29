@@ -13,7 +13,7 @@ export type StanjeDejanja = "izvedeno" | "ni-uspelo" | "caka" | "neznano";
 export type DejanjeAgenta = { orodje: string; skupina: SkupinaDejanja; stanje: StanjeDejanja; cilj: string | null };
 
 /** Polja argumentov, ki povedo, na kaj se dejanje nanasa (po vrsti prednosti); drugo (vsebina, besedilo) ne gre na zaslon. */
-const POLJA_CILJA = ["pot", "mapa", "naslov", "naprava", "paket", "poizvedba", "tema", "namen"] as const;
+const POLJA_CILJA = ["githubUrl", "naslov", "apkPot", "pot", "mapa", "naprava", "paket", "poizvedba", "tema", "opis", "namen"] as const;
 /** Orodja za pogovor z lastnikom (niso dejanje nad podatki). */
 const POGOVOR = new Set(["porocaj_vmesno", "vprasaj_lastnika"]);
 export const NAJVEC_DEJANJ = 200;
