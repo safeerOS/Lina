@@ -1,4 +1,5 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { DokumentiPodjetja } from "@/components/dokumenti-podjetja.tsx";
 import { FOKUS } from "@/components/ui-lina.tsx";
 import { izbrisiVirFn, naloziVirFn, objaviVirFn, potrdiPredlogDatotekeFn, pregledViraFn, seznamVirovFn, zavrziPredlogDatotekeFn } from "@/lib/lina/functions.ts";
 import type { Catalog, Predlog } from "@/lib/lina/types.ts";
@@ -231,6 +232,7 @@ export function ZnanjeDatoteke({
           </div>
         </fieldset>
       ) : null}
+      <DokumentiPodjetja />
     </section>
   );
 }

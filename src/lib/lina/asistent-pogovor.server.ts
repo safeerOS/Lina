@@ -32,6 +32,8 @@ import { navodiloOSebi, odgovorOPosodobitvah, odgovorORazlicici, razlicicaLine, 
 import { NAVODILO_NOVIC, jeOdgovorNovic, vprasanjeONovicah } from "./novice-pogovor.ts";
 import { noviceZaPogovor, type NovicePogovorOdv } from "./novice.server.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
+import { iskanjeDokumentovAktivno, zadetkiDokumentov } from "./dokumenti-podjetja.server.ts";
+import { jeVprasanjeODokumentih, odsekDokumentov, preveriViriOdgovora } from "./dokumenti-viri.ts";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
@@ -804,10 +806,13 @@ export async function asistentPogovor(
   const stroke = await odsekStrokPogovor(root, novo);
   // naucene ucne enote (podatek), ki se nanasajo na sporocilo; oznake [[ ]] so ze nevtralizirane v modulu
   const enote = brezOznak(await ucenjeLHOdsek(root, novo));
-  // slepi pregled S1: z nezaupano vsebino v oknu modela predlog naloge vedno caka lastnika (brez dovoljenja za podobne)
-  const podatekVOknu = zgodovinaVMeji(zgodovina, novo).some(jePodatek);
+  // Naloga 56: zadetki iz dokumentov podjetja kot podatek z oznakami virov; brez zadetkov in brez vprasanja o dokumentih ostane navodilo enako
+  const dokumenti = await zadetkiDokumentov(root, novo);
+  const odsekDok = odsekDokumentov(dokumenti, dokumenti.length === 0 && jeVprasanjeODokumentih(novo) && (await iskanjeDokumentovAktivno(root)));
+  // slepi pregled S1: z nezaupano vsebino v oknu modela predlog naloge vedno caka lastnika (brez dovoljenja za podobne); dokumenti so tudi nezaupani
+  const podatekVOknu = dokumenti.length > 0 || zgodovinaVMeji(zgodovina, novo).some(jePodatek);
   const jezik = await razresiJezikUporabnika(root);
-  const vhod = sestaviAsistenta(zgodovina, novo, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${popravkiPravila}${stroke}${enote}`, { povzetek: await preberiPovzetek(root), razlicica: await razlicicaLine(), jezik });
+  const vhod = sestaviAsistenta(zgodovina, novo, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${popravkiPravila}${stroke}${enote}${odsekDok}`, { povzetek: await preberiPovzetek(root), razlicica: await razlicicaLine(), jezik });
   const sistemGlavni = vhod.system + NAVODILO_OZNAKE + ((await jeGradnjaVklopljena(root).catch(() => false)) ? NAVODILO_OZNAKE_GRADNJE : "") + (pravila.dodatki?.n8n === true ? NAVODILO_OZNAKE_N8N : "");
   const klicGlavni = (b: typeof brain) =>
     callProvider({ ...b, text: vhod.text, system: sistemGlavni, maxTokens: 1000, najvecZnakov: 4000, vsebinaKlica: false, timeoutMs: b.provider === "omniroute" ? 12_000 : undefined });
@@ -893,7 +898,10 @@ export async function asistentPogovor(
       cisto = slovenskiOdgovor;
     }
   }
-  const obdelan = await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, cisto, uc.vklopljeno), true, {}, podatekVOknu), true, {}, podatekVOknu), true);
+  // Naloga 56: oznake [Dn] -> ime dokumenta in odsek; stevilka brez opore v viru je oznacena (koda preveri, ne model)
+  if (dokumenti.length) cisto = preveriViriOdgovora(cisto, dokumenti).besedilo;
+  // z vsebino dokumentov v oknu oznake n8n ne pripravijo predloga (vsebina je podatek; neposredni ukazi lastnika gredo mimo modela)
+  const obdelan = await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, cisto, uc.vklopljeno), true, {}, podatekVOknu), true, {}, podatekVOknu), dokumenti.length === 0);
   // C6: ce je odgovoril rezervni brezplacni model istega ponudnika, lastnik to izve v odgovoru.
   const odgovor = rezultat.povratek && obdelan ? `${obdelan}\n\n(${rezultat.povratek})` : obdelan;
   const nova = await dodajVPogovor(root, [
