@@ -36,6 +36,8 @@ type KeyFile = {
   naslov?: string;
   /** OmniRoute je za klice izbran IZRECNO (AGENTS.md »OmniRoute kot ponudnik mozganov«); brez tega klici nimajo mozganov. */
   klici?: boolean;
+  /** NALOGA-77: mozgani za klice pred izbiro lokalnih (custom); obnovijo se ob odstranitvi lokalnih (sifra ostane sifrirana). */
+  prej?: KeyFile;
 };
 
 function isProvider(value: string): value is BrainProvider {
@@ -1088,9 +1090,25 @@ export async function uporabiLokalneZaKlice(token: string | null, dir?: string):
     const lokalni = await lokalniZaKlice(root);
     if (!lokalni) throw new Error("Lokalni možgani za klice potrebujejo strežnik na tem računalniku ali potrjeno napravo v domačem omrežju.");
     pozabiZeton();
-    await writeJson(root, "kljuci.json", { provider: "custom", model: lokalni.model, naslov: lokalni.naslov } satisfies KeyFile);
+    const trenutni = await readFileState(root);
+    const prej = trenutni && trenutni.provider !== "custom" ? trenutni : trenutni?.prej;
+    await writeJson(root, "kljuci.json", { provider: "custom", model: lokalni.model, naslov: lokalni.naslov, ...(prej ? { prej } : {}) } satisfies KeyFile);
     await lock(path.join(root, "kljuci.json"));
     return readBrain(token, root);
+  });
+}
+
+/**
+ * NALOGA-77: ob odstranitvi lokalnih mozganov klici dobijo nazaj mozgane, ki so jih imeli pred izbiro lokalnih (ce so bili).
+ * Velja samo, ce kljuci.json kaze na ta naslov; sicer nic.
+ */
+export async function obnoviKliceZaLokalnimi(naslov: string, dir?: string): Promise<void> {
+  const root = resolveDataDir(dir);
+  await zaporedno(root, async () => {
+    const saved = await readFileState(root);
+    if (saved?.provider !== "custom" || saved.naslov !== naslov) return;
+    await writeJson(root, "kljuci.json", saved.prej ?? ({} as KeyFile));
+    await lock(path.join(root, "kljuci.json"));
   });
 }
 

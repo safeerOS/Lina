@@ -8,7 +8,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
-import { activeBrain, odstraniLastniStreznik, readBrain, shraniLastniStreznik, uporabiLokalneZaKlice } from "./keys.server.ts";
+import { activeBrain, obnoviKliceZaLokalnimi, odstraniLastniStreznik, readBrain, saveBrain, shraniLastniStreznik, uporabiLokalneZaKlice } from "./keys.server.ts";
+import { klicZNadomestnim, type Mozgani } from "./izbira-mozganov.server.ts";
+import { polishReplyIzid } from "./llm.server.ts";
+import { sintetizirajVertex } from "./glas.server.ts";
+import { odpriLiveWs } from "./live/odjemalec.server.ts";
 import {
   jeMojaNaprava,
   nastaviSamoMojeNaprave,
@@ -186,5 +190,64 @@ describe("NALOGA-77 (9): stikalo »Samo moje naprave«", () => {
 
   it("samo lastnik sme preklopiti stikalo", async () => {
     await assert.rejects(nastaviSamoMojeNaprave(true, null, dir));
+  });
+});
+
+describe("NALOGA-77 svetovalec: prava pot tajnice, obnova, preklop, govor", () => {
+  it("tajnica skozi polishReplyIzid (obrat klica): lokalni na potrjeni napravi odgovori", async () => {
+    await shraniLastniStreznik({ naslov: LOKALNI, model: "lina-lokalni" }, token, dir);
+    await zapisiMojoNapravo(LOKALNI, "lina", dir);
+    await uporabiLokalneZaKlice(token, dir);
+    const odg = await polishReplyIzid("Klicatelj želi dve paleti opeke.", dir);
+    assert.equal(odg, "Lokalni odgovor.");
+    assert.deepEqual(klici, [`${LOKALNI}/chat/completions`]);
+  });
+
+  it("odstranitev lokalnih vrne klicem prejšnje možgane (oblak)", async () => {
+    await saveBrain({ provider: "openai", key: "sk-test-1234567890abcdef", model: "gpt-4o-mini" }, token, dir);
+    await shraniLastniStreznik({ naslov: LOKALNI, model: "lina-lokalni" }, token, dir);
+    await zapisiMojoNapravo(LOKALNI, "lina", dir);
+    await uporabiLokalneZaKlice(token, dir);
+    assert.equal((await activeBrain(dir))?.provider, "custom");
+    await obnoviKliceZaLokalnimi(LOKALNI, dir);
+    const b = await activeBrain(dir);
+    assert.equal(b?.provider, "openai");
+    assert.equal(b?.key, "sk-test-1234567890abcdef");
+  });
+
+  it("točka 4: padel lokalni -> preklop na oblak; s stikalom -> jasno sporočilo, nič v oblak", async () => {
+    await potrdiMojoNapravo(LAN, token, dir);
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      const u = String(url);
+      klici.push(u);
+      if (u.startsWith("http://192.168.")) throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+      return odgovor("Oblak odgovori.");
+    }) as typeof fetch;
+    const red = [
+      // lokalni mozgani Line (moc iz meritve, privzeto 1) in mocnejsi oblak: obstojeci preklop gre samo na enako ali bolj mocnega
+      { provider: "custom", model: "lina-lokalni", key: "", naslov: LAN },
+      { provider: "openai", model: "gpt-4o", key: "sk-test-123456789" },
+    ] as unknown as Mozgani[];
+    const klic = (m: Mozgani) => callProvider({ ...m, text: "x", vsebinaKlica: false });
+    const brez = await klicZNadomestnim({ stopnja: "preprosto", razlog: "t", red }, klic);
+    assert.deepEqual(brez.rezultat, { ok: true, text: "Oblak odgovori." });
+    await nastaviSamoMojeNaprave(true, token, dir);
+    klici = [];
+    const s = await klicZNadomestnim({ stopnja: "preprosto", razlog: "t", red }, klic);
+    assert.equal(s.rezultat.ok, false);
+    assert.ok(!klici.some((u) => u.startsWith("https://")), "nič v oblak");
+  });
+
+  it("stikalo: Gemini Live in sinteza Vertex zavrneta, preden kaj gre ven", async () => {
+    await nastaviSamoMojeNaprave(true, token, dir);
+    let zeton = 0;
+    await assert.rejects(
+      odpriLiveWs({ naslov: "ws://127.0.0.1:9/x", zeton: async () => (zeton++, "z") })({ setup: {} as never, onSporocilo: () => {}, onZaprto: () => {} } as never),
+      /Samo moje naprave/,
+    );
+    assert.equal(zeton, 0);
+    await assert.rejects(sintetizirajVertex("Pozdravljeni.", "projekt-test", { fetch: globalThis.fetch, zeton: async () => (zeton++, "z") }), /Samo moje naprave/);
+    assert.equal(zeton, 0);
+    assert.equal(klici.length, 0);
   });
 });

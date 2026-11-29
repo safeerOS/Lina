@@ -85,6 +85,8 @@ export function sonioxZaKoren(
       try {
         const pravila = await loadPravila(root);
         if (pravila.sonioxVklop !== true) return null;
+        // NALOGA-77: »Samo moje naprave« - govor klicatelja ne gre v Soniox
+        if (await (await import("../moje-naprave.server.ts")).samoMojeNaprave(root)) return null;
         const kljuc = await preberiSonioxKljuc(root);
         if (!kljuc) return null;
         return odpriSonioxSejo({

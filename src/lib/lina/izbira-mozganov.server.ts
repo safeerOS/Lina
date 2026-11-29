@@ -45,6 +45,8 @@ export async function nastavitveIzbire(dir?: string): Promise<Nastavitve> {
 }
 
 async function vsiKandidati(root: string, o: { dovoljeni?: ReadonlySet<string>; zaupno?: boolean }): Promise<Mozgani[] | null> {
+  // NALOGA-77: moc lokalnih mozganov iz meritve tudi po ponovnem zagonu Line (ne sele ob odprtih Nastavitvah)
+  await (await import("./lokalni-mozgani.server.ts")).naloziMocLokalnih(root).catch(() => undefined);
   const { rocni, kandidati } = await kandidatiAsistentke(root);
   if (rocni) return null;
   const vsi: Mozgani[] = kandidati.filter((k) => (!o.dovoljeni || o.dovoljeni.has(k.provider)) && !(o.zaupno && jeBrezplacenModel(k.model)));

@@ -499,7 +499,22 @@ async function zagotoviLokalneZa(naslov: string | undefined): Promise<boolean> {
     return false;
   }
 }
-const LOKALNI_NI_ZAGNAN = "Lokalni možgani se niso zagnali, zato klica nisem poslala.";
+// »ni dosegljiv« in »pravočasno« sta prehodni napaki (jePrehodnaNapaka): izbira mozganov preklopi na naslednji kandidat (tocka 4).
+const LOKALNI_NI_ZAGNAN = "Lokalni strežnik ni dosegljiv (ni se zagnal), zato klica nisem poslala.";
+const LOKALNI_SE_ZAGANJA = "Lokalni strežnik se še zaganja in ni odgovoril pravočasno.";
+
+/** Zagon lokalnega streznika ne sme drzati klica dlje od roka klica (nalaganje modela lahko traja). */
+async function zagotoviLokalneVRoku(naslov: string | undefined, rokMs: number): Promise<string | null> {
+  let rok: ReturnType<typeof setTimeout> | undefined;
+  const izid = await Promise.race([
+    zagotoviLokalneZa(naslov),
+    new Promise<"rok">((r) => {
+      rok = setTimeout(() => r("rok"), Math.max(500, rokMs));
+    }),
+  ]);
+  clearTimeout(rok);
+  return izid === "rok" ? LOKALNI_SE_ZAGANJA : izid ? null : LOKALNI_NI_ZAGNAN;
+}
 
 export async function callProvider(input: ProviderCall): Promise<RezultatPonudnika> {
   const modelKlica = cleanModel(input.model, input.provider);
@@ -640,7 +655,8 @@ async function callLastni(input: ProviderCall): Promise<RezultatPonudnika> {
       ...(input.system !== undefined ? { system: input.system } : {}),
       ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
     });
-    if (!(await zagotoviLokalneZa(naslov.naslov))) return { ok: false, sporocilo: LOKALNI_NI_ZAGNAN };
+    const niZagnan = await zagotoviLokalneVRoku(naslov.naslov, input.timeoutMs ?? PROVIDER_TIMEOUT_MS);
+    if (niZagnan) return { ok: false, sporocilo: niZagnan };
     // naloga 69: izrecno daljsi rok velja tudi za lasten streznik
     const response = await lastniFetch(url, input.signal ? { ...init, signal: input.signal } : init, input.timeoutMs, Math.max(PROVIDER_TIMEOUT_MS, input.zgornjiRokMs ?? 0));
     if (response.status >= 300 && response.status < 400) return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
@@ -1448,7 +1464,8 @@ export async function callProviderZOrodji(
     );
     const reqInit = moznosti.signal ? { ...init, signal: moznosti.signal } : init;
     const rok = moznosti.timeoutMs ?? PROVIDER_TIMEOUT_PRIPONKE_MS;
-    if (zNaslovom.provider === "custom" && !(await zagotoviLokalneZa(zNaslovom.naslov))) return { ok: false, sporocilo: LOKALNI_NI_ZAGNAN };
+    const niZagnan = zNaslovom.provider === "custom" ? await zagotoviLokalneVRoku(zNaslovom.naslov, rok) : null;
+    if (niZagnan) return { ok: false, sporocilo: niZagnan };
     const response =
       zNaslovom.provider === "custom"
         ? await lastniFetch(url, reqInit, rok, PROVIDER_TIMEOUT_PRIPONKE_MS)

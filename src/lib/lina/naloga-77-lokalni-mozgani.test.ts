@@ -267,7 +267,7 @@ describe("NALOGA-77 (2, 3, 5): namestitev, zagon na zahtevo, odstranitev", () =>
     l.pokvarjenZagon = true;
     const prej = l.zahteve.filter((z) => z.endsWith("/chat/completions")).length;
     const ne = await callProvider({ ...b!, text: "Zasebno", vsebinaKlica: false });
-    assert.deepEqual(ne, { ok: false, sporocilo: "Lokalni možgani se niso zagnali, zato klica nisem poslala." });
+    assert.deepEqual(ne, { ok: false, sporocilo: "Lokalni strežnik ni dosegljiv (ni se zagnal), zato klica nisem poslala." });
     assert.equal(l.zahteve.filter((z) => z.endsWith("/chat/completions")).length, prej);
     l.pokvarjenZagon = false;
     // tuja datoteka zraven Linine mape ostane

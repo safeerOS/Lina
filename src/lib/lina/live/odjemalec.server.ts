@@ -29,6 +29,8 @@ type OdjemalecWs = {
  */
 export function odpriLiveWs(moznosti: { naslov?: string; zeton?: () => Promise<string> } = {}): LiveOdpri {
   return async ({ setup, onSporocilo, onZaprto }) => {
+    // NALOGA-77: »Samo moje naprave« - govor klicatelja ne gre v Gemini Live (oblak)
+    await (await import("../moje-naprave.server.ts")).zavrniCeSamoMojeNaprave();
     const zeton = await (moznosti.zeton ?? (() => vertexAccessToken()))();
     const Ctor = WebSocket as unknown as new (url: string, opcije: { headers: Record<string, string> }) => OdjemalecWs;
     const ws = new Ctor(moznosti.naslov ?? naslovLive(), { headers: { authorization: `Bearer ${zeton}` } });

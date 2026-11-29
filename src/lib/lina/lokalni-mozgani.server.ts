@@ -362,6 +362,16 @@ async function ustaviSiroto(pid: number | undefined, streznik: string): Promise<
   try {
     if ((await realpath(`/proc/${pid}/exe`)) !== streznik) return;
     process.kill(pid, "SIGTERM");
+    // pocakaj, da sirota sprosti vrata (najvec 5 s), nato SIGKILL
+    for (let i = 0; i < 50; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      try {
+        process.kill(pid, 0);
+      } catch {
+        return;
+      }
+    }
+    process.kill(pid, "SIGKILL");
   } catch {
     /* ni procesa ali ni Linux (Windows: NEPREVERJENO, sirota ostane do odjave) */
   }
@@ -642,10 +652,9 @@ export async function odstraniLokalne(token: string | null, dir?: string): Promi
   if (oznaka) {
     const naslov = naslovLokalnih(oznaka.vrata);
     const p = await readJsonFile<{ ponudniki?: { custom?: { naslov?: unknown } } }>(root, "ponudniki.json").catch(() => null);
-    if (p?.ponudniki?.custom?.naslov === naslov) {
-      const { odstraniLastniStreznik } = await import("./keys.server.ts");
-      await odstraniLastniStreznik(token, root);
-    }
+    const keys = await import("./keys.server.ts");
+    await keys.obnoviKliceZaLokalnimi(naslov, root);
+    if (p?.ponudniki?.custom?.naslov === naslov) await keys.odstraniLastniStreznik(token, root);
     const { pozabiMojoNapravo } = await import("./moje-naprave.server.ts");
     await pozabiMojoNapravo(root, { samoNaslov: naslov });
   }
@@ -670,4 +679,10 @@ async function vsotaDatoteke(pot: string, pricakovana: string): Promise<boolean>
   } catch {
     return false;
   }
+}
+
+/** Moc lokalnih mozganov iz meritve v oznaki (po ponovnem zagonu Line). */
+export async function naloziMocLokalnih(dir?: string): Promise<void> {
+  const o = await preberiOznako(resolveDataDir(dir));
+  nastaviMocLokalnih(o?.meritev ? o.meritev.moc : null);
 }
