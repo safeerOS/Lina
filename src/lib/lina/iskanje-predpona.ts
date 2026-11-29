@@ -9,6 +9,7 @@
 export const DOLZINA_PREDPONE = 5;
 
 export function predponaIskanja(beseda: string): string {
+  if (/\p{N}/u.test(beseda)) return beseda; // stevilke (telefon, znesek, ID) ostanejo cele (slepi pregled N48)
   const znaki = Array.from(beseda);
   return znaki.length > DOLZINA_PREDPONE ? znaki.slice(0, DOLZINA_PREDPONE).join("") : beseda;
 }

@@ -36,6 +36,8 @@ describe("naloga 48: iskanje po spominu ujame drugo obliko besede (krajsanje poi
     assert.equal(ubeziPoizvedboFts("zobozdravniku"), '"zobozdravniku"*');
     // dve obliki iste besede po krajsanju ne podvojita izraza
     assert.equal(ubeziPoizvedboFts("zobozdravnik zobozdravniku pes", true), '"zoboz"* OR "pes"*');
+    // stevilke (telefon, znesek, ID) ostanejo cele, sicer bi »12345678« zadel vsako stevilko z istim zacetkom (slepi pregled N48)
+    assert.equal(ubeziPoizvedboFts("klic 040123456", true), '"klic"* OR "040123456"*');
     // sumniki stejejo kot en znak
     assert.equal(ubeziPoizvedboFts("čežanovčanih", true), '"čežan"*');
   });
