@@ -14,7 +14,8 @@
  * Komentarji brez sumnikov.
  */
 import { execFile } from "node:child_process";
-import { open, stat } from "node:fs/promises";
+import { constants, existsSync } from "node:fs";
+import { lstat, open } from "node:fs/promises";
 import path from "node:path";
 import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
 import { jeWindows } from "./platforma.server.ts";
@@ -38,7 +39,9 @@ export type OdvisnostiNaprav = {
 const JE_NALOGA = /^o-[a-f0-9]{16}$/;
 /** Natancen id naprave (kot _VARNA_OZNAKA v safeerctl), brez vodilnega »-«. */
 const JE_ID_NAPRAVE = /^[A-Za-z0-9._:][A-Za-z0-9._:-]{0,127}$/;
-const KONTROLNI = /[\p{C}\u2028\u2029]/u;
+/** Id aplikacije z druge naprave (datoteka .desktop, paket): strog nabor, sicer se aplikacija izpusti (slepi pregled 50, N6). */
+const JE_ID_APLIKACIJE = /^[A-Za-z0-9._:@+\/-]{1,200}$/;
+const O_BRANJE = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 const ROK_MS = 20_000;
 const ROK_POSILJANJA_MS = 5 * 60_000;
 const NAJVEC_IZPISA_B = 2_000_000;
@@ -74,6 +77,11 @@ const T = {
     prevelika: `Datoteka je prevelika (največ ${NAJVEC_DATOTEKE_B / 1024 / 1024} MB).`,
     binarna: "Binarne datoteke, ki ni slika, video ali zvok, Lina ne more pregledati za skrivnosti, zato je ne pošlje.",
     posiljanjeNeznano: "Safeer Control ni končal v roku: pošiljanje morda še teče in datoteka lahko še prispe. Preveri na napravi.",
+    izidNeznan: "Safeer Control ni odgovoril v roku: dejanje se je morda izvedlo. Preveri na napravi, preden poskusiš znova.",
+    drugaNaprava: "Safeer Control je dejanje izvedel na drugi napravi, kot jo je potrdil lastnik. Takoj preveri naprave v Safeer Linku.",
+    imeAplikacijeNiEnolicno: "Več aplikacij na tej napravi ima podobno ime: zagon je zavrnjen (lastnik mora videti pravo aplikacijo).",
+    pravaPot: (p: string) => `Pot je povezava ali ni zapisana kanonično; lastnik mora potrditi pravo pot: ${p}`,
+    datotekaSeJeSpremenila: "Datoteka se je med pregledom zamenjala ali spremenila: pošiljanje je zavrnjeno.",
   },
   en: {
     niSafeerctl: "Safeer Link command line (safeerctl) is not installed on this computer. Install Safeer OS or Safeer Control and try again.",
@@ -97,6 +105,11 @@ const T = {
     prevelika: `The file is too large (at most ${NAJVEC_DATOTEKE_B / 1024 / 1024} MB).`,
     binarna: "Lina cannot check a binary file that is not an image, video or audio for secrets, so it is not sent.",
     posiljanjeNeznano: "Safeer Control did not finish in time: sending may still be running and the file may still arrive. Check on the device.",
+    izidNeznan: "Safeer Control did not answer in time: the action may have happened. Check on the device before trying again.",
+    drugaNaprava: "Safeer Control performed the action on a different device than the owner approved. Check the devices in Safeer Link now.",
+    imeAplikacijeNiEnolicno: "Several apps on this device have a similar name: start refused (the owner must see the right app).",
+    pravaPot: (p: string) => `The path is a link or not canonical; the owner must approve the real path: ${p}`,
+    datotekaSeJeSpremenila: "The file was replaced or changed during the check: sending refused.",
   },
 } as const;
 export const BESEDILA_NAPRAV = T;
@@ -113,6 +126,22 @@ export function cistoIme(v: unknown): string {
   const c = s.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/[^\p{L}\p{M}\p{N} ._,:'()+&@#\/-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60).trim();
   return c || "(brez imena)";
 }
+
+/** Podobni znaki (cirilica, grscina, stevke), ki so na zaslonu enaki latinici. */
+const PODOBNI: Record<string, string> = {
+  "\u0430": "a", "\u0432": "b", "\u0435": "e", "\u0451": "e", "\u043a": "k", "\u043c": "m", "\u043d": "h", "\u043e": "o", "\u0440": "p", "\u0441": "c",
+  "\u0442": "t", "\u0443": "y", "\u0445": "x", "\u0456": "l", "\u0458": "j", "\u0455": "s", "\u0501": "d", "\u04bb": "h", "\u0491": "r",
+  "\u03b1": "a", "\u03b2": "b", "\u03b5": "e", "\u03b7": "n", "\u03b9": "l", "\u03ba": "k", "\u03bd": "v", "\u03bf": "o", "\u03c1": "p", "\u03c4": "t",
+  "\u03c5": "u", "\u03c7": "x", "\u03b6": "z", "\u03bc": "u", "0": "o", "1": "l", "i": "l", "|": "l",
+};
+/**
+ * Okostje imena za primerjavo enolicnosti (slepi pregled 50, N4): brez razlik v velikih crkah, sumnikih, locilih in presledkih,
+ * podobni znaki druge pisave kot latinica. Dve napravi z istim okostjem se ne locita na pogled, zato dejanje ni dovoljeno.
+ */
+export function okostjeImena(ime: string): string {
+  return ime.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/./gu, (c) => PODOBNI[c] ?? c).replace(/rn/g, "m").replace(/[^\p{L}\p{N}]/gu, "");
+}
+const podobno = (a: string, b: string) => okostjeImena(a) === okostjeImena(b);
 
 export type NapravaLinka = { id: string; ime: string; platforma: string; vrsta: string; zmoznosti: string[]; ta: boolean };
 
@@ -224,7 +253,8 @@ const enako = (a: string, b: string) => a.toLocaleLowerCase("sl") === b.toLocale
 
 export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: OdvisnostiNaprav = {}): OrodjeOrkestratorja[] {
   const izvedi = odv.izvedi ?? privzetiIzvajalec;
-  const najdi = odv.najdi ?? (() => privzetoNajdi(process.env, jeWindows())(jeWindows() ? "safeerctl.exe" : "safeerctl"));
+  // slepi pregled 50 (N7): na Linuxu najprej sistemska namestitev, sele nato PATH (ne podtaknjen safeerctl v ~/.local/bin)
+  const najdi = odv.najdi ?? (() => (!jeWindows() && existsSync("/usr/bin/safeerctl") ? "/usr/bin/safeerctl" : privzetoNajdi(process.env, jeWindows())(jeWindows() ? "safeerctl.exe" : "safeerctl")));
   const jeLastnikova = odv.jeNalogaLastnika ?? (async (id: string) => (await import("./orkestrator.server.ts")).jeZankaNalogeVTeku(id));
   const jezik = odv.jezik ?? (async () => (await import("./jezik.server.ts")).razresiJezikUporabnika(root));
   const besedila = async (): Promise<Besedila> => T[(await jezik().catch(() => "sl" as const)) === "en" ? "en" : "sl"];
@@ -270,14 +300,14 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
     const n = izSeznama(k, b, a);
     if (typeof n === "string") return n;
     if (typeof a.ime_naprave !== "string" || !enako(cistoIme(a.ime_naprave), n.ime)) return b.imeNeUstreza;
-    if ([...stanjeNaloge(k.nalogaId).naprave.values()].filter((x) => enako(x.ime, n.ime)).length !== 1) return b.imeNiEnolicno;
+    if ([...stanjeNaloge(k.nalogaId).naprave.values()].filter((x) => podobno(x.ime, n.ime)).length !== 1) return b.imeNiEnolicno;
     // svez seznam tik pred dejanjem: odsotno napravo bi safeerctl (send) predal Controlu, ki bi cakal nanjo
     const sez = await klic(b, argumentiLinka({ ukaz: "devices" }));
     if (!sez.ok) return sez.napaka;
     const zdaj = razcleniNaprave(sez.j);
     const ista = zdaj.find((x) => x.id === n.id);
     if (!ista) return b.niVLinku;
-    if (!enako(ista.ime, n.ime) || zdaj.filter((x) => enako(x.ime, n.ime)).length !== 1) return b.imeNeUstreza;
+    if (!enako(ista.ime, n.ime) || zdaj.filter((x) => podobno(x.ime, n.ime)).length !== 1) return b.imeNeUstreza;
     if (!ista.zmoznosti.includes(zmoznost)) return b.niZmoznosti(zmoznost);
     return ista;
   };
@@ -318,7 +348,7 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
         st.aplikacije = new Map();
         if (!naprave.length) return { ok: true, rezultat: "V Safeer Linku ni naprav." };
         const vrstice = naprave.map((n) => {
-          const dvojnik = naprave.filter((x) => enako(x.ime, n.ime)).length > 1 ? " [ime ni enolicno]" : "";
+          const dvojnik = naprave.filter((x) => podobno(x.ime, n.ime)).length > 1 ? " [ime ni enolicno]" : "";
           return `- id=${n.id} ime="${n.ime}"${dvojnik} vrsta=${n.platforma || n.vrsta || "?"}${n.ta ? " (ta racunalnik)" : ""} zmoznosti: ${n.zmoznosti.join(", ") || "-"}`;
         });
         return { ok: true, rezultat: `Naprave v Safeer Linku (${naprave.length}):\n${vrstice.join("\n")}` };
@@ -342,11 +372,10 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
       const apl = new Map<string, string>();
       for (const p of Array.isArray(r.j.apps) ? r.j.apps.slice(0, NAJVEC_APLIKACIJ) : []) {
         const o = obj(p);
-        if (typeof o.id === "string" && o.id.length <= 200 && !KONTROLNI.test(o.id)) apl.set(o.id, cistoIme(o.name));
+        if (typeof o.id === "string" && JE_ID_APLIKACIJE.test(o.id)) apl.set(o.id, cistoIme(o.name));
       }
       stanjeNaloge(k.nalogaId).aplikacije.set(n.id, apl);
-      // id je tuj niz brez kontrolnih znakov; JSON.stringify ga zapre v narekovaje (ovojnica orkestratorja ga se nevtralizira)
-      const vrstice = [...apl].map(([id, ime]) => `- ime="${ime}" id=${JSON.stringify(id)}`);
+      const vrstice = [...apl].map(([id, ime]) => `- ime="${ime}"${[...apl.values()].filter((x) => podobno(x, ime)).length > 1 ? " [ime ni enolicno]" : ""} id=${id}`);
       return { ok: true, rezultat: `Aplikacije naprave ${n.id} ("${n.ime}") (${apl.size}):\n${vrstice.join("\n") || "(naprava ne deli aplikacij)"}` };
     }),
     {
@@ -365,8 +394,10 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
         const id = typeof a.aplikacija === "string" ? a.aplikacija : "";
         if (!apl?.has(id)) return napaka(b.najprejAplikacije);
         if (typeof a.ime_aplikacije !== "string" || !enako(cistoIme(a.ime_aplikacije), apl.get(id)!)) return napaka(b.imeAplikacije);
+        if ([...apl.values()].filter((x) => podobno(x, apl.get(id)!)).length !== 1) return napaka(b.imeAplikacijeNiEnolicno);
         const r = await klic(b, argumentiLinka({ ukaz: "run", naprava: n.id, aplikacija: id }), 60_000);
-        if (!r.ok) return napaka(r.napaka);
+        if (!r.ok) return napaka(r.potekel ? b.izidNeznan : r.napaka);
+        if (r.j.id !== n.id) return napaka(b.drugaNaprava);
         return { ok: true, rezultat: `Zagnano na napravi "${n.ime}": "${apl.get(id)}" (potrdil lastnik).` };
       },
     },
@@ -387,7 +418,8 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
         const n = await zaDejanje(k, b, a, "text");
         if (typeof n === "string") return napaka(n);
         const r = await klic(b, argumentiLinka({ ukaz: "text", naprava: n.id, vsebina: t }));
-        if (!r.ok) return napaka(r.napaka);
+        if (!r.ok) return napaka(r.potekel ? b.izidNeznan : r.napaka);
+        if (r.j.id !== n.id) return napaka(b.drugaNaprava);
         return { ok: true, rezultat: `Besedilo (${t.length} znakov) je poslano napravi "${n.ime}" (potrdil lastnik).` };
       },
     },
@@ -406,30 +438,64 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
         if (v) return napaka(v);
         const d = await dovoljenaPot(root, a.pot, "beri");
         if ("napaka" in d) return napaka(d.napaka);
-        const vsebina = await preveriDatoteko(d.pot, b);
-        if (vsebina) return napaka(vsebina);
+        // lastnik v predogledu vidi pot modela: poslje se samo, ce je to ze prava (kanonicna) pot (slepi pregled 50, N7)
+        if (typeof a.pot !== "string" || path.normalize(a.pot) !== d.pot) return napaka(b.pravaPot(d.pot));
         const n = await zaDejanje(k, b, a, "file");
         if (typeof n === "string") return napaka(n);
+        // pregled PO svezem seznamu naprav, odtis (naprava, inode, velikost, cas) tik pred posiljanjem (slepi pregled 50, N2)
+        const vsebina = await preveriDatoteko(d.pot, b);
+        if (typeof vsebina === "string") return napaka(vsebina);
+        const zdaj = await lstat(d.pot).catch(() => null);
+        if (!zdaj?.isFile() || zdaj.dev !== vsebina.dev || zdaj.ino !== vsebina.ino || zdaj.size !== vsebina.size || zdaj.mtimeMs !== vsebina.mtimeMs) return napaka(b.datotekaSeJeSpremenila);
+        // shortcut: Control odpre datoteko po imenu za tem odtisom (okno nekaj ms); popolno bi bilo poslati zasebno kopijo, ce bo potreba
         const r = await klic(b, argumentiLinka({ ukaz: "send", naprava: n.id, vsebina: d.pot }), ROK_POSILJANJA_MS);
         if (!r.ok) return napaka(r.potekel ? b.posiljanjeNeznano : r.napaka);
+        if (r.j.id !== n.id) return napaka(b.drugaNaprava);
         return { ok: true, rezultat: `Datoteka ${path.basename(d.pot)} je poslana napravi "${n.ime}" (potrdil lastnik).` };
       },
     },
   ];
 }
 
-/** null = datoteko se sme poslati; sicer razlog. Navadna datoteka, meja velikosti, besedilo brez skrivnosti, binarna samo medij. */
-async function preveriDatoteko(pot: string, b: Besedila): Promise<string | null> {
-  const st = await stat(pot).catch(() => null);
-  if (!st?.isFile()) return b.niDatoteka;
-  if (st.size > NAJVEC_DATOTEKE_B) return b.prevelika;
-  const h = await open(pot, "r").catch(() => null);
+/** Podpis vsebine po priponi (slepi pregled 50, N3): binarna datoteka z medijsko pripono mora biti res ta vrsta medija. */
+export function jeMedij(glava: Buffer, pripona: string): boolean {
+  const asc = (od: number, n: number) => glava.subarray(od, od + n).toString("latin1");
+  const zac = (...b: number[]) => b.every((x, i) => glava[i] === x);
+  switch (pripona) {
+    case ".png": return zac(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+    case ".jpg": case ".jpeg": return zac(0xff, 0xd8, 0xff);
+    case ".gif": return asc(0, 6) === "GIF87a" || asc(0, 6) === "GIF89a";
+    case ".webp": return asc(0, 4) === "RIFF" && asc(8, 4) === "WEBP";
+    case ".wav": return asc(0, 4) === "RIFF" && asc(8, 4) === "WAVE";
+    case ".avi": return asc(0, 4) === "RIFF" && asc(8, 4) === "AVI ";
+    case ".heic": case ".avif": case ".mp4": case ".mov": case ".m4a": return asc(4, 4) === "ftyp";
+    case ".mkv": case ".webm": return zac(0x1a, 0x45, 0xdf, 0xa3);
+    case ".mp3": return asc(0, 3) === "ID3" || (glava[0] === 0xff && ((glava[1] ?? 0) & 0xe0) === 0xe0);
+    case ".aac": return glava[0] === 0xff && ((glava[1] ?? 0) & 0xf6) === 0xf0;
+    case ".ogg": case ".opus": return asc(0, 4) === "OggS";
+    case ".flac": return asc(0, 4) === "fLaC";
+    default: return false;
+  }
+}
+
+type Odtis = { dev: number; ino: number; size: number; mtimeMs: number };
+
+/**
+ * Odtis datoteke, ki se sme poslati, ali razlog. Navadna datoteka (odprta brez sledenja povezavi in brez cakanja na FIFO), meja
+ * velikosti, besedilo brez skrivnosti, binarna samo medij s pravim podpisom.
+ */
+async function preveriDatoteko(pot: string, b: Besedila): Promise<Odtis | string> {
+  const h = await open(pot, O_BRANJE).catch(() => null);
   if (!h) return b.niDatoteka;
   try {
+    const st = await h.stat();
+    if (!st.isFile()) return b.niDatoteka;
+    if (st.size > NAJVEC_DATOTEKE_B) return b.prevelika;
     const meja = Math.min(st.size, NAJVEC_PREGLEDA_B);
     const buf = Buffer.alloc(meja);
     const { bytesRead } = await h.read(buf, 0, meja, 0);
     const kos = buf.subarray(0, bytesRead);
+    const odtis: Odtis = { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs };
     let besedilo: string | null = null;
     if (!kos.subarray(0, 8192).includes(0)) {
       try {
@@ -438,11 +504,14 @@ async function preveriDatoteko(pot: string, b: Besedila): Promise<string | null>
         besedilo = null;
       }
     }
-    if (besedilo === null) return MEDIJI.has(path.extname(pot).toLowerCase()) ? null : b.binarna;
+    if (besedilo === null) {
+      const pripona = path.extname(pot).toLowerCase();
+      return MEDIJI.has(pripona) && jeMedij(kos.subarray(0, 64), pripona) ? odtis : b.binarna;
+    }
     // besedilo nad mejo pregleda ni v celoti pregledano: ne poslje se
     if (st.size > NAJVEC_PREGLEDA_B) return b.prevelika;
     const z = pregledOdhodnega(besedilo).zadetki;
-    return z.length ? b.skrivnost(opisZadetkov(z, b === T.en ? "en" : "sl")) : null;
+    return z.length ? b.skrivnost(opisZadetkov(z, b === T.en ? "en" : "sl")) : odtis;
   } finally {
     await h.close().catch(() => undefined);
   }

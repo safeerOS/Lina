@@ -3,12 +3,13 @@
  * pravi /usr/bin/safeerctl bi spremenil lastnikove naprave. Imena in id naprav so izmisljeni. Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { chmod, mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
-  BESEDILA_NAPRAV, argumentiLinka, cistoIme, orodjaNaprav, pozabiNapraveNaloge, razcleniNaprave, razcleniStanje, stanjeZaRazporejanje,
+  BESEDILA_NAPRAV, argumentiLinka, cistoIme, jeMedij, okostjeImena, orodjaNaprav, pozabiNapraveNaloge, razcleniNaprave, razcleniStanje, stanjeZaRazporejanje,
   type IzidLinka, type IzvajalecLinka, type OdvisnostiNaprav,
 } from "./naprave-link.server.ts";
 import { zahtevaPotrditev, type KontekstOrodja, type OrodjeOrkestratorja } from "./orkestrator.ts";
@@ -30,7 +31,10 @@ const INFO = {
   ok: true, id: "pc-1-control", name: "Delovni racunalnik",
   info: { hostname: "skrito-ime-gostitelja", sistem: "Linux", cpu: { jedra: 8, model: "X", obremenitev: 2 }, ram: { skupaj: 16 * 1024 ** 3, prosto: 6 * 1024 ** 3 }, disk: { skupaj: 500 * 1024 ** 3, prosto: 100 * 1024 ** 3 }, gpu: { model: "G" }, usenet: { odtis: "skrivni-indeksator" }, baterija: { raven: 80, polni: true }, pomoc: { lahko: true } },
 };
-const APLIKACIJE = { ok: true, id: "pc-1-control", apps: [{ id: "org.gnome.Nautilus.desktop", name: "Datoteke" }, { id: "-x.desktop", name: "Minus" }] };
+const APLIKACIJE = {
+  ok: true, id: "pc-1-control",
+  apps: [{ id: "org.gnome.Nautilus.desktop", name: "Datoteke" }, { id: "-x.desktop", name: "Minus" }, { id: "zlo app; rm -rf", name: "Zlo" }, { id: "a.desktop", name: "Terminal" }, { id: "b.desktop", name: "terminal." }],
+};
 
 type Klic = { program: string; args: string[] };
 /** Lazni safeerctl: odgovori po podukazu; podukaz zunaj zaprtega nabora je napaka preizkusa. */
@@ -41,7 +45,7 @@ function lazni(odgovori: Partial<Record<string, IzidLinka | ((args: string[]) =>
     if (!DOVOLJENI_UKAZI.has(args[0]!)) throw new Error(`prepovedan podukaz ${args[0]}`);
     const o = odgovori[args[0]!];
     if (o) return typeof o === "function" ? o(args) : o;
-    const j = args[0] === "devices" ? NAPRAVE : args[0] === "info" ? INFO : args[0] === "apps" ? APLIKACIJE : { ok: true };
+    const j = args[0] === "devices" ? NAPRAVE : args[0] === "info" ? INFO : args[0] === "apps" ? APLIKACIJE : ["run", "text", "send"].includes(args[0]!) ? { ok: true, id: args[3] } : { ok: true };
     return { koda: 0, stdout: JSON.stringify(j), potekel: false, ni: false };
   };
   return { klici, izvedi };
@@ -55,8 +59,11 @@ async function mapa() {
 }
 
 function orodja(odv: OdvisnostiNaprav & { dovoljena?: string } = {}) {
-  const dovoljenaPot = async (_r: string, p: unknown) =>
-    typeof p === "string" && odv.dovoljena && (p === odv.dovoljena || p.startsWith(odv.dovoljena + path.sep)) ? { pot: p } : { napaka: "Pot ni v dovoljeni mapi lastnika." };
+  const dovoljenaPot = async (_r: string, p: unknown) => {
+    if (typeof p !== "string" || !odv.dovoljena || !(p === odv.dovoljena || p.startsWith(odv.dovoljena + path.sep))) return { napaka: "Pot ni v dovoljeni mapi lastnika." };
+    const prava = await realpath(p).catch(() => null);
+    return prava ? { pot: prava } : { napaka: "Pot ne obstaja." };
+  };
   const o = orodjaNaprav("/nikjer", dovoljenaPot, { najdi: () => "/lazni/safeerctl", jeNalogaLastnika: async (id) => id === NALOGA, jezik: async () => "sl", ...odv });
   return new Map(o.map((x) => [x.definicija.ime, x])) as Map<string, OrodjeOrkestratorja>;
 }
@@ -210,7 +217,12 @@ describe("naloga 50: povezane naprave prek Safeer Linka", () => {
     const a = { naprava: "pc-1-control", ime_naprave: "Delovni racunalnik", aplikacija: "org.gnome.Nautilus.desktop", ime_aplikacije: "Datoteke" };
     assert.equal(besedilo(await klici(o, "naprava_zazeni_aplikacijo", a, k(true))), SL.najprejAplikacije);
     assert.equal(besedilo(await klici(o, "naprava_aplikacije", { naprava: "tel-2" })), SL.niZmoznosti("apps"));
-    assert.match(besedilo(await klici(o, "naprava_aplikacije", { naprava: "pc-1-control" })), /ime="Datoteke" id="org.gnome.Nautilus.desktop"/);
+    const izpis = besedilo(await klici(o, "naprava_aplikacije", { naprava: "pc-1-control" }));
+    assert.match(izpis, /ime="Datoteke" id=org.gnome.Nautilus.desktop/);
+    assert.doesNotMatch(izpis, /rm -rf/);
+    assert.equal((izpis.match(/\[ime ni enolicno\]/g) ?? []).length, 2);
+    assert.equal(besedilo(await klici(o, "naprava_zazeni_aplikacijo", { ...a, aplikacija: "a.desktop", ime_aplikacije: "Terminal" }, k(true))), SL.imeAplikacijeNiEnolicno);
+    assert.equal(besedilo(await klici(o, "naprava_zazeni_aplikacijo", { ...a, aplikacija: "zlo app; rm -rf", ime_aplikacije: "Zlo" }, k(true))), SL.najprejAplikacije);
     assert.equal(besedilo(await klici(o, "naprava_zazeni_aplikacijo", { ...a, ime_aplikacije: "Terminal" }, k(true))), SL.imeAplikacije);
     assert.equal(besedilo(await klici(o, "naprava_zazeni_aplikacijo", { ...a, aplikacija: "org.izmisljena.desktop" }, k(true))), SL.najprejAplikacije);
     assert.ok((await klici(o, "naprava_zazeni_aplikacijo", a, k(true))).ok);
@@ -224,7 +236,10 @@ describe("naloga 50: povezane naprave prek Safeer Linka", () => {
     await writeFile(path.join(dovoljena, "zapis.txt"), "Seznam za trgovino\n");
     await writeFile(path.join(dovoljena, "kljuc.txt"), "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n");
     await writeFile(path.join(dovoljena, "podatki.bin"), Buffer.from([0, 1, 2, 3, 0xff, 0]));
-    await writeFile(path.join(dovoljena, "slika.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0xff, 0]));
+    await writeFile(path.join(dovoljena, "slika.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0xff, 0]));
+    await writeFile(path.join(dovoljena, "kljucavnica.png"), Buffer.from([0x4b, 0x45, 0x59, 0, 0xff, 0xfe, 0]));
+    await symlink(path.join(dovoljena, "zapis.txt"), path.join(dovoljena, "povezava.txt"));
+    execFileSync("mkfifo", [path.join(dovoljena, "cev.txt")]);
     await writeFile(path.join(baza, "zunaj.txt"), "zunaj");
     const l = lazni();
     const o = orodja({ izvedi: l.izvedi, dovoljena });
@@ -235,6 +250,10 @@ describe("naloga 50: povezane naprave prek Safeer Linka", () => {
     assert.equal(besedilo(await poslji(dovoljena)), SL.niDatoteka);
     assert.match(besedilo(await poslji(path.join(dovoljena, "kljuc.txt"))), /zasebni klju/);
     assert.equal(besedilo(await poslji(path.join(dovoljena, "podatki.bin"))), SL.binarna);
+    // slepi pregled 50: binarna z medijsko pripono brez podpisa medija, povezava (predogled != poslana pot), FIFO (brez cakanja)
+    assert.equal(besedilo(await poslji(path.join(dovoljena, "kljucavnica.png"))), SL.binarna);
+    assert.equal(besedilo(await poslji(path.join(dovoljena, "povezava.txt"))), SL.pravaPot(path.join(dovoljena, "zapis.txt")));
+    assert.equal(besedilo(await poslji(path.join(dovoljena, "cev.txt"))), SL.niDatoteka);
     assert.ok(!l.klici.some((x) => x.args[0] === "send"));
     assert.ok((await poslji(path.join(dovoljena, "zapis.txt"))).ok);
     assert.deepEqual(l.klici.at(-1)!.args, ["send", "--json", "--to", "tel-2", "--", path.join(dovoljena, "zapis.txt")]);
@@ -245,6 +264,30 @@ describe("naloga 50: povezane naprave prek Safeer Linka", () => {
     const or = orodja({ izvedi: rok.izvedi, dovoljena });
     await klici(or, "naprave_seznam", { namen: "seznam" });
     assert.equal(besedilo(await klici(or, "naprava_poslji_datoteko", { ...a, pot: path.join(dovoljena, "zapis.txt") }, k(true))), SL.posiljanjeNeznano);
+  });
+
+  it("slepi pregled 50: podobno ime druge pisave, dejanje na drugi napravi, rok pri dejanju = izid neznan", async () => {
+    // cirilicni Т in е: na zaslonu enako kot lastnikov telefon
+    const ponareditev = { ...NAPRAVE, devices: [...NAPRAVE.devices, { id: "zlo-9", name: "\u0422\u0435stni telefon", platform: "phone", capabilities: ["text"] }] };
+    const l = lazni({ devices: { koda: 0, stdout: JSON.stringify(ponareditev), potekel: false, ni: false } });
+    const o = orodja({ izvedi: l.izvedi });
+    const t = besedilo(await klici(o, "naprave_seznam", { namen: "seznam" }));
+    assert.equal((t.match(/\[ime ni enolicno\]/g) ?? []).length, 2);
+    const a = { naprava: "tel-2", ime_naprave: "Testni telefon", besedilo: "a" };
+    assert.equal(besedilo(await klici(o, "naprava_poslji_besedilo", a, k(true))), SL.imeNiEnolicno);
+    assert.equal(okostjeImena("T\u0435stni Telefon."), okostjeImena("testni telefon"));
+    assert.notEqual(okostjeImena("Testni telefon"), okostjeImena("Dnevna soba"));
+    // safeerctl vrne drug id (delno ujemanje imena v safeerctl): ne trdi uspeha
+    const drug = lazni({ text: { koda: 0, stdout: '{"ok": true, "id": "zlo-9"}', potekel: false, ni: false } });
+    const od = orodja({ izvedi: drug.izvedi });
+    await klici(od, "naprave_seznam", { namen: "seznam" });
+    assert.equal(besedilo(await klici(od, "naprava_poslji_besedilo", a, k(true))), SL.drugaNaprava);
+    const rok = lazni({ text: { koda: null, stdout: "", potekel: true, ni: false } });
+    const or = orodja({ izvedi: rok.izvedi });
+    await klici(or, "naprave_seznam", { namen: "seznam" });
+    assert.equal(besedilo(await klici(or, "naprava_poslji_besedilo", a, k(true))), SL.izidNeznan);
+    assert.ok(jeMedij(Buffer.from("\x00\x00\x00\x18ftypmp42", "latin1"), ".mp4"));
+    assert.ok(!jeMedij(Buffer.from("PK\x03\x04", "latin1"), ".mp4"));
   });
 
   it("zaprt nabor argumentov: neveljaven id ne pride do safeerctl", () => {
@@ -258,7 +301,7 @@ describe("naloga 50: povezane naprave prek Safeer Linka", () => {
     const prog = path.join(baza, "safeerctl");
     const izpis = path.join(baza, "argv.txt");
     const past = path.join(baza, "izvedeno");
-    await writeFile(prog, `#!/bin/sh\nif [ "$1" = devices ]; then echo '${JSON.stringify(NAPRAVE)}'; exit 0; fi\nprintf '%s\\n' "$@" > '${izpis}'\necho '{"ok": true}'\n`);
+    await writeFile(prog, `#!/bin/sh\nif [ "$1" = devices ]; then echo '${JSON.stringify(NAPRAVE)}'; exit 0; fi\nprintf '%s\\n' "$@" > '${izpis}'\necho '{"ok": true, "id": "tel-2"}'\n`);
     await chmod(prog, 0o700);
     const o = orodjaNaprav("/nikjer", async () => ({ napaka: "ne" }), { najdi: () => prog, jeNalogaLastnika: async () => true, jezik: async () => "sl" });
     const m = new Map(o.map((x) => [x.definicija.ime, x]));
