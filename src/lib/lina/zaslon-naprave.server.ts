@@ -317,7 +317,7 @@ const privzetiIzvajalec: IzvajalecZaslona = (program, args, o) =>
     );
   });
 
-function privzetoNajdi(okolje: NodeJS.ProcessEnv, windows: boolean): (ime: string) => string | null {
+export function privzetoNajdi(okolje: NodeJS.ProcessEnv, windows: boolean): (ime: string) => string | null {
   return (ime) => {
     for (const d of (okolje.PATH ?? "").split(windows ? ";" : ":")) {
       const p = d ? path.join(d, ime) : "";
