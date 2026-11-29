@@ -26,7 +26,9 @@ import {
 describe("gradnje-github: tokovi in veje", () => {
   it("samo safeerOS/Lina z gradnja.yml (APK si.safeer.lina) in racunalnik.yml (deb lina-lupina)", () => {
     assert.equal(REPOZITORIJ, "safeerOS/Lina");
-    assert.deepEqual(Object.keys(TOKOVI).sort(), ["gradnja.yml", "racunalnik.yml"]);
+    // 29. 11. 2026 (naloga 49, tocka 4): zaupni tok naloge 45 je tretji na zaprtem seznamu (samo privzeta veja, izhodi se ne prenesejo)
+    assert.deepEqual(Object.keys(TOKOVI).sort(), ["gradnja.yml", "racunalnik.yml", "zaupna-gradnja.yml"]);
+    assert.equal(TOKOVI["zaupna-gradnja.yml"].vrsta, "zaupno");
     assert.equal(TOKOVI["gradnja.yml"].vrsta, "apk");
     assert.equal(TOKOVI["gradnja.yml"].paket, "si.safeer.lina");
     assert.equal(TOKOVI["racunalnik.yml"].vrsta, "deb");
