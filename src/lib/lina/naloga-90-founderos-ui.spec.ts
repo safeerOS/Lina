@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
-import { KajPotrebujeTebePogled, StanjePovezavSeznam } from "../../components/lina2/kaj-potrebuje-tebe.tsx";
+import { KajPotrebujeTebePogled, StanjePovezavSeznam, odpriVir } from "../../components/lina2/kaj-potrebuje-tebe.tsx";
 import { nastaviJezikVmesnika } from "./besedila.ts";
 import { slF, tF } from "./besedila-founderos.ts";
 import { SIDRO_VIRA, STRAN_VIRA, type KajPotrebujeTebe } from "./kaj-potrebuje-tebe.ts";
@@ -59,6 +59,31 @@ describe("NALOGA-90: kartica Kaj potrebuje vas", () => {
     for (const st of Object.values(STRAN_VIRA)) expect(ids).toContain(st);
   });
 
+  it("sidro pride PO strani: pojdi() nastavi #stran, nato sidro podokna (slepi pregled 90, krog 2)", () => {
+    const prej = (globalThis as { window?: unknown }).window;
+    const okno = { location: { hash: "" } };
+    (globalThis as { window?: unknown }).window = okno;
+    try {
+      const odprte: string[] = [];
+      odpriVir("avtonomija", (st) => { odprte.push(st); okno.location.hash = st; });
+      expect(odprte).toEqual(["znanje"]);
+      expect(okno.location.hash).toBe("zn-avtonomija");
+      odpriVir("vprasanja", (st) => { okno.location.hash = st; });
+      expect(okno.location.hash).toBe("racunalnik");
+    } finally {
+      (globalThis as { window?: unknown }).window = prej;
+    }
+  });
+
+  it("stran ni v meniju (osebni nacin brez Znanja): vrstica ostane, a ni gumb", () => {
+    const h = renderToStaticMarkup(createElement(KajPotrebujeTebePogled, {
+      stanje: { vklop: true, viri: [{ vir: "avtonomija", stevilo: 2, najstarejse: null }] },
+      nepregledaniKlici: 0, onOdpri: ni, strani: ["domov", "klic", "nastavitve"],
+    }));
+    expect(h).toContain(slF.avtonomija);
+    expect(h).not.toContain("<button");
+  });
+
   it("anglesko", () => {
     nastaviJezikVmesnika("en");
     const h = izris(S);
@@ -73,7 +98,7 @@ describe("NALOGA-90: kartica Kaj potrebuje vas", () => {
     const kartica = d.indexOf("<KajPotrebujeTebeKartica");
     expect(kartica).toBeGreaterThan(scena);
     expect(d.slice(scena, kartica)).toContain("</section>");
-    expect(d).toMatch(/<KajPotrebujeTebeKartica nepregledaniKlici=\{novih\}/);
+    expect(d).toMatch(/<KajPotrebujeTebeKartica nepregledaniKlici=\{novih\} onOdpri=\{onOdpri\} strani=\{strani\}/);
     const nast = readFileSync(new URL("../../components/lina-desk.tsx", import.meta.url), "utf8");
     expect(nast).toContain("<KajPotrebujeStikalo busy={busy} onError={onError} />");
     expect(nast).toContain("<StanjePovezavPregled />");
@@ -98,6 +123,12 @@ describe("NALOGA-90: stanje povezav", () => {
     expect(vrstica("sip")).toContain("lina2-pika-slaba");
     expect(vrstica("brave")).toContain(slF.ni_nastavljeno);
     expect((h.match(/lina2-pika-ok/g) ?? []).length).toBe(1);
+  });
+
+  it("napaka branja povezav ima svoje besedilo (brez obljube ponovitve)", () => {
+    const h = renderToStaticMarkup(createElement(StanjePovezavSeznam, { povezave: null, napaka: true }));
+    expect(h).toContain(slF.napakaPovezav);
+    expect(h).toContain('role="alert"');
   });
 
   it("vsi kljuci besedil imajo sl in en", () => {

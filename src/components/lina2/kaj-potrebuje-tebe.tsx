@@ -18,14 +18,26 @@ const NAPIS_VIRA: Record<VirPotrebe, BesedaF> = {
   vprasanja: "vprasanja", avtonomija: "avtonomija", n8n: "n8n", posta: "posta", poraba: "porabaOpozorilo", povezave: "povezave", klici: "klici",
 };
 
+/**
+ * Odpre zaslon vira in nato nastavi sidro podokna. Vrstni red je pomemben: pojdi() v okvirju nastavi #stran, zato sidro
+ * pride PO njem (slepi pregled 90, krog 2); lina-desk.tsx in podokna.tsx ga prebereta ob prikazu ali ob hashchange.
+ */
+export function odpriVir(vir: VirPotrebe, onOdpri: (stran: string) => void): void {
+  onOdpri(STRAN_VIRA[vir]);
+  const sidro = SIDRO_VIRA[vir];
+  if (sidro && typeof window !== "undefined") window.location.hash = sidro;
+}
+
 export function napisVrstice(v: IzidVira): string {
   if (v.vir === "poraba" && !jeNapakaVira(v) && v.stopnja === "dosezena") return tF("porabaDosezena");
   return tF(NAPIS_VIRA[v.vir]);
 }
 
 /** Kartica na Domovu; ob izklopljenem stikalu ali neuspelem branju celote je ni (iskreno ali nic). */
-export function KajPotrebujeTebeKartica({ nepregledaniKlici, onOdpri, kdaj }: {
+export function KajPotrebujeTebeKartica({ nepregledaniKlici, onOdpri, kdaj, strani }: {
   nepregledaniKlici: number;
+  /** Strani v meniju tega nacina; vrstica, katere strani ni (npr. Znanje v osebnem nacinu), ni gumb. */
+  strani?: string[];
   onOdpri: (stran: string) => void;
   /** Oblika casa iz Domova (ljubljanski cas). */
   kdaj?: (iso: string) => string;
@@ -48,11 +60,12 @@ export function KajPotrebujeTebeKartica({ nepregledaniKlici, onOdpri, kdaj }: {
       clearInterval(c);
     };
   }, []);
-  return <KajPotrebujeTebePogled stanje={stanje} nepregledaniKlici={nepregledaniKlici} onOdpri={onOdpri} kdaj={kdaj} />;
+  return <KajPotrebujeTebePogled stanje={stanje} nepregledaniKlici={nepregledaniKlici} onOdpri={onOdpri} kdaj={kdaj} strani={strani} />;
 }
 
 /** Izris brez nalaganja (preizkus: naloga-90-founderos-ui.spec.ts). */
-export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kdaj }: {
+export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kdaj, strani }: {
+  strani?: string[];
   stanje: KajPotrebujeTebe | "napaka" | null;
   nepregledaniKlici: number;
   onOdpri: (stran: string) => void;
@@ -63,7 +76,7 @@ export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kda
     return (
       <section className="lina-kartica" aria-labelledby="lina-kaj-potrebuje-naslov" data-kaj-potrebuje="">
         <h3 id="lina-kaj-potrebuje-naslov">{tF("naslov")}</h3>
-        <p className="mt-2 text-sm" role="status">{tF("napakaCelote")}</p>
+        <p className="mt-2 text-sm" role="alert">{tF("napakaCelote")}</p>
       </section>
     );
   }
@@ -81,18 +94,9 @@ export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kda
         <p className="mt-2 text-sm text-[var(--color-moss)]">{tF("prazno")}</p>
       ) : (
         <ul className="mt-3 grid gap-2">
-          {vrstice.map((v) => (
-            <li key={v.vir}>
-              <button
-                type="button"
-                className="flex min-h-11 w-full items-center gap-3 rounded-lg border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-left text-sm text-[var(--color-ink)]"
-                onClick={() => {
-                  const sidro = SIDRO_VIRA[v.vir];
-                  // sidro pred odprtjem: podokna.tsx ga prebere ob prikazu strani ali ob hashchange
-                  if (sidro && typeof window !== "undefined") window.location.hash = sidro;
-                  onOdpri(STRAN_VIRA[v.vir]);
-                }}
-              >
+          {vrstice.map((v) => {
+            const vsebina = (
+              <>
                 <span className={`lina2-pika ${jeNapakaVira(v) ? "lina2-pika-slaba" : "lina2-pika-neznano"}`} aria-hidden="true" />
                 <span className="flex-1">
                   {jeNapakaVira(v) ? `${tF("napaka")}: ${napisVrstice(v)}` : napisVrstice(v)}
@@ -101,10 +105,24 @@ export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kda
                   ) : null}
                 </span>
                 {jeNapakaVira(v) || v.vir === "poraba" ? null : <span className="font-semibold tabular-nums">{v.stevilo}</span>}
-                <span className="sr-only">{tF("odpri")}</span>
-              </button>
-            </li>
-          ))}
+              </>
+            );
+            const razred = "flex min-h-11 w-full items-center gap-3 rounded-lg border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-left text-sm text-[var(--color-ink)]";
+            // stran ni v meniju tega nacina (npr. Znanje v osebnem): stevilo ostane vidno, gumba brez ucinka ni (slepi pregled 90, krog 2)
+            const dosegljiva = !strani || strani.includes(STRAN_VIRA[v.vir]);
+            return (
+              <li key={v.vir}>
+                {dosegljiva ? (
+                  <button type="button" className={razred} onClick={() => odpriVir(v.vir, onOdpri)}>
+                    {vsebina}
+                    <span className="sr-only">{tF("odpri")}</span>
+                  </button>
+                ) : (
+                  <div className={razred}>{vsebina}</div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
@@ -172,7 +190,7 @@ export function StanjePovezavPregled() {
 export function StanjePovezavSeznam({ povezave, napaka }: { povezave: Povezava[] | null; napaka: boolean }) {
   return (
     <Podrazdelek id="stanje-povezav" naslov={tF("povezaveNaslov")} opis={tF("povezaveOpis")}>
-      {napaka ? <p className="text-sm" role="status">{tF("napakaCelote")}</p> : null}
+      {napaka ? <p className="text-sm" role="alert">{tF("napakaPovezav")}</p> : null}
       {povezave ? (
         <ul className="grid gap-2">
           {povezave.map((p) => (

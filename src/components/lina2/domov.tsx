@@ -503,7 +503,7 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
       </div>
 
       {/* NALOGA-90: pod sceno (ne v desnem stolpcu), da ne prekrije obraza in ne potisne Zadnjih klicev pod rob. */}
-      <KajPotrebujeTebeKartica nepregledaniKlici={novih} onOdpri={onOdpri} kdaj={zdaj ? (iso) => kdajBesedilo(iso, zdaj) : undefined} />
+      <KajPotrebujeTebeKartica nepregledaniKlici={novih} onOdpri={onOdpri} strani={strani} kdaj={zdaj ? (iso) => kdajBesedilo(iso, zdaj) : undefined} />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="lina-kartica flex flex-col justify-between">
