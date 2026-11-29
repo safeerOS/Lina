@@ -46,6 +46,10 @@ const PROGRAMIRANJE_PISANJE = [
 const ZASLON = [
   "posnetek_zaslona_racunalnika", "posnetek_zaslona_naprave", "drevo_zaslona_naprave", "izberi_aplikacijo_za_preizkus", "preveri_aplikacijo_na_napravi", "dnevnik_aplikacije", "vnos_v_aplikaciji", "vnos_na_napravi", // naloga 43
 ];
+/** Naloga 50: povezane naprave prek Safeer Linka (naprave-link.test.ts preveri potrditve in varovala po orodju). */
+const NAPRAVE = [
+  "naprave_seznam", "naprava_zmoznosti", "naprava_stanje", "naprava_aplikacije", "naprava_zazeni_aplikacijo", "naprava_poslji_besedilo", "naprava_poslji_datoteko", // naloga 50
+];
 /** Cel register: vsaka skupina v svoji vrstici; nova skupina = nova vrstica na koncu. */
 const VSA_ORODJA = [
   ...F2,
@@ -53,6 +57,7 @@ const VSA_ORODJA = [
   ...PROGRAMIRANJE_PISANJE,
   ...RAZVOJ_BREZ_POTRDITVE, // naloga 44
   ...ZASLON, // naloga 43
+  ...NAPRAVE, // naloga 50
 ];
 
 /** Mapa podatkov Line in projektna mapa (dovoljena v claude-naloge.json), loceni. */

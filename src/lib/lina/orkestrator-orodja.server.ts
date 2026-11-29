@@ -25,6 +25,7 @@ import { vidniZnaki } from "./claude-naloge.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { orodjaZaslona, pozabiAplikacijoNaloge, type OdvisnostiZaslona } from "./zaslon-naprave.server.ts";
 import { orodjaZaupno, type ZaupnoOdv } from "./zaupno.server.ts";
+import { orodjaNaprav, pozabiNapraveNaloge, type OdvisnostiNaprav } from "./naprave-link.server.ts";
 
 export type OdvisnostiOrodij = {
   /** DNS in povezava HTTPS (preizkus: lazni splet); privzeto splet.server.ts. */
@@ -47,6 +48,8 @@ export type OdvisnostiOrodij = {
   github?: import("./github-koda.server.ts").OdvGithubKoda;
   /** Naloga 44: odvisnosti razvojnega toka (preizkus: lazni git, ssh, coderabbit, model slepega pregleda). */
   razvoj?: import("./razvojni-tok.server.ts").OdvisnostiRazvoja;
+  /** Naloga 50 (preizkus): lazni safeerctl in lastnikova naloga. */
+  naprave?: OdvisnostiNaprav;
 };
 
 /** Naloga 20: slik na nalogo (ustvari_sliko je praviloma brez potrditve, zato je meja glavna zavora porabe kreditov). */
@@ -1305,6 +1308,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     ...orodjaZaslona(dir, odv.zaslon),
     // naloga 45: sifriranje in zaupna gradnja (zaupno.server.ts); potisk in skrivnost nista orodji modela
     ...orodjaZaupno(root, dovoljenaPot, odv.zaupno),
+    // naloga 50: povezane naprave prek Safeer Linka (naprave-link.server.ts); rename in internet nista orodji modela
+    ...orodjaNaprav(root, dovoljenaPot, odv.naprave),
   ];
 }
 
@@ -1315,6 +1320,7 @@ const slikNaNalogo = new Map<string, number>();
 export function pozabiSlikeNaloge(nalogaId: string): void {
   slikNaNalogo.delete(nalogaId);
   pozabiAplikacijoNaloge(nalogaId); // naloga 43: aplikacija v preizkusu ne prezivi konca naloge
+  pozabiNapraveNaloge(nalogaId); // naloga 50: seznam naprav in aplikacij ne prezivi konca naloge
 }
 
 /** Za preizkuse: stevilo nalog s stevcem slik. */
