@@ -96,11 +96,17 @@ export function UcenjeIzkusenjKartica() {
               {v.vrsta === "veriga" ? (
                 <p className="text-[var(--color-moss)]">
                   {vstavi("kaRazlicica", { r: String(v.razlicica ?? 1) })}
-                  {v.zakaj ? ` · ${vstavi("kaSprememba", { kaj: t2(SPREMEMBA[v.zakaj.sprememba] ?? "kaOpozorilo"), razlog: v.zakaj.razlog, neuspehov: String(v.zakaj.neuspehov), n: String(v.zakaj.n) })}` : ""}
+                  {v.zakaj
+                    ? ` · ${
+                        v.zakaj.sprememba === "povrnitev"
+                          ? vstavi("kaPovrnjeno", { r: v.zakaj.razlog.replace(/^r/, "") })
+                          : vstavi("kaSprememba", { kaj: t2(SPREMEMBA[v.zakaj.sprememba] ?? "kaOpozorilo"), razlog: OPOZORILO[v.zakaj.razlog] ? t2(OPOZORILO[v.zakaj.razlog]!) : v.zakaj.razlog, neuspehov: String(v.zakaj.neuspehov), n: String(v.zakaj.n) })
+                      }`
+                    : ""}
                   {v.abRazlicice ? ` · ${vstavi("kaPredPo", { a: odst(v.abRazlicice.staraUspehov, v.abRazlicice.stara), b: odst(v.abRazlicice.novaUspehov, v.abRazlicice.nova) })}` : ""}
                 </p>
               ) : null}
-              {v.poskus ? (
+              {v.poskus && stanje.kalibracija ? (
                 <p>
                   {vstavi("kaPoskus", { r: String(v.poskus.razlicica), kaj: t2(SPREMEMBA[v.poskus.zakaj.sprememba] ?? "kaOpozorilo") })}
                   {v.poskus.opozorilo && OPOZORILO[v.poskus.opozorilo] ? ` — ${t2(OPOZORILO[v.poskus.opozorilo]!)}` : ""}
@@ -127,7 +133,7 @@ export function UcenjeIzkusenjKartica() {
                 >
                   {t2("izIzbrisi")}
                 </button>
-                {(v.zgodovina ?? []).slice(-3).map((r) => (
+                {(v.zgodovina ?? []).map((r) => (
                   <button
                     key={r.razlicica}
                     type="button"

@@ -90,6 +90,8 @@ export type Vescina = {
   zakaj?: ZakajRazlicice;
   /** NALOGA-65: stevila A/B, s katerimi je bila trenutna razlicica sprejeta (pred/po) */
   abRazlicice?: ABRazlicice;
+  /** NALOGA-65: cas zadnje odlocitve kalibracije (sprejem, zavrnitev, povrnitev); predlog uporabi samo kasnejse uporabe */
+  kalibriranaOd?: number;
   /** NALOGA-65: prejsnje razlicice (za povrnitev), najnovejsa zadnja */
   zgodovina?: RazlicicaVescine[];
   /** NALOGA-65: zavrnjeni predlogi razlicic (A/B jih ni potrdil), najnovejsi zadnji */
@@ -258,7 +260,9 @@ export function posodobiVescine(
     return { ...v, ab, stanje: r.odlocitev === "sprejmi" ? ("sprejeta" as const) : ("zavrnjena" as const), odlocena: o.zdaj };
   });
   const aktivnih = nove.filter((v) => v.stanje === "preizkus" || v.stanje === "sprejeta").length;
-  return [...nove, ...najdiKandidate(zapisi, nove, o).slice(0, Math.max(0, NAJVEC_VESCIN - aktivnih))];
+  // NALOGA-65 (slepi pregled 65 #6): po kalibraciji se vsebina vescine lahko razlikuje od id; znana je tudi trenutna vsebina
+  const znane = [...nove, ...nove.filter((v) => v.vrsta === "veriga" && v.veriga?.length).map((v) => ({ id: idVescine("veriga", v.tip, v.veriga!.join(">")) }))];
+  return [...nove, ...najdiKandidate(zapisi, znane, o).slice(0, Math.max(0, NAJVEC_VESCIN - aktivnih))];
 }
 
 const odstotek = (u: number, n: number) => `${Math.round(delez(u, n) * 100)} %`;
@@ -271,8 +275,10 @@ export function besediloVescine(v: Vescina, register: ReadonlySet<string>, zahte
   // slepi pregled 57 #3: tudi ob uporabi samo bralna orodja iz registra (podtaknjena »sprejeta« veriga z orodjem s potrditvijo ne gre v kontekst)
   if (v.vrsta !== "veriga" || !v.veriga?.length || !v.veriga.every((x) => /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(x) && register.has(x) && !zahtevaPotrditev.has(x))) return null;
   const [prvo, ...ostala] = v.veriga;
-  const d = v.ab && v.stanje === "sprejeta" ? `${odstotek(v.ab.zUspehov, v.ab.z)} (n=${v.ab.z}) proti ${odstotek(v.ab.brezUspehov, v.ab.brez)} (n=${v.ab.brez})` : `${odstotek(v.odkritje.uspehov, v.odkritje.n)} (n=${v.odkritje.n}) proti ${odstotek(v.odkritje.uspehovPrimerjava, v.odkritje.nPrimerjava)} (n=${v.odkritje.nPrimerjava})`;
+  // NALOGA-65 (slepi pregled 65 #7): stevila pripadajo vsebini - razlicica > 1 nosi svoja stevila A/B ali pa nobenih
+  const r = v.abRazlicice;
+  const d = r ? `${odstotek(r.novaUspehov, r.nova)} (n=${r.nova}) proti ${odstotek(r.staraUspehov, r.stara)} (n=${r.stara})` : (v.razlicica ?? 1) > 1 ? "" : v.ab && v.stanje === "sprejeta" ? `${odstotek(v.ab.zUspehov, v.ab.z)} (n=${v.ab.z}) proti ${odstotek(v.ab.brezUspehov, v.ab.brez)} (n=${v.ab.brez})` : `${odstotek(v.odkritje.uspehov, v.odkritje.n)} (n=${v.odkritje.n}) proti ${odstotek(v.odkritje.uspehovPrimerjava, v.odkritje.nPrimerjava)} (n=${v.odkritje.nPrimerjava})`;
   // NALOGA-65: opozorilo samo iz zaprtega kataloga (podtaknjena koda v datoteki = brez opozorila); varovalo je vedno zadnji stavek
   const op = jeKodaOpozorila(v.opozorilo) ? ` ${OPOZORILA[v.opozorilo]}` : "";
-  return `Iz preteklih nalog te vrste se je obneslo: najprej orodje ${prvo}${ostala.length ? `, nato ${ostala.join(", nato ")}` : ""}. Uspesnost ${d}.${op} ${VAROVALO_BESEDILA}`;
+  return `Iz preteklih nalog te vrste se je obneslo: najprej orodje ${prvo}${ostala.length ? `, nato ${ostala.join(", nato ")}` : ""}.${d ? ` Uspesnost ${d}.` : ""}${op} ${VAROVALO_BESEDILA}`;
 }

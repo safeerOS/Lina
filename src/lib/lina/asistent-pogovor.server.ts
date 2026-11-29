@@ -659,6 +659,11 @@ export async function asistentPogovor(
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const zgodovina = await asistentZgodovina(token, root);
+  // NALOGA-65 (b): izid prejsnjega odgovora s skili (popravek ali »ne« = neuspeh) - pred vsemi zgodnjimi izhodi (tudi priponke), samo kode;
+  // v ozadju (ne zadrzi odgovora), napaka uvoza ali zapisa ne podre pogovora
+  const kalibracija = await import("./kalibracija-pogovor.server.ts").catch(() => null);
+  const zaOceno = besedilo.trim().slice(0, MEJA_BESEDILA);
+  void kalibracija?.oceniPrejsnjiOdgovor(root, { popravek: jePopravekLastnika(zaOceno), zavrnjeno: potrditevVPogovoru(zaOceno) === "ne" }).catch(() => 0);
   const imaPriponke = Array.isArray(priponke) && priponke.length > 0;
   // Priponka je podatek: nikoli ne nastavi navodila za dostavo, cakajoci predlog pa zavrze (»da« potem ne shrani starega).
   if (imaPriponke) {
@@ -677,9 +682,6 @@ export async function asistentPogovor(
   }
   const zdaj = new Date();
   const zadnjiLinin = [...zgodovina].reverse().find((s) => s.vloga === "lina")?.besedilo ?? "";
-  // NALOGA-65 (b): izid prejsnjega odgovora s skili (popravek ali »ne« = neuspeh) - pred vsemi zgodnjimi izhodi; samo kode
-  const kalibracija = await import("./kalibracija-pogovor.server.ts");
-  await kalibracija.oceniPrejsnjiOdgovor(root, { popravek: jePopravekLastnika(novo), zavrnjeno: potrditevVPogovoru(novo) === "ne" }).catch(() => 0);
   // napoved velja samo za sporocilo takoj za njo - tudi ponovitev s sibkejsim (krog 2 #1) jo porabi
   const napovedano = napovediVprasanj.get(root) ?? null;
   napovediVprasanj.delete(root);
@@ -905,7 +907,7 @@ export async function asistentPogovor(
     { vloga: "lina" as const, besedilo: odgovor || "…", cas: new Date().toISOString(), ...(izbira ? { mozgani: izbira.mozgani } : {}) },
   ]);
   await zapisiIzmenjavo(root, novo, odgovor || "…");
-  kalibracija.zapomniOdgovorSSkili(root, SKILI_ASISTENTKE);
+  kalibracija?.zapomniOdgovorSSkili(root, SKILI_ASISTENTKE);
   // povzetek celotne zgodovine gre po stari poti (brain), ne k samodejno izbranemu
   void posodobiPovzetek(root, nova, brain);
   return { ok: true, sporocilo: "", zgodovina: nova };

@@ -524,6 +524,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   const podatkiUcenja = new Map<string, import("./ucenje-izkusenj.server.ts").PodatkiNaloge>();
   /** NALOGA-65: koliko odlozenih korakov je LASTNIK zavrnil v nalogi (ne rok, prekinitev ali konec) - popravek v zapisu uporabe vescine */
   const zavrnitveLastnika = new Map<string, number>();
+  /** slepi pregled 65 #4: zavrnil je LASTNIK (seja ali naprava ozjega kroga), ne rok, prekinitev ali program; enako kot pri »caka-lastnika« */
+  const zavrnilLastnik = (s: StanjeNaloge, odg: { dovoli: boolean; kdo: string | null }) => {
+    if (!odg.dovoli && (odg.kdo === "lastnik" || !!odg.kdo?.startsWith("naprava:"))) zavrnitveLastnika.set(s.id, (zavrnitveLastnika.get(s.id) ?? 0) + 1);
+  };
   let ucenje: UcenjeVmesnik | null | undefined = o.ucenje;
   // naloga 9 V11: samopregled dobi izid, sestavljen iz izidov orodij - OpenRouter vedno z deny (tudi :free s stikalom)
   const oceni: Oceni | null = o.oceni === undefined
@@ -860,6 +864,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         potrjeniVProcesu.add(kljucPotrditve(s, k));
         await zapisi(s);
       } else {
+        zavrnilLastnik(s, odg);
         await dodajIzid(s, k, { ok: false, besedilo: `Lastnik dejanja ni dovolil (${odg.kdo || "rok"}). ${odg.sporocilo}` });
         await zapisi(s);
       }
@@ -869,6 +874,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       s.cakanje = null;
       s.faza = "tece";
       const besedilo = odg.dovoli ? `${ODGOVOR_LASTNIKA} da.` : odg.kdo === "lastnik" || odg.kdo.startsWith("naprava:") ? `${ODGOVOR_LASTNIKA} ne.` : "Lastnik ni odgovoril v roku.";
+      zavrnilLastnik(s, odg);
       await dodajIzid(s, k, { ok: true, besedilo, odLastnika: true });
       await zapisi(s);
       return s;
@@ -955,7 +961,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       const orodje = register.get(k.ime);
       obdelano = true;
       if (!odg.dovoli || !orodje) {
-        if (!odg.dovoli && odg.kdo && !["rok", "prekinjeno", "konec", "preklic", "dnevnik"].includes(odg.kdo)) zavrnitveLastnika.set(s.id, (zavrnitveLastnika.get(s.id) ?? 0) + 1);
+        zavrnilLastnik(s, odg);
         s.odlozeni = (s.odlozeni ?? []).filter((x) => x !== e);
         dogodek(s, "izid-orodja", `Odlozeni korak ni izveden (${odg.kdo || "rok"}).`, { orodje: k.ime, klicId: k.id });
         await dodajIzid(s, k, { ok: false, besedilo: `Lastnik odlozenega koraka ni dovolil (${odg.kdo || "rok"}); korak NI izveden. ${odg.sporocilo}` }, true);

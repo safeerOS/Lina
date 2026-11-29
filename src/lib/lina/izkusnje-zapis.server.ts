@@ -236,8 +236,8 @@ async function odpri(root: string, ustvari: boolean): Promise<DatabaseSync | nul
     } else if (app !== IZKUSNJE_APP_ID || raz !== IZKUSNJE_RAZLICICA) {
       throw new IzkusnjeNeveljavne();
     }
-    // NALOGA-65: tudi v obstojeci datoteki razlicice 1 (iz naloge 57)
-    db.exec("CREATE TABLE IF NOT EXISTS uporabe (id INTEGER PRIMARY KEY AUTOINCREMENT, podatki TEXT NOT NULL, vsota INTEGER NOT NULL);");
+    // NALOGA-65: tudi v obstojeci datoteki razlicice 1 (iz naloge 57); samo pri pisanju (slepi pregled 65 #10: branje ne pise)
+    if (ustvari) db.exec("CREATE TABLE IF NOT EXISTS uporabe (id INTEGER PRIMARY KEY AUTOINCREMENT, vir TEXT NOT NULL, podatki TEXT NOT NULL, vsota INTEGER NOT NULL);");
   } catch (e) {
     try {
       db.close();
@@ -260,29 +260,45 @@ async function velikost(root: string): Promise<number> {
 
 export type MoznostiZapisa = { dir?: string; najvec?: number; mejaB?: number };
 
-/** Meja vrstic tabele in meja velikosti datoteke: ob preseganju gre ven najstarejsa cetrtina OBEH tabel (WAL se skrci ob checkpoint). */
-async function obrezi(db: DatabaseSync, root: string, tabela: "zapisi" | "uporabe", najvec: number, mejaB?: number): Promise<void> {
-  db.prepare(`DELETE FROM ${tabela} WHERE id <= (SELECT max(id) FROM ${tabela}) - ?`).run(Math.max(1, najvec));
+const imaUporabe = (db: DatabaseSync) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'uporabe'").get();
+
+/**
+ * Meja vrstic (zapisi skupaj, uporabe po viru) in meja velikosti datoteke: ob preseganju gre ven najstarejsa cetrtina tabele, ki zaseda
+ * VEC prostora (slepi pregled 65 #10: rast uporab ne sme brisati izkusenj, ce jih je manj). WAL se skrci ob checkpoint.
+ */
+async function obrezi(db: DatabaseSync, root: string, tabela: "zapisi" | "uporabe", najvec: number, mejaB?: number, vir?: string): Promise<void> {
+  if (tabela === "zapisi") db.prepare("DELETE FROM zapisi WHERE id <= (SELECT max(id) FROM zapisi) - ?").run(Math.max(1, najvec));
+  else db.prepare("DELETE FROM uporabe WHERE vir = ? AND id IN (SELECT id FROM uporabe WHERE vir = ? ORDER BY id DESC LIMIT -1 OFFSET ?)").run(vir ?? "", vir ?? "", Math.max(1, najvec));
   if ((await velikost(root)) > (mejaB ?? IZKUSNJE_MEJA_B)) {
-    for (const t of ["zapisi", "uporabe"] as const) {
-      const n = Number((db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n);
-      if (n > 0) db.prepare(`DELETE FROM ${t} WHERE id IN (SELECT id FROM ${t} ORDER BY id LIMIT ?)`).run(Math.max(1, Math.floor(n / 4)));
-    }
+    const bajtov = (t: string) => Number((db.prepare(`SELECT coalesce(sum(length(podatki)), 0) AS b FROM ${t}`).get() as { b: number }).b);
+    const t = imaUporabe(db) && bajtov("uporabe") > bajtov("zapisi") ? "uporabe" : "zapisi";
+    const n = Number((db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n);
+    if (n > 0) db.prepare(`DELETE FROM ${t} WHERE id IN (SELECT id FROM ${t} ORDER BY id LIMIT ?)`).run(Math.max(1, Math.floor(n / 4)));
     db.exec("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;");
   }
 }
 
-/** NALOGA-65: doda uporabo skila (samo dodajanje, meja NAJVEC_UPORAB). false = zavrnjena (neveljavno polje). */
+/**
+ * NALOGA-65: doda uporabe skila v eni transakciji (samo dodajanje, meja NAJVEC_UPORAB na VIR: pogovor ne izrine uporab nalog -
+ * slepi pregled 65 #3). Vse uporabe v klicu morajo biti istega vira. false = zavrnjena (neveljavno polje).
+ */
 export function dodajUporabe(uporabe: readonly UporabaSkila[], o: MoznostiZapisa = {}): Promise<boolean> {
   return vVrsti(async () => {
     const u = uporabe.map(veljavnaUporaba);
-    if (!u.length || u.some((x) => x === null)) return false;
+    if (!u.length || u.some((x) => x === null) || new Set(u.map((x) => x!.vir)).size !== 1) return false;
     const root = resolveDataDir(o.dir);
     const db = (await odpri(root, true))!;
     try {
-      const st = db.prepare("INSERT INTO uporabe (podatki, vsota) VALUES (?, ?)");
-      for (const x of u as UporabaSkila[]) st.run(kanonicnoUporabe(x), vsotaUporabe(x));
-      await obrezi(db, root, "uporabe", o.najvec ?? NAJVEC_UPORAB, o.mejaB);
+      const st = db.prepare("INSERT INTO uporabe (vir, podatki, vsota) VALUES (?, ?, ?)");
+      db.exec("BEGIN");
+      try {
+        for (const x of u as UporabaSkila[]) st.run(x.vir, kanonicnoUporabe(x), vsotaUporabe(x));
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+      await obrezi(db, root, "uporabe", o.najvec ?? NAJVEC_UPORAB, o.mejaB, u[0]!.vir);
       return true;
     } finally {
       db.close();
@@ -290,18 +306,19 @@ export function dodajUporabe(uporabe: readonly UporabaSkila[], o: MoznostiZapisa
   });
 }
 
-/** Zadnjih `najvec` uporab (od najstarejse); pokvarjene preskocene in prestete. */
-export function preberiUporabe(o: { dir?: string; najvec?: number } = {}): Promise<{ uporabe: UporabaSkila[]; preskocenih: number }> {
+/** Zadnjih `najvec` uporab enega vira (od najstarejse); pokvarjene ali z napacnim virom preskocene in prestete. */
+export function preberiUporabe(o: { dir?: string; najvec?: number; vir: UporabaSkila["vir"] }): Promise<{ uporabe: UporabaSkila[]; preskocenih: number }> {
   return vVrsti(async () => {
     const db = await odpri(resolveDataDir(o.dir), false);
     if (!db) return { uporabe: [], preskocenih: 0 };
     try {
-      const vrstice = db.prepare("SELECT podatki, vsota FROM uporabe ORDER BY id DESC LIMIT ?").all(Math.max(1, Math.min(o.najvec ?? 5000, NAJVEC_UPORAB))) as Array<{ podatki: unknown; vsota: unknown }>;
+      if (!imaUporabe(db)) return { uporabe: [], preskocenih: 0 };
+      const vrstice = db.prepare("SELECT podatki, vsota FROM uporabe WHERE vir = ? ORDER BY id DESC LIMIT ?").all(o.vir, Math.max(1, Math.min(o.najvec ?? 5000, NAJVEC_UPORAB))) as Array<{ podatki: unknown; vsota: unknown }>;
       const uporabe: UporabaSkila[] = [];
       let preskocenih = 0;
       for (const v of vrstice.reverse()) {
         const u = typeof v.podatki === "string" ? uporabaIzKanonicne(v.podatki) : null;
-        if (u && kanonicnoUporabe(u) === v.podatki && Number(v.vsota) === vsotaUporabe(u)) uporabe.push(u);
+        if (u && u.vir === o.vir && kanonicnoUporabe(u) === v.podatki && Number(v.vsota) === vsotaUporabe(u)) uporabe.push(u);
         else preskocenih += 1;
       }
       return { uporabe, preskocenih };
@@ -368,7 +385,7 @@ export function pozabiIzkusnje(o: { dir?: string } = {}): Promise<number> {
     if (!db) return 0;
     try {
       const r = db.prepare("DELETE FROM zapisi").run();
-      db.prepare("DELETE FROM uporabe").run();
+      if (imaUporabe(db)) db.prepare("DELETE FROM uporabe").run();
       db.exec("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;");
       return Number(r.changes);
     } finally {

@@ -95,6 +95,7 @@ function veljavnaVescina(x: unknown): Vescina | null {
   const zgodovina = seznamRazlicic(v.zgodovina), zavrnjene = seznamRazlicic(v.zavrnjene);
   const abR = v.abRazlicice === undefined ? undefined : veljavenABRazlicice(v.abRazlicice);
   if (abR === null) return null;
+  if (v.kalibriranaOd !== undefined && !nn(v.kalibriranaOd, 1e14)) return null;
   return {
     id: v.id, vrsta: v.vrsta, tip: v.tip, stanje: v.stanje as Vescina["stanje"], ustvarjena: v.ustvarjena as number,
     odkritje: { n: d.n as number, uspehov: d.uspehov as number, nPrimerjava: d.nPrimerjava as number, uspehovPrimerjava: d.uspehovPrimerjava as number },
@@ -106,6 +107,7 @@ function veljavnaVescina(x: unknown): Vescina | null {
     ...(v.opozorilo !== undefined ? { opozorilo: v.opozorilo as Vescina["opozorilo"] } : {}),
     ...(zakaj ? { zakaj } : {}),
     ...(abR ? { abRazlicice: abR } : {}),
+    ...(v.kalibriranaOd !== undefined ? { kalibriranaOd: v.kalibriranaOd as number } : {}),
     ...(zgodovina.length ? { zgodovina } : {}),
     ...(zavrnjene.length ? { zavrnjene } : {}),
     ...(poskus ? { poskus } : {}),
@@ -213,7 +215,7 @@ export function nacrtVescin(s: Stanje, naloga: string, tip: string): NacrtVescin
   const sprejete = zive.filter((v) => v.stanje === "sprejeta").map((v) => {
     if (!v.poskus || s.kalibracija === false) return v;
     if ((kraki[v.id] = krakRazlicice(naloga, v.id, v.poskus.razlicica)) === "stara") return v;
-    const { opozorilo: _o, ...brez } = v;
+    const { opozorilo: _o, abRazlicice: _a, ...brez } = v;
     return { ...brez, veriga: [...v.poskus.veriga], ...(v.poskus.opozorilo ? { opozorilo: v.poskus.opozorilo } : {}), razlicica: v.poskus.razlicica };
   });
   const k = Object.keys(kraki).length ? { kraki } : {};
@@ -264,7 +266,7 @@ export function nacrtujAnalizo(dir: string | undefined, orodja: OrodjaZaUcenje, 
 export async function analiziraj(dir: string | undefined, orodja: OrodjaZaUcenje, zdaj = Date.now()): Promise<Stanje> {
   if (!(await jeUcenjeIzkusenjVklopljeno(dir))) return preberiStanje(dir);
   const { zapisi } = await preberiIzkusnje({ dir, najvec: 5000 });
-  const { uporabe } = await preberiUporabe({ dir, najvec: 5000 }).catch(() => ({ uporabe: [] as UporabaSkila[] }));
+  const { uporabe } = await preberiUporabe({ dir, najvec: 5000, vir: "orkestrator" }).catch(() => ({ uporabe: [] as UporabaSkila[] }));
   // ucenje modela je sinhrono: najvec NAJVEC_ZA_UCENJE zapisov in 100 epoh (~10 M operacij); pred tem en obrat zanke dogodkov
   await new Promise((r) => setImmediate(r));
   const model = naucIinPrimerjaj(zapisi, zdaj);
@@ -317,7 +319,8 @@ export function zVescinami(u: UcenjeVmesnik, o: { dir?: string; orodja: OrodjaZa
         jezik: jezikCilja(p.cilj), znanje: p.znanje || k.krak === "z" || k.krak === "s" ? 1 : 0, okuzeno: p.okuzeno ? 1 : 0, ...k,
       }, { dir: o.dir }).catch(() => false);
       // NALOGA-65: izid vsake RES uporabljene vescine (ime + razlicica, krak poskusa); okuzena naloga ne steje
-      if (n && n.uporabljeno.size && !p.okuzeno) {
+      // slepi pregled 65 #5: izklopljena kalibracija ne zapisuje uporab
+      if (n && n.uporabljeno.size && !p.okuzeno && s.kalibracija !== false) {
         const razlog = i.razlog === "preklic" ? "preklic" : normirajTip(i.razlog);
         await dodajUporabe([...n.uporabljeno].map((id) => {
           const v = n.uporabljene.find((x) => x.id === id)!;
@@ -342,11 +345,14 @@ export type PregledUcenja = {
 export async function pregledUcenja(dir?: string): Promise<PregledUcenja> {
   const s = await preberiStanje(dir);
   const { zapisi, preskocenih } = await preberiIzkusnje({ dir, najvec: 5000 }).catch(() => ({ zapisi: [] as ZapisIzkusnje[], preskocenih: 0 }));
-  const u = await preberiUporabe({ dir, najvec: 5000 }).catch(() => ({ uporabe: [] as UporabaSkila[], preskocenih: 0 }));
+  const prazno = () => ({ uporabe: [] as UporabaSkila[], preskocenih: 0 });
+  const uo = await preberiUporabe({ dir, najvec: 5000, vir: "orkestrator" }).catch(prazno);
+  const up = await preberiUporabe({ dir, najvec: 5000, vir: "pogovor" }).catch(prazno);
+  const u = { uporabe: [...uo.uporabe, ...up.uporabe], preskocenih: uo.preskocenih + up.preskocenih };
   const { utezi: _u, ...model } = s.model ?? { utezi: [] };
   return {
     vklopljen: s.vklopljen, vescine: s.vescine.filter((v) => v.stanje !== "izbrisana"), model: s.model ? (model as Omit<LokalniModel, "utezi">) : null, statistike: statistike(zapisi), preskocenih: preskocenih + u.preskocenih,
-    kalibracija: s.kalibracija !== false, predlogiSkilov: predlogiSkilovLastnika(u.uporabe), vpliv: vplivNaUporabnika(zapisi, u.uporabe, s.vescine, Date.now()), uporab: u.uporabe.length,
+    kalibracija: s.kalibracija !== false, predlogiSkilov: predlogiSkilovLastnika(up.uporabe).slice(0, 20), vpliv: vplivNaUporabnika(zapisi, u.uporabe, s.vescine, Date.now()), uporab: u.uporabe.length,
   };
 }
 
