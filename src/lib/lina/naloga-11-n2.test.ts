@@ -78,14 +78,11 @@ describe("N2: zetona nista v okolju streznika", () => {
 });
 
 /**
- * Naloga 12 #11: dovoljeni bralci zetona iz okolja. Stara zgrajena svezenja v live/ (posnetka, nista izvorna koda; odstranitev odloci
- * lastnik) sta dovoljena samo, dokler ju nihce ne uvaza (preizkus zgoraj).
+ * Naloga 12 #11: dovoljeni bralci zetona iz okolja. Stari zgrajeni svezenji v live/ sta odstranjeni (lastnik 29. 11. 2026).
  */
 const DOVOLJENE = new Set([
   "src/lib/lina/zetoni-lupine.server.ts",
   "server/plugins/lina-zagon.ts",
-  "src/lib/lina/live/fs-stevec.ts",
-  "src/lib/lina/live/glas-telefon.server-CDv3rUv1.mjs",
 ]);
 
 /** Vse izvorne datoteke (.ts, .tsx, .mjs, .js) pod mapami, rekurzivno; poti relativno na koren, z /. */
