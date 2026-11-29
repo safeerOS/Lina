@@ -45,8 +45,9 @@ test("ko so pravila ze prava, model ni sprejet (ne premaga za PREDNOST)", () => 
 
 test("izid brez signala (nakljucen): model ni sprejet, tudi ce pravila vedno zgresijo (slepi pregled 57 #4)", () => {
   const r = prng(3);
-  // vsi mozgani sibki (flash): pravila pri zahtevno vedno napovejo neuspeh; uspeh nakljucen 60 % - vecinski razred ze premaga pravila
-  const z = Array.from({ length: 1000 }, (_, i) => zapis(i, r() < 0.5 ? "a" : "b", FLASH, r() < 0.6));
+  // vsi mozgani sibki (flash): pravila pri zahtevno vedno napovejo neuspeh; uspeh nakljucen 80 % - model = vecinski razred (0,815),
+  // pravila 0,185: brez primerjave z vecinskim razredom bi bil sprejet (izmerjeno, n57-orodja/razhrosci-vecina.mts)
+  const z = Array.from({ length: 1000 }, (_, i) => zapis(i, r() < 0.5 ? "a" : "b", FLASH, r() < 0.8));
   const m = naucIinPrimerjaj(z, 1)!;
   assert.equal(m.sprejet, false, `model ${m.natancnostModela} pravila ${m.natancnostPravil} vecina ${m.natancnostVecine}`);
 });
