@@ -93,6 +93,8 @@ describe("naloga 56: asistentka odgovarja iz dokumentov z virom", () => {
     const z = izid.zgodovina.at(-1)!;
     assert.equal(z.izVirov, true);
     assert.doesNotMatch(z.besedilo, /n8n ID|claude-code|\[\[/);
+    // oznaka se samo odstrani: program ne doda nobenega sporocila o nalogi (ne predloga ne vprasanja po mapi)
+    assert.match(z.besedilo, /^Garancija velja šest mesecev \(vir: vzdrzevanje\.txt, odsek 1\)\.\s*$/);
     const { prikliciSpomin } = await import("./spomin-pogovor.server.ts");
     const spomin = await prikliciSpomin(dir, "garancija popravila");
     assert.doesNotMatch(spomin, /šest mesecev/);
@@ -119,5 +121,38 @@ describe("naloga 56: asistentka odgovarja iz dokumentov z virom", () => {
     const izid = await asistentPogovor("Kaj piše v pogodbi o odpovednem roku?", token, dir);
     assert.match(sistemi[0]!, /Tega v vaših dokumentih ne najdem\./);
     assert.equal(zadnji(izid.zgodovina), NE_NAJDEM);
+  });
+});
+
+describe("naloga 56 (slepi pregled 3): dokumenti nikoli k brezplacnemu modelu", () => {
+  it("OpenRouter 402 na placljivem modelu: z dokumenti ni rezervnega klica brezplacnega modela; brez dokumentov je (kontrola)", async () => {
+    const { shraniKljucAsistentke } = await import("./keys.server.ts");
+    const modeli: string[] = [];
+    const zazeni = async (zDok: boolean, vprasanje: string) => {
+      const dir = await mkdtemp(path.join(KOREN, "or-"));
+      process.env.LINA_DATA = dir;
+      const token = await setupOwner("geslo-test-1234", dir);
+      globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url);
+        if (!u.startsWith("https://openrouter.ai/")) throw new Error(`omrezje mimo laznika: ${u}`);
+        if (!init?.body) return new Response(JSON.stringify({ data: { limit_remaining: 10 } }), { status: 200 });
+        const m = String((JSON.parse(String(init.body)) as { model?: string }).model ?? "");
+        modeli.push(m);
+        if (!m.endsWith(":free")) return new Response(JSON.stringify({ error: { message: "Insufficient credits" } }), { status: 402 });
+        return new Response(JSON.stringify({ choices: [{ message: { content: "Odgovor." }, finish_reason: "stop" }] }), { status: 200 });
+      }) as typeof fetch;
+      await shraniKljucAsistentke({ key: "sk-or-v1-izmisljen-kljuc-asistentke-3333", model: "anthropic/claude-sonnet-4.5", soglasje: true }, token, dir);
+      const mapa = path.join(dir, "moji-dokumenti");
+      await mkdir(mapa);
+      await writeFile(path.join(mapa, "vzdrzevanje.txt"), "Garancija za popravila velja šest mesecev od dneva popravila.");
+      await nastaviDokumente(token, zDok ? { mapa } : { vklop: false }, dir);
+      modeli.length = 0;
+      await asistentPogovor(vprasanje, token, dir);
+      return [...modeli];
+    };
+    const kontrola = await zazeni(false, "Kako dolga je garancija za popravila?");
+    assert.equal(kontrola.some((m) => m.endsWith(":free")), true, `kontrola brez dokumentov: ${kontrola.join(",")}`);
+    const zDok = await zazeni(true, "Kako dolga je garancija za popravila?");
+    assert.equal(zDok.some((m) => m.endsWith(":free")), false, `z dokumenti: ${zDok.join(",")}`);
   });
 });

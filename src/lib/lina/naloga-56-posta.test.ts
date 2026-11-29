@@ -344,6 +344,9 @@ describe("naloga 56: toki n8n iz opisa poslovnega orodja", () => {
     assert.equal(sestaviTokIzOpisa("preberi naročila iz baze podatkov postgres").definicija.nodes.find((n) => n.type === "n8n-nodes-base.postgres")!.parameters.operation, "select");
     assert.ok(vrste("preberi Google Sheets preglednico naročil").includes("n8n-nodes-base.googleSheets"));
   });
+  it("posiljanje ima prednost pred branjem (»pošlji odgovor na novo e-pošto« = webhook + SMTP, ne IMAP)", () => {
+    assert.deepEqual(vrste("pošlji odgovor na novo e-pošto"), ["n8n-nodes-base.webhook", "n8n-nodes-base.set", VRSTA_SMTP]);
+  });
   it("»pošlji nova sporočila strankam« ni branje poste (brez IMAP)", () => {
     assert.equal(vrste("vsak dan ob 8:00 pošlji nova sporočila strankam").includes(VRSTA_IMAP), false);
   });
