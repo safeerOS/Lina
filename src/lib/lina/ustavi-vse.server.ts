@@ -21,6 +21,9 @@ export async function ustaviVsePoteke(root: string): Promise<IzidUstavitve> {
       return 0;
     }
   };
+  // najprej naloge (preklic caka v vrsti, dokler se zagon, ki je ze cez vrata, ne konca), nato procesi - tudi tisti, ki je ravno stekel
+  izid.naloge = await del("orkestrator", async () => (await import("./orkestrator.server.ts")).ustaviVseNaloge(root));
+  izid.naloge += await del("naloge-agentov", async () => (await import("./claude-naloge.server.ts")).prekliciVseNaloge(root));
   izid.agenti = await del("agenti", async () => {
     const { ustaviVseVLini } = await import("./vprasanja-agentov.server.ts");
     ustaviVseVLini();
@@ -28,8 +31,6 @@ export async function ustaviVsePoteke(root: string): Promise<IzidUstavitve> {
   });
   izid.grok = await del("grok", async () => (await import("./grok-ozadje.server.ts")).ustaviVseGroke());
   izid.kernel = await del("kernel", async () => (await import("./lina-kernel.server.ts")).ustaviVseKernele());
-  izid.naloge = await del("orkestrator", async () => (await import("./orkestrator.server.ts")).ustaviVseNaloge(root));
-  izid.naloge += await del("naloge-agentov", async () => (await import("./claude-naloge.server.ts")).prekliciVseNaloge(root));
   return izid;
 }
 

@@ -94,6 +94,13 @@ const VEZAVE: Array<[string, RegExp]> = [
   ["claude-naloge-vodja.server.ts", /"--no-renames", "--name-only", `\$\{zd\.glava\}\.\.\.\$\{z\.vodja\.glava\}`/],
   ["claude-naloge.server.ts", /razlog === "zaveza" && \(await ustavljenoVse\(root\)\)/],
   ["orkestrator.ts", /poskusVplivanja\(besedilo\.slice/],
+  // 3. slepi pregled: korak, ki ga doda Lina, z vzorcem gre lastniku; »Ustavi vse« znova tik pred zagonom agenta in ukazom Kernela;
+  // odrezan izpis gita pri zdruzitvi = ni mogoce preveriti (spor)
+  ["claude-naloge.server.ts", /if \(!cisto \|\| presodiDejanje\(`\$\{agent\}\\n\$\{m\.mapa\}`, cisto\)\.odlocitev !== "dovoli"\)/],
+  ["claude-naloge.server.ts", /vrata\.odlocitev === "vprasaj" && z\.izvor === "lina" && !z\.potrjeno/],
+  ["claude-naloge.server.ts", /if \(await ustavljenoVse\(root\)\) \{\n\s*z\.stanje = "dodeljeno";/],
+  ["lina-kernel.server.ts", /u\(\)\.uporabi\(k\.nalogaId, async \(\) => \(\(await ustavljenoVse\(resolveDataDir\(dir\)\)\)/],
+  ["claude-naloge-vodja.server.ts", /spremenjene\.izpis\.length < NAJVEC_IZPISA/],
 ];
 
 describe("vrata: simbolna povezava do datoteke varoval (slepi pregled 76, najdba 3)", () => {

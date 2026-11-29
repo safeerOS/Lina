@@ -1060,7 +1060,9 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   const agent = z.agent ?? "claude";
   if (!jeAgent(agent) || zgostitevNaloge(z.mapa, z.besedilo, agent) !== z.zgostitev) throw new ClaudeNalogaNapaka("zgostitev");
   // NALOGA-76: »Ustavi vse« in Linina zaveza pred zagonom agenta (tudi naloga, ki jo je lastnik ze potrdil, in razporejevalnik)
-  if ((await vrataDejanja(root, OPIS_AGENTOV[agent].ozadje === true ? "grok-ozadje" : "agent-claude", `${agent}\n${z.mapa}`, z.besedilo)).odlocitev === "zavrni") throw new ClaudeNalogaNapaka("zaveza");
+  // korak, ki ga je dodala Lina sama (pregled, popravek - besedilo vsebuje najdbe, nezaupano), ob »vprasaj« ne tece brez lastnika
+  const vrata = await vrataDejanja(root, OPIS_AGENTOV[agent].ozadje === true ? "grok-ozadje" : "agent-claude", `${agent}\n${z.mapa}`, z.besedilo);
+  if (vrata.odlocitev === "zavrni" || (vrata.odlocitev === "vprasaj" && z.izvor === "lina" && !z.potrjeno)) throw new ClaudeNalogaNapaka("zaveza");
   // naloga 59: agent v ozadju ne potrebuje terminala
   const ozadje = OPIS_AGENTOV[agent].ozadje === true;
   const razlog = ozadje ? null : razlogTerminala(o);
@@ -1168,6 +1170,13 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   z.stanje = "zaganja";
   z.razlog = null;
   await zapisi(root, s);
+  // NALOGA-76 (3. slepi pregled B3): »Ustavi vse« med vrati in zagonom (kopija, peskovnik) - preveri znova tik pred zagonom
+  if (await ustavljenoVse(root)) {
+    z.stanje = "dodeljeno";
+    z.razlog = "zaveza";
+    await zapisi(root, s);
+    return;
+  }
   try {
     const zazeniOzadje = o.zazeniOzadje ?? ((r: string, n: string, u: readonly string[], c: string, e: NodeJS.ProcessEnv, k?: () => void) => zazeniGrokVOzadju(r, n, u, c, e, { obKoncu: k }));
     const pid = ozadje
@@ -1373,7 +1382,8 @@ const NEUSPELI_KORAK: readonly StanjeNaloge[] = ["napaka", "poteklo", "odklonjen
 function dodajKorak(s: Stanje, m: ZapisNaloge, vloga: VlogaNaloge, agent: AgentId, besedilo: string, kopija: string, zdaj: Date): ZapisNaloge | null {
   // N8: besedilo, ki ni sprejeto, nikoli ne postane prazna naloga (samo »popravek«): korak gre k lastniku z razlogom
   const cisto = ocistiBesediloNaloge(besedilo) ?? ocistiBesediloNaloge(besedilo.slice(0, 7000));
-  if (!cisto) {
+  // NALOGA-76: korak z vzorcem zaveze (orodje napada, skodljiva koda, povratna lupina ...) ne tece samodejno - odloci lastnik
+  if (!cisto || presodiDejanje(`${agent}\n${m.mapa}`, cisto).odlocitev !== "dovoli") {
     vLastnika(m, "korak");
     return null;
   }

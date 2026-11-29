@@ -770,7 +770,9 @@ export async function zdruzi(
     // NALOGA-76 (zaveza d): delo agenta, ki spremeni datoteke varoval, Lina ne zdruzi sama - odloci lastnik (kot spor); napaka = ne zdruzi.
     // Od skupne osnove (tri pike: samo spremembe naloge) in brez zaznave preimenovanj (premik datoteke varoval je tudi sprememba).
     const spremenjene = await git(d, zd.pot, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", `${zd.glava}...${z.vodja.glava}`]);
-    const varovala = spremenjene.koda === 0 ? spremenjene.izpis.split("\n").map((v) => v.trim()).filter((v) => v && jeDatotekaVaroval(v)) : null;
+    // odrezan izpis (64 KiB, izhod 0) ali rok = ni mogoce preveriti (3. slepi pregled B1: tisoc datotek pred src/ skrije datoteko varoval)
+    const celo = spremenjene.koda === 0 && !spremenjene.potekel && spremenjene.izpis.length < NAJVEC_IZPISA;
+    const varovala = celo ? spremenjene.izpis.split("\n").map((v) => v.trim()).filter((v) => v && jeDatotekaVaroval(v)) : null;
     if (varovala === null || varovala.length) {
       return { izid: "spor", zd, izpis: `Linina zaveza: delo spremeni datoteke varoval (${(varovala ?? ["ni mogoce preveriti"]).join(", ")}); zdruzi samo lastnik.`, datoteke: varovala ?? [] };
     }

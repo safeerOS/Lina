@@ -15,7 +15,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
-import { potiIzArgumentov, vrataDejanja } from "./vrata-dejanj.server.ts";
+import { potiIzArgumentov, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
 import { presodiDejanje, razdeliArgumente } from "./zaveza.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
 import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
@@ -484,7 +484,8 @@ export function upraviteljKernela(dir?: string, moznosti: Omit<MoznostiUpravitel
 
 /** NALOGA-76 »Ustavi vse«: ugasne vsak Kernel tega procesa (upravitelji orkestratorja in rocni zagon). Vrne stevilo ugasnjenih. */
 export async function ustaviVseKernele(): Promise<number> {
-  const vsi = [...upravitelji.values()].filter((u) => u.tece());
+  // tudi upravitelj, ki se se zaganja (tece() je lahko se false): ustavi() na neteku je brez ucinka
+  const vsi = [...upravitelji.values()];
   await Promise.all(vsi.map((u) => u.ustavi().catch(() => false)));
   return vsi.length + ((await ustaviKernel().catch(() => false)) ? 1 : 0);
 }
@@ -579,7 +580,10 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     // preklic naloge (ali rok orodja) med dolgim ukazom: ugasni Kernel - SIGTERM ustavi tudi skupino ukaza (sicer bi tekel do roka)
     const obPrekinitvi = () => void u().ustavi();
     k.signal.addEventListener("abort", obPrekinitvi, { once: true });
-    const izid = await u().uporabi(k.nalogaId, () => delo(k.potrjeno === true)).finally(() => k.signal.removeEventListener("abort", obPrekinitvi));
+    // NALOGA-76 (3. slepi pregled B3): »Ustavi vse« med zagonom Kernela - preveri znova tik pred ukazom
+    const izid = await u().uporabi(k.nalogaId, async () => ((await ustavljenoVse(resolveDataDir(dir)))
+      ? { ok: false, besedilo: "Lastnik je ustavil vse (»Ustavi vse«): ukaz ni izveden." }
+      : delo(k.potrjeno === true))).finally(() => k.signal.removeEventListener("abort", obPrekinitvi));
     if (!izid.ok) return napaka(izid.napaka);
     if (izid.zagnan) k.obvesti?.(SPOROCILO_ZAGNALA);
     const besedilo = `${izid.zagnan ? `${SPOROCILO_ZAGNALA}\n` : ""}${izid.izid.besedilo}`;
