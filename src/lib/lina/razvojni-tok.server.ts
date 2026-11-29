@@ -16,7 +16,7 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, unlink, wri
 import os from "node:os";
 import path from "node:path";
 import { resolveDataDir } from "./store.server.ts";
-import { VARNE_NASTAVITVE } from "./git-varno.ts";
+import { IZVRSLJIVE_NASTAVITVE, VARNE_NASTAVITVE } from "./git-varno.ts";
 import {
   DOVOLJENI_AVTORJI,
   NAVODILO_SLEPEGA_PREGLEDA,
@@ -160,30 +160,38 @@ const ni = (s: string): never => { throw new RazvojNapaka(s); };
 /**
  * Naloga 61 (najdba 6 iz 53): kopijo (tudi njeno datoteko .git) peskovnik zazeni_preizkuse veze za pisanje, zato .git kopije ni
  * zaupanja vreden. Kopija, ki je worktree izvora: git tece z GIT_DIR = upravna mapa v <izvor>/.git/worktrees (zunaj peskovnika; najdena
- * po zapisu kopije v podpisanem stanju, ne po .git kopije) - nastavitev je lastnikova. Kopija brez upravne mape v izvoru (pot = izvor,
+ * po zapisu kopije v podpisanem stanju, ne po .git kopije) - nastavitev je izvora, brez kljucev, ki izvedejo ukaz (IZVRSLJIVE_NASTAVITVE:
+ * agent brez kopije lahko pise v izvirni projekt). Kopija brez upravne mape v izvoru (pot = izvor,
  * navadna kopija z .git): lokalna nastavitev samo iz VARNE_NASTAVITVE in remote samo origin, sicer zavrnitev, preden se pozene karkoli
  * drugega. Vedno brez kavljev, fsmonitorja, podmodulov, globalne in sistemske nastavitve (tam so gonilniki filtrov).
  */
 export const GIT_VARNO = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null", "-c", "log.showSignature=false", "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all"];
 export const GIT_OKOLJE_VARNO = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_ATTR_NOSYSTEM: "1", GIT_NO_REPLACE_OBJECTS: "1" };
 
-/** Izpis `git config --list --show-scope -z` -> prvi kljuc, ki ni varen (obseg »command« so samo nase zastavice -c); null = varno. */
-export function nevarnaNastavitev(izpis: string): string | null {
+/**
+ * Izpis `git config --list --show-scope -z` -> prvi kljuc, ki ni varen (obseg »command« so samo nase zastavice -c); null = varno.
+ * pripeto: nastavitev izvora (pripeta upravna mapa) - zavrnjeni samo IZVRSLJIVE_NASTAVITVE; sicer samo VARNE_NASTAVITVE.
+ */
+export function nevarnaNastavitev(izpis: string, pripeto = false): string | null {
   const deli = izpis.split("\0");
   for (let i = 0; i + 1 < deli.length; i += 2) {
     const ime = deli[i + 1]!.split("\n")[0] ?? "";
     if (deli[i] === "command") continue;
+    if (pripeto) {
+      if (IZVRSLJIVE_NASTAVITVE.test(ime)) return ime.slice(0, 80);
+      continue;
+    }
     // slepi pregled 61 #1: remote z imenom, ki je enako naslovu (remote.<url>.pushurl), preusmeri potisk na ta naslov
     if (!VARNE_NASTAVITVE.test(ime) || (/^remote\./i.test(ime) && !/^remote\.origin\./i.test(ime))) return ime.slice(0, 80);
   }
   return null;
 }
 
-/** Preverba nastavitve kopije brez upravne mape v izvoru (`git config --list` sam ne izvede nicesar). */
-export async function preveriNastavitveKopije(z: Zazeni, kopija: string): Promise<void> {
-  const r = await z("git", ["-C", kopija, ...GIT_VARNO, "config", "--list", "--show-scope", "-z"], { cwd: kopija, rokMs: 30_000, env: { ...okoljeOrodij(), ...GIT_OKOLJE_VARNO } });
+/** Preverba nastavitve kopije (`git config --list` sam ne izvede nicesar); pripeto = okolje s pripeto upravno mapo izvora. */
+export async function preveriNastavitveKopije(z: Zazeni, kopija: string, pripeto?: NodeJS.ProcessEnv): Promise<void> {
+  const r = await z("git", ["-C", kopija, ...GIT_VARNO, "config", "--list", "--show-scope", "-z"], { cwd: kopija, rokMs: 30_000, env: { ...okoljeOrodij(), ...GIT_OKOLJE_VARNO, ...pripeto } });
   if (r.koda !== 0 || r.odrezano) ni("Nastavitev gita v kopiji ni bilo mogoce preveriti: git v njej ne zaganjam.");
-  const k = nevarnaNastavitev(r.izpis);
+  const k = nevarnaNastavitev(r.izpis, !!pripeto);
   if (k) ni(`Nastavitev gita v kopiji ni varna (${k}): git v njej ne zaganjam (nastavitev je lahko zapisal program v peskovniku).`);
 }
 
@@ -191,18 +199,28 @@ export async function preveriNastavitveKopije(z: Zazeni, kopija: string): Promis
 export type CiljGita = string | Pick<KopijaRazvoja, "pot" | "izvor">;
 const potCilja = (c: CiljGita) => (typeof c === "string" ? c : c.pot);
 
-/**
- * Upravna mapa worktreeja kopije v <izvor>/.git/worktrees (njen zapis gitdir kaze na <kopija>/.git); null = ni je.
- * shortcut: izvor, ki je sam worktree (.git je datoteka), nima upravne mape tu - kopija gre na preverbo nastavitve.
- */
+/** Skupna mapa gita izvora: <izvor>/.git ali, ce je izvor sam worktree (.git je datoteka »gitdir: X«), X/commondir (brez zagona gita). */
+async function skupnaMapa(izvor: string): Promise<string | null> {
+  const gd = path.join(izvor, ".git");
+  const st = await lstat(gd).catch(() => null);
+  if (st?.isDirectory()) return realpath(gd).catch(() => null);
+  if (!st?.isFile()) return null;
+  const m = (await readFile(gd, "utf8").catch(() => "")).match(/^gitdir: (.+?)\s*$/m);
+  if (!m) return null;
+  const x = path.resolve(izvor, m[1]!);
+  const cd = (await readFile(path.join(x, "commondir"), "utf8").catch(() => "")).trim();
+  return cd ? realpath(path.resolve(x, cd)).catch(() => null) : null;
+}
+
+/** Upravna mapa worktreeja kopije v <skupna mapa izvora>/worktrees (njen zapis gitdir kaze na <kopija>/.git); null = ni je. */
 export async function upravnaMapaKopije(c: CiljGita): Promise<string | null> {
   if (typeof c === "string") return null;
   const pot = await realpath(c.pot).catch(() => null);
   const izvor = await realpath(c.izvor).catch(() => null);
   if (!pot || !izvor || pot === izvor) return null;
-  const gd = path.join(izvor, ".git");
-  if (!(await lstat(gd).catch(() => null))?.isDirectory()) return null;
-  const wt = path.join(await realpath(gd), "worktrees");
+  const skupna = await skupnaMapa(izvor);
+  if (!skupna) return null;
+  const wt = path.join(skupna, "worktrees");
   const rel = path.relative(pot, wt);
   if (!rel.startsWith("..") && !path.isAbsolute(rel)) return null;
   for (const ime of await readdir(wt).catch(() => [] as string[])) {
@@ -216,9 +234,9 @@ export async function upravnaMapaKopije(c: CiljGita): Promise<string | null> {
 /** Okolje gita za kopijo: pripeta upravna mapa (GIT_DIR, GIT_WORK_TREE) ali preverjena nastavitev (prazno). */
 async function okoljeKopije(z: Zazeni, c: CiljGita): Promise<NodeJS.ProcessEnv> {
   const um = await upravnaMapaKopije(c);
-  if (um) return { GIT_DIR: um, GIT_WORK_TREE: potCilja(c) };
-  await preveriNastavitveKopije(z, potCilja(c));
-  return {};
+  const pripeto = um ? { GIT_DIR: um, GIT_WORK_TREE: potCilja(c) } : undefined;
+  await preveriNastavitveKopije(z, potCilja(c), pripeto);
+  return pripeto ?? {};
 }
 
 async function git(z: Zazeni, c: CiljGita, args: string[], env?: NodeJS.ProcessEnv, rokMs = 120_000): Promise<string> {

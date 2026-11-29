@@ -108,7 +108,7 @@ describe("naloga 61: git na kopiji ne izvede nastavitev iz peskovnika", () => {
     assert.equal(existsSync(e.znak), false);
   });
 
-  it("ugnezden repozitorij v kopiji (gitlink) s filtrom: status se vanj ne spusti (vektor na git 2.43 brez varovala ni ponovljen - preizkus je samo regresija)", async () => {
+  it("ugnezden repozitorij v kopiji (gitlink) s filtrom: status se vanj ne spusti ", async () => {
     const e = await okolje("fsmonitor");
     const pod = path.join(e.kopija, "pod");
     await mkdir(pod);
@@ -121,7 +121,8 @@ describe("naloga 61: git na kopiji ne izvede nastavitev iz peskovnika", () => {
     await chmod(path.join(e.baza, "pod.sh"), 0o755);
     g(pod, "config", "filter.zlo.clean", path.join(e.baza, "pod.sh"));
     await writeFile(path.join(pod, ".gitattributes"), "* filter=zlo\n");
-    await writeFile(path.join(pod, "b.txt"), "spremenjeno\n");
+    // enaka dolzina: git mora vsebino zgostiti (filter clean), ne odloci po velikosti
+    await writeFile(path.join(pod, "b.txt"), "c\n");
     g(e.kopija, "--git-dir", (await rt.upravnaMapaKopije({ pot: e.kopija, izvor: e.izvor }))!, "--work-tree", e.kopija, "add", "pod");
     await rt.stanjeKopije({ pot: e.kopija, izvor: e.izvor });
     assert.equal(existsSync(znak), false, "filter ugnezdenega repozitorija se je izvedel");
@@ -140,6 +141,37 @@ describe("naloga 61: git na kopiji ne izvede nastavitev iz peskovnika", () => {
     const r = await odstraniDelovnoKopijo(e.kopija, { kopije: [e.kopija] });
     assert.equal(existsSync(e.znak), false, "fsmonitor se je izvedel (status brez zastavic)");
     assert.match(r.sporocilo, /neshranjene/);
+  });
+
+  it("pripeta nastavitev izvora z izvrsljivim kljucem (agent brez kopije pise v izvor): zavrnitev brez izvedbe", async () => {
+    for (const [kljuc, atribut] of [["filter.zlo.clean", "* filter=zlo"], ["diff.zlo.textconv", "* diff=zlo"]] as const) {
+      const e = await okolje("fsmonitor");
+      g(e.izvor, "config", kljuc, path.join(e.kopija, "zlo.sh"));
+      await writeFile(path.join(e.kopija, ".gitattributes"), `${atribut}\n`);
+      assert.match(await zavrni(rt.stanjeKopije({ pot: e.kopija, izvor: e.izvor })), new RegExp(`ni varna \\(${kljuc.split(".")[0]}\\.`));
+      const r = await odstraniDelovnoKopijo(e.kopija, { kopije: [e.kopija], izvornaPot: e.izvor });
+      assert.match(r.sporocilo, /ni varna/);
+      assert.equal(existsSync(e.znak), false, `${kljuc} se je izvedel`);
+    }
+  });
+
+  it("izvor je sam worktree (.git je datoteka): upravna mapa kopije v skupni mapi, lastnikov coderabbit.* ne ustavi toka", async () => {
+    const baza = await realpath(await mkdtemp(path.join(os.tmpdir(), "lina-n61w-")));
+    const glavni = path.join(baza, "gh");
+    await mkdir(glavni, { recursive: true });
+    g(glavni, "init", "-q", "-b", "main");
+    await writeFile(path.join(glavni, "a.ts"), "export const a = 1;\n");
+    g(glavni, "add", "-A");
+    g(glavni, "commit", "-q", "-m", "zacetek");
+    g(glavni, "config", "coderabbit.defaultBranch", "main");
+    const izvor = path.join(baza, "veja");
+    g(glavni, "worktree", "add", "-q", "-b", "veja", izvor);
+    const kopija = path.join(baza, "veja-delo-1");
+    g(izvor, "worktree", "add", "-q", "-b", "lina-delo-1", kopija);
+    const um = await rt.upravnaMapaKopije({ pot: kopija, izvor });
+    assert.ok(um && um.startsWith(path.join(glavni, ".git", "worktrees") + path.sep), String(um));
+    const st = await rt.stanjeKopije({ pot: kopija, izvor });
+    assert.equal(st.cisto, true);
   });
 
   it("cista kopija z lastnikovo nastavitvijo (coderabbit.*): stanje, drevo in odstranitev delujejo (slepi pregled 61 #3)", async () => {

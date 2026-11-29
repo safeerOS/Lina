@@ -348,11 +348,9 @@ export async function odstraniDelovnoKopijo(
       const { GIT_VARNO, GIT_OKOLJE_VARNO, nevarnaNastavitev, upravnaMapaKopije } = await import("./razvojni-tok.server.ts");
       const um = options.izvornaPot ? await upravnaMapaKopije({ pot: ciljK, izvor: options.izvornaPot }) : null;
       const env: NodeJS.ProcessEnv = { ...process.env, ...GIT_OKOLJE_VARNO, ...(um ? { GIT_DIR: um, GIT_WORK_TREE: ciljK } : {}) };
-      if (!um) {
-        const nast = await izvedi("git", [...GIT_VARNO, "config", "--list", "--show-scope", "-z"], { cwd: cilj, env }).catch(() => null);
-        const nevarna = nast ? nevarnaNastavitev(nast.stdout) : "ni prebrana";
-        if (nevarna) return { ok: false, sporocilo: `Nastavitev gita v kopiji ${cilj} ni varna (${nevarna}): ne brisem.` };
-      }
+      const nast = await izvedi("git", [...GIT_VARNO, "config", "--list", "--show-scope", "-z"], { cwd: cilj, env }).catch(() => null);
+      const nevarna = nast ? nevarnaNastavitev(nast.stdout, !!um) : "ni prebrana";
+      if (nevarna) return { ok: false, sporocilo: `Nastavitev gita v kopiji ${cilj} ni varna (${nevarna}): ne brisem.` };
       const stanje = await izvedi("git", [...GIT_VARNO, "status", "--porcelain", "--ignore-submodules=all"], { cwd: cilj, env }).catch(() => null);
       if (!stanje) return { ok: false, sporocilo: `Stanja kopije ${cilj} ni bilo mogoce prebrati (git status): ne brisem.` };
       // node_modules je povezava, ki jo je ustvarila Lina (ni neshranjeno delo)
