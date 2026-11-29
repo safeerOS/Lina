@@ -87,8 +87,8 @@ object VarovalaAgentov {
     private val KLJUC_PO_BESEDI = Regex(
         "(?iu)(?<![A-Za-z0-9_])(?:api[_ -]?)?(?:klju[cč]|žeton|zeton|token|key|secret)[\"']?[ \\t]*(?:[:=][ \\t]*|[ \\t]+)[\"']?[A-Za-z0-9+/=_-]{32,}(?![A-Za-z0-9+/=_-])",
     )
-    /** Kot GESLO_VZOREC v izhodni-filter.ts: vrednost do presledka, koncna locila odrezana, ze zakrita oznaka ni zadetek. */
-    private val GESLO = Regex("(?iu)(?<![A-Za-z0-9_])(?:geslo|password|passwd|pass|pwd)[\"']?[ \\t]*[:=][ \\t]*[\"']?(\\S+)")
+    /** Kot GESLO_G v TS: vrednost za imenom gesla s stevko ali znakom in vsaj 4 znaki (»password: string« v kodi ni geslo). */
+    private val GESLO = Regex("(?iu)(?<![A-Za-z0-9_])(?:geslo|gesla|password|passwd|pass|pwd)[\"']?[ \\t]*[:=][ \\t]*[\"']?([^\\s\"',;(){}\\[\\]]+)")
     private val ZE_OZNAKA = Regex("^\\[[A-Z0-9-]+]$")
     private val DOLG_NIZ = Regex("[A-Za-z0-9+/_=-]{32,}")
     private val KONCNICA = Regex("^\\.[A-Za-z]{1,8}(?![A-Za-z0-9_])")
@@ -97,8 +97,12 @@ object VarovalaAgentov {
     private fun jePot(m: String, po: String) = m.first() in "/~." || KONCNICA.containsMatchIn(po) || ('/' in m && m.split('/').any { MALE.matches(it) })
     private fun jeNakljucen(m: String, po: String) =
         m.any { it in 'A'..'Z' } && m.any { it in 'a'..'z' } && m.count { it in '0'..'9' } >= 2 && !jePot(m, po)
-    /** Ime z besedo kljuc/secret (tudi aws_secret_access_key) in vrednost 16+ znakov (KLJUC_IME v TS). */
-    private val KLJUC_IME = Regex("(?iu)(?:key|secret|token|password|passwd|kljuc|zeton|credential)\\w*[\"']?\\s*[:=]\\s*[\"']?[A-Za-z0-9+/=_.-]{16,}")
+    /** Ime z besedo kljuc/secret (tudi aws_secret_access_key) in nakljucna vrednost (KLJUC_IME_G + jeVrednostKljuca v TS). */
+    private val KLJUC_IME = Regex("(?iu)(?:key|secret|token|password|passwd|kljuc|zeton|credential)\\w*[\"']?\\s*[:=]\\s*[\"']?([A-Za-z0-9+/=_.-]{16,})")
+    private val HEX32 = Regex("^[0-9a-fA-F]{32,}$")
+    private fun jeVrednostKljuca(v: String) =
+        (v.any { it in 'A'..'Z' } && v.any { it in 'a'..'z' } && (v.any { it in '0'..'9' } || v.length >= 30)) || HEX32.matches(v)
+    private fun jeVrednostGesla(v: String) = !ZE_OZNAKA.matches(v) && v.length >= 4 && (v.any { it in '0'..'9' } || v.any { !(it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '.') })
     private val KARTICA = Regex("(?<![0-9A-Za-z+])(\\d(?:[ -]?\\d){12,18})(?![0-9A-Za-z])")
     private val IBAN = Regex("(?<![A-Za-z0-9])[A-Z]{2}\\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,4})?(?![A-Za-z0-9])")
 
@@ -123,12 +127,12 @@ object VarovalaAgentov {
     fun pregledOdhodnega(izvirnik: String): List<String> {
         val z = LinkedHashSet<String>()
         val besedilo = NEVIDNI.replace(Normalizer.normalize(izvirnik, Normalizer.Form.NFKC), "")
-        if (KLJUC_IME.containsMatchIn(besedilo)) z += "kljuc-ponudnika"
+        if (KLJUC_IME.findAll(besedilo).any { jeVrednostKljuca(it.groupValues[1]) }) z += "kljuc-ponudnika"
         if (PEM.containsMatchIn(besedilo)) z += "zasebni-kljuc"
         if (GESLO_V_NASLOVU.containsMatchIn(besedilo)) z += "geslo-v-naslovu"
         if (ZETON_GLAVE.containsMatchIn(besedilo)) z += "zeton"
         if (ZNANI_KLJUCI.containsMatchIn(besedilo) || KLJUC_PO_BESEDI.containsMatchIn(besedilo)) z += "kljuc-ponudnika"
-        if (GESLO.findAll(besedilo).any { m -> m.groupValues[1].replace(Regex("[,;.)}\\]\"']+$"), "").let { it.isNotEmpty() && !ZE_OZNAKA.matches(it) } }) z += "geslo"
+        if (GESLO.findAll(besedilo).any { jeVrednostGesla(it.groupValues[1]) }) z += "geslo"
         if (KARTICA.findAll(besedilo).any { luhn(it.value.replace(" ", "").replace("-", "")) }) z += "kartica"
         if (IBAN.findAll(besedilo).any { ibanVelja(it.value) }) z += "iban"
         if (DOLG_NIZ.findAll(besedilo).any { m -> jeNakljucen(m.value, besedilo.substring(m.range.last + 1, minOf(besedilo.length, m.range.last + 11))) }) z += "nakljucni-niz"
