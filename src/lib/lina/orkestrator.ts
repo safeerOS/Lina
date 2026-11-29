@@ -183,8 +183,14 @@ export type Proracun = {
   najvecPonovitev: number;
 };
 
+/**
+ * Naloga 53: ena meja enakih klicev - v proracunu (koda) in v navodilu modelu. zazeni_preizkuse po spremembi drevesa delovne kopije
+ * steje znova (orkestrator.server.ts, drevesaPreizkusov).
+ */
+export const NAJVEC_PONOVITEV = 3;
+
 /** DIZAJN razdelek 3: obratov <= 60, cas <= 45 min; zetoni po skilu safeer-lina-stroski-llm najprej izmeriti, zato zmerna meja. */
-export const PRIVZETI_PRORACUN: Proracun = { najvecKorakov: 40, najvecZetonov: 400_000, rokMs: 45 * 60_000, najvecPonovitev: 3 };
+export const PRIVZETI_PRORACUN: Proracun = { najvecKorakov: 40, najvecZetonov: 400_000, rokMs: 45 * 60_000, najvecPonovitev: NAJVEC_PONOVITEV };
 const STROPI: Proracun = { najvecKorakov: 60, najvecZetonov: 2_000_000, rokMs: 120 * 60_000, najvecPonovitev: 10 };
 
 export function normirajProracun(v: unknown): Proracun {
@@ -300,7 +306,7 @@ export const NAVODILO_ORKESTRATORJA =
   "3. Implementacija: spremembe varno zapisi z uredi_kodo ali zapisi_datoteko (minimalni ciljni popravki, Clean Architecture). " +
   "4. Avtonomna zanka gradnje in samopopravljanja (Build-Error Resolver): preizkuse zazeni z zazeni_preizkuse; ce ga peskovnik zavrne, preizkuse dodeli pomocniku s peskovnikom (dodeli_pomocniku, Claude Code) - gradnje paketov (zgradi_apk, zgradi_deb_paket) niso nadomestek za preizkuse. " +
   "Ce prevajalnik ali preizkus javi napako, samostojno preberi izpis napake, identificiraj napako v kodi, jo popravi z uredi_kodo in ponovno zazeni gradnjo/test. " +
-  "Cikel ponavljaj samostojno, dokler gradnja ali preizkusi niso uspesni; vsako dejanje s potrditvijo lastnik potrdi sproti (potrditve ne obidi in je ne zdruzuj). Najvec 5 poskusov popravka iste napake, nato porocaj lastniku. " +
+  `Cikel ponavljaj samostojno, dokler gradnja ali preizkusi niso uspesni; vsako dejanje s potrditvijo lastnik potrdi sproti (potrditve ne obidi in je ne zdruzuj). Isti klic orodja z enakimi argumenti najvec ${NAJVEC_PONOVITEV}-krat; zazeni_preizkuse po vsaki spremembi kode steje znova, brez spremembe pa je ponovitev. Ce napake ne odpravis, porocaj lastniku. ` +
   "5. Ciscenje (De-Sloppify): odstrani morebitne zacasne debug izpise in preveri cistost kode. " +
   "6. Pomoc drugega agenta: ce je naloga preobsezna ali zahteva drugega agenta (npr. Claude Code ali zunanjega agenta), uporabi dodeli_pomocniku (mapa, naloga, agent). Lastnik bo predlog potrdil na telefonu ali racunalniku. " +
   "Razvojni tok (naloga 44; koda zavrne preskok koraka): kodo urejaj samo v delovni kopiji (ustvari_delovno_kopijo, nikoli glavno drevo), " +

@@ -105,6 +105,8 @@ export type StanjeNaloge = {
   casMs: number;
   proracun: Proracun;
   ponovitve: Record<string, number>;
+  /** Naloga 53: drevo delovne kopije po zadnjem teku zazeni_preizkuse (po odtisu klica); drugacno drevo pred novim tekom = nov poskus. */
+  drevesaPreizkusov?: Record<string, string>;
   okuzeno: boolean;
   /** Naloga 12 #3: stanje iz izdaje pred podpisom (selitev ob nadgradnji): samo branje, vsebina ni preverjena. */
   nepreverjeno?: boolean;
@@ -148,6 +150,8 @@ export type OdvisnostiOrkestratorja = {
   sprostiKernel?: (nalogaId: string) => Promise<boolean>;
   /** Naloga 44 (tocka 5): razlog, zakaj naloga se ni narejena (sprememba v delovni kopiji brez uspelega preizkusa); privzeto razvojni-tok. */
   razlogKonca?: (nalogaId: string) => Promise<string | null>;
+  /** Naloga 53: drevo Linine delovne kopije za mapo zazeni_preizkuse (null = mapa ni kopija); privzeto razvojni-tok. */
+  drevoPreizkusa?: (mapa: string) => Promise<string | null>;
 };
 
 export class OrkestratorNapaka extends Error {
@@ -390,6 +394,7 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   const pr = x.proracun;
   if (!obj(pr) || !["najvecKorakov", "najvecZetonov", "rokMs", "najvecPonovitev"].every((p) => st(pr[p]))) return "proracun";
   if (!obj(x.ponovitve) || !Object.values(x.ponovitve).every(st)) return "ponovitve";
+  if (x.drevesaPreizkusov !== undefined && !(obj(x.drevesaPreizkusov) && Object.values(x.drevesaPreizkusov).every((v) => niz(v) && /^[0-9a-f]{40}$/.test(v as string)))) return "drevesaPreizkusov";
   for (const p of ["okuzeno", "ucenje", "gesloObZacetku"]) if (typeof x[p] !== "boolean") return p;
   if (x.nepreverjeno !== undefined && typeof x.nepreverjeno !== "boolean") return "nepreverjeno";
   if (x.krogi !== undefined && !(Number.isSafeInteger(x.krogi) && (x.krogi as number) >= 0 && (x.krogi as number) <= NAJVEC_KROGOV)) return "krogi";
@@ -449,6 +454,14 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   const iso = () => new Date(zdaj()).toISOString();
   const rokVprasanja = o.rokVprasanjaMs;
   const razlogKonca = o.razlogKonca ?? (async (id: string) => (await import("./razvojni-tok.server.ts")).razlogProtiKoncu(root, id));
+  const drevoPreizkusa = o.drevoPreizkusa ?? (async (m: string) => (await import("./razvojni-tok.server.ts")).drevoPredPreizkusom(root, m));
+  /** Naloga 53: drevo kopije za klic zazeni_preizkuse (drugi klici in napaka = null: stetje ponovitev kot prej). */
+  const drevoZaKlic = (k: KlicOrodja) =>
+    k.ime === "zazeni_preizkuse" && typeof k.argumenti.mapa === "string" ? drevoPreizkusa(k.argumenti.mapa).catch(() => null) : Promise.resolve(null);
+  const zapomniDrevoPoTeku = async (s: StanjeNaloge, k: KlicOrodja) => {
+    const d = await drevoZaKlic(k);
+    if (d) s.drevesaPreizkusov = { ...s.drevesaPreizkusov, [odtisKlica(k.ime, k.argumenti)]: d };
+  };
   let klicModela: KlicModela | null = o.klicModela ?? null;
   let ucenje: UcenjeVmesnik | null | undefined = o.ucenje;
   // naloga 9 V11: samopregled dobi izid, sestavljen iz izidov orodij - OpenRouter vedno z deny (tudi :free s stikalom)
@@ -837,6 +850,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         const zaupno = izid.ok && orodje.zaupenIzid ? await orodje.zaupenIzid(k.argumenti, { nalogaId: s.id }).catch(() => false) : false;
         await dodajIzid(s, k, izid.ok ? { ok: true, besedilo: izid.rezultat, zaupno } : { ok: false, besedilo: izid.napaka }, true);
       }
+      await zapomniDrevoPoTeku(s, k);
       dogodek(s, "korak-koncan", `${k.ime} (odlozeni korak)`, { orodje: k.ime, klicId: k.id });
       await zapisi(s);
     }
@@ -859,6 +873,13 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         continue;
       }
       const odtis = odtisKlica(k.ime, k.argumenti);
+      // naloga 53: preizkus po spremembi drevesa (urejanje kode) je nov poskus popravka, ne ponovitev; primerja se drevo PO prejsnjem
+      // teku (datoteke, ki jih napise sam preizkus, niso sprememba) z drevesom pred tem tekom
+      if (!k.zacet) {
+        const prej = s.drevesaPreizkusov?.[odtis];
+        const zdajDrevo = prej ? await drevoZaKlic(k) : null;
+        if (prej && zdajDrevo && zdajDrevo !== prej) s.ponovitve[odtis] = 0;
+      }
       s.ponovitve[odtis] = (s.ponovitve[odtis] ?? 0) + (k.zacet ? 0 : 1);
       if (s.ponovitve[odtis]! > s.proracun.najvecPonovitev) {
         // paket ostane cel: vsi odprti klici dobijo izid, zgodovina je veljavna tudi po ustavitvi
@@ -923,6 +944,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // naloga 44 (tocka 11): zaupnost izida odloci orodje po argumentih (kopija te naloge); napaka = nezaupano
         const zaupno = izid.ok && orodje.zaupenIzid ? await orodje.zaupenIzid(k.argumenti, { nalogaId: s.id }).catch(() => false) : false;
         await dodajIzid(s, k, izid.ok ? { ok: true, besedilo: izid.rezultat, zaupno } : { ok: false, besedilo: izid.napaka });
+        await zapomniDrevoPoTeku(s, k);
         dogodek(s, "korak-koncan", k.ime, { orodje: k.ime, klicId: k.id });
       }
       await zapisi(s);
