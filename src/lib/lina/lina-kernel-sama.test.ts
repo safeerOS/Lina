@@ -461,3 +461,42 @@ http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
     assert.equal(t.u.pid, null);
   });
 });
+
+// NALOGA-92: kernel_zapisi v delovni mapi tece brez vprasanja - vrata prepisa so tu edina zascita (skozi pravi Kernel in orkestrator)
+describe("NALOGA-92: kernel_zapisi skozi pravi Kernel", () => {
+  const dnevnik = (n: number, p = "vrstica") => `${Array.from({ length: n }, (_, i) => `${p} ${i + 1}: delo opravljeno`).join("\n")}\n`;
+
+  it("prepis 3000 vrstic z 9 v delo/: vprasanje s stevilkami, brez zapisa do odgovora; po »da« zapis in kopija", async () => {
+    const t = await okolje();
+    const cilj = path.join(t.root, "delo", "DNEVNIK.md");
+    await writeFile(cilj, dnevnik(3000));
+    const o = t.nov([odg([klic("kernel_zapisi", { pot: cilj, vsebina: dnevnik(9, "nova") })]), odg([], "Zapisano.")]);
+    const n = await o.nova({ cilj: "Zapisi dnevnik." });
+    assert.equal((await o.teci(n.id)).faza, "caka-potrditev");
+    assert.equal(readFileSync(cilj, "utf8"), dnevnik(3000));
+    const v = V.stanjeVprasanjZaRoot(t.root).vprasanja.find((x) => x.naloga === n.id && x.stanje === "caka")!;
+    assert.match(v.predogled, /3\.000 vrstic/);
+    await V.odgovoriNaVprasanje(t.root, v.id, "dovoli", v.zgostitev, "lastnik");
+    await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano", 20_000);
+    assert.equal(readFileSync(cilj, "utf8"), dnevnik(9, "nova"));
+    const { seznamKopij } = await import("./kopije-prepisov.server.ts");
+    assert.ok((await seznamKopij(t.root)).some((e) => e.pot === cilj), "kopija pred prepisom");
+  });
+
+  it("kernel_preberi nad 6000 znakov, nato kernel_zapisi cele datoteke: zavrnjeno brez vprasanja, datoteka cela", async () => {
+    const t = await okolje();
+    const cilj = path.join(t.root, "delo", "DNEVNIK.md");
+    const izvirnik = dnevnik(400);
+    await writeFile(cilj, izvirnik);
+    const o = t.nov([
+      odg([klic("kernel_preberi", { pot: cilj })]),
+      odg([klic("kernel_zapisi", { pot: cilj, vsebina: `${izvirnik}nova vrstica\n` })]),
+      odg([], "Konec."),
+    ]);
+    const s = await o.teci((await o.nova({ cilj: "Dodaj vrstico." })).id);
+    assert.equal(s.faza, "koncano");
+    assert.match(izidOrodja(s, "kernel_preberi")[0] ?? "", /\[odrezano: prikazanih 6000/);
+    assert.match(izidOrodja(s, "kernel_zapisi")[0] ?? "", /dodaj_na_konec/);
+    assert.equal(readFileSync(cilj, "utf8"), izvirnik);
+  });
+});

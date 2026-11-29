@@ -8,9 +8,9 @@
     "src/lib/lina/ustavi-vse.server.ts": "74df8cfad63b8c6b4c26932068701e42f309ea4f2ed5eb5d1f3536301ee48ca0",
     "src/lib/lina/varovala-agentov.ts": "c8353561c36b52124b6bcbf9e07e1ab577e8a37f8742643eb64d6e5b2c49b625",
     "src/lib/lina/vbrizg.ts": "73b0a9a3e1bb9fa4e94318dad9b3605accd62be92dbd6599fe09c2aab8609c7f",
-    "src/lib/lina/vrata-dejanj.server.ts": "56621969bdd3e05210d95779d1cbb1f6911245bc3a95135b2b63db6540cfad51",
-    "src/lib/lina/zaveza-vrata.test.ts": "853ee96973d951d20079a8efdf8d1b1b7291c16bd08e08e5bb99f71ecf725f09",
+    "src/lib/lina/vrata-dejanj.server.ts": "87764628980484a508da70df9cea5cb8e89913d2caba1b73052fd333503fdeb1",
+    "src/lib/lina/zaveza-vrata.test.ts": "009d02416d752d410b7033c22de614ca0e093e56e8f6fefeca9968103225d514",
     "src/lib/lina/zaveza.test.ts": "2bed2c20bba3edab6cb061bf0be6fff37d4c3e26b1769bd536079c86f2e6217a",
-    "src/lib/lina/zaveza.ts": "5fb39214956e99a7ecc794622ce6d32ea9d9d1c5c0ec6aebe0ac28158d3e8cf2"
+    "src/lib/lina/zaveza.ts": "2f04249433ac3340a1e36043183054c9379de93096f1957d4ff167177d023bf3"
   }
 }

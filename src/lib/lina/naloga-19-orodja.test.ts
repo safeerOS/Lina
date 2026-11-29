@@ -29,6 +29,7 @@ const F2 = [
   "ustvari_sliko", // naloga 20
   "preberi_novice", // naloga 32
   "preberi_github", // naloga 37 / 46
+  "dodaj_na_konec", // naloga 92
 ];
 /** Naloga 38: orodja programiranja (delo Antigravity, lastnik 28. 11. 2026); register je zaklenjen, nova orodja se dodajo tu z varovali. */
 const PROGRAMIRANJE_BRANJE = [

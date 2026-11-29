@@ -1402,6 +1402,28 @@ export const nastaviPraviloProgramiranjaFn = createServerFn({ method: "POST" })
     return { vklopljen: await nastaviPraviloProgramiranja(data?.pravilo, data?.vklop, root) };
   });
 
+/** NALOGA-92: kopije pred prepisom datotek (orodja Line in Kernela) - seznam za lastnika. */
+export const kopijePrepisovFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const { seznamKopij } = await import("./kopije-prepisov.server.ts");
+  return { kopije: await seznamKopij(root) };
+});
+
+/** NALOGA-92: »Povrni prejšnjo različico« - samo lastnik; pot je iz shranjenega seznama, nikoli iz zahteve. */
+export const povrniKopijoPrepisaFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const { povrniKopijo } = await import("./kopije-prepisov.server.ts");
+    return povrniKopijo(root, data?.id);
+  });
+
 /** Naloga 40: stikalo »Lina-Kernel (Lina sama zažene orodja računalnika)«; izklop takoj ugasne tekoci Kernel. */
 export const nastaviKernelFn = createServerFn({ method: "POST" })
   .validator((data: { vklop?: unknown }) => data)
