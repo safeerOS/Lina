@@ -46,6 +46,11 @@ Lina je AI telefonska tajnica (in pozneje osebni asistent) iz druzine Safeer. Od
   OAuth vgrajenih oken ne dovoli). Ce se brskalnik ne odpre, Lina pokaze povezavo za kopiranje (samo https://accounts.google.com). Preizkus v
   src/lib/lina/naloga-prijava.test.ts. Uporabnik se NE prijavlja ponovno ob vsakem klicu ali zagonu (osvezitveni zeton, Lina tece stalno);
   ob izteku (invalid_grant) isti en gumb za novo prijavo. NEPREVERJENO: ali organizacijski racuni (omejitev trajanja seje) ponovno prijavo zahtevajo.
+- Potekla prijava in zavrnjen kljuc BREZ terminala (lastnik 29. 11. 2026: »to mora uporabnik resiti brez terminala«): nobeno besedilo za
+  uporabnika ne vsebuje ukaza gcloud. Potekla/manjkajoca prijava = obvestilo na Domovu in v Nastavitve > Racunalnik in kljuci z enim gumbom
+  (prijava v brskalniku), nato Lina sama preveri (print-access-token) in pove »Prijava deluje«; medtem mozgani preklopijo na drug enako mocen
+  kljuc, sicer povedo, da cakajo prijavo. Kljuc Gemini: vzrok iz error.details[].reason (SERVICE_BLOCKED, INVALID, kvota) z neposredno
+  povezavo (AI Studio, Cloud Console > Credentials); kljuca in telesa odgovora nikoli v besedilu. Preizkus: src/lib/lina/naloga-71.test.ts.
 - Dovoljenje: ce uporabnik gcloud nima, ga Lina VPRASA, ali ga sme namestiti, in v dveh stavkih pojasni ZAKAJ (prijava z racunom Google Cloud
   namesto kljuca API, potrebuje uradno orodje Google; namesti se samo v Lino mapo, brez skrbniskih pravic, brez posega v sistem, sproti vidni
   napredek, odstranitev ob odstranitvi Line). Brez potrditve (Da/Ne) Lina nic ne prenese. To se ujema z enim gumbom: klik, pogovorno okno, »Namesti«.
