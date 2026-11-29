@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { connect as tlsConnect, type TLSSocket } from "node:tls";
+import type { Server } from "node:https";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, it } from "node:test";
@@ -10,6 +13,10 @@ import { callProvider } from "./providers.ts";
 import { lastniZahtevek } from "./lastni-streznik.ts";
 import { HRAMBA_KOPIJE_MS, orodjaNaprav, pocistiStareKopije, type IzidLinka, type IzvajalecLinka } from "./naprave-link.server.ts";
 import type { KontekstOrodja } from "./orkestrator.ts";
+import { AsistentStreznik, NAJDALJSI_ROK_SLIKE_MS, POT, POT_SLIKA_KONTROLE } from "./asistent-streznik.server.ts";
+import { idIzKljuca, nizSlikeKontrole } from "./kanal-claude.ts";
+import { pripraviKanal } from "./kanal-claude.server.ts";
+import type { Izvajalec } from "./asistent.server.ts";
 
 const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const praviFetch = globalThis.fetch;
@@ -150,5 +157,101 @@ describe("R1-12b: zasebne kopije posiljanja (posiljanje/p-*)", () => {
     await utimes(path.join(p.posiljanje, "p-Qr90St"), staro, staro);
     assert.equal((await p.poslji()).ok, true);
     assert.equal(existsSync(path.join(p.posiljanje, "p-Qr90St")), false);
+  });
+});
+
+// ------------------------------------------------------------------ strezniki asistentke (R1-11d, R1-3a, R1-13c, R1-9a)
+
+const premor = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const IZVAJALEC: Izvajalec = { ime: "lazni", razpolozljiv: async () => true, zacni: async () => {}, odobri: async () => {}, ustavi: async () => {} };
+function naprava() {
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const kljuc = publicKey.export({ format: "der", type: "spki" }).toString("base64");
+  return { id: idIzKljuca(kljuc), kljuc, zasebni: privateKey };
+}
+const ANA = naprava();
+async function zazeni(o: Partial<ConstructorParameters<typeof AsistentStreznik>[0]> = {}) {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-n96-as-"));
+  await pripraviKanal([{ id: ANA.id, kljuc: ANA.kljuc }], dir);
+  const s = new AsistentStreznik({ root: dir, izvajalec: IZVAJALEC, dnevnik: () => {}, ...o });
+  const z = await s.zazeni();
+  return { s, dir, ...z };
+}
+/** Surova TLS vticnica (preizkus nadzira hitrost telesa); zapre() vrne cas do zaprtja s strani streznika. */
+function vticnica(vrata: number): Promise<{ t: TLSSocket; odgovor: () => string; zaprta: Promise<number> }> {
+  return new Promise((ok, ne) => {
+    const t0 = Date.now();
+    let izpis = "";
+    const t = tlsConnect({ host: "127.0.0.1", port: vrata, rejectUnauthorized: false }, () => ok({ t, odgovor: () => izpis, zaprta }));
+    const zaprta = new Promise<number>((z) => t.on("close", () => z(Date.now() - t0)));
+    t.on("data", (d) => (izpis += String(d)));
+    t.on("error", () => undefined);
+    t.once("error", ne);
+  });
+}
+function glaveSlike(bajti: Buffer): string {
+  const z = createHash("sha256").update(bajti).digest("hex");
+  const cas = Date.now();
+  const e = randomBytes(16).toString("base64url");
+  const podpis = sign("sha256", Buffer.from(nizSlikeKontrole(ANA.id, cas, e, z)), ANA.zasebni).toString("base64");
+  return `POST ${POT_SLIKA_KONTROLE} HTTP/1.1\r\nHost: lina\r\nContent-Type: image/jpeg\r\nContent-Length: ${bajti.length}\r\n` +
+    `x-lina-posiljatelj: ${ANA.id}\r\nx-lina-cas: ${cas}\r\nx-lina-enkratni: ${e}\r\nx-lina-podpis: ${podpis}\r\nx-lina-zgostitev: ${z}\r\n\r\n`;
+}
+async function pocasi(t: TLSSocket, bajti: Buffer, kos: number, presledekMs: number): Promise<void> {
+  for (let i = 0; i < bajti.length && !t.destroyed; i += kos) {
+    t.write(bajti.subarray(i, i + kos));
+    await premor(presledekMs);
+  }
+}
+
+describe("R1-11d: rok sprejema telesa po velikosti fotografije", () => {
+  it("najdaljsi rok fotografije je 10 s + 16 MiB pri 32 KiB/s, streznik ga ima kot zgornjo mejo Noda (prej 10 s, rez sele ob 30 s)", async () => {
+    assert.equal(NAJDALJSI_ROK_SLIKE_MS, 10_000 + 512_000);
+    const a = await zazeni();
+    try {
+      assert.equal((a.s as unknown as { streznik: Server }).streznik.requestTimeout, 522_000);
+    } finally {
+      await a.s.ustavi();
+    }
+  });
+
+  it("JSON telo, ki ne pride, se prekine v svojem roku (kontrola: rok ostane kratek)", async () => {
+    const a = await zazeni({ rokZahteve: 400 });
+    try {
+      const v = await vticnica(a.vrata);
+      v.t.write(`POST ${POT}/naloga HTTP/1.1\r\nHost: lina\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{"id":`);
+      const ms = await Promise.race([v.zaprta, premor(5000).then(() => -1)]);
+      assert.ok(ms > 0 && ms < 3000, `zaprto po ${ms} ms`);
+    } finally {
+      await a.s.ustavi();
+    }
+  });
+
+  it("podpisana fotografija, pocasnejsa od osnovnega roka, a v roku po velikosti, je sprejeta; prepocasna se prekine", async () => {
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(64 * 1024 - 4)]);
+    // rok = 400 ms + 64 KiB / 16 KiB/s = 4,4 s; prenos ~2,1 s (8 KiB na 260 ms) - petkrat dlje od osnovnega roka
+    const a = await zazeni({ rokZahteve: 400, pretokSlike: 16 * 1024 });
+    try {
+      const v = await vticnica(a.vrata);
+      v.t.write(glaveSlike(jpg));
+      await pocasi(v.t, jpg, 8 * 1024, 260);
+      await Promise.race([new Promise((r) => v.t.once("data", r)), premor(3000)]);
+      assert.match(v.odgovor(), /^HTTP\/1\.1 200/, v.odgovor().slice(0, 200));
+      v.t.destroy();
+    } finally {
+      await a.s.ustavi();
+    }
+    // rok = 400 ms + 64 KiB / 64 KiB/s = 1,4 s; prenos ~4,2 s
+    const b = await zazeni({ rokZahteve: 400, pretokSlike: 64 * 1024 });
+    try {
+      const v = await vticnica(b.vrata);
+      v.t.write(glaveSlike(jpg));
+      void pocasi(v.t, jpg, 4 * 1024, 260);
+      const ms = await Promise.race([v.zaprta, premor(6000).then(() => -1)]);
+      assert.ok(ms > 1000 && ms < 3500, `zaprto po ${ms} ms`);
+      assert.doesNotMatch(v.odgovor(), /^HTTP\/1\.1 200/);
+    } finally {
+      await b.s.ustavi();
+    }
   });
 });

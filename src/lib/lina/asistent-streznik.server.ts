@@ -233,6 +233,14 @@ export const NAJVEC_TELO_KLJUCEV = 128 * 1024;
  */
 export const NAJVEC_TELO_SLIKA = 16 * 1024 * 1024;
 export const POT_SLIKA_KONTROLE = "/api/asistent/v1/kontrola-tiska/slika";
+/** Rok sprejema telesa zahteve po glavi (JSON do NAJVEC_TELO_SINHRON); glava ima svoj rok headersTimeout. */
+export const ROK_ZAHTEVE_MS = 10_000;
+/**
+ * Naloga 96 (R1-11d): fotografija do 16 MiB s pocasnega mobilnega omrezja ni ujeta v 10 s. Po preverbi podpisa dobi rok po velikosti
+ * pri najmanjsem pretoku 32 KiB/s (~256 kbit/s navzgor); en sprejem naenkrat (sprejemSlike), zato tujec s tem ne zasede streznika.
+ */
+export const NAJMANJSI_PRETOK_SLIKE_BS = 32 * 1024;
+export const NAJDALJSI_ROK_SLIKE_MS = ROK_ZAHTEVE_MS + Math.ceil(NAJVEC_TELO_SLIKA / NAJMANJSI_PRETOK_SLIKE_BS) * 1000;
 export const NAJVEC_NALOG = 200;
 /**
  * Naloga 25 (N3b, N6c/d): podpisan /ustavi za id, ki ga racunalnik se nima, zapise id v grob te naprave; poznejsi POST /naloga s tem
@@ -366,6 +374,9 @@ export type MoznostiStreznika = {
   rokMirovanja?: number;
   /** Za preizkuse: rok TLS rokovanja v ms (privzeto ROK_ROKOVANJA_MS). */
   rokRokovanja?: number;
+  /** Za preizkuse: rok sprejema telesa v ms (privzeto ROK_ZAHTEVE_MS) in najmanjsi pretok fotografije v B/s (NAJMANJSI_PRETOK_SLIKE_BS). */
+  rokZahteve?: number;
+  pretokSlike?: number;
   /** F5: omogoci vhod za oddaljeni prehod (privzeto izklopljeno; streznik se vseeno veze samo na zasebni naslov). */
   omogociPrehod?: boolean;
   /**
@@ -489,8 +500,9 @@ export class AsistentStreznik {
     const lokalni = naslov;
     const s = createServer({ cert, key, minVersion: "TLSv1.2", handshakeTimeout: this.m.rokRokovanja ?? ROK_ROKOVANJA_MS }, (req, res) => { this.zahteva(req, res).catch(() => this.poslji(res, 500, { napaka: "notranja" })); });
     s.headersTimeout = 10_000;
-    // celotna zahteva (glava + telo) v 10 s; dolgo poizvedovanje se steje v odgovor, ne v sprejem zahteve
-    s.requestTimeout = 10_000;
+    // naloga 96 (R1-11d): rok telesa je po zahtevi (nastaviRokZahteve: JSON 10 s, fotografija po velikosti); requestTimeout je samo
+    // zgornja meja Noda za najdaljso fotografijo. Dolgo poizvedovanje se steje v odgovor, ne v sprejem zahteve.
+    s.requestTimeout = NAJDALJSI_ROK_SLIKE_MS;
     s.maxHeadersCount = 30;
     s.maxConnections = NAJVEC_POVEZAV;
     // naloga 87 (R1-3b): headersTimeout ne zajame vticnice, ki po rokovanju ne poslje nicesar (izmerjeno) - brez roka mirovanja bi
@@ -614,6 +626,18 @@ export class AsistentStreznik {
     res.end(b);
   }
 
+  private readonly rokiZahtev = new WeakMap<IncomingMessage, ReturnType<typeof setTimeout>>();
+
+  /** Naloga 96 (R1-11d): rok sprejema telesa te zahteve; ob izteku se nedokoncana zahteva prekine (kot requestTimeout Noda). */
+  private nastaviRokZahteve(req: IncomingMessage, ms: number): void {
+    clearTimeout(this.rokiZahtev.get(req));
+    if (req.complete) return;
+    const t = setTimeout(() => { if (!req.complete) req.socket.destroy(); }, ms);
+    this.rokiZahtev.set(req, t);
+    req.once("end", () => clearTimeout(t));
+    req.once("close", () => clearTimeout(t));
+  }
+
   private async zahteva(req: IncomingMessage, res: ServerResponse): Promise<void> {
     let vir = req.socket.remoteAddress ?? "";
     // A2: skupni vir vseh kanalov istega transporta (samo oddaljena pot); omejitve tecejo po kanalu IN skupno
@@ -632,6 +656,8 @@ export class AsistentStreznik {
         this.omeji(skupni, NAJVEC_ZAVRNITEV_ODDALJENO_SKUPAJ, NAJVEC_ZAHTEV_ODDALJENO_SKUPAJ);
       }
       this.omeji(vir);
+      // naloga 96 (R1-11d): rok telesa tece od tu (zavrnjen naslov ali omejitev telesa ne bereta)
+      this.nastaviRokZahteve(req, this.m.rokZahteve ?? ROK_ZAHTEVE_MS);
       const url = new URL(req.url ?? "/", "https://lina.invalid");
       // oddaljena naprava: samo beli seznam poti (seznanjanje zahteva lastnika pri racunalniku), tudi ce bi prehod napacno posredoval
       if (prehod !== null && POTI_ODDALJENO.get(url.pathname) !== req.method) throw new NiOddaljeno(403, "zavrnjeno", "Pot ni dovoljena prek oddaljene poti.");
@@ -1163,6 +1189,8 @@ export class AsistentStreznik {
     await this.preveri(posiljatelj, t, (c, e) => nizSlikeKontrole(posiljatelj, c, e, zgostitev));
     if (this.sprejemSlike) throw new Napaka(429, "prevec", "Sprejem slike ze tece.");
     this.sprejemSlike = true;
+    // naloga 96 (R1-11d): sele podpisana fotografija dobi rok po velikosti (najvec NAJDALJSI_ROK_SLIKE_MS)
+    this.nastaviRokZahteve(req, (this.m.rokZahteve ?? ROK_ZAHTEVE_MS) + Math.ceil(Math.min(dolzina, NAJVEC_TELO_SLIKA) / (this.m.pretokSlike ?? NAJMANJSI_PRETOK_SLIKE_BS)) * 1000);
     try {
       const kosi: Buffer[] = [];
       const h = createHash("sha256");
