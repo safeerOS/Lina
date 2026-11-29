@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { nadaljujPorabaDanesFn, shraniMejoPorabeFn, stanjePorabeFn } from "@/lib/lina/functions.ts";
-import type { PovzetekPorabe } from "@/lib/lina/meja-porabe.ts";
+import { razberiVnosMeje, type PovzetekPorabe } from "@/lib/lina/meja-porabe.ts";
 import { IME_PONUDNIKA, type BrainProvider } from "@/lib/lina/types.ts";
 import { lokalizacija } from "@/lib/lina/besedila.ts";
 import { Ikona } from "./domov.tsx";
@@ -57,22 +57,32 @@ export function MejaPorabeNastavitve({ s, onS }: { s: PovzetekPorabe; onS: (s: P
         className="flex flex-wrap items-center gap-2 text-sm"
         onSubmit={(e) => {
           e.preventDefault();
-          // locila tisocic v sl (.) in en (,) ter presledki; manj od 10 000 ali ne-stevilo ni tiho popravljeno
-          const n = Number(meja.replace(/[.,\s\u00a0]/g, ""));
-          const ok = Number.isInteger(n) && n >= 10_000;
-          setNeveljavno(!ok);
-          if (ok) void shrani({ dnevnaMejaZetonov: n });
+          const n = razberiVnosMeje(meja);
+          setNeveljavno(n === null);
+          if (n !== null) void shrani({ dnevnaMejaZetonov: n });
         }}
       >
         <label className="flex items-center gap-2">
           {t2("porMejaZetonov")}
-          <input className={`${POLJE} w-36`} inputMode="numeric" value={meja} onChange={(e) => setMeja(e.target.value)} disabled={!s.vklop} />
+          <input
+            className={`${POLJE} w-36`}
+            inputMode="numeric"
+            value={meja}
+            onChange={(e) => {
+              setMeja(e.target.value);
+              setNeveljavno(false);
+            }}
+            disabled={!s.vklop}
+            aria-invalid={neveljavno || undefined}
+            aria-describedby={neveljavno ? "poraba-meja-napaka" : undefined}
+          />
         </label>
         <button type="submit" className="lina-gumb-majhen" disabled={!s.vklop || shranjujem}>
           {t2("porShrani")}
         </button>
       </form>
-      {neveljavno ? <p className="text-xs text-[var(--color-signal)]" role="alert">{t2("porNeveljavno")}</p> : null}
+      {neveljavno && s.vklop ? <p id="poraba-meja-napaka" className="text-xs text-[var(--color-signal)]" role="alert">{t2("porNeveljavno")}</p> : null}
+      {s.samoPomnilnik ? <p className="text-xs text-[var(--color-signal)]" role="alert">{t2("porSamoPomnilnik")}</p> : null}
       {napaka ? <p className="text-xs text-[var(--color-signal)]" role="alert">{t2("porNapaka")}</p> : null}
     </fieldset>
   );

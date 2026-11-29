@@ -19,6 +19,7 @@ import {
   povzetekPorabe,
   prazenDnevnik,
   pristejPorabo,
+  razberiVnosMeje,
   PRIVZETA_MEJA_PORABE,
   stejeVMejo,
   stopnjaMeje,
@@ -88,6 +89,15 @@ describe("NALOGA-85: dnevna meja - cista logika", () => {
     assert.equal(normirajMejoPorabe({ dnevnaMejaZetonov: Number.NaN }).dnevnaMejaZetonov, 1_000_000);
     assert.equal(normirajMejoPorabe({ vklop: "ne" }).vklop, true, "vklop samo z bool");
   });
+  it("vnos meje: locila tisocic sl/en, brez decimalk in eksponenta, v mejah", () => {
+    assert.equal(razberiVnosMeje("250000"), 250_000);
+    assert.equal(razberiVnosMeje("1.000.000"), 1_000_000);
+    assert.equal(razberiVnosMeje("1,000,000"), 1_000_000);
+    assert.equal(razberiVnosMeje(" 250 000 "), 250_000);
+    for (const x of ["250000,00", "15000,5", "1e5", "9999", "100000001", "", "abc", "-50000", "1.00.000"]) assert.equal(razberiVnosMeje(x), null, x);
+    assert.equal(razberiVnosMeje("100.000.000"), 100_000_000);
+    assert.equal(razberiVnosMeje("10.000"), 10_000);
+  });
   it("steje samo placljive: lokalni mozgani in :free ne, oblak, Grok, Vertex, lasten strezik in OmniRoute da", () => {
     assert.equal(stejeVMejo("custom", ALIAS_LOKALNIH), false);
     assert.equal(stejeVMejo("openrouter", "meta-llama/llama-3.3-70b-instruct:free"), false);
@@ -150,15 +160,21 @@ describe("NALOGA-85: dnevna meja - cista logika", () => {
     assert.equal(Object.keys(e.dnevi).length, 62);
     assert.equal(Object.keys(e.dnevi).sort()[0], "2026-01-09", "najstarejsi dnevi odidejo");
   });
-  it("slepi pregled #4: podtaknjeni prihodnji dnevi ne izrinejo danasnjega; neveljaven koledarski dan zavrzen", () => {
-    const dnevi: Record<string, unknown> = { "2026-02-30": { zetoni: 9 }, "9999-99-99": { zetoni: 9 } };
+  it("slepi pregled #4 in drugi krog #2, #3: danasnji dan se nikoli ne izbrise (prihodnji dnevi, ura v preteklosti); neveljaven dan zavrzen", () => {
+    const dnevi: Record<string, unknown> = { "2026-02-30": { zetoni: 9 }, "9999-99-99": { zetoni: 9 }, "2026-11-29": { zetoni: 90_000, klici: 3 } };
     for (let i = 0; i < 62; i++) dnevi[`2027-${String(1 + Math.floor(i / 28)).padStart(2, "0")}-${String(1 + (i % 28)).padStart(2, "0")}`] = { zetoni: 0 };
     const d = normirajDnevnik({ dnevi });
     assert.equal("2026-02-30" in d.dnevi || "9999-99-99" in d.dnevi, false);
-    pristejPorabo(d, "2026-11-29", "grok", 100_000);
-    assert.equal(d.dnevi["2026-11-29"]?.zetoni, 100_000, "danasnji dan ostane");
-    assert.equal(Object.keys(d.dnevi).some((k) => k > "2026-11-29"), false, "dnevi po danes so zavrzeni");
+    assert.equal(d.dnevi["2026-11-29"]?.zetoni, 90_000, "ob nalaganju danasnji ostane, tudi ob 62 prihodnjih");
+    pristejPorabo(d, "2026-11-29", "grok", 10_000);
+    assert.equal(d.dnevi["2026-11-29"]?.zetoni, 100_000, "ob pristevanju danasnji ostane");
+    assert.ok(Object.keys(d.dnevi).length <= 62);
     assert.equal(stopnjaMeje({ vklop: true, dnevnaMejaZetonov: 100_000 }, d, "2026-11-29"), "dosezena");
+    // ura v preteklosti (zagon brez NTP): pravi dnevi ostanejo
+    const e = prazenDnevnik();
+    pristejPorabo(e, "2026-11-29", "grok", 950_000);
+    pristejPorabo(e, "2020-01-01", "grok", 1);
+    assert.equal(e.dnevi["2026-11-29"]?.zetoni, 950_000, "ura v preteklosti ne izbrise pravega dne");
   });
 });
 
@@ -241,24 +257,28 @@ describe("NALOGA-85: dnevna meja - streznik", () => {
     assert.equal(s.dnevnaMejaZetonov, 100_000, "delni popravek ne izbrise druge nastavitve");
   });
 
-  it("slepi pregled #3: pokvarjena datoteka se premakne (.pokvarjen); neberljiva ne ponastavi in ne prepise stevca, nastavitev javi napako", async () => {
+  it("slepi pregled #3: pokvarjena datoteka se premakne (.pokvarjen); neberljiva ne prepise stevca, meja velja v pomnilniku, nastavitev javi napako", async (t) => {
     const { dir, token } = await pripravi();
     await pristejDnevniPorabi("grok", "grok-4", 100_000, { zdaj, dir });
     pocistiStanjaPorabe();
     await writeFile(path.join(dir, "poraba-dnevna.json"), "{pokvarjeno", "utf8");
     assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), null);
     assert.equal((await stat(path.join(dir, "poraba-dnevna.json.pokvarjen"))).isFile(), true, "dokaz ostane");
-    // neberljiva (EACCES): stanje se ne nalozi, nic se ne zapise cez
+    // neberljiva (EACCES): meja velja naprej s stevcem v pomnilniku, na disk se nic ne zapise (drugi krog #1)
     await pristejDnevniPorabi("grok", "grok-4", 100_000, { zdaj, dir });
     pocistiStanjaPorabe();
     const pot = path.join(dir, "poraba-dnevna.json");
     const prej = await readFile(pot, "utf8");
-    if (process.platform === "win32" || process.getuid?.() === 0) return; // chmod na Windows nic ne naredi, root bere vse: pogoj ne nastane
+    if (process.platform === "win32" || process.getuid?.() === 0) return t.skip("chmod na Windows nic ne naredi, root bere vse: pogoj ne nastane");
     await chmod(pot, 0o000);
     try {
       await assert.rejects(readFile(pot, "utf8"), "kontrola: datoteka je res neberljiva");
-      await assert.rejects(pristejDnevniPorabi("grok", "grok-4", 5, { zdaj, dir }));
-      assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), null, "brez stanja ni zavrnitve (tajnica in pogovor ne obstaneta)");
+      await assert.rejects(pristejDnevniPorabi("grok", "grok-4", 99_999, { zdaj, dir }), "zapis zavrnjen");
+      assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), null, "99 999 v pomnilniku je se pod mejo");
+      await pristejDnevniPorabi("grok", "grok-4", 1, { zdaj, dir }).catch(() => undefined);
+      assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), SPOROCILO_DNEVNA_MEJA, "meja velja tudi brez diska");
+      assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", true, { zdaj, dir }), null, "tajnica gre");
+      assert.equal((await stanjeMejePorabe(token, dir, zdaj)).samoPomnilnik, true, "lastnik vidi, da stevec ni shranjen");
       await assert.rejects(shraniMejoPorabe({ dnevnaMejaZetonov: 50_000 }, token, dir));
     } finally {
       await chmod(pot, 0o600);
@@ -266,15 +286,17 @@ describe("NALOGA-85: dnevna meja - streznik", () => {
     assert.equal(await readFile(pot, "utf8"), prej, "stevec na disku ni prepisan");
   });
 
-  it("slepi pregled #9: neuspel zapis nastavitve lastnik izve (ne lazen uspeh); stevec klica zapis prezre", async () => {
+  it("slepi pregled #9: neuspel zapis nastavitve lastnik izve (ne lazen uspeh); stevec v pomnilniku steje naprej", async (t) => {
     const { dir, token } = await pripravi();
     await stanjeMejePorabe(token, dir, zdaj); // stanje nalozeno, nato mapa brez pisanja
-    if (process.platform === "win32" || process.getuid?.() === 0) return; // pogoj (mapa brez pisanja) ne nastane
+    if (process.platform === "win32" || process.getuid?.() === 0) return t.skip("pogoj (mapa brez pisanja) ne nastane");
     await chmod(dir, 0o500);
     try {
       await assert.rejects(writeFile(path.join(dir, "kontrola.txt"), "x"), "kontrola: v mapo res ni mogoce pisati");
       await assert.rejects(shraniMejoPorabe({ dnevnaMejaZetonov: 50_000 }, token, dir));
       await assert.rejects(nadaljujPorabaDanes(token, dir, zdaj));
+      await assert.rejects(pristejDnevniPorabi("grok", "grok-4", 100_000, { zdaj, dir }), "zapis stevca zavrnjen");
+      assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), SPOROCILO_DNEVNA_MEJA, "stevec v pomnilniku velja");
       const s = await stanjeMejePorabe(token, dir, zdaj);
       assert.equal(s.dnevnaMejaZetonov, 100_000, "neuspel zapis ne spremeni nastavitve v pomnilniku");
       assert.equal(s.meja, 100_000, "neuspel zapis ne odobri nadaljevanja");
