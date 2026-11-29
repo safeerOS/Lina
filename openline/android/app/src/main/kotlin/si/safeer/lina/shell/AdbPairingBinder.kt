@@ -9,21 +9,24 @@ import android.os.IBinder
  * (Samsung, OnePlus) metodi ohrani. Neuspeh = izjema; klicatelj seznanjanje zapre in ostane opomnik naloge 89.
  */
 internal object AdbPairingBinder {
-    private val manager: Any by lazy {
+    // vsakic znova: po ponovnem zagonu system_server bi predpomnjen binder ostal mrtev (slepi pregled 94, 2)
+    private fun manager(): Any {
         val binder = Class.forName("android.os.ServiceManager")
             .getMethod("getService", String::class.java)
             .invoke(null, "adb") as IBinder? ?: error("adb service")
-        Class.forName("android.debug.IAdbManager\$Stub")
+        val iface = Class.forName("android.debug.IAdbManager\$Stub")
             .getMethod("asInterface", IBinder::class.java)
             .invoke(null, binder) ?: error("IAdbManager")
+        return iface
     }
 
     fun open(serviceName: String, password: String) {
-        manager.javaClass.getMethod("enablePairingByQrCode", String::class.java, String::class.java)
-            .invoke(manager, serviceName, password)
+        val m = manager()
+        m.javaClass.getMethod("enablePairingByQrCode", String::class.java, String::class.java).invoke(m, serviceName, password)
     }
 
     fun close() {
-        manager.javaClass.getMethod("disablePairing").invoke(manager)
+        val m = manager()
+        m.javaClass.getMethod("disablePairing").invoke(m)
     }
 }

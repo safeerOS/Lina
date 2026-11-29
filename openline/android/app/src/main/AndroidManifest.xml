@@ -166,7 +166,7 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
-        <!-- Naloga 89: periodicna preverba seznanitve ADB (JobScheduler, samo branje nastavitev; nicesar ne vklopi). -->
+        <!-- Naloga 89: periodicna preverba seznanitve ADB (JobScheduler); naloga 94: ista naloga samodejno obnovi seznanitev (za nekaj sekund odpre seznanjanje ADB). -->
         <service
             android:name=".shell.AdbKeyWatchJob"
             android:exported="false"

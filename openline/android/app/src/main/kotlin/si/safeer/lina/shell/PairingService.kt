@@ -56,6 +56,7 @@ class PairingService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
         if (mdns != null) return
+        aktivna = true
         mdns = AdbMdns(this, AdbMdns.SERVICE_TYPE_TLS_PAIRING) { _, port ->
             if (port <= 0 || port == pairingPort) return@AdbMdns
             pairingPort = port
@@ -100,6 +101,7 @@ class PairingService : Service() {
     }
 
     override fun onDestroy() {
+        aktivna = false
         mdns?.stop()
         worker.shutdown()
         super.onDestroy()
@@ -158,6 +160,11 @@ class PairingService : Service() {
         private const val KEY_CODE = "code"
         private const val ACTION_CODE = "si.safeer.lina.PAIRING_CODE"
         private const val ACTION_STOP = "si.safeer.lina.PAIRING_STOP"
+
+        /** Uporabnik seznanja (iskanje mDNS tece): samodejna obnova (naloga 94) ta cas ne odpira svoje storitve. */
+        @Volatile
+        var aktivna = false
+            private set
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, PairingService::class.java))

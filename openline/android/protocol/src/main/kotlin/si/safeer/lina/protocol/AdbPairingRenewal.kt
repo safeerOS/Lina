@@ -16,8 +16,11 @@ object AdbPairingRenewal {
     /** Pri 7 dneh: obnova po 5 dneh (dva dni rezerve za zamaknjene naloge JobSchedulerja in neuspehe). */
     private const val RENEW_NUM = 5L
     private const val RENEW_DEN = 7L
-    /** Najvec en poskus na toliko (odprtja Line in periodicna naloga ne smejo vsakic odpirati vrat). */
-    const val RETRY_MS = 6 * 3_600_000L
+    /**
+     * Najvec en poskus na toliko (odprtja Line ne smejo vsakic odpirati vrat). Kratko, ker napadalec v Wi-Fi lahko posamezen
+     * poskus pokvari (slepi pregled 94, 5): med 5. in 7. dnem je tako dovolj poskusov.
+     */
+    const val RETRY_MS = 30 * 60_000L
     /** Najdaljse odprtje seznanjanja; cuvaj v lupini ga zapre, tudi ce Lina umre. */
     const val WINDOW_MS = 20_000L
     const val DISCOVER_MS = 8_000L
@@ -46,6 +49,8 @@ object AdbPairingRenewal {
         val wirelessOn: Boolean,
         val onWifi: Boolean,
         val shellRunning: Boolean,
+        /** Klic v teku ali seznanjanje, ki ga je odprl kdo drug (uporabnik v Nastavitvah, PairingService): ne odpiraj. */
+        val busy: Boolean,
         val lastAttemptMs: Long,
         val nowMs: Long,
     )
@@ -66,7 +71,7 @@ object AdbPairingRenewal {
     fun decide(f: Facts): Decision {
         if (!f.enabled || !f.paired || f.lost) return Decision.OFF
         val at = nextAt(f.pairedAtMs, f.allowedMs) ?: return Decision.OFF
-        if (!f.onWifi || !f.wirelessOn || !f.shellRunning) return Decision.WAIT
+        if (!f.onWifi || !f.wirelessOn || !f.shellRunning || f.busy) return Decision.WAIT
         val since = f.nowMs - f.lastAttemptMs
         // poskus v prihodnosti (ura premaknjena nazaj) ne ustavi obnove za vedno
         if (f.lastAttemptMs > 0L && since in 0 until RETRY_MS) return Decision.WAIT
@@ -112,7 +117,10 @@ object AdbPairingRenewal {
         }
     }
 
-    /** Stanje v lupini: najvec eno odprto seznanjanje, cuvaj ga po WINDOW_MS zapre. */
+    /**
+     * Stanje v lupini: najvec eno odprto seznanjanje, cuvaj ga po WINDOW_MS zapre. now = monotona ura (elapsedRealtime);
+     * zaprto je sele, ko je disablePairing uspel (slepi pregled 94, 1 in 2).
+     */
     class Window(private val now: () -> Long) {
         private var openedAt = 0L
         private var open = false
@@ -126,7 +134,15 @@ object AdbPairingRenewal {
         }
 
         @Synchronized
-        fun overdue(): Boolean = open && now() - openedAt >= WINDOW_MS
+        fun overdue(): Boolean {
+            if (!open) return false
+            val d = now() - openedAt
+            // ura nazaj (negativna razlika) steje kot pretek, nikoli kot »se odprto za vedno«
+            return d < 0 || d >= WINDOW_MS
+        }
+
+        @Synchronized
+        fun isOpen(): Boolean = open
 
         @Synchronized
         fun close() { open = false }

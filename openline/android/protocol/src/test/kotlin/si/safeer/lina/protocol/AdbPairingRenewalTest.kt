@@ -26,8 +26,9 @@ class AdbPairingRenewalTest {
         wireless: Boolean = true,
         wifi: Boolean = true,
         shell: Boolean = true,
+        busy: Boolean = false,
         last: Long = 0L,
-    ) = AdbPairingRenewal.Facts(on, paired, lost, at, allowed, wireless, wifi, shell, last, now)
+    ) = AdbPairingRenewal.Facts(on, paired, lost, at, allowed, wireless, wifi, shell, busy, last, now)
 
     @Test
     fun `pri privzetih 7 dneh je naslednja obnova po 5 dneh`() {
@@ -74,6 +75,16 @@ class AdbPairingRenewalTest {
     @Test
     fun `brez lupine ni obnove`() {
         assertEquals(Decision.WAIT, AdbPairingRenewal.decide(f(t0 + 6 * day, shell = false)))
+    }
+
+    @Test
+    fun `med klicem ali tujim seznanjanjem ne odpre`() {
+        assertEquals(Decision.WAIT, AdbPairingRenewal.decide(f(t0 + 6 * day, busy = true)))
+    }
+
+    @Test
+    fun `ponovni poskus je dovolj pogost za vec poskusov pred iztekom`() {
+        assertTrue(AdbPairingRenewal.RETRY_MS <= 3_600_000L)
     }
 
     @Test
@@ -179,7 +190,18 @@ class AdbPairingRenewalTest {
         assertFalse(w.tryOpen())
         w.close()
         assertFalse(w.overdue())
+        assertFalse(w.isOpen())
         assertTrue(w.tryOpen())
+        assertTrue(w.isOpen())
+    }
+
+    @Test
+    fun `ura nazaj ne pusti okna odprtega za vedno`() {
+        var now = 1_000_000L
+        val w = AdbPairingRenewal.Window { now }
+        assertTrue(w.tryOpen())
+        now -= 60_000L
+        assertTrue(w.overdue())
     }
 
     @Test
