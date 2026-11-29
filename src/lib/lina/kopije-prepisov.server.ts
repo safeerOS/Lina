@@ -126,7 +126,7 @@ async function kopiraj(root: string, pot0: string, vir: string, zdaj: number): P
   try {
     // branje prek rocaja brez sledenja povezavi (zamenjava poti po lstat ne podtakne druge datoteke), velikost iz istega rocaja
     const { constants } = await import("node:fs");
-    const r = await open(pot, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const r = await open(pot, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     let buf: Buffer;
     try {
       const fs2 = await r.stat();

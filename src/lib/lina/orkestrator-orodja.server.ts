@@ -463,6 +463,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         if (!st) return napaka("Datoteka ne obstaja; novo datoteko ustvari z zapisi_datoteko.");
         if (!st.isFile()) return napaka("Na poti je mapa ali povezava; dodajanje ni dovoljeno.");
         let besedilo = String(a.besedilo);
+        if (besedilo.includes("\u0000")) return napaka("Besedilo z znakom NUL ni dovoljeno (datoteka bi postala binarna).");
         // brez O_CREAT (ne ustvari), O_NOFOLLOW (povezava, podtaknjena vmes, ni sledena), O_NONBLOCK (cev ne obesi); Windows jih nima
         const { constants } = await import("node:fs");
         const f = await open(p.pot, constants.O_RDWR | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));

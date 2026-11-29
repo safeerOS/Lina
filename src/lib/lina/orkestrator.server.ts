@@ -1124,7 +1124,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // NALOGA-92: lastnik je potrdil TE stevilke; ce vrata zdaj kazejo druge (datoteka se je vmes spremenila), vprasaj znova
       const prikazano = opozorilaVprasanj.get(kljucPotrditve(s, k));
       opozorilaVprasanj.delete(kljucPotrditve(s, k));
-      if (potrjeno && zavezaVprasa && prikazano !== undefined && prikazano !== vrata!.besedilo) potrjeno = false;
+      if (potrjeno && zavezaVprasa && (prikazano ?? "") !== vrata!.besedilo) potrjeno = false;
       const zDiska = !odprtiVProcesu.has(kljucPotrditve(s, k)) && orodje.razred !== "branje";
       // naloga 40: potrditev po argumentih (pravilo, ne izvedba); napaka pravila = vprasaj lastnika
       const poArgumentih = !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti, { nalogaId: s.id, imaPodatke: imaPodatke(s) }).catch(() => true) : undefined;

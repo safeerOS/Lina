@@ -591,6 +591,16 @@ describe("NALOGA-92: najdbe slepega pregleda, 3. krog", () => {
     assert.ok((await readFile(cilj)).equals(prej));
   });
 
+  it("K4-4 dodaj_na_konec zavrne besedilo z NUL", async () => {
+    const { root, proj } = await okolje();
+    const d = poImenu(orodjaLine(root)).get("dodaj_na_konec");
+    assert.ok(d, "orodje dodaj_na_konec obstaja");
+    const cilj = path.join(proj, "dn.log");
+    await writeFile(cilj, "prva\n");
+    assert.equal(uspeh(await d.izvedi({ pot: cilj, besedilo: "a\u0000b\n" }, ctx())), false);
+    assert.equal(await readFile(cilj, "utf8"), "prva\n");
+  });
+
   it("K3-7 pokvarjen seznam kopij: seznam za lastnika javi napako (ne »ni kopij«)", async () => {
     const { root } = await okolje();
     const k = await kopije();
