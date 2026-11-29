@@ -178,7 +178,7 @@ describe("naloga 41: razvrstitev, skrivnosti in samodejni odgovori (skupni vekto
   it("vektorji so enaki kot na telefonu (skupni-vektorji/varovala-agentov-v1.json, VarovalaAgentovTest.SHA_VEKTORJEV)", async () => {
     const { createHash } = await import("node:crypto");
     const b = await readFile(new URL("./varovala-agentov-vektorji.json", import.meta.url));
-    assert.equal(createHash("sha256").update(b).digest("hex"), "253c6b4174573455a3b0ae830c109d640aa164bd411f45b4a55b203b9236737b");
+    assert.equal(createHash("sha256").update(b).digest("hex"), "b8293bb502e85df4e669713b2d03d815bce58a9dfb6597cf818a187924bd6f6c");
     assert.equal(v.razlogObcutljivo("Korak 1 je narejen."), null);
     assert.equal(v.razlogObcutljivo("Narejeno, geslo za bazo je v .env."), "skrivnost");
   });
@@ -204,6 +204,9 @@ describe("naloga 41: odhodno v oblak in rahljanje samo lastnik", () => {
     assert.equal(vse.includes("ghp_ABCD"), false);
     assert.match(vse, /\/home\/ana\/p\/a\.ts/);
     assert.match(vse, /Aplikacija2\/src\/main\/Main2024Kotlin1\.kt/, "slepi pregled 41 R3: pot z velikimi crkami in stevkami ostane");
+    // svetovalec 41: izid z navadno kodo ostane nespremenjen (meritev: 1 od 80 datotek src/lib/lina, namerno lazen zeton v preizkusu)
+    const koda = "function prijava(password: string, token: string) {}\nconst storageKey = \"lina-asistent-pogovor-v2\";";
+    assert.equal((zakrijZaModel([{ vloga: "orodje", id: "2", ime: "beri", rezultat: koda }])[0] as { rezultat: string }).rezultat, koda);
   });
 
   it("meja sporocil med agenti: brez seje lastnika se ne spremeni; neveljavna vrednost zavrnjena; neberljiva datoteka = 4", async () => {

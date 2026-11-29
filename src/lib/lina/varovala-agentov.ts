@@ -104,9 +104,15 @@ const DOLG_NIZ = /[A-Za-z0-9+/_=-]{32,}/g;
 /** Pot: zacne se z / ~ ., za njo je koncnica (».kt«), ali ima del iz samih malih crk (»src/main«); kljuci base64 tega skoraj nikoli nimajo. */
 const jePot = (m: string, po: string) => /^[/~.]/.test(m) || /^\.[A-Za-z]{1,8}\b/.test(po) || (m.includes("/") && m.split("/").some((d) => /^[a-z]{2,}$/.test(d)));
 const jeNakljucen = (m: string, po = "") => /[A-Z]/.test(m) && /[a-z]/.test(m) && (m.match(/\d/g)?.length ?? 0) >= 2 && !jePot(m, po);
-/** Ime z besedo kljuc/secret (tudi aws_secret_access_key) in vrednost 16+ znakov. */
-const KLJUC_IME = /(?:key|secret|token|password|passwd|kljuc|zeton|credential)\w*["']?\s*[:=]\s*["']?[A-Za-z0-9+/=_.-]{16,}/i;
-const KLJUC_IME_G = new RegExp(KLJUC_IME.source, "gi");
+/**
+ * Ime z besedo kljuc/secret (tudi aws_secret_access_key) in vrednost, ki je videti nakljucna: 16+ znakov z velikimi in malimi
+ * crkami in stevko (ali 30+ znakov), ali 32+ hex. Ime spremenljivke (storageKey = "lina-pogovor-v2") ni zadetek (meritev 41: 7/80 datotek kode).
+ */
+const KLJUC_IME_G = /(?:key|secret|token|password|passwd|kljuc|zeton|credential)\w*["']?\s*[:=]\s*["']?([A-Za-z0-9+/=_.-]{16,})/gi;
+const jeVrednostKljuca = (v: string) => (/[A-Z]/.test(v) && /[a-z]/.test(v) && (/\d/.test(v) || v.length >= 30)) || /^[0-9a-f]{32,}$/i.test(v);
+/** Geslo za imenom (geslo:, password=) samo z vrednostjo, ki ima stevko ali znak - »password: string« v kodi ni geslo. */
+const GESLO_G = /(?<![A-Za-z0-9_])(?:geslo|gesla|password|passwd|pass|pwd)["']?[ \t]*[:=][ \t]*["']?([^\s"',;(){}\[\]]+)/gi;
+const jeVrednostGesla = (v: string) => !/^\[[A-Z0-9-]+\]$/.test(v) && (/\d/.test(v) || /[^A-Za-z0-9_.]/.test(v)) && v.length >= 4;
 
 /**
  * Isci skrivnosti v besedilu, ki ga Lina poslje drugi napravi, agentu, pomocniku ali modelu v oblaku. Vzorci kljucev in gesel so
@@ -117,13 +123,14 @@ export function pregledOdhodnega(izvirnik: string, dom?: string): { zadetki: Zad
   const zadetki = new Set<ZadetekSkrivnosti>();
   // nevidni znak sredi kljuca ne razbije zadetka (slepi pregled 41, krog 2)
   const besedilo = izvirnik.normalize("NFKC").replace(NEVIDNI, "");
-  if (KLJUC_IME.test(besedilo)) zadetki.add("kljuc-ponudnika");
+  for (const m of besedilo.matchAll(KLJUC_IME_G)) if (jeVrednostKljuca(m[1]!)) zadetki.add("kljuc-ponudnika");
+  for (const m of besedilo.matchAll(GESLO_G)) if (jeVrednostGesla(m[1]!)) zadetki.add("geslo");
   if (PEM.test(besedilo)) zadetki.add("zasebni-kljuc");
   if (GESLO_V_NASLOVU.test(besedilo)) zadetki.add("geslo-v-naslovu");
   if (ZETON_GLAVE.test(besedilo)) zadetki.add("zeton");
+  // iz izhodnega filtra samo kljuci ponudnikov (ZNANI_KLJUCI, KLJUC_PO_BESEDI) in placilni podatki; geslo preveri GESLO_G zgoraj
   const k = filtrirajIzhod(besedilo, { vsebinaKlica: true }).kategorije;
   if (k.kljuc) zadetki.add("kljuc-ponudnika");
-  if (k.geslo) zadetki.add("geslo");
   if (k.kartica) zadetki.add("kartica");
   if (k.iban) zadetki.add("iban");
   for (const m of besedilo.matchAll(DOLG_NIZ)) {
@@ -144,8 +151,12 @@ export function pregledOdhodnega(izvirnik: string, dom?: string): { zadetki: Zad
 export function zakrijZaPosiljanje(besedilo: string, dom?: string): { besedilo: string; zadetki: ZadetekSkrivnosti[] } {
   const p = pregledOdhodnega(besedilo, dom);
   if (!p.zadetki.length) return p;
-  let ven = zakrijZnaneSkrivnosti(filtrirajIzhod(p.besedilo.normalize("NFKC").replace(NEVIDNI, ""), { vsebinaKlica: true }).besedilo)
-    .replace(KLJUC_IME_G, (m) => m.replace(/[A-Za-z0-9+/=_.-]{16,}$/, "[zakrito]"))
+  // samo natancni vzorci (kljuci ponudnikov, PEM, JWT, glave, ime=nakljucna vrednost); izhodni filter le za kartico in IBAN,
+  // ker njegovo pravilo gesla zakrije tudi kodo (»password: string«, cilj-naloge.ts N11)
+  const c = p.besedilo.normalize("NFKC").replace(NEVIDNI, "");
+  let ven = zakrijZnaneSkrivnosti(p.zadetki.some((z) => z === "kartica" || z === "iban") ? filtrirajIzhod(c, { vsebinaKlica: true }).besedilo : c)
+    .replace(KLJUC_IME_G, (m, v: string) => (jeVrednostKljuca(v) ? m.slice(0, m.length - v.length) + "[zakrito]" : m))
+    .replace(GESLO_G, (m, v: string) => (jeVrednostGesla(v) ? m.slice(0, m.length - v.length) + "[zakrito]" : m))
     .replace(GESLO_V_NASLOVU_G, (m) => m.replace(/:[^\s:@/]+@$/, ":[zakrito]@"))
     .replace(ZETON_GLAVE_G, (m) => `${m.split(/\s+/)[0]} [zakrito]`);
   ven = ven.replace(DOLG_NIZ, (m, i: number, cel: string) => (jeNakljucen(m, cel.slice(i + m.length, i + m.length + 10)) ? "[zakrito]" : m));

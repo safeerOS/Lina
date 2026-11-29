@@ -274,6 +274,24 @@
     {
       "besedilo": "Kje je tipkovnica (keyboard) za sshd?",
       "zadetki": []
+    },
+    {
+      "besedilo": "function prijava(password: string, token: string) {}",
+      "zadetki": []
+    },
+    {
+      "besedilo": "const storageKey = \"lina-asistent-pogovor-v2\";",
+      "zadetki": []
+    },
+    {
+      "besedilo": "const geslo = niz(data?.geslo);",
+      "zadetki": []
+    },
+    {
+      "besedilo": "password=hunter2",
+      "zadetki": [
+        "geslo"
+      ]
     }
   ],
   "samodejno": [
