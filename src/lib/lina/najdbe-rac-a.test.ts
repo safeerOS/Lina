@@ -162,7 +162,8 @@ it("A3: izklopljen agent se ne zaganja (ne --version ne prijava); stanje »izklo
   const e = await okolje("a3", false);
   const klici: string[] = [];
   e.o.preveriZagon = async (p, args) => { klici.push(`${path.basename(p)} ${args.join(" ")}`); return { koda: 0, izpis: "1.0.0", potekel: false }; };
-  await e.ukaz({ ukaz: "agenti", agenti: { grok: false, pi: false, claude: false } });
+  // naloga 59: grok-ozadje je svoj agent z istim programom - izklopljena oba
+  await e.ukaz({ ukaz: "agenti", agenti: { grok: false, "grok-ozadje": false, pi: false, claude: false } });
   klici.length = 0;
   const s = await e.ukaz({ ukaz: "preveri-agente" });
   assert.ok(!klici.some((k) => k.startsWith("grok ") || k.startsWith("pi ") || k.startsWith("claude ")), klici.join(","));
