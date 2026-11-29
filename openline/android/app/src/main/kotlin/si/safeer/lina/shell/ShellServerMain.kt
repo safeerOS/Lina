@@ -124,9 +124,10 @@ object ShellServerMain {
                 if (!closePairing()) return JSONObject().put("ok", false).put("error", "adb")
             }
             "exit" -> Thread {
-                // odprto seznanjanje ne sme preziveti lupine (cuvaj umre z njo; slepi pregled 94, 3)
-                if (pairingWindow.isOpen()) closePairing()
                 engine.stop()
+                // odprto seznanjanje ne sme preziveti lupine (cuvaj umre z njo; slepi pregled 94, 3); nekaj kratkih poskusov
+                var poskusi = 3
+                while (pairingWindow.isOpen() && !closePairing() && --poskusi > 0) Thread.sleep(300)
                 Thread.sleep(200)
                 exitProcess(0)
             }.start()

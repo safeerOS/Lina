@@ -90,7 +90,8 @@ object AdbKeyWatch {
     @Synchronized
     fun pozabi(c: Context) {
         shramba(c).edit().remove(K_SEZNANJENO).remove(K_ZADNJE).putBoolean(K_IZGUBLJENO, false)
-            .remove(K_POSKUS).remove(K_ODPRTO).remove(K_NEUSPEH).apply()
+            // K_ODPRTO ostane: zapiranje morda ni potrjeno, naslednja lupina ga zapre (slepi pregled 94-2, 4)
+            .remove(K_POSKUS).remove(K_NEUSPEH).apply()
         preklici(c)
     }
 
@@ -196,7 +197,8 @@ object AdbKeyWatch {
             val client = ShellClient(c)
             val ping = client.ping()
             val tece = ping != null
-            if (tece) zapriOdprto(c, client)
+            // zastarelo odprtje zapri samo, ko uporabnik ne seznanja (zapiranje bi prekinilo njegovo, slepi pregled 94-2, 5)
+            if (tece && !PairingService.aktivna) zapriOdprto(c, client)
             val cr = c.contentResolver
             val now = System.currentTimeMillis()
             val dejstva = AdbPairingRenewal.Facts(
@@ -216,14 +218,19 @@ object AdbKeyWatch {
             )
             if (AdbPairingRenewal.decide(dejstva) != AdbPairingRenewal.Decision.RENEW) return
             // sistem ima eno nit seznanjanja: tuje odprto seznanjanje (Nastavitve) bi nase prepisalo in zapiranje bi ga ubilo
-            if (odkrij(c, TUJE_ISKANJE_MS, ime = null) != null) return
+            if (odkrij(c, TUJE_ISKANJE_MS, ime = null) != null) {
+                // trajen tuj oglas bi obnovo tiho ustavil: ne obljubljaj datuma (slepi pregled 94-2, 1)
+                shramba(c).edit().putBoolean(K_NEUSPEH, true).apply()
+                return
+            }
             shramba(c).edit().putLong(K_POSKUS, now).putBoolean(K_ODPRTO, true).commit()
             val izid = runCatching {
                 AdbPairingRenewal.run(object : AdbPairingRenewal.Steps {
                     override fun open(secret: AdbPairingRenewal.Secret) = client.openPairing(secret)
                     override fun findPort(secret: AdbPairingRenewal.Secret, timeoutMs: Long) = odkrij(c, timeoutMs, secret.name)
+                    // »Pozabi« med obnovo: ne seznani na novo (slepi pregled 94-2, 7); rok, ker libadb pair() roka morda nima (94-2, 3)
                     override fun pair(port: Int, secret: AdbPairingRenewal.Secret) =
-                        runCatching { ShellLauncher.pair(c, port, secret.password) }.isSuccess
+                        ShellLauncher.isPaired(c) && zRokom(AdbPairingRenewal.WINDOW_MS) { ShellLauncher.pair(c, port, secret.password) }
                     override fun close() = zapriOdprto(c, client)
                 }, AdbPairingRenewal.newSecret(java.security.SecureRandom()))
             }.getOrNull()
@@ -270,6 +277,16 @@ object AdbKeyWatch {
             runCatching { nsd.stopServiceDiscovery(iskanje) }
         }
         return vrata.get().takeIf { it >= 0 }
+    }
+
+    /** Izvede v loceni niti; po roku vrne false (visea nit ostane, obnova pa se ne zaklene za vedno). */
+    private fun zRokom(rokMs: Long, delo: () -> Unit): Boolean {
+        val izvajalec = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "lina-obnova-pair").apply { isDaemon = true } }
+        return try {
+            runCatching { izvajalec.submit(delo).get(rokMs, java.util.concurrent.TimeUnit.MILLISECONDS) }.isSuccess
+        } finally {
+            izvajalec.shutdownNow()
+        }
     }
 
     private fun jeLokalen(a: java.net.InetAddress?): Boolean =

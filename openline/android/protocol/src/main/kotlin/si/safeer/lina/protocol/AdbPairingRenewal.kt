@@ -18,7 +18,8 @@ object AdbPairingRenewal {
     private const val RENEW_DEN = 7L
     /**
      * Najvec en poskus na toliko (odprtja Line ne smejo vsakic odpirati vrat). Kratko, ker napadalec v Wi-Fi lahko posamezen
-     * poskus pokvari (slepi pregled 94, 5): med 5. in 7. dnem je tako dovolj poskusov.
+     * poskus pokvari (slepi pregled 94, 5). Poskuse sprozita naloga na 12 h in odprtje Line, zato je med 5. in 7. dnem le
+     * nekaj poskusov: vztrajen napadalec v istem Wi-Fi obnovo lahko prepreci (ostane opomnik naloge 89).
      */
     const val RETRY_MS = 30 * 60_000L
     /** Najdaljse odprtje seznanjanja; cuvaj v lupini ga zapre, tudi ce Lina umre. */
@@ -65,6 +66,7 @@ object AdbPairingRenewal {
     fun nextAt(pairedAtMs: Long, allowedMs: Long): Long? {
         if (allowedMs <= 0L) return null
         if (pairedAtMs <= 0L) return 0L
+        // najvec 5/7 Long.MAX_VALUE: s casom seznanitve (> 0, realna ura) se ne prelije (preizkus z Long.MAX_VALUE)
         return pairedAtMs + allowedMs / RENEW_DEN * RENEW_NUM + allowedMs % RENEW_DEN * RENEW_NUM / RENEW_DEN
     }
 
@@ -118,8 +120,9 @@ object AdbPairingRenewal {
     }
 
     /**
-     * Stanje v lupini: najvec eno odprto seznanjanje, cuvaj ga po WINDOW_MS zapre. now = monotona ura (elapsedRealtime);
-     * zaprto je sele, ko je disablePairing uspel (slepi pregled 94, 1 in 2).
+     * Stanje v lupini: najvec eno odprto seznanjanje, cuvaj ga po WINDOW_MS zapre. now = monotona ura (elapsedRealtime).
+     * Zaprto je sele, ko klic disablePairing ni vrgel izjeme (slepi pregled 94, 1 in 2); sistem sporocilo obdela asinhrono,
+     * zato to ni dokaz, da je nit seznanjanja res koncana.
      */
     class Window(private val now: () -> Long) {
         private var openedAt = 0L

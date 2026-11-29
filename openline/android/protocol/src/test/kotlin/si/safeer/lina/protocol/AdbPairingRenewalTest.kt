@@ -45,6 +45,12 @@ class AdbPairingRenewalTest {
     }
 
     @Test
+    fun `prevelik rok se ne prelije v takojsnjo obnovo`() {
+        assertTrue(AdbPairingRenewal.nextAt(t0, Long.MAX_VALUE)!! > t0)
+        assertEquals(Decision.WAIT, AdbPairingRenewal.decide(f(t0 + 6 * day, allowed = Long.MAX_VALUE)))
+    }
+
+    @Test
     fun `pred rokom caka, po roku obnovi`() {
         assertEquals(Decision.WAIT, AdbPairingRenewal.decide(f(t0 + 5 * day - 1)))
         assertEquals(Decision.RENEW, AdbPairingRenewal.decide(f(t0 + 5 * day)))
