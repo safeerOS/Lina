@@ -64,6 +64,11 @@ export async function ogrejZaKlic(dir?: string): Promise<void> {
     const brain = await activeBrain(root).catch(() => null);
     await izvedi({ vklop: pravila.toplePovezave !== false, vertex: brain?.provider === "vertex" });
     if (pravila.toplePovezave !== false && brain?.provider === "vertex") void ogrejModel(root);
+    // NALOGA-77: lokalni mozgani za klice - streznik se zazene ob prihodu klica (nalaganje modela traja), ne ob prvem obratu.
+    if (brain?.provider === "custom") {
+      const { zagotoviLokalne } = await import("./lokalni-mozgani.server.ts");
+      void zagotoviLokalne(brain.naslov, root);
+    }
   } catch {
     /* Ogrevanje je pomoc, ne pogoj za klic. */
   }

@@ -187,6 +187,8 @@ async function sintetizirajVertexJedro(
   projekt: string,
   odvisnosti: { fetch?: typeof fetch; zeton?: () => Promise<string>; rokMs?: number; navodilo?: string; seme?: number } = {},
 ): Promise<Buffer> {
+  // NALOGA-77: »Samo moje naprave« - besedilo ne gre v sintezo Vertex (oblak)
+  await (await import("./moje-naprave.server.ts")).zavrniCeSamoMojeNaprave();
   const cisto = cistoBesedilo(besedilo);
   if (!cisto || cisto.length > MEJA_SINTEZE) throw new NapakaGlasu("glasNapaka", null, "neveljavno_besedilo");
   const naslov = naslovGlasu(projekt, true);

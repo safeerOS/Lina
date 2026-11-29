@@ -446,7 +446,25 @@ export function providerRequest(input: ProviderCall): { url: string; init: Reque
 }
 
 /** Brez sledenja preusmeritvam in z omejitvijo (privzeto in najvec 25 s). */
+/**
+ * NALOGA-77 (slepi pregled 77 #1): stikalo »Samo moje naprave« tudi v skupnih tockah za ponudnike na internetu (httpsFetch,
+ * omnirouteFetch): preizkusni klici, seznami modelov, prepis in sinteza prek teh poti. Napaka pri branju = zavrnitev.
+ */
+async function zavrniCeSamoMoje(): Promise<void> {
+  let samo = true;
+  let sporocilo = "Nastavitve »Samo moje naprave« ni mogoče prebrati, zato klica nisem poslala.";
+  try {
+    const m = await import("./moje-naprave.server.ts");
+    samo = await m.samoMojeNaprave();
+    sporocilo = m.SPOROCILO_SAMO_MOJE;
+  } catch {
+    /* ostane zavrnitev */
+  }
+  if (samo) throw new Error(sporocilo);
+}
+
 export async function httpsFetch(url: string, init: RequestInit = {}, timeoutMs = PROVIDER_TIMEOUT_MS, zgornjaMeja = PROVIDER_TIMEOUT_MS): Promise<Response> {
+  await zavrniCeSamoMoje();
   const parsed = new URL(url);
   if (parsed.protocol !== "https:") throw new Error("Klic je dovoljen samo prek https.");
   const rok = Math.max(500, Math.min(Math.min(zgornjaMeja, PROVIDER_TIMEOUT_PRIPONKE_MS), Math.round(timeoutMs)));
@@ -466,6 +484,7 @@ export async function httpsFetch(url: string, init: RequestInit = {}, timeoutMs 
  * Brez toplega bazena (ta je samo za Googlove gostitelje).
  */
 export async function omnirouteFetch(url: string, init: RequestInit = {}, timeoutMs = PROVIDER_TIMEOUT_MS, zgornjaMeja = PROVIDER_TIMEOUT_MS): Promise<Response> {
+  await zavrniCeSamoMoje();
   if (!veljavenNaslovOmniroute(url)) throw new Error("Naslov OmniRoute ni veljaven: http samo za 127.0.0.1 ali localhost, sicer https.");
   const rok = Math.max(500, Math.min(Math.min(zgornjaMeja, PROVIDER_TIMEOUT_PRIPONKE_MS), Math.round(timeoutMs)));
   const zacetek = performance.now();
@@ -505,6 +524,43 @@ function smeBrezDeny(input: ProviderCall, model: string): boolean {
   return input.provider === "openrouter" && input.brezplacniDovoljeni === true && input.vsebinaKlica === false && !input.audio && input.vednoDeny !== true && jeTocnoBrezplacen(model);
 }
 
+/** NALOGA-77: ena tocka odlocitve »moje naprave« (moje-naprave.server.ts). Napaka pri branju = zavrnitev (ob dvomu nic ven). */
+async function zavrnitevZaKlic(provider: BrainProvider, naslov: string | undefined, vsebinaKlica: boolean): Promise<string | null> {
+  try {
+    const { zavrnitevMojihNaprav } = await import("./moje-naprave.server.ts");
+    return await zavrnitevMojihNaprav({ provider, naslov }, vsebinaKlica);
+  } catch {
+    return "Nastavitve »Samo moje naprave« ni mogoče prebrati, zato klica nisem poslala.";
+  }
+}
+
+/** NALOGA-77: Linin lokalni streznik tece samo, ko ga rabimo - zazene se pred klicem (za drug naslov nic). */
+/** false = Linin lokalni naslov brez nasega zivega streznika: ne posljemo (slepi pregled 77 #2, tuj poslusalec na vratih). */
+async function zagotoviLokalneZa(naslov: string | undefined): Promise<boolean> {
+  try {
+    const { zagotoviLokalne } = await import("./lokalni-mozgani.server.ts");
+    return await zagotoviLokalne(naslov);
+  } catch {
+    return false;
+  }
+}
+// »ni dosegljiv« in »pravočasno« sta prehodni napaki (jePrehodnaNapaka): izbira mozganov preklopi na naslednji kandidat (tocka 4).
+const LOKALNI_NI_ZAGNAN = "Lokalni strežnik ni dosegljiv (ni se zagnal), zato klica nisem poslala.";
+const LOKALNI_SE_ZAGANJA = "Lokalni strežnik se še zaganja in ni odgovoril pravočasno.";
+
+/** Zagon lokalnega streznika ne sme drzati klica dlje od roka klica (nalaganje modela lahko traja). */
+async function zagotoviLokalneVRoku(naslov: string | undefined, rokMs: number): Promise<string | null> {
+  let rok: ReturnType<typeof setTimeout> | undefined;
+  const izid = await Promise.race([
+    zagotoviLokalneZa(naslov),
+    new Promise<"rok">((r) => {
+      rok = setTimeout(() => r("rok"), Math.max(500, rokMs));
+    }),
+  ]);
+  clearTimeout(rok);
+  return izid === "rok" ? LOKALNI_SE_ZAGANJA : izid ? null : LOKALNI_NI_ZAGNAN;
+}
+
 export async function callProvider(input: ProviderCall): Promise<RezultatPonudnika> {
   const modelKlica = cleanModel(input.model, input.provider);
   // B3 (lastnik 24. 11. 2026): brezplacen model (lahko uci na pozivih) nikoli ne dobi vsebine klica, ne glede na ponudnika ali prehod.
@@ -515,10 +571,13 @@ export async function callProvider(input: ProviderCall): Promise<RezultatPonudni
   if (jeBrezplacenModel(modelKlica) && input.brezplacniDovoljeni !== true) {
     return { ok: false, sporocilo: "OpenRouter: vklopite stikalo za brezplačne modele." };
   }
-  // Lastnik 21. 11. 2026: tajnica (klici) ne dobi lastnega streznika; velja samo za pogovor z asistentko (vsebinaKlica izrecno false).
-  if (input.provider === "custom" && (input.vsebinaKlica !== false || input.audio)) {
-    return { ok: false, sporocilo: "Lasten strežnik je dovoljen samo za pogovor z asistentko, ne za klice." };
+  // Lasten streznik nima prepisa zvoka. Vsebino klica dobi samo na uporabnikovi napravi (NALOGA-77, lastnik 29. 11. 2026,
+  // nadomesti omejitev 21. 11.); stikalo »Samo moje naprave« zavrne vsak drug ponudnik (moje-naprave.server.ts).
+  if (input.provider === "custom" && input.audio) {
+    return { ok: false, sporocilo: "Lasten strežnik ne prepisuje zvoka." };
   }
+  const zavrnitev = await zavrnitevZaKlic(input.provider, input.naslov, input.vsebinaKlica !== false || Boolean(input.audio));
+  if (zavrnitev) return { ok: false, sporocilo: zavrnitev };
   if (input.priponke?.length && (input.provider === "custom" || input.vsebinaKlica !== false)) {
     return { ok: false, sporocilo: "Priponke so dovoljene samo v pogovoru z asistentko." };
   }
@@ -641,6 +700,8 @@ async function callLastni(input: ProviderCall): Promise<RezultatPonudnika> {
       ...(input.system !== undefined ? { system: input.system } : {}),
       ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
     });
+    const niZagnan = await zagotoviLokalneVRoku(naslov.naslov, input.timeoutMs ?? PROVIDER_TIMEOUT_MS);
+    if (niZagnan) return { ok: false, sporocilo: niZagnan };
     // naloga 69: izrecno daljsi rok velja tudi za lasten streznik
     const response = await lastniFetch(url, input.signal ? { ...init, signal: input.signal } : init, input.timeoutMs, Math.max(PROVIDER_TIMEOUT_MS, input.zgornjiRokMs ?? 0));
     if (response.status >= 300 && response.status < 400) return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
@@ -1433,9 +1494,8 @@ export async function callProviderZOrodji(
   if (jeBrezplacenModel(model) && ponudnik.brezplacniDovoljeni !== true) {
     return { ok: false, sporocilo: "OpenRouter: vklopite stikalo za brezplačne modele." };
   }
-  if (ponudnik.provider === "custom" && vsebinaKlica) {
-    return { ok: false, sporocilo: "Lasten strežnik je dovoljen samo za pogovor z asistentko, ne za klice." };
-  }
+  const zavrnitev = await zavrnitevZaKlic(ponudnik.provider, ponudnik.naslov, vsebinaKlica);
+  if (zavrnitev) return { ok: false, sporocilo: zavrnitev };
 
   let zNaslovom = ponudnik;
   if (ponudnik.provider === "omniroute" && !ponudnik.naslov) {
@@ -1456,6 +1516,8 @@ export async function callProviderZOrodji(
     );
     const reqInit = moznosti.signal ? { ...init, signal: moznosti.signal } : init;
     const rok = moznosti.timeoutMs ?? PROVIDER_TIMEOUT_PRIPONKE_MS;
+    const niZagnan = zNaslovom.provider === "custom" ? await zagotoviLokalneVRoku(zNaslovom.naslov, rok) : null;
+    if (niZagnan) return { ok: false, sporocilo: niZagnan };
     const response =
       zNaslovom.provider === "custom"
         ? await lastniFetch(url, reqInit, rok, PROVIDER_TIMEOUT_PRIPONKE_MS)

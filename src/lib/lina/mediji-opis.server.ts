@@ -57,6 +57,8 @@ export function googlePrevajalnik(projekt: string, moznosti: { fetch?: typeof fe
   return async (opis) => {
     if (!/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(projekt)) return null;
     try {
+      // NALOGA-77: stikalo »Samo moje naprave« - opis ne gre v Google
+      if (await (await import("./moje-naprave.server.ts")).samoMojeNaprave()) return null;
       const { vertexAccessToken } = await import("./adc.server.ts");
       const zeton = await (moznosti.zeton ?? (() => vertexAccessToken()))();
       const llm = moznosti.model === "llm";
