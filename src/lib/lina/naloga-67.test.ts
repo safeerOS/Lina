@@ -604,3 +604,19 @@ describe("naloga 67: najdbe slepega pregleda (krog 4)", () => {
     assert.ok("ok" in r && !r.ok && /»Nikoli« \(Nastavitve > Podatki > Zasebnost\)/.test(r.napaka), JSON.stringify(r));
   });
 });
+
+describe("naloga 67: najdbe slepega pregleda (krog 5, popravki)", () => {
+  it("V1 vrednost za oznako v naslednji vrstici je skrita; »Spin:« ni oznaka", () => {
+    const m = maskirajOpis("Password:\nhunter2 zelo\nSpin: 3 obrati");
+    assert.doesNotMatch(m, /hunter2/);
+    assert.match(m, /Spin: 3 obrati/);
+  });
+
+  it("V2 vmesnik: vsaka izbira razveljavi prejsnji odgovor, napaka prebere pravo stanje, umik takoj, odhod poslje cakajoco", () => {
+    const m = readFileSync(path.join(SRC, "components/lina2/mediji.tsx"), "utf8");
+    assert.match(m, /function izberi\(nov: Stopnja\) \{\s*setSporocilo\(""\);\s*\+\+zahteva\.current;/);
+    assert.match(m, /if \(nov === "nikoli" \|\| nov === "naloga"\) return void spremeni\(nov\);/);
+    assert.match(m, /await zaslonStikaloFn\(\)/);
+    assert.match(m, /if \(zamik\.current !== null && cakajoca\.current\) \{/);
+  });
+});

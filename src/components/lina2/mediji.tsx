@@ -533,23 +533,37 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
       zivo = false;
     };
   }, []);
-  // prehod s puscicami cez stopnje ni izbira: na streznik gre samo stopnja, ki ostane izbrana ZAMIK_MS (ena zahteva)
+  // prehod s puscicami cez visje stopnje ni izbira: visja stopnja gre na streznik sele, ko ostane izbrana 700 ms; nizja (umik) takoj.
+  // Vsaka izbira razveljavi odgovor prejsnje zahteve; ob napaki se prebere pravo stanje streznika.
   const zamik = useRef<number | null>(null);
-  const potrjena = useRef<Stopnja | null>(null);
+  const cakajoca = useRef<Stopnja | null>(null);
   function izberi(nov: Stopnja) {
     setSporocilo("");
-    if (potrjena.current === null) potrjena.current = stopnja;
+    ++zahteva.current;
     setStopnja(nov);
     setCaka(true);
     if (zamik.current !== null) window.clearTimeout(zamik.current);
+    zamik.current = null;
+    cakajoca.current = null;
+    if (nov === "nikoli" || nov === "naloga") return void spremeni(nov);
+    cakajoca.current = nov;
     zamik.current = window.setTimeout(() => {
       zamik.current = null;
+      cakajoca.current = null;
       void spremeni(nov);
     }, 700);
   }
+  // odhod z zaslona pred iztekom zamika: izbira se poslje takoj (ne izgubi se)
+  useEffect(
+    () => () => {
+      if (zamik.current !== null && cakajoca.current) {
+        window.clearTimeout(zamik.current);
+        void nastaviZaslonStikaloFn({ data: { stopnja: cakajoca.current } }).catch(() => undefined);
+      }
+    },
+    [],
+  );
   async function spremeni(nov: Stopnja) {
-    const prej = potrjena.current;
-    potrjena.current = null;
     const moja = ++zahteva.current;
     try {
       const r = await nastaviZaslonStikaloFn({ data: { stopnja: nov } });
@@ -559,8 +573,10 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
       if (nov === "nikoli" || nov === "naloga") setPovzetki([]);
     } catch {
       if (moja !== zahteva.current) return;
-      if (prej) setStopnja(prej);
       setSporocilo(t2("zaslonNapaka"));
+      await zaslonStikaloFn()
+        .then((n) => moja === zahteva.current && setStopnja(n.stopnja))
+        .catch(() => undefined);
     } finally {
       if (moja === zahteva.current) setCaka(false);
     }

@@ -181,8 +181,8 @@ async function nastaviZaslon(root: string, vklop: unknown, stopnja: unknown): Pr
 export function maskirajOpis(s: string): string {
   return s
     .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu, "[skrito]")
-    // vrednost za oznako do konca vrstice (geslo iz vec besed)
-    .replace(/((?:gesl\p{L}*|password|passwort|pin|koda|code|token|api[ _-]?key|kljuc|ključ)\s*[:=][ \t]*)[^\n]+/giu, "$1[skrito]")
+    // vrednost za oznako do konca vrstice (geslo iz vec besed), tudi ce je v naslednji vrstici; oznaka kot cela beseda (ne »Spin:«)
+    .replace(/((?<![\p{L}\p{N}])(?:gesl\p{L}*|password|passwort|pin|koda|code|token|api[ _-]?key|kljuc|ključ)\s*[:=]\s*)[^\n]+/giu, "$1[skrito]")
     // datum (29. 11. 2026, 29.11.2026) ni stevilka
     .replace(/\+?\d[\d \-/.]{5,}\d/g, (m) => (m.replace(/\D/g, "").length >= 7 && !/^(?:\d{1,2}\. ?\d{1,2}\. ?\d{4}|\d{4}-\d{2}-\d{2})$/.test(m) ? "[skrito]" : m));
 }
