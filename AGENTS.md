@@ -2046,3 +2046,23 @@ Preizkusi: `naloga-49-odlog.test.ts`, `naloga-49-sibkejsi.test.ts`, `naloga-49-r
 - Gradnja lastnika iz zavihka brez pregleda: samo predlog z izvorom »lastnik«, strogo `brezPregleda: true`, ne zaupna, ne s »podobne«;
   zapis dobi oznako `brezPregleda`. Lina, telefon in oznaka v pogovoru brez pregleda nikoli ne gradijo.
 - Gradle: `zazeni_preizkuse` zavrne vsak ukaz z gradle/gradlew (podan ali privzet); omejitev: skripta npm, ki sama klice gradlew, ni zaprta.
+
+## Zasebnost po kategorijah, osebni predlogi, opazovanje racunalnika, dnevnik dejanj (naloga 67, 29. 11. 2026; dodatek naloge 58)
+Preizkus: `naloga-67.test.ts`.
+- Nastavitve > Podatki > Zasebnost: locene kategorije s svojim stikalom in razlago; (a) funkcionalno = stikalo naloge 58, (b) osebni
+  predlogi (`predlogi-profil.json`, predlogi.ts/.server.ts) - obe privzeto vklopljeni, neodvisni; analitike za tretje in oglasevanja NI
+  (ni kategorije), nobena izbira ne blokira uporabe. Izklop (b) ustavi stetje in izbrise obiske.
+- Osebni predlog = ploscica na Domovu za zaslon, odprt vsaj 5-krat v 14 dneh (samo stevila po dnevih, samo zasloni s ploscico, ne
+  zacetni/obnovljeni zaslon), z razlogom »Ta predlog, ker ...«, »Manj takih« (prag x2) in »Ne predlagaj vec«. »Pozabi« izbrise obiske,
+  izbiri »Manj takih«/»Ne predlagaj vec« ostaneta. Obiski, izklop in »Pozabi« v odjemalcu v eni verigi (predlogi-odjemalec.ts).
+- Opazovanje racunalnika: stopnje `nikoli | naloga | obcasno | sproti` v zaslon-nastavitve.json (privzeto »naloga«; stara `vklopljen:true`
+  = »naloga«, vse drugo = »nikoli«, nikoli navzgor). Posnetek racunalnika se po opisu IZBRISE (tudi pomanjsana kopija); orodje naloge pove
+  »Gledam okno ..., ker: <namen>«. Posnetki naprave (adb, naloga 43) ostanejo pri nalogi kot dokaz.
+- `obcasno`/`sproti`: opazovalec v ozadju (opazovanje.server.ts, zagon.server.ts) - utrip 1 min, razmik 30 / 2 min (isto okno po 10 min),
+  prvi pogled sele po celem razmiku od izbire stopnje; stopnja se prebere pred posnetkom in tik pred opisom; shrani samo besedilni povzetek
+  (najvec 20, `zakaj` = koda stopnje). Nizja stopnja, »Pozabi« in »Izbrisi povzetke« jih izbrisejo (rod: povzetek na poti se ne zapise).
+- Maskiranje samo v BESEDILU opisa (`maskirajOpis`); zasebna okna po IMENU (prepovedni seznam) - besedilo v vmesniku to pove. ODPRTO za
+  lastnika: dovoljeni seznam aplikacij za `obcasno`/`sproti`.
+- Dnevnik dejanj (dnevnik-dejanj.ts): iz CELEGA stanja naloge (ne iz zadnjih dogodkov), razred iz registra (`razredOrodja`), cilj samo z
+  belega seznama polj (odrezan pove »[+N znakov]«), najvec 200 najnovejsih (vmesnik pove izpuscene), nepreverjena naloga = »ni mogoce
+  preveriti«. Besedilo »kako preklicati« trdi samo, kar koda res omogoca.

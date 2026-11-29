@@ -4,7 +4,8 @@ import { stanjeOrkestratorjaFn, ukazOrkestratorjaFn } from "@/lib/lina/functions
 import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
 import { datumInUra } from "@/lib/lina/ui-videz.ts";
 import { Ikona } from "./domov.tsx";
-import { sl2, t2 } from "./besedila.ts";
+import { sl2, t2, type Beseda2 } from "./besedila.ts";
+import type { DejanjeAgenta, SkupinaDejanja } from "@/lib/lina/dnevnik-dejanj.ts";
 
 const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
 const KONCNE = ["koncano", "ustavljeno", "napaka"];
@@ -196,6 +197,7 @@ function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUk
           </li>
         ))}
       </ol>
+      <DnevnikDejanj dejanja={n.dejanja} izpuscenih={n.dejanjIzpuscenih} />
       {n.potrditev ? (
         <div className="mt-2 rounded-lg border border-[var(--color-rule)] p-2">
           <p className="text-sm">{n.faza === "caka-lastnika" ? t("orkCakaLastnika") : t("orkCakaPotrditev")}: {n.cakanje?.orodje}</p>
@@ -257,5 +259,37 @@ function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUk
           : <button type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => void onUkaz({ vrsta: "izbrisi", id: n.id })}>{t("orkIzbrisi")}</button>}
       </div>
     </li>
+  );
+}
+
+const SKUPINE: SkupinaDejanja[] = ["dostop", "sprememba", "zunanje", "peskovnik"];
+
+/** NALOGA-67: dnevnik dejanj agenta - dostopi, spremembe, zunanje storitve in kako se dejanje prekliče (iz celega stanja naloge). */
+function DnevnikDejanj({ dejanja, izpuscenih }: { dejanja: DejanjeAgenta[] | null; izpuscenih: number }) {
+  // nepreverjena naloga (podtaknjeno ali pokvarjeno stanje): dnevnika ni mogoce preveriti - ne trdi, da dejanj ni
+  if (dejanja === null) return <p className="mt-2 text-xs text-[var(--color-signal)]">{t2("ddNepreverjeno")}</p>;
+  return (
+    <details className="mt-2 rounded-lg border border-[var(--color-rule)] p-2 text-xs">
+      <summary className="cursor-pointer font-medium">{t2("ddNaslov")} ({dejanja.length})</summary>
+      {dejanja.length === 0 ? <p className="mt-1 text-[var(--color-moss)]">{t2("ddPrazno")}</p> : null}
+      {izpuscenih > 0 ? <p className="mt-1 text-[var(--color-moss)]">{t2("ddIzpuscenih").replace("{n}", () => String(izpuscenih))}</p> : null}
+      {SKUPINE.map((sk) => {
+        const d = dejanja.filter((x) => x.skupina === sk);
+        if (!d.length) return null;
+        return (
+          <section key={sk} className="mt-2">
+            <h4 className="font-semibold">{t2(`dd${sk}` as Beseda2)}</h4>
+            <ul className="mt-1 flex flex-col gap-0.5">
+              {d.map((x, i) => (
+                <li key={i} className="break-words">
+                  {x.orodje}{x.cilj ? `: ${x.cilj}` : ""} <span className="text-[var(--color-moss)]">({t2(`dd${x.stanje}` as Beseda2)})</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-[var(--color-moss)]">{t2(`ddPreklic${sk}` as Beseda2)}</p>
+          </section>
+        );
+      })}
+    </details>
   );
 }

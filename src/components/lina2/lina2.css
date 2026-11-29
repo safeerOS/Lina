@@ -1849,3 +1849,17 @@
 :root[data-theme="dark"] .lina-hero-poziv {
   color: #a5b4fc !important;
 }
+
+/* NALOGA-67: osebni predlog na Domovu (pod ploscicami; ne prekrije obraza, kompakten) */
+.lina-osebni-predlog {
+  margin-top: .6rem;
+  padding: .5rem .8rem;
+  border: 1px solid var(--color-rule);
+  border-radius: 1rem;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: .85rem;
+}
+.lina-osebni-predlog-naslov { font-weight: 600; color: var(--color-ink); }
+.lina-osebni-predlog-ker { margin: 0; color: var(--color-moss); font-size: .78rem; line-height: 1.35; }
+.lina-osebni-predlog-gumbi { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .35rem; }

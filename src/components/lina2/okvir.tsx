@@ -20,6 +20,7 @@ import { PrevzetiKliciPanel } from "./prevzeti-klici.tsx";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
 import { t2 } from "./besedila.ts";
 import { cakajocaVprasanja, jeStran, menijStrani, najdiStran, veljavnaStran, type Stran } from "./okvir-meni.ts";
+import { zabeleziObiskZaslona } from "./predlogi-odjemalec.ts";
 import { naloziSpomin, rodSpomina, zapomniSi } from "./spomin.ts";
 import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
 
@@ -51,6 +52,8 @@ export function Lina2Okvir(props: Props) {
   const aktivnaStran = veljavnaStran(stran, nacin);
   // NALOGA-58: brez izrecnega cilja (#stran, ?stran=, zavihek lupine) Lina odpre zadnji zaslon in drsnik, kjer je uporabnik ostal.
   const spominNalozen = useRef(false);
+  // NALOGA-67: zacetni in iz spomina obnovljeni zaslon nista obisk uporabnika
+  const preskociObisk = useRef<string | null>(aktivnaStran);
   const drsniki = useRef<Record<string, number>>({});
   useEffect(() => {
     const izrecno = window.location.hash.length > 1 || new URLSearchParams(window.location.search).has("stran");
@@ -61,6 +64,7 @@ export function Lina2Okvir(props: Props) {
       spominNalozen.current = true;
       const cilj = sp.stran as Stran | null;
       if (!izrecno && cilj && veljavnaStran(cilj, nacin) === cilj) {
+        if (cilj !== prikazana.current) preskociObisk.current = cilj;
         setStran(cilj);
         obnoviDrsnik(cilj);
       }
@@ -71,6 +75,15 @@ export function Lina2Okvir(props: Props) {
   }, []);
   useEffect(() => {
     if (spominNalozen.current) zapomniSi({ stran: aktivnaStran });
+  }, [aktivnaStran]);
+  // NALOGA-67: osebni predlogi - obisk zaslona steje samo, ko ga uporabnik odpre (ne zacetni ali obnovljeni zaslon ob zagonu)
+  useEffect(() => {
+    if (preskociObisk.current === aktivnaStran) {
+      preskociObisk.current = null;
+      return;
+    }
+    preskociObisk.current = null;
+    zabeleziObiskZaslona(aktivnaStran);
   }, [aktivnaStran]);
   useEffect(() => {
     const pozabi = () => {

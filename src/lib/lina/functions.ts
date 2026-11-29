@@ -1699,12 +1699,65 @@ export const zaslonStikaloFn = createServerFn({ method: "GET" }).handler(async (
 });
 
 export const nastaviZaslonStikaloFn = createServerFn({ method: "POST" })
-  .validator((data: { vklop?: unknown }) => data)
+  .validator((data: { vklop?: unknown; stopnja?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
     const { nastaviZaslonLastnik } = await import("./zaslon-naprave.server.ts");
-    return nastaviZaslonLastnik(data?.vklop, await sessionToken());
+    // NALOGA-67: stopnja opazovanja (nikoli / naloga / obcasno / sproti) ali stara oblika vklop
+    return nastaviZaslonLastnik(data?.vklop, await sessionToken(), undefined, data?.stopnja);
+  });
+
+// --- NALOGA-67: povzetki opazovanja racunalnika (stopnji »Obcasni povzetki« in »Sproti«), samo lastnik.
+export const povzetkiOpazovanjaFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { povzetkiOpazovanjaLastnik } = await import("./opazovanje.server.ts");
+  return povzetkiOpazovanjaLastnik(await sessionToken());
+});
+
+export const pozabiPovzetkeOpazovanjaFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { pozabiPovzetkeLastnik } = await import("./opazovanje.server.ts");
+  return pozabiPovzetkeLastnik(await sessionToken());
+});
+
+// --- NALOGA-67: osebni predlogi iz uporabe v Lini (lokalno, samo lastni dogodki), samo lastnik.
+export const stanjePredlogovFn = createServerFn({ method: "POST" })
+  .validator((data: { pripete?: unknown; dovoljene?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { stanjePredlogov } = await import("./predlogi.server.ts");
+    return stanjePredlogov(data?.pripete, await sessionToken(), undefined, undefined, data?.dovoljene);
+  });
+
+export const zabeleziObiskFn = createServerFn({ method: "POST" })
+  .validator((data: { stran?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { zabeleziObiskLastnik } = await import("./predlogi.server.ts");
+    return zabeleziObiskLastnik(data?.stran, await sessionToken());
+  });
+
+export const odzivNaPredlogFn = createServerFn({ method: "POST" })
+  .validator((data: { odziv?: unknown; ploscica?: unknown; pripete?: unknown; dovoljene?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { odzivNaPredlogLastnik } = await import("./predlogi.server.ts");
+    return odzivNaPredlogLastnik(data?.odziv, data?.ploscica, data?.pripete, await sessionToken(), undefined, undefined, data?.dovoljene);
+  });
+
+export const nastaviPredlogeFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviPredlogeLastnik } = await import("./predlogi.server.ts");
+    return nastaviPredlogeLastnik(data?.vklop, await sessionToken());
   });
 
 // --- 22. 11. 2026: samoucenje Line (privzeto vklopljeno, lastnik): stikalo, seznam naucenih tem, pozabi temo / vse.
