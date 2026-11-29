@@ -178,9 +178,10 @@ class LinaNePozabljaTest {
     }
 
     @Test
-    fun `stevec - najvec 10 na nalogo in ustavitev lastnika`() {
+    fun `stevec - najvec 2 na nalogo, naloga 41 - 4 sporocila agent-agent, in ustavitev lastnika`() {
         val s = SamodejniOdgovor.Stevec()
-        repeat(10) { assertTrue(s.porabi("n1")) }
+        assertEquals(2, SamodejniOdgovor.NAJVEC_NA_NALOGO)
+        repeat(2) { assertTrue(s.porabi("n1")) }
         assertFalse(s.porabi("n1"))
         assertTrue(s.porabi("n2"))
         s.ustavi("n2")

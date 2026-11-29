@@ -535,6 +535,8 @@
     <string name="assistant_claude_asks">Claude Code sprašuje: »%1$s«\n%2$s Odgovori v zavihku Računalnik.</string>
     <string name="assistant_auto_off">Samodejne odgovore za to nalogo si ustavil.</string>
     <string name="assistant_auto_limit">Lina je v tej nalogi odgovorila že %1$d-krat.</string>
+    <string name="assistant_secret_confirm">Sporočilo vsebuje nekaj, kar je videti kot skrivnost (%1$s). Ga res pošljem računalniku?</string>
+    <string name="assistant_secret_send_once">Pošlji enkrat</string>
     <string name="assistant_auto_no_brain">Lina nima nastavljenega modela.</string>
     <string name="assistant_auto_busy">Pošiljanje je zasedeno.</string>
     <!-- Kljuc OpenRouter samo za asistentko (lastnik 24. 11. 2026) -->

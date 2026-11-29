@@ -343,6 +343,8 @@ class DialerActivity : Activity() {
         // Opozorilo prvo v vrsti; enkrat na odprtje (»Pozneje« se ob vracanju iz nastavitev ali zasuku ne ponovi).
         if (opozorilo.trebaObOdprtju()) vrstaOken = vrstaOken.dodaj(si.safeer.lina.samostojna.OknoZagona.OPOZORILO)
         si.safeer.lina.asistent.SinhronizacijaZLino.zazeni(this)
+        // naloga 41 (tocka 6): kar je Lina medtem sama odgovorila ali pustila lastniku - en povzetek ob odprtju
+        if (::asistent.isInitialized) asistent.povzetekSamodejnih.prevzemi()?.let { asistent.dodaj(it); renderAssistant() }
         notifyMissedWithoutPermission()
         renderSteps()
         renderLines()
@@ -988,11 +990,21 @@ class DialerActivity : Activity() {
         SporociloNapake.NEZNAN_IZID -> R.string.assistant_err_unknown
     }
 
-    private fun sendTask() {
+    private fun sendTask(skrivnostDovoljena: Boolean = false) {
         // Claude Code caka odgovor: besedilo gre v ISTO nalogo (POST /nadaljuj), ne kot nova naloga.
         val odgovor = AsistentPrikaz.izracunaj(asistent.stanje()).odgovor
         // Brez »Razumem« kljuc naprave naloge ne podpise (Podpisnik); tu samo jasno sporocilo namesto »ni dosegljiv«.
         if (!si.safeer.lina.config.OpozoriloShramba(this).smeDelati()) { toast(getString(R.string.builds_need_warning)); opozorilo.pokazi(); return }
+        // naloga 41: skrivnost (kljuc, geslo, zeton) gre racunalniku samo, ce jo lastnik dovoli za TO sporocilo
+        val zadetki = si.safeer.lina.samostojna.VarovalaAgentov.pregledOdhodnega(assistantTaskInput.text.toString())
+        if (zadetki.isNotEmpty() && !skrivnostDovoljena) {
+            AlertDialog.Builder(this)
+                .setMessage(getString(R.string.assistant_secret_confirm, si.safeer.lina.samostojna.VarovalaAgentov.opisZadetkov(zadetki)))
+                .setPositiveButton(R.string.assistant_secret_send_once) { _, _ -> sendTask(skrivnostDovoljena = true) }
+                .setNegativeButton(android.R.string.cancel, null)
+                .pokaziVarno()
+            return
+        }
         val ok = if (odgovor) asistent.nadaljuj(assistantTaskInput.text.toString()) else asistent.poslji(assistantTaskInput.text.toString())
         if (!ok) return toast(getString(R.string.assistant_bad_text))
         assistantTaskInput.setText("")
@@ -1000,7 +1012,7 @@ class DialerActivity : Activity() {
 
     /**
      * Claude Code je vprasal (lastnik 23. 11. 2026 »Lina sama odgovori Claude Code«): Lina odgovori iz nacrta, zapiskov in pogovora.
-     * Meje v kodi (SamodejniOdgovor): najvec 10 na nalogo, nikoli odobritev, brisanje, push ali sudo; ce ne ve, vprasa lastnika.
+     * Meje v kodi (SamodejniOdgovor): najvec 2 na nalogo (4 sporocila agent-agent, naloga 41), nikoli odobritev, brisanje, push ali sudo; ce ne ve, vprasa lastnika.
      * Deluje, dokler je aplikacija odprta (poizvedovanje se ustavi z zaslonom) - NEPREVERJENO na napravi.
      */
     private fun samodejnoOdgovori(id: String, naloga: String, vprasanje: String, izid: Boolean = false) {
@@ -1012,7 +1024,10 @@ class DialerActivity : Activity() {
             else -> null
         }
         // pregled izida brez mozganov ali po meji: nic (naloga je koncana, lastnik izid vidi)
-        if (razlogBrez != null) return if (izid) Unit else vprasajLastnika(vprasanje, razlogBrez)
+        if (razlogBrez != null) {
+            if (!izid) asistent.povzetekSamodejnih.prepustila(razlogBrez) // naloga 41: povzetek ob naslednjem odprtju
+            return if (izid) Unit else vprasajLastnika(vprasanje, razlogBrez)
+        }
         samostojniPogled.odgovoriClaudeCode(naloga, vprasanje, izid) { o ->
             when (o) {
                 is si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev.Koncano -> Unit
@@ -1020,8 +1035,12 @@ class DialerActivity : Activity() {
                     // lastnik je medtem morda ze odgovoril, ustavil ali dal novo nalogo: takrat Lina ne poslje nicesar
                     if (asistent.nalogaZaOdgovor() == id && (asistent.cakaOdgovor || izid) && s.porabi(id)) {
                         if (!asistent.nadaljuj(o.besedilo, samodejno = true)) vprasajLastnika(vprasanje, getString(R.string.assistant_auto_busy))
+                        else asistent.povzetekSamodejnih.odgovorila(o.besedilo)
                     }
-                is si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev.VprasajLastnika -> vprasajLastnika(vprasanje, o.razlog)
+                is si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev.VprasajLastnika -> {
+                    asistent.povzetekSamodejnih.prepustila(o.razlog)
+                    vprasajLastnika(vprasanje, o.razlog)
+                }
             }
             renderAssistant()
         }
