@@ -93,6 +93,9 @@ VNOS_ZASLONA = re.compile(r"org\.a11y|/dev/uinput|xtest\.fake_input|fake_input|X
                           re.IGNORECASE)
 # ime, razbito z znaki lupine (xd$(:)otool, x\<nl>dotool): po odstranitvi vsega razen crk in stevk
 STISNJENA_IMENA = ("xdotool", "ydotool", "pyatspi", "pyautogui", "xmacroplay", "kdotool", "gdotool")
+# programi, ki ime orodja za vnos smejo omeniti kot podatek (grep Atspi, which xdotool, cat zapiski.txt)
+OMENJANJE_DOVOLJENO = {"ls", "cat", "head", "tail", "wc", "stat", "pwd", "whoami", "id", "uname", "df", "du", "realpath", "readlink",
+                       "sha256sum", "grep", "egrep", "fgrep", "which", "whereis", "whatis", "apt-cache", "dpkg-query"}
 RAZLOG_VNOSA = "vnos v okna gre samo prek orodij za upravljanje zaslona (dovoljeno okno, Dovoli enkrat)"
 
 
@@ -101,9 +104,11 @@ def je_vnos_zaslona(argv: list[str]) -> bool:
     preverijo samo vzorci D-Bus in uinput. Vsi drugi programi (lupina, tolmac, find -exec ...) se preverijo v celoti."""
     program = os.path.basename(argv[0]) if argv else ""
     # grep in rg nista »branje« (rekurzivni izpis doma, slepi pregled 40 F4), vnosa pa ne moreta izvesti
-    # which, man, apt-cache, dpkg-query: samo opis programa (»ali je xdotool namescen«); dpkg sam ne (-i namesti)
-    bralni = (program in BRALNI_PROGRAMI or program in ("grep", "egrep", "fgrep", "rg", "which", "whereis", "man", "whatis", "apt-cache", "dpkg-query")) and not (
-        program == "find" and any(a in FIND_NEBRALNE for a in argv[1:]))
+    # samo programi, ki ne morejo zagnati drugega programa (brez find, git, man, rg: -exec, alias, -P, --pre), in samo po imenu (ne /tmp/cat)
+    bralni = bool(argv) and "/" not in argv[0] and program in OMENJANJE_DOVOLJENO
+    # D-Bus Eval lupine, razbit na argumente (busctl ... org.gnome.Shell ... Eval)
+    if any(re.search(r"org\.(?:Cinnamon|gnome\.Shell)", a, re.IGNORECASE) for a in argv) and any(re.fullmatch(r"(?i)eval", a) for a in argv):
+        return True
     for a in argv:
         n = re.sub(r"\$\{?IFS\}?", " ", a).replace("\\", "").replace("'", "").replace('"', "")
         if VNOS_ZASLONA.search(n):

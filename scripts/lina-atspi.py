@@ -306,12 +306,17 @@ def ukaz_okno(Atspi, arg):
     na_mestu = [(a, o) for a, o in kand if ujema(o)]
     if not na_mestu:
         napaka("ni_okna", "okno s tem naslovom ni na mestu potrjenega okna")
+    # dve okni z istim naslovom na skoraj istem mestu: ne ugibaj (ospredje bi izbralo okno, ki ga lastnik ni potrdil)
     if len(na_mestu) > 1:
-        aktivna = [(a, o) for a, o in na_mestu if o.get_state_set().contains(Atspi.StateType.ACTIVE)]
-        if len(aktivna) != 1:
-            napaka("dvoumno", "vec oken z enakim naslovom na istem mestu")
-        na_mestu = aktivna
+        napaka("dvoumno", "vec oken z enakim naslovom na istem mestu")
     a, o = na_mestu[0]
+    # je okno X11 v ospredju, mora biti tudi okno AT-SPI aktivno (_NET_WM_PID in naslov lahko podtakne druga aplikacija)
+    try:
+        aktivno = o.get_state_set().contains(Atspi.StateType.ACTIVE)
+    except Exception:  # noqa: BLE001
+        aktivno = False
+    if arg.get("aktivno") is True and not aktivno:
+        napaka("ni_okna", "okno v ospredju ni aktivno okno te aplikacije v drevesu dostopnosti")
     if ime_vodila(a) is None or not vid(o):
         napaka("napaka", "okno nima imena na vodilu dostopnosti")
     preveri_zasebno(arg, a, o)
