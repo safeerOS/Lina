@@ -76,7 +76,11 @@ object TajnicaZdravje {
     }
 
     /** Slepi pregled n93 (3): projekt Google je shranjen - sele zdaj preverba vidi popolno prijavo in rdece izgine. */
-    fun poPripravljenemProjektu(c: Context) = vOzadju(c)
+    fun poPripravljenemProjektu(c: Context) {
+        // Uspesna prijava je izmerjena veljavnost: lepljiva ZAVRNJENO + NEZNANO ne sme ohraniti rdecega (svetovalec n93).
+        shramba(c).edit().putString(K_GOOGLE, Google.VELJA.name).apply()
+        vOzadju(c)
+    }
 
     /** Slepi pregled n93 (2): uspesna seznanitev ali zagon lupine - kljuc velja, rdece in obvestilo izgineta takoj. */
     fun poSeznanitvi(c: Context) {
@@ -91,7 +95,7 @@ object TajnicaZdravje {
 
     /** Vrnitev v aplikacijo: najvec vsakih 5 min; obIzidu tece na niti preverbe. */
     fun obVrnitvi(c: Context, obIzidu: () -> Unit) {
-        if (!ZdravjeTajnice.preveriObVrnitvi(shramba(c).getLong(K_ZADNJA, 0L), System.currentTimeMillis())) return
+        if (!ZdravjeTajnice.preveriObVrnitvi(shramba(c).getLong(K_ZADNJA, 0L), System.currentTimeMillis(), skupno(c))) return
         vOzadju(c, obIzidu)
     }
 
@@ -222,9 +226,11 @@ object TajnicaZdravje {
         },
     )
 
+    /** Prva shranjena NAPAKA (rdeca vrstica in njen dotik). */
+    fun prvaNapaka(c: Context): Vzrok? = runCatching { Vzrok.valueOf(shramba(c).getString(K_NAPAKA, null) ?: "") }.getOrNull()
+
     /** Besedilo rdece vrstice prvega zaslona: prva NAPAKA (ne prva tezava). */
-    fun besediloStanja(c: Context): String? =
-        runCatching { Vzrok.valueOf(shramba(c).getString(K_NAPAKA, null) ?: "") }.getOrNull()?.let { besedilo(c, it) }
+    fun besediloStanja(c: Context): String? = prvaNapaka(c)?.let { besedilo(c, it) }
 
     private fun obvesti(c: Context, v: Vzrok): Boolean =
         objavi(c, ID_OBVESTILA, besedilo(c, v), Intent(c, DialerActivity::class.java).setAction(ODPRI).putExtra(EXTRA_VZROK, v.name))

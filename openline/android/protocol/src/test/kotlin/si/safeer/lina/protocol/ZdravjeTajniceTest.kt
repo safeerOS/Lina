@@ -127,6 +127,10 @@ class ZdravjeTajniceTest {
         assertFalse(ZdravjeTajnice.preveriObVrnitvi(zdaj - 60_000, zdaj))
         assertTrue(ZdravjeTajnice.preveriObVrnitvi(zdaj - ZdravjeTajnice.NAJMANJ_MED_PREVERBAMI_MS, zdaj))
         assertTrue(ZdravjeTajnice.preveriObVrnitvi(zdaj + 60_000, zdaj), "premaknjena ura ne sme ustaviti preverbe")
+        for (s in listOf(Stanje.NAPAKA, Stanje.NI_NASTAVLJENO, Stanje.NEZNANO)) {
+            assertTrue(ZdravjeTajnice.preveriObVrnitvi(zdaj - 60_000, zdaj, s), "vrnitev iz popravka ($s) se preveri takoj")
+        }
+        assertFalse(ZdravjeTajnice.preveriObVrnitvi(zdaj - 60_000, zdaj, Stanje.POVEZANO))
     }
 
     @Test

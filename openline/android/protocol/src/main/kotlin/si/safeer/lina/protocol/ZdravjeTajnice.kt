@@ -103,8 +103,12 @@ object ZdravjeTajnice {
     /** Isti vzrok obvestimo enkrat; ko izgine, se pozabi, da naslednja odpoved spet obvesti. */
     fun najObvesti(vzrok: Vzrok?, zadnji: String?): Boolean = vzrok != null && vzrok.name != zadnji
 
-    /** Ob vrnitvi v aplikacijo: preveri, ce je zadnja preverba starejsa od NAJMANJ_MED_PREVERBAMI_MS (ali je ni bilo). */
-    fun preveriObVrnitvi(zadnjaMs: Long, zdajMs: Long): Boolean = zadnjaMs <= 0 || zdajMs - zadnjaMs >= NAJMANJ_MED_PREVERBAMI_MS || zdajMs < zadnjaMs
+    /**
+     * Ob vrnitvi v aplikacijo: preveri, ce je zadnja preverba starejsa od NAJMANJ_MED_PREVERBAMI_MS (ali je ni bilo). Ce zadnje
+     * stanje ni zeleno, vedno: uporabnik se pogosto vraca prav iz popravka (vloga, dovoljenje, prijava) in rdece mora izginiti takoj.
+     */
+    fun preveriObVrnitvi(zadnjaMs: Long, zdajMs: Long, zadnje: Stanje = Stanje.POVEZANO): Boolean =
+        zadnje != Stanje.POVEZANO || zadnjaMs <= 0 || zdajMs - zadnjaMs >= NAJMANJ_MED_PREVERBAMI_MS || zdajMs < zadnjaMs
 
     /** Kratka nova povezava ADB: nikoli med klicem (odklop bi lahko vzel zvok) in samo, ce je Lina seznanjena. */
     fun smePreskusitiAdb(seznanjeno: Boolean, klicTece: Boolean): Boolean = seznanjeno && !klicTece

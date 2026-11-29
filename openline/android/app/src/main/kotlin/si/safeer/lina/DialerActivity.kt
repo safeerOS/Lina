@@ -476,6 +476,12 @@ class DialerActivity : Activity() {
     private fun bindViewsNaprej() {
         connectionDot = findViewById(R.id.connectionDot)
         connectionText = findViewById(R.id.connectionText)
+        // Naloga 93: rdeca vrstica pravi »Tapnite ...«: dotik odpre resitev prve napake (kot obvestilo).
+        connectionText.setOnClickListener {
+            if (si.safeer.lina.shell.TajnicaZdravje.skupno(this) == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA) {
+                si.safeer.lina.shell.TajnicaZdravje.prvaNapaka(this)?.let { odpriResitevZdravja(it.name) }
+            }
+        }
         stepRole = Step(findViewById(R.id.stepRole), 1, getString(R.string.step_role_title))
         stepServer = Step(findViewById(R.id.stepServer), 2, getString(R.string.step_server_title))
         stepAudio = Step(findViewById(R.id.stepAudio), 3, getString(R.string.step_audio_title))
