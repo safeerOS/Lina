@@ -266,6 +266,22 @@ describe("NALOGA-85: dnevna meja - streznik", () => {
     assert.equal(await readFile(pot, "utf8"), prej, "stevec na disku ni prepisan");
   });
 
+  it("slepi pregled #9: neuspel zapis nastavitve lastnik izve (ne lazen uspeh); stevec klica zapis prezre", async () => {
+    const { dir, token } = await pripravi();
+    await stanjeMejePorabe(token, dir, zdaj); // stanje nalozeno, nato mapa brez pisanja
+    if (process.getuid?.() === 0) return;
+    await chmod(dir, 0o500);
+    try {
+      await assert.rejects(writeFile(path.join(dir, "kontrola.txt"), "x"), "kontrola: v mapo res ni mogoce pisati");
+      await assert.rejects(shraniMejoPorabe({ dnevnaMejaZetonov: 50_000 }, token, dir));
+      await assert.rejects(nadaljujPorabaDanes(token, dir, zdaj));
+    } finally {
+      await chmod(dir, 0o700);
+    }
+    await shraniMejoPorabe({ dnevnaMejaZetonov: 50_000 }, token, dir);
+    assert.equal((await stanjeMejePorabe(token, dir, zdaj)).dnevnaMejaZetonov, 50_000, "po popravku pravic zapis uspe (vrsta zapisov ni obtičala)");
+  });
+
   it("nastavitve in pregled samo za lastnika", async () => {
     const { dir } = await pripravi();
     await assert.rejects(shraniMejoPorabe({ vklop: false }, null, dir));
