@@ -12,7 +12,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import type { KlicOrodja, RezultatOrodij, SporociloOrodja } from "./providers.ts";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 
@@ -65,6 +65,12 @@ function scenarij(koraki: Array<RezultatOrodij | ((s: SporociloOrodja[]) => Rezu
 const izidOrodja = (s: { sporocila: SporociloOrodja[] }, ime: string) =>
   s.sporocila.filter((x): x is Extract<SporociloOrodja, { vloga: "orodje" }> => x.vloga === "orodje" && x.ime === ime).map((x) => String(x.rezultat));
 
+// ciscenje: padel preizkus (npr. Kernel se ni ugasnil) ne pusti procesa, ki bi drzal tek preizkusov odprt
+const zagnani: Array<{ ustavi: () => Promise<boolean> }> = [];
+after(async () => {
+  for (const u of zagnani) await u.ustavi().catch(() => false);
+});
+
 /** Locene mape: podatki Line, dom (HOME Kernela), bin z laznim adb in programom »zabelezi« (steje izvedbe). */
 async function okolje() {
   assert.equal(typeof K.upraviteljKernela, "function", "Lina nima upravitelja Lina-Kernel (zagon po potrebi)");
@@ -90,6 +96,7 @@ async function okolje() {
     path: `${bin}:/usr/bin:/bin`,
     casovnik: { nastavi: (fn: () => void) => ((cas.fn = fn), 1), pocisti: () => (cas.fn = null) },
   });
+  zagnani.push(u);
   const orodja = K.orodjaKernela(root) as OrodjeOrkestratorja[];
   const nov = (koraki: Parameters<typeof scenarij>[0], dodatna: OrodjeOrkestratorja[] = []) =>
     O.ustvariOrkestrator(root, { oceni: null, ucenje: null, imaGeslo: async () => true, klicModela: scenarij(koraki), orodja: [...orodja, ...dodatna] });
