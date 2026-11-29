@@ -635,10 +635,15 @@ class DialerActivity : Activity() {
     }
 
     /** Naloga 89: dotik obvestila o seznanitvi ADB - ponovna seznanitev ali zaslon Brezzicno odpravljanje napak. */
-    private fun odpriSeznanitev(i: Intent?): Boolean = when (i?.action) {
-        si.safeer.lina.shell.AdbKeyWatch.SEZNANI -> { startAudioSetup(); true }
-        si.safeer.lina.shell.AdbKeyWatch.BREZZICNO -> { openWirelessDebugging(); true }
-        else -> false
+    private fun odpriSeznanitev(i: Intent?): Boolean {
+        val akcija = i?.action
+        if (akcija != si.safeer.lina.shell.AdbKeyWatch.SEZNANI && akcija != si.safeer.lina.shell.AdbKeyWatch.BREZZICNO) return false
+        // Aktivnost je izvozena: brez Lininega zetona (samo v nase PendingIntent) akcijo prezri (slepi pregled n89, najdba 2).
+        if (!si.safeer.lina.shell.AdbKeyWatch.namenJeLinin(this, i)) return true
+        // Ponovno ustvarjanje iz Nedavnih ne sme znova sprozti seznanitve (najdba 3).
+        setIntent(Intent(i).apply { action = null; removeExtra(si.safeer.lina.shell.AdbKeyWatch.EXTRA_ZETON) })
+        if (akcija == si.safeer.lina.shell.AdbKeyWatch.SEZNANI) startAudioSetup() else openWirelessDebugging()
+        return true
     }
 
     /** Dotik obvestila »Na voljo je Lina X.Y.Z«: Nastavitve > Posodobitev z gumbom Posodobi. */

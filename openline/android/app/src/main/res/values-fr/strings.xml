@@ -137,7 +137,7 @@
     <string name="adbkey_wireless_off">Le débogage sans fil est désactivé : Lina ne peut pas relancer l’audio des appels. Appuyez pour l’activer.</string>
     <string name="adbkey_pair_note_general">Si Android supprime cette association, Lina vous prévient tout de suite.</string>
     <string name="adbkey_switch">Me prévenir avant qu’Android supprime l’association de l’audio des appels</string>
-    <string name="adbkey_switch_note">Par défaut, Android supprime les associations de débogage sans fil après 7 jours, même si elles sont utilisées. Lina vérifie deux fois par jour, vous prévient la veille et vous signale quand le débogage sans fil est désactivé. Si l’association est perdue, Lina vous prévient toujours.</string>
+    <string name="adbkey_switch_note">Par défaut, Android supprime les associations de débogage sans fil après 7 jours, même si elles sont utilisées. Lina vérifie environ deux fois par jour, vous prévient environ un jour avant et vous signale quand le débogage sans fil est désactivé. Si l’association est perdue, Lina vous prévient toujours.</string>
     <string name="adbkey_lost_status">Android a supprimé l’association de Lina : Lina ne peut plus entendre ni parler pendant les appels. Appuyez sur le bouton ci-dessous pour associer à nouveau.</string>
     <plurals name="adbkey_pair_note">
         <item quantity="one">Android supprime cette association de lui-même après %1$d jour ; Lina vous prévient la veille et tout de suite si elle disparaît.</item>

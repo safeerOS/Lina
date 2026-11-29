@@ -137,7 +137,7 @@
     <string name="adbkey_wireless_off">Il debug wireless è disattivato, quindi Lina non può riavviare l’audio delle chiamate. Tocca per attivarlo.</string>
     <string name="adbkey_pair_note_general">Se Android rimuove questo accoppiamento, Lina ti avvisa subito.</string>
     <string name="adbkey_switch">Avvisami prima che Android rimuova l’accoppiamento dell’audio delle chiamate</string>
-    <string name="adbkey_switch_note">Per impostazione predefinita Android rimuove gli accoppiamenti del debug wireless dopo 7 giorni, anche se usati. Lina controlla due volte al giorno, ti avvisa un giorno prima e ti dice quando il debug wireless è disattivato. Se l’accoppiamento si perde, Lina ti avvisa sempre.</string>
+    <string name="adbkey_switch_note">Per impostazione predefinita Android rimuove gli accoppiamenti del debug wireless dopo 7 giorni, anche se usati. Lina controlla circa due volte al giorno, ti avvisa circa un giorno prima e ti dice quando il debug wireless è disattivato. Se l’accoppiamento si perde, Lina ti avvisa sempre.</string>
     <string name="adbkey_lost_status">Android ha rimosso l’accoppiamento di Lina, quindi Lina non può sentire né parlare nelle chiamate. Tocca il pulsante qui sotto per accoppiare di nuovo.</string>
     <plurals name="adbkey_pair_note">
         <item quantity="one">Android rimuove da solo questo accoppiamento dopo %1$d giorno; Lina ti avvisa un giorno prima e subito se non c’è più.</item>

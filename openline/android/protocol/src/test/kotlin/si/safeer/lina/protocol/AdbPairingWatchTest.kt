@@ -101,6 +101,19 @@ class AdbPairingWatchTest {
     }
 
     @Test
+    fun `tuja aplikacija brez zetona ne sprozi seznanitve`() {
+        val z = "4f2c-zeton"
+        assertFalse(AdbPairingWatch.acceptsNoticeIntent(null, z))
+        assertFalse(AdbPairingWatch.acceptsNoticeIntent("", z))
+        assertFalse(AdbPairingWatch.acceptsNoticeIntent("ugibano", z))
+        assertFalse(AdbPairingWatch.acceptsNoticeIntent("", ""))
+        assertTrue(AdbPairingWatch.acceptsNoticeIntent(z, z))
+        val prej = SecretCompare.compares.get()
+        AdbPairingWatch.acceptsNoticeIntent("ugibano", z)
+        assertTrue(SecretCompare.compares.get() > prej, "primerjava zetona mora iti skozi SecretCompare")
+    }
+
+    @Test
     fun `stavek ob seznanitvi - dnevi iz nastavitve`() {
         assertEquals(7L, AdbPairingWatch.daysForNote(week))
         assertEquals(1L, AdbPairingWatch.daysForNote(day))

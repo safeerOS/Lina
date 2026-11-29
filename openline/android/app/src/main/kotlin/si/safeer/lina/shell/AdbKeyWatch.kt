@@ -34,7 +34,10 @@ object AdbKeyWatch {
     private const val K_ZADNJE = "zadnje_obvestilo"
     private const val K_IZGUBLJENO = "izgubljeno"
     private const val ID_NALOGE = 8901
-    private const val ID_OBVESTILA = 7005
+    // 7005 ze uporablja LokalniPrehodUpravljalnik (slepi pregled n89, najdba 1): obvestili bi se prepisali.
+    private const val ID_OBVESTILA = 7007
+    private const val K_ZETON = "zeton_namena"
+    const val EXTRA_ZETON ="si.safeer.lina.extra.ZETON_SEZNANITVE"
     private const val KANAL = "shell"
     private const val NASTAVITEV_CAS = "adb_allowed_connection_time"
     private const val NASTAVITEV_BREZZICNO = "adb_wifi_enabled"
@@ -44,6 +47,16 @@ object AdbKeyWatch {
     const val BREZZICNO = "si.safeer.lina.ODPRI_BREZZICNO"
 
     private fun shramba(c: Context) = c.applicationContext.getSharedPreferences(SHRAMBA, Context.MODE_PRIVATE)
+
+    /**
+     * DialerActivity je izvozena: akcijo SEZNANI/BREZZICNO sprejme samo z zetonom, ki ga nosi le Linina PendingIntent
+     * (nespremenljiva; tuja aplikacija njene vsebine ne prebere). Slepi pregled n89, najdba 2.
+     */
+    private fun zeton(c: Context): String = shramba(c).getString(K_ZETON, null) ?: java.util.UUID.randomUUID().toString().also {
+        shramba(c).edit().putString(K_ZETON, it).apply()
+    }
+
+    fun namenJeLinin(c: Context, i: Intent?): Boolean = AdbPairingWatch.acceptsNoticeIntent(i?.getStringExtra(EXTRA_ZETON), zeton(c))
 
     fun vklopljeno(c: Context): Boolean = shramba(c).getBoolean(K_VKLOP, true)
 
@@ -144,7 +157,7 @@ object AdbKeyWatch {
             Verdict.WIRELESS_OFF -> c.getString(R.string.adbkey_wireless_off) to BREZZICNO
             Verdict.QUIET -> return false
         }
-        val namen = Intent(c, DialerActivity::class.java).setAction(dejanje).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val namen = Intent(c, DialerActivity::class.java).setAction(dejanje).putExtra(EXTRA_ZETON, zeton(c)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pi = PendingIntent.getActivity(c, ID_OBVESTILA, namen, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(c, KANAL)
             .setSmallIcon(R.drawable.ic_stat_lina)

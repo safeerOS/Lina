@@ -4,13 +4,15 @@ package si.safeer.lina.protocol
  * Naloga 89: Android po `adb_allowed_connection_time` (privzeto 7 dni) sam odstrani kljuc brezzicnega odpravljanja napak.
  * AOSP (AdbDebuggingManager, Android 14 in 16): cas kljuca nastavi onPairingResult (seznanitev); povezava prek Wi-Fi TLS
  * (sporocilo WE z vrsto WIFI -> MSG_WIFI_DEVICE_CONNECTED) ga NE osvezi, dnevna naloga osvezi samo mConnectedKeys (USB/klasicni).
- * Zato kljuca s povezavo ne moremo ohranjati: dan pred iztekom opomnimo, ob izgubi ali izklopu takoj obvestimo. Nikoli tiho.
+ * Zato kljuca s povezavo ne moremo ohranjati: priblizno dan pred iztekom opomnimo, ob izgubi ali izklopu takoj obvestimo.
+ * Brez dovoljenja za obvestila (Android 13+) ostane samo napis v aplikaciji; dovoljenje Lina zahteva ob seznanitvi.
+ * JobScheduler periodo lahko zamakne (Doze), zato ob vsakem odprtju Line preverba tece tudi takoj.
  */
 object AdbPairingWatch {
     /** Settings.Global.DEFAULT_ADB_ALLOWED_CONNECTION_TIME. */
     const val DEFAULT_ALLOWED_MS = 604_800_000L
     const val DAY_MS = 86_400_000L
-    /** Opomnik toliko pred iztekom; naloga tece na PERIOD_MS, zato opomnik pride vsaj 12 h pred iztekom. */
+    /** Opomnik toliko pred iztekom; naloga tece na PERIOD_MS (sistem jo lahko zamakne), cilj je vsaj 12 h pred iztekom. */
     const val WARN_BEFORE_MS = DAY_MS
     const val PERIOD_MS = 12 * 3_600_000L
 
@@ -59,6 +61,13 @@ object AdbPairingWatch {
      * (prej je ShellLauncher le tiho postavil paired=false). Stikalo tega ne izklopi: izguba ni nikoli tiha.
      */
     fun notifyOnPairingRequired(wasPaired: Boolean): Boolean = wasPaired
+
+    /**
+     * Izvozena aktivnost sprejme akcijo iz obvestila le z zetonom, ki ga nosi samo Linina PendingIntent (slepi pregled n89, 2).
+     * Brez zetona ali s prazno vrednostjo nikoli; primerjava v konstantnem casu.
+     */
+    fun acceptsNoticeIntent(received: String?, expected: String): Boolean =
+        !received.isNullOrEmpty() && expected.isNotEmpty() && SecretCompare.equals(received, expected)
 
     /** Stevilo dni za stavek ob seznanitvi; null = Android ne odstranjuje (0) ali manj kot dan. */
     // shortcut: pod enim dnem (preizkusna vrednost) stavka z dnevi ni, takrat velja splosni stavek.

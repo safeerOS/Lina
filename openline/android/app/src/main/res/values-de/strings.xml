@@ -137,7 +137,7 @@
     <string name="adbkey_wireless_off">Kabelloses Debugging ist aus, daher kann Lina das Anruf-Audio nicht neu starten. Tippen Sie zum Einschalten.</string>
     <string name="adbkey_pair_note_general">Wenn Android diese Kopplung entfernt, meldet Lina es sofort.</string>
     <string name="adbkey_switch">Erinnern, bevor Android die Kopplung für das Anruf-Audio entfernt</string>
-    <string name="adbkey_switch_note">Android entfernt Kopplungen für kabelloses Debugging standardmäßig nach 7 Tagen, auch wenn sie genutzt werden. Lina prüft zweimal täglich, erinnert einen Tag vorher und meldet, wenn kabelloses Debugging aus ist. Geht die Kopplung verloren, meldet Lina das immer.</string>
+    <string name="adbkey_switch_note">Android entfernt Kopplungen für kabelloses Debugging standardmäßig nach 7 Tagen, auch wenn sie genutzt werden. Lina prüft etwa zweimal täglich, erinnert etwa einen Tag vorher und meldet, wenn kabelloses Debugging aus ist. Geht die Kopplung verloren, meldet Lina das immer.</string>
     <string name="adbkey_lost_status">Android hat Linas Kopplung entfernt, daher kann Lina im Anruf weder hören noch sprechen. Tippen Sie auf die Schaltfläche unten, um neu zu koppeln.</string>
     <plurals name="adbkey_pair_note">
         <item quantity="one">Android entfernt diese Kopplung nach %1$d Tag von selbst; Lina erinnert Sie einen Tag vorher und meldet sofort, wenn sie fehlt.</item>

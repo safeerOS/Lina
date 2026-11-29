@@ -137,7 +137,7 @@
     <string name="adbkey_wireless_off">La depuración inalámbrica está desactivada, así que Lina no puede reiniciar el audio de las llamadas. Toque para activarla.</string>
     <string name="adbkey_pair_note_general">Si Android quita esta vinculación, Lina le avisa enseguida.</string>
     <string name="adbkey_switch">Avisarme antes de que Android quite la vinculación del audio de las llamadas</string>
-    <string name="adbkey_switch_note">Android quita por defecto las vinculaciones de depuración inalámbrica tras 7 días, aunque se usen. Lina lo comprueba dos veces al día, le avisa un día antes y le dice si la depuración inalámbrica está desactivada. Si se pierde la vinculación, Lina siempre le avisa.</string>
+    <string name="adbkey_switch_note">Android quita por defecto las vinculaciones de depuración inalámbrica tras 7 días, aunque se usen. Lina lo comprueba unas dos veces al día, le avisa aproximadamente un día antes y le dice si la depuración inalámbrica está desactivada. Si se pierde la vinculación, Lina siempre le avisa.</string>
     <string name="adbkey_lost_status">Android ha quitado la vinculación de Lina, así que Lina no puede oír ni hablar en las llamadas. Toque el botón de abajo para vincular de nuevo.</string>
     <plurals name="adbkey_pair_note">
         <item quantity="one">Android quita esta vinculación por sí solo tras %1$d día; Lina le avisa un día antes y enseguida si desaparece.</item>
