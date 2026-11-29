@@ -7,7 +7,8 @@
 import { readFile } from "node:fs/promises";
 import { jeLinux } from "./platforma.server.ts";
 
-export type Poslusalec = { zanka: boolean; uid: number };
+/** zanka = 127.0.0.0/8 ali ::1; vse = 0.0.0.0 ali :: (sprejme tudi povezave na zanko). */
+export type Poslusalec = { zanka: boolean; vse: boolean; uid: number };
 type Beri = (pot: string) => Promise<string>;
 
 const privzetoBeri: Beri = (pot) => readFile(pot, "utf8");
@@ -37,7 +38,7 @@ export async function poslusalciVrat(vrata: number, beri: Beri = privzetoBeri): 
       const [naslov, v] = s[1].split(":");
       if (v?.toUpperCase() !== cilj) continue;
       const uid = Number(s[7]);
-      if (Number.isInteger(uid)) izid.push({ zanka: jeZanka(naslov), uid });
+      if (Number.isInteger(uid)) izid.push({ zanka: jeZanka(naslov), vse: /^0+$/.test(naslov), uid });
     }
   }
   return prebrano ? izid : null;
@@ -45,10 +46,14 @@ export async function poslusalciVrat(vrata: number, beri: Beri = privzetoBeri): 
 
 const mojUid = () => (typeof process.getuid === "function" ? process.getuid() : -1);
 
-/** Na vratih posluša vticnica drugega uporabnika (true) - Lina ji ne pošlje ključa ali gesla. Neznano (ne Linux) = false. */
+/**
+ * Povezavo na 127.0.0.1:<vrata> lahko sprejme vticnica drugega uporabnika (true) - Lina ji ne pošlje ključa ali gesla. Steje samo
+ * poslusalec na zanki ali na vseh naslovih (tisti na naslovu LAN povezave na zanko ne dobi); root ni tuj (docker-proxy, sistemska
+ * storitev - root lahko vse ze sam). Neznano (ne Linux) = false.
+ */
 export async function tujPoslusalec(vrata: number, beri?: Beri, uid = mojUid()): Promise<boolean> {
   const p = await poslusalciVrat(vrata, beri);
-  return !!p && p.some((x) => x.uid !== uid);
+  return !!p && p.some((x) => (x.zanka || x.vse) && x.uid !== uid && x.uid !== 0);
 }
 
 /** Na vratih posluša vticnica zunaj zanke (0.0.0.0, LAN naslov) - OmniRoute bi bil dosegljiv v omrežju. */

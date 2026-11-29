@@ -764,7 +764,7 @@ class KernelHandler(BaseHTTPRequestHandler):
                 datoteka.parent.mkdir(parents=True, exist_ok=True)
 
             # naloga 87 (R2-14): nakljucno ime + O_CREAT|O_EXCL|O_NOFOLLOW - podtaknjena povezava <datoteka>.tmp.<pid> ne preusmeri zapisa
-            zacasna = datoteka.with_name(f".{datoteka.name}.{secrets.token_hex(8)}.tmp")
+            zacasna = datoteka.with_name(f".lina-{secrets.token_hex(8)}.tmp")  # kratko ime: dolgo ime cilja ne preseze meje (ENAMETOOLONG)
             fd = os.open(zacasna, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o666)
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:

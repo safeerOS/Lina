@@ -259,12 +259,18 @@ function preveriIdSeje(sejaId: string): void {
   if (!/^zk-[0-9a-f]{16}$/.test(sejaId)) throw new ZunanjaKodaNapaka("Neveljaven id seje zunanje kode.");
 }
 
-/** Besedilo za diff: veljaven UTF-8 kot je, binarna datoteka kot ena vrstica z velikostjo in sha256 (sprememba bajtov spremeni zgostitev). */
+/**
+ * Besedilo za diff (lastnik ga potrdi). Binarna datoteka (NUL v prvih 8 KiB) = ena vrstica z velikostjo in sha256. Besedilo z neveljavnim
+ * UTF-8 se POKAZE (nadomestni znaki) in dobi vrstico s sha256 bajtov: en slab bajt ne sme skriti vsebine (slepi pregled popravkov #1),
+ * sprememba bajtov pa vseeno spremeni zgostitev.
+ */
 function kotBesedilo(b: Buffer): string {
+  const vsota = () => createHash("sha256").update(b).digest("hex");
+  if (b.subarray(0, 8192).includes(0)) return `[binarna datoteka, ${b.length} B, sha256 ${vsota()}]`;
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(b);
   } catch {
-    return `[binarna datoteka, ${b.length} B, sha256 ${createHash("sha256").update(b).digest("hex")}]`;
+    return `${b.toString("utf8")}\n[neveljaven UTF-8, ${b.length} B, sha256 ${vsota()}]`;
   }
 }
 

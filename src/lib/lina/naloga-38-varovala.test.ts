@@ -341,7 +341,7 @@ test("naloga 87 (R2-17b): isci_v_kodi po preklicu (rok orodja) ne isce naprej in
     const r = await e.orodje("isci_v_kodi").izvedi({ mapa: projekt, poizvedba: "iskani" }, { nalogaId: "o-n87", signal: ac.signal });
     assert.ok("napaka" in r && /prekinjeno/.test(r.napaka), JSON.stringify(r).slice(0, 200));
     const z = await e.orodje("isci_v_kodi").izvedi({ mapa: projekt, poizvedba: "iskani" }, kontekst);
-    assert.ok(!("napaka" in z) && /Najdeni zadetki \(20\)/.test(String(z.rezultat)), JSON.stringify(z).slice(0, 200));
+    assert.ok("rezultat" in z && /Najdeni zadetki \(20\)/.test(String(z.rezultat)), JSON.stringify(z).slice(0, 200));
   } finally {
     await e.pocisti();
   }

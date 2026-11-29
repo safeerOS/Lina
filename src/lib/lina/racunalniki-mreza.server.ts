@@ -51,7 +51,11 @@ const vrstaSeznama = new Map<string, Promise<unknown>>();
 export function posodobiRacunalnike(sprememba: (r: SeznanjenRacunalnik[]) => SeznanjenRacunalnik[], dir?: string): Promise<SeznanjenRacunalnik[]> {
   const root = resolveDataDir(dir);
   const delo = (vrstaSeznama.get(root) ?? Promise.resolve()).then(async () => {
-    const nov = sprememba(await preberiSeznanjeneRacunalnike(root));
+    // slepi pregled popravkov #6: neberljiv ali pokvarjen seznam se pred zapisom NE bere kot prazen (zapis bi izbrisal vse racunalnike)
+    const data = await readJsonFile<{ racunalniki?: SeznanjenRacunalnik[] }>(root, DATOTEKA_MOJI_RACUNALNIKI).catch(() => {
+      throw new Error("Seznama racunalnikov ni mogoce prebrati; Lina ga ne prepise.");
+    });
+    const nov = sprememba(Array.isArray(data?.racunalniki) ? data!.racunalniki : []);
     await shraniSeznanjeneRacunalnike(nov, root);
     return nov;
   });

@@ -15,7 +15,7 @@
 import { obremenitevRacunalnika, type ObremenitevRacunalnika } from "./obremenitev.server.ts";
 import { createHash, generateKeyPairSync, randomBytes, sign, timingSafeEqual, X509Certificate, createPrivateKey } from "node:crypto";
 import { constants as fsKonstante } from "node:fs";
-import { chmod, lstat, mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:https";
 import { constants as cryptoKonstante } from "node:crypto";
 import { TLSSocket, createSecureContext, type SecureContext } from "node:tls";
@@ -212,23 +212,9 @@ export async function potrdiloAsistenta(root: string): Promise<{ cert: string; k
   // naloga 87 (R1-13a): mode velja samo za novo datoteko (obstojeca bi obdrzala 0644): nov kljuc v zacasno 0600 (wx), nato rename
   const zac = `${pk}.${randomBytes(6).toString("hex")}.zacasno`;
   await writeFile(zac, nov.key, { mode: 0o600, flag: "wx" });
-  await rename(zac, pk);
+  await rename(zac, pk).catch(async (e) => { await unlink(zac).catch(() => undefined); throw e; });
   await writeFile(pc, nov.cert, { mode: 0o644 });
   return { ...nov, odtis: odtisPotrdila(nov.cert) };
-}
-
-/**
- * Naloga 87 (R1-13c): kljuc omejitev po naslovu. IPv6 po omrezju /64 (zasebni naslovi IPv6 se menjajo znotraj /64 - ena naprava bi sicer
- * obsla mejo na naslov), IPv4 in ::ffff:IPv4 kot so. Zanka ostane natancna (jeLokalno bere surovi naslov vticnice).
- */
-export function kljucOmejitve(naslov: string): string {
-  const x = naslov.toLowerCase().split("%")[0];
-  if (!x.includes(":") || x.startsWith("::ffff:") || x === "::1") return x;
-  const [glava, rep] = x.split("::");
-  const g = glava ? glava.split(":") : [];
-  const r = rep ? rep.split(":") : [];
-  const polno = rep === undefined ? g : [...g, ...Array<string>(Math.max(0, 8 - g.length - r.length)).fill("0"), ...r];
-  return `${polno.slice(0, 4).map((h) => h.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
 // ------------------------------------------------------------------ streznik
@@ -514,9 +500,9 @@ export class AsistentStreznik {
     // surova vticnica pred TLS: omejitev na naslov, preden se zacne drago rokovanje
     s.on("connection", (v: Duplex) => {
       const vticnica = v as Socket;
-      const a = kljucOmejitve(vticnica.remoteAddress ?? "");
+      const a = vticnica.remoteAddress ?? "";
       const n = (this.povezave.get(a) ?? 0) + 1;
-      if (n > (this.zetonPrehoda && this.jeLokalno(vticnica.remoteAddress) ? NAJVEC_POVEZAV_PREHOD : NAJVEC_POVEZAV_NA_NASLOV)) { vticnica.destroy(); return; }
+      if (n > (this.zetonPrehoda && this.jeLokalno(a) ? NAJVEC_POVEZAV_PREHOD : NAJVEC_POVEZAV_NA_NASLOV)) { vticnica.destroy(); return; }
       this.povezave.set(a, n);
       vticnica.once("close", () => {
         const m = (this.povezave.get(a) ?? 1) - 1;
@@ -629,7 +615,7 @@ export class AsistentStreznik {
   }
 
   private async zahteva(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    let vir = kljucOmejitve(req.socket.remoteAddress ?? "");
+    let vir = req.socket.remoteAddress ?? "";
     // A2: skupni vir vseh kanalov istega transporta (samo oddaljena pot); omejitve tecejo po kanalu IN skupno
     let skupni: string | null = null;
     try {
@@ -1205,7 +1191,7 @@ export class AsistentStreznik {
     const koda = url.searchParams.get("koda") ?? "";
     const st = KODA_SEZNANITVE.test(koda) ? this.m.seznanitve?.stanje(koda) ?? null : null;
     if (!st) {
-      this.neznan(kljucOmejitve(req.socket.remoteAddress ?? ""));
+      this.neznan(req.socket.remoteAddress ?? "");
       throw new Napaka(404, "ni", "Ni take seznanitve.");
     }
     return { stanje: st };

@@ -201,7 +201,10 @@ function tujPoslusalec(vrata, beri, uid) {
     for (const vrstica of String(vsebina).split("\n").slice(1)) {
       const s = vrstica.trim().split(/\s+/);
       if (s.length < 8 || s[3] !== "0A" || (s[1].split(":")[1] || "").toUpperCase() !== cilj) continue;
-      if (Number(s[7]) !== mojUid) return true;
+      // samo zanka ali vsi naslovi (povezave na 127.0.0.1); root ni tuj
+      const naslov = s[1].split(":")[0];
+      const naZanki = (naslov.length === 8 && naslov.slice(6, 8).toUpperCase() === "7F") || /^0+$/.test(naslov) || naslov.toUpperCase() === "00000000000000000000000001000000";
+      if (naZanki && Number(s[7]) !== mojUid && Number(s[7]) !== 0) return true;
     }
   }
   return false;
