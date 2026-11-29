@@ -116,3 +116,10 @@ test("N54-3: lazna trditev modela dobi oznako kode (EN in SL), pravi odgovor ne"
   const q = await asistentPogovor("Kaj predlagaš za petek?", p.token, p.dir);
   assert.doesNotMatch(zadnji(q), /NISEM izvedla/);
 });
+
+test("navodilo asistentke: osnutek vedno izpisan, opomnika model ne trdi in ne dela sam", async () => {
+  const { NAVODILO_ASISTENTA } = await import("./asistent-pogovor.server.ts");
+  assert.doesNotMatch(NAVODILO_ASISTENTA, /\(odgovor, zapis, opomnik, dogodek, osnutek\)/);
+  assert.match(NAVODILO_ASISTENTA, /VEDNO izpišeš v celoti kot osnutek v istem odgovoru/);
+  assert.match(NAVODILO_ASISTENTA, /Opomnika ali dogodka ne trdiš in ne obljubljaš/);
+});

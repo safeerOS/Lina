@@ -65,7 +65,7 @@ test("kljuc blokiran za Gemini API: ime ponudnika, oznaka in en korak, brez klju
 
 test("neveljaven kljuc (401): kateri kljuc in en korak", async () => {
   globalThis.fetch = zamik(0, 401, { error: { message: "bad key" } });
-  const r = await callProvider({ provider: "anthropic", model: "claude-sonnet-5-5", key: KLJUC, text: "Pozdrav", vsebinaKlica: false });
+  const r = await callProvider({ provider: "claude", model: "claude-sonnet-5-5", key: KLJUC, text: "Pozdrav", vsebinaKlica: false });
   assert.equal(r.ok, false);
   assert.match((r as { sporocilo: string }).sporocilo, /^Ključ .+ ni veljaven ali nima dovoljenja \(401\)\. En korak: v Nastavitve → Računalnik in ključi vnesite nov ključ /);
 });

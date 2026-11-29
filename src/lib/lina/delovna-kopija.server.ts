@@ -395,22 +395,10 @@ export async function odstraniDelovnoKopijo(
 /**
  * Seznam vseh aktivnih delovnih kopij, ki jih je ustvarila Lina.
  */
-export async function seznamDelovnihKopij(dom?: string, izvedi: IzvajalecUkazov = privzetiIzvajalec, baze: readonly string[] = []): Promise<string[]> {
+export async function seznamDelovnihKopij(dom?: string, izvedi: IzvajalecUkazov = privzetiIzvajalec): Promise<string[]> {
   const home = dom ?? os.homedir();
   const scratchBaza = path.join(home, ".gemini/antigravity/scratch");
   const najdene: string[] = [];
-  // naloga 69: Linine mape kopij v dovoljenih mapah (izvor neposredno v dovoljeni mapi ali eno raven nize)
-  // shortcut: globlje ugnezden izvor se ne najde (kopija z gitom je vseeno v stanju razvoja); ob potrebi zapis kopij brez gita v stanje
-  const mapeKopij: string[] = [];
-  for (const b of baze) {
-    mapeKopij.push(path.join(b, MAPA_KOPIJ_LINE));
-    for (const v of await readdir(b, { withFileTypes: true }).catch(() => [])) if (v.isDirectory() && !v.name.startsWith(".")) mapeKopij.push(path.join(b, v.name, MAPA_KOPIJ_LINE));
-  }
-  for (const m of mapeKopij) {
-    const st = await lstat(m).catch(() => null);
-    if (!st || st.isSymbolicLink() || !st.isDirectory()) continue;
-    for (const v of await readdir(m, { withFileTypes: true }).catch(() => [])) if (v.isDirectory() && v.name.includes("-delo-")) najdene.push(path.join(m, v.name));
-  }
 
   if (existsSync(scratchBaza)) {
     try {
