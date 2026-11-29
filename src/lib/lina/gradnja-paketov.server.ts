@@ -146,8 +146,8 @@ export async function zgradiDebPaket(moznosti: MoznostiDebGradnje): Promise<Izid
       }
     }
 
-    // naloga 38: Lina-Kernel samo na izrecno zahtevo (privzeto ni v paketu)
-    if (moznosti.vkljuciKernel === true) {
+    // naloga 40 (lastnik 29. 11. 2026): Lina-Kernel gre v paket privzeto (Lina ga sama zazene po potrebi); izpust samo z vkljuciKernel: false
+    if (moznosti.vkljuciKernel !== false) {
       const kernelSrc = path.join(koren, "scripts/lina-kernel.py");
       const kernelDst = path.join(tmpRoot, "opt/Lina/resources/lina/lina-kernel.py");
       const kStat = await stat(kernelSrc).catch(() => null);

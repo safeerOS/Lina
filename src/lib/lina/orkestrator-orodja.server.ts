@@ -847,8 +847,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           korenProjekta: p.pot,
           novaRazlicica,
           izhodnaMapa,
-          // naloga 38: Lina-Kernel (ukazi lupine brez potrditve) gre v paket samo na izrecno zahtevo
-          vkljuciKernel: a.vkljuciKernel === true,
+          // naloga 40: Lina-Kernel gre v paket privzeto (ukazi s spremembo samo z lastnikovim »da«, zagon in ustavitev naredi Lina)
+          vkljuciKernel: a.vkljuciKernel !== false,
           zazeniBuild: a.zazeniBuild !== false,
         });
 

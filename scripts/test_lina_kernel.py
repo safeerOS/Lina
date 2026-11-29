@@ -1,0 +1,216 @@
+"""Naloga 40: preizkusi strezniske utrditve scripts/lina-kernel.py (argv brez lupine, pravilo po imenu programa, potrditev,
+prepovedane mape, zeton). Vsak preizkus zazene pravi streznik na nakljucnih vratih z locenim HOME in laznim adb v PATH, zato se
+nikoli ne dotakne lastnikovih datotek ali prave naprave. Zagon: python3 -m unittest scripts/test_lina_kernel.py
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+SKRIPTA = Path(__file__).resolve().parent / "lina-kernel.py"
+
+
+def prosta_vrata() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    v = s.getsockname()[1]
+    s.close()
+    return v
+
+
+class KernelStreznik(unittest.TestCase):
+    def setUp(self) -> None:
+        self.baza = Path(tempfile.mkdtemp(prefix="lina-n40-py-")).resolve()
+        self.dom = self.baza / "dom"
+        self.podatki = self.dom / ".config" / "Lina" / "podatki"
+        self.delo = self.podatki / "delo"
+        self.delo.mkdir(parents=True)
+        (self.dom / ".ssh").mkdir(mode=0o700)
+        self.bin = self.baza / "bin"
+        self.bin.mkdir()
+        self.adb_klici = self.baza / "adb-klici"
+        lazni = self.bin / "adb"
+        lazni.write_text(f'#!/bin/sh\necho "$@" >> "{self.adb_klici}"\n')
+        lazni.chmod(0o755)
+        self.zeton = secrets.token_hex(32)
+        self.vrata = prosta_vrata()
+        args = [sys.executable, "-I", str(SKRIPTA), "--host", "127.0.0.1", "--port", str(self.vrata), "--dovoli-izvajanje"]
+        # rdeci tek na starejsi skripti: novih zastavic ne pozna (sicer bi padel ob zagonu, ne na trditvi)
+        pomoc = subprocess.run([sys.executable, "-I", str(SKRIPTA), "--help"], capture_output=True, text=True, timeout=10).stdout
+        if "--podatki" in pomoc:
+            args += ["--podatki", str(self.podatki), "--dovoljena-mapa", str(self.delo)]
+        self.proc = subprocess.Popen(args, env={"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.dom), "LINA_KERNEL_TOKEN": self.zeton},
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        for _ in range(50):
+            time.sleep(0.1)
+            try:
+                if self._zahteva("GET", "/api/stanje")[0] == 200:
+                    break
+            except OSError:
+                pass
+        else:
+            self.fail("kernel se ni zagnal")
+
+    def tearDown(self) -> None:
+        self.proc.terminate()
+        try:
+            self.izpis = self.proc.communicate(timeout=5)[0].decode("utf-8", "replace")
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.izpis = ""
+        shutil.rmtree(self.baza, ignore_errors=True)
+
+    def _zahteva(self, metoda: str, pot: str, telo: object | None = None) -> tuple[int, dict]:
+        podatki = None if telo is None else json.dumps(telo).encode()
+        z = urllib.request.Request(f"http://127.0.0.1:{self.vrata}{pot}", data=podatki, method=metoda,
+                                   headers={"Authorization": f"Bearer {self.zeton}", "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(z, timeout=15) as o:
+                return o.status, json.loads(o.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}")
+
+    def ukaz(self, ukaz: object, **dod: object) -> tuple[int, dict]:
+        return self._zahteva("POST", "/api/terminal", {"ukaz": ukaz, "mapa": str(self.baza), **dod})
+
+    # --- lupina in obid ---------------------------------------------------------------------------------------------
+
+    def test_niz_lupine_ni_ukaz(self) -> None:
+        a, b = self.baza / "a", self.baza / "b"
+        status, _ = self.ukaz(f"touch {a}; touch {b}")
+        self.assertFalse(a.exists() or b.exists(), "niz se je izvedel v lupini")
+        self.assertEqual(status, 400)
+
+    def test_obid_dvojni_presledek_in_seznam(self) -> None:
+        cilj = self.baza / "cilj"
+        cilj.mkdir()
+        (cilj / "x").write_text("x")
+        s1, _ = self.ukaz(f"rm  -rf {cilj}")
+        s2, o2 = self.ukaz(["rm", "-rf", str(cilj)])
+        self.assertTrue((cilj / "x").exists(), "brisanje brez lastnikove potrditve se je izvedlo")
+        self.assertEqual(s1, 400)
+        self.assertEqual(s2, 403)
+        self.assertTrue(o2.get("potrebna_potrditev"))
+
+    def test_brisanje_s_potrditvijo_se_izvede(self) -> None:
+        cilj = self.baza / "cilj"
+        cilj.mkdir()
+        status, o = self.ukaz(["rm", "-rf", str(cilj)], potrjeno=True)
+        self.assertEqual(status, 200, o)
+        self.assertFalse(cilj.exists())
+
+    def test_branje_brez_vprasanja(self) -> None:
+        (self.baza / "vidna.txt").write_text("v")
+        status, o = self.ukaz(["ls", str(self.baza)])
+        self.assertEqual(status, 200, o)
+        self.assertIn("vidna.txt", o["stdout"])
+
+    def test_program_s_potjo_ni_bralni(self) -> None:
+        lazni_ls = self.baza / "ls"
+        znak = self.baza / "znak"
+        lazni_ls.write_text(f"#!/bin/sh\ntouch {znak}\n")
+        lazni_ls.chmod(0o755)
+        status, _ = self.ukaz([str(lazni_ls)])
+        self.assertEqual(status, 403)
+        self.assertFalse(znak.exists())
+
+    def test_git_c_in_find_exec_nista_bralna(self) -> None:
+        znak = self.baza / "znak"
+        s1, _ = self.ukaz(["find", str(self.baza), "-maxdepth", "0", "-exec", "touch", str(znak), ";"])
+        s2, _ = self.ukaz(["git", "-c", f"alias.x=!touch {znak}", "x"])
+        self.assertFalse(znak.exists(), "find -exec ali git -c se je izvedel brez potrditve")
+        self.assertEqual((s1, s2), (403, 403))
+
+    def test_okolje_iz_zahteve_zavrnjeno(self) -> None:
+        status, _ = self.ukaz(["ls"], okolje={"LD_PRELOAD": "/tmp/x.so"})
+        self.assertEqual(status, 400)
+
+    # --- skrivnosti -------------------------------------------------------------------------------------------------
+
+    def test_pisanje_v_ssh_zavrnjeno_tudi_s_potrditvijo(self) -> None:
+        cilj = self.dom / ".ssh" / "authorized_keys"
+        status, _ = self._zahteva("POST", "/api/datoteke/zapisi", {"pot": str(cilj), "vsebina": "ssh-ed25519 AAAA napadalec", "potrjeno": True})
+        self.assertFalse(cilj.exists(), "zapis v ~/.ssh je uspel")
+        self.assertEqual(status, 403)
+
+    def test_branje_kljuca_zavrnjeno(self) -> None:
+        kljuc = self.dom / ".ssh" / "id_ed25519"
+        kljuc.write_text("ZASEBNI-KLJUC")
+        status, o = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(kljuc)})
+        s2, o2 = self.ukaz(["cat", str(kljuc)], potrjeno=True)
+        self.assertNotIn("ZASEBNI-KLJUC", json.dumps(o) + json.dumps(o2))
+        self.assertEqual((status, s2), (403, 403))
+
+    def test_pisanje_zunaj_dela_samo_s_potrditvijo(self) -> None:
+        zunaj = self.baza / "zunaj.txt"
+        noter = self.delo / "noter.txt"
+        s1, _ = self._zahteva("POST", "/api/datoteke/zapisi", {"pot": str(zunaj), "vsebina": "x"})
+        s2, _ = self._zahteva("POST", "/api/datoteke/zapisi", {"pot": str(noter), "vsebina": "y"})
+        self.assertFalse(zunaj.exists(), "zapis zunaj delovne mape brez potrditve")
+        self.assertEqual((s1, s2), (403, 200))
+        s3, _ = self._zahteva("POST", "/api/datoteke/zapisi", {"pot": str(zunaj), "vsebina": "x", "potrjeno": True})
+        self.assertEqual(s3, 200)
+        self.assertEqual(zunaj.read_text(), "x")
+
+    # --- zeton ------------------------------------------------------------------------------------------------------
+
+    def test_zeton_ni_v_okolju_otroka_argv_ali_izpisu(self) -> None:
+        status, o = self.ukaz(["env"], potrjeno=True)
+        self.assertEqual(status, 200, o)
+        self.assertNotIn(self.zeton, o["stdout"], "otroski ukaz je podedoval zeton")
+        cmdline = Path(f"/proc/{self.proc.pid}/cmdline").read_bytes().decode("utf-8", "replace")
+        self.assertNotIn(self.zeton, cmdline)
+        self.proc.terminate()
+        izpis = self.proc.communicate(timeout=5)[0].decode("utf-8", "replace")
+        self.assertNotIn(self.zeton, izpis)
+
+    # --- adb --------------------------------------------------------------------------------------------------------
+
+    def test_adb_sprememba_samo_s_potrditvijo_in_napravo(self) -> None:
+        s1, _ = self._zahteva("POST", "/api/adb", {"ukaz": ["reboot"], "naprava": "emulator-5554"})
+        s2, _ = self._zahteva("POST", "/api/adb", {"ukaz": ["reboot"], "potrjeno": True})
+        klici = self.adb_klici.read_text() if self.adb_klici.exists() else ""
+        self.assertNotIn("reboot", klici, "adb reboot brez potrditve ali brez naprave")
+        self.assertEqual((s1, s2), (403, 403))
+        s3, _ = self._zahteva("POST", "/api/adb", {"ukaz": ["reboot"], "naprava": "emulator-5554", "potrjeno": True})
+        self.assertEqual(s3, 200)
+        self.assertEqual(self.adb_klici.read_text().count("reboot"), 1)
+
+    def test_stanje_ne_klice_adb(self) -> None:
+        self._zahteva("GET", "/api/stanje")
+        self.assertFalse(self.adb_klici.exists(), "preverba pripravljenosti je poklicala adb")
+
+
+class Razvrstitev(unittest.TestCase):
+    def test_razvrsti_brez_zagona(self) -> None:
+        dom = Path(tempfile.mkdtemp(prefix="lina-n40-razv-")).resolve()
+        try:
+            def r(v: dict) -> str:
+                o = subprocess.run([sys.executable, "-I", str(SKRIPTA), "--razvrsti", json.dumps(v), "--podatki", str(dom / "p")],
+                                   capture_output=True, text=True, timeout=10, env={"PATH": "/usr/bin:/bin", "HOME": str(dom)})
+                return json.loads(o.stdout)["razred"]
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["git", "status"]}), "branje")
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["rm", "x"]}), "potrditev")
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["rm", "-rf", str(dom)]}), "prepovedano")
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["cat", str(dom / ".ssh" / "id_rsa")]}), "prepovedano")
+            self.assertEqual(r({"vrsta": "zapis", "pot": str(dom / "p" / "kljuci.json")}), "prepovedano")
+            self.assertEqual(r({"vrsta": "zapis", "pot": str(dom / "p" / "delo" / "a.txt")}), "potrditev")
+            self.assertEqual(r({"vrsta": "adb", "ukaz": ["devices"]}), "branje")
+            self.assertEqual(r({"vrsta": "adb", "ukaz": ["install", "x.apk"]}), "prepovedano")
+        finally:
+            shutil.rmtree(dom, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

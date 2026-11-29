@@ -57,6 +57,10 @@
         "to": "lina/kontrola_tiska.py"
       },
       {
+        "from": "../scripts/lina-kernel.py",
+        "to": "lina/lina-kernel.py"
+      },
+      {
         "from": "../src/lib/lina/podatki",
         "to": "lina/podatki"
       },

@@ -43,6 +43,7 @@ import { zaznajVbrizg } from "./vbrizg.ts";
 import type { DefinicijaOrodja, KlicOrodja, MoznostiOrodij, RezultatOrodij, SporociloOrodja } from "./providers.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { SPOROCILO_UGASNILA, orodjaKernela, sprostiKernelNaloge } from "./lina-kernel.server.ts";
 import { koncajTekVLini, odpriTekVLini, prekliciVprasanjeVLini, vrsticaTekaVLini, zastaviVprasanjeVLini, type OdgovorVLini } from "./vprasanja-agentov.server.ts";
 
 export const MAPA_ORKESTRATORJA = "orkestrator";
@@ -125,6 +126,8 @@ export type OdvisnostiOrkestratorja = {
   imaGeslo?: () => Promise<boolean>;
   rokVprasanjaMs?: number;
   zdaj?: () => number;
+  /** Naloga 40: konec naloge sprosti Lina-Kernel (privzeto sprostiKernelNaloge); true = Kernel je bil zdaj ugasnjen. */
+  sprostiKernel?: (nalogaId: string) => Promise<boolean>;
 };
 
 export class OrkestratorNapaka extends Error {
@@ -404,6 +407,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     const z = await predlagajClaudeNalogo(dir, m, b, {}, new Date(zdaj()), { agent, brezDovoljenjaPodobnih: true });
     return z ? { id: z.id } : null;
   });
+  const sprostiKernel = o.sprostiKernel ?? ((id: string) => sprostiKernelNaloge(dir, id));
   const izidPomocnikaBeri = o.izidPomocnika ?? (async (id: string) => (await import("./claude-naloge.server.ts")).izidNalogePomocnika(dir, id));
   const register: RegisterOrodij = ustvariRegister([...vgrajenaOrodja({ predlagajPomocniku }), ...(o.orodja ?? [])]);
   const definicije = [...register.values()].map((x) => x.definicija);
@@ -570,6 +574,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     // naloga 12 #12: potrditev v pomnilniku ne prezivi konca naloge (vrnjeno stanje z istim klicem bi jo porabilo)
     for (const mn of [potrjeniVProcesu, odprtiVProcesu]) for (const k of mn) if (k.startsWith(`${s.id}/`)) mn.delete(k);
     pozabiSlikeNaloge(s.id); // naloga 21 (N6)
+    // naloga 40: konec naloge (uspeh, napaka, preklic, meja, izklop) sprosti Lina-Kernel; zadnja naloga ga ugasne
+    if (await sprostiKernel(s.id).catch(() => false)) dogodek(s, "vmesno", SPOROCILO_UGASNILA);
     dogodek(s, faza === "koncano" ? "konec" : "napaka", besedilo);
     koncajTekVLini(root, s.id, faza === "koncano");
     await zapisi(s);
@@ -666,7 +672,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       }
       const potrjeno = potrjeniVProcesu.delete(kljucPotrditve(s, k));
       const zDiska = !odprtiVProcesu.has(kljucPotrditve(s, k)) && orodje.razred !== "branje";
-      if (!potrjeno && (zDiska || zahtevaPotrditev(orodje, s.okuzeno, imaPodatke(s), imaZasebne(s)))) {
+      // naloga 40: potrditev po argumentih (pravilo, ne izvedba); napaka pravila = vprasaj lastnika
+      const poArgumentih = !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti).catch(() => true) : undefined;
+      if (!potrjeno && (zDiska || zahtevaPotrditev(orodje, s.okuzeno, imaPodatke(s), imaZasebne(s), poArgumentih))) {
         s.faza = "caka-potrditev";
         s.cakanje = { klicId: k.id, vprasanjeId: null };
         k.zacet = true;
@@ -689,7 +697,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         let rok: ReturnType<typeof setTimeout> | undefined;
         try {
           izid = await Promise.race([
-            orodje.izvedi(k.argumenti, { nalogaId: s.id, signal: ac.signal }),
+            orodje.izvedi(k.argumenti, { nalogaId: s.id, signal: ac.signal, potrjeno, obvesti: (b) => dogodek(s, "vmesno", b, { orodje: k.ime, klicId: k.id }) }),
             new Promise<IzidOrodja>((r) => {
               rok = setTimeout(() => { ac.abort(); r({ ok: false, napaka: "Orodje ni koncalo v roku." }); }, orodje.rokMs ?? ROK_ORODJA_MS);
               rok.unref?.(); // rok ne drzi procesa Line pri zaustavitvi
@@ -1085,7 +1093,8 @@ export function orkestrator(dir?: string): Orkestrator {
   let p = primerki.get(root);
   if (!p) {
     // naloga 19: Lina dobi prava orodja (F2); preizkusi z ustvariOrkestrator podajo svoja
-    p = ustvariOrkestrator(dir, { orodja: orodjaLine(dir) });
+    // naloga 40: orodja Lina-Kernel (zagon po potrebi, ustavitev ob koncu naloge)
+    p = ustvariOrkestrator(dir, { orodja: [...orodjaLine(dir), ...orodjaKernela(dir)] });
     primerki.set(root, p);
   }
   return p;

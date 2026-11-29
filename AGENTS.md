@@ -1900,10 +1900,29 @@ Lastnik: »pa imejmo mi tudi za ta del kode licenco AGPL«. Lina se iz lastnikov
   - `asistent-pogovor.server.ts` v `obdelajClaudeCode` ne vrača več nejasnega pavšalnega sporočila »agent, mapa, čas ali besedilo ni dovoljeno«, temveč lastniku natančno pojasni vzrok: če manjka geslo lastnika (`geslo`), ga usmeri v Nastavitve > Geslo; če je pot v skriti mapi (`mapa-skrita`), pojasni, da mapa vsebuje piko (npr. `.gemini`) in da morajo biti projekti v običajnih mapah.
 - **Lina-Kernel modul (`scripts/lina-kernel.py` in `lina-kernel.server.ts`)**:
   - Samostojna Python storitev, ki posluša na `127.0.0.1:7447` z varnim preverjanjem žetona (Bearer / X-Lina-Kernel-Token).
-  - NALOGA 38 (28. 11. 2026): produkcijskega klicatelja ni; v paket gre samo z `vkljuciKernel: true`. Brez `--dovoli-izvajanje` vrne 403 za
-    terminal, branje in pisanje datotek; ADB samo bralno (devices, get-state, shell getprop, pidof, pm list|path, dumpsys package <ime>).
-    Zeton ne gre v stdout ali argv. Seznam prepovedanih podnizov NI zascita (obid z ukazom kot seznamom). Enoto systemd
-    ~/.config/systemd/user/lina-kernel.service je Antigravity namestil rocno (ni v repozitoriju); izklop samo z lastnikovim »da«.
+  - NALOGA 40 (lastnik 29. 11. 2026: »ustvaril sem ga da ga lahko lina sama zažene in uporabi ... Mora ga tudi sama ugasniti ko ga ne
+    potrebuje več«): Lina ga zazene SAMA (`UpraviteljKernela` v lina-kernel.server.ts) ob prvem klicu orodja `kernel_ukaz`,
+    `kernel_preberi`, `kernel_zapisi` ali `kernel_adb` v lastnikovi nalogi orkestratorja, z `--dovoli-izvajanje`. Brez systemd enote in
+    brez zagona ob prijavi. Ustavi ga: konec naloge (`koncaj` v orkestrator.server.ts: uspeh, napaka, preklic, meja, izklop), 10 min brez
+    klica (`MIROVANJE_MS`, tudi ko naloga caka), izklop stikala in zaprtje Line (`process.on("exit")` + `PR_SET_PDEATHSIG`). Lastnik vidi
+    »Orodja računalnika sem zagnala« / »… ugasnila«. Tujega procesa na vratih 7447 Lina ne prevzame.
+  - Stikalo Nastavitve > Agenti »Lina-Kernel (Lina sama zažene orodja računalnika)«, PRIVZETO VKLOPLJENO (`lina-kernel-nastavitve.json`).
+  - Dosegljiv samo z id zive lastnikove naloge orkestratorja (iz konteksta, ne iz argumentov modela). Orodja niso razreda »branje«:
+    v okuzeni nalogi (vbrizg iz spleta, datoteke, e-poste) vsak klic, tudi zagon, caka lastnika.
+  - Pravilo (`razvrsti_ukaz`/`razvrsti_zapis`/`razvrsti_adb` v lina-kernel.py; Lina ga klice pred zagonom z `--razvrsti`, streznik ga
+    uveljavi znova): ukaz je vedno seznam argumentov, nikoli niz lupine (`shell=False`). Brez vprasanja samo bralni programi po imenu
+    (ls, cat, head, tail, wc, stat, grep brez -r, find brez -exec/-delete, git status/log/diff/show/ls-files/rev-parse brez -c/--output,
+    ...), program brez poti. Vse ostalo (brisanje, premik, namestitev, sudo, git push, systemctl, adb install/reboot ...) samo z
+    lastnikovim »da« za TA klic (vprasanje orkestratorja »Ga izvedem?«; `potrjeno: true` v zahtevi). Prepovedano tudi s potrditvijo:
+    ~/.ssh, ~/.gnupg in druge mape s kljuci, datoteke s skrivnostmi (.env, *.pem, *.key, .kljuc, zeton), mapa podatkov Line (razen
+    delo/), mkfs/dd/shred, rm/chmod/mv nad / ali domaco mapo. Pisanje brez vprasanja samo v <podatki>/delo in Lininih delovnih kopijah.
+    ADB, ki spremeni napravo, samo z imenovano napravo (serijska) in potrditvijo; preverba pripravljenosti (/api/stanje) ne klice adb.
+  - Zeton samo v okolju Kernela (ne v argv, stdout, dnevniku); otroski ukazi dobijo samo PATH, HOME, LANG (okolje iz zahteve zavrnjeno).
+  - Paket: `lina-kernel.py` gre v deb privzeto (lupina/package.json extraResources, racunalnik.yml ga zares zazene); v Linini gradnji
+    deb (`gradnja-paketov.server.ts`) izpust samo z `vkljuciKernel: false`. Windows: Kernel potrebuje python3 (brez njega se ne zazene).
+  - Preizkusi: scripts/test_lina_kernel.py (`python3 -m unittest scripts/test_lina_kernel.py`), src/lib/lina/lina-kernel-sama.test.ts.
+  - Enoto systemd ~/.config/systemd/user/lina-kernel.service je Antigravity namestil rocno (ni v repozitoriju); 29. 11. 2026 izklopljena
+    z lastnikovim »da«. Ne vklapljaj je: Lina Kernel zazene sama.
   - Terminal (samo z --dovoli-izvajanje): izvajanje ukazov v delovnem imeniku z zajemom `stdout`, `stderr`, kode in časa.
   - Datoteke: drevesni pregled (`/api/datoteke/drevo`), varno branje (`/api/datoteke/preberi`) in atomarno pisanje (`/api/datoteke/zapisi`).
   - ADB: neposredno izvajanje ADB ukazov na povezanem telefonu (`/api/adb`).

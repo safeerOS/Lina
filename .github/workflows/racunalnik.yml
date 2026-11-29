@@ -134,6 +134,8 @@ jobs:
           grep -q 'resources/lina/rsdo-streznik.py' vsebina-deb.txt
           # naloga 16: datoteke, ki jih koda bere ob paketu (koren iz vstopne datoteke streznika, viri-paketa.server.ts)
           grep -q 'resources/lina/kontrola_tiska.py$' vsebina-deb.txt
+          # naloga 40: Lina-Kernel (Lina ga zazene sama, lina-kernel.server.ts skriptaKernela)
+          grep -q 'resources/lina/lina-kernel.py$' vsebina-deb.txt
           grep -q 'resources/lina/podatki/learn-anything-teme.json$' vsebina-deb.txt
           grep -q 'resources/lina/podatki/LEARN-ANYTHING-MIT.txt$' vsebina-deb.txt
           # pregled 0213 C1: licence RNNoise (BSD-3 tocka 2) in ovoja (Apache-2.0 4(a)) morajo biti v paketu
@@ -165,6 +167,14 @@ jobs:
           # naloga 16: OpenLine iz paketa se res zazene prek zaganjalnika (kot v Lini) in javi pripravljenost na 127.0.0.1
           ELECTRON_RUN_AS_NODE=1 timeout 90 "$L" "$GITHUB_WORKSPACE/scripts/preverba-openline-paketa.mjs" "$X/opt/Lina/resources/lina"
           python3 scripts/preverba-paketa-pdf.py "$RUNNER_TEMP/vzorec.pdf" "Pozdrav Lina PDF"
+          # naloga 40: Lina-Kernel iz paketa se res zazene (samo 127.0.0.1, prosta vrata), odgovori z zetonom in se ustavi
+          KZ=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+          KV=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+          mkdir -p "$RUNNER_TEMP/kernel-podatki"
+          LINA_KERNEL_TOKEN="$KZ" python3 -I "$X/opt/Lina/resources/lina/lina-kernel.py" --host 127.0.0.1 --port "$KV" --podatki "$RUNNER_TEMP/kernel-podatki" & KP=$!
+          for i in $(seq 1 50); do curl -fsS -H "Authorization: Bearer $KZ" "http://127.0.0.1:$KV/api/stanje" > /dev/null 2>&1 && break; sleep 0.1; done
+          curl -fsS -H "Authorization: Bearer $KZ" "http://127.0.0.1:$KV/api/stanje" | grep -q '"lina-kernel"'
+          kill "$KP"; wait "$KP" || true
           # Iz mape brez node_modules: otrok razresuje golo ime iz delovne mape, v $GITHUB_WORKSPACE bi nasel unpdf iz npm ci.
           cd "$X"
           ELECTRON_RUN_AS_NODE=1 timeout 120 "$L" "$GITHUB_WORKSPACE/scripts/preverba-paketa.mjs" "$X/opt/Lina/resources/lina" "$RUNNER_TEMP/vzorec.pdf" "Pozdrav Lina PDF" 2>&1 | tee "$GITHUB_WORKSPACE/preverba-paketa.log"
@@ -223,6 +233,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit $KODA
+
+      # naloga 40: utrditev Lina-Kernel (argv brez lupine, potrditev, prepovedane mape, zeton) - pravi streznik, locen HOME, lazni adb
+      - name: Preizkusi Lina-Kernel (python unittest)
+        run: python3 -m unittest -v scripts/test_lina_kernel.py
 
       - name: Preizkusi vitest (specifikacije .spec.ts)
         run: |

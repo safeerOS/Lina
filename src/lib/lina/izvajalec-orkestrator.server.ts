@@ -88,7 +88,8 @@ export class IzvajalecOrkestrator implements Izvajalec {
         const orodje = shranjeno?.orodje ?? k?.ime ?? (stanje.faza === "caka-pomocnika" ? "dodeli_pomocniku" : "orodje");
         const opis = stanje.cakanje.vprasanje ?? (stanje.faza === "caka-pomocnika"
           ? `Lina predlaga pomočnika ${stanje.cakanje.pomocnik ?? "agent"} za obsežnejše delo.`
-          : `Potrditev za izvedbo orodja ${orodje}`);
+          // naloga 40: dejanje Lina-Kernel lastnik potrdi kot vprasanje »Ga izvedem?« (en da = en klic)
+          : orodje.startsWith("kernel_") ? `Ga izvedem? (${orodje})` : `Potrditev za izvedbo orodja ${orodje}`);
         const predogled = shranjeno?.predogled ?? JSON.stringify(k?.argumenti ?? (stanje.cakanje.pomocnik ? { pomocnik: stanje.cakanje.pomocnik } : {})).slice(0, 1000);
         const zg = zgostitevPrikaza(orodje, predogled, opis);
         zapis.poslano = { zahtevaId: stanje.cakanje.vprasanjeId, zgostitev: zg, orodje, predogled };

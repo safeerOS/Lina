@@ -61,16 +61,128 @@ def adb_dovoljen(argumenti: list[str]) -> bool:
     return False
 
 
-# Prepovedani destruktivni vzorci
-PREPOVEDANI_UKAZI = [
-    "rm -rf /",
-    "rm -rf /*",
-    "mkfs",
-    "dd if=",
-    ":(){ :|:& };:",
-    "> /dev/sda",
-    "> /dev/nvme",
-]
+# Naloga 40: pravila po IMENU PROGRAMA (argv[0]), ne po podnizu (prej obid s seznamom ali dvojnim presledkom). Ukaz je vedno seznam
+# argumentov (brez lupine). Razred: »branje« = brez vprasanja, »potrditev« = samo z lastnikovim »da« (zahteva nosi potrjeno: true),
+# »prepovedano« = nikoli. Isto pravilo uporabi Lina pred zagonom (--razvrsti), zato vprasanje lastnika ne potrebuje zagnanega Kernela.
+BRALNI_PROGRAMI = {"ls", "cat", "head", "tail", "wc", "stat", "pwd", "whoami", "id", "uname", "df", "du", "grep", "find", "git",
+                   "realpath", "readlink", "sha256sum"}
+# find: zastavice, ki izvedejo ukaz, brisejo ali pisejo
+FIND_NEBRALNE = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
+# grep: rekurzivno branje bi izpisalo tudi vsebino skritih map s kljuci (npr. grep -r "" ~)
+GREP_NEBRALNE = {"-r", "-R", "--recursive", "--dereference-recursive", "-d", "--directories"}
+GIT_BRALNI = {"status", "log", "diff", "show", "ls-files", "rev-parse"}
+# git: zastavice, ki pisejo datoteko ali izvedejo zunanji program
+GIT_NEBRALNE_PREDPONE = ("--output", "--ext-diff", "--textconv", "--exec", "--upload-pack", "--config", "--show-signature", "-c", "-C", "--git-dir", "--work-tree")
+# nikoli, tudi s potrditvijo (unicenje diska)
+PREPOVEDANI_PROGRAMI = {"mkfs", "shred", "wipefs", "dd", "fdisk", "sfdisk", "parted"}
+# mape in datoteke s skrivnostmi: nikoli branje, pisanje ali argument ukaza (tudi s potrditvijo)
+SKRITE_PREPOVEDANE = [".ssh", ".gnupg", ".password-store", ".local/share/keyrings", ".pki", ".aws", ".kube", ".docker", ".mozilla",
+                      ".config/google-chrome", ".config/chromium", ".config/BraveSoftware", ".gemini/oauth_creds.json"]
+SKRIVNOSTNO_IME = re.compile(
+    r"^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\..+)?|.+\.(?:pem|key|p12|pfx|jks|keystore|gpg|kdbx|tfvars|tfstate(?:\.backup)?|zeton|kljuc)"
+    r"|credentials.*\.json|secrets?\..+|\.env.*|\.netrc|\.pgpass|\.kljuc|\.git-credentials|lina-kernel\.zeton)$",
+    re.IGNORECASE,
+)
+# sistemske psevdo-mape: okolje drugih procesov (/proc/<pid>/environ), naprave - nikoli kot branje brez vprasanja
+SISTEMSKE_PREDPONE = ("/proc", "/sys", "/dev")
+
+
+def _znotraj(koren: Path, pot: Path) -> bool:
+    try:
+        pot.relative_to(koren)
+        return True
+    except ValueError:
+        return False
+
+
+def prepovedane_mape(dom: Path, podatki: Path | None) -> list[Path]:
+    mape = [(dom / p).resolve() for p in SKRITE_PREPOVEDANE]
+    if podatki is not None:
+        mape.append(podatki.resolve())
+    return mape
+
+
+def razlog_prepovedane_poti(pot: Path, dom: Path, podatki: Path | None) -> str | None:
+    """Pot (ze razresena) je prepovedana: mapa s skrivnostmi, mapa podatkov Line (razen delo/), datoteka s skrivnostjo."""
+    if SKRIVNOSTNO_IME.match(pot.name):
+        return "datoteka s skrivnostmi (kljuc, poverilnice, okolje)"
+    for m in prepovedane_mape(dom, podatki):
+        if _znotraj(m, pot):
+            if podatki is not None and m == podatki.resolve() and _znotraj(podatki.resolve() / "delo", pot):
+                continue
+            return "mapa s skrivnostmi ali podatki Line"
+    return None
+
+
+def _kandidati_poti(argument: str) -> list[str]:
+    """Argument, ki je morda pot: vsak argument, ki ni zastavica, in vrednost za '=' (npr. --file=/x); relativni glede na delovno mapo."""
+    kand = [] if argument.startswith("-") else [argument]
+    if "=" in argument:
+        kand.append(argument.split("=", 1)[1])
+    return [k for k in kand if k]
+
+
+def razvrsti_ukaz(argv: list[str], mapa: Path, dom: Path, podatki: Path | None) -> tuple[str, str]:
+    """('branje'|'potrditev'|'prepovedano', razlog) za ukaz kot seznam argumentov."""
+    if not argv or not all(isinstance(a, str) for a in argv) or any("\x00" in a for a in argv):
+        return "prepovedano", "ukaz mora biti neprazen seznam nizov"
+    program = os.path.basename(argv[0])
+    if program in PREPOVEDANI_PROGRAMI or program.startswith("mkfs."):
+        return "prepovedano", f"program {program} je prepovedan"
+    if razlog_prepovedane_poti(mapa, dom, podatki):
+        return "prepovedano", "delovna mapa je prepovedana"
+    sistemska = False
+    for a in argv[1:]:
+        for k in _kandidati_poti(a):
+            p = Path(k).expanduser()
+            p = (p if p.is_absolute() else mapa / p).resolve()
+            r = razlog_prepovedane_poti(p, dom, podatki)
+            if r:
+                return "prepovedano", f"argument je {r}"
+            # brisanje ali spreminjanje lastnistva celega diska ali domace mape tudi s potrditvijo ne
+            if program in ("rm", "rmdir", "chmod", "chown", "chgrp", "mv") and p in (Path("/"), dom):
+                return "prepovedano", f"{program} nad korenom diska ali domaco mapo"
+            if str(p).startswith(SISTEMSKE_PREDPONE):
+                sistemska = True
+    # bralni samo program brez poti (/tmp/x/ls ni ls), brez sistemskih poti
+    if "/" in argv[0] or program not in BRALNI_PROGRAMI or sistemska:
+        return "potrditev", "ukaz lahko spremeni racunalnik"
+    if program == "find" and any(a in FIND_NEBRALNE for a in argv[1:]):
+        return "potrditev", "find z izvedbo ali brisanjem"
+    if program == "grep" and any(a in GREP_NEBRALNE or (a.startswith("-") and not a.startswith("--") and ("r" in a or "R" in a)) for a in argv[1:]):
+        return "potrditev", "rekurzivni grep"
+    if program == "git":
+        if len(argv) < 2 or argv[1] not in GIT_BRALNI:
+            return "potrditev", "git ukaz, ki ni samo branje"
+        if any(a.startswith(GIT_NEBRALNE_PREDPONE) for a in argv[2:]):
+            return "potrditev", "git zastavica, ki pise ali izvede program"
+    return "branje", "ukaz samo bere"
+
+
+def bralni_git(argv: list[str]) -> list[str]:
+    """Bralni git brez programov iz konfiguracije repozitorija (fsmonitor, pager, zunanji diff, textconv)."""
+    pred = ["git", "-c", "core.fsmonitor=", "-c", "core.pager=cat", "-c", "diff.external=", "--no-pager", argv[1]]
+    rep = ["--no-ext-diff", "--no-textconv"] if argv[1] in ("diff", "log", "show") else []
+    return pred + rep + argv[2:]
+
+
+def razvrsti_zapis(pot: Path, dom: Path, podatki: Path | None, dovoljene: list[Path]) -> tuple[str, str]:
+    r = razlog_prepovedane_poti(pot, dom, podatki)
+    if r:
+        return "prepovedano", r
+    if any(_znotraj(d.resolve(), pot) for d in dovoljene):
+        return "branje", "zapis v delovni mapi naloge"
+    return "potrditev", "zapis zunaj delovne mape naloge"
+
+
+def razvrsti_adb(argumenti: list[str], naprava: str | None) -> tuple[str, str]:
+    if not argumenti or not all(isinstance(a, str) for a in argumenti):
+        return "prepovedano", "ukaz mora biti neprazen seznam nizov"
+    if adb_dovoljen(argumenti):
+        return "branje", "bralni adb"
+    if not naprava:
+        return "prepovedano", "adb, ki spremeni napravo, samo z izrecno serijsko stevilko naprave"
+    return "potrditev", "adb spremeni napravo"
 
 
 def _ob_smrti_starsa(stars_pid: int) -> None:
@@ -116,10 +228,23 @@ def preberi_ali_ustvari_zeton(podana_pot: str | None = None) -> str:
     return nov_zeton
 
 
+def okolje_otroka() -> dict[str, str]:
+    """Naloga 40: otroski ukazi dobijo samo PATH, HOME in jezik (ne zetona, ne okolja iz zahteve: LD_PRELOAD, PATH, GIT_*)."""
+    return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.environ.get("HOME", ""), "LANG": "C.UTF-8"}
+
+
 class KernelHandler(BaseHTTPRequestHandler):
     strežnik_žeton: str = ""
     dovoli_izvajanje: bool = False
     adb_pot: str = "/usr/bin/adb"
+    podatki: Path | None = None
+    dovoljene_mape: list[Path] = []
+
+    def _dom(self) -> Path:
+        return Path(os.environ.get("HOME") or str(Path.home())).resolve()
+
+    def _zavrni(self, razlog: str, potrebna_potrditev: bool = False) -> None:
+        self._poslji_json(HTTPStatus.FORBIDDEN, {"uspeh": False, "napaka": razlog, "potrebna_potrditev": potrebna_potrditev})
 
     def log_message(self, format: str, *args: Any) -> None:
         """Tihi način za standardne zahteve, napake izpiše na stderr."""
@@ -164,8 +289,10 @@ class KernelHandler(BaseHTTPRequestHandler):
             self._poslji_json(HTTPStatus.UNAUTHORIZED, {"uspeh": False, "napaka": "Neveljaven ali manjkajoč žeton"})
             return
 
-        if self.path in ("/api/stanje", "/api/status", "/"):
-            self._obdelaj_stanje()
+        pot, _, poizvedba = self.path.partition("?")
+        if pot in ("/api/stanje", "/api/status", "/"):
+            # naloga 40: preverba pripravljenosti ne klice adb; seznam naprav samo na izrecno ?adb=1
+            self._obdelaj_stanje(poizvedba == "adb=1")
         else:
             self._poslji_json(HTTPStatus.NOT_FOUND, {"uspeh": False, "napaka": "Neznana pot"})
 
@@ -193,11 +320,11 @@ class KernelHandler(BaseHTTPRequestHandler):
         else:
             self._poslji_json(HTTPStatus.NOT_FOUND, {"uspeh": False, "napaka": f"Neznana pot: {self.path}"})
 
-    def _obdelaj_stanje(self) -> None:
+    def _obdelaj_stanje(self, z_adb: bool = False) -> None:
         """Vrne stanje strežnika, sistemske podatke in povezane ADB naprave."""
         adb_obstaja = shutil.which("adb") is not None
         naprave: list[dict[str, str]] = []
-        if adb_obstaja:
+        if adb_obstaja and z_adb:
             try:
                 res = subprocess.run(["adb", "devices", "-l"], capture_output=True, text=True, timeout=3)
                 if res.returncode == 0:
@@ -228,39 +355,48 @@ class KernelHandler(BaseHTTPRequestHandler):
             return
 
         ukaz = telo.get("ukaz")
-        if not ukaz or not isinstance(ukaz, (str, list)):
-            self._poslji_json(HTTPStatus.BAD_REQUEST, {"uspeh": False, "napaka": "Manjka parameter 'ukaz'"})
+        # naloga 40: samo seznam argumentov (brez lupine: niz »rm  -rf /« ali »a; b« ni vec ukaz)
+        if not isinstance(ukaz, list) or not ukaz or len(ukaz) > 256 or not all(isinstance(a, str) and len(a) <= 8000 for a in ukaz):
+            self._poslji_json(HTTPStatus.BAD_REQUEST, {"uspeh": False, "napaka": "Ukaz mora biti seznam argumentov (argv), ne niz lupine."})
+            return
+        if telo.get("okolje"):
+            self._poslji_json(HTTPStatus.BAD_REQUEST, {"uspeh": False, "napaka": "Okolje ukaza ni nastavljivo."})
             return
 
-        if isinstance(ukaz, str):
-            for prepovedan in PREPOVEDANI_UKAZI:
-                if prepovedan in ukaz:
-                    self._poslji_json(HTTPStatus.FORBIDDEN, {"uspeh": False, "napaka": f"Ukaz vsebuje prepovedan vzorec: {prepovedan}"})
-                    return
-
         mapa = telo.get("mapa")
-        delovni_imenik = Path(mapa).expanduser().resolve() if mapa else Path.cwd()
-        if not delovni_imenik.exists():
+        if mapa is not None and (not isinstance(mapa, str) or not os.path.isabs(mapa)):
+            self._poslji_json(HTTPStatus.BAD_REQUEST, {"uspeh": False, "napaka": "Delovna mapa mora biti absolutna pot."})
+            return
+        delovni_imenik = Path(mapa).resolve() if mapa else self._dom()
+        if not delovni_imenik.is_dir():
             self._poslji_json(HTTPStatus.BAD_REQUEST, {"uspeh": False, "napaka": f"Delovni imenik ne obstaja: {delovni_imenik}"})
             return
 
-        rok_s = min(int(telo.get("rok_s", ROK_UKAZA_S)), 600)
-        dodatno_okolje = telo.get("okolje", {})
-        okolje = os.environ.copy()
-        if isinstance(dodatno_okolje, dict):
-            for k, v in dodatno_okolje.items():
-                okolje[str(k)] = str(v)
+        razred, razlog = razvrsti_ukaz(ukaz, delovni_imenik, self._dom(), self.podatki)
+        if razred == "prepovedano":
+            self._zavrni(f"Ukaz je prepovedan: {razlog}.")
+            return
+        if razred == "potrditev" and telo.get("potrjeno") is not True:
+            self._zavrni(f"Ukaz potrebuje lastnikovo potrditev: {razlog}.", True)
+            return
+        argv = bralni_git(ukaz) if razred == "branje" and os.path.basename(ukaz[0]) == "git" else ukaz
+
+        try:
+            rok_s = max(1, min(int(telo.get("rok_s", ROK_UKAZA_S)), 600))
+        except (TypeError, ValueError):
+            rok_s = ROK_UKAZA_S
 
         zacetek = time.time()
         try:
             postopek = subprocess.run(
-                ukaz if isinstance(ukaz, list) else ukaz,
-                shell=isinstance(ukaz, str),
+                argv,
+                shell=False,
                 cwd=str(delovni_imenik),
                 capture_output=True,
                 text=True,
                 timeout=rok_s,
-                env=okolje,
+                env=okolje_otroka(),
+                stdin=subprocess.DEVNULL,
             )
             trajanje_ms = int((time.time() - zacetek) * 1000)
             self._poslji_json(
@@ -281,7 +417,7 @@ class KernelHandler(BaseHTTPRequestHandler):
                 {
                     "uspeh": False,
                     "koda": -1,
-                    "stdout": e.stdout or "",
+                    "stdout": (e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else e.stdout) or "",
                     "stderr": f"Ukaz je presegel časovno mejo {rok_s} s.",
                     "trajanje_ms": trajanje_ms,
                     "potekel": True,
@@ -305,6 +441,10 @@ class KernelHandler(BaseHTTPRequestHandler):
         if not koren.exists() or not koren.is_dir():
             self._poslji_json(HTTPStatus.BAD_REQUEST, {"uspeh": False, "napaka": f"Mapa ne obstaja: {koren}"})
             return
+        dom = self._dom()
+        if razlog_prepovedane_poti(koren, dom, self.podatki):
+            self._zavrni("Mapa je prepovedana.")
+            return
 
         najvec_ravni = int(telo.get("najvec_ravni", 3))
         skrij_git = bool(telo.get("skrij_git", True))
@@ -323,6 +463,8 @@ class KernelHandler(BaseHTTPRequestHandler):
                 vnosi = sorted(trenutna.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
                 for vnos in vnosi:
                     if skrij_git and vnos.name in (".git", "node_modules", ".gradle"):
+                        continue
+                    if razlog_prepovedane_poti(vnos.resolve(), dom, self.podatki):
                         continue
                     if vnos.is_dir():
                         rezultat["otroci"].append(_zgradi_drevo(vnos, nivo + 1))
@@ -351,12 +493,26 @@ class KernelHandler(BaseHTTPRequestHandler):
             self._poslji_json(HTTPStatus.BAD_REQUEST, {"uspeh": False, "napaka": "Manjka parameter 'pot'"})
             return
 
-        datoteka = Path(pot_str).expanduser().resolve()
+        if not isinstance(pot_str, str) or not os.path.isabs(pot_str):
+            self._poslji_json(HTTPStatus.BAD_REQUEST, {"uspeh": False, "napaka": "Pot mora biti absolutna."})
+            return
+        datoteka = Path(pot_str).resolve()
+        # naloga 40: preverba pred obstojem (odgovor ne izda, ali datoteka s kljucem obstaja)
+        r = razlog_prepovedane_poti(datoteka, self._dom(), self.podatki)
+        if r:
+            self._zavrni(f"Branje ni dovoljeno: {r}.")
+            return
+        if str(datoteka).startswith(SISTEMSKE_PREDPONE):
+            self._zavrni("Branje sistemskih psevdo-datotek (/proc, /sys, /dev) ni dovoljeno.")
+            return
         if not datoteka.exists() or not datoteka.is_file():
             self._poslji_json(HTTPStatus.NOT_FOUND, {"uspeh": False, "napaka": f"Datoteka ne obstaja: {datoteka}"})
             return
 
-        najvec_bajtov = int(telo.get("najvec_bajtov", 1_000_000))
+        try:
+            najvec_bajtov = max(1, min(int(telo.get("najvec_bajtov", 1_000_000)), NAJVEC_VELIKOST_TELESA))
+        except (TypeError, ValueError):
+            najvec_bajtov = 1_000_000
         try:
             velikost = datoteka.stat().st_size
             if velikost > najvec_bajtov:
@@ -380,7 +536,18 @@ class KernelHandler(BaseHTTPRequestHandler):
             self._poslji_json(HTTPStatus.BAD_REQUEST, {"uspeh": False, "napaka": "Manjka parameter 'pot' ali 'vsebina'"})
             return
 
-        datoteka = Path(pot_str).expanduser().resolve()
+        if not isinstance(pot_str, str) or not os.path.isabs(pot_str):
+            self._poslji_json(HTTPStatus.BAD_REQUEST, {"uspeh": False, "napaka": "Pot mora biti absolutna."})
+            return
+        datoteka = Path(pot_str).resolve()
+        dovoljene = list(self.dovoljene_mape) + [Path(m) for m in (telo.get("dovoljene_mape") or []) if isinstance(m, str) and os.path.isabs(m)]
+        razred, razlog = razvrsti_zapis(datoteka, self._dom(), self.podatki, dovoljene)
+        if razred == "prepovedano":
+            self._zavrni(f"Pisanje ni dovoljeno: {razlog}.")
+            return
+        if razred == "potrditev" and telo.get("potrjeno") is not True:
+            self._zavrni(f"Pisanje potrebuje lastnikovo potrditev: {razlog}.", True)
+            return
         ustvari_mape = bool(telo.get("ustvari_mape", True))
         try:
             if ustvari_mape:
@@ -405,19 +572,29 @@ class KernelHandler(BaseHTTPRequestHandler):
             return
 
         naprava = telo.get("naprava")
+        if naprava is not None and (not isinstance(naprava, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,100}", naprava)):
+            self._poslji_json(HTTPStatus.BAD_REQUEST, {"uspeh": False, "napaka": "Neveljavna serijska stevilka naprave."})
+            return
         adb_cmd = ["adb"]
         if naprava:
-            adb_cmd.extend(["-s", str(naprava)])
+            adb_cmd.extend(["-s", naprava])
 
         argumenti = [str(x) for x in ukaz] if isinstance(ukaz, list) else ukaz.split()
-        if not adb_dovoljen(argumenti):
-            self._poslji_json(HTTPStatus.FORBIDDEN, {"uspeh": False, "napaka": "Dovoljeni so samo bralni ADB ukazi (devices, getprop, dumpsys, pm list)."})
+        razred, razlog = razvrsti_adb(argumenti, naprava)
+        # naloga 38: brez --dovoli-izvajanje samo bralni adb; naloga 40: z vklopom tudi ostalo, a samo z lastnikovim »da« in imenovano napravo
+        if razred == "potrditev" and not self.dovoli_izvajanje:
+            razred, razlog = "prepovedano", "Dovoljeni so samo bralni ADB ukazi (devices, getprop, dumpsys, pm list)"
+        if razred == "prepovedano":
+            self._zavrni(f"ADB ukaz zavrnjen: {razlog}.")
+            return
+        if razred == "potrditev" and telo.get("potrjeno") is not True:
+            self._zavrni(f"ADB ukaz potrebuje lastnikovo potrditev: {razlog}.", True)
             return
         adb_cmd.extend(argumenti)
 
         zacetek = time.time()
         try:
-            postopek = subprocess.run(adb_cmd, capture_output=True, text=True, timeout=60)
+            postopek = subprocess.run(adb_cmd, capture_output=True, text=True, timeout=60, env=okolje_otroka(), stdin=subprocess.DEVNULL)
             trajanje_ms = int((time.time() - zacetek) * 1000)
             self._poslji_json(
                 HTTPStatus.OK,
@@ -433,14 +610,20 @@ class KernelHandler(BaseHTTPRequestHandler):
             self._poslji_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"uspeh": False, "napaka": f"Napaka pri ADB: {e}"})
 
 
-def zazeni_streznik(gostitelj: str = PRIVZETI_HOST, vrata: int = PRIVZETA_VRATA, zeton: str | None = None, dovoli_izvajanje: bool = False) -> None:
-    if gostitelj not in ("127.0.0.1", "localhost"):
+def zazeni_streznik(gostitelj: str = PRIVZETI_HOST, vrata: int = PRIVZETA_VRATA, zeton: str | None = None, dovoli_izvajanje: bool = False,
+                    podatki: str | None = None, dovoljene_mape: list[str] | None = None) -> None:
+    # naloga 40: samo 127.0.0.1 (»localhost« lahko razresi tudi drugam)
+    if gostitelj != "127.0.0.1":
         raise SystemExit("Lina-Kernel posluša samo na 127.0.0.1.")
     veljaven_zeton = zeton or preberi_ali_ustvari_zeton()
     if len(veljaven_zeton) < 16:
         raise SystemExit("Žeton je prekratek (najmanj 16 znakov).")
+    # naloga 40: zeton ostane samo v tem procesu; otroski ukazi ga ne podedujejo
+    os.environ.pop("LINA_KERNEL_TOKEN", None)
     KernelHandler.strežnik_žeton = veljaven_zeton
     KernelHandler.dovoli_izvajanje = dovoli_izvajanje
+    KernelHandler.podatki = Path(podatki).resolve() if podatki else None
+    KernelHandler.dovoljene_mape = [Path(m).resolve() for m in (dovoljene_mape or []) if os.path.isabs(m)]
 
     stars = os.getppid()
     _ob_smrti_starsa(stars)
@@ -475,13 +658,53 @@ def main() -> int:
     parser.add_argument("--zeton", "--token", default=None, help="Avtentikacijski žeton (če ni podan, se prebere ali ustvari)")
     parser.add_argument("--preveri", action="store_true", help="Izvedi hitro samotestiranje in končaj")
     parser.add_argument("--dovoli-izvajanje", action="store_true", help="Vklopi ukaze lupine in pisanje datotek (privzeto izklopljeno)")
+    parser.add_argument("--podatki", default=None, help="Mapa podatkov Line (prepovedana, razen podmape delo/)")
+    parser.add_argument("--dovoljena-mapa", action="append", default=[], help="Mapa, kjer je pisanje brez potrditve (lahko vec)")
+    parser.add_argument("--razvrsti", default=None, help="JSON {vrsta: ukaz|zapis|adb|preberi, ...}: izpise razred in koncaj")
     args = parser.parse_args()
 
     if args.preveri:
         return samotestiranje()
 
-    zazeni_streznik(gostitelj=args.gostitelj, vrata=args.vrata, zeton=args.zeton or os.environ.get("LINA_KERNEL_TOKEN"), dovoli_izvajanje=args.dovoli_izvajanje)
+    if args.razvrsti is not None:
+        print(json.dumps(razvrsti_cli(args.razvrsti, args.podatki, args.dovoljena_mapa), ensure_ascii=False))
+        return 0
+
+    zazeni_streznik(gostitelj=args.gostitelj, vrata=args.vrata, zeton=args.zeton or os.environ.get("LINA_KERNEL_TOKEN"), dovoli_izvajanje=args.dovoli_izvajanje,
+                    podatki=args.podatki, dovoljene_mape=args.dovoljena_mapa)
     return 0
+
+
+def razvrsti_cli(vhod: str, podatki: str | None, dovoljene: list[str]) -> dict[str, str]:
+    """Isto pravilo kot streznik, brez zagona (Lina vprasa lastnika, preden Kernel sploh tece)."""
+    try:
+        z = json.loads(vhod)
+        dom = Path(os.environ.get("HOME") or str(Path.home())).resolve()
+        pod = Path(podatki).resolve() if podatki else None
+        vrsta = z.get("vrsta")
+        if vrsta == "ukaz":
+            mapa = z.get("mapa")
+            if mapa is not None and (not isinstance(mapa, str) or not os.path.isabs(mapa)):
+                return {"razred": "prepovedano", "razlog": "delovna mapa mora biti absolutna pot"}
+            razred, razlog = razvrsti_ukaz(z.get("ukaz") if isinstance(z.get("ukaz"), list) else [], Path(mapa).resolve() if mapa else dom, dom, pod)
+        elif vrsta in ("zapis", "preberi"):
+            p = z.get("pot")
+            if not isinstance(p, str) or not os.path.isabs(p):
+                return {"razred": "prepovedano", "razlog": "pot mora biti absolutna"}
+            pot = Path(p).resolve()
+            if vrsta == "zapis":
+                razred, razlog = razvrsti_zapis(pot, dom, pod, [Path(m) for m in dovoljene if os.path.isabs(m)])
+            else:
+                r = razlog_prepovedane_poti(pot, dom, pod) or ("sistemska psevdo-datoteka" if str(pot).startswith(SISTEMSKE_PREDPONE) else None)
+                razred, razlog = ("prepovedano", r) if r else ("branje", "branje datoteke")
+        elif vrsta == "adb":
+            u = z.get("ukaz")
+            razred, razlog = razvrsti_adb([str(x) for x in u] if isinstance(u, list) else [], z.get("naprava") if isinstance(z.get("naprava"), str) else None)
+        else:
+            return {"razred": "prepovedano", "razlog": "neznana vrsta"}
+        return {"razred": razred, "razlog": razlog}
+    except Exception as e:  # pokvarjen vhod = prepovedano (fail-closed)
+        return {"razred": "prepovedano", "razlog": f"neveljaven vhod: {type(e).__name__}"}
 
 
 if __name__ == "__main__":

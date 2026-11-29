@@ -4,6 +4,7 @@ import { t } from "@/lib/lina/besedila.ts";
 import {
   nastaviMozganeProgramiranjaFn,
   nastaviNacrtDiagramFn,
+  nastaviKernelFn,
   nastaviOrkestratorFn,
   stanjeAgentPomociFn,
 } from "@/lib/lina/functions.ts";
@@ -16,6 +17,8 @@ export function NacrtStikalo({ id }: { id: string }) {
   const [vklop, setVklop] = useState(true);
   // orkestrator (25. 11. 2026, lastnikova ideja): privzeto vklopljen, isti razdelek Agenti
   const [ork, setOrk] = useState(true);
+  // naloga 40: Lina-Kernel po potrebi (lastnikova ideja: privzeto vklopljen)
+  const [kernel, setKernel] = useState(true);
   const [mozgani, setMozgani] = useState<string>("gemini");
   const [nalozeno, setNalozeno] = useState(false);
   useEffect(() => {
@@ -25,6 +28,7 @@ export function NacrtStikalo({ id }: { id: string }) {
         if (!zivo) return;
         setVklop(s.nacrtDiagram);
         setOrk(s.orkestrator);
+        setKernel(s.kernel);
         if (s.mozganiProgramiranja) setMozgani(s.mozganiProgramiranja);
         setNalozeno(true);
       })
@@ -64,6 +68,21 @@ export function NacrtStikalo({ id }: { id: string }) {
           }}
         />
         <span><strong>{t("orkStikaloNaslov")}.</strong> {t("orkStikalo")}</span>
+      </label>
+      <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm" htmlFor="kernel-vklop">
+        <input
+          id="kernel-vklop"
+          type="checkbox"
+          className="mt-1 h-4 w-4"
+          checked={kernel}
+          disabled={!nalozeno}
+          onChange={(e) => {
+            const v = e.target.checked;
+            setKernel(v);
+            void nastaviKernelFn({ data: { vklop: v } }).then((r) => setKernel(r.vklopljen)).catch(() => setKernel(!v));
+          }}
+        />
+        <span><strong>{t("kernelStikaloNaslov")}.</strong> {t("kernelStikalo")}</span>
       </label>
       <div className="mt-4 flex flex-col gap-1 text-sm">
         <label htmlFor="ork-mozgani-izbira" className="font-medium text-[var(--color-ink)]">
