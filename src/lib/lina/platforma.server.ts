@@ -105,7 +105,8 @@ function razresiPot(p: string): string {
 
 /**
  * Naloga 83: zagon programa brez lupine. Paketne skripte Windows (.cmd/.bat, npr. gcloud.cmd) Node od 20.12.2 brez lupine zavrne
- * (spawn EINVAL, CVE-2024-27980), zato jih zazene cmd.exe z absolutno potjo, kot Node pri shell: true (/d /s /c "..." dobesedno).
+ * (spawn EINVAL, CVE-2024-27980), zato jih zazene cmd.exe z absolutno potjo, kot Node pri shell: true (/d /s /c "..." dobesedno),
+ * z /v:off (zakasnjena razsiritev !...! iz registra ne sme pojesti dela poti).
  * Vsak del je v narekovajih; znaki, ki jih cmd tudi v narekovajih tolmaci (%, "), in prelomi vrstic so zavrnjeni (izjema).
  * Drugod (in za .exe) nespremenjeno. Na pravem Windows NEPREVERJENO (samo preizkus s simulirano platformo).
  */
@@ -115,12 +116,21 @@ export function ukazZagona(program: string, args: readonly string[], platforma: 
   const deli = [program, ...args];
   if (deli.some((d) => /["%\r\n\0]/.test(d))) throw new Error("Pot ali argument skripte vsebuje znak, ki ga cmd.exe ne sprejme varno.");
   const cmd = path.win32.join(okolje.SystemRoot || okolje.SYSTEMROOT || "C:\\Windows", "System32", "cmd.exe");
-  return { ukaz: cmd, args: ["/d", "/s", "/c", `"${deli.map((d) => `"${d}"`).join(" ")}"`], windowsVerbatimArguments: true };
+  return { ukaz: cmd, args: ["/d", "/v:off", "/s", "/c", `"${deli.map((d) => `"${d}"`).join(" ")}"`], windowsVerbatimArguments: true };
 }
 
-/** Prazna naprava za nastavitve gita (prazen globalni config, brez kljuk): "NUL" na Windows ("/dev/null/<kljuka>" bi bila mapa na disku C:). */
+/** Prazna naprava za datoteke v nastavitvah gita (prazen globalni config, atributi): "NUL" na Windows, sicer /dev/null. */
 export function praznaNaprava(platforma: Platforma = platformaZdaj()): string {
   return jeWindows(platforma) ? "NUL" : "/dev/null";
+}
+
+/**
+ * Mapa kljuk gita brez kljuk. Linux: /dev/null (ni mapa, pisati ne more nihce). Windows: »/dev/null« bi bila mapa \dev\null na disku C:
+ * (vanjo lahko pise vsak uporabnik), relativni »NUL« pa mapa v delovnem drevesu (slepi pregled 83 #2) - zato absolutna pot v Linini
+ * mapi podatkov, ki je Lina nikoli ne ustvari.
+ */
+export function mapaBrezKljukGita(podatki: string, platforma: Platforma = platformaZdaj()): string {
+  return jeWindows(platforma) ? path.win32.join(podatki, "git-brez-kljuk") : "/dev/null";
 }
 
 /**

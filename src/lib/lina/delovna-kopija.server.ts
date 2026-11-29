@@ -17,7 +17,7 @@
  * Komentarji brez sumnikov.
  */
 import { existsSync } from "node:fs";
-import { copyFile, lstat, mkdir, readdir, readlink, realpath, rm, stat, symlink } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readdir, readlink, realpath, rm, stat, symlink, unlink } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
@@ -330,6 +330,15 @@ export async function ustvariDelovnoKopijo(moznosti: MoznostiDelovneKopije): Pro
 }
 
 /**
+ * Naloga 83 (slepi pregled #4): povezava node_modules (na Windows junction) se odstrani kot povezava, preden git ali rm brise drevo -
+ * brisanje nikoli ne sledi v node_modules izvirnega projekta. Prava mapa (ne povezava) ostane in gre z drevesom.
+ */
+export async function odstraniPovezavoModulov(kopija: string): Promise<void> {
+  const nm = path.join(kopija, "node_modules");
+  if ((await lstat(nm).catch(() => null))?.isSymbolicLink()) await unlink(nm).catch(() => undefined);
+}
+
+/**
  * Varno odstrani ali pocisti delovno kopijo (git worktree remove ali brisanje).
  */
 export async function odstraniDelovnoKopijo(
@@ -374,6 +383,7 @@ export async function odstraniDelovnoKopijo(
       // node_modules je povezava, ki jo je ustvarila Lina (ni neshranjeno delo)
       const neshranjeno = stanje.stdout.split("\n").filter((v) => v.trim() && !/^\?\? node_modules\/?$/.test(v.trim()));
       if (neshranjeno.length && !options.force) return { ok: false, sporocilo: `Kopija ${cilj} ima neshranjene spremembe: ne brisem.` };
+      await odstraniPovezavoModulov(cilj);
       // s pripeto upravno mapo odstrani worktree izvor (lastnikova nastavitev), sicer kopija po preverbi nastavitve
       if (um) await izvedi("git", [...GIT_VARNO, "worktree", "remove", "--force", cilj], { cwd: options.izvornaPot!, env: { ...process.env, ...GIT_OKOLJE_VARNO } });
       else await izvedi("git", [...GIT_VARNO, "worktree", "remove", "--force", cilj], { cwd: cilj, env });
@@ -384,6 +394,7 @@ export async function odstraniDelovnoKopijo(
   }
 
   try {
+    await odstraniPovezavoModulov(cilj);
     await rm(cilj, { recursive: true, force: true });
     return { ok: true, sporocilo: `Delovna mapa ${cilj} je bila uspesno izbrisana.` };
   } catch (e: unknown) {

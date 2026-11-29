@@ -5,7 +5,7 @@
  * Vedenje na pravem Windows NI preverjeno (POROCILO-83.md, seznam za pravo napravo).
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -39,8 +39,8 @@ describe("naloga 83: zagon paketne skripte (gcloud.cmd) na Windows", () => {
     const gc = "C:\\Users\\Ime Priimek\\AppData\\Local\\Lina\\gcloud\\google-cloud-sdk\\bin\\gcloud.cmd";
     const u = ukazZagona(gc, ["auth", "application-default", "login", "--quiet"], "win32", { SystemRoot: "C:\\Windows" });
     assert.equal(u.ukaz, "C:\\Windows\\System32\\cmd.exe");
-    assert.deepEqual(u.args.slice(0, 3), ["/d", "/s", "/c"]);
-    assert.equal(u.args[3], `""${gc}" "auth" "application-default" "login" "--quiet""`);
+    assert.deepEqual(u.args.slice(0, 4), ["/d", "/v:off", "/s", "/c"]);
+    assert.equal(u.args[4], `""${gc}" "auth" "application-default" "login" "--quiet""`);
     assert.equal(u.windowsVerbatimArguments, true);
     // privzeta mapa namestitve gcloud ima oklepaje in presledke: v narekovajih so dovoljeni
     assert.doesNotThrow(() => ukazZagona("C:\\Program Files (x86)\\Google\\Cloud SDK\\google-cloud-sdk\\bin\\gcloud.cmd", ["--version"], "win32", {}));
@@ -90,17 +90,49 @@ describe("naloga 83: okolje za git in gh na Windows", () => {
     assert.equal(okoljeZaGh(WIN_OKOLJE, true, "linux").Path, undefined);
   });
 
-  it("git: kljuke in globalni config na Windows na NUL (ne mapa »\\dev\\null« na disku C:), na Linuxu /dev/null", async () => {
+  it("git: na Windows kljuke v absolutni mapi Line (ne \\dev\\null na disku C:, ne relativni NUL v drevesu), datoteke na NUL; Linux /dev/null", async () => {
     const m = (await import("./razvojni-tok.server.ts")) as Record<string, unknown>;
     assert.equal(typeof m.gitVarno, "function", "gitVarno manjka");
-    const gitVarno = m.gitVarno as (p?: NodeJS.Platform) => string[];
+    const gitVarno = m.gitVarno as (p?: NodeJS.Platform, podatki?: string) => string[];
     const gitOkoljeVarno = m.gitOkoljeVarno as (p?: NodeJS.Platform) => Record<string, string>;
-    assert.ok(gitVarno("win32").includes("core.hooksPath=NUL"));
-    assert.ok(gitVarno("win32").includes("core.attributesFile=NUL"));
+    const podatki = "C:\\Users\\Ime Priimek\\AppData\\Local\\Lina";
+    assert.ok(gitVarno("win32", podatki).includes(`core.hooksPath=${podatki}\\git-brez-kljuk`), gitVarno("win32", podatki).join(" "));
+    assert.ok(gitVarno("win32", podatki).includes("core.attributesFile=NUL"));
+    assert.ok(!gitVarno("win32", podatki).includes("core.hooksPath=NUL"));
     assert.equal(gitOkoljeVarno("win32").GIT_CONFIG_GLOBAL, "NUL");
-    assert.ok(gitVarno("linux").includes("core.hooksPath=/dev/null"));
+    assert.ok(gitVarno("linux", "/x").includes("core.hooksPath=/dev/null"));
+    assert.deepEqual(m.GIT_VARNO, gitVarno("linux"), "na Linuxu konstanta enaka kot pred nalogo 83");
     assert.equal(gitOkoljeVarno("linux").GIT_CONFIG_GLOBAL, "/dev/null");
-    assert.ok(!gitVarno("win32").some((a) => a.includes("/dev/null")));
+    assert.ok(!gitVarno("win32", podatki).some((a) => a.includes("/dev/null")));
+  });
+
+  it("gh prijava (github-dostop): na Windows Path in SystemRoot, brez zetona okolja; Linux brez sprememb", async () => {
+    const { okoljeZaGh: zaPrijavo } = await import("./github-dostop.server.ts");
+    const w = (zaPrijavo as (o: NodeJS.ProcessEnv, p?: NodeJS.Platform) => NodeJS.ProcessEnv)(WIN_OKOLJE, "win32");
+    assert.equal(w.Path, WIN_OKOLJE.Path);
+    assert.equal(w.SystemRoot, "C:\\Windows");
+    assert.equal(w.GH_TOKEN, undefined);
+    assert.equal(w.OPENAI_API_KEY, undefined);
+    assert.equal((zaPrijavo as (o: NodeJS.ProcessEnv, p?: NodeJS.Platform) => NodeJS.ProcessEnv)(WIN_OKOLJE, "linux").Path, undefined);
+  });
+
+  it("odstranitev kopije: povezava node_modules se odstrani kot povezava, izvirni node_modules ostane", async () => {
+    const m = (await import("./delovna-kopija.server.ts")) as Record<string, unknown>;
+    assert.equal(typeof m.odstraniPovezavoModulov, "function", "odstraniPovezavoModulov manjka");
+    const baza = realpathSync(mkdtempSync(path.join(KOREN, "nm-")));
+    const izvor = path.join(baza, "izvor", "node_modules");
+    const kopija = path.join(baza, "kopija");
+    mkdirSync(path.join(izvor, "paket"), { recursive: true });
+    writeFileSync(path.join(izvor, "paket", "index.js"), "1");
+    mkdirSync(kopija);
+    symlinkSync(izvor, path.join(kopija, "node_modules"), "junction");
+    await (m.odstraniPovezavoModulov as (k: string) => Promise<void>)(kopija);
+    assert.equal(existsSync(path.join(kopija, "node_modules")), false);
+    assert.equal(readFileSync(path.join(izvor, "paket", "index.js"), "utf8"), "1");
+    // prava mapa (ne povezava) ostane - gre z drevesom
+    mkdirSync(path.join(kopija, "node_modules"));
+    await (m.odstraniPovezavoModulov as (k: string) => Promise<void>)(kopija);
+    assert.equal(existsSync(path.join(kopija, "node_modules")), true);
   });
 
   it("delovna kopija: node_modules kot junction (Windows brez skrbniskih pravic), nikoli simbolna povezava tipa »dir«", () => {
@@ -127,6 +159,14 @@ describe("naloga 83: besedila na Windows", () => {
   });
 
   // varovalo (ze na osnovi zeleno: razlogTerminala v zazeniZapis): ostane, da sprememba zagona ne vrne besedila »namestite xterm« na Windows
+  it("zgradi_deb_paket z lokalno na Windows: jasno, da je to samo Linux, in pot prek GitHuba", async () => {
+    const root = realpathSync(mkdtempSync(path.join(KOREN, "deb-")));
+    const orodje = orodjaLine(root, { platforma: "win32" } as never).find((x) => x.definicija.ime === "zgradi_deb_paket")!;
+    const r = await orodje.izvedi({ mapa: path.join(root, "x"), lokalno: true }, { nalogaId: "o-n83", signal: new AbortController().signal });
+    assert.ok("napaka" in r, JSON.stringify(r).slice(0, 300));
+    assert.match(r.napaka, /Na Windows.*GitHub/);
+  });
+
   it("agent Claude Code na Windows: razlog »ni-na-voljo« (besedilo rcNiNaVoljo), ne »ni-terminala« (namestite xterm)", async () => {
     const osnova = path.join(KOREN, "agent");
     const dom = path.join(osnova, "dom");

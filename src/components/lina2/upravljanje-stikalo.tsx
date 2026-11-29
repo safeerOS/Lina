@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { nastaviUpravljanjeStikaloFn, upravljanjeStikaloFn } from "@/lib/lina/functions.ts";
 import { t2 } from "./besedila.ts";
 
@@ -6,6 +6,7 @@ import { t2 } from "./besedila.ts";
 export function UpravljanjeStikalo({ razred }: { razred: string }) {
   const [vklop, setVklop] = useState<boolean | null>(null);
   const [naVoljo, setNaVoljo] = useState(true);
+  const opisId = useId();
   const [sporocilo, setSporocilo] = useState("");
   useEffect(() => {
     let zivo = true;
@@ -32,10 +33,10 @@ export function UpravljanjeStikalo({ razred }: { razred: string }) {
   return (
     <div className="mt-4">
       <label className={razred}>
-        <input type="checkbox" checked={vklop && naVoljo} disabled={!naVoljo} onChange={(e) => void spremeni(e.target.checked)} />
+        <input type="checkbox" checked={vklop && naVoljo} disabled={!naVoljo} aria-describedby={opisId} onChange={(e) => void spremeni(e.target.checked)} />
         {t2("upravljanjeNaslov")}
       </label>
-      <p className="mt-1 text-xs text-[var(--color-moss)]">{t2(naVoljo ? "upravljanjeOpis" : "upravljanjeNiNaVoljoWindows")}</p>
+      <p id={opisId} className="mt-1 text-xs text-[var(--color-moss)]">{t2(naVoljo ? "upravljanjeOpis" : "upravljanjeNiNaVoljoWindows")}</p>
       {sporocilo ? (
         <p role="status" className="text-xs text-[var(--color-brass)]">
           {sporocilo}

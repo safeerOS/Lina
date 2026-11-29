@@ -62,6 +62,10 @@ export type OdvisnostiOrodij = {
 export const PRESKUSI_NI_NA_WINDOWS =
   "Na Windows Lina preizkusov projekta ne zažene: peskovnik (bubblewrap), v katerem tečejo, obstaja samo na Linuxu, brez njega pa Lina kode projekta ne izvaja. Preizkuse poženite sami v terminalu ali na Linuxu.";
 
+/** Naloga 83: zgradi_deb_paket z lokalno: true na Windows. */
+export const DEB_LOKALNO_NI_NA_WINDOWS =
+  "Na Windows Lina paketa .deb ne gradi lokalno (potrebuje dpkg-deb in Linux). Brez »lokalno« Lina gradnjo sproži na GitHubu (racunalnik.yml), ki dela tudi z Windows.";
+
 /** Naloga 20: slik na nalogo (ustvari_sliko je praviloma brez potrditve, zato je meja glavna zavora porabe kreditov). */
 export const NAJVEC_SLIK_NA_NALOGO = 8;
 const ROK_SLIKE_MS = 3 * 60_000;
@@ -932,6 +936,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         },
       },
       izvedi: async (a) => {
+        // naloga 83 (slepi pregled #11): lokalna gradnja .deb rabi dpkg-deb in npm (na Windows npm.cmd brez lupine pade) - samo Linux; GitHub dela povsod
+        if (a.lokalno === true && jeWindows(odv.platforma)) return napaka(DEB_LOKALNO_NI_NA_WINDOWS);
         const p = await dovoljenaPot(root, a.mapa, "pisi");
         if ("napaka" in p) return napaka(p.napaka);
         if (await jeVZunanjiKodi(root, p.pot)) return napaka("Zunanja koda (zip, GitHub) se ne gradi: gradnja izvede kodo projekta brez peskovnika.");
