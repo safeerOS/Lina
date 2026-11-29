@@ -1025,10 +1025,11 @@ export async function kandidatiAsistentke(dir?: string): Promise<{ rocni: boolea
       }
       if (!osnova) continue;
       const prosti = provider === "openrouter" && brezplacniModeli;
-      const rezerva = prosti ? { brezplacniDovoljeni: true, rezervniBrezplacni: modeliZapisa(provider, zapis).find(jeTocnoBrezplacen) ?? PRIVZETI_BREZPLACNI } : {};
       for (const model of modeliZapisa(provider, zapis)) {
-        if (jeBrezplacenModel(model) && !prosti) continue;
-        kandidati.push({ provider, model, ...osnova, ...rezerva });
+        const brezplacen = jeBrezplacenModel(model);
+        if (brezplacen && !prosti) continue;
+        // slepi pregled 42 (1): placljiv kandidat brez rezervnega brezplacnega (C6 ob 402) - tak preklop naredi izbira-mozganov z oznako
+        kandidati.push({ provider, model, ...osnova, ...(brezplacen ? { brezplacniDovoljeni: true } : {}) });
       }
     } catch {
       /* neveljaven projekt ali naslov: ponudnik ni kandidat */

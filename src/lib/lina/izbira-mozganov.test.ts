@@ -3,7 +3,7 @@
  * Brez pravih kljucev in omrezja: lazni fetch steje zahtevke, neznan naslov vrze.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -125,7 +125,7 @@ beforeEach(() => {
     const telo = JSON.parse(String(init?.body ?? "{}")) as { model?: string };
     const model = telo.model ?? decodeURIComponent(u.pathname.split("/models/")[1]?.split(":")[0] ?? "");
     const kljuc = glave.get("x-api-key") ?? glave.get("x-goog-api-key") ?? u.searchParams.get("key") ?? (glave.get("authorization") ?? "").replace(/^Bearer /, "");
-    if (!["generativelanguage.googleapis.com", "api.anthropic.com", "api.x.ai"].includes(u.hostname)) throw new Error(`nepricakovan naslov ${u.hostname}`);
+    if (!["generativelanguage.googleapis.com", "api.anthropic.com", "api.x.ai", "openrouter.ai"].includes(u.hostname)) throw new Error(`nepricakovan naslov ${u.hostname}`);
     const z = { gostitelj: u.hostname, model, kljuc };
     zahtevki.push(z);
     return odziv(z);
@@ -272,6 +272,41 @@ describe("asistentka: samodejna izbira med lastnikovimi kljuci", () => {
     assert.equal(prosti(await nacrtMozganov(dir, { besedilo: "Živjo!" }, { zaupno: true })), 0);
     await nastaviBrezplacneModele(false, token, dir);
     assert.equal(prosti(await nacrtMozganov(dir, { besedilo: "Živjo!" })), 0);
+  });
+
+  it("slepi pregled 42 (1): 402 na placljivem OpenRouter ne skoci tiho na brezplacni model", async () => {
+    const { dir, token } = await pripravi();
+    await saveBrain({ provider: "openrouter", model: "anthropic/claude-opus-5-5", key: "sk-or-izmisljen-kljuc-0002" }, token, dir);
+    await saveBrain({ provider: "grok", model: "grok-4.7", key: KLJUC_GROK }, token, dir);
+    await nastaviBrezplacneModele(true, token, dir);
+    zahtevki = [];
+    odziv = (z) =>
+      z.gostitelj === "api.anthropic.com"
+        ? new Response('{"error":{"type":"rate_limit_error"}}', { status: 429 })
+        : z.gostitelj === "openrouter.ai"
+          ? new Response('{"error":{"code":402,"message":"Insufficient credits"}}', { status: 402 })
+          : ok(z.gostitelj);
+    const r = await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
+    assert.equal(r.ok, false);
+    assert.deepEqual(zahtevki.map((z) => z.model), ["claude-opus-5-5", "anthropic/claude-opus-5-5"]);
+    assert.ok(!zahtevki.some((z) => /:free$|^openrouter\/free$/.test(z.model)), JSON.stringify(zahtevki));
+  });
+
+  it("slepi pregled 42 (2): s podatkom tretjih v oknu brezplacni model ni izbran", async () => {
+    const { dir, token } = await pripravi();
+    const PROST = "meta-llama/llama-3.3-70b-instruct:free";
+    await shraniKljucAsistentke({ key: "sk-or-izmisljen-kljuc-0001", model: PROST, soglasje: true }, token, dir);
+    await izberiModelPogovora({ provider: "" }, token, dir);
+    zahtevki = [];
+    const a = await asistentPogovor("Živjo!", token, dir);
+    assert.equal(a.ok, true, a.sporocilo);
+    assert.deepEqual(zahtevki.map((z) => z.model), [PROST], "brez podatka tretjih je brezplacni najcenejsi");
+    const zg = JSON.parse(readFileSync(path.join(dir, "asistent.json"), "utf8")) as unknown[];
+    writeFileSync(path.join(dir, "asistent.json"), JSON.stringify([...zg, { vloga: "lina", besedilo: "Naslovi z RTV SLO ...", cas: new Date().toISOString(), izVirov: true }]));
+    zahtevki = [];
+    const b = await asistentPogovor("Živjo!", token, dir);
+    assert.equal(b.ok, true, b.sporocilo);
+    assert.deepEqual(zahtevki.map((z) => z.model), ["gemini-3.5-flash-lite"]);
   });
 
   it("naloga z orodji (orkestrator): samo dovoljeni za programiranje, brezplacni nikoli", async () => {

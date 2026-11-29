@@ -637,7 +637,8 @@ export async function asistentPogovor(
     return { ok: true, sporocilo: "", zgodovina: nova };
   }
   // NALOGA-42: samodejna izbira po zahtevnosti (samo lastnikovo besedilo). null = izbrani model za pogovor ali isti kot za klice.
-  const nacrt = await nacrtMozganov(root, { besedilo: novo }).catch(() => null);
+  // slepi pregled 42 (2): s podatkom tretjih v oknu nikoli brezplacni model (ta se lahko uci na poslanem)
+  const nacrt = await nacrtMozganov(root, { besedilo: novo }, { zaupno: zgodovinaVMeji(zgodovina, novo).some(jePodatek) }).catch(() => null);
   const brain = nacrt?.red[0] ?? (await pogovorBrain(root));
   if (!brain) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
   // Ucenje postopkov (modul ucenje-lh, AGPL, 25. 11. 2026): odloca koda iz lastnikovega besedila (sestava enote, ura, odgovor v uri);
@@ -759,7 +760,8 @@ export async function asistentPogovor(
     { vloga: "lina" as const, besedilo: odgovor || "…", cas: new Date().toISOString(), ...(izbira ? { mozgani: izbira.mozgani } : {}) },
   ]);
   await zapisiIzmenjavo(root, novo, odgovor || "…");
-  void posodobiPovzetek(root, nova, brain);
+  // povzetek celotne zgodovine gre po stari poti (izbran model za pogovor ali isti kot klici), ne k samodejno izbranemu
+  void posodobiPovzetek(root, nova, nacrt ? ((await pogovorBrain(root).catch(() => null)) ?? brain) : brain);
   return { ok: true, sporocilo: "", zgodovina: nova };
 }
 
