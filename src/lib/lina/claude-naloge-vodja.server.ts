@@ -542,33 +542,46 @@ export async function kopijaEnakaCommitu(d: DepsVodje, kopija: string, vrh: stri
     if (!jeCommit(vrh)) return false;
     // izpis v Linino zacasno datoteko (veliko drevo preseze mejo izpisa v pomnilniku; meja MEJA_DIFFA_B ubije git)
     const r = await git(d, kopija, ["ls-tree", "-r", "-z", "--full-tree", vrh], zacasna);
-    const izpis = r.koda === 0 ? await readFile(zacasna, "utf8") : null;
+    const izpis = r.koda === 0 ? await readFile(zacasna) : null;
     await unlink(zacasna).catch(() => undefined);
     if (izpis === null) return false;
+    // pregled krog 5 #1/#2: imena so BAJTI (ne-UTF-8 ime se ne sme zliti z drugim); kljuc = latin1 (bijektivno)
     const drevo = new Map<string, { nacin: string; oid: string }>();
     const mape = new Set<string>();
-    for (const v of izpis.split("\0")) {
-      if (!v) continue;
-      const m = /^(\d{6}) (\w+) ([0-9a-f]{40,64})\t(.+)$/s.exec(v);
+    let zacetek = 0;
+    while (zacetek < izpis.length) {
+      let konec = izpis.indexOf(0, zacetek);
+      if (konec < 0) konec = izpis.length;
+      const v = izpis.subarray(zacetek, konec);
+      zacetek = konec + 1;
+      if (!v.length) continue;
+      const tab = v.indexOf(9);
+      if (tab < 0) return false;
+      const m = /^(\d{6}) (\w+) ([0-9a-f]{40,64})$/.exec(v.subarray(0, tab).toString("latin1"));
       if (!m || m[2] !== "blob") return false; // podmodul (commit) ali neznano
-      drevo.set(m[4]!, { nacin: m[1]!, oid: m[3]! });
-      const deli = m[4]!.split("/");
+      const pot = v.subarray(tab + 1).toString("latin1");
+      drevo.set(pot, { nacin: m[1]!, oid: m[3]! });
+      const deli = pot.split("/");
       for (let k = 1; k < deli.length; k++) mape.add(deli.slice(0, k).join("/"));
     }
     const videno = new Set<string>();
     let vnosov = 0;
     let bajtov = 0;
+    let sFiltri = 0;
+    const koren = Buffer.from(kopija);
     const vrsta = [""];
     while (vrsta.length) {
       const rel = vrsta.pop()!;
-      for (const e of await readdir(path.join(kopija, rel), { withFileTypes: true })) {
+      const absMapa = rel ? Buffer.concat([koren, Buffer.from("/"), Buffer.from(rel, "latin1")]) : koren;
+      for (const e of await readdir(absMapa, { withFileTypes: true, encoding: "buffer" })) {
         if (++vnosov > NAJVEC_DATOTEK) return false;
-        const p = rel ? `${rel}/${e.name}` : e.name;
-        const abs = path.join(kopija, p);
+        const ime = e.name.toString("latin1");
+        const p = rel ? `${rel}/${ime}` : ime;
+        const abs = Buffer.concat([absMapa, Buffer.from("/"), e.name]);
         const st = await lstat(abs);
-        if (!rel && e.name === ".git" && st.isFile()) continue;
-        if (!rel && e.name === MAPA_NALOG && st.isDirectory()) continue;
-        if (!rel && e.name === "node_modules" && st.isSymbolicLink()) continue;
+        if (!rel && ime === ".git" && st.isFile()) continue;
+        if (!rel && ime === MAPA_NALOG && st.isDirectory()) continue;
+        if (!rel && ime === "node_modules" && st.isSymbolicLink()) continue;
         if (st.isDirectory()) {
           if (!mape.has(p)) return false;
           vrsta.push(p);
@@ -579,9 +592,10 @@ export async function kopijaEnakaCommitu(d: DepsVodje, kopija: string, vrh: stri
         let vsebina: Buffer;
         if (st.isSymbolicLink()) {
           if (t.nacin !== "120000") return false;
-          vsebina = Buffer.from(await readlink(abs, { encoding: "buffer" }));
+          vsebina = await readlink(abs, { encoding: "buffer" });
         } else if (st.isFile()) {
-          const izvrsljiva = (st.mode & 0o111) !== 0;
+          // pregled krog 5 #5: git gleda samo bit lastnika
+          const izvrsljiva = (st.mode & 0o100) !== 0;
           if (t.nacin !== (izvrsljiva ? "100755" : "100644")) return false;
           bajtov += st.size;
           if (bajtov > NAJVEC_BAJTOV_KOPIJE) return false;
@@ -589,7 +603,17 @@ export async function kopijaEnakaCommitu(d: DepsVodje, kopija: string, vrh: stri
         } else return false;
         const glava = Buffer.from(`blob ${vsebina.length}\0`);
         const oid = createHash(t.oid.length === 64 ? "sha256" : "sha1").update(glava).update(vsebina).digest("hex");
-        if (oid !== t.oid) return false;
+        if (oid !== t.oid) {
+          // pregled krog 5 #3: checkout s pretvorbo (eol, ident, autocrlf) - disk mora biti natanko to, kar bi checkout zapisal iz commita
+          // (ident razsiri v $Id: <oid> $, ne v agentovo besedilo); samo za datoteke z UTF-8 imenom, najvec 2000 takih
+          const utf = Buffer.from(p, "latin1").toString("utf8");
+          if (!st.isFile() || Buffer.from(utf, "utf8").toString("latin1") !== p || ++sFiltri > 2000) return false;
+          const izhod = `${zacasna}-f`;
+          const c = await git(d, kopija, ["cat-file", "--filters", `${vrh}:${utf}`], izhod);
+          const checkout = c.koda === 0 ? await readFile(izhod).catch(() => null) : null;
+          await unlink(izhod).catch(() => undefined);
+          if (!checkout || !checkout.equals(vsebina)) return false;
+        }
         videno.add(p);
       }
     }
@@ -599,13 +623,25 @@ export async function kopijaEnakaCommitu(d: DepsVodje, kopija: string, vrh: stri
   }
 }
 
-/** Krog 4 #5: upravna mapa brez stanja, ki ga remove izbrise (zdruzevanje, rebase, bisect, refs/worktree). */
+/**
+ * Krog 4 #5 in krog 5 #8: upravna mapa brez stanja, ki ga remove izbrise (zdruzevanje, rebase, bisect, refs/worktree) in brez commitov,
+ * dosegljivih samo prek refloga HEAD te kopije (npr. commit na locenem HEAD, nato nazaj na vejo).
+ */
 async function upravaBrezStanja(d: DepsVodje, uprava: string): Promise<boolean> {
   for (const ime of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply", "sequencer"]) {
     if (await obstaja(path.join(uprava, ime))) return false;
   }
   const r = await git(d, uprava, ["for-each-ref", "--format=%(refname)", "refs/worktree", "refs/bisect", "refs/rewritten"]);
-  return r.koda === 0 && r.izpis.trim() === "";
+  if (r.koda !== 0 || r.izpis.trim() !== "") return false;
+  const log = path.join(uprava, "logs", "HEAD");
+  const st = await lstat(log).catch(() => null);
+  if (!st) return true;
+  if (!st.isFile() || st.size > 10 * 1024 * 1024) return false;
+  const commiti = [...new Set((await readFile(log, "utf8")).split("\n").map((v) => v.split(" ")[1] ?? "").filter((x) => jeCommit(x) && !/^0+$/.test(x)))];
+  if (!commiti.length) return true;
+  if (commiti.length > 1000) return false;
+  const n = await git(d, uprava, ["rev-list", "--ignore-missing", "-n", "1", ...commiti, "--not", "--branches", "--tags", "--remotes"]);
+  return n.koda === 0 && n.izpis.trim() === "";
 }
 
 /** Naloga 60: zapis lastnistva mape (naprava:inode brez sledenja povezavi). */

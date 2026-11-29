@@ -660,3 +660,52 @@ describe("naloga 60: najdbe slepega pregleda (krog 4, surova primerjava)", () =>
     assert.ok(!existsSync(a.kopija!));
   });
 });
+
+describe("naloga 60: najdbe slepega pregleda (krog 5)", () => {
+  const commit = (k: string) => {
+    git(k, "add", "-A", "--", ".", ":(exclude).lina-naloge");
+    git(k, "commit", "-q", "-m", "delo");
+  };
+  async function priprava(ime: string) {
+    const e = await okolje(ime);
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    return { e, a, v: (await naloga(e, a.id)).vodja! };
+  }
+
+  it("#3 cist repozitorij z eol=crlf (checkout pretvori): kopija se SME odstraniti (ni lazne zavrnitve)", async () => {
+    const e = await okolje("k5-crlf");
+    writeFileSync(path.join(e.projekt, ".gitattributes"), "*.bat text eol=crlf\n");
+    writeFileSync(path.join(e.projekt, "z.bat"), "echo a\necho b\n");
+    git(e.projekt, "add", "-A");
+    git(e.projekt, "commit", "-q", "-m", "bat");
+    const a = await dodeli(e, "claude", "Naloga ena.");
+    const v = (await naloga(e, a.id)).vodja!;
+    // worktree add je datoteko zapisal s CRLF (v commitu LF)
+    assert.ok(readFileSync(path.join(a.kopija!, "z.bat"), "utf8").includes("\r\n"));
+    await odstraniKopijo(deps(), e.podatki, a.id, { projekt: e.projekt, kopija: a.kopija!, lastnistvo: v.lastnistvo, osnova: v.osnova, zahtevajZdruzeno: false });
+    assert.ok(!existsSync(a.kopija!));
+  });
+
+  it("#8 commit samo v reflogu HEAD kopije (locen HEAD, nazaj na vejo): zavrne", async () => {
+    const { e, a, v } = await priprava("k5-reflog");
+    const veja = git(a.kopija!, "rev-parse", "--abbrev-ref", "HEAD");
+    git(a.kopija!, "checkout", "-q", "--detach");
+    writeFileSync(path.join(a.kopija!, "skrito.txt"), "s\n");
+    commit(a.kopija!);
+    git(a.kopija!, "checkout", "-q", veja);
+    await assert.rejects(odstraniKopijo(deps(), e.podatki, a.id, { projekt: e.projekt, kopija: a.kopija!, lastnistvo: v.lastnistvo, glava: git(a.kopija!, "rev-parse", "HEAD"), zahtevajZdruzeno: false }), /nezapisano/);
+    assert.ok(existsSync(a.kopija!));
+  });
+
+  it("#1 ne-UTF-8 ime se ne zlije z imenom U+FFFD: zavrne", async () => {
+    const { e, a, v } = await priprava("k5-bajti");
+    const k = Buffer.from(a.kopija!);
+    const ff = Buffer.concat([k, Buffer.from("/"), Buffer.from([0xff])]);
+    writeFileSync(ff, "ORIG\n");
+    commit(a.kopija!);
+    writeFileSync(ff, "DELO\n");
+    writeFileSync(path.join(a.kopija!, "�"), "ORIG\n");
+    await assert.rejects(odstraniKopijo(deps(), e.podatki, a.id, { projekt: e.projekt, kopija: a.kopija!, lastnistvo: v.lastnistvo, glava: git(a.kopija!, "rev-parse", "HEAD"), zahtevajZdruzeno: false }), /nezapisano/);
+    assert.equal(readFileSync(ff, "utf8"), "DELO\n");
+  });
+});
