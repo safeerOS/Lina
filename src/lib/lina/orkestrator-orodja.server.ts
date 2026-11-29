@@ -529,7 +529,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           required: ["mapa", "poizvedba"],
         },
       },
-      izvedi: async (a) => {
+      izvedi: async (a, k) => {
         const p = await dovoljenaPot(root, a.mapa, "beri");
         if ("napaka" in p) return napaka(p.napaka);
         const poizvedba = String(a.poizvedba ?? "").trim();
@@ -539,10 +539,11 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
 
         const zadetki: string[] = [];
         const isciVMapi = async (trenutna: string, globina: number) => {
-          if (globina > 10 || zadetki.length >= maxHits) return;
+          // naloga 87 (R2-17b): po roku ali preklicu orodja se sprehod ustavi (prej je bral naprej v ozadju)
+          if (globina > 10 || zadetki.length >= maxHits || k?.signal?.aborted) return;
           const vnosi = await readdir(trenutna, { withFileTypes: true }).catch(() => []);
           for (const v of vnosi) {
-            if (zadetki.length >= maxHits) break;
+            if (zadetki.length >= maxHits || k?.signal?.aborted) break;
             const polna = path.join(trenutna, v.name);
             if (v.name.startsWith(".") || v.name === "node_modules" || SKRIVNOSTNO_IME.test(v.name)) continue;
             if (p.prepovedane.some((x) => znotraj(x, polna))) continue;
@@ -570,6 +571,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         };
 
         await isciVMapi(p.pot, 0);
+        if (k?.signal?.aborted) return napaka("Iskanje je bilo prekinjeno (rok ali preklic).");
         if (zadetki.length === 0) return { ok: true, rezultat: `Iskanje za "${poizvedba}": ni zadetkov v ${p.pot}.` };
         return { ok: true, rezultat: `Najdeni zadetki (${zadetki.length}):\n${zadetki.join("\n")}` };
       },

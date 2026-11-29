@@ -280,6 +280,51 @@ describe("NALOGA-77 (2, 3, 5): namestitev, zagon na zahtevo, odstranitev", () =>
     assert.ok(l.ubiti >= 2);
   });
 
+  it("naloga 87 (R3-5): vrata drzi drug uporabnik - kljuc API ne gre na /v1/models, namestitev javi napako", async () => {
+    const l: Lazno = { zagoni: [], ubiti: 0, zahteve: [] };
+    const odv = { ...lazneOdvisnosti(l), tujPoslusalec: async () => true };
+    globalThis.fetch = odv.fetch;
+    await namestiLokalne({ soglasje: true, model: "lazen" }, token, dir, odv);
+    await pocakajNamestitevLokalnih();
+    assert.equal(l.zahteve.filter((z) => z.endsWith("/v1/models")).length, 0, "kljuc je sel tujemu poslusalcu");
+    assert.equal((await stanjeLokalnih(token, dir, odv)).faza, "napaka");
+  });
+
+  it("naloga 87 (R1-10a, R1-10b): drugi klic med zagonom pocaka pripravljenost; neberljiv kljuc ne zazene otroka", async () => {
+    const l: Lazno = { zagoni: [], ubiti: 0, zahteve: [] };
+    const osnova = lazneOdvisnosti(l);
+    let pocasi = false;
+    const odv: Odvisnosti = { ...osnova, fetch: (async (u: string | URL | Request, init?: RequestInit) => {
+      if (pocasi && String(u).endsWith("/health")) await new Promise((r) => setTimeout(r, 300));
+      return osnova.fetch(u, init);
+    }) as typeof fetch };
+    globalThis.fetch = odv.fetch;
+    await namestiLokalne({ soglasje: true, model: "lazen" }, token, dir, odv);
+    await pocakajNamestitevLokalnih();
+    const st = await stanjeLokalnih(token, dir, odv);
+    assert.equal(st.faza, "koncano", st.napaka ?? "");
+    await ustaviLokalne();
+    pocasi = true;
+    const zagonov = l.zagoni.length;
+    const prvi = zagotoviLokalne(st.naslov!, dir);
+    for (let i = 0; i < 100 && l.zagoni.length === zagonov; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(l.zagoni.length, zagonov + 1, "otrok se zaganja");
+    const modeliPred = l.zahteve.filter((z) => z.endsWith("/v1/models")).length;
+    let pripravljenObDrugem = false;
+    const drugi = zagotoviLokalne(st.naslov!, dir).then((v) => { pripravljenObDrugem = l.zahteve.filter((z) => z.endsWith("/v1/models")).length > modeliPred; return v; });
+    assert.deepEqual(await Promise.all([prvi, drugi]), [true, true]);
+    assert.equal(pripravljenObDrugem, true, "drugi klic je dobil »tece« pred pripravljenostjo");
+    // R1-10b: kljuc API ni berljiv (mapa namesto datoteke) - otrok se ne zazene (prej je ostal ziv brez mirovanja)
+    await ustaviLokalne();
+    pocasi = false;
+    const pot = path.join(korenLokalnih(dir), "kljuc-api.txt");
+    rmSync(pot);
+    mkdirSync(pot);
+    const zagonovPred = l.zagoni.length;
+    assert.equal(await zagotoviLokalne(st.naslov!, dir), false);
+    assert.equal(l.zagoni.length, zagonovPred, "otrok je bil zagnan brez kljuca");
+  });
+
   it("ostanki neuspele namestitve brez oznake: odstranitev pobrise samo Linino mapo", async () => {
     mkdirSync(path.join(korenLokalnih(dir), "modeli"), { recursive: true });
     writeFileSync(path.join(korenLokalnih(dir), "modeli", "x.gguf.delno"), "x");

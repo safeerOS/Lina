@@ -7,7 +7,7 @@ const http = require("http");
 const net = require("net");
 const path = require("path");
 const fs = require("fs");
-const { APP_ID, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
+const { APP_ID, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
 
 const NAMESTITEV = app.isPackaged ? path.join(process.resourcesPath, "lina") : path.join(__dirname, "..");
 const IKONA = path.join(__dirname, "ikona.png");
@@ -100,12 +100,24 @@ async function zazeniStreznik() {
     // kanal IPC: ustavitev s pospravljanjem tudi na Windows (tam je SIGTERM trd konec); streznik konca tudi, ce lupina umre
     stdio: ["ignore", "ignore", "ignore", "ipc"],
   });
-  strez.on("exit", () => { strez = null; if (!koncujem) app.quit(); });
+  strez.on("exit", (koda, signal) => {
+    strez = null;
+    if (koncujem) return;
+    // naloga 87 (R4-14): sesutje streznika ni vec tiho (stdio je ignore, dnevnika ni) - lastnik vidi kodo izhoda
+    // SIGTERM/SIGINT/SIGHUP (odjava, zaustavitev) in cist izhod 0 nista sesutje; SIGKILL (OOM), SIGSEGV, SIGABRT in koda != 0 sta
+    const sesutje = signal ? !["SIGTERM", "SIGINT", "SIGHUP"].includes(signal) : koda !== 0;
+    if (naslov && app.isReady() && sesutje) dialog.showErrorBox("Lina", `Strežnik Line se je nepričakovano ustavil (koda ${koda ?? signal ?? "?"}). Lina se bo zaprla; odprite jo znova.`);
+    app.quit();
+  });
   await pocakajStreznik(vrata);
+  // naloga 87 (R4-4): odgovoril je moral nas otrok - vrata ne sme drzati drug uporabnik, otrok mora biti ziv
+  if (tujPoslusalec(vrata) || !strez || strez.exitCode !== null) throw new Error("vrata strežnika je zasedel drug program");
   naslov = `http://127.0.0.1:${vrata}`;
 }
 
 function pokazi() {
+  // naloga 87 (R4-6): second-instance lahko pride pred ready ali pred zagonom streznika - okno odpre zagon sam (whenReady)
+  if (!app.isReady() || !naslov) return;
   if (!okno) ustvariOkno();
   if (okno.isMinimized()) okno.restore();
   okno.show();

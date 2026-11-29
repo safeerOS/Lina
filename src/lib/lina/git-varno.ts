@@ -15,5 +15,6 @@ export const VARNE_NASTAVITVE =
  */
 export const IZVRSLJIVE_NASTAVITVE =
   // naloga 70: trace2.* (cilj sledi = pot zapisa); git 2.43 ga iz lokalne nastavitve ne bere (preverjeno), zavrnjen za prihodnje razlicice
-  /^(trace2\.|filter\.|include(if)?\.|gpg\.|credential\.|url\.|uploadpack\.|pager\.|diff\..+\.(textconv|command)$|merge\..+\.driver$|core\.(sshcommand|gitproxy|askpass|pager|editor|alternaterefscommand|worktree)$|remote\..+\.(uploadpack|receivepack|proxy|vcs)$|sequence\.editor$|submodule\..+\.update$|http\.|protocol\.|diff\.external$|extensions\.partialclone$|remote\..+\.(promisor|partialclonefilter)$)/i;
+  // naloga 87 (R2-9): hook.* (kavlji iz nastavitve v novejsem gitu; core.hooksPath jih ne izklopi) in trailer.*.cmd/command (commit --trailer)
+  /^(hook\.|trailer\..+\.(cmd|command)$|trace2\.|filter\.|include(if)?\.|gpg\.|credential\.|url\.|uploadpack\.|pager\.|diff\..+\.(textconv|command)$|merge\..+\.driver$|core\.(sshcommand|gitproxy|askpass|pager|editor|alternaterefscommand|worktree)$|remote\..+\.(uploadpack|receivepack|proxy|vcs)$|sequence\.editor$|submodule\..+\.update$|http\.|protocol\.|diff\.external$|extensions\.partialclone$|remote\..+\.(promisor|partialclonefilter)$)/i;
 

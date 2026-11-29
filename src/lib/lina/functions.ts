@@ -2238,16 +2238,13 @@ export const preveriOddaljeneRacunalnikeFn = createServerFn({ method: "POST" }).
   clearLegacyCookie();
   const root = resolveDataDir();
   await requireOwner(await sessionToken(), root);
-  const { preberiSeznanjeneRacunalnike, preveriStanjeOddaljenegaRacunalnika, shraniSeznanjeneRacunalnike } = await import("./racunalniki-mreza.server.ts");
-  const racunalniki = await preberiSeznanjeneRacunalnike(root);
-  for (const r of racunalniki) {
-    const st = await preveriStanjeOddaljenegaRacunalnika(r);
-    r.zadnjaObremenitev = {
-      ...st,
-      preverjenoOb: new Date().toISOString(),
-    };
+  const { preberiSeznanjeneRacunalnike, preveriStanjeOddaljenegaRacunalnika, posodobiRacunalnike } = await import("./racunalniki-mreza.server.ts");
+  // naloga 87 (R1-9b): omrezje brez zaklepa, zapis samo izida po id v zaporedni vrsti (hkratno dodan ali odstranjen racunalnik ostane)
+  const izidi = new Map<string, NonNullable<Awaited<ReturnType<typeof preberiSeznanjeneRacunalnike>>[number]["zadnjaObremenitev"]>>();
+  for (const r of await preberiSeznanjeneRacunalnike(root)) {
+    izidi.set(r.id, { ...(await preveriStanjeOddaljenegaRacunalnika(r)), preverjenoOb: new Date().toISOString() });
   }
-  await shraniSeznanjeneRacunalnike(racunalniki, root);
+  const racunalniki = await posodobiRacunalnike((sez) => sez.map((r) => (izidi.has(r.id) ? { ...r, zadnjaObremenitev: izidi.get(r.id) } : r)), root);
   return { ok: true as const, racunalniki };
 });
 

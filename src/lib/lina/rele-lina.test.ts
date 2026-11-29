@@ -4,7 +4,7 @@
 // (telefon pripne odtis kot doma); rele vidi samo sifrirane bajte.
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, randomBytes, sign, verify, createPublicKey, type KeyObject } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { request, type RequestOptions } from "node:https";
 import { createServer as tlsServer, connect as tlsConnect, type TLSSocket, type Server as TlsServer } from "node:tls";
 import { tmpdir } from "node:os";
@@ -91,6 +91,8 @@ type LazenRele = {
   vrata: number; cert: string; prisotnost: Map<string, string[]>; poslusalci: Map<string, StranReleja>; sprejeti: StranReleja[];
   /** false = rele ne preverja seznama allow (obramba v globino: streznik mora vseeno zavrniti). */
   strog: boolean; zavrnjeni: number; ustavi: () => Promise<void>;
+  /** naloga 87 (R1-8a): rele zavrne objavo prisotnosti (500). */
+  pokvarjenaPrisotnost?: boolean;
 };
 async function lazenRele(): Promise<LazenRele> {
   const { cert, key } = ustvariPotrdilo();
@@ -132,6 +134,7 @@ async function lazenRele(): Promise<LazenRele> {
       while (telo.length < n) telo = Buffer.concat([telo, await new Promise<Buffer>((ok) => s.once("data", ok))]);
       const id = preveriPodpis("POST", pot, telo, g);
       if (!id) return odgovor(s, 401);
+      if (st.pokvarjenaPrisotnost) return odgovor(s, 500);
       prisotnost.set(id, (JSON.parse(telo.toString("utf8")) as { allow: string[] }).allow);
       return odgovor(s, 200, "{}");
     }
@@ -587,6 +590,52 @@ test("vezava v programu: brez registracije ob zagonu (preizkusi) agent releja ne
     await caka(() => rele.prisotnost.size === 1);
     assert.deepEqual([...rele.prisotnost.values()][0], [ANA.id]);
     assert.equal((await stanjeAsistenta(token, dir)).globalLinkStanje === "izklopljen", false);
+  } finally {
+    registrirajRele(null);
+    await ponastaviAsistenta();
+    await rele.ustavi();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("naloga 87 (R1-8a): neuspela objava prisotnosti ne pusti stanja »povezan«", async () => {
+  const rele = await lazenRele();
+  const dir = await mkdtemp(path.join(tmpdir(), "lk-n87a-"));
+  try {
+    const kljuc = await kljucReleja(dir);
+    const agent = new AgentReleja({ kljuc, dovoljeni: async () => [ANA.id], sprejmi: () => false, dnevnik: () => {}, pingMs: 100, objavaMs: 150,
+      povezava: { host: "127.0.0.1", port: rele.vrata, servername: "localhost", ca: rele.cert } });
+    agent.zazeni();
+    try {
+      await caka(() => agent.stanje === "povezan" && rele.poslusalci.has(kljuc.id));
+      // lazni rele sicer ne odgovori na ping (agent bi se po 2,5 pinga znova povezal ne glede na prisotnost): tu odgovori
+      const p = rele.poslusalci.get(kljuc.id)!;
+      p.naSporocilo = (op, b) => { if (op === 1 && b.toString() === "ping") p.poslji(1, Buffer.from("pong")); };
+      await premor(600);
+      assert.equal(agent.stanje, "povezan", "s pong povezava ostane");
+      rele.pokvarjenaPrisotnost = true;
+      await caka(() => agent.stanje === "napaka", 3000).catch(() => undefined);
+      assert.equal(agent.stanje, "napaka", "agent kaze »povezan«, ceprav rele ne sprejme prisotnosti");
+    } finally { agent.ustavi(); }
+  } finally {
+    await rele.ustavi();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("naloga 87 (R1-8b): pokvarjen kljuc releja ne ustavi strežnika za domace omrezje", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lk-n87b-"));
+  const vrata = await new Promise<number>((ok) => { const x = net.createServer(); x.listen(0, "127.0.0.1", () => { const p = (x.address() as net.AddressInfo).port; x.close(() => ok(p)); }); });
+  const rele = await lazenRele();
+  try {
+    const token = await setupOwner("geslo-test-1234", dir, { address: "127.0.0.1" });
+    await pripraviKanal([{ id: ANA.id, kljuc: ANA.kljuc }], dir);
+    await mkdir(path.join(dir, "rele-lina"), { recursive: true, mode: 0o700 });
+    await writeFile(path.join(dir, "rele-lina", "kljuc.pem"), "pokvarjen kljuc", { mode: 0o600 });
+    registrirajRele({ host: "127.0.0.1", port: rele.vrata, servername: "localhost", ca: rele.cert });
+    const st = await shraniAsistenta(token, { vklop: true, naslov: "127.0.0.1", vrata }, dir);
+    assert.equal(st.tece, true, st.napaka);
+    assert.equal(st.globalLinkStanje, "napaka");
   } finally {
     registrirajRele(null);
     await ponastaviAsistenta();

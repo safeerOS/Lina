@@ -14,6 +14,7 @@ import { zabeleziOdgovor } from "./meritve.server.ts";
 import { topliFetch } from "./povezave.server.ts";
 import { naslovKlica, OMNIROUTE_PRIVZETI_NASLOV, smePrekPrehoda, veljavenNaslovOmniroute, veljavenNaslovPrehoda, type PrehodNastavitve } from "./omniroute.ts";
 import { prehodZaKlic } from "./omniroute.server.ts";
+import { tujPoslusalec } from "./vrata-poslusalci.server.ts";
 import { lastniOdgovor, lastniZahtevek, normirajNaslov } from "./lastni-streznik.ts";
 import {
   pocistiPorabo,
@@ -526,6 +527,9 @@ export async function httpsFetch(url: string, init: RequestInit = {}, timeoutMs 
 export async function omnirouteFetch(url: string, init: RequestInit = {}, timeoutMs = PROVIDER_TIMEOUT_MS, zgornjaMeja = PROVIDER_TIMEOUT_MS): Promise<Response> {
   await zavrniCeSamoMoje();
   if (!veljavenNaslovOmniroute(url)) throw new Error("Naslov OmniRoute ni veljaven: http samo za 127.0.0.1 ali localhost, sicer https.");
+  // naloga 87 (R3-4): ko nas OmniRoute ne tece, lahko na istih vratih zanke posluša drug uporabnik - njemu kljuca in vsebine ne posljemo
+  const u = new URL(url);
+  if (u.protocol === "http:" && (await tujPoslusalec(Number(u.port) || 80))) throw new Error("Na vratih OmniRoute posluša program drugega uporabnika; Lina mu klica ne pošlje.");
   const rok = Math.max(500, Math.min(Math.min(zgornjaMeja, PROVIDER_TIMEOUT_PRIPONKE_MS), Math.round(timeoutMs)));
   const zacetek = performance.now();
   const odgovor = await fetch(url, {

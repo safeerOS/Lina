@@ -321,7 +321,7 @@ export function zVescinami(u: UcenjeVmesnik, o: { dir?: string; orodja: OrodjaZa
         veriga: p.veriga.filter((x) => o.orodja.register.has(x)).slice(0, 8), izid: i.izid, razlog: normirajTip(i.razlog),
         koraki: Math.max(0, Math.floor(i.koraki)), ms: Math.max(0, Math.round(p.ms)), zetoni: Math.max(0, Math.round(p.zetoni)), cena: Math.max(0, Math.min(4, Math.round(p.cena))),
         jezik: jezikCilja(p.cilj), znanje: p.znanje || k.krak === "z" || k.krak === "s" ? 1 : 0, okuzeno: p.okuzeno ? 1 : 0, ...k,
-      }, { dir: o.dir }).catch(() => false);
+      }, { dir: o.dir, generacija: n?.generacija }).catch(() => false);
       // NALOGA-65: izid vsake RES uporabljene vescine (ime + razlicica, krak poskusa); okuzena naloga ne steje
       // slepi pregled 65 #5: izklopljena kalibracija ne zapisuje uporab
       if (n && n.uporabljeno.size && !p.okuzeno && s.kalibracija !== false) {

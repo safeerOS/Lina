@@ -87,7 +87,10 @@ describe("naloga 31: OmniRoute ne tece", () => {
     assert.equal((await stanjePrehoda(token, dir)).vklop, false);
     assert.equal((await stanjePrehoda(token, dir)).povezan, false, "zavrnjen vklop ne zapise kljuca");
     assert.equal((await shraniPrehod(token, { vklop: true, naslov: ziv, kljuc: KLJUC }, dir)).vklop, true);
-    await assert.rejects(shraniPrehod(token, { naslov: mrtev }, dir), (e: Error) => e.message === OMNIROUTE_NE_TECE, "nov naslov vklopljenega prehoda se preveri");
+    // naloga 87 (R3-9): nov naslov brez novega kljuca ne dobi starega kljuca - zavrnitev (prej OMNIROUTE_NE_TECE), stari prehod ostane
+    await assert.rejects(shraniPrehod(token, { naslov: mrtev }, dir), (e: Error) => /kljuc prehoda/.test(e.message), "nov naslov vklopljenega prehoda se preveri");
+    assert.equal((await stanjePrehoda(token, dir)).povezan, true, "zavrnjena sprememba naslova ne izbrise kljuca");
+    await assert.rejects(shraniPrehod(token, { naslov: mrtev, kljuc: KLJUC }, dir), (e: Error) => e.message === OMNIROUTE_NE_TECE, "nov naslov z novim kljucem se preveri");
     assert.match(besedila.sl.omRazlaga, /namest/);
     assert.match(besedila.en.omRazlaga, /install/);
   });

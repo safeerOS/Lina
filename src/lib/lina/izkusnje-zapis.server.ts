@@ -351,6 +351,8 @@ export function dodajIzkusnjo(zapis: ZapisIzkusnje, o: MoznostiZapisa = {}): Pro
     const z = veljavenZapis(zapis);
     if (!z) return false;
     const root = resolveDataDir(o.dir);
+    // naloga 87 (R3-13): naloga, ki se konca po »Pozabi vse«, zapisa ne vrne (kot dodajUporabe)
+    if (o.generacija !== undefined && o.generacija !== (generacije.get(root) ?? 0)) return false;
     const db = (await odpri(root, true))!;
     try {
       db.prepare("INSERT INTO zapisi (podatki, vsota) VALUES (?, ?)").run(kanonicno(z), vsotaZapisa(z));

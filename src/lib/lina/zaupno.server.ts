@@ -71,6 +71,8 @@ export const TOK_ZAUPNE_GRADNJE = ".github/workflows/zaupna-gradnja.yml";
 export const PREKRIVALO = "zaupno/prekrivalo.tar.gpg";
 const ROK_PREDLOGA_MS = 10 * 60_000;
 const ROK_UKAZA_MS = 5 * 60_000;
+/** Naloga 87 (R3-14c): sifriranje mape (tok tar) - en rok za celo mapo. */
+const ROK_SIFRIRANJA_TOKA_MS = 2 * 60 * 60_000;
 const NAJVEC_KLJUCA = 64 * 1024;
 const NAJVEC_PREGLEDA_DATOTEKE = 2_000_000;
 const NAJVEC_PREKRIVALA = 512 * 1024 * 1024;
@@ -143,6 +145,7 @@ function vVrsti<T>(root: string, delo: () => Promise<T>): Promise<T> {
 }
 
 export const privzetaMapaKljucev = (dom = homedir()) => path.join(dom, "Dokumenti", "Lina-kljuci");
+export const privzetaMapaIzidov = (dom = homedir()) => path.join(dom, "Dokumenti", "Lina-izidi");
 
 /**
  * Mape s kljuci, ki jih je Lina predala lastniku (in privzeta mapa): orodja Line (branje, iskanje, pisanje) jih ne smejo doseci.
@@ -151,7 +154,8 @@ export const privzetaMapaKljucev = (dom = homedir()) => path.join(dom, "Dokument
 export async function mapeKljucevLastnika(root: string): Promise<string[]> {
   const s = await preberiStanje(root).catch(() => null);
   if (!s) return [path.parse(path.resolve(root)).root];
-  return [...new Set([privzetaMapaKljucev(), ...(s.lastnik ? [s.lastnik.mapa] : [])])];
+  // naloga 87 (R3-18): tudi privzeta mapa odsifriranih izidov (preberiZaupniIzid); izid orodja je samo pot, vsebina ne sme do modela
+  return [...new Set([privzetaMapaKljucev(), privzetaMapaIzidov(), ...(s.lastnik ? [s.lastnik.mapa] : [])])];
 }
 
 // --- izvajanje programov ------------------------------------------------------------------------------------------
@@ -277,7 +281,8 @@ async function sifrirajTok(odv: ZaupnoOdv, javni: Buffer, odtis: string, vhod: B
   await zZacasnoZbirko(odv, async (gpg) => {
     if ((await gpg(["--import"], { vhod: javni })).koda !== 0) throw new NapakaZaupno("Uvoz javnega kljuca ni uspel.");
     if (!odtisiIzSeznama((await gpg(["--with-colons", "--list-keys"])).izhod, "pub").includes(odtis)) throw new NapakaZaupno("Javni kljuc se ne ujema z odtisom.");
-    const r = await gpg(["--trust-model", "always", "--encrypt", "-r", odtis, "-o", "-"], { vhod, vDatoteko: izhod });
+    // naloga 87 (R3-14c): tok iz tar (vsebina mape do NAJVEC datotek) - privzeti rok 5 min bi prekinil sifriranje vecje mape
+    const r = await gpg(["--trust-model", "always", "--encrypt", "-r", odtis, "-o", "-"], { vhod, vDatoteko: izhod, ...(Buffer.isBuffer(vhod) ? {} : { rokMs: ROK_SIFRIRANJA_TOKA_MS }) });
     if (r.koda !== 0) throw new NapakaZaupno("Sifriranje ni uspelo.");
   });
 }
@@ -450,7 +455,7 @@ async function navadneDatoteke(koren: string, rel: string, izid: string[]): Prom
   if (izid.length > 20_000) throw new NapakaZaupno("Prevec datotek.");
 }
 
-function tarTok(koren: string, datoteke: string[]): { tok: Readable; konec: Promise<number> } {
+function tarTok(koren: string, datoteke: string[]): { tok: Readable; konec: Promise<number>; ustavi: () => void } {
   const p = spawn("tar", ["-C", koren, "--null", "--no-recursion", "-T", "-", "--sort=name", "--owner=0", "--group=0", "--numeric-owner", "-cf", "-"], {
     stdio: ["pipe", "pipe", "ignore"],
     shell: false,
@@ -460,7 +465,9 @@ function tarTok(koren: string, datoteke: string[]): { tok: Readable; konec: Prom
   const tok = new PassThrough();
   p.stdout.pipe(tok);
   const konec = new Promise<number>((ok) => p.on("close", (k) => ok(k ?? 1)));
-  return { tok, konec };
+  // naloga 87 (R3-14b): ce gpg pade, tok nima bralca in tar bi ostal blokiran na pisanju (proces z odprto mapo do konca Line)
+  const ustavi = () => { tok.destroy(); p.stdout.destroy(); if (p.exitCode === null) p.kill("SIGKILL"); };
+  return { tok, konec, ustavi };
 }
 
 // --- sifriraj_mapo --------------------------------------------------------------------------------------------------
@@ -484,7 +491,7 @@ export async function sifrirajMapo(
   const zacasno = `${izhod}.${randomBytes(6).toString("hex")}.zacasno`;
   const t = tarTok(mapa, datoteke);
   try {
-    await sifrirajTok(odv, await javniDel(root, "lastnik"), kljuci.lastnik.odtis, t.tok, zacasno);
+    await sifrirajTok(odv, await javniDel(root, "lastnik"), kljuci.lastnik.odtis, t.tok, zacasno).catch((e) => { t.ustavi(); throw e; });
     if ((await t.konec) !== 0) throw new NapakaZaupno("tar ni uspel.");
     // link + unlink: nikoli cez datoteko, ki je nastala vmes (rename bi jo prepisal)
     await link(zacasno, izhod).catch(async (e: NodeJS.ErrnoException) => {
@@ -520,7 +527,7 @@ export async function preberiZaupniIzid(
   const kljucPot = await realpath(m.kljuc).catch(() => null);
   const kst = kljucPot ? await stat(kljucPot).catch(() => null) : null;
   if (!kljucPot || !kst?.isFile() || kst.size > NAJVEC_KLJUCA) throw new NapakaZaupno(NAPACEN_KLJUC);
-  const mapa = await preveriLastnikovoMapo(root, m.izhodnaMapa ?? path.join(odv.dom ?? homedir(), "Dokumenti", "Lina-izidi"), "Mapa za izid", odv);
+  const mapa = await preveriLastnikovoMapo(root, m.izhodnaMapa ?? privzetaMapaIzidov(odv.dom ?? homedir()), "Mapa za izid", odv);
   const zgostitev = await new Promise<string>((ok, ne) => {
     const h = createHash("sha256");
     createReadStream(datoteka).on("data", (k) => h.update(k)).on("end", () => ok(h.digest("hex"))).on("error", ne);

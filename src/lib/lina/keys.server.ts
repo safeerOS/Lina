@@ -315,6 +315,11 @@ async function preberiPonudnike(root: string): Promise<{
 }
 
 async function zapisiPonudnike(root: string, datoteka: PonudnikiFile): Promise<void> {
+  // naloga 87 (R3-2): klicatelji so stanje prebrali s preberiPonudnike, ki neberljivo datoteko vidi kot prazno; prepis bi izbrisal
+  // sifrirane kljuce vseh drugih ponudnikov. Obstojeca datoteka mora biti berljiv JSON, sicer zapis zavrnemo in datoteka ostane.
+  await readJsonFile<PonudnikiFile>(root, PONUDNIKI_DATOTEKA).catch(() => {
+    throw new Error("Datoteke ponudniki.json ni mogoce prebrati; Lina je ne prepise (kljuci drugih ponudnikov bi se izgubili).");
+  });
   // Klicatelji sestavijo samo {ponudniki, pogovor}: stikalo brezplacnih modelov se ohrani z diska, ce ga ne podajo izrecno.
   const brezplacniModeli = datoteka.brezplacniModeli ?? (await preberiPonudnike(root)).brezplacniModeli;
   await writeJson(root, PONUDNIKI_DATOTEKA, { ...datoteka, brezplacniModeli });

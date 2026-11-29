@@ -315,7 +315,7 @@ function jeNapakaPokvarjenosti(error: unknown): boolean {
   return msg.includes("malformed") || msg.includes("not a database") || msg.includes("corrupt");
 }
 
-/** Prebere stikalo vklopa iz spomin-baza.json brez ustvarjanja datotek. Privzeto true (manjkajoca datoteka); samo izrecni false izklopi; neobicajna datoteka (povezava, mapa, prevelika) = izklopljeno. */
+/** Prebere stikalo vklopa iz spomin-baza.json brez ustvarjanja datotek. Privzeto true (manjkajoca datoteka); izrecni false izklopi; neobicajna ali pokvarjena datoteka (povezava, mapa, prevelika, ni JSON) = izklopljeno. */
 export async function jeSpominBazeVklopljen(dir?: string): Promise<boolean> {
   const root = resolveDataDir(dir);
   const pot = path.join(root, SPOMIN_BAZA_NASTAVITVE);
@@ -347,8 +347,8 @@ export async function jeSpominBazeVklopljen(dir?: string): Promise<boolean> {
     };
     return parsed?.vklopljen !== false;
   } catch {
-    // Pokvarjena vsebina: spomin ostane vklopljen (privzeto), izklop velja samo izrecni.
-    return true;
+    // naloga 87 (R3-12): pokvarjena ali neberljiva vsebina = izklopljeno (zasebnost: lastnikov izklop ne sme izginiti s pokvarjeno datoteko)
+    return false;
   } finally {
     await h.close().catch(() => undefined);
   }

@@ -230,9 +230,10 @@ export async function odpriGithubRepozitorij(
   return info;
 }
 
-async function preberiVseDatotekeVMapi(koren: string, podmapa = ""): Promise<Map<string, string>> {
+/** Naloga 87 (R2-8): bajti (prej utf8 - binarne datoteke so se v novem zipu pokvarile). */
+async function preberiVseDatotekeVMapi(koren: string, podmapa = ""): Promise<Map<string, Buffer>> {
   const mapa = path.join(koren, podmapa);
-  const rezultati = new Map<string, string>();
+  const rezultati = new Map<string, Buffer>();
   const elementi = await readdir(mapa, { withFileTypes: true }).catch(() => []);
 
   for (const el of elementi) {
@@ -242,7 +243,10 @@ async function preberiVseDatotekeVMapi(koren: string, podmapa = ""): Promise<Map
       const pod = await preberiVseDatotekeVMapi(koren, relPot);
       for (const [p, v] of pod) rezultati.set(p, v);
     } else if (el.isFile()) {
-      const vsebina = await readFile(polnaPot, "utf8").catch(() => "");
+      // drugi krog #3: neberljiva datoteka ni prazna (diff in zip bi jo tiho izpraznila)
+      const vsebina = await readFile(polnaPot).catch(() => {
+        throw new ZunanjaKodaNapaka("Datoteke v delovni kopiji ni mogoce prebrati: " + relPot);
+      });
       rezultati.set(relPot, vsebina);
     }
   }
@@ -258,17 +262,37 @@ function preveriIdSeje(sejaId: string): void {
   if (!/^zk-[0-9a-f]{16}$/.test(sejaId)) throw new ZunanjaKodaNapaka("Neveljaven id seje zunanje kode.");
 }
 
+/** Najvec bajtov datoteke, ki ni cisto besedilo, prikazanih v diffu (vecja = ena vrstica; vsebina ne utone v sumu). */
+const NAJVEC_PRIKAZA_NECISTE = 256 * 1024;
+
+/**
+ * Besedilo za diff (lastnik ga potrdi). Cist UTF-8 kot je, BOM ohranjen (ignoreBOM: dodan ali odstranjen BOM je sprememba). Datoteka z NUL
+ * ali neveljavnim UTF-8: do NAJVEC_PRIKAZA_NECISTE izgubno dekodirana vsebina + vrstica s sha256, vecja samo vrstica s sha256 (slepi
+ * pregled popravkov #1, drugi krog #1/#2): en slab bajt ne skrije vsebine, sprememba bajtov vedno spremeni zgostitev.
+ */
+function kotBesedilo(b: Buffer): string {
+  if (!b.includes(0)) {
+    try {
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(b);
+    } catch {
+      /* spodaj */
+    }
+  }
+  const vrstica = `[ni cisto besedilo (NUL ali neveljaven UTF-8), ${b.length} B, sha256 ${createHash("sha256").update(b).digest("hex")}]`;
+  return b.length > NAJVEC_PRIKAZA_NECISTE ? vrstica : `${b.toString("utf8")}\n${vrstica}`;
+}
+
+const besedila = (m: Map<string, Buffer>) => new Map([...m].map(([p, b]) => [p, kotBesedilo(b)] as const));
+
+async function razlikeSeje(mapaSeje: string, delovneDat?: Map<string, Buffer>): Promise<RazlikeIzid> {
+  const izvirneDat = await preberiVseDatotekeVMapi(path.join(mapaSeje, "izvirnik"));
+  return izracunajRazlike(besedila(izvirneDat), besedila(delovneDat ?? (await preberiVseDatotekeVMapi(path.join(mapaSeje, "delo")))));
+}
+
 export async function preglejRazlike(sejaId: string, dir?: string): Promise<RazlikeIzid> {
   preveriIdSeje(sejaId);
   const root = resolveDataDir(dir);
-  const mapaSeje = path.join(root, MAPA_ZUNANJE_KODE, sejaId);
-  const izvirnaMapa = path.join(mapaSeje, "izvirnik");
-  const delovnaMapa = path.join(mapaSeje, "delo");
-
-  const izvirneDat = await preberiVseDatotekeVMapi(izvirnaMapa);
-  const delovneDat = await preberiVseDatotekeVMapi(delovnaMapa);
-
-  return izracunajRazlike(izvirneDat, delovneDat);
+  return razlikeSeje(path.join(root, MAPA_ZUNANJE_KODE, sejaId));
 }
 
 /**
@@ -291,8 +315,10 @@ export async function shraniNovZip(
   }
   const info = JSON.parse(rawInfo) as InformacijeSeje;
 
+  // naloga 87 (R2-8): delo/ preberemo ENKRAT - zgostitev in zip sta iz istih bajtov (agent ne more zamenjati vsebine po potrditvi)
+  const datotekeMap = await preberiVseDatotekeVMapi(path.join(mapaSeje, "delo"));
   // Preverimo, da se aktualne razlike ujemajo s potrjenimi
-  const aktualneRazlike = await preglejRazlike(sejaId, moznosti.dir);
+  const aktualneRazlike = await razlikeSeje(mapaSeje, datotekeMap);
 
   const b1 = Buffer.from(aktualneRazlike.sha256, "utf8");
   const b2 = Buffer.from(potrjenaZgostitev.trim(), "utf8");
@@ -302,10 +328,7 @@ export async function shraniNovZip(
     );
   }
 
-  // Zberemo vse datoteke iz delo/
-  const delovnaMapa = path.join(mapaSeje, "delo");
-  const datotekeMap = await preberiVseDatotekeVMapi(delovnaMapa);
-  const vnosiZaZip: Array<{ pot: string; vsebina: string }> = [];
+  const vnosiZaZip: Array<{ pot: string; vsebina: Buffer }> = [];
 
   for (const [potRel, vsebina] of datotekeMap) {
     vnosiZaZip.push({ pot: potRel, vsebina });

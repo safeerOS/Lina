@@ -715,9 +715,19 @@ class KernelHandler(BaseHTTPRequestHandler):
             if ustvari_mape:
                 datoteka.parent.mkdir(parents=True, exist_ok=True)
 
-            zacasna = datoteka.with_suffix(f"{datoteka.suffix}.tmp.{os.getpid()}")
-            zacasna.write_text(vsebina, encoding="utf-8")
-            zacasna.replace(datoteka)
+            # naloga 87 (R2-14): nakljucno ime + O_CREAT|O_EXCL|O_NOFOLLOW - podtaknjena povezava <datoteka>.tmp.<pid> ne preusmeri zapisa
+            zacasna = datoteka.with_name(f".lina-{secrets.token_hex(8)}.tmp")  # kratko ime: dolgo ime cilja ne preseze meje (ENAMETOOLONG)
+            fd = os.open(zacasna, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o666)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(vsebina)
+                os.replace(zacasna, datoteka)
+            except BaseException:
+                try:
+                    os.unlink(zacasna)
+                except OSError:
+                    pass
+                raise
             self._poslji_json(HTTPStatus.OK, {"uspeh": True, "pot": str(datoteka), "velikost": len(vsebina.encode("utf-8"))})
         except Exception as e:
             self._poslji_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"uspeh": False, "napaka": f"Napaka pri zapisu: {e}"})

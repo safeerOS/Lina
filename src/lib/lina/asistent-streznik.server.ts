@@ -15,12 +15,13 @@
 import { obremenitevRacunalnika, type ObremenitevRacunalnika } from "./obremenitev.server.ts";
 import { createHash, generateKeyPairSync, randomBytes, sign, timingSafeEqual, X509Certificate, createPrivateKey } from "node:crypto";
 import { constants as fsKonstante } from "node:fs";
-import { chmod, lstat, mkdir, open, readFile, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:https";
 import { constants as cryptoKonstante } from "node:crypto";
 import { TLSSocket, createSecureContext, type SecureContext } from "node:tls";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { imaPosixDovoljenja } from "./platforma.server.ts";
 import type { Socket } from "node:net";
 import { Transform, type Duplex } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -200,13 +201,18 @@ export async function potrdiloAsistenta(root: string): Promise<{ cert: string; k
     const key = await readFile(pk, "utf8");
     const x = new X509Certificate(cert);
     if (x.checkPrivateKey(createPrivateKey(key)) && new Date(x.validTo).getTime() > Date.now() + 30 * 24 * 3600_000) {
+      // naloga 87 (R1-13a): obstojec kljuc (obnova iz kopije, starejsa namestitev) ne ostane berljiv drugim
+      if (imaPosixDovoljenja()) await chmod(pk, 0o600);
       return { cert, key, odtis: odtisPotrdila(cert) };
     }
   } catch {
     // ni potrdila ali je pokvarjeno: novo
   }
   const nov = ustvariPotrdilo();
-  await writeFile(pk, nov.key, { mode: 0o600 });
+  // naloga 87 (R1-13a): mode velja samo za novo datoteko (obstojeca bi obdrzala 0644): nov kljuc v zacasno 0600 (wx), nato rename
+  const zac = `${pk}.${randomBytes(6).toString("hex")}.zacasno`;
+  await writeFile(zac, nov.key, { mode: 0o600, flag: "wx" });
+  await rename(zac, pk).catch(async (e) => { await unlink(zac).catch(() => undefined); throw e; });
   await writeFile(pc, nov.cert, { mode: 0o644 });
   return { ...nov, odtis: odtisPotrdila(nov.cert) };
 }
@@ -255,6 +261,8 @@ export function dogodkiDoMeje<T>(dogodki: T[], najvec: number): T[] {
 }
 /** Najdaljse cakanje na nov dogodek (dolgo poizvedovanje) - manj zahtev s telefona, takojsnja dostava. */
 export const NAJDLJE_CAKA_S = 25;
+/** Naloga 87 (R1-3b): vticnica brez prometa (ne bere, ne pise) se zapre po tem roku; vec kot dvakratno dolgo poizvedovanje. */
+export const ROK_MIROVANJA_MS = 60_000;
 /** Neuspesnih poizvedb po neznanem id na minuto z enega naslova; nato 429 (ugibanje id-jev). */
 export const NAJVEC_NEZNANIH_NA_MINUTO = 30;
 export const POT = "/api/asistent/v1";
@@ -354,6 +362,8 @@ export type MoznostiStreznika = {
   dnevnik?: (s: string) => void;
   /** Za preizkuse: branje seznana naprav (preizkus steje, kdaj streznik bere in desifrira kanal-claude.json). */
   preberiKanal?: typeof preberiKanal;
+  /** Za preizkuse: rok mirovanja vticnice v ms (privzeto ROK_MIROVANJA_MS). */
+  rokMirovanja?: number;
   /** Za preizkuse: rok TLS rokovanja v ms (privzeto ROK_ROKOVANJA_MS). */
   rokRokovanja?: number;
   /** F5: omogoci vhod za oddaljeni prehod (privzeto izklopljeno; streznik se vseeno veze samo na zasebni naslov). */
@@ -483,6 +493,9 @@ export class AsistentStreznik {
     s.requestTimeout = 10_000;
     s.maxHeadersCount = 30;
     s.maxConnections = NAJVEC_POVEZAV;
+    // naloga 87 (R1-3b): headersTimeout ne zajame vticnice, ki po rokovanju ne poslje nicesar (izmerjeno) - brez roka mirovanja bi
+    // 8 tihih kanalov releja (ali LAN povezav) za vedno zasedlo mesta; dolgo poizvedovanje caka najvec NAJDLJE_CAKA_S
+    s.timeout = this.m.rokMirovanja ?? ROK_MIROVANJA_MS;
     s.on("tlsClientError", () => undefined);
     // surova vticnica pred TLS: omejitev na naslov, preden se zacne drago rokovanje
     s.on("connection", (v: Duplex) => {
@@ -981,7 +994,8 @@ export class AsistentStreznik {
     if (!nova().length && !n.koncano && caka > 0) {
       await new Promise<void>((ok) => {
         const t = setTimeout(() => { n.cakajo.delete(koncaj); ok(); }, caka * 1000);
-        const koncaj = () => { clearTimeout(t); ok(); };
+        // naloga 87 (R1-11b): zaprt poizvedek (req close) se odstrani sam, ne ostane v n.cakajo do konca naloge
+        const koncaj = () => { clearTimeout(t); n.cakajo.delete(koncaj); ok(); };
         n.cakajo.add(koncaj);
         req.once("close", koncaj);
       });

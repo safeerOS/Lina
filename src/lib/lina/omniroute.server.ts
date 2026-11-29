@@ -56,7 +56,9 @@ export async function shraniOmniroute(token: string | null, vnos: VnosOmniroute,
     if (!jeVeljavenKljucPrehoda(k)) throw new Error("Kljuc prehoda ni veljaven.");
     novKljuc = k;
   }
-  const imaKljuc = novKljuc !== null || (await preberiKljuc(root)) !== null;
+  // naloga 87 (R3-9): kljuc je vezan na naslov - nov naslov brez novega kljuca ne dobi starega (kot keys.server.ts za lastni streznik)
+  const zavrziKljuc = vnos.naslov !== undefined && naslov !== prej.naslov && novKljuc === null;
+  const imaKljuc = novKljuc !== null || (!zavrziKljuc && (await preberiKljuc(root)) !== null);
   const vklop = vnos.vklop === undefined ? prej.vklop : vnos.vklop === true;
   if (vklop && (!naslov || !imaKljuc)) throw new Error("Za vklop vpisi veljaven naslov in kljuc prehoda.");
   // Naloga 31: prehod, ki ne tece, se ne vklopi (tudi ob novem naslovu vklopljenega); preverba PRED zapisom kljuca (CodeRabbit).
@@ -65,6 +67,7 @@ export async function shraniOmniroute(token: string | null, vnos: VnosOmniroute,
     throw new Error(OMNIROUTE_NE_TECE);
   }
   if (novKljuc !== null) await writeJson(root, KLJUC, await sifrirajSkrivnost(novKljuc, root));
+  else if (zavrziKljuc) await rm(path.join(root, KLJUC), { force: true });
   const klici = vnos.klici === undefined ? prej.klici : vnos.klici === true;
   await writeJson(root, NASTAVITVE, { vklop, naslov, klici });
   return stanjeOmniroute(token, dir);

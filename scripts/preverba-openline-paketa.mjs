@@ -50,6 +50,8 @@ const okolje = {
   DATA_DIR: mkdtempSync(path.join(tmpdir(), "lina-openline-preverba-")),
   PUBLIC_URL: `https://127.0.0.1:${vrata}`,
   LINA_ALLOWLIST_MODE: "off",
+  // naloga 87 (R4-11): na Windows Winsock in OpenSSL brez SystemRoot/TEMP ne delata (kot okoljeOtroka v omniroute-namestitev.server.ts)
+  ...Object.fromEntries(["SystemRoot", "TEMP", "TMP"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])),
 };
 
 const otrok = spawn(process.execPath, [zaganjalnik, vstopna], {

@@ -42,6 +42,31 @@ export async function shraniSeznanjeneRacunalnike(racunalniki: SeznanjenRacunaln
   await writeJson(root, DATOTEKA_MOJI_RACUNALNIKI, { racunalniki });
 }
 
+const vrstaSeznama = new Map<string, Promise<unknown>>();
+
+/**
+ * Naloga 87 (R1-9b): branje-sprememba-zapis seznama zaporedno na mapo podatkov (dodaj, odstrani, zapis preverbe stanja). Prej je preverba
+ * prebrala seznam, cakala do N x 5 s in prepisala celoto - hkrati dodan ali odstranjen racunalnik se je izgubil.
+ */
+export function posodobiRacunalnike(sprememba: (r: SeznanjenRacunalnik[]) => SeznanjenRacunalnik[], dir?: string): Promise<SeznanjenRacunalnik[]> {
+  const root = resolveDataDir(dir);
+  const delo = (vrstaSeznama.get(root) ?? Promise.resolve()).then(async () => {
+    // slepi pregled popravkov #6: neberljiv ali pokvarjen seznam se pred zapisom NE bere kot prazen (zapis bi izbrisal vse racunalnike)
+    const data = await readJsonFile<{ racunalniki?: SeznanjenRacunalnik[] }>(root, DATOTEKA_MOJI_RACUNALNIKI).catch(() => {
+      throw new Error("Seznama racunalnikov ni mogoce prebrati; Lina ga ne prepise.");
+    });
+    // drugi krog #11: veljaven JSON napacne oblike ni prazen seznam
+    if (data !== null && (typeof data !== "object" || Array.isArray(data) || (data.racunalniki !== undefined && !Array.isArray(data.racunalniki)))) {
+      throw new Error("Seznam racunalnikov ni v pricakovani obliki; Lina ga ne prepise.");
+    }
+    const nov = sprememba(data?.racunalniki ?? []);
+    await shraniSeznanjeneRacunalnike(nov, root);
+    return nov;
+  });
+  vrstaSeznama.set(root, delo.catch(() => undefined));
+  return delo;
+}
+
 export async function dodajAliPosodobiRacunalnik(
   r: Omit<SeznanjenRacunalnik, "zadnjaSinhronizacija" | "zadnjaObremenitev">,
   dir?: string
@@ -51,29 +76,25 @@ export async function dodajAliPosodobiRacunalnik(
     throw new Error("Neveljaven naslov racunalnika (dovoljeno: ime gostitelja ali IP).");
   }
   if (r.releId !== undefined && r.releId !== "" && !/^[A-Za-z0-9_-]{4,128}$/.test(r.releId)) throw new Error("Neveljaven id releja.");
-  const obstojeci = await preberiSeznanjeneRacunalnike(dir);
-  const index = obstojeci.findIndex((x) => x.id === r.id || (r.odtis && x.odtis === r.odtis));
-  const posodobljen: SeznanjenRacunalnik = {
-    ...r,
-    vrata: r.vrata && r.vrata >= 1024 && r.vrata <= 65535 ? r.vrata : 8446,
-    dovoliPredajo: r.dovoliPredajo !== false,
-  };
+  return posodobiRacunalnike((obstojeci) => {
+    const index = obstojeci.findIndex((x) => x.id === r.id || (r.odtis && x.odtis === r.odtis));
+    const posodobljen: SeznanjenRacunalnik = {
+      ...r,
+      vrata: r.vrata && r.vrata >= 1024 && r.vrata <= 65535 ? r.vrata : 8446,
+      dovoliPredajo: r.dovoliPredajo !== false,
+    };
 
-  if (index >= 0) {
-    obstojeci[index] = { ...obstojeci[index], ...posodobljen };
-  } else {
-    obstojeci.push(posodobljen);
-  }
-
-  await shraniSeznanjeneRacunalnike(obstojeci, dir);
-  return obstojeci;
+    if (index >= 0) {
+      obstojeci[index] = { ...obstojeci[index], ...posodobljen };
+    } else {
+      obstojeci.push(posodobljen);
+    }
+    return obstojeci;
+  }, dir);
 }
 
 export async function odstraniRacunalnik(id: string, dir?: string): Promise<SeznanjenRacunalnik[]> {
-  const obstojeci = await preberiSeznanjeneRacunalnike(dir);
-  const filtrirani = obstojeci.filter((x) => x.id !== id && x.odtis !== id);
-  await shraniSeznanjeneRacunalnike(filtrirani, dir);
-  return filtrirani;
+  return posodobiRacunalnike((obstojeci) => obstojeci.filter((x) => x.id !== id && x.odtis !== id), dir);
 }
 
 /**

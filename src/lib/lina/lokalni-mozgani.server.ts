@@ -42,6 +42,7 @@ import {
 } from "./lokalni-mozgani.ts";
 import { jeLinux, kljucPlatforme, koncnicaIzvedljive, platformaZdaj, type Platforma } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { tujPoslusalec } from "./vrata-poslusalci.server.ts";
 
 const MAPA = "lokalni-mozgani";
 const OZNAKA = "lina-namestitev.json";
@@ -83,6 +84,8 @@ export type Odvisnosti = {
   /** Viri (pripete tabele); preizkus jih nadomesti z laznimi, da vsota ustreza laznemu prenosu. */
   izvajalnik: typeof izvajalnikZa;
   modeli: readonly ModelLokalni[];
+  /** Naloga 87 (R3-5): vrata drzi drug uporabnik (privzeto /proc/net na Linuxu; preizkus: nadomestek). */
+  tujPoslusalec?: (vrata: number) => Promise<boolean>;
 };
 
 export function privzeteOdvisnosti(): Odvisnosti {
@@ -332,13 +335,14 @@ const ziv = (o: ChildProcess) => o.exitCode === null && o.signalCode === null;
  * Slepi pregled 77 #2: pripravljen je samo NAS streznik - /v1/models z nasim kljucem (tuj poslusalec na vratih kljuca ne pozna
  * ali ga ne sme dobiti: kljuc gre samo na naslov, kjer tece nas otrok) in otrok je po odgovoru se ziv.
  */
-async function pripravljen(odv: Pick<Odvisnosti, "fetch">, vrata: number, rokMs: number, otrok: ChildProcess, kljuc: string): Promise<boolean> {
+async function pripravljen(odv: Pick<Odvisnosti, "fetch" | "tujPoslusalec">, vrata: number, rokMs: number, otrok: ChildProcess, kljuc: string): Promise<boolean> {
   const konec = Date.now() + rokMs;
   while (Date.now() < konec) {
     if (!ziv(otrok)) return false;
     try {
       const h = await odv.fetch(`http://127.0.0.1:${vrata}/health`, { redirect: "error", signal: AbortSignal.timeout(2000) });
-      if (h.ok && ziv(otrok)) {
+      // naloga 87 (R3-5): vrata med vrataProsta in vezavo otroka zasede drug uporabnik - njemu kljuca ne posljemo
+      if (h.ok && ziv(otrok) && !(await (odv.tujPoslusalec ?? tujPoslusalec)(vrata))) {
         const r = await odv.fetch(`http://127.0.0.1:${vrata}/v1/models`, { redirect: "error", headers: { authorization: `Bearer ${kljuc}` }, signal: AbortSignal.timeout(2000) });
         if (r.ok && ziv(otrok)) return true;
       }
@@ -413,6 +417,8 @@ async function zazeni(root: string, oznaka: Oznaka, odv: Odvisnosti): Promise<vo
   if (!(await vrataProsta(oznaka.vrata))) throw new NapakaNamestitve("Vrata lokalnih možganov zaseda drug program.");
   const izvajalnik = odv.izvajalnik(kljucPlatforme(odv.platforma, odv.arh), "vulkan");
   const gpu = izvajalnik !== null && oznaka.izvajalnik === izvajalnik.datoteka;
+  // naloga 87 (R1-10b): kljuc API PRED zagonom (napaka tu ne pusti zivega otroka brez mirovanja)
+  const kljuc = await kljucApi(koren);
   const args = argumentiStreznika({ model, vrata: oznaka.vrata, datotekaKljuca: path.join(koren, KLJUC), niti: Math.max(1, os.cpus().length - 1), gpu });
   const otrok = odv.zazeni(streznik, args, { cwd: path.dirname(streznik), env: okolje(koren, path.dirname(streznik)), stdio: "ignore", windowsHide: true, detached: false });
   s.otrok = otrok;
@@ -421,7 +427,7 @@ async function zazeni(root: string, oznaka: Oznaka, odv: Odvisnosti): Promise<vo
     if (g().otrok === otrok) g().otrok = null;
   });
   if (otrok.pid) await writeJson(koren, OZNAKA, { ...oznaka, pid: otrok.pid }).catch(() => undefined);
-  if (!(await pripravljen(odv, oznaka.vrata, odv.rokZagonaMs, otrok, await kljucApi(koren)))) {
+  if (!(await pripravljen(odv, oznaka.vrata, odv.rokZagonaMs, otrok, kljuc))) {
     otrok.kill("SIGKILL");
     s.otrok = null;
     throw new NapakaNamestitve("Lokalni strežnik se ni zagnal. Morda je zaseden pomnilnik ali vrata.");
@@ -441,6 +447,11 @@ export async function zagotoviLokalne(naslov: string | undefined, dir?: string):
     if (!oznaka || naslov !== naslovLokalnih(oznaka.vrata)) return true;
     nas = true;
     const s = g();
+    // naloga 87 (R1-10a): otrok, ki se se zaganja (pripravljen se ni potrdil), ni pripravljen - drugi klic pocaka isti zagon
+    if (s.zaganjam) {
+      await s.zaganjam;
+      return s.otrok !== null && ziv(s.otrok);
+    }
     if (s.otrok && ziv(s.otrok)) {
       ponastaviMirovanje(s);
       return true;
