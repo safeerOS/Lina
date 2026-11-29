@@ -555,6 +555,8 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
     }
     zamik.current = window.setTimeout(() => {
       zamik.current = null;
+      // poslan dvig steje kot potrjen: umik takoj za njim gre takoj (se ob odhodu ne zavrze), dvig nad njim spet caka
+      potrjena.current = nov;
       void spremeni(nov);
     }, 700);
   }

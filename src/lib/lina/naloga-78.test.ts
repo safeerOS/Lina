@@ -42,7 +42,9 @@ describe("naloga 78 / najdba 1b (slepi pregled): znizanje glede na potrjeno stop
     const m = koda("components/lina2/mediji.tsx");
     assert.match(m, /if \(brezZamika\(nov, potrjena\.current\)\) \{[^}]*potrjena\.current = nov;\s*return void spremeni\(nov\);/);
     // potrjena = branje ob zagonu, takojsnji umik, najnovejsi odgovor zapisa, branje po napaki; zastarel odgovor je ne premakne
-    assert.equal(m.match(/potrjena\.current = /g)?.length, 4);
+    // + poslan dvig (pregled 3bcd871, najdba A): umik takoj za poslanim dvigom gre takoj, ne caka in se ob odhodu ne zavrze
+    assert.equal(m.match(/potrjena\.current = /g)?.length, 5);
+    assert.match(m, /zamik\.current = null;\s*(?:\/\/[^\n]*\s*)?potrjena\.current = nov;\s*void spremeni\(nov\);/);
     assert.match(m, /if \(moja !== zahteva\.current\) return;\s*potrjena\.current = r\.stopnja;/);
   });
 });
