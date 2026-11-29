@@ -345,7 +345,8 @@ describe("naloga 67 (4): dnevnik dejanj agenta", () => {
       { vloga: "asistent", klici: [klic("a", "zapisi_datoteko", { pot: "/p1" }), klic("b", "zapisi_datoteko", { pot: "/p2" })] },
       { vloga: "orodje", id: "a", ime: "zapisi_datoteko", rezultat: "caka", odlozeno: true },
       { vloga: "orodje", id: "b", ime: "zapisi_datoteko", rezultat: "caka", odlozeno: true },
-      { vloga: "uporabnik", besedilo: "izid", izid: { ime: "zapisi_datoteko" } },
+      // naloga 78: izid se pari po id klica (a), ne po imenu orodja
+      { vloga: "uporabnik", besedilo: "izid", izid: { ime: "zapisi_datoteko", id: "a" } },
     ];
     const d = dejanjaNaloge({ sporocila, odprti: [] }, razred, zakrij);
     assert.deepEqual(d.map((x) => x.stanje), ["izvedeno", "neznano"]);
@@ -612,11 +613,12 @@ describe("naloga 67: najdbe slepega pregleda (krog 5, popravki)", () => {
     assert.match(m, /Spin: 3 obrati/);
   });
 
-  it("V2 vmesnik: vsaka izbira razveljavi prejsnji odgovor, napaka prebere pravo stanje, umik takoj, odhod poslje cakajoco", () => {
+  it("V2 vmesnik: vsaka izbira razveljavi prejsnji odgovor, napaka prebere pravo stanje, umik takoj, odhod cakajoco zavrze (naloga 78)", () => {
     const m = readFileSync(path.join(SRC, "components/lina2/mediji.tsx"), "utf8");
     assert.match(m, /function izberi\(nov: Stopnja\) \{\s*setSporocilo\(""\);\s*\+\+zahteva\.current;/);
-    assert.match(m, /if \(nov === "nikoli" \|\| nov === "naloga"\) return void spremeni\(nov\);/);
+    // naloga 78: umik glede na potrjeno stopnjo (tudi sproti -> obcasno) takoj; vrstni red preverja naloga-78.test.ts (brezZamika)
+    assert.match(m, /if \(brezZamika\(nov, potrjena\.current\)\) \{/);
     assert.match(m, /await zaslonStikaloFn\(\)/);
-    assert.match(m, /if \(zamik\.current !== null && cakajoca\.current\) \{/);
+    assert.doesNotMatch(m, /cakajoca/);
   });
 });

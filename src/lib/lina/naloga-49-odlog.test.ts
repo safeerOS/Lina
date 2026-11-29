@@ -8,6 +8,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { dejanjaNaloge } from "./dnevnik-dejanj.ts";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 import { javnaNaloga, ustvariOrkestrator, type KlicModela, type StanjeNaloge } from "./orkestrator.server.ts";
 import type { KlicOrodja, RezultatOrodij, SporociloOrodja } from "./providers.ts";
@@ -81,6 +82,12 @@ describe("naloga 49: odlog potrditvenega koraka", () => {
     const konec = (await o.preberi(n.id))!;
     assert.equal(konec.odlozeni, undefined);
     assert.match(besedila(m.vhodi.at(-1)!), /Izid ODLOZENEGA koraka pisi/);
+    // naloga 78: izid odlozenega klica nese id istega klica (dnevnik dejanj ga pari po id, ne po imenu)
+    const idPisi = konec.sporocila.flatMap((x) => (x.vloga === "asistent" ? x.klici ?? [] : [])).find((k) => k.ime === "pisi")!.id;
+    const izid = konec.sporocila.find((x) => x.vloga === "uporabnik" && x.izid);
+    assert.equal(izid?.vloga === "uporabnik" ? izid.izid?.id : undefined, idPisi);
+    // stanje je prebrano z diska (preberi): dnevnik, ki ga vidi lastnik, pokaze potrjeni odlozeni klic kot izveden
+    assert.deepEqual(dejanjaNaloge(konec, (ime) => (ime === "pisi" ? "pisanje" : ime === "beri" ? "branje" : undefined), (x) => x).map((d) => [d.orodje, d.stanje]), [["pisi", "izvedeno"], ["beri", "izvedeno"]]);
     assert.equal(konec.odgovor, "Koncano: vse narejeno.");
   });
 
