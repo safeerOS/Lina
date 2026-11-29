@@ -3,7 +3,7 @@ import { opisZadetkov, pregledOdhodnega } from "./varovala-agentov.ts";
 import { casBesedilo, jeKoledarskaNamera, navodiloIzluscenja, odgovorDneva, razberiIzluscenje, vprasanjeDneva } from "./koledar.ts";
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
 import { activeBrain, pogovorBrain, razlogBrezAsistentke } from "./keys.server.ts";
-import { klicZNadomestnim, nacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
+import { klicZNadomestnim, nacrtMozganov, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
 import { hideSecret, callProvider } from "./providers.ts";
 import { loadPravila } from "./pravila.server.ts";
 import { navodiloSkilov, SKILI_ASISTENTKE, type SkilAsistentke } from "./skili-asistentka.ts";
@@ -645,9 +645,24 @@ export async function asistentPogovor(
     await zapisiIzmenjavo(root, novo, novice.tema ? `Prebrala sem novice o temi »${novice.tema}«.` : "Prebrala sem novice dneva.");
     return { ok: true, sporocilo: "", zgodovina: nova };
   }
-  // Naloga 37 A: povezavo GitHub v lastnikovem besedilu prebere koda (seznam in vsebina prek API), model dobi kodo kot podatek
-  // (pot priponk: oznake podatka, brez dejanj) - nikoli ne prosi, naj lastnik kodo prilepi.
+  // Ena pot (29. 11. 2026, lastnik): izbira modela po zahtevnosti (naloga 42) se naredi ENKRAT za vsako sporocilo; ce je v besedilu
+  // povezava GitHub (naloga 46), if samo doda branje kode, odgovor pa gre z istim izbranim modelom.
   const povezave = najdiPovezaveGithub(novo);
+  // NALOGA-42: samodejna izbira po zahtevnosti (samo lastnikovo besedilo). null = izbrani model za pogovor ali isti kot za klice.
+  // slepi pregled 42 (2): s podatkom tretjih v oknu nikoli brezplacni model (ta se lahko uci na poslanem); koda z GitHuba je podatek tretjih
+  let nacrt: Awaited<ReturnType<typeof nacrtMozganov>> = null;
+  try {
+    nacrt = await nacrtMozganov(root, { besedilo: novo }, { zaupno: povezave.length > 0 || zgodovinaVMeji(zgodovina, novo).some(jePodatek) });
+  } catch (napaka: unknown) {
+    // napaka pri izbiri ne ustavi pogovora: velja izbrani model za pogovor ali isti kot za klice
+    console.error("LINA IZBIRA MOZGANOV NAPAKA:", napaka instanceof Error ? napaka.message : String(napaka));
+    nacrt = null;
+  }
+  // stranski klici (ucenje-lh, koledar, povzetek, omniroute in slovenska rezerva) ostanejo na stari poti; usmerjen je samo glavni odgovor
+  const brain = (await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
+  if (!brain) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
+  // Naloga 37 A / 46: povezavo GitHub v lastnikovem besedilu prebere koda (seznam in vsebina prek API), model dobi kodo kot podatek
+  // (pot priponk: oznake podatka, brez dejanj) - nikoli ne prosi, naj lastnik kodo prilepi.
   if (povezave.length) {
     const besedila: PripravljenoBesedilo[] = [];
     const glave: string[] = [];
@@ -665,15 +680,14 @@ export async function asistentPogovor(
       }
     }
     if (!besedila.length) return zakljuci(glave.join("\n"));
-    const izid = await pogovorSPriponkami(root, zgodovina, `${novo}\n\n[program: ${glave.join(" ")}]`, undefined, { besedila, oznaka: `[GitHub: ${povezave.map((p) => `${p.lastnik}/${p.repo}`).join(", ")}]` });
-    return izid;
+    try {
+      return await pogovorSPriponkami(root, zgodovina, `${novo}\n\n[program: ${glave.join(" ")}]`, undefined, { besedila, oznaka: `[GitHub: ${povezave.map((p) => `${p.lastnik}/${p.repo}`).join(", ")}]` }, nacrt);
+    } catch (napaka: unknown) {
+      // koda je prebrana, spodletel je odgovor modela: lastnik dobi povzetek branja in jasno sporocilo, v dnevnik gre vzrok
+      console.error("LINA GITHUB ODGOVOR NAPAKA:", napaka instanceof Error ? napaka.message : String(napaka));
+      return zakljuci(`${glave.join("\n")}\nKodo sem prebrala, odgovora pa nisem mogla pripraviti. Poskusite znova čez trenutek.`);
+    }
   }
-  // NALOGA-42: samodejna izbira po zahtevnosti (samo lastnikovo besedilo). null = izbrani model za pogovor ali isti kot za klice.
-  // slepi pregled 42 (2): s podatkom tretjih v oknu nikoli brezplacni model (ta se lahko uci na poslanem)
-  const nacrt = await nacrtMozganov(root, { besedilo: novo }, { zaupno: zgodovinaVMeji(zgodovina, novo).some(jePodatek) }).catch(() => null);
-  // stranski klici (ucenje-lh, koledar, povzetek, omniroute in slovenska rezerva) ostanejo na stari poti; usmerjen je samo glavni odgovor
-  const brain = (await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
-  if (!brain) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
   // Ucenje postopkov (modul ucenje-lh, AGPL, 25. 11. 2026): odloca koda iz lastnikovega besedila (sestava enote, ura, odgovor v uri);
   // po paketu in n8n (njihov »da« ima prednost), samo v tem pogovoru (ne priponke, ne klici). Brez modula vrne null.
   // Izrecen koledarski ukaz med uro gre koledarju (ura ostane na istem koraku); navodilo s korakom »opomnik« se vseeno shrani kot enota.
@@ -809,6 +823,8 @@ async function pogovorSPriponkami(
   priponke: unknown,
   /** Naloga 37: datoteke, ki jih je prebrala koda (GitHub, zip) - podatek kot priponka, iz njih se Lina ne uci izrazov. */
   prebrano?: { besedila: PripravljenoBesedilo[]; oznaka: string },
+  /** 29. 11. 2026 (ena pot): nacrt izbire po zahtevnosti iz glavne poti (naloga 42); brez njega izbrani model za pogovor. */
+  nacrt?: NacrtMozganov | null,
 ): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[] }> {
   const brain = await pogovorBrain(root);
   if (!brain) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
@@ -827,18 +843,22 @@ async function pogovorSPriponkami(
   const stroke = await odsekStrokPogovor(root, `${zahteva}\n${pripravljeno.besedila.map((b) => b.besedilo).join("\n")}`.slice(0, 50_000));
   const jezik = await razresiJezikUporabnika(root);
   const vhod = sestaviAsistenta(zgodovina, zaModel, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${stroke}`, { najvecZnakov: 100_000, razlicica: await razlicicaLine(), jezik });
-  let rezultat = await callProvider({
-    ...brain,
-    text: vhod.text,
-    system: vhod.system + NAVODILO_PRIPONK,
-    priponke: pripravljeno.binarne,
-    najvecVhoda: 100_000,
-    maxTokens: 2000,
-    najvecZnakov: 6000,
-    timeoutMs: 120_000,
-    vsebinaKlica: false,
-  });
-  if (!rezultat.ok && brain.provider === "omniroute") {
+  const klicPriponk = (b: typeof brain) =>
+    callProvider({
+      ...b,
+      text: vhod.text,
+      system: vhod.system + NAVODILO_PRIPONK,
+      priponke: pripravljeno.binarne,
+      najvecVhoda: 100_000,
+      maxTokens: 2000,
+      najvecZnakov: 6000,
+      timeoutMs: 120_000,
+      vsebinaKlica: false,
+    });
+  // ena pot: z nacrtom isti model in isti nadomestni kljuci kot glavna pot; binarne priponke samo s ponudnikom, ki jih je pripravil
+  const izbira = nacrt && !pripravljeno.binarne.length ? await klicZNadomestnim(nacrt, klicPriponk) : null;
+  let rezultat = izbira ? izbira.rezultat : await klicPriponk(brain);
+  if (!izbira && !rezultat.ok && brain.provider === "omniroute") {
     const kandidati = [
       "ddgw/claude-haiku-4-5",
       "ddgw/gpt-5.4-mini",
@@ -866,7 +886,7 @@ async function pogovorSPriponkami(
       }
     }
   }
-  if (!rezultat.ok && jezik === "sl") {
+  if (!izbira && !rezultat.ok && jezik === "sl") {
     // naloga 38: lasten streznik (custom) je lastnikova izbira zasebnosti - pogovor ne gre k drugemu (oblacnemu) ponudniku
     const slovenski = brain.provider === "custom" ? null : await activeBrain(root);
     if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model)) {
@@ -900,7 +920,7 @@ async function pogovorSPriponkami(
     }
     return { ok: false, sporocilo, zgodovina };
   }
-  let cistoPriponke = hideSecret(rezultat.text, brain.key).replace(/^Lina:\s*/i, "").trim();
+  let cistoPriponke = hideSecret(rezultat.text, izbira?.izbran.key ?? brain.key).replace(/^Lina:\s*/i, "").trim();
   if (jezik === "sl" && brain.provider !== "custom" && jeAngleskiOdgovor(cistoPriponke)) {
     const slovenskiOdgovor = await pomagajZSlovenskimModelom(root, cistoPriponke, zahteva);
     if (slovenskiOdgovor) {
@@ -915,7 +935,7 @@ async function pogovorSPriponkami(
   const cas = new Date().toISOString();
   const nova = await dodajVPogovor(root, [
     { vloga: "lastnik" as const, besedilo: zapisLastnika, cas },
-    { vloga: "lina" as const, besedilo: odgovor, cas: new Date().toISOString(), izPriponke: true as const },
+    { vloga: "lina" as const, besedilo: odgovor, cas: new Date().toISOString(), izPriponke: true as const, ...(izbira ? { mozgani: izbira.mozgani } : {}) },
   ]);
   // naloga 46 (slepi pregled N6): odgovor na kodo GitHub lahko nosi besedilo iz zlonamernega repozitorija - v trajni spomin gre samo
   // dejstvo (kot pri novicah), ne Linina beseda

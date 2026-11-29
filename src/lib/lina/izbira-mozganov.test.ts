@@ -153,6 +153,38 @@ async function pripravi(): Promise<{ dir: string; token: string }> {
 
 const zadnja = (z: { zgodovina: Array<{ vloga: string; besedilo: string; mozgani?: unknown }> }) => z.zgodovina[z.zgodovina.length - 1]!;
 
+describe("ena pot: povezava GitHub in izbira po zahtevnosti (29. 11. 2026)", () => {
+  it("sporocilo s povezavo GitHub prebere kodo in odgovori z modelom, ki ga izbere zahtevnost (ne s ponudnikom za klice)", async () => {
+    const { dir, token } = await pripravi();
+    const SHA_GL = "c".repeat(40);
+    const API = "https://api.github.com/repos/primer/projekt";
+    const gh: Record<string, unknown> = {
+      [API]: { default_branch: "main", private: false },
+      [`${API}/branches?per_page=100&page=1`]: [{ name: "main", commit: { sha: SHA_GL } }],
+      [`${API}/git/trees/${SHA_GL}?recursive=1`]: { truncated: false, tree: [{ path: "src/racun.ts", type: "blob", size: 60, sha: "d".repeat(40) }] },
+      [`https://raw.githubusercontent.com/primer/projekt/${SHA_GL}/src/racun.ts`]: "export function sestej(a: number, b: number) { return a + b; }",
+    };
+    const ponudniki = globalThis.fetch;
+    const githubKlici: string[] = [];
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const naslov = String(url instanceof Request ? url.url : url);
+      const host = new URL(naslov).hostname;
+      if (host === "api.github.com" || host === "raw.githubusercontent.com" || host === "codeload.github.com") {
+        githubKlici.push(naslov);
+        const t = gh[naslov];
+        if (t === undefined) return new Response('{"message":"Not Found"}', { status: 404 });
+        return new Response(typeof t === "string" ? t : JSON.stringify(t), { status: 200 });
+      }
+      return ponudniki(url, init);
+    }) as typeof fetch;
+    const r = await asistentPogovor("Preglej kodo https://github.com/primer/projekt in popravi napako v funkciji.", token, dir);
+    assert.equal(r.ok, true, r.sporocilo);
+    assert.ok(githubKlici.some((u) => u.includes("raw.githubusercontent.com")), "koda z GitHuba ni bila prebrana");
+    // zahtevno (programiranje) -> najmocnejsi vneseni (claude opus), ne grok (ponudnik za klice) in ne brezplacni
+    assert.deepEqual(zahtevki.map((z) => [z.gostitelj, z.model]), [["api.anthropic.com", "claude-opus-5-5"]]);
+  });
+});
+
 describe("asistentka: samodejna izbira med lastnikovimi kljuci", () => {
   it("preprosto vprasanje gre najcenejsemu, zahtevno najmocnejsemu; oznaka v odgovoru", async () => {
     const { dir, token } = await pripravi();
