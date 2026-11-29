@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Testno okno GTK3 za zive preizkuse upravljanja zaslona (naloga 68, po meritev-64/testno_okno.py). Samo za preizkuse na Xvfb.
 9 gumbov, polje, skrito polje z izmisljenim geslom, po zelji veliko drevo (--vozlisc). Vsak klik in vnos zapise v dnevnik (JSON vrstice).
-SIGUSR1: okno se zapre in odpre znova z istim naslovom (zastarela referenca). Samo se zapre po --trajanje sekundah.
+SIGUSR1: okno se zapre in odpre znova z istim naslovom (zastarela referenca); SIGUSR2: naslov postane zaseben (posta). Samo se zapre po --trajanje sekundah.
 """
 import argparse
 import json
@@ -77,6 +77,11 @@ def znova(*_):
     return True
 
 
+def zasebno(*_):
+    stanje["okno"].set_title("Prejeto - Pošta")
+    return True
+
+
 def konec(*_):
     Gtk.main_quit()
     return False
@@ -84,6 +89,7 @@ def konec(*_):
 
 # GLib (ne signal.signal): obdelovalec Pythona v zanki GTK ne bi tekel
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, znova)
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, zasebno)
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, konec)
 ustvari()
 GLib.timeout_add_seconds(a.trajanje, Gtk.main_quit)

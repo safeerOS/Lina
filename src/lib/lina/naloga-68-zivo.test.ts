@@ -182,6 +182,19 @@ describe("naloga 68: zivo na Xvfb (izolirano vodilo)", { skip: ZIVO ? false : "s
     assert.match(r, /Elementa »Element 1999« ni v dovoljenem oknu \(časovna meja iskanja\)/, r);
   });
 
+  it("tocka 6: dovoljeno okno, ki med nalogo postane zasebno (naslov »Pošta«), je zavrnjeno sproti", async () => {
+    const f = await odpri("LINA-ZIVO-F", { polozaj: "400,150" });
+    await v_ospredje(f.id);
+    const n = "o-000000000000f006";
+    assert.match(await dovoli(t, n), /LINA-ZIVO-F/);
+    const g = await najdi(t, n, "Gumb 3", "push button");
+    f.p.kill("SIGUSR2");
+    await pocakaj(800);
+    assert.match(tekst(await orodje(t, "drevo_okna_racunalnika").izvedi({ namen: "preizkus" }, k(n))), /zasebno/);
+    assert.match(tekst(await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: g.id, vloga: g.vloga, ime: g.ime, dejanje: "klik", namen: "preizkus" }, k(n, true))), /zasebno/);
+    assert.equal((await dogodki(f.dnevnik)).filter((x) => x.dogodek === "klik").length, 0);
+  });
+
   it("tocka 12 in 8: okno brez drevesa - pot B, klik z misko zadene gumb, kazalec nazaj (+-0)", async () => {
     const e = await odpri("LINA-ZIVO-E", { brezDostopnosti: true, polozaj: "300,300" });
     await v_ospredje(e.id);
