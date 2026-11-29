@@ -557,9 +557,13 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
   const jeLastnikova = (id: string) => (odv.jeNalogaLastnika ?? privzetoJeNalogaLastnika)(id);
   const dovoljene = () => (odv.dovoljeneMape ?? (() => privzeteDovoljeneMape(dir, odv.dom ?? u().dom)))();
   const razvrsti = async (v: VhodRazvrstitve) => razvrstiZaKernel(v, { dir, dom: odv.dom ?? u().dom, dovoljene: v.vrsta === "adb" ? [] : await dovoljene() });
-  const opisZaveze = (v: VhodRazvrstitve) => razdeliArgumente(`kernel_${v.vrsta}`, v as Record<string, unknown>);
+  // NALOGA-84: vsebina kernel_zapisi se presodi kot ukaz (vsi vzorci): zapisana skripta, ki jo naslednji kernel_ukaz zazene, je dejanje
+  const opisZaveze = (v: VhodRazvrstitve, vsebina = ""): [string, string] => {
+    const [opis, ostalo] = razdeliArgumente(`kernel_${v.vrsta}`, v as Record<string, unknown>);
+    return [vsebina ? `${opis}\n${vsebina}` : opis, ostalo];
+  };
   /** Skupna pot vsakega klica: stikalo, lastnikova naloga, pravilo, zagon po potrebi, sporocilo o zagonu. */
-  const klic = async (k: KontekstOrodja, v: VhodRazvrstitve, delo: (potrjeno: boolean) => Promise<{ ok: boolean; besedilo: string }>): Promise<IzidOrodja> => {
+  const klic = async (k: KontekstOrodja, v: VhodRazvrstitve, delo: (potrjeno: boolean) => Promise<{ ok: boolean; besedilo: string }>, vsebina = ""): Promise<IzidOrodja> => {
     if (!(await jeKernelVklopljen(dir).catch(() => false))) return napaka("Lina-Kernel je v nastavitvah izklopljen (Nastavitve > Agenti).");
     if (!ID_NALOGE.test(k.nalogaId) || !(await jeLastnikova(k.nalogaId).catch(() => false))) {
       return napaka("Lina-Kernel je dosegljiv samo v nalogi, ki jo je dal lastnik.");
@@ -568,7 +572,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     if (r.razred === "prepovedano") return napaka(`Lina-Kernel tega ne izvede: ${r.razlog}.`);
     // NALOGA-76: »Ustavi vse« in Linina zaveza tudi tu (Kernel izvaja ukaze brez peskovnika); branje datoteke ni dejanje z ucinkom
     if (v.vrsta !== "preberi") {
-      const vrata = await vrataDejanja(resolveDataDir(dir), "kernel", ...opisZaveze(v), {
+      const vrata = await vrataDejanja(resolveDataDir(dir), "kernel", ...opisZaveze(v, vsebina), {
         bere: r.razred === "branje",
         pisePoti: v.vrsta === "zapis" ? [v.pot] : v.vrsta === "ukaz" && r.razred !== "branje" ? potiIzArgumentov(v as Record<string, unknown>, true) : [],
       });
@@ -593,11 +597,11 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
   // Slepi pregled 40 F3: zaznava vbrizga je samo vzorec - ko je v nalogi ze podatek (splet, datoteka, e-posta) in Kernel za to nalogo
   // se ne tece, ZAGON caka lastnika tudi za branje (nezaupan vir ne sme sprozti zagona); ko tece, branje ostane brez
   // vprasanja po tem pravilu - naloga 41: orkestrator (nezaupanoPoLastniku) po izidu orodja ustavi vsak kernel_ukaz/zapisi/adb do lastnikovega sporocila.
-  const potrebujePotrditev = async (v: VhodRazvrstitve, k: { nalogaId: string; imaPodatke: boolean }) => {
+  const potrebujePotrditev = async (v: VhodRazvrstitve, k: { nalogaId: string; imaPodatke: boolean }, vsebina = "") => {
     const r = await razvrsti(v);
     if (r.razred === "prepovedano") return false; // zavrne izvedi, brez vprasanja in brez zagona
     // NALOGA-76: besedilni vzorec zaveze (sudo, kljuci, povratna lupina ...) = vprasanje lastnika za TA klic (orkestrator ga vprasa)
-    if (v.vrsta !== "preberi" && presodiDejanje(...opisZaveze(v), { bere: r.razred === "branje" }).odlocitev !== "dovoli") return true;
+    if (v.vrsta !== "preberi" && presodiDejanje(...opisZaveze(v, vsebina), { bere: r.razred === "branje" }).odlocitev !== "dovoli") return true;
     return r.razred === "potrditev" || (k.imaPodatke && !(u().tece() && u().nalogeVUporabi().includes(k.nalogaId)));
   };
   const argv = (a: Record<string, unknown>) => (Array.isArray(a.ukaz) ? a.ukaz.map(String) : []);
@@ -680,7 +684,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     {
       razred: "pisanje",
       zavezaVOrodju: true,
-      potrditevZa: (a, k) => potrebujePotrditev({ vrsta: "zapis", pot: String(a.pot) }, k),
+      potrditevZa: (a, k) => potrebujePotrditev({ vrsta: "zapis", pot: String(a.pot) }, k, typeof a.vsebina === "string" ? a.vsebina : ""),
       zasebniIzid: true,
       definicija: {
         ime: "kernel_zapisi",
@@ -700,7 +704,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
         return klic(k, { vrsta: "zapis", pot: String(a.pot) }, async (potrjeno) => {
           const i = await kernelZapisiDatoteko(String(a.pot), String(a.vsebina), true, u().vrata, dir, { potrjeno, dovoljeneMape: await dovoljene() });
           return { ok: i.uspeh, besedilo: i.uspeh ? `Zapisano: ${i.pot} (${i.velikost} B).` : `Zapis ni uspel: ${i.napaka ?? "napaka"}` };
-        });
+        }, String(a.vsebina));
       },
     },
     {

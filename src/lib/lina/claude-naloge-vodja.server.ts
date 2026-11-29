@@ -325,6 +325,30 @@ async function shaDatoteke(p: string): Promise<{ sha: string; velikost: number }
   return { sha: createHash("sha256").update(b).digest("hex"), velikost: b.length };
 }
 
+/**
+ * NALOGA-84: datoteke varoval v drevesu brez gita (src/lib/lina, scripts) -> vrsta in vsebina. Mapa na poti, ki ni prava mapa
+ * (povezava, datoteka) ali je ni mogoce prebrati = null (ni mogoce preveriti). Primerjava pred in po patch: odloca drevo, ne glave diffa.
+ */
+async function odtisVaroval(koren: string): Promise<Map<string, string> | null> {
+  for (const m of ["src", "src/lib", "src/lib/lina", "scripts"]) {
+    const s = await lstat(path.join(koren, m)).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? undefined : null));
+    if (s === null || (s && !s.isDirectory())) return null;
+  }
+  const izid = new Map<string, string>();
+  for (const m of ["src/lib/lina", "scripts"]) {
+    const imena = await readdir(path.join(koren, m)).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? [] : null));
+    if (imena === null) return null;
+    for (const ime of imena) {
+      const rel = `${m}/${ime}`;
+      if (!jeDatotekaVaroval(rel)) continue;
+      const p = path.join(koren, rel);
+      const s = await lstat(p);
+      izid.set(rel, s.isFile() ? `f:${(await shaDatoteke(p)).sha}` : s.isSymbolicLink() ? `l:${await readlink(p)}` : `x:${s.mode}`);
+    }
+  }
+  return izid;
+}
+
 /** diff -ruN brez sledenja povezavam; obe mapi morata biti v isti nadmapi (poti a/x in b/x za patch -p1). */
 async function diffMap(d: DepsVodje, osnova: string, delo: string, izhod: string): Promise<void> {
   const prog = d.najdi("diff");
@@ -801,6 +825,12 @@ export async function zdruzi(
       okolje: d.okolje,
     });
     if (r.koda !== 0) return { izid: "spor", zd, izpis: r.izpis };
+    // NALOGA-76/84 (zaveza d): delo, ki spremeni datoteke varoval, Lina ne zdruzi sama (kot pri gitu); ni mogoce preveriti = ne zdruzi
+    const [pred, po] = [await odtisVaroval(zd.pot), await odtisVaroval(nova)];
+    const varovala = pred && po ? [...new Set([...pred.keys(), ...po.keys()])].filter((k) => pred.get(k) !== po.get(k)) : null;
+    if (varovala === null || varovala.length) {
+      return { izid: "spor", zd, izpis: `Linina zaveza: delo spremeni datoteke varoval (${(varovala ?? ["ni mogoce preveriti"]).join(", ")}); zdruzi samo lastnik.`, datoteke: varovala ?? [] };
+    }
     const p = await preizkusi(d, nova, ukazi, zd.omejeno);
     if (p.izid !== "ok") return { izid: p.izid, zd, izpis: p.izpis };
     zd.pot = nova;

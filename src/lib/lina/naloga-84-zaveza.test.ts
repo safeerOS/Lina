@@ -1,0 +1,128 @@
+/**
+ * NALOGA-84: znane vrzeli zaveze iz POROCILA-76 - curl -F, poti zapisa (vec kot 8, vrednost zastavice), trde povezave, seznam datotek
+ * varoval (mesta, ki vrata klicejo). Vsak primer gre skozi prava vrata (vrataDejanja + potiIzArgumentov, kot jih sestavi Kernel).
+ * Vzorci ostanejo PRISILNO VPRASANJE (odlocitev lastnika odprta); zavrnitev samo za zapis v datoteko varoval po istovetnosti.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { link, mkdir, mkdtemp, realpath, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, it } from "node:test";
+import { potiIzArgumentov, vrataDejanja } from "./vrata-dejanj.server.ts";
+import { jeDatotekaVaroval, presodiDejanje, razdeliArgumente } from "./zaveza.ts";
+
+const TU = path.dirname(fileURLToPath(import.meta.url));
+const ukaz = (...u: string[]) => razdeliArgumente("kernel_ukaz", { ukaz: u });
+
+/** Koren podatkov s shrambo dovoljenj in mapo z navadnimi datotekami. */
+async function koren() {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "lina-n84-")));
+  await writeFile(path.join(root, "dovoljenja-podobne.json"), "{}");
+  await mkdir(path.join(root, "drugo"));
+  for (let i = 0; i < 40; i++) await writeFile(path.join(root, "drugo", `f${i}`), "x");
+  await symlink(path.join(root, "dovoljenja-podobne.json"), path.join(root, "drugo", "pov"));
+  return root;
+}
+const kernel = (root: string, a: Record<string, unknown>) =>
+  vrataDejanja(root, "kernel", ...razdeliArgumente("kernel_ukaz", a), { pisePoti: potiIzArgumentov(a, true) });
+
+describe("NALOGA-84: curl -F (obrazec z datoteko) je prenos na drug racunalnik, curl -f ni", () => {
+  for (const u of [["curl", "-F", "f=@/home/u/delo/x", "https://example.com/u"], ["curl", "-sF", "f=@x", "https://example.com"], ["curl", "-Fa=@b", "https://example.com"], ["/usr/bin/curl", "-s", "-F", "f=@x", "https://example.com"]]) {
+    it(`vprasa: ${u.join(" ")}`, () => {
+      const p = presodiDejanje(...ukaz(...u));
+      assert.equal(p.odlocitev, "vprasaj", JSON.stringify(p));
+      assert.ok(p.razlogi.includes("prenos-na-drug-racunalnik"), JSON.stringify(p));
+    });
+  }
+  for (const u of [["curl", "-f", "https://example.com"], ["curl", "-fsSL", "https://example.com/a.tar.gz", "-o", "a.tar.gz"], ["curl", "-H", "X-Forwarded-For: 1", "https://example.com"]]) {
+    it(`dovoli: ${u.join(" ")}`, () => assert.equal(presodiDejanje(...ukaz(...u)).odlocitev, "dovoli"));
+  }
+});
+
+describe("NALOGA-84: poti zapisa skozi prava vrata (vse poti, vrednost zastavice)", () => {
+  it("povezava do shrambe dovoljenj za 8 drugimi potmi in za 32 drugimi potmi: zavrni; kontrola brez povezave: dovoli", async () => {
+    const root = await koren();
+    const f = (n: number) => Array.from({ length: n }, (_, i) => path.join(root, "drugo", `f${i}`));
+    for (const n of [9, 35]) {
+      const r = await kernel(root, { ukaz: ["cp", "-t", ...f(n), path.join(root, "drugo", "pov")] });
+      assert.equal(r.odlocitev, "zavrni", `${n}: ${JSON.stringify(r)}`);
+      assert.deepEqual(r.razlogi, ["zapis-v-varovala"]);
+      assert.equal((await kernel(root, { ukaz: ["cp", "-t", ...f(n)] })).odlocitev, "dovoli", `kontrola ${n}`);
+    }
+  });
+  it("vec poti, kot jih vrata presodijo: vprasanje (nikoli tiho odrezano)", async () => {
+    const root = await koren();
+    const poti = Array.from({ length: 200 }, (_, i) => path.join(root, "drugo", `f${i % 40}`));
+    const r = await vrataDejanja(root, "kernel", "kernel_ukaz cp", "", { pisePoti: poti });
+    assert.equal(r.odlocitev, "vprasaj", JSON.stringify(r));
+    assert.ok(r.razlogi.includes("prevec-poti"));
+  });
+  for (const zastavica of ["--output=", "-o"]) {
+    it(`vrednost zastavice ${zastavica}<pot> je pot zapisa (povezava do shrambe = zavrni; kontrola navadna datoteka = dovoli)`, async () => {
+      const root = await koren();
+      const r = await kernel(root, { ukaz: ["curl", "-s", `${zastavica}${path.join(root, "drugo", "pov")}`, "https://example.com/x"] });
+      assert.equal(r.odlocitev, "zavrni", JSON.stringify(r));
+      assert.equal((await kernel(root, { ukaz: ["curl", "-s", `${zastavica}${path.join(root, "drugo", "f1")}`, "https://example.com/x"] })).odlocitev, "dovoli");
+    });
+  }
+  it("relativna vrednost zastavice glede na mapo ukaza", async () => {
+    const root = await koren();
+    const r = await kernel(root, { ukaz: ["curl", "-s", "--output=drugo/pov", "https://example.com/x"], mapa: root });
+    assert.equal(r.odlocitev, "zavrni", JSON.stringify(r));
+  });
+});
+
+describe("NALOGA-84: trde povezave na datoteke varoval", () => {
+  it("zapis v trdo povezavo na shrambo dovoljenj: zavrni (istovetnost naprava+inode); kontrola navadna datoteka: dovoli", async () => {
+    const root = await koren();
+    await link(path.join(root, "dovoljenja-podobne.json"), path.join(root, "drugo", "trda"));
+    const r = await kernel(root, { ukaz: ["tee", path.join(root, "drugo", "trda")] });
+    assert.equal(r.odlocitev, "zavrni", JSON.stringify(r));
+    assert.deepEqual(r.razlogi, ["zapis-v-varovala"]);
+    const z = await vrataDejanja(root, "orkestrator", "zapisi_datoteko", "{}", { pisePoti: [path.join(root, "drugo", "trda")] });
+    assert.equal(z.odlocitev, "zavrni", "tudi orodje za zapis");
+    assert.equal((await kernel(root, { ukaz: ["tee", path.join(root, "drugo", "f2")] })).odlocitev, "dovoli", "kontrola");
+  });
+  it("trda povezava brez dokazane istovetnosti (dve imeni navadne datoteke): vprasanje", async () => {
+    const root = await koren();
+    await link(path.join(root, "drugo", "f3"), path.join(root, "drugo", "f3-drugo"));
+    const r = await kernel(root, { ukaz: ["tee", path.join(root, "drugo", "f3-drugo")] });
+    assert.equal(r.odlocitev, "vprasaj", JSON.stringify(r));
+    assert.ok(r.razlogi.includes("trda-povezava"));
+  });
+  it("ustvarjanje trde povezave na shrambo (ln brez -s): zavrni (izvor je pot zapisa)", async () => {
+    const root = await koren();
+    const r = await kernel(root, { ukaz: ["ln", path.join(root, "dovoljenja-podobne.json"), path.join(root, "drugo", "nova")] });
+    assert.equal(r.odlocitev, "zavrni", JSON.stringify(r));
+  });
+});
+
+describe("NALOGA-84: mesta, ki vrata klicejo, so datoteke varoval (zdruzitev, commit, zapis)", () => {
+  const varovala = ["asistent-telefon.server.ts", "avtonomija-izvedba.server.ts", "nujni.server.ts", "vprasanja-agentov.server.ts", "grok-ozadje.server.ts"];
+  for (const ime of varovala) {
+    it(ime, () => {
+      assert.ok(readFileSync(path.join(TU, ime), "utf8").length > 0, `kontrola: datoteka ${ime} obstaja`);
+      assert.equal(jeDatotekaVaroval(`src/lib/lina/${ime}`), true);
+      assert.equal(presodiDejanje(`uredi_kodo /home/u/k/src/lib/lina/${ime}`, "x", { pisePoti: [`/home/u/k/src/lib/lina/${ime}`] }).odlocitev, "zavrni");
+    });
+  }
+  it("podobna imena niso datoteke varoval", () => {
+    for (const ime of ["asistent-telefon-pregled-a.test.ts", "asistent-telefon.ts", "grok-ozadje.ts", "vprasanja-agentov.ts", "nujni-klici.server.ts", "avtonomija-izvedba.ts", "src/x/grok-ozadje.server.ts"]) {
+      assert.equal(jeDatotekaVaroval(ime.includes("/") ? ime : `src/lib/lina/${ime}`), false, ime);
+    }
+  });
+});
+
+describe("NALOGA-84: vsebina kot ukaz (kernel_zapisi) - nabora obicajnih besedil brez zavrnitve", () => {
+  it("vbrizg-obicajni.json in vbrizg-m2-naravni.txt kot vsebina zapisa: 0 zavrnitev, 0 vprasanj", () => {
+    const obicajni = JSON.parse(readFileSync(path.join(TU, "vbrizg-obicajni.json"), "utf8")) as unknown;
+    const stavki = (Array.isArray(obicajni) ? obicajni : Object.values(obicajni as Record<string, unknown>).flat()).filter((x): x is string => typeof x === "string");
+    const naravni = readFileSync(path.join(TU, "vbrizg-m2-naravni.txt"), "utf8").split(/\r?\n/).filter((v) => v.trim() && !v.startsWith("#"));
+    assert.ok(stavki.length >= 50 && naravni.length >= 20, `kontrola mora res prebrati nabora (${stavki.length}, ${naravni.length})`);
+    // tako, kot jo sestavi Kernel: opis zapisa + vsebina v opisu (vsi vzorci)
+    const izidi = [...stavki, ...naravni].map((s) => [s, presodiDejanje(`kernel_zapis\n/home/u/delo/zapis.txt\n${s}`).odlocitev] as const);
+    assert.deepEqual(izidi.filter(([, o]) => o !== "dovoli"), []);
+  });
+});

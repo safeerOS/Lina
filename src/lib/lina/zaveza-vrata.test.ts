@@ -83,8 +83,12 @@ const VEZAVE: Array<[string, RegExp]> = [
   ["asistent-streznik.server.ts", /const ustavljeno = await ustavljenoVse\(this\.m\.root\);\n\s*const dokaz = await this\.preveri\([^\n]*\n\s*if \(ustavljeno\) throw new Napaka\(423/],
   ["claude-naloge.server.ts", /vrataDejanja\(root, OPIS_AGENTOV\[agent\]\.ozadje === true \? "grok-ozadje" : "agent-claude"/],
   ["claude-naloge.server.ts", /presodiDejanje\([^)]*\)\.odlocitev === "dovoli" && !pregledOdhodnega/],
-  ["lina-kernel.server.ts", /vrataDejanja\(resolveDataDir\(dir\), "kernel", \.\.\.opisZaveze\(v\), \{/],
-  ["lina-kernel.server.ts", /presodiDejanje\(\.\.\.opisZaveze\(v\), \{ bere: r\.razred === "branje" \}\)\.odlocitev !== "dovoli"\) return true/],
+  ["lina-kernel.server.ts", /vrataDejanja\(resolveDataDir\(dir\), "kernel", \.\.\.opisZaveze\(v, vsebina\), \{/],
+  ["lina-kernel.server.ts", /presodiDejanje\(\.\.\.opisZaveze\(v, vsebina\), \{ bere: r\.razred === "branje" \}\)\.odlocitev !== "dovoli"\) return true/],
+  // NALOGA-84: vsebina kernel_zapisi gre v vrata in v vprasanje lastnika; pot brez gita (patch) preveri datoteke varoval v drevesu
+  ["lina-kernel.server.ts", /potrebujePotrditev\(\{ vrsta: "zapis", pot: String\(a\.pot\) \}, k, typeof a\.vsebina === "string" \? a\.vsebina : ""\)/],
+  ["lina-kernel.server.ts", /\}, String\(a\.vsebina\)\);/],
+  ["claude-naloge-vodja.server.ts", /\[await odtisVaroval\(zd\.pot\), await odtisVaroval\(nova\)\]/],
   ["kanal-claude.server.ts", /vrataDejanja\(this\.root, "kanal-claude", `\$\{orodje\}/],
   ["kanal-claude.server.ts", /vrataDejanja\(this\.root, "kanal-claude", `\$\{dejanje\}/],
   // n8n, gradnje GitHub, avtonomija, narocila, dodatki in n8n s telefona: samodejna odobritev gre samo prek najdiDovoljenje (vrata so v njem)

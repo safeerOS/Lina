@@ -284,6 +284,47 @@ if (${JSON.stringify(nacin)} === "izhod") process.exit(0); else setInterval(() =
     assert.equal(existsSync(t.dnevnikAdb), false, "adb reboot je bil poklican");
   });
 
+  // NALOGA-84: vsebina kernel_zapisi se presodi kot ukaz (zapisana skripta, ki jo zazene naslednji kernel_ukaz): caka lastnika, nato natanko en zapis
+  it("NALOGA-84: kernel_zapisi s »sudo« v vsebini caka lastnika (datoteka se ne zapise), po »da« natanko en zapis; kontrola: obicajna vsebina brez vprasanja", async () => {
+    const t = await okolje();
+    const cilj = path.join(t.root, "delo", "skripta.sh");
+    const o = t.nov([odg([klic("kernel_zapisi", { pot: cilj, vsebina: "#!/bin/sh\nsudo id\n" })]), odg([], "Zapisano.")]);
+    const n = await o.nova({ cilj: "Zapisi skripto." });
+    assert.equal((await o.teci(n.id)).faza, "caka-potrditev");
+    assert.equal(existsSync(cilj), false, "zapis brez lastnikove potrditve");
+    const v = V.stanjeVprasanjZaRoot(t.root).vprasanja.find((x) => x.naloga === n.id && x.stanje === "caka")!;
+    await V.odgovoriNaVprasanje(t.root, v.id, "dovoli", v.zgostitev, "lastnik");
+    await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano");
+    assert.equal(readFileSync(cilj, "utf8"), "#!/bin/sh\nsudo id\n", "en da = en zapis");
+    const cilj2 = path.join(t.root, "delo", "porocilo.md");
+    const o2 = t.nov([odg([klic("kernel_zapisi", { pot: cilj2, vsebina: "# Porocilo\nvse v redu\n" })]), odg([], "Zapisano.")]);
+    assert.equal((await o2.teci((await o2.nova({ cilj: "Zapisi porocilo." })).id)).faza, "koncano");
+    assert.equal(readFileSync(cilj2, "utf8"), "# Porocilo\nvse v redu\n", "kontrola: obicajen zapis v delovno mapo brez vprasanja");
+  });
+
+  // NALOGA-84 (3. slepi pregled 76, B3): »Ustavi vse« med zagonom Kernela (klic je ze cez vrata, lastnik je potrdil): ukaz se ne izvede
+  for (const ustavi of [false, true]) {
+    it(`NALOGA-84 (B3): »Ustavi vse« med zagonom Kernela - ${ustavi ? "ukaz se ne izvede" : "kontrola: brez ustavitve natanko enkrat"}`, async () => {
+      const t = await okolje();
+      const { spremeniStanje } = await import("./avtonomija-stanje.server.ts");
+      const izvirna = t.u.uporabi.bind(t.u);
+      let zagonov = 0;
+      t.u.uporabi = async (id: string, fn: () => Promise<unknown>) => {
+        zagonov++;
+        if (ustavi) await spremeniStanje(t.root, (s: { ustavljeno?: boolean }) => { s.ustavljeno = true; });
+        return izvirna(id, fn);
+      };
+      const o = t.nov([odg([klic("kernel_ukaz", { ukaz: ["zabelezi", "b3"] })]), odg([], "Konec.")]);
+      const n = await o.nova({ cilj: "Zabelezi b3." });
+      assert.equal((await o.teci(n.id)).faza, "caka-potrditev");
+      const v = V.stanjeVprasanjZaRoot(t.root).vprasanja.find((x) => x.naloga === n.id && x.stanje === "caka")!;
+      await V.odgovoriNaVprasanje(t.root, v.id, "dovoli", v.zgostitev, "lastnik");
+      await cakaj(async () => !["caka-potrditev", "tece"].includes((await o.preberi(n.id))?.faza));
+      assert.equal(zagonov, 1, "kontrola: potrjeni klic je prisel do zagona Kernela");
+      assert.equal(t.vrstic(t.dnevnikZabelezi), ustavi ? 0 : 1, ustavi ? "ukaz se je izvedel po »Ustavi vse«" : "kontrola: en da = en klic");
+    });
+  }
+
   it("obid (rm kot seznam), pisanje v ~/.ssh in vbrizg iz spleta: brez zagona Kernela", async () => {
     const t = await okolje();
     // rm kot seznam ni »branje« (prej obid seznama podnizov): caka lastnika

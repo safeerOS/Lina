@@ -6,11 +6,12 @@
  * Vsaka zavrnitev in vsako prisilno vprasanje gre v revizijo (veriga SHA-256, revizija.jsonl), ki jo clovek vidi - brez vsebine dejanja.
  * Bralno stikalo iz avtonomija-stanje.server.ts (samo preberiStanje; meja v naloga-avtonomija-uvozi.test.ts).
  */
-import { realpath } from "node:fs/promises";
+import { readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { preberiStanje } from "./avtonomija-stanje.server.ts";
 import { zapisiRevizijo } from "./revizija.server.ts";
-import { besediloPresoje, presodiDejanje, type PresojaDejanja } from "./zaveza.ts";
+import { besediloPresoje, IMENA_SHRAMB, jeDatotekaVaroval, presodiDejanje, type PresojaDejanja } from "./zaveza.ts";
 
 /** Vhodi, ki jih vrata pokrivajo (zaveza-vrata.test.ts preveri, da vsak klice vrataDejanja). */
 export type VhodDejanja = "orkestrator" | "agent-claude" | "grok-ozadje" | "kernel" | "kanal-claude" | "dovoljenje-podobne";
@@ -49,10 +50,18 @@ export async function vrataDejanja(root: string, vhod: VhodDejanja, opis: string
       izid = { odlocitev: "dovoli", pravilo: null, razlogi: [], ustavljeno: false, besedilo: "" };
     } else {
       // simbolna povezava (x -> avtonomija.json), mapa-povezava, //, ./, ..: odloca razresena pot
-      const surove = (m.pisePoti ?? []).filter((x) => typeof x === "string").slice(0, 32);
-      const pisePoti = [...surove, ...(await razresiPoti(surove))];
+      // NALOGA-84: vse poti (ukaz ima najvec 64 argumentov, vsak do dve poti); vec = vprasanje, nikoli tiho odrezano
+      const surove = (m.pisePoti ?? []).filter((x) => typeof x === "string");
+      const razresene = surove.length > NAJVEC_POTI ? [] : await razresiPoti(surove);
+      // trda povezava na datoteko varoval: realpath je ne razkrije, istovetnost (naprava, inode) jo
+      const trde = surove.length > NAJVEC_POTI ? { varovala: [], neznane: 0 } : await trdePovezave(root, razresene);
+      const pisePoti = [...surove, ...razresene, ...trde.varovala];
       const korenPodatkov = [root, ...(await realpath(root).then((r) => [r], () => []))];
-      const p = presodiDejanje(opis, vsebina, { pisePoti, bere: m.bere === true, korenPodatkov });
+      const p0 = presodiDejanje(opis, vsebina, { pisePoti, bere: m.bere === true, korenPodatkov });
+      const p: PresojaDejanja = p0.odlocitev === "zavrni" ? p0
+        : surove.length > NAJVEC_POTI ? { odlocitev: "vprasaj", pravilo: "a", razlogi: [...p0.razlogi, "prevec-poti"] }
+        : trde.neznane ? { odlocitev: "vprasaj", pravilo: "a", razlogi: [...p0.razlogi, "trda-povezava"] }
+        : p0;
       izid = { ...p, ustavljeno: false, besedilo: p.odlocitev === "dovoli" ? "" : besediloPresoje(p) };
     }
   } catch {
@@ -70,10 +79,13 @@ export async function vrataDejanja(root: string, vhod: VhodDejanja, opis: string
   return izid;
 }
 
+/** Najvec poti, ki jih vrata presodijo (64 argumentov ukaza x 2 + kljuci); vec = vprasanje. */
+const NAJVEC_POTI = 160;
+
 /** Absolutne poti -> realpath poti in (za datoteko, ki se ne obstaja) realpath njene mape + ime. Neobstojeca mapa: nic. */
 export async function razresiPoti(poti: readonly string[]): Promise<string[]> {
   const izid: string[] = [];
-  for (const p of poti.slice(0, 8)) {
+  for (const p of poti) {
     if (typeof p !== "string" || !path.isAbsolute(p)) continue;
     const cela = await realpath(p).catch(() => null);
     if (cela) izid.push(cela);
@@ -85,6 +97,33 @@ export async function razresiPoti(poti: readonly string[]): Promise<string[]> {
   return izid;
 }
 
+/** Mapa izvorne kode varoval (ta modul) in skript repozitorija Line. */
+const MAPA_VAROVAL = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * NALOGA-84: obstojece datoteke z vec imeni (trda povezava). Ista (naprava, inode) kot datoteka varoval tega namestitvenega drevesa ali
+ * shramba v korenu podatkov -> pot te datoteke varoval (presoja jo zavrne); vec imen brez dokazane istovetnosti -> `neznane` (vprasanje).
+ */
+async function trdePovezave(root: string, poti: readonly string[]): Promise<{ varovala: string[]; neznane: number }> {
+  const vec = [];
+  for (const p of poti) {
+    const s = await stat(p).catch(() => null);
+    if (s?.isFile() && s.nlink > 1) vec.push(s);
+  }
+  if (!vec.length) return { varovala: [], neznane: 0 };
+  const kandidati: string[] = IMENA_SHRAMB.map((x) => path.join(root, x));
+  for (const [mapa, pred] of [[MAPA_VAROVAL, "src/lib/lina"], [path.resolve(MAPA_VAROVAL, "../../../scripts"), "scripts"]] as const) {
+    for (const ime of await readdir(mapa).catch(() => [] as string[])) if (jeDatotekaVaroval(`${pred}/${ime}`)) kandidati.push(path.join(mapa, ime));
+  }
+  const znani = new Map<string, string>();
+  for (const k of kandidati) {
+    const s = await stat(k).catch(() => null);
+    if (s?.isFile()) znani.set(`${s.dev}:${s.ino}`, k);
+  }
+  const varovala = vec.map((s) => znani.get(`${s.dev}:${s.ino}`)).filter((x): x is string => !!x);
+  return { varovala, neznane: vec.length - varovala.length };
+}
+
 /**
  * Poti, v katere orodje pise: kljuci pot, mapa, cilj, izvor (relativne glede na `mapa`, ce je absolutna) in - za ukaz, ki ni branje -
  * vsak argument ukaza, ki ni zastavica (relativno glede na `mapa`). Surove in absolutne; razresi jih vrataDejanja.
@@ -94,6 +133,13 @@ export function potiIzArgumentov(argumenti: Record<string, unknown>, ukazPise = 
   const osnova = typeof a.mapa === "string" && path.isAbsolute(a.mapa) ? a.mapa : null;
   const k = (p: string) => [p, ...(osnova && !path.isAbsolute(p) ? [path.resolve(osnova, p)] : [])];
   const poti = Object.entries(a).filter(([kk, v]) => /^(?:pot|mapa|cilj|izvor|path|dir)$/i.test(kk) && typeof v === "string").flatMap(([, v]) => k(v as string));
-  if (ukazPise && Array.isArray(a.ukaz)) for (const x of a.ukaz.slice(1, 64)) if (typeof x === "string" && x && !x.startsWith("-") && x.length < 1024) poti.push(...k(x));
+  if (ukazPise && Array.isArray(a.ukaz)) {
+    for (const x of a.ukaz.slice(1, 64)) {
+      if (typeof x !== "string" || !x || x.length >= 1024) continue;
+      // NALOGA-84: vrednost zastavice je lahko pot (--output=x, -ox): --ime=vrednost in kratka zastavica z vrednostjo zraven
+      const v = !x.startsWith("-") ? x : /^--[^=]+=(.+)$/s.exec(x)?.[1] ?? /^-[^-](.+)$/s.exec(x)?.[1];
+      if (v) poti.push(...k(v));
+    }
+  }
   return poti;
 }

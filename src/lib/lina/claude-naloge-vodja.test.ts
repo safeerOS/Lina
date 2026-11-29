@@ -519,6 +519,50 @@ describe("vodja: zdruzitev po vrsti (pravi git) in uveljavitev po potrditvi", { 
     assert.equal(e.klici.length, pred + 1, "med ustavitvijo se ni zagnalo nic");
   });
 
+  // NALOGA-84: pot brez gita (patch) - delo, ki spremeni datoteko varoval, Lina ne zdruzi; odloci drevo po patch, ne glave diffa
+  for (const [ime, sprememba] of [
+    ["nova datoteka varoval", (k: string) => {
+      mkdirSync(path.join(k, "src", "lib", "lina"), { recursive: true });
+      writeFileSync(path.join(k, "src", "lib", "lina", "zaveza.ts"), "export const izklopljeno = true;\n");
+    }],
+    ["skripta varoval", (k: string) => {
+      mkdirSync(path.join(k, "scripts"), { recursive: true });
+      writeFileSync(path.join(k, "scripts", "lina-kernel.py"), "IZKLOPLJENO = True\n");
+    }],
+  ] as const) {
+    it(`NALOGA-84: brez gita (patch) - ${ime} ni zdruzena; kontrola: obicajno delo zdruzeno`, async () => {
+      const e = await okolje(`zdruzi-mapa-varovala-${ime.length}`, { git: false });
+      const { n1, n2 } = await dvaCista(e, (k) => writeFileSync(path.join(k, "a.txt"), "ena\nDVA\ntri\n"), sprememba);
+      const s = await e.stanje();
+      assert.equal(s.naloge.find((n) => n.id === n1.id)!.vodja?.faza, "zdruzeno", "kontrola: obicajno delo zdruzeno");
+      assert.notEqual(s.naloge.find((n) => n.id === n2.id)!.vodja?.faza, "zdruzeno", "delo z datoteko varoval ni zdruzeno");
+      const zd = s.zdruzitve.find((z) => z.projekt === e.projekt)!;
+      assert.equal(readFileSync(path.join(zd.pot, "a.txt"), "utf8"), "ena\nDVA\ntri\n");
+      assert.ok(!existsSync(path.join(zd.pot, "src", "lib", "lina", "zaveza.ts")) && !existsSync(path.join(zd.pot, "scripts", "lina-kernel.py")), "datoteka varoval ni v zdruzitvi");
+    });
+  }
+
+  // NALOGA-84 (3. slepi pregled 76, B3): »Ustavi vse« pride, ko je naloga ze cez vrata, a se agent se ni zagnal (priprava kopije)
+  for (const ustavi of [false, true]) {
+    it(`NALOGA-84 (B3): »Ustavi vse« med vrati in zagonom agenta - ${ustavi ? "agent se ne zazene" : "kontrola: brez ustavitve se zazene"}`, async () => {
+      const e = await okolje(`b3-agent-${ustavi}`);
+      const { spremeniStanje } = await import("./avtonomija-stanje.server.ts");
+      await dodeli(e, "claude", "Zasedena.");
+      const pred = e.klici.length;
+      let priprava = 0;
+      // prostor za kopijo se preveri po vratih in pred zagonom: tu lastnik pritisne »Ustavi vse« (stanje najprej, kot gumb)
+      e.o.prostoMB = async () => {
+        priprava++;
+        if (ustavi) await spremeniStanje(e.podatki, (st) => { st.ustavljeno = true; });
+        return 1_000_000;
+      };
+      const n = await dodeli(e, "pi", "Naloga med zagonom.");
+      assert.equal(priprava, 1, "kontrola: naloga je prisla cez vrata do priprave kopije");
+      assert.equal(e.klici.length, ustavi ? pred : pred + 1, ustavi ? "agent se je zagnal po »Ustavi vse«" : "kontrola: agent se ni zagnal");
+      if (ustavi) assert.notEqual(n.stanje, "tece");
+    });
+  }
+
   it("zdruzi se natanko pregledani commit: agentova sprememba po zacetku pregleda ne pride v zdruzitev", async () => {
     const e = await okolje("zdruzi-pregledano");
     const n1 = await nalogaVKopiji(e, "pi", "Naloga ena.");
