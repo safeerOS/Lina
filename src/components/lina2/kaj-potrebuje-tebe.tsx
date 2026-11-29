@@ -1,0 +1,172 @@
+/**
+ * NALOGA-90 (zamisel iz FounderOS, MIT; koda napisana na novo): kartica »Kaj potrebuje vas« na Domovu, stikalo zanjo in pregled
+ * »Stanje povezav« v Nastavitve → Dodatki. Kartica samo steje in odpre zaslon, kjer lastnik odloci (brez podvojenih gumbov
+ * za potrditev). Barve samo iz obstojecih razredov (lina2-pika-*). Komentarji so brez sumnikov.
+ */
+import { useEffect, useState } from "react";
+import { NAMIG, Podrazdelek } from "@/components/ui-lina.tsx";
+import { tF, type BesedaF } from "@/lib/lina/besedila-founderos.ts";
+import { kajPotrebujeTebeFn, nastaviKajPotrebujeFn, stanjeKajPotrebujeFn, stanjePovezavFn } from "@/lib/lina/functions.ts";
+import {
+  STRAN_VIRA, jeNapakaVira, skupajPotreb, vrsticePotreb, zKlici,
+  type IdPovezave, type IzidVira, type KajPotrebujeTebe, type Povezava, type StanjePovezave, type VirPotrebe,
+} from "@/lib/lina/kaj-potrebuje-tebe.ts";
+
+const OSVEZI_MS = 60_000;
+
+const NAPIS_VIRA: Record<VirPotrebe, BesedaF> = {
+  vprasanja: "vprasanja", avtonomija: "avtonomija", n8n: "n8n", posta: "posta", poraba: "porabaOpozorilo", povezave: "povezave", klici: "klici",
+};
+
+export function napisVrstice(v: IzidVira): string {
+  if (v.vir === "poraba" && !jeNapakaVira(v) && v.stopnja === "dosezena") return tF("porabaDosezena");
+  return tF(NAPIS_VIRA[v.vir]);
+}
+
+/** Kartica na Domovu; ob izklopljenem stikalu ali neuspelem branju celote je ni (iskreno ali nic). */
+export function KajPotrebujeTebeKartica({ nepregledaniKlici, onOdpri, kdaj }: {
+  nepregledaniKlici: number;
+  onOdpri: (stran: string) => void;
+  /** Oblika casa iz Domova (ljubljanski cas). */
+  kdaj?: (iso: string) => string;
+}) {
+  const [stanje, setStanje] = useState<KajPotrebujeTebe | null>(null);
+  useEffect(() => {
+    let ziv = true;
+    const osvezi = () => {
+      void kajPotrebujeTebeFn()
+        .then((s) => (ziv ? setStanje(s) : undefined))
+        .catch(() => (ziv ? setStanje(null) : undefined));
+    };
+    osvezi();
+    const c = setInterval(osvezi, OSVEZI_MS);
+    return () => {
+      ziv = false;
+      clearInterval(c);
+    };
+  }, []);
+  return <KajPotrebujeTebePogled stanje={stanje} nepregledaniKlici={nepregledaniKlici} onOdpri={onOdpri} kdaj={kdaj} />;
+}
+
+/** Izris brez nalaganja (preizkus: naloga-90-founderos-ui.spec.ts). */
+export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kdaj }: {
+  stanje: KajPotrebujeTebe | null;
+  nepregledaniKlici: number;
+  onOdpri: (stran: string) => void;
+  kdaj?: (iso: string) => string;
+}) {
+  if (!stanje?.vklop) return null;
+  const viri = zKlici(stanje.viri, nepregledaniKlici);
+  const vrstice = vrsticePotreb(viri);
+  const skupaj = skupajPotreb(viri);
+  return (
+    <section className="lina-kartica" aria-labelledby="lina-kaj-potrebuje-naslov" data-kaj-potrebuje="">
+      <h3 id="lina-kaj-potrebuje-naslov">
+        {tF("naslov")}
+        {skupaj > 0 ? <span className="lina-znacka">{skupaj}</span> : null}
+      </h3>
+      {vrstice.length === 0 ? (
+        <p className="mt-2 text-sm text-[var(--color-moss)]">{tF("prazno")}</p>
+      ) : (
+        <ul className="mt-3 grid gap-2">
+          {vrstice.map((v) => (
+            <li key={v.vir}>
+              <button
+                type="button"
+                className="flex min-h-11 w-full items-center gap-3 rounded-lg border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-left text-sm text-[var(--color-ink)]"
+                onClick={() => onOdpri(STRAN_VIRA[v.vir])}
+              >
+                <span className={`lina2-pika ${jeNapakaVira(v) ? "lina2-pika-slaba" : "lina2-pika-neznano"}`} aria-hidden="true" />
+                <span className="flex-1">
+                  {jeNapakaVira(v) ? `${tF("napaka")}: ${napisVrstice(v)}` : napisVrstice(v)}
+                  {!jeNapakaVira(v) && v.vir === "posta" && v.najstarejse && kdaj ? (
+                    <span className="block text-xs text-[var(--color-moss)]">{tF("postaStarost").replace("{kdaj}", () => kdaj(v.najstarejse ?? ""))}</span>
+                  ) : null}
+                </span>
+                {jeNapakaVira(v) || v.vir === "poraba" ? null : <span className="font-semibold tabular-nums">{v.stevilo}</span>}
+                <span className="sr-only">{tF("odpri")}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Stikalo kartice (privzeto vklopljeno), v Nastavitve → Dodatki. */
+export function KajPotrebujeStikalo({ busy, onError }: { busy: boolean; onError: (message: string) => void }) {
+  const [vklop, setVklop] = useState<boolean | null>(null);
+  const [poteka, setPoteka] = useState(false);
+  useEffect(() => {
+    void stanjeKajPotrebujeFn()
+      .then((s) => setVklop(s.vklop))
+      .catch((e) => onError(e instanceof Error ? e.message : String(e)));
+  }, []);
+  if (vklop === null) return null;
+  return (
+    <div className="mt-3">
+      <label className="flex min-h-11 items-center gap-3 text-sm" htmlFor="stikalo-kaj-potrebuje">
+        <input
+          id="stikalo-kaj-potrebuje"
+          type="checkbox"
+          role="switch"
+          aria-checked={vklop}
+          disabled={busy || poteka}
+          checked={vklop}
+          onChange={(e) => {
+            const v = e.target.checked;
+            setPoteka(true);
+            void nastaviKajPotrebujeFn({ data: { vklop: v } })
+              .then((r) => setVklop(r.vklop))
+              .catch((err) => onError(err instanceof Error ? err.message : String(err)))
+              .finally(() => setPoteka(false));
+          }}
+        />
+        {tF("stikalo")}
+      </label>
+      <p className={NAMIG}>{tF("stikaloOpis")}</p>
+    </div>
+  );
+}
+
+const IME_POVEZAVE: Record<IdPovezave, BesedaF> = {
+  google: "google", sip: "sip", twilio: "twilio", n8n: "n8n_ime", brave: "brave", tinyfish: "tinyfish", github: "github", soniox: "soniox",
+};
+const NAPIS_STANJA: Record<StanjePovezave, BesedaF> = {
+  deluje: "deluje", nastavljeno: "nastavljeno", ni_nastavljeno: "ni_nastavljeno", napaka: "napakaPovezave",
+};
+export function razredPike(s: StanjePovezave): string {
+  return s === "deluje" ? "lina2-pika-ok" : s === "napaka" ? "lina2-pika-slaba" : "lina2-pika-neznano";
+}
+
+/** Pregled vseh povezav: zelena samo z zivim dokazom. */
+export function StanjePovezavPregled() {
+  const [povezave, setPovezave] = useState<Povezava[] | null>(null);
+  const [napaka, setNapaka] = useState(false);
+  useEffect(() => {
+    void stanjePovezavFn()
+      .then((r) => setPovezave(r.povezave))
+      .catch(() => setNapaka(true));
+  }, []);
+  return <StanjePovezavSeznam povezave={povezave} napaka={napaka} />;
+}
+
+export function StanjePovezavSeznam({ povezave, napaka }: { povezave: Povezava[] | null; napaka: boolean }) {
+  return (
+    <Podrazdelek id="stanje-povezav" naslov={tF("povezaveNaslov")} opis={tF("povezaveOpis")}>
+      {napaka ? <p className="text-sm">{tF("napaka")}</p> : null}
+      {povezave ? (
+        <ul className="grid gap-2">
+          {povezave.map((p) => (
+            <li key={p.id} className="flex min-h-9 items-center gap-3 text-sm" data-povezava={p.id} data-stanje={p.stanje}>
+              <span className={`lina2-pika ${razredPike(p.stanje)}`} aria-hidden="true" />
+              <span className="flex-1">{tF(IME_POVEZAVE[p.id])}</span>
+              <span className="text-[var(--color-moss)]">{tF(NAPIS_STANJA[p.stanje])}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </Podrazdelek>
+  );
+}

@@ -2669,3 +2669,36 @@ export const nastaviRazvrscanjePosteFn = createServerFn({ method: "POST" })
     const { nastaviRazvrscanje } = await import("./posta-pogovor.server.ts");
     return nastaviRazvrscanje(data.vklop, await sessionToken());
   });
+
+/** NALOGA-90: kartica »Kaj potrebuje tebe« na Domovu (samo stevila, samo lastnik, brez omrezja). */
+export const kajPotrebujeTebeFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { kajPotrebujeTebe } = await import("./kaj-potrebuje-tebe.server.ts");
+  return kajPotrebujeTebe(await sessionToken());
+});
+
+export const stanjeKajPotrebujeFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  await requireOwner(await sessionToken(), resolveDataDir());
+  const { jeKajPotrebujeVklopljeno } = await import("./kaj-potrebuje-tebe.server.ts");
+  return { vklop: await jeKajPotrebujeVklopljeno() };
+});
+
+export const nastaviKajPotrebujeFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => ({ vklop: data?.vklop !== false }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviKajPotrebuje } = await import("./kaj-potrebuje-tebe.server.ts");
+    return nastaviKajPotrebuje(data.vklop, await sessionToken());
+  });
+
+/** NALOGA-90: pregled »Stanje povezav« (deluje / nastavljeno / ni nastavljeno / napaka; brez kljucev, brez omrezja). */
+export const stanjePovezavFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjePovezav } = await import("./kaj-potrebuje-tebe.server.ts");
+  return stanjePovezav(await sessionToken());
+});

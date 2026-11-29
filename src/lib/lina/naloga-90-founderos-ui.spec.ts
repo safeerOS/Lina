@@ -1,0 +1,98 @@
+/**
+ * NALOGA-90: kartica »Kaj potrebuje vas« (Domov) in »Stanje povezav« (Nastavitve → Dodatki). Vitest (node), izris brez nalaganja.
+ */
+import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it } from "vitest";
+import { KajPotrebujeTebePogled, StanjePovezavSeznam } from "../../components/lina2/kaj-potrebuje-tebe.tsx";
+import { nastaviJezikVmesnika } from "./besedila.ts";
+import { slF, tF } from "./besedila-founderos.ts";
+import type { KajPotrebujeTebe } from "./kaj-potrebuje-tebe.ts";
+
+const ni = () => undefined;
+const S: KajPotrebujeTebe = {
+  vklop: true,
+  viri: [
+    { vir: "vprasanja", stevilo: 2, najstarejse: null },
+    { vir: "n8n", stevilo: 0, najstarejse: null },
+    { vir: "posta", stevilo: 1, najstarejse: "2026-11-29T19:30:00.000Z" },
+    { vir: "poraba", stevilo: 1, najstarejse: null, stopnja: "dosezena" },
+    { vir: "avtonomija", napaka: true },
+  ],
+};
+const izris = (stanje: KajPotrebujeTebe | null, klici = 0) =>
+  renderToStaticMarkup(createElement(KajPotrebujeTebePogled, { stanje, nepregledaniKlici: klici, onOdpri: ni, kdaj: () => "danes, 20.30" }));
+
+afterEach(() => nastaviJezikVmesnika("sl"));
+
+describe("NALOGA-90: kartica Kaj potrebuje vas", () => {
+  it("vrstice v stalnem vrstnem redu, napaka branja vidna, skupaj brez napak, starost poste", () => {
+    const h = izris(S, 3);
+    expect(h).toContain(slF.naslov);
+    const i = (b: string) => h.indexOf(b);
+    expect(i(slF.vprasanja)).toBeGreaterThan(-1);
+    expect(i(slF.vprasanja)).toBeLessThan(i(`${slF.napaka}: ${slF.avtonomija}`));
+    expect(i(`${slF.napaka}: ${slF.avtonomija}`)).toBeLessThan(i(slF.posta));
+    expect(i(slF.posta)).toBeLessThan(i(slF.porabaDosezena));
+    expect(i(slF.porabaDosezena)).toBeLessThan(i(slF.klici));
+    expect(h).not.toContain(slF.n8n);
+    expect(h).toContain("seznam prebran danes, 20.30");
+    expect(h).toMatch(/<span class="lina-znacka">7<\/span>/);
+    expect(h).toContain("lina2-pika-slaba");
+    expect((h.match(/<button type="button"/g) ?? []).length).toBe(5);
+  });
+
+  it("prazno: besedilo »Nič ne čaka«; izklopljeno ali neprebrano: kartice ni", () => {
+    expect(izris({ vklop: true, viri: [] })).toContain(slF.prazno);
+    expect(izris({ vklop: false, viri: [] })).toBe("");
+    expect(izris(null)).toBe("");
+  });
+
+  it("anglesko", () => {
+    nastaviJezikVmesnika("en");
+    const h = izris(S);
+    expect(h).toContain(tF("naslov", "en"));
+    expect(h).toContain(tF("vprasanja", "en"));
+    expect(h).not.toContain(slF.vprasanja);
+  });
+
+  it("kartica je na Domovu pod sceno, ne v desnem stolpcu, in dobi nepregledane klice", () => {
+    const d = readFileSync(new URL("../../components/lina2/domov.tsx", import.meta.url), "utf8");
+    const scena = d.indexOf('<div className="lina-scena-desno">');
+    const kartica = d.indexOf("<KajPotrebujeTebeKartica");
+    expect(kartica).toBeGreaterThan(scena);
+    expect(d.slice(scena, kartica)).toContain("</section>");
+    expect(d).toMatch(/<KajPotrebujeTebeKartica nepregledaniKlici=\{novih\}/);
+    const nast = readFileSync(new URL("../../components/lina-desk.tsx", import.meta.url), "utf8");
+    expect(nast).toContain("<KajPotrebujeStikalo busy={busy} onError={onError} />");
+    expect(nast).toContain("<StanjePovezavPregled />");
+  });
+});
+
+describe("NALOGA-90: stanje povezav", () => {
+  it("zelena samo za deluje; nastavljeno ni zelena; napaka rdeca", () => {
+    const h = renderToStaticMarkup(createElement(StanjePovezavSeznam, {
+      napaka: false,
+      povezave: [
+        { id: "google", stanje: "deluje" },
+        { id: "twilio", stanje: "nastavljeno" },
+        { id: "sip", stanje: "napaka" },
+        { id: "brave", stanje: "ni_nastavljeno" },
+      ],
+    }));
+    const vrstica = (id: string) => h.match(new RegExp(`<li[^>]*data-povezava="${id}"[^>]*>.*?</li>`))?.[0] ?? "";
+    expect(vrstica("google")).toContain("lina2-pika-ok");
+    expect(vrstica("twilio")).not.toContain("lina2-pika-ok");
+    expect(vrstica("twilio")).toContain(slF.nastavljeno);
+    expect(vrstica("sip")).toContain("lina2-pika-slaba");
+    expect(vrstica("brave")).toContain(slF.ni_nastavljeno);
+    expect((h.match(/lina2-pika-ok/g) ?? []).length).toBe(1);
+  });
+
+  it("vsi kljuci besedil imajo sl in en", () => {
+    for (const k of Object.keys(slF) as Array<keyof typeof slF>) {
+      expect(tF(k, "en").length).toBeGreaterThan(0);
+    }
+  });
+});

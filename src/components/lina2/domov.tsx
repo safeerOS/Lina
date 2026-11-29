@@ -18,6 +18,7 @@ import {
 } from "./domov-izbira.ts";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
 import { GooglePrijavaObvestilo } from "@/components/google-prijava.tsx";
+import { KajPotrebujeTebeKartica } from "./kaj-potrebuje-tebe.tsx";
 
 const OGLED = "lina-klici-ogled";
 
@@ -500,6 +501,9 @@ export function DomovPanel({ calls, podjetje, linija, onOdpri, brain, ukaz, glas
           {jeOknoVidno(izbira, "majhni") ? <MotivacijaBesedilo rezerva={t("d2MajhniKoraki")} /> : null}
         </div>
       </div>
+
+      {/* NALOGA-90: pod sceno (ne v desnem stolpcu), da ne prekrije obraza in ne potisne Zadnjih klicev pod rob. */}
+      <KajPotrebujeTebeKartica nepregledaniKlici={novih} onOdpri={onOdpri} kdaj={zdaj ? (iso) => kdajBesedilo(iso, zdaj) : undefined} />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="lina-kartica flex flex-col justify-between">
