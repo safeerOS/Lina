@@ -158,7 +158,11 @@ const OSEBNO = /\b(?:emso|davcn|osebn[aieo] (?:podatk|izkaznic|stevilk)|naslov b
  * Vrne null, ce sme odgovoriti.
  */
 export function razlogBrezSamodejnega(besedilo: string, oznaka?: unknown): RazlogBrezSamodejnega | null {
-  if (razvrstiSporociloAgenta(besedilo, oznaka) !== "vprasanje") return "ukaz";
+  return razvrstiSporociloAgenta(besedilo, oznaka) !== "vprasanje" ? "ukaz" : razlogObcutljivo(besedilo);
+}
+
+/** Obcutljiva tema ne glede na razred (telefon jo uporabi tudi za porocilo o koncu naloge). */
+export function razlogObcutljivo(besedilo: string): RazlogBrezSamodejnega | null {
   if (pregledOdhodnega(besedilo).zadetki.length) return "skrivnost";
   const s = zlozi(besedilo);
   if (/\b(?:geslo|gesla|password|kljuc|token|zeton|secret|skrivnost|api key|ssh)\b/.test(s)) return "skrivnost";

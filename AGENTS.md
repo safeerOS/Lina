@@ -1939,3 +1939,30 @@ Lastnik: »pa imejmo mi tudi za ta del kode licenco AGPL«. Lina se iz lastnikov
   - ADB: neposredno izvajanje ADB ukazov na povezanem telefonu (`/api/adb`).
   - Zaščita pred sirotami: `_ob_smrti_starsa` z `PR_SET_PDEATHSIG` na Linuxu.
 
+
+## Varovala iz Slopstream (naloga 41, 29. 11. 2026; lastnik: »Ali lahko uporabimo tudi znanje iz tu za nas in za lino«)
+Vir zamisli: github.com/mrlegendary25/slopstream (Apache-2.0; README, docs/autonomy.md, docs/security.md, THREAT_MODEL.md). Kode
+NISMO kopirali (NOTICE ni potreben); v kodi je komentar z virom. Cista pravila: `src/lib/lina/varovala-agentov.ts`, telefon
+`samostojna/VarovalaAgentov.kt`, skupni vektorji `src/lib/lina/varovala-agentov-vektorji.json` = `openline/android/skupni-vektorji/
+varovala-agentov-v1.json` (sha256 zaklenjen v obeh preizkusih - spremeni oba hkrati).
+- Varovalo orodij po nezaupanem besedilu (orkestrator, `nezaupanoPoLastniku` + `zahtevaPotrditev`): ko je od lastnikovega zadnjega
+  sporocila (cilj ali odgovor na vprasaj_lastnika) v nalogo vstopil izid orodja, vsako orodje, ki ni samo bralno, caka lastnika - tudi
+  Lina-Kernel `kernel_ukaz` (tudi `ls`), `kernel_zapisi`, `kernel_adb`, `ustvari_sliko`. Samo branje (`samoBere`): `kernel_preberi`,
+  `isci_splet`, `preberi_stran`, `preberi_novice` (po zasebnih podatkih splet caka vseeno). Odgovor s telefona (/nadaljuj) je lahko
+  samodejen: v nalogo gre kot podatek in varovala ne ponastavi (`izNaprave`).
+- Razvrstitev sporocil agentov: vprasanje / predlog / dejanje po besedilu, strozja od oznake posiljatelja (`razvrstiSporociloAgenta`);
+  neprepoznano = predlog. Racunalnik doda `razred` dogodku odgovora Claude Code za telefon; telefon odgovori sam samo na vprasanje.
+  Dejanje nikoli samodejno (Zavrni ali Dovoli enkrat). ODPRTO za lastnika: strukturirane odobritve Claude Code (gumb) se po odlocitvi
+  »velja za podobne« (19. in 24. 11.) se vedno lahko odobrijo samodejno - naloga 41 tega ni spremenila.
+- Skrivnosti v odhodnem (`pregledOdhodnega`, vzorci iz izhodni-filter.ts + zasebni kljuci, gesla v URL, glave, dolgi nakljucni nizi;
+  domaca pot -> ~): USTAVI - najdbe vodje kot popravek agentu (lastnik, razlog `skrivnost`), predlog naloge agentu (brez dovoljenja
+  podobnih, opozorilo v pogovoru), samodejni odgovor telefona, lastnikovo sporocilo s telefona (»Pošlji enkrat«). ZAKRIJE - odgovor
+  Claude Code na napravo, vhod modela orkestratorja v oblaku (`zakrijZaModel`; poti ostanejo).
+- Meja obratov: najvec 4 sporocila agent-agent v niti brez lastnika (Nastavitve > Agenti, 1-10, samo seja lastnika:
+  `nastaviVarovalaAgentov`). Vodja: popravek gre samo, ce gre v mejo tudi njegov pregled (privzeto 2 pregleda, razlog `obrati`).
+  Telefon: 2 samodejna odgovora na nalogo (vprasanje + odgovor = 2), lastnikov odgovor stevec ponastavi.
+- Samodejni odgovor (telefon, `Asistent.odgovorZaClaudeCode`): en klic modela brez orodij; pred klicem `SamodejniOdgovor.vhod` -
+  dejanje, predlog, denar, zdravje, pravno, osebni podatki ali skrivnost gre lastniku brez klica modela. Racunalnik sam agentom ne
+  odgovarja (ni poti). Povzetek samodejnih in prepuscenih ob naslednjem odprtju (telefon, samo v pomnilniku).
+- Rahljanje samo lastnik: meja obratov samo prek streznisko dejanja s sejo lastnika (preizkus isce vse zapise datoteke
+  varovala-agentov.json); ni orodja, oznake ali poti sinhronizacije, ki bi jo spremenila. Predlog strozje nastavitve s strani Line: v kodi se ni.
