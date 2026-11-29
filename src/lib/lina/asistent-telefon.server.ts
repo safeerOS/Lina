@@ -160,6 +160,8 @@ type Stanje = {
   /** Tekoca priprava poti klicev (ena obljuba za vse klice) in njeno opozorilo (prazno, ce je vse v redu). */
   pripravaKlicev?: Promise<void> | null;
   opozoriloPripraveKlicev?: string;
+  /** Naloga 87 (R1-8b): kljuc releja ni berljiv (pokvarjen kljuc.pem) - Global Link ne tece, LAN tece; prikaz »napaka«. */
+  napakaKljucaReleja?: boolean;
   /** Za preizkuse: lazno omrezje za oglas DNS-SD. */
   omrezje?: Pick<MoznostiOglasa, "vticnica" | "maska" | "platforma">;
   napakaKoda?: KodaNapakeAsistenta;
@@ -467,7 +469,9 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
     try {
       const k = await preberiKanal(root);
       // pregled 6: kljuc releja PRED izvajalcem in casovnikom (napaka tu ne pusti odprtih virov)
-      const kljucR = n.globalLink ? await kljucReleja(root) : null;
+      // naloga 87 (R1-8b): pokvarjen kljuc releja ustavi samo Global Link, ne strežnika za domace omrezje (prej je padel ves zagon)
+      stanje().napakaKljucaReleja = false;
+      const kljucR = n.globalLink ? await kljucReleja(root).catch(() => { stanje().napakaKljucaReleja = true; return null; }) : null;
       let krog: ReadonlySet<string> = new Set(k.dovoljene.keys());
       const claudeIzvajalec = new IzvajalecClaudeCode({
         pot: potVticnice(root, process.platform, k.imeCevi),
@@ -642,7 +646,7 @@ export async function stanjeAsistenta(token: string | null, dir?: string): Promi
   const ozjiKrog: string[] = [];
   for (const [koda, p] of stanje().prijave) if (p.stanje === "caka" && p.naprava && await jeClanKroga(p.naprava.kljuc, p.naprava.id)) ozjiKrog.push(koda);
   return {
-    vklop: n.vklop, ocenaIzida: n.ocenaIzida, globalLink: n.globalLink, globalLinkStanje: t?.rele?.stanje ?? "izklopljen", samodejniAgenti: n.samodejniAgenti, zagonClaude: zadnjiRazlogSeje(root), naslov: n.naslov, vrata: n.vrata, naslovi: zasebniNaslovi(vmesniki()), tece: !!t && !t.rezerva, napaka: stanje().napaka,
+    vklop: n.vklop, ocenaIzida: n.ocenaIzida, globalLink: n.globalLink, globalLinkStanje: t?.rele?.stanje ?? (n.globalLink && stanje().napakaKljucaReleja ? "napaka" : "izklopljen"), samodejniAgenti: n.samodejniAgenti, zagonClaude: zadnjiRazlogSeje(root), naslov: n.naslov, vrata: n.vrata, naslovi: zasebniNaslovi(vmesniki()), tece: !!t && !t.rezerva, napaka: stanje().napaka,
     napakaKoda: stanje().napakaKoda ?? "", samoGlobalLink: !!t?.rezerva, predlogNaslova: !n.vklop ? ""
       // naloga 33: na 127.0.0.1 (privzeta rezerva sveze namestitve) telefon doma Line ne najde; predlog je sproti izracunan naslov privzete
       // poti (brez docker/bridge), preklop je se vedno samo lastnikov klic »Uporabi domace omrezje« (N1), nikoli samodejno
