@@ -30,7 +30,7 @@ export const slL = {
   odstrani: "Odstrani lokalne možgane",
   samoMoje: "Samo moje naprave (nič na internet)",
   samoMojeOpis:
-    "Ko je vklopljeno, Lina uporablja samo možgane na tem računalniku in na vaši potrjeni napravi v domačem omrežju. Vsak ponudnik na internetu je zavrnjen, tudi samodejni preklop na oblak.",
+    "Ko je vklopljeno, Lina uporablja samo možgane na tem računalniku in na vaši potrjeni napravi v domačem omrežju. Vsak ponudnik možganov na internetu je zavrnjen, tudi samodejni preklop na oblak. Pozor: sam telefonski klic (Twilio ali SIP) ter prepoznava in sinteza govora pri klicu še tečejo prek ponudnikov, ki ste jih izbrali.",
   omrezje: "Strežnik v domačem omrežju",
   omrezjeOpis: "Naslov vašega strežnika ali računalnika z AI v domačem omrežju (npr. http://192.168.1.20:11434/v1). Potrdite samo napravo, ki je vaša: tuj strežnik v istem Wi-Fi bi videl vaše pogovore.",
   omrezjeNaslov: "Naslov strežnika",
@@ -69,7 +69,7 @@ export const enL: { [K in BesedaL]: string } = {
   odstrani: "Remove local brains",
   samoMoje: "Only my devices (nothing to the internet)",
   samoMojeOpis:
-    "When on, Lina uses only brains on this computer and on your confirmed device in your home network. Every provider on the internet is refused, including the automatic switch to the cloud.",
+    "When on, Lina uses only brains on this computer and on your confirmed device in your home network. Every brains provider on the internet is refused, including the automatic switch to the cloud. Note: the phone call itself (Twilio or SIP) and speech recognition and synthesis during a call still go through the providers you chose.",
   omrezje: "Server in your home network",
   omrezjeOpis: "Address of your AI server or computer in your home network (e.g. http://192.168.1.20:11434/v1). Confirm only a device that is yours: a stranger's server on the same Wi-Fi would see your conversations.",
   omrezjeNaslov: "Server address",
