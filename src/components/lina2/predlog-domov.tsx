@@ -11,7 +11,15 @@ const vstavi = (s: string, v: Record<string, string>) => Object.entries(v).reduc
  * NALOGA-67: osebni predlog na Domovu (najvec eden): »Ta predlog, ker ...« ter »Dodaj«, »Manj takih« in »Ne predlagaj vec«.
  * Izracuna ga streznik iz lokalnega profila (samo stevila obiskov); izklopljena kategorija = nic.
  */
-export function PredlogDomov({ pripete, imePloscice, onDodaj }: { pripete: IdPloscice[]; imePloscice: (id: IdPloscice) => string; onDodaj: (id: IdPloscice) => void }) {
+export function PredlogDomov({ pripete, dovoljene, imePloscice, imeZaslona, onDodaj }: {
+  pripete: IdPloscice[];
+  /** Ploscice zaslonov, ki so v tem nacinu vidni (skrit zaslon se ne predlaga). */
+  dovoljene: IdPloscice[];
+  imePloscice: (id: IdPloscice) => string;
+  /** Ime zaslona v meniju (za razlog: »ker ste Zapiske odprli ...«). */
+  imeZaslona: (stran: string) => string;
+  onDodaj: (id: IdPloscice) => void;
+}) {
   const [predlog, setPredlog] = useState<Predlog | null>(null);
   const [zaposlen, setZaposlen] = useState(false);
   const kljuc = pripete.join(",");
@@ -26,8 +34,9 @@ export function PredlogDomov({ pripete, imePloscice, onDodaj }: { pripete: IdPlo
       zivo = false;
     };
   }, [kljuc]);
-  if (!predlog) return null;
+  if (!predlog || !dovoljene.includes(predlog.ploscica)) return null;
   const ime = imePloscice(predlog.ploscica);
+  const zaslon = imeZaslona(predlog.stran);
   const poln = pripete.length >= NAJVEC_PLOSCIC;
   async function odziv(o: "manj" | "nikoli") {
     setZaposlen(true);
@@ -42,7 +51,7 @@ export function PredlogDomov({ pripete, imePloscice, onDodaj }: { pripete: IdPlo
   return (
     <aside className="lina-osebni-predlog" aria-labelledby="lina-osebni-predlog-naslov" aria-live="polite">
       <p id="lina-osebni-predlog-naslov" className="lina-osebni-predlog-naslov">{vstavi(t2("prdBesedilo"), { p: ime })}</p>
-      <p className="lina-osebni-predlog-ker">{vstavi(t2("prdKer"), { s: ime, d: String(predlog.dni), n: String(predlog.obiskov) })}</p>
+      <p className="lina-osebni-predlog-ker">{vstavi(t2("prdKer"), { s: zaslon, d: String(predlog.dni), n: String(predlog.obiskov) })}</p>
       {poln ? <p className="lina-osebni-predlog-ker">{t2("prdPolno")}</p> : null}
       <div className="lina-osebni-predlog-gumbi">
         {poln ? null : (

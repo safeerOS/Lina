@@ -165,7 +165,9 @@ describe("naloga 67 (2): osebni predlogi z razlago, Manj takih, Ne predlagaj vec
     assert.match(readFileSync(path.join(SRC, "components/lina2/okvir.tsx"), "utf8"), /zabeleziObiskZaslona\(aktivnaStran\)/);
     assert.match(readFileSync(path.join(SRC, "components/lina2/spomin.ts"), "utf8"), /verigaPredlogov\.vVerigi\(\(\) => odjemalec\.pozabiVse\(\)\)/);
     const b = readFileSync(path.join(SRC, "components/lina2/besedila.ts"), "utf8");
-    assert.match(b, /prdKer: "Ta predlog, ker ste \{s\} v zadnjih \{d\} dneh odprli \{n\}-krat\."/);
+    assert.match(b, /prdKer: "Ta predlog, ker ste zaslon »\{s\}« v zadnjih \{d\} dneh odprli \{n\}-krat\."/);
+    // razlog nosi ime zaslona iz menija, ne napisa ploscice (meritev v brskalniku: »Preberite zapiske«)
+    assert.match(d, /\{ s: zaslon, d: String\(predlog\.dni\), n: String\(predlog\.obiskov\) \}/);
   });
 });
 

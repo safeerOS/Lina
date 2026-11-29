@@ -527,12 +527,16 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
   }, []);
   async function spremeni(nov: Stopnja) {
     setSporocilo("");
+    const prej = stopnja;
+    // izbira se pokaze takoj (radijska skupina s tipkovnico); ob napaki se vrne
+    setStopnja(nov);
     setCaka(true);
     try {
       setStopnja((await nastaviZaslonStikaloFn({ data: { stopnja: nov } })).stopnja);
       // nizja stopnja izbrise povzetke na strezniku
       if (nov === "nikoli" || nov === "naloga") setPovzetki([]);
     } catch {
+      setStopnja(prej);
       setSporocilo(t2("zaslonNapaka"));
     } finally {
       setCaka(false);
