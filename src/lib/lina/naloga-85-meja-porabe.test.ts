@@ -1,0 +1,339 @@
+/**
+ * NALOGA-85: meja porabe modelov (uporabnik ne sme dobiti nepricakovanega racuna).
+ * 1. presezenaMeja (proracun naloge orkestratorja): meje dobesedno, vrstni red razlogov, proracunKroga.
+ * 2. Dnevna meja placljivih ponudnikov: 80 % opozorilo, 100 % vprasanje (gumb), klic tajnice nikoli ustavljen,
+ *    lokalni in brezplacni modeli se ne stejejo, nov dan, nastavitev skozi streznisko funkcijo (lastnik).
+ * Komentarji brez sumnikov.
+ */
+import assert from "node:assert/strict";
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { presezenaMeja, proracunKroga, type Proracun } from "./orkestrator.ts";
+import {
+  danPorabe,
+  mejaDanes,
+  normirajDnevnik,
+  normirajMejoPorabe,
+  povzetekPorabe,
+  prazenDnevnik,
+  pristejPorabo,
+  PRIVZETA_MEJA_PORABE,
+  stejeVMejo,
+  stopnjaMeje,
+} from "./meja-porabe.ts";
+import {
+  nadaljujPorabaDanes,
+  opozoriloDnevneMeje,
+  pocistiStanjaPorabe,
+  pristejDnevniPorabi,
+  shraniMejoPorabe,
+  stanjeMejePorabe,
+  zavrnitevDnevneMeje,
+  SPOROCILO_DNEVNA_MEJA,
+} from "./meja-porabe.server.ts";
+import { ALIAS_LOKALNIH } from "./izbira-mozganov.ts";
+import { setupOwner } from "./auth.server.ts";
+import { callProvider, callProviderZOrodji, nastaviMapoPorabeZaPreizkus } from "./providers.ts";
+import { ustvariOrkestrator } from "./orkestrator.server.ts";
+import { asistentPogovor } from "./asistent-pogovor.server.ts";
+import { shraniLastniStreznik } from "./keys.server.ts";
+
+const P: Proracun = { najvecKorakov: 40, najvecZetonov: 400_000, rokMs: 2_700_000, najvecPonovitev: 3 };
+const por = (vhod: number, izhod: number) => ({ vhod, izhod, klici: 1, ocenjeno: false });
+
+describe("NALOGA-85: presezenaMeja (proracun naloge)", () => {
+  it("koraki: 39 ne, 40 da (meja je vkljucena)", () => {
+    assert.equal(presezenaMeja(P, por(0, 0), 0, 39), null);
+    assert.equal(presezenaMeja(P, por(0, 0), 0, 40), "koraki");
+  });
+  it("zetoni: vhod + izhod 399 999 ne, 400 000 da; steje vsota, ne vsak posebej", () => {
+    assert.equal(presezenaMeja(P, por(300_000, 99_999), 0, 0), null);
+    assert.equal(presezenaMeja(P, por(300_000, 100_000), 0, 0), "zetoni");
+    assert.equal(presezenaMeja(P, por(0, 400_000), 0, 0), "zetoni");
+    assert.equal(presezenaMeja(P, por(400_000, 0), 0, 0), "zetoni");
+  });
+  it("cas: 2 699 999 ms ne, 2 700 000 ms da", () => {
+    assert.equal(presezenaMeja(P, por(0, 0), 2_699_999, 0), null);
+    assert.equal(presezenaMeja(P, por(0, 0), 2_700_000, 0), "cas");
+  });
+  it("vrstni red: koraki pred zetoni pred casom", () => {
+    assert.equal(presezenaMeja(P, por(400_000, 0), 2_700_000, 40), "koraki");
+    assert.equal(presezenaMeja(P, por(400_000, 0), 2_700_000, 0), "zetoni");
+  });
+  it("proracunKroga: krog 0 = meja, krog 2 = trikratna, vec ne (NAJVEC_KROGOV 2)", () => {
+    assert.deepEqual(proracunKroga(P, 0), P);
+    const k2 = proracunKroga(P, 2);
+    assert.equal(k2.najvecKorakov, 120);
+    assert.equal(k2.najvecZetonov, 1_200_000);
+    assert.equal(k2.rokMs, 8_100_000);
+    assert.equal(k2.najvecPonovitev, 3, "meja ponovitev se s krogom ne povecuje");
+    assert.deepEqual(proracunKroga(P, 9), k2);
+    assert.deepEqual(proracunKroga(P, -1), P);
+    // v drugem krogu 400 000 zetonov se ni meja
+    assert.equal(presezenaMeja(proracunKroga(P, 1), por(400_000, 0), 0, 0), null);
+    assert.equal(presezenaMeja(proracunKroga(P, 1), por(800_000, 0), 0, 0), "zetoni");
+  });
+});
+
+describe("NALOGA-85: dnevna meja - cista logika", () => {
+  it("privzeto vklopljena, 1 000 000 zetonov na dan; nastavitev omejena in brez tujih polj", () => {
+    assert.deepEqual(PRIVZETA_MEJA_PORABE, { vklop: true, dnevnaMejaZetonov: 1_000_000 });
+    assert.deepEqual(normirajMejoPorabe(null), { vklop: true, dnevnaMejaZetonov: 1_000_000 });
+    assert.deepEqual(normirajMejoPorabe({ vklop: false, dnevnaMejaZetonov: 250_000.7, x: 1 }), { vklop: false, dnevnaMejaZetonov: 250_000 });
+    assert.equal(normirajMejoPorabe({ dnevnaMejaZetonov: 5 }).dnevnaMejaZetonov, 10_000, "spodnja meja");
+    assert.equal(normirajMejoPorabe({ dnevnaMejaZetonov: 1e12 }).dnevnaMejaZetonov, 100_000_000, "zgornja meja");
+    assert.equal(normirajMejoPorabe({ dnevnaMejaZetonov: Number.NaN }).dnevnaMejaZetonov, 1_000_000);
+    assert.equal(normirajMejoPorabe({ vklop: "ne" }).vklop, true, "vklop samo z bool");
+  });
+  it("steje samo placljive: lokalni mozgani in :free ne, oblak, Grok, Vertex, lasten strezik in OmniRoute da", () => {
+    assert.equal(stejeVMejo("custom", ALIAS_LOKALNIH), false);
+    assert.equal(stejeVMejo("openrouter", "meta-llama/llama-3.3-70b-instruct:free"), false);
+    assert.equal(stejeVMejo("openrouter", "openrouter/free"), false);
+    for (const [p, m] of [["grok", "grok-4"], ["vertex", "gemini-3.1-pro"], ["claude", "claude-sonnet-5-5"], ["gemini", "gemini-3.8-flash"], ["custom", "qwen"], ["omniroute", "auto"]] as const) {
+      assert.equal(stejeVMejo(p, m), true, `${p} ${m}`);
+    }
+  });
+  it("dan po ljubljanskem casu (23:30 UTC 29. 11. je ze 30. 11.)", () => {
+    assert.equal(danPorabe(new Date("2026-11-29T22:59:59Z")), "2026-11-29");
+    assert.equal(danPorabe(new Date("2026-11-29T23:30:00Z")), "2026-11-30");
+    assert.equal(danPorabe(new Date("2026-07-01T21:59:00Z")), "2026-07-01", "poletni cas");
+    assert.equal(danPorabe(new Date("2026-07-01T22:00:00Z")), "2026-07-02");
+  });
+  it("stopnje: 799 999 pod, 800 000 opozorilo, 999 999 opozorilo, 1 000 000 dosezena; izklop nikoli ne ustavi", () => {
+    const n = { vklop: true, dnevnaMejaZetonov: 1_000_000 };
+    const d = prazenDnevnik();
+    pristejPorabo(d, "2026-11-29", "grok", 799_999);
+    assert.equal(stopnjaMeje(n, d, "2026-11-29"), "pod");
+    pristejPorabo(d, "2026-11-29", "grok", 1);
+    assert.equal(stopnjaMeje(n, d, "2026-11-29"), "opozorilo");
+    pristejPorabo(d, "2026-11-29", "claude", 199_999);
+    assert.equal(stopnjaMeje(n, d, "2026-11-29"), "opozorilo");
+    pristejPorabo(d, "2026-11-29", "claude", 1);
+    assert.equal(stopnjaMeje(n, d, "2026-11-29"), "dosezena");
+    assert.equal(stopnjaMeje({ ...n, vklop: false }, d, "2026-11-29"), "izklopljeno");
+    assert.equal(stopnjaMeje(n, d, "2026-11-30"), "pod", "nov dan zacne pri 0");
+  });
+  it("odobritev »nadaljuj danes« doda eno mejo samo za ta dan", () => {
+    const n = { vklop: true, dnevnaMejaZetonov: 100_000 };
+    const d = prazenDnevnik();
+    pristejPorabo(d, "2026-11-29", "grok", 100_000);
+    d.odobreno = { dan: "2026-11-29", krat: 1 };
+    assert.equal(mejaDanes(n, d, "2026-11-29"), 200_000);
+    assert.equal(stopnjaMeje(n, d, "2026-11-29"), "pod");
+    assert.equal(mejaDanes(n, d, "2026-11-30"), 100_000, "odobritev ne velja jutri");
+  });
+  it("povzetek: danes in ta mesec, po ponudniku; drug mesec se ne steje", () => {
+    const d = prazenDnevnik();
+    pristejPorabo(d, "2026-10-31", "grok", 5);
+    pristejPorabo(d, "2026-11-01", "grok", 10);
+    pristejPorabo(d, "2026-11-29", "grok", 20);
+    pristejPorabo(d, "2026-11-29", "vertex", 30);
+    const p = povzetekPorabe(PRIVZETA_MEJA_PORABE, d, new Date("2026-11-29T10:00:00Z"));
+    assert.equal(p.danes.zetoni, 50);
+    assert.equal(p.danes.klici, 2);
+    assert.deepEqual(p.danes.poPonudniku, { grok: 20, vertex: 30 });
+    assert.equal(p.mesec.zetoni, 60);
+    assert.equal(p.mesec.klici, 3);
+    assert.equal(p.meja, 1_000_000);
+    assert.equal(p.stopnja, "pod");
+  });
+  it("dnevnik z diska: pokvarjene vrednosti in tuji kljuci zavrzeni, hrani najvec 62 dni", () => {
+    const d = normirajDnevnik({ dnevi: { "2026-11-29": { zetoni: -5, klici: "x", poPonudniku: { grok: 3, zlo: 9 } }, "ni-dan": { zetoni: 1 } }, odobreno: { dan: "2026-11-29", krat: 1e9 } });
+    assert.deepEqual(Object.keys(d.dnevi), ["2026-11-29"]);
+    assert.deepEqual(d.dnevi["2026-11-29"], { zetoni: 0, klici: 0, poPonudniku: { grok: 3 } });
+    assert.ok((d.odobreno?.krat ?? 0) <= 100);
+    const e = prazenDnevnik();
+    for (let i = 0; i < 70; i++) pristejPorabo(e, `2026-${String(1 + Math.floor(i / 28)).padStart(2, "0")}-${String(1 + (i % 28)).padStart(2, "0")}`, "grok", 1);
+    assert.equal(Object.keys(e.dnevi).length, 62);
+    assert.equal(Object.keys(e.dnevi).sort()[0], "2026-01-09", "najstarejsi dnevi odidejo");
+  });
+});
+
+describe("NALOGA-85: dnevna meja - streznik", () => {
+  const zdaj = new Date("2026-11-29T10:00:00Z");
+  async function pripravi(meja = 100_000) {
+    pocistiStanjaPorabe();
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-85-"));
+    const token = await setupOwner("geslo-test-1234", dir);
+    await shraniMejoPorabe({ dnevnaMejaZetonov: meja }, token, dir);
+    return { dir, token };
+  }
+
+  it("placljiv klic se steje in shrani na disk (prezivi ponovni zagon); lokalni in brezplacni ne", async () => {
+    const { dir, token } = await pripravi();
+    await pristejDnevniPorabi("grok", "grok-4", 1_000, { zdaj, dir });
+    await pristejDnevniPorabi("custom", ALIAS_LOKALNIH, 50_000, { zdaj, dir });
+    await pristejDnevniPorabi("openrouter", "x/y:free", 50_000, { zdaj, dir });
+    const s = await stanjeMejePorabe(token, dir, zdaj);
+    assert.equal(s.danes.zetoni, 1_000);
+    assert.deepEqual(s.danes.poPonudniku, { grok: 1_000 });
+    pocistiStanjaPorabe(); // »ponovni zagon«: stanje iz datoteke
+    assert.equal((await stanjeMejePorabe(token, dir, zdaj)).danes.zetoni, 1_000);
+    const disk = await readFile(path.join(dir, "poraba-dnevna.json"), "utf8");
+    assert.equal(/grok-4|sporocil|kljuc/i.test(disk), false, "na disku samo stevila in ponudnik, ne model ali vsebina");
+  });
+
+  it("100 %: pogovor in naloge zavrnjeni z vprasanjem; klic tajnice (vsebinaKlica) nikoli, tudi pri 150 %", async () => {
+    const { dir } = await pripravi();
+    await pristejDnevniPorabi("grok", "grok-4", 99_999, { zdaj, dir });
+    assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), null, "99 999 od 100 000 se gre");
+    await pristejDnevniPorabi("grok", "grok-4", 1, { zdaj, dir });
+    assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), SPOROCILO_DNEVNA_MEJA);
+    await pristejDnevniPorabi("grok", "grok-4", 50_000, { zdaj, dir });
+    assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", true, { zdaj, dir }), null, "klic tajnice se dokonca");
+    assert.equal(await zavrnitevDnevneMeje("custom", ALIAS_LOKALNIH, false, { zdaj, dir }), null, "lokalni mozgani niso omejeni");
+    assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj: new Date("2026-11-30T10:00:00Z"), dir }), null, "nov dan");
+  });
+
+  it("»Da, nadaljuj danes« (samo lastnik) doda eno mejo; ob ponovni meji Lina spet vprasa", async () => {
+    const { dir, token } = await pripravi();
+    await pristejDnevniPorabi("grok", "grok-4", 100_000, { zdaj, dir });
+    await assert.rejects(nadaljujPorabaDanes(null, dir, zdaj));
+    assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), SPOROCILO_DNEVNA_MEJA);
+    const s = await nadaljujPorabaDanes(token, dir, zdaj);
+    assert.equal(s.meja, 200_000);
+    assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), null);
+    await pristejDnevniPorabi("grok", "grok-4", 100_000, { zdaj, dir });
+    assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), SPOROCILO_DNEVNA_MEJA);
+  });
+
+  it("80 %: opozorilo enkrat na mejo (ne ob vsakem sporocilu), v jeziku uporabnika", async () => {
+    const { dir } = await pripravi();
+    await pristejDnevniPorabi("grok", "grok-4", 79_999, { zdaj, dir });
+    assert.equal(await opozoriloDnevneMeje("sl", { zdaj, dir }), null);
+    await pristejDnevniPorabi("grok", "grok-4", 1, { zdaj, dir });
+    const o = await opozoriloDnevneMeje("sl", { zdaj, dir });
+    assert.match(o ?? "", /80 %/);
+    assert.match(o ?? "", /80\.000 od 100\.000/);
+    assert.equal(await opozoriloDnevneMeje("sl", { zdaj, dir }), null, "drugic isti dan ne");
+    pocistiStanjaPorabe();
+    assert.equal(await opozoriloDnevneMeje("sl", { zdaj, dir }), null, "tudi po ponovnem zagonu ne");
+    const en = await (async () => {
+      const x = await pripravi();
+      await pristejDnevniPorabi("grok", "grok-4", 90_000, { zdaj, dir: x.dir });
+      return opozoriloDnevneMeje("en", { zdaj, dir: x.dir });
+    })();
+    assert.match(en ?? "", /daily limit/i);
+  });
+
+  it("izklopljeno stikalo: nic ne ustavi in ne opozori, steje pa se naprej (pregled ostane resnicen)", async () => {
+    const { dir, token } = await pripravi();
+    await shraniMejoPorabe({ vklop: false }, token, dir);
+    await pristejDnevniPorabi("grok", "grok-4", 500_000, { zdaj, dir });
+    assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), null);
+    assert.equal(await opozoriloDnevneMeje("sl", { zdaj, dir }), null);
+    const s = await stanjeMejePorabe(token, dir, zdaj);
+    assert.equal(s.danes.zetoni, 500_000);
+    assert.equal(s.vklop, false);
+    assert.equal(s.dnevnaMejaZetonov, 100_000, "delni popravek ne izbrise druge nastavitve");
+  });
+
+  it("nastavitve in pregled samo za lastnika", async () => {
+    const { dir } = await pripravi();
+    await assert.rejects(shraniMejoPorabe({ vklop: false }, null, dir));
+    await assert.rejects(stanjeMejePorabe("napacen", dir, zdaj));
+  });
+});
+
+describe("NALOGA-85: meja skozi prave poti (callProvider, orodja, pogovor, orkestrator)", () => {
+  const praviFetch = globalThis.fetch;
+  let staroOkolje: string | undefined;
+  beforeEach(() => {
+    staroOkolje = process.env.LINA_DATA;
+    pocistiStanjaPorabe();
+  });
+  afterEach(() => {
+    globalThis.fetch = praviFetch;
+    nastaviMapoPorabeZaPreizkus(null);
+    pocistiStanjaPorabe();
+    if (staroOkolje === undefined) delete process.env.LINA_DATA;
+    else process.env.LINA_DATA = staroOkolje;
+  });
+  async function pripravi(meja = 10_000) {
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-85p-"));
+    process.env.LINA_DATA = dir;
+    nastaviMapoPorabeZaPreizkus(dir);
+    const token = await setupOwner("geslo-test-1234", dir);
+    await shraniMejoPorabe({ dnevnaMejaZetonov: meja }, token, dir);
+    return { dir, token };
+  }
+  const zdajSt = async (token: string, dir: string) => (await stanjeMejePorabe(token, dir)).danes.zetoni;
+  async function pocakajZetone(token: string, dir: string, n: number) {
+    const konec = Date.now() + 3000;
+    while (Date.now() < konec) {
+      if ((await zdajSt(token, dir)) >= n) return;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.fail(`zetoni niso dosegli ${n} (${await zdajSt(token, dir)})`);
+  }
+  function gemini(stevec: { n: number }, usage: boolean) {
+    globalThis.fetch = (async () => {
+      stevec.n += 1;
+      return new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: "Odgovor." }] } }], ...(usage ? { usageMetadata: { promptTokenCount: 600, candidatesTokenCount: 400 } } : {}) }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as typeof fetch;
+  }
+
+  it("callProvider: uspel klic steje (brez usage ocena iz znakov); pri 100 % pogovor ne gre v omrezje, klic tajnice gre", async () => {
+    const { dir, token } = await pripravi();
+    const st = { n: 0 };
+    gemini(st, true);
+    await pristejDnevniPorabi("gemini", "gemini-3.8-flash", 8_000, { dir });
+    const r1 = await callProvider({ provider: "gemini", model: "gemini-3.8-flash", key: "AIza-1", text: "Pozdrav.", vsebinaKlica: false });
+    assert.equal(r1.ok, true);
+    await pocakajZetone(token, dir, 9_000);
+    gemini(st, false);
+    const r2 = await callProvider({ provider: "gemini", model: "gemini-3.8-flash", key: "AIza-1", text: "x".repeat(4000), vsebinaKlica: false });
+    assert.equal(r2.ok, true);
+    await pocakajZetone(token, dir, 10_000); // 9 000 + ocena >= 1000 (4000 znakov vhoda / 4)
+    const prej = st.n;
+    const r3 = await callProvider({ provider: "gemini", model: "gemini-3.8-flash", key: "AIza-1", text: "Pozdrav.", vsebinaKlica: false });
+    assert.deepEqual(r3, { ok: false, sporocilo: SPOROCILO_DNEVNA_MEJA, vzrok: "meja-porabe" });
+    assert.equal(st.n, prej, "zavrnjen klic ne gre v omrezje");
+    gemini(st, true);
+    const tajnica = await callProvider({ provider: "gemini", model: "gemini-3.8-flash", key: "AIza-1", text: "Klicatelj: Dober dan." });
+    assert.equal(tajnica.ok, true, "klic tajnice (privzeto vsebinaKlica) se pri meji ne ustavi");
+    assert.equal(st.n, prej + 1);
+  });
+
+  it("callProviderZOrodji pri 100 % vrne vzrok meja-porabe brez omrezja; orkestrator ustavi z razlogom dnevna-meja (ne napaka)", async () => {
+    const { dir } = await pripravi();
+    const st = { n: 0 };
+    gemini(st, true);
+    await pristejDnevniPorabi("gemini", "gemini-3.8-flash", 10_000, { dir });
+    const r = await callProviderZOrodji({ provider: "gemini", model: "gemini-3.8-flash", key: "AIza-1" }, [{ vloga: "uporabnik", besedilo: "Naloga." }], []);
+    assert.equal(r.ok, false);
+    assert.equal(!r.ok && r.vzrok, "meja-porabe");
+    assert.equal(st.n, 0);
+    const o = ustvariOrkestrator(dir, { oceni: null, ucenje: null, imaGeslo: async () => true, klicModela: async () => r, orodja: [] });
+    const s = await o.teci((await o.nova({ cilj: "Preberi a." })).id);
+    assert.equal(s.faza, "ustavljeno");
+    assert.equal(s.razlog, "dnevna-meja");
+    assert.ok(s.dogodki.some((d) => d.besedilo === SPOROCILO_DNEVNA_MEJA), "lastnik vidi vprasanje v dogodkih naloge");
+  });
+
+  it("pogovor z asistentko: pri 100 % vrne mejaPorabe in besedilo brez prepisa, ponudnik ni poklican; pri 80 % opozorilo v odgovoru", async () => {
+    const { dir, token } = await pripravi();
+    await shraniLastniStreznik({ naslov: "http://127.0.0.1:3192/v1", key: "izmisljen-kljuc-za-preizkus-85", model: "auto", uporabiZaPogovor: true }, token, dir);
+    const klici: string[] = [];
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      klici.push(String(url));
+      return new Response(JSON.stringify({ choices: [{ message: { content: "Tukaj sem." }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 } }), { status: 200 });
+    }) as typeof fetch;
+    await pristejDnevniPorabi("custom", "auto", 8_500, { dir });
+    const a = await asistentPogovor("Razlozi mi, kako deluje sesalnik.", token, dir);
+    assert.equal(a.ok, true);
+    assert.match(a.zgodovina.at(-1)!.besedilo, /Opozorilo: porabljenih je 8\d %/);
+    await pristejDnevniPorabi("custom", "auto", 2_000, { dir });
+    const n = klici.length;
+    const b = await asistentPogovor("Razlozi mi, kako deluje stroj za rezanje.", token, dir);
+    assert.equal(b.ok, false);
+    assert.equal(b.sporocilo, SPOROCILO_DNEVNA_MEJA);
+    assert.equal((b as { mejaPorabe?: true }).mejaPorabe, true);
+    assert.equal(klici.length, n, "ponudnik ni poklican");
+  });
+});

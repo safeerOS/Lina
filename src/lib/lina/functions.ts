@@ -1827,6 +1827,30 @@ export const shraniObvestilaFn = createServerFn({ method: "POST" })
     return shraniNastavitveObvestil(data?.popravek, await sessionToken());
   });
 
+// --- NALOGA-85: dnevna meja porabe placljivih modelov in pregled porabe (samo lastnik).
+export const stanjePorabeFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeMejePorabe } = await import("./meja-porabe.server.ts");
+  return stanjeMejePorabe(await sessionToken());
+});
+
+export const shraniMejoPorabeFn = createServerFn({ method: "POST" })
+  .validator((data: { popravek?: unknown }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { shraniMejoPorabe } = await import("./meja-porabe.server.ts");
+    return shraniMejoPorabe(data?.popravek, await sessionToken());
+  });
+
+export const nadaljujPorabaDanesFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { nadaljujPorabaDanes } = await import("./meja-porabe.server.ts");
+  return nadaljujPorabaDanes(await sessionToken());
+});
+
 // --- 23. 11. 2026: vgrajena posodobitev Line (Linux .deb), samo lastnik. Zagon ne sprejme podatkov iz brskalnika.
 export const stanjePosodobitveFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();

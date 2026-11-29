@@ -1228,6 +1228,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (ac.signal.aborted) return (await preberi(id)) ?? s;
         if (!r.ok) {
           s.poraba.klici += 1;
+          // NALOGA-85: dnevna meja porabe ni napaka naloge - ustavi z vprasanjem lastniku (gumb »Da, nadaljuj danes« v Porabi)
+          if (r.vzrok === "meja-porabe") {
+            await koncaj(s, "ustavljeno", "dnevna-meja", r.sporocilo);
+            return s;
+          }
           await koncaj(s, "napaka", "napaka", `Klic modela ni uspel: ${r.sporocilo.slice(0, 200)}`);
           return s;
         }

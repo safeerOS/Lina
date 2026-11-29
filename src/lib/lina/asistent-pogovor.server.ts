@@ -1,6 +1,7 @@
 import { requireOwner } from "./auth.server.ts";
 import { predlogLokalnihZaZasebno } from "./lokalni-mozgani.ts";
 import { lokalniNamesceni } from "./lokalni-mozgani.server.ts";
+import { opozoriloDnevneMeje } from "./meja-porabe.server.ts";
 import { opisZadetkov, pregledOdhodnega } from "./varovala-agentov.ts";
 import { casBesedilo, casBesediloEn, jeKoledarskaNamera, navodiloIzluscenja, odgovorDneva, razberiIzluscenje, vprasanjeDneva } from "./koledar.ts";
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
@@ -668,7 +669,7 @@ export async function asistentPogovor(
   odvGithub?: OdvGithubKoda,
   /** Naloga 49: kandidat iz porabljene ponudbe (samo asistentPogovorSibkejsi) - velja samo za to sporocilo. */
   vsiliKandidat?: string,
-): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; sibkejsi?: PonudbaSibkejsega }> {
+): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; sibkejsi?: PonudbaSibkejsega; mejaPorabe?: true }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const zgodovina = await asistentZgodovina(token, root);
@@ -923,6 +924,8 @@ export async function asistentPogovor(
   }
   const cas = new Date().toISOString();
   if (!rezultat.ok) {
+    // NALOGA-85: dnevna meja porabe - Lina vprasa (gumb »Da, nadaljuj danes«), besedilo se ne prepise v napako ponudnika
+    if ("vzrok" in rezultat && rezultat.vzrok === "meja-porabe") return { ok: false, sporocilo: rezultat.sporocilo, zgodovina, mejaPorabe: true };
     let sporocilo = rezultat.sporocilo;
     if (sporocilo.includes("502")) {
       sporocilo = "Ponudnik modela je začasno nedosegljiv (502 - napaka oddaljenega prehoda). Poskusite znova čez trenutek ali izberite drug model v Nastavitve → Računalnik in ključi.";
@@ -974,7 +977,10 @@ export async function asistentPogovor(
   const sPovratkom = rezultat.povratek && zOpombo ? `${zOpombo}\n\n(${rezultat.povratek})` : zOpombo;
   // NALOGA-77 (4): dokumenti podjetja so zasebni podatki - ce jih je obdelal oblak in ima lastnik lokalne mozgane, Lina to predlaga.
   const predlog = dokumenti.length && sPovratkom ? predlogLokalnihZaZasebno(brain.provider, await lokalniNamesceni(root).catch(() => false), jezik) : null;
-  const odgovor = predlog ? `${sPovratkom}\n\n${predlog}` : sPovratkom;
+  const sPredlogom = predlog ? `${sPovratkom}\n\n${predlog}` : sPovratkom;
+  // NALOGA-85: ob 80 % dnevne meje placljivih modelov enkrat opozorilo v pogovoru
+  const opozoriloMeje = sPredlogom ? await opozoriloDnevneMeje(jezik === "en" ? "en" : "sl", { dir: root }).catch(() => null) : null;
+  const odgovor = opozoriloMeje ? `${sPredlogom}\n\n${opozoriloMeje}` : sPredlogom;
   const nova = await dodajVPogovor(root, [
     { vloga: "lastnik" as const, besedilo: novo, cas },
     // slepi pregled 56 (4): odgovor iz dokumentov je podatek (izVirov): ne v povzetek, naslednje sporocilo ostane pod varovali podatka
@@ -1060,7 +1066,7 @@ async function pogovorSPriponkami(
   prebrano?: { besedila: PripravljenoBesedilo[]; oznaka: string },
   /** 29. 11. 2026 (ena pot): nacrt izbire po zahtevnosti iz glavne poti (naloga 42); brez njega izbrani model za pogovor. */
   nacrt?: NacrtMozganov | null,
-): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[] }> {
+): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; mejaPorabe?: true }> {
   const brain = await pogovorBrain(root);
   if (!brain) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
   const iz = pripraviPriponke(priponke, brain.provider);
@@ -1145,6 +1151,8 @@ async function pogovorSPriponkami(
     }
   }
   if (!rezultat.ok) {
+    // NALOGA-85: dnevna meja porabe - Lina vprasa (gumb »Da, nadaljuj danes«), besedilo se ne prepise v napako ponudnika
+    if ("vzrok" in rezultat && rezultat.vzrok === "meja-porabe") return { ok: false, sporocilo: rezultat.sporocilo, zgodovina, mejaPorabe: true };
     let sporocilo = rezultat.sporocilo;
     if (sporocilo.includes("502")) {
       sporocilo = "Ponudnik modela je začasno nedosegljiv (502 - napaka oddaljenega prehoda). Poskusite znova čez trenutek ali izberite drug model v Nastavitve → Računalnik in ključi.";
@@ -1165,7 +1173,9 @@ async function pogovorSPriponkami(
   // naloga 46: koda z GitHuba je podatek - oznaka ucenja iz odgovora se samo odstrani (README ne sme zagnati ucenja v ozadju)
   const zaUcenje = prebrano ? izluciUci(cistoPriponke).besedilo : cistoPriponke;
   const obdelan = (await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, zaUcenje, !prebrano && uc.vklopljeno), false), false), false)) || "…";
-  const odgovor = rezultat.povratek ? `${obdelan}\n\n(${rezultat.povratek})` : obdelan;
+  const sPovratkomPriponke = rezultat.povratek ? `${obdelan}\n\n(${rezultat.povratek})` : obdelan;
+  const opozoriloMeje = await opozoriloDnevneMeje(jezik === "en" ? "en" : "sl", { dir: root }).catch(() => null);
+  const odgovor = opozoriloMeje ? `${sPovratkomPriponke}\n\n${opozoriloMeje}` : sPovratkomPriponke;
   const zapisLastnika = `${besedilo.trim().slice(0, MEJA_BESEDILA)}${besedilo.trim() ? "\n" : ""}${oznaka}`;
   const cas = new Date().toISOString();
   const nova = await dodajVPogovor(root, [
