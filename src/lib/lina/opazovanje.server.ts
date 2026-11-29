@@ -23,7 +23,7 @@ const ZAKAJ: Readonly<Record<"obcasno" | "sproti", string>> = {
 };
 
 export type PovzetekOpazovanja = { cas: string; okno: string; opis: string; zakaj: string };
-export type StanjeOpazovalca = { zadnji: number; zadnjeOkno: string; zadnjeOknoCas?: number; vTeku: boolean };
+export type StanjeOpazovalca = { zadnji: number; zadnjeOkno: string; zadnjeOknoCas?: number; vTeku: boolean; stopnja?: StopnjaOpazovanja };
 
 const NAJVEC_DATOTEKA_B = 256_000;
 
@@ -61,7 +61,16 @@ export async function korakOpazovanja(
   const root = resolveDataDir(dir);
   const zdaj = o.zdaj ?? Date.now();
   const stopnja: StopnjaOpazovanja = await stopnjaOpazovanja(root);
-  if ((stopnja !== "obcasno" && stopnja !== "sproti") || st.vTeku) return null;
+  if ((stopnja !== "obcasno" && stopnja !== "sproti") || st.vTeku) {
+    st.stopnja = stopnja;
+    return null;
+  }
+  // nova stopnja: prvi pogled sele po celem razmiku (prehod s puscicami cez »Obcasni povzetki« ni izbira; opis obljublja razmik)
+  if (st.stopnja !== stopnja) {
+    st.stopnja = stopnja;
+    st.zadnji = zdaj;
+    return null;
+  }
   if (zdaj - st.zadnji < RAZMIK[stopnja]) return null;
   st.vTeku = true;
   const rod = rodZdaj(root);
@@ -81,7 +90,7 @@ export async function korakOpazovanja(
     const p: PovzetekOpazovanja = { cas: new Date(zdaj).toISOString(), okno: z.okno, opis: z.opis, zakaj: ZAKAJ[stopnja] };
     const zapisan = await zaporedno(root, async () => {
       // »Pozabi« ali izklop med posnetkom: povzetek iz starega rodu se ne zapise (datoteka ne nastane znova)
-      if (rodZdaj(root) !== rod) return false;
+      if (rodZdaj(root) !== rod || (await stopnjaOpazovanja(root)) !== stopnja) return false;
       await writeJson(root, DATOTEKA_POVZETKOV, { v: 1, povzetki: [...(await beriPovzetke(root)), p].slice(-NAJVEC_POVZETKOV) });
       return true;
     });

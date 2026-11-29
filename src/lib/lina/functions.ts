@@ -1725,12 +1725,12 @@ export const pozabiPovzetkeOpazovanjaFn = createServerFn({ method: "POST" }).han
 
 // --- NALOGA-67: osebni predlogi iz uporabe v Lini (lokalno, samo lastni dogodki), samo lastnik.
 export const stanjePredlogovFn = createServerFn({ method: "POST" })
-  .validator((data: { pripete?: unknown }) => data)
+  .validator((data: { pripete?: unknown; dovoljene?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
     const { stanjePredlogov } = await import("./predlogi.server.ts");
-    return stanjePredlogov(data?.pripete, await sessionToken());
+    return stanjePredlogov(data?.pripete, await sessionToken(), undefined, undefined, data?.dovoljene);
   });
 
 export const zabeleziObiskFn = createServerFn({ method: "POST" })
@@ -1743,12 +1743,12 @@ export const zabeleziObiskFn = createServerFn({ method: "POST" })
   });
 
 export const odzivNaPredlogFn = createServerFn({ method: "POST" })
-  .validator((data: { odziv?: unknown; ploscica?: unknown; pripete?: unknown }) => data)
+  .validator((data: { odziv?: unknown; ploscica?: unknown; pripete?: unknown; dovoljene?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
     const { odzivNaPredlogLastnik } = await import("./predlogi.server.ts");
-    return odzivNaPredlogLastnik(data?.odziv, data?.ploscica, data?.pripete, await sessionToken());
+    return odzivNaPredlogLastnik(data?.odziv, data?.ploscica, data?.pripete, await sessionToken(), undefined, undefined, data?.dovoljene);
   });
 
 export const nastaviPredlogeFn = createServerFn({ method: "POST" })

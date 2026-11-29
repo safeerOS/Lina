@@ -1572,7 +1572,7 @@ export type StanjeOrkestratorja = {
   vklopljen: boolean;
   indeksObnovljen: boolean;
   /** dejanja (NALOGA-67): dnevnik dejanj iz celega stanja naloge (ne samo iz zadnjih dogodkov). */
-  naloge: Array<JavnaNalogaOrkestratorja & { potrditev: PotrditevVmesnika | null; odlozene: Array<PotrditevVmesnika & { orodje: string }>; dejanja: import("./dnevnik-dejanj.ts").DejanjeAgenta[] | null }>;
+  naloge: Array<JavnaNalogaOrkestratorja & { potrditev: PotrditevVmesnika | null; odlozene: Array<PotrditevVmesnika & { orodje: string }>; dejanja: import("./dnevnik-dejanj.ts").DejanjeAgenta[] | null; dejanjIzpuscenih: number }>;
   /** NALOGA-57: samo v odgovoru na ukaz »ucenje-*« (kartica Ucenje iz izkusenj). */
   ucenjeIzkusenj?: import("./ucenje-izkusenj.server.ts").PregledUcenja;
 };
@@ -1584,7 +1584,7 @@ export async function stanjeOrkestratorja(token: string | null, dir?: string): P
   const { stanjeVprasanjZaRoot } = await import("./vprasanja-agentov.server.ts");
   const vprasanja = stanjeVprasanjZaRoot(root).vprasanja;
   // naloga 14 N3: preverjene najprej (stabilno, po zacetku), da podtaknjene nepreverjene z novejsim zacetkom ne skrijejo pravih
-  const { dejanjaNaloge } = await import("./dnevnik-dejanj.ts");
+  const { dejanjaNaloge, NAJVEC_DEJANJ } = await import("./dnevnik-dejanj.ts");
   const ork = orkestrator(dir);
   const naloge = (await ork.seznam()).sort((a, b) => Number(!!a.nepreverjeno) - Number(!!b.nepreverjeno)).slice(0, 20).map((s) => {
     const j = javnaNaloga(s);
@@ -1595,8 +1595,11 @@ export async function stanjeOrkestratorja(token: string | null, dir?: string): P
     });
     // potrditev veze zgostitev prikazanega vnosa (ista kot pri vprasanjih agentov): lastnik potrdi natanko to, kar vidi
     // nepreverjena naloga (podtaknjena datoteka) nima dnevnika dejanj: njeni klici niso nujno izvedeni
-    const dejanja = j.nepreverjeno ? null : dejanjaNaloge(s, (ime) => ork.razredOrodja(ime), zakrijSkrivnosti);
-    return { ...j, potrditev: v ? { vprasanjeId: v.id, zgostitev: v.zgostitev, predogled: v.predogled, odrezano: v.odrezano } : null, odlozene, dejanja };
+    const vsa = j.nepreverjeno ? null : dejanjaNaloge(s, (ime) => ork.razredOrodja(ime), zakrijSkrivnosti);
+    // najvec NAJVEC_DEJANJ najnovejsih; koliko starejsih ni prikazanih, vmesnik pove (ne tiho)
+    const dejanja = vsa ? vsa.slice(-NAJVEC_DEJANJ) : null;
+    const dejanjIzpuscenih = vsa ? vsa.length - dejanja!.length : 0;
+    return { ...j, potrditev: v ? { vprasanjeId: v.id, zgostitev: v.zgostitev, predogled: v.predogled, odrezano: v.odrezano } : null, odlozene, dejanja, dejanjIzpuscenih };
   });
   return { vklopljen: await jeOrkestratorVklopljen(dir), indeksObnovljen: orkestrator(dir).indeksObnovljen(), naloge };
 }

@@ -169,7 +169,8 @@ export function maskirajOpis(s: string): string {
   return s
     .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu, "[skrito]")
     .replace(/((?:gesl\p{L}*|password|passwort|pin|koda|code|token|api[ _-]?key|kljuc|ključ)\s*[:=]\s*)\S+/giu, "$1[skrito]")
-    .replace(/\+?\d[\d \-/.]{5,}\d/g, (m) => (m.replace(/\D/g, "").length >= 7 ? "[skrito]" : m));
+    // datum (29. 11. 2026, 29.11.2026) ni stevilka
+    .replace(/\+?\d[\d \-/.]{5,}\d/g, (m) => (m.replace(/\D/g, "").length >= 7 && !/^\d{1,2}\. ?\d{1,2}\. ?\d{4}$/.test(m) ? "[skrito]" : m));
 }
 
 /* ------------------------------------------------------------------ ciste funkcije */

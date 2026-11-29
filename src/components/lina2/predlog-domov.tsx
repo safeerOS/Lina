@@ -22,10 +22,10 @@ export function PredlogDomov({ pripete, dovoljene, imePloscice, imeZaslona, onDo
 }) {
   const [predlog, setPredlog] = useState<Predlog | null>(null);
   const [zaposlen, setZaposlen] = useState(false);
-  const kljuc = pripete.join(",");
+  const kljuc = `${pripete.join(",")}|${dovoljene.join(",")}`;
   useEffect(() => {
     let zivo = true;
-    stanjePredlogovFn({ data: { pripete } })
+    stanjePredlogovFn({ data: { pripete, dovoljene } })
       .then((s) => {
         if (zivo) setPredlog(s.predlog);
       })
@@ -41,7 +41,7 @@ export function PredlogDomov({ pripete, dovoljene, imePloscice, imeZaslona, onDo
   async function odziv(o: "manj" | "nikoli") {
     setZaposlen(true);
     try {
-      setPredlog((await odzivNaPredlogFn({ data: { odziv: o, ploscica: predlog!.ploscica, pripete } })).predlog);
+      setPredlog((await odzivNaPredlogFn({ data: { odziv: o, ploscica: predlog!.ploscica, pripete, dovoljene } })).predlog);
     } catch {
       /* predlog ostane; napaka ne zrusi Domova */
     } finally {

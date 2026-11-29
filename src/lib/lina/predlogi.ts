@@ -91,14 +91,16 @@ export const pragPredloga = (p: ProfilPredlogov): number => OSNOVNI_PRAG * 2 ** 
  * Najvec en predlog: ploscica, ki je uporabnik nima na Domovu (pripete), ni »Ne predlagaj vec« in je njen zaslon v zadnjih DNI_OKNA
  * dneh odprl vsaj pragPredloga-krat. Vec kandidatov: najvec obiskov, nato vrstni red ploscic.
  */
-export function izracunajPredlog(p: ProfilPredlogov, pripete: ReadonlyArray<unknown>, zdaj: number): Predlog | null {
+export function izracunajPredlog(p: ProfilPredlogov, pripete: ReadonlyArray<unknown>, zdaj: number, dovoljene?: ReadonlyArray<unknown>): Predlog | null {
   if (!p.vklop) return null;
+  // zasloni, skriti v tem nacinu, se ne predlagajo (naslednji dovoljeni kandidat pride na vrsto)
+  const dovoljeno = dovoljene ? new Set(dovoljene.filter(jePloscica)) : null;
   const okno = dniOkna(zdaj);
   const pripeteStrani = new Set(pripete.filter(jePloscica).map((id) => STRAN_PLOSCICE[id]));
   let naj: Predlog | null = null;
   for (const id of VSE_PLOSCICE) {
     const stran = STRAN_PLOSCICE[id];
-    if (p.nikoli.includes(id) || pripeteStrani.has(stran) || !STEVNE_STRANI.has(stran)) continue;
+    if (p.nikoli.includes(id) || pripeteStrani.has(stran) || !STEVNE_STRANI.has(stran) || (dovoljeno && !dovoljeno.has(id))) continue;
     const dnevi = Object.entries(p.obiski[stran] ?? {}).filter(([dan]) => okno.has(dan));
     const obiskov = dnevi.reduce((s, [, n]) => s + n, 0);
     if (obiskov >= pragPredloga(p) && (!naj || obiskov > naj.obiskov)) naj = { ploscica: id, stran, obiskov, dni: DNI_OKNA };

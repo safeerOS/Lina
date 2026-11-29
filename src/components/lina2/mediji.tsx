@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   dnevnaMotivacijaFn,
   izbrisiSpominPogovorovFn,
@@ -25,6 +25,7 @@ import {
 } from "@/lib/lina/functions.ts";
 import { jezikVmesnika } from "@/lib/lina/besedila.ts";
 import { t2 } from "./besedila.ts";
+import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
 
 /**
  * Lina 2.0, 22. 11. 2026: okno Slike in video (generator Gemini image (od naloge 20; Imagen ugasnjen)/Veo iz slike-generator.server.ts in video-generator.server.ts),
@@ -508,7 +509,14 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
   const [povzetki, setPovzetki] = useState<Array<{ cas: string; okno: string; opis: string; zakaj: string }>>([]);
   const [sporocilo, setSporocilo] = useState("");
   const [caka, setCaka] = useState(false);
+  const zahteva = useRef(0);
   const ime = useId();
+  // »Pozabi« (Zasebnost) izbrise povzetke tudi na strezniku: seznam se izprazni takoj
+  useEffect(() => {
+    const pozabi = () => setPovzetki([]);
+    window.addEventListener(DOGODEK_POZABI, pozabi);
+    return () => window.removeEventListener(DOGODEK_POZABI, pozabi);
+  }, []);
   useEffect(() => {
     let zivo = true;
     zaslonStikaloFn()
@@ -528,18 +536,22 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
   async function spremeni(nov: Stopnja) {
     setSporocilo("");
     const prej = stopnja;
-    // izbira se pokaze takoj (radijska skupina s tipkovnico); ob napaki se vrne
+    const moja = ++zahteva.current;
+    // izbira se pokaze takoj (radijska skupina s tipkovnico, fokus ostane); velja odgovor zadnje zahteve
     setStopnja(nov);
     setCaka(true);
     try {
-      setStopnja((await nastaviZaslonStikaloFn({ data: { stopnja: nov } })).stopnja);
+      const r = await nastaviZaslonStikaloFn({ data: { stopnja: nov } });
+      if (moja !== zahteva.current) return;
+      setStopnja(r.stopnja);
       // nizja stopnja izbrise povzetke na strezniku
       if (nov === "nikoli" || nov === "naloga") setPovzetki([]);
     } catch {
+      if (moja !== zahteva.current) return;
       setStopnja(prej);
       setSporocilo(t2("zaslonNapaka"));
     } finally {
-      setCaka(false);
+      if (moja === zahteva.current) setCaka(false);
     }
   }
   async function pozabiPovzetke() {
@@ -557,7 +569,7 @@ export function ZaslonStikalo({ razred }: { razred: string }) {
       {STOPNJE.map((s) => (
         <div key={s.id}>
           <label className={razred}>
-            <input type="radio" name={`op-${ime}`} value={s.id} checked={stopnja === s.id} disabled={caka} aria-describedby={`op-${ime}-${s.id}`} onChange={() => void spremeni(s.id)} />
+            <input type="radio" name={`op-${ime}`} value={s.id} checked={stopnja === s.id} aria-busy={caka} aria-describedby={`op-${ime}-${s.id}`} onChange={() => void spremeni(s.id)} />
             {t2(s.napis)}
           </label>
           <p id={`op-${ime}-${s.id}`} className="ml-6 text-xs text-[var(--color-moss)]">{t2(s.opis)}</p>

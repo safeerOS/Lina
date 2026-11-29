@@ -55,19 +55,19 @@ async function beri(root: string, zaZapis: boolean): Promise<ProfilPredlogov> {
   }
 }
 
-const javno = (p: ProfilPredlogov, pripete: ReadonlyArray<unknown>, zdaj: number): StanjePredlogov => ({
+const javno = (p: ProfilPredlogov, pripete: ReadonlyArray<unknown>, zdaj: number, dovoljene?: unknown): StanjePredlogov => ({
   vklop: p.vklop,
   manj: p.manj,
   nikoli: [...p.nikoli],
-  predlog: izracunajPredlog(p, pripete, zdaj),
+  predlog: izracunajPredlog(p, pripete, zdaj, Array.isArray(dovoljene) ? dovoljene.slice(0, 24) : undefined),
 });
 
 const pripeteIz = (v: unknown): unknown[] => (Array.isArray(v) ? v.slice(0, 24) : []);
 
-export async function stanjePredlogov(pripete: unknown, token: string | null, dir?: string, zdaj = Date.now()): Promise<StanjePredlogov> {
+export async function stanjePredlogov(pripete: unknown, token: string | null, dir?: string, zdaj = Date.now(), dovoljene?: unknown): Promise<StanjePredlogov> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
-  return javno(await beri(root, false), pripeteIz(pripete), zdaj);
+  return javno(await beri(root, false), pripeteIz(pripete), zdaj, dovoljene);
 }
 
 /** Obisk zaslona (lastni dogodek Line); izklopljeno = nic se ne zapise. */
@@ -82,13 +82,13 @@ export async function zabeleziObiskLastnik(stran: unknown, token: string | null,
   return { ok: true };
 }
 
-export async function odzivNaPredlogLastnik(odziv: unknown, ploscica: unknown, pripete: unknown, token: string | null, dir?: string, zdaj = Date.now()): Promise<StanjePredlogov> {
+export async function odzivNaPredlogLastnik(odziv: unknown, ploscica: unknown, pripete: unknown, token: string | null, dir?: string, zdaj = Date.now(), dovoljene?: unknown): Promise<StanjePredlogov> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   return zaporedno(root, async () => {
     const nov = odzivNaPredlog(await beri(root, true), odziv, ploscica);
     await writeJson(root, DATOTEKA_PREDLOGOV, nov);
-    return javno(nov, pripeteIz(pripete), zdaj);
+    return javno(nov, pripeteIz(pripete), zdaj, dovoljene);
   });
 }
 

@@ -265,7 +265,7 @@ describe("naloga 67 (3): stopnje opazovanja racunalnika", () => {
     for (const s of ["nikoli", "naloga"] as const) {
       await nastaviZaslonLastnik(undefined, token, dir, s);
       const l = lazno();
-      assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv: l.odv, zdaj: ZDAJ }), null);
+      assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false, stopnja: await stopnjaOpazovanja(dir) }, { odv: l.odv, zdaj: ZDAJ }), null);
       assert.equal(l.klici.length, 0);
     }
     assert.equal(existsSync(path.join(dir, DATOTEKA_POVZETKOV)), false);
@@ -275,7 +275,7 @@ describe("naloga 67 (3): stopnje opazovanja racunalnika", () => {
     const { dir, token } = await nova();
     await nastaviZaslonLastnik(undefined, token, dir, "obcasno");
     const l = lazno();
-    const st = { zadnji: 0, zadnjeOkno: "", vTeku: false };
+    const st = { zadnji: 0, zadnjeOkno: "", vTeku: false, stopnja: await stopnjaOpazovanja(dir) };
     const p = await korakOpazovanja(dir, st, { odv: l.odv, zdaj: ZDAJ });
     assert.ok(p);
     assert.equal(p.okno, "Gedit - zapiski.txt");
@@ -291,10 +291,10 @@ describe("naloga 67 (3): stopnje opazovanja racunalnika", () => {
     const { dir, token } = await nova();
     await nastaviZaslonLastnik(undefined, token, dir, "sproti");
     const l = lazno({ okno: "Thunderbird" });
-    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv: l.odv, zdaj: ZDAJ }), null);
+    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false, stopnja: await stopnjaOpazovanja(dir) }, { odv: l.odv, zdaj: ZDAJ }), null);
     assert.equal(l.posnetki(), 0);
     const l2 = lazno({ obPosnetku: async () => void (await nastaviZaslonLastnik(undefined, token, dir, "nikoli")) });
-    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv: l2.odv, zdaj: ZDAJ }), null);
+    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false, stopnja: await stopnjaOpazovanja(dir) }, { odv: l2.odv, zdaj: ZDAJ }), null);
     assert.equal(l2.posnetki(), 1);
     assert.equal(existsSync(path.join(dir, DATOTEKA_POVZETKOV)), false);
     assert.deepEqual(await vseDatoteke(path.join(dir, "delo")), []);
@@ -303,7 +303,7 @@ describe("naloga 67 (3): stopnje opazovanja racunalnika", () => {
   it("»Pozabi« izbrise tudi povzetke opazovanja", async () => {
     const { dir, token } = await nova();
     await nastaviZaslonLastnik(undefined, token, dir, "obcasno");
-    assert.ok(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv: lazno().odv, zdaj: ZDAJ }));
+    assert.ok(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false, stopnja: await stopnjaOpazovanja(dir) }, { odv: lazno().odv, zdaj: ZDAJ }));
     await pozabiSpominVmesnika(token, dir);
     assert.equal(existsSync(path.join(dir, DATOTEKA_POVZETKOV)), false);
     await pozabiPovzetke(dir);
@@ -370,7 +370,7 @@ describe("naloga 67 (4): dnevnik dejanj agenta", () => {
     assert.equal(o.razredOrodja("izmisljeno"), undefined);
     assert.match(readFileSync(path.join(TU, "orkestrator.server.ts"), "utf8"), /dejanjaNaloge\(s, \(ime\) => ork\.razredOrodja\(ime\), zakrijSkrivnosti\)/);
     const k = readFileSync(path.join(SRC, "components/lina2/orkestrator-kartica.tsx"), "utf8");
-    assert.match(k, /<DnevnikDejanj dejanja=\{n\.dejanja\} \/>/);
+    assert.match(k, /<DnevnikDejanj dejanja=\{n\.dejanja\} izpuscenih=\{n\.dejanjIzpuscenih\} \/>/);
     assert.match(k, /ddPreklic\$\{sk\}/);
   });
 });
@@ -380,7 +380,7 @@ describe("naloga 67: najdbe slepega pregleda (krog 1)", () => {
     const { dir, token } = await nova();
     await nastaviZaslonLastnik(undefined, token, dir, "sproti");
     const l = lazno();
-    const st = { zadnji: 0, zadnjeOkno: "", vTeku: false };
+    const st = { zadnji: 0, zadnjeOkno: "", vTeku: false, stopnja: await stopnjaOpazovanja(dir) };
     assert.ok(await korakOpazovanja(dir, st, { odv: l.odv, zdaj: ZDAJ }));
     assert.equal(await korakOpazovanja(dir, st, { odv: l.odv, zdaj: ZDAJ + RAZMIK.sproti }), null);
     assert.equal(l.posnetki(), 1);
@@ -394,26 +394,26 @@ describe("naloga 67: najdbe slepega pregleda (krog 1)", () => {
     await nastaviZaslonLastnik(undefined, token, dir, "obcasno");
     const l = lazno();
     const odv = { ...l.odv, opisi: async () => null };
-    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv, zdaj: ZDAJ }), null);
+    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false, stopnja: await stopnjaOpazovanja(dir) }, { odv, zdaj: ZDAJ }), null);
     assert.equal(existsSync(path.join(dir, DATOTEKA_POVZETKOV)), false);
   });
 
   it("S3 nizja stopnja izbrise povzetke; »Pozabi« med posnetkom: povzetek se ne zapise znova", async () => {
     const { dir, token } = await nova();
     await nastaviZaslonLastnik(undefined, token, dir, "obcasno");
-    assert.ok(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv: lazno().odv, zdaj: ZDAJ }));
+    assert.ok(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false, stopnja: await stopnjaOpazovanja(dir) }, { odv: lazno().odv, zdaj: ZDAJ }));
     await nastaviZaslonLastnik(undefined, token, dir, "naloga");
     assert.equal(existsSync(path.join(dir, DATOTEKA_POVZETKOV)), false);
     await nastaviZaslonLastnik(undefined, token, dir, "obcasno");
     const l = lazno({ obPosnetku: () => pozabiPovzetke(dir) });
-    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv: l.odv, zdaj: ZDAJ }), null);
+    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false, stopnja: await stopnjaOpazovanja(dir) }, { odv: l.odv, zdaj: ZDAJ }), null);
     assert.equal(existsSync(path.join(dir, DATOTEKA_POVZETKOV)), false);
   });
 
   it("S4 »Pozabi«: neberljiv profil predlogov ne pusti povzetkov in spomina; javi napako", async () => {
     const { dir, token } = await nova();
     await nastaviZaslonLastnik(undefined, token, dir, "obcasno");
-    assert.ok(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv: lazno().odv, zdaj: ZDAJ }));
+    assert.ok(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false, stopnja: await stopnjaOpazovanja(dir) }, { odv: lazno().odv, zdaj: ZDAJ }));
     await shraniSpominVmesnika({ osnutek: "skrivni osnutek" }, token, dir);
     await mkdir(path.join(dir, DATOTEKA_PREDLOGOV, "x"), { recursive: true });
     await assert.rejects(pozabiSpominVmesnika(token, dir));
@@ -458,7 +458,7 @@ describe("naloga 67: najdbe slepega pregleda (krog 2)", () => {
     const { dir, token } = await nova();
     await nastaviZaslonLastnik(undefined, token, dir, "sproti");
     const l = lazno({ obPosnetku: async () => void (await nastaviZaslonLastnik(undefined, token, dir, "nikoli")) });
-    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv: l.odv, zdaj: ZDAJ }), null);
+    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false, stopnja: await stopnjaOpazovanja(dir) }, { odv: l.odv, zdaj: ZDAJ }), null);
     assert.equal(l.opisi.length, 0);
     await nastaviZaslonLastnik(undefined, token, dir, "naloga");
     const l2 = lazno({ obPosnetku: async () => void (await nastaviZaslonLastnik(undefined, token, dir, "nikoli")) });
@@ -486,7 +486,7 @@ describe("naloga 67: najdbe slepega pregleda (krog 2)", () => {
   });
 
   it("R6 nepreverjena naloga: dnevnik ni »brez dejanj«, ampak »ni mogoce preveriti«", () => {
-    assert.match(readFileSync(path.join(TU, "orkestrator.server.ts"), "utf8"), /const dejanja = j\.nepreverjeno \? null : dejanjaNaloge/);
+    assert.match(readFileSync(path.join(TU, "orkestrator.server.ts"), "utf8"), /const vsa = j\.nepreverjeno \? null : dejanjaNaloge\(s, \(ime\) => ork\.razredOrodja\(ime\), zakrijSkrivnosti\)/);
     assert.match(readFileSync(path.join(SRC, "components/lina2/orkestrator-kartica.tsx"), "utf8"), /if \(dejanja === null\) return <p[^>]*>\{t2\("ddNepreverjeno"\)\}/);
   });
 
@@ -497,7 +497,7 @@ describe("naloga 67: najdbe slepega pregleda (krog 2)", () => {
     await mkdir(path.join(dir, "delo"), { recursive: true });
     await symlink(drugam, path.join(dir, "delo", "opazovanje"));
     const l = lazno();
-    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false }, { odv: l.odv, zdaj: ZDAJ }), null);
+    assert.equal(await korakOpazovanja(dir, { zadnji: 0, zadnjeOkno: "", vTeku: false, stopnja: await stopnjaOpazovanja(dir) }, { odv: l.odv, zdaj: ZDAJ }), null);
     assert.equal(l.posnetki(), 0);
     assert.deepEqual(await readdir(drugam), []);
   });
@@ -519,5 +519,54 @@ describe("naloga 67: najdbe slepega pregleda (krog 2)", () => {
 
   it("R14 »Dodaj« ploscice ne odstrani, ce je ze pripeta", () => {
     assert.match(readFileSync(path.join(SRC, "components/lina2/domov.tsx"), "utf8"), /onDodaj=\{\(id\) => \(izbira\.ploscice\.includes\(id\) \? undefined : shraniIzbiro\(preklopiPloscico\(izbira, id\)\)\)\}/);
+  });
+});
+
+/** Stanje opazovalca, ki je stopnjo ze videl (razmik ze tece od davno). */
+const videl = (stopnja: "obcasno" | "sproti") => ({ zadnji: 0, zadnjeOkno: "", vTeku: false, stopnja });
+
+describe("naloga 67: najdbe slepega pregleda (krog 3)", () => {
+  it("T1 nova stopnja: prvi pogled sele po celem razmiku (prehod s puscicami cez »Obcasni« ne posname)", async () => {
+    const { dir, token } = await nova();
+    await nastaviZaslonLastnik(undefined, token, dir, "obcasno");
+    const l = lazno();
+    const st = { zadnji: 0, zadnjeOkno: "", vTeku: false };
+    assert.equal(await korakOpazovanja(dir, st, { odv: l.odv, zdaj: ZDAJ }), null);
+    assert.equal(l.klici.length, 0);
+    assert.equal(await korakOpazovanja(dir, st, { odv: l.odv, zdaj: ZDAJ + RAZMIK.obcasno - 1 }), null);
+    assert.equal(l.posnetki(), 0);
+    assert.ok(await korakOpazovanja(dir, st, { odv: l.odv, zdaj: ZDAJ + RAZMIK.obcasno }));
+  });
+
+  it("T4 stopnja znizana med opisom (zapis nastavitve brez novega rodu): povzetek se ne zapise", async () => {
+    const { dir, token } = await nova();
+    await nastaviZaslonLastnik(undefined, token, dir, "obcasno");
+    const l = lazno();
+    const odv = { ...l.odv, opisi: async () => (await writeFile(path.join(dir, "zaslon-nastavitve.json"), JSON.stringify({ stopnja: "nikoli" })), "Okno.") };
+    assert.equal(await korakOpazovanja(dir, videl("obcasno"), { odv, zdaj: ZDAJ }), null);
+    assert.equal(existsSync(path.join(dir, DATOTEKA_POVZETKOV)), false);
+  });
+
+  it("T5 skrit zaslon se ne predlaga, naslednji dovoljeni kandidat pa", async () => {
+    const { dir, token } = await nova();
+    await obiski(dir, token, "znanje", 9);
+    await obiski(dir, token, "imenik", 6);
+    assert.equal((await stanjePredlogov([], token, dir, ZDAJ)).predlog?.ploscica, "znanje");
+    assert.equal((await stanjePredlogov([], token, dir, ZDAJ, ["imenik", "zapiski"])).predlog?.ploscica, "imenik");
+  });
+
+  it("T7 vec kot NAJVEC_DEJANJ: vmesnik pove, koliko starejsih ni prikazanih", () => {
+    assert.match(readFileSync(path.join(TU, "orkestrator.server.ts"), "utf8"), /const dejanjIzpuscenih = vsa \? vsa\.length - dejanja!\.length : 0;/);
+    assert.match(readFileSync(path.join(SRC, "components/lina2/orkestrator-kartica.tsx"), "utf8"), /izpuscenih > 0 \? <p[^>]*>\{t2\("ddIzpuscenih"\)/);
+  });
+
+  it("T8 datum ni skrit kot telefonska stevilka", () => {
+    assert.match(maskirajOpis("Rok 29. 11. 2026 in 29.11.2026, tel 041 563 033"), /Rok 29\. 11\. 2026 in 29\.11\.2026, tel \[skrito\]/);
+  });
+
+  it("T3 seznam povzetkov se po »Pozabi« izprazni; izbira stopnje ne odvzame fokusa", () => {
+    const m = readFileSync(path.join(SRC, "components/lina2/mediji.tsx"), "utf8");
+    assert.match(m, /window\.addEventListener\(DOGODEK_POZABI, pozabi\)/);
+    assert.match(m, /checked=\{stopnja === s\.id\} aria-busy=\{caka\}/);
   });
 });
