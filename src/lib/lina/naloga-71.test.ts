@@ -108,7 +108,7 @@ describe("mozgani: potekla prijava preklopi na drug kljuc ali pove, da cakajo pr
       adc.pozabiZeton();
     }
   });
-  it("shranjevanje Vertexa brez prijave ni zavrnjeno (samodejna izbira vrne sporocilo brez vzroka, kot prej)", async () => {
+  it("samodejna izbira modela (zamenjava med delovanjem) ohrani vzrok prijava za preklop", async () => {
     adc.pozabiZeton();
     adc.nastaviPridobitevZaPreizkus(async () => Promise.reject(new Error("Could not load the default credentials.")));
     const prej = globalThis.fetch;
@@ -118,8 +118,8 @@ describe("mozgani: potekla prijava preklopi na drug kljuc ali pove, da cakajo pr
     try {
       const izid = await izberiDelujocModel({ provider: "vertex", key: "", project: "izmisljen-projekt", location: "global", zaKlice: true });
       assert.equal(izid.ok, false);
-      assert.ok(!izid.ok && izid.vzrok === undefined);
-      assert.ok(!izid.ok && izid.sporocilo === ADC_MANJKA);
+      assert.ok(!izid.ok && izid.vzrok === "prijava");
+      assert.ok(!izid.ok && /prijava v Google ni veljavna/.test(izid.sporocilo) && !/gcloud/.test(izid.sporocilo));
     } finally {
       globalThis.fetch = prej;
       adc.nastaviPridobitevZaPreizkus(null);
@@ -127,13 +127,25 @@ describe("mozgani: potekla prijava preklopi na drug kljuc ali pove, da cakajo pr
     }
   });
   it("klicZNadomestnim: ob potekli prijavi odgovori drug enako mocen kljuc", async () => {
-    const m = (oznaka: string) => ({ provider: "vertex", model: "gemini-3-flash-preview", key: "", oznaka }) as never;
-    const nacrt = { stopnja: STOPNJE[0]!, razlog: "preizkus", red: [m(""), m("drugi")] };
-    const izid = await klicZNadomestnim(nacrt, async (x: { oznaka?: string }) =>
-      x.oznaka ? { ok: true, text: "da" } : { ok: false, sporocilo: PRIJAVA_POTEKLA, vzrok: "prijava" },
+    // Drug kljuc = drug ponudnik z istim modelom (Gemini AI Studio); Vertex nima kljuca, ampak prijavo.
+    const m = (provider: string) => ({ provider, model: "gemini-3-flash-preview", key: provider === "gemini" ? "izmisljen" : "" }) as never;
+    const nacrt = { stopnja: STOPNJE[0]!, razlog: "preizkus", red: [m("vertex"), m("gemini")] };
+    const izid = await klicZNadomestnim(nacrt, async (x: { provider: string }) =>
+      x.provider === "gemini" ? { ok: true, text: "da" } : { ok: false, sporocilo: PRIJAVA_POTEKLA, vzrok: "prijava" },
     );
     assert.equal(izid.rezultat.ok, true);
     assert.equal(izid.mozgani.preklop, true);
+  });
+  it("po zavrnjeni prijavi ostali kandidati Vertex niso klicani (ista prijava), drug ponudnik je", async () => {
+    const m = (provider: string, oznaka: string) => ({ provider, model: "gemini-3-flash-preview", key: "", oznaka }) as never;
+    const klicani: string[] = [];
+    const izid = await klicZNadomestnim({ stopnja: STOPNJE[0]!, razlog: "preizkus", red: [m("vertex", "a"), m("vertex", "b"), m("gemini", "c")] }, async (x: { provider: string; oznaka?: string }) => {
+      klicani.push(`${x.provider}:${x.oznaka}`);
+      return x.provider === "vertex" ? { ok: false, sporocilo: PRIJAVA_POTEKLA, vzrok: "prijava" } : { ok: true, text: "da" };
+    });
+    assert.deepEqual(klicani.filter((k) => k.startsWith("vertex")), ["vertex:a"]);
+    assert.ok(klicani.includes("gemini:c"));
+    assert.equal(izid.rezultat.ok, true);
   });
   it("brez drugega kljuca jasno pove, da caka prijavo", async () => {
     const m = { provider: "vertex", model: "gemini-3-flash-preview", key: "" } as never;
