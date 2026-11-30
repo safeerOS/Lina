@@ -44,12 +44,19 @@ class Naloga105ZdravjeNadomestekTest {
 
     @Test
     fun neveljavenKljucGeminiZVeljavnoPrijavoDelujePrekNadomestka() {
-        for (k in listOf(Kljuc.IZLOCEN, Kljuc.NI)) {
-            val d = kljuc.copy(kljucGemini = k, google = Google.VELJA)
-            assertEquals(Pot.VERTEX, ZdravjeTajnice.nadomestek(d), "$k")
-            assertEquals(Stanje.POVEZANO, ZdravjeTajnice.skupno(d), "$k")
-            assertEquals(emptyList(), vzroki(d), "$k")
-        }
+        val d = kljuc.copy(kljucGemini = Kljuc.IZLOCEN, google = Google.VELJA)
+        assertEquals(Pot.VERTEX, ZdravjeTajnice.nadomestek(d))
+        assertEquals(Stanje.POVEZANO, ZdravjeTajnice.skupno(d))
+        assertEquals(emptyList(), vzroki(d))
+    }
+
+    /** Slepi pregled 105 (8): kljuca Gemini ni bilo nikoli (aktiven npr. Claude), prijava velja - klic gre prek Vertexa kot glavne poti. */
+    @Test
+    fun brezKljucaGeminiPrijavaJeGlavnaNeNadomestek() {
+        val d = kljuc.copy(kljucGemini = Kljuc.NI, google = Google.VELJA)
+        assertNull(ZdravjeTajnice.nadomestek(d), "ni »ker kljuc Gemini ne deluje«, ko kljuca ni")
+        assertEquals(Stanje.POVEZANO, ZdravjeTajnice.skupno(d))
+        assertEquals(emptyList(), vzroki(d))
     }
 
     @Test

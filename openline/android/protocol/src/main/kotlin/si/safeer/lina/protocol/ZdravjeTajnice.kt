@@ -63,7 +63,8 @@ object ZdravjeTajnice {
     private fun potekla(d: Dejstva) = d.google == Google.ZAVRNJENO || (d.google == Google.VELJA && d.googleRokMs > 0 && d.zdajMs >= d.googleRokMs)
     private fun vertexDela(d: Dejstva) = d.google == Google.VELJA && !potekla(d)
     private fun kljucDela(d: Dejstva) = d.kljucGemini == Kljuc.VELJA
-    private fun glavnaDela(d: Dejstva) = if (d.vertex) vertexDela(d) else kljucDela(d)
+    // Slepi pregled 105 (8): brez vnesenega kljuca Gemini (aktiven npr. Claude) je za klic glavna pot Vertex, ne »nadomestek«
+    private fun glavnaDela(d: Dejstva) = if (d.vertex) vertexDela(d) else kljucDela(d) || (d.kljucGemini == Kljuc.NI && vertexDela(d))
 
     /**
      * NALOGA-105: pot, prek katere klic dela, ko glavna (aktivni ponudnik: Vertex ali kljuc) dokazano ne dela; null = glavna dela,
