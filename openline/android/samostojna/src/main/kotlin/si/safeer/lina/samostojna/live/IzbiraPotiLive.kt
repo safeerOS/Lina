@@ -17,7 +17,8 @@ class IzbiraPotiLive(
     private val zaporedniNeuspehi = mutableMapOf<PotLive, Int>()
     private val konecPremora = mutableMapOf<PotLive, Long>()
 
-    fun izberi(): PotLive? {
+    // slepi pregled 113c (3): neuspeh tece pod vhodniMutex odjemalca, izberi in uspeh na drugih nitih - zemljevida samo pod tem zaklepom
+    @Synchronized fun izberi(): PotLive? {
         val zdaj = ura()
         for (pot in listOf(PotLive.VERTEX, PotLive.API_KLJUC)) {
             if (!naVoljo(pot)) continue
@@ -29,7 +30,7 @@ class IzbiraPotiLive(
         return null
     }
 
-    fun neuspeh(pot: PotLive) {
+    @Synchronized fun neuspeh(pot: PotLive) {
         val st = (zaporedniNeuspehi[pot] ?: 0) + 1
         zaporedniNeuspehi[pot] = st
         val eksponent = (st - 1).coerceIn(0, 4)
@@ -37,7 +38,7 @@ class IzbiraPotiLive(
         konecPremora[pot] = ura() + premor
     }
 
-    fun uspeh(pot: PotLive) {
+    @Synchronized fun uspeh(pot: PotLive) {
         zaporedniNeuspehi.remove(pot)
         konecPremora.remove(pot)
     }
