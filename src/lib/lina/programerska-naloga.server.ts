@@ -258,7 +258,9 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
 async function privzetZagon(root: string | undefined, mapa: string, preizkusi: string[], dom?: string): Promise<IzidZagona | { napaka: string }> {
   const { najdiNaPoti, ovojPeskovnikaZaMapo } = await import("./claude-naloge.server.ts");
   const { resolveDataDir } = await import("./store.server.ts");
-  const node = najdiNaPoti("node");
+  const najden = najdiNaPoti("node");
+  // drugi slepi pregled 100a: kanonicna pot (povezava nvm/volta pod skritim domom v peskovniku ne obstaja)
+  const node = najden ? await realpath(najden).catch(() => null) : null;
   if (!node) return { napaka: "programa node ni na poti, zato preizkusov ne morem pognati" };
   // slepi pregled 100a #1: dom je v peskovniku prazen (izpis gre modelu); Node pod domom (nvm) samo za branje
   const domPot = path.resolve(dom ?? homedir());

@@ -793,18 +793,39 @@ export async function ovojPreizkusa(root: string, o: Odvisnosti, mapa: string): 
  * lastnika) so prazen tmpfs (koda modela ne bere zgodovine lupine, nastavitev, dokumentov - izpis gre modelu); vidno je samo [beri] (samo za
  * branje, npr. Node pod ~/.nvm) in zapisljiva [mapa]. Sistemske mape (/usr, /etc, /opt) ostanejo samo za branje.
  */
-const KORENI_UPORABNIKA = ["/home", "/media", "/mnt", "/srv", "/root"];
+const KORENI_UPORABNIKA = ["/home", "/media", "/mnt", "/srv", "/root", "/var/log", "/var/mail"];
+/** Vrhnje mape sistema, ki ostanejo berljive (programi in knjiznice); vsak drug vrhnji priklop (npr. /data, /home2) se skrije. */
+const SISTEMSKI_VRH = new Set(["/", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/var", "/boot", "/proc", "/sys", "/dev", "/run", "/tmp", "/snap"]);
+
+/**
+ * Drugi slepi pregled 100a: lastnikovi podatki so lahko na drugem priklopu (/data, /storage, /home2) - vrhnja mapa vsakega priklopa
+ * gostitelja, ki ni sistemska, se v peskovniku naloge skrije. shortcut: priklop znotraj sistemske mape (npr. /opt/podatki) ostane berljiv;
+ * popolna zapora je seznam dovoljenih poti namesto --ro-bind / /.
+ */
+async function vrhoviTujihPriklopov(): Promise<string[]> {
+  const info = await readFile("/proc/self/mountinfo", "utf8").catch(() => "");
+  const vrhovi = new Set<string>();
+  for (const v of info.split("\n")) {
+    const tocka = v.split(" ")[4];
+    if (!tocka?.startsWith("/")) continue;
+    const vrh = `/${tocka.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8))).split("/")[1] ?? ""}`;
+    if (!SISTEMSKI_VRH.has(vrh)) vrhovi.add(vrh);
+  }
+  return [...vrhovi];
+}
 
 export async function ovojPeskovnikaZaMapo(root: string, o: Odvisnosti, mapa: string, d: { skrijDom?: string; beri?: string[] } = {}): Promise<string[] | null> {
   const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj());
   if (!bwrap) return null;
   const s = await preberi(root);
   const dom = d.skrijDom ? await kanonicna(d.skrijDom) : null;
-  const koreni = dom ? [...new Set([...(await Promise.all(KORENI_UPORABNIKA.map((p) => kanonicna(p)))).filter((p): p is string => !!p), dom])] : [];
+  const koreni = dom ? [...new Set([...(await Promise.all([...KORENI_UPORABNIKA, ...(await vrhoviTujihPriklopov())].map((p) => kanonicna(p)))).filter((p): p is string => !!p), dom])] : [];
   const pod = (p: string) => koreni.some((k) => p !== k && p.startsWith(`${k}/`));
+  // drugi slepi pregled 100a: [beri] ne sme odpreti doma ali prevec od njega (npr. ~/bin/node -> beri = dom; ~/.local/bin/node -> ~/.local)
+  const preSiroko = (p: string) => !!dom && (dom === p || dom.startsWith(`${p}/`) || (p.startsWith(`${dom}/`) && path.relative(dom, p).split("/").length < 2));
   // dom pod /home je ze skrit s /home; locen tmpfs samo za dom zunaj korenov
   const skrij = koreni.filter((k) => !pod(k));
-  const beri = dom ? (await Promise.all((d.beri ?? []).map((p) => kanonicna(p)))).filter((p): p is string => !!p && pod(p)) : [];
+  const beri = dom ? (await Promise.all((d.beri ?? []).map((p) => kanonicna(p)))).filter((p): p is string => !!p && pod(p) && !preSiroko(p)) : [];
   const ukaz = [
     bwrap, ...osnovaPeskovnika(), ...skrij.flatMap((k) => ["--tmpfs", k]), ...beri.flatMap((p) => ["--ro-bind", p, p]), ...(await skritoVPeskovniku(root, o, null)), "--bind", mapa, mapa, ...(await prekrij(await prepovedaneInKljuci(root, s))),
   ];

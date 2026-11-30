@@ -10,7 +10,7 @@ import { klicZNadomestnim, nacrtMozganov, type NacrtMozganov, type OznakaMozgano
 import { besediloPreklopa, klicPoVerigiZBesedilom, verigaAsistentke } from "./preklop-ponudnikov.server.ts";
 import { izlocitevVzrok, preskociNedelujocega, razlogNapakeModela, stanjeNedelujocega, zabeleziIzidModela } from "./preklop-ponudnikov.ts";
 import type { Kandidat } from "./izbira-mozganov.ts";
-import { idKandidata, rokPogovora } from "./izbira-mozganov.ts";
+import { idKandidata, oceniModel, rokPogovora } from "./izbira-mozganov.ts";
 import { IME_PONUDNIKA } from "./types.ts";
 import { randomBytes } from "node:crypto";
 import { hideSecret, callProvider } from "./providers.ts";
@@ -781,10 +781,18 @@ export async function asistentPogovor(
   if (programerska) {
     // slepi pregled 100a #6: nedelujocega (zdravje modelov) ne klice; izida NE belezi (majhna zahteva naloge bi vrnila model, ki v pogovoru
     // pade ob vsakem obratu - izpit 30. 11.: isti haiku 200 na majhni, 429 ERR_INPUT_LIMIT na pogovoru)
+    // drugi slepi pregled 100a: nadomestek samo enake ali vecje moci (nikoli tiho sibkejsi); brez njega Lina pove vzrok in nic ne klice
     const izbrani = await pogovorBrain(root);
-    const kandidat = izbrani && !stanjeNedelujocega("pogovor", izbrani)
+    const zdrav = (k: { provider: string; model: string }) => !stanjeNedelujocega("pogovor", k as Kandidat);
+    const mocIzbranega = izbrani ? oceniModel(izbrani.provider, izbrani.model).moc : -Infinity;
+    const kandidat = izbrani && zdrav(izbrani)
       ? izbrani
-      : ((await nacrtMozganov(root, { besedilo: novo }, { zaupno: true }).catch(() => null))?.red.find((k) => !stanjeNedelujocega("pogovor", k)) ?? izbrani);
+      : ((await nacrtMozganov(root, { besedilo: novo }, { zaupno: true }).catch(() => null))?.red.find((k) => zdrav(k) && oceniModel(k.provider, k.model).moc >= mocIzbranega) ?? null);
+    if (!kandidat && izbrani) {
+      const en = (await razresiJezikUporabnika(root)) === "en";
+      const opis = opisNedelujocegaModela(izbrani, en) ?? "";
+      return zakljuci(en ? `I am not starting the programming task now: the model ${izbrani.model} is ${opis} and there is no equally strong model. Try again in a few minutes or choose a model in Settings → AI.` : `Programerske naloge zdaj ne začnem: model ${izbrani.model} je ${opis}, enako močnega nadomestnega ni. Poskusite čez nekaj minut ali izberite model v Nastavitve → Možgani.`);
+    }
     if (!kandidat) return zakljuci(await razlogBrezAsistentke(root));
     const m = brezBrezplacnih(kandidat);
     const model = (system: string, text: string) => callProvider({ ...m, text, system, maxTokens: 4000, najvecZnakov: 6000, najvecVhoda: 30_000, vsebinaKlica: false, timeoutMs: 120_000 });

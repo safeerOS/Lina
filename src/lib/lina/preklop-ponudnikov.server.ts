@@ -5,7 +5,7 @@
  */
 import { idKandidata, type Kandidat } from "./izbira-mozganov.ts";
 import { urejenaVeriga } from "./izbira-mozganov.server.ts";
-import { ALIAS_LOKALNIH } from "./izbira-mozganov.ts";
+import { ALIAS_LOKALNIH, oceniModel } from "./izbira-mozganov.ts";
 import { activeBrain, kandidatiAsistentke } from "./keys.server.ts";
 import { rezervniKljuci } from "./kljuci-mozganov.server.ts";
 import { jeIzlocen, klicPoVerigi, kljucIzlocitve, ODKLOP_MS, stanjeNedelujocega, verigaPreklopa, zabeleziNadomestek, type NamenKlica } from "./preklop-ponudnikov.ts";
@@ -64,7 +64,9 @@ export async function verigaKlica(dir?: string): Promise<Mozgani[]> {
 export async function mozganiKlica(dir?: string): Promise<Mozgani | null> {
   const v = await verigaKlica(dir);
   // NALOGA-100a: najprej preverjeno delujoc (ne izlocen in ne nedelujoc za klic), sicer kot prej
-  return v.find((m) => !jeIzlocen(m) && !stanjeNedelujocega("klic", m)) ?? v.find((m) => !jeIzlocen(m)) ?? v[0] ?? null;
+  const prvi = v.find((m) => !jeIzlocen(m));
+  const moc = prvi ? oceniModel(prvi.provider, prvi.model).moc : -Infinity;
+  return v.find((m) => !jeIzlocen(m) && !stanjeNedelujocega("klic", m) && oceniModel(m.provider, m.model).moc >= moc) ?? prvi ?? v[0] ?? null;
 }
 
 export type IzidPreklopa = RezultatPonudnika & { mozgani?: Mozgani; preklop?: boolean; novaIzlocitev?: Mozgani[]; preskoceni?: Mozgani[] };

@@ -16,7 +16,7 @@ import { setupOwner } from "./auth.server.ts";
 import { izberiModelPogovora, saveBrain } from "./keys.server.ts";
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
 import { nastaviToplePovezave } from "./povezave.server.ts";
-import { pocistiIzlocitve } from "./preklop-ponudnikov.ts";
+import { NAPAK_DO_ODKLOPA, pocistiIzlocitve, zabeleziIzidModela } from "./preklop-ponudnikov.ts";
 import { vprasanjeOPotiKode } from "./projektne-poti.server.ts";
 import {
   izvediProgramerskoNalogo,
@@ -167,6 +167,16 @@ describe("izvedba iz pogovora: brez potrditve, v omejeni mapi, izid iz izpisa", 
     assert.match(izid ?? "", /uspelo je 15 od 15/);
     const [podmapa] = readdirSync(path.join(dom, "Lina-naloge"));
     assert.match(podmapa!, /^\d{8}-\d{6}$/);
+  });
+});
+
+describe("drugi slepi pregled: nedelujoc izbrani model brez enako mocnega nadomestka", () => {
+  it("naloga se ne zacne, model se ne klice, lastnik izve vzrok", async () => {
+    const { dir, token } = await pripravi();
+    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("pogovor", { provider: "claude", model: "claude-sonnet-5-5" }, { ok: false, sporocilo: "Ponudnik je zavrnil klic (503)." });
+    const r = await asistentPogovor(KRATKA, token, dir);
+    assert.match(besedilaLine(r).at(-1)!, /Programerske naloge zdaj ne začnem: model claude-sonnet-5-5 je nedelujoč od \d\d:\d\d, napaka 503/);
+    assert.equal(modelnihKlicev, 0);
   });
 });
 
