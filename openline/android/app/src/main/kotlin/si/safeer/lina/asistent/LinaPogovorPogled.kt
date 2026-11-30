@@ -80,6 +80,8 @@ class LinaPogovorPogled(
     private val sistem = SistemskiNadzorAndroid(a)
     private val soglasja = SistemskiNadzorAndroid.soglasja(a)
     private var asistent: Asistent? = null
+    /** NALOGA-114a: tekoce upravljanje aplikacije (najvec eno hkrati); Ustavi je v obvestilu. */
+    @Volatile private var zankaAplikacije: si.safeer.lina.samostojna.mika.ZankaUpravljanja? = null
     private var asistentDan: LocalDate? = null
     private var caka = false
     /** Sporocila na zaslonu (true = Lina). Ob zagonu se nalozi zadnjih [NAJVEC_PRIKAZANIH] iz trajnega pogovora. */
@@ -489,7 +491,7 @@ class LinaPogovorPogled(
             racunalnikSeznanjen = racunalnikSeznanjen, razlicica = si.safeer.lina.BuildConfig.VERSION_NAME,
             koledar = KoledarIzvajalec(KoledarAndroid(a)), seja = SpominPogovorovPogled.seja(a),
             zapiski = { vidniZapiski(zapiski.beri()).map { it.besedilo } }, tockeNaloge = { TockeNalog.vklopljeno(a) }, sistem = sistem,
-            novice = bralnikNovic).also { asistent = it; asistentDan = danes }
+            novice = bralnikNovic, upravljanje = { UpravljanjeAplikacij.naVoljo(a) }).also { asistent = it; asistentDan = danes }
     }
 
     /** Enkrat (ob prvem pogovoru) vpraša za dovoljenje branja koledarja; zavrnitev se ne ponavlja (orodje takrat pove, da dovoljenja ni). */
@@ -824,6 +826,7 @@ class LinaPogovorPogled(
                     is Odgovor.NalogaRacunalniku ->
                         if (asist.zadnjiObratPoOrodjih) { potrdiNalogoRacunalniku(asist, odgovor.besedilo); a.getString(R.string.local_task_proposed, odgovor.besedilo) }
                         else { predajNalogo(asist, odgovor.besedilo); a.getString(R.string.local_task_preverjam) }
+                    is Odgovor.UpravljajAplikacijo -> upravljajAplikacijo(asist, odgovor)
                     is Odgovor.Napaka -> when (odgovor.sporocilo) {
                         "Brez povezave" -> a.getString(R.string.local_err_offline)
                         "Prijava poteka" -> { google.odjava(); a.getString(R.string.local_google_relogin) }
@@ -927,6 +930,58 @@ class LinaPogovorPogled(
     }
 
     /** Naloga za racunalnik iz nezaupane seje: vedno potrditev (brez »Velja za podobne«), okno zavrne dotike skozi prekrivno plast. */
+    /**
+     * NALOGA-114a: zacetek upravljanja aplikacije. Naloga iz nezaupane seje (splet, priponka, prejsnji zaslon) se zacne sele po
+     * lastnikovi potrditvi; brez obvestil (gumb Ustavi, potrditve) se ne zacne. Vrne besedilo za klepet.
+     */
+    private fun upravljajAplikacijo(asist: Asistent, o: Odgovor.UpravljajAplikacijo): String {
+        if (!UpravljanjeAplikacij.naVoljo(a) || UpravljanjeAplikacij.klicTece(a)) return a.getString(R.string.app_ctrl_unavailable)
+        if (zankaAplikacije != null) return a.getString(R.string.app_ctrl_busy)
+        if (a.getSystemService(android.app.NotificationManager::class.java)?.areNotificationsEnabled() != true) return a.getString(R.string.app_ctrl_no_notifications)
+        if (asist.zadnjiObratPoOrodjih) {
+            android.app.AlertDialog.Builder(a)
+                .setTitle(R.string.app_ctrl_start_title)
+                .setMessage(a.getString(R.string.app_ctrl_start_msg, o.naloga.take(300)))
+                .setPositiveButton(R.string.app_ctrl_start) { _, _ -> zazeniUpravljanje(asist, o) }
+                .setNegativeButton(R.string.app_ctrl_deny, null)
+                .pokaziVarno()
+            return a.getString(R.string.app_ctrl_start_title)
+        }
+        zazeniUpravljanje(asist, o)
+        return a.getString(R.string.app_ctrl_started, o.naloga.take(300))
+    }
+
+    private fun zazeniUpravljanje(asist: Asistent, o: Odgovor.UpravljajAplikacijo) {
+        if (zankaAplikacije != null || !UpravljanjeAplikacij.naVoljo(a)) return
+        // Drevo zaslona gre samo lastnikovemu izbranemu ponudniku (brez usmerjanja med ponudniki).
+        val odjemalec = odjemalecAsistentke(usmerjeno = false)
+        lateinit var zanka: si.safeer.lina.samostojna.mika.ZankaUpravljanja
+        val obvestilo = ObvestiloUpravljanja(a, o.naloga) { zanka.ustavi() }
+        val vir = AdbZaslonVir(a) { zanka.jeUstavljena }
+        zanka = si.safeer.lina.samostojna.mika.ZankaUpravljanja(odjemalec, vir, { obvestilo.potrdi(it) },
+            vklopljeno = { UpravljanjeAplikacij.vklopljeno(a) && !UpravljanjeAplikacij.klicTece(a) })
+        zankaAplikacije = zanka
+        obvestilo.zacni()
+        Thread({
+            val porocilo = try {
+                ObvestiloUpravljanja.porocilo(a, zanka.zazeni(o.naloga, o.vnosLastnika))
+            } catch (e: Exception) {
+                a.getString(R.string.app_ctrl_res_failed)
+            } finally {
+                obvestilo.koncaj()
+            }
+            glavna.post {
+                zankaAplikacije = null
+                // Porocilo (s povzetkom z zaslona) ostane samo v tem pogovoru: ne v trajni pogovor in ne v sinhronizacijo.
+                // Na niti pogovora (kot povej), da se zgodovina Asistenta ne spreminja socasno.
+                nit.execute { asist.zapisiUpravljanje(porocilo) }
+                if (a.isFinishing) return@post
+                sporocila += true to porocilo
+                osvezi()
+            }
+        }, "lina-upravljanje").apply { isDaemon = true }.start()
+    }
+
     private fun potrdiNalogoRacunalniku(asist: Asistent, besedilo: String) {
         android.app.AlertDialog.Builder(a)
             .setTitle(R.string.local_task_confirm_title)
