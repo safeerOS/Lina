@@ -239,12 +239,14 @@ describe("NALOGA-91: meja vhoda lastnega streznika pri vprasanju", () => {
   it("vprasanje z veliko dolgimi zadetki: zahteva ostane v 4000 znakih in vprasanje je na koncu celo", async () => {
     const { dir, token, zvezek } = await pripravi();
     const dolg = Array.from({ length: 8 }, (_, i) => `Garancija za popravila kotla ${"in servis ".repeat(55)}velja po pogodbi ${i + 1}.`).join("\n\n");
-    jeStanje(await dodajVir(token, zvezek, { vrsta: "besedilo", ime: "Dolgi pogoji", besedilo: dolg }, dir));
+    jeStanje(await dodajVir(token, zvezek, { vrsta: "besedilo", ime: `Dolgi pogoji ${"z".repeat(140)}`, besedilo: dolg }, dir));
     odgovor = "Garancija za popravila kotla velja po pogodbi [V1].";
     await vprasajZvezek(token, zvezek, "Kako velja garancija za popravila kotla?", dir);
     assert.equal(zahteve.length, 1);
     assert.ok(zahteve[0]!.user.length <= MEJA_VHODA_LASTNI, `dolzina ${zahteve[0]!.user.length}`);
     assert.ok(zahteve[0]!.user.endsWith("Kako velja garancija za popravila kotla?"));
+    // pozitivna kontrola: brez krajsanja bi bilo vec kot 4000 znakov (sest zadetkov z dolgo glavo)
+    assert.ok((zahteve[0]!.user.match(/^\[V\d+\]/gm) ?? []).length < 6);
   });
 });
 
