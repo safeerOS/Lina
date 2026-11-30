@@ -497,3 +497,63 @@ describe("naloga 97d/8: nova razlicica OmniRoute v novo rezo, stara ostane, dokl
     await odstraniOmniroute(n.token, n.dir);
   });
 });
+
+describe("naloga 97d/8: najdbe slepega pregleda nadgradnje", () => {
+  const klicevNpm = (dir: string) => json<unknown[]>(path.join(korenOmniroute(dir), "npm-klici.json")).length;
+
+  async function namescenaStara() {
+    await ustaviOmniroute();
+    const n = await nova();
+    await namestiOmniroute(n.token, n.dir, odvisnosti());
+    await pocakajNamestitev();
+    await ustaviOmniroute();
+    writeFileSync(path.join(korenOmniroute(n.dir), "koncano"), "3.8.40\n");
+    return n;
+  }
+
+  it("#1: med klicem nadgradnja OmniRoute ne ustavi (stara odgovarja, dokler klic tece), po koncu klica preklopi", async () => {
+    const n = await namescenaStara();
+    const med: number[] = [];
+    let klici = 3;
+    const klic = {
+      korakMs: 20,
+      tece: async () => {
+        if (klici-- <= 0) return false;
+        med.push(await fetch(`http://127.0.0.1:${vrata}/v1/models`, { headers: { authorization: `Bearer ${LAZNI_KLJUC}` } }).then((r) => r.status, () => 0));
+        return true;
+      },
+    };
+    await zazeniObZagonu(n.dir, { ...odvisnosti(), klic });
+    await pocakajNamestitev();
+    assert.deepEqual(med, [200, 200, 200], "stara mora odgovarjati ves cas klica");
+    const st = await stanjeNamestitve(n.token, n.dir);
+    assert.equal(st.napaka, null);
+    assert.equal(JSON.parse(readFileSync(path.join(korenOmniroute(n.dir), "koncano"), "utf8")).mapa, "nadgradnja");
+    await ustaviOmniroute();
+    await odstraniOmniroute(n.token, n.dir);
+  });
+
+  it("#2: neuspela nadgradnja se ob naslednjem zagonu Line ne ponovi (brez prenosa); gumb v vmesniku jo poskusi znova", async () => {
+    const n = await namescenaStara();
+    writeFileSync(path.join(n.dir, "nova-pade"), "1");
+    await zazeniObZagonu(n.dir, odvisnosti());
+    await pocakajNamestitev();
+    rmSync(path.join(n.dir, "nova-pade"));
+    assert.match((await stanjeNamestitve(n.token, n.dir)).napaka ?? "", /prejšnjo/);
+    assert.equal(klicevNpm(n.dir), 2);
+    await ustaviOmniroute();
+    await zazeniObZagonu(n.dir, odvisnosti());
+    await pocakajNamestitev();
+    assert.equal(klicevNpm(n.dir), 2, "ob zagonu Line brez ponovnega prenosa");
+    assert.equal((await stanjeNamestitve(n.token, n.dir)).tece, true, "stara tece");
+    await namestiOmniroute(n.token, n.dir, odvisnosti());
+    await pocakajNamestitev();
+    assert.equal(klicevNpm(n.dir), 3, "gumb poskusi znova");
+    const st = await stanjeNamestitve(n.token, n.dir);
+    assert.equal(st.napaka, null);
+    assert.equal(st.pripravljeno, true);
+    assert.equal(existsSync(path.join(korenOmniroute(n.dir), "nadgradnja-neuspela")), false);
+    await ustaviOmniroute();
+    await odstraniOmniroute(n.token, n.dir);
+  });
+});

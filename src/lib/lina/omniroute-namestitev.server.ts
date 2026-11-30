@@ -71,6 +71,10 @@ const NADGRADNJA = "nadgradnja";
 /** Rezo sestavljajo te mape (dom in oznake so skupni korenu). */
 const VSEBINA_REZE = ["app", "npm", "npm.zacasno", "brskalniki", "prenos", "podatki"] as const;
 type Koncano = { oznaka: string; mapa: "" | typeof NADGRADNJA; staraOblika: boolean };
+/** Oznaka zaklepa, katerega nadgradnja ni uspela (ob zagonu Line se ne ponovi). */
+const NEUSPELA = "nadgradnja-neuspela";
+/** Nadgradnja pocaka konec klica najvec toliko (zapis aktivnega klica brez konca ne sme ustaviti nadgradnje za vedno). */
+const NAJDLJE_CAKANJA_KLICA_MS = 60 * 60_000;
 const SKRIVNOSTI = "omniroute-lokalno.json";
 const AAD = "lina-omniroute-lokalno";
 /** Izmerjeno na testnem PC 26. 11. 2026: app ~2,9 GB + predpomnilnik npm + brskalnik; zahtevamo rezervo. */
@@ -107,6 +111,8 @@ export type Odvisnosti = {
   brskalnik?: { odtisi: Readonly<Record<string, string>> | null };
   /** Naloga 87 (R3-4, R3-17): kdo posluša na vratih (privzeto /proc/net na Linuxu; preizkus: nadomestek). */
   vrataDrzi?: { tuj: (vrata: number) => Promise<boolean>; zunajZanke: (vrata: number) => Promise<boolean> };
+  /** Naloga 97d/8: ali tece klic (privzeto voice.server klicTece); nadgradnja do konca klica OmniRoute ne ustavi. */
+  klic?: { tece: () => boolean | Promise<boolean>; korakMs?: number; najvecMs?: number };
 };
 
 export function privzeteOdvisnosti(): Odvisnosti {
@@ -405,12 +411,12 @@ function sledi(otrok: ChildProcess): ChildProcess {
  * to res nas proces (delovna mapa = nas dist). Brez /proc (Windows) ga ne ustavi.
  */
 /** PID iz streznik.pid samo, ce je delovna mapa procesa nas dist (realpath: pot podatkov je lahko simbolna povezava). */
-async function nasProces(koren: string): Promise<number | null> {
+async function nasProces(koren: string, reze: readonly string[] = [koren, path.join(koren, NADGRADNJA)]): Promise<number | null> {
   const pid = Number((await readFile(path.join(koren, "streznik.pid"), "utf8").catch(() => "")).trim());
   if (!Number.isInteger(pid) || pid <= 1) return null;
   const cwd = await readlink(`/proc/${pid}/cwd`).catch(() => "");
-  // naloga 97d/8: nas je proces iz katere koli reze (koren ali koren/nadgradnja)
-  for (const reza of [koren, path.join(koren, NADGRADNJA)]) {
+  // naloga 97d/8: za ustavitev sirote je nas proces iz katere koli reze; za prevzem samo iz zahtevane (slepi pregled 97d #3)
+  for (const reza of reze) {
     const dist = await realpath(path.join(reza, "app", "node_modules", "omniroute", "dist")).catch(() => null);
     if (dist && cwd === dist) return pid;
   }
@@ -461,7 +467,8 @@ async function zazeniEnkrat(root: string, odv: Odvisnosti, mapa?: Koncano["mapa"
   if (!(await vrataProsta(odv.vrata))) {
     // Na vratih ze nekaj tece: prevzamemo ga samo, ce je nas proces (streznik.pid + delovna mapa) in sprejme nas kljuc; tujega ne ustavimo
     // in mu kljuca ne posljemo (pregled 2, CodeRabbit: odgovor seznama ni dokaz lastnistva).
-    const pid = await nasProces(koren);
+    // slepi pregled 97d #3: prevzem samo procesa iz zahtevane reze (sicer bi nadgradnja »potrdila« staro, ki se se ustavlja)
+    const pid = await nasProces(koren, [mapaReze(koren, mapa ?? (await preberiKoncano(koren))?.mapa ?? "")]);
     const modeli = pid && sk.kljuc && !(await (odv.vrataDrzi?.tuj ?? tujPoslusalec)(odv.vrata)) ? await seznamModelov(odv, naslov, sk.kljuc) : null;
     if (pid && modeli && modeli.length > 0) {
       s.sirotaPid = pid;
@@ -610,6 +617,11 @@ async function nadgradi(root: string, odv: Odvisnosti, k: Koncano, nastavi: (k: 
   await pocistiRezo(koren, nova);
   await namestiDatoteke(root, odv, nastavi, nova);
   await g().zaganjam?.catch(() => undefined);
+  // slepi pregled 97d #1: ne ustavi OmniRoute sredi klica (pogovor klica gre lahko prek njega); najvec NAJDLJE_CAKANJA_KLICA_MS, potem preklop
+  const klic = odv.klic ?? { tece: async () => (await import("./voice.server.ts")).klicTece(root) };
+  for (const konec = Date.now() + (klic.najvecMs ?? NAJDLJE_CAKANJA_KLICA_MS); (await klic.tece()) && Date.now() < konec; ) {
+    await new Promise((ok) => setTimeout(ok, klic.korakMs ?? 5000));
+  }
   await ustaviOmniroute();
   await ustaviSiroto(koren);
   const podatki = path.join(mapaReze(koren, k.mapa), "podatki");
@@ -622,10 +634,14 @@ async function nadgradi(root: string, odv: Odvisnosti, k: Koncano, nastavi: (k: 
     await ustaviOmniroute();
     await pocistiRezo(koren, nova);
     await zazeniNamescenega(root, odv, k.mapa).catch(() => undefined);
+    // slepi pregled 97d #2: ob zagonu Line se ista neuspela nadgradnja ne ponavlja (~3 GB in prekinitev); gumb v vmesniku jo poskusi znova
+    await writeFile(path.join(koren, NEUSPELA), `${OZNAKA_ZAKLEPA}\n`).catch(() => undefined);
     throw new NapakaNamestitve("Nova različica OmniRoute se ni odzvala, zato Lina še naprej uporablja prejšnjo (ostala je nameščena).");
   }
   await zapisiKoncano(koren, nova);
-  await pocistiRezo(koren, k.mapa);
+  await rm(path.join(koren, NEUSPELA), { force: true });
+  // slepi pregled 97d #4: preklop je ze zapisan; neuspelo brisanje (Windows EBUSY) ni napaka, ostanek pobere naslednja nadgradnja
+  await pocistiRezo(koren, k.mapa).catch(() => undefined);
 }
 
 /**
@@ -802,6 +818,7 @@ export async function zazeniObZagonu(dir?: string, odv: Odvisnosti = privzeteOdv
   const koncano = await preberiKoncano(path.join(root, MAPA));
   const s = g();
   if (!koncano || ujemaZaklep(koncano) || s.vTeku) return;
+  if ((await readFile(path.join(root, MAPA, NEUSPELA), "utf8").catch(() => "")).trim() === OZNAKA_ZAKLEPA) return;
   s.koraki = zacetniKoraki();
   s.napaka = null;
   s.vrata = odv.vrata;
