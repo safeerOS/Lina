@@ -348,17 +348,22 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
 export const MEJA_POMNILNIKA_MB = 1024;
 const NAJVEC_PROCESOV = 64;
 const MEJA_CPU_S = 120;
-let predponaSystemd: Promise<string[]> | null = null;
-/** systemd-run --user --scope z mejami, ce uporabniski systemd zares zazene enoto; sicer [] (meje prlimit ostanejo). */
-function omejitevEnote(najdi: (ime: string) => string | null): Promise<string[]> {
-  predponaSystemd ??= (async () => {
+const KVOTA_CPU = "200%";
+/** NALOGA-100c B2: uspeh velja do ponovnega zagona; neuspeh samo RAZMIK_PONOVNE_ENOTE_MS (prvi poskus lahko pade zaradi obremenitve). */
+const RAZMIK_PONOVNE_ENOTE_MS = 60_000;
+let predponaSystemd: { p: Promise<string[]>; cas: number } | null = null;
+const preveriEnoto = (p: string[]) => new Promise<boolean>((r) => execFile(p[0]!, [...p.slice(1), "/bin/true"], { timeout: 10_000, windowsHide: true }, (e) => r(!e)));
+/** systemd-run --user --scope z mejami (pomnilnik vkljucno s tmpfs, procesi, CPU), ce uporabniski systemd zares zazene enoto; sicer []. */
+export async function omejitevEnote(najdi: (ime: string) => string | null, preveri: (p: string[]) => Promise<boolean> = preveriEnoto, zdaj = Date.now()): Promise<string[]> {
+  if (predponaSystemd && ((await predponaSystemd.p).length || zdaj - predponaSystemd.cas < RAZMIK_PONOVNE_ENOTE_MS)) return predponaSystemd.p;
+  const p = (async () => {
     const sr = najdi("systemd-run");
     if (!sr) return [];
-    const p = [sr, "--user", "--scope", "--quiet", "-p", `MemoryMax=${MEJA_POMNILNIKA_MB}M`, "-p", "MemorySwapMax=0", "-p", `TasksMax=${NAJVEC_PROCESOV}`, "--"];
-    const ok = await new Promise<boolean>((r) => execFile(p[0]!, [...p.slice(1), "/bin/true"], { timeout: 10_000, windowsHide: true }, (e) => r(!e)));
-    return ok ? p : [];
+    const ukaz = [sr, "--user", "--scope", "--quiet", "-p", `MemoryMax=${MEJA_POMNILNIKA_MB}M`, "-p", "MemorySwapMax=0", "-p", `TasksMax=${NAJVEC_PROCESOV}`, "-p", `CPUQuota=${KVOTA_CPU}`, "--"];
+    return (await preveri(ukaz)) ? ukaz : [];
   })();
-  return predponaSystemd;
+  predponaSystemd = { p, cas: zdaj };
+  return p;
 }
 
 /** Ukaz za zagon [program] z Node v peskovniku z mejami; mapa je v peskovniku SAMO ZA BRANJE (NALOGA-100c CR7/A16). */

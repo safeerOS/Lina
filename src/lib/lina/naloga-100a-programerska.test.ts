@@ -370,6 +370,18 @@ describe("NALOGA-100c A15: lastnik z angleskim vmesnikom dobi angleska sporocila
   });
 });
 
+describe("NALOGA-100c B2 (slepi pregled): neuspel poskus systemd-run se ne zapomni za vedno", () => {
+  it("prvi poskus ne uspe -> brez enote; cez 60 s nov poskus uspe -> enota z MemoryMax, TasksMax in CPUQuota", async () => {
+    const { omejitevEnote } = await import("./programerska-naloga.server.ts");
+    const najdi = () => "/usr/bin/systemd-run";
+    const t0 = 5_000_000_000_000;
+    assert.deepEqual(await omejitevEnote(najdi, async () => false, t0), []);
+    assert.deepEqual(await omejitevEnote(najdi, async () => true, t0 + 1000), [], "kratek razmik: ne preverja ob vsakem zagonu");
+    const p = await omejitevEnote(najdi, async () => true, t0 + 61_000);
+    assert.ok(p.includes("TasksMax=64") && p.some((x) => x.startsWith("MemoryMax=")) && p.some((x) => x.startsWith("CPUQuota=")), p.join(" "));
+  });
+});
+
 describe("NALOGA-100c A13: prepovedane mape veljajo za pripravo mape tudi brez podpisanega seznama (strozje, fail-closed)", () => {
   it("nepodpisan seznam prepovedanih: mapa v prepovedani se ne ustvari", async () => {
     const { dir, token, dom } = await pripravi();
