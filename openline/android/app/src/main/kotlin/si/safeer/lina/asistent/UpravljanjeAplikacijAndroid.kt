@@ -24,6 +24,7 @@ import si.safeer.lina.samostojna.mika.Dejanje
 import si.safeer.lina.samostojna.mika.DrevoZaslona
 import si.safeer.lina.samostojna.mika.IzidUpravljanja
 import si.safeer.lina.samostojna.mika.PorociloUpravljanja
+import si.safeer.lina.samostojna.mika.Smer
 import si.safeer.lina.samostojna.mika.Potrditev
 import si.safeer.lina.samostojna.mika.Tveganje
 import si.safeer.lina.samostojna.mika.UkaziAdb
@@ -74,6 +75,8 @@ class AdbZaslonVir(c: Context, private val ustavljeno: () -> Boolean) : ZaslonVi
     /** Izpis ukaza, omejen po velikosti in casu; Ustavi prekine branje. */
     private fun ukaz(cmd: String, najvecBajtov: Int, rokMs: Long): String? {
         val adb = povezava() ?: return null
+        // Ustavi med ponovno povezavo (autoConnect do 8 s): ukaz se ne sme več začeti (CodeRabbit 114a, 1).
+        if (ustavljeno()) return null
         val tok = runCatching { adb.openStream("shell:$cmd") }.getOrNull() ?: return null
         return try {
             val vhod = tok.openInputStream()
@@ -139,10 +142,10 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
         }
     }
 
-    fun obvestilaDovoljena(): Boolean = nm?.areNotificationsEnabled() == true
-
     fun zacni() {
         nm?.createNotificationChannel(NotificationChannel(KANAL, k.getString(R.string.app_ctrl_channel), NotificationManager.IMPORTANCE_HIGH))
+        // Lastnik je blokiral samo ta kanal: brez vidnega Ustavi in potrditev zanka ne sme teči (CodeRabbit 114a, 3).
+        check(obvestilaDovoljena(k)) { "kanal obvestil blokiran" }
         val filter = IntentFilter(akcija)
         if (Build.VERSION.SDK_INT >= 33) k.registerReceiver(sprejemnik, filter, Context.RECEIVER_NOT_EXPORTED)
         else k.registerReceiver(sprejemnik, filter, null, null)
@@ -205,12 +208,19 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
     /** Opis dejanja za lastnika: sestavi ga koda (vrsta dejanja + napis cilja z zaslona, skrajšan), ne model. */
     private fun opisDejanja(p: Potrditev): String {
         val cilj = DrevoZaslona.enaVrstica(p.cilj).take(60)
+        // Besedila iz virov v jeziku vmesnika (CodeRabbit 114a, 5).
         return when (val d = p.dejanje) {
-            is Dejanje.Tap -> "tap »$cilj«"
-            is Dejanje.Vnos -> "vnos (${d.besedilo.length}) »$cilj«"
-            is Dejanje.Odpri -> "odpri ${d.paket}"
-            is Dejanje.Drsi -> "drsi ${d.smer.name.lowercase()}"
-            else -> d.zaDnevnik()
+            is Dejanje.Tap -> k.getString(R.string.app_ctrl_act_tap, cilj)
+            is Dejanje.Vnos -> k.getString(R.string.app_ctrl_act_input, d.besedilo.length, cilj)
+            is Dejanje.Odpri -> k.getString(R.string.app_ctrl_act_open, d.paket)
+            is Dejanje.Drsi -> k.getString(R.string.app_ctrl_act_scroll, k.getString(when (d.smer) {
+                Smer.GOR -> R.string.app_ctrl_dir_up
+                Smer.DOL -> R.string.app_ctrl_dir_down
+                Smer.LEVO -> R.string.app_ctrl_dir_left
+                Smer.DESNO -> R.string.app_ctrl_dir_right
+            }))
+            is Dejanje.Nazaj -> k.getString(R.string.app_ctrl_act_back)
+            is Dejanje.Konec -> "" // konec nikoli ne gre v potrditev (ZankaUpravljanja)
         }
     }
 
@@ -221,6 +231,12 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
         private const val SEJA = "seja"
         private const val DEJANJE = "dejanje"
         private const val ZETON = "zeton"
+
+        /** Obvestila aplikacije IN kanal upravljanja niso blokirana (kanal, ki še ne obstaja, ni blokiran). */
+        fun obvestilaDovoljena(c: Context): Boolean {
+            val nm = c.getSystemService(NotificationManager::class.java) ?: return false
+            return nm.areNotificationsEnabled() && nm.getNotificationChannel(KANAL)?.importance != NotificationManager.IMPORTANCE_NONE
+        }
 
         fun tveganje(t: Tveganje): Int = when (t) {
             Tveganje.PLACILO -> R.string.app_ctrl_risk_pay

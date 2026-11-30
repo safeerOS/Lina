@@ -943,6 +943,15 @@
     <string name="app_ctrl_risk_login">Prijava ali geslo</string>
     <string name="app_ctrl_risk_captcha">CAPTCHA</string>
     <string name="app_ctrl_risk_unknown">Nejasno dejanje</string>
+    <string name="app_ctrl_act_tap">Tapni »%1$s«</string>
+    <string name="app_ctrl_act_input">Vpiši (%1$d znakov) v »%2$s«</string>
+    <string name="app_ctrl_act_open">Odpri %1$s</string>
+    <string name="app_ctrl_act_scroll">Podrsaj %1$s</string>
+    <string name="app_ctrl_dir_up">gor</string>
+    <string name="app_ctrl_dir_down">dol</string>
+    <string name="app_ctrl_dir_left">levo</string>
+    <string name="app_ctrl_dir_right">desno</string>
+    <string name="app_ctrl_act_back">Nazaj</string>
     <string name="app_ctrl_unavailable">Upravljanje aplikacij ni na voljo: vklopi ga v Nastavitve › Dovoljenja in seznani lupino ADB (brezžično odpravljanje napak, Wi-Fi). Med klicem ne deluje.</string>
     <string name="app_ctrl_no_notifications">Za upravljanje aplikacij Lina potrebuje obvestila (gumb Ustavi in potrditve). Dovoli jih v nastavitvah telefona.</string>
     <string name="app_ctrl_busy">Lina že upravlja aplikacijo. Najprej jo ustavi.</string>

@@ -935,6 +935,15 @@
     <string name="app_ctrl_risk_login">Inicio de sesión o contraseña</string>
     <string name="app_ctrl_risk_captcha">CAPTCHA</string>
     <string name="app_ctrl_risk_unknown">Acción poco clara</string>
+    <string name="app_ctrl_act_tap">Tocar «%1$s»</string>
+    <string name="app_ctrl_act_input">Escribir (%1$d caracteres) en «%2$s»</string>
+    <string name="app_ctrl_act_open">Abrir %1$s</string>
+    <string name="app_ctrl_act_scroll">Desplazar hacia %1$s</string>
+    <string name="app_ctrl_dir_up">arriba</string>
+    <string name="app_ctrl_dir_down">abajo</string>
+    <string name="app_ctrl_dir_left">la izquierda</string>
+    <string name="app_ctrl_dir_right">la derecha</string>
+    <string name="app_ctrl_act_back">Atrás</string>
     <string name="app_ctrl_unavailable">El manejo de apps no está disponible: actívalo en Ajustes › Permisos y vincula el shell ADB (depuración inalámbrica, Wi-Fi). No funciona durante una llamada.</string>
     <string name="app_ctrl_no_notifications">Para manejar apps Lina necesita notificaciones (botón Detener y confirmaciones). Permítelas en los ajustes del teléfono.</string>
     <string name="app_ctrl_busy">Lina ya está manejando una app. Deténla primero.</string>
