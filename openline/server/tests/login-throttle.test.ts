@@ -112,6 +112,21 @@ describe("AttemptThrottle", () => {
     expect(vrstice[0]).toContain("tunel-neznan");
   });
 
+  it("anonimni tunel in prepoznani odjemalci imajo loceni globalni meji (NALOGA-98d, T2)", () => {
+    for (const meje of [LOGIN_LIMITS, PAIRING_LIMITS]) {
+      const prijava = meje === LOGIN_LIMITS;
+      const c = ura();
+      const t = new AttemptThrottle({ ...meje, now: c.now, log: () => {} });
+      for (let i = 0; i < meje.globalPerMinute; i++) poskusi(t, TUNEL, prijava ? `r${i}@x` : undefined, 1);
+      expect(t.allowed(TUNEL, prijava ? "nov@example.com" : undefined)).toBe(false); // znano: tunel brez glave ostane skupen
+      expect(t.allowed(ip("198.51.100.7"), prijava ? "nov@example.com" : undefined)).toBe(true);
+      const t2 = new AttemptThrottle({ ...meje, now: c.now, log: () => {} });
+      for (let i = 0; i < meje.globalPerMinute; i++) poskusi(t2, ip(`10.3.${i >> 8}.${i & 255}`), prijava ? `r${i}@x` : undefined, 1);
+      expect(t2.allowed(ip("198.51.100.7"), prijava ? "nov@example.com" : undefined)).toBe(false);
+      expect(t2.allowed(TUNEL, prijava ? "nov@example.com" : undefined)).toBe(true);
+    }
+  });
+
   it("neznan odjemalec tunela se steje samo v racun in globalno", () => {
     const c = ura();
     const t = new AttemptThrottle({ ...LOGIN_LIMITS, now: c.now, log: () => {} });

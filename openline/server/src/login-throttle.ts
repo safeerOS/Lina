@@ -8,7 +8,8 @@ import { isIP } from "node:net";
  * Prej je bila meja ena za ves streznik (10 napak na minuto): napadalec je z 10 napacnimi gesli zaklenil prijavo vsem.
  * Zdaj se steje loceno po odjemalcu (IP) in po racunu, s postopnim podaljsevanjem cakanja. Zavrnjen poskus se ne steje
  * in ne klice preverbe gesla. Globalna meja ostane kot zadnja varovalka nad mejo enega odjemalca: en napadalec z znanim
- * IP je ne doseze; brez TRUSTED_PROXY_HEADER pa so vsi obiskovalci tunela en neznan odjemalec in en napadalec jo lahko.
+ * IP je ne doseze; brez TRUSTED_PROXY_HEADER pa so vsi obiskovalci tunela en neznan odjemalec in en napadalec jo lahko
+ * (samo za neznane obiskovalce tunela: ti imajo svoje globalno okno, prepoznani odjemalci svoje).
  * Kogar napadalec ne more zakleniti: neposredno prijavo na tem racunalniku (brez tunela; zanjo velja samo lastno vedro
  * "local", ne meja racuna in ne globalna) in napravo, ki se je v ta racun ze prijavila (piskotek znane naprave, glej
  * AuthService): zanjo velja samo lastno vedro znanih naprav tega racuna, ki ga napadalec brez piskotka ne doseze.
@@ -164,7 +165,8 @@ export class AttemptThrottle {
   private readonly accounts?: Buckets;
   /** Loceno od `accounts`: e-posta je poljuben niz, zato si kljuca ne smeta deliti prostora (NALOGA-98d, T1). */
   private readonly knownDevices?: Buckets;
-  private globalFailures: number[] = [];
+  /** Loceni okni: poplava anonimnega tunela (brez zaupane glave) ne zaklene prepoznanih odjemalcev in obratno (NALOGA-98d, T2). */
+  private globalFailures: Record<"anon" | "ident", number[]> = { anon: [], ident: [] };
   private readonly now: () => number;
   private readonly log: (line: string) => void;
   private lastLog = Number.NEGATIVE_INFINITY;
@@ -195,8 +197,9 @@ export class AttemptThrottle {
     if (client.local) return true;
     const acc = this.accountKey(account);
     if (acc && this.accounts && this.accounts.waitMs(acc, now) > 0) return false;
-    this.globalFailures = this.globalFailures.filter((at) => now - at < 60_000);
-    if (this.globalFailures.length < this.options.globalPerMinute) return true;
+    const window = client.key ? "ident" : "anon";
+    this.globalFailures[window] = this.globalFailures[window].filter((at) => now - at < 60_000);
+    if (this.globalFailures[window].length < this.options.globalPerMinute) return true;
     // Razprsen napad (veliko racunov ali naslovov) ne sprozi nobenega vedra: zapis ob globalni zavrnitvi.
     this.suspicious(now, client, account, `globalna meja ${this.options.globalPerMinute}/min`);
     return false;
@@ -222,7 +225,7 @@ export class AttemptThrottle {
         const wait = this.accounts.fail(acc, now);
         if (wait) waits.push(`racun cakanje=${Math.ceil(wait / 1000)}s`);
       }
-      this.globalFailures.push(now);
+      this.globalFailures[client.key ? "ident" : "anon"].push(now);
     }
     if (waits.length) this.suspicious(now, client, account, waits.join(" "));
   }
