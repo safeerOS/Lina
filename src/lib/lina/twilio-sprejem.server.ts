@@ -19,11 +19,18 @@ const OSNOVA = "https://api.twilio.com/2010-04-01/";
  */
 export const TESTNO_OKNO_MS = 30 * 60_000;
 let testnoOknoDo = 0;
+/**
+ * NALOGA-97a (zunanji pregled 2): okno sprejme EN klic. Njegov CallSid, From in To so vezani tu (ne samo v seznamu sprejetih,
+ * ki se izprazni ob 500 zapisih ali po roku) do ugasnitve ali ponovnega vklopa okna; zavrnjen poskus okna ne porabi.
+ */
+let klicOkna: { sid: string; od: string; za: string } | null = null;
 export function vklopiTestnoOknoSprejema(zdaj: number = Date.now()): void {
   testnoOknoDo = zdaj + TESTNO_OKNO_MS;
+  klicOkna = null;
 }
 export function ugasniTestnoOknoSprejema(): void {
   testnoOknoDo = 0;
+  klicOkna = null;
 }
 export function testnoOknoAktivno(zdaj: number = Date.now()): boolean {
   return zdaj < testnoOknoDo;
@@ -110,8 +117,10 @@ export async function sprejetKlicVeljaven(
     if (st.status !== 200) return false;
     const seznam = (st.json as { incoming_phone_numbers?: Array<Record<string, unknown>> } | null)?.incoming_phone_numbers;
     const nasa = Array.isArray(seznam) && seznam.some((s) => s.phone_number === odZa.za && typeof s.voice_url === "string" && brezKoncnihLom(s.voice_url) === `${javni}/api/voice/incoming`);
-    const brezStevilk = Array.isArray(seznam) && seznam.length === 0 && testnoOknoAktivno(zdaj);
+    const oknoZaTaKlic = !klicOkna || (klicOkna.sid === callSid && klicOkna.od === odZa.od && klicOkna.za === odZa.za);
+    const brezStevilk = Array.isArray(seznam) && seznam.length === 0 && testnoOknoAktivno(zdaj) && oknoZaTaKlic;
     if (!nasa && !brezStevilk) return zavrni();
+    if (!nasa) klicOkna ??= { sid: callSid, od: odZa.od, za: odZa.za };
     if (sprejeti.size >= NAJVEC_ZAPISOV) sprejeti.clear();
     sprejeti.set(callSid, { od: odZa.od, za: odZa.za, rok: znan?.rok ?? zdaj + ROK_KLICA_MS, preverjenDo: zdaj + ROK_PREVERBE_MS });
     return true;
