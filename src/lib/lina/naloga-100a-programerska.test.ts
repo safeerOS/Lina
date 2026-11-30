@@ -395,6 +395,7 @@ describe("NALOGA-100c B4/B5 (slepi pregled)", () => {
   it("B5: »trust« ni jezik Rust - naloga z node:test ostane samostojna", () => {
     assert.deepEqual(zaznajProgramerskoNalogo("Napiši preizkuse node:test za funkcijo, ki preveri trust score."), { mapa: null });
     assert.equal(zaznajProgramerskoNalogo("Napiši Rust funkcijo in preizkuse z node:test."), null, "kontrola: pravi Rust ostane na stari poti");
+    assert.equal(zaznajProgramerskoNalogo("Napiši python3 skripto in preizkuse z node:test."), null, "python3 je Python");
   });
 });
 

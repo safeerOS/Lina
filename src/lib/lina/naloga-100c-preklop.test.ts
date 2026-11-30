@@ -201,3 +201,14 @@ describe("B3 (slepi pregled) + lastnik (izpit 30. 11.): prevelik vhod se ne klic
     assert.equal(izid?.rezultat.ok, true);
   });
 });
+
+describe("B6 (slepi pregled): prevelik vhod ob preizkusnem klicu pri shranjevanju kljuca ni zavrnitev kljuca", () => {
+  it("izberiDelujocModel: 429 ERR_INPUT_LIMIT -> brez vzroka (kljuc se shrani s privzetim modelom kot prej), besedilo pove pravi vzrok", async () => {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ error: { code: "ERR_INPUT_LIMIT", message: "Request rejected" } }), { status: 429 })) as typeof fetch;
+    const { izberiDelujocModel } = await import("./samodejni-model.server.ts");
+    const izid = await izberiDelujocModel({ provider: "openai", key: "izmisljen-kljuc-b6", zaKlice: true } as Parameters<typeof izberiDelujocModel>[0]);
+    assert.equal(izid.ok, false);
+    assert.equal((izid as { vzrok?: string }).vzrok, undefined);
+    assert.match(izid.ok ? "" : izid.sporocilo, /prevelik/);
+  });
+});

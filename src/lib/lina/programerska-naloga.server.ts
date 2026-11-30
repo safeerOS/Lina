@@ -39,7 +39,8 @@ const L = "\\p{L}";
 const GLAGOL = new RegExp(`(?:^|[^${L}])(?:napi[sš]i|napi[sš]ite|ustvari|ustvarite|naredi|naredite|sprogramiraj|implementiraj|spi[sš]i|write|create|implement)(?=[^${L}]|$)`, "iu");
 // slepi pregled 100a #4: samo izrecen TS/JS (ne »modul«, »funkcija« ali »test« v »latest«); preizkusi kot samostalnik ali node:test
 const PREIZKUSI = /preizkus|node:test|(?<![\p{L}])tests?(?![\p{L}])|(?<![\p{L}])test(?:e|i|ov|om)(?![\p{L}])/iu;
-const DRUG_JEZIK = /python|pytest|\.py(?![\p{L}\d])|rust|cargo|golang|\bjava\b|kotlin|c\+\+/iu;
+// NALOGA-100c B5: imena jezikov kot cele besede (»trust« ni Rust, »scargo« ni cargo); \b v JS ne pozna sumnikov, zato \p{L}
+const DRUG_JEZIK = /(?<![\p{L}\d])(?:python\d*|pytest|rust|cargo|golang|java|kotlin)(?![\p{L}\d])|\.py(?![\p{L}\d])|c\+\+/iu;
 const TS_JS = /typescript|javascript|node:test|\.(?:ts|mts|js|mjs)(?![\p{L}\d])/iu;
 /** NALOGA-100c CR6: JEZIK naloge (node:test je poganjalnik preizkusov, ne jezik) */
 const JEZIK_TS_JS = /typescript|javascript|\.(?:ts|mts|js|mjs)(?![\p{L}\d])/iu;
