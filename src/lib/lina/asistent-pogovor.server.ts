@@ -1160,6 +1160,7 @@ async function kodaIzPovezavGithub(
   return { besedila, glave };
 }
 
+// NALOGA-100c CR2: zdravje modelov na tej poti je namen »priponke« (velik vhod ne zapre modela za navadni pogovor)
 async function pogovorSPriponkami(
   root: string,
   zgodovina: SporociloAsistenta[],
@@ -1200,7 +1201,7 @@ async function pogovorSPriponkami(
       vsebinaKlica: false,
     });
   // ena pot: z nacrtom isti model in isti nadomestni kljuci kot glavna pot; binarne priponke samo s ponudnikom, ki jih je pripravil
-  const izbira = nacrt && !pripravljeno.binarne.length ? await klicZNadomestnim(nacrt, klicPriponk) : null;
+  const izbira = nacrt && !pripravljeno.binarne.length ? await klicZNadomestnim(nacrt, klicPriponk, "priponke") : null;
   let rezultat = izbira ? izbira.rezultat : await klicPriponk(brain);
   const razlogGlavnega = rezultat.ok ? "" : (opisNedelujocegaModela(brain, jezik === "en") ?? razlogNapakeModela(rezultat, jezik === "en"));
   if (!izbira && !rezultat.ok && brain.provider === "omniroute") {
@@ -1211,7 +1212,7 @@ async function pogovorSPriponkami(
 
     for (const rezModel of kandidati) {
       // NALOGA-100a: nedelujocega nadomestnega modela ne klice (izpit: ddgw/gpt-5.4-mini 429 ob vsakem sporocilu)
-      if (preskociNedelujocega("pogovor", { provider: brain.provider, model: rezModel })) continue;
+      if (preskociNedelujocega("priponke", { provider: brain.provider, model: rezModel })) continue;
       const rezervni = await callProvider({
         ...brain,
         model: rezModel,
@@ -1224,7 +1225,7 @@ async function pogovorSPriponkami(
         timeoutMs: 15_000,
         vsebinaKlica: false,
       });
-      zabeleziIzidModela("pogovor", { provider: brain.provider, model: rezModel }, rezervni);
+      zabeleziIzidModela("priponke", { provider: brain.provider, model: rezModel }, rezervni);
       if (rezervni.ok) {
         rezultat = {
           ...rezervni,
@@ -1237,7 +1238,7 @@ async function pogovorSPriponkami(
   if (!izbira && !rezultat.ok && jezik === "sl") {
     // naloga 38: lasten streznik (custom) je lastnikova izbira zasebnosti - pogovor ne gre k drugemu (oblacnemu) ponudniku
     const slovenski = brain.provider === "custom" ? null : await activeBrain(root);
-    if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("pogovor", slovenski)) {
+    if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("priponke", slovenski)) {
       const poskusSlovenski = await callProvider({
         ...slovenski,
         text: vhod.text,
@@ -1249,7 +1250,7 @@ async function pogovorSPriponkami(
         timeoutMs: 60_000,
         vsebinaKlica: false,
       });
-      zabeleziIzidModela("pogovor", slovenski, poskusSlovenski);
+      zabeleziIzidModela("priponke", slovenski, poskusSlovenski);
       if (poskusSlovenski.ok) {
         rezultat = {
           ...poskusSlovenski,

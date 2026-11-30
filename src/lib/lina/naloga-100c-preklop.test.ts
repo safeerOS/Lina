@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { nastaviToplePovezave } from "./povezave.server.ts";
-import { klicPoVerigi, pocistiIzlocitve, vrstaNapake, type IzidKlica } from "./preklop-ponudnikov.ts";
+import { klicPoVerigi, NAPAK_DO_ODKLOPA, pocistiIzlocitve, stanjeNedelujocega, vrstaNapake, zabeleziIzidModela, type IzidKlica } from "./preklop-ponudnikov.ts";
 import { callProvider, vzrokNapake } from "./providers.ts";
 
 const praviFetch = globalThis.fetch;
@@ -53,5 +53,17 @@ describe("A6 / CR14 / CR15: 429 ERR_INPUT_LIMIT je prevelik vhod (en razvrstitev
     assert.deepEqual(klici, ["a", "b"]);
     assert.equal(izid?.rezultat.ok, true);
     assert.equal(vrstaNapake({ ok: false, vzrok: "vhod" }), "prehodna");
+  });
+});
+
+describe("CR10 / A5: prevelik vhod ne oznaci modela kot nedelujocega (kratko sporocilo ga se doseze)", () => {
+  it("dve zavrnitvi zaradi velikosti -> model ni nedelujoc; naslednji kratek klic ga doseze", async () => {
+    const m: M = { provider: "claude", model: "claude-sonnet-5-5", key: "a" };
+    for (let i = 0; i < NAPAK_DO_ODKLOPA + 1; i++) zabeleziIzidModela("pogovor", m, { ok: false, sporocilo: "Ponudnik je zavrnil klic (429): vhod je prevelik za model (ERR_INPUT_LIMIT).", vzrok: "vhod" });
+    assert.equal(stanjeNedelujocega("pogovor", m), null);
+    let klicev = 0;
+    const izid = await klicPoVerigi([m], async () => (klicev++, { ok: true }), { ponovitevMs: 0, namen: "pogovor" });
+    assert.equal(klicev, 1);
+    assert.equal(izid?.rezultat.ok, true);
   });
 });

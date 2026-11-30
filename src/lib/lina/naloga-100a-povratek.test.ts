@@ -158,7 +158,7 @@ describe("DOPOLNILO 3: nedelujocega modela Lina ne klice ob vsakem sporocilu", (
     assert.equal(izid?.rezultat.ok, true);
   });
 
-  it("svetovalec: steje samo rok, 5xx, 429 omejitev in prevelik vhod - ne meja porabe in ne druge napake", () => {
+  it("svetovalec: steje samo rok, 5xx in 429 omejitev - ne meja porabe, ne prevelik vhod (100c CR10) in ne druge napake", () => {
     const m = { provider: "claude" as const, model: "claude-opus-5-5" };
     for (const r of [{ ok: false, sporocilo: "Dosežena je dnevna meja.", vzrok: "meja-porabe" }, { ok: false, sporocilo: "Ponudnik je zavrnil klic (400)." }]) {
       for (let i = 0; i < NAPAK_DO_ODKLOPA + 1; i++) zabeleziIzidModela("pogovor", m, r);
@@ -182,9 +182,22 @@ describe("DOPOLNILO 3: nedelujocega modela Lina ne klice ob vsakem sporocilu", (
 
   it("pogovor: nedelujoc v pogovoru ostane v uporabi za agente in klice (zdravje po namenu)", () => {
     const m = { provider: "omniroute" as const, model: "ddgw/claude-haiku-4-5" };
-    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("pogovor", m, { ok: false, sporocilo: "Ponudnik je zavrnil klic (429): vhod je prevelik za model (ERR_INPUT_LIMIT)." });
-    assert.equal(stanjeNedelujocega("pogovor", m)?.vzrok, "vhod je prevelik za ta model");
+    // NALOGA-100c CR10: prevelik vhod ne steje vec v zdravje (lastnost zahteve); zdravje po namenu pokaze 503
+    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("pogovor", m, { ok: false, sporocilo: "Ponudnik je zavrnil klic (503)." });
+    assert.equal(stanjeNedelujocega("pogovor", m)?.vzrok, "napaka 503");
     assert.equal(stanjeNedelujocega("agent", m), null);
     assert.equal(stanjeNedelujocega("klic", m), null);
+  });
+});
+
+describe("NALOGA-100c CR2/A5: napake poti s priponkami ne oznacijo modela kot nedelujocega za navadni pogovor", () => {
+  it("dve neuspeli sporocili s priponko -> model za klice (zasilni) ostane zdrav za pogovor", async () => {
+    const { dir, token } = await pripravi();
+    odziv = (z) => napaka(503, "overloaded");
+    const priponka = [{ ime: "velik.txt", mime: "text/plain", podatki: Buffer.from("vrstica\n".repeat(2000)).toString("base64") }];
+    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) await asistentPogovor("Povzemi to datoteko.", token, dir, priponka);
+    assert.ok(zahtevki.some((z) => z.gostitelj === "generativelanguage.googleapis.com"), "kontrola: pot s priponkami je klicala zasilni model");
+    assert.equal(stanjeNedelujocega("pogovor", { provider: "gemini", model: "gemini-3.8-flash" }), null);
+    assert.equal(stanjeNedelujocega("pogovor", { provider: "claude", model: "claude-sonnet-5-5" }), null);
   });
 });

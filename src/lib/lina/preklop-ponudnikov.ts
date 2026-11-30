@@ -259,7 +259,8 @@ export function razlogNapakeModela(r: { sporocilo?: string; vzrok?: string }, en
  */
 export const NAPAK_DO_ODKLOPA = 2;
 export const ODKLOP_MS = 5 * 60_000;
-export type NamenKlica = "pogovor" | "klic" | "agent";
+/** priponke (NALOGA-100c CR2): velik vhod s priponkami ima svoje zdravje (ne zapre modela za kratka sporocila). */
+export type NamenKlica = "pogovor" | "klic" | "agent" | "priponke";
 type Zdravje = { zaporedne: number; od?: number; vzrok?: string; vzrokEn?: string; poskus?: number };
 const zdravjeModelov = new Map<string, Zdravje>();
 const kljucZdravja = (namen: NamenKlica, m: Kandidat) => `${namen}|${m.provider}|${m.model}`;
@@ -288,8 +289,9 @@ export function zabeleziIzidModela(namen: NamenKlica, m: Kandidat, r: IzidKlica)
     zdravjeModelov.delete(k);
     return;
   }
-  // samo rok, 5xx, 429 (omejitev) in prevelik vhod (izpit 30. 11.); dostop ureja izlocitev, meja porabe in druge napake niso »model ne dela«
-  if (vrstaNapake(r) !== "prehodna" && !JE_PREVELIK_VHOD.test(r.sporocilo ?? "")) return;
+  // samo rok, 5xx in 429 (omejitev); dostop ureja izlocitev, meja porabe in druge napake niso »model ne dela«
+  // NALOGA-100c CR10/A5: prevelik vhod je lastnost ZAHTEVE (kratko sporocilo isti model doseze) - veriga preklopi (A6), zdravje ne steje
+  if (vrstaNapake(r) !== "prehodna" || r.vzrok === "vhod" || JE_PREVELIK_VHOD.test(r.sporocilo ?? "")) return;
   const z = zdravjeModelov.get(k) ?? { zaporedne: 0 };
   z.zaporedne++;
   if (z.zaporedne >= NAPAK_DO_ODKLOPA) Object.assign(z, { od: ura(), poskus: undefined, vzrok: razlogNapakeModela(r), vzrokEn: razlogNapakeModela(r, true) });
