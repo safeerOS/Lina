@@ -91,7 +91,8 @@ class Naloga98aUplinkPacerTest {
         val v = LaznaVticnica()
         val p = UplinkPacer()
         var t = 0L
-        repeat(500) { i -> // 10 s: omrezje odda samo vsak drugi okvir (pol prepustnosti)
+        val okvirjev = (3 * UplinkPacer.STALL_MS / 20).toInt() // 3x meja zagate: omrezje odda samo vsak drugi okvir
+        repeat(okvirjev) { i ->
             if (i % 2 == 0 && v.vrsta.isNotEmpty()) v.vrsta.removeFirst()
             assertEquals(UplinkPacer.Outcome.OK, p.offer(v, okvir(i), t), "ob $t ms")
             t += 20
