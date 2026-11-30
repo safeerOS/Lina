@@ -235,6 +235,7 @@ export function razlogVzroka(provider: BrainProvider, vzrok: VzrokNapake): strin
   if (vzrok === "dobroimetje") return `${ime}: na računu ni dobroimetja.`;
   if (vzrok === "omejitev") return `${ime}: dosežena omejitev zahtevkov, poskusite čez trenutek.`;
   if (vzrok === "prijava") return `${ime}: prijava v Google ni veljavna; v Nastavitvah → Možgani kliknite »Prijava z Google«.`;
+  if (vzrok === "vhod") return `${ime}: ponudnik je zavrnil vhod kot prevelik (ERR_INPUT_LIMIT).`;
   return `${ime}: izbrani model ni na voljo; ob shranjevanju ključa Lina sama izbere delujočega.`;
 }
 

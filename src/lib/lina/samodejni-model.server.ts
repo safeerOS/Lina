@@ -151,6 +151,8 @@ export async function izberiDelujocModel(o: {
     if (r.vzrok === "model") continue;
     // Naloga 71: stalno navodilo za kljuc Gemini (z vzrokom in povezavo) ostane; drugje splosni razlog brez telesa ponudnika.
     // Vzrok »prijava« gre naprej (zamenjava modela med delovanjem: preklop na drug kljuc); shranjevanje Vertexa te izbire ne uporablja.
+    // NALOGA-100c B6: prevelik vhod ni zavrnitev kljuca - kot neodziven ponudnik (brez vzroka: kljuc se shrani s privzetim modelom kot prej)
+    if (r.vzrok === "vhod") return { ok: false, sporocilo: razlogVzroka(provider, r.vzrok) };
     if (r.vzrok) return { ok: false, sporocilo: jeNavodiloKljucaGemini(r.sporocilo) ? r.sporocilo : razlogVzroka(provider, r.vzrok), vzrok: r.vzrok };
     return { ok: false, sporocilo: r.sporocilo };
   }
