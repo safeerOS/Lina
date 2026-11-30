@@ -1,9 +1,9 @@
 import { randomInt } from "node:crypto";
+import { AttemptThrottle, LOCAL_CLIENT, PAIRING_LIMITS, type ClientId } from "./login-throttle.js";
 
 // No 0/O/1/I/L: codes are also typed by hand.
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 8;
-const MAX_FAILURES_PER_MINUTE = 20;
 
 /**
  * One-time pairing codes shown as a QR code in the admin console. A phone exchanges a code for
@@ -11,9 +11,10 @@ const MAX_FAILURES_PER_MINUTE = 20;
  */
 export class PairingService {
   private readonly codes = new Map<string, number>(); // code -> expiresAt
-  private failures: number[] = [];
-
-  constructor(private readonly ttlMs = 10 * 60_000) {}
+  constructor(
+    private readonly ttlMs = 10 * 60_000,
+    private readonly throttle = new AttemptThrottle(PAIRING_LIMITS),
+  ) {}
 
   create(): { code: string; expiresAt: string } {
     this.prune();
@@ -24,16 +25,15 @@ export class PairingService {
     return { code, expiresAt: new Date(expiresAt).toISOString() };
   }
 
-  /** Single use. Throttles guessing: too many failures in a minute blocks all attempts briefly. */
-  consume(input: string): "ok" | "invalid" | "throttled" {
+  /** Single use. Ugibanje se omeji po odjemalcu (postopno cakanje), globalna meja je zadnja varovalka. */
+  consume(input: string, client: ClientId = LOCAL_CLIENT): "ok" | "invalid" | "throttled" {
+    if (!this.throttle.allowed(client)) return "throttled";
     const now = Date.now();
-    this.failures = this.failures.filter((at) => now - at < 60_000);
-    if (this.failures.length >= MAX_FAILURES_PER_MINUTE) return "throttled";
 
     const code = input.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
     const expiresAt = this.codes.get(code);
     if (!expiresAt || expiresAt < now) {
-      this.failures.push(now);
+      this.throttle.failure(client);
       return "invalid";
     }
     this.codes.delete(code);

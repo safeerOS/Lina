@@ -29,6 +29,7 @@ import type { AgentManager } from "./agent/agent-manager.js";
 import type { StreamManager } from "./stream/stream-manager.js";
 import { MEDIA_FORMAT } from "./media-relay.js";
 import { PairingService, pairUri } from "./pairing.js";
+import { clientId, type TrustedProxyHeader } from "./login-throttle.js";
 import type { StateStore } from "./state.js";
 
 export interface AppDependencies {
@@ -45,6 +46,8 @@ export interface AppDependencies {
   certFingerprint?: string;
   /** Ista odlocitev kot pri samodejnem prevzemu. Brez nje je odgovor zavrnjen. */
   mayTakeOverNumber?: (number: string | null | undefined) => boolean;
+  /** Glava z IP obiskovalca za posrednikom na tem racunalniku; brez nje so obiskovalci tunela en neznan odjemalec. */
+  trustedProxyHeader?: TrustedProxyHeader;
 }
 
 export function createApp(deps: AppDependencies) {
@@ -100,7 +103,7 @@ export function createApp(deps: AppDependencies) {
   app.post("/v1/pair", (request, response) => {
     const parsed = pairSchema.safeParse(request.body);
     if (!parsed.success) return validationError(response, parsed.error.issues);
-    const result = pairing.consume(parsed.data.code);
+    const result = pairing.consume(parsed.data.code, clientId(request, deps.trustedProxyHeader));
     if (result === "throttled") {
       return response.status(429).json(errorBody("TOO_MANY_ATTEMPTS", "too many invalid codes, wait a minute"));
     }
@@ -151,7 +154,7 @@ export function createApp(deps: AppDependencies) {
   });
 
   function signIn(request: Request, response: Response, email: string, password: string) {
-    const result = deps.auth.login(email, password);
+    const result = deps.auth.login(email, password, clientId(request, deps.trustedProxyHeader));
     if (result === "throttled") return response.status(429).json(errorBody("TOO_MANY_ATTEMPTS", "too many attempts, wait a minute"));
     if (result === "invalid") return response.status(401).json(errorBody("INVALID_LOGIN", "wrong email or password"));
     deps.auth.setSessionCookie(request, response, result.token, result.expiresAt);

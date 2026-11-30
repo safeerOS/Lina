@@ -4,10 +4,10 @@ import type { NextFunction, Request, Response } from "express";
 import type { Database } from "./db.js";
 import { hashToken } from "./state.js";
 import { hasSecretQuery } from "./lan-url.js";
+import { AttemptThrottle, LOCAL_CLIENT, LOGIN_LIMITS, type ClientId } from "./login-throttle.js";
 
 const SESSION_COOKIE = "gw_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
-const MAX_LOGIN_FAILURES_PER_MINUTE = 10;
 
 export interface UserInfo {
   id: string;
@@ -56,11 +56,10 @@ function readCookie(header: string | undefined, name: string): string | undefine
  * hashes), and console sessions (password login, httpOnly cookie).
  */
 export class AuthService {
-  private loginFailures: number[] = [];
-
   constructor(
     private readonly db: Database,
     private readonly rootApiKey: string,
+    private readonly loginThrottle = new AttemptThrottle(LOGIN_LIMITS),
   ) {}
 
   // ---- API keys ----
@@ -167,18 +166,22 @@ export class AuthService {
     return true;
   }
 
-  /** Returns a new session token, or why not. */
-  login(email: string, password: string): { token: string; expiresAt: Date } | "invalid" | "throttled" {
+  /** Returns a new session token, or why not. Brez `client` je klic notranji (ta racunalnik). */
+  login(
+    email: string,
+    password: string,
+    client: ClientId = LOCAL_CLIENT,
+  ): { token: string; expiresAt: Date } | "invalid" | "throttled" {
+    if (!this.loginThrottle.allowed(client, email)) return "throttled";
     const now = Date.now();
-    this.loginFailures = this.loginFailures.filter((at) => now - at < 60_000);
-    if (this.loginFailures.length >= MAX_LOGIN_FAILURES_PER_MINUTE) return "throttled";
     const row = this.db.prepare("SELECT id, password_hash FROM users WHERE email = ?").get(email.trim()) as
       | { id: string; password_hash: string }
       | undefined;
     if (!row || !verifyPassword(password, row.password_hash)) {
-      this.loginFailures.push(now);
+      this.loginThrottle.failure(client, email);
       return "invalid";
     }
+    this.loginThrottle.success(email);
     const token = randomBytes(32).toString("base64url");
     const expiresAt = new Date(now + SESSION_TTL_MS);
     this.db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(new Date(now).toISOString());
