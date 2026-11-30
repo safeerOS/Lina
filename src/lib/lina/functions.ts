@@ -2350,6 +2350,33 @@ export const kodaZaRacunalnikFn = createServerFn({ method: "POST" }).handler(asy
 });
 
 /**
+ * NALOGA-115: stanje pozarnega zidu Windows za streznik asistentke (Linin program = process.execPath procesa streznika, vrata asistentke).
+ * Samo ko asistentka tece v domacem omrezju; drugace null (nic za odpreti). Na Linuxu »ni-windows« brez zagona cesarkoli.
+ */
+export const stanjePozarnegaZiduFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const a = await streznikZaRacunalnike(root);
+  if (typeof a === "string") return { stanje: null };
+  const { stanjePozarnegaZidu } = await import("./pozarni-zid.server.ts");
+  return { stanje: await stanjePozarnegaZidu(process.execPath, a.vrata) };
+});
+
+/** NALOGA-115: lastnik z gumbom doda ozko pravilo (UAC). Program in vrata samo iz stanja streznika, nikoli iz zahteve. */
+export const dovoliPozarniZidFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const a = await streznikZaRacunalnike(root);
+  if (typeof a === "string") return { stanje: null };
+  const { dovoliVDomacemOmrezju } = await import("./pozarni-zid.server.ts");
+  return { stanje: await dovoliVDomacemOmrezju(process.execPath, a.vrata) };
+});
+
+/**
  * NALOGA-112 (DHCP): lastnik vpise nov naslov seznanjenega racunalnika. Zapise se samo, ce na njem odgovori ISTI racunalnik (pripet odtis
  * in podpisano /stanje, ki ga sprejme) - brez nove seznanitve; sicer razlog za besedilo (mrNovNaslov_<razlog>), nic se ne spremeni.
  */

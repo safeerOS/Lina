@@ -9,8 +9,11 @@ import {
   kodaZaRacunalnikFn,
   seznaniRacunalnikFn,
   posodobiNaslovRacunalnikaFn,
+  stanjePozarnegaZiduFn,
+  dovoliPozarniZidFn,
 } from "@/lib/lina/functions.ts";
 import type { SeznanjenRacunalnik, StanjeMreze } from "@/lib/lina/racunalniki-mreza.server.ts";
+import type { StanjeZidu } from "@/lib/lina/pozarni-zid.server.ts";
 import { Ikona } from "./domov.tsx";
 import { t2 } from "./besedila.ts";
 
@@ -66,9 +69,37 @@ export function MojiRacunalnikiKartica() {
     }
   }, []);
 
+  // NALOGA-115: pozarni zid Windows (samo, ko asistentka tece v domacem omrezju; na Linuxu »ni-windows«) - loceno, da pocasen
+  // PowerShell ne zadrzi kartice
+  const [zid, setZid] = useState<StanjeZidu | null>(null);
+  const preveriZid = useCallback(async () => {
+    try {
+      setZid((await stanjePozarnegaZiduFn()).stanje);
+    } catch {
+      setZid(null);
+    }
+  }, []);
+
   useEffect(() => {
     void osvezi();
-  }, [osvezi]);
+    void preveriZid();
+  }, [osvezi, preveriZid]);
+
+  async function dovoliZid() {
+    setNapaka("");
+    setSporocilo("");
+    setZaposlen(true);
+    try {
+      const { stanje: s } = await dovoliPozarniZidFn();
+      setZid(s);
+      if (s === "dovoljeno") setSporocilo(t("mrZid_dovoljeno"));
+      else if (s === "manjka" || s === "blokirano") setNapaka(t("mrZid_neuspeh"));
+    } catch {
+      setNapaka(t("mrZid_neuspeh"));
+    } finally {
+      setZaposlen(false);
+    }
+  }
 
   async function preveriVse() {
     setNapaka("");
@@ -127,8 +158,11 @@ export function MojiRacunalnikiKartica() {
     setZaposlen(true);
     try {
       const res = await kodaZaRacunalnikFn();
-      if (res.ok) setMojaKoda({ niz: res.niz, do: res.do });
-      else setNapaka(t(`mrNapakaSeznanitve_${res.razlog}`));
+      if (res.ok) {
+        setMojaKoda({ niz: res.niz, do: res.do });
+        // koda je mesto, kjer se tok zlomi: drug racunalnik jo bo uporabil prek tega zidu
+        void preveriZid();
+      } else setNapaka(t(`mrNapakaSeznanitve_${res.razlog}`));
     } catch {
       setNapaka(t("mrNapakaSeznanitve_napaka"));
     } finally {
@@ -254,6 +288,21 @@ export function MojiRacunalnikiKartica() {
         </div>
       )}
 
+      {/* NALOGA-115: posten razlog namesto »Ni dosegljiv« na drugi strani */}
+      {(zid === "manjka" || zid === "blokirano" || zid === "javno-omrezje") && (
+        <div role="alert" className="flex flex-col gap-2 rounded-xl border border-rose-500/40 bg-rose-500/5 p-3 text-xs">
+          <p className="text-rose-500">{t(zid === "manjka" ? "mrZid_manjka" : zid === "blokirano" ? "mrZid_blokirano" : "mrZid_javnoOmrezje")}</p>
+          {zid !== "javno-omrezje" && (
+            <>
+              <p className="text-[var(--color-moss)]">{t("mrZid_uac")}</p>
+              <button type="button" onClick={() => void dovoliZid()} disabled={zaposlen} className="lina-gumb-majhen self-start">
+                {t("mrZid_gumb")}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
       {/* Seznam oddaljenih seznanjenih računalnikov */}
       <div className="flex flex-col gap-2">
         {!stanje || stanje.racunalniki.length === 0 ? (
@@ -319,6 +368,7 @@ export function MojiRacunalnikiKartica() {
                 {/* NALOGA-112: po spremembi naslova (DHCP) - poisci isti racunalnik na novem naslovu ali seznani znova */}
                 {r.kljuc && dosegljiv === false && (razlog === "nedosegljiv" || razlog === "odtis" || razlog === "brez-naslova") && (
                   <div className="mt-1 flex flex-col gap-1.5">
+                    {razlog === "nedosegljiv" && <p className="text-[var(--color-moss)]">{t("mrNedosegljivNamig")}</p>}
                     <div className="flex flex-wrap gap-2">
                       <button type="button" onClick={() => { setNaslovZa(naslovZa === r.id ? null : r.id); setNovNaslovRac(""); setNapakaNaslova(""); }} aria-expanded={naslovZa === r.id} disabled={zaposlen} className="lina-gumb-majhen">
                         {t("mrNovNaslov")}
