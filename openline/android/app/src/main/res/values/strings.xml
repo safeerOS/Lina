@@ -942,6 +942,15 @@
     <string name="app_ctrl_risk_login">Sign-in or password</string>
     <string name="app_ctrl_risk_captcha">CAPTCHA</string>
     <string name="app_ctrl_risk_unknown">Unclear action</string>
+    <string name="app_ctrl_act_tap">Tap “%1$s”</string>
+    <string name="app_ctrl_act_input">Type (%1$d characters) into “%2$s”</string>
+    <string name="app_ctrl_act_open">Open %1$s</string>
+    <string name="app_ctrl_act_scroll">Scroll %1$s</string>
+    <string name="app_ctrl_dir_up">up</string>
+    <string name="app_ctrl_dir_down">down</string>
+    <string name="app_ctrl_dir_left">left</string>
+    <string name="app_ctrl_dir_right">right</string>
+    <string name="app_ctrl_act_back">Go back</string>
     <string name="app_ctrl_unavailable">Operating apps is not available: turn it on in Settings › Permissions and pair the ADB shell (wireless debugging, Wi-Fi). It does not work during a call.</string>
     <string name="app_ctrl_no_notifications">To operate apps Lina needs notifications (Stop button and confirmations). Allow them in the phone settings.</string>
     <string name="app_ctrl_busy">Lina is already operating an app. Stop it first.</string>

@@ -935,6 +935,15 @@
     <string name="app_ctrl_risk_login">Connexion ou mot de passe</string>
     <string name="app_ctrl_risk_captcha">CAPTCHA</string>
     <string name="app_ctrl_risk_unknown">Action peu claire</string>
+    <string name="app_ctrl_act_tap">Appuyer sur « %1$s »</string>
+    <string name="app_ctrl_act_input">Saisir (%1$d caractères) dans « %2$s »</string>
+    <string name="app_ctrl_act_open">Ouvrir %1$s</string>
+    <string name="app_ctrl_act_scroll">Faire défiler vers %1$s</string>
+    <string name="app_ctrl_dir_up">le haut</string>
+    <string name="app_ctrl_dir_down">le bas</string>
+    <string name="app_ctrl_dir_left">la gauche</string>
+    <string name="app_ctrl_dir_right">la droite</string>
+    <string name="app_ctrl_act_back">Retour</string>
     <string name="app_ctrl_unavailable">L\'utilisation des applis n\'est pas disponible : activez-la dans Paramètres › Autorisations et associez le shell ADB (débogage sans fil, Wi-Fi). Elle ne fonctionne pas pendant un appel.</string>
     <string name="app_ctrl_no_notifications">Pour utiliser les applis, Lina a besoin des notifications (bouton Arrêter et confirmations). Autorisez-les dans les réglages du téléphone.</string>
     <string name="app_ctrl_busy">Lina utilise déjà une appli. Arrêtez-la d\'abord.</string>

@@ -769,7 +769,9 @@ class LinaPogovorPogled(
         napakaZaPonovitev = null
         prisilnoNaDno = true
         sporocila += false to prikaz
-        sporocila += true to a.getString(R.string.local_thinking)
+        // Nalagalno sporočilo se odstrani po identiteti: poročilo upravljanja se lahko vmes doda na konec (CodeRabbit 114a, 2).
+        val nalaganje = true to a.getString(R.string.local_thinking)
+        sporocila += nalaganje
         osvezi()
         val asist = trenutniAsistent()
         val mojRod = rod
@@ -777,8 +779,8 @@ class LinaPogovorPogled(
             val odgovor = try { asist.povej(vnos, binarne, nezaupano) } catch (e: Exception) { Odgovor.Napaka(e.javaClass.simpleName) }
             glavna.post {
                 if (a.isFinishing) return@post
-                if (mojRod != rod) { odstraniZadnjo(); caka = false; osvezi(); return@post }
-                odstraniZadnjo()
+                if (mojRod != rod) { odstrani(nalaganje); caka = false; osvezi(); return@post }
+                odstrani(nalaganje)
                 val besedilo = when (odgovor) {
                     is Odgovor.Besedilo -> {
                         // naloga 73: opombo o neizvedenem dejanju in stevilki brez vira doda aplikacija (jezik vmesnika), ne model
@@ -937,7 +939,7 @@ class LinaPogovorPogled(
         fun nezacet(id: Int): String = a.getString(id).also { m -> runCatching { nit.execute { asist.zapisiUpravljanje(m, o.oznaka) } } }
         if (!UpravljanjeAplikacij.naVoljo(a) || UpravljanjeAplikacij.klicTece(a)) return nezacet(R.string.app_ctrl_unavailable)
         if (UpravljanjeAplikacij.tekoca.get() != null) return nezacet(R.string.app_ctrl_busy)
-        if (a.getSystemService(android.app.NotificationManager::class.java)?.areNotificationsEnabled() != true) return nezacet(R.string.app_ctrl_no_notifications)
+        if (!ObvestiloUpravljanja.obvestilaDovoljena(a)) return nezacet(R.string.app_ctrl_no_notifications)
         if (asist.zadnjiObratPoOrodjih) {
             android.app.AlertDialog.Builder(a)
                 .setTitle(R.string.app_ctrl_start_title)
@@ -1089,6 +1091,11 @@ class LinaPogovorPogled(
                 val ok = runCatching { a.startActivity(namen) }.isSuccess
                 android.widget.Toast.makeText(a, if (ok) R.string.local_alarm_set else R.string.local_alarm_failed, android.widget.Toast.LENGTH_LONG).show()
         }
+
+    private fun odstrani(sporocilo: Pair<Boolean, String>) {
+        val i = sporocila.indexOfLast { it === sporocilo }
+        if (i >= 0) sporocila.removeAt(i)
+    }
 
     private fun odstraniZadnjo() {
         if (sporocila.isNotEmpty()) sporocila.removeAt(sporocila.lastIndex)

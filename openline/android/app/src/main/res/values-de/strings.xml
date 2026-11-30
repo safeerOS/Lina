@@ -934,6 +934,15 @@
     <string name="app_ctrl_risk_login">Anmeldung oder Passwort</string>
     <string name="app_ctrl_risk_captcha">CAPTCHA</string>
     <string name="app_ctrl_risk_unknown">Unklare Aktion</string>
+    <string name="app_ctrl_act_tap">Tippen auf „%1$s“</string>
+    <string name="app_ctrl_act_input">Eingabe (%1$d Zeichen) in „%2$s“</string>
+    <string name="app_ctrl_act_open">%1$s öffnen</string>
+    <string name="app_ctrl_act_scroll">Wischen nach %1$s</string>
+    <string name="app_ctrl_dir_up">oben</string>
+    <string name="app_ctrl_dir_down">unten</string>
+    <string name="app_ctrl_dir_left">links</string>
+    <string name="app_ctrl_dir_right">rechts</string>
+    <string name="app_ctrl_act_back">Zurück</string>
     <string name="app_ctrl_unavailable">App-Bedienung ist nicht verfügbar: Schalte sie unter Einstellungen › Berechtigungen ein und kopple die ADB-Shell (drahtloses Debugging, WLAN). Während eines Anrufs funktioniert sie nicht.</string>
     <string name="app_ctrl_no_notifications">Für die App-Bedienung braucht Lina Benachrichtigungen (Stopp-Taste und Bestätigungen). Erlaube sie in den Telefoneinstellungen.</string>
     <string name="app_ctrl_busy">Lina bedient bereits eine App. Stoppe sie zuerst.</string>
