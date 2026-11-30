@@ -11,13 +11,18 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import * as rt from "./razvojni-tok.server.ts";
-import { jePrehodnaNapakaZamenjave, jeZasedenoUstvarjanje } from "./platforma.server.ts";
+import { jePrehodnaNapakaZamenjave, jeZasedenoUstvarjanje, praznaNaprava } from "./platforma.server.ts";
 import { readJsonFile, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { readFile } from "node:fs/promises";
 import { razvrstiDejanje } from "./vprasanja-agentov.ts";
+import { programIzUkaza } from "./kanal-claude.ts";
 
+// okolje kot Linin git (brez sistemske in globalne nastavitve): Git for Windows ima v sistemski core.autocrlf=true, kar bi checkout
+// preizkusa naredilo drugacen od branja Line (vse datoteke » M«) - to ni pogoj, ki ga ta preizkus meri
 const g = (cwd: string, ...a: string[]) =>
-  execFileSync("git", ["-c", "user.name=P", "-c", "user.email=p@example.invalid", "-c", "commit.gpgsign=false", ...a], { cwd, encoding: "utf8" }).trim();
+  execFileSync("git", ["-c", "user.name=P", "-c", "user.email=p@example.invalid", "-c", "commit.gpgsign=false", ...a], {
+    cwd, encoding: "utf8", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: praznaNaprava() },
+  }).trim();
 
 describe("NALOGA-97: node_modules kot prezrta mapa v kopiji", () => {
   it("stanjeKopije: prezrta mapa node_modules ne ustavi izracuna drevesa; sprememba je vidna, node_modules ne", async () => {
@@ -101,5 +106,15 @@ describe("NALOGA-97: oznaka »nastavitve« za poti Windows", () => {
     assert.equal(nast("zapisi_datoteko", { pot: "C:\\p\\gitignore-opis.md", vsebina: "x" }), false);
     // Linux pricakovanja ostanejo (vprasanja-agentov.test.ts)
     assert.equal(nast("Write", { file_path: "/dom/projekt/.git/hooks/pre-commit" }), true);
+  });
+});
+
+describe("NALOGA-97: obseg ukaza za dovoljenje podobnih - poti Windows", () => {
+  it("argument z diskom (C:x, --izhod=D:., -oC:x) ali »\\« nima obsega; navaden argument ga ima (Linux nespremenjen)", () => {
+    for (const u of ["cli-anything-x izvozi C:zapis.txt", "cli-anything-x izvozi --izhod=D:.", "cli-anything-x izvozi -oC:x", "cli-anything-x izvozi ..\\..\\x", "cli-anything-x izvozi C:\\Users\\x"]) {
+      assert.equal(programIzUkaza("Bash", u), null, u);
+    }
+    assert.deepEqual(programIzUkaza("Bash", "cli-anything-x izvozi"), { program: "x", podukaz: "izvozi" });
+    assert.equal(programIzUkaza("Bash", "cli-anything-x izvozi /etc/passwd"), null);
   });
 });
