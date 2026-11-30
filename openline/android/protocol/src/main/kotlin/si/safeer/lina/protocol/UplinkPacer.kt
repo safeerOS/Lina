@@ -10,7 +10,10 @@ import okio.ByteString.Companion.toByteString
  * sele nato vticnico zapre. Ob zagati omrezja bi Lina slisala klicatelja z minutami zamika. Okvirja, ki je ze v vrsti
  * OkHttp, ni mogoce umakniti, zato je pred vticnico majhna lastna vrsta: ko vticnica ne sprejme vec, okvirji cakajo tu,
  * ob prelivu se zavrze NAJSTAREJSI (pogovor ostane sproten, ne kopici se).
- * `queueSize()` so bajti vsebine (izmerjeno na OkHttp 4.12.0: 640 B na okvir 20 ms).
+ * `queueSize()` so bajti vsebine (izmerjeno na OkHttp 4.12.0: 640 B na okvir 20 ms). Ne vidi medpomnilnika jedra:
+ * zamik je najvec ~400 ms (OkHttp + lastna vrsta) plus to, kar sprejme jedro, preden se vticnica ustavi.
+ * Zagata = 2 s brez napredka (noben okvir ni sel v vrsto OkHttp, ker se ni sprostila). Pocasna, a ziva povezava
+ * ni zagata: okvirji se zavrzejo, povezava ostane.
  *
  * Uporablja samo nit zajema; ni varno za vec niti.
  */
@@ -23,7 +26,7 @@ class UplinkPacer(
     enum class Outcome { OK, STALLED }
 
     private val pending = ArrayDeque<ByteArray>()
-    private var congestedSince = -1L
+    private var lastProgressAt = -1L
     private var droppedAtLog = 0L
     private var lastLogAt = 0L
     private var logged = false
@@ -35,9 +38,10 @@ class UplinkPacer(
     /**
      * En okvir zajema. Brez vticnice (pred open ali med obnovo) se okvir zavrze in nic se ne hrani za kasneje:
      * zvok pred ukazom open ne sme nikoli oditi na streznik.
-     * STALLED: vrsta vticnice je polna ze [stallMs] ali pa jo je OkHttp zaprl; klicatelj naj povezavo obnovi.
+     * [opened] = false: rokovanje se tece; okvirji cakajo v lastni vrsti (najnovejsi), zagata se ne meri
+     * (rok rokovanja je stvar OkHttp). STALLED: [stallMs] brez napredka ali pa je OkHttp vticnico zaprl.
      */
-    fun offer(socket: WebSocket?, frame: ByteArray, nowMs: Long): Outcome {
+    fun offer(socket: WebSocket?, frame: ByteArray, nowMs: Long, opened: Boolean = true): Outcome {
         if (socket == null) {
             reset()
             return Outcome.OK
@@ -47,21 +51,24 @@ class UplinkPacer(
             pending.removeFirst()
             dropped++
         }
-        while (pending.isNotEmpty() && socket.queueSize() < maxSocketBytes) {
-            if (!socket.send(pending.removeFirst().toByteString())) return Outcome.STALLED
-        }
-        if (pending.isEmpty()) {
-            congestedSince = -1L
+        if (!opened) {
+            lastProgressAt = -1L
             return Outcome.OK
         }
-        if (congestedSince < 0) congestedSince = nowMs
-        return if (nowMs - congestedSince >= stallMs) Outcome.STALLED else Outcome.OK
+        var sent = false
+        while (pending.isNotEmpty() && socket.queueSize() < maxSocketBytes) {
+            if (!socket.send(pending.removeFirst().toByteString())) return Outcome.STALLED
+            sent = true
+        }
+        // Prvi okvir po odprtju ali obnovi zacne steti tudi, ce ni sel naprej.
+        if (sent || lastProgressAt < 0) lastProgressAt = nowMs
+        return if (nowMs - lastProgressAt >= stallMs) Outcome.STALLED else Outcome.OK
     }
 
     /** Nova povezava zacne prazna: okvirji, ki so cakali na staro, se ne posljejo. */
     fun reset() {
         pending.clear()
-        congestedSince = -1L
+        lastProgressAt = -1L
     }
 
     /** Novi zavrzeni okvirji od zadnjega zapisa, najvec enkrat na [logEveryMs]; sicer null. */
@@ -79,10 +86,10 @@ class UplinkPacer(
         /** 10 okvirjev = 200 ms zvoka sme cakati v OkHttp. */
         const val MAX_SOCKET_BYTES = MediaStream.FRAME_BYTES * 10L
 
-        /** Se 10 okvirjev = 200 ms v lastni vrsti; skupaj najvec ~400 ms zamika namesto minut. */
+        /** Se 10 okvirjev = 200 ms v lastni vrsti; skupaj ~400 ms (+ medpomnilnik jedra) namesto minut. */
         const val MAX_PENDING_FRAMES = 10
 
-        /** Vticnica, ki 2 s ne sprejme nicesar, je v trajni zagati. */
+        /** Vticnica, ki 2 s ne odda nicesar, je v trajni zagati. */
         const val STALL_MS = 2_000L
 
         const val LOG_EVERY_MS = 5_000L

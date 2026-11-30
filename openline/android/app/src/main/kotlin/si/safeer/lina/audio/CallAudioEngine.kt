@@ -157,6 +157,10 @@ class CallAudioEngine(private val context: Context?) {
 
         @Volatile
         private var socket: WebSocket? = null
+
+        /** Vticnica, za katero je prisel onOpen (lahko pred dodelitvijo [socket]: primerja se istovetnost). */
+        @Volatile
+        private var openedSocket: WebSocket? = null
         private val threads = mutableListOf<Thread>()
         private var faults = 0
 
@@ -245,11 +249,12 @@ class CallAudioEngine(private val context: Context?) {
         private fun sendUplink(bytes: ByteArray) {
             val current = socket
             val now = SystemClock.elapsedRealtime()
-            val outcome = uplinkPacer.offer(current, bytes, now)
+            val outcome = uplinkPacer.offer(current, bytes, now, opened = current != null && openedSocket === current)
             uplinkPacer.logDue(now)?.let {
                 Log.w(TAG, "zvok proti strezniku: zavrzenih $it okvirjev (skupaj ${uplinkPacer.dropped}), vticnica ne sprejema")
             }
-            if (outcome == UplinkPacer.Outcome.STALLED && current != null) {
+            // Ob koncu klica close() vticnico zapre in send() vrne false: to ni zagata.
+            if (outcome == UplinkPacer.Outcome.STALLED && current != null && running) {
                 Log.w(TAG, "vticnica zvoka v trajni zagati, nova povezava")
                 uplinkPacer.reset()
                 onSocketFault(current)
@@ -274,6 +279,10 @@ class CallAudioEngine(private val context: Context?) {
                 }
                 track.write(chunk, 0, chunk.size)
             }
+        }
+
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            openedSocket = webSocket
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {

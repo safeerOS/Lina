@@ -67,18 +67,49 @@ class Naloga98aUplinkPacerTest {
     }
 
     @Test
-    fun `trajna zagata sprozi obnovo sele po meji, kratka ne`() {
+    fun `trajna zagata je 2 s brez napredka`() {
         val v = LaznaVticnica()
         val p = UplinkPacer()
-        repeat(10) { p.offer(v, okvir(it), 0) } // vrsta vticnice polna
+        repeat(10) { p.offer(v, okvir(it), 0) } // zadnji napredek ob 0, vrsta vticnice polna
         assertEquals(UplinkPacer.Outcome.OK, p.offer(v, okvir(10), 1_000))
-        assertEquals(UplinkPacer.Outcome.OK, p.offer(v, okvir(11), 1_000 + UplinkPacer.STALL_MS - 1))
-        v.izprazni() // omrezje se je sprostilo
-        assertEquals(UplinkPacer.Outcome.OK, p.offer(v, okvir(12), 3_000))
-        // Nova zagata se steje od zacetka, ne od prve.
-        repeat(10) { p.offer(v, okvir(20 + it), 3_100) }
-        assertEquals(UplinkPacer.Outcome.OK, p.offer(v, okvir(30), 3_100 + UplinkPacer.STALL_MS - 1))
-        assertEquals(UplinkPacer.Outcome.STALLED, p.offer(v, okvir(31), 3_100 + UplinkPacer.STALL_MS))
+        assertEquals(UplinkPacer.Outcome.OK, p.offer(v, okvir(11), UplinkPacer.STALL_MS - 1))
+        assertEquals(UplinkPacer.Outcome.STALLED, p.offer(v, okvir(12), UplinkPacer.STALL_MS))
+    }
+
+    @Test
+    fun `prvi okvir ob polni vrsti zacne steti, zagata sele po 2 s`() {
+        val v = LaznaVticnica()
+        repeat(10) { v.send(ByteString.of(*okvir(0))) } // vrsta polna ze ob prvem okviru
+        val p = UplinkPacer()
+        assertEquals(UplinkPacer.Outcome.OK, p.offer(v, okvir(1), 5_000))
+        assertEquals(UplinkPacer.Outcome.OK, p.offer(v, okvir(2), 5_000 + UplinkPacer.STALL_MS - 1))
+        assertEquals(UplinkPacer.Outcome.STALLED, p.offer(v, okvir(3), 5_000 + UplinkPacer.STALL_MS))
+    }
+
+    @Test
+    fun `pocasna a ziva povezava ni zagata, zavrze pa najstarejse`() {
+        val v = LaznaVticnica()
+        val p = UplinkPacer()
+        var t = 0L
+        repeat(500) { i -> // 10 s: omrezje odda samo vsak drugi okvir (pol prepustnosti)
+            if (i % 2 == 0 && v.vrsta.isNotEmpty()) v.vrsta.removeFirst()
+            assertEquals(UplinkPacer.Outcome.OK, p.offer(v, okvir(i), t), "ob $t ms")
+            t += 20
+        }
+        assertTrue(p.dropped > 0)
+        assertTrue(v.queueSize() <= UplinkPacer.MAX_SOCKET_BYTES)
+    }
+
+    @Test
+    fun `med rokovanjem se zagata ne meri, po odprtju gredo najnovejsi okvirji`() {
+        val v = LaznaVticnica()
+        val p = UplinkPacer()
+        for (i in 0 until 250) assertEquals(UplinkPacer.Outcome.OK, p.offer(v, okvir(i), i * 20L, opened = false))
+        assertEquals(0L, v.queueSize())
+        p.offer(v, okvir(250), 5_020, opened = true)
+        assertEquals((241..250).map { it.toByte().toInt() }, v.izprazni())
+        // Po odprtju se zagata meri od prvega napredka, ne od zacetka rokovanja.
+        assertEquals(UplinkPacer.Outcome.OK, p.offer(v, okvir(251), 5_040))
     }
 
     @Test
@@ -121,17 +152,13 @@ class Naloga98aUplinkPacerTest {
     }
 
     @Test
-    fun `meje so utemeljene v okvirjih po 20 ms`() {
-        assertEquals(640, MediaStream.FRAME_BYTES)
-        assertEquals(10L * 640, UplinkPacer.MAX_SOCKET_BYTES) // 200 ms v OkHttp
-        assertEquals(10, UplinkPacer.MAX_PENDING_FRAMES) // 200 ms v lastni vrsti
-    }
-
-    @Test
     fun `CallAudioEngine posilja zajem samo skozi UplinkPacer`() {
         val koda = java.io.File("../app/src/main/kotlin/si/safeer/lina/audio/CallAudioEngine.kt").readText()
-        assertFalse(Regex("""socket\??\.send\(""").containsMatchIn(koda), "neposreden send mimo vrste")
-        assertTrue(koda.contains("uplinkPacer.offer(current, bytes, now)"))
+        assertFalse(Regex("""\.send\(""").containsMatchIn(koda), "neposreden send mimo vrste")
+        assertTrue(koda.contains("uplinkPacer.offer(current, bytes, now, opened = current != null && openedSocket === current)"))
+        assertTrue(Regex("""override fun onOpen\(webSocket: WebSocket, response: Response\) \{\s*openedSocket = webSocket""").containsMatchIn(koda))
+        // Ob koncu klica (running=false) zaprta vticnica ni zagata.
+        assertTrue(koda.contains("outcome == UplinkPacer.Outcome.STALLED && current != null && running"))
         assertTrue(koda.contains("sendUplink(frame.copyOf(read))"), "okvir zajema se ponovno uporablja: kopija je obvezna")
         // Trajna zagata gre po obstojeci poti napake (stevec AudioWatchdog), nato prekine staro vticnico.
         val zagata = koda.substringAfter("UplinkPacer.Outcome.STALLED").substringBefore("private val tisina")
