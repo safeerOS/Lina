@@ -363,7 +363,7 @@ class GeminiLiveOdjemalec(
                     sprejeta = true
                     runCatching { naIzidPoti?.invoke(pot, true, odtisKljuca) }
                 }
-                obdelajSporocilo(besedilo)
+                obdelajSporocilo(besedilo, poskus)
             }
 
             override fun onError(napaka: Throwable) {
@@ -563,12 +563,13 @@ class GeminiLiveOdjemalec(
         try { naKlicZakljucen?.invoke(zapis) } catch (e: Exception) { }
     }
 
-    private fun obdelajSporocilo(msg: String) {
+    /** [poskus] = poskus vticnice, ki je sporocilo dostavila (ponovni pregled 113b: preverba pod isto kljucavnico kot PRIPRAVLJEN). */
+    private fun obdelajSporocilo(msg: String, poskus: Long) {
         obdelajPrepisInOrodje(msg)
         if (msg.contains("\"setupComplete\"")) {
             val zaPosiljanje = mutableListOf<ByteArray>()
             val doSend = synchronized(vhodniMutex) {
-                if (isClosed.get() || stanje == StanjePovezave.ZAPRT) {
+                if (isClosed.get() || stanje == StanjePovezave.ZAPRT || poskus != poskusi.get()) {
                     false
                 } else {
                     stanje = StanjePovezave.PRIPRAVLJEN

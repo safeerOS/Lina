@@ -77,15 +77,17 @@ class Naloga113bZdravjeTest {
      */
     @Test
     fun appNastejeVsakVzrokInVrstico() {
-        fun telo(pot: String, zacetek: String): String {
+        fun telo(pot: String, zacetek: String, konec: String = "\n    }\n"): String {
             val t = java.io.File(pot).readText()
             val i = t.indexOf(zacetek)
             assertTrue(i >= 0, "$zacetek v $pot")
-            return t.substring(i, t.indexOf("\n    }\n", i))
+            val k = t.indexOf(konec, i)
+            assertTrue(k > i, "konec $zacetek v $pot")
+            return t.substring(i, k)
         }
         val dialer = "../app/src/main/kotlin/si/safeer/lina/DialerActivity.kt"
         val resitev = telo(dialer, "private fun odpriResitevZdravja(")
-        val besedilo = telo("../app/src/main/kotlin/si/safeer/lina/shell/TajnicaZdravje.kt", "private fun besedilo(")
+        val besedilo = telo("../app/src/main/kotlin/si/safeer/lina/shell/TajnicaZdravje.kt", "private fun besedilo(", "\n    )\n")
         val vrstica = telo(dialer, "private fun renderConnection(")
         val manjka = ZdravjeTajnice.Vzrok.values().flatMap { v ->
             listOfNotNull("odpriResitevZdravja: $v".takeIf { "Vzrok.$v" !in resitev }, "besedilo: $v".takeIf { "Vzrok.$v" !in besedilo })
