@@ -3,6 +3,7 @@
  * sicer bere ob vsakem stanju: branje .kljuc + chmod). Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { chmod, mkdtemp, rename, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -27,7 +28,7 @@ describe("#4: kljuc celovitosti v pomnilniku", { skip: process.platform === "win
     await kljucCelovitosti("orkestrator", dir);
     await chmod(pot, 0o400);
     await kljucCelovitosti("orkestrator", dir);
-    assert.equal((await stat(pot)).mode & 0o777, 0o400);
+    assertNacin((await stat(pot)).mode, 0o400);
   });
 
   it("kontrola: drug namen da drug podkljuc", async () => {

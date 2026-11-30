@@ -1,6 +1,8 @@
 // R2 (15. 11. 2026): strežniška stran odobritve (kanal-claude.server.ts, asistent.server.ts). Vsak preizkus z oznako
 // »NAJDBA« brez popravka pade; preizkusi z oznako »OK« potrjujejo obstoječe varovalo (padejo, če varovalo odstraniš).
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
+import { jeWindows } from "./platforma.server.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -12,7 +14,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { IzvajalecClaudeCode, type Dogodek } from "./asistent.server.ts";
 import {
-  NAJVEC_PREDOGLED, dokazPrijave, idIzKljuca, nizNaloge, nizOdobritve, ocistiZaTelefon, potVticnice, zgostitevPrikaza, type Dokaz,
+  NAJVEC_PREDOGLED, dokazPrijave, idIzKljuca, nizNaloge, nizOdobritve, ocistiZaTelefon, zgostitevPrikaza, type Dokaz,
 } from "./kanal-claude.ts";
 import { preberiKanal, pripraviKanal, type NapravaKroga } from "./kanal-claude.server.ts";
 
@@ -36,7 +38,7 @@ const naloga = (d: Naprava, id: string, besedilo: string) => ({
 const dokazOdobritve = (d: Naprava, zahtevaId: string, dovoli: boolean, chatId: string, zgostitev: string, cas = Date.now(), e = enkratni()) =>
   dokaz(d, (c, x) => nizOdobritve(zahtevaId, dovoli, d.id, c, x, chatId, zgostitev), cas, e);
 
-async function caka(pogoj: () => boolean, ms = 5000): Promise<void> {
+async function caka(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > konec) throw new Error("rok cakanja potekel");
@@ -50,7 +52,7 @@ type Kanal = { p: ChildProcess; dir: string; pot: string; izhod: Array<Record<st
 
 async function zazeniKanal(): Promise<Kanal> {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-r2-"));
-  await pripraviKanal([ANA], dir);
+  const { pot } = await pripraviKanal([ANA], dir); // naloga 88: na Windows ime cevi iz nastavitve kanala
   const p = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", SKRIPTA], {
     cwd: KOREN, env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LINA_DATA: dir }, stdio: ["pipe", "pipe", "pipe"],
   });
@@ -65,7 +67,7 @@ async function zazeniKanal(): Promise<Kanal> {
   p.stderr!.on("data", () => {});
   const poslji = (x: unknown) => { p.stdin!.write(JSON.stringify(x) + "\n"); };
   const k: Kanal = {
-    p, dir, pot: potVticnice(dir), izhod, poslji, obvestila: (m) => izhod.filter((x) => x.method === m),
+    p, dir, pot, izhod, poslji, obvestila: (m) => izhod.filter((x) => x.method === m),
     pospravi: async () => {
       if (p.exitCode === null && p.signalCode === null) { p.kill("SIGTERM"); await new Promise((r) => p.once("exit", r)); }
       await rm(dir, { recursive: true, force: true });
@@ -156,7 +158,7 @@ test("R2-2a/SR-3: isti zahtevaId z drugo vsebino zapre odprto zahtevo; druga ne 
     await premor(300);
     assert.equal(odobritve().length, 1, "druga zahteva z istim ID ne sme na telefon");
     odgovori("abcde", true, prva);
-    await caka(() => zavrnjeno().length === 1, 2000);
+    await caka(() => zavrnjeno().length === 1);
     assert.equal(k.obvestila(DOVOLJENJE).filter((o) => o.params?.behavior === "allow").length, 0, "zaprta zahteva ne sme dobiti allow");
   } finally {
     r.s.destroy();
@@ -290,7 +292,8 @@ test("R2-5c: odrezan predogled ne gre na telefon (samo terminal); dolg opis je o
 /** Lazni kanal (program z zetonom na mestu kanala): Lina mora sama preveriti, da se zgostitev ujema s poslano vsebino. */
 test("R2-L NAJDBA: Lina ne posreduje telefonu odobritve, katere zgostitev ali orodje se ne ujema s poslano vsebino", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-r2l-"));
-  const pot = path.join(dir, "lazni.sock");
+  // naloga 97: na Windows je kanal imenovana cev (Unix vticnice na poti datoteke tam ni: listen EACCES)
+  const pot = jeWindows() ? `\\\\?\\pipe\\lina-lazni-${randomBytes(8).toString("hex")}` : path.join(dir, "lazni.sock");
   const zeton = randomBytes(32).toString("base64url");
   const poslji = (s: net.Socket, o: unknown) => s.write(JSON.stringify(o) + "\n");
   const srv = net.createServer((s) => {

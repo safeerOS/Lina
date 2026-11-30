@@ -1,6 +1,8 @@
 // Koncna tocka asistentke za telefon (asistent-streznik.server.ts). Pravi TLS, pripet odtis kot na telefonu (PinnedHttp), pravi
 // podpisi iz Kotlina (vektor) in skozi pravi kanal Claude Code. Vsako varovalo preverjeno z mutacijo (orodja/lina-kanal-mutacije.py).
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { generateKeyPairSync, randomBytes, sign, X509Certificate, type KeyObject } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
@@ -15,7 +17,7 @@ import { IzvajalecClaudeCode, type Dogodek, type Izvajalec, type Naloga } from "
 import {
   AsistentStreznik, NAJVEC_NEZNANIH_NA_MINUTO, NAJVEC_POVEZAV_NA_NASLOV, NAJVEC_ZAHTEV_NA_MINUTO, NAJVEC_ZAVRNITEV_NA_MINUTO, POT, odtisPotrdila, potrdiloAsistenta, ustvariPotrdilo, zasebenNaslov, zasebenOdjemalec,
 } from "./asistent-streznik.server.ts";
-import { idIzKljuca, nizDogodkov, nizNaloge, nizOdobritve, nizUstavitve, potVticnice, zgostitevPrikaza, type Dokaz } from "./kanal-claude.ts";
+import { idIzKljuca, nizDogodkov, nizNaloge, nizOdobritve, nizUstavitve, zgostitevPrikaza, type Dokaz } from "./kanal-claude.ts";
 import { preberiKanal, pripraviKanal } from "./kanal-claude.server.ts";
 
 const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -23,7 +25,7 @@ const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "
 const KT = {"kljuc":"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEMXPKgY7glU5wzt4CW77vhsOWrgyAEheLL98DrS3/UF3ShNvdwVvPUo2ashMAYpPMOfy2rfHFYs7nNVKaYVl3mg==","id":"n-7fd01d326eac2590","cas":1763130000000,"naloga":{"id":"kotlinVektorNaloga0001xyz","posiljatelj":"n-7fd01d326eac2590","besedilo":"izpisi git status v repozitoriju Line","cas":1763130000000,"enkratni":"kotlin-enkratni-0001","podpis":"MEUCIFkxYErIzKNK4pgztjcJtlK4/Hb/ndngXoSjvo7LIfLWAiEAtnmrDsT2Kt/aTSYEH5HqFVoOj3zpkWX19+aOga26BiM="},"odobritev":"MEUCIQDzXtMUiKAASI/fOAyD20yF3oImOSs6d+J+i939/BCbnAIgTUtIPf29ScVMCzaEoqqfX2jIQAxG5X4f38xwvmgwogQ=","ustavitev":"MEYCIQDOzuqjxnvrg3jbqU5QQiHvcZL2uBxpiTC2L3nfWF8pRQIhAMdTlW0nhBk2bl2igWSZohPNO+IDiW8Oar3/rGCrMSEZ"} as const;
 
 const premor = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function caka(pogoj: () => boolean, ms = 5000): Promise<void> {
+async function caka(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > konec) throw new Error("rok cakanja potekel");
@@ -272,7 +274,7 @@ test("T1-S2: najvec NAJVEC_POVEZAV_NA_NASLOV hkratnih povezav z enega naslova; p
     await premor(150);
     assert.equal(zaprte[NAJVEC_POVEZAV_NA_NASLOV], true, "povezava nad mejo se zapre takoj");
     assert.deepEqual(zaprte.slice(0, NAJVEC_POVEZAV_NA_NASLOV), new Array(NAJVEC_POVEZAV_NA_NASLOV).fill(false), "prvih 8 caka na rokovanje");
-    await caka(() => zaprte.every(Boolean), 4000);
+    await caka(() => zaprte.every(Boolean));
     // rok rokovanja je sprostil mesta: navadna zahteva spet uspe
     assert.equal((await s.z("GET", `${POT}/nic`)).status, 405);
   } finally {
@@ -300,7 +302,8 @@ test("poslusanje samo na 127.0.0.1 ali zasebnem naslovu; odjemalec z javnega nas
     let status = 0;
     const res = { headersSent: false, writeHead: (st: number) => { status = st; }, end: () => {} };
     const req = Object.assign((async function* () { yield Buffer.from(JSON.stringify(telefonNaloga(ANA, idNaloge(), "x"))); })(),
-      { socket: { remoteAddress: "203.0.113.9" }, url: `${POT}/naloga`, method: "POST", headers: { "content-type": "application/json" } });
+      // naloga 96: complete - lazna zahteva nima dogodkov IncomingMessage (rok sprejema telesa se ne nastavi)
+      { socket: { remoteAddress: "203.0.113.9" }, url: `${POT}/naloga`, method: "POST", headers: { "content-type": "application/json" }, complete: true });
     await (s as unknown as { zahteva(a: unknown, b: unknown): Promise<void> }).zahteva(req, res);
     assert.equal(status, 403);
     assert.equal(l.klici.length, 0);
@@ -320,8 +323,8 @@ test("TLS: samopodpisano potrdilo EC P-256, odtis se ujema, kljuc 0600; napacen 
     assert.equal(s.odtis, odtisPotrdila(s.cert));
     assert.equal(s.odtis.length, 64);
     if (process.platform !== "win32") {
-      assert.equal(statSync(path.join(s.dir, "asistent-tls", "kljuc.pem")).mode & 0o777, 0o600);
-      assert.equal(statSync(path.join(s.dir, "asistent-tls")).mode & 0o777, 0o700);
+      assertNacin(statSync(path.join(s.dir, "asistent-tls", "kljuc.pem")).mode, 0o600);
+      assertNacin(statSync(path.join(s.dir, "asistent-tls")).mode, 0o700);
     }
     await assert.rejects(zahteva(s.vrata, s.cert, "0".repeat(64), "GET", `${POT}/dogodki?id=x`), /odtis se ne ujema/);
     // ponovni zagon obdrzi isto potrdilo (telefon ga ima pripetega)
@@ -341,20 +344,21 @@ function zagonKanala(dir: string) {
 
 test("od telefona do Claude Code: naloga v sejo, zahteva za odobritev na telefon, podpisana odobritev v Claude Code, izid nazaj", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-"));
-  await pripraviKanal([ANA], dir);
+  // naloga 88: pot iz pripraviKanal (na Windows ime cevi iz nastavitve kanala; potK brez imena tam vrze PRED try in kanal ostane ziv)
+  const { pot: potK } = await pripraviKanal([ANA], dir);
   const p: ChildProcess = zagonKanala(dir);
   const izhod: Array<Record<string, any>> = [];
   let ost = "";
   p.stdout!.setEncoding("utf8");
   p.stdout!.on("data", (k: string) => { ost += k; let i; while ((i = ost.indexOf("\n")) >= 0) { izhod.push(JSON.parse(ost.slice(0, i))); ost = ost.slice(i + 1); } });
   const poslji = (x: unknown) => p.stdin!.write(JSON.stringify(x) + "\n");
-  const izv = new IzvajalecClaudeCode({ pot: potVticnice(dir), zeton: async () => (await preberiKanal(dir)).zeton, ozjiKrog: () => new Set([ANA.id]) });
+  const izv = new IzvajalecClaudeCode({ pot: potK, zeton: async () => (await preberiKanal(dir)).zeton, ozjiKrog: () => new Set([ANA.id]) });
   const s = new AsistentStreznik({ root: dir, izvajalec: izv, dnevnik: () => {} });
   try {
     poslji({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "lazni-claude", version: "0" } } });
     await caka(() => izhod.some((x) => x.id === 1), 15000);
     poslji({ jsonrpc: "2.0", method: "notifications/initialized" });
-    await caka(() => existsSync(potVticnice(dir)));
+    await caka(() => existsSync(potK));
     const { vrata, odtis } = await s.zazeni();
     const { cert } = await potrdiloAsistenta(dir);
     const z = (m: string, pot: string, t?: unknown) => zahteva(vrata, cert, odtis, m, pot, t);
@@ -384,3 +388,52 @@ test("od telefona do Claude Code: naloga v sejo, zahteva za odobritev na telefon
   }
 });
 
+
+test("naloga 25 (slepi pregled 1): /ustavi med zacni (izvajalec bere programe) - naloga ne pride v sejo Claude Code, POST 409", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lk-"));
+  // naloga 88: pot iz pripraviKanal (na Windows ime cevi iz nastavitve kanala; potK brez imena tam vrze PRED try in kanal ostane ziv)
+  const { pot: potK } = await pripraviKanal([ANA], dir);
+  const p: ChildProcess = zagonKanala(dir);
+  const izhod: Array<Record<string, any>> = [];
+  let ost = "";
+  p.stdout!.setEncoding("utf8");
+  p.stdout!.on("data", (k: string) => { ost += k; let i; while ((i = ost.indexOf("\n")) >= 0) { izhod.push(JSON.parse(ost.slice(0, i))); ost = ost.slice(i + 1); } });
+  const poslji = (x: unknown) => p.stdin!.write(JSON.stringify(x) + "\n");
+  let odpri!: () => void;
+  const vrata = new Promise<void>((r) => { odpri = r; });
+  let beri = 0;
+  const izv = new IzvajalecClaudeCode({ pot: potK, zeton: async () => (await preberiKanal(dir)).zeton, ozjiKrog: () => new Set([ANA.id]),
+    programi: async () => { if (++beri === 1) await vrata; return []; } });
+  const s = new AsistentStreznik({ root: dir, izvajalec: izv, dnevnik: () => {} });
+  let r: Promise<{ status: number }> | undefined;
+  try {
+    poslji({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "lazni-claude", version: "0" } } });
+    await caka(() => izhod.some((x) => x.id === 1), 15000);
+    poslji({ jsonrpc: "2.0", method: "notifications/initialized" });
+    await caka(() => existsSync(potK));
+    const { vrata: v, odtis } = await s.zazeni();
+    const { cert } = await potrdiloAsistenta(dir);
+    const z = (m: string, pot: string, t?: unknown) => zahteva(v, cert, odtis, m, pot, t);
+    const n = telefonNaloga(ANA, idNaloge(), "izpisi git status");
+    r = z("POST", `${POT}/naloga`, n);
+    await caka(() => beri >= 1);
+    const u = await z("POST", `${POT}/ustavi`, { id: n.id, posiljatelj: ANA.id, ...podpisi(ANA, (c, e) => nizUstavitve(n.id, ANA.id, c, e)) });
+    odpri();
+    const rn = await r;
+    // kontrola: naslednja naloga pride v sejo; ce bi prva sla v vticnico, bi bila pred njo
+    const n2 = telefonNaloga(ANA, idNaloge(), "pokazi datum");
+    assert.equal((await z("POST", `${POT}/naloga`, n2)).status, 202);
+    await caka(() => izhod.some((x) => x.method === "notifications/claude/channel" && x.params.meta.chat_id === n2.id));
+    assert.equal(u.status, 202);
+    assert.equal(rn.status, 409);
+    assert.equal(izhod.filter((x) => x.method === "notifications/claude/channel" && x.params.meta.chat_id === n.id).length, 0, "preklicana naloga ni v seji");
+  } finally {
+    odpri();
+    await r?.catch(() => undefined);
+    await s.ustavi();
+    izv.zapri();
+    p.stdin!.end();
+    await new Promise((x) => (p.exitCode !== null ? x(null) : p.on("exit", x)));
+    await rm(dir, { recursive: true, force: true });
+  }
+});

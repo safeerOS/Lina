@@ -1,0 +1,35 @@
+{
+  "opis": "Naloga 42/48/52: ocena moci in cene modela iz imena (racunalnik izbira-mozganov.ts oceniModel, telefon IzbiraMozganov.kt oceni) in razvrstitev zahtevnosti. Stevilo parametrov v imenu: sibek samo model pod 15B (Chinchilla, NALOGA-48); brezplacni ima ceno 0 ne glede na velikost. Imena modelov so primeri, ne lastnikovi kljuci.",
+  "ocena": [
+    { "ponudnik": "openrouter", "model": "meta-llama/llama-3.3-70b-instruct", "moc": 2, "cena": 2 },
+    { "ponudnik": "openrouter", "model": "qwen/qwen3-235b-a22b", "moc": 2, "cena": 2 },
+    { "ponudnik": "openrouter", "model": "meta-llama/llama-3.1-8b-instruct", "moc": 1, "cena": 1 },
+    { "ponudnik": "openrouter", "model": "google/gemma-3-12b-it", "moc": 1, "cena": 1 },
+    { "ponudnik": "openrouter", "model": "mistralai/mistral-7.5b", "moc": 1, "cena": 1 },
+    { "ponudnik": "openrouter", "model": "deepseek/deepseek-r1-distill-qwen-14.9b", "moc": 1, "cena": 1 },
+    { "ponudnik": "openrouter", "model": "x/model-15b", "moc": 2, "cena": 2 },
+    { "ponudnik": "openrouter", "model": "openai/gpt-oss-120b", "moc": 2, "cena": 2 },
+    { "ponudnik": "openrouter", "model": "openai/gpt-oss-20b", "moc": 2, "cena": 2 },
+    { "ponudnik": "openrouter", "model": "meta-llama/llama-3.3-70b-instruct:free", "moc": 1, "cena": 0 },
+    { "ponudnik": "openrouter", "model": "openrouter/free", "moc": 1, "cena": 0 },
+    { "ponudnik": "claude", "model": "claude-opus-5-5", "moc": 4, "cena": 4 },
+    { "ponudnik": "claude", "model": "claude-sonnet-5-5", "moc": 3, "cena": 3 },
+    { "ponudnik": "claude", "model": "claude-haiku-5-5", "moc": 1, "cena": 1 },
+    { "ponudnik": "gemini", "model": "gemini-3.8-flash", "moc": 2, "cena": 1 },
+    { "ponudnik": "gemini", "model": "gemini-3.5-flash-lite", "moc": 1, "cena": 1 },
+    { "ponudnik": "gemini", "model": "gemini-3.5-pro", "moc": 4, "cena": 4 },
+    { "ponudnik": "openai", "model": "gpt-5.4-mini", "moc": 1, "cena": 1 },
+    { "ponudnik": "grok", "model": "grok-4.7", "moc": 2, "cena": 2 },
+    { "ponudnik": "omniroute", "model": "auto", "moc": 2, "cena": 1 }
+  ],
+  "razvrstitev": [
+    { "besedilo": "Živjo!", "orodja": false, "stopnja": "preprosto" },
+    { "besedilo": "Koliko je ura v Tokiu?", "orodja": false, "stopnja": "preprosto" },
+    { "besedilo": "Prevedi v angleščino: Dobimo se jutri ob devetih.", "orodja": false, "stopnja": "preprosto" },
+    { "besedilo": "Napiši e-pošto dobavitelju, da zamujamo z naročilom.", "orodja": false, "stopnja": "srednje" },
+    { "besedilo": "Popravi napako v kodi funkcije za izvoz računov.", "orodja": false, "stopnja": "zahtevno" },
+    { "besedilo": "Sprogramiraj skripto v Pythonu, ki prešteje datoteke.", "orodja": false, "stopnja": "zahtevno" },
+    { "besedilo": "kar koli", "orodja": true, "stopnja": "zahtevno" },
+    { "besedilo": "Refactor this TypeScript module and fix the bug.", "orodja": false, "stopnja": "zahtevno" }
+  ]
+}

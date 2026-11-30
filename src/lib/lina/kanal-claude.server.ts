@@ -80,6 +80,7 @@ import { odsifrirajSkrivnost, sifrirajSkrivnost } from "./keys.server.ts";
 import { navodiloTock, oceniTocke, opisTock, potVProjektu, povzetekTock, tockeNaloge } from "./tocke-naloge.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { najdiDovoljenje } from "./dovoljenja-podobne.server.ts";
+import { vrataDejanja } from "./vrata-dejanj.server.ts";
 
 // ------------------------------------------------------------------ nastavitve
 
@@ -350,9 +351,11 @@ export class KanalStreznik {
     }
     const s = net.createServer((sock) => this.novaPovezava(sock));
     await new Promise<void>((ok, ne) => {
-      s.once("error", ne);
+      // NALOGA-97: na Windows je kanal imenovana cev; druga seja na isti cevi dobi EADDRINUSE (lstat cevi v pocistiStaroVticnico ne najde)
+      const napaka = (e: NodeJS.ErrnoException) => ne(e.code === "EADDRINUSE" ? new Error("Kanal Line ze tece v drugi seji Claude Code.") : e);
+      s.once("error", napaka);
       s.listen(pot, () => {
-        s.off("error", ne);
+        s.off("error", napaka);
         ok();
       });
     });
@@ -518,7 +521,9 @@ export class KanalStreznik {
     while (this.odprte.has(id) || this.izdane.has(id)) id = novIdOdobritve();
     // Dovoljenje za podobne (isti dodatek in smer / isti tok n8n po ID) s podpisom TE naprave: brez novega vprasanja. Lina ga ob izvedbi
     // preveri SAMA (asistent.server.ts dodatki) - kanal dejanja nikoli ne more sprozit sam.
-    if (podobno && (await najdiDovoljenje(this.root, podobno.vrsta, podobno.obseg, { naprava: p.naprava, kljuci: dovoljene, zabelezi: false }))) {
+    // NALOGA-76: med »Ustavi vse« in ob zavezi brez dovoljenja podobnih (vedno odobritev na napravi)
+    if (podobno && (await vrataDejanja(this.root, "kanal-claude", `${dejanje}\n${JSON.stringify(podobno.obseg)}`)).odlocitev === "dovoli"
+      && (await najdiDovoljenje(this.root, podobno.vrsta, podobno.obseg, { naprava: p.naprava, kljuci: dovoljene, zabelezi: false }))) {
       return this.dodatkiLini(`p-${randomBytes(12).toString("base64url")}`, mcpId, chatId, dejanje, vec);
     }
     const orodje = ORODJE_DODATKI;
@@ -1005,7 +1010,10 @@ export class KanalStreznik {
         // Ena odobritev na program (skupni modul dovoljenj, 02f): naprava te naloge je s PODPISOM dovolila podobne ukaze tega programa,
         // ukaz je en sam preprost klic -> allow brez novega vprasanja. Shramba se bere ob vsaki zahtevi: preklic v Nastavitvah velja takoj.
         const program = programIzUkaza(orodje, params.input_preview);
-        if (program && (await najdiDovoljenje(this.root, "program", program, { naprava: zadnja[1].naprava, kljuci: dovoljene }))) {
+        // NALOGA-76: »Ustavi vse« ali Linina zaveza - brez samodejne odobritve. Ukaz izvede Claude Code lastnika (ne Lina), zato odloci
+        // clovek: zahteva gre na napravo kot vsaka druga, samo »velja za podobne« zanjo ne velja.
+        const vrata = await vrataDejanja(this.root, "kanal-claude", `${orodje}\n${params.input_preview}`);
+        if (program && vrata.odlocitev === "dovoli" && (await najdiDovoljenje(this.root, "program", program, { naprava: zadnja[1].naprava, kljuci: dovoljene }))) {
           this.izdane.set(id, Date.now());
           this.dnevnik(`program ${program.program} ${program.podukaz}: dovoljen za podobne (podpis naprave), ukaz dovoljen brez novega vprasanja`);
           this.obvesti("notifications/claude/channel/permission", { request_id: id, behavior: "allow" });

@@ -12,7 +12,7 @@ import { setupOwner } from "./auth.server.ts";
 import { potrdiOpozorilo } from "./opozorilo.server.ts";
 import { AGENTI, ocistiBesediloNaloge, ocistiPorocilo, terminalZaseda, type ZapisNaloge } from "./claude-naloge.ts";
 import { besediloPopravka } from "./claude-naloge-vodja.ts";
-import { ukazClaudeNalog, ovojPreizkusa, type Odvisnosti } from "./claude-naloge.server.ts";
+import { najdiNaPoti, ukazClaudeNalog, ovojPreizkusa, type Odvisnosti } from "./claude-naloge.server.ts";
 import { diffKopije, privzetoIzvedi, uveljavi, ustvariKopijo, zdruzi, type DepsVodje } from "./claude-naloge-vodja.server.ts";
 import { ukazTerminala } from "./platforma.server.ts";
 
@@ -25,11 +25,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 const najdi = (x: string) => {
-  try {
-    return execFileSync("which", [x], { encoding: "utf8" }).trim() || null;
-  } catch {
-    return null;
-  }
+  return najdiNaPoti(x); // naloga 88: ukaza which na Windows ni; najdiNaPoti najde tudi git.exe
 };
 
 function deps(): DepsVodje {

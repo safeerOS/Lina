@@ -395,61 +395,134 @@ function dovoliRobots(telo: string, pot: string): boolean {
   return dovoli;
 }
 
+/** Naloga 19b N17: neveljaven kodni znak (nad U+10FFFF, Infinity) ne zrusi branja strani: postane U+FFFD. */
+function znak(n: number): string {
+  return Number.isInteger(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "\uFFFD";
+}
+
+const IMENOVANE: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"' };
+
+/** En prehod (slepi pregled 19b #9: zaporedne zamenjave so &amp;lt; dekodirale dvakrat v <). */
 function entitete(s: string): string {
-  return s
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&/gi, "&")
-    .replace(/</gi, "<")
-    .replace(/>/gi, ">")
-    .replace(/"/gi, '"')
-    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => String.fromCodePoint(parseInt(n, 16)));
+  return s.replace(/&(?:(nbsp|amp|lt|gt|quot)|#(\d+)|#x([0-9a-f]+));/gi, (_, ime: string | undefined, d: string | undefined, x: string | undefined) =>
+    ime ? IMENOVANE[ime.toLowerCase()]! : znak(d !== undefined ? Number(d) : parseInt(x!, 16)),
+  );
 }
 
-function besediloZnack(s: string): string {
-  return entitete(s.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+const cistoBesedilo = (s: string) => entitete(s).replace(/\s+/g, " ").trim();
+
+/** Elementi, katerih vsebina ni besedilo strani (preskok do zapiralne oznake; brez nje do konca). */
+const SUROVI = new Set(["script", "style", "noscript", "template"]);
+const ZAJETI = new Set(["title", "p", "li", "td", "th", "h1", "h2", "h3"]);
+/** Najvec povezav na isti gostitelj iz ene strani (slepi pregled 19b #1: includes nad 90 000 povezavami je bil 76 s). */
+const NAJVEC_POVEZAV = 500;
+
+/**
+ * Konec oznake (indeks >, -1 = ga ni): > v narekovajih vrednosti atributa ne zapre oznake (slepi pregled 19b #2: href="/x?a>b").
+ * Narekovaj steje samo za =; nezaprt narekovaj -> -1 (klicatelj preostanek pusti kot besedilo in konca: linearno).
+ */
+function konecZnacke(html: string, od: number): number {
+  let narekovaj = "";
+  let poEnacaju = false;
+  for (let j = od; j < html.length; j++) {
+    const c = html[j]!;
+    if (narekovaj) {
+      if (c === narekovaj) narekovaj = "";
+      continue;
+    }
+    if (c === ">") return j;
+    if ((c === '"' || c === "'") && poEnacaju) {
+      narekovaj = c;
+      poEnacaju = false; // po zaprti vrednosti narekovaj ne odpre nove (title="a"" ...)
+    } else if (c === "=") poEnacaju = true;
+    else if (c !== " " && c !== "\t" && c !== "\n" && c !== "\r" && c !== "\f") poEnacaju = false;
+  }
+  return -1;
 }
 
+/**
+ * Naloga 19b N1: en linearen prehod namesto lenih regexov (`[\s\S]*?` in `[^>]*` sta pri nezaprtih oznakah napadalceve strani
+ * kvadratna: 1 MB `<p>` je bil okoli 65 s sinhronega dela). Vsak znak se pregleda najvec nekajkrat; zajeti element (p, li, h1 ...)
+ * traja od prve odprte do prve zapiralne oznake istega imena (kot prejsnji leni regex), vgnezdene oznake so presledek.
+ */
 function izHtml(html: string, baza: URL, izvirni: string): IzHtml {
   const jsonld: unknown[] = [];
-  for (const m of html.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
-    try {
-      jsonld.push(JSON.parse(m[1]));
-    } catch {
-      /* Pokvarjen JSON-LD preskocimo. */
+  const deli: string[] = [];
+  const odprti = new Map<string, number>();
+  const zajeto: { ime: string; od: number; besedilo: string }[] = [];
+  const hrefi: string[] = [];
+  let i = 0;
+  while (i < html.length) {
+    const lt = html.indexOf("<", i);
+    if (lt < 0) {
+      deli.push(html.slice(i));
+      break;
     }
+    if (lt > i) deli.push(html.slice(i, lt));
+    if (html.startsWith("<!--", lt)) {
+      const k = html.indexOf("-->", lt + 4);
+      deli.push(" ");
+      i = k < 0 ? html.length : k + 3;
+      continue;
+    }
+    const zacetek = html[lt + 1] ?? "";
+    if (!/[a-z!?/]/i.test(zacetek)) {
+      deli.push("<"); // osamljen < je besedilo
+      i = lt + 1;
+      continue;
+    }
+    // vsaka oznaka se pregleda do svojega konca in preskoci; brez konca se branje ustavi (vsak znak najvec dvakrat)
+    const gt = konecZnacke(html, lt + 1);
+    if (gt < 0) {
+      deli.push(html.slice(lt));
+      break;
+    }
+    const t = html.slice(lt + 1, gt);
+    const m = /^(\/?)([a-z][a-z0-9]*)/i.exec(t);
+    deli.push(" ");
+    i = gt + 1;
+    if (!m) continue;
+    const ime = m[2]!.toLowerCase();
+    const zapiralna = m[1] === "/";
+    if (!zapiralna && SUROVI.has(ime)) {
+      const z = new RegExp(`</${ime}\\s*>`, "gi");
+      z.lastIndex = i;
+      const k = z.exec(html);
+      if (k && ime === "script" && /\btype\s*=\s*["']application\/ld\+json["']/i.test(t)) {
+        try {
+          jsonld.push(JSON.parse(html.slice(i, k.index)));
+        } catch {
+          /* Pokvarjen JSON-LD preskocimo. */
+        }
+      }
+      i = k ? z.lastIndex : html.length;
+      continue;
+    }
+    if (!zapiralna && ime === "a") {
+      const h = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(t);
+      if (h) hrefi.push(h[1] || h[2] || h[3] || "");
+    }
+    if (!ZAJETI.has(ime)) continue;
+    if (!zapiralna) {
+      if (!odprti.has(ime)) odprti.set(ime, deli.length);
+      continue;
+    }
+    const od = odprti.get(ime);
+    if (od === undefined) continue;
+    odprti.delete(ime);
+    const besedilo = cistoBesedilo(deli.slice(od).join(""));
+    if (besedilo || ime === "title") zajeto.push({ ime, od, besedilo });
   }
-  const brez = html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
-    .replace(/<template[\s\S]*?<\/template>/gi, " ")
-    .replace(/<!--[\s\S]*?-->/g, " ");
-  const naslovM = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const naslov = naslovM ? besediloZnack(naslovM[1]) : "";
-  const naslovi: IzHtml["naslovi"] = [];
-  for (const m of brez.matchAll(/<h([1-3])\b[^>]*>([\s\S]*?)<\/h\1>/gi)) {
-    const besedilo = besediloZnack(m[2]);
-    if (besedilo) naslovi.push({ nivo: Number(m[1]), besedilo });
-  }
-  const odstavki: string[] = [];
-  for (const m of brez.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
-    const besedilo = besediloZnack(m[1]);
-    if (besedilo) odstavki.push(besedilo);
-  }
-  const seznami: string[] = [];
-  for (const m of brez.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)) {
-    const besedilo = besediloZnack(m[1]);
-    if (besedilo) seznami.push(besedilo);
-  }
-  for (const m of brez.matchAll(/<(td|th)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
-    const besedilo = besediloZnack(m[2]);
-    if (besedilo) seznami.push(besedilo);
-  }
-  const povezave: string[] = [];
+  zajeto.sort((x, y) => x.od - y.od);
+  const naslov = zajeto.find((z) => z.ime === "title")?.besedilo ?? "";
+  const naslovi: IzHtml["naslovi"] = zajeto.filter((z) => /^h[1-3]$/.test(z.ime) && z.besedilo).map((z) => ({ nivo: Number(z.ime[1]), besedilo: z.besedilo }));
+  const odstavki = zajeto.filter((z) => z.ime === "p").map((z) => z.besedilo);
+  const seznami = [...zajeto.filter((z) => z.ime === "li"), ...zajeto.filter((z) => z.ime === "td" || z.ime === "th")].map((z) => z.besedilo);
+  const povezave = new Set<string>();
   const eposte: string[] = [];
-  for (const m of brez.matchAll(/<a\b[^>]*href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
-    const href = (m[1] || m[2] || m[3] || "").trim();
+  for (const h of hrefi) {
+    if (povezave.size >= NAJVEC_POVEZAV && eposte.length >= 20) break;
+    const href = h.trim();
     if (/^mailto:/i.test(href) && eposte.length < 20) {
       let naslov = entitete(href.slice(7)).split("?")[0];
       try {
@@ -459,7 +532,7 @@ function izHtml(html: string, baza: URL, izvirni: string): IzHtml {
       }
       eposte.push(naslov.trim().toLowerCase());
     }
-    if (!href || /^(?:mailto:|tel:|javascript:|data:)/i.test(href)) continue;
+    if (!href || povezave.size >= NAJVEC_POVEZAV || /^(?:mailto:|tel:|javascript:|data:)/i.test(href)) continue;
     let cilj: URL;
     try {
       cilj = new URL(href, baza);
@@ -470,9 +543,9 @@ function izHtml(html: string, baza: URL, izvirni: string): IzHtml {
     if (!istiGostitelj(cilj.hostname, izvirni)) continue;
     const pot = `${cilj.pathname.replace(/\/+$/, "") || "/"}${cilj.search}`;
     const kljuc = `${cilj.hostname.toLowerCase()}${pot}`;
-    if (!povezave.includes(kljuc)) povezave.push(kljuc);
+    povezave.add(kljuc);
   }
-  return { naslov, odstavki, seznami, naslovi, jsonld, povezave, eposte };
+  return { naslov, odstavki, seznami, naslovi, jsonld, povezave: [...povezave], eposte };
 }
 
 /**
@@ -1179,4 +1252,27 @@ export async function preberiStran(naslov: string, odv: SpletOdv): Promise<Branj
     .join("\n")
     .slice(0, 3500);
   return { predlog, besedilo };
+}
+
+/**
+ * Naloga 19 (orodje orkestratorja preberi_stran): ENA stran z istimi varovali kot ucenje kataloga - samo javni https (razberiNaslov),
+ * IP preverjen pred povezavo (ipZaGostitelja), preusmeritve samo na istega gostitelja, robots.txt, meja bajtov in rok. Vrne vidno
+ * besedilo (naslov, naslovi, odstavki, seznami); prazno besedilo = stran rise JavaScript (klicatelj lahko poskusi TinyFish).
+ * Besedilo je nezaupan podatek (klicatelj ga ovije in preveri za vbrizg).
+ */
+export async function preberiEnoStran(naslov: string, odv: SpletOdv): Promise<{ url: string; naslov: string; besedilo: string }> {
+  const url = razberiNaslov(naslov);
+  try {
+    const rob = await prenesi(new URL("/robots.txt", url), url.hostname, odv, "robots");
+    if (rob.status >= 200 && rob.status < 300 && !dovoliRobots(rob.telo.toString("utf8"), url.pathname || "/")) throw new Error(t("spletRobots"));
+  } catch (error) {
+    // zavrnjen gostitelj in prepoved robots ustavita; manjkajoc robots.txt ne
+    if (error instanceof Error && [t("spletZasebno"), t("spletHttps"), t("spletTuj"), t("spletRobots")].includes(error.message)) throw error;
+  }
+  const odg = await prenesi(url, url.hostname, odv, "html");
+  if (odg.status < 200 || odg.status >= 300) throw new Error(t("spletNapaka"));
+  if (!jeHtml(odg.glave) || !odg.telo.length) return { url: odg.url.toString(), naslov: "", besedilo: "" };
+  const iz = izHtml(odg.telo.toString("utf8"), odg.url, url.hostname);
+  const besedilo = [...iz.naslovi.map((n) => n.besedilo), ...iz.odstavki, ...iz.seznami].filter(Boolean).join("\n");
+  return { url: odg.url.toString(), naslov: iz.naslov, besedilo };
 }

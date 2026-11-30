@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { appendFile, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { appendFile, mkdir, open, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { KATEGORIJE, type Kategorija } from "./izhodni-filter.ts";
-import { resolveDataDir } from "./store.server.ts";
+import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 
 /**
  * Lokalni dnevnik izhodnega filtra (izhodni-filter.jsonl):
@@ -39,7 +39,7 @@ async function zapisiAtomarno(root: string, pot: string, vsebina: string): Promi
   }
   await rocaj.close();
   try {
-    await rename(tmp, pot);
+    await zamenjajDatoteko(tmp, pot);
   } catch (napaka) {
     await unlink(tmp).catch(() => undefined);
     throw napaka;

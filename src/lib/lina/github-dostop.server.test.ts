@@ -3,6 +3,7 @@
  * Kljuc/zeton (strazar) nikoli v odgovor, napako, dnevnik ali datoteko v cistem besedilu; vse zahteva lastnika; tajnica modula ne uvaza.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -138,7 +139,7 @@ describe("github-dostop: kljuc", () => {
     assert.deepEqual(s, { nacin: "kljuc", racun: "ana-dev", oauthNaVoljo: false, ghNaVoljo: false });
     assert.equal(g.klici[0].url, "https://api.github.com/user");
     assert.equal(g.klici[0].headers.Authorization, `Bearer ${KLJUC}`);
-    assert.equal(statSync(path.join(e.dir, DATOTEKA_DOSTOPA)).mode & 0o777, 0o600);
+    assertNacin(statSync(path.join(e.dir, DATOTEKA_DOSTOPA)).mode, 0o600);
     assert.ok(!vseDatoteke(e.dir).includes("STRAZAR"), "kljuc ni v nobeni datoteki v cistem besedilu");
     assert.ok(!izpisi.join("\n").includes("STRAZAR"), "kljuc ni v dnevniku");
     assert.ok(!JSON.stringify(await stanjeGithub(e.token, e.dir, { najdiGh: () => null })).includes("STRAZAR"));
@@ -358,7 +359,7 @@ describe("github-dostop: repozitoriji, tokovi, izbira", () => {
       { http: g.http },
     );
     assert.deepEqual(shranjeno, [{ repozitorij: "ana-dev/r1", tokovi: [{ tok: "gradnja.yml", vrsta: "apk" }] }]);
-    assert.equal(statSync(path.join(e.dir, DATOTEKA_IZBIRE)).mode & 0o777, 0o600);
+    assertNacin(statSync(path.join(e.dir, DATOTEKA_IZBIRE)).mode, 0o600);
     assert.deepEqual(await dovoljeniTokovi(e.dir), [{ repozitorij: "ana-dev/r1", tok: "gradnja.yml", vrsta: "apk" }]);
     await shraniIzbiroGithub(e.token, [], e.dir, { http: g.http });
     assert.deepEqual(await dovoljeniTokovi(e.dir), []);

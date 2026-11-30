@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdir, open, readdir, readFile, rename, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, rename, unlink } from "node:fs/promises";
 import path from "node:path";
+import { jePrehodnaNapakaZamenjave, jeZasedenoUstvarjanje } from "./platforma.server.ts";
 
 export const NASTAVITVE_DATOTEKA = "nastavitve.json";
 
@@ -70,7 +71,7 @@ async function readJson<T>(dir: string, name: string, moznosti?: { premakniPokva
     return parsed;
   } catch (error) {
     if (moznosti?.premakniPokvarjen && error instanceof SyntaxError) {
-      await rename(file, `${file}.pokvarjen`).catch(() => undefined);
+      await zamenjajDatoteko(file, `${file}.pokvarjen`).catch(() => undefined);
       return null;
     }
     throw error;
@@ -96,11 +97,40 @@ export async function writeJson(dir: string, name: string, value: unknown): Prom
   }
   await handle.close();
   try {
-    await rename(tmp, target);
+    await zamenjajDatoteko(tmp, target);
   } catch (error) {
     await unlink(tmp).catch(() => undefined);
     throw error;
   }
+}
+
+/**
+ * Atomska zamenjava (rename). NALOGA-97: na Windows rename cez datoteko, ki jo kdo bere, vrne EPERM (prehodno) - ponovi z rastocim
+ * premorom do roka (privzeto 2 s); na Linuxu en poskus kot prej. Moznosti so za preizkus (lazen rename, platforma).
+ */
+export async function zamenjajDatoteko(
+  tmp: string, cilj: string,
+  o: { preimenuj?: (a: string, b: string) => Promise<void>; platforma?: NodeJS.Platform; rokMs?: number } = {},
+): Promise<void> {
+  const preimenuj = o.preimenuj ?? rename;
+  const konec = Date.now() + (o.rokMs ?? 2000);
+  for (let premor = 1; ; premor = Math.min(premor * 2, 50)) {
+    try {
+      return await preimenuj(tmp, cilj);
+    } catch (error) {
+      if (!jePrehodnaNapakaZamenjave((error as NodeJS.ErrnoException).code, o.platforma) || Date.now() >= konec) throw error;
+      await new Promise((r) => setTimeout(r, premor));
+    }
+  }
+}
+
+/**
+ * NALOGA-106: ustvarjanje (wx, link, mkdir) je padlo, ker je ime zasedeno - EEXIST, na Windows tudi EPERM, a samo ce ime res obstaja
+ * ali je v brisanju (lstat ne vrne ENOENT). EPERM brez imena (FAT brez trdih povezav, zascitena mapa) ostane prava napaka.
+ */
+export async function zasedenoIme(koda: string | undefined, pot: string, platforma?: NodeJS.Platform): Promise<boolean> {
+  if (!jeZasedenoUstvarjanje(koda, platforma)) return false;
+  return koda === "EEXIST" || lstat(pot).then(() => true, (e: NodeJS.ErrnoException) => e.code !== "ENOENT");
 }
 
 export async function readJsonFile<T>(dir: string, name: string, moznosti?: { premakniPokvarjen?: boolean }): Promise<T | null> {

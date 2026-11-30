@@ -11,6 +11,8 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import net from "node:net";
 import { randomBytes } from "node:crypto";
+import { homedir } from "node:os";
+import { razvrstiSporociloAgenta, zakrijZaPosiljanje, type RazredSporocila } from "./varovala-agentov.ts";
 import {
   ORODJE_DODATKI,
   jeDodatekTelefona,
@@ -43,7 +45,9 @@ export type Naloga = { id: string; besedilo: string; posiljatelj: string; izvor:
 
 export type Dogodek =
   /** `tip` (od 23. 11. 2026): odgovor Claude Code - »vprasanje« = caka navodilo (telefon odgovori sam ali vprasa lastnika). */
-  | { vrsta: "stanje"; besedilo: string; tip?: Exclude<VrstaOdgovora, "koncano"> }
+  | { vrsta: "stanje"; besedilo: string; tip?: Exclude<VrstaOdgovora, "koncano">;
+    /** Naloga 41: razvrstitev sporocila agenta po besedilu (strozja od tip); telefon odgovori sam samo na »vprasanje«. */
+    razred?: RazredSporocila }
   /** orodje in predogled (argumenti) sta od Claude Code; opis je besedilo MODELA - na telefonu loceno in kot nezaupljivo. */
   | { vrsta: "odobritev"; zahtevaId: string; orodje: string; opis: string; predogled: string; zgostitev?: string }
   | { vrsta: "izid"; ok: boolean; besedilo: string };
@@ -51,7 +55,8 @@ export type Dogodek =
 export interface Izvajalec {
   readonly ime: string;
   razpolozljiv(): Promise<boolean>;
-  zacni(naloga: Naloga, naDogodek: (d: Dogodek) => void): Promise<void>;
+  /** `preklicana`: izvajalec jo preveri tik pred oddajo v sejo; true = naloga se ne odda in zacni vrze napako (naloga 25). */
+  zacni(naloga: Naloga, naDogodek: (d: Dogodek) => void, preklicana?: () => boolean): Promise<void>;
   /**
    * `posiljatelj` je naprava, ki je odobrila, `dokaz` njen podpis (kanal-claude.ts nizOdobritve). Odobritev s tuje naprave ali
    * brez podpisa nima ucinka.
@@ -238,8 +243,11 @@ export function besediloZPrograni(besedilo: string, programi: string[]): string 
 }
 
 export type MoznostiClaudeCode = {
-  /** Pot vticnice kanala (kanal-claude.ts potVticnice). */
-  pot: string;
+  /**
+   * Pot vticnice kanala (kanal-claude.ts potVticnice) ali funkcija, ki jo da ob povezavi. Naloga 88 (pravi Windows): ime cevi nastane sele s
+   * pripraviKanal, zato ga strežnik za telefon ob zagonu se nima - izracun ob zagonu je vrgel izjemo in strežnik se ni zagnal.
+   */
+  pot: string | (() => Promise<string>);
   /** Zeton kanala iz sifrirane nastavitve (kanal-claude.server.ts preberiKanal); nikoli v dnevnik in nikoli po vticnici. */
   zeton: () => Promise<string | null>;
   /** ID-ji naprav, ki jih je Safeer Link preveril kot ozji krog (core/link_dostop.py). */
@@ -335,8 +343,9 @@ export class IzvajalecClaudeCode implements Izvajalec {
       const zeton = await this.m.zeton();
       if (this.zaprto) throw new Error("Izvajalec je zaprt.");
       if (!zeton) throw new Error("Kanal ni pripravljen.");
+      const pot = typeof this.m.pot === "string" ? this.m.pot : await this.m.pot();
       return await new Promise<net.Socket>((ok, ne) => {
-        const s = (this.m.povezi ?? net.connect)(this.m.pot);
+        const s = (this.m.povezi ?? net.connect)(pot);
         this.vPrijavi = s;
         const vrstice = new Vrstice();
         const c = randomBytes(24).toString("base64url");
@@ -498,8 +507,11 @@ export class IzvajalecClaudeCode implements Izvajalec {
       this.odprteZaNadaljevanje.delete(sp.chatId);
       // tocke (kanal, 24. 11. 2026): koncano brez preverjenega dokaza za vsako tocko ni uspeh (besedilo ze vsebuje »Tocke: 3/5 narejeno«)
       const nepopolno = typeof sp.tocke === "object" && sp.tocke !== null && (sp.tocke as { popolno?: unknown }).popolno === false;
-      if (tip === "koncano") this.koncaj(sp.chatId, { vrsta: "izid", ok: !nepopolno, besedilo: sp.besedilo }, true);
-      else a.naDogodek(tip ? { vrsta: "stanje", besedilo: sp.besedilo, tip } : { vrsta: "stanje", besedilo: sp.besedilo });
+      // naloga 41: razred po besedilu (oznaka agenta ne velja sama) in skrivnosti zakrite, preden gre besedilo agenta na napravo
+      const razred = razvrstiSporociloAgenta(sp.besedilo, tip);
+      const besedilo = zakrijZaPosiljanje(sp.besedilo, homedir()).besedilo;
+      if (tip === "koncano") this.koncaj(sp.chatId, { vrsta: "izid", ok: !nepopolno, besedilo }, true);
+      else a.naDogodek(tip ? { vrsta: "stanje", besedilo, tip, razred } : { vrsta: "stanje", besedilo });
       return;
     }
     if (sp.vrsta === "odobritev" && typeof sp.chatId === "string" && typeof sp.zahtevaId === "string" && ID_ODOBRITVE.test(sp.zahtevaId)) {
@@ -619,7 +631,7 @@ export class IzvajalecClaudeCode implements Izvajalec {
     }
   }
 
-  async zacni(naloga: Naloga, naDogodek: (d: Dogodek) => void): Promise<void> {
+  async zacni(naloga: Naloga, naDogodek: (d: Dogodek) => void, preklicana?: () => boolean): Promise<void> {
     // varovalo tudi na strani Line: tujec ali pot tajnice ne pride niti do vticnice
     if (!dovoljenaNaloga(naloga, this.m.ozjiKrog())) throw new Error("Naloga ni dovoljena.");
     if (this.aktivne.has(naloga.id)) throw new Error("Naloga s tem ID ze tece.");
@@ -627,6 +639,11 @@ export class IzvajalecClaudeCode implements Izvajalec {
     const zacel = Date.now();
     this.aktivne.set(naloga.id, { naDogodek, posiljatelj: naloga.posiljatelj, rok: this.nastaviRok(naloga.id, zacel), povezana: true, zacel });
     const programi = await this.m.programi?.().catch(() => [] as string[]) ?? [];
+    if (preklicana?.()) {
+      clearTimeout(this.aktivne.get(naloga.id)?.rok);
+      this.aktivne.delete(naloga.id);
+      throw new Error("Naloga je bila preklicana pred oddajo.");
+    }
     this.poslji(s, {
       vrsta: "naloga",
       naloga: { id: naloga.id, besedilo: besediloZPrograni(naloga.besedilo, programi), posiljatelj: naloga.posiljatelj, izvor: naloga.izvor, dokaz: naloga.dokaz },

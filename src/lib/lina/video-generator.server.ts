@@ -1,25 +1,32 @@
 /**
  * Linin generator videa (lastnik 22. 11. 2026: »Video« - ob generatorju slik iz ideje Muse4AI, brez novega racuna). Vertex Veo prek
  * obstojecega projekta: predictLongRunning vrne ime operacije, fetchPredictOperation jo preverja, dokler ni koncana. Slovenski opis
- * prevedejo Linini mozgani (mediji-opis.server.ts). Video gre v isto knjiznico (slike.json, mapa slike/), samo lastnik, nikoli v klicih.
- * Vir API: Vertex AI Veo (durationSeconds za Veo 3: 4, 6 ali 8; generateAudio obvezen za Veo 3). NEPREVERJENO: prava zahteva, oblika
- * odgovora operacije (response.videos[].bytesBase64Encoded brez storageUri) in poraba kreditov (video je drag). Komentarji brez sumnikov.
+ * prevede Google v lastnikovem projektu (mediji-opis.server.ts; brez prevoda videa ni, B9). Video gre v isto knjiznico (slike.json, mapa slike/), samo lastnik, nikoli v klicih.
+ * Vir API: Vertex AI Veo (durationSeconds za Veo 3: 4, 6 ali 8; generateAudio obvezen za Veo 3).
+ * Naloga 20 (26. 11. 2026): Veo 3.1 NI opuscen - prava kratka zahteva (4 s, brez zvoka, us-central1) je uspela za oba modela:
+ * fast 23,8 s / 470 kB, standard 56,2 s / 562 kB. Oblika odgovora operacije izmerjena: {name, done, response: {@type,
+ * raiMediaFilteredCount, videos: [{bytesBase64Encoded, mimeType: "video/mp4"}]}} brez storageUri; ime operacije ima UUID.
+ * Metapodatki modela (GET publishers/google/models/veo-*) vrnejo 404 tudi za delujoc model - merilo je samo prava zahteva.
+ * NEPREVERJENO: poraba kreditov na sekundo videa. Komentarji brez sumnikov.
  */
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { chmod, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { vertexAccessToken } from "./adc.server.ts";
 import { requireOwner } from "./auth.server.ts";
 import { activeBrain } from "./keys.server.ts";
 import { prevajalnikPoZahtevnosti, pripraviPoziv, type Prevajalnik } from "./mediji-opis.server.ts";
-import { DATOTEKA_SLIK, MAPA_SLIK, NAJVEC_V_KNJIZNICI, NAJVEC_ZNAKOV_OPISA } from "./slike-generator.server.ts";
-import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { NAJVEC_ZNAKOV_OPISA, dodajVKnjiznico, mapaKnjiznice, teloZMejo } from "./slike-generator.server.ts";
+import { resolveDataDir } from "./store.server.ts";
 
+/** Oba modela sta 26. 11. 2026 vrnila MP4 na pravo zahtevo (projekt lastnika, us-central1). */
+export const MODELI_VIDEA_PREVERJENI = "2026-11-26";
 export const MODELI_VIDEA = ["veo-3.1-fast-generate-001", "veo-3.1-generate-001"] as const;
 export type ModelVidea = (typeof MODELI_VIDEA)[number];
 export const PRIVZETI_MODEL_VIDEA: ModelVidea = "veo-3.1-fast-generate-001";
 export const DOLZINE_VIDEA = [4, 6, 8] as const;
-export const NAJVEC_BAJTOV_VIDEA = 60 * 1024 * 1024;
+export { NAJVEC_BAJTOV_VIDEA } from "./slike-knjiznica.server.ts";
+import { NAJVEC_BAJTOV_VIDEA } from "./slike-knjiznica.server.ts";
 export const ROK_VIDEA_MS = 6 * 60_000;
 export const PREMOR_POIZVEDBE_MS = 10_000;
 
@@ -38,7 +45,7 @@ export type MoznostiVidea = {
   zdaj?: () => Date;
   nakljucno?: () => string;
   prevedi?: Prevajalnik;
-  /** Drugi prepis govorjenega opisa iz lokalnega RSDO (dodatno mnenje); samo ko je opis narekovan. */
+  /** Drugi prepis govorjenega opisa iz lokalnega RSDO; Googlov prevajalnik ga ne uporablja (naloga 30: mozganov ni vec v verigi). */
   namigRsdo?: string;
   /** Za preizkuse: cakanje med poizvedbami in skupni rok. */
   cakaj?: (ms: number) => Promise<void>;
@@ -111,13 +118,19 @@ export async function generirajVideo(opis: unknown, token: string | null, dir?: 
   const regija = m.regija ?? "us-central1";
   const zacetni = naslovVidea(projekt, regija, model, "predictLongRunning");
   const poizvedba = naslovVidea(projekt, regija, model, "fetchPredictOperation");
+  // mapa, ki ni navadna mapa, zavrne PRED placljivo zahtevo (pred zapisom se preveri se enkrat)
+  // NALOGA-77 (slepi pregled 77 #1): stikalo »Samo moje naprave« - poziv ne gre v oblak
+  await (await import("./moje-naprave.server.ts")).zavrniCeSamoMojeNaprave(root);
+  await mapaKnjiznice(root);
   const { poziv, prevedeno } = await pripraviPoziv(besedilo, root, m.prevedi ?? prevajalnikPoZahtevnosti(projekt, { fetch: m.fetch, zeton: m.zeton }), m.namigRsdo);
+  // B9 (lastnik 26. 11. 2026): neuspel prevod prek Googla - opis ne gre drugam in videa ni
+  if (!prevedeno) throw new Error("Prevod opisa ni uspel, video ni ustvarjen.");
   const f = m.fetch ?? fetch;
   const zeton = await (m.zeton ?? (() => vertexAccessToken()))();
   const glave = { authorization: `Bearer ${zeton}`, "content-type": "application/json" };
   const odg = await f(zacetni, { method: "POST", redirect: "error", headers: glave, body: JSON.stringify(teloVidea(poziv, sekund, razmerje, zvok)), signal: AbortSignal.timeout(60_000) });
   if (!odg.ok) throw new Error(`Ponudnik videa je zavrnil zahtevo (${odg.status}).`);
-  const ime = ((await odg.json().catch(() => null)) as { name?: unknown } | null)?.name;
+  const ime = (await teloZMejo(odg, 64 * 1024, "Odgovor ponudnika videa je prevelik.").then((t) => JSON.parse(t) as { name?: unknown }).catch(() => null))?.name;
   if (!veljavnaOperacija(ime, projekt, regija, model)) throw new Error("Ponudnik videa je vrnil neveljavno operacijo.");
   const cakaj = m.cakaj ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const rok = Date.now() + (m.rokMs ?? ROK_VIDEA_MS);
@@ -127,8 +140,7 @@ export async function generirajVideo(opis: unknown, token: string | null, dir?: 
     await cakaj(m.premorMs ?? PREMOR_POIZVEDBE_MS);
     const p = await f(poizvedba, { method: "POST", redirect: "error", headers: glave, body: JSON.stringify({ operationName: ime }), signal: AbortSignal.timeout(60_000) });
     if (!p.ok) throw new Error(`Poizvedba videa je bila zavrnjena (${p.status}).`);
-    const besediloOdg = await p.text();
-    if (besediloOdg.length > Math.ceil((NAJVEC_BAJTOV_VIDEA * 4) / 3) + 65_536) throw new Error("Video je prevelik.");
+    const besediloOdg = await teloZMejo(p, Math.ceil((NAJVEC_BAJTOV_VIDEA * 4) / 3) + 65_536, "Video je prevelik.");
     let op: unknown;
     try {
       op = JSON.parse(besediloOdg);
@@ -137,22 +149,24 @@ export async function generirajVideo(opis: unknown, token: string | null, dir?: 
     }
     video = razberiVideo(op);
   }
-  const mapa = path.join(root, MAPA_SLIK);
-  await mkdir(mapa, { recursive: true, mode: 0o700 });
+  const mapa = await mapaKnjiznice(root);
   const nov = m.nakljucno ?? nakljucniId;
   const id = nov();
   const datoteka = `${id}.mp4`;
   const pot = path.join(mapa, datoteka);
-  await writeFile(pot, video, { mode: 0o600, flag: "wx" });
-  await chmod(pot, 0o600);
+  await writeFile(pot, video, { mode: 0o600, flag: "wx" }).catch(async (e: unknown) => {
+    // delno zapisana LASTNA datoteka (ENOSPC, EIO) ne ostane; EEXIST = datoteka ni od tega klica
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") await unlink(pot).catch(() => undefined);
+    throw e;
+  });
   const zapis: ZapisVidea = { id, serija: (m.serija as string | undefined) ?? nov(), cas: (m.zdaj ?? (() => new Date()))().toISOString(), opis: besedilo, poziv, prevedeno, model, datoteka, bajtov: video.length, vrsta: "video", sekund };
-  let prej: unknown[] = [];
   try {
-    const k = await readJsonFile<{ slike?: unknown[] }>(root, DATOTEKA_SLIK, { premakniPokvarjen: true });
-    prej = Array.isArray(k?.slike) ? k.slike : [];
-  } catch {
-    prej = [];
+    await chmod(pot, 0o600);
+    await dodajVKnjiznico(root, [zapis]);
+  } catch (e) {
+    // napaka pred objavo: odstrani SAMO datoteko, ki jo je ustvaril ta klic (wx), da ni videa brez zapisa
+    await unlink(pot).catch(() => undefined);
+    throw e;
   }
-  await writeJson(root, DATOTEKA_SLIK, { slike: [zapis, ...prej].slice(0, NAJVEC_V_KNJIZNICI) });
   return zapis;
 }

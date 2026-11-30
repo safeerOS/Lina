@@ -13,7 +13,7 @@ import { unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
-import { koncnicaIzvedljive } from "./platforma.server.ts";
+import { koncnicaIzvedljive, sistemskoOkoljeWindows, type Platforma } from "./platforma.server.ts";
 import { t } from "./besedila.ts";
 import {
   API,
@@ -104,8 +104,10 @@ export function najdiGh(dom = homedir(), okolje: NodeJS.ProcessEnv = process.env
 }
 
 /** gh ne dobi skrivnosti Line; brez vprasanj, barv in obvestil o posodobitvi; GH_TOKEN/GITHUB_TOKEN okolja ne prevladata nad prijavo. */
-export function okoljeZaGh(okolje: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function okoljeZaGh(okolje: NodeJS.ProcessEnv = process.env, platforma?: Platforma): NodeJS.ProcessEnv {
   return {
+    // naloga 83 (slepi pregled #1): na Windows tudi Path, SystemRoot, APPDATA in profil (gh najde nastavitve in omrezje); na Linuxu prazno
+    ...sistemskoOkoljeWindows(okolje, platforma),
     // Seznam DOVOLJENEGA (pregled 24. 11. 2026 B-4): kljuci ponudnikov (OPENAI_, ANTHROPIC_, XAI_ ...) in skrivnosti Line ne gredo v gh.
     // Zeton iz okolja ne: gh uporabi lastno prijavo ali kljuc, ki ga Lina poda sama.
     ...Object.fromEntries(
@@ -175,6 +177,17 @@ async function dostop(root: string): Promise<Dostop | null> {
   } catch {
     return null;
   }
+}
+
+/** Samo ali je dostop shranjen (za pregled povezav, NALOGA-90): brez zetona in brez odsifriranja; datoteko dostopa bere samo ta modul. */
+export async function jeGithubNastavljen(dir?: string): Promise<boolean> {
+  return (await preberiShranjeno(resolveDataDir(dir))) !== null;
+}
+
+export async function zetonZaPrenosGithub(dir?: string): Promise<string | null> {
+  const root = resolveDataDir(dir);
+  const d = await dostop(root);
+  return d && "zeton" in d ? d.zeton : null;
 }
 
 function glave(zeton: string): Record<string, string> {

@@ -7,11 +7,11 @@
  */
 import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { odsifrirajSkrivnost, sifrirajSkrivnost } from "./keys.server.ts";
 import { N8N_PRIVZETI_NASLOV, jeLokalniN8nNaslov, type RazlogN8n } from "./n8n.ts";
-import { resolveDataDir } from "./store.server.ts";
+import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 
 export const DATOTEKA_RACUNA_N8N = "n8n-racun.json";
 const AAD_KLJUC = "n8n-api-kljuc";
@@ -69,7 +69,7 @@ async function zapisiRacun(root: string, r: RacunN8nDatoteka): Promise<void> {
   const cilj = path.join(root, DATOTEKA_RACUNA_N8N);
   const zacasna = `${cilj}.${randomBytes(6).toString("hex")}.tmp`;
   await writeFile(zacasna, JSON.stringify(r, null, 2), { mode: 0o600, flag: "wx" });
-  await rename(zacasna, cilj);
+  await zamenjajDatoteko(zacasna, cilj);
   if (imaPosixDovoljenja()) await chmod(cilj, 0o600).catch(() => undefined);
 }
 

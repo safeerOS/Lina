@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
+import { seznamKlicev } from "./klici-seznam.server.ts";
 import { deleteCookie, getCookie, getRequest, getRequestIP, setCookie, setResponseHeader } from "@tanstack/react-start/server";
+import { jeHttpsZahteva, moznostiBrisanjaSeje, moznostiPiskotkaSeje } from "./seja-piskotek.ts";
 import {
   LEGACY_CONVERSATION_COOKIE,
   SESSION_COOKIE,
@@ -51,7 +53,7 @@ import { stanjaDodatkov, uskladiEnkrat } from "./dodatki.server.ts";
 import { stanjeSlovenskega } from "./dodatki-telefon.server.ts";
 import { pozabiOmniroute, shraniOmniroute, stanjeOmniroute, type VnosOmniroute } from "./omniroute.server.ts";
 import {
-  odkleniPovezovanje, odlociSeznanitev, potrdiIdSeznanitve, odstraniNapravo, shraniAsistenta, stanjeAsistenta, vnesiKodoTelefona, zacniSeznanitev, zacniSeznanitevSKodo, zapriSeznanitevSKodo,
+  odkleniPovezovanje, odlociSeznanitev, prekliciSeznanitev, potrdiIdSeznanitve, odstraniNapravo, shraniAsistenta, stanjeAsistenta, telefonZaLinijo, vnesiKodoTelefona, zacniSeznanitev, zacniSeznanitevSKodo, zapriSeznanitevSKodo,
 } from "./asistent-telefon.server.ts";
 import { dnevnikAvtonomije, stanjeAvtonomije, ukazAvtonomije } from "./avtonomija.server.ts";
 import { jeNacrtVklopljen, nacrtClaudeNaloge, nastaviNacrt, stanjeClaudeNalog, ukazClaudeNalog } from "./claude-naloge.server.ts";
@@ -72,7 +74,7 @@ import { prekliciDovoljenje, seznamDovoljenj } from "./dovoljenja-podobne.server
 import { pozabiNastavitveSip, preberiNastavitveSip, shraniNastavitveSip, stanjeRegistracijeSip } from "./sip/sluzba-sip.server.ts";
 import { nastaviPot, pot } from "./pot.server.ts";
 import { llmConfigured } from "./llm.server.ts";
-import { asistentPogovor, asistentZgodovina } from "./asistent-pogovor.server.ts";
+import { asistentPogovor, asistentPogovorSibkejsi, asistentZgodovina } from "./asistent-pogovor.server.ts";
 import { govorZaBesedilo, prepisiZvok } from "./glas-pogovor.server.ts";
 import { koledarDodaj, koledarIzbrisi, koledarSeznam, koledarSpremeni } from "./koledar.server.ts";
 import { imenikSeznam, imenikShrani, imenikIzbrisi } from "./imenik.server.ts";
@@ -82,7 +84,7 @@ import { potrdiPredlog, preberiPotek, preberiPredlog, preberiStranPodjetja, zavr
 import { izbrisiVir, naloziVir, objaviVir, potrdiPredlogDatoteke, pregledVira, seznamVirov, zavrziPredlogDatoteke } from "./znanje-viri.server.ts";
 import { chooseStorage, readStorage } from "./storage.server.ts";
 import { resolveDataDir } from "./store.server.ts";
-import { izberiMapoZapiskov, odpriMapoZapiskov, pogledMapeZapiskov, preberiZapisek, seznamZapiskov, zdruziZapiske } from "./zapiski.server.ts";
+import { izberiMapoZapiskov, odpriMapoPodatkov, odpriMapoZapiskov, pogledMapeZapiskov, preberiZapisek, seznamZapiskov, zdruziZapiske } from "./zapiski.server.ts";
 import {
   listCalls as listCallsCore,
   phoneTurn as phoneTurnCore,
@@ -128,13 +130,13 @@ function clearLegacyCookie(): void {
   deleteCookie(LEGACY_CONVERSATION_COOKIE, { path: "/", sameSite: "strict" });
 }
 
+function httpsZahteva(): boolean {
+  const zahteva = getRequest();
+  return jeHttpsZahteva(zahteva.url, zahteva.headers);
+}
+
 function writeSessionCookie(token: string): void {
-  setCookie(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "strict",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 14,
-  });
+  setCookie(SESSION_COOKIE, token, moznostiPiskotkaSeje(httpsZahteva()));
 }
 
 /** Naslov vticnice in glave; glave posrednika ali tunela same zadoscajo za zavrnitev. */
@@ -187,7 +189,7 @@ export const loginFn = createServerFn({ method: "POST" })
 export const logoutFn = createServerFn({ method: "POST" }).handler(async () => {
   noStore();
   await logoutOwner(await sessionToken());
-  deleteCookie(SESSION_COOKIE, { path: "/", sameSite: "strict" });
+  deleteCookie(SESSION_COOKIE, moznostiBrisanjaSeje(httpsZahteva()));
   clearLegacyCookie();
   return { ok: true as const };
 });
@@ -209,7 +211,8 @@ export const readLine = createServerFn({ method: "GET" }).handler(async () => {
 export const listCalls = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
   clearLegacyCookie();
-  return listCallsCore({ token: await sessionToken() });
+  // naloga 17: tudi klici, ki jih je sprejela Lina na telefonu
+  return seznamKlicev({ token: await sessionToken() });
 });
 
 export const talk = createServerFn({ method: "POST" })
@@ -247,7 +250,9 @@ export const saveBrainFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
-    return saveBrain(data, await sessionToken());
+    const izid = await saveBrain(data, await sessionToken());
+    await zabeleziKljuce();
+    return izid;
   });
 
 export const izberiModelFn = createServerFn({ method: "POST" })
@@ -264,14 +269,62 @@ export const shraniKljucAsistentkeFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
-    return shraniKljucAsistentke(data, await sessionToken());
+    const izid = await shraniKljucAsistentke(data, await sessionToken());
+    await zabeleziKljuce();
+    return izid;
   });
 
 export const odstraniKljucAsistentkeFn = createServerFn({ method: "POST" }).handler(async () => {
   noStore();
   clearLegacyCookie();
-  return odstraniKljucAsistentke(await sessionToken());
+  const izid = await odstraniKljucAsistentke(await sessionToken());
+  await zabeleziKljuce();
+  return izid;
 });
+
+/**
+ * NALOGA-35 (slepi pregled S2): sprememba kljuca v Mozganih dobi cas TAKRAT (ne ob naslednji izmenjavi s telefonom), sicer bi starejsa
+ * sprememba racunalnika preglasila novejso s telefona. Napaka uskladitve ne podre shranjevanja.
+ */
+async function zabeleziKljuce(): Promise<void> {
+  const { pregledKljucev } = await import("./kljuci-mozganov.server.ts");
+  await pregledKljucev().catch(() => undefined);
+}
+
+// ---- NALOGA-35: kljuci za mozgane na vseh seznanjenih napravah (samo lastnik; vmesnik nikoli ne dobi celega kljuca) ----
+
+// POST: pregled zapise lastne spremembe (slepi pregled N7 - GET brez stranskih ucinkov)
+export const pregledKljucevFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  await requireOwner(await sessionToken(), resolveDataDir());
+  const { pregledKljucev } = await import("./kljuci-mozganov.server.ts");
+  return pregledKljucev();
+});
+
+export const dodajKljucMozganovFn = createServerFn({ method: "POST" })
+  .validator((data: { ponudnik?: unknown; oznaka?: unknown; kljuc?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    await requireOwner(await sessionToken(), resolveDataDir());
+    const { dodajKljucMozganov } = await import("./kljuci-mozganov.server.ts");
+    return dodajKljucMozganov(data);
+  });
+
+export const urediKljucMozganovFn = createServerFn({ method: "POST" })
+  .validator((data: { dejanje?: unknown; id?: unknown; oznaka?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    await requireOwner(await sessionToken(), resolveDataDir());
+    const k = await import("./kljuci-mozganov.server.ts");
+    if (data.dejanje === "uporabi") return k.uporabiKljucMozganov(data.id);
+    if (data.dejanje === "odstrani") return k.odstraniKljucMozganov(data.id);
+    if (data.dejanje === "preimenuj") return k.preimenujKljucMozganov(data.id, data.oznaka);
+    if (data.dejanje === "potrdi") return k.potrdiObvestiloKljucev();
+    throw new Error("Neznano dejanje.");
+  });
 
 export const nastaviBrezplacneFn = createServerFn({ method: "POST" })
   .validator((data: { vklop?: unknown }) => data)
@@ -436,6 +489,12 @@ export const odpriMapoZapiskovFn = createServerFn({ method: "POST" }).handler(as
   noStore();
   clearLegacyCookie();
   return odpriMapoZapiskov(await sessionToken());
+});
+
+export const odpriMapoPodatkovFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  return odpriMapoPodatkov(await sessionToken());
 });
 
 export const seznamZapiskovFn = createServerFn({ method: "GET" }).handler(async () => {
@@ -768,6 +827,41 @@ export const pozabiOmnirouteFn = createServerFn({ method: "POST" }).handler(asyn
   return pozabiOmniroute(await sessionToken());
 });
 
+/** Naloga 31: Lina sama namesti, zazene in odstrani OmniRoute (samo na tem racunalniku, samo lastnik; ni v POTI_ODDALJENO). */
+export const stanjeNamestitveOmnirouteFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeNamestitve } = await import("./omniroute-namestitev.server.ts");
+  return stanjeNamestitve(await sessionToken());
+});
+
+/** Ob izbiri OmniRoute: ali na naslovu kaj tece (GET <naslov>/models, rok 2 s; naslov samo zanka ali https). */
+export const preveriOmnirouteFn = createServerFn({ method: "POST" })
+  .validator((data: { naslov?: unknown }) => ({ naslov: typeof data?.naslov === "string" ? data.naslov : "" }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    await requireOwner(await sessionToken(), resolveDataDir());
+    const { teceOmniroute } = await import("./keys.server.ts");
+    const { veljavenNaslovOmniroute } = await import("./omniroute.ts");
+    const naslov = veljavenNaslovOmniroute(data.naslov);
+    return { tece: naslov ? await teceOmniroute(naslov) : false };
+  });
+
+export const namestiOmnirouteFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { namestiOmniroute } = await import("./omniroute-namestitev.server.ts");
+  return namestiOmniroute(await sessionToken());
+});
+
+export const odstraniOmnirouteFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { odstraniOmniroute } = await import("./omniroute-namestitev.server.ts");
+  return odstraniOmniroute(await sessionToken());
+});
+
 /** Soglasje ob prvem zagonu: racunalnik postane lokalni streznik za Lino; brez soglasja uporaba ni mogoca. Dati ga je mogoce samo na tem racunalniku. */
 export const soglasjeFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
@@ -861,6 +955,13 @@ export const shraniIzbiroGithubFn = createServerFn({ method: "POST" })
     return shraniIzbiroGithub(await sessionToken(), data?.izbira);
   });
 
+/** Naloga 16: telefon za oznako »Linija odprta/zaprta« (povezan, seznanjen, ne); samo branje. */
+export const telefonZaLinijoFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  return telefonZaLinijo(await sessionToken());
+});
+
 /** Telefon za asistentko (zaslon »Poveži telefon«): privzeto izklopljeno; QR in potrditev lastnika (asistent-telefon.server.ts). */
 export const stanjeAsistentaFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
@@ -869,11 +970,11 @@ export const stanjeAsistentaFn = createServerFn({ method: "GET" }).handler(async
 });
 
 export const shraniAsistentaFn = createServerFn({ method: "POST" })
-  .validator((data: { vklop?: unknown; naslov?: unknown; vrata?: unknown; ocenaIzida?: unknown; globalLink?: unknown }) => data)
+  .validator((data: { vklop?: unknown; naslov?: unknown; vrata?: unknown; ocenaIzida?: unknown; globalLink?: unknown; samodejniAgenti?: unknown; odobriOmrezje?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
-    return shraniAsistenta(await sessionToken(), { vklop: data?.vklop, naslov: data?.naslov, vrata: data?.vrata, ocenaIzida: data?.ocenaIzida, globalLink: data?.globalLink });
+    return shraniAsistenta(await sessionToken(), { vklop: data?.vklop, naslov: data?.naslov, vrata: data?.vrata, ocenaIzida: data?.ocenaIzida, globalLink: data?.globalLink, samodejniAgenti: data?.samodejniAgenti, odobriOmrezje: data?.odobriOmrezje });
   });
 
 export const zacniSeznanitevFn = createServerFn({ method: "POST" }).handler(async () => {
@@ -895,6 +996,16 @@ export const vnesiKodoTelefonaFn = createServerFn({ method: "POST" })
     noStore();
     clearLegacyCookie();
     return vnesiKodoTelefona(await sessionToken(), data?.pairId, data?.koda);
+  });
+
+/** Naloga 21 (N2): ob zapustitvi zaslona »Poveži telefon« neporabljeni QR ne velja vec; CRR2: samo QR tega zaslona (koda). */
+export const prekliciSeznanitevFn = createServerFn({ method: "POST" })
+  .validator((data: { koda?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    await prekliciSeznanitev(await sessionToken(), data?.koda);
+    return { ok: true };
   });
 
 export const zapriSeznanitevSKodoFn = createServerFn({ method: "POST" }).handler(async () => {
@@ -1032,6 +1143,38 @@ export const asistentFn = createServerFn({ method: "POST" })
     clearLegacyCookie();
     // Priponke preveri pripraviPriponke (vrsta po vsebini, velikost, ponudnik); tu gre naprej samo seznam.
     return asistentPogovor(String(data?.besedilo ?? ""), await sessionToken(), undefined, Array.isArray(data?.priponke) ? data.priponke : undefined);
+  });
+
+/** Naloga 49 (tocka 3): nastavitev testnega PC v Nastavitvah (samo lastnik). */
+export const testniPcFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeTestnegaPcLastnika } = await import("./razvojni-tok.server.ts");
+  return stanjeTestnegaPcLastnika(await sessionToken());
+});
+export const shraniTestniPcFn = createServerFn({ method: "POST" })
+  .validator((data: Record<string, unknown>) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { shraniTestniPcLastnika } = await import("./razvojni-tok.server.ts");
+    // ves obrazec gre funkciji, ki ima svoj seznam polj (opazanje 0096: ovoj ne nasteva polj)
+    return shraniTestniPcLastnika(await sessionToken(), data);
+  });
+export const preveriTestniPcFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { preveriTestniPcLastnika } = await import("./razvojni-tok.server.ts");
+  return preveriTestniPcLastnika(await sessionToken());
+});
+
+/** Naloga 49: lastnikov klik »Da, uporabi sibkejsega« (enkratna ponudba za eno sporocilo; id je iz odgovora asistentFn). */
+export const asistentSibkejsiFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: string }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    return asistentPogovorSibkejsi(typeof data?.id === "string" ? data.id : null, await sessionToken());
   });
 
 export const koledarSeznamFn = createServerFn({ method: "GET" }).handler(async () => {
@@ -1247,6 +1390,63 @@ export const nastaviOrkestratorFn = createServerFn({ method: "POST" })
     return { vklopljen: await nastaviOrkestrator(data.vklop, root) };
   });
 
+/** Naloga 53: stikala pravil programiranja (najprej preizkus ...); privzeto vklopljena, spremeni samo lastnik. */
+export const nastaviPraviloProgramiranjaFn = createServerFn({ method: "POST" })
+  .validator((data: { pravilo?: unknown; vklop?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const { nastaviPraviloProgramiranja } = await import("./orkestrator.server.ts");
+    return { vklopljen: await nastaviPraviloProgramiranja(data?.pravilo, data?.vklop, root) };
+  });
+
+/** NALOGA-92: kopije pred prepisom datotek (orodja Line in Kernela) - seznam za lastnika. */
+export const kopijePrepisovFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const { seznamKopij } = await import("./kopije-prepisov.server.ts");
+  return { kopije: await seznamKopij(root) };
+});
+
+/** NALOGA-92: »Povrni prejšnjo različico« - samo lastnik; pot je iz shranjenega seznama, nikoli iz zahteve. */
+export const povrniKopijoPrepisaFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const { povrniKopijo } = await import("./kopije-prepisov.server.ts");
+    return povrniKopijo(root, data?.id);
+  });
+
+/** Naloga 40: stikalo »Lina-Kernel (Lina sama zažene orodja računalnika)«; izklop takoj ugasne tekoci Kernel. */
+export const nastaviKernelFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    if (typeof data?.vklop !== "boolean") throw new Error("Neveljavna nastavitev.");
+    const { nastaviKernel } = await import("./lina-kernel.server.ts");
+    return { vklopljen: await nastaviKernel(data.vklop, root) };
+  });
+
+/** Naloga 41: najvec sporocil med agenti v eni niti brez lastnika (1-10, privzeto 4); spremeni ga samo lastnik v vmesniku. */
+export const nastaviVarovalaAgentovFn = createServerFn({ method: "POST" })
+  .validator((data: { najvecObratov?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviVarovalaAgentov } = await import("./varovala-agentov.server.ts");
+    return { najvecObratov: await nastaviVarovalaAgentov(await sessionToken(), data?.najvecObratov, resolveDataDir()) };
+  });
+
 /** Nacrt naloge (nacrt.html) za izoliran okvir: varno prebran in ovit s CSP na strezniku; brez nacrta null. */
 export const nacrtClaudeNalogeFn = createServerFn({ method: "POST" })
   .validator((data: { id?: unknown }) => data)
@@ -1416,6 +1616,27 @@ export const shraniJezikFn = createServerFn({ method: "POST" })
     return shraniIzbiroJezika(data?.izbira, await sessionToken());
   });
 
+// --- NALOGA-58: spomin vmesnika (kje je uporabnik ostal) na strezniku, ker nova vrata lupine izgubijo localStorage. Samo lastnik.
+export const preberiSpominVmesnikaFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  const { preberiSpominVmesnika } = await import("./spomin-vmesnika.server.ts");
+  return preberiSpominVmesnika(await sessionToken());
+});
+
+export const shraniSpominVmesnikaFn = createServerFn({ method: "POST" })
+  .validator((data: unknown) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    const { shraniSpominVmesnika } = await import("./spomin-vmesnika.server.ts");
+    return shraniSpominVmesnika(data, await sessionToken());
+  });
+
+export const pozabiSpominVmesnikaFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  const { pozabiSpominVmesnika } = await import("./spomin-vmesnika.server.ts");
+  return pozabiSpominVmesnika(await sessionToken());
+});
+
 export const dnevnaMotivacijaFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
   clearLegacyCookie();
@@ -1491,6 +1712,76 @@ export const izbrisiSpominPogovorovFn = createServerFn({ method: "POST" }).handl
   return izbrisiSpominPogovorov(await sessionToken());
 });
 
+// --- Naloga 43: stikalo »Lina sme videti zaslon« (privzeto vklopljeno, lastnikova ideja), samo lastnik.
+export const zaslonStikaloFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeZaslonaLastnik } = await import("./zaslon-naprave.server.ts");
+  return stanjeZaslonaLastnik(await sessionToken());
+});
+
+export const nastaviZaslonStikaloFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown; stopnja?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviZaslonLastnik } = await import("./zaslon-naprave.server.ts");
+    // NALOGA-67: stopnja opazovanja (nikoli / naloga / obcasno / sproti) ali stara oblika vklop
+    return nastaviZaslonLastnik(data?.vklop, await sessionToken(), undefined, data?.stopnja);
+  });
+
+// --- NALOGA-67: povzetki opazovanja racunalnika (stopnji »Obcasni povzetki« in »Sproti«), samo lastnik.
+export const povzetkiOpazovanjaFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { povzetkiOpazovanjaLastnik } = await import("./opazovanje.server.ts");
+  return povzetkiOpazovanjaLastnik(await sessionToken());
+});
+
+export const pozabiPovzetkeOpazovanjaFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { pozabiPovzetkeLastnik } = await import("./opazovanje.server.ts");
+  return pozabiPovzetkeLastnik(await sessionToken());
+});
+
+// --- NALOGA-67: osebni predlogi iz uporabe v Lini (lokalno, samo lastni dogodki), samo lastnik.
+export const stanjePredlogovFn = createServerFn({ method: "POST" })
+  .validator((data: { pripete?: unknown; dovoljene?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { stanjePredlogov } = await import("./predlogi.server.ts");
+    return stanjePredlogov(data?.pripete, await sessionToken(), undefined, undefined, data?.dovoljene);
+  });
+
+export const zabeleziObiskFn = createServerFn({ method: "POST" })
+  .validator((data: { stran?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { zabeleziObiskLastnik } = await import("./predlogi.server.ts");
+    return zabeleziObiskLastnik(data?.stran, await sessionToken());
+  });
+
+export const odzivNaPredlogFn = createServerFn({ method: "POST" })
+  .validator((data: { odziv?: unknown; ploscica?: unknown; pripete?: unknown; dovoljene?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { odzivNaPredlogLastnik } = await import("./predlogi.server.ts");
+    return odzivNaPredlogLastnik(data?.odziv, data?.ploscica, data?.pripete, await sessionToken(), undefined, undefined, data?.dovoljene);
+  });
+
+export const nastaviPredlogeFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviPredlogeLastnik } = await import("./predlogi.server.ts");
+    return nastaviPredlogeLastnik(data?.vklop, await sessionToken());
+  });
+
 // --- 22. 11. 2026: samoucenje Line (privzeto vklopljeno, lastnik): stikalo, seznam naucenih tem, pozabi temo / vse.
 export const samoucenjeFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
@@ -1524,6 +1815,78 @@ export const pozabiVseSamoucenjeFn = createServerFn({ method: "POST" }).handler(
   return pozabiVseLastnik(await sessionToken());
 });
 
+// --- 29. 11. 2026 (naloga 56): iskanje po dokumentih podjetja za asistentko (privzeto vklopljeno), mapa po izbiri, samo lastnik.
+export const dokumentiFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeDokumentov } = await import("./dokumenti-podjetja.server.ts");
+  return stanjeDokumentov(await sessionToken());
+});
+
+export const nastaviDokumenteFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown; mapa?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviDokumente } = await import("./dokumenti-podjetja.server.ts");
+    return nastaviDokumente(await sessionToken(), { vklop: data?.vklop, mapa: data?.mapa });
+  });
+
+// --- NALOGA-91: zvezki virov s citati (privzeto vklopljeno), samo lastnik.
+export const zvezkiFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeZvezkov } = await import("./zvezki.server.ts");
+  return stanjeZvezkov(await sessionToken());
+});
+
+type VnosZvezka = { dejanje?: unknown; vklop?: unknown; ime?: unknown; zvezek?: unknown; vir?: unknown; vKontekstu?: unknown; vrsta?: unknown; vnos?: unknown; vprasanje?: unknown };
+
+export const zvezkiDejanjeFn = createServerFn({ method: "POST" })
+  .validator((data: VnosZvezka) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const z = await import("./zvezki.server.ts");
+    const token = await sessionToken();
+    switch (data?.dejanje) {
+      case "stikalo":
+        return z.nastaviZvezke(token, { vklop: data.vklop });
+      case "ustvari":
+        return z.ustvariZvezek(token, data.ime);
+      case "izbrisi":
+        return z.izbrisiZvezek(token, data.zvezek);
+      case "dodajVir":
+        return z.dodajVir(token, data.zvezek, (data.vnos ?? {}) as Parameters<typeof z.dodajVir>[2]);
+      case "izbrisiVir":
+        return z.izbrisiVir(token, data.zvezek, data.vir);
+      case "kontekst":
+        return z.nastaviVir(token, data.zvezek, data.vir, { vKontekstu: data.vKontekstu });
+      case "preoblikuj":
+        return z.preoblikujVir(token, data.zvezek, data.vir, data.vrsta);
+      default:
+        throw new Error("Neznano dejanje zvezka.");
+    }
+  });
+
+export const vprasajZvezekFn = createServerFn({ method: "POST" })
+  .validator((data: { zvezek?: unknown; vprasanje?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { vprasajZvezek } = await import("./zvezki.server.ts");
+    return vprasajZvezek(await sessionToken(), data?.zvezek, data?.vprasanje);
+  });
+
+export const zvokZvezkaFn = createServerFn({ method: "POST" })
+  .validator((data: { zvezek?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { zvokZvezka } = await import("./zvezki.server.ts");
+    return zvokZvezka(await sessionToken(), data?.zvezek);
+  });
+
 // --- 22. 11. 2026: nastavitve obvestil (enotna odlocitev obvestil, obvestila-odlocitev.ts), samo lastnik.
 export const nastavitveObvestilFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
@@ -1541,6 +1904,30 @@ export const shraniObvestilaFn = createServerFn({ method: "POST" })
     return shraniNastavitveObvestil(data?.popravek, await sessionToken());
   });
 
+// --- NALOGA-85: dnevna meja porabe placljivih modelov in pregled porabe (samo lastnik).
+export const stanjePorabeFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeMejePorabe } = await import("./meja-porabe.server.ts");
+  return stanjeMejePorabe(await sessionToken());
+});
+
+export const shraniMejoPorabeFn = createServerFn({ method: "POST" })
+  .validator((data: { popravek?: unknown }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { shraniMejoPorabe } = await import("./meja-porabe.server.ts");
+    return shraniMejoPorabe(data?.popravek, await sessionToken());
+  });
+
+export const nadaljujPorabaDanesFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { nadaljujPorabaDanes } = await import("./meja-porabe.server.ts");
+  return nadaljujPorabaDanes(await sessionToken());
+});
+
 // --- 23. 11. 2026: vgrajena posodobitev Line (Linux .deb), samo lastnik. Zagon ne sprejme podatkov iz brskalnika.
 export const stanjePosodobitveFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
@@ -1555,6 +1942,24 @@ export const posodobiLinoFn = createServerFn({ method: "POST" }).handler(async (
   const { zacniPosodobitev } = await import("./posodobitev.server.ts");
   return zacniPosodobitev(await sessionToken());
 });
+
+// --- Naloga 28 (26. 11. 2026): samodejna preverba posodobitev. Branje vrne samo stanje v pomnilniku (brez zahteve na GitHub).
+export const obvestiloPosodobitveFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { obvestiloPosodobitve } = await import("./posodobitev-samodejno.server.ts");
+  return obvestiloPosodobitve(await sessionToken());
+});
+
+export const nastaviSamodejnoPosodobitevFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviSamodejno } = await import("./posodobitev-samodejno.server.ts");
+    // vrednost gre naprej nespremenjena: tip (boolean) preveri nastaviSamodejno
+    return nastaviSamodejno(await sessionToken(), data?.vklop);
+  });
 
 // --- 25. 11. 2026: drugi Safeer programi (samo namesceni, samo s seznama PAKETI). Brskalnik da samo ime; streznik ga preveri.
 export const stanjeDrugihPaketovFn = createServerFn({ method: "GET" }).handler(async () => {
@@ -1751,16 +2156,302 @@ export const stanjeAgentPomociFn = createServerFn({ method: "GET" }).handler(asy
   clearLegacyCookie();
   const root = resolveDataDir();
   await requireOwner(await sessionToken(), root);
-  const [{ jeSpominNalogVklopljen }, { jePregledProjektaVklopljen }] = await Promise.all([
+  const [{ jeSpominNalogVklopljen }, { jePregledProjektaVklopljen }, { preberiNastavitveOrkestratorja }] = await Promise.all([
     import("./spomin-nalog.server.ts"),
     import("./pregled-projekta.server.ts"),
+    import("./orkestrator.server.ts"),
   ]);
+  const orkNast = await preberiNastavitveOrkestratorja(root);
   return {
     spominNalog: await jeSpominNalogVklopljen(root),
     pregledProjekta: await jePregledProjektaVklopljen(root),
     nacrtDiagram: await jeNacrtVklopljen(root),
-    orkestrator: await (await import("./orkestrator.server.ts")).jeOrkestratorVklopljen(root),
+    orkestrator: orkNast.vklopljen !== false,
+    mozganiProgramiranja: orkNast.mozganiProgramiranja ?? "gemini",
+    // naloga 53: pravila programiranja (privzeto vklopljena)
+    najprejPreizkus: orkNast.najprejPreizkus !== false,
+    primerVhodIzhod: orkNast.primerVhodIzhod !== false,
+    // naloga 40: Lina sama zazene in ugasne Lina-Kernel (privzeto vklopljeno)
+    kernel: await (await import("./lina-kernel.server.ts")).jeKernelVklopljen(root),
+    // naloga 41: meja sporocil med agenti brez lastnika
+    najvecObratov: await (await import("./varovala-agentov.server.ts")).najvecObratovAgentov(root),
   };
+});
+
+export const nastaviMozganeProgramiranjaFn = createServerFn({ method: "POST" })
+  .validator((data: { mozgani?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const m = String(data?.mozgani);
+    if (!["gemini", "vertex", "openrouter", "omniroute"].includes(m)) {
+      throw new Error("Neveljavni možgani.");
+    }
+    const { nastaviMozganeProgramiranja } = await import("./orkestrator.server.ts");
+    await nastaviMozganeProgramiranja(m as "gemini" | "vertex" | "openrouter" | "omniroute", root);
+    return { ok: true as const, mozgani: m };
+  });
+
+export const odpriZunanjoKodoFn = createServerFn({ method: "POST" })
+  .validator((data: { vir?: unknown; pot?: unknown; githubUrl?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const { odpriZipDatoteko, odpriGithubRepozitorij, ZunanjaKodaNapaka } = await import("./zunanja-koda.server.ts");
+    try {
+      if (data?.vir === "zip") {
+        if (typeof data.pot !== "string" || !data.pot.trim()) throw new Error("Manjka pot do ZIP datoteke.");
+        const info = await odpriZipDatoteko(data.pot, root);
+        return { ok: true as const, info };
+      }
+      if (data?.vir === "github") {
+        if (typeof data.githubUrl !== "string" || !data.githubUrl.trim()) throw new Error("Manjka GitHub povezava.");
+        const info = await odpriGithubRepozitorij(data.githubUrl, { dir: root });
+        return { ok: true as const, info };
+      }
+      throw new Error("Neznan vir (pričakovan zip ali github).");
+    } catch (e) {
+      if (e instanceof ZunanjaKodaNapaka) return { ok: false as const, razlog: e.message };
+      throw e;
+    }
+  });
+
+export const preglejRazlikeZunanjeKodeFn = createServerFn({ method: "POST" })
+  .validator((data: { sejaId?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const { preglejRazlike, ZunanjaKodaNapaka } = await import("./zunanja-koda.server.ts");
+    try {
+      if (typeof data?.sejaId !== "string" || !data.sejaId.trim()) throw new Error("Manjka sejaId.");
+      const razlike = await preglejRazlike(data.sejaId, root);
+      return { ok: true as const, razlike };
+    } catch (e) {
+      if (e instanceof ZunanjaKodaNapaka) return { ok: false as const, razlog: e.message };
+      throw e;
+    }
+  });
+
+export const shraniNovZipFn = createServerFn({ method: "POST" })
+  .validator((data: { sejaId?: unknown; potrjenaZgostitev?: unknown; ciljnaPot?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const { shraniNovZip, ZunanjaKodaNapaka } = await import("./zunanja-koda.server.ts");
+    try {
+      if (typeof data?.sejaId !== "string" || !data.sejaId.trim()) throw new Error("Manjka sejaId.");
+      if (typeof data?.potrjenaZgostitev !== "string" || !data.potrjenaZgostitev.trim()) throw new Error("Manjka potrjenaZgostitev.");
+      const r = await shraniNovZip(data.sejaId, data.potrjenaZgostitev, {
+        ciljnaPot: typeof data?.ciljnaPot === "string" ? data.ciljnaPot : undefined,
+        dir: root,
+      });
+      return { ok: true as const, rezultat: r };
+    } catch (e) {
+      if (e instanceof ZunanjaKodaNapaka) return { ok: false as const, razlog: e.message };
+      throw e;
+    }
+  });
+
+export const stanjeMrezeRacunalnikovFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const [{ preberiSeznanjeneRacunalnike }, { obremenitevRacunalnika }] = await Promise.all([
+    import("./racunalniki-mreza.server.ts"),
+    import("./obremenitev.server.ts"),
+  ]);
+  const racunalniki = await preberiSeznanjeneRacunalnike(root);
+  const lokalni = obremenitevRacunalnika();
+  return { lokalni, racunalniki };
+});
+
+export const dodajSeznanjenRacunalnikFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown; ime?: unknown; odtis?: unknown; naslov?: unknown; vrata?: unknown; releId?: unknown; dovoliPredajo?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    // NALOGA-112: napake vnosa kot razlog za besedilo v jeziku vmesnika (mrNapakaDodaj_<razlog>), ne sporocilo streznika
+    if (typeof data?.ime !== "string" || !data.ime.trim()) return { ok: false as const, razlog: "ime" as const };
+    if (typeof data?.odtis !== "string" || !data.odtis.trim()) return { ok: false as const, razlog: "odtis" as const };
+    const { dodajAliPosodobiRacunalnik, normirajOdtis, normirajNaslov, razlogNaslova } = await import("./racunalniki-mreza.server.ts");
+    const razlogN = typeof data.naslov === "string" && data.naslov.trim() ? razlogNaslova(data.naslov.trim()) : null;
+    if (razlogN) return { ok: false as const, razlog: razlogN };
+    if (typeof data.releId === "string" && data.releId.trim() && !/^[A-Za-z0-9_-]{4,128}$/.test(data.releId.trim())) return { ok: false as const, razlog: "rele" as const };
+    // naloga 96 (R1-9a): veljaven SHA-256 odtis se normira (dvopicja, velike crke); drugacen vnos ostane kot prej - vmesnik celega
+    // odtisa drugega racunalnika danes ne pokaze, zato ga ne zavrnemo; preverba stanja ga zavrne kot »odtis se ne ujema«
+    const odtis = normirajOdtis(data.odtis) ?? data.odtis.trim();
+    const id = typeof data.id === "string" && data.id.trim() ? data.id.trim() : "n-" + odtis.slice(0, 16).toLowerCase();
+    const posodobljeni = await dodajAliPosodobiRacunalnik({
+      id,
+      ime: data.ime.trim().slice(0, 60),
+      odtis,
+      // IPv6 brez oklepajev (fd00::1) v obliko seznama [fd00::1]; veljavnost je preverjena zgoraj (razlogNaslova)
+      naslov: typeof data.naslov === "string" && data.naslov.trim() ? normirajNaslov(data.naslov) ?? undefined : undefined,
+      vrata: typeof data.vrata === "number" ? data.vrata : undefined,
+      releId: typeof data.releId === "string" ? data.releId.trim() : undefined,
+      dovoliPredajo: data.dovoliPredajo !== false,
+    }, root);
+    return { ok: true as const, racunalniki: posodobljeni };
+  });
+
+export const odstraniSeznanjenRacunalnikFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    if (typeof data?.id !== "string" || !data.id.trim()) throw new Error("ID računalnika je obvezen.");
+    // NALOGA-102: odstranitev je obojestranska - najprej podpisana prosnja drugemu racunalniku, nato tu (vedno, tudi ce drugi ni dosegljiv)
+    const { odstraniSeznanitevRacunalnika } = await import("./racunalniki-mreza.server.ts");
+    const izid = await odstraniSeznanitevRacunalnika(data.id.trim(), { dir: root });
+    return { ok: true as const, racunalniki: izid.racunalniki, obvescen: izid.obvescen };
+  });
+
+/**
+ * NALOGA-102: streznik asistentke tega racunalnika (naslov, vrata, odtis), ce tece v domacem omrezju; sicer koda razloga za besedilo
+ * v jeziku vmesnika (mrNapakaSeznanitve_<razlog>).
+ */
+async function streznikZaRacunalnike(root: string): Promise<{ naslov: string; vrata: number; odtis: string } | "streznik" | "zanka"> {
+  const { stanjeAsistenta } = await import("./asistent-telefon.server.ts");
+  const a = await stanjeAsistenta(await sessionToken(), root);
+  if (!a.vklop || !a.tece || !a.odtis) return "streznik";
+  if (/^127\./.test(a.naslov) || a.naslov === "::1" || a.naslov === "localhost") return "zanka";
+  return a;
+}
+
+/** NALOGA-102: lastnik odpre enkratno kodo (10 min) za seznanitev drugega racunalnika z TEM racunalnikom. */
+export const kodaZaRacunalnikFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const a = await streznikZaRacunalnike(root);
+  if (typeof a === "string") return { ok: false as const, razlog: a };
+  const { odpriKodoRacunalnika, NapakaSeznanitveRacunalnika } = await import("./racunalniki-mreza.server.ts");
+  try {
+    return { ok: true as const, ...odpriKodoRacunalnika(root, { naslov: a.naslov, vrata: a.vrata, odtis: a.odtis }) };
+  } catch (e) {
+    // NALOGA-112: naslov z zono -> razlog za besedilo (mrNapakaSeznanitve_zona), ne sporocilo streznika
+    if (e instanceof NapakaSeznanitveRacunalnika) return { ok: false as const, razlog: e.razlog };
+    throw e;
+  }
+});
+
+/**
+ * NALOGA-115: stanje pozarnega zidu Windows za streznik asistentke (Linin program = process.execPath procesa streznika, vrata asistentke).
+ * Samo ko asistentka tece v domacem omrezju; drugace null (nic za odpreti). Na Linuxu »ni-windows« brez zagona cesarkoli.
+ */
+export const stanjePozarnegaZiduFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const a = await streznikZaRacunalnike(root);
+  if (typeof a === "string") return { stanje: null };
+  // slepi pregled 115 #8, krog 2 #1: samo Linin program iz paketa (Lina.exe), nikoli splosen node.exe/bun/electron v razvoju
+  const { stanjePozarnegaZidu, jeLininProgram } = await import("./pozarni-zid.server.ts");
+  if (!jeLininProgram(process.execPath)) return { stanje: null };
+  return { stanje: await stanjePozarnegaZidu(process.execPath, a.vrata) };
+});
+
+/** NALOGA-115: lastnik z gumbom doda ozko pravilo (UAC). Program in vrata samo iz stanja streznika, nikoli iz zahteve. */
+export const dovoliPozarniZidFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  // slepi pregled 115 #6: okno UAC se odpre na zaslonu tega racunalnika - gumb samo z istega racunalnika (vticnica, Host, Origin);
+  // krog 2 #3: brskalnik pri POST vedno poslje Origin - brez njega (orodje brez brskalnika) gumb ne odpre UAC
+  const izvor = lokalnaZahteva();
+  if (!jeLokalnaZahteva(izvor) || izvor.origin == null) return { stanje: null, samoLokalno: true as const };
+  const a = await streznikZaRacunalnike(root);
+  if (typeof a === "string") return { stanje: null };
+  const { dovoliVDomacemOmrezju, jeLininProgram } = await import("./pozarni-zid.server.ts");
+  if (!jeLininProgram(process.execPath)) return { stanje: null };
+  return { stanje: await dovoliVDomacemOmrezju(process.execPath, a.vrata) };
+});
+
+/**
+ * NALOGA-112 (DHCP): lastnik vpise nov naslov seznanjenega racunalnika. Zapise se samo, ce na njem odgovori ISTI racunalnik (pripet odtis
+ * in podpisano /stanje, ki ga sprejme) - brez nove seznanitve; sicer razlog za besedilo (mrNovNaslov_<razlog>), nic se ne spremeni.
+ */
+export const posodobiNaslovRacunalnikaFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown; naslov?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    if (typeof data?.id !== "string" || typeof data?.naslov !== "string" || !data.naslov.trim() || data.naslov.length > 255) {
+      return { ok: false as const, razlog: "naslov" as const };
+    }
+    const { preveriNovNaslovRacunalnika, preberiSeznanjeneRacunalnike } = await import("./racunalniki-mreza.server.ts");
+    const izid = await preveriNovNaslovRacunalnika(data.id.trim(), data.naslov, { dir: root, vir: "lastnik" });
+    if (izid !== "posodobljeno" && izid !== "enak") return { ok: false as const, razlog: izid };
+    return { ok: true as const, racunalniki: await preberiSeznanjeneRacunalnike(root) };
+  });
+
+/** NALOGA-102: lastnik prilepi kodo drugega racunalnika; seznanitev je obojestranska (oba racunalnika se zapiseta s kljucem). */
+export const seznaniRacunalnikFn = createServerFn({ method: "POST" })
+  .validator((data: { koda?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const a = await streznikZaRacunalnike(root);
+    if (typeof a === "string") return { ok: false as const, razlog: a };
+    const [{ seznaniZRacunalnikom, NapakaSeznanitveRacunalnika }, { obremenitevRacunalnika }] = await Promise.all([
+      import("./racunalniki-mreza.server.ts"),
+      import("./obremenitev.server.ts"),
+    ]);
+    try {
+      const racunalniki = await seznaniZRacunalnikom(data?.koda, { odtis: a.odtis, vrata: a.vrata, ime: obremenitevRacunalnika().ime }, { dir: root });
+      return { ok: true as const, racunalniki };
+    } catch (e) {
+      if (e instanceof NapakaSeznanitveRacunalnika) return { ok: false as const, razlog: e.razlog };
+      throw e;
+    }
+  });
+
+export const preveriOddaljeneRacunalnikeFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const { preberiSeznanjeneRacunalnike, preveriStanjeOddaljenegaRacunalnika, posodobiRacunalnike } = await import("./racunalniki-mreza.server.ts");
+  // naloga 87 (R1-9b): omrezje brez zaklepa, zapis samo izida po id v zaporedni vrsti (hkratno dodan ali odstranjen racunalnik ostane)
+  const izidi = new Map<string, NonNullable<Awaited<ReturnType<typeof preberiSeznanjeneRacunalnike>>[number]["zadnjaObremenitev"]>>();
+  // NALOGA-112 (drugi krog #6): meritev starega naslova ne prepise vnosa, ki je medtem dobil nov naslov (preveriNovNaslovRacunalnika)
+  const izmerjeno = new Map<string, string>();
+  for (const r of await preberiSeznanjeneRacunalnike(root)) {
+    izmerjeno.set(r.id, `${r.naslov}\n${r.vrata}`);
+    izidi.set(r.id, { ...(await preveriStanjeOddaljenegaRacunalnika(r, 5000, { dir: root })), preverjenoOb: new Date().toISOString() });
+  }
+  const racunalniki = await posodobiRacunalnike((sez) => sez.map((r) => (izidi.has(r.id) && izmerjeno.get(r.id) === `${r.naslov}\n${r.vrata}` ? { ...r, zadnjaObremenitev: izidi.get(r.id) } : r)), root);
+  return { ok: true as const, racunalniki };
+});
+
+export const sinhronizirajKljuceMrezeFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const { uskladiKljuceZDrugimiRacunalniki } = await import("./racunalniki-mreza.server.ts");
+  const izid = await uskladiKljuceZDrugimiRacunalniki(root);
+  return { ok: true as const, ...izid };
 });
 
 export const nastaviSpominNalogFn = createServerFn({ method: "POST" })
@@ -1999,3 +2690,211 @@ export const ukazN8nFn = createServerFn({ method: "POST" })
       throw e;
     }
   });
+
+// --- NALOGA-42: samodejna izbira mozganov po zahtevnosti (privzeto vklopljeno), prvi model stopnje, poraba po kljucu.
+export const izbiraMozganovFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeIzbire } = await import("./izbira-mozganov.server.ts");
+  return stanjeIzbire(await sessionToken());
+});
+
+export const nastaviIzbiroMozganovFn = createServerFn({ method: "POST" })
+  .validator((data: { samodejno?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviIzbiroMozganov } = await import("./izbira-mozganov.server.ts");
+    // cel vhod gre naprej; seznam dovoljenih polj je samo v nastaviIzbiroMozganov
+    return nastaviIzbiroMozganov(data ?? {}, await sessionToken());
+  });
+
+// --- Naloga 68: stikalo »Lina sme upravljati racunalnik« (privzeto vklopljeno, lastnikova ideja), samo lastnik.
+export const upravljanjeStikaloFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeUpravljanjaLastnik } = await import("./upravljanje-zaslona.server.ts");
+  return stanjeUpravljanjaLastnik(await sessionToken());
+});
+
+export const nastaviUpravljanjeStikaloFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviUpravljanjeLastnik } = await import("./upravljanje-zaslona.server.ts");
+    return nastaviUpravljanjeLastnik(data?.vklop, await sessionToken());
+  });
+
+// ---- NALOGA-77: lokalni mozgani in »Samo moje naprave« ----------------------------------------------------------------------
+
+export const stanjeLokalnihFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const token = await sessionToken();
+  const { stanjeLokalnih } = await import("./lokalni-mozgani.server.ts");
+  const { mojaNaprava, samoMojeNaprave } = await import("./moje-naprave.server.ts");
+  const stanje = await stanjeLokalnih(token);
+  return { ...stanje, samoMoje: await samoMojeNaprave(), naprava: await mojaNaprava() };
+});
+
+export const namestiLokalneFn = createServerFn({ method: "POST" })
+  .validator((data: { soglasje?: unknown }) => ({ soglasje: data?.soglasje === true }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { namestiLokalne } = await import("./lokalni-mozgani.server.ts");
+    return namestiLokalne({ soglasje: data.soglasje }, await sessionToken());
+  });
+
+export const odstraniLokalneFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { odstraniLokalne } = await import("./lokalni-mozgani.server.ts");
+  return odstraniLokalne(await sessionToken());
+});
+
+export const nastaviPonudboLokalnihFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => ({ vklop: data?.vklop !== false }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviPonudbo } = await import("./lokalni-mozgani.server.ts");
+    return nastaviPonudbo(data.vklop, await sessionToken());
+  });
+
+export const nastaviSamoMojeNapraveFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => ({ vklop: data?.vklop === true }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviSamoMojeNaprave } = await import("./moje-naprave.server.ts");
+    return nastaviSamoMojeNaprave(data.vklop, await sessionToken());
+  });
+
+export const uporabiLokalneZaKliceFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { uporabiLokalneZaKlice } = await import("./keys.server.ts");
+  return uporabiLokalneZaKlice(await sessionToken());
+});
+
+/** Strezik v domacem omrezju: shrani naslov in ga potrdi kot lastnikovo napravo (izrecen klik, vezano na naslov). */
+export const potrdiNapravoVOmrezjuFn = createServerFn({ method: "POST" })
+  .validator((data: { naslov?: unknown; model?: unknown }) => ({
+    naslov: typeof data?.naslov === "string" ? data.naslov : "",
+    model: typeof data?.model === "string" ? data.model : "",
+  }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const token = await sessionToken();
+    const { normirajNaslov } = await import("./lastni-streznik.ts");
+    const n = normirajNaslov(data.naslov);
+    if (!n.ok) throw new Error(n.razlog);
+    if (!n.lokalen) throw new Error("Potrdite lahko samo napravo na tem računalniku ali v domačem omrežju (zasebni naslov).");
+    const { shraniLastniStreznik } = await import("./keys.server.ts");
+    const { potrdiMojoNapravo, preveriMojoNapravo } = await import("./moje-naprave.server.ts");
+    await requireOwner(token, resolveDataDir());
+    await preveriMojoNapravo(n.naslov, "potrdil");
+    const brain = await shraniLastniStreznik({ naslov: n.naslov, model: data.model || undefined, uporabiZaPogovor: true }, token);
+    await potrdiMojoNapravo(n.naslov, token);
+    return { brain, naslov: n.naslov };
+  });
+
+// ---- NALOGA-86: slepa primerjava mozganov in razvrscanje poste (zamisli iz Odysseus, koda napisana na novo) ----------------
+
+export const stanjePrimerjaveFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjePrimerjave } = await import("./primerjava-mozganov.server.ts");
+  return stanjePrimerjave(await sessionToken());
+});
+
+/** Stikalo razvrscanja poste (samo lastnik; lastno branje, brez desifriranja kljucev mozganov). */
+export const stanjeRazvrscanjaFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  await requireOwner(await sessionToken(), resolveDataDir());
+  const { jeRazvrscanjeVklopljeno } = await import("./posta-pogovor.server.ts");
+  return { vklop: await jeRazvrscanjeVklopljeno() };
+});
+
+export const nastaviPrimerjavoFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => ({ vklop: data?.vklop !== false }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviPrimerjavo } = await import("./primerjava-mozganov.server.ts");
+    return nastaviPrimerjavo(data.vklop, await sessionToken());
+  });
+
+export const zacniPrimerjavoFn = createServerFn({ method: "POST" })
+  .validator((data: { vprasanje?: unknown; a?: unknown; b?: unknown }) => ({
+    vprasanje: typeof data?.vprasanje === "string" ? data.vprasanje : "",
+    a: typeof data?.a === "string" ? data.a : "",
+    b: typeof data?.b === "string" ? data.b : "",
+  }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { zacniPrimerjavo } = await import("./primerjava-mozganov.server.ts");
+    return zacniPrimerjavo(data, await sessionToken());
+  });
+
+export const glasujPrimerjavoFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown; glas?: unknown }) => ({
+    id: typeof data?.id === "string" ? data.id : "",
+    glas: data?.glas === "1" || data?.glas === "2" || data?.glas === "enako" ? data.glas : "",
+  }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { glasujPrimerjavo } = await import("./primerjava-mozganov.server.ts");
+    return glasujPrimerjavo(data, await sessionToken());
+  });
+
+export const nastaviRazvrscanjePosteFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => ({ vklop: data?.vklop !== false }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviRazvrscanje } = await import("./posta-pogovor.server.ts");
+    return nastaviRazvrscanje(data.vklop, await sessionToken());
+  });
+
+/** NALOGA-90: kartica »Kaj potrebuje tebe« na Domovu (samo stevila, samo lastnik, brez omrezja). */
+export const kajPotrebujeTebeFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { kajPotrebujeTebe } = await import("./kaj-potrebuje-tebe.server.ts");
+  // samo branje cakajocih (stanjeAvtonomije zacne z requireOwner); uvoz avtonomije je dovoljen samo tu (avtonomija.test.ts)
+  return kajPotrebujeTebe(await sessionToken(), undefined, new Date(), {
+    avtonomija: async (root, token, zdaj) => ({ stevilo: (await stanjeAvtonomije(token, root, zdaj)).cakajoca.length, najstarejse: null }),
+  });
+});
+
+export const stanjeKajPotrebujeFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  await requireOwner(await sessionToken(), resolveDataDir());
+  const { jeKajPotrebujeVklopljeno } = await import("./kaj-potrebuje-tebe.server.ts");
+  return { vklop: await jeKajPotrebujeVklopljeno() };
+});
+
+export const nastaviKajPotrebujeFn = createServerFn({ method: "POST" })
+  .validator((data: { vklop?: unknown }) => ({ vklop: data?.vklop !== false }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviKajPotrebuje } = await import("./kaj-potrebuje-tebe.server.ts");
+    return nastaviKajPotrebuje(data.vklop, await sessionToken());
+  });
+
+/** NALOGA-90: pregled »Stanje povezav« (deluje / nastavljeno / ni nastavljeno / napaka; brez kljucev, brez omrezja). */
+export const stanjePovezavFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjePovezav } = await import("./kaj-potrebuje-tebe.server.ts");
+  return stanjePovezav(await sessionToken());
+});

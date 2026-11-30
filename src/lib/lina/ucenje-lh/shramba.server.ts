@@ -26,6 +26,7 @@ import {
   type Seja,
   type StanjeLH,
 } from "./enota.ts";
+import { odpriBrezPovezave } from "../odpri-brez-povezave.server.ts";
 
 export const UCENJE_LH_DATOTEKA = "ucenje-lh.json";
 const MEJA_DATOTEKE_B = 1024 * 1024;
@@ -128,7 +129,7 @@ export async function preberiStanjeLH(root: string): Promise<StanjeLH> {
   if (!st.isFile() || st.size > MEJA_DATOTEKE_B) return zaprto();
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch {
     return zaprto();
   }

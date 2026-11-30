@@ -64,6 +64,11 @@ async function preberiKljuc(root: string): Promise<string | null> {
   return odsifrirajSkrivnost(f, root);
 }
 
+/** Naloga 32: ali je kljuc shranjen (samo da/ne; kljuc ne zapusti modula). Klicatelj je ze preveril lastnika. */
+export async function imaKljucBrave(dir?: string): Promise<boolean> {
+  return Boolean((await readJsonFile<Shranjeno>(resolveDataDir(dir), DATOTEKA))?.ciphertext);
+}
+
 function tekociMesec(zdaj: Date): string {
   return zdaj.toISOString().slice(0, 7);
 }
@@ -82,12 +87,21 @@ async function porabljeno(root: string, zdaj: Date): Promise<number> {
   return p && p.mesec === tekociMesec(zdaj) && Number.isInteger(p.zahtev) && p.zahtev >= 0 ? p.zahtev : 0;
 }
 
-/** Zabelezi eno zahtevo; vrne false (in ne belezi), ce bi presegla mesecno mejo. */
-async function rezervirajZahtevo(root: string, zdaj: Date): Promise<boolean> {
-  const n = await porabljeno(root, zdaj);
-  if (n >= (await meja(root))) return false;
-  await writeJson(root, PORABA, { mesec: tekociMesec(zdaj), zahtev: n + 1 } satisfies Poraba);
-  return true;
+const vrstaRezervacij = new Map<string, Promise<unknown>>();
+
+/**
+ * Zabelezi eno zahtevo; vrne false (in ne belezi), ce bi presegla mesecno mejo. Naloga 87 (R3-11): branje in zapis stevca zaporedno na
+ * mapo podatkov - dve hkratni iskanji sta prej prebrali isti n in zapisali n+1 (placljiva meja se je presegla).
+ */
+export function rezervirajZahtevo(root: string, zdaj: Date): Promise<boolean> {
+  const delo = (vrstaRezervacij.get(root) ?? Promise.resolve()).then(async () => {
+    const n = await porabljeno(root, zdaj);
+    if (n >= (await meja(root))) return false;
+    await writeJson(root, PORABA, { mesec: tekociMesec(zdaj), zahtev: n + 1 } satisfies Poraba);
+    return true;
+  });
+  vrstaRezervacij.set(root, delo.catch(() => undefined));
+  return delo;
 }
 
 /** Vprasanje za Brave: brez kontrolnih znakov, najvec 600 znakov in 75 besed; prazno = null. */

@@ -21,6 +21,7 @@ import {
   SpominBazaPokvarjena as SamoucenjePokvarjeno,
   ubeziPoizvedboFts,
 } from "./spomin-baza.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export { SamoucenjeNeveljavno, SamoucenjeNiPodprto, SamoucenjePokvarjeno };
 
@@ -112,7 +113,7 @@ async function preveriDatoteko(pot: string): Promise<{ obstaja: boolean; velikos
   if (!st.isFile()) throw new SamoucenjeNeveljavno("Datoteka samoucenja ni obicajna datoteka.");
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch (e) {
     const c = (e as NodeJS.ErrnoException).code;
     if (c === "ELOOP" || c === "EISDIR" || c === "ENXIO") throw new SamoucenjeNeveljavno("Datoteka samoucenja ni obicajna datoteka.");
@@ -148,7 +149,7 @@ export async function jeSamoucenjeVklopljeno(dir?: string): Promise<boolean> {
   if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return false;
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch {
     return false;
   }

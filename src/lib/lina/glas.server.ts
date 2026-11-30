@@ -5,9 +5,10 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { constants as FS, readdirSync, unlinkSync } from "node:fs";
-import { chmod, link, mkdir, open, readdir, readFile, realpath, rename, stat, unlink } from "node:fs/promises";
+import { chmod, link, mkdir, open, readdir, readFile, realpath, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { ADC_MANJKA, pozabiZeton, vertexAccessToken } from "./adc.server.ts";
+import { jeNapakaPrijave, zdravjePrijave } from "./google-prijava-stanje.ts";
 import {
   cistoBesedilo,
   jeKljucZvoka,
@@ -30,10 +31,11 @@ import {
 import { izenaciGovor, meriTisine8k, ocistiTisino8k, PREMOR_NAJVEC_MS, skrciTisine8k, TISINA_KONEC_MS, TISINA_ZACETEK_MS } from "./glas-izenacenje.ts";
 import { activeBrain } from "./keys.server.ts";
 import { llmOn } from "./llm.server.ts";
-import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
 import { merjeno, zabeleziOdgovor } from "./meritve.server.ts";
 import { topliFetch } from "./povezave.server.ts";
 import type { KodaGlasu, StanjeGlasu } from "./types.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export type { KodaGlasu, StanjeGlasu } from "./types.ts";
 
@@ -186,6 +188,8 @@ async function sintetizirajVertexJedro(
   projekt: string,
   odvisnosti: { fetch?: typeof fetch; zeton?: () => Promise<string>; rokMs?: number; navodilo?: string; seme?: number } = {},
 ): Promise<Buffer> {
+  // NALOGA-77: »Samo moje naprave« - besedilo ne gre v sintezo Vertex (oblak)
+  await (await import("./moje-naprave.server.ts")).zavrniCeSamoMojeNaprave();
   const cisto = cistoBesedilo(besedilo);
   if (!cisto || cisto.length > MEJA_SINTEZE) throw new NapakaGlasu("glasNapaka", null, "neveljavno_besedilo");
   const naslov = naslovGlasu(projekt, true);
@@ -193,7 +197,7 @@ async function sintetizirajVertexJedro(
   try {
     zeton = await merjeno("zeton", () => (odvisnosti.zeton ?? (() => vertexAccessToken()))());
   } catch (error) {
-    throw new NapakaGlasu(error instanceof Error && error.message === ADC_MANJKA ? "glasNiPrijave" : "glasNapaka", null, "zeton");
+    throw new NapakaGlasu(error instanceof Error && (error.message === ADC_MANJKA || jeNapakaPrijave(error.message)) ? "glasNiPrijave" : "glasNapaka", null, "zeton");
   }
   if (!zeton) throw new NapakaGlasu("glasNiPrijave");
   let odgovor: Response;
@@ -254,6 +258,9 @@ async function izvajalec(root: string): Promise<Sinteza | KodaGlasu> {
   try {
     const brain = await activeBrain(root);
     if (brain?.provider !== "vertex" || !brain.project) return "glasNiVertex";
+    // NALOGA-95: znano potekla ali manjkajoca prijava Google - glasu Vertex (in poti Live) ni; klic gre na pot Gather (<Say>, drug kljuc)
+    const zdravje = zdravjePrijave();
+    if (zdravje === "potekla" || zdravje === "manjka") return "glasNiVertex";
     const projekt = brain.project;
     return (besedilo, _root, navodilo, seme) =>
       sintetizirajVertex(besedilo, projekt, {
@@ -263,6 +270,11 @@ async function izvajalec(root: string): Promise<Sinteza | KodaGlasu> {
   } catch {
     return "glasNiVertex";
   }
+}
+
+/** NALOGA-91: Linin glas za branje zunaj klica (zvocni povzetek zvezka): isti izvajalec kot klic (Vertex ali laznik preizkusa), PCM 24 kHz. */
+export function sintezaZaBranje(root: string): Promise<Sinteza | KodaGlasu> {
+  return izvajalec(root);
 }
 
 /** Ali ima ta namestitev Linin glas (prijava Google Cloud). Brez omrezja. */
@@ -319,14 +331,14 @@ export async function preberiAliUstvariSol(root: string): Promise<Buffer> {
       await link(tmp, file);
     } catch (error) {
       const koda = (error as NodeJS.ErrnoException).code;
-      if (koda !== "EEXIST") {
+      if (!(await zasedenoIme(koda, file))) { // NALOGA-106: na Windows tudi EPERM, ce ime obstaja ali je v brisanju (NALOGA-97 a4)
         await unlink(tmp).catch(() => undefined);
         throw error;
       }
       // Ime ze obstaja: ce je sol veljavna, velja ta. Okrnjen ostanek stare izdaje zamenjamo sele po zadnjem cakanju.
       // Zamenjava okrnjene datoteke je edini korak, ki med dvema procesoma ni atomaren; nova izdaja okrnjene soli
       // ne ustvari vec, zato se zgodi kvecjemu enkrat po nadgradnji.
-      if (poskus >= 3 && !(await veljavnaSol(file))) await rename(tmp, file).catch(() => undefined);
+      if (poskus >= 3 && !(await veljavnaSol(file))) await zamenjajDatoteko(tmp, file).catch(() => undefined);
       else if (!(await veljavnaSol(file))) await premor(20 * (poskus + 1));
     }
     await unlink(tmp).catch(() => undefined);
@@ -412,7 +424,7 @@ async function zapisiAtomarno(root: string, kljuc: string, vsebina: Buffer): Pro
   }
   await rocaj.close();
   try {
-    await rename(tmp, potWav(root, kljuc));
+    await zamenjajDatoteko(tmp, potWav(root, kljuc));
   } catch (error) {
     await unlink(tmp).catch(() => undefined);
     throw error;
@@ -1170,7 +1182,7 @@ export async function handleZvokRequest(request: Request, dir?: string, moznosti
     if (pravaMapa !== path.join(await realpath(root), "zvok")) return niNajdeno();
     // O_NOFOLLOW in fstat na ISTEM rocaju: med preverbo in branjem datoteke ni mogoce zamenjati s povezavo.
     // Na Windows zastavice ni (vrednost 0); tam navaden uporabnik simbolnih povezav ne ustvarja.
-    rocaj = await open(file, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
+    rocaj = await odpriBrezPovezave(file, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
     const info = await rocaj.stat();
     if (!info.isFile() || info.size < 44 || info.size > (moznosti.najvecBajtov ?? NAJVEC_POSNETKA)) return niNajdeno();
     if (zdaj - info.mtimeMs >= STAROST_NESTALNIH_MS && !(await obstaja(potOznake(root, kljuc)))) return niNajdeno();
@@ -1205,7 +1217,7 @@ export async function preberiWavPosnetka(root: string, kljuc: string): Promise<U
   if (!jeKljucZvoka(kljuc)) return null;
   let rocaj: Awaited<ReturnType<typeof open>> | null = null;
   try {
-    rocaj = await open(potWav(root, kljuc), FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
+    rocaj = await odpriBrezPovezave(potWav(root, kljuc), FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
     const info = await rocaj.stat();
     if (!info.isFile() || info.size < 44 || info.size > NAJVEC_POSNETKA) return null;
     return new Uint8Array(await rocaj.readFile());

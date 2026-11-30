@@ -18,7 +18,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, accessSync, readdirSync } from "node:fs";
-import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { ownerExists, requireOwner } from "./auth.server.ts";
@@ -57,12 +57,15 @@ import {
   type RazlogGradnje,
   type StanjeGradnje,
   type Tok,
+  type VrstaGradnje,
 } from "./gradnje-github.ts";
 import type { IzidZagona } from "./posodobitev.server.ts";
 import { kljucObsega, nizDovoljenja } from "./dovoljenja-podobne.ts";
 import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { preveriPodpisNaprave } from "./kanal-claude.ts";
-import { resolveDataDir } from "./store.server.ts";
+import { sistemskoOkoljeWindows, type Platforma } from "./platforma.server.ts";
+import { resolveDataDir, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const DATOTEKA_STANJA = "gradnje-github.json";
 /** Podpis naprave za »Velja tudi za vse podobne« ob potrditvi s telefona (isti cas in enkratni niz kot potrditev). */
@@ -112,6 +115,8 @@ export type ZapisGradnje = {
   obvesceno: boolean;
   /** Stevilo zacetih prenosov (A-4): prenos, ki ga prekine ponovni zagon, se ne ponavlja v nedogled. */
   poskusiPrenosa: number;
+  /** Naloga 49 (tocka 5): lastnik je v zavihku izrecno zgradil commit brez pregleda kode (zapis ostane; pregled se ne zapise). */
+  brezPregleda?: true;
 };
 
 /** privzeta: privzeta veja repozitorija z GitHuba (privzeto edina veja, dovoljena za namestitev deb; A-3). */
@@ -132,6 +137,8 @@ export type Odvisnosti = {
   spremljaj?: boolean;
   /** Meja prenosa in razpakiranja v bajtih (privzeto NAJVEC_PRENOS; preizkusi manjso). */
   najvecPrenos?: number;
+  /** Naloga 44: razlog, zakaj commit se ni pregledan (null = pregled opravljen); privzeto razvojni-tok.server.ts razlogProtiGradnji. */
+  pregled?: (root: string, commit: string | null) => Promise<string | null>;
 };
 
 export type JavnaGradnja = ZapisGradnje & { ocenaKonca: string | null; lahkoNamesti: boolean };
@@ -139,7 +146,7 @@ export type JavnoStanjeGradenj = {
   vklopljeno: boolean;
   geslo: boolean;
   gh: boolean;
-  tokovi: Array<{ tok: Tok; vrsta: "apk" | "deb"; paket: string }>;
+  tokovi: Array<{ tok: Tok; vrsta: VrstaGradnje; paket: string }>;
   veje: string[];
   /** Veje, iz katerih se sme namestiti deb (lastnik jih oznaci; privzeto privzeta veja repozitorija, ce je znana). */
   namestitevVeje: string[];
@@ -151,7 +158,7 @@ export type JavnoStanjeGradenj = {
  * (OPENAI_, ANTHROPIC_, XAI_, OPENROUTER_, GEMINI_, GOOGLE_API_KEY ...) in skrivnosti Line ne gredo v otroke. GH_ in GITHUB_ samo za gh
  * (zGh); brez vprasanj v terminalu, brez barv in obvestil o posodobitvi.
  */
-export function okoljeZaGh(okolje: NodeJS.ProcessEnv = process.env, zGh = true): NodeJS.ProcessEnv {
+export function okoljeZaGh(okolje: NodeJS.ProcessEnv = process.env, zGh = true, platforma?: Platforma): NodeJS.ProcessEnv {
   const dovoljeno = (k: string): boolean =>
     /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|TMPDIR|TZ|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS|JAVA_HOME|SSL_CERT_FILE|SSL_CERT_DIR)$/.test(k) ||
     /^(XDG|LC)_[A-Z_]+$/.test(k) ||
@@ -159,6 +166,8 @@ export function okoljeZaGh(okolje: NodeJS.ProcessEnv = process.env, zGh = true):
     // B4 (1750): isto pravilo kot github-dostop - zeton okolja ne prevlada nad prijavo, ki jo je lastnik izbral v Nastavitvah > GitHub
     (zGh && /^(GH|GITHUB)_[A-Z_]+$/.test(k) && !/^(GH|GITHUB)_(ENTERPRISE_)?TOKEN$/.test(k));
   return {
+    // naloga 83: na Windows tudi Path, SystemRoot, TEMP in profil (kot okoljeOrodij); na Linuxu prazno
+    ...sistemskoOkoljeWindows(okolje, platforma),
     ...Object.fromEntries(Object.entries(okolje).filter(([k, v]) => typeof v === "string" && dovoljeno(k))),
     GH_PROMPT_DISABLED: "1",
     NO_COLOR: "1",
@@ -229,6 +238,7 @@ function odv(o: Odvisnosti) {
     namestiDeb: o.namestiDeb ?? privzetoNamestiDeb,
     spremljaj: o.spremljaj ?? true,
     najvecPrenos: o.najvecPrenos ?? NAJVEC_PRENOS,
+    pregled: o.pregled ?? (async (root: string, commit: string | null) => (await import("./razvojni-tok.server.ts")).razlogProtiGradnji(root, commit)),
     surovo: o,
   };
 }
@@ -282,7 +292,7 @@ async function zapisi(root: string, s: Stanje): Promise<void> {
   const cilj = path.join(root, DATOTEKA_STANJA);
   const zacasna = `${cilj}.${randomBytes(6).toString("hex")}.tmp`;
   await writeFile(zacasna, JSON.stringify(s, null, 2), { mode: 0o600, flag: "wx" });
-  await rename(zacasna, cilj);
+  await zamenjajDatoteko(zacasna, cilj);
 }
 
 /**
@@ -320,7 +330,7 @@ async function nastavi(root: string, sprememba: { vklopljeno?: boolean; namestit
   const cilj = path.join(root, DATOTEKA_NASTAVITEV);
   const zacasna = `${cilj}.${randomBytes(6).toString("hex")}.tmp`;
   await writeFile(zacasna, JSON.stringify({ vklopljeno: sprememba.vklopljeno ?? n.vklopljeno, ...(veje ? { namestitevVeje: veje } : {}) }), { mode: 0o600, flag: "wx" });
-  await rename(zacasna, cilj);
+  await zamenjajDatoteko(zacasna, cilj);
 }
 
 // --- gh
@@ -390,7 +400,7 @@ function javna(s: Stanje, g: ZapisGradnje, zdaj: Date, dovoljene: string[] | nul
     .map((x) => Date.parse(x.konec!) - Date.parse(x.zacetekTeka!));
   const zacetek = Date.parse(g.zacetekTeka ?? g.potrjeno ?? "");
   const ocenaKonca = AKTIVNA.includes(g.stanje) && Number.isFinite(zacetek) ? new Date(oceniKonec(zacetek, trajanja, vrsta)).toISOString() : null;
-  const lahkoNamesti = g.stanje === "koncano" && g.paket !== null && g.commit !== null
+  const lahkoNamesti = g.stanje === "koncano" && g.paket !== null && g.commit !== null && vrsta !== "zaupno"
     && (vrsta === "deb" ? dovoljene === null || dovoljene.includes(g.veja) : g.podpis === "ujema" && dovoljene !== null && dovoljene.includes(g.veja));
   return { ...g, stanje: jePotekel(g, zdaj) ? "poteklo" : g.stanje, ocenaKonca, lahkoNamesti };
 }
@@ -435,6 +445,12 @@ async function dodajPredlog(root: string, izvor: IzvorGradnje, tok: unknown, vej
     // lastnik potrdi tocno ta commit (A-3); privzeta veja se prebere enkrat (veja, dovoljena za namestitev, ce je lastnik ne doloci)
     const commit = await vrhVeje(o, root, v);
     s.privzeta ??= await privzetaVeja(o, root);
+    // naloga 49: zaupni tok tece samo s privzete veje (pogoj v toku); predlog za drugo vejo bi bil prazen tek. Telefon ga ne predlaga
+    // (aplikacija na telefonu pozna samo APK in deb).
+    if (TOKOVI[tok].vrsta === "zaupno" && (izvor === "telefon" || !s.privzeta || v !== s.privzeta)) {
+      await zapisi(root, s);
+      throw new GradnjaNapaka("veja");
+    }
     const g: ZapisGradnje = {
       id: randomBytes(8).toString("hex"),
       izvor,
@@ -472,7 +488,12 @@ async function dodajPredlog(root: string, izvor: IzvorGradnje, tok: unknown, vej
  */
 const zasedeni = new Set<string>();
 
-async function potrdi(root: string, id: unknown, zgostitev: unknown, o: Odv): Promise<{ tok: Tok; veja: string }> {
+/**
+ * brezPregleda (naloga 49, tocka 5): lastnikov izrecen ukaz »Zgradi brez pregleda« iz zavihka (ukazGradenj, seja lastnika, strogo true)
+ * velja SAMO za predlog z izvorom »lastnik«. Linin predlog, telefon, dovoljenje za podobne in oznaka v pogovoru ga nikoli ne dobijo:
+ * Lina sama brez pregleda ne gradi.
+ */
+async function potrdi(root: string, id: unknown, zgostitev: unknown, o: Odv, brezPregleda = false): Promise<{ tok: Tok; veja: string }> {
   if (typeof id !== "string" || !ID.test(id)) throw new GradnjaNapaka("ni-najdeno");
   await predpogoj(root);
   const izid = await vVrsti(root, async () => {
@@ -485,6 +506,14 @@ async function potrdi(root: string, id: unknown, zgostitev: unknown, o: Odv): Pr
       g.stanje = "poteklo";
       await zapisi(root, s);
       throw new GradnjaNapaka("poteklo");
+    }
+    // naloga 44: brez pregleda kode za TA commit se tok ne zazene (zavihek, telefon in dovoljenje za podobne gredo vsi skozi potrdi)
+    const razlogPregleda = await o.pregled(root, g.commit).catch(() => "napaka pregleda");
+    // slepi pregled 49 #2: zaupna gradnja (kljuc A v toku) nikoli brez pregleda, tudi na lastnikov ukaz
+    if (razlogPregleda && !(brezPregleda && g.izvor === "lastnik" && TOKOVI[g.tok].vrsta !== "zaupno")) throw new GradnjaNapaka("pregled");
+    if (razlogPregleda) {
+      g.brezPregleda = true;
+      console.warn(`LINA GRADNJA: lastnik je zagnal ${g.tok} za commit ${g.commit.slice(0, 12)} brez pregleda kode (izrecen ukaz v zavihku).`);
     }
     const kljuc = `${root}\u0000${g.tok}`;
     if (zasedeni.has(kljuc) || s.gradnje.some((x) => x.tok === g.tok && zasedaTok(x, zdaj))) throw new GradnjaNapaka("tok-zaseden");
@@ -564,6 +593,8 @@ async function brezSpremembGradnje(root: string, g: ZapisGradnje, o: Odv): Promi
  * geslo, veja, commit, zaseden tok). Samo ZAGON gradnje; namestitev deb/APK se vedno vprasa posebej. Neuspeh pusti predlog cakati.
  */
 async function potrdiPoDovoljenju(root: string, g: ZapisGradnje, o: Odv, naprava?: { naprava: string; kljuci: ReadonlyMap<string, string> }): Promise<ZapisGradnje> {
+  // naloga 49: zaupna gradnja (kljuc A v toku) vedno caka lastnikov »da« za TA zagon - dovoljenje za podobne zanjo ne velja
+  if (TOKOVI[g.tok].vrsta === "zaupno") return g;
   if (!(await najdiDovoljenje(root, "gradnja", { tok: g.tok, veja: g.veja }, naprava ?? {}, o.zdaj()))) return g;
   if (!(await brezSpremembGradnje(root, g, o))) return g;
   try {
@@ -636,10 +667,10 @@ async function vVidnoMapo(o: Odv, osnova: string, zacasna: string, g: ZapisGradn
       continue;
     }
     try {
-      await rename(zacasna, cilj);
+      await zamenjajDatoteko(zacasna, cilj);
     } catch (e) {
       const c = (e as NodeJS.ErrnoException).code;
-      if (c !== "EEXIST" && c !== "ENOTEMPTY") throw e;
+      if (c !== "ENOTEMPTY" && !(await zasedenoIme(c, cilj))) throw e; // NALOGA-106: trk imena mape na Windows je lahko EPERM
       zasedena.add(ime);
       continue;
     }
@@ -676,7 +707,7 @@ async function velikostMape(mapa: string): Promise<number> {
 async function vsota(pot: string): Promise<{ sha256: string; velikost: number } | null> {
   let ds;
   try {
-    ds = await open(pot, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    ds = await odpriBrezPovezave(pot, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   } catch {
     return null;
   }
@@ -796,6 +827,11 @@ async function korak(o: Odv, root: string, g: ZapisGradnje): Promise<void> {
   g.anotacije = await anotacije(o, root, tek.opravila);
   if (tek.conclusion !== "success") {
     g.stanje = "neuspesno";
+    return;
+  }
+  // naloga 49: zaupna gradnja - izhodi ostanejo sifrirani na GitHubu (lastnikov kljuc); Lina jih ne prenese
+  if (TOKOVI[g.tok].vrsta === "zaupno") {
+    g.stanje = "koncano";
     return;
   }
   g.stanje = "prenasa";
@@ -997,9 +1033,13 @@ export async function ukazGradenj(token: string | null, ukaz: unknown, dir?: str
       await dodajPredlog(root, "lastnik", u.tok, u.veja, o);
       break;
     case "potrdi": {
-      const g = await potrdi(root, u.id, u.zgostitev, o);
-      // »Velja tudi za vse podobne« (samo strogo true iz seje lastnika): isti tok in ista veja; namestitev ostane vsakic
-      if (u.podobne === true) await zapisiDovoljenje(root, "gradnja", { tok: g.tok, veja: g.veja }, { kdo: "lastnik" });
+      // naloga 49: »Zgradi brez pregleda« samo kot izrecen ukaz lastnika v zavihku (strogo true), nikoli z dovoljenjem za podobne
+      const brez = u.brezPregleda === true;
+      if (brez && u.podobne === true) throw new GradnjaNapaka("pregled");
+      const g = await potrdi(root, u.id, u.zgostitev, o, brez);
+      // »Velja tudi za vse podobne« (samo strogo true iz seje lastnika): isti tok in ista veja; namestitev ostane vsakic.
+      // Naloga 49: za zaupno gradnjo se dovoljenje ne zapise (vsak zagon potrdi lastnik).
+      if (u.podobne === true && TOKOVI[g.tok].vrsta !== "zaupno") await zapisiDovoljenje(root, "gradnja", { tok: g.tok, veja: g.veja }, { kdo: "lastnik" });
       break;
     }
     case "odkloni":
@@ -1070,12 +1110,30 @@ export async function ukazGradenj(token: string | null, ukaz: unknown, dir?: str
   return { ...javno(root, s, o, await preberiNastavitve(root), await ownerExists(root)), ...(namestitev ? { namestitev } : {}) };
 }
 
+/**
+ * Naloga 44: predlog, ki ga razvojni tok ne sme uporabiti (veja na GitHubu je na drugem commitu, kot ga je preveril), postane poteklo
+ * z razlogom commit - sicer bi zasedel mesto cakajocih Lininih predlogov in lastnik bi potrdil commit brez pregleda.
+ */
+export async function opustiPredlog(dir: string | undefined, id: string): Promise<void> {
+  const root = resolveDataDir(dir);
+  await vVrsti(root, async () => {
+    const s = await preberi(root);
+    const g = s.gradnje.find((x) => x.id === id);
+    if (!g || g.stanje !== "caka") return;
+    g.stanje = "poteklo";
+    g.razlog = "commit";
+    await zapisi(root, s);
+  });
+}
+
 /** Lina (asistentka) predlaga gradnjo iz oznake v odgovoru; izid je samo predlog. Napaka nikoli ne podre pogovora (null). */
-export async function predlagajGradnjo(dir: string | undefined, tok: unknown, veja: unknown, odvisnosti: Odvisnosti = {}, izvor: IzvorGradnje = "lina"): Promise<ZapisGradnje | null> {
+export async function predlagajGradnjo(dir: string | undefined, tok: unknown, veja: unknown, odvisnosti: Odvisnosti = {}, izvor: IzvorGradnje = "lina", brezDovoljenjaPodobnih = false): Promise<ZapisGradnje | null> {
   try {
     const root = resolveDataDir(dir);
     const o = odv(odvisnosti);
-    return await potrdiPoDovoljenju(root, await dodajPredlog(root, izvor, tok, veja, o), o);
+    const predlog = await dodajPredlog(root, izvor, tok, veja, o);
+    // naloga 32 (slepi pregled K2-3): z nezaupano vsebino v oknu modela predlog caka lastnika (brez dovoljenja za podobne)
+    return brezDovoljenjaPodobnih ? predlog : await potrdiPoDovoljenju(root, predlog, o);
   } catch {
     return null;
   }
@@ -1085,13 +1143,13 @@ export async function predlagajGradnjo(dir: string | undefined, tok: unknown, ve
  * Oznaka [[gradnja: tok | veja]] v odgovoru Line: vedno se odstrani; nastane SAMO predlog (pri priponkah nic, ker je vsebina
  * datoteke podatek). Besedilo, ki ga Lina doda, sestavi koda.
  */
-export async function obdelajGradnjo(root: string, odgovor: string, dovoliPredlog: boolean, odvisnosti: Odvisnosti = {}): Promise<string> {
+export async function obdelajGradnjo(root: string, odgovor: string, dovoliPredlog: boolean, odvisnosti: Odvisnosti = {}, brezDovoljenjaPodobnih = false): Promise<string> {
   const { besedilo, predlogi } = izluciPredlogeGradnje(odgovor);
   if (!predlogi.length) return odgovor;
   if (!dovoliPredlog) return besedilo;
   if (!(await jeVklopljeno(root).catch(() => false))) return `${besedilo}\n\n(Gradnje na GitHubu so izklopljene v Nastavitvah.)`.trim();
   const p = predlogi[0]!;
-  const z = await predlagajGradnjo(root, p.tok, p.veja, odvisnosti);
+  const z = await predlagajGradnjo(root, p.tok, p.veja, odvisnosti, "lina", brezDovoljenjaPodobnih);
   const izid = !z ? "(Gradnje nisem pripravila: tok ali veja ni dovoljen.)"
     : z.stanje === "caka" ? `(Predlog gradnje ${z.tok}, veja ${z.veja}, čaka vašo potrditev v zavihku Računalnik ali na telefonu.)`
     : `(Gradnja ${z.tok}, veja ${z.veja}, je zagnana po vašem dovoljenju za podobne gradnje; namestitev boste potrdili posebej. Preklic v Nastavitvah > Dovoljenja.)`;
@@ -1117,7 +1175,9 @@ export async function telefonStanje(dir: string, odvisnosti: Odvisnosti = {}): P
   const s = await preberi(root);
   // po ponovnem zagonu Line se spremljanje nadaljuje tudi, ce stanje bere samo telefon
   if (o.spremljaj && s.gradnje.some((g) => AKTIVNA.includes(g.stanje))) zazeniSpremljanje(root, odvisnosti);
-  return javno(root, s, o, n, geslo);
+  // naloga 49: aplikacija na telefonu strogo bere samo tokova APK in deb (GradnjeLine.kt vNaboru) - zaupni tok in njegove gradnje izpusti
+  const j = javno(root, s, o, n, geslo);
+  return { ...j, tokovi: j.tokovi.filter((x) => x.vrsta !== "zaupno"), gradnje: j.gradnje.filter((g) => TOKOVI[g.tok].vrsta !== "zaupno") };
 }
 
 /** Predlog s telefona; ce je TA naprava (s podpisom) ze dovolila podobne gradnje, se zazene brez druge potrditve. */

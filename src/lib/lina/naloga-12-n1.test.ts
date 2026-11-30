@@ -5,6 +5,7 @@
  * Lastnika (uid) brez root ni mogoce preizkusiti; preverjeno z branjem kode. Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { chmod, mkdtemp, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -23,7 +24,7 @@ describe("#1: preverba .kljuc pred uporabo", { skip: !posix }, () => {
     const dir = await mapa();
     await writeFile(path.join(dir, ".kljuc"), Buffer.alloc(32, 3), { mode: 0o600 });
     assert.equal((await kljucCelovitosti("x", dir)).length, 32);
-    assert.equal((await stat(path.join(dir, ".kljuc"))).mode & 0o777, 0o600);
+    assertNacin((await stat(path.join(dir, ".kljuc"))).mode, 0o600);
   });
 
   it("simbolna povezava na veljaven kljuc: zavrnjeno", async () => {
@@ -52,7 +53,7 @@ describe("#1: preverba .kljuc pred uporabo", { skip: !posix }, () => {
     const pricakovan = createHmac("sha256", Buffer.alloc(32, 9)).update("lina-celovitost:x").digest();
     assert.deepEqual(await kljucCelovitosti("x", dir), pricakovan);
     assert.deepEqual(await readFile(pot), Buffer.alloc(32, 9));
-    assert.equal((await stat(pot)).mode & 0o777, 0o600);
+    assertNacin((await stat(pot)).mode, 0o600);
     assert.equal(kljucBrezPravic(dir), false);
   });
 
@@ -62,7 +63,7 @@ describe("#1: preverba .kljuc pred uporabo", { skip: !posix }, () => {
     await writeFile(pot, Buffer.alloc(32, 2), { mode: 0o600 });
     await chmod(pot, 0o400);
     assert.equal((await kljucCelovitosti("x", dir)).length, 32);
-    assert.equal((await stat(pot)).mode & 0o777, 0o400);
+    assertNacin((await stat(pot)).mode, 0o400);
   });
 });
 

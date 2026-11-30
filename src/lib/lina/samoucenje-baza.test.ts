@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtemp, rm, writeFile, symlink, stat, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -50,7 +51,7 @@ test("zapis, iskanje, seznam, pozabi temo, pozabi vse; pravice 0600", async () =
     );
     assert.equal(r.zapisano, true);
     const st = await stat(path.join(dir, SAMOUCENJE_DATOTEKA));
-    assert.equal(st.mode & 0o777, 0o600);
+    assertNacin(st.mode, 0o600);
     await naucilSeJe("networking", [{ naslov: "Omrezja", besedilo: "paketi, UDP in TCP" }], { dir });
     const z = await isciZnanje("sporocila", { dir });
     assert.equal(z.length, 1);

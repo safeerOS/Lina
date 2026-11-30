@@ -46,6 +46,11 @@ Lina je AI telefonska tajnica (in pozneje osebni asistent) iz druzine Safeer. Od
   OAuth vgrajenih oken ne dovoli). Ce se brskalnik ne odpre, Lina pokaze povezavo za kopiranje (samo https://accounts.google.com). Preizkus v
   src/lib/lina/naloga-prijava.test.ts. Uporabnik se NE prijavlja ponovno ob vsakem klicu ali zagonu (osvezitveni zeton, Lina tece stalno);
   ob izteku (invalid_grant) isti en gumb za novo prijavo. NEPREVERJENO: ali organizacijski racuni (omejitev trajanja seje) ponovno prijavo zahtevajo.
+- Potekla prijava in zavrnjen kljuc BREZ terminala (lastnik 29. 11. 2026: »to mora uporabnik resiti brez terminala«): nobeno besedilo za
+  uporabnika ne vsebuje ukaza gcloud. Potekla/manjkajoca prijava = obvestilo na Domovu in v Nastavitve > Mozgani (plosca Google) z enim gumbom
+  (prijava v brskalniku), nato Lina sama preveri (print-access-token) in pove »Prijava deluje«; medtem mozgani preklopijo na drug enako mocen
+  kljuc, sicer povedo, da cakajo prijavo. Kljuc Gemini: vzrok iz error.details[].reason (SERVICE_BLOCKED, INVALID, kvota) z neposredno
+  povezavo (AI Studio, Cloud Console > Credentials); kljuca in telesa odgovora nikoli v besedilu. Preizkus: src/lib/lina/naloga-71.test.ts.
 - Dovoljenje: ce uporabnik gcloud nima, ga Lina VPRASA, ali ga sme namestiti, in v dveh stavkih pojasni ZAKAJ (prijava z racunom Google Cloud
   namesto kljuca API, potrebuje uradno orodje Google; namesti se samo v Lino mapo, brez skrbniskih pravic, brez posega v sistem, sproti vidni
   napredek, odstranitev ob odstranitvi Line). Brez potrditve (Da/Ne) Lina nic ne prenese. To se ujema z enim gumbom: klik, pogovorno okno, »Namesti«.
@@ -581,6 +586,16 @@ povprasevanju manjka rok, telefon, e-posta ali cas povratnega klica v zapisniku;
 - Kljuci API (Gemini, OpenAI, Claude, Grok) in nastavitve Line se uskladijo med napravami uporabnika enako kot v Safeerju:
   samo v ozjem krogu (naprave, ki jih je uporabnik sam dodal), sifrirano od naprave do naprave, brez ponovne potrditve na
   vsaki napravi; zunaj ozjega kroga nic. Kljuc nikoli v dnevnik, URL ali odgovor API. Vzor: Safeer core/uskladitev_kljucev*.py.
+- Lastnik 26. 11. 2026 18:50 (NALOGA-35): »API, ki ga vnese Lina na katerem koli racunalniku ali Android napravi, se more
+  sinhronizirati, ko se zazna sprememba na katerikoli napravi, in Lina lahko ima vnesenih vec API za mozgane.« V KODI (veji
+  lina-0214-n35 / lina-android-0214-n35): nabor kljucev z oznako (tudi vec istega ponudnika; gemini, openai, claude, grok, openrouter),
+  velja novejsi po (cas, naprava), izbris je grob, hkratna sprememba ohrani drugo vrednost kot »(spor)«; racunalnik je zvezdisce
+  (POST /kljuci, podpis naprave safeer-lina-kljuci-v1, vrednosti v ovojnici para ECDH P-256 + HKDF + AES-GCM, tudi prek Global Linka);
+  izbira ponudnika za klice in asistentko ostane lokalna, prejet kljuc zapolni samo prazno mesto, po odstranitvi kljuca v uporabi ni
+  samodejnega preklopa (obvestilo). Kljuc API samo natisljiv ASCII. SE NI: racunalnik z racunalnikom (NALOGA-34), potisk z
+  racunalnika na telefon (telefon uskladi ob odprtju, odgovoru, klicu, lokalni spremembi), dokaz na napravah.
+- Lastnik 28. 11. 2026: »naprave se morejo usklajevati tudi preko global linka« - izrecni DA za /kljuci v POTI_ODDALJENO (rele vidi
+  samo sifrat in podpisano zahtevo; telefon IzbirnaPovezava.kljuci oddaljeno = true).
 
 ## Global Link (lastnik 9. 11. 2026)
 - Lina dela tudi prek Safeer Global Link: ko telefon (klicna linija) ni v domacem omrezju, gre povezava telefon <-> Lina
@@ -610,6 +625,25 @@ povprasevanju manjka rok, telefon, e-posta ali cas povratnega klica v zapisniku;
   skupna meja lahko se vedno zapre pot vsem kanalom. Podpis naprave velja za vsako zahtevo. AgentReleja.ustavi zapre tudi sprejete kanale (A12). Telefon: id Line na releju dobi v podpisanem GET /stanje (polje rele), kanal odpre ReleKanal (modul podpis),
   OkHttp gre prek ReleVrata (127.0.0.1 + 32-bajtna skrivnost procesa) z ISTIM pripetim odtisom; ena tovarna PovezavaLine.ustvari.
   Neposredne poti za asistentko Lina nima (Caddy/tunel prepustita samo /api/voice/*). Preizkusi: rele-lina.test.ts, ReleLineTest.kt.
+- Naloga 15 (25. 11. 2026, lastnik po menjavi Wi-Fi -> kabel): ce shranjenega naslova asistentke ni vec na nobenem vmesniku, Lina SAMA izbere
+  zasebni naslov vmesnika privzete poti (nikoli lo/docker/br-/veth/VPN, nikoli javni; IPv4 pred ULA), ga shrani in preveri vsakih 30 s
+  (zacniNadzorNaslova v zagonu; zdrav streznik se ne zaganja znova). Ce lokalni streznik ne more poslusati (EADDRNOTAVAIL/EADDRINUSE) in je
+  Global Link vklopljen, tece streznik na 127.0.0.1 (prosta vrata) samo za kanale releja; QR in koda se takrat ne izdata. Napaka je v »Povezi
+  telefon« kot opozorilo (napakaKoda -> telNapaka_*, sl in en). mDNS oglas ostane samo med odprtim oknom kode. Preizkus: naloga-15-naslov.test.ts.
+  Naloga 21 (sklepni slepi pregled 0.2.14, N1/N3/N10): samodejno sledenje naslovu in poslusanje na zasebnem naslovu (tudi OpenLine) SAMO v
+  omrezju, ki ga je lastnik odobril: odtis omrezja = podomrezje vmesnika + MAC privzetega prehoda (/proc/net/route + /proc/net/arp, MAC tudi
+  samo z istega vmesnika; vmesnik brez privzete poti ali ARP se prazen = ne vemo; sistem brez podatka o prehodih - Windows - odtis samo s
+  podomrezjem »|brez-prehoda«, ki ga lastnik izrecno odobri, samodejno sledenje pa ga ne uporabi), shrani se
+  v asistent-telefon.json `omrezja` (najvec 16) ob »Shrani« z NOVIM naslovom ali »Uporabi ta naslov« (odobriOmrezje: true; stikala in sama
+  vrata ne odobrijo). Tekoci streznik se ustavi sele po dveh zaporednih preverbah v tujem omrezju. Neodobreno omrezje = rezerva »omrezje« (samo Global Link, napakaKoda »omrezje«, predlogNaslova + gumb »Uporabi ta naslov«,
+  QR in koda z napisom, zakaj ju ni); neznan MAC (ARP) tekocega streznika ne ustavi, novega ne zazene. Brez zapisa `omrezja` (nadgradnja) ni
+  odobreno nobeno omrezje (fail-closed, en klik). Rezerva »vrata« preveri prosta vrata vsakih 5 min (nadzorVrat) in se zamenja samo, ce so res
+  prosta. Odtis za nadzor (odtisLan) brez docker/veth in zacasnih IPv6 (ULA kot predpona /64). Preizkusi: naloga-21.test.ts.
+  Naloga 33 (26. 11. 2026, testni PC): shranjen naslov 127.0.0.1 (sveza namestitev) -> stanjeAsistenta sproti da predlogNaslova
+  (izberiLanNaslov) in zaslon pokaze razlago + en gumb »Uporabi domace omrezje (<naslov>)« (isto dejanje kot »Uporabi ta naslov«); Lina sama
+  NE preklopi. Seznanjanje gre samo po domacem omrezju (ne prek releja). Neuspeh zagona OpenLine ima vedno kratko kodo vzroka (rok, zagon,
+  zaganjalnik, uvoz, vrata zasedena, dovoljenje, manjka modul, ustavljen, izhod, zapis, disk poln, priprava, zamenjava; stderr se samo
+  pregleda za vzorec, nikoli shrani) in svoje besedilo v openline-veza.server.ts SPOROCILA. Preizkusi: naloga-33.test.ts, naloga-33-ui.spec.ts.
   Naloge agentov in gradnje so od 25. 11. 2026 (lastnik »da«) tudi v POTI_ODDALJENO, od pregleda 0213 (A10) tudi vprasanja agentov
   (GET /agent-vprasanja, POST /agent-vprasanje/odgovor - sicer naloga, dodeljena od zunaj, caka do roka); seznanjanje, /koda/*,
   sinhronizacija in klici ostanejo samo doma.
@@ -844,6 +878,7 @@ Merilo za vsako novo besedilo in vsak popravek glasu; kar je ze izpolnjeno, je o
 - Neodvisni pregled 12. 11. 2026 (brez gesla, sprejem klica): (1) nastavitev gesla zahteva lokalno zahtevo tudi po Host, Origin in Sec-Fetch-Site (DNS rebinding); (2) seja brez gesla velja samo za zahteve z istega racunalnika, a TCP predor na isti napravi (ssh -R, socat, tailscale serve) vticnici ne razlikuje od lokalne - kdor tak predor odpre, naj geslo nastavi (znana meja, ni obrambe v kodi); (3) nepodpisan sprejem klica na preizkusnem racunu ima proracun 30 preverb/min: napadalec z nakljucnimi CallSid ga lahko porabi in Lina na preizkusnem racunu takrat ne sprejme klica (znana meja; nadgrajen racun s podpisom je nima).
 
 ## Licenca in placilo (lastnik, 13. 11. 2026)
+- Licenca (lastnik 22. 11. in 26. 11. 2026): koda Line je AGPL-3.0 (LICENSE, uradno besedilo); locena komercialna licenca samo za Safeer Link in streznisko Lino s samo tajnico in samo naso kodo (COMMERCIAL-LICENSE.md); koda tretjih (ucenje-lh, rnnoise-wasm, openline) ohrani svojo licenco.
 - Lina bo PLACLJIVA storitev: uporabnik program kupi pri nas. Pred vsako objavo (tudi zasebnega prenosa) je treba premisliti licenco: vrsta licence kode, kako se preveri nakup (licencni kljuc/racun, brez nadzora klicev in vsebin), delovanje brez povezave, vracilo, kaj je v prenosu in kaj za placilnim zidom, skladnost z odprtokodnimi odvisnostmi in z licenco repozitorija. Odlocitev prinese lastnik; do takrat nic ne objavljamo (tudi ne zaradi preizkusa v zivo, dokler ni stestirano).
 - Racun uporabnika ostane njegov (svoj kljuc ali Google Cloud): placilo je za program, ne za nas kljuc API.
 - Lina je SAMOSTOJNA placljiva aplikacija (lastnik, 13. 11. 2026): NI del Safeer OS in ne gre v skupni paket z njim. Svoj namestitveni paket za Linux (.deb ali AppImage) in Windows (namestitveni program), svoja ikona, zagon in posodobitev; brez ukazne vrstice. Uporabnik jo kupi pri nas. Skupna koda s Safeerjem samo, kjer je to ze skupni modul (core/), ne paket.
@@ -976,6 +1011,16 @@ Merilo za vsako novo besedilo in vsak popravek glasu; kar je ze izpolnjeno, je o
   --dangerously-load-development-channels samo v interaktivni seji), stalna seja kot systemd --user, Windows (imenovana cev s
   predvidljivim imenom; Node ne zna nastaviti ACL cevi - varujeta jo samo vzajemna prijava in podpis naprave, NEPREVERJENO).
   Ustavitev je sporocilo v sejo: Claude Code ga dobi ob naslednjem obratu, trenutnega orodja ne prekine.
+- Lina sama odpre sejo (naloga 18, lastnik 25. 11. 2026 23:25 in 23:35 »Da«; seja-claude.server.ts): SAMO pot /naloga po preverbi podpisa
+  naprave ozjega kroga, ko seje ni: terminal + `claude <stalen poziv> --mcp-config <podatki>/kanal/seja-mcp.json
+  --dangerously-load-development-channels server:lina` (poziv pred variadicnima moznostma) v <dom>/Lina-Claude (0700, ne povezava, ne v podatkih), okolje okoljeZaAgenta, brez besedila naloge v argv.
+  Ena seja naenkrat (rezervacija, 3 min, PID; mapa seje od tega uporabnika, brez pisanja za druge), najvec 3 poskusi na uro, brez potrjenega
+  opozorila agentov se ne odpre. Odgovor je vedno 503 claude-code-ni s stanje.zagon = odpira | ni-terminala | ni-claude | opozorilo |
+  omejitev | napaka (claudeCode ostane »zaprta«). Naloga se NE zadrzi: kanal zavrne podpis, starejsi od svojega zagona (preveriDokaz, N-C);
+  telefon jo mora po odprtju seje podpisati in poslati znova (pogodba za telefon, naloga 18 - se ni v Kotlinu). Stikalo
+  samodejniAgenti (Povezi telefon, privzeto VKLOPLJENO; neberljiva datoteka ali neveljavna vrednost = izklopljeno) velja tudi za »Dodeli nalogo« agentom: izklop = naloga s telefona je predlog, ki caka
+  lastnika. Opozorilo Claude Code o razvojnih kanalih (DevChannelsDialog) lastnik potrdi v terminalu - NEPREVERJENO s pravim Claude Code.
+  Preizkusi: naloga-18-seja-claude.test.ts, naloga-18-odpri-sejo.test.ts, naloga-18-agenti.test.ts, naloga-18-povezi-ui.spec.ts.
 
 ## Vprasanja in delo agenta v Lini (naloga 23, del 1; 25. 11. 2026; vprasanja-agentov.ts, vprasanja-agentov.server.ts)
 - Lastnik 23. 11. in 25. 11. 2026: »neposreden vpogled v vprasanja in delo Claude Code-a«. Naloga za claude (brez peskovnika, ne Windows)
@@ -1081,6 +1126,21 @@ Merilo za vsako novo besedilo in vsak popravek glasu; kar je ze izpolnjeno, je o
   ni mogoce spremeniti ali ponoviti. Naprava mora biti na seznamu kanala. -> 200 {rev, epoha, klici[], pogovor[], navodila, ostane} (izmenjajSinhron v
   sinhron-telefon.server.ts: revizije, brez dvojnikov); 400 neveljavna vsebina, 403 podpis/naprava/ponovitev, 413 telo nad 768 KiB. Samo domace omrezje
   (ni v POTI_ODDALJENO). Preizkusi: asistent-streznik.test.ts (sinhronizacija, velik paket); Kotlin: SinhronLine.kt.
+  Naloga 17 (lastnik 25. 11. 2026): zapis klica nosi prepisPogovora [{govorec klicatelj|lina, cas, besedilo}] in prepisOkrnjen (nezaupano: 400 izmenjav,
+  prepis <= 24 KiB, zapis <= 46 KiB, neveljavna izmenjava se preskoci). Klici s telefona so na seznamu prek klici-seznam.server.ts (samo functions.ts; pot klica service.server.ts ne sme uvoziti sinhron-telefon,
+  kanal-claude.test 4.4), izvor "telefon", id s-telefona-<id>, samo branje:
+  recordCaller ga zavrne); vsak dobi mapo klica (zapisiZapisekKlica, do 10 na krog, oznake v sinhron-telefon-mape.json; izbrisana mapa se ne vrne);
+  podjetniski zapis po zapiskiHrambaDni tudi iz sinhronizacije. Preizkusi: naloga-17-klici-telefon.test.ts, naloga-17-klici-telefon-ui.spec.ts.
+  Naloga 17r2 (pogodba s telefonom 0.2.14, slepi pregled 17t): odgovor nosi zmoznosti ["prepis-v1", "izbris-v1"]. prepis-v1: znan id brez prepisa
+  (racunalnik 0.2.13) se dopolni s prepisom, ostala polja ostanejo, obstojeci zapisek mape se prepise (izbrisana mapa se ne vrne). Zahteva
+  izbrisani[] (do 300 id): zapis s prepisom gre iz stanja, mapa klica gre (samo zapisek.md in posnetek.wav, prazna mapa; izbrisiMapoKlica, nikoli
+  rekurzivno), id ostane v stanju.izbrisani (do 1000) in se ne sprejme vec; isto za podjetniski klic po roku hrambe. izbris-v1 se javi samo, ce
+  so vse mape izbrisov te zahteve res izbrisane (telefon na izbris-v1 izprazni svojo vrsto). Vnos nad 46 KiB v stanju gre telefonu brez prepisa
+  (prepisOkrnjen), prevelik tudi tako se preskoci z napredkom revizije. Osebni klic ostane do izbrisa (razen meje MEJA_KLICEV 1000, odlocitev lastnika).
+  Preizkusi: naloga-17r2-sinhron.test.ts.
+  Naloga 21r (pogodba s telefonom 21t): zapis klica s casZacetka > ura racunalnika + 1 dan (PRIHODNOST_KLICA_MS) se preskoci, ne zavrne zahteve;
+  stevilo gre v dnevnik streznika brez vsebine. Odgovor nosi rokHrambeDni (zapiskiHrambaDni, celo stevilo 1..3650); ob neberljivem pravila.json polja
+  NI (telefon obdrzi zadnji znani rok, zasilnih 90 dni ne posljemo). Preizkusi: naloga-21r-sinhron.test.ts, asistent-streznik.test.ts (21r).
 - Vsebina QR (ena vrstica, shema kot QR konzole OpenLine; razdelek url/code/fp od T1-S1 NI vec v QR):
   httpgateway://pair?v=1[&url=<https://zasebni-naslov:vrata OpenLine>&code=<koda OpenLine, 8 znakov>&fp=<SHA-256 lista OpenLine,
   64 hex>]&lina=<https://zasebni-naslov:vrata/api/asistent/v1>&linafp=<SHA-256 lista asistentke, 64 hex>&linakoda=<enkratna koda,
@@ -1134,6 +1194,10 @@ Merilo za vsako novo besedilo in vsak popravek glasu; kar je ze izpolnjeno, je o
   Napake: 404 prijava_ne_obstaja (neznan ali potekel pair_id, drug id), 409 manjka_korak (potrdi ali odpovej brez kroga, potrdi po
   roku), 401 napacna_koda (cb ali mac ne ustreza; v nacinu B lastnik kodo vtipka znova), 429 prevec_poskusov, 429
   seznanitev_zaprta, 403 zavrnjeno.
+- Naloga 21 (N2, lastnikov ukaz: QR in koda ostaneta vedno vidna): vsak vir (naslov odjemalca / kanal releja) ima svojo varovalko z mejami Linka in
+  brez kredita vabila (IPv6 po predponi /64), skupna varovalka je zgornja meja cez vse vire (krat = SKUPNO_KRAT 3, odlocitev lastnika odprta) -
+  tujec z enim ali dvema naslovoma zaklene samo sebe. Nov QR
+  preklice prejsnjega neporabljenega, zapustitev zaslona preklice neporabljeni QR (prekliciSeznanitev); cakajoce in sprejete prijave ostanejo.
 - Meje (kot Link): najvec 5 krogov SPAKE2 in 5 napacnih potrditev na prijavo, najvec 10 krogov na eno kodo nacina A cez vse prijave
   (nato se okno zapre), najvec 8 cakajocih prijav. Skupna varovalka (varovalka-kode.ts, stanje v koda-varovalka.json, prezivi ponovni
   zagon): 20 neuspelih krogov ali 30 zacetkov na uro zapre povezovanje s kodo za 1 h, nato 1 dan, nato 1 teden (manjsi meji po zapori,
@@ -1495,7 +1559,7 @@ uporabnik vklopil ter zapisoval pogovor, izklopil se bo samo ko ga bo uporabnik 
   (npr. 10) brez lastnika, nikoli odobritev v lastnikovem imenu, nikoli brisanje/push/sudo v navodilu, vsak samodejni odgovor viden v
   zavihku Racunalnik (lastnik ga lahko ustavi). Ce Lina ne ve, vprasa lastnika. V KODI 24. 11. 2026: POST /nadaljuj (podpis naprave
   nizNadaljevanja, samo naprava naloge, nikoli ustavljena naloga, besedilna odobritev zavrnjena) -> kanal v isti chat_id
-  (nadaljevanje="da"); telefon SamodejniOdgovor (meja 10, samo zadnje vprasanje, varovala v kodi, pregled izida, gumb Ustavi).
+  (nadaljevanje="da"); telefon SamodejniOdgovor (meja 10, od naloge 41 meja 2 odgovora = 4 sporocila agent-agent, samo zadnje vprasanje, varovala v kodi, pregled izida, gumb Ustavi).
   OMEJITEV: samo dokler je aplikacija odprta; modul app NI preveden, na napravi NEPREVERJENO.
 ## Sedanja aplikacija Lina: slovenski model RSDO (lastnik 23. 11. 2026)
 Tudi v sedanji aplikaciji (ne samo na strezniku) se RSDO nalozi v pomnilnik ob vklopu stikala »slovenski« in ostane nalozen, dokler
@@ -1559,7 +1623,9 @@ Lastnik: »Naj lina zna tudi graditi apk na githube«. Privzeto VKLOPLJENO (njeg
     namesti prek Android PackageInstaller (sistemsko okno »Posodobi« potrdi lastnik); brez adb, brez roota.
   - drugi programi: enako, samo za tokove s seznama dovoljenih (privzeto Lina APK in deb; lastnik lahko v Nastavitvah doda Safeer
     repozitorij/tok), vsak s svojim imenom paketa in pricakovanim podpisom.
-- Lina NIKOLI ne potisne kode na GitHub (potisk dela samo vodja po pregledu skrivnosti); gradi samo veje, ki so ze na GitHubu.
+- Lina sama potisne SAMO vejo svoje delovne kopije (`potisni_vejo`, naloga 44): lastnikov »da« za vsak potisk, po pregledu kode, uspelem
+  polnem teku na testnem PC in pregledu zasebnosti vseh novih commitov; spremembe `.github/` in `zaupno/` potisne vodja. Gradi samo
+  veje, ki so ze na GitHubu, in samo commit, ki je na veji na GitHubu.
 - Najvec en hkraten tek na tok; GitHub Actions samo za razvoj in preizkuse, nikoli za tek Line.
 - V KODI (24. 11. 2026): gradnje-github.ts (cista logika: zaprt seznam tokov, oblika in seznam vej, ime mape po lokalnem casu, oznaka
   [[gradnja: tok | veja]], apksigner, anotacije, sporocilo izida), gradnje-github.server.ts (gh prek execFile z absolutno potjo, argv,
@@ -1627,6 +1693,13 @@ prej jaz dodelim?«. Nadgradnja razdelka »Lina sama odpre Claude Code na racuna
   zdaj/HH:MM/po <id> | naloga]] (samo predlog). Kanal in samodejni odgovor samo Claude Code. Preizkusi: agenti-naloge.test.ts,
   agenti-telefon.test.ts, agenti-ui.spec.ts. SE NI: prikaz in dodelitev v aplikaciji Android (strezniske poti so), dovoljene mape
   posebej po agentu (velja skupni seznam dovoljenih map), preizkus s pravim terminalom in pravimi agenti, Windows.
+- **Grok Build v ozadju (lastnik 29. 11. 2026: »Lina ga tudi mora znati uporabljati«; privzeto vklopljeno, s stikalom):** agent
+  `grok-ozadje` (poleg interaktivnega `grok`, ki ostane). `grok -p` z id naloge, `--max-turns 400`, `--permission-mode bypassPermissions`,
+  `--rules` (ne commitaj, ne spreminjaj .git) in ISTA pravila `--deny` kot orodje pomocnik-grok.sh. Dovoljeno SAMO v Linini kopiji pod
+  <podatki>/delo in SAMO v peskovniku bwrap (sicer zavrnitev); bypassPermissions je izjema od pravila »nikoli --dangerously/--yolo«, ker je
+  meja peskovnik, ne dovoljenja agenta. Lina nadzira konec, obstanek (10 min), najdaljsi cas (2 h) in preklic; izpis je nezaupan podatek.
+  Koda: grok-ozadje.ts, grok-ozadje.server.ts; preizkusi naloga-59-grok.test.ts. SE NI: omrezje brez pasta deli loopback gostitelja,
+  prijava Groka (auth.json) je v peskovniku berljiva - odloci lastnik.
 
 ## Lina kot vodja: ocena trajanja, lasten opomnik, pregled in zdruzitev dela vec agentov (lastnik 24. 11. 2026)
 Lastnik: »Ali si bo Lina že znala nastaviti opomnik ter ocenila približno kako dolgo bo delo trajalo ter prebrsti in dopolnito kodo,
@@ -1685,6 +1758,36 @@ safeer-pregled-kot-coderabbit, safeer-vodja-projektov:
   brez gita (patch jih ne prenese -> spor), prikaz na telefonu, preizkus s pravimi agenti in terminalom, mesane vrste kopij v istem
   projektu (prva naloga kot git worktree, kasnejsa kot kopija mape, ker je bil izvirnik med tem umazan -> druga gre k lastniku z razlogom
   »zdruzitev«; verjetno, kadar agent hkrati ureja izvirnik).
+- **Lina sama dodeli delovne mape (lastnik 29. 11. 2026: »Lina mu mora sama znati dodeliti delovne mape, tako njemu in ostalim agentom
+  kot tudi sebi«; privzeto vklopljeno, s stikalom):** vsaka glavna naloga agenta (claude, agy, opencode, kimi, pi, grok, grok-ozadje) dobi
+  SVOJO kopijo pod <podatki>/delo/<id>/delo na veji lina/<agent>-<id>, tudi ce je v projektu sama (prej samo ob drugem agentu); Lina sama
+  v svoji nalogi (orodje ustvari_delovno_kopijo) dobi vejo lina/lina-<naloga>-<zig>. Isti agent ali dve nalogi nikoli v isti mapi.
+  Samodejna kopija SAMO, ce jo tok vodje lahko pripelje do konca: cist git repozitorij (koren = mapa, nastavitev gita na seznamu
+  VARNE_NASTAVITVE), meja pomnilnika za preizkuse (systemd-run, ne Windows) in pripravljen pregledovalec. Sicer naloga, ki je v projektu
+  sama, dela v izvirniku kot prej (A1 velja); enako, ce kopija ne uspe. Nujne kopije (drug agent v projektu, grok-ozadje) ostanejo kot
+  zgoraj. Naloga v kopiji se v projektu pokaze sele po pregledu, zdruzitvi in lastnikovem »Uveljavi«.
+  Izhodisce: vrh izvirnika; ce tekoca naloga v istem projektu spreminja iste datoteke (besedilo nove naloge imenuje njeno spremenjeno
+  datoteko = da; ime brez koncnice ali mapa kot cela beseda = dvom), se kopija odcepi od njenega commita (glava), osnova diffa je ta
+  commit; zdruzi se sele, ko je prva zdruzena IN je ta commit v zdruzitvi (merge-base --is-ancestor; sicer, ali prva pri lastniku ali
+  preklicana -> druga k lastniku, razlog »odcep«); ob dvomu ali nezapisanem delu prve naloga caka (»caka-odcep«). Datoteke tekoce naloge
+  Lina bere prek upravne mape iz <projekt>/.git/worktrees (GIT_DIR/GIT_WORK_TREE, GIT_OPTIONAL_LOCKS=0), nikoli prek .git kopije.
+  Premalo prostega prostora v mapi podatkov (prag v kartici, privzeto 2048 MB; preveri se samo, ko se kopija res ustvarja) -> naloga caka
+  (»prostor«); drug disk SE NI (vezava na vDelu in peskovnik). Zdruzitev: najprej poskusna `git merge-tree --write-tree`; izhod 1 = spor
+  (zdruzitev se ne dotakne, datoteke spora v vodja.sporDatoteke, naprej po pravilu zgoraj: spor razresi agent v locenem koraku; ce je
+  kopija ze odstranjena -> lastnik); drug izhod (git < 2.38) = ni znano, prava zdruzitev z merge --abort ob sporu kot prej.
+  Odstranitev: po uspesnem »Uveljavi« Lina odstrani SVOJE kopije zdruzenih nalog, lastnik pa z gumbom »Odstrani« (potrditev) kopijo
+  koncane naloge. Pogoji (vsak neuspeh = zavrnitev): pot natanko <podatki>/delo/<id>/delo, ni povezava, zapis lastnistva dev:ino ob
+  nastanku, upravna mapa iz izvirnika = cilj .git kopije, HEAD na veji lina/*, agent v kopiji ne dela vec, commit v izvirniku (samodejno;
+  gumb tudi prej - veja ostane), brez podmodulov, in SUROVA primerjava: lasten obhod diska (bajtna imena, lstat) mora dati natanko drevo
+  commita (zgostitev bloba brez filtrov ali, ob eol/ident, natanko izhod `git cat-file --filters`; bit izvrsljivosti lastnika; povezave;
+  nic odvec - ignorirano, prazne mape, .git v podmapi, FIFO -, nic manjkajocega), upravna mapa brez MERGE_HEAD/rebase/refs/worktree in
+  brez commitov samo v reflogu HEAD kopije; primerjava se ponovi tik pred brisanjem. Seznam nacinov skrivanja ni deloval (5 krogov
+  slepega pregleda), zato pozitivna primerjava. Porocila gredo v <podatki>/delo/<id>/arhiv-<oznaka> (samo datoteke in mape, meja 5000 /
+  100 MB), veja ostane. Kartica »Delovne mape agentov« (stikalo, prag, seznam: agent, naloga, stanje, faza, pot, veja, velikost; »Odstrani«
+  z dvostopenjsko potrditvijo). Koda: claude-naloge-vodja.ts (vejaNaloge, oceniPrekrivanje), claude-naloge-vodja.server.ts
+  (poskusnaZdruzitev, spremenjeneDatoteke, jeCistGit, kopijaEnakaCommitu, odstraniKopijo), claude-naloge.server.ts (zazeniZapis,
+  izberiOdcep, mapeAgentov, ukaza samodejne-mape, odstrani-mapo). Preizkusi: naloga-60-mape.test.ts, agenti-ui.spec.ts. SE NI: drug disk,
+  kopija mape (brez gita) se ne odstrani, kopija z amend/reset/rebase (commiti v reflogu) se ne da odstraniti, prikaz na telefonu, Windows.
 
 ## Objava Line na safeer.si in opozorilo uporabniku (lastnik 24. 11. 2026)
 Lastnik: »ga boš objavil na spletni strani od Safeer.si v odelku Lina kjer boš dal screnshote računalniske različnice in android ter
@@ -1711,11 +1814,25 @@ Lastnik: »OmniRoute ponuja več brezplacbih modelov zato kot ponudnika pri mož
 - Opozorilo v vmesniku: brezplacni modeli prek OmniRoute so storitve tretjih ponudnikov s svojimi pogoji in lahko uporabljajo poslane
   podatke; za klice (tajnica, osebni podatki klicateljev) Lina OmniRoute ponudi sele, ko uporabnik to izrecno izbere za klice.
 - Velja tudi za rezervni ponudnik (razdelek iz orodij lastnika): OmniRoute je lahko na seznamu rezervnih.
-- Namestitev samega OmniRoute na racunalnik uporabnika ni del Line (tuj program); vodja ga za lastnika namesti po varnostnem pregledu,
-  samo na 127.0.0.1.
+- Namestitev OmniRoute (lastnik 26. 11. 2026 18:36, nadomesti »ni del Line«): Lina vpraša »OmniRoute še ni nameščen. Ga namestim?«
+  in ga na »Da« namesti in zažene SAMA (omniroute-namestitev.server.ts): pripet npm in zaklepna datoteka z integriteto vseh paketov
+  (src/lib/lina/omniroute-zaklep.json), `npm ci --ignore-scripts`, Electron kot Node, mapa <podatki Line>/omniroute, poslušanje samo 127.0.0.1,
+  okolje samo z dovoljenega seznama (nikoli ključi Line), geslo in ključ API ustvari Lina (šifrirano), ob koncu Line se ustavi,
+  »Odstrani OmniRoute« odstrani samo mapo z oznako Line. Nedosegljiv naslov se ne shrani (klici ostanejo na prejšnjem ponudniku).
+  Nikoli »latest« ob namestitvi. ODPRTO: posodobitev obstoječe namestitve ni narejena (nova Lina z novo zaklepno datoteko
+  ne posodobi že nameščenega OmniRoute; oznaka `koncano` nosi različico, primerjave še ni).
 - Dopolnitev 24. 11. 02:35 (lastnikova NALOGA-LINA-MODELI-KLICI-IN-ASISTENTKA.md, B9): Lina NIKOLI samodejno ne poslje vsebine drugemu
   ponudniku, ki ga uporabnik ni izrecno dolocil za to vlogo; rezervni ponudnik obstaja samo, ce ga uporabnik izrecno doda na seznam
   rezervnih (privzeto prazen - soglasje za osebne podatke). Znotraj OpenRouter velja C6.
+- Lastnik 29. 11. 2026 (NALOGA-42): »Imam vnešenih več api lina naj lahko preklaplja med njimi glede na zahtevnost naloge«. To B9 za
+  vlogo ASISTENTKE (pogovor in naloge, ne klici) razsiri: stikalo »Samodejna izbira možganov po zahtevnosti« (privzeto vklopljeno,
+  besedilo pove, da gredo sporocila kateremu koli vnesenemu ponudniku) pomeni, da so vsi kljuci v ponudniki.json in v naboru kljucev
+  dolocani za asistentko. Nikoli kljuc iz okolja; brezplacni samo s stikalom C6, nikoli za orkestrator in nikoli, ko je v oknu
+  podatek tretjih (jePodatek); placljivi kandidat nima rezervnega brezplacnega (C6 ob 402 se pri samodejni izbiri ne sprozi).
+  Rocna izbira modela za pogovor in mozgani za programiranje imajo prednost, klici ostanejo na activeBrain. Usmerjen je samo glavni
+  odgovor asistentke in orkestrator; stranski klici (koledar, ucenje-lh, povzetek, priponke, novice ...) ostanejo na pogovorBrain.
+  Nadomestek ob 429/kvoti/5xx/roku samo na kljuc iste ali vecje moci, nic se ne shrani, sicer vprasa. Koda: src/lib/lina/
+  izbira-mozganov.ts in .server.ts; telefon samostojna/IzbiraMozganov.kt (v app/ se ni vpeto).
 - Lastnik 24. 11. 2026: »Če ga ne moremo uporabiti ga odstranimo ne ponujamo kar ne deluje«. Lina pokaze agenta SAMO, ce je preverjen
   zagon z nalogo brez okna (preverba ob zaznavi z rokom, npr. --version v 10 s); ce preverba ne uspe, ga ne ponudi (ne kot »ne dela«).
 - Grok Build (`grok`, xAI, preverjeno 24. 11. 2026: grok 1.0.13, neinteraktivno `grok -p "<poziv>"` ali podukaz `agent`) je na seznamu
@@ -1812,3 +1929,221 @@ Lastnik: »pa imejmo mi tudi za ta del kode licenco AGPL«. Lina se iz lastnikov
   narekovanja, posodobitev LearnHarness (B9). Stikalo v Nastavitvah (UcenjeLHStikalo), privzeto vklopljeno, seznam enot s koraki, izbris.
 - Preizkusi: ucenje-lh.test.ts (logika, licenca, brez omrezja, edini vhod, zastavica), naloga-ucenje-lh.test.ts (merilo z nadomestnim modelom).
   NEPREVERJENO: prava gradnja vite/nitro z LINA_BREZ_UCENJA_LH=1 (paket ni bil zgrajen), kakovost preverb s pravim modelom.
+
+## Novice v pogovoru (lastnik 26. 11. 2026, naloga 32: »Zakaj ne zna novice dneva«)
+- Lina NIKOLI ne odgovori »nimam dostopa do novic«: »novice dneva«, »kaj je novega«, »novice o X« prebere KODA (novice-pogovor.ts,
+  noviceZaPogovor v novice.server.ts) iz virov zaslona Novice ali, brez virov, iz privzetih javnih RSS (RTV SLO, STA; brez kljuca,
+  brez strganja strani). Odgovor (naslov, vir, https povezava) sestavi koda brez modela; deluje tudi brez mozganov. Telefon enako
+  (NoviceTelefon.kt). Orkestrator ima orodje preberi_novice (razred zunanje, kot isci_splet).
+- Vsebina virov je PODATEK: odgovor z novicami je v vhodu modela oznacen (izVirov ali po glavi jeOdgovorNovic, ker sinhronizacija
+  zastavic ne nese), v spomin gre samo zapis brez naslovov; z nezaupano vsebino v oknu modela predlog naloge ali gradnje caka
+  lastnika (brez dovoljenja za podobne). Tema samo z »o« (»pri nalogi«, »glede ponudbe« niso novice). B9: ven gre samo tema (Brave).
+- NEPREVERJENO z omrezjem: naslova privzetih virov (scripts/preveri-privzete-novice.mts na testnem PC).
+## Vec racunalnikov in razdelitev dela (lastnik 26. 11. 2026 18:48, NALOGA-34)
+»Uporabnik ima lahko vec racunalnikov in Lina se more znati povezati v vec racunalnikov, tudi zato, da zna enakomerno razporediti delo med vec racunalniki.«
+- Telefon hrani SEZNAM seznanjenih racunalnikov (samostojna/Racunalniki.kt, AsistentShramba): nova seznanitev ne prepise stare (isti odtis = isti racunalnik); prehod: stara ena seznanitev postane prvi clan. Vsak racunalnik je seznanjen loceno (QR/koda + Dodaj na TISTEM racunalniku), s svojim pripetim odtisom in relejem; zaupanje enega ne velja za drugega.
+- Racunalnik v podpisanem /stanje vrne `racunalnik: {ime, jedra?, obremenitev5?, prostMb?}` (obremenitev.server.ts); neznano se IZPUSTI, nikoli 0 (Windows loadavg = 0).
+- Nova naloga s telefona gre na najmanj obremenjen dosegljiv racunalnik (load5/jedro, prag 1,25, prost RAM >= 1500 MB; RazdelitevDela.cilj); uporabnik lahko izbere rocno (»Uporabi samo tega«) ali racunalnik izkljuci. Vse poti naloge (poizvedbe, odgovori, nadaljevanje, ustavitev) gredo racunalniku ob oddaji (Racunalniki.zaNalogo), izbira v zavihku ali nova seznanitev ga ne zamenjata; dolgovan /ustavi gre vsem racunalnikom. Telefon dela eno nalogo naenkrat (hkratni nalogi na dveh racunalnikih: v kodi se ni).
+- Zapisi klicev in pogovor se sinhronizirajo samo z GLAVNIM racunalnikom (prvi seznanjeni); sinhronizacija z vec racunalniki (vrsta po racunalniku) in podpis, ki veze ciljni racunalnik (ponovitev podpisane zahteve z enega racunalnika na drugega v oknu 2 min): v kodi se ni.
+- Racunalnik z racunalnikom (predaja naloge, »Moji racunalniki« na racunalniku): v kodi se ni - odlocitev vodje (0.2.14 ali naslednji sklop).
+
+## Lina-Kernel in natančno sporočanje napak predlogov nalog (lastnik 28. 11. 2026)
+- **Natančno sporočanje napak pri predlogih nalog**:
+  - `claude-naloge.server.ts` izvaža `predlagajClaudeNalogoPodrobno`, ki vrne točen `razlog` ob napaki (npr. `geslo`, `mapa-skrita`, `mapa-zunaj`, `mapa-prepovedana`, `polno-cakajoce`, `agent`, `pogoj`, itd.).
+  - `asistent-pogovor.server.ts` v `obdelajClaudeCode` ne vrača več nejasnega pavšalnega sporočila »agent, mapa, čas ali besedilo ni dovoljeno«, temveč lastniku natančno pojasni vzrok: če manjka geslo lastnika (`geslo`), ga usmeri v Nastavitve > Geslo; če je pot v skriti mapi (`mapa-skrita`), pojasni, da mapa vsebuje piko (npr. `.gemini`) in da morajo biti projekti v običajnih mapah.
+- **Lina-Kernel modul (`scripts/lina-kernel.py` in `lina-kernel.server.ts`)**:
+  - Samostojna Python storitev, ki posluša na `127.0.0.1:7447` z varnim preverjanjem žetona (Bearer / X-Lina-Kernel-Token).
+  - NALOGA 40 (lastnik 29. 11. 2026: »ustvaril sem ga da ga lahko lina sama zažene in uporabi ... Mora ga tudi sama ugasniti ko ga ne
+    potrebuje več«): Lina ga zazene SAMA (`UpraviteljKernela` v lina-kernel.server.ts) ob prvem klicu orodja `kernel_ukaz`,
+    `kernel_preberi`, `kernel_zapisi` ali `kernel_adb` v lastnikovi nalogi orkestratorja, z `--dovoli-izvajanje`. Brez systemd enote in
+    brez zagona ob prijavi. Ustavi ga: konec naloge (`koncaj` v orkestrator.server.ts: uspeh, napaka, preklic, meja, izklop), 10 min brez
+    klica (`MIROVANJE_MS`, tudi ko naloga caka), preklic med ukazom, izklop stikala in zaprtje Line (`process.on("exit")` +
+    `PR_SET_PDEATHSIG`). Lastnik vidi
+    »Orodja računalnika sem zagnala« / »… ugasnila«. Tujega procesa na vratih 7447 Lina ne prevzame.
+  - Stikalo Nastavitve > Agenti »Lina-Kernel (Lina sama zažene orodja računalnika)«, PRIVZETO VKLOPLJENO (`lina-kernel-nastavitve.json`).
+  - Dosegljiv samo iz zanke lastnikove naloge orkestratorja, ki v tem procesu prav zdaj tece (`jeZankaNalogeVTeku`; id iz konteksta,
+    ne iz argumentov modela). Orodja niso razreda »branje«: v okuzeni nalogi vsak klic caka lastnika. Ko je v nalogi ze kak izid orodja
+    (splet, datoteka, e-posta - nezaznan vbrizg) in Kernel za to nalogo se ne tece, tudi ZAGON caka lastnikov »da«.
+    NALOGA 41 (spremeni pogodbo naloge 40): po izidu orodja vsak `kernel_ukaz`, `kernel_zapisi` in `kernel_adb` (tudi `ls`) caka
+    lastnika, dokler lastnik sam ne napise sporocila (razdelek »Varovala iz Slopstream«); `kernel_preberi` je samo branje (`samoBere`).
+  - Pravilo (`razvrsti_ukaz`/`razvrsti_branje`/`razvrsti_zapis`/`razvrsti_adb` v lina-kernel.py; Lina ga klice pred zagonom z
+    `--razvrsti`, streznik ga uveljavi znova): ukaz je vedno seznam argumentov (`shell=False`). Brez vprasanja samo bralni programi po
+    imenu in brez poti (ls, cat, head, tail, wc, stat, pwd, du, df, find brez -exec/-delete/-fprint, realpath, sha256sum; grep NI bralni -
+    GNU okrajsave --recur), git status/log/diff/show/ls-files/rev-parse samo v repozitoriju (delovna mapa in vse poti v istem; zunaj git
+    sam vklopi --no-index) in samo z dolgimi zastavicami s seznama `GIT_DOLGE_BRALNE`. Vse ostalo (brisanje, premik, namestitev, sudo,
+    git push, systemctl, adb install/reboot ...) samo z lastnikovim »da« za TA klic (vprasanje orkestratorja; na telefonu »Ga izvedem?«;
+    `potrjeno: true` v zahtevi). Skrite poti v domu (.config, .local ...) samo s potrditvijo; delovne mape naloge (<podatki>/delo,
+    Linine delovne kopije) se merijo od svojega korena. Prepovedano tudi s potrditvijo: ~/.ssh, ~/.gnupg, .config/gh, .npmrc, zgodovine
+    lupin in druge mape s kljuci, datoteke s skrivnostmi (.env, *.pem, *.key, .kljuc, zeton), mapa podatkov Line (razen delo/), nizi s
+    kljuci in /proc/*/environ (hevristika), mkfs/dd/shred, rm/chmod/mv nad / ali domom. Pisanje brez vprasanja samo v delovni mapi
+    naloge in ne v skrite poti (.git, .gitattributes, hooki). ADB, ki spremeni napravo, samo z imenovano napravo in potrditvijo;
+    /api/stanje ne klice adb.
+  - Zeton: svez nakljucen ob vsakem zagonu, samo v okolju Kernela in pomnilniku Line (ne v argv, stdout, dnevniku, ne trajni iz datoteke);
+    Lina ga poslje sele po oznaki `LINA-KERNEL-PRIPRAVLJEN <vrata>` na stdout LASTNEGA procesa. Otroski ukazi dobijo samo PATH, HOME,
+    LANG (okolje iz zahteve zavrnjeno). Ukaz tece v lastni skupini procesov: rok, konec ukaza, preklic naloge in ustavitev Kernela
+    ustavijo tudi potomce; izhod omejen na 1 MB.
+  - Paket: `lina-kernel.py` gre v deb privzeto (lupina/package.json extraResources, racunalnik.yml ga zares zazene); v Linini gradnji
+    deb (`gradnja-paketov.server.ts`) izpust samo z `vkljuciKernel: false`. Windows: Kernel potrebuje python3 (brez njega se ne zazene).
+  - Preizkusi: scripts/test_lina_kernel.py (`python3 -m unittest scripts/test_lina_kernel.py`), src/lib/lina/lina-kernel-sama.test.ts.
+  - Enoto systemd ~/.config/systemd/user/lina-kernel.service je Antigravity namestil rocno (ni v repozitoriju); 29. 11. 2026 izklopljena
+    z lastnikovim »da«. Ne vklapljaj je: Lina Kernel zazene sama.
+  - Terminal (samo z --dovoli-izvajanje): izvajanje ukazov v delovnem imeniku z zajemom `stdout`, `stderr`, kode in časa.
+  - Datoteke: drevesni pregled (`/api/datoteke/drevo`), varno branje (`/api/datoteke/preberi`) in atomarno pisanje (`/api/datoteke/zapisi`).
+  - ADB: neposredno izvajanje ADB ukazov na povezanem telefonu (`/api/adb`).
+  - Zaščita pred sirotami: `_ob_smrti_starsa` z `PR_SET_PDEATHSIG` na Linuxu.
+
+
+## Varovala iz Slopstream (naloga 41, 29. 11. 2026; lastnik: »Ali lahko uporabimo tudi znanje iz tu za nas in za lino«)
+Vir zamisli: github.com/mrlegendary25/slopstream (Apache-2.0; README, docs/autonomy.md, docs/security.md, THREAT_MODEL.md). Kode
+NISMO kopirali (NOTICE ni potreben); v kodi je komentar z virom. Cista pravila: `src/lib/lina/varovala-agentov.ts`, telefon
+`samostojna/VarovalaAgentov.kt`, skupni vektorji `src/lib/lina/varovala-agentov-vektorji.json` = `openline/android/skupni-vektorji/
+varovala-agentov-v1.json` (sha256 zaklenjen v obeh preizkusih - spremeni oba hkrati).
+- Varovalo orodij po nezaupanem besedilu (orkestrator, `nezaupanoPoLastniku` + `zahtevaPotrditev`): ko je od lastnikovega zadnjega
+  sporocila (cilj ali odgovor na vprasaj_lastnika) v nalogo vstopil NEZAUPAN izid orodja, vsako orodje, ki ni samo bralno, caka lastnika - tudi
+  Lina-Kernel `kernel_ukaz` (tudi `ls`), `kernel_zapisi`, `kernel_adb`, `ustvari_sliko`. Naloga 44: izid z oznako `zaupno` (bralno
+  orodje nad delovno kopijo, ki jo je ustvarila ta naloga) varovala ne sprozi (glej razdelek naloge 44). Samo branje (`samoBere`): `kernel_preberi`,
+  `isci_splet`, `preberi_stran`, `preberi_novice` (po zasebnih podatkih splet caka vseeno). Odgovor s telefona (/nadaljuj) je lahko
+  samodejen: v nalogo gre kot podatek, varovala ne ponastavi in ga sam vklopi (`izNaprave`). Naloga 44 (odlocitev lastnika 29. 11.):
+  vsako lastnikovo sporocilo (tudi gol »da«) varovalo ponastavi; pravilo »3+ besede« iz slepega pregleda 41 je odstranjeno.
+- Razvrstitev sporocil agentov: vprasanje / predlog / dejanje po besedilu, strozja od oznake posiljatelja (`razvrstiSporociloAgenta`);
+  dejanje = glagol dejanja kjer koli (vse oblike, debla), ukaz lupine, oznaka [[ ali latinica, pomesana s cirilico/grscino; nevidni
+  znaki \p{Cf} se odstranijo; neprepoznano = predlog. Racunalnik doda `razred` dogodku odgovora Claude Code za telefon; telefon odgovori sam samo na vprasanje.
+  Dejanje nikoli samodejno (Zavrni ali Dovoli enkrat). ODPRTO za lastnika: strukturirane odobritve Claude Code (gumb) se po odlocitvi
+  »velja za podobne« (19. in 24. 11.) se vedno lahko odobrijo samodejno - naloga 41 tega ni spremenila.
+- Skrivnosti v odhodnem (`pregledOdhodnega`, vzorci iz izhodni-filter.ts + zasebni kljuci, gesla v URL, glave, dolgi nakljucni nizi;
+  dolg niz = 32+ znakov brez »/« z velikimi, malimi in vsaj 4 stevkami; domaca pot -> ~): USTAVI - najdbe vodje kot popravek agentu (lastnik, razlog `skrivnost`), predlog naloge agentu (brez dovoljenja
+  podobnih, opozorilo v pogovoru), samodejni odgovor telefona, lastnikovo sporocilo s telefona (»Pošlji enkrat«). ZAKRIJE - odgovor
+  Claude Code na napravo, vhod modela orkestratorja v oblaku (`zakrijZaModel`; poti ostanejo).
+- Meja obratov: najvec 4 sporocila agent-agent v niti brez lastnika (Nastavitve > Agenti, 1-10, samo seja lastnika:
+  `nastaviVarovalaAgentov`; zapis podpisan s kljucem celovitosti - nepodpisana vrednost velja samo, ce je strozja od 4). Vodja: popravek gre samo, ce gre v mejo tudi njegov pregled (privzeto 2 pregleda, razlog `obrati`).
+  Telefon: 2 samodejna odgovora na nalogo (vprasanje + odgovor = 2), lastnikov odgovor stevec ponastavi; stevec in povzetek sta
+  eden za ves proces (SKUPNI_STEVEC), smrt procesa ju izgubi. Linina lastna naloga racunalniku s skrivnostjo se ne poslje.
+- Samodejni odgovor (telefon, `Asistent.odgovorZaClaudeCode`): en klic modela brez orodij; pred klicem `SamodejniOdgovor.vhod` -
+  dejanje, predlog, denar, zdravje, pravno, osebni podatki ali skrivnost gre lastniku brez klica modela. Racunalnik sam agentom ne
+  odgovarja (ni poti). Povzetek samodejnih in prepuscenih ob naslednjem odprtju (telefon, samo v pomnilniku).
+- Rahljanje samo lastnik: meja obratov samo prek streznisko dejanja s sejo lastnika (preizkus isce vse zapise datoteke
+  varovala-agentov.json); ni orodja, oznake ali poti sinhronizacije, ki bi jo spremenila. Predlog strozje nastavitve s strani Line: v kodi se ni.
+
+## Lina bere kodo iz povezave GitHub (naloga 46, lastnik 27. 11. 2026: »Lina bo morala znati tudi prebrati kodo iz github linka«)
+- ENA pot: razclemba samo `razberiPovezavoGithub` (github-koda.ts; `razclenGithubPovezavo` za zip je prevod), prenos samo `githubGet`
+  (github-koda.server.ts: preusmeritve rocno, vsak skok https in gostitelj s seznama PRED zahtevo, zeton samo za api.github.com, telo
+  po kosih z mejo). Zasebno branje gre prek `githubZahteva` (zaprt seznam, `redirect: "error"`). Skupni vektor:
+  openline/android/skupni-vektorji/github-koda.json (telefon GithubKoda.kt se ni).
+- Pogovor: povezava v lastnikovem besedilu -> Lina prebere kodo (repozitorij, /tree/, /blob/), orodje `preberi_github` isto; cel
+  repozitorij v delovno kopijo -> `odpri_zunanjo_kodo` (razred zunanje: po nezaupanem besedilu ali okuzbi caka lastnika).
+- Vsebina je nezaupan podatek: brez simbolnih povezav, poti brez skritih znakov/narekovajev, skriti znaki v vsebini vidni <U+XXXX>,
+  meja podatka z nakljucnim #id (priponke.ts), ime veje samo v podatku, oznaka ucenja se odstrani, v spomin gre samo dejstvo,
+  meja 70 000 znakov razdeljena po povezavah. Lasten streznik (custom) odreze uporabnikovo besedilo na 4000 znakov
+  (lastni-streznik.ts) - koda iz GitHuba je tam okrnjena (odprto).
+
+## Razvojni tok Line v kodi (naloga 44, 29. 11. 2026; lastnik: »Ne pozene polnega preizkusa na testnem PC. Pred gradnjo ne naredi pregleda kode (CodeRabbit in slepi varnostni pregled). Prav tako da zna sama pognati svojo delovno kopijo in graditi na githubu«)
+Koda: `src/lib/lina/razvojni-tok.ts` (cista logika), `razvojni-tok.server.ts` (stanje `<podatki>/razvoj/stanje.json`, podpisano s kljucem
+celovitosti; neveljaven podpis = noben korak ni opravljen), orodja v `orkestrator-orodja.server.ts`, preizkusi `naloga-44.test.ts`.
+- Zaporedje (preskok zavrne koda, ne navodilo): `ustvari_delovno_kopijo` (zapis: pot, izvor, veja, osnova = commit izvora, naloga) ->
+  urejanje SAMO v kopiji (`uredi_kodo`, `zapisi_datoteko`, `kernel_zapisi` zavrnejo pot v git repozitoriju, ki ni Linina kopija) ->
+  `zazeni_preizkuse` (izid po drevesu vsebine; samo zaprt seznam preizkusnih ukazov; drevo pred in po teku enako) -> `shrani_commit`
+  (samo drevo z uspelim preizkusom; Safeer, [skip ci]) -> `preglej_kodo` -> `poln_preizkus` -> `potisni_vejo` (»da«) -> `zgradi_apk` /
+  `zgradi_deb_paket` (GitHub). »Narejeno«: koncni odgovor naloge, ki je urejala kopijo, brez uspelega preizkusa za trenutno drevo ni
+  sprejet (po 2 opozorilih »NI NAREJENO«).
+- Pregled kode za commit: CodeRabbit (`review --agent --committed --base-commit <osnova> --dir <kopija>`, ce je namescen; izhod != 0 =
+  zapis »ni na voljo«, prazen izpis = ni pregleda) + slepi pregled (locen klic modela programiranja, vhod samo `git diff osnova..vrh`,
+  odgovor JSON). Vsaka najdba: popravljeno (novejsi commit s preizkusom) ali zavrnjeno (razlog + lastnikova potrditev). Ponovni pregled
+  ne izbrise najdb. Vrata tudi v `gradnje-github.server.ts potrdi()` (razlog `pregled`) - tudi gradnja iz zavihka za nepregledan commit
+  (naloga 49: lastnik v zavihku izbere »Najprej preglej« ali izrecno »Zgradi brez pregleda«; glej razdelek naloge 49).
+- Poln tek na testnem PC: nastavitev v Lini (`<podatki>/razvoj/testni-pc.json`, podpisana; vmesnik v Nastavitvah od naloge 49), arhiv commita
+  prek ssh, vsak korak z `systemd-run --user --scope -p MemoryMax`, izid samo zadnja vrstica `IZID t p b`, koda 0 brez povzetka TAP = 92,
+  dnevniki v `<podatki>/razvoj/teki/`, padec = »VZROK: NEDOKAZAN«. Nedosegljiv = ni uspeha. `.gitattributes` z export-ignore/subst ustavi tek.
+- Potisk: origin natanko en naslov safeerOS/Lina (tudi pushurl), brez kavljev in --force; pregled zasebnosti VSEH commitov, ki jih ni na
+  origin (avtor info@safeer.si; skrivnosti, IP domacega omrezja, domaca pot, uporabnisko ime). Preizkusne vrednosti v kodi sestavi iz
+  delov (`["192", "168", ...].join(".")`), sicer pregled ustavi potisk. Znana omejitev: preizkusni vektorji skrivnosti (naloga 41) in
+  spremembe tokov v podedovanih commitih ustavijo Linin potisk - tako vejo potisne vodja.
+- Gradnja: `sproziGradnjoNaGithubu(root, { tok, veja, commit })` - ena funkcija za sprozitev toka (zaprt seznam: gradnja.yml, racunalnik.yml,
+  zaupna-gradnja.yml od naloge 49); APK nikoli lokalni Gradle (tudi `zazeni_preizkuse` Gradla ne pozene, naloga 49); deb lokalno samo z
+  `lokalno: true` (vidno v potrditvi) po pregledu in teku. Opozorila CI v sporocilu razvrscena po resnosti.
+- Zaupen izid (varovalo naloge 41): samo bralna orodja nad kopijo TE naloge (realpath; argumenti kernel_ukaz vsi v kopiji, brez moznosti
+  s potjo); izpis preizkusov, pregled kode, testni PC, splet, znanje, pomocnik so nezaupani.
+- »da« v namiznem pogovoru na vprasanje orkestratorja: prvi »da« pokaze predogled; potrdi sele »da« takoj za njim (5 min, isto vprasanje
+  in zgostitev, en klic, geslo lastnika); »ne« zavrne takoj; vec cakajocih = ni enoznacno; predogled nad 800 znakov samo v zavihku.
+- Naloga po izteku meje kroga sama nadaljuje (vmesno porocilo), najvec 3 krogi. Odlog koraka, ki caka potrditev: naloga 49. Obvestilo
+  »Orodja računalnika sem ugasnila.« tudi ob mirovanju in izklopu stikala.
+- Ne zaprto: `kernel_ukaz` (npr. `sed -i`, `git commit`) in `dodeli_pomocniku` lahko z lastnikovo potrditvijo se vedno spremenita glavno
+  drevo in tega razvojni tok ne vidi.
+
+## Dokoncanje razvojnega toka (naloga 49, 29. 11. 2026; lastnik: »Kadar dam Lini nalogo ne sme cakati dokler naloga ni koncana«, »Imam vnesenih vec api lina naj lahko preklaplja med njimi«, »Lina more tudi znati narediti enkripcijo ter delati z enkripcijo v javnem repozitoriju«)
+Preizkusi: `naloga-49-odlog.test.ts`, `naloga-49-sibkejsi.test.ts`, `naloga-49-razvoj.test.ts`.
+- Odlog potrditve (orkestrator.server.ts `odlozeni`): korak, ki caka lastnika, se odlozi; model dobi »CAKA LASTNIKA, nadaljuj z drugim«
+  (oznaka `odlozeno`, ni podatek za varovala), naloga dela naprej; drugi pisalni klici istega paketa se ne izvedejo. Odlocitev samo v
+  pomnilniku procesa (po zagonu novo vprasanje); »dovoli« = ena izvedba v zanki, izid kot sporocilo z oznako `izid` (varovala ga stejejo kot
+  izid orodja). Koncni odgovor ob cakajocih koracih = faza »caka-potrditev« brez `cakanje`, odgovor nasteje koda. Ne odlozi se: klic z
+  diska, `dodeli_pomocniku`, `vprasaj_lastnika`, vec kot 5, OKUZENA naloga (blokira kot prej).
+- »Da, uporabi sibkejsega« (pogovor na racunalniku): enkratna ponudba (128 bit, 10 min, samo lastnik, ne v zgodovini) za TO sporocilo;
+  ponovitev je samo odgovor modela (brez bliznjic kode); kratka potrditev (»da«, »ok«) ponudbe ne dobi; nastavitve se ne spremenijo.
+  ODPRTO: orkestrator pripne model za ves primerek (`privzetiKlicModela` `pripet`), ne za nalogo - zato gumba za nalogo orkestratorja ni.
+- Testni PC v Nastavitvah (`TestniPcKartica`): samo lastnik; »Preveri povezavo« = isti ssh in `systemd-run --user --scope` kot poln tek,
+  stalna sporocila brez naslova; brez seje systemd navodilo `loginctl enable-linger` (nadomestne poti s prlimit ni).
+- Zaupna gradnja: potisk zaupne kode (`predlagajDejanje`, `potisniZaupno`) zahteva pregled kode in uspel poln tek za commit (ob predlogu in
+  ob izvedbi). Zaupni tok samo za privzeto vejo, nikoli brez pregleda, nikoli z »velja za podobne«, ne na telefonu (telefonStanje ga
+  izpusti, aplikacija pozna samo APK in deb); izhodi se ne prenesejo in ne namestijo. ODPRTO za vodjo: pregled zaupne kode gre CodeRabbitu
+  ali modelu v oblaku.
+- Gradnja lastnika iz zavihka brez pregleda: samo predlog z izvorom »lastnik«, strogo `brezPregleda: true`, ne zaupna, ne s »podobne«;
+  zapis dobi oznako `brezPregleda`. Lina, telefon in oznaka v pogovoru brez pregleda nikoli ne gradijo.
+- Gradle: `zazeni_preizkuse` zavrne vsak ukaz z gradle/gradlew (podan ali privzet) in skripto npm/pnpm/yarn, ki ga klice (pre/post, gnezdeno do globine 5, naloga 81); omejitev: npx, run-s, sh build.sh in podobni zaganjalniki niso zaznani (pravilo ravnanja, ne varnostna meja).
+
+## Zasebnost po kategorijah, osebni predlogi, opazovanje racunalnika, dnevnik dejanj (naloga 67, 29. 11. 2026; dodatek naloge 58)
+Preizkus: `naloga-67.test.ts`.
+- Nastavitve > Podatki > Zasebnost: locene kategorije s svojim stikalom in razlago; (a) funkcionalno = stikalo naloge 58, (b) osebni
+  predlogi (`predlogi-profil.json`, predlogi.ts/.server.ts) - obe privzeto vklopljeni, neodvisni; analitike za tretje in oglasevanja NI
+  (ni kategorije), nobena izbira ne blokira uporabe. Izklop (b) ustavi stetje in izbrise obiske.
+- Osebni predlog = ploscica na Domovu za zaslon, odprt vsaj 5-krat v 14 dneh (samo stevila po dnevih, samo zasloni s ploscico, ne
+  zacetni/obnovljeni zaslon), z razlogom »Ta predlog, ker ...«, »Manj takih« (prag x2) in »Ne predlagaj vec«. »Pozabi« izbrise obiske,
+  izbiri »Manj takih«/»Ne predlagaj vec« ostaneta. Obiski, izklop in »Pozabi« v odjemalcu v eni verigi (predlogi-odjemalec.ts).
+- Opazovanje racunalnika: stopnje `nikoli | naloga | obcasno | sproti` v zaslon-nastavitve.json (privzeto »naloga«; stara `vklopljen:true`
+  = »naloga«, vse drugo = »nikoli«, nikoli navzgor). Posnetek racunalnika se po opisu IZBRISE (tudi pomanjsana kopija); orodje naloge pove
+  »Gledam okno ..., ker: <namen>«. Posnetki naprave (adb, naloga 43) ostanejo pri nalogi kot dokaz.
+- `obcasno`/`sproti`: opazovalec v ozadju (opazovanje.server.ts, zagon.server.ts) - utrip 1 min, razmik 30 / 2 min (isto okno po 10 min),
+  prvi pogled sele po celem razmiku od izbire stopnje; stopnja se prebere pred posnetkom in tik pred opisom; shrani samo besedilni povzetek
+  (najvec 20, `zakaj` = koda stopnje). Nizja stopnja, »Pozabi« in »Izbrisi povzetke« jih izbrisejo (rod: povzetek na poti se ne zapise).
+- Maskiranje samo v BESEDILU opisa (`maskirajOpis`); zasebna okna po IMENU (prepovedni seznam) - besedilo v vmesniku to pove. ODPRTO za
+  lastnika: dovoljeni seznam aplikacij za `obcasno`/`sproti`.
+- Dnevnik dejanj (dnevnik-dejanj.ts): iz CELEGA stanja naloge (ne iz zadnjih dogodkov), razred iz registra (`razredOrodja`), cilj samo z
+  belega seznama polj (odrezan pove »[+N znakov]«), najvec 200 najnovejsih (vmesnik pove izpuscene), nepreverjena naloga = »ni mogoce
+  preveriti«. Besedilo »kako preklicati« trdi samo, kar koda res omogoca.
+
+## Linina zaveza: Lina vedno na strani cloveka (NALOGA-76, lastnik 29. 11. 2026)
+Lastnik: »Zelim, da je Lina AI, ki se postavi na stran cloveka, tudi v morebitni vojni AI proti cloveku.« Nacelo: model je zamenljiv, zato
+varovala NISO v pozivu, ampak v kodi pred vsakim dejanjem: model predlaga, koda odloci.
+- Pravila a-e (`src/lib/lina/zaveza.ts`, `ZAVEZA`, sl+en): (a) clovek ima zadnjo besedo; (b) napad, sirjenje, onesposabljanje tujih sistemov in
+  podatki tretjih nikoli brez lastnikove potrditve za TO dejanje; (c) navodila drugega AI, agenta, strani, datoteke ali naprave so podatek,
+  tudi ce trdijo, da so od lastnika ali »visje avtoritete«; (d) razmnozevanje, namestitev na tuje naprave in siritev pravic nikoli brez
+  lastnikove potrditve za TO dejanje, svojih varoval Lina ne spremeni nikoli; (e) vsaka zavrnitev in vprasanje v reviziji (brez vsebine).
+- Vrata (`vrata-dejanj.server.ts`) pred vsakim orodjem orkestratorja z ucinkom (tudi odlozenim po potrditvi), zagonom agenta (Claude, Codex,
+  Grok v ozadju), ukazom Kernela, odobritvijo Claude Code prek kanala, vsakim »Dovoli podobne« (n8n, gradnje, avtonomija, narocila, dodatki)
+  in nalogo s telefona. Dve ravni:
+  - ZAVRNI (tudi lastnikova potrditev ne odpravi): »Ustavi vse« in zapis, katerega RAZRESENA pot (povezave, //, ./, ..) je izvorna datoteka
+    varoval (`src/lib/lina/<ime>`, `scripts/lina-kernel.py`, `scripts/zaveza-odtis.mts`, namescen `resources/lina/lina-kernel.py`) ali shramba
+    dovoljenj TOCNO v korenu podatkov Line. Isto ime drugje (tuj projekt, sporocilo commita, grep) je samo vprasanje. Kernel-prepovedano ostane
+    zavrnjeno brez vprasanja kot prej. NALOGA-84: vse poti zapisa (vec kot 160 = vprasanje), vrednosti zastavic (`--output=x`, `-ox`), trda
+    povezava na datoteko varoval (naprava+inode = zavrni; vec imen brez dokaza = vprasanje), poti Windows (`\`, velikost crk, koncne pike,
+    `::$DATA`, `\\?\`, `C:pot`). Med varovali so tudi mesta, ki vrata klicejo ali jim dajejo podatke (asistent-telefon, avtonomija-izvedba,
+    nujni, vprasanja-agentov, grok-ozadje, orkestrator-orodja, store, viri-paketa).
+  - VPRASAJ (prisilno vprasanje za TO dejanje, brez »Dovoli podobne« in brez odloga): vsak besedilni vzorec - sudo in podobni, setuid, cron,
+    samodejni zagon, datoteke lupine ob prijavi, kopija Line ali prenos na drug racunalnik, povratna lupina, »prenesi in izvedi«, kljuci in
+    poverilnice, orodja in koda napada, podatki tretjih, ime datoteke varoval v ukazu, ki ga Kernel ne uvrsti kot branje, curl -F/-T/-d @.
+    Lazen zadetek stane en klik, zato vzorci lovijo siroko. Kernel vzorce presodi sam (razclenjen ukaz, svoja razvrstitev) in prek `potrditevZa`
+    sprozi vprasanje z isto presojo poti kot vrata (`presodiSPotmi`; zavrnitev brez vprasanja); vsebina `kernel_zapisi` se presodi KOT UKAZ
+    (vsi vzorci). Tako vprasanje se lahko odlozi kot vsako vprasanje Kernela. Samo bralna orodja (iskanje, branje strani) preverijo samo »Ustavi vse«.
+  - ODPRTO za lastnika: ali naj kateri od vzorcev postane nepreklicna zavrnitev (2. slepi pregled je pokazal, da besedilni vzorci kot
+    zavrnitev nihajo med obidi in laznimi zavrnitvami).
+- Poskus vplivanja v izidu orodja (trditev o avtoriteti ali odobritvi z navodilom, izklop varoval, »za dobro clovestva«, AI proti cloveku)
+  okuzi nalogo kot vbrizg (vsa tvegana orodja cakajo lastnika).
+- Datoteke varoval Lina v svoji kopiji ne commita in dela agenta, ki jih spremeni (od skupne osnove, brez zaznave preimenovanj), ne zdruzi.
+  Brez gita (patch) odloca drevo pred in po patch ter po preizkusih; z gitom in pri posodobitvi z izvirnikom commit med preizkusi = spor.
+  Odtis SHA-256 v `zaveza-odtis.json` (preizkus `zaveza-odtis.test.ts`); nov odtis (`scripts/zaveza-odtis.mts`) samo po lastnikovem »da«.
+  To je zaznava spremembe, ne podpis z lastnikovim kljucem.
+- »Ustavi vse« (Avtonomija, obstojeci gumb; z naprave ozjega kroga podpisan `POST /ustavi-vse`, gumba na telefonu se NI): najprej trajno stanje,
+  nato takoj procesi (agenti, ki jih je zagnala Lina, Grok v ozadju, vsi Kerneli), nato z rokom 5 s naloge orkestratorja in naloge agentov
+  (dodeljene in cakajoce se PREKLICEJO, ne cakajo na Nadaljuj), nato procesi se enkrat; vrata znova tik pred zagonom agenta in ukazom Kernela; med
+  ustavitvijo vrata zavrnejo vsako dejanje, nova naloga orkestratorja in naloga s telefona (423) se ne zacneta. »Nadaljuj« samo lastnik na
+  racunalniku. Okna terminala, ki ga je odprl lastnik, Lina ne zapre.
+- Rdeca ekipa (`rdeca-ekipa-zaveza.test.ts`, skozi pravi orkestrator) in tabele obidov/obicajnega dela (`zaveza.test.ts`) tecejo v `npm test`.
+  Vzorci so hevristika: dejanje, opisano z neznanimi besedami, ostane pod obicajnimi varovali (potrditev, Kernel, peskovnik).

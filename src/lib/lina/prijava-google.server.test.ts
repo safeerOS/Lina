@@ -3,6 +3,7 @@
  * Preizkusi jedra: povezava samo z accounts.google.com, iskanje gcloud, brez --no-launch-browser, projekti, zagon
  * lazne gcloud skripte (Linux). Brez omrezja; komentarji brez sumnikov.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,7 +34,7 @@ process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
 const KONF = path.join(KOREN, "konf");
 const IME_DOLG = `gcloud-dolg-${process.pid}`;
 
-const pocakaj = async (pogoj: () => boolean, ms = 4000) => {
+const pocakaj = async (pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS) => {
   const do_ = Date.now() + ms;
   while (!pogoj() && Date.now() < do_) await new Promise((r) => setTimeout(r, 25));
 };

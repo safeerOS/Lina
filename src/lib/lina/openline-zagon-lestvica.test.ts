@@ -5,6 +5,7 @@
  * med pripravo ne pusti novega procesa. Prave podprocese na 127.0.0.1, vse vrednosti izmisljene.
  */
 import assert from "node:assert/strict";
+import { samoLinux } from "./preizkus-platforma.ts";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -179,7 +180,7 @@ afterEach(async () => {
 });
 
 describe("openline-zagon.server: lestvica ustavljanja, zivost, cevi, razveljavitev", () => {
-  it("SIGTERM: otrok, ki prezre zaprtje stdin, se ustavi s SIGTERM (oznaka), ustavitev pa pocaka rok", async () => {
+  it("SIGTERM: otrok, ki prezre zaprtje stdin, se ustavi s SIGTERM (oznaka), ustavitev pa pocaka rok", { skip: samoLinux("na Windows kill(SIGTERM) proces takoj konca (TerminateProcess) - lestvica SIGTERM->SIGKILL tam nima stopenj") }, async () => {
     const ok = await narediOkolje();
     const sled = sledenje();
     const zaganjalnik = path.join(ok.baza, "zaganjalnik-term.mjs");
@@ -214,7 +215,7 @@ describe("openline-zagon.server: lestvica ustavljanja, zivost, cevi, razveljavit
     }
   });
 
-  it("SIGKILL: otrok, ki prezre zaprtje stdin in SIGTERM, je po ustaviOpenLine res mrtev (zadnja stopnja lestvice)", async () => {
+  it("SIGKILL: otrok, ki prezre zaprtje stdin in SIGTERM, je po ustaviOpenLine res mrtev (zadnja stopnja lestvice)", { skip: samoLinux("na Windows kill(SIGTERM) proces takoj konca (TerminateProcess) - lestvica SIGTERM->SIGKILL tam nima stopenj") }, async () => {
     const ok = await narediOkolje();
     const sled = sledenje();
     const zaganjalnik = path.join(ok.baza, "zaganjalnik-trmast.mjs");
@@ -424,7 +425,7 @@ describe("openline-zagon.server: lestvica ustavljanja, zivost, cevi, razveljavit
         napaka = e;
       }
       assert.ok(napaka instanceof Error, "mrtev otrok ne sme biti javljen kot pripravljen");
-      assert.equal((napaka as Error).message, "OpenLine se ni pripravil");
+      assert.equal((napaka as Error).message, "izhod"); // naloga 33: vzrok, ne obce »se ni pripravil«
       assert.equal(stanjeOpenLineProcesa().tece, false);
     } finally {
       for (const pid of pidi) poskusiUbiti(pid);

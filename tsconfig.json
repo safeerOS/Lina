@@ -17,7 +17,6 @@
       "vite/client",
       "node"
     ],
-    "baseUrl": ".",
     "paths": {
       "@/*": [
         "./src/*"
@@ -29,7 +28,6 @@
     "src"
   ],
   "exclude": [
-    "src/lib/lina/visina-stalnih.test.ts",
-    "src/lib/lina/live/fs-stevec.ts"
+    "src/lib/lina/visina-stalnih.test.ts"
   ]
 }

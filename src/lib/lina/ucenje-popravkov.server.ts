@@ -22,6 +22,7 @@ import {
   type KandidatPravila,
   type ShranjenoPravilo,
 } from "./ucenje-popravkov.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const POPRAVKI_DATOTEKA = "ucenje-popravkov.json";
 const MEJA_DATOTEKE_B = 512 * 1024;
@@ -61,7 +62,7 @@ async function preberiStanje(root: string): Promise<StanjePopravkov> {
   if (!st.isFile() || st.size > MEJA_DATOTEKE_B) return { vklopljen: false, kandidati: [], pravila: [] };
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch {
     return { vklopljen: false, kandidati: [], pravila: [] };
   }

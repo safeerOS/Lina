@@ -2,7 +2,9 @@
  * Preizkusi vgradnje izbirnega dodatka Soniox v streznisko klicno pot (naloga-soniox-vgradnja).
  * Brez omrezja, z lazno sejo in lazno vticnico. Vsi podatki so izmisljeni.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -82,7 +84,7 @@ class LaznaVticnica implements SonioxVticnica {
   }
 }
 
-async function cakajDo(pogoj: () => boolean, ms = 2000): Promise<void> {
+async function cakajDo(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const rok = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > rok) throw new Error("rok cakanja potekel");
@@ -299,7 +301,7 @@ describe("(b) vklop brez kljuca = null; shramba kljuca 0600, preverba in pozabi"
     await shraniSonioxKljuc(`  ${SKRIVNI_KLJUC}  `, token, dir);
     const pot = path.join(dir, "soniox.json");
     if (process.platform !== "win32") {
-      assert.equal((await stat(pot)).mode & 0o777, 0o600);
+      assertNacin((await stat(pot)).mode, 0o600);
     }
     const vsebina = await readFile(pot, "utf8");
     assert.equal(vsebina.includes(SKRIVNI_KLJUC), false, "kljuc na disku mora biti sifriran");

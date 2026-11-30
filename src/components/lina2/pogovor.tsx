@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { en, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
-import { asistentFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn } from "@/lib/lina/functions.ts";
+import { asistentFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn } from "@/lib/lina/functions.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
 import { PRIVZETE_NASTAVITVE_OBVESTIL, odlociObvestilo } from "@/lib/lina/obvestila-odlocitev.ts";
 import { pregledDneva, razberiCas, uraBesedilo, type ZapisKoledar } from "@/lib/lina/koledar.ts";
 import type { BrainPublic } from "@/lib/lina/types.ts";
 import { datumDanes, vLjubljani } from "@/lib/lina/ui-videz.ts";
 import { UcenjePopravkovKartica } from "./ucenje-popravkov-kartica.tsx";
+import { UcenjeIzkusenjKartica } from "./ucenje-izkusenj-kartica.tsx";
 import { odpriSnemanje, type Zaklep } from "./odpiranje-mikrofona.ts";
+import { kopirajBesedilo } from "@/lib/lina/odlozisca.ts";
+import { oznakaMozganov } from "./izbira-mozganov.tsx";
+import { naloziSpomin, zapomniSi } from "./spomin.ts";
+import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
+import { t2 } from "./besedila.ts";
 
 /** Prva stran programa: pogovor z Lino (tipkanje ali govor) in pregled dneva. Videz: styles.css (.zar, .lina-*). */
 export const DOGODEK_KOLEDAR = "lina-koledar";
@@ -16,7 +22,7 @@ function fault(cause: unknown): string {
   return sporociloNapake(cause);
 }
 
-type Sporocilo = { vloga: "lastnik" | "lina"; besedilo: string; cas: string };
+type Sporocilo = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; mozgani?: unknown };
 type IzbranaPriponka = { id: number; datoteka: File };
 /** Iste meje kot pripraviPriponke na strezniku (priponke.ts); tu samo, da uporabnik napako vidi takoj. */
 const NAJVEC_PRIPONK = 5;
@@ -97,19 +103,38 @@ async function odpriMikrofon(): Promise<MediaStream> {
  * onPrevzeto: ukaz ali glas je prevzet, lupina ju pozabi (sicer bi se ob vrnitvi na zaslon poslala znova).
  * kompakt: okno za odgovore na Domovu (brez mikrofona, polja in napisov); pokaze samo zadnje vprasanje in odgovor, ko je bilo kaj vprasano.
  */
-export function AsistentPanel({ brain, ukaz, glas, onPrevzeto, kompakt, onOdpriPogovor }: {
+export function AsistentPanel({
+  brain,
+  ukaz,
+  glas,
+  onPrevzeto,
+  kompakt,
+  onOdpriPogovor,
+  pogovorModel,
+  izbireModelov,
+  onIzberiModel,
+}: {
   brain: BrainPublic;
   ukaz?: { id: number; besedilo: string } | null;
   glas?: number;
   onPrevzeto?: () => void;
   kompakt?: boolean;
   onOdpriPogovor?: () => void;
+  pogovorModel?: { provider: string; model: string } | null;
+  izbireModelov?: Array<{ provider: string; model: string }>;
+  onIzberiModel?: (vrednost: string) => Promise<void>;
 }) {
   const [sporocila, setSporocila] = useState<Sporocilo[]>([]);
+  const [prikaziDanes, setPrikaziDanes] = useState(true);
   const [besedilo, setBesedilo] = useState("");
   const [caka, setCaka] = useState(false);
   const [napaka, setNapaka] = useState("");
+  // naloga 49: enkratna ponudba sibkejsega modela za zadnje sporocilo (id iz odgovora streznika; nikoli v zgodovini)
+  const [sibkejsi, setSibkejsi] = useState<{ id: string; model: string; besedilo: string } | null>(null);
+  /** NALOGA-85: dosezena dnevna meja porabe - lastnik odloci z gumbom (nikoli iz besedila pogovora). */
+  const [mejaPorabe, setMejaPorabe] = useState(false);
   const [namig, setNamig] = useState("");
+  const [kopiranoCas, setKopiranoCas] = useState<string | null>(null);
   const [stanje, setStanje] = useState<StanjeMika>("mirno");
   const [glasOn, setGlasOn] = useState(true);
   const [govori, setGovori] = useState(false);
@@ -127,6 +152,28 @@ export function AsistentPanel({ brain, ukaz, glas, onPrevzeto, kompakt, onOdpriP
   const zaklepMikrofona = useRef<Zaklep>({ zaseden: false });
   const zvok = useRef<HTMLAudioElement | null>(null);
   const ziv = useRef(true);
+
+  // NALOGA-58: nedokoncan osnutek prezivi zapiranje Line; po poslanem sporocilu je prazen (zapis ""), »Pozabi« ga izbrise.
+  const osnutekNalozen = useRef(false);
+  useEffect(() => {
+    let zivo = true;
+    void naloziSpomin().then((sp) => {
+      if (!zivo) return;
+      if (sp.osnutek) setBesedilo((prej) => prej || sp.osnutek);
+      osnutekNalozen.current = true;
+    });
+    return () => {
+      zivo = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (osnutekNalozen.current) zapomniSi({ osnutek: besedilo });
+  }, [besedilo]);
+  useEffect(() => {
+    const pozabi = () => setBesedilo("");
+    window.addEventListener(DOGODEK_POZABI, pozabi);
+    return () => window.removeEventListener(DOGODEK_POZABI, pozabi);
+  }, []);
 
   useEffect(() => {
     ziv.current = true;
@@ -238,6 +285,8 @@ export function AsistentPanel({ brain, ukaz, glas, onPrevzeto, kompakt, onOdpriP
     setAktivno(true);
     setCaka(true);
     setNapaka("");
+    setSibkejsi(null);
+    setMejaPorabe(false);
     setNamig("");
     const oznaka = zPriponkami.length ? `📎 ${zPriponkami.map((p) => p.datoteka.name).join(", ")}` : "";
     setSporocila((prej) => [...prej, { vloga: "lastnik", besedilo: [novo, oznaka].filter(Boolean).join("\n"), cas: new Date().toISOString() }]);
@@ -251,7 +300,10 @@ export function AsistentPanel({ brain, ukaz, glas, onPrevzeto, kompakt, onOdpriP
       if (!ziv.current) return;
       setSporocila(izid.zgodovina);
       if (!izid.ok) {
-        setNapaka(sporociloStreznika(izid.sporocilo));
+        // NALOGA-85: vprasanje meje je ze v jeziku uporabnika (streznik), ni »napaka streznika«
+        setNapaka("mejaPorabe" in izid && izid.mejaPorabe ? izid.sporocilo : sporociloStreznika(izid.sporocilo));
+        if ("sibkejsi" in izid && izid.sibkejsi) setSibkejsi({ ...izid.sibkejsi, besedilo: novo });
+        if ("mejaPorabe" in izid && izid.mejaPorabe) setMejaPorabe(true);
         // Znanje 22. 11. 2026: ob napaki uporabnikovo besedilo ostane (ne izgine), da lahko samo pritisne Poslji znova.
         if (vsebina === undefined) setBesedilo((prej) => prej || novo);
         // Neuspesno poslane priponke se vrnejo v vrstico, da jih uporabniku ni treba izbrati znova.
@@ -269,6 +321,51 @@ export function AsistentPanel({ brain, ukaz, glas, onPrevzeto, kompakt, onOdpriP
       if (ziv.current) setCaka(false);
     }
   }
+
+  /** Naloga 49: en klik = to eno sporocilo s sibkejsim modelom (streznik ponudbo porabi; brez klika se ne zgodi nic). */
+  async function uporabiSibkejsega() {
+    const p = sibkejsi;
+    if (!p || caka) return;
+    setSibkejsi(null);
+    setCaka(true);
+    setNapaka("");
+    try {
+      const izid = await asistentSibkejsiFn({ data: { id: p.id } });
+      if (!ziv.current) return;
+      setSporocila(izid.zgodovina);
+      // drugi krog #8: tudi ta pot lahko doseze dnevno mejo - vprasanje z gumbom, ne »napaka streznika«
+      const meja = "mejaPorabe" in izid && izid.mejaPorabe === true;
+      if (meja) setMejaPorabe(true);
+      if (!izid.ok) setNapaka(meja ? izid.sporocilo : sporociloStreznika(izid.sporocilo));
+      else setBesedilo((prej) => (prej === p.besedilo ? "" : prej));
+    } catch (e) {
+      setNapaka(fault(e));
+    } finally {
+      if (ziv.current) setCaka(false);
+    }
+  }
+  async function nadaljujPoMeji() {
+    if (caka) return;
+    setMejaPorabe(false);
+    try {
+      await nadaljujPorabaDanesFn();
+      if (!ziv.current) return;
+      setNapaka("");
+      setNamig(t2("pogMejaNadaljujeno"));
+    } catch (e) {
+      if (ziv.current) setNapaka(fault(e));
+    }
+  }
+  const gumbMeje = mejaPorabe ? (
+    <button type="button" disabled={caka} className="lina-gumb-majhen mt-1" onClick={() => void nadaljujPoMeji()}>
+      {t2("porNadaljuj")}
+    </button>
+  ) : null;
+  const gumbSibkejsi = sibkejsi ? (
+    <button type="button" disabled={caka} className="lina-gumb-majhen mt-1" onClick={() => void uporabiSibkejsega()}>
+      {t("pogovorSibkejsi")} ({sibkejsi.model}, {t("pogovorSibkejsiNamig")})
+    </button>
+  ) : null;
 
   async function zacniSnemanje() {
     setAktivno(true);
@@ -449,6 +546,8 @@ export function AsistentPanel({ brain, ukaz, glas, onPrevzeto, kompakt, onOdpriP
           {poslusam ? <p className="lina-odgovor-stanje">{t("mikPoslusam")}</p> : null}
           {stanje === "prepisujem" ? <p className="lina-odgovor-stanje">{t("mikPrepisujem")}</p> : null}
           {napaka ? <p role="alert" className="lina-odgovor-napaka">{napaka}</p> : null}
+          {gumbSibkejsi}
+          {gumbMeje}
           {namig ? <p className="lina-odgovor-stanje">{namig}</p> : null}
         </div>
         <div className="lina-odgovor-gumbi">
@@ -469,25 +568,70 @@ export function AsistentPanel({ brain, ukaz, glas, onPrevzeto, kompakt, onOdpriP
     );
   }
   return (
-    <section className="mt-5 grid max-w-6xl gap-5 lg:grid-cols-[minmax(0,1fr)_19rem]">
-      <div className="flex min-w-0 flex-col rounded-3xl bg-[var(--color-sheet)] p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+    <section className="flex flex-1 h-[calc(100vh-5.5rem)] min-h-[520px] w-full gap-4 overflow-hidden">
+      <div className="flex flex-1 min-w-0 flex-col rounded-3xl bg-[var(--color-sheet)]/95 border border-[var(--color-rule)]/60 shadow-2xl p-4 sm:p-6 overflow-hidden">
+        {/* Vrh pogovora */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--color-rule)]/40">
           <div>
-            <h2 className="display text-3xl">{t("pogovorNaslov")}</h2>
-            <p className="mt-2 max-w-prose text-sm text-[var(--color-moss)]">{t("pogovorNamig")}</p>
+            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--color-ink)] flex items-center gap-3">
+              <span>{t("pogovorNaslov")}</span>
+            </h2>
+            <p className="mt-1 text-sm text-[var(--color-moss)] leading-relaxed">{t("pogovorNamig")}</p>
           </div>
-          <label className="flex cursor-pointer items-center gap-2 text-xs">
-            <input type="checkbox" checked={glasOn} onChange={(e) => nastaviGlas(e.target.checked)} className="h-4 w-4 accent-[var(--aurora-1)]" />
-            {t("glasOdgovor")}
-          </label>
-        </div>
-        <p className="mt-2 flex items-center gap-2 text-xs">
-          <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${brain.nastavljen ? "bg-[var(--color-moss)]" : "bg-[var(--color-signal)]"}`} />
-          {brain.nastavljen ? `${t("pogovorPovezano")}: ${brain.provider ?? ""} ${brain.model}`.trim() : t("pogovorNepovezano")}
-        </p>
 
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Izbirnik modela ce je na voljo */}
+            {izbireModelov && izbireModelov.length > 1 && onIzberiModel ? (
+              <select
+                className="lina2-model rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-2.5 py-1 text-xs text-[var(--color-ink)] focus:outline-none focus:border-[var(--aurora-1)]"
+                value={pogovorModel ? `${pogovorModel.provider}|${pogovorModel.model}` : ""}
+                onChange={(e) => void onIzberiModel(e.target.value)}
+                title={t2("pogModelIzbira")}
+              >
+                <option value="">{t2("pogModelPrivzeti")}</option>
+                {brain.shranjeni?.map((p) => (
+                  <optgroup key={p.provider} label={p.provider}>
+                    {p.modeli.map((m) => (
+                      <option key={m} value={`${p.provider}|${m}`}>
+                        {m}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            ) : null}
+
+            {/* Povezava mozganov */}
+            <div className="flex items-center gap-2 rounded-full border border-[var(--color-rule)]/50 bg-[var(--color-surface)]/70 px-3 py-1 text-xs text-[var(--color-moss)]">
+              <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${brain.nastavljen ? "bg-[var(--aurora-2)] shadow-[0_0_8px_var(--aurora-2)]" : "bg-amber-400"}`} />
+              <span className="font-medium text-[var(--color-ink)]">{brain.nastavljen ? `${brain.provider ?? ""} ${brain.model}`.trim() : t("pogovorNepovezano")}</span>
+            </div>
+
+            {/* Stikalo za glas */}
+            <label className="flex cursor-pointer items-center gap-2 rounded-full border border-[var(--color-rule)]/50 bg-[var(--color-surface)]/50 px-3 py-1 text-xs text-[var(--color-moss)] hover:bg-[var(--color-surface)] transition-colors">
+              <input type="checkbox" checked={glasOn} onChange={(e) => nastaviGlas(e.target.checked)} className="h-3.5 w-3.5 accent-[var(--aurora-1)]" />
+              <span>{t("glasOdgovor")}</span>
+            </label>
+
+            {/* Gumb za preklop stranske vrstice */}
+            <button
+              type="button"
+              className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors ${prikaziDanes ? "border-[var(--aurora-1)]/60 bg-[var(--aurora-1)]/15 text-[var(--color-ink)]" : "border-[var(--color-rule)] text-[var(--color-moss)] hover:text-[var(--color-ink)] hover:bg-[var(--color-surface)]"}`}
+              onClick={() => setPrikaziDanes((p) => !p)}
+              title={prikaziDanes ? t2("pogSkrijPregled") : t2("pogPrikaziPregled")}
+            >
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <path d="M15 3v18" />
+              </svg>
+              <span>{prikaziDanes ? t2("pogPolnaSirina") : t2("pogPregledDneva")}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Sporocila */}
         <div
-          className={`lina-pogovor mt-4 flex max-h-[50vh] min-h-52 flex-col gap-4 overflow-y-auto rounded-2xl border bg-[var(--color-surface)] p-4 ${vlecenje ? "border-[var(--aurora-1)]" : "border-[var(--color-rule)]"}`}
+          className={`lina-pogovor mt-4 flex-1 min-h-0 flex flex-col gap-4 overflow-y-auto rounded-2xl border bg-[var(--color-paper)]/75 p-4 sm:p-6 scroll-smooth shadow-inner ${vlecenje ? "border-[var(--aurora-1)] ring-2 ring-[var(--aurora-1)]/20" : "border-[var(--color-rule)]/50"}`}
           aria-live="polite"
           onDragOver={(e) => {
             if (!Array.from(e.dataTransfer.types).includes("Files")) return;
@@ -502,48 +646,157 @@ export function AsistentPanel({ brain, ukaz, glas, onPrevzeto, kompakt, onOdpriP
             dodajPriponke(e.dataTransfer.files);
           }}
         >
-          {vlecenje ? <p className="m-auto text-sm text-[var(--color-moss)]">{t("pogovorSpusti")}</p> : null}
-          {sporocila.length === 0 ? <p className="m-auto max-w-xs text-center text-sm text-[var(--color-brass)]">{t("pogovorPrazno")}</p> : null}
+          {vlecenje ? <p className="m-auto text-base font-medium text-[var(--aurora-2)] animate-pulse">{t("pogovorSpusti")}</p> : null}
+          {sporocila.length === 0 ? (
+            <div className="m-auto flex max-w-md flex-col items-center gap-3 text-center py-10">
+              <div className="w-16 h-16 rounded-full border border-[var(--aurora-1)]/30 bg-[var(--color-surface)] flex items-center justify-center shadow-lg">
+                <img src="/lina/lina-ikona.webp" alt="Lina" className="w-12 h-12 rounded-full object-cover" />
+              </div>
+              <p className="text-base font-medium text-[var(--color-ink)]">{t("pogovorPrazno")}</p>
+              <p className="text-xs text-[var(--color-moss)]">{t2("pogPraznoNamig")}</p>
+            </div>
+          ) : null}
+
           {sporocila.map((s, i) =>
             s.vloga === "lastnik" ? (
-              <div key={`${s.cas}-${i}`} className="max-w-[85%] self-end rounded-2xl rounded-br-md bg-[var(--color-ink)] px-3.5 py-2 text-sm text-[var(--color-on-ink)]">
-                <span className="whitespace-pre-wrap">{s.besedilo}</span>
+              <div key={`${s.cas}-${i}`} className="flex flex-col items-end w-full group">
+                <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-gradient-to-r from-[var(--color-ink-fill)] to-[#5c4ce4] text-white px-5 py-3.5 shadow-md shadow-indigo-950/40 text-[15px] sm:text-base leading-relaxed break-words select-text">
+                  <span className="whitespace-pre-wrap">{s.besedilo}</span>
+                </div>
+                <div className="mt-1 mr-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2">
+                  <button
+                    type="button"
+                    className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-xs transition-all ${
+                      kopiranoCas === s.cas ? "text-[var(--color-ink)] font-medium" : "text-[var(--color-moss)] hover:text-[var(--color-ink)]"
+                    }`}
+                    onClick={async () => {
+                      const uspeh = await kopirajBesedilo(s.besedilo);
+                      if (uspeh) {
+                        setKopiranoCas(s.cas);
+                        setNamig(t("pogovorKopirano"));
+                        setTimeout(() => {
+                          setKopiranoCas((trenutno) => (trenutno === s.cas ? null : trenutno));
+                        }, 2500);
+                      }
+                    }}
+                    title={t("pogovorKopiraj")}
+                  >
+                    {kopiranoCas === s.cas ? (
+                      <>
+                        <svg className="w-3 h-3 text-[var(--color-ink)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                        <span className="text-[var(--color-ink)]">{t("pogovorKopirano")}</span>
+                      </>
+                    ) : (
+                      <>
+                        <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                        <span>{t("pogovorKopiraj")}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             ) : (
-              <div key={`${s.cas}-${i}`} className="lina-glas max-w-[90%] self-start pl-3 text-sm leading-relaxed">
-                <span className="whitespace-pre-wrap">{s.besedilo}</span>
-                <span className="mt-1 flex gap-3 text-xs text-[var(--color-moss)]">
-                  <button type="button" className="underline" onClick={() => void navigator.clipboard?.writeText(s.besedilo).then(() => setNamig(t("pogovorKopirano"))).catch(() => undefined)}>
-                    {t("pogovorKopiraj")}
-                  </button>
-                  {/* Navodilo za dostavo (paket-klepet.server.ts): en klik = »da«; samo zadnje sporocilo, streznik preveri cakajoci predlog in rok. */}
-                  {i === sporocila.length - 1 && !caka && (s.besedilo.endsWith(sl.paketKlepetVprasanje) || s.besedilo.endsWith(en.paketKlepetVprasanje)) ? (
-                    <button type="button" className="underline" onClick={() => void poslji("da")}>
-                      {t("paketPotrdi")}
+              <div key={`${s.cas}-${i}`} className="flex items-start gap-3.5 max-w-[92%] self-start w-full">
+                <div className="w-9 h-9 rounded-full border-2 border-[var(--aurora-1)]/40 shadow-sm shrink-0 bg-[var(--color-surface)] overflow-hidden mt-0.5">
+                  <img src="/lina/lina-ikona.webp" alt="Lina" className="w-full h-full object-cover" />
+                </div>
+                <div className="flex-1 min-w-0 bg-[var(--color-surface)]/95 border border-[var(--color-rule)]/70 rounded-2xl rounded-tl-sm p-4 sm:p-5 shadow-md text-[var(--color-ink)] text-[15px] sm:text-base leading-[1.68] break-words space-y-2">
+                  <div className="whitespace-pre-wrap break-words">{s.besedilo}</div>
+                  {oznakaMozganov(s.mozgani) ? <p className="text-xs text-[var(--color-moss)]">{oznakaMozganov(s.mozgani)}</p> : null}
+                  <div className="mt-3 pt-2.5 border-t border-[var(--color-rule)]/40 flex flex-wrap items-center gap-3 text-xs text-[var(--color-moss)]">
+                    <button
+                      type="button"
+                      className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition-all ${
+                        kopiranoCas === s.cas
+                          ? "border-emerald-500/70 bg-emerald-500/15 text-[var(--color-ink)] font-medium shadow-sm"
+                          : "border-[var(--color-rule)]/60 bg-[var(--color-sheet)]/80 hover:bg-[var(--color-surface)] text-[var(--color-moss)] hover:text-[var(--color-ink)]"
+                      }`}
+                      onClick={async () => {
+                        const uspeh = await kopirajBesedilo(s.besedilo);
+                        if (uspeh) {
+                          setKopiranoCas(s.cas);
+                          setNamig(t("pogovorKopirano"));
+                          setTimeout(() => {
+                            setKopiranoCas((trenutno) => (trenutno === s.cas ? null : trenutno));
+                          }, 2500);
+                        }
+                      }}
+                      title={kopiranoCas === s.cas ? t("pogovorKopirano") : t("pogovorKopiraj")}
+                    >
+                      {kopiranoCas === s.cas ? (
+                        <>
+                          <svg className="w-3.5 h-3.5 text-[var(--color-ink)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                          <span className="text-[var(--color-ink)] font-medium">{t("pogovorKopirano")}</span>
+                        </>
+                      ) : (
+                        <>
+                          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                          <span>{t("pogovorKopiraj")}</span>
+                        </>
+                      )}
                     </button>
-                  ) : null}
-                  {s.besedilo.length > 400 || sporocila[i - 1]?.besedilo.includes("📎") ? (
-                    <button type="button" className="underline" onClick={() => shraniKotDatoteko(s.besedilo, s.cas)}>
-                      {t("pogovorShrani")}
-                    </button>
-                  ) : null}
-                </span>
+                    {i === sporocila.length - 1 && !caka && (
+                      s.besedilo.endsWith(sl.paketKlepetVprasanje) ||
+                      s.besedilo.endsWith(en.paketKlepetVprasanje) ||
+                      s.besedilo.includes("čaka vašo potrditev") ||
+                      s.besedilo.includes("caka vašo potrditev") ||
+                      s.besedilo.includes("Odgovorite z »da«")
+                    ) ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-emerald-700 to-teal-700 hover:opacity-95 text-white font-medium px-3 py-1 text-xs shadow-md transition-all"
+                          onClick={() => void poslji("da")}
+                        >
+                          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                          <span>{t("paketPotrdi")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="flex items-center gap-1 rounded-lg border border-[var(--color-rule)] bg-[var(--color-sheet)]/80 hover:bg-[var(--color-surface)] text-[var(--color-moss)] px-2.5 py-1 text-xs transition-colors"
+                          onClick={() => void poslji("ne")}
+                        >
+                          <span>{t2("splPreklici")}</span>
+                        </button>
+                      </div>
+                    ) : null}
+                    {s.besedilo.length > 400 || sporocila[i - 1]?.besedilo.includes("📎") ? (
+                      <button
+                        type="button"
+                        className="flex items-center gap-1.5 rounded-lg border border-[var(--color-rule)]/60 bg-[var(--color-sheet)]/80 hover:bg-[var(--color-surface)] px-2.5 py-1 text-xs text-[var(--color-moss)] hover:text-[var(--color-ink)] transition-colors"
+                        onClick={() => shraniKotDatoteko(s.besedilo, s.cas)}
+                      >
+                        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
+                        <span>{t("pogovorShrani")}</span>
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
               </div>
             ),
           )}
-          {caka ? <p className="self-start pl-3 text-sm text-[var(--color-brass)]">{t("pogovorPremislja")}</p> : null}
+
+          {caka ? (
+            <div className="flex items-center gap-3 text-sm text-[var(--aurora-2)] pl-2 py-1">
+              <span className="inline-block h-3 w-3 rounded-full bg-[var(--aurora-2)] animate-ping" />
+              <span>{t("pogovorPremislja")}</span>
+            </div>
+          ) : null}
           <div ref={konec} />
         </div>
-        {napaka ? <p role="alert" className="mt-3 text-sm text-[var(--color-signal)]">{napaka}</p> : null}
-        {namig ? <p className="mt-3 text-sm text-[var(--color-brass)]">{namig}</p> : null}
+
+        {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)] px-1">{napaka}</p> : null}
+        {gumbSibkejsi ? <div className="px-1">{gumbSibkejsi}</div> : null}
+        {gumbMeje ? <div className="px-1">{gumbMeje}</div> : null}
+        {namig ? <p className="mt-2 text-sm text-[var(--color-brass)] px-1">{namig}</p> : null}
         {priponke.length ? (
-          <ul className="mt-3 flex flex-wrap gap-2" aria-label={t("pogovorPrilozi")}>
+          <ul className="mt-2 flex flex-wrap gap-2 px-1" aria-label={t("pogovorPrilozi")}>
             {priponke.map((p) => (
-              <li key={p.id} className="flex items-center gap-1 rounded-full border border-[var(--color-rule)] bg-[var(--color-surface)] py-1 pl-3 pr-1 text-xs">
+              <li key={p.id} className="flex items-center gap-1 rounded-full border border-[var(--color-rule)] bg-[var(--color-surface)] py-1 pl-3 pr-1 text-xs text-[var(--color-ink)]">
                 <span className="max-w-48 truncate">📎 {p.datoteka.name}</span>
                 <button
                   type="button"
-                  className="rounded-full px-2 py-0.5"
+                  className="rounded-full px-2 py-0.5 hover:bg-[var(--color-rule)]"
                   aria-label={`${t("pogovorOdstraniPriponko")}: ${p.datoteka.name}`}
                   title={t("pogovorOdstraniPriponko")}
                   onClick={() => setPriponke((prej) => prej.filter((x) => x.id !== p.id))}
@@ -555,55 +808,22 @@ export function AsistentPanel({ brain, ukaz, glas, onPrevzeto, kompakt, onOdpriP
           </ul>
         ) : null}
 
+        {/* Enotno spodnje vnosno polje */}
         <form
-          className="mt-4 flex items-center gap-3"
+          className="mt-3 flex flex-col gap-2 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-surface)]/95 backdrop-blur-md p-3 shadow-xl focus-within:border-[var(--aurora-1)] focus-within:ring-2 focus-within:ring-[var(--aurora-1)]/20 transition-all"
           onSubmit={(event) => {
             event.preventDefault();
             void poslji();
           }}
         >
-          <button
-            ref={zar}
-            type="button"
-            className="zar shrink-0"
-            data-stanje={stanje}
-            aria-pressed={poslusam}
-            aria-label={poslusam ? t("mikKonec") : t("mikZacni")}
-            title={poslusam ? t("mikKonec") : t("mikZacni")}
-            disabled={stanje === "prepisujem" || caka}
-            onClick={preklopiMikrofon}
-          >
-            <IkonaMikrofon konec={poslusam} />
-          </button>
-          <input
-            ref={izbirnik}
-            type="file"
-            multiple
-            accept={SPREJME_PRIPONKE}
-            className="hidden"
-            onChange={(e) => {
-              dodajPriponke(e.target.files);
-              e.target.value = "";
-            }}
-          />
-          <button
-            type="button"
-            className="shrink-0 rounded-full border border-[var(--color-rule)] p-2.5"
-            aria-label={t("pogovorPrilozi")}
-            title={t("pogovorPrilozi")}
-            disabled={caka}
-            onClick={() => izbirnik.current?.click()}
-          >
-            <IkonaSponka />
-          </button>
-          <div className="relative min-w-0 flex-1">
+          <div className="relative w-full">
             <textarea
               ref={polje}
               value={besedilo}
               rows={2}
               maxLength={2000}
               aria-label={t("pogovorPolje")}
-              placeholder={t("pogovorPolje")}
+              placeholder={t2("pogPoljeNamig")}
               onChange={(event) => setBesedilo(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
@@ -611,7 +831,7 @@ export function AsistentPanel({ brain, ukaz, glas, onPrevzeto, kompakt, onOdpriP
                   void poslji();
                 }
               }}
-              className="w-full resize-none rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm"
+              className="w-full resize-none bg-transparent px-2 py-1 text-[15px] sm:text-base text-[var(--color-ink)] placeholder:text-[var(--color-moss)]/70 focus:outline-none"
             />
             {poslusam || stanje === "prepisujem" ? (
               <div className="absolute inset-0 flex flex-col justify-center gap-1 rounded-xl border border-[var(--aurora-1)] bg-[var(--color-surface)] px-3">
@@ -620,24 +840,76 @@ export function AsistentPanel({ brain, ukaz, glas, onPrevzeto, kompakt, onOdpriP
               </div>
             ) : null}
           </div>
-          {govori ? (
-            <button type="button" onClick={utisaj} className="rounded-full border border-[var(--color-rule)] px-4 py-2 text-sm">
-              {t("glasUtisaj")}
-            </button>
-          ) : null}
-          <button type="submit" disabled={caka || (!besedilo.trim() && priponke.length === 0)} className="rounded-full bg-[var(--color-ink)] px-5 py-2.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
-            {t("pogovorPosli")}
-          </button>
+
+          <div className="flex items-center justify-between gap-3 pt-1 border-t border-[var(--color-rule)]/30">
+            <div className="flex items-center gap-2">
+              <button
+                ref={zar}
+                type="button"
+                className="zar shrink-0"
+                data-stanje={stanje}
+                aria-pressed={poslusam}
+                aria-label={poslusam ? t("mikKonec") : t("mikZacni")}
+                title={poslusam ? t("mikKonec") : t("mikZacni")}
+                disabled={stanje === "prepisujem" || caka}
+                onClick={preklopiMikrofon}
+              >
+                <IkonaMikrofon konec={poslusam} />
+              </button>
+              <input
+                ref={izbirnik}
+                type="file"
+                multiple
+                accept={SPREJME_PRIPONKE}
+                className="hidden"
+                onChange={(e) => {
+                  dodajPriponke(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                className="shrink-0 rounded-full border border-[var(--color-rule)]/60 bg-[var(--color-sheet)]/60 p-2 text-[var(--color-moss)] hover:text-[var(--color-ink)] hover:bg-[var(--color-sheet)] transition-colors"
+                aria-label={t("pogovorPrilozi")}
+                title={t("pogovorPrilozi")}
+                disabled={caka}
+                onClick={() => izbirnik.current?.click()}
+              >
+                <IkonaSponka />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3">
+              {govori ? (
+                <button type="button" onClick={utisaj} className="rounded-full border border-[var(--color-rule)] px-3 py-1.5 text-xs text-[var(--color-ink)] hover:bg-[var(--color-rule)]">
+                  {t("glasUtisaj")}
+                </button>
+              ) : null}
+              <button
+                type="submit"
+                disabled={caka || (!besedilo.trim() && priponke.length === 0)}
+                className="rounded-xl bg-gradient-to-r from-[var(--color-ink-fill)] to-[#5c4ce4] px-5 py-2 text-sm font-medium text-white shadow-md hover:opacity-95 disabled:opacity-40 transition-all flex items-center gap-2"
+              >
+                <span>{t("pogovorPosli")}</span>
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M12 5l7 7-7 7" /></svg>
+              </button>
+            </div>
+          </div>
         </form>
       </div>
 
-      <DanesPregled
-        osveziPopravke={sporocila.length}
-        onPredlog={(b) => {
-          setBesedilo(b);
-          polje.current?.focus();
-        }}
-      />
+      {/* Stranski pregled dneva */}
+      {prikaziDanes ? (
+        <div className="w-72 xl:w-80 shrink-0 flex flex-col overflow-y-auto">
+          <DanesPregled
+            osveziPopravke={sporocila.length}
+            onPredlog={(b) => {
+              setBesedilo(b);
+              polje.current?.focus();
+            }}
+          />
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -732,6 +1004,7 @@ export function DanesPregled({ onPredlog, osveziPopravke }: { onPredlog: (besedi
       </div>
 
       <UcenjePopravkovKartica osveziZnak={osveziPopravke} />
+      <UcenjeIzkusenjKartica />
     </aside>
   );
 }
@@ -829,7 +1102,7 @@ export function OpomnikiVOzadju() {
           <div className="mt-3 flex gap-2">
             <button
               type="button"
-              className="rounded-full bg-[var(--color-ink)] px-4 py-1.5 text-xs text-[var(--color-on-ink)]"
+              className="rounded-full bg-[var(--color-ink-fill)] px-4 py-1.5 text-xs text-[var(--color-on-ink)]"
               onClick={async () => {
                 await koledarSpremeniFn({ data: { id: z.id, opravljeno: true } });
                 setOpozorila((prej) => prej.filter((p) => p.id !== z.id));

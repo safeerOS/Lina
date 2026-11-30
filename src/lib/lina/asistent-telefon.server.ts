@@ -18,23 +18,29 @@ import { randomBytes } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { IzvajalecClaudeCode } from "./asistent.server.ts";
+import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
+import { IzvajalecLina } from "./izvajalec-zdruzeni.server.ts";
 import { AsistentStreznik, zasebenNaslov, type Seznanitve, type StanjeSeznanitve } from "./asistent-streznik.server.ts";
-import { zasebniNaslovi } from "./zasebno-omrezje.server.ts";
+import { BREZ_PREHODA, izberiLanNaslov, izvorPrivzetePoti, naslovNaVmesniku, naslovZanke, odtisLan, omrezjeNaslova, prehodiVmesnikov, zasebniNaslovi } from "./zasebno-omrezje.server.ts";
+import { createServer } from "node:net";
+import { networkInterfaces, type NetworkInterfaceInfo } from "node:os";
 import { requireOwner } from "./auth.server.ts";
 import { ID_NAPRAVE, potVticnice } from "./kanal-claude.ts";
 import { preberiKanal, pripraviKanal } from "./kanal-claude.server.ts";
-import { povabiloOpenLine, stanjeOpenLine, type PovabiloOpenLine } from "./openline-povabilo.server.ts";
+import { povabiloOpenLine, stanjeOpenLine, telefoniOpenLine, type PovabiloOpenLine } from "./openline-povabilo.server.ts";
 import { SeznanitevSKodo } from "./koda-seznanitev.ts";
 import { idVSkupinah } from "./id-naprave.ts";
 import { jeClanKroga, PRESKOK_PRIMERJAVE_ZA_CLANE } from "./clan-kroga.server.ts";
 import { OglasMdns, type MoznostiOglasa } from "./mdns-oglas.server.ts";
 import { kodaQr, svgQr } from "./qr.ts";
-import { VarovalkaKode } from "./varovalka-kode.ts";
+import { SKUPNO_KRAT, VarovalkaKode } from "./varovalka-kode.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { nastaviDodatekZaTelefon, opisStanjaDodatkov, stanjeDodatkovZaTelefon } from "./dodatki-telefon.server.ts";
 import { kanalSeznamN8n, kanalUstvariN8n, kanalZazeniN8n, telefonPotrdiN8n, telefonPredlogN8n, telefonStanjeN8n } from "./n8n.server.ts";
 import { apkZaTelefon, telefonPotrdi, telefonPredlog, telefonStanje } from "./gradnje-github.server.ts";
 import { telefonDodeli, telefonPreklici, telefonStanjeNalog } from "./claude-naloge.server.ts";
+import { odpriSejoClaude, zadnjiRazlogSeje, zapisiRazlogSeje, type RazlogSeje } from "./seja-claude.server.ts";
+import { opozoriloPotrjeno } from "./opozorilo.server.ts";
 import { telefonOdgovor, telefonVprasanja } from "./vprasanja-agentov.server.ts";
 import { najdiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { AgentReleja, dovoljeniIzKanala, kljucReleja, type MoznostiPovezave, type StanjeAgenta } from "./rele-lina.server.ts";
@@ -50,14 +56,27 @@ export const VAROVALKA_KODE = "koda-varovalka.json";
 
 /** ocenaIzida: izid Claude Code gre k ponudniku modela za pogovor v oceno cilja (S1, drugi pregled 0.2.10); privzeto vklopljeno (odlocitev vodje). */
 /** globalLink: Lina poslusa na releju link.safeer.si za seznanjene telefone zunaj doma (naloga 22); privzeto VKLOPLJENO (lastnik 25. 11. 2026 »da« po neodvisnem pregledu). */
-type Nastavitve = { vklop: boolean; naslov: string; vrata: number; imena: Record<string, string>; ocenaIzida: boolean; globalLink: boolean };
+/**
+ * samodejniAgenti (naloga 18, lastnik 25. 11. 2026 23:25 in 23:35 »Da«): Lina sama odpre sejo Claude Code in sama zazene agente za naloge,
+ * ki jih je lastnik potrdil (podpisal) na telefonu; privzeto VKLOPLJENO. Izklop: naloga za Claude Code dobi 503 kot prej, naloga agentu caka
+ * lastnikovo potrditev na racunalniku.
+ */
+/**
+ * omrezja (naloga 21, N1): odtisi omrezij (podomrezje + MAC privzetega prehoda, omrezjeNaslova), ki jih je lastnik odobril z izbiro naslova
+ * (»Shrani« ali »Uporabi ta naslov«). Streznik za telefon in OpenLine poslusata na zasebnem naslovu SAMO v odobrenem omrezju; samodejno
+ * sledenje naslovu (naloga 15) tudi. Brez zapisa (tudi po nadgradnji) ni odobreno nobeno omrezje - fail-closed, lastnik odobri z enim klikom.
+ */
+type Nastavitve = { vklop: boolean; naslov: string; vrata: number; imena: Record<string, string>; ocenaIzida: boolean; globalLink: boolean; samodejniAgenti: boolean; omrezja: string[] };
+/** Najvec shranjenih odobrenih omrezij (najstarejse odpade). */
+export const NAJVEC_OMREZIJ = 16;
 
 function cisteNastavitve(n: Partial<Nastavitve> | null): Nastavitve {
   const vrata = Number.isInteger(n?.vrata) && (n!.vrata as number) >= 1024 && (n!.vrata as number) <= 65535 ? (n!.vrata as number) : PRIVZETA_VRATA_ASISTENTA;
   const naslov = typeof n?.naslov === "string" && zasebenNaslov(n.naslov) ? n.naslov : "127.0.0.1";
   const imena: Record<string, string> = {};
   for (const [id, ime] of Object.entries(n?.imena ?? {})) if (ID_NAPRAVE.test(id) && typeof ime === "string") imena[id] = ime.slice(0, 60);
-  return { vklop: n?.vklop === true, naslov, vrata, imena, ocenaIzida: n?.ocenaIzida !== false, globalLink: n?.globalLink !== false };
+  const omrezja = Array.isArray(n?.omrezja) ? [...new Set(n.omrezja.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 120))].slice(-NAJVEC_OMREZIJ) : [];
+  return { vklop: n?.vklop === true, naslov, vrata, imena, ocenaIzida: n?.ocenaIzida !== false, globalLink: n?.globalLink !== false, samodejniAgenti: n?.samodejniAgenti !== false, omrezja };
 }
 
 /**
@@ -70,14 +89,16 @@ async function preberiNastavitve(root: string): Promise<Nastavitve> {
   try {
     n = await readJsonFile<unknown>(root, NASTAVITVE_ASISTENTA);
   } catch {
-    return { ...cisteNastavitve(null), ocenaIzida: false };
+    return { ...cisteNastavitve(null), ocenaIzida: false, samodejniAgenti: false };
   }
   // readJsonFile da null tudi za vsebino »null«: privzeto samo, ce datoteke res ni
-  if (n === null) return (await lstat(path.join(root, NASTAVITVE_ASISTENTA)).then(() => true, () => false)) ? { ...cisteNastavitve(null), ocenaIzida: false } : cisteNastavitve(null);
-  if (typeof n !== "object" || Array.isArray(n)) return { ...cisteNastavitve(null), ocenaIzida: false };
+  if (n === null) return (await lstat(path.join(root, NASTAVITVE_ASISTENTA)).then(() => true, () => false)) ? { ...cisteNastavitve(null), ocenaIzida: false, samodejniAgenti: false } : cisteNastavitve(null);
+  if (typeof n !== "object" || Array.isArray(n)) return { ...cisteNastavitve(null), ocenaIzida: false, samodejniAgenti: false };
   const c = cisteNastavitve(n as Partial<Nastavitve>);
   const ocena = (n as { ocenaIzida?: unknown }).ocenaIzida;
-  return ocena === undefined || typeof ocena === "boolean" ? c : { ...c, ocenaIzida: false };
+  // samodejniAgenti (naloga 18, slepi pregled N5): neveljavna vrednost ali neberljiva datoteka = izklopljeno (lastnikovega izklopa ne preglasimo)
+  const samodejni = (n as { samodejniAgenti?: unknown }).samodejniAgenti;
+  return { ...c, ...(ocena === undefined || typeof ocena === "boolean" ? {} : { ocenaIzida: false }), ...(samodejni === undefined || typeof samodejni === "boolean" ? {} : { samodejniAgenti: false }) };
 }
 
 /** Global Link (naloga 22): ali Lina poslusa na releju; privzeto DA (lastnik 25. 11. 2026), tudi ob neberljivi datoteki; NE samo ob izrecnem false. */
@@ -100,7 +121,7 @@ type Prijava = { stanje: StanjeSeznanitve; cas: number; naprava?: { id: string; 
 
 type Tekoci = {
   streznik: AsistentStreznik;
-  izvajalec: IzvajalecClaudeCode;
+  izvajalec: IzvajalecLina;
   osvezi: ReturnType<typeof setInterval>;
   naslov: string;
   vrata: number;
@@ -110,7 +131,24 @@ type Tekoci = {
   /** Global Link (naloga 22): agent releja, ce je nastavitev vklopljena; sicer null. */
   rele: AgentReleja | null;
   globalLink: boolean;
+  /** Naslov in vrata iz nastavitev; naslov/vrata zgoraj sta dejansko vezana (v rezervi 127.0.0.1 in prosta vrata). */
+  zeleniNaslov: string;
+  zelenaVrata: number;
+  /**
+   * Naloga 15: lokalni naslov ni na voljo (»naslov«) ali vrata zasedena (»vrata«): tece samo Global Link; null = doma dosegljiv.
+   * Naloga 21 (N1): »omrezje« = racunalnik je v omrezju, ki ga lastnik ni odobril (doma ne poslusa, OpenLine ne tece).
+   */
+  rezerva: "naslov" | "vrata" | "omrezje" | null;
+  /** Odtis lokalnega omrezja (odtisLan): rezerva »naslov«/»omrezje« se ponovi samo, ko se omrezje spremeni (sicer bi rele utripal vsakih 30 s). */
+  omrezje: string;
+  /** Naloga 21 (N3): zadnja preverba, ali so zelena vrata spet prosta (rezerva »vrata«). */
+  vrataPreverjena: number;
+  /** Slepi pregled 21 (9): zaporedne preverbe, v katerih omrezje tekocega streznika ni odobreno (ustavi sele druga - ARP ali VRRP ne utripa). */
+  neodobreno: number;
 };
+
+/** Koda napake asistenta za vmesnik (besedilo v jeziku vmesnika: telNapaka_<koda>); prazno = brez napake. */
+export type KodaNapakeAsistenta = "" | "naslov" | "vrata" | "omrezje" | "drugo";
 
 type Stanje = {
   tekoci: Tekoci | null; napaka: string; prijave: Map<string, Prijava>; veriga: Promise<unknown>; opozoriloKlicev: string;
@@ -122,9 +160,20 @@ type Stanje = {
   /** Tekoca priprava poti klicev (ena obljuba za vse klice) in njeno opozorilo (prazno, ce je vse v redu). */
   pripravaKlicev?: Promise<void> | null;
   opozoriloPripraveKlicev?: string;
+  /** Naloga 87 (R1-8b): kljuc releja ni berljiv (pokvarjen kljuc.pem) - Global Link ne tece, LAN tece; prikaz »napaka«. */
+  napakaKljucaReleja?: boolean;
   /** Za preizkuse: lazno omrezje za oglas DNS-SD. */
   omrezje?: Pick<MoznostiOglasa, "vticnica" | "maska" | "platforma">;
+  napakaKoda?: KodaNapakeAsistenta;
+  /** Naloga 15: za preizkuse lazni vmesniki in izvor privzete poti (sicer networkInterfaces in izvorPrivzetePoti). */
+  omrezjeNaslovov?: OmrezjeNaslovov | null;
+  /** Naloga 15: obcasno preverjanje naslova (zagon programa). */
+  nadzor?: ReturnType<typeof setInterval> | null;
+  /** Naloga 21 (N1): naslov v omrezju, ki ga lastnik se ni odobril (gumb »Uporabi ta naslov«); prazno = ni predloga. */
+  predlogNaslova?: string;
 };
+/** prehodi: MAC privzetih prehodov po vmesniku (prehodiVmesnikov); v preizkusih brez njih {} (nikoli pravi /proc). */
+type OmrezjeNaslovov = { vmesniki: () => NodeJS.Dict<NetworkInterfaceInfo[]>; izvor: () => Promise<string | null>; prehodi?: () => Promise<Record<string, string>> };
 const KLJUC = Symbol.for("lina.asistent.telefon");
 function stanje(): Stanje {
   const g = globalThis as { [KLJUC]?: Stanje };
@@ -190,6 +239,11 @@ function zaporedno<T>(delo: () => Promise<T>): Promise<T> {
 
 function pocistiPrijave(zdaj = Date.now()): void {
   for (const [k, p] of stanje().prijave) if (zdaj - p.cas > ROK_KODE_MS) stanje().prijave.delete(k);
+}
+
+/** Naloga 21 (N2): neporabljene QR (stanje »odprta«) ne veljajo vec; cakajoce in sprejete prijave ostanejo (telefon po »Dodaj« prevzame pot klicev). */
+function prekliciOdprte(): void {
+  for (const [k, p] of stanje().prijave) if (p.stanje === "odprta") stanje().prijave.delete(k);
 }
 
 const seznanitve: Seznanitve = {
@@ -264,27 +318,164 @@ async function ustavi(): Promise<void> {
   await ustaviPotKlicev();
 }
 
+/** Za preizkuse: lazni vmesniki in izvor privzete poti (null = pravo omrezje). */
+export function nastaviOmrezjeNaslovov(o: OmrezjeNaslovov | null): void {
+  stanje().omrezjeNaslovov = o;
+}
+const vmesniki = () => stanje().omrezjeNaslovov?.vmesniki() ?? networkInterfaces();
+const prehodi = (): Promise<Record<string, string>> => {
+  const o = stanje().omrezjeNaslovov;
+  return o ? (o.prehodi?.() ?? Promise.resolve({})) : prehodiVmesnikov();
+};
+// naloga 21 (N10): samo pravi LAN naslovi in prehodi (zacasni IPv6, docker/veth ne sprozijo ponovnega zagona streznika in releja) ter
+// ali je shranjeni naslov na kateremkoli vmesniku (tudi izven odtisLan: vEthernet, wg - slepi pregled 21, najdba 6)
+const odtisOmrezja = (v: NodeJS.Dict<NetworkInterfaceInfo[]>, p: Readonly<Record<string, string>>, naslov: string) =>
+  `${odtisLan(v, p)}#${naslovNaVmesniku(naslov, v) ? 1 : 0}`;
+const izvorPoti = () => stanje().omrezjeNaslovov?.izvor() ?? izvorPrivzetePoti();
+
+/**
+ * Naloga 21 (N1): ali je [naslov] v omrezju, ki ga je lastnik odobril. »ne-vem« = naslov je na vmesniku, a omrezja ni mogoce prepoznati
+ * (MAC prehoda se ni v ARP): nov streznik se takrat NE zazene doma, tekoci pa se zaradi tega ne ustavi.
+ */
+function odobritev(n: Nastavitve, naslov: string, v: NodeJS.Dict<NetworkInterfaceInfo[]>, p: Readonly<Record<string, string>>): "da" | "ne" | "ne-vem" {
+  if (naslovZanke(naslov)) return "da";
+  const o = omrezjeNaslova(naslov, v, p);
+  if (o === null) return naslovNaVmesniku(naslov, v) ? "ne-vem" : "ne";
+  return n.omrezja.includes(o) ? "da" : "ne";
+}
+
+/** Naloga 21 (N1): napaka zagona doma, ko omrezje ni odobreno (koda »omrezje«, rezerva samo Global Link). */
+const NEODOBRENO = "LINA_NEODOBRENO_OMREZJE";
+
+function vrstaNapake(e: unknown): Exclude<KodaNapakeAsistenta, ""> {
+  const c = (e as NodeJS.ErrnoException)?.code;
+  return c === "EADDRNOTAVAIL" ? "naslov" : c === "EADDRINUSE" ? "vrata" : c === NEODOBRENO ? "omrezje" : "drugo";
+}
+function nastaviNapako(e: unknown): void {
+  const v = vrstaNapake(e);
+  stanje().napakaKoda = v;
+  stanje().napaka = v === "vrata" ? "Vrata so zasedena." : v === "naslov" ? "Naslova ta racunalnik nima vec."
+    : v === "omrezje" ? "Omrezje ni odobreno." : (e as Error).message.slice(0, 200);
+}
+
+/** Naloga 21 (N3): rezerva »vrata« preveri prosta vrata najvec tako pogosto (spremenljivo samo za preizkuse). */
+export const nadzorVrat = { ms: 5 * 60_000 };
+
+/** Ali lahko na [naslov]:[vrata] zdaj poslusamo (poskusna vticnica, takoj zaprta); vsaka napaka = ne. */
+function prostaVrata(naslov: string, vrata: number): Promise<boolean> {
+  return new Promise((ok) => {
+    const s = createServer();
+    s.once("error", () => ok(false));
+    s.listen(vrata, naslov, () => s.close(() => ok(true)));
+  });
+}
+
+/**
+ * Naloga 15: shranjenega naslova ni vec na nobenem vmesniku (npr. Wi-Fi -> kabel) -> trenutni naslov lokalnega omrezja (izberiLanNaslov)
+ * se uporabi in shrani, brez uporabnikovega klika. Ce novega ni, ostane shranjeni (ko se omrezje vrne, velja spet).
+ * Naloga 21 (N1): samo, ce je nov naslov v omrezju, ki ga je lastnik ze odobril; sicer ostane shranjeni (rezerva) in lastnik dobi predlog.
+ */
+async function slediNaslovu(root: string, n: Nastavitve): Promise<Nastavitve> {
+  if (!n.vklop || naslovNaVmesniku(n.naslov, vmesniki())) return n;
+  const nov = izberiLanNaslov(vmesniki(), await izvorPoti());
+  const p = await prehodi();
+  // odtis brez prehoda (Windows) samodejnemu sledenju ne zadosca: isto podomrezje je lahko tuje omrezje (izrecno »Uporabi ta naslov« gre)
+  if (!nov || nov === n.naslov || odobritev(n, nov, vmesniki(), p) !== "da" || omrezjeNaslova(nov, vmesniki(), p)?.endsWith(`|${BREZ_PREHODA}`)) return n;
+  // isti zaklep kot seznam naprav (A-12), z novim branjem: ne prepise imen ali lastnikove sprotne izbire
+  return naSeznamu(async () => {
+    const m = await preberiNastavitve(root);
+    if (m.naslov !== n.naslov || !m.vklop) return m;
+    const z = { ...m, naslov: nov };
+    await writeJson(root, NASTAVITVE_ASISTENTA, z satisfies Nastavitve);
+    return z;
+  });
+}
+
+/**
+ * Naloga 15: ali je treba uskladiti zaradi omrezja (obcasno iz zagona programa). Zdrav streznik na naslovu, ki se obstaja, pusti
+ * pri miru (ponovni zagon bi zaprl okno kode in naloge). true = uskladitev je tekla.
+ */
+export async function preveriNaslovAsistenta(dir?: string): Promise<boolean> {
+  const root = resolveDataDir(dir);
+  const n = await preberiNastavitve(root);
+  if (!n.vklop) return false;
+  const t = stanje().tekoci;
+  const v = vmesniki();
+  const p = await prehodi();
+  const zdaj = Date.now();
+  // naloga 21 (N3): rezerva »vrata« ni trajna - najvec vsakih nadzorVrat.ms poskus na zelenih vratih; ponovni zagon SAMO, ce so res prosta
+  // (abs: ura, ki gre nazaj, preverbe ne odlozi za dni - slepi pregled 21, najdba 11)
+  // slepi pregled 26r krog 3 (K3-1): samo v odobrenem omrezju - v tujem poskusna vticnica ne poslusa na LAN in prosta vrata ne
+  // sprozijo ponovnega zagona (nov zagon bi tam spet koncal v rezervi)
+  const vrata = !!t && t.rezerva === "vrata" && Math.abs(zdaj - t.vrataPreverjena) >= nadzorVrat.ms
+    && odobritev(n, t.zeleniNaslov, v, p) === "da"
+    && (t.vrataPreverjena = zdaj, await prostaVrata(t.zeleniNaslov, t.zelenaVrata));
+  // naloga 21 (N1): tekoci streznik doma se ustavi, ce omrezje NI odobreno (npr. isti naslov za drugim prehodom) v dveh zaporednih
+  // preverbah; »ne-vem« ga ne ustavi
+  // stevec ponastavi samo »da«: izmenicna »ne« in »ne-vem« v tujem omrezju streznika ne pustita teci (slepi pregled 21b, 2)
+  if (t && t.rezerva === null) { const o = odobritev(n, t.naslov, v, p); t.neodobreno = o === "da" ? 0 : o === "ne" ? t.neodobreno + 1 : t.neodobreno; }
+  const treba = !t || vrata
+    // CRR1: tudi rezerva »vrata« - izginotje shranjenega naslova spremeni odtis (#0), preverba vrat na odsotnem naslovu tega ne vidi
+    || (t.rezerva !== null && odtisOmrezja(v, p, t.zeleniNaslov) !== t.omrezje)
+    || (t.rezerva === null && (!naslovNaVmesniku(t.naslov, v) || t.neodobreno >= 2));
+  if (treba) await uskladiAsistenta(root, { zamenjajRezervoVrat: vrata });
+  return treba;
+}
+
+/** Naloga 15: preverjanje naslova vsakih [ms] (zagon programa); ponovni klic zamenja prejsnji casovnik. */
+export function zacniNadzorNaslova(dir?: string, ms = 30_000): void {
+  const root = resolveDataDir(dir);
+  if (stanje().nadzor) clearInterval(stanje().nadzor!);
+  const i = setInterval(() => { void preveriNaslovAsistenta(root).catch(() => undefined); }, ms);
+  i.unref?.();
+  stanje().nadzor = i;
+}
+
 /** Uskladi tekoci streznik z nastavitvami (zagon Line, sprememba nastavitev). Napaka zagona se zapomni za prikaz. */
-export function uskladiAsistenta(dir?: string): Promise<void> {
+export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolean } = {}): Promise<void> {
   return zaporedno(async () => {
     const root = resolveDataDir(dir);
-    const n = await preberiNastavitve(root);
+    const n = await slediNaslovu(root, await preberiNastavitve(root));
+    const v = vmesniki();
+    const p = await prehodi();
+    const dovoljeno = odobritev(n, n.naslov, v, p);
+    // naloga 21 (N1): predlog za »Uporabi ta naslov« - shranjeni naslov na neodobrenem omrezju ali trenutni naslov lokalnega omrezja;
+    // izracunan pred vejo »tece ze«, da ob menjavi neodobrenega omrezja ni zastarel (slepi pregled 21, najdba 5)
+    const predlog = dovoljeno === "da" ? null : naslovNaVmesniku(n.naslov, v) ? n.naslov : izberiLanNaslov(v, await izvorPoti());
+    stanje().predlogNaslova = predlog ?? "";
     const t = stanje().tekoci;
-    if (t && (!n.vklop || t.naslov !== n.naslov || t.vrata !== n.vrata || t.globalLink !== n.globalLink)) await ustavi();
+    if (t && (!n.vklop || t.zeleniNaslov !== n.naslov || t.zelenaVrata !== n.vrata || t.globalLink !== n.globalLink
+      // rezerva zaradi naslova: naslov je spet tu; doma dosegljiv: vezani naslov je izginil ali omrezje ni (vec) odobreno (N1);
+      // rezerva »vrata« samo po poskusu na prostih vratih (N3), sicer rele ne utripa (spremenjen razlog spodaj, brez ponovnega zagona)
+      || (t.rezerva === "naslov" ? naslovNaVmesniku(n.naslov, v)
+        : t.rezerva === "omrezje" ? dovoljeno === "da"
+          : t.rezerva === "vrata" ? o.zamenjajRezervoVrat === true
+            : !naslovNaVmesniku(t.naslov, v) || (dovoljeno === "ne" && t.neodobreno >= 2)))) await ustavi();
     if (!n.vklop || stanje().tekoci) {
-      if (!n.vklop) stanje().napaka = "";
-      // tece ze: pot klicev se zagotovi znova (ce je OpenLine med tem padel); ob izklopu jo je ustavil ustavi()
+      if (!n.vklop) { stanje().napaka = ""; stanje().napakaKoda = ""; stanje().predlogNaslova = ""; }
+      // tece ze: pot klicev se zagotovi znova (ce je OpenLine med tem padel); ob izklopu jo je ustavil ustavi(); v rezervi ne (127.0.0.1)
       const tek = stanje().tekoci;
-      if (tek) void pripraviPotKlicev(root, tek.naslov);
+      if (tek) tek.omrezje = odtisOmrezja(v, p, n.naslov); // ista sprememba omrezja ne sprozi uskladitve vsakih 30 s
+      // CRR3-2: rezerva »vrata« pokaze razlog, ki bi ga dal nov zagon (neodobreno omrezje -> »omrezje« z gumbom za odobritev, brez
+      // naslova -> »naslov«, spet odobreno -> »vrata«). Spremeni se SAMO prikaz: rezerva ostane »vrata« (127.0.0.1 + rele, nadzor vrat),
+      // zato ni ponovnega zagona ne tja ne nazaj in naloge Global Linka ostanejo (slepi pregled 26r, N1 in krog 2 N0); »ne-vem« prikaza
+      // ne spremeni (naloga 21 N1)
+      if (tek?.rezerva === "vrata" && dovoljeno !== "ne-vem") {
+        nastaviNapako(Object.assign(new Error(""), { code: dovoljeno === "da" ? "EADDRINUSE" : predlog !== null ? NEODOBRENO : "EADDRNOTAVAIL" }));
+      }
+      if (tek && !tek.rezerva) void pripraviPotKlicev(root, tek.naslov);
       return;
     }
     try {
       const k = await preberiKanal(root);
       // pregled 6: kljuc releja PRED izvajalcem in casovnikom (napaka tu ne pusti odprtih virov)
-      const kljucR = n.globalLink ? await kljucReleja(root) : null;
+      // naloga 87 (R1-8b): pokvarjen kljuc releja ustavi samo Global Link, ne strežnika za domace omrezje (prej je padel ves zagon)
+      stanje().napakaKljucaReleja = false;
+      const kljucR = n.globalLink ? await kljucReleja(root).catch(() => { stanje().napakaKljucaReleja = true; return null; }) : null;
       let krog: ReadonlySet<string> = new Set(k.dovoljene.keys());
-      const izvajalec = new IzvajalecClaudeCode({
-        pot: potVticnice(root, process.platform, k.imeCevi),
+      const claudeIzvajalec = new IzvajalecClaudeCode({
+        // naloga 88: pot ob povezavi (na Windows ime cevi nastane sele s pripraviKanal; brez zetona se povezava sploh ne zacne)
+        pot: async () => potVticnice(root, process.platform, (await preberiKanal(root)).imeCevi),
         zeton: async () => (await preberiKanal(root)).zeton,
         ozjiKrog: () => krog,
         // orodje dodatki v Claude Code: stanje/n8n_seznam takoj, preklop in n8n ustvarjanje/zagon samo po podpisani odobritvi naprave
@@ -302,16 +493,20 @@ export function uskladiAsistenta(dir?: string): Promise<void> {
         dovoljenZagonN8n: async (tok, naprava) =>
           !!(await najdiDovoljenje(root, "n8n-zagon", { tok }, { naprava, kljuci: (await preberiKanal(root)).dovoljene })),
       });
+      const orkestratorIzvajalec = new IzvajalecOrkestrator({ root });
+      const izvajalec = new IzvajalecLina({ orkestrator: orkestratorIzvajalec, claude: claudeIzvajalec });
       const osvezi = setInterval(() => { void preberiKanal(root).then((x) => { krog = new Set(x.dovoljene.keys()); }).catch(() => undefined); }, 3000);
       osvezi.unref?.();
       let pisanje: Promise<unknown> = Promise.resolve();
       const varovalka = new VarovalkaKode({
+        krat: SKUPNO_KRAT, // naloga 21 (N2): skupna meja cez vse vire; vsak vir ima svojo varovalko z mejami Linka (koda-seznanitev.ts)
         stanje: await readJsonFile<unknown>(root, VAROVALKA_KODE).catch(() => null),
         shrani: (st) => { pisanje = pisanje.then(() => writeJson(root, VAROVALKA_KODE, st)).catch(() => undefined); },
       });
       let streznik: AsistentStreznik | null = null;
       const koda = new SeznanitevSKodo({ varovalka, odtis: () => streznik?.odtis ?? "" });
-      koda.obOdprtju = () => zacniOglas(n.naslov, n.vrata);
+      // oglas na dejansko vezanem naslovu (ne na naslovu iz nastavitev ob zagonu); v rezervi ni oglasa
+      koda.obOdprtju = () => { const tt = stanje().tekoci; if (tt && tt.koda === koda && !tt.rezerva) zacniOglas(tt.naslov, tt.vrata); };
       koda.obZaprtju = ustaviOglas;
       // ocena cilja ob izidu agenta: samo predlog na telefon, nadaljevanje podpise naprava (cilj-naloge.server.ts)
       const sCiljem = ovijCilj(izvajalec, oceniZModelom(() => pogovorBrain(root), undefined, () => dovoliOcenoIzida(root)));
@@ -335,7 +530,9 @@ export function uskladiAsistenta(dir?: string): Promise<void> {
       // Naloge agentov na racunalniku (24. 11. 2026): vrsta, dodelitev (= potrditev za en zagon) in preklic s podpisom naprave
       const agentiNaloge = {
         stanje: () => telefonStanjeNalog(root),
-        dodeli: (agent: string, mapa: string, besedilo: string, pogoj: string) => telefonDodeli(root, agent, mapa, besedilo, pogoj),
+        // naloga 18: stikalo se prebere ob vsaki dodelitvi (izklop: naloga caka potrditev na racunalniku)
+        dodeli: async (agent: string, mapa: string, besedilo: string, pogoj: string) =>
+          telefonDodeli(root, agent, mapa, besedilo, pogoj, {}, new Date(), { samodejno: (await preberiNastavitve(root)).samodejniAgenti }),
         preklici: (id: string) => telefonPreklici(root, id),
       };
       // Vprasanja agentov (naloga 23): odprta vprasanja in dnevnik dela; odgovor s podpisom naprave (streznik ga preveri)
@@ -343,10 +540,35 @@ export function uskladiAsistenta(dir?: string): Promise<void> {
         stanje: async () => telefonVprasanja(root),
         odgovori: (id: string, odlocitev: string, zgostitev: string, naprava: string) => telefonOdgovor(root, id, odlocitev, zgostitev, naprava),
       };
-      streznik = new AsistentStreznik({ root, naslov: n.naslov, vrata: n.vrata, izvajalec: sCiljem, seznanitve, koda, dodatki, gradnje, agentiNaloge, vprasanjaAgentov,
-        omogociOddaljeno: n.globalLink, rele: () => kljucR?.id ?? null });
+      const omrezje = odtisOmrezja(v, p, n.naslov);
+      const novStreznik = (naslov: string, vrata: number) => new AsistentStreznik({ root, naslov, vrata, izvajalec: sCiljem, seznanitve, koda, dodatki, gradnje,
+        agentiNaloge, vprasanjaAgentov, omogociOddaljeno: n.globalLink, rele: () => kljucR?.id ?? null,
+        // NALOGA-76: »Ustavi vse« z naprave ozjega kroga (podpis preveri streznik)
+        ustaviVse: async (naprava: string) => (await import("./ustavi-vse.server.ts")).ustaviVseZNaprave(root, naprava),
+        // naloga 18: stikalo se prebere ob vsaki nalogi (izklop velja takoj); streznik klice samo po preverbi podpisa naprave
+        // brez potrjenega opozorila ob prvem zagonu agentov (lastnik 24. 11.) Lina ne zazene nobenega agenta - tudi seje ne (slepi pregled 18 N6)
+        odpriSejoClaude: async () => !(await preberiNastavitve(root)).samodejniAgenti ? { ok: false, razlog: "izklopljeno" }
+          : !(await opozoriloPotrjeno(root)) ? (zapisiRazlogSeje(root, "opozorilo"), { ok: false, razlog: "opozorilo" }) : odpriSejoClaude(root) });
       try {
-        const { naslov, vrata, odtis } = await streznik.zazeni();
+        let rezerva: Tekoci["rezerva"] = null;
+        let napakaLan: unknown = null;
+        let zagnan: { naslov: string; vrata: number; odtis: string };
+        try {
+          // naloga 21 (N1): doma (zasebni naslov) samo v odobrenem omrezju; sicer nic ne poslusa na tem omrezju (in OpenLine se ne zazene)
+          if (dovoljeno !== "da" && predlog !== null) throw Object.assign(new Error("Omrezje ni odobreno."), { code: NEODOBRENO });
+          streznik = novStreznik(n.naslov, n.vrata);
+          zagnan = await streznik.zazeni();
+        } catch (e) {
+          // Naloga 15: Global Link ni odvisen od lokalnega naslova - streznik brez LAN vticnice (127.0.0.1, prosta vrata) za kanale releja
+          const v = vrstaNapake(e);
+          if (v === "drugo" || !kljucR || !stanje().rele) throw e;
+          await streznik?.ustavi();
+          streznik = novStreznik("127.0.0.1", 0);
+          zagnan = await streznik.zazeni();
+          rezerva = v;
+          napakaLan = e;
+        }
+        const { naslov, vrata, odtis } = zagnan;
         const s = streznik;
         // Global Link: na releju so dovoljene samo naprave, ki jih je lastnik dodal (id iz kljuca, kot v Safeer Linku)
         const povezavaReleja = stanje().rele;
@@ -357,17 +579,21 @@ export function uskladiAsistenta(dir?: string): Promise<void> {
           sprejmi: (d) => s.sprejmiOddaljeno(d, "rele"),
         }) : null;
         rele?.zazeni();
-        stanje().tekoci = { streznik, izvajalec, osvezi, naslov, vrata, odtis, koda, varovalka, rele, globalLink: n.globalLink };
-        stanje().napaka = "";
-        void pripraviPotKlicev(root, naslov); // v ozadju: uporabnik ne caka; napaka postane opozorilo
+        stanje().tekoci = { streznik, izvajalec, osvezi, naslov, vrata, odtis, koda, varovalka, rele, globalLink: n.globalLink,
+          zeleniNaslov: n.naslov, zelenaVrata: n.vrata, rezerva, omrezje, vrataPreverjena: Date.now(), neodobreno: 0 };
+        if (rezerva) nastaviNapako(napakaLan); // vidno v Poveži telefon: doma telefon Line ne doseze, Global Link tece
+        else {
+          stanje().napaka = "";
+          stanje().napakaKoda = "";
+          void pripraviPotKlicev(root, naslov); // v ozadju: uporabnik ne caka; napaka postane opozorilo
+        }
       } catch (e) {
         clearInterval(osvezi);
         izvajalec.zapri();
         throw e;
       }
     } catch (e) {
-      const c = (e as NodeJS.ErrnoException).code;
-      stanje().napaka = c === "EADDRINUSE" ? "Vrata so zasedena." : c === "EADDRNOTAVAIL" ? "Naslova ta racunalnik nima vec." : (e as Error).message.slice(0, 200);
+      nastaviNapako(e);
     }
   });
 }
@@ -377,13 +603,24 @@ export type StanjeAsistenta = {
   /** Global Link (naloga 22): nastavitev in dejansko stanje povezave z relejem (izklopljen, povezujem, povezan, napaka). */
   globalLink: boolean;
   globalLinkStanje: StanjeAgenta;
+  /** Naloga 18: Lina sama odpre Claude Code in zazene agente za naloge, potrjene na telefonu. */
+  samodejniAgenti: boolean;
+  /** Naloga 18: zadnji neuspel samodejni zagon seje Claude Code (ni-terminala, ni-claude, omejitev, napaka); prazno = brez napake. */
+  zagonClaude: RazlogSeje | "";
   /** Izid Claude Code gre k ponudniku modela v oceno (S1). */
   ocenaIzida: boolean;
   naslov: string;
   vrata: number;
   naslovi: string[];
+  /** Streznik sprejema telefon doma (v rezervi samo Global Link: false). */
   tece: boolean;
   napaka: string;
+  /** Naloga 15: koda napake za besedilo v jeziku vmesnika (telNapaka_<koda>). */
+  napakaKoda: KodaNapakeAsistenta;
+  /** Naloga 15: lokalnega naslova ni (ali vrata zasedena), tece samo Global Link. */
+  samoGlobalLink: boolean;
+  /** Naloga 21 (N1): naslov v omrezju, ki ga lastnik se ni odobril (gumb »Uporabi ta naslov«); prazno = ni predloga. */
+  predlogNaslova: string;
   odtis: string;
   claudeCode: boolean;
   cakajo: Array<{ koda: string; id: string; ime: string }>;
@@ -410,7 +647,11 @@ export async function stanjeAsistenta(token: string | null, dir?: string): Promi
   const ozjiKrog: string[] = [];
   for (const [koda, p] of stanje().prijave) if (p.stanje === "caka" && p.naprava && await jeClanKroga(p.naprava.kljuc, p.naprava.id)) ozjiKrog.push(koda);
   return {
-    vklop: n.vklop, ocenaIzida: n.ocenaIzida, globalLink: n.globalLink, globalLinkStanje: t?.rele?.stanje ?? "izklopljen", naslov: n.naslov, vrata: n.vrata, naslovi: zasebniNaslovi(), tece: !!t, napaka: stanje().napaka, odtis: t?.odtis ?? "",
+    vklop: n.vklop, ocenaIzida: n.ocenaIzida, globalLink: n.globalLink, globalLinkStanje: t?.rele?.stanje ?? (n.globalLink && stanje().napakaKljucaReleja ? "napaka" : "izklopljen"), samodejniAgenti: n.samodejniAgenti, zagonClaude: zadnjiRazlogSeje(root), naslov: n.naslov, vrata: n.vrata, naslovi: zasebniNaslovi(vmesniki()), tece: !!t && !t.rezerva, napaka: stanje().napaka,
+    napakaKoda: stanje().napakaKoda ?? "", samoGlobalLink: !!t?.rezerva, predlogNaslova: !n.vklop ? ""
+      // naloga 33: na 127.0.0.1 (privzeta rezerva sveze namestitve) telefon doma Line ne najde; predlog je sproti izracunan naslov privzete
+      // poti (brez docker/bridge), preklop je se vedno samo lastnikov klic »Uporabi domace omrezje« (N1), nikoli samodejno
+      : naslovZanke(n.naslov) ? izberiLanNaslov(vmesniki(), await izvorPoti()) ?? "" : stanje().predlogNaslova ?? "", odtis: t?.odtis ?? "",
     claudeCode: t ? await t.izvajalec.razpolozljiv().catch(() => false) : false,
     cakajo,
     ozjiKrog,
@@ -422,11 +663,37 @@ export async function stanjeAsistenta(token: string | null, dir?: string): Promi
   };
 }
 
-/** Lastnik vklopi ali izklopi telefon in izbere zasebni naslov in vrata. */
-export async function shraniAsistenta(token: string | null, vnos: { vklop?: unknown; naslov?: unknown; vrata?: unknown; ocenaIzida?: unknown; globalLink?: unknown }, dir?: string): Promise<StanjeAsistenta> {
+/** Naloga 16: telefon za oznako linije. povezan = ziva povezava s potjo klicev; seznanjen = telefon je dodan, zive povezave ni ali je ne vemo. */
+export type TelefonLinije = "povezan" | "seznanjen" | "ne";
+
+/**
+ * Naloga 16 (lastnik 25. 11. 2026: »Čeprav je telefon povezan je Linija zaprta«): stanje telefona za oznako linije. Racunalnik ne ve,
+ * ali Lina na telefonu klice sprejema (telefon tega ne javi), zato nikoli ne trdimo »zaprta«, ce je telefon dodan.
+ */
+export async function telefonZaLinijo(token: string | null, dir?: string, telefoni: typeof telefoniOpenLine = telefoniOpenLine): Promise<TelefonLinije> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
-  if (typeof vnos.naslov === "string" && !zasebniNaslovi().includes(vnos.naslov)) throw new Error("Izberite naslov tega racunalnika v domacem omrezju.");
+  const ol = await telefoni(root);
+  if (ol && ol.povezanih > 0) return "povezan";
+  if (ol && ol.naprav > 0) return "seznanjen";
+  // pregled 16 (6): napaka branja kanala ni »ni telefona« (to bi pokazalo »zaprta«): ne vemo -> seznanjen (nevtralno, ne »zaprta«)
+  const naprav = await preberiKanal(root).then((k) => k.dovoljene.size, () => -1);
+  return naprav !== 0 ? "seznanjen" : "ne";
+}
+
+/**
+ * Lastnik vklopi ali izklopi telefon in izbere zasebni naslov in vrata. Naloga 21 (N1): odobriOmrezje: true (gumb »Shrani« ali
+ * »Uporabi ta naslov«) shrani omrezje izbranega naslova kot lastnikovo; stikala tega ne storijo (en klik na stikalo ne odobri tujega omrezja).
+ */
+export async function shraniAsistenta(token: string | null, vnos: { vklop?: unknown; naslov?: unknown; vrata?: unknown; ocenaIzida?: unknown; globalLink?: unknown; samodejniAgenti?: unknown; odobriOmrezje?: unknown }, dir?: string): Promise<StanjeAsistenta> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  if (typeof vnos.naslov === "string" && !zasebniNaslovi(vmesniki()).includes(vnos.naslov)) throw new Error("Izberite naslov tega racunalnika v domacem omrezju.");
+  let odobri: string | null = null;
+  if (vnos.odobriOmrezje === true && typeof vnos.naslov === "string" && !naslovZanke(vnos.naslov)) {
+    odobri = omrezjeNaslova(vnos.naslov, vmesniki(), await prehodi());
+    if (odobri === null) throw new Error("Omrezja se ni mogoce prepoznati (prehod se ni znan). Poskusite znova cez nekaj sekund.");
+  }
   // isti zaklep kot seznam naprav (A-12): branje-sprememba-zapis se ne prepleta z odlociSeznanitev ali odstraniNapravo
   await naSeznamu(async () => {
     const n = await preberiNastavitve(root);
@@ -436,6 +703,8 @@ export async function shraniAsistenta(token: string | null, vnos: { vklop?: unkn
       ...n, vklop: vnos.vklop === undefined ? n.vklop : vnos.vklop === true, naslov: typeof vnos.naslov === "string" ? vnos.naslov : n.naslov, vrata,
       ocenaIzida: typeof vnos.ocenaIzida === "boolean" ? vnos.ocenaIzida : n.ocenaIzida,
       globalLink: typeof vnos.globalLink === "boolean" ? vnos.globalLink : n.globalLink,
+      samodejniAgenti: typeof vnos.samodejniAgenti === "boolean" ? vnos.samodejniAgenti : n.samodejniAgenti,
+      omrezja: odobri === null ? n.omrezja : [...n.omrezja.filter((x) => x !== odobri), odobri].slice(-NAJVEC_OMREZIJ),
     } satisfies Nastavitve);
   });
   await uskladiAsistenta(root);
@@ -487,7 +756,11 @@ async function potKlicev(root: string, t: Tekoci, openline: typeof povabiloOpenL
   }
 }
 
-export type Povabilo = { vsebina: string; svg: string; velja: number; klici: boolean; opozorilo: string };
+/** Naloga 15: v rezervi (samo Global Link) QR in koda ne izdata naslova 127.0.0.1, ki ga telefon ne doseze. */
+const NI_LAN_SEZNANITEV = "Racunalnik nima naslova v domacem omrezju; seznanjanje doma ni mogoce (Global Link tece).";
+
+/** koda = enkratna koda tega QR (linakoda); zaslon z njo ob odhodu preklice samo svoj QR (CRR2). */
+export type Povabilo = { vsebina: string; koda: string; svg: string; velja: number; klici: boolean; opozorilo: string };
 
 /**
  * Nova enkratna koda in QR; samo ko streznik asistentke tece. QR nosi SAMO asistentko (T1-S1): koda OpenLine se izda sele ob
@@ -498,13 +771,16 @@ export async function zacniSeznanitev(token: string | null, dir?: string): Promi
   await requireOwner(token, root);
   const t = stanje().tekoci;
   if (!t) throw new Error("Najprej vklopite telefon za asistentko.");
+  if (t.rezerva) throw new Error(NI_LAN_SEZNANITEV);
   await pocakajPotKlicev(root, t.naslov); // pot klicev tece ze od vklopa; to jo zagotovi, ce je med tem padla
   pocistiPrijave();
+  // naloga 21 (N2): nov QR preklice prejsnjega neporabljenega (samodejna osvezitev ne pusti vec veljavnih QR hkrati)
+  prekliciOdprte();
   const koda = randomBytes(16).toString("base64url");
   const zdaj = Date.now();
   stanje().prijave.set(koda, { stanje: "odprta", cas: zdaj });
   const vsebina = vsebinaQr({ naslov: t.naslov, vrata: t.vrata, odtis: t.odtis, koda }, null, zdaj + ROK_KODE_MS);
-  return { vsebina, svg: svgQr(kodaQr(vsebina)), velja: ROK_KODE_MS, klici: (await stanjeOpenLine(root)).povezan, opozorilo: "" };
+  return { vsebina, koda, svg: svgQr(kodaQr(vsebina)), velja: ROK_KODE_MS, klici: (await stanjeOpenLine(root)).povezan, opozorilo: "" };
 }
 
 /**
@@ -516,6 +792,7 @@ export async function zacniSeznanitevSKodo(token: string | null, dir?: string): 
   await requireOwner(token, root);
   const t = stanje().tekoci;
   if (!t) throw new Error("Najprej vklopite telefon za asistentko.");
+  if (t.rezerva) throw new Error(NI_LAN_SEZNANITEV);
   await pocakajPotKlicev(root, t.naslov);
   const { koda, do: doMs } = t.koda.odpri();
   return { koda, do: doMs, klici: (await stanjeOpenLine(root)).povezan, opozorilo: "" };
@@ -529,6 +806,15 @@ export async function vnesiKodoTelefona(token: string | null, pairId: unknown, k
   if (!t || typeof pairId !== "string" || typeof koda !== "string") throw new Error("Ta telefon ne caka vec na kodo.");
   t.koda.vnesiKodo(pairId, koda);
   return stanjeAsistenta(token, root);
+}
+
+/**
+ * Naloga 21 (N2): lastnik zapusti zaslon »Poveži telefon« - neporabljeni QR ne velja vec (cakajoce prijave ostanejo).
+ * CRR2: samo QR tega zaslona (koda iz Povabilo): zaslon, ki odide za drugim, ne preklice QR, ki ga drugi zaslon se kaze.
+ */
+export async function prekliciSeznanitev(token: string | null, koda: unknown, dir?: string): Promise<void> {
+  await requireOwner(token, resolveDataDir(dir));
+  if (typeof koda === "string" && stanje().prijave.get(koda)?.stanje === "odprta") stanje().prijave.delete(koda);
 }
 
 /** Lastnik zapre okno s kodo (koda ne velja vec). */
@@ -548,6 +834,7 @@ export async function odkleniPovezovanje(token: string | null, dir?: string): Pr
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   stanje().tekoci?.varovalka.ponastavi();
+  stanje().tekoci?.koda.ponastaviVire();
   return stanjeAsistenta(token, root);
 }
 
@@ -609,7 +896,7 @@ export async function odlociSeznanitev(token: string | null, koda: unknown, spre
     const t = stanje().tekoci;
     stanje().opozoriloKlicev = "";
     p.klici = null;
-    if (t) {
+    if (t && !t.rezerva) {
       const { klici, opozorilo } = await potKlicev(root, t, openline, rokKlicevMs);
       p.klici = klici ? { url: klici.url, code: klici.koda, fp: klici.odtis } : null;
       stanje().opozoriloKlicev = opozorilo;
@@ -642,6 +929,9 @@ export async function ponastaviAsistenta(): Promise<void> {
   await ustavi();
   stanje().prijave.clear();
   stanje().napaka = "";
+  stanje().napakaKoda = "";
   stanje().opozoriloKlicev = "";
   stanje().opozoriloPripraveKlicev = "";
+  if (stanje().nadzor) clearInterval(stanje().nadzor!);
+  stanje().nadzor = null;
 }

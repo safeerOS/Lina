@@ -1,7 +1,10 @@
 // Kanal Lina -> Claude Code (NALOGA-lina-kanal-claude-code.md, razdelek 4; neodvisni pregled 14. 11. 2026, N1-N10).
 // Pravi podproces kanala (scripts/kanal-claude.mts), prava Unix vticnica, lazni Claude Code na stdio, izmisljene naprave s
 // pravimi kljuci EC P-256. Vsako varovalo je preverjeno z umikom v kopiji (orodja/lina-kanal-mutacije.py).
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
+import { jeWindows } from "./platforma.server.ts";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createPrivateKey, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -43,6 +46,8 @@ import { najdiDovoljenje, obsegIzPrikaza, prekliciDovoljenje, zapisiDovoljenje }
 import { ORODJE_DODATKI, opisDodatka, predogledDodatka } from "./kanal-claude.ts";
 
 const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+// naloga 97: relativna pot vedno z »/« (na Windows path.relative da »\\« in filtri z »/« bi tiho ne ujeli nicesar)
+const relKorena = (f: string) => path.relative(KOREN, f).split(path.sep).join("/");
 const SKRIPTA = path.join(KOREN, "scripts", "kanal-claude.mts");
 
 type Naprava = NapravaKroga & { zasebni: KeyObject };
@@ -74,7 +79,7 @@ const dokazUstavitve = (d: Naprava, id: string) => dokaz(d, (c, e) => nizUstavit
 const dokazNadaljevanja = (d: Naprava, id: string, besedilo: string, podpisal = d) =>
   dokaz(podpisal, (c, e) => nizNadaljevanja(id, d.id, besedilo, c, e));
 
-async function caka(pogoj: () => boolean, ms = 5000): Promise<void> {
+async function caka(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > konec) throw new Error("rok cakanja potekel");
@@ -114,6 +119,9 @@ function zagonKanala(dir: string, okolje: Record<string, string> = {}) {
 async function zazeniKanal(o: { krog?: Naprava[]; okolje?: Record<string, string>; pripravi?: boolean; init?: boolean; dir?: string } = {}): Promise<Kanal> {
   const dir = o.dir ?? (await mkdtemp(path.join(tmpdir(), "lk-")));
   if (o.pripravi !== false) await pripraviKanal(o.krog ?? [ANA, BOR], dir);
+  // naloga 88: pot PRED zagonom kanala (na Windows ime cevi iz nastavitve; brez nastavitve cevi ni, pot ostane prazna)
+  const { imeCevi } = await preberiKanal(dir);
+  const pot = (() => { try { return potVticnice(dir, undefined, imeCevi); } catch { return ""; } })();
   const p = zagonKanala(dir, o.okolje);
   const izhodi: Array<Record<string, any>> = [];
   let ostanek = "";
@@ -130,7 +138,7 @@ async function zazeniKanal(o: { krog?: Naprava[]; okolje?: Record<string, string
   p.stderr!.on("data", (k) => { napake += String(k); });
   const poslji = (x: unknown) => { p.stdin!.write((typeof x === "string" ? x : JSON.stringify(x)) + "\n"); };
   const k: Kanal = {
-    p, dir, pot: potVticnice(dir), izhod: izhodi, napake: () => napake, poslji,
+    p, dir, pot, izhod: izhodi, napake: () => napake, poslji,
     obvestila: (m) => izhodi.filter((x) => x.method === m),
     pospravi: async () => {
       if (p.exitCode === null && p.signalCode === null) await izhod(p, 1);
@@ -336,7 +344,8 @@ test("4.2 / N3 prijava: brez dokaza, z napacnim dokazom ali brez prijave zavrnje
   });
   const zeton = randomBytes(32).toString("base64url");
   try {
-    const pot = path.join(dir, "lazni.sock");
+    // naloga 97: na Windows je kanal imenovana cev (Unix vticnice na poti datoteke tam ni: listen EACCES)
+    const pot = jeWindows() ? `\\\\?\\pipe\\lina-lazni-${randomBytes(8).toString("hex")}` : path.join(dir, "lazni.sock");
     await new Promise<void>((ok) => lazni.listen(pot, ok));
     const l = new IzvajalecClaudeCode({ pot, zeton: async () => zeton, ozjiKrog: () => new Set([ANA.id]) });
     assert.equal(await l.razpolozljiv(), false);
@@ -387,8 +396,8 @@ test("4.3 / N8 vticnica 0600 v mapi 0700; mapa kanala ali koren kot simbolna pov
   { skip: process.platform === "win32" }, async () => {
   const k = await zazeniKanal();
   try {
-    assert.equal(statSync(k.pot).mode & 0o777, 0o600);
-    assert.equal(statSync(path.dirname(k.pot)).mode & 0o777, 0o700);
+    assertNacin(statSync(k.pot).mode, 0o600);
+    assertNacin(statSync(path.dirname(k.pot)).mode, 0o700);
     assert.equal(statSync(k.pot).isSocket(), true);
   } finally {
     await k.pospravi();
@@ -432,7 +441,7 @@ test("4.3 / N8 vticnica 0600 v mapi 0700; mapa kanala ali koren kot simbolna pov
     // pripraviKanal nove mape jo ustvari 0700 (ne 0755)
     const nova = path.join(await mapa("lk-nova-"), "lina");
     await pripraviKanal([ANA], nova);
-    assert.equal(statSync(nova).mode & 0o777, 0o700);
+    assertNacin(statSync(nova).mode, 0o700);
   } finally {
     for (const d of zacasne) await rm(d, { recursive: true, force: true });
   }
@@ -472,7 +481,7 @@ test("4.4 pot tajnice (vsi vhodi klica) nima nobene poti do kanala ali asistentk
   assert.ok(tajnica.size > 20, `premalo datotek (${tajnica.size}): preizkus bi bil prazen`);
   // T1-S2: vsi moduli poti telefona (tudi novi: OpenLine povabilo, koda, varovalka, SPAKE2, oglas mDNS, QR) in vhoda, ki ju zazene
   // (zagon.server.ts, functions.ts), so za pot klica prepovedani
-  const prepovedane = [...tajnica].filter((f) => PREPOVEDANO_ZA_KLIC.test(path.relative(KOREN, f)));
+  const prepovedane = [...tajnica].filter((f) => PREPOVEDANO_ZA_KLIC.test(relKorena(f)));
   assert.deepEqual(prepovedane, []);
 });
 
@@ -490,7 +499,7 @@ test("4.4 T1-S2: pot telefona ne uvaza poti klica, in poti klica v ISTEM procesu
     "src/lib/lina/oddaljeni-prehod.server.ts",
   ]);
   assert.ok(telefon.size > 20, `premalo datotek (${telefon.size}): preizkus bi bil prazen`);
-  const klic = [...telefon].map((f) => path.relative(KOREN, f)).filter((f) => /src\/lib\/lina\/(service\.server|voice\.server|twilio\.server|live\/)|src\/routes\/api\/voice/.test(f));
+  const klic = [...telefon].map((f) => relKorena(f)).filter((f) => /src\/lib\/lina\/(service\.server|voice\.server|twilio\.server|live\/)|src\/routes\/api\/voice/.test(f));
   assert.deepEqual(klic, []);
   // kdo sploh uvaza module poti telefona (razen njih samih): zagon.server.ts, functions.ts in locen zagon za zivi preizkus (scripts/asistent-streznik.mts)
   const telefonskiModuli = /(?:from|import)\s*\(?\s*["'][^"']*(asistent-telefon\.server|asistent-streznik\.server|openline-povabilo\.server|koda-seznanitev|varovalka-kode|spake2|mdns-oglas\.server|\/qr)(\.ts)?["']/;
@@ -500,7 +509,7 @@ test("4.4 T1-S2: pot telefona ne uvaza poti klica, in poti klica v ISTEM procesu
       const p = path.join(mapa, ime.name);
       if (ime.isDirectory()) { if (ime.name !== "node_modules" && ime.name !== ".output") poisci(p); continue; }
       if (!/\.(ts|tsx|mts)$/.test(ime.name) || /\.test\./.test(ime.name)) continue;
-      const r = path.relative(KOREN, p);
+      const r = relKorena(p);
       if (/src\/lib\/lina\/(asistent-telefon|asistent-streznik|asistent|kanal-claude|openline-povabilo|openline-zagon|openline-veza|oddaljeni-prehod|koda-seznanitev|varovalka-kode|spake2|mdns-oglas|qr|skupni-vektorji)/.test(r)) continue;
       if (telefonskiModuli.test(readFileSync(p, "utf8"))) uvazalci.push(r);
     }
@@ -517,7 +526,7 @@ test("4.4 T1-S2: pot telefona ne uvaza poti klica, in poti klica v ISTEM procesu
       const p = path.join(mapa, ime.name);
       if (ime.isDirectory()) { if (ime.name !== "node_modules" && ime.name !== ".output") poisciUvoz(p); continue; }
       if (!/\.(ts|tsx|mts)$/.test(ime.name) || /\.test\./.test(ime.name)) continue;
-      if (/skupni-vektorji(\.ts)?["']/.test(readFileSync(p, "utf8"))) izdelovalec.push(path.relative(KOREN, p));
+      if (/skupni-vektorji(\.ts)?["']/.test(readFileSync(p, "utf8"))) izdelovalec.push(relKorena(p));
     }
   };
   for (const m of ["src", "server", "scripts"]) poisciUvoz(path.join(KOREN, m));
@@ -635,7 +644,7 @@ test("C5 socasni nalogi z dveh naprav: odobritev samo v terminalu; ena naprava: 
     assert.equal(ana[1].vrsta === "odobritev" && ana[1].zahtevaId, "bcdef");
     // povezava Line se prekine in obnovi: odprta zahteva pride znova ISTI nalogi
     l.vticnice.at(-1)!.destroy();                                                                // izpad povezave Line
-    await caka(() => ana.filter((d) => d.vrsta === "odobritev").length === 2, 6000);
+    await caka(() => ana.filter((d) => d.vrsta === "odobritev").length === 2);
     await l.odobri("naloga-soc-ana1", "bcdef", true, ANA.id, dokazOdobritve(ANA, "bcdef", true, "naloga-soc-ana1", zgostitevIz(ana, "bcdef")));
     await caka(() => k.obvestila(DOVOLJENJE).length === 1);
     assert.deepEqual(k.obvestila(DOVOLJENJE)[0].params, { request_id: "bcdef", behavior: "allow" });
@@ -687,7 +696,7 @@ test("reply: izid samo za znan chat_id, predolgo besedilo je napaka (ne odreze),
     assert.equal(k.izhod.find((x) => x.id === 10)!.result.isError, true);
     assert.equal(k.izhod.find((x) => x.id === 13)!.result.isError, true);
     assert.equal(k.izhod.find((x) => x.id === 12)!.result.isError, false);
-    assert.deepEqual(dogodki, [{ vrsta: "stanje", besedilo: "Delam ...", tip: "vmesno" }, { vrsta: "izid", ok: true, besedilo: "Ni sprememb." }]);
+    assert.deepEqual(dogodki, [{ vrsta: "stanje", besedilo: "Delam ...", tip: "vmesno", razred: "predlog" }, { vrsta: "izid", ok: true, besedilo: "Ni sprememb." }]);
 
     await l.zacni(naloga(ANA, "naloga-repl-02", "pozeni preizkuse"), () => {});
     await caka(() => k.obvestila(KANALSKO).length === 2);
@@ -801,7 +810,7 @@ test("N10 rok naloge: po izteku izid ok:false za lastnika in kanal sam ustavi na
   try {
     const dogodki: Dogodek[] = [];
     await l.zacni(naloga(ANA, "naloga-rok-001", "neskoncna naloga"), (d) => dogodki.push(d));
-    await caka(() => dogodki.length === 1, 3000);
+    await caka(() => dogodki.length === 1);
     assert.equal(dogodki[0].vrsta === "izid" && !dogodki[0].ok && /ni koncana/.test(dogodki[0].besedilo), true);
     await caka(() => k.obvestila(KANALSKO).length === 2, 6000);                                 // obcasna preverba vsake 3 s
     assert.equal(k.obvestila(KANALSKO)[1].params.meta.ustavi, "da");
@@ -893,8 +902,8 @@ test("N-E druga prijava ne izrine zive Line; ustavitev samo s podpisom naprave n
     await caka(() => k.obvestila(KANALSKO).length === 3);
     const pred = l.vticnice.length;
     await zamenjajZetonKanala(k.dir);
-    await caka(() => d.some((x) => x.vrsta === "stanje" && x.besedilo === SPOROCILO_IZGUBLJENA), 6000);
-    await caka(() => d.some((x) => x.vrsta === "stanje" && x.besedilo === SPOROCILO_OBNOVLJENA), 6000);
+    await caka(() => d.some((x) => x.vrsta === "stanje" && x.besedilo === SPOROCILO_IZGUBLJENA));
+    await caka(() => d.some((x) => x.vrsta === "stanje" && x.besedilo === SPOROCILO_OBNOVLJENA));
     assert.ok(l.vticnice.length > pred);
   } finally {
     l.zapri();
@@ -1108,7 +1117,7 @@ test("orodje dodatki: stanje prek Line; vklop odpre odobritev na napravi naloge;
     klic(35, { chat_id: chatId, dejanje: "vklopi", dodatek: "affine" });
     await caka(() => dogodki.filter((d) => d.vrsta === "odobritev").length === 3);
     k.poslji({ jsonrpc: "2.0", id: 36, method: "tools/call", params: { name: "reply", arguments: { chat_id: chatId, text: "koncano", vrsta: "koncano" } } });
-    await caka(() => !!izid(35), 8000);
+    await caka(() => !!izid(35));
     assert.equal(izid(35).isError, true);
     assert.deepEqual(preklopi, [["n8n", true]]);
   } finally {
@@ -1169,8 +1178,9 @@ test("reply vrsta: brez polja = vmesno (naloga tece), vprasanje, koncano; neznan
     await caka(() => k.izhod.some((x) => x.id === 12) && dogodki.length === 2);
     assert.equal(k.izhod.find((x) => x.id === 12)!.result.isError, true);
     assert.deepEqual(dogodki, [
-      { vrsta: "stanje", besedilo: "Berem kodo.", tip: "vmesno" },
-      { vrsta: "stanje", besedilo: "Katero vejo naj uporabim?", tip: "vprasanje" },
+      // naloga 41: razred po besedilu (neprepoznano = predlog)
+      { vrsta: "stanje", besedilo: "Berem kodo.", tip: "vmesno", razred: "predlog" },
+      { vrsta: "stanje", besedilo: "Katero vejo naj uporabim?", tip: "vprasanje", razred: "vprasanje" },
     ]);
     // naloga je se v teku: odobritev gre na napravo (koncana naloga je ne bi dobila)
     zahteva(k, "abcde");
@@ -1179,6 +1189,26 @@ test("reply vrsta: brez polja = vmesno (naloga tece), vprasanje, koncano; neznan
     reply(k, 13, "naloga-vrst-01", "Narejeno.", { koncano: true });                            // starejsi Claude Code
     await caka(() => dogodki.length === 4);
     assert.deepEqual(dogodki[3], { vrsta: "izid", ok: true, besedilo: "Narejeno." });
+  } finally {
+    l.zapri();
+    await k.pospravi();
+  }
+});
+
+test("naloga 41: vrsta »vprasanje« z ukazom v besedilu je dejanje; skrivnost v odgovoru agenta ne gre na napravo", async () => {
+  const k = await zazeniKanal();
+  const l = lina(k);
+  try {
+    const dogodki: Dogodek[] = [];
+    await l.zacni(naloga(ANA, "naloga-n41-01", "naredi nacrt"), (d) => dogodki.push(d));
+    await caka(() => k.obvestila(KANALSKO).length === 1);
+    reply(k, 20, "naloga-n41-01", "Kako naj nadaljujem? Prosim zazeni sudo apt install x.", { vrsta: "vprasanje" });
+    reply(k, 21, "naloga-n41-01", "Kljuc je sk-ant-api03-AbCdEf0123456789xyzQ, kaj naj z njim?", { vrsta: "vprasanje" });
+    await caka(() => dogodki.length === 2);
+    assert.equal((dogodki[0] as { razred?: string }).razred, "dejanje", "oznaka agenta ne omili razreda");
+    const d1 = dogodki[1] as { besedilo: string; razred?: string };
+    assert.equal(d1.besedilo.includes("sk-ant-api03"), false, d1.besedilo);
+    assert.match(d1.besedilo, /\[KLJUC\]|\[zakrito\]/);
   } finally {
     l.zapri();
     await k.pospravi();
@@ -1225,7 +1255,7 @@ test("ponovno odprtje: reply po koncu nalogo vrne v tek (stare odobritve ostanej
     // lastnik je Claude Code v terminalu ukazal naprej
     reply(k, 21, "naloga-odpr-01", "Delam se popravek.", { vrsta: "vmesno" });
     await caka(() => dogodki.length === 3);
-    assert.deepEqual(dogodki[2], { vrsta: "stanje", besedilo: "Delam se popravek.", tip: "vmesno" });
+    assert.deepEqual(dogodki[2], { vrsta: "stanje", besedilo: "Delam se popravek.", tip: "vmesno", razred: "predlog" });
     // odobritev, odprta pred koncem, ne velja vec
     await l.odobri("naloga-odpr-01", "abcde", true, ANA.id, dokazOdobritve(ANA, "abcde", true, "naloga-odpr-01", z)).catch(() => {});
     await premor(200);
@@ -1297,7 +1327,7 @@ test("nadaljuj: odgovor gre v ISTI chat_id z oznako nadaljevanje; tuja naprava, 
     await caka(() => k.obvestila(KANALSKO).length === 3);
     reply(k, 32, "naloga-nadl-01", "Delam korak 3.");
     await caka(() => dogodki.length === 6);
-    assert.deepEqual(dogodki[5], { vrsta: "stanje", besedilo: "Delam korak 3.", tip: "vmesno" });
+    assert.deepEqual(dogodki[5], { vrsta: "stanje", besedilo: "Delam korak 3.", tip: "vmesno", razred: "predlog" });
     // nadaljevanje neznane naloge Lina zavrne
     await assert.rejects(l.nadaljuj!("naloga-nima-01", "x", ANA.id, dokazNadaljevanja(ANA, "naloga-nima-01", "x")));
 
@@ -1386,7 +1416,7 @@ test("A-5: zavrnitev DRUGEGA nadaljevanja ne konca naloge, ki tece po PRVEM; pra
     await caka(() => dog.some((d) => d.vrsta === "stanje" && d.besedilo === SPOROCILO_ODOBRITEV_Z_GUMBOM));
     assert.equal(dog.filter((d) => d.vrsta === "izid").length, 1, "zavrnitev drugega je koncala nalogo prvega");
     reply(k, 901, "naloga-dve-nadl", "Korak A narejen.", { vrsta: "koncano" });
-    await caka(() => dog.filter((d) => d.vrsta === "izid").length === 2, 2000);
+    await caka(() => dog.filter((d) => d.vrsta === "izid").length === 2);
     assert.deepEqual(dog.filter((d) => d.vrsta === "izid").at(-1), { vrsta: "izid", ok: true, besedilo: "Korak A narejen." });
     // kontrola: eno samo zavrnjeno nadaljevanje koncane naloge jo zapre znova (kot doslej)
     await l.nadaljuj!("naloga-dve-nadl", "yes fghij", ANA.id, dokazNadaljevanja(ANA, "naloga-dve-nadl", "yes fghij"));
@@ -1589,6 +1619,40 @@ test("B2 (najdba 1750): dovoljenje programa velja samo za isti podukaz; tvegan p
     zahteva(k, "bbbbd", "Izvoz", "Bash", '{"command":"cli-anything-gimp export --output=/home/oseba/.bashrc"}');
     await caka(() => odobritve() === 3);
     assert.equal(k.obvestila(DOVOLJENJE).length, 1);
+  } finally {
+    l.zapri();
+    await k.pospravi();
+  }
+});
+
+// --- naloga 27r (CodeRabbit r4, asistent-streznik :807): ali neuspela ustavitev porabi enkratni niz v kanalu, tako da vsaka ponovitev
+// odlozene ustavitve pade? Pravi izvajalec in pravi kanal: ustavi() pade samo v povezi() - pred pisanjem v vticnico (asistent.server.ts
+// ustavi: povezi pred poslji; povezi razresi sele po »pozdravljen«), zato kanal dokaza ni videl in ga ob ponovitvi sprejme.
+test("naloga 27r CRR4-2: ustavitev, ki pade pred dostavo, ne porabi enkratnega niza - isti dokaz po vrnitvi povezave nalogo ustavi", async () => {
+  const k = await zazeniKanal();
+  let dol = false;
+  const vticnice: net.Socket[] = [];
+  const l = new IzvajalecClaudeCode({
+    pot: k.pot, zeton: async () => (dol ? null : (await preberiKanal(k.dir)).zeton), ozjiKrog: () => new Set([ANA.id]),
+    ponovnaPovezavaMs: 60_000,                                                                   // samodejna ponovna povezava ne poseze v preizkus
+    povezi: (pot) => { const s = net.connect(pot); vticnice.push(s); return s; },
+  });
+  try {
+    const dogodki: Dogodek[] = [];
+    const id = "naloga-ust-dok1";
+    await l.zacni(naloga(ANA, id, "pozeni gradnjo"), (d) => dogodki.push(d));
+    await caka(() => k.obvestila(KANALSKO).length === 1);
+    dol = true;                                                                                  // seja se znova povezuje: zeton ni na voljo
+    vticnice.at(-1)!.destroy();
+    await caka(() => dogodki.some((d) => d.vrsta === "stanje" && d.besedilo === SPOROCILO_IZGUBLJENA));
+    const d = dokazUstavitve(ANA, id);
+    const povezav = vticnice.length;
+    await assert.rejects(l.ustavi(id, d), /ni dosegljiva/);
+    assert.equal(vticnice.length, povezav, "neuspeh pred odprtjem vticnice - v kanal ni slo nic");
+    dol = false;
+    await l.ustavi(id, d);                                                                       // ista ponovitev, isti dokaz
+    await caka(() => k.obvestila(KANALSKO).some((o) => o.params?.meta?.ustavi === "da"));
+    assert.equal(k.obvestila(KANALSKO).filter((o) => o.params?.meta?.ustavi === "da").length, 1);
   } finally {
     l.zapri();
     await k.pospravi();

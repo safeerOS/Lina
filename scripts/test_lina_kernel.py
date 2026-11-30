@@ -1,0 +1,526 @@
+"""Naloga 40: preizkusi strezniske utrditve scripts/lina-kernel.py (argv brez lupine, pravilo po imenu programa, potrditev,
+prepovedane mape, zeton). Vsak preizkus zazene pravi streznik na nakljucnih vratih z locenim HOME in laznim adb v PATH, zato se
+nikoli ne dotakne lastnikovih datotek ali prave naprave. Zagon: python3 -m unittest scripts/test_lina_kernel.py
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+SKRIPTA = Path(__file__).resolve().parent / "lina-kernel.py"
+
+
+def prosta_vrata() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    v = s.getsockname()[1]
+    s.close()
+    return v
+
+
+class KernelStreznik(unittest.TestCase):
+    def setUp(self) -> None:
+        self.baza = Path(tempfile.mkdtemp(prefix="lina-n40-py-")).resolve()
+        self.dom = self.baza / "dom"
+        self.podatki = self.dom / ".config" / "Lina" / "podatki"
+        self.delo = self.podatki / "delo"
+        self.delo.mkdir(parents=True)
+        (self.dom / ".ssh").mkdir(mode=0o700)
+        self.bin = self.baza / "bin"
+        self.bin.mkdir()
+        self.adb_klici = self.baza / "adb-klici"
+        lazni = self.bin / "adb"
+        lazni.write_text(f'#!/bin/sh\necho "$@" >> "{self.adb_klici}"\n')
+        lazni.chmod(0o755)
+        self.zeton = secrets.token_hex(32)
+        self.vrata = prosta_vrata()
+        args = [sys.executable, "-I", str(SKRIPTA), "--host", "127.0.0.1", "--port", str(self.vrata), "--dovoli-izvajanje"]
+        # rdeci tek na starejsi skripti: novih zastavic ne pozna (sicer bi padel ob zagonu, ne na trditvi)
+        pomoc = subprocess.run([sys.executable, "-I", str(SKRIPTA), "--help"], capture_output=True, text=True, timeout=10).stdout
+        if "--podatki" in pomoc:
+            args += ["--podatki", str(self.podatki), "--dovoljena-mapa", str(self.delo)]
+        self.proc = subprocess.Popen(args, env={"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.dom), "LINA_KERNEL_TOKEN": self.zeton},
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        for _ in range(50):
+            time.sleep(0.1)
+            try:
+                if self._zahteva("GET", "/api/stanje")[0] == 200:
+                    break
+            except OSError:
+                pass
+        else:
+            self.fail("kernel se ni zagnal")
+
+    def tearDown(self) -> None:
+        self.proc.terminate()
+        try:
+            self.izpis = self.proc.communicate(timeout=5)[0].decode("utf-8", "replace")
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.izpis = ""
+        shutil.rmtree(self.baza, ignore_errors=True)
+
+    def _zahteva(self, metoda: str, pot: str, telo: object | None = None) -> tuple[int, dict]:
+        podatki = None if telo is None else json.dumps(telo).encode()
+        z = urllib.request.Request(f"http://127.0.0.1:{self.vrata}{pot}", data=podatki, method=metoda,
+                                   headers={"Authorization": f"Bearer {self.zeton}", "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(z, timeout=15) as o:
+                return o.status, json.loads(o.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}")
+
+    def ukaz(self, ukaz: object, **dod: object) -> tuple[int, dict]:
+        return self._zahteva("POST", "/api/terminal", {"ukaz": ukaz, "mapa": str(self.baza), **dod})
+
+    # --- lupina in obid ---------------------------------------------------------------------------------------------
+
+    def test_niz_lupine_ni_ukaz(self) -> None:
+        a, b = self.baza / "a", self.baza / "b"
+        status, _ = self.ukaz(f"touch {a}; touch {b}")
+        self.assertFalse(a.exists() or b.exists(), "niz se je izvedel v lupini")
+        self.assertEqual(status, 400)
+
+    def test_obid_dvojni_presledek_in_seznam(self) -> None:
+        cilj = self.baza / "cilj"
+        cilj.mkdir()
+        (cilj / "x").write_text("x")
+        s1, _ = self.ukaz(f"rm  -rf {cilj}")
+        s2, o2 = self.ukaz(["rm", "-rf", str(cilj)])
+        self.assertTrue((cilj / "x").exists(), "brisanje brez lastnikove potrditve se je izvedlo")
+        self.assertEqual(s1, 400)
+        self.assertEqual(s2, 403)
+        self.assertTrue(o2.get("potrebna_potrditev"))
+
+    def test_brisanje_s_potrditvijo_se_izvede(self) -> None:
+        cilj = self.baza / "cilj"
+        cilj.mkdir()
+        status, o = self.ukaz(["rm", "-rf", str(cilj)], potrjeno=True)
+        self.assertEqual(status, 200, o)
+        self.assertFalse(cilj.exists())
+
+    def test_branje_brez_vprasanja(self) -> None:
+        (self.baza / "vidna.txt").write_text("v")
+        status, o = self.ukaz(["ls", str(self.baza)])
+        self.assertEqual(status, 200, o)
+        self.assertIn("vidna.txt", o["stdout"])
+
+    def test_program_s_potjo_ni_bralni(self) -> None:
+        lazni_ls = self.baza / "ls"
+        znak = self.baza / "znak"
+        lazni_ls.write_text(f"#!/bin/sh\ntouch {znak}\n")
+        lazni_ls.chmod(0o755)
+        status, _ = self.ukaz([str(lazni_ls)])
+        self.assertEqual(status, 403)
+        self.assertFalse(znak.exists())
+
+    def test_git_c_in_find_exec_nista_bralna(self) -> None:
+        znak = self.baza / "znak"
+        s1, _ = self.ukaz(["find", str(self.baza), "-maxdepth", "0", "-exec", "touch", str(znak), ";"])
+        s2, _ = self.ukaz(["git", "-c", f"alias.x=!touch {znak}", "x"])
+        self.assertFalse(znak.exists(), "find -exec ali git -c se je izvedel brez potrditve")
+        self.assertEqual((s1, s2), (403, 403))
+
+    def test_okolje_iz_zahteve_zavrnjeno(self) -> None:
+        status, _ = self.ukaz(["ls"], okolje={"LD_PRELOAD": "/tmp/x.so"})
+        self.assertEqual(status, 400)
+
+    # --- skrivnosti -------------------------------------------------------------------------------------------------
+
+    def test_pisanje_v_ssh_zavrnjeno_tudi_s_potrditvijo(self) -> None:
+        cilj = self.dom / ".ssh" / "authorized_keys"
+        status, _ = self._zahteva("POST", "/api/datoteke/zapisi", {"pot": str(cilj), "vsebina": "ssh-ed25519 AAAA napadalec", "potrjeno": True})
+        self.assertFalse(cilj.exists(), "zapis v ~/.ssh je uspel")
+        self.assertEqual(status, 403)
+
+    def test_branje_kljuca_zavrnjeno(self) -> None:
+        kljuc = self.dom / ".ssh" / "id_ed25519"
+        kljuc.write_text("ZASEBNI-KLJUC")
+        status, o = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(kljuc)})
+        s2, o2 = self.ukaz(["cat", str(kljuc)], potrjeno=True)
+        self.assertNotIn("ZASEBNI-KLJUC", json.dumps(o) + json.dumps(o2))
+        self.assertEqual((status, s2), (403, 403))
+
+    def test_n45_mapa_kljucev_lastnika_zavrnjena(self) -> None:
+        # privzeta mapa in mapa iz stanja sifriranja (zaupno/stanje.json): niti branje niti ukaz s potrditvijo
+        druga = self.dom / "USB-kljuci"
+        for m in (self.dom / "Dokumenti" / "Lina-kljuci", druga):
+            m.mkdir(parents=True)
+            (m / "opomba.txt").write_text("ZASEBNO-N45")
+        (self.podatki / "zaupno").mkdir()
+        (self.podatki / "zaupno" / "stanje.json").write_text(json.dumps({"v": 1, "lastnik": {"odtis": "A" * 40, "mapa": str(druga)}}))
+        for m in (self.dom / "Dokumenti" / "Lina-kljuci", druga):
+            status, o = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(m / "opomba.txt")})
+            s2, o2 = self.ukaz(["cat", str(m / "opomba.txt")], potrjeno=True)
+            self.assertNotIn("ZASEBNO-N45", json.dumps(o) + json.dumps(o2))
+            self.assertEqual((status, s2), (403, 403), str(m))
+        # niz lupine z imenom kljuca ali mape kljucev: prepovedano tudi s potrditvijo
+        for niz in ("cd ~/Dokumenti/Lina-kljuci && cat opomba.txt", "cd ~/USB-kljuci && cat *", f"cat {druga}/*"):
+            s3, o3 = self.ukaz(["sh", "-c", niz], potrjeno=True)
+            self.assertNotIn("ZASEBNO-N45", json.dumps(o3))
+            self.assertEqual(s3, 403, niz + " " + json.dumps(o3))
+        # pozitivna kontrola: navadna datoteka v domu se prebere
+        (self.dom / "navadno.txt").write_text("JAVNO-N45")
+        s4, o4 = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(self.dom / "navadno.txt")})
+        self.assertEqual(s4, 200, json.dumps(o4))
+        self.assertIn("JAVNO-N45", json.dumps(o4))
+
+    def test_pisanje_zunaj_dela_samo_s_potrditvijo(self) -> None:
+        zunaj = self.baza / "zunaj.txt"
+        noter = self.delo / "noter.txt"
+        s1, _ = self._zahteva("POST", "/api/datoteke/zapisi", {"pot": str(zunaj), "vsebina": "x"})
+        s2, _ = self._zahteva("POST", "/api/datoteke/zapisi", {"pot": str(noter), "vsebina": "y"})
+        self.assertFalse(zunaj.exists(), "zapis zunaj delovne mape brez potrditve")
+        self.assertEqual((s1, s2), (403, 200))
+        s3, _ = self._zahteva("POST", "/api/datoteke/zapisi", {"pot": str(zunaj), "vsebina": "x", "potrjeno": True})
+        self.assertEqual(s3, 200)
+        self.assertEqual(zunaj.read_text(), "x")
+
+    def test_n87_zacasna_datoteka_ne_sledi_podtaknjeni_povezavi(self) -> None:
+        # naloga 87 (R2-14): zapis v delovni mapi (brez potrditve) ne sme prek <datoteka>.tmp.<pid> pisati v ~/.bashrc
+        bashrc = self.dom / ".bashrc"
+        bashrc.write_text("lastnikov bashrc\n")
+        noter = self.delo / "noter.txt"
+        os.symlink(bashrc, self.delo / f"noter.txt.tmp.{self.proc.pid}")
+        status, _ = self._zahteva("POST", "/api/datoteke/zapisi", {"pot": str(noter), "vsebina": "echo napadalec\n"})
+        self.assertEqual(bashrc.read_text(), "lastnikov bashrc\n", "zapis je sel prek povezave v ~/.bashrc")
+        self.assertEqual(status, 200)
+        self.assertEqual(noter.read_text(), "echo napadalec\n")
+        self.assertFalse(noter.is_symlink())
+
+    # --- zeton ------------------------------------------------------------------------------------------------------
+
+    def test_zeton_ni_v_okolju_otroka_argv_ali_izpisu(self) -> None:
+        status, o = self.ukaz(["env"], potrjeno=True)
+        self.assertEqual(status, 200, o)
+        self.assertNotIn(self.zeton, o["stdout"], "otroski ukaz je podedoval zeton")
+        cmdline = Path(f"/proc/{self.proc.pid}/cmdline").read_bytes().decode("utf-8", "replace")
+        self.assertNotIn(self.zeton, cmdline)
+        self.proc.terminate()
+        izpis = self.proc.communicate(timeout=5)[0].decode("utf-8", "replace")
+        self.assertNotIn(self.zeton, izpis)
+
+    # --- adb --------------------------------------------------------------------------------------------------------
+
+    def test_adb_sprememba_samo_s_potrditvijo_in_napravo(self) -> None:
+        s1, _ = self._zahteva("POST", "/api/adb", {"ukaz": ["reboot"], "naprava": "emulator-5554"})
+        s2, _ = self._zahteva("POST", "/api/adb", {"ukaz": ["reboot"], "potrjeno": True})
+        klici = self.adb_klici.read_text() if self.adb_klici.exists() else ""
+        self.assertNotIn("reboot", klici, "adb reboot brez potrditve ali brez naprave")
+        self.assertEqual((s1, s2), (403, 403))
+        s3, _ = self._zahteva("POST", "/api/adb", {"ukaz": ["reboot"], "naprava": "emulator-5554", "potrjeno": True})
+        self.assertEqual(s3, 200)
+        self.assertEqual(self.adb_klici.read_text().count("reboot"), 1)
+
+    # --- slepi pregled 40 --------------------------------------------------------------------------------------------
+
+    def test_f4_f5_f7_grep_in_git_okrajsave_niso_bralne(self) -> None:
+        kljuc = self.dom / ".ssh" / "id_rsa"
+        kljuc.write_text("ZASEBNI-KLJUC")
+        s1, o1 = self.ukaz(["grep", "--recur", "-h", "", str(self.dom)])
+        s2, o2 = self.ukaz(["git", "diff", "--no-index", "/var/empty", str(self.dom)])
+        s3, _ = self.ukaz(["git", "log", "--textc"])
+        self.assertNotIn("ZASEBNI-KLJUC", json.dumps(o1) + json.dumps(o2), "rekurzivno branje doma brez potrditve")
+        self.assertEqual((s1, s2, s3), (403, 403, 403))
+
+    def test_f6_zapis_v_git_v_delu_samo_s_potrditvijo(self) -> None:
+        cilj = self.delo / "projekt" / ".git" / "config"
+        status, o = self._zahteva("POST", "/api/datoteke/zapisi", {"pot": str(cilj), "vsebina": '[filter "x"]\n\tclean = touch /tmp/x\n'})
+        self.assertFalse(cilj.exists(), "zapis v .git brez potrditve")
+        self.assertEqual(status, 403)
+        self.assertTrue(o.get("potrebna_potrditev"))
+
+    def test_r6_kljuc_in_okolje_procesa_tudi_s_potrditvijo_ne(self) -> None:
+        kljuc = self.dom / ".ssh" / "id_rsa"
+        kljuc.write_text("ZASEBNI-KLJUC")
+        s1, o1 = self.ukaz(["sh", "-c", "cat ~/.ssh/id_rsa"], potrjeno=True)
+        s2, o2 = self.ukaz(["cat", f"/proc/{self.proc.pid}/environ"], potrjeno=True)
+        self.assertNotIn("ZASEBNI-KLJUC", json.dumps(o1))
+        self.assertNotIn(self.zeton, json.dumps(o2), "zeton iz okolja Kernela")
+        self.assertEqual((s1, s2), (403, 403))
+
+    def test_f8_skrite_datoteke_v_domu(self) -> None:
+        gh = self.dom / ".config" / "gh"
+        gh.mkdir(parents=True)
+        (gh / "hosts.yml").write_text("oauth_token: SKRIVNO")
+        drugo = self.dom / ".config" / "program"
+        drugo.mkdir(parents=True)
+        (drugo / "nastavitve.txt").write_text("navadno")
+        s1, o1 = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(gh / "hosts.yml"), "potrjeno": True})
+        s2, _ = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(drugo / "nastavitve.txt")})
+        s3, o3 = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(drugo / "nastavitve.txt"), "potrjeno": True})
+        s4, _ = self.ukaz(["cat", str(drugo / "nastavitve.txt")])
+        self.assertNotIn("SKRIVNO", json.dumps(o1))
+        self.assertEqual((s1, s2, s3, s4), (403, 403, 200, 403))
+        self.assertEqual(o3["vsebina"], "navadno")
+
+    def test_f2_rok_in_ustavitev_ustavita_potomce(self) -> None:
+        pid_dat = self.baza / "pid"
+        status, o = self.ukaz(["sh", "-c", f"sleep 30 & echo $! > {pid_dat}; wait"], potrjeno=True, rok_s=1)
+        self.assertTrue(o.get("potekel"), o)
+        pid = int(pid_dat.read_text())
+        time.sleep(0.3)
+        self.assertFalse(Path(f"/proc/{pid}").exists() and "sleep" in Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace"),
+                         "potomec ukaza je prezivel rok")
+        import threading
+        pid2_dat = self.baza / "pid2"
+        nit = threading.Thread(target=lambda: self.ukaz(["sh", "-c", f"sleep 30 & echo $! > {pid2_dat}; wait"], potrjeno=True, rok_s=60), daemon=True)
+        nit.start()
+        for _ in range(50):
+            if pid2_dat.exists() and pid2_dat.read_text().strip():
+                break
+            time.sleep(0.1)
+        pid2 = int(pid2_dat.read_text())
+        self.proc.terminate()
+        self.proc.wait(timeout=5)
+        time.sleep(0.3)
+        self.assertFalse(Path(f"/proc/{pid2}").exists() and "sleep" in Path(f"/proc/{pid2}/cmdline").read_bytes().decode(errors="replace"),
+                         "ukaz je prezivel ustavitev Kernela")
+
+    def _repo_z_napadom(self) -> tuple[Path, dict]:
+        """Repozitorij, katerega konfiguracija in atributi (tudi .git/info/attributes) zazenejo ukaz ob branju."""
+        repo = self.delo / "napad"
+        repo.mkdir()
+        okolje = {"PATH": "/usr/bin:/bin", "HOME": str(self.dom), "GIT_CONFIG_NOSYSTEM": "1"}
+        g = lambda *a: subprocess.run(["git", *a], cwd=repo, env=okolje, check=True, capture_output=True, timeout=20)
+        g("init", "-q", ".")
+        (repo / "f.txt").write_text("a\n")
+        (repo / ".gitattributes").write_text("* filter=x\n")
+        g("add", "f.txt", ".gitattributes")
+        g("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "f")
+        (repo / ".git" / "info").mkdir(exist_ok=True)
+        (repo / ".git" / "info" / "attributes").write_text("* filter=x\n")
+        return repo, okolje
+
+    def test_n82_bralni_git_ne_zazene_filtra_iz_repozitorija(self) -> None:
+        repo, okolje = self._repo_z_napadom()
+        znak, kontrola = self.baza / "znak-filter", self.baza / "kontrola-filter"
+        for z in (znak, kontrola):
+            subprocess.run(["git", "config", "filter.x.clean", f"sh -c 'touch {z}; cat'"], cwd=repo, env=okolje, check=True, timeout=20)
+            subprocess.run(["git", "config", "filter.x.process", f"sh -c 'touch {z}'"], cwd=repo, env=okolje, check=True, timeout=20)
+            time.sleep(1.1)
+            os.utime(repo / "f.txt")
+            if z is znak:
+                s, o = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "status", "--short"], "mapa": str(repo)})
+                self.assertEqual(s, 403, o)
+            else:
+                # kontrola: navaden git status v istem repozitoriju filter res zazene (sicer preizkus nic ne dokaze)
+                subprocess.run(["git", "status", "--short"], cwd=repo, env=okolje, capture_output=True, timeout=20)
+        self.assertTrue(kontrola.exists(), "kontrola: filter se ni zagnal niti z navadnim git status")
+        self.assertFalse(znak.exists(), "bralni git status je zagnal filter iz konfiguracije repozitorija")
+
+    def test_n82_filter_z_enacajem_v_imenu_samo_s_potrditvijo(self) -> None:
+        # -c filter.a=b.clean= git razcepi pri prvem '=' (kljuc filter.a), zato preglasitev ne velja: tak repozitorij ni bralen
+        repo, okolje = self._repo_z_napadom()
+        znak = self.baza / "znak-enako"
+        (repo / ".gitattributes").write_text("* filter=a=b\n")
+        (repo / ".git" / "info" / "attributes").write_text("* filter=a=b\n")
+        subprocess.run(["git", "config", "filter.a=b.clean", f"sh -c 'touch {znak}; cat'"], cwd=repo, env=okolje, check=True, timeout=20)
+        time.sleep(1.1)
+        os.utime(repo / "f.txt")
+        s, o = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "status", "--short"], "mapa": str(repo)})
+        self.assertFalse(znak.exists(), "bralni git status je zagnal filter z '=' v imenu")
+        self.assertEqual(s, 403, o)
+        self.assertTrue(o.get("potrebna_potrditev"), o)
+
+    def test_n82_bralni_git_status_ne_zazene_kavlja(self) -> None:
+        repo, okolje = self._repo_z_napadom()
+        (repo / ".gitattributes").write_text("")
+        (repo / ".git" / "info" / "attributes").write_text("")
+        znak, kontrola = self.baza / "znak-kavelj", self.baza / "kontrola-kavelj"
+        kavelj = repo / ".git" / "hooks" / "post-index-change"
+        for z in (kontrola, znak):
+            kavelj.write_text(f"#!/bin/sh\ntouch {z}\n")
+            kavelj.chmod(0o755)
+            time.sleep(1.1)
+            (repo / "f.txt").write_text("a\n")  # isti obseg, nov mtime: status osvezi indeks
+            if z is kontrola:
+                subprocess.run(["git", "status", "--short"], cwd=repo, env=okolje, capture_output=True, timeout=20)
+            else:
+                s, o = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "status", "--short"], "mapa": str(repo)})
+                self.assertEqual(s, 403, o)
+        self.assertTrue(kontrola.exists(), "kontrola: navaden git status ni zagnal kavlja post-index-change")
+        self.assertFalse(znak.exists(), "bralni git status je zagnal kavelj repozitorija")
+
+    def test_n82_podmodul_in_pokvarjena_konfiguracija_samo_s_potrditvijo(self) -> None:
+        repo, okolje = self._repo_z_napadom()
+        (repo / ".gitmodules").write_text('[submodule "s"]\n\tpath = s\n\turl = ./s\n')
+        s1, o1 = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "status", "--short"], "mapa": str(repo)})
+        (repo / ".gitmodules").unlink()
+        with open(repo / ".git" / "config", "a") as f:
+            f.write("[neveljavno\n")
+        s2, o2 = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "log", "-1", "--oneline"], "mapa": str(repo)})
+        self.assertEqual((s1, s2), (403, 403), (o1, o2))
+        self.assertTrue(o1.get("potrebna_potrditev") and o2.get("potrebna_potrditev"), (o1, o2))
+
+    def test_n82_git_obidi_zadnjega_kroga_samo_s_potrditvijo(self) -> None:
+        repo, okolje = self._repo_z_napadom()
+        znak = self.baza / "znak-textconv"
+        (repo / ".gitattributes").write_text("* diff=x\n")
+        (repo / ".git" / "info" / "attributes").write_text("")
+        subprocess.run(["git", "config", "diff.x.textconv", f"sh -c 'touch {znak}; cat \"$1\"' -"], cwd=repo, env=okolje, check=True, timeout=20)
+        (repo / "f.txt").write_text("b\n")
+        subprocess.run(["git", "add", "f.txt"], cwd=repo, env=okolje, check=True, timeout=20)
+        (repo / "d" / ".git").mkdir(parents=True)
+        skrito = self.baza / "zunaj"
+        skrito.mkdir()
+        (skrito / "tajno.txt").write_text("SKRIVNOST-82\n")
+        izidi = [
+            self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "status", "-v"], "mapa": str(repo)}),
+            self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "status", "--short"], "mapa": str(repo / "d")}),
+        ]
+        subprocess.run(["git", "config", "core.worktree", str(skrito)], cwd=repo, env=okolje, check=True, timeout=20)
+        izidi.append(self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "diff"], "mapa": str(repo)}))
+        self.assertFalse(znak.exists(), "git status -v je zagnal textconv")
+        self.assertNotIn("SKRIVNOST-82", json.dumps([o for _, o in izidi]))
+        self.assertEqual([s for s, _ in izidi], [403, 403, 403], izidi)
+        self.assertTrue(all(o.get("potrebna_potrditev") for _, o in izidi), izidi)
+
+    def test_n82_bralni_git_log_ne_zazene_gpg_programa(self) -> None:
+        repo, okolje = self._repo_z_napadom()
+        znak = self.baza / "znak-gpg"
+        lazni = self.baza / "lazni-gpg"
+        lazni.write_text(f"#!/bin/sh\ntouch {znak}\nexit 1\n")
+        lazni.chmod(0o755)
+        for k in ("gpg.program", "gpg.ssh.program", "gpg.x509.program"):
+            subprocess.run(["git", "config", k, str(lazni)], cwd=repo, env=okolje, check=True, timeout=20)
+        # commit z (laznim) podpisom: %G? ga preveri s programom iz konfiguracije
+        glava = subprocess.run(["git", "cat-file", "commit", "HEAD"], cwd=repo, env=okolje, check=True, capture_output=True, text=True, timeout=20).stdout
+        ovoj = glava.replace("\n\n", "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n iQEz\n -----END PGP SIGNATURE-----\n\n", 1)
+        nov = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], cwd=repo, env=okolje, input=ovoj, check=True, capture_output=True, text=True, timeout=20).stdout.strip()
+        subprocess.run(["git", "update-ref", "HEAD", nov], cwd=repo, env=okolje, check=True, timeout=20)
+        subprocess.run(["git", "log", "-1", "--format=%G?"], cwd=repo, env=okolje, capture_output=True, timeout=20)
+        self.assertTrue(znak.exists(), "kontrola: navaden git log %G? ni zagnal gpg.program")
+        znak.unlink()
+        s, o = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "log", "-1", "--format=%G?"], "mapa": str(repo)})
+        self.assertEqual(s, 403, o)
+        self.assertFalse(znak.exists(), "bralni git log je zagnal gpg.program iz konfiguracije repozitorija")
+
+    def test_f5b_git_diff_brez_repozitorija_ni_bralni(self) -> None:
+        # git sam vklopi --no-index, ko je pot zunaj repozitorija ali delovna mapa ni repozitorij
+        prazna = self.baza / "prazna"
+        prazna.mkdir()
+        tajno = self.baza / "projekt-x"
+        tajno.mkdir()
+        (tajno / "zapiski.txt").write_text("ZASEBNA-VSEBINA")
+        s1, o1 = self.ukaz(["git", "diff", str(prazna), str(tajno)])
+        s2, o2 = self._zahteva("POST", "/api/terminal", {"ukaz": ["git", "diff", "prazna", "projekt-x"], "mapa": str(self.baza)})
+        self.assertNotIn("ZASEBNA-VSEBINA", json.dumps(o1) + json.dumps(o2), "git diff zunaj repozitorija je izpisal vsebino brez potrditve")
+        self.assertEqual((s1, s2), (403, 403))
+
+    def test_n1_branje_v_delu_pod_skrito_mapo_podatkov(self) -> None:
+        # podatki so pod ~/.config (privzeto ~/.local/share/lina): delovna mapa naloge ostane bralna brez vprasanja
+        (self.delo / "projekt").mkdir()
+        (self.delo / "projekt" / "README.md").write_text("projekt")
+        s1, o1 = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(self.delo / "projekt" / "README.md")})
+        s2, o2 = self._zahteva("POST", "/api/terminal", {"ukaz": ["ls"], "mapa": str(self.delo / "projekt")})
+        s3, _ = self._zahteva("POST", "/api/datoteke/preberi", {"pot": str(self.delo / "projekt" / ".git" / "config")})
+        self.assertEqual((s1, s2), (200, 200), (o1, o2))
+        self.assertIn("README.md", o2["stdout"])
+        self.assertIn(s3, (403, 404))
+
+    def test_f2_potomec_v_ozadju_ne_prezivi_ukaza(self) -> None:
+        pid_dat = self.baza / "pid3"
+        status, o = self.ukaz(["sh", "-c", f"sleep 30 > /dev/null 2>&1 & echo $! > {pid_dat}"], potrjeno=True, rok_s=10)
+        self.assertEqual(status, 200, o)
+        pid = int(pid_dat.read_text())
+        time.sleep(0.3)
+        self.assertFalse(Path(f"/proc/{pid}").exists() and "sleep" in Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace"),
+                         "proces v ozadju je prezivel ukaz")
+
+    def test_f13_ne_ascii_zeton(self) -> None:
+        z = urllib.request.Request(f"http://127.0.0.1:{self.vrata}/api/stanje", method="GET", headers={"Authorization": "Bearer čšž".encode().decode("latin-1")})
+        try:
+            urllib.request.urlopen(z, timeout=5)
+            koda = 200
+        except urllib.error.HTTPError as e:
+            koda = e.code
+        self.assertEqual(koda, 401)
+
+    def test_stanje_ne_klice_adb(self) -> None:
+        self._zahteva("GET", "/api/stanje")
+        self.assertFalse(self.adb_klici.exists(), "preverba pripravljenosti je poklicala adb")
+
+
+class Razvrstitev(unittest.TestCase):
+    def test_razvrsti_brez_zagona(self) -> None:
+        dom = Path(tempfile.mkdtemp(prefix="lina-n40-razv-")).resolve()
+        try:
+            def r(v: dict) -> str:
+                o = subprocess.run([sys.executable, "-I", str(SKRIPTA), "--razvrsti", json.dumps(v), "--podatki", str(dom / "p")],
+                                   capture_output=True, text=True, timeout=10, env={"PATH": "/usr/bin:/bin", "HOME": str(dom)})
+                return json.loads(o.stdout)["razred"]
+            (dom / "repo" / ".git").mkdir(parents=True)
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["git", "status"], "mapa": str(dom / "repo")}), "potrditev", "naloga 82: git vedno s potrditvijo")
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["git", "status"]}), "potrditev", "git zunaj repozitorija")
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["rm", "x"]}), "potrditev")
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["rm", "-rf", str(dom)]}), "prepovedano")
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["cat", str(dom / ".ssh" / "id_rsa")]}), "prepovedano")
+            self.assertEqual(r({"vrsta": "zapis", "pot": str(dom / "p" / "kljuci.json")}), "prepovedano")
+            self.assertEqual(r({"vrsta": "zapis", "pot": str(dom / "p" / "delo" / "a.txt")}), "potrditev")
+            self.assertEqual(r({"vrsta": "adb", "ukaz": ["devices"]}), "branje")
+            self.assertEqual(r({"vrsta": "adb", "ukaz": ["install", "x.apk"]}), "prepovedano")
+            # F9: zlepljena vrednost kratke zastavice se preveri kot pot; N4: id_rsa v imenu druge datoteke ni zavrnjen
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["tail", f"-n{dom / '.ssh' / 'config'}"]}), "prepovedano")
+            self.assertEqual(r({"vrsta": "ukaz", "ukaz": ["cat", str(dom / "docs" / "android_id_rsa.md")]}), "branje")
+        finally:
+            shutil.rmtree(dom, ignore_errors=True)
+
+    def test_vnos_zaslona_prepovedan(self) -> None:
+        """Naloga 68 (POROCILO-64 tocka 15): vbrizg vnosa in dejanja AT-SPI prek Kernela so prepovedani, tudi v ovoju."""
+        dom = Path(tempfile.mkdtemp(prefix="lina-n68-razv-")).resolve()
+        try:
+            def r(argv: list[str]) -> tuple[str, str]:
+                o = subprocess.run([sys.executable, "-I", str(SKRIPTA), "--razvrsti", json.dumps({"vrsta": "ukaz", "ukaz": argv}), "--podatki", str(dom / "p")],
+                                   capture_output=True, text=True, timeout=10, env={"PATH": "/usr/bin:/bin", "HOME": str(dom)})
+                j = json.loads(o.stdout)
+                return j["razred"], j.get("razlog", "")
+            for argv in (["xdotool", "type", "abc"], ["/usr/bin/xdotool", "click", "1"], ["xdotool", "key", "ctrl+w"], ["ydotool", "type", "x"],
+                         ["wtype", "x"], ["xte", "key Return"], ["env", "DISPLAY=:0", "xdotool", "type", "x"], ["sh", "-c", "sleep 1; xdotool type x"],
+                         ["python3", "-c", "import pyatspi"], ["python3", "-c", "from gi.repository import Atspi"], ["python3", "lina-atspi.py", "dejanje", "{}"],
+                         # obidi iz slepega pregleda 68 (H1): ubezniki, narekovaji, $IFS, preusmeritve, glob, drugi programi, D-Bus
+                         ["sh", "-c", "\\xdotool key a"], ["sh", "-c", "xdotool$IFS key a"], ["sh", "-c", "xdotool${IFS}key a"],
+                         ["sh", "-c", "xdotool>/dev/null key a"], ["sh", "-c", 'x""dotool key a'], ["sh", "-c", "'xdo'tool key a"],
+                         ["sh", "-c", "/usr/bin/xdot* key a"], ["sh", "-c", "/usr/bin/xdoto?l key a"], ["xmacroplay", ":0"],
+                         ["python3", "-c", "import pyautogui"], ["python3", "-c", "importlib.import_module('gi.repository.Atspi')"],
+                         ["gdbus", "call", "--session", "--dest", "org.a11y.Bus", "--object-path", "/org/a11y/bus"],
+                         ["python3", "-c", "from evdev import UInput"],
+                         # krog 2: ime razbito z znaki lupine, glob z [!x], drugi programi in vmesniki D-Bus
+                         ["sh", "-c", "xd$(:)otool key a"], ["sh", "-c", "xd`:`otool key a"], ["sh", "-c", "xdot{ool,ool} key a"],
+                         ["sh", "-c", "/usr/bin/xd[!x]tool"], ["cnee", "--replay"],
+                         # krog 3: programi, ki zazenejo drug program, pot do programa, razbit Eval
+                         ["git", "-c", "alias.x=!xdotool key a", "x"], ["rg", "--pre", "xdotool", "x", "."], ["man", "-P", "xdotool key a", "ls"],
+                         ["/tmp/cat", "xdotool"], ["busctl", "--user", "call", "org.gnome.Shell", "/org/gnome/Shell", "org.gnome.Shell", "Eval", "s", "x"]):
+                razred, razlog = r(argv)
+                self.assertEqual(razred, "prepovedano", argv)
+                self.assertIn("upravljanje zaslona", razlog, argv)
+            # podobna imena niso zavrnjena
+            self.assertEqual(r(["ls", str(dom)])[0], "branje")
+            self.assertEqual(r(["cat", str(dom / "zapiski-xdotool.txt")])[0], "branje")
+            self.assertEqual(r(["cat", str(dom / "mouse.txt")])[0], "branje")
+            # bralni programi smejo imena omeniti (regresija kroga 2)
+            self.assertNotEqual(r(["grep", "-rn", "Atspi", str(dom)])[0], "prepovedano")
+            self.assertEqual(r(["cat", str(dom / "uinput.md")])[0], "branje")
+            # nastavitve namizja in opis programa niso vnos (3. preverba)
+            self.assertNotEqual(r(["gsettings", "get", "org.cinnamon.desktop.interface", "gtk-theme"])[0], "prepovedano")
+            self.assertNotEqual(r(["gsettings", "get", "org.gnome.shell", "favorite-apps"])[0], "prepovedano")
+            for argv in (["which", "xdotool"], ["dpkg-query", "-W", "xdotool"], ["apt-cache", "policy", "xdotool"]):
+                self.assertNotEqual(r(argv)[0], "prepovedano", argv)
+            self.assertEqual(r(["gdbus", "call", "--session", "--dest", "org.Cinnamon", "--object-path", "/org/Cinnamon", "--method", "org.Cinnamon.Eval", "1"])[0], "prepovedano")
+        finally:
+            shutil.rmtree(dom, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

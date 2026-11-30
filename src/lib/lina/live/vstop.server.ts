@@ -85,6 +85,8 @@ export function sonioxZaKoren(
       try {
         const pravila = await loadPravila(root);
         if (pravila.sonioxVklop !== true) return null;
+        // NALOGA-77: »Samo moje naprave« - govor klicatelja ne gre v Soniox
+        if (await (await import("../moje-naprave.server.ts")).samoMojeNaprave(root)) return null;
         const kljuc = await preberiSonioxKljuc(root);
         if (!kljuc) return null;
         return odpriSonioxSejo({
@@ -138,6 +140,7 @@ export function pravaOdvisnost(root: string, zasedenost: ZasedenostLive, dnevnik
         ciscenjeZvoka,
       };
     },
+    oprostiloZasilno: async () => zRazkritjem(await loadPravila(root), t("oprostiteSlovo")),
     // v1 in START_SENSITIVITY_LOW nista preverjena skupaj: ob zavrnitvi setupa ena ponovitev brez polja (odpri-rezerva.ts).
     odpriLive: zRezervoSetupa(odpriLiveWs(), dnevnik),
     zapisnik: zapisnikIzKnjige(root),

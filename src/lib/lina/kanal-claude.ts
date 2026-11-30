@@ -150,6 +150,11 @@ export function nizSinhron(posiljatelj: string, cas: number, enkratni: string, z
   return `safeer-lina-sinhron-v1\n${posiljatelj}\n${cas}\n${enkratni}\n${zgostitev}`;
 }
 
+/** NALOGA-35: izmenjava kljucev za mozgane (POST /kljuci); locen namen od sinhronizacije, da podpis ene ne velja za drugo. */
+export function nizKljucev(posiljatelj: string, cas: number, enkratni: string, zgostitev: string): string {
+  return `safeer-lina-kljuci-v1\n${posiljatelj}\n${cas}\n${enkratni}\n${zgostitev}`;
+}
+
 /** Fotografija za kontrolo tiska s telefona (24. 11. 2026): podpis pokriva sha256 (hex) surovih bajtov slike. */
 export function nizSlikeKontrole(posiljatelj: string, cas: number, enkratni: string, zgostitev: string): string {
   return `safeer-lina-kontrola-slika-v1\n${posiljatelj}\n${cas}\n${enkratni}\n${zgostitev}`;
@@ -223,6 +228,10 @@ export function nizDodelitveAgentNaloge(posiljatelj: string, zgostitev: string, 
 export function nizPreklicaAgentNaloge(posiljatelj: string, id: string, cas: number, enkratni: string): string {
   return `safeer-lina-agent-preklici-v1\n${posiljatelj}\n${id}\n${cas}\n${enkratni}`;
 }
+/** NALOGA-76: »Ustavi vse« z naprave ozjega kroga (POST /ustavi-vse): ustavi agente, Groka, Kernel in naloge; nadaljuj samo na racunalniku. */
+export function nizUstaviVse(posiljatelj: string, cas: number, enkratni: string): string {
+  return `safeer-lina-ustavi-vse-v1\n${posiljatelj}\n${cas}\n${enkratni}`;
+}
 /** Vprasanja agentov na racunalniku (GET /agent-vprasanja, naloga 23): samo branje. */
 export function nizStanjaVprasanj(posiljatelj: string, cas: number, enkratni: string): string {
   return `safeer-lina-agent-vprasanja-stanje-v1\n${posiljatelj}\n${cas}\n${enkratni}`;
@@ -234,6 +243,32 @@ export function nizOdgovoraVprasanja(posiljatelj: string, id: string, odlocitev:
 /** Prenos APK zadnje potrjene gradnje (GET /gradnja/apk). */
 export function nizApkGradnje(posiljatelj: string, cas: number, enkratni: string): string {
   return `safeer-lina-gradnja-apk-v1\n${posiljatelj}\n${cas}\n${enkratni}`;
+}
+/**
+ * NALOGA-102: racunalnik A se seznani z racunalnikom B s kodo, ki jo lastnik prikaze na B. Podpis s kljucem A veze kodo, id in kljuc A,
+ * ime ter odtis potrdila in vrata streznika A (B ju shrani za preverbo stanja A). Ime je brez nadzornih znakov (imeNaprave).
+ */
+export function nizSeznanitveRacunalnika(koda: string, id: string, kljuc: string, odtis: string, vrata: number, ime: string, cas: number, enkratni: string): string {
+  return `safeer-lina-racunalnik-seznani-v1\n${koda}\n${id}\n${kljuc}\n${odtis}\n${vrata}\n${cas}\n${enkratni}\n${ime}`;
+}
+/** NALOGA-102: odgovor B - podpis s kljucem B veze kodo, id A, id in kljuc B ter ime B (A preveri, da je kljuc res od B). */
+export function nizPotrditveRacunalnika(koda: string, idA: string, idB: string, kljucB: string, imeB: string): string {
+  return `safeer-lina-racunalnik-potrdi-v1\n${koda}\n${idA}\n${idB}\n${kljucB}\n${imeB}`;
+}
+/**
+ * NALOGA-102: seznanjen racunalnik prosi drugega, naj ga odstrani s svojega seznama (obojestranska odstranitev). Prejemnik je v podpisu
+ * (slepi pregled 102 #2): prosnje, poslane enemu racunalniku, ta ne more ponoviti pri tretjem.
+ */
+export function nizOdstranitveRacunalnika(posiljatelj: string, prejemnik: string, cas: number, enkratni: string): string {
+  return `safeer-lina-racunalnik-odstrani-v2\n${posiljatelj}\n${prejemnik}\n${cas}\n${enkratni}`;
+}
+/** Naloga 20: seznam slik in videov iz Linine knjiznice (GET /slike, samo doma). */
+export function nizSeznamaSlik(posiljatelj: string, cas: number, enkratni: string): string {
+  return `safeer-lina-slike-seznam-v1\n${posiljatelj}\n${cas}\n${enkratni}`;
+}
+/** Naloga 20: ena slika ali video iz knjiznice (GET /slika?id=, samo doma); podpis veze id. */
+export function nizSlike(posiljatelj: string, id: string, cas: number, enkratni: string): string {
+  return `safeer-lina-slika-v1\n${posiljatelj}\n${id}\n${cas}\n${enkratni}`;
 }
 
 /** Orodje Claude Code za dodatke (kanal lina); to ime nosi zahteva za odobritev na telefonu. */
@@ -533,7 +568,9 @@ export function programIzUkaza(orodje: string, predogled: unknown): { program: s
   // pot zunaj projekta tudi v obliki -o/pot, --x=@/pot ali / v imenu zastavice
   const zunaj = (a: string) =>
     (a.startsWith("-") && a.split("=")[0]!.includes("/")) ||
-    a.split(/[=:,@%+]/).some((d) => d.replace(/^-[A-Za-z]?/, "").startsWith("/") || d.startsWith("/") || d.startsWith("~") || d.split("/").includes(".."));
+    a.split(/[=:,@%+]/).some((d) => d.replace(/^-[A-Za-z]?/, "").startsWith("/") || d.startsWith("/") || d.startsWith("~") || d.split("/").includes("..")) ||
+    // NALOGA-97: disk Windows (C:x, --o=D:., -oC:x) je pot zunaj projekta tudi brez »/« (C:x = trenutna mapa diska C)
+    /(?:^|[=,@%+]|^-[A-Za-z]?)[A-Za-z]:/.test(a);
   if (argumenti.some((a) => jeTveganoDejanje(a.replace(/[-_.]+/g, " ")) || zunaj(a))) return null;
   // podukaz je samo PRVI argument (zastavica pred njim bi lahko vzela podukaz za vrednost). Golo ime programa nima obsega.
   // R1 (24. 11. 2026): klic samih zastavic ima za obseg natancno urejen nabor imen zastavic; zastavica z vrednostjo (=, :, @ ...) ga nima,

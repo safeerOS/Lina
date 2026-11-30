@@ -14,6 +14,7 @@ import {
   ukazClaudeNalogFn,
   ukazGradenjFn,
   ukazN8nFn,
+  ukazOrkestratorjaFn,
 } from "@/lib/lina/functions.ts";
 import { t2 } from "./besedila.ts";
 import type { JavnaNaloga, JavnaZdruzitev, JavnoStanjeNalog, StanjeAgenta } from "@/lib/lina/claude-naloge.server.ts";
@@ -29,8 +30,10 @@ import { opisRazlogaN8n, type RazlogN8n } from "@/lib/lina/n8n.ts";
 import { jezikVmesnika } from "@/lib/lina/besedila.ts";
 import { Ikona } from "./domov.tsx";
 import { OrkestratorKartica } from "./orkestrator-kartica.tsx";
+import { MojiRacunalnikiKartica } from "./moji-racunalniki.tsx";
 import { StanjeNapaka } from "./ui-lina.tsx";
 import { datumInUra, uraGlave } from "@/lib/lina/ui-videz.ts";
+import { VnosGeslaLastnika } from "@/components/lina-geslo-nastavi.tsx";
 
 /**
  * Zavihek Racunalnik (lastnik 23. 11. 2026): naloge za Claude Code. Lastnik vidi mapo in CELO besedilo naloge, preden jo potrdi;
@@ -104,6 +107,14 @@ function opisRazloga(r: RazlogNaloge): string {
       return t("vdRZaposleno");
     case "ni-zdruzitve":
       return t("vdRNiZdruzitve");
+    case "ozadje-konec":
+      return t("rcROzadjeKonec");
+    case "caka-odcep":
+      return t("agRCakaOdcep");
+    case "prostor":
+      return t("agRProstor");
+    case "ni-lina-kopija":
+      return t("agRNiLinaKopija");
     default:
       return `${t("rcRSplosno")} (${r})`;
   }
@@ -162,21 +173,28 @@ export function RacunalnikPanel() {
   return (
     <section className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <div className="flex min-w-0 flex-col gap-5">
-        <form
-          className="lina-kartica flex flex-col gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            // oznaka gre v besedilo: lastnik jo vidi v predlogu, zgostitev jo pokrije
-            const b = najprejNacrt && !besedilo.trimStart().startsWith(OZNAKA_NACRTA) ? `${OZNAKA_NACRTA} ${besedilo.trimStart()}` : besedilo;
-            void ukaz({ ukaz: "pripravi", mapa, besedilo: b }).then((ok) => {
-              if (ok) setBesedilo("");
-            });
-          }}
-        >
+        {/* naloga 63: obrazec gesla ni vec znotraj obrazca naloge (gnezden <form>: oddaja gesla je sprozila tudi »pripravi«) */}
+        <div className="lina-kartica flex flex-col gap-3">
           <h3><Ikona ime="racunalnik" /> {t("rcNaslov")}</h3>
           <p className="text-sm text-[var(--color-moss)]">{t("rcNamig")}</p>
-          {stanje && !stanje.geslo ? <p className="text-sm text-[var(--color-signal)]">{t("rcBrezGesla")}</p> : null}
+          {stanje && !stanje.geslo ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-sm text-[var(--color-signal)]">{t("rcBrezGesla")}</p>
+              <VnosGeslaLastnika onNastavljeno={osvezi} />
+            </div>
+          ) : null}
           {niNaVoljo ? <p className="text-sm text-[var(--color-signal)]">{niNaVoljo}</p> : null}
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              // oznaka gre v besedilo: lastnik jo vidi v predlogu, zgostitev jo pokrije
+              const b = najprejNacrt && !besedilo.trimStart().startsWith(OZNAKA_NACRTA) ? `${OZNAKA_NACRTA} ${besedilo.trimStart()}` : besedilo;
+              void ukaz({ ukaz: "pripravi", mapa, besedilo: b }).then((ok) => {
+                if (ok) setBesedilo("");
+              });
+            }}
+          >
           <label className="grid gap-1 text-sm">
             {t("rcMapa")}
             <input value={mapa} onChange={(e) => setMapa(e.target.value)} maxLength={512} spellCheck={false} autoComplete="off" className={POLJE} />
@@ -193,7 +211,8 @@ export function RacunalnikPanel() {
           <button type="submit" disabled={zaposlen || !mapa.trim() || !besedilo.trim()} className="self-start rounded-full bg-[var(--color-signal)] px-5 py-2 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
             {t("rcPripravi")}
           </button>
-        </form>
+          </form>
+        </div>
         <form
           className="lina-kartica flex flex-col gap-3"
           onSubmit={(e) => {
@@ -212,13 +231,14 @@ export function RacunalnikPanel() {
         <AgentPomocStikala />
         <N8nKartica />
         <GradnjeKartica />
+        <MojiRacunalnikiKartica />
       </div>
 
       <div className="flex min-w-0 flex-col gap-5">
       <OrkestratorKartica />
       <VprasanjaAgentaKartica />
       <div className="lina-kartica min-w-0">
-        <h3><Ikona ime="racunalnik" /> {t("rcNaslov")}</h3>
+        <h3><Ikona ime="racunalnik" /> {t("rcSeznamNaslov")}</h3>
         {!stanje || stanje.naloge.length === 0 ? (
           <p className="mt-4 text-sm text-[var(--color-moss)]">{t("rcPrazno")}</p>
         ) : (
@@ -369,7 +389,7 @@ export function NalogaVrstica({ n, zaposlen, onUkaz }: { n: JavnaNaloga; zaposle
         </p>
       ) : null}
       {n.razlog && n.stanje === "napaka" ? <p className="mt-1 text-xs text-[var(--color-signal)]">{opisRazloga(n.razlog)}</p> : null}
-      {n.stanje === "dodeljeno" || n.stanje === "zamujeno" ? (
+      {n.stanje === "dodeljeno" || n.stanje === "zamujeno" || (n.agent === "grok-ozadje" && (n.stanje === "tece" || n.stanje === "zaganja")) ? (
         <div className="mt-2 flex flex-wrap gap-2">
           {n.stanje === "zamujeno" ? (
             <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "potrdi", id: n.id, zgostitev: n.zgostitev })}>
@@ -500,6 +520,9 @@ const RAZLOG_VODJE: Record<RazlogVodje, Beseda> = {
   "brez-preizkusov": "vdRPreizkusi",
   zdruzitev: "vdRZdruzitev",
   "brez-peskovnika": "vdRBrezPeskovnika",
+  obrati: "vdRObrati",
+  skrivnost: "vdRSkrivnost",
+  odcep: "vdROdcep",
 };
 
 /** Tocka 7: besedilo razloga (SL/EN) namesto kode. */
@@ -546,6 +569,7 @@ export function VodjaStanje({ v }: { v: VodjaNaloge }) {
       {v.najdbe !== null ? ` · ${v.najdbe < 0 ? t("vdNajdbeNeberljivo") : `${t("vdNajdbe")}: ${v.najdbe}`}` : ""}
       {v.razlog ? ` · ${t(RAZLOG_VODJE[v.razlog])}` : ""}
       <OpisRazloga opis={v.opis} podrobnost={v.podrobnost} />
+      {v.sporDatoteke?.length ? <span className="block break-all font-mono text-xs">{t("vdSporDatoteke")}: {v.sporDatoteke.join(", ")}</span> : null}
     </p>
   );
 }
@@ -576,6 +600,7 @@ export function VodjaKartica({ stanje, zaposlen, onUkaz }: { stanje: JavnoStanje
           ))}
         </select>
       </label>
+      <MapeAgentov stanje={stanje} zaposlen={zaposlen} onUkaz={onUkaz} />
       {projekti.map((p) => (
         <ProjektVodje
           key={p}
@@ -589,6 +614,82 @@ export function VodjaKartica({ stanje, zaposlen, onUkaz }: { stanje: JavnoStanje
       ))}
     </div>
   );
+}
+
+/** Naloga 60: stikalo samodejnih map, prag prostora in seznam Lininih delovnih map z »Odstrani« (potrditev v dveh korakih). */
+function MapeAgentov({ stanje, zaposlen, onUkaz }: { stanje: JavnoStanjeNalog; zaposlen: boolean; onUkaz: (u: Record<string, unknown>) => Promise<boolean> }) {
+  const [prag, setPrag] = useState(String(stanje.pragProstoraMB));
+  const [potrdi, setPotrdi] = useState<string | null>(null);
+  const mb = (b: number | null) => (b === null ? t("mpNeznano") : `${(b / (1024 * 1024)).toFixed(1)} MB`);
+  return (
+    <section className="border-t border-[var(--color-rule)] pt-3" aria-label={t("mpNaslov")}>
+      <p className="font-semibold text-sm">{t("mpNaslov")}</p>
+      <p className="text-sm text-[var(--color-moss)]">{t("mpNamig")}</p>
+      <label className="mt-1 flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={stanje.samodejneMape}
+          disabled={zaposlen}
+          onChange={(e) => void onUkaz({ ukaz: "samodejne-mape", vklopljeno: e.target.checked })}
+        />
+        {t("mpStikalo")}
+      </label>
+      <form
+        className="mt-1 flex flex-wrap items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void onUkaz({ ukaz: "samodejne-mape", vklopljeno: stanje.samodejneMape, pragMB: Number(prag) });
+        }}
+      >
+        <label className="grid gap-1 text-sm">
+          {t("mpPrag")}
+          <input type="number" min={100} max={1000000} step={1} value={prag} onChange={(e) => setPrag(e.target.value)} className={POLJE} />
+        </label>
+        <button type="submit" disabled={zaposlen} className="lina-gumb-majhen">{t("mpShrani")}</button>
+      </form>
+      {stanje.mapeAgentov.length === 0 ? <p className="mt-1 text-sm text-[var(--color-moss)]">{t("mpPrazno")}</p> : null}
+      <ul className="mt-1 text-sm">
+        {stanje.mapeAgentov.map((m) => (
+          <li key={m.id} className="py-1">
+            <span className="font-semibold">{m.agent}</span> · {t(STANJE[m.stanje])}
+            {m.faza ? ` · ${t(FAZA[m.faza])}` : ""} · {t("mpVelikost")} {mb(m.velikost)}
+            <span className="block break-words text-xs">{m.naloga}</span>
+            <span className="block break-all font-mono text-xs">{m.pot}</span>
+            {m.veja ? <span className="block break-all font-mono text-xs">{t("vdVeja")}: {m.veja}</span> : null}
+            {m.odstranljiva && potrdi !== m.id ? (
+              <button type="button" className="lina-gumb-majhen mt-1" disabled={zaposlen} onClick={() => setPotrdi(m.id)}>
+                {t("mpOdstrani")}
+              </button>
+            ) : null}
+            {potrdi === m.id ? (
+              <span className="mt-1 flex flex-wrap items-center gap-2" role="group" aria-label={t("mpPotrdi")}>
+                <span>{t("mpPotrdi")}</span>
+                <button
+                  type="button"
+                  className="lina-gumb-majhen"
+                  disabled={zaposlen}
+                  onClick={() => {
+                    setPotrdi(null);
+                    void onUkaz({ ukaz: "odstrani-mapo", id: m.id, potrdi: true });
+                  }}
+                >
+                  {t("mpDa")}
+                </button>
+                <button type="button" className="lina-gumb-majhen" onClick={() => setPotrdi(null)} autoFocus>
+                  {t("mpNe")}
+                </button>
+              </span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Naloga 30: »Potrdi seznam« podpise natanko prikazani seznam s streznika (ne polja za urejanje); ukaz zahteva geslo lastnika (Z_GESLOM). */
+export function ukazPotrdiPrepovedane(s: JavnoStanjeNalog): Record<string, unknown> {
+  return { ukaz: "prepovedane", mape: s.prepovedane };
 }
 
 /** Ukaz »Uveljavi« veze zgostitev, ki jo lastnik vidi (streznik jo izracuna znova in brez nje zavrne). */
@@ -730,6 +831,7 @@ export function AgentiKartica({ stanje, zaposlen, onUkaz }: { stanje: JavnoStanj
             <span className={a.stanje === "pripravljen" ? "text-xs" : "text-xs text-[var(--color-signal)]"}>{opisStanjaAgenta(a)}</span>
             {a.kanal ? <span className="text-xs text-[var(--color-brass)]">{t("agKanalDa")}</span> : null}
             {a.omejeneMape ? <span className="text-xs text-[var(--color-moss)]">{t("agOmejene")}</span> : null}
+            {a.ozadje ? <span className="text-xs text-[var(--color-moss)]">{t("agOzadje")}</span> : null}
             {!a.zacetniPoziv && a.stanje !== "ni-najden" ? <span className="text-xs text-[var(--color-moss)]">{t("agKimiBrezPoziva")}</span> : null}
           </li>
         ))}
@@ -812,6 +914,21 @@ export function AgentiKartica({ stanje, zaposlen, onUkaz }: { stanje: JavnoStanj
         </label>
         <button type="submit" disabled={zaposlen} className="lina-gumb-majhen self-start">{t("agShraniPrepovedane")}</button>
       </form>
+      {/* vedno vidno, tudi brez gesla (geslo doloca datoteka v mapi podatkov - skrivanje bi lahko izzval pisalec datotek); gumb brez gesla onemogocen, razlog je rcBrezGesla */}
+      {stanje.prepovedaneNepotrjene ? (
+        <div className="flex flex-col gap-2 text-sm">
+          <p role="alert" className="font-semibold text-[var(--color-signal)]">{t("agPrepovedaneNepotrjene")}</p>
+          <p>{t("agPrepovedaneNepotrjeneNamig")}</p>
+          {stanje.prepovedane.length ? (
+            <ul className="list-disc pl-5 font-mono text-xs">{stanje.prepovedane.map((m, i) => <li key={`${i}-${m}`}>{m}</li>)}</ul>
+          ) : (
+            <p className="text-xs">{t("agPrepovedanePrazen")}</p>
+          )}
+          <button type="button" disabled={zaposlen || !stanje.geslo} onClick={() => void onUkaz(ukazPotrdiPrepovedane(stanje))} className="lina-gumb-majhen self-start">
+            {t("agPotrdiSeznam")}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -864,6 +981,8 @@ function opisRazlogaGradnje(r: RazlogGradnje): string {
       return t("ghRVeje");
     case "commit":
       return t("ghRCommit");
+    case "pregled":
+      return t("ghRPregled");
     case "veja-namestitev":
       return t("ghRVejaNamestitev");
     case "prevelik":
@@ -897,6 +1016,29 @@ export function GradnjeKartica() {
   const [napaka, setNapaka] = useState("");
   const [sporocilo, setSporocilo] = useState("");
   const [zaposlen, setZaposlen] = useState(false);
+  // naloga 49: predlog lastnika, ki ga je streznik zavrnil zaradi manjkajocega pregleda (ponudi izbiro)
+  const [brezPregledaZa, setBrezPregledaZa] = useState<string | null>(null);
+
+  /** »Najprej preglej«: Lina dobi nalogo (lastnik jo je zacel v tem zavihku), da commit pregleda po razvojnem toku; gradnja ostane cakati. */
+  async function najprejPreglej(g: JavnaGradnja) {
+    if (!g.commit) return;
+    setZaposlen(true);
+    setNapaka("");
+    try {
+      // slepi pregled 49 #7: v lastnikov cilj gre samo commit (40 hex) in tok z zaprtega seznama - ime veje je besedilo z GitHuba
+      if (!/^[0-9a-f]{40}$/.test(g.commit)) return setNapaka(t("ghRCommit"));
+      const cilj = `Preglej kodo commita ${g.commit} pred gradnjo ${g.tok}: ustvari delovno kopijo, zazeni preizkuse in preglej_kodo za ta commit (osnova je privzeta veja, ne ta commit). Ne potiskaj in ne gradi.`;
+      const r = await ukazOrkestratorjaFn({ data: { ukaz: { vrsta: "nova", cilj } } });
+      if (r.ok) {
+        setBrezPregledaZa(null);
+        setSporocilo(t("ghPregledZacet"));
+      } else setNapaka(`${t("ghRSplosno")} (${r.razlog})`);
+    } catch {
+      setNapaka(t("ghRSplosno"));
+    } finally {
+      setZaposlen(false);
+    }
+  }
 
   const osvezi = useCallback(() => {
     void preberiStanjeGradenj(() => stanjeGradenjFn()).then((r) => {
@@ -931,6 +1073,8 @@ export function GradnjeKartica() {
     try {
       const r = await ukazGradenjFn({ data: { ukaz: u } });
       if (!r.ok) {
+        // naloga 49 (tocka 5): commit brez pregleda - lastnik dobi izbiro »Najprej preglej« ali izrecno »Zgradi brez pregleda«
+        if (r.razlog === "pregled" && u.ukaz === "potrdi" && typeof u.id === "string") setBrezPregledaZa(u.id);
         setNapaka(opisRazlogaGradnje(r.razlog));
         osvezi();
         return false;
@@ -954,7 +1098,12 @@ export function GradnjeKartica() {
       <h3><Ikona ime="racunalnik" /> {t("ghNaslov")}</h3>
       <p className="text-sm text-[var(--color-moss)]">{t("ghNamig")}</p>
       {!stanje.vklopljeno ? <p className="text-sm text-[var(--color-signal)]">{t("ghIzklopljeno")}</p> : null}
-      {!stanje.geslo ? <p className="text-sm text-[var(--color-signal)]">{t("rcBrezGesla")}</p> : null}
+      {!stanje.geslo ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm text-[var(--color-signal)]">{t("rcBrezGesla")}</p>
+          <VnosGeslaLastnika onNastavljeno={osvezi} />
+        </div>
+      ) : null}
       {!stanje.gh ? <p className="text-sm text-[var(--color-signal)]">{t("ghNiGh")}</p> : null}
       <form
         className="flex flex-col gap-3"
@@ -968,7 +1117,7 @@ export function GradnjeKartica() {
           <select value={tok} onChange={(e) => setTok(e.target.value as Tok)} className={POLJE}>
             {stanje.tokovi.map((x) => (
               <option key={x.tok} value={x.tok}>
-                {x.vrsta === "apk" ? t("ghTokApk") : t("ghTokDeb")}
+                {x.vrsta === "apk" ? t("ghTokApk") : x.vrsta === "zaupno" ? t("ghTokZaupno") : t("ghTokDeb")}
               </option>
             ))}
           </select>
@@ -1000,7 +1149,7 @@ export function GradnjeKartica() {
       ) : (
         <ul className="divide-y divide-[var(--color-rule)]">
           {stanje.gradnje.map((g) => (
-            <GradnjaVrstica key={g.id} g={g} zaposlen={zaposlen} onUkaz={ukaz} onSporocilo={setSporocilo} />
+            <GradnjaVrstica key={g.id} g={g} zaposlen={zaposlen} onUkaz={ukaz} onSporocilo={setSporocilo} brezPregleda={brezPregledaZa === g.id && g.izvor === "lastnik" && g.tok !== "zaupna-gradnja.yml"} onPreglej={() => void najprejPreglej(g)} />
           ))}
         </ul>
       )}
@@ -1008,8 +1157,9 @@ export function GradnjeKartica() {
   );
 }
 
-function GradnjaVrstica({ g, zaposlen, onUkaz, onSporocilo }: { g: JavnaGradnja; zaposlen: boolean; onUkaz: (u: Record<string, unknown>) => Promise<boolean>; onSporocilo: (s: string) => void }) {
+function GradnjaVrstica({ g, zaposlen, onUkaz, onSporocilo, brezPregleda = false, onPreglej }: { g: JavnaGradnja; zaposlen: boolean; onUkaz: (u: Record<string, unknown>) => Promise<boolean>; onSporocilo: (s: string) => void; brezPregleda?: boolean; onPreglej?: () => void }) {
   const apk = g.tok === "gradnja.yml";
+  const zaupno = g.tok === "zaupna-gradnja.yml";
   // pregled 0225 A-3: deb se namesti kot skrbnik; pred namestitvijo lastnik vidi vejo, commit in sha256 in potrdi se enkrat
   const [potrjujem, setPotrjujem] = useState(false);
   // »Velja tudi za vse podobne« (isti tok, ista veja) velja samo za ZAGON; namestitev se vedno potrdi posebej
@@ -1019,7 +1169,7 @@ function GradnjaVrstica({ g, zaposlen, onUkaz, onSporocilo }: { g: JavnaGradnja;
     <li className="py-3 text-sm">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="font-semibold">{t(STANJE_GRADNJE[g.stanje])}</span>
-        <span>{apk ? t("ghTokApk") : t("ghTokDeb")} · {g.veja}</span>
+        <span>{apk ? t("ghTokApk") : zaupno ? t("ghTokZaupno") : t("ghTokDeb")} · {g.veja}</span>
         <span className="text-xs text-[var(--color-moss)]">{g.izvor === "lina" ? t("ghIzvorLina") : g.izvor === "telefon" ? t("ghIzvorTelefon") : t("ghIzvorLastnik")}</span>
         <span className="ml-auto text-xs tabular-nums text-[var(--color-brass)]">{ura(g.konec ?? g.ustvarjeno)}</span>
       </div>
@@ -1053,14 +1203,27 @@ function GradnjaVrstica({ g, zaposlen, onUkaz, onSporocilo }: { g: JavnaGradnja;
       <div className="mt-2 flex flex-wrap gap-2">
         {g.stanje === "caka" ? (
           <>
-            <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "potrdi", id: g.id, zgostitev: g.zgostitev, podobne })}>
+            <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "potrdi", id: g.id, zgostitev: g.zgostitev, podobne: podobne && !zaupno })}>
               {t("ghPotrdi")}
             </button>
-            <PodobneIzbira id={`podobne-gradnja-${g.id}`} izbrano={podobne} onIzbira={setPodobne} onemogoceno={zaposlen} />
+            {zaupno ? null : <PodobneIzbira id={`podobne-gradnja-${g.id}`} izbrano={podobne} onIzbira={setPodobne} onemogoceno={zaposlen} />}
             <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "odkloni", id: g.id })}>
               {t("ghOdkloni")}
             </button>
           </>
+        ) : null}
+        {g.stanje === "caka" && brezPregleda ? (
+          <div className="flex w-full flex-col gap-2" role="group" aria-label={t("ghRPregled")}>
+            <p className="text-xs text-[var(--color-signal)]">{t("ghBrezPregledaOpozorilo")}</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => onPreglej?.()}>
+                {t("ghNajprejPreglej")}
+              </button>
+              <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "potrdi", id: g.id, zgostitev: g.zgostitev, brezPregleda: true })}>
+                {t("ghBrezPregleda")}
+              </button>
+            </div>
+          </div>
         ) : null}
         {g.mapa ? (
           <button type="button" className="lina-gumb-majhen" disabled={zaposlen} onClick={() => void onUkaz({ ukaz: "odpri", id: g.id })}>

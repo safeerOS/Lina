@@ -4,11 +4,12 @@
  * vzporedni klici za isto mapo se serializirajo, napaka nikoli ne vrze.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { lstat, open, readFile, rename, unlink } from "node:fs/promises";
+import { lstat, open, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { dopolniKlici, vrsticaKlica } from "./klici-datoteka.ts";
 import type { CallSession } from "./types.ts";
 import { mapaZaPisanje } from "./zapiski.server.ts";
+import { zamenjajDatoteko } from "./store.server.ts";
 
 export const DATOTEKA_KLICEV = "Klici.txt";
 /** Zascita pomnilnika: 2000 vrstic po ~300 znakov je ~600 KB; 2 MB je varna zgornja meja. */
@@ -58,7 +59,7 @@ async function zapisiAtomarno(mapa: string, pot: string, vsebina: string): Promi
   }
   await rocaj.close();
   try {
-    await rename(tmp, pot);
+    await zamenjajDatoteko(tmp, pot);
   } catch (napaka) {
     await unlink(tmp).catch(() => undefined);
     throw napaka;

@@ -7,12 +7,13 @@
  */
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, open, readdir, rename, rm } from "node:fs/promises";
+import { lstat, open, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { t } from "./besedila.ts";
 import { SPOMIN_NAJVEC_DEJSTEV, SPOMIN_NAJVEC_ZNAKOV, preveriDejstvo, type Dejstvo } from "./spomin.ts";
-import { resolveDataDir, writeJson } from "./store.server.ts";
+import { resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 const DATOTEKA = "spomin.json";
 /** M2 popravki F8: najvec 100 dejstev po 300 znakov je dalec pod 1 MB; vecja datoteka je pokvarjena ali tuja (60 MB je pobralo ~320 ms na obrat). */
@@ -49,7 +50,7 @@ export async function preberiOmejeno(h: { read(buffer: Buffer, offset: number, l
 async function zapriKopijo(kopija: string): Promise<void> {
   let h;
   try {
-    h = await open(kopija, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    h = await odpriBrezPovezave(kopija, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   } catch {
     return;
   }
@@ -79,7 +80,7 @@ async function preberiDatoteko<T>(root: string): Promise<T | null> {
   let h;
   try {
     // O_NOFOLLOW (na Windows ga ni; tam je lstat zgoraj) in O_NONBLOCK: zamenjava z povezavo ali cevjo med lstat in odpiranjem ne zaklene niti ne sledi.
-    h = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    h = await odpriBrezPovezave(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ELOOP" || code === "EISDIR" || code === "ENXIO") throw new SpominNeveljaven();
@@ -141,7 +142,7 @@ async function beri(root: string, predPisanjem = false): Promise<Shranjeno> {
     if (predPisanjem) {
       const kopija = path.join(root, `spomin.pokvarjen-${Date.now()}.json`);
       // F7: kopija ima pravice 0600 (izvirnik je imel lahko 0644); tu ostane samo najnovejsih nekaj.
-      const prestavljeno = await rename(path.join(root, DATOTEKA), kopija).then(() => true, () => false);
+      const prestavljeno = await zamenjajDatoteko(path.join(root, DATOTEKA), kopija).then(() => true, () => false);
       if (prestavljeno) await zapriKopijo(kopija);
       await pospraviKopije(root);
     }

@@ -4,6 +4,7 @@
  * Windows, porocilo brez sledenja povezavi, locitev od poti klica) ima preizkus, ki brez varovala pade.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { spawnSync } from "node:child_process";
 import { chmodSync, closeSync, constants, linkSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync, existsSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +29,8 @@ import {
 } from "./claude-naloge.ts";
 import { okoljeZaAgenta, predlagajClaudeNalogo, stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti } from "./claude-naloge.server.ts";
 import { obdelajClaudeCode } from "./asistent-pogovor.server.ts";
-import { ukazTerminala } from "./platforma.server.ts";
+import { jeWindows, ukazTerminala } from "./platforma.server.ts";
+import { sistemskeMapeWindows } from "./preizkus-platforma.ts";
 import { potrdiOpozorilo } from "./opozorilo.server.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-claude-naloge-"));
@@ -78,8 +80,9 @@ async function pripravi(e: Awaited<ReturnType<typeof okolje>>, mapa = e.projekt,
 describe("claude-naloge: cista logika", () => {
   it("preveriMapo: samo obstojeca podmapa doma ali dovoljene mape, brez .., skritih delov in podatkov Line", () => {
     const meje = { dom: "/home/a", podatki: "/home/a/.local/share/lina", dovoljene: ["/srv/delo"] };
-    assert.deepEqual(preveriMapo("/home/a/projekt", meje), { mapa: "/home/a/projekt" });
-    assert.deepEqual(preveriMapo("/srv/delo/x", meje), { mapa: "/srv/delo/x" });
+    // path.resolve: na Linuxu ista pot, na Windows ista pot z diskom (preveriMapo vrne razreseno pot)
+    assert.deepEqual(preveriMapo("/home/a/projekt", meje), { mapa: path.resolve("/home/a/projekt") });
+    assert.deepEqual(preveriMapo("/srv/delo/x", meje), { mapa: path.resolve("/srv/delo/x") });
     assert.deepEqual(preveriMapo("projekt", meje), { razlog: "mapa" });
     assert.deepEqual(preveriMapo("/home/a/projekt/../../b", meje), { razlog: "mapa" });
     assert.deepEqual(preveriMapo("/home/a", meje), { razlog: "mapa-zunaj" });
@@ -182,7 +185,7 @@ describe("claude-naloge: streznik", { concurrency: 1 }, () => {
     assert.equal(k.okolje.LINA_PODROBNI_POTEK, undefined);
     const datoteka = path.join(e.projekt, MAPA_NALOG, n.id, DATOTEKA_NALOGE);
     assert.ok(readFileSync(datoteka, "utf8").includes(NALOGA));
-    assert.equal(statSync(datoteka).mode & 0o777, 0o600);
+    assertNacin(statSync(datoteka).mode, 0o600);
     await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "potrdi", id: n.id, zgostitev: n.zgostitev }, e.podatki, e.o), { razlog: "ni-najdeno" });
     assert.equal(e.klici.length, 1);
   });
@@ -321,7 +324,8 @@ describe("claude-naloge: streznik", { concurrency: 1 }, () => {
     assert.equal(brez, "Tu je.");
     const pred = (await stanjeClaudeNalog(e.token, e.podatki, e.o)).naloge.length;
     const z2 = await obdelajClaudeCode(e.podatki, `Pripravila sem. [[claude-code: ${projekt} | dodaj preizkus]]`, true, e.o);
-    assert.match(z2, /^Pripravila sem\.\n\n\(Predlog naloge za Claude Code čaka/);
+    // naloga 38: besedilo predloga od dela Antigravity (28. 11.) navede mapo in potrditev z »da« (lastnik: potrditev v pogovoru)
+    assert.match(z2, /^Pripravila sem\.\n\n\(Predlog naloge za Claude Code v mapi »[^«»]+« čaka vašo potrditev/);
     const s = await stanjeClaudeNalog(e.token, e.podatki, e.o);
     assert.equal(s.naloge.length, pred + 1);
     assert.equal(s.naloge[0]!.izvor, "lina");
@@ -366,9 +370,21 @@ describe("claude-naloge: locitev", () => {
       "lib/lina/claude-naloge-vodja.ts",
       "lib/lina/functions.ts",
       // 25. 11. 2026 (orkestrator): vidniZnaki za ovojnico podatkov, dodeli_pomocniku prek predlagajClaudeNalogo; pot klica ga ne uvaza
+      // 26. 11. 2026 (naloga 19): orodja orkestratorja berejo dovoljene in prepovedane mape lastnika (mejeOrodijOrkestratorja)
+      "lib/lina/orkestrator-orodja.server.ts",
       "lib/lina/orkestrator.server.ts",
       "lib/lina/orkestrator.ts",
+      // 26. 11. 2026 (naloga 18): Lina sama odpre sejo Claude Code (terminal, okolje agenta); uvaza ga samo asistent-telefon, pot klica ne
+      "lib/lina/seja-claude.server.ts",
+      // naloga 68: orodje orkestratorja za okna racunalnika (vidniZnaki za besedilo iz drevesa, kot zaslon-naprave)
+      "lib/lina/upravljanje-zaslona.server.ts",
+      // 29. 11. 2026 (NALOGA-76): »Ustavi vse« preklice naloge agentov (prekliciVseNaloge, dinamicni uvoz); pot klica ga ne uvaza
+      "lib/lina/ustavi-vse.server.ts",
       "lib/lina/zagon.server.ts",
+      // 29. 11. 2026 (naloga 43): zaslon-naprave uvaza samo vidniZnaki (cistilo nevidnih znakov); orodje asistentke, ni na poti klica
+      "lib/lina/zaslon-naprave.server.ts",
+      // 29. 11. 2026 (naloga 45): sifriranje preveri lokalno nastavitev gita s seznamom vodje (VARNE_NASTAVITVE); orodje asistentke, pot klica ga ne uvaza
+      "lib/lina/zaupno.server.ts",
     ]);
   });
 
@@ -489,10 +505,12 @@ describe("drugi pregled 0.2.10: naloge Claude Code", { concurrency: 1 }, () => {
     const povezava = path.join(KOREN, "cr6-izhod");
     symlinkSync("/", povezava);
     await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "mape", mape: [povezava] }, e.podatki, e.o), { razlog: "mapa" });
-    for (const m of ["/etc", "/usr/local", "/opt"]) await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "mape", mape: [m] }, e.podatki, e.o), { razlog: "mapa" }, m);
+    // naloga 97: na Windows sistemske mape Windows (»/etc« je tam navadna mapa C:\etc); Linux seznam nespremenjen
+    for (const m of jeWindows() ? sistemskeMapeWindows() : ["/etc", "/usr/local", "/opt"]) await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "mape", mape: [m] }, e.podatki, e.o), { razlog: "mapa" }, m);
     // Ze shranjena (npr. starejsa razlicica) povezava na koren: potomci niso dovoljeni.
     writeFileSync(path.join(e.podatki, "claude-naloge.json"), JSON.stringify({ v: 1, mape: [povezava], naloge: [] }));
-    await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "pripravi", mapa: path.join(povezava, "usr"), besedilo: "x" }, e.podatki, e.o), { razlog: "mapa-zunaj" });
+    // naloga 97: obstojeca podmapa korena (na Windows »C:\\usr« ne obstaja -> mapa-ni, ne preverja meje)
+    await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "pripravi", mapa: path.join(povezava, jeWindows() ? "Windows" : "usr"), besedilo: "x" }, e.podatki, e.o), { razlog: "mapa-zunaj" });
     // Povezava (alias) na dovoljeno mapo se shrani kot prava pot in deluje (CodeRabbit: podpora aliasom ostane).
     const delo = path.join(KOREN, "cr6-delo");
     mkdirSync(path.join(delo, "p"), { recursive: true });

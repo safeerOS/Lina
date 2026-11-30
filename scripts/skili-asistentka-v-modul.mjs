@@ -16,6 +16,22 @@ export const MEJA_PRAVIL_SKILA = 1200;
 export const MEJA_PRAVIL_SKUPAJ = 9000;
 /** Imena skilov, ki ne smejo v Lino. */
 export const PREPOVEDANA_IMENA = ["safeer-kljuci-lokacija"];
+/**
+ * Naloga 38 (lastnik 28. 11. 2026: Lina sme uporabljati samo pregledane/dovoljene skile): v sistemsko navodilo asistentke gre SAMO skil s
+ * tega seznama; ostali se izpustijo (vsebina tujega skila ni navodilo). Nov skil doda vodja po pregledu izvora in vbrizga ukazov.
+ * Izpusceno 28. 11.: agent-reach (ukaz orodja, ki ga Lina nima; branje Reddit/X = vbrizg), awesome-freellm-apis (brezplacni ponudniki
+ * lahko uporabijo pogovore za ucenje) - odloci lastnik.
+ */
+export const PREGLEDANI_SKILI = [
+  "demolab-deep-research",
+  "demolab-frontend-design",
+  "lina-odobritve-in-meje",
+  "lina-razporeditev-dela",
+  "lina-razvoj-programov",
+  "lina-ukazi-agentom",
+  "lina-vodja-projektov",
+  "safeer-odprto-znanje",
+];
 /** Prepovedani vzorci na celem besedilu skila: [imeVzorca, RegExp]. */
 export const PREPOVEDANI_VZORCI = [
   ["osebno-ime-j", new RegExp(["ja", "nez"].join(""), "i")],
@@ -126,6 +142,8 @@ export function modulSkilovAsistentke(skili) {
 export function preberiSkiliAsistentke(korenSkilov) {
   const vnosi = readdirSync(korenSkilov, { withFileTypes: true }).sort((a, b) => primerjajBesedilo(a.name, b.name));
   const rezultati = [];
+  // naloga 38: za mapo skili/ repozitorija (gradnja, preverba v gradnji) samo pregledani skili; zacasne mape preizkusov mehanizma ne
+  const samoPregledani = path.resolve(korenSkilov) === path.resolve(koren, "skili");
   for (const vnos of vnosi) {
     if (vnos.isSymbolicLink() || !vnos.isDirectory()) continue;
     const potSkila = path.join(korenSkilov, vnos.name, "SKILL.md");
@@ -143,6 +161,7 @@ export function preberiSkiliAsistentke(korenSkilov) {
     if (!glava) continue;
     const velja = /^velja:\s*(.+)$/m.exec(glava[1])?.[1]?.trim() ?? "";
     if (velja !== "asistentka") continue;
+    if (samoPregledani && !PREGLEDANI_SKILI.includes(vnos.name)) continue;
     rezultati.push(preveriSkilAsistentke(surovo, vnos.name));
   }
   return rezultati;

@@ -4,12 +4,16 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { constants as H2, createSecureServer, type Http2SecureServer, type Http2ServerRequest, type Http2ServerResponse } from "node:http2";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach, before, describe, it } from "node:test";
 import { H2_PREMOR_PO_NAPAKI_MS, nastaviHttp2, nastaviPovezaveZaPreizkus, nastaviToplePovezave, topliFetch, zapriBazen } from "./povezave.server.ts";
+
+// naloga 97: na Windows openssl ni na poti; Git for Windows ga ima (mingw64\bin, usr\bin). Linux: openssl s poti kot prej.
+const GIT_WIN = path.join(process.env.ProgramFiles ?? "C:\\Program Files", "Git");
+const OPENSSL = [path.join(GIT_WIN, "mingw64", "bin", "openssl.exe"), path.join(GIT_WIN, "usr", "bin", "openssl.exe")].find((p) => existsSync(p)) ?? "openssl";
 
 let mapa = "";
 let streznik: Http2SecureServer;
@@ -22,7 +26,7 @@ before(async () => {
   mapa = mkdtempSync(path.join(tmpdir(), "lina-h2-"));
   const k = path.join(mapa, "k.pem");
   const c = path.join(mapa, "c.pem");
-  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", k, "-out", c, "-days", "1", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
+  execFileSync(OPENSSL, ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", k, "-out", c, "-days", "1", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
   const ca = readFileSync(c);
   streznik = createSecureServer({ key: readFileSync(k), cert: ca, allowHTTP1: true }, (zah: Http2ServerRequest, odg: Http2ServerResponse) => {
     const verzija = zah.httpVersion;

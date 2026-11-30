@@ -7,12 +7,12 @@
  */
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { lstat, mkdir, open, readdir, realpath, rename, rmdir, stat, unlink, readFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, realpath, rmdir, stat, unlink, readFile } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { t } from "./besedila.ts";
 import { loadPravila, normalizePravila, vVrstiPravil } from "./pravila.server.ts";
-import { resolveDataDir, writeJson } from "./store.server.ts";
+import { resolveDataDir, writeJson, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
 import type { CallSession } from "./types.ts";
 import { KONCNICA, NAJVEC_VELIKOST, NAJVEC_ZDRUZENIH, casIzVsebine, jeNujenZapisek, imeDatoteke, jeZdruzen, naslovZapiska, vsebinaZapiska, zdruziVsebine, type Zapisek, type ZapisekVsebina, klicateljIzVsebine, klicateljIzNaslova } from "./zapiski.ts";
 import { preveriMapoZapiskov, type MapaZapiskov } from "./zapiski-mapa.server.ts";
@@ -153,7 +153,7 @@ async function ustvariDatoteko(mapa: string, naslov: string, vsebina: string): P
     try {
       rocaj = await open(pot, "wx", 0o600);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      if (await zasedenoIme((error as NodeJS.ErrnoException).code, pot)) continue; // NALOGA-106: na Windows tudi EPERM, ce ime obstaja ali je v brisanju (NALOGA-97 a4)
       throw error;
     }
     try {
@@ -179,7 +179,7 @@ async function ustvariMapoKlica(mapa: string, naslov: string, vsebina: string): 
     try {
       await mkdir(pot, { mode: 0o700 });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      if (await zasedenoIme((error as NodeJS.ErrnoException).code, pot)) continue; // NALOGA-106: na Windows tudi EPERM, ce ime obstaja ali je v brisanju (NALOGA-97 a4)
       throw error;
     }
     const rocaj = await open(path.join(pot, ZAPISEK_V_MAPI), "wx", 0o600);
@@ -211,7 +211,7 @@ async function prepisiLastni(mapaZapiskov: string, id: string, vsebina: string):
   }
   await rocaj.close();
   try {
-    await rename(tmp, path.join(mapa, ime));
+    await zamenjajDatoteko(tmp, path.join(mapa, ime));
   } catch (error) {
     await unlink(tmp).catch(() => undefined);
     throw error;
@@ -255,6 +255,33 @@ export async function mapaKlicaZaPosnetek(call: CallSession, root: string): Prom
     return null;
   }
   return pot;
+}
+
+/**
+ * Izbris mape klica (izbris klica na telefonu, rok hrambe podjetniskega klica; naloga 17r2): samo zapisek.md in posnetek.wav, ki ju je
+ * napisal ta program, nato mapa, ce je prazna. Nikoli rekurzivno: uporabnikove datoteke v mapi ostanejo. "" = mapa ni nastala.
+ * true = zapiska klica ni vec (izbrisan ali ga ni bilo); false = ne vemo (neveljaven ID, povezava, napaka): poskusi znova.
+ */
+export async function izbrisiMapoKlica(zapisek: string, root: string): Promise<boolean> {
+  if (zapisek === "") return true;
+  if (!jeIdZapiska(zapisek) || !zapisek.includes("/")) return false;
+  try {
+    const pot = path.join(await realpath(await mapaZaPisanje(root)), zapisek.split("/")[0]);
+    try {
+      if (!(await lstat(pot)).isDirectory()) return false; // simbolna povezava ali datoteka: ne sledimo
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "ENOENT";
+    }
+    for (const ime of [ZAPISEK_V_MAPI, POSNETEK_V_MAPI]) {
+      await unlink(path.join(pot, ime)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+    }
+    if ((await readdir(pot)).length === 0) await rmdir(pot);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function seznamZapiskov(token: string | null, dir?: string): Promise<Zapisek[]> {
@@ -393,22 +420,44 @@ const privzetiZagon: ZagonOdpiranja = (ukaz, args) =>
 
 export type IzidOdpiranja = { ok: boolean; mapa: string; razlog: string };
 
-/** Gumb »Odpri mapo«: samo mapa zapiskov, kanonicna pot po preverbi, nikoli pot iz zahteve. */
-export async function odpriMapoZapiskov(
-  token: string | null,
-  dir?: string,
-  zagon: ZagonOdpiranja = privzetiZagon,
+async function zazeniUpravitelj(
+  mapa: string,
+  zagon: ZagonOdpiranja,
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<IzidOdpiranja> {
-  const root = resolveDataDir(dir);
-  await requireOwner(token, root);
-  const mapa = await mapaZaPisanje(root);
   // Brez namizja (strezniska seja) upravitelja ni; uporabnik dobi pot za kopiranje.
   if (platform === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY) return { ok: false, mapa, razlog: t("mapaNeOdpre") };
   const [ukaz, args] = platform === "win32" ? ["explorer.exe", [mapa]] : platform === "darwin" ? ["open", [mapa]] : ["xdg-open", [mapa]];
   const uspelo = await zagon(ukaz, args).catch(() => false);
   return uspelo ? { ok: true, mapa, razlog: "" } : { ok: false, mapa, razlog: t("mapaNeOdpre") };
+}
+
+/** Gumb »Odpri mapo«: samo mapa zapiskov, kanonicna pot po preverbi, nikoli pot iz zahteve. */
+export async function odpriMapoZapiskov(
+  token: string | null,
+  dir?: string,
+  zagon: ZagonOdpiranja = privzetiZagon,
+  platform?: NodeJS.Platform,
+  env?: NodeJS.ProcessEnv,
+): Promise<IzidOdpiranja> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  const mapa = await mapaZaPisanje(root);
+  return zazeniUpravitelj(mapa, zagon, platform, env);
+}
+
+/** Gumb »Odpri mapo podatkov«: celotna mapa podatkov (~/.config/Lina/podatki) z calls.json, sinhron-telefon.json in zapiski/. */
+export async function odpriMapoPodatkov(
+  token: string | null,
+  dir?: string,
+  zagon: ZagonOdpiranja = privzetiZagon,
+  platform?: NodeJS.Platform,
+  env?: NodeJS.ProcessEnv,
+): Promise<IzidOdpiranja> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  return zazeniUpravitelj(root, zagon, platform, env);
 }
 
 

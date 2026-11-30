@@ -3,6 +3,7 @@
  * klicev (Twilio/Live, SIP, telefon) in zagon agentov (Claude Code naloge); stalno v Nastavitve > O Lini.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -31,7 +32,7 @@ it("brez potrditve ni potrjeno; potrditev zapise razlicico v datoteko 0600", asy
   await potrdiOpozorilo(d, new Date("2026-11-24T08:00:00Z"));
   assert.equal(await opozoriloPotrjeno(d), true);
   const f = path.join(d, DATOTEKA_OPOZORILA);
-  assert.equal(statSync(f).mode & 0o777, 0o600);
+  assertNacin(statSync(f).mode, 0o600);
   assert.deepEqual(JSON.parse(readFileSync(f, "utf8")), { razlicica: RAZLICICA_OPOZORILA, cas: "2026-11-24T08:00:00.000Z" });
 });
 

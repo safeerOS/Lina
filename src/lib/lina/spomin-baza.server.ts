@@ -17,8 +17,10 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { predponaIskanja } from "./iskanje-predpona.ts";
 import { jeSkrivnost } from "./spomin.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const SPOMIN_BAZA_DATOTEKA = "spomin.sqlite";
 export const SPOMIN_BAZA_NASTAVITVE = "spomin-baza.json";
@@ -209,7 +211,8 @@ export function ubeziPoizvedboFts(poizvedba: string, katerakoli = false): string
   }
   if (katerakoli) {
     const dolge = edinstveni.filter((e) => e.length - 3 >= 3);
-    return (dolge.length ? dolge : edinstveni).join(" OR ");
+    // NALOGA-48: predpona ujame druge oblike besede (iskanje-predpona.ts); enaki predponi = en izraz
+    return [...new Set((dolge.length ? dolge : edinstveni).map((e) => `"${predponaIskanja(e.slice(1, -2))}"*`))].join(" OR ");
   }
   return edinstveni.join(" ");
 }
@@ -233,7 +236,7 @@ async function preveriInZavarujDatoteko(pot: string): Promise<StanjeDatoteke> {
   }
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT") {
@@ -275,7 +278,7 @@ async function preveriInZavarujVseDatoteke(root: string): Promise<StanjeVsehDato
 async function preveriGlavoSqlite(pot: string): Promise<"veljavna" | "prazna"> {
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ELOOP" || code === "EISDIR" || code === "ENXIO") {
@@ -313,7 +316,7 @@ function jeNapakaPokvarjenosti(error: unknown): boolean {
   return msg.includes("malformed") || msg.includes("not a database") || msg.includes("corrupt");
 }
 
-/** Prebere stikalo vklopa iz spomin-baza.json brez ustvarjanja datotek. Privzeto true (manjkajoca datoteka); samo izrecni false izklopi; neobicajna datoteka (povezava, mapa, prevelika) = izklopljeno. */
+/** Prebere stikalo vklopa iz spomin-baza.json brez ustvarjanja datotek. Privzeto true (manjkajoca datoteka); izrecni false izklopi; neobicajna ali pokvarjena datoteka (povezava, mapa, prevelika, ni JSON) = izklopljeno. */
 export async function jeSpominBazeVklopljen(dir?: string): Promise<boolean> {
   const root = resolveDataDir(dir);
   const pot = path.join(root, SPOMIN_BAZA_NASTAVITVE);
@@ -327,7 +330,7 @@ export async function jeSpominBazeVklopljen(dir?: string): Promise<boolean> {
   if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return false;
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "ELOOP" || code === "EISDIR" || code === "ENXIO") {
@@ -345,8 +348,8 @@ export async function jeSpominBazeVklopljen(dir?: string): Promise<boolean> {
     };
     return parsed?.vklopljen !== false;
   } catch {
-    // Pokvarjena vsebina: spomin ostane vklopljen (privzeto), izklop velja samo izrecni.
-    return true;
+    // naloga 87 (R3-12): pokvarjena ali neberljiva vsebina = izklopljeno (zasebnost: lastnikov izklop ne sme izginiti s pokvarjeno datoteko)
+    return false;
   } finally {
     await h.close().catch(() => undefined);
   }
@@ -460,7 +463,7 @@ async function odpriBazo(root: string, ustvari: boolean): Promise<DatabaseSync |
     await mkdir(root, { recursive: true, mode: 0o700 });
     let h;
     try {
-      h = await open(dbPath, O_VARNO_USTVARI, 0o600);
+      h = await odpriBrezPovezave(dbPath, O_VARNO_USTVARI, 0o600);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "EEXIST" || code === "ELOOP" || code === "EISDIR") {
@@ -724,6 +727,27 @@ export async function zapisiObrat(
     const velikostB = velikostIzStanja(stanje);
     console.info(`lina spomin-baza: zapisano=1, velikost_b=${velikostB}`);
     return { zapisano: true, id, izbrisanihStarih, velikostB };
+  });
+}
+
+/**
+ * NALOGA-100 (meritev 74, v28): obrati, ki v isti seji sledijo zadetku (id > zadetek, najvec `naprej`, najvec `oknoMs` po njem).
+ * Popravek (»skupaj nas bo 32«) pogosto nima nobene besede vprasanja, zato ga FTS ne najde; brez njega model vzame staro vrednost.
+ */
+export async function sledeciObrati(zadetki: readonly ObratZapis[], naprej: number, oknoMs: number, moznosti?: { dir?: string }): Promise<ObratZapis[]> {
+  const root = resolveDataDir(moznosti?.dir);
+  if (!zadetki.length || naprej <= 0 || !(await aliJeVklopljeno(root))) return [];
+  return vVrsti(async () => {
+    const db = await odpriBazo(root, false);
+    if (!db) return [];
+    const izbor = db.prepare("SELECT id, seja, vloga, besedilo, cas FROM obrati WHERE seja = ? AND id > ? AND cas <= ? ORDER BY id ASC LIMIT ?");
+    const vsi = new Map<number, ObratZapis>();
+    for (const z of zadetki) {
+      for (const r of izbor.all(z.seja, z.id, z.cas + oknoMs, Math.floor(naprej)) as Record<string, unknown>[]) {
+        vsi.set(Number(r.id), { id: Number(r.id), seja: String(r.seja ?? ""), vloga: String(r.vloga ?? ""), besedilo: String(r.besedilo ?? ""), cas: Number(r.cas) });
+      }
+    }
+    return [...vsi.values()];
   });
 }
 

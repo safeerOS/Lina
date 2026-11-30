@@ -8,6 +8,8 @@
  * Vsi izreki so izmisljeni; ime lastnika je »Ana«, stevilke so izmisljene. Poslovni potek je podroben (LINA_PODROBNI_POTEK=1, kot scripts/test.mjs).
  * Brez omrezja; komentarji brez sumnikov.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";

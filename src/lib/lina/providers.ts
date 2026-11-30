@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ADC_MANJKA, pozabiZeton, vertexAccessToken } from "./adc.server.ts";
+import { jeNapakaPrijave } from "./google-prijava-stanje.ts";
 import {
   filtrirajIzhod,
   imaNajdeneKategorije,
@@ -8,11 +9,12 @@ import {
   type Kategorija,
 } from "./izhodni-filter.ts";
 import { zapisiDnevnikFiltra } from "./izhodni-filter.server.ts";
-import { BREZPLACNI_SAMO_ASISTENTKA, DEFAULT_BRAIN_MODELS, DEFAULT_VERTEX_LOCATION, IME_PONUDNIKA, jeBrezplacenModel, jeTocnoBrezplacen, type BrainProvider } from "./types.ts";
+import { BREZPLACNI_PODATEK_TRETJIH, BREZPLACNI_SAMO_ASISTENTKA, DEFAULT_BRAIN_MODELS, DEFAULT_VERTEX_LOCATION, IME_PONUDNIKA, jeBrezplacenModel, jeTocnoBrezplacen, type BrainProvider } from "./types.ts";
 import { zabeleziOdgovor } from "./meritve.server.ts";
 import { topliFetch } from "./povezave.server.ts";
 import { naslovKlica, OMNIROUTE_PRIVZETI_NASLOV, smePrekPrehoda, veljavenNaslovOmniroute, veljavenNaslovPrehoda, type PrehodNastavitve } from "./omniroute.ts";
 import { prehodZaKlic } from "./omniroute.server.ts";
+import { tujPoslusalec } from "./vrata-poslusalci.server.ts";
 import { lastniOdgovor, lastniZahtevek, normirajNaslov } from "./lastni-streznik.ts";
 import {
   pocistiPorabo,
@@ -27,12 +29,50 @@ import {
 
 export { pocistiPorabo, posnetekPorabe, razberiPorabo, type PorabaZetonov, type PosnetekPorabe, type ZapisPorabe };
 
+/**
+ * NALOGA-85: dnevna meja porabe (meja-porabe.server.ts). Preizkus jo vklopi z mapo podatkov; sicer pod node:test ni aktivna,
+ * da preizkusi z laznim fetch ne pisejo in ne berejo stevca v privzeti mapi podatkov.
+ * shortcut: zaznava preizkusa po NODE_TEST_CONTEXT (node --test) in VITEST; ce bo vec vrst preizkusov, izrecna registracija ob zagonu streznika.
+ */
+let mapaPorabeZaPreizkus: string | null = null;
+export function nastaviMapoPorabeZaPreizkus(dir: string | null): void {
+  mapaPorabeZaPreizkus = dir;
+}
+function dnevnaMejaAktivna(): { dir?: string } | null {
+  if (mapaPorabeZaPreizkus) return { dir: mapaPorabeZaPreizkus };
+  return process.env.NODE_TEST_CONTEXT || process.env.VITEST ? null : {};
+}
+
+/** Zabelezi porabo uspesnega klica: stevec v pomnilniku in dnevni stevec (brez polja usage ocena 4 znaki = 1 zeton, kot orkestrator). */
+function zabeleziKlic(provider: BrainProvider, model: string, poraba: PorabaZetonov | null, nacin: "pogovor" | "orodja", znakov: () => number): void {
+  zabeleziPorabo(provider, model, poraba, nacin);
+  const dnevna = dnevnaMejaAktivna();
+  if (!dnevna) return;
+  const zetoni = poraba ? poraba.vhod + poraba.izhod : Math.ceil(znakov() / 4);
+  void import("./meja-porabe.server.ts").then((m) => m.pristejDnevniPorabi(provider, model, zetoni, dnevna)).catch(() => undefined);
+}
+
+/** Pred novim klicem: dnevna meja dosezena (null = klic sme). Napaka = klic sme (meja ne sme ustaviti tajnice). */
+async function zavrnitevMeje(provider: BrainProvider, model: string, vsebinaKlica: boolean): Promise<string | null> {
+  const dnevna = dnevnaMejaAktivna();
+  if (!dnevna || vsebinaKlica) return null;
+  try {
+    return await (await import("./meja-porabe.server.ts")).zavrnitevDnevneMeje(provider, model, false, dnevna);
+  } catch {
+    return null;
+  }
+}
+const znakovKlica = (input: { text: string; system?: string }, odgovor: string) => input.text.length + (input.system?.length ?? 0) + odgovor.length;
+
 /** Klici ponudnikov so omejeni, da obešena povezava ne drži tajnice. */
 export const PROVIDER_TIMEOUT_MS = 25_000;
 /** Branje priponk (video, daljsi PDF) traja dlje kot obrat pogovora; rok velja samo za klice s priponkami. */
 export const PROVIDER_TIMEOUT_PRIPONKE_MS = 120_000;
 /** Najvec znakov vhoda: privzeto 4000 (klici, kratek pogovor); besedilne priponke smejo vec. */
 export const NAJVEC_ZNAKOV_VHODA = 100_000;
+/** Naloga 96 (R3-16b): ena meja vhoda za vse poti (neposredno, prehod, lasten streznik) - prej sta prehod in lasten streznik tiho rezala na 4000. */
+const mejaVhoda = (input: { najvecVhoda?: number }) =>
+  Math.max(1, Math.min(NAJVEC_ZNAKOV_VHODA, Number.isFinite(input.najvecVhoda) ? Math.floor(input.najvecVhoda as number) : 4000));
 
 let izhodniFilterZaPreizkus: typeof filtrirajIzhod | null = null;
 
@@ -54,6 +94,8 @@ export type ProviderCall = {
   naslov?: string;
   /** Rok klica v ms. Privzeto 25 s; obrat telefonskega pogovora ima krajsega, da klic ne molci. */
   timeoutMs?: number;
+  /** Naloga 69: zgornja meja roka nad 25 s (samo izrecno, npr. mocan model v pogovoru); najvec PROVIDER_TIMEOUT_PRIPONKE_MS. */
+  zgornjiRokMs?: number;
   /** Prekinitev od zunaj (npr. spekulativni klic, ki ni vec potreben). */
   signal?: AbortSignal;
   /** Zvok za prepis govora (samo Gemini in Vertex): base64 brez predpone. */
@@ -70,6 +112,8 @@ export type ProviderCall = {
   najvecVhoda?: number;
   /** Stikalo »brezplacni modeli (samo asistentka)« (pogovorBrain). Deny izpade SAMO z vsebinaKlica === false in modelom :free. */
   brezplacniDovoljeni?: boolean;
+  /** Naloga 81: brezplacni model izklopljen zaradi podatka tretjih v oknu (brezBrezplacnih) - sporocilo pove ta razlog, ne stikala. */
+  brezplacniZaradiPodatka?: boolean;
   /** C6: brezplacni model OpenRouter, ki enkrat odgovori, ce placljiv vrne 402 (samo asistentka, samo s stikalom). */
   rezervniBrezplacni?: string;
   /** Brez samodejne zamenjave modela (preizkusni klic, preverba kljuca): napaka »model ni na voljo« se samo vrne. */
@@ -123,8 +167,15 @@ export type RezultatPonudnika =
   | { ok: true; text: string; opozorilo?: string; povratek?: string }
   | { ok: false; sporocilo: string; vzrok?: VzrokNapake };
 
+/** D3 (naloga 29): ponudnik je vrnil ovojnico (choices/content/candidates) brez besedila. */
+export const PRAZEN_ODGOVOR = "Ponudnik je vrnil prazen odgovor.";
+/** D3: ponudnik je s 200 vrnil napako ali JSON brez ovojnice (npr. promptFeedback.blockReason). */
+export const NEPRICAKOVAN_ODGOVOR = "Ponudnik je vrnil nepričakovan odgovor.";
+
 /** Pravi vzrok zavrnitve ponudnika (lastnik 24. 11. 2026: uporabnik mora izvedeti pravi vzrok, ne »model: <ime>«). */
-export type VzrokNapake = "model" | "kljuc" | "dobroimetje" | "omejitev";
+/** prijava (naloga 71): prijava v Google (Vertex) manjka ali je potekla; mozgani poskusijo drug kljuc. */
+/** meja-porabe (NALOGA-85): dosezena dnevna meja placljivih modelov - lastnik odloci (»Da, nadaljuj danes«), ni prehodna napaka. */
+export type VzrokNapake = "model" | "kljuc" | "dobroimetje" | "omejitev" | "prijava" | "meja-porabe";
 
 /**
  * Vzrok iz statusa IN telesa napake (nikoli samo iz 404: pri OpenRouter in Vertex 404 pomeni tudi drugo).
@@ -158,13 +209,74 @@ export function vzrokNapake(status: number, surovo: string): VzrokNapake | null 
   return null;
 }
 
+/**
+ * Naloga 69: kateri kljuc ne deluje in en korak za lastnika; besedilo ponudnika se ne prenese.
+ * Gemini (tudi API_KEY_SERVICE_BLOCKED) dobi navodilo naloge 71 (navodiloKljucaGemini) pred tem klicem (zdruzitev 80).
+ */
+export function sporociloKljuca(provider: BrainProvider, status: number, _surovo: string): string {
+  const ime = IME_PONUDNIKA[provider];
+  // Vertex nima kljuca: 401/403 pomeni prijavo Google Cloud ali pravice projekta
+  if (provider === "vertex") {
+    return `Prijava Google Cloud (${ime}) nima dovoljenja ali je potekla (${status}). En korak: v Nastavitvah → Možgani kliknite »Prijava z Google« in preverite projekt.`;
+  }
+  return `Ključ ${ime} ni veljaven ali nima dovoljenja (${status}). En korak: v Nastavitve → Možgani vnesite nov ključ ${ime}.`;
+}
+
 /** Razumljivo besedilo za vzrok (brez imena modela iz telesa napake). */
 export function razlogVzroka(provider: BrainProvider, vzrok: VzrokNapake): string {
   const ime = IME_PONUDNIKA[provider];
   if (vzrok === "kljuc") return `${ime}: ključ ni veljaven ali nima dovoljenja.`;
   if (vzrok === "dobroimetje") return `${ime}: na računu ni dobroimetja.`;
   if (vzrok === "omejitev") return `${ime}: dosežena omejitev zahtevkov, poskusite čez trenutek.`;
+  if (vzrok === "prijava") return `${ime}: prijava v Google ni veljavna; v Nastavitvah → Možgani kliknite »Prijava z Google«.`;
   return `${ime}: izbrani model ni na voljo; ob shranjevanju ključa Lina sama izbere delujočega.`;
+}
+
+/**
+ * Naloga 71: zavrnjen kljuc Gemini (AI Studio) po vzroku iz error.details[].reason (ne iz statusa), z navodilom in neposredno
+ * povezavo. Besedila so stalna: telo odgovora in kljuc nikoli ne gresta v sporocilo.
+ */
+const POVEZAVA_AI_STUDIO = "https://aistudio.google.com/apikey";
+const POVEZAVA_CREDENTIALS = "https://console.cloud.google.com/apis/credentials";
+const NAVODILA_GEMINI = {
+  omejen: `Gemini: ključ je omejen in ne sme klicati Gemini API (API_KEY_SERVICE_BLOCKED). V Google Cloud Console → APIs & Services → Credentials odprite ta ključ in pri »API restrictions« dovolite »Generative Language API« (ali izberite »Don't restrict key«): ${POVEZAVA_CREDENTIALS}`,
+  omejitevOdjemalca: `Gemini: ključ dovoljuje klice samo z določenih spletnih strani, naslovov IP ali aplikacij. V Google Cloud Console → Credentials odprite ključ in pri »Application restrictions« izberite »None«: ${POVEZAVA_CREDENTIALS}`,
+  neveljaven: `Gemini: ključ ni veljaven (napačno prepisan, izbrisan ali preklican). V Google AI Studio ustvarite nov ključ in ga prilepite v Nastavitve → Možgani: ${POVEZAVA_AI_STUDIO}`,
+  izklopljen: `Gemini: v projektu tega ključa Generative Language API ni vklopljen. Ustvarite ključ v Google AI Studio (API vklopi sam) ali API vklopite v Google Cloud Console: ${POVEZAVA_AI_STUDIO}`,
+  kvota: `Gemini: porabljena kvota ključa ali preveč zahtevkov. Počakajte nekaj minut; omejitve in obračun ključa preverite v Google AI Studio: ${POVEZAVA_AI_STUDIO}`,
+  dovoljenje: `Gemini: ključ nima dovoljenja za ta klic. Preverite omejitve ključa v Google Cloud Console → Credentials ali ustvarite nov ključ v Google AI Studio: ${POVEZAVA_CREDENTIALS}`,
+} as const;
+const BESEDILA_NAVODIL_GEMINI: ReadonlySet<string> = new Set(Object.values(NAVODILA_GEMINI));
+
+/** Ali je sporocilo stalno navodilo za kljuc Gemini (samodejna izbira modela ga pokaze namesto splosnega razloga). */
+export function jeNavodiloKljucaGemini(sporocilo: string): boolean {
+  return BESEDILA_NAVODIL_GEMINI.has(sporocilo);
+}
+
+export function navodiloKljucaGemini(status: number, surovo: string): { sporocilo: string; vzrok: VzrokNapake } | null {
+  let e: { status?: unknown; details?: unknown } = {};
+  try {
+    const j = JSON.parse(surovo) as unknown;
+    const x = (Array.isArray(j) ? (j[0] as { error?: unknown } | undefined)?.error : (j as { error?: unknown } | null)?.error) ?? null;
+    if (x && typeof x === "object") e = x as typeof e;
+  } catch {
+    /* telo ni JSON */
+  }
+  const razlogi = Array.isArray(e.details)
+    ? e.details.map((d) => (d && typeof d === "object" && typeof (d as { reason?: unknown }).reason === "string" ? (d as { reason: string }).reason : ""))
+    : [];
+  const ima = (...r: string[]) => r.some((x) => razlogi.includes(x));
+  if (ima("API_KEY_SERVICE_BLOCKED")) return { sporocilo: NAVODILA_GEMINI.omejen, vzrok: "kljuc" };
+  if (ima("API_KEY_HTTP_REFERRER_BLOCKED", "API_KEY_IP_ADDRESS_BLOCKED", "API_KEY_ANDROID_APP_BLOCKED", "API_KEY_IOS_APP_BLOCKED")) {
+    return { sporocilo: NAVODILA_GEMINI.omejitevOdjemalca, vzrok: "kljuc" };
+  }
+  if (ima("API_KEY_INVALID", "API_KEY_EXPIRED")) return { sporocilo: NAVODILA_GEMINI.neveljaven, vzrok: "kljuc" };
+  if (ima("SERVICE_DISABLED")) return { sporocilo: NAVODILA_GEMINI.izklopljen, vzrok: "kljuc" };
+  // naloga 81 (pregled 80 #4): 429 z obracunom ali dobroimetjem ni omejitev (cakanje ne pomaga)
+  if (vzrokNapake(status, surovo) === "dobroimetje") return { sporocilo: razlogVzroka("gemini", "dobroimetje"), vzrok: "dobroimetje" };
+  if (status === 429 || e.status === "RESOURCE_EXHAUSTED") return { sporocilo: NAVODILA_GEMINI.kvota, vzrok: "omejitev" };
+  if (status === 401 || status === 403) return { sporocilo: NAVODILA_GEMINI.dovoljenje, vzrok: "kljuc" };
+  return null;
 }
 
 function jeOpenRouterPrehod(input: ProviderCall, url: string): boolean {
@@ -192,7 +304,7 @@ async function klicPrekPrehoda(input: ProviderCall): Promise<{ text: string } | 
         model: cleanModel(input.model, input.provider),
         max_tokens: input.maxTokens ?? 32,
         temperature: 0,
-        messages: [...(input.system ? [{ role: "system", content: input.system }] : []), { role: "user", content: input.text.slice(0, 4000) }],
+        messages: [...(input.system ? [{ role: "system", content: input.system }] : []), { role: "user", content: input.text.slice(0, mejaVhoda(input)) }],
         ...(jeOpenRouterPrehod(input, url) ? { provider: { data_collection: "deny" } } : {}),
       }),
       signal: AbortSignal.timeout(Math.max(500, Math.min(PROVIDER_TIMEOUT_MS, Math.round(input.timeoutMs ?? PROVIDER_TIMEOUT_MS)))),
@@ -203,7 +315,7 @@ async function klicPrekPrehoda(input: ProviderCall): Promise<{ text: string } | 
     try {
       const parsed = JSON.parse(surovo) as Parameters<typeof readText>[0];
       besedilo = readText(parsed);
-      zabeleziPorabo(input.provider, cleanModel(input.model, input.provider), razberiPorabo(parsed), "pogovor");
+      zabeleziKlic(input.provider, cleanModel(input.model, input.provider), razberiPorabo(parsed), "pogovor", () => znakovKlica(input, besedilo));
     } catch { /* ni JSON */ }
     return besedilo ? { text: hideSecret(besedilo.slice(0, mejaZnakov(input.najvecZnakov)), prehod.kljuc) } : { napaka: "Prehod ni vrnil besedila." };
   } catch (error) {
@@ -274,7 +386,7 @@ function geminiBody(input: ProviderCall, text: string, model: string): unknown {
 export function providerRequest(input: ProviderCall): { url: string; init: RequestInit } {
   const model = cleanModel(input.model, input.provider);
   const maxTokens = input.maxTokens ?? 32;
-  const text = input.text.slice(0, Math.max(1, Math.min(NAJVEC_ZNAKOV_VHODA, input.najvecVhoda ?? 4000)));
+  const text = input.text.slice(0, mejaVhoda(input));
   if (input.provider === "custom") throw new Error("Lasten strežnik ima svojo pot klica.");
   const priponke = input.priponke ?? [];
   let url = "";
@@ -378,7 +490,25 @@ export function providerRequest(input: ProviderCall): { url: string; init: Reque
 }
 
 /** Brez sledenja preusmeritvam in z omejitvijo (privzeto in najvec 25 s). */
+/**
+ * NALOGA-77 (slepi pregled 77 #1): stikalo »Samo moje naprave« tudi v skupnih tockah za ponudnike na internetu (httpsFetch,
+ * omnirouteFetch): preizkusni klici, seznami modelov, prepis in sinteza prek teh poti. Napaka pri branju = zavrnitev.
+ */
+async function zavrniCeSamoMoje(): Promise<void> {
+  let samo = true;
+  let sporocilo = "Nastavitve »Samo moje naprave« ni mogoče prebrati, zato klica nisem poslala.";
+  try {
+    const m = await import("./moje-naprave.server.ts");
+    samo = await m.samoMojeNaprave();
+    sporocilo = m.SPOROCILO_SAMO_MOJE;
+  } catch {
+    /* ostane zavrnitev */
+  }
+  if (samo) throw new Error(sporocilo);
+}
+
 export async function httpsFetch(url: string, init: RequestInit = {}, timeoutMs = PROVIDER_TIMEOUT_MS, zgornjaMeja = PROVIDER_TIMEOUT_MS): Promise<Response> {
+  await zavrniCeSamoMoje();
   const parsed = new URL(url);
   if (parsed.protocol !== "https:") throw new Error("Klic je dovoljen samo prek https.");
   const rok = Math.max(500, Math.min(Math.min(zgornjaMeja, PROVIDER_TIMEOUT_PRIPONKE_MS), Math.round(timeoutMs)));
@@ -398,7 +528,11 @@ export async function httpsFetch(url: string, init: RequestInit = {}, timeoutMs 
  * Brez toplega bazena (ta je samo za Googlove gostitelje).
  */
 export async function omnirouteFetch(url: string, init: RequestInit = {}, timeoutMs = PROVIDER_TIMEOUT_MS, zgornjaMeja = PROVIDER_TIMEOUT_MS): Promise<Response> {
+  await zavrniCeSamoMoje();
   if (!veljavenNaslovOmniroute(url)) throw new Error("Naslov OmniRoute ni veljaven: http samo za 127.0.0.1 ali localhost, sicer https.");
+  // naloga 87 (R3-4): ko nas OmniRoute ne tece, lahko na istih vratih zanke posluša drug uporabnik - njemu kljuca in vsebine ne posljemo
+  const u = new URL(url);
+  if (u.protocol === "http:" && (await tujPoslusalec(Number(u.port) || 80))) throw new Error("Na vratih OmniRoute posluša program drugega uporabnika; Lina mu klica ne pošlje.");
   const rok = Math.max(500, Math.min(Math.min(zgornjaMeja, PROVIDER_TIMEOUT_PRIPONKE_MS), Math.round(timeoutMs)));
   const zacetek = performance.now();
   const odgovor = await fetch(url, {
@@ -418,12 +552,14 @@ async function zNaslovomOmniroute(input: ProviderCall): Promise<ProviderCall> {
 }
 
 function readText(json: {
-  choices?: Array<{ message?: { content?: string } }>;
+  choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
   content?: Array<{ text?: string }>;
   candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
 }): string {
+  const c = json.choices?.[0]?.message?.content;
   return (
-    json.choices?.[0]?.message?.content ??
+    // N8: OpenAI-zdruzljivi (OpenRouter) lahko vrnejo content kot polje delov
+    (Array.isArray(c) ? c.map((d) => (typeof d?.text === "string" ? d.text : "")).join("") : c) ??
     json.content?.map((part) => part.text ?? "").join("") ??
     json.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") ??
     ""
@@ -435,6 +571,43 @@ function smeBrezDeny(input: ProviderCall, model: string): boolean {
   return input.provider === "openrouter" && input.brezplacniDovoljeni === true && input.vsebinaKlica === false && !input.audio && input.vednoDeny !== true && jeTocnoBrezplacen(model);
 }
 
+/** NALOGA-77: ena tocka odlocitve »moje naprave« (moje-naprave.server.ts). Napaka pri branju = zavrnitev (ob dvomu nic ven). */
+async function zavrnitevZaKlic(provider: BrainProvider, naslov: string | undefined, vsebinaKlica: boolean): Promise<string | null> {
+  try {
+    const { zavrnitevMojihNaprav } = await import("./moje-naprave.server.ts");
+    return await zavrnitevMojihNaprav({ provider, naslov }, vsebinaKlica);
+  } catch {
+    return "Nastavitve »Samo moje naprave« ni mogoče prebrati, zato klica nisem poslala.";
+  }
+}
+
+/** NALOGA-77: Linin lokalni streznik tece samo, ko ga rabimo - zazene se pred klicem (za drug naslov nic). */
+/** false = Linin lokalni naslov brez nasega zivega streznika: ne posljemo (slepi pregled 77 #2, tuj poslusalec na vratih). */
+async function zagotoviLokalneZa(naslov: string | undefined): Promise<boolean> {
+  try {
+    const { zagotoviLokalne } = await import("./lokalni-mozgani.server.ts");
+    return await zagotoviLokalne(naslov);
+  } catch {
+    return false;
+  }
+}
+// »ni dosegljiv« in »pravočasno« sta prehodni napaki (jePrehodnaNapaka): izbira mozganov preklopi na naslednji kandidat (tocka 4).
+const LOKALNI_NI_ZAGNAN = "Lokalni strežnik ni dosegljiv (ni se zagnal), zato klica nisem poslala.";
+const LOKALNI_SE_ZAGANJA = "Lokalni strežnik se še zaganja in ni odgovoril pravočasno.";
+
+/** Zagon lokalnega streznika ne sme drzati klica dlje od roka klica (nalaganje modela lahko traja). */
+async function zagotoviLokalneVRoku(naslov: string | undefined, rokMs: number): Promise<string | null> {
+  let rok: ReturnType<typeof setTimeout> | undefined;
+  const izid = await Promise.race([
+    zagotoviLokalneZa(naslov),
+    new Promise<"rok">((r) => {
+      rok = setTimeout(() => r("rok"), Math.max(500, rokMs));
+    }),
+  ]);
+  clearTimeout(rok);
+  return izid === "rok" ? LOKALNI_SE_ZAGANJA : izid ? null : LOKALNI_NI_ZAGNAN;
+}
+
 export async function callProvider(input: ProviderCall): Promise<RezultatPonudnika> {
   const modelKlica = cleanModel(input.model, input.provider);
   // B3 (lastnik 24. 11. 2026): brezplacen model (lahko uci na pozivih) nikoli ne dobi vsebine klica, ne glede na ponudnika ali prehod.
@@ -443,12 +616,18 @@ export async function callProvider(input: ProviderCall): Promise<RezultatPonudni
   }
   // Brez stikala brezplacni model ne gre v omrezje, tudi ko vsebinaKlica === false.
   if (jeBrezplacenModel(modelKlica) && input.brezplacniDovoljeni !== true) {
-    return { ok: false, sporocilo: "OpenRouter: vklopite stikalo za brezplačne modele." };
+    return { ok: false, sporocilo: input.brezplacniZaradiPodatka ? BREZPLACNI_PODATEK_TRETJIH : "OpenRouter: vklopite stikalo za brezplačne modele." };
   }
-  // Lastnik 21. 11. 2026: tajnica (klici) ne dobi lastnega streznika; velja samo za pogovor z asistentko (vsebinaKlica izrecno false).
-  if (input.provider === "custom" && (input.vsebinaKlica !== false || input.audio)) {
-    return { ok: false, sporocilo: "Lasten strežnik je dovoljen samo za pogovor z asistentko, ne za klice." };
+  // Lasten streznik nima prepisa zvoka. Vsebino klica dobi samo na uporabnikovi napravi (NALOGA-77, lastnik 29. 11. 2026,
+  // nadomesti omejitev 21. 11.); stikalo »Samo moje naprave« zavrne vsak drug ponudnik (moje-naprave.server.ts).
+  if (input.provider === "custom" && input.audio) {
+    return { ok: false, sporocilo: "Lasten strežnik ne prepisuje zvoka." };
   }
+  const zavrnitev = await zavrnitevZaKlic(input.provider, input.naslov, input.vsebinaKlica !== false || Boolean(input.audio));
+  if (zavrnitev) return { ok: false, sporocilo: zavrnitev };
+  // NALOGA-85: dnevna meja samo pred novim klicem brez vsebine klica (pogovor, ozadje); klic tajnice gre vedno skozi
+  const meja = await zavrnitevMeje(input.provider, modelKlica, input.vsebinaKlica !== false || Boolean(input.audio));
+  if (meja) return { ok: false, sporocilo: meja, vzrok: "meja-porabe" };
   if (input.priponke?.length && (input.provider === "custom" || input.vsebinaKlica !== false)) {
     return { ok: false, sporocilo: "Priponke so dovoljene samo v pogovoru z asistentko." };
   }
@@ -568,16 +747,20 @@ async function callLastni(input: ProviderCall): Promise<RezultatPonudnika> {
       model: cleanModel(input.model, "custom"),
       key: input.key,
       text: input.text,
+      najvecVhoda: mejaVhoda(input),
       ...(input.system !== undefined ? { system: input.system } : {}),
       ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
     });
-    const response = await lastniFetch(url, input.signal ? { ...init, signal: input.signal } : init, input.timeoutMs);
+    const niZagnan = await zagotoviLokalneVRoku(naslov.naslov, input.timeoutMs ?? PROVIDER_TIMEOUT_MS);
+    if (niZagnan) return { ok: false, sporocilo: niZagnan };
+    // naloga 69: izrecno daljsi rok velja tudi za lasten streznik
+    const response = await lastniFetch(url, input.signal ? { ...init, signal: input.signal } : init, input.timeoutMs, Math.max(PROVIDER_TIMEOUT_MS, input.zgornjiRokMs ?? 0));
     if (response.status >= 300 && response.status < 400) return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
     const raw = await besediloZMejo(response, NAJVEC_BAJTOV_ODGOVORA);
     if (!response.ok) return { ok: false, sporocilo: hideSecret(`Strežnik je zavrnil klic (${response.status}).`, secret) };
     const izid = lastniOdgovor(raw);
     if (!izid.ok) return { ok: false, sporocilo: hideSecret(izid.sporocilo, secret) };
-    zabeleziPorabo("custom", cleanModel(input.model, "custom"), razberiPoraboIzBesedila(raw), "pogovor");
+    zabeleziKlic("custom", cleanModel(input.model, "custom"), razberiPoraboIzBesedila(raw), "pogovor", () => znakovKlica(input, izid.text));
     return { ok: true, text: hideSecret(izid.text.slice(0, mejaZnakov(input.najvecZnakov)), secret) };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Klic strežnika ni uspel.";
@@ -641,9 +824,11 @@ export async function preizkusiModel(input: ProviderCall): Promise<RezultatPonud
     return { ok: false, sporocilo: BREZPLACNI_SAMO_ASISTENTKA };
   }
   if (jeBrezplacenModel(modelKlica) && input.brezplacniDovoljeni !== true) {
-    return { ok: false, sporocilo: "OpenRouter: vklopite stikalo za brezplačne modele." };
+    return { ok: false, sporocilo: input.brezplacniZaradiPodatka ? BREZPLACNI_PODATEK_TRETJIH : "OpenRouter: vklopite stikalo za brezplačne modele." };
   }
-  return callProviderNeposredno({ ...input, brezZamenjave: true, prehod: undefined });
+  const r = await callProviderNeposredno({ ...input, brezZamenjave: true, prehod: undefined });
+  // Model, ki pri 8 zetonih porabi vse za razmislek, vrne prazno ovojnico s 200: obstaja in dela (D3 velja za pravi odgovor).
+  return !r.ok && r.sporocilo === PRAZEN_ODGOVOR ? { ok: true, text: "" } : r;
 }
 
 /**
@@ -688,6 +873,50 @@ async function poZamenjaviModela(input: ProviderCall, model: string, secret: str
   return { ...ponovno, povratek: obvestilo };
 }
 
+/**
+ * D3 (naloga 29): besedilo iz odgovora 200. Uspeh je SAMO JSON ovojnica TEGA ponudnika z besedilom (Anthropic content[], OpenAI-
+ * zdruzljivi choices[0].message, Gemini/Vertex candidates[]); surovo telo nikoli ne gre naprej kot odgovor in besedila ponudnika ne
+ * vracamo (AGENTS.md: surovega sporocila uporabnik ne vidi). Lasten streznik (custom) ima svojo pot (callLastni).
+ * PRAZEN_ODGOVOR = prava ovojnica brez besedila (preverbe z 8 zetoni jo smejo sprejeti); vse drugo (golo besedilo, HTML, prirezan
+ * JSON, {error}, ovojnica drugega ponudnika ali tujega programa na vratih OmniRoute) = NEPRICAKOVAN_ODGOVOR.
+ */
+export function besediloOdgovora(
+  provider: BrainProvider,
+  raw: string,
+): { ok: true; text: string; predmet: Record<string, unknown> } | { ok: false; sporocilo: string; predmet: Record<string, unknown> | null } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ok: false, sporocilo: NEPRICAKOVAN_ODGOVOR, predmet: null };
+  }
+  const jePredmet = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+  if (!jePredmet(parsed)) return { ok: false, sporocilo: NEPRICAKOVAN_ODGOVOR, predmet: null };
+  const p = parsed;
+  const ne = { ok: false as const, sporocilo: NEPRICAKOVAN_ODGOVOR, predmet: p };
+  if (p.error != null || p.type === "error") return ne;
+  let ovojnica = false;
+  if (provider === "claude") {
+    ovojnica = Array.isArray(p.content) && p.content.every((d) => jePredmet(d));
+  } else if (provider === "gemini" || provider === "vertex") {
+    ovojnica = Array.isArray(p.candidates) && p.candidates.length > 0 && jePredmet(p.candidates[0]);
+  } else {
+    const prva = Array.isArray(p.choices) ? (p.choices[0] as unknown) : undefined;
+    ovojnica = jePredmet(prva) && jePredmet(prva.message) && prva.error == null && prva.finish_reason !== "error";
+  }
+  if (!ovojnica) return ne;
+  let text = "";
+  try {
+    text = readText(p as Parameters<typeof readText>[0]);
+  } catch {
+    return ne;
+  }
+  if (text) return { ok: true, text, predmet: p };
+  // Prazna ovojnica Anthropic mora biti sporocilo (type message), sicer je tuj predmet z enakim imenom polja.
+  if (provider === "claude" && p.type !== "message") return ne;
+  return { ok: false, sporocilo: PRAZEN_ODGOVOR, predmet: p };
+}
+
 async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonudnika> {
   if (vhod.provider === "custom") return callLastni(vhod);
   // Model, ki ga je ponudnik ze zavrnil: takoj nadomestni (tekoci klic ima stari model v pomnilniku); samo isti racun, naslov in vloga.
@@ -700,8 +929,10 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
       secret = await vertexAccessToken();
     }
     const { url, init } = providerRequest(input.provider === "vertex" ? { ...input, key: secret } : input);
-    const zgornjaMeja = input.priponke?.length ? PROVIDER_TIMEOUT_PRIPONKE_MS : PROVIDER_TIMEOUT_MS;
-    const response = await (input.provider === "omniroute" ? omnirouteFetch : httpsFetch)(url, input.signal ? { ...init, signal: input.signal } : init, input.timeoutMs, zgornjaMeja);
+    // naloga 69 (N54-4): klicatelj sme izrecno dovoliti daljsi rok (mocan model v pogovoru), najvec kot pri priponkah
+    const zgornjaMeja = input.priponke?.length ? PROVIDER_TIMEOUT_PRIPONKE_MS : (input.provider === "omniroute" ? 60_000 : Math.min(PROVIDER_TIMEOUT_PRIPONKE_MS, Math.max(PROVIDER_TIMEOUT_MS, input.zgornjiRokMs ?? 0)));
+    const timeoutMs = input.timeoutMs ?? (input.provider === "omniroute" ? 45_000 : undefined);
+    const response = await (input.provider === "omniroute" ? omnirouteFetch : httpsFetch)(url, input.signal ? { ...init, signal: input.signal } : init, timeoutMs, zgornjaMeja);
     if (input.provider === "vertex" && response.status === 401) pozabiZeton();
     if (response.status >= 300 && response.status < 400) {
       return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
@@ -716,20 +947,26 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
         const r = await napakaOpenRouter(input, response.status, secret);
         return !r.ok && vzrok ? { ...r, vzrok } : r;
       }
-      return { ok: false, sporocilo: hideSecret(`Ponudnik je zavrnil klic (${response.status}).`, secret), ...(vzrok ? { vzrok } : {}) };
+      // Naloga 71: zavrnjen kljuc Gemini dobi navodilo po vzroku (error.details[].reason) s povezavo.
+      if (input.provider === "gemini") {
+        const navodilo = navodiloKljucaGemini(response.status, raw);
+        if (navodilo) return { ok: false, sporocilo: navodilo.sporocilo, vzrok: navodilo.vzrok };
+      }
+      // Naloga 69: neveljaven ali blokiran kljuc drugih ponudnikov - lastnik izve, kateri kljuc in en korak (ne gola stevilka statusa)
+      const besedilo = vzrok === "kljuc" ? sporociloKljuca(input.provider, response.status, raw) : `Ponudnik je zavrnil klic (${response.status}).`;
+      return { ok: false, sporocilo: hideSecret(besedilo, secret), ...(vzrok ? { vzrok } : {}) };
     }
-    let text = raw.trim();
-    try {
-      const parsed = JSON.parse(raw) as Parameters<typeof readText>[0];
-      text = readText(parsed) || text;
-      zabeleziPorabo(input.provider, cleanModel(input.model, input.provider), razberiPorabo(parsed), "pogovor");
-    } catch {
-      /* Kratek odgovor je lahko golo besedilo. */
-    }
+    const izid = besediloOdgovora(input.provider, raw);
+    // NALOGA-85: zaracunan je tudi odgovor brez besedila (predmet z usage); brez usage se oceni samo uspel odgovor
+    const porabaKlica = izid.predmet ? razberiPorabo(izid.predmet) : null;
+    if (porabaKlica || izid.ok) zabeleziKlic(input.provider, cleanModel(input.model, input.provider), porabaKlica, "pogovor", () => znakovKlica(input, izid.ok ? izid.text : ""));
+    if (!izid.ok) return { ok: false, sporocilo: izid.sporocilo };
+    const text = izid.text;
     return { ok: true, text: hideSecret(text.slice(0, input.audio ? 2000 : mejaZnakov(input.najvecZnakov)), secret) };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Klic ponudnika ni uspel.";
-    if (message === ADC_MANJKA) return { ok: false, sporocilo: ADC_MANJKA };
+    // Naloga 71: vzrok »prijava« sprozi preklop na drug kljuc (izbira-mozganov), besedilo pove, kaj klikniti.
+    if (message === ADC_MANJKA || jeNapakaPrijave(message)) return { ok: false, sporocilo: message, vzrok: "prijava" };
     if (/redirect/i.test(message)) return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
     return { ok: false, sporocilo: hideSecret(message, secret) };
   }
@@ -751,6 +988,8 @@ export type PonudnikZOrodji = {
   naslov?: string;
   /** Stikalo »brezplacni modeli (samo asistentka)« za OpenRouter :free modele. */
   brezplacniDovoljeni?: boolean;
+  /** Naloga 81: glej ProviderCall.brezplacniZaradiPodatka. */
+  brezplacniZaradiPodatka?: boolean;
 };
 
 export type JsonShemaOrodja = {
@@ -791,9 +1030,13 @@ function shemaZaGemini(v: unknown): unknown {
 const nadomestniId = (pred: string, n: number) => `${pred}-${randomUUID().slice(0, 8)}-${n}`;
 
 export type SporociloOrodja =
-  | { vloga: "uporabnik"; besedilo: string }
+  /** izid (naloga 49): sporocilo nese izid ODLOZENEGA klica (izveden po lastnikovi potrditvi) - varovala ga stejejo kot izid orodja.
+   * id (naloga 78): id istega klica; dnevnik dejanj pari izid samo po njem (stari zapisi brez id = neznano). */
+  | { vloga: "uporabnik"; besedilo: string; izid?: { ime: string; id?: string; zaupno?: true; napaka?: true } }
   | { vloga: "asistent"; besedilo?: string; klici?: ReadonlyArray<KlicOrodja> }
-  | { vloga: "orodje"; id: string; ime: string; rezultat: string | Record<string, unknown>; napaka?: boolean };
+  /** zaupno (naloga 44): izid je iz Lininega bralnega orodja nad delovno kopijo naloge - ne sprozi varovala po nezaupanem besedilu.
+   * odlozeno (naloga 49): zacasni izid kode »caka lastnika« (klic NI izveden); varovala ga ne stejejo kot podatek. */
+  | { vloga: "orodje"; id: string; ime: string; rezultat: string | Record<string, unknown>; napaka?: boolean; zaupno?: boolean; odlozeno?: true };
 
 export type MoznostiOrodij = {
   system?: string;
@@ -1067,10 +1310,10 @@ export function providerRequestZOrodji(
         ? [{ type: "text", text: moznosti.system, cache_control: { type: "ephemeral" } }]
         : moznosti.system
       : undefined;
+    // Naloga 29 (D1): Anthropic vrne 400 za temperature, ki ni privzet, na Claude 4.7 in novejsih (model-deprecations, 26. 11. 2026): moznosti.temperatura tu ne velja.
     body = {
       model,
       max_tokens: maxTokens,
-      temperature: temperatura,
       ...(systemField !== undefined ? { system: systemField } : {}),
       messages: sporocilaZaClaude(sporocila),
       ...(orodja.length > 0
@@ -1304,11 +1547,12 @@ export async function callProviderZOrodji(
     return { ok: false, sporocilo: BREZPLACNI_SAMO_ASISTENTKA };
   }
   if (jeBrezplacenModel(model) && ponudnik.brezplacniDovoljeni !== true) {
-    return { ok: false, sporocilo: "OpenRouter: vklopite stikalo za brezplačne modele." };
+    return { ok: false, sporocilo: ponudnik.brezplacniZaradiPodatka ? BREZPLACNI_PODATEK_TRETJIH : "OpenRouter: vklopite stikalo za brezplačne modele." };
   }
-  if (ponudnik.provider === "custom" && vsebinaKlica) {
-    return { ok: false, sporocilo: "Lasten strežnik je dovoljen samo za pogovor z asistentko, ne za klice." };
-  }
+  const zavrnitev = await zavrnitevZaKlic(ponudnik.provider, ponudnik.naslov, vsebinaKlica);
+  if (zavrnitev) return { ok: false, sporocilo: zavrnitev };
+  const meja = await zavrnitevMeje(ponudnik.provider, model, vsebinaKlica);
+  if (meja) return { ok: false, sporocilo: meja, vzrok: "meja-porabe" };
 
   let zNaslovom = ponudnik;
   if (ponudnik.provider === "omniroute" && !ponudnik.naslov) {
@@ -1329,6 +1573,8 @@ export async function callProviderZOrodji(
     );
     const reqInit = moznosti.signal ? { ...init, signal: moznosti.signal } : init;
     const rok = moznosti.timeoutMs ?? PROVIDER_TIMEOUT_PRIPONKE_MS;
+    const niZagnan = zNaslovom.provider === "custom" ? await zagotoviLokalneVRoku(zNaslovom.naslov, rok) : null;
+    if (niZagnan) return { ok: false, sporocilo: niZagnan };
     const response =
       zNaslovom.provider === "custom"
         ? await lastniFetch(url, reqInit, rok, PROVIDER_TIMEOUT_PRIPONKE_MS)
@@ -1353,6 +1599,11 @@ export async function callProviderZOrodji(
           }) ?? `Ponudnik je zavrnil klic (${response.status}).`;
         return { ok: false, sporocilo: hideSecret(sporocilo, secret), ...(vzrok ? { vzrok } : {}) };
       }
+      // Naloga 71: tudi klic z orodji (orkestrator) pove vzrok zavrnitve kljuca Gemini s povezavo.
+      if (zNaslovom.provider === "gemini") {
+        const navodilo = navodiloKljucaGemini(response.status, raw);
+        if (navodilo) return { ok: false, sporocilo: navodilo.sporocilo, vzrok: navodilo.vzrok };
+      }
       return {
         ok: false,
         sporocilo: hideSecret(`Ponudnik je zavrnil klic (${response.status}).`, secret),
@@ -1364,7 +1615,7 @@ export async function callProviderZOrodji(
     if (!izid.ok) {
       return { ok: false, sporocilo: hideSecret(izid.sporocilo, secret) };
     }
-    zabeleziPorabo(zNaslovom.provider, model, izid.usage, "orodja");
+    zabeleziKlic(zNaslovom.provider, model, izid.usage, "orodja", () => JSON.stringify(sporocila).length + (moznosti.system?.length ?? 0) + izid.besedilo.length + JSON.stringify(izid.klici).length);
     return {
       ...izid,
       besedilo: hideSecret(izid.besedilo, secret),
@@ -1373,7 +1624,8 @@ export async function callProviderZOrodji(
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Klic ponudnika ni uspel.";
-    if (message === ADC_MANJKA) return { ok: false, sporocilo: ADC_MANJKA };
+    // Naloga 71: vzrok »prijava« sprozi preklop na drug kljuc tudi v klicu z orodji (orkestrator).
+    if (message === ADC_MANJKA || jeNapakaPrijave(message)) return { ok: false, sporocilo: message, vzrok: "prijava" };
     if (error instanceof Error && error.name === "TimeoutError") return { ok: false, sporocilo: "Ponudnik ni odgovoril pravočasno." };
     if (/redirect/i.test(message)) return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
     return { ok: false, sporocilo: hideSecret(message, secret) };

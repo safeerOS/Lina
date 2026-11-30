@@ -3,13 +3,14 @@
  * omrezja in procesov. Nacelo: repozitorij in tokovi so STALNI (zaprt seznam v kodi), veja samo s seznama, ki ga vrne GitHub, in
  * prave oblike; model, klicatelj ali splet ne more dati ne repozitorija ne toka ne argumenta. Vsak zagon potrdi lastnik.
  */
+import { razvrstiOpozorila } from "./razvojni-tok.ts";
 import { createHash } from "node:crypto";
 
 export const REPOZITORIJ = "safeerOS/Lina";
 /** SHA-256 certifikata stalnega kljuca Line (CN=Safeer Lina), prebrano z apksigner iz zgrajenega APK 22. 11. 2026. */
 export const PODPIS_LINE = "166efb0a3c4afd12b036010eac681581d6821256ffb21565109074e52e8247bd";
 
-export type VrstaGradnje = "apk" | "deb";
+export type VrstaGradnje = "apk" | "deb" | "zaupno";
 /**
  * artefakt: ime artefakta s paketom (upload-artifact v .github/workflows); prenese se SAMO ta (gh run download -n), ne porocila
  * preizkusov in drugi artefakti (pregled 0225 A-4: gradnja.yml nalozi tudi globoka Gradle porocila »testna-porocila«).
@@ -17,6 +18,8 @@ export type VrstaGradnje = "apk" | "deb";
 export const TOKOVI = {
   "gradnja.yml": { vrsta: "apk", paket: "si.safeer.lina", podpis: PODPIS_LINE, privzetoMs: 12 * 60_000, artefakt: "lina-apk-debug" },
   "racunalnik.yml": { vrsta: "deb", paket: "lina-lupina", podpis: null, privzetoMs: 10 * 60_000, artefakt: "lina-deb" },
+  // naloga 49 (tocka 4): zaupna gradnja (naloga 45) - samo privzeta veja; izhodi so sifrirani za lastnika, Lina jih ne prenese in ne namesti
+  "zaupna-gradnja.yml": { vrsta: "zaupno", paket: "zaupno-izhodi", podpis: null, privzetoMs: 15 * 60_000, artefakt: "zaupno-izhodi" },
 } as const satisfies Record<string, { vrsta: VrstaGradnje; paket: string; podpis: string | null; privzetoMs: number; artefakt: string }>;
 export type Tok = keyof typeof TOKOVI;
 
@@ -46,6 +49,8 @@ export const RAZLOGI = [
   "ni-gh", "zagon", "ni-teka", "rok", "prenos", "artefakt", "ni-paketa", "podpis", "ni-namestitve", "odpri",
   // pregled 0225: veja se je premaknila (A-3, A-13), veja ni dovoljena za namestitev (A-3), artefakt prevelik (A-4)
   "commit", "veja-namestitev", "prevelik",
+  // naloga 44: commit brez opravljenega pregleda kode (razvojni-tok.server.ts razlogPregleda)
+  "pregled",
 ] as const;
 export type RazlogGradnje = (typeof RAZLOGI)[number];
 
@@ -221,7 +226,7 @@ export function razberiAnotacije(izpis: string): Anotacija[] {
 /** Ocena konca: zacetek + mediana trajanj prejsnjih uspesnih gradenj istega toka (ali privzeto). */
 export function oceniKonec(zacetek: number, trajanja: readonly number[], vrsta: VrstaGradnje): number {
   const t = trajanja.filter((x) => Number.isFinite(x) && x > 0).sort((a, b) => a - b);
-  const privzeto = vrsta === "apk" ? TOKOVI["gradnja.yml"].privzetoMs : TOKOVI["racunalnik.yml"].privzetoMs;
+  const privzeto = Object.values(TOKOVI).find((x) => x.vrsta === vrsta)?.privzetoMs ?? TOKOVI["racunalnik.yml"].privzetoMs;
   return zacetek + (t.length ? t[Math.floor((t.length - 1) / 2)]! : privzeto);
 }
 
@@ -252,6 +257,15 @@ export type PaketGradnje = { pot: string; sha256: string; velikost: number };
 export type PodpisGradnje = "ujema" | "ne-ujema" | "ni-preverjen";
 
 /** Sporocilo Line ob koncu gradnje: sestavi ga koda (izid, ura, POLNA pot, sha256, stevilo opozoril), nikoli model ali GitHub. */
+/**
+ * Naloga 44: opozorila CI razvrscena po resnosti (zelen tek z opozorili ni »brez opozoril«; skil safeer-ci-opozorila). Samo stevila:
+ * besedilo anotacij je izpis GitHuba (nezaupano) in ne gre v sporocilo pogovora (pregled 0225); vidno je v zavihku Racunalnik.
+ */
+export function opozorilaCi(anotacije: readonly Anotacija[]): string {
+  const r = razvrstiOpozorila(anotacije);
+  return r.skupaj ? `Opozoril: ${r.skupaj}. Po resnosti: napak ${r.napaka}, opozoril ${r.opozorilo}, obvestil ${r.obvestilo}.` : "Opozoril: 0.";
+}
+
 export function sporociloIzida(g: {
   tok: Tok;
   veja: string;
@@ -262,16 +276,22 @@ export function sporociloIzida(g: {
   podpis: PodpisGradnje | null;
   anotacije: readonly Anotacija[];
 }): string {
-  const vrsta = TOKOVI[g.tok].vrsta === "apk" ? "APK za telefon" : "deb za racunalnik";
+  const vrsta = { apk: "APK za telefon", deb: "deb za racunalnik", zaupno: "zaupna (sifrirana)" }[TOKOVI[g.tok].vrsta];
   const ura = g.konec ? new Date(g.konec).toLocaleTimeString("sl-SI", { hour: "2-digit", minute: "2-digit" }) : "";
+  // naloga 49: zaupna gradnja nima paketa za prenos - izid je sifriran na GitHubu (artefakt zaupno-izhodi), odsifrira ga lastnik
+  if (TOKOVI[g.tok].vrsta === "zaupno") {
+    return g.zakljucek === "success"
+      ? `Zaupna gradnja (veja ${g.veja}) je uspela${ura ? ` ob ${ura}` : ""}. Izhodi so šifrirani za vaš ključ (artefakt zaupno-izhodi na GitHubu); Lina jih ne prenese in ne namesti. ${opozorilaCi(g.anotacije)}`
+      : `Zaupna gradnja (veja ${g.veja}) ni uspela${ura ? ` (${ura})` : ""}: ${g.zakljucek ?? "napaka"}. ${opozorilaCi(g.anotacije)} Podrobnosti so v zavihku Računalnik.`;
+  }
   if (g.zakljucek !== "success" || !g.mapa || !g.paket) {
-    return `Gradnja ${vrsta} (veja ${g.veja}) ni uspela${ura ? ` (${ura})` : ""}: ${g.zakljucek ?? "napaka"}. Opozoril: ${g.anotacije.length}. Podrobnosti so v zavihku Računalnik.`;
+    return `Gradnja ${vrsta} (veja ${g.veja}) ni uspela${ura ? ` (${ura})` : ""}: ${g.zakljucek ?? "napaka"}. ${opozorilaCi(g.anotacije)} Podrobnosti so v zavihku Računalnik.`;
   }
   const podpis =
     g.podpis === "ujema" ? " Podpis je enak nameščeni Lini." : g.podpis === "ne-ujema" ? " POZOR: podpis NI enak nameščeni Lini; namestitve ne ponudim." : g.podpis === "ni-preverjen" ? " Podpis NI preverjen (ni apksigner); namestitve ne ponudim." : "";
   return (
     // pot paketa je preverjena ob prenosu (varnaPotArtefakta); tu se enkrat znova, ker gre besedilo v zgodovino pogovora
     `Gradnja ${vrsta} (veja ${g.veja}) je uspela ob ${ura}. Shranjena je v ${g.mapa}/${varnaPotArtefakta(g.paket.pot) ? g.paket.pot : "(neveljavno ime datoteke)"} ` +
-    `(sha256 ${g.paket.sha256}). Opozoril: ${g.anotacije.length}.${podpis} Namestitev potrdite z gumbom »Namesti« v zavihku Računalnik.`
+    `(sha256 ${g.paket.sha256}). ${opozorilaCi(g.anotacije)}${podpis} Namestitev potrdite z gumbom »Namesti« v zavihku Računalnik.`
   );
 }

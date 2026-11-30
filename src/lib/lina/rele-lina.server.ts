@@ -22,6 +22,7 @@ import { connect as tlsConnect, type TLSSocket } from "node:tls";
 import { idIzKljuca } from "./kanal-claude.ts";
 import { preveriKoren } from "./kanal-claude.server.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const GOSTITELJ_RELEJA = "link.safeer.si";
 export const PING_MS = 30_000;
@@ -57,7 +58,7 @@ export async function kljucReleja(root: string): Promise<KljucReleja> {
   const pot = path.join(mapa, "kljuc.pem");
   let zasebni: KeyObject;
   try {
-    const f = await open(pot, fsKonstante.O_RDONLY | (fsKonstante.O_NOFOLLOW ?? 0));
+    const f = await odpriBrezPovezave(pot, fsKonstante.O_RDONLY | (fsKonstante.O_NOFOLLOW ?? 0));
     try {
       const s = await f.stat();
       if (!s.isFile() || s.size > 4096) throw new Error("Kljuc releja ni navadna datoteka.");
@@ -247,7 +248,8 @@ export function odpriWs(pot: string, glave: Record<string, string>, o: MoznostiP
 /** Kanal releja kot tok bajtov (za TLSSocket streznika): binarna sporocila v obe smeri, besedilna (»ready«) se ne prenasajo. */
 export function kotDuplex(ws: WsPovezava): Duplex {
   const d = new Duplex({
-    read() {},
+    // naloga 87 (R1-7): bralec (TLS streznika) je spet pripravljen - nadaljuj branje vticnice releja
+    read() { if (ws.vticnica.isPaused()) ws.vticnica.resume(); },
     write(kos: Buffer, _k, cb) {
       try {
         let prosto = true;
@@ -259,7 +261,8 @@ export function kotDuplex(ws: WsPovezava): Duplex {
     final(cb) { ws.zapri(); cb(); },
     destroy(napaka, cb) { ws.zapri(); ws.vticnica.destroy(); cb(napaka); },
   });
-  ws.naSporocilo = (op, p) => { if (op === 2) d.push(p); };
+  // naloga 87 (R1-7): povratni pritisk tudi v smeri releja -> Lina (prej se je vse kopicilo v d, ce TLS/HTTP ni bral)
+  ws.naSporocilo = (op, p) => { if (op === 2 && !d.push(p)) ws.vticnica.pause(); };
   ws.naKoncu = () => { d.push(null); d.destroy(); };
   return d;
 }
@@ -286,6 +289,8 @@ export type MoznostiAgenta = {
   povezava?: MoznostiPovezave;
   dnevnik?: (s: string) => void;
   pingMs?: number;
+  /** Za preizkuse: razmik objav prisotnosti (privzeto OBJAVA_MS). */
+  objavaMs?: number;
 };
 export type StanjeAgenta = "izklopljen" | "povezujem" | "povezan" | "napaka";
 
@@ -405,7 +410,12 @@ export class AgentReleja {
               return;
             }
             ws.poslji(1, Buffer.from("ping"));
-            if (zdaj - objava > OBJAVA_MS) { objava = zdaj; this.objavi().catch(() => undefined); }
+            // naloga 87 (R1-8a): neuspela objava prisotnosti (ttl 120 s) - rele bo kmalu zavracal naprave, zato povezavo zapremo: zanka
+            // objavi znova in ob napaki pokaze »napaka« (prej je do 10 min kazala »povezan«)
+            if (zdaj - objava > (this.m.objavaMs ?? OBJAVA_MS)) {
+              objava = zdaj;
+              this.objavi().catch(() => { if (this.ws === ws) { ws.zapri(); ws.vticnica.destroy(); } });
+            }
           }, ping);
           t.unref?.();
           ws.vticnica.once("close", () => clearInterval(t));

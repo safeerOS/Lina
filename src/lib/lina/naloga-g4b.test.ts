@@ -4,6 +4,8 @@
  * podatek), kosi se sintetizirajo vnaprej, prvi <Play> gre takoj, brez »Trenutek, prosim.«, najvec en skok.
  * Brez pravega omrezja; komentarji brez sumnikov.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -134,7 +136,7 @@ function zapora(): { spusti: () => void; caka: Promise<void> } {
 // namesto oznak (»Rok: petka.«) so naravni stavki, izdelek, kolicina in rok so EN stavek narocila (G4e, povzetek.ts
 // stavekNarocila), e-poste klicatelja in casa povratnega klica ne vprasa, telefon samo ob skriti stevilki. Pri vidni
 // stevilki zato sledi povzetek takoj po roku; rok je podatek, ki ga klicatelj pove v obratu povzetka (prej povratni klic).
-// Ta podrobni potek izbere LINA_PODROBNI_POTEK=1 (pravila.server.ts podrobniPotek); privzeti je kratek zakljucek (14. 11. 2026).
+// Ta podrobni potek izbere LINA_PODROBNI_POTEK=1, ki ga nastavi uvoz preizkus-podrobni-potek.ts na vrhu datoteke (pravila.server.ts podrobniPotek); privzeti je kratek zakljucek (14. 11. 2026).
 const IZREKI = ["Ana Primer.", "Mizo Alba iz hrasta, 2 kosa.", "Do petka.", "Da."];
 /** Skrita stevilka: Lina vprasa se telefon, zato je med zbranim rokom in povzetkom en obrat vec (predpriprava). */
 const SKRITA = "anonymous";

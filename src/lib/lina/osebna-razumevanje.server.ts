@@ -1,6 +1,7 @@
 import { fold } from "./guards.ts";
 import { imeVTozilniku } from "./ime-tozilnik.ts";
 import { activeBrain } from "./keys.server.ts";
+import { mozganiKlica } from "./preklop-ponudnikov.server.ts";
 import { llmOn } from "./llm.server.ts";
 import { jePonovitev, jeSamoPozdravnoPolnilo, popraviPrepoznavo, vsebinskeBesede } from "./osebna-polnila.ts";
 import { PRAVILA_RAZUMEVANJA } from "./skil-lina.ts";
@@ -268,7 +269,8 @@ export async function razumiOsebniIzrek(
   if (!llmOn()) return null;
   let brain: Awaited<ReturnType<typeof activeBrain>>;
   try {
-    brain = await activeBrain(moznosti.dir);
+    // NALOGA-95: prvi neizloceni kljuc verige klica (npr. Vertex s potekla prijavo se preskoci)
+    brain = await mozganiKlica(moznosti.dir);
   } catch {
     return null;
   }

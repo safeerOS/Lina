@@ -11,15 +11,16 @@
  * kljucem Safeer (JAVNI_KLJUC_IZDAJ); podpis se preveri PRED prenosom paketa in pred uporabo katerekoli vsote.
  */
 import { execFile, spawn } from "node:child_process";
-import { createHash, createPublicKey, verify } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { constants, createReadStream, existsSync } from "node:fs";
-import { chmod, mkdir, open, readFile, readdir, rename, rm } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { jeLinuxAmd64 } from "./platforma.server.ts";
-import { readJsonFile, resolveDataDir } from "./store.server.ts";
+import { readJsonFile, resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 import { prenesiPreverjeno, vsotaEnaka } from "./tunel.server.ts";
 import { zetonKoncaja } from "./zetoni-lupine.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const IME_PAKETA = "lina-lupina";
 /** Seznam dovoljenih paketov in vir izdaj (javni repozitorij, sredstvo <paket>_<razlicica>_amd64.deb + SHA256SUMS). */
@@ -44,7 +45,13 @@ export const DATOTEKA_IZIDA = "posodobitev-izid.json";
 export const MAPA_PRENOSA = "posodobitev";
 const NAJVEC_PAKETA = 400_000_000;
 const ROK_PAKETA_MS = 30 * 60_000;
+const ROK_MALO_MS = 60_000;
 const NAJVEC_API = 1_000_000;
+/** SHA256SUMS izdaje (nekaj vrstic) in surov podpis Ed25519 (64 B): vecje datoteke so napad na disk in pomnilnik. */
+const NAJVEC_VSOT = 64 * 1024;
+const VELIKOST_PODPISA = 64;
+export const IME_OPOMB = "OPOMBE.txt";
+const NAJVEC_OPOMB_BAJTOV = 16 * 1024;
 const PREDPOMNILNIK_MS = 10 * 60_000;
 /** Stroga oblika razlicice (stevke in pike): poenostavi primerjavo v bashu in JSON izida ostane varen. */
 const RAZLICICA = /^[0-9]{1,6}(\.[0-9]{1,6}){0,3}$/;
@@ -54,7 +61,8 @@ const NADZORNI = /[\u0000-\u001f\u007f-\u009f]/;
 
 export type Vir = "github" | "mapa";
 /** urlPodpisa samo, ce izdaja ima SHA256SUMS.sig (brez njega zagon vrne razlog »podpis«). */
-export type Kandidat = { razlicica: string; vir: Vir; ime: string; url?: string; urlVsot?: string; urlPodpisa?: string; pot?: string };
+/** urlOpomb: sredstvo OPOMBE.txt; prikaze se samo, ce ga nasteje podpisan SHA256SUMS (telo izdaje ni podpisano - slepi pregled 28, krog 2). */
+export type Kandidat = { razlicica: string; vir: Vir; ime: string; url?: string; urlVsot?: string; urlPodpisa?: string; pot?: string; urlOpomb?: string };
 export type KodaIzida = "namesceno" | "preklicano" | "napaka" | "ni_novejsa" | "napacen_paket" | "vsota";
 export type IzidPosodobitve = { cas: string; razlicica: string; ok: boolean; koda: KodaIzida };
 export type RazlogNiNaVoljo = "platforma" | "ni_skripte" | "ni_namescena";
@@ -84,7 +92,8 @@ export type Odvisnosti = {
   /** execFile z absolutno potjo programa; vrne stdout ali vrze napako. */
   izvedi?: (program: string, argumenti: string[]) => Promise<string>;
   fetchFn?: typeof fetch;
-  prenesi?: (url: string, cilj: string) => Promise<string>;
+  /** najvec: meja bajtov (privzeto paket 400 MB); SHA256SUMS in podpis dobita majhno mejo (slepi pregled 28, S3). */
+  prenesi?: (url: string, cilj: string, najvec?: number) => Promise<string>;
   vsotaDatoteke?: (pot: string) => Promise<string>;
   beriMapo?: (mapa: string) => Promise<string[]>;
   zazeni?: (program: string, argumenti: string[], env: Record<string, string>) => Otrok;
@@ -225,7 +234,7 @@ function privzetoZazeni(program: string, argumenti: string[], env: Record<string
   return spawn(program, argumenti, { detached: true, stdio: "ignore", env });
 }
 
-function odv(o: Odvisnosti) {
+export function odv(o: Odvisnosti) {
   const fetchFn = o.fetchFn ?? fetch;
   return {
     platforma: o.platforma,
@@ -234,7 +243,8 @@ function odv(o: Odvisnosti) {
     obstaja: o.obstaja ?? existsSync,
     izvedi: o.izvedi ?? privzetoIzvedi,
     fetchFn,
-    prenesi: o.prenesi ?? ((u: string, c: string) => prenesiPreverjeno(u, c, fetchFn, { najvecBajtov: NAJVEC_PAKETA, rokMs: ROK_PAKETA_MS })),
+    // majhne datoteke (vsote, podpis, opombe) imajo kratek rok, paket 30 min (slepi pregled 28, krog 3)
+    prenesi: o.prenesi ?? ((u: string, c: string, n?: number) => prenesiPreverjeno(u, c, fetchFn, { najvecBajtov: n ?? NAJVEC_PAKETA, rokMs: n === undefined ? ROK_PAKETA_MS : ROK_MALO_MS })),
     vsotaDatoteke: o.vsotaDatoteke ?? privzetaVsota,
     beriMapo: o.beriMapo ?? ((m: string) => readdir(m)),
     zazeni: o.zazeni ?? privzetoZazeni,
@@ -243,7 +253,7 @@ function odv(o: Odvisnosti) {
     javniKljuc: o.javniKljuc ?? JAVNI_KLJUC_IZDAJ,
   };
 }
-type Odv = ReturnType<typeof odv>;
+export type Odv = ReturnType<typeof odv>;
 
 export async function namescenaRazlicica(o: Odv, paket: ImePaketa = IME_PAKETA): Promise<string | null> {
   try {
@@ -273,27 +283,66 @@ async function mapaVira(root: string): Promise<string | null | "neveljavno"> {
   return varnaPot(vsebina.mapa) ? path.resolve(vsebina.mapa) : "neveljavno";
 }
 
-const predpomnilnik = new Map<ImePaketa, { cas: number; kandidat: Kandidat | null }>();
+/** etag: zadnji ETag odgovora 200 (naloga 28): naslednja zahteva poslje If-None-Match, 304 obdrzi ta kandidat. */
+const predpomnilnik = new Map<ImePaketa, { cas: number; kandidat: Kandidat | null; etag?: string }>();
 export function ponastaviPredpomnilnik(): void {
   predpomnilnik.clear();
+}
+
+/** Telo odgovora najvec `najvec` bajtov: branje se ustavi pri meji (slepi pregled 28, krog 2: text() bi prebral vse, tudi gzip bombo). */
+async function beriOmejeno(odgovor: Response, najvec: number): Promise<string> {
+  const dolzina = Number(odgovor.headers.get("content-length") ?? "0");
+  if (dolzina > najvec || !odgovor.body) {
+    await odgovor.body?.cancel().catch(() => undefined);
+    if (dolzina > najvec) throw new Error("Odgovor je prevelik.");
+    return "";
+  }
+  const bralnik = odgovor.body.getReader();
+  const kosi: Uint8Array[] = [];
+  let skupaj = 0;
+  for (;;) {
+    const { done, value } = await bralnik.read();
+    if (done) break;
+    skupaj += value.byteLength;
+    if (skupaj > najvec) {
+      await bralnik.cancel().catch(() => undefined);
+      throw new Error("Odgovor je prevelik.");
+    }
+    kosi.push(value);
+  }
+  return Buffer.concat(kosi).toString("utf8");
 }
 
 /** Vir A: zadnja izdaja javnega repozitorija. Naslove sredstev sestavimo sami (ne browser_download_url). */
 export async function kandidatGithub(o: Odv, sveze = false, paket: ImePaketa = IME_PAKETA): Promise<Kandidat | null> {
   const shranjen = predpomnilnik.get(paket);
   if (!sveze && shranjen && o.zdaj() - shranjen.cas < PREDPOMNILNIK_MS) return shranjen.kandidat;
+  const glave: Record<string, string> = { accept: "application/vnd.github+json", "user-agent": "Lina" };
+  if (shranjen?.etag) glave["if-none-match"] = shranjen.etag;
   const odgovor = await o.fetchFn(`https://api.github.com/repos/${PAKETI[paket]}/releases/latest`, {
     redirect: "error",
-    headers: { accept: "application/vnd.github+json", "user-agent": "Lina" },
+    headers: glave,
     signal: AbortSignal.timeout(15_000),
   });
+  // 304 velja samo kot odgovor na nas If-None-Match (slepi pregled 28)
+  if (odgovor.status === 304 && shranjen?.etag) {
+    await odgovor.body?.cancel().catch(() => undefined);
+    predpomnilnik.set(paket, { ...shranjen, cas: o.zdaj() });
+    return shranjen.kandidat;
+  }
   let kandidat: Kandidat | null = null;
+  let etag: string | undefined;
   if (odgovor.status === 404) {
     await odgovor.body?.cancel().catch(() => undefined);
   } else {
-    if (!odgovor.ok) throw new Error("GitHub ni odgovoril.");
-    const besedilo = await odgovor.text();
-    if (besedilo.length > NAJVEC_API) throw new Error("Odgovor je prevelik.");
+    // 304 brez znane izdaje, 403/429 (omejitev GitHuba) in 5xx so napake: klicatelj (samodejna preverba) jih steje v odmik
+    if (odgovor.status !== 200) {
+      await odgovor.body?.cancel().catch(() => undefined);
+      throw new Error("GitHub ni odgovoril.");
+    }
+    const besedilo = await beriOmejeno(odgovor, NAJVEC_API);
+    const e = odgovor.headers.get("etag");
+    if (e && e.length <= 200 && !NADZORNI.test(e)) etag = e;
     const izdaja = JSON.parse(besedilo) as { tag_name?: unknown; assets?: Array<{ name?: unknown }> };
     const oznaka = izdaja.tag_name;
     const imena = Array.isArray(izdaja.assets) ? izdaja.assets.map((a) => (typeof a?.name === "string" ? a.name : "")) : [];
@@ -302,19 +351,40 @@ export async function kandidatGithub(o: Odv, sveze = false, paket: ImePaketa = I
       const osnova = `https://github.com/${PAKETI[paket]}/releases/download/${oznaka}/`;
       kandidat = { razlicica: deb.razlicica, vir: "github", ime: deb.ime, url: osnova + deb.ime, urlVsot: osnova + "SHA256SUMS" };
       if (imena.includes(IME_PODPISA)) kandidat.urlPodpisa = osnova + IME_PODPISA;
+      // prenese se samo, ce OPOMBE.txt nasteje podpisan SHA256SUMS (podpisaneOpombe); seznam sredstev v JSON ni podpisan
+      kandidat.urlOpomb = osnova + IME_OPOMB;
     }
   }
-  predpomnilnik.set(paket, { cas: o.zdaj(), kandidat });
+  predpomnilnik.set(paket, { cas: o.zdaj(), kandidat, etag });
   return kandidat;
 }
 
+/**
+ * Naloga 87 (R3-6): vir »mapa« nima podpisa (vsota je iz same datoteke), zato mapa in paket ne smeta biti zapisljiva drugim uporabnikom
+ * (deljena particija, /tmp): sicer bi tuj .deb namestil pkexec kot root. Lastnik je ta uporabnik ali root, brez pisanja za skupino/druge.
+ */
+export async function samoLastnikovaPot(
+  p: string,
+  uid = typeof process.getuid === "function" ? process.getuid() : -1,
+  gid = typeof process.getgid === "function" ? process.getgid() : -1,
+): Promise<boolean> {
+  if (uid < 0) return true; // Windows: dovoljenja POSIX niso na voljo (vir mapa je samo za razvojni Linux)
+  // stat sledi povezavi: presoja se cilj (povezava v /tmp ne obide preverbe); neobstojeca pot pade v naslednjih korakih
+  const st = await stat(p).catch(() => null);
+  if (!st) return true;
+  // skupina sme pisati samo, ce je to lastnikova skupina (Ubuntu umask 002: zasebna skupina uporabnika)
+  return (st.uid === uid || st.uid === 0) && (st.mode & 0o002) === 0 && ((st.mode & 0o020) === 0 || st.gid === gid);
+}
+
 async function kandidatMapa(o: Odv, mapa: string, paket: ImePaketa = IME_PAKETA): Promise<Kandidat | null> {
+  if (!(await samoLastnikovaPot(mapa))) return null;
   const deb = najnovejsiPaket(await o.beriMapo(mapa).catch(() => []), paket);
+  if (deb && !(await samoLastnikovaPot(path.join(mapa, deb.ime)))) return null;
   return deb ? { razlicica: deb.razlicica, vir: "mapa", ime: deb.ime, pot: path.join(mapa, deb.ime) } : null;
 }
 
 /** Mapa iz posodobitev.json (razvojni racunalnik) velja za vse pakete s seznama: v njej se isce <paket>_*_amd64.deb. */
-async function kandidat(o: Odv, root: string, sveze: boolean, paket: ImePaketa = IME_PAKETA): Promise<Kandidat | null> {
+export async function kandidat(o: Odv, root: string, sveze: boolean, paket: ImePaketa = IME_PAKETA): Promise<Kandidat | null> {
   const mapa = await mapaVira(root);
   if (mapa === "neveljavno") return null;
   return mapa ? kandidatMapa(o, mapa, paket) : kandidatGithub(o, sveze, paket);
@@ -333,7 +403,7 @@ export function posodobitevTece(): boolean {
   return tece;
 }
 
-async function predpogoj(o: Odv, paket: ImePaketa = IME_PAKETA): Promise<RazlogNiNaVoljo | { namescena: string }> {
+export async function predpogoj(o: Odv, paket: ImePaketa = IME_PAKETA): Promise<RazlogNiNaVoljo | { namescena: string }> {
   if (!jeLinuxAmd64(o.platforma, o.arh)) return "platforma";
   if (!o.obstaja(o.skripta)) return "ni_skripte";
   const namescena = await namescenaRazlicica(o, paket);
@@ -370,41 +440,78 @@ export async function stanjePosodobitve(token: string | null, dir?: string, odvi
  * Prenese in preveri paket z GitHuba v <podatki>/posodobitev (0700); vrne pot in vsoto preverjene datoteke.
  * Vrstni red (A7): SHA256SUMS in SHA256SUMS.sig -> preverba podpisa -> sele nato prenos paketa in primerjava vsote.
  */
-async function pripraviGithub(o: Odv, root: string, k: Kandidat): Promise<{ pot: string; vsota: string } | RazlogZavrnitve> {
+/**
+ * SHA256SUMS izdaje, ki je podpisan s kljucem Safeer (oba z majhno mejo velikosti). Uporabita ga Posodobi (pripraviGithub) in
+ * samodejna preverba (naloga 28: obvestilo samo za podpisano izdajo - slepi pregled S2). Zacasni datoteki se vedno pobriseta.
+ */
+export async function podpisanSeznam(o: Odv, root: string, k: Kandidat): Promise<Buffer | "podpis" | "prenos"> {
+  if (k.vir !== "github" || !k.urlVsot) return "prenos";
+  if (!k.urlPodpisa) return "podpis";
   const mapa = path.join(root, MAPA_PRENOSA);
   await mkdir(mapa, { recursive: true, mode: 0o700 });
   await chmod(mapa, 0o700);
-  const zacasnaDeb = path.join(mapa, `.prenos-${process.pid}.deb`);
-  const zacasneVsote = path.join(mapa, `.vsote-${process.pid}.txt`);
-  const zacasniPodpis = path.join(mapa, `.vsote-${process.pid}.sig`);
-  if (!k.urlPodpisa) return "podpis";
+  // edinstveno ime: samodejna preverba in Posodobi lahko teceta hkrati (slepi pregled 28, krog 2)
+  const oznaka = `${process.pid}-${randomBytes(6).toString("hex")}`;
+  const zacasneVsote = path.join(mapa, `.vsote-${oznaka}.txt`);
+  const zacasniPodpis = path.join(mapa, `.vsote-${oznaka}.sig`);
   try {
     let vsote: Buffer;
     let podpis: Buffer;
     try {
-      await o.prenesi(k.urlVsot!, zacasneVsote);
-      await o.prenesi(k.urlPodpisa, zacasniPodpis);
+      await o.prenesi(k.urlVsot, zacasneVsote, NAJVEC_VSOT);
+      await o.prenesi(k.urlPodpisa, zacasniPodpis, VELIKOST_PODPISA);
       vsote = await readFile(zacasneVsote);
       podpis = await readFile(zacasniPodpis);
     } catch {
       return "prenos";
     }
-    if (!podpisVeljaven(vsote, podpis, o.javniKljuc)) return "podpis";
+    return podpisVeljaven(vsote, podpis, o.javniKljuc) ? vsote : "podpis";
+  } finally {
+    await rm(zacasneVsote, { force: true });
+    await rm(zacasniPodpis, { force: true });
+  }
+}
+
+/**
+ * Opombe izdaje iz sredstva OPOMBE.txt, samo ce ga nasteje ze preverjen (podpisan) seznam vsot in se vsota ujema; sicer "".
+ * Napaka prenosa ni napaka preverbe: obvestilo pride brez opomb.
+ */
+export async function podpisaneOpombe(o: Odv, root: string, k: Kandidat, vsote: Buffer): Promise<string> {
+  const pricakovana = vsotaIzSeznama(vsote.toString("utf8"), IME_OPOMB);
+  if (!pricakovana || !k.urlOpomb) return "";
+  const pot = path.join(root, MAPA_PRENOSA, `.opombe-${process.pid}-${randomBytes(6).toString("hex")}.txt`);
+  try {
+    const vsota = await o.prenesi(k.urlOpomb, pot, NAJVEC_OPOMB_BAJTOV);
+    if (!vsotaEnaka(vsota, pricakovana)) return "";
+    return (await readFile(pot)).toString("utf8");
+  } catch {
+    return "";
+  } finally {
+    await rm(pot, { force: true });
+  }
+}
+
+async function pripraviGithub(o: Odv, root: string, k: Kandidat): Promise<{ pot: string; vsota: string } | RazlogZavrnitve> {
+  const mapa = path.join(root, MAPA_PRENOSA);
+  const zacasnaDeb = path.join(mapa, `.prenos-${process.pid}.deb`);
+  // vrstni red (A7): podpisan seznam vsot -> sele nato prenos paketa
+  const vsote = await podpisanSeznam(o, root, k);
+  if (typeof vsote === "string") return vsote;
+  const pricakovana = vsotaIzSeznama(vsote.toString("utf8"), k.ime);
+  if (!pricakovana) return "vsota";
+  try {
     let vsota: string;
     try {
       vsota = await o.prenesi(k.url!, zacasnaDeb);
     } catch {
       return "prenos";
     }
-    const pricakovana = vsotaIzSeznama(vsote.toString("utf8"), k.ime);
-    if (!pricakovana || !vsotaEnaka(vsota, pricakovana)) return "vsota";
+    if (!vsotaEnaka(vsota, pricakovana)) return "vsota";
     const koncna = path.join(mapa, k.ime);
-    await rename(zacasnaDeb, koncna);
+    await zamenjajDatoteko(zacasnaDeb, koncna);
     return { pot: koncna, vsota: pricakovana };
   } finally {
     await rm(zacasnaDeb, { force: true });
-    await rm(zacasneVsote, { force: true });
-    await rm(zacasniPodpis, { force: true });
   }
 }
 
@@ -420,7 +527,7 @@ async function kopirajGradnjo(root: string, deb: string): Promise<string | null>
   const zacasna = path.join(mapa, `.gradnja-${process.pid}.deb`);
   let vir;
   try {
-    vir = await open(deb, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    vir = await odpriBrezPovezave(deb, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   } catch {
     return null;
   }
@@ -440,7 +547,7 @@ async function kopirajGradnjo(root: string, deb: string): Promise<string | null>
       await cilj.close();
     }
     const koncna = path.join(mapa, path.basename(deb));
-    await rename(zacasna, koncna);
+    await zamenjajDatoteko(zacasna, koncna);
     return koncna;
   } catch {
     return null;

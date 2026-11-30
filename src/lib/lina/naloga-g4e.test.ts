@@ -3,6 +3,8 @@
  * povzetek narocila pred potrditvijo je EN tekoc stavek (izdelek, material, kolicina, rok), ne vrsta kratkih stavkov.
  * Samo govorjena oblika: zapis klica (povzetekKlica) in e-posta ostaneta. Brez pravega omrezja; komentarji brez sumnikov.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";

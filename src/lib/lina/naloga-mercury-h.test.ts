@@ -3,6 +3,7 @@
  * izluscanja. Dejstvo brez oznake »klicatelju« se klicatelju nikoli ne pove.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -123,7 +124,7 @@ describe("Mercury H: stikalo in dejstva", () => {
       console.warn = prejW;
     }
     const st = await stat(path.join(dir, "spomin.json"));
-    assert.equal(st.mode & 0o777, 0o600);
+    assertNacin(st.mode, 0o600);
     assert.match(await readFile(path.join(dir, "spomin.json"), "utf8"), /ponedeljkih/);
     assert.deepEqual(dnevnik, ["lina spomin: 1 dejstev v kontekstu"]);
   });

@@ -10,10 +10,12 @@
  * prepovedane mape za Gemini/Google agente, vrsta vnaprej dodeljenih nalog (dodelitev = potrditev za en zagon, zgostitev se ob zagonu
  * preveri) z razporejevalnikom, ocena trajanja iz zgodovine, lasten opomnik in dogodek »naloga koncana« (agenti-naloge.test.ts).
  */
+import { pregledOdhodnega, smeSeObrat } from "./varovala-agentov.ts";
+import { najvecObratovAgentov } from "./varovala-agentov.server.ts";
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { constants, accessSync, existsSync, realpathSync } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, readlink, realpath, rename, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, readlink, realpath, statfs, writeFile } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -75,8 +77,10 @@ import {
   jeArgvPreizkusa,
   jeKoncnaFaza,
   navodiloPregleda,
+  oceniPrekrivanje,
   opisNapake,
   razberiNajdbe,
+  vejaNaloge,
   type RazlogVodje,
   type VlogaNaloge,
   type VodjaNaloge,
@@ -84,12 +88,18 @@ import {
 import {
   diffKopije,
   git as gitVodje,
+  idMapeKopije,
   izvoziZdruzitev,
+  jeCistGit,
   jeZdruzitev,
+  odstraniKopijo,
   osveziZIzvirnikom,
   pripraviPregled,
   pripraviSporMape,
   privzetoIzvedi,
+  ubijDrevo,
+  spremenjeneDatoteke,
+  ukazZMejo,
   ustvariKopijo,
   uveljavi,
   vDelu,
@@ -109,16 +119,22 @@ import {
   type IzidTocke,
   type PovzetekTock,
 } from "./tocke-naloge.ts";
-import { jeWindows, platformaZdaj, programPeskovnika, ukazTerminala, type Platforma } from "./platforma.server.ts";
+import { jeWindows, koncnicaIzvedljive, platformaZdaj, programPeskovnika, ukazTerminala, type Platforma } from "./platforma.server.ts";
 import { jeNovProjekt, sestaviPregledProjekta } from "./pregled-projekta.server.ts";
 import { kazaloZaProjekt, zapisiOpazanjeNaloge } from "./spomin-nalog.server.ts";
-import { resolveDataDir, writeJson } from "./store.server.ts";
+import { resolveDataDir, writeJson, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
+import { jeSistemskaMapa } from "./zapiski-mapa.server.ts";
 import { casZagonaProcesa } from "./tunel.server.ts";
 
 export type { DogodekNalogaKoncana } from "./claude-naloge.ts";
 import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { jeTveganoDejanje } from "./dovoljenja-podobne.ts";
+import { ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
+import { presodiDejanje } from "./zaveza.ts";
 import { zazeniVLini } from "./vprasanja-agentov.server.ts";
+import { MAPA_OMREZJA_V_PESKOVNIKU, argvGrokOzadje, mapaSejeGroka, ukazZPosredovalnikom } from "./grok-ozadje.ts";
+import { potiTeka, ustaviGrokVOzadju, zazeniGrokVOzadju } from "./grok-ozadje.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const DATOTEKA_STANJA = "claude-naloge.json";
 const NAJVEC_MAP = 10;
@@ -139,7 +155,20 @@ type Stanje = {
   pregledovalec?: AgentId;
   preizkusi?: Record<string, string[][]>;
   zdruzitve?: Record<string, Zdruzitev>;
+  /**
+   * Naloga 19b N2: HMAC dovoljenih in prepovedanih map (kljucCelovitosti), vsak seznam svoj podpis. Podpise samo ukaz lastnika z geslom
+   * (mape, prepovedane); ostali zapisi stanja podpis prenesejo nespremenjen, zato podtaknjen seznam ostane nepodpisan.
+   */
+  podpisMap?: string;
+  podpisPrepovedanih?: string;
+  /** Naloga 60: Lina sama da vsaki nalogi agenta svojo delovno kopijo (manjkajoc = vklopljeno, lastnikova ideja). */
+  samodejneMape?: boolean;
+  /** Naloga 60: najmanj prostega prostora (MB) v mapi podatkov Line za novo kopijo; pod pragom naloga caka (privzeto PRIVZETI_PRAG_MB). */
+  pragProstoraMB?: number;
 };
+
+/** Naloga 60: privzeti prag prostega prostora za novo delovno kopijo (MB). */
+export const PRIVZETI_PRAG_MB = 2048;
 
 /** Zagon terminala; vrne PID, ce proces terminala po zagonu se zivi (za stetje hkratnih, N5). */
 export type Zagon = (program: string, args: readonly string[], cwd: string, okolje: NodeJS.ProcessEnv) => Promise<number | void>;
@@ -154,11 +183,67 @@ export type PreverbaZagona = (program: string, args: readonly string[], rokMs: n
  * Claude Code uporabi svojo prijavo (~/.claude), ne kljuca iz okolja Line.
  */
 const DOVOLJENO_OKOLJE = /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|LC_[A-Z]+|TERM|COLORTERM|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_[A-Z_]+|DBUS_SESSION_BUS_ADDRESS|TMPDIR|TZ)$/;
+
+/** Standardne uporabniske in sistemske mape za programe (zagotavlja najdbo agentov v GUI, Electron in systemd zagonih). */
+export function standardnePoti(dom: string = homedir()): string[] {
+  return [
+    path.join(dom, ".local/bin"),
+    path.join(dom, ".kimi-code/bin"),
+    path.join(dom, ".npm-global/bin"),
+    path.join(dom, ".cargo/bin"),
+    path.join(dom, "bin"),
+    "/usr/local/bin",
+    "/usr/local/sbin",
+    "/usr/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+  ];
+}
+
+export function dopolniPath(pathNiz?: string, dom: string = homedir(), windows: boolean = jeWindows()): string {
+  // naloga 82: na Windows bi bile /usr/bin ... mape na korenu trenutnega diska (ustvari jih lahko vsak uporabnik) pred sistemskimi
+  if (windows) return pathNiz ?? "";
+  const obstojece = (pathNiz ?? "").split(path.delimiter).filter(Boolean);
+  const prednostne = [
+    path.join(dom, ".local/bin"),
+    path.join(dom, ".kimi-code/bin"),
+    path.join(dom, ".npm-global/bin"),
+    path.join(dom, ".cargo/bin"),
+    path.join(dom, "bin"),
+    "/usr/local/bin",
+    "/usr/local/sbin",
+  ];
+  const sistemske = [
+    "/usr/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+  ];
+  const zbrane: string[] = [];
+  // naloga 38: sistemske mape NAJPREJ, uporabniske (pisljive za vsak proces uporabnika) na konec - bwrap, git, adb se ne zamenjajo
+  for (const p of [...prednostne.filter((x) => x.startsWith("/usr/")), ...sistemske]) {
+    if (!zbrane.includes(p)) zbrane.push(p);
+  }
+  for (const p of obstojece) {
+    if (!zbrane.includes(p)) zbrane.push(p);
+  }
+  for (const p of prednostne) {
+    if (!zbrane.includes(p)) zbrane.push(p);
+  }
+  return zbrane.join(path.delimiter);
+}
+
 export function okoljeZaAgenta(okolje: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(okolje).filter(([k]) => DOVOLJENO_OKOLJE.test(k)));
+  const cisto = Object.fromEntries(Object.entries(okolje).filter(([k]) => DOVOLJENO_OKOLJE.test(k)));
+  const dom = cisto.HOME ?? okolje.HOME ?? homedir();
+  cisto.PATH = dopolniPath(cisto.PATH, dom);
+  return cisto;
 }
 
 export type Odvisnosti = {
+  /** Naloga 60: prosti prostor v MB za mapo (privzeto statfs); null = ni mogoce izmeriti (kopija se ne ustvari). */
+  prostoMB?: (mapa: string) => Promise<number | null>;
   dom?: string;
   najdi?: (ime: string) => string | null;
   /** Razresi simbolne povezave programa (x-terminal-emulator, N7); privzeto realpath. */
@@ -179,6 +264,8 @@ export type Odvisnosti = {
    * zagon terminala (o.zazeni, preizkusi) in tega ne, ostane pri terminalu.
    */
   zazeniVLini?: (root: string, naloga: string, program: string, poziv: string, cwd: string, okolje: NodeJS.ProcessEnv) => Promise<number>;
+  /** Naloga 59: zagon agenta v ozadju (ukaz = peskovnik + program + argv); privzeto zazeniGrokVOzadju. */
+  zazeniOzadje?: (root: string, naloga: string, ukaz: readonly string[], cwd: string, okolje: NodeJS.ProcessEnv, obKoncu?: () => void) => Promise<number>;
 };
 
 export type JavnaNaloga = {
@@ -239,6 +326,8 @@ export type StanjeAgenta = {
   kanal: boolean;
   zacetniPoziv: boolean;
   omejeneMape: boolean;
+  /** Naloga 59: tece v ozadju (brez terminala) v kopiji in peskovniku; brez polja = terminal. */
+  ozadje?: boolean;
 };
 
 export type JavnoStanjeNalog = {
@@ -249,23 +338,61 @@ export type JavnoStanjeNalog = {
   naloge: JavnaNaloga[];
   agenti: StanjeAgenta[];
   prepovedane: string[];
+  /** Naloga 30: podpis prepovedanih ne velja (spremenjena datoteka, nikoli potrjen ali prazen brez potrditve) - opozorilo in »Potrdi seznam«. */
+  prepovedaneNepotrjene: boolean;
   pregledovalec: AgentId;
   preizkusi: Record<string, string[][]>;
   zdruzitve: JavnaZdruzitev[];
   /** N7: omrezje agentov z omejenimi mapami - »loceno« (pasta) ali »gostitelj« (namig: namesti passt); null, ce takega agenta ni. */
   omrezjeAgentov: "loceno" | "gostitelj" | null;
+  /** Naloga 60: stikalo samodejnih delovnih map, prag prostora (MB) in seznam kopij, ki jih je ustvarila Lina. */
+  samodejneMape: boolean;
+  pragProstoraMB: number;
+  mapeAgentov: MapaAgenta[];
 };
 
-/** Program na PATH (izvedljiva datoteka) ali null. */
-export function najdiNaPoti(ime: string, okolje: NodeJS.ProcessEnv = process.env): string | null {
-  for (const mapa of (okolje.PATH ?? "").split(path.delimiter)) {
-    if (!mapa || !path.isAbsolute(mapa)) continue;
-    const pot = path.join(mapa, ime);
-    try {
-      accessSync(pot, constants.X_OK);
-      return pot;
-    } catch {
-      /* ni tu */
+/** Naloga 60: delovna mapa naloge, ki jo je ustvarila Lina (seznam v vmesniku z gumbom »Odstrani«). */
+export type MapaAgenta = {
+  id: string;
+  agent: AgentId;
+  naloga: string;
+  stanje: StanjeNaloge;
+  faza: VodjaNaloge["faza"] | null;
+  pot: string;
+  veja: string | null;
+  /** Bajtov brez node_modules in .git (meja stetja); null = ni mogoce izmeriti. */
+  velikost: number | null;
+  /** Lina jo sme odstraniti zdaj (zdruzeno v izvirnik, naloga ne tece). */
+  odstranljiva: boolean;
+};
+
+/**
+ * Naloga 88 (pravi Windows): razlogDovoljeneMape pozna samo POSIX sistemske mape - na Windows bi C:\Windows, C:\Program Files in
+ * C:\ProgramData prestale kot dovoljena mapa za agente. Tam dodatno velja jeSistemskaMapa (zapiski-mapa.server.ts); drugod nespremenjeno.
+ */
+export function razlogMape(p: string, dom: string, podatki: string, platforma: Platforma = platformaZdaj()): RazlogNaloge | null {
+  return razlogDovoljeneMape(p, dom, podatki) ?? (jeWindows(platforma) && jeSistemskaMapa(p, platforma) ? "mapa" : null);
+}
+
+/**
+ * Program na PATH (izvedljiva datoteka) ali null. Naloga 88 (pravi Windows): tam je program `<ime>.exe` (koncnicaIzvedljive), PATH loci
+ * podpicje in okolje ima pogosto samo kljuc »Path«; golo ime (npr. lupinska skripta, ki jo pusti npm) Windows ne zazene.
+ */
+export function najdiNaPoti(ime: string, okolje: NodeJS.ProcessEnv = process.env, platforma: Platforma = platformaZdaj()): string | null {
+  const windows = jeWindows(platforma);
+  const dom = okolje.HOME ?? homedir();
+  const poti = dopolniPath(okolje.PATH ?? (windows ? okolje.Path : undefined), dom, windows).split(windows ? ";" : ":");
+  const imena = ime === "agy" ? ["agy", "antigravity"] : ime === "antigravity" ? ["antigravity", "agy"] : [ime];
+  for (const poskus of imena) {
+    for (const mapa of poti) {
+      if (!mapa || !(windows ? path.win32.isAbsolute(mapa) : path.isAbsolute(mapa))) continue;
+      const pot = path.join(mapa, poskus + koncnicaIzvedljive(platforma));
+      try {
+        accessSync(pot, constants.X_OK);
+        return pot;
+      } catch {
+        /* ni tu */
+      }
     }
   }
   return null;
@@ -308,7 +435,8 @@ const ROK_PREVERBE_MS = 8000;
 /**
  * Preverba zagona brez okna (vodja 24. 11. 03:15: »agent se pokaze samo po uspesni preverbi zagona brez okna«): program dobi okolje agenta
  * BREZ DISPLAY in WAYLAND_DISPLAY (namizni program ne odpre okna), odklopljen v svoji skupini procesov, izpis omejen. Po roku je ubita
- * CELA skupina s SIGKILL (24. 11.: `timeout` freebuffa ni ustavil, ker je program ignoriral SIGTERM in imel otroke).
+ * CELA skupina s SIGKILL (24. 11.: `timeout` freebuffa ni ustavil, ker je program ignoriral SIGTERM in imel otroke); na Windows celo drevo s
+ * taskkill /T (naloga 88: agent .cmd je cmd.exe -> node, otrok.kill je ustavil samo cmd.exe).
  */
 export const privzetaPreverba: PreverbaZagona = (program, args, rokMs) =>
   new Promise((razresi) => {
@@ -333,11 +461,7 @@ export const privzetaPreverba: PreverbaZagona = (program, args, rokMs) =>
     otrok.stderr?.on("data", beri);
     const rok = setTimeout(() => {
       potekel = true;
-      try {
-        process.kill(-(otrok.pid as number), "SIGKILL");
-      } catch {
-        otrok.kill("SIGKILL");
-      }
+      ubijDrevo(otrok);
     }, rokMs);
     // ce bi kak potomec obdrzal cevi odprte, preverba vseeno konca
     const varovalo = setTimeout(() => konec(null), rokMs + 2000);
@@ -393,6 +517,10 @@ async function preberi(root: string): Promise<Stanje> {
         ),
       ),
       zdruzitve: Object.fromEntries(Object.entries(s.zdruzitve && typeof s.zdruzitve === "object" ? s.zdruzitve : {}).filter(([k, v]) => jeZdruzitev(v, root) && v.projekt === k)),
+      ...(typeof s.podpisMap === "string" ? { podpisMap: s.podpisMap } : {}),
+      ...(typeof s.podpisPrepovedanih === "string" ? { podpisPrepovedanih: s.podpisPrepovedanih } : {}),
+      ...(typeof s.samodejneMape === "boolean" ? { samodejneMape: s.samodejneMape } : {}),
+      ...(Number.isInteger(s.pragProstoraMB) && s.pragProstoraMB! >= 100 && s.pragProstoraMB! <= 1_000_000 ? { pragProstoraMB: s.pragProstoraMB } : {}),
     };
   } catch {
     return { v: 1, mape: [], naloge: [], agenti: {}, prepovedane: [] };
@@ -404,7 +532,19 @@ async function zapisi(root: string, s: Stanje): Promise<void> {
   const cilj = path.join(root, DATOTEKA_STANJA);
   const zacasna = `${cilj}.${randomBytes(6).toString("hex")}.tmp`;
   await writeFile(zacasna, JSON.stringify(s, null, 2), { mode: 0o600, flag: "wx" });
-  await rename(zacasna, cilj);
+  await zamenjajDatoteko(zacasna, cilj);
+}
+
+/** Naloga 19b N2: podpis enega seznama map (namen loci dovoljene od prepovedanih: podpisa ni mogoce prenesti med seznamoma). */
+export async function podpisSeznama(root: string, namen: "mape" | "prepovedane", seznam: readonly string[]): Promise<string> {
+  const { kljucCelovitosti } = await import("./keys.server.ts");
+  return createHmac("sha256", await kljucCelovitosti(`claude-naloge-${namen}`, root)).update(JSON.stringify(seznam)).digest("hex");
+}
+
+async function seznamVelja(root: string, namen: "mape" | "prepovedane", seznam: readonly string[], podpis: string | undefined): Promise<boolean> {
+  const pricakovan = Buffer.from(await podpisSeznama(root, namen, seznam));
+  const dobljen = Buffer.from(podpis ?? "");
+  return dobljen.length === pricakovan.length && timingSafeEqual(dobljen, pricakovan);
 }
 
 function meje(root: string, s: Stanje, o: Odvisnosti) {
@@ -433,9 +573,47 @@ async function resnicnaMapa(mapa: string, root: string, s: Stanje, o: Odvisnosti
   const dovoljene: string[] = [];
   for (const d of m.dovoljene) {
     const k = await kanonicna(d);
-    if (k && !razlogDovoljeneMape(k, dom, podatki)) dovoljene.push(k);
+    if (k && !razlogMape(k, dom, podatki)) dovoljene.push(k);
   }
   return pricakuj(preveriMapo(prava, { dom, dovoljene, podatki }));
+}
+
+/**
+ * Naloga 19: meje orodij orkestratorja (branje in pisanje datotek). SAMO mape, ki jih je lastnik izrecno dovolil v zavihku Racunalnik
+ * (ne ves dom kot pri predlogih nalog: model, ki bere splet, ne dobi domace mape), kanonicne in veljavne po razlogDovoljeneMape; podatki
+ * Line po realpath; prepovedane mape dobesedno in po realpath za vse (mozgani Line so lahko Gemini - pravilo lastnika o Googlu).
+ */
+export async function mejeOrodijOrkestratorja(dir?: string, o: Odvisnosti = {}): Promise<{ dovoljene: string[]; podatki: string; prepovedane: string[]; razlog?: string }> {
+  const root = resolveDataDir(dir);
+  const s = await preberi(root);
+  const dom = (await kanonicna(o.dom ?? homedir())) ?? (o.dom ?? homedir());
+  const podatki = (await kanonicna(root)) ?? root;
+  // naloga 19b N2: datoteka je nepodpisana in jo lahko zapise vsak lokalni proces brez gesla - seznama veljata samo s podpisom ukaza
+  // lastnika; nepodpisan, spremenjen ali pokvarjen seznam (tudi prepovedanih) = nobena mapa (fail-closed)
+  // brez map (nova namestitev, pokvarjena datoteka) ni kaj preverjati: nobena mapa, obicajno sporocilo orodja
+  if (!s.mape.length) return { dovoljene: [], podatki, prepovedane: [] };
+  const nepotrjen = !(await seznamVelja(root, "mape", s.mape, s.podpisMap)) ? "Dovoljene mape niso potrjene" : !(await seznamVelja(root, "prepovedane", s.prepovedane ?? [], s.podpisPrepovedanih)) ? "Prepovedane mape niso potrjene" : null;
+  if (nepotrjen) {
+    return { dovoljene: [], podatki, prepovedane: [], razlog: `${nepotrjen} z geslom lastnika (spremenjena datoteka ali starejsa razlicica): lastnik ta seznam znova shrani v zavihku Racunalnik.` };
+  }
+  const dovoljene: string[] = [];
+  for (const d of s.mape) {
+    const k = await kanonicna(d);
+    // koren s skritim delom poti (npr. ~/.ssh) nikoli ni dovoljen, razen uradnega scratch delovnega okolja
+    // naloga 38: izjema velja samo za ~/.gemini/antigravity/scratch in njene podmape brez nadaljnjega skritega dela (prej podniz kjer koli v poti)
+    const scratch = path.join(dom, ".gemini", "antigravity", "scratch");
+    const relS = k ? path.relative(scratch, k) : "..";
+    const vScratch = relS === "" || (!relS.startsWith("..") && !path.isAbsolute(relS) && !relS.split(/[\\/]+/).some((x) => x.startsWith(".")));
+    if (k && !razlogMape(k, dom, podatki) && (!k.split(/[\\/]+/).some((x) => x.startsWith(".")) || vScratch)) dovoljene.push(k);
+  }
+  const prepovedane = [...(s.prepovedane ?? [])];
+  for (const p of s.prepovedane ?? []) {
+    const k = await kanonicna(p);
+    if (k) prepovedane.push(k);
+  }
+  // naloga 45: mapa kljucev, ki jih je Lina predala lastniku, je prepovedana vsem orodjem, sprehajalcem in delovnim kopijam
+  prepovedane.push(...(await (await import("./zaupno.server.ts")).mapeKljucevLastnika(root)));
+  return { dovoljene, podatki, prepovedane };
 }
 
 /**
@@ -532,10 +710,66 @@ async function prekrij(poti: Iterable<string>): Promise<string[]> {
   return izid;
 }
 
+/**
+ * Naloga 45: prepovedane mape in mapa kljucev, ki jih je Lina predala lastniku. Prekrijejo se ZADNJE (za vsemi --bind), sicer bi bind
+ * nadmape (npr. naloga v ~/Dokumenti) mapo kljucev znova odkril.
+ */
+async function prepovedaneInKljuci(root: string | undefined, s: Stanje): Promise<string[]> {
+  return [...(s.prepovedane ?? []), ...(root ? await (await import("./zaupno.server.ts")).mapeKljucevLastnika(root) : [])];
+}
+
 async function skritoVPeskovniku(root: string | undefined, o: Odvisnosti, agent: AgentId | null): Promise<string[]> {
   const dom = o.dom ?? homedir();
   const tuje = AGENTI.filter((a) => a !== agent).flatMap((a) => OPIS_AGENTOV[a].nastavitve ?? []);
   return prekrij([...(root ? [root] : []), ...[...SKRITO_V_DOMU, ...tuje].map((r) => path.join(dom, r))]);
+}
+
+/**
+ * Naloga 81 (POROCILO-70, slepi pregled #1): datotecne vticnice Unix gostitelja (~/.local/share/<program>/*.socket, ~/.cache/webkitgtk/bus-proxy-*)
+ * so iz peskovnika dosegljive tudi z --unshare-net (imenski prostor datotek, ne omrezja) - vsako vezano vticnico iz /proc/net/unix (jedro, brez
+ * hoje po disku) prekrije /dev/null (prekrij). Maske gredo na KONEC ukaza bwrap (za vsemi --bind: zapisljiva mapa naloge, mapa DNS pod /run);
+ * v prekriti mapi (tmpfs) bwrap cilj ustvari. Abstraktne vticnice (@) loci --unshare-net.
+ * shortcut: vticnica, vezana sele po zagonu peskovnika, ni prekrita; za popolno zaporo seznam dovoljenih vezav namesto --ro-bind /.
+ */
+async function vticniceGostitelja(): Promise<string[]> {
+  const tabela = await readFile("/proc/net/unix", "utf8").catch(() => "");
+  const poti = new Set<string>();
+  for (const vrstica of tabela.split("\n").slice(1)) {
+    // Num RefCount Protocol Flags Type St Inode Path - pot je vse za sedmim poljem (lahko vsebuje presledke)
+    const p = /^\s*(?:\S+\s+){7}(\/.*)$/.exec(vrstica)?.[1];
+    if (p) poti.add(p);
+  }
+  const izid: string[] = [];
+  // kanonicna pot (kot prekrij): primerjava z argv bwrap in maska veljata za isto pot tudi prek simbolne povezave (drugi krog pregleda 81 #4)
+  for (const p of poti) if ((await lstat(p).catch(() => null))?.isSocket()) izid.push(await realpath(p).catch(() => p));
+  return [...new Set(izid)];
+}
+
+const OPERACIJE_BWRAP: Readonly<Record<string, number>> = {
+  "--tmpfs": 1, "--dev": 1, "--proc": 1, "--dir": 1, "--bind": 2, "--ro-bind": 2, "--bind-try": 2, "--ro-bind-try": 2, "--dev-bind": 2,
+  "--dev-bind-try": 2, "--symlink": 2, "--setenv": 2, "--unsetenv": 1, "--chdir": 1, "--perms": 1,
+};
+
+/**
+ * Naloga 81: maske vticnic gostitelja - VEDNO zadnje pred --chdir (poznejsi --bind bi vticnico znova odkril, slepi pregled 81 #2, #4).
+ * Maska samo tam, kjer je vticnica v peskovniku res vidna z gostitelja: zadnja vezava nad njo je »--bind X X« (tudi --ro-bind / /). Pod tmpfs
+ * (/run, /tmp, skrite mape) ali pod vezavo z drugim izvorom (npr. mapa posrednika Groka) maske ni - sicer bi v prekriti mapi nastala datoteka.
+ */
+async function maskeVticnic(argv: readonly string[]): Promise<string[]> {
+  const vezave: { cilj: string; vidno: boolean }[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const op = argv[i]!;
+    const n = Object.hasOwn(OPERACIJE_BWRAP, op) ? OPERACIJE_BWRAP[op] : undefined;
+    if (n === undefined) continue;
+    if (["--tmpfs", "--dev", "--proc"].includes(op)) vezave.push({ cilj: argv[i + 1]!, vidno: false });
+    else if (op.includes("bind")) vezave.push({ cilj: argv[i + 2]!, vidno: argv[i + 1] === argv[i + 2] });
+    i += n;
+  }
+  const vidne = (await vticniceGostitelja()).filter((v) => {
+    const zadnja = vezave.filter((z) => v === z.cilj || v.startsWith(z.cilj.endsWith("/") ? z.cilj : `${z.cilj}/`)).at(-1);
+    return zadnja?.vidno === true;
+  });
+  return prekrij(vidne);
 }
 
 /**
@@ -544,12 +778,13 @@ async function skritoVPeskovniku(root: string | undefined, o: Odvisnosti, agent:
  */
 export async function ovojPreizkusa(root: string, o: Odvisnosti, mapa: string): Promise<string[] | null> {
   const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj());
-  if (!bwrap || !vDelu(root, mapa)) return null;
+  // naloga 69 (N54-1): tudi Linina delovna kopija iz podpisanega stanja razvoja (zazeni_preizkuse v kopiji je sicer vedno brez peskovnika)
+  if (!bwrap || !(vDelu(root, mapa) || (await (await import("./razvojni-tok.server.ts")).kopijaZaPot(root, mapa).catch(() => null)))) return null;
   const s = await preberi(root);
-  return [
-    bwrap, ...osnovaPeskovnika(), ...(await skritoVPeskovniku(root, o, null)), "--bind", mapa, mapa, ...(await prekrij(s.prepovedane ?? [])),
-    "--chdir", mapa, "--",
+  const ukaz = [
+    bwrap, ...osnovaPeskovnika(), ...(await skritoVPeskovniku(root, o, null)), "--bind", mapa, mapa, ...(await prekrij(await prepovedaneInKljuci(root, s))),
   ];
+  return [...ukaz, ...(await maskeVticnic(ukaz)), "--chdir", mapa, "--"];
 }
 
 /** Preverba ob zaznavi: bwrap z isto osnovo zares zazene ukaz (uporabniski imenski prostori dovoljeni, AppArmor ga ne ustavi). */
@@ -630,12 +865,35 @@ async function ovojPeskovnika(root: string, agent: AgentId, z: ZapisNaloge, delo
   const pisanje = [...new Set([...(z.kopija ? [z.kopija] : [z.mapa]), delovna])].flatMap((p) => ["--bind", p, p]);
   // N10 (vodja 24. 11.): lastne mape nastavitev zapisljive (prijava, zgodovina) PRED skrivanjem: skrito in prepovedano zmaga tudi prek povezave
   const nastavitve = await nastavitveAgenta(agent, dom);
-  const skrij = await prekrij(s.prepovedane ?? []);
-  const net = await omrezjeAgenta(root, o);
-  return [
-    ...net.pred, bwrap, ...osnovaPeskovnika(process.env, false), ...net.dns, ...nastavitve, ...(await skritoVPeskovniku(root, o, agent)), ...pisanje,
-    ...skrij, "--chdir", delovna, "--",
+  const skrij = await prekrij(await prepovedaneInKljuci(root, s));
+  // naloga 70 (Grokov slepi pregled #1): agent v ozadju (bypassPermissions) NIKOLI z omrezjem gostitelja ali pasta (ves splet): lasten
+  // imenski prostor brez omrezja, ven samo Linin posrednik s seznamom gostiteljev (grok-ozadje.ts GROK_GOSTITELJI), mapa vticnice samo za branje
+  const ozadje = OPIS_AGENTOV[agent].ozadje === true;
+  const net = ozadje ? { pred: [], dns: [] } : await omrezjeAgenta(root, o);
+  const ukaz = [
+    bwrap, ...osnovaPeskovnika(process.env, ozadje), ...net.dns, ...nastavitve, ...(await skritoVPeskovniku(root, o, agent)), ...pisanje,
+    ...(ozadje ? [...(await vezaveGroka(dom, delovna)), "--ro-bind", potiTeka(root, z.id).omrezje, MAPA_OMREZJA_V_PESKOVNIKU] : []), ...skrij,
   ];
+  return [...net.pred, ...ukaz, ...(await maskeVticnic(ukaz)), "--chdir", delovna, "--"];
+}
+
+/**
+ * Naloga 59: Grok v ozadju. ~/.grok ostane samo za branje (prijava, nastavitve, vticniki - N10: zapis bi se izvedel zunaj peskovnika ob
+ * naslednjem interaktivnem zagonu); zapisljiva je samo mapa seje za to kopijo; dnevnika in sledi sta prazen tmpfs; vticnica vodje je prekrita
+ * (-p se ne poveze na vodjo zunaj peskovnika; argv ima --leader-socket v /tmp peskovnika). Preverjeno 29. 11. 2026 z grok 1.0.13 -p.
+ */
+async function vezaveGroka(dom: string, delovna: string): Promise<string[]> {
+  const g = path.join(dom, ".grok");
+  const seja = mapaSejeGroka(dom, delovna);
+  // P1: seje drugih map (prejsnji interaktivni pogovori) niso vidne; vezana je samo seja te kopije
+  await mkdir(seja, { recursive: true, mode: 0o700 });
+  // seja ne sme biti povezava ven iz ~/.grok/sessions (kanonicno)
+  const k = await kanonicna(seja);
+  const seje = await kanonicna(path.join(g, "sessions"));
+  if (!k || !seje || path.dirname(k) !== seje || !(await lstat(k)).isDirectory()) throw new ClaudeNalogaNapaka("peskovnik");
+  const prazne = [];
+  for (const r of ["logs", "memtrace"]) if ((await lstat(path.join(g, r)).catch(() => null))?.isDirectory()) prazne.push("--tmpfs", path.join(g, r));
+  return [...prazne, "--tmpfs", seje, "--bind", k, k, ...(await prekrij([path.join(g, "leader.sock")]))];
 }
 
 /**
@@ -663,7 +921,7 @@ async function preberiDatotekoNaloge(
   try {
     for (const p of [mapaNalog, mapaNaloge]) if (!(await lstat(p)).isDirectory()) return null;
     if (z.mapaId && z.mapaId !== (await idMape(mapaNaloge))) return null;
-    const ds = await open(path.join(mapaNaloge, ime), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const ds = await odpriBrezPovezave(path.join(mapaNaloge, ime), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     try {
       const st = await ds.stat();
       if (!st.isFile() || st.nlink !== 1) return null;
@@ -804,7 +1062,7 @@ async function stanjeAgentov(s: Stanje, o: Odvisnosti, osvezi = false, root?: st
       if (prej && prej.pot === pot && prej.do > Date.now()) p = prej;
       else {
         // A4: agent z omejenimi mapami brez delujocega peskovnika se ne zaganja niti za --version
-        p = opis.omejeneMape && !(await peskovnikDeluje(o, preveri))
+        p = (opis.omejeneMape || opis.ozadje) && !(await peskovnikDeluje(o, preveri))
           ? { pot, stanje: "brez-peskovnika", razlicica: "" }
           : await preveriAgenta(id, pot, opis.omejeneMape ? await preverbaVPeskovniku(id, s, o, preveri, root) : preveri);
         pomnilnik.set(id, { ...p, do: Date.now() + ROK_PREDPOMNILNIKA_MS });
@@ -812,7 +1070,7 @@ async function stanjeAgentov(s: Stanje, o: Odvisnosti, osvezi = false, root?: st
     }
     izid.push({
       id, ime: opis.ime, pot, stanje: p?.stanje ?? "ni-najden", razlicica: p?.razlicica ?? "", vklopljen,
-      kanal: opis.kanal, zacetniPoziv: opis.zacetniPoziv, omejeneMape: opis.omejeneMape,
+      kanal: opis.kanal, zacetniPoziv: opis.zacetniPoziv, omejeneMape: opis.omejeneMape, ...(opis.ozadje ? { ozadje: true } : {}),
     });
   }
   return izid;
@@ -826,10 +1084,11 @@ async function preverbaVPeskovniku(agent: AgentId, s: Stanje, o: Odvisnosti, pre
   const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj())!;
   const dom = o.dom ?? homedir();
   const net = await omrezjeAgenta(root, o);
-  const predpona = [
+  const plasti = [
     ...osnovaPeskovnika(process.env, false), ...net.dns, ...(await nastavitveAgenta(agent, dom)), ...(await skritoVPeskovniku(root, o, agent)),
-    ...(await prekrij(s.prepovedane ?? [])), "--chdir", "/tmp", "--",
+    ...(await prekrij(await prepovedaneInKljuci(root, s))),
   ];
+  const predpona = [...plasti, ...(await maskeVticnic(plasti)), "--chdir", "/tmp", "--"];
   const [prvi, ...pred] = [...net.pred, bwrap];
   return (program, args, rokMs) => preveri(prvi!, [...pred, ...predpona, program, ...args], rokMs);
 }
@@ -867,7 +1126,14 @@ async function steviloHkratnih(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
 async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnosti, zdaj: Date): Promise<void> {
   const agent = z.agent ?? "claude";
   if (!jeAgent(agent) || zgostitevNaloge(z.mapa, z.besedilo, agent) !== z.zgostitev) throw new ClaudeNalogaNapaka("zgostitev");
-  const razlog = razlogTerminala(o);
+  // NALOGA-76: »Ustavi vse« in Linina zaveza pred zagonom agenta (tudi naloga, ki jo je lastnik ze potrdil, in razporejevalnik)
+  // korak, ki ga je dodala Lina sama (pregled, popravek - besedilo vsebuje najdbe, nezaupano), ob »vprasaj« ne tece brez lastnika
+  const vrata = await vrataDejanja(root, OPIS_AGENTOV[agent].ozadje === true ? "grok-ozadje" : "agent-claude", `${agent}\n${z.mapa}`, z.besedilo);
+  // (vloga nastavi samo dodajKorak: korak vodje brez lastnikove potrditve; Linin predlog, ki ga lastnik potrdi, vloge nima)
+  if (vrata.odlocitev === "zavrni" || (vrata.odlocitev === "vprasaj" && z.vloga !== undefined)) throw new ClaudeNalogaNapaka("zaveza");
+  // naloga 59: agent v ozadju ne potrebuje terminala
+  const ozadje = OPIS_AGENTOV[agent].ozadje === true;
+  const razlog = ozadje ? null : razlogTerminala(o);
   if (razlog) throw new ClaudeNalogaNapaka(razlog);
   const program = await agentZaNalogo(agent, s, o, root);
   // Opozorilo ob prvem zagonu (lastnik 24. 11. 2026): brez potrditve »Razumem« Lina ne zazene nobenega agenta (tudi iz razporejevalnika).
@@ -876,7 +1142,20 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   if ((await resnicnaMapa(z.mapa, root, s, o)) !== z.mapa) throw new ClaudeNalogaNapaka("mapa");
   await preveriPrepoved(agent, z.mapa, s);
   // Lina kot vodja: v istem projektu ze dela drug agent -> ta naloga dobi svojo kopijo (nikoli ista mapa, nikoli prepis)
-  const vKopiji = z.kopija !== undefined || (!z.vloga && potrebujeKopijo(s, z));
+  // naloga 59: agent v ozadju VEDNO v Linini kopiji (nikoli v izvirnem projektu)
+  // naloga 60: s stikalom samodejnih map (privzeto vklopljeno) VSAKA glavna naloga dobi svojo kopijo; ce kopija ne uspe in naloga je v
+  // projektu sama, dela v izvirniku kot pred nalogo 60 (A1 se vedno prepreci drugo nalogo v isti mapi)
+  const nujnaKopija = ozadje || z.kopija !== undefined || (!z.vloga && potrebujeKopijo(s, z));
+  let vKopiji = nujnaKopija || (!z.vloga && s.samodejneMape !== false);
+  // svetovalec: samodejna kopija (ne nujna) samo, ce jo tok vodje lahko pripelje do konca - cist git, meja pomnilnika za preizkuse
+  // (systemd-run, ne Windows) in pripravljen pregledovalec; sicer naloga, ki je v projektu sama, dela v izvirniku kot prej (brez slepe ulice)
+  if (z.kopija === undefined && vKopiji && !nujnaKopija) {
+    const d = depsVodje(o);
+    const pregledovalec = s.pregledovalec ?? "claude";
+    const doKonca = ukazZMejo(d.najdi, d.platforma, ["true"]) !== null && (await jeCistGit(d, z.mapa))
+      && (await agentZaNalogo(pregledovalec, s, o, root).then(() => true, () => false));
+    if (!doKonca) vKopiji = false;
+  }
   // A1: v isti mapi, nad- ali podmapi ze dela drug agent (ziv terminal ali neznan PID do roka) - ne hkrati na istih datotekah.
   // Velja za nalogo brez kopije (tudi ce sosednja dela v kopiji: previdno); naloga v svoji kopiji ne dela na izvirniku.
   const casZagona = o.casZagona ?? casZagonaProcesa;
@@ -886,18 +1165,33 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
     throw new ClaudeNalogaNapaka("mapa-zasedena");
   }
   if (z.kopija === undefined && vKopiji) {
+    const d = depsVodje(o);
+    // naloga 60: premalo prostora za kopijo -> naloga caka (drug disk samo po lastnikovi izbiri; te izbire se ni)
+    const prosto = await (o.prostoMB ?? prostoMBPrivzeto)(root);
+    if (prosto === null || prosto < (s.pragProstoraMB ?? PRIVZETI_PRAG_MB)) throw new ClaudeNalogaNapaka("prostor");
+    // naloga 60: tekoca naloga v istem projektu spreminja iste datoteke -> odcep od njene veje ali cakanje
+    const odcep = await izberiOdcep(d, s, z);
     try {
-      const k = await ustvariKopijo(depsVodje(o), root, z.id, z.mapa);
+      const k = await ustvariKopijo(d, root, z.id, z.mapa, { veja: vejaNaloge(agent, z.id), ...(odcep ? { od: odcep.od } : {}), ...(nujnaKopija ? {} : { samoGit: true }) });
       z.kopija = k.kopija;
-      z.vodja = { projekt: z.mapa, git: k.git, osnova: k.osnova, faza: "dela", krog: 0, najdbe: null, pregledovalec: s.pregledovalec ?? "claude" };
+      z.vodja = {
+        projekt: z.mapa, git: k.git, osnova: k.osnova, faza: "dela", krog: 0, najdbe: null, pregledovalec: s.pregledovalec ?? "claude",
+        ...(k.veja ? { veja: k.veja } : {}), ...(odcep ? { odcep: odcep.id } : {}),
+      };
+      const lastnistvo = await idMapeKopije(k.kopija);
+      if (lastnistvo) z.vodja.lastnistvo = lastnistvo;
     } catch {
-      throw new ClaudeNalogaNapaka("kopija");
+      if (nujnaKopija || odcep) throw new ClaudeNalogaNapaka("kopija");
+      vKopiji = false;
+      // nazaj v izvirnik: A1 kot za nalogo brez kopije (zgornja preverba je veljala za kopijo)
+      if (s.naloge.some((n) => n !== z && ista(n) && terminalZaseda(n, zivi(n, casZagona), zdaj))) throw new ClaudeNalogaNapaka("mapa-zasedena");
     }
   }
   if (z.kopija !== undefined && !vDelu(root, z.kopija)) throw new ClaudeNalogaNapaka("kopija");
   const delovna = z.kopija ?? z.mapa;
   // A4: agent z omejenimi mapami samo v peskovniku (tudi s praznim seznamom prepovedanih); pred NALOGA.md, da zavrnitev ne pusti sledi
-  const peskovnik = OPIS_AGENTOV[agent].omejeneMape ? await ovojPeskovnika(root, agent, z, delovna, s, o) : [];
+  const peskovnik = OPIS_AGENTOV[agent].omejeneMape || ozadje ? await ovojPeskovnika(root, agent, z, delovna, s, o) : [];
+  if (ozadje && (z.kopija === undefined || !peskovnik.length)) throw new ClaudeNalogaNapaka("peskovnik");
 
   // slepi pregled: pregledovalec dobi samo diff (brez pregleda projekta in spomina prejsnjih nalog)
   const slepo = z.vloga === "pregled";
@@ -913,8 +1207,8 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
 
   // Nova mapa naloge; obstojeca (ali simbolna povezava) se ne uporabi. NALOGA.md samo z »wx« (nikoli prepis).
   const mapaNalog = path.join(delovna, MAPA_NALOG);
-  await mkdir(mapaNalog, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => {
-    if (e.code !== "EEXIST") throw e;
+  await mkdir(mapaNalog, { mode: 0o700 }).catch(async (e: NodeJS.ErrnoException) => {
+    if (!(await zasedenoIme(e.code, mapaNalog))) throw e; // NALOGA-106: na Windows tudi EPERM, ce ime obstaja ali je v brisanju (NALOGA-97 a4)
   });
   if (!(await lstat(mapaNalog)).isDirectory()) throw new ClaudeNalogaNapaka("naloga-obstaja");
   const mapaNaloge = path.join(mapaNalog, z.id);
@@ -932,7 +1226,7 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   const vLini = agent === "claude" && !peskovnik.length && !jeWindows(o.platforma ?? platformaZdaj())
     ? (o.zazeniVLini ?? (o.zazeni ? null : zazeniVLini))
     : null;
-  if ("razlog" in terminal || !argv) throw new ClaudeNalogaNapaka("ni-terminala");
+  if (!ozadje && ("razlog" in terminal || !argv)) throw new ClaudeNalogaNapaka("ni-terminala");
   z.potrjeno = zdaj.toISOString();
   z.mapaId = await idMape(mapaNaloge);
   const ocena = ocenaTrajanja(s.naloge, agent, z.besedilo.length);
@@ -944,10 +1238,24 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   z.stanje = "zaganja";
   z.razlog = null;
   await zapisi(root, s);
+  // NALOGA-76 (3. slepi pregled B3): »Ustavi vse« med vrati in zagonom (kopija, peskovnik) - preveri znova tik pred zagonom
+  if (await ustavljenoVse(root)) {
+    z.stanje = "dodeljeno";
+    z.razlog = "zaveza";
+    await zapisi(root, s);
+    return;
+  }
   try {
-    const pid = vLini
-      ? await vLini(root, z.id, program, pozivZaClaude(z.id), delovna, okoljeZaAgenta())
-      : await (o.zazeni ?? privzetiZagonTerminala)(terminal.program, [...terminal.predpona, ...peskovnik, program, ...argv], delovna, okoljeZaAgenta());
+    const zazeniOzadje = o.zazeniOzadje ?? ((r: string, n: string, u: readonly string[], c: string, e: NodeJS.ProcessEnv, k?: () => void) => zazeniGrokVOzadju(r, n, u, c, e, { obKoncu: k }));
+    const pid = ozadje
+      // naloga 72: v paketu je process.execPath Electron (lupina/main.js), posredovalnik -e zato potrebuje ELECTRON_RUN_AS_NODE (grok ga ne dobi)
+      ? await zazeniOzadje(root, z.id, [...peskovnik, ...ukazZPosredovalnikom(process.execPath, program, argvGrokOzadje(pozivZaClaude(z.id), delovna))], delovna,
+        { ...okoljeZaAgenta(), ...(process.env.ELECTRON_RUN_AS_NODE ? { ELECTRON_RUN_AS_NODE: "1" } : {}) }, () => void konecOzadja(root, z.id))
+      : vLini
+        ? await vLini(root, z.id, program, pozivZaClaude(z.id), delovna, okoljeZaAgenta())
+        : "razlog" in terminal || !argv
+          ? Promise.reject(new ClaudeNalogaNapaka("ni-terminala"))
+          : await (o.zazeni ?? privzetiZagonTerminala)(terminal.program, [...terminal.predpona, ...peskovnik, program, ...argv], delovna, okoljeZaAgenta());
     z.stanje = "tece";
     if (typeof pid === "number") {
       z.pid = pid;
@@ -958,6 +1266,23 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
     z.razlog = "zagon";
   }
   await zapisi(root, s);
+}
+
+/**
+ * Naloga 59: konec agenta v ozadju je gotov (izhod procesa). Brez porocila naloga ne sme zasedati mesta do roka 2 h (stejeMedHkratne):
+ * stanje »napaka«, razlog »ozadje-konec«, vodja k lastniku; s porocilom ostane obicajna pot (razporejevalnik: koncano/nepopolno, vodja).
+ */
+async function konecOzadja(root: string, id: string): Promise<void> {
+  await vVrsti(root, async () => {
+    const s = await preberi(root);
+    const z = s.naloge.find((n) => n.id === id);
+    if (!z || (z.stanje !== "tece" && z.stanje !== "zaganja") || (await preberiPorocilo(root, z))) return;
+    z.stanje = "napaka";
+    z.razlog = "ozadje-konec";
+    // delo v kopiji ostane: odloci lastnik (koncna faza, zato projekt ni zaklenjen v kopije); preklic pa je ze lastnikova odlocitev (prazno)
+    if (z.vodja && !jeKoncnaFaza(z.vodja.faza)) vLastnika(z, "korak");
+    await zapisi(root, s);
+  }).catch(() => undefined);
 }
 
 // ------------------------------------------------------------------ dogodek »naloga koncana«
@@ -999,6 +1324,105 @@ function potrebujeKopijo(s: Stanje, z: ZapisNaloge): boolean {
   ) || (s.zdruzitve?.[z.mapa]?.naloge.length ?? 0) > 0; // zdruzeno delo caka na »Uveljavi«: izvirnik se ne sme premakniti mimo njega
 }
 
+/** Naloga 60: prosti prostor v MB (statfs, prostor za neskrbnika); null ob napaki. */
+async function prostoMBPrivzeto(mapa: string): Promise<number | null> {
+  try {
+    const st = await statfs(mapa);
+    return Math.floor((Number(st.bavail) * Number(st.bsize)) / (1024 * 1024));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Naloga 60, tocka 2: ce tekoca naloga v istem projektu (git kopija, faza ni koncna) spreminja iste datoteke, se nova kopija odcepi od
+ * njenega pregledanega commita (glava). Prekrivanje oceni oceniPrekrivanje iz besedila nove naloge in datotek tekoce; »dvom«, prekrivanje
+ * z delom, ki se ni zapisano (glave ni - agent se dela), ali prekrivanje z vec nalogami = cakanje (»caka-odcep«). Samo branje gita.
+ */
+async function izberiOdcep(d: DepsVodje, s: Stanje, z: ZapisNaloge): Promise<{ id: string; od: string } | null> {
+  if (z.vloga) return null;
+  let izbrana: { id: string; od: string } | null = null;
+  for (const n of s.naloge) {
+    const v = n.vodja;
+    if (n.id === z.id || n.vloga || n.mapa !== z.mapa || n.kopija === undefined || !v?.git || jeKoncnaFaza(v.faza)) continue;
+    const datoteke = await spremenjeneDatoteke(d, v.projekt, n.kopija, v.osnova);
+    const ocena = datoteke === null ? "dvom" : oceniPrekrivanje(z.besedilo, datoteke);
+    if (ocena === "ne") continue;
+    if (ocena === "dvom" || !v.glava || izbrana) throw new ClaudeNalogaNapaka("caka-odcep");
+    izbrana = { id: n.id, od: v.glava };
+  }
+  return izbrana;
+}
+
+/**
+ * Naloga 60, tocka 4: odstrani kopijo glavne naloge m (samo Linina git kopija z zapisom lastnistva, odstraniKopijo preveri vse). Porocila
+ * gredo v arhiv; vse naloge z isto kopijo (popravek, spor) berejo naprej iz arhiva (nov id mape naloge, ker je arhiv nova mapa).
+ */
+async function odstraniKopijoNaloge(root: string, s: Stanje, m: ZapisNaloge, o: Odvisnosti, zahtevajZdruzeno: boolean, zdaj: Date): Promise<void> {
+  const v = m.vodja;
+  if (!v?.git || m.kopija === undefined || v.odstranjeno) throw new Error("odstrani: ni kopije");
+  if (kopijaZiva(s, m.kopija, o, zdaj)) throw new Error("odstrani: agent dela");
+  const stara = m.kopija;
+  const arhiv = await odstraniKopijo(depsVodje(o), root, m.id, { projekt: v.projekt, kopija: stara, lastnistvo: v.lastnistvo, glava: v.glava, osnova: v.osnova, zahtevajZdruzeno });
+  v.odstranjeno = zdaj.toISOString();
+  for (const n of s.naloge) {
+    if (n.kopija !== stara) continue;
+    n.kopija = arhiv;
+    const mapaNaloge = path.join(arhiv, MAPA_NALOG, n.id);
+    if (n.mapaId) n.mapaId = await idMape(mapaNaloge).catch(() => n.mapaId);
+  }
+}
+
+/** Naloga 60: velikost mape v bajtih (brez node_modules, .git; brez sledenja povezavam; meja 200 000 vnosov), predpomnjena 60 s. */
+const velikosti = new Map<string, { b: number | null; do: number }>();
+async function velikostMape(p: string): Promise<number | null> {
+  const prej = velikosti.get(p);
+  if (prej && prej.do > Date.now()) return prej.b;
+  let b = 0;
+  let n = 0;
+  const vrsta = [p];
+  try {
+    while (vrsta.length) {
+      const mapa = vrsta.pop()!;
+      for (const e of await readdir(mapa, { withFileTypes: true })) {
+        if (++n > 200_000) throw new Error("prevec");
+        // pregled krog 3 #5: samo na korenu (Linina povezava node_modules in datoteka .git); povezave se ne stejejo nikjer
+        if (mapa === p && (e.name === "node_modules" || e.name === ".git")) continue;
+        const pot = path.join(mapa, e.name);
+        if (e.isDirectory()) vrsta.push(pot);
+        else if (e.isFile()) b += (await lstat(pot)).size;
+      }
+    }
+  } catch {
+    velikosti.set(p, { b: null, do: Date.now() + 60_000 });
+    return null;
+  }
+  velikosti.set(p, { b, do: Date.now() + 60_000 });
+  return b;
+}
+
+const TECE: readonly StanjeNaloge[] = ["tece", "zaganja", "dodeljeno"];
+
+/** Slepi pregled #3: v kopiji se dela kateri koli agent (glavna naloga, popravek, spor) - ziv terminal ali neznan PID do roka. */
+function kopijaZiva(s: Stanje, kopija: string, o: Odvisnosti, zdaj: Date): boolean {
+  const casZagona = o.casZagona ?? casZagonaProcesa;
+  return s.naloge.some((n) => n.kopija === kopija && (TECE.includes(n.stanje) || terminalZaseda(n, zivi(n, casZagona), zdaj)));
+}
+
+async function mapeAgentov(root: string, s: Stanje, o: Odvisnosti = {}, zdaj = new Date()): Promise<MapaAgenta[]> {
+  const izid: MapaAgenta[] = [];
+  for (const z of s.naloge) {
+    const v = z.vodja;
+    if (z.vloga || z.kopija === undefined || !v || v.odstranjeno || !vDelu(root, z.kopija)) continue;
+    izid.push({
+      id: z.id, agent: z.agent ?? "claude", naloga: z.besedilo.slice(0, 200), stanje: z.stanje, faza: v.faza, pot: z.kopija, veja: v.veja ?? null,
+      velikost: await velikostMape(z.kopija),
+      odstranljiva: v.git && !!v.lastnistvo && !kopijaZiva(s, z.kopija, o, zdaj) && jeKoncnaFaza(v.faza) && v.faza !== "zdruzeno",
+    });
+  }
+  return izid;
+}
+
 function depsVodje(o: Odvisnosti, root?: string): DepsVodje {
   return {
     ...(root ? { peskovnik: (mapa: string) => ovojPreizkusa(root, o, mapa) } : {}),
@@ -1028,7 +1452,8 @@ const NEUSPELI_KORAK: readonly StanjeNaloge[] = ["napaka", "poteklo", "odklonjen
 function dodajKorak(s: Stanje, m: ZapisNaloge, vloga: VlogaNaloge, agent: AgentId, besedilo: string, kopija: string, zdaj: Date): ZapisNaloge | null {
   // N8: besedilo, ki ni sprejeto, nikoli ne postane prazna naloga (samo »popravek«): korak gre k lastniku z razlogom
   const cisto = ocistiBesediloNaloge(besedilo) ?? ocistiBesediloNaloge(besedilo.slice(0, 7000));
-  if (!cisto) {
+  // NALOGA-76: korak z vzorcem zaveze (orodje napada, skodljiva koda, povratna lupina ...) ne tece samodejno - odloci lastnik
+  if (!cisto || presodiDejanje(`${agent}\n${m.mapa}`, cisto).odlocitev !== "dovoli") {
     vLastnika(m, "korak");
     return null;
   }
@@ -1115,6 +1540,8 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
       if (k.stanje !== "koncano") continue;
       if (v.faza !== "pregled") return diffInPregled();
       const porocilo = (await preberiPorocilo(root, k))?.besedilo ?? "";
+      // naloga 41: meja sporocil agent-agent brez lastnika (pregled = diff drugemu agentu, popravek = najdbe nazaj)
+      const meja = await najvecObratovAgentov(root);
       return {
         id: m.id,
         izvedi: async () => null,
@@ -1123,6 +1550,10 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
           m2.vodja!.najdbe = najdbe;
           if (najdbe === 0) m2.vodja!.faza = "zdruzi";
           else if (m2.vodja!.krog >= NAJVEC_KROGOV) vLastnika(m2, "krogi");
+          // poslanih je ze krog pregledov in krog-1 popravkov; popravek gre samo, ce gre v mejo tudi njegov pregled
+          else if (!smeSeObrat(2 * m2.vodja!.krog, meja)) vLastnika(m2, "obrati");
+          // najdbe so besedilo drugega agenta: skrivnost iz njih ne gre agentu brez lastnika
+          else if (pregledOdhodnega(besediloPopravka(porocilo)).zadetki.length) vLastnika(m2, "skrivnost");
           else {
             m2.vodja!.faza = "popravek";
             dodajKorak(s2, m2, "popravek", m2.agent ?? "claude", besediloPopravka(porocilo), kopija, zdaj);
@@ -1135,7 +1566,19 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
   const cakajo = s.naloge
     .filter((m) => m.vodja?.faza === "zdruzi" && m.kopija !== undefined)
     .sort((a, b) => Date.parse(a.koncano ?? "") - Date.parse(b.koncano ?? ""));
-  const m = cakajo[0];
+  // naloga 60: odcepljena naloga nosi commite naloge, od katere je odcepljena - zdruzi se sele, ko je ta zdruzena (sicer bi nepregledano
+  // delo prislo mimo pregleda); ce je ta ustavljena pri lastniku ali ne obstaja vec, odloci lastnik
+  const zdruzena = (id: string | undefined) => {
+    const f = s.naloge.find((n) => n.id === id)?.vodja?.faza;
+    return f === "zdruzeno" || f === "uveljavljeno";
+  };
+  for (const c of cakajo) {
+    const od = c.vodja!.odcep;
+    if (!od || zdruzena(od)) continue;
+    const a = s.naloge.find((n) => n.id === od);
+    if (!a?.vodja || jeKoncnaFaza(a.vodja.faza)) return { id: c.id, izvedi: async () => null, zapisi: (_s, m2) => vLastnika(m2, "odcep") };
+  }
+  const m = cakajo.find((c) => !c.vodja!.odcep || zdruzena(c.vodja!.odcep));
   if (!m) return osvezitev(root, s, d);
   const v = m.vodja!;
   const prej = s.zdruzitve?.[v.projekt];
@@ -1145,7 +1588,7 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
     id: m.id,
     izvedi: async () => {
       const omejeno = OPIS_AGENTOV[jeAgent(m.agent) ? m.agent : "claude"].omejeneMape;
-      const r = await zdruzi(d, root, prej, { id: m.id, vodja: v, omejeno }, diff, nastavljeni);
+      const r = await zdruzi(d, root, prej, { id: m.id, vodja: v, omejeno, ...(v.odcep ? { odcepOsnova: v.osnova } : {}) }, diff, nastavljeni);
       const spor = r.izid === "spor" && !r.zd.git ? await pripraviSporMape(root, m.id, r.zd, diff) : null;
       return { r, spor };
     },
@@ -1157,12 +1600,19 @@ async function izberiDeloVodje(root: string, s: Stanje, o: Odvisnosti, zdaj: Dat
       else if (r.izid === "padlo") vLastnika(m2, "preizkusi");
       else if (r.izid === "brez-meje") vLastnika(m2, "brez-meje");
       else if (r.izid === "brez-peskovnika") vLastnika(m2, "brez-peskovnika");
-      else {
+      else if (r.izid === "odcep") vLastnika(m2, "odcep");
+      // slepi pregled #6: kopija je odstranjena (porocila v arhivu, ni worktree) - razresitve ne dobi agent, odloci lastnik
+      else if (m2.vodja!.odstranjeno && r.zd.git) {
+        if (r.datoteke?.length) m2.vodja!.sporDatoteke = r.datoteke;
+        vLastnika(m2, "spor");
+      } else {
         if (spor) {
           m2.kopija = spor.kopija;
           m2.vodja!.osnova = spor.osnova;
         }
         m2.vodja!.faza = "spor";
+        // naloga 60: datoteke spora iz poskusne zdruzitve (merge-tree) za lastnika; zdruzitev se ni dotaknila
+        if (r.datoteke?.length) m2.vodja!.sporDatoteke = r.datoteke;
         dodajKorak(s2, m2, "spor", m2.agent ?? "claude", besediloSpora(r.zd.git, spor ? spor.vir : r.zd.veja!), m2.kopija!, zdaj);
       }
     },
@@ -1277,7 +1727,10 @@ export async function korakRazporejevalnika(dir: string | undefined, o: Odvisnos
       } catch (e) {
         const razlog = e instanceof ClaudeNalogaNapaka ? e.razlog : "zagon";
         // polna meja ali zasedena mapa (A1): ostane »dodeljeno« in poskusi znova v naslednjem koraku
-        if (razlog === "mapa-zasedena") z.razlog = razlog;
+        // naloga 60: cakanje na odcep ali prostor na disku je enako cakanje (ostane »dodeljeno«, razlog viden)
+        if (razlog === "mapa-zasedena" || razlog === "caka-odcep" || razlog === "prostor") z.razlog = razlog;
+        // NALOGA-76: med »Ustavi vse« dodeljena naloga caka (po »Nadaljuj« se zazene); zavrnitev po vsebini ostane napaka
+        else if (razlog === "zaveza" && (await ustavljenoVse(root))) z.razlog = razlog;
         else if (razlog !== "polno-hkratne") {
           z.stanje = "napaka";
           z.razlog = razlog;
@@ -1355,11 +1808,15 @@ async function javno(root: string, s: Stanje, o: Odvisnosti, zdaj: Date): Promis
     projekt, pot, git, veja, naloge, zgostitev, diff, osvezi: osvezi === true, razlog: razlog ?? null, opis: opis ?? null, podrobnost: podrobnost ?? null,
     izvoz: izvoz ?? null,
   }));
+  // naloga 70: agent v ozadju ima vedno loceno omrezje (posrednik), namig za passt velja samo za agente z omejenimi mapami
   const omejeni = agenti.some((a) => a.omejeneMape && a.pot && a.stanje !== "brez-peskovnika");
   const omrezjeAgentov = !omejeni ? null : (await pastaDeluje(o)) ? "loceno" : "gostitelj";
   return {
     naVoljo: razlog === null, razlogNiNaVoljo: razlog, geslo: await ownerExists(root), mape: s.mape, naloge, agenti, prepovedane: s.prepovedane ?? [],
+    // neberljiv kljuc celovitosti ne podre zavihka (stanje se vrne tudi po ze zapisanem ukazu): steje kot nepotrjeno
+    prepovedaneNepotrjene: !(await seznamVelja(root, "prepovedane", s.prepovedane ?? [], s.podpisPrepovedanih).catch(() => false)),
     pregledovalec: s.pregledovalec ?? "claude", preizkusi: s.preizkusi ?? {}, zdruzitve, omrezjeAgentov,
+    samodejneMape: s.samodejneMape !== false, pragProstoraMB: s.pragProstoraMB ?? PRIVZETI_PRAG_MB, mapeAgentov: await mapeAgentov(root, s, o, zdaj),
   };
 }
 
@@ -1438,6 +1895,48 @@ async function dodeli(root: string, izvor: IzvorNaloge, u: Record<string, unknow
   return z;
 }
 
+export type IzidPredlogaNaloge =
+  | { uspeh: true; zapis: ZapisNaloge }
+  | { uspeh: false; razlog: RazlogNaloge };
+
+/**
+ * Podrobna razlicica predloga naloge: ob neuspehu vrne tocen razlog (RazlogNaloge),
+ * da asistent-pogovor.server.ts lastniku natancno pojasni, zakaj predlog ni nastal (npr. geslo, mapa-skrita ...).
+ */
+export async function predlagajClaudeNalogoPodrobno(
+  dir: string | undefined,
+  mapa: unknown,
+  besedilo: unknown,
+  o: Odvisnosti = {},
+  zdaj = new Date(),
+  agent: { agent?: string; pogoj?: string; brezDovoljenjaPodobnih?: boolean } = {},
+): Promise<IzidPredlogaNaloge> {
+  try {
+    const pogoj = agent.pogoj === undefined ? undefined : pogojIzOznake(agent.pogoj, zdaj);
+    if (pogoj === null) return { uspeh: false, razlog: "pogoj" };
+    const root = resolveDataDir(dir);
+    const z = await dodajPredlog(root, "lina", mapa, besedilo, o, zdaj, agent.agent ?? "claude", pogoj);
+    // Lastnik je ze dovolil podobne naloge (isti agent, ista kanonicna mapa; Nastavitve > Dovoljenja): ista pot kot njegova potrditev,
+    // zato veljajo opozorilo, agent, prepovedane mape in meje. Ce potrditev ne uspe, predlog ostane in caka lastnika.
+    // B1 (1750): obseg ne vsebuje besedila naloge, zato tvegano besedilo (brisanje, push, posiljanje, placilo, kljuci, sudo,
+    // namestitev; lahko vbrizgano iz vsebine, ki jo bere model) vedno caka lastnika.
+    // Naloga 8 (pregled V2): predlog orkestratorja (besedilo izbere model, ki bere izide orodij) dovoljenja podobnih ne uporabi.
+    // Naloga 41: skrivnost v besedilu (kljuc, geslo, zeton) ne gre agentu brez lastnikove potrditve TE naloge (brez dovoljenja podobnih)
+    if (!agent.brezDovoljenjaPodobnih && !jeTveganoDejanje(z.besedilo) && presodiDejanje(`${z.agent ?? "claude"}\n${z.mapa}`, z.besedilo).odlocitev === "dovoli" && !pregledOdhodnega(z.besedilo).zadetki.length && await najdiDovoljenje(root, "naloga-agentu", { agent: z.agent ?? "claude", mapa: z.mapa }, {}, zdaj)) {
+      try {
+        await potrdi(root, z.id, z.zgostitev, o, zdaj);
+      } catch {
+        return { uspeh: true, zapis: z };
+      }
+      return { uspeh: true, zapis: (await preberi(root)).naloge.find((n) => n.id === z.id) ?? z };
+    }
+    return { uspeh: true, zapis: z };
+  } catch (napaka) {
+    if (napaka instanceof ClaudeNalogaNapaka) return { uspeh: false, razlog: napaka.razlog };
+    return { uspeh: false, razlog: "ukaz" };
+  }
+}
+
 /**
  * Lina (asistentka) predlaga nalogo iz oznake v odgovoru. Klice jo samo asistent-pogovor.server.ts v seji lastnika;
  * izid je vedno samo predlog, ki caka potrditev. Napaka nikoli ne podre pogovora (vrne null).
@@ -1450,28 +1949,8 @@ export async function predlagajClaudeNalogo(
   zdaj = new Date(),
   agent: { agent?: string; pogoj?: string; brezDovoljenjaPodobnih?: boolean } = {},
 ): Promise<ZapisNaloge | null> {
-  try {
-    const pogoj = agent.pogoj === undefined ? undefined : pogojIzOznake(agent.pogoj, zdaj);
-    if (pogoj === null) return null;
-    const root = resolveDataDir(dir);
-    const z = await dodajPredlog(root, "lina", mapa, besedilo, o, zdaj, agent.agent ?? "claude", pogoj);
-    // Lastnik je ze dovolil podobne naloge (isti agent, ista kanonicna mapa; Nastavitve > Dovoljenja): ista pot kot njegova potrditev,
-    // zato veljajo opozorilo, agent, prepovedane mape in meje. Ce potrditev ne uspe, predlog ostane in caka lastnika.
-    // B1 (1750): obseg ne vsebuje besedila naloge, zato tvegano besedilo (brisanje, push, posiljanje, placilo, kljuci, sudo,
-    // namestitev; lahko vbrizgano iz vsebine, ki jo bere model) vedno caka lastnika.
-    // Naloga 8 (pregled V2): predlog orkestratorja (besedilo izbere model, ki bere izide orodij) dovoljenja podobnih ne uporabi.
-    if (!agent.brezDovoljenjaPodobnih && !jeTveganoDejanje(z.besedilo) && await najdiDovoljenje(root, "naloga-agentu", { agent: z.agent ?? "claude", mapa: z.mapa }, {}, zdaj)) {
-      try {
-        await potrdi(root, z.id, z.zgostitev, o, zdaj);
-      } catch {
-        return z;
-      }
-      return (await preberi(root)).naloge.find((n) => n.id === z.id) ?? z;
-    }
-    return z;
-  } catch {
-    return null;
-  }
+  const izid = await predlagajClaudeNalogoPodrobno(dir, mapa, besedilo, o, zdaj, agent);
+  return izid.uspeh ? izid.zapis : null;
 }
 
 /** Potrditev predloga (»caka«) ali zamujene dodeljene naloge (»zamujeno«): zgostitev mora biti ista, kot jo je lastnik videl. */
@@ -1527,7 +2006,7 @@ function absolutnaPot(m: unknown): string {
   return path.resolve(m.trim());
 }
 
-const Z_GESLOM = ["pripravi", "potrdi", "mape", "dodeli", "agenti", "prepovedane", "uveljavi", "pregledovalec", "preizkusi", "vodja-zdruzi", "opusti-zdruzitev", "zdruzitev-znova", "izvozi-zdruzitev", "predlagaj-tocke"];
+const Z_GESLOM = ["pripravi", "potrdi", "mape", "dodeli", "agenti", "prepovedane", "uveljavi", "pregledovalec", "preizkusi", "vodja-zdruzi", "opusti-zdruzitev", "zdruzitev-znova", "izvozi-zdruzitev", "predlagaj-tocke", "samodejne-mape", "odstrani-mapo"];
 
 export async function ukazClaudeNalog(token: string | null, ukaz: unknown, dir?: string, o: Odvisnosti = {}, zdaj = new Date()): Promise<JavnoStanjeNalog> {
   const root = resolveDataDir(dir);
@@ -1586,6 +2065,7 @@ export async function ukazClaudeNalog(token: string | null, ukaz: unknown, dir?:
       await vVrsti(root, async () => {
         const s = await preberi(root);
         s.prepovedane = mape;
+        s.podpisPrepovedanih = await podpisSeznama(root, "prepovedane", mape);
         await zapisi(root, s);
       });
       break;
@@ -1650,6 +2130,13 @@ export async function ukazClaudeNalog(token: string | null, ukaz: unknown, dir?:
           throw new ClaudeNalogaNapaka("izvirnik");
         }
         for (const m of s.naloge) if (m.vodja?.faza === "zdruzeno" && zd.naloge.includes(m.id)) m.vodja.faza = "uveljavljeno";
+        // naloga 60, tocka 4: po uspesni zdruzitvi v izvirnik Lina odstrani SVOJE kopije teh nalog (vsak pogoj v odstraniKopijo; neuspeh
+        // pusti kopijo, lastnik jo vidi v seznamu map)
+        for (const m of s.naloge) {
+          if (m.vodja?.faza === "uveljavljeno" && zd.naloge.includes(m.id) && m.vodja.git && !m.vodja.odstranjeno) {
+            await odstraniKopijoNaloge(root, s, m, o, true, zdaj).catch(() => undefined);
+          }
+        }
         const ostale = { ...s.zdruzitve };
         delete ostale[projekt];
         s.zdruzitve = ostale;
@@ -1712,6 +2199,38 @@ export async function ukazClaudeNalog(token: string | null, ukaz: unknown, dir?:
       });
       break;
     }
+    case "samodejne-mape": {
+      // naloga 60: stikalo (privzeto vklopljeno) in prag prostega prostora za kopijo (MB, 100..1 000 000)
+      if (typeof u.vklopljeno !== "boolean") throw new ClaudeNalogaNapaka("ukaz");
+      const prag = u.pragMB === undefined ? undefined : Number(u.pragMB);
+      if (prag !== undefined && (!Number.isInteger(prag) || prag < 100 || prag > 1_000_000)) throw new ClaudeNalogaNapaka("ukaz");
+      await vVrsti(root, async () => {
+        const s = await preberi(root);
+        s.samodejneMape = u.vklopljeno as boolean;
+        if (prag !== undefined) s.pragProstoraMB = prag;
+        await zapisi(root, s);
+      });
+      break;
+    }
+    case "odstrani-mapo": {
+      // naloga 60, tocka 5: lastnikov gumb »Odstrani« s potrditvijo; samo Linina kopija koncane naloge, vse zapisano (veja ostane)
+      const id = u.id;
+      if (!jeIdNaloge(id) || u.potrdi !== true) throw new ClaudeNalogaNapaka("ni-najdeno");
+      await vVrsti(root, async () => {
+        if (vodjaDela.has(root)) throw new ClaudeNalogaNapaka("zaposleno");
+        const s = await preberi(root);
+        const m = s.naloge.find((n) => n.id === id && !n.vloga);
+        const mapa = m ? (await mapeAgentov(root, s, o, zdaj)).find((x) => x.id === id) : undefined;
+        if (!m || !mapa?.odstranljiva) throw new ClaudeNalogaNapaka("ni-lina-kopija");
+        try {
+          await odstraniKopijoNaloge(root, s, m, o, false, zdaj);
+        } catch {
+          throw new ClaudeNalogaNapaka("ni-lina-kopija");
+        }
+        await zapisi(root, s);
+      });
+      break;
+    }
     case "preveri-agente":
       await stanjeAgentov(await preberi(root), o, true, root);
       break;
@@ -1728,13 +2247,16 @@ export async function ukazClaudeNalog(token: string | null, ukaz: unknown, dir?:
         // prava pot; povezava na koren ali /etc je zavrnjena; CodeRabbit in N3).
         const k = await kanonicna(p);
         if (!k) throw new ClaudeNalogaNapaka("mapa-ni");
-        const razlog = razlogDovoljeneMape(p, dom, root) ?? razlogDovoljeneMape(k, kDom, kRoot);
+        const razlog = razlogMape(p, dom, root) ?? razlogMape(k, kDom, kRoot);
         if (razlog) throw new ClaudeNalogaNapaka(razlog);
         mape.push(k);
       }
       await vVrsti(root, async () => {
         const s = await preberi(root);
         s.mape = [...new Set(mape)];
+        s.podpisMap = await podpisSeznama(root, "mape", s.mape);
+        // naloga 30 (19b #4): prepovedanih ta ukaz ne podpise nikoli, tudi praznih ne (nepodpisan prazen seznam je lahko izpraznjen
+        // podtaknjen) - lastnik ga izrecno potrdi z gumbom »Potrdi seznam« (ukaz prepovedane s seznamom, ki ga vidi)
         await zapisi(root, s);
       });
       break;
@@ -1750,11 +2272,30 @@ async function preklici(root: string, id: unknown): Promise<void> {
   if (!jeIdNaloge(id)) throw new ClaudeNalogaNapaka("ni-najdeno");
   await vVrsti(root, async () => {
     const s = await preberi(root);
-    const z = s.naloge.find((n) => n.id === id && (n.stanje === "dodeljeno" || n.stanje === "zamujeno"));
+    // naloga 59 (P2): tekoco nalogo v ozadju (ni terminala, ki bi ga lastnik zaprl) preklic ustavi
+    const ozadje = (n: ZapisNaloge) => (n.stanje === "tece" || n.stanje === "zaganja") && OPIS_AGENTOV[n.agent ?? "claude"]?.ozadje === true;
+    const z = s.naloge.find((n) => n.id === id && (n.stanje === "dodeljeno" || n.stanje === "zamujeno" || ozadje(n)));
     if (!z) throw new ClaudeNalogaNapaka("ni-najdeno");
+    if (ozadje(z)) ustaviGrokVOzadju(root, z.id);
     z.stanje = "preklicano";
+    // preklicano delo se ne pregleda in ne zdruzi: faza vodje koncna, sicer bi vsaka nova naloga v projektu sla v kopijo (potrebujeKopijo)
+    if (z.vodja && !jeKoncnaFaza(z.vodja.faza)) z.vodja.faza = "prazno";
     await zapisi(root, s);
   });
+}
+
+/**
+ * NALOGA-76 »Ustavi vse«: preklice vsako dodeljeno, zamujeno in tekoco nalogo v ozadju (enako kot preklic posamezne). Naloge v terminalu
+ * ustavi ustaviVseVLini (agenti, ki jih je zagnala Lina); okna terminala, ki ga je odprl lastnik, Lina ne zapre. Vrne stevilo preklicanih.
+ */
+export async function prekliciVseNaloge(dir?: string): Promise<number> {
+  const root = resolveDataDir(dir);
+  const s = await preberi(root).catch(() => null);
+  let n = 0;
+  for (const z of s?.naloge ?? []) {
+    if (await preklici(root, z.id).then(() => true, () => false)) n++;
+  }
+  return n;
 }
 
 // ------------------------------------------------------------------ telefon (podpis naprave preveri asistent-streznik.server.ts)
@@ -1769,10 +2310,16 @@ export async function telefonStanjeNalog(dir?: string, o: Odvisnosti = {}, zdaj 
   };
 }
 
-export async function telefonDodeli(dir: string | undefined, agent: unknown, mapa: unknown, besedilo: unknown, pogoj: unknown, o: Odvisnosti = {}, zdaj = new Date()): Promise<{ id: string }> {
+export async function telefonDodeli(
+  dir: string | undefined, agent: unknown, mapa: unknown, besedilo: unknown, pogoj: unknown, o: Odvisnosti = {}, zdaj = new Date(),
+  m: { samodejno?: boolean } = {},
+): Promise<{ id: string }> {
   const root = resolveDataDir(dir);
   if (!(await ownerExists(root))) throw new ClaudeNalogaNapaka("geslo");
-  const z = await dodeli(root, "telefon", { agent, mapa, besedilo, pogoj }, o, zdaj);
+  // Naloga 18: stikalo »Lina sama zazene agente« izklopljeno - naloga s telefona je samo predlog, ki caka lastnikovo potrditev na racunalniku
+  const z = m.samodejno === false
+    ? await dodajPredlog(root, "telefon", mapa, besedilo, o, zdaj, agent, pogoj)
+    : await dodeli(root, "telefon", { agent, mapa, besedilo, pogoj }, o, zdaj);
   return { id: z.id };
 }
 

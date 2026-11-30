@@ -2,7 +2,9 @@
 
 Lina je AI telefonska tajnica (in pozneje osebni asistent) iz druzine Safeer. Odlocitve lastnika (9. 11. 2026):
 - Locena aplikacija (ne del Safeer OS). Tece pri uporabniku na racunalniku z Linuxom ali Windows; streznik samo na 127.0.0.1.
-- Mozgani: kljuc, ki ga vnese uporabnik (Gemini, OpenAI, Claude; Grok kot moznost). Brez lokalnih modelov. Kljuc sifriran
+- Mozgani: kljuc, ki ga vnese uporabnik (Gemini, OpenAI, Claude; Grok kot moznost). Lokalni mozgani (NALOGA-77, lastnik 29. 11. 2026):
+  Lina jih namesti z enim klikom (llama.cpp + model, samo 127.0.0.1), veljajo tudi za tajnico; stikalo »Samo moje naprave (nic na
+  internet)« zavrne vsak ponudnik na internetu (moje-naprave.server.ts). Kljuc sifriran
   na strezniku, nikoli nazaj v brskalnik, nikoli v dnevnik ali datoteko v cistem besedilu.
 - Mapo s podatki uporabnik izbere sam (privzeto Linux ~/.local/share/lina, Windows %LOCALAPPDATA%\Lina); ob menjavi preveri,
   prenesi, staro pusti nedotaknjeno, opozori na mapo v oblaku ali dostopno drugim.
@@ -831,6 +833,7 @@ Merilo za vsako novo besedilo in vsak popravek glasu; kar je ze izpolnjeno, je o
 - Neodvisni pregled 12. 11. 2026 (brez gesla, sprejem klica): (1) nastavitev gesla zahteva lokalno zahtevo tudi po Host, Origin in Sec-Fetch-Site (DNS rebinding); (2) seja brez gesla velja samo za zahteve z istega racunalnika, a TCP predor na isti napravi (ssh -R, socat, tailscale serve) vticnici ne razlikuje od lokalne - kdor tak predor odpre, naj geslo nastavi (znana meja, ni obrambe v kodi); (3) nepodpisan sprejem klica na preizkusnem racunu ima proracun 30 preverb/min: napadalec z nakljucnimi CallSid ga lahko porabi in Lina na preizkusnem racunu takrat ne sprejme klica (znana meja; nadgrajen racun s podpisom je nima).
 
 ## Licenca in placilo (lastnik, 13. 11. 2026)
+- Licenca (lastnik 22. 11. in 26. 11. 2026): koda Line je AGPL-3.0 (LICENSE, uradno besedilo); locena komercialna licenca samo za Safeer Link in streznisko Lino s samo tajnico in samo naso kodo (COMMERCIAL-LICENSE.md); koda tretjih (ucenje-lh, rnnoise-wasm, openline) ohrani svojo licenco.
 - Lina bo PLACLJIVA storitev: uporabnik program kupi pri nas. Pred vsako objavo (tudi zasebnega prenosa) je treba premisliti licenco: vrsta licence kode, kako se preveri nakup (licencni kljuc/racun, brez nadzora klicev in vsebin), delovanje brez povezave, vracilo, kaj je v prenosu in kaj za placilnim zidom, skladnost z odprtokodnimi odvisnostmi in z licenco repozitorija. Odlocitev prinese lastnik; do takrat nic ne objavljamo (tudi ne zaradi preizkusa v zivo, dokler ni stestirano).
 - Racun uporabnika ostane njegov (svoj kljuc ali Google Cloud): placilo je za program, ne za nas kljuc API.
 - Lina je SAMOSTOJNA placljiva aplikacija (lastnik, 13. 11. 2026): NI del Safeer OS in ne gre v skupni paket z njim. Svoj namestitveni paket za Linux (.deb ali AppImage) in Windows (namestitveni program), svoja ikona, zagon in posodobitev; brez ukazne vrstice. Uporabnik jo kupi pri nas. Skupna koda s Safeerjem samo, kjer je to ze skupni modul (core/), ne paket.
@@ -1580,6 +1583,13 @@ prej jaz dodelim?«. Nadgradnja razdelka »Lina sama odpre Claude Code na racuna
   zdaj/HH:MM/po <id> | naloga]] (samo predlog). Kanal in samodejni odgovor samo Claude Code. Preizkusi: agenti-naloge.test.ts,
   agenti-telefon.test.ts, agenti-ui.spec.ts. SE NI: prikaz in dodelitev v aplikaciji Android (strezniske poti so), dovoljene mape
   posebej po agentu (velja skupni seznam dovoljenih map), preizkus s pravim terminalom in pravimi agenti, Windows.
+- **Grok Build v ozadju (lastnik 29. 11. 2026: »Lina ga tudi mora znati uporabljati«; privzeto vklopljeno, s stikalom):** agent
+  `grok-ozadje` (poleg interaktivnega `grok`, ki ostane). `grok -p` z id naloge, `--max-turns 400`, `--permission-mode bypassPermissions`,
+  `--rules` (ne commitaj, ne spreminjaj .git) in ISTA pravila `--deny` kot orodje pomocnik-grok.sh. Dovoljeno SAMO v Linini kopiji pod
+  <podatki>/delo in SAMO v peskovniku bwrap (sicer zavrnitev); bypassPermissions je izjema od pravila »nikoli --dangerously/--yolo«, ker je
+  meja peskovnik, ne dovoljenja agenta. Lina nadzira konec, obstanek (10 min), najdaljsi cas (2 h) in preklic; izpis je nezaupan podatek.
+  Koda: grok-ozadje.ts, grok-ozadje.server.ts; preizkusi naloga-59-grok.test.ts. SE NI: omrezje brez pasta deli loopback gostitelja,
+  prijava Groka (auth.json) je v peskovniku berljiva - odloci lastnik.
 
 ## Lina kot vodja: ocena trajanja, lasten opomnik, pregled in zdruzitev dela vec agentov (lastnik 24. 11. 2026)
 Lastnik: »Ali si bo Lina že znala nastaviti opomnik ter ocenila približno kako dolgo bo delo trajalo ter prebrsti in dopolnito kodo,
@@ -1622,8 +1632,13 @@ Lastnik: »OmniRoute ponuja več brezplacbih modelov zato kot ponudnika pri mož
 - Opozorilo v vmesniku: brezplacni modeli prek OmniRoute so storitve tretjih ponudnikov s svojimi pogoji in lahko uporabljajo poslane
   podatke; za klice (tajnica, osebni podatki klicateljev) Lina OmniRoute ponudi sele, ko uporabnik to izrecno izbere za klice.
 - Velja tudi za rezervni ponudnik (razdelek iz orodij lastnika): OmniRoute je lahko na seznamu rezervnih.
-- Namestitev samega OmniRoute na racunalnik uporabnika ni del Line (tuj program); vodja ga za lastnika namesti po varnostnem pregledu,
-  samo na 127.0.0.1.
+- Namestitev OmniRoute (lastnik 26. 11. 2026 18:36, nadomesti »ni del Line«): Lina vpraša »OmniRoute še ni nameščen. Ga namestim?«
+  in ga na »Da« namesti in zažene SAMA (omniroute-namestitev.server.ts): pripet npm in zaklepna datoteka z integriteto vseh paketov
+  (src/lib/lina/omniroute-zaklep.json), `npm ci --ignore-scripts`, Electron kot Node, mapa <podatki Line>/omniroute, poslušanje samo 127.0.0.1,
+  okolje samo z dovoljenega seznama (nikoli ključi Line), geslo in ključ API ustvari Lina (šifrirano), ob koncu Line se ustavi,
+  »Odstrani OmniRoute« odstrani samo mapo z oznako Line. Nedosegljiv naslov se ne shrani (klici ostanejo na prejšnjem ponudniku).
+  Nikoli »latest« ob namestitvi. ODPRTO: posodobitev obstoječe namestitve ni narejena (nova Lina z novo zaklepno datoteko
+  ne posodobi že nameščenega OmniRoute; oznaka `koncano` nosi različico, primerjave še ni).
 - Dopolnitev 24. 11. 02:35 (lastnikova NALOGA-LINA-MODELI-KLICI-IN-ASISTENTKA.md, B9): Lina NIKOLI samodejno ne poslje vsebine drugemu
   ponudniku, ki ga uporabnik ni izrecno dolocil za to vlogo; rezervni ponudnik obstaja samo, ce ga uporabnik izrecno doda na seznam
   rezervnih (privzeto prazen - soglasje za osebne podatke). Znotraj OpenRouter velja C6.
@@ -1662,3 +1677,47 @@ voljo). Lastnik je kljuc zato opustil. Pravila:
 - Preizkus: lazni ponudnik vrne 404 not_found -> sporocilo; seznam modelov brez privzetega -> zamenjava. Racunalnik in telefon.
 - Dopolnitev 24. 11. 04:05, VZROK najden 04:10 (izmerjeno): `grok -p` z --permission-mode acceptEdits po prvem odgovoru konca BREZ izvedbe orodij (Bash caka odobritev, ki je v nacinu brez okna ni); z bypassPermissions + --deny pravili dela in deny velja (preizkus: datoteka ustvarjena, brisanje zavrnjeno). Lina ga zazene tako, z istimi prepovedmi kot ostale agente - dve nalogi nista naredili nic. Preverba agenta mora zato vsebovati pravo dejanje (npr. ustvari datoteko v zacasni mapi in preveri, da obstaja); »DELA« v izpisu ni dovolj. Grok ni v izbiri, dokler preverba z dejanjem ne uspe.
 - Lastnik 24. 11. 2026: »Bo gumb na telefonu?« - DA: na telefonu (zavihek Racunalnik) gumb »Odpri agenta z nalogo« / »Dodeli nalogo«: izbira agenta, mape (s seznama dovoljenih), besedilo, kdaj; podpisan s kljucem naprave = lastnikova potrditev za ta zagon (racunalnik preveri podpis, zgostitev, ozji krog). Stanje, ura konca, vprasanja agenta in gumba Dovoli/Zavrni na telefonu. Racunalniski del je v nalogi agent-lina-vec-agentov, telefonski del sledi.
+
+## Lina-Kernel in natančno sporočanje napak predlogov nalog (lastnik 28. 11. 2026)
+- **Natančno sporočanje napak pri predlogih nalog**:
+  - `claude-naloge.server.ts` izvaža `predlagajClaudeNalogoPodrobno`, ki vrne točen `razlog` ob napaki (npr. `geslo`, `mapa-skrita`, `mapa-zunaj`, `mapa-prepovedana`, `polno-cakajoce`, `agent`, `pogoj`, itd.).
+  - `asistent-pogovor.server.ts` v `obdelajClaudeCode` ne vrača več nejasnega pavšalnega sporočila »agent, mapa, čas ali besedilo ni dovoljeno«, temveč lastniku natančno pojasni vzrok: če manjka geslo lastnika (`geslo`), ga usmeri v Nastavitve > Geslo; če je pot v skriti mapi (`mapa-skrita`), pojasni, da mapa vsebuje piko (npr. `.gemini`) in da morajo biti projekti v običajnih mapah.
+- **Lina-Kernel modul (`scripts/lina-kernel.py` in `lina-kernel.server.ts`)**:
+  - Samostojna Python storitev, ki posluša na `127.0.0.1:7447` z varnim preverjanjem žetona (Bearer / X-Lina-Kernel-Token).
+  - NALOGA 40 (lastnik 29. 11. 2026: »ustvaril sem ga da ga lahko lina sama zažene in uporabi ... Mora ga tudi sama ugasniti ko ga ne
+    potrebuje več«): Lina ga zazene SAMA (`UpraviteljKernela` v lina-kernel.server.ts) ob prvem klicu orodja `kernel_ukaz`,
+    `kernel_preberi`, `kernel_zapisi` ali `kernel_adb` v lastnikovi nalogi orkestratorja, z `--dovoli-izvajanje`. Brez systemd enote in
+    brez zagona ob prijavi. Ustavi ga: konec naloge (`koncaj` v orkestrator.server.ts: uspeh, napaka, preklic, meja, izklop), 10 min brez
+    klica (`MIROVANJE_MS`, tudi ko naloga caka), preklic med ukazom, izklop stikala in zaprtje Line (`process.on("exit")` +
+    `PR_SET_PDEATHSIG`). Lastnik vidi
+    »Orodja računalnika sem zagnala« / »… ugasnila«. Tujega procesa na vratih 7447 Lina ne prevzame.
+  - Stikalo Nastavitve > Agenti »Lina-Kernel (Lina sama zažene orodja računalnika)«, PRIVZETO VKLOPLJENO (`lina-kernel-nastavitve.json`).
+  - Dosegljiv samo iz zanke lastnikove naloge orkestratorja, ki v tem procesu prav zdaj tece (`jeZankaNalogeVTeku`; id iz konteksta,
+    ne iz argumentov modela). Orodja niso razreda »branje«: v okuzeni nalogi vsak klic caka lastnika. Ko je v nalogi ze kak izid orodja
+    (splet, datoteka, e-posta - nezaznan vbrizg) in Kernel za to nalogo se ne tece, tudi ZAGON caka lastnikov »da«.
+  - Pravilo (`razvrsti_ukaz`/`razvrsti_branje`/`razvrsti_zapis`/`razvrsti_adb` v lina-kernel.py; Lina ga klice pred zagonom z
+    `--razvrsti`, streznik ga uveljavi znova): ukaz je vedno seznam argumentov (`shell=False`). Brez vprasanja samo bralni programi po
+    imenu in brez poti (ls, cat, head, tail, wc, stat, pwd, du, df, find brez -exec/-delete/-fprint, realpath, sha256sum; grep NI bralni -
+    GNU okrajsave --recur), git status/log/diff/show/ls-files/rev-parse samo v repozitoriju (delovna mapa in vse poti v istem; zunaj git
+    sam vklopi --no-index) in samo z dolgimi zastavicami s seznama `GIT_DOLGE_BRALNE`. Vse ostalo (brisanje, premik, namestitev, sudo,
+    git push, systemctl, adb install/reboot ...) samo z lastnikovim »da« za TA klic (vprasanje orkestratorja; na telefonu »Ga izvedem?«;
+    `potrjeno: true` v zahtevi). Skrite poti v domu (.config, .local ...) samo s potrditvijo; delovne mape naloge (<podatki>/delo,
+    Linine delovne kopije) se merijo od svojega korena. Prepovedano tudi s potrditvijo: ~/.ssh, ~/.gnupg, .config/gh, .npmrc, zgodovine
+    lupin in druge mape s kljuci, datoteke s skrivnostmi (.env, *.pem, *.key, .kljuc, zeton), mapa podatkov Line (razen delo/), nizi s
+    kljuci in /proc/*/environ (hevristika), mkfs/dd/shred, rm/chmod/mv nad / ali domom. Pisanje brez vprasanja samo v delovni mapi
+    naloge in ne v skrite poti (.git, .gitattributes, hooki). ADB, ki spremeni napravo, samo z imenovano napravo in potrditvijo;
+    /api/stanje ne klice adb.
+  - Zeton: svez nakljucen ob vsakem zagonu, samo v okolju Kernela in pomnilniku Line (ne v argv, stdout, dnevniku, ne trajni iz datoteke);
+    Lina ga poslje sele po oznaki `LINA-KERNEL-PRIPRAVLJEN <vrata>` na stdout LASTNEGA procesa. Otroski ukazi dobijo samo PATH, HOME,
+    LANG (okolje iz zahteve zavrnjeno). Ukaz tece v lastni skupini procesov: rok, konec ukaza, preklic naloge in ustavitev Kernela
+    ustavijo tudi potomce; izhod omejen na 1 MB.
+  - Paket: `lina-kernel.py` gre v deb privzeto (lupina/package.json extraResources, racunalnik.yml ga zares zazene); v Linini gradnji
+    deb (`gradnja-paketov.server.ts`) izpust samo z `vkljuciKernel: false`. Windows: Kernel potrebuje python3 (brez njega se ne zazene).
+  - Preizkusi: scripts/test_lina_kernel.py (`python3 -m unittest scripts/test_lina_kernel.py`), src/lib/lina/lina-kernel-sama.test.ts.
+  - Enoto systemd ~/.config/systemd/user/lina-kernel.service je Antigravity namestil rocno (ni v repozitoriju); 29. 11. 2026 izklopljena
+    z lastnikovim »da«. Ne vklapljaj je: Lina Kernel zazene sama.
+  - Terminal (samo z --dovoli-izvajanje): izvajanje ukazov v delovnem imeniku z zajemom `stdout`, `stderr`, kode in časa.
+  - Datoteke: drevesni pregled (`/api/datoteke/drevo`), varno branje (`/api/datoteke/preberi`) in atomarno pisanje (`/api/datoteke/zapisi`).
+  - ADB: neposredno izvajanje ADB ukazov na povezanem telefonu (`/api/adb`).
+  - Zaščita pred sirotami: `_ob_smrti_starsa` z `PR_SET_PDEATHSIG` na Linuxu.
+

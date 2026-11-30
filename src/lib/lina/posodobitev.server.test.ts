@@ -4,7 +4,9 @@
  * bi jo zaprla in odprla pkexec).
  */
 import { after, test } from "node:test";
+import { samoLinux } from "./preizkus-platforma.ts";
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -182,7 +184,7 @@ test("gradnja na GitHubu (24. 11. 2026): namestitev iz mape gradnje s presledki 
   assert.deepEqual(await zacniPosodobitevIzGradnje(token, gradnja, dir, a.odv), { ok: true, razlicica: "0.2.11" });
   assert.deepEqual(a.zagoni[0]!.argumenti, ["/opt/Lina/resources/lina/posodobi.sh", kopija, dir, sha("deb-gradnje")]);
   assert.equal(readFileSync(kopija, "utf8"), "deb-gradnje");
-  assert.equal(statSync(path.dirname(kopija)).mode & 0o777, 0o700);
+  assertNacin(statSync(path.dirname(kopija)).mode, 0o700);
   a.zagoni[0]!.otrok.emit("exit");
   const b = lazno({ namescena: "0.2.11", paketi });
   assert.deepEqual(await zacniPosodobitevIzGradnje(token, gradnja, dir, b.odv), { ok: false, razlog: "ni_novejsa" });
@@ -202,7 +204,7 @@ test("gradnja na GitHubu (24. 11. 2026): namestitev iz mape gradnje s presledki 
   assert.equal(c.zagoni.length, 0);
 });
 
-test("pot z nadzornim znakom se ne preda skripti", async () => {
+test("pot z nadzornim znakom se ne preda skripti", { skip: samoLinux("posodobitev je samo za Linux amd64 (jeLinuxAmd64); ime z nadzornim znakom na NTFS ni mogoce") }, async () => {
   const { dir, token } = await novaMapa();
   const mapa = mkdtempSync(path.join(KOREN, "izhod\n-"));
   writeFileSync(path.join(mapa, "lina-lupina_0.3.0_amd64.deb"), "x");
@@ -348,7 +350,7 @@ test("zadnji izid iz posodobitev-izid.json; neveljavna vsebina se prezre", async
 });
 
 // --- Skripta: bash -n in --preveri na nadomestnih paketih (samo control, zgrajeni v zacasni mapi).
-test("skripta: sintaksa, absolutni pkexec in dpkg, --koncaj namesto pkill", () => {
+test("skripta: sintaksa, absolutni pkexec in dpkg, --koncaj namesto pkill", { skip: samoLinux("posodobitev je samo za Linux amd64 (jeLinuxAmd64); /bin/bash") }, () => {
   execFileSync("/bin/bash", ["-n", SKRIPTA]);
   const besedilo = readFileSync(SKRIPTA, "utf8");
   assert.match(besedilo, /\/usr\/bin\/pkexec \/usr\/bin\/dpkg -i "\$DEB"/);
@@ -480,7 +482,7 @@ test("pregled 0213 A6: vir »mapa« za safeer-os - skripta dobi zasebno kopijo (
   // napadalec zamenja datoteko v vidni mapi med preverbo in vnosom gesla v pkexec: namesti se vseeno preverjena kopija
   writeFileSync(deb, "tuj paket");
   assert.equal(readFileSync(kopija, "utf8"), "pravi safeer");
-  assert.equal(statSync(path.dirname(kopija)).mode & 0o777, 0o700);
+  assertNacin(statSync(path.dirname(kopija)).mode, 0o700);
   zagoni[0]!.otrok.emit("exit", 0);
 });
 

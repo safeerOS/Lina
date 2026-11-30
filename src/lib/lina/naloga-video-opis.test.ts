@@ -1,5 +1,6 @@
 /** Preizkusi prevoda opisa (mediji-opis.server.ts) in generatorja videa (video-generator.server.ts): brez omrezja. Podatki izmisljeni. */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, readFile, readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -24,7 +25,9 @@ const PREVOD = async () => "A dog reading a newspaper on a sunny bench";
 describe("prevod opisa", () => {
   it("ocistiPoziv: ena vrstica, brez oznak in narekovajev; prazno ali predolgo null", () => {
     assert.equal(ocistiPoziv('```\n"Prompt: A red   apple\non a table"\n```'), "A red apple on a table");
-    for (const slab of [null, 5, "", "   ", "x".repeat(1801)]) assert.equal(ocistiPoziv(slab), null);
+    // naloga 30: meja 2400 (prej 1800) - prevod opisa z 2000 znaki ne sme pasti zaradi meje, ker neprevedenega opisa ne posljemo
+    for (const slab of [null, 5, "", "   ", "x".repeat(2401)]) assert.equal(ocistiPoziv(slab), null);
+    assert.equal(ocistiPoziv("x".repeat(2400)), "x".repeat(2400));
   });
 
   it("pripraviPoziv: prevod uspe -> angleski poziv; napaka ali prazno -> izvirni opis z oznako", async () => {
@@ -70,15 +73,15 @@ describe("prevod opisa", () => {
     assert.equal(await veriga("a", "/x"), "Second");
   });
 
-  it("slika: Imagen dobi preveden poziv, knjiznica hrani slovenski opis in poziv", async () => {
+  it("slika: generator (Gemini image, naloga 20) dobi preveden poziv, knjiznica hrani slovenski opis in poziv", async () => {
     const { dir, token } = await nova();
     let telo = "";
     const f = (async (_u: unknown, init?: RequestInit) => {
       telo = String(init?.body);
-      return new Response(JSON.stringify({ predictions: [{ bytesBase64Encoded: PNG.toString("base64") }] }), { status: 200 });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: PNG.toString("base64") } }] } }] }), { status: 200 });
     }) as typeof fetch;
     const izid = await generirajSliko("pes bere časopis na klopi", token, dir, { fetch: f, zeton: async () => "z", projekt: "moj-projekt", prevedi: PREVOD });
-    assert.equal(JSON.parse(telo).instances[0].prompt, "A dog reading a newspaper on a sunny bench");
+    assert.equal(JSON.parse(telo).contents[0].parts[0].text, "A dog reading a newspaper on a sunny bench");
     assert.equal(izid.slike[0].opis, "pes bere časopis na klopi");
     assert.equal(izid.slike[0].prevedeno, true);
   });
@@ -119,7 +122,7 @@ describe("video", () => {
     assert.ok(klici.slice(1).every((k) => k.url.endsWith(":fetchPredictOperation") && (k.telo as { operationName: string }).operationName === OP));
     assert.ok(klici.every((k) => k.glave.authorization === "Bearer ya29.z" && !k.url.includes("ya29")));
     const pot = path.join(dir, "slike", z.datoteka);
-    assert.equal((await stat(pot)).mode & 0o777, 0o600);
+    assertNacin((await stat(pot)).mode, 0o600);
     assert.deepEqual(await readFile(pot), MP4);
     const k = await knjiznicaSlik(token, dir);
     assert.equal(k.slike[0].id, z.id);

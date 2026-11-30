@@ -5,6 +5,7 @@
  * Brez omrezja: Twilio je nadomescen. Samo izmisljene stevilke in imena brez pravih oseb.
  */
 import assert from "node:assert/strict";
+import { assertBrezDostopaDrugim, assertNacin } from "./preizkus-nacin.ts";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -266,7 +267,7 @@ describe("popravki po 2. slepem pregledu avtonomije", { concurrency: 1 }, () => 
     try {
       const dir = path.join(await novaMapa(), "podatki", "lina");
       await writeJson(dir, "preizkus.json", { a: 1 });
-      assert.equal(statSync(dir).mode & 0o077, 0, `mapa ima pravice ${(statSync(dir).mode & 0o777).toString(8)}`);
+      assertBrezDostopaDrugim(statSync(dir).mode, `mapa ima pravice ${(statSync(dir).mode & 0o777).toString(8)}`);
       mkdirSync(path.join(dir, "x"), { recursive: true });
     } finally {
       process.umask(stara);

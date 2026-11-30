@@ -1,9 +1,19 @@
 Lina (Safeer)
 
-Ta program vsebuje (med drugim) to kodo tretjih pod drugo licenco:
+Lina je objavljena pod licenco GNU AGPL-3.0 (LICENSE); komercialna licenca: COMMERCIAL-LICENSE.md.
+Ta program vsebuje (med drugim) to kodo tretjih, ki ohrani svojo licenco:
 
 src/lib/lina/ucenje-lh/
   Učenje postopkov, prirejeno po LearnHarness (https://github.com/amosblomqvist/learnharness, commit 069a6a1).
   Copyright (C) Amos Blomqvist. Licenca: GNU Affero General Public License v3.0 (src/lib/lina/ucenje-lh/LICENSE).
   Spremenil Safeer (team@safeer.si), 25. 11. 2026; podrobnosti v src/lib/lina/ucenje-lh/README.md.
   Modul se pri gradnji izpusti z LINA_BREZ_UCENJA_LH=1 (Lina brez njega deluje).
+
+public/pisave/ (pisave okna; prej nalozene z Google Fonts, NALOGA-103)
+  Fraunces (fraunces-latin-opsz-normal.woff2, fraunces-latin-ext-opsz-normal.woff2)
+  Copyright 2020 The Fraunces Project Authors (https://github.com/undercasetype/Fraunces).
+  Outfit (outfit-latin-wght-normal.woff2, outfit-latin-ext-wght-normal.woff2)
+  Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts).
+  Licenca: SIL Open Font License 1.1 (public/pisave/OFL-Fraunces.txt, public/pisave/OFL-Outfit.txt).
+  Vir datotek: npm @fontsource-variable/fraunces 5.3.0 in @fontsource-variable/outfit 5.3.0 (integriteta sha512 preverjena
+  proti registru npm 30. 11. 2026), datoteke nespremenjene.

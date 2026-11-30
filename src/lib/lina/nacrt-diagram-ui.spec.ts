@@ -60,6 +60,27 @@ describe("stikalo v Nastavitvah", () => {
     expect(stikalo).toMatch(/stanjeAgentPomociFn/);
   });
 
+  it("naloga 40: stikalo Lina-Kernel je privzeto vklopljeno, s strezniskim dejanjem in stanjem iz stanjeAgentPomociFn", () => {
+    const html = renderToStaticMarkup(createElement(NacrtStikalo, { id: "nast-agenti" }));
+    expect(html).toMatch(/id="kernel-vklop"[^>]*checked=""|checked=""[^>]*id="kernel-vklop"/);
+    expect(html).toContain(sl.kernelStikaloNaslov);
+    expect(stikalo).toMatch(/nastaviKernelFn\(\{ data: \{ vklop: v \} \}\)/);
+    expect(stikalo).toMatch(/setKernel\(s\.kernel\)/);
+    expect(funkcije).toMatch(/export const nastaviKernelFn/);
+    expect(funkcije).toMatch(/nastaviKernel\(data\.vklop, root\)/);
+    expect(funkcije).toMatch(/kernel: await \(await import\("\.\/lina-kernel\.server\.ts"\)\)\.jeKernelVklopljen\(root\)/);
+  });
+
+  it("naloga 41: meja sporocil med agenti (privzeto 4) z oznako, opisom in strezniskim dejanjem lastnika", () => {
+    const html = renderToStaticMarkup(createElement(NacrtStikalo, { id: "nast-agenti" }));
+    expect(html).toMatch(/<label[^>]*for="agenti-obrati-izbira"/);
+    expect(html).toMatch(/<option value="4" selected="">4<\/option>/);
+    expect(html).toContain(sl.obratiNaslov);
+    expect(stikalo).toMatch(/nastaviVarovalaAgentovFn\(\{ data: \{ najvecObratov: n \} \}\)/);
+    expect(stikalo).toMatch(/setObrati\(s\.najvecObratov\)/);
+    expect(funkcije).toMatch(/najvecObratov: await \(await import\("\.\/varovala-agentov\.server\.ts"\)\)\.najvecObratovAgentov\(root\)/);
+  });
+
   it("vsa besedila obstajajo v sl in en", () => {
     for (const k of [...kljuciT(racunalnik), ...kljuciT(stikalo), "nastPodAgenti"]) {
       expect(typeof (sl as Record<string, string>)[k], k).toBe("string");

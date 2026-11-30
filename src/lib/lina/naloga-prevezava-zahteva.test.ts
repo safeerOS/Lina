@@ -4,6 +4,8 @@
  * preusmeritev«. Brez omrezja: Twilio je nadomescen s podpisano zahtevo na webhook; pravi klic NI preizkusen.
  * Samo izmisljene stevilke.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";

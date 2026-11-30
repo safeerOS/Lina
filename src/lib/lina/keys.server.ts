@@ -4,16 +4,18 @@ import { chmod, link, lstat, mkdir, open, unlink, type FileHandle } from "node:f
 import path from "node:path";
 import { obnoviOsvezevanjePoMenjavi, pozabiZeton } from "./adc.server.ts";
 import { requireOwner } from "./auth.server.ts";
-import { callProvider, gcpLocation, gcpProject, hideSecret, razlogVzroka } from "./providers.ts";
+import { callProvider, gcpLocation, gcpProject, hideSecret, PRAZEN_ODGOVOR, razlogVzroka, type RezultatPonudnika } from "./providers.ts";
+import { PONUDNIKI_KLJUCEV, type PonudnikKljuca, type Sloti } from "./kljuci-mozganov.ts";
 import { normirajNaslov } from "./lastni-streznik.ts";
-import { OMNIROUTE_PRIVZETI_NASLOV, veljavenNaslovOmniroute } from "./omniroute.ts";
+import { OMNIROUTE_NE_TECE, OMNIROUTE_PRIVZETI_NASLOV, veljavenNaslovOmniroute } from "./omniroute.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
-import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { readJsonFile, resolveDataDir, writeJson, zasedenoIme } from "./store.server.ts";
 import {
   BREZPLACNI_SAMO_ASISTENTKA,
   DEFAULT_BRAIN_MODELS,
   jeBrezplacenModel,
   jeTocnoBrezplacen,
+  naslednikUmaknjenegaClaude,
   PRIVZETI_BREZPLACNI,
   type BrainProvider,
   type BrainPublic,
@@ -30,10 +32,12 @@ type KeyFile = {
   ciphertext?: string;
   project?: string;
   location?: string;
-  /** Naslov prehoda (samo »omniroute«). */
+  /** Naslov prehoda (»omniroute«) ali lokalnega strežnika za klice (»custom«, NALOGA-77: vezava izbire na naslov). */
   naslov?: string;
   /** OmniRoute je za klice izbran IZRECNO (AGENTS.md »OmniRoute kot ponudnik mozganov«); brez tega klici nimajo mozganov. */
   klici?: boolean;
+  /** NALOGA-77: mozgani za klice pred izbiro lokalnih (custom); obnovijo se ob odstranitvi lokalnih (sifra ostane sifrirana). */
+  prej?: KeyFile;
 };
 
 function isProvider(value: string): value is BrainProvider {
@@ -145,7 +149,7 @@ async function ustvariKljuc(file: string): Promise<Buffer> {
   try {
     await link(zacasna, file);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (!(await zasedenoIme((error as NodeJS.ErrnoException).code, file))) throw error; // NALOGA-106: na Windows tudi EPERM, ce ime obstaja ali je v brisanju (NALOGA-97 a4)
   } finally {
     await unlink(zacasna).catch(() => undefined);
   }
@@ -311,6 +315,11 @@ async function preberiPonudnike(root: string): Promise<{
 }
 
 async function zapisiPonudnike(root: string, datoteka: PonudnikiFile): Promise<void> {
+  // naloga 87 (R3-2): klicatelji so stanje prebrali s preberiPonudnike, ki neberljivo datoteko vidi kot prazno; prepis bi izbrisal
+  // sifrirane kljuce vseh drugih ponudnikov. Obstojeca datoteka mora biti berljiv JSON, sicer zapis zavrnemo in datoteka ostane.
+  await readJsonFile<PonudnikiFile>(root, PONUDNIKI_DATOTEKA).catch(() => {
+    throw new Error("Datoteke ponudniki.json ni mogoce prebrati; Lina je ne prepise (kljuci drugih ponudnikov bi se izgubili).");
+  });
   // Klicatelji sestavijo samo {ponudniki, pogovor}: stikalo brezplacnih modelov se ohrani z diska, ce ga ne podajo izrecno.
   const brezplacniModeli = datoteka.brezplacniModeli ?? (await preberiPonudnike(root)).brezplacniModeli;
   await writeJson(root, PONUDNIKI_DATOTEKA, { ...datoteka, brezplacniModeli });
@@ -434,6 +443,44 @@ async function zamenjajModelZdaj(
   return spremenjeno || pogovorStar;
 }
 
+/**
+ * Ob zagonu (naloga 29): shranjen model Claude, ki ga je Anthropic ze umaknil, se brez omrezja preslika na naslednika iz
+ * UMAKNJENI_MODELI_CLAUDE (klici, ponudnik, izbira asistentke) in lastnik dobi eno vrstico (zamenjavaModela). Vrne zamenjane.
+ */
+export async function preslikajUmaknjeneModele(dir?: string, danes = new Date().toISOString().slice(0, 10)): Promise<string[]> {
+  const root = resolveDataDir(dir);
+  // N3: pokvarjen ponudniki.json bi preberiPonudnike prebral kot prazen in zamenjava bi ga prepisala brez drugih kljucev
+  const surovo = await readJsonFile<unknown>(root, PONUDNIKI_DATOTEKA).then(
+    (v) => v,
+    () => false as const,
+  );
+  const jePredmet = (v: unknown) => v !== null && typeof v === "object" && !Array.isArray(v);
+  if (surovo === false || (surovo !== null && (!jePredmet(surovo) || ((surovo as PonudnikiFile).ponudniki !== undefined && !jePredmet((surovo as PonudnikiFile).ponudniki))))) {
+    return [];
+  }
+  const saved = await readFileState(root);
+  const t = await preberiPonudnike(root);
+  const shranjeni = [
+    saved?.provider === "claude" ? saved.model || DEFAULT_BRAIN_MODELS.claude : "",
+    t.ponudniki.claude ? t.ponudniki.claude.model || DEFAULT_BRAIN_MODELS.claude : "",
+    t.pogovor?.provider === "claude" ? t.pogovor.model : "",
+  ];
+  const pari = [...new Set(shranjeni.filter(Boolean))].flatMap((staro) => {
+    const novo = naslednikUmaknjenegaClaude(staro, danes);
+    return novo ? [[staro, novo] as const] : [];
+  });
+  // N4: eno obvestilo za vse zamenjave (vsak zapis zamenjave prepise prejsnjega)
+  const obvestilo = `Anthropic umika ali je umaknil model ${pari.map(([s, n]) => `${s} (zdaj ${n})`).join(", ")}; Lina uporablja naslednika.`;
+  const zamenjani: string[] = [];
+  for (const [staro, novo] of pari) if (await zamenjajModel("claude", staro, novo, obvestilo, root)) zamenjani.push(staro);
+  return zamenjani;
+}
+
+/** Preverba z 8 zetoni: prazna OVOJNICA s 200 (model je porabil zetone za razmislek) pomeni, da kljuc in model delata (N1); {error} in drug JSON ne. */
+function prazenJeOdziv(r: RezultatPonudnika): RezultatPonudnika {
+  return !r.ok && r.sporocilo === PRAZEN_ODGOVOR ? { ok: true, text: "" } : r;
+}
+
 /** Samo kljuc, ki ga je lastnik shranil. Kljuc iz okolja se ne uporabi. */
 export async function kljucLastnika(
   dir?: string,
@@ -477,7 +524,11 @@ export async function readBrain(token: string | null, dir?: string): Promise<Bra
 
 async function readBrainOsnova(root: string): Promise<BrainPublic> {
   const saved = await readFileState(root);
-  if (!saved || !isProvider(saved.provider) || saved.provider === "custom") return emptyBrain();
+  if (saved?.provider === "custom") {
+    const lokalni = await lokalniZaKlice(root, { naslov: saved.naslov });
+    return lokalni ? { provider: "custom", model: lokalni.model, nastavljen: true, namig: null, projekt: null, lokacija: null } : emptyBrain();
+  }
+  if (!saved || !isProvider(saved.provider)) return emptyBrain();
   if (saved.provider === "omniroute" && saved.klici !== true) return emptyBrain();
   if (saved.provider === "vertex") return publicVertex(saved);
   const secret = decrypt(saved, await masterKey(root));
@@ -596,6 +647,8 @@ async function shraniOmniroute(
 ): Promise<BrainPublic> {
   const naslov = veljavenNaslovOmniroute(typeof input.naslov === "string" && input.naslov.trim() ? input.naslov.trim() : OMNIROUTE_PRIVZETI_NASLOV);
   if (!naslov) throw new Error("Naslov OmniRoute ni veljaven: http samo za 127.0.0.1 ali localhost, sicer https (brez gesla in parametrov).");
+  // Naloga 31: pred vsakim zapisom; nedosegljiv OmniRoute ne postane ponudnik (klici ostanejo na prejsnjem), vmesnik vprasa za namestitev.
+  if (!(await teceOmniroute(naslov))) throw new Error(OMNIROUTE_NE_TECE);
   const typed = typeof input.key === "string" ? input.key.trim() : "";
   if (typed && (typed.length < 8 || typed.length > 400)) throw new Error("Ključ mora imeti med 8 in 400 znakov.");
   const glavni = await masterKey(root);
@@ -636,12 +689,96 @@ async function shraniOmniroute(
   return { ...(await readBrainOsnova(root)), ...(await pogledPonudnikov(root)), ...(skupaj ? { sporociloModela: skupaj } : {}) };
 }
 
+/** Naloga 31: ali na naslovu tece OmniRoute (2xx, 401 ali 403 na /models); rok 2 s, brez preusmeritev. */
+export async function teceOmniroute(naslov: string): Promise<boolean> {
+  const { omnirouteFetch } = await import("./providers.ts");
+  try {
+    const r = await omnirouteFetch(`${naslov.replace(/\/+$/, "")}/models`, { method: "GET" }, 2000, 2000);
+    await r.body?.cancel();
+    // Slepi pregled #8: 404/500 tujega programa na teh vratih ni OmniRoute; 401/403 je OmniRoute, ki zahteva kljuc.
+    return r.ok || r.status === 401 || r.status === 403;
+  } catch {
+    return false;
+  }
+}
+
 /** Shranjen naslov OmniRoute (najprej mozgani za klice, nato zapis ponudnika); null = ni nastavljen. */
 export async function naslovOmniroute(dir?: string): Promise<string | null> {
   const root = resolveDataDir(dir);
   const saved = await readFileState(root);
   if (saved?.provider === "omniroute" && saved.klici === true) return veljavenNaslovOmniroute(saved.naslov);
   return veljavenNaslovOmniroute((await preberiPonudnike(root)).ponudniki.omniroute?.naslov);
+}
+
+/**
+ * NALOGA-35: kljuci za mozgane, kot jih vidi uskladitev med napravami (en »slot« na ponudnika = zapis v ponudniki.json oz. kljuci.json).
+ * Samo ponudniki s kljucem API (PONUDNIKI_KLJUCEV); naslov, projekt in OmniRoute ostanejo lokalni.
+ */
+export async function slotiKljucev(dir?: string): Promise<{ sloti: Sloti; neznani: Set<PonudnikKljuca> }> {
+  const root = resolveDataDir(dir);
+  return zaporedno(root, async () => {
+    const { ponudniki } = await preberiPonudnike(root);
+    const kljuc = await masterKey(root);
+    const sloti: Sloti = {};
+    // zapis s sifro, ki se ne odpre (zamenjan .kljuc): »neznan«, ne prazen - sicer bi uskladitev kljuc izbrisala na vseh napravah
+    const neznani = new Set<PonudnikKljuca>();
+    for (const p of PONUDNIKI_KLJUCEV) {
+      const z = ponudniki[p];
+      const v = z ? skrivnostZapisa(p, z, kljuc) : null;
+      if (v) sloti[p] = v;
+      else if (z?.ciphertext) neznani.add(p);
+    }
+    return { sloti, neznani };
+  });
+}
+
+/**
+ * Prejet kljuc v slot (NALOGA-35). Pise SAMO, ce je v slotu se vedno [prej] (lastnik ga medtem ni spremenil); vrne ponudnike, ki
+ * niso bili zapisani. Nov ponudnik dobi privzeti model; izbira za klice in asistentko (kljuci.json, pogovor) se ne spremeni - kljuci.json
+ * dobi nov kljuc samo, ce je imel ravno [prej]. null = odstrani (oddaljen izbris): asistentka/klici s tem kljucem ostanejo brez kljuca.
+ */
+export async function uporabiSlote(spremembe: Partial<Record<PonudnikKljuca, { prej: string; novo: string | null }>>, dir?: string): Promise<PonudnikKljuca[]> {
+  const root = resolveDataDir(dir);
+  return zaporedno(root, async () => {
+    const kljuc = await masterKey(root);
+    const trenutno = await preberiPonudnike(root);
+    const ponudniki = { ...trenutno.ponudniki };
+    const zaKlice = await readFileState(root);
+    let noviKlici: KeyFile | null = null;
+    const preskoceni: PonudnikKljuca[] = [];
+    for (const [p, s] of Object.entries(spremembe) as Array<[PonudnikKljuca, { prej: string; novo: string | null }]>) {
+      const z = ponudniki[p];
+      const zdaj = (z ? skrivnostZapisa(p, z, kljuc) : null) ?? "";
+      if (zdaj !== s.prej) {
+        preskoceni.push(p);
+        continue;
+      }
+      // klici z istim kljucem: ob praznem slotu tudi klici brez kljuca istega ponudnika (»Uporabi« po oddaljenem izbrisu vrne mozgane)
+      const klicSTem = zaKlice && zaKlice.provider === p && (s.prej !== "" ? decrypt(zaKlice, kljuc) === s.prej : !zaKlice.ciphertext);
+      if (s.novo === null) {
+        // samo sifra: model, seznam modelov in izbira asistentke ostanejo za ponovno uporabo
+        if (z) {
+          const { iv: _i, tag: _t, ciphertext: _c, ...brezSifre } = z;
+          ponudniki[p] = brezSifre;
+        }
+        if (klicSTem) {
+          const { iv: _i, tag: _t, ciphertext: _c, ...brez } = zaKlice;
+          noviKlici = brez;
+        }
+        continue;
+      }
+      const sifra = encrypt(s.novo, kljuc);
+      ponudniki[p] = z ? { ...z, ...sifra } : { model: DEFAULT_BRAIN_MODELS[p], ...(p === "openrouter" ? { samoAsistentka: true } : {}), ...sifra };
+      if (klicSTem) noviKlici = { ...zaKlice, ...sifra };
+    }
+    if (preskoceni.length === Object.keys(spremembe).length) return preskoceni;
+    if (noviKlici) {
+      await writeJson(root, "kljuci.json", noviKlici);
+      await lock(path.join(root, "kljuci.json"));
+    }
+    await zapisiPonudnike(root, { ponudniki, pogovor: trenutno.pogovor });
+    return preskoceni;
+  });
 }
 
 /** Rezerva, če lastnik ključa ni vpisal. Vrednosti ne zapisuje. Vertex nima ključa v okolju. */
@@ -667,8 +804,9 @@ export async function activeBrain(
 ): Promise<{ provider: BrainProvider; model: string; key: string; project?: string; location?: string; naslov?: string } | null> {
   const root = resolveDataDir(dir);
   const saved = await readFileState(root);
-  // B9: custom (lasten streznik) je samo za asistentko; izbran v kljuci.json (rocno) = brez mozganov za klice, ne ponudnik iz okolja.
-  if (saved && isProvider(saved.provider) && saved.provider === "custom") return null;
+  // NALOGA-77 (lastnik 29. 11. 2026): custom za klice samo, ce je naslov uporabnikova naprava (moje-naprave.server.ts);
+  // sicer brez mozganov za klice, nikoli ponudnik iz okolja.
+  if (saved && isProvider(saved.provider) && saved.provider === "custom") return lokalniZaKlice(root, { naslov: saved.naslov });
   // OmniRoute za klice samo z izrecno izbiro (klici: true) in veljavnim naslovom; sicer brez mozganov (ne drug ponudnik).
   if (saved && saved.provider === "omniroute") {
     const naslov = veljavenNaslovOmniroute(saved.naslov);
@@ -738,16 +876,18 @@ export async function checkBrain(
     const project = gcpProject(input.project ?? saved?.project);
     const location = gcpLocation(input.location ?? saved?.location);
     if (!project) return { ok: false, sporocilo: "Vpišite ID projekta Google Cloud." };
-    const result = await callProvider({
-      provider,
-      model,
-      key: "",
-      project,
-      location,
-      text: "Odgovori samo z besedo: da.",
-      maxTokens: 8,
-      brezZamenjave: true,
-    });
+    const result = prazenJeOdziv(
+      await callProvider({
+        provider,
+        model,
+        key: "",
+        project,
+        location,
+        text: "Odgovori samo z besedo: da.",
+        maxTokens: 8,
+        brezZamenjave: true,
+      }),
+    );
     if (!result.ok) return { ok: false, sporocilo: result.sporocilo };
     return { ok: true, sporocilo: "Prijava Google Cloud deluje." };
   }
@@ -759,22 +899,24 @@ export async function checkBrain(
     const shranjen = zapis && veljavenNaslovOmniroute(zapis.naslov) === naslov ? skrivnostZapisa("omniroute", zapis, await masterKey(root)) : null;
     const kljuc = typed || shranjen;
     if (!kljuc) return { ok: false, sporocilo: "Ključ ni nastavljen." };
-    const r = await callProvider({ provider, model, key: kljuc, naslov, text: "Odgovori samo z besedo: da.", maxTokens: 8, brezZamenjave: true, vsebinaKlica: false });
+    const r = prazenJeOdziv(await callProvider({ provider, model, key: kljuc, naslov, text: "Odgovori samo z besedo: da.", maxTokens: 8, brezZamenjave: true, vsebinaKlica: false }));
     if (!r.ok) return { ok: false, sporocilo: r.vzrok === "model" ? razlogVzroka(provider, "model") : r.sporocilo };
     return { ok: true, sporocilo: "OmniRoute deluje." };
   }
   const stored = saved && saved.provider === provider ? decrypt(saved, await masterKey(root)) : null;
   const key = typed || stored || envKey(provider);
   if (!key) return { ok: false, sporocilo: "Ključ ni nastavljen." };
-  const result = await callProvider({
-    provider,
-    model,
-    key,
-    text: "Odgovori samo z besedo: da.",
-    maxTokens: 8,
-    // Preverba ne zamenja shranjenega modela; vzrok pove razumljivo (model, kljuc, dobroimetje, omejitev).
-    brezZamenjave: true,
-  });
+  const result = prazenJeOdziv(
+    await callProvider({
+      provider,
+      model,
+      key,
+      text: "Odgovori samo z besedo: da.",
+      maxTokens: 8,
+      // Preverba ne zamenja shranjenega modela; vzrok pove razumljivo (model, kljuc, dobroimetje, omejitev).
+      brezZamenjave: true,
+    }),
+  );
   // Samo »model ni na voljo« dobi novo besedilo; ostala sporocila (in podrobna OpenRouter) ostanejo kot prej.
   if (!result.ok) return { ok: false, sporocilo: result.vzrok === "model" ? razlogVzroka(provider, "model") : result.sporocilo };
   return { ok: true, sporocilo: "Ključ deluje." };
@@ -867,23 +1009,112 @@ export async function pogovorBrain(
   }
 }
 
+/**
+ * NALOGA-42 (izbira-mozganov.server.ts): vsi lastnikovi shranjeni ponudniki in modeli za samodejno izbiro asistentke. Samo
+ * ponudniki.json (nikoli kljuc iz okolja), brezplacni samo s stikalom. rocni = lastnik drzi izbiro modela za pogovor (ima prednost).
+ */
+export async function kandidatiAsistentke(dir?: string): Promise<{ rocni: boolean; kandidati: Array<NonNullable<Awaited<ReturnType<typeof pogovorBrain>>>> }> {
+  const root = resolveDataDir(dir);
+  const { ponudniki, pogovor, brezplacniModeli } = await preberiPonudnike(root);
+  const kandidati: Array<NonNullable<Awaited<ReturnType<typeof pogovorBrain>>>> = [];
+  if (!Object.keys(ponudniki).length) return { rocni: Boolean(pogovor), kandidati };
+  const mk = await masterKey(root);
+  for (const provider of RED_PONUDNIKOV) {
+    const zapis = ponudniki[provider];
+    if (!zapis) continue;
+    try {
+      let osnova: { key: string; project?: string; location?: string; naslov?: string } | null = null;
+      if (provider === "vertex") {
+        const project = zapis.project ? gcpProject(zapis.project) : "";
+        osnova = project ? { key: "", project, location: gcpLocation(zapis.location) } : null;
+      } else if (provider === "omniroute" || provider === "custom") {
+        const n = provider === "omniroute" ? veljavenNaslovOmniroute(zapis.naslov) : normirajNaslov(zapis.naslov);
+        const naslov = typeof n === "string" ? n : n && n.ok ? n.naslov : null;
+        const k = naslov ? skrivnostZapisa(provider, zapis, mk) : null;
+        osnova = naslov && (k || provider === "custom") ? { key: k ?? "", naslov } : null;
+      } else {
+        const k = skrivnostZapisa(provider, zapis, mk);
+        osnova = k ? { key: k } : null;
+      }
+      if (!osnova) continue;
+      const prosti = provider === "openrouter" && brezplacniModeli;
+      for (const model of modeliZapisa(provider, zapis)) {
+        const brezplacen = jeBrezplacenModel(model);
+        if (brezplacen && !prosti) continue;
+        // slepi pregled 42 (1): placljiv kandidat brez rezervnega brezplacnega (C6 ob 402) - tak preklop naredi izbira-mozganov z oznako
+        kandidati.push({ provider, model, ...osnova, ...(brezplacen ? { brezplacniDovoljeni: true } : {}) });
+      }
+    } catch {
+      /* neveljaven projekt ali naslov: ponudnik ni kandidat */
+    }
+  }
+  return { rocni: Boolean(pogovor), kandidati };
+}
+
 /** Razlog, zakaj asistentka nima mozganov (pogovorBrain je vrnil null), v besedilu za lastnika. */
 export async function razlogBrezAsistentke(dir?: string): Promise<string> {
   const stanje = await preberiPonudnike(resolveDataDir(dir));
-  if (!stanje.pogovor) return "Lina še nima možganov. Izberite ponudnika v Nastavitve → Računalnik in ključi.";
+  if (!stanje.pogovor) return "Lina še nima možganov. Izberite ponudnika v Nastavitve → Možgani.";
   if (jeBrezplacenModel(stanje.pogovor.model) && !stanje.brezplacniModeli) {
     return "OpenRouter: vklopite stikalo za brezplačne modele.";
   }
-  return "Izbrani ponudnik asistentke ni na voljo (ključ ali nastavitev ni veljavna). Shranite ključ znova ali izberite drug model v Nastavitve → Računalnik in ključi.";
+  return "Izbrani ponudnik asistentke ni na voljo (ključ ali nastavitev ni veljavna). Shranite ključ znova ali izberite drug model v Nastavitve → Možgani.";
 }
 
-// ---- Lasten OpenAI-zdruzljiv streznik (freellmapi, LM Studio, Ollama): SAMO pogovor z asistentko (naloga #43, 21. 11. 2026) -----
-// Zapis je samo v ponudniki.json, nikoli v kljuci.json (ta doloca mozgane za klice): tajnica ga ne dobi (callProvider ga zavrne).
+// ---- Lasten OpenAI-zdruzljiv streznik (freellmapi, LM Studio, Ollama, lokalni mozgani Line; naloga #43 in NALOGA-77) -----
+// Naslov in kljuc sta samo v ponudniki.json. Za klice kljuci.json nosi samo {provider: custom, model} (uporabiLokalneZaKlice) in
+// tajnica ga dobi samo na uporabnikovi napravi (moje-naprave.server.ts); callProvider to preveri ob vsakem klicu.
 
 function modelLastnega(vhod: unknown): string {
   const model = typeof vhod === "string" && vhod.trim() ? vhod.trim().slice(0, 80) : DEFAULT_BRAIN_MODELS.custom;
   if (!VELJAVEN_MODEL.test(model)) throw new Error("Ime modela ni veljavno.");
   return model;
+}
+
+/** NALOGA-77: lasten streznik za klice - samo na potrjeni uporabnikovi napravi (vir lina ali potrdil), sicer null. */
+async function lokalniZaKlice(root: string, vezava?: { naslov: unknown }): Promise<{ provider: "custom"; model: string; key: string; naslov: string } | null> {
+  const zapis = (await preberiPonudnike(root)).ponudniki.custom;
+  const n = zapis ? normirajNaslov(zapis.naslov) : null;
+  if (!zapis || !n?.ok) return null;
+  // Slepi pregled 77 #5: izbira za klice velja za TOCNO ta naslov; pozneje potrjena druga naprava klicev ne dobi sama.
+  if (vezava && vezava.naslov !== n.naslov) return null;
+  const { jeMojaNaprava } = await import("./moje-naprave.server.ts");
+  if (!(await jeMojaNaprava(n.naslov, root).catch(() => false))) return null;
+  const kljuc = skrivnostZapisa("custom", zapis, await masterKey(root)) ?? "";
+  return { provider: "custom", model: zapis.model || DEFAULT_BRAIN_MODELS.custom, key: kljuc, naslov: n.naslov };
+}
+
+/**
+ * NALOGA-77 (dodatek 7): lastnik izbere lokalne mozgane tudi za tajnico. kljuci.json dobi samo {provider: custom, model};
+ * naslov in kljuc ostaneta v ponudniki.json. Brez potrjene naprave napaka (oddaljen tuj streznik klicev ne dobi).
+ */
+export async function uporabiLokalneZaKlice(token: string | null, dir?: string): Promise<BrainPublic> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  return zaporedno(root, async () => {
+    const lokalni = await lokalniZaKlice(root);
+    if (!lokalni) throw new Error("Lokalni možgani za klice potrebujejo strežnik na tem računalniku ali potrjeno napravo v domačem omrežju.");
+    pozabiZeton();
+    const trenutni = await readFileState(root);
+    const prej = trenutni && trenutni.provider !== "custom" ? trenutni : trenutni?.prej;
+    await writeJson(root, "kljuci.json", { provider: "custom", model: lokalni.model, naslov: lokalni.naslov, ...(prej ? { prej } : {}) } satisfies KeyFile);
+    await lock(path.join(root, "kljuci.json"));
+    return readBrain(token, root);
+  });
+}
+
+/**
+ * NALOGA-77: ob odstranitvi lokalnih mozganov klici dobijo nazaj mozgane, ki so jih imeli pred izbiro lokalnih (ce so bili).
+ * Velja samo, ce kljuci.json kaze na ta naslov; sicer nic.
+ */
+export async function obnoviKliceZaLokalnimi(naslov: string, dir?: string): Promise<void> {
+  const root = resolveDataDir(dir);
+  await zaporedno(root, async () => {
+    const saved = await readFileState(root);
+    if (saved?.provider !== "custom" || saved.naslov !== naslov) return;
+    await writeJson(root, "kljuci.json", saved.prej ?? ({} as KeyFile));
+    await lock(path.join(root, "kljuci.json"));
+  });
 }
 
 /**
@@ -908,6 +1139,11 @@ export async function shraniLastniStreznik(
     const istiStreznik = Boolean(prejsnji) && prejsnji?.naslov === n.naslov;
     const previous = prejsnji && istiStreznik ? skrivnostZapisa("custom", prejsnji, await masterKey(root)) : null;
     const secret = typed || previous;
+    if (!istiStreznik) {
+      // NALOGA-77: potrditev naprave je vezana na naslov; nov naslov je nova (nepotrjena) naprava.
+      const { pozabiMojoNapravo } = await import("./moje-naprave.server.ts");
+      await pozabiMojoNapravo(root, { razenNaslova: n.naslov });
+    }
     if (prejsnji && !istiStreznik) {
       const { custom: _stari, ...drugi } = trenutno.ponudniki;
       await zapisiPonudnike(root, { ponudniki: drugi, pogovor: trenutno.pogovor?.provider === "custom" ? null : trenutno.pogovor });
@@ -950,6 +1186,19 @@ export async function preveriLastniStreznik(
 }
 
 /** Odstrani lasten streznik iz nastavitev (ne brise datotek namestitve); izbira pogovora se vrne na privzeto. */
+/** Naloga 31 (slepi pregled #4): ob odstranitvi OmniRoute, ki ga je namestila Lina, iz Mozganov samo zapis S TEM naslovom (in izbira asistentke). */
+export async function odstraniOmnirouteNaslova(token: string | null, naslov: string, dir?: string): Promise<void> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  await zaporedno(root, async () => {
+    const trenutno = await preberiPonudnike(root);
+    const zapis = trenutno.ponudniki.omniroute;
+    if (!zapis || veljavenNaslovOmniroute(zapis.naslov) !== veljavenNaslovOmniroute(naslov)) return;
+    const { omniroute: _stari, ...drugi } = trenutno.ponudniki;
+    await zapisiPonudnike(root, { ponudniki: drugi, pogovor: trenutno.pogovor?.provider === "omniroute" ? null : trenutno.pogovor });
+  });
+}
+
 export async function odstraniLastniStreznik(token: string | null, dir?: string): Promise<BrainPublic> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
@@ -957,6 +1206,9 @@ export async function odstraniLastniStreznik(token: string | null, dir?: string)
     const trenutno = await preberiPonudnike(root);
     const { custom: _stari, ...drugi } = trenutno.ponudniki;
     await zapisiPonudnike(root, { ponudniki: drugi, pogovor: trenutno.pogovor?.provider === "custom" ? null : trenutno.pogovor });
+    // Slepi pregled 77 #4: odstranjen strežnik ni vec potrjena naprava.
+    const { pozabiMojoNapravo } = await import("./moje-naprave.server.ts");
+    await pozabiMojoNapravo(root);
     return readBrain(token, dir);
   });
 }
@@ -1041,7 +1293,7 @@ export async function preveriAsistentko(token: string | null, dir?: string): Pro
     const stanje = await preberiPonudnike(root);
     return { ok: false, sporocilo: stanje.pogovor ? await razlogBrezAsistentke(root) : "Ključ ni nastavljen." };
   }
-  const result = await callProvider({ ...brain, text: "Odgovori samo z besedo: da.", maxTokens: 8, vsebinaKlica: false, timeoutMs: 20_000 });
+  const result = prazenJeOdziv(await callProvider({ ...brain, text: "Odgovori samo z besedo: da.", maxTokens: 8, vsebinaKlica: false, timeoutMs: 20_000 }));
   if (!result.ok) return { ok: false, sporocilo: hideSecret(result.sporocilo, brain.key) };
   return { ok: true, sporocilo: `Asistentka deluje (${brain.model}).`, ...(result.povratek ? { opozorilo: result.povratek } : {}) };
 }

@@ -1,6 +1,20 @@
 /* Lina: osnovni videz (rekonstruirano iz prevedenega programa 20. 11. 2026; zetoni in razredi so enaki kot v prevodu). */
 @import "tailwindcss";
 
+/* Pisave v paketu namesto Google Fonts (NALOGA-103, zasebnost): Fraunces in Outfit, SIL OFL 1.1 (public/pisave/OFL-*.txt, NOTICE).
+   Iste posamezne teze kot prej zahteva na Google (Fraunces 560/680, Outfit 380/500/640), da brskalnik izbere enako tezo
+   (npr. font-semibold 600 -> 640) in je videz enak. Ena spremenljiva datoteka na podmnozico; latin + latin-ext (sl). */
+@font-face { font-family: "Fraunces"; font-style: normal; font-weight: 560; font-display: swap; src: url("/pisave/fraunces-latin-opsz-normal.woff2") format("woff2"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: "Fraunces"; font-style: normal; font-weight: 560; font-display: swap; src: url("/pisave/fraunces-latin-ext-opsz-normal.woff2") format("woff2"); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: "Fraunces"; font-style: normal; font-weight: 680; font-display: swap; src: url("/pisave/fraunces-latin-opsz-normal.woff2") format("woff2"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: "Fraunces"; font-style: normal; font-weight: 680; font-display: swap; src: url("/pisave/fraunces-latin-ext-opsz-normal.woff2") format("woff2"); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: "Outfit"; font-style: normal; font-weight: 380; font-display: swap; src: url("/pisave/outfit-latin-wght-normal.woff2") format("woff2"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: "Outfit"; font-style: normal; font-weight: 380; font-display: swap; src: url("/pisave/outfit-latin-ext-wght-normal.woff2") format("woff2"); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: "Outfit"; font-style: normal; font-weight: 500; font-display: swap; src: url("/pisave/outfit-latin-wght-normal.woff2") format("woff2"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: "Outfit"; font-style: normal; font-weight: 500; font-display: swap; src: url("/pisave/outfit-latin-ext-wght-normal.woff2") format("woff2"); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: "Outfit"; font-style: normal; font-weight: 640; font-display: swap; src: url("/pisave/outfit-latin-wght-normal.woff2") format("woff2"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: "Outfit"; font-style: normal; font-weight: 640; font-display: swap; src: url("/pisave/outfit-latin-ext-wght-normal.woff2") format("woff2"); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+
 @theme {
   --font-sans: "Outfit", "Avenir Next", "Segoe UI", sans-serif;
   --font-display: "Fraunces", "Iowan Old Style", Palatino, "Palatino Linotype", serif;
@@ -17,36 +31,36 @@
 }
 
 :root {
-  color-scheme: light;
-}
-
-/* Temna tema: izbrana ali iz sistema (razen ce je izrecno izbrana svetla). */
-:root[data-theme="dark"] {
   color-scheme: dark;
-  --color-ink: #efe7da;
-  --color-paper: #14110e;
-  --color-sheet: #1d1915;
-  --color-surface: #221d18;
-  --color-brass: #d0a95f;
-  --color-moss: #86c7ae;
-  --color-signal: #ff8087;
-  --color-rule: #3a3128;
-  --color-ink-fill: #4a3f33;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --color-ink: #efe7da;
-    --color-paper: #14110e;
-    --color-sheet: #1d1915;
-    --color-surface: #221d18;
-    --color-brass: #d0a95f;
-    --color-moss: #86c7ae;
-    --color-signal: #ff8087;
-    --color-rule: #3a3128;
-    --color-ink-fill: #4a3f33;
-  }
+/* Temna tema: privzeto ali izrecno izbrana (pravo crno ozadje, nevtralni temni toni brez vijolicnih odtenkov). */
+:root[data-theme="dark"],
+:root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --color-ink: #f4f4f7;
+  --color-paper: #000000;
+  --color-sheet: #0c0c0e;
+  --color-surface: #141418;
+  --color-brass: #c7cbd9;
+  --color-moss: #9ea2b5;
+  --color-signal: #ff7088;
+  --color-rule: #24242d;
+  --color-ink-fill: #3b3558;
+}
+
+/* Svetla tema: samo ob izrecni izbiri data-theme="light" */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-ink: #1c1612;
+  --color-paper: #f4eee4;
+  --color-sheet: #fffaf3;
+  --color-surface: #ffffff;
+  --color-brass: #85612b;
+  --color-moss: #1e3d34;
+  --color-signal: #c4272f;
+  --color-rule: #e3d5c2;
+  --color-ink-fill: #1c1612;
 }
 
 @layer base {

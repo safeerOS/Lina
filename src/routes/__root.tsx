@@ -5,9 +5,9 @@ import { nastaviJezikVmesnika, t, type Jezik } from "@/lib/lina/besedila.ts";
 import lina2Css from "@/components/lina2/lina2.css?url";
 import appCss from "../styles.css?url";
 
-/** Izbrana tema (svetla/temna) se nastavi pred prvim izrisom, da stran ne zabliska v napacni temi. */
+/** Izbrana tema (svetla/temna) se nastavi pred prvim izrisom, privzeto temna (crno ozadje). */
 const SKRIPT_TEMA =
-  'try{var t=localStorage.getItem("lina-tema");var d=document.documentElement;if(t==="temna")d.dataset.theme="dark";else if(t==="sistem"){if(window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches)d.dataset.theme="dark";}else d.dataset.theme="light";}catch(e){}';
+  'try{var t=localStorage.getItem("lina-tema");var d=document.documentElement;if(t==="svetla")d.dataset.theme="light";else if(t==="sistem"){if(window.matchMedia&&matchMedia("(prefers-color-scheme: light)").matches)d.dataset.theme="light";else d.dataset.theme="dark";}else d.dataset.theme="dark";}catch(e){}';
 
 export const Route = createRootRoute({
   head: () => ({
@@ -22,10 +22,7 @@ export const Route = createRootRoute({
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
       { rel: "stylesheet", href: appCss },
       { rel: "stylesheet", href: lina2Css },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,680&family=Outfit:wght@380;500;640&display=swap",
-      },
+      // Pisave so v paketu (styles.css, public/pisave): okno ne kliče Googla (NALOGA-103).
     ],
   }),
   component: RootComponent,
@@ -50,7 +47,7 @@ function RootComponent() {
     };
   }, []);
   return (
-    <html lang={jezik ?? "sl"}>
+    <html lang={jezik ?? "sl"} data-theme="dark" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: SKRIPT_TEMA }} />
         <HeadContent />

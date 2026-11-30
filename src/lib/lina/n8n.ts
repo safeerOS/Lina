@@ -3,7 +3,7 @@
  * Nacelo: n8n tece samo na 127.0.0.1, tokovi se ustvarijo neaktivni, ustvarjanje in zagon potekata SAMO po izrecni
  * potrditvi lastnika (vezani na zgostitev predloga). Podprti sta slovenscina in anglescina (SL/EN).
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { Jezik } from "./besedila.ts";
 
 export const N8N_PRIVZETI_NASLOV = "http://127.0.0.1:5678";
@@ -50,7 +50,12 @@ export type TokN8n = {
   aktiven: boolean;
   posodobljen: string | null;
   webhookPot?: string | null;
+  /** Naloga 56: tok z vozliscem Email Trigger (IMAP) = »branje«, s Send Email (SMTP) = »posiljanje« (prepozna koda po vrsti vozlisca). */
+  posta?: "branje" | "posiljanje";
 };
+
+/** Naloga 56: e-posta, ki jo lastnik potrdi z »Dovoli enkrat«; prejemnika in zadevo doloci koda, model samo besedilo. */
+export type PosiljanjeN8n = { za: string; zadeva: string; besedilo: string };
 
 export type JsonVrednost = string | number | boolean | null | JsonVrednost[] | { [k: string]: JsonVrednost };
 
@@ -87,6 +92,8 @@ export type PredlogN8n = {
   rezultat: string | null;
   izvedbaId: string | null;
   razlog: RazlogN8n | null;
+  /** Naloga 56: podatki za tok posiljanja (gredo v webhook); vezani v zgostitev, nikoli dovoljenje za podobne. */
+  vhod?: PosiljanjeN8n;
 };
 
 /** Kontrolni, smerni in nevidni znaki (kot gradnje-github.ts): lastnik mora potrditi tocno tisto, kar vidi. */
@@ -142,10 +149,12 @@ export function zgostitevPredlogaN8n(v: {
   imeToka: string;
   opis: string;
   definicija?: DefinicijaTokaN8n | null;
+  vhod?: PosiljanjeN8n;
 }): string {
-  return createHash("sha256")
-    .update(JSON.stringify([v.vrsta, v.tokId ?? null, v.imeToka, v.opis, v.definicija ?? null]), "utf8")
-    .digest("hex");
+  const osnova: unknown[] = [v.vrsta, v.tokId ?? null, v.imeToka, v.opis, v.definicija ?? null];
+  // vhod samo, ce obstaja: zgostitve obstojecih predlogov ostanejo enake
+  if (v.vhod) osnova.push([v.vhod.za, v.vhod.zadeva, v.vhod.besedilo]);
+  return createHash("sha256").update(JSON.stringify(osnova), "utf8").digest("hex");
 }
 
 // ------------------------------------------------------------------ Razclenitev urnika in sestava toka iz opisa (SL/EN)
@@ -284,6 +293,77 @@ function kategorijaIzOpisa(opis: string): string {
   return "naloga";
 }
 
+/**
+ * Naloga 56 (tocke 4-6): vozlisca n8n iz opisa poslovnega orodja. Poverilnice (IMAP/SMTP geslo, OAuth CRM ali koledarja) uporabnik
+ * izbere v n8n; Lina jih ne hrani. Privzete operacije so BRALNE (pisanje uporabnik nastavi v n8n; tok je neaktiven do potrditve).
+ * NEPREVERJENO s pravim n8n v tej nalogi (Docker ni bil dovoljen): imena vrst, typeVersion in parametri po n8n 1.x/2.x.
+ */
+export const VRSTA_IMAP = "n8n-nodes-base.emailReadImap";
+export const VRSTA_SMTP = "n8n-nodes-base.emailSend";
+export const POT_POSILJANJA = "lina-posta-poslji";
+/** Slepi pregled 56 (2): pot webhooka posiljanja je nakljucna na tok (stran v brskalniku ali drug proces je ne more uganiti). */
+/** Odstrani oznake potrditve »(n8n ID: …)« do stabilnosti (gnezdena oznaka po enem prehodu ne sme ostati). */
+export function brezOznakePotrditveN8n(s: string): string {
+  let prej = "";
+  let zdaj = s;
+  while (zdaj !== prej) {
+    prej = zdaj;
+    // slepi pregled 56, krog 2 (1): tudi z oznako vmes (»(n8n[[x]] ID: …)«), ki bi jo poznejse odstranjevanje oznak sestavilo nazaj
+    zdaj = zdaj.replace(/\(\s*n8n(?:\s|\[\[[^\]]{0,500}\]\])*ID\s*:[^)]*\)/gi, "");
+  }
+  return zdaj;
+}
+
+/** Odstrani oznake [[…]] in oznake potrditve do stabilnosti (ena funkcija, da vrstni red odstranjevanja ne sestavi nove oznake). */
+export function brezOznakInPotrditve(s: string): string {
+  let prej = "";
+  let zdaj = s;
+  while (zdaj !== prej) {
+    prej = zdaj;
+    zdaj = brezOznakePotrditveN8n(zdaj.replace(/\[\[[^\]]{0,500}\]\]/g, "")).replace(/\[\[/g, "[").replace(/\]\]/g, "]");
+  }
+  return zdaj;
+}
+
+export const jePotPosiljanja = (pot: unknown): boolean => typeof pot === "string" && /^lina-posta-poslji-[a-f0-9]{16}$/.test(pot);
+
+const jePrejetaPosta = (o: string) =>
+  // slepi pregled 56 (19): brez »sporočil« (»pošlji nova sporočila strankam« ni branje poste) in nikoli ob posiljanju
+  !jePosiljanjePoste(o) &&
+  /\b(?:prejet\w*|nov\w*|dohodn\w*|preber\w*|povzem\w*|incoming|new|read|inbox)\b[^.]{0,40}\b(?:po[sš]t\w*|e-?po[sš]t\w*|e-?mail\w*|mail\w*)\b|\binbox\b|\bimap\b/i.test(o);
+const jePosiljanjePoste = (o: string) =>
+  /\b(?:po[sš]lj\w*|odgovor\w*|send\w*|reply)\b[^.]{0,40}\b(?:po[sš]t\w*|e-?po[sš]t\w*|e-?mail\w*|mail\w*)\b|\bsmtp\b/i.test(o);
+
+function dejanjaIzOpisa(opis: string, jezik: Jezik): Array<Omit<VozlisceN8n, "position">> {
+  const en = jezik === "en";
+  const d: Array<Omit<VozlisceN8n, "position">> = [];
+  if (jePosiljanjePoste(opis)) {
+    d.push({
+      id: "lina-smtp-1",
+      name: en ? "Send email" : "Pošlji e-pošto",
+      type: VRSTA_SMTP,
+      typeVersion: 2.1,
+      parameters: { fromEmail: "", toEmail: "={{ $json.body.za }}", subject: "={{ $json.body.zadeva }}", emailFormat: "text", text: "={{ $json.body.besedilo }}", options: {} },
+    });
+  }
+  if (/\b(?:koledar\w*|calendar|sestan\w*|termin\w*|dogod\w*|meeting|event)\b/i.test(opis)) {
+    d.push({ id: "lina-koledar-1", name: en ? "Calendar" : "Koledar", type: "n8n-nodes-base.googleCalendar", typeVersion: 1.3, parameters: { resource: "event", operation: "getAll", calendar: "", returnAll: false, limit: 20 } });
+  }
+  if (/\bpipedrive\b/i.test(opis)) {
+    d.push({ id: "lina-crm-1", name: "CRM", type: "n8n-nodes-base.pipedrive", typeVersion: 1, parameters: { resource: "deal", operation: "getAll", returnAll: false, limit: 20 } });
+  } else if (/\b(?:crm|hubspot)\b/i.test(opis)) {
+    d.push({ id: "lina-crm-1", name: "CRM", type: "n8n-nodes-base.hubspot", typeVersion: 2.1, parameters: { resource: "contact", operation: "getAll", returnAll: false, limit: 20 } });
+  }
+  if (/\b(?:google\s*sheets?|preglednic\w*|spreadsheet\w*)\b/i.test(opis)) {
+    d.push({ id: "lina-tabela-1", name: en ? "Spreadsheet" : "Preglednica", type: "n8n-nodes-base.googleSheets", typeVersion: 4.5, parameters: { operation: "read", documentId: { __rl: true, mode: "list", value: "" }, sheetName: { __rl: true, mode: "list", value: "" } } });
+  }
+  if (/\b(?:postgres\w*|mysql|sql|baz[aeio]\s+podatkov|database)\b/i.test(opis)) {
+    const my = /\bmysql\b/i.test(opis);
+    d.push({ id: "lina-baza-1", name: en ? "Database (read)" : "Baza (branje)", type: my ? "n8n-nodes-base.mySql" : "n8n-nodes-base.postgres", typeVersion: my ? 2.4 : 2.5, parameters: { operation: "select", table: { __rl: true, mode: "list", value: "" }, returnAll: false, limit: 50 } });
+  }
+  return d;
+}
+
 function imeIzOpisa(opis: string, izrecnoIme?: string): string {
   const r = ocistiBesediloN8n(izrecnoIme ?? "", 80);
   if (r.length >= 2) return r;
@@ -312,7 +392,17 @@ export function sestaviTokIzOpisa(
   const connections: DefinicijaTokaN8n["connections"] = {};
 
   let sprozilecIme: string;
-  if (urnik) {
+  const imap = jePrejetaPosta(cistOpis);
+  const posiljanje = !imap && !urnik && jePosiljanjePoste(cistOpis);
+  if (imap) {
+    // tok branja poste: aktiven sprozilec IMAP ob vsaki novi posti; Lina bere izvedbe prek API (samo branje)
+    sprozilecIme = jezik === "en" ? "Email Trigger (IMAP)" : "Prejeta pošta (IMAP)";
+    nodes.push({ id: "lina-trigger-1", name: sprozilecIme, type: VRSTA_IMAP, typeVersion: 2, position: [240, 300], parameters: { mailbox: "INBOX", postProcessAction: "nothing", format: "simple", options: {} } });
+  } else if (posiljanje) {
+    // tok posiljanja: Lina ga zazene samo prek webhooka s potrjenim vhodom (za, zadeva, besedilo)
+    sprozilecIme = "Webhook";
+    nodes.push({ id: "lina-trigger-1", name: sprozilecIme, type: "n8n-nodes-base.webhook", typeVersion: 2, position: [240, 300], parameters: { httpMethod: "POST", path: `${POT_POSILJANJA}-${randomBytes(8).toString("hex")}`, responseMode: "lastNode", options: {} } });
+  } else if (urnik) {
     sprozilecIme = jezik === "en" ? "Schedule Trigger" : "Urnik";
     const ruleInterval: Record<string, JsonVrednost> =
       urnik.vrsta === "minutno"
@@ -381,6 +471,15 @@ export function sestaviTokIzOpisa(
     },
   });
   connections[zadnji] = { main: [[{ node: nalogaIme, type: "main", index: 0 }]] };
+  zadnji = nalogaIme;
+  x += 260;
+  for (const v of dejanjaIzOpisa(cistOpis, jezik)) {
+    if (v.type === VRSTA_SMTP && !posiljanje) continue; // e-posta se poslje samo iz toka z webhookom (potrjen vhod)
+    nodes.push({ ...v, position: [x, 300] });
+    connections[zadnji] = { main: [[{ node: v.name, type: "main", index: 0 }]] };
+    zadnji = v.name;
+    x += 260;
+  }
 
   // Zagon »zdaj« (n8n execute --id) zahteva rocni sprozilec: tok z urnikom ga dobi poleg urnika (izmerjeno 24. 11. 2026, n8n 2.48.7:
   // »Missing node to start execution« brez manualTrigger).

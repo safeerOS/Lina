@@ -10,7 +10,7 @@ import { jeOsebniNacin, razdelekViden, type NacinKlica } from "../../lib/lina/os
 import type { RazdelekLine } from "../../lib/lina/ui-videz.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
 
-export type Stran = "domov" | "pogovor" | "koledar" | "imenik" | "novice" | "mediji" | "kontrola" | "racunalnik" | RazdelekLine;
+export type Stran = "domov" | "pogovor" | "koledar" | "imenik" | "novice" | "mediji" | "kontrola" | "racunalnik" | "poraba" | "zvezki" | RazdelekLine;
 
 export type VnosMenija = { id: Stran; ikona: string; oznaka: string };
 
@@ -26,12 +26,24 @@ const OSNOVNI_MENI: ReadonlyArray<{ id: Stran; ikona: string; oznaka: Beseda2 }>
   { id: "znanje", ikona: "znanje", oznaka: "navZnanje" },
   { id: "dnevnik", ikona: "dnevnik", oznaka: "navDnevnik" },
   { id: "zapiski", ikona: "zapiski", oznaka: "navZapiski" },
+  // NALOGA-91: zvezki virov s citati (tudi v osebnem nacinu)
+  { id: "zvezki", ikona: "zvezki", oznaka: "navZvezki" },
   { id: "telefon", ikona: "telefon", oznaka: "navTelefon" },
   { id: "linija", ikona: "linija", oznaka: "navLinija" },
   { id: "kontrola", ikona: "kontrola", oznaka: "navKontrola" },
   { id: "racunalnik", ikona: "racunalnik", oznaka: "navRacunalnik" },
+  { id: "poraba", ikona: "poraba", oznaka: "navPoraba" },
   { id: "nastavitve", ikona: "nastavitve", oznaka: "navNastavitve" },
 ];
+
+function prikaziKontroloTiska(): boolean {
+  try {
+    if (typeof process !== "undefined" && process?.env?.LINA_KONTROLA_TISKA === "1") return true;
+  } catch {
+    /* varno prezri */
+  }
+  return false;
+}
 
 /** Vidni vnosi levega menija za izbrani nacin in jezik. */
 export function menijStrani(
@@ -42,8 +54,8 @@ export function menijStrani(
   const izid: VnosMenija[] = [];
   for (const vnos of OSNOVNI_MENI) {
     if (vnos.id === "znanje" && !razdelekViden("znanje", nacin)) continue;
-    // Kontrola tiska je orodje podjetja (tiskarna); v osebnem nacinu je ni.
-    if (vnos.id === "kontrola" && osebno) continue;
+    // Kontrola tiska ni del izdaje za uporabnika (vklopljena le namensko z LINA_KONTROLA_TISKA=1).
+    if (vnos.id === "kontrola" && (!prikaziKontroloTiska() || osebno)) continue;
     const oznaka =
       vnos.id === "narocila" && osebno
         ? t("zavihekSporocila", jezik)

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, open, readdir, rename, stat, unlink } from "node:fs/promises";
+import { mkdir, open, readdir, stat, unlink } from "node:fs/promises";
 import { najdiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import path from "node:path";
 import {
@@ -18,7 +18,7 @@ import {
 } from "./avtonomija.ts";
 import { jeUstavljeno, preberiNastavitvePravil, preberiStanje, spremeniStanje, zapisiDnevnik } from "./avtonomija-stanje.server.ts";
 import { signalDenarja } from "./plast.ts";
-import { readJsonFile } from "./store.server.ts";
+import { readJsonFile, zamenjajDatoteko } from "./store.server.ts";
 import { glava, preberi, zahtevaTwilio, type ZahtevaTwilio } from "./twilio-racun.server.ts";
 import { tA } from "./besedila-avtonomija.ts";
 
@@ -153,7 +153,7 @@ export async function izdelajPovzetek(root: string, zdaj: Date): Promise<boolean
     throw e;
   }
   await f.close();
-  await rename(zacasna, cilj).catch(async (e) => {
+  await zamenjajDatoteko(zacasna, cilj).catch(async (e) => {
     await unlink(zacasna).catch(() => undefined);
     throw e;
   });

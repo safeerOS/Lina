@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { brezZamika } from "@/lib/lina/stopnja-opazovanja.ts";
 import {
   dnevnaMotivacijaFn,
   izbrisiSpominPogovorovFn,
   nastaviSpominPogovorovFn,
   spominPogovorovFn,
   samoucenjeFn,
+  zaslonStikaloFn,
+  nastaviZaslonStikaloFn,
+  povzetkiOpazovanjaFn,
+  pozabiPovzetkeOpazovanjaFn,
   nastaviSamoucenjeFn,
   pozabiTemoFn,
   pozabiVseSamoucenjeFn,
@@ -21,9 +26,10 @@ import {
 } from "@/lib/lina/functions.ts";
 import { jezikVmesnika } from "@/lib/lina/besedila.ts";
 import { t2 } from "./besedila.ts";
+import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
 
 /**
- * Lina 2.0, 22. 11. 2026: okno Slike in video (generator Imagen/Veo iz slike-generator.server.ts in video-generator.server.ts),
+ * Lina 2.0, 22. 11. 2026: okno Slike in video (generator Gemini image (od naloge 20; Imagen ugasnjen)/Veo iz slike-generator.server.ts in video-generator.server.ts),
  * kartica dnevne motivacije (Domov) in stikalo cistenja zvoka klicev (Nastavitve). Vse samo za lastnika; strezniske funkcije
  * so v functions.ts. Slike in video se berejo kot data URL na zahtevo (medijPodatkiFn), nikoli v klicih tajnice.
  */
@@ -484,6 +490,152 @@ export function SpominPogovorovStikalo({ razred }: { razred: string }) {
         </p>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Naloga 43 + NALOGA-67: opazovanje racunalnika po stopnjah (Nikoli / Samo ko dam nalogo / Obcasni povzetki / Sproti), privzeto
+ * »Samo ko dam nalogo«; pri obcasnih in sprotnih povzetkih seznam, kaj je Lina videla in zakaj, z izbrisom.
+ */
+const STOPNJE = [
+  { id: "nikoli", napis: "opNikoli", opis: "opNikoliOpis" },
+  { id: "naloga", napis: "opNaloga", opis: "opNalogaOpis" },
+  { id: "obcasno", napis: "opObcasno", opis: "opObcasnoOpis" },
+  { id: "sproti", napis: "opSproti", opis: "opSprotiOpis" },
+] as const;
+type Stopnja = (typeof STOPNJE)[number]["id"];
+
+export function ZaslonStikalo({ razred }: { razred: string }) {
+  const [stopnja, setStopnja] = useState<Stopnja | null>(null);
+  const [povzetki, setPovzetki] = useState<Array<{ cas: string; okno: string; opis: string; zakaj: "obcasno" | "sproti" }>>([]);
+  const [sporocilo, setSporocilo] = useState("");
+  const [caka, setCaka] = useState(false);
+  const zahteva = useRef(0);
+  // zadnja stopnja, ki jo je potrdil streznik (naloga 78: od nje se meri, ali je izbira dvig)
+  const potrjena = useRef<Stopnja>("nikoli");
+  const ime = useId();
+  // »Pozabi« (Zasebnost) izbrise povzetke tudi na strezniku: seznam se izprazni takoj
+  useEffect(() => {
+    const pozabi = () => setPovzetki([]);
+    window.addEventListener(DOGODEK_POZABI, pozabi);
+    return () => window.removeEventListener(DOGODEK_POZABI, pozabi);
+  }, []);
+  useEffect(() => {
+    let zivo = true;
+    zaslonStikaloFn()
+      .then((n) => {
+        if (!zivo) return;
+        potrjena.current = n.stopnja;
+        setStopnja(n.stopnja);
+      })
+      .catch(() => undefined);
+    povzetkiOpazovanjaFn()
+      .then((n) => {
+        if (zivo) setPovzetki(n.povzetki);
+      })
+      .catch(() => undefined);
+    return () => {
+      zivo = false;
+    };
+  }, []);
+  // prehod s puscicami cez visje stopnje ni izbira: dvig nad potrjeno stopnjo gre na streznik sele, ko ostane izbran 700 ms; umik takoj.
+  // Vsaka izbira razveljavi odgovor prejsnje zahteve; ob napaki se prebere pravo stanje streznika.
+  const zamik = useRef<number | null>(null);
+  function izberi(nov: Stopnja) {
+    setSporocilo("");
+    ++zahteva.current;
+    setStopnja(nov);
+    setCaka(true);
+    if (zamik.current !== null) window.clearTimeout(zamik.current);
+    zamik.current = null;
+    if (brezZamika(nov, potrjena.current)) {
+      // umik velja takoj tudi za naslednjo izbiro (dvig takoj za njim caka zamik, tudi ce odgovor se ni prisel)
+      potrjena.current = nov;
+      return void spremeni(nov);
+    }
+    zamik.current = window.setTimeout(() => {
+      zamik.current = null;
+      // poslan dvig steje kot potrjen: umik takoj za njim gre takoj (se ob odhodu ne zavrze), dvig nad njim spet caka
+      potrjena.current = nov;
+      void spremeni(nov);
+    }, 700);
+  }
+  // naloga 78: odhod z zaslona pred iztekom zamika visjo stopnjo zavrze (ob dvomu velja nizja, ki je ze na strezniku)
+  useEffect(
+    () => () => {
+      if (zamik.current !== null) window.clearTimeout(zamik.current);
+      zamik.current = null;
+    },
+    [],
+  );
+  async function spremeni(nov: Stopnja) {
+    const moja = ++zahteva.current;
+    try {
+      const r = await nastaviZaslonStikaloFn({ data: { stopnja: nov } });
+      // odgovor starejse zahteve ne premakne potrjene stopnje (zastarel visji odgovor bi dovolil dvig brez zamika)
+      if (moja !== zahteva.current) return;
+      potrjena.current = r.stopnja;
+      setStopnja(r.stopnja);
+      // nizja stopnja izbrise povzetke na strezniku
+      if (nov === "nikoli" || nov === "naloga") setPovzetki([]);
+    } catch {
+      if (moja !== zahteva.current) return;
+      setSporocilo(t2("zaslonNapaka"));
+      await zaslonStikaloFn()
+        .then((n) => {
+          if (moja !== zahteva.current) return;
+          potrjena.current = n.stopnja;
+          setStopnja(n.stopnja);
+        })
+        .catch(() => undefined);
+    } finally {
+      if (moja === zahteva.current) setCaka(false);
+    }
+  }
+  async function pozabiPovzetke() {
+    setSporocilo("");
+    try {
+      setPovzetki((await pozabiPovzetkeOpazovanjaFn()).povzetki);
+      setSporocilo(t2("opIzbrisano"));
+    } catch {
+      setSporocilo(t2("zaslonNapaka"));
+    }
+  }
+  if (stopnja === null) return null;
+  return (
+    <fieldset className="mt-4">
+      <legend className="text-xs font-semibold">{t2("opNaslov")}</legend>
+      {STOPNJE.map((s) => (
+        <div key={s.id}>
+          <label className={razred}>
+            <input type="radio" name={`op-${ime}`} value={s.id} checked={stopnja === s.id} aria-busy={caka} aria-describedby={`op-${ime}-${s.id}`} onChange={() => izberi(s.id)} />
+            {t2(s.napis)}
+          </label>
+          <p id={`op-${ime}-${s.id}`} className="ml-6 text-xs text-[var(--color-moss)]">{t2(s.opis)}</p>
+        </div>
+      ))}
+      <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("opSkupno")}</p>
+      {povzetki.length ? (
+        <details className="mt-2 text-xs">
+          <summary className="cursor-pointer">{t2("opPovzetki")} ({povzetki.length})</summary>
+          <ul className="mt-1 flex flex-col gap-1">
+            {[...povzetki].reverse().map((p) => (
+              <li key={p.cas} className="rounded-lg border border-[var(--color-rule)] p-2">
+                <p className="font-medium">{new Date(p.cas).toLocaleString()} · {p.okno}</p>
+                <p className="text-[var(--color-moss)]">{t2(p.zakaj === "sproti" ? "opZakajSproti" : "opZakajObcasno")}</p>
+                <p className="whitespace-pre-wrap break-words">{p.opis}</p>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="lina-gumb-majhen mt-2" onClick={() => void pozabiPovzetke()}>{t2("opPozabiPovzetke")}</button>
+        </details>
+      ) : null}
+      {sporocilo ? (
+        <p role="status" className="text-xs text-[var(--color-brass)]">
+          {sporocilo}
+        </p>
+      ) : null}
+    </fieldset>
   );
 }
 

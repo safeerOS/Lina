@@ -73,9 +73,20 @@ const SESTAVLJEN = /[|;&`<>]|\$\(|\b(bash|sh|zsh|dash|fish|eval|exec|xargs|tee|e
 const ORODJA_PISANJA = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 const ORODJA_OMREZJA = new Set(["WebFetch", "WebSearch"]);
 const ORODJA_BRANJA = new Set(["Read", "Glob", "Grep", "LS"]);
-const ZNANA_DRUGA = new Set(["TodoWrite", "Task", "ExitPlanMode"]);
+const ZNANA_DRUGA = new Set(["TodoWrite", "Task", "ExitPlanMode", "ustvari_opomnik"]);
+// naloga 19b N6: orodja orkestratorja F2 (Linin koledar je znan in varen; splet nese podatke ven; zapis je omejen na dovoljene mape lastnika,
+// delovna mapa teka orkestratorja je prazna, zato zunaj-mape tu ne velja - oznaci se zapis nastavitev in izvrsljivih datotek)
+// naloga 30: ustvari_sliko nese opis v lastnikov projekt Google (potrditev po branju zasebnih podatkov) - oznaka omrezje, ne neznano
+const ORKESTRATOR_SPLET = new Set(["isci_splet", "preberi_stran", "ustvari_sliko"]);
+const IZVRSLJIVO = /\.(?:sh|bash|zsh|fish|ps1|psm1|bat|cmd|exe|com|py|js|mjs|cjs|ts|tsx|jsx|rb|pl|php|jar|desktop|service)$|(?:^|[\\/])(?:Makefile|Dockerfile|Justfile)$/i;
 /** Pisanje sem spremeni, kako se agent ali git obnasata pozneje (kljuke, pravila, MCP), zato je vedno nevarno. */
-const NASTAVITVENE = /(^|\/)(\.claude|\.git|\.vscode|\.husky)(\/|$)|(^|\/)(\.mcp\.json|CLAUDE\.md|AGENTS\.md|\.envrc|package\.json)$/;
+// NALOGA-97: locilo »/« ali »\« (path.normalize na Windows da »\«; prej na Windows nobena pot ni bila »nastavitve«), brez razlikovanja
+// velikih crk in s pikami/presledki na koncu imena (NTFS ».git. « odpre .git). Na Linuxu je to strozje (vec oznak), nikoli manj.
+const NASTAVITVENE = /(^|[\\/])(\.claude|\.git|\.vscode|\.husky)[. ]*([\\/]|$)|(^|[\\/])(\.mcp\.json|CLAUDE\.md|AGENTS\.md|\.envrc|package\.json)[. ]*$/i;
+// NALOGA-97 (slepi pregled): na NTFS ista mapa/datoteka tudi prek toka (».git::$INDEX_ALLOCATION«, »CLAUDE.md::$DATA«) in kratkega imena
+// 8.3 (»GIT~1«, »CLAUDE~1.MD«); ime ni preverljivo, zato je vsak del poti z »:« (razen diska na zacetku) ali »~<stevka>« »nastavitve«
+const NTFS_DRUGO_IME = /:|~\d/;
+const jeNastavitvena = (p: string) => NASTAVITVENE.test(p) || NTFS_DRUGO_IME.test(p.replace(/^[A-Za-z]:/, ""));
 
 /** Ali je absolutna pot (po zapisu, normalize) v delovni mapi. */
 function vMapi(p: string, delovna: string): boolean {
@@ -104,12 +115,16 @@ export function razvrstiDejanje(orodje: string, vnos: Record<string, unknown>, d
     const p = typeof vnos.file_path === "string" ? vnos.file_path : typeof vnos.notebook_path === "string" ? vnos.notebook_path : "";
     // shortcut: primerjava po zapisu (normalize), ne po realpath; povezava v mapi, ki kaze ven, ni zaznana - oznaka je samo prikaz, odloca lastnik
     if (!vMapi(p, delovna)) r.add("zunaj-mape");
-    if (NASTAVITVENE.test(path.normalize(p))) r.add("nastavitve");
+    if (jeNastavitvena(path.normalize(p))) r.add("nastavitve");
   } else if (ORODJA_BRANJA.has(orodje)) {
     // branje zunaj mape (~/.ssh, mapa podatkov Line ...) lastnik vidi oznaceno; brez poti = delovna mapa
     const p = typeof vnos.file_path === "string" ? vnos.file_path : typeof vnos.path === "string" ? vnos.path : delovna;
     if (!vMapi(p, delovna)) r.add("zunaj-mape");
-  } else if (ORODJA_OMREZJA.has(orodje)) {
+  } else if (orodje === "zapisi_datoteko") {
+    const p = typeof vnos.pot === "string" ? vnos.pot : "";
+    if (!p) r.add("neznano");
+    if (jeNastavitvena(path.normalize(p)) || IZVRSLJIVO.test(p)) r.add("nastavitve");
+  } else if (ORODJA_OMREZJA.has(orodje) || ORKESTRATOR_SPLET.has(orodje)) {
     r.add("omrezje");
   } else if (!ZNANA_DRUGA.has(orodje)) {
     r.add("neznano");

@@ -1,13 +1,13 @@
 // Lupina programa Lina (Electron): zazene lokalni streznik, odpre okno, tece v ozadju (ikona v pladnju).
 // Streznik poslusa samo 127.0.0.1; zeton lupine je nakljucen ob vsakem zagonu in ne zapusti procesa.
-const { app, BrowserWindow, Tray, Menu, nativeImage, shell, dialog, session } = require("electron");
+const { app, BrowserWindow, Tray, Menu, nativeImage, shell, dialog, session, screen } = require("electron");
 const { spawn } = require("child_process");
 const crypto = require("crypto");
 const http = require("http");
 const net = require("net");
 const path = require("path");
 const fs = require("fs");
-const { APP_ID, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen } = require("./pomocniki");
+const { APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
 
 const NAMESTITEV = app.isPackaged ? path.join(process.resourcesPath, "lina") : path.join(__dirname, "..");
 const IKONA = path.join(__dirname, "ikona.png");
@@ -16,6 +16,7 @@ let okno = null;
 let pladenj = null;
 let koncujem = false;
 let naslov = "";
+let mapaPodatkovLupine = "";
 // Zeton lupine (nakljucen ob zagonu): streznik ga dobi v okolju, okno ga posilja samo strezniku (naloga 9, V6).
 const zetonLupine = crypto.randomBytes(24).toString("hex");
 // Zeton za »--koncaj« (naloga 9, V10): streznik ga da samo skripti posodobitve. Ni meja proti procesu istega uporabnika (meja je geslo).
@@ -26,6 +27,16 @@ if (process.platform === "win32") app.setAppUserModelId(APP_ID); // obvestila Wi
 // »lina-lupina --koncaj«: tekoco Lino zapre cisto (glavni proces ustavi streznik in sam konca).
 // Ne s pkill: ta poslje SIGTERM tudi notranjim procesom Chromiuma (GPU, omrezje, zygote) in glavni proces se
 // sesuje (FATAL »GPU process isn't usable«, jedro: trap int3; izmerjeno 23. 11. 2026).
+function najdiZavihek(argv) {
+  if (!Array.isArray(argv)) return "";
+  for (const a of argv) {
+    if (a === "--klici" || a === "klic" || a === "#klic" || a === "--odpri=klic") return "klic";
+    const m = typeof a === "string" && a.match(/^--odpri=([a-z-]+)$/);
+    if (m) return m[1];
+  }
+  return "";
+}
+
 const SAMO_KONCAJ = process.argv.includes("--koncaj");
 if (!app.requestSingleInstanceLock({ koncaj: process.env.LINA_KONCAJ_ZETON || "" })) {
   app.quit();
@@ -33,7 +44,13 @@ if (!app.requestSingleInstanceLock({ koncaj: process.env.LINA_KONCAJ_ZETON || ""
   app.quit(); // Lina ne tece: ni kaj zapreti
 } else {
   app.on("second-instance", (_dogodek, argv, _mapa, dodatno) => {
-    if (!argv.includes("--koncaj")) pokazi();
+    if (!argv.includes("--koncaj")) {
+      const zavihek = najdiZavihek(argv);
+      if (zavihek && okno && naslov) {
+        okno.loadURL(`${naslov}#${zavihek}`);
+      }
+      pokazi();
+    }
     else if (koncajDovoljen(argv, dodatno, zetonKoncaja)) app.quit();
   });
 }
@@ -66,10 +83,12 @@ async function zazeniStreznik() {
   const vrata = await prostaVrata();
   const podatki = mapaPodatkov(process.platform, process.env, app.getPath("userData"));
   fs.mkdirSync(podatki, { recursive: true, mode: 0o700 });
+  mapaPodatkovLupine = podatki;
   strez = spawn(process.execPath, [path.join(NAMESTITEV, ".output/server/index.mjs")], {
     cwd: NAMESTITEV,
     env: {
-      ...process.env,
+      // NALOGA-97a: samo dovoljeno okolje (pomocniki.js), ne cel process.env (NODE_OPTIONS, tuje skrivnosti, stikala preizkusov)
+      ...okoljeStreznika(process.env),
       ELECTRON_RUN_AS_NODE: "1",
       HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1",
       PORT: String(vrata), NITRO_PORT: String(vrata),
@@ -82,12 +101,24 @@ async function zazeniStreznik() {
     // kanal IPC: ustavitev s pospravljanjem tudi na Windows (tam je SIGTERM trd konec); streznik konca tudi, ce lupina umre
     stdio: ["ignore", "ignore", "ignore", "ipc"],
   });
-  strez.on("exit", () => { strez = null; if (!koncujem) app.quit(); });
+  strez.on("exit", (koda, signal) => {
+    strez = null;
+    if (koncujem) return;
+    // naloga 87 (R4-14): sesutje streznika ni vec tiho (stdio je ignore, dnevnika ni) - lastnik vidi kodo izhoda
+    // SIGTERM/SIGINT/SIGHUP (odjava, zaustavitev) in cist izhod 0 nista sesutje; SIGKILL (OOM), SIGSEGV, SIGABRT in koda != 0 sta
+    const sesutje = signal ? !["SIGTERM", "SIGINT", "SIGHUP"].includes(signal) : koda !== 0;
+    if (naslov && app.isReady() && sesutje) dialog.showErrorBox("Lina", `Strežnik Line se je nepričakovano ustavil (koda ${koda ?? signal ?? "?"}). Lina se bo zaprla; odprite jo znova.`);
+    app.quit();
+  });
   await pocakajStreznik(vrata);
+  // naloga 87 (R4-4): odgovoril je moral nas otrok - vrata ne sme drzati drug uporabnik, otrok mora biti ziv
+  if (tujPoslusalec(vrata) || !strez || strez.exitCode !== null) throw new Error("vrata strežnika je zasedel drug program");
   naslov = `http://127.0.0.1:${vrata}`;
 }
 
 function pokazi() {
+  // naloga 87 (R4-6): second-instance lahko pride pred ready ali pred zagonom streznika - okno odpre zagon sam (whenReady)
+  if (!app.isReady() || !naslov) return;
   if (!okno) ustvariOkno();
   if (okno.isMinimized()) okno.restore();
   okno.show();
@@ -96,7 +127,7 @@ function pokazi() {
 
 // Mikrofon (samo zvok) in obvestila dovoli samo strani lokalnega streznika Line; vse drugo je zavrnjeno.
 function dovoliDovoljenja() {
-  const lokalno = (url) => typeof url === "string" && naslov !== "" && url.startsWith(naslov);
+  const lokalno = (url) => istiIzvor(url, naslov);
   session.defaultSession.setPermissionRequestHandler((wc, dovoljenje, odgovori, podrobnosti) => {
     const zvok = dovoljenje === "media" && Array.isArray(podrobnosti.mediaTypes) && podrobnosti.mediaTypes.every((m) => m === "audio");
     odgovori(lokalno(podrobnosti.requestingUrl) && (zvok || dovoljenje === "notifications"));
@@ -107,15 +138,66 @@ function dovoliDovoljenja() {
   session.defaultSession.setPermissionCheckHandler((wc, dovoljenje, izvor) => lokalno(izvor) && (dovoljenje === "media" || dovoljenje === "notifications"));
 }
 
+// NALOGA-58: okno se odpre v zadnji velikosti in na zadnjem mestu, ce stikalo »Zapomni si« v Lini ni izklopljeno.
+// null samo, ce datoteke ni; neberljiva datoteka da "" (stikalo jo steje za izklop, okno pa za pokvarjen zapis).
+function beriPodatek(ime) {
+  try {
+    return fs.readFileSync(path.join(mapaPodatkovLupine, ime), "utf8");
+  } catch (e) {
+    return e && e.code === "ENOENT" ? null : "";
+  }
+}
+
+// Zadnje zapisane (ali ob odprtju obnovljene) meje: nespremenjeno okno se ne zapise znova, zato »Pozabi« velja do naslednjega
+// premika ali spremembe velikosti, ne samo do zaprtja okna (pregled 3).
+let zadnjiZapisOkna = "";
+
+function shraniOkno() {
+  if (!okno || okno.isDestroyed() || okno.isMinimized() || okno.isFullScreen() || !mapaPodatkovLupine) return;
+  const zapis = zapisOkna(okno.getNormalBounds(), okno.isMaximized());
+  if (zapis === zadnjiZapisOkna) return;
+  if (!smemZapomnitiOkno(beriPodatek("spomin-vmesnika.json"))) return;
+  const cilj = path.join(mapaPodatkovLupine, "okno-lupine.json");
+  const zacasna = `${cilj}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(zacasna, zapis, { mode: 0o600 });
+    fs.renameSync(zacasna, cilj);
+    zadnjiZapisOkna = zapis;
+    // Stikalo je bilo med zapisom izklopljeno (streznik je okno ze odstranil): zapis ne sme ostati. Neberljivo ("") ni izklop.
+    const zdaj = beriPodatek("spomin-vmesnika.json");
+    if (zdaj !== "" && !smemZapomnitiOkno(zdaj)) fs.unlinkSync(cilj);
+  } catch {
+    try {
+      fs.unlinkSync(zacasna);
+    } catch {
+      /* zacasne datoteke ni */
+    }
+  }
+}
+
 function ustvariOkno() {
+  const shranjeno = smemZapomnitiOkno(beriPodatek("spomin-vmesnika.json"))
+    ? oknoZaObnovo(beriPodatek("okno-lupine.json") ?? "", screen.getAllDisplays().map((d) => d.workArea))
+    : null;
   okno = new BrowserWindow({
     width: 1100, height: 760, title: "Lina", icon: IKONA, autoHideMenuBar: true,
+    minWidth: NAJMANJSE_OKNO.width, minHeight: NAJMANJSE_OKNO.height,
+    ...(shranjeno ? { x: shranjeno.x, y: shranjeno.y, width: shranjeno.width, height: shranjeno.height } : {}),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
   });
-  okno.loadURL(naslov);
+  if (shranjeno?.povecano) okno.maximize();
+  zadnjiZapisOkna = zapisOkna(okno.getNormalBounds(), okno.isMaximized());
+  let zamik = null;
+  const kasneje = () => {
+    clearTimeout(zamik);
+    zamik = setTimeout(shraniOkno, 800);
+  };
+  for (const dogodek of ["resize", "move", "maximize", "unmaximize"]) okno.on(dogodek, kasneje);
+  const zavihek = najdiZavihek(process.argv);
+  okno.loadURL(zavihek ? `${naslov}#${zavihek}` : naslov);
   okno.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: "deny" }; });
-  okno.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(naslov)) e.preventDefault(); });
-  okno.on("close", (e) => { if (!koncujem) { e.preventDefault(); okno.hide(); } }); // Lina ostane v ozadju
+  okno.webContents.on("will-navigate", (e, url) => { if (!istiIzvor(url, naslov)) e.preventDefault(); });
+  okno.on("close", (e) => { clearTimeout(zamik); shraniOkno(); if (!koncujem) { e.preventDefault(); okno.hide(); } }); // Lina ostane v ozadju
   okno.on("closed", () => { okno = null; });
 }
 

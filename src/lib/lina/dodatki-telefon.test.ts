@@ -1,5 +1,6 @@
 // Dodatki na racunalniku s telefona ozjega kroga (lastnik 23. 11. 2026). Pravi TLS streznika asistentke, pravi podpisi EC P-256,
 // lazni Docker, namestitev in RSDO (preizkus se pravih vsebnikov ne dotakne). Linina stran orodja dodatki z laznim kanalom.
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -18,10 +19,11 @@ import {
   zgostitevPrikaza, type DodatekTelefona, type Dokaz,
 } from "./kanal-claude.ts";
 import { preberiKanal, pripraviKanal } from "./kanal-claude.server.ts";
+import { jeWindows } from "./platforma.server.ts";
 import { loadPravila, nastaviDodatekIzTelefona, poSpremembiDodatkov, type UskladitevDodatkov } from "./pravila.server.ts";
 
 const premor = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function caka(pogoj: () => boolean, ms = 5000): Promise<void> {
+async function caka(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > konec) throw new Error("rok cakanja potekel");
@@ -234,8 +236,9 @@ test("dodatki: stanje za telefon = shranjeno stikalo + dejansko stanje; branje D
 
 /** Lazni kanal: opravi prijavo z zetonom kanala, zapise, kar posilja Lina, in poslje, kar preizkus zeli. */
 async function lazniKanal(dir: string) {
-  const { zeton } = await preberiKanal(dir);
-  const pot = potVticnice(dir);
+  // naloga 88: na Windows imenovana cev z imenom iz nastavitve kanala (kot asistent-telefon.server.ts)
+  const { zeton, imeCevi } = await preberiKanal(dir);
+  const pot = potVticnice(dir, undefined, imeCevi);
   const prejeto: Array<Record<string, any>> = [];
   let sock: net.Socket | null = null;
   const srv = net.createServer((s) => {
@@ -259,7 +262,7 @@ async function lazniKanal(dir: string) {
     });
   });
   const { mkdir } = await import("node:fs/promises");
-  await mkdir(path.dirname(pot), { recursive: true, mode: 0o700 });
+  if (!jeWindows()) await mkdir(path.dirname(pot), { recursive: true, mode: 0o700 });
   await new Promise<void>((ok) => srv.listen(pot, ok));
   return {
     pot, prejeto, poslji: (o: unknown) => sock!.write(JSON.stringify(o) + "\n"),

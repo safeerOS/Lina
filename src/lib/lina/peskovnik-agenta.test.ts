@@ -1,5 +1,6 @@
 /** A4 (peskovnik): agenti z omejenimi mapami (agy, opencode) tecejo samo v bubblewrap; brez delujocega bwrap se ne zazenejo (fail-closed). */
 import assert from "node:assert/strict";
+import { samoLinux } from "./preizkus-platforma.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -47,7 +48,7 @@ function vPeskovniku(args: readonly string[], program: string, ukaz: string[]) {
   return spawnSync(p as string, a, { encoding: "utf8", timeout: 20_000 });
 }
 
-it("A4: opencode tece v bwrap - prepovedane mape ne vidi (tudi prek povezave), bere ostalo, pise samo v projekt", async () => {
+it("A4: opencode tece v bwrap - prepovedane mape ne vidi (tudi prek povezave), bere ostalo, pise samo v projekt", { skip: samoLinux("peskovnik bubblewrap (bwrap) je samo Linux") }, async () => {
   const e = await okolje("pravi");
   const scit = path.join(e.dom, "scit");
   mkdirSync(scit, { recursive: true });
@@ -140,7 +141,7 @@ it("A4: na Windows agent z omejenimi mapami ni na voljo (ni peskovnika)", async 
   assert.equal(s.agenti.find((a) => a.id === "agy")?.stanje, "brez-peskovnika");
 });
 
-it("A4: resnicna preverba bwrap ob zaznavi uspe na tem racunalniku", async () => {
+it("A4: resnicna preverba bwrap ob zaznavi uspe na tem racunalniku", { skip: samoLinux("peskovnik bubblewrap (bwrap) je samo Linux") }, async () => {
   const e = await okolje("resnicna");
   const { privzetaPreverba } = await import("./claude-naloge.server.ts");
   // zares samo preverba peskovnika (/bin/sh -c :); --version agenta tece od N10 tudi v bwrap, a program agenta je tu nadomestek

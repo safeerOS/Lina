@@ -5,7 +5,9 @@
  */
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
-import { closeSync, constants, openSync, readdirSync, readlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, openSync, readFileSync, readdirSync, readlinkSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { jeWindows } from "./platforma.server.ts";
+import { samoLinux } from "./preizkus-platforma.ts";
 import { execFileSync } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
 import { request } from "node:https";
@@ -174,6 +176,12 @@ test("brez zaledja poti ne obstajajo (404); poti gradenj niso na seznamu oddalje
 // ---- Pregled A (zdruzitev 0225): A-11, A-16 ----
 /** Odprti deskriptorji tega procesa, ki kazejo na dano pot (Linux /proc). */
 function odprtiNa(pot: string): number {
+  // naloga 97: Windows nima /proc; tam rename cez datoteko z odprtim rocajem pade (EPERM, izmerjeno: dnevniki/n97/sonda-rename) - 1 = odprta
+  if (jeWindows()) {
+    const zacasna = `${pot}.preverba-rocaja`;
+    writeFileSync(zacasna, readFileSync(pot));
+    try { renameSync(zacasna, pot); return 0; } catch { unlinkSync(zacasna); return 1; }
+  }
   let n = 0;
   for (const fd of readdirSync("/proc/self/fd")) {
     try {
@@ -189,6 +197,11 @@ test("A-11: odjemalec prekine pred posiljanjem APK: deskriptor se zapre, zahteva
   const dir = await mkdtemp(path.join(tmpdir(), "lk-grad-a11-"));
   const apk = path.join(dir, "zakasnjen.apk");
   writeFileSync(apk, "APK-VSEBINA");
+  // kontrola merila (naloga 97): odprt rocaj je zaznan, zaprt ni
+  const kontrola = openSync(apk, "r");
+  assert.equal(odprtiNa(apk), 1, "merilo odprtih rocajev ne zazna odprtega");
+  closeSync(kontrola);
+  assert.equal(odprtiNa(apk), 0);
   const sha = createHash("sha256").update("APK-VSEBINA").digest("hex");
   let poklicano = false;
   const s = await streznik({ apk: async () => { poklicano = true; await new Promise((r) => setTimeout(r, 300)); return { id: "0123456789abcdef", pot: apk, sha256: sha, velikost: 11, paket: "si.safeer.lina" }; } });
@@ -210,7 +223,7 @@ test("A-11: odjemalec prekine pred posiljanjem APK: deskriptor se zapre, zahteva
   }
 });
 
-test("A-16: pot APK, ki ni navadna datoteka (FIFO), se zavrne takoj, brez branja", async () => {
+test("A-16: pot APK, ki ni navadna datoteka (FIFO), se zavrne takoj, brez branja", { skip: samoLinux("FIFO (mkfifo) na Windows ne obstaja") }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-grad-a16-"));
   const fifo = path.join(dir, "cev.apk");
   execFileSync("mkfifo", [fifo]);

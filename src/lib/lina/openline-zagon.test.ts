@@ -4,6 +4,7 @@
  * v zacasnih mapah. Vse vrednosti so izmisljene (brez osebnih podatkov in brez nizov CA+hex).
  */
 import assert from "node:assert/strict";
+import { jeWindows } from "./platforma.server.ts";
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -217,7 +218,9 @@ describe("openline-zagon.server in openline-start.mjs", () => {
       const potOkolja = path.join(ok.root, "openline", "okolje.json");
       const surovoOkolje = readFileSync(potOkolja, "utf8");
       const kljuciOkolja = JSON.parse(surovoOkolje) as string[];
-      assert.deepEqual(kljuciOkolja, PRICAKOVANI_KLJUCI_OKOLJA);
+      // naloga 97: libuv na Windows otroku vedno doda »required_vars« (process.c), tudi ko je env podan izrecno - niso iz okolja Line
+      const LIBUV_WINDOWS = new Set(["HOMEDRIVE", "HOMEPATH", "LOGONSERVER", "PATH", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "USERDOMAIN", "USERNAME", "USERPROFILE", "WINDIR"]);
+      assert.deepEqual(jeWindows() ? kljuciOkolja.filter((k: string) => !LIBUV_WINDOWS.has(k.toUpperCase())) : kljuciOkolja, PRICAKOVANI_KLJUCI_OKOLJA);
       assert.equal(surovoOkolje.includes(shranjeno.kljuc), false, "kljuc API ne sme biti zapisan kot vrednost");
       assert.equal(surovoOkolje.includes(ZETON_LINA), false, "zeton ne sme biti zapisan");
 
@@ -400,7 +403,7 @@ describe("openline-zagon.server in openline-start.mjs", () => {
         }),
         (err: unknown) => {
           assert.ok(err instanceof Error);
-          assert.equal(err.message, "OpenLine se ni pripravil");
+          assert.equal(err.message, "izhod");
           const kljuc = sled1.zadnjeOpcije()?.env?.HTTP_GATEWAY_API_KEY;
           assert.ok(typeof kljuc === "string" && kljuc.length >= 32);
           preveriBrezSkrivnosti(err.message, okPadec.baza, kljuc);
@@ -422,7 +425,7 @@ describe("openline-zagon.server in openline-start.mjs", () => {
         }),
         (err: unknown) => {
           assert.ok(err instanceof Error);
-          assert.equal(err.message, "OpenLine se ni pripravil");
+          assert.equal(err.message, "rok");
           const kljuc = sled2.zadnjeOpcije()?.env?.HTTP_GATEWAY_API_KEY;
           assert.ok(typeof kljuc === "string" && kljuc.length >= 32);
           preveriBrezSkrivnosti(err.message, okMolci.baza, kljuc);
@@ -726,7 +729,7 @@ describe("openline-zagon.server in openline-start.mjs", () => {
           dataDir: () => dataMapa,
           zazeni: sled.zazeni,
         }),
-        Error,
+        /^Error: zapis$/, // naloga 33: vzrok, ne surova napaka
       );
       assert.equal(sled.pidi.length, 1);
       assert.equal(await pocakajPogoj(() => !aliProcesZivi(sled.pidi[0]), 2000), true, "otrok mora biti ustavljen");

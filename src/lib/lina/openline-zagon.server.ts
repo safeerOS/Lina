@@ -32,7 +32,8 @@ export type Odvisnosti = {
   zazeni: (ukaz: string, args: string[], opcije: SpawnOptions) => ChildProcess;
   izvrsljivo: () => string;
   korenOpenLine: () => string | null;
-  zaganjalnik: () => string;
+  /** Pot zaganjalnika za koren paketa OpenLine (brez korena: razvojna pot). */
+  zaganjalnik: (koren?: string) => string;
   pripraviLino: (root: string) => Promise<PripravaLine>;
   dataDir: (root: string) => string;
   prostaVrata: (naslov: string) => Promise<number>;
@@ -81,6 +82,21 @@ function jeZasebenIpv4(v: unknown): v is string {
     if (Number(del) > 255) return false;
   }
   return zasebenNaslov(v);
+}
+
+/** Ime zaganjalnika: v paketu je v korenu OpenLine (extraResources lupine -> lina/openline/), v razvoju ob tej datoteki. */
+export const IME_ZAGANJALNIKA = "openline-start.mjs";
+
+/**
+ * Naloga 16: zaganjalnik iz korena OpenLine (LINA_OPENLINE_DIR), ne iz import.meta.url. Po gradnji je ta koda v svezenju
+ * (.output/server/_ssr/router-*.mjs), kjer zaganjalnika ni; otrok se je takoj koncal (»OpenLine se ni pripravil pravocasno«).
+ */
+export function zaganjalnikZaKoren(koren?: string): string {
+  if (koren) {
+    const vPaketu = path.join(koren, IME_ZAGANJALNIKA);
+    if (fs.existsSync(vPaketu)) return vPaketu;
+  }
+  return privzetiZaganjalnik();
 }
 
 function privzetiZaganjalnik(): string {
@@ -195,13 +211,33 @@ async function ustaviOtroka(otrok: ChildProcess, rokMs: number): Promise<void> {
 /** Okno zivosti po zapisu nastavitev (ms): otrok, ki v tem casu umre, ni javljen kot pripravljen. */
 const OKNO_ZIVOSTI_MS = 150;
 
+/** Naloga 33: vzrok iz stderr otroka - samo znani vzorci postanejo kratka koda, besedilo stderr se nikoli ne shrani (lahko ima skrivnost). */
+export function vzrokIzStderr(kos: string): string | null {
+  if (/EADDRINUSE/.test(kos)) return "vrata zasedena";
+  if (/EACCES|EPERM/.test(kos)) return "dovoljenje";
+  if (/ERR_MODULE_NOT_FOUND|Cannot find (module|package)/.test(kos)) return "manjka modul";
+  return null;
+}
+
+/**
+ * Naloga 33: vzrok, zakaj se otrok ni pripravil (lastnik na testnem PC je videl samo »se ni pripravil pravocasno«): izhodna koda
+ * zaganjalnika (2 = brez poti, 3 = uvoz OpenLine ni uspel), znan vzorec v stderr, rok ali napaka zagona. Vedno kratka koda.
+ */
+export function vzrokIzhoda(koda: number | null, signal: NodeJS.Signals | null, stderr: string | null): string {
+  if (stderr) return stderr;
+  if (koda === 2) return "zaganjalnik";
+  if (koda === 3) return "uvoz";
+  return signal ? "ustavljen" : "izhod";
+}
+
 function pocakajPripravljenost(
   otrok: ChildProcess,
   zbiralnik: ZbiralnikIzpisa,
   rokMs: number,
+  vzrokStderr: () => string | null = () => null,
 ): Promise<void> {
   if (!otrok.stdout || otrok.exitCode !== null || otrok.signalCode !== null) {
-    return Promise.reject(new Error("OpenLine se ni pripravil"));
+    return Promise.reject(new Error(otrok.exitCode !== null || otrok.signalCode !== null ? vzrokIzhoda(otrok.exitCode, otrok.signalCode, vzrokStderr()) : "zagon"));
   }
   const stdout = otrok.stdout;
   return new Promise((resolve, reject) => {
@@ -218,11 +254,11 @@ function pocakajPripravljenost(
       pocisti();
       resolve();
     };
-    const neuspeh = () => {
+    const neuspeh = (vzrok: string) => {
       if (koncano) return;
       koncano = true;
       pocisti();
-      reject(new Error("OpenLine se ni pripravil"));
+      reject(new Error(vzrok));
     };
     const obPodatkih = (kos: Buffer | string) => {
       zbiralnik.dodaj(kos);
@@ -230,11 +266,14 @@ function pocakajPripravljenost(
         uspeh();
       }
     };
-    const obIzhodu = () => neuspeh();
-    const obNapaki = () => neuspeh();
+    // stderr pride lahko za dogodkom exit: kratko okno, da se vzorec (npr. EADDRINUSE) se prebere
+    const obIzhodu = (koda: number | null, signal: NodeJS.Signals | null) => {
+      setTimeout(() => neuspeh(vzrokIzhoda(koda, signal, vzrokStderr())), 50); // brez unref: sicer se zanka dogodkov konca pred zavrnitvijo
+    };
+    const obNapaki = () => neuspeh("zagon");
 
     const rok = Number.isFinite(rokMs) && rokMs > 0 ? rokMs : PRIVZETI_ROK_PRIPRAVLJENOSTI_MS;
-    const casovnik = setTimeout(neuspeh, rok);
+    const casovnik = setTimeout(() => neuspeh("rok"), rok);
     casovnik.unref?.();
 
     stdout.on("data", obPodatkih);
@@ -249,7 +288,7 @@ export function privzeteOdvisnosti(delne?: Partial<Odvisnosti>): Odvisnosti {
     zazeni: delne?.zazeni ?? ((ukaz, args, opcije) => spawn(ukaz, args, opcije)),
     izvrsljivo: delne?.izvrsljivo ?? (() => process.execPath),
     korenOpenLine: delne?.korenOpenLine ?? (() => null),
-    zaganjalnik: delne?.zaganjalnik ?? privzetiZaganjalnik,
+    zaganjalnik: delne?.zaganjalnik ?? zaganjalnikZaKoren,
     pripraviLino:
       delne?.pripraviLino ??
       (async () => {
@@ -289,6 +328,11 @@ export async function zagotoviOpenLine(
   const koren = path.resolve(surovKoren);
   const vstopna = path.join(koren, "dist", "index.js");
   if (!fs.existsSync(vstopna)) {
+    throw new Error("OpenLine ni v paketu");
+  }
+  // naloga 16: brez zaganjalnika se otrok takoj konca; jasna napaka namesto cakanja na rok pripravljenosti
+  const zaganjalnik = o.zaganjalnik(koren);
+  if (!fs.existsSync(zaganjalnik)) {
     throw new Error("OpenLine ni v paketu");
   }
 
@@ -333,7 +377,8 @@ export async function zagotoviOpenLine(
           s.tekoci = null;
           if (jeOtrokZiv(stari.otrok)) {
             varnoZabelezi(stari.dnevnik, "openline:zamenjava");
-            await ustaviOtroka(stari.otrok, stari.rokUstavitveMs);
+            // naloga 33: vsak neuspeh ima vzrok
+            await ustaviOtroka(stari.otrok, stari.rokUstavitveMs).catch(() => { throw new Error("zamenjava"); });
           }
         }
 
@@ -353,8 +398,9 @@ export async function zagotoviOpenLine(
         const kljuc = novKljucApi();
 
         // 5. Strogo omejeno okolje otroka (brez dedovanja process.env).
-        const dovoljeni = await o.dovoljeni(root);
-        const okolje = sestaviOkoljeOpenLine({
+        const dovoljeni = await o.dovoljeni(root).catch(() => { throw new Error("priprava"); });
+        let okolje: Record<string, string>;
+        try { okolje = sestaviOkoljeOpenLine({
           kljucApi: kljuc,
           naslov,
           vrata,
@@ -364,7 +410,7 @@ export async function zagotoviOpenLine(
           linaZeton: p.zeton,
           linaOdtis: p.odtis,
           dovoljeni,
-        });
+        }); } catch { throw new Error("priprava"); }
 
         if (s.generacija !== mojaGeneracija) {
           throw new Error("OpenLine se ni pripravil");
@@ -373,7 +419,7 @@ export async function zagotoviOpenLine(
         // 6. Zagon otroka prek zaganjalnika (shell: false, samo sestavljeno okolje).
         varnoZabelezi(o.dnevnik, "openline:zagon");
         try {
-          otrok = o.zazeni(o.izvrsljivo(), [o.zaganjalnik(), vstopna], {
+          otrok = o.zazeni(o.izvrsljivo(), [zaganjalnik, vstopna], {
             env: okolje,
             cwd: koren,
             stdio: ["pipe", "pipe", "pipe"],
@@ -381,7 +427,7 @@ export async function zagotoviOpenLine(
             windowsHide: true,
           });
         } catch {
-          throw new Error("OpenLine se ni pripravil");
+          throw new Error("zagon"); // naloga 33 (slepi pregled): sinhrona napaka spawn ni prekinitev
         }
 
         let otrokKoncan = otrok.exitCode !== null || otrok.signalCode !== null;
@@ -395,20 +441,32 @@ export async function zagotoviOpenLine(
         otrok.stderr?.on("error", () => undefined);
 
         // 7. Stdout v ZbiralnikIzpisa, stderr se samo prazni brez shranjevanja.
+        // naloga 33: stderr se ne shrani; prvih 8 KB se samo pregleda za znan vzorec (kratka koda vzroka)
+        let vzrokStderr: string | null = null;
+        let pregledano = 0;
         if (otrok.stderr) {
-          otrok.stderr.on("data", () => undefined);
+          otrok.stderr.on("data", (kos: Buffer | string) => {
+            if (vzrokStderr || pregledano > 8192) return;
+            const del = String(kos).slice(0, 8192);
+            pregledano += del.length;
+            vzrokStderr = vzrokIzStderr(del);
+          });
         }
         const zbiralnik = new ZbiralnikIzpisa();
-        await pocakajPripravljenost(otrok, zbiralnik, o.rokPripravljenostiMs);
+        try {
+          await pocakajPripravljenost(otrok, zbiralnik, o.rokPripravljenostiMs, () => vzrokStderr);
+        } catch (e) {
+          varnoZabelezi(o.dnevnik, `openline:ni-pripravljen:${e instanceof Error ? e.message : "?"}`);
+          throw e;
+        }
 
         // Po pripravljenosti nadaljnji stdout praznimo, da se cev ne zapolni.
         if (otrok.stdout) {
           otrok.stdout.on("data", () => undefined);
         }
 
-        if (s.generacija !== mojaGeneracija || otrokKoncan) {
-          throw new Error("OpenLine se ni pripravil");
-        }
+        if (s.generacija !== mojaGeneracija) throw new Error("OpenLine se ni pripravil");
+        if (otrokKoncan) throw new Error("izhod"); // naloga 33: otrok je umrl, ne prekinitev
 
         // 8. Preverbe razclenjenega izpisa (vrata in gostitelj se morata ujemati).
         const najdenNaslov = zbiralnik.naslov();
@@ -427,11 +485,14 @@ export async function zagotoviOpenLine(
         }
 
         // 9. Zapis nastavitev OpenLine v Lino (ob napaki ustavi otroka in vrzi naprej).
+        // naloga 33 (slepi pregled): napaka zapisa (poln disk, mapa ni mapa) dobi vzrok namesto obcega »se ni zagnal«
         await zapisiOpenLineNotranje(root, {
           vrata,
           odtis: najdenOdtis,
           kljuc,
           naslov,
+        }).catch((e: unknown) => {
+          throw new Error((e as NodeJS.ErrnoException)?.code === "ENOSPC" ? "disk poln" : "zapis");
         });
 
         // Dogodek 'exit' pride sele v naslednjih krogih zanke dogodkov: otrok, ki umre med zapisom, je lahko se »ziv«
@@ -449,9 +510,8 @@ export async function zagotoviOpenLine(
           }, OKNO_ZIVOSTI_MS);
           zivOtrok.once("exit", obIzhoduOkna);
         });
-        if (s.generacija !== mojaGeneracija || otrokKoncan || umrlVOknu || !jeOtrokZiv(otrok)) {
-          throw new Error("OpenLine se ni pripravil");
-        }
+        if (s.generacija !== mojaGeneracija) throw new Error("OpenLine se ni pripravil");
+        if (otrokKoncan || umrlVOknu || !jeOtrokZiv(otrok)) throw new Error("izhod");
 
         // 10. Zapomni stanje; ob poznejsem izhodu tece postane false (brez ponovnega zagona).
         const zapis: TekociProces = {

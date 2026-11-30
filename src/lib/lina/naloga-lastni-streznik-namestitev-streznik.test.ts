@@ -5,11 +5,12 @@
  * Pravi preizkus z dockerjem je loceno (pravi-preizkus-2.ts). Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtempSync, existsSync, readFileSync, rmSync, statSync, writeFileSync, readdirSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { pogovorBrain, readBrain } from "./keys.server.ts";
 import { argumentiCompose, razberiAdminIzKonfiguracije, jeVarenCompose } from "./lastni-streznik-namestitev.ts";
@@ -20,10 +21,22 @@ process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
 const ZETON = "t".repeat(64);
 const ENOTNI = `freellmapi-${"K".repeat(40)}`;
 const DA = { soglasje: true } as const;
-let staroOkolje: string | undefined = process.env.LINA_DATA;
+const OKOLJE = ["OPENROUTER_API_KEY", "XAI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "LINA_DATA"];
+const shranjenoOkolje: Record<string, string | undefined> = {};
+
+beforeEach(() => {
+  for (const ime of OKOLJE) {
+    shranjenoOkolje[ime] = process.env[ime];
+    if (ime !== "LINA_DATA") delete process.env[ime];
+  }
+});
+
 afterEach(() => {
-  if (staroOkolje === undefined) delete process.env.LINA_DATA;
-  else process.env.LINA_DATA = staroOkolje;
+  for (const ime of OKOLJE) {
+    const vr = shranjenoOkolje[ime];
+    if (vr === undefined) delete process.env[ime];
+    else process.env[ime] = vr;
+  }
 });
 
 async function nova(): Promise<{ dir: string; token: string }> {
@@ -108,7 +121,7 @@ const vsebina = (dir: string) => ({
   env: readFileSync(path.join(dir, "freellmapi", ".env"), "utf8"),
   config: readFileSync(path.join(dir, "freellmapi", "freellmapi.config.json"), "utf8"),
 });
-const dovoljenja = (pot: string) => statSync(pot).mode & 0o777;
+const dovoljenja = (pot: string) => statSync(pot).mode;
 
 describe("namestitev: srecna pot", () => {
   it("ustvari datoteke z dovoljenji 600, zazene docker, vzame kljuc in ga shrani samo za pogovor", async () => {
@@ -117,8 +130,8 @@ describe("namestitev: srecna pot", () => {
     const izid = await namestiLastniStreznik(DA, token, dir, odv);
     assert.deepEqual(izid, { ok: true, naslov: "http://127.0.0.1:3191/v1", vrata: 3191, novoNamescen: true });
     const mapa = path.join(dir, "freellmapi");
-    assert.equal(dovoljenja(mapa), 0o700);
-    for (const ime of ["docker-compose.yml", ".env", "freellmapi.config.json"]) assert.equal(dovoljenja(path.join(mapa, ime)), 0o600, ime);
+    assertNacin(dovoljenja(mapa), 0o700);
+    for (const ime of ["docker-compose.yml", ".env", "freellmapi.config.json"]) assertNacin(dovoljenja(path.join(mapa, ime)), 0o600, ime);
     const v = vsebina(dir);
     assert.deepEqual(jeVarenCompose(v.compose), { ok: true });
     assert.match(v.env, /^ENCRYPTION_KEY=[a-f0-9]{64}\nPORT=3191\nHOST_BIND=127\.0\.0\.1\n$/);

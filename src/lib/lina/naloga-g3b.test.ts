@@ -3,6 +3,8 @@
  * pripravili, zato je pozdrav prvega klica sel v glas posrednika. Priprava glasu ob zagonu, stevilo stalnih stavkov
  * in zakljucek klica samo iz stalnih stavkov. Brez pravega omrezja; komentarji so brez sumnikov.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";

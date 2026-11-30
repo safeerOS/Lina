@@ -13,6 +13,7 @@ import { lstat, open, readdir } from "node:fs/promises";
 import path from "node:path";
 import { jeSkrivnost } from "./spomin.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const PREGLED_PROJEKTA_NASTAVITVE = "pregled-projekta.json";
 export const MEJA_ZNAKOV_PREGLEDA = 1200;
@@ -47,7 +48,7 @@ async function preberiDatotekoVarno(pot: string): Promise<string | null> {
   if (!st.isFile() || st.size > MEJA_BRANJA_B) return null;
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch {
     return null;
   }
@@ -83,7 +84,7 @@ export async function jePregledProjektaVklopljen(dir?: string): Promise<boolean>
   if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return false;
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch {
     return false;
   }
@@ -183,10 +184,7 @@ export async function zaznajPregledProjekta(mapa: string): Promise<PregledProjek
     if (/kotlin|build\.gradle\.kts/i.test(vsebina) || ima("build.gradle.kts") || ima("settings.gradle.kts")) jeziki.add("Kotlin");
     if (/java|android/i.test(vsebina) || ima("build.gradle")) jeziki.add(/android/i.test(vsebina) ? "Android/Java" : "Java");
     testnaOrodja.add(/junit/i.test(vsebina) ? "Gradle / JUnit" : "Gradle test");
-    const gw = ima("gradlew") ? "./gradlew" : "gradle";
-    dodajUkaz(`${gw} test`);
-    if (/android/i.test(vsebina)) dodajUkaz(`${gw} testDebugUnitTest`);
-    else dodajUkaz(`${gw} check`);
+    // naloga 49 (odlocitev lastnika 19. 11. 2026): Gradle se lokalno ne poganja - preizkusi Androida gredo na CI (gradnja.yml), zato tu ni ukaza
   }
 
   // 3. Python

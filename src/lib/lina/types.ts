@@ -378,6 +378,10 @@ export type CallSession = {
   odsotnostPovedana?: string[];
   /** Vaja klica iz programa: ne gre med prave klice in narocila. */
   vaja?: boolean;
+  /** Klic je sprejela Lina na telefonu (sinhron-telefon.json, naloga 17); na racunalniku je samo za branje. */
+  izvor?: "telefon";
+  /** Telefon je konec prepisa odrezal zaradi meje velikosti. */
+  prepisOkrnjen?: boolean;
   /** Ime datoteke zapiska tega klica v mapi zapiskov (samo ime, brez poti); dopolnitev klica prepise isti zapisek. */
   zapisek?: string;
   /** Dobeseden zapis govora klicatelja (izbirni dodatek Soniox). */
@@ -470,7 +474,7 @@ export type BrainProvider = "gemini" | "vertex" | "openai" | "claude" | "grok" |
 /**
  * Privzeti modeli, preverjeni proti javni dokumentaciji ponudnikov 24. 11. 2026: gemini-2.0-flash ugasnjen (1. 6. 2026),
  * gpt-4.1-mini zastarel (nadomestek gpt-6-luna), claude-sonnet-4-5 se umakne 30. 11. 2026 (lastnik: claude-sonnet-5-5).
- * Ce ponudnik model kljub temu ne pozna, Lina sama izbere delujocega (samodejni-model.server.ts).
+ * Ce ponudnik model kljub temu ne pozna, Lina sama izbere delujocega (samodejni-model.server.ts). Umaknjeni Claude: UMAKNJENI_MODELI_CLAUDE.
  */
 export const DEFAULT_BRAIN_MODELS: Record<BrainProvider, string> = {
   gemini: "gemini-3.8-flash",
@@ -503,6 +507,40 @@ export const PRIPOROCENI_MODELI: Record<Exclude<BrainProvider, "custom">, readon
 };
 
 /**
+ * Umaknjeni modeli Claude in naslednik po uradni tabeli Anthropic (platform.claude.com/docs/en/about-claude/model-deprecations,
+ * prebrano 26. 11. 2026). `umik` = datum umika; preslikava velja DNI_PRED_UMIKOM pred njim (prej lastnikova izbira ostane). Samo ID-ji, ki jih tabela
+ * izrecno nasteje (claude-sonnet-4, claude-opus-4-1 brez datuma tabela ne omenja: zanje velja zamenjava ob 404).
+ * claude-mythos-preview nima naslednika v tabeli, zato ga ni.
+ */
+export const UMAKNJENI_MODELI_CLAUDE: Readonly<Record<string, { naslednik: string; umik: string }>> = {
+  "claude-sonnet-4-5": { naslednik: "claude-sonnet-5-5", umik: "2026-11-30" },
+  "claude-sonnet-4-5-20250929": { naslednik: "claude-sonnet-5-5", umik: "2026-11-30" },
+  "claude-opus-4-5": { naslednik: "claude-opus-5-5", umik: "2027-01-22" },
+  "claude-opus-4-5-20251101": { naslednik: "claude-opus-5-5", umik: "2027-01-22" },
+  "claude-opus-4-1-20250805": { naslednik: "claude-opus-4-8", umik: "2026-08-05" },
+  "claude-opus-4-20250514": { naslednik: "claude-opus-4-8", umik: "2026-06-15" },
+  "claude-sonnet-4-20250514": { naslednik: "claude-sonnet-5-5", umik: "2026-06-15" },
+  "claude-3-7-sonnet-20250219": { naslednik: "claude-sonnet-5-5", umik: "2026-02-19" },
+  "claude-3-5-haiku-20241022": { naslednik: "claude-haiku-4-5-20251001", umik: "2026-02-19" },
+  "claude-3-haiku-20240307": { naslednik: "claude-haiku-4-5-20251001", umik: "2026-04-20" },
+};
+
+/**
+ * Preslikava velja 7 dni pred umikom: preslikava tece samo ob zagonu, pot z orodji (orkestrator) pa nima zamenjave ob 404 - Lina,
+ * zagnana teden pred umikom in neprekinjeno tekoca cez datum, bi sicer naloge z orodji izgubila do ponovnega zagona.
+ */
+export const DNI_PRED_UMIKOM = 7;
+
+/** Naslednik modela Claude, ki ga ponudnik na dan `danes` (YYYY-MM-DD) umika (najvec DNI_PRED_UMIKOM pred umikom) ali ga je umaknil; null = ni. */
+export function naslednikUmaknjenegaClaude(model: string, danes: string): string | null {
+  const z = Object.hasOwn(UMAKNJENI_MODELI_CLAUDE, model) ? UMAKNJENI_MODELI_CLAUDE[model] : undefined;
+  if (!z) return null;
+  const od = new Date(`${z.umik}T00:00:00Z`);
+  od.setUTCDate(od.getUTCDate() - DNI_PRED_UMIKOM);
+  return danes >= od.toISOString().slice(0, 10) ? z.naslednik : null;
+}
+
+/**
  * Brezplacni modeli OpenRouter (lastnik 24. 11. 2026): ponudnik lahko pozive uporabi za ucenje, zato so SAMO za asistentko.
  * Siroko za zaporo klicev: vse, kar je videti brezplacno (":free" kjerkoli, openrouter/free...), velja za brezplacno.
  */
@@ -528,6 +566,8 @@ export const PREDLOGI_BREZPLACNIH = [
 ] as const;
 export const PRIVZETI_BREZPLACNI = PREDLOGI_BREZPLACNIH[0];
 export const BREZPLACNI_SAMO_ASISTENTKA = "Brezplačni modeli so samo za asistentko.";
+/** Naloga 81 (POROCILO-56, odprto 0): s podatkom tretjih v oknu (dokumenti, posta, novice, priponke) brezplacni model ni dovoljen tudi s stikalom. */
+export const BREZPLACNI_PODATEK_TRETJIH = "Brezplačni model ni dovoljen, ko so v pogovoru podatki tretjih (dokumenti, pošta, novice ali priponke). Izberite plačljiv model asistentke.";
 
 /** Privzeta lokacija Vertex AI. global deluje za gemini-3-flash-preview. */
 export const DEFAULT_VERTEX_LOCATION = "global";

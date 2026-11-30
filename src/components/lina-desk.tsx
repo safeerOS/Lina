@@ -5,6 +5,7 @@ import { OLiniPanel } from "@/components/opozorilo.tsx";
 import { imeVTozilniku } from "@/lib/lina/ime-tozilnik.ts";
 import { zaShranjevanje } from "@/lib/lina/pravila-shranjevanje.ts";
 import { BraveKljuc } from "@/components/brave-kljuc.tsx";
+import { kopirajBesedilo } from "@/lib/lina/odlozisca.ts";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { dodajBesedilo, MEJA_DOKUMENTA_BAJTOV, MEJA_ZNANJA, preberiDokument } from "@/lib/lina/znanje-besedilo.ts";
@@ -12,6 +13,7 @@ import { ZnanjeDatoteke } from "@/components/znanje-datoteke.tsx";
 import { sporociloNapake, sporociloStreznika, t, type Beseda } from "@/lib/lina/besedila.ts";
 import { jePredHiso, PRED_HISO } from "@/lib/lina/paket.ts";
 import { PoveziTelefon } from "@/components/povezi-telefon.tsx";
+import { oznakaLinije, type TelefonLinije } from "@/lib/lina/oznaka-linije.ts";
 import { casKlica, korakiNastavitve, uraGlave, stanjeKlica, vstavi, type RazdelekLine } from "@/lib/lina/ui-videz.ts";
 import { FOKUS, GUMB, GUMB_OBROBA, GUMB_SIGNAL, IZBIRA, NAMIG, OZNAKA_POLJA, PLOSCA, POLJE, Podrazdelek, Razdelek, StanjeNalaganja, StanjeNapaka, StanjePrazno, Znacka } from "@/components/ui-lina.tsx";
 import { SpominLastnika } from "@/components/spomin-lastnika.tsx";
@@ -22,19 +24,28 @@ import { PotNaslova } from "@/components/pot-naslova.tsx";
 import { TwilioRacun } from "@/components/twilio-racun.tsx";
 import { NujnoOznaka } from "@/components/nujno-oznaka.tsx";
 import { NujniKlici } from "@/components/nujni-klici.tsx";
+import { PrepisKlica, ZnackaTelefon } from "@/components/klic-telefon.tsx";
 import { Avtonomija } from "@/components/avtonomija.tsx";
+import { KopijePrepisov } from "@/components/kopije-prepisov.tsx";
 import { ModelAsistentke } from "@/components/model-asistentke.tsx";
+import { KljuciNaprav } from "@/components/kljuci-naprav.tsx";
 import { tM } from "@/lib/lina/besedila-mozgani.ts";
 import { SonioxNastavitve } from "@/components/soniox-nastavitve.tsx";
-import { posodobiLinoFn, posodobiPaketFn, stanjeDodatkovFn, stanjeDrugihPaketovFn, stanjePosodobitveFn } from "@/lib/lina/functions.ts";
+import { nastaviSamodejnoPosodobitevFn, obvestiloPosodobitveFn, posodobiLinoFn, posodobiPaketFn, stanjeDodatkovFn, stanjeDrugihPaketovFn, stanjePosodobitveFn } from "@/lib/lina/functions.ts";
 import { StraniNastavitve } from "@/components/strani-nastavitve.tsx";
 import { DovoljenjaNastavitve } from "@/components/dovoljenja-nastavitve.tsx";
 import { NarocilaNastavitve } from "@/components/narocila-nastavitve.tsx";
 import type { IzidPosodobitve, RazlogZavrnitve, StanjePaketa, StanjePosodobitve } from "@/lib/lina/posodobitev.server.ts";
 import { GOVOR_MODELI } from "@/lib/lina/govor-model.ts";
 import { razvrstiKlice } from "@/lib/lina/tajnica.ts";
-import { OMNIROUTE_PRIVZETI_NASLOV } from "@/lib/lina/omniroute.ts";
-import { stanjeOmnirouteFn, shraniOmnirouteFn, pozabiOmnirouteFn, logoutFn, setupOwnerFn, phoneTurn, publishLine, speak, saveBrainFn, checkBrainFn, chooseStorageFn, savePravilaFn, dodajVrzelFn, vajaKlicaFn, preberiSpletFn, preberiPredlogFn, potekSpletaFn, potrdiPredlogFn, zavrziPredlogFn, pogledMapeZapiskovFn, izberiMapoZapiskovFn, odpriMapoZapiskovFn, seznamZapiskovFn, preberiZapisekFn, preberiPosnetekFn, zdruziZapiskeFn, povzetekKlicateljaFn } from "@/lib/lina/functions.ts";
+import { OMNIROUTE_NE_TECE, OMNIROUTE_PRIVZETI_NASLOV } from "@/lib/lina/omniroute.ts";
+import type { StanjeNamestitve } from "@/lib/lina/omniroute-namestitev.server.ts";
+import { jeLokalniPrivzeti, OmniRouteNamestitev } from "@/components/omniroute-namestitev.tsx";
+import { LokalniMozgani } from "@/components/lokalni-mozgani.tsx";
+import { PrimerjavaMozganov, RazvrscanjePoste } from "@/components/primerjava-mozganov.tsx";
+import { KajPotrebujeStikalo, StanjePovezavPregled } from "@/components/lina2/kaj-potrebuje-tebe.tsx";
+import { MejaPorabeKartica } from "@/components/lina2/poraba.tsx";
+import { stanjeOmnirouteFn, shraniOmnirouteFn, pozabiOmnirouteFn, stanjeNamestitveOmnirouteFn, namestiOmnirouteFn, odstraniOmnirouteFn, preveriOmnirouteFn, readBrainFn, logoutFn, setupOwnerFn, phoneTurn, publishLine, speak, saveBrainFn, checkBrainFn, chooseStorageFn, savePravilaFn, dodajVrzelFn, vajaKlicaFn, preberiSpletFn, preberiPredlogFn, potekSpletaFn, potrdiPredlogFn, zavrziPredlogFn, pogledMapeZapiskovFn, izberiMapoZapiskovFn, odpriMapoZapiskovFn, seznamZapiskovFn, preberiZapisekFn, preberiPosnetekFn, zdruziZapiskeFn, povzetekKlicateljaFn } from "@/lib/lina/functions.ts";
 import type { MapaZapiskov, Zapisek, ZapisekVsebina } from "@/lib/lina/zapiski.ts";
 import { delezKratkih } from "@/lib/lina/povzetek.ts";
 import { DEFAULT_BRAIN_MODELS, DEFAULT_VERTEX_LOCATION, IME_PONUDNIKA, type BrainProvider, type BrainPublic, type CallSession, type Catalog, type LinijaZGlasom, type Material, type Pravila, type Predlog, type Product, type StorageView, type Vrzel, type ZapisVaje } from "@/lib/lina/types.ts";
@@ -47,6 +58,9 @@ import { Podokna } from "@/components/podokna.tsx";
 import { CiscenjeZvokaStikalo, MotivacijaStikalo, SamodejniZagonStikalo, SamoucenjeStikalo, SpominPogovorovStikalo } from "@/components/lina2/mediji.tsx";
 import { StrokeKartica } from "@/components/lina2/stroke-kartica.tsx";
 import { UcenjeLHStikalo } from "@/components/lina2/ucenje-lh-kartica.tsx";
+import { IzbiraMozganovStikalo } from "@/components/lina2/izbira-mozganov.tsx";
+import { ZapomniNastavitve } from "@/components/lina2/zapomni-nastavitve.tsx";
+import { TestniPcKartica } from "@/components/lina2/testni-pc.tsx";
 import { GradnjeStikalo } from "@/components/lina2/racunalnik.tsx";
 import { ObvestilaNastavitve } from "@/components/lina2/obvestila-nastavitve.tsx";
 import {
@@ -56,6 +70,7 @@ import {
   type PodoknoNastavitev,
   type PodoknoZnanja,
 } from "@/lib/lina/podokna-definicije.ts";
+import { t2 } from "./lina2/besedila.ts";
 
 type Tab = RazdelekLine;
 
@@ -106,6 +121,7 @@ export function LinaDesk({
   vrzeli: vrzeliIn,
   zacetniZavihek,
   vdelan = false,
+  telefonLinije = null,
 }: {
   line: LinijaZGlasom;
   calls: CallSession[];
@@ -119,6 +135,8 @@ export function LinaDesk({
   zacetniZavihek?: RazdelekLine;
   /** Vdelan v okvir: okvir ima lasten meni, zato se vrstica razdelkov ne prikaze. */
   vdelan?: boolean;
+  /** Naloga 16: stanje telefona za oznako linije (okvir ga osvezuje); brez njega oznaka ne trdi »zaprta« pred odgovorom. */
+  telefonLinije?: TelefonLinije | null;
 }) {
   const router = useRouter();
   const [tabIzbran, setTab] = useState<Tab>(zacetniZavihek ?? "klic");
@@ -160,6 +178,7 @@ export function LinaDesk({
   const [opozorilo, setOpozorilo] = useState("");
   const [catalog, setCatalog] = useState<Catalog>(line.catalog);
   const [open, setOpen] = useState(line.open);
+  const oznaka = oznakaLinije(open, telefonLinije);
   const [seconds, setSeconds] = useState(0);
   const [mind, setMind] = useState(brain);
   const [place, setPlace] = useState(storage);
@@ -168,6 +187,10 @@ export function LinaDesk({
   const osnovaPravil = useRef(pravilaIn);
   // Osebni nacin nima zavihka Znanje (poslovno): izbran zavihek, ki ga v tem nacinu ni, pade na »Klic«; »telefon« je v obeh nacinih.
   const tab: Tab = tabIzbran === "telefon" ? "telefon" : veljavenZavihek(tabIzbran, pravila.nacinKlica);
+  // Klic s telefona je samo za branje (naloga 17): ko zapustis njegov prikaz, simulator klica spet dobi Sprejmi/Odlozi.
+  useEffect(() => {
+    if (tab !== "klic") setActive((a) => (a?.izvor === "telefon" ? null : a));
+  }, [tab]);
   const [vrzeli, setVrzeli] = useState(vrzeliIn);
   useEffect(() => {
     if (!line.glas.vTeku) return;
@@ -360,7 +383,11 @@ export function LinaDesk({
             </p>
           ) : null}
           <p className="mt-2 flex flex-wrap gap-2" aria-live="polite">
-            <Znacka ton={open ? "moss" : "brass"}>{open ? t("uiLinijaOdprta") : t("uiLinijaZaprta")}</Znacka>
+            {oznaka.odpreLinijo ? (
+              <button type="button" className={`rounded-full ${FOKUS}`} aria-label={t("linOznakaOdpri")} onClick={() => setTab("linija")}>
+                <Znacka ton="brass">{t(oznaka.kljuc)}</Znacka>
+              </button>
+            ) : <Znacka ton={oznaka.ton === "ok" ? "moss" : "ink"}>{t(oznaka.kljuc)}</Znacka>}
             <Znacka ton="ink">
               {mind.nastavljen
                 ? `${t("uiMozganiNaslov")}: ${mind.provider}`
@@ -560,7 +587,7 @@ export function LinaDesk({
               <div className="text-center">
                 <p className="display text-lg tracking-wide">LINA</p>
                 <p className="text-xs text-[var(--color-brass)]" role="status">
-                  {vTeku ? `${t("uiKlicVTeku")} · ${clock}` : t("uiSlusalkaPripravljena")}
+                  {vTeku ? `${t("uiKlicVTeku")} · ${clock}` : active?.izvor === "telefon" ? t("klicTelefonaSamoBranje") : t("uiSlusalkaPripravljena")}
                 </p>
                 {vTeku ? (
                   <div className="wave mx-auto mt-3 justify-center" aria-hidden="true">
@@ -570,34 +597,10 @@ export function LinaDesk({
                   </div>
                 ) : null}
               </div>
-              <div className="mt-4 flex max-h-64 min-h-24 flex-col gap-2 overflow-y-auto text-sm" aria-live="polite">
-                {(active?.transcript ?? []).length === 0 ? (
-                  <p className="m-auto max-w-[16rem] text-center text-xs text-[var(--color-moss)]">
-                    {t("uiPogovorPrazen")}
-                  </p>
-                ) : null}
-                {(active?.transcript ?? []).map((item, index) => (
-                  <p
-                    className={`max-w-[90%] rounded-2xl px-3 py-2 ${item.role === "lina" ? "self-start bg-[var(--color-surface)]" : "self-end bg-[var(--color-ink-fill)] text-white"}`}
-                    key={`${item.at}-${index}`}
-                  >
-                    {item.text}
-                    {item.razumljeno ? (
-                      <span className="ml-2 text-xs opacity-70">
-                        ({t("zapisekRazumljeno")}
-                        {": "}
-                        {item.razumljeno})
-                      </span>
-                    ) : null}
-                    {typeof item.zaupanje === "number" ? (
-                      <span className="ml-2 text-xs opacity-70">
-                        {t("zaupanjeOznaka")} {item.zaupanje.toFixed(2)}
-                      </span>
-                    ) : null}
-                  </p>
-                ))}
-              </div>
+              <PrepisKlica call={active} />
               <div className="mt-auto pt-4">
+                {active?.izvor === "telefon" ? null : (
+                <>
                 <div className="flex gap-2">
                   <button
                     type="button"
@@ -640,6 +643,8 @@ export function LinaDesk({
                     {t("uiPoslji")}
                   </button>
                 </form>
+                </>
+                )}
               </div>
             </div>
           </div>
@@ -685,7 +690,7 @@ export function LinaDesk({
                 {call.order.materialName}
                 {call.order.quantity ? ` · ${call.order.quantity} kos` : ""}
               </p>
-              <p className="text-xs text-[var(--color-brass)]">{call.order.notes || "Brez mer"}</p>
+              <p className="text-xs text-[var(--color-brass)]">{call.order.notes || t2("deskBrezMer")}</p>
             </article>
           ))}
         </section>
@@ -737,9 +742,8 @@ export function LinaDesk({
       ) : null}
       {tab === "zapiski" ? <ZapiskiPanel onError={setError} /> : null}
       {tab === "telefon" ? (
-        <section className="mt-5 max-w-xl rounded-3xl bg-[var(--color-sheet)] p-5">
-          <PoveziTelefon onError={setError} />
-        </section>
+        // naloga 16: zaslon ima sam dva stolpca (levo nastavitve, desno QR, koda in vnos kode), zato ni ozke kartice
+        <PoveziTelefon onError={setError} />
       ) : null}
       {tab === "linija" ? (
         <section className="mt-5 max-w-xl rounded-3xl bg-[var(--color-sheet)] p-5">
@@ -948,6 +952,73 @@ function Settings({
     if (omZapis?.naslov) setOmNaslovVnos(omZapis.naslov);
     // Odvisnost so VREDNOSTI, ne predmet: osvezitev nalagalnika (vsake 3 s med pripravo glasu) ne sme pobrisati izbire v teku.
   }, [brain.provider, brain.model, brain.projekt, brain.lokacija, omZapis?.naslov]);
+  // Naloga 31: ob izbiri OmniRoute, ki ne tece, Lina vpraša za namestitev (ali zagon) in pokaze korake; uporabnik ne vpisuje nicesar.
+  const [omStanje, setOmStanje] = useState<StanjeNamestitve | null>(null);
+  const [omVprasaj, setOmVprasaj] = useState(false);
+  async function osveziOm(): Promise<StanjeNamestitve | null> {
+    try {
+      const s = await stanjeNamestitveOmnirouteFn();
+      setOmStanje(s);
+      return s;
+    } catch {
+      return null;
+    }
+  }
+  useEffect(() => {
+    if (!omniroute) {
+      setOmVprasaj(false);
+      return;
+    }
+    let konec = false;
+    void (async () => {
+      const s = await osveziOm();
+      if (konec || s?.vTeku) return;
+      const r = await preveriOmnirouteFn({ data: { naslov: omNaslovVnos } }).catch(() => ({ tece: false }));
+      if (konec || r.tece) return;
+      if (jeLokalniPrivzeti(omNaslovVnos)) setOmVprasaj(true);
+      else onError(t("omNeTece"));
+    })();
+    return () => {
+      konec = true;
+    };
+    // Samo ob izbiri ponudnika (ne ob vsakem znaku naslova).
+  }, [omniroute]);
+  useEffect(() => {
+    if (!omStanje?.vTeku) return;
+    const id = setInterval(() => {
+      void osveziOm().then(async (s) => {
+        if (!s || s.vTeku || !s.pripravljeno) return;
+        setOmVprasaj(false);
+        if (s.naslov) setOmNaslovVnos(s.naslov);
+        setNote(t("omPripravljeno"));
+        await readBrainFn().then(onBrain).catch(() => undefined);
+      });
+    }, 1500);
+    return () => clearInterval(id);
+  }, [omStanje?.vTeku]);
+  async function namestiOm() {
+    onError("");
+    setNote("");
+    try {
+      setOmStanje(await namestiOmnirouteFn());
+    } catch (cause) {
+      onError(fault(cause));
+    }
+  }
+  function neNamestiOm() {
+    setOmVprasaj(false);
+    setNote(t("omNeNamestim"));
+  }
+  async function odstraniOm() {
+    onError("");
+    setNote("");
+    try {
+      setOmStanje(await odstraniOmnirouteFn());
+      setNote(t("omOdstranjeno"));
+    } catch (cause) {
+      onError(fault(cause));
+    }
+  }
   async function save(samodejniProjekt?: string) {
     onBusy(true);
     setDela("shrani");
@@ -971,7 +1042,11 @@ function Settings({
       const shranjeno = samodejniProjekt ? t("gpProjektSam") : vertex ? t("uiShranjenoVertex") : next.nastavljen ? t("uiShranjenoKljuc") : t("uiShranjenoBrezKljuca");
       setNote(next.sporociloModela ? `${shranjeno} ${next.sporociloModela}` : shranjeno);
     } catch (cause) {
-      onError(fault(cause));
+      // Naloga 31: OmniRoute ne tece -> vprasanje za namestitev namesto napake (ni shranjen, klici ostanejo na prejsnjem ponudniku).
+      if (omniroute && cause instanceof Error && cause.message === OMNIROUTE_NE_TECE && jeLokalniPrivzeti(omNaslovVnos)) {
+        setOmVprasaj(true);
+        void osveziOm();
+      } else onError(fault(cause));
     } finally {
       onBusy(false);
       setDela("");
@@ -1011,7 +1086,7 @@ function Settings({
           t("uiMozganiVertex")
         ) : (
           <>
-            {t("uiMozganiKljucOpis")}
+            {omniroute ? null : t("uiMozganiKljucOpis")}
             {provider === "openrouter" ? <span className="mt-1 block">{t("uiMozganiOpenRouter")}</span> : null}
             {omniroute ? <span className="mt-1 block">{t("omPonudnikOpis")}</span> : null}
             {brain.shranjeni && brain.shranjeni.length > 0 ? (
@@ -1086,6 +1161,7 @@ function Settings({
         </details>
         {omniroute ? (
           <>
+            <OmniRouteNamestitev stanje={omStanje} vprasaj={omVprasaj} busy={busy} onDa={() => void namestiOm()} onNe={neNamestiOm} onOdstrani={() => void odstraniOm()} />
             <label className={`${OZNAKA_POLJA} sm:col-span-2`} htmlFor="omniroute-naslov">
               {t("omPonudnikNaslov")}
               <input
@@ -1129,7 +1205,8 @@ function Settings({
               />
             </label>
           </>
-        ) : (
+        ) : omniroute && omStanje?.namescen && jeLokalniPrivzeti(omNaslovVnos) ? null : (
+          // Naloga 31: kljuc OmniRoute, ki ga je namestila Lina, ustvari in hrani Lina; polje samo za lasten OmniRoute.
           <label className={`${OZNAKA_POLJA} sm:col-span-2`} htmlFor="kljuc">
             {t("uiKljuc")}
             <input
@@ -1240,6 +1317,7 @@ function StoragePanel({
           {note}
         </p>
       ) : null}
+      <ZapomniNastavitve razred={IZBIRA} />
     </Razdelek>
   );
 }
@@ -1526,12 +1604,8 @@ function MapaZapiskovPanel({ onError }: { onError: (message: string) => void }) 
     }
   }
   async function kopiraj() {
-    try {
-      await navigator.clipboard.writeText(pogled?.mapa ?? "");
-      setNote(t("mapaKopirano"));
-    } catch {
-      setNote("");
-    }
+    const uspeh = await kopirajBesedilo(pogled?.mapa ?? "");
+    setNote(uspeh ? t("mapaKopirano") : "");
   }
   return (
     <Razdelek id="mapa-zapiskov" naslov={t("mapaNaslov")}>
@@ -2264,7 +2338,7 @@ export function Knowledge({
               </label>
             ))}
             <label className="text-sm sm:col-span-2">
-              O delavnici
+              {t2("deskODelavnici")}
               <textarea
                 value={catalog.company.about}
                 onChange={(event) => patchCompany("about", event.target.value)}
@@ -2305,26 +2379,26 @@ export function Knowledge({
           </div>
         ),
         "zn-izdelki": (
-          <div id="zn-izdelki" className="grid gap-3 lg:grid-cols-2">
-            <div>
+          <div id="zn-izdelki" className="grid gap-6 min-w-0 xl:grid-cols-2">
+            <div className="min-w-0">
               <h2 className="display text-2xl">{t("uiKatMateriali")}</h2>
               {catalog.materials.map((material, index) => (
-                <div className="mt-2 grid grid-cols-[1fr_1fr_auto] gap-2" key={`${material.id}-${index}`}>
+                <div className="mt-2 flex flex-col sm:flex-row gap-2 min-w-0 items-center" key={`${material.id}-${index}`}>
                   <input
                     aria-label={t("uiKatImeMateriala")}
                     value={material.name}
                     onChange={(event) => patchMaterial(index, { name: event.target.value })}
-                    className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2"
+                    className="w-full min-w-0 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-ink)]"
                   />
                   <input
                     aria-label={t("uiKatOpombaMateriala")}
                     value={material.note}
                     onChange={(event) => patchMaterial(index, { note: event.target.value })}
-                    className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2"
+                    className="w-full min-w-0 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-ink)]"
                   />
                   <button
                     type="button"
-                    className="rounded-xl px-3 text-sm"
+                    className="shrink-0 rounded-xl px-3 py-2 text-sm hover:bg-[var(--color-surface)] text-[var(--color-signal)] transition-colors"
                     onClick={() =>
                       onChange({
                         ...catalog,
@@ -2338,7 +2412,7 @@ export function Knowledge({
               ))}
               <button
                 type="button"
-                className="mt-2 text-sm"
+                className="mt-3 text-sm font-medium text-[var(--aurora-1)] hover:underline"
                 onClick={() =>
                   onChange({
                     ...catalog,
@@ -2353,25 +2427,25 @@ export function Knowledge({
                   })
                 }
               >
-                {t("uiKatDodajMaterial")}
+                + {t("uiKatDodajMaterial")}
               </button>
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 className="display text-2xl">{t("uiKatIzdelki")}</h2>
               {catalog.products.map((product, index) => (
-                <fieldset className="mt-2 rounded-2xl border border-[var(--color-rule)] p-3" key={`${product.id}-${index}`}>
+                <fieldset className="mt-2 min-w-0 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-sheet)]/50 p-3" key={`${product.id}-${index}`}>
                   <input
                     aria-label={t("uiKatImeIzdelka")}
                     value={product.name}
                     onChange={(event) => patchProduct(index, { name: event.target.value })}
-                    className="w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2"
+                    className="w-full min-w-0 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-ink)]"
                   />
                   <input
                     aria-label={t("uiKatVrstaIzdelka")}
                     value={product.kind}
                     onChange={(event) => patchProduct(index, { kind: event.target.value })}
                     placeholder={t("uiKatVrstaPrimer")}
-                    className="mt-2 w-full rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2"
+                    className="mt-2 w-full min-w-0 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-ink)]"
                   />
                   <div className="mt-2 flex flex-wrap gap-2">
                     {catalog.materials.map((material) => (
@@ -2381,7 +2455,7 @@ export function Knowledge({
                           checked={product.materialIds.includes(material.id) || product.materialIds.includes(material.name)}
                           onChange={() => toggleMaterial(index, material)}
                         />
-                        {material.name || "brez imena"}
+                        {material.name || t2("deskBrezImena")}
                       </label>
                     ))}
                   </div>
@@ -2460,6 +2534,7 @@ export function Knowledge({
           <div id="zn-avtonomija" className="grid gap-5 rounded-3xl bg-[var(--color-sheet)] p-4">
             <h2 className="display text-2xl">{t("samostojnoNaslov")}</h2>
             <Avtonomija onError={onError} />
+            <KopijePrepisov onError={onError} />
           </div>
         ),
         "zn-spomin": (
@@ -2689,11 +2764,13 @@ export function NastavitveVsebina({
               <SamodejniZagonStikalo razred={IZBIRA} />
               <CiscenjeZvokaStikalo razred={IZBIRA} />
               <SpominPogovorovStikalo razred={IZBIRA} />
+              <IzbiraMozganovStikalo razred={IZBIRA} />
               <SamoucenjeStikalo razred={IZBIRA} />
               <UcenjeLHStikalo razred={IZBIRA} />
               <MotivacijaStikalo razred={IZBIRA} />
               <StrokeKartica razred={IZBIRA} />
               <GradnjeStikalo razred={IZBIRA} />
+              <TestniPcKartica razred={IZBIRA} />
               <ObvestilaNastavitve razred={IZBIRA} />
               {pravila.nacinKlica !== "osebna" ? (
                 <label className={`${IZBIRA} mt-2`}>
@@ -3267,6 +3344,10 @@ export function NastavitveVsebina({
           <div className="grid gap-6">
             <Settings brain={mind} busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
             <ModelAsistentke brain={mind} busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
+            <KljuciNaprav busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
+            <LokalniMozgani busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
+            <PrimerjavaMozganov busy={busy} onError={onError} onBusy={onBusy} />
+            <MejaPorabeKartica />
           </div>
         ),
         "nast-shranjevanje": <StoragePanel place={place} busy={busy} onPlace={onPlace} onError={onError} onBusy={onBusy} />,
@@ -3507,7 +3588,7 @@ function Vrzeli({
     <div id="zn-vrzeli" className="rounded-3xl bg-[var(--color-sheet)] p-4">
       <h2 className="display text-2xl">{t("vrzeliNaslov")}</h2>
       <p className="mt-1 text-xs text-[var(--color-moss)]">
-        {"Odprtih: "}
+        {t2("deskOdprtih")}
         {openGaps.length}
       </p>
       {openGaps.length === 0 ? <p className="mt-2 text-sm">{t("vrzeliPrazno")}</p> : null}
@@ -3737,6 +3818,7 @@ function VrsticaKlica({ call, onOdpri }: { call: CallSession; onOdpri: () => voi
             ) : (
               <Znacka ton={stanje.ton}>{t(stanje.oznaka)}</Znacka>
             )}
+            <ZnackaTelefon call={call} />
             {call.kratek ? <Znacka ton="brass">{t("kratekOznaka")}</Znacka> : null}
             {!osebno && call.order.potrditevEposta ? <Znacka ton="moss">{t("potrditevOznaka")}</Znacka> : null}
           </span>
@@ -3849,8 +3931,25 @@ function PosodobitevPanel({ onError }: { onError: (sporocilo: string) => void })
       .finally(() => setDelam(false));
   };
   const naVoljo = stanje?.naVoljo === true ? stanje : null;
+  // naloga 28: stikalo samodejne preverbe (privzeto vklopljeno); dokler stanje ni prebrano, je onemogoceno
+  const [samodejno, setSamodejno] = useState<boolean | null>(null);
+  useEffect(() => {
+    obvestiloPosodobitveFn().then((o) => setSamodejno(o.samodejno)).catch(() => onError(t("posNapaka")));
+  }, []);
+  const preklopiSamodejno = (vklop: boolean) => {
+    nastaviSamodejnoPosodobitevFn({ data: { vklop } })
+      .then((o) => setSamodejno(o.samodejno))
+      .catch(() => onError(t("posNapaka")));
+  };
   return (
     <Razdelek id="nast-posodobitev" naslov={t("posNaslov")} opis={t("posUvod")}>
+      <label className="mb-3 flex max-w-prose items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" checked={samodejno ?? true} disabled={samodejno === null} onChange={(e) => preklopiSamodejno(e.target.checked)} />
+        <span>
+          <span className="font-medium">{t("posSamodejno")}</span>
+          <span className="block text-xs text-[var(--color-moss)]">{t("posSamodejnoOpis")}</span>
+        </span>
+      </label>
       {!stanje ? (
         <p className="text-sm text-[var(--color-moss)]" role="status">{t("posNalagam")}</p>
       ) : !naVoljo ? (
@@ -4041,6 +4140,9 @@ function DodatkiPanel({ pravila, busy, onChange, onSave, onError }: { pravila: P
         ))}
       </ul>
       <p className="mt-2 max-w-prose text-xs text-[var(--color-moss)]">{t("uiDodatkiOpomba")}</p>
+      <RazvrscanjePoste busy={busy} onError={onError} />
+      <KajPotrebujeStikalo busy={busy} onError={onError} />
+      <StanjePovezavPregled />
       <SonioxNastavitve
         vklop={pravila.sonioxVklop === true}
         busy={busy}

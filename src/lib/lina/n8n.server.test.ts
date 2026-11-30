@@ -3,7 +3,10 @@
  * pravi lokalni lazni HTTP streznik n8n na 127.0.0.1, pravi TLS + EC P-256 podpisi telefona, pravi kanal Claude Code in
  * lazni izvajalec Docker (brez pravega Dockerja v peskovniku).
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
+import { zapriSpominBazo } from "./spomin-baza.server.ts";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -244,7 +247,7 @@ function httpsZahteva(vrata: number, cert: string, odtis: string, metoda: string
 }
 
 const premor = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function caka(pogoj: () => boolean, ms = 5000): Promise<void> {
+async function caka(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > konec) throw new Error("rok cakanja potekel");
@@ -273,7 +276,7 @@ describe("n8n: priprava lastnika, shranjevanje ključa in prvi vklop", () => {
       assert.ok(!vsebina.includes(kljuc), "API ključ ne sme biti v čistem besedilu na disku");
       assert.ok(!vsebina.includes(lastnik.password), "geslo ne sme biti v čistem besedilu na disku");
       if (process.platform !== "win32") {
-        assert.equal(statSync(datoteka).mode & 0o777, 0o600, "n8n-racun.json mora imeti pravice 0600");
+        assertNacin(statSync(datoteka).mode, 0o600, "n8n-racun.json mora imeti pravice 0600");
       }
 
       // Drugi klic je idempotenten: ne kliče znova /rest/owner/setup niti /rest/api-keys
@@ -436,6 +439,7 @@ describe("n8n: pogovor z Lino (neposredno in prek oznak modela)", () => {
     } finally {
       nastaviPrivzeteOdvisnostiN8n(prej);
       await mock.zapri();
+      zapriSpominBazo(dir); // naloga 88: na Windows odprte baze ni mogoce izbrisati (EBUSY)
       await rm(dir, { recursive: true, force: true });
     }
   });

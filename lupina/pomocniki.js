@@ -23,6 +23,29 @@ function mapaPodatkov(platforma, env, userData) {
 }
 
 /**
+ * NALOGA-97a (zunanji pregled 2): streznik dobi samo DOVOLJENO okolje, ne celega process.env. Seznam = kar streznik bere
+ * (grep process.env v src in server) in kar poda svojim otrokom (agenti, git, gh, tunel, Caddy; preizkus naloga-97a-lupina-okolje
+ * preveri, da je nadmnozica njihovih seznamov). Ne gredo naprej: NODE_OPTIONS, NODE_TLS_REJECT_UNAUTHORIZED, LD_*, stikala
+ * preizkusov (LINA_TEST_*, LINA_PODROBNI_POTEK, NODE_TEST_CONTEXT), neznani LINA_* in tuje skrivnosti. Windows imena niso
+ * obcutljiva na velike crke (Path, SystemRoot, ComSpec), zato /i.
+ */
+const OKOLJE_STREZNIKA = new RegExp("^(" + [
+  "PATH", "PATHEXT", "HOME", "USER", "USERNAME", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "LC_[A-Z_]+", "TERM", "COLORTERM", "TZ",
+  "TMPDIR", "TEMP", "TMP", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_[A-Z_]+", "DBUS_SESSION_BUS_ADDRESS",
+  "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
+  "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES\\(X86\\)", "PROGRAMW6432",
+  "HTTPS?_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "(GH|GITHUB)_[A-Z_]+", "JAVA_HOME",
+  // adb in emulator (zaslon-naprave.server.ts poda okolje adb): ANDROID_HOME, ANDROID_SDK_ROOT, ANDROID_USER_HOME, ADB_SERVER_PORT ...
+  "ANDROID_[A-Z_]+", "ADB_[A-Z_]+",
+  "TWILIO_AUTH_TOKEN", "(ANTHROPIC|OPENAI|GEMINI|GOOGLE|OPENROUTER|XAI)_API_KEY",
+  "LINA_(LLM|AVTONOMIJA|KANAL_ROK_MS|KERNEL_TOKEN|KONTROLA_TISKA_PYTHON|OSEBNI_ROK_MS|STAVEK_MODEL)",
+].join("|") + ")$", "i");
+
+function okoljeStreznika(env) {
+  return Object.fromEntries(Object.entries(env).filter(([k, v]) => typeof v === "string" && OKOLJE_STREZNIKA.test(k)));
+}
+
+/**
  * Ustavitev streznika. Windows: prosnja prek kanala IPC (streznik pospravi kot ob SIGTERM: OpenLine, tunel, RSDO), ker je tam
  * kill("SIGTERM") trd konec (TerminateProcess) - pospravljanje ne bi steklo in otroci bi ostali brez starsa. Linux: SIGTERM kot
  * doslej (deluje tudi med zagonom, preden je vticnik streznika prijavljen; prosnja IPC bi se takrat izgubila - pregled naloge 15).
@@ -53,6 +76,16 @@ const GLAVA_LUPINE = "x-lina-lupina";
  * izvoru se glava odstrani, tudi ce bi jo nastavila stran. Brez gesla streznik po tem zetonu loci okno Line od drugih lokalnih procesov
  * (ne od zlonamernega procesa istega uporabnika: meja je geslo lastnika, naloga 11 N2).
  */
+/** Naloga 82: isti izvor kot streznik Line (predpona niza ni dovolj: http://127.0.0.1:<vrata>@tuj.example/ je drug gostitelj). */
+function istiIzvor(url, naslov) {
+  if (typeof url !== "string" || !naslov) return false;
+  try {
+    return new URL(url).origin === naslov;
+  } catch {
+    return false;
+  }
+}
+
 function glaveZaStreznik(url, naslov, zeton, glave) {
   const izid = {};
   for (const [k, v] of Object.entries(glave || {})) if (k.toLowerCase() !== GLAVA_LUPINE) izid[k] = v;
@@ -121,4 +154,86 @@ function koncajDovoljen(argv, dodatno, zeton) {
   return crypto.timingSafeEqual(Buffer.from(dan), Buffer.from(zeton));
 }
 
-module.exports = { APP_ID, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen };
+/** NALOGA-58: velikost in polozaj okna (okno-lupine.json v mapi podatkov). Najmanjse okno, ki se ga se da uporabljati. */
+const NAJMANJSE_OKNO = { width: 640, height: 480 };
+const ZAPIS_OKNA = 1;
+
+/**
+ * Stikalo »Zapomni si moje nastavitve vmesnika« iz spomin-vmesnika.json (pise streznik). Datoteke ni (null) = vklopljeno
+ * (privzeto lastnika); prazna, neberljiva ali pokvarjena = izklopljeno, kot na strezniku (spomin-vmesnika.ts razberiSpomin).
+ */
+function smemZapomnitiOkno(besediloSpomina) {
+  if (besediloSpomina === null) return true;
+  try {
+    const z = JSON.parse(besediloSpomina);
+    return !!z && typeof z === "object" && !Array.isArray(z) && (z.zapomni === undefined || z.zapomni === true);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Shranjen polozaj -> meje okna ali null. Samo koncna cela stevila, najmanj NAJMANJSE_OKNO, najvec delovna povrsina zaslona;
+ * okno, ki ni vsaj delno na nobenem povezanem zaslonu (odklopljen monitor), se odpre na privzetem mestu.
+ */
+function oknoZaObnovo(besedilo, delovnePovrsine) {
+  let z;
+  try {
+    z = JSON.parse(besedilo);
+  } catch {
+    return null;
+  }
+  if (!z || typeof z !== "object" || z.v !== ZAPIS_OKNA) return null;
+  const st = (x) => (typeof x === "number" && Number.isFinite(x) ? Math.round(x) : null);
+  const x = st(z.x), y = st(z.y), w = st(z.width), h = st(z.height);
+  if (x === null || y === null || w === null || h === null || !Array.isArray(delovnePovrsine)) return null;
+  const sirina = Math.max(w, NAJMANJSE_OKNO.width);
+  const visina = Math.max(h, NAJMANJSE_OKNO.height);
+  // Naslovna vrstica mora biti na zaslonu (vsaj 80 px), sicer okna ni mogoce premakniti.
+  const zaslon = delovnePovrsine.find((d) => x < d.x + d.width - 80 && x + sirina > d.x + 80 && y >= d.y - 20 && y < d.y + d.height - 80);
+  if (!zaslon) return null;
+  const width = Math.min(sirina, zaslon.width);
+  const height = Math.min(visina, zaslon.height);
+  return {
+    x: Math.min(Math.max(x, zaslon.x), zaslon.x + zaslon.width - width),
+    y: Math.min(Math.max(y, zaslon.y), zaslon.y + zaslon.height - height),
+    width,
+    height,
+    povecano: z.povecano === true,
+  };
+}
+
+/** Zapis za okno-lupine.json iz BrowserWindow.getNormalBounds() (meje brez povecave) in stanja povecave. */
+function zapisOkna(meje, povecano) {
+  return JSON.stringify({ v: ZAPIS_OKNA, x: meje.x, y: meje.y, width: meje.width, height: meje.height, povecano: povecano === true });
+}
+
+/**
+ * Naloga 87 (R4-4): vrata med prostaVrata in vezavo streznika lahko zasede drug uporabnik; pocakajStreznik bi sprejel njegov odgovor in
+ * okno (zeton lupine, mikrofon) bi naložilo njegovo stran. Linux: /proc/net/tcp(6), stanje 0A (LISTEN), stolpec uid. Neznano = false.
+ * Ista logika kot src/lib/lina/vrata-poslusalci.server.ts (lupina ne uvaza TS).
+ */
+function tujPoslusalec(vrata, beri, uid) {
+  const mojUid = uid ?? (typeof process.getuid === "function" ? process.getuid() : -1);
+  if (mojUid < 0) return false;
+  const preberi = beri ?? ((p) => require("fs").readFileSync(p, "utf8"));
+  const cilj = Number(vrata).toString(16).toUpperCase().padStart(4, "0");
+  for (const datoteka of ["/proc/net/tcp", "/proc/net/tcp6"]) {
+    let vsebina;
+    try { vsebina = preberi(datoteka); } catch { continue; }
+    for (const vrstica of String(vsebina).split("\n").slice(1)) {
+      const s = vrstica.trim().split(/\s+/);
+      if (s.length < 8 || s[3] !== "0A" || (s[1].split(":")[1] || "").toUpperCase() !== cilj) continue;
+      // samo zanka ali vsi naslovi (povezave na 127.0.0.1); root ni tuj
+      const naslov = s[1].split(":")[0];
+      const h = naslov.toUpperCase();
+      // kot jeZanka/vse v vrata-poslusalci.server.ts: 127/8, ::1, ::ffff:127.x, 0.0.0.0, ::, ::ffff:0.0.0.0
+      const naZanki = (h.length === 8 && h.slice(6, 8) === "7F") || /^0+$/.test(h) || h === "00000000000000000000000001000000"
+        || (h.startsWith("0000000000000000FFFF0000") && (h.slice(30, 32) === "7F" || h === "0000000000000000FFFF000000000000"));
+      if (naZanki && Number(s[7]) !== mojUid && Number(s[7]) !== 0) return true;
+    }
+  }
+  return false;
+}
+
+module.exports = { APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };

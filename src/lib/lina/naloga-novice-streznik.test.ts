@@ -7,6 +7,7 @@
  * Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -548,7 +549,7 @@ describe("novice: osvezevanje in predpomnilnik", () => {
 
     for (const ime of ["novice.json", "novice-predpomnilnik.json"]) {
       const s = await stat(path.join(dir, ime));
-      assert.equal(s.mode & 0o777, 0o600, ime);
+      assertNacin(s.mode, 0o600, ime);
     }
   });
 
@@ -676,7 +677,7 @@ describe("novice: ocenjevanje z modelom", () => {
     const vidno: Vidno[] = [];
     globalThis.fetch = lazniModel(() => ({ vsebina: deset(8) }), vidno);
     const izid = await noviceOceni(token, dir, odv);
-    assert.deepEqual(izid, { ok: false, sporocilo: "Lina še nima možganov. Izberite ponudnika v Nastavitve → Računalnik in ključi." });
+    assert.deepEqual(izid, { ok: false, sporocilo: "Lina še nima možganov. Izberite ponudnika v Nastavitve → Možgani." });
     assert.equal(vidno.length, 0);
   });
 

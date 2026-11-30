@@ -169,6 +169,11 @@ function obj(v: unknown): Record<string, unknown> {
   return v as Record<string, unknown>;
 }
 
+/** NALOGA-76: »Ustavi vse« ustavi tudi agente, Groka, Kernel in naloge (ustavi-vse.server.ts); napaka tam ne podre ustavitve avtonomije. */
+async function ustaviTekoce(root: string): Promise<void> {
+  await import("./ustavi-vse.server.ts").then((m) => m.ustaviVsePoteke(root)).catch(() => undefined);
+}
+
 function id(v: unknown): string {
   if (typeof v !== "string" || !ID.test(v)) throw napaka("ni-najdeno");
   return v;
@@ -317,6 +322,7 @@ export async function ukazAvtonomije(token: string | null, ukaz: unknown, dir?: 
       if (branje.pokvarjeno) {
         await ponastaviStanje(root, zdaj);
         await zapisiDnevnik(root, { opravilo: "sistem", izid: "nastavitev", razlog: "ustavi-vse" }, zdaj);
+        await ustaviTekoce(root);
         break;
       }
       // Kill switch: od tega trenutka smeAvtonomno zavrne vse, nujni.server.ts ne obvesti in ne prevezuje, cakalna vrsta se izprazni.
@@ -329,6 +335,7 @@ export async function ukazAvtonomije(token: string | null, ukaz: unknown, dir?: 
       });
       await zapisiDnevnik(root, { opravilo: "sistem", izid: "nastavitev", razlog: "ustavi-vse" }, zdaj);
       for (const c of preklicana) await zapisiDnevnik(root, { opravilo: c.vrsta, izid: "preklicano", razlog: "ustavljeno", povezavaId: c.povezavaId }, zdaj);
+      await ustaviTekoce(root);
       break;
     }
     case "nadaljuj": {

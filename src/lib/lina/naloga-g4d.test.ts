@@ -3,6 +3,8 @@
  * zato je Lina ne vprasa. Vidna stevilka iz From je telefon stika ze ob zacetku klica; skrita se vprasa kot prej;
  * stevilka, ki jo klicatelj pove sam, prepise From. Brez pravega omrezja; samo izmisljene stevilke.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";

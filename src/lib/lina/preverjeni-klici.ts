@@ -1,0 +1,147 @@
+import { useEffect, useState, useMemo, useCallback } from "react";
+import type { CallSession } from "./types.ts";
+
+export const KLJUC_PREVERJENI_KLICI = "lina-klici-preverjeni";
+export const KLJUC_OGLED_KLICEV = "lina-klici-ogled";
+export const DOGODEK_PREVERJENI_KLICI = "lina-klici-preverjeni-posodobitev";
+
+export type StanjePreverjenihKlicev = {
+  sidi: Set<string>;
+  zadnjiOgled: string | null;
+};
+
+/**
+ * Prebere shranjeno stanje preverjenih klicev iz localStorage.
+ */
+export function preberiPreverjeneKlice(): StanjePreverjenihKlicev {
+  if (typeof window === "undefined") {
+    return { sidi: new Set<string>(), zadnjiOgled: null };
+  }
+  let sidi = new Set<string>();
+  let zadnjiOgled: string | null = null;
+  try {
+    const raw = localStorage.getItem(KLJUC_PREVERJENI_KLICI);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        sidi = new Set(parsed.filter((x): x is string => typeof x === "string"));
+      }
+    }
+  } catch {
+    sidi = new Set();
+  }
+  try {
+    zadnjiOgled = localStorage.getItem(KLJUC_OGLED_KLICEV);
+  } catch {
+    zadnjiOgled = null;
+  }
+  return { sidi, zadnjiOgled };
+}
+
+/**
+ * Preveri, ali je posamezen klic že označen kot preverjen.
+ * Klic je preverjen, če je njegov SID v seznamu preverjenih ali če je bil zaključen pred zadnjim množičnim ogledom.
+ */
+export function jeKlicPreverjen(call: CallSession, stanje: StanjePreverjenihKlicev): boolean {
+  if (!call || !call.callSid) return false;
+  if (stanje.sidi.has(call.callSid)) return true;
+  if (stanje.zadnjiOgled) {
+    const cas = call.startedAt || call.updatedAt || "";
+    if (cas && cas <= stanje.zadnjiOgled) return true;
+  }
+  return false;
+}
+
+/**
+ * Prešteje število nepreverjenih (novih) klicev med veljavnimi klici.
+ */
+export function steviloNepreverjenih(calls: CallSession[], stanje: StanjePreverjenihKlicev): number {
+  return calls.filter((c) => !c.vaja && !jeKlicPreverjen(c, stanje)).length;
+}
+
+/**
+ * Označi posamezen klic kot preverjenega ali nepreverjenega.
+ */
+export function oznaciKlicPreverjen(sid: string, preverjen: boolean): void {
+  if (typeof window === "undefined" || !sid) return;
+  try {
+    const { sidi, zadnjiOgled } = preberiPreverjeneKlice();
+    if (preverjen) {
+      sidi.add(sid);
+    } else {
+      sidi.delete(sid);
+    }
+    localStorage.setItem(KLJUC_PREVERJENI_KLICI, JSON.stringify(Array.from(sidi)));
+    window.dispatchEvent(new CustomEvent(DOGODEK_PREVERJENI_KLICI, { detail: { sid, preverjen, zadnjiOgled } }));
+  } catch (e) {
+    console.error("Napaka pri shranjevanju preverjenega klica:", e);
+  }
+}
+
+/**
+ * Označi vse trenutne klice kot preverjene z enim klikom.
+ */
+export function oznaciVseKlicePreverjene(calls: CallSession[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    const zdaj = new Date().toISOString();
+    const { sidi } = preberiPreverjeneKlice();
+    for (const c of calls) {
+      if (c.callSid) sidi.add(c.callSid);
+    }
+    localStorage.setItem(KLJUC_PREVERJENI_KLICI, JSON.stringify(Array.from(sidi)));
+    localStorage.setItem(KLJUC_OGLED_KLICEV, zdaj);
+    window.dispatchEvent(new CustomEvent(DOGODEK_PREVERJENI_KLICI, { detail: { vse: true, zadnjiOgled: zdaj } }));
+  } catch (e) {
+    console.error("Napaka pri označevanju vseh klicev:", e);
+  }
+}
+
+/**
+ * Reaktivni React hook za upravljanje in spremljanje preverjenih klicev v vseh komponentah.
+ */
+export function usePreverjeniKlici(calls: CallSession[] = []) {
+  const [stanje, setStanje] = useState<StanjePreverjenihKlicev>(() => preberiPreverjeneKlice());
+
+  const osvezi = useCallback(() => {
+    setStanje(preberiPreverjeneKlice());
+  }, []);
+
+  useEffect(() => {
+    osvezi();
+    const obPosodobitvi = () => osvezi();
+    window.addEventListener(DOGODEK_PREVERJENI_KLICI, obPosodobitvi);
+    window.addEventListener("storage", obPosodobitvi);
+    return () => {
+      window.removeEventListener(DOGODEK_PREVERJENI_KLICI, obPosodobitvi);
+      window.removeEventListener("storage", obPosodobitvi);
+    };
+  }, [osvezi]);
+
+  const jePreverjen = useCallback(
+    (call: CallSession) => jeKlicPreverjen(call, stanje),
+    [stanje]
+  );
+
+  const nepreverjeniCount = useMemo(() => {
+    return steviloNepreverjenih(calls, stanje);
+  }, [calls, stanje]);
+
+  const oznaci = useCallback((sid: string, preverjen: boolean) => {
+    oznaciKlicPreverjen(sid, preverjen);
+    setStanje(preberiPreverjeneKlice());
+  }, []);
+
+  const oznaciVse = useCallback(() => {
+    oznaciVseKlicePreverjene(calls);
+    setStanje(preberiPreverjeneKlice());
+  }, [calls]);
+
+  return {
+    stanje,
+    jePreverjen,
+    nepreverjeniCount,
+    oznaciKlic: oznaci,
+    oznaciVseKlice: oznaciVse,
+  };
+}

@@ -5,6 +5,7 @@
  * Vsi podatki so izmisljeni. Brez omrezja.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { access, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -77,7 +78,7 @@ describe("dodaj, podvojitev, preklic, pravice 0600 in LINA_DATA", () => {
 
     // Pravice datoteke morajo biti 0600
     const st = await stat(path.join(dir, STRANI_DATOTEKA));
-    assert.equal(st.mode & 0o777, 0o600, "strani-dovoljenja.json mora imeti pravice 0600");
+    assertNacin(st.mode, 0o600, "strani-dovoljenja.json mora imeti pravice 0600");
 
     // Isti izvor drugic: brez podvojitve
     const ponovno = await dovoliStran("https://primer.si", token, dir);
@@ -199,7 +200,7 @@ describe("poskodovana datoteka", () => {
       const dodano = await dovoliStran("https://primer.si", token, dir);
       assert.equal(dodano.izvor, "https://primer.si");
       assert.equal((await seznamStrani(dir)).length, 1);
-      assert.equal((await stat(pot)).mode & 0o777, 0o600);
+      assertNacin((await stat(pot)).mode, 0o600);
     }
   });
 });

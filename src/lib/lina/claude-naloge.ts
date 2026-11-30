@@ -50,6 +50,12 @@ export const RAZLOGI = [
   "mapa-zasedena", "mapa-povezava", "besedilo-nevidni", "peskovnik",
   // Lina kot vodja (claude-naloge-vodja): kopija ni uspela, izvirnik se je spremenil od osnove, zdruzitev tece, ni zdruzitve
   "kopija", "izvirnik", "zaposleno", "ni-zdruzitve",
+  // naloga 59: agent v ozadju se je koncal brez porocila (izid v dnevniku teka)
+  "ozadje-konec",
+  // naloga 60: naloga caka na vejo tekoce naloge z istimi datotekami (odcep) ali na prostor na disku za kopijo; mapa ni Linina kopija
+  "caka-odcep", "prostor", "ni-lina-kopija",
+  // NALOGA-76: Linina zaveza ali »Ustavi vse« je zavrnila zagon (vrata-dejanj.server.ts)
+  "zaveza",
 ] as const;
 export type RazlogNaloge = (typeof RAZLOGI)[number];
 
@@ -176,8 +182,12 @@ export function preveriMapo(v: unknown, meje: MejeMape): { mapa: string } | { ra
   if (!path.isAbsolute(surova)) return { razlog: "mapa" };
   if (surova.split(/[\\/]+/).includes("..")) return { razlog: "mapa" };
   const mapa = path.resolve(surova);
+  // naloga 38: kot v osnovi (koren = dom ali dovoljena mapa, sama korenska mapa ni dovoljena, skrit del se preveri od korena);
+  // edina izjema je projekt v delovnem okolju Antigravity (podmapa ~/.gemini/antigravity/scratch), kjer se skrit del preveri od scratch
+  const domKoren = path.resolve(meje.dom);
+  const scratchBaza = path.join(domKoren, ".gemini", "antigravity", "scratch");
   const korenine = [meje.dom, ...(meje.dovoljene ?? [])].filter((k) => typeof k === "string" && path.isAbsolute(k)).map((k) => path.resolve(k));
-  const koren = korenine.find((k) => znotraj(k, mapa));
+  const koren = znotraj(scratchBaza, mapa) ? scratchBaza : korenine.find((k) => znotraj(k, mapa));
   if (!koren) return { razlog: "mapa-zunaj" };
   if (path.relative(koren, mapa).split(/[\\/]+/).some((del) => del.startsWith("."))) return { razlog: "mapa-skrita" };
   const podatki = path.resolve(meje.podatki);
@@ -382,7 +392,7 @@ export function jePotekel(z: ZapisNaloge, zdaj: Date): boolean {
  */
 const OZNAKA = /\[\[claude-code:\s*([^|\]\n]{1,512})\|([^\]]{1,8000})\]\]/g;
 /** Predlog drugemu agentu (24. 11. 2026): [[agent-naloga: <agent> | <mapa> | <zdaj | HH:MM | po <id>> | <naloga>]]. */
-const OZNAKA_AGENTA = /\[\[agent-naloga:\s*([a-z]{1,20})\s*\|([^|\]\n]{1,512})\|([^|\]\n]{1,40})\|([^\]]{1,8000})\]\]/g;
+const OZNAKA_AGENTA = /\[\[agent-naloga:\s*([a-z][a-z-]{0,19})\s*\|([^|\]\n]{1,512})\|([^|\]\n]{1,40})\|([^\]]{1,8000})\]\]/g;
 export type PredlogNaloge = { mapa: string; naloga: string; agent?: string; pogoj?: string };
 export function izluciPredloge(odgovor: string): { besedilo: string; predlogi: PredlogNaloge[] } {
   const predlogi: PredlogNaloge[] = [];
@@ -404,14 +414,14 @@ export const NAVODILO_OZNAKE =
   " Ko lastnik zeli, da Claude Code na njegovem racunalniku opravi nalogo v projektni mapi, dodaj na konec odgovora oznako " +
   "[[claude-code: <absolutna pot do projektne mape> | <ozka naloga: cilj, datoteke, merilo konca>]]. Oznaka nicesar ne zazene: " +
   "lastnik predlog vidi in potrdi v zavihku Racunalnik. Ne trdi, da naloga tece, dokler je lastnik ne potrdi." +
-  " Za drugega agenta (agy, opencode, pi, grok) ali kasnejsi zagon uporabi [[agent-naloga: <agent> | <absolutna pot> | <zdaj ali HH:MM ali po <id naloge>> | <ozka naloga>]];" +
+  " Za drugega agenta (agy, opencode, pi, grok, grok-ozadje = Grok v ozadju brez terminala) ali kasnejsi zagon uporabi [[agent-naloga: <agent> | <absolutna pot> | <zdaj ali HH:MM ali po <id naloge>> | <ozka naloga>]];" +
   " tudi to je samo predlog, ki ga lastnik potrdi." +
   " Pot projekta vzemi samo iz lastnikovih besed ali pogovora; ce je ne ves, ga vprasaj in oznake ne dodaj (imena mape si nikoli ne izmisli).";
 
 // ------------------------------------------------------------------ Lina vodi vse agente (lastnik 24. 11. 2026)
 
 /** Dovoljeni agenti. Freebuff je odstranjen (vodja 24. 11. 03:15: nima ukazne vrstice, --help obvisi v oknu). */
-export const AGENTI = ["claude", "agy", "opencode", "kimi", "pi", "grok"] as const;
+export const AGENTI = ["claude", "agy", "opencode", "kimi", "pi", "grok", "grok-ozadje"] as const;
 export type AgentId = (typeof AGENTI)[number];
 export function jeAgent(v: unknown): v is AgentId {
   return typeof v === "string" && (AGENTI as readonly string[]).includes(v);
@@ -431,11 +441,17 @@ export type OpisAgenta = {
   nastavitve?: readonly string[];
   /** Dodatna preverba prijave (izpis se bere: »Not signed in« pride z izhodno kodo 0). */
   prijava?: readonly string[];
+  /**
+   * Naloga 59: tece brez terminala (grok -p, grok-ozadje.ts), samo v Linini kopiji pod <podatki>/delo in samo v peskovniku bwrap (sicer
+   * zavrnitev »peskovnik«/»kopija«); nadzor konca, obstanka in casa v grok-ozadje.server.ts.
+   */
+  ozadje?: boolean;
 };
 
 /**
  * Argv za interaktivni zagon v terminalu z zacetnim pozivom (samo id naloge), preverjeno z --help 24. 11. 2026; nikoli
- * --dangerously-*, --yolo, --auto ali --always-approve.
+ * --dangerously-*, --yolo, --auto ali --always-approve. Edina izjema je grok-ozadje (--permission-mode bypassPermissions): dovoljen samo v
+ * peskovniku bwrap in Linini kopiji, ker je meja peskovnik, ne dovoljenja agenta (razlog v grok-ozadje.ts).
  */
 export const OPIS_AGENTOV: Readonly<Record<AgentId, OpisAgenta>> = {
   // claude 2.1.331: »Usage: claude [options] [command] [prompt]« - privzeto interaktivno
@@ -451,8 +467,10 @@ export const OPIS_AGENTOV: Readonly<Record<AgentId, OpisAgenta>> = {
   kimi: { ime: "Kimi", program: "kimi", kanal: false, zacetniPoziv: false, omejeneMape: false },
   // pi 1.4.0: »# Interactive mode with initial prompt: pi "List all .ts files in src/"«
   pi: { ime: "Pi", program: "pi", kanal: false, zacetniPoziv: true, omejeneMape: false },
-  // grok 1.0.13: »[PROMPT] Initial prompt for the interactive session«; -p je en obrat in izhod (ni za nalogo)
-  grok: { ime: "Grok Build", program: "grok", kanal: false, zacetniPoziv: true, omejeneMape: false, prijava: ["models"] },
+  // grok 1.0.13: »[PROMPT] Initial prompt for the interactive session« - interaktivno v terminalu (lastnik potrdi vsako dejanje)
+  grok: { ime: "Grok Build (terminal)", program: "grok", kanal: false, zacetniPoziv: true, omejeneMape: false, prijava: ["models"] },
+  // grok 1.0.13: »-p, --single <PROMPT> Single-turn prompt« z --max-turns izvede celo nalogo v enem pozivu (naloga 59, grok-ozadje.ts)
+  "grok-ozadje": { ime: "Grok Build (v ozadju)", program: "grok", kanal: false, zacetniPoziv: true, omejeneMape: false, prijava: ["models"], ozadje: true },
 };
 
 export function argvAgenta(agent: AgentId, poziv: string): string[] | null {
@@ -463,13 +481,16 @@ export function argvAgenta(agent: AgentId, poziv: string): string[] | null {
       return ["--prompt", poziv];
     case "kimi":
       return null;
+    case "grok-ozadje":
+      // argv z --cwd kopije sestavi zazeniZapis (argvGrokOzadje); ta pot (terminal) za ozadje ne obstaja
+      return null;
     default:
       return [poziv];
   }
 }
 
 /** Izpis preverbe prijave, ki pomeni, da agent ni prijavljen (koda je lahko 0). */
-export const NI_PRIJAVLJEN = /not (signed|logged) in|please (sign|log) in|run [a-z]+ login/i;
+export const NI_PRIJAVLJEN = /not (signed|logged) in|please (sign|log) in|run [a-z]+ login|not authenticated|unauthenticated/i;
 
 export type Pogoj = { vrsta: "zdaj" } | { vrsta: "ura"; cas: string } | { vrsta: "po"; id: string };
 /** Najvec za koliko vnaprej se dodeli naloga ob uri. */

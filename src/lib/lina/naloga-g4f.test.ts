@@ -3,6 +3,8 @@
  * Sklanjanje naredi model (tu lazni), izhod gre skozi varovala; sicer oblika B iz G4e. Stavek se pripravi vnaprej,
  * povzetek ga samo prebere iz pomnilnika (brez cakanja). Brez pravega omrezja; komentarji brez sumnikov.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";

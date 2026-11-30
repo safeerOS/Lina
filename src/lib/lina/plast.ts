@@ -259,6 +259,28 @@ export function vprasanjeODostavi(text: string): boolean {
   return folded.includes("?") || VPRASA.test(folded);
 }
 
+// Glagoli izdelave/prevzema za »kdaj ...« in »ali bo ...« (brez »konca«: »kdaj? do konca meseca« je izjava roka, slepi pregled 97b #6).
+const GLAGOL_ROKA = "(?:gotov\\w*|narejen\\w*|naredi\\w*|izdelan\\w*|pripravljen\\w*|dobil\\w*|dobim\\w*|dobimo|prevzam\\w*|dvign\\w*|pricak\\w*|pridem\\w*\\s+po\\w*)";
+const ROK_VPRASANJE = new RegExp(
+  [
+    `\\bkdaj(?:\\s+\\S+){0,5}?\\s+${GLAGOL_ROKA}`,
+    `\\bali\\s+bo\\w*\\s+(?:\\S+\\s+){0,3}?${GLAGOL_ROKA}`,
+    // »koliko casa ste odprti« je delovni cas, »koliko bi jih rabil« je kolicina: samo cas + glagol trajanja/potrebe ali »koliko traja«
+    "\\b(?:koliko|kolko|kolk|kok)\\s+(?:casa|cajta|dni|tednov)\\s+(?:\\S+\\s+){0,2}?(?:traja\\w*|rabite|rabi|potrebujete|bo|bi|boste)\\b",
+    "\\b(?:koliko|kolko|kolk|kok)\\s+traja\\w*",
+    "\\bv\\s+(?:kolik|kolk)\\w*\\s+(?:cas\\w*|dneh|tednih)",
+    // »kako hitro lahko govorite« je hitrost govora: potreben je glagol izdelave/prevzema (CodeRabbit 97b)
+    `\\bkako\\s+hitro\\s+(?:\\S+\\s+){0,3}?${GLAGOL_ROKA}`,
+    "\\bkako\\s+dolgo\\s+(?:\\S+\\s+){0,2}?(?:traja\\w*|bo|bi|rabite|potrebujete)",
+    "\\bkaksen\\s+(?:je\\s+)?rok\\b",
+  ].join("|"),
+);
+
+/** NALOGA-97b: vprasanje o roku izdelave ali prevzema (»kdaj bo gotovo«, »kolk cajta traja«); izjava roka (»rabim do petka«) ni vprasanje. */
+export function vprasanjeORoku(text: string): boolean {
+  return ROK_VPRASANJE.test(zlozi(text));
+}
+
 /** Null, ce vprasanje ni o garanciji ali dostavi. Sicer tocno besedilo ali sporocilo. */
 export function odgovorTeme(
   text: string,

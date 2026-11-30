@@ -190,14 +190,14 @@
     <string name="assistant_done_fail">Task did not succeed.</string>
     <string name="assistant_stop">Stop task</string>
     <string name="assistant_stop_sent">Stop request sent.</string>
-    <string name="assistant_approval_title">Claude Code asks for permission</string>
+    <string name="assistant_approval_title">Lina / agent asks for permission</string>
     <string name="assistant_approval_tool">Tool: %1$s</string>
     <string name="assistant_approval_preview">What will run:</string>
     <string name="assistant_approval_desc">The model\'s description (not verified):</string>
     <string name="assistant_allow">Allow</string>
     <string name="assistant_deny">Deny</string>
     <string name="assistant_err_unreachable">Lina on the computer cannot be reached (the computer is asleep, not on the same network, or the fingerprint changed).</string>
-    <string name="assistant_err_claude">Claude Code is not open on the computer.</string>
+    <string name="assistant_err_claude">Autonomous coding agent is not ready on the computer.</string>
     <string name="assistant_err_refused">Lina refused the request. The phone must be in the Safeer Link inner circle.</string>
     <string name="assistant_err_busy">Too many requests. Try again in a minute.</string>
     <string name="assistant_err_gone">Lina no longer knows this task.</string>
@@ -207,8 +207,8 @@
     <string name="assistant_pair_refused">Lina on your computer refused the pairing.</string>
     <string name="assistant_pair_expired">The QR code has expired. Show a new one in Lina on your computer and scan it again.</string>
     <string name="assistant_pair_failed">Pairing failed. Check that the phone and the computer are on the same network and try again.</string>
-    <string name="assistant_session_open">The Claude Code session on your computer is open.</string>
-    <string name="assistant_session_closed">The Claude Code session on your computer is closed.</string>
+    <string name="assistant_session_open">Autonomous agent / coding is available on the computer.</string>
+    <string name="assistant_session_closed">Agent on the computer is not ready.</string>
     <string name="assistant_code_button">Connect with code</string>
     <string name="assistant_code_mode_pc">Lina on the computer shows the code – I type it on the phone</string>
     <string name="assistant_code_mode_phone">The phone shows the code – I type it in Lina on the computer</string>

@@ -162,7 +162,8 @@ it("A3: izklopljen agent se ne zaganja (ne --version ne prijava); stanje »izklo
   const e = await okolje("a3", false);
   const klici: string[] = [];
   e.o.preveriZagon = async (p, args) => { klici.push(`${path.basename(p)} ${args.join(" ")}`); return { koda: 0, izpis: "1.0.0", potekel: false }; };
-  await e.ukaz({ ukaz: "agenti", agenti: { grok: false, pi: false, claude: false } });
+  // naloga 59: grok-ozadje je svoj agent z istim programom - izklopljena oba
+  await e.ukaz({ ukaz: "agenti", agenti: { grok: false, "grok-ozadje": false, pi: false, claude: false } });
   klici.length = 0;
   const s = await e.ukaz({ ukaz: "preveri-agente" });
   assert.ok(!klici.some((k) => k.startsWith("grok ") || k.startsWith("pi ") || k.startsWith("claude ")), klici.join(","));
@@ -204,7 +205,8 @@ it("A7: besedilo z nevidnimi znaki se zavrne (null), ne tiho reze; mapa prav tak
   const meje = { dom: "/home/a", podatki: "/home/a/.lina" };
   assert.deepEqual(preveriMapo("/home/a/pro​jekt", meje), { razlog: "mapa" });
   assert.deepEqual(preveriMapo("/home/a/projekt\u{e0041}", meje), { razlog: "mapa" });
-  assert.deepEqual(preveriMapo("/home/a/projekt", meje), { mapa: "/home/a/projekt" });
+  // path.resolve: na Linuxu ista pot, na Windows z diskom (preveriMapo vrne razreseno pot)
+  assert.deepEqual(preveriMapo("/home/a/projekt", meje), { mapa: path.resolve("/home/a/projekt") });
 });
 
 it("A8: »dosezeno« velja samo z dokazom, ki je dobesedno v izidu; rezan izid najvec »manjka-dokaz«", () => {

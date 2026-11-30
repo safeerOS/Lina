@@ -12,17 +12,20 @@
  * zagonom; enkratni niz. Dogodke bere samo, kdor pozna id naloge (vsaj 128 bitov, poslan samo prek pripetega TLS) - telefon,
  * ki jo je dal. Pogodba (poti, JSON, napake) je v AGENTS.md (»Koncna tocka asistentke za telefon«).
  */
+import { obremenitevRacunalnika, type ObremenitevRacunalnika } from "./obremenitev.server.ts";
 import { createHash, generateKeyPairSync, randomBytes, sign, timingSafeEqual, X509Certificate, createPrivateKey } from "node:crypto";
 import { constants as fsKonstante } from "node:fs";
-import { chmod, lstat, mkdir, open, readFile, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, unlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:https";
 import { constants as cryptoKonstante } from "node:crypto";
 import { TLSSocket, createSecureContext, type SecureContext } from "node:tls";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { imaPosixDovoljenja } from "./platforma.server.ts";
 import type { Socket } from "node:net";
-import type { Duplex } from "node:stream";
+import { Transform, type Duplex } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { MAPA_SLIK, NAJVEC_BAJTOV_SLIKE, NAJVEC_BAJTOV_VIDEA, preberiKnjiznico } from "./slike-knjiznica.server.ts";
 import { NAJVEC_ZNAKOV, type Dogodek, type Izvajalec, type Naloga } from "./asistent.server.ts";
 import {
   ENKRATNI,
@@ -36,6 +39,7 @@ import {
   nizNaloge,
   nizOdobritve,
   nizSeznanitve,
+  nizKljucev,
   nizSinhron,
   nizSlikeKontrole,
   nizStanja,
@@ -45,11 +49,14 @@ import {
   nizN8nPotrditve,
   zgostitevN8nPredlogaVnos,
   nizApkGradnje,
+  nizSeznamaSlik,
+  nizSlike,
   nizPotrditveGradnje,
   nizPredlogaGradnje,
   nizStanjaGradenj,
   nizDodelitveAgentNaloge,
   nizPreklicaAgentNaloge,
+  nizUstaviVse,
   nizOdgovoraVprasanja,
   nizStanjaVprasanj,
   nizStanjaAgentNalog,
@@ -64,12 +71,21 @@ import {
   jeDodatekTelefona,
   type DodatekTelefona,
   type Dokaz,
+  nizSeznanitveRacunalnika,
+  nizPotrditveRacunalnika,
+  nizOdstranitveRacunalnika,
 } from "./kanal-claude.ts";
 import { preberiKanal, preveriKoren } from "./kanal-claude.server.ts";
 import { nizDovoljenjaOdobritve } from "./dovoljenja-podobne.ts";
 import { obsegIzPrikaza, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { NapakaKode, PAIR_ID, type SeznanitevSKodo } from "./koda-seznanitev.ts";
 import { NapakaSinhron, izmenjajSinhron, preveriZahtevo } from "./sinhron-telefon.server.ts";
+import { izmenjajKljuce } from "./kljuci-mozganov.server.ts";
+import { ustavljenoVse } from "./vrata-dejanj.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
+import { kljucSeznanjenegaRacunalnika, kodaRacunalnikaOdprta, odstraniRacunalnik, porabiKodoRacunalnika, preveriNovNaslovRacunalnika, rokKodeRacunalnika, vrniKodoRacunalnika, zapisiSeznanjenRacunalnik } from "./racunalniki-mreza.server.ts";
+import { kljucReleja } from "./rele-lina.server.ts";
+import { zamenjajDatoteko } from "./store.server.ts";
 
 // ------------------------------------------------------------------ naslov poslusanja (prepis openline/server/src/lan.ts)
 
@@ -192,13 +208,18 @@ export async function potrdiloAsistenta(root: string): Promise<{ cert: string; k
     const key = await readFile(pk, "utf8");
     const x = new X509Certificate(cert);
     if (x.checkPrivateKey(createPrivateKey(key)) && new Date(x.validTo).getTime() > Date.now() + 30 * 24 * 3600_000) {
+      // naloga 87 (R1-13a): obstojec kljuc (obnova iz kopije, starejsa namestitev) ne ostane berljiv drugim
+      if (imaPosixDovoljenja()) await chmod(pk, 0o600);
       return { cert, key, odtis: odtisPotrdila(cert) };
     }
   } catch {
     // ni potrdila ali je pokvarjeno: novo
   }
   const nov = ustvariPotrdilo();
-  await writeFile(pk, nov.key, { mode: 0o600 });
+  // naloga 87 (R1-13a): mode velja samo za novo datoteko (obstojeca bi obdrzala 0644): nov kljuc v zacasno 0600 (wx), nato rename
+  const zac = `${pk}.${randomBytes(6).toString("hex")}.zacasno`;
+  await writeFile(zac, nov.key, { mode: 0o600, flag: "wx" });
+  await zamenjajDatoteko(zac, pk).catch(async (e) => { await unlink(zac).catch(() => undefined); throw e; });
   await writeFile(pc, nov.cert, { mode: 0o644 });
   return { ...nov, odtis: odtisPotrdila(nov.cert) };
 }
@@ -210,6 +231,8 @@ export const ID_NALOGE_TELEFONA = /^[A-Za-z0-9_-]{22,64}$/;
 export const NAJVEC_TELO = 16 * 1024;
 /** Sinhronizacija: telefon poslje do 400 000 B zapisov klicev (SinhronLine.NAJVEC_BAJTOV_KLICEV) + pogovor + navodila, JSON-niz v JSON-u. */
 export const NAJVEC_TELO_SINHRON = 768 * 1024;
+/** NALOGA-35: neposlane spremembe telefona (do NAJVEC_ZIVIH + NAJVEC_GROBOV zapisov po ~500 B z ovojnico) in javni kljuc para. */
+export const NAJVEC_TELO_KLJUCEV = 128 * 1024;
 /**
  * Fotografija za kontrolo tiska: telo so SUROVI bajti slike (image/jpeg ali image/png) do 16 MiB; podpis je v glavah in se
  * preveri PRED branjem telesa (neodvisni pregled 24. 11. 2026, N1), zgostitev telesa se primerja po branju.
@@ -217,7 +240,25 @@ export const NAJVEC_TELO_SINHRON = 768 * 1024;
  */
 export const NAJVEC_TELO_SLIKA = 16 * 1024 * 1024;
 export const POT_SLIKA_KONTROLE = "/api/asistent/v1/kontrola-tiska/slika";
+/** Rok sprejema telesa zahteve po glavi (JSON do NAJVEC_TELO_SINHRON); glava ima svoj rok headersTimeout. */
+export const ROK_ZAHTEVE_MS = 10_000;
+/**
+ * Naloga 96 (R1-11d): fotografija do 16 MiB s pocasnega mobilnega omrezja ni ujeta v 10 s. Po preverbi podpisa dobi rok po velikosti
+ * pri najmanjsem pretoku 32 KiB/s (~256 kbit/s navzgor); en sprejem naenkrat (sprejemSlike), zato tujec s tem ne zasede streznika.
+ */
+export const NAJMANJSI_PRETOK_SLIKE_BS = 32 * 1024;
+export const NAJDALJSI_ROK_SLIKE_MS = ROK_ZAHTEVE_MS + Math.ceil(NAJVEC_TELO_SLIKA / NAJMANJSI_PRETOK_SLIKE_BS) * 1000;
 export const NAJVEC_NALOG = 200;
+/**
+ * Naloga 25 (N3b, N6c/d): podpisan /ustavi za id, ki ga racunalnik se nima, zapise id v grob te naprave; poznejsi POST /naloga s tem
+ * id dobi 409 »obstaja« (telefon: sprejeta, ne odda znova) in se ne izvede. Rok mora biti daljsi od okna podpisa (OKNO_PODPISA_MS):
+ * zadrzan POST je star najvec toliko, potem ga zavrne ze preverba casa.
+ */
+export const ROK_GROBA_MS = 10 * 60_000;
+export const NAJVEC_GROB_NA_NAPRAVO = 50;
+export const NAJVEC_GROB = 1000;
+/** CRR3-3: odlozena ustavitev (/ustavi je ze vrnil 202) se ob napaki ponovi na toliko ms (spremenljivo samo za preizkuse). */
+export const ponovitevUstavitve = { ms: 5_000 };
 export const NAJVEC_DOGODKOV = 200;
 /** SR-8: telefon zavrne odgovor nad 64 KiB, zato Lina dogodke razdeli (z rezervo za ovojnico). */
 export const NAJVEC_ODGOVOR_DOGODKOV_B = 48 * 1024;
@@ -235,6 +276,8 @@ export function dogodkiDoMeje<T>(dogodki: T[], najvec: number): T[] {
 }
 /** Najdaljse cakanje na nov dogodek (dolgo poizvedovanje) - manj zahtev s telefona, takojsnja dostava. */
 export const NAJDLJE_CAKA_S = 25;
+/** Naloga 87 (R1-3b): vticnica brez prometa (ne bere, ne pise) se zapre po tem roku; vec kot dvakratno dolgo poizvedovanje. */
+export const ROK_MIROVANJA_MS = 60_000;
 /** Neuspesnih poizvedb po neznanem id na minuto z enega naslova; nato 429 (ugibanje id-jev). */
 export const NAJVEC_NEZNANIH_NA_MINUTO = 30;
 export const POT = "/api/asistent/v1";
@@ -261,6 +304,9 @@ export const GLAVA_VIR = "x-lina-vir";
 export const VIR_PREHODA = /^[A-Za-z0-9._:-]{1,64}$/;
 /** Povezav z lokalnega naslova, ko je prehod omogocen (vse oddaljene zahteve pridejo od tam; vir omejitve je drug). */
 export const NAJVEC_POVEZAV_PREHOD = 32;
+/** Naloga 20: datoteke knjiznice slik, ki jih sme dobiti telefon (isti vzorec kot mediji-datoteka.server.ts). */
+const DATOTEKA_KNJIZNICE = /^[a-z0-9]{12}\.(png|jpg|mp4)$/;
+const MIME_KNJIZNICE = { png: "image/png", jpg: "image/jpeg", mp4: "video/mp4" } as const;
 /** Poti, ki jih sme poklicati OSEBA ZUNAJ DOMA (beli seznam); seznanjanje (/seznani, /koda/*) nikoli. */
 export const POTI_ODDALJENO: ReadonlyMap<string, string> = new Map([
   [`${POT}/naloga`, "POST"], [`${POT}/odobritev`, "POST"], [`${POT}/ustavi`, "POST"], [`${POT}/nadaljuj`, "POST"], [`${POT}/dogodki`, "GET"], [`${POT}/stanje`, "GET"],
@@ -272,6 +318,10 @@ export const POTI_ODDALJENO: ReadonlyMap<string, string> = new Map([
   [`${POT}/gradnje`, "GET"], [`${POT}/gradnja/apk`, "GET"], [`${POT}/gradnja/predlog`, "POST"], [`${POT}/gradnja/potrdi`, "POST"],
   // Pregled 0213 A10: naloga, dodeljena od zunaj, caka na vprasanja agenta - brez teh poti bi jo rok (10 min) zavrnil; isti podpis naprave.
   [`${POT}/agent-vprasanja`, "GET"], [`${POT}/agent-vprasanje/odgovor`, "POST"],
+  // NALOGA-35 (lastnik 26. 11. 2026: kljuc z ene naprave na vse, »rele vidi samo sifrat«): vrednosti v ovojnici para, podpis naprave.
+  [`${POT}/kljuci`, "POST"],
+  // NALOGA-76 »Ustavi vse« (lastnik 29. 11. 2026: »en gumb in ukaz z druge naprave ozjega kroga«): podpis naprave; nadaljuj samo racunalnik.
+  [`${POT}/ustavi-vse`, "POST"],
 ]);
 
 type DogodekTelefona = Dogodek & { st: number };
@@ -282,6 +332,8 @@ type NalogaTelefona = {
   cas: number;
   odprte: Map<string, string>; // zahtevaId -> zgostitev prikazanega
   cakajo: Set<() => void>;
+  /** CRR4-1: /ustavi je dobil 202 - naloga je za telefon ustavljena, /nadaljuj se zavrne (tudi ce je odlozena ustavitev opuscena). */
+  ustavljena?: true;
 };
 
 /** Enkratna koda iz QR (128 bitov, base64url). */
@@ -304,8 +356,16 @@ export interface Seznanitve {
   klici?(koda: string, id: string): { url: string; code: string; fp: string } | null | undefined;
 }
 
+export type { IzidOdpiranjaSeje } from "./seja-claude.server.ts";
+
 export type MoznostiStreznika = {
   root: string;
+  /**
+   * Naloga 18: Lina sama odpre sejo Claude Code (seja-claude.server.ts; stikalo in opozorilo preveri klicatelj). Klice se SAMO v poti /naloga
+   * po preverbi podpisa naprave s seznama kanala (vsak dodan telefon, tudi prek releja). Naloga se NE zadrzi: kanal zavrne podpis, starejsi od svojega zagona (kanal-claude.server.ts,
+   * N-C), zato jo mora telefon po odprtju seje podpisati in poslati znova (odgovor 503 s stanje.zagon = "odpira").
+   */
+  odpriSejoClaude?: () => Promise<import("./seja-claude.server.ts").IzidOdpiranjaSeje>;
   /** 127.0.0.1 (privzeto) ali zasebni naslov domacega omrezja; 0.0.0.0 in javni naslov se zavrneta. */
   naslov?: string;
   vrata?: number;
@@ -317,8 +377,13 @@ export type MoznostiStreznika = {
   dnevnik?: (s: string) => void;
   /** Za preizkuse: branje seznana naprav (preizkus steje, kdaj streznik bere in desifrira kanal-claude.json). */
   preberiKanal?: typeof preberiKanal;
+  /** Za preizkuse: rok mirovanja vticnice v ms (privzeto ROK_MIROVANJA_MS). */
+  rokMirovanja?: number;
   /** Za preizkuse: rok TLS rokovanja v ms (privzeto ROK_ROKOVANJA_MS). */
   rokRokovanja?: number;
+  /** Za preizkuse: rok sprejema telesa v ms (privzeto ROK_ZAHTEVE_MS) in najmanjsi pretok fotografije v B/s (NAJMANJSI_PRETOK_SLIKE_BS). */
+  rokZahteve?: number;
+  pretokSlike?: number;
   /** F5: omogoci vhod za oddaljeni prehod (privzeto izklopljeno; streznik se vseeno veze samo na zasebni naslov). */
   omogociPrehod?: boolean;
   /**
@@ -328,6 +393,8 @@ export type MoznostiStreznika = {
   omogociOddaljeno?: boolean;
   /** Id Line na releju (rele-lina.server.ts); telefon ga dobi v podpisanem odgovoru /stanje. null = rele izklopljen. */
   rele?: () => string | null;
+  /** Naloga 34: obremenitev in ime racunalnika v podpisanem /stanje (telefon razdeli naloge); privzeto obremenitev.server.ts. */
+  obremenitev?: () => ObremenitevRacunalnika;
   /** Dodatki na racunalniku (dodatki-telefon.server.ts + n8n.server.ts); brez njih poti /dodatki, /dodatek in /dodatki/n8n* odgovorijo 404. */
   dodatki?: {
     stanje(): Promise<unknown>;
@@ -355,6 +422,8 @@ export type MoznostiStreznika = {
    * Naloge agentov na racunalniku (24. 11. 2026, claude-naloge.server.ts): vrsta, dodelitev in preklic s podpisom naprave; brez njih poti
    * /agent-naloge in /agent-naloga/* odgovorijo 404. Napaka z lastnostjo razlog postane 409. Poti so v POTI_ODDALJENO (lastnik 25. 11. 2026: tudi prek Global Linka).
    */
+  /** NALOGA-76: »Ustavi vse« z naprave (ustavi-vse.server.ts ustaviVseZNaprave); brez nje /ustavi-vse odgovori 404. */
+  ustaviVse?: (naprava: string) => Promise<unknown>;
   agentiNaloge?: {
     stanje(): Promise<unknown>;
     dodeli(agent: string, mapa: string, besedilo: string, pogoj: string): Promise<{ id: string }>;
@@ -392,6 +461,13 @@ export function imeNaprave(ime: unknown): ime is string {
 export class AsistentStreznik {
   private streznik: Server | null = null;
   private readonly naloge = new Map<string, NalogaTelefona>();
+  /**
+   * Naloga 25 N4: id, ki ga /naloga ze obdeluje (od preverjenega podpisa do konca zacni); ustavi = podpisan /ustavi med tem,
+   * izid = obljuba prve oddaje (druga oddaja istega id caka nanjo).
+   */
+  private readonly zacenja = new Map<string, { posiljatelj: string; ustavi: Dokaz | null; izid: Promise<void> }>();
+  /** Naloga 25 N3b: posiljatelj + "\n" + id -> cas zapisa (vrstni red vstavljanja = od najstarejsega). */
+  private readonly grob = new Map<string, number>();
   private readonly videni = new Map<string, number>();
   private readonly neznani = new Map<string, number[]>();
   private readonly zahteve = new Map<string, number[]>();
@@ -431,10 +507,14 @@ export class AsistentStreznik {
     const lokalni = naslov;
     const s = createServer({ cert, key, minVersion: "TLSv1.2", handshakeTimeout: this.m.rokRokovanja ?? ROK_ROKOVANJA_MS }, (req, res) => { this.zahteva(req, res).catch(() => this.poslji(res, 500, { napaka: "notranja" })); });
     s.headersTimeout = 10_000;
-    // celotna zahteva (glava + telo) v 10 s; dolgo poizvedovanje se steje v odgovor, ne v sprejem zahteve
-    s.requestTimeout = 10_000;
+    // naloga 96 (R1-11d): rok telesa je po zahtevi (nastaviRokZahteve: JSON 10 s, fotografija po velikosti); requestTimeout je samo
+    // zgornja meja Noda za najdaljso fotografijo. Dolgo poizvedovanje se steje v odgovor, ne v sprejem zahteve.
+    s.requestTimeout = NAJDALJSI_ROK_SLIKE_MS;
     s.maxHeadersCount = 30;
     s.maxConnections = NAJVEC_POVEZAV;
+    // naloga 87 (R1-3b): headersTimeout ne zajame vticnice, ki po rokovanju ne poslje nicesar (izmerjeno) - brez roka mirovanja bi
+    // 8 tihih kanalov releja (ali LAN povezav) za vedno zasedlo mesta; dolgo poizvedovanje caka najvec NAJDLJE_CAKA_S
+    s.timeout = this.m.rokMirovanja ?? ROK_MIROVANJA_MS;
     s.on("tlsClientError", () => undefined);
     // surova vticnica pred TLS: omejitev na naslov, preden se zacne drago rokovanje
     s.on("connection", (v: Duplex) => {
@@ -553,7 +633,22 @@ export class AsistentStreznik {
     res.end(b);
   }
 
+  private readonly rokiZahtev = new WeakMap<IncomingMessage, ReturnType<typeof setTimeout>>();
+
+  /** Naloga 96 (R1-11d): rok sprejema telesa te zahteve; ob izteku se nedokoncana zahteva prekine (kot requestTimeout Noda). */
+  private nastaviRokZahteve(req: IncomingMessage, ms: number): void {
+    clearTimeout(this.rokiZahtev.get(req));
+    if (req.complete) return;
+    const t = setTimeout(() => { if (!req.complete) req.socket.destroy(); }, ms);
+    this.rokiZahtev.set(req, t);
+    req.once("end", () => clearTimeout(t));
+    req.once("close", () => clearTimeout(t));
+  }
+
   private async zahteva(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // naloga 96 (R1-11d, slepi pregled #1): rok telesa velja od prve vrstice - tudi za zahtevo, zavrnjeno spodaj (403, 429), katere
+    // telo tujec poslje pocasi (requestTimeout je zgornja meja fotografije, ne vec 10 s)
+    this.nastaviRokZahteve(req, this.m.rokZahteve ?? ROK_ZAHTEVE_MS);
     let vir = req.socket.remoteAddress ?? "";
     // A2: skupni vir vseh kanalov istega transporta (samo oddaljena pot); omejitve tecejo po kanalu IN skupno
     let skupni: string | null = null;
@@ -576,16 +671,20 @@ export class AsistentStreznik {
       if (prehod !== null && POTI_ODDALJENO.get(url.pathname) !== req.method) throw new NiOddaljeno(403, "zavrnjeno", "Pot ni dovoljena prek oddaljene poti.");
       if (req.method === "GET" && url.pathname === `${POT}/dogodki`) return await this.dogodki(req, res, url);
       if (req.method === "GET" && url.pathname === `${POT}/seznani`) return this.poslji(res, 200, this.stanjeSeznanitve(req, url));
-      if (req.method === "GET" && url.pathname === `${POT}/stanje`) return this.poslji(res, 200, await this.stanjeSeje(url));
+      // NALOGA-112: naslov vticnice samo za neposredno zahtevo iz domacega omrezja (ne prek releja ali prehoda)
+      if (req.method === "GET" && url.pathname === `${POT}/stanje`) return this.poslji(res, 200, await this.stanjeSeje(url, prehod === null && oddaljen === undefined ? req.socket.remoteAddress ?? null : null));
       if (req.method === "GET" && url.pathname === `${POT}/dodatki`) return this.poslji(res, 200, await this.stanjeDodatkov(url));
       if (req.method === "GET" && url.pathname === `${POT}/dodatki/n8n`) return this.poslji(res, 200, await this.stanjeN8n(url));
       if (req.method === "GET" && url.pathname === `${POT}/gradnje`) return this.poslji(res, 200, await this.stanjeGradenj(url));
       if (req.method === "GET" && url.pathname === `${POT}/gradnja/apk`) return await this.apkGradnje(url, res);
+      // naloga 20: knjiznica slik na telefon - samo doma (ni v POTI_ODDALJENO; Global Link sele po lastnikovem »da«)
+      if (req.method === "GET" && url.pathname === `${POT}/slike`) return this.poslji(res, 200, await this.seznamSlik(url));
+      if (req.method === "GET" && url.pathname === `${POT}/slika`) return await this.slikaKnjiznice(url, res);
       if (req.method === "GET" && url.pathname === `${POT}/agent-naloge`) return this.poslji(res, 200, await this.stanjeAgentNalog(url));
       if (req.method === "GET" && url.pathname === `${POT}/agent-vprasanja`) return this.poslji(res, 200, await this.stanjeVprasanjAgentov(url));
       if (req.method !== "POST") throw new Napaka(url.pathname.startsWith(POT) ? 405 : 404, "ni", "Ni take poti.");
       if (url.pathname === POT_SLIKA_KONTROLE) return this.poslji(res, 200, await this.slikaKontrole(req));
-      const telo = await this.telo(req, url.pathname === `${POT}/sinhron` ? NAJVEC_TELO_SINHRON : NAJVEC_TELO);
+      const telo = await this.telo(req, url.pathname === `${POT}/sinhron` ? NAJVEC_TELO_SINHRON : url.pathname === `${POT}/kljuci` ? NAJVEC_TELO_KLJUCEV : NAJVEC_TELO);
       const izid = url.pathname === `${POT}/naloga` ? await this.naloga(telo)
         : url.pathname === `${POT}/odobritev` ? await this.odobritev(telo)
           : url.pathname === `${POT}/ustavi` ? await this.ustavitev(telo)
@@ -597,6 +696,9 @@ export class AsistentStreznik {
                     : url.pathname === `${POT}/koda/odpovej` ? this.kodaOdpovej(telo)
                       : url.pathname === `${POT}/seznani/klici` ? await this.klici(telo)
                         : url.pathname === `${POT}/sinhron` ? await this.sinhron(telo)
+                        : url.pathname === `${POT}/kljuci` ? await this.kljuciMozganov(telo)
+                        : url.pathname === `${POT}/racunalnik/seznani` ? await this.seznaniRacunalnik(telo, req.socket.remoteAddress)
+                        : url.pathname === `${POT}/racunalnik/odstrani` ? await this.odstraniRacunalnikZahteva(telo)
                           : url.pathname === `${POT}/dodatek` ? await this.dodatek(telo)
                             : url.pathname === `${POT}/dodatki/n8n/predlog` ? await this.predlogN8n(telo)
                               : url.pathname === `${POT}/dodatki/n8n/potrdi` ? await this.potrdiN8n(telo)
@@ -604,6 +706,7 @@ export class AsistentStreznik {
                               : url.pathname === `${POT}/gradnja/potrdi` ? await this.potrdiGradnjo(telo)
                                 : url.pathname === `${POT}/agent-naloga/dodeli` ? await this.dodeliAgentNalogo(telo)
                                   : url.pathname === `${POT}/agent-naloga/preklici` ? await this.prekliciAgentNalogo(telo)
+                                  : url.pathname === `${POT}/ustavi-vse` ? await this.ustaviVse(telo)
                                     : url.pathname === `${POT}/agent-vprasanje/odgovor` ? await this.odgovorVprasanjaAgenta(telo)
                                     : null;
       if (!izid) throw new Napaka(404, "ni", "Ni take poti.");
@@ -622,6 +725,12 @@ export class AsistentStreznik {
   private async telo(req: IncomingMessage, meja = NAJVEC_TELO): Promise<Record<string, unknown>> {
     const tip = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
     if (tip !== "application/json") throw new Napaka(415, "tip", "Telo mora biti application/json.");
+    // naloga 96 (R1-11d): vecje telo (sinhron do 768 KiB, kljuci) dobi rok po velikosti pri NAJMANJSI_PRETOK_SLIKE_BS (najvec ~34 s,
+    // kot je prej dal Nodov pregled roka na 30 s); meja je meja te poti, zato tujec z velikim Content-Length roka ne podaljsa
+    const dolzina = Number(req.headers["content-length"] ?? 0);
+    if (Number.isFinite(dolzina) && dolzina > 0) {
+      this.nastaviRokZahteve(req, (this.m.rokZahteve ?? ROK_ZAHTEVE_MS) + Math.ceil(Math.min(dolzina, meja) / (this.m.pretokSlike ?? NAJMANJSI_PRETOK_SLIKE_BS)) * 1000);
+    }
     const kosi: Buffer[] = [];
     let n = 0;
     for await (const k of req) {
@@ -704,26 +813,98 @@ export class AsistentStreznik {
     if (typeof besedilo !== "string" || !besedilo.trim() || besedilo.length > NAJVEC_ZNAKOV || !praviUnicode(besedilo)) {
       throw new Napaka(400, "oblika", "Besedilo je prazno, predolgo ali ni veljaven Unicode.");
     }
+    // NALOGA-76: med »Ustavi vse« nova naloga s telefona ne zacne (in ne odpre seje Claude Code). Zastavica se prebere pred podpisom (brez
+    // novega await med podpisom in rezervacijo), zavrnitev pa sele po podpisu (nepodpisan posiljatelj ne izve, da je ustavljeno).
+    const ustavljeno = await ustavljenoVse(this.m.root);
     const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizNaloge(id, posiljatelj as string, besedilo, c, e));
-    if (this.naloge.has(id)) throw new Napaka(409, "obstaja", "Naloga s tem id ze obstaja.");
+    if (ustavljeno) throw new Napaka(423, "ustavljeno", "Lastnik je ustavil vse (»Ustavi vse«); nadaljuje lahko samo na racunalniku.");
+    // naloga 25 N4: od tu do rezervacije brez await - dve socasni oddaji istega id: ena izvedba, druga 409 »obstaja«
+    const obstaja = () => new Napaka(409, "obstaja", "Naloga s tem id ze obstaja.");
+    const tece = this.zacenja.get(id);
+    // slepi pregled 25 (1b): druga oddaja dobi izid prve - 409 sele, ko je prva res sprejeta; ob 503 isti 503 (telefon odda znova)
+    if (tece) { await tece.izid; throw obstaja(); }
+    if (this.vGrobu(posiljatelj as string, id) || this.naloge.has(id)) throw obstaja();
     this.pocisti();
-    if (this.naloge.size >= NAJVEC_NALOG) throw new Napaka(429, "prevec", "Prevec nalog hkrati.");
-    if (!(await this.m.izvajalec.razpolozljiv().catch(() => false))) {
-      throw new Napaka(503, "claude-code-ni", "Seja Claude Code na racunalniku ni odprta ali ni dosegljiva.", { stanje: { claudeCode: "zaprta" } });
-    }
-    const n: NalogaTelefona = { posiljatelj: posiljatelj as string, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() };
-    this.naloge.set(id, n);
-    // izvor je vedno »asistent«: ta streznik je samo pot asistentke, iz poti klica do njega ni poti
-    const naloga: Naloga = { id, besedilo, posiljatelj: posiljatelj as string, izvor: "asistent", dokaz };
+    if (this.naloge.size + this.zacenja.size >= NAJVEC_NALOG) throw new Napaka(429, "prevec", "Prevec nalog hkrati.");
+    const rez = { posiljatelj: posiljatelj as string, ustavi: null as Dokaz | null, izid: Promise.resolve() };
+    this.zacenja.set(id, rez);
+    rez.izid = (async () => {
+      const ok = await this.m.izvajalec.razpolozljiv().catch(() => false);
+      // N6c/d: /ustavi je prisel med cakanjem na sejo - naloga se ne zacne in seja se zanjo ne odpira (slepi pregled 25, 2)
+      if (rez.ustavi) throw obstaja();
+      if (!ok) {
+        // naloga 18: podpis naprave s seznama kanala (vsak dodan telefon, tudi prek releja) je ze preverjen (preveri zgoraj) - samo ta pot
+        // sme odpreti sejo; to NI clanstvo ozjega kroga Safeer Linka. Naloga se ne zadrzi (glej odpriSejoClaude)
+        const z = this.m.odpriSejoClaude ? await this.m.odpriSejoClaude().catch(() => ({ ok: false as const, razlog: "napaka" as const })) : null;
+        throw new Napaka(503, "claude-code-ni", "Seja Claude Code na racunalniku ni odprta ali ni dosegljiva.", {
+          stanje: { claudeCode: "zaprta", ...(z ? { zagon: z.ok ? "odpira" : z.razlog } : {}) },
+        });
+      }
+      const n: NalogaTelefona = { posiljatelj: posiljatelj as string, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() };
+      this.naloge.set(id, n);
+      // izvor je vedno »asistent«: ta streznik je samo pot asistentke, iz poti klica do njega ni poti
+      const naloga: Naloga = { id, besedilo, posiljatelj: posiljatelj as string, izvor: "asistent", dokaz };
+      try {
+        // slepi pregled 25 (1): izvajalec tik pred oddajo v sejo preveri preklic - /ustavi med zacni nalogo prepreci, ne ustavi
+        await this.m.izvajalec.zacni(naloga, (d) => this.dogodek(id, d), () => rez.ustavi !== null);
+      } catch (e) {
+        this.naloge.delete(id);
+        if (rez.ustavi) throw obstaja();
+        // besedilo napake izvajalca (npr. pot vticnice v domaci mapi) gre samo v dnevnik; telefon dobi stalno besedilo (pregled 0225 A-17)
+        this.dnevnik(`naloga ni zacela: ${(e as Error).message.slice(0, 300)}`);
+        throw new Napaka(503, "claude-code-ni", "Seja Claude Code naloge ni sprejela ali ni dosegljiva.");
+      }
+    })();
+    rez.izid.catch(() => undefined);
     try {
-      await this.m.izvajalec.zacni(naloga, (d) => this.dogodek(id, d));
-    } catch (e) {
-      this.naloge.delete(id);
-      // besedilo napake izvajalca (npr. pot vticnice v domaci mapi) gre samo v dnevnik; telefon dobi stalno besedilo (pregled 0225 A-17)
-      this.dnevnik(`naloga ni zacela: ${(e as Error).message.slice(0, 300)}`);
-      throw new Napaka(503, "claude-code-ni", "Seja Claude Code naloge ni sprejela ali ni dosegljiva.");
+      await rez.izid;
+    } finally {
+      this.zacenja.delete(id);
     }
+    // /ustavi, ki se je razresil po oddaji v sejo (zacni ze koncan, ta nadaljevanje se ne): naloga se ustavi takoj
+    if (rez.ustavi) await this.ustaviPozneje(id, rez.ustavi);
     return { status: 202, telo: { id } };
+  }
+
+  /**
+   * CRR3-3: telefon je za /ustavi ze dobil 202 in ga ne poslje vec - neuspela ustavitev (seja se znova povezuje) se ponavlja, dokler
+   * ne uspe, streznik tece, naloga obstaja IN podpis telefona se velja (OKNO_PODPISA_MS: starejsega kanal zavrne, naloga bi tekla naprej,
+   * Lina pa bi jo stela za ustavljeno). Napaka gre v dnevnik enkrat, opustitev tudi.
+   */
+  private async ustaviPozneje(id: string, dokaz: Dokaz, prvic = true): Promise<void> {
+    try {
+      await this.m.izvajalec.ustavi(id, dokaz);
+    } catch (e) {
+      if (prvic) this.dnevnik(`ustavitev po zacetku ni uspela: ${(e as Error).message.slice(0, 300)}`);
+      setTimeout(() => {
+        if (!this.streznik || !this.naloge.has(id)) return;
+        // okno se preveri ob poskusu (tudi po spanju racunalnika) in v obe smeri ure, kot kanal (slepi pregled 26r krog 3, K3-3)
+        if (Math.abs(this.zdaj() - dokaz.cas) >= OKNO_PODPISA_MS) {
+          this.dnevnik("ustavitev po zacetku opuscena: podpis telefona je za kanal prestar");
+          return;
+        }
+        void this.ustaviPozneje(id, dokaz, false);
+      }, ponovitevUstavitve.ms).unref?.();
+    }
+  }
+
+  /** Naloga 25 N3b: grob preklicanih id (samo ta naprava, rok ROK_GROBA_MS, omejeno na napravo in skupaj). */
+  private vGrobu(posiljatelj: string, id: string): boolean {
+    const t = this.zdaj();
+    for (const [k, v] of this.grob) if (t - v > ROK_GROBA_MS) this.grob.delete(k);
+    return this.grob.has(`${posiljatelj}\n${id}`);
+  }
+
+  private vGrob(posiljatelj: string, id: string): void {
+    const kljuc = `${posiljatelj}\n${id}`;
+    this.vGrobu(posiljatelj, id);
+    this.grob.delete(kljuc);
+    const predpona = `${posiljatelj}\n`;
+    const svoji = [...this.grob.keys()].filter((k) => k.startsWith(predpona));
+    // najprej izrine najstarejse iste naprave, tako da ena naprava ne izrine groba druge
+    for (const k of svoji.slice(0, Math.max(0, svoji.length - NAJVEC_GROB_NA_NAPRAVO + 1))) this.grob.delete(k);
+    while (this.grob.size >= NAJVEC_GROB) this.grob.delete(this.grob.keys().next().value as string);
+    this.grob.set(kljuc, this.zdaj());
   }
 
   private dogodek(id: string, d: Dogodek): void {
@@ -776,10 +957,33 @@ export class AsistentStreznik {
 
   private async ustavitev(t: Record<string, unknown>) {
     const { id, posiljatelj } = t;
-    const n = typeof id === "string" ? this.naloge.get(id) : undefined;
-    if (!n || n.posiljatelj !== posiljatelj) throw zavrnjeno();
-    const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizUstavitve(id as string, posiljatelj as string, c, e));
-    await this.m.izvajalec.ustavi(id as string, dokaz);
+    if (typeof id !== "string" || !ID_NALOGE_TELEFONA.test(id)) throw zavrnjeno();
+    const tuja = () => {
+      const lastnik = this.zacenja.get(id)?.posiljatelj ?? this.naloge.get(id)?.posiljatelj;
+      return lastnik !== undefined && lastnik !== posiljatelj;
+    };
+    // naloga druge naprave: 403 brez groba (kot prej, poceni pred podpisom)
+    if (tuja()) throw zavrnjeno();
+    const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizUstavitve(id, posiljatelj as string, c, e));
+    if (tuja()) throw zavrnjeno();
+    const z = this.zacenja.get(id);
+    const n = this.naloge.get(id);
+    if (z) {
+      // N6c/d: /naloga se obdeluje - ne zacne se (ali se ustavi takoj po zacni); grob za ponovljen POST
+      z.ustavi = dokaz;
+      // slepi 27r S1: naloga je lahko ze v this.naloge (zacni tece) - /nadaljuj do konca zacni ne sme mimo
+      if (n) n.ustavljena = true;
+      this.vGrob(posiljatelj as string, id);
+    } else if (n) {
+      await this.m.izvajalec.ustavi(id, dokaz);
+      // slepi 27r S2: samo po uspehu (ob napaki telefon ne dobi 202 in naloga tece)
+      n.ustavljena = true;
+    }
+    else {
+      // N3b: naloga se ni prisla (zadrzan POST) - podpisan preklic se zapomni; ni zavrnitev (N5), zato 202 in ne 403
+      this.vGrob(posiljatelj as string, id);
+      this.dnevnik("ustavitev pred nalogo: id v grobu preklicanih");
+    }
     return { status: 202, telo: { id } };
   }
 
@@ -795,6 +999,8 @@ export class AsistentStreznik {
     }
     if (!n || n.posiljatelj !== posiljatelj) throw zavrnjeno();
     const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizNadaljevanja(id as string, posiljatelj as string, besedilo, c, e));
+    // CRR4-1: zakasnjena ponovitev ustavitve bi sicer ustavila sprejeto nadaljevanje; kot kanal (p.ustavljen) - ustavljena se ne nadaljuje
+    if (n.ustavljena) throw new Napaka(409, "ni-v-teku", "Naloga ni v teku ali nadaljevanje ni dovoljeno.");
     if (!this.m.izvajalec.nadaljuj) throw new Napaka(501, "ni-podprto", "Izvajalec ne podpira odgovora v nalogo.");
     try {
       await this.m.izvajalec.nadaljuj(id as string, besedilo, posiljatelj as string, dokaz);
@@ -831,7 +1037,8 @@ export class AsistentStreznik {
     if (!nova().length && !n.koncano && caka > 0) {
       await new Promise<void>((ok) => {
         const t = setTimeout(() => { n.cakajo.delete(koncaj); ok(); }, caka * 1000);
-        const koncaj = () => { clearTimeout(t); ok(); };
+        // naloga 87 (R1-11b): zaprt poizvedek (req close) se odstrani sam, ne ostane v n.cakajo do konca naloge
+        const koncaj = () => { clearTimeout(t); n.cakajo.delete(koncaj); ok(); };
         n.cakajo.add(koncaj);
         req.once("close", koncaj);
       });
@@ -841,6 +1048,65 @@ export class AsistentStreznik {
     const vsi = nova();
     const poslani = dogodkiDoMeje(vsi, NAJVEC_ODGOVOR_DOGODKOV_B);
     this.poslji(res, 200, { dogodki: poslani, koncano: n.koncano && poslani.length === vsi.length });
+  }
+
+  /**
+   * NALOGA-102: racunalnik A se prijavi s kodo, ki jo je lastnik odprl na TEM racunalniku (racunalniki-mreza.server.ts). Koda je lastnikovo
+   * dovoljenje (prikaze jo samo lastnik, 10 min, enkratna): A se zapise s kljucem takoj, brez drugega gumba (ozji krog: brez ponovne
+   * potrditve). Naslov A je naslov vticnice (ne trditev A); odtis in vrata A so v podpisu. Samo domace omrezje (ni v POTI_ODDALJENO).
+   */
+  private async seznaniRacunalnik(t: Record<string, unknown>, naslovOdjemalca: string | undefined) {
+    const { koda, id, kljuc, odtis, vrata, ime } = t;
+    if (typeof koda !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(koda)) throw new Napaka(400, "oblika", "Neveljavna koda.");
+    if (typeof id !== "string" || !veljavenKljucNaprave(kljuc) || !idPripadaKljucu(id, kljuc) || id.length !== 18) throw new Napaka(400, "oblika", "Kljuc ali id racunalnika ni veljaven.");
+    if (typeof odtis !== "string" || !/^[0-9a-f]{64}$/.test(odtis) || !Number.isInteger(vrata) || (vrata as number) < 1024 || (vrata as number) > 65535) {
+      throw new Napaka(400, "oblika", "Odtis ali vrata racunalnika nista veljavna.");
+    }
+    if (!imeNaprave(ime)) throw new Napaka(400, "oblika", "Ime racunalnika ima 1-60 znakov brez nadzornih znakov.");
+    let naslov = (naslovOdjemalca ?? "").replace(/^::ffff:/i, "");
+    if (naslov.includes(":")) naslov = `[${naslov}]`;
+    if (!/^(?:\d{1,3}\.){3}\d{1,3}$|^\[[0-9A-Fa-f:.]+\]$/.test(naslov) || !kodaRacunalnikaOdprta(this.m.root, this.zdaj())) throw zavrnjeno();
+    // slepi pregled 102 #4: vse, kar lahko pade (kljuc, ime), PRED porabo kode - po porabi je samo se zapis
+    const lastni = await kljucReleja(this.m.root);
+    let imeB = "Racunalnik";
+    try { imeB = (this.m.obremenitev ?? obremenitevRacunalnika)().ime || imeB; } catch { /* privzeto ime */ }
+    this.preveriSKljucem(kljuc, t, (c, e) => nizSeznanitveRacunalnika(koda, id, kljuc, odtis, vrata as number, ime, c, e));
+    // brez await med podpisom in porabo: dve hkratni prijavi z isto kodo - uspe ena
+    const rok = rokKodeRacunalnika(this.m.root);
+    if (!porabiKodoRacunalnika(this.m.root, koda, this.zdaj())) throw zavrnjeno();
+    try {
+      await zapisiSeznanjenRacunalnik({ id, ime: ime.trim(), odtis, naslov, vrata: vrata as number, kljuc }, this.m.root);
+    } catch (e) {
+      // drugi krog 102 #3: zapis ni uspel - koda ni izgubljena (lastnik jo lahko uporabi znova, ko je seznam spet berljiv)
+      if (rok !== null) vrniKodoRacunalnika(this.m.root, koda, rok);
+      throw e;
+    }
+    this.dnevnik(`racunalnik ${id} seznanjen s kodo`);
+    const podpis = lastni.podpisi(Buffer.from(nizPotrditveRacunalnika(koda, id, lastni.id, lastni.javni, imeB), "utf8"));
+    return { status: 200, telo: { id: lastni.id, kljuc: lastni.javni, ime: imeB, podpis } };
+  }
+
+  /** NALOGA-102: kljuc seznanjenega racunalnika; neberljiv seznam je 503 (slepi pregled 102 #5: ne lazno »ni seznanjen«). */
+  private async kljucRacunalnika(id: string): Promise<string | undefined> {
+    try {
+      return await kljucSeznanjenegaRacunalnika(id, this.m.root);
+    } catch {
+      throw new Napaka(503, "seznam", "Seznama racunalnikov ni mogoce prebrati.");
+    }
+  }
+
+  /** NALOGA-102: seznanjen racunalnik prosi, naj ga ta racunalnik odstrani (podpis s kljucem, zapisanim ob seznanitvi). */
+  private async odstraniRacunalnikZahteva(t: Record<string, unknown>) {
+    const { posiljatelj } = t;
+    if (typeof posiljatelj !== "string" || !ID_NAPRAVE.test(posiljatelj)) throw new Napaka(400, "oblika", "Neveljaven posiljatelj.");
+    this.predPreverba(t);
+    const kljuc = await this.kljucRacunalnika(posiljatelj);
+    if (!kljuc) throw zavrnjeno();
+    const prejemnik = (await kljucReleja(this.m.root)).id;
+    this.preveriSKljucem(kljuc, t, (c, e) => nizOdstranitveRacunalnika(posiljatelj, prejemnik, c, e));
+    await odstraniRacunalnik(posiljatelj, this.m.root);
+    this.dnevnik(`racunalnik ${posiljatelj} odstranjen na svojo prosnjo`);
+    return { status: 200, telo: { odstranjen: true } };
   }
 
   /**
@@ -939,12 +1205,41 @@ export class AsistentStreznik {
     await this.preveri(posiljatelj, t, (c, e) => nizSinhron(posiljatelj as string, c, e, zgostitevSinhron(vsebina)));
     let zahteva;
     try {
-      zahteva = preveriZahtevo(JSON.parse(vsebina));
+      zahteva = preveriZahtevo(JSON.parse(vsebina), this.zdaj());
     } catch (e) {
       if (e instanceof NapakaSinhron || e instanceof SyntaxError) throw new Napaka(400, "oblika", "Vsebina sinhronizacije ni veljavna.");
       throw e;
     }
-    return { status: 200, telo: await izmenjajSinhron(zahteva, this.m.root) };
+    // samo stevilo: id, stevilka in ime klica ne gredo v dnevnik (21t A8)
+    if (zahteva.preskoceniPrihodnost) this.dnevnik(`sinhronizacija: preskocenih zapisov klicev s casom vec kot dan v prihodnosti: ${zahteva.preskoceniPrihodnost}`);
+    return { status: 200, telo: await izmenjajSinhron(zahteva, this.m.root, { zdaj: this.zdaj }) };
+  }
+
+  /**
+   * NALOGA-35: kljuci za mozgane med seznanjenimi napravami. Podpis (nizKljucev) pokriva SHA-256 vsebine (javni kljuc para in zapisi);
+   * vrednosti so v ovojnici para, zato jih rele ali posrednik ne vidi. V dnevnik samo stevilo zapisov.
+   */
+  private async kljuciMozganov(t: Record<string, unknown>) {
+    const { posiljatelj, vsebina } = t;
+    if (typeof vsebina !== "string" || !praviUnicode(vsebina)) throw new Napaka(400, "oblika", "Manjka vsebina kljucev.");
+    await this.preveri(posiljatelj, t, (c, e) => nizKljucev(posiljatelj as string, c, e, zgostitevSinhron(vsebina)));
+    let v: { v?: unknown; javni?: unknown; zapisi?: unknown };
+    try {
+      v = JSON.parse(vsebina);
+    } catch {
+      throw new Napaka(400, "oblika", "Vsebina kljucev ni veljavna.");
+    }
+    if (!v || typeof v !== "object" || v.v !== 1 || !Array.isArray(v.zapisi)) throw new Napaka(400, "oblika", "Vsebina kljucev ni veljavna.");
+    const dovoljene = new Set((await this.kanal()).dovoljene.keys());
+    try {
+      const odg = await izmenjajKljuce(posiljatelj as string, v.javni, v.zapisi, dovoljene, this.m.root, { zdaj: this.zdaj });
+      if (v.zapisi.length) this.dnevnik(`kljuci za mozgane: prejetih zapisov ${v.zapisi.length}`);
+      return { status: 200, telo: odg };
+    } catch (e) {
+      if ((e as Error).message === "oblika") throw new Napaka(400, "oblika", "Javni kljuc para ni veljaven.");
+      if ((e as Error).message === "ni-dovoljen") throw zavrnjeno();
+      throw e;
+    }
   }
 
   private sprejemSlike = false;
@@ -970,6 +1265,8 @@ export class AsistentStreznik {
     await this.preveri(posiljatelj, t, (c, e) => nizSlikeKontrole(posiljatelj, c, e, zgostitev));
     if (this.sprejemSlike) throw new Napaka(429, "prevec", "Sprejem slike ze tece.");
     this.sprejemSlike = true;
+    // naloga 96 (R1-11d): sele podpisana fotografija dobi rok po velikosti (najvec NAJDALJSI_ROK_SLIKE_MS)
+    this.nastaviRokZahteve(req, (this.m.rokZahteve ?? ROK_ZAHTEVE_MS) + Math.ceil(Math.min(dolzina, NAJVEC_TELO_SLIKA) / (this.m.pretokSlike ?? NAJMANJSI_PRETOK_SLIKE_BS)) * 1000);
     try {
       const kosi: Buffer[] = [];
       const h = createHash("sha256");
@@ -1005,15 +1302,30 @@ export class AsistentStreznik {
   }
 
   /** Stanje seje Claude Code za napravo s seznama (podpisana poizvedba, telefon jo poslje pred nalogo in med cakanjem). */
-  private async stanjeSeje(url: URL) {
+  private async stanjeSeje(url: URL, neposredniNaslov: string | null = null) {
     const q = url.searchParams;
     const posiljatelj = q.get("posiljatelj");
     const t = { cas: Number(q.get("cas")), enkratni: q.get("enkratni") ?? "", podpis: q.get("podpis") ?? "" };
-    await this.preveri(posiljatelj, t, (c, e) => nizStanja(posiljatelj as string, c, e));
+    if (typeof posiljatelj !== "string" || !ID_NAPRAVE.test(posiljatelj)) throw new Napaka(400, "oblika", "Neveljaven posiljatelj.");
+    this.predPreverba(t);
+    // NALOGA-102: seznanjen racunalnik (moji-racunalniki.json s kljucem) sme brati SAMO /stanje; naprava telefona ima prednost.
+    // Neznan posiljatelj dobi 403 ni_seznanjen (drug racunalnik pokaze »Ni seznanjen«, ne »Dostop zavrnjen«); razkrije samo, da id ni znan.
+    const kljucTelefona = (await this.kanal()).dovoljene.get(posiljatelj);
+    const kljuc = kljucTelefona ?? (await this.kljucRacunalnika(posiljatelj));
+    if (!kljuc) throw new Napaka(403, "ni_seznanjen", "Ta racunalnik ni seznanjen.");
+    this.preveriSKljucem(kljuc, t, (c, e) => nizStanja(posiljatelj, c, e));
+    // NALOGA-112 (DHCP): podpisana zahteva seznanjenega RACUNALNIKA (ne telefona) neposredno iz domacega omrezja - ce je prisla z drugega
+    // naslova, kot je zapisan, se novi naslov zapise sele, ko na njem odgovori isti racunalnik (pripet odtis + podpis); ne caka odgovora
+    if (!kljucTelefona && neposredniNaslov) {
+      void preveriNovNaslovRacunalnika(posiljatelj, neposredniNaslov, { dir: this.m.root, vir: "zahteva", zdaj: this.zdaj, dnevnik: (x) => this.dnevnik(x) }).catch(() => undefined);
+    }
     const odprta = await this.m.izvajalec.razpolozljiv().catch(() => false);
     // id Line na releju samo podpisani napravi in samo, ce je Global Link vklopljen (telefon ga shrani za pot od zunaj)
     const rele = this.m.omogociOddaljeno ? this.m.rele?.() ?? null : null;
-    return { claudeCode: odprta ? "odprta" : "zaprta", ...(rele ? { rele } : {}) };
+    // naloga 34: obremenitev za razdelitev nalog; napaka pri branju ne podre /stanje (polje se izpusti = telefon: neznano)
+    let racunalnik: ObremenitevRacunalnika | undefined;
+    try { racunalnik = (this.m.obremenitev ?? obremenitevRacunalnika)(); } catch { racunalnik = undefined; }
+    return { claudeCode: odprta ? "odprta" : "zaprta", ...(rele ? { rele } : {}), ...(racunalnik ? { racunalnik } : {}) };
   }
 
   private dodatkiStreznika() {
@@ -1126,6 +1438,15 @@ export class AsistentStreznik {
     return { status: 202, telo: { id: z.id } };
   }
 
+  /** NALOGA-76: »Ustavi vse« s telefona (podpis naprave ozjega kroga); ustavitev ne potrebuje modela in ne zaveze. */
+  private async ustaviVse(t: Record<string, unknown>) {
+    if (!this.m.ustaviVse) throw new Napaka(404, "ni", "Ni take poti.");
+    const { posiljatelj } = t;
+    await this.preveri(posiljatelj, t, (c, e) => nizUstaviVse(posiljatelj as string, c, e));
+    await this.m.ustaviVse(posiljatelj as string);
+    return { status: 202, telo: { ustavljeno: true } };
+  }
+
   /** Preklic dodeljene naloge s telefona: podpis veze id. */
   private async prekliciAgentNalogo(t: Record<string, unknown>) {
     const a = this.agentiNalogStreznika();
@@ -1209,7 +1530,7 @@ export class AsistentStreznik {
     let ds;
     try {
       // O_NONBLOCK: FIFO na poti ne obvisi ze ob odpiranju (pregled 0225 A-16); za navadno datoteko nima ucinka
-      ds = await open(a.pot, fsKonstante.O_RDONLY | (fsKonstante.O_NOFOLLOW ?? 0) | (fsKonstante.O_NONBLOCK ?? 0));
+      ds = await odpriBrezPovezave(a.pot, fsKonstante.O_RDONLY | (fsKonstante.O_NOFOLLOW ?? 0) | (fsKonstante.O_NONBLOCK ?? 0));
     } catch {
       throw new Napaka(404, "ni", "Ni potrjene gradnje APK.");
     }
@@ -1233,6 +1554,96 @@ export class AsistentStreznik {
       });
       // pipeline se konca tudi ob prekinitvi odjemalca ali napaki branja (vticnica se tedaj zapre, ne visi)
       await pipeline(ds.createReadStream({ start: 0, end: st.size - 1, autoClose: false }), res).catch(() => {
+        res.destroy();
+      });
+    } finally {
+      await ds.close();
+    }
+  }
+
+  /** Naloga 20: seznam knjiznice slik (podpisana poizvedba); samo metapodatki, brez poziva in poti; najnovejsi do meje odgovora. */
+  private async seznamSlik(url: URL) {
+    const { posiljatelj, t } = this.podpisPoizvedbe(url);
+    await this.preveri(posiljatelj, t, (c, e) => nizSeznamaSlik(posiljatelj as string, c, e));
+    // branje s telefona ne premakne pokvarjene datoteke (to naredi samo lastnikova pot); polja so omejena (slike.json je lokalni vnos)
+    const slike = (await preberiKnjiznico(this.m.root, { premakniPokvarjen: false })).slike
+      .filter((s) => typeof s.datoteka === "string" && DATOTEKA_KNJIZNICE.test(s.datoteka))
+      .slice(0, 60)
+      .map((s) => {
+        const pripona = s.datoteka.split(".")[1] as keyof typeof MIME_KNJIZNICE;
+        // samo nizi: String() na objektu iz slike.json lahko vrze (toString: null) in en zapis bi podrl cel seznam (500)
+        const niz = (x: unknown, n: number) => (typeof x === "string" ? x.slice(0, n) : "");
+        return {
+          id: s.id, serija: typeof s.serija === "string" && /^[a-z0-9]{12}$/.test(s.serija) ? s.serija : "", cas: niz(s.cas, 30),
+          opis: niz(s.opis, 200), model: niz(s.model, 60), bajtov: Number.isSafeInteger(s.bajtov) ? s.bajtov : 0,
+          mime: MIME_KNJIZNICE[pripona], vrsta: pripona === "mp4" ? "video" : "slika",
+        };
+      });
+    return { slike: dogodkiDoMeje(slike, NAJVEC_ODGOVOR_DOGODKOV_B) };
+  }
+
+  /**
+   * Naloga 20: ena slika ali video iz knjiznice kot surovi bajti: id iz knjiznice, ime po vzorcu, mapa ni povezava, datoteka se odpre
+   * brez sledenja povezavi, velikost = zapis v knjiznici, vsebina = pripona (PNG/JPEG/MP4), sha256 in telo iz istega branja.
+   */
+  private async slikaKnjiznice(url: URL, res: ServerResponse): Promise<void> {
+    const { posiljatelj, t } = this.podpisPoizvedbe(url);
+    const id = url.searchParams.get("id") ?? "";
+    if (!/^[a-z0-9]{12}$/.test(id)) throw new Napaka(400, "oblika", "Neveljaven id.");
+    await this.preveri(posiljatelj, t, (c, e) => nizSlike(posiljatelj as string, id, c, e));
+    const z = (await preberiKnjiznico(this.m.root, { premakniPokvarjen: false })).slike.find((s) => s.id === id);
+    if (!z || typeof z.datoteka !== "string" || !DATOTEKA_KNJIZNICE.test(z.datoteka)) throw new Napaka(404, "ni", "Slike ni v knjiznici.");
+    const pripona = z.datoteka.split(".")[1] as keyof typeof MIME_KNJIZNICE;
+    const mapa = path.join(this.m.root, MAPA_SLIK);
+    // O_NOFOLLOW velja samo za zadnji del poti: mapa slik sama ne sme biti povezava drugam
+    const sm = await lstat(mapa).catch(() => null);
+    if (!sm || sm.isSymbolicLink() || !sm.isDirectory()) throw new Napaka(404, "ni", "Slike ni v knjiznici.");
+    let ds;
+    try {
+      ds = await odpriBrezPovezave(path.join(mapa, z.datoteka), fsKonstante.O_RDONLY | (fsKonstante.O_NOFOLLOW ?? 0) | (fsKonstante.O_NONBLOCK ?? 0));
+    } catch {
+      throw new Napaka(404, "ni", "Slike ni v knjiznici.");
+    }
+    try {
+      const st = await ds.stat();
+      if (!st.isFile() || st.size === 0 || st.size !== z.bajtov || st.size > (pripona === "mp4" ? NAJVEC_BAJTOV_VIDEA : NAJVEC_BAJTOV_SLIKE)) throw new Napaka(404, "ni", "Slike ni v knjiznici.");
+      // Pretok iz enega opisnika (video do 60 MB ni cel v pomnilniku na zahtevo): 1. prehod vsota in vrsta, 2. prehod telo, ki se
+      // konca SAMO, ce so poslani bajti enaki zgoscenim (sicer se povezava prekine pred zadnjim kosom - odjemalec nima cele datoteke).
+      const preberi = () => ds.createReadStream({ start: 0, end: st.size - 1, autoClose: false });
+      const h = createHash("sha256");
+      let glava = Buffer.alloc(0);
+      let n = 0;
+      for await (const k of preberi()) {
+        const b = k as Buffer;
+        if (glava.length < 12) glava = Buffer.concat([glava, b.subarray(0, 12 - glava.length)]);
+        h.update(b);
+        n += b.length;
+      }
+      if (n !== st.size) throw new Napaka(409, "vsota", "Datoteka se je spremenila.");
+      const png = glava.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+      const jpg = glava[0] === 0xff && glava[1] === 0xd8 && glava[2] === 0xff;
+      const mp4 = glava.length >= 12 && glava.subarray(4, 8).toString("latin1") === "ftyp";
+      if (!(pripona === "png" ? png : pripona === "jpg" ? jpg : mp4)) throw new Napaka(404, "ni", "Slike ni v knjiznici.");
+      const vsota = h.digest("hex");
+      if (res.destroyed) return;
+      res.writeHead(200, { "content-type": MIME_KNJIZNICE[pripona], "content-length": st.size, "cache-control": "no-store", "x-lina-sha256": vsota });
+      const h2 = createHash("sha256");
+      let zadnji: Buffer | null = null;
+      let poslano = 0;
+      const enakaVsota = new Transform({
+        transform(k: Buffer, _e, cb) {
+          h2.update(k);
+          poslano += k.length;
+          const prej = zadnji;
+          zadnji = k;
+          cb(null, prej ?? undefined);
+        },
+        flush(cb) {
+          if (poslano !== st.size || h2.digest("hex") !== vsota) return cb(new Error("vsota"));
+          cb(null, zadnji ?? undefined);
+        },
+      });
+      await pipeline(preberi(), enakaVsota, res).catch(() => {
         res.destroy();
       });
     } finally {

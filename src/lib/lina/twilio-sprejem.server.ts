@@ -19,11 +19,22 @@ const OSNOVA = "https://api.twilio.com/2010-04-01/";
  */
 export const TESTNO_OKNO_MS = 30 * 60_000;
 let testnoOknoDo = 0;
+/**
+ * NALOGA-97a (zunanji pregled 2): okno sprejme EN klic. Njegov CallSid, From in To so vezani tu (ne samo v seznamu sprejetih,
+ * ki se izprazni ob 500 zapisih ali po roku) do ugasnitve ali ponovnega vklopa okna; zavrnjen poskus okna ne porabi.
+ */
+let klicOkna: { sid: string; od: string; za: string } | null = null;
+/** Rod okna: preverba, ki je stekla pred ponovnim vklopom/ugasnitvijo okna, ne sme vezati novega okna (CodeRabbit 30. 11. 2026). */
+let rodOkna = 0;
 export function vklopiTestnoOknoSprejema(zdaj: number = Date.now()): void {
   testnoOknoDo = zdaj + TESTNO_OKNO_MS;
+  klicOkna = null;
+  rodOkna++;
 }
 export function ugasniTestnoOknoSprejema(): void {
   testnoOknoDo = 0;
+  klicOkna = null;
+  rodOkna++;
 }
 export function testnoOknoAktivno(zdaj: number = Date.now()): boolean {
   return zdaj < testnoOknoDo;
@@ -55,10 +66,23 @@ function pocisti(zdaj: number): void {
   while (casiPreverb.length && casiPreverb[0] <= zdaj - 60_000) casiPreverb.shift();
 }
 
-/** From se primerja samo, ce sta obe strani prava stevilka; klicatelj s prikrito stevilko (Twilio jo poda kot anonymous ali prazno) ima v Twilio lahko drugo obliko. */
+/** Besede, s katerimi Twilio oznaci prikrito stevilko (kot SKRITA_STEVILKA v stik.ts); +266696687 je ze E.164. */
+const PRIKRITA = /^(anonymous|restricted|unavailable|unknown|private|withheld|blocked)$/i;
+
+/**
+ * NALOGA-97a (zunanji pregled 2): From zahteve mora biti NATANCNO tisti, ki ga Twilio vodi za ta klic, in biti E.164 ali
+ * beseda za prikrito stevilko; vse drugo je zavrnitev (prej: true, ce katera stran ni bila E.164 - ponarejen From je sel skozi).
+ * Prikrit klicatelj (lastnik 12. 11. 2026) ostane sprejet, ce Twilio v webhooku in v API poda isto besedo.
+ * NI PREVERJENO s pravim Twilio, ali sta pri prikritem klicatelju niza v webhooku in v API enaka; ce nista, je tak klic 403.
+ */
+function jePrikrito(s: string): boolean {
+  return PRIKRITA.test(s) || s === "+266696687";
+}
 function fromUjema(rest: unknown, zahteva: string): boolean {
-  if (typeof rest === "string" && E164.test(rest) && E164.test(zahteva)) return rest === zahteva;
-  return true;
+  if (typeof rest !== "string") return false;
+  // CodeRabbit 30. 11. 2026: webhook »anonymous« in API »+266696687« (ali obratno) sta ISTA prikrita stevilka; ponarejen From (prava stevilka proti prikritemu klicu) ostane zavrnjen.
+  if (jePrikrito(rest) && jePrikrito(zahteva)) return true;
+  return rest === zahteva && E164.test(zahteva);
 }
 
 const brezKoncnihLom = (naslov: string): string => naslov.trim().replace(/\/+$/, "");
@@ -72,10 +96,10 @@ export async function sprejetKlicVeljaven(
   odZa: { od: string; za: string } | null = null,
 ): Promise<boolean> {
   try {
-    // Klicatelj je lahko KATERAKOLI stevilka, tudi s prikrito stevilko (lastnik 12. 11. 2026): From ni pogoj, samo vezava.
+    // Klicatelj je lahko KATERAKOLI stevilka, tudi s prikrito stevilko (lastnik 12. 11. 2026); From se mora ujemati s Twilio (fromUjema).
     if (!SID_KLICA.test(callSid) || !odZa || !E164.test(odZa.za) || odZa.od.length > 64) return false;
-    if (process.env.LINA_TEST_VHOD_BREZ_PREVERBE === "1") return true; // SAMO PREIZKUSNA KOPIJA, ni v izdelku
     pocisti(zdaj);
+    const rod = rodOkna;
     if ((zavrnjeni.get(callSid) ?? 0) > zdaj) return false;
     const znan = sprejeti.get(callSid);
     // From in To sta ob prvi sprejeti zahtevi vezana: poznavalec CallSid ju pozneje ne more spremeniti.
@@ -104,8 +128,11 @@ export async function sprejetKlicVeljaven(
     if (st.status !== 200) return false;
     const seznam = (st.json as { incoming_phone_numbers?: Array<Record<string, unknown>> } | null)?.incoming_phone_numbers;
     const nasa = Array.isArray(seznam) && seznam.some((s) => s.phone_number === odZa.za && typeof s.voice_url === "string" && brezKoncnihLom(s.voice_url) === `${javni}/api/voice/incoming`);
-    const brezStevilk = Array.isArray(seznam) && seznam.length === 0 && testnoOknoAktivno(zdaj);
+    // Iztek okna omeji samo sprejem NOVEGA klica: vezan klic ostane sprejet do konca (Twilio ga mora se voditi kot vhodnega v teku).
+    const oknoZaTaKlic = klicOkna ? klicOkna.sid === callSid && klicOkna.od === odZa.od && klicOkna.za === odZa.za : testnoOknoAktivno(zdaj);
+    const brezStevilk = Array.isArray(seznam) && seznam.length === 0 && rod === rodOkna && oknoZaTaKlic;
     if (!nasa && !brezStevilk) return zavrni();
+    if (!nasa) klicOkna ??= { sid: callSid, od: odZa.od, za: odZa.za };
     if (sprejeti.size >= NAJVEC_ZAPISOV) sprejeti.clear();
     sprejeti.set(callSid, { od: odZa.od, za: odZa.za, rok: znan?.rok ?? zdaj + ROK_KLICA_MS, preverjenDo: zdaj + ROK_PREVERBE_MS });
     return true;

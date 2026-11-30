@@ -2,6 +2,8 @@
 // Vsak varnostni preizkus je preverjen BREZ popravka (orodja/lina-glas-telefon-mutacije2.py umakne popravek v kopiji): brez njega pade, z njim uspe.
 // Pravi TLS in pravi WebSocket (odjemalec kot telefon), samo 127.0.0.x, nakljucna vrata.
 import assert from "node:assert/strict";
+import { samoLinux } from "./preizkus-platforma.ts";
+import { assertBrezDostopaDrugim, assertNacin } from "./preizkus-nacin.ts";
 import { chmodSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
@@ -244,7 +246,7 @@ test("N-4 star zapis zetona v cistem besedilu (0644): ce sifriranje ne uspe, ne 
     nastaviPrikljucekTelefona(priklop);
     await uskladiGlasTelefona(dir);
     const st = statSync(datoteka);
-    assert.equal(st.mode & 0o077, 0, `pravice ${(st.mode & 0o777).toString(8)}: cisto besedilo ne sme biti berljivo drugim`);
+    assertBrezDostopaDrugim(st.mode, `pravice ${(st.mode & 0o777).toString(8)}: cisto besedilo ne sme biti berljivo drugim`);
     const cert = readFileSync(path.join(dir, "glas-telefon-tls", "potrdilo.pem"), "utf8");
     const od = await odpri({ vrata, cert, odtis: odtisPotrdila(cert) }).catch(() => null);
     assert.notEqual(od?.odziv?.status, 101, "zeton, ki ga ni mogoce sifrirati, ne velja (fail-closed)");
@@ -264,7 +266,7 @@ test("N-4 migracija se opravi ob zagonu (uskladi), ne sele ob prvi povezavi; sif
     await uskladiGlasTelefona(dir); // stikalo izklopljeno, a star zapis se preseli takoj
     const vsebina = readFileSync(datoteka, "utf8");
     assert.ok(!vsebina.includes(ZETON), "cistega zetona ni vec v datoteki");
-    assert.equal(statSync(datoteka).mode & 0o077, 0);
+    assertBrezDostopaDrugim(statSync(datoteka).mode); // naloga 97: na Windows viden preskok (POSIX nacin)
     const sifra = (JSON.parse(vsebina) as { sifra: { iv: string; tag: string; ciphertext: string } }).sifra;
     assert.equal(await odsifrirajSkrivnost(sifra, dir, "lina.glas-telefon.zeton.v1"), ZETON);
     assert.equal(await odsifrirajSkrivnost(sifra, dir), null, "sifra brez AAD se ne odpre: zamenjava z drugo skrivnostjo iz iste mape ne da zetona");
@@ -279,7 +281,7 @@ test("N-4 migracija se opravi ob zagonu (uskladi), ne sele ob prvi povezavi; sif
 // L3-N6 (zagotoviPravice v zasebno-omrezje.server.ts): ce chmod ne uspe, odloci STVARNO stanje pravic. Stroge (0700 mapa, 0600 kljuc) = nadaljuje z istim
 // potrdilom; odprte = jasna napaka in NIC novega (telefon ne izgubi seznanitve, odtis ostane). Starejsa razlicica tega preizkusa je zahtevala napako
 // tudi pri strogih pravicah, kar koda od L3-N6 namenoma ne dela (datotecni sistem brez chmod, npr. FAT/NTFS, bi sicer nikoli ne zagnal glasu telefona).
-test("N-6 neuspeh chmod pri ze strogih pravicah: zagon nadaljuje z ISTIM potrdilom (odtis ostane)", async () => {
+test("N-6 neuspeh chmod pri ze strogih pravicah: zagon nadaljuje z ISTIM potrdilom (odtis ostane)", { skip: samoLinux("POSIX pravice: zagotoviPravice se na Windows ne klice (zasebno-omrezje.server.ts)") }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), PREDPONA));
   try {
     const prvo = await potrdiloVMapi(dir, "t", "Preizkus");
@@ -295,7 +297,7 @@ test("N-6 neuspeh chmod pri ze strogih pravicah: zagon nadaljuje z ISTIM potrdil
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test("N-6 neuspeh chmod pri ODPRTIH pravicah kljuca javi napako in NE ustvari novega potrdila (odtis ostane)", async () => {
+test("N-6 neuspeh chmod pri ODPRTIH pravicah kljuca javi napako in NE ustvari novega potrdila (odtis ostane)", { skip: samoLinux("POSIX pravice: zagotoviPravice se na Windows ne klice (zasebno-omrezje.server.ts)") }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), PREDPONA));
   try {
     const prvo = await potrdiloVMapi(dir, "t", "Preizkus");

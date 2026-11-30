@@ -190,14 +190,14 @@
     <string name="assistant_done_fail">Naloga ni uspela.</string>
     <string name="assistant_stop">Ustavi nalogo</string>
     <string name="assistant_stop_sent">Zahteva za ustavitev poslana.</string>
-    <string name="assistant_approval_title">Claude Code prosi za dovoljenje</string>
+    <string name="assistant_approval_title">Lina / agent prosi za dovoljenje</string>
     <string name="assistant_approval_tool">Orodje: %1$s</string>
     <string name="assistant_approval_preview">Kaj bo izvedeno:</string>
     <string name="assistant_approval_desc">Opis modela (ni preverjen):</string>
     <string name="assistant_allow">Dovoli</string>
     <string name="assistant_deny">Zavrni</string>
     <string name="assistant_err_unreachable">Lina na računalniku ni dosegljiva (računalnik spi, ni v istem omrežju ali se je odtis spremenil).</string>
-    <string name="assistant_err_claude">Claude Code na računalniku ni odprt.</string>
+    <string name="assistant_err_claude">Agent za programiranje na računalniku ni pripravljen ali je zaseden.</string>
     <string name="assistant_err_refused">Lina zahteve ni sprejela. Telefon mora biti v ožjem krogu Safeer Linka.</string>
     <string name="assistant_err_busy">Preveč zahtev. Poskusite čez minuto.</string>
     <string name="assistant_err_gone">Lina te naloge ne pozna več.</string>
@@ -207,8 +207,8 @@
     <string name="assistant_pair_refused">Lina na računalniku je seznanitev zavrnila.</string>
     <string name="assistant_pair_expired">Koda QR je potekla. V Lini na računalniku prikažite novo in jo skenirajte znova.</string>
     <string name="assistant_pair_failed">Seznanitev ni uspela. Preverite, da sta telefon in računalnik v istem omrežju, in poskusite znova.</string>
-    <string name="assistant_session_open">Seja Claude Code na računalniku je odprta.</string>
-    <string name="assistant_session_closed">Seja Claude Code na računalniku je zaprta.</string>
+    <string name="assistant_session_open">Avtonomni agent / programiranje na računalniku je na voljo.</string>
+    <string name="assistant_session_closed">Agent na računalniku ni pripravljen.</string>
     <string name="assistant_code_button">Poveži s kodo</string>
     <string name="assistant_code_mode_pc">Kodo kaže Lina na računalniku – vtipkam jo na telefonu</string>
     <string name="assistant_code_mode_phone">Kodo pokaže telefon – vtipkam jo v Lini na računalniku</string>

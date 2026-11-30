@@ -3,6 +3,8 @@
  * Vsi podatki (imena, stevilke, zetoni) so izmisljeni. Brez omrezja, LINA_LLM=0.
  */
 import assert from "node:assert/strict";
+import { imaPosixDovoljenja } from "./platforma.server.ts";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -86,7 +88,7 @@ describe("klici-datoteka.server: pisanje, posodabljanje, dovoljenja in varnost",
     const vrstice = vsebina.trimEnd().split("\n");
     assert.equal(vrstice.length, 1);
     assert.match(vrstice[0], new RegExp(`\\| id:${idKlica("CA-KLIC-1")}$`));
-    assert.equal((await lstat(pot)).mode & 0o777, 0o600);
+    assertNacin((await lstat(pot)).mode, 0o600);
   });
 
   it("upošteva uporabnikovo izbrano mapo zapiskov (mapaZapiskov)", async () => {
@@ -168,7 +170,8 @@ describe("klici-datoteka.server: pisanje, posodabljanje, dovoljenja in varnost",
     await mkdir(zapiski2, { recursive: true });
     await chmod(zapiski2, 0o500);
     zaklenjene.push(zapiski2);
-    assert.equal(await zapisiKlicVDatoteko(vzorcnik("CA-NEPIS-3"), dir2), false);
+    // naloga 97: chmod 0500 na Windows mape ne naredi nepisljive (POSIX nacin) - na Windows je zapis uspesen; primer 1 velja povsod
+    assert.equal(await zapisiKlicVDatoteko(vzorcnik("CA-NEPIS-3"), dir2), !imaPosixDovoljenja());
     const r2 = await recordCaller({ callSid: "CA-NEPIS-4", from: "+38640000203", hangup: true }, dir2);
     assert.equal(r2.call.status, "zakljucen");
 

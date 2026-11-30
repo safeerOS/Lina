@@ -5,6 +5,7 @@
  * Lina brez modula (zastavica gradnje) deluje: isti pogovor z nadomestkom ucenje-lh-prazno.server.ts.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -117,7 +118,7 @@ describe("ucenje-lh: merilo (kontrola tiska na majice, 5 korakov)", () => {
     assert.match(o1, /Kontrola tiska na majice/);
     assert.match(o1, /5 korak/);
     const pot = path.join(dir, UCENJE_LH_DATOTEKA);
-    assert.equal(statSync(pot).mode & 0o777, 0o600);
+    assertNacin(statSync(pot).mode, 0o600);
     const s1 = await stanjeUcenjaLH(token, dir);
     assert.equal(s1.naVoljo, true);
     assert.equal(s1.vklopljen, true, "privzeto vklopljeno");

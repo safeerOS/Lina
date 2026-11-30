@@ -4,7 +4,10 @@
  * Preizkusi gredo skozi handleVoiceRequest, recordCaller, handleZvokRequest ali izvozeno funkcijo.
  * Komentarji so brez sumnikov.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
 import { zRazkritjem } from "./povzetek.ts";
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -226,7 +229,7 @@ describe("naloga G2 glas: pretvorba, kljuc, predpomnilnik", { concurrency: 1 }, 
     assert.deepEqual(await readFile(path.join(dir, ".sol-zvoka")), sol);
     assert.notDeepEqual(await solZvoka(druga), sol);
     if (process.platform !== "win32") {
-      assert.equal((await stat(path.join(dir, ".sol-zvoka"))).mode & 0o777, 0o600);
+      assertNacin((await stat(path.join(dir, ".sol-zvoka"))).mode, 0o600);
     }
   });
 
