@@ -24,6 +24,7 @@ import { jeWindows, ukazUstavitveDrevesa } from "./platforma.server.ts";
 import { VARNE_NASTAVITVE } from "./git-varno.ts";
 import { jeDatotekaVaroval } from "./zaveza.ts";
 import { DATOTEKA_DIFFA, MAPA_DELA, jeArgvPreizkusa, zgostitevUveljavitve, type OpisNapake, type VodjaNaloge } from "./claude-naloge-vodja.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 /** izpis = stdout (git ga razbira kot oznako commita), napaka = stderr (opozorila gita ne pokvarijo izpisa). */
 export type IzidUkaza = { koda: number | null; izpis: string; potekel: boolean; napaka?: string };
@@ -423,7 +424,7 @@ export async function pripraviPregled(root: string, id: string, krog: number, di
 /** Varno branje majhne datoteke (brez povezav). */
 async function preberiMalo(p: string): Promise<string | null> {
   try {
-    const h = await open(p, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const h = await odpriBrezPovezave(p, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     try {
       const st = await h.stat();
       if (!st.isFile() || st.size > 64 * 1024) return null;

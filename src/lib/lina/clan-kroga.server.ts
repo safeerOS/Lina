@@ -18,6 +18,7 @@ import { lstat, open } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { idIzKljuca, ID_TELEFONA, veljavenKljucNaprave } from "./kanal-claude.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 /**
  * N5d: ali sme Lina clanu kroga prihraniti primerjavo id-ja (»ID se ujema«). IZKLOPLJENO, dokler telefon ne zna SAM preveriti
@@ -216,7 +217,7 @@ async function preberiNagrobnik(p: string, okolje: OkoljeKroga): Promise<BranjeN
   try {
     const l = await lstat(p);
     if (l.isSymbolicLink() || !l.isFile()) return { stanje: "slab" };
-    const f = await open(p, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const f = await odpriBrezPovezave(p, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     let besedilo: string | null;
     try {
       const st = await f.stat();
@@ -262,7 +263,7 @@ export async function jeClanKroga(kljuc: unknown, id: unknown, pot: string = pot
     const l = await lstat(pot);
     if (l.isSymbolicLink() || !l.isFile()) return false;
     await okolje.poLstat?.();
-    const f = await open(pot, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const f = await odpriBrezPovezave(pot, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     let besedilo: string | null;
     try {
       const st = await f.stat();

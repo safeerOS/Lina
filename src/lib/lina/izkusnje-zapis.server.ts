@@ -18,6 +18,7 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { crc32 } from "node:zlib";
 import { resolveDataDir } from "./store.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const IZKUSNJE_DATOTEKA = "izkusnje.sqlite";
 /** 'LIZK' (Lina izkusnje) - application_id v glavi SQLite. */
@@ -196,7 +197,7 @@ async function preveri(pot: string, glava: boolean): Promise<{ obstaja: boolean;
     throw e;
   }
   if (!st.isFile()) throw new IzkusnjeNeveljavne();
-  const h = await open(pot, O_VARNO);
+  const h = await odpriBrezPovezave(pot, O_VARNO);
   try {
     const st2 = await h.stat();
     if (!st2.isFile() || st2.ino !== st.ino) throw new IzkusnjeNeveljavne();

@@ -79,6 +79,7 @@ import { NapakaKode, PAIR_ID, type SeznanitevSKodo } from "./koda-seznanitev.ts"
 import { NapakaSinhron, izmenjajSinhron, preveriZahtevo } from "./sinhron-telefon.server.ts";
 import { izmenjajKljuce } from "./kljuci-mozganov.server.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 // ------------------------------------------------------------------ naslov poslusanja (prepis openline/server/src/lan.ts)
 
@@ -1414,7 +1415,7 @@ export class AsistentStreznik {
     let ds;
     try {
       // O_NONBLOCK: FIFO na poti ne obvisi ze ob odpiranju (pregled 0225 A-16); za navadno datoteko nima ucinka
-      ds = await open(a.pot, fsKonstante.O_RDONLY | (fsKonstante.O_NOFOLLOW ?? 0) | (fsKonstante.O_NONBLOCK ?? 0));
+      ds = await odpriBrezPovezave(a.pot, fsKonstante.O_RDONLY | (fsKonstante.O_NOFOLLOW ?? 0) | (fsKonstante.O_NONBLOCK ?? 0));
     } catch {
       throw new Napaka(404, "ni", "Ni potrjene gradnje APK.");
     }
@@ -1484,7 +1485,7 @@ export class AsistentStreznik {
     if (!sm || sm.isSymbolicLink() || !sm.isDirectory()) throw new Napaka(404, "ni", "Slike ni v knjiznici.");
     let ds;
     try {
-      ds = await open(path.join(mapa, z.datoteka), fsKonstante.O_RDONLY | (fsKonstante.O_NOFOLLOW ?? 0) | (fsKonstante.O_NONBLOCK ?? 0));
+      ds = await odpriBrezPovezave(path.join(mapa, z.datoteka), fsKonstante.O_RDONLY | (fsKonstante.O_NOFOLLOW ?? 0) | (fsKonstante.O_NONBLOCK ?? 0));
     } catch {
       throw new Napaka(404, "ni", "Slike ni v knjiznici.");
     }

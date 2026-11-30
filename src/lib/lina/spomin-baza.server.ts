@@ -20,6 +20,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { predponaIskanja } from "./iskanje-predpona.ts";
 import { jeSkrivnost } from "./spomin.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const SPOMIN_BAZA_DATOTEKA = "spomin.sqlite";
 export const SPOMIN_BAZA_NASTAVITVE = "spomin-baza.json";
@@ -235,7 +236,7 @@ async function preveriInZavarujDatoteko(pot: string): Promise<StanjeDatoteke> {
   }
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT") {
@@ -277,7 +278,7 @@ async function preveriInZavarujVseDatoteke(root: string): Promise<StanjeVsehDato
 async function preveriGlavoSqlite(pot: string): Promise<"veljavna" | "prazna"> {
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ELOOP" || code === "EISDIR" || code === "ENXIO") {
@@ -329,7 +330,7 @@ export async function jeSpominBazeVklopljen(dir?: string): Promise<boolean> {
   if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return false;
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "ELOOP" || code === "EISDIR" || code === "ENXIO") {
@@ -462,7 +463,7 @@ async function odpriBazo(root: string, ustvari: boolean): Promise<DatabaseSync |
     await mkdir(root, { recursive: true, mode: 0o700 });
     let h;
     try {
-      h = await open(dbPath, O_VARNO_USTVARI, 0o600);
+      h = await odpriBrezPovezave(dbPath, O_VARNO_USTVARI, 0o600);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "EEXIST" || code === "ELOOP" || code === "EISDIR") {

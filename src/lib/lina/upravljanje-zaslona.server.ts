@@ -28,6 +28,7 @@ import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
 import { opisZadetkov, zakrijZaPosiljanje } from "./varovala-agentov.ts";
 import { jeZaslonVklopljen, privzetoNajdi, ZASEBNO_OKNO_RACUNALNIKA, zasebnoNaRacunalniku, type IzvajalecZaslona } from "./zaslon-naprave.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export type OdvisnostiUpravljanja = {
   /** Zagon programa (preizkus: lazni xdotool in pomocnik AT-SPI). */
@@ -70,7 +71,7 @@ export async function jeUpravljanjeVklopljeno(dir?: string): Promise<boolean> {
     return (e as NodeJS.ErrnoException).code === "ENOENT";
   }
   if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return false;
-  const h = await open(pot, O_VARNO_BRANJE).catch(() => null);
+  const h = await odpriBrezPovezave(pot, O_VARNO_BRANJE).catch(() => null);
   if (!h) return false;
   try {
     const b = Buffer.alloc(MEJA_NASTAVITEV_B);

@@ -65,6 +65,7 @@ import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.t
 import { preveriPodpisNaprave } from "./kanal-claude.ts";
 import { sistemskoOkoljeWindows, type Platforma } from "./platforma.server.ts";
 import { resolveDataDir } from "./store.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const DATOTEKA_STANJA = "gradnje-github.json";
 /** Podpis naprave za »Velja tudi za vse podobne« ob potrditvi s telefona (isti cas in enkratni niz kot potrditev). */
@@ -706,7 +707,7 @@ async function velikostMape(mapa: string): Promise<number> {
 async function vsota(pot: string): Promise<{ sha256: string; velikost: number } | null> {
   let ds;
   try {
-    ds = await open(pot, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    ds = await odpriBrezPovezave(pot, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   } catch {
     return null;
   }

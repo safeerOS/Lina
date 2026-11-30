@@ -28,6 +28,7 @@ import {
   type OpazanjeZapis,
 } from "./spomin-nalog.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export { SpominNalogNeveljaven, SpominNalogNiPodprt, SpominNalogPokvarjen };
 
@@ -83,7 +84,7 @@ async function preveriDatoteko(pot: string): Promise<{ obstaja: boolean; velikos
   if (!st.isFile()) throw new SpominNalogNeveljaven("Datoteka spomina nalog ni obicajna datoteka.");
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch (e) {
     const c = (e as NodeJS.ErrnoException).code;
     if (c === "ELOOP" || c === "EISDIR" || c === "ENXIO") throw new SpominNalogNeveljaven();
@@ -119,7 +120,7 @@ export async function jeSpominNalogVklopljen(dir?: string): Promise<boolean> {
   if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return false;
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch {
     return false;
   }
@@ -180,7 +181,7 @@ async function odpri(root: string, ustvari: boolean): Promise<DatabaseSync | nul
   const { DatabaseSync: DbCtor } = await naloziSqlite();
   if (!s.obstaja) {
     await mkdir(root, { recursive: true, mode: 0o700 });
-    const fh = await open(glavna, O_VARNO_USTVARI, 0o600);
+    const fh = await odpriBrezPovezave(glavna, O_VARNO_USTVARI, 0o600);
     await fh.close();
   }
   const db = new DbCtor(glavna);

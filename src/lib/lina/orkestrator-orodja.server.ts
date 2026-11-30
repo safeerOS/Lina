@@ -28,6 +28,7 @@ import { orodjaZaslona, pozabiAplikacijoNaloge, type OdvisnostiZaslona } from ".
 import { orodjaUpravljanja, pozabiOknoNaloge, type OdvisnostiUpravljanja } from "./upravljanje-zaslona.server.ts";
 import { orodjaZaupno, type ZaupnoOdv } from "./zaupno.server.ts";
 import { orodjaNaprav, pozabiNapraveNaloge, type OdvisnostiNaprav } from "./naprave-link.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export type OdvisnostiOrodij = {
   /** DNS in povezava HTTPS (preizkus: lazni splet); privzeto splet.server.ts. */
@@ -466,7 +467,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         if (besedilo.includes("\u0000")) return napaka("Besedilo z znakom NUL ni dovoljeno (datoteka bi postala binarna).");
         // brez O_CREAT (ne ustvari), O_NOFOLLOW (povezava, podtaknjena vmes, ni sledena), O_NONBLOCK (cev ne obesi); Windows jih nima
         const { constants } = await import("node:fs");
-        const f = await open(p.pot, constants.O_RDWR | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+        const f = await odpriBrezPovezave(p.pot, constants.O_RDWR | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
         try {
           const ss = await f.stat();
           if (!ss.isFile()) return napaka("Na poti ni navadna datoteka; dodajanje ni dovoljeno.");

@@ -13,6 +13,7 @@ import { lstat, open, readdir } from "node:fs/promises";
 import path from "node:path";
 import { jeSkrivnost } from "./spomin.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const PREGLED_PROJEKTA_NASTAVITVE = "pregled-projekta.json";
 export const MEJA_ZNAKOV_PREGLEDA = 1200;
@@ -47,7 +48,7 @@ async function preberiDatotekoVarno(pot: string): Promise<string | null> {
   if (!st.isFile() || st.size > MEJA_BRANJA_B) return null;
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch {
     return null;
   }
@@ -83,7 +84,7 @@ export async function jePregledProjektaVklopljen(dir?: string): Promise<boolean>
   if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return false;
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch {
     return false;
   }

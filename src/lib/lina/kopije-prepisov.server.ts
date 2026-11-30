@@ -12,6 +12,7 @@ import { lstat, mkdir, open, readFile, realpath, rename, unlink, writeFile } fro
 import path from "node:path";
 import { IMENA_SHRAMB, jeDatotekaVaroval } from "./zaveza.ts";
 import { jeWindows } from "./platforma.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const NAJVEC_KOPIJ = 30;
 export const NAJVEC_DATOTEKE = 10 * 1024 * 1024;
@@ -126,7 +127,7 @@ async function kopiraj(root: string, pot0: string, vir: string, zdaj: number): P
   try {
     // branje prek rocaja brez sledenja povezavi (zamenjava poti po lstat ne podtakne druge datoteke), velikost iz istega rocaja
     const { constants } = await import("node:fs");
-    const r = await open(pot, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const r = await odpriBrezPovezave(pot, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     let buf: Buffer;
     try {
       const fs2 = await r.stat();
