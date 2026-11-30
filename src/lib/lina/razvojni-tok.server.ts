@@ -17,7 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { jeWindows, mapaBrezKljukGita, praznaNaprava, sistemskoOkoljeWindows, type Platforma } from "./platforma.server.ts";
 import { resolveDataDir } from "./store.server.ts";
-import { IZVRSLJIVE_NASTAVITVE, VARNE_NASTAVITVE } from "./git-varno.ts";
+import { IZVRSLJIVE_NASTAVITVE, KONCI_VRSTIC_VZOREC, VARNE_NASTAVITVE, konciVrsticLastnika } from "./git-varno.ts";
 import {
   DOVOLJENI_AVTORJI,
   NAVODILO_SLEPEGA_PREGLEDA,
@@ -215,12 +215,48 @@ export function nevarnaNastavitev(izpis: string, pripeto = false): string | null
   return null;
 }
 
-/** Preverba nastavitve kopije (`git config --list` sam ne izvede nicesar); pripeto = okolje s pripeto upravno mapo izvora. */
-export async function preveriNastavitveKopije(z: Zazeni, kopija: string, pripeto?: NodeJS.ProcessEnv): Promise<void> {
+/**
+ * Preverba nastavitve kopije (`git config --list` sam ne izvede nicesar); pripeto = okolje s pripeto upravno mapo izvora.
+ * Vrne kljuce nastavitve kopije (lokalna, worktree; ne »command«) - naloga 107: ti prevladajo nad konci vrstic lastnika.
+ */
+export async function preveriNastavitveKopije(z: Zazeni, kopija: string, pripeto?: NodeJS.ProcessEnv): Promise<string[]> {
   const r = await z("git", ["-C", kopija, ...GIT_VARNO, "config", "--list", "--show-scope", "-z"], { cwd: kopija, rokMs: 30_000, env: { ...okoljeOrodij(), ...GIT_OKOLJE_VARNO, ...pripeto } });
   if (r.koda !== 0 || r.odrezano) ni("Nastavitev gita v kopiji ni bilo mogoce preveriti: git v njej ne zaganjam.");
   const k = nevarnaNastavitev(r.izpis, !!pripeto);
   if (k) ni(`Nastavitev gita v kopiji ni varna (${k}): git v njej ne zaganjam (nastavitev je lahko zapisal program v peskovniku).`);
+  const deli = r.izpis.split("\0");
+  const kljuci: string[] = [];
+  for (let i = 0; i + 1 < deli.length; i += 2) if (deli[i] !== "command") kljuci.push(deli[i + 1]!.split("\n")[0] ?? "");
+  return kljuci;
+}
+
+const konciLastnika = new WeakMap<Zazeni, Promise<[string, string]>>();
+/**
+ * Naloga 107: lastnikova core.autocrlf in core.eol (sistemska, globalna) - samo ta vzorec, brez vkljucitev (--no-includes), v prazni
+ * zacasni mapi zunaj vsakega repozitorija (GIT_CEILING_DIRECTORIES), zato nastavitev kopije pri branju ne sodeluje. `git config`
+ * ne zazene nicesar. Napaka ali brez vnosa = prazno (kot pred nalogo 107). Vrednosti preveri konciVrsticLastnika (git-varno.ts).
+ */
+function koncVrsticLastnika(z: Zazeni): Promise<[string, string]> {
+  // shortcut: prebrano enkrat na proces in zaganjalnik; sprememba lastnikove nastavitve velja po ponovnem zagonu Line
+  let p = konciLastnika.get(z);
+  if (!p) {
+    p = (async (): Promise<[string, string]> => {
+      const prazna = await mkdtemp(path.join(os.tmpdir(), "lina-konci-"));
+      try {
+        const beri = async (obseg: string) => {
+          const r = await z("git", ["config", obseg, "--no-includes", "-z", "--get-regexp", KONCI_VRSTIC_VZOREC], { cwd: prazna, rokMs: 30_000, env: { ...okoljeOrodij(), GIT_CEILING_DIRECTORIES: path.dirname(prazna) } });
+          return r.koda === 0 && !r.odrezano ? r.izpis : "";
+        };
+        return [await beri("--system"), await beri("--global")];
+      } catch {
+        return ["", ""];
+      } finally {
+        await import("node:fs/promises").then((f) => f.rmdir(prazna)).catch(() => undefined);
+      }
+    })();
+    konciLastnika.set(z, p);
+  }
+  return p;
 }
 
 /** Kopija po poti (stara oblika, preizkusi) ali zapis kopije (pot + izvor iz podpisanega stanja). */
@@ -260,17 +296,22 @@ export async function upravnaMapaKopije(c: CiljGita): Promise<string | null> {
 }
 
 /** Okolje gita za kopijo: pripeta upravna mapa (GIT_DIR, GIT_WORK_TREE) ali preverjena nastavitev (prazno). */
-async function okoljeKopije(z: Zazeni, c: CiljGita): Promise<NodeJS.ProcessEnv> {
+async function pripravaKopije(z: Zazeni, c: CiljGita): Promise<{ pripeto: NodeJS.ProcessEnv; lokalni: string[] }> {
   const um = await upravnaMapaKopije(c);
   const pripeto = um ? { GIT_DIR: um, GIT_WORK_TREE: potCilja(c) } : undefined;
-  await preveriNastavitveKopije(z, potCilja(c), pripeto);
-  return pripeto ?? {};
+  const lokalni = await preveriNastavitveKopije(z, potCilja(c), pripeto);
+  return { pripeto: pripeto ?? {}, lokalni };
+}
+async function okoljeKopije(z: Zazeni, c: CiljGita): Promise<NodeJS.ProcessEnv> {
+  return (await pripravaKopije(z, c)).pripeto;
 }
 
 async function git(z: Zazeni, c: CiljGita, args: string[], env?: NodeJS.ProcessEnv, rokMs = 120_000): Promise<string> {
   const kopija = potCilja(c);
-  const pripeto = await okoljeKopije(z, c);
-  const r = await z("git", ["-C", kopija, ...GIT_VARNO, ...args], { cwd: kopija, rokMs, env: { ...(env ?? okoljeOrodij()), ...GIT_OKOLJE_VARNO, ...pripeto } });
+  const { pripeto, lokalni } = await pripravaKopije(z, c);
+  // naloga 107: konci vrstic kot pri lastnikovem gitu (Git for Windows: sistemski core.autocrlf=true), sicer drevo CRLF kopije != HEAD
+  const konci = konciVrsticLastnika(...(await koncVrsticLastnika(z)), lokalni);
+  const r = await z("git", ["-C", kopija, ...GIT_VARNO, ...konci, ...args], { cwd: kopija, rokMs, env: { ...(env ?? okoljeOrodij()), ...GIT_OKOLJE_VARNO, ...pripeto } });
   if (r.koda !== 0) ni(`git ${args[0]} ni uspel (koda ${r.koda}).`);
   // slepi pregled 44 #14: odrezan izpis (diff, show) bi pustil del nepregledan - to ni izid
   if (r.odrezano) ni(`Izpis git ${args[0]} je prevelik: pregled ni mogoc v celoti.`);
