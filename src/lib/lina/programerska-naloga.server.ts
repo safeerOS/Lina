@@ -39,6 +39,8 @@ const GLAGOL = new RegExp(`(?:^|[^${L}])(?:napi[sš]i|napi[sš]ite|ustvari|ustva
 const PREIZKUSI = /preizkus|node:test|(?<![\p{L}])tests?(?![\p{L}])|(?<![\p{L}])test(?:e|i|ov|om)(?![\p{L}])/iu;
 const DRUG_JEZIK = /python|pytest|\.py(?![\p{L}\d])|rust|cargo|golang|\bjava\b|kotlin|c\+\+/iu;
 const TS_JS = /typescript|javascript|node:test|\.(?:ts|mts|js|mjs)(?![\p{L}\d])/iu;
+/** NALOGA-100c CR6: JEZIK naloge (node:test je poganjalnik preizkusov, ne jezik) */
+const JEZIK_TS_JS = /typescript|javascript|\.(?:ts|mts|js|mjs)(?![\p{L}\d])/iu;
 
 /** nejasnaPot (NALOGA-100c CR18): pot z nezakljucenim narekovajem - priprava mape vprasa lastnika, nic ne ustvari. */
 export type ZaznanaNaloga = { mapa: string | null; nejasnaPot?: true };
@@ -47,7 +49,8 @@ export type ZaznanaNaloga = { mapa: string | null; nejasnaPot?: true };
 export function zaznajProgramerskoNalogo(besedilo: string): ZaznanaNaloga | null {
   const b = besedilo.trim();
   if (!GLAGOL.test(b) || !TS_JS.test(b) || !PREIZKUSI.test(b)) return null;
-  if (DRUG_JEZIK.test(b) && !TS_JS.test(b)) return null;
+  // NALOGA-100c CR6/A12: drug jezik brez izrecnega TS/JS gre po stari poti, tudi ce omeni node:test (prej mrtva vrstica)
+  if (DRUG_JEZIK.test(b) && !JEZIK_TS_JS.test(b)) return null;
   // svetovalec: pot do datoteke s kodo = naloga o OBSTOJECI kodi (ne nova mapa) -> stara pot; sicer prva absolutna pot ali ~/... je mapa
   // NALOGA-100c CR18: pot v narekovajih (lahko s presledki) ostane CELA; nezakljucen narekovaj = nejasna pot (vprasanje, nikoli predpona)
   const poti: string[] = [];
