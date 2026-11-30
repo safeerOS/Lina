@@ -102,6 +102,14 @@ describe("sinhronizacija telefona", () => {
     expect(krogov).toBeGreaterThan(1);
     expect(MEJA_ODGOVORA_B).toBeLessThan(64 * 1024);
   });
+  // NALOGA-110b (slepi pregled): brezMap je odvzel posredno pokritost meje map zapiskov na krog - tu neposredno, z 12 klici.
+  it("en krog naredi najvec 10 map zapiskov, ostale naslednji", async () => {
+    const mape = async () => Object.keys(JSON.parse(await sledi(() => readFile(path.join(dir, DATOTEKA_MAP), "utf8")))).length;
+    const a = await izmenjaj({ rev: 0, klici: Array.from({ length: 12 }, (_, i) => klic(`klic-${i}`)), pogovor: [], navodila: null });
+    expect(await mape()).toBe(10);
+    await izmenjaj({ rev: a.rev, klici: [], pogovor: [], navodila: null });
+    expect(await mape()).toBe(12);
+  });
   it("zavrne neveljavne vnose", () => {
     expect(() => preveriKlic({ ...klic("a b") })).toThrow(NapakaSinhron);
     expect(() => preveriKlic({ ...klic("ok"), stevilka: "" })).toThrow(NapakaSinhron);
