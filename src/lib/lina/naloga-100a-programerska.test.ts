@@ -382,6 +382,22 @@ describe("NALOGA-100c B2 (slepi pregled): neuspel poskus systemd-run se ne zapom
   });
 });
 
+describe("NALOGA-100c B4/B5 (slepi pregled)", () => {
+  it("B4: datoteka, ki se ne nalozi (napaka sintakse, »not ok«), ni »brez preizkusov« - model dobi pravi padec", async () => {
+    const mapa = mkdtempSync(path.join(KOREN, "b4-"));
+    const vhodi: string[] = [];
+    const pokvarjena = "=== DATOTEKA: a.test.ts ===\nimport { test } from \"node:test\";\ntest(\"x\", () => { const = ; });\n=== KONEC ===";
+    const izid = await izvediProgramerskoNalogo(KRATKA, mapa, { model: async (_s, b) => (vhodi.push(b), { ok: true, text: pokvarjena }), zazeni: nodeTest, najvecObratov: 2 });
+    assert.equal(izid.uspelo, false);
+    assert.doesNotMatch(vhodi[1]!, /brez preizkusov/, vhodi[1]);
+    assert.doesNotMatch(izid.besedilo, /brez preizkusov/);
+  });
+  it("B5: »trust« ni jezik Rust - naloga z node:test ostane samostojna", () => {
+    assert.deepEqual(zaznajProgramerskoNalogo("Napiši preizkuse node:test za funkcijo, ki preveri trust score."), { mapa: null });
+    assert.equal(zaznajProgramerskoNalogo("Napiši Rust funkcijo in preizkuse z node:test."), null, "kontrola: pravi Rust ostane na stari poti");
+  });
+});
+
 describe("NALOGA-100c A13: prepovedane mape veljajo za pripravo mape tudi brez podpisanega seznama (strozje, fail-closed)", () => {
   it("nepodpisan seznam prepovedanih: mapa v prepovedani se ne ustvari", async () => {
     const { dir, token, dom } = await pripravi();

@@ -218,7 +218,8 @@ export function povzetekPreizkusov(z: IzidZagona, datoteke: readonly string[] = 
   // slepi pregled 100a #2: povzetek se mora ujemati s stevilom porocil posameznih preizkusov v TAP (type: 'test')
   const porocil = (z.izpis.match(/^\s+type: 'test'$/gm) ?? []).length;
   // porocilo na vrhnji ravni z imenom pognane datoteke = datoteka brez registriranega preizkusa
-  const imena = new Set([...z.izpis.matchAll(/^(?:not )?ok \d+ - (.+)$/gm)].map((m) => m[1]!.trim()));
+  // NALOGA-100c B4: samo USPEL zapis datoteke (»not ok - datoteka« je napaka nalaganja, ne datoteka brez preizkusov)
+  const imena = new Set([...z.izpis.matchAll(/^ok \d+ - (.+)$/gm)].map((m) => m[1]!.trim()));
   const brezPreizkusov = datoteke.filter((d) => imena.has(d));
   return { preizkusov, uspelih, padlih, brezPreizkusov, uspelo: z.koda === 0 && preizkusov > 0 && padlih === 0 && uspelih === preizkusov && porocil === preizkusov && !brezPreizkusov.length };
 }
