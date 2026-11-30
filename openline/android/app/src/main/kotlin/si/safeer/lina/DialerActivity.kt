@@ -1264,10 +1264,18 @@ class DialerActivity : Activity() {
                 R.color.bad to (si.safeer.lina.shell.TajnicaZdravje.besediloStanja(this) ?: getString(R.string.zdravje_napaka))
             pcConnected -> R.color.live to getString(R.string.lina_answers_pc)
             !isDefault -> R.color.bad to getString(R.string.lina_silent_no_role)
-            // NALOGA-105: glavna pot (prijava Google ali kljuc Gemini) ne dela, klic dela prek druge - zeleno, z besedilom nadomestka
-            localReady && nadomestek != null -> R.color.live to nadomestek
-            localReady -> R.color.live to getString(R.string.lina_answers_local)
-            else -> R.color.line to getString(R.string.lina_silent_no_key)
+            // NALOGA-105/113: pravilo v ZdravjeTajnice.vrsticaLokalno (preizkus vseh kombinacij prijave Google in kljuca Gemini)
+            else -> when (si.safeer.lina.protocol.ZdravjeTajnice.vrsticaLokalno(
+                localReady, si.safeer.lina.shell.TajnicaZdravje.skupno(this), si.safeer.lina.shell.TajnicaZdravje.vzroki(this),
+                si.safeer.lina.shell.TajnicaZdravje.nadomestek(this),
+            )) {
+                si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.NAPAKA ->
+                    R.color.bad to (si.safeer.lina.shell.TajnicaZdravje.besediloStanja(this) ?: getString(R.string.zdravje_napaka))
+                si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.NADOMESTEK ->
+                    R.color.live to (nadomestek ?: getString(R.string.lina_answers_local))
+                si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.LOKALNO -> R.color.live to getString(R.string.lina_answers_local)
+                si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.BREZ_MOZGANOV -> R.color.line to getString(R.string.lina_silent_no_key)
+            }
         }
         connectionDot.backgroundTintList = ColorStateList.valueOf(getColor(color))
         connectionText.text = text
