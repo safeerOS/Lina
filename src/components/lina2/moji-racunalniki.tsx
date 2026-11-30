@@ -90,10 +90,16 @@ export function MojiRacunalnikiKartica() {
     setSporocilo("");
     setZaposlen(true);
     try {
-      const { stanje: s } = await dovoliPozarniZidFn();
+      const res = await dovoliPozarniZidFn();
+      if ("samoLokalno" in res) {
+        setNapaka(t("mrZid_samoLokalno"));
+        return;
+      }
+      const s = res.stanje;
       setZid(s);
       if (s === "dovoljeno") setSporocilo(t("mrZid_dovoljeno"));
-      else if (s === "manjka" || s === "blokirano") setNapaka(t("mrZid_neuspeh"));
+      else if (s === "blokirano") setNapaka(t("mrZid_blokiranoRocno"));
+      else if (s === "manjka") setNapaka(t("mrZid_neuspeh"));
     } catch {
       setNapaka(t("mrZid_neuspeh"));
     } finally {

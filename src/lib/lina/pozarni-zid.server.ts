@@ -54,8 +54,10 @@ export function skriptaDodajPravilo(program: string, vrata: number): string {
     "$ProgressPreference = 'SilentlyContinue'",
     `Get-NetFirewallRule -Name ${psNiz(IME_PRAVILA)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule`,
     // blokado, ki jo je Windows ustvaril ob »Preklici« v svojem oknu, ima prednost pred vsakim Allow: sicer gumb ne bi nic spremenil
-    // samo blokade, ki veljajo za Private (ali Any); blokada samo za Public ostane
-    `Get-NetFirewallApplicationFilter | Where-Object { [Environment]::ExpandEnvironmentVariables([string]$_.Program) -eq ${p} } | Get-NetFirewallRule | Where-Object { [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Block' -and [string]$_.Profile -match 'Private|Any' } | Remove-NetFirewallRule`,
+    // samo blokade, ki veljajo SAMO za Private in zajamejo TCP na teh vratih (slepi pregled 115 #2): blokada za vec profilov (tudi Any)
+    // varuje se javno omrezje in ostane - lastnik jo uredi sam (besedilo mrZid_blokiranoRocno). Imena najprej zberemo (#1).
+    `$blok = @(Get-NetFirewallApplicationFilter | Where-Object { [Environment]::ExpandEnvironmentVariables([string]$_.Program) -eq ${p} } | Get-NetFirewallRule | Where-Object { [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Block' -and [string]$_.Profile -eq 'Private' } | Where-Object { $f = $_ | Get-NetFirewallPortFilter; ([string]$f.Protocol -eq 'TCP' -or [string]$f.Protocol -eq 'Any') -and @($f.LocalPort | Where-Object { [string]$_ -eq 'Any' -or [string]$_ -eq '${vrata}' -or ([string]$_ -match '^(\\d+)-(\\d+)$' -and [int]$Matches[1] -le ${vrata} -and ${vrata} -le [int]$Matches[2]) }).Count -gt 0 } | ForEach-Object { $_.Name })`,
+    "if ($blok.Count -gt 0) { Remove-NetFirewallRule -Name $blok }",
     `New-NetFirewallRule -Name ${psNiz(IME_PRAVILA)} -DisplayName ${psNiz(IME_PRAVILA)} -Description 'Lina: drugi racunalniki in telefon v domacem omrezju' -Direction Inbound -Action Allow -Program ${p} -Profile Private -RemoteAddress LocalSubnet -Protocol TCP -LocalPort ${vrata} | Out-Null`,
   ].join("\n");
 }
@@ -76,7 +78,7 @@ export function skriptaStanja(program: string): string {
   ].join("\n");
 }
 
-type Pravilo = { smer?: unknown; dejanje?: unknown; profil?: unknown; vklop?: unknown; protokol?: unknown; vrata?: unknown };
+type Pravilo = { smer?: unknown; dejanje?: unknown; profil?: unknown; vklop?: unknown; protokol?: unknown; vrata?: unknown; oddaljeni?: unknown };
 
 /** PowerShell 5.1 ConvertTo-Json: seznam z enim elementom je lahko kar objekt, prazen pa null. */
 function seznam(v: unknown): unknown[] {
@@ -112,7 +114,9 @@ export function presodiStanje(izpis: string, vrata: number): StanjeZidu {
     (r.protokol === "TCP" || r.protokol === "Any") && pokrivaVrata(r.vrata, vrata);
   const pravila = seznam(j.pravila).filter((r): r is Pravilo => !!r && typeof r === "object").filter(velja);
   if (pravila.some((r) => r.dejanje === "Block")) return "blokirano";
-  if (pravila.some((r) => r.dejanje === "Allow")) return "dovoljeno";
+  // dovoljenje steje samo za celo domace omrezje (slepi pregled 115 #7): pravilo za en tuj naslov telefonu ne pomaga
+  const siroko = (r: Pravilo) => seznam(r.oddaljeni).some((a) => /^(Any|LocalSubnet[46]?)$/.test(String(a)));
+  if (pravila.some((r) => r.dejanje === "Allow" && siroko(r))) return "dovoljeno";
   return "manjka";
 }
 
@@ -132,6 +136,10 @@ const privzetiIzvajalec: Izvajalec = (ukaz, args, rokMs) =>
 export type MoznostiZidu = { platforma?: Platforma; izvajalec?: Izvajalec; okolje?: NodeJS.ProcessEnv };
 
 /** Stanje pozarnega zidu za Linin program in vrata. Na Linuxu nic ne zazene. Napaka ali rok = »neznano« (kartica ne obstane). */
+// slepi pregled 115 #9: GET ne zazene PowerShell ob vsakem osvezevanju (15 s); dodajanje predpomnilnik pocisti
+const PREDPOMNILNIK_MS = 15_000;
+let zadnje: { kljuc: string; do: number; stanje: Promise<StanjeZidu> } | null = null;
+
 export async function stanjePozarnegaZidu(program: string, vrata: number, o: MoznostiZidu = {}): Promise<StanjeZidu> {
   if (!jeWindows(o.platforma ?? platformaZdaj())) return "ni-windows";
   try {
@@ -139,8 +147,14 @@ export async function stanjePozarnegaZidu(program: string, vrata: number, o: Moz
   } catch {
     return "neznano";
   }
-  const izid = await (o.izvajalec ?? privzetiIzvajalec)(potPowershell(o.okolje), ["-NoProfile", "-NonInteractive", "-EncodedCommand", kodiraj(skriptaStanja(program))], ROK_BRANJA_MS);
-  return izid.koda === 0 ? presodiStanje(izid.izhod.trim(), vrata) : "neznano";
+  const kljuc = `${program}\n${vrata}`;
+  if (!o.izvajalec && zadnje?.kljuc === kljuc && zadnje.do > Date.now()) return zadnje.stanje;
+  const stanje = (async () => {
+    const izid = await (o.izvajalec ?? privzetiIzvajalec)(potPowershell(o.okolje), ["-NoProfile", "-NonInteractive", "-EncodedCommand", kodiraj(skriptaStanja(program))], ROK_BRANJA_MS);
+    return izid.koda === 0 ? presodiStanje(izid.izhod.trim(), vrata) : "neznano";
+  })();
+  if (!o.izvajalec) zadnje = { kljuc, do: Date.now() + PREDPOMNILNIK_MS, stanje };
+  return stanje;
 }
 
 /**
@@ -164,5 +178,6 @@ async function dodaj(program: string, vrata: number, o: MoznostiZidu): Promise<S
     `try { $p = Start-Process -FilePath ${psNiz(ps)} -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','${notranja}'; exit $p.ExitCode } catch { exit 1223 }`,
   ].join("\n");
   await (o.izvajalec ?? privzetiIzvajalec)(ps, ["-NoProfile", "-NonInteractive", "-EncodedCommand", kodiraj(zunanja)], ROK_DODAJANJA_MS);
+  zadnje = null;
   return stanjePozarnegaZidu(program, vrata, o);
 }

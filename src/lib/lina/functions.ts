@@ -2353,13 +2353,16 @@ export const kodaZaRacunalnikFn = createServerFn({ method: "POST" }).handler(asy
  * NALOGA-115: stanje pozarnega zidu Windows za streznik asistentke (Linin program = process.execPath procesa streznika, vrata asistentke).
  * Samo ko asistentka tece v domacem omrezju; drugace null (nic za odpreti). Na Linuxu »ni-windows« brez zagona cesarkoli.
  */
+// slepi pregled 115 #8: v razvoju streznik tece v splosnem node.exe - pravilo bi veljalo za vsako skripto Node; samo Linin program
+const jeLininProgram = () => !/(^|[\\/])node(\.exe)?$/i.test(process.execPath);
+
 export const stanjePozarnegaZiduFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
   clearLegacyCookie();
   const root = resolveDataDir();
   await requireOwner(await sessionToken(), root);
   const a = await streznikZaRacunalnike(root);
-  if (typeof a === "string") return { stanje: null };
+  if (typeof a === "string" || !jeLininProgram()) return { stanje: null };
   const { stanjePozarnegaZidu } = await import("./pozarni-zid.server.ts");
   return { stanje: await stanjePozarnegaZidu(process.execPath, a.vrata) };
 });
@@ -2370,8 +2373,10 @@ export const dovoliPozarniZidFn = createServerFn({ method: "POST" }).handler(asy
   clearLegacyCookie();
   const root = resolveDataDir();
   await requireOwner(await sessionToken(), root);
+  // slepi pregled 115 #6: okno UAC se odpre na zaslonu tega racunalnika - gumb samo z istega racunalnika (vticnica, Host, Origin)
+  if (!jeLokalnaZahteva(lokalnaZahteva())) return { stanje: null, samoLokalno: true as const };
   const a = await streznikZaRacunalnike(root);
-  if (typeof a === "string") return { stanje: null };
+  if (typeof a === "string" || !jeLininProgram()) return { stanje: null };
   const { dovoliVDomacemOmrezju } = await import("./pozarni-zid.server.ts");
   return { stanje: await dovoliVDomacemOmrezju(process.execPath, a.vrata) };
 });
