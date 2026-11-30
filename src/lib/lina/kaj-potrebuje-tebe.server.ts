@@ -62,11 +62,9 @@ export const PRIVZETI_BRALCI: Record<Exclude<VirPotrebe, "klici" | "avtonomija">
   // NALOGA-105: zdravje tajnice iz iste verige, kot jo uporabi klic (verigaKlica); samo branje izlocitev (jeIzlocen), nobenega klica
   // modela, izlocitve ali zapisa nadomestka. prek = id ponudnika (zaprt nabor), ime prevede kartica.
   tajnica: async (root) => {
-    // slepi pregled 105 (1): prijava se ni izmerjena (zagon) in datoteke prijave ni - Vertex ne more delati (kot BRALCI_POVEZAV.google)
-    const brezPrijave = zdravjePrijave() === "neznano" && !existsSync(potAdc(mapaPrijave(root)));
-    const z = zdravjeTajnice(
-      (await verigaKlica(root)).map((m) => ({ ponudnik: m.provider, izlocen: jeIzlocen(m) || (m.provider === "vertex" && brezPrijave) })),
-    );
+    // Prijava, ki se ni izmerjena (zagon), ni dokazano neveljavna: brez datoteke Line Vertex uporabi privzeti ADC uporabnika
+    // (adc.server.ts izAdc), zato odsotnost datoteke ni dokaz (slepi pregled 105, 1 - zavrnjeno po preverbi). Kot telefon: NEZNANO ni »nadomestek«.
+    const z = zdravjeTajnice((await verigaKlica(root)).map((m) => ({ ponudnik: m.provider, izlocen: jeIzlocen(m) })));
     if (z?.pot === "nadomestek") return { stevilo: 1, najstarejse: null, pot: "nadomestek", prek: z.prek };
     if (z?.pot === "brez") return { stevilo: 1, najstarejse: null, pot: "brez" };
     return { stevilo: 0, najstarejse: null };

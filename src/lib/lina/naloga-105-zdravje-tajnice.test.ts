@@ -136,15 +136,14 @@ describe("NALOGA-105: kartica Kaj potrebuje vas (pravi podatki, prava veriga kli
     assert.ok(!(await verigaKlica(dir)).slice(1).some((m) => jeIzlocen(m)), "nadomestki niso izloceni zaradi pregleda");
   });
 
-  it("slepi pregled 105 (1): prijava se ni izmerjena (zagon), datoteke prijave ni -> Vertex ne deluje, nadomestek; z datoteko ni vrstice", async () => {
+  it("prijava se ni izmerjena (zagon): ni trditve »prek nadomestka« ali »brez poti« - z datoteko Line ali brez (privzeti ADC uporabnika)", async () => {
     const { dir, token } = await vertexZNadomestki();
     zabeleziZdravjePrijave("neznano");
-    const t = await tajnica(dir, token);
-    assert.equal(t && "pot" in t ? t.pot : undefined, "nadomestek", JSON.stringify(t));
+    assert.deepEqual(await tajnica(dir, token), { vir: "tajnica", stevilo: 0, najstarejse: null }, "brez datoteke Line");
     const adc = potAdc(mapaPrijave(dir));
     mkdirSync(path.dirname(adc), { recursive: true });
     writeFileSync(adc, "{}");
-    assert.deepEqual(await tajnica(dir, token), { vir: "tajnica", stevilo: 0, najstarejse: null }, "datoteka prijave obstaja: ni dokaza, da ne dela");
+    assert.deepEqual(await tajnica(dir, token), { vir: "tajnica", stevilo: 0, najstarejse: null }, "z datoteko Line");
   });
 
   it("samo lastnik", async () => {
