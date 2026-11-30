@@ -11,6 +11,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { asistentPogovor, napisPovratka, razlogNapakeModela } from "./asistent-pogovor.server.ts";
 import { setupOwner } from "./auth.server.ts";
+import { shraniIzbiroJezika } from "./jezik.server.ts";
 import { zabeleziZdravjePrijave } from "./google-prijava-stanje.ts";
 import { nastaviPonovitevZaPreizkus, pocistiDnevnikIzbire, stanjeIzbire } from "./izbira-mozganov.server.ts";
 import { izberiModelPogovora, saveBrain } from "./keys.server.ts";
@@ -217,5 +218,20 @@ describe("NALOGA-100c B3 + izpit lastnika: prevelik vhod glavnega modela se z en
     odziv = (z) => ok(z.gostitelj);
     await asistentPogovor("Hvala.", token, dir);
     assert.ok(klicevClaude() >= 1, "kontrola");
+  });
+});
+
+describe("NALOGA-100c B3 (svetovalec): preskok zaradi velikosti brez nadomestka pove pravi vzrok, ne »kljuc«", () => {
+  it("angleski vmesnik (brez slovenskega zasilnega): 2. enako dolgo sporocilo -> vzrok prevelik vhod, ne neveljaven kljuc", async () => {
+    const { dir, token } = await pripravi();
+    await shraniIzbiroJezika("en", token, dir);
+    const DOLGO = `${VPRASANJE} ${"Podrobnosti naročila in dobave. ".repeat(400)}`;
+    odziv = (z) => (z.gostitelj === "api.anthropic.com" ? new Response(JSON.stringify({ error: { code: "ERR_INPUT_LIMIT", message: "Request rejected" } }), { status: 429 }) : napaka(503, "overloaded"));
+    const r1 = await asistentPogovor(DOLGO, token, dir);
+    const r2 = await asistentPogovor(DOLGO, token, dir);
+    const besedilo = (r: { sporocilo: string; zgodovina: Array<{ besedilo: string }> }) => `${r.sporocilo} ${r.zgodovina.at(-1)?.besedilo ?? ""}`;
+    assert.match(besedilo(r1), /prevelik|too large/i, besedilo(r1));
+    assert.match(besedilo(r2), /prevelik|too large/i, besedilo(r2));
+    assert.doesNotMatch(besedilo(r2), /ključ|key/i, besedilo(r2));
   });
 });

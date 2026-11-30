@@ -304,9 +304,14 @@ export function stanjeNedelujocega(namen: NamenKlica, m: KandidatKljuca): { od: 
 }
 
 /** Za izbiro: true = preskoci. Po izteku okna vrne false ENKRAT (poskusni klic), dokler izid poskusa ni zabelezen. */
-export function preskociNedelujocega(namen: NamenKlica, m: KandidatKljuca, znakov?: number): boolean {
+/** Samo branje (NALOGA-100c B3): model je ta vhod (ali manjsega) nedavno zavrnil kot prevelik. */
+export function prevelikZa(namen: NamenKlica, m: KandidatKljuca, znakov: number | undefined): boolean {
   const pv = znakov === undefined ? undefined : prevelikVhod.get(kljucZdravja(namen, m));
-  if (pv && znakov! >= pv.znakov && ura() - pv.cas >= 0 && ura() - pv.cas < ODKLOP_MS) return true;
+  return !!pv && znakov! >= pv.znakov && ura() - pv.cas >= 0 && ura() - pv.cas < ODKLOP_MS;
+}
+
+export function preskociNedelujocega(namen: NamenKlica, m: KandidatKljuca, znakov?: number): boolean {
+  if (prevelikZa(namen, m, znakov)) return true;
   const z = zdravjeModelov.get(kljucZdravja(namen, m));
   if (!z?.od) return false;
   if (stanjeNedelujocega(namen, m)) return true;

@@ -15,7 +15,7 @@ import { kandidatiAsistentke } from "./keys.server.ts";
 import { rezervniKljuci } from "./kljuci-mozganov.server.ts";
 import { posnetekPorabe } from "./poraba-modelov.ts";
 import { hideSecret } from "./providers.ts";
-import { izlocitevVzrok, jeIzlocen, klicPoVerigi, stanjeNedelujocega, verigaPreklopa, vrstaNapake, zabeleziNadomestek, type NamenKlica } from "./preklop-ponudnikov.ts";
+import { izlocitevVzrok, jeIzlocen, klicPoVerigi, prevelikZa, stanjeNedelujocega, verigaPreklopa, vrstaNapake, zabeleziNadomestek, type NamenKlica } from "./preklop-ponudnikov.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { IME_PONUDNIKA, jeBrezplacenModel, type BrainProvider } from "./types.ts";
 
@@ -176,9 +176,11 @@ export async function klicZNadomestnim<T extends { ok: boolean; sporocilo?: stri
   const prvi0 = nacrt.red[0]!;
   // NALOGA-100a: prvi ni bil klican, ker je nedelujoc (zaporedne napake) - pravi vzrok, ne »kljuc ni veljaven«
   const nedelujoc = izid ? null : stanjeNedelujocega(namen, prvi0);
+  // NALOGA-100c B3: preskocen zaradi prevelikega vhoda - pravi vzrok, ne »kljuc ni veljaven«
+  const prevelik = !izid && !nedelujoc && nacrt.red.some((m) => prevelikZa(namen, m, znakov));
   const vzrok = izid
     ? hideSecret(opisDostopa(izid.rezultat), izid.izbran.key)
-    : nedelujoc ? `model trenutno ne deluje (${nedelujoc.vzrok})` : opisDostopa({ vzrok: izlocitevVzrok(prvi0) ?? (prvi0.provider === "vertex" ? "prijava" : "kljuc") });
+    : nedelujoc ? `model trenutno ne deluje (${nedelujoc.vzrok})` : prevelik ? "vhod je prevelik za model (krajše sporočilo ali nov pogovor pomaga)" : opisDostopa({ vzrok: izlocitevVzrok(prvi0) ?? (prvi0.provider === "vertex" ? "prijava" : "kljuc") });
   const poskuseni = izid?.poskuseni ?? [];
   // naloga 49: sibkejsi kandidat (iz istega nacrta, torej z istim filtrom zaupnosti) za lastnikov enkraten »Da, uporabi sibkejsega«
   const sibkejsi = nacrt.red.find((k) => !poskuseni.includes(k) && !jeIzlocen(k));
