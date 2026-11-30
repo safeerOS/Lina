@@ -119,7 +119,8 @@ object DrevoZaslona {
                 val ured = razred.contains("EditText") || razred.endsWith("AutoCompleteTextView")
                 val prek = e.getAttribute("checkable") == "true"
                 val drs = e.getAttribute("scrollable") == "true"
-                if ((bes.isNotEmpty() || opis.isNotEmpty() || klik || ured || prek || drs) && elementi.size < NAJVEC_VSEH) {
+                val drsnikRazred = razred.contains("SeekBar", true) || razred.contains("Slider", true) || razred.contains("RatingBar", true) // NALOGA-114c: drsnik brez napisa ostane za preverbo vrstice
+                if ((bes.isNotEmpty() || opis.isNotEmpty() || klik || ured || prek || drs || drsnikRazred) && elementi.size < NAJVEC_VSEH) {
                     elementi += ElementZaslona(
                         ref = elementi.size + 1, besedilo = bes, opis = opis, id = enaVrstica(e.getAttribute("resource-id")),
                         razred = razred.substringAfterLast('.'), paket = cistoIme(e.getAttribute("package")), klikljiv = klik, urejljiv = ured,

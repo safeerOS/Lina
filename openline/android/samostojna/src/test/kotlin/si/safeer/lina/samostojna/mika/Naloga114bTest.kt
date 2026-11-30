@@ -90,6 +90,17 @@ class Naloga114bTest {
     }
 
     @Test
+    fun `10b - drsnik brez napisa v vrstici nastavitev vprasa`() {
+        val vrstica = "<node text='Zvok' class='android.widget.LinearLayout' package='$NAST' clickable='true' bounds='[0,1000][1080,1100]'>" +
+            "<node class='android.widget.SeekBar' package='$NAST' clickable='false' checkable='false' scrollable='false' bounds='[100,1020][900,1080]'/></node>"
+        val z = DrevoZaslona.razclenji(xml(3, vrstica))!!
+        assertTrue(z.elementi.any { it.drsnik }, "drsnik brez napisa je izgubljen v razclenitvi")
+        val ref = z.elementi.first { it.besedilo == "Zvok" }.ref
+        val o = VrataDejanj.oceni(Dejanje.Tap(ref), z, false, setOf(NAST))
+        assertEquals(Tveganje.NASTAVITEV, (o as? Odlocitev.Potrdi)?.tveganje, "vrstica z drsnikom: $o")
+    }
+
+    @Test
     fun `10 - zasceiteno okno za mejo elementov se zazna`() {
         val sistem = "<node text='Koda 123456' class='android.widget.TextView' package='com.android.systemui' bounds='[0,0][1080,200]'/>"
         val z = DrevoZaslona.razclenji(xml(DrevoZaslona.NAJVEC_ELEMENTOV + 5, sistem))!!
