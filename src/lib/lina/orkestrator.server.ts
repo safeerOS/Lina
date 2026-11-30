@@ -1092,8 +1092,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // NALOGA-76: »Ustavi vse« in Linina zaveza pred vsakim orodjem z ucinkom; zavrnitve ne odpravi niti lastnikova potrditev
       const vrata = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), moznostiVrat(s, orodje, k.argumenti));
       zapomniIzhodisce(s, vrata);
-      // NALOGA-99: zavrnitev orodja (npr. Kernel: pot v varovala) prehiti vsa vprasanja (prepis, okuzba, potrditev); napaka = presoja kot prej
-      const zavrnitev = vrata?.odlocitev === "zavrni" ? null : await orodje.zavrnitevZa?.(k.argumenti).catch(() => null) ?? null;
+      // NALOGA-99: zavrnitev orodja (npr. Kernel: pot v varovala) prehiti vsa vprasanja (prepis, okuzba, potrditev); napaka presoje = zavrni (kot vrata)
+      const zavrnitev = vrata?.odlocitev === "zavrni" ? null
+        : await orodje.zavrnitevZa?.(k.argumenti).catch(() => "Presoja orodja ni uspela; dejanje ni izvedeno.") ?? null;
       if (vrata?.odlocitev === "zavrni" || zavrnitev) {
         const razlog = zavrnitev ?? vrata!.besedilo;
         potrjeniVProcesu.delete(kljucPotrditve(s, k));

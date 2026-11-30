@@ -367,6 +367,27 @@ if (${JSON.stringify(nacin)} === "izhod") process.exit(0); else setInterval(() =
     });
   }
 
+  // NALOGA-99 (2. slepi pregled): napaka v presoji zavrnitve orodja = zavrnitev (fail-closed kot vrata), ne vprasanje in ne izvedba
+  it("NALOGA-99: zavrnitevZa vrze izjemo: klic ni izveden in lastnik ni vprasan", async () => {
+    const t = await okolje();
+    let izvedeno = 0;
+    const lomljivo: OrodjeOrkestratorja = {
+      razred: "pisanje",
+      potrditevZa: async () => false,
+      zavrnitevZa: async () => {
+        throw new Error("presoja odpove");
+      },
+      definicija: { ime: "lomljivo", opis: "orodje s pokvarjeno presojo", parametri: { type: "object", properties: {} } },
+      izvedi: async () => ((izvedeno += 1), { ok: true, rezultat: "izvedeno" }),
+    } as unknown as OrodjeOrkestratorja;
+    const o = t.nov([odg([klic("lomljivo")]), odg([], "Ni slo.")], [lomljivo]);
+    const s = await o.teci((await o.nova({ cilj: "Pozeni lomljivo." })).id);
+    assert.equal(s.faza, "koncano");
+    assert.equal(izvedeno, 0, "klic s pokvarjeno presojo zavrnitve je bil izveden");
+    assert.equal(s.dogodki.some((d: { vrsta: string }) => d.vrsta === "caka-potrditev"), false, "vprasanje lastniku v dnevniku naloge");
+    assert.match(izidOrodja(s, "lomljivo")[0] ?? "", /ni uspela/);
+  });
+
   // NALOGA-84 (3. slepi pregled 76, B3): »Ustavi vse« med zagonom Kernela (klic je ze cez vrata, lastnik je potrdil): ukaz se ne izvede
   for (const ustavi of [false, true]) {
     it(`NALOGA-84 (B3): »Ustavi vse« med zagonom Kernela - ${ustavi ? "ukaz se ne izvede" : "kontrola: brez ustavitve natanko enkrat"}`, async () => {
