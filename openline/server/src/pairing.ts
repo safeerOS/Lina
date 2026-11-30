@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { AttemptThrottle, LOCAL_CLIENT, PAIRING_LIMITS, type ClientId } from "./login-throttle.js";
+import { AttemptThrottle, PAIRING_LIMITS, type ClientId } from "./login-throttle.js";
 
 // No 0/O/1/I/L: codes are also typed by hand.
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -26,7 +26,7 @@ export class PairingService {
   }
 
   /** Single use. Ugibanje se omeji po odjemalcu (postopno cakanje), globalna meja je zadnja varovalka. */
-  consume(input: string, client: ClientId = LOCAL_CLIENT): "ok" | "invalid" | "throttled" {
+  consume(input: string, client: ClientId): "ok" | "invalid" | "throttled" {
     if (!this.throttle.allowed(client)) return "throttled";
     const now = Date.now();
 

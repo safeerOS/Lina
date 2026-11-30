@@ -4,7 +4,7 @@ import type { NextFunction, Request, Response } from "express";
 import type { Database } from "./db.js";
 import { hashToken } from "./state.js";
 import { hasSecretQuery } from "./lan-url.js";
-import { AttemptThrottle, LOCAL_CLIENT, LOGIN_LIMITS, type ClientId } from "./login-throttle.js";
+import { AttemptThrottle, LOGIN_LIMITS, type ClientId } from "./login-throttle.js";
 
 const SESSION_COOKIE = "gw_session";
 /** Naprava, ki se je v racun ze prijavila: zanjo meje ugibanja tega racuna ne veljajo (NALOGA-98a). */
@@ -173,11 +173,11 @@ export class AuthService {
     return true;
   }
 
-  /** Returns a new session token, or why not. Brez `client` je klic notranji (ta racunalnik). */
+  /** Returns a new session token, or why not. `client` je obvezen: brez privzete vrednosti "local" (NALOGA-98d, T13). */
   login(
     email: string,
     password: string,
-    client: ClientId = LOCAL_CLIENT,
+    client: ClientId,
     knownDevice = false,
   ): { token: string; expiresAt: Date } | "invalid" | "throttled" {
     if (!this.loginThrottle.allowed(client, email, knownDevice)) return "throttled";

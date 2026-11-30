@@ -1,5 +1,6 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
+import { PairingService } from "../src/pairing.js";
 import { createGatewayServer } from "../src/server.js";
 import {
   AttemptThrottle,
@@ -330,6 +331,17 @@ describe("prijava in seznanitev prek HTTP", () => {
     expect(ime).toMatch(/^gw_known_[0-9a-f]{16}$/);
     const r = await request(http).post("/v1/auth/login").set("cookie", `${ime}=%E0%A4%A`).send(lastnik);
     expect(r.status).toBe(200);
+  });
+
+  it("klic brez odjemalca ne velja za lokalnega (fail-closed, NALOGA-98d, T13)", async () => {
+    const gw = createGatewayServer({ apiKey: API_KEY, trustedProxyHeader: "x-forwarded-for" });
+    gw.auth.setup(lastnik, true);
+    for (let i = 1; i <= 11; i++) gw.auth.login(lastnik.email, "napacno-geslo", ip(`203.0.113.${i}`));
+    const brezOdjemalca = gw.auth.login as unknown as (e: string, p: string) => unknown;
+    expect(() => brezOdjemalca.call(gw.auth, lastnik.email, lastnik.password)).toThrow();
+    const pairing = new PairingService();
+    const sez = pairing.consume as unknown as (c: string) => unknown;
+    expect(() => sez.call(pairing, "AAAAAAAA")).toThrow();
   });
 
   it("zavrnjen odgovor ostane 429 TOO_MANY_ATTEMPTS", async () => {
