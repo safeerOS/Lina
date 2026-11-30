@@ -9,8 +9,9 @@ import { isIP } from "node:net";
  * Zdaj se steje loceno po odjemalcu (IP) in po racunu, s postopnim podaljsevanjem cakanja. Zavrnjen poskus se ne steje
  * in ne klice preverbe gesla. Globalna meja ostane kot zadnja varovalka nad mejo enega odjemalca: en napadalec z znanim
  * IP je ne doseze; brez TRUSTED_PROXY_HEADER pa so vsi obiskovalci tunela en neznan odjemalec in en napadalec jo lahko.
- * Kdo ostane prost: neposredna prijava na tem racunalniku (brez tunela) in naprava, ki se je v ta racun ze prijavila
- * (piskotek znane naprave, glej AuthService): zanjo ne velja nobena meja tega racuna, zato je napadalec ne more zakleniti.
+ * Kogar napadalec ne more zakleniti: neposredno prijavo na tem racunalniku (brez tunela; zanjo velja samo lastno vedro
+ * "local", ne meja racuna in ne globalna) in napravo, ki se je v ta racun ze prijavila (piskotek znane naprave, glej
+ * AuthService): zanjo velja samo lastno vedro znanih naprav tega racuna, ki ga napadalec brez piskotka ne doseze.
  */
 
 /** Kdo poskusa. `key` je kljuc vedra po odjemalcu; null = odjemalca ni mogoce lociti (tunel brez zaupane glave). */
@@ -38,6 +39,16 @@ function normalizeAddress(address: string): string {
   return a.startsWith("::ffff:") && isIP(a.slice(7)) === 4 ? a.slice(7) : a;
 }
 
+/** Kljuc vedra: IPv4 cel naslov, IPv6 omrezje /64 (en odjemalec ima obicajno cel /64 in bi z menjavo naslova obsel mejo). */
+function addressKey(address: string): string {
+  if (isIP(address) !== 6) return `ip:${address || "?"}`;
+  const [head = "", tail = ""] = address.split("::");
+  const h = head ? head.split(":") : [];
+  const t = address.includes("::") && tail ? tail.split(":") : [];
+  const full = address.includes("::") ? [...h, ...Array(8 - h.length - t.length).fill("0"), ...t] : h;
+  return `ip6:${full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
+
 /**
  * Od kod je zahteva. Glavam posrednika se verjame samo, ce je povezava z loopbacka (posrednik tece na tem racunalniku)
  * IN je upravljavec glavo izrecno dovolil (TRUSTED_PROXY_HEADER). Pri X-Forwarded-For velja zadnji vnos (dodal ga je
@@ -49,7 +60,7 @@ export function clientId(
 ): ClientId {
   const address = normalizeAddress(request.socket.remoteAddress ?? "");
   const loopback = address === "127.0.0.1" || address === "::1";
-  if (!loopback) return { key: `ip:${address || "?"}`, local: false };
+  if (!loopback) return { key: addressKey(address), local: false };
   const proxied = PROXY_HEADERS.some((h) => Boolean(request.headers[h]));
   if (!proxied) return LOCAL_CLIENT;
   if (!trusted) return { key: null, local: false };
@@ -57,7 +68,7 @@ export function clientId(
   const text = Array.isArray(raw) ? raw[raw.length - 1] : raw;
   const value = trusted === "x-forwarded-for" ? text?.split(",").pop() : text;
   const ip = normalizeAddress(value ?? "");
-  return isIP(ip) ? { key: `ip:${ip}`, local: false } : { key: null, local: false };
+  return isIP(ip) ? { key: addressKey(ip), local: false } : { key: null, local: false };
 }
 
 interface Bucket {
@@ -172,8 +183,9 @@ export class AttemptThrottle {
    * (dokaz je piskotek, vezan na racun in geslo) - zanjo meje tega racuna ne veljajo.
    */
   allowed(client: ClientId, account?: string, knownDevice = false): boolean {
-    if (knownDevice) return true;
     const now = this.now();
+    const known = this.knownKey(account, knownDevice);
+    if (known) return !this.accounts || this.accounts.waitMs(known, now) === 0;
     if (client.key && this.clients.waitMs(client.key, now) > 0) return false;
     if (client.local) return true;
     const acc = this.accountKey(account);
@@ -183,8 +195,14 @@ export class AttemptThrottle {
   }
 
   failure(client: ClientId, account?: string, knownDevice = false): void {
-    if (knownDevice) return; // tipkarska napaka na lastni napravi ne zaklene racuna drugim napravam
     const now = this.now();
+    // Napake znane naprave gredo v njeno vedro: ne zaklenejo racuna drugim, imetnik piskotka pa ne ugiba brez meje.
+    const known = this.knownKey(account, knownDevice);
+    if (known) {
+      const wait = this.accounts?.fail(known, now) ?? 0;
+      if (wait) this.suspicious(now, client, account, `znana naprava cakanje=${Math.ceil(wait / 1000)}s`);
+      return;
+    }
     const waits: string[] = [];
     if (client.key) {
       const wait = this.clients.fail(client.key, now);
@@ -201,10 +219,18 @@ export class AttemptThrottle {
     if (waits.length) this.suspicious(now, client, account, waits.join(" "));
   }
 
-  /** Uspeh pocisti samo vedro racuna. Vedro odjemalca ostane: uspeh na svojem racunu ne odpusti ugibanja tujih. */
-  success(account?: string): void {
+  /**
+   * Uspeh pocisti samo vedro racuna (oz. vedro znanih naprav, ce je uspela znana naprava). Vedro odjemalca ostane:
+   * uspeh na svojem racunu ne odpusti ugibanja tujih; uspeh znane naprave ne odklene racuna napadalcu.
+   */
+  success(account?: string, knownDevice = false): void {
+    const key = this.knownKey(account, knownDevice) ?? this.accountKey(account);
+    if (key) this.accounts?.clear(key);
+  }
+
+  private knownKey(account: string | undefined, knownDevice: boolean): string | undefined {
     const acc = this.accountKey(account);
-    if (acc) this.accounts?.clear(acc);
+    return knownDevice && acc ? `znana:${acc}` : undefined;
   }
 
   private accountKey(account: string | undefined): string | undefined {

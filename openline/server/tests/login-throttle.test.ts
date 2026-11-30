@@ -116,7 +116,7 @@ describe("AttemptThrottle", () => {
     expect((t as unknown as { clients: { size: number } }).clients.size).toBeLessThanOrEqual(50);
   });
 
-  it("znana naprava racuna ni pod mejami tega racuna in jih ne polni", () => {
+  it("znana naprava ni pod mejo racuna in je ne polni, a ima svoje vedro", () => {
     const c = ura();
     const t = new AttemptThrottle({ ...LOGIN_LIMITS, now: c.now, log: () => {} });
     for (let i = 1; i <= 11; i++) poskusi(t, ip(`203.0.113.${i}`), "zrtev@example.com", 1);
@@ -124,6 +124,15 @@ describe("AttemptThrottle", () => {
     expect(t.allowed(TUNEL, "zrtev@example.com", true)).toBe(true);
     for (let i = 0; i < 30; i++) t.failure(TUNEL, "drug@example.com", true);
     expect(t.allowed(TUNEL, "drug@example.com")).toBe(true);
+    // Imetnik piskotka (npr. deljen racunalnik po odjavi) ne ugiba gesla brez meje.
+    expect(t.allowed(TUNEL, "drug@example.com", true)).toBe(false);
+    // Uspeh znane naprave ne odklene racuna napadalcu, uspeh na racunu ne odklene znanih naprav.
+    t.success("zrtev@example.com", true);
+    expect(t.allowed(TUNEL, "zrtev@example.com")).toBe(false);
+    t.success("drug@example.com");
+    expect(t.allowed(TUNEL, "drug@example.com", true)).toBe(false);
+    t.success("drug@example.com", true);
+    expect(t.allowed(TUNEL, "drug@example.com", true)).toBe(true);
   });
 
   it("poln seznam veder ne izrine zaklenjenega napadalca", () => {
@@ -161,6 +170,16 @@ describe("clientId", () => {
   it("neposredna povezava: naslov vticnice, glave se ne upostevajo", () => {
     expect(clientId(req("192.168.1.20", { "x-forwarded-for": "1.2.3.4" }), "x-forwarded-for")).toEqual(ip("192.168.1.20"));
     expect(clientId(req("::ffff:192.168.1.20"))).toEqual(ip("192.168.1.20"));
+  });
+
+  it("IPv6: kljuc je omrezje /64, menjava naslova v njem ne da novega vedra", () => {
+    const k = (a: string) => clientId(req(a)).key;
+    expect(k("2001:db8:1:2:3:4:5:6")).toBe("ip6:2001:db8:1:2::/64");
+    expect(k("2001:db8:1:2::9")).toBe("ip6:2001:db8:1:2::/64");
+    expect(k("2001:0db8:0001:0002:ffff::1")).toBe("ip6:2001:db8:1:2::/64");
+    expect(k("2001:db8::1")).toBe("ip6:2001:db8:0:0::/64");
+    expect(k("fd00:1:2:3::1")).not.toBe(k("fd00:1:2:4::1"));
+    expect(clientId(req("127.0.0.1", { "x-forwarded-for": "2001:db8:1:2::77" }), "x-forwarded-for").key).toBe("ip6:2001:db8:1:2::/64");
   });
 
   it("loopback brez glav je ta racunalnik", () => {
@@ -255,6 +274,9 @@ describe("prijava in seznanitev prek HTTP", () => {
     const lastnikovBrskalnik = request.agent(http);
     expect((await lastnikovBrskalnik.post("/v1/auth/login").send(lastnik)).status).toBe(200);
     expect((await lastnikovBrskalnik.post("/v1/auth/login").set(tunel).send(prijatelj)).status).toBe(429);
+    // Prijava prijatelja v prijateljevem brskalniku ne izbrise njegove znane naprave za lastnikov racun.
+    expect((await prijateljevBrskalnik.post("/v1/auth/login").send(lastnik)).status).toBe(200);
+    expect((await prijateljevBrskalnik.post("/v1/auth/login").set(tunel).send(prijatelj)).status).toBe(200);
   });
 
   it("piskotek znane naprave po spremembi gesla ne velja, pokvarjen piskotek ne zrusi prijave", async () => {

@@ -189,8 +189,7 @@ export class AuthService {
       this.loginThrottle.failure(client, email, knownDevice);
       return "invalid";
     }
-    // Znana naprava racuna ne odklene drugim: zanjo meja itak ne velja, napadalcu pa bi uspeh zrtve odprl nove poskuse.
-    if (!knownDevice) this.loginThrottle.success(email);
+    this.loginThrottle.success(email, knownDevice);
     const token = randomBytes(32).toString("base64url");
     const expiresAt = new Date(now + SESSION_TTL_MS);
     this.db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(new Date(now).toISOString());
@@ -211,11 +210,17 @@ export class AuthService {
     return `${Buffer.from(normalized).toString("base64url")}.${mac}`;
   }
 
+  /** Ime piskotka je po racunu: prijava drugega racuna v istem brskalniku ne izbrise znane naprave prvega. */
+  private knownDeviceCookieName(email: string): string {
+    const tag = createHmac("sha256", this.knownDeviceKey).update(`ime\n${email.trim().toLowerCase()}`).digest("hex");
+    return `${KNOWN_DEVICE_COOKIE}_${tag.slice(0, 16)}`;
+  }
+
   /** Zahteva nosi piskotek znane naprave za ta racun. */
   isKnownDevice(request: { headers: IncomingMessage["headers"] }, email: string): boolean {
     let provided: string | undefined;
     try {
-      provided = readCookie(request.headers.cookie, KNOWN_DEVICE_COOKIE);
+      provided = readCookie(request.headers.cookie, this.knownDeviceCookieName(email));
     } catch {
       return false; // pokvarjen piskotek (napacen %) ne sme zrusiti prijave
     }
@@ -226,7 +231,7 @@ export class AuthService {
   setKnownDeviceCookie(request: Request, response: Response, email: string): void {
     const value = this.knownDeviceValue(email);
     if (!value) return;
-    response.cookie(KNOWN_DEVICE_COOKIE, value, {
+    response.cookie(this.knownDeviceCookieName(email), value, {
       httpOnly: true,
       sameSite: "strict",
       secure: request.secure,
