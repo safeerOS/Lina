@@ -12,8 +12,8 @@
  */
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream, existsSync } from "node:fs";
-import { cp, lstat, mkdir, readdir, readFile, readlink, realpath, rm, statfs, writeFile } from "node:fs/promises";
+import { createReadStream, existsSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { cp, lstat, mkdir, readdir, readFile, rm, statfs, writeFile } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
@@ -413,20 +413,28 @@ function sledi(otrok: ChildProcess): ChildProcess {
  * to res nas proces (delovna mapa = nas dist). Brez /proc (Windows) ga ne ustavi.
  */
 /** PID iz streznik.pid samo, ce je delovna mapa procesa nas dist (realpath: pot podatkov je lahko simbolna povezava). */
-async function nasProces(koren: string, reze: readonly string[] = [koren, path.join(koren, NADGRADNJA)]): Promise<number | null> {
-  const pid = Number((await readFile(path.join(koren, "streznik.pid"), "utf8").catch(() => "")).trim());
+// CodeRabbit 97d #12: sinhrono (male datoteke), da med zadnjo preverbo klica in signalom ustavitve ni await (vmes bi se sprejel klic)
+function nasProces(koren: string, reze: readonly string[] = [koren, path.join(koren, NADGRADNJA)]): number | null {
+  const poskusi = <T>(f: () => T, privzeto: T): T => {
+    try {
+      return f();
+    } catch {
+      return privzeto;
+    }
+  };
+  const pid = Number(poskusi(() => readFileSync(path.join(koren, "streznik.pid"), "utf8"), "").trim());
   if (!Number.isInteger(pid) || pid <= 1) return null;
-  const cwd = await readlink(`/proc/${pid}/cwd`).catch(() => "");
+  const cwd = poskusi(() => readlinkSync(`/proc/${pid}/cwd`), "");
   // naloga 97d/8: za ustavitev sirote je nas proces iz katere koli reze; za prevzem samo iz zahtevane (slepi pregled 97d #3)
   for (const reza of reze) {
-    const dist = await realpath(path.join(reza, "app", "node_modules", "omniroute", "dist")).catch(() => null);
+    const dist = poskusi<string | null>(() => realpathSync(path.join(reza, "app", "node_modules", "omniroute", "dist")), null);
     if (dist && cwd === dist) return pid;
   }
   return null;
 }
 
 async function ustaviSiroto(koren: string, reze?: readonly string[]): Promise<void> {
-  const pid = await nasProces(koren, reze);
+  const pid = nasProces(koren, reze);
   if (!pid) return;
   if (g().sirotaPid === pid) g().sirotaPid = null;
   try {
@@ -480,7 +488,7 @@ async function zazeniEnkrat(root: string, odv: Odvisnosti, mapa?: Koncano["mapa"
     // Na vratih ze nekaj tece: prevzamemo ga samo, ce je nas proces (streznik.pid + delovna mapa) in sprejme nas kljuc; tujega ne ustavimo
     // in mu kljuca ne posljemo (pregled 2, CodeRabbit: odgovor seznama ni dokaz lastnistva).
     // slepi pregled 97d #3: prevzem samo procesa iz zahtevane reze (sicer bi nadgradnja »potrdila« staro, ki se se ustavlja)
-    const pid = await nasProces(koren, [mapaReze(koren, mapa ?? (await preberiKoncano(koren))?.mapa ?? "")]);
+    const pid = nasProces(koren, [mapaReze(koren, mapa ?? (await preberiKoncano(koren))?.mapa ?? "")]);
     const modeli = pid && sk.kljuc && !(await (odv.vrataDrzi?.tuj ?? tujPoslusalec)(odv.vrata)) ? await seznamModelov(odv, naslov, sk.kljuc) : null;
     if (pid && modeli && modeli.length > 0) {
       s.sirotaPid = pid;
@@ -647,8 +655,8 @@ async function nadgradi(root: string, odv: Odvisnosti, k: Koncano, nastavi: (k: 
   for (const konec = Date.now() + (klic.najvecMs ?? NAJDLJE_CAKANJA_KLICA_MS); (await klic.tece()) && Date.now() < konec; ) {
     await new Promise((ok) => setTimeout(ok, klic.korakMs ?? 5000));
   }
-  await ustaviOmniroute();
-  await ustaviSiroto(koren);
+  // CodeRabbit 97d #12: oba signala sinhrono takoj po zadnji preverbi klica (brez await vmes)
+  await Promise.all([ustaviOmniroute(), ustaviSiroto(koren)]);
   const podatki = path.join(mapaReze(koren, k.mapa), "podatki");
   try {
     // drugi slepi krog #5: napaka kopije (stara je ze ustavljena) gre v povratek

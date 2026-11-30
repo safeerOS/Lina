@@ -657,6 +657,43 @@ describe("naloga 97e: najdbe CodeRabbita nadgradnje OmniRoute", () => {
     await ustaviOmniroute();
     await odstraniOmniroute(n.token, n.dir);
   });
+
+  it("#12: prevzet stari OmniRoute (sirota) dobi signal ustavitve brez vmesnega cakanja po zadnji preverbi klica", async () => {
+    const n = await namescenaStara97e();
+    const koren = korenOmniroute(n.dir);
+    const staraDist = await realpath(path.join(koren, "app", "node_modules", "omniroute", "dist"));
+    const stara = spawn(process.execPath, ["server-ws.mjs"], { cwd: staraDist, env: { PORT: String(vrata), HOSTNAME: "127.0.0.1", HOME: path.join(koren, "dom"), INITIAL_PASSWORD: "x" }, stdio: "ignore" });
+    const pk = process.kill;
+    const signali: number[] = [];
+    try {
+      writeFileSync(path.join(koren, "streznik.pid"), String(stara.pid));
+      for (let i = 0; i < 100 && !(await fetch(`http://127.0.0.1:${vrata}/v1/models`).then(() => true, () => false)); i += 1) await new Promise((r) => setTimeout(r, 50));
+      process.kill = ((pid: number, sig?: string | number) => {
+        if (sig === "SIGTERM") signali.push(pid);
+        return pk.call(process, pid, sig);
+      }) as typeof process.kill;
+      // sprejem klica, ki pride takoj po preverbi (naslednji krog zanke dogodkov): signal mora biti ze poslan
+      let sprejetPredSignalom: boolean | null = null;
+      const klic = {
+        korakMs: 10,
+        tece: async () => {
+          setImmediate(() => {
+            sprejetPredSignalom ??= !signali.includes(stara.pid!);
+          });
+          return false;
+        },
+      };
+      await zazeniObZagonu(n.dir, { ...odvisnosti(), klic });
+      await pocakajNamestitev();
+      assert.ok(signali.includes(stara.pid!), "prevzeta stara je bila ustavljena");
+      assert.equal(sprejetPredSignalom, false, "med preverbo klica in signalom je bil await - vmes bi se sprejel klic");
+    } finally {
+      process.kill = pk;
+      stara.kill("SIGKILL");
+    }
+    await ustaviOmniroute();
+    await odstraniOmniroute(n.token, n.dir);
+  });
 });
 
 const klicevNpm97e = (dir: string) => json<unknown[]>(path.join(korenOmniroute(dir), "npm-klici.json")).length;
