@@ -62,6 +62,15 @@ const MAPA = "omniroute";
 const OZNAKA = "lina-namestitev.json";
 /** Slepi pregled #1: namestitev je koncana sele, ko so vsi koraki (tudi brskalnik in kopije) uspeli. */
 const KONCANO = "koncano";
+/**
+ * Naloga 97d/8: oznaka namestitve = razlicica + odtis zaklepne datoteke. Nova Lina z drugim zaklepom namesti v DRUGO rezo (koren ali
+ * koren/nadgradnja); stara teče, dokler nova z nasim kljucem ne vrne seznama modelov, sele nato se preklopi in stara odstrani.
+ */
+export const OZNAKA_ZAKLEPA = `${OMNIROUTE_RAZLICICA}+${createHash("sha256").update(JSON.stringify(ZAKLEP)).digest("hex").slice(0, 16)}`;
+const NADGRADNJA = "nadgradnja";
+/** Rezo sestavljajo te mape (dom in oznake so skupni korenu). */
+const VSEBINA_REZE = ["app", "npm", "npm.zacasno", "brskalniki", "prenos", "podatki"] as const;
+type Koncano = { oznaka: string; mapa: "" | typeof NADGRADNJA; staraOblika: boolean };
 const SKRIVNOSTI = "omniroute-lokalno.json";
 const AAD = "lina-omniroute-lokalno";
 /** Izmerjeno na testnem PC 26. 11. 2026: app ~2,9 GB + predpomnilnik npm + brskalnik; zahtevamo rezervo. */
@@ -213,13 +222,13 @@ export function okoljeOtroka(koren: string, dodatno: Record<string, string> = {}
 }
 
 /** Okolje streznika OmniRoute: samo zanka, kljuc API obvezen, brez obvestil o posodobitvah in telemetrije. */
-export function okoljeStreznika(koren: string, vrata: number, s: Skrivnosti): Record<string, string> {
+export function okoljeStreznika(koren: string, vrata: number, s: Skrivnosti, reza: string = koren): Record<string, string> {
   return okoljeOtroka(koren, {
     HOSTNAME: "127.0.0.1",
     OMNIROUTE_SERVER_HOST: "127.0.0.1",
     PORT: String(vrata),
     NODE_ENV: "production",
-    DATA_DIR: path.join(koren, "podatki"),
+    DATA_DIR: path.join(reza, "podatki"),
     INITIAL_PASSWORD: s.geslo,
     JWT_SECRET: s.jwt,
     API_KEY_SECRET: s.apiKeySecret,
@@ -227,8 +236,48 @@ export function okoljeStreznika(koren: string, vrata: number, s: Skrivnosti): Re
     REQUIRE_API_KEY: "true",
     OMNIROUTE_NO_UPDATE_NOTIFIER: "1",
     NEXT_TELEMETRY_DISABLED: "1",
-    PLAYWRIGHT_BROWSERS_PATH: path.join(koren, "brskalniki"),
+    PLAYWRIGHT_BROWSERS_PATH: path.join(reza, "brskalniki"),
   });
+}
+
+function mapaReze(koren: string, mapa: Koncano["mapa"]): string {
+  return mapa ? path.join(koren, mapa) : koren;
+}
+
+/** Oznaka koncane namestitve; stara oblika (0.2.14 in prej) je samo razlicica v korenu. Pokvarjena = kot stara oblika brez razlicice. */
+async function preberiKoncano(koren: string): Promise<Koncano | null> {
+  const b = await readFile(path.join(koren, KONCANO), "utf8").catch(() => null);
+  if (b === null) return null;
+  try {
+    const j = JSON.parse(b) as { oznaka?: unknown; mapa?: unknown };
+    if (j && typeof j === "object" && typeof j.oznaka === "string" && (j.mapa === "" || j.mapa === NADGRADNJA)) return { oznaka: j.oznaka, mapa: j.mapa, staraOblika: false };
+  } catch {
+    /* stara oblika */
+  }
+  return { oznaka: b.trim(), mapa: "", staraOblika: true };
+}
+
+/**
+ * Ujema se z zaklepom te Line. Stara oblika z ISTO razlicico velja za ujemanje (sicer bi vsaka namestitev 0.2.14 ob prvem zagonu
+ * znova prenesla ~3 GB). shortcut: sprememba zaklepa brez nove razlicice omniroute stare oblike ne nadgradi - ob takem zaklepu dvigni razlicico.
+ */
+function ujemaZaklep(k: Koncano): boolean {
+  return k.oznaka === OZNAKA_ZAKLEPA || (k.staraOblika && k.oznaka === OMNIROUTE_RAZLICICA);
+}
+
+async function zapisiKoncano(koren: string, mapa: Koncano["mapa"]): Promise<void> {
+  const zacasna = path.join(koren, `${KONCANO}.zacasno`);
+  await writeFile(zacasna, `${JSON.stringify({ oznaka: OZNAKA_ZAKLEPA, mapa })}\n`);
+  await zamenjajDatoteko(zacasna, path.join(koren, KONCANO));
+}
+
+/** Odstrani vsebino reze (ostanek prekinjene nadgradnje ali stara reza po preklopu); koren obdrzi oznake in dom. rm ne sledi povezavam. */
+async function pocistiRezo(koren: string, mapa: Koncano["mapa"]): Promise<void> {
+  if (mapa) {
+    await rm(path.join(koren, mapa), { recursive: true, force: true });
+    return;
+  }
+  for (const m of VSEBINA_REZE) await rm(path.join(koren, m), { recursive: true, force: true });
 }
 
 async function preberiSkrivnosti(root: string): Promise<Skrivnosti | null> {
@@ -360,8 +409,12 @@ async function nasProces(koren: string): Promise<number | null> {
   const pid = Number((await readFile(path.join(koren, "streznik.pid"), "utf8").catch(() => "")).trim());
   if (!Number.isInteger(pid) || pid <= 1) return null;
   const cwd = await readlink(`/proc/${pid}/cwd`).catch(() => "");
-  const dist = await realpath(path.join(koren, "app", "node_modules", "omniroute", "dist")).catch(() => null);
-  return dist && cwd === dist ? pid : null;
+  // naloga 97d/8: nas je proces iz katere koli reze (koren ali koren/nadgradnja)
+  for (const reza of [koren, path.join(koren, NADGRADNJA)]) {
+    const dist = await realpath(path.join(reza, "app", "node_modules", "omniroute", "dist")).catch(() => null);
+    if (dist && cwd === dist) return pid;
+  }
+  return null;
 }
 
 async function ustaviSiroto(koren: string): Promise<void> {
@@ -389,9 +442,9 @@ async function ustaviSiroto(koren: string): Promise<void> {
 }
 
 /** Zazene OmniRoute, ki ga je namestila Lina (ce se ne tece), in pocaka, da odgovori. Hkratni klici dobijo isti zagon. */
-function zazeniNamescenega(root: string, odv: Odvisnosti): Promise<Skrivnosti> {
+function zazeniNamescenega(root: string, odv: Odvisnosti, mapa?: Koncano["mapa"]): Promise<Skrivnosti> {
   const s = g();
-  s.zaganjam ??= zazeniEnkrat(root, odv).finally(() => {
+  s.zaganjam ??= zazeniEnkrat(root, odv, mapa).finally(() => {
     s.zaganjam = null;
   });
   return s.zaganjam;
@@ -399,7 +452,7 @@ function zazeniNamescenega(root: string, odv: Odvisnosti): Promise<Skrivnosti> {
 
 const TUJ_POSLUSALEC = (vrata: number) => `Vrata ${vrata} drži program drugega uporabnika tega računalnika; Lina mu gesla in ključa ne pošlje.`;
 
-async function zazeniEnkrat(root: string, odv: Odvisnosti): Promise<Skrivnosti> {
+async function zazeniEnkrat(root: string, odv: Odvisnosti, mapa?: Koncano["mapa"]): Promise<Skrivnosti> {
   const s = g();
   const koren = path.join(root, MAPA);
   const sk = await skrivnosti(root);
@@ -419,11 +472,13 @@ async function zazeniEnkrat(root: string, odv: Odvisnosti): Promise<Skrivnosti> 
   }
   // Ponovna preverba pod zaporo zagona (odstranitev med cakanjem, CodeRabbit).
   if (!existsSync(path.join(koren, OZNAKA)) || !existsSync(path.join(koren, KONCANO))) throw new NapakaNamestitve("OmniRoute ni nameščen.");
-  const dist = path.join(koren, "app", "node_modules", "omniroute", "dist");
+  // naloga 97d/8: privzeto aktivna reza iz oznake koncano; nadgradnja poda novo rezo izrecno
+  const reza = mapaReze(koren, mapa ?? (await preberiKoncano(koren))?.mapa ?? "");
+  const dist = path.join(reza, "app", "node_modules", "omniroute", "dist");
   const vstop = existsSync(path.join(dist, "server-ws.mjs")) ? "server-ws.mjs" : "server.js";
   let otrok: ChildProcess;
   try {
-    otrok = odv.zazeni(odv.izvrsljivo, [vstop], { cwd: dist, env: okoljeStreznika(koren, odv.vrata, sk), stdio: "ignore", shell: false });
+    otrok = odv.zazeni(odv.izvrsljivo, [vstop], { cwd: dist, env: okoljeStreznika(koren, odv.vrata, sk, reza), stdio: "ignore", shell: false });
   } catch {
     throw new NapakaNamestitve("OmniRoute se ni zagnal.");
   }
@@ -470,11 +525,13 @@ async function zazeniEnkrat(root: string, odv: Odvisnosti): Promise<Skrivnosti> 
   throw new NapakaNamestitve(`OmniRoute se ni zagnal v ${Math.round(odv.rokZagonaMs / 1000)} sekundah.`);
 }
 
-async function namestiDatoteke(root: string, odv: Odvisnosti, nastavi: (k: Korak, st: StanjeKoraka) => void): Promise<void> {
+async function namestiDatoteke(root: string, odv: Odvisnosti, nastavi: (k: Korak, st: StanjeKoraka) => void, mapa: Koncano["mapa"] = ""): Promise<void> {
   const koren = path.join(root, MAPA);
-  const app = path.join(koren, "app");
-  const npmCli = path.join(koren, "npm", "bin", "npm-cli.js");
-  const prenos = path.join(koren, "prenos");
+  // naloga 97d/8: datoteke programa v rezi (koren ali koren/nadgradnja); oznaka Line in dom ostaneta v korenu
+  const reza = mapaReze(koren, mapa);
+  const app = path.join(reza, "app");
+  const npmCli = path.join(reza, "npm", "bin", "npm-cli.js");
+  const prenos = path.join(reza, "prenos");
   nastavi("prenos", "tece");
   await mkdir(root, { recursive: true, mode: 0o700 });
   if ((await odv.prostor(root)) < NAJMANJ_PROSTORA) {
@@ -494,13 +551,13 @@ async function namestiDatoteke(root: string, odv: Odvisnosti, nastavi: (k: Korak
     const datoteka = path.join(prenos, "npm.tgz");
     await writeFile(datoteka, tgz);
     // CodeRabbit: razsiri v zacasno mapo in jo preimenuj sele po uspehu (napol razsirjen npm se ne uporabi).
-    const zacasna = path.join(koren, "npm.zacasno");
+    const zacasna = path.join(reza, "npm.zacasno");
     await rm(zacasna, { recursive: true, force: true });
-    await rm(path.join(koren, "npm"), { recursive: true, force: true });
+    await rm(path.join(reza, "npm"), { recursive: true, force: true });
     await mkdir(zacasna, { recursive: true });
     const tar = sledi(odv.zazeni("tar", ["-xzf", datoteka, "-C", zacasna, "--strip-components=1", "--no-same-owner"], { stdio: "ignore", shell: false }));
     if ((await pocakaj(tar, 120_000)) !== 0) throw new NapakaNamestitve("Razširjanje prenesenega paketa ni uspelo.");
-    await zamenjajDatoteko(zacasna, path.join(koren, "npm"));
+    await zamenjajDatoteko(zacasna, path.join(reza, "npm"));
   }
   nastavi("prenos", "uspeh");
   nastavi("namestitev", "tece");
@@ -518,14 +575,14 @@ async function namestiDatoteke(root: string, odv: Odvisnosti, nastavi: (k: Korak
   // Brezplacni modeli brez kljucev (»auto«) potrebujejo brskalnik za Playwright (izmerjeno 26. 11. 2026: brez njega auto vrne 502).
   const pw = sledi(odv.zazeni(odv.izvrsljivo, [path.join(app, "node_modules", "playwright", "cli.js"), "install", "--only-shell", "chromium"], {
     cwd: app,
-    env: { ...okolje, PLAYWRIGHT_BROWSERS_PATH: path.join(koren, "brskalniki") },
+    env: { ...okolje, PLAYWRIGHT_BROWSERS_PATH: path.join(reza, "brskalniki") },
     stdio: "ignore",
     shell: false,
   }));
   if ((await pocakaj(pw, 15 * 60_000)) !== 0) throw new NapakaNamestitve("Namestitev brskalnika za brezplačne modele ni uspela. Poskusite znova.");
   const odtisi = odv.brskalnik?.odtisi;
   if (odtisi) {
-    const brskalniki = path.join(koren, "brskalniki");
+    const brskalniki = path.join(reza, "brskalniki");
     if (!(await brskalnikiUjemajo(brskalniki, odtisi))) {
       // mapa pod korenom z oznako Line (0700, napolnila jo je ta namestitev); rm ne sledi povezavam
       await rm(brskalniki, { recursive: true, force: true });
@@ -540,8 +597,35 @@ async function namestiDatoteke(root: string, odv: Odvisnosti, nastavi: (k: Korak
   }
   // Predpomnilnik npm (~1 GB) po namestitvi ni vec potreben; v mapi je samo, kar je prenesla Lina.
   await rm(prenos, { recursive: true, force: true });
-  await writeFile(path.join(koren, KONCANO), `${OMNIROUTE_RAZLICICA}\n`);
   nastavi("namestitev", "uspeh");
+}
+
+/**
+ * Naloga 97d/8: nova razlicica v drugo rezo, medtem ko stara tece; nato stara ustavljena, podatki kopirani (stara reza ostane veljavna za
+ * povratek), nova zagnana. Preklop (oznaka koncano) sele, ko nova z nasim kljucem vrne seznam modelov; sicer nova odstranjena, stara zagnana.
+ */
+async function nadgradi(root: string, odv: Odvisnosti, k: Koncano, nastavi: (k: Korak, st: StanjeKoraka) => void): Promise<void> {
+  const koren = path.join(root, MAPA);
+  const nova: Koncano["mapa"] = k.mapa === "" ? NADGRADNJA : "";
+  await pocistiRezo(koren, nova);
+  await namestiDatoteke(root, odv, nastavi, nova);
+  await g().zaganjam?.catch(() => undefined);
+  await ustaviOmniroute();
+  await ustaviSiroto(koren);
+  const podatki = path.join(mapaReze(koren, k.mapa), "podatki");
+  if (existsSync(podatki)) await cp(podatki, path.join(mapaReze(koren, nova), "podatki"), { recursive: true, force: true });
+  try {
+    const sk = await zazeniNamescenega(root, odv, nova);
+    // brez kljuca (prejsnja preverba ni uspela) zadosca, da je streznik odgovoril; s kljucem mora vrniti seznam modelov
+    if (sk.kljuc && !(await seznamModelov(odv, naslovLokalnega(odv.vrata), sk.kljuc))) throw new NapakaNamestitve("brez seznama modelov");
+  } catch {
+    await ustaviOmniroute();
+    await pocistiRezo(koren, nova);
+    await zazeniNamescenega(root, odv, k.mapa).catch(() => undefined);
+    throw new NapakaNamestitve("Nova različica OmniRoute se ni odzvala, zato Lina še naprej uporablja prejšnjo (ostala je nameščena).");
+  }
+  await zapisiKoncano(koren, nova);
+  await pocistiRezo(koren, k.mapa);
 }
 
 /**
@@ -567,11 +651,16 @@ async function potek(token: string | null, root: string, odv: Odvisnosti): Promi
   let trenutni: Korak = "prenos";
   try {
     const koren = path.join(root, MAPA);
-    if (!existsSync(path.join(koren, KONCANO))) {
-      await namestiDatoteke(root, odv, (k, st) => {
-        trenutni = k;
-        nastavi(k, st);
-      });
+    const koncano = await preberiKoncano(koren);
+    const korak = (k: Korak, st: StanjeKoraka) => {
+      trenutni = k;
+      nastavi(k, st);
+    };
+    if (!koncano) {
+      await namestiDatoteke(root, odv, korak);
+      await zapisiKoncano(koren, "");
+    } else if (!ujemaZaklep(koncano)) {
+      await nadgradi(root, odv, koncano, korak);
     } else {
       nastavi("prenos", "uspeh");
       nastavi("namestitev", "uspeh");
@@ -709,6 +798,27 @@ export async function zazeniObZagonu(dir?: string, odv: Odvisnosti = privzeteOdv
   const k = await readJsonFile<{ provider?: unknown }>(root, "kljuci.json");
   if (!p?.ponudniki?.omniroute && k?.provider !== "omniroute") return;
   await zazeniNamescenega(root, odv).catch(() => undefined);
+  // naloga 97d/8: namescena razlicica ni ta iz zaklepa te Line - nadgradnja v ozadju (stara tece, dokler nova ne odgovori); isti zapor kot namestitev
+  const koncano = await preberiKoncano(path.join(root, MAPA));
+  const s = g();
+  if (!koncano || ujemaZaklep(koncano) || s.vTeku) return;
+  s.koraki = zacetniKoraki();
+  s.napaka = null;
+  s.vrata = odv.vrata;
+  s.vTeku = (async () => {
+    try {
+      await nadgradi(root, odv, koncano, (korak, st) => {
+        s.koraki[korak] = st;
+      });
+      s.koraki.zagon = "uspeh";
+      s.koraki.preverba = "uspeh";
+      s.pripravljeno = true;
+    } catch (e) {
+      s.napaka = e instanceof NapakaNamestitve ? e.message : "Posodobitev OmniRoute ni uspela. Lina uporablja prejšnjo različico.";
+    }
+  })().finally(() => {
+    s.vTeku = null;
+  });
 }
 
 /** Za preizkus: prebere oznako (ali je mapa Linina). */
