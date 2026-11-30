@@ -187,14 +187,17 @@ class UsmerjeniOdjemalec(
     /** NALOGA-95: dosedanja pot je po napaki dostopa v premoru (15 min), da je lastnik ne klice ob vsakem obratu. */
     @Volatile private var privzetiVPremoruDo: Long = 0L
     @Volatile private var privzetiObvescen = false
-    /** Obvestilo o preklopu, ki se ni bilo pokazano (odgovor ni bil besedilo): doda se prvemu besedilnemu odgovoru. */
-    @Volatile private var cakajoceObvestilo: String? = null
+    /**
+     * Preklop, o katerem lastnik se ni bil obvescen (odgovor ni bil besedilo): ponudnik, ki ne deluje. Obvestilo se sestavi sele ob prvem
+     * besedilnem odgovoru, iz kandidata, ki ga je res dal (NALOGA-101, CodeRabbit: prej je obvestilo imenovalo kandidata z napako).
+     */
+    @Volatile private var cakajociPreklopIz: String? = null
 
-    private fun zObvestilom(izid: Rezultat): Rezultat {
-        val o = cakajoceObvestilo ?: return izid
+    private fun zObvestilom(izid: Rezultat, odgovoril: KandidatMozganov): Rezultat {
+        val iz = cakajociPreklopIz ?: return izid
         if (izid !is Rezultat.Besedilo) return izid
-        cakajoceObvestilo = null
-        return Rezultat.Besedilo("${izid.besedilo}\n\n($o)")
+        cakajociPreklopIz = null
+        return Rezultat.Besedilo("${izid.besedilo}\n\n(${obvestiloPreklopa(iz, odgovoril)})")
     }
 
     private fun jeDostopPrivzetega(n: Rezultat.Napaka): Boolean =
@@ -214,9 +217,9 @@ class UsmerjeniOdjemalec(
             preklop = true
             if (!privzetiObvescen) {
                 privzetiObvescen = true
-                cakajoceObvestilo = obvestiloPreklopa(privzetiKandidat()?.ponudnik ?: "izbrani ponudnik", k)
+                cakajociPreklopIz = privzetiKandidat()?.ponudnik ?: "izbrani ponudnik"
             }
-            return zObvestilom(izid)
+            return zObvestilom(izid, k)
         }
         return napaka ?: Rezultat.Napaka(401, "Vsi vneseni ključi so zdaj izločeni (ključ ne deluje ali ni dobroimetja). Popravite ključ v Nastavitvah.")
     }
@@ -255,8 +258,9 @@ class UsmerjeniOdjemalec(
                 return nadomestekPrivzetega(vsi, r.stopnja, zgodovina, sistemsko, izid)
             }
             // dosedanja pot spet dela (npr. nova prijava Google): ob naslednjem izpadu znova obvestilo
-            if (izid is Rezultat.Besedilo) { privzetiVPremoruDo = 0L; privzetiObvescen = false }
-            return zObvestilom(izid)
+            // (obvestilo o preklopu, ki se ni bilo pokazano, ne velja vec: odgovorila je dosedanja pot, ne nadomestek)
+            if (izid is Rezultat.Besedilo) { privzetiVPremoruDo = 0L; privzetiObvescen = false; cakajociPreklopIz = null }
+            return izid
         }
         val red = IzbiraMozganov.vrstniRed(r.stopnja, vsi.map { it.first }, prvi[r.stopnja])
         if (r.stopnja == Stopnja.ZAHTEVNO) {
@@ -283,8 +287,8 @@ class UsmerjeniOdjemalec(
                 zadnja = k to r
                 preklop = i > 0
                 val iz = novaIzlocitev
-                if (preklop && iz != null) cakajoceObvestilo = obvestiloPreklopa(iz.ponudnik, k)
-                return zObvestilom(izid)
+                if (preklop && iz != null) cakajociPreklopIz = iz.ponudnik
+                return zObvestilom(izid, k)
             }
             if (dostop) {
                 if (k.odtis != null && IzlocitveKljucev.izloci(k.ponudnik, k.odtis, koda ?: 401)) novaIzlocitev = k
