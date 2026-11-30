@@ -170,6 +170,8 @@ class GeminiLiveOdjemalec(
     fun pripraviKlic() {
         val rod = synchronized(vhodniMutex) {
             val r = synchronized(izhodMutex) { poskusi.incrementAndGet() } // zaprtje prejsnje seje ni napaka te poti
+            // NALOGA-113d (CodeRabbit na 113c): zahteva za konec klica A ne sme preziveti do klica B - do nastaviIzhod `seja` se kaze na A
+            koncajCaka.set(false)
             ws?.zapri(1000, "Nov klic")
             ws = null
             stanje = StanjePovezave.POVEZUJE

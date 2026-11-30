@@ -300,4 +300,26 @@ class Naloga113cTekmaTest {
         t.join(3000); nitB.join(3000)
         assertTrue(zvokB.isEmpty(), "zvok klica A je sel v izhod klica B: ${zvokB.size} okvirjev (B zacel med zvokom A: ${bZacelMedZvokomA.get()})")
     }
+
+    /** NALOGA-113d: casovnik konca klica A se sprozi po pripraviKlic klica B, a pred njegovim nastaviIzhod (seja je se A): klica B ne sme koncati. */
+    @Test
+    fun casovnikKoncaKlicaANeKoncaKlicaBMedPripravo() {
+        val f = Fabrika()
+        val konci = AtomicInteger(0)
+        val o = GeminiLiveOdjemalec(apiKljuc = Kljuc(kljuc), googleZeton = GoogleZeton { null }, projekt = { null },
+            dnevnik = DnevnikKlicev(PomnilniskaShramba()), wsFabrika = f)
+        o.naKonecPogovora = { konci.incrementAndGet() }
+        o.pripraviKlic()
+        f.cakaj(1)
+        val a = f.odprte[0]
+        a.poslusalec.onOpen(a)
+        a.poslusalec.onText("""{"setupComplete":{}}""")
+        o.nastaviIzhod { }
+        a.poslusalec.onText("""{"toolCall":{"functionCalls":[{"id":"k","name":"koncaj_klic","args":{}}]}}""")
+        a.poslusalec.onText("""{"serverContent":{"turnComplete":true}}""") // casovnik A: KONEC_PO_OBRATU_MS
+        o.pripraviKlic() // B se pripravlja; nastaviIzhod se ni bil poklican
+        Thread.sleep(GeminiLiveOdjemalec.KONEC_PO_OBRATU_MS + 400)
+        assertEquals(0, konci.get(), "casovnik A je koncal klic B med njegovo pripravo")
+        o.konecKlica()
+    }
 }
