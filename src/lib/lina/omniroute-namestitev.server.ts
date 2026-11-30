@@ -106,7 +106,11 @@ export function privzeteOdvisnosti(): Odvisnosti {
     },
     npm: NPM_PRIPET,
     // shortcut: odtis je pripet samo za linux-x64 (izmerjen); win32-x64 brez odtisa namesti brez preverbe kot prej - dodaj odtis z
-    // namestitve na testnem PC (Windows), ko bo izmerjen, sicer bi napacen odtis vsem uporabnikom onemogocil brezplacne modele
+    // namestitve na testnem PC (Windows), ko bo izmerjen, sicer bi napacen odtis vsem uporabnikom onemogocil brezplacne modele.
+    // NALOGA-103 (odlocitev): win32-x64 ostane brez odtisa, ker uradne vsote ni in prenos uradnih arhivov v seji ni bil dovoljen.
+    // Pot do odtisa: razsiri cdn.playwright.dev/builds/cft/151.0.7922.34/win64/chrome-headless-shell-win64.zip in
+    // .../dbazure/download/playwright/builds/ffmpeg/1011/ffmpeg-win64.zip v mapi chromium_headless_shell-1234 in ffmpeg-1011,
+    // izracunaj odtisDrevesa; metoda velja sele, ko enak postopek z linux64 arhivoma da pripeta odtisa linux-x64.
     brskalnik: { odtisi: BRSKALNIK_PRIPET.odtisi[kljucPlatforme()] ?? null },
   };
 }
