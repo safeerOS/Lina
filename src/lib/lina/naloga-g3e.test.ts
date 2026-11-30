@@ -2,6 +2,8 @@
  * Naloga G3e. Odlocitev lastnika (10. 11. 2026): »Lina lahko vprasa za potrditev«. Zelja ali namera (»rada bi
  * naročila«) ni potrditev; zapisnik potrdi samo odgovor na Linino vprasanje. Brez omrezja; komentarji brez sumnikov.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";

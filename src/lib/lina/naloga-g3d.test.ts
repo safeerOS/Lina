@@ -3,6 +3,8 @@
  * klic pa se je prekinil pri deseti zahtevi (meja preizkusnega racuna Twilio). Tisina po govoru v sekundah,
  * varovalka proti rezanju nedokoncanega izreka, manj zahtev na klic. Brez pravega omrezja; komentarji brez sumnikov.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";

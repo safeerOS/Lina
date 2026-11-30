@@ -4,6 +4,8 @@
  * Preizkusi gredo skozi handleVoiceRequest, recordCaller, handleZvokRequest ali izvozeno funkcijo.
  * Komentarji so brez sumnikov.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { assertNacin } from "./preizkus-nacin.ts";
 import { zRazkritjem } from "./povzetek.ts";

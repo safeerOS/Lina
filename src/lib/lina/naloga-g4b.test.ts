@@ -4,6 +4,8 @@
  * podatek), kosi se sintetizirajo vnaprej, prvi <Play> gre takoj, brez »Trenutek, prosim.«, najvec en skok.
  * Brez pravega omrezja; komentarji brez sumnikov.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";

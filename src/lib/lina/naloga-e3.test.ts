@@ -2,6 +2,8 @@
  * Naloga E3. Vsak preizkus pade, ce popravek manjka.
  * Komentarji so brez sumnikov. K2 tece s celim katalogom.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";

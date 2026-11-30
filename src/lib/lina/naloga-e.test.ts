@@ -2,6 +2,8 @@
  * Naloga E. Preizkusi padejo, ce varovalka, zapis ali delez manjka.
  * Ista koda na Linuxu in Windows: lokalna polja datuma, brez vejitev po sistemu.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";

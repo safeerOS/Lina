@@ -3,6 +3,8 @@
  * (glas jo je bral z anglescino), »Hvala« samo na koncu klica, izgovor dneva v enem govorjenem besedilu.
  * Brez pravega omrezja; komentarji brez sumnikov.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";

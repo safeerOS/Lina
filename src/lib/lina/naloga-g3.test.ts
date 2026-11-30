@@ -4,6 +4,8 @@
  * Nikjer pravega omrezja: sinteza je lazni izvajalec ali vbrizgan fetch, model je stevec, ura je vbrizgana.
  * Imena in stevilke so izmisljeni (Ana Primer, +38640000000). Komentarji so brez sumnikov.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { assertNacin } from "./preizkus-nacin.ts";
 import { createHmac } from "node:crypto";
