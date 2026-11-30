@@ -18,6 +18,7 @@ import si.safeer.lina.protocol.AudioWatchdog
 import si.safeer.lina.protocol.MediaStream
 import si.safeer.lina.protocol.ShellLease
 import si.safeer.lina.protocol.UplinkGate
+import si.safeer.lina.protocol.UplinkPacer
 import si.safeer.lina.protocol.TlsPin as MediaPin
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -25,7 +26,6 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
-import okio.ByteString.Companion.toByteString
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -144,6 +144,7 @@ class CallAudioEngine(private val context: Context?) {
         // Omejena vrsta: polna vrsta okvir zavrze, namesto da raste brez meje (N12-8).
         private val playbackQueue = LinkedBlockingQueue<ByteArray>(MediaStream.MAX_PLAYBACK_FRAMES)
         private val uplink = UplinkGate()
+        private val uplinkPacer = UplinkPacer()
 
         @Volatile
         private var running = true
@@ -228,7 +229,7 @@ class CallAudioEngine(private val context: Context?) {
                     read += n
                 }
                 if (!dead) {
-                    if (running && read > 0) socket?.send(frame.toByteString(0, read))
+                    if (running && read > 0) sendUplink(frame.copyOf(read))
                     continue
                 }
                 val action = takeAction() ?: return
@@ -237,6 +238,22 @@ class CallAudioEngine(private val context: Context?) {
                     dropSession(this)
                     return
                 }
+            }
+        }
+
+        /** Samo nit zajema. Ob zagati zavrze najstarejse okvirje; trajna zagata = nova povezava po obstojeci poti napake. */
+        private fun sendUplink(bytes: ByteArray) {
+            val current = socket
+            val now = SystemClock.elapsedRealtime()
+            val outcome = uplinkPacer.offer(current, bytes, now)
+            uplinkPacer.logDue(now)?.let {
+                Log.w(TAG, "zvok proti strezniku: zavrzenih $it okvirjev (skupaj ${uplinkPacer.dropped}), vticnica ne sprejema")
+            }
+            if (outcome == UplinkPacer.Outcome.STALLED && current != null) {
+                Log.w(TAG, "vticnica zvoka v trajni zagati, nova povezava")
+                uplinkPacer.reset()
+                onSocketFault(current)
+                current.cancel()
             }
         }
 
