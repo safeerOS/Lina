@@ -8,7 +8,7 @@ import { urejenaVeriga } from "./izbira-mozganov.server.ts";
 import { ALIAS_LOKALNIH, oceniModel } from "./izbira-mozganov.ts";
 import { activeBrain, kandidatiAsistentke } from "./keys.server.ts";
 import { rezervniKljuci } from "./kljuci-mozganov.server.ts";
-import { jeIzlocen, klicPoVerigi, kljucIzlocitve, ODKLOP_MS, stanjeNedelujocega, verigaPreklopa, zabeleziNadomestek, type NamenKlica } from "./preklop-ponudnikov.ts";
+import { jeIzlocen, klicPoVerigi, kljucIzlocitve, mocOsnoveVerige, ODKLOP_MS, stanjeNedelujocega, verigaPreklopa, zabeleziNadomestek, type NamenKlica } from "./preklop-ponudnikov.ts";
 import { callProvider, type ProviderCall, type RezultatPonudnika } from "./providers.ts";
 import { readJsonFile, resolveDataDir } from "./store.server.ts";
 import { IME_PONUDNIKA, jeBrezplacenModel } from "./types.ts";
@@ -65,7 +65,8 @@ export async function mozganiKlica(dir?: string): Promise<Mozgani | null> {
   const v = await verigaKlica(dir);
   // NALOGA-100a: najprej preverjeno delujoc (ne izlocen in ne nedelujoc za klic), sicer kot prej
   const prvi = v.find((m) => !jeIzlocen(m));
-  const moc = prvi ? oceniModel(prvi.provider, prvi.model).moc : -Infinity;
+  // NALOGA-100c CR3: ista osnova moci kot klicPoVerigi
+  const moc = mocOsnoveVerige(v);
   return v.find((m) => !jeIzlocen(m) && !stanjeNedelujocega("klic", m) && oceniModel(m.provider, m.model).moc >= moc) ?? prvi ?? v[0] ?? null;
 }
 

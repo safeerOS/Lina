@@ -158,6 +158,15 @@ export function verigaPreklopa<K extends KandidatKljuca>(izbrani: K | null, kand
   });
 }
 
+/**
+ * NALOGA-100c CR3: osnova pravila moci (»nikoli tiho sibkejsi«) je prvi NEizloceni v verigi - izlocen (dostop) velja, kot da je ze
+ * odpadel zaradi dostopa. Isto pravilo uporabljata izbira (mozganiKlica) in klic po verigi, da se za isto stanje ujemata.
+ */
+export function mocOsnoveVerige(veriga: readonly KandidatKljuca[]): number {
+  const prvi = veriga.find((m) => !jeIzlocen(m)) ?? veriga[0];
+  return prvi ? oceniModel(prvi.provider, prvi.model).moc : -Infinity;
+}
+
 /** preskoceni (NALOGA-100a): nedelujoci modeli, ki jih ta obrat ni klical (lastnik izve, kateri in zakaj). */
 export type IzidVerige<K, T> = { rezultat: T; izbran: K; indeks: number; preklop: boolean; poskuseni: K[]; novaIzlocitev: K[]; preskoceni: K[] };
 
@@ -171,7 +180,7 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
   o: { ponovitevMs?: number; dnevnik?: (vrstica: string) => void; samoDostop?: boolean; namen?: NamenKlica; brezPreskoka?: boolean } = {},
 ): Promise<IzidVerige<K, T> | null> {
   if (!veriga.length) return null;
-  const mocPrvega = oceniModel(veriga[0]!.provider, veriga[0]!.model).moc;
+  const mocPrvega = mocOsnoveVerige(veriga);
   const poskuseni: K[] = [];
   const novaIzlocitev: K[] = [];
   const preskoceni: K[] = [];

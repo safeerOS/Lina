@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { nastaviToplePovezave } from "./povezave.server.ts";
-import { izloci, jeIzlocen, klicPoVerigi, NAPAK_DO_ODKLOPA, nastaviUroPreklopa, ODKLOP_MS, pocistiIzlocitve, preskociNedelujocega, stanjeNedelujocega, vrstaNapake, zabeleziIzidModela, type IzidKlica } from "./preklop-ponudnikov.ts";
+import { izloci, jeIzlocen, klicPoVerigi, mocOsnoveVerige, NAPAK_DO_ODKLOPA, nastaviUroPreklopa, ODKLOP_MS, pocistiIzlocitve, preskociNedelujocega, stanjeNedelujocega, vrstaNapake, zabeleziIzidModela, type IzidKlica } from "./preklop-ponudnikov.ts";
 import { callProvider, vzrokNapake } from "./providers.ts";
 
 const praviFetch = globalThis.fetch;
@@ -125,5 +125,20 @@ describe("CR12: klic (tajnica) ohrani zadnjo moznost po napaki dostopa nadomestk
     const klici: string[] = [];
     await klicPoVerigi([a, b], async (m) => (klici.push(m.key!), { ok: true }), { samoDostop: true, namen: "klic", ponovitevMs: 0 });
     assert.deepEqual(klici, ["b"]);
+  });
+});
+
+describe("CR3: izbira (mozganiKlica) in klic po verigi uporabljata isto osnovo moci", () => {
+  it("A izlocen, B nedelujoc, zdrav C enake moci kot B -> klic gre na C (kot izbira), ne na nedelujocega B", async () => {
+    const a: M = { provider: "claude", model: "claude-opus-5-5", key: "a" };
+    const b: M = { provider: "openai", model: "gpt-5", key: "b" };
+    const c: M = { provider: "gemini", model: "gemini-3.8-flash", key: "c" };
+    izloci(a, "kljuc");
+    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("klic", b, { ok: false, sporocilo: "Ponudnik je zavrnil klic (503)." });
+    assert.equal(mocOsnoveVerige([a, b, c]), 2, "osnova = prvi neizloceni (B)");
+    const klici: string[] = [];
+    const izid = await klicPoVerigi([a, b, c], async (m) => (klici.push(m.key!), { ok: true }), { samoDostop: true, namen: "klic", ponovitevMs: 0 });
+    assert.deepEqual(klici, ["c"]);
+    assert.equal(izid?.izbran, c);
   });
 });
