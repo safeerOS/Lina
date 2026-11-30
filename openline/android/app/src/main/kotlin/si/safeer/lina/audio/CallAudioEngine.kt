@@ -283,6 +283,7 @@ class CallAudioEngine(private val context: Context?) {
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
             openedSocket = webSocket
+            faults.onOpen(SystemClock.elapsedRealtime())
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {

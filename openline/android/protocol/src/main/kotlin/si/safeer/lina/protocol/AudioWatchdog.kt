@@ -19,17 +19,26 @@ object AudioWatchdog {
     fun releasesSession(action: Action): Boolean = action == Action.STOP
 
     /**
-     * Napake ene seje zvoka (NALOGA-98d, T5). Po [healthyMs] brez napake se stevec ponastavi: kratke prekinitve, locene
-     * z delovanjem, ne koncajo zvoka do konca klica. Ne ob onOpen: vticnica, ki se odpre in takoj pade, bi se ponavljala brez konca.
+     * Napake ene seje zvoka (NALOGA-98d, T5). Stevec se ponastavi samo, ce je bila vticnica pred napako odprta vsaj
+     * [healthyMs]: kratke prekinitve, locene z delovanjem, ne koncajo zvoka do konca klica. Ne ob samem onOpen (vticnica, ki se
+     * odpre in takoj pade, bi se ponavljala brez konca) in ne po samem casu (pocasno rokovanje).
      */
     class FaultCounter(private val healthyMs: Long = HEALTHY_MS, private val maxAttempts: Int = MAX_ATTEMPTS) {
         private var faults = 0
-        private var lastFaultMs = 0L
+        private var openedAtMs: Long? = null
+
+        /** Vticnica zvoka je odprta. */
+        @Synchronized
+        fun onOpen(nowMs: Long) {
+            openedAtMs = nowMs
+        }
 
         @Synchronized
         fun onFault(nowMs: Long): Action {
-            if (faults > 0 && nowMs - lastFaultMs >= healthyMs) faults = 0
-            lastFaultMs = nowMs
+            // Samo cas, ko je bila vticnica odprta (zagato zazna UplinkPacer v STALL_MS); pocasno rokovanje ne ponastavi.
+            val opened = openedAtMs
+            if (opened != null && nowMs - opened >= healthyMs) faults = 0
+            openedAtMs = null
             faults += 1
             return afterFailure(faults, maxAttempts)
         }

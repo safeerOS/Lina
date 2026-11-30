@@ -23,8 +23,25 @@ class AudioWatchdogTest {
         var t = 0L
         repeat(10) {
             assertEquals(AudioWatchdog.Action.RETRY, c.onFault(t), "prekinitev ${it + 1}")
+            t += 1_000
+            c.onOpen(t)
             t += AudioWatchdog.HEALTHY_MS
         }
+    }
+
+    @Test
+    fun `NALOGA-98d T5 - brez odprte vticnice (pocasno rokovanje) cas sam ne ponastavi stevca`() {
+        val c = AudioWatchdog.FaultCounter()
+        assertEquals(AudioWatchdog.Action.RETRY, c.onFault(0))
+        assertEquals(AudioWatchdog.Action.RETRY, c.onFault(AudioWatchdog.HEALTHY_MS + 1))
+        assertEquals(AudioWatchdog.Action.STOP, c.onFault(2 * AudioWatchdog.HEALTHY_MS + 2))
+        // Vticnica, ki je bila odprta manj kot HEALTHY_MS (npr. rokovanje 19 s, nato zagata 10 s), ne ponastavi.
+        val d = AudioWatchdog.FaultCounter()
+        d.onFault(0)
+        d.onOpen(19_000)
+        assertEquals(AudioWatchdog.Action.RETRY, d.onFault(19_000 + UplinkPacer.STALL_MS))
+        d.onOpen(40_000)
+        assertEquals(AudioWatchdog.Action.STOP, d.onFault(40_000 + UplinkPacer.STALL_MS))
     }
 
     @Test
