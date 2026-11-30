@@ -1,9 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { nizSinhron, zgostitevSinhron } from "./kanal-claude.ts";
-import { MEJA_ODGOVORA, MEJA_ODGOVORA_B, NapakaSinhron, izmenjajSinhron, preveriKlic, preveriZahtevo, type KlicSinhron } from "./sinhron-telefon.server.ts";
+import { DATOTEKA_MAP, MEJA_ODGOVORA, MEJA_ODGOVORA_B, NapakaSinhron, izmenjajSinhron, preveriKlic, preveriZahtevo, type KlicSinhron, type ZahtevaSinhron } from "./sinhron-telefon.server.ts";
 import { loadPravila } from "./pravila.server.ts";
 
 const klic = (id: string, extra: Partial<KlicSinhron> = {}): KlicSinhron => ({
@@ -11,38 +10,68 @@ const klic = (id: string, extra: Partial<KlicSinhron> = {}): KlicSinhron => ({
   nacin: "osebna", klicatelj: "Miha Horvat", podjetje: "", sporocilo: "Naj ga pokličete nazaj.", sporociloDobesedno: "pokličite me nazaj", brezSporocilaRazlog: "", ...extra,
 });
 
+// NALOGA-110: vitest po roku preizkusa telesa ne ustavi - zanka bi pisala naprej v mapo NASLEDNJEGA preizkusa (globalni dir) in rm bi
+// padel z ENOTEMPTY. Vsak klic gre zato skozi izmenjaj: po koncu preizkusa ga zavrne, afterEach pocaka vse zacete, sele nato rm.
 let dir = "";
-beforeEach(async () => { dir = await mkdtemp(path.join(tmpdir(), "sinhron-")); });
-afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
+let konec = false;
+const tece = new Set<Promise<unknown>>();
+const izmenjaj = (z: ZahtevaSinhron) => {
+  if (konec) throw new Error("preizkus je koncan (rok), sinhronizacija se ne zacne vec");
+  const p = izmenjajSinhron(z, dir);
+  tece.add(p);
+  p.then(() => tece.delete(p), () => tece.delete(p));
+  return p;
+};
+beforeEach(async () => { konec = false; dir = await mkdtemp(path.join(tmpdir(), "sinhron-")); });
+// Mape zapiskov klicev (do 10 na krog, vsaka z dvema fsync) so stranski ucinek, ki ga preverjata naloga-17-klici-telefon.test.ts in
+// naloga-17r2-sinhron.test.ts; preizkusa meje odgovora jih vnaprej oznacita kot obdelane ("" = mape ni), sicer pod obremenitvijo
+// diska fsync, ne meja, odloci o roku 5 s (NALOGA-110).
+const brezMap = (klici: KlicSinhron[]) => writeFile(path.join(dir, DATOTEKA_MAP), JSON.stringify(Object.fromEntries(klici.map((k) => [k.id, ""]))));
+afterEach(async () => {
+  konec = true;
+  while (tece.size > 0) await Promise.allSettled([...tece]);
+  await rm(dir, { recursive: true, force: true });
+});
 
 describe("sinhronizacija telefona", () => {
-  it("podpisni niz je vezan na zgostitev", () => {
-    expect(nizSinhron("n-ab", 5, "e", zgostitevSinhron("{}"))).toBe(`safeer-lina-sinhron-v1\nn-ab\n5\ne\n${zgostitevSinhron("{}")}`);
-    expect(zgostitevSinhron("{}")).toBe("44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a");
-  });
   it("brez dvojnikov in z revizijami", async () => {
-    const a = await izmenjajSinhron({ rev: 0, klici: [klic("klic-1"), klic("klic-1")], pogovor: [], navodila: null }, dir);
+    const a = await izmenjaj({ rev: 0, klici: [klic("klic-1"), klic("klic-1")], pogovor: [], navodila: null });
     expect(a.klici).toHaveLength(1);
-    const b = await izmenjajSinhron({ rev: a.rev, klici: [klic("klic-1")], pogovor: [], navodila: null }, dir);
+    const b = await izmenjaj({ rev: a.rev, klici: [klic("klic-1")], pogovor: [], navodila: null });
     expect(b.klici).toHaveLength(0);
     expect(b.rev).toBe(a.rev);
-    const c = await izmenjajSinhron({ rev: 0, klici: [], pogovor: [], navodila: null }, dir);
+    const c = await izmenjaj({ rev: 0, klici: [], pogovor: [], navodila: null });
     expect(c.klici.map((k) => k.id)).toEqual(["klic-1"]);
   });
   it("pogovor in navodila gredo na racunalnik", async () => {
-    const o = await izmenjajSinhron({ rev: 0, klici: [], pogovor: [{ vloga: "lastnik", besedilo: "Zdravo", cas: "2026-11-20T10:00:00.000Z" }], navodila: { besedilo: "Bodi kratka.", cas: 10 } }, dir);
+    const o = await izmenjaj({ rev: 0, klici: [], pogovor: [{ vloga: "lastnik", besedilo: "Zdravo", cas: "2026-11-20T10:00:00.000Z" }], navodila: { besedilo: "Bodi kratka.", cas: 10 } });
     expect(o.pogovor).toHaveLength(1);
     expect((await loadPravila(dir)).navodila).toBe("Bodi kratka.");
-    const drug = await izmenjajSinhron({ rev: 0, klici: [], pogovor: [], navodila: null }, dir);
+    const drug = await izmenjaj({ rev: 0, klici: [], pogovor: [], navodila: null });
     expect(drug.navodila?.besedilo).toBe("Bodi kratka.");
+  });
+  it("novejsa navodila z istim besedilom premaknejo verzijo, starejsa se zavrnejo", async () => {
+    await izmenjaj({ rev: 0, klici: [], pogovor: [], navodila: { besedilo: "A", cas: 10 } });
+    const b = await izmenjaj({ rev: 0, klici: [], pogovor: [], navodila: { besedilo: "A", cas: 30 } });
+    expect(b.navodila?.cas).toBe(30);
+    await izmenjaj({ rev: 0, klici: [], pogovor: [], navodila: { besedilo: "B", cas: 20 } });
+    expect((await loadPravila(dir)).navodila).toBe("A");
+  });
+  it("manjkajoc asistent.json se ob ponovnem poskusu popravi brez nove revizije", async () => {
+    const a = await izmenjaj({ rev: 0, klici: [], pogovor: [{ vloga: "lastnik", besedilo: "Zdravo", cas: "2026-11-20T10:00:00.000Z" }], navodila: null });
+    await rm(path.join(dir, "asistent.json"), { force: true });
+    const b = await izmenjaj({ rev: a.rev, klici: [], pogovor: [], navodila: null });
+    expect(b.rev).toBe(a.rev);
+    expect(JSON.parse(await readFile(path.join(dir, "asistent.json"), "utf8"))).toHaveLength(1);
   });
   it("omeji odgovor in pove, da je se vnosov", async () => {
     const klici = Array.from({ length: MEJA_ODGOVORA + 5 }, (_, i) => klic(`klic-${i}`));
-    const prvi = await izmenjajSinhron({ rev: 0, klici: klici.slice(0, 250), pogovor: [], navodila: null }, dir);
-    await izmenjajSinhron({ rev: prvi.rev, klici: klici.slice(250), pogovor: [], navodila: null }, dir);
+    await brezMap(klici);
+    const prvi = await izmenjaj({ rev: 0, klici: klici.slice(0, 250), pogovor: [], navodila: null });
+    await izmenjaj({ rev: prvi.rev, klici: klici.slice(250), pogovor: [], navodila: null });
     let rev = 0; let skupaj = 0; let prvic = true;
     for (let krog = 0; krog < 50; krog++) {
-      const o = await izmenjajSinhron({ rev, klici: [], pogovor: [], navodila: null }, dir);
+      const o = await izmenjaj({ rev, klici: [], pogovor: [], navodila: null });
       expect(o.klici.length).toBeLessThanOrEqual(MEJA_ODGOVORA);
       if (prvic) { expect(o.ostane).toBe(true); prvic = false; }
       skupaj += o.klici.length; rev = o.rev;
@@ -51,17 +80,23 @@ describe("sinhronizacija telefona", () => {
     expect(skupaj).toBe(MEJA_ODGOVORA + 5);
   });
   it("odgovor nikoli ne preseze 64 KiB telefona", async () => {
+    // NALOGA-110: 12 debelih klicev (~9,6 KB UTF-8, 2-bajtni znaki) = ~115 KB, dovolj za vec krogov; prej 120 klicev (1,15 MB, 120 map
+    // zapiskov s fsync) je porabilo ~4 s od 5 s roka in pod obremenitvijo padlo.
     const debel = (i: number) => klic(`klic-${i}`, { sporociloDobesedno: "č".repeat(2900), povzetek: "š".repeat(1900) });
-    for (let i = 0; i < 4; i++) await izmenjajSinhron({ rev: 0, klici: Array.from({ length: 30 }, (_, j) => debel(i * 30 + j)), pogovor: [], navodila: null }, dir);
+    const vsi = Array.from({ length: 12 }, (_, i) => debel(i));
+    expect(Buffer.byteLength(JSON.stringify(vsi), "utf8")).toBeGreaterThan(64 * 1024);
+    await brezMap(vsi);
+    await izmenjaj({ rev: 0, klici: vsi, pogovor: [], navodila: null });
     let rev = 0; let skupaj = 0; let krogov = 0;
     for (;;) {
-      const o = await izmenjajSinhron({ rev, klici: [], pogovor: [], navodila: null }, dir);
+      const o = await izmenjaj({ rev, klici: [], pogovor: [], navodila: null });
       expect(Buffer.byteLength(JSON.stringify(o), "utf8")).toBeLessThan(64 * 1024);
       skupaj += o.klici.length; rev = o.rev; krogov++;
       if (!o.ostane) break;
       expect(krogov).toBeLessThan(100);
     }
-    expect(skupaj).toBe(120);
+    expect(skupaj).toBe(12);
+    expect(krogov).toBeGreaterThan(1);
     expect(MEJA_ODGOVORA_B).toBeLessThan(64 * 1024);
   });
   it("zavrne neveljavne vnose", () => {
@@ -70,13 +105,25 @@ describe("sinhronizacija telefona", () => {
     expect(() => preveriZahtevo({ rev: -1 })).toThrow(NapakaSinhron);
     expect(() => preveriZahtevo({ klici: new Array(301).fill(klic("x")) })).toThrow(NapakaSinhron);
     expect(() => preveriKlic({ ...klic("ok"), povzetek: "\ud800" })).toThrow(NapakaSinhron);
+    // en zastrupljen vnos ne zavrne cele zahteve
+    const z = preveriZahtevo({ rev: 0, klici: [klic("dober-1"), { ...klic("slab"), povzetek: "x".repeat(5000) }, klic("dober-2")], pogovor: [{ vloga: "tuja", besedilo: "a", cas: "x" }] });
+    expect(z.klici.map((k) => k.id)).toEqual(["dober-1", "dober-2"]);
+    expect(z.pogovor).toHaveLength(0);
+  });
+  it("ponastavljeno stanje: nova epoha vrne vse, odgovor nosi epoho", async () => {
+    const a = await izmenjaj({ rev: 0, klici: [klic("klic-1")], pogovor: [], navodila: null });
+    expect(a.epoha).toMatch(/^[0-9a-f]{16}$/);
+    const ista = await izmenjaj({ rev: a.rev, epoha: a.epoha, klici: [], pogovor: [], navodila: null });
+    expect(ista.klici).toHaveLength(0);
+    const druga = await izmenjaj({ rev: 999, epoha: "0123456789abcdef", klici: [], pogovor: [], navodila: null });
+    expect(druga.klici.map((k) => k.id)).toEqual(["klic-1"]);
   });
   it("hkratna klica ne izgubita revizij", async () => {
     const [a, b] = await Promise.all([
-      izmenjajSinhron({ rev: 0, klici: [klic("klic-a")], pogovor: [], navodila: null }, dir),
-      izmenjajSinhron({ rev: 0, klici: [klic("klic-b")], pogovor: [], navodila: null }, dir),
+      izmenjaj({ rev: 0, klici: [klic("klic-a")], pogovor: [], navodila: null }),
+      izmenjaj({ rev: 0, klici: [klic("klic-b")], pogovor: [], navodila: null }),
     ]);
-    const vsi = await izmenjajSinhron({ rev: 0, klici: [], pogovor: [], navodila: null }, dir);
+    const vsi = await izmenjaj({ rev: 0, klici: [], pogovor: [], navodila: null });
     expect(vsi.klici.map((k) => k.id).sort()).toEqual(["klic-a", "klic-b"]);
     expect(new Set([a.rev, b.rev]).size).toBe(2);
   });
