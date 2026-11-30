@@ -1,6 +1,7 @@
 // Naloga 87: preizkusi pravih najdb slepega pregleda izdaje 0.2.15 (NAJDBE-slepi.md naloge 82), ki brez popravka padejo.
 // Vsak preizkus dela v svoji zacasni mapi; nic ne zazene prave naprave, omrezja ali programa zunaj procesa (razen tar/gpg v R3-14b).
 import assert from "node:assert/strict";
+import { zapriSpominBazo } from "./spomin-baza.server.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
@@ -190,7 +191,7 @@ test("R1-4b/R1-4c: navodila in pogovor s casom v prihodnosti ne zaklenejo sinhro
     await izmenjajSinhron(z, dir);
     const st = JSON.parse(await readFile(path.join(dir, readdirSync(dir).find((f) => /sinhron/.test(f))!), "utf8")) as { navodila: unknown };
     assert.equal(st.navodila, null);
-  } finally { await rm(dir, { recursive: true, force: true }); }
+  } finally { zapriSpominBazo(dir); await rm(dir, { recursive: true, force: true }); } // naloga 97: odprte baze na Windows ni mogoce izbrisati (EBUSY)
 });
 
 test("R1-9b: hkratna preverba stanja ne izgubi hkrati dodanega racunalnika", async () => {

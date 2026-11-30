@@ -5,6 +5,8 @@
  * odrezanega branja, kopija pred vsakim prepisom in povrnitev. Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
+import { assertNacin } from "./preizkus-nacin.ts";
+import { samoLinux } from "./preizkus-platforma.ts";
 import { mkdir, mkdtemp, readFile, realpath, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -302,7 +304,7 @@ describe("NALOGA-92: kopije pred prepisom in povrnitev", () => {
     const sez = await k.seznamKopij(root);
     assert.equal(sez.length, k.NAJVEC_KOPIJ);
     const st = await stat(path.join(root, "kopije-prepisov", `${sez[0]!.id}.kopija`));
-    assert.equal(st.mode & 0o777, 0o600);
+    assertNacin(st.mode, 0o600); // naloga 97: POSIX nacin na Windows nima pomena (viden preskok)
     // najnovejsa je prva
     assert.equal(await readFile(path.join(root, "kopije-prepisov", `${sez[0]!.id}.kopija`), "utf8"), `razlicica ${k.NAJVEC_KOPIJ + 2}\n`);
   });
@@ -551,7 +553,7 @@ describe("NALOGA-92: najdbe slepega pregleda, 3. krog", () => {
     assert.equal(await k.kanonicnaPot(`${proj}/x${"/".repeat(40)}`), path.join(proj, "x"));
   });
 
-  it("K3-1 na Linuxu je »\\« del imena (ni locilo poti)", async () => {
+  it("K3-1 na Linuxu je »\\« del imena (ni locilo poti)", { skip: samoLinux("na Windows je »\\« locilo poti") }, async () => {
     const { proj } = await okolje();
     const k = await kopije();
     assert.equal(await k.kanonicnaPot(`${proj}/f\\`), `${proj}/f\\`);

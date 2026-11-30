@@ -368,7 +368,7 @@ describe("naloga 19b N11: datoteke s skrivnostmi in skrivnosti v izidu", () => {
     const vhod = JSON.stringify(m.vhodi[1]);
     assert.ok(!vhod.includes(kljuc), "kljuc ne gre k modelu");
     assert.ok(vhod.includes("[zakrito]"));
-    assert.ok(vhod.includes(path.join(proj, "opis.txt")), "absolutna pot ostane");
+    assert.ok(vhod.includes(JSON.stringify(path.join(proj, "opis.txt")).slice(1, -1)), "absolutna pot ostane"); // naloga 97: vhod je JSON (»\\« ubezen na Windows)
   });
 });
 
