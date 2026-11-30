@@ -138,12 +138,12 @@ object TajnicaZdravje {
     fun preveri(c: Context): Stanje {
         val vertex = si.safeer.lina.asistent.SkupniKljuci.aktivniPonudnik(c) == Ponudnik.VERTEX
         val prejGoogle = runCatching { Google.valueOf(shramba(c).getString(K_GOOGLE, null) ?: "") }.getOrDefault(Google.NEZNANO)
-        // NALOGA-105: klic (Gemini Live) ima dve poti, Vertex in kljuc Gemini; prijavo Google izmerimo tudi kot nadomestek kljuca
+        // NALOGA-105/113: klic (Gemini Live) vedno najprej poskusi Vertex, nato kljuc Gemini - prijavo Google merimo neodvisno od
+        // aktivnega ponudnika asistentke, enako kot klic (osvezitev zetona, brezplacno)
         val kljucGemini = kljucGemini(c)
-        val meriGoogle = vertex || kljucGemini != Kljuc.VELJA
         val d = ZdravjeTajnice.Dejstva(
             vertex = vertex,
-            google = if (meriGoogle) ZdravjeTajnice.ohrani(prejGoogle, google(c)) else Google.NI_V_RABI,
+            google = ZdravjeTajnice.ohrani(prejGoogle, google(c)),
             googleRokMs = shramba(c).getLong(K_GOOGLE_ROK, 0L),
             kljucGemini = kljucGemini,
             adb = ZdravjeTajnice.ohrani(adb(c), sondaAdb(c)),
@@ -177,13 +177,12 @@ object TajnicaZdravje {
 
     /**
      * NALOGA-105: kljuc Gemini tako, kot ga uporabi klic (LokalniPrehodUpravljalnik, GeminiLiveOdjemalec: samo oblika kljuca Google
-     * API), in izlocitev po napaki dostopa asistentke (IzlocitveKljucev, odtis vrednosti; samo v pomnilniku procesa).
+     * API). NALOGA-113: brez izlocitev asistentke (IzlocitveKljucev) - klic jih ne bere in kljuc vseeno poskusi; izlocitev asistentke
+     * bi pokazala rdece, ceprav klic dela. Kljuc.IZLOCEN zato tu ne nastane (preklican kljuc zdravje ne zazna - NEPREVERJENO).
      */
     private fun kljucGemini(c: Context): Kljuc {
         val v = runCatching { si.safeer.lina.asistent.SkupniKljuci.shrambaZaPonudnika(c, Ponudnik.GEMINI).preberi()?.izpostavi() }.getOrNull()
-        if (v == null || !si.safeer.lina.samostojna.live.jeKljucGoogleApi(v)) return Kljuc.NI
-        val izlocen = si.safeer.lina.samostojna.IzlocitveKljucev.jeIzlocen(Ponudnik.GEMINI.id, si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(v))
-        return if (izlocen) Kljuc.IZLOCEN else Kljuc.VELJA
+        return if (v == null || !si.safeer.lina.samostojna.live.jeKljucGoogleApi(v)) Kljuc.NI else Kljuc.VELJA
     }
 
     private fun google(c: Context): Google {

@@ -122,7 +122,8 @@ object ZdravjeTajnice {
      */
     fun vrsticaLokalno(pripravljena: Boolean, skupno: Stanje, vzroki: List<Vzrok>, nadomestek: Pot?): Vrstica = when {
         skupno == Stanje.NAPAKA -> Vrstica.NAPAKA
-        !pripravljena -> Vrstica.BREZ_MOZGANOV
+        // shranjena prijava brez projekta (ali brez kljuca) je »pripravljena«, klic pa nima poti: ni zeleno
+        !pripravljena || Vzrok.MOZGANI_NISO_NASTAVLJENI in vzroki -> Vrstica.BREZ_MOZGANOV
         nadomestek != null -> Vrstica.NADOMESTEK
         else -> Vrstica.LOKALNO
     }

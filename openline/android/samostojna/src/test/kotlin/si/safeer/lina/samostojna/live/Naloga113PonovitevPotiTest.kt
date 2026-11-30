@@ -82,6 +82,37 @@ class Naloga113PonovitevPotiTest {
     }
 
     @Test
+    fun zavrnjenaOsvezitevZetonaGreNaKljuc() {
+        val f = Fabrika()
+        val o = GeminiLiveOdjemalec(
+            apiKljuc = kljuc, googleZeton = GoogleZeton { null }, projekt = { "projekt-113" },
+            dnevnik = DnevnikKlicev(PomnilniskaShramba()), wsFabrika = f,
+        )
+        o.pripraviKlic()
+        f.cakaj(1)
+        assertEquals(1, f.odprte.size)
+        assertTrue(!f.odprte[0].vertex, "brez zetona Google naravnost kljuc Gemini")
+    }
+
+    @Test
+    fun namernoZaprtjeStareSejeNeOdpreNove() {
+        val f = Fabrika()
+        val o = odjemalec(f)
+        o.vKlic(ByteArray(640))
+        f.cakaj(1)
+        val v = f.odprte[0]
+        v.poslusalec.onOpen(v)
+        o.nastaviIzhod { } // ni predpriprave: stara seja se zapre namerno
+        assertTrue(v.zaprta)
+        v.poslusalec.onClose(1000, "Nov klic")
+        Thread.sleep(100)
+        assertEquals(1, f.odprte.size, "zaprtje stare seje ni napaka poti")
+        o.vKlic(ByteArray(640))
+        f.cakaj(2)
+        assertTrue(f.odprte[1].vertex, "Vertex ni v premoru po namernem zaprtju")
+    }
+
+    @Test
     fun obePotiZavrnjeniNatankoDvaPoskusaBrezZanke() {
         val f = Fabrika()
         val o = odjemalec(f)

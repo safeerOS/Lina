@@ -651,6 +651,7 @@ class GeminiLiveOdjemalec(
                 stanje != StanjePovezave.ZAPRT && !isClosed.get()
             predpripravaOd = 0L
             if (!sveza) {
+                poskusi.incrementAndGet() // NALOGA-113: namerno zaprtje stare seje ni napaka poti in ne odpre nove
                 ws?.zapri(1000, "Nov klic")
                 ws = null
                 stanje = StanjePovezave.ZAPRT

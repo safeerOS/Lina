@@ -111,11 +111,15 @@ class Naloga105ZdravjeNadomestekTest {
     @Test
     fun appJeOzicen() {
         val z = File("../app/src/main/kotlin/si/safeer/lina/shell/TajnicaZdravje.kt").readText()
-        assertTrue("Ponudnik.GEMINI" in z && "IzlocitveKljucev.jeIzlocen" in z && "jeKljucGoogleApi" in z, "kljuc Gemini kot v klicu")
+        assertTrue("Ponudnik.GEMINI" in z && "jeKljucGoogleApi" in z, "kljuc Gemini kot v klicu")
+        // NALOGA-113: klic izlocitev asistentke ne bere, zato jih zdravje klica tudi ne sme (prej lazno rdece)
+        assertTrue("IzlocitveKljucev.jeIzlocen" !in z, "zdravje klica brez izlocitev asistentke")
+        assertTrue("NI_V_RABI" !in z, "prijava Google se meri neodvisno od ponudnika asistentke, kot v klicu")
         assertTrue("preberiKljucAktivnegaPonudnika" !in z, "kljuc aktivnega ponudnika ni pot klica")
         assertTrue("ZdravjeTajnice.nadomestek(" in z)
         val dialer = File("../app/src/main/kotlin/si/safeer/lina/DialerActivity.kt").readText()
         assertTrue("TajnicaZdravje.besediloNadomestka(" in dialer, "prvi zaslon pove »prek nadomestka«")
+        assertTrue("ZdravjeTajnice.vrsticaLokalno(" in dialer && "localReady &&" !in dialer, "NALOGA-113: vrstica po preizkusenem pravilu")
         val res = File("../app/src/main/res")
         val mape = res.listFiles()!!.filter { it.name.startsWith("values") && File(it, "strings.xml").exists() }
         assertTrue(mape.size >= 6)
