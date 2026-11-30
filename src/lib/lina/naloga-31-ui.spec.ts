@@ -73,8 +73,11 @@ describe("OmniRouteNamestitev", () => {
     expect(ne).not.toContain("Jo prenesem");
     expect(ne).toContain("Posodobitev OmniRoute 3.8.54 ste zavrnili");
     expect(ne).toContain("Posodobi zdaj");
+    // slepi pregled 97e P3: Da (nadgradnja se ni uspela, npr. ponovni poskus cez 7 dni) je v Mozganih mogoce spremeniti v Ne
     const da = izris({ ...osnova, namescen: true, tece: true, nadgradnja: { ...nad, odlocitev: "da" } }, false);
     expect(da).not.toMatch(/Jo prenesem|Posodobi zdaj/);
+    expect(da).toContain("Posodobitev OmniRoute 3.8.54 je dovoljena");
+    expect(da).toContain("Ne posodabljaj");
     expect(izris({ ...osnova, namescen: true, vTeku: true, nadgradnja: { ...nad, odlocitev: null } }, false)).not.toContain("Jo prenesem");
   });
 });

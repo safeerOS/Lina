@@ -49,7 +49,7 @@ export function OmniRouteNamestitev({
   onNadgradnja: (da: boolean) => void;
 }) {
   const potek = stanje && (stanje.vTeku || stanje.napaka || stanje.pripravljeno);
-  const nad = stanje && !stanje.vTeku && stanje.nadgradnja && stanje.nadgradnja.odlocitev !== "da" ? stanje.nadgradnja : null;
+  const nad = stanje && !stanje.vTeku && stanje.nadgradnja ? stanje.nadgradnja : null;
   return (
     <div className="sm:col-span-2 grid gap-3">
       {nad && nad.odlocitev === null ? (
@@ -67,6 +67,15 @@ export function OmniRouteNamestitev({
               {t("omNadgradnjaDa")}
             </button>
           </div>
+        </div>
+      ) : null}
+      {nad && nad.odlocitev === "da" ? (
+        // slepi pregled 97e P3: Da (nadgradnja se ni uspela) je mogoce spremeniti v Ne
+        <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-ink)]">
+          <span>{vstavi(t("omNadgradnjaDovoljena"), { razlicica: nad.razlicica })}</span>
+          <button type="button" className={GUMB_OBROBA} disabled={busy} onClick={() => onNadgradnja(false)}>
+            {t("omNadgradnjaPreklici")}
+          </button>
         </div>
       ) : null}
       {nad && nad.odlocitev === "ne" ? (
