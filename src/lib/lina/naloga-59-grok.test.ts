@@ -347,6 +347,15 @@ describe("naloga 97d/7: Grok v ozadju vidi iz ~/.grok samo seznam dovoljenih (pr
     mkdirSync(potiTeka(e.podatki, z.id).omrezje, { recursive: true });
     const pred = ukaz.slice(0, ukaz.indexOf("--"));
     const sh = (u: string) => spawnSync(pred[0]!, [...pred.slice(1), "--", "/bin/sh", "-c", u], { encoding: "utf8", timeout: 20_000 });
+    // 97e #9 (CodeRabbit): sonda mora dokazano koncati (brez napake zagona, brez signala/roka, oznaka konca); zavrnjen dostop do datoteke je pricakovan
+    const sonda = (u: string): string => {
+      const r = sh(`${u}; echo SONDA-KONEC`);
+      assert.equal(r.error, undefined, `sonda se ni zagnala: ${String(r.error)}`);
+      assert.equal(r.signal, null, `sonda ustavljena s signalom ${r.signal} (rok?)`);
+      assert.equal(r.status, 0, r.stderr);
+      assert.ok(r.stdout.endsWith("SONDA-KONEC\n"), `sonda ni koncala: ${JSON.stringify(r.stdout)}`);
+      return r.stdout.slice(0, -"SONDA-KONEC\n".length);
+    };
     const kontrola = sh("echo TECE");
     if (/setting up uid map|Operation not permitted|No permissions to creating new namespace/i.test(kontrola.stderr)) return t.skip(`bwrap brez imenskih prostorov: ${kontrola.stderr.trim()}`);
     assert.equal(kontrola.stdout.trim(), "TECE", kontrola.stderr);
@@ -354,13 +363,14 @@ describe("naloga 97d/7: Grok v ozadju vidi iz ~/.grok samo seznam dovoljenih (pr
       assert.equal(sh(`cat '${path.join(g, p)}'`).stdout, v, `${p} mora biti berljiv (Grok brez prijave ne dela - meritev M1/M3)`);
     }
     for (const p of ["agent_id", "worktrees.db", "grove/pin.json", "sessions/druga-mapa/s.json", "downloads/star-prenos.bin"]) {
-      const r = sh(`cat '${path.join(g, p)}' 2>/dev/null; true`);
-      assert.equal(r.stdout, "", `${p} je viden v peskovniku: ${r.stdout}`);
+      const vidno = sonda(`cat '${path.join(g, p)}' 2>/dev/null`);
+      assert.equal(vidno, "", `${p} je viden v peskovniku: ${vidno}`);
     }
     const seja = mapaSejeGroka(e.dom, z.kopija!);
     assert.equal(sh(`echo s > '${path.join(seja, "zapis.txt")}'`).status, 0);
     assert.equal(readFileSync(path.join(seja, "zapis.txt"), "utf8"), "s\n");
-    sh(`echo x > '${path.join(g, "auth.json")}' 2>/dev/null; echo y > '${path.join(g, "nova.txt")}' 2>/dev/null; true`);
+    // poskus zapisa mora teci do konca (oba ukaza izvedena), zavrnitev zapisa je pricakovana
+    sonda(`echo x > '${path.join(g, "auth.json")}' 2>/dev/null; echo y > '${path.join(g, "nova.txt")}' 2>/dev/null`);
     assert.equal(readFileSync(path.join(g, "auth.json"), "utf8"), "ZETON-PRIJAVE", "prijava ostane samo za branje");
     assert.equal(existsSync(path.join(g, "nova.txt")), false, "zapis v ~/.grok ne pride na gostitelja");
   });
