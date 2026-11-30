@@ -34,6 +34,10 @@ export const REGISTER = "https://registry.npmjs.org";
  * playwright-core te razlicice); mapa, ki je ni na seznamu, ali neujemanje = brskalniki/ odstranjeni, namestitev ni koncana.
  * Odtisi linux-x64: namestitev Line 28. 11. 2026 s cdn.playwright.dev (287 + 2 datoteki), izracun v Pythonu neodvisno od te kode;
  * uradne vsote ni, zato je to odtis ob prvi namestitvi, ne potrdilo izdajatelja.
+ * Odtisi win32-x64 (NALOGA-108, 30. 11. 2026): razsirjeni uradni arhivi; chrome-headless-shell-win64.zip s cdn.playwright.dev je
+ * po bajtih enak Googlovemu (storage.googleapis.com/chrome-for-testing-public), ffmpeg-win64.zip in winldd-win64.zip sta enaka na
+ * vseh treh zrcalih Playwrighta (isti izdajatelj). Isti postopek z arhivoma linux64 da natanko pripeta odtisa linux-x64.
+ * Na Windows Playwright poleg chromium namesti tudi winldd (playwright-core 1.62.1 coreBundle.js, installBrowsersForNpmInstall in registry), zato tri mape.
  */
 export const BRSKALNIK_PRIPET: { playwright: string; odtisi: Readonly<Record<string, Readonly<Record<string, string>>>> } = {
   playwright: "1.62.1",
@@ -41,6 +45,11 @@ export const BRSKALNIK_PRIPET: { playwright: string; odtisi: Readonly<Record<str
     "linux-x64": {
       "chromium_headless_shell-1234": "9763c303edffb23663d1026abcf3c1f66804da875c98650c8983b4873a4038b3",
       "ffmpeg-1011": "b130d0331ba45808ba05f287d1352ed0fd57b412c8ddf121fea9a2e56cb56750",
+    },
+    "win32-x64": {
+      "chromium_headless_shell-1234": "acc64da683d25cc6df141978fe50b28f853e7a3c705f6a260521609dee445c68",
+      "ffmpeg-1011": "9f08a435b956954b83402dd005319f873d7c9675090a25ded3d5be817f5bad03",
+      "winldd-1007": "17d9ea7dcd4077bfcb41ec1f136f983b4082ade52b410676b31024c445c560d9",
     },
   },
 };
@@ -105,12 +114,8 @@ export function privzeteOdvisnosti(): Odvisnosti {
       return s.bavail * s.bsize;
     },
     npm: NPM_PRIPET,
-    // shortcut: odtis je pripet samo za linux-x64 (izmerjen); win32-x64 brez odtisa namesti brez preverbe kot prej - dodaj odtis z
-    // namestitve na testnem PC (Windows), ko bo izmerjen, sicer bi napacen odtis vsem uporabnikom onemogocil brezplacne modele.
-    // NALOGA-103 (odlocitev): win32-x64 ostane brez odtisa, ker uradne vsote ni in prenos uradnih arhivov v seji ni bil dovoljen.
-    // Pot do odtisa: razsiri cdn.playwright.dev/builds/cft/151.0.7922.34/win64/chrome-headless-shell-win64.zip in
-    // .../dbazure/download/playwright/builds/ffmpeg/1011/ffmpeg-win64.zip v mapi chromium_headless_shell-1234 in ffmpeg-1011,
-    // izracunaj odtisDrevesa; metoda velja sele, ko enak postopek z linux64 arhivoma da pripeta odtisa linux-x64.
+    // shortcut: odtis je pripet za linux-x64 in win32-x64 (NALOGA-108); druga platforma namesti brez preverbe drevesa - dodaj odtis
+    // iz razsirjenih uradnih arhivov, ko bo platforma podprta. Ob novi razlicici Playwrighta je treba odtise izracunati znova.
     brskalnik: { odtisi: BRSKALNIK_PRIPET.odtisi[kljucPlatforme()] ?? null },
   };
 }
@@ -137,6 +142,14 @@ export async function odtisDrevesa(mapa: string): Promise<string> {
   await pojdi("");
   vrstice.sort();
   return createHash("sha256").update(vrstice.join("")).digest("hex");
+}
+
+/** Mape pod brskalniki/ so natanko mape seznama in vsaka ima pripet odtis (drugi slepi krog #1: pomozni vnosi ne stejejo). */
+export async function brskalnikiUjemajo(brskalniki: string, odtisi: Readonly<Record<string, string>>): Promise<boolean> {
+  const mape = (await readdir(brskalniki).catch(() => [] as string[])).filter((m) => !pomozniVnos(m)).sort();
+  if (mape.join("\n") !== Object.keys(odtisi).sort().join("\n")) return false;
+  for (const m of mape) if ((await odtisDrevesa(path.join(brskalniki, m)).catch(() => null)) !== odtisi[m]) return false;
+  return true;
 }
 
 type Skrivnosti = { geslo: string; jwt: string; apiKeySecret: string; storageKey: string; kljuc?: string };
@@ -513,11 +526,7 @@ async function namestiDatoteke(root: string, odv: Odvisnosti, nastavi: (k: Korak
   const odtisi = odv.brskalnik?.odtisi;
   if (odtisi) {
     const brskalniki = path.join(koren, "brskalniki");
-    // drugi slepi krog #1: pomozni vnos ne onemogoci namestitve; vsaka druga mapa mora biti na seznamu odtisov
-    const mape = (await readdir(brskalniki).catch(() => [] as string[])).filter((m) => !pomozniVnos(m)).sort();
-    let ujema = mape.join("\n") === Object.keys(odtisi).sort().join("\n");
-    for (const m of mape) if (ujema) ujema = (await odtisDrevesa(path.join(brskalniki, m)).catch(() => null)) === odtisi[m];
-    if (!ujema) {
+    if (!(await brskalnikiUjemajo(brskalniki, odtisi))) {
       // mapa pod korenom z oznako Line (0700, napolnila jo je ta namestitev); rm ne sledi povezavam
       await rm(brskalniki, { recursive: true, force: true });
       throw new NapakaNamestitve("Prenesen brskalnik za brezplačne modele se ne ujema s pričakovano vsoto in je odstranjen. Poskusite znova.");

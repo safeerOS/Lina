@@ -21,7 +21,7 @@ import { pripraviKanal } from "./kanal-claude.server.ts";
 import type { Izvajalec } from "./asistent.server.ts";
 import { POT_STANJA, izberiRacunalnikZaNalogo, dodajAliPosodobiRacunalnik, posodobiRacunalnike, normirajOdtis, preveriStanjeOddaljenegaRacunalnika, type SeznanjenRacunalnik } from "./racunalniki-mreza.server.ts";
 import type { KljucReleja } from "./rele-lina.server.ts";
-import { BRSKALNIK_PRIPET, odtisDrevesa, privzeteOdvisnosti } from "./omniroute-namestitev.server.ts";
+import { BRSKALNIK_PRIPET, brskalnikiUjemajo, odtisDrevesa, privzeteOdvisnosti } from "./omniroute-namestitev.server.ts";
 import { kljucPlatforme } from "./platforma.server.ts";
 
 const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -442,10 +442,35 @@ describe("R3-7: brskalnik za brezplacne modele s pripetim odtisom", () => {
     for (const o of Object.values(BRSKALNIK_PRIPET.odtisi["linux-x64"]!)) assert.match(o, /^[0-9a-f]{64}$/);
   });
 
-  it("privzete odvisnosti: odtisi te platforme (linux-x64 pripet, druga platforma brez preverbe)", () => {
+  it("privzete odvisnosti: odtisi te platforme (linux-x64 in win32-x64 pripeta, druga platforma brez preverbe)", () => {
     const b = privzeteOdvisnosti().brskalnik;
     assert.deepEqual(b?.odtisi ?? null, BRSKALNIK_PRIPET.odtisi[kljucPlatforme()] ?? null);
-    assert.equal(BRSKALNIK_PRIPET.odtisi["win32-x64"], undefined);
+    assert.equal(BRSKALNIK_PRIPET.odtisi["darwin-arm64"], undefined);
+  });
+
+  it("NALOGA-108: win32-x64 ima tri mape (Playwright na Windows namesti tudi winldd) z dogovorjenimi odtisi uradnih arhivov", () => {
+    // dogovorjene vrednosti (arhivi cdn.playwright.dev = Google CfT oz. ESRP po bajtih, POROCILO-108.md), ne izracun iz kode
+    assert.deepEqual(BRSKALNIK_PRIPET.odtisi["win32-x64"], {
+      "chromium_headless_shell-1234": "acc64da683d25cc6df141978fe50b28f853e7a3c705f6a260521609dee445c68",
+      "ffmpeg-1011": "9f08a435b956954b83402dd005319f873d7c9675090a25ded3d5be817f5bad03",
+      "winldd-1007": "17d9ea7dcd4077bfcb41ec1f136f983b4082ade52b410676b31024c445c560d9",
+    });
+  });
+
+  it("NALOGA-108: brskalnikiUjemajo - pravi odtisi sprejem; napacen odtis, manjkajoca ali dodatna mapa zavrnitev; pomozni vnosi ne stejejo", async () => {
+    const k = await mkdtemp(path.join(tmpdir(), "lina-n108-br-"));
+    for (const [m, v] of [["a-1", "ena"], ["b-2", "dva"]]) {
+      await mkdir(path.join(k, m));
+      await writeFile(path.join(k, m, "x.bin"), v);
+    }
+    await mkdir(path.join(k, ".links"));
+    const odtis = (v: string) => createHash("sha256").update(`"x.bin"\t${createHash("sha256").update(v).digest("hex")}\n`).digest("hex");
+    const pravi = { "a-1": odtis("ena"), "b-2": odtis("dva") };
+    assert.equal(await brskalnikiUjemajo(k, pravi), true);
+    assert.equal(await brskalnikiUjemajo(k, { ...pravi, "b-2": odtis("tri") }), false);
+    assert.equal(await brskalnikiUjemajo(k, { ...pravi, "c-3": odtis("ena") }), false);
+    assert.equal(await brskalnikiUjemajo(k, { "a-1": pravi["a-1"] }), false);
+    assert.equal(await brskalnikiUjemajo(path.join(k, "ni"), pravi), false);
   });
 
   it("odtisDrevesa: vsebina in imena stejejo, oznake Playwrighta ne; povezava je napaka", async () => {
@@ -463,10 +488,15 @@ describe("R3-7: brskalnik za brezplacne modele s pripetim odtisom", () => {
     await assert.rejects(odtisDrevesa(m));
   });
 
-  it("odtisa linux-x64 se ujemata z namescenim brskalnikom, ce je na tem racunalniku (sicer preskok z razlogom)", async (t) => {
+  it("odtisi platforme se ujemajo z namescenim brskalnikom, ce je na tem racunalniku (sicer preskok z razlogom)", async (t) => {
     const koren = process.env.LINA_N96_BRSKALNIK;
     if (!koren || !existsSync(koren)) return t.skip("ni namescenega brskalnika (LINA_N96_BRSKALNIK)");
-    for (const [mapa, odtis] of Object.entries(BRSKALNIK_PRIPET.odtisi["linux-x64"]!)) assert.equal(await odtisDrevesa(path.join(koren, mapa)), odtis, mapa);
+    // NALOGA-108: LINA_N96_PLATFORMA (npr. win32-x64) preveri razsirjene uradne arhive druge platforme
+    const odtisi = BRSKALNIK_PRIPET.odtisi[process.env.LINA_N96_PLATFORMA || kljucPlatforme()]!;
+    for (const [mapa, odtis] of Object.entries(odtisi)) assert.equal(await odtisDrevesa(path.join(koren, mapa)), odtis, mapa);
+    assert.equal(await brskalnikiUjemajo(koren, odtisi), true);
+    const [prva] = Object.keys(odtisi);
+    assert.equal(await brskalnikiUjemajo(koren, { ...odtisi, [prva!]: "0".repeat(64) }), false, "napacen odtis = zavrnitev");
   });
 });
 
