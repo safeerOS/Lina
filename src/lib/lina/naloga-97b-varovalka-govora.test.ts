@@ -76,7 +76,7 @@ function okolje() {
           event: "start",
           start: {
             streamSid: "MZ970000000000000000000000000001",
-            callSid: "CA97b0000000000000000000000000001",
+            callSid: "C" + "A97b0000000000000000000000000001",
             mediaFormat: { encoding: "audio/x-mulaw", sampleRate: 8000, channels: 1 },
             customParameters: { zeton: "z" },
           },

@@ -14,7 +14,7 @@ import { pregledOdhodnega, smeSeObrat } from "./varovala-agentov.ts";
 import { najvecObratovAgentov } from "./varovala-agentov.server.ts";
 import { spawn } from "node:child_process";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { constants, accessSync, existsSync, realpathSync } from "node:fs";
+import { constants, accessSync, existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { lstat, mkdir, open, readdir, readFile, readlink, realpath, statfs, writeFile } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -132,7 +132,7 @@ import { jeTveganoDejanje } from "./dovoljenja-podobne.ts";
 import { ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
 import { presodiDejanje } from "./zaveza.ts";
 import { zazeniVLini } from "./vprasanja-agentov.server.ts";
-import { MAPA_OMREZJA_V_PESKOVNIKU, argvGrokOzadje, mapaSejeGroka, ukazZPosredovalnikom } from "./grok-ozadje.ts";
+import { GROK_DOVOLJENO, MAPA_OMREZJA_V_PESKOVNIKU, argvGrokOzadje, mapaSejeGroka, ukazZPosredovalnikom } from "./grok-ozadje.ts";
 import { potiTeka, ustaviGrokVOzadju, zazeniGrokVOzadju } from "./grok-ozadje.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
@@ -617,6 +617,20 @@ export async function mejeOrodijOrkestratorja(dir?: string, o: Odvisnosti = {}):
 }
 
 /**
+ * NALOGA-100c A13: prepovedane mape iz nastavitev BREZ preverbe podpisa (zapis po realpath in dobesedno) - samo za STROZJE preverbe
+ * (priprava nove mape, ki jo pise gostiteljska koda Line); nikoli za dovoljenja.
+ */
+export async function prepovedaneBrezPodpisa(dir?: string): Promise<string[]> {
+  const s = await preberi(resolveDataDir(dir));
+  const izid = [...(s.prepovedane ?? [])];
+  for (const p of s.prepovedane ?? []) {
+    const k = await kanonicna(p);
+    if (k) izid.push(k);
+  }
+  return izid;
+}
+
+/**
  * Prepovedane mape (pravilo lastnika: Gemini in Google agenti nikoli ne dobijo kode Scita, YouTuba ali Google prijave). Primerja se pot
  * naloge (kanonicna) s prepovedanimi po zapisu IN po realpath; neobstojeca prepovedana mapa ostane dobesedno (fail-closed: njena nadmapa je prepovedana).
  */
@@ -689,6 +703,28 @@ function osnovaPeskovnika(okolje: NodeJS.ProcessEnv = process.env, brezOmrezja =
 }
 
 /**
+ * NALOGA-100c A4: minimalen koren za kodo modela (programerska naloga) - SEZNAM DOVOLJENIH namesto --ro-bind / / s crnim seznamom:
+ * /usr (in povezave /bin, /lib ... nanj ali njihova vezava), nalagalnik knjiznic in ura iz /etc; /etc, /var, /opt, /boot, /srv, domovi
+ * in tuji priklopi v peskovniku ne obstajajo. Node izven /usr doda klicatelj (beri).
+ */
+function osnovaMinimalna(): string[] {
+  const sistemske = ["/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"].flatMap((p) => {
+    try {
+      return lstatSync(p).isSymbolicLink() ? ["--symlink", readlinkSync(p), p] : ["--ro-bind", p, p];
+    } catch {
+      return [];
+    }
+  });
+  return [
+    "--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-net",
+    "--ro-bind", "/usr", "/usr", ...sistemske,
+    ...["/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/localtime"].flatMap((p) => ["--ro-bind-try", p, p]),
+    "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
+    ...["DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"].flatMap((k) => ["--unsetenv", k]),
+  ];
+}
+
+/**
  * N3: kar je v peskovniku vedno skrito poleg prepovedanih map: mapa podatkov Line (seje, sifrirani kljuci, stanje nalog), kljuci in seje v
  * domu (drugi agenti, ssh, gpg, brskalniki, piskotek X11) in mape nastavitev DRUGIH agentov. Obstojece po realpath; mapa = tmpfs, datoteka =
  * /dev/null. Kopija naloge je pod mapo podatkov: veze se ZA tem skrivanjem.
@@ -721,7 +757,10 @@ async function prepovedaneInKljuci(root: string | undefined, s: Stanje): Promise
 async function skritoVPeskovniku(root: string | undefined, o: Odvisnosti, agent: AgentId | null): Promise<string[]> {
   const dom = o.dom ?? homedir();
   const tuje = AGENTI.filter((a) => a !== agent).flatMap((a) => OPIS_AGENTOV[a].nastavitve ?? []);
-  return prekrij([...(root ? [root] : []), ...[...SKRITO_V_DOMU, ...tuje].map((r) => path.join(dom, r))]);
+  // naloga 97d/7: prijave agentov brez peskovnika (Grok, Pi, Kimi) so bile berljive agy/opencode (z omrezjem); ~/.grok ostane samo
+  // Groku v ozadju, ki dobi svoj seznam dovoljenih (vezaveGroka)
+  const prijave = [".pi", ".kimi", ...(agent && OPIS_AGENTOV[agent].program === "grok" ? [] : [".grok"])];
+  return prekrij([...(root ? [root] : []), ...[...SKRITO_V_DOMU, ...prijave, ...tuje].map((r) => path.join(dom, r))]);
 }
 
 /**
@@ -780,9 +819,62 @@ export async function ovojPreizkusa(root: string, o: Odvisnosti, mapa: string): 
   const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj());
   // naloga 69 (N54-1): tudi Linina delovna kopija iz podpisanega stanja razvoja (zazeni_preizkuse v kopiji je sicer vedno brez peskovnika)
   if (!bwrap || !(vDelu(root, mapa) || (await (await import("./razvojni-tok.server.ts")).kopijaZaPot(root, mapa).catch(() => null)))) return null;
+  return ovojPeskovnikaZaMapo(root, o, mapa);
+}
+
+/**
+ * NALOGA-100a: isti peskovnik kot ovojPreizkusa (brez omrezja, podatki Line, kljuci doma in prepovedane mape skriti, maske vticnic),
+ * zapisljiva samo [mapa]. Klicatelj sam jamci, da je mapa omejena delovna mapa naloge (programerska-naloga.server.ts). Brez bwrap null.
+ * [skrijDom] (slepi pregled 100a #1, svetovalec): domaci imenik IN uporabniski koreni (/home, /media, /mnt, /srv, /root - repozitoriji in diski
+ * lastnika) so prazen tmpfs (koda modela ne bere zgodovine lupine, nastavitev, dokumentov - izpis gre modelu); vidno je samo [beri] (samo za
+ * branje, npr. Node pod ~/.nvm) in zapisljiva [mapa]. Sistemske mape (/usr, /etc, /opt) ostanejo samo za branje.
+ */
+const KORENI_UPORABNIKA = ["/home", "/media", "/mnt", "/srv", "/root", "/var/log", "/var/mail"];
+/** Vrhnje mape sistema, ki ostanejo berljive (programi in knjiznice); vsak drug vrhnji priklop (npr. /data, /home2) se skrije. */
+const SISTEMSKI_VRH = new Set(["/", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/var", "/boot", "/proc", "/sys", "/dev", "/run", "/tmp", "/snap"]);
+
+/**
+ * Drugi slepi pregled 100a: lastnikovi podatki so lahko na drugem priklopu (/data, /storage, /home2) - vrhnja mapa vsakega priklopa
+ * gostitelja, ki ni sistemska, se v peskovniku naloge skrije. shortcut: priklop znotraj sistemske mape (npr. /opt/podatki) ostane berljiv;
+ * popolna zapora je seznam dovoljenih poti namesto --ro-bind / /.
+ */
+async function vrhoviTujihPriklopov(): Promise<string[]> {
+  const info = await readFile("/proc/self/mountinfo", "utf8").catch(() => "");
+  const vrhovi = new Set<string>();
+  for (const v of info.split("\n")) {
+    const tocka = v.split(" ")[4];
+    if (!tocka?.startsWith("/")) continue;
+    const vrh = `/${tocka.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8))).split("/")[1] ?? ""}`;
+    if (!SISTEMSKI_VRH.has(vrh)) vrhovi.add(vrh);
+  }
+  return [...vrhovi];
+}
+
+export async function ovojPeskovnikaZaMapo(root: string, o: Odvisnosti, mapa: string, d: { skrijDom?: string; beri?: string[]; samoBranje?: boolean; minimalno?: boolean } = {}): Promise<string[] | null> {
+  const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj());
+  if (!bwrap) return null;
   const s = await preberi(root);
+  const dom = d.skrijDom ? await kanonicna(d.skrijDom) : null;
+  // NALOGA-100c A14/CR1: klicatelj zahteva skrit dom, ki ga ni mogoce razresiti - brez peskovnika (fail-closed), ne peskovnik z vidnim domom
+  if (d.skrijDom && !dom) return null;
+  const koreni = dom ? [...new Set([...(await Promise.all([...KORENI_UPORABNIKA, ...(await vrhoviTujihPriklopov())].map((p) => kanonicna(p)))).filter((p): p is string => !!p), dom])] : [];
+  const pod = (p: string) => koreni.some((k) => p !== k && p.startsWith(`${k}/`));
+  // drugi slepi pregled 100a: [beri] ne sme odpreti doma ali prevec od njega (npr. ~/bin/node -> beri = dom; ~/.local/bin/node -> ~/.local)
+  const preSiroko = (p: string) => !!dom && (dom === p || dom.startsWith(`${p}/`) || (p.startsWith(`${dom}/`) && path.relative(dom, p).split("/").length < 2));
+  // dom pod /home je ze skrit s /home; locen tmpfs samo za dom zunaj korenov
+  const skrij = koreni.filter((k) => !pod(k));
+  // minimalen koren (A4): beri se veze tudi zunaj skritih korenov (npr. /opt/node22/bin/node), ker sicer ne obstaja;
+  // NALOGA-100c B1: tam samo DATOTEKE (program), nikoli mapa (Node v /media/disk/bin bi odprl ves disk)
+  const jeDatoteka = (p: string) => {
+    try {
+      return lstatSync(p).isFile();
+    } catch {
+      return false;
+    }
+  };
+  const beri = dom ? (await Promise.all((d.beri ?? []).map((p) => kanonicna(p)))).filter((p): p is string => !!p && (d.minimalno ? jeDatoteka(p) : pod(p)) && !preSiroko(p)) : [];
   const ukaz = [
-    bwrap, ...osnovaPeskovnika(), ...(await skritoVPeskovniku(root, o, null)), "--bind", mapa, mapa, ...(await prekrij(await prepovedaneInKljuci(root, s))),
+    bwrap, ...(d.minimalno ? osnovaMinimalna() : osnovaPeskovnika()), ...skrij.flatMap((k) => ["--tmpfs", k]), ...beri.flatMap((p) => ["--ro-bind", p, p]), ...(await skritoVPeskovniku(root, o, null)), d.samoBranje ? "--ro-bind" : "--bind", mapa, mapa, ...(await prekrij(await prepovedaneInKljuci(root, s))),
   ];
   return [...ukaz, ...(await maskeVticnic(ukaz)), "--chdir", mapa, "--"];
 }
@@ -872,17 +964,18 @@ async function ovojPeskovnika(root: string, agent: AgentId, z: ZapisNaloge, delo
   const net = ozadje ? { pred: [], dns: [] } : await omrezjeAgenta(root, o);
   const ukaz = [
     bwrap, ...osnovaPeskovnika(process.env, ozadje), ...net.dns, ...nastavitve, ...(await skritoVPeskovniku(root, o, agent)), ...pisanje,
-    ...(ozadje ? [...(await vezaveGroka(dom, delovna)), "--ro-bind", potiTeka(root, z.id).omrezje, MAPA_OMREZJA_V_PESKOVNIKU] : []), ...skrij,
+    ...(ozadje ? [...(await vezaveGroka(dom, delovna, (o.najdi ?? ((ime: string) => najdiNaPoti(ime)))(OPIS_AGENTOV[agent].program))), "--ro-bind", potiTeka(root, z.id).omrezje, MAPA_OMREZJA_V_PESKOVNIKU] : []), ...skrij,
   ];
   return [...net.pred, ...ukaz, ...(await maskeVticnic(ukaz)), "--chdir", delovna, "--"];
 }
 
 /**
- * Naloga 59: Grok v ozadju. ~/.grok ostane samo za branje (prijava, nastavitve, vticniki - N10: zapis bi se izvedel zunaj peskovnika ob
- * naslednjem interaktivnem zagonu); zapisljiva je samo mapa seje za to kopijo; dnevnika in sledi sta prazen tmpfs; vticnica vodje je prekrita
- * (-p se ne poveze na vodjo zunaj peskovnika; argv ima --leader-socket v /tmp peskovnika). Preverjeno 29. 11. 2026 z grok 1.0.13 -p.
+ * Naloga 59: Grok v ozadju. Iz ~/.grok samo GROK_DOVOLJENO in mapa programa, samo za branje (N10: zapis bi se izvedel zunaj peskovnika ob
+ * naslednjem interaktivnem zagonu; naloga 97d/7: ostalo - tudi vticnica vodje, dnevniki, agent_id, worktrees.db - je prazen tmpfs);
+ * zapisljiva je samo mapa seje za to kopijo (-p se ne poveze na vodjo zunaj peskovnika; argv ima --leader-socket v /tmp peskovnika).
+ * Preverjeno 29. 11. 2026 z grok 1.0.13 -p; seznam dovoljenih 30. 11. 2026 samo do prijave (glej GROK_DOVOLJENO).
  */
-async function vezaveGroka(dom: string, delovna: string): Promise<string[]> {
+async function vezaveGroka(dom: string, delovna: string, program: string | null): Promise<string[]> {
   const g = path.join(dom, ".grok");
   const seja = mapaSejeGroka(dom, delovna);
   // P1: seje drugih map (prejsnji interaktivni pogovori) niso vidne; vezana je samo seja te kopije
@@ -890,10 +983,21 @@ async function vezaveGroka(dom: string, delovna: string): Promise<string[]> {
   // seja ne sme biti povezava ven iz ~/.grok/sessions (kanonicno)
   const k = await kanonicna(seja);
   const seje = await kanonicna(path.join(g, "sessions"));
-  if (!k || !seje || path.dirname(k) !== seje || !(await lstat(k)).isDirectory()) throw new ClaudeNalogaNapaka("peskovnik");
-  const prazne = [];
-  for (const r of ["logs", "memtrace"]) if ((await lstat(path.join(g, r)).catch(() => null))?.isDirectory()) prazne.push("--tmpfs", path.join(g, r));
-  return [...prazne, "--tmpfs", seje, "--bind", k, k, ...(await prekrij([path.join(g, "leader.sock")]))];
+  const kg = await kanonicna(g);
+  if (!k || !seje || !kg || path.dirname(k) !== seje || path.dirname(seje) !== kg || !(await lstat(k)).isDirectory()) throw new ClaudeNalogaNapaka("peskovnik");
+  // naloga 97d/7: ~/.grok je prazen tmpfs (vodja leader.sock, dnevniki, seje drugih map, agent_id, worktrees.db so s tem skriti); nazaj samo
+  // GROK_DOVOLJENO za branje. Samo navadne datoteke in mape: povezava bi lahko kazala ven (npr. na kljuc doma).
+  const vidno: string[] = [];
+  for (const r of GROK_DOVOLJENO) {
+    const p = path.join(kg, r);
+    const st = await lstat(p).catch(() => null);
+    if (st && (st.isFile() || st.isDirectory())) vidno.push("--ro-bind", p, p);
+  }
+  // program (grok 1.0.13: ~/.local/bin/grok -> ~/.grok/downloads/grok-linux-x86_64): samo datoteka resnicne poti, ce je pod ~/.grok (slepi
+  // pregled 97d #6: ne cela mapa - druge prenose ali sejo bi s tem odkrili)
+  const resnicni = program ? await kanonicna(program) : null;
+  if (resnicni && resnicni.startsWith(kg + path.sep) && (await lstat(resnicni).catch(() => null))?.isFile()) vidno.push("--ro-bind", resnicni, resnicni);
+  return ["--tmpfs", kg, ...vidno, "--bind", k, k];
 }
 
 /**

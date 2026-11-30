@@ -5,10 +5,10 @@
  */
 import { idKandidata, type Kandidat } from "./izbira-mozganov.ts";
 import { urejenaVeriga } from "./izbira-mozganov.server.ts";
-import { ALIAS_LOKALNIH } from "./izbira-mozganov.ts";
+import { ALIAS_LOKALNIH, oceniModel } from "./izbira-mozganov.ts";
 import { activeBrain, kandidatiAsistentke } from "./keys.server.ts";
 import { rezervniKljuci } from "./kljuci-mozganov.server.ts";
-import { jeIzlocen, klicPoVerigi, kljucIzlocitve, verigaPreklopa, zabeleziNadomestek } from "./preklop-ponudnikov.ts";
+import { jeIzlocen, klicPoVerigi, kljucIzlocitve, mocOsnoveVerige, ODKLOP_MS, prevelikZa, stanjeNedelujocega, verigaPreklopa, zabeleziNadomestek, type NamenKlica } from "./preklop-ponudnikov.ts";
 import { callProvider, type ProviderCall, type RezultatPonudnika } from "./providers.ts";
 import { readJsonFile, resolveDataDir } from "./store.server.ts";
 import { IME_PONUDNIKA, jeBrezplacenModel } from "./types.ts";
@@ -63,23 +63,32 @@ export async function verigaKlica(dir?: string): Promise<Mozgani[]> {
 /** Prvi neizloceni v verigi klica (za poti, ki model izberejo enkrat, npr. osebno razumevanje). */
 export async function mozganiKlica(dir?: string): Promise<Mozgani | null> {
   const v = await verigaKlica(dir);
-  return v.find((m) => !jeIzlocen(m)) ?? v[0] ?? null;
+  // NALOGA-100a: najprej preverjeno delujoc (ne izlocen in ne nedelujoc za klic), sicer kot prej
+  const prvi = v.find((m) => !jeIzlocen(m));
+  // NALOGA-100c CR3: ista osnova moci kot klicPoVerigi
+  const moc = mocOsnoveVerige(v);
+  return v.find((m) => !jeIzlocen(m) && !stanjeNedelujocega("klic", m) && oceniModel(m.provider, m.model).moc >= moc) ?? prvi ?? v[0] ?? null;
 }
 
-export type IzidPreklopa = RezultatPonudnika & { mozgani?: Mozgani; preklop?: boolean; novaIzlocitev?: Mozgani[] };
+export type IzidPreklopa = RezultatPonudnika & { mozgani?: Mozgani; preklop?: boolean; novaIzlocitev?: Mozgani[]; preskoceni?: Mozgani[] };
 
 /** Klic modela za tajnico po verigi. Vhod brez ponudnika in kljuca (te da veriga). */
 export async function klicKlica(dir: string | undefined, vhod: Omit<ProviderCall, "provider" | "model" | "key" | "project" | "location" | "naslov">): Promise<IzidPreklopa> {
   const v = await verigaKlica(dir);
-  return klicPoVerigiZBesedilom(v, (m) => callProvider({ ...m, ...vhod } as ProviderCall));
+  return klicPoVerigiZBesedilom(v, (m) => callProvider({ ...m, ...vhod } as ProviderCall), "klic");
 }
 
 /** Skupno: klic po verigi in zapis nadomestka; brez kandidatov enak izid kot brez mozganov. */
-export async function klicPoVerigiZBesedilom<M extends Mozgani>(v: readonly M[], klic: (m: M) => Promise<RezultatPonudnika>): Promise<IzidPreklopa> {
-  const izid = await klicPoVerigi(v, klic, { samoDostop: true, dnevnik: (x) => console.warn(`LINA PREKLOP: ${x}`) });
+export async function klicPoVerigiZBesedilom<M extends Mozgani>(v: readonly M[], klic: (m: M) => Promise<RezultatPonudnika>, namen: NamenKlica, znakov?: number): Promise<IzidPreklopa> {
+  const izid = await klicPoVerigi(v, klic, { samoDostop: true, namen, znakov, dnevnik: (x) => console.warn(`LINA PREKLOP: ${x}`) });
+  // NALOGA-100a: vsi so nedelujoci (zaporedne napake) - pravi vzrok, ne »ni kljuca«; brez vzroka dostopa (klicatelj nadaljuje z zasilnimi potmi)
+  const nedelujoc = !izid && v[0] ? stanjeNedelujocega(namen, v[0]) : null;
+  if (!izid && nedelujoc) return { ok: false, sporocilo: `Model ${v[0]!.model} je nedelujoč (${nedelujoc.vzrok}); znova ga poskusim po ${Math.round(ODKLOP_MS / 60_000)} min.` };
+  // NALOGA-100c B3: preskocen zaradi prevelikega vhoda - pravi vzrok (ne »ni kljuca«)
+  if (!izid && v.some((m) => prevelikZa(namen, m, znakov))) return { ok: false, sporocilo: "Ponudnik je zavrnil klic: vhod je prevelik za model (ERR_INPUT_LIMIT). Pomaga krajše sporočilo ali nov pogovor.", vzrok: "vhod" };
   if (!izid) return { ok: false, sporocilo: "Ni vnesenega ključa, ki bi zdaj deloval.", vzrok: "kljuc" };
   if (izid.preklop && izid.rezultat.ok) for (const p of v.slice(0, izid.indeks)) zabeleziNadomestek(p, izid.izbran);
-  return { ...izid.rezultat, mozgani: izid.izbran, preklop: izid.preklop, novaIzlocitev: izid.novaIzlocitev };
+  return { ...izid.rezultat, mozgani: izid.izbran, preklop: izid.preklop, novaIzlocitev: izid.novaIzlocitev, preskoceni: izid.preskoceni };
 }
 
 /** Besedilo za lastnika ob preklopu (enkrat na izlocitev; klicatelj ga pokaze samo ob novi izlocitvi). */

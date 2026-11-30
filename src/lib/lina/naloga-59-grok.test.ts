@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { samoLinux } from "./preizkus-platforma.ts";
 import { assertNacin } from "./preizkus-nacin.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -118,8 +119,9 @@ describe("naloga 59: zagon samo v kopiji in peskovniku", () => {
     const seja = mapaSejeGroka(e.dom, z.kopija!);
     assert.deepEqual(binds.sort(), [z.kopija!, seja].sort());
     assert.ok(existsSync(seja));
-    assert.ok(pred.join(" ").includes(`--tmpfs ${path.join(e.dom, ".grok", "logs")}`));
-    assert.ok(pred.join(" ").includes(`--ro-bind /dev/null ${path.join(e.dom, ".grok", "leader.sock")}`));
+    // naloga 97d/7: ~/.grok je v celoti prazen tmpfs (dnevniki, vticnica vodje); nazaj samo seznam dovoljenih in seja kopije
+    assert.ok(pred.join(" ").includes(`--tmpfs ${path.join(e.dom, ".grok")} `));
+    assert.ok(!pred.join(" ").includes(path.join(e.dom, ".grok", "logs")) && !pred.join(" ").includes(path.join(e.dom, ".grok", "leader.sock")));
     assert.ok(pred.includes("--ro-bind") && pred.includes("/"));
     assert.ok(existsSync(path.join(z.kopija!, ".lina-naloge", z.id, "NALOGA.md")));
     assert.ok(!existsSync(path.join(e.projekt, ".lina-naloge")), "izvirni projekt ostane nedotaknjen");
@@ -230,8 +232,10 @@ describe("naloga 59: najdbe slepega pregleda", { skip: samoLinux("Grok v ozadju 
     const { ukaz } = e.ozadje[0]!;
     const pred = ukaz.slice(0, ukaz.indexOf("--")).join(" ");
     const seje = path.join(e.dom, ".grok", "sessions");
-    const i = pred.indexOf(`--tmpfs ${seje} `);
-    assert.ok(i >= 0, "sessions ni prekrit");
+    // naloga 97d/7: seje drugih map prekrije tmpfs celega ~/.grok (sessions ni na seznamu dovoljenih)
+    const i = pred.indexOf(`--tmpfs ${path.dirname(seje)} `);
+    assert.ok(i >= 0, "~/.grok ni prekrit");
+    assert.ok(!pred.includes(`--ro-bind ${seje} `), "sessions ne sme biti vezan");
     assert.ok(pred.indexOf(`--bind ${mapaSejeGroka(e.dom, z.kopija!)}`) > i, "seja kopije mora biti vezana ZA prekrivko");
   });
 
@@ -313,5 +317,61 @@ describe("naloga 59: najdbe slepega pregleda", { skip: samoLinux("Grok v ozadju 
     assert.equal(ocistiIzpis("a\u{E0041}\u{E0042}b\u2028c").besedilo, "abc");
     // drugi slepi pregled: izbirniki razlicic, nevidni operatorji, mehki vezaj, polnila
     assert.equal(ocistiIzpis("a\uFE0Fb\u2060c\u00ADd\u3164e\u{E0100}f").besedilo, "abcdef");
+  });
+});
+
+describe("naloga 97d/7: Grok v ozadju vidi iz ~/.grok samo seznam dovoljenih (pravi bwrap)", { skip: samoLinux("Grok v ozadju tece v peskovniku bwrap (programPeskovnika: samo Linux)") }, () => {
+  it("prijava, nastavitve in bundled berljivi; agent_id, worktrees.db, grove in seje drugih map ne; zapis samo v sejo kopije", async (t) => {
+    if (!najdiNaPoti("bwrap")) return t.skip("bwrap ni namescen");
+    const e = await okolje("97d-dovoljeno");
+    const g = path.join(e.dom, ".grok");
+    writeFileSync(path.join(g, "auth.json"), "ZETON-PRIJAVE");
+    writeFileSync(path.join(g, "config.toml"), "NASTAVITVE");
+    mkdirSync(path.join(g, "bundled"), { recursive: true });
+    writeFileSync(path.join(g, "bundled", "a.md"), "BUNDLED");
+    writeFileSync(path.join(g, "agent_id"), "ID-NAPRAVE");
+    writeFileSync(path.join(g, "worktrees.db"), "POTI-PROJEKTOV");
+    mkdirSync(path.join(g, "grove"), { recursive: true });
+    writeFileSync(path.join(g, "grove", "pin.json"), "GROVE");
+    mkdirSync(path.join(g, "sessions", "druga-mapa"), { recursive: true });
+    writeFileSync(path.join(g, "sessions", "druga-mapa", "s.json"), "STARA-SEJA");
+    // program pod ~/.grok (kot grok 1.0.13: downloads/grok-linux-x86_64); soseda v isti mapi ne sme biti vidna (drugi slepi krog #6)
+    mkdirSync(path.join(g, "downloads"), { recursive: true });
+    writeFileSync(path.join(g, "downloads", "grok-linux-x86_64"), "PROGRAM");
+    writeFileSync(path.join(g, "downloads", "star-prenos.bin"), "STAR-PRENOS");
+    const najdi = e.o.najdi!;
+    e.o.najdi = (p) => (p === "grok" ? path.join(g, "downloads", "grok-linux-x86_64") : najdi(p));
+    const s = await e.ukaz({ ukaz: "dodeli", agent: "grok-ozadje", mapa: e.projekt, besedilo: "Dodaj funkcijo vsota.", pogoj: "zdaj" });
+    const z = s.naloge[0]!;
+    const { ukaz } = e.ozadje[0]!;
+    mkdirSync(potiTeka(e.podatki, z.id).omrezje, { recursive: true });
+    const pred = ukaz.slice(0, ukaz.indexOf("--"));
+    const sh = (u: string) => spawnSync(pred[0]!, [...pred.slice(1), "--", "/bin/sh", "-c", u], { encoding: "utf8", timeout: 20_000 });
+    // 97e #9 (CodeRabbit): sonda mora dokazano koncati (brez napake zagona, brez signala/roka, oznaka konca); zavrnjen dostop do datoteke je pricakovan
+    const sonda = (u: string): string => {
+      const r = sh(`${u}; echo SONDA-KONEC`);
+      assert.equal(r.error, undefined, `sonda se ni zagnala: ${String(r.error)}`);
+      assert.equal(r.signal, null, `sonda ustavljena s signalom ${r.signal} (rok?)`);
+      assert.equal(r.status, 0, r.stderr);
+      assert.ok(r.stdout.endsWith("SONDA-KONEC\n"), `sonda ni koncala: ${JSON.stringify(r.stdout)}`);
+      return r.stdout.slice(0, -"SONDA-KONEC\n".length);
+    };
+    const kontrola = sh("echo TECE");
+    if (/setting up uid map|Operation not permitted|No permissions to creating new namespace/i.test(kontrola.stderr)) return t.skip(`bwrap brez imenskih prostorov: ${kontrola.stderr.trim()}`);
+    assert.equal(kontrola.stdout.trim(), "TECE", kontrola.stderr);
+    for (const [p, v] of [["auth.json", "ZETON-PRIJAVE"], ["config.toml", "NASTAVITVE"], ["bundled/a.md", "BUNDLED"], ["downloads/grok-linux-x86_64", "PROGRAM"]] as const) {
+      assert.equal(sh(`cat '${path.join(g, p)}'`).stdout, v, `${p} mora biti berljiv (Grok brez prijave ne dela - meritev M1/M3)`);
+    }
+    for (const p of ["agent_id", "worktrees.db", "grove/pin.json", "sessions/druga-mapa/s.json", "downloads/star-prenos.bin"]) {
+      const vidno = sonda(`cat '${path.join(g, p)}' 2>/dev/null`);
+      assert.equal(vidno, "", `${p} je viden v peskovniku: ${vidno}`);
+    }
+    const seja = mapaSejeGroka(e.dom, z.kopija!);
+    assert.equal(sh(`echo s > '${path.join(seja, "zapis.txt")}'`).status, 0);
+    assert.equal(readFileSync(path.join(seja, "zapis.txt"), "utf8"), "s\n");
+    // poskus zapisa mora teci do konca (oba ukaza izvedena), zavrnitev zapisa je pricakovana
+    sonda(`echo x > '${path.join(g, "auth.json")}' 2>/dev/null; echo y > '${path.join(g, "nova.txt")}' 2>/dev/null`);
+    assert.equal(readFileSync(path.join(g, "auth.json"), "utf8"), "ZETON-PRIJAVE", "prijava ostane samo za branje");
+    assert.equal(existsSync(path.join(g, "nova.txt")), false, "zapis v ~/.grok ne pride na gostitelja");
   });
 });

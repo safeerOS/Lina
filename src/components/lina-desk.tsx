@@ -45,7 +45,7 @@ import { LokalniMozgani } from "@/components/lokalni-mozgani.tsx";
 import { PrimerjavaMozganov, RazvrscanjePoste } from "@/components/primerjava-mozganov.tsx";
 import { KajPotrebujeStikalo, StanjePovezavPregled } from "@/components/lina2/kaj-potrebuje-tebe.tsx";
 import { MejaPorabeKartica } from "@/components/lina2/poraba.tsx";
-import { stanjeOmnirouteFn, shraniOmnirouteFn, pozabiOmnirouteFn, stanjeNamestitveOmnirouteFn, namestiOmnirouteFn, odstraniOmnirouteFn, preveriOmnirouteFn, readBrainFn, logoutFn, setupOwnerFn, phoneTurn, publishLine, speak, saveBrainFn, checkBrainFn, chooseStorageFn, savePravilaFn, dodajVrzelFn, vajaKlicaFn, preberiSpletFn, preberiPredlogFn, potekSpletaFn, potrdiPredlogFn, zavrziPredlogFn, pogledMapeZapiskovFn, izberiMapoZapiskovFn, odpriMapoZapiskovFn, seznamZapiskovFn, preberiZapisekFn, preberiPosnetekFn, zdruziZapiskeFn, povzetekKlicateljaFn } from "@/lib/lina/functions.ts";
+import { stanjeOmnirouteFn, shraniOmnirouteFn, pozabiOmnirouteFn, stanjeNamestitveOmnirouteFn, namestiOmnirouteFn, odstraniOmnirouteFn, odlociNadgradnjoOmnirouteFn, preveriOmnirouteFn, readBrainFn, logoutFn, setupOwnerFn, phoneTurn, publishLine, speak, saveBrainFn, checkBrainFn, chooseStorageFn, savePravilaFn, dodajVrzelFn, vajaKlicaFn, preberiSpletFn, preberiPredlogFn, potekSpletaFn, potrdiPredlogFn, zavrziPredlogFn, pogledMapeZapiskovFn, izberiMapoZapiskovFn, odpriMapoZapiskovFn, seznamZapiskovFn, preberiZapisekFn, preberiPosnetekFn, zdruziZapiskeFn, povzetekKlicateljaFn } from "@/lib/lina/functions.ts";
 import type { MapaZapiskov, Zapisek, ZapisekVsebina } from "@/lib/lina/zapiski.ts";
 import { delezKratkih } from "@/lib/lina/povzetek.ts";
 import { DEFAULT_BRAIN_MODELS, DEFAULT_VERTEX_LOCATION, IME_PONUDNIKA, type BrainProvider, type BrainPublic, type CallSession, type Catalog, type LinijaZGlasom, type Material, type Pravila, type Predlog, type Product, type StorageView, type Vrzel, type ZapisVaje } from "@/lib/lina/types.ts";
@@ -1009,6 +1009,16 @@ function Settings({
     setOmVprasaj(false);
     setNote(t("omNeNamestim"));
   }
+  // NALOGA-97e: odgovor na nadgradnjo OmniRoute (Da = prenos zdaj; Ne = zapomnjeno, stara ostane)
+  async function nadgradnjaOm(da: boolean) {
+    onError("");
+    setNote("");
+    try {
+      setOmStanje(await odlociNadgradnjoOmnirouteFn({ data: { da } }));
+    } catch (cause) {
+      onError(fault(cause));
+    }
+  }
   async function odstraniOm() {
     onError("");
     setNote("");
@@ -1161,7 +1171,7 @@ function Settings({
         </details>
         {omniroute ? (
           <>
-            <OmniRouteNamestitev stanje={omStanje} vprasaj={omVprasaj} busy={busy} onDa={() => void namestiOm()} onNe={neNamestiOm} onOdstrani={() => void odstraniOm()} />
+            <OmniRouteNamestitev stanje={omStanje} vprasaj={omVprasaj} busy={busy} onDa={() => void namestiOm()} onNe={neNamestiOm} onOdstrani={() => void odstraniOm()} onNadgradnja={(da) => void nadgradnjaOm(da)} />
             <label className={`${OZNAKA_POLJA} sm:col-span-2`} htmlFor="omniroute-naslov">
               {t("omPonudnikNaslov")}
               <input

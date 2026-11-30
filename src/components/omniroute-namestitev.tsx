@@ -37,6 +37,7 @@ export function OmniRouteNamestitev({
   onDa,
   onNe,
   onOdstrani,
+  onNadgradnja,
 }: {
   stanje: StanjeNamestitve | null;
   vprasaj: boolean;
@@ -44,10 +45,47 @@ export function OmniRouteNamestitev({
   onDa: () => void;
   onNe: () => void;
   onOdstrani: () => void;
+  /** NALOGA-97e: odgovor na nadgradnjo (Da = prenos zdaj, Ne = zapomnjeno, stara ostane). */
+  onNadgradnja: (da: boolean) => void;
 }) {
   const potek = stanje && (stanje.vTeku || stanje.napaka || stanje.pripravljeno);
+  const nad = stanje && !stanje.vTeku && stanje.nadgradnja ? stanje.nadgradnja : null;
   return (
     <div className="sm:col-span-2 grid gap-3">
+      {nad && nad.odlocitev === null ? (
+        <div role="group" aria-labelledby="om-nadgradnja" className="rounded-lg border border-[var(--color-rule)] p-3">
+          <p id="om-nadgradnja" className="font-medium text-[var(--color-ink)]">
+            {vstavi(t("omNadgradnjaVprasanje"), { razlicica: nad.razlicica, velikost: String(nad.velikostGb) })}
+          </p>
+          <p className="mt-1 text-sm text-[var(--color-ink)]">{t("omNadgradnjaOpis")}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {/* privzeto Ne (lastnik 30. 11. 2026): prvi gumb in fokus tipkovnice */}
+            <button type="button" className={GUMB_OBROBA} disabled={busy} onClick={() => onNadgradnja(false)}>
+              {t("omNadgradnjaNe")}
+            </button>
+            <button type="button" className={GUMB} disabled={busy} onClick={() => onNadgradnja(true)}>
+              {t("omNadgradnjaDa")}
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {nad && nad.odlocitev === "da" ? (
+        // slepi pregled 97e P3: Da (nadgradnja se ni uspela) je mogoce spremeniti v Ne
+        <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-ink)]">
+          <span>{vstavi(t("omNadgradnjaDovoljena"), { razlicica: nad.razlicica })}</span>
+          <button type="button" className={GUMB_OBROBA} disabled={busy} onClick={() => onNadgradnja(false)}>
+            {t("omNadgradnjaPreklici")}
+          </button>
+        </div>
+      ) : null}
+      {nad && nad.odlocitev === "ne" ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-ink)]">
+          <span>{vstavi(t("omNadgradnjaZavrnjena"), { razlicica: nad.razlicica })}</span>
+          <button type="button" className={GUMB_OBROBA} disabled={busy} onClick={() => onNadgradnja(true)}>
+            {t("omNadgradnjaPosodobi")}
+          </button>
+        </div>
+      ) : null}
       {vprasaj && !stanje?.vTeku ? (
         <div role="group" aria-labelledby="om-vprasanje" className="rounded-lg border border-[var(--color-rule)] p-3">
           <p id="om-vprasanje" className="font-medium text-[var(--color-ink)]">

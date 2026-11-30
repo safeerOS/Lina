@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { JE_PREVELIK_VHOD } from "./preklop-ponudnikov.ts";
 import { ADC_MANJKA, pozabiZeton, vertexAccessToken } from "./adc.server.ts";
 import { jeNapakaPrijave } from "./google-prijava-stanje.ts";
 import {
@@ -123,7 +124,8 @@ export type ProviderCall = {
 };
 
 export const PRIVZETA_MEJA_ZNAKOV = 500;
-const NAJVEC_ZNAKOV = 6000;
+// NALOGA-100c A8: programerska naloga vrne cele datoteke (maxTokens 4000 ~ 16 000 znakov); drugi klicatelji zahtevajo <= 6000
+const NAJVEC_ZNAKOV = 16_000;
 
 /** M5 (slepi pregled mozganov): najvec bajtov odgovora ponudnika ali prehoda; vecji odgovor se prekine (pomnilnik streznika). */
 export const NAJVEC_BAJTOV_ODGOVORA = 2 * 1024 * 1024;
@@ -175,7 +177,8 @@ export const NEPRICAKOVAN_ODGOVOR = "Ponudnik je vrnil nepričakovan odgovor.";
 /** Pravi vzrok zavrnitve ponudnika (lastnik 24. 11. 2026: uporabnik mora izvedeti pravi vzrok, ne »model: <ime>«). */
 /** prijava (naloga 71): prijava v Google (Vertex) manjka ali je potekla; mozgani poskusijo drug kljuc. */
 /** meja-porabe (NALOGA-85): dosezena dnevna meja placljivih modelov - lastnik odloci (»Da, nadaljuj danes«), ni prehodna napaka. */
-export type VzrokNapake = "model" | "kljuc" | "dobroimetje" | "omejitev" | "prijava" | "meja-porabe";
+/** vhod (NALOGA-100c A6): ponudnik zavrne vhod zaradi velikosti - ni omejitev hitrosti; veriga preklopi na naslednji model. */
+export type VzrokNapake = "model" | "kljuc" | "dobroimetje" | "omejitev" | "prijava" | "meja-porabe" | "vhod";
 
 /**
  * Vzrok iz statusa IN telesa napake (nikoli samo iz 404: pri OpenRouter in Vertex 404 pomeni tudi drugo).
@@ -198,6 +201,9 @@ export function vzrokNapake(status: number, surovo: string): VzrokNapake | null 
   const sporocilo = niz(e.message).slice(0, 500);
   if (status === 401 || status === 403) return "kljuc";
   if (status === 402 || koda === "insufficient_quota" || /credit balance|insufficient (credit|fund|balance)|billing/i.test(sporocilo)) return "dobroimetje";
+  // NALOGA-100a (izpit 30. 11.): prehod DuckDuckGo vrne 429 ERR_INPUT_LIMIT za prevelik vhod - ni omejitev hitrosti, ponovitev ne pomaga
+  // NALOGA-100c CR15: ena razvrstitev (koda, sporocilo ali golo besedilo brez JSON) za vzrok IN besedilo
+  if ((status === 429 || status === 413) && (JE_PREVELIK_VHOD.test(koda) || JE_PREVELIK_VHOD.test(sporocilo) || (!tip && !koda && !sporocilo && JE_PREVELIK_VHOD.test(surovo.slice(0, 2000))))) return "vhod";
   if (status === 429) return "omejitev";
   if (status !== 400 && status !== 404) return null;
   if (tip === "not_found_error" || koda === "model_not_found") return "model";
@@ -229,6 +235,7 @@ export function razlogVzroka(provider: BrainProvider, vzrok: VzrokNapake): strin
   if (vzrok === "dobroimetje") return `${ime}: na računu ni dobroimetja.`;
   if (vzrok === "omejitev") return `${ime}: dosežena omejitev zahtevkov, poskusite čez trenutek.`;
   if (vzrok === "prijava") return `${ime}: prijava v Google ni veljavna; v Nastavitvah → Možgani kliknite »Prijava z Google«.`;
+  if (vzrok === "vhod") return `${ime}: ponudnik je zavrnil vhod kot prevelik (ERR_INPUT_LIMIT).`;
   return `${ime}: izbrani model ni na voljo; ob shranjevanju ključa Lina sama izbere delujočega.`;
 }
 
@@ -943,6 +950,8 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
       const model = cleanModel(input.model, input.provider);
       // Brezplacni modeli OpenRouter imajo svoja sporocila (B6); zamenjava samo za placljive.
       if (vzrok === "model" && !(input.provider === "openrouter" && jeBrezplacenModel(model))) return poZamenjaviModela(input, model, secret, response.status);
+      // NALOGA-100c CR14: prevelik vhod pred vejama OpenRouter in Gemini (ti bi ga pokazali kot omejitev oz. kvoto)
+      if (vzrok === "vhod") return { ok: false, sporocilo: `Ponudnik je zavrnil klic (${response.status}): vhod je prevelik za model (ERR_INPUT_LIMIT).`, vzrok };
       if (input.provider === "openrouter") {
         const r = await napakaOpenRouter(input, response.status, secret);
         return !r.ok && vzrok ? { ...r, vzrok } : r;
@@ -953,6 +962,7 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
         if (navodilo) return { ok: false, sporocilo: navodilo.sporocilo, vzrok: navodilo.vzrok };
       }
       // Naloga 69: neveljaven ali blokiran kljuc drugih ponudnikov - lastnik izve, kateri kljuc in en korak (ne gola stevilka statusa)
+      // NALOGA-100a: prevelik vhod lastnik izve kot vzrok (prej samo stevilka 429, ki je videti kot omejitev hitrosti)
       const besedilo = vzrok === "kljuc" ? sporociloKljuca(input.provider, response.status, raw) : `Ponudnik je zavrnil klic (${response.status}).`;
       return { ok: false, sporocilo: hideSecret(besedilo, secret), ...(vzrok ? { vzrok } : {}) };
     }

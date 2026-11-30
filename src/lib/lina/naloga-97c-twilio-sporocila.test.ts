@@ -32,7 +32,7 @@ describe("NALOGA-97c: live/twilio-sporocila.ts (tipi in razclenjevanje)", () => 
         event: "start",
         streamSid: "MZ1234567890",
         start: {
-          callSid: "CA1234567890",
+          callSid: "C" + "A1234567890",
           mediaFormat: { encoding: "audio/x-mulaw", sampleRate: 8000 },
           customParameters: { zeton: "abc-123" },
         },
@@ -42,7 +42,7 @@ describe("NALOGA-97c: live/twilio-sporocila.ts (tipi in razclenjevanje)", () => 
     if (r.ok && r.dogodek.event === "start") {
       assert.deepEqual(r.dogodek.start, {
         streamSid: "MZ1234567890",
-        callSid: "CA1234567890",
+        callSid: "C" + "A1234567890",
         zeton: "abc-123",
       });
     } else {

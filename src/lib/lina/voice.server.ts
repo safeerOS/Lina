@@ -46,7 +46,7 @@ import { CAKAJ_NADALJEVANJE_SEK, jeNedokoncan, TIMEOUT_OSEBNA_PO_SPOROCILU_SEK, 
 import { rokZbira } from "./trajanje.ts";
 import { REZERVA_PO_POZDRAVU_MS, stevilkaBesedno } from "./osebna-polnila.ts";
 import { odlocitevLinije } from "./ure.ts";
-import { jeLinijaZasedena, type AktivniKlic } from "./zasedenost.ts";
+import { jeLinijaZasedena, ZASEDENOST_IZTEK_MS, type AktivniKlic } from "./zasedenost.ts";
 import { Zbiralnik, trenutniZbiralnik, vZbiralniku } from "./meritve.server.ts";
 import type { ModelRazumevanja } from "./razumevanje.server.ts";
 import { ogrejZaKlic } from "./ogrevanje-klica.server.ts";
@@ -315,6 +315,12 @@ export function klicTece(root: string): boolean {
   return aktivniKlici.has(root);
 }
 
+/** Naloga 97d/8 (drugi slepi krog): klic tece zares - zapis, ki se ni osvezil ZASEDENOST_IZTEK_MS (izgubljen konec klica), ne steje. */
+export function klicTeceZdaj(root: string, zdaj = Date.now()): boolean {
+  const a = aktivniKlici.get(root);
+  return a !== undefined && zdaj - a.zadnji < ZASEDENOST_IZTEK_MS;
+}
+
 /**
  * Pot Live (naloga-live): most Twilio Media Streams <-> Live drzi linijo zasedeno, dokler tece klic. Isti zemljevid kot pot
  * Gather, zato drugi klic dobi stalni stavek »zasedeno« in prvega ne dotakne.
@@ -329,12 +335,15 @@ export function osveziAktivniKlic(root: string, sid: string, zdaj = Date.now()):
  */
 export async function prevzemiLinijo(root: string, sid: string, zdaj = Date.now()): Promise<boolean> {
   const aktivni = aktivniKlici.get(root) ?? null;
+  let zakljucen = false;
   if (aktivni && aktivni.sid !== sid) {
-    const zapis = await preberiKlic(aktivni.sid, root);
-    if (jeLinijaZasedena({ aktivni, sid, aktivniZakljucen: zapis?.status === "zakljucen", now: zdaj })) return false;
+    zakljucen = (await preberiKlic(aktivni.sid, root))?.status === "zakljucen";
+    if (jeLinijaZasedena({ aktivni, sid, aktivniZakljucen: zakljucen, now: zdaj })) return false;
   }
   const zdajAktivni = aktivniKlici.get(root) ?? null;
   if (zdajAktivni && zdajAktivni.sid !== sid && zdajAktivni.sid !== aktivni?.sid) return false;
+  // CodeRabbit 97d #8: med await je aktivni klic lahko osvezil rezervacijo (isti sid, nov cas) - presoja znova z novim zapisom
+  if (zdajAktivni && zdajAktivni.sid !== sid && jeLinijaZasedena({ aktivni: zdajAktivni, sid, aktivniZakljucen: zakljucen, now: zdaj })) return false;
   aktivniKlici.set(root, { sid, zadnji: zdaj });
   return true;
 }
@@ -1125,7 +1134,10 @@ async function obdelajVoiceZahtevo(
     // Razkritje UI je trdo pravilo (lastnik 14. 11. 2026, »tak je zakon«): na pot Live samo, ce je posnetek pozdrava z razkritjem ze pripravljen;
     // sicer klic ostane na poti Gather, kjer gre razkritje prvo (posnetek ali rezerva <Say>).
     if (pravila.naPot === "live" && odlocaj && callSid && (await glasNaVoljo(root)) && (await pripravljeniKljuci(uvodKlica(pravila, line.catalog.company.name), root)) !== null) {
-      aktivniKlici.set(root, { sid: callSid, zadnji: ura() });
+      // naloga 97d/9: med preverbo zasedenosti zgoraj in tem mestom sta await - hkraten drug klic je linijo lahko ze zasedel (oba bi dobila Live)
+      if (!(await prevzemiLinijo(root, callSid, ura()))) {
+        return poslji(zZbiranjem(await povej(zRazkritjem(pravila, t(jeOsebna(pravila) ? "osebnaLinijaZasedena" : "linijaZasedena"))), null));
+      }
       return poslji(twimlLive(origin, izdajZetonLive(callSid, Date.now(), params.From ?? "")));
     }
 

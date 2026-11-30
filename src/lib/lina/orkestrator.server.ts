@@ -289,7 +289,7 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
           uc?.naMozgane(`${pripet.provider}|${pripet.model}`);
           return klic(pripet);
         }
-        const izid = await klicZNadomestnim(nacrt, klic);
+        const izid = await klicZNadomestnim(nacrt, klic, "agent");
         if (izid.rezultat.ok) {
           pripet = izid.izbran;
           uc?.naMozgane(`${pripet.provider}|${pripet.model}`);

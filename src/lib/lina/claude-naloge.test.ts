@@ -374,6 +374,9 @@ describe("claude-naloge: locitev", () => {
       "lib/lina/orkestrator-orodja.server.ts",
       "lib/lina/orkestrator.server.ts",
       "lib/lina/orkestrator.ts",
+      // 30. 11. 2026 (NALOGA-100a): samostojna programerska naloga - isti peskovnik kot preizkusi (ovojPeskovnikaZaMapo), meje map
+      // lastnika; uvaza ga samo pogovor asistentke, pot klica ne
+      "lib/lina/programerska-naloga.server.ts",
       // 26. 11. 2026 (naloga 18): Lina sama odpre sejo Claude Code (terminal, okolje agenta); uvaza ga samo asistent-telefon, pot klica ne
       "lib/lina/seja-claude.server.ts",
       // naloga 68: orodje orkestratorja za okna racunalnika (vidniZnaki za besedilo iz drevesa, kot zaslon-naprave)

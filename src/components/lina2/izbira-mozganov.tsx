@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { izbiraMozganovFn, nastaviIzbiroMozganovFn } from "@/lib/lina/functions.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
+import { jezikVmesnika } from "@/lib/lina/besedila.ts";
+
+/** NALOGA-100a: »nedelujoc od HH:MM, vzrok« v ljubljanskem casu in jeziku vmesnika. */
+export function opisNedelujocega(n: { od: string; vzrok: string; vzrokEn: string }, jezik = jezikVmesnika()): string {
+  const ura = new Date(n.od).toLocaleTimeString(jezik === "en" ? "en-GB" : "sl-SI", { timeZone: "Europe/Ljubljana", hour: "2-digit", minute: "2-digit" });
+  return `${t2("mozNedelujoc", jezik)} ${ura}, ${jezik === "en" ? n.vzrokEn : n.vzrok}`;
+}
 
 /** NALOGA-42: stikalo »Samodejna izbira možganov po zahtevnosti« (privzeto vklopljeno), prvi model stopnje, poraba po ključu. */
 type Stanje = Awaited<ReturnType<typeof izbiraMozganovFn>>;
@@ -100,6 +107,7 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
                   <span>
                     {i + 1}. {k.ponudnik} {k.model}
                     {k.izlocen ? ` - ${t2(k.vzrok === "prijava" ? "mozIzlocenPrijava" : k.vzrok === "dobroimetje" ? "mozIzlocenDobroimetje" : "mozIzlocenKljuc")}` : ""}
+                    {k.nedelujoc ? ` - ${opisNedelujocega(k.nedelujoc)}` : ""}
                   </span>
                   <button type="button" className="rounded border border-[var(--color-rule)] px-1" disabled={i === 0 || shranjujem} aria-label={`${t2("mozVisje")}: ${k.model}`} onClick={() => premakni(-1)}>
                     ↑

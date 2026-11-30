@@ -8,8 +8,9 @@ import { dodajZapis, koledarBeri } from "./koledar.server.ts";
 import { activeBrain, pogovorBrain, razlogBrezAsistentke } from "./keys.server.ts";
 import { klicZNadomestnim, nacrtMozganov, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
 import { besediloPreklopa, klicPoVerigiZBesedilom, verigaAsistentke } from "./preklop-ponudnikov.server.ts";
-import { izlocitevVzrok } from "./preklop-ponudnikov.ts";
-import { idKandidata, rokPogovora } from "./izbira-mozganov.ts";
+import { izlocitevVzrok, preskociNedelujocega, razlogNapakeModela, stanjeNedelujocega, zabeleziIzidModela } from "./preklop-ponudnikov.ts";
+import type { Kandidat } from "./izbira-mozganov.ts";
+import { idKandidata, oceniModel, rokPogovora } from "./izbira-mozganov.ts";
 import { IME_PONUDNIKA } from "./types.ts";
 import { randomBytes } from "node:crypto";
 import { hideSecret, callProvider } from "./providers.ts";
@@ -29,6 +30,7 @@ import { besedilaKode, GithubKodaNapaka, povzetekBranja, preberiKodoGithub, type
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { predlagajClaudeNalogo, predlagajClaudeNalogoPodrobno, stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti } from "./claude-naloge.server.ts";
 import { NAVODILO_OZNAKE, imaNevidne, izluciPredloge } from "./claude-naloge.ts";
+import { NAJVEC_ZNAKOV_ODGOVORA, zacniProgramerskoNalogo, zaznajProgramerskoNalogo } from "./programerska-naloga.server.ts";
 import { izluciImeProjekta, odgovorOIzvorniKodi, poisciIzvornoKodo, razresiProjektnoMapo, vprasanjeOPotiKode } from "./projektne-poti.server.ts";
 import { jeVklopljeno as jeGradnjaVklopljena, obdelajGradnjo } from "./gradnje-github.server.ts";
 import { NAVODILO_OZNAKE_GRADNJE } from "./gradnje-github.ts";
@@ -261,11 +263,12 @@ function dodajVPogovor(root: string, nova: SporociloAsistenta[]): Promise<Sporoc
 }
 
 /** Lina sama pove izid gradnje na GitHubu (gradnje-github.server.ts): sporocilo, ki ga sestavi KODA, gre na konec pogovora. */
-export async function dodajSporociloLine(dir: string, besedilo: string): Promise<void> {
+/** [o.izVirov] (NALOGA-100c A3): besedilo nosi nezaupan izpis (koda modela, ponudnik) - v zgodovini je podatek, ne Linina izjava. */
+export async function dodajSporociloLine(dir: string, besedilo: string, o: { izVirov?: boolean } = {}): Promise<void> {
   const root = resolveDataDir(dir);
   await vVrstiPogovora(root, async () => {
     const zgodovina = await preberiZgodovino(root).catch(() => []);
-    await writeJson(root, DATOTEKA, [...zgodovina, { vloga: "lina" as const, besedilo, cas: new Date().toISOString() }].slice(-MEJA_SPOROCIL));
+    await writeJson(root, DATOTEKA, [...zgodovina, { vloga: "lina" as const, besedilo, cas: new Date().toISOString(), ...(o.izVirov ? { izVirov: true as const } : {}) }].slice(-MEJA_SPOROCIL));
   });
 }
 
@@ -637,7 +640,28 @@ export function jeAngleskiOdgovor(besedilo: string): boolean {
 }
 
 /**
- * Uporabi slovenski model (iz kljuci.json / activeBrain, npr. Vertex Gemini),
+ * NALOGA-100a DOPOLNILO 2 (lastnik 30. 11. 2026): dejanski razlog napake glavnega modela iz izida ponudnika (status, rok, prevelik vhod),
+ * brez ugibanja »zacasno nedosegljiv«. Izpit 30. 11.: prehod OmniRoute je vrnil 429 »DuckDuckGo AI Chat error: ERR_INPUT_LIMIT«.
+ */
+export { razlogNapakeModela };
+
+/** NALOGA-100a DOPOLNILO 3: »nedelujoc od HH:MM (ljubljanski cas), vzrok« ali null, ce model ni oznacen. */
+export function opisNedelujocegaModela(m: { provider: string; model: string }, en = false): string | null {
+  const n = stanjeNedelujocega("pogovor", m as Kandidat);
+  if (!n) return null;
+  const ura = new Date(n.od).toLocaleTimeString(en ? "en-GB" : "sl-SI", { timeZone: "Europe/Ljubljana", hour: "2-digit", minute: "2-digit" });
+  return en ? `not working since ${ura}, ${n.vzrokEn}` : `nedelujoč od ${ura}, ${n.vzrok}`;
+}
+
+/** NALOGA-100a DOPOLNILO 2: napis ob povratku poimenuje dejanska modela in razlog, brez trditve o jeziku nadomestnega modela. */
+export function napisPovratka(glavni: string, nadomestni: string, razlog: string, en = false): string {
+  return en
+    ? `The main model (${glavni}) did not answer (${razlog}), so the fallback model (${nadomestni}) answered.`
+    : `Glavni model (${glavni}) ni odgovoril (${razlog}), zato je odgovoril nadomestni model (${nadomestni}).`;
+}
+
+/**
+ * Uporabi model za klice (activeBrain iz kljuci.json, npr. Vertex Gemini - NI slovenski model; slovenski je lokalni RSDO),
  * da odgovor, ki ga je pripravil programerski model v angleščini, prevede in oblikuje v naravno slovenščino.
  * Strogo ohrani vse programske kode, ukaze, poti datotek in posebne oznake ([[claude-code:...]], [[gradnja:...]], [[n8n:...]], [[uci:...]]).
  */
@@ -752,6 +776,30 @@ export async function asistentPogovor(
   // Samostojno ustvarjanje delovne kopije programa/aplikacije na neposredno zahtevo lastnika
   const delovnaKopija = await obdelajNeposrednoDelovnoKopijo(novo, undefined, root);
   if (delovnaKopija !== null) return zakljuci(delovnaKopija);
+  // NALOGA-100a (lastnik 30. 11. 2026: »Lina mora nalogo izvesti sama«): programerska naloga (TS/JS s preizkusi) PRED iskanjem poti -
+  // Lina jo izvede sama v omejeni mapi brez cakanja na potrditev; model dobi samo lastnikovo besedilo (brez zgodovine in podatkov tretjih)
+  const programerska = zaznajProgramerskoNalogo(novo);
+  if (programerska) {
+    // slepi pregled 100a #6: nedelujocega (zdravje modelov) ne klice; izida NE belezi (majhna zahteva naloge bi vrnila model, ki v pogovoru
+    // pade ob vsakem obratu - izpit 30. 11.: isti haiku 200 na majhni, 429 ERR_INPUT_LIMIT na pogovoru)
+    // drugi slepi pregled 100a: nadomestek samo enake ali vecje moci (nikoli tiho sibkejsi); brez njega Lina pove vzrok in nic ne klice
+    const izbrani = await pogovorBrain(root);
+    const zdrav = (k: { provider: string; model: string }) => !stanjeNedelujocega("pogovor", k as Kandidat);
+    const mocIzbranega = izbrani ? oceniModel(izbrani.provider, izbrani.model).moc : -Infinity;
+    const kandidat = izbrani && zdrav(izbrani)
+      ? izbrani
+      : ((await nacrtMozganov(root, { besedilo: novo }, { zaupno: true }).catch(() => null))?.red.find((k) => zdrav(k) && oceniModel(k.provider, k.model).moc >= mocIzbranega) ?? null);
+    if (!kandidat && izbrani) {
+      const en = (await razresiJezikUporabnika(root)) === "en";
+      const opis = opisNedelujocegaModela(izbrani, en) ?? "";
+      return zakljuci(en ? `I am not starting the programming task now: the model ${izbrani.model} is ${opis} and there is no equally strong model. Try again in a few minutes or choose a model in Settings → AI.` : `Programerske naloge zdaj ne začnem: model ${izbrani.model} je ${opis}, enako močnega nadomestnega ni. Poskusite čez nekaj minut ali izberite model v Nastavitve → Možgani.`);
+    }
+    if (!kandidat) return zakljuci(await razlogBrezAsistentke(root));
+    const m = brezBrezplacnih(kandidat);
+    const model = (system: string, text: string) => callProvider({ ...m, text, system, maxTokens: 4000, najvecZnakov: NAJVEC_ZNAKOV_ODGOVORA, najvecVhoda: 30_000, vsebinaKlica: false, timeoutMs: 120_000 });
+    const en = (await razresiJezikUporabnika(root)) === "en";
+    return zakljuci(await zacniProgramerskoNalogo(root, novo, programerska, { imeModela: m.model, model, en }, (b) => dodajSporociloLine(root, b, { izVirov: true })));
+  }
   // Samodejna prepoznava in odgovor o poti do izvorne kode programov Line ali drugih programov lastnika (lastnik 28. 11. 2026)
   if (vprasanjeOPotiKode(novo)) {
     const poizvedba = izluciImeProjekta(novo);
@@ -901,17 +949,24 @@ export async function asistentPogovor(
     // naloga 69 (N54-4): mocan model (razmisljanje) dobi daljsi rok; ob izteku klicZNadomestnim preklopi na enako mocnega
     callProvider({ ...(podatekVOknu ? brezBrezplacnih(b) : b), text: vhod.text, system: sistemGlavni, maxTokens: 1000, najvecZnakov: 4000, vsebinaKlica: false, timeoutMs: b.provider === "omniroute" ? 12_000 : rokPogovora(b.provider, b.model), zgornjiRokMs: rokPogovora(b.provider, b.model) });
   // NALOGA-42: ob 429/kvoti/5xx/roku naslednji kljuc iste ali vecje moci; spodnji rezervni poti (OmniRoute, slovenski) tedaj ne veljata
-  const izbira = nacrt ? await klicZNadomestnim(nacrt, klicGlavni) : null;
+  // NALOGA-100c B3: velikost vhoda (prevelik vhod istega modela se z enako velikim ne klice znova)
+  const znakovVhoda = vhod.text.length + sistemGlavni.length;
+  const izbira = nacrt ? await klicZNadomestnim(nacrt, klicGlavni, "pogovor", znakovVhoda) : null;
   // NALOGA-95: brez nacrta (rocna izbira, en kandidat, stikalo izklopljeno) ob napaki DOSTOPA (kljuc, potekla prijava, dobroimetje)
   // naslednji shranjeni kljuc po verigi; prehodne napake ostanejo na spodnjih rezervnih poteh kot doslej. Vsiljen sibkejsi (naloga 49) ne.
   let rezultat: Awaited<ReturnType<typeof klicGlavni>> & { povratek?: string };
   if (izbira) rezultat = izbira.rezultat;
   else if (vsiliKandidat !== undefined) rezultat = await klicGlavni(brain);
   else {
-    const p = await klicPoVerigiZBesedilom(await verigaAsistentke(root, brain, { zaupno: podatekVOknu }), klicGlavni);
+    const p = await klicPoVerigiZBesedilom(await verigaAsistentke(root, brain, { zaupno: podatekVOknu }), klicGlavni, "pogovor", znakovVhoda);
     const iz = p.novaIzlocitev?.[0];
-    rezultat = p.ok && p.preklop && iz && p.mozgani ? { ...p, povratek: besediloPreklopa(iz, p.mozgani, izlocitevVzrok(iz), jezik === "en") } : p;
+    // NALOGA-100a: nedelujoc glavni model ni bil klican - lastnik izve, kateri, od kdaj in zakaj (dejanski model, brez trditve o jeziku)
+    const preskocen = p.preskoceni?.[0];
+    const opisPreskocenega = preskocen ? opisNedelujocegaModela(preskocen, jezik === "en") : null;
+    rezultat = p.ok && p.preklop && iz && p.mozgani ? { ...p, povratek: besediloPreklopa(iz, p.mozgani, izlocitevVzrok(iz), jezik === "en") }
+      : p.ok && preskocen && opisPreskocenega && p.mozgani ? { ...p, povratek: napisPovratka(preskocen.model, p.mozgani.model, opisPreskocenega, jezik === "en") } : p;
   }
+  const razlogGlavnega = rezultat.ok ? "" : (opisNedelujocegaModela(brain, jezik === "en") ?? razlogNapakeModela(rezultat, jezik === "en"));
   if (!izbira && !rezultat.ok && brain.provider === "omniroute") {
     console.error("LINA POGOVOR NAPAKA GLAVNEGA MODELA:", rezultat.sporocilo, "model:", brain.model);
     // Samo preverjeno delujoči modeli, brez klicanja nedosegljivih virtualnih usmerjevalnikov
@@ -921,6 +976,8 @@ export async function asistentPogovor(
     ].filter((m) => m !== brain.model);
 
     for (const rezModel of kandidati) {
+      // NALOGA-100a: nedelujocega nadomestnega modela ne klice (izpit: ddgw/gpt-5.4-mini 429 ob vsakem sporocilu)
+      if (preskociNedelujocega("pogovor", { ...brain, model: rezModel }, znakovVhoda)) continue;
       const rezervni = await callProvider({
         ...brain,
         model: rezModel,
@@ -931,10 +988,11 @@ export async function asistentPogovor(
         vsebinaKlica: false,
         timeoutMs: 8_000,
       });
+      zabeleziIzidModela("pogovor", { ...brain, model: rezModel }, rezervni, znakovVhoda);
       if (rezervni.ok) {
         rezultat = {
           ...rezervni,
-          povratek: `Glavni model (${brain.model}) je bil začasno nedosegljiv, zato je odgovoril rezervni model ${rezModel}.`,
+          povratek: napisPovratka(brain.model, rezModel, razlogGlavnega, jezik === "en"),
         };
         break;
       }
@@ -943,7 +1001,7 @@ export async function asistentPogovor(
   if (!izbira && !rezultat.ok && jezik === "sl") {
     // naloga 38: lasten streznik (custom) je lastnikova izbira zasebnosti - pogovor ne gre k drugemu (oblacnemu) ponudniku
     const slovenski = brain.provider === "custom" ? null : await activeBrain(root);
-    if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model)) {
+    if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("pogovor", slovenski, znakovVhoda)) {
       const poskusSlovenski = await callProvider({
         ...slovenski,
         text: vhod.text,
@@ -953,10 +1011,11 @@ export async function asistentPogovor(
         vsebinaKlica: false,
         timeoutMs: 15_000,
       });
+      zabeleziIzidModela("pogovor", slovenski, poskusSlovenski, znakovVhoda);
       if (poskusSlovenski.ok) {
         rezultat = {
           ...poskusSlovenski,
-          povratek: `Glavni model (${brain.model}) je bil začasno nedosegljiv, zato je odgovoril slovenski model (${slovenski.model}).`,
+          povratek: napisPovratka(brain.model, slovenski.model, razlogGlavnega),
         };
       }
     }
@@ -1104,6 +1163,7 @@ async function kodaIzPovezavGithub(
   return { besedila, glave };
 }
 
+// NALOGA-100c CR2: zdravje modelov na tej poti je namen »priponke« (velik vhod ne zapre modela za navadni pogovor)
 async function pogovorSPriponkami(
   root: string,
   zgodovina: SporociloAsistenta[],
@@ -1144,8 +1204,10 @@ async function pogovorSPriponkami(
       vsebinaKlica: false,
     });
   // ena pot: z nacrtom isti model in isti nadomestni kljuci kot glavna pot; binarne priponke samo s ponudnikom, ki jih je pripravil
-  const izbira = nacrt && !pripravljeno.binarne.length ? await klicZNadomestnim(nacrt, klicPriponk) : null;
+  const znakovVhoda = vhod.text.length + vhod.system.length + NAVODILO_PRIPONK.length;
+  const izbira = nacrt && !pripravljeno.binarne.length ? await klicZNadomestnim(nacrt, klicPriponk, "priponke", znakovVhoda) : null;
   let rezultat = izbira ? izbira.rezultat : await klicPriponk(brain);
+  const razlogGlavnega = rezultat.ok ? "" : (opisNedelujocegaModela(brain, jezik === "en") ?? razlogNapakeModela(rezultat, jezik === "en"));
   if (!izbira && !rezultat.ok && brain.provider === "omniroute") {
     const kandidati = [
       "ddgw/claude-haiku-4-5",
@@ -1153,6 +1215,8 @@ async function pogovorSPriponkami(
     ].filter((m) => m !== brain.model);
 
     for (const rezModel of kandidati) {
+      // NALOGA-100a: nedelujocega nadomestnega modela ne klice (izpit: ddgw/gpt-5.4-mini 429 ob vsakem sporocilu)
+      if (preskociNedelujocega("priponke", { ...brain, model: rezModel }, znakovVhoda)) continue;
       const rezervni = await callProvider({
         ...brain,
         model: rezModel,
@@ -1165,10 +1229,11 @@ async function pogovorSPriponkami(
         timeoutMs: 15_000,
         vsebinaKlica: false,
       });
+      zabeleziIzidModela("priponke", { ...brain, model: rezModel }, rezervni, znakovVhoda);
       if (rezervni.ok) {
         rezultat = {
           ...rezervni,
-          povratek: `Glavni model (${brain.model}) je bil začasno nedosegljiv, zato je odgovoril rezervni model ${rezModel}.`,
+          povratek: napisPovratka(brain.model, rezModel, razlogGlavnega, jezik === "en"),
         };
         break;
       }
@@ -1177,7 +1242,7 @@ async function pogovorSPriponkami(
   if (!izbira && !rezultat.ok && jezik === "sl") {
     // naloga 38: lasten streznik (custom) je lastnikova izbira zasebnosti - pogovor ne gre k drugemu (oblacnemu) ponudniku
     const slovenski = brain.provider === "custom" ? null : await activeBrain(root);
-    if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model)) {
+    if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("priponke", slovenski, znakovVhoda)) {
       const poskusSlovenski = await callProvider({
         ...slovenski,
         text: vhod.text,
@@ -1189,10 +1254,11 @@ async function pogovorSPriponkami(
         timeoutMs: 60_000,
         vsebinaKlica: false,
       });
+      zabeleziIzidModela("priponke", slovenski, poskusSlovenski, znakovVhoda);
       if (poskusSlovenski.ok) {
         rezultat = {
           ...poskusSlovenski,
-          povratek: `Glavni model (${brain.model}) je bil začasno nedosegljiv, zato je odgovoril slovenski model (${slovenski.model}).`,
+          povratek: napisPovratka(brain.model, slovenski.model, razlogGlavnega),
         };
       }
     }

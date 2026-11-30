@@ -21,6 +21,8 @@ export function NacrtStikalo({ id }: { id: string }) {
   const [ork, setOrk] = useState(true);
   // naloga 40: Lina-Kernel po potrebi (lastnikova ideja: privzeto vklopljen)
   const [kernel, setKernel] = useState(true);
+  // naloga 97d/6: na Windows Lina-Kernel ni preverjen
+  const [kernelNepreverjeno, setKernelNepreverjeno] = useState(false);
   const [mozgani, setMozgani] = useState<string>("gemini");
   // naloga 53: pravila programiranja (lastnikova ideja: privzeto vklopljeno)
   const [najprejPreizkus, setNajprejPreizkus] = useState(true);
@@ -36,6 +38,7 @@ export function NacrtStikalo({ id }: { id: string }) {
         setVklop(s.nacrtDiagram);
         setOrk(s.orkestrator);
         setKernel(s.kernel);
+        setKernelNepreverjeno(s.kernelNepreverjeno);
         setObrati(s.najvecObratov);
         setNajprejPreizkus(s.najprejPreizkus);
         setPrimer(s.primerVhodIzhod);
@@ -124,6 +127,7 @@ export function NacrtStikalo({ id }: { id: string }) {
         />
         <span><strong>{t("kernelStikaloNaslov")}.</strong> {t("kernelStikalo")}</span>
       </label>
+      {kernelNepreverjeno ? <p className="ml-6 mt-1 text-xs text-[var(--color-moss)]">{t("kernelWindowsNepreverjeno")}</p> : null}
       <div className="mt-4 flex flex-col gap-1 text-sm">
         <label htmlFor="agenti-obrati-izbira" className="font-medium text-[var(--color-ink)]">
           {t("obratiNaslov")}
