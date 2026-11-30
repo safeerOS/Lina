@@ -259,6 +259,14 @@ export function vprasanjeODostavi(text: string): boolean {
   return folded.includes("?") || VPRASA.test(folded);
 }
 
+const ROK_VPRASANJE =
+  /\bkdaj\b.*\b(?:gotov\w*|narejen\w*|naredi\w*|izdelan\w*|pripravljen\w*|dobil\w*|dobim\w*|dobimo|prevzam\w*|konc\w*)|\b(?:koliko|kolk|kok)\s+(?:casa|cajta)\b|\bv\s+kolik\w*\s+cas\w*|\bkako\s+hitro\b|\bdo\s+kdaj\b/;
+
+/** NALOGA-97b: vprasanje o roku izdelave ali prevzema (»kdaj bo gotovo«, »kolk cajta traja«); izjava roka (»rabim do petka«) ni vprasanje. */
+export function vprasanjeORoku(text: string): boolean {
+  return ROK_VPRASANJE.test(zlozi(text));
+}
+
 /** Null, ce vprasanje ni o garanciji ali dostavi. Sicer tocno besedilo ali sporocilo. */
 export function odgovorTeme(
   text: string,

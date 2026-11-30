@@ -7,11 +7,15 @@
  * so zato v kodi in delujejo med govorom: (1) pozdrav z razkritjem UI je stalni posnetek, ne model; (2) prepis izhoda se
  * preverja sproti in ob denarnem signalu, obljubi, roku, garanciji ali dostavi most poslje Twilio 'clear', zavrze preostanek
  * odgovora in predvaja stalni posnetek; (3) uro (opozorilo 30 s pred iztekom, slovo) vodi koda; (4) podatke povprasevanja
- * zapise koda (absorbUtterance ... nad prepisom klicatelja), funkcijo zakljuci_povprasevanje koda potrdi.
+ * zapise koda (absorbUtterance ... nad prepisom klicatelja), funkcijo zakljuci_povprasevanje koda potrdi; (5) NALOGA-97b: ce klicatelj
+ * vprasa o ceni, roku, garanciji ali dostavi (vprasanjeOTemiKode), koda modelov odgovor zavrze PRED prvim okvirjem in predvaja
+ * stalni posnetek; prepis izhoda se preveri pred zvokom istega sporocila.
  * Live zvok pogosto tece hitreje od realnega casu in ga Twilio shrani v medpomnilnik: 'clear' zato pogosto ujame odgovor
  * prej, kot je izgovorjen (izmerjeno v porocilu most-porocilo.md; ni zagotovljeno za prvih nekaj besed).
  */
+import { vprasaPoCeni } from "../guards.ts";
 import { razlogVarovalkeGovora } from "../odgovor-znanje.ts";
+import { vprasanjeODostavi, vprasanjeOGaranciji, vprasanjeORoku } from "../plast.ts";
 import { fazaTrajanja } from "../trajanje.ts";
 import type { Catalog } from "../types.ts";
 import { IzhodLiveVTwilio, OKVIR_BAJTOV, VhodTwilioVLive, bajtiVPcm, pcmVBajte, razrezi, type CistilnikPcm } from "./zvok.ts";
@@ -151,6 +155,14 @@ export type NacinBesedila = "clientContent" | "realtimeInput";
 
 export const ORODJE_ZAKLJUCEK = "zakljuci_povprasevanje";
 
+/**
+ * NALOGA-97b: vprasanje klicatelja o ceni, roku, garanciji ali dostavi. Isti detektor cene kot pot Gather (pravila.server.ts:
+ * vprasaPoCeni odloci, da odgovori koda). Seznam oblik vprasanj: zozi uhajanje, ne zapre ga (ostane varovalka prepisa + clear).
+ */
+export function vprasanjeOTemiKode(izrek: string): boolean {
+  return vprasaPoCeni(izrek) || vprasanjeORoku(izrek) || vprasanjeOGaranciji(izrek) || vprasanjeODostavi(izrek);
+}
+
 function normaliziraj(besedilo: string): string {
   return besedilo
     .normalize("NFD")
@@ -192,6 +204,10 @@ export class LiveMost {
   private izreki: string[] = [];
   private zadnjiIzrek = "";
   private blokiran = false;
+  /** NALOGA-97b: zadnji izrek klicatelja je vprasanje o temi, ki jo pove samo koda (cena, rok, garancija, dostava). */
+  private temaKlicatelja = false;
+  /** Model je v tem obratu ze poslal zvok (do konca obrata ali prekinitve). */
+  private obratModela = false;
   private zapora: ReturnType<typeof setTimeout> | null = null;
   private stevecMark = 0;
   private cakamMark: { ime: string; potem: () => void } | null = null;
@@ -803,11 +819,24 @@ export class LiveMost {
     if (this.izreki.length > NAJVEC_IZREKOV) this.izreki.shift();
     this.stat.izrekov += 1;
     this.vVrsto(() => this.odv.zapisnik.izrek(this.callSid, izrek));
+    this.temaKlicatelja = vprasanjeOTemiKode(izrek);
+    // Prepis vprasanja je prisel sele med modelovim odgovorom: preostanek odgovora gre ven takoj.
+    if (this.obratModela) this.sproziTemoKlicatelja();
+  }
+
+  /** NALOGA-97b: na vprasanje o ceni, roku, garanciji ali dostavi odgovori koda (stalni posnetek), modelov zvok gre ven. */
+  private sproziTemoKlicatelja(): boolean {
+    if (!this.temaKlicatelja || this.konec || this.slovoVTeku) return false;
+    this.temaKlicatelja = false;
+    if (!this.blokiran) this.varovalka("vprasanje");
+    return true;
   }
 
   private naIzhodZvok(base64: string): void {
     if (this.blokiran || this.slovoVTeku) return;
     if (this.vhodPrepis) this.zakljuciIzrek();
+    if (this.sproziTemoKlicatelja()) return;
+    this.obratModela = true;
     let bajti: Uint8Array;
     try {
       bajti = new Uint8Array(Buffer.from(base64, "base64"));
@@ -838,7 +867,7 @@ export class LiveMost {
   private naIzhodPrepis(besedilo: string): void {
     if (this.slovoVTeku) return;
     if (this.vhodPrepis) this.zakljuciIzrek();
-    if (this.blokiran) return;
+    if (this.blokiran || this.sproziTemoKlicatelja()) return;
     this.izhodPrepis = dodajKosPrepisa(this.izhodPrepis, besedilo).slice(-NAJVEC_PREPISA);
     const preveri = this.dovoljeni.length > 0 ? this.brezDovoljenih(this.izhodPrepis) : this.izhodPrepis;
     const n = this.nastavitve;
@@ -896,6 +925,7 @@ export class LiveMost {
     this.izhodPretvornik.zavrzi();
     this.zapisiIzhod();
     this.sprostiZaporo();
+    this.obratModela = false;
   }
 
   private zapisiIzhod(): void {
@@ -906,6 +936,7 @@ export class LiveMost {
 
   private naKonecObrata(): void {
     if (this.vhodPrepis) this.zakljuciIzrek();
+    this.obratModela = false;
     this.zapisiIzhod();
     this.sprostiZaporo();
     if (!this.slovoVTeku) this.posljiOkvirje(this.izhodPretvornik.izprazni());
@@ -1025,7 +1056,9 @@ export class LiveMost {
       this.potekPo = zdaj + NAJVEC_ZAMIKA_SLOVA_MS;
       const r = await this.odv.zapisnik.cas(this.callSid, "opozorilo");
       if (r && !this.konec && !this.slovoVTeku) {
-        this.dovoljeni = [r.besedilo, ...r.besedilo.split(/(?<=[.!?])\s+/)];
+        // Opozorilo izreka model po nalogi kode: stara zapora vprasanja ga ne sme zamenjati.
+        this.temaKlicatelja = false;
+        this.dovoljeni =[r.besedilo, ...r.besedilo.split(/(?<=[.!?])\s+/)];
         this.posljiBesediloVLive(`Klicatelju zdaj povej natanko to, brez kakrsnihkoli dodatkov: ${r.besedilo}`);
       }
       return;

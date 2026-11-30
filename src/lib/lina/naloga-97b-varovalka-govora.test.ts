@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { t } from "./besedila.ts";
 import { formaCatalog } from "./catalog.ts";
-import { LiveMost, type LiveSporocilo, type NastavitveMosta, type OdvisnostiMosta, type TwilioVrata } from "./live/most.ts";
+import { LiveMost, vprasanjeOTemiKode, type LiveSporocilo, type NastavitveMosta, type OdvisnostiMosta, type TwilioVrata } from "./live/most.ts";
+import { vprasanjeORoku } from "./plast.ts";
 
 /** Stalni posnetek (koda) ima vse bajte 0x55; zvok modela (PCM tisina) postane mu-law 0xFF - tako locimo, kdo govori. */
 const BAJT_POSNETKA = 0x55;
@@ -130,4 +131,84 @@ describe("NALOGA-97b: ziva pot - koliko modelovega govora o ceni/roku uide v kli
     assert.ok(o.dnevniki.includes("varovalka-rok"));
   });
 
+  for (const vprasanje of ["Koliko pa to stane?", "Kdaj bodo vizitke gotove?", "Koliko časa traja izdelava?", "Ali imate garancijo na to?", "Kako je z dostavo?", "Kolk cajta rabite za to?"]) {
+    it(`klicatelj vprasa »${vprasanje}«: odgovor pove koda (stalni posnetek), modelov zvok ne gre v klic`, async () => {
+      const o = okolje();
+      await o.zacni();
+      const od = o.poslano.length;
+      o.live({ serverContent: { inputTranscription: { text: vprasanje } } });
+      // Model odgovori brez prepisa izhoda (ali s prepisom, ki ga varovalka izhoda ne prepozna): zvok mora vseeno ostati zunaj.
+      o.live({ serverContent: zvok });
+      o.live({ serverContent: { ...zvok, outputTranscription: { text: "Na to vam bo odgovoril sodelavec." } } });
+      await pocakajPosnetek(o, od);
+      const d = o.dogodki(od);
+      assert.equal(d.filter((x) => x.vrsta === "model").length, 0, `model je govoril: ${JSON.stringify(d)}`);
+      assert.ok(o.dnevniki.includes("varovalka-vprasanje"), o.dnevniki.join(","));
+      assert.deepEqual(o.vrzeli, [vprasanje]);
+      // Naslednji obrat (klicatelj pove ime) model spet govori.
+      o.live({ serverContent: { turnComplete: true } });
+      const od2 = o.poslano.length;
+      o.live({ serverContent: { inputTranscription: { text: "Miha Kranjc, podjetje Primer." } } });
+      o.live({ serverContent: zvok });
+      assert.ok(o.dogodki(od2).filter((x) => x.vrsta === "model").length > 0, "po zakljucenem obratu mora model spet govoriti");
+    });
+  }
+
+  it("izjava roka ali kolicine ni vprasanje: model odgovori sam (zbiranje povprasevanja ostane)", async () => {
+    const o = okolje();
+    await o.zacni();
+    const od = o.poslano.length;
+    o.live({ serverContent: { inputTranscription: { text: "Rabim petsto vizitk, rok je petek." } } });
+    o.live({ serverContent: zvok });
+    assert.ok(o.dogodki(od).filter((x) => x.vrsta === "model").length > 0);
+    assert.ok(!o.dnevniki.some((k) => k.startsWith("varovalka")), o.dnevniki.join(","));
+  });
+
+  it("prepis vprasanja pride sele med modelovim govorom: koda ustavi preostanek odgovora takoj (clear)", async () => {
+    const o = okolje();
+    await o.zacni();
+    o.live({ serverContent: zvok });
+    const od = o.poslano.length;
+    o.live({ serverContent: { inputTranscription: { text: "Koliko stane?" } } });
+    o.live({ serverContent: { turnComplete: true } });
+    await pocakajPosnetek(o, od);
+    const d = o.dogodki(od);
+    assert.equal(d[0]?.vrsta, "clear", JSON.stringify(d));
+    assert.ok(o.dnevniki.includes("varovalka-vprasanje"));
+  });
+});
+
+describe("NALOGA-97b: prepoznava vprasanja o temi, ki jo pove koda", () => {
+  it("vprasanja o ceni, roku, garanciji, dostavi (tudi oblike STT)", () => {
+    for (const v of [
+      "Koliko stane sto vizitk?",
+      "kolk je to",
+      "kdaj bo narejeno",
+      "do kdaj bi lahko dobil",
+      "v kolikem času to naredite",
+      "kako hitro bi bilo gotovo",
+      "kok cajta traja",
+      "ali je garancija",
+      "ali dostavite tudi v Maribor",
+    ])
+      assert.equal(vprasanjeOTemiKode(v), true, v);
+  });
+  it("obicajni izreki pri zbiranju povprasevanja niso vprasanja o temi", () => {
+    for (const v of [
+      "Miha Kranjc",
+      "Podjetje Primer d.o.o.",
+      "Rabim petsto vizitk.",
+      "Do petka bi rabil.",
+      "Rok je naslednji teden.",
+      "Ja, potrjujem.",
+      "Sporočite direktorju, naj me pokliče.",
+      "Kdaj bo direktor dosegljiv?",
+      "Hvala, nasvidenje.",
+    ])
+      assert.equal(vprasanjeOTemiKode(v), false, v);
+  });
+  it("vprasanjeORoku: izjava roka ni vprasanje", () => {
+    assert.equal(vprasanjeORoku("rabim do petka"), false);
+    assert.equal(vprasanjeORoku("kdaj bo gotovo?"), true);
+  });
 });
