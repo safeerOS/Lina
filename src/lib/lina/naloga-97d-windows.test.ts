@@ -11,11 +11,15 @@ import { describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { nastaviSamodejniZagon, stanjeSamodejnegaZagona } from "./samodejni-zagon.server.ts";
 import { besedila } from "./besedila.ts";
+import { jeWindows } from "./platforma.server.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-97d-win-"));
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
 const koren = path.resolve(import.meta.dirname, "..", "..", "..");
 const beri = (p: string) => readFileSync(path.join(koren, p), "utf8");
+/** 97e #7: primerjava izvorne kode brez presledkov in novih vrstic (preoblikovanje kode ne podre preizkusa). */
+const brez = (x: string) => x.replace(/\s+/g, "");
+const vsebuje = (p: string, odlomek: string, sporocilo: string) => assert.ok(brez(beri(p)).includes(brez(odlomek)), `${p}: ${sporocilo}`);
 
 async function nova() {
   const dir = await mkdtemp(path.join(KOREN, "d-"));
@@ -44,10 +48,14 @@ describe("naloga 97d/6: Windows v vmesniku", () => {
   });
 
   it("Lina-Kernel: stanje agentov nosi kernelNepreverjeno iz platforma.server (ne process.platform), vmesnik ga pokaze", () => {
-    assert.match(beri("src/lib/lina/functions.ts"), /kernelNepreverjeno: \(await import\("\.\/platforma\.server\.ts"\)\)\.jeWindows\(\),/);
-    const ui = beri("src/components/nacrt-stikalo.tsx");
-    assert.match(ui, /setKernelNepreverjeno\(s\.kernelNepreverjeno\)/);
-    assert.match(ui, /\{kernelNepreverjeno \? <p[^>]*>\{t\("kernelWindowsNepreverjeno"\)\}<\/p> : null\}/);
+    // vrednost s streznika: jeWindows po platformi (Windows da, Linux ne)
+    assert.equal(jeWindows("win32"), true);
+    assert.equal(jeWindows("linux"), false);
+    vsebuje("src/lib/lina/functions.ts", `kernelNepreverjeno: (await import("./platforma.server.ts")).jeWindows(),`, "polje s streznika iz platforma.server");
+    // vmesnik: vrednost s streznika v stanje, opozorilo samo, ce je true
+    // izbirna koncna vejica: oblikovalnik jo doda, ko klic razdeli v vec vrstic
+    assert.match(brez(beri("src/components/nacrt-stikalo.tsx")), /setKernelNepreverjeno\(s\.kernelNepreverjeno,?\)/, "stanje iz odgovora streznika");
+    assert.match(brez(beri("src/components/nacrt-stikalo.tsx")), /\{kernelNepreverjeno\?<p[^>]*>\{t\("kernelWindowsNepreverjeno"\)\}<\/p>:null\}/);
     for (const jezik of Object.keys(besedila) as (keyof typeof besedila)[]) {
       assert.ok((besedila[jezik] as Record<string, string>).kernelWindowsNepreverjeno, `besedilo v jeziku ${jezik}`);
     }
