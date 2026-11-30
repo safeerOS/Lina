@@ -323,7 +323,7 @@ class UpravljanjeAplikacijTest {
         val m = LazenModel { _, _ -> "[[dejanje: tap 1]]" }
         val p = ZankaUpravljanja(m, vir, { true }, premor = {}).zazeni("x", "x")
         assertEquals(IzidUpravljanja.ZASLON_SE_JE_SPREMENIL, p.izid)
-        assertEquals(0, vir.ukazi.size)
+        assertFalse(vir.ukazi.any { it.startsWith("input") }, "dejanje se ne izvede (zapiranje vrstice ni dejanje)")
     }
 
     @Test
@@ -410,5 +410,41 @@ class UpravljanjeAplikacijTest {
             val z = zaslon("com.android.settings", el(1, n, paket = "com.android.settings"))
             assertEquals(Tveganje.KLIC, (VrataDejanj.oceni(Dejanje.Tap(1), z, false, setOf("com.android.settings")) as Odlocitev.Potrdi).tveganje, n)
         }
+    }
+
+    // --- svetovalec 114a ---
+
+    @Test
+    fun `potrditev iz vrstice obvestil - koda zapre vrstico in pocaka`() {
+        val app = zaslon("com.primer.app", el(1, "Pošlji", paket = "com.primer.app"))
+        val vrstica = zaslon("com.android.systemui", el(1, "Pošlji", paket = "com.android.systemui"))
+        val vir = LazenZaslon(app, app, vrstica, vrstica, app)
+        val m = LazenModel { _, n -> if (n == 1) "[[dejanje: tap 1]]" else "[[dejanje: konec | ]]" }
+        val p = ZankaUpravljanja(m, vir, { true }, premor = {}).zazeni("x", "x")
+        assertEquals(IzidUpravljanja.KONCANO, p.izid)
+        assertEquals(listOf(UkaziAdb.ZAPRI_VRSTICO, "input tap 540 145 && echo LINA-OK"), vir.ukazi)
+
+        val vir2 = LazenZaslon(app, app, vrstica)
+        val p2 = ZankaUpravljanja(LazenModel { _, _ -> "[[dejanje: tap 1]]" }, vir2, { true }, premor = {}).zazeni("x", "x")
+        assertEquals(IzidUpravljanja.ZASLON_SE_JE_SPREMENIL, p2.izid)
+        assertFalse(vir2.ukazi.any { it.startsWith("input") }, "brez aplikacije na vrhu ni tapa")
+    }
+
+    @Test
+    fun `po upravljanju se vloge v zgodovini izmenjujejo`() {
+        val vloge = mutableListOf<List<String>>()
+        val m = object : PonudnikOdjemalec {
+            var n = 0
+            override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat {
+                vloge += zgodovina.map { it.vloga }
+                return Rezultat.Besedilo(if (n++ == 0) "[[aplikacija: odpri uro]]" else "Prosim.")
+            }
+        }
+        val a = Asistent(m, "S", upravljanje = { true })
+        assertTrue(a.povej("odpri uro") is Odgovor.UpravljajAplikacijo)
+        a.zapisiUpravljanje("končano")
+        a.povej("hvala")
+        val zadnje = vloge.last()
+        assertTrue(zadnje.zipWithNext().none { (x, y) -> x == y }, "zaporedni vlogi: $zadnje")
     }
 }

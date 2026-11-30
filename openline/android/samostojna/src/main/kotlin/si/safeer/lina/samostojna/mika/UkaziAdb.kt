@@ -16,6 +16,9 @@ object UkaziAdb {
         return "uiautomator dump $pot >/dev/null 2>&1 && cat $pot; rm -f $pot"
     }
 
+    /** Zapre vrstico obvestil po potrditvi (ukaz kode, ne modela). NEPREVERJENO na napravi. */
+    const val ZAPRI_VRSTICO = "cmd statusbar collapse && echo LINA-OK"
+
     /** `input text` sprejme samo ASCII; presledek je %s. NEPREVERJENO na napravi: šumniki (č, š, ž) zato niso dovoljeni. */
     fun jeVnosMogoc(besedilo: String): Boolean = besedilo.isNotEmpty() && besedilo.all { it.code in 0x20..0x7e } && !besedilo.contains('%')
 

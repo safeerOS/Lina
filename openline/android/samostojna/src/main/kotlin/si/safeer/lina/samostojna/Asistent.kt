@@ -262,7 +262,7 @@ class Asistent(
                     val nal = rezultat.besedilo.lines().map { it.trim() }.firstOrNull { it.startsWith("[[aplikacija:") && it.endsWith("]]") }
                         ?.let { it.substring(13, it.length - 2).trim().take(500) }
                     if (!nal.isNullOrEmpty()) {
-                        val zapis = "[program: začelo se je upravljanje aplikacije: ${nevtraliziraj(nal.take(300))}; izid sporoči program]"
+                        val zapis = "$ZACETEK_UPRAVLJANJA${nevtraliziraj(nal.take(300))}; izid sporoči program]"
                         zgodovina.add(Sporocilo("model", zapis))
                         obrezi()
                         zapomni(vnos, zapis)
@@ -343,7 +343,11 @@ class Asistent(
      * zaslon), seja ostane nezaupana (dejanja v nadaljevanju aplikacija potrdi). V trajno zgodovino in spomin ne gre nic z zaslona.
      */
     fun zapisiUpravljanje(porocilo: String) {
-        zgodovina.add(Sporocilo("model", OZNAKA_NEZAUPANO + "\n[program: upravljanje aplikacije] " + porocilo.take(1500)))
+        val zapis = OZNAKA_NEZAUPANO + "\n[program: upravljanje aplikacije] " + porocilo.take(1500)
+        // Začetni zapis se zamenja na mestu (kot zapisiIzidNaloge): brez dveh zaporednih sporočil modela; sicer par program + izid.
+        val i = zgodovina.indexOfLast { it.vloga == "model" && it.besedilo.startsWith(ZACETEK_UPRAVLJANJA) }
+        if (i >= 0) zgodovina[i] = Sporocilo("model", zapis)
+        else { zgodovina.add(Sporocilo("user", ZAPIS_PROGRAMA)); zgodovina.add(Sporocilo("model", zapis)) }
         obrezi()
         zadnjiObratPoOrodjih = true
         // Seja ostane nezaupana tudi po ponovnem zagonu (slepi pregled 114a, 7): v trajno zgodovino gre samo zapis programa z oznako,
@@ -383,6 +387,7 @@ class Asistent(
 
     companion object {
         private const val NAJVEC_KROGOV_ORODIJ = 2
+        private const val ZACETEK_UPRAVLJANJA = "[program: začelo se je upravljanje aplikacije: "
         /** NALOGA-114a: navodilo za orodje upravljanja aplikacij (samo, ko je stikalo vklopljeno in lupina ADB seznanjena). */
         const val NAVODILO_UPRAVLJANJA = "\n\nUpravljanje aplikacij na telefonu: ko lastnik zeli, da nekaj narediš v aplikaciji na tem telefonu " +
             "(npr. Nastavitve, Koledar, Ura) in tega ne zmores z drugimi dejanji, dodaj samostojno vrstico natanko [[aplikacija: <natancna naloga>]]. " +

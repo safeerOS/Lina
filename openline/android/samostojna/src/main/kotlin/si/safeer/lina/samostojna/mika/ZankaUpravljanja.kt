@@ -129,7 +129,7 @@ class ZankaUpravljanja(
                     if (ustavljeno.get()) return konec(IzidUpravljanja.USTAVLJENO)
                     if (!vklop()) return konec(IzidUpravljanja.IZKLOPLJENO)
                     // Medtem, ko je lastnik odločal, se je zaslon lahko zamenjal: potrditev velja samo za ISTI cilj.
-                    val po = if (rabiSvezeBranje(d) || d is Dejanje.Drsi) (vir.preberi() ?: return konec(IzidUpravljanja.NAPAKA_ZASLONA)) else tren
+                    val po = if (rabiSvezeBranje(d) || d is Dejanje.Drsi) (beriPoPotrditvi() ?: return konec(IzidUpravljanja.NAPAKA_ZASLONA)) else tren
                     // ... in ocena na novem zaslonu mora biti ista (npr. se je medtem pojavilo sistemsko okno ali CAPTCHA; slepi pregled 114a, 3).
                     if (!istiCilj(d, tren, po) || VrataDejanj.oceni(d, po, zasebno, znani) != o) {
                         dnevnik += d.zaDnevnik() + " (zaslon spremenjen po potrditvi)"
@@ -156,6 +156,22 @@ class ZankaUpravljanja(
     }
 
     private fun rabiSvezeBranje(d: Dejanje) = d is Dejanje.Tap || d is Dejanje.Vnos
+
+    /**
+     * Lastnik je potrdil v vrstici obvestil, ki je lahko še odprta (systemui na vrhu): koda jo zapre in omejeno počaka, nato velja
+     * ista primerjava cilja kot doslej (svetovalec 114a). Ustavi in stikalo se preverita med čakanjem.
+     */
+    private fun beriPoPotrditvi(): Zaslon? {
+        var z = vir.preberi() ?: return null
+        if (z.paketi.any { VrataDejanj.jeZascitena(it) }) runCatching { vir.izvedi(UkaziAdb.ZAPRI_VRSTICO) }
+        var n = 0
+        while (z.paketi.any { VrataDejanj.jeZascitena(it) } && n < CAKANJE_SISTEMSKEGA_OKNA && !ustavljeno.get() && vklop()) {
+            runCatching { premor(PREMOR_SISTEMSKO_MS) }
+            z = vir.preberi() ?: return null
+            n++
+        }
+        return z
+    }
 
     /** Isti cilj: ista aplikacija v ospredju, za tap/vnos isti element (paket, id, napis, razred, meje). */
     private fun istiCilj(d: Dejanje, a: Zaslon, b: Zaslon): Boolean {
@@ -190,6 +206,8 @@ class ZankaUpravljanja(
         const val NAJVEC_MS = 5 * 60_000L
         const val NAJVEC_NAPAK_MODELA = 3
         const val PREMOR_PO_DEJANJU_MS = 800L
+        const val CAKANJE_SISTEMSKEGA_OKNA = 5
+        const val PREMOR_SISTEMSKO_MS = 400L
 
         /** Vrstica elementa za model: številka, vrsta, napis v narekovajih (nevtraliziran, ena vrstica), lastnosti. Geslo se ne prikaže. */
         internal fun vrsticaElementa(e: ElementZaslona): String {
