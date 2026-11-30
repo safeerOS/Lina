@@ -715,6 +715,12 @@ export class AsistentStreznik {
   private async telo(req: IncomingMessage, meja = NAJVEC_TELO): Promise<Record<string, unknown>> {
     const tip = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
     if (tip !== "application/json") throw new Napaka(415, "tip", "Telo mora biti application/json.");
+    // naloga 96 (R1-11d): vecje telo (sinhron do 768 KiB, kljuci) dobi rok po velikosti pri NAJMANJSI_PRETOK_SLIKE_BS (najvec ~34 s,
+    // kot je prej dal Nodov pregled roka na 30 s); meja je meja te poti, zato tujec z velikim Content-Length roka ne podaljsa
+    const dolzina = Number(req.headers["content-length"] ?? 0);
+    if (Number.isFinite(dolzina) && dolzina > 0) {
+      this.nastaviRokZahteve(req, (this.m.rokZahteve ?? ROK_ZAHTEVE_MS) + Math.ceil(Math.min(dolzina, meja) / (this.m.pretokSlike ?? NAJMANJSI_PRETOK_SLIKE_BS)) * 1000);
+    }
     const kosi: Buffer[] = [];
     let n = 0;
     for await (const k of req) {

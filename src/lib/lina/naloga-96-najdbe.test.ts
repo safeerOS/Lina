@@ -296,6 +296,21 @@ describe("R1-11d: rok sprejema telesa po velikosti fotografije", () => {
     }
   });
 
+  it("svetovalec: vecje JSON telo (/sinhron) na pocasnem omrezju dobi rok po velikosti (prej trd rez po osnovnem roku)", async () => {
+    // rok = 400 ms + 64 KiB / 16 KiB/s = 4,4 s; prenos ~2,1 s; telo ni veljaven podpis, zato streznik odgovori z napako PO branju
+    const a = await zazeni({ rokZahteve: 400, pretokSlike: 16 * 1024 });
+    try {
+      const telo = Buffer.from(JSON.stringify({ x: "a".repeat(64 * 1024 - 10) }));
+      const v = await vticnica(a.vrata);
+      v.t.write(`POST ${POT}/sinhron HTTP/1.1\r\nHost: lina\r\nContent-Type: application/json\r\nContent-Length: ${telo.length}\r\n\r\n`);
+      await pocasi(v.t, telo, 8 * 1024, 260);
+      await Promise.race([new Promise((r) => v.t.once("data", r)), premor(3000)]);
+      assert.match(v.odgovor(), /^HTTP\/1\.1 [45]\d\d/, `odgovor po branju telesa: ${v.odgovor().slice(0, 80)}`);
+    } finally {
+      await a.s.ustavi();
+    }
+  });
+
   it("podpisana fotografija, pocasnejsa od osnovnega roka, a v roku po velikosti, je sprejeta; prepocasna se prekine", async () => {
     const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(64 * 1024 - 4)]);
     // rok = 400 ms + 64 KiB / 16 KiB/s = 4,4 s; prenos ~2,1 s (8 KiB na 260 ms) - petkrat dlje od osnovnega roka

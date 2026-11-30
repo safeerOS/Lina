@@ -2207,10 +2207,10 @@ export const dodajSeznanjenRacunalnikFn = createServerFn({ method: "POST" })
     if (typeof data?.ime !== "string" || !data.ime.trim()) throw new Error("Ime računalnika je obvezno.");
     if (typeof data?.odtis !== "string" || !data.odtis.trim()) throw new Error("Odtis potrdila je obvezen.");
     const { dodajAliPosodobiRacunalnik, normirajOdtis } = await import("./racunalniki-mreza.server.ts");
-    // naloga 96 (R1-9a): odtis se pripne ob preverbi stanja - samo SHA-256 (64 hex, dvopicja dovoljena)
-    const odtis = normirajOdtis(data.odtis);
-    if (!odtis) throw new Error("Odtis potrdila mora biti SHA-256 (64 šestnajstiških znakov).");
-    const id = typeof data.id === "string" && data.id.trim() ? data.id.trim() : "n-" + odtis.slice(0, 16);
+    // naloga 96 (R1-9a): veljaven SHA-256 odtis se normira (dvopicja, velike crke); drugacen vnos ostane kot prej - vmesnik celega
+    // odtisa drugega racunalnika danes ne pokaze, zato ga ne zavrnemo; preverba stanja ga zavrne kot »odtis se ne ujema«
+    const odtis = normirajOdtis(data.odtis) ?? data.odtis.trim();
+    const id = typeof data.id === "string" && data.id.trim() ? data.id.trim() : "n-" + odtis.slice(0, 16).toLowerCase();
     const posodobljeni = await dodajAliPosodobiRacunalnik({
       id,
       ime: data.ime.trim().slice(0, 60),
