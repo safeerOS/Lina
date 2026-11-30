@@ -269,3 +269,26 @@ test("svetovalec: lastnik vprasa o razlicici Line - odgovor ostane (SL, EN)", ()
   assert.equal(brezNotranjihPodatkov("Nameščena različica je 0.2.14.22.", "Ali imam najnovejšo različico?", "0.2.14.22"), "Nameščena različica je 0.2.14.22.");
   assert.equal(brezNotranjihPodatkov("Installed version is 0.2.14.22.", "What version is installed?", "0.2.14.22"), "Installed version is 0.2.14.22.");
 });
+
+// ---------------------------------------------------------------- drugi slepi pregled (0069861..0eb1488)
+test("drugi pregled #1: ukaz za preverbo, pozdrav, brez »?«, TV in sporocila na telefonu so vprasanja o napravi", () => {
+  for (const t of ["Preveri stanje baterije na telefonu.", "Check my printer ink.", "Koliko baterije ima telefon", "Hej Lina, ali je tiskalnik prižgan?", "Zdravo. Koliko prostora je na disku?", "Kolikšna je baterija na telefonu?", "Can you tell me if my printer is on?", "Ali je televizor prižgan?", "Koliko sporočil imam na telefonu?", "Is the app on my phone running?"]) assert.equal(jeVprasanjeONapravi(t), true, t);
+  for (const t of ["Ali nas lahko pokličeš jutri?", "Napiši stranki, da je njen telefon popravljen."]) assert.equal(jeVprasanjeONapravi(t), false, t);
+});
+
+test("drugi pregled #2, #3: enopovedni osnutek in pisanje za kupca/objavo ne izdata razlicice", () => {
+  const b = brezNotranjihPodatkov("Pozdravljeni, naša Lina (različica 0.2.14.22) vam bo odgovorila.", "Napiši stranki kratko zahvalo.", "0.2.14.22");
+  assert.doesNotMatch(b, /0\.2\.14\.22/);
+  assert.match(b, /Pozdravljeni, naša Lina/);
+  for (const v of ["Napiši kupcu obvestilo o posodobitvi.", "Napiši mail dobavitelju, da smo posodobili sistem.", "Write a LinkedIn post about the update.", "Napiši objavo o novi različici."]) {
+    assert.doesNotMatch(brezNotranjihPodatkov("Lina 0.2.14.22 je zdaj posodobljena. Nova funkcija je iskanje.", v, "0.2.14.22"), /0\.2\.14\.22/, v);
+  }
+});
+
+test("drugi pregled #4, #5: »Noted, your meeting ...« je trditev; »nisem še nikomur poslala« ni", () => {
+  assert.equal(trdiDejanje("Noted, your meeting with Ana is in the calendar."), true);
+  assert.equal(trdiDejanje("Noted down your reminder."), true);
+  assert.equal(trdiDejanje("As noted in the README, run npm install."), false);
+  assert.equal(trdiDejanje("Sporočila nisem še nikomur poslala."), false);
+  assert.equal(trdiDejanje("Nisem vam še poslala e-pošte."), false);
+});

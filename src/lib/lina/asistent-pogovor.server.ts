@@ -1227,7 +1227,8 @@ async function pogovorSPriponkami(
 /** Lastnik sprasuje o Lini sami (razlicica, posodobitve, kdo si) - tedaj razlicica v odgovoru ostane. */
 // slepi pregled 100 #5 in svetovalec: vprasanje o razlicici/posodobitvi brez tretje osebe (stranka, odgovor, osnutek) je o Lini sami
 const O_LINI = /razli[cč]ic|verzij|version|posodob|update|o sebi|kdo si|who are you|about yourself/i;
-const ZA_TRETJEGA = /strank|customer|client|odgovor\w*\s+(?:za|stranki)|reply|ponudb|e-?po[sš]t|email|sporo[cč]il|message|osnut|draft/i;
+// drugi pregled #3: vsako pisanje ali naslovnik (kupec, dobavitelj, objava, mail) pomeni besedilo za tretjega - tedaj varovalo velja
+const ZA_TRETJEGA = /napi[sš]|pripravi|sestavi|write|draft|compose|reply|odgovor|obvestil|objav|\bpost\b|strank|kup(?:ec|cu|ca|ci)|customer|client|dobavitelj|naro[cč]nik|gost|ponudb|e-?po[sš]t|\bmail|sms|whatsapp|sporo[cč]il/i;
 /** Razlicica v besedilu modela (»različica 0.2.14.22«, »version 0.3.1«, »v0.2.13«). */
 const RAZLICICA_V_BESEDILU = /\b(?:razli[cč]ic\w*|verzij\w*|version)\s*(?:je\s+|is\s+)?v?\d+\.\d+(?:\.\d+)+|\bv\d+\.\d+\.\d+/i;
 /**
@@ -1240,6 +1241,8 @@ export function brezNotranjihPodatkov(besedilo: string, vprasanje: string, razli
   const vsebuje = (st: string) => (RAZLICICA_V_BESEDILU.test(st) && /\bLin(?:a|e|i|o|in\w*)\b/.test(st)) || Boolean(razlicica && st.includes(razlicica));
   if (!vsebuje(besedilo)) return besedilo;
   const brez = brezTrditevOPosiljanju(besedilo, vsebuje);
-  // ves odgovor je bil podatek o razlicici (ni besedilo za stranko): raje cel odgovor kot prazen »…«
-  return brez || besedilo;
+  if (brez) return brez;
+  // drugi pregled #2: ena sama poved z razlicico - ostane poved brez razlicice (nikoli izvirnik z njo)
+  const oznaka = new RegExp(`${RAZLICICA_V_BESEDILU.source}${razlicica ? `|${razlicica.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}` : ""}`, "gi");
+  return besedilo.replace(oznaka, "").replace(/\(\s*\)/g, "").replace(/[ \t]{2,}/g, " ").trim();
 }
