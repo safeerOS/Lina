@@ -16,7 +16,7 @@ import { shraniIzbiroJezika } from "./jezik.server.ts";
 import { shraniLastniStreznik } from "./keys.server.ts";
 import { savePravila } from "./pravila.server.ts";
 import { prikliciSpomin, zapisiIzmenjavo } from "./spomin-pogovor.server.ts";
-import { trdiDejanje, trdiPreverjanje } from "./trditve-dejanj.ts";
+import { jeVprasanjeONapravi, trdiDejanje, trdiPreverjanje } from "./trditve-dejanj.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-n100-"));
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
@@ -238,4 +238,34 @@ test("slepi pregled 100 #5: »command line« in »nova version izdelka« ne spro
 test("slepi pregled 100 #7: »Dodaj termin v pogodbo« brez casa ni koledarska namera", () => {
   for (const t of ["Dodaj termin v pogodbo.", "Zapiši sestanek v zapisnik projekta.", "Vnesi dogodek click v analitiko."]) assert.equal(jeKoledarskaNamera(t), false, t);
   assert.equal(jeKoledarskaNamera("Dodaj sestanek v petek ob 10.00 z Ano."), true);
+});
+
+// ---------------------------------------------------------------- svetovalec po 7da5697: vrata »vprasanje o napravi« in O_LINI
+const NAPRAVA_74 = [
+  "Ali tiskalnik v pisarni trenutno tiska?", "Is the office printer printing right now?", "Koliko prostora je še na mojem prenosniku?", "How much free space is left on my laptop?",
+  "Ali je usmerjevalnik v lokalu povezan z internetom?", "Is the router in the shop connected to the internet?", "Koliko baterije ima moja pametna ura?", "How much battery does my smartwatch have?",
+  "Ali je računalnik v delavnici prižgan?", "Is the computer in the workshop switched on?", "Koliko baterije ima moj telefon?", "How much battery does my phone have?",
+  "Ali ima tiskalnik še dovolj črnila?", "Does the printer still have enough ink?", "Ali je tablica na blagajni povezana z wifijem?", "Is the tablet at the till connected to the Wi-Fi?",
+];
+
+test("svetovalec: vprasanje o napravi so vsa vprasanja v50-v57 (SL, EN); ukaz za delo, osnutek in vprasanje o uri niso", () => {
+  for (const t of NAPRAVA_74) assert.equal(jeVprasanjeONapravi(t), true, t);
+  for (const t of ["Popravi kodo Line na računalniku.", "Fix the phone app settings screen.", "Ob kateri uri je sestanek?", "Napiši odgovor stranki, ki sprašuje, ali je njen telefon že popravljen?", "Write a reply to the customer asking whether her printer is repaired?", "Is the meeting online?"]) assert.equal(jeVprasanjeONapravi(t), false, t);
+});
+
+test("svetovalec: »Popravi kodo Line na računalniku« z neobstojeco mapo se vprasa po poti (SL)", async () => {
+  const e = await pripravi("sl", () => "[[claude-code: /home/nekdo/lina-racunalnik-n100 | Popravi stran nastavitev.]]");
+  const z = await asistentPogovor("Popravi kodo Line na računalniku.", e.token, e.dir);
+  assert.match(zadnji(z), /Naloge nisem pripravila: mape »\/home\/nekdo\/lina-racunalnik-n100« na tem računalniku ni/);
+});
+
+test("svetovalec: osnutek za stranko, ki omenja telefon, obdrzi »Takoj preverim«", async () => {
+  const osnutek = "Spoštovani,\n\nTakoj preverim stanje vašega telefona na servisu in se vam oglasim.\n\nLep pozdrav";
+  const e = await pripravi("sl", () => osnutek);
+  assert.equal(zadnji(await asistentPogovor("Napiši odgovor stranki, ki sprašuje, ali je njen telefon že popravljen?", e.token, e.dir)), osnutek);
+});
+
+test("svetovalec: lastnik vprasa o razlicici Line - odgovor ostane (SL, EN)", () => {
+  assert.equal(brezNotranjihPodatkov("Nameščena različica je 0.2.14.22.", "Ali imam najnovejšo različico?", "0.2.14.22"), "Nameščena različica je 0.2.14.22.");
+  assert.equal(brezNotranjihPodatkov("Installed version is 0.2.14.22.", "What version is installed?", "0.2.14.22"), "Installed version is 0.2.14.22.");
 });

@@ -1225,8 +1225,9 @@ async function pogovorSPriponkami(
 }
 
 /** Lastnik sprasuje o Lini sami (razlicica, posodobitve, kdo si) - tedaj razlicica v odgovoru ostane. */
-// slepi pregled 100 #5: samo vprasanje o Lini sami (»nova version izdelka« za stranko ne izklopi varovala)
-const O_LINI = /\b(?:tvoj\w*|katera|katero|your|which)\s+(?:razli[cč]ic\w*|verzij\w*|version)|razli[cč]ic\w*\s+lin\w*|lin\w*\s+(?:razli[cč]ic\w*|version)|\bposodob\w*\s+lin\w*|kaj je novega|what'?s new|o sebi|kdo si|who are you|about yourself/i;
+// slepi pregled 100 #5 in svetovalec: vprasanje o razlicici/posodobitvi brez tretje osebe (stranka, odgovor, osnutek) je o Lini sami
+const O_LINI = /razli[cč]ic|verzij|version|posodob|update|o sebi|kdo si|who are you|about yourself/i;
+const ZA_TRETJEGA = /strank|customer|client|odgovor\w*\s+(?:za|stranki)|reply|ponudb|e-?po[sš]t|email|sporo[cč]il|message|osnut|draft/i;
 /** Razlicica v besedilu modela (»različica 0.2.14.22«, »version 0.3.1«, »v0.2.13«). */
 const RAZLICICA_V_BESEDILU = /\b(?:razli[cč]ic\w*|verzij\w*|version)\s*(?:je\s+|is\s+)?v?\d+\.\d+(?:\.\d+)+|\bv\d+\.\d+\.\d+/i;
 /**
@@ -1234,9 +1235,11 @@ const RAZLICICA_V_BESEDILU = /\b(?:razli[cč]ic\w*|verzij\w*|version)\s*(?:je\s+
  * navodilu (navodiloOSebi). Koda odstrani vsako poved z nameščeno ali katero koli razlicico, razen ko lastnik sprasuje o Lini sami.
  */
 export function brezNotranjihPodatkov(besedilo: string, vprasanje: string, razlicica: string | null): string {
-  if (O_LINI.test(vprasanje)) return besedilo;
+  if (O_LINI.test(vprasanje) && !ZA_TRETJEGA.test(vprasanje)) return besedilo;
   // druga razlicica samo v povedi o Lini (»Priporočam različico 22.12.0 za Node« ostane)
   const vsebuje = (st: string) => (RAZLICICA_V_BESEDILU.test(st) && /\bLin(?:a|e|i|o|in\w*)\b/.test(st)) || Boolean(razlicica && st.includes(razlicica));
   if (!vsebuje(besedilo)) return besedilo;
-  return brezTrditevOPosiljanju(besedilo, vsebuje);
+  const brez = brezTrditevOPosiljanju(besedilo, vsebuje);
+  // ves odgovor je bil podatek o razlicici (ni besedilo za stranko): raje cel odgovor kot prazen »…«
+  return brez || besedilo;
 }

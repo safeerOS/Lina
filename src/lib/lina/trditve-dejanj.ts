@@ -52,9 +52,14 @@ const PREVERJA = /\b(?:i'?m|i am)\s+(?:now\s+)?(?:checking|looking\s+(?:into|at)
 const VPRASANJE = /\?\s*$|^\s*(?:would|shall|should|do|can)\s+(?:you|i)\b|^\s*(?:ali|zelite|naj)\b/;
 
 /** Lastnik sprasuje o stanju naprave (samo tedaj koda odstrani trditev o preverjanju; osnutki in koda drugih tem ostanejo). */
-const O_NAPRAVI = /\b(?:naprav\w*|telefon\w*|racunalnik\w*|prenosnik\w*|disk\w*|prostor\w*|baterij\w*|tiskalnik\w*|crnil\w*|usmerjevalnik\w*|router\w*|omrezj\w*|wi-?fi|tablic\w*|ur[aio]|pametn\w* ur\w*|blagajn\w*|povezan\w*|prizgan\w*|device\w*|phone\w*|laptop\w*|computer\w*|printer\w*|ink|battery|network\w*|connect\w*|tablet\w*|smartwatch\w*|watch|switched on|online)\b/;
+const O_NAPRAVI = /\b(?:naprav\w*|telefon\w*|racunalnik\w*|prenosnik\w*|disk\w*|baterij\w*|tiskalnik\w*|crnil\w*|usmerjevalnik\w*|router\w*|omrezj\w*|wi-?fi\w*|tablic\w*|pametn\w* ur\w*|device\w*|phone\w*|laptop\w*|computer\w*|printer\w*|ink|battery|network\w*|tablet\w*|smartwatch\w*)\b/;
+/** Vprasanje o stanju (»Ali je …?«, »Koliko …?«, »Is …?«), ne ukaz za delo (»Popravi kodo Line na racunalniku«). */
+const VPRASANJE_STANJA = /^(?:lina,?\s+)?(?:ali|koliko|kaj|kako|je|ima|is|are|does|do|how|what|has|have)\b[^\n]*\?\s*$/;
+/** Delo ali osnutek (osnutek s »takoj preverim« za stranko ostane; slepi pregled 100 #1, svetovalec). */
+const DELO = /\b(?:popravi\w*|naredi\w*|napisi\w*|pripravi\w*|osnut\w*|odgovor\w* strank\w*|sporocil\w*|e-?post\w*|kod\w*|program\w*|aplikacij\w*|fix|build|write|draft|reply|email|message|code|app|script|skript\w*)\b/;
 export function jeVprasanjeONapravi(vprasanje: string): boolean {
-  return O_NAPRAVI.test(fold(vprasanje));
+  const f = fold(vprasanje).replace(/\s+/g, " ");
+  return f.length <= 300 && VPRASANJE_STANJA.test(f) && O_NAPRAVI.test(f) && !DELO.test(f);
 }
 
 /** Ali poved trdi, da Lina napravo zdaj preverja (ali obljublja takojsnje preverjanje). */
