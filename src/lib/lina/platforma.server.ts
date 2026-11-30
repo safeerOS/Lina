@@ -6,8 +6,14 @@ import path from "node:path";
 
 export type Platforma = NodeJS.Platform;
 
+/**
+ * Samo za preizkuse (NALOGA-106): simulirana platforma za kodo, ki platforme ne sprejme kot parameter (javni vstop, npr. zapis
+ * orkestratorja). Produkcija je nikoli ne nastavi; null = dejanska platforma procesa.
+ */
+export const simulacijaPlatforme: { platforma: Platforma | null } = { platforma: null };
+
 export function platformaZdaj(): Platforma {
-  return process.platform;
+  return simulacijaPlatforme.platforma ?? process.platform;
 }
 
 /** Linux (npr. branje GPU iz sysfs); edino mesto za to vejitev (platforma-ena.test.ts). */
