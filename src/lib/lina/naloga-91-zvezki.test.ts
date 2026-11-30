@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
-import { mkdtemp, readdir } from "node:fs/promises";
+import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -567,17 +567,17 @@ describe("NALOGA-91 slepi pregled 2", () => {
 
   it("(8) vprasanje za ucenje sme imeti vprasalne besede, ki jih v viru ni", () => {
     const en: OdsekVira[] = [{ vir: "a", ime: "T", st: 1, besedilo: "The warranty lasts six months." }];
-    assert.equal(ni("What is the warranty period? [V1]", en), false);
+    assert.equal(preveriOdgovorZvezka("What is the warranty period? [V1]", en, { dovoliVprasanja: true }).niVVirih, false);
   });
 
   it("(8b) stevilcen seznam: oznaka seznama »1.« ni stevilka trditve, vsaka vrstica s citatom ostane", () => {
     const z: OdsekVira[] = [{ vir: "a", ime: "P", st: 1, besedilo: "Garancija za popravila velja šest mesecev." }];
-    const r = preveriOdgovorZvezka("1. Kaj velja za garancijo popravil? [V1]\n2. Koliko časa velja garancija? [V1]", z);
+    const r = preveriOdgovorZvezka("1. Kaj velja za garancijo popravil? [V1]\n2. Koliko časa velja garancija? [V1]", z, { dovoliVprasanja: true });
     assert.ok(!r.niVVirih, JSON.stringify(r));
     if (r.niVVirih) return;
     assert.equal(r.besedilo, "1. Kaj velja za garancijo popravil? [1]\n2. Koliko časa velja garancija? [1]");
     // stevilka v trditvi (ne oznaka seznama) se se vedno preveri
-    assert.equal(preveriOdgovorZvezka("1. Garancija velja 7 mesecev [V1]", z).niVVirih, true);
+    assert.equal(preveriOdgovorZvezka("1. Garancija velja 7 mesecev [V1]", z, { dovoliVprasanja: true }).niVVirih, true);
   });
 
   it("(9) kratke besede v drugem sklonu (cena/ceno, nizka/nizko) se ujemajo", () => {
@@ -613,5 +613,77 @@ describe("NALOGA-91 slepi pregled 2: streznik", () => {
     await writeJson(dir, "zvezki.json", { vklopljen: true, zvezki: [{ ...s.zvezki[0], viri: [s.zvezki[0]!.viri[0], { ...drugi, vrsta: "neznana-prihodnja" }] }] });
     jeStanje(await izbrisiVir(token, zvezek, vir, dir));
     assert.deepEqual(await readdir(path.join(dir, MAPA_VIROV)), [`${drugi.id}.json`]);
+  });
+});
+
+// ------------------------------------------------------------------ slepi pregled 3 (dnevniki/n91/slepi-pregled-3.md)
+
+describe("NALOGA-91 slepi pregled 3", () => {
+  const ni = (o: string, besedilo: string, moz?: { dovoliVprasanja?: boolean }) => preveriOdgovorZvezka(o, [{ vir: "a", ime: "P", st: 1, besedilo }], moz).niVVirih;
+
+  it("(3.1) veliko oznak brez konca povedi ne zadusi preverjalnika (brez eksponentnega vracanja)", () => {
+    for (const k of [24, 200]) {
+      const z = performance.now();
+      preveriOdgovorZvezka(`Garancija velja šest mesecev${" [V1]".repeat(k)} x`, O);
+      assert.ok(performance.now() - z < 150, `k=${k}: ${Math.round(performance.now() - z)} ms`);
+    }
+  });
+
+  it("(1.1) izpusceno zanikanje iz odseka ne obrne pomena", () => {
+    assert.equal(ni("Garancija velja za poškodbe zaradi vode [V1].", "Garancija ne velja za poškodbe zaradi vode."), true);
+    assert.equal(ni("Garancija ne velja za poškodbe zaradi vode [V1].", "Garancija ne velja za poškodbe zaradi vode."), false);
+  });
+
+  it("(1.2) anglesko zanikanje s krajsavo (can't, didn't, nobody) se steje kot zanikanje", () => {
+    assert.equal(ni("You can't return the item within 14 days [V1].", "You can return the item within 14 days."), true);
+    assert.equal(ni("Nobody can return the item within 14 days [V1].", "You can return the item within 14 days."), true);
+  });
+
+  it("(1.4) dvajset, dvesto ... so stevniki", () => {
+    assert.equal(ni("Garancija traja dvajset let [V1].", "Garancija traja pet let."), true);
+    assert.equal(ni("Garancija traja dvesto dni [V1].", "Garancija traja pet let."), true);
+  });
+
+  it("(1.5) vprasalna poved v odgovoru ne obide praga besed (sprostitev samo za vprasanja za ucenje)", () => {
+    assert.equal(ni("Garancija je doživljenjska? [V1]", "Garancija traja 2 leti."), true);
+    assert.equal(ni("Koliko časa traja garancija? [V1]", "Garancija traja 2 leti.", { dovoliVprasanja: true }), false);
+  });
+
+  it("(1.7) okrajsava (d.o.o., npr.) ne razcepi povedi", () => {
+    const r = preveriOdgovorZvezka("Podjetje Kovač d.o.o. je bilo ustanovljeno 2010 [V1].", [{ vir: "a", ime: "P", st: 1, besedilo: "Podjetje Kovač d.o.o. je bilo ustanovljeno leta 2010." }]);
+    assert.ok(!r.niVVirih);
+    if (r.niVVirih) return;
+    assert.ok(r.besedilo.startsWith("Podjetje Kovač d.o.o."), r.besedilo);
+  });
+
+  it("(2.2) oznaka [V1, V2] in [V1-V2] je citat", () => {
+    const r = preveriOdgovorZvezka("Garancija velja šest mesecev [V1, V2].", O);
+    assert.ok(!r.niVVirih);
+    if (r.niVVirih) return;
+    assert.equal(r.citati.length, 2);
+    assert.equal(preveriOdgovorZvezka("Garancija velja šest mesecev [V1-V2].", O).niVVirih, false);
+  });
+
+  it("(2.4, 2.5) locila tisocic in poved samo s stevilkami", () => {
+    assert.equal(ni("Kotel stane 1200 EUR [V1].", "Kotel stane 1.200,00 EUR."), false);
+    assert.equal(ni("12 EUR [V1].", "Cena je 12 EUR."), false);
+    assert.equal(ni("13 EUR [V1].", "Cena je 12 EUR."), true);
+  });
+});
+
+describe("NALOGA-91 slepi pregled 3: streznik", () => {
+  it("(5.1) neprepoznan vnos v zvezki.json ostane po zapisu, njegova datoteka po izbrisu drugega vira", async () => {
+    const { dir, token, zvezek, vir } = await pripravi();
+    const s = await dodajVir(token, zvezek, { vrsta: "besedilo", ime: "Drugi", besedilo: "Besedilo drugega vira." }, dir);
+    jeStanje(s);
+    const drugi = { ...s.zvezki[0]!.viri[1]!, vrsta: "neznana-prihodnja" };
+    await writeJson(dir, "zvezki.json", { vklopljen: true, zvezki: [{ ...s.zvezki[0], viri: [s.zvezki[0]!.viri[0], drugi] }, { id: "ni-uuid", ime: "Prihodnji zapis" }] });
+    jeStanje(await dodajVir(token, zvezek, { vrsta: "besedilo", ime: "Tretji", besedilo: "Besedilo tretjega vira." }, dir));
+    jeStanje(await izbrisiVir(token, zvezek, vir, dir));
+    jeStanje(await izbrisiVir(token, zvezek, (await stanjeZvezkov(token, dir)).zvezki[0]!.viri[0]!.id, dir));
+    const surovo = JSON.parse(await readFile(path.join(dir, "zvezki.json"), "utf8")) as { zvezki: Array<{ id: string; viri?: Array<{ id: string; vrsta: string }> }> };
+    assert.ok(surovo.zvezki.some((z) => z.id === "ni-uuid"), "neprepoznan zvezek ostane");
+    assert.ok(surovo.zvezki[0]!.viri!.some((v) => v.id === drugi.id && v.vrsta === "neznana-prihodnja"), "neprepoznan vir ostane");
+    assert.ok((await readdir(path.join(dir, MAPA_VIROV))).includes(`${drugi.id}.json`));
   });
 });

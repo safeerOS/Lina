@@ -75,7 +75,7 @@ export type Zvezek = { id: string; ime: string; ustvarjen: string; viri: VirZvez
 export type StanjeZvezkov = { vklopljen: boolean; zvezki: Zvezek[] };
 
 export type NapakaZvezka =
-  | { napaka: "izklopljeno" | "ni" | "izkljucen" | "samoMoje" | "oblika" | "meja" | "prazno" | "brezMozganov" | "brezPovzetka" | "naslov" | "zasebno" | "omrezje" | "klic" }
+  | { napaka: "izklopljeno" | "ni" | "izkljucen" | "samoMoje" | "oblika" | "dolgo" | "meja" | "prazno" | "brezMozganov" | "brezPovzetka" | "naslov" | "zasebno" | "omrezje" | "klic" }
   | { napaka: "dokument"; razlog: RazlogDokumenta }
   | { napaka: "model"; sporocilo: string }
   | { napaka: "glas"; koda: KodaGlasu | "samoMoje" };
@@ -122,27 +122,48 @@ function normirajVir(v: unknown): VirZvezka | null {
   };
 }
 
-type Shramba = { vklopljen: boolean; zvezki: Zvezek[]; /** vnosi, ki jih branje ni prepoznalo (npr. novejsa razlicica): takrat ni ciscenja sirot */ zavrzenih: number };
+type Shramba = {
+  vklopljen: boolean;
+  zvezki: Zvezek[];
+  /** vnosi, ki jih branje ni prepoznalo (npr. novejsa razlicica): takrat ni ciscenja sirot */
+  zavrzenih: number;
+  /** neprepoznani vnosi se ob zapisu pripnejo nazaj nespremenjeni (slepi pregled 91-3, 5.1: sicer bi jih prvi zapis izbrisal) */
+  neznaniZvezki: unknown[];
+  neznaniViri: Record<string, unknown[]>;
+};
 
 async function preberi(root: string): Promise<Shramba> {
   const j = await readJsonFile<{ vklopljen?: unknown; zvezki?: unknown }>(root, DATOTEKA_ZVEZKOV).catch(() => null);
   const zvezki: Zvezek[] = [];
+  const neznaniZvezki: unknown[] = [];
+  const neznaniViri: Record<string, unknown[]> = {};
   let zavrzenih = 0;
   for (const z of Array.isArray(j?.zvezki) ? j.zvezki : []) {
     const x = z as Partial<Zvezek> | null;
-    if (!x || typeof x.id !== "string" || !ID.test(x.id)) {
+    if (!x || typeof x.id !== "string" || !ID.test(x.id) || zvezki.some((y) => y.id === x.id)) {
       zavrzenih++;
+      neznaniZvezki.push(z);
       continue;
     }
-    const surovi = Array.isArray(x.viri) ? x.viri : [];
-    const viri = surovi.map(normirajVir).filter((v): v is VirZvezka => v !== null);
-    zavrzenih += surovi.length - viri.length;
+    const viri: VirZvezka[] = [];
+    for (const v of Array.isArray(x.viri) ? x.viri : []) {
+      const n = normirajVir(v);
+      if (n) viri.push(n);
+      else {
+        zavrzenih++;
+        (neznaniViri[x.id] ??= []).push(v);
+      }
+    }
     zvezki.push({ id: x.id, ime: niz(x.ime, 120) || "Zvezek", ustvarjen: typeof x.ustvarjen === "string" ? x.ustvarjen : "", viri });
   }
-  return { vklopljen: j?.vklopljen !== false, zvezki, zavrzenih };
+  return { vklopljen: j?.vklopljen !== false, zvezki, zavrzenih, neznaniZvezki, neznaniViri };
 }
 
-const zapisi = (root: string, s: { vklopljen: boolean; zvezki: Zvezek[] }) => writeJson(root, DATOTEKA_ZVEZKOV, { vklopljen: s.vklopljen, zvezki: s.zvezki });
+const zapisi = (root: string, s: Shramba) =>
+  writeJson(root, DATOTEKA_ZVEZKOV, {
+    vklopljen: s.vklopljen,
+    zvezki: [...s.zvezki.map((z) => ({ ...z, viri: [...z.viri, ...(s.neznaniViri[z.id] ?? [])] })), ...s.neznaniZvezki],
+  });
 const mapaVirov = (root: string) => path.join(root, MAPA_VIROV);
 
 async function odsekiVira(root: string, vir: Pick<VirZvezka, "id" | "ime">): Promise<OdsekVira[]> {
@@ -402,6 +423,8 @@ export const MEJA_VHODA_ZVEZKA = 40_000;
 
 type Mozgani = NonNullable<Awaited<ReturnType<typeof pogovorBrain>>>;
 const mejaVhoda = (b: Mozgani) => (b.provider === "custom" ? MEJA_VHODA_LASTNI : MEJA_VHODA_ZVEZKA);
+/** Zahteva se zgradi do 95 % meje: izhodni filter ponudnika lahko besedilo podaljsa pred rezom (slepi pregled 91-3, 4.1). */
+const mejaZgradbe = (b: Mozgani) => Math.floor(mejaVhoda(b) * 0.95);
 
 async function poklici(b: Mozgani, system: string, text: string, vsebinaKlica: boolean): Promise<{ ok: true; text: string } | NapakaZvezka> {
   // polja izrecno (ne razsiritev zapisa mozganov); brezplacni modeli izkljuceni, ker je v oknu podatek tretjih (naloga 81)
@@ -447,8 +470,8 @@ export async function vprasajZvezek(token: string | null, zvezekId: unknown, vpr
   if (!b) return { napaka: "brezMozganov" };
   // zahteva mora biti v meji vhoda ponudnika (sicer bi bilo vprasanje na koncu odrezano): manj odsekov, nikoli odrezano
   let poslani = zadetki;
-  while (poslani.length > 1 && zahtevaVprasanja(poslani, q).length > mejaVhoda(b)) poslani = poslani.slice(0, -1);
-  if (zahtevaVprasanja(poslani, q).length > mejaVhoda(b)) return { napaka: "prazno" };
+  while (poslani.length > 1 && zahtevaVprasanja(poslani, q).length > mejaZgradbe(b)) poslani = poslani.slice(0, -1);
+  if (zahtevaVprasanja(poslani, q).length > mejaZgradbe(b)) return { napaka: "dolgo" };
   const r = await poklici(b, navodiloVprasanja(z.ime), zahtevaVprasanja(poslani, q), klic);
   if ("napaka" in r) return r;
   const p = preveriOdgovorZvezka(r.text, poslani);
@@ -470,11 +493,11 @@ export async function preoblikujVir(token: string | null, zvezekId: unknown, vir
   const b = await pogovorBrain(root).catch(() => null);
   if (!b) return { napaka: "brezMozganov" };
   // blok odsekov v meji vhoda ponudnika (24 000 ali manj pri lastnem strezniku), z rezervo za glavo zahteve
-  const { odseki, delno } = odsekiZaPreoblikovanje(vsi, Math.min(MEJA_ZNAKOV_PREOBLIKOVANJA, mejaVhoda(b) - 100));
-  if (!odseki.length) return { napaka: "prazno" };
+  const { odseki, delno } = odsekiZaPreoblikovanje(vsi, Math.min(MEJA_ZNAKOV_PREOBLIKOVANJA, mejaZgradbe(b) - 100));
+  if (!odseki.length) return { napaka: "dolgo" };
   const r = await poklici(b, navodiloPreoblikovanja(vrstaO), zahtevaPreoblikovanja(odseki), v.vrsta === "klic");
   if ("napaka" in r) return r;
-  const p = preveriOdgovorZvezka(r.text, odseki);
+  const p = preveriOdgovorZvezka(r.text, odseki, { dovoliVprasanja: vrstaO === "vprasanja" });
   const kdaj = (odv.zdaj?.() ?? new Date()).toISOString();
   const izid: IzidPreoblikovanja = p.niVVirih ? { niVVirih: true, kdaj } : { besedilo: p.besedilo, citati: p.citati, delno: delno || v.delno, kdaj };
   // zapis samo, ce vir se obstaja (izbris med cakanjem na model)
