@@ -19,6 +19,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { crc32 } from "node:zlib";
 import { resolveDataDir } from "./store.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
+import { jeZasedenoUstvarjanje } from "./platforma.server.ts";
 
 export const IZKUSNJE_DATOTEKA = "izkusnje.sqlite";
 /** 'LIZK' (Lina izkusnje) - application_id v glavi SQLite. */
@@ -230,7 +231,7 @@ async function odpri(root: string, ustvari: boolean): Promise<DatabaseSync | nul
     try {
       await (await open(glavna, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600)).close();
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      if (!jeZasedenoUstvarjanje((e as NodeJS.ErrnoException).code)) throw e; // NALOGA-106: na Windows tudi EPERM (ime v brisanju), kot NALOGA-97 a4
       await preveri(glavna, true);
     }
   }

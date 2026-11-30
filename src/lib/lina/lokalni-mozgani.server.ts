@@ -12,7 +12,7 @@
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync } from "node:fs";
-import { mkdir, readdir, readFile, realpath, rename, rm, statfs, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, realpath, rm, statfs, writeFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -41,7 +41,7 @@ import {
   type VrstaGpu,
 } from "./lokalni-mozgani.ts";
 import { jeLinux, kljucPlatforme, koncnicaIzvedljive, platformaZdaj, type Platforma } from "./platforma.server.ts";
-import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { tujPoslusalec } from "./vrata-poslusalci.server.ts";
 
 const MAPA = "lokalni-mozgani";
@@ -613,7 +613,7 @@ async function izvediNamestitev(root: string, token: string | null, izbran: unkn
     if (!(await najdiStreznik(izhod, odv.platforma))) throw new NapakaNamestitve("V paketu izvajalnika ni strežnika llama-server.");
     const koncna = path.join(koren, "izvajalnik");
     await rm(koncna, { recursive: true, force: true });
-    await rename(izhod, koncna);
+    await zamenjajDatoteko(izhod, koncna);
   } finally {
     await rm(zacasna, { recursive: true, force: true });
   }
@@ -629,7 +629,7 @@ async function izvediNamestitev(root: string, token: string | null, izbran: unkn
   if (!existsSync(datotekaModela)) {
     const delna = `${datotekaModela}.delno`;
     await prenesiPreverjeno(odv, urlModela(model), delna, model, (b) => (g().preneseno = b));
-    await rename(delna, datotekaModela);
+    await zamenjajDatoteko(delna, datotekaModela);
   }
 
   // 3. kljuc API (samo ta racunalnik, datoteka 600), oznaka, zagon

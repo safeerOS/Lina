@@ -71,7 +71,7 @@ async function readJson<T>(dir: string, name: string, moznosti?: { premakniPokva
     return parsed;
   } catch (error) {
     if (moznosti?.premakniPokvarjen && error instanceof SyntaxError) {
-      await rename(file, `${file}.pokvarjen`).catch(() => undefined);
+      await zamenjajDatoteko(file, `${file}.pokvarjen`).catch(() => undefined);
       return null;
     }
     throw error;

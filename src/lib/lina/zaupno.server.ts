@@ -20,13 +20,14 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync } from "node:fs";
-import { chmod, link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { chmod, link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import { PassThrough, type Readable } from "node:stream";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 import { VARNE_NASTAVITVE } from "./claude-naloge-vodja.server.ts";
+import { zamenjajDatoteko } from "./store.server.ts";
 
 export type ZaupnoOdv = {
   /** Pot do gpg (privzeto gpg iz PATH). */
@@ -118,7 +119,7 @@ async function zapisiAtomarno(pot: string, vsebina: string | Buffer, mode = 0o60
   const zacasna = `${pot}.${randomBytes(6).toString("hex")}.zacasno`;
   try {
     await writeFile(zacasna, vsebina, { flag: "wx", mode });
-    await rename(zacasna, pot);
+    await zamenjajDatoteko(zacasna, pot);
   } catch (e) {
     await unlink(zacasna).catch(() => undefined);
     throw e;
@@ -421,7 +422,7 @@ async function pripraviKljuceZdaj(root: string, moznosti: { mapa?: string }, odv
     const zacasna = `${kopija}.${randomBytes(6).toString("hex")}.zacasno`;
     try {
       await sifrirajTok(odv, b.javni, b.odtis, a.zasebni, zacasna);
-      await rename(zacasna, kopija);
+      await zamenjajDatoteko(zacasna, kopija);
     } finally {
       await unlink(zacasna).catch(() => undefined);
     }
@@ -498,7 +499,7 @@ export async function sifrirajMapo(
       // FAT/exFAT (USB) nima trdih povezav: rename po ponovni preverbi
       if (e.code !== "EPERM" && e.code !== "ENOTSUP" && e.code !== "EOPNOTSUPP") throw e;
       if (existsSync(izhod)) throw new NapakaZaupno("Izhod je nastal med sifriranjem (ne prepisem).");
-      await rename(zacasno, izhod);
+      await zamenjajDatoteko(zacasno, izhod);
     });
   } finally {
     await unlink(zacasno).catch(() => undefined);
@@ -964,7 +965,7 @@ export async function pripraviZaupnoGradnjo(
   try {
     await sifrirajTok(odv, await javniDel(root, "ci"), kljuci.ci.odtis, t.tok, zacasno);
     if ((await t.konec) !== 0) throw new NapakaZaupno("tar ni uspel.");
-    await rename(zacasno, prekrivalo);
+    await zamenjajDatoteko(zacasno, prekrivalo);
   } catch (e) {
     await unlink(zacasno).catch(() => undefined);
     throw e;

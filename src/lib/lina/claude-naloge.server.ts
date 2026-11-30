@@ -15,7 +15,7 @@ import { najvecObratovAgentov } from "./varovala-agentov.server.ts";
 import { spawn } from "node:child_process";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { constants, accessSync, existsSync, realpathSync } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, readlink, realpath, rename, statfs, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, readlink, realpath, statfs, writeFile } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -119,10 +119,10 @@ import {
   type IzidTocke,
   type PovzetekTock,
 } from "./tocke-naloge.ts";
-import { jeWindows, koncnicaIzvedljive, platformaZdaj, programPeskovnika, ukazTerminala, type Platforma } from "./platforma.server.ts";
+import { jeWindows, koncnicaIzvedljive, platformaZdaj, programPeskovnika, ukazTerminala, type Platforma, jeZasedenoUstvarjanje } from "./platforma.server.ts";
 import { jeNovProjekt, sestaviPregledProjekta } from "./pregled-projekta.server.ts";
 import { kazaloZaProjekt, zapisiOpazanjeNaloge } from "./spomin-nalog.server.ts";
-import { resolveDataDir, writeJson } from "./store.server.ts";
+import { resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { jeSistemskaMapa } from "./zapiski-mapa.server.ts";
 import { casZagonaProcesa } from "./tunel.server.ts";
 
@@ -532,7 +532,7 @@ async function zapisi(root: string, s: Stanje): Promise<void> {
   const cilj = path.join(root, DATOTEKA_STANJA);
   const zacasna = `${cilj}.${randomBytes(6).toString("hex")}.tmp`;
   await writeFile(zacasna, JSON.stringify(s, null, 2), { mode: 0o600, flag: "wx" });
-  await rename(zacasna, cilj);
+  await zamenjajDatoteko(zacasna, cilj);
 }
 
 /** Naloga 19b N2: podpis enega seznama map (namen loci dovoljene od prepovedanih: podpisa ni mogoce prenesti med seznamoma). */
@@ -1208,7 +1208,7 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
   // Nova mapa naloge; obstojeca (ali simbolna povezava) se ne uporabi. NALOGA.md samo z »wx« (nikoli prepis).
   const mapaNalog = path.join(delovna, MAPA_NALOG);
   await mkdir(mapaNalog, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => {
-    if (e.code !== "EEXIST") throw e;
+    if (!jeZasedenoUstvarjanje(e.code)) throw e; // NALOGA-106: na Windows tudi EPERM (ime v brisanju), kot NALOGA-97 a4
   });
   if (!(await lstat(mapaNalog)).isDirectory()) throw new ClaudeNalogaNapaka("naloga-obstaja");
   const mapaNaloge = path.join(mapaNalog, z.id);

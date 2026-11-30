@@ -6,9 +6,10 @@
  */
 import { generateKeyPairSync, randomBytes, sign, X509Certificate, createPrivateKey } from "node:crypto";
 import { createSocket } from "node:dgram";
-import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { networkInterfaces, type NetworkInterfaceInfo } from "node:os";
 import path from "node:path";
+import { zamenjajDatoteko } from "./store.server.ts";
 
 /** Mapa podatkov Line: navadna mapa tega uporabnika, brez pisanja drugih (enako kot preveriKoren v kanal-claude.server.ts). */
 export async function preveriMapoPodatkov(root: string): Promise<void> {
@@ -173,7 +174,7 @@ export async function potrdiloVMapi(
     try {
       await writeFile(zacasna, vsebina, { mode: nacin, flag: "wx" });
       if (process.platform !== "win32") await chmod(zacasna, nacin);
-      await rename(zacasna, ime);
+      await zamenjajDatoteko(zacasna, ime);
     } catch (e) {
       await rm(zacasna, { force: true }).catch(() => undefined);
       throw e;

@@ -8,7 +8,7 @@ import { callProvider, gcpLocation, gcpProject, hideSecret, PRAZEN_ODGOVOR, razl
 import { PONUDNIKI_KLJUCEV, type PonudnikKljuca, type Sloti } from "./kljuci-mozganov.ts";
 import { normirajNaslov } from "./lastni-streznik.ts";
 import { OMNIROUTE_NE_TECE, OMNIROUTE_PRIVZETI_NASLOV, veljavenNaslovOmniroute } from "./omniroute.ts";
-import { imaPosixDovoljenja } from "./platforma.server.ts";
+import { imaPosixDovoljenja, jeZasedenoUstvarjanje } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import {
   BREZPLACNI_SAMO_ASISTENTKA,
@@ -149,7 +149,7 @@ async function ustvariKljuc(file: string): Promise<Buffer> {
   try {
     await link(zacasna, file);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (!jeZasedenoUstvarjanje((error as NodeJS.ErrnoException).code)) throw error; // NALOGA-106: na Windows tudi EPERM (ime v brisanju), kot NALOGA-97 a4
   } finally {
     await unlink(zacasna).catch(() => undefined);
   }

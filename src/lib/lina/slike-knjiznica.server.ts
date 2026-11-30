@@ -4,9 +4,9 @@
  * Preverbo lastnika ali naprave naredi klicatelj. Komentarji brez sumnikov.
  */
 import { randomBytes } from "node:crypto";
-import { lstat, mkdir, rename } from "node:fs/promises";
+import { lstat, mkdir } from "node:fs/promises";
 import path from "node:path";
-import { readJsonFile, writeJson } from "./store.server.ts";
+import { readJsonFile, writeJson, zamenjajDatoteko } from "./store.server.ts";
 
 export const DATOTEKA_SLIK = "slike.json";
 export const MAPA_SLIK = "slike";
@@ -25,7 +25,7 @@ export type Knjiznica = { slike: ZapisSlike[] };
  * (skupni readJsonFile bi pisal vedno v isto .pokvarjen).
  */
 async function odloziPokvarjeno(root: string): Promise<void> {
-  await rename(path.join(root, DATOTEKA_SLIK), path.join(root, `${DATOTEKA_SLIK}.pokvarjen-${Date.now()}-${randomBytes(3).toString("hex")}`));
+  await zamenjajDatoteko(path.join(root, DATOTEKA_SLIK), path.join(root, `${DATOTEKA_SLIK}.pokvarjen-${Date.now()}-${randomBytes(3).toString("hex")}`));
 }
 
 /** Branje slike.json: JSON, ki ni objekt, ali neveljaven JSON = pokvarjen (ob premakni se odlozi); napaka branja gre klicatelju. */

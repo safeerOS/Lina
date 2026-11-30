@@ -18,7 +18,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, accessSync, readdirSync } from "node:fs";
-import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { ownerExists, requireOwner } from "./auth.server.ts";
@@ -64,7 +64,7 @@ import { kljucObsega, nizDovoljenja } from "./dovoljenja-podobne.ts";
 import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { preveriPodpisNaprave } from "./kanal-claude.ts";
 import { sistemskoOkoljeWindows, type Platforma } from "./platforma.server.ts";
-import { resolveDataDir } from "./store.server.ts";
+import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const DATOTEKA_STANJA = "gradnje-github.json";
@@ -292,7 +292,7 @@ async function zapisi(root: string, s: Stanje): Promise<void> {
   const cilj = path.join(root, DATOTEKA_STANJA);
   const zacasna = `${cilj}.${randomBytes(6).toString("hex")}.tmp`;
   await writeFile(zacasna, JSON.stringify(s, null, 2), { mode: 0o600, flag: "wx" });
-  await rename(zacasna, cilj);
+  await zamenjajDatoteko(zacasna, cilj);
 }
 
 /**
@@ -330,7 +330,7 @@ async function nastavi(root: string, sprememba: { vklopljeno?: boolean; namestit
   const cilj = path.join(root, DATOTEKA_NASTAVITEV);
   const zacasna = `${cilj}.${randomBytes(6).toString("hex")}.tmp`;
   await writeFile(zacasna, JSON.stringify({ vklopljeno: sprememba.vklopljeno ?? n.vklopljeno, ...(veje ? { namestitevVeje: veje } : {}) }), { mode: 0o600, flag: "wx" });
-  await rename(zacasna, cilj);
+  await zamenjajDatoteko(zacasna, cilj);
 }
 
 // --- gh
@@ -667,7 +667,7 @@ async function vVidnoMapo(o: Odv, osnova: string, zacasna: string, g: ZapisGradn
       continue;
     }
     try {
-      await rename(zacasna, cilj);
+      await zamenjajDatoteko(zacasna, cilj);
     } catch (e) {
       const c = (e as NodeJS.ErrnoException).code;
       if (c !== "EEXIST" && c !== "ENOTEMPTY") throw e;

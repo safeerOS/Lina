@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { access, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { access, readFile, unlink, writeFile } from "node:fs/promises";
 import { freemem, homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { odlociPotPrepisa, type PotPrepisa } from "./live/rsdo-namig.ts";
 import { ocistiBesedilo, prepisiPrekStreznika, rsdoNalaga, rsdoPripravljen, rsdoVklopljen } from "./rsdo-streznik.server.ts";
 import { MESANICA_RNNOISE_POSNETEK, nalozRnnoise, ocistiWav16k, type RnnoiseModul } from "./zvok-rnnoise.server.ts";
+import { zamenjajDatoteko } from "./store.server.ts";
 
 /**
  * Lokalni slovenski prepoznavalnik RSDO (dodatek »slovenski«). Lastnik 19. 11. 2026: »Gemini + namig RSDO«; 23. 11. 2026: »moral bi
@@ -66,7 +67,7 @@ async function ocistiZaRsdo(wav: string, odv: OdvisnostiRsdo): Promise<void> {
     const ociscen = await ocistiWav16k(modul, await readFile(wav), MESANICA_RNNOISE_POSNETEK, true);
     if (!ociscen) return;
     await writeFile(zacasna, ociscen, { mode: 0o600, flag: "wx" });
-    await rename(zacasna, wav);
+    await zamenjajDatoteko(zacasna, wav);
   } catch {
     /* izvirnik ffmpeg ostane */
     await unlink(zacasna).catch(() => undefined);
