@@ -10,7 +10,7 @@ import type { StanjeNamestitve } from "./omniroute-namestitev.server.ts";
 
 const nic = () => undefined;
 function izris(stanje: StanjeNamestitve | null, vprasaj: boolean): string {
-  return renderToStaticMarkup(createElement(OmniRouteNamestitev, { stanje, vprasaj, busy: false, onDa: nic, onNe: nic, onOdstrani: nic }));
+  return renderToStaticMarkup(createElement(OmniRouteNamestitev, { stanje, vprasaj, busy: false, onDa: nic, onNe: nic, onOdstrani: nic, onNadgradnja: nic }));
 }
 const osnova: StanjeNamestitve = {
   namescen: false,
@@ -26,6 +26,7 @@ const osnova: StanjeNamestitve = {
   napaka: null,
   naslov: null,
   razlicica: "3.8.54",
+  nadgradnja: null,
 };
 
 describe("OmniRouteNamestitev", () => {
@@ -60,5 +61,20 @@ describe("OmniRouteNamestitev", () => {
     expect(napaka).toContain("Prenos: ni uspelo");
     const ok = izris({ ...osnova, namescen: true, tece: true, pripravljeno: true, koraki: osnova.koraki.map((k) => ({ ...k, stanje: "uspeh" as const })) }, false);
     expect(ok).toContain("OmniRoute je pripravljen.");
+  });
+
+  it("NALOGA-97e: nadgradnja brez odgovora: vprasanje z razlicico in velikostjo, Ne je prvi gumb; po Ne samo vrstica s Posodobi zdaj", () => {
+    const nad = { razlicica: "3.8.54", velikostGb: 3 };
+    const vpr = izris({ ...osnova, namescen: true, tece: true, nadgradnja: { ...nad, odlocitev: null } }, false);
+    expect(vpr).toContain("Na voljo je nova različica OmniRoute 3.8.54 (prenos približno 3 GB). Jo prenesem in namestim?");
+    expect(vpr.indexOf(">Ne<")).toBeGreaterThan(-1);
+    expect(vpr.indexOf(">Ne<")).toBeLessThan(vpr.indexOf("Da, prenesi"));
+    const ne = izris({ ...osnova, namescen: true, tece: true, nadgradnja: { ...nad, odlocitev: "ne" } }, false);
+    expect(ne).not.toContain("Jo prenesem");
+    expect(ne).toContain("Posodobitev OmniRoute 3.8.54 ste zavrnili");
+    expect(ne).toContain("Posodobi zdaj");
+    const da = izris({ ...osnova, namescen: true, tece: true, nadgradnja: { ...nad, odlocitev: "da" } }, false);
+    expect(da).not.toMatch(/Jo prenesem|Posodobi zdaj/);
+    expect(izris({ ...osnova, namescen: true, vTeku: true, nadgradnja: { ...nad, odlocitev: null } }, false)).not.toContain("Jo prenesem");
   });
 });

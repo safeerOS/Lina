@@ -30,6 +30,8 @@ import {
   zazeniObZagonu,
   type Odvisnosti,
 } from "./omniroute-namestitev.server.ts";
+// imenski uvoz: rdeci tek na kodi brez odlociNadgradnjo pade na trditvi, ne na uvozu
+import * as N from "./omniroute-namestitev.server.ts";
 import ZAKLEP from "./omniroute-zaklep.json" with { type: "json" };
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-n31n-"));
@@ -113,6 +115,11 @@ async function nova(): Promise<{ dir: string; token: string }> {
 
 function json<T>(p: string): T {
   return JSON.parse(readFileSync(p, "utf8")) as T;
+}
+
+/** NALOGA-97e: lastnik je na vprasanje o nadgradnji (ta zaklep) odgovoril Da. */
+function dovoliNadgradnjo(dir: string): void {
+  writeFileSync(path.join(korenOmniroute(dir), "nadgradnja-odlocitev.json"), JSON.stringify({ oznaka: OZNAKA_ZAKLEPA, odgovor: "da" }));
 }
 
 before(async () => {
@@ -424,6 +431,7 @@ describe("naloga 97d/8: nova razlicica OmniRoute v novo rezo, stara ostane, dokl
     assert.deepEqual(JSON.parse(koncano(n.dir)), { oznaka: OZNAKA_ZAKLEPA, mapa: "" }, "nova oblika oznake z odtisom zaklepa");
     await ustaviOmniroute();
     writeFileSync(path.join(korenOmniroute(n.dir), "zagoni.txt"), "");
+    dovoliNadgradnjo(n.dir);
     return n;
   }
 
@@ -514,6 +522,7 @@ describe("naloga 97d/8: najdbe slepega pregleda nadgradnje", () => {
     await pocakajNamestitev();
     await ustaviOmniroute();
     writeFileSync(path.join(korenOmniroute(n.dir), "koncano"), "3.8.40\n");
+    dovoliNadgradnjo(n.dir);
     return n;
   }
 
@@ -579,6 +588,7 @@ describe("naloga 97d/8: neuspela namestitev nove reze", () => {
     await ustaviOmniroute();
     const koren = korenOmniroute(n.dir);
     writeFileSync(path.join(koren, "koncano"), "3.8.40\n");
+    dovoliNadgradnjo(n.dir);
     writeFileSync(path.join(n.dir, "pw-pade"), "1");
     try {
       await zazeniObZagonu(n.dir, odvisnosti());
@@ -608,6 +618,7 @@ describe("naloga 97e: najdbe CodeRabbita nadgradnje OmniRoute", () => {
     mkdirSync(path.join(koren, "nadgradnja"), { recursive: true });
     writeFileSync(path.join(koren, "koncano"), "3.8.40\n");
     writeFileSync(path.join(koren, "nadgradnja", "moje.txt"), "rocno");
+    dovoliNadgradnjo(n.dir); // tudi z odgovorom Da (ali brez) Lina tuje mape ne nadgradi
     await namestiOmniroute(n.token, n.dir, odvisnosti());
     await pocakajNamestitev();
     const st = await stanjeNamestitve(n.token, n.dir);
@@ -633,9 +644,9 @@ describe("naloga 97e: najdbe CodeRabbita nadgradnje OmniRoute", () => {
     await odstraniOmniroute(n.token, n.dir);
   });
 
-  for (const pot of ["zagon Line", "gumb Namesti"] as const)
+  for (const pot of ["zagon Line", "gumb Namesti", "zagon Line brez Da"] as const)
   it(`#13 (${pot}): Lina ubita sredi preklopa (sirota nove reze drzi vrata), nova namestitev ne uspe: tece stara reza`, async () => {
-    const n = await namescenaStara97e();
+    const n = await namescenaStara97e(pot !== "zagon Line brez Da");
     const koren = korenOmniroute(n.dir);
     const staraDist = await realpath(path.join(koren, "app", "node_modules", "omniroute", "dist"));
     const novaDist = path.join(koren, "nadgradnja", "app", "node_modules", "omniroute", "dist");
@@ -646,11 +657,13 @@ describe("naloga 97e: najdbe CodeRabbita nadgradnje OmniRoute", () => {
       writeFileSync(path.join(koren, "streznik.pid"), String(sirota.pid));
       for (let i = 0; i < 100 && !(await fetch(`http://127.0.0.1:${vrata}/v1/models`).then(() => true, () => false)); i += 1) await new Promise((r) => setTimeout(r, 50));
       pokvarjen = true; // prenos nove razlicice ne uspe (integriteta)
-      if (pot === "zagon Line") await zazeniObZagonu(n.dir, odvisnosti());
-      else await namestiOmniroute(n.token, n.dir, odvisnosti());
+      if (pot === "gumb Namesti") await namestiOmniroute(n.token, n.dir, odvisnosti());
+      else await zazeniObZagonu(n.dir, odvisnosti());
       await pocakajNamestitev();
       const st = await stanjeNamestitve(n.token, n.dir);
-      assert.match(st.napaka ?? "", /integritete|prejšnjo/);
+      // brez Da se nic ne prenese (NALOGA-97e), sirota pa se vseeno ustavi in stara zazene
+      if (pot === "zagon Line brez Da") assert.equal(klicevNpm97e(n.dir), 1);
+      else assert.match(st.napaka ?? "", /integritete|prejšnjo/);
       assert.equal(st.tece, true, "stara reza mora teci");
       assert.equal(readFileSync(path.join(koren, "zagoni.txt"), "utf8").split("\n").filter(Boolean).at(-1), staraDist);
       const r = await fetch(`http://127.0.0.1:${vrata}/v1/models`, { headers: { authorization: `Bearer ${LAZNI_KLJUC}` } });
@@ -721,6 +734,7 @@ describe("naloga 97e: najdbe CodeRabbita nadgradnje OmniRoute", () => {
     await pocakajNamestitev();
     await ustaviOmniroute();
     writeFileSync(path.join(korenOmniroute(n.dir), "koncano"), "3.8.40\n");
+    dovoliNadgradnjo(n.dir);
     writeFileSync(path.join(n.dir, zastavica), "1");
     try {
       await namestiOmniroute(n.token, n.dir, odvisnosti());
@@ -801,6 +815,7 @@ describe("naloga 97e: najdbe CodeRabbita nadgradnje OmniRoute", () => {
     assert.match((await stanjeNamestitve(n.token, n.dir)).napaka ?? "", /ključa/);
     await ustaviOmniroute();
     writeFileSync(path.join(korenOmniroute(n.dir), "koncano"), "3.8.40\n");
+    dovoliNadgradnjo(n.dir);
     await namestiOmniroute(n.token, n.dir, odvisnosti());
     await pocakajNamestitev();
     const st = await stanjeNamestitve(n.token, n.dir);
@@ -813,13 +828,69 @@ describe("naloga 97e: najdbe CodeRabbita nadgradnje OmniRoute", () => {
   });
 });
 
+describe("NALOGA-97e, odlocitev lastnika: nadgradnja OmniRoute (~3 GB) samo z odgovorom Da", () => {
+  it("brez odgovora: ob zagonu Line se nic ne prenese, stara tece, stanje ponudi vprasanje z velikostjo", async () => {
+    const n = await namescenaStara97e(false);
+    await zazeniObZagonu(n.dir, odvisnosti());
+    await pocakajNamestitev();
+    assert.equal(klicevNpm97e(n.dir), 1, "nadgradnja se ne sme zaceti sama");
+    const st = await stanjeNamestitve(n.token, n.dir);
+    assert.equal(st.tece, true, "stara tece");
+    assert.equal(readFileSync(path.join(korenOmniroute(n.dir), "koncano"), "utf8"), "3.8.40\n");
+    assert.deepEqual(st.nadgradnja, { razlicica: OMNIROUTE_RAZLICICA, velikostGb: 3, odlocitev: null });
+    // gumb »Zaženi« (OmniRoute ne tece) tudi ne prenese nicesar
+    await ustaviOmniroute();
+    await namestiOmniroute(n.token, n.dir, odvisnosti());
+    await pocakajNamestitev();
+    assert.equal(klicevNpm97e(n.dir), 1, "zagon ni soglasje za prenos");
+    assert.equal((await stanjeNamestitve(n.token, n.dir)).tece, true);
+    await ustaviOmniroute();
+    await odstraniOmniroute(n.token, n.dir);
+  });
+
+  it("Ne: zapomnjeno, ob naslednjih zagonih brez vprasanja in brez prenosa; Da (spremenjeno v Mozganih): nadgradnja zdaj", async () => {
+    const n = await namescenaStara97e(false);
+    const ne = await N.odlociNadgradnjo(n.token, false, n.dir, odvisnosti());
+    assert.equal(ne.nadgradnja?.odlocitev, "ne");
+    for (let i = 0; i < 2; i += 1) {
+      await ustaviOmniroute();
+      await zazeniObZagonu(n.dir, odvisnosti());
+      await pocakajNamestitev();
+    }
+    assert.equal(klicevNpm97e(n.dir), 1);
+    assert.equal((await stanjeNamestitve(n.token, n.dir)).nadgradnja?.odlocitev, "ne");
+    await N.odlociNadgradnjo(n.token, true, n.dir, odvisnosti());
+    await pocakajNamestitev();
+    assert.equal(klicevNpm97e(n.dir), 2);
+    const st = await stanjeNamestitve(n.token, n.dir);
+    assert.equal(st.napaka, null);
+    assert.equal(st.nadgradnja, null, "po nadgradnji ni vec vprasanja");
+    assert.equal(JSON.parse(readFileSync(path.join(korenOmniroute(n.dir), "koncano"), "utf8")).mapa, "nadgradnja");
+    await assert.rejects(N.odlociNadgradnjo("napacen-zeton", true, n.dir, odvisnosti()));
+    await ustaviOmniroute();
+    await odstraniOmniroute(n.token, n.dir);
+  });
+
+  it("odgovor za drug zaklep (starejsa Lina) ne velja: vprasanje znova", async () => {
+    const n = await namescenaStara97e(false);
+    writeFileSync(path.join(korenOmniroute(n.dir), "nadgradnja-odlocitev.json"), JSON.stringify({ oznaka: "3.8.40+star", odgovor: "da" }));
+    await zazeniObZagonu(n.dir, odvisnosti());
+    await pocakajNamestitev();
+    assert.equal(klicevNpm97e(n.dir), 1);
+    assert.equal((await stanjeNamestitve(n.token, n.dir)).nadgradnja?.odlocitev, null);
+    await ustaviOmniroute();
+    await odstraniOmniroute(n.token, n.dir);
+  });
+});
+
 const klicevNpm97e = (dir: string) => json<unknown[]>(path.join(korenOmniroute(dir), "npm-klici.json")).length;
-async function namescenaStara97e() {
+async function namescenaStara97e(da = true) {
   await ustaviOmniroute();
   const n = await nova();
   await namestiOmniroute(n.token, n.dir, odvisnosti());
   await pocakajNamestitev();
   await ustaviOmniroute();
   writeFileSync(path.join(korenOmniroute(n.dir), "koncano"), "3.8.40\n");
+  if (da) dovoliNadgradnjo(n.dir);
   return n;
 }

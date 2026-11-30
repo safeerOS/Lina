@@ -855,6 +855,16 @@ export const namestiOmnirouteFn = createServerFn({ method: "POST" }).handler(asy
   return namestiOmniroute(await sessionToken());
 });
 
+/** NALOGA-97e (lastnik 30. 11. 2026): odgovor Da/Ne na nadgradnjo OmniRoute (~3 GB); brez Da se nic ne prenese. Samo lastnik, ni v POTI_ODDALJENO. */
+export const odlociNadgradnjoOmnirouteFn = createServerFn({ method: "POST" })
+  .validator((data: { da?: unknown }) => ({ da: data?.da === true }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { odlociNadgradnjo } = await import("./omniroute-namestitev.server.ts");
+    return odlociNadgradnjo(await sessionToken(), data.da);
+  });
+
 export const odstraniOmnirouteFn = createServerFn({ method: "POST" }).handler(async () => {
   noStore();
   clearLegacyCookie();

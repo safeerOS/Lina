@@ -75,6 +75,13 @@ type Koncano = { oznaka: string; mapa: "" | typeof NADGRADNJA; staraOblika: bool
 const NEUSPELA = "nadgradnja-neuspela";
 /** Neuspela nadgradnja se ob zagonu Line ponovi sele po toliko casa (vsak poskus je ~3 GB prenosa in kratka prekinitev). */
 const NEUSPELA_PRESKOK_MS = 7 * 24 * 60 * 60_000;
+/**
+ * NALOGA-97e, odlocitev lastnika 30. 11. 2026: nadgradnja ob zagonu Line NE tece brez vprasanja. Odgovor (da/ne) za ta zaklep je v tej
+ * datoteki (koren z oznako Line); brez »da« se nic ne prenese. Nov zaklep (nova Lina) vprasa znova.
+ */
+const ODLOCITEV = "nadgradnja-odlocitev.json";
+/** Priblizen prenos nadgradnje, ki ga Lina pokaze v vprasanju (izmerjeno 26. 11. 2026: app ~2,9 GB + brskalnik). */
+export const VELIKOST_NADGRADNJE_GB = 3;
 /** Nadgradnja pocaka konec klica najvec toliko (zapis aktivnega klica brez konca ne sme ustaviti nadgradnje za vedno). */
 const NAJDLJE_CAKANJA_KLICA_MS = 60 * 60_000;
 const SKRIVNOSTI = "omniroute-lokalno.json";
@@ -96,6 +103,8 @@ export type StanjeNamestitve = {
   napaka: string | null;
   naslov: string | null;
   razlicica: string;
+  /** NALOGA-97e: namescena razlicica ni ta iz zaklepa te Line; odlocitev null = se ni vprasano (vmesnik vprasa Da/Ne, privzeto Ne). */
+  nadgradnja: { razlicica: string; velikostGb: number; odlocitev: "da" | "ne" | null } | null;
 };
 
 export type Odvisnosti = {
@@ -719,7 +728,8 @@ async function potek(token: string | null, root: string, odv: Odvisnosti): Promi
     if (!koncano) {
       await namestiDatoteke(root, odv, korak);
       await zapisiKoncano(koren, "");
-    } else if (!ujemaZaklep(koncano)) {
+    } else if (!ujemaZaklep(koncano) && (await preberiOdlocitev(koren)) === "da") {
+      // NALOGA-97e: nadgradnja samo z lastnikovim »Da« (odlociNadgradnjo); gumb »Zaženi« zastarele namestitve ne prenese nicesar
       await nadgradi(root, odv, koncano, korak);
     } else {
       nastavi("prenos", "uspeh");
@@ -757,6 +767,8 @@ export async function stanjeNamestitve(token: string | null, dir?: string): Prom
   await requireOwner(token, root);
   const s = g();
   const tece = !!s.otrok && s.otrok.exitCode === null && s.otrok.signalCode === null;
+  const koren = path.join(root, MAPA);
+  const k = existsSync(path.join(koren, OZNAKA)) ? await preberiKoncano(koren) : null;
   return {
     namescen: existsSync(path.join(root, MAPA, OZNAKA)),
     tece,
@@ -766,7 +778,29 @@ export async function stanjeNamestitve(token: string | null, dir?: string): Prom
     napaka: s.napaka,
     naslov: tece || s.pripravljeno ? naslovLokalnega(s.vrata) : null,
     razlicica: OMNIROUTE_RAZLICICA,
+    nadgradnja: k && !ujemaZaklep(k) ? { razlicica: OMNIROUTE_RAZLICICA, velikostGb: VELIKOST_NADGRADNJE_GB, odlocitev: await preberiOdlocitev(koren) } : null,
   };
+}
+
+/** Odgovor lastnika na nadgradnjo za TA zaklep (drug zaklep = se ni vprasano). */
+async function preberiOdlocitev(koren: string): Promise<"da" | "ne" | null> {
+  const j = await readFile(path.join(koren, ODLOCITEV), "utf8").then((b) => JSON.parse(b) as { oznaka?: unknown; odgovor?: unknown }, () => null);
+  return j?.oznaka === OZNAKA_ZAKLEPA && (j.odgovor === "da" || j.odgovor === "ne") ? j.odgovor : null;
+}
+
+/**
+ * NALOGA-97e (lastnik 30. 11. 2026): odgovor na »Na voljo je nova razlicica OmniRoute ... Jo prenesem?«. Ne = stara ostane, nic se ne
+ * prenese in vprasanje se ob zagonu ne ponavlja; Da = nadgradnja zdaj (in ob zagonu, ce bi bila prekinjena). Spremenljivo v Mozganih.
+ */
+export async function odlociNadgradnjo(token: string | null, da: boolean, dir?: string, odv: Odvisnosti = privzeteOdvisnosti()): Promise<StanjeNamestitve> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  const koren = path.join(root, MAPA);
+  if (!existsSync(path.join(koren, OZNAKA))) throw new Error("Lina tega OmniRoute ni namestila.");
+  const zacasna = path.join(koren, `${ODLOCITEV}.zacasno`);
+  await writeFile(zacasna, `${JSON.stringify({ oznaka: OZNAKA_ZAKLEPA, odgovor: da ? "da" : "ne" })}\n`, { mode: 0o600 });
+  await zamenjajDatoteko(zacasna, path.join(koren, ODLOCITEV));
+  return da ? namestiOmniroute(token, dir, odv) : stanjeNamestitve(token, dir);
 }
 
 /**
@@ -866,6 +900,8 @@ export async function zazeniObZagonu(dir?: string, odv: Odvisnosti = privzeteOdv
   s.vTeku = (async () => {
     const koncano = await preberiKoncano(path.join(root, MAPA));
     if (!koncano || ujemaZaklep(koncano)) return;
+    // NALOGA-97e (lastnik 30. 11. 2026): brez lastnikovega »Da« za ta zaklep se ob zagonu nic ne prenese (vmesnik vprasa, privzeto Ne)
+    if ((await preberiOdlocitev(path.join(root, MAPA))) !== "da") return;
     // drugi slepi krog #1: gumb se ob tekoci stari razlicici ne pokaze, zato preskok samo NEUSPELA_PRESKOK_MS in z vidnim sporocilom
     const neuspela = path.join(root, MAPA, NEUSPELA);
     const cas = (await lstat(neuspela).catch(() => null))?.mtimeMs ?? 0;
