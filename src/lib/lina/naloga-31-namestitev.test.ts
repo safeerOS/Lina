@@ -289,16 +289,18 @@ describe("naloga 31: Lina namesti OmniRoute (nadomestni register)", () => {
     try {
       await namestiOmniroute(n.token, n.dir, odvisnosti());
       await pocakajNamestitev();
+      const st = await stanjeNamestitve(n.token, n.dir);
+      assert.equal(st.pripravljeno, false);
+      assert.equal(st.koraki[1]?.stanje, "napaka");
+      assert.match(String(st.napaka), /ne ujema s pričakovano vsoto/);
+      assert.equal(existsSync(path.join(korenOmniroute(n.dir), "brskalniki", "chromium_headless_shell-1234")), false);
+      assert.equal(existsSync(path.join(korenOmniroute(n.dir), "pw-klic.json")), true, "kontrola: playwright je tekel");
     } finally {
       rmSync(zastavica);
+      // tudi ob padcu (rdeci tek: namestitev uspe) ustavi in odstrani, da naslednji preizkusi ne dobijo tecega OmniRoute
+      await ustaviOmniroute();
+      await odstraniOmniroute(n.token, n.dir).catch(() => undefined);
     }
-    const st = await stanjeNamestitve(n.token, n.dir);
-    assert.equal(st.pripravljeno, false);
-    assert.equal(st.koraki[1]?.stanje, "napaka");
-    assert.match(String(st.napaka), /ne ujema s pričakovano vsoto/);
-    assert.equal(existsSync(path.join(korenOmniroute(n.dir), "brskalniki", "chromium_headless_shell-1234")), false);
-    assert.equal(existsSync(path.join(korenOmniroute(n.dir), "pw-klic.json")), true, "kontrola: playwright je tekel");
-    await odstraniOmniroute(n.token, n.dir);
   });
 
   it("odstrani zavrne, ce je OmniRoute izbran za klice", async () => {
