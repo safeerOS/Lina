@@ -5,7 +5,7 @@
  * brez soglasja za klice, odstrani samo svojo mapo. Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdtemp, realpath } from "node:fs/promises";
@@ -623,6 +623,37 @@ describe("naloga 97e: najdbe CodeRabbita nadgradnje OmniRoute", () => {
     const st = await stanjeNamestitve(n.token, n.dir);
     assert.equal(st.napaka, null);
     assert.equal(JSON.parse(readFileSync(path.join(korenOmniroute(n.dir), "koncano"), "utf8")).mapa, "nadgradnja");
+    await ustaviOmniroute();
+    await odstraniOmniroute(n.token, n.dir);
+  });
+
+  for (const pot of ["zagon Line", "gumb Namesti"] as const)
+  it(`#13 (${pot}): Lina ubita sredi preklopa (sirota nove reze drzi vrata), nova namestitev ne uspe: tece stara reza`, async () => {
+    const n = await namescenaStara97e();
+    const koren = korenOmniroute(n.dir);
+    const staraDist = await realpath(path.join(koren, "app", "node_modules", "omniroute", "dist"));
+    const novaDist = path.join(koren, "nadgradnja", "app", "node_modules", "omniroute", "dist");
+    mkdirSync(novaDist, { recursive: true });
+    writeFileSync(path.join(novaDist, "server-ws.mjs"), readFileSync(path.join(staraDist, "server-ws.mjs")));
+    const sirota = spawn(process.execPath, ["server-ws.mjs"], { cwd: novaDist, env: { PORT: String(vrata), HOSTNAME: "127.0.0.1", HOME: path.join(koren, "dom"), INITIAL_PASSWORD: "x" }, stdio: "ignore" });
+    try {
+      writeFileSync(path.join(koren, "streznik.pid"), String(sirota.pid));
+      for (let i = 0; i < 100 && !(await fetch(`http://127.0.0.1:${vrata}/v1/models`).then(() => true, () => false)); i += 1) await new Promise((r) => setTimeout(r, 50));
+      pokvarjen = true; // prenos nove razlicice ne uspe (integriteta)
+      if (pot === "zagon Line") await zazeniObZagonu(n.dir, odvisnosti());
+      else await namestiOmniroute(n.token, n.dir, odvisnosti());
+      await pocakajNamestitev();
+      const st = await stanjeNamestitve(n.token, n.dir);
+      assert.match(st.napaka ?? "", /integritete|prejšnjo/);
+      assert.equal(st.tece, true, "stara reza mora teci");
+      assert.equal(readFileSync(path.join(koren, "zagoni.txt"), "utf8").split("\n").filter(Boolean).at(-1), staraDist);
+      const r = await fetch(`http://127.0.0.1:${vrata}/v1/models`, { headers: { authorization: `Bearer ${LAZNI_KLJUC}` } });
+      assert.equal(r.status, 200);
+      assert.notEqual(sirota.exitCode ?? sirota.signalCode, null, "sirota nove reze ustavljena");
+    } finally {
+      pokvarjen = false;
+      sirota.kill("SIGKILL");
+    }
     await ustaviOmniroute();
     await odstraniOmniroute(n.token, n.dir);
   });

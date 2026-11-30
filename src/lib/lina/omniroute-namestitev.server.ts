@@ -449,6 +449,16 @@ async function ustaviSiroto(koren: string, reze?: readonly string[]): Promise<vo
   }
 }
 
+/**
+ * CodeRabbit 97d #13: Lina je bila ubita po zagonu nove reze in pred zapisom oznake - sirota druge reze drzi vrata in ni prevzeta kot
+ * aktivna reza. Ustavi jo (samo nas proces iz druge reze), da se lahko zazene reza iz trajne oznake.
+ */
+async function ustaviSirotoDrugeReze(root: string): Promise<void> {
+  const koren = path.join(root, MAPA);
+  const k = await preberiKoncano(koren);
+  if (k) await ustaviSiroto(koren, [mapaReze(koren, k.mapa === "" ? NADGRADNJA : "")]);
+}
+
 /** Zazene OmniRoute, ki ga je namestila Lina (ce se ne tece), in pocaka, da odgovori. Hkratni klici dobijo isti zagon. */
 function zazeniNamescenega(root: string, odv: Odvisnosti, mapa?: Koncano["mapa"]): Promise<Skrivnosti> {
   const s = g();
@@ -620,6 +630,8 @@ async function nadgradi(root: string, odv: Odvisnosti, k: Koncano, nastavi: (k: 
   if (!existsSync(path.join(koren, OZNAKA))) throw new NapakaNamestitve(`Mapa ${koren} že obstaja in je ni ustvarila Lina, zato je Lina ne uporabi.`);
   // drugi slepi krog #3: sirota nove reze (Lina ubita sredi prejsnjega preklopa) bi drzala vrata; stara reza, ki tece, ostane
   await ustaviSiroto(koren, [mapaReze(koren, nova)]);
+  // CodeRabbit 97d #13: med prenosom mora streci stara reza (iz trajne oznake), tudi ce je vrata do zdaj drzala sirota
+  await zazeniNamescenega(root, odv, k.mapa).catch(() => undefined);
   await pocistiRezo(koren, nova);
   try {
     await namestiDatoteke(root, odv, nastavi, nova);
@@ -827,6 +839,7 @@ export async function zazeniObZagonu(dir?: string, odv: Odvisnosti = privzeteOdv
   const p = await readJsonFile<{ ponudniki?: Record<string, unknown> }>(root, "ponudniki.json");
   const k = await readJsonFile<{ provider?: unknown }>(root, "kljuci.json");
   if (!p?.ponudniki?.omniroute && k?.provider !== "omniroute") return;
+  await ustaviSirotoDrugeReze(root);
   await zazeniNamescenega(root, odv).catch(() => undefined);
   // naloga 97d/8: namescena razlicica ni ta iz zaklepa te Line - nadgradnja v ozadju (stara tece, dokler nova ne odgovori); isti zapor kot namestitev
   const s = g();
