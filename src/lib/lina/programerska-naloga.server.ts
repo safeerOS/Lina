@@ -64,6 +64,8 @@ export type OdvisnostiNaloge = {
   imeModela?: string;
   /** Zagon preizkusov v omejeni mapi; privzeto node --test v peskovniku. */
   zazeni?: (mapa: string, datoteke: string[]) => Promise<IzidZagona | { napaka: string }>;
+  /** NALOGA-100c A17: poskusni zagon peskovnika PRED prvim klicem modela; vrne vzrok ali null. Privzeto samo s privzetim zagonom. */
+  preveriPeskovnik?: () => Promise<string | null>;
   dom?: string;
   meje?: () => Promise<Meje>;
   ura?: () => number;
@@ -194,12 +196,14 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
   const zacetek = ura();
   const meja = Math.max(1, odv.najvecObratov ?? NAJVEC_OBRATOV);
   const zazeni = odv.zazeni ?? ((m: string, d: string[]) => privzetZagon(odv.root, m, d, odv.dom));
+  const preveri = odv.preveriPeskovnik ?? (odv.zazeni ? null : () => preveriPrivzetZagon(odv.root, mapa, odv.dom));
   const datoteke = new Map<string, string>();
   let povratna = "";
   let zadnji: ReturnType<typeof povzetekPreizkusov> & { izpis: string; koda: number; datotek: number } = { preizkusov: 0, uspelih: 0, padlih: 0, uspelo: false, brezPreizkusov: [], izpis: "", koda: -1, datotek: 0 };
   let obratov = 0;
-  let ustavljeno: string | null = null;
-  for (let obrat = 1; obrat <= meja; obrat++) {
+  // NALOGA-100c A17: peskovnik, ki se ne zazene, ne porabi obratov modela (napaka bwrap ni padec preizkusa)
+  let ustavljeno: string | null = preveri ? await preveri() : null;
+  for (let obrat = 1; obrat <= meja && !ustavljeno; obrat++) {
     obratov = obrat;
     const trenutne = [...datoteke].map(([ime, v]) => `=== DATOTEKA: ${ime} ===\n${v}=== KONEC ===`).join("\n");
     const besedilo = obrat === 1
@@ -262,8 +266,30 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
   return { mapa, uspelo: zadnji.uspelo, obratov, preizkusov: zadnji.preizkusov, uspelih: zadnji.uspelih, casMs, datoteke: imena, besedilo };
 }
 
-/** Privzeti zagon: node --test (TAP) v peskovniku brez omrezja; brez peskovnika ali brez Node se NE pozene. */
-async function privzetZagon(root: string | undefined, mapa: string, preizkusi: string[], dom?: string): Promise<IzidZagona | { napaka: string }> {
+/**
+ * NALOGA-100c A2: meje kode modela poleg roka in kopice V8 - pomnilnik ZUNAJ kopice (Buffer, ArrayBuffer, WebAssembly: prlimit --data),
+ * CPU, najvecja datoteka; s systemd --user tudi skupni pomnilnik enote (tudi tmpfs /tmp) in stevilo procesov (TasksMax).
+ * Brez prlimit se koda ne pozene (fail-closed). shortcut: brez uporabniskega systemd ni meje stevila procesov (RLIMIT_NPROC steje vse
+ * procese lastnika); nadgradnja ob prvem sistemu brez systemd --user.
+ */
+export const MEJA_POMNILNIKA_MB = 1024;
+const NAJVEC_PROCESOV = 64;
+const MEJA_CPU_S = 120;
+let predponaSystemd: Promise<string[]> | null = null;
+/** systemd-run --user --scope z mejami, ce uporabniski systemd zares zazene enoto; sicer [] (meje prlimit ostanejo). */
+function omejitevEnote(najdi: (ime: string) => string | null): Promise<string[]> {
+  predponaSystemd ??= (async () => {
+    const sr = najdi("systemd-run");
+    if (!sr) return [];
+    const p = [sr, "--user", "--scope", "--quiet", "-p", `MemoryMax=${MEJA_POMNILNIKA_MB}M`, "-p", "MemorySwapMax=0", "-p", `TasksMax=${NAJVEC_PROCESOV}`, "--"];
+    const ok = await new Promise<boolean>((r) => execFile(p[0]!, [...p.slice(1), "/bin/true"], { timeout: 10_000, windowsHide: true }, (e) => r(!e)));
+    return ok ? p : [];
+  })();
+  return predponaSystemd;
+}
+
+/** Ukaz za zagon [program] z Node v peskovniku z mejami; mapa je v peskovniku SAMO ZA BRANJE (NALOGA-100c CR7/A16). */
+async function ukazVPeskovniku(root: string | undefined, mapa: string, dom: string | undefined, program: string[]): Promise<{ ukaz: string[]; node: string; okolje: Record<string, string> } | { napaka: string }> {
   const { najdiNaPoti, ovojPeskovnikaZaMapo } = await import("./claude-naloge.server.ts");
   const { resolveDataDir } = await import("./store.server.ts");
   const najden = najdiNaPoti("node");
@@ -272,17 +298,42 @@ async function privzetZagon(root: string | undefined, mapa: string, preizkusi: s
   if (!node) return { napaka: "programa node ni na poti, zato preizkusov ne morem pognati" };
   // slepi pregled 100a #1: dom je v peskovniku prazen (izpis gre modelu); Node pod domom (nvm) samo za branje
   const domPot = path.resolve(dom ?? homedir());
-  const ovoj = await ovojPeskovnikaZaMapo(resolveDataDir(root), {}, mapa, { skrijDom: domPot, beri: [path.dirname(path.dirname(node))] });
+  // NALOGA-100c CR7/A16: koda preizkusov ne pise v mapo (disk doma, podtaknjene .envrc/.git/hooks); zapisljiv je samo tmpfs /tmp
+  const ovoj = await ovojPeskovnikaZaMapo(resolveDataDir(root), {}, mapa, { skrijDom: domPot, beri: [path.dirname(path.dirname(node))], samoBranje: true });
   if (!ovoj) return { napaka: "peskovnik (bubblewrap) ni na voljo, zato kode ne poganjam (brez peskovnika Lina kode ne izvaja)" };
-  // slepi pregled 100a #7: najvecja datoteka (prlimit --fsize), ce je prlimit na voljo
   const prlimit = najdiNaPoti("prlimit");
-  const args = [...ovoj.slice(1), ...(prlimit ? [prlimit, `--fsize=${NAJVEC_BAJTOV_ZAPISA}`] : []), node, `--max-old-space-size=${MEJA_KOPICE_MB}`, "--experimental-strip-types", "--disable-warning=ExperimentalWarning", "--test", "--test-reporter=tap", ...preizkusi];
+  if (!prlimit) return { napaka: "program prlimit ni na voljo, zato kode brez meje pomnilnika ne poganjam" };
+  const meje = [prlimit, `--fsize=${NAJVEC_BAJTOV_ZAPISA}`, `--data=${MEJA_POMNILNIKA_MB * 1024 * 1024}`, `--cpu=${MEJA_CPU_S}`, "--core=0"];
+  const enota = await omejitevEnote(najdiNaPoti);
+  // systemd-run potrebuje vodilo uporabnika; v peskovnik ta naslova ne gresta (osnovaPeskovnika odstrani DBUS_SESSION_BUS_ADDRESS)
+  const okolje: Record<string, string> = {};
+  for (const k of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] as const) if (enota.length && process.env[k]) okolje[k] = process.env[k]!;
+  const brezVodila = [...ovoj.slice(0, -1), "--unsetenv", "XDG_RUNTIME_DIR", "--unsetenv", "DBUS_SESSION_BUS_ADDRESS", ovoj.at(-1)!];
+  return { ukaz: [...enota, ...brezVodila, ...meje, node, `--max-old-space-size=${MEJA_KOPICE_MB}`, ...program], node, okolje };
+}
+
+function zazeniUkaz(u: { ukaz: string[]; node: string; okolje: Record<string, string> }, mapa: string, rok: number): Promise<IzidZagona> {
+  const { ukaz, node } = u;
   return new Promise((koncaj) => {
-    execFile(ovoj[0]!, args, { cwd: mapa, env: { HOME: mapa, LANG: "C.UTF-8", PATH: `/usr/bin:/bin:${path.dirname(node)}` }, timeout: ROK_PREIZKUSOV_MS, maxBuffer: 2_000_000, windowsHide: true }, (e, stdout, stderr) => {
+    execFile(ukaz[0]!, ukaz.slice(1), { cwd: mapa, env: { ...u.okolje, HOME: mapa, LANG: "C.UTF-8", PATH: `/usr/bin:/bin:${path.dirname(node)}` }, timeout: rok, maxBuffer: 2_000_000, windowsHide: true }, (e, stdout, stderr) => {
       const koda = e ? (typeof (e as { code?: unknown }).code === "number" ? ((e as { code: number }).code || 1) : 1) : 0;
       koncaj({ koda, izpis: stdout, stderr });
     });
   });
+}
+
+/** Privzeti zagon: node --test (TAP) v peskovniku brez omrezja; brez peskovnika, prlimit ali Node se NE pozene. */
+async function privzetZagon(root: string | undefined, mapa: string, preizkusi: string[], dom?: string): Promise<IzidZagona | { napaka: string }> {
+  const u = await ukazVPeskovniku(root, mapa, dom, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "--test", "--test-reporter=tap", ...preizkusi]);
+  return "napaka" in u ? u : zazeniUkaz(u, mapa, ROK_PREIZKUSOV_MS);
+}
+
+/** NALOGA-100c A17: isti ukaz z »node -e 0« (bwrap, prlimit, systemd, Node) - vzrok ali null. */
+async function preveriPrivzetZagon(root: string | undefined, mapa: string, dom?: string): Promise<string | null> {
+  const u = await ukazVPeskovniku(root, mapa, dom, ["-e", "0"]);
+  if ("napaka" in u) return u.napaka;
+  const z = await zazeniUkaz(u, mapa, 30_000);
+  return z.koda === 0 ? null : `peskovnik se ne zažene (koda ${z.koda}${z.stderr ? `: ${z.stderr.replace(/\s+/g, " ").slice(0, 160)}` : ""})`;
 }
 
 // ------------------------------------------------------------------ vstop iz pogovora (asistent-pogovor.server.ts)

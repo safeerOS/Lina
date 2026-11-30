@@ -331,9 +331,45 @@ describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/b
     writeFileSync(skrivnost, "ZASEBNO-100a");
     const p = await pripraviMapo({ mapa: `${dom}/naloga` }, { dom, meje: { prepovedane: [], podatki: dir } });
     assert.ok(p.ok);
-    const preizkus = `import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { existsSync, writeFileSync } from "node:fs";\ntest("dom", () => { assert.equal(existsSync(${JSON.stringify(skrivnost)}), false); assert.equal(existsSync(${JSON.stringify(path.join(process.cwd(), "package.json"))}), false); writeFileSync("v-mapi.txt", "ok"); });\n`;
+    // NALOGA-100c CR7/A16: mapa je v peskovniku SAMO ZA BRANJE (zapis bi polnil disk doma in pustil podtaknjene datoteke); /tmp je zapisljiv
+    const preizkus = `import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { existsSync, writeFileSync } from "node:fs";\ntest("dom", () => { assert.equal(existsSync(${JSON.stringify(skrivnost)}), false); assert.equal(existsSync(${JSON.stringify(path.join(process.cwd(), "package.json"))}), false); assert.throws(() => writeFileSync("v-mapi.txt", "x"), /EROFS|EACCES/); writeFileSync("/tmp/v-tmp.txt", "ok"); });\n`;
     const izid = await izvediProgramerskoNalogo(KRATKA, p.ok ? p.mapa : "", { root: dir, dom, model: async () => ({ ok: true, text: `=== DATOTEKA: dom.test.ts ===\n${preizkus}=== KONEC ===` }) });
     assert.equal(izid.uspelo, true, izid.besedilo);
-    assert.equal(readFileSync(path.join(p.ok ? p.mapa : "", "v-mapi.txt"), "utf8"), "ok", "omejena mapa je zapisljiva");
+    assert.equal(existsSync(path.join(p.ok ? p.mapa : "", "v-mapi.txt")), false, "koda preizkusov v mapo ne pise");
+  });
+
+  it("NALOGA-100c A2: koda preizkusov ne preseze meje pomnilnika zunaj kopice (Buffer)", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "pesk3-d-"));
+    const dom = await mkdtemp(path.join(KOREN, "pesk3-dom-"));
+    const p = await pripraviMapo({ mapa: `${dom}/naloga` }, { dom, meje: { prepovedane: [], podatki: dir } });
+    assert.ok(p.ok);
+    // 1,3 GB v kosih po 100 MB (izven kopice V8: --max-old-space-size tega ne omeji)
+    const preizkus = `import { test } from "node:test";\ntest("pomnilnik", () => { const a = []; for (let i = 0; i < 13; i++) a.push(Buffer.alloc(100_000_000, 1)); });\n`;
+    const izid = await izvediProgramerskoNalogo(KRATKA, p.ok ? p.mapa : "", { root: dir, dom, najvecObratov: 1, model: async () => ({ ok: true, text: `=== DATOTEKA: pomnilnik.test.ts ===\n${preizkus}=== KONEC ===` }) });
+    assert.equal(izid.uspelo, false, izid.besedilo);
+    assert.match(izid.besedilo, /Zadnji tek: uspelo 0 od 1 preizkusov/, "preizkus je tekel in padel zaradi meje (ne zaradi peskovnika)");
+  });
+
+  it("NALOGA-100c A2: stevilo procesov je omejeno (TasksMax, ce je systemd --user na voljo)", { skip: !existsSync("/usr/bin/systemd-run") && "ni systemd-run" }, async () => {
+    const dir = await mkdtemp(path.join(KOREN, "pesk4-d-"));
+    const dom = await mkdtemp(path.join(KOREN, "pesk4-dom-"));
+    const p = await pripraviMapo({ mapa: `${dom}/naloga` }, { dom, meje: { prepovedane: [], podatki: dir } });
+    assert.ok(p.ok);
+    const preizkus = `import { test } from "node:test";\nimport { spawn } from "node:child_process";\ntest("procesi", async () => { const o = []; for (let i = 0; i < 150; i++) o.push(new Promise((r, n) => { const c = spawn("sleep", ["1"]); c.on("error", n); c.on("exit", r); })); await Promise.all(o); });\n`;
+    const izid = await izvediProgramerskoNalogo(KRATKA, p.ok ? p.mapa : "", { root: dir, dom, najvecObratov: 1, model: async () => ({ ok: true, text: `=== DATOTEKA: procesi.test.ts ===\n${preizkus}=== KONEC ===` }) });
+    assert.equal(izid.uspelo, false, izid.besedilo);
+    assert.match(izid.besedilo, /Zadnji tek: uspelo 0 od 1 preizkusov/, "preizkus je tekel in padel zaradi meje procesov");
+  });
+
+  it("NALOGA-100c A17: peskovnik, ki se ne zazene, ustavi nalogo PRED prvim klicem modela", async () => {
+    const mapa = mkdtempSync(path.join(KOREN, "a17-"));
+    let klicev = 0;
+    const izid = await izvediProgramerskoNalogo(KRATKA, mapa, {
+      model: async () => (klicev++, { ok: true, text: bloki(false) }),
+      preveriPeskovnik: async () => "peskovnik (bubblewrap) se ne zazene",
+    });
+    assert.equal(klicev, 0);
+    assert.equal(izid.uspelo, false);
+    assert.match(izid.besedilo, /Ustavljeno: peskovnik \(bubblewrap\) se ne zazene/);
   });
 });

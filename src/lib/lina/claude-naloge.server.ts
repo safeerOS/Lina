@@ -814,7 +814,7 @@ async function vrhoviTujihPriklopov(): Promise<string[]> {
   return [...vrhovi];
 }
 
-export async function ovojPeskovnikaZaMapo(root: string, o: Odvisnosti, mapa: string, d: { skrijDom?: string; beri?: string[] } = {}): Promise<string[] | null> {
+export async function ovojPeskovnikaZaMapo(root: string, o: Odvisnosti, mapa: string, d: { skrijDom?: string; beri?: string[]; samoBranje?: boolean } = {}): Promise<string[] | null> {
   const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj());
   if (!bwrap) return null;
   const s = await preberi(root);
@@ -827,7 +827,7 @@ export async function ovojPeskovnikaZaMapo(root: string, o: Odvisnosti, mapa: st
   const skrij = koreni.filter((k) => !pod(k));
   const beri = dom ? (await Promise.all((d.beri ?? []).map((p) => kanonicna(p)))).filter((p): p is string => !!p && pod(p) && !preSiroko(p)) : [];
   const ukaz = [
-    bwrap, ...osnovaPeskovnika(), ...skrij.flatMap((k) => ["--tmpfs", k]), ...beri.flatMap((p) => ["--ro-bind", p, p]), ...(await skritoVPeskovniku(root, o, null)), "--bind", mapa, mapa, ...(await prekrij(await prepovedaneInKljuci(root, s))),
+    bwrap, ...osnovaPeskovnika(), ...skrij.flatMap((k) => ["--tmpfs", k]), ...beri.flatMap((p) => ["--ro-bind", p, p]), ...(await skritoVPeskovniku(root, o, null)), d.samoBranje ? "--ro-bind" : "--bind", mapa, mapa, ...(await prekrij(await prepovedaneInKljuci(root, s))),
   ];
   return [...ukaz, ...(await maskeVticnic(ukaz)), "--chdir", mapa, "--"];
 }
