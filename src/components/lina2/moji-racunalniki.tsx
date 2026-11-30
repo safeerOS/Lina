@@ -8,10 +8,21 @@ import {
   sinhronizirajKljuceMrezeFn,
   kodaZaRacunalnikFn,
   seznaniRacunalnikFn,
+  posodobiNaslovRacunalnikaFn,
 } from "@/lib/lina/functions.ts";
 import type { SeznanjenRacunalnik, StanjeMreze } from "@/lib/lina/racunalniki-mreza.server.ts";
 import { Ikona } from "./domov.tsx";
 import { t2 } from "./besedila.ts";
+
+/** NALOGA-112: izid preverbe novega naslova -> kljuc besedila (nikoli sporocilo streznika). */
+const NOV_NASLOV: Record<string, Parameters<typeof t>[0]> = {
+  zona: "mrNovNaslov_zona",
+  naslov: "mrNovNaslov_naslov",
+  "ni-seznanjen": "mrNovNaslov_niSeznanjen",
+  odtis: "mrNovNaslov_odtis",
+  nedosegljiv: "mrNovNaslov_nedosegljiv",
+  "ni-dovoljenja": "mrNovNaslov_niDovoljenja",
+};
 
 const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
 
@@ -40,6 +51,10 @@ export function MojiRacunalnikiKartica() {
   const [mojaKoda, setMojaKoda] = useState<{ niz: string; do: number } | null>(null);
   const [tujaKoda, setTujaKoda] = useState("");
 
+  // NALOGA-112 (DHCP): nov naslov seznanjenega racunalnika (preveri se po odtisu, brez nove seznanitve)
+  const [naslovZa, setNaslovZa] = useState<string | null>(null);
+  const [novNaslovRac, setNovNaslovRac] = useState("");
+
   const osvezi = useCallback(async () => {
     try {
       const s = await stanjeMrezeRacunalnikovFn();
@@ -62,8 +77,9 @@ export function MojiRacunalnikiKartica() {
       if (res.ok && stanje) {
         setStanje({ ...stanje, racunalniki: res.racunalniki });
       }
-    } catch (e) {
-      setNapaka(e instanceof Error ? e.message : t2("mrNapakaPreveri"));
+    } catch {
+      // NALOGA-112: sporocilo streznika se ne prikaze (notranjost, samo en jezik)
+      setNapaka(t2("mrNapakaPreveri"));
     } finally {
       setZaposlen(false);
     }
@@ -79,8 +95,8 @@ export function MojiRacunalnikiKartica() {
         setSporocilo(t2("mrKljuciUsklajeni").replace("{n}", String(res.uspesni.length)));
         void osvezi();
       }
-    } catch (e) {
-      setNapaka(e instanceof Error ? e.message : t2("mrNapakaUskladi"));
+    } catch {
+      setNapaka(t2("mrNapakaUskladi"));
     } finally {
       setZaposlen(false);
     }
@@ -96,8 +112,8 @@ export function MojiRacunalnikiKartica() {
         setStanje({ ...stanje, racunalniki: res.racunalniki });
         setSporocilo(t(res.obvescen ? "mrOdstranjenObvescen" : "mrOdstranjenNeobvescen"));
       }
-    } catch (e) {
-      setNapaka(e instanceof Error ? e.message : t2("mrNapakaOdstrani"));
+    } catch {
+      setNapaka(t2("mrNapakaOdstrani"));
     } finally {
       setZaposlen(false);
     }
@@ -142,6 +158,29 @@ export function MojiRacunalnikiKartica() {
     }
   }
 
+  async function poisciNaNaslovu(e: React.FormEvent, id: string) {
+    e.preventDefault();
+    if (!novNaslovRac.trim()) return;
+    setNapaka("");
+    setSporocilo("");
+    setZaposlen(true);
+    try {
+      const res = await posodobiNaslovRacunalnikaFn({ data: { id, naslov: novNaslovRac.trim() } });
+      if (res.ok) {
+        if (stanje) setStanje({ ...stanje, racunalniki: res.racunalniki });
+        setNaslovZa(null);
+        setNovNaslovRac("");
+        setSporocilo(t("mrNovNaslovOk"));
+      } else {
+        setNapaka(t(NOV_NASLOV[res.razlog] ?? "mrNovNaslov_drugo"));
+      }
+    } catch {
+      setNapaka(t("mrNovNaslov_drugo"));
+    } finally {
+      setZaposlen(false);
+    }
+  }
+
   async function dodaj(e: React.FormEvent) {
     e.preventDefault();
     if (!novoIme.trim() || !novOdtis.trim()) return;
@@ -159,7 +198,9 @@ export function MojiRacunalnikiKartica() {
           dovoliPredajo: novDovoliPredajo,
         },
       });
-      if (res.ok && stanje) {
+      if (!res.ok) {
+        setNapaka(t(`mrNapakaDodaj_${res.razlog}`));
+      } else if (stanje) {
         setStanje({ ...stanje, racunalniki: res.racunalniki });
         setNovoIme("");
         setNovNaslov("");
@@ -167,8 +208,8 @@ export function MojiRacunalnikiKartica() {
         setNovReleId("");
         setPokaziDodaj(false);
       }
-    } catch (e) {
-      setNapaka(e instanceof Error ? e.message : t2("mrNapakaDodaj"));
+    } catch {
+      setNapaka(t2("mrNapakaDodaj"));
     } finally {
       setZaposlen(false);
     }
@@ -271,6 +312,31 @@ export function MojiRacunalnikiKartica() {
                     {r.odtis.slice(0, 16)}…
                   </span>
                 </div>
+
+                {/* NALOGA-112: po spremembi naslova (DHCP) - poisci isti racunalnik na novem naslovu ali seznani znova */}
+                {r.kljuc && dosegljiv === false && (razlog === "nedosegljiv" || razlog === "odtis" || razlog === "brez-naslova") && (
+                  <div className="mt-1 flex flex-col gap-1.5">
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={() => { setNaslovZa(naslovZa === r.id ? null : r.id); setNovNaslovRac(""); }} aria-expanded={naslovZa === r.id} disabled={zaposlen} className="lina-gumb-majhen">
+                        {t("mrNovNaslov")}
+                      </button>
+                      <button type="button" onClick={() => setPokaziSeznani(true)} disabled={zaposlen} className="lina-gumb-majhen">
+                        {t("mrSeznaniZnova")}
+                      </button>
+                    </div>
+                    {naslovZa === r.id && (
+                      <form onSubmit={(e) => void poisciNaNaslovu(e, r.id)} className="flex flex-col gap-1">
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[var(--color-moss)]">{t("mrNovNaslovOpis")}</span>
+                          <input type="text" value={novNaslovRac} onChange={(e) => setNovNaslovRac(e.target.value)} className={POLJE} placeholder="192.168.1.100" autoFocus />
+                        </label>
+                        <button type="submit" disabled={zaposlen || !novNaslovRac.trim()} className="lina-gumb-majhen self-end">
+                          {t("mrNovNaslovGumb")}
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                )}
 
                 {z && z.dosegljiv && (
                   <div className="mt-1 flex gap-3 text-[var(--color-moss)]">

@@ -2281,9 +2281,13 @@ export const dodajSeznanjenRacunalnikFn = createServerFn({ method: "POST" })
     clearLegacyCookie();
     const root = resolveDataDir();
     await requireOwner(await sessionToken(), root);
-    if (typeof data?.ime !== "string" || !data.ime.trim()) throw new Error("Ime računalnika je obvezno.");
-    if (typeof data?.odtis !== "string" || !data.odtis.trim()) throw new Error("Odtis potrdila je obvezen.");
-    const { dodajAliPosodobiRacunalnik, normirajOdtis } = await import("./racunalniki-mreza.server.ts");
+    // NALOGA-112: napake vnosa kot razlog za besedilo v jeziku vmesnika (mrNapakaDodaj_<razlog>), ne sporocilo streznika
+    if (typeof data?.ime !== "string" || !data.ime.trim()) return { ok: false as const, razlog: "ime" as const };
+    if (typeof data?.odtis !== "string" || !data.odtis.trim()) return { ok: false as const, razlog: "odtis" as const };
+    const { dodajAliPosodobiRacunalnik, normirajOdtis, razlogNaslova } = await import("./racunalniki-mreza.server.ts");
+    const razlogN = typeof data.naslov === "string" && data.naslov.trim() ? razlogNaslova(data.naslov.trim()) : null;
+    if (razlogN) return { ok: false as const, razlog: razlogN };
+    if (typeof data.releId === "string" && data.releId.trim() && !/^[A-Za-z0-9_-]{4,128}$/.test(data.releId.trim())) return { ok: false as const, razlog: "rele" as const };
     // naloga 96 (R1-9a): veljaven SHA-256 odtis se normira (dvopicja, velike crke); drugacen vnos ostane kot prej - vmesnik celega
     // odtisa drugega racunalnika danes ne pokaze, zato ga ne zavrnemo; preverba stanja ga zavrne kot »odtis se ne ujema«
     const odtis = normirajOdtis(data.odtis) ?? data.odtis.trim();
@@ -2292,7 +2296,8 @@ export const dodajSeznanjenRacunalnikFn = createServerFn({ method: "POST" })
       id,
       ime: data.ime.trim().slice(0, 60),
       odtis,
-      naslov: typeof data.naslov === "string" ? data.naslov.trim() : undefined,
+      // IPv6 brez oklepajev (fd00::1) v obliko seznama [fd00::1], kot razlogNaslova
+      naslov: typeof data.naslov === "string" ? (data.naslov.trim().includes(":") && !data.naslov.trim().startsWith("[") ? `[${data.naslov.trim()}]` : data.naslov.trim()) : undefined,
       vrata: typeof data.vrata === "number" ? data.vrata : undefined,
       releId: typeof data.releId === "string" ? data.releId.trim() : undefined,
       dovoliPredajo: data.dovoliPredajo !== false,
@@ -2334,9 +2339,35 @@ export const kodaZaRacunalnikFn = createServerFn({ method: "POST" }).handler(asy
   await requireOwner(await sessionToken(), root);
   const a = await streznikZaRacunalnike(root);
   if (typeof a === "string") return { ok: false as const, razlog: a };
-  const { odpriKodoRacunalnika } = await import("./racunalniki-mreza.server.ts");
-  return { ok: true as const, ...odpriKodoRacunalnika(root, { naslov: a.naslov, vrata: a.vrata, odtis: a.odtis }) };
+  const { odpriKodoRacunalnika, NapakaSeznanitveRacunalnika } = await import("./racunalniki-mreza.server.ts");
+  try {
+    return { ok: true as const, ...odpriKodoRacunalnika(root, { naslov: a.naslov, vrata: a.vrata, odtis: a.odtis }) };
+  } catch (e) {
+    // NALOGA-112: naslov z zono -> razlog za besedilo (mrNapakaSeznanitve_zona), ne sporocilo streznika
+    if (e instanceof NapakaSeznanitveRacunalnika) return { ok: false as const, razlog: e.razlog };
+    throw e;
+  }
 });
+
+/**
+ * NALOGA-112 (DHCP): lastnik vpise nov naslov seznanjenega racunalnika. Zapise se samo, ce na njem odgovori ISTI racunalnik (pripet odtis
+ * in podpisano /stanje, ki ga sprejme) - brez nove seznanitve; sicer razlog za besedilo (mrNovNaslov_<razlog>), nic se ne spremeni.
+ */
+export const posodobiNaslovRacunalnikaFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: unknown; naslov?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    if (typeof data?.id !== "string" || typeof data?.naslov !== "string" || !data.naslov.trim() || data.naslov.length > 255) {
+      return { ok: false as const, razlog: "naslov" as const };
+    }
+    const { preveriNovNaslovRacunalnika, preberiSeznanjeneRacunalnike } = await import("./racunalniki-mreza.server.ts");
+    const izid = await preveriNovNaslovRacunalnika(data.id.trim(), data.naslov, { dir: root, vir: "lastnik" });
+    if (izid !== "posodobljeno" && izid !== "enak") return { ok: false as const, razlog: izid };
+    return { ok: true as const, racunalniki: await preberiSeznanjeneRacunalnike(root) };
+  });
 
 /** NALOGA-102: lastnik prilepi kodo drugega racunalnika; seznanitev je obojestranska (oba racunalnika se zapiseta s kljucem). */
 export const seznaniRacunalnikFn = createServerFn({ method: "POST" })

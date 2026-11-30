@@ -239,11 +239,80 @@ export type PodatkiKode = { naslov: string; vrata: number; odtis: string; koda: 
 const NASLOV = /^(?:[A-Za-z0-9-]{1,63}\.)*[A-Za-z0-9-]{1,63}$|^\[[0-9A-Fa-f:.]+\]$/;
 
 /**
+ * NALOGA-112: IPv6 z zono (fe80::1%eth0, na Windows fe80::1%12) ali naslov na povezavi (fe80::/10, brez zone ga ni mogoce doseci).
+ * Lina takih naslovov ne podpira (v URL in seznam gre samo ime ali IP); uporabnik dobi posteno sporocilo namesto »koda zavrnjena«.
+ */
+export function naslovZZono(naslov: unknown): boolean {
+  if (typeof naslov !== "string") return false;
+  const s = naslov.trim().replace(/^\[|\]$/g, "");
+  return s.includes("%") || /^fe[89ab][0-9a-f]:/i.test(s);
+}
+
+/** NALOGA-112: razlog, zakaj naslov ni sprejet (null = sprejet): »zona« (glej naslovZZono) ali »naslov«. */
+export function razlogNaslova(naslov: string): "zona" | "naslov" | null {
+  if (naslovZZono(naslov)) return "zona";
+  const s = naslov.includes(":") && !naslov.startsWith("[") ? `[${naslov}]` : naslov;
+  return NASLOV.test(s) ? null : "naslov";
+}
+
+const JE_IP = /^(?:\d{1,3}\.){3}\d{1,3}$|^\[[0-9A-Fa-f:.]+\]$/;
+const preverbeNaslovov = (SKUPNO[Symbol.for("lina.racunalniki.preverbeNaslovov")] ??= new Set<string>()) as Set<string>;
+
+export type IzidNovegaNaslova = "posodobljeno" | "enak" | "zona" | "naslov" | "ni-seznanjen" | "v-teku" | Exclude<StanjeOddaljenega["razlog"], undefined>;
+
+/**
+ * NALOGA-112 (DHCP): seznanjen racunalnik je morda na novem naslovu. Naslov NI del zaupanja - zaupanje sta pripet odtis potrdila in
+ * kljuc, zapisana ob seznanitvi. Zato se kandidat (od koder koli) zapise SAMO, ce na njem odgovori isti racunalnik: TLS pripet na
+ * shranjeni odtis IN podpisana poizvedba /stanje, ki jo drugi racunalnik sprejme (pozna nas). Brez nove seznanitve in brez novega zaupanja.
+ *  - vir »zahteva«: naslov vticnice podpisane zahteve /stanje tega racunalnika (asistent-streznik.server.ts); samo IP, ime gostitelja,
+ *    ki ga je izbral lastnik, se ne zamenja; najvec ena preverba hkrati na racunalnik.
+ *  - vir »lastnik«: naslov, ki ga je vpisal lastnik (ime ali IP).
+ * Zapis gre skozi zaporedno vrsto in zamenja SAMO naslov vnosa z istim id, kljucem in odtisom (vmes odstranjen ali znova seznanjen
+ * racunalnik ostane, kot je).
+ */
+export async function preveriNovNaslovRacunalnika(
+  id: string,
+  kandidat: string,
+  odv: { dir?: string; kljuc?: KljucReleja; timeoutMs?: number; vir: "zahteva" | "lastnik"; zdaj?: () => number }
+): Promise<IzidNovegaNaslova> {
+  let n = kandidat.trim().replace(/^::ffff:/i, "");
+  const razlog = razlogNaslova(n);
+  if (razlog) return razlog;
+  if (n.includes(":") && !n.startsWith("[")) n = `[${n}]`;
+  if (odv.vir === "zahteva" && !JE_IP.test(n)) return "naslov";
+  const r = (await preberiSeznanjeneRacunalnike(odv.dir)).find((x) => x.id === id);
+  if (!r?.kljuc) return "ni-seznanjen";
+  if (r.naslov === n) return "enak";
+  if (odv.vir === "zahteva" && r.naslov && !JE_IP.test(r.naslov)) return "enak";
+  const kljucVrste = `${resolveDataDir(odv.dir)}\n${id}`;
+  if (odv.vir === "zahteva") {
+    if (preverbeNaslovov.has(kljucVrste)) return "v-teku";
+    preverbeNaslovov.add(kljucVrste);
+  }
+  try {
+    const st = await preveriStanjeOddaljenegaRacunalnika({ ...r, naslov: n }, odv.timeoutMs ?? 5000, odv);
+    if (!st.dosegljiv) return st.razlog ?? "nedosegljiv";
+    const preverjenoOb = new Date(odv.zdaj?.() ?? Date.now()).toISOString();
+    let zapisan = false;
+    await posodobiRacunalnike((sez) => sez.map((x) => {
+      if (x.id !== r.id || x.kljuc !== r.kljuc || x.odtis !== r.odtis) return x;
+      zapisan = true;
+      return { ...x, naslov: n, zadnjaObremenitev: { ...st, preverjenoOb } };
+    }), odv.dir);
+    return zapisan ? "posodobljeno" : "ni-seznanjen";
+  } finally {
+    if (odv.vir === "zahteva") preverbeNaslovov.delete(kljucVrste);
+  }
+}
+
+/**
  * Lastnik na racunalniku B odpre kodo za seznanitev drugega racunalnika: niz za kopiranje (naslov, vrata, odtis potrdila B, enkratna
  * koda 128 bitov). Kdor ima niz, se lahko v roku ENKRAT seznani - zato ga prikaze samo lastnik in velja 10 min.
  */
 export function odpriKodoRacunalnika(root: string, streznik: { naslov: string; vrata: number; odtis: string }, zdaj = Date.now()): { niz: string; do: number } {
   const odtis = normirajOdtis(streznik.odtis);
+  // NALOGA-112: naslov z zono gre v kodo samo, ce ga drug racunalnik lahko uporabi - ne more; posteno sporocilo namesto splosne napake
+  if (naslovZZono(streznik.naslov)) throw new NapakaSeznanitveRacunalnika("zona", "Naslov z zono ni podprt.");
   const naslov = streznik.naslov.includes(":") && !streznik.naslov.startsWith("[") ? `[${streznik.naslov}]` : streznik.naslov;
   if (!odtis || !NASLOV.test(naslov) || !Number.isInteger(streznik.vrata) || streznik.vrata < 1 || streznik.vrata > 65535) {
     throw new Error("Streznik asistentke na tem racunalniku ne tece ali nima veljavnega naslova.");
@@ -268,6 +337,15 @@ export function razberiKodoRacunalnika(niz: unknown): PodatkiKode | null {
   const odtis = normirajOdtis(x.o);
   if (!odtis || typeof x.k !== "string" || !KODA_RAC.test(x.k)) return null;
   return { naslov: x.n, vrata: x.v as number, odtis, koda: x.k };
+}
+
+/** NALOGA-112: samo naslov iz niza kode (za sporocilo o zoni), brez preverb; vse drugo je null. */
+function razberiNaslovKode(niz: unknown): string | null {
+  if (typeof niz !== "string" || !niz.trim().startsWith(PREDPONA_KODE) || niz.length > 600) return null;
+  try {
+    const p = JSON.parse(Buffer.from(niz.trim().slice(PREDPONA_KODE.length), "base64url").toString("utf8")) as { n?: unknown } | null;
+    return p && typeof p === "object" && typeof p.n === "string" ? p.n : null;
+  } catch { return null; }
 }
 
 /** Drugi krog 102 #3: zapis po porabi ni uspel - ista koda (ce se ni nova) spet velja do svojega roka. */
@@ -332,7 +410,7 @@ export async function zapisiSeznanjenRacunalnik(
 }
 
 export class NapakaSeznanitveRacunalnika extends Error {
-  readonly razlog: "koda" | "odtis" | "nedosegljiv" | "zavrnjeno" | "odgovor" | "kljuc";
+  readonly razlog: "koda" | "odtis" | "nedosegljiv" | "zavrnjeno" | "odgovor" | "kljuc" | "zona";
   constructor(razlog: NapakaSeznanitveRacunalnika["razlog"], sporocilo: string) {
     super(sporocilo);
     this.razlog = razlog;
@@ -350,7 +428,11 @@ export async function seznaniZRacunalnikom(
   odv: { dir?: string; kljuc?: KljucReleja; timeoutMs?: number } = {}
 ): Promise<SeznanjenRacunalnik[]> {
   const k = razberiKodoRacunalnika(niz);
-  if (!k) throw new NapakaSeznanitveRacunalnika("koda", "Koda ni prava koda za seznanitev racunalnika.");
+  if (!k) {
+    // NALOGA-112: koda z naslovom z zono je oblikovno prava, a naslova Lina ne podpira - ne »koda ni prava«
+    if (naslovZZono(razberiNaslovKode(niz))) throw new NapakaSeznanitveRacunalnika("zona", "Naslov z zono ni podprt.");
+    throw new NapakaSeznanitveRacunalnika("koda", "Koda ni prava koda za seznanitev racunalnika.");
+  }
   const lastniOdtis = normirajOdtis(lastni.odtis);
   if (!lastniOdtis) throw new NapakaSeznanitveRacunalnika("odtis", "Streznik asistentke na tem racunalniku ne tece.");
   if (lastniOdtis === k.odtis) throw new NapakaSeznanitveRacunalnika("koda", "To je koda tega racunalnika.");
