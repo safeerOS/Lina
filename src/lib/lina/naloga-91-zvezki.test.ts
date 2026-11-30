@@ -514,6 +514,10 @@ describe("NALOGA-91 slepi pregled 2", () => {
     assert.equal(ni("Garancija ne velja šest mesecev [V1]."), true);
   });
 
+  it("(2) oznaka sredi povedi in se ena na koncu: poved izpade, tudi ko bi besede zadostovale", () => {
+    assert.equal(ni("Garancija velja šest mesecev [V1] za vse stranke [V1]."), true);
+  });
+
   it("(4) pika brez presledka pred veliko zacetnico loci povedi", () => {
     assert.equal(ni("Garancija velja šest mesecev.Dostava je brezplačna po vsej Evropi [V1]"), true);
   });
