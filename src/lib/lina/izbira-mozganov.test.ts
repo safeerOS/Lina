@@ -291,6 +291,8 @@ describe("asistentka: samodejna izbira med lastnikovimi kljuci", () => {
     for (const napaka of ["429", "503", "rok"] as const) {
       const { dir, token } = await pripravi();
       pocistiDnevnikIzbire();
+      // NALOGA-100c A11: zdravje je po racunu - napake kljuca 1 iz prejsnje iteracije (429, 503) bi ga v naslednji pravilno odklopile
+      pocistiIzlocitve();
       await dodajKljucMozganov({ ponudnik: "claude", oznaka: "Rezerva", kljuc: KLJUC_CLAUDE_2 }, dir);
       const izpis: string[] = [];
       const staro = console.warn;
