@@ -1832,6 +1832,61 @@ export const nastaviDokumenteFn = createServerFn({ method: "POST" })
     return nastaviDokumente(await sessionToken(), { vklop: data?.vklop, mapa: data?.mapa });
   });
 
+// --- NALOGA-91: zvezki virov s citati (privzeto vklopljeno), samo lastnik.
+export const zvezkiFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeZvezkov } = await import("./zvezki.server.ts");
+  return stanjeZvezkov(await sessionToken());
+});
+
+type VnosZvezka = { dejanje?: unknown; vklop?: unknown; ime?: unknown; zvezek?: unknown; vir?: unknown; vKontekstu?: unknown; vrsta?: unknown; vnos?: unknown; vprasanje?: unknown };
+
+export const zvezkiDejanjeFn = createServerFn({ method: "POST" })
+  .validator((data: VnosZvezka) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const z = await import("./zvezki.server.ts");
+    const token = await sessionToken();
+    switch (data?.dejanje) {
+      case "stikalo":
+        return z.nastaviZvezke(token, { vklop: data.vklop });
+      case "ustvari":
+        return z.ustvariZvezek(token, data.ime);
+      case "izbrisi":
+        return z.izbrisiZvezek(token, data.zvezek);
+      case "dodajVir":
+        return z.dodajVir(token, data.zvezek, (data.vnos ?? {}) as Parameters<typeof z.dodajVir>[2]);
+      case "izbrisiVir":
+        return z.izbrisiVir(token, data.zvezek, data.vir);
+      case "kontekst":
+        return z.nastaviVir(token, data.zvezek, data.vir, { vKontekstu: data.vKontekstu });
+      case "preoblikuj":
+        return z.preoblikujVir(token, data.zvezek, data.vir, data.vrsta);
+      default:
+        throw new Error("Neznano dejanje zvezka.");
+    }
+  });
+
+export const vprasajZvezekFn = createServerFn({ method: "POST" })
+  .validator((data: { zvezek?: unknown; vprasanje?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { vprasajZvezek } = await import("./zvezki.server.ts");
+    return vprasajZvezek(await sessionToken(), data?.zvezek, data?.vprasanje);
+  });
+
+export const zvokZvezkaFn = createServerFn({ method: "POST" })
+  .validator((data: { zvezek?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { zvokZvezka } = await import("./zvezki.server.ts");
+    return zvokZvezka(await sessionToken(), data?.zvezek);
+  });
+
 // --- 22. 11. 2026: nastavitve obvestil (enotna odlocitev obvestil, obvestila-odlocitev.ts), samo lastnik.
 export const nastavitveObvestilFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();

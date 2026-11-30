@@ -30,6 +30,7 @@ const PRICAKOVANI_PODJETJE_SL: Array<{ id: string; oznaka: string }> = [
   { id: "znanje", oznaka: "Znanje" },
   { id: "dnevnik", oznaka: "Dnevnik" },
   { id: "zapiski", oznaka: "Zapiski" },
+  { id: "zvezki", oznaka: "Zvezki" },
   { id: "telefon", oznaka: "Poveži telefon" },
   { id: "linija", oznaka: "Linija" },
   { id: "racunalnik", oznaka: "Računalnik" },
@@ -37,17 +38,18 @@ const PRICAKOVANI_PODJETJE_SL: Array<{ id: string; oznaka: string }> = [
   { id: "nastavitve", oznaka: "Nastavitve" },
 ];
 
-test("menijStrani v nacinu podjetje in undefined vrne vseh 16 vnosov v starem vrstnem redu in z istimi oznakami", () => {
+test("menijStrani v nacinu podjetje in undefined vrne vseh 17 vnosov v starem vrstnem redu in z istimi oznakami", () => {
   for (const nacin of ["podjetje", undefined, "neznan"] as const) {
     const meni = menijStrani(nacin);
-    assert.equal(meni.length, 16);
+    assert.equal(meni.length, 17);
     assert.deepEqual(
       meni.map(({ id, oznaka }) => ({ id, oznaka })),
       PRICAKOVANI_PODJETJE_SL,
     );
   }
   const enPodjetje = menijStrani("podjetje", "en");
-  assert.equal(enPodjetje.length, 16);
+  assert.equal(enPodjetje.length, 17);
+  assert.equal(enPodjetje.find((v) => v.id === "zvezki")?.oznaka, "Notebooks");
   assert.equal(enPodjetje.find((v) => v.id === "racunalnik")?.oznaka, "Computer");
   assert.equal(enPodjetje.find((v) => v.id === "narocila")?.oznaka, "Orders");
   assert.equal(enPodjetje.find((v) => v.id === "znanje")?.oznaka, "Knowledge");
@@ -56,7 +58,7 @@ test("menijStrani v nacinu podjetje in undefined vrne vseh 16 vnosov v starem vr
 
 test("menijStrani v osebnem nacinu skrije Znanje in preimenuje Narocila v Sporocila", () => {
   const meni = menijStrani("osebna");
-  assert.equal(meni.length, 15);
+  assert.equal(meni.length, 16);
   assert.equal(
     meni.some((v) => v.id === "znanje"),
     false,
@@ -70,7 +72,7 @@ test("menijStrani v osebnem nacinu skrije Znanje in preimenuje Narocila v Sporoc
   );
 
   const meniEn = menijStrani("osebna", "en");
-  assert.equal(meniEn.length, 15);
+  assert.equal(meniEn.length, 16);
   assert.equal(meniEn.some((v) => v.id === "znanje"), false);
   assert.equal(meniEn.find((v) => v.id === "narocila")?.oznaka, t("zavihekSporocila", "en"));
   assert.equal(meniEn.find((v) => v.id === "narocila")?.oznaka, "Messages");
