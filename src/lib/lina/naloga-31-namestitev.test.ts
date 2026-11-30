@@ -528,19 +528,24 @@ describe("naloga 97d/8: najdbe slepega pregleda nadgradnje", () => {
 
   it("#1: med klicem nadgradnja OmniRoute ne ustavi (stara odgovarja, dokler klic tece), po koncu klica preklopi", async () => {
     const n = await namescenaStara();
-    const med: number[] = [];
+    const koren = korenOmniroute(n.dir);
+    const staraDist = await realpath(path.join(koren, "app", "node_modules", "omniroute", "dist"));
+    // 97e #4 (CodeRabbit): obe rezi vrneta 200, zato vsak odgovor pove svojo rezo (glava x-reza); med klicem mora streci STARA
+    const vprasaj = () => fetch(`http://127.0.0.1:${vrata}/v1/models`, { headers: { authorization: `Bearer ${LAZNI_KLJUC}` } }).then((r) => `${r.status} ${r.headers.get("x-reza")}`, () => "0");
+    const med: string[] = [];
     let klici = 3;
     const klic = {
       korakMs: 20,
       tece: async () => {
         if (klici-- <= 0) return false;
-        med.push(await fetch(`http://127.0.0.1:${vrata}/v1/models`, { headers: { authorization: `Bearer ${LAZNI_KLJUC}` } }).then((r) => r.status, () => 0));
+        med.push(await vprasaj());
         return true;
       },
     };
     await zazeniObZagonu(n.dir, { ...odvisnosti(), klic });
     await pocakajNamestitev();
-    assert.deepEqual(med, [200, 200, 200], "stara mora odgovarjati ves cas klica");
+    assert.deepEqual(med, [`200 ${staraDist}`, `200 ${staraDist}`, `200 ${staraDist}`], "stara reza mora odgovarjati ves cas klica");
+    assert.equal(await vprasaj(), `200 ${await realpath(path.join(koren, "nadgradnja", "app", "node_modules", "omniroute", "dist"))}`, "po koncu klica streze nova reza");
     const st = await stanjeNamestitve(n.token, n.dir);
     assert.equal(st.napaka, null);
     assert.equal(JSON.parse(readFileSync(path.join(korenOmniroute(n.dir), "koncano"), "utf8")).mapa, "nadgradnja");
