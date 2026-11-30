@@ -1698,8 +1698,10 @@ prej jaz dodelim?«. Nadgradnja razdelka »Lina sama odpre Claude Code na racuna
   `--rules` (ne commitaj, ne spreminjaj .git) in ISTA pravila `--deny` kot orodje pomocnik-grok.sh. Dovoljeno SAMO v Linini kopiji pod
   <podatki>/delo in SAMO v peskovniku bwrap (sicer zavrnitev); bypassPermissions je izjema od pravila »nikoli --dangerously/--yolo«, ker je
   meja peskovnik, ne dovoljenja agenta. Lina nadzira konec, obstanek (10 min), najdaljsi cas (2 h) in preklic; izpis je nezaupan podatek.
-  Koda: grok-ozadje.ts, grok-ozadje.server.ts; preizkusi naloga-59-grok.test.ts. SE NI: omrezje brez pasta deli loopback gostitelja,
-  prijava Groka (auth.json) je v peskovniku berljiva - odloci lastnik.
+  Koda: grok-ozadje.ts, grok-ozadje.server.ts; preizkusi naloga-59-grok.test.ts. SE NI: omrezje brez pasta deli loopback gostitelja.
+  NALOGA-97d (30. 11. 2026): iz ~/.grok v peskovniku samo GROK_DOVOLJENO in datoteka programa (ostalo tmpfs); auth.json MORA ostati
+  berljiv (meritev: brez njega »Not signed in«) - preostalo tveganje odloci lastnik. ~/.grok, ~/.pi, ~/.kimi so skriti agy/opencode in
+  preizkusom v peskovniku. Pred zdruzitvijo seznama dovoljenih en pravi tek Groka v ozadju.
 
 ## Lina kot vodja: ocena trajanja, lasten opomnik, pregled in zdruzitev dela vec agentov (lastnik 24. 11. 2026)
 Lastnik: »Ali si bo Lina že znala nastaviti opomnik ter ocenila približno kako dolgo bo delo trajalo ter prebrsti in dopolnito kodo,
@@ -1819,8 +1821,11 @@ Lastnik: »OmniRoute ponuja več brezplacbih modelov zato kot ponudnika pri mož
   (src/lib/lina/omniroute-zaklep.json), `npm ci --ignore-scripts`, Electron kot Node, mapa <podatki Line>/omniroute, poslušanje samo 127.0.0.1,
   okolje samo z dovoljenega seznama (nikoli ključi Line), geslo in ključ API ustvari Lina (šifrirano), ob koncu Line se ustavi,
   »Odstrani OmniRoute« odstrani samo mapo z oznako Line. Nedosegljiv naslov se ne shrani (klici ostanejo na prejšnjem ponudniku).
-  Nikoli »latest« ob namestitvi. ODPRTO: posodobitev obstoječe namestitve ni narejena (nova Lina z novo zaklepno datoteko
-  ne posodobi že nameščenega OmniRoute; oznaka `koncano` nosi različico, primerjave še ni).
+  Nikoli »latest« ob namestitvi. Posodobitev (NALOGA-97d, 30. 11. 2026): oznaka `koncano` nosi različico + odtis zaklepa; ob neujemanju
+  (zagon Line ali gumb) Lina namesti v drugo režo (<podatki>/omniroute ali .../omniroute/nadgradnja), stara teče do konca klica in dokler
+  nova z Lininim ključem ne vrne seznama modelov; podatki se kopirajo, preklop šele po odgovoru, sicer nova odstranjena in stara znova
+  zagnana (`nadgradnja-neuspela`: ob zagonu ponovno šele po 7 dneh). Stara oblika oznake z isto različico velja (brez ponovnega prenosa).
+  ODLOČITEV LASTNIKA: nadgradnja ob zagonu Line prenese ~3 GB brez vprašanja.
 - Dopolnitev 24. 11. 02:35 (lastnikova NALOGA-LINA-MODELI-KLICI-IN-ASISTENTKA.md, B9): Lina NIKOLI samodejno ne poslje vsebine drugemu
   ponudniku, ki ga uporabnik ni izrecno dolocil za to vlogo; rezervni ponudnik obstaja samo, ce ga uporabnik izrecno doda na seznam
   rezervnih (privzeto prazen - soglasje za osebne podatke). Znotraj OpenRouter velja C6.
