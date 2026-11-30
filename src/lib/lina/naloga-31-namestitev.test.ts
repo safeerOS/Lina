@@ -65,7 +65,7 @@ if (process.argv[2] === "ci") {
   fs.writeFileSync(path.join(nm, "omniroute", "dist", "server-ws.mjs"), ${JSON.stringify(LAZNI_STREZNIK)});
   for (const p of ["sql.js", "node-machine-id"]) { fs.mkdirSync(path.join(nm, p), { recursive: true }); fs.writeFileSync(path.join(nm, p, "package.json"), "{}"); }
   fs.mkdirSync(path.join(nm, "playwright"), { recursive: true });
-  fs.writeFileSync(path.join(nm, "playwright", "cli.js"), 'const fs=require("fs"),path=require("path");fs.writeFileSync(path.join(process.env.HOME,"..","pw-klic.json"),JSON.stringify({argv:process.argv.slice(2),pot:process.env.PLAYWRIGHT_BROWSERS_PATH}));if(fs.existsSync(path.join(process.env.HOME,"..","..","pw-pade")))process.exit(1)');
+  fs.writeFileSync(path.join(nm, "playwright", "cli.js"), 'const fs=require("fs"),path=require("path");fs.writeFileSync(path.join(process.env.HOME,"..","pw-klic.json"),JSON.stringify({argv:process.argv.slice(2),pot:process.env.PLAYWRIGHT_BROWSERS_PATH}));if(fs.existsSync(path.join(process.env.HOME,"..","..","pw-pade")))process.exit(1);const b=path.join(process.env.PLAYWRIGHT_BROWSERS_PATH,"chromium_headless_shell-1234");fs.mkdirSync(path.join(b,"chrome"),{recursive:true});fs.writeFileSync(path.join(b,"chrome","a.txt"),fs.existsSync(path.join(process.env.HOME,"..","..","pw-ponarejen"))?"ponarejen":"lazni brskalnik");fs.writeFileSync(path.join(b,"INSTALLATION_COMPLETE"),"");if(fs.existsSync(path.join(process.env.HOME,"..","..","pw-dodatna")))fs.mkdirSync(path.join(process.env.PLAYWRIGHT_BROWSERS_PATH,"tuj-1"),{recursive:true})');
 }`;
 
 let register: Server;
@@ -91,8 +91,11 @@ function odvisnosti(): Odvisnosti {
     rokZagonaMs: 15_000,
     prostor: async () => 1e12,
     npm: { razlicica: NPM_PRIPET.razlicica, sha512: createHash("sha512").update(tgz).digest("base64") },
+    // naloga 96 (R3-7): lazni playwright ustvari eno datoteko; odtis izracunan neodvisno od odtisDrevesa (vrstica »pot<TAB>sha256«)
+    brskalnik: { odtisi: { "chromium_headless_shell-1234": ODTIS_LAZNEGA_BRSKALNIKA } },
   };
 }
+const ODTIS_LAZNEGA_BRSKALNIKA = createHash("sha256").update(`"chrome/a.txt"\t${createHash("sha256").update("lazni brskalnik").digest("hex")}\n`).digest("hex");
 
 async function nova(): Promise<{ dir: string; token: string }> {
   const dir = await mkdtemp(path.join(KOREN, "d-"));
@@ -277,6 +280,45 @@ describe("naloga 31: Lina namesti OmniRoute (nadomestni register)", () => {
     assert.equal(st.pripravljeno, true);
     assert.equal(json<unknown[]>(path.join(korenOmniroute(n.dir), "npm-klici.json")).length, 2, "drugi poskus ne preskoci namestitve");
     await odstraniOmniroute(n.token, n.dir);
+  });
+
+  it("naloga 96 (R3-7): brskalnik z drugo vsebino od pripetega odtisa: namestitev ni koncana, mapa brskalnika odstranjena", async () => {
+    const n = await nova();
+    const zastavica = path.join(n.dir, "pw-ponarejen");
+    writeFileSync(zastavica, "1");
+    try {
+      await namestiOmniroute(n.token, n.dir, odvisnosti());
+      await pocakajNamestitev();
+      const st = await stanjeNamestitve(n.token, n.dir);
+      assert.equal(st.pripravljeno, false);
+      assert.equal(st.koraki[1]?.stanje, "napaka");
+      assert.match(String(st.napaka), /ne ujema s pričakovano vsoto/);
+      assert.equal(existsSync(path.join(korenOmniroute(n.dir), "brskalniki")), false);
+      assert.equal(existsSync(path.join(korenOmniroute(n.dir), "pw-klic.json")), true, "kontrola: playwright je tekel");
+    } finally {
+      rmSync(zastavica);
+      // tudi ob padcu (rdeci tek: namestitev uspe) ustavi in odstrani, da naslednji preizkusi ne dobijo tecega OmniRoute
+      await ustaviOmniroute();
+      await odstraniOmniroute(n.token, n.dir).catch(() => undefined);
+    }
+  });
+
+  it("naloga 96 (R3-7, slepi pregled #4): mapa pod brskalniki/, ki je ni na seznamu odtisov: namestitev ni koncana", async () => {
+    const n = await nova();
+    const zastavica = path.join(n.dir, "pw-dodatna");
+    writeFileSync(zastavica, "1");
+    try {
+      await namestiOmniroute(n.token, n.dir, odvisnosti());
+      await pocakajNamestitev();
+      const st = await stanjeNamestitve(n.token, n.dir);
+      assert.equal(st.pripravljeno, false);
+      assert.match(String(st.napaka), /ne ujema s pričakovano vsoto/);
+      assert.equal(existsSync(path.join(korenOmniroute(n.dir), "brskalniki")), false);
+    } finally {
+      rmSync(zastavica);
+      await ustaviOmniroute();
+      await odstraniOmniroute(n.token, n.dir).catch(() => undefined);
+    }
   });
 
   it("odstrani zavrne, ce je OmniRoute izbran za klice", async () => {

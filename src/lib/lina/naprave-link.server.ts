@@ -15,10 +15,10 @@
  */
 import { execFile } from "node:child_process";
 import { constants, existsSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, open, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
-import { jeWindows } from "./platforma.server.ts";
+import { imaPosixDovoljenja, jeWindows } from "./platforma.server.ts";
 import { pregledOdhodnega, opisZadetkov } from "./varovala-agentov.ts";
 import { privzetoNajdi } from "./zaslon-naprave.server.ts";
 
@@ -48,6 +48,31 @@ const JE_ID_APLIKACIJE = /^[A-Za-z0-9._:@+\/-]{1,200}$/;
 const O_BRANJE = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 const ROK_MS = 20_000;
 const ROK_POSILJANJA_MS = 5 * 60_000;
+/** Naloga 96 (R1-12b): Control posiljko v vrsti hrani do 24 h; lastna kopija z neznanim izidom se odstrani sele po 25 h. */
+export const HRAMBA_KOPIJE_MS = 25 * 3600_000;
+const IME_KOPIJE = /^p-[A-Za-z0-9]{6}$/;
+
+/**
+ * Naloga 96 (R1-12b): odstrani samo LASTNE kopije posiljanja (mape p-XXXXXX, ki jih ustvari mkdtemp spodaj) starejse od HRAMBA_KOPIJE_MS.
+ * Povezave, datoteke in tuja imena ostanejo; rm ne sledi povezavam znotraj mape. Napaka ciscenja posiljanja ne ustavi.
+ */
+export async function pocistiStareKopije(baza: string, zdaj = Date.now()): Promise<string[]> {
+  const odstranjene: string[] = [];
+  // slepi pregled #2: samo v lastni zasebni mapi (ni povezava, lastnik ta uporabnik, brez dovoljenj skupine/drugih) - v tuji ali deljeni
+  // mapi bi drug uporabnik lahko med brisanjem zamenjal podmapo s povezavo
+  const uid = process.getuid?.();
+  const lastna = (s: { uid: number; mode: number } | null) => !!s && (!imaPosixDovoljenja() || ((uid === undefined || s.uid === uid) && (s.mode & 0o077) === 0));
+  const sb = await lstat(baza).catch(() => null);
+  if (!sb?.isDirectory() || !lastna(sb)) return odstranjene;
+  for (const ime of await readdir(baza).catch(() => [] as string[])) {
+    if (!IME_KOPIJE.test(ime)) continue;
+    const pot = path.join(baza, ime);
+    const st = await lstat(pot).catch(() => null);
+    if (!st?.isDirectory() || st.isSymbolicLink() || !lastna(st) || zdaj - st.mtimeMs <= HRAMBA_KOPIJE_MS) continue;
+    if (await rm(pot, { recursive: true, force: true }).then(() => true, () => false)) odstranjene.push(ime);
+  }
+  return odstranjene;
+}
 const NAJVEC_IZPISA_B = 2_000_000;
 const NAJVEC_NAPRAV = 64;
 const NAJVEC_APLIKACIJ = 300;
@@ -266,7 +291,7 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
   const besedila = async (): Promise<Besedila> => T[(await jezik().catch(() => "sl" as const)) === "en" ? "en" : "sl"];
 
   /** En klic safeerctl; napake samo iz lastnega besedila (sporocilo druge naprave ne gre naprej). */
-  const klic = async (b: Besedila, args: string[], rok = ROK_MS): Promise<{ ok: true; j: Record<string, unknown> } | { ok: false; napaka: string; potekel?: boolean }> => {
+  const klic = async (b: Besedila, args: string[], rok = ROK_MS): Promise<{ ok: true; j: Record<string, unknown> } | { ok: false; napaka: string; potekel?: boolean; neznano?: boolean }> => {
     const prog = najdi();
     if (!prog) return { ok: false, napaka: b.niSafeerctl };
     const r = await izvedi(prog, args, { timeout: rok, maxBuffer: NAJVEC_IZPISA_B }).catch(() => ({ koda: null, stdout: "", potekel: false, ni: true }) as IzidLinka);
@@ -285,7 +310,9 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
     if (r.koda === 3 || koda === "ni_controla") return { ok: false, napaka: koda === "stari_control" ? b.stariControl : b.niControla };
     if (koda === "ni_naprave") return { ok: false, napaka: b.niVLinku };
     if (koda === "ni_zmoznosti") return { ok: false, napaka: b.niUspelo };
-    return { ok: false, napaka: j ? b.niUspelo : b.neznanOdgovor };
+    // naloga 96: brez berljivega odgovora ali z neznano kodo ni znano, ali je Control posiljko ze sprejel (kopija ostane do
+    // HRAMBA_KOPIJE_MS); dokoncne so samo zgornje znane kode
+    return j ? { ok: false, napaka: b.niUspelo, neznano: true } : { ok: false, napaka: b.neznanOdgovor, neznano: true };
   };
 
   const vrata = async (k: KontekstOrodja, b: Besedila): Promise<string | null> =>
@@ -454,6 +481,7 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
         // bajti so natanko poslani bajti
         const baza = odv.mapaPosiljanja?.() ?? path.join(root, "posiljanje");
         await mkdir(baza, { recursive: true, mode: 0o700 }).catch(() => undefined);
+        await pocistiStareKopije(baza);
         const zac = await mkdtemp(path.join(baza, "p-")).catch(() => null);
         if (!zac) return napaka(b.niDatoteka);
         let pocisti = true;
@@ -464,9 +492,9 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
           const zdaj = await lstat(d.pot).catch(() => null);
           if (!zdaj?.isFile() || zdaj.dev !== vsebina.dev || zdaj.ino !== vsebina.ino || zdaj.size !== vsebina.size || zdaj.mtimeMs !== vsebina.mtimeMs) return napaka(b.datotekaSeJeSpremenila);
           const r = await klic(b, argumentiLinka({ ukaz: "send", naprava: n.id, vsebina: vsebina.kopija }), ROK_POSILJANJA_MS);
-          // shortcut: ob roku ali napaki po klicu Control posiljko morda se ima v vrsti (caka do 24 h) - kopija ostane v
-          // <podatki>/posiljanje/p-* (0700) brez samodejnega ciscenja; ciscenje ob zagonu, ce bo to pogosto
-          pocisti = r.ok;
+          // naloga 96 (R1-12b): ob dokoncni zavrnitvi Controla (berljiv odgovor z napako) se kopija odstrani takoj; ob roku ali
+          // neberljivem odgovoru jo Control morda se ima v vrsti (caka do 24 h), zato ostane in jo odstrani pocistiStareKopije po 25 h
+          pocisti = r.ok || (!r.potekel && !r.neznano);
           if (!r.ok) return napaka(r.potekel ? b.posiljanjeNeznano : r.napaka);
           if (r.j.id !== n.id) return napaka(b.drugaNaprava);
           return { ok: true, rezultat: `Datoteka ${path.basename(d.pot)} je poslana napravi "${n.ime}" (potrdil lastnik).` };

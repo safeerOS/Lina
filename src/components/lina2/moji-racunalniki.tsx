@@ -186,7 +186,7 @@ export function MojiRacunalnikiKartica() {
                     )}
                     {dosegljiv === false && (
                       <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-rose-500 font-medium">
-                        {t("mrNedosegljiv")}
+                        {t(z?.razlog === "ni-dovoljenja" ? "mrNiNaSeznamu" : z?.razlog === "odtis" ? "mrOdtisNeUjema" : z?.razlog === "rele" ? "mrPrekLinka" : "mrNedosegljiv")}
                       </span>
                     )}
                     <button

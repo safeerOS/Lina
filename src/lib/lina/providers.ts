@@ -70,6 +70,9 @@ export const PROVIDER_TIMEOUT_MS = 25_000;
 export const PROVIDER_TIMEOUT_PRIPONKE_MS = 120_000;
 /** Najvec znakov vhoda: privzeto 4000 (klici, kratek pogovor); besedilne priponke smejo vec. */
 export const NAJVEC_ZNAKOV_VHODA = 100_000;
+/** Naloga 96 (R3-16b): ena meja vhoda za vse poti (neposredno, prehod, lasten streznik) - prej sta prehod in lasten streznik tiho rezala na 4000. */
+const mejaVhoda = (input: { najvecVhoda?: number }) =>
+  Math.max(1, Math.min(NAJVEC_ZNAKOV_VHODA, Number.isFinite(input.najvecVhoda) ? Math.floor(input.najvecVhoda as number) : 4000));
 
 let izhodniFilterZaPreizkus: typeof filtrirajIzhod | null = null;
 
@@ -301,7 +304,7 @@ async function klicPrekPrehoda(input: ProviderCall): Promise<{ text: string } | 
         model: cleanModel(input.model, input.provider),
         max_tokens: input.maxTokens ?? 32,
         temperature: 0,
-        messages: [...(input.system ? [{ role: "system", content: input.system }] : []), { role: "user", content: input.text.slice(0, 4000) }],
+        messages: [...(input.system ? [{ role: "system", content: input.system }] : []), { role: "user", content: input.text.slice(0, mejaVhoda(input)) }],
         ...(jeOpenRouterPrehod(input, url) ? { provider: { data_collection: "deny" } } : {}),
       }),
       signal: AbortSignal.timeout(Math.max(500, Math.min(PROVIDER_TIMEOUT_MS, Math.round(input.timeoutMs ?? PROVIDER_TIMEOUT_MS)))),
@@ -383,7 +386,7 @@ function geminiBody(input: ProviderCall, text: string, model: string): unknown {
 export function providerRequest(input: ProviderCall): { url: string; init: RequestInit } {
   const model = cleanModel(input.model, input.provider);
   const maxTokens = input.maxTokens ?? 32;
-  const text = input.text.slice(0, Math.max(1, Math.min(NAJVEC_ZNAKOV_VHODA, input.najvecVhoda ?? 4000)));
+  const text = input.text.slice(0, mejaVhoda(input));
   if (input.provider === "custom") throw new Error("Lasten strežnik ima svojo pot klica.");
   const priponke = input.priponke ?? [];
   let url = "";
@@ -744,6 +747,7 @@ async function callLastni(input: ProviderCall): Promise<RezultatPonudnika> {
       model: cleanModel(input.model, "custom"),
       key: input.key,
       text: input.text,
+      najvecVhoda: mejaVhoda(input),
       ...(input.system !== undefined ? { system: input.system } : {}),
       ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
     });

@@ -301,7 +301,8 @@ test("poslusanje samo na 127.0.0.1 ali zasebnem naslovu; odjemalec z javnega nas
     let status = 0;
     const res = { headersSent: false, writeHead: (st: number) => { status = st; }, end: () => {} };
     const req = Object.assign((async function* () { yield Buffer.from(JSON.stringify(telefonNaloga(ANA, idNaloge(), "x"))); })(),
-      { socket: { remoteAddress: "203.0.113.9" }, url: `${POT}/naloga`, method: "POST", headers: { "content-type": "application/json" } });
+      // naloga 96: complete - lazna zahteva nima dogodkov IncomingMessage (rok sprejema telesa se ne nastavi)
+      { socket: { remoteAddress: "203.0.113.9" }, url: `${POT}/naloga`, method: "POST", headers: { "content-type": "application/json" }, complete: true });
     await (s as unknown as { zahteva(a: unknown, b: unknown): Promise<void> }).zahteva(req, res);
     assert.equal(status, 403);
     assert.equal(l.klici.length, 0);

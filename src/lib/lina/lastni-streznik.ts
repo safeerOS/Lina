@@ -82,6 +82,8 @@ export type LastniZahtevek = {
   text: string;
   system?: string;
   maxTokens?: number;
+  /** Naloga 96 (R3-16b): ze omejena meja vhoda klicatelja (providers.ts mejaVhoda); privzeto 4000 kot pri drugih ponudnikih. */
+  najvecVhoda?: number;
 };
 
 /** Zahtevek za pogovor. Kljuc je neobvezen (lokalni streznik ga pogosto nima); gre samo v glavo Authorization, nikoli v naslov. */
@@ -97,7 +99,7 @@ export function lastniZahtevek(vhod: LastniZahtevek): { url: string; init: Reque
   );
   const sporocila = [
     ...(vhod.system ? [{ role: "system", content: vhod.system }] : []),
-    { role: "user", content: vhod.text.slice(0, 4000) },
+    { role: "user", content: vhod.text.slice(0, vhod.najvecVhoda ?? 4000) },
   ];
   return {
     url: `${izid.naslov}/chat/completions`,

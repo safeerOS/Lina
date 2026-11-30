@@ -5,6 +5,11 @@
 
 import { resolveDataDir, readJsonFile, writeJson } from "./store.server.ts";
 import { obremenitevRacunalnika, type ObremenitevRacunalnika } from "./obremenitev.server.ts";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { request as httpRequest } from "node:http";
+import { connect as tlsConnect } from "node:tls";
+import { nizStanja } from "./kanal-claude.ts";
+import { kljucReleja, type KljucReleja } from "./rele-lina.server.ts";
 
 export const DATOTEKA_MOJI_RACUNALNIKI = "moji-racunalniki.json";
 
@@ -22,6 +27,7 @@ export type SeznanjenRacunalnik = {
     prostMb?: number;
     jedra?: number;
     dosegljiv: boolean;
+    razlog?: StanjeOddaljenega["razlog"];
     preverjenoOb: string;
   };
 };
@@ -77,7 +83,9 @@ export async function dodajAliPosodobiRacunalnik(
   }
   if (r.releId !== undefined && r.releId !== "" && !/^[A-Za-z0-9_-]{4,128}$/.test(r.releId)) throw new Error("Neveljaven id releja.");
   return posodobiRacunalnike((obstojeci) => {
-    const index = obstojeci.findIndex((x) => x.id === r.id || (r.odtis && x.odtis === r.odtis));
+    // slepi pregled #8: isti odtis v drugi obliki (dvopicja, velike crke) je isti racunalnik
+    const odtis = normirajOdtis(r.odtis);
+    const index = obstojeci.findIndex((x) => x.id === r.id || (r.odtis && (x.odtis === r.odtis || (odtis !== null && normirajOdtis(x.odtis) === odtis))));
     const posodobljen: SeznanjenRacunalnik = {
       ...r,
       vrata: r.vrata && r.vrata >= 1024 && r.vrata <= 65535 ? r.vrata : 8446,
@@ -97,40 +105,92 @@ export async function odstraniRacunalnik(id: string, dir?: string): Promise<Sezn
   return posodobiRacunalnike((obstojeci) => obstojeci.filter((x) => x.id !== id && x.odtis !== id), dir);
 }
 
+/** Pot podpisane poizvedbe stanja na strezniku asistentke (asistent-streznik.server.ts `${POT}/stanje`). */
+export const POT_STANJA = "/api/asistent/v1/stanje";
+const NAJVEC_ODGOVOR_STANJA = 64 * 1024;
+
 /**
- * Preveri obremenitev oddaljenega racunalnika prek podpisanega /stanje.
+ * Izid preverbe. `razlog` loci, kaj uporabnik vidi (naloga 96, R1-9a): prej je bila vsaka preverba »nedosegljiv«, ker je klic sel na
+ * neobstojeco pot /stanje s sistemskimi korenskimi potrdili (samopodpisano potrdilo Line ni nikoli uspelo), odtis ni bil uporabljen.
+ *  - odtis: odtis ni veljaven ali se ne ujema s potrdilom (zahteva NI poslana);
+ *  - ni-dovoljenja: racunalnik odgovori s pravim potrdilom, a tega racunalnika nima na svojem seznamu naprav (403);
+ *  - rele: samo prek Global Linka - preverba stanja prek releja med racunalniki ni izvedena, zato stanje ni znano (ne »nedosegljiv«).
+ */
+export type StanjeOddaljenega = {
+  dosegljiv: boolean;
+  razlog?: "brez-naslova" | "rele" | "odtis" | "nedosegljiv" | "ni-dovoljenja" | "odgovor";
+  obremenitev5?: number;
+  prostMb?: number;
+  jedra?: number;
+};
+
+/** SHA-256 odtis potrdila: 64 hex znakov, dvopicja in velike crke dovoljene; drugo = null. */
+export function normirajOdtis(o: unknown): string | null {
+  if (typeof o !== "string") return null;
+  const h = o.trim().replace(/:/g, "").toLowerCase();
+  return /^[0-9a-f]{64}$/.test(h) ? h : null;
+}
+
+/**
+ * Preveri obremenitev oddaljenega racunalnika prek podpisane poizvedbe POT_STANJA (kot telefon: niz nizStanja, podpis s kljucem tega
+ * racunalnika - kljuc Line za rele, id iz kljuca). TLS je pripet na shranjeni odtis: potrdilo se preveri PRED pisanjem zahteve.
  */
 export async function preveriStanjeOddaljenegaRacunalnika(
   r: SeznanjenRacunalnik,
-  timeoutMs = 5000
-): Promise<{ dosegljiv: boolean; obremenitev5?: number; prostMb?: number; jedra?: number }> {
-  if (!r.naslov && !r.releId) return { dosegljiv: false };
-  const controller = new AbortController();
-  const t = setTimeout(() => controller.abort(), timeoutMs);
+  timeoutMs = 5000,
+  odv: { dir?: string; kljuc?: KljucReleja } = {}
+): Promise<StanjeOddaljenega> {
+  if (!r.naslov) return { dosegljiv: false, razlog: r.releId ? "rele" : "brez-naslova" };
+  const odtis = normirajOdtis(r.odtis);
+  if (!odtis) return { dosegljiv: false, razlog: "odtis" };
+  // slepi pregled #5: napaka lokalnega kljuca ne podre preverbe vseh racunalnikov
+  const kljuc = odv.kljuc ?? (await kljucReleja(resolveDataDir(odv.dir)).catch(() => null));
+  if (!kljuc) return { dosegljiv: false, razlog: "nedosegljiv" };
+  const cas = Date.now();
+  const enkratni = randomBytes(16).toString("base64url");
+  const podpis = kljuc.podpisi(Buffer.from(nizStanja(kljuc.id, cas, enkratni), "utf8"));
+  const poizvedba = new URLSearchParams({ posiljatelj: kljuc.id, cas: String(cas), enkratni, podpis }).toString();
 
-  try {
-    const url = r.naslov ? `https://${r.naslov}:${r.vrata || 8446}/stanje` : `https://link.safeer.si/rele/${r.releId}/stanje`;
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { Accept: "application/json" },
-    }).catch(() => null);
-
-    if (!res || !res.ok) return { dosegljiv: false };
-    const data = await res.json().catch(() => null);
-    if (!data || typeof data !== "object") return { dosegljiv: false };
-
-    const rac = (data as { racunalnik?: { obremenitev5?: number; prostMb?: number; jedra?: number } }).racunalnik;
-    return {
-      dosegljiv: true,
-      obremenitev5: typeof rac?.obremenitev5 === "number" ? rac.obremenitev5 : undefined,
-      prostMb: typeof rac?.prostMb === "number" ? rac.prostMb : undefined,
-      jedra: typeof rac?.jedra === "number" ? rac.jedra : undefined,
+  return new Promise((ok) => {
+    let konec = false;
+    const v = tlsConnect({ host: r.naslov!.replace(/^\[|\]$/g, ""), port: r.vrata || 8446, rejectUnauthorized: false, minVersion: "TLSv1.2" });
+    const koncaj = (izid: StanjeOddaljenega) => {
+      if (konec) return;
+      konec = true;
+      clearTimeout(rok);
+      v.destroy();
+      ok(izid);
     };
-  } catch {
-    return { dosegljiv: false };
-  } finally {
-    clearTimeout(t);
-  }
+    const rok = setTimeout(() => koncaj({ dosegljiv: false, razlog: "nedosegljiv" }), timeoutMs);
+    v.on("error", () => koncaj({ dosegljiv: false, razlog: "nedosegljiv" }));
+    v.once("secureConnect", () => {
+      // samopodpisano potrdilo: zaupa se samo pripetemu odtisu lista (primerjava v konstantnem casu), sicer se nic ne poslje
+      const a = Buffer.from(String(v.getPeerCertificate()?.fingerprint256 ?? "").replace(/:/g, "").toLowerCase());
+      const b = Buffer.from(odtis);
+      if (a.length !== b.length || !timingSafeEqual(a, b)) return koncaj({ dosegljiv: false, razlog: "odtis" });
+      const z = httpRequest({ createConnection: () => v, method: "GET", path: `${POT_STANJA}?${poizvedba}`, headers: { accept: "application/json", host: "lina" } }, (res) => {
+        const kosi: Buffer[] = [];
+        let n = 0;
+        res.on("data", (d: Buffer) => {
+          n += d.length;
+          if (n > NAJVEC_ODGOVOR_STANJA) return koncaj({ dosegljiv: false, razlog: "odgovor" });
+          kosi.push(d);
+        });
+        res.on("error", () => koncaj({ dosegljiv: false, razlog: "nedosegljiv" }));
+        res.on("end", () => {
+          if (res.statusCode === 401 || res.statusCode === 403) return koncaj({ dosegljiv: false, razlog: "ni-dovoljenja" });
+          let data: unknown = null;
+          try { data = JSON.parse(Buffer.concat(kosi).toString("utf8")); } catch { data = null; }
+          if (res.statusCode !== 200 || !data || typeof data !== "object") return koncaj({ dosegljiv: false, razlog: "odgovor" });
+          const rac = (data as { racunalnik?: { obremenitev5?: unknown; prostMb?: unknown; jedra?: unknown } }).racunalnik;
+          const st = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
+          koncaj({ dosegljiv: true, obremenitev5: st(rac?.obremenitev5), prostMb: st(rac?.prostMb), jedra: st(rac?.jedra) });
+        });
+      });
+      z.on("error", () => koncaj({ dosegljiv: false, razlog: "nedosegljiv" }));
+      z.end();
+    });
+  });
 }
 
 /**
@@ -170,8 +230,10 @@ export async function izberiRacunalnikZaNalogo(
   const preveri = odv.preveriOddaljenega ?? preveriStanjeOddaljenegaRacunalnika;
 
   for (const k of kandidati) {
-    const st = await preveri(k);
+    const st = await preveri(k, 5000, { dir });
     if (!st.dosegljiv) continue;
+    // naloga 96: brez izmerjene obremenitve racunalnik ni »najmanj obremenjen« (prej je manjkajoca vrednost stela kot 0)
+    if (st.obremenitev5 === undefined) continue;
     if (st.prostMb !== undefined && st.prostMb < 1500) continue; // Premalo prostega RAM-a
 
     const kJedra = st.jedra ?? 1;
