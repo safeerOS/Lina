@@ -27,6 +27,10 @@ class Naloga114bTest {
             assertFalse(VrataDejanj.zasebnoDovoljeno(t), t)
         assertTrue(VrataDejanj.zasebnoDovoljeno("preberi zadnje sporočilo od Ane"))
         assertTrue(VrataDejanj.zasebnoDovoljeno("read my latest messages from Ana"))
+        // svetovalec 114b: besede na -nt in slovenski »sin« niso zanikanje
+        assertTrue(VrataDejanj.zasebnoDovoljeno("I want you to read my latest messages"))
+        assertTrue(VrataDejanj.zasebnoDovoljeno("Read the message Ana sent me, it is important"))
+        assertTrue(VrataDejanj.zasebnoDovoljeno("Preberi SMS, ki mi ga je poslal sin"))
     }
 
     @Test

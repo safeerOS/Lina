@@ -75,8 +75,8 @@ object VrataDejanj {
     /** »ne beri sporočil«, »brez e-pošte«: zanikanje ni dovoljenje (slepi pregled 114a, 10). */
     // Slepi pregled 114b: tudi »avoid«, »instead of«, »shouldn't«, »nikoli«, »nočem«, »prepovedujem« in negacije drugih jezikov vmesnika.
     private const val NE = "(ne|nikar|brez|razen|don'?t|do not|not|never|no|without|ohne|nicht|skip|ignore|izogib\\p{L}*|izogni\\p{L}*|" +
-        "avoid\\p{L}*|instead|rather|except|cannot|\\p{L}+n'?t|stay out|leave|alone|nikoli|no[čc]e\\p{L}*|ni|nobe\\p{L}*|nika\\p{L}*|" +
-        "prepove\\p{L}*|prepoved\\p{L}*|tabu|kein\\p{L}*|nie|nunca|jam[aá]s|sin|sans|pas|senza|non|mai)"
+        "avoid\\p{L}*|instead|rather|except|cannot|\\p{L}+n't|(?:ca|wo|is|are|was|were|does|did|has|have|had|should|would|could|must)n'?t|stay out|leave|alone|" +
+        "nikoli|no[čc]e\\p{L}*|ni|nobe\\p{L}*|nika\\p{L}*|prepove\\p{L}*|prepoved\\p{L}*|tabu|kein\\p{L}*|nie|nunca|jam[aá]s|sans|pas|senza|non)"
     private val ZANIKANO = Regex("(?iu)(?<![\\p{L}])$NE(?![\\p{L}])")
     private val ZASEBNO = Regex("(?iu)sporo[čc]il|\\bsms|e-?po[šs]t|\\be-?mail|\\bgmail|whatsapp|viber|messenger|telegram|\\bsignal\\b|\\bmessages?\\b")
 
