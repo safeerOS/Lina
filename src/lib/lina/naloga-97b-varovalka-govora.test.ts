@@ -214,6 +214,20 @@ describe("NALOGA-97b: ziva pot - koliko modelovega govora o ceni/roku uide v kli
     assert.ok(o.dogodki(od).filter((x) => x.vrsta === "model").length > 0);
     assert.ok(!o.dnevniki.includes("varovalka-vprasanje"), o.dnevniki.join(","));
   });
+
+  it("rep vprasanja pride med zaprtim obratom in se zakljuci ob koncu obrata: naslednji obrat NI zaprt (svetovalec)", async () => {
+    const o = okolje();
+    await o.zacni();
+    o.live({ serverContent: { inputTranscription: { text: "Koliko stane?" } } });
+    o.live({ serverContent: zvok }); // zapora ob prvem kosu
+    o.live({ serverContent: { inputTranscription: { text: "in kdaj bo gotovo" } } });
+    o.live({ serverContent: { turnComplete: true } });
+    const od = o.poslano.length;
+    o.live({ serverContent: { inputTranscription: { text: "Miha Kranjc." } } });
+    o.live({ serverContent: zvok });
+    assert.ok(o.dogodki(od).filter((x) => x.vrsta === "model").length > 0, JSON.stringify(o.dogodki(od)));
+    assert.equal(o.dnevniki.filter((k) => k === "varovalka-vprasanje").length, 1, o.dnevniki.join(","));
+  });
 });
 
 describe("NALOGA-97b: prepoznava vprasanja o temi, ki jo pove koda", () => {
@@ -237,6 +251,8 @@ describe("NALOGA-97b: prepoznava vprasanja o temi, ki jo pove koda", () => {
       "kdaj ga lahko dvignem",
       "kdaj lahko pričakujem",
       "ali bo gotovo do petka",
+      "kdaj lahko pridem po vizitke",
+      "kolk cajta rabite za to",
     ])
       assert.equal(vprasanjeOTemiKode(v), true, v);
   });
@@ -255,6 +271,11 @@ describe("NALOGA-97b: prepoznava vprasanja o temi, ki jo pove koda", () => {
       "kdaj? do konca meseca",
       "ne vem kdaj ga rabim do konca tedna",
       "Kako dolgo ste danes odprti?",
+      // delovni cas odgovori model iz podatkov podjetja (svetovalec)
+      "Do kdaj ste odprti?",
+      "Koliko časa ste še odprti?",
+      "Kdaj lahko pridem?",
+      "Kdaj ste odprti?",
     ])
       assert.equal(vprasanjeOTemiKode(v), false, v);
   });

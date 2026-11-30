@@ -834,11 +834,12 @@ export class LiveMost {
   }
 
   private naIzhodZvok(base64: string): void {
+    // Obrat modela se je zacel, tudi ce je zaprt: rep vprasanja, zakljucen v tem obratu, se porabi tu, ne v naslednjem obratu.
+    this.obratModela = true;
     if (this.blokiran || this.slovoVTeku) return;
     if (this.vhodPrepis) this.zakljuciIzrek();
     // zakljuciIzrek je lahko sprozil varovalko (vprasanje sredi obrata): ta kos ne sme za 'clear' (slepi pregled 97b #1).
     if (this.blokiran || this.slovoVTeku || this.sproziTemoKlicatelja()) return;
-    this.obratModela = true;
     let bajti: Uint8Array;
     try {
       bajti = new Uint8Array(Buffer.from(base64, "base64"));

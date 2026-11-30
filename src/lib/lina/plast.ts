@@ -262,12 +262,12 @@ export function vprasanjeODostavi(text: string): boolean {
 // »kdaj« + najvec 4 besede + glagol izdelave/prevzema (brez »konca«: »kdaj? do konca meseca« je izjava roka, slepi pregled 97b #6).
 const ROK_VPRASANJE = new RegExp(
   [
-    "\\bkdaj(?:\\s+\\S+){0,4}?\\s+(?:gotov\\w*|narejen\\w*|naredi\\w*|izdelan\\w*|pripravljen\\w*|dobil\\w*|dobim\\w*|dobimo|prevzam\\w*|dvign\\w*|pricak\\w*|pridem)",
-    "\\b(?:koliko|kolko|kolk|kok)\\s+(?:casa|cajta|dni|tednov|traja)\\b",
+    "\\bkdaj(?:\\s+\\S+){0,4}?\\s+(?:gotov\\w*|narejen\\w*|naredi\\w*|izdelan\\w*|pripravljen\\w*|dobil\\w*|dobim\\w*|dobimo|prevzam\\w*|dvign\\w*|pricak\\w*|pridem\\s+po\\w*)",
+    // »koliko casa ste odprti« je delovni cas (odgovori model iz podatkov), zato samo z glagolom trajanja/potrebe
+    "\\b(?:koliko|kolko|kolk|kok)\\s+(?:(?:casa|cajta|dni|tednov)\\s+(?:\\S+\\s+){0,2}?)?(?:traja\\w*|rabite|rabi|potrebujete|bo|bi|boste)\\b",
     "\\bv\\s+(?:kolik|kolk)\\w*\\s+(?:cas\\w*|dneh|tednih)",
     "\\bkako\\s+hitro\\b",
     "\\bkako\\s+dolgo\\s+(?:traja|bo|bi|rabite|potrebujete)",
-    "\\bdo\\s+kdaj\\b",
     "\\bali\\s+bo\\w*\\s+(?:ze\\s+)?(?:gotov|narejen|izdelan|pripravljen)\\w*",
   ].join("|"),
 );
