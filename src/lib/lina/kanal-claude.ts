@@ -255,9 +255,12 @@ export function nizSeznanitveRacunalnika(koda: string, id: string, kljuc: string
 export function nizPotrditveRacunalnika(koda: string, idA: string, idB: string, kljucB: string, imeB: string): string {
   return `safeer-lina-racunalnik-potrdi-v1\n${koda}\n${idA}\n${idB}\n${kljucB}\n${imeB}`;
 }
-/** NALOGA-102: seznanjen racunalnik prosi drugega, naj ga odstrani s svojega seznama (obojestranska odstranitev). */
-export function nizOdstranitveRacunalnika(posiljatelj: string, cas: number, enkratni: string): string {
-  return `safeer-lina-racunalnik-odstrani-v1\n${posiljatelj}\n${cas}\n${enkratni}`;
+/**
+ * NALOGA-102: seznanjen racunalnik prosi drugega, naj ga odstrani s svojega seznama (obojestranska odstranitev). Prejemnik je v podpisu
+ * (slepi pregled 102 #2): prosnje, poslane enemu racunalniku, ta ne more ponoviti pri tretjem.
+ */
+export function nizOdstranitveRacunalnika(posiljatelj: string, prejemnik: string, cas: number, enkratni: string): string {
+  return `safeer-lina-racunalnik-odstrani-v1\n${posiljatelj}\n${prejemnik}\n${cas}\n${enkratni}`;
 }
 /** Naloga 20: seznam slik in videov iz Linine knjiznice (GET /slike, samo doma). */
 export function nizSeznamaSlik(posiljatelj: string, cas: number, enkratni: string): string {

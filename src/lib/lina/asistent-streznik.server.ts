@@ -83,7 +83,7 @@ import { NapakaSinhron, izmenjajSinhron, preveriZahtevo } from "./sinhron-telefo
 import { izmenjajKljuce } from "./kljuci-mozganov.server.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
-import { dodajAliPosodobiRacunalnik, kljucSeznanjenegaRacunalnika, kodaRacunalnikaOdprta, odstraniRacunalnik, porabiKodoRacunalnika } from "./racunalniki-mreza.server.ts";
+import { kljucSeznanjenegaRacunalnika, kodaRacunalnikaOdprta, odstraniRacunalnik, porabiKodoRacunalnika, zapisiSeznanjenRacunalnik } from "./racunalniki-mreza.server.ts";
 import { kljucReleja } from "./rele-lina.server.ts";
 
 // ------------------------------------------------------------------ naslov poslusanja (prepis openline/server/src/lan.ts)
@@ -1063,17 +1063,27 @@ export class AsistentStreznik {
     if (!imeNaprave(ime)) throw new Napaka(400, "oblika", "Ime racunalnika ima 1-60 znakov brez nadzornih znakov.");
     let naslov = (naslovOdjemalca ?? "").replace(/^::ffff:/i, "");
     if (naslov.includes(":")) naslov = `[${naslov}]`;
-    if (!naslov || !kodaRacunalnikaOdprta(this.m.root, this.zdaj())) throw zavrnjeno();
-    this.preveriSKljucem(kljuc, t, (c, e) => nizSeznanitveRacunalnika(koda, id, kljuc, odtis, vrata as number, ime, c, e));
-    // brez await med podpisom in porabo: dve hkratni prijavi z isto kodo - uspe ena
-    if (!porabiKodoRacunalnika(this.m.root, koda, this.zdaj())) throw zavrnjeno();
+    if (!/^(?:\d{1,3}\.){3}\d{1,3}$|^\[[0-9A-Fa-f:.]+\]$/.test(naslov) || !kodaRacunalnikaOdprta(this.m.root, this.zdaj())) throw zavrnjeno();
+    // slepi pregled 102 #4: vse, kar lahko pade (kljuc, ime), PRED porabo kode - po porabi je samo se zapis
     const lastni = await kljucReleja(this.m.root);
     let imeB = "Racunalnik";
     try { imeB = (this.m.obremenitev ?? obremenitevRacunalnika)().ime || imeB; } catch { /* privzeto ime */ }
-    await dodajAliPosodobiRacunalnik({ id, ime: ime.trim(), odtis, naslov, vrata: vrata as number, kljuc, dovoliPredajo: true }, this.m.root);
+    this.preveriSKljucem(kljuc, t, (c, e) => nizSeznanitveRacunalnika(koda, id, kljuc, odtis, vrata as number, ime, c, e));
+    // brez await med podpisom in porabo: dve hkratni prijavi z isto kodo - uspe ena
+    if (!porabiKodoRacunalnika(this.m.root, koda, this.zdaj())) throw zavrnjeno();
+    await zapisiSeznanjenRacunalnik({ id, ime: ime.trim(), odtis, naslov, vrata: vrata as number, kljuc }, this.m.root);
     this.dnevnik(`racunalnik ${id} seznanjen s kodo`);
     const podpis = lastni.podpisi(Buffer.from(nizPotrditveRacunalnika(koda, id, lastni.id, lastni.javni, imeB), "utf8"));
     return { status: 200, telo: { id: lastni.id, kljuc: lastni.javni, ime: imeB, podpis } };
+  }
+
+  /** NALOGA-102: kljuc seznanjenega racunalnika; neberljiv seznam je 503 (slepi pregled 102 #5: ne lazno »ni seznanjen«). */
+  private async kljucRacunalnika(id: string): Promise<string | undefined> {
+    try {
+      return await kljucSeznanjenegaRacunalnika(id, this.m.root);
+    } catch {
+      throw new Napaka(503, "seznam", "Seznama racunalnikov ni mogoce prebrati.");
+    }
   }
 
   /** NALOGA-102: seznanjen racunalnik prosi, naj ga ta racunalnik odstrani (podpis s kljucem, zapisanim ob seznanitvi). */
@@ -1081,8 +1091,9 @@ export class AsistentStreznik {
     const { posiljatelj } = t;
     if (typeof posiljatelj !== "string" || !ID_NAPRAVE.test(posiljatelj)) throw new Napaka(400, "oblika", "Neveljaven posiljatelj.");
     this.predPreverba(t);
-    const kljuc = await kljucSeznanjenegaRacunalnika(posiljatelj, this.m.root).catch(() => undefined);
-    this.preveriSKljucem(kljuc, t, (c, e) => nizOdstranitveRacunalnika(posiljatelj, c, e));
+    const kljuc = await this.kljucRacunalnika(posiljatelj);
+    const prejemnik = (await kljucReleja(this.m.root)).id;
+    this.preveriSKljucem(kljuc, t, (c, e) => nizOdstranitveRacunalnika(posiljatelj, prejemnik, c, e));
     await odstraniRacunalnik(posiljatelj, this.m.root);
     this.dnevnik(`racunalnik ${posiljatelj} odstranjen na svojo prosnjo`);
     return { status: 200, telo: { odstranjen: true } };
@@ -1289,7 +1300,7 @@ export class AsistentStreznik {
     this.predPreverba(t);
     // NALOGA-102: seznanjen racunalnik (moji-racunalniki.json s kljucem) sme brati SAMO /stanje; naprava telefona ima prednost.
     // Neznan posiljatelj dobi 403 ni_seznanjen (drug racunalnik pokaze »Ni seznanjen«, ne »Dostop zavrnjen«); razkrije samo, da id ni znan.
-    const kljuc = (await this.kanal()).dovoljene.get(posiljatelj) ?? (await kljucSeznanjenegaRacunalnika(posiljatelj, this.m.root).catch(() => undefined));
+    const kljuc = (await this.kanal()).dovoljene.get(posiljatelj) ?? (await this.kljucRacunalnika(posiljatelj));
     if (!kljuc) throw new Napaka(403, "ni_seznanjen", "Ta racunalnik ni seznanjen.");
     this.preveriSKljucem(kljuc, t, (c, e) => nizStanja(posiljatelj, c, e));
     const odprta = await this.m.izvajalec.razpolozljiv().catch(() => false);

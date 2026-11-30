@@ -2314,12 +2314,15 @@ export const odstraniSeznanjenRacunalnikFn = createServerFn({ method: "POST" })
     return { ok: true as const, racunalniki: izid.racunalniki, obvescen: izid.obvescen };
   });
 
-/** NALOGA-102: streznik asistentke tega racunalnika (naslov, vrata, odtis), ce tece v domacem omrezju; sicer napaka za lastnika. */
-async function streznikZaRacunalnike(root: string) {
+/**
+ * NALOGA-102: streznik asistentke tega racunalnika (naslov, vrata, odtis), ce tece v domacem omrezju; sicer koda razloga za besedilo
+ * v jeziku vmesnika (mrNapakaSeznanitve_<razlog>).
+ */
+async function streznikZaRacunalnike(root: string): Promise<{ naslov: string; vrata: number; odtis: string } | "streznik" | "zanka"> {
   const { stanjeAsistenta } = await import("./asistent-telefon.server.ts");
   const a = await stanjeAsistenta(await sessionToken(), root);
-  if (!a.vklop || !a.tece || !a.odtis) throw new Error("Vklopi povezavo s telefonom (asistentko) v domačem omrežju na tem računalniku.");
-  if (/^127\./.test(a.naslov) || a.naslov === "::1" || a.naslov === "localhost") throw new Error("Asistentka posluša samo na tem računalniku (127.0.0.1); izberi naslov domačega omrežja.");
+  if (!a.vklop || !a.tece || !a.odtis) return "streznik";
+  if (/^127\./.test(a.naslov) || a.naslov === "::1" || a.naslov === "localhost") return "zanka";
   return a;
 }
 
@@ -2330,6 +2333,7 @@ export const kodaZaRacunalnikFn = createServerFn({ method: "POST" }).handler(asy
   const root = resolveDataDir();
   await requireOwner(await sessionToken(), root);
   const a = await streznikZaRacunalnike(root);
+  if (typeof a === "string") return { ok: false as const, razlog: a };
   const { odpriKodoRacunalnika } = await import("./racunalniki-mreza.server.ts");
   return { ok: true as const, ...odpriKodoRacunalnika(root, { naslov: a.naslov, vrata: a.vrata, odtis: a.odtis }) };
 });
@@ -2343,6 +2347,7 @@ export const seznaniRacunalnikFn = createServerFn({ method: "POST" })
     const root = resolveDataDir();
     await requireOwner(await sessionToken(), root);
     const a = await streznikZaRacunalnike(root);
+    if (typeof a === "string") return { ok: false as const, razlog: a };
     const [{ seznaniZRacunalnikom, NapakaSeznanitveRacunalnika }, { obremenitevRacunalnika }] = await Promise.all([
       import("./racunalniki-mreza.server.ts"),
       import("./obremenitev.server.ts"),

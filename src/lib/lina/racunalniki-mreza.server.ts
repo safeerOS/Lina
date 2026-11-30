@@ -8,7 +8,7 @@ import { obremenitevRacunalnika, type ObremenitevRacunalnika } from "./obremenit
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { connect as tlsConnect } from "node:tls";
-import { idIzKljuca, idPripadaKljucu, nizOdstranitveRacunalnika, nizPotrditveRacunalnika, nizSeznanitveRacunalnika, nizStanja, preveriPodpisNaprave, veljavenKljucNaprave } from "./kanal-claude.ts";
+import { idIzKljuca, idPripadaKljucu, nizOdstranitveRacunalnika, nizPotrditveRacunalnika, nizSeznanitveRacunalnika, nizStanja, praviUnicode, preveriPodpisNaprave, veljavenKljucNaprave } from "./kanal-claude.ts";
 import { kljucReleja, type KljucReleja } from "./rele-lina.server.ts";
 
 export const DATOTEKA_MOJI_RACUNALNIKI = "moji-racunalniki.json";
@@ -288,8 +288,31 @@ export function kodaRacunalnikaOdprta(root: string, zdaj = Date.now()): boolean 
 
 /** Kljuc seznanjenega racunalnika za id (streznik z njim preveri /stanje in /racunalnik/odstrani); samo zapis s kljucem, ki pripada id. */
 export async function kljucSeznanjenegaRacunalnika(id: string, dir?: string): Promise<string | undefined> {
-  const r = (await preberiSeznanjeneRacunalnike(dir)).find((x) => x.id === id && typeof x.kljuc === "string");
+  // slepi pregled 102 #5: neberljiv ali pokvarjen seznam NI »ni seznanjen« (napaka gre naprej; streznik odgovori 503, ne 403)
+  const data = await readJsonFile<{ racunalniki?: unknown }>(resolveDataDir(dir), DATOTEKA_MOJI_RACUNALNIKI);
+  if (data !== null && (typeof data !== "object" || Array.isArray(data) || (data.racunalniki !== undefined && !Array.isArray(data.racunalniki)))) {
+    throw new Error("Seznam racunalnikov ni v pricakovani obliki.");
+  }
+  const sez = (data?.racunalniki ?? []) as SeznanjenRacunalnik[];
+  const r = sez.find((x) => x && x.id === id && typeof x.kljuc === "string");
   return r?.kljuc && idPripadaKljucu(id, r.kljuc) ? r.kljuc : undefined;
+}
+
+/**
+ * Zapis racunalnika po seznanitvi s kodo (obe strani). Slepi pregled 102 #3: NE po odtisu kot dodajAliPosodobiRacunalnik - imetnik kode
+ * bi z odtisom drugega seznanjenega racunalnika prepisal njegov vnos. Zamenja se samo vnos z istim id-jem in rocno dodan vnos BREZ kljuca
+ * z istim odtisom (prej dodan isti racunalnik); stara meritev se ne prenese (nova seznanitev nima starega »razloga« ali obremenitve).
+ */
+export async function zapisiSeznanjenRacunalnik(
+  r: Required<Pick<SeznanjenRacunalnik, "id" | "ime" | "odtis" | "naslov" | "vrata" | "kljuc">>,
+  dir?: string
+): Promise<SeznanjenRacunalnik[]> {
+  if (!NASLOV.test(r.naslov)) throw new Error("Neveljaven naslov racunalnika.");
+  return posodobiRacunalnike((obstojeci) => {
+    const stari = obstojeci.find((x) => x.id === r.id);
+    const ostali = obstojeci.filter((x) => x.id !== r.id && !(!x.kljuc && normirajOdtis(x.odtis) === r.odtis));
+    return [...ostali, { ...r, dovoliPredajo: stari?.dovoliPredajo !== false }];
+  }, dir);
 }
 
 export class NapakaSeznanitveRacunalnika extends Error {
@@ -329,11 +352,11 @@ export async function seznaniZRacunalnikom(
   const d = izid.data as { id?: unknown; kljuc?: unknown; ime?: unknown; podpis?: unknown } | null;
   if (izid.status !== 200 || !d || typeof d !== "object") throw new NapakaSeznanitveRacunalnika("odgovor", "Drugi racunalnik ni vrnil potrditve.");
   if (typeof d.id !== "string" || !veljavenKljucNaprave(d.kljuc) || !idPripadaKljucu(d.id, d.kljuc) || d.id !== idIzKljuca(d.kljuc)
-    || typeof d.ime !== "string" || !d.ime.trim() || d.ime.length > 60 || /[\u0000-\u001f\u007f-\u009f]|\p{Cf}/u.test(d.ime)
+    || typeof d.ime !== "string" || !d.ime.trim() || d.ime.length > 60 || !praviUnicode(d.ime) || /[\u0000-\u001f\u007f-\u009f]|\p{Cf}/u.test(d.ime)
     || !preveriPodpisNaprave(d.kljuc, nizPotrditveRacunalnika(k.koda, kljuc.id, d.id, d.kljuc, d.ime), d.podpis)) {
     throw new NapakaSeznanitveRacunalnika("kljuc", "Kljuc drugega racunalnika ni veljaven.");
   }
-  return dodajAliPosodobiRacunalnik({ id: d.id, ime: d.ime.trim(), odtis: k.odtis, naslov: k.naslov, vrata: k.vrata, kljuc: d.kljuc, dovoliPredajo: true }, odv.dir);
+  return zapisiSeznanjenRacunalnik({ id: d.id, ime: d.ime.trim(), odtis: k.odtis, naslov: k.naslov, vrata: k.vrata, kljuc: d.kljuc }, odv.dir);
 }
 
 /**
@@ -352,7 +375,7 @@ export async function odstraniSeznanitevRacunalnika(
     if (kljuc) {
       const cas = Date.now();
       const enkratni = randomBytes(16).toString("base64url");
-      const podpis = kljuc.podpisi(Buffer.from(nizOdstranitveRacunalnika(kljuc.id, cas, enkratni), "utf8"));
+      const podpis = kljuc.podpisi(Buffer.from(nizOdstranitveRacunalnika(kljuc.id, r.id, cas, enkratni), "utf8"));
       const izid = await pripetaZahteva({ naslov: r.naslov, vrata: r.vrata }, odtis, "POST", POT_ODSTRANI_RACUNALNIK,
         { posiljatelj: kljuc.id, cas, enkratni, podpis }, odv.timeoutMs ?? 5000);
       obvescen = !("napaka" in izid) && izid.status === 200;
@@ -439,6 +462,7 @@ export async function uskladiKljuceZDrugimiRacunalniki(
   const uspesni: string[] = [];
   const neuspesni: string[] = [];
 
+  const usklajeni = new Map<string, string>();
   for (const r of racunalniki) {
     try {
       let ok = false;
@@ -452,7 +476,7 @@ export async function uskladiKljuceZDrugimiRacunalniki(
 
       if (ok) {
         uspesni.push(r.ime || r.id);
-        r.zadnjaSinhronizacija = new Date().toISOString();
+        usklajeni.set(r.id, new Date().toISOString());
       } else {
         neuspesni.push(r.ime || r.id);
       }
@@ -461,6 +485,7 @@ export async function uskladiKljuceZDrugimiRacunalniki(
     }
   }
 
-  await shraniSeznanjeneRacunalnike(racunalniki, dir);
+  // slepi pregled 102 #1: zapis skozi zaporedno vrsto (seznanitev z omrezja med izmenjavo se ne izgubi)
+  if (usklajeni.size) await posodobiRacunalnike((sez) => sez.map((r) => (usklajeni.has(r.id) ? { ...r, zadnjaSinhronizacija: usklajeni.get(r.id) } : r)), dir);
   return { uspesni, neuspesni };
 }

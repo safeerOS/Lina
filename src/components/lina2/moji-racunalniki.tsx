@@ -110,8 +110,9 @@ export function MojiRacunalnikiKartica() {
     try {
       const res = await kodaZaRacunalnikFn();
       if (res.ok) setMojaKoda({ niz: res.niz, do: res.do });
-    } catch (e) {
-      setNapaka(e instanceof Error ? e.message : t2("mrNapakaDodaj"));
+      else setNapaka(t(`mrNapakaSeznanitve_${res.razlog}`));
+    } catch {
+      setNapaka(t("mrNapakaSeznanitve_napaka"));
     } finally {
       setZaposlen(false);
     }
@@ -129,12 +130,13 @@ export function MojiRacunalnikiKartica() {
         if (stanje) setStanje({ ...stanje, racunalniki: res.racunalniki });
         setTujaKoda("");
         setPokaziSeznani(false);
+        setMojaKoda(null);
         setSporocilo(t("mrSeznanjeno"));
       } else {
         setNapaka(t(`mrNapakaSeznanitve_${res.razlog}`));
       }
-    } catch (e) {
-      setNapaka(e instanceof Error ? e.message : t2("mrNapakaDodaj"));
+    } catch {
+      setNapaka(t("mrNapakaSeznanitve_napaka"));
     } finally {
       setZaposlen(false);
     }
@@ -243,7 +245,8 @@ export function MojiRacunalnikiKartica() {
                     )}
                     {dosegljiv === false && razlog !== "ni-seznanjen" && (
                       <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-rose-500 font-medium">
-                        {t(razlog === "ni-dovoljenja" ? "mrNiNaSeznamu" : razlog === "odtis" ? "mrOdtisNeUjema" : razlog === "rele" ? "mrPrekLinka" : "mrNedosegljiv")}
+                        {t(razlog === "ni-dovoljenja" ? "mrNiNaSeznamu" : razlog === "odtis" ? "mrOdtisNeUjema" : razlog === "rele" ? "mrPrekLinka"
+                          : razlog === "odgovor" || razlog === "brez-naslova" ? "mrStanjeNeznano" : "mrNedosegljiv")}
                       </span>
                     )}
                     <button

@@ -130,10 +130,13 @@ describe("NALOGA-102: seznanitev racunalnik <-> racunalnik", () => {
     const a = await racunalnik("A", 0.5);
     const b = await racunalnik("B", 1);
     await dodajAliPosodobiRacunalnik({ id: "n-" + b.odtis.slice(0, 16), ime: "Rocno", odtis: b.odtis.toUpperCase(), naslov: "127.0.0.1", vrata: b.vrata }, a.dir);
+    // stara meritev rocnega vnosa (»ni seznanjen«) ne sme ostati na novem vnosu (slepi pregled 102 #6: lazno stanje v vmesniku)
+    await posodobiRacunalnike((sez) => sez.map((r) => ({ ...r, zadnjaObremenitev: { dosegljiv: false, razlog: "ni-seznanjen", preverjenoOb: new Date().toISOString() } })), a.dir);
     const sez = await seznani(a, b);
     assert.equal(sez.length, 1);
     assert.equal(sez[0]!.id, b.kljuc.id);
     assert.equal(sez[0]!.kljuc, b.kljuc.javni);
+    assert.equal(sez[0]!.zadnjaObremenitev, undefined);
   });
 
   it("koda velja enkrat: ponovna uporaba, napacna koda, koda drugega racunalnika in potekla koda so zavrnjeni", async () => {
@@ -241,9 +244,63 @@ describe("NALOGA-102: seznanitev racunalnik <-> racunalnik", () => {
     const cas = Date.now();
     const enkratni = randomBytes(16).toString("base64url");
     const { nizOdstranitveRacunalnika } = await import("./kanal-claude.ts");
-    const podpis = c.kljuc.podpisi(Buffer.from(nizOdstranitveRacunalnika(a.kljuc.id, cas, enkratni)));
+    const podpis = c.kljuc.podpisi(Buffer.from(nizOdstranitveRacunalnika(a.kljuc.id, b.kljuc.id, cas, enkratni)));
     assert.equal((await post(b, POT_ODSTRANI_RACUNALNIK, { posiljatelj: a.kljuc.id, cas, enkratni, podpis })).status, 403);
     assert.equal((await preberiSeznanjeneRacunalnike(b.dir)).length, 1);
+  });
+
+  it("slepi pregled 102 #2: prosnje za odstranitev, poslane enemu racunalniku, ta ne more ponoviti pri tretjem", async () => {
+    const a = await racunalnik("A", 0.5);
+    const m = await racunalnik("M", 1);
+    const c = await racunalnik("C", 1);
+    await seznani(a, m);
+    await seznani(a, c);
+    const cas = Date.now();
+    const enkratni = randomBytes(16).toString("base64url");
+    const { nizOdstranitveRacunalnika } = await import("./kanal-claude.ts");
+    // podpis, ki ga A poslje M-ju (prejemnik M); M ga posreduje C-ju
+    const podpis = a.kljuc.podpisi(Buffer.from(nizOdstranitveRacunalnika(a.kljuc.id, m.kljuc.id, cas, enkratni)));
+    assert.equal((await post(c, POT_ODSTRANI_RACUNALNIK, { posiljatelj: a.kljuc.id, cas, enkratni, podpis })).status, 403);
+    assert.equal((await preberiSeznanjeneRacunalnike(c.dir)).length, 1);
+    assert.equal((await post(m, POT_ODSTRANI_RACUNALNIK, { posiljatelj: a.kljuc.id, cas, enkratni, podpis })).status, 200);
+    assert.equal((await preberiSeznanjeneRacunalnike(m.dir)).length, 0);
+  });
+
+  it("slepi pregled 102 #3: imetnik kode z odtisom drugega seznanjenega racunalnika ne prepise njegovega vnosa", async () => {
+    const b = await racunalnik("B", 1);
+    const d = await racunalnik("D", 1);
+    const e = await racunalnik("E", 1);
+    await seznani(d, b);
+    await seznaniZRacunalnikom(koda(b), { odtis: d.odtis, vrata: e.vrata, ime: "E" }, { dir: e.dir });
+    const sez = await preberiSeznanjeneRacunalnike(b.dir);
+    assert.equal(sez.length, 2);
+    const vD = sez.find((x) => x.id === d.kljuc.id);
+    assert.equal(vD?.kljuc, d.kljuc.javni);
+    assert.equal(vD?.vrata, d.vrata);
+  });
+
+  it("slepi pregled 102 #5: neberljiv seznam na drugem racunalniku ni »Ni seznanjen« (503 -> odgovor)", async () => {
+    const a = await racunalnik("A", 0.5);
+    const b = await racunalnik("B", 1);
+    const [r] = await seznani(a, b);
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(path.join(b.dir, "moji-racunalniki.json"), "{pokvarjen");
+    assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika(r!, 3000, { dir: a.dir }), { dosegljiv: false, razlog: "odgovor" });
+  });
+
+  it("slepi pregled 102 #1: uskladitev kljucev ne prepise racunalnika, seznanjenega med izmenjavo", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-n102-usk-"));
+    await dodajAliPosodobiRacunalnik({ id: "n-prvi", ime: "Prvi", odtis: "ab".repeat(32), naslov: "192.168.1.5" }, dir);
+    const { uskladiKljuceZDrugimiRacunalniki, zapisiSeznanjenRacunalnik } = await import("./racunalniki-mreza.server.ts");
+    await uskladiKljuceZDrugimiRacunalniki(dir, {
+      izmenjava: async () => {
+        await zapisiSeznanjenRacunalnik({ id: "n-0123456789abcdef", ime: "Nov", odtis: "cd".repeat(32), naslov: "192.168.1.6", vrata: 8446, kljuc: "k" }, dir);
+        return true;
+      },
+    });
+    const sez = await preberiSeznanjeneRacunalnike(dir);
+    assert.deepEqual(sez.map((x) => x.id).sort(), ["n-0123456789abcdef", "n-prvi"]);
+    assert.ok(sez.find((x) => x.id === "n-prvi")?.zadnjaSinhronizacija);
   });
 });
 
