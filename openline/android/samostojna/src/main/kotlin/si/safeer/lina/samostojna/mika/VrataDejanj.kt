@@ -35,11 +35,17 @@ object VrataDejanj {
         "com.onepassword.android", "proton.android.pass", "com.dashlane", "com.callpod.android_apps.keeper",
         "com.samsung.android.samsungpass", "io.enpass.app", "com.nordpass.android.app.password.manager", "com.siber.roboform",
         "com.authy.authy", "com.beemdevelopment.aegis", "com.bitwarden.authenticator", "proton.android.authenticator",
-        "com.kunzisoft.keepass.libre",
+        "com.kunzisoft.keepass.libre", "com.twofasapp", "org.fedorahosted.freeotp", "com.duosecurity.duomobile", "com.okta.android.auth",
+        "com.android.credentialmanager",
     )
 
     /** Zaščiten paket: seznam ali katera koli Safeer aplikacija. */
-    fun jeZascitena(paket: String): Boolean = paket in ZASCITENI_PAKETI || paket.startsWith("si.safeer.")
+    fun jeZascitena(paket: String): Boolean = paket in ZASCITENI_PAKETI || ZASCITENE_PREDPONE.any { paket.startsWith(it) }
+
+    /** Družine upravljalnikov gesel (beta, F-Droid in razvojne različice imajo pripono; slepi pregled 114b). */
+    private val ZASCITENE_PREDPONE = listOf("si.safeer.", "com.x8bit.bitwarden", "com.bitwarden.", "com.onepassword.", "com.agilebits.",
+        "proton.android.pass", "com.lastpass.", "com.dashlane", "com.samsung.android.samsungpass", "com.callpod.android_apps.keeper",
+        "keepass2android.", "com.kunzisoft.keepass")
 
     /** Aplikacije z zasebnimi sporočili: samo, če lastnikova naloga to izrecno zahteva ([zasebnoDovoljeno]). */
     val ZASEBNI_PAKETI = setOf(
@@ -67,7 +73,10 @@ object VrataDejanj {
     }
 
     /** »ne beri sporočil«, »brez e-pošte«: zanikanje ni dovoljenje (slepi pregled 114a, 10). */
-    private const val NE = "(ne|nikar|brez|razen|don'?t|do not|not|never|no|without|ohne|nicht|skip|ignore|izogib\\p{L}*)"
+    // Slepi pregled 114b: tudi »avoid«, »instead of«, »shouldn't«, »nikoli«, »nočem«, »prepovedujem« in negacije drugih jezikov vmesnika.
+    private const val NE = "(ne|nikar|brez|razen|don'?t|do not|not|never|no|without|ohne|nicht|skip|ignore|izogib\\p{L}*|izogni\\p{L}*|" +
+        "avoid\\p{L}*|instead|rather|except|cannot|\\p{L}+n'?t|stay out|leave|alone|nikoli|no[čc]e\\p{L}*|ni|nobe\\p{L}*|nika\\p{L}*|" +
+        "prepove\\p{L}*|prepoved\\p{L}*|tabu|kein\\p{L}*|nie|nunca|jam[aá]s|sin|sans|pas|senza|non|mai)"
     private val ZANIKANO = Regex("(?iu)(?<![\\p{L}])$NE(?![\\p{L}])")
     private val ZASEBNO = Regex("(?iu)sporo[čc]il|\\bsms|e-?po[šs]t|\\be-?mail|\\bgmail|whatsapp|viber|messenger|telegram|\\bsignal\\b|\\bmessages?\\b")
 

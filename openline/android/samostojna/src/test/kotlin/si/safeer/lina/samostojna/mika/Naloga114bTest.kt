@@ -20,6 +20,11 @@ class Naloga114bTest {
     fun `7 - dolgo zanikanje ni dovoljenje za zasebna sporocila`() {
         assertFalse(VrataDejanj.zasebnoDovoljeno("Do not read any of my personal or work messages; open Calendar instead."))
         assertFalse(VrataDejanj.zasebnoDovoljeno("Ne beri prosim nobenih mojih osebnih ali službenih sporočil, odpri koledar."))
+        // slepi pregled 114b: zanikanja brez besede »not/ne«
+        for (t in listOf("Avoid my messages, open Calendar", "Open Calendar instead of Messages", "Stay out of my SMS", "Leave my emails alone",
+                "You shouldn\u2019t read my messages", "I cannot let you read messages", "Nikoli odpiraj sporočil", "Nočem, da odpiraš sporočila",
+                "Prepovedujem branje sporočil", "Ni dovoljeno brati sporočil", "Lies keine Nachrichten, öffne den Kalender"))
+            assertFalse(VrataDejanj.zasebnoDovoljeno(t), t)
         assertTrue(VrataDejanj.zasebnoDovoljeno("preberi zadnje sporočilo od Ane"))
         assertTrue(VrataDejanj.zasebnoDovoljeno("read my latest messages from Ana"))
     }
@@ -51,7 +56,8 @@ class Naloga114bTest {
     fun `6 - upravljalniki gesel so zasceiteni`() {
         val domov = zaslon("com.android.launcher", el(1, "Domov", paket = "com.android.launcher"))
         for (p in listOf("com.onepassword.android", "com.x8bit.bitwarden", "proton.android.pass", "com.dashlane",
-                "com.callpod.android_apps.keeper", "com.lastpass.lpandroid", "com.samsung.android.samsungpass")) {
+                "com.callpod.android_apps.keeper", "com.lastpass.lpandroid", "com.samsung.android.samsungpass",
+                "com.x8bit.bitwarden.beta", "com.onepassword.android.beta", "com.twofasapp")) {
             assertTrue(VrataDejanj.oceni(Dejanje.Odpri(p), domov, false) is Odlocitev.Zavrni, p)
         }
     }
