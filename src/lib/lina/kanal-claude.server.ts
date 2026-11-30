@@ -352,9 +352,10 @@ export class KanalStreznik {
     const s = net.createServer((sock) => this.novaPovezava(sock));
     await new Promise<void>((ok, ne) => {
       // NALOGA-97: na Windows je kanal imenovana cev; druga seja na isti cevi dobi EADDRINUSE (lstat cevi v pocistiStaroVticnico ne najde)
-      s.once("error", (e: NodeJS.ErrnoException) => ne(e.code === "EADDRINUSE" ? new Error("Kanal Line ze tece v drugi seji Claude Code.") : e));
+      const napaka = (e: NodeJS.ErrnoException) => ne(e.code === "EADDRINUSE" ? new Error("Kanal Line ze tece v drugi seji Claude Code.") : e);
+      s.once("error", napaka);
       s.listen(pot, () => {
-        s.removeAllListeners("error");
+        s.off("error", napaka);
         ok();
       });
     });

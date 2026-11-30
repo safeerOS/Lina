@@ -102,6 +102,10 @@ describe("NALOGA-97: oznaka »nastavitve« za poti Windows", () => {
     for (const p of ["C:\\p\\CLAUDE.md", "C:\\p\\claude.md", "C:\\p\\AGENTS.md ", "C:\\p\\package.json", "C:\\p\\.mcp.json"]) {
       assert.equal(nast("zapisi_datoteko", { pot: p, vsebina: "x" }), true, p);
     }
+    // slepi pregled: tok NTFS in kratko ime 8.3
+    for (const p of ["C:\\p\\.git::$INDEX_ALLOCATION\\hooks\\x", "C:\\p\\GIT~1\\hooks\\x", "C:\\p\\CLAUDE~1.MD", "C:\\p\\CLAUDE.md::$DATA"]) {
+      assert.equal(nast("Write", { file_path: p }), true, p);
+    }
     assert.equal(nast("Write", { file_path: "C:\\p\\opis.md" }), false);
     assert.equal(nast("zapisi_datoteko", { pot: "C:\\p\\gitignore-opis.md", vsebina: "x" }), false);
     // Linux pricakovanja ostanejo (vprasanja-agentov.test.ts)

@@ -3,6 +3,7 @@
  * »Gradle se lokalno ne poganja« (odlocitev lastnika 19. 11. 2026). Pravi orodjaLine v zacasni mapi; nadomestek preizkusa bi tekel.
  */
 import assert from "node:assert/strict";
+import { jeWindows } from "./platforma.server.ts";
 import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -75,7 +76,7 @@ describe("naloga 81: Gradle prek skripte npm se lokalno ne pozene", () => {
     const e = await okolje({ test: "./gradlew test" }, {}, { "pytest.ini": "[pytest]\n" });
     const r = await e.o("zazeni_preizkuse").izvedi({ mapa: e.proj }, kontekst());
     assert.doesNotMatch(besedilo(r), /Gradle se lokalno ne poganja/);
-    assert.match(besedilo(r), /peskovnik/i); // naloga 97: na Windows produkcija zavrne z »... ne zazene: peskovnik (bubblewrap) ...«
+    assert.match(besedilo(r), jeWindows() ? /ne zažene: peskovnik/ : /Peskovnik/); // naloga 97: Windows produkcija zavrne s svojim besedilom; Linux nespremenjen
   });
 
   it("kontrola: npm test brez Gradla tece (nadomestek preizkusa dobi ukaz)", async () => {
