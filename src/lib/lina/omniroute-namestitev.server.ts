@@ -829,20 +829,22 @@ export async function zazeniObZagonu(dir?: string, odv: Odvisnosti = privzeteOdv
   if (!p?.ponudniki?.omniroute && k?.provider !== "omniroute") return;
   await zazeniNamescenega(root, odv).catch(() => undefined);
   // naloga 97d/8: namescena razlicica ni ta iz zaklepa te Line - nadgradnja v ozadju (stara tece, dokler nova ne odgovori); isti zapor kot namestitev
-  const koncano = await preberiKoncano(path.join(root, MAPA));
   const s = g();
-  if (!koncano || ujemaZaklep(koncano) || s.vTeku) return;
-  // drugi slepi krog #1: gumb se ob tekoci stari razlicici ne pokaze, zato preskok samo NEUSPELA_PRESKOK_MS in z vidnim sporocilom
-  const neuspela = path.join(root, MAPA, NEUSPELA);
-  const cas = (await lstat(neuspela).catch(() => null))?.mtimeMs ?? 0;
-  if ((await readFile(neuspela, "utf8").catch(() => "")).trim() === OZNAKA_ZAKLEPA && Date.now() - cas < NEUSPELA_PRESKOK_MS) {
-    s.napaka = "Posodobitev OmniRoute zadnjič ni uspela. Lina uporablja prejšnjo različico in jo bo znova poskusila čez nekaj dni.";
-    return;
-  }
-  s.koraki = zacetniKoraki();
-  s.napaka = null;
-  s.vrata = odv.vrata;
+  // CodeRabbit 97d #10: zapor se zasede sinhrono, PRED branjem oznak (sicer dva hkratna zagona oba zacneta nadgradnjo iste reze)
+  if (s.vTeku) return;
   s.vTeku = (async () => {
+    const koncano = await preberiKoncano(path.join(root, MAPA));
+    if (!koncano || ujemaZaklep(koncano)) return;
+    // drugi slepi krog #1: gumb se ob tekoci stari razlicici ne pokaze, zato preskok samo NEUSPELA_PRESKOK_MS in z vidnim sporocilom
+    const neuspela = path.join(root, MAPA, NEUSPELA);
+    const cas = (await lstat(neuspela).catch(() => null))?.mtimeMs ?? 0;
+    if ((await readFile(neuspela, "utf8").catch(() => "")).trim() === OZNAKA_ZAKLEPA && Date.now() - cas < NEUSPELA_PRESKOK_MS) {
+      s.napaka = "Posodobitev OmniRoute zadnjič ni uspela. Lina uporablja prejšnjo različico in jo bo znova poskusila čez nekaj dni.";
+      return;
+    }
+    s.koraki = zacetniKoraki();
+    s.napaka = null;
+    s.vrata = odv.vrata;
     try {
       await nadgradi(root, odv, koncano, (korak, st) => {
         s.koraki[korak] = st;

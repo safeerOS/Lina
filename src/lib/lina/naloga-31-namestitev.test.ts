@@ -610,4 +610,31 @@ describe("naloga 97e: najdbe CodeRabbita nadgradnje OmniRoute", () => {
     assert.equal(existsSync(path.join(koren, "nadgradnja-neuspela")), false, "v tujo mapo Lina nic ne zapise");
     assert.equal(existsSync(path.join(koren, "lina-namestitev.json")), false);
   });
+
+  it("#10: dva hkratna zagona Line pri zastareli namestitvi: ena sama nadgradnja (en npm ci), preklop uspe", async () => {
+    const n = await namescenaStara97e();
+    await Promise.all([zazeniObZagonu(n.dir, odvisnosti()), zazeniObZagonu(n.dir, odvisnosti())]);
+    // pocakaj, da se konca vse, kar je zacel kateri koli od zagonov
+    for (let i = 0; i < 3; i += 1) {
+      await pocakajNamestitev();
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    assert.equal(klicevNpm97e(n.dir), 2, "namestitev + ena nadgradnja");
+    const st = await stanjeNamestitve(n.token, n.dir);
+    assert.equal(st.napaka, null);
+    assert.equal(JSON.parse(readFileSync(path.join(korenOmniroute(n.dir), "koncano"), "utf8")).mapa, "nadgradnja");
+    await ustaviOmniroute();
+    await odstraniOmniroute(n.token, n.dir);
+  });
 });
+
+const klicevNpm97e = (dir: string) => json<unknown[]>(path.join(korenOmniroute(dir), "npm-klici.json")).length;
+async function namescenaStara97e() {
+  await ustaviOmniroute();
+  const n = await nova();
+  await namestiOmniroute(n.token, n.dir, odvisnosti());
+  await pocakajNamestitev();
+  await ustaviOmniroute();
+  writeFileSync(path.join(korenOmniroute(n.dir), "koncano"), "3.8.40\n");
+  return n;
+}
