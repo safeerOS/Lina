@@ -747,6 +747,50 @@ describe("naloga 97e: najdbe CodeRabbita nadgradnje OmniRoute", () => {
     await odstraniOmniroute(n.token, n.dir);
   });
 
+  it("#14a: nova se ne odzove in brisanje nove reze ne uspe: stara se vseeno zazene", async () => {
+    const n = await namescenaStara97e();
+    const koren = korenOmniroute(n.dir);
+    const zaklenjena = path.join(koren, "nadgradnja", "zaklenjena");
+    writeFileSync(path.join(n.dir, "nova-pade"), "1");
+    // po namestitvi nove reze (preden se zazene) mapa, ki je rm ne more izprazniti
+    const klic = { tece: async () => (mkdirSync(zaklenjena, { recursive: true }), writeFileSync(path.join(zaklenjena, "f"), "x"), execFileSync("chmod", ["500", zaklenjena]), false) };
+    try {
+      await namestiOmniroute(n.token, n.dir, { ...odvisnosti(), klic });
+      await pocakajNamestitev();
+    } finally {
+      rmSync(path.join(n.dir, "nova-pade"));
+      if (existsSync(zaklenjena)) execFileSync("chmod", ["700", zaklenjena]);
+    }
+    const st = await stanjeNamestitve(n.token, n.dir);
+    assert.equal(st.tece, true, "stara tece kljub neuspelemu brisanju nove reze");
+    assert.match(st.napaka ?? "", /prejšnjo/);
+    assert.equal(readFileSync(path.join(koren, "koncano"), "utf8"), "3.8.40\n");
+    await ustaviOmniroute();
+    await odstraniOmniroute(n.token, n.dir);
+  });
+
+  it("#14b: nova se ne odzove in stara se ne zazene: sporocilo ne trdi, da Lina uporablja prejsnjo", async () => {
+    const n = await namescenaStara97e();
+    const koren = korenOmniroute(n.dir);
+    const vstop = path.join(koren, "app", "node_modules", "omniroute", "dist", "server-ws.mjs");
+    const kopija = readFileSync(vstop);
+    writeFileSync(path.join(n.dir, "nova-pade"), "1");
+    // po namestitvi nove reze stara izgubi vstopno datoteko (ponovni zagon stare ne uspe)
+    const klic = { tece: async () => (writeFileSync(vstop, "process.exit(1)"), false) };
+    try {
+      await namestiOmniroute(n.token, n.dir, { ...odvisnosti(), klic });
+      await pocakajNamestitev();
+    } finally {
+      rmSync(path.join(n.dir, "nova-pade"));
+      writeFileSync(vstop, kopija);
+    }
+    const st = await stanjeNamestitve(n.token, n.dir);
+    assert.equal(st.tece, false);
+    assert.doesNotMatch(st.napaka ?? "", /še naprej uporablja prejšnjo/, "stara ne streze - Lina tega ne sme trditi");
+    assert.match(st.napaka ?? "", /prejšnje.*ni mogla znova zagnati/);
+    await odstraniOmniroute(n.token, n.dir);
+  });
+
   it("#2 kontrola: kljuca ni, nova reza ga ustvari in vrne modele -> preklop, Mozgani dobijo kljuc", async () => {
     await ustaviOmniroute();
     const n = await nova();

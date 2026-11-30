@@ -673,11 +673,14 @@ async function nadgradi(root: string, odv: Odvisnosti, k: Koncano, nastavi: (k: 
     await zapisiKoncano(koren, nova);
   } catch {
     await ustaviOmniroute();
-    await pocistiRezo(koren, nova);
-    await zazeniNamescenega(root, odv, k.mapa).catch(() => undefined);
+    // CodeRabbit 97d #14: stara se zazene ne glede na ciscenje nove reze (ostanek pobere naslednja nadgradnja); sporocilo samo po izidu
+    await pocistiRezo(koren, nova).catch(() => undefined);
+    const staraTece = await zazeniNamescenega(root, odv, k.mapa).then(() => true, () => false);
     // slepi pregled 97d #2: ob zagonu Line se ista neuspela nadgradnja ne ponavlja (~3 GB in prekinitev); gumb v vmesniku jo poskusi znova
     await writeFile(path.join(koren, NEUSPELA), `${OZNAKA_ZAKLEPA}\n`).catch(() => undefined);
-    throw new NapakaNamestitve("Nova različica OmniRoute se ni odzvala, zato Lina še naprej uporablja prejšnjo (ostala je nameščena).");
+    throw new NapakaNamestitve(staraTece
+      ? "Nova različica OmniRoute se ni odzvala, zato Lina še naprej uporablja prejšnjo (ostala je nameščena)."
+      : "Nova različica OmniRoute se ni odzvala, prejšnje pa Lina ni mogla znova zagnati. Zaprite in znova odprite Lino; če ne pomaga, OmniRoute odstranite in namestite znova.");
   }
   if (novKljuc) await zapisiSkrivnosti(root, novKljuc).catch(() => undefined);
   await rm(path.join(koren, NEUSPELA), { force: true }).catch(() => undefined);
