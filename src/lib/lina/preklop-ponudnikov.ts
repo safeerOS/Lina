@@ -23,6 +23,8 @@ export type VrstaNapake = "dostop" | "prehodna" | "drugo";
 export function vrstaNapake(r: IzidKlica): VrstaNapake | null {
   if (r.ok) return null;
   if (r.vzrok === "kljuc" || r.vzrok === "prijava" || r.vzrok === "dobroimetje") return "dostop";
+  // NALOGA-100c A6: prevelik vhod - naslednji model (morda z vecjim kontekstom), brez ponovitve istega
+  if (r.vzrok === "vhod") return "prehodna";
   return jePrehodnaNapaka(r) ? "prehodna" : "drugo";
 }
 
@@ -243,7 +245,7 @@ export const JE_PREVELIK_VHOD = /ERR_INPUT_LIMIT|input[ _-]?limit|context[ _-]?l
 /** Dejanski razlog napake modela iz izida ponudnika (status, rok, prevelik vhod), brez ugibanja »zacasno nedosegljiv«. */
 export function razlogNapakeModela(r: { sporocilo?: string; vzrok?: string }, en = false): string {
   const s = r.sporocilo ?? "";
-  if (JE_PREVELIK_VHOD.test(s)) return en ? "input too large for this model" : "vhod je prevelik za ta model";
+  if (r.vzrok === "vhod" || JE_PREVELIK_VHOD.test(s)) return en ? "input too large for this model" : "vhod je prevelik za ta model";
   if (r.vzrok === "rok" || /aborted due to timeout|timed? ?out|ni odgovoril pravočasno/i.test(s)) return en ? "no reply in time" : "ni odgovoril pravočasno";
   const status = /\b([45]\d\d)\b/.exec(s)?.[1];
   if (status) return en ? `error ${status}` : `napaka ${status}`;

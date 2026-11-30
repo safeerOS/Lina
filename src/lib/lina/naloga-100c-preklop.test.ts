@@ -1,0 +1,57 @@
+/**
+ * NALOGA-100c: najdbe CodeRabbita in slepega pregleda za 100a (preklop med modeli in zdravje modelov). Vsak preizkus brez popravka pade.
+ * Brez pravega omrezja in kljucev: lazni klici ali lazni fetch, izmisljeni kljuci. Komentarji brez sumnikov.
+ */
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { nastaviToplePovezave } from "./povezave.server.ts";
+import { klicPoVerigi, pocistiIzlocitve, vrstaNapake, type IzidKlica } from "./preklop-ponudnikov.ts";
+import { callProvider, vzrokNapake } from "./providers.ts";
+
+const praviFetch = globalThis.fetch;
+type M = { provider: "claude" | "openai" | "gemini" | "openrouter" | "xai"; model: string; key?: string };
+
+beforeEach(() => {
+  pocistiIzlocitve();
+  nastaviToplePovezave(false);
+});
+afterEach(() => {
+  globalThis.fetch = praviFetch;
+  pocistiIzlocitve();
+});
+
+describe("A6 / CR14 / CR15: 429 ERR_INPUT_LIMIT je prevelik vhod (en razvrstitev za vzrok in besedilo), veriga preklopi", () => {
+  it("vzrokNapake: koda, sporocilo ali golo besedilo ERR_INPUT_LIMIT = vhod; druga 429 ostane omejitev", () => {
+    assert.equal(vzrokNapake(429, JSON.stringify({ error: { code: "ERR_INPUT_LIMIT", message: "Request rejected" } })), "vhod");
+    assert.equal(vzrokNapake(429, JSON.stringify({ error: { message: "DuckDuckGo AI Chat error: ERR_INPUT_LIMIT" } })), "vhod");
+    assert.equal(vzrokNapake(429, "ERR_INPUT_LIMIT"), "vhod");
+    assert.equal(vzrokNapake(429, JSON.stringify({ error: { message: "rate limit" } })), "omejitev");
+    assert.equal(vzrokNapake(429, "Too many requests"), "omejitev");
+  });
+
+  for (const [provider, gostitelj] of [["openrouter", "openrouter.ai"], ["gemini", "generativelanguage.googleapis.com"], ["openai", "api.openai.com"]] as const) {
+    it(`CR14: ${provider} ohrani »vhod je prevelik« (ne omejitev ali kvota)`, async () => {
+      globalThis.fetch = (async (url: string | URL | Request) => {
+        assert.equal(new URL(String(url instanceof Request ? url.url : url)).hostname, gostitelj);
+        return new Response(JSON.stringify({ error: { code: "ERR_INPUT_LIMIT", message: "Request rejected" } }), { status: 429 });
+      }) as typeof fetch;
+      const r = await callProvider({ provider, model: provider === "gemini" ? "gemini-2.5-flash" : provider === "openrouter" ? "anthropic/claude-sonnet-4" : "gpt-5", key: "izmisljen-kljuc-100c", text: "x" } as Parameters<typeof callProvider>[0]);
+      assert.equal(r.ok, false);
+      assert.equal((r as { vzrok?: string }).vzrok, "vhod");
+      assert.match(r.ok ? "" : r.sporocilo, /vhod je prevelik/);
+    });
+  }
+
+  it("A6: veriga po prevelikem vhodu prvega takoj poskusi naslednjega enake moci (brez ponovitve istega)", async () => {
+    const a: M = { provider: "claude", model: "claude-sonnet-5-5", key: "a" };
+    const b: M = { provider: "claude", model: "claude-sonnet-5-5", key: "b" };
+    const klici: string[] = [];
+    const izid = await klicPoVerigi([a, b], async (m): Promise<IzidKlica> => {
+      klici.push(m.key!);
+      return m === a ? { ok: false, sporocilo: "Ponudnik je zavrnil klic (429): vhod je prevelik za model (ERR_INPUT_LIMIT).", vzrok: "vhod" } : { ok: true };
+    }, { ponovitevMs: 0, namen: "pogovor" });
+    assert.deepEqual(klici, ["a", "b"]);
+    assert.equal(izid?.rezultat.ok, true);
+    assert.equal(vrstaNapake({ ok: false, vzrok: "vhod" }), "prehodna");
+  });
+});

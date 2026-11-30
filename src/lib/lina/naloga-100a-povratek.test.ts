@@ -108,7 +108,7 @@ describe("DOPOLNILO 2: napis ob povratku brez trditve o jeziku", () => {
   });
 
   it("429 ERR_INPUT_LIMIT ni omejitev hitrosti (brez ponovitve), druga 429 ostane omejitev", () => {
-    assert.equal(vzrokNapake(429, JSON.stringify({ error: { message: "DuckDuckGo AI Chat error: ERR_INPUT_LIMIT" } })), null);
+    assert.equal(vzrokNapake(429, JSON.stringify({ error: { message: "DuckDuckGo AI Chat error: ERR_INPUT_LIMIT" } })), "vhod"); // NALOGA-100c A6: vhod (prej null)
     assert.equal(vzrokNapake(429, JSON.stringify({ error: { message: "rate limit" } })), "omejitev");
   });
 });

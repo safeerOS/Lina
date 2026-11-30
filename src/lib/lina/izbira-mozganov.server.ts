@@ -157,7 +157,7 @@ export async function klicZNadomestnim<T extends { ok: boolean; sporocilo?: stri
   const poskuseni0 = izid?.poskuseni ?? [];
   poskuseni0.forEach((m, i) => {
     const r = napake.get(m);
-    if (!r || (izid?.izbran === m && izid.rezultat.ok) || !(jePrehodnaNapaka(r) || vrstaNapake(r) === "dostop")) return;
+    if (!r || (izid?.izbran === m && izid.rezultat.ok) || !(jePrehodnaNapaka(r) || vrstaNapake(r) !== "drugo")) return;
     const na = poskuseni0[i + 1];
     const zapis: Preklop = { cas: new Date().toISOString(), iz: `${imeKljuca(m)} ${m.model}`, na: na ? `${imeKljuca(na)} ${na.model}` : "-", vzrok: hideSecret(opisDostopa(r), m.key) };
     preklopi.push(zapis);
