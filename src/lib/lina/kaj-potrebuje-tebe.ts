@@ -8,19 +8,21 @@
  * Komentarji so brez sumnikov.
  */
 
-export type VirPotrebe = "vprasanja" | "avtonomija" | "n8n" | "posta" | "poraba" | "preklop" | "povezave" | "klici";
+export type VirPotrebe = "tajnica" | "vprasanja" | "avtonomija" | "n8n" | "posta" | "poraba" | "preklop" | "povezave" | "klici";
 
-/** Vrstni red na kartici: najprej, kar ustavi delo agentov, nato posta, poraba in povezave. */
-export const RED_VIROV: readonly VirPotrebe[] = ["vprasanja", "avtonomija", "n8n", "posta", "poraba", "preklop", "povezave", "klici"];
+/** Vrstni red na kartici: najprej tajnica (klici), nato kar ustavi delo agentov, nato posta, poraba in povezave. */
+export const RED_VIROV: readonly VirPotrebe[] = ["tajnica", "vprasanja", "avtonomija", "n8n", "posta", "poraba", "preklop", "povezave", "klici"];
 
 export type IzidVira =
-  | { vir: VirPotrebe; stevilo: number; najstarejse: string | null; stopnja?: "opozorilo" | "dosezena" }
+  | { vir: VirPotrebe; stevilo: number; najstarejse: string | null; stopnja?: "opozorilo" | "dosezena"; pot?: "nadomestek" | "brez"; prek?: string }
   | { vir: VirPotrebe; napaka: true };
 
 export type KajPotrebujeTebe = { vklop: boolean; viri: IzidVira[] };
 
 /** Zaslon (id strani v meniju), kjer lastnik odloci; kartica ne podvaja gumbov za potrditev. */
 export const STRAN_VIRA: Record<VirPotrebe, string> = {
+  // NALOGA-105: tajnica prek nadomestka ali brez delujoce poti - kljuci in prijava Google sta v Nastavitve → Možgani
+  tajnica: "nastavitve",
   vprasanja: "racunalnik",
   avtonomija: "znanje",
   n8n: "racunalnik",
@@ -33,7 +35,22 @@ export const STRAN_VIRA: Record<VirPotrebe, string> = {
 };
 
 /** Sidro (id razdelka) za globoko povezavo v podokno (podokna.tsx bere #sidro); brez sidra = privzeto podokno strani. */
-export const SIDRO_VIRA: Partial<Record<VirPotrebe, string>> = { avtonomija: "zn-avtonomija", preklop: "nast-mozgani", povezave: "nast-dodatki" };
+export const SIDRO_VIRA: Partial<Record<VirPotrebe, string>> = { tajnica: "nast-mozgani", avtonomija: "zn-avtonomija", preklop: "nast-mozgani", povezave: "nast-dodatki" };
+
+/** Vnos verige klica (preklop-ponudnikov.server.ts verigaKlica): id ponudnika in ali je zdaj izlocen (jeIzlocen). */
+export type PotTajnice = { ponudnik: string; izlocen: boolean };
+
+/**
+ * NALOGA-105 (po vzorcu telefona, ZdravjeTajnice.nadomestek): ali tajnica na racunalniku dela prek glavne poti (prvi v verigi klica),
+ * prek nadomestka (glavni izlocen: neveljaven kljuc, potekla prijava Google, dobroimetje; naslednji ni izlocen) ali brez delujoce poti
+ * (vsi izloceni). Prazna veriga (mozgani za klice niso nastavljeni) je null: to ni »ne deluje vec«, ampak se nenastavljeno.
+ */
+export function zdravjeTajnice(veriga: readonly PotTajnice[]): { pot: "glavna" } | { pot: "nadomestek"; prek: string } | { pot: "brez" } | null {
+  if (veriga.length === 0) return null;
+  if (!veriga[0]!.izlocen) return { pot: "glavna" };
+  const nad = veriga.find((p) => !p.izlocen);
+  return nad ? { pot: "nadomestek", prek: nad.ponudnik } : { pot: "brez" };
+}
 
 /** Napaka seje (LinaAuthError, auth.server.ts:21): ni lastnika ali je seja potekla - kartice ni, to ni »ne morem prebrati«. */
 export function jePrijavaObvezna(napaka: unknown): boolean {

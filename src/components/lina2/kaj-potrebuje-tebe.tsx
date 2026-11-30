@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { NAMIG, Podrazdelek } from "@/components/ui-lina.tsx";
 import { tF, type BesedaF } from "@/lib/lina/besedila-founderos.ts";
+import { IME_PONUDNIKA, type BrainProvider } from "@/lib/lina/types.ts";
 import { kajPotrebujeTebeFn, nastaviKajPotrebujeFn, stanjeKajPotrebujeFn, stanjePovezavFn } from "@/lib/lina/functions.ts";
 import {
   SIDRO_VIRA, STRAN_VIRA, jeNapakaVira, jePrijavaObvezna, skupajPotreb, vrsticePotreb, zKlici,
@@ -15,7 +16,7 @@ import {
 const OSVEZI_MS = 60_000;
 
 const NAPIS_VIRA: Record<VirPotrebe, BesedaF> = {
-  vprasanja: "vprasanja", avtonomija: "avtonomija", n8n: "n8n", posta: "posta", poraba: "porabaOpozorilo", preklop: "preklop", povezave: "povezave", klici: "klici",
+  tajnica: "tajnica", vprasanja: "vprasanja", avtonomija: "avtonomija", n8n: "n8n", posta: "posta", poraba: "porabaOpozorilo", preklop: "preklop", povezave: "povezave", klici: "klici",
 };
 
 /**
@@ -30,6 +31,13 @@ export function odpriVir(vir: VirPotrebe, onOdpri: (stran: string) => void): voi
 
 export function napisVrstice(v: IzidVira): string {
   if (v.vir === "poraba" && !jeNapakaVira(v) && v.stopnja === "dosezena") return tF("porabaDosezena");
+  // NALOGA-105: prek = id ponudnika s streznika; ime samo iz zaprte tabele (neznan id ne pride v besedilo)
+  if (v.vir === "tajnica" && !jeNapakaVira(v) && v.pot === "nadomestek") {
+    const ime = Object.hasOwn(IME_PONUDNIKA, v.prek ?? "") ? IME_PONUDNIKA[v.prek as BrainProvider] : "";
+    return tF("tajnicaNadomestek").replace("{prek}", () => ime).trim();
+  }
+  // slepi pregled 105 (2): napaka branja ostane »Ne morem prebrati: Zdravje tajnice«, ne trditev »brez delujoce poti«
+  if (v.vir === "tajnica" && !jeNapakaVira(v) && v.pot === "brez") return tF("tajnicaBrez");
   return tF(NAPIS_VIRA[v.vir]);
 }
 
@@ -97,14 +105,14 @@ export function KajPotrebujeTebePogled({ stanje, nepregledaniKlici, onOdpri, kda
           {vrstice.map((v) => {
             const vsebina = (
               <>
-                <span className={`lina2-pika ${jeNapakaVira(v) ? "lina2-pika-slaba" : "lina2-pika-neznano"}`} aria-hidden="true" />
+                <span className={`lina2-pika ${jeNapakaVira(v) || (v.vir === "tajnica" && v.pot === "brez") ? "lina2-pika-slaba" : "lina2-pika-neznano"}`} aria-hidden="true" />
                 <span className="flex-1">
                   {jeNapakaVira(v) ? `${tF("napaka")}: ${napisVrstice(v)}` : napisVrstice(v)}
                   {!jeNapakaVira(v) && v.vir === "posta" && v.najstarejse && kdaj ? (
                     <span className="block text-xs text-[var(--color-moss)]">{tF("postaStarost").replace("{kdaj}", () => kdaj(v.najstarejse ?? ""))}</span>
                   ) : null}
                 </span>
-                {jeNapakaVira(v) || v.vir === "poraba" ? null : <span className="font-semibold tabular-nums">{v.stevilo}</span>}
+                {jeNapakaVira(v) || v.vir === "poraba" || v.vir === "tajnica" ? null : <span className="font-semibold tabular-nums">{v.stevilo}</span>}
               </>
             );
             const razred = "flex min-h-11 w-full items-center gap-3 rounded-lg border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-left text-sm text-[var(--color-ink)]";

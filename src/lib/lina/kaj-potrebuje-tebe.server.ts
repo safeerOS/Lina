@@ -4,7 +4,7 @@ import { requireOwner } from "./auth.server.ts";
 import { mapaPrijave } from "./google-poti.server.ts";
 import { zdravjePrijave } from "./google-prijava-stanje.ts";
 import {
-  stanjeGoogla, stanjeN8nBrezOmrezja, stanjeSipa, steviloNapakPovezav, RED_POVEZAV,
+  stanjeGoogla, stanjeN8nBrezOmrezja, stanjeSipa, steviloNapakPovezav, zdravjeTajnice, RED_POVEZAV,
   type IdPovezave, type IzidVira, type KajPotrebujeTebe, type Povezava, type StanjePovezave, type VirPotrebe,
 } from "./kaj-potrebuje-tebe.ts";
 import { stanjeMejePorabe } from "./meja-porabe.server.ts";
@@ -15,7 +15,8 @@ import { DATOTEKA_ZADNJE_POSTE, jeRazvrscanjeVklopljeno } from "./posta-pogovor.
 import { razvrstiSporocilo } from "./posta-razvrscanje.ts";
 import { potAdc } from "./prijava-google.server.ts";
 import { preberiNastavitveSip, stanjeRegistracijeSip } from "./sip/sluzba-sip.server.ts";
-import { steviloIzlocenih } from "./preklop-ponudnikov.server.ts";
+import { steviloIzlocenih, verigaKlica } from "./preklop-ponudnikov.server.ts";
+import { jeIzlocen } from "./preklop-ponudnikov.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
 
@@ -41,7 +42,7 @@ export async function nastaviKajPotrebuje(vklop: unknown, token: string | null, 
   return { vklop: v };
 }
 
-type Stetje = { stevilo: number; najstarejse: string | null; stopnja?: "opozorilo" | "dosezena" };
+type Stetje = { stevilo: number; najstarejse: string | null; stopnja?: "opozorilo" | "dosezena"; pot?: "nadomestek" | "brez"; prek?: string };
 /** Bralec vira; null = vir ne velja (npr. razvrscanje poste izklopljeno) in se ne pokaze. */
 export type BralecVira = (root: string, token: string | null, zdaj: Date) => Promise<Stetje | null>;
 
@@ -58,6 +59,16 @@ async function preberiObvezno<T>(root: string, ime: string): Promise<T | null> {
  * avtonomije poda kajPotrebujeTebeFn v functions.ts. Brez njega vir avtonomija manjka (ni 0).
  */
 export const PRIVZETI_BRALCI: Record<Exclude<VirPotrebe, "klici" | "avtonomija">, BralecVira> = {
+  // NALOGA-105: zdravje tajnice iz iste verige, kot jo uporabi klic (verigaKlica); samo branje izlocitev (jeIzlocen), nobenega klica
+  // modela, izlocitve ali zapisa nadomestka. prek = id ponudnika (zaprt nabor), ime prevede kartica.
+  tajnica: async (root) => {
+    // Prijava, ki se ni izmerjena (zagon), ni dokazano neveljavna: brez datoteke Line Vertex uporabi privzeti ADC uporabnika
+    // (adc.server.ts izAdc), zato odsotnost datoteke ni dokaz (slepi pregled 105, 1 - zavrnjeno po preverbi). Kot telefon: NEZNANO ni »nadomestek«.
+    const z = zdravjeTajnice((await verigaKlica(root)).map((m) => ({ ponudnik: m.provider, izlocen: jeIzlocen(m) })));
+    if (z?.pot === "nadomestek") return { stevilo: 1, najstarejse: null, pot: "nadomestek", prek: z.prek };
+    if (z?.pot === "brez") return { stevilo: 1, najstarejse: null, pot: "brez" };
+    return { stevilo: 0, najstarejse: null };
+  },
   vprasanja: async (root) => {
     const c = stanjeVprasanjZaRoot(root).vprasanja.filter((v) => v.stanje === "caka");
     return { stevilo: c.length, najstarejse: null };
