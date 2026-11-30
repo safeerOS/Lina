@@ -126,6 +126,7 @@
     <string name="zdravje_google_potekla">Die Assistentin kann keine Anrufe annehmen: Ihre Google-Anmeldung ist abgelaufen. Tippen Sie, um sich erneut anzumelden.</string>
     <string name="zdravje_google_kmalu">Ihre Google-Anmeldung läuft in weniger als einem Tag ab. Tippen Sie, um sich erneut anzumelden.</string>
     <string name="zdravje_mozgani">Für die Assistentin ist keine KI eingerichtet (Google-Anmeldung oder Schlüssel). Tippen Sie zum Einrichten.</string>
+    <string name="zdravje_mozgani_neizmerjeni">Lina konnte nicht prüfen, ob ihre KI funktioniert (keine Verbindung zu Google). Anrufe werden eventuell nicht angenommen; öffnen Sie Lina, sobald Sie online sind.</string>
     <string name="zdravje_nadomestek">Lina nimmt Anrufe über den Ersatz (%1$s) an, weil %2$s nicht funktioniert. Tippen Sie zum Beheben.</string>
     <string name="zdravje_kljuc_gemini">Die Assistentin kann keine Anrufe annehmen: Der Gemini-Schlüssel wurde abgelehnt. Tippen Sie, um einen neuen Schlüssel einzugeben oder sich bei Google anzumelden.</string>
     <string name="zdravje_pot_google">die Google-Anmeldung</string>

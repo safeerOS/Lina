@@ -97,7 +97,8 @@ class Naloga105ZdravjeNadomestekTest {
         // glavna kljuc manjka, nadomestna prijava neznana: NEZNANO, ne zeleno in ne »ni nastavljeno«
         val k = kljuc.copy(kljucGemini = Kljuc.NI, google = Google.NEZNANO)
         assertEquals(Stanje.NEZNANO, ZdravjeTajnice.skupno(k))
-        assertEquals(emptyList(), vzroki(k))
+        // NALOGA-113b (CodeRabbit 4): vzrok brez stanja NAPAKA/NI_NASTAVLJENO, samo za ne-zeleno vrstico prvega zaslona
+        assertEquals(listOf(ZdravjeTajnice.Vzrok.MOZGANI_NEIZMERJENI), vzroki(k))
     }
 
     @Test

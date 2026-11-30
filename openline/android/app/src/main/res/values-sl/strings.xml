@@ -125,6 +125,7 @@
     <string name="zdravje_google_potekla">Tajnica ne more sprejemati klicev: prijava Google je potekla. Tapnite in se prijavite znova.</string>
     <string name="zdravje_google_kmalu">Prijava Google poteče v manj kot enem dnevu. Tapnite in se prijavite znova, da bo tajnica še sprejemala klice.</string>
     <string name="zdravje_mozgani">Tajnica nima nastavljenih možganov (prijava Google ali ključ). Tapnite za nastavitev.</string>
+    <string name="zdravje_mozgani_neizmerjeni">Lina ni mogla preveriti, ali njeni možgani delujejo (ni povezave z Googlom). Klici morda ne bodo sprejeti; odprite Lino, ko boste povezani.</string>
     <string name="zdravje_nadomestek">Lina sprejema klice prek nadomestka (%1$s), ker %2$s ne deluje. Tapnite za popravek.</string>
     <string name="zdravje_kljuc_gemini">Tajnica ne more sprejemati klicev: ključ Gemini je bil zavrnjen. Tapnite za nov ključ ali prijavo Google.</string>
     <string name="zdravje_pot_google">prijava Google</string>

@@ -86,7 +86,7 @@ class Naloga113PonovitevPotiTest {
         val f = Fabrika()
         val o = odjemalec(f)
         val izidi = CopyOnWriteArrayList<Pair<PotLive, Boolean>>()
-        o.naIzidPoti = { p, ok -> izidi += p to ok }
+        o.naIzidPoti = { p, ok, _ -> izidi += p to ok }
         o.pripraviKlic()
         f.cakaj(1)
         f.odprte[0].poslusalec.onError(java.net.ProtocolException("Expected HTTP 101 response but was '403 Forbidden'"))
@@ -100,7 +100,7 @@ class Naloga113PonovitevPotiTest {
         val f2 = Fabrika()
         val o2 = odjemalec(f2)
         val izidi2 = CopyOnWriteArrayList<Pair<PotLive, Boolean>>()
-        o2.naIzidPoti = { p, ok -> izidi2 += p to ok }
+        o2.naIzidPoti = { p, ok, _ -> izidi2 += p to ok }
         o2.pripraviKlic()
         f2.cakaj(1)
         // preobremenitev ob rokovanju (429) ni trajna zavrnitev poti; omrezje tudi ne
@@ -122,7 +122,7 @@ class Naloga113PonovitevPotiTest {
             val f3 = Fabrika()
             val o3 = odjemalec(f3)
             val izidi3 = CopyOnWriteArrayList<Pair<PotLive, Boolean>>()
-            o3.naIzidPoti = { p, ok -> izidi3 += p to ok }
+            o3.naIzidPoti = { p, ok, _ -> izidi3 += p to ok }
             o3.pripraviKlic()
             f3.cakaj(1)
             dogodek(f3.odprte[0].poslusalec, f3.odprte[0])

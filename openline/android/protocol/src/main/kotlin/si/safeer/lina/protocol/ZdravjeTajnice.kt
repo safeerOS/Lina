@@ -33,6 +33,8 @@ object ZdravjeTajnice {
         /** NALOGA-105: kljuc Gemini je izlocen (401/403) in ni druge delujoce poti. */
         KLJUC_GEMINI_NE_DELUJE,
         MOZGANI_NISO_NASTAVLJENI,
+        /** NALOGA-113b: nobena pot klica ni izmerjena kot delujoca, prijava Google pa ni izmerjena (brez omrezja) - ni zeleno, ni rdece. */
+        MOZGANI_NEIZMERJENI,
         KLJUC_ADB_PREKLICAN,
         NI_PRIVZETA_ZA_KLICE,
         DOVOLJENJA_KLICEV,
@@ -91,6 +93,9 @@ object ZdravjeTajnice {
             if (d.kljucGemini == Kljuc.IZLOCEN) out += Tezava(Vzrok.KLJUC_GEMINI_NE_DELUJE, Stanje.NAPAKA)
             if (!potekla(d) && d.kljucGemini != Kljuc.IZLOCEN) out += Tezava(Vzrok.MOZGANI_NISO_NASTAVLJENI, Stanje.NI_NASTAVLJENO)
         }
+        // NALOGA-113b (CodeRabbit 4): shranjena vrednost za prvi zaslon - skupno NEZNANO je lahko tudi samo neizmerjen ADB (mobilni podatki)
+        // (z delujocim kljucem Gemini ima klic pot tudi ob neizmerjeni prijavi: ostane zeleno)
+        if (neznano(d) && !kljucDela(d)) out += Tezava(Vzrok.MOZGANI_NEIZMERJENI, Stanje.NEZNANO)
         if (d.adb == Adb.PREKLICAN) out += Tezava(Vzrok.KLJUC_ADB_PREKLICAN, Stanje.NAPAKA)
         // Slepi pregled n93 (4): brez seznanitve in brez tekoce lupine ni zvoka klica - nikoli zeleno.
         if (d.adb == Adb.NI_SEZNANJENO && !d.zvokTece) out += Tezava(Vzrok.ZVOK_KLICA_NI_NASTAVLJEN, Stanje.NI_NASTAVLJENO)
@@ -114,7 +119,7 @@ object ZdravjeTajnice {
         t.firstOrNull { it.stanje == Stanje.NAPAKA || (opomniki && (it.vzrok == Vzrok.PRIJAVA_GOOGLE_KMALU)) }?.vzrok
 
     /** NALOGA-113: vrstica prvega zaslona za lokalni sprejem klicev (racunalnik ni povezan, Lina je privzeta za klice). */
-    enum class Vrstica { NAPAKA, NADOMESTEK, LOKALNO, BREZ_MOZGANOV }
+    enum class Vrstica { NAPAKA, NADOMESTEK, LOKALNO, BREZ_MOZGANOV, NEZNANO }
 
     /**
      * NALOGA-113: DialerActivity.renderConnection. [pripravljena] = SamostojnaPripravljenost.jePripravljena (shranjena prijava ALI
@@ -124,9 +129,23 @@ object ZdravjeTajnice {
         skupno == Stanje.NAPAKA -> Vrstica.NAPAKA
         // shranjena prijava brez projekta (ali brez kljuca) je »pripravljena«, klic pa nima poti: ni zeleno
         !pripravljena || Vzrok.MOZGANI_NISO_NASTAVLJENI in vzroki -> Vrstica.BREZ_MOZGANOV
+        // NALOGA-113b (CodeRabbit 4): pot klica ni izmerjena - neznano nikoli ni zeleno
+        Vzrok.MOZGANI_NEIZMERJENI in vzroki -> Vrstica.NEZNANO
         nadomestek != null -> Vrstica.NADOMESTEK
         else -> Vrstica.LOKALNO
     }
+
+    /**
+     * NALOGA-113b: nov shranjen odtis kljuca Gemini, ki ga je zavrnil streznik Live, po izidu poskusa s kljucem [odtisPoskusa]
+     * (odtis, ki ga je klic prebral ob povezavi). null = ni zavrnjenega kljuca.
+     */
+    fun zavrnjenKljucPoIzidu(shranjen: String?, odtisPoskusa: String?, sprejeta: Boolean): String? =
+        when {
+            odtisPoskusa == null -> shranjen
+            // sprejem pobrise samo zavrnitev istega kljuca (vmes zamenjan kljuc ostane zavrnjen, ce je bil)
+            sprejeta -> if (shranjen == odtisPoskusa) null else shranjen
+            else -> odtisPoskusa
+        }
 
     /** Besedilo rdece vrstice: prva NAPAKA, ne prva tezava (slepi pregled n93, 5). */
     fun prvaNapaka(t: List<Tezava>): Vzrok? = t.firstOrNull { it.stanje == Stanje.NAPAKA }?.vzrok

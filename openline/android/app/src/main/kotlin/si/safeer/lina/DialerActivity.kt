@@ -1275,6 +1275,8 @@ class DialerActivity : Activity() {
                     R.color.live to (nadomestek ?: getString(R.string.lina_answers_local))
                 si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.LOKALNO -> R.color.live to getString(R.string.lina_answers_local)
                 si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.BREZ_MOZGANOV -> R.color.line to getString(R.string.lina_silent_no_key)
+                // CodeRabbit 113b-4: pot klica ni izmerjena (brez omrezja) - ni zeleno
+                si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.NEZNANO -> R.color.line to getString(R.string.zdravje_mozgani_neizmerjeni)
             }
         }
         connectionDot.backgroundTintList = ColorStateList.valueOf(getColor(color))

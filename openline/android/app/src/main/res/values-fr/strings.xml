@@ -126,6 +126,7 @@
     <string name="zdravje_google_potekla">La réceptionniste ne peut pas répondre aux appels : votre connexion Google a expiré. Touchez pour vous reconnecter.</string>
     <string name="zdravje_google_kmalu">Votre connexion Google expire dans moins d’un jour. Touchez pour vous reconnecter.</string>
     <string name="zdravje_mozgani">Aucune IA n’est configurée pour la réceptionniste (connexion Google ou clé). Touchez pour la configurer.</string>
+    <string name="zdravje_mozgani_neizmerjeni">Lina n’a pas pu vérifier si son IA fonctionne (pas de connexion à Google). Les appels risquent de rester sans réponse ; ouvrez Lina une fois connecté.</string>
     <string name="zdravje_nadomestek">Lina répond aux appels via la solution de secours (%1$s), car %2$s ne fonctionne pas. Touchez pour corriger.</string>
     <string name="zdravje_kljuc_gemini">La réceptionniste ne peut pas répondre aux appels : la clé Gemini a été refusée. Touchez pour saisir une nouvelle clé ou vous connecter à Google.</string>
     <string name="zdravje_pot_google">la connexion Google</string>
