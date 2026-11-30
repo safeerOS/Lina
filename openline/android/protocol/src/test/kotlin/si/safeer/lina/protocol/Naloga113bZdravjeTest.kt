@@ -58,16 +58,39 @@ class Naloga113bZdravjeTest {
         val enkrat = AtomicBoolean(true)
         lateinit var p: EnaPreverbaNaenkrat
         val delo = { teki.incrementAndGet(); Unit }
-        p = EnaPreverbaNaenkrat(predSprostitvijo = {
-            if (enkrat.getAndSet(false) && p.zahtevaj()) Thread { p.teci(delo) }.start()
-        })
+        val pripeta = AtomicBoolean(false)
+        // tik preden delavec odda lastnistvo: zahteva se mora pripeti temu delavcu (ne zazene novega in se ne izgubi)
+        p = EnaPreverbaNaenkrat(predSprostitvijo = { if (enkrat.getAndSet(false)) pripeta.set(!p.zahtevaj()) })
         assertTrue(p.zahtevaj())
         p.teci(delo)
         val rok = System.currentTimeMillis() + 2000
         while (teki.get() < 2 && System.currentTimeMillis() < rok) Thread.sleep(5)
         Thread.sleep(50)
+        assertTrue(pripeta.get(), "zahteva je pripeta tekocemu delavcu")
         assertEquals(2, teki.get(), "zahteva med koncem preverbe se je izgubila")
         assertTrue(p.zahtevaj(), "po koncu ni nobenega delavca: nova zahteva zazene novega")
+    }
+
+    /**
+     * Slepi pregled 113b (1): app/ se lokalno ne prevaja - izcrpni when nad Vzrok in Vrstica v app/ mora nasteti vsako vrednost
+     * (nova vrednost brez veje = app se ne prevede).
+     */
+    @Test
+    fun appNastejeVsakVzrokInVrstico() {
+        fun telo(pot: String, zacetek: String): String {
+            val t = java.io.File(pot).readText()
+            val i = t.indexOf(zacetek)
+            assertTrue(i >= 0, "$zacetek v $pot")
+            return t.substring(i, t.indexOf("\n    }\n", i))
+        }
+        val dialer = "../app/src/main/kotlin/si/safeer/lina/DialerActivity.kt"
+        val resitev = telo(dialer, "private fun odpriResitevZdravja(")
+        val besedilo = telo("../app/src/main/kotlin/si/safeer/lina/shell/TajnicaZdravje.kt", "private fun besedilo(")
+        val vrstica = telo(dialer, "private fun renderConnection(")
+        val manjka = ZdravjeTajnice.Vzrok.values().flatMap { v ->
+            listOfNotNull("odpriResitevZdravja: $v".takeIf { "Vzrok.$v" !in resitev }, "besedilo: $v".takeIf { "Vzrok.$v" !in besedilo })
+        } + Vrstica.values().mapNotNull { v -> "renderConnection: $v".takeIf { "Vrstica.$v" !in vrstica } }
+        assertTrue(manjka.isEmpty(), "manjkajo veje: $manjka")
     }
 
     @Test
@@ -75,9 +98,11 @@ class Naloga113bZdravjeTest {
         val p = EnaPreverbaNaenkrat()
         val teki = AtomicInteger()
         assertTrue(p.zahtevaj())
+        var pripeta = false
         p.teci {
-            if (teki.incrementAndGet() == 1) { assertTrue(!p.zahtevaj(), "med tekom: pripeta"); error("preverba pade") }
+            if (teki.incrementAndGet() == 1) { pripeta = !p.zahtevaj(); error("preverba pade") }
         }
+        assertTrue(pripeta, "med tekom: pripeta")
         assertEquals(2, teki.get(), "pripeta zahteva tece po izjemi")
         assertTrue(p.zahtevaj(), "izjema ne pusti zaklenjenega stanja")
     }

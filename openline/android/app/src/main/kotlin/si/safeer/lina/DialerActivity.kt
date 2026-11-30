@@ -710,6 +710,7 @@ class DialerActivity : Activity() {
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.PRIJAVA_GOOGLE_POTEKLA,
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.PRIJAVA_GOOGLE_KMALU,
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.MOZGANI_NISO_NASTAVLJENI,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.MOZGANI_NEIZMERJENI,
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.KLJUC_GEMINI_NE_DELUJE,
             -> odpriNastavitveKljucev()
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.KLJUC_ADB_PREKLICAN,

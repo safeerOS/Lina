@@ -144,6 +144,52 @@ class Naloga113bLiveTest {
         assertEquals(2, f.odprte.size, "A ne sme odpreti nove povezave za klic B: ${f.odprte.map { it.url.take(40) }}")
     }
 
+    /** Slepi pregled 113b (2): zamujeni setupComplete prejsnjega klica ne sme novemu klicu porabiti pozdrava pred njegovim setupom. */
+    @Test
+    fun zamujenoSporociloStareVticniceNeVplivaNaNovKlic() {
+        val f = Fabrika()
+        val o = odjemalec(f)
+        o.pripraviKlic() // klic 1
+        f.cakaj(1)
+        val s1 = f.odprte[0]
+        s1.poslusalec.onOpen(s1)
+        o.pripraviKlic() // klic 2: s1 se zapira, a sporocila se lahko se pridejo
+        f.cakaj(2)
+        val s2 = f.odprte[1]
+        s1.poslusalec.onText("""{"setupComplete":{}}""")
+        s2.poslusalec.onOpen(s2)
+        s2.poslusalec.onText("""{"setupComplete":{}}""")
+        val setup = s2.poslano.indexOfFirst { it.contains("\"setup\"") }
+        val uvod = s2.poslano.indexOfFirst { it == """{"realtimeInput":{"text":"Lina se predstavi."}}""" }
+        assertTrue(setup >= 0 && uvod > setup, "uvod klica 2 sele po njegovem setupu (setup=$setup, uvod=$uvod)")
+        assertEquals(1, s2.uvodi())
+    }
+
+    /** Slepi pregled 113b (3): priprava klica A obvisi v osvezitvi zetona; ko se zbudi med klicem B, ne odpre povezave za B. */
+    @Test
+    fun zamujenaPripravaStaregaKlicaNeOdpreVticnice() {
+        val f = Fabrika()
+        val vZetonu = CountDownLatch(1)
+        val zbudi = CountDownLatch(1)
+        val prvic = AtomicBoolean(true)
+        val o = odjemalec(f, zeton = GoogleZeton {
+            if (prvic.getAndSet(false)) { vZetonu.countDown(); zbudi.await(5, TimeUnit.SECONDS) }
+            "zeton-113b"
+        })
+        o.pripraviKlic() // klic A: nit priprave obvisi v zeton()
+        assertTrue(vZetonu.await(3, TimeUnit.SECONDS))
+        o.konecKlica()
+        o.pripraviKlic() // klic B
+        f.cakaj(1)
+        assertEquals(1, f.odprte.size)
+        val b = f.odprte[0]
+        zbudi.countDown()
+        Thread.sleep(200)
+        b.poslusalec.onOpen(b)
+        assertTrue(!b.zaprta, "seja B ostane")
+        assertEquals(1, f.odprte.size, "zamujena priprava A ne odpre druge povezave: ${f.odprte.size}")
+    }
+
     @Test
     fun zavrnitevNoseOdtisPoskusenegaKljucaNeTrenutnega() {
         val f = Fabrika()
