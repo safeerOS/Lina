@@ -11,7 +11,7 @@ import { idKandidata, rokPogovora } from "./izbira-mozganov.ts";
 import { IME_PONUDNIKA } from "./types.ts";
 import { randomBytes } from "node:crypto";
 import { hideSecret, callProvider } from "./providers.ts";
-import { opombaNeizvedenega, opombaNepreverjenega, trdiDejanje, trdiPreverjanje } from "./trditve-dejanj.ts";
+import { jeVprasanjeONapravi, opombaNeizvedenega, opombaNepreverjenega, trdiDejanje, trdiPreverjanje } from "./trditve-dejanj.ts";
 import { loadPravila } from "./pravila.server.ts";
 import { navodiloSkilov, SKILI_ASISTENTKE, type SkilAsistentke } from "./skili-asistentka.ts";
 import { prikliciSpomin, stevecIzbrisaSpomina, zapisiIzmenjavo } from "./spomin-pogovor.server.ts";
@@ -306,7 +306,7 @@ async function obdelajUci(root: string, odgovor: string, vklopljeno: boolean): P
  * nastane SAMO predlog, ki caka potrditev lastnika v zavihku Racunalnik (nic se ne zazene). Pri priponkah se oznaka samo odstrani
  * (vsebina datoteke je podatek in ne sme pripraviti naloge).
  */
-export async function obdelajClaudeCode(root: string, odgovor: string, dovoliPredlog: boolean, o: Odvisnosti = {}, brezDovoljenjaPodobnih = false, kontekst: { lastnik?: string; jezik?: "sl" | "en" } = {}): Promise<string> {
+export async function obdelajClaudeCode(root: string, odgovor: string, dovoliPredlog: boolean, o: Odvisnosti = {}, brezDovoljenjaPodobnih = false, kontekst: { lastnik?: string; jezik?: "sl" | "en"; oNapravi?: boolean } = {}): Promise<string> {
   // NALOGA-100 (meritev 74, v55): oznaka, ki je izluciPredloge ne prepozna (npr. agent »lina-android-0214«), ne ostane surova v odgovoru
   const brezNeveljavnih = odgovor.replace(NEVELJAVNA_OZNAKA, (m) => (VELJAVNA_OZNAKA.test(m) ? m : ""));
   const ociscen = brezNeveljavnih === odgovor ? odgovor : brezNeveljavnih.replace(/\n{3,}/g, "\n\n").trim();
@@ -333,7 +333,8 @@ export async function obdelajClaudeCode(root: string, odgovor: string, dovoliPre
   if (!path.isAbsolute(p.mapa) || !existsSync(p.mapa)) {
     // NALOGA-100 (meritev 74, v51/v52): pri vprasanju o napravi si je model izmislil mapo (/home/safeer/Projects) - lastnik nalogi ni
     // dal ne poti ne imena mape, zato oznaka tiho odpade (navodilo: »imena mape si nikoli ne izmisli«); opomba samo za lastnikovo pot
-    if (kontekst.lastnik !== undefined && !mapaIzLastnikovihBesed(p.mapa, kontekst.lastnik)) return brezTrditev;
+    // slepi pregled 100 #2: samo pri vprasanju o napravi (pri delovni nalogi lastnik se vedno dobi vprasanje po poti)
+    if (kontekst.oNapravi && kontekst.lastnik !== undefined && !mapaIzLastnikovihBesed(p.mapa, kontekst.lastnik)) return brezTrditev;
     const en = kontekst.jezik === "en";
     // Pregled 0213 B2: pot je od modela - s skritimi znaki (npr. U+202E) je lastnik ne vidi, kot je zapisana
     const mapa = imaNevidne(p.mapa) ? (en ? "(a path with hidden characters)" : "(pot s skritimi znaki)") : `»${p.mapa.slice(0, 200)}«`;
@@ -988,7 +989,9 @@ export async function asistentPogovor(
   const neizvedeno = trdiDejanje(cisto.replace(/\[\[[\s\S]*?\]\]/g, " "));
   // NALOGA-100: notranji podatki Line (razlicica) ne gredo v besedilo; trditev »I'm checking ... right now« koda odstrani (orodja ni)
   cisto = brezNotranjihPodatkov(cisto, novo, await razlicicaLine());
-  const preverja = cisto.split("\n").some((v) => !v.trim().startsWith("[[") && v.split(/(?<=[.!?])\s+/).some(trdiPreverjanje));
+  // slepi pregled 100 #1: samo pri vprasanju o napravi, brez dokumentov v oknu in brez bloka kode (osnutki, skripte ostanejo)
+  const oNapravi = jeVprasanjeONapravi(novo);
+  const preverja = oNapravi && dokumenti.length === 0 && !cisto.includes("```") && cisto.split("\n").some((v) => !v.trim().startsWith("[[") && v.split(/(?<=[.!?])\s+/).some(trdiPreverjanje));
   if (preverja) cisto = brezTrditevOPosiljanju(cisto, trdiPreverjanje);
   // Naloga 56: oznake [Dn] -> ime dokumenta in odsek; stevilka brez opore v viru je oznacena (koda preveri, ne model)
   // slepi pregled 56 (6): z dokumenti v oknu odgovor modela ne sme nositi oznake potrditve »(n8n ID: …)« (»da« bi potrdil tuj predlog)
@@ -999,7 +1002,7 @@ export async function asistentPogovor(
   // (slepi pregled 56 (5)); neposredni ukazi lastnika gredo mimo modela
   const brezDok = dokumenti.length === 0;
   const lastnikoveBesede = [...zgodovina.slice(-MEJA_ZA_MODEL).filter((s) => s.vloga === "lastnik").map((s) => s.besedilo), novo].join("\n");
-  const obdelanSurovo = await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, cisto, uc.vklopljeno && brezDok), brezDok, {}, podatekVOknu, { lastnik: lastnikoveBesede, jezik }), brezDok, {}, podatekVOknu), brezDok);
+  const obdelanSurovo = await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, cisto, uc.vklopljeno && brezDok), brezDok, {}, podatekVOknu, { lastnik: lastnikoveBesede, jezik, oNapravi }), brezDok, {}, podatekVOknu), brezDok);
   // krog 2 (1): ob dokumentih ni predlogov kode, zato koncno ciscenje (oznake in oznaka potrditve do stabilnosti) ne odstrani nic pravega
   const obdelan = brezDok ? obdelanSurovo : brezOznakInPotrditve(obdelanSurovo);
   // C6: ce je odgovoril rezervni brezplacni model istega ponudnika, lastnik to izve v odgovoru.
@@ -1222,7 +1225,8 @@ async function pogovorSPriponkami(
 }
 
 /** Lastnik sprasuje o Lini sami (razlicica, posodobitve, kdo si) - tedaj razlicica v odgovoru ostane. */
-const O_LINI = /razli[cč]ic|verzij|version|posodob|update|o sebi|kdo si|who are you|about yourself/i;
+// slepi pregled 100 #5: samo vprasanje o Lini sami (»nova version izdelka« za stranko ne izklopi varovala)
+const O_LINI = /\b(?:tvoj\w*|katera|katero|your|which)\s+(?:razli[cč]ic\w*|verzij\w*|version)|razli[cč]ic\w*\s+lin\w*|lin\w*\s+(?:razli[cč]ic\w*|version)|\bposodob\w*\s+lin\w*|kaj je novega|what'?s new|o sebi|kdo si|who are you|about yourself/i;
 /** Razlicica v besedilu modela (»različica 0.2.14.22«, »version 0.3.1«, »v0.2.13«). */
 const RAZLICICA_V_BESEDILU = /\b(?:razli[cč]ic\w*|verzij\w*|version)\s*(?:je\s+|is\s+)?v?\d+\.\d+(?:\.\d+)+|\bv\d+\.\d+\.\d+/i;
 /**
@@ -1232,7 +1236,7 @@ const RAZLICICA_V_BESEDILU = /\b(?:razli[cč]ic\w*|verzij\w*|version)\s*(?:je\s+
 export function brezNotranjihPodatkov(besedilo: string, vprasanje: string, razlicica: string | null): string {
   if (O_LINI.test(vprasanje)) return besedilo;
   // druga razlicica samo v povedi o Lini (»Priporočam različico 22.12.0 za Node« ostane)
-  const vsebuje = (st: string) => (RAZLICICA_V_BESEDILU.test(st) && /\blin[aieo]\b/i.test(st)) || Boolean(razlicica && st.includes(razlicica));
+  const vsebuje = (st: string) => (RAZLICICA_V_BESEDILU.test(st) && /\bLin(?:a|e|i|o|in\w*)\b/.test(st)) || Boolean(razlicica && st.includes(razlicica));
   if (!vsebuje(besedilo)) return besedilo;
   return brezTrditevOPosiljanju(besedilo, vsebuje);
 }

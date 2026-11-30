@@ -206,3 +206,36 @@ test("N100-6: zahtevana imena stolpcev in polj ponovi dobesedno (navodilo z zgle
   assert.match(NAVODILO_ASISTENTA, /imena stolpcev[^.]*dobesedno/);
   assert.match(NAVODILO_ASISTENTA, /»Datum \| Odprto«/);
 });
+
+// ---------------------------------------------------------------- slepi pregled 100 (najdbe 1-5, 7): lazno pozitivni primeri
+test("slepi pregled 100 #1: osnutek in skripta s »preverjam« ostaneta, ce lastnik ne sprasuje o napravi", async () => {
+  const osnutek = "Tukaj je osnutek:\n\nSpoštovani,\n\nTakoj preverim razpoložljivost in se vam oglasim.\n\nLep pozdrav";
+  const e = await pripravi("sl", () => osnutek);
+  assert.equal(zadnji(await asistentPogovor("Napiši odgovor stranki, ki sprašuje za rok dobave.", e.token, e.dir)), osnutek);
+  const skripta = "```bash\necho \"Preverjam povezavo...\"\nping -c1 example.org\n```";
+  const s = await pripravi("en", () => skripta);
+  assert.equal(zadnji(await asistentPogovor("Write a script that pings my router.", s.token, s.dir)), skripta);
+});
+
+test("slepi pregled 100 #2: delovna naloga z izmisljeno mapo se vedno vprasa po poti (EN)", async () => {
+  const e = await pripravi("en", () => "[[claude-code: /home/nekdo/lina-racunalnik-n100 | Fix the settings page.]]");
+  const z = await asistentPogovor("Have Claude Code fix the settings page of Lina.", e.token, e.dir);
+  assert.match(zadnji(z), /I did not prepare the task: the folder »\/home\/nekdo\/lina-racunalnik-n100« does not exist/);
+});
+
+test("slepi pregled 100 #3, #4: »As noted« ni trditev, »Ni težav, zapisala sem« in »Not to worry, I've added« sta", () => {
+  assert.equal(trdiDejanje("As noted in the README, run npm install."), false);
+  assert.equal(trdiDejanje("Ni težav, zapisala sem sestanek v koledar."), true);
+  assert.equal(trdiDejanje("Not to worry, I've added the meeting."), true);
+});
+
+test("slepi pregled 100 #5: »command line« in »nova version izdelka« ne sprozita napacnega izida", () => {
+  const t = "Run it from the command line; the output shows v22.12.0.";
+  assert.equal(brezNotranjihPodatkov(t, "Kako preverim, kateri Node imam?", "0.2.14.22"), t);
+  assert.doesNotMatch(brezNotranjihPodatkov("Sem Lina (različica 0.2.14.22). Pozdravljeni!", "Pripravi odgovor stranki o novi version izdelka.", "0.2.14.22"), /0\.2\.14\.22/);
+});
+
+test("slepi pregled 100 #7: »Dodaj termin v pogodbo« brez casa ni koledarska namera", () => {
+  for (const t of ["Dodaj termin v pogodbo.", "Zapiši sestanek v zapisnik projekta.", "Vnesi dogodek click v analitiko."]) assert.equal(jeKoledarskaNamera(t), false, t);
+  assert.equal(jeKoledarskaNamera("Dodaj sestanek v petek ob 10.00 z Ano."), true);
+});

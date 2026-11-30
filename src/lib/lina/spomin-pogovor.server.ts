@@ -53,6 +53,7 @@ export async function prikliciSpomin(root: string, vprasanje: string, zeVKonteks
     const ids = new Set(izbrani.map((o) => o.id));
     const sledeci = (await sledeciObrati(izbrani, 2, 30 * 60_000, { dir: root }).catch(() => []))
       .filter((o) => !ids.has(o.id) && !ze.has(o.besedilo.replace(/\s+/g, " ").trim()))
+      .sort((a, b) => b.cas - a.cas || b.id - a.id) // slepi pregled 100 #8: obdrzi najnovejse (popravek), ne prvih po bm25
       .slice(0, NAJVEC_SLEDECIH);
     const vsi = [...izbrani, ...sledeci];
     // od najstarejsega k najnovejsemu; enak cas (zapis v isti minuti) uredi zaporedje zapisa (id)
