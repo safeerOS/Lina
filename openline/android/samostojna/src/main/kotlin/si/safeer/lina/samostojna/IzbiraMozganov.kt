@@ -130,6 +130,13 @@ object IzbiraMozganov {
 
     /** NALOGA-95: napaka dostopa (kljuc 401/403, brez dobroimetja 402) - takoj naslednji kljuc, brez ponovitve. */
     fun jeDostop(status: Int?): Boolean = status == 401 || status == 403 || status == 402
+
+    /** NALOGA-101c (slepi pregled zdravja H1): tudi Googlov 400 »API key not valid« (NAPAKA_KLJUC_NEVELJAVEN) je napaka kljuca. */
+    fun jeDostopNapake(n: Rezultat.Napaka): Boolean =
+        jeDostop(n.koda) || n.sporocilo == NAPAKA_KLJUC_NEVELJAVEN || n.sporocilo == NAPAKA_KLJUC_BLOKIRAN
+
+    /** Koda za izlocitev: 401/402/403 kot je, kljuc z drugo kodo (400) = 401. */
+    fun kodaIzlocitve(n: Rezultat.Napaka): Int = n.koda?.takeIf { jeDostop(it) } ?: 401
 }
 
 /**
@@ -187,18 +194,21 @@ class UsmerjeniOdjemalec(
     /** NALOGA-95: dosedanja pot je po napaki dostopa v premoru (15 min), da je lastnik ne klice ob vsakem obratu. */
     @Volatile private var privzetiVPremoruDo: Long = 0L
     @Volatile private var privzetiObvescen = false
-    /** Obvestilo o preklopu, ki se ni bilo pokazano (odgovor ni bil besedilo): doda se prvemu besedilnemu odgovoru. */
-    @Volatile private var cakajoceObvestilo: String? = null
+    /**
+     * Preklop, o katerem lastnik se ni bil obvescen (odgovor ni bil besedilo): ponudnik, ki ne deluje. Obvestilo se sestavi sele ob prvem
+     * besedilnem odgovoru, iz kandidata, ki ga je res dal (NALOGA-101, CodeRabbit: prej je obvestilo imenovalo kandidata z napako).
+     */
+    @Volatile private var cakajociPreklopIz: String? = null
 
-    private fun zObvestilom(izid: Rezultat): Rezultat {
-        val o = cakajoceObvestilo ?: return izid
+    private fun zObvestilom(izid: Rezultat, odgovoril: KandidatMozganov): Rezultat {
+        val iz = cakajociPreklopIz ?: return izid
         if (izid !is Rezultat.Besedilo) return izid
-        cakajoceObvestilo = null
-        return Rezultat.Besedilo("${izid.besedilo}\n\n($o)")
+        cakajociPreklopIz = null
+        return Rezultat.Besedilo("${izid.besedilo}\n\n(${obvestiloPreklopa(iz, odgovoril)})")
     }
 
     private fun jeDostopPrivzetega(n: Rezultat.Napaka): Boolean =
-        IzbiraMozganov.jeDostop(n.koda) || n.sporocilo == "Prijava poteka" || n.sporocilo == NAPAKA_PRIJAVA_ZAVRNJENA
+        IzbiraMozganov.jeDostopNapake(n) || n.sporocilo == "Prijava poteka" || n.sporocilo == NAPAKA_PRIJAVA_ZAVRNJENA
 
     private fun nadomestekPrivzetega(vsi: List<Pair<KandidatMozganov, PonudnikOdjemalec>>, stopnja: Stopnja, zgodovina: List<Sporocilo>, sistemsko: String, napaka: Rezultat.Napaka?): Rezultat {
         // isti vrstni red kot glavna zanka (zahtevno = najmocnejsi najprej)
@@ -207,16 +217,16 @@ class UsmerjeniOdjemalec(
             val o = vsi.first { it.first === k }.second
             if (k.odtis != null && IzlocitveKljucev.jeIzlocen(k.ponudnik, k.odtis)) continue
             val izid = o.poslji(zgodovina, sistemsko)
-            if (izid is Rezultat.Napaka && IzbiraMozganov.jeDostop(izid.koda)) {
-                if (k.odtis != null) IzlocitveKljucev.izloci(k.ponudnik, k.odtis, izid.koda ?: 401)
+            if (izid is Rezultat.Napaka && IzbiraMozganov.jeDostopNapake(izid)) {
+                if (k.odtis != null) IzlocitveKljucev.izloci(k.ponudnik, k.odtis, IzbiraMozganov.kodaIzlocitve(izid))
                 continue
             }
             preklop = true
             if (!privzetiObvescen) {
                 privzetiObvescen = true
-                cakajoceObvestilo = obvestiloPreklopa(privzetiKandidat()?.ponudnik ?: "izbrani ponudnik", k)
+                cakajociPreklopIz = privzetiKandidat()?.ponudnik ?: "izbrani ponudnik"
             }
-            return zObvestilom(izid)
+            return zObvestilom(izid, k)
         }
         return napaka ?: Rezultat.Napaka(401, "Vsi vneseni ključi so zdaj izločeni (ključ ne deluje ali ni dobroimetja). Popravite ključ v Nastavitvah.")
     }
@@ -255,8 +265,9 @@ class UsmerjeniOdjemalec(
                 return nadomestekPrivzetega(vsi, r.stopnja, zgodovina, sistemsko, izid)
             }
             // dosedanja pot spet dela (npr. nova prijava Google): ob naslednjem izpadu znova obvestilo
-            if (izid is Rezultat.Besedilo) { privzetiVPremoruDo = 0L; privzetiObvescen = false }
-            return zObvestilom(izid)
+            // (obvestilo o preklopu, ki se ni bilo pokazano, ne velja vec: odgovorila je dosedanja pot, ne nadomestek)
+            if (izid is Rezultat.Besedilo) { privzetiVPremoruDo = 0L; privzetiObvescen = false; cakajociPreklopIz = null }
+            return izid
         }
         val red = IzbiraMozganov.vrstniRed(r.stopnja, vsi.map { it.first }, prvi[r.stopnja])
         if (r.stopnja == Stopnja.ZAHTEVNO) {
@@ -277,17 +288,17 @@ class UsmerjeniOdjemalec(
             if (k.odtis != null && IzlocitveKljucev.jeIzlocen(k.ponudnik, k.odtis)) continue
             val izid = vsi.first { it.first === k }.second.poslji(zgodovina, sistemsko)
             val koda = (izid as? Rezultat.Napaka)?.koda
-            val dostop = izid is Rezultat.Napaka && IzbiraMozganov.jeDostop(koda)
+            val dostop = izid is Rezultat.Napaka && IzbiraMozganov.jeDostopNapake(izid)
             val prehodna = !dostop && izid is Rezultat.Napaka && IzbiraMozganov.jePrehodna(koda, koda == null && (izid.sporocilo == "Brez povezave" || izid.sporocilo == NAPAKA_ROK))
             if (!dostop && !prehodna) {
                 zadnja = k to r
                 preklop = i > 0
                 val iz = novaIzlocitev
-                if (preklop && iz != null) cakajoceObvestilo = obvestiloPreklopa(iz.ponudnik, k)
-                return zObvestilom(izid)
+                if (preklop && iz != null) cakajociPreklopIz = iz.ponudnik
+                return zObvestilom(izid, k)
             }
             if (dostop) {
-                if (k.odtis != null && IzlocitveKljucev.izloci(k.ponudnik, k.odtis, koda ?: 401)) novaIzlocitev = k
+                if (k.odtis != null && IzlocitveKljucev.izloci(k.ponudnik, k.odtis, IzbiraMozganov.kodaIzlocitve(izid as Rezultat.Napaka))) novaIzlocitev = k
                 zadnjaNapaka = izid
             } else vsiDostop = false
         }

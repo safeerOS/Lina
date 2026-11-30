@@ -131,11 +131,16 @@ class GatewayAdbManager private constructor(context: Context) : AbsAdbConnection
 
         /** Pozabi kljuc v pomnilniku, na disku in v Keystore. Naslednji get() ustvari nov par. */
         fun forget(context: Context) {
-            synchronized(this) { instance = null; keyRotatedInProcess = true }
-            File(context.applicationContext.filesDir, "adb").deleteRecursively()
-            runCatching {
-                val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-                if (store.containsAlias(WRAP_ALIAS)) store.deleteEntry(WRAP_ALIAS)
+            // NALOGA-101c (CodeRabbit CT12, slepi pregled ADB 3): brisanje pod isto kljucavnico kot get(); sicer vzporedni get() (sonda
+            // zdravja) ustvari nov par, ovit s kljucem Keystore, ki ga ta forget nato izbrise - po ponovnem zagonu identiteta ADB ne dela.
+            synchronized(this) {
+                instance = null
+                keyRotatedInProcess = true
+                File(context.applicationContext.filesDir, "adb").deleteRecursively()
+                runCatching {
+                    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                    if (store.containsAlias(WRAP_ALIAS)) store.deleteEntry(WRAP_ALIAS)
+                }
             }
         }
     }

@@ -111,15 +111,23 @@ internal fun posljiZPonovitvami(
         }
         if (odgovor.telo.length > 1024 * 1024) return Rezultat.Napaka(null, "Odgovor prevelik")
         val ponovi = odgovor.koda == 429 || odgovor.koda >= 500
-        if (odgovor.koda == 200 || !ponovi) {
-            val r = razberi(odgovor.telo)
-            return if (odgovor.koda != 200 && r is Rezultat.Besedilo) Rezultat.Napaka(odgovor.koda, "Napaka ${odgovor.koda}") else r
-        }
+        if (odgovor.koda == 200 || !ponovi) return sKodoHttp(odgovor.koda, razberi(odgovor.telo))
         poskusi++
-        if (poskusi >= najvecPoskusov) return razberi(odgovor.telo).let { if (it is Rezultat.Besedilo) Rezultat.Napaka(odgovor.koda, "Napaka ${odgovor.koda}") else it }
+        if (poskusi >= najvecPoskusov) return sKodoHttp(odgovor.koda, razberi(odgovor.telo))
         spanje(odlogMs)
         odlogMs += 1000L
     }
+}
+
+/**
+ * Odgovor, ki ni 200, je vedno napaka s kodo HTTP. NALOGA-101 (CodeRabbit): napaka iz telesa (npr. Claude 401 `invalid x-api-key`) je prej
+ * izgubila kodo (`Napaka(null, ...)`), zato preklop na drug kljuc (401/403/402) in na enako mocnega (429/5xx) ni stekel.
+ */
+internal fun sKodoHttp(koda: Int, r: Rezultat): Rezultat = when {
+    koda == 200 -> r
+    r is Rezultat.Besedilo -> Rezultat.Napaka(koda, "Napaka $koda")
+    r is Rezultat.Napaka && r.koda == null -> Rezultat.Napaka(koda, r.sporocilo)
+    else -> r
 }
 
 private fun napakaIzTelesa(o: JsonObject): Rezultat.Napaka? {
