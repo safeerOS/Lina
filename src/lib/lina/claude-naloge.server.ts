@@ -132,7 +132,7 @@ import { jeTveganoDejanje } from "./dovoljenja-podobne.ts";
 import { ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
 import { presodiDejanje } from "./zaveza.ts";
 import { zazeniVLini } from "./vprasanja-agentov.server.ts";
-import { MAPA_OMREZJA_V_PESKOVNIKU, argvGrokOzadje, mapaSejeGroka, ukazZPosredovalnikom } from "./grok-ozadje.ts";
+import { GROK_DOVOLJENO, MAPA_OMREZJA_V_PESKOVNIKU, argvGrokOzadje, mapaSejeGroka, ukazZPosredovalnikom } from "./grok-ozadje.ts";
 import { potiTeka, ustaviGrokVOzadju, zazeniGrokVOzadju } from "./grok-ozadje.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
@@ -875,17 +875,18 @@ async function ovojPeskovnika(root: string, agent: AgentId, z: ZapisNaloge, delo
   const net = ozadje ? { pred: [], dns: [] } : await omrezjeAgenta(root, o);
   const ukaz = [
     bwrap, ...osnovaPeskovnika(process.env, ozadje), ...net.dns, ...nastavitve, ...(await skritoVPeskovniku(root, o, agent)), ...pisanje,
-    ...(ozadje ? [...(await vezaveGroka(dom, delovna)), "--ro-bind", potiTeka(root, z.id).omrezje, MAPA_OMREZJA_V_PESKOVNIKU] : []), ...skrij,
+    ...(ozadje ? [...(await vezaveGroka(dom, delovna, (o.najdi ?? ((ime: string) => najdiNaPoti(ime)))(OPIS_AGENTOV[agent].program))), "--ro-bind", potiTeka(root, z.id).omrezje, MAPA_OMREZJA_V_PESKOVNIKU] : []), ...skrij,
   ];
   return [...net.pred, ...ukaz, ...(await maskeVticnic(ukaz)), "--chdir", delovna, "--"];
 }
 
 /**
- * Naloga 59: Grok v ozadju. ~/.grok ostane samo za branje (prijava, nastavitve, vticniki - N10: zapis bi se izvedel zunaj peskovnika ob
- * naslednjem interaktivnem zagonu); zapisljiva je samo mapa seje za to kopijo; dnevnika in sledi sta prazen tmpfs; vticnica vodje je prekrita
- * (-p se ne poveze na vodjo zunaj peskovnika; argv ima --leader-socket v /tmp peskovnika). Preverjeno 29. 11. 2026 z grok 1.0.13 -p.
+ * Naloga 59: Grok v ozadju. Iz ~/.grok samo GROK_DOVOLJENO in mapa programa, samo za branje (N10: zapis bi se izvedel zunaj peskovnika ob
+ * naslednjem interaktivnem zagonu; naloga 97d/7: ostalo - tudi vticnica vodje, dnevniki, agent_id, worktrees.db - je prazen tmpfs);
+ * zapisljiva je samo mapa seje za to kopijo (-p se ne poveze na vodjo zunaj peskovnika; argv ima --leader-socket v /tmp peskovnika).
+ * Preverjeno 29. 11. 2026 z grok 1.0.13 -p; seznam dovoljenih 30. 11. 2026 samo do prijave (glej GROK_DOVOLJENO).
  */
-async function vezaveGroka(dom: string, delovna: string): Promise<string[]> {
+async function vezaveGroka(dom: string, delovna: string, program: string | null): Promise<string[]> {
   const g = path.join(dom, ".grok");
   const seja = mapaSejeGroka(dom, delovna);
   // P1: seje drugih map (prejsnji interaktivni pogovori) niso vidne; vezana je samo seja te kopije
@@ -893,10 +894,21 @@ async function vezaveGroka(dom: string, delovna: string): Promise<string[]> {
   // seja ne sme biti povezava ven iz ~/.grok/sessions (kanonicno)
   const k = await kanonicna(seja);
   const seje = await kanonicna(path.join(g, "sessions"));
-  if (!k || !seje || path.dirname(k) !== seje || !(await lstat(k)).isDirectory()) throw new ClaudeNalogaNapaka("peskovnik");
-  const prazne = [];
-  for (const r of ["logs", "memtrace"]) if ((await lstat(path.join(g, r)).catch(() => null))?.isDirectory()) prazne.push("--tmpfs", path.join(g, r));
-  return [...prazne, "--tmpfs", seje, "--bind", k, k, ...(await prekrij([path.join(g, "leader.sock")]))];
+  const kg = await kanonicna(g);
+  if (!k || !seje || !kg || path.dirname(k) !== seje || path.dirname(seje) !== kg || !(await lstat(k)).isDirectory()) throw new ClaudeNalogaNapaka("peskovnik");
+  // naloga 97d/7: ~/.grok je prazen tmpfs (vodja leader.sock, dnevniki, seje drugih map, agent_id, worktrees.db so s tem skriti); nazaj samo
+  // GROK_DOVOLJENO za branje. Samo navadne datoteke in mape: povezava bi lahko kazala ven (npr. na kljuc doma).
+  const vidno: string[] = [];
+  for (const r of GROK_DOVOLJENO) {
+    const p = path.join(kg, r);
+    const st = await lstat(p).catch(() => null);
+    if (st && (st.isFile() || st.isDirectory())) vidno.push("--ro-bind", p, p);
+  }
+  // program (grok 1.0.13: ~/.local/bin/grok -> ~/.grok/downloads/grok-linux-x86_64): mapa resnicne poti, ce je pod ~/.grok
+  const resnicni = program ? await kanonicna(program) : null;
+  const mapaPrograma = resnicni ? path.dirname(resnicni) : null;
+  if (mapaPrograma && mapaPrograma.startsWith(kg + path.sep) && !vidno.includes(mapaPrograma)) vidno.push("--ro-bind", mapaPrograma, mapaPrograma);
+  return ["--tmpfs", kg, ...vidno, "--bind", k, k];
 }
 
 /**

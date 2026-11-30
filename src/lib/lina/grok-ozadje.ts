@@ -11,7 +11,8 @@
  * (claude-naloge.server.ts ovojPeskovnika), ne pravila --deny. Zapisljiva je samo Linina kopija naloge pod <podatki>/delo in mapa seje
  * Groka za to kopijo; podatki Line, kljuci doma in prepovedane mape so skriti. Pravila --deny so samo dodatna ovira (»bash -c« ali
  * »python« jih obide), zato brez peskovnika ali kopije zagon ni mogoc (fail-closed). Naloga 70: omrezje samo do GROK_GOSTITELJI prek
- * Lininega posrednika (brez TCP loopbacka gostitelja in Lininega streznika). Ostane: kar je berljivo pod --ro-bind / (tudi ~/.grok), lahko gre
+ * Lininega posrednika (brez TCP loopbacka gostitelja in Lininega streznika). Ostane: kar je berljivo pod --ro-bind / (iz ~/.grok samo
+ * GROK_DOVOLJENO, tudi prijavni zeton - naloga 97d/7, Grok brez njega ne dela), lahko gre
  * na streznike xAI; vticnice Unix gostitelja, vezane PO zagonu peskovnika (ob zagonu so prekrite: naloga 81, maskeVticnic v
  * claude-naloge.server.ts); namestitev paketov (npm, pip) v peskovniku ne deluje.
  */
@@ -105,6 +106,15 @@ export function argvGrokOzadje(poziv: string, cwd: string, najvecObratov = GROK_
 export function denyIzSkripte(besedilo: string): string[] {
   return [...besedilo.matchAll(/--deny\s+"Bash\(([^:)]+):\*\)"/g)].map((m) => (m[1] === "$R" ? "rm" : m[1]!));
 }
+
+/**
+ * Naloga 97d/7: kar Grok v ozadju vidi iz ~/.grok (ostalo je prazen tmpfs; mapa programa se doda iz realpath programa). Meritev
+ * 30. 11. 2026 (grok 1.0.13 -p v bwrap --unshare-net, brez klica xAI, dnevnik n97d-dnevniki/meritev-grok): brez auth.json takoj »Not signed
+ * in« - zeton MORA biti v peskovniku (XAI_API_KEY bi bil agentu enako viden); s tem seznamom tek pride do omrezja kot pred spremembo.
+ * Skrito: agent_id, worktrees.db (poti drugih projektov), grove, active_sessions.json, seje drugih map, dnevniki.
+ * shortcut: tek z odgovorom modela ni izmerjen (Grok do 6. 12. brez nalog); pred zdruzitvijo en pravi tek, manjkajoco datoteko dodaj z meritvijo.
+ */
+export const GROK_DOVOLJENO = ["auth.json", "config.toml", ".metadata_version", "models_cache.json", "bin", "bundled", "vendor"] as const;
 
 /** Mapa sej Groka za cwd (grok 1.0.13: ~/.grok/sessions/<encodeURIComponent(cwd)>); edina zapisljiva mapa Groka v peskovniku. */
 export function mapaSejeGroka(dom: string, cwd: string): string {
