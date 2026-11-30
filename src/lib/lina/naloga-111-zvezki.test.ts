@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { shraniLastniStreznik } from "./keys.server.ts";
 import { navodiloVprasanja, type OdsekVira } from "./zvezki.ts";
-import { dodajVir, ustvariZvezek, vprasajZvezek, zadetkiZvezka, type StanjeZvezkov } from "./zvezki.server.ts";
+import { dodajVir, nastaviVir, ustvariZvezek, vprasajZvezek, zadetkiZvezka, type StanjeZvezkov } from "./zvezki.server.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-n111-"));
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
@@ -27,6 +27,7 @@ let staroOkolje: string | undefined;
 beforeEach(() => {
   staroOkolje = process.env.LINA_DATA;
   zahteve = [];
+  odgovor = "[NI V VIRIH]";
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     if (!String(url).startsWith(NASLOV)) throw new Error(`omrezje mimo laznika: ${String(url)}`);
     const telo = JSON.parse(String(init?.body ?? "{}")) as { messages?: Array<{ role: string; content: string }> };
@@ -85,11 +86,22 @@ describe("NALOGA-111: iskanje brez strogega zadetka", () => {
     assert.equal(zahteve.length, 0);
   });
 
-  it("izmisljen odgovor na sprosceno najden odsek ne preide preverjalnika (citat in besede vira ostanejo obvezni)", async () => {
+  it("izmisljen odgovor na sprosceno najden odsek ne preide preverjalnika (besede vira ostanejo obvezne, brez stevilk)", async () => {
     const { dir, token, zvezek } = await pripravi();
-    odgovor = "Paketi prispejo v 2 dneh [V1].";
+    odgovor = "Pakete hitro pripelje zanesljiva kurirska sluzba [V1].";
     assert.deepEqual(await vprasajZvezek(token, zvezek, "Kakšna je hitrost dobave paketov?", dir), { niVVirih: true });
     assert.equal(zahteve.length, 1);
+  });
+
+  it("sprosceno iskanje ne poslje vira, ki ga Lina ne sme brati (slepi pregled 111, 3)", async () => {
+    const { dir, token, zvezek } = await pripravi();
+    const s = (await dodajVir(token, zvezek, { vrsta: "besedilo", ime: "Zaupno", besedilo: "Hitrost dobave paketov je zaupna: interni dogovor s prevoznikom." }, dir)) as StanjeZvezkov;
+    const zaupni = s.zvezki[0]!.viri.find((v) => v.ime === "Zaupno")!.id;
+    await nastaviVir(token, zvezek, zaupni, { vKontekstu: false }, dir);
+    await vprasajZvezek(token, zvezek, "Kakšna je hitrost dobave paketov?", dir);
+    assert.equal(zahteve.length, 1);
+    assert.ok(!zahteve[0]!.user.includes("interni dogovor"), "izkljucen vir ne gre v zahtevo");
+    assert.ok(zahteve[0]!.user.includes("Rok dobave"), "dovoljen vir gre");
   });
 });
 

@@ -468,6 +468,7 @@ export async function vprasajZvezek(token: string | null, zvezekId: unknown, vpr
   // NALOGA-111 (meritev s pravim modelom): strog prag je zavrnil 90 % parafraz; brez strogega zadetka odloci model nad odseki z vsaj
   // enim izrazom vprasanja, preverjalnik citatov ostane enak. Brez skupne besede ostane »ni v virih« brez klica modela.
   const strogi = await zadetkiZvezka(vsi, q);
+  // shortcut: brez strogega zadetka se kazalo FTS5 zgradi drugic (slepi pregled 111, 4); ob velikih zvezkih eno kazalo za obe iskanji.
   const zadetki = strogi.length ? strogi : await zadetkiZvezka(vsi, q, NAJVEC_ODSEKOV_ODGOVORA, false);
   if (!zadetki.length) return { niVVirih: true };
   const klic = viri.some((v) => v.vrsta === "klic" && zadetki.some((o) => o.vir === v.id));
