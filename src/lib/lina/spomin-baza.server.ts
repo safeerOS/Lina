@@ -730,6 +730,27 @@ export async function zapisiObrat(
 }
 
 /**
+ * NALOGA-100 (meritev 74, v28): obrati, ki v isti seji sledijo zadetku (id > zadetek, najvec `naprej`, najvec `oknoMs` po njem).
+ * Popravek (»skupaj nas bo 32«) pogosto nima nobene besede vprasanja, zato ga FTS ne najde; brez njega model vzame staro vrednost.
+ */
+export async function sledeciObrati(zadetki: readonly ObratZapis[], naprej: number, oknoMs: number, moznosti?: { dir?: string }): Promise<ObratZapis[]> {
+  const root = resolveDataDir(moznosti?.dir);
+  if (!zadetki.length || naprej <= 0 || !(await aliJeVklopljeno(root))) return [];
+  return vVrsti(async () => {
+    const db = await odpriBazo(root, false);
+    if (!db) return [];
+    const izbor = db.prepare("SELECT id, seja, vloga, besedilo, cas FROM obrati WHERE seja = ? AND id > ? AND cas <= ? ORDER BY id ASC LIMIT ?");
+    const vsi = new Map<number, ObratZapis>();
+    for (const z of zadetki) {
+      for (const r of izbor.all(z.seja, z.id, z.cas + oknoMs, Math.floor(naprej)) as Record<string, unknown>[]) {
+        vsi.set(Number(r.id), { id: Number(r.id), seja: String(r.seja ?? ""), vloga: String(r.vloga ?? ""), besedilo: String(r.besedilo ?? ""), cas: Number(r.cas) });
+      }
+    }
+    return [...vsi.values()];
+  });
+}
+
+/**
  * Poisce obrate pogovorov prek FTS5 (unicode61 remove_diacritics 2, iskanje po predponi).
  * Poizvedba je vedno ubezena; ob izklopljenem spominu ali neobstoju baze vrne prazen seznam.
  */

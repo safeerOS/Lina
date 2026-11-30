@@ -8,11 +8,13 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
-import { isci, izbrisiVse, jeSpominBazeVklopljen, nastaviSpominBaze, zapisiObrat, type ObratZapis } from "./spomin-baza.server.ts";
+import { isci, izbrisiVse, jeSpominBazeVklopljen, nastaviSpominBaze, sledeciObrati, zapisiObrat, type ObratZapis } from "./spomin-baza.server.ts";
 import { resolveDataDir } from "./store.server.ts";
 
 export const SEJA_ASISTENTA = "asistent";
 export const NAJVEC_PRIKLICANIH = 6;
+/** NALOGA-100: najvec obratov, ki sledijo zadetkom (popravki), poleg NAJVEC_PRIKLICANIH. */
+const NAJVEC_SLEDECIH = 4;
 const NAJVEC_ZNAKOV_OBRATA = 300;
 
 /** Zapise izmenjavo (najprej lastnik, nato Lina). Vrne stevilo zapisanih obratov; napaka = 0. */
@@ -47,8 +49,15 @@ export async function prikliciSpomin(root: string, vprasanje: string, zeVKonteks
     const zadetki = await isci(vprasanje, NAJVEC_PRIKLICANIH * 3, { dir: root, seja: SEJA_ASISTENTA, katerakoli: true });
     const izbrani = zadetki.filter((o) => !ze.has(o.besedilo.replace(/\s+/g, " ").trim())).slice(0, NAJVEC_PRIKLICANIH);
     if (izbrani.length === 0) return "";
-    izbrani.sort((a, b) => a.cas - b.cas);
-    return izbrani.map(vrsticaSpomina).join("\n");
+    // NALOGA-100: naslednja izmenjava (do 2 obrata, v 30 min) za zadetkom - tam je pogosto popravek istega dejstva
+    const ids = new Set(izbrani.map((o) => o.id));
+    const sledeci = (await sledeciObrati(izbrani, 2, 30 * 60_000, { dir: root }).catch(() => []))
+      .filter((o) => !ids.has(o.id) && !ze.has(o.besedilo.replace(/\s+/g, " ").trim()))
+      .slice(0, NAJVEC_SLEDECIH);
+    const vsi = [...izbrani, ...sledeci];
+    // od najstarejsega k najnovejsemu; enak cas (zapis v isti minuti) uredi zaporedje zapisa (id)
+    vsi.sort((a, b) => a.cas - b.cas || a.id - b.id);
+    return vsi.map(vrsticaSpomina).join("\n");
   } catch {
     console.warn("lina spomin-pogovor: priklic ni uspel");
     return "";
