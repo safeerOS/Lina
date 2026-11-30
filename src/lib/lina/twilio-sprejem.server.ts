@@ -74,7 +74,6 @@ export async function sprejetKlicVeljaven(
   try {
     // Klicatelj je lahko KATERAKOLI stevilka, tudi s prikrito stevilko (lastnik 12. 11. 2026): From ni pogoj, samo vezava.
     if (!SID_KLICA.test(callSid) || !odZa || !E164.test(odZa.za) || odZa.od.length > 64) return false;
-    if (process.env.LINA_TEST_VHOD_BREZ_PREVERBE === "1") return true; // SAMO PREIZKUSNA KOPIJA, ni v izdelku
     pocisti(zdaj);
     if ((zavrnjeni.get(callSid) ?? 0) > zdaj) return false;
     const znan = sprejeti.get(callSid);
