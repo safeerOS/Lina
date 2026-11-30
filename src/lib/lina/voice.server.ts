@@ -1125,7 +1125,10 @@ async function obdelajVoiceZahtevo(
     // Razkritje UI je trdo pravilo (lastnik 14. 11. 2026, »tak je zakon«): na pot Live samo, ce je posnetek pozdrava z razkritjem ze pripravljen;
     // sicer klic ostane na poti Gather, kjer gre razkritje prvo (posnetek ali rezerva <Say>).
     if (pravila.naPot === "live" && odlocaj && callSid && (await glasNaVoljo(root)) && (await pripravljeniKljuci(uvodKlica(pravila, line.catalog.company.name), root)) !== null) {
-      aktivniKlici.set(root, { sid: callSid, zadnji: ura() });
+      // naloga 97d/9: med preverbo zasedenosti zgoraj in tem mestom sta await - hkraten drug klic je linijo lahko ze zasedel (oba bi dobila Live)
+      if (!(await prevzemiLinijo(root, callSid, ura()))) {
+        return poslji(zZbiranjem(await povej(zRazkritjem(pravila, t(jeOsebna(pravila) ? "osebnaLinijaZasedena" : "linijaZasedena"))), null));
+      }
       return poslji(twimlLive(origin, izdajZetonLive(callSid, Date.now(), params.From ?? "")));
     }
 
