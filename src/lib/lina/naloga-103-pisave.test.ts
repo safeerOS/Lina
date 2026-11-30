@@ -53,10 +53,10 @@ test("103-2 zgrajeni izhod (.output) ne omenja Googlovih pisav", (t) => {
     t.skip("ni .output (najprej vite build)");
     return;
   }
+  assert.deepEqual(zadetkiGoogle([".output"], () => false), []);
   const vse = datoteke(izhod, () => false);
   assert.ok(vse.some((f) => f.endsWith(".woff2") && f.includes(`${path.sep}pisave${path.sep}`)), "pisave niso v zgrajenem izhodu");
   assert.ok(vse.some((f) => f.endsWith(".css") && readFileSync(f, "utf8").includes("/pisave/outfit-latin-wght-normal.woff2")), "CSS izhoda ne kaze na pisave v paketu");
-  assert.deepEqual(zadetkiGoogle([".output"], () => false), []);
 });
 
 test("103-3 @font-face: iste druzine in teze kot prej na Googlu, vsaka pot kaze na pripeto datoteko v public/pisave", () => {
