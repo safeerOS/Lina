@@ -2,6 +2,8 @@ package si.safeer.lina.protocol
 
 import si.safeer.lina.protocol.ZdravjeTajnice.Adb
 import si.safeer.lina.protocol.ZdravjeTajnice.Google
+import si.safeer.lina.protocol.ZdravjeTajnice.Kljuc
+import si.safeer.lina.protocol.ZdravjeTajnice.Pot
 import si.safeer.lina.protocol.ZdravjeTajnice.Stanje
 import si.safeer.lina.protocol.ZdravjeTajnice.Vzrok
 import java.io.File
@@ -14,7 +16,7 @@ import kotlin.test.assertTrue
 class ZdravjeTajniceTest {
     private val zdaj = 1_800_000_000_000L
     private val vRedu = ZdravjeTajnice.Dejstva(
-        vertex = true, google = Google.VELJA, googleRokMs = 0, imaKljucApi = false, adb = Adb.VELJA, zvokTece = true,
+        vertex = true, google = Google.VELJA, googleRokMs = 0, kljucGemini = Kljuc.NI, adb = Adb.VELJA, zvokTece = true,
         privzetaZaKlice = true, dovoljenjaKlicev = true, baterijaBrezOmejitev = true, zdajMs = zdaj,
     )
 
@@ -24,7 +26,7 @@ class ZdravjeTajniceTest {
     fun vseVReduBrezObvestilaInZeleno() {
         assertNull(obvestilo(vRedu))
         assertEquals(Stanje.POVEZANO, ZdravjeTajnice.skupno(vRedu))
-        assertNull(obvestilo(vRedu.copy(vertex = false, google = Google.NI_V_RABI, imaKljucApi = true)))
+        assertNull(obvestilo(vRedu.copy(vertex = false, google = Google.NI_V_RABI, kljucGemini = Kljuc.VELJA)))
     }
 
     @Test
@@ -57,7 +59,7 @@ class ZdravjeTajniceTest {
     fun brezMozganovNiNastavljeno() {
         val vertex = vRedu.copy(google = Google.NI_PRIJAVLJEN)
         assertEquals(Stanje.NI_NASTAVLJENO, ZdravjeTajnice.skupno(vertex))
-        val kljuc = vRedu.copy(vertex = false, google = Google.NI_V_RABI, imaKljucApi = false)
+        val kljuc = vRedu.copy(vertex = false, google = Google.NI_V_RABI, kljucGemini = Kljuc.NI)
         assertEquals(listOf(Vzrok.MOZGANI_NISO_NASTAVLJENI), ZdravjeTajnice.tezave(kljuc).map { it.vzrok })
     }
 
