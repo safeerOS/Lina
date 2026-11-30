@@ -13,6 +13,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { asistentPogovor } from "./asistent-pogovor.server.ts";
 import { setupOwner } from "./auth.server.ts";
+import { shraniIzbiroJezika } from "./jezik.server.ts";
 import { izberiModelPogovora, saveBrain } from "./keys.server.ts";
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
 import { nastaviToplePovezave } from "./povezave.server.ts";
@@ -352,6 +353,20 @@ describe("NALOGA-100c A8: meje odgovora in vhoda se ujemajo; odrezan blok in rez
     const tretji = vhodi[2]!;
     assert.ok(tretji.indexOf("Popravi KODO") < tretji.indexOf("Trenutne datoteke"), "navodilo in padci pred datotekami (rezanje vhoda odreze datoteke, ne navodila)");
     assert.ok(tretji.indexOf("Preizkusi niso uspeli") < tretji.indexOf("Trenutne datoteke"));
+  });
+});
+
+describe("NALOGA-100c A15: lastnik z angleskim vmesnikom dobi angleska sporocila programerske naloge", () => {
+  it("zacetek, izid in zavrnjena mapa v anglescini", async () => {
+    const { dir, token, dom } = await pripravi();
+    await shraniIzbiroJezika("en", token, dir);
+    const r = await asistentPogovor(KRATKA, token, dir);
+    assert.match(besedilaLine(r).at(-1)!, /^I am doing the programming task myself in the restricted folder /);
+    const izid = await pocakajProgramerskoNalogo(dir);
+    assert.match(izid ?? "", /15 of 15 tests passed in 1 file \(node --test output, exit code 0\)/, izid ?? "");
+    assert.doesNotMatch(izid ?? "", /Porabljen|uspelo/);
+    const z = await pripraviMapo({ mapa: `${dom}/.skrita/x` }, { dom, meje: { prepovedane: [], podatki: dir }, en: true });
+    assert.match(z.ok ? "" : z.sporocilo, /^I will not use the folder .*hidden folders are not allowed/);
   });
 });
 

@@ -90,6 +90,8 @@ export type OdvisnostiNaloge = {
   meje?: () => Promise<Meje>;
   ura?: () => number;
   najvecObratov?: number;
+  /** NALOGA-100c A15: sporocila lastniku v anglescini (jezik vmesnika). */
+  en?: boolean;
   /** NALOGA-100c CR16: zamiki ponovne dostave izida v pogovor (ms); privzeto 1 s, 5 s, 30 s. */
   zamikiDostave?: number[];
 };
@@ -100,26 +102,46 @@ const znotraj = (koren: string, p: string) => {
 };
 
 /** Ime privzete mape po ljubljanskem casu (lastnik bere ure v CET/CEST), npr. 20261130-173800. */
+/** NALOGA-100c A15: razlogi zavrnitve mape v anglescini (lastnik z angleskim vmesnikom). */
+const RAZLOG_EN: Record<string, string> = {
+  "pot mora biti absolutna, brez »..«": "the path must be absolute, without »..«",
+  "ni v domači mapi": "it is not in the home folder",
+  "skrite mape niso dovoljene": "hidden folders are not allowed",
+  "to je mapa podatkov Line": "it is Lina's data folder",
+  "mapa je prepovedana ali vsebuje prepovedano": "the folder is forbidden or contains a forbidden folder",
+  "pot vsebuje simbolno povezavo": "the path contains a symbolic link",
+  "nadmapa ne obstaja": "the parent folder does not exist",
+  "privzeta mapa že obstaja, poskusite čez sekundo": "the default folder already exists, try again in a second",
+  "na poti je datoteka ali povezava": "there is a file or a link at the path",
+  "mapa ni prazna": "the folder is not empty",
+  "mape ni bilo mogoče ustvariti": "the folder could not be created",
+};
+
 const cas = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Ljubljana", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(d).replace(/[-:]/g, "").replace(" ", "-");
 
 /**
  * Omejena delovna mapa: nova ali prazna, pod domaco mapo, ne skrita, ne mapa podatkov Line in ne prepovedana, brez simbolnih povezav.
  * Vrne napako za lastnika (nic ni ustvarjeno), ce mapa tem pogojem ne ustreza.
  */
-export async function pripraviMapo(zaznana: ZaznanaNaloga, o: { dom?: string; meje: Meje; zdaj?: Date }): Promise<{ ok: true; mapa: string } | { ok: false; sporocilo: string }> {
+export async function pripraviMapo(zaznana: ZaznanaNaloga, o: { dom?: string; meje: Meje; zdaj?: Date; en?: boolean }): Promise<{ ok: true; mapa: string } | { ok: false; sporocilo: string }> {
   // svetovalec: kanonicen dom (dom ali delovna mapa prek simbolne povezave sicer zavrne vsako mapo)
   const dom = await realpath(path.resolve(o.dom ?? homedir())).catch(() => path.resolve(o.dom ?? homedir()));
   if (zaznana.nejasnaPot) {
-    return { ok: false, sporocilo: `Pot »${zaznana.mapa}« v narekovajih ni zaključena. Napišite celo pot med narekovaji (npr. "~/Lina naloge/prva"), nato nalogo ponovite; nič nisem ustvarila.` };
+    return { ok: false, sporocilo: o.en ? `The path »${zaznana.mapa}« in quotes is not closed. Write the whole path in quotes (e.g. "~/Lina tasks/first") and repeat the task; I created nothing.` : `Pot »${zaznana.mapa}« v narekovajih ni zaključena. Napišite celo pot med narekovaji (npr. "~/Lina naloge/prva"), nato nalogo ponovite; nič nisem ustvarila.` };
   }
   // »..« in kontrolni znaki na SUROVI poti (path.join spodaj bi »..« normaliziral)
   if (zaznana.mapa !== null && (/[\u0000-\u001f\u007f]/.test(zaznana.mapa) || zaznana.mapa.split(/[\\/]+/).includes(".."))) {
-    return { ok: false, sporocilo: `Mape »${zaznana.mapa}« ne uporabim za samostojno izvedbo: pot mora biti absolutna, brez »..«. Nalogo izvedem sama v novi ali prazni mapi pod domačo mapo; drugo mapo potrdite vi.` };
+    return { ok: false, sporocilo: o.en ? `I will not use the folder »${zaznana.mapa}« for the task: the path must be absolute, without »..«. I do the task myself in a new or empty folder under the home folder; another folder needs your confirmation.` : `Mape »${zaznana.mapa}« ne uporabim za samostojno izvedbo: pot mora biti absolutna, brez »..«. Nalogo izvedem sama v novi ali prazni mapi pod domačo mapo; drugo mapo potrdite vi.` };
   }
   const domZapis = path.resolve(o.dom ?? homedir());
   const podana = zaznana.mapa?.startsWith(`${domZapis}/`) ? path.join(dom, zaznana.mapa.slice(domZapis.length + 1)) : zaznana.mapa;
   const zelena = podana === null || podana === undefined ? path.join(dom, "Lina-naloge", cas(o.zdaj ?? new Date())) : podana.startsWith("~/") ? path.join(dom, podana.slice(2)) : podana;
-  const zavrni = (zakaj: string) => ({ ok: false as const, sporocilo: `Mape »${zelena}« ne uporabim za samostojno izvedbo: ${zakaj}. Nalogo izvedem sama v novi ali prazni mapi pod domačo mapo (npr. ${path.join(dom, "Lina-naloge")}); drugo mapo potrdite vi.` });
+  const zavrni = (zakaj: string) => ({
+    ok: false as const,
+    sporocilo: o.en
+      ? `I will not use the folder »${zelena}« for the task: ${RAZLOG_EN[zakaj] ?? zakaj}. I do the task myself in a new or empty folder under the home folder (e.g. ${path.join(dom, "Lina-naloge")}); another folder needs your confirmation.`
+      : `Mape »${zelena}« ne uporabim za samostojno izvedbo: ${zakaj}. Nalogo izvedem sama v novi ali prazni mapi pod domačo mapo (npr. ${path.join(dom, "Lina-naloge")}); drugo mapo potrdite vi.`,
+  });
   if (!path.isAbsolute(zelena) || /[\u0000-\u001f\u007f]/.test(zelena) || zelena.split(/[\\/]+/).includes("..")) return zavrni("pot mora biti absolutna, brez »..«");
   // NALOGA-100c A7: path.normalize ohrani koncni »/«, realpath ga ne (zapisiVMapo bi javil »zamenjana«)
   const mapa = path.normalize(zelena).replace(/(.)\/+$/, "$1");
@@ -295,15 +317,24 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
   const sekund = Math.max(1, Math.round(casMs / 1000));
   const imena = [...datoteke.keys()];
   const model = odv.imeModela ? ` Model: ${odv.imeModela}.` : "";
+  const en = odv.en === true;
   let besedilo: string;
   if (zadnji.uspelo) {
-    besedilo = `Programersko nalogo sem izvedla sama v mapi ${mapa}: uspelo je ${zadnji.uspelih} od ${zadnji.preizkusov} preizkusov v ${zadnji.datotek} ${zadnji.datotek === 1 ? "datoteki" : "datotekah"} (izpis node --test, koda 0). Obratov: ${obratov} (popravkov: ${obratov - 1}). Porabljen čas: ${sekund} s. Datoteke: ${imena.join(", ")}.${model}`;
+    besedilo = en
+      ? `I did the programming task myself in the folder ${mapa}: ${zadnji.uspelih} of ${zadnji.preizkusov} tests passed in ${zadnji.datotek} ${zadnji.datotek === 1 ? "file" : "files"} (node --test output, exit code 0). Rounds: ${obratov} (fixes: ${obratov - 1}). Time used: ${sekund} s. Files: ${imena.join(", ")}.${model}`
+      : `Programersko nalogo sem izvedla sama v mapi ${mapa}: uspelo je ${zadnji.uspelih} od ${zadnji.preizkusov} preizkusov v ${zadnji.datotek} ${zadnji.datotek === 1 ? "datoteki" : "datotekah"} (izpis node --test, koda 0). Obratov: ${obratov} (popravkov: ${obratov - 1}). Porabljen čas: ${sekund} s. Datoteke: ${imena.join(", ")}.${model}`;
   } else {
-    const brez = zadnji.brezPreizkusov.length ? ` Datoteke brez preizkusov: ${zadnji.brezPreizkusov.join(", ")}.` : "";
-    const izmerjeno = zadnji.koda >= 0 ? ` Zadnji tek: uspelo ${zadnji.uspelih} od ${zadnji.preizkusov} preizkusov (koda ${zadnji.koda}).${brez}` : " Preizkusi se niso pognali.";
-    const zakaj = ustavljeno ? ` Ustavljeno: ${varenIzpis(ustavljeno, 400)}.` : ` Po ${obratov} obratih (meja ${meja}) preizkusi še ne uspejo.`;
-    const izpis = zadnji.koda >= 0 && zadnji.izpis ? `\nZadnji izpis (skrajšan):\n${varenIzpis(zadnji.izpis, 800)}` : "";
-    besedilo = `Programerske naloge v mapi ${mapa} nisem dokončala.${zakaj}${izmerjeno} Porabljen čas: ${sekund} s.${imena.length ? ` Datoteke: ${imena.join(", ")}.` : ""}${model}${izpis}`;
+    const brez = zadnji.brezPreizkusov.length ? (en ? ` Test files without tests: ${zadnji.brezPreizkusov.join(", ")}.` : ` Datoteke brez preizkusov: ${zadnji.brezPreizkusov.join(", ")}.`) : "";
+    const izmerjeno = zadnji.koda >= 0
+      ? (en ? ` Last run: ${zadnji.uspelih} of ${zadnji.preizkusov} tests passed (exit code ${zadnji.koda}).${brez}` : ` Zadnji tek: uspelo ${zadnji.uspelih} od ${zadnji.preizkusov} preizkusov (koda ${zadnji.koda}).${brez}`)
+      : en ? " The tests did not run." : " Preizkusi se niso pognali.";
+    const zakaj = ustavljeno
+      ? (en ? ` Stopped: ${varenIzpis(ustavljeno, 400)}.` : ` Ustavljeno: ${varenIzpis(ustavljeno, 400)}.`)
+      : en ? ` After ${obratov} rounds (limit ${meja}) the tests still fail.` : ` Po ${obratov} obratih (meja ${meja}) preizkusi še ne uspejo.`;
+    const izpis = zadnji.koda >= 0 && zadnji.izpis ? `\n${en ? "Last output (shortened)" : "Zadnji izpis (skrajšan)"}:\n${varenIzpis(zadnji.izpis, 800)}` : "";
+    besedilo = en
+      ? `I did not finish the programming task in the folder ${mapa}.${zakaj}${izmerjeno} Time used: ${sekund} s.${imena.length ? ` Files: ${imena.join(", ")}.` : ""}${model}${izpis}`
+      : `Programerske naloge v mapi ${mapa} nisem dokončala.${zakaj}${izmerjeno} Porabljen čas: ${sekund} s.${imena.length ? ` Datoteke: ${imena.join(", ")}.` : ""}${model}${izpis}`;
   }
   return { mapa, uspelo: zadnji.uspelo, obratov, preizkusov: zadnji.preizkusov, uspelih: zadnji.uspelih, casMs, datoteke: imena, besedilo };
 }
@@ -405,7 +436,7 @@ export async function zacniProgramerskoNalogo(
 ): Promise<string> {
   const o = { ...odv, ...(odvisnostiZaPreizkus ?? {}) } as OdvisnostiNaloge;
   const zdaj = tekoce.get(root);
-  if (zdaj) return `Programersko nalogo že izvajam v mapi ${zdaj.mapa}. Izid sporočim tukaj, ko je končana.`;
+  if (zdaj) return o.en ? `I am already doing a programming task in the folder ${zdaj.mapa}. I will report the result here when it is finished.` : `Programersko nalogo že izvajam v mapi ${zdaj.mapa}. Izid sporočim tukaj, ko je končana.`;
   // slepi pregled 100a #3: zasedeno SINHRONO pred prvim await (dve sporocili hkrati ne pripravita iste mape)
   const zasedeno = { mapa: "(pripravljam mapo)", izvedba: Promise.resolve("") };
   tekoce.set(root, zasedeno);
@@ -417,7 +448,7 @@ export async function zacniProgramerskoNalogo(
       // NALOGA-100c A13: nepodpisan ali prazen seznam dovoljenih ne izklopi prepovedanih (strozje: tudi nepodpisane prepovedane)
       return { prepovedane: [...new Set([...m.prepovedane, ...(await cn.prepovedaneBrezPodpisa(root))])], podatki: m.podatki };
     })();
-    p = await pripraviMapo(zaznana, { dom: o.dom, meje, zdaj: new Date(o.ura ? o.ura() : Date.now()) });
+    p = await pripraviMapo(zaznana, { dom: o.dom, meje, zdaj: new Date(o.ura ? o.ura() : Date.now()), en: o.en });
   } catch (e) {
     tekoce.delete(root);
     throw e;
@@ -429,7 +460,10 @@ export async function zacniProgramerskoNalogo(
   const mapa = p.mapa;
   const izvedba = izvediProgramerskoNalogo(naloga, mapa, { ...o, root })
     .then((i) => i.besedilo)
-    .catch((e: unknown) => `Programerske naloge v mapi ${mapa} nisem dokončala: notranja napaka (${e instanceof Error ? e.message.slice(0, 200) : "neznano"}).`)
+    .catch((e: unknown) => {
+      const zakaj = varenIzpis(e instanceof Error ? e.message.slice(0, 200) : "neznano", 200);
+      return o.en ? `I did not finish the programming task in the folder ${mapa}: internal error (${zakaj}).` : `Programerske naloge v mapi ${mapa} nisem dokončala: notranja napaka (${zakaj}).`;
+    })
     .then(async (b) => {
       // NALOGA-100c CR16: dostava se ponovi z ISTIM besedilom (naloga se nikoli ne izvede znova); neuspeh se zapise v dnevnik z izidom
       const zamiki = o.zamikiDostave ?? [1000, 5000, 30_000];
@@ -447,5 +481,7 @@ export async function zacniProgramerskoNalogo(
     .finally(() => tekoce.delete(root));
   tekoce.set(root, { mapa, izvedba });
   zadnje.set(root, izvedba);
-  return `Programersko nalogo izvajam sama v omejeni mapi ${mapa} (brez omrežja, preizkusi v peskovniku, do ${o.najvecObratov ?? NAJVEC_OBRATOV} obratov popravkov). Izmerjen izid (število uspelih preizkusov in porabljen čas) sporočim tukaj, ko je končana.`;
+  return o.en
+    ? `I am doing the programming task myself in the restricted folder ${mapa} (no network, tests in a sandbox, up to ${o.najvecObratov ?? NAJVEC_OBRATOV} fix rounds). I will report the measured result (number of passed tests and time used) here when it is finished.`
+    : `Programersko nalogo izvajam sama v omejeni mapi ${mapa} (brez omrežja, preizkusi v peskovniku, do ${o.najvecObratov ?? NAJVEC_OBRATOV} obratov popravkov). Izmerjen izid (število uspelih preizkusov in porabljen čas) sporočim tukaj, ko je končana.`;
 }

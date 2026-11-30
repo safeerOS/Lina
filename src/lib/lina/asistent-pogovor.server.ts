@@ -797,7 +797,8 @@ export async function asistentPogovor(
     if (!kandidat) return zakljuci(await razlogBrezAsistentke(root));
     const m = brezBrezplacnih(kandidat);
     const model = (system: string, text: string) => callProvider({ ...m, text, system, maxTokens: 4000, najvecZnakov: NAJVEC_ZNAKOV_ODGOVORA, najvecVhoda: 30_000, vsebinaKlica: false, timeoutMs: 120_000 });
-    return zakljuci(await zacniProgramerskoNalogo(root, novo, programerska, { imeModela: m.model, model }, (b) => dodajSporociloLine(root, b, { izVirov: true })));
+    const en = (await razresiJezikUporabnika(root)) === "en";
+    return zakljuci(await zacniProgramerskoNalogo(root, novo, programerska, { imeModela: m.model, model, en }, (b) => dodajSporociloLine(root, b, { izVirov: true })));
   }
   // Samodejna prepoznava in odgovor o poti do izvorne kode programov Line ali drugih programov lastnika (lastnik 28. 11. 2026)
   if (vprasanjeOPotiKode(novo)) {
