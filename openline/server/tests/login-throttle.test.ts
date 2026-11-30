@@ -147,6 +147,16 @@ describe("AttemptThrottle", () => {
     expect(t.allowed(TUNEL, "drug@example.com", true)).toBe(true);
   });
 
+  it("e-posta v obliki kljuca znane naprave ne doseze vedra znane naprave (NALOGA-98d, T1)", () => {
+    const c = ura();
+    const t = new AttemptThrottle({ ...LOGIN_LIMITS, now: c.now, log: () => {} });
+    for (let i = 1; i <= 30; i++) poskusi(t, ip(`203.0.113.${i}`), "znana:zrtev@example.com", 1);
+    expect(t.allowed(TUNEL, "zrtev@example.com", true)).toBe(true);
+    // Obratno: napake znane naprave ne zaklenejo racuna z imenom "znana:...".
+    for (let i = 0; i < 30; i++) t.failure(TUNEL, "drug@example.com", true);
+    expect(t.allowed(TUNEL, "znana:drug@example.com")).toBe(true);
+  });
+
   it("poln seznam veder ne izrine zaklenjenega napadalca", () => {
     const c = ura();
     const t = new AttemptThrottle({ ...LOGIN_LIMITS, globalPerMinute: 1e9, maxKeys: 20, now: c.now, log: () => {} });
@@ -288,6 +298,18 @@ describe("prijava in seznanitev prek HTTP", () => {
     expect((await lastnikovBrskalnik.post("/v1/auth/login").set(tunel).send(prijatelj)).status).toBe(429);
     // Prijava prijatelja v prijateljevem brskalniku ne izbrise njegove znane naprave za lastnikov racun.
     expect((await prijateljevBrskalnik.post("/v1/auth/login").send(lastnik)).status).toBe(200);
+    expect((await prijateljevBrskalnik.post("/v1/auth/login").set(tunel).send(prijatelj)).status).toBe(200);
+  });
+
+  it("prijave z e-posto znana:<zrtev> ne zaklenejo zrtvine znane naprave (NALOGA-98d, T1)", async () => {
+    const http = await streznik();
+    const prijateljevBrskalnik = request.agent(http);
+    const tunel = { "x-forwarded-for": "198.51.100.7" };
+    expect((await prijateljevBrskalnik.post("/v1/auth/login").set(tunel).send(prijatelj)).status).toBe(200);
+    await prijateljevBrskalnik.post("/v1/auth/logout").set(tunel);
+    for (let i = 0; i < 30; i++) {
+      await request(http).post("/v1/auth/login").set({ "x-forwarded-for": `6.6.6.${i}` }).send({ email: `znana:${prijatelj.email}`, password: "napacno-geslo" });
+    }
     expect((await prijateljevBrskalnik.post("/v1/auth/login").set(tunel).send(prijatelj)).status).toBe(200);
   });
 

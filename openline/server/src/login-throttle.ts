@@ -162,6 +162,8 @@ export interface ThrottleOptions {
 export class AttemptThrottle {
   private readonly clients: Buckets;
   private readonly accounts?: Buckets;
+  /** Loceno od `accounts`: e-posta je poljuben niz, zato si kljuca ne smeta deliti prostora (NALOGA-98d, T1). */
+  private readonly knownDevices?: Buckets;
   private globalFailures: number[] = [];
   private readonly now: () => number;
   private readonly log: (line: string) => void;
@@ -173,7 +175,10 @@ export class AttemptThrottle {
   constructor(private readonly options: ThrottleOptions) {
     const maxKeys = options.maxKeys ?? 10_000;
     this.clients = new Buckets(options.client, maxKeys);
-    if (options.account) this.accounts = new Buckets(options.account, maxKeys);
+    if (options.account) {
+      this.accounts = new Buckets(options.account, maxKeys);
+      this.knownDevices = new Buckets(options.account, maxKeys);
+    }
     this.now = options.now ?? Date.now;
     this.log = options.log ?? ((line) => console.warn(line));
   }
@@ -185,7 +190,7 @@ export class AttemptThrottle {
   allowed(client: ClientId, account?: string, knownDevice = false): boolean {
     const now = this.now();
     const known = this.knownKey(account, knownDevice);
-    if (known) return !this.accounts || this.accounts.waitMs(known, now) === 0;
+    if (known) return !this.knownDevices || this.knownDevices.waitMs(known, now) === 0;
     if (client.key && this.clients.waitMs(client.key, now) > 0) return false;
     if (client.local) return true;
     const acc = this.accountKey(account);
@@ -202,7 +207,7 @@ export class AttemptThrottle {
     // Napake znane naprave gredo v njeno vedro: ne zaklenejo racuna drugim, imetnik piskotka pa ne ugiba brez meje.
     const known = this.knownKey(account, knownDevice);
     if (known) {
-      const wait = this.accounts?.fail(known, now) ?? 0;
+      const wait = this.knownDevices?.fail(known, now) ?? 0;
       if (wait) this.suspicious(now, client, account, `znana naprava cakanje=${Math.ceil(wait / 1000)}s`);
       return;
     }
@@ -227,13 +232,17 @@ export class AttemptThrottle {
    * uspeh na svojem racunu ne odpusti ugibanja tujih; uspeh znane naprave ne odklene racuna napadalcu.
    */
   success(account?: string, knownDevice = false): void {
-    const key = this.knownKey(account, knownDevice) ?? this.accountKey(account);
-    if (key) this.accounts?.clear(key);
+    const known = this.knownKey(account, knownDevice);
+    if (known) this.knownDevices?.clear(known);
+    else {
+      const acc = this.accountKey(account);
+      if (acc) this.accounts?.clear(acc);
+    }
   }
 
   private knownKey(account: string | undefined, knownDevice: boolean): string | undefined {
     const acc = this.accountKey(account);
-    return knownDevice && acc ? `znana:${acc}` : undefined;
+    return knownDevice ? acc : undefined;
   }
 
   private accountKey(account: string | undefined): string | undefined {
