@@ -160,15 +160,6 @@ function normaliziraj(besedilo: string): string {
     .trim();
 }
 
-/** Razbrani dogodek Twilio (oblika iz razberiTwilio v twilio-sporocila.ts). */
-type DogodekTwilio =
-  | { event: "connected" }
-  | { event: "stop" }
-  | { event: "dtmf" }
-  | { event: "mark"; ime: string }
-  | { event: "start"; start: { streamSid: string; callSid: string; zeton: string } }
-  | { event: "media"; zvok: Uint8Array; sled: string };
-
 /** Privzeti rok za Twilio start v ms: povezava brez starta v tem casu se zapre (ne zaseda mesta). */
 const ROK_STARTA_MS = 10_000;
 
@@ -295,7 +286,7 @@ export class LiveMost {
       void this.zakljuci("oblika");
       return;
     }
-    const d = r.dogodek as DogodekTwilio;
+    const d = r.dogodek;
     if (this.faza === "caka") {
       if (d.event === "connected") return;
       if (d.event !== "start") {
