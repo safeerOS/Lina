@@ -506,6 +506,8 @@ describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/b
     const izid = await izvediProgramerskoNalogo(KRATKA, p.ok ? p.mapa : "", { root: dir, dom, model: async () => ({ ok: true, text: `=== DATOTEKA: dom.test.ts ===\n${preizkus}=== KONEC ===` }) });
     assert.equal(izid.uspelo, true, izid.besedilo);
     assert.equal(existsSync(path.join(p.ok ? p.mapa : "", "v-mapi.txt")), false, "koda preizkusov v mapo ne pise");
+    const { NAVODILO_PROGRAMERKE } = await import("./programerska-naloga.server.ts");
+    assert.match(NAVODILO_PROGRAMERKE, /samo za branje.*os\.tmpdir\(\)/, "model ve, kam sme pisati (sicer porabi obrate na EROFS)");
   });
 
   it("NALOGA-100c A4: koda modela ne bere sistema (minimalen koren: /etc, /var, /boot niso vidni)", async () => {

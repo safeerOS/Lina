@@ -244,7 +244,7 @@ export const NAVODILO_PROGRAMERKE =
   "Odgovori SAMO z bloki te oblike (nič drugega):\n=== DATOTEKA: ime.ts ===\n<celotna vsebina>\n=== KONEC ===\n" +
   "Pravila: imena brez map; TypeScript, ki ga Node poganja z --experimental-strip-types (brez enum, namespace in parametrskih lastnosti; tipe uvozi z import type); " +
   "preizkusi z node:test in node:assert/strict v datoteki *.test.ts, modul uvozi z relativno potjo s končnico (import { f } from \"./modul.ts\"); " +
-  "brez paketov npm in brez omrežja. Vsak blok je CELOTNA datoteka.";
+  "brez paketov npm in brez omrežja. Mapa naloge je med preizkusi samo za branje: začasne datoteke piši samo v os.tmpdir(). Vsak blok je CELOTNA datoteka.";
 
 export type IzidNaloge = { mapa: string; uspelo: boolean; obratov: number; preizkusov: number; uspelih: number; casMs: number; datoteke: string[]; besedilo: string };
 
