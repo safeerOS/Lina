@@ -30,6 +30,13 @@ describe("NALOGA-115: opozorilo o pozarnem zidu", () => {
     expect(gumbi(h)).toBe(1);
   });
 
+  it("blokada za vec profilov: besedilo brez gumba (UAC ne bi nic spremenil)", () => {
+    const h = izris("blokirano-rocno");
+    expect(h).toContain(sl.mrZid_blokiranoRocnoOpis);
+    expect(h).toContain('role="alert"');
+    expect(gumbi(h)).toBe(0);
+  });
+
   it("javno omrezje: besedilo brez gumba (pravila se ne siri)", () => {
     const h = izris("javno-omrezje");
     expect(h).toContain(sl.mrZid_javnoOmrezje);

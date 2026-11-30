@@ -31,11 +31,15 @@ const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surf
 
 /** NALOGA-115: posten razlog (pozarni zid Windows) namesto golega »Ni dosegljiv« na drugi strani; v javnem omrezju brez gumba. */
 export function OpozoriloZidu({ zid, zaposlen, onDovoli }: { zid: StanjeZidu | null; zaposlen: boolean; onDovoli: () => void }) {
-  if (zid !== "manjka" && zid !== "blokirano" && zid !== "javno-omrezje") return null;
+  if (zid !== "manjka" && zid !== "blokirano" && zid !== "blokirano-rocno" && zid !== "javno-omrezje") return null;
+  // gumb samo, kjer ga skripta res lahko popravi (javno omrezje in blokada za vec profilov: samo besedilo)
+  const gumb = zid === "manjka" || zid === "blokirano";
   return (
     <div role="alert" className="flex flex-col gap-2 rounded-xl border border-rose-500/40 bg-rose-500/5 p-3 text-xs">
-      <p className="text-rose-500">{t(zid === "manjka" ? "mrZid_manjka" : zid === "blokirano" ? "mrZid_blokirano" : "mrZid_javnoOmrezje")}</p>
-      {zid !== "javno-omrezje" && (
+      <p className="text-rose-500">
+        {t(zid === "manjka" ? "mrZid_manjka" : zid === "blokirano" ? "mrZid_blokirano" : zid === "blokirano-rocno" ? "mrZid_blokiranoRocnoOpis" : "mrZid_javnoOmrezje")}
+      </p>
+      {gumb && (
         <>
           <p className="text-[var(--color-moss)]">{t("mrZid_uac")}</p>
           <button type="button" onClick={onDovoli} disabled={zaposlen} className="lina-gumb-majhen self-start">
@@ -116,7 +120,7 @@ export function MojiRacunalnikiKartica() {
       const s = res.stanje;
       setZid(s);
       if (s === "dovoljeno") setSporocilo(t("mrZid_dovoljeno"));
-      else if (s === "blokirano") setNapaka(t("mrZid_blokiranoRocno"));
+      else if (s === "blokirano" || s === "blokirano-rocno") setNapaka(t("mrZid_blokiranoRocno"));
       else if (s === "manjka") setNapaka(t("mrZid_neuspeh"));
     } catch {
       setNapaka(t("mrZid_neuspeh"));

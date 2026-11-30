@@ -19,6 +19,7 @@ export type StanjeZidu =
   | "dovoljeno"
   | "manjka"
   | "blokirano"
+  | "blokirano-rocno"
   | "javno-omrezje"
   | "zid-izklopljen"
   | "neznano";
@@ -54,10 +55,11 @@ export function skriptaDodajPravilo(program: string, vrata: number): string {
     "$ProgressPreference = 'SilentlyContinue'",
     `Get-NetFirewallRule -Name ${psNiz(IME_PRAVILA)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule`,
     // blokado, ki jo je Windows ustvaril ob »Preklici« v svojem oknu, ima prednost pred vsakim Allow: sicer gumb ne bi nic spremenil
-    // samo blokade, ki veljajo SAMO za Private in zajamejo TCP na teh vratih (slepi pregled 115 #2): blokada za vec profilov (tudi Any)
-    // varuje se javno omrezje in ostane - lastnik jo uredi sam (besedilo mrZid_blokiranoRocno). Imena najprej zberemo (#1).
-    `$blok = @(Get-NetFirewallApplicationFilter | Where-Object { [Environment]::ExpandEnvironmentVariables([string]$_.Program) -eq ${p} } | Get-NetFirewallRule | Where-Object { [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Block' -and [string]$_.Profile -eq 'Private' } | Where-Object { $f = $_ | Get-NetFirewallPortFilter; ([string]$f.Protocol -eq 'TCP' -or [string]$f.Protocol -eq 'Any') -and @($f.LocalPort | Where-Object { [string]$_ -eq 'Any' -or [string]$_ -eq '${vrata}' -or ([string]$_ -match '^(\\d+)-(\\d+)$' -and [int]$Matches[1] -le ${vrata} -and ${vrata} -le [int]$Matches[2]) }).Count -gt 0 } | ForEach-Object { $_.Name })`,
-    "if ($blok.Count -gt 0) { Remove-NetFirewallRule -Name $blok }",
+    // samo vklopljene blokade za celo omrezje (Any/LocalSubnet), SAMO za Private, ki zajamejo TCP na teh vratih - iste, ki jih presodiStanje
+    // steje kot »blokirano« (slepi pregled 115 #2, krog 2 #2); blokada za vec profilov (tudi Any) varuje se javno omrezje in ostane
+    // (»blokirano-rocno«). Pravila najprej zberemo in brisemo kot predmete (prazen vhod, imena z nadomestnimi znaki).
+    `$blok = @(Get-NetFirewallApplicationFilter | Where-Object { [Environment]::ExpandEnvironmentVariables([string]$_.Program) -eq ${p} } | Get-NetFirewallRule | Where-Object { [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Block' -and [string]$_.Profile -eq 'Private' -and [string]$_.Enabled -eq 'True' } | Where-Object { $a = @(($_ | Get-NetFirewallAddressFilter).RemoteAddress | ForEach-Object { [string]$_ }); @($a | Where-Object { $_ -match '^(Any|LocalSubnet[46]?)$' }).Count -gt 0 } | Where-Object { $f = $_ | Get-NetFirewallPortFilter; ([string]$f.Protocol -eq 'TCP' -or [string]$f.Protocol -eq 'Any') -and @($f.LocalPort | Where-Object { [string]$_ -eq 'Any' -or [string]$_ -eq '${vrata}' -or ([string]$_ -match '^(\\d+)-(\\d+)$' -and [int]$Matches[1] -le ${vrata} -and ${vrata} -le [int]$Matches[2]) }).Count -gt 0 })`,
+    "if ($blok.Count -gt 0) { $blok | Remove-NetFirewallRule }",
     `New-NetFirewallRule -Name ${psNiz(IME_PRAVILA)} -DisplayName ${psNiz(IME_PRAVILA)} -Description 'Lina: drugi racunalniki in telefon v domacem omrezju' -Direction Inbound -Action Allow -Program ${p} -Profile Private -RemoteAddress LocalSubnet -Protocol TCP -LocalPort ${vrata} | Out-Null`,
   ].join("\n");
 }
@@ -113,11 +115,22 @@ export function presodiStanje(izpis: string, vrata: number): StanjeZidu {
     (r.profil === "Any" || String(r.profil).split(/,\s*/).includes("Private")) &&
     (r.protokol === "TCP" || r.protokol === "Any") && pokrivaVrata(r.vrata, vrata);
   const pravila = seznam(j.pravila).filter((r): r is Pravilo => !!r && typeof r === "object").filter(velja);
-  if (pravila.some((r) => r.dejanje === "Block")) return "blokirano";
-  // dovoljenje steje samo za celo domace omrezje (slepi pregled 115 #7): pravilo za en tuj naslov telefonu ne pomaga
+  // pravilo za en tuj naslov ne zadeva celega domacega omrezja (slepi pregled 115 #7, krog 2 #2) - ne steje ne kot blokada ne kot dovoljenje
   const siroko = (r: Pravilo) => seznam(r.oddaljeni).some((a) => /^(Any|LocalSubnet[46]?)$/.test(String(a)));
+  const blokade = pravila.filter((r) => r.dejanje === "Block" && siroko(r));
+  // blokade za vec profilov gumb ne odstrani (varujejo se javno omrezje): brez gumba, da UAC ne odpira okna brez ucinka (krog 2 #6)
+  if (blokade.some((r) => r.profil !== "Private")) return "blokirano-rocno";
+  if (blokade.length > 0) return "blokirano";
   if (pravila.some((r) => r.dejanje === "Allow" && siroko(r))) return "dovoljeno";
   return "manjka";
+}
+
+/**
+ * Linin program iz paketa (slepi pregled 115 krog 2 #1): bela lista, ne crni seznam - splosen izvajalec (node, bun, electron v razvoju)
+ * bi s pravilom lahko v domacem omrezju streglo poljubno skripto. Ime iz lupina/package.json productName (Lina.exe).
+ */
+export function jeLininProgram(execPath: string): boolean {
+  return /(^|[\\/])Lina\.exe$/i.test(execPath);
 }
 
 /** -EncodedCommand: UTF-16LE base64 (brez sestavljanja ukazne vrstice iz poti s presledki in narekovaji). */
@@ -153,7 +166,12 @@ export async function stanjePozarnegaZidu(program: string, vrata: number, o: Moz
     const izid = await (o.izvajalec ?? privzetiIzvajalec)(potPowershell(o.okolje), ["-NoProfile", "-NonInteractive", "-EncodedCommand", kodiraj(skriptaStanja(program))], ROK_BRANJA_MS);
     return izid.koda === 0 ? presodiStanje(izid.izhod.trim(), vrata) : "neznano";
   })();
-  if (!o.izvajalec) zadnje = { kljuc, do: Date.now() + PREDPOMNILNIK_MS, stanje };
+  if (!o.izvajalec) {
+    const vnos = { kljuc, do: Date.now() + PREDPOMNILNIK_MS, stanje };
+    zadnje = vnos;
+    // »neznano« (rok, napaka) se ne obdrzi: naslednje osvezevanje poskusi znova (krog 2 #5)
+    void stanje.then((s) => { if (s === "neznano" && zadnje === vnos) zadnje = null; });
+  }
   return stanje;
 }
 
@@ -169,6 +187,7 @@ export function dovoliVDomacemOmrezju(program: string, vrata: number, o: Moznost
 }
 
 async function dodaj(program: string, vrata: number, o: MoznostiZidu): Promise<StanjeZidu> {
+  zadnje = null; // pred UAC sveze stanje, ne do 15 s staro (krog 2 #5)
   const pred = await stanjePozarnegaZidu(program, vrata, o);
   if (pred !== "manjka" && pred !== "blokirano") return pred;
   const ps = potPowershell(o.okolje);

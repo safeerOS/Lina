@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   IME_PRAVILA,
   dovoliVDomacemOmrezju,
+  jeLininProgram,
   potPowershell,
   presodiStanje,
   preveriVhodPravila,
@@ -72,7 +73,10 @@ test("blokada se odstrani samo za ta program, samo ce velja SAMO za Private in z
   assert.ok(v.includes("[string]$_ -eq '8446'") && v.includes("[int]$Matches[1] -le 8446"));
   assert.ok(v.includes("^(\\d+)-(\\d+)$"));
   assert.doesNotMatch(v, /Remove-NetFirewallRule/); // ne brise v cevovodu (prazen vhod)
-  assert.ok(vrstice.includes("if ($blok.Count -gt 0) { Remove-NetFirewallRule -Name $blok }"));
+  assert.ok(vrstice.includes("if ($blok.Count -gt 0) { $blok | Remove-NetFirewallRule }")); // predmeti, ne imena z nadomestnimi znaki
+  // iste blokade, ki jih presodiStanje steje: vklopljene in za celo omrezje (krog 2 #2)
+  assert.ok(v.includes("[string]$_.Enabled -eq 'True'"));
+  assert.ok(v.includes("Get-NetFirewallAddressFilter") && v.includes("-match '^(Any|LocalSubnet[46]?)$'"));
   assert.ok(skriptaDodajPravilo(PROG, 18446).includes("[string]$_ -eq '18446'"));
   // ukazi, ki bi spremenili profil omrezja ali splosno stanje zidu, niso v skripti
   assert.doesNotMatch(s, /Set-NetConnectionProfile|Set-NetFirewallProfile|netsh/i);
@@ -125,9 +129,18 @@ test("presoja stanja iz izpisa PowerShell", () => {
   assert.equal(presodiStanje('{"omrezja":["Private"],"zid":"True","pravila":[{"smer":"Inbound","dejanje":"Allow","profil":"Private","vklop":"True","protokol":"TCP","vrata":["18446"],"oddaljeni":["LocalSubnet"]}]}', 18446), "dovoljeno");
   assert.equal(presodiStanje('{"omrezja":["Private"],"zid":"True","pravila":[]}', 18446), "manjka");
   // izmerjeno (sonde/blok-preizkus.izid.txt): po gumbu ostane blokada Any (varuje javno omrezje) -> blokirano, lastnik jo uredi sam
-  assert.equal(presodiStanje('{"omrezja":["Private"],"zid":"True","pravila":[{"smer":"Inbound","dejanje":"Block","profil":"Any","vklop":"True","protokol":"TCP","vrata":["18446"],"oddaljeni":["Any"]},{"smer":"Inbound","dejanje":"Allow","profil":"Private","vklop":"True","protokol":"TCP","vrata":["18446"],"oddaljeni":["LocalSubnet"]}]}', 18446), "blokirano");
+  assert.equal(presodiStanje('{"omrezja":["Private"],"zid":"True","pravila":[{"smer":"Inbound","dejanje":"Block","profil":"Any","vklop":"True","protokol":"TCP","vrata":["18446"],"oddaljeni":["Any"]},{"smer":"Inbound","dejanje":"Allow","profil":"Private","vklop":"True","protokol":"TCP","vrata":["18446"],"oddaljeni":["LocalSubnet"]}]}', 18446), "blokirano-rocno");
   // blokada (Windows jo ustvari ob »Preklici«) ima prednost pred dovoljenjem
   assert.equal(presodiStanje(izpis([pravilo({}), pravilo({ dejanje: "Block", vrata: "Any", protokol: "Any" })]), 8446), "blokirano");
+  // blokada za vec profilov: gumb je ne odstrani -> brez gumba (krog 2 #6); ena Private + ena Any = se vedno rocno
+  assert.equal(presodiStanje(izpis([pravilo({ dejanje: "Block", profil: "Any" })]), 8446), "blokirano-rocno");
+  assert.equal(presodiStanje(izpis([pravilo({ dejanje: "Block", profil: "Domain, Private" })]), 8446), "blokirano-rocno");
+  assert.equal(presodiStanje(izpis([pravilo({ dejanje: "Block" }), pravilo({ dejanje: "Block", profil: "Any" })]), 8446), "blokirano-rocno");
+  // blokada za en naslov ne blokira domacega omrezja; izklopljena ne velja
+  assert.equal(presodiStanje(izpis([pravilo({}), pravilo({ dejanje: "Block", oddaljeni: ["192.168.0.50"] })]), 8446), "dovoljeno");
+  assert.equal(presodiStanje(izpis([pravilo({}), pravilo({ dejanje: "Block", vklop: "False" })]), 8446), "dovoljeno");
+  // izmerjeno (sonde/blok2-preizkus.izid.txt): po gumbu ostanejo blokada za en naslov, izklopljena in Any; razpon 18000-19000 odstranjen
+  assert.equal(presodiStanje('{"omrezja":["Private"],"zid":"True","pravila":[{"smer":"Inbound","dejanje":"Block","profil":"Private","vklop":"True","protokol":"TCP","vrata":["18446"],"oddaljeni":["192.168.0.50"]},{"smer":"Inbound","dejanje":"Block","profil":"Private","vklop":"False","protokol":"TCP","vrata":["18446"],"oddaljeni":["Any"]},{"smer":"Inbound","dejanje":"Block","profil":"Any","vklop":"True","protokol":"TCP","vrata":["18446"],"oddaljeni":["Any"]},{"smer":"Inbound","dejanje":"Allow","profil":"Private","vklop":"True","protokol":"TCP","vrata":["18446"],"oddaljeni":["LocalSubnet"]}]}', 18446), "blokirano-rocno");
   assert.equal(presodiStanje(izpis([], { zid: "False" }), 8446), "zid-izklopljen");
   assert.equal(presodiStanje(izpis([], { zid: "NotConfigured" }), 8446), "manjka");
   assert.equal(presodiStanje(izpis([pravilo({})], { omrezja: ["Public"] }), 8446), "javno-omrezje");
@@ -197,12 +210,13 @@ test("gumb: zavrnjen UAC pusti stanje; javno omrezje in izklopljen zid ne odpret
   assert.equal(povisano, 1);
   assert.equal(await dovoliVDomacemOmrezju(PROG, 8446, { platforma: "win32", izvajalec: izv(izpis([], { omrezja: ["Public"] })), okolje: OKOLJE }), "javno-omrezje");
   assert.equal(await dovoliVDomacemOmrezju(PROG, 8446, { platforma: "win32", izvajalec: izv(izpis([], { zid: "False" })), okolje: OKOLJE }), "zid-izklopljen");
+  assert.equal(await dovoliVDomacemOmrezju(PROG, 8446, { platforma: "win32", izvajalec: izv(izpis([pravilo({ dejanje: "Block", profil: "Any" })])), okolje: OKOLJE }), "blokirano-rocno");
   assert.equal(await dovoliVDomacemOmrezju(PROG, 8446, { platforma: "win32", izvajalec: izv(izpis([pravilo({})])), okolje: OKOLJE }), "dovoljeno");
   assert.equal(povisano, 1);
 });
 
 test("besedila sl in en za vsa stanja kartice", () => {
-  for (const k of ["mrZid_manjka", "mrZid_blokirano", "mrZid_javnoOmrezje", "mrZid_gumb", "mrZid_uac", "mrZid_dovoljeno", "mrZid_neuspeh", "mrZid_blokiranoRocno", "mrZid_samoLokalno", "mrNedosegljivNamig"] as const) {
+  for (const k of ["mrZid_manjka", "mrZid_blokirano", "mrZid_javnoOmrezje", "mrZid_gumb", "mrZid_uac", "mrZid_dovoljeno", "mrZid_neuspeh", "mrZid_blokiranoRocno", "mrZid_blokiranoRocnoOpis", "mrZid_samoLokalno", "mrNedosegljivNamig"] as const) {
     assert.ok(sl[k]?.length > 10, k);
     assert.ok(en[k]?.length > 10, k);
     assert.notEqual(sl[k], en[k], k);
@@ -227,15 +241,21 @@ test("streznik: program in vrata samo iz stanja streznika (brez vhoda zahteve)",
   assert.ok(telo.includes('createServerFn({ method: "POST" }).handler(async () =>'));
   // vrstni red: lastnik, nato samo lokalna zahteva, nato Linin program, sele nato UAC
   const i1 = telo.indexOf("await requireOwner(");
-  const i2 = telo.indexOf("if (!jeLokalnaZahteva(lokalnaZahteva())) return { stanje: null, samoLokalno: true as const };");
-  const i3 = telo.indexOf("!jeLininProgram()");
+  const i2 = telo.indexOf("if (!jeLokalnaZahteva(izvor) || izvor.origin == null) return { stanje: null, samoLokalno: true as const };");
+  const i3 = telo.indexOf("if (!jeLininProgram(process.execPath)) return { stanje: null };");
   const i4 = telo.indexOf("dovoliVDomacemOmrezju(process.execPath, a.vrata)");
   assert.ok(i1 > 0 && i2 > i1 && i3 > i2 && i4 > i3, `${i1} ${i2} ${i3} ${i4}`);
   assert.doesNotMatch(telo, /validator|data\b/);
   const j = f.indexOf("export const stanjePozarnegaZiduFn");
   const branje = f.slice(j, f.indexOf("\n});", j));
-  assert.ok(branje.includes("await requireOwner(") && branje.includes("!jeLininProgram()"));
-  assert.ok(f.includes('const jeLininProgram = () => !/(^|[\\\\/])node(\\.exe)?$/i.test(process.execPath);'));
+  assert.ok(branje.includes("await requireOwner(") && branje.includes("if (!jeLininProgram(process.execPath)) return { stanje: null };"));
+});
+
+test("Linin program je bela lista (Lina.exe), splosni izvajalci ne (krog 2 #1)", () => {
+  for (const p of [PROG, "C:\\x\\LINA.EXE", "D:\\Programi\\node\\Lina.exe"]) assert.equal(jeLininProgram(p), true, p);
+  for (const p of ["C:\\Program Files\\nodejs\\node.exe", "C:\\x\\NODE.EXE", "C:\\x\\bun.exe", "C:\\x\\electron.exe", "C:\\x\\NotLina.exe", "C:\\x\\Lina.exe.bak", "/usr/bin/node", "/opt/Lina/lina"]) {
+    assert.equal(jeLininProgram(p), false, p);
+  }
 });
 
 test("odstranitev Line izbrise pravilo (NSIS), pri posodobitvi ne; datoteka ni izkljucena iz gita", () => {
