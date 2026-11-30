@@ -30,7 +30,7 @@ import { besedilaKode, GithubKodaNapaka, povzetekBranja, preberiKodoGithub, type
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { predlagajClaudeNalogo, predlagajClaudeNalogoPodrobno, stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti } from "./claude-naloge.server.ts";
 import { NAVODILO_OZNAKE, imaNevidne, izluciPredloge } from "./claude-naloge.ts";
-import { zacniProgramerskoNalogo, zaznajProgramerskoNalogo } from "./programerska-naloga.server.ts";
+import { NAJVEC_ZNAKOV_ODGOVORA, zacniProgramerskoNalogo, zaznajProgramerskoNalogo } from "./programerska-naloga.server.ts";
 import { izluciImeProjekta, odgovorOIzvorniKodi, poisciIzvornoKodo, razresiProjektnoMapo, vprasanjeOPotiKode } from "./projektne-poti.server.ts";
 import { jeVklopljeno as jeGradnjaVklopljena, obdelajGradnjo } from "./gradnje-github.server.ts";
 import { NAVODILO_OZNAKE_GRADNJE } from "./gradnje-github.ts";
@@ -796,7 +796,7 @@ export async function asistentPogovor(
     }
     if (!kandidat) return zakljuci(await razlogBrezAsistentke(root));
     const m = brezBrezplacnih(kandidat);
-    const model = (system: string, text: string) => callProvider({ ...m, text, system, maxTokens: 4000, najvecZnakov: 6000, najvecVhoda: 30_000, vsebinaKlica: false, timeoutMs: 120_000 });
+    const model = (system: string, text: string) => callProvider({ ...m, text, system, maxTokens: 4000, najvecZnakov: NAJVEC_ZNAKOV_ODGOVORA, najvecVhoda: 30_000, vsebinaKlica: false, timeoutMs: 120_000 });
     return zakljuci(await zacniProgramerskoNalogo(root, novo, programerska, { imeModela: m.model, model }, (b) => dodajSporociloLine(root, b, { izVirov: true })));
   }
   // Samodejna prepoznava in odgovor o poti do izvorne kode programov Line ali drugih programov lastnika (lastnik 28. 11. 2026)

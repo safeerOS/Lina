@@ -124,7 +124,8 @@ export type ProviderCall = {
 };
 
 export const PRIVZETA_MEJA_ZNAKOV = 500;
-const NAJVEC_ZNAKOV = 6000;
+// NALOGA-100c A8: programerska naloga vrne cele datoteke (maxTokens 4000 ~ 16 000 znakov); drugi klicatelji zahtevajo <= 6000
+const NAJVEC_ZNAKOV = 16_000;
 
 /** M5 (slepi pregled mozganov): najvec bajtov odgovora ponudnika ali prehoda; vecji odgovor se prekine (pomnilnik streznika). */
 export const NAJVEC_BAJTOV_ODGOVORA = 2 * 1024 * 1024;

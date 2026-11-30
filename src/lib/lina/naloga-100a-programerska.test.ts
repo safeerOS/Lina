@@ -333,6 +333,27 @@ describe("NALOGA-100c CR16: izid ostane, ce dostava v pogovor ne uspe", () => {
   });
 });
 
+describe("NALOGA-100c A8: meje odgovora in vhoda se ujemajo; odrezan blok in rezanje vhoda nista tiha", () => {
+  it("meja datoteke ni vecja od meje odgovora modela; vhod obrata 2+ ima napake in navodilo PRED datotekami", async () => {
+    const pn = await import("./programerska-naloga.server.ts");
+    assert.ok(pn.NAJVEC_ZNAKOV_ODGOVORA >= 4000 * 3, "odgovor modela (maxTokens 4000) ni odrezan pri 6000 znakih");
+    assert.ok(pn.NAJVEC_ZNAKOV_DATOTEKE <= pn.NAJVEC_ZNAKOV_ODGOVORA);
+    assert.equal((await import("./providers.ts")).mejaZnakov(pn.NAJVEC_ZNAKOV_ODGOVORA), pn.NAJVEC_ZNAKOV_ODGOVORA, "ponudnik meje ne odreze tiho");
+    const vhodi: string[] = [];
+    let k = 0;
+    const odrezan = "=== DATOTEKA: a.ts ===\nexport const a = 1;\n=== KONEC ===\n=== DATOTEKA: a.test.ts ===\nimport { test } from \"node:test\";\ntest(\"a\", () => {";
+    await izvediProgramerskoNalogo(KRATKA, mkdtempSync(path.join(KOREN, "a8-")), {
+      model: async (_s, b) => (vhodi.push(b), { ok: true, text: k++ === 0 ? odrezan : bloki(true) }),
+      zazeni: nodeTest,
+      najvecObratov: 3,
+    });
+    assert.match(vhodi[1]!, /odrezan.*a\.test\.ts/s, "model izve, da je bil zadnji blok odrezan");
+    const tretji = vhodi[2]!;
+    assert.ok(tretji.indexOf("Popravi KODO") < tretji.indexOf("Trenutne datoteke"), "navodilo in padci pred datotekami (rezanje vhoda odreze datoteke, ne navodila)");
+    assert.ok(tretji.indexOf("Preizkusi niso uspeli") < tretji.indexOf("Trenutne datoteke"));
+  });
+});
+
 describe("NALOGA-100c A13: prepovedane mape veljajo za pripravo mape tudi brez podpisanega seznama (strozje, fail-closed)", () => {
   it("nepodpisan seznam prepovedanih: mapa v prepovedani se ne ustvari", async () => {
     const { dir, token, dom } = await pripravi();

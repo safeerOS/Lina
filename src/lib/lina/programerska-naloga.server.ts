@@ -24,7 +24,9 @@ import { vidniZnaki } from "./claude-naloge.ts";
 
 export const NAJVEC_OBRATOV = 4;
 const NAJVEC_DATOTEK = 10;
-const NAJVEC_ZNAKOV_DATOTEKE = 200_000;
+/** NALOGA-100c A8: odgovor modela (maxTokens 4000 ~ 16 000 znakov) in najvecja datoteka sta usklajena - datoteke, ki je model ne more vrniti cele, ni. */
+export const NAJVEC_ZNAKOV_ODGOVORA = 16_000;
+export const NAJVEC_ZNAKOV_DATOTEKE = NAJVEC_ZNAKOV_ODGOVORA;
 const ROK_PREIZKUSOV_MS = 120_000;
 /** Meja kopice V8 za preizkuse (MB); skupaj z rokom in peskovnikom. */
 export const MEJA_KOPICE_MB = 512;
@@ -243,7 +245,8 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
     const trenutne = [...datoteke].map(([ime, v]) => `=== DATOTEKA: ${ime} ===\n${v}=== KONEC ===`).join("\n");
     const besedilo = obrat === 1
       ? `Naloga lastnika:\n${naloga}`
-      : `Naloga lastnika:\n${naloga}\n\nTrenutne datoteke:\n${trenutne}\n\n${povratna}\nPopravi KODO tako, da preizkusi uspejo (pričakovanj v preizkusih ne spreminjaj, razen če so v nasprotju z nalogo). Vrni celotne popravljene datoteke.`;
+      // NALOGA-100c A8: padci in navodilo PRED datotekami (rezanje vhoda pri najvecVhoda odreze konec datotek, ne navodila)
+      : `Naloga lastnika:\n${naloga}\n\n${povratna}\nPopravi KODO tako, da preizkusi uspejo (pričakovanj v preizkusih ne spreminjaj, razen če so v nasprotju z nalogo). Vrni celotne popravljene datoteke.\n\nTrenutne datoteke:\n${trenutne}`;
     const r = await odv.model(NAVODILO_PROGRAMERKE, besedilo);
     if (!r.ok) {
       // NALOGA-100c A3: besedilo ponudnika je nezaupano (gre v porocilo in zgodovino)
@@ -251,8 +254,11 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
       break;
     }
     const nove = razberiDatoteke(r.text);
+    // NALOGA-100c A8: blok brez »=== KONEC ===« (odgovor odrezan) ni tih - model izve, katera datoteka manjka
+    const odrezane = [...r.text.matchAll(/^=== DATOTEKA: *(.+?) *===$/gm)].map((m) => m[1]!.trim()).filter((ime) => !nove.some((d) => d.ime === ime));
+    const opomba = odrezane.length ? `Odgovor je bil odrezan (meja ${NAJVEC_ZNAKOV_ODGOVORA} znakov) pri datoteki ${varenIzpis(odrezane.join(", "), 200)}: vrni jo znova celotno in krajšo. ` : "";
     if (!nove.length) {
-      povratna = "Odgovor ni imel nobenega bloka === DATOTEKA: ... === / === KONEC ===.";
+      povratna = opomba + "Odgovor ni imel nobenega bloka === DATOTEKA: ... === / === KONEC ===.";
       continue;
     }
     let napaka: string | null = null;
@@ -267,12 +273,12 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
         ustavljeno = napaka;
         break;
       }
-      povratna = `Zapis ni uspel: ${napaka}.`;
+      povratna = opomba + `Zapis ni uspel: ${napaka}.`;
       continue;
     }
     const preizkusi = [...datoteke.keys()].filter((i) => JE_PREIZKUS.test(i));
     if (!preizkusi.length) {
-      povratna = "Manjka datoteka s preizkusi (*.test.ts).";
+      povratna = opomba + "Manjka datoteka s preizkusi (*.test.ts).";
       continue;
     }
     const z = await zazeni(mapa, preizkusi.sort());
@@ -283,7 +289,7 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
     zadnji = { ...povzetekPreizkusov(z, preizkusi), izpis: z.izpis, koda: z.koda, datotek: preizkusi.length };
     if (zadnji.uspelo) break;
     const prazne = zadnji.brezPreizkusov.length ? ` Datoteke brez preizkusov (dodaj vsaj en test()): ${zadnji.brezPreizkusov.join(", ")}.` : "";
-    povratna = `Preizkusi niso uspeli (koda ${z.koda}; uspelih ${zadnji.uspelih} od ${zadnji.preizkusov}).${prazne} Padci (node --test):\n${varenIzpis(padciZaPopravek(z.izpis + (z.stderr ? `\n${z.stderr}` : "")), 3500)}`;
+    povratna = opomba + `Preizkusi niso uspeli (koda ${z.koda}; uspelih ${zadnji.uspelih} od ${zadnji.preizkusov}).${prazne} Padci (node --test):\n${varenIzpis(padciZaPopravek(z.izpis + (z.stderr ? `\n${z.stderr}` : "")), 3500)}`;
   }
   const casMs = ura() - zacetek;
   const sekund = Math.max(1, Math.round(casMs / 1000));
