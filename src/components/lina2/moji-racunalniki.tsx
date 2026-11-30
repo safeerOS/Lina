@@ -54,6 +54,8 @@ export function MojiRacunalnikiKartica() {
   // NALOGA-112 (DHCP): nov naslov seznanjenega racunalnika (preveri se po odtisu, brez nove seznanitve)
   const [naslovZa, setNaslovZa] = useState<string | null>(null);
   const [novNaslovRac, setNovNaslovRac] = useState("");
+  // napaka iskanja na novem naslovu ob obrazcu (na dnu kartice je pri 1366x768 pod ukazno vrstico)
+  const [napakaNaslova, setNapakaNaslova] = useState("");
 
   const osvezi = useCallback(async () => {
     try {
@@ -161,6 +163,7 @@ export function MojiRacunalnikiKartica() {
   async function poisciNaNaslovu(e: React.FormEvent, id: string) {
     e.preventDefault();
     if (!novNaslovRac.trim()) return;
+    setNapakaNaslova("");
     setNapaka("");
     setSporocilo("");
     setZaposlen(true);
@@ -172,10 +175,10 @@ export function MojiRacunalnikiKartica() {
         setNovNaslovRac("");
         setSporocilo(t("mrNovNaslovOk"));
       } else {
-        setNapaka(t(NOV_NASLOV[res.razlog] ?? "mrNovNaslov_drugo"));
+        setNapakaNaslova(t(NOV_NASLOV[res.razlog] ?? "mrNovNaslov_drugo"));
       }
     } catch {
-      setNapaka(t("mrNovNaslov_drugo"));
+      setNapakaNaslova(t("mrNovNaslov_drugo"));
     } finally {
       setZaposlen(false);
     }
@@ -317,7 +320,7 @@ export function MojiRacunalnikiKartica() {
                 {r.kljuc && dosegljiv === false && (razlog === "nedosegljiv" || razlog === "odtis" || razlog === "brez-naslova") && (
                   <div className="mt-1 flex flex-col gap-1.5">
                     <div className="flex flex-wrap gap-2">
-                      <button type="button" onClick={() => { setNaslovZa(naslovZa === r.id ? null : r.id); setNovNaslovRac(""); }} aria-expanded={naslovZa === r.id} disabled={zaposlen} className="lina-gumb-majhen">
+                      <button type="button" onClick={() => { setNaslovZa(naslovZa === r.id ? null : r.id); setNovNaslovRac(""); setNapakaNaslova(""); }} aria-expanded={naslovZa === r.id} disabled={zaposlen} className="lina-gumb-majhen">
                         {t("mrNovNaslov")}
                       </button>
                       <button type="button" onClick={() => setPokaziSeznani(true)} disabled={zaposlen} className="lina-gumb-majhen">
@@ -333,6 +336,7 @@ export function MojiRacunalnikiKartica() {
                         <button type="submit" disabled={zaposlen || !novNaslovRac.trim()} className="lina-gumb-majhen self-end">
                           {t("mrNovNaslovGumb")}
                         </button>
+                        {napakaNaslova && <p role="alert" className="text-rose-500">{napakaNaslova}</p>}
                       </form>
                     )}
                   </div>
@@ -503,7 +507,7 @@ export function MojiRacunalnikiKartica() {
         </form>
       )}
 
-      {napaka && <p className="text-xs text-rose-500">{napaka}</p>}
+      {napaka && <p role="alert" className="text-xs text-rose-500">{napaka}</p>}
       {sporocilo && <p className="text-xs text-emerald-500">{sporocilo}</p>}
     </div>
   );
