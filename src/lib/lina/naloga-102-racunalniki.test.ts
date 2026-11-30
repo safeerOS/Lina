@@ -288,6 +288,28 @@ describe("NALOGA-102: seznanitev racunalnik <-> racunalnik", () => {
     assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika(r!, 3000, { dir: a.dir }), { dosegljiv: false, razlog: "odgovor" });
   });
 
+  it("drugi krog 102 #1: zamenjan rocni vnos obdrzi lastnikovo prepoved predaje in id releja", async () => {
+    const a = await racunalnik("A", 0.5);
+    const b = await racunalnik("B", 1);
+    await dodajAliPosodobiRacunalnik({ id: "n-" + b.odtis.slice(0, 16), ime: "Rocno", odtis: b.odtis, naslov: "127.0.0.1", vrata: b.vrata, releId: "rele-12345", dovoliPredajo: false }, a.dir);
+    const [r] = await seznani(a, b);
+    assert.equal(r!.dovoliPredajo, false);
+    assert.equal(r!.releId, "rele-12345");
+  });
+
+  it("drugi krog 102 #3: zapis na B ne uspe - koda ni izgubljena, po popravku seznama ista koda uspe", async () => {
+    const a = await racunalnik("A", 0.5);
+    const b = await racunalnik("B", 1);
+    const { mkdir, rmdir } = await import("node:fs/promises");
+    const pot = path.join(b.dir, "moji-racunalniki.json");
+    await mkdir(pot);
+    const niz = koda(b);
+    assert.equal(await napaka(seznaniZRacunalnikom(niz, lastni(a, "A"), { dir: a.dir })), "odgovor");
+    await rmdir(pot);
+    assert.equal(await napaka(seznaniZRacunalnikom(niz, lastni(a, "A"), { dir: a.dir })), "brez-napake");
+    assert.equal((await preberiSeznanjeneRacunalnike(b.dir)).length, 1);
+  });
+
   it("slepi pregled 102 #1: uskladitev kljucev ne prepise racunalnika, seznanjenega med izmenjavo", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "lina-n102-usk-"));
     await dodajAliPosodobiRacunalnik({ id: "n-prvi", ime: "Prvi", odtis: "ab".repeat(32), naslov: "192.168.1.5" }, dir);

@@ -267,6 +267,17 @@ export function razberiKodoRacunalnika(niz: unknown): PodatkiKode | null {
   return { naslov: x.n, vrata: x.v as number, odtis, koda: x.k };
 }
 
+/** Drugi krog 102 #3: zapis po porabi ni uspel - ista koda (ce se ni nova) spet velja do svojega roka. */
+export function vrniKodoRacunalnika(root: string, koda: string, doCasa: number): void {
+  const kljuc = resolveDataDir(root);
+  if (!odprteKode.has(kljuc)) odprteKode.set(kljuc, { koda, do: doCasa });
+}
+
+/** Rok odprte kode (za vrniKodoRacunalnika); null = ni odprte kode. */
+export function rokKodeRacunalnika(root: string): number | null {
+  return odprteKode.get(resolveDataDir(root))?.do ?? null;
+}
+
 /** Porabi kodo (konstanten cas, enkratno, v roku). Klice se SINHRONO takoj po preverbi podpisa - dve hkratni prijavi: uspe ena. */
 export function porabiKodoRacunalnika(root: string, koda: unknown, zdaj = Date.now()): boolean {
   const kljuc = resolveDataDir(root);
@@ -309,9 +320,11 @@ export async function zapisiSeznanjenRacunalnik(
 ): Promise<SeznanjenRacunalnik[]> {
   if (!NASLOV.test(r.naslov)) throw new Error("Neveljaven naslov racunalnika.");
   return posodobiRacunalnike((obstojeci) => {
-    const stari = obstojeci.find((x) => x.id === r.id);
-    const ostali = obstojeci.filter((x) => x.id !== r.id && !(!x.kljuc && normirajOdtis(x.odtis) === r.odtis));
-    return [...ostali, { ...r, dovoliPredajo: stari?.dovoliPredajo !== false }];
+    const jeStari = (x: SeznanjenRacunalnik) => x.id === r.id || (!x.kljuc && normirajOdtis(x.odtis) === r.odtis);
+    // drugi krog 102 #1: lastnikova izbira (predaja, id releja) zamenjanega vnosa ostane; meritev in sinhronizacija ne
+    const stari = obstojeci.find((x) => x.id === r.id) ?? obstojeci.find(jeStari);
+    const ostali = obstojeci.filter((x) => !jeStari(x));
+    return [...ostali, { ...r, dovoliPredajo: stari?.dovoliPredajo !== false, ...(stari?.releId ? { releId: stari.releId } : {}) }];
   }, dir);
 }
 

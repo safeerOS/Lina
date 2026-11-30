@@ -260,7 +260,7 @@ export function nizPotrditveRacunalnika(koda: string, idA: string, idB: string, 
  * (slepi pregled 102 #2): prosnje, poslane enemu racunalniku, ta ne more ponoviti pri tretjem.
  */
 export function nizOdstranitveRacunalnika(posiljatelj: string, prejemnik: string, cas: number, enkratni: string): string {
-  return `safeer-lina-racunalnik-odstrani-v1\n${posiljatelj}\n${prejemnik}\n${cas}\n${enkratni}`;
+  return `safeer-lina-racunalnik-odstrani-v2\n${posiljatelj}\n${prejemnik}\n${cas}\n${enkratni}`;
 }
 /** Naloga 20: seznam slik in videov iz Linine knjiznice (GET /slike, samo doma). */
 export function nizSeznamaSlik(posiljatelj: string, cas: number, enkratni: string): string {
