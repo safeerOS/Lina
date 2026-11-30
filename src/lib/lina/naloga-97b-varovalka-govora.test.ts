@@ -215,6 +215,20 @@ describe("NALOGA-97b: ziva pot - koliko modelovega govora o ceni/roku uide v kli
     assert.ok(!o.dnevniki.includes("varovalka-vprasanje"), o.dnevniki.join(","));
   });
 
+  it("drugi slepi pregled #3: razdrobljen prepis »Kdaj bodo« (zakljucen ob prvem zvoku) + »vizitke gotove?« - preostanek odgovora gre ven", async () => {
+    const o = okolje();
+    await o.zacni();
+    o.live({ serverContent: { inputTranscription: { text: "Kdaj bodo" } } });
+    o.live({ serverContent: zvok }); // »Kdaj bodo« sam ni vprasanje: ta kos gre (znana meja)
+    const od = o.poslano.length;
+    o.live({ serverContent: { inputTranscription: { text: " vizitke gotove?" } } });
+    o.live({ serverContent: zvok });
+    await pocakajPosnetek(o, od);
+    const d = o.dogodki(od);
+    assert.equal(d[0]?.vrsta, "clear", JSON.stringify(d));
+    assert.equal(d.filter((x) => x.vrsta === "model").length, 0, JSON.stringify(d));
+  });
+
   it("rep vprasanja pride med zaprtim obratom in se zakljuci ob koncu obrata: naslednji obrat NI zaprt (svetovalec)", async () => {
     const o = okolje();
     await o.zacni();
@@ -253,6 +267,13 @@ describe("NALOGA-97b: prepoznava vprasanja o temi, ki jo pove koda", () => {
       "ali bo gotovo do petka",
       "kdaj lahko pridem po vizitke",
       "kolk cajta rabite za to",
+      // zgresitve iz drugega slepega pregleda
+      "kako dolgo to traja",
+      "kdaj lahko pridemo po izdelke",
+      "ali bo do petka gotovo",
+      "ali boste do petka naredili",
+      "kakšen je rok",
+      "kdaj bi bilo to lahko narejeno",
     ])
       assert.equal(vprasanjeOTemiKode(v), true, v);
   });
@@ -276,6 +297,10 @@ describe("NALOGA-97b: prepoznava vprasanja o temi, ki jo pove koda", () => {
       "Koliko časa ste še odprti?",
       "Kdaj lahko pridem?",
       "Kdaj ste odprti?",
+      // kolicina pri zbiranju povprasevanja (drugi slepi pregled)
+      "Ne vem še, koliko bi jih rabil.",
+      "koliko bi jih rabil, mogoče petsto",
+      "koliko boste imeli ljudi",
     ])
       assert.equal(vprasanjeOTemiKode(v), false, v);
   });

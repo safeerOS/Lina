@@ -208,6 +208,8 @@ export class LiveMost {
   private temaKlicatelja = false;
   /** Model je v tem obratu ze poslal zvok (do konca obrata ali prekinitve). */
   private obratModela = false;
+  /** Izreki klicatelja od zadnjega konca obrata modela (presoja vprasanja cez razdrobljen prepis). */
+  private besediloObrata = "";
   private zapora: ReturnType<typeof setTimeout> | null = null;
   private stevecMark = 0;
   private cakamMark: { ime: string; potem: () => void } | null = null;
@@ -819,8 +821,10 @@ export class LiveMost {
     if (this.izreki.length > NAJVEC_IZREKOV) this.izreki.shift();
     this.stat.izrekov += 1;
     this.vVrsto(() => this.odv.zapisnik.izrek(this.callSid, izrek));
-    // Zdruzeno do odgovora modela: »Koliko bo stalo?« + »Ja, petsto vizitk.« pred odgovorom ostane vprasanje (slepi pregled 97b #2).
-    this.temaKlicatelja ||= vprasanjeOTemiKode(izrek);
+    // Presoja cez vse izreke do konca obrata: »Koliko bo stalo?« + »Ja, petsto vizitk.« ostane vprasanje (slepi pregled #2),
+    // razdrobljen prepis »Kdaj bodo« + »vizitke gotove?« postane vprasanje (drugi slepi pregled #3).
+    this.besediloObrata = `${this.besediloObrata} ${izrek}`.slice(-NAJVEC_PREPISA);
+    this.temaKlicatelja ||= vprasanjeOTemiKode(this.besediloObrata);
     // Prepis vprasanja je prisel sele med modelovim odgovorom: preostanek odgovora gre ven takoj.
     if (this.obratModela) this.sproziTemoKlicatelja();
   }
@@ -829,6 +833,7 @@ export class LiveMost {
   private sproziTemoKlicatelja(): boolean {
     if (!this.temaKlicatelja || this.konec || this.slovoVTeku) return false;
     this.temaKlicatelja = false;
+    this.besediloObrata = "";
     if (!this.blokiran) this.varovalka("vprasanje");
     return true;
   }
@@ -929,6 +934,8 @@ export class LiveMost {
     this.zapisiIzhod();
     this.sprostiZaporo();
     this.obratModela = false;
+    // Novi izrek klicatelja (prekinitev) se presoja sam, brez besedila pred prekinitvijo.
+    this.besediloObrata = "";
   }
 
   private zapisiIzhod(): void {
@@ -940,6 +947,7 @@ export class LiveMost {
   private naKonecObrata(): void {
     // Vprasanje pred tem obratom je obrat ze obravnaval (sprozeno ob zvoku ali model ni govoril): zastavica ne preide v naslednji obrat.
     this.temaKlicatelja = false;
+    this.besediloObrata = "";
     if (this.vhodPrepis) this.zakljuciIzrek();
     this.obratModela = false;
     this.zapisiIzhod();
