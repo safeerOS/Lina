@@ -40,13 +40,25 @@ data class ElementZaslona(
     /** Napis za odločitev o tveganju (besedilo, opis, id), male črke. */
     val napis: String get() = listOf(besedilo, opis, id.substringAfterLast('/')).filter { it.isNotBlank() }.joinToString(" ").lowercase()
     fun vsebuje(x: Int, y: Int) = x >= meje[0] && x <= meje[2] && y >= meje[1] && y <= meje[3]
+    /** Drsnik (glasnost, svetlost): tap ali vlek spremeni vrednost nastavitve (CodeRabbit 114a, 8). */
+    val drsnik: Boolean get() = DRSNIK.containsMatchIn(razred)
+    private companion object { val DRSNIK = Regex("(?i)SeekBar|Slider|RatingBar") }
 }
 
 /** Eno branje zaslona. [paket] = aplikacija v ospredju (paket korenskega vozlišča), [sirina]/[visina] iz korena. */
-data class Zaslon(val paket: String, val elementi: List<ElementZaslona>, val sirina: Int, val visina: Int) {
+data class Zaslon(
+    val paket: String,
+    val elementi: List<ElementZaslona>,
+    val sirina: Int,
+    val visina: Int,
+    /** Paketi vseh vozlišč izpisa (tudi brez napisa): zaščiteno okno se zazna ne glede na mejo elementov (CodeRabbit 114a, 10). */
+    val vsiPaketi: Set<String> = emptySet(),
+) {
     fun element(ref: Int): ElementZaslona? = elementi.firstOrNull { it.ref == ref }
     /** Vsi paketi na zaslonu (okna drugih aplikacij, npr. vrstica obvestil čez aplikacijo). */
-    val paketi: Set<String> get() = elementi.map { it.paket }.filter { it.isNotEmpty() }.toSet() + paket
+    val paketi: Set<String> get() = (elementi.map { it.paket } + vsiPaketi).filter { it.isNotEmpty() }.toSet() + paket
+    /** Elementi, ki gredo modelu (prvih [DrevoZaslona.NAJVEC_ELEMENTOV]); vrata ocenijo vse (stikalo vrstice za mejo ostane). */
+    val zaModel: List<ElementZaslona> get() = elementi.filter { it.ref <= DrevoZaslona.NAJVEC_ELEMENTOV }
     /** Vse besedilo zaslona v malih črkah (za kontekst: znesek, CAPTCHA). */
     val vseBesedilo: String get() = elementi.joinToString("\n") { it.napis }
 }
@@ -55,6 +67,8 @@ data class Zaslon(val paket: String, val elementi: List<ElementZaslona>, val sir
 object DrevoZaslona {
     /** Največ elementov, ki gredo modelu (dolgi seznami se odrežejo; model lahko podrsa). */
     const val NAJVEC_ELEMENTOV = 120
+    /** Največ elementov za vrata dejanj (varnostni kontekst; modelu gre samo prvih [NAJVEC_ELEMENTOV]). */
+    const val NAJVEC_VSEH = 3000
     /** Največ znakov napisa enega elementa v branju (vrata dejanj ocenijo cel napis; modelu gre krajši, ZankaUpravljanja). */
     const val NAJVEC_ZNAKOV = 300
     /** Največja globina drevesa (globlje veje se izpustijo: brez prelivanja sklada). */
@@ -84,6 +98,7 @@ object DrevoZaslona {
         val koren = dok.documentElement ?: return null
         if (koren.tagName != "hierarchy") return null
         val elementi = mutableListOf<ElementZaslona>()
+        val vsiPaketi = mutableSetOf<String>()
         var paket = ""
         var sirina = 0
         var visina = 0
@@ -92,6 +107,7 @@ object DrevoZaslona {
             val m = MEJE.find(e.getAttribute("bounds"))?.groupValues?.drop(1)?.map { it.toIntOrNull() }?.takeIf { l -> l.all { it != null } }?.map { it!! }
             val razred = cistoIme(e.getAttribute("class"))
             val splet = vSplet || razred.endsWith("WebView")
+            if (vsiPaketi.size < 64) vsiPaketi += cistoIme(e.getAttribute("package"))
             if (m != null && paket.isEmpty()) {
                 paket = cistoIme(e.getAttribute("package"))
                 sirina = m[2]; visina = m[3]
@@ -103,7 +119,7 @@ object DrevoZaslona {
                 val ured = razred.contains("EditText") || razred.endsWith("AutoCompleteTextView")
                 val prek = e.getAttribute("checkable") == "true"
                 val drs = e.getAttribute("scrollable") == "true"
-                if ((bes.isNotEmpty() || opis.isNotEmpty() || klik || ured || prek || drs) && elementi.size < NAJVEC_ELEMENTOV) {
+                if ((bes.isNotEmpty() || opis.isNotEmpty() || klik || ured || prek || drs) && elementi.size < NAJVEC_VSEH) {
                     elementi += ElementZaslona(
                         ref = elementi.size + 1, besedilo = bes, opis = opis, id = enaVrstica(e.getAttribute("resource-id")),
                         razred = razred.substringAfterLast('.'), paket = cistoIme(e.getAttribute("package")), klikljiv = klik, urejljiv = ured,
@@ -118,7 +134,7 @@ object DrevoZaslona {
         val otroci = koren.childNodes
         for (i in 0 until otroci.length) (otroci.item(i) as? XmlElement)?.let { obisci(it, false, 0) }
         if (paket.isEmpty()) return null
-        return Zaslon(paket, elementi, sirina, visina)
+        return Zaslon(paket, elementi, sirina, visina, vsiPaketi)
     }
 
     /**

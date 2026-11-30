@@ -30,6 +30,12 @@ object VrataDejanj {
         // upravljalniki gesel in avtentikatorji: nikoli (slepi pregled 114a, 2)
         "com.x8bit.bitwarden", "com.agilebits.onepassword", "com.lastpass.lpandroid", "com.google.android.apps.authenticator2",
         "com.azure.authenticator", "keepass2android.keepass2android", "com.kunzisoft.keepass.free",
+        // 1Password 8, Proton Pass, Dashlane, Keeper, Samsung Pass, Enpass, NordPass, RoboForm, Authy, Aegis (CodeRabbit 114a, 6);
+        // Googlov upravljalnik gesel je v com.google.android.gms (zgoraj)
+        "com.onepassword.android", "proton.android.pass", "com.dashlane", "com.callpod.android_apps.keeper",
+        "com.samsung.android.samsungpass", "io.enpass.app", "com.nordpass.android.app.password.manager", "com.siber.roboform",
+        "com.authy.authy", "com.beemdevelopment.aegis", "com.bitwarden.authenticator", "proton.android.authenticator",
+        "com.kunzisoft.keepass.libre",
     )
 
     /** Zaščiten paket: seznam ali katera koli Safeer aplikacija. */
@@ -56,15 +62,13 @@ object VrataDejanj {
     /** Ali lastnikovo besedilo naloge izrecno omenja sporočila ali e-pošto (odloči koda iz lastnikovega vnosa, nikoli model). */
     fun zasebnoDovoljeno(nalogaLastnika: String): Boolean {
         val t = DrevoZaslona.enaVrstica(nalogaLastnika, 2000).replace('\u2019', '\'').replace('\u02BC', '\'')
-        // ob dvomu ne: zanikanje pred ali za temo (ponovni pregled 114a, 2)
-        return ZASEBNO.containsMatchIn(t) && !ZANIKANO.containsMatchIn(t) && !ZANIKANO_ZA.containsMatchIn(t)
+        // Ob dvomu NE: katero koli zanikanje kjer koli v nalogi zapre dovoljenje (razdalja do teme ni meja; CodeRabbit 114a, 7).
+        return ZASEBNO.containsMatchIn(t) && !ZANIKANO.containsMatchIn(t)
     }
 
     /** »ne beri sporočil«, »brez e-pošte«: zanikanje ni dovoljenje (slepi pregled 114a, 10). */
     private const val NE = "(ne|nikar|brez|razen|don'?t|do not|not|never|no|without|ohne|nicht|skip|ignore|izogib\\p{L}*)"
-    private const val TEMA = "(sporo|sms|mail|po[šs]t|messag|whatsapp|viber|telegram|signal|nachricht|mensaj|messagg)"
-    private val ZANIKANO = Regex("(?iu)(?<![\\p{L}])$NE(?![\\p{L}])[^.!?\\n]{0,25}$TEMA")
-    private val ZANIKANO_ZA = Regex("(?iu)$TEMA[^.!?\\n]{0,25}(?<![\\p{L}])$NE(?![\\p{L}])")
+    private val ZANIKANO = Regex("(?iu)(?<![\\p{L}])$NE(?![\\p{L}])")
     private val ZASEBNO = Regex("(?iu)sporo[čc]il|\\bsms|e-?po[šs]t|\\be-?mail|\\bgmail|whatsapp|viber|messenger|telegram|\\bsignal\\b|\\bmessages?\\b")
 
     private fun besede(seznam: List<String>, cela: Boolean): Regex = Regex(
@@ -122,7 +126,7 @@ object VrataDejanj {
 
     /** Vrstica zaslona, v kateri je stikalo (Nastavitve: tap na vrstico preklopi stikalo, ki ga element sam ne nosi). */
     private fun imaStikaloVVrstici(el: ElementZaslona, z: Zaslon): Boolean = z.elementi.any { s ->
-        s.preklopljiv && s.ref != el.ref && (el.vsebuje(s.sredina.first, s.sredina.second) ||
+        (s.preklopljiv || s.drsnik) && s.ref != el.ref && (el.vsebuje(s.sredina.first, s.sredina.second) ||
             (s.sredina.second in el.meje[1]..el.meje[3] && el.meje[2] - el.meje[0] >= z.sirina / 2))
     }
 
@@ -155,6 +159,7 @@ object VrataDejanj {
                 else -> Odlocitev.Dovoli
             }
             is Dejanje.Tap -> {
+                if (d.ref > DrevoZaslona.NAJVEC_ELEMENTOV) return Odlocitev.Zavrni("elementa ${d.ref} model ni videl")
                 val el = z.element(d.ref) ?: return Odlocitev.Zavrni("elementa ${d.ref} ni na zaslonu")
                 if (jeZascitena(el.paket)) return Odlocitev.Zavrni("te aplikacije Lina ne upravlja")
                 if (!naZaslonu(el, z)) return Odlocitev.Zavrni("element ${d.ref} je zunaj zaslona")
@@ -164,7 +169,7 @@ object VrataDejanj {
                 if (z.paket in KLICNI_PAKETI || el.paket in KLICNI_PAKETI) return Odlocitev.Potrdi(Tveganje.KLIC, cilj)
                 razvrsti(napis)?.let { return Odlocitev.Potrdi(it, cilj) }
                 if (el.geslo) return Odlocitev.Potrdi(Tveganje.PRIJAVA, cilj)
-                if (el.preklopljiv || imaStikaloVVrstici(el, z)) return Odlocitev.Potrdi(Tveganje.NASTAVITEV, cilj)
+                if (el.preklopljiv || el.drsnik || imaStikaloVVrstici(el, z)) return Odlocitev.Potrdi(Tveganje.NASTAVITEV, cilj)
                 if (SPLOSNA_POTRDITEV.containsMatchIn(napis)) {
                     val kontekst = razvrsti(z.vseBesedilo) ?: if (ZNESEK.containsMatchIn(z.vseBesedilo)) Tveganje.PLACILO else Tveganje.NEZNANO
                     return Odlocitev.Potrdi(kontekst, cilj)
@@ -176,6 +181,7 @@ object VrataDejanj {
                 return Odlocitev.Dovoli
             }
             is Dejanje.Vnos -> {
+                if (d.ref > DrevoZaslona.NAJVEC_ELEMENTOV) return Odlocitev.Zavrni("elementa ${d.ref} model ni videl")
                 val el = z.element(d.ref) ?: return Odlocitev.Zavrni("elementa ${d.ref} ni na zaslonu")
                 if (!el.urejljiv) return Odlocitev.Zavrni("element ${d.ref} ni polje za vnos")
                 if (!naZaslonu(el, z)) return Odlocitev.Zavrni("element ${d.ref} je zunaj zaslona")
