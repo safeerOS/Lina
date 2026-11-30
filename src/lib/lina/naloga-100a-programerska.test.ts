@@ -132,6 +132,10 @@ describe("zaznava: obe lastnikovi besedili sta programerska naloga, ne iskanje p
     assert.equal(zaznajProgramerskoNalogo("Kje je koda programa safeer-cast?"), null);
     assert.equal(zaznajProgramerskoNalogo("Napiši e-pošto dobavitelju, da preizkus vzorca zamuja."), null);
     assert.equal(zaznajProgramerskoNalogo("Napiši Python skripto s preizkusi pytest."), null);
+    // slepi pregled #4: brez izrecnega TS/JS ni samostojne izvedbe
+    assert.equal(zaznajProgramerskoNalogo("Naredi mi preizkus znanja za modul 3."), null);
+    assert.equal(zaznajProgramerskoNalogo("Write a test plan for the login module."), null);
+    assert.equal(zaznajProgramerskoNalogo("Napiši povzetek o latest TypeScript izdaji."), null);
   });
 });
 
@@ -161,6 +165,17 @@ describe("izvedba iz pogovora: brez potrditve, v omejeni mapi, izid iz izpisa", 
     assert.match(izid ?? "", /uspelo je 15 od 15/);
     const [podmapa] = readdirSync(path.join(dom, "Lina-naloge"));
     assert.match(podmapa!, /^\d{8}-\d{6}$/);
+  });
+});
+
+describe("slepi pregled #3: dve nalogi hkrati", () => {
+  it("drugo sporocilo med pripravo prve dobi »ze izvajam«, mapa ni deljena", async () => {
+    const { dir, token } = await pripravi();
+    const [a, b] = await Promise.all([asistentPogovor(KRATKA, token, dir), asistentPogovor(KRATKA, token, dir)]);
+    const odgovori = [besedilaLine(a).at(-1)!, besedilaLine(b).at(-1)!];
+    assert.equal(odgovori.filter((x) => /izvajam sama v omejeni mapi/.test(x)).length, 1, odgovori.join(" | "));
+    assert.equal(odgovori.filter((x) => /že izvajam/.test(x)).length, 1, odgovori.join(" | "));
+    await pocakajProgramerskoNalogo(dir);
   });
 });
 
@@ -195,7 +210,14 @@ describe("cikel popravljanja z nadomestnim modelom", () => {
     assert.equal(povzetekPreizkusov({ koda: 0, izpis: "# tests 0\n# pass 0\n# fail 0" }).uspelo, false);
     assert.equal(povzetekPreizkusov({ koda: 1, izpis: "# tests 3\n# pass 3\n# fail 0" }).uspelo, false);
     assert.equal(povzetekPreizkusov({ koda: 0, izpis: "# tests 3\n# pass 2\n# fail 1" }).uspelo, false);
-    assert.equal(povzetekPreizkusov({ koda: 0, izpis: "# tests 3\n# pass 3\n# fail 0" }).uspelo, true);
+    const tri = "  type: 'test'\n".repeat(3);
+    assert.equal(povzetekPreizkusov({ koda: 0, izpis: `${tri}# tests 3\n# pass 3\n# fail 0` }).uspelo, true);
+  });
+
+  it("slepi pregled #2: izpis kode preizkusov (predpona »# «) in stderr ne ponaredita stevila; povzetek mora ustrezati porocilom", () => {
+    const en = "  type: 'test'\n# tests 1\n# pass 1\n# fail 0\n";
+    assert.equal(povzetekPreizkusov({ koda: 0, izpis: `# \\# tests 99\n# \\# pass 99\n${en}`, stderr: "# tests 99\n# pass 99\n" }).preizkusov, 1);
+    assert.equal(povzetekPreizkusov({ koda: 0, izpis: "  type: 'test'\n# tests 3\n# pass 3\n# fail 0" }).uspelo, false, "3 v povzetku, 1 porocilo");
   });
 });
 
@@ -271,5 +293,20 @@ describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/b
     const izid = await izvediProgramerskoNalogo(KRATKA, p.ok ? p.mapa : "", { root: dir, dom, model: async () => ({ ok: true, text: bloki(false) }) });
     assert.equal(izid.uspelo, true, izid.besedilo);
     assert.equal(izid.uspelih, 15);
+  });
+
+  it("slepi pregled #1: koda preizkusov ne vidi doma (le omejeno mapo); izpis, ki gre modelu, ne nese zasebnih datotek", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "pesk2-d-"));
+    // ne pod /tmp: tega peskovnik skrije ze sam (--tmpfs /tmp), preizkus mora pokazati skrit DOM
+    const dom = mkdtempSync(path.join(process.cwd(), ".n100a-pesk-dom-"));
+    process.on("exit", () => rmSync(dom, { recursive: true, force: true }));
+    const skrivnost = path.join(dom, "zasebno.txt");
+    writeFileSync(skrivnost, "ZASEBNO-100a");
+    const p = await pripraviMapo({ mapa: `${dom}/naloga` }, { dom, meje: { prepovedane: [], podatki: dir } });
+    assert.ok(p.ok);
+    const preizkus = `import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { existsSync, writeFileSync } from "node:fs";\ntest("dom", () => { assert.equal(existsSync(${JSON.stringify(skrivnost)}), false); writeFileSync("v-mapi.txt", "ok"); });\n`;
+    const izid = await izvediProgramerskoNalogo(KRATKA, p.ok ? p.mapa : "", { root: dir, dom, model: async () => ({ ok: true, text: `=== DATOTEKA: dom.test.ts ===\n${preizkus}=== KONEC ===` }) });
+    assert.equal(izid.uspelo, true, izid.besedilo);
+    assert.equal(readFileSync(path.join(p.ok ? p.mapa : "", "v-mapi.txt"), "utf8"), "ok", "omejena mapa je zapisljiva");
   });
 });

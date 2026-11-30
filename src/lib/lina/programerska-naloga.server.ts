@@ -27,13 +27,15 @@ const NAJVEC_ZNAKOV_DATOTEKE = 200_000;
 const ROK_PREIZKUSOV_MS = 120_000;
 /** Meja kopice V8 za preizkuse (MB); skupaj z rokom in peskovnikom. */
 export const MEJA_KOPICE_MB = 512;
+/** Najvecja datoteka, ki jo koda preizkusov zapise (prlimit --fsize). */
+const NAJVEC_BAJTOV_ZAPISA = 50_000_000;
 const IME_DATOTEKE = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*\.(?:ts|mts|js|mjs|cjs|json|md)$/;
 const JE_PREIZKUS = /\.test\.(?:ts|mts|js|mjs|cjs)$/;
 
 const L = "\\p{L}";
 const GLAGOL = new RegExp(`(?:^|[^${L}])(?:napi[sš]i|napi[sš]ite|ustvari|ustvarite|naredi|naredite|sprogramiraj|implementiraj|spi[sš]i|write|create|implement)(?=[^${L}]|$)`, "iu");
-const KODA = /typescript|javascript|node:test|\.(?:ts|mts|js|mjs)(?![\p{L}\d])|funkcij|modul|function|module/iu;
-const PREIZKUSI = /preizkus|test/i;
+// slepi pregled 100a #4: samo izrecen TS/JS (ne »modul«, »funkcija« ali »test« v »latest«); preizkusi kot samostalnik ali node:test
+const PREIZKUSI = /preizkus|node:test|(?<![\p{L}])tests?(?![\p{L}])|(?<![\p{L}])test(?:e|i|ov|om)(?![\p{L}])/iu;
 const DRUG_JEZIK = /python|pytest|\.py(?![\p{L}\d])|rust|cargo|golang|\bjava\b|kotlin|c\+\+/iu;
 const TS_JS = /typescript|javascript|node:test|\.(?:ts|mts|js|mjs)(?![\p{L}\d])/iu;
 
@@ -42,7 +44,7 @@ export type ZaznanaNaloga = { mapa: string | null };
 /** Programerska naloga za samostojno izvedbo (samo TS/JS s preizkusi); null = ni (gre po stari poti). */
 export function zaznajProgramerskoNalogo(besedilo: string): ZaznanaNaloga | null {
   const b = besedilo.trim();
-  if (!GLAGOL.test(b) || !KODA.test(b) || !PREIZKUSI.test(b)) return null;
+  if (!GLAGOL.test(b) || !TS_JS.test(b) || !PREIZKUSI.test(b)) return null;
   if (DRUG_JEZIK.test(b) && !TS_JS.test(b)) return null;
   // prva absolutna pot ali ~/..., ki ni pot do datoteke s kodo (tista je ime datoteke, ne mapa)
   for (const m of b.matchAll(/(?:^|[\s"'«»(])((?:~\/|\/)[^\s"'«»(),;]+)/g)) {
@@ -53,7 +55,8 @@ export function zaznajProgramerskoNalogo(besedilo: string): ZaznanaNaloga | null
 }
 
 export type Meje = { prepovedane: string[]; podatki: string };
-export type IzidZagona = { koda: number; izpis: string };
+/** izpis = stdout poganjalnika (TAP; izpis kode preizkusov ima v njem predpono »# «), stderr loceno (ne steje se). */
+export type IzidZagona = { koda: number; izpis: string; stderr?: string };
 export type OdgovorModela = { ok: true; text: string } | { ok: false; sporocilo: string };
 
 export type OdvisnostiNaloge = {
@@ -98,10 +101,12 @@ export async function pripraviMapo(zaznana: ZaznanaNaloga, o: { dom?: string; me
   if (praviNad !== nad) return zavrni(praviNad ? "pot vsebuje simbolno povezavo" : "nadmapa ne obstaja");
   const st = await lstat(mapa).catch(() => null);
   if (st) {
+    // privzeta mapa je vedno nova (slepi pregled 100a #3: druga naloga v isti sekundi ne prevzame mape prve)
+    if (zaznana.mapa === null) return zavrni("privzeta mapa že obstaja, poskusite čez sekundo");
     if (!st.isDirectory() || st.isSymbolicLink()) return zavrni("na poti je datoteka ali povezava");
     if ((await readdir(mapa)).length > 0) return zavrni("mapa ni prazna");
-  } else {
-    await mkdir(mapa, { mode: 0o700 });
+  } else if (!(await mkdir(mapa, { mode: 0o700 }).then(() => true, () => false))) {
+    return zavrni("mape ni bilo mogoče ustvariti");
   }
   return { ok: true, mapa };
 }
@@ -144,7 +149,9 @@ export function povzetekPreizkusov(z: IzidZagona): { preizkusov: number; uspelih
   const preizkusov = zadnja("tests");
   const uspelih = zadnja("pass");
   const padlih = zadnja("fail");
-  return { preizkusov, uspelih, padlih, uspelo: z.koda === 0 && preizkusov > 0 && padlih === 0 && uspelih === preizkusov };
+  // slepi pregled 100a #2: povzetek se mora ujemati s stevilom porocil posameznih preizkusov v TAP (type: 'test')
+  const porocil = (z.izpis.match(/^\s+type: 'test'$/gm) ?? []).length;
+  return { preizkusov, uspelih, padlih, uspelo: z.koda === 0 && preizkusov > 0 && padlih === 0 && uspelih === preizkusov && porocil === preizkusov };
 }
 
 /** Za popravek: vsak padec TAP (ime, napaka, pricakovano, dejansko; brez sklada) in povzetek; brez padcev zacetek izpisa (npr. napaka prevajanja). */
@@ -224,7 +231,7 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
     }
     zadnji = { ...povzetekPreizkusov(z), izpis: z.izpis, koda: z.koda };
     if (zadnji.uspelo) break;
-    povratna = `Preizkusi niso uspeli (koda ${z.koda}; uspelih ${zadnji.uspelih} od ${zadnji.preizkusov}). Padci (node --test):\n${varenIzpis(padciZaPopravek(z.izpis), 3500)}`;
+    povratna = `Preizkusi niso uspeli (koda ${z.koda}; uspelih ${zadnji.uspelih} od ${zadnji.preizkusov}). Padci (node --test):\n${varenIzpis(padciZaPopravek(z.izpis + (z.stderr ? `\n${z.stderr}` : "")), 3500)}`;
   }
   const casMs = ura() - zacetek;
   const sekund = Math.max(1, Math.round(casMs / 1000));
@@ -248,13 +255,17 @@ async function privzetZagon(root: string | undefined, mapa: string, preizkusi: s
   const { resolveDataDir } = await import("./store.server.ts");
   const node = najdiNaPoti("node");
   if (!node) return { napaka: "programa node ni na poti, zato preizkusov ne morem pognati" };
-  const ovoj = await ovojPeskovnikaZaMapo(resolveDataDir(root), {}, mapa);
+  // slepi pregled 100a #1: dom je v peskovniku prazen (izpis gre modelu); Node pod domom (nvm) samo za branje
+  const domPot = path.resolve(dom ?? homedir());
+  const ovoj = await ovojPeskovnikaZaMapo(resolveDataDir(root), {}, mapa, { skrijDom: domPot, beri: [path.dirname(path.dirname(node))] });
   if (!ovoj) return { napaka: "peskovnik (bubblewrap) ni na voljo, zato kode ne poganjam (brez peskovnika Lina kode ne izvaja)" };
-  const args = [...ovoj.slice(1), node, `--max-old-space-size=${MEJA_KOPICE_MB}`, "--experimental-strip-types", "--disable-warning=ExperimentalWarning", "--test", "--test-reporter=tap", ...preizkusi];
+  // slepi pregled 100a #7: najvecja datoteka (prlimit --fsize), ce je prlimit na voljo
+  const prlimit = najdiNaPoti("prlimit");
+  const args = [...ovoj.slice(1), ...(prlimit ? [prlimit, `--fsize=${NAJVEC_BAJTOV_ZAPISA}`] : []), node, `--max-old-space-size=${MEJA_KOPICE_MB}`, "--experimental-strip-types", "--disable-warning=ExperimentalWarning", "--test", "--test-reporter=tap", ...preizkusi];
   return new Promise((koncaj) => {
-    execFile(ovoj[0]!, args, { cwd: mapa, env: { HOME: dom ?? homedir(), LANG: "C.UTF-8", PATH: `/usr/bin:/bin:${path.dirname(node)}` }, timeout: ROK_PREIZKUSOV_MS, maxBuffer: 2_000_000, windowsHide: true }, (e, stdout, stderr) => {
+    execFile(ovoj[0]!, args, { cwd: mapa, env: { HOME: mapa, LANG: "C.UTF-8", PATH: `/usr/bin:/bin:${path.dirname(node)}` }, timeout: ROK_PREIZKUSOV_MS, maxBuffer: 2_000_000, windowsHide: true }, (e, stdout, stderr) => {
       const koda = e ? (typeof (e as { code?: unknown }).code === "number" ? ((e as { code: number }).code || 1) : 1) : 0;
-      koncaj({ koda, izpis: `${stdout}${stderr ? `\n${stderr}` : ""}` });
+      koncaj({ koda, izpis: stdout, stderr });
     });
   });
 }
@@ -287,21 +298,34 @@ export async function zacniProgramerskoNalogo(
   const o = { ...odv, ...(odvisnostiZaPreizkus ?? {}) } as OdvisnostiNaloge;
   const zdaj = tekoce.get(root);
   if (zdaj) return `Programersko nalogo že izvajam v mapi ${zdaj.mapa}. Izid sporočim tukaj, ko je končana.`;
-  const meje = o.meje ? await o.meje() : await (async () => {
-    const m = await (await import("./claude-naloge.server.ts")).mejeOrodijOrkestratorja(root);
-    return { prepovedane: m.prepovedane, podatki: m.podatki };
-  })();
-  const p = await pripraviMapo(zaznana, { dom: o.dom, meje, zdaj: new Date(o.ura ? o.ura() : Date.now()) });
-  if (!p.ok) return p.sporocilo;
-  const izvedba = izvediProgramerskoNalogo(naloga, p.mapa, { ...o, root })
+  // slepi pregled 100a #3: zasedeno SINHRONO pred prvim await (dve sporocili hkrati ne pripravita iste mape)
+  const zasedeno = { mapa: "(pripravljam mapo)", izvedba: Promise.resolve("") };
+  tekoce.set(root, zasedeno);
+  let p: Awaited<ReturnType<typeof pripraviMapo>>;
+  try {
+    const meje = o.meje ? await o.meje() : await (async () => {
+      const m = await (await import("./claude-naloge.server.ts")).mejeOrodijOrkestratorja(root);
+      return { prepovedane: m.prepovedane, podatki: m.podatki };
+    })();
+    p = await pripraviMapo(zaznana, { dom: o.dom, meje, zdaj: new Date(o.ura ? o.ura() : Date.now()) });
+  } catch (e) {
+    tekoce.delete(root);
+    throw e;
+  }
+  if (!p.ok) {
+    tekoce.delete(root);
+    return p.sporocilo;
+  }
+  const mapa = p.mapa;
+  const izvedba = izvediProgramerskoNalogo(naloga, mapa, { ...o, root })
     .then((i) => i.besedilo)
-    .catch((e: unknown) => `Programerske naloge v mapi ${p.mapa} nisem dokončala: notranja napaka (${e instanceof Error ? e.message.slice(0, 200) : "neznano"}).`)
+    .catch((e: unknown) => `Programerske naloge v mapi ${mapa} nisem dokončala: notranja napaka (${e instanceof Error ? e.message.slice(0, 200) : "neznano"}).`)
     .then(async (b) => {
       await dodaj(b).catch(() => undefined);
       return b;
     })
     .finally(() => tekoce.delete(root));
-  tekoce.set(root, { mapa: p.mapa, izvedba });
+  tekoce.set(root, { mapa, izvedba });
   zadnje.set(root, izvedba);
-  return `Programersko nalogo izvajam sama v omejeni mapi ${p.mapa} (brez omrežja, preizkusi v peskovniku, do ${o.najvecObratov ?? NAJVEC_OBRATOV} obratov popravkov). Izmerjen izid (število uspelih preizkusov in porabljen čas) sporočim tukaj, ko je končana.`;
+  return `Programersko nalogo izvajam sama v omejeni mapi ${mapa} (brez omrežja, preizkusi v peskovniku, do ${o.najvecObratov ?? NAJVEC_OBRATOV} obratov popravkov). Izmerjen izid (število uspelih preizkusov in porabljen čas) sporočim tukaj, ko je končana.`;
 }

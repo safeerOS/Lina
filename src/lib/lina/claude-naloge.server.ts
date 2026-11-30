@@ -789,13 +789,17 @@ export async function ovojPreizkusa(root: string, o: Odvisnosti, mapa: string): 
 /**
  * NALOGA-100a: isti peskovnik kot ovojPreizkusa (brez omrezja, podatki Line, kljuci doma in prepovedane mape skriti, maske vticnic),
  * zapisljiva samo [mapa]. Klicatelj sam jamci, da je mapa omejena delovna mapa naloge (programerska-naloga.server.ts). Brez bwrap null.
+ * [skrijDom] (slepi pregled 100a #1): ves domaci imenik je prazen tmpfs (koda modela ne bere zgodovine lupine, nastavitev, dokumentov - izpis
+ * gre modelu), vidno je samo [beri] (samo za branje, npr. Node pod ~/.nvm) in zapisljiva [mapa].
  */
-export async function ovojPeskovnikaZaMapo(root: string, o: Odvisnosti, mapa: string): Promise<string[] | null> {
+export async function ovojPeskovnikaZaMapo(root: string, o: Odvisnosti, mapa: string, d: { skrijDom?: string; beri?: string[] } = {}): Promise<string[] | null> {
   const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj());
   if (!bwrap) return null;
   const s = await preberi(root);
+  const dom = d.skrijDom ? await kanonicna(d.skrijDom) : null;
+  const beri = dom ? (await Promise.all((d.beri ?? []).map((p) => kanonicna(p)))).filter((p): p is string => !!p && p !== dom && p.startsWith(`${dom}/`)) : [];
   const ukaz = [
-    bwrap, ...osnovaPeskovnika(), ...(await skritoVPeskovniku(root, o, null)), "--bind", mapa, mapa, ...(await prekrij(await prepovedaneInKljuci(root, s))),
+    bwrap, ...osnovaPeskovnika(), ...(dom ? ["--tmpfs", dom, ...beri.flatMap((p) => ["--ro-bind", p, p])] : []), ...(await skritoVPeskovniku(root, o, null)), "--bind", mapa, mapa, ...(await prekrij(await prepovedaneInKljuci(root, s))),
   ];
   return [...ukaz, ...(await maskeVticnic(ukaz)), "--chdir", mapa, "--"];
 }

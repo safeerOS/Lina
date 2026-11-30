@@ -779,10 +779,18 @@ export async function asistentPogovor(
   // Lina jo izvede sama v omejeni mapi brez cakanja na potrditev; model dobi samo lastnikovo besedilo (brez zgodovine in podatkov tretjih)
   const programerska = zaznajProgramerskoNalogo(novo);
   if (programerska) {
-    const kandidat = (await pogovorBrain(root)) ?? (await nacrtMozganov(root, { besedilo: novo }, { zaupno: true }).catch(() => null))?.red[0] ?? null;
+    // slepi pregled 100a #6: nedelujocega (zdravje modelov) ne klice; izid vsakega klica se zabelezi
+    const izbrani = await pogovorBrain(root);
+    const kandidat = izbrani && !stanjeNedelujocega("pogovor", izbrani)
+      ? izbrani
+      : ((await nacrtMozganov(root, { besedilo: novo }, { zaupno: true }).catch(() => null))?.red.find((k) => !stanjeNedelujocega("pogovor", k)) ?? izbrani);
     if (!kandidat) return zakljuci(await razlogBrezAsistentke(root));
     const m = brezBrezplacnih(kandidat);
-    const model = (system: string, text: string) => callProvider({ ...m, text, system, maxTokens: 4000, najvecZnakov: 6000, najvecVhoda: 30_000, vsebinaKlica: false, timeoutMs: 120_000 });
+    const model = async (system: string, text: string) => {
+      const r = await callProvider({ ...m, text, system, maxTokens: 4000, najvecZnakov: 6000, najvecVhoda: 30_000, vsebinaKlica: false, timeoutMs: 120_000 });
+      zabeleziIzidModela("pogovor", m, r);
+      return r;
+    };
     return zakljuci(await zacniProgramerskoNalogo(root, novo, programerska, { imeModela: m.model, model }, (b) => dodajSporociloLine(root, b)));
   }
   // Samodejna prepoznava in odgovor o poti do izvorne kode programov Line ali drugih programov lastnika (lastnik 28. 11. 2026)
