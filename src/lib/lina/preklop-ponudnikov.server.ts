@@ -1,0 +1,88 @@
+/**
+ * NALOGA-95: veriga preklopa za asistentko (pogovor brez nacrta samodejne izbire) in tajnico (pot Gather, razumevanje in odgovor).
+ * Kandidati so SAMO lastnikovi shranjeni ponudniki in kljuci (ponudniki.json, nabor kljucev; nikoli kljuc iz okolja). Lastnikov
+ * vrstni red je `veriga` v izbira-mozganov.json, filtriran ob vsakem branju. Nic se ne shrani ob preklopu. Komentarji brez sumnikov.
+ */
+import { idKandidata, type Kandidat } from "./izbira-mozganov.ts";
+import { urejenaVeriga } from "./izbira-mozganov.server.ts";
+import { ALIAS_LOKALNIH } from "./izbira-mozganov.ts";
+import { activeBrain, kandidatiAsistentke } from "./keys.server.ts";
+import { rezervniKljuci } from "./kljuci-mozganov.server.ts";
+import { jeIzlocen, klicPoVerigi, verigaPreklopa, zabeleziNadomestek } from "./preklop-ponudnikov.ts";
+import { callProvider, type ProviderCall, type RezultatPonudnika } from "./providers.ts";
+import { resolveDataDir } from "./store.server.ts";
+import { IME_PONUDNIKA, jeBrezplacenModel } from "./types.ts";
+
+type Mozgani = NonNullable<Awaited<ReturnType<typeof activeBrain>>> & { oznaka?: string; brezplacniDovoljeni?: boolean };
+
+/** Vsi shranjeni kandidati (tudi ob rocni izbiri) z drugimi kljuci istega ponudnika iz nabora kljucev. */
+async function shranjeni(root: string): Promise<Mozgani[]> {
+  const { kandidati } = await kandidatiAsistentke(root);
+  const vsi: Mozgani[] = [...kandidati];
+  for (const r of await rezervniKljuci(root).catch(() => [])) {
+    const glavni = vsi.find((k) => k.provider === r.ponudnik && !k.oznaka);
+    if (glavni && r.vrednost !== glavni.key) vsi.push({ ...glavni, key: r.vrednost, oznaka: r.oznaka });
+  }
+  return vsi;
+}
+
+/**
+ * Veriga asistentke: izbrani (pogovorBrain) prvi, nato shranjeni. Lasten streznik (custom, ne lokalni mozgani) je lastnikova izbira
+ * zasebnosti (naloga 38): pogovor ne gre k oblacnemu ponudniku. Z zaupno vsebino v oknu brez brezplacnih modelov.
+ */
+export async function verigaAsistentke(dir: string | undefined, izbrani: Mozgani, o: { zaupno?: boolean } = {}): Promise<Mozgani[]> {
+  const root = resolveDataDir(dir);
+  if (izbrani.provider === "custom" && izbrani.model !== ALIAS_LOKALNIH) return [izbrani];
+  const kandidati = (await shranjeni(root)).filter((k) => !(o.zaupno && jeBrezplacenModel(k.model)));
+  return verigaPreklopa(izbrani, kandidati, await urejenaVeriga(root));
+}
+
+/**
+ * Veriga tajnice: activeBrain prvi, nato shranjeni placljivi kljuci (vsebina klica nikoli brezplacnemu modelu, C6), lokalni mozgani
+ * Line (NALOGA-77) da, drug lasten streznik in OmniRoute ne (za klice samo z izrecno izbiro, keys.server.ts).
+ */
+export async function verigaKlica(dir?: string): Promise<Mozgani[]> {
+  const root = resolveDataDir(dir);
+  const glavni = await activeBrain(root);
+  if (glavni?.provider === "custom") return [glavni];
+  const kandidati = (await shranjeni(root)).filter(
+    (k) => !jeBrezplacenModel(k.model) && k.provider !== "omniroute" && (k.provider !== "custom" || k.model === ALIAS_LOKALNIH),
+  );
+  return verigaPreklopa(glavni, kandidati, await urejenaVeriga(root));
+}
+
+/** Prvi neizloceni v verigi klica (za poti, ki model izberejo enkrat, npr. osebno razumevanje). */
+export async function mozganiKlica(dir?: string): Promise<Mozgani | null> {
+  const v = await verigaKlica(dir);
+  return v.find((m) => !jeIzlocen(m)) ?? v[0] ?? null;
+}
+
+export type IzidPreklopa = RezultatPonudnika & { mozgani?: Mozgani; preklop?: boolean; novaIzlocitev?: Mozgani[] };
+
+/** Klic modela za tajnico po verigi. Vhod brez ponudnika in kljuca (te da veriga). */
+export async function klicKlica(dir: string | undefined, vhod: Omit<ProviderCall, "provider" | "model" | "key" | "project" | "location" | "naslov">): Promise<IzidPreklopa> {
+  const v = await verigaKlica(dir);
+  return klicPoVerigiZBesedilom(v, (m) => callProvider({ ...m, ...vhod } as ProviderCall));
+}
+
+/** Skupno: klic po verigi in zapis nadomestka; brez kandidatov enak izid kot brez mozganov. */
+export async function klicPoVerigiZBesedilom<M extends Mozgani>(v: readonly M[], klic: (m: M) => Promise<RezultatPonudnika>): Promise<IzidPreklopa> {
+  const izid = await klicPoVerigi(v, klic, { samoDostop: true, dnevnik: (x) => console.warn(`LINA PREKLOP: ${x}`) });
+  if (!izid) return { ok: false, sporocilo: "Ni vnesenega ključa, ki bi zdaj deloval.", vzrok: "kljuc" };
+  if (izid.preklop && izid.rezultat.ok) for (const p of v.slice(0, izid.indeks)) zabeleziNadomestek(p, izid.izbran);
+  return { ...izid.rezultat, mozgani: izid.izbran, preklop: izid.preklop, novaIzlocitev: izid.novaIzlocitev };
+}
+
+/** Besedilo za lastnika ob preklopu (enkrat na izlocitev; klicatelj ga pokaze samo ob novi izlocitvi). */
+export function besediloPreklopa(iz: Kandidat & { provider: keyof typeof IME_PONUDNIKA }, na: Kandidat & { provider: keyof typeof IME_PONUDNIKA }, vzrok: string | undefined, en: boolean): string {
+  const ime = (k: typeof iz) => `${IME_PONUDNIKA[k.provider]} ${k.model}`;
+  if (vzrok === "prijava") {
+    return en
+      ? `Google sign-in has expired - Lina is working through ${ime(na)}. Sign in again in Settings → Brains (»Sign in with Google«).`
+      : `Prijava Google je potekla - Lina dela prek ${ime(na)}. Prijavite se znova v Nastavitve → Možgani (»Prijava z Google«).`;
+  }
+  const zakaj = vzrok === "dobroimetje" ? (en ? "has no credit" : "nima dobroimetja") : en ? "key is not valid" : "ključ ne deluje";
+  return en ? `${ime(iz)} ${zakaj} - Lina is working through ${ime(na)}.` : `${ime(iz)}: ${zakaj} - Lina dela prek ${ime(na)}.`;
+}
+
+export { idKandidata };

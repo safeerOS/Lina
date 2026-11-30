@@ -7,6 +7,8 @@ import { casBesedilo, casBesediloEn, jeKoledarskaNamera, navodiloIzluscenja, odg
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
 import { activeBrain, pogovorBrain, razlogBrezAsistentke } from "./keys.server.ts";
 import { klicZNadomestnim, nacrtMozganov, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
+import { besediloPreklopa, klicPoVerigiZBesedilom, verigaAsistentke } from "./preklop-ponudnikov.server.ts";
+import { izlocitevVzrok } from "./preklop-ponudnikov.ts";
 import { idKandidata, rokPogovora } from "./izbira-mozganov.ts";
 import { IME_PONUDNIKA } from "./types.ts";
 import { randomBytes } from "node:crypto";
@@ -874,7 +876,16 @@ export async function asistentPogovor(
     callProvider({ ...(podatekVOknu ? brezBrezplacnih(b) : b), text: vhod.text, system: sistemGlavni, maxTokens: 1000, najvecZnakov: 4000, vsebinaKlica: false, timeoutMs: b.provider === "omniroute" ? 12_000 : rokPogovora(b.provider, b.model), zgornjiRokMs: rokPogovora(b.provider, b.model) });
   // NALOGA-42: ob 429/kvoti/5xx/roku naslednji kljuc iste ali vecje moci; spodnji rezervni poti (OmniRoute, slovenski) tedaj ne veljata
   const izbira = nacrt ? await klicZNadomestnim(nacrt, klicGlavni) : null;
-  let rezultat = izbira ? izbira.rezultat : await klicGlavni(brain);
+  // NALOGA-95: brez nacrta (rocna izbira, en kandidat, stikalo izklopljeno) ob napaki DOSTOPA (kljuc, potekla prijava, dobroimetje)
+  // naslednji shranjeni kljuc po verigi; prehodne napake ostanejo na spodnjih rezervnih poteh kot doslej. Vsiljen sibkejsi (naloga 49) ne.
+  let rezultat: Awaited<ReturnType<typeof klicGlavni>> & { povratek?: string };
+  if (izbira) rezultat = izbira.rezultat;
+  else if (vsiliKandidat !== undefined) rezultat = await klicGlavni(brain);
+  else {
+    const p = await klicPoVerigiZBesedilom(await verigaAsistentke(root, brain, { zaupno: podatekVOknu }), klicGlavni);
+    const iz = p.novaIzlocitev?.[0];
+    rezultat = p.ok && p.preklop && iz && p.mozgani ? { ...p, povratek: besediloPreklopa(iz, p.mozgani, izlocitevVzrok(iz), jezik === "en") } : p;
+  }
   if (!izbira && !rezultat.ok && brain.provider === "omniroute") {
     console.error("LINA POGOVOR NAPAKA GLAVNEGA MODELA:", rezultat.sporocilo, "model:", brain.model);
     // Samo preverjeno delujoči modeli, brez klicanja nedosegljivih virtualnih usmerjevalnikov
