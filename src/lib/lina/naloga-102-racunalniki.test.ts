@@ -326,6 +326,17 @@ describe("NALOGA-102: seznanitev racunalnik <-> racunalnik", () => {
   });
 });
 
+describe("NALOGA-102: odprte kode in vrsta so ene za proces", () => {
+  it("koda, odprta prek ene kopije modula, velja v drugi (strezniske funkcije in streznik asistentke)", async () => {
+    const drugi = await import("./racunalniki-mreza.server.ts?kopija=" + Date.now()) as typeof import("./racunalniki-mreza.server.ts");
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-n102-kop-"));
+    const { niz } = drugi.odpriKodoRacunalnika(dir, { naslov: "192.168.1.5", vrata: 8446, odtis: "ab".repeat(32) });
+    const { kodaRacunalnikaOdprta, porabiKodoRacunalnika } = await import("./racunalniki-mreza.server.ts");
+    assert.equal(kodaRacunalnikaOdprta(dir), true);
+    assert.equal(porabiKodoRacunalnika(dir, razberiKodoRacunalnika(niz)!.koda), true);
+  });
+});
+
 describe("NALOGA-102: razporeditev dela po shranjeni obremenitvi (brez omrezja)", () => {
   const lokalno = () => ({ ime: "Ta", jedra: 4, obremenitev5: 6, prostMb: 4000 });
   async function seznam(vnosi: Array<{ id: string; kljuc?: string; ob5?: number; starost?: number; dosegljiv?: boolean }>, zdaj: number) {

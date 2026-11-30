@@ -54,7 +54,10 @@ export async function shraniSeznanjeneRacunalnike(racunalniki: SeznanjenRacunaln
   await writeJson(root, DATOTEKA_MOJI_RACUNALNIKI, { racunalniki });
 }
 
-const vrstaSeznama = new Map<string, Promise<unknown>>();
+// NALOGA-102: kot stanje asistentke (asistent-telefon.server.ts, Symbol.for na globalThis) - modul se lahko nalozi vec kot enkrat
+// (strezniske funkcije prek dinamicnega uvoza, streznik asistentke staticno); vrsta in odprte kode morajo biti ene za proces
+const SKUPNO = globalThis as { [k: symbol]: unknown };
+const vrstaSeznama = (SKUPNO[Symbol.for("lina.racunalniki.vrsta")] ??= new Map<string, Promise<unknown>>()) as Map<string, Promise<unknown>>;
 
 /**
  * Naloga 87 (R1-9b): branje-sprememba-zapis seznama zaporedno na mapo podatkov (dodaj, odstrani, zapis preverbe stanja). Prej je preverba
@@ -228,7 +231,7 @@ export async function preveriStanjeOddaljenegaRacunalnika(
 export const ROK_KODE_RACUNALNIKA_MS = 10 * 60_000;
 const PREDPONA_KODE = "lina-racunalnik-1.";
 const KODA_RAC = /^[A-Za-z0-9_-]{22}$/;
-const odprteKode = new Map<string, { koda: string; do: number }>();
+const odprteKode = (SKUPNO[Symbol.for("lina.racunalniki.kode")] ??= new Map<string, { koda: string; do: number }>()) as Map<string, { koda: string; do: number }>;
 
 export type PodatkiKode = { naslov: string; vrata: number; odtis: string; koda: string };
 
