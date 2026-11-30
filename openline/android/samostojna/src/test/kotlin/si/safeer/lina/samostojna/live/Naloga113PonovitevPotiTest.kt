@@ -1,0 +1,99 @@
+package si.safeer.lina.samostojna.live
+
+import org.junit.jupiter.api.Test
+import si.safeer.lina.samostojna.DnevnikKlicev
+import si.safeer.lina.samostojna.GoogleZeton
+import si.safeer.lina.samostojna.KljucGemini
+import si.safeer.lina.samostojna.PomnilniskaShramba
+import si.safeer.lina.samostojna.ShranjevalnikKljuca
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * NALOGA-113: klic mora po zavrnitvi Vertexa (rokovanje WS 401/403 -> OkHttp onFailure brez onClosed, ali zaprtje po rokovanju)
+ * takoj poskusiti kljuc Gemini in ta seja mora zares delati (setup poslan, ne zaprta sama od sebe). Lazna fabrika vrne povezavo
+ * takoj, dogodke (onOpen/onError/onClose) pa sprozi preizkus POZNEJE, kot OkHttp na svoji niti.
+ */
+class Naloga113PonovitevPotiTest {
+    private class Vticnica(val url: String, val poslusalec: WsPoslusalec) : WsPovezava {
+        val poslano = CopyOnWriteArrayList<String>()
+        @Volatile var zaprta = false
+        override fun posiljiBesedilo(besedilo: String) { poslano += besedilo }
+        override fun zapri(koda: Int, razlog: String) { zaprta = true }
+        val vertex get() = url.contains("aiplatform")
+    }
+
+    private class Fabrika : WsFabrika {
+        val odprte = CopyOnWriteArrayList<Vticnica>()
+        override fun odpri(url: String, glave: Map<String, String>, poslusalec: WsPoslusalec): WsPovezava =
+            Vticnica(url, poslusalec).also { odprte += it }
+        fun cakaj(n: Int) { val t = System.currentTimeMillis() + 3000; while (odprte.size < n && System.currentTimeMillis() < t) Thread.sleep(5) }
+    }
+
+    private val kljuc = object : ShranjevalnikKljuca {
+        override fun shrani(kljuc: KljucGemini) {}
+        override fun preberi(): KljucGemini = KljucGemini("AIzaTestKljuc113000000000000000000000000")
+        override fun izbrisi() {}
+    }
+
+    private fun odjemalec(f: Fabrika) = GeminiLiveOdjemalec(
+        apiKljuc = kljuc,
+        googleZeton = GoogleZeton { "zeton-113" },
+        projekt = { "projekt-113" },
+        dnevnik = DnevnikKlicev(PomnilniskaShramba()),
+        wsFabrika = f,
+    )
+
+    private fun kljucDela(f: Fabrika) {
+        f.cakaj(2)
+        assertEquals(2, f.odprte.size, "po zavrnitvi Vertexa mora priti poskus s kljucem Gemini: ${f.odprte.map { it.url.take(40) }}")
+        val k = f.odprte[1]
+        assertTrue(!k.vertex, "drugi poskus je kljuc Gemini")
+        k.poslusalec.onOpen(k)
+        assertTrue(!k.zaprta, "seja s kljucem se ne sme zapreti sama (stanje ZAPRT ob ponovitvi)")
+        assertTrue(k.poslano.any { it.contains("\"setup\"") }, "setup poslan na seji s kljucem")
+        Thread.sleep(100)
+        assertEquals(2, f.odprte.size, "brez dodatnih povezav")
+    }
+
+    @Test
+    fun zavrnjenoRokovanjeVertexaMedPripravoPoskusiKljuc() {
+        val f = Fabrika()
+        val o = odjemalec(f)
+        o.pripraviKlic()
+        f.cakaj(1)
+        val v = f.odprte[0]
+        assertTrue(v.vertex, "prva pot je Vertex")
+        v.poslusalec.onError(java.net.ProtocolException("Expected HTTP 101 response but was '401 Unauthorized'"))
+        kljucDela(f)
+    }
+
+    @Test
+    fun zaprtjeVertexaPoRokovanjuPoskusiKljucInSejaZivi() {
+        val f = Fabrika()
+        val o = odjemalec(f)
+        o.pripraviKlic()
+        f.cakaj(1)
+        val v = f.odprte[0]
+        v.poslusalec.onOpen(v)
+        v.poslusalec.onClose(1008, "PERMISSION_DENIED")
+        kljucDela(f)
+    }
+
+    @Test
+    fun obePotiZavrnjeniNatankoDvaPoskusaBrezZanke() {
+        val f = Fabrika()
+        val o = odjemalec(f)
+        o.pripraviKlic()
+        f.cakaj(1)
+        f.odprte[0].poslusalec.onError(java.net.ProtocolException("401"))
+        f.cakaj(2)
+        val k = f.odprte[1]
+        k.poslusalec.onError(java.net.ProtocolException("403"))
+        // OkHttp ne poklice obeh, a lazna fabrika iz GeminiLiveOdjemalecTest ju: drugi dogodek iste vticnice ne sme ponoviti
+        k.poslusalec.onClose(1006, "")
+        Thread.sleep(150)
+        assertEquals(2, f.odprte.size, "Vertex + kljuc, nato konec (obe poti v premoru)")
+    }
+}

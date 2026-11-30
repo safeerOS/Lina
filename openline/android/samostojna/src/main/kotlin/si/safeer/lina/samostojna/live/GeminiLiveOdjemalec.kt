@@ -106,6 +106,8 @@ class GeminiLiveOdjemalec(
     
     private var ws: WsPovezava? = null
     private val isClosed = AtomicBoolean(false)
+    /** NALOGA-113: stevec poskusov povezave; konec starejse vticnice ne sprozi ponovitve. */
+    private val poskusi = java.util.concurrent.atomic.AtomicLong(0)
     private val stevecSistemskih = java.util.concurrent.atomic.AtomicLong(0)
     /** Enolicen id sistemskega zapisa (dva zapisa v isti milisekundi se sicer prepiseta). */
     private fun sistemskiId() = "sys-${System.currentTimeMillis()}-${stevecSistemskih.incrementAndGet()}"
@@ -150,6 +152,7 @@ class GeminiLiveOdjemalec(
     /** Ob dvigu klica: odpre sejo z modelom vnaprej, da je ob zacetku zvoka ze pripravljena. Napaka ni usodna (nastaviIzhod zacne znova). */
     fun pripraviKlic() {
         synchronized(vhodniMutex) {
+            poskusi.incrementAndGet() // zaprtje prejsnje seje ni napaka te poti
             ws?.zapri(1000, "Nov klic")
             ws = null
             stanje = StanjePovezave.POVEZUJE
@@ -253,8 +256,11 @@ class GeminiLiveOdjemalec(
         }
 
         val cleanUrl = if (jeApiKljuc) "wss://generativelanguage.googleapis.com/...key=SKRITO" else url
+        val poskus = poskusi.incrementAndGet()
 
         val listener = object : WsPoslusalec {
+            private val koncana = AtomicBoolean(false)
+
             override fun onOpen(povezava: WsPovezava) {
                 val sendSetup = synchronized(vhodniMutex) {
                     if (isClosed.get() || stanje == StanjePovezave.ZAPRT) {
@@ -334,7 +340,6 @@ class GeminiLiveOdjemalec(
             }
 
             override fun onError(napaka: Throwable) {
-                if (!isClosed.get()) izbiraPoti.neuspeh(pot)
                 val msg = napaka.message ?: napaka.javaClass.simpleName
                 val varnoSporocilo = maskirajSkrivnosti(msg)
                 dnevnik.dodaj(si.safeer.lina.samostojna.ZapisKlica(
@@ -345,9 +350,8 @@ class GeminiLiveOdjemalec(
                     povzetek = "Napaka povezave: $varnoSporocilo",
                     prepis = ""
                 ))
-                synchronized(vhodniMutex) {
-                    stanje = StanjePovezave.ZAPRT
-                }
+                // NALOGA-113: zavrnjeno rokovanje (npr. Vertex 401/403) OkHttp javi samo z onFailure, brez onClosed - prej brez ponovitve
+                konecVticnice()
             }
 
             override fun onClose(koda: Int, razlog: String) {
@@ -363,13 +367,22 @@ class GeminiLiveOdjemalec(
                     povzetek = "Zaprto (koda $koda): $textRazlog",
                     prepis = ""
                 ))
-                if (!isClosed.get()) izbiraPoti.neuspeh(pot)
-                synchronized(vhodniMutex) {
-                    stanje = StanjePovezave.ZAPRT
+                konecVticnice()
+            }
+
+            /**
+             * NALOGA-113: prvi konec TE vticnice (napaka ali zaprtje; OkHttp poklice enega, lazne fabrike oba) kaznuje pot in enkrat ponovi
+             * na naslednjo (pot v premoru -> brez zanke). Stanje POVEZUJE, ne ZAPRT: onOpen nove seje bi se sicer zaprl sam. Stara
+             * vticnica (nov poskus ali nov klic je ze tekel) ne spremeni nicesar.
+             */
+            private fun konecVticnice() {
+                if (!koncana.compareAndSet(false, true) || poskus != poskusi.get()) return
+                val ponovi = synchronized(vhodniMutex) {
+                    val p = !isClosed.get()
+                    stanje = if (p) StanjePovezave.POVEZUJE else StanjePovezave.ZAPRT
+                    p
                 }
-                if (!isClosed.get()) {
-                    poskusiPovezavo(true)
-                }
+                if (ponovi) { izbiraPoti.neuspeh(pot); poskusiPovezavo(true) }
             }
         }
 
@@ -396,7 +409,8 @@ class GeminiLiveOdjemalec(
                 prepis = ""
             ))
             synchronized(vhodniMutex) {
-                stanje = StanjePovezave.ZAPRT
+                // NALOGA-113: ob ponovitvi POVEZUJE, sicer se onOpen nove seje zapre sam
+                stanje = if (!zacasnaNapaka && !isClosed.get()) StanjePovezave.POVEZUJE else StanjePovezave.ZAPRT
             }
             if (!zacasnaNapaka) poskusiPovezavo(true) // ponovitev enkrat
             else dnevnik.dodaj(si.safeer.lina.samostojna.ZapisKlica(
