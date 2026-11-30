@@ -4,6 +4,8 @@
  * stalni posnetek, sinteza je presegla mejo zahteve 3,5 s in klicatelj je slisal tisino + »Trenutek«. Zdaj sta
  * odgovora »samo material« in »nic znanega« stalna posnetka. Brez pravega omrezja; komentarji brez sumnikov.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";

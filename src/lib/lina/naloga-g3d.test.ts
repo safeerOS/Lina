@@ -3,6 +3,8 @@
  * klic pa se je prekinil pri deseti zahtevi (meja preizkusnega racuna Twilio). Tisina po govoru v sekundah,
  * varovalka proti rezanju nedokoncanega izreka, manj zahtev na klic. Brez pravega omrezja; komentarji brez sumnikov.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -147,7 +149,7 @@ describe("naloga G3d: tisina po govoru", { concurrency: 1 }, () => {
     // Razred A (23. 11. 2026): potek konca klica G4g (lastnik 11. 11. 2026, AGENTS.md »Potek konca klica (G4g)« in »Telefonska
     // stevilka klicatelja«): Lina vprasa kolicino, rok in telefon SAMO ob skriti stevilki, potrditev je na koncu, e-poste
     // klicatelja in casa povratnega klica ne vprasa vec. Zato klic s skrito stevilko; 2 s za e-posto preverja tabela zgoraj.
-    // Ta podrobni potek izbere LINA_PODROBNI_POTEK=1 (pravila.server.ts podrobniPotek); privzeti je kratek zakljucek (14. 11. 2026).
+    // Ta podrobni potek izbere LINA_PODROBNI_POTEK=1, ki ga nastavi uvoz preizkus-podrobni-potek.ts na vrhu datoteke (pravila.server.ts podrobniPotek); privzeti je kratek zakljucek (14. 11. 2026).
     const skrita = "anonymous";
     const koraki: Array<[string, string, string]> = [
       // izrek klicatelja, kaj Lina nato caka, pricakovana tisina

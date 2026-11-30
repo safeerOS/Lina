@@ -4,6 +4,8 @@
  * Lina vljudno prosi enkrat in naslov razlocno izgovori; ce je klicatelj e-posto ze omenil, se nanjo sklicuje. Predlog naslova
  * s strani podjetja velja sele po potrditvi in ne prepise vpisanega. Brez omrezja; samo izmisljeni podatki.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";

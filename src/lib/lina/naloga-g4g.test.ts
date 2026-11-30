@@ -5,6 +5,8 @@
  * podjetja (naslov izgovori), pove, da bomo poklicali, ce bomo potrebovali dodatne informacije, in se zahvali.
  * Klicateljeve e-poste in casa povratnega klica Lina ne sprasuje vec. Brez omrezja; samo izmisljeni podatki.
  */
+// Naloga 98: podroben potek iz preizkusa samega, ne iz okolja zaganjalnika (uvoz mora biti prvi).
+import "./preizkus-podrobni-potek.ts";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
