@@ -957,26 +957,33 @@ class LinaPogovorPogled(
         val obvestilo = ObvestiloUpravljanja(a, o.naloga) { zanka.ustavi() }
         val vir = AdbZaslonVir(a) { zanka.jeUstavljena }
         zanka = si.safeer.lina.samostojna.mika.ZankaUpravljanja(odjemalec, vir, { obvestilo.potrdi(it) },
-            vklopljeno = { UpravljanjeAplikacij.vklopljeno(a) && !UpravljanjeAplikacij.klicTece(a) })
+            vklopljeno = { UpravljanjeAplikacij.vklopljeno(a) && !UpravljanjeAplikacij.klicTece(a) },
+            sistemska = { UpravljanjeAplikacij.sistemska(a, it) })
         if (!UpravljanjeAplikacij.tekoca.compareAndSet(null, zanka)) return
-        obvestilo.zacni()
+        // Napaka obvestila ne sme pustiti zasedene zanke za ves proces (ponovni pregled 114a, 4).
+        if (runCatching { obvestilo.zacni() }.isFailure) { runCatching { obvestilo.koncaj(null) }; UpravljanjeAplikacij.tekoca.compareAndSet(zanka, null); return }
         Thread({
             var porocilo: String? = null
+            var zaObvestilo: String? = null
             try {
-                porocilo = try {
-                    ObvestiloUpravljanja.porocilo(a, zanka.zazeni(o.naloga, o.vnosLastnika))
+                try {
+                    val p = zanka.zazeni(o.naloga, o.vnosLastnika)
+                    porocilo = ObvestiloUpravljanja.porocilo(a, p)
+                    zaObvestilo = ObvestiloUpravljanja.porocilo(a, p, sPovzetkom = false)
                 } catch (e: Exception) {
-                    a.getString(R.string.app_ctrl_res_failed)
+                    porocilo = a.getString(R.string.app_ctrl_res_failed)
                 }
             } finally {
-                obvestilo.koncaj(porocilo)
                 UpravljanjeAplikacij.tekoca.compareAndSet(zanka, null)
+                runCatching { obvestilo.koncaj(zaObvestilo ?: porocilo) }
             }
             val besedilo = porocilo ?: a.getString(R.string.app_ctrl_res_failed)
             glavna.post {
                 // Porocilo (s povzetkom z zaslona) ostane samo v tem pogovoru: ne v trajni pogovor in ne v sinhronizacijo.
                 // Na niti pogovora (kot povej), da se zgodovina Asistenta ne spreminja socasno.
-                runCatching { nit.execute { asist.zapisiUpravljanje(besedilo) } } // izvajalec je po zaprtju pogleda lahko ustavljen
+                // Trenutni Asistent (ob menjavi kljuca ali dneva je lahko nov; ponovni pregled 114a, 5); na niti pogovora kot povej.
+                val cilj = asistent ?: asist
+                runCatching { nit.execute { cilj.zapisiUpravljanje(besedilo) } }
                 if (a.isFinishing) return@post
                 sporocila += true to besedilo
                 osvezi()

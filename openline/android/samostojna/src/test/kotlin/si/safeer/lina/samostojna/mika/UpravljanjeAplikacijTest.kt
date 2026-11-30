@@ -328,9 +328,14 @@ class UpravljanjeAplikacijTest {
 
     @Test
     fun `globoko drevo ne podre razclenitve`() {
-        val xml = "<?xml version='1.0'?><hierarchy>" + "<node class='a.B' package='com.primer.app' bounds='[0,0][1080,2400]'>".repeat(400) +
-            "</node>".repeat(400) + "</hierarchy>"
-        assertNotNull(DrevoZaslona.razclenji(xml))
+        val xml = "<?xml version='1.0'?><hierarchy>" + "<node class='a.B' package='com.primer.app' bounds='[0,0][1080,2400]'>".repeat(20_000) +
+            "</node>".repeat(20_000) + "</hierarchy>"
+        // nit z majhnim skladom: brez meje globine rekurzija podre nit (StackOverflowError)
+        var izid: Result<Zaslon?>? = null
+        val t = Thread(null, { izid = runCatching { DrevoZaslona.razclenji(xml) } }, "globina", 256 * 1024)
+        t.start(); t.join()
+        assertTrue(izid?.isSuccess == true, "razclenitev: ${izid?.exceptionOrNull()}")
+        assertNotNull(izid!!.getOrNull())
         assertNull(DrevoZaslona.razclenji("<?xml version='1.0'?><hierarchy><node package='a.b' bounds='[0,0][99999999999,1]'/></hierarchy>"))
     }
 
@@ -342,5 +347,68 @@ class UpravljanjeAplikacijTest {
         a1.zapisiUpravljanje("končano")
         val a2 = Asistent(LazenModel { _, _ -> "ok" }, "S", seja = si.safeer.lina.samostojna.ZgodovinaSeje(disk), zdaj = { cas.plusMinutes(5) })
         assertTrue(a2.zadnjiObratPoOrodjih)
+    }
+
+    // --- ponovni pregled 114a ---
+
+    @Test
+    fun `brez potrditve samo v znani aplikaciji`() {
+        val znani = setOf("com.android.settings")
+        val nast = zaslon("com.android.settings", el(1, "Zaslon", paket = "com.android.settings"))
+        assertEquals(Odlocitev.Dovoli, VrataDejanj.oceni(Dejanje.Tap(1), nast, false, znani))
+        val tuja = zaslon("com.primer.app", el(1, "Naprej", paket = "com.primer.app"), el(2, "Plаčaj", paket = "com.primer.app"))
+        assertTrue(VrataDejanj.oceni(Dejanje.Tap(1), tuja, false, znani) is Odlocitev.Potrdi, "neznana aplikacija")
+        assertTrue(VrataDejanj.oceni(Dejanje.Tap(2), tuja, false, znani) is Odlocitev.Potrdi, "homoglif (kirilični a)")
+        val polje = zaslon("com.primer.app", el(1, "", paket = "com.primer.app", polje = true, opis = "Ime"))
+        assertTrue(VrataDejanj.oceni(Dejanje.Vnos(1, "abc"), polje, false, znani) is Odlocitev.Potrdi, "vnos v neznani aplikaciji")
+    }
+
+    @Test
+    fun `znanje velja samo za sistemsko aplikacijo`() {
+        val zn = ZnanjeAplikacij { ime -> File("src/main/resources/mika/znanje/$ime.md").takeIf { it.isFile }?.readText() }
+        val dom = zaslon("com.android.launcher", el(1, "Domov", paket = "com.android.launcher"))
+        val m = LazenModel { _, n -> if (n == 1) "[[dejanje: odpri com.android.settings]]" else "[[dejanje: konec | ]]" }
+        val vprasano = mutableListOf<Potrditev>()
+        val vir = LazenZaslon(dom)
+        ZankaUpravljanja(m, vir, { vprasano += it; false }, znanje = zn, sistemska = { false }, premor = {}).zazeni("x", "x")
+        assertEquals(1, vprasano.size, "ponarejen paket z imenom Nastavitev ni znan")
+        val m2 = LazenModel { _, n -> if (n == 1) "[[dejanje: odpri com.android.settings]]" else "[[dejanje: konec | ]]" }
+        val vir2 = LazenZaslon(dom)
+        ZankaUpravljanja(m2, vir2, { false }, znanje = zn, sistemska = { true }, premor = {}).zazeni("x", "x")
+        assertEquals(1, vir2.ukazi.size)
+    }
+
+    @Test
+    fun `nfkc - siroki znaki ne skrijejo placila`() {
+        val xml = "<?xml version='1.0'?><hierarchy><node class='a.B' package='com.android.settings' bounds='[0,0][1080,2400]'>" +
+            "<node text='Ｐａｙ ｎｏｗ' class='android.widget.Button' package='com.android.settings' clickable='true' bounds='[0,100][500,200]'/></node></hierarchy>"
+        val z = DrevoZaslona.razclenji(xml)!!
+        assertEquals(Tveganje.PLACILO, (VrataDejanj.oceni(Dejanje.Tap(1), z, false, setOf("com.android.settings")) as Odlocitev.Potrdi).tveganje)
+    }
+
+    @Test
+    fun `zanikanje v obe smeri in tipografski apostrof`() {
+        assertFalse(VrataDejanj.zasebnoDovoljeno("don\u2019t read my messages"))
+        assertFalse(VrataDejanj.zasebnoDovoljeno("Sporočil ne beri, nastavi budilko"))
+        assertFalse(VrataDejanj.zasebnoDovoljeno("nastavi budilko brez e-pošte"))
+        assertTrue(VrataDejanj.zasebnoDovoljeno("preberi zadnje sporočilo od Ane"))
+        val domov = zaslon("com.android.launcher", el(1, "Domov", paket = "com.android.launcher"))
+        assertEquals(Odlocitev.Dovoli, VrataDejanj.oceni(Dejanje.Odpri("com.whatsapp"), domov, true, setOf("com.whatsapp")))
+        assertTrue(VrataDejanj.oceni(Dejanje.Odpri("com.whatsapp"), domov, false, setOf("com.whatsapp")) is Odlocitev.Zavrni)
+    }
+
+    @Test
+    fun `meje s prelivom ne dajo tapa na zaslonu`() {
+        val z = zaslon("com.android.settings", el(1, "Zaslon", paket = "com.android.settings",
+            meje = listOf(Int.MIN_VALUE, Int.MIN_VALUE, Int.MIN_VALUE + 2000, Int.MIN_VALUE + 2000)))
+        assertTrue(VrataDejanj.oceni(Dejanje.Tap(1), z, false, setOf("com.android.settings")) is Odlocitev.Zavrni)
+    }
+
+    @Test
+    fun `telefonska stevilka z razlicnimi locili`() {
+        for (n in listOf("041 / 234 567", "041.234.567", "041\u2013234\u2013567", "+386 41 234 567")) {
+            val z = zaslon("com.android.settings", el(1, n, paket = "com.android.settings"))
+            assertEquals(Tveganje.KLIC, (VrataDejanj.oceni(Dejanje.Tap(1), z, false, setOf("com.android.settings")) as Odlocitev.Potrdi).tveganje, n)
+        }
     }
 }

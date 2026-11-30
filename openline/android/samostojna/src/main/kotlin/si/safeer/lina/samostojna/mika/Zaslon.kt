@@ -33,7 +33,8 @@ data class ElementZaslona(
     /** Ali je element znotraj spletnega pogleda (WebView): vsebino napiše spletna stran. */
     val vSpletnemPogledu: Boolean,
 ) {
-    val sredina: Pair<Int, Int> get() = (meje[0] + meje[2]) / 2 to (meje[1] + meje[3]) / 2
+    /** Sredina v Long (meje poroča aplikacija; seštevek Int bi se prelil; ponovni pregled 114a, 6). */
+    val sredina: Pair<Int, Int> get() = ((meje[0].toLong() + meje[2]) / 2).toInt() to ((meje[1].toLong() + meje[3]) / 2).toInt()
     /** Viden napis (besedilo in opis brez id): prazen = koda ne ve, kaj element je (slepi pregled 114a, 1). */
     val vidniNapis: String get() = listOf(besedilo, opis).filter { it.isNotBlank() }.joinToString(" ")
     /** Napis za odločitev o tveganju (besedilo, opis, id), male črke. */

@@ -54,10 +54,17 @@ object VrataDejanj {
     )
 
     /** Ali lastnikovo besedilo naloge izrecno omenja sporočila ali e-pošto (odloči koda iz lastnikovega vnosa, nikoli model). */
-    fun zasebnoDovoljeno(nalogaLastnika: String): Boolean = ZASEBNO.containsMatchIn(nalogaLastnika) && !ZANIKANO.containsMatchIn(nalogaLastnika)
+    fun zasebnoDovoljeno(nalogaLastnika: String): Boolean {
+        val t = DrevoZaslona.enaVrstica(nalogaLastnika, 2000).replace('\u2019', '\'').replace('\u02BC', '\'')
+        // ob dvomu ne: zanikanje pred ali za temo (ponovni pregled 114a, 2)
+        return ZASEBNO.containsMatchIn(t) && !ZANIKANO.containsMatchIn(t) && !ZANIKANO_ZA.containsMatchIn(t)
+    }
 
     /** »ne beri sporočil«, »brez e-pošte«: zanikanje ni dovoljenje (slepi pregled 114a, 10). */
-    private val ZANIKANO = Regex("(?iu)(?<![\\p{L}])(ne|nikar|brez|don'?t|do not|not|never)(?![\\p{L}])[^.!?\\n]{0,25}(sporo|sms|mail|po[šs]t|messag|whatsapp|viber|telegram|signal)")
+    private const val NE = "(ne|nikar|brez|razen|don'?t|do not|not|never|no|without|ohne|nicht|skip|ignore|izogib\\p{L}*)"
+    private const val TEMA = "(sporo|sms|mail|po[šs]t|messag|whatsapp|viber|telegram|signal|nachricht|mensaj|messagg)"
+    private val ZANIKANO = Regex("(?iu)(?<![\\p{L}])$NE(?![\\p{L}])[^.!?\\n]{0,25}$TEMA")
+    private val ZANIKANO_ZA = Regex("(?iu)$TEMA[^.!?\\n]{0,25}(?<![\\p{L}])$NE(?![\\p{L}])")
     private val ZASEBNO = Regex("(?iu)sporo[čc]il|\\bsms|e-?po[šs]t|\\be-?mail|\\bgmail|whatsapp|viber|messenger|telegram|\\bsignal\\b|\\bmessages?\\b")
 
     private fun besede(seznam: List<String>, cela: Boolean): Regex = Regex(
@@ -74,7 +81,7 @@ object VrataDejanj {
         Tveganje.KLIC to listOf(besede(listOf("pokliči", "poklici", "kliči", "klici", "call", "dial", "videoklic", "anruf", "llamar", "appeler", "chiama"), cela = false),
             besede(listOf("klic"), cela = true),
             // telefonska številka (vsaj 9 števk) v napisu: tap pogosto pokliče
-            Regex("(?<!\\d)\\+?\\d(?:[ ()/-]?\\d){8,}(?!\\d)")),
+            Regex("(?<!\\d)\\+?\\d(?:[ ()/.\\-\u2013\u2014]{0,3}\\d){8,}(?!\\d)")),
         Tveganje.POSILJANJE to listOf(
             besede(listOf("pošlj", "poslj", "send", "objav", "reply", "share", "posreduj", "forward", "oddaj", "submit", "komentir", "comment", "publish", "tweet",
                 "senden", "absenden", "teilen", "enviar", "compartir", "envoy", "partag", "invia", "condividi"), cela = false),
@@ -162,6 +169,9 @@ object VrataDejanj {
                     return Odlocitev.Potrdi(kontekst, cilj)
                 }
                 if (el.vidniNapis.isBlank() || el.vSpletnemPogledu) return Odlocitev.Potrdi(Tveganje.NEZNANO, cilj)
+                // Brez potrditve samo v aplikacijah z znanjem (sistemske Nastavitve, Koledar, Ura); v vseh drugih napis nadzira aplikacija
+                // ali stran (homoglifi, jeziki, ki jih seznam ne pozna), zato vsak tap potrdi lastnik (ponovni pregled 114a, 1).
+                if (z.paket !in znani || el.paket !in znani) return Odlocitev.Potrdi(Tveganje.NEZNANO, cilj)
                 return Odlocitev.Dovoli
             }
             is Dejanje.Vnos -> {
@@ -171,7 +181,7 @@ object VrataDejanj {
                 val cilj = el.napis.take(80)
                 if (captcha) return Odlocitev.Potrdi(Tveganje.CAPTCHA, cilj)
                 if (el.geslo || PRAVILA.first { it.first == Tveganje.PRIJAVA }.second.any { it.containsMatchIn(el.napis) }) return Odlocitev.Potrdi(Tveganje.PRIJAVA, cilj)
-                if (el.vSpletnemPogledu) return Odlocitev.Potrdi(Tveganje.NEZNANO, cilj)
+                if (el.vSpletnemPogledu || z.paket !in znani || el.paket !in znani) return Odlocitev.Potrdi(Tveganje.NEZNANO, cilj)
                 return Odlocitev.Dovoli
             }
             else -> return Odlocitev.Dovoli

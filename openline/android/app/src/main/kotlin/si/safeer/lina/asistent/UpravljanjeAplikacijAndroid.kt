@@ -45,6 +45,10 @@ object UpravljanjeAplikacij {
     val tekoca = AtomicReference<ZankaUpravljanja?>(null)
     /** Orodje je na voljo asistentki: stikalo vklopljeno IN lupina ADB seznanjena (sicer zaslona ni mogoce brati). */
     fun naVoljo(c: Context): Boolean = vklopljeno(c) && ShellLauncher.isPaired(c)
+    /** Znanje velja samo za sistemsko aplikacijo z istim imenom paketa. */
+    fun sistemska(c: Context, paket: String): Boolean = runCatching {
+        (c.packageManager.getApplicationInfo(paket, 0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+    }.getOrDefault(false)
     fun klicTece(c: Context): Boolean = runCatching { c.getSystemService(TelecomManager::class.java).isInCall }.getOrDefault(true)
 }
 
@@ -228,7 +232,8 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
         }
 
         /** Poročilo ob koncu: sestavi ga koda; povzetek modela je nezaupan in je v navedku. */
-        fun porocilo(c: Context, p: PorociloUpravljanja): String {
+        /** [sPovzetkom] = false za obvestilo: povzetek z zaslona ne gre v obvestila (berejo jih poslušalci obvestil; ponovni pregled 114a, 3). */
+        fun porocilo(c: Context, p: PorociloUpravljanja, sPovzetkom: Boolean = true): String {
             val izid = c.getString(when (p.izid) {
                 IzidUpravljanja.KONCANO -> R.string.app_ctrl_res_done
                 IzidUpravljanja.USTAVLJENO -> R.string.app_ctrl_res_stopped
@@ -240,7 +245,7 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
                 IzidUpravljanja.NAPAKA_ZASLONA, IzidUpravljanja.NAPAKA_MODELA -> R.string.app_ctrl_res_failed
             })
             val osnova = c.getString(R.string.app_ctrl_report, izid, p.koraki, (p.ms / 1000).toInt(), p.obratiModela, p.zetoniOcena)
-            return if (p.povzetek.isBlank()) osnova else osnova + "\n" + c.getString(R.string.app_ctrl_summary, p.povzetek)
+            return if (p.povzetek.isBlank() || !sPovzetkom) osnova else osnova + "\n" + c.getString(R.string.app_ctrl_summary, p.povzetek)
         }
     }
 }

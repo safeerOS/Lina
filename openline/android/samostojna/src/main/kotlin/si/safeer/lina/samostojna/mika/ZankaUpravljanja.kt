@@ -49,10 +49,14 @@ class ZankaUpravljanja(
     private val najvecMs: Long = NAJVEC_MS,
     private val zdaj: () -> Long = { System.currentTimeMillis() },
     private val premor: (Long) -> Unit = { Thread.sleep(it) },
+    /** Ali je paket sistemska aplikacija (Android: FLAG_SYSTEM). Znanje velja samo zanjo: ime paketa ni rezervirano (ponovni pregled 114a, 6). */
+    private val sistemska: (String) -> Boolean = { true },
 ) {
     private val ustavljeno = AtomicBoolean(false)
     /** Aplikacije z znanjem: odprejo se brez potrditve (druge potrdi lastnik). */
-    private val znani: Set<String> by lazy { runCatching { znanje.nalozene.flatMap { it.paketi }.toSet() }.getOrDefault(emptySet()) }
+    private val znani: Set<String> by lazy {
+        runCatching { znanje.nalozene.flatMap { it.paketi }.filter { p -> runCatching { sistemska(p) }.getOrDefault(false) }.toSet() }.getOrDefault(emptySet())
+    }
     private fun vklop(): Boolean = runCatching { vklopljeno() }.getOrDefault(false)
 
     /** »Ustavi«: dosegljivo iz katere koli niti; zanka se ustavi pred naslednjim klicem modela ali dejanjem. */
@@ -169,7 +173,7 @@ class ZankaUpravljanja(
         appendLine("Korak ${korak + 1} od $najvecKorakov.")
         if (dnevnik.isNotEmpty()) appendLine("Dosedanja dejanja: ${dnevnik.takeLast(12).joinToString("; ")}")
         appendLine("Izid zadnjega dejanja: $zadnjiIzid")
-        znanje.za(z.paket)?.let { appendLine("Znanje o aplikaciji (${it.ime}):\n${it.besedilo}") }
+        znanje.za(z.paket)?.takeIf { z.paket in znani }?.let { appendLine("Znanje o aplikaciji (${it.ime}):\n${it.besedilo}") }
         // Lina, sistemska vrstica (obvestila s kodami), dovoljenja: drevo ne gre modelu (slepi pregled 114a, 2).
         if (z.paketi.any { VrataDejanj.jeZascitena(it) }) {
             append("Na zaslonu je zaščiteno okno (Lina ali sistem), vsebina ni prikazana. Odpri aplikacijo za nalogo ali uporabi nazaj.")
