@@ -480,6 +480,9 @@ class DialerActivity : Activity() {
         connectionText.setOnClickListener {
             if (si.safeer.lina.shell.TajnicaZdravje.skupno(this) == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA) {
                 si.safeer.lina.shell.TajnicaZdravje.prvaNapaka(this)?.let { odpriResitevZdravja(it.name) }
+            } else if (si.safeer.lina.shell.TajnicaZdravje.nadomestek(this) != null) {
+                // NALOGA-105: »prek nadomestka ... Tapnite za popravek« odpre kljuce in prijavo Google
+                odpriNastavitveKljucev()
             }
         }
         stepRole = Step(findViewById(R.id.stepRole), 1, getString(R.string.step_role_title))
@@ -707,6 +710,7 @@ class DialerActivity : Activity() {
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.PRIJAVA_GOOGLE_POTEKLA,
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.PRIJAVA_GOOGLE_KMALU,
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.MOZGANI_NISO_NASTAVLJENI,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.KLJUC_GEMINI_NE_DELUJE,
             -> odpriNastavitveKljucev()
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.KLJUC_ADB_PREKLICAN,
             si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.ZVOK_KLICA_NI_NASTAVLJEN,
@@ -1250,6 +1254,7 @@ class DialerActivity : Activity() {
         val isDefault = getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_DIALER)
         val pcConnected = GatewayRuntime.isConnected()
         val localReady = si.safeer.lina.telecom.SamostojnaPripravljenost.jePripravljena(this)
+        val nadomestek = si.safeer.lina.shell.TajnicaZdravje.besediloNadomestka(this)
         
         val host = config.wsUrl.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: config.wsUrl
         val (color, text) = when {
@@ -1259,6 +1264,8 @@ class DialerActivity : Activity() {
                 R.color.bad to (si.safeer.lina.shell.TajnicaZdravje.besediloStanja(this) ?: getString(R.string.zdravje_napaka))
             pcConnected -> R.color.live to getString(R.string.lina_answers_pc)
             !isDefault -> R.color.bad to getString(R.string.lina_silent_no_role)
+            // NALOGA-105: glavna pot (prijava Google ali kljuc Gemini) ne dela, klic dela prek druge - zeleno, z besedilom nadomestka
+            localReady && nadomestek != null -> R.color.live to nadomestek
             localReady -> R.color.live to getString(R.string.lina_answers_local)
             else -> R.color.line to getString(R.string.lina_silent_no_key)
         }

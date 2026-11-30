@@ -126,6 +126,10 @@
     <string name="zdravje_google_potekla">La recepcionista no puede atender llamadas: su inicio de sesión de Google ha caducado. Toque para iniciar sesión de nuevo.</string>
     <string name="zdravje_google_kmalu">Su inicio de sesión de Google caduca en menos de un día. Toque para iniciar sesión de nuevo.</string>
     <string name="zdravje_mozgani">La recepcionista no tiene IA configurada (inicio de sesión de Google o clave). Toque para configurarla.</string>
+    <string name="zdravje_nadomestek">Lina atiende llamadas mediante la alternativa (%1$s) porque %2$s no funciona. Toque para solucionarlo.</string>
+    <string name="zdravje_kljuc_gemini">La recepcionista no puede atender llamadas: la clave de Gemini fue rechazada. Toque para introducir una clave nueva o iniciar sesión en Google.</string>
+    <string name="zdravje_pot_google">el inicio de sesión de Google</string>
+    <string name="zdravje_pot_gemini">la clave de Gemini</string>
     <string name="zdravje_adb_preklican">Android revocó la clave de Lina: el audio de llamadas solo funciona hasta que termine la sesión. Toque para vincular de nuevo.</string>
     <string name="zdravje_adb_preklican_stanje">Clave revocada: el audio de llamadas solo funciona hasta que termine la sesión. Toque Vincular de nuevo.</string>
     <string name="zdravje_vloga">Lina no es la aplicación de teléfono predeterminada y no puede atender llamadas. Toque para solucionarlo.</string>
