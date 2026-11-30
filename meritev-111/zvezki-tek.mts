@@ -69,7 +69,8 @@ for (const v of izbor) {
   const napaka = "napaka" in r ? r : null;
   const niVVirih = !napaka && "niVVirih" in r && r.niVVirih;
   const besedilo = !napaka && "besedilo" in r ? r.besedilo : "";
-  const stopnja = napaka ? "napaka" : !zadetki.length ? "iskanje" : !niVVirih ? "odgovor" : surovo !== null && surovo.trim().replace(/[\s.!]+$/, "").toUpperCase() === OZNAKA_NI_V_VIRIH ? "model" : "preverba";
+  // »iskanje« = model ni bil klican (zadetki zgoraj so samo STROGI; po popravku 111 je se sprosceno iskanje)
+  const stopnja = napaka ? "napaka" : !niVVirih ? "odgovor" : surovo === null ? "iskanje" : surovo !== null && surovo.trim().replace(/[\s.!]+$/, "").toUpperCase() === OZNAKA_NI_V_VIRIH ? "model" : "preverba";
   zapisi(IZID, {
     id: v.id, skupina: v.skupina, vprasanje: v.vprasanje, zadetkov: zadetki.length, zlatiPoslan, stopnja, niVVirih,
     pravilen: v.skupina === "E" ? niVVirih : !niVVirih && !napaka && ujemaKljuc(besedilo, v.kljuc),

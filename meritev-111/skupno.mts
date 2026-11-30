@@ -4,7 +4,7 @@
 // - ID projekta se prebere ob teku iz lastnikovih nastavitev Line (N111_PONUDNIKI) in se v vsakem izpisu zakrije (skrij()).
 import { existsSync, mkdirSync, readFileSync, appendFileSync } from "node:fs";
 import path from "node:path";
-import { setupOwner } from "../src/lib/lina/auth.server.ts";
+import { loginOwner, setupOwner } from "../src/lib/lina/auth.server.ts";
 import { saveBrain } from "../src/lib/lina/keys.server.ts";
 import { savePravila } from "../src/lib/lina/pravila.server.ts";
 
@@ -16,7 +16,9 @@ function obvezno(ime: string): string {
 
 export const MAPA = obvezno("N111_MAPA");
 if (path.resolve(obvezno("LINA_DATA")) !== path.resolve(MAPA)) throw new Error("LINA_DATA mora biti enak N111_MAPA");
-if (existsSync(path.join(MAPA, "auth.json"))) throw new Error("mapa meritve ni nova (auth.json obstaja)");
+/** N111_NADALJUJ=1: ista mapa meritve se sme znova uporabiti (npr. ze pripravljeni stalni posnetki Gather); sicer mora biti nova. */
+const NADALJUJ = process.env.N111_NADALJUJ === "1" && existsSync(path.join(MAPA, "auth.json"));
+if (!NADALJUJ && existsSync(path.join(MAPA, "auth.json"))) throw new Error("mapa meritve ni nova (auth.json obstaja)");
 mkdirSync(MAPA, { recursive: true });
 obvezno("GOOGLE_APPLICATION_CREDENTIALS");
 
@@ -64,6 +66,7 @@ const GESLO = "n111-meritev-geslo-3011";
 
 /** Lastnik in mozgani Vertex v novi mapi; tople povezave izklopljene (gredo mimo globalThis.fetch, opazanje 0003). */
 export async function pripravi(): Promise<string> {
+  if (NADALJUJ) return loginOwner(GESLO, MAPA);
   const token = await setupOwner(GESLO, MAPA);
   await savePravila({ toplePovezave: false }, token, MAPA);
   await saveBrain({ provider: "vertex", model: MODEL, project: PROJEKT, location: LOKACIJA }, token, MAPA);
@@ -74,17 +77,4 @@ export function zapisi(datoteka: string, zapis: unknown): void {
   appendFileSync(datoteka, skrij(JSON.stringify(zapis)) + "\n");
 }
 
-/** Wilsonov 95-% interval za delez k/n. */
-export function wilson(k: number, n: number): [number, number] {
-  if (!n) return [0, 1];
-  const z = 1.96, p = k / n, d = 1 + (z * z) / n;
-  const c = (p + (z * z) / (2 * n)) / d, h = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / d;
-  return [Math.max(0, c - h), Math.min(1, c + h)];
-}
-
-export function kvantil(xs: number[], q: number): number {
-  const s = [...xs].sort((a, b) => a - b);
-  if (!s.length) return NaN;
-  const i = (s.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
-  return s[lo]! + (s[hi]! - s[lo]!) * (i - lo);
-}
+export { wilson, kvantil } from "./statistika.mts";
