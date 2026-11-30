@@ -106,3 +106,24 @@ describe("CR5: izolirani pravi poskus izlocenega kljuca zabelezi tudi zdravje mo
     assert.equal(stanjeNedelujocega("pogovor", m), null);
   });
 });
+
+describe("CR12: klic (tajnica) ohrani zadnjo moznost po napaki dostopa nadomestka", () => {
+  it("A nedelujoc, edini nadomestek B zavrne kljuc -> A se vseeno poskusi (klic ne ostane brez odgovora)", async () => {
+    const a: M = { provider: "claude", model: "claude-sonnet-5-5", key: "a" };
+    const b: M = { provider: "claude", model: "claude-opus-5-5", key: "b" }; // enake ali vecje moci (sicer ga pravilo moci preskoci)
+    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("klic", a, { ok: false, sporocilo: "Ponudnik je zavrnil klic (503)." });
+    const klici: string[] = [];
+    const izid = await klicPoVerigi([a, b], async (m): Promise<IzidKlica> => (klici.push(m.key!), m === b ? { ok: false, sporocilo: "Ključ ni veljaven (401).", vzrok: "kljuc" } : { ok: true }), { samoDostop: true, namen: "klic", ponovitevMs: 0 });
+    assert.deepEqual(klici, ["b", "a"]);
+    assert.equal(izid?.rezultat.ok, true);
+    assert.equal(izid?.izbran, a);
+  });
+  it("kontrola: ce nadomestek uspe, A ni klican", async () => {
+    const a: M = { provider: "claude", model: "claude-sonnet-5-5", key: "a" };
+    const b: M = { provider: "claude", model: "claude-opus-5-5", key: "b" }; // enake ali vecje moci (sicer ga pravilo moci preskoci)
+    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("klic", a, { ok: false, sporocilo: "Ponudnik je zavrnil klic (503)." });
+    const klici: string[] = [];
+    await klicPoVerigi([a, b], async (m) => (klici.push(m.key!), { ok: true }), { samoDostop: true, namen: "klic", ponovitevMs: 0 });
+    assert.deepEqual(klici, ["b"]);
+  });
+});

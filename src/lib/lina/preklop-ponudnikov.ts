@@ -179,6 +179,8 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
   const namen = o.namen;
   const zdravje = namen !== undefined && !o.brezPreskoka;
   let vsiDostop = true;
+  // NALOGA-100c CR12: vsi KLICANI so odpadli zaradi dostopa (preskoceni nedelujoci se ne stejejo)
+  let klicaniVsiDostop = true;
   let zadnji: { r: T; m: K; i: number } | null = null;
   for (let i = 0; i < veriga.length; i++) {
     const m = veriga[i]!;
@@ -212,7 +214,10 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
     if (vrsta === null || vrsta === "drugo") return { rezultat: r, izbran: m, indeks: i, preklop: poskuseni.length > 1 || i > 0, poskuseni, novaIzlocitev, preskoceni };
     if (vrsta === "dostop") {
       if (izloci(m, r.vzrok ?? "kljuc")) novaIzlocitev.push(m);
-    } else vsiDostop = false;
+    } else {
+      vsiDostop = false;
+      klicaniVsiDostop = false;
+    }
     o.dnevnik?.(`preklop ${m.provider} ${m.model}: ${vrsta}${r.vzrok ? ` (${r.vzrok})` : ""}`);
   }
   // vsi so bili izloceni (npr. en sam kljuc): en pravi poskus prvega, da se popravljen kljuc ali prijava pozna takoj
@@ -235,6 +240,12 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
     // samo uspeh dokaze, da kljuc spet dela (rok ali brez povezave ne)
     else if (vrsta === null) izbrisiIzlocitev(m);
     return { rezultat: r, izbran: m, indeks: 0, preklop: false, poskuseni: [m], novaIzlocitev, preskoceni };
+  }
+  // NALOGA-100c CR12: klic (tajnica) - nedelujoc je bil preskocen, klicani nadomestki so vsi zavrnili dostop: zadnja moznost kot pred
+  // zdravjem (nadomestki so zdaj izloceni, zato jih ponovni prehod ne klice znova)
+  if (zdravje && namen === "klic" && preskoceni.length && klicaniVsiDostop) {
+    const zadnjaMoznost = await klicPoVerigi(veriga, klic, { ...o, brezPreskoka: true });
+    if (zadnjaMoznost) return { ...zadnjaMoznost, novaIzlocitev: [...novaIzlocitev, ...zadnjaMoznost.novaIzlocitev.filter((m) => !novaIzlocitev.includes(m))] };
   }
   return { rezultat: zadnji.r, izbran: zadnji.m, indeks: zadnji.i, preklop: false, poskuseni, novaIzlocitev, preskoceni };
 }
