@@ -232,6 +232,41 @@ class Naloga113cTekmaTest {
         o.konecKlica()
     }
 
+    /**
+     * Casovnik konca klica A (upravicen koncaj_klic + turnComplete) ne sme porabiti zastavice koncaj_klic klica B (sprozikKonec: seja === s).
+     * B se nato konca sam, ko pride njegov konec obrata.
+     */
+    @Test
+    fun casovnikKoncaKlicaANeKoncaKlicaB() {
+        val f = Fabrika()
+        val konci = AtomicInteger(0)
+        val o = GeminiLiveOdjemalec(apiKljuc = Kljuc(kljuc), googleZeton = GoogleZeton { null }, projekt = { null },
+            dnevnik = DnevnikKlicev(PomnilniskaShramba()), wsFabrika = f)
+        o.naKonecPogovora = { konci.incrementAndGet() }
+        val koncaj = """{"toolCall":{"functionCalls":[{"id":"k","name":"koncaj_klic","args":{}}]}}"""
+        val konecObrata = """{"serverContent":{"turnComplete":true}}"""
+        fun klic(n: Int): Vticnica {
+            o.pripraviKlic()
+            f.cakaj(n)
+            val v = f.odprte[n - 1]
+            v.poslusalec.onOpen(v)
+            v.poslusalec.onText("""{"setupComplete":{}}""")
+            o.nastaviIzhod { }
+            return v
+        }
+        val a = klic(1)
+        a.poslusalec.onText(koncaj)
+        a.poslusalec.onText(konecObrata) // casovnik A: KONEC_PO_OBRATU_MS
+        val b = klic(2)
+        b.poslusalec.onText(koncaj) // zastavica klica B
+        Thread.sleep(GeminiLiveOdjemalec.KONEC_PO_OBRATU_MS + 300)
+        assertEquals(0, konci.get(), "casovnik klica A je koncal klic B")
+        b.poslusalec.onText(konecObrata)
+        Thread.sleep(GeminiLiveOdjemalec.KONEC_PO_OBRATU_MS + 300)
+        assertEquals(1, konci.get(), "klic B se mora koncati po svojem koncu obrata")
+        o.konecKlica()
+    }
+
     /** Najdba 1, zvok: nit A obstane sredi oddaje zvoka (kljuka casovniZapis »prvi zvok«), zacne se B. Zvok A ne sme v izhod B. */
     @Test
     fun zvokANeGreVIzhodBPoPreverbi() {
