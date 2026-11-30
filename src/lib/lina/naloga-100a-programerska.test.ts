@@ -351,6 +351,31 @@ describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/b
     assert.equal(existsSync(path.join(p.ok ? p.mapa : "", "v-mapi.txt")), false, "koda preizkusov v mapo ne pise");
   });
 
+  it("NALOGA-100c A14/CR1: skrijDom brez kanonicne poti = brez peskovnika (fail-closed), ne peskovnik brez skritega doma", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "a14-d-"));
+    const mapa = mkdtempSync(path.join(KOREN, "a14-m-"));
+    const { ovojPeskovnikaZaMapo } = await import("./claude-naloge.server.ts");
+    assert.ok(await ovojPeskovnikaZaMapo(dir, {}, mapa, {}), "kontrola: brez skrijDom peskovnik je");
+    assert.equal(await ovojPeskovnikaZaMapo(dir, {}, mapa, { skrijDom: path.join(KOREN, "ni-tega-doma") }), null);
+  });
+
+  it("NALOGA-100c CR17 (vprasanje): dom prek simbolne povezave - kanonicni dom je skrit, mapa naloge deluje", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "cr17-d-"));
+    // ne pod /tmp (peskovnik ga skrije sam); pravi dom in povezava nanj v delovni mapi preizkusa
+    const pravi = mkdtempSync(path.join(process.cwd(), ".n100c-pravi-dom-"));
+    process.on("exit", () => rmSync(pravi, { recursive: true, force: true }));
+    const povezava = `${pravi}-povezava`;
+    symlinkSync(pravi, povezava);
+    process.on("exit", () => rmSync(povezava, { force: true }));
+    const skrivnost = path.join(pravi, "zasebno-cr17.txt");
+    writeFileSync(skrivnost, "ZASEBNO-CR17");
+    const p = await pripraviMapo({ mapa: null }, { dom: povezava, meje: { prepovedane: [], podatki: dir } });
+    assert.ok(p.ok, p.ok ? "" : p.sporocilo);
+    const preizkus = `import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { existsSync } from "node:fs";\ntest("dom", () => { assert.equal(existsSync(${JSON.stringify(skrivnost)}), false); assert.equal(existsSync(${JSON.stringify(path.join(povezava, "zasebno-cr17.txt"))}), false); });\n`;
+    const izid = await izvediProgramerskoNalogo(KRATKA, p.ok ? p.mapa : "", { root: dir, dom: povezava, najvecObratov: 1, model: async () => ({ ok: true, text: `=== DATOTEKA: dom.test.ts ===\n${preizkus}=== KONEC ===` }) });
+    assert.equal(izid.uspelo, true, izid.besedilo);
+  });
+
   it("NALOGA-100c A2: koda preizkusov ne preseze meje pomnilnika zunaj kopice (Buffer)", async () => {
     const dir = await mkdtemp(path.join(KOREN, "pesk3-d-"));
     const dom = await mkdtemp(path.join(KOREN, "pesk3-dom-"));

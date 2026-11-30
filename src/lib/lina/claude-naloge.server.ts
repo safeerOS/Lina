@@ -819,6 +819,8 @@ export async function ovojPeskovnikaZaMapo(root: string, o: Odvisnosti, mapa: st
   if (!bwrap) return null;
   const s = await preberi(root);
   const dom = d.skrijDom ? await kanonicna(d.skrijDom) : null;
+  // NALOGA-100c A14/CR1: klicatelj zahteva skrit dom, ki ga ni mogoce razresiti - brez peskovnika (fail-closed), ne peskovnik z vidnim domom
+  if (d.skrijDom && !dom) return null;
   const koreni = dom ? [...new Set([...(await Promise.all([...KORENI_UPORABNIKA, ...(await vrhoviTujihPriklopov())].map((p) => kanonicna(p)))).filter((p): p is string => !!p), dom])] : [];
   const pod = (p: string) => koreni.some((k) => p !== k && p.startsWith(`${k}/`));
   // drugi slepi pregled 100a: [beri] ne sme odpreti doma ali prevec od njega (npr. ~/bin/node -> beri = dom; ~/.local/bin/node -> ~/.local)
