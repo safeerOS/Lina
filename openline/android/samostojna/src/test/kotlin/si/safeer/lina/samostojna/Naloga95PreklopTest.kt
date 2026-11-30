@@ -87,6 +87,23 @@ class Naloga95PreklopTest {
         // priponke / nezaupano besedilo (naloga null) ostane na dosedanji poti
         o.nastaviNalogo(null); o.poslji(listOf(Sporocilo("user", "x")), "")
         assertEquals(3, gemini.klici, "nadomestek trikrat, nezaupan obrat ne")
+        assertEquals(3, privzetiNapaka.klici, "nezaupan obrat gre na dosedanjo pot")
+    }
+
+    @Test
+    fun obvestiloSeNeIzgubiInZahtevnoNajprejMocnejsi() {
+        val privzeti = Lazni { Rezultat.Napaka(401, "x") }
+        var lite = 0; var opus = 0
+        val izidOpus = mutableListOf<Rezultat>(Rezultat.Napaka(null, "Brez povezave"), Rezultat.Besedilo("Odgovor."))
+        val o = UsmerjeniOdjemalec({ listOf(
+            KandidatMozganov("gemini", "gemini-3.5-flash-lite", odtis = "l") to object : PonudnikOdjemalec { override fun poslji(z: List<Sporocilo>, s: String): Rezultat { lite++; return Rezultat.Besedilo("lite") } },
+            KandidatMozganov("claude", "claude-opus-5-5", odtis = "o") to object : PonudnikOdjemalec { override fun poslji(z: List<Sporocilo>, s: String): Rezultat { opus++; return izidOpus.removeAt(0) } },
+        ) }, { privzeti }, privzetiKandidat = { KandidatMozganov("vertex", "vertex") }, samoNadomestek = { true })
+        val r1 = o.povej("Sprogramiraj skripto v Pythonu.")
+        assertTrue(r1 is Rezultat.Napaka, "prvi nadomestek (mocnejsi) ni odgovoril z besedilom: $r1")
+        assertEquals(1, opus); assertEquals(0, lite)
+        val r2 = o.povej("Sprogramiraj skripto v Pythonu.")
+        assertTrue(r2 is Rezultat.Besedilo && r2.besedilo.contains("Prijava Google ne deluje"), "obvestilo se pokaze ob prvem besedilu: $r2")
     }
 
     @Test
