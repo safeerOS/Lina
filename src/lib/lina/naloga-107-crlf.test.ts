@@ -156,6 +156,24 @@ describe("NALOGA-107: konci vrstic iz lastnikove nastavitve", () => {
     // pozitivna kontrola: lastnikov navaden git z ISTO nastavitvijo napad izvede (filter in vkljucena nastavitev sta ziva)
     drevoLastnika(p.kopija, okoljeLastnika(p.sis, p.glob));
     assert.equal(existsSync(oznaka("filter")), true, "kontrola: navaden git bi zagnal filter iz lastnikove nastavitve");
+    execFileSync("git", ["-C", p.kopija, "status", "--porcelain"], { env: okoljeLastnika(p.sis, p.glob), stdio: "ignore" });
+    // vkljucena nastavitev (include.path) prepise core.fsmonitor: navaden git zazene fsmonitor iz VKLJUCENE datoteke
+    assert.equal(existsSync(oznaka("vkljucena")), true, "kontrola: navaden git bi sledil include.path in zagnal fsmonitor");
+  });
+
+  it("neuspelo branje lastnikove nastavitve se ne predpomni: naslednji klic jo prebere", async () => {
+    const p = await pripravi("lina-n107-pon-", "[core]\n\tautocrlf = true\n");
+    crlf(p.kopija);
+    const { z: pravi } = zaganjalnik(p.sis, p.glob);
+    let branj = 0;
+    const z: rt.Zazeni = async (program, args, m) => {
+      if (args[0] === "config" && args.includes("--system") && branj++ === 0) return { koda: 124, izpis: "", napaka: "rok" };
+      return pravi(program, args, m);
+    };
+    // prvi klic gita v stanjeKopije (rev-parse) dobi neuspelo branje; ze naslednji (status, add, write-tree) prebere znova
+    const st = await rt.stanjeKopije({ pot: p.kopija, izvor: p.izvor }, z);
+    assert.ok(branj >= 2, `branje ni bilo ponovljeno (${branj})`);
+    assert.equal(st.drevo, g(p.kopija, "rev-parse", "HEAD^{tree}"), "po spodletelem branju je nastavitev ostala prazna do ponovnega zagona");
   });
 
   it("konciVrsticLastnika: zaprt nabor vrednosti, globalna nad sistemsko, lokalna prevlada", () => {

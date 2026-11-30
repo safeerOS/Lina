@@ -245,18 +245,21 @@ function koncVrsticLastnika(z: Zazeni): Promise<[string, string]> {
       try {
         const beri = async (obseg: string) => {
           const r = await z("git", ["config", obseg, "--no-includes", "-z", "--get-regexp", KONCI_VRSTIC_VZOREC], { cwd: prazna, rokMs: 30_000, env: { ...okoljeOrodij(), GIT_CEILING_DIRECTORIES: path.dirname(prazna) } });
-          return r.koda === 0 && !r.odrezano ? r.izpis : "";
+          if (r.koda === 0 && !r.odrezano) return r.izpis;
+          // koda 1 = kljuca ni (veljaven izid); drugo (rok, git ni zagnan) se ne predpomni, da Lina ne ostane brez nastavitve do ponovnega zagona
+          if (r.koda === 1) return "";
+          throw new Error("branje nastavitve");
         };
         return [await beri("--system"), await beri("--global")];
-      } catch {
-        return ["", ""];
       } finally {
         await import("node:fs/promises").then((f) => f.rmdir(prazna)).catch(() => undefined);
       }
     })();
     konciLastnika.set(z, p);
+    p.catch(() => konciLastnika.delete(z));
   }
-  return p;
+  // napaka branja = brez nastavitve lastnika (kot pred nalogo 107), ob naslednjem klicu znova
+  return p.catch((): [string, string] => ["", ""]);
 }
 
 /** Kopija po poti (stara oblika, preizkusi) ali zapis kopije (pot + izvor iz podpisanega stanja). */
@@ -795,7 +798,8 @@ export async function polnPreizkus(root: string, mapa: string, odv: OdvisnostiRa
   const zac = await mkdtemp(path.join(os.tmpdir(), "lina-arhiv-"));
   const arhiv = path.join(zac, "izvor.tar");
   try {
-    await git(z, k, ["-c", "core.autocrlf=false", "-c", "core.attributesFile=/dev/null", "archive", "--format=tar", "-o", arhiv, st.head], undefined, 300_000);
+    // naloga 107: core.eol=lf, ker git() poda lastnikov core.eol (z eol=crlf in text=auto bi arhiv dobil CRLF namesto vsebine commita)
+    await git(z, k, ["-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.attributesFile=/dev/null", "archive", "--format=tar", "-o", arhiv, st.head], undefined, 300_000);
     const prenos = await z("ssh", [...ssh, `rm -rf ${oddaljena} && mkdir -p ${oddaljena} && tar -x -C ${oddaljena} && ln -s ${n.nodeModules} ${oddaljena}/node_modules`], { cwd: k.pot, rokMs: 10 * 60_000, vhodDatoteka: arhiv });
     if (prenos.koda !== 0) return zapisiTek({ t: 90, p: 90, b: 90 }, prenos.koda === 255 ? "Testni PC ni dosegljiv (ssh 255): tek NI opravljen." : `Priprava kopije na testnem PC ni uspela (koda ${prenos.koda}).`);
     const tek = await z("ssh", [...ssh, ukazTestnegaPc(n, oddaljena)], { cwd: k.pot, rokMs: 60 * 60_000 });
