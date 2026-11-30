@@ -71,6 +71,9 @@ import {
   jeDodatekTelefona,
   type DodatekTelefona,
   type Dokaz,
+  nizSeznanitveRacunalnika,
+  nizPotrditveRacunalnika,
+  nizOdstranitveRacunalnika,
 } from "./kanal-claude.ts";
 import { preberiKanal, preveriKoren } from "./kanal-claude.server.ts";
 import { nizDovoljenjaOdobritve } from "./dovoljenja-podobne.ts";
@@ -80,6 +83,8 @@ import { NapakaSinhron, izmenjajSinhron, preveriZahtevo } from "./sinhron-telefo
 import { izmenjajKljuce } from "./kljuci-mozganov.server.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
+import { kljucSeznanjenegaRacunalnika, kodaRacunalnikaOdprta, odstraniRacunalnik, porabiKodoRacunalnika, rokKodeRacunalnika, vrniKodoRacunalnika, zapisiSeznanjenRacunalnik } from "./racunalniki-mreza.server.ts";
+import { kljucReleja } from "./rele-lina.server.ts";
 
 // ------------------------------------------------------------------ naslov poslusanja (prepis openline/server/src/lan.ts)
 
@@ -690,6 +695,8 @@ export class AsistentStreznik {
                       : url.pathname === `${POT}/seznani/klici` ? await this.klici(telo)
                         : url.pathname === `${POT}/sinhron` ? await this.sinhron(telo)
                         : url.pathname === `${POT}/kljuci` ? await this.kljuciMozganov(telo)
+                        : url.pathname === `${POT}/racunalnik/seznani` ? await this.seznaniRacunalnik(telo, req.socket.remoteAddress)
+                        : url.pathname === `${POT}/racunalnik/odstrani` ? await this.odstraniRacunalnikZahteva(telo)
                           : url.pathname === `${POT}/dodatek` ? await this.dodatek(telo)
                             : url.pathname === `${POT}/dodatki/n8n/predlog` ? await this.predlogN8n(telo)
                               : url.pathname === `${POT}/dodatki/n8n/potrdi` ? await this.potrdiN8n(telo)
@@ -1042,6 +1049,65 @@ export class AsistentStreznik {
   }
 
   /**
+   * NALOGA-102: racunalnik A se prijavi s kodo, ki jo je lastnik odprl na TEM racunalniku (racunalniki-mreza.server.ts). Koda je lastnikovo
+   * dovoljenje (prikaze jo samo lastnik, 10 min, enkratna): A se zapise s kljucem takoj, brez drugega gumba (ozji krog: brez ponovne
+   * potrditve). Naslov A je naslov vticnice (ne trditev A); odtis in vrata A so v podpisu. Samo domace omrezje (ni v POTI_ODDALJENO).
+   */
+  private async seznaniRacunalnik(t: Record<string, unknown>, naslovOdjemalca: string | undefined) {
+    const { koda, id, kljuc, odtis, vrata, ime } = t;
+    if (typeof koda !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(koda)) throw new Napaka(400, "oblika", "Neveljavna koda.");
+    if (typeof id !== "string" || !veljavenKljucNaprave(kljuc) || !idPripadaKljucu(id, kljuc) || id.length !== 18) throw new Napaka(400, "oblika", "Kljuc ali id racunalnika ni veljaven.");
+    if (typeof odtis !== "string" || !/^[0-9a-f]{64}$/.test(odtis) || !Number.isInteger(vrata) || (vrata as number) < 1024 || (vrata as number) > 65535) {
+      throw new Napaka(400, "oblika", "Odtis ali vrata racunalnika nista veljavna.");
+    }
+    if (!imeNaprave(ime)) throw new Napaka(400, "oblika", "Ime racunalnika ima 1-60 znakov brez nadzornih znakov.");
+    let naslov = (naslovOdjemalca ?? "").replace(/^::ffff:/i, "");
+    if (naslov.includes(":")) naslov = `[${naslov}]`;
+    if (!/^(?:\d{1,3}\.){3}\d{1,3}$|^\[[0-9A-Fa-f:.]+\]$/.test(naslov) || !kodaRacunalnikaOdprta(this.m.root, this.zdaj())) throw zavrnjeno();
+    // slepi pregled 102 #4: vse, kar lahko pade (kljuc, ime), PRED porabo kode - po porabi je samo se zapis
+    const lastni = await kljucReleja(this.m.root);
+    let imeB = "Racunalnik";
+    try { imeB = (this.m.obremenitev ?? obremenitevRacunalnika)().ime || imeB; } catch { /* privzeto ime */ }
+    this.preveriSKljucem(kljuc, t, (c, e) => nizSeznanitveRacunalnika(koda, id, kljuc, odtis, vrata as number, ime, c, e));
+    // brez await med podpisom in porabo: dve hkratni prijavi z isto kodo - uspe ena
+    const rok = rokKodeRacunalnika(this.m.root);
+    if (!porabiKodoRacunalnika(this.m.root, koda, this.zdaj())) throw zavrnjeno();
+    try {
+      await zapisiSeznanjenRacunalnik({ id, ime: ime.trim(), odtis, naslov, vrata: vrata as number, kljuc }, this.m.root);
+    } catch (e) {
+      // drugi krog 102 #3: zapis ni uspel - koda ni izgubljena (lastnik jo lahko uporabi znova, ko je seznam spet berljiv)
+      if (rok !== null) vrniKodoRacunalnika(this.m.root, koda, rok);
+      throw e;
+    }
+    this.dnevnik(`racunalnik ${id} seznanjen s kodo`);
+    const podpis = lastni.podpisi(Buffer.from(nizPotrditveRacunalnika(koda, id, lastni.id, lastni.javni, imeB), "utf8"));
+    return { status: 200, telo: { id: lastni.id, kljuc: lastni.javni, ime: imeB, podpis } };
+  }
+
+  /** NALOGA-102: kljuc seznanjenega racunalnika; neberljiv seznam je 503 (slepi pregled 102 #5: ne lazno »ni seznanjen«). */
+  private async kljucRacunalnika(id: string): Promise<string | undefined> {
+    try {
+      return await kljucSeznanjenegaRacunalnika(id, this.m.root);
+    } catch {
+      throw new Napaka(503, "seznam", "Seznama racunalnikov ni mogoce prebrati.");
+    }
+  }
+
+  /** NALOGA-102: seznanjen racunalnik prosi, naj ga ta racunalnik odstrani (podpis s kljucem, zapisanim ob seznanitvi). */
+  private async odstraniRacunalnikZahteva(t: Record<string, unknown>) {
+    const { posiljatelj } = t;
+    if (typeof posiljatelj !== "string" || !ID_NAPRAVE.test(posiljatelj)) throw new Napaka(400, "oblika", "Neveljaven posiljatelj.");
+    this.predPreverba(t);
+    const kljuc = await this.kljucRacunalnika(posiljatelj);
+    if (!kljuc) throw zavrnjeno();
+    const prejemnik = (await kljucReleja(this.m.root)).id;
+    this.preveriSKljucem(kljuc, t, (c, e) => nizOdstranitveRacunalnika(posiljatelj, prejemnik, c, e));
+    await odstraniRacunalnik(posiljatelj, this.m.root);
+    this.dnevnik(`racunalnik ${posiljatelj} odstranjen na svojo prosnjo`);
+    return { status: 200, telo: { odstranjen: true } };
+  }
+
+  /**
    * Seznanjanje: telefon prinese javni kljuc, id (izpeljan iz kljuca), ime in podpis niza z enkratno kodo iz QR. Lina prijavo
    * samo zapise za lastnika; v seznam naprav jo doda SAMO lastnik z gumbom na racunalniku.
    */
@@ -1238,7 +1304,13 @@ export class AsistentStreznik {
     const q = url.searchParams;
     const posiljatelj = q.get("posiljatelj");
     const t = { cas: Number(q.get("cas")), enkratni: q.get("enkratni") ?? "", podpis: q.get("podpis") ?? "" };
-    await this.preveri(posiljatelj, t, (c, e) => nizStanja(posiljatelj as string, c, e));
+    if (typeof posiljatelj !== "string" || !ID_NAPRAVE.test(posiljatelj)) throw new Napaka(400, "oblika", "Neveljaven posiljatelj.");
+    this.predPreverba(t);
+    // NALOGA-102: seznanjen racunalnik (moji-racunalniki.json s kljucem) sme brati SAMO /stanje; naprava telefona ima prednost.
+    // Neznan posiljatelj dobi 403 ni_seznanjen (drug racunalnik pokaze »Ni seznanjen«, ne »Dostop zavrnjen«); razkrije samo, da id ni znan.
+    const kljuc = (await this.kanal()).dovoljene.get(posiljatelj) ?? (await this.kljucRacunalnika(posiljatelj));
+    if (!kljuc) throw new Napaka(403, "ni_seznanjen", "Ta racunalnik ni seznanjen.");
+    this.preveriSKljucem(kljuc, t, (c, e) => nizStanja(posiljatelj, c, e));
     const odprta = await this.m.izvajalec.razpolozljiv().catch(() => false);
     // id Line na releju samo podpisani napravi in samo, ce je Global Link vklopljen (telefon ga shrani za pot od zunaj)
     const rele = this.m.omogociOddaljeno ? this.m.rele?.() ?? null : null;

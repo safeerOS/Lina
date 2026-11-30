@@ -6,6 +6,8 @@ import {
   odstraniSeznanjenRacunalnikFn,
   preveriOddaljeneRacunalnikeFn,
   sinhronizirajKljuceMrezeFn,
+  kodaZaRacunalnikFn,
+  seznaniRacunalnikFn,
 } from "@/lib/lina/functions.ts";
 import type { SeznanjenRacunalnik, StanjeMreze } from "@/lib/lina/racunalniki-mreza.server.ts";
 import { Ikona } from "./domov.tsx";
@@ -32,6 +34,11 @@ export function MojiRacunalnikiKartica() {
   const [novOdtis, setNovOdtis] = useState("");
   const [novReleId, setNovReleId] = useState("");
   const [novDovoliPredajo, setNovDovoliPredajo] = useState(true);
+
+  // NALOGA-102: seznanitev s kodo (obojestranska)
+  const [pokaziSeznani, setPokaziSeznani] = useState(false);
+  const [mojaKoda, setMojaKoda] = useState<{ niz: string; do: number } | null>(null);
+  const [tujaKoda, setTujaKoda] = useState("");
 
   const osvezi = useCallback(async () => {
     try {
@@ -87,9 +94,49 @@ export function MojiRacunalnikiKartica() {
       const res = await odstraniSeznanjenRacunalnikFn({ data: { id } });
       if (res.ok && stanje) {
         setStanje({ ...stanje, racunalniki: res.racunalniki });
+        setSporocilo(t(res.obvescen ? "mrOdstranjenObvescen" : "mrOdstranjenNeobvescen"));
       }
     } catch (e) {
       setNapaka(e instanceof Error ? e.message : t2("mrNapakaOdstrani"));
+    } finally {
+      setZaposlen(false);
+    }
+  }
+
+  async function odpriKodo() {
+    setNapaka("");
+    setSporocilo("");
+    setZaposlen(true);
+    try {
+      const res = await kodaZaRacunalnikFn();
+      if (res.ok) setMojaKoda({ niz: res.niz, do: res.do });
+      else setNapaka(t(`mrNapakaSeznanitve_${res.razlog}`));
+    } catch {
+      setNapaka(t("mrNapakaSeznanitve_napaka"));
+    } finally {
+      setZaposlen(false);
+    }
+  }
+
+  async function seznani(e: React.FormEvent) {
+    e.preventDefault();
+    if (!tujaKoda.trim()) return;
+    setNapaka("");
+    setSporocilo("");
+    setZaposlen(true);
+    try {
+      const res = await seznaniRacunalnikFn({ data: { koda: tujaKoda.trim() } });
+      if (res.ok) {
+        if (stanje) setStanje({ ...stanje, racunalniki: res.racunalniki });
+        setTujaKoda("");
+        setPokaziSeznani(false);
+        setMojaKoda(null);
+        setSporocilo(t("mrSeznanjeno"));
+      } else {
+        setNapaka(t(`mrNapakaSeznanitve_${res.razlog}`));
+      }
+    } catch {
+      setNapaka(t("mrNapakaSeznanitve_napaka"));
     } finally {
       setZaposlen(false);
     }
@@ -170,7 +217,9 @@ export function MojiRacunalnikiKartica() {
         ) : (
           stanje.racunalniki.map((r: SeznanjenRacunalnik) => {
             const z = r.zadnjaObremenitev;
-            const dosegljiv = z ? z.dosegljiv : undefined;
+            // NALOGA-102: brez kljuca drug racunalnik tega ne pozna - »Ni seznanjen« brez preverbe (nikoli lazna zelena ali rdeca)
+            const razlog = !r.kljuc ? "ni-seznanjen" : z && !z.dosegljiv ? z.razlog : undefined;
+            const dosegljiv = !r.kljuc ? false : z ? z.dosegljiv : undefined;
             return (
               <div
                 key={r.id}
@@ -184,9 +233,20 @@ export function MojiRacunalnikiKartica() {
                         {t("mrDosegljiv")}
                       </span>
                     )}
-                    {dosegljiv === false && (
+                    {dosegljiv === false && razlog === "ni-seznanjen" && (
+                      <>
+                        <span className="rounded-full border border-[var(--color-rule)] px-2 py-0.5 text-[var(--color-moss)] font-medium">
+                          {t("mrNiSeznanjen")}
+                        </span>
+                        <button type="button" onClick={() => setPokaziSeznani(true)} disabled={zaposlen} className="lina-gumb-majhen">
+                          {t("mrSeznaniGumb")}
+                        </button>
+                      </>
+                    )}
+                    {dosegljiv === false && razlog !== "ni-seznanjen" && (
                       <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-rose-500 font-medium">
-                        {t(z?.razlog === "ni-dovoljenja" ? "mrNiNaSeznamu" : z?.razlog === "odtis" ? "mrOdtisNeUjema" : z?.razlog === "rele" ? "mrPrekLinka" : "mrNedosegljiv")}
+                        {t(razlog === "ni-dovoljenja" ? "mrNiNaSeznamu" : razlog === "odtis" ? "mrOdtisNeUjema" : razlog === "rele" ? "mrPrekLinka"
+                          : razlog === "odgovor" || razlog === "brez-naslova" ? "mrStanjeNeznano" : "mrNedosegljiv")}
                       </span>
                     )}
                     <button
@@ -241,12 +301,52 @@ export function MojiRacunalnikiKartica() {
         </button>
         <button
           type="button"
+          onClick={() => setPokaziSeznani(!pokaziSeznani)}
+          aria-expanded={pokaziSeznani}
+          className="lina-gumb-majhen"
+        >
+          {pokaziSeznani ? t2("splZapri") : t("mrSeznanitevNaslov")}
+        </button>
+        <button
+          type="button"
           onClick={() => setPokaziDodaj(!pokaziDodaj)}
           className="lina-gumb-majhen"
         >
           {pokaziDodaj ? t2("splZapri") : `+ ${t("mrDodajNaslov")}`}
         </button>
       </div>
+
+      {/* NALOGA-102: seznanitev s kodo */}
+      {pokaziSeznani && (
+        <div className="flex flex-col gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] p-3 text-xs">
+          <p className="font-medium text-sm">{t("mrSeznanitevNaslov")}</p>
+          <p className="text-[var(--color-moss)]">{t("mrSeznanitevOpis")}</p>
+          {mojaKoda && mojaKoda.do > Date.now() ? (
+            <label className="flex flex-col gap-1">
+              <span>{t("mrKodaTega").replace("{cas}", new Date(mojaKoda.do).toLocaleTimeString())}</span>
+              <div className="flex gap-2">
+                <input type="text" readOnly value={mojaKoda.niz} onFocus={(e) => e.currentTarget.select()} className={`${POLJE} flex-1 font-mono text-[10px]`} />
+                <button type="button" onClick={() => void navigator.clipboard?.writeText(mojaKoda.niz)} className="lina-gumb-majhen">
+                  {t("mrKopiraj")}
+                </button>
+              </div>
+            </label>
+          ) : (
+            <button type="button" onClick={() => void odpriKodo()} disabled={zaposlen} className="lina-gumb-majhen self-start">
+              {t("mrPokaziKodo")}
+            </button>
+          )}
+          <form onSubmit={(e) => void seznani(e)} className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1">
+              <span>{t("mrPrilepiKodo")}</span>
+              <input type="text" value={tujaKoda} onChange={(e) => setTujaKoda(e.target.value)} className={`${POLJE} font-mono text-[10px]`} placeholder="lina-racunalnik-1.…" />
+            </label>
+            <button type="submit" disabled={zaposlen || !tujaKoda.trim()} className="lina-gumb-majhen self-end">
+              {t("mrSeznaniGumb")}
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* Obrazec za dodajanje */}
       {pokaziDodaj && (

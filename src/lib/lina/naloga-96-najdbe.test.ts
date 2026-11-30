@@ -19,7 +19,7 @@ import net from "node:net";
 import { request as httpRequest } from "node:http";
 import { pripraviKanal } from "./kanal-claude.server.ts";
 import type { Izvajalec } from "./asistent.server.ts";
-import { POT_STANJA, izberiRacunalnikZaNalogo, dodajAliPosodobiRacunalnik, normirajOdtis, preveriStanjeOddaljenegaRacunalnika, type SeznanjenRacunalnik } from "./racunalniki-mreza.server.ts";
+import { POT_STANJA, izberiRacunalnikZaNalogo, dodajAliPosodobiRacunalnik, posodobiRacunalnike, normirajOdtis, preveriStanjeOddaljenegaRacunalnika, type SeznanjenRacunalnik } from "./racunalniki-mreza.server.ts";
 import type { KljucReleja } from "./rele-lina.server.ts";
 import { BRSKALNIK_PRIPET, odtisDrevesa, privzeteOdvisnosti } from "./omniroute-namestitev.server.ts";
 import { kljucPlatforme } from "./platforma.server.ts";
@@ -351,7 +351,7 @@ describe("R1-9a: preverba stanja oddaljenega racunalnika (podpis, pripet odtis)"
     const z = await s.zazeni();
     let zahtev = 0;
     (s as unknown as { streznik: Server }).streznik.on("request", () => zahtev++);
-    const r = (o: Partial<SeznanjenRacunalnik> = {}): SeznanjenRacunalnik => ({ id: "n-0123456789abcdef", ime: "Drugi", odtis: z.odtis, naslov: "127.0.0.1", vrata: z.vrata, ...o });
+    const r = (o: Partial<SeznanjenRacunalnik> = {}): SeznanjenRacunalnik => ({ id: "n-0123456789abcdef", ime: "Drugi", odtis: z.odtis, naslov: "127.0.0.1", vrata: z.vrata, kljuc: ANA.kljuc, ...o });
     return { s, r, odtis: z.odtis, zahtev: () => zahtev };
   }
 
@@ -370,10 +370,10 @@ describe("R1-9a: preverba stanja oddaljenega racunalnika (podpis, pripet odtis)"
     }
   });
 
-  it("racunalnik ni na seznamu: razlog ni-dovoljenja (ne »nedosegljiv«)", async () => {
+  it("racunalnik ni na seznamu: razlog ni-seznanjen (NALOGA-102: prej ni-dovoljenja; ne »nedosegljiv«)", async () => {
     const o = await oddaljeni(false);
     try {
-      assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika(o.r(), 5000, { kljuc }), { dosegljiv: false, razlog: "ni-dovoljenja" });
+      assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika(o.r(), 5000, { kljuc }), { dosegljiv: false, razlog: "ni-seznanjen" });
       assert.equal(o.zahtev(), 1);
     } finally {
       await o.s.ustavi();
@@ -393,7 +393,7 @@ describe("R1-9a: preverba stanja oddaljenega racunalnika (podpis, pripet odtis)"
   });
 
   it("samo Global Link: razlog rele brez omrezja; zaprta vrata: nedosegljiv", async () => {
-    assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika({ id: "n-1", ime: "x", odtis: "ab".repeat(32), releId: "rele-1234" }, 500, { kljuc }), { dosegljiv: false, razlog: "rele" });
+    assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika({ id: "n-1", ime: "x", odtis: "ab".repeat(32), releId: "rele-1234", kljuc: "k" }, 500, { kljuc }), { dosegljiv: false, razlog: "rele" });
     const o = await oddaljeni(true);
     const vrata = o.r().vrata;
     await o.s.ustavi();
@@ -403,7 +403,7 @@ describe("R1-9a: preverba stanja oddaljenega racunalnika (podpis, pripet odtis)"
   it("slepi pregled #5: napaka lokalnega kljuca ne vrze (preverba ostalih racunalnikov tece naprej)", async () => {
     const datoteka = path.join(await mkdtemp(path.join(tmpdir(), "lina-n96-k-")), "ni-mapa");
     await writeFile(datoteka, "x");
-    assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika({ id: "n-1", ime: "x", odtis: "ab".repeat(32), naslov: "127.0.0.1", vrata: 1 }, 500, { dir: datoteka }), { dosegljiv: false, razlog: "nedosegljiv" });
+    assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika({ id: "n-1", ime: "x", odtis: "ab".repeat(32), naslov: "127.0.0.1", vrata: 1, kljuc: "k" }, 500, { dir: datoteka }), { dosegljiv: false, razlog: "nedosegljiv" });
   });
 
   it("slepi pregled #8: isti odtis z dvopicji in velikimi crkami posodobi obstojeci racunalnik", async () => {
@@ -421,10 +421,11 @@ describe("R1-9a: preverba stanja oddaljenega racunalnika (podpis, pripet odtis)"
 
   it("razdelitev dela: dosegljiv racunalnik brez izmerjene obremenitve ni izbran (prej je stel kot 0)", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "lina-n96-izb-"));
-    await dodajAliPosodobiRacunalnik({ id: "n-brez", ime: "Brez meritve", odtis: "ab".repeat(32), naslov: "192.168.1.60", dovoliPredajo: true }, dir);
+    await dodajAliPosodobiRacunalnik({ id: "n-brez", ime: "Brez meritve", odtis: "ab".repeat(32), naslov: "192.168.1.60", dovoliPredajo: true, kljuc: "k" }, dir);
+    // NALOGA-102: izbira bere shranjeno meritev (dosegljiv, a brez obremenitve)
+    await posodobiRacunalnike((sez) => sez.map((r) => ({ ...r, zadnjaObremenitev: { dosegljiv: true, preverjenoOb: new Date().toISOString() } })), dir);
     const izbira = await izberiRacunalnikZaNalogo(dir, {
       lokalnaObremenitev: () => ({ ime: "Ta", jedra: 4, obremenitev5: 6, prostMb: 4000 }),
-      preveriOddaljenega: async () => ({ dosegljiv: true }),
     });
     assert.equal(izbira.cilj, "lokalno");
   });

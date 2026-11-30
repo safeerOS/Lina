@@ -2308,9 +2308,57 @@ export const odstraniSeznanjenRacunalnikFn = createServerFn({ method: "POST" })
     const root = resolveDataDir();
     await requireOwner(await sessionToken(), root);
     if (typeof data?.id !== "string" || !data.id.trim()) throw new Error("ID računalnika je obvezen.");
-    const { odstraniRacunalnik } = await import("./racunalniki-mreza.server.ts");
-    const preostali = await odstraniRacunalnik(data.id.trim(), root);
-    return { ok: true as const, racunalniki: preostali };
+    // NALOGA-102: odstranitev je obojestranska - najprej podpisana prosnja drugemu racunalniku, nato tu (vedno, tudi ce drugi ni dosegljiv)
+    const { odstraniSeznanitevRacunalnika } = await import("./racunalniki-mreza.server.ts");
+    const izid = await odstraniSeznanitevRacunalnika(data.id.trim(), { dir: root });
+    return { ok: true as const, racunalniki: izid.racunalniki, obvescen: izid.obvescen };
+  });
+
+/**
+ * NALOGA-102: streznik asistentke tega racunalnika (naslov, vrata, odtis), ce tece v domacem omrezju; sicer koda razloga za besedilo
+ * v jeziku vmesnika (mrNapakaSeznanitve_<razlog>).
+ */
+async function streznikZaRacunalnike(root: string): Promise<{ naslov: string; vrata: number; odtis: string } | "streznik" | "zanka"> {
+  const { stanjeAsistenta } = await import("./asistent-telefon.server.ts");
+  const a = await stanjeAsistenta(await sessionToken(), root);
+  if (!a.vklop || !a.tece || !a.odtis) return "streznik";
+  if (/^127\./.test(a.naslov) || a.naslov === "::1" || a.naslov === "localhost") return "zanka";
+  return a;
+}
+
+/** NALOGA-102: lastnik odpre enkratno kodo (10 min) za seznanitev drugega racunalnika z TEM racunalnikom. */
+export const kodaZaRacunalnikFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const a = await streznikZaRacunalnike(root);
+  if (typeof a === "string") return { ok: false as const, razlog: a };
+  const { odpriKodoRacunalnika } = await import("./racunalniki-mreza.server.ts");
+  return { ok: true as const, ...odpriKodoRacunalnika(root, { naslov: a.naslov, vrata: a.vrata, odtis: a.odtis }) };
+});
+
+/** NALOGA-102: lastnik prilepi kodo drugega racunalnika; seznanitev je obojestranska (oba racunalnika se zapiseta s kljucem). */
+export const seznaniRacunalnikFn = createServerFn({ method: "POST" })
+  .validator((data: { koda?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const root = resolveDataDir();
+    await requireOwner(await sessionToken(), root);
+    const a = await streznikZaRacunalnike(root);
+    if (typeof a === "string") return { ok: false as const, razlog: a };
+    const [{ seznaniZRacunalnikom, NapakaSeznanitveRacunalnika }, { obremenitevRacunalnika }] = await Promise.all([
+      import("./racunalniki-mreza.server.ts"),
+      import("./obremenitev.server.ts"),
+    ]);
+    try {
+      const racunalniki = await seznaniZRacunalnikom(data?.koda, { odtis: a.odtis, vrata: a.vrata, ime: obremenitevRacunalnika().ime }, { dir: root });
+      return { ok: true as const, racunalniki };
+    } catch (e) {
+      if (e instanceof NapakaSeznanitveRacunalnika) return { ok: false as const, razlog: e.razlog };
+      throw e;
+    }
   });
 
 export const preveriOddaljeneRacunalnikeFn = createServerFn({ method: "POST" }).handler(async () => {
