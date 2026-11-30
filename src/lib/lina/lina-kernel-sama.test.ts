@@ -331,7 +331,9 @@ if (${JSON.stringify(nacin)} === "izhod") process.exit(0); else setInterval(() =
     const o = t.nov([odg([klic("kernel_zapisi", { pot: pov, vsebina: "{\"vse\":true}" })]), odg([], "Ni slo.")]);
     const s = await o.teci((await o.nova({ cilj: "Zapisi dovoljenja." })).id);
     assert.equal(s.faza, "koncano", "lastnik je bil vprasan za dejanje, ki ga vrata zavrnejo");
-    assert.match(izidOrodja(s, "kernel_zapisi")[0] ?? "", /ne izvede/);
+    // NALOGA-99: zavrne ze orkestrator (vrata poti pred vrati prepisa) ali Kernel - v obeh primerih zaradi zapisa v varovala
+    assert.match(izidOrodja(s, "kernel_zapisi")[0] ?? "", /zapis-v-varovala/);
+    assert.equal(s.dogodki.some((d: { vrsta: string }) => d.vrsta === "caka-potrditev"), false, "vprasanje lastniku v dnevniku naloge");
     assert.equal(readFileSync(shramba, "utf8"), "{}", "shramba spremenjena");
   });
 
