@@ -73,6 +73,8 @@ const VSEBINA_REZE = ["app", "npm", "npm.zacasno", "brskalniki", "prenos", "poda
 type Koncano = { oznaka: string; mapa: "" | typeof NADGRADNJA; staraOblika: boolean };
 /** Oznaka zaklepa, katerega nadgradnja ni uspela (ob zagonu Line se ne ponovi). */
 const NEUSPELA = "nadgradnja-neuspela";
+/** Neuspela nadgradnja se ob zagonu Line ponovi sele po toliko casa (vsak poskus je ~3 GB prenosa in kratka prekinitev). */
+const NEUSPELA_PRESKOK_MS = 7 * 24 * 60 * 60_000;
 /** Nadgradnja pocaka konec klica najvec toliko (zapis aktivnega klica brez konca ne sme ustaviti nadgradnje za vedno). */
 const NAJDLJE_CAKANJA_KLICA_MS = 60 * 60_000;
 const SKRIVNOSTI = "omniroute-lokalno.json";
@@ -423,8 +425,8 @@ async function nasProces(koren: string, reze: readonly string[] = [koren, path.j
   return null;
 }
 
-async function ustaviSiroto(koren: string): Promise<void> {
-  const pid = await nasProces(koren);
+async function ustaviSiroto(koren: string, reze?: readonly string[]): Promise<void> {
+  const pid = await nasProces(koren, reze);
   if (!pid) return;
   if (g().sirotaPid === pid) g().sirotaPid = null;
   try {
@@ -614,19 +616,22 @@ async function namestiDatoteke(root: string, odv: Odvisnosti, nastavi: (k: Korak
 async function nadgradi(root: string, odv: Odvisnosti, k: Koncano, nastavi: (k: Korak, st: StanjeKoraka) => void): Promise<void> {
   const koren = path.join(root, MAPA);
   const nova: Koncano["mapa"] = k.mapa === "" ? NADGRADNJA : "";
+  // drugi slepi krog #3: sirota nove reze (Lina ubita sredi prejsnjega preklopa) bi drzala vrata; stara reza, ki tece, ostane
+  await ustaviSiroto(koren, [mapaReze(koren, nova)]);
   await pocistiRezo(koren, nova);
   await namestiDatoteke(root, odv, nastavi, nova);
   await g().zaganjam?.catch(() => undefined);
   // slepi pregled 97d #1: ne ustavi OmniRoute sredi klica (pogovor klica gre lahko prek njega); najvec NAJDLJE_CAKANJA_KLICA_MS, potem preklop
-  const klic = odv.klic ?? { tece: async () => (await import("./voice.server.ts")).klicTece(root) };
+  const klic = odv.klic ?? { tece: async () => (await import("./voice.server.ts")).klicTeceZdaj(root) };
   for (const konec = Date.now() + (klic.najvecMs ?? NAJDLJE_CAKANJA_KLICA_MS); (await klic.tece()) && Date.now() < konec; ) {
     await new Promise((ok) => setTimeout(ok, klic.korakMs ?? 5000));
   }
   await ustaviOmniroute();
   await ustaviSiroto(koren);
   const podatki = path.join(mapaReze(koren, k.mapa), "podatki");
-  if (existsSync(podatki)) await cp(podatki, path.join(mapaReze(koren, nova), "podatki"), { recursive: true, force: true });
   try {
+    // drugi slepi krog #5: napaka kopije (stara je ze ustavljena) gre v povratek
+    if (existsSync(podatki)) await cp(podatki, path.join(mapaReze(koren, nova), "podatki"), { recursive: true, force: true });
     const sk = await zazeniNamescenega(root, odv, nova);
     // brez kljuca (prejsnja preverba ni uspela) zadosca, da je streznik odgovoril; s kljucem mora vrniti seznam modelov
     if (sk.kljuc && !(await seznamModelov(odv, naslovLokalnega(odv.vrata), sk.kljuc))) throw new NapakaNamestitve("brez seznama modelov");
@@ -639,7 +644,7 @@ async function nadgradi(root: string, odv: Odvisnosti, k: Koncano, nastavi: (k: 
     throw new NapakaNamestitve("Nova različica OmniRoute se ni odzvala, zato Lina še naprej uporablja prejšnjo (ostala je nameščena).");
   }
   await zapisiKoncano(koren, nova);
-  await rm(path.join(koren, NEUSPELA), { force: true });
+  await rm(path.join(koren, NEUSPELA), { force: true }).catch(() => undefined);
   // slepi pregled 97d #4: preklop je ze zapisan; neuspelo brisanje (Windows EBUSY) ni napaka, ostanek pobere naslednja nadgradnja
   await pocistiRezo(koren, k.mapa).catch(() => undefined);
 }
@@ -818,7 +823,13 @@ export async function zazeniObZagonu(dir?: string, odv: Odvisnosti = privzeteOdv
   const koncano = await preberiKoncano(path.join(root, MAPA));
   const s = g();
   if (!koncano || ujemaZaklep(koncano) || s.vTeku) return;
-  if ((await readFile(path.join(root, MAPA, NEUSPELA), "utf8").catch(() => "")).trim() === OZNAKA_ZAKLEPA) return;
+  // drugi slepi krog #1: gumb se ob tekoci stari razlicici ne pokaze, zato preskok samo NEUSPELA_PRESKOK_MS in z vidnim sporocilom
+  const neuspela = path.join(root, MAPA, NEUSPELA);
+  const cas = (await lstat(neuspela).catch(() => null))?.mtimeMs ?? 0;
+  if ((await readFile(neuspela, "utf8").catch(() => "")).trim() === OZNAKA_ZAKLEPA && Date.now() - cas < NEUSPELA_PRESKOK_MS) {
+    s.napaka = "Posodobitev OmniRoute zadnjič ni uspela. Lina uporablja prejšnjo različico in jo bo znova poskusila čez nekaj dni.";
+    return;
+  }
   s.koraki = zacetniKoraki();
   s.napaka = null;
   s.vrata = odv.vrata;

@@ -46,7 +46,7 @@ import { CAKAJ_NADALJEVANJE_SEK, jeNedokoncan, TIMEOUT_OSEBNA_PO_SPOROCILU_SEK, 
 import { rokZbira } from "./trajanje.ts";
 import { REZERVA_PO_POZDRAVU_MS, stevilkaBesedno } from "./osebna-polnila.ts";
 import { odlocitevLinije } from "./ure.ts";
-import { jeLinijaZasedena, type AktivniKlic } from "./zasedenost.ts";
+import { jeLinijaZasedena, ZASEDENOST_IZTEK_MS, type AktivniKlic } from "./zasedenost.ts";
 import { Zbiralnik, trenutniZbiralnik, vZbiralniku } from "./meritve.server.ts";
 import type { ModelRazumevanja } from "./razumevanje.server.ts";
 import { ogrejZaKlic } from "./ogrevanje-klica.server.ts";
@@ -313,6 +313,12 @@ const aktivniKlici: Map<string, NonNullable<AktivniKlic>> = ((globalThis as { [K
 /** Ali pri tej podatkovni mapi zdaj tece klic (racuna med klicem ni dovoljeno menjati). */
 export function klicTece(root: string): boolean {
   return aktivniKlici.has(root);
+}
+
+/** Naloga 97d/8 (drugi slepi krog): klic tece zares - zapis, ki se ni osvezil ZASEDENOST_IZTEK_MS (izgubljen konec klica), ne steje. */
+export function klicTeceZdaj(root: string, zdaj = Date.now()): boolean {
+  const a = aktivniKlici.get(root);
+  return a !== undefined && zdaj - a.zadnji < ZASEDENOST_IZTEK_MS;
 }
 
 /**

@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdtemp, realpath } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import net, { type AddressInfo } from "node:net";
@@ -545,10 +545,16 @@ describe("naloga 97d/8: najdbe slepega pregleda nadgradnje", () => {
     await zazeniObZagonu(n.dir, odvisnosti());
     await pocakajNamestitev();
     assert.equal(klicevNpm(n.dir), 2, "ob zagonu Line brez ponovnega prenosa");
-    assert.equal((await stanjeNamestitve(n.token, n.dir)).tece, true, "stara tece");
-    await namestiOmniroute(n.token, n.dir, odvisnosti());
+    const preskok = await stanjeNamestitve(n.token, n.dir);
+    assert.equal(preskok.tece, true, "stara tece");
+    assert.match(preskok.napaka ?? "", /znova poskusila/, "uporabnik vidi, zakaj ni posodobitve");
+    // drugi slepi krog #1: po 7 dneh (gumba ob tekoci stari ni) ob zagonu Line znova
+    const star = new Date(Date.now() - 8 * 24 * 60 * 60_000);
+    utimesSync(path.join(korenOmniroute(n.dir), "nadgradnja-neuspela"), star, star);
+    await ustaviOmniroute();
+    await zazeniObZagonu(n.dir, odvisnosti());
     await pocakajNamestitev();
-    assert.equal(klicevNpm(n.dir), 3, "gumb poskusi znova");
+    assert.equal(klicevNpm(n.dir), 3, "po roku znova");
     const st = await stanjeNamestitve(n.token, n.dir);
     assert.equal(st.napaka, null);
     assert.equal(st.pripravljeno, true);

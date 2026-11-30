@@ -16,7 +16,7 @@ import { nastaviSintezoZaPreizkus, pocakajDnevnikGlasu, pocakajGlas, pripraviSta
 import { defaultPravila, loadPravila } from "./pravila.server.ts";
 import { writeJson } from "./store.server.ts";
 import type { Catalog } from "./types.ts";
-import { handleVoiceRequest } from "./voice.server.ts";
+import { handleVoiceRequest, klicTeceZdaj } from "./voice.server.ts";
 
 process.env.LINA_LLM = "0";
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-97d-"));
@@ -74,6 +74,9 @@ describe("naloga 97d/9: drugi hkratni klic", () => {
     assert.match(govor.split(/(?<=[.!?])\s/)[0] ?? "", /umetn/i, "razkritje UI je prvi stavek");
     assert.match(b, /<Hangup\/><\/Response>$/);
     assert.doesNotMatch(b, /<Gather|<Dial|<Connect/);
+    // 97d/8: nadgradnja OmniRoute caka konec klica - zapis brez osvezitve 120 s ne steje (izgubljen konec klica)
+    assert.equal(klicTeceZdaj(dir), true);
+    assert.equal(klicTeceZdaj(dir, Date.now() + 121_000), false);
     const a2 = await klic(dir, "/api/voice/turn?obr=1", { CallSid: "CA-97D-A", From: "+38640000001", SpeechResult: "Rad bi naročil mizo." });
     assert.doesNotMatch(a2, ZASEDENO, "prvi klic ne dobi zasedenosti");
   });
