@@ -14,7 +14,7 @@ import { pregledOdhodnega, smeSeObrat } from "./varovala-agentov.ts";
 import { najvecObratovAgentov } from "./varovala-agentov.server.ts";
 import { spawn } from "node:child_process";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { constants, accessSync, existsSync, realpathSync } from "node:fs";
+import { constants, accessSync, existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { lstat, mkdir, open, readdir, readFile, readlink, realpath, statfs, writeFile } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -703,6 +703,28 @@ function osnovaPeskovnika(okolje: NodeJS.ProcessEnv = process.env, brezOmrezja =
 }
 
 /**
+ * NALOGA-100c A4: minimalen koren za kodo modela (programerska naloga) - SEZNAM DOVOLJENIH namesto --ro-bind / / s crnim seznamom:
+ * /usr (in povezave /bin, /lib ... nanj ali njihova vezava), nalagalnik knjiznic in ura iz /etc; /etc, /var, /opt, /boot, /srv, domovi
+ * in tuji priklopi v peskovniku ne obstajajo. Node izven /usr doda klicatelj (beri).
+ */
+function osnovaMinimalna(): string[] {
+  const sistemske = ["/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"].flatMap((p) => {
+    try {
+      return lstatSync(p).isSymbolicLink() ? ["--symlink", readlinkSync(p), p] : ["--ro-bind", p, p];
+    } catch {
+      return [];
+    }
+  });
+  return [
+    "--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-net",
+    "--ro-bind", "/usr", "/usr", ...sistemske,
+    ...["/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/localtime"].flatMap((p) => ["--ro-bind-try", p, p]),
+    "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
+    ...["DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"].flatMap((k) => ["--unsetenv", k]),
+  ];
+}
+
+/**
  * N3: kar je v peskovniku vedno skrito poleg prepovedanih map: mapa podatkov Line (seje, sifrirani kljuci, stanje nalog), kljuci in seje v
  * domu (drugi agenti, ssh, gpg, brskalniki, piskotek X11) in mape nastavitev DRUGIH agentov. Obstojece po realpath; mapa = tmpfs, datoteka =
  * /dev/null. Kopija naloge je pod mapo podatkov: veze se ZA tem skrivanjem.
@@ -828,7 +850,7 @@ async function vrhoviTujihPriklopov(): Promise<string[]> {
   return [...vrhovi];
 }
 
-export async function ovojPeskovnikaZaMapo(root: string, o: Odvisnosti, mapa: string, d: { skrijDom?: string; beri?: string[]; samoBranje?: boolean } = {}): Promise<string[] | null> {
+export async function ovojPeskovnikaZaMapo(root: string, o: Odvisnosti, mapa: string, d: { skrijDom?: string; beri?: string[]; samoBranje?: boolean; minimalno?: boolean } = {}): Promise<string[] | null> {
   const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj());
   if (!bwrap) return null;
   const s = await preberi(root);
@@ -841,9 +863,10 @@ export async function ovojPeskovnikaZaMapo(root: string, o: Odvisnosti, mapa: st
   const preSiroko = (p: string) => !!dom && (dom === p || dom.startsWith(`${p}/`) || (p.startsWith(`${dom}/`) && path.relative(dom, p).split("/").length < 2));
   // dom pod /home je ze skrit s /home; locen tmpfs samo za dom zunaj korenov
   const skrij = koreni.filter((k) => !pod(k));
-  const beri = dom ? (await Promise.all((d.beri ?? []).map((p) => kanonicna(p)))).filter((p): p is string => !!p && pod(p) && !preSiroko(p)) : [];
+  // minimalen koren (A4): beri se veze tudi zunaj skritih korenov (npr. /opt/node22), ker sicer ne obstaja; nikoli koren datotecnega sistema
+  const beri = dom ? (await Promise.all((d.beri ?? []).map((p) => kanonicna(p)))).filter((p): p is string => !!p && (d.minimalno ? p !== "/" : pod(p)) && !preSiroko(p)) : [];
   const ukaz = [
-    bwrap, ...osnovaPeskovnika(), ...skrij.flatMap((k) => ["--tmpfs", k]), ...beri.flatMap((p) => ["--ro-bind", p, p]), ...(await skritoVPeskovniku(root, o, null)), d.samoBranje ? "--ro-bind" : "--bind", mapa, mapa, ...(await prekrij(await prepovedaneInKljuci(root, s))),
+    bwrap, ...(d.minimalno ? osnovaMinimalna() : osnovaPeskovnika()), ...skrij.flatMap((k) => ["--tmpfs", k]), ...beri.flatMap((p) => ["--ro-bind", p, p]), ...(await skritoVPeskovniku(root, o, null)), d.samoBranje ? "--ro-bind" : "--bind", mapa, mapa, ...(await prekrij(await prepovedaneInKljuci(root, s))),
   ];
   return [...ukaz, ...(await maskeVticnic(ukaz)), "--chdir", mapa, "--"];
 }

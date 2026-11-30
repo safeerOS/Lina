@@ -372,7 +372,7 @@ async function ukazVPeskovniku(root: string | undefined, mapa: string, dom: stri
   // slepi pregled 100a #1: dom je v peskovniku prazen (izpis gre modelu); Node pod domom (nvm) samo za branje
   const domPot = path.resolve(dom ?? homedir());
   // NALOGA-100c CR7/A16: koda preizkusov ne pise v mapo (disk doma, podtaknjene .envrc/.git/hooks); zapisljiv je samo tmpfs /tmp
-  const ovoj = await ovojPeskovnikaZaMapo(resolveDataDir(root), {}, mapa, { skrijDom: domPot, beri: [path.dirname(path.dirname(node))], samoBranje: true });
+  const ovoj = await ovojPeskovnikaZaMapo(resolveDataDir(root), {}, mapa, { skrijDom: domPot, beri: [path.dirname(path.dirname(node))], samoBranje: true, minimalno: true });
   if (!ovoj) return { napaka: "peskovnik (bubblewrap) ni na voljo, zato kode ne poganjam (brez peskovnika Lina kode ne izvaja)" };
   const prlimit = najdiNaPoti("prlimit");
   if (!prlimit) return { napaka: "program prlimit ni na voljo, zato kode brez meje pomnilnika ne poganjam" };

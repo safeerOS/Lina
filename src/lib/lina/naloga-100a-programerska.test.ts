@@ -473,6 +473,17 @@ describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/b
     assert.equal(existsSync(path.join(p.ok ? p.mapa : "", "v-mapi.txt")), false, "koda preizkusov v mapo ne pise");
   });
 
+  it("NALOGA-100c A4: koda modela ne bere sistema (minimalen koren: /etc, /var, /boot niso vidni)", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "a4-d-"));
+    const dom = await mkdtemp(path.join(KOREN, "a4-dom-"));
+    const p = await pripraviMapo({ mapa: `${dom}/naloga` }, { dom, meje: { prepovedane: [], podatki: dir } });
+    assert.ok(p.ok);
+    assert.ok(existsSync("/etc/passwd") && existsSync("/var/lib"), "kontrola: na gostitelju obstajata");
+    const preizkus = `import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { existsSync } from "node:fs";\ntest("sistem", () => { for (const p of ["/etc/passwd", "/etc/hostname", "/var/lib", "/var/cache", "/boot", "/opt/google"]) assert.equal(existsSync(p), false, p); assert.equal(existsSync("/usr/bin"), true); });\n`;
+    const izid = await izvediProgramerskoNalogo(KRATKA, p.ok ? p.mapa : "", { root: dir, dom, najvecObratov: 1, model: async () => ({ ok: true, text: `=== DATOTEKA: sistem.test.ts ===\n${preizkus}=== KONEC ===` }) });
+    assert.equal(izid.uspelo, true, izid.besedilo);
+  });
+
   it("NALOGA-100c A14/CR1: skrijDom brez kanonicne poti = brez peskovnika (fail-closed), ne peskovnik brez skritega doma", async () => {
     const dir = await mkdtemp(path.join(KOREN, "a14-d-"));
     const mapa = mkdtempSync(path.join(KOREN, "a14-m-"));
