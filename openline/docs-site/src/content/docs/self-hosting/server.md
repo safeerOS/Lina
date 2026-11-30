@@ -33,6 +33,7 @@ Funnel.
 | `PUBLIC_URL` | no | Public `https://` address. Settings → Server. |
 | `WEBHOOK_URL` | no | Default webhook. Settings → Server. |
 | `WEBHOOK_SECRET` | no | Webhook signing secret. Defaults to the root API key. |
+| `TRUSTED_PROXY_HEADER` | no | Header with the visitor's IP set by a tunnel running on this PC (`cf-connecting-ip`, `x-real-ip` or `x-forwarded-for`, last entry). Used only to limit wrong passwords and pairing codes per client. Empty = all tunnel visitors count as one client. |
 | `GEMINI_API_KEY`, `GEMINI_LIVE_MODEL` | no | Built-in assistant. Settings → AI assistant. |
 | `AGENT_OWNER_NAME` | no | Default name the assistant answers for. |
 | `DOCS_URL` | no | Where the console's Docs link points. |

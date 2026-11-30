@@ -191,7 +191,10 @@ export class AttemptThrottle {
     const acc = this.accountKey(account);
     if (acc && this.accounts && this.accounts.waitMs(acc, now) > 0) return false;
     this.globalFailures = this.globalFailures.filter((at) => now - at < 60_000);
-    return this.globalFailures.length < this.options.globalPerMinute;
+    if (this.globalFailures.length < this.options.globalPerMinute) return true;
+    // Razprsen napad (veliko racunov ali naslovov) ne sprozi nobenega vedra: zapis ob globalni zavrnitvi.
+    this.suspicious(now, client, account, `globalna meja ${this.options.globalPerMinute}/min`);
+    return false;
   }
 
   failure(client: ClientId, account?: string, knownDevice = false): void {

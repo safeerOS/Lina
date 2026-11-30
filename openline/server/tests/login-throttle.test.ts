@@ -99,6 +99,18 @@ describe("AttemptThrottle", () => {
     expect(t.allowed(ip("198.51.100.7"), "nov@example.com")).toBe(true);
   });
 
+  it("globalna zavrnitev razprsenega napada se zapise v dnevnik", () => {
+    const c = ura();
+    const vrstice: string[] = [];
+    const t = new AttemptThrottle({ ...LOGIN_LIMITS, now: c.now, log: (l) => vrstice.push(l) });
+    for (let i = 0; i < LOGIN_LIMITS.globalPerMinute; i++) poskusi(t, TUNEL, `r${i}@x`, 1);
+    expect(vrstice).toHaveLength(0); // nobeno vedro ne caka
+    expect(t.allowed(TUNEL, "nov@example.com")).toBe(false);
+    expect(vrstice).toHaveLength(1);
+    expect(vrstice[0]).toContain("globalna meja");
+    expect(vrstice[0]).toContain("tunel-neznan");
+  });
+
   it("neznan odjemalec tunela se steje samo v racun in globalno", () => {
     const c = ura();
     const t = new AttemptThrottle({ ...LOGIN_LIMITS, now: c.now, log: () => {} });
