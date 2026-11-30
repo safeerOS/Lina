@@ -13,7 +13,7 @@ import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
-import { imaXdgSamodejniZagon, platformaZdaj, type Platforma } from "./platforma.server.ts";
+import { imaXdgSamodejniZagon, jeWindows, platformaZdaj, type Platforma } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 
 export const DATOTEKA_NASTAVITVE = "samodejni-zagon.json";
@@ -30,6 +30,8 @@ export type StanjeSamodejnegaZagona = {
   vnos: boolean;
   /** Na poti je tuj vnos z istim imenom: Lina ga ne spreminja. */
   tuj: boolean;
+  /** Naloga 97d/6: Windows (samodejni zagon tam ni narejen in ni preverjen) - vmesnik pove to namesto besedila za Linux. */
+  windows?: boolean;
 };
 
 /** ~/.config/autostart (ali $XDG_CONFIG_HOME/autostart). */
@@ -142,7 +144,7 @@ export async function stanjeSamodejnegaZagona(token: string | null, dir?: string
   const { pot, izvedljiva } = okolje(o);
   const obstojec = await beriVnos(pot);
   const tuj = obstojec !== null && !obstojec.includes(OZNAKA_VNOSA);
-  return { vklop, naVoljo: izvedljiva !== null, vnos: obstojec !== null && !tuj && !jeIzklopljenVnos(obstojec), tuj };
+  return { vklop, naVoljo: izvedljiva !== null, vnos: obstojec !== null && !tuj && !jeIzklopljenVnos(obstojec), tuj, windows: jeWindows(o.platforma ?? platformaZdaj()) };
 }
 
 export async function nastaviSamodejniZagon(vklop: unknown, token: string | null, dir?: string, o: OkoljeZagona = {}): Promise<StanjeSamodejnegaZagona> {
@@ -151,5 +153,5 @@ export async function nastaviSamodejniZagon(vklop: unknown, token: string | null
   await requireOwner(token, root);
   // Izrecna izbira v Nastavitvah prepise izklop iz orodja namizja (vklop zapise svez vnos).
   await writeJson(root, DATOTEKA_NASTAVITVE, { vklop, zapisan: false });
-  return uskladi(vklop, o, root, false, false);
+  return { ...(await uskladi(vklop, o, root, false, false)), windows: jeWindows(o.platforma ?? platformaZdaj()) };
 }

@@ -371,7 +371,7 @@ export function SamodejniZagonStikalo({ razred }: { razred: string }) {
         {t2("zagonStikalo")}
       </label>
       <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("zagonOpis")}</p>
-      {!stanje.naVoljo ? <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("zagonNiNaVoljo")}</p> : null}
+      {!stanje.naVoljo ? <p className="mt-1 text-xs text-[var(--color-moss)]">{t2(stanje.windows ? "zagonWindowsNepreverjeno" : "zagonNiNaVoljo")}</p> : null}
       {stanje.tuj ? <p className="mt-1 text-xs text-[var(--color-brass)]">{t2("zagonTuj")}</p> : null}
       {napaka ? (
         <p role="alert" className="text-xs text-[var(--color-signal)]">

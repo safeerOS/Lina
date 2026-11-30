@@ -2173,6 +2173,8 @@ export const stanjeAgentPomociFn = createServerFn({ method: "GET" }).handler(asy
     primerVhodIzhod: orkNast.primerVhodIzhod !== false,
     // naloga 40: Lina sama zazene in ugasne Lina-Kernel (privzeto vklopljeno)
     kernel: await (await import("./lina-kernel.server.ts")).jeKernelVklopljen(root),
+    // naloga 97d/6: Lina-Kernel na Windows ni preverjen (python3, PATH /usr/bin:/bin) - vmesnik ga oznaci
+    kernelNepreverjeno: (await import("./platforma.server.ts")).jeWindows(),
     // naloga 41: meja sporocil med agenti brez lastnika
     najvecObratov: await (await import("./varovala-agentov.server.ts")).najvecObratovAgentov(root),
   };
