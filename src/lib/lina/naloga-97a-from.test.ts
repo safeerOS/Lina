@@ -11,7 +11,7 @@ import path from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { savePravila } from "./pravila.server.ts";
-import { pozabiSprejemKlicev, sprejetKlicVeljaven } from "./twilio-sprejem.server.ts";
+import { pozabiSprejemKlicev, sprejetKlicVeljaven, ugasniTestnoOknoSprejema, vklopiTestnoOknoSprejema } from "./twilio-sprejem.server.ts";
 import { povezi, type ZahtevaTwilio } from "./twilio-racun.server.ts";
 
 const KLIC = `CA${"e".repeat(32)}`;
@@ -81,5 +81,30 @@ describe("NALOGA-97a/2: From mora ustrezati klicu v Twilio", () => {
 
   it("prikrita stevilka v Twilio in E.164 v zahtevi je zavrnjena", async () => {
     assert.equal(await sprejet("anonymous", "+38640123456"), false);
+  });
+  it("CodeRabbit: webhook »anonymous« in API »+266696687« (ali obratno) je ista prikrita stevilka, sprejeta", async () => {
+    assert.equal(await sprejet("+266696687", "anonymous"), true);
+    assert.equal(await sprejet("anonymous", "+266696687"), true);
+    assert.equal(await sprejet("+38640123456", "+266696687"), false);
+  });
+
+  it("CodeRabbit: preverba, ki je stekla pred ponovnim vklopom okna, ne veze novega okna", async () => {
+    pozabiSprejemKlicev();
+    const dir = await pripravi();
+    vklopiTestnoOknoSprejema();
+    let sprosti: () => void = () => {};
+    const vrata = new Promise<void>((r) => { sprosti = r; });
+    const zahteva: ZahtevaTwilio = async (url, init) => {
+      if (init.method === "GET" && /\/Calls\/CA[0-9a-f]{32}\.json$/.test(url)) {
+        await vrata;
+        return { status: 200, json: { sid: KLIC, direction: "inbound", from: "+38640123456", to: ZA, status: "in-progress" } };
+      }
+      return { status: 200, json: { incoming_phone_numbers: [] } };
+    };
+    const p = sprejetKlicVeljaven(KLIC, dir, zahteva, Date.now(), { od: "+38640123456", za: ZA });
+    vklopiTestnoOknoSprejema();
+    sprosti();
+    assert.equal(await p, false);
+    ugasniTestnoOknoSprejema();
   });
 });
