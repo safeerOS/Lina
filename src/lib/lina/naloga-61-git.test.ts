@@ -4,6 +4,7 @@
  * lasten gitdir v kopiji s core.fsmonitor, filtrom clean (.gitattributes) in kavljem post-index-change. Vsak preizkus brez popravka pade.
  */
 import assert from "node:assert/strict";
+import { praznaNaprava } from "./platforma.server.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, cp, mkdir, mkdtemp, open, realpath, writeFile } from "node:fs/promises";
@@ -14,7 +15,8 @@ import * as rt from "./razvojni-tok.server.ts";
 import { odstraniDelovnoKopijo, ustvariDelovnoKopijo } from "./delovna-kopija.server.ts";
 
 const AVTOR = { GIT_AUTHOR_NAME: "Safeer", GIT_AUTHOR_EMAIL: "info@safeer.si", GIT_COMMITTER_NAME: "Safeer", GIT_COMMITTER_EMAIL: "info@safeer.si" };
-const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, ...args], { env: { ...process.env, ...AVTOR }, encoding: "utf8" }).trim();
+// naloga 97: brez sistemske/globalne nastavitve kot Linin git (Git for Windows: sistemski core.autocrlf=true bi checkout naredil » M«)
+const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, ...args], { env: { ...process.env, ...AVTOR, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: praznaNaprava() }, encoding: "utf8" }).trim();
 const NALOGA = "o-0000000000000061";
 
 type Vektor = "fsmonitor" | "filter" | "kavelj";

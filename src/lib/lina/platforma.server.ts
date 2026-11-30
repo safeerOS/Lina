@@ -157,3 +157,20 @@ export function sistemskoOkoljeWindows(okolje: NodeJS.ProcessEnv, platforma: Pla
 export function kljucPlatforme(platforma: Platforma = platformaZdaj(), arh: string = process.arch): string {
   return `${platforma}-${arh}`;
 }
+
+/**
+ * NALOGA-97 (izmerjeno na pravem Windows, dnevniki/n97/sonda-rename*): rename cez datoteko, ki jo nekdo ravno bere (drug proces ALI isti
+ * proces z odprtim rocajem), vrne EPERM - v sondi 3973 od 5610 zapisov; EACCES/EBUSY ob protivirusnem pregledu. Prehodno: ponovi.
+ * Na Linuxu rename cez odprto datoteko uspe, zato se tam nic ne ponavlja (napaka ostane napaka).
+ */
+export function jePrehodnaNapakaZamenjave(koda: string | undefined, platforma: Platforma = platformaZdaj()): boolean {
+  return jeWindows(platforma) && (koda === "EPERM" || koda === "EACCES" || koda === "EBUSY");
+}
+
+/**
+ * NALOGA-97: ustvarjanje datoteke z O_EXCL (»wx«, kljucavnica) na Windows vrne EPERM, ko je datoteka z istim imenom pravkar izbrisana v
+ * drugem procesu in brisanje caka na zaprtje rocaja (sonda N2: otrok je padel z EPERM na avtonomija.lock). To je »zasedeno«, kot EEXIST.
+ */
+export function jeZasedenoUstvarjanje(koda: string | undefined, platforma: Platforma = platformaZdaj()): boolean {
+  return koda === "EEXIST" || (jeWindows(platforma) && koda === "EPERM");
+}

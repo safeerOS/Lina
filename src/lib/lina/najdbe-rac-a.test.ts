@@ -205,7 +205,8 @@ it("A7: besedilo z nevidnimi znaki se zavrne (null), ne tiho reze; mapa prav tak
   const meje = { dom: "/home/a", podatki: "/home/a/.lina" };
   assert.deepEqual(preveriMapo("/home/a/pro​jekt", meje), { razlog: "mapa" });
   assert.deepEqual(preveriMapo("/home/a/projekt\u{e0041}", meje), { razlog: "mapa" });
-  assert.deepEqual(preveriMapo("/home/a/projekt", meje), { mapa: "/home/a/projekt" });
+  // path.resolve: na Linuxu ista pot, na Windows z diskom (preveriMapo vrne razreseno pot)
+  assert.deepEqual(preveriMapo("/home/a/projekt", meje), { mapa: path.resolve("/home/a/projekt") });
 });
 
 it("A8: »dosezeno« velja samo z dokazom, ki je dobesedno v izidu; rezan izid najvec »manjka-dokaz«", () => {

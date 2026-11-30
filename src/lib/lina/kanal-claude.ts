@@ -550,7 +550,9 @@ export function programIzUkaza(orodje: string, predogled: unknown): { program: s
   // pot zunaj projekta tudi v obliki -o/pot, --x=@/pot ali / v imenu zastavice
   const zunaj = (a: string) =>
     (a.startsWith("-") && a.split("=")[0]!.includes("/")) ||
-    a.split(/[=:,@%+]/).some((d) => d.replace(/^-[A-Za-z]?/, "").startsWith("/") || d.startsWith("/") || d.startsWith("~") || d.split("/").includes(".."));
+    a.split(/[=:,@%+]/).some((d) => d.replace(/^-[A-Za-z]?/, "").startsWith("/") || d.startsWith("/") || d.startsWith("~") || d.split("/").includes("..")) ||
+    // NALOGA-97: disk Windows (C:x, --o=D:., -oC:x) je pot zunaj projekta tudi brez »/« (C:x = trenutna mapa diska C)
+    /(?:^|[=,@%+]|^-[A-Za-z]?)[A-Za-z]:/.test(a);
   if (argumenti.some((a) => jeTveganoDejanje(a.replace(/[-_.]+/g, " ")) || zunaj(a))) return null;
   // podukaz je samo PRVI argument (zastavica pred njim bi lahko vzela podukaz za vrednost). Golo ime programa nima obsega.
   // R1 (24. 11. 2026): klic samih zastavic ima za obseg natancno urejen nabor imen zastavic; zastavica z vrednostjo (=, :, @ ...) ga nima,

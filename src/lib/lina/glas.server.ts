@@ -35,6 +35,7 @@ import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { merjeno, zabeleziOdgovor } from "./meritve.server.ts";
 import { topliFetch } from "./povezave.server.ts";
 import type { KodaGlasu, StanjeGlasu } from "./types.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export type { KodaGlasu, StanjeGlasu } from "./types.ts";
 
@@ -1176,7 +1177,7 @@ export async function handleZvokRequest(request: Request, dir?: string, moznosti
     if (pravaMapa !== path.join(await realpath(root), "zvok")) return niNajdeno();
     // O_NOFOLLOW in fstat na ISTEM rocaju: med preverbo in branjem datoteke ni mogoce zamenjati s povezavo.
     // Na Windows zastavice ni (vrednost 0); tam navaden uporabnik simbolnih povezav ne ustvarja.
-    rocaj = await open(file, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
+    rocaj = await odpriBrezPovezave(file, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
     const info = await rocaj.stat();
     if (!info.isFile() || info.size < 44 || info.size > (moznosti.najvecBajtov ?? NAJVEC_POSNETKA)) return niNajdeno();
     if (zdaj - info.mtimeMs >= STAROST_NESTALNIH_MS && !(await obstaja(potOznake(root, kljuc)))) return niNajdeno();
@@ -1211,7 +1212,7 @@ export async function preberiWavPosnetka(root: string, kljuc: string): Promise<U
   if (!jeKljucZvoka(kljuc)) return null;
   let rocaj: Awaited<ReturnType<typeof open>> | null = null;
   try {
-    rocaj = await open(potWav(root, kljuc), FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
+    rocaj = await odpriBrezPovezave(potWav(root, kljuc), FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0));
     const info = await rocaj.stat();
     if (!info.isFile() || info.size < 44 || info.size > NAJVEC_POSNETKA) return null;
     return new Uint8Array(await rocaj.readFile());

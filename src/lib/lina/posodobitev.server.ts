@@ -20,6 +20,7 @@ import { jeLinuxAmd64 } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir } from "./store.server.ts";
 import { prenesiPreverjeno, vsotaEnaka } from "./tunel.server.ts";
 import { zetonKoncaja } from "./zetoni-lupine.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const IME_PAKETA = "lina-lupina";
 /** Seznam dovoljenih paketov in vir izdaj (javni repozitorij, sredstvo <paket>_<razlicica>_amd64.deb + SHA256SUMS). */
@@ -526,7 +527,7 @@ async function kopirajGradnjo(root: string, deb: string): Promise<string | null>
   const zacasna = path.join(mapa, `.gradnja-${process.pid}.deb`);
   let vir;
   try {
-    vir = await open(deb, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    vir = await odpriBrezPovezave(deb, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   } catch {
     return null;
   }

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   INTERVALI_DNI,
   cisto,
@@ -158,7 +158,7 @@ describe("ucenje-lh: licenca, izvor, brez omrezja, izpust pri gradnji", () => {
         if (ime.isDirectory()) {
           if (p !== MODUL && ime.name !== "node_modules") preglej(p);
         } else if (/\.(ts|tsx|mjs|js)$/.test(ime.name) && !ime.name.endsWith(".test.ts")) {
-          for (const v of readFileSync(p, "utf8").split("\n")) if (/ucenje-lh\//.test(v) && /\b(import|require|from|glob)\b/.test(v)) zadetki.push(`${path.relative(KOREN, p)}: ${v.trim()}`);
+          for (const v of readFileSync(p, "utf8").split("\n")) if (/ucenje-lh\//.test(v) && /\b(import|require|from|glob)\b/.test(v)) zadetki.push(`${path.relative(KOREN, p).split(path.sep).join("/")}: ${v.trim()}`); // naloga 97: »/« tudi na Windows
         }
       }
     };
@@ -174,7 +174,7 @@ describe("ucenje-lh: licenca, izvor, brez omrezja, izpust pri gradnji", () => {
     assert.equal(a.length, 1);
     assert.ok(existsSync(a[0]!.replacement));
     assert.ok(!a[0]!.replacement.includes(`${path.sep}ucenje-lh${path.sep}`), "nadomestek je zunaj AGPL mape");
-    assert.equal((await import(a[0]!.replacement)).ucenjeLH, null);
+    assert.equal((await import(pathToFileURL(a[0]!.replacement).href)).ucenjeLH, null); // naloga 97: absolutna pot Windows ni URL
     const vite = readFileSync(path.join(KOREN, "vite.config.ts"), "utf8");
     assert.match(vite, /aliasUcenjaLH\(process\.env/);
   });

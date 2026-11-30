@@ -42,6 +42,16 @@ export const MAPA_RAZVOJA = "razvoj";
 export const DATOTEKA_TESTNEGA_PC = "testni-pc.json";
 const DATOTEKA_STANJA = "stanje.json";
 const BREZ_NODE_MODULES = ":(exclude)node_modules";
+
+/**
+ * NALOGA-97: git add -A zavrne (koda 1) izlocitev node_modules, ki jo .gitignore ze prezre (prava mapa ali spoj NTFS na Windows); prezrta
+ * mapa se ne doda tudi brez izlocitve, zato se izpusti. Ostane, ce node_modules ni prezrta (simbolna povezava) ali ima sledene datoteke.
+ */
+async function brezNodeModulesZaAdd(z: Zazeni, c: CiljGita, env?: NodeJS.ProcessEnv): Promise<string[]> {
+  const prezrto = await git(z, c, ["check-ignore", "-q", "--", "node_modules"], env).then(() => true, () => false);
+  const sledene = prezrto ? await git(z, c, ["ls-files", "--", "node_modules"], env).catch(() => null) : null;
+  return prezrto && sledene !== null && !sledene.trim() ? [] : [BREZ_NODE_MODULES];
+}
 const AVTOR = { ime: "Safeer", posta: "info@safeer.si" };
 
 // --- izvajanje -------------------------------------------------------------------------------------------------------
@@ -293,7 +303,7 @@ export async function stanjeKopije(kopija: CiljGita, z: Zazeni = privzetoZazeni)
   try {
     const env = { ...okoljeOrodij(), GIT_INDEX_FILE: indeks };
     await git(z, kopija, ["read-tree", "HEAD"], env);
-    await git(z, kopija, ["add", "-A", "--", ".", BREZ_NODE_MODULES], env);
+    await git(z, kopija, ["add", "-A", "--", ".", ...(await brezNodeModulesZaAdd(z, kopija, env))], env);
     const drevo = (await git(z, kopija, ["write-tree"], env)).trim();
     if (!/^[0-9a-f]{40}$/.test(drevo)) ni("Drevesa ni bilo mogoce izracunati.");
     return { head, cisto: spremembe.length === 0, drevo, spremembe };
@@ -465,7 +475,7 @@ export async function shraniCommit(root: string, mapa: string, sporocilo: string
   const varovala = spremenjene.split("\n").map((v) => v.slice(3).trim()).filter((v) => v && jeDatotekaVaroval(v));
   if (varovala.length) ni(`Linina zaveza: spremembe datotek varoval (${varovala.join(", ")}) Lina ne commita; to je sprememba izdaje, ki jo potrdi lastnik.`);
   const env = { ...okoljeOrodij(), GIT_AUTHOR_NAME: AVTOR.ime, GIT_AUTHOR_EMAIL: AVTOR.posta, GIT_COMMITTER_NAME: AVTOR.ime, GIT_COMMITTER_EMAIL: AVTOR.posta };
-  await git(z, k, ["add", "-A", "--", ".", BREZ_NODE_MODULES], env);
+  await git(z, k, ["add", "-A", "--", ".", ...(await brezNodeModulesZaAdd(z, k, env))], env);
   await git(z, k, ["-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m", /\[skip ci\]/.test(vrstica) ? vrstica : `${vrstica} [skip ci]`], env);
   const commit = (await git(z, k, ["rev-parse", "HEAD"])).trim();
   return { commit, kopija: k.pot };

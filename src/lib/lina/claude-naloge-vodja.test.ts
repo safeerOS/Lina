@@ -5,7 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { jeWindows } from "./platforma.server.ts";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -288,6 +289,24 @@ describe("vodja: slepi pregled (najvec 3 krogi)", { concurrency: 1 }, () => {
     assert.deepEqual(readdirSync(r.kopija!).sort(), [".lina-naloge", "SPREMEMBE.diff"]);
     assert.equal((await naloga(e, druga.id)).vodja?.faza, "pregled");
     assert.equal((await naloga(e, druga.id)).vodja?.krog, 1);
+  });
+
+  it("naloga 97: node_modules v kopiji je prava prezrta mapa (kot spoj NTFS na Windows): diff in pregled se zazeneta, node_modules ni v diffu", async () => {
+    const e = await okolje("pregled-mapa-nm");
+    const druga = await nalogaVKopiji(e);
+    const nm = path.join(druga.kopija!, "node_modules");
+    // na Windows je povezava ze spoj (mapa za git); na Linuxu jo zamenja prava mapa - isti pogoj za »git add« (prezrta mapa)
+    if (!jeWindows() && lstatSync(nm).isSymbolicLink()) {
+      unlinkSync(nm);
+      mkdirSync(path.join(nm, "knjiznica"), { recursive: true });
+      writeFileSync(path.join(nm, "knjiznica", "index.js"), "// knjiznica\n");
+    }
+    await koncaj(e, druga, (k) => writeFileSync(path.join(k, "b.txt"), "prva\nnova\n"));
+    const r = await korakZa(e, druga.id, "pregled");
+    assert.ok(r, `pregled ni dodeljen: ${JSON.stringify((await naloga(e, druga.id)).vodja)}`);
+    const diff = readFileSync(path.join(r.kopija!, "SPREMEMBE.diff"), "utf8");
+    assert.match(diff, /\+nova/);
+    assert.doesNotMatch(diff, /node_modules|knjiznica/);
   });
 
   it("A1 + vodja: pregled naloge v kopiji se zazene, ceprav prva naloga se dela v izvirniku istega projekta (ni mapa-zasedena)", async () => {

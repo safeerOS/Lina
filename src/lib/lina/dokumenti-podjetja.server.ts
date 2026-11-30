@@ -22,6 +22,7 @@ import { predponaIskanja } from "./iskanje-predpona.ts";
 import { ubeziPoizvedboFts } from "./spomin-baza.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { razdeliNaOdseke } from "./znanje-odseki.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const DOKUMENTI_NASTAVITVE = "dokumenti-podjetja.json";
 export const DOKUMENTI_BAZA = "dokumenti.sqlite";
@@ -83,7 +84,7 @@ async function preveriDatoteko(pot: string, glava: boolean): Promise<boolean> {
   const st = await lstat(pot).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? null : Promise.reject(e)));
   if (!st) return false;
   if (!st.isFile()) throw new DokumentiNapaka("baza");
-  const h = await open(pot, O_VARNO_BRANJE).catch(() => {
+  const h = await odpriBrezPovezave(pot, O_VARNO_BRANJE).catch(() => {
     throw new DokumentiNapaka("baza");
   });
   try {
@@ -105,7 +106,7 @@ async function odpri(root: string): Promise<DatabaseSync> {
   const obstaja = await preveriDatoteko(glavna, true);
   await preveriDatoteko(`${glavna}-wal`, false);
   await preveriDatoteko(`${glavna}-shm`, false);
-  if (!obstaja) await (await open(glavna, constants.O_CREAT | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0), 0o600)).close();
+  if (!obstaja) await (await odpriBrezPovezave(glavna, constants.O_CREAT | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0), 0o600)).close();
   const { DatabaseSync } = await naloziSqlite();
   const db = new DatabaseSync(glavna);
   try {
@@ -165,7 +166,7 @@ export async function datotekeMape(mapa: string): Promise<Datoteka[]> {
 }
 
 async function preberiVarno(d: Datoteka, mapa: string): Promise<Uint8Array | null> {
-  const h = await open(d.pot, O_VARNO_BRANJE).catch(() => null);
+  const h = await odpriBrezPovezave(d.pot, O_VARNO_BRANJE).catch(() => null);
   if (!h) return null;
   try {
     // krog 2 (4): odprta datoteka mora biti pod izbrano mapo (podmapa, zamenjana s povezavo med pregledom in branjem, odpade)

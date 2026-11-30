@@ -532,7 +532,8 @@ describe("naloga 43: aplikacija v preizkusu, dnevnik in vnos", () => {
     const r = await o.get("preveri_aplikacijo_na_napravi")!.izvedi({ naprava: NAPRAVA, paket: PAKET, pricakovano: "Dobrodosli" }, ctx(id));
     assert.ok("ok" in r && r.ok, JSON.stringify(r));
     assert.match(r.rezultat, /Izid: USPEH/);
-    assert.match(r.rezultat, new RegExp(`Posnetek: .*delo/${id}/zaslon/.*\\.png`));
+    const L = path.sep === "\\" ? "\\\\" : "/"; // naloga 97: locilo poti platforme (na Linuxu nespremenjeno »/«)
+    assert.match(r.rezultat, new RegExp(`Posnetek: .*delo${L}${id}${L}zaslon${L}.*\\.png`));
     assert.ok(l.klici.some((k) => k.join(" ") === `adb -s ${NAPRAVA} shell am start -n ${PAKET}/.MainActivity`));
     // zrusitev od prej (medpomnilnik crash se ne brise) ni izid tega zagona
     const star = await pripravi({ fokus: OSPREDJE, xml: XML, crash: "11-28 09:00:00.001  55  55 E AndroidRuntime: Process: com.primer.app, PID: 55" });

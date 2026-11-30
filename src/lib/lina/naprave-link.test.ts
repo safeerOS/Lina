@@ -10,6 +10,8 @@ import { chmod, mkdir, mkdtemp, readFile, realpath, rename, symlink, unlink, wri
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { jeWindows } from "./platforma.server.ts";
+import { samoLinux } from "./preizkus-platforma.ts";
 import {
   BESEDILA_NAPRAV, argumentiLinka, cistoIme, jeMedij, mesanaPisava, okostjeImena, orodjaNaprav, pozabiNapraveNaloge, razcleniNaprave, razcleniStanje, stanjeZaRazporejanje,
   type IzidLinka, type IzvajalecLinka, type OdvisnostiNaprav,
@@ -243,7 +245,8 @@ describe("naloga 50: povezane naprave prek Safeer Linka", () => {
     await writeFile(path.join(dovoljena, "slika.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0xff, 0]));
     await writeFile(path.join(dovoljena, "kljucavnica.png"), Buffer.from([0x4b, 0x45, 0x59, 0, 0xff, 0xfe, 0]));
     await symlink(path.join(dovoljena, "zapis.txt"), path.join(dovoljena, "povezava.txt"));
-    execFileSync("mkfifo", [path.join(dovoljena, "cev.txt")]);
+    // naloga 97: FIFO na Windows ne obstaja - ta primer (cev) samo na Linuxu, ostali primeri tecejo povsod
+    if (!jeWindows()) execFileSync("mkfifo", [path.join(dovoljena, "cev.txt")]);
     await writeFile(path.join(baza, "zunaj.txt"), "zunaj");
     const l = lazni();
     const o = orodja({ izvedi: l.izvedi, dovoljena });
@@ -257,7 +260,7 @@ describe("naloga 50: povezane naprave prek Safeer Linka", () => {
     // slepi pregled 50: binarna z medijsko pripono brez podpisa medija, povezava (predogled != poslana pot), FIFO (brez cakanja)
     assert.equal(besedilo(await poslji(path.join(dovoljena, "kljucavnica.png"))), SL.binarna);
     assert.equal(besedilo(await poslji(path.join(dovoljena, "povezava.txt"))), SL.pravaPot(path.join(dovoljena, "zapis.txt")));
-    assert.equal(besedilo(await poslji(path.join(dovoljena, "cev.txt"))), SL.niDatoteka);
+    if (!jeWindows()) assert.equal(besedilo(await poslji(path.join(dovoljena, "cev.txt"))), SL.niDatoteka);
     assert.ok(!l.klici.some((x) => x.args[0] === "send"));
     assert.ok((await poslji(path.join(dovoljena, "zapis.txt"))).ok);
     // naloga 61: poslje se zasebna kopija z istim imenom (ne izvirnik), po posiljanju odstranjena
@@ -321,7 +324,8 @@ describe("naloga 50: povezane naprave prek Safeer Linka", () => {
     assert.deepEqual(argumentiLinka({ ukaz: "devices" }), ["devices", "--json"]);
   });
 
-  it("privzeti izvajalec brez lupine: lazni safeerctl dobi $(...) dobesedno, nic se ne izvede", async () => {
+  // naloga 97: lazni safeerctl je skripta #!/bin/sh (na Windows je ni mogoce zagnati); zagon pravega safeerctl na Windows NI preverjen
+  it("privzeti izvajalec brez lupine: lazni safeerctl dobi $(...) dobesedno, nic se ne izvede", { skip: samoLinux("lazni safeerctl je skripta #!/bin/sh") }, async () => {
     const { baza } = await mapa();
     const prog = path.join(baza, "safeerctl");
     const izpis = path.join(baza, "argv.txt");

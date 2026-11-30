@@ -39,7 +39,7 @@ describe("orkestrator-orodja: isci_v_kodi, zazeni_preizkuse in mozgani programir
       // Iskanje besedila "Lina"
       const r1 = await isci.izvedi({ mapa: projektMapa, poizvedba: "Lina" }, { nalogaId: "o-test", signal: new AbortController().signal });
       assert.ok("ok" in r1 && r1.ok);
-      assert.ok("rezultat" in r1 && String(r1.rezultat).includes("src/index.ts:1:"));
+      assert.ok("rezultat" in r1 && String(r1.rezultat).includes(`${path.join("src", "index.ts")}:1:`)); // naloga 97: na Windows »src\index.ts«
       assert.ok("rezultat" in r1 && String(r1.rezultat).includes("Pozdravljena Lina!"));
 
       // Iskanje skrivnosti: .env mora biti preskocen, vrednost v kodi zakrita

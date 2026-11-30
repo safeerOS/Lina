@@ -1,6 +1,7 @@
 // R2 (15. 11. 2026): strežniška stran odobritve (kanal-claude.server.ts, asistent.server.ts). Vsak preizkus z oznako
 // »NAJDBA« brez popravka pade; preizkusi z oznako »OK« potrjujejo obstoječe varovalo (padejo, če varovalo odstraniš).
 import assert from "node:assert/strict";
+import { jeWindows } from "./platforma.server.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -290,7 +291,8 @@ test("R2-5c: odrezan predogled ne gre na telefon (samo terminal); dolg opis je o
 /** Lazni kanal (program z zetonom na mestu kanala): Lina mora sama preveriti, da se zgostitev ujema s poslano vsebino. */
 test("R2-L NAJDBA: Lina ne posreduje telefonu odobritve, katere zgostitev ali orodje se ne ujema s poslano vsebino", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-r2l-"));
-  const pot = path.join(dir, "lazni.sock");
+  // naloga 97: na Windows je kanal imenovana cev (Unix vticnice na poti datoteke tam ni: listen EACCES)
+  const pot = jeWindows() ? `\\\\?\\pipe\\lina-lazni-${randomBytes(8).toString("hex")}` : path.join(dir, "lazni.sock");
   const zeton = randomBytes(32).toString("base64url");
   const poslji = (s: net.Socket, o: unknown) => s.write(JSON.stringify(o) + "\n");
   const srv = net.createServer((s) => {

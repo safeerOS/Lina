@@ -15,6 +15,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { resolveDataDir, writeJson } from "./store.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 /** Prepozna prave skrivnosti (zasebni kljuci, API kljuci, zetoni, dodelitve gesel) brez laznih zadetkov na besedi »kljuc: Tip«. */
 export function imaSkrivnostIzhoda(s: string): boolean {
@@ -122,7 +123,7 @@ export function lokalnaShramba(dir?: string): ShrambaIzvirnikov {
       try {
         const st0 = await lstat(cilj);
         if (!st0.isFile() || st0.size > NAJVEC_BAJTOV_IZVIRNIKA) return null;
-        h = await open(cilj, O_VARNO_BRANJE);
+        h = await odpriBrezPovezave(cilj, O_VARNO_BRANJE);
       } catch {
         return null;
       }
@@ -173,7 +174,7 @@ export async function jeStiskanjeVklopljeno(dir?: string): Promise<boolean> {
   if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return false;
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch {
     return false;
   }

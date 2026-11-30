@@ -16,6 +16,7 @@ import { request } from "node:https";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { samoLinux } from "./preizkus-platforma.ts";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
@@ -693,7 +694,7 @@ describe("naloga 20: drugi krog", () => {
     }
   });
 
-  it("generator: prekinitev med cakanjem v vrsti knjiznice - nic objavljeno in nic na disku", async () => {
+  it("generator: prekinitev med cakanjem v vrsti knjiznice - nic objavljeno in nic na disku", { skip: samoLinux("FIFO (mkfifo) na Windows ne obstaja") }, async () => {
     const { dir } = await lastnik();
     const fifo = path.join(dir, DATOTEKA_SLIK);
     await new Promise<void>((ok, ne) => execFile("mkfifo", [fifo], (e) => (e ? ne(e) : ok())));

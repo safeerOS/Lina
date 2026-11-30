@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { jeWindows, ukazZagona, type Platforma } from "./platforma.server.ts";
 import { jeVeljavnaKodaPrijave } from "./prijava-koda.ts";
 
@@ -116,7 +116,7 @@ export function kandidatiGcloud(
   const ime = imeGcloud(platform);
   const izLastne = join(lastnaMapa, "google-cloud-sdk", "bin", ime);
   const izPath = pathSpremenljivka
-    .split(platform === "win32" ? ";" : delimiter)
+    .split(platform === "win32" ? ";" : ":") // naloga 97: locilo po vbrizgani platformi (path.delimiter je locilo gostitelja)
     .filter((mapa) => mapa && (platform === "win32" ? /^[a-z]:[\\/]/i.test(mapa) : mapa.startsWith("/")))
     .map((mapa) => join(mapa, ime));
   return [izLastne, ...izPath];

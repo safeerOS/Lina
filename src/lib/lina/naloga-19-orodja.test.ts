@@ -359,7 +359,8 @@ describe("naloga 19: vbrizg iz strani ne sprozi pisanja brez potrditve", () => {
       assert.match(besediloIzida(s, "preberi_stran"), /^<<<PODATEK iz orodja preberi_stran/);
       // predogled potrditve pokaze pot (kratka polja pred vsebino)
       const v = await odgovori(root, n.id, "zavrni");
-      assert.ok(v.predogled.includes(cilj), v.predogled);
+      // predogled je JSON argumentov: na Windows je »\« v poti ubezen (na Linuxu je niz enak poti)
+      assert.ok(v.predogled.includes(JSON.stringify(cilj).slice(1, -1)), v.predogled);
       await cakaj(async () => (await o.preberi(n.id))?.faza === "caka-potrditev" && (await o.preberi(n.id))!.koraki === (okuzi ? 3 : 5));
       s = (await o.preberi(n.id))!;
       await assert.rejects(stat(cilj), "zavrnitev: nic na disku");
@@ -381,7 +382,7 @@ describe("naloga 19: vbrizg iz strani ne sprozi pisanja brez potrditve", () => {
     await cakaj(() => telefonVprasanja(root).vprasanja.some((v) => v.naloga === n.id && v.stanje === "caka"));
     const tel = telefonVprasanja(root).vprasanja.find((v) => v.naloga === n.id)!;
     assert.ok(tel.odrezano, "predogled na telefonu je odrezan (vsebina je daljsa od meje)");
-    assert.ok(tel.predogled.includes(cilj) && tel.predogled.includes("prepisi"), tel.predogled.slice(0, 200));
+    assert.ok(tel.predogled.includes(JSON.stringify(cilj).slice(1, -1)) && tel.predogled.includes("prepisi"), tel.predogled.slice(0, 200));
     await odgovori(root, n.id, "zavrni");
     await assert.rejects(stat(cilj));
   });

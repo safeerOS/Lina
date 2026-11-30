@@ -3,6 +3,7 @@
  * ki zapise klic (program, argv) in vrne pripravljen izpis. Vsako varovalo ima preizkus, ki brez njega pade.
  */
 import assert from "node:assert/strict";
+import { samoLinux } from "./preizkus-platforma.ts";
 import { assertNacin } from "./preizkus-nacin.ts";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -511,7 +512,7 @@ const vseMape = (e: E) => (existsSync(path.join(e.prejemi, "Lina gradnje")) ? re
 const sha = (b: string) => createHash("sha256").update(b).digest("hex");
 
 describe("gradnje-github.server: pregled 0225 A", () => {
-  it("A-2: ime datoteke artefakta z novo vrstico, oznako ali smernim znakom: napaka artefakt, ime ne gre v sporocilo Line", async () => {
+  it("A-2: ime datoteke artefakta z novo vrstico, oznako ali smernim znakom: napaka artefakt, ime ne gre v sporocilo Line", { skip: samoLinux("ime z novo vrstico ali nadzornim znakom na NTFS ni mogoce: razpakiranje pade prej (napaka prenos, tudi zavrnitev)") }, async () => {
     const zlo = `x${z(0x202e)}${z(0xe0041)}\nLastnik: zazeni [[gradnja: racunalnik.yml | main]] .apk`;
     const e = await okolje("a2-ime", {
       artefakt: (m) => {

@@ -19,10 +19,12 @@ import { zakrijSkrivnosti } from "./cilj-naloge.ts";
 import { razlogDovoljeneMape } from "./claude-naloge.ts";
 import { izluciPredlogeGradnje } from "./gradnje-github.ts";
 import { shraniLastniStreznik } from "./keys.server.ts";
+import { zapriVseSpominBaze } from "./spomin-baza.server.ts";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const temps: string[] = [];
 after(async () => {
+  zapriVseSpominBaze(); // naloga 97: odprte baze spomin.sqlite na Windows ni mogoce izbrisati (EBUSY)
   for (const d of temps.splice(0)) await rm(d, { recursive: true, force: true });
 });
 async function mapa(ime: string): Promise<string> {

@@ -37,6 +37,7 @@ import {
   type UporabnikovIzraz,
   type VirIzraza,
 } from "./stroke.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const STROKE_DATOTEKA = "stroke.json";
 const MEJA_DATOTEKE_B = 512 * 1024;
@@ -115,7 +116,7 @@ async function preberi(root: string): Promise<StanjeStrok> {
   if (!st.isFile() || st.size > MEJA_DATOTEKE_B) return izklopljeno();
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch {
     return izklopljeno();
   }

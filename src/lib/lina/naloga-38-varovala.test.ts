@@ -1,6 +1,7 @@
 // Naloga 38: varovala za orodja, uvozena iz dela Antigravity (slepi pregled A/B/C). Vsak preizkus je VARNO pognati tudi na drevesu
 // brez popravkov (557f6d0): nic ne zazene prave naprave, ne brise zunaj zacasne mape in ne kopira mape same vase.
 import assert from "node:assert/strict";
+import { samoLinux } from "./preizkus-platforma.ts";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { spawn } from "node:child_process";
@@ -36,7 +37,7 @@ async function okolje(dovoljene: (baza: string) => string[], prepovedane: (baza:
   return { baza, root, orodje, pocisti: () => rm(baza, { recursive: true, force: true }) };
 }
 
-test("A1: zazeni_preizkuse brez peskovnika NE izvede skripte projekta", async () => {
+test("A1: zazeni_preizkuse brez peskovnika NE izvede skripte projekta", { skip: samoLinux("produkcija na Windows zazeni_preizkuse zavrne (peskovnik bubblewrap je samo Linux) - preverjeno v naloga-81-gradle-npm") }, async () => {
   const e = await okolje((b) => [path.join(b, "projekt")]);
   try {
     const projekt = path.join(e.baza, "projekt");
@@ -161,7 +162,7 @@ test("C5: preveriMapo - skrit del pod dovoljeno mapo in domaca mapa sama nista d
   const meje = { dom, dovoljene: ["/home/uporabnik/.x"], podatki: "/home/uporabnik/.local/share/lina" };
   assert.deepEqual(preveriMapo("/home/uporabnik/.x/projekt", meje), { razlog: "mapa-skrita" });
   assert.ok("razlog" in preveriMapo(dom, meje), "domaca mapa sama je bila sprejeta");
-  assert.deepEqual(preveriMapo("/home/uporabnik/.gemini/antigravity/scratch/lina", meje), { mapa: "/home/uporabnik/.gemini/antigravity/scratch/lina" });
+  assert.deepEqual(preveriMapo("/home/uporabnik/.gemini/antigravity/scratch/lina", meje), { mapa: path.resolve("/home/uporabnik/.gemini/antigravity/scratch/lina") }); // naloga 97: razresena pot
   assert.deepEqual(preveriMapo("/home/uporabnik/.gemini/antigravity/scratch/.ssh", meje), { razlog: "mapa-skrita" });
 });
 
@@ -182,7 +183,7 @@ test("C5d: dovoljena mapa s scratch kot podnizom pod skrito mapo ni dovoljena", 
   }
 });
 
-test("A10/C9: dopolniPath - sistemske mape pred uporabniskimi", () => {
+test("A10/C9: dopolniPath - sistemske mape pred uporabniskimi", { skip: samoLinux("dopolniPath na Windows PATH pusti nespremenjen (glej preizkus naloga 82 spodaj)") }, () => {
   const p = dopolniPath("/home/u/.local/bin:/usr/bin:/bin", "/home/u").split(path.delimiter);
   assert.ok(p.indexOf("/usr/bin") < p.indexOf("/home/u/.local/bin"), p.join(":"));
   assert.ok(p.indexOf("/bin") < p.indexOf("/home/u/bin"), p.join(":"));

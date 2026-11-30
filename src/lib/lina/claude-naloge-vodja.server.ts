@@ -24,6 +24,7 @@ import { jeWindows, ukazUstavitveDrevesa } from "./platforma.server.ts";
 import { VARNE_NASTAVITVE } from "./git-varno.ts";
 import { jeDatotekaVaroval } from "./zaveza.ts";
 import { DATOTEKA_DIFFA, MAPA_DELA, jeArgvPreizkusa, zgostitevUveljavitve, type OpisNapake, type VodjaNaloge } from "./claude-naloge-vodja.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 /** izpis = stdout (git ga razbira kot oznako commita), napaka = stderr (opozorila gita ne pokvarijo izpisa). */
 export type IzidUkaza = { koda: number | null; izpis: string; potekel: boolean; napaka?: string };
@@ -220,6 +221,21 @@ async function preveriWorktree(projekt: string, mapa: string): Promise<void> {
   if (!koren || !cilj || !znotraj(koren, cilj) || path.dirname(cilj) !== koren) throw new Error("git kopije");
 }
 
+/**
+ * NALOGA-97: git add zavrne (koda 1, »paths are ignored«) izlocitev poti, ki jo .gitignore ze prezre - npr. node_modules kot prava mapa
+ * ali kot spoj NTFS na Windows (poveziOdvisnosti). Taka pot se v add ne doda tudi brez izlocitve, zato se izlocitev izpusti; ostane, ce pot
+ * ni prezrta (simbolna povezava na Linuxu) ali ima sledene datoteke (add -A bi jih sicer dodal).
+ */
+async function izlocitveZaAdd(d: DepsVodje, cwd: string, imena: readonly string[]): Promise<string[]> {
+  const izid: string[] = [];
+  for (const ime of imena) {
+    const prezrto = (await git(d, cwd, ["check-ignore", "-q", "--", ime])).koda === 0;
+    const sledene = prezrto ? (await git(d, cwd, ["ls-files", "--", ime])) : null;
+    if (!prezrto || !sledene || sledene.koda !== 0 || sledene.izpis.trim()) izid.push(`:(exclude)${ime}`);
+  }
+  return izid;
+}
+
 async function gitOk(d: DepsVodje, cwd: string, args: readonly string[]): Promise<string> {
   const r = await git(d, cwd, args);
   if (r.koda !== 0) throw new Error(`git ${args[0]}: ${(r.napaka || r.izpis).slice(0, 300)}`);
@@ -396,7 +412,7 @@ export async function diffKopije(d: DepsVodje, root: string, id: string, kopija:
     await preveriWorktree(v.projekt, kopija);
     if ((await gitOk(d, kopija, ["rev-parse", "--abbrev-ref", "HEAD"])) !== (v.veja ?? `lina/${id}`)) throw new Error("veja kopije ni lina/<id>");
     const brez = [":(exclude)" + MAPA_NALOG, ":(exclude)node_modules"];
-    await gitOk(d, kopija, ["add", "-A", "--", ".", ...brez]);
+    await gitOk(d, kopija, ["add", "-A", "--", ".", ...(await izlocitveZaAdd(d, kopija, [MAPA_NALOG, "node_modules"]))]);
     const r = await git(d, kopija, ["diff", "--cached", "--quiet"]);
     if (r.koda === 1) await gitOk(d, kopija, ["commit", "-q", "--no-verify", "-m", `Lina: delo naloge ${id}`]);
     else if (r.koda !== 0) throw new Error("git diff --cached");
@@ -423,7 +439,7 @@ export async function pripraviPregled(root: string, id: string, krog: number, di
 /** Varno branje majhne datoteke (brez povezav). */
 async function preberiMalo(p: string): Promise<string | null> {
   try {
-    const h = await open(p, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const h = await odpriBrezPovezave(p, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     try {
       const st = await h.stat();
       if (!st.isFile() || st.size > 64 * 1024) return null;

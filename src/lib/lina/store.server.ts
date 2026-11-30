@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, open, readdir, readFile, rename, unlink } from "node:fs/promises";
 import path from "node:path";
+import { jePrehodnaNapakaZamenjave } from "./platforma.server.ts";
 
 export const NASTAVITVE_DATOTEKA = "nastavitve.json";
 
@@ -96,10 +97,30 @@ export async function writeJson(dir: string, name: string, value: unknown): Prom
   }
   await handle.close();
   try {
-    await rename(tmp, target);
+    await zamenjajDatoteko(tmp, target);
   } catch (error) {
     await unlink(tmp).catch(() => undefined);
     throw error;
+  }
+}
+
+/**
+ * Atomska zamenjava (rename). NALOGA-97: na Windows rename cez datoteko, ki jo kdo bere, vrne EPERM (prehodno) - ponovi z rastocim
+ * premorom do roka (privzeto 2 s); na Linuxu en poskus kot prej. Moznosti so za preizkus (lazen rename, platforma).
+ */
+export async function zamenjajDatoteko(
+  tmp: string, cilj: string,
+  o: { preimenuj?: (a: string, b: string) => Promise<void>; platforma?: NodeJS.Platform; rokMs?: number } = {},
+): Promise<void> {
+  const preimenuj = o.preimenuj ?? rename;
+  const konec = Date.now() + (o.rokMs ?? 2000);
+  for (let premor = 1; ; premor = Math.min(premor * 2, 50)) {
+    try {
+      return await preimenuj(tmp, cilj);
+    } catch (error) {
+      if (!jePrehodnaNapakaZamenjave((error as NodeJS.ErrnoException).code, o.platforma) || Date.now() >= konec) throw error;
+      await new Promise((r) => setTimeout(r, premor));
+    }
   }
 }
 

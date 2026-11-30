@@ -25,6 +25,7 @@ import { jeWindows } from "./platforma.server.ts";
 import { resolveDataDir, writeJson } from "./store.server.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export type IzvajalecZaslona = (
   program: string,
@@ -113,7 +114,7 @@ export async function stopnjaOpazovanja(dir?: string): Promise<StopnjaOpazovanja
   if (!st.isFile() || st.size > MEJA_NASTAVITEV_B) return "nikoli";
   let h;
   try {
-    h = await open(pot, O_VARNO_BRANJE);
+    h = await odpriBrezPovezave(pot, O_VARNO_BRANJE);
   } catch {
     return "nikoli";
   }

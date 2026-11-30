@@ -12,6 +12,7 @@ import {
   type ZapisDnevnika,
 } from "./avtonomija.ts";
 import { readJsonFile, writeJson } from "./store.server.ts";
+import { jeZasedenoUstvarjanje } from "./platforma.server.ts";
 
 /**
  * Stanje pravil avtonomije na disku, dnevnik in bralno stikalo »ustavi vse«. Ta datoteka NI vrata za spreminjanje pravil
@@ -114,7 +115,7 @@ async function odstraniZastarelo(pot: string): Promise<void> {
   try {
     await (await open(znacka, "wx", 0o600)).close();
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    if (!jeZasedenoUstvarjanje((e as NodeJS.ErrnoException).code)) throw e;
     const sz = await stat(znacka).catch(() => null);
     if (sz && Date.now() - sz.mtimeMs > nastavitveKljucavnice.staraMs) await unlink(znacka).catch(() => undefined);
     return;
@@ -148,7 +149,7 @@ async function zakleni(root: string): Promise<() => Promise<void>> {
       };
     } catch (e) {
       const koda = (e as NodeJS.ErrnoException).code;
-      if (koda !== "EEXIST") throw e;
+      if (!jeZasedenoUstvarjanje(koda)) throw e; // NALOGA-97: na Windows tudi EPERM (kljucavnica v brisanju)
     }
     statistikaKljucavnice.zasedeno += 1;
     const s = await stat(pot).catch(() => null);

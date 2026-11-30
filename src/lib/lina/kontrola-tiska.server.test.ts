@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { sistemskaMapa } from "./preizkus-platforma.ts";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -118,7 +119,7 @@ test("nastavitve: shrani v datoteko, izbrana mapa dnevnika se preveri; sistemska
   assert.ok(r.ok);
   assert.ok(existsSync(mapa));
   assert.equal(JSON.parse(readFileSync(path.join(dir, DATOTEKA_NASTAVITEV), "utf8")).mapaDnevnika, mapa);
-  const s = await shraniNastavitveKontrole(token, { mapaDnevnika: "/etc" }, dir);
+  const s = await shraniNastavitveKontrole(token, { mapaDnevnika: sistemskaMapa() }, dir);
   assert.equal(s.ok, false);
   const t = await shraniNastavitveKontrole(token, { meritev: { tolerance: { odmik_x_mm: 0 } } }, dir);
   assert.equal(t.ok, false);
@@ -141,7 +142,8 @@ test("namestitev: brez soglasja === true se ne zazene nic; s soglasjem venv in p
   assert.deepEqual(r, { ok: true, razlog: "" });
   assert.equal(klici[0].program, "python3");
   assert.deepEqual(klici[0].args, ["-I", "-m", "venv", path.join(dir, "kontrola-tiska-python")]);
-  assert.equal(klici[1].program, path.join(dir, "kontrola-tiska-python", "bin", "python"));
+  // platforma linux je vbrizgana: pythonOkolja sestavi pot z »/« (kontrola-tiska.ts), tudi ko preizkus tece na Windows
+  assert.equal(klici[1].program, `${path.join(dir, "kontrola-tiska-python")}/bin/python`);
   assert.ok(klici[1].args.includes("--only-binary=:all:") && PAKETI_VIDA.every((p) => klici[1].args.includes(p)));
 });
 

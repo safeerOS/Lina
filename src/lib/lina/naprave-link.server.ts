@@ -21,6 +21,7 @@ import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestra
 import { imaPosixDovoljenja, jeWindows } from "./platforma.server.ts";
 import { pregledOdhodnega, opisZadetkov } from "./varovala-agentov.ts";
 import { privzetoNajdi } from "./zaslon-naprave.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export type IzidLinka = { koda: number | null; stdout: string; potekel: boolean; ni: boolean };
 export type IzvajalecLinka = (program: string, args: string[], o: { timeout: number; maxBuffer: number }) => Promise<IzidLinka>;
@@ -534,14 +535,14 @@ type Odtis = { dev: number; ino: number; size: number; mtimeMs: number; kopija: 
  * velikosti, besedilo brez skrivnosti, binarna samo medij s pravim podpisom.
  */
 async function preveriDatoteko(pot: string, b: Besedila, kopija: string): Promise<Odtis | string> {
-  const h = await open(pot, O_BRANJE).catch(() => null);
+  const h = await odpriBrezPovezave(pot, O_BRANJE).catch(() => null);
   if (!h) return b.niDatoteka;
   try {
     const st = await h.stat();
     if (!st.isFile()) return b.niDatoteka;
     if (st.size > NAJVEC_DATOTEKE_B) return b.prevelika;
     // naloga 61: zasebna kopija iz istega deskriptorja; datoteka, ki med kopiranjem zraste ali se spremeni, se ne poslje
-    const k = await open(kopija, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600).catch(() => null);
+    const k = await odpriBrezPovezave(kopija, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600).catch(() => null);
     if (!k) return b.niDatoteka;
     let skupaj = 0;
     try {
@@ -560,7 +561,7 @@ async function preveriDatoteko(pot: string, b: Besedila, kopija: string): Promis
     if (skupaj !== st.size || po.size !== st.size || po.mtimeMs !== st.mtimeMs) return b.datotekaSeJeSpremenila;
     const meja = Math.min(st.size, NAJVEC_PREGLEDA_B);
     const buf = Buffer.alloc(meja);
-    const kh = await open(kopija, O_BRANJE);
+    const kh = await odpriBrezPovezave(kopija, O_BRANJE);
     const { bytesRead } = await kh.read(buf, 0, meja, 0).finally(() => kh.close());
     const kos = buf.subarray(0, bytesRead);
     const odtis: Odtis = { dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, kopija };

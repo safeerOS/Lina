@@ -22,6 +22,7 @@ import { connect as tlsConnect, type TLSSocket } from "node:tls";
 import { idIzKljuca } from "./kanal-claude.ts";
 import { preveriKoren } from "./kanal-claude.server.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
+import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const GOSTITELJ_RELEJA = "link.safeer.si";
 export const PING_MS = 30_000;
@@ -57,7 +58,7 @@ export async function kljucReleja(root: string): Promise<KljucReleja> {
   const pot = path.join(mapa, "kljuc.pem");
   let zasebni: KeyObject;
   try {
-    const f = await open(pot, fsKonstante.O_RDONLY | (fsKonstante.O_NOFOLLOW ?? 0));
+    const f = await odpriBrezPovezave(pot, fsKonstante.O_RDONLY | (fsKonstante.O_NOFOLLOW ?? 0));
     try {
       const s = await f.stat();
       if (!s.isFile() || s.size > 4096) throw new Error("Kljuc releja ni navadna datoteka.");
