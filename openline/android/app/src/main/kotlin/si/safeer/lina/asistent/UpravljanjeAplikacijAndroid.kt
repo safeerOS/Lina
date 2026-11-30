@@ -108,6 +108,8 @@ class AdbZaslonVir(c: Context, private val ustavljeno: () -> Boolean) : ZaslonVi
     }
 
     override fun izvedi(ukaz: String): Boolean = ukaz(ukaz, 4096, 10_000L)?.contains("LINA-OK") == true
+
+    override fun paketVOspredju(): String? = ukaz(UkaziAdb.OKNO_V_OSPREDJU, 8192, 8_000L)?.let { UkaziAdb.paketIzDumpsys(it) }
 }
 
 /**

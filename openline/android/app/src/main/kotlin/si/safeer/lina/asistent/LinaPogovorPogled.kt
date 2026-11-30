@@ -933,15 +933,17 @@ class LinaPogovorPogled(
      * lastnikovi potrditvi; brez obvestil (gumb Ustavi, potrditve) se ne zacne. Vrne besedilo za klepet.
      */
     private fun upravljajAplikacijo(asist: Asistent, o: Odgovor.UpravljajAplikacijo): String {
-        if (!UpravljanjeAplikacij.naVoljo(a) || UpravljanjeAplikacij.klicTece(a)) return a.getString(R.string.app_ctrl_unavailable)
-        if (UpravljanjeAplikacij.tekoca.get() != null) return a.getString(R.string.app_ctrl_busy)
-        if (a.getSystemService(android.app.NotificationManager::class.java)?.areNotificationsEnabled() != true) return a.getString(R.string.app_ctrl_no_notifications)
+        // Nezacet zagon razresi svoj zapis v zgodovini Asistenta (sicer bi ostal »izid sporoci program«; 3. pregled 114a, 2).
+        fun nezacet(id: Int): String = a.getString(id).also { m -> runCatching { nit.execute { asist.zapisiUpravljanje(m, o.oznaka) } } }
+        if (!UpravljanjeAplikacij.naVoljo(a) || UpravljanjeAplikacij.klicTece(a)) return nezacet(R.string.app_ctrl_unavailable)
+        if (UpravljanjeAplikacij.tekoca.get() != null) return nezacet(R.string.app_ctrl_busy)
+        if (a.getSystemService(android.app.NotificationManager::class.java)?.areNotificationsEnabled() != true) return nezacet(R.string.app_ctrl_no_notifications)
         if (asist.zadnjiObratPoOrodjih) {
             android.app.AlertDialog.Builder(a)
                 .setTitle(R.string.app_ctrl_start_title)
                 .setMessage(a.getString(R.string.app_ctrl_start_msg, o.naloga.take(300)))
                 .setPositiveButton(R.string.app_ctrl_start) { _, _ -> zazeniUpravljanje(asist, o) }
-                .setNegativeButton(R.string.app_ctrl_deny, null)
+                .setNegativeButton(R.string.app_ctrl_deny) { _, _ -> nezacet(R.string.app_ctrl_res_denied) }
                 .pokaziVarno()
             return a.getString(R.string.app_ctrl_start_title)
         }
@@ -961,7 +963,11 @@ class LinaPogovorPogled(
             sistemska = { UpravljanjeAplikacij.sistemska(a, it) })
         if (!UpravljanjeAplikacij.tekoca.compareAndSet(null, zanka)) return
         // Napaka obvestila ne sme pustiti zasedene zanke za ves proces (ponovni pregled 114a, 4).
-        if (runCatching { obvestilo.zacni() }.isFailure) { runCatching { obvestilo.koncaj(null) }; UpravljanjeAplikacij.tekoca.compareAndSet(zanka, null); return }
+        if (runCatching { obvestilo.zacni() }.isFailure) {
+            runCatching { obvestilo.koncaj(null) }; UpravljanjeAplikacij.tekoca.compareAndSet(zanka, null)
+            opozori(a.getString(R.string.app_ctrl_res_failed))
+            return
+        }
         Thread({
             var porocilo: String? = null
             var zaObvestilo: String? = null
@@ -974,8 +980,9 @@ class LinaPogovorPogled(
                     porocilo = a.getString(R.string.app_ctrl_res_failed)
                 }
             } finally {
-                UpravljanjeAplikacij.tekoca.compareAndSet(zanka, null)
+                // najprej obvestilo te zanke, nato sprostitev (nova zanka ne izgubi svojega obvestila; 3. pregled 114a, 5)
                 runCatching { obvestilo.koncaj(zaObvestilo ?: porocilo) }
+                UpravljanjeAplikacij.tekoca.compareAndSet(zanka, null)
             }
             val besedilo = porocilo ?: a.getString(R.string.app_ctrl_res_failed)
             glavna.post {
@@ -983,7 +990,7 @@ class LinaPogovorPogled(
                 // Na niti pogovora (kot povej), da se zgodovina Asistenta ne spreminja socasno.
                 // Trenutni Asistent (ob menjavi kljuca ali dneva je lahko nov; ponovni pregled 114a, 5); na niti pogovora kot povej.
                 val cilj = asistent ?: asist
-                runCatching { nit.execute { cilj.zapisiUpravljanje(besedilo) } }
+                runCatching { nit.execute { cilj.zapisiUpravljanje(besedilo, o.oznaka) } }
                 if (a.isFinishing) return@post
                 sporocila += true to besedilo
                 osvezi()

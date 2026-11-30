@@ -19,6 +19,13 @@ object UkaziAdb {
     /** Zapre vrstico obvestil po potrditvi (ukaz kode, ne modela). NEPREVERJENO na napravi. */
     const val ZAPRI_VRSTICO = "cmd statusbar collapse && echo LINA-OK"
 
+    /** Okno v ospredju po sistemu (WindowManager), ne po izpisu zaslona. */
+    const val OKNO_V_OSPREDJU = "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -2"
+
+    /** Paket iz vrstice `mCurrentFocus=Window{... u0 com.primer/com.primer.Aktivnost}`; null, ce ga ni. */
+    fun paketIzDumpsys(izpis: String): String? =
+        Regex("mCurrentFocus=Window\\{[^}]*\\su\\d+\\s([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+)/").find(izpis)?.groupValues?.get(1)
+
     /** `input text` sprejme samo ASCII; presledek je %s. NEPREVERJENO na napravi: šumniki (č, š, ž) zato niso dovoljeni. */
     fun jeVnosMogoc(besedilo: String): Boolean = besedilo.isNotEmpty() && besedilo.all { it.code in 0x20..0x7e } && !besedilo.contains('%')
 

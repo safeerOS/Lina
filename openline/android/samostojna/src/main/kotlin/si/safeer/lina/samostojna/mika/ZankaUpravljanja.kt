@@ -16,6 +16,11 @@ interface ZaslonVir {
     fun preberi(): Zaslon?
     /** Izvede ukaz lupine iz [UkaziAdb]; vrne true ob uspehu. */
     fun izvedi(ukaz: String): Boolean
+    /**
+     * Paket okna v ospredju, kot ga pove SISTEM (ne izpis zaslona, ki ga aplikacija lahko ponaredi s setPackageName; 3. pregled 114a, 1).
+     * null = ni znano: dejanje brez potrditve takrat ni dovoljeno.
+     */
+    fun paketVOspredju(): String? = null
 }
 
 /** Vprašanje lastniku za eno dejanje. Besedilo za prikaz sestavi aplikacija iz teh polj (ne model). */
@@ -50,7 +55,7 @@ class ZankaUpravljanja(
     private val zdaj: () -> Long = { System.currentTimeMillis() },
     private val premor: (Long) -> Unit = { Thread.sleep(it) },
     /** Ali je paket sistemska aplikacija (Android: FLAG_SYSTEM). Znanje velja samo zanjo: ime paketa ni rezervirano (ponovni pregled 114a, 6). */
-    private val sistemska: (String) -> Boolean = { true },
+    private val sistemska: (String) -> Boolean = { false },
 ) {
     private val ustavljeno = AtomicBoolean(false)
     /** Aplikacije z znanjem: odprejo se brez potrditve (druge potrdi lastnik). */
@@ -113,7 +118,7 @@ class ZankaUpravljanja(
             // Svež zaslon tik pred dejanjem: cilj (aplikacija, element) mora biti isti kot v branju, ki ga je videl model.
             var tren = if (rabiSvezeBranje(d)) (vir.preberi() ?: return konec(IzidUpravljanja.NAPAKA_ZASLONA)) else z
             if (!istiCilj(d, z, tren)) { zadnjiIzid = "zaslon se je spremenil pred dejanjem; dejanje ni izvedeno"; dnevnik += d.zaDnevnik() + " (zaslon spremenjen)"; continue }
-            when (val o = VrataDejanj.oceni(d, tren, zasebno, znani)) {
+            when (val o = odloci(d, tren, zasebno)) {
                 is Odlocitev.Zavrni -> {
                     zadnjiIzid = "dejanje zavrnil program: ${o.razlog}"
                     dnevnik += d.zaDnevnik() + " (zavrnjeno)"
@@ -131,7 +136,7 @@ class ZankaUpravljanja(
                     // Medtem, ko je lastnik odločal, se je zaslon lahko zamenjal: potrditev velja samo za ISTI cilj.
                     val po = if (rabiSvezeBranje(d) || d is Dejanje.Drsi) (beriPoPotrditvi() ?: return konec(IzidUpravljanja.NAPAKA_ZASLONA)) else tren
                     // ... in ocena na novem zaslonu mora biti ista (npr. se je medtem pojavilo sistemsko okno ali CAPTCHA; slepi pregled 114a, 3).
-                    if (!istiCilj(d, tren, po) || VrataDejanj.oceni(d, po, zasebno, znani) != o) {
+                    if (!istiCilj(d, tren, po) || odloci(d, po, zasebno) != o) {
                         dnevnik += d.zaDnevnik() + " (zaslon spremenjen po potrditvi)"
                         return konec(IzidUpravljanja.ZASLON_SE_JE_SPREMENIL)
                     }
@@ -156,6 +161,19 @@ class ZankaUpravljanja(
     }
 
     private fun rabiSvezeBranje(d: Dejanje) = d is Dejanje.Tap || d is Dejanje.Vnos
+
+    /**
+     * Vrata + preverba sistema: tap/vnos brez potrditve samo, če sistem potrdi isti paket v ospredju in so vsa okna na zaslonu
+     * znana; sicer potrditev (paket v izpisu zaslona napiše aplikacija sama).
+     */
+    private fun odloci(d: Dejanje, z: Zaslon, zasebno: Boolean): Odlocitev {
+        val o = VrataDejanj.oceni(d, z, zasebno, znani)
+        if (o != Odlocitev.Dovoli || !rabiSvezeBranje(d)) return o
+        val sistem = runCatching { vir.paketVOspredju() }.getOrNull()
+        if (sistem != null && sistem == z.paket && z.paketi.all { it in znani }) return o
+        val ref = when (d) { is Dejanje.Tap -> d.ref; is Dejanje.Vnos -> d.ref; else -> 0 }
+        return Odlocitev.Potrdi(Tveganje.NEZNANO, z.element(ref)?.napis?.take(80) ?: "")
+    }
 
     /**
      * Lastnik je potrdil v vrstici obvestil, ki je lahko še odprta (systemui na vrhu): koda jo zapre in omejeno počaka, nato velja

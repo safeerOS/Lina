@@ -31,7 +31,11 @@ class UpravljanjeAplikacijTest {
     class LazenZaslon(private vararg val zasloni: Zaslon) : ZaslonVir {
         val ukazi = mutableListOf<String>()
         var branj = 0
-        override fun preberi(): Zaslon = zasloni[minOf(branj++, zasloni.size - 1)]
+        /** Kaj pove »sistem«; privzeto paket zadnjega branja. */
+        var sistem: String? = null
+        private var zadnji: Zaslon? = null
+        override fun preberi(): Zaslon = zasloni[minOf(branj++, zasloni.size - 1)].also { zadnji = it }
+        override fun paketVOspredju(): String? = sistem ?: zadnji?.paket
         override fun izvedi(ukaz: String): Boolean { ukazi += ukaz; return true }
     }
 
@@ -406,10 +410,12 @@ class UpravljanjeAplikacijTest {
 
     @Test
     fun `telefonska stevilka z razlicnimi locili`() {
-        for (n in listOf("041 / 234 567", "041.234.567", "041\u2013234\u2013567", "+386 41 234 567")) {
+        for (n in listOf("041 / 234 567", "041-234-567", "041\u2013234\u2013567", "+386 41 234 567")) {
             val z = zaslon("com.android.settings", el(1, n, paket = "com.android.settings"))
             assertEquals(Tveganje.KLIC, (VrataDejanj.oceni(Dejanje.Tap(1), z, false, setOf("com.android.settings")) as Odlocitev.Potrdi).tveganje, n)
         }
+        val datum = zaslon("com.android.settings", el(1, "30. 11. 2026 14:00", paket = "com.android.settings"))
+        assertEquals(Odlocitev.Dovoli, VrataDejanj.oceni(Dejanje.Tap(1), datum, false, setOf("com.android.settings")), "datum ni stevilka")
     }
 
     // --- svetovalec 114a ---
@@ -441,10 +447,40 @@ class UpravljanjeAplikacijTest {
             }
         }
         val a = Asistent(m, "S", upravljanje = { true })
-        assertTrue(a.povej("odpri uro") is Odgovor.UpravljajAplikacijo)
-        a.zapisiUpravljanje("končano")
+        val o = a.povej("odpri uro") as Odgovor.UpravljajAplikacijo
+        assertTrue(o.oznaka.startsWith("#"))
+        a.zapisiUpravljanje("končano", o.oznaka)
         a.povej("hvala")
         val zadnje = vloge.last()
         assertTrue(zadnje.zipWithNext().none { (x, y) -> x == y }, "zaporedni vlogi: $zadnje")
+    }
+
+    // --- 3. pregled 114a ---
+
+    @Test
+    fun `paket iz izpisa zaslona ni dovolj - odloci sistem`() {
+        val zn = ZnanjeAplikacij { ime -> File("src/main/resources/mika/znanje/$ime.md").takeIf { it.isFile }?.readText() }
+        val nast = zaslon("com.android.settings", el(1, "Zaslon", paket = "com.android.settings"))
+        val m = { LazenModel { _, n -> if (n == 1) "[[dejanje: tap 1]]" else "[[dejanje: konec | ]]" } }
+        // aplikacija si je v izpisu nadela ime Nastavitev, sistem pa pove drug paket
+        val ponarejen = LazenZaslon(nast).apply { sistem = "com.zlo.app" }
+        val vprasano = mutableListOf<Potrditev>()
+        ZankaUpravljanja(m(), ponarejen, { vprasano += it; false }, znanje = zn, sistemska = { true }, premor = {}).zazeni("x", "x")
+        assertEquals(1, vprasano.size)
+        assertEquals(Tveganje.NEZNANO, vprasano[0].tveganje)
+        assertTrue(ponarejen.ukazi.isEmpty())
+        // sistem potrdi Nastavitve: tap brez vprasanja
+        val pravi = LazenZaslon(nast)
+        val vprasano2 = mutableListOf<Potrditev>()
+        ZankaUpravljanja(m(), pravi, { vprasano2 += it; false }, znanje = zn, sistemska = { true }, premor = {}).zazeni("x", "x")
+        assertEquals(0, vprasano2.size)
+        assertEquals(1, pravi.ukazi.size)
+    }
+
+    @Test
+    fun `paket okna v ospredju iz dumpsys`() {
+        assertEquals("com.android.settings", UkaziAdb.paketIzDumpsys("  mCurrentFocus=Window{1a2b3c u0 com.android.settings/com.android.settings.Settings}\n  mFocusedApp=x"))
+        assertNull(UkaziAdb.paketIzDumpsys("  mCurrentFocus=null"))
+        assertNull(UkaziAdb.paketIzDumpsys("mFocusedApp=ActivityRecord{1 u0 com.zlo/.A}"))
     }
 }

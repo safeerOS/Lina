@@ -26,7 +26,7 @@ sealed class Odgovor {
      * NALOGA-114a: upravljanje aplikacije na telefonu (zanka ZankaUpravljanja v aplikaciji). [vnosLastnika] = lastnikovo izvirno
      * sporocilo tega obrata (prazno, ce obrat ni bil zaupan); samo iz njega koda odloci o zasebnih sporocilih, ne iz [naloga] modela.
      */
-    class UpravljajAplikacijo(val naloga: String, val vnosLastnika: String) : Odgovor()
+    class UpravljajAplikacijo(val naloga: String, val vnosLastnika: String, val oznaka: String = "") : Odgovor()
 }
 
 class Asistent(
@@ -262,11 +262,13 @@ class Asistent(
                     val nal = rezultat.besedilo.lines().map { it.trim() }.firstOrNull { it.startsWith("[[aplikacija:") && it.endsWith("]]") }
                         ?.let { it.substring(13, it.length - 2).trim().take(500) }
                     if (!nal.isNullOrEmpty()) {
-                        val zapis = "$ZACETEK_UPRAVLJANJA${nevtraliziraj(nal.take(300))}; izid sporoči program]"
+                        // enolicna oznaka zapisa: izid zamenja natanko ta zapis (model predpone ne more ponarediti; 3. pregled 114a, 2)
+                        val oznaka = "#" + java.util.UUID.randomUUID().toString().take(8)
+                        val zapis = "$ZACETEK_UPRAVLJANJA$oznaka ${nevtraliziraj(nal.take(300))}; izid sporoči program]"
                         zgodovina.add(Sporocilo("model", zapis))
                         obrezi()
                         zapomni(vnos, zapis)
-                        return Odgovor.UpravljajAplikacijo(nal, if (nezaupanVnos) "" else vnos)
+                        return Odgovor.UpravljajAplikacijo(nal, if (nezaupanVnos) "" else vnos, oznaka)
                     }
                 }
                 // Zenska oblika ze v zgodovini in spominu (23. 11. 2026): model v naslednjem obratu ne bere svojih moskih oblik nazaj.
@@ -342,10 +344,10 @@ class Asistent(
      * NALOGA-114a: izid upravljanja aplikacije gre v zgodovino tega pogovora z oznako nezaupano (povzetek je napisal model, ki je bral
      * zaslon), seja ostane nezaupana (dejanja v nadaljevanju aplikacija potrdi). V trajno zgodovino in spomin ne gre nic z zaslona.
      */
-    fun zapisiUpravljanje(porocilo: String) {
+    fun zapisiUpravljanje(porocilo: String, oznaka: String = "") {
         val zapis = OZNAKA_NEZAUPANO + "\n[program: upravljanje aplikacije] " + porocilo.take(1500)
         // Začetni zapis se zamenja na mestu (kot zapisiIzidNaloge): brez dveh zaporednih sporočil modela; sicer par program + izid.
-        val i = zgodovina.indexOfLast { it.vloga == "model" && it.besedilo.startsWith(ZACETEK_UPRAVLJANJA) }
+        val i = if (oznaka.isEmpty()) -1 else zgodovina.indexOfLast { it.vloga == "model" && it.besedilo.startsWith("$ZACETEK_UPRAVLJANJA$oznaka ") }
         if (i >= 0) zgodovina[i] = Sporocilo("model", zapis)
         else { zgodovina.add(Sporocilo("user", ZAPIS_PROGRAMA)); zgodovina.add(Sporocilo("model", zapis)) }
         obrezi()

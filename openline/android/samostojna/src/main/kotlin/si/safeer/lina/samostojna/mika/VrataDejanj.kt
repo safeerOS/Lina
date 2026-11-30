@@ -81,7 +81,8 @@ object VrataDejanj {
         Tveganje.KLIC to listOf(besede(listOf("pokliči", "poklici", "kliči", "klici", "call", "dial", "videoklic", "anruf", "llamar", "appeler", "chiama"), cela = false),
             besede(listOf("klic"), cela = true),
             // telefonska številka (vsaj 9 števk) v napisu: tap pogosto pokliče
-            Regex("(?<!\\d)\\+?\\d(?:[ ()/.\\-\u2013\u2014]{0,3}\\d){8,}(?!\\d)")),
+            // brez pike: datumi in ure v Koledarju (»30. 11. 2026 14:00«) niso številke (3. pregled 114a, 7)
+            Regex("(?<![\\d.])\\+?\\d(?:[ ()/\\-\u2013\u2014]{0,3}\\d){8,}(?![\\d.])")),
         Tveganje.POSILJANJE to listOf(
             besede(listOf("pošlj", "poslj", "send", "objav", "reply", "share", "posreduj", "forward", "oddaj", "submit", "komentir", "comment", "publish", "tweet",
                 "senden", "absenden", "teilen", "enviar", "compartir", "envoy", "partag", "invia", "condividi"), cela = false),
