@@ -904,10 +904,10 @@ async function vezaveGroka(dom: string, delovna: string, program: string | null)
     const st = await lstat(p).catch(() => null);
     if (st && (st.isFile() || st.isDirectory())) vidno.push("--ro-bind", p, p);
   }
-  // program (grok 1.0.13: ~/.local/bin/grok -> ~/.grok/downloads/grok-linux-x86_64): mapa resnicne poti, ce je pod ~/.grok
+  // program (grok 1.0.13: ~/.local/bin/grok -> ~/.grok/downloads/grok-linux-x86_64): samo datoteka resnicne poti, ce je pod ~/.grok (slepi
+  // pregled 97d #6: ne cela mapa - druge prenose ali sejo bi s tem odkrili)
   const resnicni = program ? await kanonicna(program) : null;
-  const mapaPrograma = resnicni ? path.dirname(resnicni) : null;
-  if (mapaPrograma && mapaPrograma.startsWith(kg + path.sep) && !vidno.includes(mapaPrograma)) vidno.push("--ro-bind", mapaPrograma, mapaPrograma);
+  if (resnicni && resnicni.startsWith(kg + path.sep) && (await lstat(resnicni).catch(() => null))?.isFile()) vidno.push("--ro-bind", resnicni, resnicni);
   return ["--tmpfs", kg, ...vidno, "--bind", k, k];
 }
 
