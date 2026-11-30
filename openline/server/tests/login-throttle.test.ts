@@ -290,7 +290,11 @@ describe("prijava in seznanitev prek HTTP", () => {
       await request(http).post("/v1/auth/login").set({ "x-forwarded-for": `6.6.6.${i}` }).send({ ...prijatelj, password: "napacno-geslo" });
     }
     expect((await b.post("/v1/auth/login").set(tunel).send({ ...prijatelj, password: "novo-dolgo-geslo" })).status).toBe(429);
-    const r = await request(http).post("/v1/auth/login").set("cookie", "gw_known=%E0%A4%A").send(lastnik);
+    // Pravo ime piskotka (po racunu) iz odgovora prijave, vrednost pokvarjena (napacen %).
+    const prva = await request(http).post("/v1/auth/login").send(lastnik);
+    const ime = (prva.headers["set-cookie"] as unknown as string[]).map((c) => c.split("=")[0]!).find((n) => n.startsWith("gw_known_"));
+    expect(ime).toMatch(/^gw_known_[0-9a-f]{16}$/);
+    const r = await request(http).post("/v1/auth/login").set("cookie", `${ime}=%E0%A4%A`).send(lastnik);
     expect(r.status).toBe(200);
   });
 
