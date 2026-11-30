@@ -177,7 +177,7 @@ export type IzidVerige<K, T> = { rezultat: T; izbran: K; indeks: number; preklop
 export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica>(
   veriga: readonly K[],
   klic: (m: K) => Promise<T>,
-  o: { ponovitevMs?: number; dnevnik?: (vrstica: string) => void; samoDostop?: boolean; namen?: NamenKlica; brezPreskoka?: boolean } = {},
+  o: { ponovitevMs?: number; dnevnik?: (vrstica: string) => void; samoDostop?: boolean; namen?: NamenKlica; brezPreskoka?: boolean; znakov?: number } = {},
 ): Promise<IzidVerige<K, T> | null> {
   if (!veriga.length) return null;
   const mocPrvega = mocOsnoveVerige(veriga);
@@ -201,7 +201,7 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
     // nizji kot prvi samo, ce so vsi dosedanji odpadli zaradi dostopa (ne zaradi prehodne napake)
     if (i > 0 && !vsiDostop && oceniModel(m.provider, m.model).moc < mocPrvega) continue;
     // nedelujoc (zaporedne napake) se ne klice; za pravilo moci velja kot prehodna napaka (naloga 49: nikoli tiho sibkejsi), lastnik izve (preskoceni)
-    if (zdravje && preskociNedelujocega(namen, m)) {
+    if (zdravje && preskociNedelujocega(namen, m, o.znakov)) {
       preskoceni.push(m);
       vsiDostop = false;
       continue;
@@ -209,7 +209,7 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
     poskuseni.push(m);
     let r = await klic(m);
     let vrsta = vrstaNapake(r);
-    if (namen && (o.samoDostop || !(vrsta === "prehodna" && (r.vzrok === "omejitev" || /\(5\d\d\)/.test(r.sporocilo ?? ""))))) zabeleziIzidModela(namen, m, r);
+    if (namen && (o.samoDostop || !(vrsta === "prehodna" && (r.vzrok === "omejitev" || /\(5\d\d\)/.test(r.sporocilo ?? ""))))) zabeleziIzidModela(namen, m, r, o.znakov);
     // samoDostop: prehodna ali druga napaka gre klicatelju takoj (njegove dosedanje rezervne poti, rok klica)
     if (o.samoDostop && vrsta !== "dostop") return { rezultat: r, izbran: m, indeks: i, preklop: poskuseni.length > 1 || i > 0, poskuseni, novaIzlocitev, preskoceni };
     // ponovitev samo ob 429 in 5xx; rok se ne ponovi (podvojil bi najdaljsi cas obrata), gre takoj na naslednjega
@@ -217,7 +217,7 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
       await new Promise((res) => setTimeout(res, o.ponovitevMs ?? 300));
       r = await klic(m);
       vrsta = vrstaNapake(r);
-      if (namen) zabeleziIzidModela(namen, m, r);
+      if (namen) zabeleziIzidModela(namen, m, r, o.znakov);
     }
     zadnji = { r, m, i };
     if (vrsta === null || vrsta === "drugo") return { rezultat: r, izbran: m, indeks: i, preklop: poskuseni.length > 1 || i > 0, poskuseni, novaIzlocitev, preskoceni };
@@ -244,7 +244,7 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
     const r = await klic(m);
     const vrsta = vrstaNapake(r);
     // NALOGA-100c CR5: izid zabelezi tudi zdravje (kot na obicajni poti), sicer uspeh pusti model v odklopu
-    if (namen) zabeleziIzidModela(namen, m, r);
+    if (namen) zabeleziIzidModela(namen, m, r, o.znakov);
     if (vrsta === "dostop") izloci(m, r.vzrok ?? "kljuc");
     // samo uspeh dokaze, da kljuc spet dela (rok ali brez povezave ne)
     else if (vrsta === null) izbrisiIzlocitev(m);
@@ -285,6 +285,11 @@ export const ODKLOP_MS = 5 * 60_000;
 export type NamenKlica = "pogovor" | "klic" | "agent" | "priponke";
 type Zdravje = { zaporedne: number; od?: number; vzrok?: string; vzrokEn?: string; poskus?: number };
 const zdravjeModelov = new Map<string, Zdravje>();
+/**
+ * NALOGA-100c B3 (lastnik, izpit 30. 11.: isti model ob vsakem sporocilu 429 ERR_INPUT_LIMIT): najmanjsi zavrnjeni vhod (znakov) po
+ * modelu in namenu. Enako velik ali vecji vhod se ODKLOP_MS ne klice; krajsi da (model ni »nedelujoc«, CR10).
+ */
+const prevelikVhod = new Map<string, { znakov: number; cas: number }>();
 // NALOGA-100c A11: tudi racun (kljucIzlocitve: odtis kljuca, Vertex projekt) - rezervni kljuc istega modela ima svoje zdravje
 const kljucZdravja = (namen: NamenKlica, m: KandidatKljuca) => `${namen}|${kljucIzlocitve(m)}|${m.model}`;
 
@@ -299,7 +304,9 @@ export function stanjeNedelujocega(namen: NamenKlica, m: KandidatKljuca): { od: 
 }
 
 /** Za izbiro: true = preskoci. Po izteku okna vrne false ENKRAT (poskusni klic), dokler izid poskusa ni zabelezen. */
-export function preskociNedelujocega(namen: NamenKlica, m: KandidatKljuca): boolean {
+export function preskociNedelujocega(namen: NamenKlica, m: KandidatKljuca, znakov?: number): boolean {
+  const pv = znakov === undefined ? undefined : prevelikVhod.get(kljucZdravja(namen, m));
+  if (pv && znakov! >= pv.znakov && ura() - pv.cas >= 0 && ura() - pv.cas < ODKLOP_MS) return true;
   const z = zdravjeModelov.get(kljucZdravja(namen, m));
   if (!z?.od) return false;
   if (stanjeNedelujocega(namen, m)) return true;
@@ -308,11 +315,17 @@ export function preskociNedelujocega(namen: NamenKlica, m: KandidatKljuca): bool
 }
 
 /** Izid obrata (po morebitni ponovitvi). Uspeh pocisti; napaka dostopa se tu ne steje (izlocitev). */
-export function zabeleziIzidModela(namen: NamenKlica, m: KandidatKljuca, r: IzidKlica): void {
+export function zabeleziIzidModela(namen: NamenKlica, m: KandidatKljuca, r: IzidKlica, znakov?: number): void {
   const k = kljucZdravja(namen, m);
   if (r.ok) {
     zdravjeModelov.delete(k);
+    // uspeh z vsaj tako velikim vhodom: meja ne velja vec
+    if (znakov !== undefined && znakov >= (prevelikVhod.get(k)?.znakov ?? Infinity)) prevelikVhod.delete(k);
     return;
+  }
+  if (znakov !== undefined && (r.vzrok === "vhod" || JE_PREVELIK_VHOD.test(r.sporocilo ?? ""))) {
+    const prej = prevelikVhod.get(k);
+    prevelikVhod.set(k, { znakov: prej && ura() - prej.cas < ODKLOP_MS ? Math.min(prej.znakov, znakov) : znakov, cas: ura() });
   }
   // samo rok, 5xx in 429 (omejitev); dostop ureja izlocitev, meja porabe in druge napake niso »model ne dela«
   // NALOGA-100c CR10/A5: prevelik vhod je lastnost ZAHTEVE (kratko sporocilo isti model doseze) - veriga preklopi (A6), zdravje ne steje
@@ -330,6 +343,7 @@ export function zabeleziIzidModela(namen: NamenKlica, m: KandidatKljuca, r: Izid
 /** Samo za preizkuse in pocistiIzlocitve. */
 function pocistiZdravje(): void {
   zdravjeModelov.clear();
+  prevelikVhod.clear();
 }
 
 /** Zabelezi, kdo je prevzel za izlocenega (za vrstico v kartici). */

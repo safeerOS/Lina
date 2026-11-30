@@ -184,3 +184,20 @@ describe("CR11 (vprasanje): edini model v odklopu za »agent« na prvem obratu o
     assert.match((izid.rezultat as { sporocilo: string }).sporocilo, /ne deluje/);
   });
 });
+
+describe("B3 (slepi pregled) + lastnik (izpit 30. 11.): prevelik vhod se ne klice znova z enako velikim vhodom, kratek ga se doseze", () => {
+  it("zavrnjen vhod 50 000 znakov -> naslednji vhod >= 50 000 ne klice tega modela (5 min); vhod 500 znakov ga klice", async () => {
+    const m: M = { provider: "claude", model: "claude-haiku-5-5", key: "h" };
+    const vhod = { ok: false, sporocilo: "Ponudnik je zavrnil klic (429): vhod je prevelik za model (ERR_INPUT_LIMIT).", vzrok: "vhod" };
+    let klicev = 0;
+    const klic = async (): Promise<IzidKlica> => (klicev++, vhod);
+    await klicPoVerigi([m], klic, { ponovitevMs: 0, namen: "pogovor", znakov: 50_000 });
+    assert.equal(klicev, 1);
+    await klicPoVerigi([m], klic, { ponovitevMs: 0, namen: "pogovor", znakov: 52_000 });
+    assert.equal(klicev, 1, "enako velik ali vecji vhod ne klice znova");
+    assert.equal(stanjeNedelujocega("pogovor", m), null, "model ni »nedelujoc« (CR10)");
+    const izid = await klicPoVerigi([m], async () => (klicev++, { ok: true }), { ponovitevMs: 0, namen: "pogovor", znakov: 500 });
+    assert.equal(klicev, 2, "kratek vhod model doseze");
+    assert.equal(izid?.rezultat.ok, true);
+  });
+});

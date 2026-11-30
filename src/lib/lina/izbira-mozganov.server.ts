@@ -138,6 +138,8 @@ export async function klicZNadomestnim<T extends { ok: boolean; sporocilo?: stri
   klic: (m: Mozgani) => Promise<T>,
   /** NALOGA-100a: zdravje modelov velja po namenu (pogovor, agent); isti model lahko odpove pri enem in dela pri drugem (velikost vhoda). */
   namen: NamenKlica = "pogovor",
+  /** NALOGA-100c B3: velikost vhoda (znakov) za pravilo prevelikega vhoda. */
+  znakov?: number,
 ): Promise<{ rezultat: T | { ok: false; sporocilo: string }; mozgani: OznakaMozganov; izbran: Mozgani; sibkejsi?: Mozgani }> {
   const oznaka = (m: Mozgani, preklop: boolean): OznakaMozganov => ({ ponudnik: m.provider, model: m.model, stopnja: nacrt.stopnja, razlog: nacrt.razlog, ...(preklop ? { preklop: true as const } : {}) });
   // NALOGA-95: veriga preklopa (preklop-ponudnikov.ts). Dostop (kljuc, prijava, dobroimetje) -> takoj naslednji, tudi nizji (z oznako);
@@ -151,7 +153,7 @@ export async function klicZNadomestnim<T extends { ok: boolean; sporocilo?: stri
     zabelezi(m, r.ok, m !== prviPoskus);
     if (!r.ok) napake.set(m, r);
     return r;
-  }, { ponovitevMs: PONOVITEV_MS, namen });
+  }, { ponovitevMs: PONOVITEV_MS, namen, znakov });
   // en zapis preklopa na odpadlega kandidata (ponovitev ob prehodni napaki ni nov preklop); opis iz vrste napake, ne surovo
   // sporocilo ponudnika (to lahko nosi telo odgovora); kljuc nikoli
   const poskuseni0 = izid?.poskuseni ?? [];

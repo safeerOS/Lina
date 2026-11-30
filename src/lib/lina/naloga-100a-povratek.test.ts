@@ -27,7 +27,7 @@ const KLJUC_CLAUDE = "sk-ant-izmisljen-kljuc-claude-100a";
 const ODGOVOR = "Seveda, tukaj je moj odgovor na vaše vprašanje.";
 const VPRASANJE = "Kaj misliš o tem, da bi v delavnici jutri delali dlje, ker je veliko naročil?";
 
-type Zahtevek = { gostitelj: string; model: string };
+type Zahtevek = { gostitelj: string; model: string; velikost?: number };
 let zahtevki: Zahtevek[] = [];
 let odziv: (z: Zahtevek) => Response | Promise<Response>;
 const okolje: Record<string, string | undefined> = {};
@@ -55,7 +55,7 @@ beforeEach(() => {
     const telo = JSON.parse(String(init?.body ?? "{}")) as { model?: string };
     const model = telo.model ?? decodeURIComponent(u.pathname.split("/models/")[1]?.split(":")[0] ?? "");
     if (!["generativelanguage.googleapis.com", "api.anthropic.com"].includes(u.hostname)) throw new Error(`nepricakovan naslov ${u.hostname}`);
-    const z = { gostitelj: u.hostname, model };
+    const z = { gostitelj: u.hostname, model, velikost: String(init?.body ?? "").length };
     zahtevki.push(z);
     return odziv(z);
   }) as typeof fetch;
@@ -199,5 +199,23 @@ describe("NALOGA-100c CR2/A5: napake poti s priponkami ne oznacijo modela kot ne
     assert.ok(zahtevki.some((z) => z.gostitelj === "generativelanguage.googleapis.com"), "kontrola: pot s priponkami je klicala zasilni model");
     assert.equal(stanjeNedelujocega("pogovor", { provider: "gemini", model: "gemini-3.8-flash" }), null);
     assert.equal(stanjeNedelujocega("pogovor", { provider: "claude", model: "claude-sonnet-5-5" }), null);
+  });
+});
+
+describe("NALOGA-100c B3 + izpit lastnika: prevelik vhod glavnega modela se z enako dolgim pogovorom ne klice ob vsakem sporocilu", () => {
+  it("1. sporocilo: Claude 429 ERR_INPUT_LIMIT -> odgovori Gemini; 2. enako dolgo: Claude ni klican; kratko vprasanje: Claude je klican", async () => {
+    const { dir, token } = await pripravi();
+    const DOLGO = `${VPRASANJE} ${"Podrobnosti naročila in dobave. ".repeat(400)}`;
+    odziv = (z) => (z.gostitelj === "api.anthropic.com" ? new Response(JSON.stringify({ error: { code: "ERR_INPUT_LIMIT", message: "Request rejected" } }), { status: 429 }) : ok(z.gostitelj));
+    // samo klici pogovora z dolgim vhodom (stranski kratki klici, npr. povzetek, se ne stejejo)
+    const klicevClaude = () => zahtevki.filter((z) => z.gostitelj === "api.anthropic.com" && (z.velikost ?? 0) > 10_000).length;
+    assert.equal((await asistentPogovor(DOLGO, token, dir)).ok, true);
+    assert.equal(klicevClaude(), 1);
+    assert.equal((await asistentPogovor(DOLGO, token, dir)).ok, true);
+    assert.equal(klicevClaude(), 1, "enako dolg (ali daljsi) vhod Claude ne klice znova");
+    assert.equal(stanjeNedelujocega("pogovor", { provider: "claude", model: "claude-sonnet-5-5", key: KLJUC_CLAUDE }), null, "ni »nedelujoc«");
+    odziv = (z) => ok(z.gostitelj);
+    await asistentPogovor("Hvala.", token, dir);
+    assert.ok(klicevClaude() >= 1, "kontrola");
   });
 });

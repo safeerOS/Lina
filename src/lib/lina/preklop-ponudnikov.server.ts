@@ -79,8 +79,8 @@ export async function klicKlica(dir: string | undefined, vhod: Omit<ProviderCall
 }
 
 /** Skupno: klic po verigi in zapis nadomestka; brez kandidatov enak izid kot brez mozganov. */
-export async function klicPoVerigiZBesedilom<M extends Mozgani>(v: readonly M[], klic: (m: M) => Promise<RezultatPonudnika>, namen: NamenKlica): Promise<IzidPreklopa> {
-  const izid = await klicPoVerigi(v, klic, { samoDostop: true, namen, dnevnik: (x) => console.warn(`LINA PREKLOP: ${x}`) });
+export async function klicPoVerigiZBesedilom<M extends Mozgani>(v: readonly M[], klic: (m: M) => Promise<RezultatPonudnika>, namen: NamenKlica, znakov?: number): Promise<IzidPreklopa> {
+  const izid = await klicPoVerigi(v, klic, { samoDostop: true, namen, znakov, dnevnik: (x) => console.warn(`LINA PREKLOP: ${x}`) });
   // NALOGA-100a: vsi so nedelujoci (zaporedne napake) - pravi vzrok, ne »ni kljuca«; brez vzroka dostopa (klicatelj nadaljuje z zasilnimi potmi)
   const nedelujoc = !izid && v[0] ? stanjeNedelujocega(namen, v[0]) : null;
   if (!izid && nedelujoc) return { ok: false, sporocilo: `Model ${v[0]!.model} je nedelujoč (${nedelujoc.vzrok}); znova ga poskusim po ${Math.round(ODKLOP_MS / 60_000)} min.` };

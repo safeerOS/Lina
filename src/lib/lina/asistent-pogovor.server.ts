@@ -949,14 +949,16 @@ export async function asistentPogovor(
     // naloga 69 (N54-4): mocan model (razmisljanje) dobi daljsi rok; ob izteku klicZNadomestnim preklopi na enako mocnega
     callProvider({ ...(podatekVOknu ? brezBrezplacnih(b) : b), text: vhod.text, system: sistemGlavni, maxTokens: 1000, najvecZnakov: 4000, vsebinaKlica: false, timeoutMs: b.provider === "omniroute" ? 12_000 : rokPogovora(b.provider, b.model), zgornjiRokMs: rokPogovora(b.provider, b.model) });
   // NALOGA-42: ob 429/kvoti/5xx/roku naslednji kljuc iste ali vecje moci; spodnji rezervni poti (OmniRoute, slovenski) tedaj ne veljata
-  const izbira = nacrt ? await klicZNadomestnim(nacrt, klicGlavni) : null;
+  // NALOGA-100c B3: velikost vhoda (prevelik vhod istega modela se z enako velikim ne klice znova)
+  const znakovVhoda = vhod.text.length + sistemGlavni.length;
+  const izbira = nacrt ? await klicZNadomestnim(nacrt, klicGlavni, "pogovor", znakovVhoda) : null;
   // NALOGA-95: brez nacrta (rocna izbira, en kandidat, stikalo izklopljeno) ob napaki DOSTOPA (kljuc, potekla prijava, dobroimetje)
   // naslednji shranjeni kljuc po verigi; prehodne napake ostanejo na spodnjih rezervnih poteh kot doslej. Vsiljen sibkejsi (naloga 49) ne.
   let rezultat: Awaited<ReturnType<typeof klicGlavni>> & { povratek?: string };
   if (izbira) rezultat = izbira.rezultat;
   else if (vsiliKandidat !== undefined) rezultat = await klicGlavni(brain);
   else {
-    const p = await klicPoVerigiZBesedilom(await verigaAsistentke(root, brain, { zaupno: podatekVOknu }), klicGlavni, "pogovor");
+    const p = await klicPoVerigiZBesedilom(await verigaAsistentke(root, brain, { zaupno: podatekVOknu }), klicGlavni, "pogovor", znakovVhoda);
     const iz = p.novaIzlocitev?.[0];
     // NALOGA-100a: nedelujoc glavni model ni bil klican - lastnik izve, kateri, od kdaj in zakaj (dejanski model, brez trditve o jeziku)
     const preskocen = p.preskoceni?.[0];
@@ -975,7 +977,7 @@ export async function asistentPogovor(
 
     for (const rezModel of kandidati) {
       // NALOGA-100a: nedelujocega nadomestnega modela ne klice (izpit: ddgw/gpt-5.4-mini 429 ob vsakem sporocilu)
-      if (preskociNedelujocega("pogovor", { ...brain, model: rezModel })) continue;
+      if (preskociNedelujocega("pogovor", { ...brain, model: rezModel }, znakovVhoda)) continue;
       const rezervni = await callProvider({
         ...brain,
         model: rezModel,
@@ -986,7 +988,7 @@ export async function asistentPogovor(
         vsebinaKlica: false,
         timeoutMs: 8_000,
       });
-      zabeleziIzidModela("pogovor", { ...brain, model: rezModel }, rezervni);
+      zabeleziIzidModela("pogovor", { ...brain, model: rezModel }, rezervni, znakovVhoda);
       if (rezervni.ok) {
         rezultat = {
           ...rezervni,
@@ -999,7 +1001,7 @@ export async function asistentPogovor(
   if (!izbira && !rezultat.ok && jezik === "sl") {
     // naloga 38: lasten streznik (custom) je lastnikova izbira zasebnosti - pogovor ne gre k drugemu (oblacnemu) ponudniku
     const slovenski = brain.provider === "custom" ? null : await activeBrain(root);
-    if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("pogovor", slovenski)) {
+    if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("pogovor", slovenski, znakovVhoda)) {
       const poskusSlovenski = await callProvider({
         ...slovenski,
         text: vhod.text,
@@ -1009,7 +1011,7 @@ export async function asistentPogovor(
         vsebinaKlica: false,
         timeoutMs: 15_000,
       });
-      zabeleziIzidModela("pogovor", slovenski, poskusSlovenski);
+      zabeleziIzidModela("pogovor", slovenski, poskusSlovenski, znakovVhoda);
       if (poskusSlovenski.ok) {
         rezultat = {
           ...poskusSlovenski,
@@ -1202,7 +1204,8 @@ async function pogovorSPriponkami(
       vsebinaKlica: false,
     });
   // ena pot: z nacrtom isti model in isti nadomestni kljuci kot glavna pot; binarne priponke samo s ponudnikom, ki jih je pripravil
-  const izbira = nacrt && !pripravljeno.binarne.length ? await klicZNadomestnim(nacrt, klicPriponk, "priponke") : null;
+  const znakovVhoda = vhod.text.length + vhod.system.length + NAVODILO_PRIPONK.length;
+  const izbira = nacrt && !pripravljeno.binarne.length ? await klicZNadomestnim(nacrt, klicPriponk, "priponke", znakovVhoda) : null;
   let rezultat = izbira ? izbira.rezultat : await klicPriponk(brain);
   const razlogGlavnega = rezultat.ok ? "" : (opisNedelujocegaModela(brain, jezik === "en") ?? razlogNapakeModela(rezultat, jezik === "en"));
   if (!izbira && !rezultat.ok && brain.provider === "omniroute") {
@@ -1213,7 +1216,7 @@ async function pogovorSPriponkami(
 
     for (const rezModel of kandidati) {
       // NALOGA-100a: nedelujocega nadomestnega modela ne klice (izpit: ddgw/gpt-5.4-mini 429 ob vsakem sporocilu)
-      if (preskociNedelujocega("priponke", { ...brain, model: rezModel })) continue;
+      if (preskociNedelujocega("priponke", { ...brain, model: rezModel }, znakovVhoda)) continue;
       const rezervni = await callProvider({
         ...brain,
         model: rezModel,
@@ -1226,7 +1229,7 @@ async function pogovorSPriponkami(
         timeoutMs: 15_000,
         vsebinaKlica: false,
       });
-      zabeleziIzidModela("priponke", { ...brain, model: rezModel }, rezervni);
+      zabeleziIzidModela("priponke", { ...brain, model: rezModel }, rezervni, znakovVhoda);
       if (rezervni.ok) {
         rezultat = {
           ...rezervni,
@@ -1239,7 +1242,7 @@ async function pogovorSPriponkami(
   if (!izbira && !rezultat.ok && jezik === "sl") {
     // naloga 38: lasten streznik (custom) je lastnikova izbira zasebnosti - pogovor ne gre k drugemu (oblacnemu) ponudniku
     const slovenski = brain.provider === "custom" ? null : await activeBrain(root);
-    if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("priponke", slovenski)) {
+    if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("priponke", slovenski, znakovVhoda)) {
       const poskusSlovenski = await callProvider({
         ...slovenski,
         text: vhod.text,
@@ -1251,7 +1254,7 @@ async function pogovorSPriponkami(
         timeoutMs: 60_000,
         vsebinaKlica: false,
       });
-      zabeleziIzidModela("priponke", slovenski, poskusSlovenski);
+      zabeleziIzidModela("priponke", slovenski, poskusSlovenski, znakovVhoda);
       if (poskusSlovenski.ok) {
         rezultat = {
           ...poskusSlovenski,
