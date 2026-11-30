@@ -152,6 +152,11 @@ describe("NALOGA-92: vrata prepisa (vrata-dejanj.server.ts)", () => {
     assert.equal(z.odlocitev, "zavrni", z.razlogi.join(","));
     assert.ok(z.razlogi.includes("zapis-v-varovala"), z.razlogi.join(","));
     assert.equal(await readFile(shramba, "utf8"), "{}");
+    // skrajsanje shrambe prek trde povezave (vrata prepisa bi vprasala »prepis-skrajsa«): tudi zavrni
+    await writeFile(shramba, dnevnik(3000));
+    const z2 = await vrataDejanja(root, "orkestrator", "kernel_zapisi", "", m(pov, "{}"));
+    assert.equal(z2.odlocitev, "zavrni", z2.razlogi.join(","));
+    assert.ok(!z2.razlogi.includes("prepis-skrajsa"), z2.razlogi.join(","));
     // kontrola: navadna datoteka, ki se skrajsa, ostane vprasanje s stevilkami (vrata prepisa niso oslabljena)
     const cilj = path.join(proj, "DNEVNIK.md");
     await writeFile(cilj, dnevnik(3000));
@@ -162,7 +167,9 @@ describe("NALOGA-92: vrata prepisa (vrata-dejanj.server.ts)", () => {
     const prvo = path.join(proj, "prvo.txt");
     await writeFile(prvo, "staro\n");
     await link(prvo, path.join(proj, "drugo.txt"));
-    assert.notEqual((await vrataDejanja(root, "orkestrator", "kernel_zapisi", "", m(path.join(proj, "drugo.txt"), "staro\nnovo\n"))).odlocitev, "zavrni");
+    assert.equal((await vrataDejanja(root, "orkestrator", "kernel_zapisi", "", m(path.join(proj, "drugo.txt"), "staro\nnovo\n"))).odlocitev, "dovoli");
+    const { presodiSPotmi } = await import("./vrata-dejanj.server.ts");
+    assert.equal((await presodiSPotmi(root, "", "", { pisePoti: [path.join(proj, "drugo.txt")] })).odlocitev, "vprasaj", "vprasanje poti (trda povezava) ostane orodju");
   });
 });
 
