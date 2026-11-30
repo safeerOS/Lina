@@ -12,8 +12,40 @@ data class Razvrstitev(val stopnja: Stopnja, val razlog: String)
 
 data class Ocena(val moc: Int, val cena: Int)
 
-data class KandidatMozganov(val ponudnik: String, val model: String, val oznaka: String = "") {
+/** [odtis] = odtis vrednosti kljuca (UsmerjanjeObrata.odtis), za izlocitev do spremembe kljuca (NALOGA-95); ni del id. */
+data class KandidatMozganov(val ponudnik: String, val model: String, val oznaka: String = "", val odtis: String? = null) {
     val id: String get() = "$ponudnik|$model"
+}
+
+/**
+ * NALOGA-95 (enako kot preklop-ponudnikov.ts na racunalniku): kljuc z napako dostopa (401/403) je izlocen, dokler se vrednost kljuca
+ * ne spremeni (drug odtis); 402 (dobroimetje) za [RAZMIK_DOBROIMETJA_MS]. Samo v pomnilniku procesa.
+ */
+object IzlocitveKljucev {
+    const val RAZMIK_DOBROIMETJA_MS: Long = 15 * 60_000L
+    var ura: () -> Long = { System.currentTimeMillis() }
+    private val izloceni = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Long>>()
+
+    private val obvesceni = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** true = nova izlocitev, o kateri lastnik se ni bil obvescen (obvestilo enkrat na kljuc). */
+    fun izloci(ponudnik: String, odtis: String, koda: Int): Boolean {
+        izloceni["$ponudnik|$odtis"] = koda to ura()
+        return obvesceni.add("$ponudnik|$odtis")
+    }
+
+    fun jeIzlocen(ponudnik: String, odtis: String): Boolean {
+        val z = izloceni["$ponudnik|$odtis"] ?: return false
+        if (z.first == 402 && ura() - z.second >= RAZMIK_DOBROIMETJA_MS) {
+            izloceni.remove("$ponudnik|$odtis")
+            return false
+        }
+        return true
+    }
+
+    fun steviloIzlocenih(): Int = izloceni.keys.count { k -> jeIzlocen(k.substringBefore('|'), k.substringAfter('|')) }
+
+    fun pocisti() { izloceni.clear(); obvesceni.clear() }
 }
 
 object IzbiraMozganov {
@@ -95,6 +127,9 @@ object IzbiraMozganov {
     /** 429, porabljena kvota/dobroimetje, 5xx ali casovna omejitev. */
     fun jePrehodna(status: Int?, casovnaOmejitev: Boolean = false): Boolean =
         casovnaOmejitev || status == 429 || status == 402 || (status != null && status in 500..599)
+
+    /** NALOGA-95: napaka dostopa (kljuc 401/403, brez dobroimetja 402) - takoj naslednji kljuc, brez ponovitve. */
+    fun jeDostop(status: Int?): Boolean = status == 401 || status == 403 || status == 402
 }
 
 /**
@@ -124,8 +159,11 @@ object UsmerjanjeObrata {
         Ponudnik.entries.filter { it != Ponudnik.VERTEX }.mapNotNull { p ->
             // vrednost se prebere ENKRAT: preverjena vrednost je tista, ki jo dobi odjemalec (uskladitev med obratom je ne zamenja)
             val v = vrednost(p) ?: return@mapNotNull null
-            if (potrjeni[p.id] != odtis(v)) return@mapNotNull null
-            KandidatMozganov(p.id, model(p)) to KljucGemini(v)
+            val o = odtis(v)
+            if (potrjeni[p.id] != o) return@mapNotNull null
+            // NALOGA-95: kljuc z napako dostopa ni kandidat, dokler ga lastnik ne zamenja
+            if (IzlocitveKljucev.jeIzlocen(p.id, o)) return@mapNotNull null
+            KandidatMozganov(p.id, model(p), odtis = o) to KljucGemini(v)
         }.filter { !jeBrezplacenModel(it.first.model) }
 }
 
@@ -142,12 +180,59 @@ class UsmerjeniOdjemalec(
     private val privzeti: () -> PonudnikOdjemalec,
     private val prvi: Map<Stopnja, String> = emptyMap(),
     private val privzetiKandidat: () -> KandidatMozganov? = { null },
+    private val ura: () -> Long = { System.currentTimeMillis() },
+    /** NALOGA-95: kandidati samo kot nadomestek ob napaki dostopa dosedanje poti (npr. Vertex: brez izbire po zahtevnosti). */
+    private val samoNadomestek: () -> Boolean = { false },
 ) : PonudnikOdjemalec, NalogaObrata {
+    /** NALOGA-95: dosedanja pot je po napaki dostopa v premoru (15 min), da je lastnik ne klice ob vsakem obratu. */
+    @Volatile private var privzetiVPremoruDo: Long = 0L
+    @Volatile private var privzetiObvescen = false
+    /** Obvestilo o preklopu, ki se ni bilo pokazano (odgovor ni bil besedilo): doda se prvemu besedilnemu odgovoru. */
+    @Volatile private var cakajoceObvestilo: String? = null
+
+    private fun zObvestilom(izid: Rezultat): Rezultat {
+        val o = cakajoceObvestilo ?: return izid
+        if (izid !is Rezultat.Besedilo) return izid
+        cakajoceObvestilo = null
+        return Rezultat.Besedilo("${izid.besedilo}\n\n($o)")
+    }
+
+    private fun jeDostopPrivzetega(n: Rezultat.Napaka): Boolean =
+        IzbiraMozganov.jeDostop(n.koda) || n.sporocilo == "Prijava poteka" || n.sporocilo == NAPAKA_PRIJAVA_ZAVRNJENA
+
+    private fun nadomestekPrivzetega(vsi: List<Pair<KandidatMozganov, PonudnikOdjemalec>>, stopnja: Stopnja, zgodovina: List<Sporocilo>, sistemsko: String, napaka: Rezultat.Napaka?): Rezultat {
+        // isti vrstni red kot glavna zanka (zahtevno = najmocnejsi najprej)
+        val red = IzbiraMozganov.vrstniRed(stopnja, vsi.map { it.first }, prvi[stopnja])
+        for (k in red) {
+            val o = vsi.first { it.first === k }.second
+            if (k.odtis != null && IzlocitveKljucev.jeIzlocen(k.ponudnik, k.odtis)) continue
+            val izid = o.poslji(zgodovina, sistemsko)
+            if (izid is Rezultat.Napaka && IzbiraMozganov.jeDostop(izid.koda)) {
+                if (k.odtis != null) IzlocitveKljucev.izloci(k.ponudnik, k.odtis, izid.koda ?: 401)
+                continue
+            }
+            preklop = true
+            if (!privzetiObvescen) {
+                privzetiObvescen = true
+                cakajoceObvestilo = obvestiloPreklopa(privzetiKandidat()?.ponudnik ?: "izbrani ponudnik", k)
+            }
+            return zObvestilom(izid)
+        }
+        return napaka ?: Rezultat.Napaka(401, "Vsi vneseni ključi so zdaj izločeni (ključ ne deluje ali ni dobroimetja). Popravite ključ v Nastavitvah.")
+    }
+
+    private fun obvestiloPreklopa(iz: String, na: KandidatMozganov): String =
+        if (iz == "vertex") "Prijava Google ne deluje - Lina dela prek ${na.ponudnik} ${na.model}. Prijavite se znova v Nastavitvah."
+        else "Ključ za $iz ne deluje - Lina dela prek ${na.ponudnik} ${na.model}."
     @Volatile private var naloga: Razvrstitev? = null
     @Volatile private var obrat: List<Pair<KandidatMozganov, PonudnikOdjemalec>> = emptyList()
 
     /** Kdo je odgovoril na zadnji obrat in zakaj (null = dosedanja pot). */
     @Volatile var zadnja: Pair<KandidatMozganov, Razvrstitev>? = null
+        private set
+
+    /** NALOGA-95: zadnji obrat je odgovoril nadomestek (prvi je odpadel); vmesnik to pove lastniku. */
+    @Volatile var preklop: Boolean = false
         private set
 
     override fun nastaviNalogo(r: Razvrstitev?) {
@@ -156,11 +241,22 @@ class UsmerjeniOdjemalec(
     }
 
     override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat {
+        preklop = false
         val r = naloga
         val vsi = obrat
-        if (r == null || vsi.size < 2) {
+        if (r == null || vsi.size < 2 || samoNadomestek()) {
             zadnja = null
-            return privzeti().poslji(zgodovina, sistemsko)
+            // NALOGA-95: dosedanja pot (npr. aktivni ponudnik ali Vertex s potekla prijavo) je v premoru po napaki dostopa: naravnost k
+            // vnesenemu kljucu, ki se deluje (samo zaupan lastnikov obrat; priponke in nezaupano besedilo ostanejo na dosedanji poti)
+            if (r != null && vsi.isNotEmpty() && ura() < privzetiVPremoruDo) return nadomestekPrivzetega(vsi, r.stopnja, zgodovina, sistemsko, null)
+            val izid = privzeti().poslji(zgodovina, sistemsko)
+            if (r != null && vsi.isNotEmpty() && izid is Rezultat.Napaka && jeDostopPrivzetega(izid)) {
+                privzetiVPremoruDo = ura() + IzlocitveKljucev.RAZMIK_DOBROIMETJA_MS
+                return nadomestekPrivzetega(vsi, r.stopnja, zgodovina, sistemsko, izid)
+            }
+            // dosedanja pot spet dela (npr. nova prijava Google): ob naslednjem izpadu znova obvestilo
+            if (izid is Rezultat.Besedilo) { privzetiVPremoruDo = 0L; privzetiObvescen = false }
+            return zObvestilom(izid)
         }
         val red = IzbiraMozganov.vrstniRed(r.stopnja, vsi.map { it.first }, prvi[r.stopnja])
         if (r.stopnja == Stopnja.ZAHTEVNO) {
@@ -170,14 +266,33 @@ class UsmerjeniOdjemalec(
                 return privzeti().poslji(zgodovina, sistemsko)
             }
         }
-        for (k in listOf(red[0]) + IzbiraMozganov.nadomestki(red)) {
+        // NALOGA-95: napaka dostopa (401/403/402) -> takoj naslednji, tudi sibkejsi, ce so vsi dosedanji odpadli zaradi dostopa (ne tiho:
+        // zadnja.preklop); prehodna (429, 5xx, rok) -> samo iste ali vecje moci kot prej (nikoli tiho nizje).
+        val mocPrvega = IzbiraMozganov.oceni(red[0].ponudnik, red[0].model).moc
+        var vsiDostop = true
+        var novaIzlocitev: KandidatMozganov? = null
+        var zadnjaNapaka: Rezultat? = null
+        for ((i, k) in red.withIndex()) {
+            if (i > 0 && !vsiDostop && IzbiraMozganov.oceni(k.ponudnik, k.model).moc < mocPrvega) continue
+            if (k.odtis != null && IzlocitveKljucev.jeIzlocen(k.ponudnik, k.odtis)) continue
             val izid = vsi.first { it.first === k }.second.poslji(zgodovina, sistemsko)
-            val prehodna = izid is Rezultat.Napaka && IzbiraMozganov.jePrehodna(izid.koda, izid.koda == null && (izid.sporocilo == "Brez povezave" || izid.sporocilo == NAPAKA_ROK))
-            if (!prehodna) {
+            val koda = (izid as? Rezultat.Napaka)?.koda
+            val dostop = izid is Rezultat.Napaka && IzbiraMozganov.jeDostop(koda)
+            val prehodna = !dostop && izid is Rezultat.Napaka && IzbiraMozganov.jePrehodna(koda, koda == null && (izid.sporocilo == "Brez povezave" || izid.sporocilo == NAPAKA_ROK))
+            if (!dostop && !prehodna) {
                 zadnja = k to r
-                return izid
+                preklop = i > 0
+                val iz = novaIzlocitev
+                if (preklop && iz != null) cakajoceObvestilo = obvestiloPreklopa(iz.ponudnik, k)
+                return zObvestilom(izid)
             }
+            if (dostop) {
+                if (k.odtis != null && IzlocitveKljucev.izloci(k.ponudnik, k.odtis, koda ?: 401)) novaIzlocitev = k
+                zadnjaNapaka = izid
+            } else vsiDostop = false
         }
+        if (vsiDostop && zadnjaNapaka != null) return zadnjaNapaka
+        if (vsiDostop) return Rezultat.Napaka(401, "Vsi vneseni ključi so zdaj izločeni (ključ ne deluje ali ni dobroimetja). Popravite ključ v Nastavitvah.")
         return Rezultat.Napaka(null, "Možgani za to nalogo (${r.stopnja.id}) so zdaj nedosegljivi. Šibkejšega modela nisem uporabila sama; poskusite čez trenutek.")
     }
 }

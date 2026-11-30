@@ -228,7 +228,8 @@ class GeminiLiveOdjemalec(
         when (pot) {
             PotLive.API_KLJUC -> {
                 val kljuc = apiKljuc.preberi()?.izpostavi()
-                if (kljuc == null) {
+                // NALOGA-95: Googlu gre samo kljuc Google API (Gemini); kljuc drugega ponudnika (Claude, OpenAI ...) nikoli v naslov
+                if (kljuc == null || !jeKljucGoogleApi(kljuc)) {
                     izbiraPoti.neuspeh(pot)
                     return poskusiPovezavo(zacasnaNapaka)
                 }
@@ -680,3 +681,6 @@ class GeminiLiveOdjemalec(
         }
     }
 }
+
+/** NALOGA-95: oblika kljuca Google API (Gemini): »AIza« + vsaj 30 znakov iz [0-9A-Za-z_-]. Drugi kljuci ne gredo na generativelanguage. */
+fun jeKljucGoogleApi(kljuc: String): Boolean = Regex("^AIza[0-9A-Za-z_-]{30,}$").matches(kljuc)

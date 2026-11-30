@@ -447,8 +447,11 @@ class LinaPogovorPogled(
         // dosedanja pot kot kandidat (za spodnjo mejo moci pri zahtevni nalogi); samo, ce je to ponudnik za klice s kljucem
         val samodejni = dosedanji is SamodejniOdjemalec
         return si.safeer.lina.samostojna.UsmerjeniOdjemalec({ kandidatiAsistentke() }, { dosedanji }, privzetiKandidat = {
-            if (samodejni) SkupniKljuci.aktivniPonudnik(a).let { p -> si.safeer.lina.samostojna.KandidatMozganov(p.id, ModelShrambaAndroid(a).beri(p) ?: p.model) } else null
-        })
+            if (samodejni) SkupniKljuci.aktivniPonudnik(a).let { p -> si.safeer.lina.samostojna.KandidatMozganov(p.id, ModelShrambaAndroid(a).beri(p) ?: p.model) }
+            else if (jeVertex()) si.safeer.lina.samostojna.KandidatMozganov("vertex", "vertex") else null
+        },
+            // NALOGA-95: s prijavo Google (Vertex) brez izbire po zahtevnosti; drugi potrjeni kljuci samo, ce prijava ne deluje
+            samoNadomestek = { jeVertex() })
     }
 
     /**
@@ -460,7 +463,6 @@ class LinaPogovorPogled(
         // kljuc samo za asistentko (A4) ima prednost - tudi ce ga Keystore ta hip ne odpre (zapis obstaja): takrat ne usmerjamo drugam
         val kljucAsistentke = SkupniKljuci.shrambaAsistentke(a)
         if (!n.samodejnaIzbira() || (kljucAsistentke as? KeystoreShranjevalnik)?.imaZapis() == true || kljucAsistentke.preberi() != null) return emptyList()
-        if (SkupniKljuci.aktivniPonudnik(a) == Ponudnik.VERTEX) return emptyList()
         val modeli = ModelShrambaAndroid(a)
         return si.safeer.lina.samostojna.UsmerjanjeObrata.kandidati(
             n.potrjeniOdtisi(),

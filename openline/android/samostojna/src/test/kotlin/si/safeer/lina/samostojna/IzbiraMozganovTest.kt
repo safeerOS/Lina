@@ -123,11 +123,13 @@ class UsmerjeniOdjemalecTest {
     }
 
     @Test
-    fun napakaKljucaBrezPreklopa() {
+    fun napakaKljucaTakojNaslednji() {
+        // NALOGA-95 (lastnik 29. 11. 2026): napaka kljuca ni vec konec - takoj naslednji vneseni kljuc
         val opus = Lazni { Rezultat.Napaka(401, "kljuc") }; val rezerva = Lazni(ok)
         val o = usmerjen(listOf(KandidatMozganov("claude", "claude-opus-5-5") to opus, KandidatMozganov("claude", "claude-opus-5-5", "Rezerva") to rezerva))
-        assertTrue(o.povej("Sprogramiraj skripto v Pythonu.") is Rezultat.Napaka)
-        assertEquals(0, rezerva.klici)
+        assertTrue(o.povej("Sprogramiraj skripto v Pythonu.") is Rezultat.Besedilo)
+        assertEquals(1, opus.klici); assertEquals(1, rezerva.klici)
+        assertTrue(o.preklop)
     }
 
     @Test
