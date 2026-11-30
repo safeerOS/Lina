@@ -552,6 +552,33 @@ describe("naloga 44: popravki slepega pregleda (vsak brez popravka pade)", () =>
     await assert.rejects(rt.pregledZasebnosti(e.root, k, head, { zazeni: odrezi, dom: "/home/zz", uporabnik: "zz" }), /prevelik/);
   });
 
+  it("naloga 107: lastnikov core.eol=crlf ne spremeni arhiva za testni PC (text=auto; arhiv ima LF kot commit)", async () => {
+    const rt = await import("./razvojni-tok.server.ts");
+    const lastnik = path.join(await realpath(await mkdtemp(path.join(os.tmpdir(), "lina-n107-eol-"))), "gitconfig");
+    await writeFile(lastnik, "[core]\n\teol = crlf\n");
+    const arhivi: Buffer[] = [];
+    const zazeni: import("./razvojni-tok.server.ts").Zazeni = async (p, a, m) => {
+      // lastnikova nastavitev samo za branje Line (config --system/--global), kot v naloga-107-crlf.test.ts
+      if (p === "git" && a[0] === "config" && (a.includes("--global") || a.includes("--system"))) return rt.privzetoZazeni(p, a, { ...m, env: { ...m.env, GIT_CONFIG_GLOBAL: lastnik, GIT_CONFIG_SYSTEM: lastnik } });
+      if (p !== "ssh") return rt.privzetoZazeni(p, a, m);
+      if (m.vhodDatoteka) arhivi.push(await readFile(m.vhodDatoteka));
+      if (m.izhodDatoteka) await writeFile(m.izhodDatoteka, "# pass 5\n# fail 0\n");
+      return { koda: 0, izpis: a.at(-1)!.includes("IZID") ? "IZID 0 0 0\n" : "", napaka: "" };
+    };
+    const e = await okolje({ razvoj: { zazeni, coderabbit: () => null, slepi: async () => "[]" } });
+    const k = await kopija(e);
+    await rt.nastaviTestniPc(e.root, TPC);
+    await writeFile(path.join(k, ".gitattributes"), "* text=auto\n");
+    await urediInPreizkusi(e, k, "export const a = 2;\nexport const b = 3;\n", "atributi text");
+    await e.o("preglej_kodo").izvedi({ mapa: k }, kontekst());
+    const r = await e.o("poln_preizkus").izvedi({ mapa: k }, kontekst());
+    assert.ok("ok" in r && r.ok, besedilo(r));
+    assert.equal(arhivi.length, 1, "arhiv je bil poslan");
+    const tar = arhivi[0]!.toString("latin1");
+    assert.ok(tar.includes("export const a = 2;\nexport const b = 3;\n"), "vsebina a.ts v arhivu ni enaka commitu");
+    assert.ok(!tar.includes("\r\n"), "arhiv za testni PC ima CRLF (lastnikov core.eol)");
+  });
+
   it("#9 .gitattributes z export-ignore ustavi poln tek; #10 test.log brez povzetka ni uspeh; #20 nepodpisana nastavitev testnega PC ne velja", async () => {
     const rt = await import("./razvojni-tok.server.ts");
     let log = "ni povzetka\n";
