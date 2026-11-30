@@ -2350,6 +2350,40 @@ export const kodaZaRacunalnikFn = createServerFn({ method: "POST" }).handler(asy
 });
 
 /**
+ * NALOGA-115: stanje pozarnega zidu Windows za streznik asistentke (Linin program = process.execPath procesa streznika, vrata asistentke).
+ * Samo ko asistentka tece v domacem omrezju; drugace null (nic za odpreti). Na Linuxu »ni-windows« brez zagona cesarkoli.
+ */
+export const stanjePozarnegaZiduFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  const a = await streznikZaRacunalnike(root);
+  if (typeof a === "string") return { stanje: null };
+  // slepi pregled 115 #8, krog 2 #1: samo Linin program iz paketa (Lina.exe), nikoli splosen node.exe/bun/electron v razvoju
+  const { stanjePozarnegaZidu, jeLininProgram } = await import("./pozarni-zid.server.ts");
+  if (!jeLininProgram(process.execPath)) return { stanje: null };
+  return { stanje: await stanjePozarnegaZidu(process.execPath, a.vrata) };
+});
+
+/** NALOGA-115: lastnik z gumbom doda ozko pravilo (UAC). Program in vrata samo iz stanja streznika, nikoli iz zahteve. */
+export const dovoliPozarniZidFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const root = resolveDataDir();
+  await requireOwner(await sessionToken(), root);
+  // slepi pregled 115 #6: okno UAC se odpre na zaslonu tega racunalnika - gumb samo z istega racunalnika (vticnica, Host, Origin);
+  // krog 2 #3: brskalnik pri POST vedno poslje Origin - brez njega (orodje brez brskalnika) gumb ne odpre UAC
+  const izvor = lokalnaZahteva();
+  if (!jeLokalnaZahteva(izvor) || izvor.origin == null) return { stanje: null, samoLokalno: true as const };
+  const a = await streznikZaRacunalnike(root);
+  if (typeof a === "string") return { stanje: null };
+  const { dovoliVDomacemOmrezju, jeLininProgram } = await import("./pozarni-zid.server.ts");
+  if (!jeLininProgram(process.execPath)) return { stanje: null };
+  return { stanje: await dovoliVDomacemOmrezju(process.execPath, a.vrata) };
+});
+
+/**
  * NALOGA-112 (DHCP): lastnik vpise nov naslov seznanjenega racunalnika. Zapise se samo, ce na njem odgovori ISTI racunalnik (pripet odtis
  * in podpisano /stanje, ki ga sprejme) - brez nove seznanitve; sicer razlog za besedilo (mrNovNaslov_<razlog>), nic se ne spremeni.
  */

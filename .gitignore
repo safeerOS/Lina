@@ -1,4 +1,6 @@
 build/
+# NALOGA-115: viri NSIS za electron-builder (buildResources lupina/build) so v repozitoriju
+!/lupina/build/
 .gradle/
 local.properties
 node_modules/
