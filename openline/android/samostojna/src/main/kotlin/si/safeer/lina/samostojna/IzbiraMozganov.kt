@@ -12,8 +12,36 @@ data class Razvrstitev(val stopnja: Stopnja, val razlog: String)
 
 data class Ocena(val moc: Int, val cena: Int)
 
-data class KandidatMozganov(val ponudnik: String, val model: String, val oznaka: String = "") {
+/** [odtis] = odtis vrednosti kljuca (UsmerjanjeObrata.odtis), za izlocitev do spremembe kljuca (NALOGA-95); ni del id. */
+data class KandidatMozganov(val ponudnik: String, val model: String, val oznaka: String = "", val odtis: String? = null) {
     val id: String get() = "$ponudnik|$model"
+}
+
+/**
+ * NALOGA-95 (enako kot preklop-ponudnikov.ts na racunalniku): kljuc z napako dostopa (401/403) je izlocen, dokler se vrednost kljuca
+ * ne spremeni (drug odtis); 402 (dobroimetje) za [RAZMIK_DOBROIMETJA_MS]. Samo v pomnilniku procesa.
+ */
+object IzlocitveKljucev {
+    const val RAZMIK_DOBROIMETJA_MS: Long = 15 * 60_000L
+    var ura: () -> Long = { System.currentTimeMillis() }
+    private val izloceni = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Long>>()
+
+    fun izloci(ponudnik: String, odtis: String, koda: Int) {
+        izloceni["$ponudnik|$odtis"] = koda to ura()
+    }
+
+    fun jeIzlocen(ponudnik: String, odtis: String): Boolean {
+        val z = izloceni["$ponudnik|$odtis"] ?: return false
+        if (z.first == 402 && ura() - z.second >= RAZMIK_DOBROIMETJA_MS) {
+            izloceni.remove("$ponudnik|$odtis")
+            return false
+        }
+        return true
+    }
+
+    fun steviloIzlocenih(): Int = izloceni.keys.count { k -> jeIzlocen(k.substringBefore('|'), k.substringAfter('|')) }
+
+    fun pocisti() = izloceni.clear()
 }
 
 object IzbiraMozganov {
@@ -95,6 +123,9 @@ object IzbiraMozganov {
     /** 429, porabljena kvota/dobroimetje, 5xx ali casovna omejitev. */
     fun jePrehodna(status: Int?, casovnaOmejitev: Boolean = false): Boolean =
         casovnaOmejitev || status == 429 || status == 402 || (status != null && status in 500..599)
+
+    /** NALOGA-95: napaka dostopa (kljuc 401/403, brez dobroimetja 402) - takoj naslednji kljuc, brez ponovitve. */
+    fun jeDostop(status: Int?): Boolean = status == 401 || status == 403 || status == 402
 }
 
 /**
@@ -124,8 +155,11 @@ object UsmerjanjeObrata {
         Ponudnik.entries.filter { it != Ponudnik.VERTEX }.mapNotNull { p ->
             // vrednost se prebere ENKRAT: preverjena vrednost je tista, ki jo dobi odjemalec (uskladitev med obratom je ne zamenja)
             val v = vrednost(p) ?: return@mapNotNull null
-            if (potrjeni[p.id] != odtis(v)) return@mapNotNull null
-            KandidatMozganov(p.id, model(p)) to KljucGemini(v)
+            val o = odtis(v)
+            if (potrjeni[p.id] != o) return@mapNotNull null
+            // NALOGA-95: kljuc z napako dostopa ni kandidat, dokler ga lastnik ne zamenja
+            if (IzlocitveKljucev.jeIzlocen(p.id, o)) return@mapNotNull null
+            KandidatMozganov(p.id, model(p), odtis = o) to KljucGemini(v)
         }.filter { !jeBrezplacenModel(it.first.model) }
 }
 
@@ -150,12 +184,17 @@ class UsmerjeniOdjemalec(
     @Volatile var zadnja: Pair<KandidatMozganov, Razvrstitev>? = null
         private set
 
+    /** NALOGA-95: zadnji obrat je odgovoril nadomestek (prvi je odpadel); vmesnik to pove lastniku. */
+    @Volatile var preklop: Boolean = false
+        private set
+
     override fun nastaviNalogo(r: Razvrstitev?) {
         naloga = r
         obrat = if (r == null) emptyList() else kandidati()
     }
 
     override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat {
+        preklop = false
         val r = naloga
         val vsi = obrat
         if (r == null || vsi.size < 2) {
@@ -170,14 +209,29 @@ class UsmerjeniOdjemalec(
                 return privzeti().poslji(zgodovina, sistemsko)
             }
         }
-        for (k in listOf(red[0]) + IzbiraMozganov.nadomestki(red)) {
+        // NALOGA-95: napaka dostopa (401/403/402) -> takoj naslednji, tudi sibkejsi, ce so vsi dosedanji odpadli zaradi dostopa (ne tiho:
+        // zadnja.preklop); prehodna (429, 5xx, rok) -> samo iste ali vecje moci kot prej (nikoli tiho nizje).
+        val mocPrvega = IzbiraMozganov.oceni(red[0].ponudnik, red[0].model).moc
+        var vsiDostop = true
+        var zadnjaNapaka: Rezultat? = null
+        for ((i, k) in red.withIndex()) {
+            if (i > 0 && !vsiDostop && IzbiraMozganov.oceni(k.ponudnik, k.model).moc < mocPrvega) continue
+            if (k.odtis != null && IzlocitveKljucev.jeIzlocen(k.ponudnik, k.odtis)) continue
             val izid = vsi.first { it.first === k }.second.poslji(zgodovina, sistemsko)
-            val prehodna = izid is Rezultat.Napaka && IzbiraMozganov.jePrehodna(izid.koda, izid.koda == null && (izid.sporocilo == "Brez povezave" || izid.sporocilo == NAPAKA_ROK))
-            if (!prehodna) {
+            val koda = (izid as? Rezultat.Napaka)?.koda
+            val dostop = izid is Rezultat.Napaka && IzbiraMozganov.jeDostop(koda)
+            val prehodna = !dostop && izid is Rezultat.Napaka && IzbiraMozganov.jePrehodna(koda, koda == null && (izid.sporocilo == "Brez povezave" || izid.sporocilo == NAPAKA_ROK))
+            if (!dostop && !prehodna) {
                 zadnja = k to r
+                preklop = i > 0
                 return izid
             }
+            if (dostop) {
+                if (k.odtis != null) IzlocitveKljucev.izloci(k.ponudnik, k.odtis, koda ?: 401)
+                zadnjaNapaka = izid
+            } else vsiDostop = false
         }
+        if (vsiDostop && zadnjaNapaka != null) return zadnjaNapaka
         return Rezultat.Napaka(null, "Možgani za to nalogo (${r.stopnja.id}) so zdaj nedosegljivi. Šibkejšega modela nisem uporabila sama; poskusite čez trenutek.")
     }
 }

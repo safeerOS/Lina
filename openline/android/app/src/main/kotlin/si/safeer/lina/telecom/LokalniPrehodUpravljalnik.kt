@@ -60,8 +60,8 @@ object LokalniPrehodUpravljalnik {
             prefs.edit().putString("zeton", zeton).apply()
         }
 
-        val aktivni = SkupniKljuci.aktivniPonudnik(context)
-        val apiKljuc = SkupniKljuci.shrambaZaPonudnika(context, aktivni)
+        // NALOGA-95: Gemini Live dobi samo kljuc Gemini (ne kljuca aktivnega ponudnika, ki je lahko Claude ali OpenAI)
+        val apiKljuc = SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.GEMINI)
         val googleZeton = GoogleZetonOsvezevalnik(SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.VERTEX), AndroidPrenos())
         val shramba = GoogleShramba(context)
         val projekt = { shramba.projekt() }

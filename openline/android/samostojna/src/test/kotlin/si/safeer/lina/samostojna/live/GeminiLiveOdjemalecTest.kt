@@ -139,7 +139,7 @@ class GeminiLiveOdjemalecTest {
 
         val shramba = object : ShranjevalnikKljuca {
             override fun shrani(kljuc: KljucGemini) {}
-            override fun preberi(): KljucGemini = KljucGemini("test-kljuc-ne-kazi")
+            override fun preberi(): KljucGemini = KljucGemini("AIzaTestKljucNeKazi0000000000000000000000")
             override fun izbrisi() {}
         }
         val zeton = GoogleZeton { "test-zeton" }
@@ -198,7 +198,7 @@ class GeminiLiveOdjemalecTest {
         Thread.sleep(200)
         
         assertTrue(receiveCount > 0)
-        assertTrue(dnevnik.seznam().none { it.povzetek.contains("test-kljuc-ne-kazi") })
+        assertTrue(dnevnik.seznam().none { it.povzetek.contains("AIzaTestKljucNeKazi0000000000000000000000") })
     }
 
     @Test
@@ -259,7 +259,7 @@ class GeminiLiveOdjemalecTest {
         
         val shramba = object : ShranjevalnikKljuca {
             override fun shrani(kljuc: KljucGemini) {}
-            override fun preberi(): KljucGemini = KljucGemini("skrivni-kljuc-api")
+            override fun preberi(): KljucGemini = KljucGemini("AIzaSkrivniKljucApi0000000000000000000000")
             override fun izbrisi() {}
         }
         val dnevnik = DnevnikKlicev(si.safeer.lina.samostojna.PomnilniskaShramba())
@@ -311,7 +311,7 @@ class GeminiLiveOdjemalecTest {
         }
         val shramba = object : ShranjevalnikKljuca {
             override fun shrani(kljuc: KljucGemini) {}
-            override fun preberi(): KljucGemini = KljucGemini("moj-kljuc")
+            override fun preberi(): KljucGemini = KljucGemini("AIzaMojKljuc000000000000000000000000000")
             override fun izbrisi() {}
         }
         val odj = GeminiLiveOdjemalec(
@@ -324,7 +324,7 @@ class GeminiLiveOdjemalecTest {
             wsFabrika = fabrika
         )
         odj.vKlic(ByteArray(0))
-        assertEquals("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=moj-kljuc", prejetUrl)
+        assertEquals("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=AIzaMojKljuc000000000000000000000000000", prejetUrl)
     }
 
     @Test
@@ -395,7 +395,7 @@ class GeminiLiveOdjemalecTest {
     private fun odjemalecZ(fabrika: WsFabrika) = GeminiLiveOdjemalec(
         apiKljuc = object : ShranjevalnikKljuca {
             override fun shrani(k: KljucGemini) {}
-            override fun preberi() = KljucGemini("k")
+            override fun preberi() = KljucGemini("AIzaK00000000000000000000000000000000")
             override fun izbrisi() {}
         },
         googleZeton = GoogleZeton { "z" },
@@ -543,7 +543,7 @@ class GeminiLiveOdjemalecTest {
         val odj = GeminiLiveOdjemalec(
             apiKljuc = object : ShranjevalnikKljuca {
                 override fun shrani(k: KljucGemini) {}
-                override fun preberi() = KljucGemini("k")
+                override fun preberi() = KljucGemini("AIzaK00000000000000000000000000000000")
                 override fun izbrisi() {}
             },
             googleZeton = GoogleZeton { "z" },
@@ -586,7 +586,7 @@ class GeminiLiveOdjemalecTest {
         val odj = GeminiLiveOdjemalec(
             apiKljuc = object : ShranjevalnikKljuca {
                 override fun shrani(k: KljucGemini) {}
-                override fun preberi() = KljucGemini("k")
+                override fun preberi() = KljucGemini("AIzaK00000000000000000000000000000000")
                 override fun izbrisi() {}
             },
             googleZeton = GoogleZeton { "z" },
@@ -626,7 +626,7 @@ class GeminiLiveOdjemalecTest {
         val odj = GeminiLiveOdjemalec(
             apiKljuc = object : ShranjevalnikKljuca {
                 override fun shrani(k: KljucGemini) {}
-                override fun preberi() = KljucGemini("k")
+                override fun preberi() = KljucGemini("AIzaK00000000000000000000000000000000")
                 override fun izbrisi() {}
             },
             googleZeton = GoogleZeton { "z" },
@@ -655,7 +655,7 @@ class GeminiLiveOdjemalecTest {
         val odj = GeminiLiveOdjemalec(
             apiKljuc = object : ShranjevalnikKljuca {
                 override fun shrani(k: KljucGemini) {}
-                override fun preberi() = KljucGemini("k")
+                override fun preberi() = KljucGemini("AIzaK00000000000000000000000000000000")
                 override fun izbrisi() {}
             },
             googleZeton = GoogleZeton { "z" },
