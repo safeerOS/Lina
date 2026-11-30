@@ -40,7 +40,8 @@ const PREIZKUSI = /preizkus|node:test|(?<![\p{L}])tests?(?![\p{L}])|(?<![\p{L}])
 const DRUG_JEZIK = /python|pytest|\.py(?![\p{L}\d])|rust|cargo|golang|\bjava\b|kotlin|c\+\+/iu;
 const TS_JS = /typescript|javascript|node:test|\.(?:ts|mts|js|mjs)(?![\p{L}\d])/iu;
 
-export type ZaznanaNaloga = { mapa: string | null };
+/** nejasnaPot (NALOGA-100c CR18): pot z nezakljucenim narekovajem - priprava mape vprasa lastnika, nic ne ustvari. */
+export type ZaznanaNaloga = { mapa: string | null; nejasnaPot?: true };
 
 /** Programerska naloga za samostojno izvedbo (samo TS/JS s preizkusi); null = ni (gre po stari poti). */
 export function zaznajProgramerskoNalogo(besedilo: string): ZaznanaNaloga | null {
@@ -48,9 +49,22 @@ export function zaznajProgramerskoNalogo(besedilo: string): ZaznanaNaloga | null
   if (!GLAGOL.test(b) || !TS_JS.test(b) || !PREIZKUSI.test(b)) return null;
   if (DRUG_JEZIK.test(b) && !TS_JS.test(b)) return null;
   // svetovalec: pot do datoteke s kodo = naloga o OBSTOJECI kodi (ne nova mapa) -> stara pot; sicer prva absolutna pot ali ~/... je mapa
-  const poti = [...b.matchAll(/(?:^|[\s"'«»(])((?:~\/|\/)[^\s"'«»(),;]+)/g)].map((m) => m[1]!.replace(/[.:!?]+$/, ""));
+  // NALOGA-100c CR18: pot v narekovajih (lahko s presledki) ostane CELA; nezakljucen narekovaj = nejasna pot (vprasanje, nikoli predpona)
+  const poti: string[] = [];
+  let nejasna = false;
+  for (const m of b.matchAll(/(^|[\s"'«»“„(])((?:~\/|\/)[^\s"'«»“”„(),;]+)/g)) {
+    const zapri = ({ '"': '"', "'": "'", "«": "»", "“": "”", "„": "“" } as Record<string, string>)[m[1]!];
+    if (!zapri) {
+      poti.push(m[2]!.replace(/[.:!?]+$/, ""));
+      continue;
+    }
+    const od = m.index! + m[1]!.length;
+    const konec = b.indexOf(zapri, od);
+    if (konec < 0 || b.slice(od, konec).includes("\n")) nejasna = true;
+    poti.push((konec < 0 ? m[2]! : b.slice(od, konec)).trim().replace(/[.:!?]+$/, ""));
+  }
   if (poti.some((p) => /\.(?:ts|mts|tsx|js|mjs|cjs|jsx)$/i.test(p))) return null;
-  return { mapa: poti[0] ?? null };
+  return nejasna && poti.length ? { mapa: poti[0]!, nejasnaPot: true } : { mapa: poti[0] ?? null };
 }
 
 export type Meje = { prepovedane: string[]; podatki: string };
@@ -88,6 +102,9 @@ const cas = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Lj
 export async function pripraviMapo(zaznana: ZaznanaNaloga, o: { dom?: string; meje: Meje; zdaj?: Date }): Promise<{ ok: true; mapa: string } | { ok: false; sporocilo: string }> {
   // svetovalec: kanonicen dom (dom ali delovna mapa prek simbolne povezave sicer zavrne vsako mapo)
   const dom = await realpath(path.resolve(o.dom ?? homedir())).catch(() => path.resolve(o.dom ?? homedir()));
+  if (zaznana.nejasnaPot) {
+    return { ok: false, sporocilo: `Pot »${zaznana.mapa}« v narekovajih ni zaključena. Napišite celo pot med narekovaji (npr. "~/Lina naloge/prva"), nato nalogo ponovite; nič nisem ustvarila.` };
+  }
   // »..« in kontrolni znaki na SUROVI poti (path.join spodaj bi »..« normaliziral)
   if (zaznana.mapa !== null && (/[\u0000-\u001f\u007f]/.test(zaznana.mapa) || zaznana.mapa.split(/[\\/]+/).includes(".."))) {
     return { ok: false, sporocilo: `Mape »${zaznana.mapa}« ne uporabim za samostojno izvedbo: pot mora biti absolutna, brez »..«. Nalogo izvedem sama v novi ali prazni mapi pod domačo mapo; drugo mapo potrdite vi.` };
