@@ -11,8 +11,8 @@ import kotlin.test.assertTrue
 
 /**
  * NALOGA-113: zelena vrstica prvega zaslona se mora ujemati s tem, kar klic res naredi. Klic (GeminiLiveOdjemalec, preizkus
- * Naloga113PonovitevPotiTest): najprej Vertex (ce prijava da zeton in Vertex sprejme), nato kljuc Gemini (vsak kljuc oblike Google
- * API - izlocitev asistentke klic ne bere), sicer nobena pot. Kombinacije: Google velja/zavrnjen/ni x kljuc velja/izlocen/ni,
+ * Naloga113PonovitevPotiTest): najprej Vertex (ce prijava da zeton in Vertex sprejme), nato kljuc Gemini (ce ga streznik Live
+ * sprejme; izlocitev asistentke klic ne bere), sicer nobena pot. Zavrnjen = zavrnil ga je streznik Live (naIzidPoti). Kombinacije: Google velja/zavrnjen/ni x kljuc velja/izlocen/ni,
  * aktivni ponudnik asistentke Vertex ali drug.
  */
 class Naloga113VrsticaKlicaTest {
@@ -26,7 +26,7 @@ class Naloga113VrsticaKlicaTest {
     /** Kaj klic dejansko izbere (najprej Vertex, nato kljuc). */
     private fun potKlica(g: Google, k: K): Pot? = when {
         g == Google.VELJA -> Pot.VERTEX
-        k != K.NI -> Pot.KLJUC_GEMINI
+        k == K.VELJA -> Pot.KLJUC_GEMINI // izlocen = streznik Live ga je zavrnil
         else -> null
     }
 
@@ -34,8 +34,8 @@ class Naloga113VrsticaKlicaTest {
     fun zelenaVrsticaUstrezaPotiKlicaVVsehKombinacijah() {
         val napake = mutableListOf<String>()
         for (vertex in listOf(true, false)) for (g in listOf(Google.VELJA, Google.ZAVRNJENO, Google.NI_PRIJAVLJEN)) for (k in K.values()) {
-            // TajnicaZdravje.kljucGemini: kljuc oblike Google API = VELJA, tudi ce ga je asistentka izlocila (NALOGA-113)
-            val kljuc = if (k == K.NI) Kljuc.NI else Kljuc.VELJA
+            // TajnicaZdravje.kljucGemini: IZLOCEN samo, ce je kljuc zavrnil streznik Live (poIzidu), ne izlocitev asistentke
+            val kljuc = when (k) { K.NI -> Kljuc.NI; K.VELJA -> Kljuc.VELJA; K.IZLOCEN -> Kljuc.IZLOCEN }
             val d = osnova.copy(vertex = vertex, google = g, kljucGemini = kljuc)
             // SamostojnaPripravljenost.imaNastavljenKljuc: kljuc Gemini ALI shranjena prijava (tudi brez izbranega projekta)
             val pripravljenosti = when {
@@ -57,7 +57,7 @@ class Naloga113VrsticaKlicaTest {
     }
 
     @Test
-    fun napakaZdravjaJeVednoRdeca() {
+    fun napakaJeRdecaNepripravljenaNiZelena() {
         assertEquals(Vrstica.NAPAKA, ZdravjeTajnice.vrsticaLokalno(true, ZdravjeTajnice.Stanje.NAPAKA, emptyList(), Pot.VERTEX))
         assertEquals(Vrstica.BREZ_MOZGANOV, ZdravjeTajnice.vrsticaLokalno(false, ZdravjeTajnice.Stanje.POVEZANO, emptyList(), null))
     }

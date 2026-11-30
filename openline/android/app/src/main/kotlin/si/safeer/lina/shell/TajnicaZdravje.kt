@@ -53,6 +53,8 @@ object TajnicaZdravje {
     private const val K_ZADNJE = "zadnje_obvestilo"
     private const val K_ZADNJA = "zadnja_preverba"
     private const val K_GOOGLE_ROK = "google_rok"
+    private const val K_ZAVRNJEN_KLJUC = "live_zavrnjen_kljuc" // odtis kljuca, ne vrednost
+    private const val K_ZAVRNJEN_VERTEX = "live_zavrnjen_vertex"
     private const val ID_NALOGE = 9301
     private const val ID_OBVESTILA = 9301
     const val KANAL = "zdravje_tajnice"
@@ -81,7 +83,7 @@ object TajnicaZdravje {
     /** Slepi pregled n93 (3): projekt Google je shranjen - sele zdaj preverba vidi popolno prijavo in rdece izgine. */
     fun poPripravljenemProjektu(c: Context) {
         // Uspesna prijava je izmerjena veljavnost: lepljiva ZAVRNJENO + NEZNANO ne sme ohraniti rdecega (svetovalec n93).
-        shramba(c).edit().putString(K_GOOGLE, Google.VELJA.name).apply()
+        shramba(c).edit().putString(K_GOOGLE, Google.VELJA.name).remove(K_ZAVRNJEN_VERTEX).apply()
         vOzadju(c)
     }
 
@@ -178,18 +180,40 @@ object TajnicaZdravje {
     /**
      * NALOGA-105: kljuc Gemini tako, kot ga uporabi klic (LokalniPrehodUpravljalnik, GeminiLiveOdjemalec: samo oblika kljuca Google
      * API). NALOGA-113: brez izlocitev asistentke (IzlocitveKljucev) - klic jih ne bere in kljuc vseeno poskusi; izlocitev asistentke
-     * bi pokazala rdece, ceprav klic dela. Kljuc.IZLOCEN zato tu ne nastane (preklican kljuc zdravje ne zazna - NEPREVERJENO).
+     * bi pokazala rdece, ceprav klic dela. Kljuc.IZLOCEN = kljuc je zavrnil streznik Live (poIzidu), do spremembe kljuca.
      */
     private fun kljucGemini(c: Context): Kljuc {
-        val v = runCatching { si.safeer.lina.asistent.SkupniKljuci.shrambaZaPonudnika(c, Ponudnik.GEMINI).preberi()?.izpostavi() }.getOrNull()
-        return if (v == null || !si.safeer.lina.samostojna.live.jeKljucGoogleApi(v)) Kljuc.NI else Kljuc.VELJA
+        val v = kljucGeminiVrednost(c) ?: return Kljuc.NI
+        // slepi pregled 113 (1): kljuc, ki ga je streznik Live zavrnil (pred setupComplete), je IZLOCEN do spremembe kljuca
+        return if (shramba(c).getString(K_ZAVRNJEN_KLJUC, null) == si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(v)) Kljuc.IZLOCEN else Kljuc.VELJA
+    }
+
+    private fun kljucGeminiVrednost(c: Context): String? =
+        runCatching { si.safeer.lina.asistent.SkupniKljuci.shrambaZaPonudnika(c, Ponudnik.GEMINI).preberi()?.izpostavi() }.getOrNull()
+            ?.takeIf { si.safeer.lina.samostojna.live.jeKljucGoogleApi(it) }
+
+    /**
+     * NALOGA-113: izid poti klica (GeminiLiveOdjemalec.naIzidPoti) - kar klic res dozivi, ne izlocitve asistentke. Zavrnitev takoj
+     * sprozi preverbo (rdece in obvestilo), sprejem jo pobrise.
+     */
+    fun poIzidu(c: Context, pot: si.safeer.lina.samostojna.live.PotLive, sprejeta: Boolean) {
+        val e = shramba(c).edit()
+        when (pot) {
+            si.safeer.lina.samostojna.live.PotLive.API_KLJUC ->
+                if (sprejeta) e.remove(K_ZAVRNJEN_KLJUC)
+                else kljucGeminiVrednost(c)?.let { e.putString(K_ZAVRNJEN_KLJUC, si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(it)) }
+            si.safeer.lina.samostojna.live.PotLive.VERTEX -> if (sprejeta) e.remove(K_ZAVRNJEN_VERTEX) else e.putBoolean(K_ZAVRNJEN_VERTEX, true)
+        }
+        e.apply()
+        if (!sprejeta) vOzadju(c)
     }
 
     private fun google(c: Context): Google {
         val o = GoogleZetonOsvezevalnik(si.safeer.lina.asistent.SkupniKljuci.shrambaZaPonudnika(c, Ponudnik.VERTEX), si.safeer.lina.asistent.AndroidPrenos())
         if (!o.prijavljen() || si.safeer.lina.asistent.GoogleShramba(c).projekt() == null) return Google.NI_PRIJAVLJEN
         return when (o.preveri()) {
-            GoogleOAuth.IzidPreverbe.VELJA -> Google.VELJA
+            // NALOGA-113: zeton velja, Vertex Live pa je klic zavrnil (npr. projekt brez API) - za klic prijava ne deluje
+            GoogleOAuth.IzidPreverbe.VELJA -> if (shramba(c).getBoolean(K_ZAVRNJEN_VERTEX, false)) Google.ZAVRNJENO else Google.VELJA
             GoogleOAuth.IzidPreverbe.ZAVRNJENO -> Google.ZAVRNJENO
             GoogleOAuth.IzidPreverbe.NEZNANO -> Google.NEZNANO
         }

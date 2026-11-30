@@ -96,6 +96,8 @@ class GeminiLiveOdjemalec(
 
     /** Naloga 93: prijava Google ni dala zetona (potek, preklic, brez omrezja); klic gre na drugo pot, uporabnik pa mora izvedeti. */
     var naNeuspehMozganov: (() -> Unit)? = null
+    /** NALOGA-113: izid poti, kot ga je dal streznik (true = setupComplete, false = zavrnjena pred njim); zdravje tajnice ga shrani. */
+    var naIzidPoti: ((PotLive, Boolean) -> Unit)? = null
     /** Ob koncu klica: zapis (ime, stevilka, podjetje, sporocilo). Aplikacija ga zapise tudi v datoteko v mapi uporabnika. */
     var naKlicZakljucen: ((ZapisKlica) -> Unit)? = null
     /** Stevilka klicatelja za naslednji klic; nastavi jo aplikacija, preden se klic zacne. */
@@ -260,10 +262,12 @@ class GeminiLiveOdjemalec(
 
         val listener = object : WsPoslusalec {
             private val koncana = AtomicBoolean(false)
+            @Volatile private var sprejeta = false
 
             override fun onOpen(povezava: WsPovezava) {
                 val sendSetup = synchronized(vhodniMutex) {
-                    if (isClosed.get() || stanje == StanjePovezave.ZAPRT) {
+                    // NALOGA-113 (slepi pregled 7b): zastarela vticnica ne sme nadomestiti tekoce
+                    if (isClosed.get() || stanje == StanjePovezave.ZAPRT || poskus != poskusi.get()) {
                         povezava.zapri(1000, "Konec klica")
                         false
                     } else {
@@ -336,6 +340,10 @@ class GeminiLiveOdjemalec(
             }
 
             override fun onText(besedilo: String) {
+                if (!sprejeta && besedilo.contains("\"setupComplete\"") && poskus == poskusi.get()) {
+                    sprejeta = true
+                    runCatching { naIzidPoti?.invoke(pot, true) }
+                }
                 obdelajSporocilo(besedilo)
             }
 
@@ -350,8 +358,9 @@ class GeminiLiveOdjemalec(
                     povzetek = "Napaka povezave: $varnoSporocilo",
                     prepis = ""
                 ))
-                // NALOGA-113: zavrnjeno rokovanje (npr. Vertex 401/403) OkHttp javi samo z onFailure, brez onClosed - prej brez ponovitve
-                konecVticnice()
+                // NALOGA-113: zavrnjeno rokovanje (npr. Vertex 401/403) OkHttp javi samo z onFailure, brez onClosed - prej brez ponovitve.
+                // Odgovor brez 101 = ProtocolException (streznik je pot zavrnil); druge IOException so omrezje, ne zavrnitev poti.
+                konecVticnice(zavrnitev = napaka is java.net.ProtocolException)
             }
 
             override fun onClose(koda: Int, razlog: String) {
@@ -367,22 +376,30 @@ class GeminiLiveOdjemalec(
                     povzetek = "Zaprto (koda $koda): $textRazlog",
                     prepis = ""
                 ))
-                konecVticnice()
+                // zaprtje s strani streznika pred setupComplete = pot zavrnjena (avtentikacija, projekt, model)
+                konecVticnice(zavrnitev = true)
             }
 
             /**
              * NALOGA-113: prvi konec TE vticnice (napaka ali zaprtje; OkHttp poklice enega, lazne fabrike oba) kaznuje pot in enkrat ponovi
              * na naslednjo (pot v premoru -> brez zanke). Stanje POVEZUJE, ne ZAPRT: onOpen nove seje bi se sicer zaprl sam. Stara
-             * vticnica (nov poskus ali nov klic je ze tekel) ne spremeni nicesar.
+             * vticnica (nov poskus ali nov klic je ze tekel) ne spremeni nicesar. Zavrnitev pred setupComplete gre v zdravje (naIzidPoti).
              */
-            private fun konecVticnice() {
-                if (!koncana.compareAndSet(false, true) || poskus != poskusi.get()) return
+            private fun konecVticnice(zavrnitev: Boolean) {
+                if (!koncana.compareAndSet(false, true)) return
                 val ponovi = synchronized(vhodniMutex) {
+                    if (poskus != poskusi.get()) return // slepi pregled 7a: preverba in stanje pod isto kljucavnico
                     val p = !isClosed.get()
                     stanje = if (p) StanjePovezave.POVEZUJE else StanjePovezave.ZAPRT
+                    // slepi pregled 4: nadzornik 5 s v vKlic steje od zacetka ponovitve, ne od prve seje klica
+                    if (p) startTimeMs = System.currentTimeMillis()
                     p
                 }
-                if (ponovi) { izbiraPoti.neuspeh(pot); poskusiPovezavo(true) }
+                if (!ponovi) return
+                if (zavrnitev && !sprejeta) runCatching { naIzidPoti?.invoke(pot, false) }
+                izbiraPoti.neuspeh(pot)
+                // slepi pregled 7d: na niti OkHttp nobena izjema ne sme uiti
+                runCatching { poskusiPovezavo(true) }
             }
         }
 

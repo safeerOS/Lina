@@ -82,6 +82,39 @@ class Naloga113PonovitevPotiTest {
     }
 
     @Test
+    fun izidPotiZaZdravjeZavrnitevInSprejemNeOmrezje() {
+        val f = Fabrika()
+        val o = odjemalec(f)
+        val izidi = CopyOnWriteArrayList<Pair<PotLive, Boolean>>()
+        o.naIzidPoti = { p, ok -> izidi += p to ok }
+        o.pripraviKlic()
+        f.cakaj(1)
+        f.odprte[0].poslusalec.onError(java.net.ProtocolException("Expected HTTP 101 response but was '403 Forbidden'"))
+        f.cakaj(2)
+        val k = f.odprte[1]
+        k.poslusalec.onOpen(k)
+        k.poslusalec.onText("""{"setupComplete":{}}""")
+        assertEquals(listOf(PotLive.VERTEX to false, PotLive.API_KLJUC to true), izidi.toList())
+        // izpad omrezja sredi klica (po setupComplete) in pred njim ni zavrnitev poti
+        k.poslusalec.onError(java.net.SocketException("Connection reset"))
+        val f2 = Fabrika()
+        val o2 = odjemalec(f2)
+        val izidi2 = CopyOnWriteArrayList<Pair<PotLive, Boolean>>()
+        o2.naIzidPoti = { p, ok -> izidi2 += p to ok }
+        o2.pripraviKlic()
+        f2.cakaj(1)
+        f2.odprte[0].poslusalec.onError(java.net.UnknownHostException("us-central1-aiplatform.googleapis.com"))
+        f2.cakaj(2)
+        assertEquals(2, izidi.size, "izpad omrezja po setupComplete ni nov izid")
+        assertTrue(izidi2.isEmpty(), "omrezje ni zavrnitev: $izidi2")
+        // zaprtje s strani streznika po rokovanju, pred setupComplete = zavrnitev
+        val k2 = f2.odprte[1]
+        k2.poslusalec.onOpen(k2)
+        k2.poslusalec.onClose(1008, "API key not valid")
+        assertEquals(listOf(PotLive.API_KLJUC to false), izidi2.toList())
+    }
+
+    @Test
     fun zavrnjenaOsvezitevZetonaGreNaKljuc() {
         val f = Fabrika()
         val o = GeminiLiveOdjemalec(
