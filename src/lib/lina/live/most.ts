@@ -83,6 +83,8 @@ export type OdvisnostiMosta = {
   /** Preveri in porabi zeton; vrne izid in stevilko klicatelja. */
   porabiZeton(zeton: string, callSid: string): { izid: string; from: string };
   nalozi(): Promise<NastavitveMosta>;
+  /** NALOGA-95: opravicilo z razkritjem UI, ko nalozi ne uspe (npr. potekla prijava Google); brez njega klic konca kot doslej. */
+  oprostiloZasilno?(): Promise<string>;
   odpriLive: LiveOdpri;
   zapisnik: ZapisnikLive;
   zasedenost: { osvezi(callSid: string): void; sprosti(callSid: string): void };
@@ -386,6 +388,19 @@ export class LiveMost {
       }
     } catch {
       this.dnevnik("nastavitve-napaka");
+      // NALOGA-95: brez nastavitev (npr. prijava Google je potekla) klicatelj ne sme slisati samo tisine - zasilno opravicilo z razkritjem UI
+      const zasilno = this.konec ? null : await this.odv.oprostiloZasilno?.().catch(() => null);
+      const posnetek = zasilno && !this.konec ? await this.odv.posnetek(zasilno).catch(() => null) : null;
+      if (posnetek && !this.konec) {
+        this.slovoVTeku = true;
+        this.dnevnik("nastavitve-oprostilo");
+        this.predvajajPosnetek(posnetek, "oprostilo");
+        this.pocakajPredvajanje("oprostilo-konec", () => {
+          this.twilio.zapri(1011, "nastavitve");
+          void this.zakljuci("nastavitve");
+        });
+        return;
+      }
       this.twilio.zapri(1011, "nastavitve");
       void this.zakljuci("nastavitve");
       return;

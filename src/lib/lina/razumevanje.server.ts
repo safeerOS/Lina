@@ -1,6 +1,7 @@
 import { odgovorKatalog } from "./brain.ts";
 import { dejstvaKataloga, fold } from "./guards.ts";
 import { activeBrain } from "./keys.server.ts";
+import { klicKlica } from "./preklop-ponudnikov.server.ts";
 import { callProvider } from "./providers.ts";
 import type { Catalog } from "./types.ts";
 import { jeVprasanje } from "./znanje.ts";
@@ -115,10 +116,9 @@ export function razberiRazumevanje(surovo: string | null, katalog: Catalog): Raz
 }
 
 async function modelPrekoPonudnika(system: string, besedilo: string, dir: string | undefined, rok: number): Promise<string | null> {
-  const brain = await activeBrain(dir);
-  if (!brain) return null;
   // Vprasanje o podjetju: v istem klicu je tudi odgovor, zato vec besedila in daljsi rok.
-  const izid = await callProvider({ ...brain, text: besedilo, system, maxTokens: rok === ROK_VPRASANJA_MS ? 220 : 60, timeoutMs: rok });
+  // NALOGA-95: veriga preklopa ob napaki dostopa (preklop-ponudnikov.server.ts)
+  const izid = await klicKlica(dir, { text: besedilo, system, maxTokens: rok === ROK_VPRASANJA_MS ? 220 : 60, timeoutMs: rok });
   return izid.ok ? izid.text : null;
 }
 
