@@ -417,7 +417,10 @@ export async function zadetkiZvezka(odseki: readonly OdsekVira[], vprasanje: str
 
 // ------------------------------------------------------------------ Model
 
-/** Lasten streznik (»custom«) dobi najvec 4000 znakov vhoda ne glede na najvecVhoda (lastni-streznik.ts lastniZahtevek). */
+/**
+ * Meja zvezka za lasten streznik (»custom«) ostaja 4000 znakov (naloga 91, ko je lastniZahtevek rezal vhod na 4000 ne glede na
+ * najvecVhoda). Od NALOGE-96 lastniZahtevek spostuje najvecVhoda (dokaz: naloga-109-meja-vhoda.test.ts), zato je 4000 zdaj meja zvezka, ne streznika.
+ */
 export const MEJA_VHODA_LASTNI = 4000;
 export const MEJA_VHODA_ZVEZKA = 40_000;
 
@@ -445,7 +448,8 @@ async function poklici(b: Mozgani, system: string, text: string, vsebinaKlica: b
     brezplacniZaradiPodatka: true,
     timeoutMs: 60_000,
     zgornjiRokMs: 60_000,
-    // brez prehoda OmniRoute: ta odreze vhod na 4000 znakov (providers.ts klicPrekPrehoda), zvezek ga ima do 24 000 (slepi pregled 91-2, 11)
+    // brez prehoda OmniRoute (slepi pregled 91-2, 11: takrat je klicPrekPrehoda rezal vhod na 4000); od NALOGE-96 prehod spostuje najvecVhoda
+    // (naloga-96-najdbe.test.ts »klic prek prehoda OmniRoute uposteva najvecVhoda«), izklop ostaja do lastne odlocitve
     prehod: { vklop: false, naslov: "", klici: false, kljuc: "" },
   }).catch((e: unknown) => ({ ok: false as const, sporocilo: e instanceof Error ? e.message : "napaka" }));
   return r.ok ? { ok: true, text: r.text } : { napaka: "model", sporocilo: r.sporocilo };
