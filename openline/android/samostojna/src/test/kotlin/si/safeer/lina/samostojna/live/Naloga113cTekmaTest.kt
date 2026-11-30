@@ -177,6 +177,61 @@ class Naloga113cTekmaTest {
         assertFalse(zapisB.prepis.contains("PREPIS-KLICA-A"), "prepis A je v zapisu klica B: ${zapisB.prepis}")
     }
 
+    /**
+     * Slepi pregled 113c: A obstane PO zajemu seje (kljuka odgovorPaketa, klicana sredi obdelajPrepisInOrodje), pred koncaj_klic,
+     * interrupted in turnComplete istega sporocila. Medtem B pripravi sejo in zacne pozdrav. Noben od teh ucinkov A ne sme v B.
+     */
+    @Test
+    fun ucinkiAPoZajemuSejeNePosezejoVKlicB() = poZajemu(
+        """{"serverContent":{"inputTranscription":{"text":"Dober dan, tukaj DPD"},"interrupted":true,"turnComplete":true},""" +
+            """"toolCall":{"functionCalls":[{"id":"a1","name":"koncaj_klic","args":{}}]}}""")
+
+    /** Brez interrupted (ta blok se ob zastarelem poskusu vrne prej): sam turnComplete A ne sme koncati pozdrava B (mutacija 3). */
+    @Test
+    fun konecObrataAPoZajemuNeKoncaPozdravaB() = poZajemu(
+        """{"serverContent":{"inputTranscription":{"text":"Dober dan, tukaj DPD"},"turnComplete":true}}""")
+
+    private fun poZajemu(sporociloA: String) {
+        val f = Fabrika()
+        val konci = AtomicInteger(0)
+        val prekinitve = AtomicInteger(0)
+        val aObstal = CountDownLatch(1)
+        val nadaljujA = CountDownLatch(1)
+        val prvic = AtomicBoolean(true)
+        val o = GeminiLiveOdjemalec(apiKljuc = Kljuc(kljuc), googleZeton = GoogleZeton { null }, projekt = { null },
+            dnevnik = DnevnikKlicev(PomnilniskaShramba()), wsFabrika = f,
+            odgovorPaketa = { if (prvic.getAndSet(false)) { aObstal.countDown(); nadaljujA.await(3, TimeUnit.SECONDS) }; "Pustite ga pred vrati." })
+        o.naKonecPogovora = { konci.incrementAndGet() }
+        o.pripraviKlic()
+        f.cakaj(1)
+        val a = f.odprte[0]
+        a.poslusalec.onOpen(a)
+        a.poslusalec.onText("""{"setupComplete":{}}""")
+        o.nastaviIzhod { }
+        o.naPrekinitev = { prekinitve.incrementAndGet() }
+        val nitA = Thread { a.poslusalec.onText(sporociloA) }
+        nitA.start()
+        assertTrue(aObstal.await(3, TimeUnit.SECONDS), "A je po zajemu seje")
+        o.pripraviKlic()
+        f.cakaj(2)
+        val b = f.odprte[1]
+        b.poslusalec.onOpen(b)
+        b.poslusalec.onText("""{"setupComplete":{}}""") // pozdrav B tece: zvok klicatelja ne gre modelu do konca obrata B
+        val zvokB = CopyOnWriteArrayList<ByteArray>()
+        o.nastaviIzhod { zvokB += it }
+        nadaljujA.countDown()
+        nitA.join(3000)
+        assertEquals(0, prekinitve.get(), "interrupted A je prekinil predvajanje v klicu B")
+        o.vKlic(ByteArray(640))
+        assertFalse(b.poslano.any { it.contains("audio/pcm") }, "turnComplete A je koncal pozdrav B (zvok klicatelja B gre modelu med pozdravom)")
+        b.poslusalec.onText(zvokModela)
+        assertTrue(zvokB.isNotEmpty(), "koncaj_klic A je utisal Lino v klicu B")
+        b.poslusalec.onText("""{"serverContent":{"turnComplete":true}}""")
+        Thread.sleep(GeminiLiveOdjemalec.KONEC_PO_OBRATU_MS + 300)
+        assertEquals(0, konci.get(), "koncaj_klic A je koncal klic B")
+        o.konecKlica()
+    }
+
     /** Najdba 1, zvok: nit A obstane sredi oddaje zvoka (kljuka casovniZapis »prvi zvok«), zacne se B. Zvok A ne sme v izhod B. */
     @Test
     fun zvokANeGreVIzhodBPoPreverbi() {

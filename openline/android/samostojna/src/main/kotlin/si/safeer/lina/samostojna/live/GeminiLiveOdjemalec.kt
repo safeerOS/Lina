@@ -74,7 +74,6 @@ class GeminiLiveOdjemalec(
         ZAPRT, POVEZUJE, SETUP_POSLAN, PRIPRAVLJEN
     }
 
-    /** Klice se pod izhodMutex (NALOGA-113c, kot izhod zvoka): ne klici iz nje metod tega odjemalca na drugi niti in ne cakaj nanje. */
     var naPrekinitev: (() -> Unit)? = null
     /** Lastnik 22. 11. 2026: ko se Lina poslovi, naj klic tudi prekine. Pokliče se po orodju koncaj_klic, ko je slovo izgovorjeno. */
     var naKonecPogovora: (() -> Unit)? = null
@@ -615,8 +614,9 @@ class GeminiLiveOdjemalec(
                 casovniZapis("model je prekinil Linin govor (interrupted)")
                 s?.prekinjenObrat()
                 nepopolnOkvir = ByteArray(0)
-                naPrekinitev?.invoke()
             }
+            // slepi pregled 113c (2): povratni klic zunaj kljucavnic (klic v odjemalca na tej niti bi obrnil vrstni red izhod -> vhod)
+            if (velja()) naPrekinitev?.invoke()
         }
         val dataStrs = if (slovoKonec) emptyList() else izlusciBase64Audio(msg)
         if (dataStrs.isNotEmpty()) synchronized(izhodMutex) {
