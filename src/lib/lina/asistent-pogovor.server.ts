@@ -30,6 +30,7 @@ import { besedilaKode, GithubKodaNapaka, povzetekBranja, preberiKodoGithub, type
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { predlagajClaudeNalogo, predlagajClaudeNalogoPodrobno, stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti } from "./claude-naloge.server.ts";
 import { NAVODILO_OZNAKE, imaNevidne, izluciPredloge } from "./claude-naloge.ts";
+import { zacniProgramerskoNalogo, zaznajProgramerskoNalogo } from "./programerska-naloga.server.ts";
 import { izluciImeProjekta, odgovorOIzvorniKodi, poisciIzvornoKodo, razresiProjektnoMapo, vprasanjeOPotiKode } from "./projektne-poti.server.ts";
 import { jeVklopljeno as jeGradnjaVklopljena, obdelajGradnjo } from "./gradnje-github.server.ts";
 import { NAVODILO_OZNAKE_GRADNJE } from "./gradnje-github.ts";
@@ -774,6 +775,16 @@ export async function asistentPogovor(
   // Samostojno ustvarjanje delovne kopije programa/aplikacije na neposredno zahtevo lastnika
   const delovnaKopija = await obdelajNeposrednoDelovnoKopijo(novo, undefined, root);
   if (delovnaKopija !== null) return zakljuci(delovnaKopija);
+  // NALOGA-100a (lastnik 30. 11. 2026: »Lina mora nalogo izvesti sama«): programerska naloga (TS/JS s preizkusi) PRED iskanjem poti -
+  // Lina jo izvede sama v omejeni mapi brez cakanja na potrditev; model dobi samo lastnikovo besedilo (brez zgodovine in podatkov tretjih)
+  const programerska = zaznajProgramerskoNalogo(novo);
+  if (programerska) {
+    const kandidat = (await pogovorBrain(root)) ?? (await nacrtMozganov(root, { besedilo: novo }, { zaupno: true }).catch(() => null))?.red[0] ?? null;
+    if (!kandidat) return zakljuci(await razlogBrezAsistentke(root));
+    const m = brezBrezplacnih(kandidat);
+    const model = (system: string, text: string) => callProvider({ ...m, text, system, maxTokens: 4000, najvecZnakov: 6000, najvecVhoda: 30_000, vsebinaKlica: false, timeoutMs: 120_000 });
+    return zakljuci(await zacniProgramerskoNalogo(root, novo, programerska, { imeModela: m.model, model }, (b) => dodajSporociloLine(root, b)));
+  }
   // Samodejna prepoznava in odgovor o poti do izvorne kode programov Line ali drugih programov lastnika (lastnik 28. 11. 2026)
   if (vprasanjeOPotiKode(novo)) {
     const poizvedba = izluciImeProjekta(novo);

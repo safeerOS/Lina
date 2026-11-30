@@ -783,6 +783,16 @@ export async function ovojPreizkusa(root: string, o: Odvisnosti, mapa: string): 
   const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj());
   // naloga 69 (N54-1): tudi Linina delovna kopija iz podpisanega stanja razvoja (zazeni_preizkuse v kopiji je sicer vedno brez peskovnika)
   if (!bwrap || !(vDelu(root, mapa) || (await (await import("./razvojni-tok.server.ts")).kopijaZaPot(root, mapa).catch(() => null)))) return null;
+  return ovojPeskovnikaZaMapo(root, o, mapa);
+}
+
+/**
+ * NALOGA-100a: isti peskovnik kot ovojPreizkusa (brez omrezja, podatki Line, kljuci doma in prepovedane mape skriti, maske vticnic),
+ * zapisljiva samo [mapa]. Klicatelj sam jamci, da je mapa omejena delovna mapa naloge (programerska-naloga.server.ts). Brez bwrap null.
+ */
+export async function ovojPeskovnikaZaMapo(root: string, o: Odvisnosti, mapa: string): Promise<string[] | null> {
+  const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj());
+  if (!bwrap) return null;
   const s = await preberi(root);
   const ukaz = [
     bwrap, ...osnovaPeskovnika(), ...(await skritoVPeskovniku(root, o, null)), "--bind", mapa, mapa, ...(await prekrij(await prepovedaneInKljuci(root, s))),

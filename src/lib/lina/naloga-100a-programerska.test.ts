@@ -1,0 +1,275 @@
+/**
+ * NALOGA-100a: Lina programersko nalogo izvede SAMA (izpit lastnika 30. 11. 2026). Obe lastnikovi besedili (dolga z mapo, kratka brez)
+ * se zaznata kot programerska naloga (ne iskanje poti), izvedba v omejeni mapi se zacne brez cakanja na potrditev, nadomestni model z
+ * napako pokaze cikel popravljanja, orodje ne pise izven mape (../, simbolne povezave). Domaca pot lastnika je v besedilu zamenjana z
+ * zacasno mapo (DOM). Brez pravega omrezja in kljucev. Komentarji brez sumnikov.
+ */
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { asistentPogovor } from "./asistent-pogovor.server.ts";
+import { setupOwner } from "./auth.server.ts";
+import { izberiModelPogovora, saveBrain } from "./keys.server.ts";
+import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
+import { nastaviToplePovezave } from "./povezave.server.ts";
+import { pocistiIzlocitve } from "./preklop-ponudnikov.ts";
+import { vprasanjeOPotiKode } from "./projektne-poti.server.ts";
+import {
+  izvediProgramerskoNalogo,
+  nastaviProgramerskoNalogoZaPreizkus,
+  pocakajProgramerskoNalogo,
+  povzetekPreizkusov,
+  pripraviMapo,
+  zapisiVMapo,
+  zaznajProgramerskoNalogo,
+  type IzidZagona,
+} from "./programerska-naloga.server.ts";
+
+const KOREN = mkdtempSync(path.join(tmpdir(), "lina-n100a-p-"));
+process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
+const praviFetch = globalThis.fetch;
+const okolje: Record<string, string | undefined> = {};
+
+/** Lastnikovi besedili iz izpita 30. 11. 2026 (dobesedno; domaca pot zamenjana z DOM). */
+const DOLGA = (dom: string) =>
+  `Programerska naloga (preizkus tvojih zmožnosti): v novi prazni mapi ${dom}/safeer-delo/lina-preizkus-naloga napiši majhen samostojen TypeScript modul "slovenske-stevilke.ts" s funkcijo stevilkaVBesedo(n: number): string, ki celo število od 0 do 999 pretvori v slovensko besedo (npr. 21 -> "enaindvajset", 100 -> "sto", 342 -> "tristo dvainštirideset"), in zraven preizkuse z node:test (datoteka slovenske-stevilke.test.ts, vsaj 15 primerov, tudi robni: 0, 10, 11, 20, 100, 101, 999). Preizkuse zaženi in mi sporoči, koliko jih je uspelo. Ne dotikaj se nobene druge mape ali kode, brez omrežja, brez osebnih podatkov. Na koncu napiši, koliko časa si porabila in kaj bi naredila drugače.`;
+const KRATKA = 'Napiši TypeScript funkcijo stevilkaVBesedo(n), ki število 0–999 pretvori v slovensko besedo (21 → "enaindvajset", 342 → "tristo dvainštirideset"), in 15 preizkusov z node:test. Pošlji kodo in mi povej, ali preizkusi uspejo.';
+
+/** Modul, kot bi ga napisal model; [napaka] = izpitna napaka (21 -> enaaindvajset, 42 -> dveainstirideset). */
+function modul(napaka: boolean): string {
+  return `const ENICE = ["nič", "ena", "dva", "tri", "štiri", "pet", "šest", "sedem", "osem", "devet"];
+const NAJST = ["deset", "enajst", "dvanajst", "trinajst", "štirinajst", "petnajst", "šestnajst", "sedemnajst", "osemnajst", "devetnajst"];
+const DESETICE = ["", "", "dvajset", "trideset", "štirideset", "petdeset", "šestdeset", "sedemdeset", "osemdeset", "devetdeset"];
+const STOTICE = ["", "sto", "dvesto", "tristo", "štiristo", "petsto", "šeststo", "sedemsto", "osemsto", "devetsto"];
+function doSto(n: number): string {
+  if (n < 10) return ENICE[n]!;
+  if (n < 20) return NAJST[n - 10]!;
+  const d = Math.floor(n / 10), e = n % 10;
+  if (e === 0) return DESETICE[d]!;
+  return ${napaka ? '(e === 2 ? "dve" : ENICE[e]!) + "ain" + DESETICE[d]!.replace("š", "s")' : 'ENICE[e]! + "in" + DESETICE[d]!'};
+}
+export function stevilkaVBesedo(n: number): string {
+  if (!Number.isInteger(n) || n < 0 || n > 999) throw new RangeError("0-999");
+  if (n < 100) return doSto(n);
+  const s = Math.floor(n / 100), o = n % 100;
+  return o === 0 ? STOTICE[s]! : STOTICE[s]! + " " + doSto(o);
+}
+`;
+}
+const PRIMERI: Array<[number, string]> = [[0, "nič"], [1, "ena"], [10, "deset"], [11, "enajst"], [19, "devetnajst"], [20, "dvajset"], [21, "enaindvajset"], [42, "dvainštirideset"], [99, "devetindevetdeset"], [100, "sto"], [101, "sto ena"], [200, "dvesto"], [342, "tristo dvainštirideset"], [510, "petsto deset"], [999, "devetsto devetindevetdeset"]];
+const PREIZKUSI = `import { test } from "node:test";
+import assert from "node:assert/strict";
+import { stevilkaVBesedo } from "./slovenske-stevilke.ts";
+${PRIMERI.map(([n, b]) => `test("${n}", () => assert.equal(stevilkaVBesedo(${n}), "${b}"));`).join("\n")}
+`;
+const bloki = (napaka: boolean) => `=== DATOTEKA: slovenske-stevilke.ts ===\n\`\`\`ts\n${modul(napaka)}\`\`\`\n=== KONEC ===\n=== DATOTEKA: slovenske-stevilke.test.ts ===\n${PREIZKUSI}=== KONEC ===`;
+
+/** Pravi node --test (TAP) brez peskovnika (preizkus): koda iz nadomestnega modela je del tega preizkusa. */
+function nodeTest(mapa: string, datoteke: string[]): Promise<IzidZagona> {
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT; // sicer bi notranji tek poslal porocilo staršu namesto izpisa TAP
+  return new Promise((koncaj) =>
+    execFile(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "--test", "--test-reporter=tap", ...datoteke], { cwd: mapa, env, timeout: 60_000 }, (e, so, se) =>
+      koncaj({ koda: e ? (typeof e.code === "number" ? e.code : 1) : 0, izpis: `${so}${se}` }),
+    ),
+  );
+}
+
+let modelnihKlicev = 0;
+let napakaVPrvem = false;
+beforeEach(() => {
+  for (const ime of ["LINA_DATA", "ANTHROPIC_API_KEY"]) okolje[ime] = process.env[ime];
+  delete process.env.ANTHROPIC_API_KEY;
+  nastaviToplePovezave(false);
+  nastaviOgrevanjeZaPreizkus(async () => {});
+  pocistiIzlocitve();
+  modelnihKlicev = 0;
+  napakaVPrvem = false;
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = new URL(String(url instanceof Request ? url.url : url));
+    if (u.hostname !== "api.anthropic.com") throw new Error(`nepricakovan naslov ${u.hostname}`);
+    modelnihKlicev++;
+    const telo = JSON.parse(String(init?.body ?? "{}")) as { messages?: Array<{ content: unknown }> };
+    const vhod = JSON.stringify(telo.messages ?? []);
+    const text = /Preizkusi niso uspeli/.test(vhod) ? bloki(false) : bloki(napakaVPrvem);
+    return Response.json({ type: "message", content: [{ type: "text", text }], stop_reason: "end_turn" });
+  }) as typeof fetch;
+});
+afterEach(() => {
+  globalThis.fetch = praviFetch;
+  nastaviOgrevanjeZaPreizkus(null);
+  nastaviProgramerskoNalogoZaPreizkus(null);
+  for (const [ime, v] of Object.entries(okolje)) {
+    if (v === undefined) delete process.env[ime];
+    else process.env[ime] = v;
+  }
+});
+
+async function pripravi(): Promise<{ dir: string; token: string; dom: string }> {
+  const dir = await mkdtemp(path.join(KOREN, "d-"));
+  const dom = await mkdtemp(path.join(KOREN, "dom-"));
+  mkdirSync(path.join(dom, "safeer-delo"));
+  process.env.LINA_DATA = dir;
+  const token = await setupOwner("geslo-test-1234", dir);
+  await saveBrain({ provider: "claude", model: "claude-sonnet-5-5", key: "sk-ant-izmisljen-kljuc-100a" }, token, dir);
+  await izberiModelPogovora({ provider: "claude", model: "claude-sonnet-5-5" }, token, dir);
+  nastaviProgramerskoNalogoZaPreizkus({ dom, meje: async () => ({ prepovedane: [], podatki: dir }), zazeni: nodeTest });
+  return { dir, token, dom };
+}
+const besedilaLine = (r: { zgodovina: Array<{ vloga: string; besedilo: string }> }) => r.zgodovina.filter((s) => s.vloga === "lina").map((s) => s.besedilo);
+
+describe("zaznava: obe lastnikovi besedili sta programerska naloga, ne iskanje poti", () => {
+  it("dolga (z mapo) in kratka (brez mape)", () => {
+    assert.equal(vprasanjeOPotiKode(DOLGA("/x")), true, "kontrola: stara zaznava poti ujame dolgo besedilo (vzrok seznama 51 poti)");
+    assert.deepEqual(zaznajProgramerskoNalogo(DOLGA("/x")), { mapa: "/x/safeer-delo/lina-preizkus-naloga" });
+    assert.deepEqual(zaznajProgramerskoNalogo(KRATKA), { mapa: null });
+  });
+  it("ni programerska naloga: vprasanje o poti, e-posta, Python", () => {
+    assert.equal(zaznajProgramerskoNalogo("Kje je koda programa safeer-cast?"), null);
+    assert.equal(zaznajProgramerskoNalogo("Napiši e-pošto dobavitelju, da preizkus vzorca zamuja."), null);
+    assert.equal(zaznajProgramerskoNalogo("Napiši Python skripto s preizkusi pytest."), null);
+  });
+});
+
+describe("izvedba iz pogovora: brez potrditve, v omejeni mapi, izid iz izpisa", () => {
+  it("dolga naloga: datoteke v podani novi mapi, 15 od 15, brez seznama poti in brez predloga za Claude Code", async () => {
+    const { dir, token, dom } = await pripravi();
+    const r = await asistentPogovor(DOLGA(dom), token, dir);
+    assert.equal(r.ok, true, r.sporocilo);
+    const takoj = besedilaLine(r).at(-1)!;
+    assert.doesNotMatch(takoj, /točno vem, kje se nahaja izvorna koda/);
+    assert.doesNotMatch(takoj, /čaka vašo potrditev/);
+    const mapa = path.join(dom, "safeer-delo", "lina-preizkus-naloga");
+    assert.match(takoj, new RegExp(`izvajam sama v omejeni mapi ${mapa.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+    const izid = await pocakajProgramerskoNalogo(dir);
+    assert.match(izid ?? "", /uspelo je 15 od 15 preizkusov \(izpis node --test, koda 0\)/, izid ?? "");
+    assert.match(izid ?? "", /Porabljen čas: \d+ s/);
+    assert.deepEqual(readdirSync(mapa).sort(), ["slovenske-stevilke.test.ts", "slovenske-stevilke.ts"]);
+    const zgodovina = JSON.parse(readFileSync(path.join(dir, "asistent.json"), "utf8")) as Array<{ besedilo: string }>;
+    assert.equal(zgodovina.at(-1)?.besedilo, izid, "izid je v pogovoru");
+  });
+
+  it("kratka naloga: privzeta mapa ~/Lina-naloge/<cas>, izvedena brez potrditve", async () => {
+    const { dir, token, dom } = await pripravi();
+    const r = await asistentPogovor(KRATKA, token, dir);
+    assert.match(besedilaLine(r).at(-1)!, /izvajam sama v omejeni mapi .*Lina-naloge/);
+    const izid = await pocakajProgramerskoNalogo(dir);
+    assert.match(izid ?? "", /uspelo je 15 od 15/);
+    const [podmapa] = readdirSync(path.join(dom, "Lina-naloge"));
+    assert.match(podmapa!, /^\d{8}-\d{6}$/);
+  });
+});
+
+describe("cikel popravljanja z nadomestnim modelom", () => {
+  it("prva koda ima izpitni napaki -> preizkusi padejo -> model dobi izpis -> popravek -> 15/15 v 2 obratih", async () => {
+    const mapa = mkdtempSync(path.join(KOREN, "cikel-"));
+    const vhodi: string[] = [];
+    let klic = 0;
+    const izid = await izvediProgramerskoNalogo(KRATKA, mapa, {
+      model: async (_s, besedilo) => {
+        vhodi.push(besedilo);
+        return { ok: true, text: bloki(klic++ === 0) };
+      },
+      zazeni: nodeTest,
+    });
+    assert.equal(izid.uspelo, true, izid.besedilo);
+    assert.equal(izid.obratov, 2);
+    assert.match(vhodi[1]!, /Preizkusi niso uspeli \(koda 1; uspelih \d+ od 15\)/);
+    assert.match(vhodi[1]!, /enaaindvajset/, "model vidi dejanski izpis padca");
+    assert.match(izid.besedilo, /uspelo je 15 od 15 .* Obratov: 2 \(popravkov: 1\)/);
+  });
+
+  it("model nikoli ne popravi -> meja obratov, porocilo NE trdi uspeha", async () => {
+    const mapa = mkdtempSync(path.join(KOREN, "meja-"));
+    const izid = await izvediProgramerskoNalogo(KRATKA, mapa, { model: async () => ({ ok: true, text: bloki(true) }), zazeni: nodeTest, najvecObratov: 2 });
+    assert.equal(izid.uspelo, false);
+    assert.match(izid.besedilo, /nisem dokončala\. Po 2 obratih \(meja 2\) preizkusi še ne uspejo\. Zadnji tek: uspelo \d+ od 15/);
+    assert.doesNotMatch(izid.besedilo, /izvedla sama/);
+  });
+
+  it("uspeh samo iz izpisa: koda 0 brez preizkusov ali padec s kodo 0 ni uspeh", () => {
+    assert.equal(povzetekPreizkusov({ koda: 0, izpis: "# tests 0\n# pass 0\n# fail 0" }).uspelo, false);
+    assert.equal(povzetekPreizkusov({ koda: 1, izpis: "# tests 3\n# pass 3\n# fail 0" }).uspelo, false);
+    assert.equal(povzetekPreizkusov({ koda: 0, izpis: "# tests 3\n# pass 2\n# fail 1" }).uspelo, false);
+    assert.equal(povzetekPreizkusov({ koda: 0, izpis: "# tests 3\n# pass 3\n# fail 0" }).uspelo, true);
+  });
+});
+
+describe("omejena mapa: orodje ne pise izven nje", () => {
+  const meje = (podatki: string) => ({ prepovedane: [] as string[], podatki });
+  it("pot z ../, skrita, zunaj doma, neprazna, prepovedana in prek simbolne povezave je zavrnjena (nic ne nastane)", async () => {
+    const dom = mkdtempSync(path.join(KOREN, "dom-p-"));
+    const zunaj = mkdtempSync(path.join(KOREN, "zunaj-"));
+    mkdirSync(path.join(dom, "delo"));
+    symlinkSync(zunaj, path.join(dom, "povezava"));
+    writeFileSync(path.join(dom, "delo", "obstaja.txt"), "x");
+    const m = meje(path.join(dom, "podatki"));
+    for (const [mapa, zakaj] of [
+      [`${dom}/delo/../../ven`, /»\.\.«/],
+      [`${dom}/.skrita/nova`, /skrite/],
+      [`${zunaj}/nova`, /ni v domači mapi/],
+      [`${dom}/delo`, /ni prazna/],
+      [`${dom}/povezava/nova`, /simbolno povezavo/],
+      [`${dom}/podatki`, /mapa podatkov Line/],
+    ] as const) {
+      const p = await pripraviMapo({ mapa }, { dom, meje: m });
+      assert.equal(p.ok, false, mapa);
+      assert.match(p.ok ? "" : p.sporocilo, zakaj, mapa);
+    }
+    assert.deepEqual(readdirSync(zunaj), [], "v mapi za povezavo ni nastalo nic");
+    const pre = await pripraviMapo({ mapa: `${dom}/delo/nova` }, { dom, meje: { prepovedane: [path.join(dom, "delo")], podatki: m.podatki } });
+    assert.equal(pre.ok, false);
+  });
+
+  it("zapis: ime z ../ ali mapo zavrnjeno; podtaknjena povezava (tudi med obrati) ni sledena; zamenjana mapa ustavi", async () => {
+    const dom = mkdtempSync(path.join(KOREN, "dom-z-"));
+    const zunaj = mkdtempSync(path.join(KOREN, "zunaj-z-"));
+    const p = await pripraviMapo({ mapa: `${dom}/naloga` }, { dom, meje: meje(path.join(dom, "podatki")) });
+    assert.ok(p.ok);
+    const mapa = p.ok ? p.mapa : "";
+    assert.match((await zapisiVMapo(mapa, "../ven.ts", "x")) ?? "", /ni dovoljeno/);
+    assert.match((await zapisiVMapo(mapa, "pod/ven.ts", "x")) ?? "", /ni dovoljeno/);
+    writeFileSync(path.join(zunaj, "tarca.ts"), "IZVIRNIK");
+    symlinkSync(path.join(zunaj, "tarca.ts"), path.join(mapa, "modul.ts"));
+    assert.match((await zapisiVMapo(mapa, "modul.ts", "PREPIS")) ?? "", /ni navadna datoteka/);
+    assert.equal(readFileSync(path.join(zunaj, "tarca.ts"), "utf8"), "IZVIRNIK");
+
+    // koda preizkusov podtakne povezavo med obratoma: drugi obrat jo zazna in ustavi, datoteka zunaj ostane nespremenjena
+    const mapa2 = (await pripraviMapo({ mapa: `${dom}/naloga2` }, { dom, meje: meje(path.join(dom, "podatki")) })) as { ok: true; mapa: string };
+    let obrat = 0;
+    const izid = await izvediProgramerskoNalogo(KRATKA, mapa2.mapa, {
+      model: async () => ({ ok: true, text: bloki(true) }),
+      zazeni: async (m, d) => {
+        if (obrat++ === 0) {
+          rmSync(path.join(m, "slovenske-stevilke.ts"));
+          symlinkSync(path.join(zunaj, "tarca.ts"), path.join(m, "slovenske-stevilke.ts"));
+        }
+        return nodeTest(m, d);
+      },
+    });
+    assert.equal(izid.uspelo, false);
+    assert.match(izid.besedilo, /Ustavljeno: slovenske-stevilke\.ts ni navadna datoteka/);
+    assert.equal(readFileSync(path.join(zunaj, "tarca.ts"), "utf8"), "IZVIRNIK");
+
+    rmSync(mapa2.mapa, { recursive: true });
+    symlinkSync(zunaj, mapa2.mapa);
+    assert.match((await zapisiVMapo(mapa2.mapa, "a.ts", "x")) ?? "", /zamenjana/);
+    assert.equal(existsSync(path.join(zunaj, "a.ts")), false);
+  });
+});
+
+describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/bwrap") && "bwrap ni namescen" }, () => {
+  it("privzeti zagon: node --test v peskovniku, 15/15", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "pesk-d-"));
+    const dom = await mkdtemp(path.join(KOREN, "pesk-dom-"));
+    const p = await pripraviMapo({ mapa: `${dom}/naloga` }, { dom, meje: { prepovedane: [], podatki: dir } });
+    assert.ok(p.ok);
+    const izid = await izvediProgramerskoNalogo(KRATKA, p.ok ? p.mapa : "", { root: dir, dom, model: async () => ({ ok: true, text: bloki(false) }) });
+    assert.equal(izid.uspelo, true, izid.besedilo);
+    assert.equal(izid.uspelih, 15);
+  });
+});
