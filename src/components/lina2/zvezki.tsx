@@ -184,7 +184,7 @@ export function ZvezkiPogled(p: Props) {
               <ul className="flex flex-wrap gap-2" aria-label={tZ("naslov")}>
                 {s.zvezki.map((x) => (
                   <li key={x.id}>
-                    <button type="button" className="lina-gumb-majhen" aria-pressed={x.id === z?.id} onClick={() => p.onIzberi(x.id)}>
+                    <button type="button" className="lina-gumb-majhen" aria-pressed={x.id === z?.id} disabled={p.zaposlen} onClick={() => p.onIzberi(x.id)}>
                       {x.ime} ({x.viri.length})
                     </button>
                   </li>
@@ -284,7 +284,10 @@ export function ZvezkiPanel() {
       onIzberi={(id) => (setIzbran(id), setOdgovor(null), setZvok(null))}
       onDejanje={(d) => {
         // odgovor iz izbrisanega ali izkljucenega vira ne ostane na zaslonu
-        if (d.dejanje === "izbrisiVir" || d.dejanje === "kontekst" || d.dejanje === "izbrisi") setOdgovor(null);
+        if (d.dejanje === "izbrisiVir" || d.dejanje === "kontekst" || d.dejanje === "izbrisi" || d.dejanje === "stikalo") {
+          setOdgovor(null);
+          setZvok(null);
+        }
         void delo(() => zvezkiDejanjeFn({ data: d }));
       }}
       onVprasaj={(q) =>

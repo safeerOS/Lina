@@ -484,3 +484,96 @@ describe("NALOGA-91 slepi pregled 1", () => {
     assert.deepEqual((await readdir(path.join(dir, MAPA_VIROV))).sort(), ["ni-moje.txt"]);
   });
 });
+
+// ------------------------------------------------------------------ slepi pregled 2 (dnevniki/n91/slepi-pregled-2.md)
+
+describe("NALOGA-91 slepi pregled 2", () => {
+  const G: OdsekVira[] = [
+    { vir: "a", ime: "Pogoji", st: 1, besedilo: "Garancija velja šest mesecev." },
+    { vir: "a", ime: "Pogoji", st: 2, besedilo: "Servis je brezplačen. Cena kotla je nizka." },
+  ];
+  const ni = (o: string, odseki = G) => preveriOdgovorZvezka(o, odseki).niVVirih;
+  const besedilo = (o: string, odseki = G) => {
+    const r = preveriOdgovorZvezka(o, odseki);
+    return r.niVVirih ? null : r.besedilo;
+  };
+
+  it("(1) stevilo z besedo ali v polni sirini, ki ga v viru ni, poved izbrise", () => {
+    assert.equal(ni("Garancija velja dvanajst mesecev [V1]."), true);
+    assert.equal(ni("Garancija velja １２ mesecev [V1]."), true);
+    assert.equal(ni("Garancija velja šest mesecev [V1]."), false);
+  });
+
+  it("(2) nove trditve ob nekaj besedah vira ne zadostujejo (prag besed)", () => {
+    assert.equal(ni("Garancija velja šest mesecev, dostava je brezplačna po vsej Evropi [V1]."), true);
+    assert.equal(ni("Garancija je doživljenjska [V1]."), true);
+  });
+
+  it("(3) poved brez vsebinskih besed in zanikanje, ki ga v viru ni, izpadeta", () => {
+    assert.equal(ni("Da [V1]."), true);
+    assert.equal(ni("Garancija ne velja šest mesecev [V1]."), true);
+  });
+
+  it("(4) pika brez presledka pred veliko zacetnico loci povedi", () => {
+    assert.equal(ni("Garancija velja šest mesecev.Dostava je brezplačna po vsej Evropi [V1]"), true);
+  });
+
+  it("(5) dobesedna [1] iz izhoda modela ne ostane; izsek citata je brez [[", () => {
+    const r = preveriOdgovorZvezka("Garancija velja šest mesecev [3] [V1].", [{ vir: "a", ime: "P", st: 1, besedilo: "Garancija velja šest mesecev [[x: y]]." }]);
+    assert.ok(!r.niVVirih);
+    if (r.niVVirih) return;
+    assert.equal(r.besedilo, "Garancija velja šest mesecev. [1]");
+    assert.ok(!r.citati[0]!.izsek.includes("[["));
+  });
+
+  it("(6) oznaka za piko na zacetku naslednjega dela pripada prejsnji povedi", () => {
+    assert.equal(besedilo("Garancija velja šest mesecev. [V1] Servis je brezplačen. [V2]"), "Garancija velja šest mesecev. [1] Servis je brezplačen. [2]");
+  });
+
+  it("(7) oznake, locene z vejico ali »in«, in oznaka pred zaklepajem ali zvezdicami veljajo", () => {
+    assert.equal(besedilo("Garancija velja šest mesecev [V1], [V2]."), "Garancija velja šest mesecev. [1][2]");
+    assert.equal(besedilo("Garancija velja šest mesecev [V1] in [V2]."), "Garancija velja šest mesecev. [1][2]");
+    assert.notEqual(besedilo("**Garancija velja šest mesecev [V1]**"), null);
+    assert.notEqual(besedilo("(Garancija velja šest mesecev [V1])"), null);
+  });
+
+  it("(8) vprasanje za ucenje sme imeti vprasalne besede, ki jih v viru ni", () => {
+    const en: OdsekVira[] = [{ vir: "a", ime: "T", st: 1, besedilo: "The warranty lasts six months." }];
+    assert.equal(ni("What is the warranty period? [V1]", en), false);
+  });
+
+  it("(9) kratke besede v drugem sklonu (cena/ceno, nizka/nizko) se ujemajo", () => {
+    assert.equal(ni("Kotel ima nizko ceno [V2]."), false);
+  });
+});
+
+describe("NALOGA-91 slepi pregled 2: streznik", () => {
+  it("(13) stran v windows-1250 brez oznake kodiranja ni zavrnjena kot binarna", async () => {
+    const { dir, token, zvezek } = await pripravi();
+    // prave bajte windows-1250: š=0x9a, č=0xe8, ž=0x9e (v UTF-8 neveljavni -> nadomestni znak)
+    const cp1250: Record<string, number> = { "š": 0x9a, "č": 0xe8, "ž": 0x9e };
+    const besedilo1250 = "<p>Garancija za popravila: šest mesecev, čiščenje, žica. ".repeat(50) + "</p>";
+    const latin2 = Buffer.from(Array.from(besedilo1250, (c) => cp1250[c] ?? c.charCodeAt(0)));
+    assert.ok(latin2.includes(0x9a) && !latin2.includes(0xc5));
+    const povezava = async (): Promise<SpletOdgovor> => ({
+      status: 200,
+      glave: { "content-type": "text/html" },
+      telo: (async function* () {
+        yield new Uint8Array(latin2);
+      })(),
+      prekini: () => undefined,
+    });
+    const s = await dodajVir(token, zvezek, { vrsta: "splet", naslov: "https://primer.si/stara" }, dir, { splet: { razresi: async () => ["93.184.216.34"], povezava } });
+    jeStanje(s);
+  });
+
+  it("(17) pokvarjen vnos v zvezki.json: izbris drugega vira NE pobrise njegove datoteke", async () => {
+    const { dir, token, zvezek, vir } = await pripravi();
+    const s = await dodajVir(token, zvezek, { vrsta: "besedilo", ime: "Drugi", besedilo: "Besedilo drugega vira." }, dir);
+    jeStanje(s);
+    const drugi = s.zvezki[0]!.viri[1]!;
+    await writeJson(dir, "zvezki.json", { vklopljen: true, zvezki: [{ ...s.zvezki[0], viri: [s.zvezki[0]!.viri[0], { ...drugi, vrsta: "neznana-prihodnja" }] }] });
+    jeStanje(await izbrisiVir(token, zvezek, vir, dir));
+    assert.deepEqual(await readdir(path.join(dir, MAPA_VIROV)), [`${drugi.id}.json`]);
+  });
+});

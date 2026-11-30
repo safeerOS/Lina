@@ -121,23 +121,27 @@ function normirajVir(v: unknown): VirZvezka | null {
   };
 }
 
-async function preberi(root: string): Promise<{ vklopljen: boolean; zvezki: Zvezek[] }> {
+type Shramba = { vklopljen: boolean; zvezki: Zvezek[]; /** vnosi, ki jih branje ni prepoznalo (npr. novejsa razlicica): takrat ni ciscenja sirot */ zavrzenih: number };
+
+async function preberi(root: string): Promise<Shramba> {
   const j = await readJsonFile<{ vklopljen?: unknown; zvezki?: unknown }>(root, DATOTEKA_ZVEZKOV).catch(() => null);
   const zvezki: Zvezek[] = [];
+  let zavrzenih = 0;
   for (const z of Array.isArray(j?.zvezki) ? j.zvezki : []) {
     const x = z as Partial<Zvezek> | null;
-    if (!x || typeof x.id !== "string" || !ID.test(x.id)) continue;
-    zvezki.push({
-      id: x.id,
-      ime: niz(x.ime, 120) || "Zvezek",
-      ustvarjen: typeof x.ustvarjen === "string" ? x.ustvarjen : "",
-      viri: (Array.isArray(x.viri) ? x.viri : []).map(normirajVir).filter((v): v is VirZvezka => v !== null),
-    });
+    if (!x || typeof x.id !== "string" || !ID.test(x.id)) {
+      zavrzenih++;
+      continue;
+    }
+    const surovi = Array.isArray(x.viri) ? x.viri : [];
+    const viri = surovi.map(normirajVir).filter((v): v is VirZvezka => v !== null);
+    zavrzenih += surovi.length - viri.length;
+    zvezki.push({ id: x.id, ime: niz(x.ime, 120) || "Zvezek", ustvarjen: typeof x.ustvarjen === "string" ? x.ustvarjen : "", viri });
   }
-  return { vklopljen: j?.vklopljen !== false, zvezki };
+  return { vklopljen: j?.vklopljen !== false, zvezki, zavrzenih };
 }
 
-const zapisi = (root: string, s: { vklopljen: boolean; zvezki: Zvezek[] }) => writeJson(root, DATOTEKA_ZVEZKOV, s);
+const zapisi = (root: string, s: { vklopljen: boolean; zvezki: Zvezek[] }) => writeJson(root, DATOTEKA_ZVEZKOV, { vklopljen: s.vklopljen, zvezki: s.zvezki });
 const mapaVirov = (root: string) => path.join(root, MAPA_VIROV);
 
 async function odsekiVira(root: string, vir: Pick<VirZvezka, "id" | "ime">): Promise<OdsekVira[]> {
@@ -153,7 +157,9 @@ async function izbrisiBesedilo(root: string, id: string): Promise<void> {
 }
 
 /** Datoteke virov (veljaven id), ki jih noben zvezek ne navaja: po neuspelem zapisu ali izbrisu (slepi pregled 91, 10). Drugih datotek ne dotakne. */
-async function pocistiSirote(root: string, s: { zvezki: Zvezek[] }): Promise<void> {
+async function pocistiSirote(root: string, s: Shramba): Promise<void> {
+  // slepi pregled 91-2, 17: ce branje kaj zavrze (pokvarjen ali novejsi zapis), datoteke ostanejo (lastnik jih lahko se obnovi)
+  if (s.zavrzenih > 0) return;
   const znani = new Set(s.zvezki.flatMap((z) => z.viri.map((v) => v.id)));
   const imena = await readdir(mapaVirov(root)).catch(() => [] as string[]);
   for (const ime of imena) {
@@ -168,8 +174,10 @@ async function lastnik(token: string | null, dir?: string): Promise<string> {
   return root;
 }
 
+const javno = (s: { vklopljen: boolean; zvezki: Zvezek[] }): StanjeZvezkov => ({ vklopljen: s.vklopljen, zvezki: s.zvezki });
+
 export async function stanjeZvezkov(token: string | null, dir?: string): Promise<StanjeZvezkov> {
-  return preberi(await lastnik(token, dir));
+  return javno(await preberi(await lastnik(token, dir)));
 }
 
 export async function nastaviZvezke(token: string | null, vnos: { vklop?: unknown }, dir?: string): Promise<StanjeZvezkov> {
@@ -178,12 +186,12 @@ export async function nastaviZvezke(token: string | null, vnos: { vklop?: unknow
     const s = await preberi(root);
     if (typeof vnos?.vklop === "boolean") s.vklopljen = vnos.vklop;
     await zapisi(root, s);
-    return s;
+    return javno(s);
   });
 }
 
 /** Sprememba shrambe v vrsti; ob izklopu ali neznanem zvezku vrne napako brez zapisa. */
-async function spremeni<T>(root: string, zvezekId: unknown, f: (s: { vklopljen: boolean; zvezki: Zvezek[] }, z: Zvezek) => Promise<T | NapakaZvezka>): Promise<T | NapakaZvezka> {
+async function spremeni<T>(root: string, zvezekId: unknown, f: (s: Shramba, z: Zvezek) => Promise<T | NapakaZvezka>): Promise<T | NapakaZvezka> {
   return vVrsti(async () => {
     const s = await preberi(root);
     if (!s.vklopljen) return { napaka: "izklopljeno" };
@@ -203,7 +211,7 @@ export async function ustvariZvezek(token: string | null, ime: unknown, dir?: st
     if (s.zvezki.length >= NAJVEC_ZVEZKOV) return { napaka: "meja" };
     s.zvezki.push({ id: randomUUID(), ime: cisto, ustvarjen: (odv.zdaj?.() ?? new Date()).toISOString(), viri: [] });
     await zapisi(root, s);
-    return s;
+    return javno(s);
   });
 }
 
@@ -219,7 +227,7 @@ export async function izbrisiZvezek(token: string | null, zvezekId: unknown, dir
     s.zvezki = s.zvezki.filter((x) => x.id !== z.id);
     await zapisi(root, s);
     await pocistiSirote(root, s);
-    return s;
+    return javno(s);
   });
 }
 
@@ -252,8 +260,10 @@ async function besediloVnosa(root: string, vnos: VnosVira, odv: OdvZvezkov): Pro
       try {
         const { besedilo, url } = await prenesiBesedilo(vnos.naslov.trim(), odv.splet ?? { razresi: razresiDns, povezava: poveziHttps });
         // binarna vsebina (PDF, slika) ni stran: NUL ali veliko nadomestnih znakov (slepi pregled 91, 8)
+        // slepi pregled 91-2, 13: prag 25 % (stara stran v windows-1250 brez oznake ima ~5 % nadomestnih znakov), znane glave datotek
         const zacetek = besedilo.slice(0, 4096);
-        if (zacetek.includes("\u0000") || (zacetek.match(/\uFFFD/g) ?? []).length > zacetek.length / 50) return { napaka: "oblika" };
+        if (/^\s*(?:%PDF-|GIF8|\uFFFDPNG|PK\u0003\u0004)/.test(zacetek) || zacetek.includes("\u0000") || (zacetek.match(/\uFFFD/g) ?? []).length > zacetek.length / 4)
+          return { napaka: "oblika" };
         // telo, prebrano do meje branja, je odrezano
         return { ime: niz(url, 160), besedilo: besediloIzHtml(besedilo), skrajsano: Buffer.byteLength(besedilo, "utf8") >= MEJA_BAJTOV - 4 };
       } catch (e) {
@@ -311,7 +321,7 @@ export async function dodajVir(token: string | null, zvezekId: unknown, vnos: Vn
       preoblikovanja: {},
     });
     await zapisi(root, s);
-    return s;
+    return javno(s);
   });
 }
 
@@ -326,7 +336,7 @@ export async function izbrisiVir(token: string | null, zvezekId: unknown, virId:
     z.viri = z.viri.filter((x) => x.id !== v.id);
     await zapisi(root, s);
     await pocistiSirote(root, s);
-    return s;
+    return javno(s);
   });
 }
 
@@ -338,7 +348,7 @@ export async function nastaviVir(token: string | null, zvezekId: unknown, virId:
     if (!v) return { napaka: "ni" };
     if (typeof vnos?.vKontekstu === "boolean") v.vKontekstu = vnos.vKontekstu;
     await zapisi(root, s);
-    return s;
+    return javno(s);
   });
 }
 
@@ -404,6 +414,8 @@ async function poklici(root: string, system: string, text: string, vsebinaKlica:
     brezplacniZaradiPodatka: true,
     timeoutMs: 60_000,
     zgornjiRokMs: 60_000,
+    // brez prehoda OmniRoute: ta odreze vhod na 4000 znakov (providers.ts klicPrekPrehoda), zvezek ga ima do 24 000 (slepi pregled 91-2, 11)
+    prehod: { vklop: false, kljuc: "" },
   }).catch((e: unknown) => ({ ok: false as const, sporocilo: e instanceof Error ? e.message : "napaka" }));
   return r.ok ? { ok: true, text: r.text } : { napaka: "model", sporocilo: r.sporocilo };
 }
@@ -453,7 +465,7 @@ export async function preoblikujVir(token: string | null, zvezekId: unknown, vir
     if (!v2) return { napaka: "ni" };
     v2.preoblikovanja[vrstaO] = izid;
     await zapisi(root, s2);
-    return s2;
+    return javno(s2);
   });
 }
 

@@ -10,7 +10,6 @@
 import { stevilkeSoVViru } from "./citat.ts";
 import { brezOznak, cistoIme } from "./dokumenti-viri.ts";
 import { fold } from "./guards.ts";
-import { predponaIskanja } from "./iskanje-predpona.ts";
 
 export type VrstaVira = "datoteka" | "splet" | "besedilo" | "klic";
 export const VRSTE_VIRA: readonly VrstaVira[] = ["datoteka", "splet", "besedilo", "klic"];
@@ -92,58 +91,107 @@ export function odsekiZaPreoblikovanje(odseki: readonly OdsekVira[], meja = MEJA
 }
 
 const OZNAKA = /\s*\[\s*V\s*(\d{1,3})\s*\]/gi;
-/** Oznake na koncu povedi (za njimi samo locila in presledki); samo te so citat povedi (slepi pregled 91, 2). */
-const KONCNE_OZNAKE = /(?:\s*\[\s*V\s*\d{1,3}\s*\])+[\s.!?:;,]*$/i;
-/** Delez vsebinskih besed povedi (vsaj 4 crke, predpona 5), ki morajo biti v navedenih odsekih. */
-export const DELEZ_BESED_V_VIRU = 0.5;
+const ENA_OZNAKA = String.raw`\[\s*V\s*\d{1,3}\s*\]`;
+/** Med oznakami sme biti vejica, podpicje ali »in/and/ter« (»[V1], [V2]«, »[V1] in [V2]«; slepi pregled 91-2, 7). */
+const LOCILO_OZNAK = String.raw`(?:\s*(?:,|;|\bin\b|\band\b|\bter\b)?\s*)`;
+/** Oznake na koncu povedi (za njimi samo locila, zaklepaji, poudarki); samo te so citat povedi (slepi pregled 91, 2). */
+const KONCNE_OZNAKE = new RegExp(String.raw`\s*${ENA_OZNAKA}(?:${LOCILO_OZNAK}${ENA_OZNAKA})*[\s.!?:;,)\]*_"'»”]*$`, "i");
+/** Oznake na zacetku dela (»... mesecev. [V1] Servis ...«): pripadajo prejsnji povedi (slepi pregled 91-2, 6). */
+const VODILNE_OZNAKE = new RegExp(String.raw`^\s*${ENA_OZNAKA}(?:${LOCILO_OZNAK}${ENA_OZNAKA})*`, "i");
 
-const vsebinskeBesede = (s: string) => [...new Set((fold(s).match(/[\p{L}]+/gu) ?? []).filter((b) => b.length >= 4).map(predponaIskanja))];
+/** Delez vsebinskih besed povedi (vsaj 4 crke), ki morajo biti v navedenih odsekih (slepi pregled 91-2, 2: 0,5 je prepustil nove trditve). */
+export const DELEZ_BESED_V_VIRU = 2 / 3;
+/** Vprasanje (»...?«) ne trdi nicesar: zadostuje ena vsebinska beseda vira (vprasanja za ucenje; slepi pregled 91-2, 8). */
+export const DELEZ_BESED_VPRASANJA = 0.3;
 
-/** Trditev brez stevilk mora imeti vsaj DELEZ_BESED_V_VIRU vsebinskih besed v navedenem besedilu (model ne sme pripisati viru novih trditev). */
-export function besedeSoVViru(poved: string, vir: string): boolean {
-  const iz = vsebinskeBesede(poved);
-  if (!iz.length) return true;
-  const besede = fold(vir).match(/[\p{L}]+/gu) ?? [];
-  return iz.filter((i) => besede.some((b) => b.startsWith(i))).length >= Math.ceil(DELEZ_BESED_V_VIRU * iz.length);
+/** Stevniki z besedo (sl, en): vsak mora biti dobesedno v navedenem besedilu (»dvanajst« ni »sest«; slepi pregled 91-2, 1). */
+const STEVNIK = /^(?:nic|ena|eden|eno|ene|enega|enem|dva|dve|dveh|dvema|tri|treh|trije|stiri|stirih|pet|petih|sest|sestih|sedem|osem|devet|deset|\p{L}+najst\p{L}*|\p{L}+deset\p{L}*|sto|stotih|tisoc\p{L}*|milijon\p{L}*|pol|polovic\p{L}*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\p{L}+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred\p{L}*|thousand\p{L}*|million\p{L}*|half|dozen)$/u;
+/** Zanikanje spremeni pomen povedi: vsako mora biti tudi v navedenem besedilu (slepi pregled 91-2, 3). */
+const ZANIKANJE = new Set(["ne", "ni", "nima", "nimajo", "nimamo", "nimate", "niso", "nismo", "nikoli", "nobena", "noben", "nobeno", "brez", "not", "no", "never", "none", "without", "cannot", "isnt", "dont", "doesnt", "wont"]);
+
+const besedeBesedila = (s: string) => fold(s.replace(/[’']/g, "")).match(/[\p{L}]+/gu) ?? [];
+
+function skupnaPredpona(a: string, b: string): number {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+  return i;
 }
 
-function izsek(besedilo: string): string {
-  const b = besedilo.replace(/\s+/g, " ").trim();
-  return b.length > NAJVEC_ZNAKOV_IZSEKA ? `${b.slice(0, NAJVEC_ZNAKOV_IZSEKA - 1)}…` : b;
+/** Beseda povedi je v viru, ce ima kaksna beseda vira z njo skupno predpono max(3, min(5, dolzina - 2)) (sklon: cena/ceno, kotel/kotla). */
+function besedaVViru(w: string, vir: ReadonlySet<string>): boolean {
+  const treba = Math.max(3, Math.min(5, w.length - 2));
+  for (const b of vir) if (b.length >= treba && skupnaPredpona(w, b) >= treba) return true;
+  return false;
 }
 
 /**
- * Preveri odgovor modela proti odsekom, ki jih je dobil. Ohrani samo povedi z veljavnim citatom, katerih stevilke so v navedenih
- * odsekih; oznake zamenja s stevilkami citatov [1], [2] .. (seznam citatov je v izidu). Brez ohranjene povedi: niVVirih.
+ * Trditev mora biti v navedenem besedilu po besedah: vsaj DELEZ_BESED_V_VIRU vsebinskih besed (vsaj 4 crke), vsak stevnik z besedo
+ * in vsako zanikanje dobesedno. Poved brez vsebinske besede (»Da.«) ni preverljiva in izpade.
+ */
+export function besedeSoVViru(poved: string, vir: string, vprasanje = false): boolean {
+  const besede = besedeBesedila(poved);
+  const virB = new Set(besedeBesedila(vir));
+  for (const b of besede) if ((STEVNIK.test(b) || ZANIKANJE.has(b)) && !virB.has(b)) return false;
+  const vsebinske = [...new Set(besede.filter((b) => b.length >= 4))];
+  if (!vsebinske.length) return false;
+  const delez = vprasanje ? DELEZ_BESED_VPRASANJA : DELEZ_BESED_V_VIRU;
+  return vsebinske.filter((w) => besedaVViru(w, virB)).length >= Math.max(1, Math.ceil(delez * vsebinske.length - 1e-9));
+}
+
+function izsek(besedilo: string): string {
+  const b = brezOznakZvezka(besedilo).replace(/\s+/g, " ").trim();
+  return b.length > NAJVEC_ZNAKOV_IZSEKA ? `${b.slice(0, NAJVEC_ZNAKOV_IZSEKA - 1)}…` : b;
+}
+
+/** Povedi odgovora: locilo + presledek, locilo pred veliko zacetnico (»mesecev.Dostava«), nova vrstica; pika za stevko ni konec povedi. */
+function povediOdgovora(surovo: string): string[] {
+  const deli = surovo.split(/(?<=(?<!\d)[.!?…;])(?=\s)|(?<=\p{Ll}[.!?…;])(?=\p{Lu})|(?=\n)/u);
+  const povedi: string[] = [];
+  for (const d of deli) {
+    const vodilne = /^\n/.test(d) ? "" : (VODILNE_OZNAKE.exec(d)?.[0] ?? "");
+    if (povedi.length && vodilne) {
+      povedi[povedi.length - 1] += vodilne;
+      const ostanek = d.slice(vodilne.length);
+      if (ostanek.trim()) povedi.push(ostanek);
+    } else povedi.push(d);
+  }
+  return povedi;
+}
+
+/**
+ * Preveri odgovor modela proti odsekom, ki jih je dobil. Ohrani samo povedi z veljavnim citatom na koncu, katerih stevilke, stevniki,
+ * zanikanja in vecina vsebinskih besed so v navedenih odsekih; oznake zamenja s stevilkami citatov [1], [2] .. Brez ohranjene povedi: niVVirih.
  */
 export function preveriOdgovorZvezka(odgovor: string, odseki: readonly OdsekVira[]): PreverjenOdgovor {
-  const surovo = typeof odgovor === "string" ? odgovor : "";
+  // NFKC: stevke in oklepaji polne sirine (１２, ［V1］) postanejo navadni (slepi pregled 91-2, 1)
+  const surovo = typeof odgovor === "string" ? odgovor.normalize("NFKC") : "";
   // »ni v virih« samo kot cel odgovor (slepi pregled 91, 5: niz iz vira sredi odgovora ga ne izbrise)
   if (!odseki.length || !surovo.trim() || surovo.trim().replace(/[\s.!]+$/, "").toUpperCase() === OZNAKA_NI_V_VIRIH) return { niVVirih: true, izpuscenih: 0 };
   const citati: Citat[] = [];
   const indeks = new Map<number, number>();
   let izpuscenih = 0;
-  // povedi s presledkom za locilom ali nova vrstica; pika za stevko ni konec povedi (datum, seznam »1.«)
-  const deli = surovo.split(/(?<=(?<!\d)[.!?])(?=\s)|(?=\n)/);
-  // oznaka za piko (»... mesecev. [V1]«) je svoj del brez besed: pripada prejsnji povedi
-  const povedi: string[] = [];
-  for (const d of deli) {
-    if (povedi.length && !/[\p{L}\p{N}]/u.test(d.replace(OZNAKA, "")) && /\[\s*V\s*\d/i.test(d) && !/^\n/.test(d)) povedi[povedi.length - 1] += d;
-    else povedi.push(d);
-  }
   const ohranjene: string[] = [];
-  for (const poved of povedi) {
-    const brez = brezOznak(poved.replace(OZNAKA, ""));
-    if (!/[\p{L}\p{N}]/u.test(brez)) continue; // samo locila ali prazno (tudi osamljena oznaka)
+  for (const poved of povediOdgovora(surovo)) {
+    if (!/[\p{L}\p{N}]/u.test(poved.replace(OZNAKA, ""))) continue; // samo locila ali prazno (tudi osamljena oznaka)
     const koncne = KONCNE_OZNAKE.exec(poved)?.[0] ?? "";
-    const st = [...koncne.matchAll(OZNAKA)].map((m) => Number(m[1]));
-    const veljavne = [...new Set(st.filter((n) => n >= 1 && n <= odseki.length))];
-    const navedeni = veljavne.map((n) => odseki[n - 1]!);
-    const jedro = brez.replace(/\s+$/, "");
-    const navedeno = navedeni.map((o) => o.besedilo).join("\n");
-    // oznaka sredi povedi (za njo se besedilo) ni citat; poved mora biti v navedenem odseku po stevilkah in po besedah
-    const sredi = /\[\s*V\s*\d{1,3}\s*\]/i.test(poved.slice(0, poved.length - koncne.length));
-    if (!navedeni.length || sredi || (/\d/.test(jedro) && !stevilkeSoVViru(jedro, navedeno)) || !besedeSoVViru(jedro, navedeno)) {
+    const pred = poved.slice(0, poved.length - koncne.length);
+    // locila za zadnjo oznako (».«, »)«, »**«) ostanejo na koncu povedi
+    const rep = koncne.replace(/^[\s\S]*\]/, "").trim();
+    // oznaka sredi povedi (za njo se besedilo) ni citat
+    const sredi = new RegExp(ENA_OZNAKA, "i").test(pred);
+    // jedro brez oznak z ucinkom in brez dobesednih [n], ki bi jih uporabnik bral kot nase citate (slepi pregled 91-2, 5)
+    const jedro = brezOznakZvezka(pred).replace(/\s*\[\s*\d{1,3}\s*\]/g, "").replace(/\s+$/, "");
+    const veljavne = [...new Set([...koncne.matchAll(OZNAKA)].map((m) => Number(m[1])).filter((n) => n >= 1 && n <= odseki.length))];
+    const navedeno = veljavne.map((n) => odseki[n - 1]!.besedilo).join("\n");
+    const vprasanje = /\?\s*$/.test(jedro + rep);
+    if (
+      !veljavne.length ||
+      sredi ||
+      !/[\p{L}\p{N}]/u.test(jedro) ||
+      (/\p{N}/u.test(jedro) && !stevilkeSoVViru(jedro, navedeno)) ||
+      !besedeSoVViru(jedro, navedeno, vprasanje)
+    ) {
       izpuscenih++;
       continue;
     }
@@ -157,7 +205,7 @@ export function preveriOdgovorZvezka(odgovor: string, odseki: readonly OdsekVira
       }
       return `[${k}]`;
     });
-    ohranjene.push(`${jedro} ${stevilke.join("")}`);
+    ohranjene.push(`${jedro}${rep} ${stevilke.join("")}`);
   }
   if (!ohranjene.length) return { niVVirih: true, izpuscenih };
   const besedilo = ohranjene
