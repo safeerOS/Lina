@@ -9,7 +9,7 @@ import { PONUDNIKI_KLJUCEV, type PonudnikKljuca, type Sloti } from "./kljuci-moz
 import { normirajNaslov } from "./lastni-streznik.ts";
 import { OMNIROUTE_NE_TECE, OMNIROUTE_PRIVZETI_NASLOV, veljavenNaslovOmniroute } from "./omniroute.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
-import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { readJsonFile, resolveDataDir, writeJson, zasedenoIme } from "./store.server.ts";
 import {
   BREZPLACNI_SAMO_ASISTENTKA,
   DEFAULT_BRAIN_MODELS,
@@ -149,7 +149,7 @@ async function ustvariKljuc(file: string): Promise<Buffer> {
   try {
     await link(zacasna, file);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (!(await zasedenoIme((error as NodeJS.ErrnoException).code, file))) throw error; // NALOGA-106: na Windows tudi EPERM, ce ime obstaja ali je v brisanju (NALOGA-97 a4)
   } finally {
     await unlink(zacasna).catch(() => undefined);
   }

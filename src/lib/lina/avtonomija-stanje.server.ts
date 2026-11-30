@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { appendFile, open, readFile, rename, stat, unlink } from "node:fs/promises";
+import { appendFile, open, readFile, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import {
   normalizirajStanje,
@@ -11,7 +11,7 @@ import {
   type VrstaOpravila,
   type ZapisDnevnika,
 } from "./avtonomija.ts";
-import { readJsonFile, writeJson } from "./store.server.ts";
+import { readJsonFile, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { jeZasedenoUstvarjanje } from "./platforma.server.ts";
 
 /**
@@ -239,7 +239,7 @@ export async function zapisiDnevnik(
   const pot = path.join(root, DATOTEKA_DNEVNIKA);
   try {
     const velikost = await stat(pot).then((s) => s.size).catch(() => 0);
-    if (velikost > NAJVEC_DNEVNIKA_BAJTOV) await rename(pot, `${pot}.1`);
+    if (velikost > NAJVEC_DNEVNIKA_BAJTOV) await zamenjajDatoteko(pot, `${pot}.1`);
     await appendFile(pot, `${JSON.stringify(vrstica)}\n`, { encoding: "utf8", mode: 0o600 });
   } catch {
     // sled je koristna, ne pogoj: dejanje se je ze zgodilo ali zavrnilo

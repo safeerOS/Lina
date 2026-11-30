@@ -15,7 +15,7 @@
  * (DevChannelsDialog), ki ga lastnik potrdi v terminalu - NEPREVERJENO s pravim Claude Code.
  */
 import { readFileSync } from "node:fs";
-import { lstat, mkdir, realpath, writeFile, rename } from "node:fs/promises";
+import { lstat, mkdir, realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
@@ -23,6 +23,7 @@ import { najdiNaPoti, okoljeZaAgenta, privzetiZagonTerminala, type Zagon } from 
 import { KOREN_PROGRAMA, nastavitevMcp } from "./kanal-claude.server.ts";
 import { MAPA_KANALA } from "./kanal-claude.ts";
 import { platformaZdaj, ukazTerminala, type Platforma } from "./platforma.server.ts";
+import { zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
 
 export type RazlogSeje = "ni-terminala" | "ni-claude" | "izklopljeno" | "opozorilo" | "omejitev" | "napaka";
 export type IzidOdpiranjaSeje = { ok: true } | { ok: false; razlog: RazlogSeje };
@@ -94,8 +95,8 @@ const zivPid = (pid: number, zacetek: string | null) => {
 /** Mapa seje: navadna mapa tega uporabnika pod domom (ustvari 0700), ne simbolna povezava in ne v podatkih Line. */
 async function mapaSeje(dom: string, root: string): Promise<string> {
   const mapa = path.join(dom, IME_MAPE_SEJE);
-  await mkdir(mapa, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => {
-    if (e.code !== "EEXIST") throw e;
+  await mkdir(mapa, { mode: 0o700 }).catch(async (e: NodeJS.ErrnoException) => {
+    if (!(await zasedenoIme(e.code, mapa))) throw e; // NALOGA-106: na Windows tudi EPERM, ce ime obstaja ali je v brisanju (NALOGA-97 a4)
   });
   const st = await lstat(mapa);
   if (!st.isDirectory() || st.isSymbolicLink()) throw new Error("mapa seje ni navadna mapa");
@@ -115,7 +116,7 @@ async function zapisiNastavitevMcp(root: string): Promise<string> {
   const cilj = path.join(mapa, "seja-mcp.json");
   const tmp = `${cilj}.${randomBytes(4).toString("hex")}.tmp`;
   await writeFile(tmp, JSON.stringify(nastavitevMcp(root, KOREN_PROGRAMA)), { mode: 0o600, flag: "wx" });
-  await rename(tmp, cilj);
+  await zamenjajDatoteko(tmp, cilj);
   return cilj;
 }
 

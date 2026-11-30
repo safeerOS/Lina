@@ -13,11 +13,11 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { constants, createReadStream, existsSync } from "node:fs";
-import { chmod, mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { jeLinuxAmd64 } from "./platforma.server.ts";
-import { readJsonFile, resolveDataDir } from "./store.server.ts";
+import { readJsonFile, resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 import { prenesiPreverjeno, vsotaEnaka } from "./tunel.server.ts";
 import { zetonKoncaja } from "./zetoni-lupine.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
@@ -508,7 +508,7 @@ async function pripraviGithub(o: Odv, root: string, k: Kandidat): Promise<{ pot:
     }
     if (!vsotaEnaka(vsota, pricakovana)) return "vsota";
     const koncna = path.join(mapa, k.ime);
-    await rename(zacasnaDeb, koncna);
+    await zamenjajDatoteko(zacasnaDeb, koncna);
     return { pot: koncna, vsota: pricakovana };
   } finally {
     await rm(zacasnaDeb, { force: true });
@@ -547,7 +547,7 @@ async function kopirajGradnjo(root: string, deb: string): Promise<string | null>
       await cilj.close();
     }
     const koncna = path.join(mapa, path.basename(deb));
-    await rename(zacasna, koncna);
+    await zamenjajDatoteko(zacasna, koncna);
     return koncna;
   } catch {
     return null;

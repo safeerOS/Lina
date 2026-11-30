@@ -13,14 +13,14 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { cp, lstat, mkdir, readdir, readFile, readlink, realpath, rename, rm, statfs, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, readdir, readFile, readlink, realpath, rm, statfs, writeFile } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { odsifrirajSkrivnost, odstraniOmnirouteNaslova, saveBrain, sifrirajSkrivnost } from "./keys.server.ts";
 import ZAKLEP from "./omniroute-zaklep.json" with { type: "json" };
 import { veljavenNaslovOmniroute } from "./omniroute.ts";
-import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { poslusaZunajZanke, tujPoslusalec } from "./vrata-poslusalci.server.ts";
 import { kljucPlatforme } from "./platforma.server.ts";
 
@@ -487,7 +487,7 @@ async function namestiDatoteke(root: string, odv: Odvisnosti, nastavi: (k: Korak
     await mkdir(zacasna, { recursive: true });
     const tar = sledi(odv.zazeni("tar", ["-xzf", datoteka, "-C", zacasna, "--strip-components=1", "--no-same-owner"], { stdio: "ignore", shell: false }));
     if ((await pocakaj(tar, 120_000)) !== 0) throw new NapakaNamestitve("Razširjanje prenesenega paketa ni uspelo.");
-    await rename(zacasna, path.join(koren, "npm"));
+    await zamenjajDatoteko(zacasna, path.join(koren, "npm"));
   }
   nastavi("prenos", "uspeh");
   nastavi("namestitev", "tece");

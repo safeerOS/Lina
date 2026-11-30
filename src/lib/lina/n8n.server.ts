@@ -13,7 +13,7 @@
  */
 import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ownerExists, requireOwner } from "./auth.server.ts";
 import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
@@ -55,7 +55,7 @@ import {
 import { imaKljucN8n, preberiKljucN8n, pripraviRacunN8n } from "./n8n-priprava.server.ts";
 import { loadPravila } from "./pravila.server.ts";
 import { hideSecret } from "./providers.ts";
-import { resolveDataDir } from "./store.server.ts";
+import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 
 export const DATOTEKA_PREDLOGOV_N8N = "n8n-predlogi.json";
 const ROK_API_MS = 12_000;
@@ -134,7 +134,7 @@ async function zapisiPredloge(root: string, s: StanjeDatoteka): Promise<void> {
   const cilj = path.join(root, DATOTEKA_PREDLOGOV_N8N);
   const zacasna = `${cilj}.${randomBytes(6).toString("hex")}.tmp`;
   await writeFile(zacasna, JSON.stringify({ v: 1, predlogi: s.predlogi.slice(-NAJVEC_PREDLOGOV_N8N) }, null, 2), { mode: 0o600, flag: "wx" });
-  await rename(zacasna, cilj);
+  await zamenjajDatoteko(zacasna, cilj);
   if (imaPosixDovoljenja()) await chmod(cilj, 0o600).catch(() => undefined);
 }
 

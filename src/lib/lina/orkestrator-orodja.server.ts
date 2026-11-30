@@ -13,14 +13,14 @@
  * Izid je nezaupan podatek: ovije in preveri ga orkestrator.
  * Komentarji brez sumnikov.
  */
-import { lstat, open, readdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
+import { lstat, open, readdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 import type { SpletOdv } from "./splet.ts";
 import type { Vir } from "./brave.server.ts";
 import { KAKOVOSTI_SLIK, RAZMERJA_SLIK, izberiGeneratorSlik, type KakovostSlike, type MoznostiGeneriranja } from "./slike-generator.server.ts";
-import { resolveDataDir } from "./store.server.ts";
+import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 import { jeWindows, type Platforma } from "./platforma.server.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
@@ -432,7 +432,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const zacasna = path.join(path.dirname(p.pot), `.${path.basename(p.pot)}.${randomBytes(6).toString("hex")}.lina-zapis`);
         try {
           await writeFile(zacasna, vsebina, { flag: "wx", mode: st.mode & 0o777 });
-          await rename(zacasna, p.pot);
+          await zamenjajDatoteko(zacasna, p.pot);
         } catch (e) {
           // N14: lastna zacasna datoteka ne ostane (ENOSPC, rename)
           await unlink(zacasna).catch(() => undefined);
@@ -987,7 +987,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const zacasna = path.join(path.dirname(p.pot), `.${path.basename(p.pot)}.${randomBytes(6).toString("hex")}.lina-uredi`);
         try {
           await writeFile(zacasna, celotnaNova, "utf8");
-          await rename(zacasna, p.pot);
+          await zamenjajDatoteko(zacasna, p.pot);
         } catch (e) {
           await unlink(zacasna).catch(() => undefined);
           throw e;

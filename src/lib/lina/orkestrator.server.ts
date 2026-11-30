@@ -9,7 +9,7 @@
  * orkestrator-orodja.server.ts in jih dobi primerek Line (orkestrator()); ukazov in brisanja ni. Tajnica (klici) te datoteke ne uvaza.
  * Komentarji brez sumnikov.
  */
-import { access, appendFile, chmod, lstat, mkdir, readdir, rename, unlink } from "node:fs/promises";
+import { access, appendFile, chmod, lstat, mkdir, readdir, unlink } from "node:fs/promises";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { odlociNadaljevanje, zacetnoStanje, zakrijSkrivnosti, zakrijZnaneSkrivnosti, type Ocena, type StanjeCilja } from "./cilj-naloge.ts";
@@ -57,7 +57,7 @@ import { orodjaLine, pozabiSlikeNaloge } from "./orkestrator-orodja.server.ts";
 import { zaznajVbrizg } from "./vbrizg.ts";
 import type { DefinicijaOrodja, KlicOrodja, MoznostiOrodij, RezultatOrodij, SporociloOrodja } from "./providers.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
-import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { potiIzArgumentov, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
 import { razdeliArgumente } from "./zaveza.ts";
 import { SPOROCILO_UGASNILA, orodjaKernela, sprostiKernelNaloge } from "./lina-kernel.server.ts";
@@ -1422,7 +1422,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       const a = await mapaArhiva();
       let cilj = path.join(a, dnevnik);
       if (await obstaja(cilj)) cilj = path.join(a, `${id}.${zdaj()}.${randomBytes(3).toString("hex")}.dnevnik.jsonl`);
-      await rename(path.join(mapa, dnevnik), cilj);
+      await zamenjajDatoteko(path.join(mapa, dnevnik), cilj);
     }
     await unlink(path.join(mapa, pot(id))).catch(brezNapake);
     // naloga 43: posnetki zaslona naloge (delo/<id>/zaslon) gredo z nalogo (hramba: 30 dni, najvec 50 koncanih)

@@ -9,12 +9,12 @@
  * - Tuj vnos z istim imenom (brez nase oznake) se nikoli ne prepise in ne izbrise.
  * - Samo Linux (platforma.server.ts); Windows: stikalo pove, da ni na voljo (NEPREVERJENO na pravem Windows).
  */
-import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { imaXdgSamodejniZagon, platformaZdaj, type Platforma } from "./platforma.server.ts";
-import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 
 export const DATOTEKA_NASTAVITVE = "samodejni-zagon.json";
 export const IME_VNOSA = "lina.desktop";
@@ -119,7 +119,7 @@ async function uskladi(vklop: boolean, o: OkoljeZagona, root: string, samodejno:
       await mkdir(path.dirname(pot), { recursive: true, mode: 0o700 });
       const zacasna = `${pot}.${process.pid}.tmp`;
       await writeFile(zacasna, vsebina, { encoding: "utf8", mode: 0o644 });
-      await rename(zacasna, pot);
+      await zamenjajDatoteko(zacasna, pot);
     }
     if (!zapisan) await writeJson(root, DATOTEKA_NASTAVITVE, { vklop, zapisan: true });
     return { vklop, naVoljo: true, vnos: true, tuj: false };

@@ -15,7 +15,7 @@
 import { obremenitevRacunalnika, type ObremenitevRacunalnika } from "./obremenitev.server.ts";
 import { createHash, generateKeyPairSync, randomBytes, sign, timingSafeEqual, X509Certificate, createPrivateKey } from "node:crypto";
 import { constants as fsKonstante } from "node:fs";
-import { chmod, lstat, mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, unlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:https";
 import { constants as cryptoKonstante } from "node:crypto";
 import { TLSSocket, createSecureContext, type SecureContext } from "node:tls";
@@ -85,6 +85,7 @@ import { ustavljenoVse } from "./vrata-dejanj.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 import { kljucSeznanjenegaRacunalnika, kodaRacunalnikaOdprta, odstraniRacunalnik, porabiKodoRacunalnika, rokKodeRacunalnika, vrniKodoRacunalnika, zapisiSeznanjenRacunalnik } from "./racunalniki-mreza.server.ts";
 import { kljucReleja } from "./rele-lina.server.ts";
+import { zamenjajDatoteko } from "./store.server.ts";
 
 // ------------------------------------------------------------------ naslov poslusanja (prepis openline/server/src/lan.ts)
 
@@ -218,7 +219,7 @@ export async function potrdiloAsistenta(root: string): Promise<{ cert: string; k
   // naloga 87 (R1-13a): mode velja samo za novo datoteko (obstojeca bi obdrzala 0644): nov kljuc v zacasno 0600 (wx), nato rename
   const zac = `${pk}.${randomBytes(6).toString("hex")}.zacasno`;
   await writeFile(zac, nov.key, { mode: 0o600, flag: "wx" });
-  await rename(zac, pk).catch(async (e) => { await unlink(zac).catch(() => undefined); throw e; });
+  await zamenjajDatoteko(zac, pk).catch(async (e) => { await unlink(zac).catch(() => undefined); throw e; });
   await writeFile(pc, nov.cert, { mode: 0o644 });
   return { ...nov, odtis: odtisPotrdila(nov.cert) };
 }

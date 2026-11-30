@@ -7,12 +7,12 @@
  */
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, open, readdir, rename, rm } from "node:fs/promises";
+import { lstat, open, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { t } from "./besedila.ts";
 import { SPOMIN_NAJVEC_DEJSTEV, SPOMIN_NAJVEC_ZNAKOV, preveriDejstvo, type Dejstvo } from "./spomin.ts";
-import { resolveDataDir, writeJson } from "./store.server.ts";
+import { resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 const DATOTEKA = "spomin.json";
@@ -142,7 +142,7 @@ async function beri(root: string, predPisanjem = false): Promise<Shranjeno> {
     if (predPisanjem) {
       const kopija = path.join(root, `spomin.pokvarjen-${Date.now()}.json`);
       // F7: kopija ima pravice 0600 (izvirnik je imel lahko 0644); tu ostane samo najnovejsih nekaj.
-      const prestavljeno = await rename(path.join(root, DATOTEKA), kopija).then(() => true, () => false);
+      const prestavljeno = await zamenjajDatoteko(path.join(root, DATOTEKA), kopija).then(() => true, () => false);
       if (prestavljeno) await zapriKopijo(kopija);
       await pospraviKopije(root);
     }

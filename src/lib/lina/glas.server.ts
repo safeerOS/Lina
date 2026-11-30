@@ -5,7 +5,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { constants as FS, readdirSync, unlinkSync } from "node:fs";
-import { chmod, link, mkdir, open, readdir, readFile, realpath, rename, stat, unlink } from "node:fs/promises";
+import { chmod, link, mkdir, open, readdir, readFile, realpath, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { ADC_MANJKA, pozabiZeton, vertexAccessToken } from "./adc.server.ts";
 import { jeNapakaPrijave, zdravjePrijave } from "./google-prijava-stanje.ts";
@@ -31,7 +31,7 @@ import {
 import { izenaciGovor, meriTisine8k, ocistiTisino8k, PREMOR_NAJVEC_MS, skrciTisine8k, TISINA_KONEC_MS, TISINA_ZACETEK_MS } from "./glas-izenacenje.ts";
 import { activeBrain } from "./keys.server.ts";
 import { llmOn } from "./llm.server.ts";
-import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
 import { merjeno, zabeleziOdgovor } from "./meritve.server.ts";
 import { topliFetch } from "./povezave.server.ts";
 import type { KodaGlasu, StanjeGlasu } from "./types.ts";
@@ -331,14 +331,14 @@ export async function preberiAliUstvariSol(root: string): Promise<Buffer> {
       await link(tmp, file);
     } catch (error) {
       const koda = (error as NodeJS.ErrnoException).code;
-      if (koda !== "EEXIST") {
+      if (!(await zasedenoIme(koda, file))) { // NALOGA-106: na Windows tudi EPERM, ce ime obstaja ali je v brisanju (NALOGA-97 a4)
         await unlink(tmp).catch(() => undefined);
         throw error;
       }
       // Ime ze obstaja: ce je sol veljavna, velja ta. Okrnjen ostanek stare izdaje zamenjamo sele po zadnjem cakanju.
       // Zamenjava okrnjene datoteke je edini korak, ki med dvema procesoma ni atomaren; nova izdaja okrnjene soli
       // ne ustvari vec, zato se zgodi kvecjemu enkrat po nadgradnji.
-      if (poskus >= 3 && !(await veljavnaSol(file))) await rename(tmp, file).catch(() => undefined);
+      if (poskus >= 3 && !(await veljavnaSol(file))) await zamenjajDatoteko(tmp, file).catch(() => undefined);
       else if (!(await veljavnaSol(file))) await premor(20 * (poskus + 1));
     }
     await unlink(tmp).catch(() => undefined);
@@ -424,7 +424,7 @@ async function zapisiAtomarno(root: string, kljuc: string, vsebina: Buffer): Pro
   }
   await rocaj.close();
   try {
-    await rename(tmp, potWav(root, kljuc));
+    await zamenjajDatoteko(tmp, potWav(root, kljuc));
   } catch (error) {
     await unlink(tmp).catch(() => undefined);
     throw error;

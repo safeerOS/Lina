@@ -8,11 +8,12 @@
  * trenutno razlicico. Komentarji brez sumnikov.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { lstat, mkdir, open, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, realpath, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { IMENA_SHRAMB, jeDatotekaVaroval } from "./zaveza.ts";
 import { jeWindows } from "./platforma.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
+import { zamenjajDatoteko } from "./store.server.ts";
 
 export const NAJVEC_KOPIJ = 30;
 export const NAJVEC_DATOTEKE = 10 * 1024 * 1024;
@@ -61,7 +62,7 @@ async function zapisi(root: string, kopije: KopijaPrepisa[]): Promise<void> {
     } finally {
       await f.close();
     }
-    await rename(zac, cilj);
+    await zamenjajDatoteko(zac, cilj);
   } catch (e) {
     await unlink(zac).catch(() => undefined);
     throw e;
@@ -229,7 +230,7 @@ export function povrniKopijo(root: string, id: unknown): Promise<{ ok: true; pot
       } finally {
         await f.close();
       }
-      await rename(zac, cilj);
+      await zamenjajDatoteko(zac, cilj);
     } catch (x) {
       await unlink(zac).catch(() => undefined);
       return { ok: false as const, napaka: `Povrnitev ni uspela (${x instanceof Error ? x.message.slice(0, 120) : "napaka"}).` };

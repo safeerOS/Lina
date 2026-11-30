@@ -12,11 +12,11 @@
  * (preizkusni racun Twilio webhookov ne podpise, nepodpisane zahteve pa ne sprejmemo). Cakajoci posnetki so v posnetki-cakajo.json,
  * da jih po ponovnem zagonu programa ne pozabimo pri Twiliu. NEPREVERJENO s pravim racunom Twilio (prenos .wav, preusmeritev).
  */
-import { lstat, open, readdir, rename, rmdir, stat, unlink } from "node:fs/promises";
+import { lstat, open, readdir, rmdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { CallSession, Pravila as LinaPravila } from "./types.ts";
 import { glava, preberi, zahtevaTwilio, type ZahtevaTwilio } from "./twilio-racun.server.ts";
-import { readJsonFile, writeJson } from "./store.server.ts";
+import { readJsonFile, writeJson, zamenjajDatoteko } from "./store.server.ts";
 
 const OSNOVA = "https://api.twilio.com/2010-04-01/";
 const SID_RACUNA = /^AC[0-9a-f]{32}$/i;
@@ -256,7 +256,7 @@ async function prenesiPosnetek(root: string, recSid: string, cilj: string, odv: 
   } catch {
     /* cilj je prost */
   }
-  await rename(tmp, cilj);
+  await zamenjajDatoteko(tmp, cilj);
   return true;
 }
 

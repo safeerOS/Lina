@@ -12,11 +12,11 @@
 import { spawn } from "node:child_process";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync, accessSync, constants } from "node:fs";
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { jeWindows, mapaBrezKljukGita, praznaNaprava, sistemskoOkoljeWindows, type Platforma } from "./platforma.server.ts";
-import { resolveDataDir } from "./store.server.ts";
+import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 import { IZVRSLJIVE_NASTAVITVE, VARNE_NASTAVITVE } from "./git-varno.ts";
 import {
   DOVOLJENI_AVTORJI,
@@ -152,7 +152,7 @@ async function zapisi(root: string, s: Stanje): Promise<void> {
   const cilj = path.join(mapaRazvoja(root), DATOTEKA_STANJA);
   const zac = `${cilj}.${randomBytes(6).toString("hex")}.tmp`;
   await writeFile(zac, JSON.stringify(s2), { mode: 0o600, flag: "wx" });
-  await rename(zac, cilj);
+  await zamenjajDatoteko(zac, cilj);
 }
 
 const vrste = new Map<string, Promise<unknown>>();
@@ -642,7 +642,7 @@ export async function nastaviTestniPc(root: string, n: unknown): Promise<Nastavi
   const cilj = path.join(mapaRazvoja(root), DATOTEKA_TESTNEGA_PC);
   const zac = `${cilj}.${randomBytes(6).toString("hex")}.tmp`;
   await writeFile(zac, JSON.stringify({ nastavitev: v, podpis: await podpisNastavitve(root, v) }), { mode: 0o600, flag: "wx" });
-  await rename(zac, cilj);
+  await zamenjajDatoteko(zac, cilj);
   return v;
 }
 
