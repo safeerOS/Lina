@@ -116,6 +116,24 @@ describe("AttemptThrottle", () => {
     expect((t as unknown as { clients: { size: number } }).clients.size).toBeLessThanOrEqual(50);
   });
 
+  it("znana naprava racuna ni pod mejami tega racuna in jih ne polni", () => {
+    const c = ura();
+    const t = new AttemptThrottle({ ...LOGIN_LIMITS, now: c.now, log: () => {} });
+    for (let i = 1; i <= 11; i++) poskusi(t, ip(`203.0.113.${i}`), "zrtev@example.com", 1);
+    expect(t.allowed(TUNEL, "zrtev@example.com")).toBe(false);
+    expect(t.allowed(TUNEL, "zrtev@example.com", true)).toBe(true);
+    for (let i = 0; i < 30; i++) t.failure(TUNEL, "drug@example.com", true);
+    expect(t.allowed(TUNEL, "drug@example.com")).toBe(true);
+  });
+
+  it("poln seznam veder ne izrine zaklenjenega napadalca", () => {
+    const c = ura();
+    const t = new AttemptThrottle({ ...LOGIN_LIMITS, globalPerMinute: 1e9, maxKeys: 20, now: c.now, log: () => {} });
+    poskusi(t, ip("203.0.113.66"), undefined, 6);
+    for (let i = 0; i < 100; i++) t.failure(ip(`10.2.0.${i}`));
+    expect(t.allowed(ip("203.0.113.66"))).toBe(false);
+  });
+
   it("dnevnik zapise sumljiv poskus brez gesla in e-poste, z omejeno pogostostjo", () => {
     const c = ura();
     const vrstice: string[] = [];
@@ -217,6 +235,41 @@ describe("prijava in seznanitev prek HTTP", () => {
     // Neposredno na tem racunalniku tudi.
     const koda2 = await request(gw.httpServer).post("/v1/pairing").set("x-api-key", API_KEY).send({});
     expect((await request(gw.httpServer).post("/v1/pair").send({ code: koda2.body.code })).status).toBe(201);
+  });
+
+  it("napadalec prek tunela ne zaklene prijatelja na napravi, s katere se je ze prijavil", async () => {
+    const http = await streznik();
+    const prijateljevBrskalnik = request.agent(http);
+    const tunel = { "x-forwarded-for": "198.51.100.7" };
+    expect((await prijateljevBrskalnik.post("/v1/auth/login").set(tunel).send(prijatelj)).status).toBe(200);
+    await prijateljevBrskalnik.post("/v1/auth/logout").set(tunel);
+    let zadnji = 0;
+    for (let i = 0; i < 30; i++) {
+      zadnji = (await request(http).post("/v1/auth/login").set({ "x-forwarded-for": `6.6.6.${i}` }).send({ ...prijatelj, password: "napacno-geslo" })).status;
+    }
+    expect(zadnji).toBe(429);
+    expect((await prijateljevBrskalnik.post("/v1/auth/login").set(tunel).send(prijatelj)).status).toBe(200);
+    // Nova naprava brez piskotka ostane pod mejo racuna (ugibanje gesla iz vec naslovov).
+    expect((await request(http).post("/v1/auth/login").set(tunel).send(prijatelj)).status).toBe(429);
+    // Piskotek drugega racuna ne odklene tega.
+    const lastnikovBrskalnik = request.agent(http);
+    expect((await lastnikovBrskalnik.post("/v1/auth/login").send(lastnik)).status).toBe(200);
+    expect((await lastnikovBrskalnik.post("/v1/auth/login").set(tunel).send(prijatelj)).status).toBe(429);
+  });
+
+  it("piskotek znane naprave po spremembi gesla ne velja, pokvarjen piskotek ne zrusi prijave", async () => {
+    const http = await streznik();
+    const b = request.agent(http);
+    const tunel = { "x-forwarded-for": "198.51.100.7" };
+    expect((await b.post("/v1/auth/login").set(tunel).send(prijatelj)).status).toBe(200);
+    expect((await b.post("/v1/auth/password").set(tunel).send({ current: prijatelj.password, password: "novo-dolgo-geslo" })).status).toBe(204);
+    await b.post("/v1/auth/logout").set(tunel);
+    for (let i = 0; i < 30; i++) {
+      await request(http).post("/v1/auth/login").set({ "x-forwarded-for": `6.6.6.${i}` }).send({ ...prijatelj, password: "napacno-geslo" });
+    }
+    expect((await b.post("/v1/auth/login").set(tunel).send({ ...prijatelj, password: "novo-dolgo-geslo" })).status).toBe(429);
+    const r = await request(http).post("/v1/auth/login").set("cookie", "gw_known=%E0%A4%A").send(lastnik);
+    expect(r.status).toBe(200);
   });
 
   it("zavrnjen odgovor ostane 429 TOO_MANY_ATTEMPTS", async () => {

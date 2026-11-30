@@ -105,7 +105,7 @@ export function createApp(deps: AppDependencies) {
     if (!parsed.success) return validationError(response, parsed.error.issues);
     const result = pairing.consume(parsed.data.code, clientId(request, deps.trustedProxyHeader));
     if (result === "throttled") {
-      return response.status(429).json(errorBody("TOO_MANY_ATTEMPTS", "too many invalid codes, wait a minute"));
+      return response.status(429).json(errorBody("TOO_MANY_ATTEMPTS", "too many invalid codes, try again later"));
     }
     if (result === "invalid") {
       return response.status(401).json(errorBody("INVALID_CODE", "pairing code is invalid or expired"));
@@ -154,10 +154,12 @@ export function createApp(deps: AppDependencies) {
   });
 
   function signIn(request: Request, response: Response, email: string, password: string) {
-    const result = deps.auth.login(email, password, clientId(request, deps.trustedProxyHeader));
-    if (result === "throttled") return response.status(429).json(errorBody("TOO_MANY_ATTEMPTS", "too many attempts, wait a minute"));
+    const known = deps.auth.isKnownDevice(request, email);
+    const result = deps.auth.login(email, password, clientId(request, deps.trustedProxyHeader), known);
+    if (result === "throttled") return response.status(429).json(errorBody("TOO_MANY_ATTEMPTS", "too many attempts, try again later"));
     if (result === "invalid") return response.status(401).json(errorBody("INVALID_LOGIN", "wrong email or password"));
     deps.auth.setSessionCookie(request, response, result.token, result.expiresAt);
+    deps.auth.setKnownDeviceCookie(request, response, email);
     return response.json({ authenticated: true });
   }
 

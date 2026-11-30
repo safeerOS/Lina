@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { isIP } from "node:net";
 
@@ -7,9 +7,10 @@ import { isIP } from "node:net";
  *
  * Prej je bila meja ena za ves streznik (10 napak na minuto): napadalec je z 10 napacnimi gesli zaklenil prijavo vsem.
  * Zdaj se steje loceno po odjemalcu (IP) in po racunu, s postopnim podaljsevanjem cakanja. Zavrnjen poskus se ne steje
- * in ne kliče preverbe gesla. Globalna meja ostane kot zadnja varovalka, a visoko nad mejo enega odjemalca, zato je en
- * napadalec ne doseze. Neposredna prijava na tem racunalniku (brez tunela) ni pod mejo racuna in globalno mejo:
- * lastnika za racunalnikom napadalec prek tunela ne more zakleniti.
+ * in ne klice preverbe gesla. Globalna meja ostane kot zadnja varovalka nad mejo enega odjemalca: en napadalec z znanim
+ * IP je ne doseze; brez TRUSTED_PROXY_HEADER pa so vsi obiskovalci tunela en neznan odjemalec in en napadalec jo lahko.
+ * Kdo ostane prost: neposredna prijava na tem racunalniku (brez tunela) in naprava, ki se je v ta racun ze prijavila
+ * (piskotek znane naprave, glej AuthService): zanjo ne velja nobena meja tega racuna, zato je napadalec ne more zakleniti.
  */
 
 /** Kdo poskusa. `key` je kljuc vedra po odjemalcu; null = odjemalca ni mogoce lociti (tunel brez zaupane glave). */
@@ -125,7 +126,11 @@ class Buckets {
   private makeRoom(now: number): void {
     if (this.map.size < this.maxKeys) return;
     for (const key of [...this.map.keys()]) this.live(key, now);
-    // Se vedno polno: odide najstarejse vedro (vrstni red vstavljanja).
+    // Se vedno polno: najprej odide najstarejse vedro, ki ne caka (zaklenjenega napadalec ne izrine z novimi kljuci).
+    for (const [key, b] of this.map) {
+      if (this.map.size < this.maxKeys) return;
+      if (b.blockedUntil <= now) this.map.delete(key);
+    }
     while (this.map.size >= this.maxKeys) this.map.delete(this.map.keys().next().value!);
   }
 }
@@ -151,6 +156,8 @@ export class AttemptThrottle {
   private readonly log: (line: string) => void;
   private lastLog = Number.NEGATIVE_INFINITY;
   private suppressed = 0;
+  /** Sol za odtis racuna v dnevniku: znanega e-naslova ni mogoce preveriti s slovarjem. */
+  private readonly logSalt = randomBytes(16);
 
   constructor(private readonly options: ThrottleOptions) {
     const maxKeys = options.maxKeys ?? 10_000;
@@ -160,8 +167,12 @@ export class AttemptThrottle {
     this.log = options.log ?? ((line) => console.warn(line));
   }
 
-  /** Ali je poskus dovoljen. Zavrnjen poskus se ne steje. */
-  allowed(client: ClientId, account?: string): boolean {
+  /**
+   * Ali je poskus dovoljen. Zavrnjen poskus se ne steje. `knownDevice`: naprava se je v ta racun ze prijavila
+   * (dokaz je piskotek, vezan na racun in geslo) - zanjo meje tega racuna ne veljajo.
+   */
+  allowed(client: ClientId, account?: string, knownDevice = false): boolean {
+    if (knownDevice) return true;
     const now = this.now();
     if (client.key && this.clients.waitMs(client.key, now) > 0) return false;
     if (client.local) return true;
@@ -171,7 +182,8 @@ export class AttemptThrottle {
     return this.globalFailures.length < this.options.globalPerMinute;
   }
 
-  failure(client: ClientId, account?: string): void {
+  failure(client: ClientId, account?: string, knownDevice = false): void {
+    if (knownDevice) return; // tipkarska napaka na lastni napravi ne zaklene racuna drugim napravam
     const now = this.now();
     const waits: string[] = [];
     if (client.key) {
@@ -207,7 +219,7 @@ export class AttemptThrottle {
       return;
     }
     const acc = this.accountKey(account);
-    const tag = acc ? createHash("sha256").update(acc).digest("hex").slice(0, 8) : "-";
+    const tag = acc ? createHmac("sha256", this.logSalt).update(acc).digest("hex").slice(0, 8) : "-";
     const who = client.key ?? "tunel-neznan"; // kljuc je naslov vticnice ali IP, preverjen z isIP
     const more = this.suppressed ? ` (+${this.suppressed} podobnih)` : "";
     this.suppressed = 0;
@@ -227,5 +239,6 @@ export const LOGIN_LIMITS: ThrottleOptions = {
 export const PAIRING_LIMITS: ThrottleOptions = {
   label: "seznanitev",
   client: { free: 5, baseDelayMs: 1_000, maxDelayMs: 15 * 60_000, forgetMs: 30 * 60_000 },
-  globalPerMinute: 60,
+  // Kot prej (20): en odjemalec v minuti naredi najvec ~11 napak (5 + 1, 2, 4 ... s), zato je sam ne doseze.
+  globalPerMinute: 20,
 };
