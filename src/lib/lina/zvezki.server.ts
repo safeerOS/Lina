@@ -386,9 +386,10 @@ const zaIskanje = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLow
 /**
  * Najboljsi odseki za vprasanje (BM25), samo med podanimi odseki. Prag kot dokumenti podjetja: odsek mora vsebovati vsaj dva
  * razlicna izraza vprasanja (ali edinega) in vsaj 60 % izrazov, sicer iskanje OR vrne nakljucne odseke.
+ * strogo=false: brez praga, samo odseki z vsaj enim izrazom vprasanja po BM25 (NALOGA-111: parafraza in vprasanje v drugem jeziku).
  * shortcut: kazalo se zgradi ob vsakem vprasanju (zvezek ima najvec 40 virov x 300 000 znakov); ob vecjih zvezkih trajno kazalo kot dokumenti.sqlite.
  */
-export async function zadetkiZvezka(odseki: readonly OdsekVira[], vprasanje: string, najvec = NAJVEC_ODSEKOV_ODGOVORA): Promise<OdsekVira[]> {
+export async function zadetkiZvezka(odseki: readonly OdsekVira[], vprasanje: string, najvec = NAJVEC_ODSEKOV_ODGOVORA, strogo = true): Promise<OdsekVira[]> {
   const izrazi = izraziVprasanja(String(vprasanje ?? ""));
   // kandidati po PREDPONAH izrazov (ista obdelava kot prag spodaj: »dimnikov« najde »dimnika«); izrazi so samo crke in stevke
   const q = izrazi.filter((i) => /^[\p{L}\p{N}]+$/u.test(i)).map((i) => `"${i}"*`).join(" OR ");
@@ -406,6 +407,7 @@ export async function zadetkiZvezka(odseki: readonly OdsekVira[], vprasanje: str
     return vrstice
       .map((v) => odseki[Number(v.r) - 1]!)
       .filter((o) => {
+        if (!strogo) return true;
         const besede = zaIskanje(o.besedilo).match(/[\p{L}\p{N}]+/gu) ?? [];
         return izrazi.filter((i) => besede.some((b) => b.startsWith(i))).length >= prag;
       })
@@ -467,7 +469,11 @@ export async function vprasajZvezek(token: string | null, zvezekId: unknown, vpr
   const viri = z.viri.filter((v) => v.vKontekstu);
   const vsi: OdsekVira[] = [];
   for (const v of viri) vsi.push(...(await odsekiVira(root, v)));
-  const zadetki = await zadetkiZvezka(vsi, q);
+  // NALOGA-111 (meritev s pravim modelom): strog prag je zavrnil 90 % parafraz; brez strogega zadetka odloci model nad odseki z vsaj
+  // enim izrazom vprasanja, preverjalnik citatov ostane enak. Brez skupne besede ostane »ni v virih« brez klica modela.
+  const strogi = await zadetkiZvezka(vsi, q);
+  // shortcut: brez strogega zadetka se kazalo FTS5 zgradi drugic (slepi pregled 111, 4); ob velikih zvezkih eno kazalo za obe iskanji.
+  const zadetki = strogi.length ? strogi : await zadetkiZvezka(vsi, q, NAJVEC_ODSEKOV_ODGOVORA, false);
   if (!zadetki.length) return { niVVirih: true };
   const klic = viri.some((v) => v.vrsta === "klic" && zadetki.some((o) => o.vir === v.id));
   const b = await pogovorBrain(root).catch(() => null);
