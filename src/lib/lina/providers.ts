@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { JE_PREVELIK_VHOD } from "./preklop-ponudnikov.ts";
 import { ADC_MANJKA, pozabiZeton, vertexAccessToken } from "./adc.server.ts";
 import { jeNapakaPrijave } from "./google-prijava-stanje.ts";
 import {
@@ -182,9 +183,6 @@ export type VzrokNapake = "model" | "kljuc" | "dobroimetje" | "omejitev" | "prij
  * Oblike: Anthropic {error:{type:"not_found_error",message:"model: x"}}, OpenAI {error:{code:"model_not_found"}},
  * Google {error:{status:"NOT_FOUND"}}, OpenRouter/xAI sporocilo o neveljavnem modelu.
  */
-/** NALOGA-100a: ponudnik zavrne vhod zaradi velikosti (prehod DuckDuckGo: ERR_INPUT_LIMIT). */
-export const JE_PREVELIK_VHOD = /ERR_INPUT_LIMIT|input[ _-]?limit|context[ _-]?length[ _-]?exceeded/i;
-
 export function vzrokNapake(status: number, surovo: string): VzrokNapake | null {
   let e: Record<string, unknown> = {};
   try {

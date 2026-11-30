@@ -54,6 +54,7 @@ export function pocistiIzlocitve(): void {
   izloceni.clear();
   obvesceni.clear();
   zadnjiNadomestek.clear();
+  pocistiZdravje();
 }
 
 /** Vertex brez delujoce prijave (stanje prijave iz adc.server.ts) je izlocen tudi brez poskusa: klic ne caka na znano napako. */
@@ -155,7 +156,8 @@ export function verigaPreklopa<K extends KandidatKljuca>(izbrani: K | null, kand
   });
 }
 
-export type IzidVerige<K, T> = { rezultat: T; izbran: K; indeks: number; preklop: boolean; poskuseni: K[]; novaIzlocitev: K[] };
+/** preskoceni (NALOGA-100a): nedelujoci modeli, ki jih ta obrat ni klical (lastnik izve, kateri in zakaj). */
+export type IzidVerige<K, T> = { rezultat: T; izbran: K; indeks: number; preklop: boolean; poskuseni: K[]; novaIzlocitev: K[]; preskoceni: K[] };
 
 /**
  * Klic po verigi (pravila na vrhu datoteke). Vrne zadnji izid, ce nihce ne uspe (klicatelj ga pokaze kot doslej). [cakaj] = kratka
@@ -164,12 +166,16 @@ export type IzidVerige<K, T> = { rezultat: T; izbran: K; indeks: number; preklop
 export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica>(
   veriga: readonly K[],
   klic: (m: K) => Promise<T>,
-  o: { ponovitevMs?: number; dnevnik?: (vrstica: string) => void; samoDostop?: boolean } = {},
+  o: { ponovitevMs?: number; dnevnik?: (vrstica: string) => void; samoDostop?: boolean; namen?: NamenKlica } = {},
 ): Promise<IzidVerige<K, T> | null> {
   if (!veriga.length) return null;
   const mocPrvega = oceniModel(veriga[0]!.provider, veriga[0]!.model).moc;
   const poskuseni: K[] = [];
   const novaIzlocitev: K[] = [];
+  const preskoceni: K[] = [];
+  // NALOGA-100a: klic (tajnica) z VSEMI nedelujocimi ostane kot prej (brez odgovora bi bil klic slabsi); pogovor ima svoje zasilne poti
+  const namen = o.namen;
+  const zdravje = namen !== undefined && (namen === "pogovor" || veriga.some((m) => !stanjeNedelujocega(namen, m)));
   let vsiDostop = true;
   let zadnji: { r: T; m: K; i: number } | null = null;
   for (let i = 0; i < veriga.length; i++) {
@@ -181,19 +187,27 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
     }
     // nizji kot prvi samo, ce so vsi dosedanji odpadli zaradi dostopa (ne zaradi prehodne napake)
     if (i > 0 && !vsiDostop && oceniModel(m.provider, m.model).moc < mocPrvega) continue;
+    // nedelujoc (zaporedne napake) se ne klice; za pravilo moci velja kot prehodna napaka (naloga 49: nikoli tiho sibkejsi), lastnik izve (preskoceni)
+    if (zdravje && preskociNedelujocega(namen, m)) {
+      preskoceni.push(m);
+      vsiDostop = false;
+      continue;
+    }
     poskuseni.push(m);
     let r = await klic(m);
     let vrsta = vrstaNapake(r);
+    if (namen && (o.samoDostop || !(vrsta === "prehodna" && (r.vzrok === "omejitev" || /\(5\d\d\)/.test(r.sporocilo ?? ""))))) zabeleziIzidModela(namen, m, r);
     // samoDostop: prehodna ali druga napaka gre klicatelju takoj (njegove dosedanje rezervne poti, rok klica)
-    if (o.samoDostop && vrsta !== "dostop") return { rezultat: r, izbran: m, indeks: i, preklop: poskuseni.length > 1 || i > 0, poskuseni, novaIzlocitev };
+    if (o.samoDostop && vrsta !== "dostop") return { rezultat: r, izbran: m, indeks: i, preklop: poskuseni.length > 1 || i > 0, poskuseni, novaIzlocitev, preskoceni };
     // ponovitev samo ob 429 in 5xx; rok se ne ponovi (podvojil bi najdaljsi cas obrata), gre takoj na naslednjega
     if (vrsta === "prehodna" && (r.vzrok === "omejitev" || /\(5\d\d\)/.test(r.sporocilo ?? ""))) {
       await new Promise((res) => setTimeout(res, o.ponovitevMs ?? 300));
       r = await klic(m);
       vrsta = vrstaNapake(r);
+      if (namen) zabeleziIzidModela(namen, m, r);
     }
     zadnji = { r, m, i };
-    if (vrsta === null || vrsta === "drugo") return { rezultat: r, izbran: m, indeks: i, preklop: poskuseni.length > 1 || i > 0, poskuseni, novaIzlocitev };
+    if (vrsta === null || vrsta === "drugo") return { rezultat: r, izbran: m, indeks: i, preklop: poskuseni.length > 1 || i > 0, poskuseni, novaIzlocitev, preskoceni };
     if (vrsta === "dostop") {
       if (izloci(m, r.vzrok ?? "kljuc")) novaIzlocitev.push(m);
     } else vsiDostop = false;
@@ -201,6 +215,8 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
   }
   // vsi so bili izloceni (npr. en sam kljuc): en pravi poskus prvega, da se popravljen kljuc ali prijava pozna takoj
   if (!zadnji) {
+    // pogovor: nedelujocega ne klice niti zasilno (klicatelj ima svoje nadomestne poti in pove vzrok)
+    if (zdravje && namen === "pogovor" && preskoceni.length) return null;
     const m = veriga[0]!;
     const k = kljucIzlocitve(m);
     if (ura() - (zadnjiPraviPoskus.get(k) ?? -Infinity) < RAZMIK_PRAVEGA_POSKUSA_MS) return null;
@@ -210,9 +226,72 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
     if (vrsta === "dostop") izloci(m, r.vzrok ?? "kljuc");
     // samo uspeh dokaze, da kljuc spet dela (rok ali brez povezave ne)
     else if (vrsta === null) izbrisiIzlocitev(m);
-    return { rezultat: r, izbran: m, indeks: 0, preklop: false, poskuseni: [m], novaIzlocitev };
+    return { rezultat: r, izbran: m, indeks: 0, preklop: false, poskuseni: [m], novaIzlocitev, preskoceni };
   }
-  return { rezultat: zadnji.r, izbran: zadnji.m, indeks: zadnji.i, preklop: false, poskuseni, novaIzlocitev };
+  return { rezultat: zadnji.r, izbran: zadnji.m, indeks: zadnji.i, preklop: false, poskuseni, novaIzlocitev, preskoceni };
+}
+
+// ------------------------------------------------------------------ NALOGA-100a DOPOLNILO 3: zdravje modelov
+
+/** NALOGA-100a: ponudnik zavrne vhod zaradi velikosti (izpit 30. 11.: prehod DuckDuckGo 429 ERR_INPUT_LIMIT). */
+export const JE_PREVELIK_VHOD = /ERR_INPUT_LIMIT|input[ _-]?limit|context[ _-]?length[ _-]?exceeded/i;
+
+/** Dejanski razlog napake modela iz izida ponudnika (status, rok, prevelik vhod), brez ugibanja »zacasno nedosegljiv«. */
+export function razlogNapakeModela(r: { sporocilo?: string; vzrok?: string }, en = false): string {
+  const s = r.sporocilo ?? "";
+  if (JE_PREVELIK_VHOD.test(s)) return en ? "input too large for this model" : "vhod je prevelik za ta model";
+  if (r.vzrok === "rok" || /aborted due to timeout|timed? ?out|ni odgovoril pravočasno/i.test(s)) return en ? "no reply in time" : "ni odgovoril pravočasno";
+  const status = /\b([45]\d\d)\b/.exec(s)?.[1];
+  if (status) return en ? `error ${status}` : `napaka ${status}`;
+  return en ? "provider error" : "napaka ponudnika";
+}
+
+/**
+ * Lastnik 30. 11. 2026: »Lina mora nedelujoce modele PRENEHATI klicati.« Po NAPAK_DO_ODKLOPA zaporednih neuspelih obratih (ne dostop:
+ * tega ze ureja izlocitev) je model za ta namen nedelujoc ODKLOP_MS; nato en poskusni klic (ostali ga medtem preskocijo), uspeh ga vrne.
+ * Kljuc je namen + ponudnik + model (ne kljucIzlocitve: modeli istega prehoda delijo kljuc, a odpovejo vsak zase), stanje v pomnilniku.
+ */
+export const NAPAK_DO_ODKLOPA = 2;
+export const ODKLOP_MS = 5 * 60_000;
+export type NamenKlica = "pogovor" | "klic" | "agent";
+type Zdravje = { zaporedne: number; od?: number; vzrok?: string; vzrokEn?: string; poskus?: number };
+const zdravjeModelov = new Map<string, Zdravje>();
+const kljucZdravja = (namen: NamenKlica, m: Kandidat) => `${namen}|${m.provider}|${m.model}`;
+
+/** Samo branje (prikaz, besedilo): oznacen in okno se ni poteklo ali poskus ze tece. */
+export function stanjeNedelujocega(namen: NamenKlica, m: Kandidat): { od: string; vzrok: string; vzrokEn: string } | null {
+  const z = zdravjeModelov.get(kljucZdravja(namen, m));
+  if (!z?.od) return null;
+  const vOknu = ura() - z.od < ODKLOP_MS || (z.poskus !== undefined && ura() - z.poskus < ODKLOP_MS);
+  return vOknu ? { od: new Date(z.od).toISOString(), vzrok: z.vzrok ?? "", vzrokEn: z.vzrokEn ?? "" } : null;
+}
+
+/** Za izbiro: true = preskoci. Po izteku okna vrne false ENKRAT (poskusni klic), dokler izid poskusa ni zabelezen. */
+export function preskociNedelujocega(namen: NamenKlica, m: Kandidat): boolean {
+  const z = zdravjeModelov.get(kljucZdravja(namen, m));
+  if (!z?.od) return false;
+  if (stanjeNedelujocega(namen, m)) return true;
+  z.poskus = ura();
+  return false;
+}
+
+/** Izid obrata (po morebitni ponovitvi). Uspeh pocisti; napaka dostopa se tu ne steje (izlocitev). */
+export function zabeleziIzidModela(namen: NamenKlica, m: Kandidat, r: IzidKlica): void {
+  const k = kljucZdravja(namen, m);
+  if (r.ok) {
+    zdravjeModelov.delete(k);
+    return;
+  }
+  if (vrstaNapake(r) === "dostop") return;
+  const z = zdravjeModelov.get(k) ?? { zaporedne: 0 };
+  z.zaporedne++;
+  if (z.zaporedne >= NAPAK_DO_ODKLOPA) Object.assign(z, { od: ura(), poskus: undefined, vzrok: razlogNapakeModela(r), vzrokEn: razlogNapakeModela(r, true) });
+  zdravjeModelov.set(k, z);
+}
+
+/** Samo za preizkuse in pocistiIzlocitve. */
+function pocistiZdravje(): void {
+  zdravjeModelov.clear();
 }
 
 /** Zabelezi, kdo je prevzel za izlocenega (za vrstico v kartici). */

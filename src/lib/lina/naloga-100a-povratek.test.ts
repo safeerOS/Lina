@@ -12,11 +12,11 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { asistentPogovor, napisPovratka, razlogNapakeModela } from "./asistent-pogovor.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { zabeleziZdravjePrijave } from "./google-prijava-stanje.ts";
-import { nastaviPonovitevZaPreizkus, pocistiDnevnikIzbire } from "./izbira-mozganov.server.ts";
+import { nastaviPonovitevZaPreizkus, pocistiDnevnikIzbire, stanjeIzbire } from "./izbira-mozganov.server.ts";
 import { izberiModelPogovora, saveBrain } from "./keys.server.ts";
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
 import { nastaviToplePovezave } from "./povezave.server.ts";
-import { nastaviUroPreklopa, pocistiIzlocitve } from "./preklop-ponudnikov.ts";
+import { klicPoVerigi, NAPAK_DO_ODKLOPA, nastaviUroPreklopa, ODKLOP_MS, pocistiIzlocitve, stanjeNedelujocega, zabeleziIzidModela } from "./preklop-ponudnikov.ts";
 import { vzrokNapake } from "./providers.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-n100a-"));
@@ -110,5 +110,59 @@ describe("DOPOLNILO 2: napis ob povratku brez trditve o jeziku", () => {
   it("429 ERR_INPUT_LIMIT ni omejitev hitrosti (brez ponovitve), druga 429 ostane omejitev", () => {
     assert.equal(vzrokNapake(429, JSON.stringify({ error: { message: "DuckDuckGo AI Chat error: ERR_INPUT_LIMIT" } })), null);
     assert.equal(vzrokNapake(429, JSON.stringify({ error: { message: "rate limit" } })), "omejitev");
+  });
+});
+
+describe("DOPOLNILO 3: nedelujocega modela Lina ne klice ob vsakem sporocilu", () => {
+  it("po dveh napakah glavnega tretji obrat glavnega ne klice; po izteku okna en poskus; uspeh ga vrne; vrstni red verige ostane", async () => {
+    let zdaj = Date.parse("2026-11-30T16:38:00Z");
+    nastaviUroPreklopa(() => zdaj);
+    const { dir, token } = await pripravi();
+    const redPrej = (await stanjeIzbire(token, dir)).veriga.map((k) => k.id);
+    let claudeDela = false;
+    odziv = (z) => (z.gostitelj === "api.anthropic.com" ? (claudeDela ? ok(z.gostitelj) : napaka(503, "overloaded")) : ok(z.gostitelj));
+    const klicevClaude = () => zahtevki.filter((z) => z.gostitelj === "api.anthropic.com").length;
+    const klicevGemini = () => zahtevki.filter((z) => z.gostitelj === "generativelanguage.googleapis.com").length;
+
+    for (let i = 1; i <= 2; i++) assert.equal((await asistentPogovor(VPRASANJE, token, dir)).ok, true);
+    assert.equal(klicevClaude(), 2, "prva dva obrata glavni model klice");
+    const nadomestek = klicevGemini();
+
+    const r3 = await asistentPogovor(VPRASANJE, token, dir);
+    assert.equal(r3.ok, true, r3.sporocilo);
+    assert.equal(klicevClaude(), 2, "tretji obrat nedelujocega glavnega ne klice");
+    assert.equal(klicevGemini(), nadomestek + 1, "odgovori nadomestni model (en klic)");
+    assert.match(zadnja(r3), /claude-sonnet-5-5\) ni odgovoril \(nedelujoč od 17:38, napaka 503\)/, zadnja(r3));
+    assert.doesNotMatch(zadnja(r3), /slovensk/i);
+
+    const st = await stanjeIzbire(token, dir);
+    assert.deepEqual(st.veriga.map((k) => k.id), redPrej, "vrstni red verige ostane");
+    assert.equal(st.veriga.find((k) => k.model === "claude-sonnet-5-5")?.nedelujoc?.vzrok, "napaka 503");
+
+    zdaj += ODKLOP_MS + 1000;
+    claudeDela = true;
+    const r4 = await asistentPogovor(VPRASANJE, token, dir);
+    assert.equal(klicevClaude(), 3, "po izteku okna en poskusni klic glavnega");
+    assert.doesNotMatch(zadnja(r4), /nadomestni model/, "uspeh: odgovoril je glavni");
+    await asistentPogovor(VPRASANJE, token, dir);
+    assert.equal(klicevClaude(), 4, "uspeh ga vrne v uporabo");
+    assert.equal((await stanjeIzbire(token, dir)).veriga.find((k) => k.model === "claude-sonnet-5-5")?.nedelujoc, undefined);
+  });
+
+  it("klic (tajnica): ce so VSI v verigi nedelujoci, klic gre kot prej (brez odgovora bi bil klic slabsi)", async () => {
+    const m = { provider: "claude" as const, model: "claude-sonnet-5-5", key: "k" };
+    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("klic", m, { ok: false, sporocilo: "(503)" });
+    let klicev = 0;
+    const izid = await klicPoVerigi([m], async () => (klicev++, { ok: true }), { samoDostop: true, namen: "klic" });
+    assert.equal(klicev, 1);
+    assert.equal(izid?.rezultat.ok, true);
+  });
+
+  it("pogovor: nedelujoc v pogovoru ostane v uporabi za agente in klice (zdravje po namenu)", () => {
+    const m = { provider: "omniroute" as const, model: "ddgw/claude-haiku-4-5" };
+    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("pogovor", m, { ok: false, sporocilo: "Ponudnik je zavrnil klic (429): vhod je prevelik za model (ERR_INPUT_LIMIT)." });
+    assert.equal(stanjeNedelujocega("pogovor", m)?.vzrok, "vhod je prevelik za ta model");
+    assert.equal(stanjeNedelujocega("agent", m), null);
+    assert.equal(stanjeNedelujocega("klic", m), null);
   });
 });

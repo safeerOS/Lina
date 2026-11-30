@@ -15,7 +15,7 @@ import { kandidatiAsistentke } from "./keys.server.ts";
 import { rezervniKljuci } from "./kljuci-mozganov.server.ts";
 import { posnetekPorabe } from "./poraba-modelov.ts";
 import { hideSecret } from "./providers.ts";
-import { izlocitevVzrok, jeIzlocen, klicPoVerigi, verigaPreklopa, vrstaNapake, zabeleziNadomestek } from "./preklop-ponudnikov.ts";
+import { izlocitevVzrok, jeIzlocen, klicPoVerigi, stanjeNedelujocega, verigaPreklopa, vrstaNapake, zabeleziNadomestek, type NamenKlica } from "./preklop-ponudnikov.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { IME_PONUDNIKA, jeBrezplacenModel, type BrainProvider } from "./types.ts";
 
@@ -136,6 +136,8 @@ function vprasanjeBrezNadomestka(nacrt: NacrtMozganov, poskuseni: readonly Mozga
 export async function klicZNadomestnim<T extends { ok: boolean; sporocilo?: string; vzrok?: string }>(
   nacrt: NacrtMozganov,
   klic: (m: Mozgani) => Promise<T>,
+  /** NALOGA-100a: zdravje modelov velja po namenu (pogovor, agent); isti model lahko odpove pri enem in dela pri drugem (velikost vhoda). */
+  namen: NamenKlica = "pogovor",
 ): Promise<{ rezultat: T | { ok: false; sporocilo: string }; mozgani: OznakaMozganov; izbran: Mozgani; sibkejsi?: Mozgani }> {
   const oznaka = (m: Mozgani, preklop: boolean): OznakaMozganov => ({ ponudnik: m.provider, model: m.model, stopnja: nacrt.stopnja, razlog: nacrt.razlog, ...(preklop ? { preklop: true as const } : {}) });
   // NALOGA-95: veriga preklopa (preklop-ponudnikov.ts). Dostop (kljuc, prijava, dobroimetje) -> takoj naslednji, tudi nizji (z oznako);
@@ -149,7 +151,7 @@ export async function klicZNadomestnim<T extends { ok: boolean; sporocilo?: stri
     zabelezi(m, r.ok, m !== prviPoskus);
     if (!r.ok) napake.set(m, r);
     return r;
-  }, { ponovitevMs: PONOVITEV_MS });
+  }, { ponovitevMs: PONOVITEV_MS, namen });
   // en zapis preklopa na odpadlega kandidata (ponovitev ob prehodni napaki ni nov preklop); opis iz vrste napake, ne surovo
   // sporocilo ponudnika (to lahko nosi telo odgovora); kljuc nikoli
   const poskuseni0 = izid?.poskuseni ?? [];
@@ -170,9 +172,11 @@ export async function klicZNadomestnim<T extends { ok: boolean; sporocilo?: stri
   if (izid && izid.rezultat.vzrok === "kljuc") return { rezultat: izid.rezultat, mozgani: oznaka(izid.izbran, izid.preklop), izbran: izid.izbran };
   // nihce ni bil klican (vsi izloceni): vzrok iz izlocitve prvega (npr. potekla prijava Google)
   const prvi0 = nacrt.red[0]!;
+  // NALOGA-100a: prvi ni bil klican, ker je nedelujoc (zaporedne napake) - pravi vzrok, ne »kljuc ni veljaven«
+  const nedelujoc = izid ? null : stanjeNedelujocega(namen, prvi0);
   const vzrok = izid
     ? hideSecret(opisDostopa(izid.rezultat), izid.izbran.key)
-    : opisDostopa({ vzrok: izlocitevVzrok(prvi0) ?? (prvi0.provider === "vertex" ? "prijava" : "kljuc") });
+    : nedelujoc ? `model trenutno ne deluje (${nedelujoc.vzrok})` : opisDostopa({ vzrok: izlocitevVzrok(prvi0) ?? (prvi0.provider === "vertex" ? "prijava" : "kljuc") });
   const poskuseni = izid?.poskuseni ?? [];
   // naloga 49: sibkejsi kandidat (iz istega nacrta, torej z istim filtrom zaupnosti) za lastnikov enkraten »Da, uporabi sibkejsega«
   const sibkejsi = nacrt.red.find((k) => !poskuseni.includes(k) && !jeIzlocen(k));
@@ -203,7 +207,8 @@ export type StanjeIzbire = {
   /** privzeti vrstni red (id) po stopnjah, z upostevano lastnikovo izbiro */
   red: Record<Stopnja, string[]>;
   /** NALOGA-95: veriga preklopa ob izpadu (kljuc, prijava Google, dobroimetje); izlocen = Lina ga zdaj preskoci */
-  veriga: Array<{ id: string; ponudnik: BrainProvider; model: string; izlocen: boolean; vzrok?: string }>;
+  /** nedelujoc (NALOGA-100a): v pogovoru zaradi zaporednih napak preskocen do izteka okna (od = ISO cas, vzrok sl in en). */
+  veriga: Array<{ id: string; ponudnik: BrainProvider; model: string; izlocen: boolean; vzrok?: string; nedelujoc?: { od: string; vzrok: string; vzrokEn: string } }>;
   vrstniRedUrejen: boolean;
 } & ReturnType<typeof dnevnikIzbire>;
 
@@ -223,7 +228,8 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
     red,
     veriga: verigaPreklopa(null, edini, n.veriga).map((k) => {
       const vzrok = izlocitevVzrok(k);
-      return { id: idKandidata(k), ponudnik: k.provider, model: k.model, izlocen: jeIzlocen(k), ...(vzrok ? { vzrok } : {}) };
+      const nedelujoc = stanjeNedelujocega("pogovor", k);
+      return { id: idKandidata(k), ponudnik: k.provider, model: k.model, izlocen: jeIzlocen(k), ...(vzrok ? { vzrok } : {}), ...(nedelujoc ? { nedelujoc } : {}) };
     }),
     vrstniRedUrejen: Boolean(n.veriga?.length),
     ...dnevnikIzbire(),
