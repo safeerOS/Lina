@@ -13,8 +13,10 @@ import { callProvider } from "./providers.ts";
 import { lastniZahtevek } from "./lastni-streznik.ts";
 import { HRAMBA_KOPIJE_MS, orodjaNaprav, pocistiStareKopije, type IzidLinka, type IzvajalecLinka } from "./naprave-link.server.ts";
 import type { KontekstOrodja } from "./orkestrator.ts";
-import { AsistentStreznik, NAJDALJSI_ROK_SLIKE_MS, POT, POT_SLIKA_KONTROLE } from "./asistent-streznik.server.ts";
-import { idIzKljuca, nizSlikeKontrole } from "./kanal-claude.ts";
+import { AsistentStreznik, NAJDALJSI_ROK_SLIKE_MS, NAJVEC_POVEZAV, NAJVEC_POVEZAV_NA_NASLOV, NAJVEC_ZAHTEV_NA_MINUTO, NAJVEC_ZAHTEV_ODDALJENO_SKUPAJ, POT, POT_SLIKA_KONTROLE } from "./asistent-streznik.server.ts";
+import { idIzKljuca, nizSlikeKontrole, nizStanja } from "./kanal-claude.ts";
+import net from "node:net";
+import { request as httpRequest } from "node:http";
 import { pripraviKanal } from "./kanal-claude.server.ts";
 import type { Izvajalec } from "./asistent.server.ts";
 import { POT_STANJA, izberiRacunalnikZaNalogo, dodajAliPosodobiRacunalnik, normirajOdtis, preveriStanjeOddaljenegaRacunalnika, type SeznanjenRacunalnik } from "./racunalniki-mreza.server.ts";
@@ -371,5 +373,113 @@ describe("R3-7: brskalnik za brezplacne modele s pripetim odtisom", () => {
     const mapa = path.join(process.env.LINA_N96_BRSKALNIK ?? "", BRSKALNIK_PRIPET.mapa);
     if (!process.env.LINA_N96_BRSKALNIK || !existsSync(mapa)) return t.skip("ni namescenega brskalnika (LINA_N96_BRSKALNIK)");
     assert.equal(await odtisDrevesa(mapa), BRSKALNIK_PRIPET.odtisi["linux-x64"]);
+  });
+});
+
+/** Podpisana poizvedba stanja (kot telefon). */
+function stanjeUrl(): string {
+  const cas = Date.now();
+  const e = randomBytes(16).toString("base64url");
+  const podpis = sign("sha256", Buffer.from(nizStanja(ANA.id, cas, e)), ANA.zasebni).toString("base64");
+  return `${POT}/stanje?posiljatelj=${ANA.id}&cas=${cas}&enkratni=${e}&podpis=${encodeURIComponent(podpis)}`;
+}
+
+/** Kanal releja brez releja: par vticnic na zanki, strezniska stran gre v sprejmiOddaljeno (vir "rele" kot AgentReleja). */
+async function kanalReleja(s: AsistentStreznik): Promise<{ get: (pot: string) => Promise<number>; zapri: () => void } | null> {
+  const posrednik = net.createServer();
+  await new Promise<void>((ok) => posrednik.listen(0, "127.0.0.1", ok));
+  const streznik = new Promise<net.Socket>((ok) => posrednik.once("connection", ok));
+  const odjemalec = net.connect((posrednik.address() as net.AddressInfo).port, "127.0.0.1");
+  const sv = await streznik;
+  posrednik.close();
+  if (!s.sprejmiOddaljeno(sv, "rele")) { odjemalec.destroy(); return null; }
+  const t = tlsConnect({ socket: odjemalec, rejectUnauthorized: false });
+  await new Promise<void>((ok, ne) => { t.once("secureConnect", () => ok()); t.once("error", ne); });
+  const get = (pot: string) => new Promise<number>((ok) => {
+    const r = httpRequest({ createConnection: () => t, method: "GET", path: pot, headers: { connection: "keep-alive" } }, (res) => { res.resume(); res.on("end", () => ok(res.statusCode ?? 0)); });
+    r.on("error", () => ok(0));
+    r.end();
+  });
+  return { get, zapri: () => { t.destroy(); odjemalec.destroy(); } };
+}
+
+describe("R1-3a: skupni proracun releja", () => {
+  it("en kanal ne izcrpa drugega: kanal po 120 zahtevah dobi 429, drug kanal se vedno 200; sele 5 polnih kanalov izcrpa skupni proracun", async () => {
+    assert.equal(NAJVEC_ZAHTEV_NA_MINUTO, 120);
+    assert.equal(NAJVEC_ZAHTEV_ODDALJENO_SKUPAJ, 600);
+    const a = await zazeni({ omogociOddaljeno: true, rele: () => "n-0123456789abcdef" });
+    const kanali: Array<NonNullable<Awaited<ReturnType<typeof kanalReleja>>>> = [];
+    try {
+      const prvi = (await kanalReleja(a.s))!;
+      kanali.push(prvi);
+      const statusi: number[] = [];
+      for (let i = 0; i < 121; i++) statusi.push(await prvi.get(stanjeUrl()));
+      assert.deepEqual([statusi.filter((x) => x === 200).length, statusi.at(-1)], [120, 429]);
+      const drugi = (await kanalReleja(a.s))!;
+      kanali.push(drugi);
+      assert.equal(await drugi.get(stanjeUrl()), 200, "drug kanal ima svoj proracun");
+      // kontrola meje zasnove: stirje polni kanali skupaj s prvima porabijo 600 -> naslednji kanal dobi 429
+      for (let k = 0; k < 3; k++) {
+        const c = (await kanalReleja(a.s))!;
+        kanali.push(c);
+        for (let i = 0; i < 120; i++) await c.get(stanjeUrl());
+      }
+      for (let i = 0; i < 119; i++) await drugi.get(stanjeUrl());
+      const zadnji = (await kanalReleja(a.s))!;
+      kanali.push(zadnji);
+      assert.equal(await zadnji.get(stanjeUrl()), 429);
+    } finally {
+      for (const k of kanali) k.zapri();
+      await a.s.ustavi();
+    }
+  });
+
+  it("vticnice releja: 8 kanalov naenkrat (NAJVEC_POVEZAV_NA_NASLOV), deveti zavrnjen; zaprt kanal sprosti mesto", async () => {
+    assert.equal(NAJVEC_POVEZAV_NA_NASLOV, 8);
+    const a = await zazeni({ omogociOddaljeno: true, rele: () => "n-0123456789abcdef" });
+    const kanali: Array<NonNullable<Awaited<ReturnType<typeof kanalReleja>>>> = [];
+    try {
+      for (let i = 0; i < 8; i++) kanali.push((await kanalReleja(a.s))!);
+      assert.equal(kanali.every(Boolean), true);
+      assert.equal(await kanalReleja(a.s), null);
+      kanali.shift()!.zapri();
+      await premor(200);
+      const nov = await kanalReleja(a.s);
+      assert.ok(nov);
+      kanali.push(nov!);
+      assert.equal(await nov!.get(stanjeUrl()), 200);
+    } finally {
+      for (const k of kanali) k.zapri();
+      await a.s.ustavi();
+    }
+  });
+});
+
+describe("R1-13c: meja povezav po naslovu in skupna meja", () => {
+  it("menjava naslovov ne preseze skupne meje 64 vticnic procesa (T1-S2); naslov ostane pri 8", async () => {
+    assert.equal(NAJVEC_POVEZAV, 64);
+    const a = await zazeni();
+    const vticnice: net.Socket[] = [];
+    try {
+      // 10 naslovov x 8 = 80 poskusov (kot gost, ki menja naslove IPv6 v /64 - na zanki 127.0.0.x)
+      for (let n = 2; n < 12; n++) {
+        for (let i = 0; i < 9; i++) {
+          const v = net.connect({ host: "127.0.0.1", port: a.vrata, localAddress: `127.0.0.${n}` });
+          v.on("error", () => undefined);
+          vticnice.push(v);
+        }
+      }
+      await premor(800);
+      const odprte = vticnice.filter((v) => !v.destroyed && v.readyState === "open");
+      const odprtihS = (await new Promise<number>((ok) => (a.s as unknown as { streznik: Server }).streznik.getConnections((_e, c) => ok(c))));
+      assert.ok(odprtihS <= 64, `streznik drzi ${odprtihS}`);
+      const naNaslov = new Map<string, number>();
+      for (const v of odprte) naNaslov.set(v.localAddress!, (naNaslov.get(v.localAddress!) ?? 0) + 1);
+      assert.ok(Math.max(...naNaslov.values()) <= 8, JSON.stringify([...naNaslov]));
+      assert.ok(odprtihS >= 56, `skupna meja mora biti dosezena (kontrola poskusa): ${odprtihS}`);
+    } finally {
+      for (const v of vticnice) v.destroy();
+      await a.s.ustavi();
+    }
   });
 });
