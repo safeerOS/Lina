@@ -776,14 +776,15 @@ export class LiveMost {
     if (sc.interrupted === true) this.naPrekinitev();
     const vhod = obj(sc.inputTranscription);
     if (vhod && niz(vhod.text)) this.naVhodPrepis(niz(vhod.text));
+    // NALOGA-97b: prepis izhoda se preveri PRED zvokom istega sporocila; varovalka tako zvoka tega sporocila sploh ne poslje.
+    const izhod = obj(sc.outputTranscription);
+    if (izhod && niz(izhod.text)) this.naIzhodPrepis(niz(izhod.text));
     const tok = obj(sc.modelTurn);
     const deli = Array.isArray(tok?.parts) ? (tok.parts as unknown[]) : [];
     for (const del of deli) {
       const podatki = obj(obj(del)?.inlineData);
       if (podatki && niz(podatki.data)) this.naIzhodZvok(niz(podatki.data));
     }
-    const izhod = obj(sc.outputTranscription);
-    if (izhod && niz(izhod.text)) this.naIzhodPrepis(niz(izhod.text));
     if (sc.turnComplete === true) this.naKonecObrata();
   }
 
