@@ -215,7 +215,7 @@ export function razcleniStanje(j: unknown): StanjeNaprave {
 }
 
 /**
- * Naloga 34: oblika preveriStanjeOddaljenegaRacunalnika (izberiRacunalnikZaNalogo, odv.preveriOddaljenega). Safeer Control pove
+ * Naloga 34: oblika preveriStanjeOddaljenegaRacunalnika (izid za zadnjaObremenitev, ki jo bere izberiRacunalnikZaNalogo). Safeer Control pove
  * obremenitev zadnje minute (getloadavg[0]), ne petih; pomnilnik v bajtih -> MB.
  */
 export function stanjeZaRazporejanje(s: StanjeNaprave | null): { dosegljiv: boolean; obremenitev5?: number; prostMb?: number; jedra?: number } {

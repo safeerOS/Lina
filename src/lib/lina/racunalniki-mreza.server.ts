@@ -8,7 +8,7 @@ import { obremenitevRacunalnika, type ObremenitevRacunalnika } from "./obremenit
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { connect as tlsConnect } from "node:tls";
-import { nizStanja } from "./kanal-claude.ts";
+import { idIzKljuca, idPripadaKljucu, nizOdstranitveRacunalnika, nizPotrditveRacunalnika, nizSeznanitveRacunalnika, nizStanja, preveriPodpisNaprave, veljavenKljucNaprave } from "./kanal-claude.ts";
 import { kljucReleja, type KljucReleja } from "./rele-lina.server.ts";
 
 export const DATOTEKA_MOJI_RACUNALNIKI = "moji-racunalniki.json";
@@ -17,6 +17,12 @@ export type SeznanjenRacunalnik = {
   id: string; // n-<16 hex>
   ime: string;
   odtis: string; // sha256 TLS cert fingerprint
+  /**
+   * NALOGA-102: javni kljuc drugega racunalnika (base64 SPKI, EC P-256), zapisan SAMO ob obojestranski seznanitvi s kodo. Z njim ta
+   * racunalnik sprejme podpisano poizvedbo /stanje in prosnjo za odstranitev - nic drugega (ni na seznamu naprav telefona). Brez kljuca
+   * je racunalnik »Ni seznanjen« (drug racunalnik tega ne pozna, zato bi bila vsaka preverba zavrnjena).
+   */
+  kljuc?: string;
   naslov?: string;
   vrata?: number;
   releId?: string;
@@ -107,18 +113,22 @@ export async function odstraniRacunalnik(id: string, dir?: string): Promise<Sezn
 
 /** Pot podpisane poizvedbe stanja na strezniku asistentke (asistent-streznik.server.ts `${POT}/stanje`). */
 export const POT_STANJA = "/api/asistent/v1/stanje";
+/** NALOGA-102: seznanitev in odstranitev med racunalniki (samo domace omrezje, ni v POTI_ODDALJENO). */
+export const POT_SEZNANI_RACUNALNIK = "/api/asistent/v1/racunalnik/seznani";
+export const POT_ODSTRANI_RACUNALNIK = "/api/asistent/v1/racunalnik/odstrani";
 const NAJVEC_ODGOVOR_STANJA = 64 * 1024;
 
 /**
  * Izid preverbe. `razlog` loci, kaj uporabnik vidi (naloga 96, R1-9a): prej je bila vsaka preverba »nedosegljiv«, ker je klic sel na
  * neobstojeco pot /stanje s sistemskimi korenskimi potrdili (samopodpisano potrdilo Line ni nikoli uspelo), odtis ni bil uporabljen.
+ *  - ni-seznanjen (NALOGA-102): seznanitve s kodo ni (zapis brez kljuca) ali je drug racunalnik ta racunalnik odstranil (403 ni_seznanjen);
  *  - odtis: odtis ni veljaven ali se ne ujema s potrdilom (zahteva NI poslana);
- *  - ni-dovoljenja: racunalnik odgovori s pravim potrdilom, a tega racunalnika nima na svojem seznamu naprav (403);
+ *  - ni-dovoljenja: racunalnik nas pozna, a je podpis zavrnil (ura se razlikuje za vec kot 2 min, ponovljen niz, podpis pred zagonom);
  *  - rele: samo prek Global Linka - preverba stanja prek releja med racunalniki ni izvedena, zato stanje ni znano (ne »nedosegljiv«).
  */
 export type StanjeOddaljenega = {
   dosegljiv: boolean;
-  razlog?: "brez-naslova" | "rele" | "odtis" | "nedosegljiv" | "ni-dovoljenja" | "odgovor";
+  razlog?: "brez-naslova" | "rele" | "odtis" | "nedosegljiv" | "ni-dovoljenja" | "ni-seznanjen" | "odgovor";
   obremenitev5?: number;
   prostMb?: number;
   jedra?: number;
@@ -131,15 +141,67 @@ export function normirajOdtis(o: unknown): string | null {
   return /^[0-9a-f]{64}$/.test(h) ? h : null;
 }
 
+type IzidPripete = { status: number; data: unknown } | { napaka: "odtis" | "nedosegljiv" | "odgovor" };
+
+/**
+ * En zahtevek na streznik asistentke drugega racunalnika. TLS je pripet na odtis lista (samopodpisano potrdilo): potrdilo se primerja v
+ * konstantnem casu PRED pisanjem zahteve, ob neujemanju ne odide nic. Odgovor najvec 64 KiB, rok skupaj za povezavo in odgovor.
+ */
+function pripetaZahteva(cilj: { naslov: string; vrata?: number }, odtis: string, metoda: "GET" | "POST", pot: string, telo: unknown, timeoutMs: number): Promise<IzidPripete> {
+  return new Promise((ok) => {
+    let konec = false;
+    const v = tlsConnect({ host: cilj.naslov.replace(/^\[|\]$/g, ""), port: cilj.vrata || 8446, rejectUnauthorized: false, minVersion: "TLSv1.2" });
+    const koncaj = (izid: IzidPripete) => {
+      if (konec) return;
+      konec = true;
+      clearTimeout(rok);
+      v.destroy();
+      ok(izid);
+    };
+    const rok = setTimeout(() => koncaj({ napaka: "nedosegljiv" }), timeoutMs);
+    v.on("error", () => koncaj({ napaka: "nedosegljiv" }));
+    v.once("secureConnect", () => {
+      // samopodpisano potrdilo: zaupa se samo pripetemu odtisu lista (primerjava v konstantnem casu), sicer se nic ne poslje
+      const a = Buffer.from(String(v.getPeerCertificate()?.fingerprint256 ?? "").replace(/:/g, "").toLowerCase());
+      const b = Buffer.from(odtis);
+      if (a.length !== b.length || !timingSafeEqual(a, b)) return koncaj({ napaka: "odtis" });
+      const vsebina = telo === undefined ? null : Buffer.from(JSON.stringify(telo), "utf8");
+      const glave: Record<string, string | number> = { accept: "application/json", host: "lina" };
+      if (vsebina) { glave["content-type"] = "application/json"; glave["content-length"] = vsebina.length; }
+      const z = httpRequest({ createConnection: () => v, method: metoda, path: pot, headers: glave }, (res) => {
+        const kosi: Buffer[] = [];
+        let n = 0;
+        res.on("data", (d: Buffer) => {
+          n += d.length;
+          if (n > NAJVEC_ODGOVOR_STANJA) return koncaj({ napaka: "odgovor" });
+          kosi.push(d);
+        });
+        res.on("error", () => koncaj({ napaka: "nedosegljiv" }));
+        res.on("end", () => {
+          let data: unknown = null;
+          try { data = JSON.parse(Buffer.concat(kosi).toString("utf8")); } catch { data = null; }
+          koncaj({ status: res.statusCode ?? 0, data });
+        });
+      });
+      z.on("error", () => koncaj({ napaka: "nedosegljiv" }));
+      z.end(vsebina ?? undefined);
+    });
+  });
+}
+
+const kodaNapake = (data: unknown) => (data && typeof data === "object" ? (data as { napaka?: unknown }).napaka : undefined);
+
 /**
  * Preveri obremenitev oddaljenega racunalnika prek podpisane poizvedbe POT_STANJA (kot telefon: niz nizStanja, podpis s kljucem tega
  * racunalnika - kljuc Line za rele, id iz kljuca). TLS je pripet na shranjeni odtis: potrdilo se preveri PRED pisanjem zahteve.
+ * NALOGA-102: brez seznanitve (ni kljuca drugega racunalnika) ni omrezja - drug racunalnik nas ne pozna, izid je »ni-seznanjen«.
  */
 export async function preveriStanjeOddaljenegaRacunalnika(
   r: SeznanjenRacunalnik,
   timeoutMs = 5000,
   odv: { dir?: string; kljuc?: KljucReleja } = {}
 ): Promise<StanjeOddaljenega> {
+  if (!r.kljuc) return { dosegljiv: false, razlog: "ni-seznanjen" };
   if (!r.naslov) return { dosegljiv: false, razlog: r.releId ? "rele" : "brez-naslova" };
   const odtis = normirajOdtis(r.odtis);
   if (!odtis) return { dosegljiv: false, razlog: "odtis" };
@@ -150,60 +212,167 @@ export async function preveriStanjeOddaljenegaRacunalnika(
   const enkratni = randomBytes(16).toString("base64url");
   const podpis = kljuc.podpisi(Buffer.from(nizStanja(kljuc.id, cas, enkratni), "utf8"));
   const poizvedba = new URLSearchParams({ posiljatelj: kljuc.id, cas: String(cas), enkratni, podpis }).toString();
+  const izid = await pripetaZahteva({ naslov: r.naslov, vrata: r.vrata }, odtis, "GET", `${POT_STANJA}?${poizvedba}`, undefined, timeoutMs);
+  if ("napaka" in izid) return { dosegljiv: false, razlog: izid.napaka };
+  if (izid.status === 403 && kodaNapake(izid.data) === "ni_seznanjen") return { dosegljiv: false, razlog: "ni-seznanjen" };
+  if (izid.status === 401 || izid.status === 403) return { dosegljiv: false, razlog: "ni-dovoljenja" };
+  if (izid.status !== 200 || !izid.data || typeof izid.data !== "object") return { dosegljiv: false, razlog: "odgovor" };
+  const rac = (izid.data as { racunalnik?: { obremenitev5?: unknown; prostMb?: unknown; jedra?: unknown } }).racunalnik;
+  const st = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
+  return { dosegljiv: true, obremenitev5: st(rac?.obremenitev5), prostMb: st(rac?.prostMb), jedra: st(rac?.jedra) };
+}
 
-  return new Promise((ok) => {
-    let konec = false;
-    const v = tlsConnect({ host: r.naslov!.replace(/^\[|\]$/g, ""), port: r.vrata || 8446, rejectUnauthorized: false, minVersion: "TLSv1.2" });
-    const koncaj = (izid: StanjeOddaljenega) => {
-      if (konec) return;
-      konec = true;
-      clearTimeout(rok);
-      v.destroy();
-      ok(izid);
-    };
-    const rok = setTimeout(() => koncaj({ dosegljiv: false, razlog: "nedosegljiv" }), timeoutMs);
-    v.on("error", () => koncaj({ dosegljiv: false, razlog: "nedosegljiv" }));
-    v.once("secureConnect", () => {
-      // samopodpisano potrdilo: zaupa se samo pripetemu odtisu lista (primerjava v konstantnem casu), sicer se nic ne poslje
-      const a = Buffer.from(String(v.getPeerCertificate()?.fingerprint256 ?? "").replace(/:/g, "").toLowerCase());
-      const b = Buffer.from(odtis);
-      if (a.length !== b.length || !timingSafeEqual(a, b)) return koncaj({ dosegljiv: false, razlog: "odtis" });
-      const z = httpRequest({ createConnection: () => v, method: "GET", path: `${POT_STANJA}?${poizvedba}`, headers: { accept: "application/json", host: "lina" } }, (res) => {
-        const kosi: Buffer[] = [];
-        let n = 0;
-        res.on("data", (d: Buffer) => {
-          n += d.length;
-          if (n > NAJVEC_ODGOVOR_STANJA) return koncaj({ dosegljiv: false, razlog: "odgovor" });
-          kosi.push(d);
-        });
-        res.on("error", () => koncaj({ dosegljiv: false, razlog: "nedosegljiv" }));
-        res.on("end", () => {
-          if (res.statusCode === 401 || res.statusCode === 403) return koncaj({ dosegljiv: false, razlog: "ni-dovoljenja" });
-          let data: unknown = null;
-          try { data = JSON.parse(Buffer.concat(kosi).toString("utf8")); } catch { data = null; }
-          if (res.statusCode !== 200 || !data || typeof data !== "object") return koncaj({ dosegljiv: false, razlog: "odgovor" });
-          const rac = (data as { racunalnik?: { obremenitev5?: unknown; prostMb?: unknown; jedra?: unknown } }).racunalnik;
-          const st = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
-          koncaj({ dosegljiv: true, obremenitev5: st(rac?.obremenitev5), prostMb: st(rac?.prostMb), jedra: st(rac?.jedra) });
-        });
-      });
-      z.on("error", () => koncaj({ dosegljiv: false, razlog: "nedosegljiv" }));
-      z.end();
-    });
-  });
+// ------------------------------------------------------------------ NALOGA-102: seznanitev racunalnik <-> racunalnik
+
+/** Koda velja 10 min in samo enkrat; na mapo podatkov je odprta najvec ena (nova koda zamenja staro). */
+export const ROK_KODE_RACUNALNIKA_MS = 10 * 60_000;
+const PREDPONA_KODE = "lina-racunalnik-1.";
+const KODA_RAC = /^[A-Za-z0-9_-]{22}$/;
+const odprteKode = new Map<string, { koda: string; do: number }>();
+
+export type PodatkiKode = { naslov: string; vrata: number; odtis: string; koda: string };
+
+/** Naslov v kodi: ime gostitelja ali IP (kot dodajAliPosodobiRacunalnik), IPv6 v oglatih oklepajih. */
+const NASLOV = /^(?:[A-Za-z0-9-]{1,63}\.)*[A-Za-z0-9-]{1,63}$|^\[[0-9A-Fa-f:.]+\]$/;
+
+/**
+ * Lastnik na racunalniku B odpre kodo za seznanitev drugega racunalnika: niz za kopiranje (naslov, vrata, odtis potrdila B, enkratna
+ * koda 128 bitov). Kdor ima niz, se lahko v roku ENKRAT seznani - zato ga prikaze samo lastnik in velja 10 min.
+ */
+export function odpriKodoRacunalnika(root: string, streznik: { naslov: string; vrata: number; odtis: string }, zdaj = Date.now()): { niz: string; do: number } {
+  const odtis = normirajOdtis(streznik.odtis);
+  const naslov = streznik.naslov.includes(":") && !streznik.naslov.startsWith("[") ? `[${streznik.naslov}]` : streznik.naslov;
+  if (!odtis || !NASLOV.test(naslov) || !Number.isInteger(streznik.vrata) || streznik.vrata < 1 || streznik.vrata > 65535) {
+    throw new Error("Streznik asistentke na tem racunalniku ne tece ali nima veljavnega naslova.");
+  }
+  const koda = randomBytes(16).toString("base64url");
+  const doCasa = zdaj + ROK_KODE_RACUNALNIKA_MS;
+  odprteKode.set(resolveDataDir(root), { koda, do: doCasa });
+  const niz = PREDPONA_KODE + Buffer.from(JSON.stringify({ n: naslov, v: streznik.vrata, o: odtis, k: koda }), "utf8").toString("base64url");
+  return { niz, do: doCasa };
+}
+
+/** Razbere niz kode; vse, kar ni tocno take oblike, je null (niz pride od uporabnika, lahko je karkoli). */
+export function razberiKodoRacunalnika(niz: unknown): PodatkiKode | null {
+  if (typeof niz !== "string") return null;
+  const s = niz.trim();
+  if (!s.startsWith(PREDPONA_KODE) || s.length > 600) return null;
+  let p: unknown;
+  try { p = JSON.parse(Buffer.from(s.slice(PREDPONA_KODE.length), "base64url").toString("utf8")); } catch { return null; }
+  const x = p as { n?: unknown; v?: unknown; o?: unknown; k?: unknown } | null;
+  if (!x || typeof x !== "object" || typeof x.n !== "string" || !NASLOV.test(x.n)) return null;
+  if (!Number.isInteger(x.v) || (x.v as number) < 1 || (x.v as number) > 65535) return null;
+  const odtis = normirajOdtis(x.o);
+  if (!odtis || typeof x.k !== "string" || !KODA_RAC.test(x.k)) return null;
+  return { naslov: x.n, vrata: x.v as number, odtis, koda: x.k };
+}
+
+/** Porabi kodo (konstanten cas, enkratno, v roku). Klice se SINHRONO takoj po preverbi podpisa - dve hkratni prijavi: uspe ena. */
+export function porabiKodoRacunalnika(root: string, koda: unknown, zdaj = Date.now()): boolean {
+  const kljuc = resolveDataDir(root);
+  const o = odprteKode.get(kljuc);
+  if (!o || typeof koda !== "string") return false;
+  if (zdaj > o.do) { odprteKode.delete(kljuc); return false; }
+  const a = Buffer.from(koda);
+  const b = Buffer.from(o.koda);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
+  odprteKode.delete(kljuc);
+  return true;
+}
+
+/** Ali je koda odprta (za sprejem: preverba pred podpisom ne porabi kode; porabi jo sele porabiKodoRacunalnika). */
+export function kodaRacunalnikaOdprta(root: string, zdaj = Date.now()): boolean {
+  const o = odprteKode.get(resolveDataDir(root));
+  return !!o && zdaj <= o.do;
+}
+
+/** Kljuc seznanjenega racunalnika za id (streznik z njim preveri /stanje in /racunalnik/odstrani); samo zapis s kljucem, ki pripada id. */
+export async function kljucSeznanjenegaRacunalnika(id: string, dir?: string): Promise<string | undefined> {
+  const r = (await preberiSeznanjeneRacunalnike(dir)).find((x) => x.id === id && typeof x.kljuc === "string");
+  return r?.kljuc && idPripadaKljucu(id, r.kljuc) ? r.kljuc : undefined;
+}
+
+export class NapakaSeznanitveRacunalnika extends Error {
+  readonly razlog: "koda" | "odtis" | "nedosegljiv" | "zavrnjeno" | "odgovor" | "kljuc";
+  constructor(razlog: NapakaSeznanitveRacunalnika["razlog"], sporocilo: string) {
+    super(sporocilo);
+    this.razlog = razlog;
+  }
 }
 
 /**
- * Razdelitev dela (Naloga 34, tocka 3 in 4):
- * Ce je lokalni racunalnik preobremenjen (load na jedro > 1.25 ali obremenitev5 >= 5),
- * poisce najmanj obremenjen oddaljen racunalnik z dovoljenjem za predajo in vsaj 1500 MB prostega RAM-a.
+ * Racunalnik A (lastnik je prilepil kodo B): podpisana prijava na B po pripetem TLS (odtis iz kode, nikoli iz povezave). B ob uspehu
+ * zapise A s kljucem in vrne svoj kljuc s podpisom; A preveri, da kljuc pripada id-ju in da je podpis veljaven, nato zapise B.
+ * `lastni`: odtis in vrata streznika asistentke TEGA racunalnika (B ju potrebuje za preverbo stanja A).
+ */
+export async function seznaniZRacunalnikom(
+  niz: unknown,
+  lastni: { odtis: string; vrata: number; ime: string },
+  odv: { dir?: string; kljuc?: KljucReleja; timeoutMs?: number } = {}
+): Promise<SeznanjenRacunalnik[]> {
+  const k = razberiKodoRacunalnika(niz);
+  if (!k) throw new NapakaSeznanitveRacunalnika("koda", "Koda ni prava koda za seznanitev racunalnika.");
+  const lastniOdtis = normirajOdtis(lastni.odtis);
+  if (!lastniOdtis) throw new NapakaSeznanitveRacunalnika("odtis", "Streznik asistentke na tem racunalniku ne tece.");
+  if (lastniOdtis === k.odtis) throw new NapakaSeznanitveRacunalnika("koda", "To je koda tega racunalnika.");
+  const kljuc = odv.kljuc ?? (await kljucReleja(resolveDataDir(odv.dir)));
+  const cas = Date.now();
+  const enkratni = randomBytes(16).toString("base64url");
+  const ime = lastni.ime;
+  const podpis = kljuc.podpisi(Buffer.from(nizSeznanitveRacunalnika(k.koda, kljuc.id, kljuc.javni, lastniOdtis, lastni.vrata, ime, cas, enkratni), "utf8"));
+  const izid = await pripetaZahteva({ naslov: k.naslov, vrata: k.vrata }, k.odtis, "POST", POT_SEZNANI_RACUNALNIK,
+    { koda: k.koda, id: kljuc.id, kljuc: kljuc.javni, odtis: lastniOdtis, vrata: lastni.vrata, ime, cas, enkratni, podpis }, odv.timeoutMs ?? 8000);
+  if ("napaka" in izid) {
+    throw new NapakaSeznanitveRacunalnika(izid.napaka, izid.napaka === "odtis" ? "Odtis potrdila drugega racunalnika se ne ujema s kodo." : "Drugi racunalnik ni dosegljiv.");
+  }
+  if (izid.status === 401 || izid.status === 403) throw new NapakaSeznanitveRacunalnika("zavrnjeno", "Drugi racunalnik je kodo zavrnil (napacna, ze uporabljena ali potekla koda).");
+  const d = izid.data as { id?: unknown; kljuc?: unknown; ime?: unknown; podpis?: unknown } | null;
+  if (izid.status !== 200 || !d || typeof d !== "object") throw new NapakaSeznanitveRacunalnika("odgovor", "Drugi racunalnik ni vrnil potrditve.");
+  if (typeof d.id !== "string" || !veljavenKljucNaprave(d.kljuc) || !idPripadaKljucu(d.id, d.kljuc) || d.id !== idIzKljuca(d.kljuc)
+    || typeof d.ime !== "string" || !d.ime.trim() || d.ime.length > 60 || /[\u0000-\u001f\u007f-\u009f]|\p{Cf}/u.test(d.ime)
+    || !preveriPodpisNaprave(d.kljuc, nizPotrditveRacunalnika(k.koda, kljuc.id, d.id, d.kljuc, d.ime), d.podpis)) {
+    throw new NapakaSeznanitveRacunalnika("kljuc", "Kljuc drugega racunalnika ni veljaven.");
+  }
+  return dodajAliPosodobiRacunalnik({ id: d.id, ime: d.ime.trim(), odtis: k.odtis, naslov: k.naslov, vrata: k.vrata, kljuc: d.kljuc, dovoliPredajo: true }, odv.dir);
+}
+
+/**
+ * Odstranitev seznanitve: najprej podpisana prosnja drugemu racunalniku (ta nas odstrani s svojega seznama), nato odstranitev tu - vedno,
+ * tudi ce drugi ni dosegljiv (`obvescen: false`: tam ostanemo zapisani, a nas ta racunalnik ne sprejme vec; drugi nas vidi kot »Ni seznanjen«).
+ */
+export async function odstraniSeznanitevRacunalnika(
+  id: string,
+  odv: { dir?: string; kljuc?: KljucReleja; timeoutMs?: number } = {}
+): Promise<{ racunalniki: SeznanjenRacunalnik[]; obvescen: boolean }> {
+  const r = (await preberiSeznanjeneRacunalnike(odv.dir)).find((x) => x.id === id);
+  let obvescen = false;
+  const odtis = normirajOdtis(r?.odtis);
+  if (r?.kljuc && r.naslov && odtis) {
+    const kljuc = odv.kljuc ?? (await kljucReleja(resolveDataDir(odv.dir)).catch(() => null));
+    if (kljuc) {
+      const cas = Date.now();
+      const enkratni = randomBytes(16).toString("base64url");
+      const podpis = kljuc.podpisi(Buffer.from(nizOdstranitveRacunalnika(kljuc.id, cas, enkratni), "utf8"));
+      const izid = await pripetaZahteva({ naslov: r.naslov, vrata: r.vrata }, odtis, "POST", POT_ODSTRANI_RACUNALNIK,
+        { posiljatelj: kljuc.id, cas, enkratni, podpis }, odv.timeoutMs ?? 5000);
+      obvescen = !("napaka" in izid) && izid.status === 200;
+    }
+  }
+  return { racunalniki: await odstraniRacunalnik(id, odv.dir), obvescen };
+}
+
+/** Meritev, starejsa od tega, ni podlaga za izbiro (drug racunalnik je medtem lahko zaseden ali ugasnjen). */
+export const NAJSTAREJSA_MERITEV_MS = 2 * 60_000;
+
+/**
+ * Razdelitev dela (Naloga 34, tocka 3 in 4; NALOGA-102 tocka 4):
+ * Ce je lokalni racunalnik preobremenjen (load na jedro > 1.25 ali obremenitev5 >= 5), izbere najmanj obremenjen SEZNANJEN racunalnik
+ * (s kljucem) z dovoljenjem za predajo in vsaj 1500 MB prostega RAM-a - iz shranjene zadnje meritve (preveriOddaljeneRacunalnikeFn),
+ * brez novih omreznih klicev. Meritev brez obremenitve ali starejsa od NAJSTAREJSA_MERITEV_MS ne steje (ni »najmanj obremenjen«).
  */
 export async function izberiRacunalnikZaNalogo(
   dir?: string,
-  odv: {
-    lokalnaObremenitev?: () => ObremenitevRacunalnika;
-    preveriOddaljenega?: typeof preveriStanjeOddaljenegaRacunalnika;
-  } = {}
+  odv: { lokalnaObremenitev?: () => ObremenitevRacunalnika; zdaj?: number } = {}
 ): Promise<{ cilj: "lokalno" | "oddaljeno"; racunalnik?: SeznanjenRacunalnik; razlog: string }> {
   const lokalni = (odv.lokalnaObremenitev ?? obremenitevRacunalnika)();
   const jedra = lokalni.jedra ?? 1;
@@ -218,27 +387,26 @@ export async function izberiRacunalnikZaNalogo(
   }
 
   const racunalniki = await preberiSeznanjeneRacunalnike(dir);
-  const kandidati = racunalniki.filter((r) => r.dovoliPredajo !== false);
+  const kandidati = racunalniki.filter((r) => r.dovoliPredajo !== false && !!r.kljuc);
 
   if (kandidati.length === 0) {
     return { cilj: "lokalno", razlog: "Lokalni racunalnik je obremenjen, vendar ni drugih seznanjenih racunalnikov z dovoljenjem za predajo." };
   }
 
+  const zdaj = odv.zdaj ?? Date.now();
   let najboljsi: SeznanjenRacunalnik | null = null;
   let najmanjsiLoadNaJedro = Infinity;
 
-  const preveri = odv.preveriOddaljenega ?? preveriStanjeOddaljenegaRacunalnika;
-
   for (const k of kandidati) {
-    const st = await preveri(k, 5000, { dir });
-    if (!st.dosegljiv) continue;
+    const st = k.zadnjaObremenitev;
+    if (!st || !st.dosegljiv) continue;
+    const ob = Date.parse(st.preverjenoOb);
+    if (!Number.isFinite(ob) || ob > zdaj + 5_000 || zdaj - ob > NAJSTAREJSA_MERITEV_MS) continue;
     // naloga 96: brez izmerjene obremenitve racunalnik ni »najmanj obremenjen« (prej je manjkajoca vrednost stela kot 0)
     if (st.obremenitev5 === undefined) continue;
     if (st.prostMb !== undefined && st.prostMb < 1500) continue; // Premalo prostega RAM-a
 
-    const kJedra = st.jedra ?? 1;
-    const kLoad = st.obremenitev5 ?? 0;
-    const kLoadNaJedro = kLoad / kJedra;
+    const kLoadNaJedro = st.obremenitev5 / (st.jedra ?? 1);
 
     if (kLoadNaJedro < najmanjsiLoadNaJedro && kLoadNaJedro < loadNaJedro) {
       najmanjsiLoadNaJedro = kLoadNaJedro;
@@ -254,7 +422,7 @@ export async function izberiRacunalnikZaNalogo(
     };
   }
 
-  return { cilj: "lokalno", razlog: "Vsi oddaljeni racunalniki so nedosegljivi ali bolj obremenjeni kot lokalni." };
+  return { cilj: "lokalno", razlog: "Vsi oddaljeni racunalniki so nedosegljivi, brez sveze meritve ali bolj obremenjeni kot lokalni." };
 }
 
 /**

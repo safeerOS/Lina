@@ -10,6 +10,7 @@ import {
   izberiRacunalnikZaNalogo,
   uskladiKljuceZDrugimiRacunalniki,
   type SeznanjenRacunalnik,
+  posodobiRacunalnike,
 } from "./racunalniki-mreza.server.ts";
 
 test("Naloga 34: shranjevanje, dodajanje in odstranjevanje seznanjenih racunalnikov", async () => {
@@ -72,13 +73,19 @@ test("Naloga 34: razdelitev dela po obremenitvi - preobremenjen lokalni racunaln
       dovoliPredajo: true,
     }, dir);
 
+    // NALOGA-102: izbira bere shranjeno zadnjo meritev (brez omrezja) in samo seznanjene racunalnike (s kljucem)
+    const zdaj = Date.parse("2026-11-30T10:00:00Z");
+    const preverjenoOb = new Date(zdaj - 30_000).toISOString();
+    await posodobiRacunalnike((sez) => sez.map((r) => ({
+      ...r,
+      kljuc: "kljuc-" + r.id,
+      zadnjaObremenitev: r.id === "n-pc-tezak"
+        ? { dosegljiv: true, jedra: 4, obremenitev5: 4.0, prostMb: 4000, preverjenoOb }
+        : { dosegljiv: true, jedra: 4, obremenitev5: 0.8, prostMb: 6000, preverjenoOb },
+    })), dir);
     const izbira = await izberiRacunalnikZaNalogo(dir, {
       lokalnaObremenitev: () => ({ ime: "Glavni PC", jedra: 4, obremenitev5: 6.0, prostMb: 4000 }), // obremenitev 1.5/jedro > 1.25
-      preveriOddaljenega: async (r) => {
-        if (r.id === "n-pc-tezak") return { dosegljiv: true, jedra: 4, obremenitev5: 4.0, prostMb: 4000 };
-        if (r.id === "n-pc-lahek") return { dosegljiv: true, jedra: 4, obremenitev5: 0.8, prostMb: 6000 };
-        return { dosegljiv: false };
-      },
+      zdaj,
     });
 
     assert.equal(izbira.cilj, "oddaljeno");
@@ -100,13 +107,17 @@ test("Naloga 34: razdelitev dela preskoci oddaljen racunalnik s premalo RAM-a (<
       dovoliPredajo: true,
     }, dir);
 
+    await posodobiRacunalnike((sez) => sez.map((r) => ({
+      ...r,
+      kljuc: "kljuc-" + r.id,
+      zadnjaObremenitev: { dosegljiv: true, jedra: 4, obremenitev5: 0.1, prostMb: 800, preverjenoOb: new Date().toISOString() }, // < 1500 MB
+    })), dir);
     const izbira = await izberiRacunalnikZaNalogo(dir, {
       lokalnaObremenitev: () => ({ ime: "Glavni PC", jedra: 4, obremenitev5: 6.0, prostMb: 4000 }),
-      preveriOddaljenega: async () => ({ dosegljiv: true, jedra: 4, obremenitev5: 0.1, prostMb: 800 }), // < 1500 MB
     });
 
     assert.equal(izbira.cilj, "lokalno");
-    assert.match(izbira.razlog, /nedosegljivi ali bolj obremenjeni/);
+    assert.match(izbira.razlog, /nedosegljivi, brez sveze meritve ali bolj obremenjeni/);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
