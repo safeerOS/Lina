@@ -14,6 +14,7 @@ import * as rt from "./razvojni-tok.server.ts";
 import { jePrehodnaNapakaZamenjave, jeZasedenoUstvarjanje } from "./platforma.server.ts";
 import { readJsonFile, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { readFile } from "node:fs/promises";
+import { razvrstiDejanje } from "./vprasanja-agentov.ts";
 
 const g = (cwd: string, ...a: string[]) =>
   execFileSync("git", ["-c", "user.name=P", "-c", "user.email=p@example.invalid", "-c", "commit.gpgsign=false", ...a], { cwd, encoding: "utf8" }).trim();
@@ -84,5 +85,21 @@ describe("NALOGA-97: zamenjava datoteke in kljucavnica na Windows", () => {
     await bralec;
     assert.deepEqual(napake, []);
     assert.deepEqual(await readJsonFile(dir, "s.json"), { i: 300 });
+  });
+});
+
+describe("NALOGA-97: oznaka »nastavitve« za poti Windows", () => {
+  it("pisanje v .git, .claude, CLAUDE.md, package.json s potjo Windows (»\\«, velike crke, pika na koncu) je »nastavitve«; navadna datoteka ni", () => {
+    const nast = (orodje: string, vnos: Record<string, unknown>) => razvrstiDejanje(orodje, vnos, "C:\\p").razlogi.includes("nastavitve");
+    for (const p of ["C:\\p\\.git\\hooks\\pre-commit", "C:\\p\\.claude\\settings.json", "C:\\p\\.GIT\\config", "C:\\p\\.git.\\hooks\\x", "C:\\p\\.vscode\\tasks.json"]) {
+      assert.equal(nast("Write", { file_path: p }), true, p);
+    }
+    for (const p of ["C:\\p\\CLAUDE.md", "C:\\p\\claude.md", "C:\\p\\AGENTS.md ", "C:\\p\\package.json", "C:\\p\\.mcp.json"]) {
+      assert.equal(nast("zapisi_datoteko", { pot: p, vsebina: "x" }), true, p);
+    }
+    assert.equal(nast("Write", { file_path: "C:\\p\\opis.md" }), false);
+    assert.equal(nast("zapisi_datoteko", { pot: "C:\\p\\gitignore-opis.md", vsebina: "x" }), false);
+    // Linux pricakovanja ostanejo (vprasanja-agentov.test.ts)
+    assert.equal(nast("Write", { file_path: "/dom/projekt/.git/hooks/pre-commit" }), true);
   });
 });

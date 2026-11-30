@@ -80,7 +80,9 @@ const ZNANA_DRUGA = new Set(["TodoWrite", "Task", "ExitPlanMode", "ustvari_opomn
 const ORKESTRATOR_SPLET = new Set(["isci_splet", "preberi_stran", "ustvari_sliko"]);
 const IZVRSLJIVO = /\.(?:sh|bash|zsh|fish|ps1|psm1|bat|cmd|exe|com|py|js|mjs|cjs|ts|tsx|jsx|rb|pl|php|jar|desktop|service)$|(?:^|[\\/])(?:Makefile|Dockerfile|Justfile)$/i;
 /** Pisanje sem spremeni, kako se agent ali git obnasata pozneje (kljuke, pravila, MCP), zato je vedno nevarno. */
-const NASTAVITVENE = /(^|\/)(\.claude|\.git|\.vscode|\.husky)(\/|$)|(^|\/)(\.mcp\.json|CLAUDE\.md|AGENTS\.md|\.envrc|package\.json)$/;
+// NALOGA-97: locilo »/« ali »\« (path.normalize na Windows da »\«; prej na Windows nobena pot ni bila »nastavitve«), brez razlikovanja
+// velikih crk in s pikami/presledki na koncu imena (NTFS ».git. « odpre .git). Na Linuxu je to strozje (vec oznak), nikoli manj.
+const NASTAVITVENE = /(^|[\\/])(\.claude|\.git|\.vscode|\.husky)[. ]*([\\/]|$)|(^|[\\/])(\.mcp\.json|CLAUDE\.md|AGENTS\.md|\.envrc|package\.json)[. ]*$/i;
 
 /** Ali je absolutna pot (po zapisu, normalize) v delovni mapi. */
 function vMapi(p: string, delovna: string): boolean {
