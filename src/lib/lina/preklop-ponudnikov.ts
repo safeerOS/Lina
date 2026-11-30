@@ -166,7 +166,7 @@ export type IzidVerige<K, T> = { rezultat: T; izbran: K; indeks: number; preklop
 export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica>(
   veriga: readonly K[],
   klic: (m: K) => Promise<T>,
-  o: { ponovitevMs?: number; dnevnik?: (vrstica: string) => void; samoDostop?: boolean; namen?: NamenKlica } = {},
+  o: { ponovitevMs?: number; dnevnik?: (vrstica: string) => void; samoDostop?: boolean; namen?: NamenKlica; brezPreskoka?: boolean } = {},
 ): Promise<IzidVerige<K, T> | null> {
   if (!veriga.length) return null;
   const mocPrvega = oceniModel(veriga[0]!.provider, veriga[0]!.model).moc;
@@ -175,7 +175,7 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
   const preskoceni: K[] = [];
   // NALOGA-100a: klic (tajnica) z VSEMI nedelujocimi ostane kot prej (brez odgovora bi bil klic slabsi); pogovor ima svoje zasilne poti
   const namen = o.namen;
-  const zdravje = namen !== undefined && (namen === "pogovor" || veriga.some((m) => !stanjeNedelujocega(namen, m)));
+  const zdravje = namen !== undefined && !o.brezPreskoka;
   let vsiDostop = true;
   let zadnji: { r: T; m: K; i: number } | null = null;
   for (let i = 0; i < veriga.length; i++) {
@@ -216,7 +216,11 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
   // vsi so bili izloceni (npr. en sam kljuc): en pravi poskus prvega, da se popravljen kljuc ali prijava pozna takoj
   if (!zadnji) {
     // pogovor: nedelujocega ne klice niti zasilno (klicatelj ima svoje nadomestne poti in pove vzrok)
-    if (zdravje && namen === "pogovor" && preskoceni.length) return null;
+    if (zdravje && preskoceni.length) {
+      if (namen !== "klic") return null;
+      // klic (tajnica): po preskoku ni nikogar za klic - kot pred zdravjem (izid se zabelezi, uspeh model vrne)
+      return klicPoVerigi(veriga, klic, { ...o, brezPreskoka: true });
+    }
     const m = veriga[0]!;
     const k = kljucIzlocitve(m);
     if (ura() - (zadnjiPraviPoskus.get(k) ?? -Infinity) < RAZMIK_PRAVEGA_POSKUSA_MS) return null;
@@ -282,7 +286,8 @@ export function zabeleziIzidModela(namen: NamenKlica, m: Kandidat, r: IzidKlica)
     zdravjeModelov.delete(k);
     return;
   }
-  if (vrstaNapake(r) === "dostop") return;
+  // samo rok, 5xx, 429 (omejitev) in prevelik vhod (izpit 30. 11.); dostop ureja izlocitev, meja porabe in druge napake niso »model ne dela«
+  if (vrstaNapake(r) !== "prehodna" && !JE_PREVELIK_VHOD.test(r.sporocilo ?? "")) return;
   const z = zdravjeModelov.get(k) ?? { zaporedne: 0 };
   z.zaporedne++;
   if (z.zaporedne >= NAPAK_DO_ODKLOPA) Object.assign(z, { od: ura(), poskus: undefined, vzrok: razlogNapakeModela(r), vzrokEn: razlogNapakeModela(r, true) });

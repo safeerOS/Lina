@@ -46,12 +46,10 @@ export function zaznajProgramerskoNalogo(besedilo: string): ZaznanaNaloga | null
   const b = besedilo.trim();
   if (!GLAGOL.test(b) || !TS_JS.test(b) || !PREIZKUSI.test(b)) return null;
   if (DRUG_JEZIK.test(b) && !TS_JS.test(b)) return null;
-  // prva absolutna pot ali ~/..., ki ni pot do datoteke s kodo (tista je ime datoteke, ne mapa)
-  for (const m of b.matchAll(/(?:^|[\s"'«»(])((?:~\/|\/)[^\s"'«»(),;]+)/g)) {
-    const p = m[1]!.replace(/[.:!?]+$/, "");
-    if (!/\.(?:ts|mts|js|mjs|cjs|json|md)$/i.test(p)) return { mapa: p };
-  }
-  return { mapa: null };
+  // svetovalec: pot do datoteke s kodo = naloga o OBSTOJECI kodi (ne nova mapa) -> stara pot; sicer prva absolutna pot ali ~/... je mapa
+  const poti = [...b.matchAll(/(?:^|[\s"'«»(])((?:~\/|\/)[^\s"'«»(),;]+)/g)].map((m) => m[1]!.replace(/[.:!?]+$/, ""));
+  if (poti.some((p) => /\.(?:ts|mts|tsx|js|mjs|cjs|jsx)$/i.test(p))) return null;
+  return { mapa: poti[0] ?? null };
 }
 
 export type Meje = { prepovedane: string[]; podatki: string };
@@ -85,8 +83,15 @@ const cas = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Lj
  * Vrne napako za lastnika (nic ni ustvarjeno), ce mapa tem pogojem ne ustreza.
  */
 export async function pripraviMapo(zaznana: ZaznanaNaloga, o: { dom?: string; meje: Meje; zdaj?: Date }): Promise<{ ok: true; mapa: string } | { ok: false; sporocilo: string }> {
-  const dom = path.resolve(o.dom ?? homedir());
-  const zelena = zaznana.mapa === null ? path.join(dom, "Lina-naloge", cas(o.zdaj ?? new Date())) : zaznana.mapa.startsWith("~/") ? path.join(dom, zaznana.mapa.slice(2)) : zaznana.mapa;
+  // svetovalec: kanonicen dom (dom ali delovna mapa prek simbolne povezave sicer zavrne vsako mapo)
+  const dom = await realpath(path.resolve(o.dom ?? homedir())).catch(() => path.resolve(o.dom ?? homedir()));
+  // »..« in kontrolni znaki na SUROVI poti (path.join spodaj bi »..« normaliziral)
+  if (zaznana.mapa !== null && (/[\u0000-\u001f\u007f]/.test(zaznana.mapa) || zaznana.mapa.split(/[\\/]+/).includes(".."))) {
+    return { ok: false, sporocilo: `Mape »${zaznana.mapa}« ne uporabim za samostojno izvedbo: pot mora biti absolutna, brez »..«. Nalogo izvedem sama v novi ali prazni mapi pod domačo mapo; drugo mapo potrdite vi.` };
+  }
+  const domZapis = path.resolve(o.dom ?? homedir());
+  const podana = zaznana.mapa?.startsWith(`${domZapis}/`) ? path.join(dom, zaznana.mapa.slice(domZapis.length + 1)) : zaznana.mapa;
+  const zelena = podana === null || podana === undefined ? path.join(dom, "Lina-naloge", cas(o.zdaj ?? new Date())) : podana.startsWith("~/") ? path.join(dom, podana.slice(2)) : podana;
   const zavrni = (zakaj: string) => ({ ok: false as const, sporocilo: `Mape »${zelena}« ne uporabim za samostojno izvedbo: ${zakaj}. Nalogo izvedem sama v novi ali prazni mapi pod domačo mapo (npr. ${path.join(dom, "Lina-naloge")}); drugo mapo potrdite vi.` });
   if (!path.isAbsolute(zelena) || /[\u0000-\u001f\u007f]/.test(zelena) || zelena.split(/[\\/]+/).includes("..")) return zavrni("pot mora biti absolutna, brez »..«");
   const mapa = path.normalize(zelena);

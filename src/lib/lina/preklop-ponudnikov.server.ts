@@ -63,7 +63,8 @@ export async function verigaKlica(dir?: string): Promise<Mozgani[]> {
 /** Prvi neizloceni v verigi klica (za poti, ki model izberejo enkrat, npr. osebno razumevanje). */
 export async function mozganiKlica(dir?: string): Promise<Mozgani | null> {
   const v = await verigaKlica(dir);
-  return v.find((m) => !jeIzlocen(m)) ?? v[0] ?? null;
+  // NALOGA-100a: najprej preverjeno delujoc (ne izlocen in ne nedelujoc za klic), sicer kot prej
+  return v.find((m) => !jeIzlocen(m) && !stanjeNedelujocega("klic", m)) ?? v.find((m) => !jeIzlocen(m)) ?? v[0] ?? null;
 }
 
 export type IzidPreklopa = RezultatPonudnika & { mozgani?: Mozgani; preklop?: boolean; novaIzlocitev?: Mozgani[]; preskoceni?: Mozgani[] };

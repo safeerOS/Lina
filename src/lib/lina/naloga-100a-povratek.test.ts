@@ -158,6 +158,28 @@ describe("DOPOLNILO 3: nedelujocega modela Lina ne klice ob vsakem sporocilu", (
     assert.equal(izid?.rezultat.ok, true);
   });
 
+  it("svetovalec: steje samo rok, 5xx, 429 omejitev in prevelik vhod - ne meja porabe in ne druge napake", () => {
+    const m = { provider: "claude" as const, model: "claude-opus-5-5" };
+    for (const r of [{ ok: false, sporocilo: "Dosežena je dnevna meja.", vzrok: "meja-porabe" }, { ok: false, sporocilo: "Ponudnik je zavrnil klic (400)." }]) {
+      for (let i = 0; i < NAPAK_DO_ODKLOPA + 1; i++) zabeleziIzidModela("pogovor", m, r);
+      assert.equal(stanjeNedelujocega("pogovor", m), null, r.sporocilo);
+    }
+    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("pogovor", m, { ok: false, sporocilo: "Ponudnik je zavrnil klic (503)." });
+    assert.equal(stanjeNedelujocega("pogovor", m)?.vzrok, "napaka 503");
+  });
+
+  it("svetovalec: klic z mocnim nedelujocim in sibkejsim zdravim - klic se zgodi (kot prej), uspeh pocisti oznako", async () => {
+    const mocni = { provider: "claude" as const, model: "claude-opus-5-5", key: "a" };
+    const sibki = { provider: "gemini" as const, model: "gemini-3.8-flash", key: "b" };
+    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("klic", mocni, { ok: false, sporocilo: "(503)" });
+    const klicani: string[] = [];
+    const izid = await klicPoVerigi([mocni, sibki], async (m) => (klicani.push(m.model), { ok: true }), { samoDostop: true, namen: "klic" });
+    assert.ok(izid, "klic ni ostal brez odgovora");
+    assert.equal(izid.rezultat.ok, true);
+    assert.deepEqual(klicani, ["claude-opus-5-5"], "nikoli tiho sibkejsi; kot pred zdravjem");
+    assert.equal(stanjeNedelujocega("klic", mocni), null, "uspeh je zabelezen");
+  });
+
   it("pogovor: nedelujoc v pogovoru ostane v uporabi za agente in klice (zdravje po namenu)", () => {
     const m = { provider: "omniroute" as const, model: "ddgw/claude-haiku-4-5" };
     for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("pogovor", m, { ok: false, sporocilo: "Ponudnik je zavrnil klic (429): vhod je prevelik za model (ERR_INPUT_LIMIT)." });

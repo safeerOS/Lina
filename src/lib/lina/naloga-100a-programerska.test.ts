@@ -136,6 +136,8 @@ describe("zaznava: obe lastnikovi besedili sta programerska naloga, ne iskanje p
     assert.equal(zaznajProgramerskoNalogo("Naredi mi preizkus znanja za modul 3."), null);
     assert.equal(zaznajProgramerskoNalogo("Write a test plan for the login module."), null);
     assert.equal(zaznajProgramerskoNalogo("Napiši povzetek o latest TypeScript izdaji."), null);
+    // svetovalec: naloga o OBSTOJECI datoteki ne tece v novi prazni mapi z izmisljeno kodo
+    assert.equal(zaznajProgramerskoNalogo("Napiši preizkuse z node:test za /x/projekt/src/racun.ts in jih zaženi."), null);
   });
 });
 
@@ -304,7 +306,7 @@ describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/b
     writeFileSync(skrivnost, "ZASEBNO-100a");
     const p = await pripraviMapo({ mapa: `${dom}/naloga` }, { dom, meje: { prepovedane: [], podatki: dir } });
     assert.ok(p.ok);
-    const preizkus = `import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { existsSync, writeFileSync } from "node:fs";\ntest("dom", () => { assert.equal(existsSync(${JSON.stringify(skrivnost)}), false); writeFileSync("v-mapi.txt", "ok"); });\n`;
+    const preizkus = `import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { existsSync, writeFileSync } from "node:fs";\ntest("dom", () => { assert.equal(existsSync(${JSON.stringify(skrivnost)}), false); assert.equal(existsSync(${JSON.stringify(path.join(process.cwd(), "package.json"))}), false); writeFileSync("v-mapi.txt", "ok"); });\n`;
     const izid = await izvediProgramerskoNalogo(KRATKA, p.ok ? p.mapa : "", { root: dir, dom, model: async () => ({ ok: true, text: `=== DATOTEKA: dom.test.ts ===\n${preizkus}=== KONEC ===` }) });
     assert.equal(izid.uspelo, true, izid.besedilo);
     assert.equal(readFileSync(path.join(p.ok ? p.mapa : "", "v-mapi.txt"), "utf8"), "ok", "omejena mapa je zapisljiva");
