@@ -329,17 +329,25 @@ describe("prijava in seznanitev prek HTTP", () => {
     expect((await prijateljevBrskalnik.post("/v1/auth/login").set(tunel).send(prijatelj)).status).toBe(200);
   });
 
-  it("piskotek znane naprave po spremembi gesla ne velja, pokvarjen piskotek ne zrusi prijave", async () => {
+  it("po spremembi gesla stari piskotki ne veljajo, brskalnik, ki je geslo spremenil, dobi novega (NALOGA-98d, T8)", async () => {
     const http = await streznik();
     const b = request.agent(http);
+    const drug = request.agent(http);
     const tunel = { "x-forwarded-for": "198.51.100.7" };
+    expect((await drug.post("/v1/auth/login").set(tunel).send(prijatelj)).status).toBe(200);
+    await drug.post("/v1/auth/logout").set(tunel);
     expect((await b.post("/v1/auth/login").set(tunel).send(prijatelj)).status).toBe(200);
     expect((await b.post("/v1/auth/password").set(tunel).send({ current: prijatelj.password, password: "novo-dolgo-geslo" })).status).toBe(204);
     await b.post("/v1/auth/logout").set(tunel);
     for (let i = 0; i < 30; i++) {
       await request(http).post("/v1/auth/login").set({ "x-forwarded-for": `6.6.6.${i}` }).send({ ...prijatelj, password: "napacno-geslo" });
     }
-    expect((await b.post("/v1/auth/login").set(tunel).send({ ...prijatelj, password: "novo-dolgo-geslo" })).status).toBe(429);
+    expect((await b.post("/v1/auth/login").set(tunel).send({ ...prijatelj, password: "novo-dolgo-geslo" })).status).toBe(200);
+    expect((await drug.post("/v1/auth/login").set(tunel).send({ ...prijatelj, password: "novo-dolgo-geslo" })).status).toBe(429);
+  });
+
+  it("pokvarjen piskotek znane naprave ne zrusi prijave", async () => {
+    const http = await streznik();
     // Pravo ime piskotka (po racunu) iz odgovora prijave, vrednost pokvarjena (napacen %).
     const prva = await request(http).post("/v1/auth/login").send(lastnik);
     const ime = (prva.headers["set-cookie"] as unknown as string[]).map((c) => c.split("=")[0]!).find((n) => n.startsWith("gw_known_"));

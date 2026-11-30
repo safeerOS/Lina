@@ -174,6 +174,8 @@ export function createApp(deps: AppDependencies) {
     if (!deps.auth.changePassword(user.id, parsed.data.current, parsed.data.password, token)) {
       return response.status(401).json(errorBody("INVALID_PASSWORD", "current password is wrong"));
     }
+    // Stari piskotki znane naprave z geslom ne veljajo vec; ta brskalnik obdrzi izjemo (NALOGA-98d, T8).
+    deps.auth.setKnownDeviceCookie(request, response, user.email);
     return response.status(204).end();
   });
 
