@@ -1317,7 +1317,7 @@ export class AsistentStreznik {
     // NALOGA-112 (DHCP): podpisana zahteva seznanjenega RACUNALNIKA (ne telefona) neposredno iz domacega omrezja - ce je prisla z drugega
     // naslova, kot je zapisan, se novi naslov zapise sele, ko na njem odgovori isti racunalnik (pripet odtis + podpis); ne caka odgovora
     if (!kljucTelefona && neposredniNaslov) {
-      void preveriNovNaslovRacunalnika(posiljatelj, neposredniNaslov, { dir: this.m.root, vir: "zahteva", zdaj: this.zdaj }).catch(() => undefined);
+      void preveriNovNaslovRacunalnika(posiljatelj, neposredniNaslov, { dir: this.m.root, vir: "zahteva", zdaj: this.zdaj, dnevnik: (x) => this.dnevnik(x) }).catch(() => undefined);
     }
     const odprta = await this.m.izvajalec.razpolozljiv().catch(() => false);
     // id Line na releju samo podpisani napravi in samo, ce je Global Link vklopljen (telefon ga shrani za pot od zunaj)

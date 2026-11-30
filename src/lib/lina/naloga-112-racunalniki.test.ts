@@ -68,6 +68,9 @@ describe("NALOGA-112: IPv6 z zono", () => {
     assert.equal(await razlog(seznaniZRacunalnikom(niz, { odtis: a.odtis, vrata: a.vrata, ime: "A" }, { dir: a.dir })), "zona");
     const win = "lina-racunalnik-1." + Buffer.from(JSON.stringify({ n: "[fe80::1%12]", v: 8446, o: "a".repeat(64), k: "A".repeat(22) })).toString("base64url");
     assert.equal(await razlog(seznaniZRacunalnikom(win, { odtis: a.odtis, vrata: a.vrata, ime: "A" }, { dir: a.dir })), "zona");
+    // slepi pregled 112 #6: naslov na povezavi brez zone
+    const ll = "lina-racunalnik-1." + Buffer.from(JSON.stringify({ n: "[fe80::1]", v: 8446, o: "a".repeat(64), k: "A".repeat(22) })).toString("base64url");
+    assert.equal(await razlog(seznaniZRacunalnikom(ll, { odtis: a.odtis, vrata: a.vrata, ime: "A" }, { dir: a.dir })), "zona");
     // kontrola: pokvarjena koda brez zone ostane »koda«
     const slaba = "lina-racunalnik-1." + Buffer.from(JSON.stringify({ n: "a/b", v: 8446, o: "a".repeat(64), k: "A".repeat(22) })).toString("base64url");
     assert.equal(await razlog(seznaniZRacunalnikom(slaba, { odtis: a.odtis, vrata: a.vrata, ime: "A" }, { dir: a.dir })), "koda");
@@ -91,6 +94,11 @@ describe("NALOGA-112: IPv6 z zono", () => {
     assert.equal(razlogNaslova("a/b"), "naslov");
     assert.equal(razlogNaslova("fd00::1"), null);
     assert.equal(razlogNaslova("pc.local"), null);
+    // slepi pregled 112 #2: ip:vrata ni IPv6
+    for (const x of ["192.168.1.5:8446", "[192.168.1.5:8446]", "[192.168.1.5]", "a:b", "[:::]", "[pc.local]"]) assert.equal(razlogNaslova(x), "naslov", x);
+    const { normirajNaslov } = mreza as unknown as { normirajNaslov: (x: string) => string | null };
+    assert.equal(normirajNaslov("FD00::1"), "[fd00::1]");
+    assert.equal(normirajNaslov(" 192.168.1.5 "), "192.168.1.5");
   });
 });
 
@@ -117,17 +125,23 @@ describe("NALOGA-112: nov naslov po DHCP (isti racunalnik po odtisu, brez nove s
     assert.equal((await preveriStanjeOddaljenegaRacunalnika(z, 5000, { dir: b.dir })).dosegljiv, true);
   });
 
-  it("posrednik na drugem naslovu poda veljavno podpisano zahtevo A: naslov B-jevega zapisa ostane (odtis na kandidatu se ne ujema)", { skip: process.platform === "darwin" ? "127.0.0.3 na macOS ni" : false }, async () => {
-    const { a, b, zB } = await parStarNaslov();
-    // napadalec M na 127.0.0.3: lasten streznik asistentke (drugo potrdilo) na vratih A in TCP posrednik do B z izhodom z 127.0.0.3
-    const m = await racunalnik("M", "127.0.0.3").catch(() => null);
-    const vNapadalca = m !== null;
-    if (m) {
-      await m.s.ustavi();
-      const m2 = new AsistentStreznik({ root: m.dir, izvajalec: IZVAJALEC, dnevnik: () => {}, naslov: "127.0.0.3", vrata: a.vrata });
-      await m2.zazeni();
-      vsi.push({ ...m, s: m2 });
-    }
+  it("posrednik prenese veljavno podpisano zahtevo A do B in promet do pravega A: naslov ostane, dokler star naslov odgovarja", { skip: process.platform === "darwin" ? "127.0.0.3 na macOS ni" : false }, async () => {
+    assert.ok(nov, "preveriNovNaslovRacunalnika obstaja");
+    const a = await racunalnik("A");
+    const b = await racunalnik("B");
+    const [zB] = await seznaniZRacunalnikom(koda(b), { odtis: a.odtis, vrata: a.vrata, ime: "A" }, { dir: a.dir });
+    assert.equal((await zapisB(a, b))?.naslov, "127.0.0.1", "kontrola: B ima delujoc naslov A");
+    // napadalec M na 127.0.0.3: na vratih A prenasa TCP do pravega A (odtis se na kandidatu UJEMA), drug posrednik nese zahtevo A do B
+    let doA = 0;
+    const doPravegaA = createNetServer((c) => {
+      doA++;
+      const d = netConnect({ host: "127.0.0.1", port: a.vrata });
+      c.pipe(d).pipe(c);
+      c.on("error", () => d.destroy());
+      d.on("error", () => c.destroy());
+    });
+    await new Promise<void>((ok, ne) => { doPravegaA.once("error", ne); doPravegaA.listen(a.vrata, "127.0.0.3", () => ok()); });
+    drugi.push(doPravegaA);
     const posrednik = createNetServer((c) => {
       const d = netConnect({ host: "127.0.0.1", port: b.vrata, localAddress: "127.0.0.3" });
       c.pipe(d).pipe(c);
@@ -137,11 +151,15 @@ describe("NALOGA-112: nov naslov po DHCP (isti racunalnik po odtisu, brez nove s
     await new Promise<void>((ok) => posrednik.listen(0, "127.0.0.1", () => ok()));
     drugi.push(posrednik);
     const vrataP = (posrednik.address() as { port: number }).port;
-    const prekPosrednika = { ...zB, vrata: vrataP };
-    assert.equal((await preveriStanjeOddaljenegaRacunalnika(prekPosrednika, 5000, { dir: a.dir })).dosegljiv, true, "kontrola: zahteva prek posrednika je veljavna");
-    // pocakaj, da se preverba kandidata 127.0.0.3 konca (ali ne zacne), nato naslov ni spremenjen
+    // kontrola: kandidat 127.0.0.3 bi preverbo po odtisu PRESTAL (posrednik do pravega A)
+    assert.equal((await preveriStanjeOddaljenegaRacunalnika({ ...(await zapisB(a, b))!, naslov: "127.0.0.3" }, 5000, { dir: b.dir })).dosegljiv, true);
+    assert.ok(doA >= 1, "kontrola: posrednik do A je bil uporabljen");
+    assert.equal((await preveriStanjeOddaljenegaRacunalnika({ ...zB!, vrata: vrataP }, 5000, { dir: a.dir })).dosegljiv, true, "kontrola: zahteva prek posrednika je veljavna");
     await new Promise((r) => setTimeout(r, 1500));
-    assert.equal((await zapisB(a, b))?.naslov, "127.0.0.9", vNapadalca ? "odtis M se ne ujema" : "na kandidatu ni nikogar");
+    assert.equal((await zapisB(a, b))?.naslov, "127.0.0.1", "naslov se ne zamenja s posrednikovim");
+    // neposredno (brez premora): vir zahteva s kandidatom posrednika -> star naslov odgovarja -> »enak«
+    assert.equal(await nov!(a.kljuc.id, "127.0.0.4", { dir: b.dir, vir: "zahteva", timeoutMs: 3000 }), "enak");
+    assert.equal((await zapisB(a, b))?.naslov, "127.0.0.1");
   });
 
   it("lastnik vpise nov naslov: zapis samo, ce odgovori isti racunalnik; drug racunalnik ali mrtev naslov ne spremeni nicesar", async () => {
@@ -160,7 +178,9 @@ describe("NALOGA-112: nov naslov po DHCP (isti racunalnik po odtisu, brez nove s
     assert.equal((await zapisB(a, b))?.naslov, "127.0.0.9");
     assert.equal(await nov!(a.kljuc.id, "127.0.0.1", { dir: b.dir, vir: "lastnik", timeoutMs: 3000 }), "posodobljeno");
     assert.equal((await zapisB(a, b))?.naslov, "127.0.0.1");
-    assert.equal(await nov!(a.kljuc.id, "127.0.0.1", { dir: b.dir, vir: "lastnik" }), "enak");
+    // lastnik vpise isti naslov: preveri se znova (ne lazni »odgovoril je«)
+    assert.equal(await nov!(a.kljuc.id, "127.0.0.1", { dir: b.dir, vir: "lastnik", timeoutMs: 3000 }), "posodobljeno");
+    assert.equal(await nov!(a.kljuc.id, "192.168.1.5:8446", { dir: b.dir, vir: "lastnik" }), "naslov");
   });
 
   it("vir zahteva ne zamenja imena gostitelja, ki ga je izbral lastnik, in ne sprejme imena", async () => {
@@ -172,7 +192,7 @@ describe("NALOGA-112: nov naslov po DHCP (isti racunalnik po odtisu, brez nove s
     assert.equal((await zapisB(a, b))?.naslov, "racunalnik-a.local");
   });
 
-  it("zapis zamenja samo vnos z istim kljucem in odtisom: vmes znova seznanjen racunalnik ostane", async () => {
+  it("zapis med preverbo odstranjenega racunalnika ne vrne (vnos ostane odstranjen)", async () => {
     assert.ok(nov);
     const { a, b } = await parStarNaslov();
     const p = nov!(a.kljuc.id, "127.0.0.1", { dir: b.dir, vir: "lastnik", timeoutMs: 3000 });

@@ -8,6 +8,7 @@ import { obremenitevRacunalnika, type ObremenitevRacunalnika } from "./obremenit
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { connect as tlsConnect } from "node:tls";
+import { isIP } from "node:net";
 import { idIzKljuca, idPripadaKljucu, nizOdstranitveRacunalnika, nizPotrditveRacunalnika, nizSeznanitveRacunalnika, nizStanja, praviUnicode, preveriPodpisNaprave, veljavenKljucNaprave } from "./kanal-claude.ts";
 import { kljucReleja, type KljucReleja } from "./rele-lina.server.ts";
 
@@ -248,60 +249,88 @@ export function naslovZZono(naslov: unknown): boolean {
   return s.includes("%") || /^fe[89ab][0-9a-f]:/i.test(s);
 }
 
+/**
+ * NALOGA-112: naslov v obliki seznama - IPv4, [IPv6] (male crke) ali ime gostitelja; drugo je null. Slepi pregled 112 #2: »192.168.1.5:8446«
+ * ni IPv6 (prej so ga oklepaji spremenili v »[192.168.1.5:8446]«, ki ga je regex sprejel).
+ */
+export function normirajNaslov(naslov: string): string | null {
+  const s = naslov.trim();
+  const gol = s.startsWith("[") && s.endsWith("]") ? s.slice(1, -1) : s;
+  if (isIP(gol) === 6) return `[${gol.toLowerCase()}]`;
+  if (gol !== s) return null;
+  return /^(?:[A-Za-z0-9-]{1,63}\.)*[A-Za-z0-9-]{1,63}$/.test(s) ? s : null;
+}
+
 /** NALOGA-112: razlog, zakaj naslov ni sprejet (null = sprejet): »zona« (glej naslovZZono) ali »naslov«. */
 export function razlogNaslova(naslov: string): "zona" | "naslov" | null {
   if (naslovZZono(naslov)) return "zona";
-  const s = naslov.includes(":") && !naslov.startsWith("[") ? `[${naslov}]` : naslov;
-  return NASLOV.test(s) ? null : "naslov";
+  return normirajNaslov(naslov) ? null : "naslov";
 }
 
-const JE_IP = /^(?:\d{1,3}\.){3}\d{1,3}$|^\[[0-9A-Fa-f:.]+\]$/;
+const jeIp = (n: string) => isIP(n.replace(/^\[|\]$/g, "")) !== 0;
 const preverbeNaslovov = (SKUPNO[Symbol.for("lina.racunalniki.preverbeNaslovov")] ??= new Set<string>()) as Set<string>;
+/** Slepi pregled 112 #5: koncana preverba kandidata iz zahteve (uspela ali ne) se za isti par id + naslov ne ponovi 5 min. */
+const nedavnePreverbe = (SKUPNO[Symbol.for("lina.racunalniki.nedavnePreverbe")] ??= new Map<string, number>()) as Map<string, number>;
+export const PREMOR_PREVERBE_NASLOVA_MS = 5 * 60_000;
 
 export type IzidNovegaNaslova = "posodobljeno" | "enak" | "zona" | "naslov" | "ni-seznanjen" | "v-teku" | Exclude<StanjeOddaljenega["razlog"], undefined>;
 
 /**
- * NALOGA-112 (DHCP): seznanjen racunalnik je morda na novem naslovu. Naslov NI del zaupanja - zaupanje sta pripet odtis potrdila in
- * kljuc, zapisana ob seznanitvi. Zato se kandidat (od koder koli) zapise SAMO, ce na njem odgovori isti racunalnik: TLS pripet na
- * shranjeni odtis IN podpisana poizvedba /stanje, ki jo drugi racunalnik sprejme (pozna nas). Brez nove seznanitve in brez novega zaupanja.
- *  - vir »zahteva«: naslov vticnice podpisane zahteve /stanje tega racunalnika (asistent-streznik.server.ts); samo IP, ime gostitelja,
- *    ki ga je izbral lastnik, se ne zamenja; najvec ena preverba hkrati na racunalnik.
- *  - vir »lastnik«: naslov, ki ga je vpisal lastnik (ime ali IP).
- * Zapis gre skozi zaporedno vrsto in zamenja SAMO naslov vnosa z istim id, kljucem in odtisom (vmes odstranjen ali znova seznanjen
- * racunalnik ostane, kot je).
+ * NALOGA-112 (DHCP): seznanjen racunalnik je morda na novem naslovu. Zaupanje sta pripet odtis potrdila in kljuc, zapisana ob seznanitvi;
+ * kandidat se zapise SAMO, ce na njem odgovori isti racunalnik (TLS pripet na shranjeni odtis IN podpisana poizvedba /stanje, ki jo drugi
+ * racunalnik sprejme). Brez nove seznanitve.
+ *  - vir »zahteva«: naslov vticnice podpisane zahteve /stanje tega racunalnika (asistent-streznik.server.ts). Slepi pregled 112 #1: odtis
+ *    na kandidatu ne dokaze, da je racunalnik NA kandidatu - posrednik na poti ali kompromitiran seznanjen racunalnik lahko podpisano
+ *    zahtevo ponovi s svojega naslova in promet prenese do pravega racunalnika. Zato se zapisan naslov zamenja samo, ce na STAREM naslovu
+ *    isti racunalnik ne odgovori vec (DHCP: star naslov je mrtev). Samo IP; ime gostitelja, ki ga je izbral lastnik, in vnos brez naslova
+ *    (samo rele) ostaneta. Najvec ena preverba hkrati na racunalnik in premor PREMOR_PREVERBE_NASLOVA_MS za isti kandidat.
+ *  - vir »lastnik«: naslov, ki ga je vpisal lastnik (ime ali IP); preveri se vedno, tudi ce je enak zapisanemu.
+ * Zapis gre skozi zaporedno vrsto in zamenja naslov samo, ce je vnos se tak, kot je bil ob preverbi (id, kljuc, odtis, naslov, vrata).
  */
 export async function preveriNovNaslovRacunalnika(
   id: string,
   kandidat: string,
-  odv: { dir?: string; kljuc?: KljucReleja; timeoutMs?: number; vir: "zahteva" | "lastnik"; zdaj?: () => number }
+  odv: { dir?: string; kljuc?: KljucReleja; timeoutMs?: number; vir: "zahteva" | "lastnik"; zdaj?: () => number; dnevnik?: (s: string) => void }
 ): Promise<IzidNovegaNaslova> {
-  let n = kandidat.trim().replace(/^::ffff:/i, "");
-  const razlog = razlogNaslova(n);
+  const vhod = kandidat.trim().replace(/^::ffff:(?=\d+\.)/i, "");
+  const razlog = razlogNaslova(vhod);
   if (razlog) return razlog;
-  if (n.includes(":") && !n.startsWith("[")) n = `[${n}]`;
-  if (odv.vir === "zahteva" && !JE_IP.test(n)) return "naslov";
+  const n = normirajNaslov(vhod)!;
+  const zahteva = odv.vir === "zahteva";
+  if (zahteva && !jeIp(n)) return "naslov";
   const r = (await preberiSeznanjeneRacunalnike(odv.dir)).find((x) => x.id === id);
   if (!r?.kljuc) return "ni-seznanjen";
-  if (r.naslov === n) return "enak";
-  if (odv.vir === "zahteva" && r.naslov && !JE_IP.test(r.naslov)) return "enak";
+  const zdaj = odv.zdaj ?? Date.now;
   const kljucVrste = `${resolveDataDir(odv.dir)}\n${id}`;
-  if (odv.vir === "zahteva") {
+  if (zahteva) {
+    if (!r.naslov || r.naslov === n || !jeIp(r.naslov)) return "enak";
+    const nedavno = nedavnePreverbe.get(`${kljucVrste}\n${n}`);
+    if (nedavno !== undefined && zdaj() < nedavno) return "v-teku";
     if (preverbeNaslovov.has(kljucVrste)) return "v-teku";
     preverbeNaslovov.add(kljucVrste);
   }
   try {
+    if (zahteva) {
+      for (const [k, d] of nedavnePreverbe) if (d <= zdaj()) nedavnePreverbe.delete(k);
+      if (nedavnePreverbe.size > 256) nedavnePreverbe.clear();
+      nedavnePreverbe.set(`${kljucVrste}\n${n}`, zdaj() + PREMOR_PREVERBE_NASLOVA_MS);
+      const staro = await preveriStanjeOddaljenegaRacunalnika(r, odv.timeoutMs ?? 5000, odv);
+      if (staro.dosegljiv) return "enak";
+    }
     const st = await preveriStanjeOddaljenegaRacunalnika({ ...r, naslov: n }, odv.timeoutMs ?? 5000, odv);
     if (!st.dosegljiv) return st.razlog ?? "nedosegljiv";
-    const preverjenoOb = new Date(odv.zdaj?.() ?? Date.now()).toISOString();
+    const preverjenoOb = new Date(zdaj()).toISOString();
     let zapisan = false;
     await posodobiRacunalnike((sez) => sez.map((x) => {
-      if (x.id !== r.id || x.kljuc !== r.kljuc || x.odtis !== r.odtis) return x;
+      // slepi pregled 112 #3: vmes spremenjen naslov ali vrata (lastnik, druga preverba) ostane - preverjena je bila stara kombinacija
+      if (x.id !== r.id || x.kljuc !== r.kljuc || x.odtis !== r.odtis || x.naslov !== r.naslov || x.vrata !== r.vrata) return x;
       zapisan = true;
       return { ...x, naslov: n, zadnjaObremenitev: { ...st, preverjenoOb } };
     }), odv.dir);
+    if (zapisan && r.naslov !== n) odv.dnevnik?.(`racunalnik ${id}: nov naslov ${n} (prej ${r.naslov ?? "-"}, vir ${odv.vir}, isti odtis)`);
     return zapisan ? "posodobljeno" : "ni-seznanjen";
   } finally {
-    if (odv.vir === "zahteva") preverbeNaslovov.delete(kljucVrste);
+    if (zahteva) preverbeNaslovov.delete(kljucVrste);
   }
 }
 
@@ -313,8 +342,8 @@ export function odpriKodoRacunalnika(root: string, streznik: { naslov: string; v
   const odtis = normirajOdtis(streznik.odtis);
   // NALOGA-112: naslov z zono gre v kodo samo, ce ga drug racunalnik lahko uporabi - ne more; posteno sporocilo namesto splosne napake
   if (naslovZZono(streznik.naslov)) throw new NapakaSeznanitveRacunalnika("zona", "Naslov z zono ni podprt.");
-  const naslov = streznik.naslov.includes(":") && !streznik.naslov.startsWith("[") ? `[${streznik.naslov}]` : streznik.naslov;
-  if (!odtis || !NASLOV.test(naslov) || !Number.isInteger(streznik.vrata) || streznik.vrata < 1 || streznik.vrata > 65535) {
+  const naslov = normirajNaslov(streznik.naslov);
+  if (!odtis || !naslov || !Number.isInteger(streznik.vrata) || streznik.vrata < 1 || streznik.vrata > 65535) {
     throw new Error("Streznik asistentke na tem racunalniku ne tece ali nima veljavnega naslova.");
   }
   const koda = randomBytes(16).toString("base64url");
@@ -433,6 +462,8 @@ export async function seznaniZRacunalnikom(
     if (naslovZZono(razberiNaslovKode(niz))) throw new NapakaSeznanitveRacunalnika("zona", "Naslov z zono ni podprt.");
     throw new NapakaSeznanitveRacunalnika("koda", "Koda ni prava koda za seznanitev racunalnika.");
   }
+  // slepi pregled 112 #6: naslov na povezavi brez zone ([fe80::1]) je oblikovno pravi, a ga ni mogoce doseci
+  if (naslovZZono(k.naslov)) throw new NapakaSeznanitveRacunalnika("zona", "Naslov z zono ni podprt.");
   const lastniOdtis = normirajOdtis(lastni.odtis);
   if (!lastniOdtis) throw new NapakaSeznanitveRacunalnika("odtis", "Streznik asistentke na tem racunalniku ne tece.");
   if (lastniOdtis === k.odtis) throw new NapakaSeznanitveRacunalnika("koda", "To je koda tega racunalnika.");

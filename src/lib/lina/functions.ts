@@ -2284,7 +2284,7 @@ export const dodajSeznanjenRacunalnikFn = createServerFn({ method: "POST" })
     // NALOGA-112: napake vnosa kot razlog za besedilo v jeziku vmesnika (mrNapakaDodaj_<razlog>), ne sporocilo streznika
     if (typeof data?.ime !== "string" || !data.ime.trim()) return { ok: false as const, razlog: "ime" as const };
     if (typeof data?.odtis !== "string" || !data.odtis.trim()) return { ok: false as const, razlog: "odtis" as const };
-    const { dodajAliPosodobiRacunalnik, normirajOdtis, razlogNaslova } = await import("./racunalniki-mreza.server.ts");
+    const { dodajAliPosodobiRacunalnik, normirajOdtis, normirajNaslov, razlogNaslova } = await import("./racunalniki-mreza.server.ts");
     const razlogN = typeof data.naslov === "string" && data.naslov.trim() ? razlogNaslova(data.naslov.trim()) : null;
     if (razlogN) return { ok: false as const, razlog: razlogN };
     if (typeof data.releId === "string" && data.releId.trim() && !/^[A-Za-z0-9_-]{4,128}$/.test(data.releId.trim())) return { ok: false as const, razlog: "rele" as const };
@@ -2296,8 +2296,8 @@ export const dodajSeznanjenRacunalnikFn = createServerFn({ method: "POST" })
       id,
       ime: data.ime.trim().slice(0, 60),
       odtis,
-      // IPv6 brez oklepajev (fd00::1) v obliko seznama [fd00::1], kot razlogNaslova
-      naslov: typeof data.naslov === "string" ? (data.naslov.trim().includes(":") && !data.naslov.trim().startsWith("[") ? `[${data.naslov.trim()}]` : data.naslov.trim()) : undefined,
+      // IPv6 brez oklepajev (fd00::1) v obliko seznama [fd00::1]; veljavnost je preverjena zgoraj (razlogNaslova)
+      naslov: typeof data.naslov === "string" && data.naslov.trim() ? normirajNaslov(data.naslov) ?? undefined : undefined,
       vrata: typeof data.vrata === "number" ? data.vrata : undefined,
       releId: typeof data.releId === "string" ? data.releId.trim() : undefined,
       dovoliPredajo: data.dovoliPredajo !== false,
