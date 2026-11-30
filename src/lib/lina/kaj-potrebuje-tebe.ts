@@ -26,7 +26,7 @@ export const STRAN_VIRA: Record<VirPotrebe, string> = {
   n8n: "racunalnik",
   posta: "pogovor",
   poraba: "poraba",
-  // NALOGA-95: izlocen ponudnik (potekla prijava Google, neveljaven kljuc) - Nastavitve → Mozgani
+  // NALOGA-95: izlocen ponudnik (potekla prijava Google, neveljaven kljuc) - Nastavitve → Možgani
   preklop: "nastavitve",
   povezave: "nastavitve",
   klici: "klic",

@@ -87,7 +87,7 @@ export function besediloPreklopa(iz: Kandidat & { provider: keyof typeof IME_PON
   const ime = (k: typeof iz) => `${IME_PONUDNIKA[k.provider]} ${k.model}`;
   if (vzrok === "prijava") {
     return en
-      ? `Google sign-in has expired - Lina is working through ${ime(na)}. Sign in again in Settings → Brains (»Sign in with Google«).`
+      ? `Google sign-in has expired - Lina is working through ${ime(na)}. Sign in again in Settings → AI (»Sign in with Google«).`
       : `Prijava Google je potekla - Lina dela prek ${ime(na)}. Prijavite se znova v Nastavitve → Možgani (»Prijava z Google«).`;
   }
   const zakaj = vzrok === "dobroimetje" ? (en ? "has no credit" : "nima dobroimetja") : en ? "key is not valid" : "ključ ne deluje";
