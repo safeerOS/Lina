@@ -11,6 +11,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import * as rt from "./razvojni-tok.server.ts";
+import { jePrehodnaNapakaZamenjave, jeZasedenoUstvarjanje } from "./platforma.server.ts";
+import { readJsonFile, writeJson, zamenjajDatoteko } from "./store.server.ts";
+import { readFile } from "node:fs/promises";
 
 const g = (cwd: string, ...a: string[]) =>
   execFileSync("git", ["-c", "user.name=P", "-c", "user.email=p@example.invalid", "-c", "commit.gpgsign=false", ...a], { cwd, encoding: "utf8" }).trim();
@@ -36,5 +39,50 @@ describe("NALOGA-97: node_modules kot prezrta mapa v kopiji", () => {
     assert.equal(st.cisto, false);
     assert.notEqual(st.drevo, cisto.drevo, "sprememba a.ts je v drevesu");
     assert.deepEqual(st.spremembe.map((v) => v.slice(3)), ["a.ts"]);
+  });
+});
+
+const napaka = (code: string) => Object.assign(new Error(code), { code });
+
+describe("NALOGA-97: zamenjava datoteke in kljucavnica na Windows", () => {
+  it("prehodne kode zamenjave in »zasedeno« samo na Windows (simulirana platforma); Linux nespremenjen", () => {
+    for (const k of ["EPERM", "EACCES", "EBUSY"]) {
+      assert.equal(jePrehodnaNapakaZamenjave(k, "win32"), true, k);
+      assert.equal(jePrehodnaNapakaZamenjave(k, "linux"), false, k);
+    }
+    assert.equal(jePrehodnaNapakaZamenjave("ENOENT", "win32"), false);
+    assert.equal(jeZasedenoUstvarjanje("EEXIST", "linux"), true);
+    assert.equal(jeZasedenoUstvarjanje("EPERM", "win32"), true);
+    assert.equal(jeZasedenoUstvarjanje("EPERM", "linux"), false);
+  });
+
+  it("zamenjajDatoteko: na Windows ponovi po EPERM do uspeha; na Linuxu en poskus; trajna napaka po roku ostane napaka", async () => {
+    let klici = 0;
+    const dvakratEperm = async () => { if (++klici <= 2) throw napaka("EPERM"); };
+    await zamenjajDatoteko("a", "b", { preimenuj: dvakratEperm, platforma: "win32" });
+    assert.equal(klici, 3);
+    klici = 0;
+    await assert.rejects(zamenjajDatoteko("a", "b", { preimenuj: dvakratEperm, platforma: "linux" }), /EPERM/);
+    assert.equal(klici, 1, "Linux: brez ponavljanja");
+    klici = 0;
+    const vedno = async () => { klici++; throw napaka("EPERM"); };
+    await assert.rejects(zamenjajDatoteko("a", "b", { preimenuj: vedno, platforma: "win32", rokMs: 50 }), /EPERM/);
+    assert.ok(klici > 1);
+    klici = 0;
+    await assert.rejects(zamenjajDatoteko("a", "b", { preimenuj: async () => { klici++; throw napaka("ENOENT"); }, platforma: "win32" }), /ENOENT/);
+    assert.equal(klici, 1, "neprehodna koda se ne ponavlja");
+  });
+
+  it("writeJson med socasnim branjem iste datoteke: noben zapis ne pade, zadnji je prebran (na pravem Windows je prej padlo ~70 %)", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-n97-zapis-"));
+    await writeJson(dir, "s.json", { i: 0 });
+    let teci = true;
+    const bralec = (async () => { while (teci) await readFile(path.join(dir, "s.json")).catch(() => undefined); })();
+    const napake: string[] = [];
+    for (let i = 1; i <= 300; i++) await writeJson(dir, "s.json", { i }).catch((e: NodeJS.ErrnoException) => napake.push(e.code ?? "?"));
+    teci = false;
+    await bralec;
+    assert.deepEqual(napake, []);
+    assert.deepEqual(await readJsonFile(dir, "s.json"), { i: 300 });
   });
 });
