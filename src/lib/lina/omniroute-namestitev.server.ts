@@ -658,12 +658,17 @@ async function nadgradi(root: string, odv: Odvisnosti, k: Koncano, nastavi: (k: 
   // CodeRabbit 97d #12: oba signala sinhrono takoj po zadnji preverbi klica (brez await vmes)
   await Promise.all([ustaviOmniroute(), ustaviSiroto(koren)]);
   const podatki = path.join(mapaReze(koren, k.mapa), "podatki");
+  let novKljuc: Skrivnosti | null = null;
   try {
     // drugi slepi krog #5: napaka kopije (stara je ze ustavljena) gre v povratek
     if (existsSync(podatki)) await cp(podatki, path.join(mapaReze(koren, nova), "podatki"), { recursive: true, force: true });
     const sk = await zazeniNamescenega(root, odv, nova);
-    // brez kljuca (prejsnja preverba ni uspela) zadosca, da je streznik odgovoril; s kljucem mora vrniti seznam modelov
-    if (sk.kljuc && !(await seznamModelov(odv, naslovLokalnega(odv.vrata), sk.kljuc))) throw new NapakaNamestitve("brez seznama modelov");
+    // CodeRabbit 97d #2: brez kljuca (prejsnja namestitev ga ni ustvarila) ga ustvari na novi rezi; preklop samo, ce nova z nasim kljucem
+    // vrne NEPRAZEN seznam modelov. Nov kljuc se shrani sele po preklopu (stara reza ga ne pozna).
+    const kljuc = sk.kljuc ?? (await ustvariKljuc(odv, odv.vrata, sk.geslo));
+    const modeli = await seznamModelov(odv, naslovLokalnega(odv.vrata), kljuc);
+    if (!modeli || modeli.length === 0) throw new NapakaNamestitve("brez seznama modelov");
+    if (!sk.kljuc) novKljuc = { ...sk, kljuc };
   } catch {
     await ustaviOmniroute();
     await pocistiRezo(koren, nova);
@@ -673,6 +678,7 @@ async function nadgradi(root: string, odv: Odvisnosti, k: Koncano, nastavi: (k: 
     throw new NapakaNamestitve("Nova različica OmniRoute se ni odzvala, zato Lina še naprej uporablja prejšnjo (ostala je nameščena).");
   }
   await zapisiKoncano(koren, nova);
+  if (novKljuc) await zapisiSkrivnosti(root, novKljuc).catch(() => undefined);
   await rm(path.join(koren, NEUSPELA), { force: true }).catch(() => undefined);
   // slepi pregled 97d #4: preklop je ze zapisan; neuspelo brisanje (Windows EBUSY) ni napaka, ostanek pobere naslednja nadgradnja
   await pocistiRezo(koren, k.mapa).catch(() => undefined);

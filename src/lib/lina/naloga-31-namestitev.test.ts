@@ -40,15 +40,19 @@ const LAZNI_KLJUC = "sk-lazni-kljuc-0031";
 const LAZNI_STREZNIK = `import http from "node:http"; import fs from "node:fs"; import path from "node:path";
 fs.writeFileSync(path.join(process.env.HOME, "..", "streznik-okolje.json"), JSON.stringify(process.env));
 fs.appendFileSync(path.join(process.env.HOME, "..", "zagoni.txt"), process.cwd() + "\\n");
+// naloga 97e: nacin reze (ob namestitvi zapise lazni npm): prazna = prazen seznam modelov, kljuc-pade = /api/keys 500
+const nacin = fs.existsSync("nacin") ? fs.readFileSync("nacin", "utf8") : "";
 const s = http.createServer(async (req, res) => {
   let b = ""; for await (const c of req) b += c;
-  const json = (st, o, glave = {}) => res.writeHead(st, { "content-type": "application/json", ...glave }).end(JSON.stringify(o));
+  // naloga 97e #4: vsak odgovor pove, katera reza (delovna mapa) ga je dala
+  const json = (st, o, glave = {}) => res.writeHead(st, { "content-type": "application/json", "x-reza": process.cwd(), ...glave }).end(JSON.stringify(o));
   if (req.url === "/api/auth/login" && req.method === "POST") {
     return JSON.parse(b || "{}").password === process.env.INITIAL_PASSWORD ? json(200, { success: true }, { "set-cookie": "auth_token=abc; Path=/; HttpOnly" }) : json(401, {});
   }
+  if (req.url === "/api/keys" && req.method === "POST" && nacin.includes("kljuc-pade")) return json(500, {});
   if (req.url === "/api/keys" && req.method === "POST") return (req.headers.cookie || "").includes("auth_token=abc") ? json(201, { key: "${LAZNI_KLJUC}" }) : json(401, {});
   const ok = req.headers.authorization === "Bearer ${LAZNI_KLJUC}";
-  if (req.url === "/v1/models") return ok ? json(200, { data: [{ id: "auto" }, { id: "kr/claude-sonnet" }] }) : json(401, { error: "Invalid API key" });
+  if (req.url === "/v1/models") return ok ? json(200, { data: nacin.includes("prazna") ? [] : [{ id: "auto" }, { id: "kr/claude-sonnet" }] }) : json(401, { error: "Invalid API key" });
   if (req.url === "/v1/chat/completions") return ok ? json(200, { choices: [{ message: { content: "da" } }] }) : json(401, {});
   json(404, {});
 });
@@ -65,6 +69,8 @@ if (process.argv[2] === "ci") {
   fs.mkdirSync(path.join(nm, "omniroute", "dist"), { recursive: true });
   // naloga 97d/8: zastavica nova-pade v mapi podatkov Line = ta namestitev dobi streznik, ki se takoj ustavi
   fs.writeFileSync(path.join(nm, "omniroute", "dist", "server-ws.mjs"), fs.existsSync(path.join(process.env.HOME, "..", "..", "nova-pade")) ? "process.exit(1)" : ${JSON.stringify(LAZNI_STREZNIK)});
+  const nacin = ["nova-prazna", "nova-kljuc-pade"].filter((z) => fs.existsSync(path.join(process.env.HOME, "..", "..", z))).join(",");
+  if (nacin) fs.writeFileSync(path.join(nm, "omniroute", "dist", "nacin"), nacin);
   for (const p of ["sql.js", "node-machine-id"]) { fs.mkdirSync(path.join(nm, p), { recursive: true }); fs.writeFileSync(path.join(nm, p, "package.json"), "{}"); }
   fs.mkdirSync(path.join(nm, "playwright"), { recursive: true });
   fs.writeFileSync(path.join(nm, "playwright", "cli.js"), 'const fs=require("fs"),path=require("path");fs.writeFileSync(path.join(process.env.HOME,"..","pw-klic.json"),JSON.stringify({argv:process.argv.slice(2),pot:process.env.PLAYWRIGHT_BROWSERS_PATH}));if(fs.existsSync(path.join(process.env.HOME,"..","..","pw-pade")))process.exit(1);const b=path.join(process.env.PLAYWRIGHT_BROWSERS_PATH,"chromium_headless_shell-1234");fs.mkdirSync(path.join(b,"chrome"),{recursive:true});fs.writeFileSync(path.join(b,"chrome","a.txt"),fs.existsSync(path.join(process.env.HOME,"..","..","pw-ponarejen"))?"ponarejen":"lazni brskalnik");fs.writeFileSync(path.join(b,"INSTALLATION_COMPLETE"),"");if(fs.existsSync(path.join(process.env.HOME,"..","..","pw-dodatna")))fs.mkdirSync(path.join(process.env.PLAYWRIGHT_BROWSERS_PATH,"tuj-1"),{recursive:true})');
@@ -691,6 +697,59 @@ describe("naloga 97e: najdbe CodeRabbita nadgradnje OmniRoute", () => {
       process.kill = pk;
       stara.kill("SIGKILL");
     }
+    await ustaviOmniroute();
+    await odstraniOmniroute(n.token, n.dir);
+  });
+
+  async function preveriPovratek(n: { dir: string; token: string }, koncanoPrej: string) {
+    const koren = korenOmniroute(n.dir);
+    const st = await stanjeNamestitve(n.token, n.dir);
+    assert.equal(readFileSync(path.join(koren, "koncano"), "utf8"), koncanoPrej, "oznaka ostane stara");
+    assert.ok(existsSync(path.join(koren, "app", "node_modules", "omniroute", "dist", "server-ws.mjs")), "stara reza ostane");
+    assert.equal(existsSync(path.join(koren, "nadgradnja")), false, "nova reza odstranjena");
+    assert.equal(st.tece, true, "stara spet tece");
+    assert.match(st.napaka ?? "", /prejšnjo/);
+  }
+
+  for (const [ime, zastavica] of [["prazen seznam modelov", "nova-prazna"], ["kljuca ni in nova ga ne ustvari", "nova-kljuc-pade"]] as const)
+  it(`#2 (${ime}): nova reza brez uporabnega seznama modelov z nasim kljucem ne dobi preklopa`, async () => {
+    await ustaviOmniroute();
+    const n = await nova();
+    // brez kljuca: ze prva namestitev ni ustvarila kljuca (stara reza zna isto napako)
+    if (zastavica === "nova-kljuc-pade") writeFileSync(path.join(n.dir, zastavica), "1");
+    await namestiOmniroute(n.token, n.dir, odvisnosti());
+    await pocakajNamestitev();
+    await ustaviOmniroute();
+    writeFileSync(path.join(korenOmniroute(n.dir), "koncano"), "3.8.40\n");
+    writeFileSync(path.join(n.dir, zastavica), "1");
+    try {
+      await namestiOmniroute(n.token, n.dir, odvisnosti());
+      await pocakajNamestitev();
+    } finally {
+      rmSync(path.join(n.dir, zastavica));
+    }
+    await preveriPovratek(n, "3.8.40\n");
+    await ustaviOmniroute();
+    await odstraniOmniroute(n.token, n.dir);
+  });
+
+  it("#2 kontrola: kljuca ni, nova reza ga ustvari in vrne modele -> preklop, Mozgani dobijo kljuc", async () => {
+    await ustaviOmniroute();
+    const n = await nova();
+    writeFileSync(path.join(n.dir, "nova-kljuc-pade"), "1");
+    await namestiOmniroute(n.token, n.dir, odvisnosti());
+    await pocakajNamestitev();
+    rmSync(path.join(n.dir, "nova-kljuc-pade"));
+    assert.match((await stanjeNamestitve(n.token, n.dir)).napaka ?? "", /ključa/);
+    await ustaviOmniroute();
+    writeFileSync(path.join(korenOmniroute(n.dir), "koncano"), "3.8.40\n");
+    await namestiOmniroute(n.token, n.dir, odvisnosti());
+    await pocakajNamestitev();
+    const st = await stanjeNamestitve(n.token, n.dir);
+    assert.equal(st.napaka, null);
+    assert.equal(st.pripravljeno, true);
+    assert.equal(JSON.parse(readFileSync(path.join(korenOmniroute(n.dir), "koncano"), "utf8")).mapa, "nadgradnja");
+    assert.equal((await readBrain(n.token, n.dir)).shranjeni?.find((p) => p.provider === "omniroute")?.naslov, `http://127.0.0.1:${vrata}/v1`);
     await ustaviOmniroute();
     await odstraniOmniroute(n.token, n.dir);
   });
