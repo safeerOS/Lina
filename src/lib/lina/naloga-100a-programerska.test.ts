@@ -484,6 +484,21 @@ describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/b
     assert.equal(izid.uspelo, true, izid.besedilo);
   });
 
+  it("NALOGA-100c B1 (slepi pregled): v minimalnem korenu se veze samo datoteka (Node), nikoli siroka mapa", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "b1-d-"));
+    const dom = await mkdtemp(path.join(KOREN, "b1-dom-"));
+    const mapa = mkdtempSync(path.join(dom, "m-"));
+    const siroka = mkdtempSync(path.join(process.cwd(), ".n100c-siroka-"));
+    process.on("exit", () => rmSync(siroka, { recursive: true, force: true }));
+    const datoteka = path.join(siroka, "node");
+    writeFileSync(datoteka, "x");
+    const { ovojPeskovnikaZaMapo } = await import("./claude-naloge.server.ts");
+    const ovoj = (await ovojPeskovnikaZaMapo(dir, {}, mapa, { skrijDom: dom, minimalno: true, samoBranje: true, beri: [siroka, datoteka] })) ?? [];
+    const vezave = ovoj.flatMap((x, i) => (x === "--ro-bind" ? [ovoj[i + 1]] : []));
+    assert.ok(vezave.includes(datoteka), "datoteka je vezana");
+    assert.ok(!vezave.includes(siroka), `siroka mapa ni vezana: ${vezave.join(" ")}`);
+  });
+
   it("NALOGA-100c A14/CR1: skrijDom brez kanonicne poti = brez peskovnika (fail-closed), ne peskovnik brez skritega doma", async () => {
     const dir = await mkdtemp(path.join(KOREN, "a14-d-"));
     const mapa = mkdtempSync(path.join(KOREN, "a14-m-"));

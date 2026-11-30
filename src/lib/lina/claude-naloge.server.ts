@@ -863,8 +863,16 @@ export async function ovojPeskovnikaZaMapo(root: string, o: Odvisnosti, mapa: st
   const preSiroko = (p: string) => !!dom && (dom === p || dom.startsWith(`${p}/`) || (p.startsWith(`${dom}/`) && path.relative(dom, p).split("/").length < 2));
   // dom pod /home je ze skrit s /home; locen tmpfs samo za dom zunaj korenov
   const skrij = koreni.filter((k) => !pod(k));
-  // minimalen koren (A4): beri se veze tudi zunaj skritih korenov (npr. /opt/node22), ker sicer ne obstaja; nikoli koren datotecnega sistema
-  const beri = dom ? (await Promise.all((d.beri ?? []).map((p) => kanonicna(p)))).filter((p): p is string => !!p && (d.minimalno ? p !== "/" : pod(p)) && !preSiroko(p)) : [];
+  // minimalen koren (A4): beri se veze tudi zunaj skritih korenov (npr. /opt/node22/bin/node), ker sicer ne obstaja;
+  // NALOGA-100c B1: tam samo DATOTEKE (program), nikoli mapa (Node v /media/disk/bin bi odprl ves disk)
+  const jeDatoteka = (p: string) => {
+    try {
+      return lstatSync(p).isFile();
+    } catch {
+      return false;
+    }
+  };
+  const beri = dom ? (await Promise.all((d.beri ?? []).map((p) => kanonicna(p)))).filter((p): p is string => !!p && (d.minimalno ? jeDatoteka(p) : pod(p)) && !preSiroko(p)) : [];
   const ukaz = [
     bwrap, ...(d.minimalno ? osnovaMinimalna() : osnovaPeskovnika()), ...skrij.flatMap((k) => ["--tmpfs", k]), ...beri.flatMap((p) => ["--ro-bind", p, p]), ...(await skritoVPeskovniku(root, o, null)), d.samoBranje ? "--ro-bind" : "--bind", mapa, mapa, ...(await prekrij(await prepovedaneInKljuci(root, s))),
   ];
