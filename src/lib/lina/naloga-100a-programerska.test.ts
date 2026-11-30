@@ -176,7 +176,8 @@ describe("izvedba iz pogovora: brez potrditve, v omejeni mapi, izid iz izpisa", 
 describe("drugi slepi pregled: nedelujoc izbrani model brez enako mocnega nadomestka", () => {
   it("naloga se ne zacne, model se ne klice, lastnik izve vzrok", async () => {
     const { dir, token } = await pripravi();
-    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("pogovor", { provider: "claude", model: "claude-sonnet-5-5" }, { ok: false, sporocilo: "Ponudnik je zavrnil klic (503)." });
+    // NALOGA-100c A11: zdravje je po racunu - oznaci shranjeni racun (isti kljuc kot v pripravi)
+    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("pogovor", { provider: "claude", model: "claude-sonnet-5-5", key: "sk-ant-izmisljen-kljuc-100a" }, { ok: false, sporocilo: "Ponudnik je zavrnil klic (503)." });
     const r = await asistentPogovor(KRATKA, token, dir);
     assert.match(besedilaLine(r).at(-1)!, /Programerske naloge zdaj ne začnem: model claude-sonnet-5-5 je nedelujoč od \d\d:\d\d, napaka 503/);
     assert.equal(modelnihKlicev, 0);

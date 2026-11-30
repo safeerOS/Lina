@@ -156,3 +156,17 @@ describe("A10: premik ure nazaj ne podaljsa odklopa", () => {
     assert.equal(preskociNedelujocega("pogovor", m), false);
   });
 });
+
+describe("A11: zdravje modela je po racunu (kljucu) - rezervni kljuc istega modela ne deli odklopa", () => {
+  it("racun A dvakrat 429 -> A nedelujoc, B (isti model, drug kljuc) ne; veriga klice B", async () => {
+    const a: M = { provider: "claude", model: "claude-sonnet-5-5", key: "kljuc-racuna-a" };
+    const b: M = { provider: "claude", model: "claude-sonnet-5-5", key: "kljuc-racuna-b" };
+    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("pogovor", a, { ok: false, sporocilo: "Ponudnik je zavrnil klic (429).", vzrok: "omejitev" });
+    assert.notEqual(stanjeNedelujocega("pogovor", a), null);
+    assert.equal(stanjeNedelujocega("pogovor", b), null);
+    const klici: string[] = [];
+    const izid = await klicPoVerigi([a, b], async (m) => (klici.push(m.key!), { ok: true }), { ponovitevMs: 0, namen: "pogovor" });
+    assert.deepEqual(klici, ["kljuc-racuna-b"]);
+    assert.equal(izid?.rezultat.ok, true);
+  });
+});

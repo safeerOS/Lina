@@ -285,10 +285,11 @@ export const ODKLOP_MS = 5 * 60_000;
 export type NamenKlica = "pogovor" | "klic" | "agent" | "priponke";
 type Zdravje = { zaporedne: number; od?: number; vzrok?: string; vzrokEn?: string; poskus?: number };
 const zdravjeModelov = new Map<string, Zdravje>();
-const kljucZdravja = (namen: NamenKlica, m: Kandidat) => `${namen}|${m.provider}|${m.model}`;
+// NALOGA-100c A11: tudi racun (kljucIzlocitve: odtis kljuca, Vertex projekt) - rezervni kljuc istega modela ima svoje zdravje
+const kljucZdravja = (namen: NamenKlica, m: KandidatKljuca) => `${namen}|${kljucIzlocitve(m)}|${m.model}`;
 
 /** Samo branje (prikaz, besedilo): oznacen in okno se ni poteklo ali poskus ze tece. */
-export function stanjeNedelujocega(namen: NamenKlica, m: Kandidat): { od: string; vzrok: string; vzrokEn: string } | null {
+export function stanjeNedelujocega(namen: NamenKlica, m: KandidatKljuca): { od: string; vzrok: string; vzrokEn: string } | null {
   const z = zdravjeModelov.get(kljucZdravja(namen, m));
   if (!z?.od) return null;
   // NALOGA-100c A10: premik ure nazaj (negativen razmik) ni »v oknu« - odklop se ne podaljsa za cas premika
@@ -298,7 +299,7 @@ export function stanjeNedelujocega(namen: NamenKlica, m: Kandidat): { od: string
 }
 
 /** Za izbiro: true = preskoci. Po izteku okna vrne false ENKRAT (poskusni klic), dokler izid poskusa ni zabelezen. */
-export function preskociNedelujocega(namen: NamenKlica, m: Kandidat): boolean {
+export function preskociNedelujocega(namen: NamenKlica, m: KandidatKljuca): boolean {
   const z = zdravjeModelov.get(kljucZdravja(namen, m));
   if (!z?.od) return false;
   if (stanjeNedelujocega(namen, m)) return true;
@@ -307,7 +308,7 @@ export function preskociNedelujocega(namen: NamenKlica, m: Kandidat): boolean {
 }
 
 /** Izid obrata (po morebitni ponovitvi). Uspeh pocisti; napaka dostopa se tu ne steje (izlocitev). */
-export function zabeleziIzidModela(namen: NamenKlica, m: Kandidat, r: IzidKlica): void {
+export function zabeleziIzidModela(namen: NamenKlica, m: KandidatKljuca, r: IzidKlica): void {
   const k = kljucZdravja(namen, m);
   if (r.ok) {
     zdravjeModelov.delete(k);

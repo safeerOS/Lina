@@ -974,7 +974,7 @@ export async function asistentPogovor(
 
     for (const rezModel of kandidati) {
       // NALOGA-100a: nedelujocega nadomestnega modela ne klice (izpit: ddgw/gpt-5.4-mini 429 ob vsakem sporocilu)
-      if (preskociNedelujocega("pogovor", { provider: brain.provider, model: rezModel })) continue;
+      if (preskociNedelujocega("pogovor", { ...brain, model: rezModel })) continue;
       const rezervni = await callProvider({
         ...brain,
         model: rezModel,
@@ -985,7 +985,7 @@ export async function asistentPogovor(
         vsebinaKlica: false,
         timeoutMs: 8_000,
       });
-      zabeleziIzidModela("pogovor", { provider: brain.provider, model: rezModel }, rezervni);
+      zabeleziIzidModela("pogovor", { ...brain, model: rezModel }, rezervni);
       if (rezervni.ok) {
         rezultat = {
           ...rezervni,
@@ -1212,7 +1212,7 @@ async function pogovorSPriponkami(
 
     for (const rezModel of kandidati) {
       // NALOGA-100a: nedelujocega nadomestnega modela ne klice (izpit: ddgw/gpt-5.4-mini 429 ob vsakem sporocilu)
-      if (preskociNedelujocega("priponke", { provider: brain.provider, model: rezModel })) continue;
+      if (preskociNedelujocega("priponke", { ...brain, model: rezModel })) continue;
       const rezervni = await callProvider({
         ...brain,
         model: rezModel,
@@ -1225,7 +1225,7 @@ async function pogovorSPriponkami(
         timeoutMs: 15_000,
         vsebinaKlica: false,
       });
-      zabeleziIzidModela("priponke", { provider: brain.provider, model: rezModel }, rezervni);
+      zabeleziIzidModela("priponke", { ...brain, model: rezModel }, rezervni);
       if (rezervni.ok) {
         rezultat = {
           ...rezervni,
