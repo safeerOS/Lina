@@ -372,8 +372,10 @@ export async function zacniProgramerskoNalogo(
   let p: Awaited<ReturnType<typeof pripraviMapo>>;
   try {
     const meje = o.meje ? await o.meje() : await (async () => {
-      const m = await (await import("./claude-naloge.server.ts")).mejeOrodijOrkestratorja(root);
-      return { prepovedane: m.prepovedane, podatki: m.podatki };
+      const cn = await import("./claude-naloge.server.ts");
+      const m = await cn.mejeOrodijOrkestratorja(root);
+      // NALOGA-100c A13: nepodpisan ali prazen seznam dovoljenih ne izklopi prepovedanih (strozje: tudi nepodpisane prepovedane)
+      return { prepovedane: [...new Set([...m.prepovedane, ...(await cn.prepovedaneBrezPodpisa(root))])], podatki: m.podatki };
     })();
     p = await pripraviMapo(zaznana, { dom: o.dom, meje, zdaj: new Date(o.ura ? o.ura() : Date.now()) });
   } catch (e) {

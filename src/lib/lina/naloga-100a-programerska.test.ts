@@ -261,6 +261,19 @@ describe("cikel popravljanja z nadomestnim modelom", () => {
   });
 });
 
+describe("NALOGA-100c A13: prepovedane mape veljajo za pripravo mape tudi brez podpisanega seznama (strozje, fail-closed)", () => {
+  it("nepodpisan seznam prepovedanih: mapa v prepovedani se ne ustvari", async () => {
+    const { dir, token, dom } = await pripravi();
+    const zaprto = path.join(dom, "zaprto");
+    mkdirSync(zaprto);
+    writeFileSync(path.join(dir, "claude-naloge.json"), JSON.stringify({ v: 1, mape: [], naloge: [], agenti: {}, prepovedane: [zaprto] }));
+    nastaviProgramerskoNalogoZaPreizkus({ dom, zazeni: nodeTest }); // brez meje: privzete iz nastavitev (mejeOrodijOrkestratorja)
+    const r = await asistentPogovor(`Napiši TypeScript funkcijo vsota(a, b) in preizkuse z node:test v mapi ${zaprto}/nova.`, token, dir);
+    assert.match(besedilaLine(r).at(-1)!, /prepovedana/);
+    assert.equal(existsSync(path.join(zaprto, "nova")), false);
+  });
+});
+
 describe("omejena mapa: orodje ne pise izven nje", () => {
   const meje = (podatki: string) => ({ prepovedane: [] as string[], podatki });
   it("pot z ../, skrita, zunaj doma, neprazna, prepovedana in prek simbolne povezave je zavrnjena (nic ne nastane)", async () => {

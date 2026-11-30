@@ -617,6 +617,20 @@ export async function mejeOrodijOrkestratorja(dir?: string, o: Odvisnosti = {}):
 }
 
 /**
+ * NALOGA-100c A13: prepovedane mape iz nastavitev BREZ preverbe podpisa (zapis po realpath in dobesedno) - samo za STROZJE preverbe
+ * (priprava nove mape, ki jo pise gostiteljska koda Line); nikoli za dovoljenja.
+ */
+export async function prepovedaneBrezPodpisa(dir?: string): Promise<string[]> {
+  const s = await preberi(resolveDataDir(dir));
+  const izid = [...(s.prepovedane ?? [])];
+  for (const p of s.prepovedane ?? []) {
+    const k = await kanonicna(p);
+    if (k) izid.push(k);
+  }
+  return izid;
+}
+
+/**
  * Prepovedane mape (pravilo lastnika: Gemini in Google agenti nikoli ne dobijo kode Scita, YouTuba ali Google prijave). Primerja se pot
  * naloge (kanonicna) s prepovedanimi po zapisu IN po realpath; neobstojeca prepovedana mapa ostane dobesedno (fail-closed: njena nadmapa je prepovedana).
  */
