@@ -98,14 +98,12 @@ describe("naloga 97d/9: drugi hkratni klic", () => {
     // 97e #5 (CodeRabbit): drugi slisi PRAV razkritje UI in napoved zasedenosti (ne kakrsno koli opravicilo), nato konec
     const besedilo = zRazkritjem(await loadPravila(dir), t("linijaZasedena"));
     assert.match(besedilo, ZASEDENO);
+    // slepi pregled 97e P6: posnetki so v tem preizkusu pripravljeni (pripraviStalne), zato je pot <Play> obvezna - brez veje, ki bi tiho izbrala <Say>
     const kljuci = await pripravljeniKljuci(besedilo, dir);
-    if (kljuci) {
-      const predvajano = [...drugi.matchAll(/<Play>([^<]+)<\/Play>/g)].map((m) => m[1]!);
-      assert.equal(predvajano.length, kljuci.length, drugi);
-      kljuci.forEach((k, i) => assert.ok(predvajano[i]!.includes(k), `posnetek ${i + 1} ni del napovedi zasedenosti: ${predvajano[i]}`));
-    } else {
-      assert.match(/<Say[^>]*>([^<]+)<\/Say>/.exec(drugi)?.[1] ?? "", ZASEDENO, drugi);
-    }
+    assert.ok(kljuci && kljuci.length > 0, "napoved zasedenosti mora biti med pripravljenimi posnetki");
+    const predvajano = [...drugi.matchAll(/<Play>([^<]+)<\/Play>/g)].map((m) => m[1]!);
+    assert.equal(predvajano.length, kljuci.length, drugi);
+    kljuci.forEach((k, i) => assert.ok(predvajano[i]!.includes(k), `posnetek ${i + 1} ni del napovedi zasedenosti: ${predvajano[i]}`));
     assert.match(drugi, /<Hangup\/><\/Response>$/);
   });
 });
