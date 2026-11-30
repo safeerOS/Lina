@@ -11,22 +11,24 @@ const klic = (id: string, extra: Partial<KlicSinhron> = {}): KlicSinhron => ({
 });
 
 // NALOGA-110: vitest po roku preizkusa telesa ne ustavi - zanka bi pisala naprej v mapo NASLEDNJEGA preizkusa (globalni dir) in rm bi
-// padel z ENOTEMPTY. Vsak klic gre zato skozi izmenjaj: po koncu preizkusa ga zavrne, afterEach pocaka vse zacete, sele nato rm.
+// padel z ENOTEMPTY. Vsaka asinhrona operacija preizkusa gre zato skozi sledi: po koncu preizkusa se ne zacne vec, afterEach pocaka vse
+// zacete, sele nato rm.
 let dir = "";
 let konec = false;
 const tece = new Set<Promise<unknown>>();
-const izmenjaj = (z: ZahtevaSinhron) => {
-  if (konec) throw new Error("preizkus je koncan (rok), sinhronizacija se ne zacne vec");
-  const p = izmenjajSinhron(z, dir);
+const sledi = <T>(zacni: () => Promise<T>): Promise<T> => {
+  if (konec) throw new Error("preizkus je koncan (rok), nova operacija se ne zacne vec");
+  const p = zacni();
   tece.add(p);
   p.then(() => tece.delete(p), () => tece.delete(p));
   return p;
 };
+const izmenjaj = (z: ZahtevaSinhron) => sledi(() => izmenjajSinhron(z, dir));
 beforeEach(async () => { konec = false; dir = await mkdtemp(path.join(tmpdir(), "sinhron-")); });
 // Mape zapiskov klicev (do 10 na krog, vsaka z dvema fsync) so stranski ucinek, ki ga preverjata naloga-17-klici-telefon.test.ts in
 // naloga-17r2-sinhron.test.ts; preizkusa meje odgovora jih vnaprej oznacita kot obdelane ("" = mape ni), sicer pod obremenitvijo
 // diska fsync, ne meja, odloci o roku 5 s (NALOGA-110).
-const brezMap = (klici: KlicSinhron[]) => writeFile(path.join(dir, DATOTEKA_MAP), JSON.stringify(Object.fromEntries(klici.map((k) => [k.id, ""]))));
+const brezMap = (klici: KlicSinhron[]) => sledi(() => writeFile(path.join(dir, DATOTEKA_MAP), JSON.stringify(Object.fromEntries(klici.map((k) => [k.id, ""])))));
 afterEach(async () => {
   konec = true;
   while (tece.size > 0) await Promise.allSettled([...tece]);
@@ -46,7 +48,7 @@ describe("sinhronizacija telefona", () => {
   it("pogovor in navodila gredo na racunalnik", async () => {
     const o = await izmenjaj({ rev: 0, klici: [], pogovor: [{ vloga: "lastnik", besedilo: "Zdravo", cas: "2026-11-20T10:00:00.000Z" }], navodila: { besedilo: "Bodi kratka.", cas: 10 } });
     expect(o.pogovor).toHaveLength(1);
-    expect((await loadPravila(dir)).navodila).toBe("Bodi kratka.");
+    expect((await sledi(() => loadPravila(dir))).navodila).toBe("Bodi kratka.");
     const drug = await izmenjaj({ rev: 0, klici: [], pogovor: [], navodila: null });
     expect(drug.navodila?.besedilo).toBe("Bodi kratka.");
   });
@@ -55,14 +57,14 @@ describe("sinhronizacija telefona", () => {
     const b = await izmenjaj({ rev: 0, klici: [], pogovor: [], navodila: { besedilo: "A", cas: 30 } });
     expect(b.navodila?.cas).toBe(30);
     await izmenjaj({ rev: 0, klici: [], pogovor: [], navodila: { besedilo: "B", cas: 20 } });
-    expect((await loadPravila(dir)).navodila).toBe("A");
+    expect((await sledi(() => loadPravila(dir))).navodila).toBe("A");
   });
   it("manjkajoc asistent.json se ob ponovnem poskusu popravi brez nove revizije", async () => {
     const a = await izmenjaj({ rev: 0, klici: [], pogovor: [{ vloga: "lastnik", besedilo: "Zdravo", cas: "2026-11-20T10:00:00.000Z" }], navodila: null });
-    await rm(path.join(dir, "asistent.json"), { force: true });
+    await sledi(() => rm(path.join(dir, "asistent.json"), { force: true }));
     const b = await izmenjaj({ rev: a.rev, klici: [], pogovor: [], navodila: null });
     expect(b.rev).toBe(a.rev);
-    expect(JSON.parse(await readFile(path.join(dir, "asistent.json"), "utf8"))).toHaveLength(1);
+    expect(JSON.parse(await sledi(() => readFile(path.join(dir, "asistent.json"), "utf8")))).toHaveLength(1);
   });
   it("omeji odgovor in pove, da je se vnosov", async () => {
     const klici = Array.from({ length: MEJA_ODGOVORA + 5 }, (_, i) => klic(`klic-${i}`));
@@ -86,7 +88,8 @@ describe("sinhronizacija telefona", () => {
     const vsi = Array.from({ length: 12 }, (_, i) => debel(i));
     expect(Buffer.byteLength(JSON.stringify(vsi), "utf8")).toBeGreaterThan(64 * 1024);
     await brezMap(vsi);
-    await izmenjaj({ rev: 0, klici: vsi, pogovor: [], navodila: null });
+    const vpis = await izmenjaj({ rev: 0, klici: vsi, pogovor: [], navodila: null });
+    expect(Buffer.byteLength(JSON.stringify(vpis), "utf8")).toBeLessThan(64 * 1024);
     let rev = 0; let skupaj = 0; let krogov = 0;
     for (;;) {
       const o = await izmenjaj({ rev, klici: [], pogovor: [], navodila: null });
