@@ -7,7 +7,7 @@ const http = require("http");
 const net = require("net");
 const path = require("path");
 const fs = require("fs");
-const { APP_ID, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
+const { APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
 
 const NAMESTITEV = app.isPackaged ? path.join(process.resourcesPath, "lina") : path.join(__dirname, "..");
 const IKONA = path.join(__dirname, "ikona.png");
@@ -87,7 +87,8 @@ async function zazeniStreznik() {
   strez = spawn(process.execPath, [path.join(NAMESTITEV, ".output/server/index.mjs")], {
     cwd: NAMESTITEV,
     env: {
-      ...process.env,
+      // NALOGA-97a: samo dovoljeno okolje (pomocniki.js), ne cel process.env (NODE_OPTIONS, tuje skrivnosti, stikala preizkusov)
+      ...okoljeStreznika(process.env),
       ELECTRON_RUN_AS_NODE: "1",
       HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1",
       PORT: String(vrata), NITRO_PORT: String(vrata),

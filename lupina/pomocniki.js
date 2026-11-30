@@ -23,6 +23,27 @@ function mapaPodatkov(platforma, env, userData) {
 }
 
 /**
+ * NALOGA-97a (zunanji pregled 2): streznik dobi samo DOVOLJENO okolje, ne celega process.env. Seznam = kar streznik bere
+ * (grep process.env v src in server) in kar poda svojim otrokom (agenti, git, gh, tunel, Caddy; preizkus naloga-97a-lupina-okolje
+ * preveri, da je nadmnozica njihovih seznamov). Ne gredo naprej: NODE_OPTIONS, NODE_TLS_REJECT_UNAUTHORIZED, LD_*, stikala
+ * preizkusov (LINA_TEST_*, LINA_PODROBNI_POTEK, NODE_TEST_CONTEXT), neznani LINA_* in tuje skrivnosti. Windows imena niso
+ * obcutljiva na velike crke (Path, SystemRoot, ComSpec), zato /i.
+ */
+const OKOLJE_STREZNIKA = new RegExp("^(" + [
+  "PATH", "PATHEXT", "HOME", "USER", "USERNAME", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "LC_[A-Z_]+", "TERM", "COLORTERM", "TZ",
+  "TMPDIR", "TEMP", "TMP", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_[A-Z_]+", "DBUS_SESSION_BUS_ADDRESS",
+  "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
+  "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES\\(X86\\)", "PROGRAMW6432",
+  "HTTPS?_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "(GH|GITHUB)_[A-Z_]+", "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT",
+  "TWILIO_AUTH_TOKEN", "(ANTHROPIC|OPENAI|GEMINI|GOOGLE|OPENROUTER|XAI)_API_KEY",
+  "LINA_(LLM|AVTONOMIJA|KANAL_ROK_MS|KERNEL_TOKEN|KONTROLA_TISKA_PYTHON|OSEBNI_ROK_MS|STAVEK_MODEL)",
+].join("|") + ")$", "i");
+
+function okoljeStreznika(env) {
+  return Object.fromEntries(Object.entries(env).filter(([k, v]) => typeof v === "string" && OKOLJE_STREZNIKA.test(k)));
+}
+
+/**
  * Ustavitev streznika. Windows: prosnja prek kanala IPC (streznik pospravi kot ob SIGTERM: OpenLine, tunel, RSDO), ker je tam
  * kill("SIGTERM") trd konec (TerminateProcess) - pospravljanje ne bi steklo in otroci bi ostali brez starsa. Linux: SIGTERM kot
  * doslej (deluje tudi med zagonom, preden je vticnik streznika prijavljen; prosnja IPC bi se takrat izgubila - pregled naloge 15).
@@ -213,4 +234,4 @@ function tujPoslusalec(vrata, beri, uid) {
   return false;
 }
 
-module.exports = { APP_ID, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
+module.exports = { APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
