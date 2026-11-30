@@ -515,7 +515,10 @@ describe("NALOGA-91 slepi pregled 2", () => {
   });
 
   it("(2) oznaka sredi povedi in se ena na koncu: poved izpade, tudi ko bi besede zadostovale", () => {
-    assert.equal(ni("Garancija velja šest mesecev [V1] za vse stranke [V1]."), true);
+    // »1« je v viru, da poved zavrne samo pravilo oznake sredi povedi (ne preverba stevilk)
+    const z1: OdsekVira[] = [{ vir: "a", ime: "P", st: 1, besedilo: "Garancija velja šest mesecev (točka 1) za stranke." }];
+    assert.equal(ni("Garancija velja šest mesecev [V1] za vse stranke [V1].", z1), true);
+    assert.equal(ni("Garancija velja šest mesecev za stranke [V1].", z1), false);
   });
 
   it("(4) pika brez presledka pred veliko zacetnico loci povedi", () => {
