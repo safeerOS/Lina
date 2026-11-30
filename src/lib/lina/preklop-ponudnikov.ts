@@ -50,6 +50,7 @@ export function nastaviUroPreklopa(u: (() => number) | null): void {
 /** Samo za preizkuse. */
 export function pocistiIzlocitve(): void {
   zadnjaPreverbaVertexa = 0;
+  zadnjiPraviPoskus.clear();
   izloceni.clear();
   obvesceni.clear();
   zadnjiNadomestek.clear();
@@ -61,14 +62,7 @@ export function jeIzlocen(m: KandidatKljuca): boolean {
   const z = izloceni.get(k);
   if (m.provider === "vertex") {
     const zdravje = zdravjePrijave();
-    if (zdravje === "manjka" || zdravje === "potekla") {
-      // enkrat na razmik pravi poskus (prijava je morda spet veljavna brez odpiranja Nastavitev)
-      if (ura() - zadnjaPreverbaVertexa >= RAZMIK_PONOVNE_PREVERBE_MS) {
-        zadnjaPreverbaVertexa = ura();
-        return false;
-      }
-      return true;
-    }
+    if (zdravje === "manjka" || zdravje === "potekla") return true;
     // lastnik se je znova prijavil (prehod v »deluje« po izlocitvi): Vertex spet velja
     if (z && zdravje === "deluje" && rodDelujocePrijave() !== z.rodPrijave) {
       izloceni.delete(k);
@@ -83,6 +77,21 @@ export function jeIzlocen(m: KandidatKljuca): boolean {
   }
   return true;
 }
+
+/**
+ * Samo klic po verigi (ne bralci stanja): Vertex z znano potekla prijavo enkrat na RAZMIK_PONOVNE_PREVERBE_MS dobi pravi poskus
+ * (prijava je morda spet veljavna, ne da bi lastnik odprl Nastavitve).
+ */
+function zrelZaPreverbo(m: KandidatKljuca): boolean {
+  if (m.provider !== "vertex" || izloceni.has(kljucIzlocitve(m))) return false;
+  if (ura() - zadnjaPreverbaVertexa < RAZMIK_PONOVNE_PREVERBE_MS) return false;
+  zadnjaPreverbaVertexa = ura();
+  return true;
+}
+
+/** Najvec en pravi poskus izlocenega prvega kljuca na ta razmik, ko so izloceni vsi (en sam kljuc). */
+export const RAZMIK_PRAVEGA_POSKUSA_MS = 60_000;
+const zadnjiPraviPoskus = new Map<string, number>();
 
 /** Uspesen klic izlocenega kljuca: izlocitev in obvestilo ne veljata vec. */
 export function izbrisiIzlocitev(m: KandidatKljuca): void {
@@ -165,7 +174,7 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
   let zadnji: { r: T; m: K; i: number } | null = null;
   for (let i = 0; i < veriga.length; i++) {
     const m = veriga[i]!;
-    if (jeIzlocen(m)) {
+    if (jeIzlocen(m) && !zrelZaPreverbo(m)) {
       // Vertex z znano potekla prijavo (osvezitev v ozadju, naloga 81) brez zapisa: zapis nastane zdaj, da lastnik dobi obvestilo enkrat
       if (!izloceni.has(kljucIzlocitve(m)) && izloci(m, "prijava")) novaIzlocitev.push(m);
       continue;
@@ -193,9 +202,14 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
   // vsi so bili izloceni (npr. en sam kljuc): en pravi poskus prvega, da se popravljen kljuc ali prijava pozna takoj
   if (!zadnji) {
     const m = veriga[0]!;
+    const k = kljucIzlocitve(m);
+    if (ura() - (zadnjiPraviPoskus.get(k) ?? -Infinity) < RAZMIK_PRAVEGA_POSKUSA_MS) return null;
+    zadnjiPraviPoskus.set(k, ura());
     const r = await klic(m);
-    if (vrstaNapake(r) === "dostop") izloci(m, r.vzrok ?? "kljuc");
-    else izbrisiIzlocitev(m);
+    const vrsta = vrstaNapake(r);
+    if (vrsta === "dostop") izloci(m, r.vzrok ?? "kljuc");
+    // samo uspeh dokaze, da kljuc spet dela (rok ali brez povezave ne)
+    else if (vrsta === null) izbrisiIzlocitev(m);
     return { rezultat: r, izbran: m, indeks: 0, preklop: false, poskuseni: [m], novaIzlocitev };
   }
   return { rezultat: zadnji.r, izbran: zadnji.m, indeks: zadnji.i, preklop: false, poskuseni, novaIzlocitev };

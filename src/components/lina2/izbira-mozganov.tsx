@@ -33,12 +33,14 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
       zivo = false;
     };
   }, []);
-  async function shrani(data: { samodejno?: boolean; stopnja?: string; prvi?: string; veriga?: string[] }) {
+  async function shrani(data: { samodejno?: boolean; stopnja?: string; prvi?: string; veriga?: string[] }): Promise<boolean> {
     setNapaka("");
     try {
       setS(await nastaviIzbiroMozganovFn({ data }));
+      return true;
     } catch {
       setNapaka(t2("mozNapaka"));
+      return false;
     }
   }
   if (s === null) return null;
@@ -88,9 +90,9 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
                 const [x] = ids.splice(i, 1);
                 ids.splice(i + smer, 0, x!);
                 setShranjujem(true);
-                void shrani({ veriga: ids }).finally(() => {
+                void shrani({ veriga: ids }).then((uspeh) => {
                   setShranjujem(false);
-                  setObvestiloVrste(`${k.model}: ${i + 1 + smer}.`);
+                  if (uspeh) setObvestiloVrste(`${k.model}: ${i + 1 + smer}.`);
                 });
               };
               return (
