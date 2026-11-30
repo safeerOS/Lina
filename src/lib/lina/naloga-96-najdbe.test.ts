@@ -60,8 +60,13 @@ describe("R3-16b: vhod lastnega streznika in prehoda ni tiho odrezan na 4000", (
   it("slepi pregled #6: najvecVhoda NaN ne izprazni vhoda (privzeto 4000)", async () => {
     const telesa: Array<Record<string, unknown>> = [];
     globalThis.fetch = zajemi(telesa);
+    // neposredna pot (prej slice(0, NaN) = prazen vhod) in lasten streznik
+    const brezPrehoda = { vklop: false, naslov: "", klici: false, kljuc: "" };
+    assert.equal((await callProvider({ provider: "openai", model: "gpt-6-luna", key: "sk-1", vsebinaKlica: false, text: dolgo, najvecVhoda: Number.NaN, prehod: brezPrehoda })).ok, true);
     assert.equal((await callProvider({ provider: "custom", model: "lokalni", key: "", naslov: "http://127.0.0.1:11434/v1", vsebinaKlica: false, text: dolgo, najvecVhoda: Number.NaN })).ok, true);
+    assert.equal(telesa.length, 2);
     assert.equal(zadnja(telesa[0]!).length, 4000);
+    assert.equal(zadnja(telesa[1]!).length, 4000);
   });
 
   function zajemi(telesa: Array<Record<string, unknown>>): typeof fetch {
