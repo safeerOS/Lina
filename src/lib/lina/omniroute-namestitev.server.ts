@@ -44,8 +44,8 @@ export const BRSKALNIK_PRIPET: { playwright: string; odtisi: Readonly<Record<str
     },
   },
 };
-/** Mapa povezav Playwrighta pod brskalniki/ (kazalci na namestitve paketa, ne brskalnik). */
-const MAPA_POVEZAV_PLAYWRIGHT = ".links";
+/** Pomozni vnosi Playwrighta pod brskalniki/ (.links, morebitna kljucavnica __dirlock): niso brskalnik in se ne izvajajo. */
+const pomozniVnos = (ime: string) => ime.startsWith(".") || ime.startsWith("__");
 /** Oznake, ki jih Playwright zapise po razsiritvi (niso del arhiva). */
 const OZNAKE_PLAYWRIGHT = new Set(["INSTALLATION_COMPLETE", "DEPENDENCIES_VALIDATED"]);
 export const VRATA_OMNIROUTE = 20128;
@@ -509,7 +509,8 @@ async function namestiDatoteke(root: string, odv: Odvisnosti, nastavi: (k: Korak
   const odtisi = odv.brskalnik?.odtisi;
   if (odtisi) {
     const brskalniki = path.join(koren, "brskalniki");
-    const mape = (await readdir(brskalniki).catch(() => [] as string[])).filter((m) => m !== MAPA_POVEZAV_PLAYWRIGHT).sort();
+    // drugi slepi krog #1: pomozni vnos ne onemogoci namestitve; vsaka druga mapa mora biti na seznamu odtisov
+    const mape = (await readdir(brskalniki).catch(() => [] as string[])).filter((m) => !pomozniVnos(m)).sort();
     let ujema = mape.join("\n") === Object.keys(odtisi).sort().join("\n");
     for (const m of mape) if (ujema) ujema = (await odtisDrevesa(path.join(brskalniki, m)).catch(() => null)) === odtisi[m];
     if (!ujema) {

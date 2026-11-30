@@ -279,6 +279,23 @@ describe("R1-11d: rok sprejema telesa po velikosti fotografije", () => {
     }
   });
 
+  it("drugi slepi krog: dokoncana zahteva ni prekinjena po roku (ista povezava keep-alive dobi drugi odgovor)", async () => {
+    const a = await zazeni({ rokZahteve: 300 });
+    try {
+      const v = await vticnica(a.vrata);
+      const zahtevaj = () => v.t.write(`GET ${stanjeUrl()} HTTP/1.1\r\nHost: lina\r\n\r\n`);
+      zahtevaj();
+      await premor(900);
+      assert.equal(v.t.destroyed, false, "povezava po roku zaprta");
+      zahtevaj();
+      await premor(500);
+      assert.equal((v.odgovor().match(/HTTP\/1\.1 200/g) ?? []).length, 2, v.odgovor().slice(0, 300));
+      v.t.destroy();
+    } finally {
+      await a.s.ustavi();
+    }
+  });
+
   it("podpisana fotografija, pocasnejsa od osnovnega roka, a v roku po velikosti, je sprejeta; prepocasna se prekine", async () => {
     const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(64 * 1024 - 4)]);
     // rok = 400 ms + 64 KiB / 16 KiB/s = 4,4 s; prenos ~2,1 s (8 KiB na 260 ms) - petkrat dlje od osnovnega roka
