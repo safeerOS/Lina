@@ -182,6 +182,9 @@ export type VzrokNapake = "model" | "kljuc" | "dobroimetje" | "omejitev" | "prij
  * Oblike: Anthropic {error:{type:"not_found_error",message:"model: x"}}, OpenAI {error:{code:"model_not_found"}},
  * Google {error:{status:"NOT_FOUND"}}, OpenRouter/xAI sporocilo o neveljavnem modelu.
  */
+/** NALOGA-100a: ponudnik zavrne vhod zaradi velikosti (prehod DuckDuckGo: ERR_INPUT_LIMIT). */
+export const JE_PREVELIK_VHOD = /ERR_INPUT_LIMIT|input[ _-]?limit|context[ _-]?length[ _-]?exceeded/i;
+
 export function vzrokNapake(status: number, surovo: string): VzrokNapake | null {
   let e: Record<string, unknown> = {};
   try {
@@ -198,6 +201,8 @@ export function vzrokNapake(status: number, surovo: string): VzrokNapake | null 
   const sporocilo = niz(e.message).slice(0, 500);
   if (status === 401 || status === 403) return "kljuc";
   if (status === 402 || koda === "insufficient_quota" || /credit balance|insufficient (credit|fund|balance)|billing/i.test(sporocilo)) return "dobroimetje";
+  // NALOGA-100a (izpit 30. 11.): prehod DuckDuckGo vrne 429 ERR_INPUT_LIMIT za prevelik vhod - ni omejitev hitrosti, ponovitev ne pomaga
+  if (status === 429 && JE_PREVELIK_VHOD.test(sporocilo)) return null;
   if (status === 429) return "omejitev";
   if (status !== 400 && status !== 404) return null;
   if (tip === "not_found_error" || koda === "model_not_found") return "model";
@@ -953,7 +958,8 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
         if (navodilo) return { ok: false, sporocilo: navodilo.sporocilo, vzrok: navodilo.vzrok };
       }
       // Naloga 69: neveljaven ali blokiran kljuc drugih ponudnikov - lastnik izve, kateri kljuc in en korak (ne gola stevilka statusa)
-      const besedilo = vzrok === "kljuc" ? sporociloKljuca(input.provider, response.status, raw) : `Ponudnik je zavrnil klic (${response.status}).`;
+      // NALOGA-100a: prevelik vhod lastnik izve kot vzrok (prej samo stevilka 429, ki je videti kot omejitev hitrosti)
+      const besedilo = vzrok === "kljuc" ? sporociloKljuca(input.provider, response.status, raw) : `Ponudnik je zavrnil klic (${response.status})${JE_PREVELIK_VHOD.test(raw.slice(0, 2000)) ? ": vhod je prevelik za model (ERR_INPUT_LIMIT)" : ""}.`;
       return { ok: false, sporocilo: hideSecret(besedilo, secret), ...(vzrok ? { vzrok } : {}) };
     }
     const izid = besediloOdgovora(input.provider, raw);

@@ -88,8 +88,8 @@ Zadnje nameščene posodobitve in novosti:
   – Vsak sprejeti klic lahko posamično označite kot preverjenega ali nepreverjenega.
   – Gumb »Označi vse kot preverjeno« za hiter pregled vseh klicev.
   – Števec ob zavihku Klici prikazuje le še število novih nepreverjenih klicev (ko so vsi preverjeni, se števec skrije).
-• Pametno jezikovno usmerjanje (slovenski model):
-  – Asistentka slovenski model za pomoč in prevajanje uporablja le, kadar je uporabnikov jezik nastavljen na slovenščino.
+• Pametno jezikovno usmerjanje (prevod v slovenščino):
+  – Asistentka model za klice (npr. Gemini; to ni slovenski model) za prevod angleškega odgovora v slovenščino uporablja le, kadar je uporabnikov jezik nastavljen na slovenščino.
   – Pri nastavitvi na angleščino ali drug jezik odgovarja neposredno v izbranem jeziku.
 • Hitrost in zanesljivost modelov:
   – Odpravljeni klici nedosegljivih modelov in dolgi timeouti (odziv je takojšen in brez nepotrebnega čakanja).

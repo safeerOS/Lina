@@ -12,7 +12,7 @@ import { izlocitevVzrok } from "./preklop-ponudnikov.ts";
 import { idKandidata, rokPogovora } from "./izbira-mozganov.ts";
 import { IME_PONUDNIKA } from "./types.ts";
 import { randomBytes } from "node:crypto";
-import { hideSecret, callProvider } from "./providers.ts";
+import { hideSecret, callProvider, JE_PREVELIK_VHOD } from "./providers.ts";
 import { jeVprasanjeONapravi, opombaNeizvedenega, opombaNepreverjenega, trdiDejanje, trdiPreverjanje } from "./trditve-dejanj.ts";
 import { loadPravila } from "./pravila.server.ts";
 import { navodiloSkilov, SKILI_ASISTENTKE, type SkilAsistentke } from "./skili-asistentka.ts";
@@ -637,7 +637,27 @@ export function jeAngleskiOdgovor(besedilo: string): boolean {
 }
 
 /**
- * Uporabi slovenski model (iz kljuci.json / activeBrain, npr. Vertex Gemini),
+ * NALOGA-100a DOPOLNILO 2 (lastnik 30. 11. 2026): dejanski razlog napake glavnega modela iz izida ponudnika (status, rok, prevelik vhod),
+ * brez ugibanja »zacasno nedosegljiv«. Izpit 30. 11.: prehod OmniRoute je vrnil 429 »DuckDuckGo AI Chat error: ERR_INPUT_LIMIT«.
+ */
+export function razlogNapakeModela(r: { sporocilo?: string; vzrok?: string }, en = false): string {
+  const s = r.sporocilo ?? "";
+  if (JE_PREVELIK_VHOD.test(s)) return en ? "input too large for this model" : "vhod je prevelik za ta model";
+  if (r.vzrok === "rok" || /aborted due to timeout|timed? ?out|ni odgovoril pravočasno/i.test(s)) return en ? "no reply in time" : "ni odgovoril pravočasno";
+  const status = /\b([45]\d\d)\b/.exec(s)?.[1];
+  if (status) return en ? `error ${status}` : `napaka ${status}`;
+  return en ? "provider error" : "napaka ponudnika";
+}
+
+/** NALOGA-100a DOPOLNILO 2: napis ob povratku poimenuje dejanska modela in razlog, brez trditve o jeziku nadomestnega modela. */
+export function napisPovratka(glavni: string, nadomestni: string, razlog: string, en = false): string {
+  return en
+    ? `The main model (${glavni}) did not answer (${razlog}), so the fallback model (${nadomestni}) answered.`
+    : `Glavni model (${glavni}) ni odgovoril (${razlog}), zato je odgovoril nadomestni model (${nadomestni}).`;
+}
+
+/**
+ * Uporabi model za klice (activeBrain iz kljuci.json, npr. Vertex Gemini - NI slovenski model; slovenski je lokalni RSDO),
  * da odgovor, ki ga je pripravil programerski model v angleščini, prevede in oblikuje v naravno slovenščino.
  * Strogo ohrani vse programske kode, ukaze, poti datotek in posebne oznake ([[claude-code:...]], [[gradnja:...]], [[n8n:...]], [[uci:...]]).
  */
@@ -912,6 +932,7 @@ export async function asistentPogovor(
     const iz = p.novaIzlocitev?.[0];
     rezultat = p.ok && p.preklop && iz && p.mozgani ? { ...p, povratek: besediloPreklopa(iz, p.mozgani, izlocitevVzrok(iz), jezik === "en") } : p;
   }
+  const razlogGlavnega = rezultat.ok ? "" : razlogNapakeModela(rezultat, jezik === "en");
   if (!izbira && !rezultat.ok && brain.provider === "omniroute") {
     console.error("LINA POGOVOR NAPAKA GLAVNEGA MODELA:", rezultat.sporocilo, "model:", brain.model);
     // Samo preverjeno delujoči modeli, brez klicanja nedosegljivih virtualnih usmerjevalnikov
@@ -934,7 +955,7 @@ export async function asistentPogovor(
       if (rezervni.ok) {
         rezultat = {
           ...rezervni,
-          povratek: `Glavni model (${brain.model}) je bil začasno nedosegljiv, zato je odgovoril rezervni model ${rezModel}.`,
+          povratek: napisPovratka(brain.model, rezModel, razlogGlavnega, jezik === "en"),
         };
         break;
       }
@@ -956,7 +977,7 @@ export async function asistentPogovor(
       if (poskusSlovenski.ok) {
         rezultat = {
           ...poskusSlovenski,
-          povratek: `Glavni model (${brain.model}) je bil začasno nedosegljiv, zato je odgovoril slovenski model (${slovenski.model}).`,
+          povratek: napisPovratka(brain.model, slovenski.model, razlogGlavnega),
         };
       }
     }
@@ -1146,6 +1167,7 @@ async function pogovorSPriponkami(
   // ena pot: z nacrtom isti model in isti nadomestni kljuci kot glavna pot; binarne priponke samo s ponudnikom, ki jih je pripravil
   const izbira = nacrt && !pripravljeno.binarne.length ? await klicZNadomestnim(nacrt, klicPriponk) : null;
   let rezultat = izbira ? izbira.rezultat : await klicPriponk(brain);
+  const razlogGlavnega = rezultat.ok ? "" : razlogNapakeModela(rezultat, jezik === "en");
   if (!izbira && !rezultat.ok && brain.provider === "omniroute") {
     const kandidati = [
       "ddgw/claude-haiku-4-5",
@@ -1168,7 +1190,7 @@ async function pogovorSPriponkami(
       if (rezervni.ok) {
         rezultat = {
           ...rezervni,
-          povratek: `Glavni model (${brain.model}) je bil začasno nedosegljiv, zato je odgovoril rezervni model ${rezModel}.`,
+          povratek: napisPovratka(brain.model, rezModel, razlogGlavnega, jezik === "en"),
         };
         break;
       }
@@ -1192,7 +1214,7 @@ async function pogovorSPriponkami(
       if (poskusSlovenski.ok) {
         rezultat = {
           ...poskusSlovenski,
-          povratek: `Glavni model (${brain.model}) je bil začasno nedosegljiv, zato je odgovoril slovenski model (${slovenski.model}).`,
+          povratek: napisPovratka(brain.model, slovenski.model, razlogGlavnega),
         };
       }
     }
