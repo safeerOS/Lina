@@ -6,6 +6,7 @@
 package si.safeer.lina.samostojna.mika
 
 import java.io.StringReader
+import java.text.Normalizer
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element as XmlElement
 import org.xml.sax.InputSource
@@ -33,6 +34,8 @@ data class ElementZaslona(
     val vSpletnemPogledu: Boolean,
 ) {
     val sredina: Pair<Int, Int> get() = (meje[0] + meje[2]) / 2 to (meje[1] + meje[3]) / 2
+    /** Viden napis (besedilo in opis brez id): prazen = koda ne ve, kaj element je (slepi pregled 114a, 1). */
+    val vidniNapis: String get() = listOf(besedilo, opis).filter { it.isNotBlank() }.joinToString(" ")
     /** Napis za odločitev o tveganju (besedilo, opis, id), male črke. */
     val napis: String get() = listOf(besedilo, opis, id.substringAfterLast('/')).filter { it.isNotBlank() }.joinToString(" ").lowercase()
     fun vsebuje(x: Int, y: Int) = x >= meje[0] && x <= meje[2] && y >= meje[1] && y <= meje[3]
@@ -51,8 +54,10 @@ data class Zaslon(val paket: String, val elementi: List<ElementZaslona>, val sir
 object DrevoZaslona {
     /** Največ elementov, ki gredo modelu (dolgi seznami se odrežejo; model lahko podrsa). */
     const val NAJVEC_ELEMENTOV = 120
-    /** Največ znakov napisa enega elementa. */
-    const val NAJVEC_ZNAKOV = 100
+    /** Največ znakov napisa enega elementa v branju (vrata dejanj ocenijo cel napis; modelu gre krajši, ZankaUpravljanja). */
+    const val NAJVEC_ZNAKOV = 300
+    /** Največja globina drevesa (globlje veje se izpustijo: brez prelivanja sklada). */
+    const val NAJVEC_GLOBINE = 150
     /** Največja velikost izpisa, ki ga razčlenimo. */
     const val NAJVEC_BAJTOV = 2_000_000
 
@@ -81,13 +86,13 @@ object DrevoZaslona {
         var paket = ""
         var sirina = 0
         var visina = 0
-        fun obisci(e: XmlElement, vSplet: Boolean) {
-            if (e.tagName != "node") return
-            val m = MEJE.find(e.getAttribute("bounds"))?.groupValues?.drop(1)?.map { it.toInt() }
-            val razred = e.getAttribute("class")
+        fun obisci(e: XmlElement, vSplet: Boolean, globina: Int) {
+            if (e.tagName != "node" || globina > NAJVEC_GLOBINE) return
+            val m = MEJE.find(e.getAttribute("bounds"))?.groupValues?.drop(1)?.map { it.toIntOrNull() }?.takeIf { l -> l.all { it != null } }?.map { it!! }
+            val razred = cistoIme(e.getAttribute("class"))
             val splet = vSplet || razred.endsWith("WebView")
             if (m != null && paket.isEmpty()) {
-                paket = e.getAttribute("package")
+                paket = cistoIme(e.getAttribute("package"))
                 sirina = m[2]; visina = m[3]
             }
             if (m != null && m[2] > m[0] && m[3] > m[1]) {
@@ -100,22 +105,29 @@ object DrevoZaslona {
                 if ((bes.isNotEmpty() || opis.isNotEmpty() || klik || ured || prek || drs) && elementi.size < NAJVEC_ELEMENTOV) {
                     elementi += ElementZaslona(
                         ref = elementi.size + 1, besedilo = bes, opis = opis, id = enaVrstica(e.getAttribute("resource-id")),
-                        razred = razred.substringAfterLast('.'), paket = e.getAttribute("package"), klikljiv = klik, urejljiv = ured,
+                        razred = razred.substringAfterLast('.'), paket = cistoIme(e.getAttribute("package")), klikljiv = klik, urejljiv = ured,
                         preklopljiv = prek, vklopljen = e.getAttribute("checked") == "true", geslo = e.getAttribute("password") == "true",
                         drsljiv = drs, meje = m, vSpletnemPogledu = splet,
                     )
                 }
             }
             val otroci = e.childNodes
-            for (i in 0 until otroci.length) (otroci.item(i) as? XmlElement)?.let { obisci(it, splet) }
+            for (i in 0 until otroci.length) (otroci.item(i) as? XmlElement)?.let { obisci(it, splet, globina + 1) }
         }
         val otroci = koren.childNodes
-        for (i in 0 until otroci.length) (otroci.item(i) as? XmlElement)?.let { obisci(it, false) }
+        for (i in 0 until otroci.length) (otroci.item(i) as? XmlElement)?.let { obisci(it, false, 0) }
         if (paket.isEmpty()) return null
         return Zaslon(paket, elementi, sirina, visina)
     }
 
-    /** Ena vrstica, brez nadzornih znakov, skrajšano: besedilo zaslona ne more ponarediti vrstice drugega elementa. */
-    internal fun enaVrstica(s: String): String =
-        s.replace(Regex("[\\p{Cc}\\p{Cf}\\u2028\\u2029]+"), " ").replace(Regex("\\s+"), " ").trim().take(NAJVEC_ZNAKOV)
+    /**
+     * Ena vrstica, brez nadzornih znakov, skrajšano: besedilo zaslona ne more ponarediti vrstice drugega elementa. NFKC in odstranjeni
+     * nevidni znaki oblike (U+200B, mehki vezaj ...): »Pla\u200Bčaj« je za vrata dejanj »Plačaj« (slepi pregled 114a, 1).
+     */
+    fun enaVrstica(s: String, najvec: Int = NAJVEC_ZNAKOV): String =
+        Normalizer.normalize(s, Normalizer.Form.NFKC).replace(Regex("\\p{Cf}+"), "")
+            .replace(Regex("[\\p{Cc}\\u2028\\u2029]+"), " ").replace(Regex("\\s+"), " ").trim().take(najvec)
+
+    /** Ime razreda ali paketa: samo znaki imena Jave (gre v vrstico za model in v primerjave; slepi pregled 114a, 5). */
+    fun cistoIme(s: String): String = s.replace(Regex("[^A-Za-z0-9_.$]"), "").take(150)
 }

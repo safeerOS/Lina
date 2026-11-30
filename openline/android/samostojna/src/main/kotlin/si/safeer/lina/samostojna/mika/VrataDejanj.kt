@@ -26,7 +26,14 @@ object VrataDejanj {
     val ZASCITENI_PAKETI = setOf(
         "si.safeer.lina", "com.android.systemui", "com.android.permissioncontroller", "com.google.android.permissioncontroller",
         "com.android.packageinstaller", "com.google.android.packageinstaller", "com.android.vending", "com.android.settings.intelligence",
+        "com.google.android.gms", "com.samsung.android.packageinstaller", "com.miui.securitycenter", "com.lbe.security.miui", "com.coloros.safecenter",
+        // upravljalniki gesel in avtentikatorji: nikoli (slepi pregled 114a, 2)
+        "com.x8bit.bitwarden", "com.agilebits.onepassword", "com.lastpass.lpandroid", "com.google.android.apps.authenticator2",
+        "com.azure.authenticator", "keepass2android.keepass2android", "com.kunzisoft.keepass.free",
     )
+
+    /** Zaščiten paket: seznam ali katera koli Safeer aplikacija. */
+    fun jeZascitena(paket: String): Boolean = paket in ZASCITENI_PAKETI || paket.startsWith("si.safeer.")
 
     /** Aplikacije z zasebnimi sporočili: samo, če lastnikova naloga to izrecno zahteva ([zasebnoDovoljeno]). */
     val ZASEBNI_PAKETI = setOf(
@@ -34,17 +41,23 @@ object VrataDejanj {
         "com.microsoft.office.outlook", "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.thoughtcrime.securesms",
         "com.viber.voip", "com.facebook.orca", "com.instagram.android", "com.discord", "com.Slack", "ch.protonmail.android",
         "com.yahoo.mobile.client.android.mail", "com.android.email", "com.samsung.android.email.provider",
+        "com.google.android.apps.dynamite", "ch.threema.app", "im.vector.app", "com.fsck.k9", "com.google.android.apps.googlevoice",
+        "com.skype.raider", "com.microsoft.teams", "org.telegram.plus", "com.google.android.apps.messaging.lite",
     )
 
     /** Klicalniki: vsak tap v njih lahko sproži klic. */
     val KLICNI_PAKETI = setOf(
         "com.android.dialer", "com.google.android.dialer", "com.samsung.android.dialer", "com.android.phone", "com.android.server.telecom",
         "com.android.incallui", "com.samsung.android.incallui",
+        // imenik: tap na vrstico s številko v nekaterih imenikih takoj pokliče (slepi pregled 114a, 1)
+        "com.google.android.contacts", "com.android.contacts", "com.samsung.android.app.contacts",
     )
 
     /** Ali lastnikovo besedilo naloge izrecno omenja sporočila ali e-pošto (odloči koda iz lastnikovega vnosa, nikoli model). */
-    fun zasebnoDovoljeno(nalogaLastnika: String): Boolean = ZASEBNO.containsMatchIn(nalogaLastnika)
+    fun zasebnoDovoljeno(nalogaLastnika: String): Boolean = ZASEBNO.containsMatchIn(nalogaLastnika) && !ZANIKANO.containsMatchIn(nalogaLastnika)
 
+    /** »ne beri sporočil«, »brez e-pošte«: zanikanje ni dovoljenje (slepi pregled 114a, 10). */
+    private val ZANIKANO = Regex("(?iu)(?<![\\p{L}])(ne|nikar|brez|don'?t|do not|not|never)(?![\\p{L}])[^.!?\\n]{0,25}(sporo|sms|mail|po[šs]t|messag|whatsapp|viber|telegram|signal)")
     private val ZASEBNO = Regex("(?iu)sporo[čc]il|\\bsms|e-?po[šs]t|\\be-?mail|\\bgmail|whatsapp|viber|messenger|telegram|\\bsignal\\b|\\bmessages?\\b")
 
     private fun besede(seznam: List<String>, cela: Boolean): Regex = Regex(
@@ -54,16 +67,23 @@ object VrataDejanj {
     private val PRAVILA: List<Pair<Tveganje, List<Regex>>> = listOf(
         Tveganje.PLACILO to listOf(
             besede(listOf("plač", "plac", "kupi", "kupite", "nakup", "naroč", "naroc", "blagajn", "checkout", "pay", "buy", "purchase",
-                "order", "subscribe", "donat", "donir", "nakaž", "nakaz", "transfer", "top up", "doplač", "doplac"), cela = false),
+                "order", "subscribe", "donat", "donir", "nakaž", "nakaz", "transfer", "top up", "doplač", "doplac", "dvig", "withdraw",
+                "odobri", "approve", "authoriz", "podpiš", "podpis", "zahl", "kauf", "bezahl", "pagar", "pague", "compr", "payer", "achet",
+                "pagare", "paga", "acquist", "compra"), cela = false),
         ),
-        Tveganje.KLIC to listOf(besede(listOf("pokliči", "poklici", "kliči", "klici", "call", "dial", "videoklic"), cela = false), besede(listOf("klic"), cela = true)),
+        Tveganje.KLIC to listOf(besede(listOf("pokliči", "poklici", "kliči", "klici", "call", "dial", "videoklic", "anruf", "llamar", "appeler", "chiama"), cela = false),
+            besede(listOf("klic"), cela = true),
+            // telefonska številka (vsaj 9 števk) v napisu: tap pogosto pokliče
+            Regex("(?<!\\d)\\+?\\d(?:[ ()/-]?\\d){8,}(?!\\d)")),
         Tveganje.POSILJANJE to listOf(
-            besede(listOf("pošlj", "poslj", "send", "objav", "reply", "share", "posreduj", "forward", "oddaj", "submit", "komentir", "comment", "publish", "tweet"), cela = false),
+            besede(listOf("pošlj", "poslj", "send", "objav", "reply", "share", "posreduj", "forward", "oddaj", "submit", "komentir", "comment", "publish", "tweet",
+                "senden", "absenden", "teilen", "enviar", "compartir", "envoy", "partag", "invia", "condividi"), cela = false),
             besede(listOf("post", "deli", "odgovori"), cela = true),
         ),
         Tveganje.BRISANJE to listOf(
             besede(listOf("izbriš", "izbris", "briši", "brisi", "delete", "odstran", "remove", "počisti", "pocisti", "clear", "ponastav", "reset",
-                "uninstall", "trash", "smeti", "arhivir", "archive", "erase", "format"), cela = false),
+                "uninstall", "trash", "smeti", "arhivir", "archive", "erase", "format", "pozabi", "forget", "lösch", "losch", "entfern",
+                "borrar", "elimin", "supprim", "effac", "cancell", "rimuov"), cela = false),
         ),
         Tveganje.PRIJAVA to listOf(
             besede(listOf("prijav", "sign in", "log in", "login", "odjav", "sign out", "log out", "geslo", "gesla", "password", "passkey",
@@ -72,17 +92,25 @@ object VrataDejanj {
         ),
         Tveganje.NASTAVITEV to listOf(
             besede(listOf("vklop", "izklop", "vklopi", "izklopi", "omogoč", "omogoc", "onemogoč", "onemogoc", "enable", "disable", "turn on", "turn off",
-                "dovoli", "allow", "zavrni", "deny", "permission", "dovoljenj"), cela = false),
+                "dovoli", "allow", "zavrni", "deny", "permission", "dovoljenj", "namesti", "install", "aktiviraj", "activate", "skrbni", "admin",
+                "erlaub", "permit", "autoriz", "consent"), cela = false),
         ),
     )
 
     /** Splošne potrditve: brez konteksta ne vemo, kaj potrdijo (plačilo, brisanje, pošiljanje). */
     private val SPLOSNA_POTRDITEV = besede(listOf("ok", "v redu", "potrdi", "potrjujem", "da", "yes", "confirm", "nadaljuj", "continue",
-        "sprejmi", "accept", "agree", "strinjam se", "done", "končano", "koncano", "shrani", "save"), cela = true)
+        "sprejmi", "accept", "agree", "strinjam se", "done", "končano", "koncano", "shrani", "save", "bestätigen", "speichern", "weiter",
+        "confirmar", "guardar", "aceptar", "confirmer", "enregistrer", "valider", "conferma", "salva", "accetta", "izvedi", "execute", "run"), cela = true)
     private val CAPTCHA = Regex("(?iu)captcha|nisem robot|not a robot|i'?m not a robot|preverjanje, da ste človek")
     private val ZNESEK = Regex("(?iu)\\d[\\d.,]*\\s?(€|eur\\b|usd\\b|\\$|£)|(€|\\$|£)\\s?\\d")
 
     private fun razvrsti(napis: String): Tveganje? = PRAVILA.firstOrNull { (_, r) -> r.any { it.containsMatchIn(napis) } }?.first
+
+    /** Središče elementa mora biti na zaslonu (meje poroča aplikacija). */
+    private fun naZaslonu(el: ElementZaslona, z: Zaslon): Boolean {
+        val (x, y) = el.sredina
+        return z.sirina > 0 && z.visina > 0 && x in 0 until z.sirina && y in 0 until z.visina
+    }
 
     /** Vrstica zaslona, v kateri je stikalo (Nastavitve: tap na vrstico preklopi stikalo, ki ga element sam ne nosi). */
     private fun imaStikaloVVrstici(el: ElementZaslona, z: Zaslon): Boolean = z.elementi.any { s ->
@@ -94,19 +122,21 @@ object VrataDejanj {
      * Ocena enega dejanja na zaslonu [z] (zadnje branje). [zasebno] = lastnikova naloga izrecno dovoli zasebna sporočila.
      * Vrstni red: zavrnitve, nato tveganja; prvo, kar se ujame.
      */
-    fun oceni(d: Dejanje, z: Zaslon, zasebno: Boolean): Odlocitev {
+    fun oceni(d: Dejanje, z: Zaslon, zasebno: Boolean, znani: Set<String> = emptySet()): Odlocitev {
         when (d) {
             is Dejanje.Konec, Dejanje.Nazaj -> return Odlocitev.Dovoli
             is Dejanje.Odpri -> return when {
-                d.paket in ZASCITENI_PAKETI -> Odlocitev.Zavrni("te aplikacije Lina ne upravlja")
+                jeZascitena(d.paket) -> Odlocitev.Zavrni("te aplikacije Lina ne upravlja")
                 d.paket in ZASEBNI_PAKETI && !zasebno -> Odlocitev.Zavrni("aplikacija z zasebnimi sporočili: lastnikova naloga tega ne zahteva")
                 d.paket in KLICNI_PAKETI -> Odlocitev.Potrdi(Tveganje.KLIC, d.paket)
-                else -> Odlocitev.Dovoli
+                // Brez potrditve samo aplikacije z znanjem (Nastavitve, Koledar, Ura); druge odpre lastnik (slepi pregled 114a, 2).
+                d.paket in znani -> Odlocitev.Dovoli
+                else -> Odlocitev.Potrdi(Tveganje.NEZNANO, d.paket)
             }
             else -> {}
         }
         // Tap, vnos, drsenje: zaslon, na katerem se dejanje zgodi
-        if (z.paketi.any { it in ZASCITENI_PAKETI }) return Odlocitev.Zavrni("na zaslonu je Lina ali sistemsko okno; uporabi nazaj ali odpri aplikacijo")
+        if (z.paketi.any { jeZascitena(it) }) return Odlocitev.Zavrni("na zaslonu je Lina ali sistemsko okno; uporabi nazaj ali odpri aplikacijo")
         if (!zasebno && z.paketi.any { it in ZASEBNI_PAKETI }) return Odlocitev.Zavrni("na zaslonu so zasebna sporočila")
         val captcha = CAPTCHA.containsMatchIn(z.vseBesedilo)
         when (d) {
@@ -118,7 +148,8 @@ object VrataDejanj {
             }
             is Dejanje.Tap -> {
                 val el = z.element(d.ref) ?: return Odlocitev.Zavrni("elementa ${d.ref} ni na zaslonu")
-                if (el.paket in ZASCITENI_PAKETI) return Odlocitev.Zavrni("te aplikacije Lina ne upravlja")
+                if (jeZascitena(el.paket)) return Odlocitev.Zavrni("te aplikacije Lina ne upravlja")
+                if (!naZaslonu(el, z)) return Odlocitev.Zavrni("element ${d.ref} je zunaj zaslona")
                 val napis = el.napis
                 val cilj = napis.take(80)
                 if (captcha) return Odlocitev.Potrdi(Tveganje.CAPTCHA, cilj)
@@ -130,12 +161,13 @@ object VrataDejanj {
                     val kontekst = razvrsti(z.vseBesedilo) ?: if (ZNESEK.containsMatchIn(z.vseBesedilo)) Tveganje.PLACILO else Tveganje.NEZNANO
                     return Odlocitev.Potrdi(kontekst, cilj)
                 }
-                if (napis.isBlank() || el.vSpletnemPogledu) return Odlocitev.Potrdi(Tveganje.NEZNANO, cilj)
+                if (el.vidniNapis.isBlank() || el.vSpletnemPogledu) return Odlocitev.Potrdi(Tveganje.NEZNANO, cilj)
                 return Odlocitev.Dovoli
             }
             is Dejanje.Vnos -> {
                 val el = z.element(d.ref) ?: return Odlocitev.Zavrni("elementa ${d.ref} ni na zaslonu")
                 if (!el.urejljiv) return Odlocitev.Zavrni("element ${d.ref} ni polje za vnos")
+                if (!naZaslonu(el, z)) return Odlocitev.Zavrni("element ${d.ref} je zunaj zaslona")
                 val cilj = el.napis.take(80)
                 if (captcha) return Odlocitev.Potrdi(Tveganje.CAPTCHA, cilj)
                 if (el.geslo || PRAVILA.first { it.first == Tveganje.PRIJAVA }.second.any { it.containsMatchIn(el.napis) }) return Odlocitev.Potrdi(Tveganje.PRIJAVA, cilj)

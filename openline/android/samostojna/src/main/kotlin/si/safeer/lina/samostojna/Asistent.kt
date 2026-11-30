@@ -346,6 +346,9 @@ class Asistent(
         zgodovina.add(Sporocilo("model", OZNAKA_NEZAUPANO + "\n[program: upravljanje aplikacije] " + porocilo.take(1500)))
         obrezi()
         zadnjiObratPoOrodjih = true
+        // Seja ostane nezaupana tudi po ponovnem zagonu (slepi pregled 114a, 7): v trajno zgodovino gre samo zapis programa z oznako,
+        // brez besedila z zaslona.
+        runCatching { seja?.dodaj(ZAPIS_PROGRAMA, OZNAKA_NEZAUPANO + "\n[program: upravljanje aplikacije je bilo izvedeno; izid je bil prikazan lastniku]", zdaj().toInstant().toEpochMilli()) }
     }
 
     /**

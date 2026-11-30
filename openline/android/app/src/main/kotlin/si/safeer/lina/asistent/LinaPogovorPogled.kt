@@ -80,8 +80,6 @@ class LinaPogovorPogled(
     private val sistem = SistemskiNadzorAndroid(a)
     private val soglasja = SistemskiNadzorAndroid.soglasja(a)
     private var asistent: Asistent? = null
-    /** NALOGA-114a: tekoce upravljanje aplikacije (najvec eno hkrati); Ustavi je v obvestilu. */
-    @Volatile private var zankaAplikacije: si.safeer.lina.samostojna.mika.ZankaUpravljanja? = null
     private var asistentDan: LocalDate? = null
     private var caka = false
     /** Sporocila na zaslonu (true = Lina). Ob zagonu se nalozi zadnjih [NAJVEC_PRIKAZANIH] iz trajnega pogovora. */
@@ -936,7 +934,7 @@ class LinaPogovorPogled(
      */
     private fun upravljajAplikacijo(asist: Asistent, o: Odgovor.UpravljajAplikacijo): String {
         if (!UpravljanjeAplikacij.naVoljo(a) || UpravljanjeAplikacij.klicTece(a)) return a.getString(R.string.app_ctrl_unavailable)
-        if (zankaAplikacije != null) return a.getString(R.string.app_ctrl_busy)
+        if (UpravljanjeAplikacij.tekoca.get() != null) return a.getString(R.string.app_ctrl_busy)
         if (a.getSystemService(android.app.NotificationManager::class.java)?.areNotificationsEnabled() != true) return a.getString(R.string.app_ctrl_no_notifications)
         if (asist.zadnjiObratPoOrodjih) {
             android.app.AlertDialog.Builder(a)
@@ -952,7 +950,7 @@ class LinaPogovorPogled(
     }
 
     private fun zazeniUpravljanje(asist: Asistent, o: Odgovor.UpravljajAplikacijo) {
-        if (zankaAplikacije != null || !UpravljanjeAplikacij.naVoljo(a)) return
+        if (UpravljanjeAplikacij.tekoca.get() != null || !UpravljanjeAplikacij.naVoljo(a)) return
         // Drevo zaslona gre samo lastnikovemu izbranemu ponudniku (brez usmerjanja med ponudniki).
         val odjemalec = odjemalecAsistentke(usmerjeno = false)
         lateinit var zanka: si.safeer.lina.samostojna.mika.ZankaUpravljanja
@@ -960,23 +958,27 @@ class LinaPogovorPogled(
         val vir = AdbZaslonVir(a) { zanka.jeUstavljena }
         zanka = si.safeer.lina.samostojna.mika.ZankaUpravljanja(odjemalec, vir, { obvestilo.potrdi(it) },
             vklopljeno = { UpravljanjeAplikacij.vklopljeno(a) && !UpravljanjeAplikacij.klicTece(a) })
-        zankaAplikacije = zanka
+        if (!UpravljanjeAplikacij.tekoca.compareAndSet(null, zanka)) return
         obvestilo.zacni()
         Thread({
-            val porocilo = try {
-                ObvestiloUpravljanja.porocilo(a, zanka.zazeni(o.naloga, o.vnosLastnika))
-            } catch (e: Exception) {
-                a.getString(R.string.app_ctrl_res_failed)
+            var porocilo: String? = null
+            try {
+                porocilo = try {
+                    ObvestiloUpravljanja.porocilo(a, zanka.zazeni(o.naloga, o.vnosLastnika))
+                } catch (e: Exception) {
+                    a.getString(R.string.app_ctrl_res_failed)
+                }
             } finally {
-                obvestilo.koncaj()
+                obvestilo.koncaj(porocilo)
+                UpravljanjeAplikacij.tekoca.compareAndSet(zanka, null)
             }
+            val besedilo = porocilo ?: a.getString(R.string.app_ctrl_res_failed)
             glavna.post {
-                zankaAplikacije = null
                 // Porocilo (s povzetkom z zaslona) ostane samo v tem pogovoru: ne v trajni pogovor in ne v sinhronizacijo.
                 // Na niti pogovora (kot povej), da se zgodovina Asistenta ne spreminja socasno.
-                nit.execute { asist.zapisiUpravljanje(porocilo) }
+                runCatching { nit.execute { asist.zapisiUpravljanje(besedilo) } } // izvajalec je po zaprtju pogleda lahko ustavljen
                 if (a.isFinishing) return@post
-                sporocila += true to porocilo
+                sporocila += true to besedilo
                 osvezi()
             }
         }, "lina-upravljanje").apply { isDaemon = true }.start()

@@ -19,6 +19,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import si.safeer.lina.R
+import si.safeer.lina.samostojna.mika.ZankaUpravljanja
 import si.safeer.lina.samostojna.mika.Dejanje
 import si.safeer.lina.samostojna.mika.DrevoZaslona
 import si.safeer.lina.samostojna.mika.IzidUpravljanja
@@ -35,7 +36,13 @@ import si.safeer.lina.shell.ShellLauncher
 object UpravljanjeAplikacij {
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("lina_aplikacije", Context.MODE_PRIVATE)
     fun vklopljeno(c: Context): Boolean = prefs(c).getBoolean("vklopljen", true)
-    fun nastavi(c: Context, vklop: Boolean) { prefs(c).edit().putBoolean("vklopljen", vklop).apply() }
+    fun nastavi(c: Context, vklop: Boolean) {
+        prefs(c).edit().putBoolean("vklopljen", vklop).apply()
+        if (!vklop) tekoca.get()?.ustavi()
+    }
+
+    /** Ena zanka za ves proces (ne na pogled: ob ponovni ustvaritvi aktivnosti bi sicer tekli dve; slepi pregled 114a, 6). */
+    val tekoca = AtomicReference<ZankaUpravljanja?>(null)
     /** Orodje je na voljo asistentki: stikalo vklopljeno IN lupina ADB seznanjena (sicer zaslona ni mogoce brati). */
     fun naVoljo(c: Context): Boolean = vklopljeno(c) && ShellLauncher.isPaired(c)
     fun klicTece(c: Context): Boolean = runCatching { c.getSystemService(TelecomManager::class.java).isInCall }.getOrDefault(true)
@@ -136,19 +143,25 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
         pokaziTek()
     }
 
-    fun koncaj() {
+    /** Konec: sprejemnik odjavljen, obvestilo z gumbi zamenja poročilo (vidno, tudi če se je pogled Line medtem zaprl). */
+    fun koncaj(porocilo: String?) {
         runCatching { k.unregisterReceiver(sprejemnik) }
         cakajoca.getAndSet(null)?.second?.countDown()
         nm?.cancel(ID)
+        if (porocilo != null) nm?.notify(ID, Notification.Builder(k, KANAL).setSmallIcon(R.drawable.ic_stat_lina)
+            .setContentTitle(k.getString(R.string.app_ctrl_channel)).setContentText(porocilo)
+            .setStyle(Notification.BigTextStyle().bigText(porocilo)).setAutoCancel(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).build())
     }
 
+    /** Vsak gumb svoja koda zahteve: PendingIntent enakost ne upošteva dodatkov, star gumb tako ne dobi novega žetona (slepi pregled 114a, 8). */
     private fun namen(dejanje: String, zeton: String, koda: Int): PendingIntent = PendingIntent.getBroadcast(
         k, koda,
         Intent(akcija).setPackage(k.packageName).putExtra(SEJA, sejaZeton).putExtra(DEJANJE, dejanje).putExtra(ZETON, zeton),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun gumbUstavi() = Notification.Action.Builder(null, k.getString(R.string.app_ctrl_stop), namen("ustavi", "", 1)).build()
+    private fun gumbUstavi() = Notification.Action.Builder(null, k.getString(R.string.app_ctrl_stop), namen("ustavi", "", nakljucno.nextInt())).build()
 
     private fun pokaziTek() {
         val o = Notification.Builder(k, KANAL).setSmallIcon(R.drawable.ic_stat_lina)
@@ -170,8 +183,8 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
             .setContentTitle(k.getString(R.string.app_ctrl_confirm_title))
             .setContentText(besedilo).setStyle(Notification.BigTextStyle().bigText(besedilo))
             .setOngoing(true).setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_REMINDER)
-            .addAction(Notification.Action.Builder(null, k.getString(R.string.app_ctrl_allow), namen("da", z, 2)).build())
-            .addAction(Notification.Action.Builder(null, k.getString(R.string.app_ctrl_deny), namen("ne", z, 3)).build())
+            .addAction(Notification.Action.Builder(null, k.getString(R.string.app_ctrl_allow), namen("da", z, nakljucno.nextInt())).build())
+            .addAction(Notification.Action.Builder(null, k.getString(R.string.app_ctrl_deny), namen("ne", z, nakljucno.nextInt())).build())
             .addAction(gumbUstavi()).build()
         nm?.notify(ID, o)
         val pravocasno = try { l.await(ROK_POTRDITVE_MS, TimeUnit.MILLISECONDS) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); false }

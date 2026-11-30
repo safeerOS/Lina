@@ -22,15 +22,15 @@ object UkaziAdb {
     private fun narekovaji(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
     fun za(d: Dejanje, z: Zaslon): String? = when (d) {
-        is Dejanje.Odpri -> if (Dejanje.PAKET.matches(d.paket)) "monkey -p ${d.paket} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; echo LINA-OK" else null
-        is Dejanje.Tap -> z.element(d.ref)?.sredina?.let { (x, y) -> "input tap $x $y; echo LINA-OK" }
+        is Dejanje.Odpri -> if (Dejanje.PAKET.matches(d.paket)) "monkey -p ${d.paket} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 && echo LINA-OK" else null
+        is Dejanje.Tap -> z.element(d.ref)?.sredina?.let { (x, y) -> "input tap $x $y && echo LINA-OK" }
         is Dejanje.Vnos -> {
             val el = z.element(d.ref)
             if (el == null || !jeVnosMogoc(d.besedilo)) null
             else {
                 val (x, y) = el.sredina
                 // najprej fokus na polje, nato besedilo (presledki kot %s)
-                "input tap $x $y && input text ${narekovaji(d.besedilo.replace(" ", "%s"))}; echo LINA-OK"
+                "input tap $x $y && input text ${narekovaji(d.besedilo.replace(" ", "%s"))} && echo LINA-OK"
             }
         }
         is Dejanje.Drsi -> {
@@ -43,9 +43,9 @@ object UkaziAdb {
                 Smer.LEVO -> listOf(cx + dx, cy, cx - dx, cy)
                 Smer.DESNO -> listOf(cx - dx, cy, cx + dx, cy)
             }
-            "input swipe $x1 $y1 $x2 $y2 300; echo LINA-OK"
+            "input swipe $x1 $y1 $x2 $y2 300 && echo LINA-OK"
         }
-        Dejanje.Nazaj -> "input keyevent 4; echo LINA-OK"
+        Dejanje.Nazaj -> "input keyevent 4 && echo LINA-OK"
         is Dejanje.Konec -> null
     }
 }
