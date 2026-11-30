@@ -259,8 +259,18 @@ export function vprasanjeODostavi(text: string): boolean {
   return folded.includes("?") || VPRASA.test(folded);
 }
 
-const ROK_VPRASANJE =
-  /\bkdaj\b.*\b(?:gotov\w*|narejen\w*|naredi\w*|izdelan\w*|pripravljen\w*|dobil\w*|dobim\w*|dobimo|prevzam\w*|konc\w*)|\b(?:koliko|kolk|kok)\s+(?:casa|cajta)\b|\bv\s+kolik\w*\s+cas\w*|\bkako\s+hitro\b|\bdo\s+kdaj\b/;
+// »kdaj« + najvec 4 besede + glagol izdelave/prevzema (brez »konca«: »kdaj? do konca meseca« je izjava roka, slepi pregled 97b #6).
+const ROK_VPRASANJE = new RegExp(
+  [
+    "\\bkdaj(?:\\s+\\S+){0,4}?\\s+(?:gotov\\w*|narejen\\w*|naredi\\w*|izdelan\\w*|pripravljen\\w*|dobil\\w*|dobim\\w*|dobimo|prevzam\\w*|dvign\\w*|pricak\\w*|pridem)",
+    "\\b(?:koliko|kolko|kolk|kok)\\s+(?:casa|cajta|dni|tednov|traja)\\b",
+    "\\bv\\s+(?:kolik|kolk)\\w*\\s+(?:cas\\w*|dneh|tednih)",
+    "\\bkako\\s+hitro\\b",
+    "\\bkako\\s+dolgo\\s+(?:traja|bo|bi|rabite|potrebujete)",
+    "\\bdo\\s+kdaj\\b",
+    "\\bali\\s+bo\\w*\\s+(?:ze\\s+)?(?:gotov|narejen|izdelan|pripravljen)\\w*",
+  ].join("|"),
+);
 
 /** NALOGA-97b: vprasanje o roku izdelave ali prevzema (»kdaj bo gotovo«, »kolk cajta traja«); izjava roka (»rabim do petka«) ni vprasanje. */
 export function vprasanjeORoku(text: string): boolean {

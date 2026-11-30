@@ -819,7 +819,8 @@ export class LiveMost {
     if (this.izreki.length > NAJVEC_IZREKOV) this.izreki.shift();
     this.stat.izrekov += 1;
     this.vVrsto(() => this.odv.zapisnik.izrek(this.callSid, izrek));
-    this.temaKlicatelja = vprasanjeOTemiKode(izrek);
+    // Zdruzeno do odgovora modela: »Koliko bo stalo?« + »Ja, petsto vizitk.« pred odgovorom ostane vprasanje (slepi pregled 97b #2).
+    this.temaKlicatelja ||= vprasanjeOTemiKode(izrek);
     // Prepis vprasanja je prisel sele med modelovim odgovorom: preostanek odgovora gre ven takoj.
     if (this.obratModela) this.sproziTemoKlicatelja();
   }
@@ -835,7 +836,8 @@ export class LiveMost {
   private naIzhodZvok(base64: string): void {
     if (this.blokiran || this.slovoVTeku) return;
     if (this.vhodPrepis) this.zakljuciIzrek();
-    if (this.sproziTemoKlicatelja()) return;
+    // zakljuciIzrek je lahko sprozil varovalko (vprasanje sredi obrata): ta kos ne sme za 'clear' (slepi pregled 97b #1).
+    if (this.blokiran || this.slovoVTeku || this.sproziTemoKlicatelja()) return;
     this.obratModela = true;
     let bajti: Uint8Array;
     try {
@@ -935,6 +937,8 @@ export class LiveMost {
   }
 
   private naKonecObrata(): void {
+    // Vprasanje pred tem obratom je obrat ze obravnaval (sprozeno ob zvoku ali model ni govoril): zastavica ne preide v naslednji obrat.
+    this.temaKlicatelja = false;
     if (this.vhodPrepis) this.zakljuciIzrek();
     this.obratModela = false;
     this.zapisiIzhod();
@@ -1056,7 +1060,8 @@ export class LiveMost {
       this.potekPo = zdaj + NAJVEC_ZAMIKA_SLOVA_MS;
       const r = await this.odv.zapisnik.cas(this.callSid, "opozorilo");
       if (r && !this.konec && !this.slovoVTeku) {
-        // Opozorilo izreka model po nalogi kode: stara zapora vprasanja ga ne sme zamenjati.
+        // Opozorilo izreka model po nalogi kode: zapora vprasanja (tudi iz se nezakljucenega izreka) ga ne sme zamenjati.
+        if (this.vhodPrepis) this.zakljuciIzrek();
         this.temaKlicatelja = false;
         this.dovoljeni =[r.besedilo, ...r.besedilo.split(/(?<=[.!?])\s+/)];
         this.posljiBesediloVLive(`Klicatelju zdaj povej natanko to, brez kakrsnihkoli dodatkov: ${r.besedilo}`);

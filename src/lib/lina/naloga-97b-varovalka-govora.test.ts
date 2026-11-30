@@ -176,6 +176,44 @@ describe("NALOGA-97b: ziva pot - koliko modelovega govora o ceni/roku uide v kli
     assert.equal(d[0]?.vrsta, "clear", JSON.stringify(d));
     assert.ok(o.dnevniki.includes("varovalka-vprasanje"));
   });
+
+  it("slepi pregled #1: prepis vprasanja sredi obrata, nato nov kos zvoka - kos NE gre za 'clear'", async () => {
+    const o = okolje();
+    await o.zacni();
+    o.live({ serverContent: zvok });
+    const od = o.poslano.length;
+    o.live({ serverContent: { inputTranscription: { text: "Koliko stane?" } } });
+    o.live({ serverContent: zvok });
+    await pocakajPosnetek(o, od);
+    const d = o.dogodki(od);
+    assert.equal(d[0]?.vrsta, "clear", JSON.stringify(d));
+    assert.equal(d.filter((x) => x.vrsta === "model").length, 0, `model je govoril za clear: ${JSON.stringify(d)}`);
+  });
+
+  it("slepi pregled #2: vprasanje + izjava pred odgovorom modela - odgovor se vedno pove koda", async () => {
+    const o = okolje();
+    await o.zacni();
+    const od = o.poslano.length;
+    o.live({ serverContent: { inputTranscription: { text: "Koliko bo stalo?" } } });
+    await new Promise((r) => setTimeout(r, 0));
+    o.most["zakljuciIzrek"](); // kot tik po 2,5 s tisine
+    o.live({ serverContent: { inputTranscription: { text: "Ja, petsto vizitk." } } });
+    o.live({ serverContent: zvok });
+    await pocakajPosnetek(o, od);
+    assert.equal(o.dogodki(od).filter((x) => x.vrsta === "model").length, 0);
+  });
+
+  it("vprasanje, na katerega model ni odgovoril z zvokom (konec obrata): naslednji obrat NI zaprt", async () => {
+    const o = okolje();
+    await o.zacni();
+    o.live({ serverContent: { inputTranscription: { text: "Koliko stane?" } } });
+    o.most["zakljuciIzrek"](); // izrek zakljucen (tik) PRED koncem obrata; obrat se konca brez zvoka modela
+    o.live({ serverContent: { turnComplete: true } });
+    const od = o.poslano.length;
+    o.live({ serverContent: zvok });
+    assert.ok(o.dogodki(od).filter((x) => x.vrsta === "model").length > 0);
+    assert.ok(!o.dnevniki.includes("varovalka-vprasanje"), o.dnevniki.join(","));
+  });
 });
 
 describe("NALOGA-97b: prepoznava vprasanja o temi, ki jo pove koda", () => {
@@ -190,6 +228,15 @@ describe("NALOGA-97b: prepoznava vprasanja o temi, ki jo pove koda", () => {
       "kok cajta traja",
       "ali je garancija",
       "ali dostavite tudi v Maribor",
+      // zgresitve iz slepega pregleda #6
+      "kolko časa traja",
+      "koliko dni traja",
+      "koliko traja izdelava",
+      "v koliko dneh",
+      "kako dolgo traja",
+      "kdaj ga lahko dvignem",
+      "kdaj lahko pričakujem",
+      "ali bo gotovo do petka",
     ])
       assert.equal(vprasanjeOTemiKode(v), true, v);
   });
@@ -204,6 +251,10 @@ describe("NALOGA-97b: prepoznava vprasanja o temi, ki jo pove koda", () => {
       "Sporočite direktorju, naj me pokliče.",
       "Kdaj bo direktor dosegljiv?",
       "Hvala, nasvidenje.",
+      // lazni zadetki iz slepega pregleda #6 (izjava roka)
+      "kdaj? do konca meseca",
+      "ne vem kdaj ga rabim do konca tedna",
+      "Kako dolgo ste danes odprti?",
     ])
       assert.equal(vprasanjeOTemiKode(v), false, v);
   });
