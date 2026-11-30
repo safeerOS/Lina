@@ -18,7 +18,7 @@ import { constants, existsSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, open, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
-import { jeWindows } from "./platforma.server.ts";
+import { imaPosixDovoljenja, jeWindows } from "./platforma.server.ts";
 import { pregledOdhodnega, opisZadetkov } from "./varovala-agentov.ts";
 import { privzetoNajdi } from "./zaslon-naprave.server.ts";
 
@@ -58,11 +58,17 @@ const IME_KOPIJE = /^p-[A-Za-z0-9]{6}$/;
  */
 export async function pocistiStareKopije(baza: string, zdaj = Date.now()): Promise<string[]> {
   const odstranjene: string[] = [];
+  // slepi pregled #2: samo v lastni zasebni mapi (ni povezava, lastnik ta uporabnik, brez dovoljenj skupine/drugih) - v tuji ali deljeni
+  // mapi bi drug uporabnik lahko med brisanjem zamenjal podmapo s povezavo
+  const uid = process.getuid?.();
+  const lastna = (s: { uid: number; mode: number } | null) => !!s && (!imaPosixDovoljenja() || ((uid === undefined || s.uid === uid) && (s.mode & 0o077) === 0));
+  const sb = await lstat(baza).catch(() => null);
+  if (!sb?.isDirectory() || !lastna(sb)) return odstranjene;
   for (const ime of await readdir(baza).catch(() => [] as string[])) {
     if (!IME_KOPIJE.test(ime)) continue;
     const pot = path.join(baza, ime);
     const st = await lstat(pot).catch(() => null);
-    if (!st?.isDirectory() || st.isSymbolicLink() || zdaj - st.mtimeMs <= HRAMBA_KOPIJE_MS) continue;
+    if (!st?.isDirectory() || st.isSymbolicLink() || !lastna(st) || zdaj - st.mtimeMs <= HRAMBA_KOPIJE_MS) continue;
     if (await rm(pot, { recursive: true, force: true }).then(() => true, () => false)) odstranjene.push(ime);
   }
   return odstranjene;
@@ -304,8 +310,9 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
     if (r.koda === 3 || koda === "ni_controla") return { ok: false, napaka: koda === "stari_control" ? b.stariControl : b.niControla };
     if (koda === "ni_naprave") return { ok: false, napaka: b.niVLinku };
     if (koda === "ni_zmoznosti") return { ok: false, napaka: b.niUspelo };
-    // naloga 96: brez berljivega odgovora ni znano, ali je Control posiljko ze sprejel (kopija ostane do HRAMBA_KOPIJE_MS)
-    return j ? { ok: false, napaka: b.niUspelo } : { ok: false, napaka: b.neznanOdgovor, neznano: true };
+    // naloga 96: brez berljivega odgovora ali z neznano kodo ni znano, ali je Control posiljko ze sprejel (kopija ostane do
+    // HRAMBA_KOPIJE_MS); dokoncne so samo zgornje znane kode
+    return j ? { ok: false, napaka: b.niUspelo, neznano: true } : { ok: false, napaka: b.neznanOdgovor, neznano: true };
   };
 
   const vrata = async (k: KontekstOrodja, b: Besedila): Promise<string | null> =>

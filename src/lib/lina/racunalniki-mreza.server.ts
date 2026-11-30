@@ -83,7 +83,9 @@ export async function dodajAliPosodobiRacunalnik(
   }
   if (r.releId !== undefined && r.releId !== "" && !/^[A-Za-z0-9_-]{4,128}$/.test(r.releId)) throw new Error("Neveljaven id releja.");
   return posodobiRacunalnike((obstojeci) => {
-    const index = obstojeci.findIndex((x) => x.id === r.id || (r.odtis && x.odtis === r.odtis));
+    // slepi pregled #8: isti odtis v drugi obliki (dvopicja, velike crke) je isti racunalnik
+    const odtis = normirajOdtis(r.odtis);
+    const index = obstojeci.findIndex((x) => x.id === r.id || (r.odtis && (x.odtis === r.odtis || (odtis !== null && normirajOdtis(x.odtis) === odtis))));
     const posodobljen: SeznanjenRacunalnik = {
       ...r,
       vrata: r.vrata && r.vrata >= 1024 && r.vrata <= 65535 ? r.vrata : 8446,
@@ -141,7 +143,9 @@ export async function preveriStanjeOddaljenegaRacunalnika(
   if (!r.naslov) return { dosegljiv: false, razlog: r.releId ? "rele" : "brez-naslova" };
   const odtis = normirajOdtis(r.odtis);
   if (!odtis) return { dosegljiv: false, razlog: "odtis" };
-  const kljuc = odv.kljuc ?? (await kljucReleja(resolveDataDir(odv.dir)));
+  // slepi pregled #5: napaka lokalnega kljuca ne podre preverbe vseh racunalnikov
+  const kljuc = odv.kljuc ?? (await kljucReleja(resolveDataDir(odv.dir)).catch(() => null));
+  if (!kljuc) return { dosegljiv: false, razlog: "nedosegljiv" };
   const cas = Date.now();
   const enkratni = randomBytes(16).toString("base64url");
   const podpis = kljuc.podpisi(Buffer.from(nizStanja(kljuc.id, cas, enkratni), "utf8"));
@@ -226,7 +230,7 @@ export async function izberiRacunalnikZaNalogo(
   const preveri = odv.preveriOddaljenega ?? preveriStanjeOddaljenegaRacunalnika;
 
   for (const k of kandidati) {
-    const st = await preveri(k);
+    const st = await preveri(k, 5000, { dir });
     if (!st.dosegljiv) continue;
     // naloga 96: brez izmerjene obremenitve racunalnik ni »najmanj obremenjen« (prej je manjkajoca vrednost stela kot 0)
     if (st.obremenitev5 === undefined) continue;

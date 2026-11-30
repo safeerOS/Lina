@@ -71,7 +71,8 @@ export const PROVIDER_TIMEOUT_PRIPONKE_MS = 120_000;
 /** Najvec znakov vhoda: privzeto 4000 (klici, kratek pogovor); besedilne priponke smejo vec. */
 export const NAJVEC_ZNAKOV_VHODA = 100_000;
 /** Naloga 96 (R3-16b): ena meja vhoda za vse poti (neposredno, prehod, lasten streznik) - prej sta prehod in lasten streznik tiho rezala na 4000. */
-const mejaVhoda = (input: { najvecVhoda?: number }) => Math.max(1, Math.min(NAJVEC_ZNAKOV_VHODA, input.najvecVhoda ?? 4000));
+const mejaVhoda = (input: { najvecVhoda?: number }) =>
+  Math.max(1, Math.min(NAJVEC_ZNAKOV_VHODA, Number.isFinite(input.najvecVhoda) ? Math.floor(input.najvecVhoda as number) : 4000));
 
 let izhodniFilterZaPreizkus: typeof filtrirajIzhod | null = null;
 

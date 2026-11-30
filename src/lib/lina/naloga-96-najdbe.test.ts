@@ -1,7 +1,7 @@
 // NALOGA-96: prave, a v nalogi 87 nepopravljene najdbe (POROCILO-87.md). Vsak preizkus pade brez popravka (rdeci tek v porocilu).
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { connect as tlsConnect, type TLSSocket } from "node:tls";
@@ -55,6 +55,13 @@ describe("R3-16b: vhod lastnega streznika in prehoda ni tiho odrezan na 4000", (
     const vsebina = (r: { init: RequestInit }) => (JSON.parse(String(r.init.body)) as { messages: Array<{ role: string; content: string }> }).messages.at(-1)!.content;
     assert.equal(vsebina(lastniZahtevek({ naslov: "http://127.0.0.1:11434/v1", model: "m", key: "", text: dolgo, najvecVhoda: 9000 })).length, 9000);
     assert.equal(vsebina(lastniZahtevek({ naslov: "http://127.0.0.1:11434/v1", model: "m", key: "", text: dolgo })).length, 4000);
+  });
+
+  it("slepi pregled #6: najvecVhoda NaN ne izprazni vhoda (privzeto 4000)", async () => {
+    const telesa: Array<Record<string, unknown>> = [];
+    globalThis.fetch = zajemi(telesa);
+    assert.equal((await callProvider({ provider: "custom", model: "lokalni", key: "", naslov: "http://127.0.0.1:11434/v1", vsebinaKlica: false, text: dolgo, najvecVhoda: Number.NaN })).ok, true);
+    assert.equal(zadnja(telesa[0]!).length, 4000);
   });
 
   function zajemi(telesa: Array<Record<string, unknown>>): typeof fetch {
@@ -126,7 +133,9 @@ describe("R1-12b: zasebne kopije posiljanja (posiljanje/p-*)", () => {
   });
 
   it("kontrola: rok in neberljiv odgovor (Control jo morda se ima v vrsti) kopijo pustita", async () => {
-    for (const send of [{ koda: null, stdout: "", potekel: true, ni: false }, { koda: 1, stdout: "Segmentation fault", potekel: false, ni: false }]) {
+    for (const send of [{ koda: null, stdout: "", potekel: true, ni: false }, { koda: 1, stdout: "Segmentation fault", potekel: false, ni: false },
+      // slepi pregled #3: berljiv JSON z neznano kodo (npr. vmesna vrstica, nato sesutje) ni dokoncna zavrnitev
+      { koda: 1, stdout: JSON.stringify({ ok: false, code: "neznana_koda" }), potekel: false, ni: false }]) {
       const p = await pripravi(send);
       assert.equal((await p.poslji()).ok, false);
       assert.equal(existsSync(p.kopija()!), true, JSON.stringify(send));
@@ -143,7 +152,7 @@ describe("R1-12b: zasebne kopije posiljanja (posiljanje/p-*)", () => {
     await mkdir(tarca);
     await writeFile(path.join(tarca, "lastnikova.txt"), "x");
     for (const [ime, cas] of [["p-Ab12Cd", staro], ["p-Ef34Gh", mlado], ["tuje", staro]] as const) {
-      await mkdir(path.join(baza, ime));
+      await mkdir(path.join(baza, ime), { mode: 0o700 });
       await writeFile(path.join(baza, ime, "a.txt"), "a");
       await utimes(path.join(baza, ime), cas, cas);
     }
@@ -156,9 +165,26 @@ describe("R1-12b: zasebne kopije posiljanja (posiljanje/p-*)", () => {
     assert.equal(existsSync(path.join(baza, "p-Ab12Cd")), false);
   });
 
+  it("slepi pregled #2: v mapi z dovoljenji skupine ali drugih pocistiStareKopije ne brise nicesar", async (t) => {
+    if (process.platform === "win32") return t.skip("dovoljenja POSIX");
+    const baza = await realpath(await mkdtemp(path.join(tmpdir(), "lina-n96-d-")));
+    await mkdir(path.join(baza, "p-Ab12Cd"));
+    const staro = new Date(Date.now() - 26 * 3600_000);
+    await utimes(path.join(baza, "p-Ab12Cd"), staro, staro);
+    await chmod(baza, 0o770);
+    assert.deepEqual(await pocistiStareKopije(baza), []);
+    assert.equal(existsSync(path.join(baza, "p-Ab12Cd")), true);
+    await chmod(baza, 0o700);
+    await chmod(path.join(baza, "p-Ab12Cd"), 0o707);
+    assert.deepEqual(await pocistiStareKopije(baza), []);
+    await chmod(path.join(baza, "p-Ab12Cd"), 0o700);
+    assert.deepEqual(await pocistiStareKopije(baza), ["p-Ab12Cd"], "kontrola: zasebna mapa se pocisti");
+  });
+
   it("posiljanje samo pocisti stare lastne kopije prejsnjih neznanih izidov", async () => {
     const p = await pripravi({ koda: 0, stdout: JSON.stringify({ ok: true, id: "tel-2" }), potekel: false, ni: false });
-    await mkdir(path.join(p.posiljanje, "p-Qr90St"), { recursive: true });
+    await mkdir(path.join(p.posiljanje, "p-Qr90St"), { recursive: true, mode: 0o700 });
+    await chmod(p.posiljanje, 0o700);
     const staro = new Date(Date.now() - 26 * 3600_000);
     await utimes(path.join(p.posiljanje, "p-Qr90St"), staro, staro);
     assert.equal((await p.poslji()).ok, true);
@@ -228,6 +254,21 @@ describe("R1-11d: rok sprejema telesa po velikosti fotografije", () => {
       v.t.write(`POST ${POT}/naloga HTTP/1.1\r\nHost: lina\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{"id":`);
       const ms = await Promise.race([v.zaprta, premor(5000).then(() => -1)]);
       assert.ok(ms > 0 && ms < 3000, `zaprto po ${ms} ms`);
+    } finally {
+      await a.s.ustavi();
+    }
+  });
+
+  it("slepi pregled #1: zavrnjena zahteva (403 pred omejitvijo) s pocasnim telesom se prekine v roku", async () => {
+    const a = await zazeni({ rokZahteve: 400 });
+    try {
+      const v = await vticnica(a.vrata);
+      v.t.write(`POST ${POT}/naloga HTTP/1.1\r\nHost: lina\r\nContent-Type: application/json\r\nContent-Length: 100000\r\nx-lina-prehod: x\r\nx-lina-vir: y\r\n\r\n`);
+      const kaplja = setInterval(() => { if (!v.t.destroyed) v.t.write("a"); }, 100);
+      const ms = await Promise.race([v.zaprta, premor(4000).then(() => -1)]);
+      clearInterval(kaplja);
+      assert.match(v.odgovor(), /^HTTP\/1\.1 403/, "kontrola: zahteva je bila zavrnjena");
+      assert.ok(ms > 0 && ms < 2500, `zaprto po ${ms} ms`);
     } finally {
       await a.s.ustavi();
     }
@@ -322,6 +363,20 @@ describe("R1-9a: preverba stanja oddaljenega racunalnika (podpis, pripet odtis)"
     assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika(o.r({ vrata }), 2000, { kljuc }), { dosegljiv: false, razlog: "nedosegljiv" });
   });
 
+  it("slepi pregled #5: napaka lokalnega kljuca ne vrze (preverba ostalih racunalnikov tece naprej)", async () => {
+    const datoteka = path.join(await mkdtemp(path.join(tmpdir(), "lina-n96-k-")), "ni-mapa");
+    await writeFile(datoteka, "x");
+    assert.deepEqual(await preveriStanjeOddaljenegaRacunalnika({ id: "n-1", ime: "x", odtis: "ab".repeat(32), naslov: "127.0.0.1", vrata: 1 }, 500, { dir: datoteka }), { dosegljiv: false, razlog: "nedosegljiv" });
+  });
+
+  it("slepi pregled #8: isti odtis z dvopicji in velikimi crkami posodobi obstojeci racunalnik", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-n96-dv-"));
+    await dodajAliPosodobiRacunalnik({ id: "n-star", ime: "Star", odtis: "AB:".repeat(31) + "AB", naslov: "192.168.1.70" }, dir);
+    const sez = await dodajAliPosodobiRacunalnik({ id: "n-abababababababab", ime: "Nov", odtis: "ab".repeat(32), naslov: "192.168.1.70" }, dir);
+    assert.equal(sez.length, 1);
+    assert.equal(sez[0]!.ime, "Nov");
+  });
+
   it("normirajOdtis sprejme samo SHA-256", () => {
     assert.equal(normirajOdtis("AB:".repeat(31) + "AB"), "ab".repeat(32));
     for (const x of ["", "ab".repeat(31), "zz".repeat(32), 5, null]) assert.equal(normirajOdtis(x), null);
@@ -339,26 +394,27 @@ describe("R1-9a: preverba stanja oddaljenega racunalnika (podpis, pripet odtis)"
 });
 
 describe("R3-7: brskalnik za brezplacne modele s pripetim odtisom", () => {
-  it("pripet odtis velja za playwright iz zaklepa OmniRoute in revizijo iz browsers.json te razlicice", () => {
+  it("pripet odtis velja za playwright iz zaklepa OmniRoute; mape so revizije iz browsers.json playwright-core 1.62.1", () => {
     const zaklep = JSON.parse(readFileSync(path.join(KOREN, "src/lib/lina/omniroute-zaklep.json"), "utf8")) as { packages: Record<string, { version?: string }> };
     assert.equal(zaklep.packages["node_modules/playwright"]?.version, BRSKALNIK_PRIPET.playwright);
     assert.equal(zaklep.packages["node_modules/playwright-core"]?.version, BRSKALNIK_PRIPET.playwright);
+    // dogovorjene vrednosti (browsers.json 1.62.1: chromium-headless-shell 1234, ffmpeg 1011), ne izracun iz kode
     assert.equal(BRSKALNIK_PRIPET.playwright, "1.62.1");
-    assert.equal(BRSKALNIK_PRIPET.mapa, "chromium_headless_shell-1234"); // browsers.json playwright-core 1.62.1: revision 1234
-    assert.match(BRSKALNIK_PRIPET.odtisi["linux-x64"]!, /^[0-9a-f]{64}$/);
+    assert.deepEqual(Object.keys(BRSKALNIK_PRIPET.odtisi["linux-x64"]!).sort(), ["chromium_headless_shell-1234", "ffmpeg-1011"]);
+    for (const o of Object.values(BRSKALNIK_PRIPET.odtisi["linux-x64"]!)) assert.match(o, /^[0-9a-f]{64}$/);
   });
 
-  it("privzete odvisnosti preverijo brskalnik na linux-x64; platforma brez odtisa ga ne preverja", () => {
+  it("privzete odvisnosti: odtisi te platforme (linux-x64 pripet, druga platforma brez preverbe)", () => {
     const b = privzeteOdvisnosti().brskalnik;
-    assert.equal(b?.mapa, "chromium_headless_shell-1234");
-    assert.equal(b?.odtis, BRSKALNIK_PRIPET.odtisi[kljucPlatforme()] ?? null);
+    assert.deepEqual(b?.odtisi ?? null, BRSKALNIK_PRIPET.odtisi[kljucPlatforme()] ?? null);
+    assert.equal(BRSKALNIK_PRIPET.odtisi["win32-x64"], undefined);
   });
 
   it("odtisDrevesa: vsebina in imena stejejo, oznake Playwrighta ne; povezava je napaka", async () => {
     const m = await mkdtemp(path.join(tmpdir(), "lina-n96-br-"));
     await mkdir(path.join(m, "chrome"));
     await writeFile(path.join(m, "chrome", "a.txt"), "lazni brskalnik");
-    const pricakovan = createHash("sha256").update(`chrome/a.txt\t${createHash("sha256").update("lazni brskalnik").digest("hex")}\n`).digest("hex");
+    const pricakovan = createHash("sha256").update(`"chrome/a.txt"\t${createHash("sha256").update("lazni brskalnik").digest("hex")}\n`).digest("hex");
     assert.equal(await odtisDrevesa(m), pricakovan);
     await writeFile(path.join(m, "INSTALLATION_COMPLETE"), "");
     await writeFile(path.join(m, "DEPENDENCIES_VALIDATED"), "");
@@ -369,10 +425,10 @@ describe("R3-7: brskalnik za brezplacne modele s pripetim odtisom", () => {
     await assert.rejects(odtisDrevesa(m));
   });
 
-  it("odtis linux-x64 se ujema z namescenim brskalnikom, ce je na tem racunalniku (sicer preskok z razlogom)", async (t) => {
-    const mapa = path.join(process.env.LINA_N96_BRSKALNIK ?? "", BRSKALNIK_PRIPET.mapa);
-    if (!process.env.LINA_N96_BRSKALNIK || !existsSync(mapa)) return t.skip("ni namescenega brskalnika (LINA_N96_BRSKALNIK)");
-    assert.equal(await odtisDrevesa(mapa), BRSKALNIK_PRIPET.odtisi["linux-x64"]);
+  it("odtisa linux-x64 se ujemata z namescenim brskalnikom, ce je na tem racunalniku (sicer preskok z razlogom)", async (t) => {
+    const koren = process.env.LINA_N96_BRSKALNIK;
+    if (!koren || !existsSync(koren)) return t.skip("ni namescenega brskalnika (LINA_N96_BRSKALNIK)");
+    for (const [mapa, odtis] of Object.entries(BRSKALNIK_PRIPET.odtisi["linux-x64"]!)) assert.equal(await odtisDrevesa(path.join(koren, mapa)), odtis, mapa);
   });
 });
 

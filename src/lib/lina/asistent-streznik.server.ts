@@ -639,6 +639,9 @@ export class AsistentStreznik {
   }
 
   private async zahteva(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // naloga 96 (R1-11d, slepi pregled #1): rok telesa velja od prve vrstice - tudi za zahtevo, zavrnjeno spodaj (403, 429), katere
+    // telo tujec poslje pocasi (requestTimeout je zgornja meja fotografije, ne vec 10 s)
+    this.nastaviRokZahteve(req, this.m.rokZahteve ?? ROK_ZAHTEVE_MS);
     let vir = req.socket.remoteAddress ?? "";
     // A2: skupni vir vseh kanalov istega transporta (samo oddaljena pot); omejitve tecejo po kanalu IN skupno
     let skupni: string | null = null;
@@ -656,8 +659,6 @@ export class AsistentStreznik {
         this.omeji(skupni, NAJVEC_ZAVRNITEV_ODDALJENO_SKUPAJ, NAJVEC_ZAHTEV_ODDALJENO_SKUPAJ);
       }
       this.omeji(vir);
-      // naloga 96 (R1-11d): rok telesa tece od tu (zavrnjen naslov ali omejitev telesa ne bereta)
-      this.nastaviRokZahteve(req, this.m.rokZahteve ?? ROK_ZAHTEVE_MS);
       const url = new URL(req.url ?? "/", "https://lina.invalid");
       // oddaljena naprava: samo beli seznam poti (seznanjanje zahteva lastnika pri racunalniku), tudi ce bi prehod napacno posredoval
       if (prehod !== null && POTI_ODDALJENO.get(url.pathname) !== req.method) throw new NiOddaljeno(403, "zavrnjeno", "Pot ni dovoljena prek oddaljene poti.");
