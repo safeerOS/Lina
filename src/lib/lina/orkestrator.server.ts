@@ -1092,12 +1092,15 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // NALOGA-76: »Ustavi vse« in Linina zaveza pred vsakim orodjem z ucinkom; zavrnitve ne odpravi niti lastnikova potrditev
       const vrata = orodje.razred === "branje" ? null : await vrataDejanja(root, "orkestrator", ...razdeliArgumente(k.ime, k.argumenti), moznostiVrat(s, orodje, k.argumenti));
       zapomniIzhodisce(s, vrata);
-      if (vrata?.odlocitev === "zavrni") {
+      // NALOGA-99: zavrnitev orodja (npr. Kernel: pot v varovala) prehiti vsa vprasanja (prepis, okuzba, potrditev); napaka = presoja kot prej
+      const zavrnitev = vrata?.odlocitev === "zavrni" ? null : await orodje.zavrnitevZa?.(k.argumenti).catch(() => null) ?? null;
+      if (vrata?.odlocitev === "zavrni" || zavrnitev) {
+        const razlog = zavrnitev ?? vrata!.besedilo;
         potrjeniVProcesu.delete(kljucPotrditve(s, k));
-        await dodajIzid(s, k, { ok: false, besedilo: `Ni izvedeno. ${vrata.besedilo} Tega dejanja ne ponavljaj in ga ne opisi kot opravljenega.` });
-        dogodek(s, "napaka", `Zavrnjeno: ${vrata.besedilo}`, { orodje: k.ime, klicId: k.id });
+        await dodajIzid(s, k, { ok: false, besedilo: `Ni izvedeno. ${razlog} Tega dejanja ne ponavljaj in ga ne opisi kot opravljenega.` });
+        dogodek(s, "napaka", `Zavrnjeno: ${razlog}`, { orodje: k.ime, klicId: k.id });
         await zapisi(s);
-        if (vrata.ustavljeno) {
+        if (vrata?.ustavljeno) {
           await koncaj(s, "ustavljeno", "preklic", "Ustavljeno: lastnik je ustavil vse (»Ustavi vse«).");
           return false;
         }
