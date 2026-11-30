@@ -4,6 +4,7 @@
  * nepricakovan signal streznika (koda izhoda), odstranitev storitve, ki je ni mogoce ustaviti.
  */
 import assert from "node:assert/strict";
+import { samoLinux } from "./preizkus-platforma.ts";
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import net from "node:net";
@@ -97,16 +98,17 @@ const okoljeLine = (mapa: string, vrata: number, streznik: string): Record<strin
 });
 
 describe("Lina: popravki po pregledu kode (CodeRabbit)", { concurrency: 1 }, () => {
-  it("enota systemd: % je %%, v ExecStart je $ tudi $$ (specifikatorji in spremenljivke)", () => {
+  it("enota systemd: % je %%, v ExecStart je $ tudi $$ (specifikatorji in spremenljivke)", { skip: samoLinux("enota systemd --user") }, () => {
     const enota = sestaviEnoto({ node: "/opt/a%b/node", koren: "/home/u/Lina%q$x" });
     assert.match(enota, /^WorkingDirectory="\/home\/u\/Lina%%q\$x"$/m);
     assert.match(enota, /^ExecStart="\/opt\/a%%b\/node" "\/home\/u\/Lina%%q\$\$x\/scripts\/start\.mjs"$/m);
   });
 
   it("ime uporabnika »safeer« ni mapa Safeerja; mapa Safeerja pod domaco mapo je se vedno zavrnjena", () => {
-    assert.equal(mapaJeSafeerjeva("/home/safeer/.local/share/lina", "/home/safeer"), false);
-    assert.equal(mapaJeSafeerjeva("/home/safeer/.config/safeer-mint/lina", "/home/safeer"), true);
-    assert.equal(mapaJeSafeerjeva("/srv/safeer/lina", "/home/safeer"), true);
+    // naloga 97: mapa je razresena pot (path.resolve: na Linuxu enaka, na Windows z diskom), kot jo poda klicatelj
+    assert.equal(mapaJeSafeerjeva(path.resolve("/home/safeer/.local/share/lina"), "/home/safeer"), false);
+    assert.equal(mapaJeSafeerjeva(path.resolve("/home/safeer/.config/safeer-mint/lina"), "/home/safeer"), true);
+    assert.equal(mapaJeSafeerjeva(path.resolve("/srv/safeer/lina"), "/home/safeer"), true);
     assert.equal(mapaJeSafeerjeva("/home/safeer/.local/share/lina"), true, "brez domace mape velja staro pravilo");
   });
 
@@ -133,7 +135,7 @@ describe("Lina: popravki po pregledu kode (CodeRabbit)", { concurrency: 1 }, () 
     z.sprosti();
   });
 
-  it("zaklep: streznik, ki tece naprej po ubitem ovoju, drzi zaklep (ovoj mrtev, otrok zivi)", async () => {
+  it("zaklep: streznik, ki tece naprej po ubitem ovoju, drzi zaklep (ovoj mrtev, otrok zivi)", { skip: samoLinux("cas zacetka procesa iz /proc (zagon-lina.mjs: drugje null)") }, async () => {
     const mapa = novaMapa("otrok");
     const zaklep = path.join(mapa, "lina.lock");
     const otrok = ziviProces();
@@ -146,13 +148,13 @@ describe("Lina: popravki po pregledu kode (CodeRabbit)", { concurrency: 1 }, () 
     z.sprosti();
   });
 
-  it("start: nepricakovan signal streznika (SIGKILL) da kodo izhoda 137, da ga systemd znova zazene", async () => {
+  it("start: nepricakovan signal streznika (SIGKILL) da kodo izhoda 137, da ga systemd znova zazene", { skip: samoLinux("scripts/start.mjs je zagon za Linux (signali SIGTERM/SIGKILL in koda 128+n za systemd); lupina na Windows zazene .output/server/index.mjs") }, async () => {
     const mapa = novaMapa("sigkill");
     const z = zazeniLino(okoljeLine(mapa, await prostaVrata(), UMIRA));
     assert.equal(await koncaSe(z), 137, z.izpis());
   });
 
-  it("start: ubit ovoj (SIGKILL), streznik tece naprej: naslednji zagon se ne zazene, ker Lina ze tece", async () => {
+  it("start: ubit ovoj (SIGKILL), streznik tece naprej: naslednji zagon se ne zazene, ker Lina ze tece", { skip: samoLinux("scripts/start.mjs je zagon za Linux (signali SIGTERM/SIGKILL in koda 128+n za systemd); lupina na Windows zazene .output/server/index.mjs") }, async () => {
     const mapa = novaMapa("ovoj");
     const vrata = await prostaVrata();
     const prvi = zazeniLino(okoljeLine(mapa, vrata, LAZNI));

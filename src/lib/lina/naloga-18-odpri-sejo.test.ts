@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { assertNacin } from "./preizkus-nacin.ts";
+import { samoLinux } from "./preizkus-platforma.ts";
 import { chmodSync, mkdtempSync, rmSync, symlinkSync, mkdirSync, statSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -31,7 +32,7 @@ function okolje(extra: Partial<OdvisnostiSeje> = {}) {
   return { root, dom, zagoni, o, premakni: (ms: number) => { ura += ms; } };
 }
 
-test("stalen ukaz: terminal + claude s kanalom Line, stalen poziv, mapa seje pod domom (0700), MCP nastavitev v podatkih", async () => {
+test("stalen ukaz: terminal + claude s kanalom Line, stalen poziv, mapa seje pod domom (0700), MCP nastavitev v podatkih", { skip: samoLinux("seja Claude v terminalu: ukazTerminala na Windows vrne ni-na-voljo (platforma.server.ts), kanal tam potrebuje ime cevi") }, async () => {
   const { root, dom, zagoni, o } = okolje();
   assert.deepEqual(await odpriSejoClaude(root, o), { ok: true });
   assert.equal(zagoni.length, 1);
@@ -48,7 +49,7 @@ test("stalen ukaz: terminal + claude s kanalom Line, stalen poziv, mapa seje pod
   for (const k of Object.keys(z.env)) assert.doesNotMatch(k, /^(ANTHROPIC|OPENAI|GITHUB_TOKEN|SSH_AUTH_SOCK|LINA_)/);
 });
 
-test("ena seja naenkrat: hkratni in zaporedni klici v roku odpiranja ne odprejo drugega terminala; po roku in mrtvem PID znova", async () => {
+test("ena seja naenkrat: hkratni in zaporedni klici v roku odpiranja ne odprejo drugega terminala; po roku in mrtvem PID znova", { skip: samoLinux("seja Claude v terminalu: ukazTerminala na Windows vrne ni-na-voljo (platforma.server.ts), kanal tam potrebuje ime cevi") }, async () => {
   const { root, zagoni, o, premakni } = okolje();
   const [a, b] = await Promise.all([odpriSejoClaude(root, o), odpriSejoClaude(root, o)]);
   assert.deepEqual([a, b], [{ ok: true }, { ok: true }]);
@@ -65,7 +66,7 @@ test("ena seja naenkrat: hkratni in zaporedni klici v roku odpiranja ne odprejo 
   assert.equal(ziv.zagoni.length, 1);
 });
 
-test("ni terminala / ni claude: razlog, brez zagona; omejitev poskusov ustavi zanko zagonov", async () => {
+test("ni terminala / ni claude: razlog, brez zagona; omejitev poskusov ustavi zanko zagonov", { skip: samoLinux("seja Claude v terminalu: ukazTerminala na Windows vrne ni-na-voljo (platforma.server.ts), kanal tam potrebuje ime cevi") }, async () => {
   const t = okolje({ najdi: (x) => (x === "claude" ? "/usr/bin/claude" : null) });
   assert.deepEqual(await odpriSejoClaude(t.root, t.o), { ok: false, razlog: "ni-terminala" });
   const c = okolje({ najdi: (x) => (x === "xterm" ? "/usr/bin/xterm" : null) });

@@ -5,6 +5,7 @@
  * ime aplikacije na zasebnem vodilu (pravi Safeer OS na testnem PC ni preizkusen).
  */
 import assert from "node:assert/strict";
+import { samoLinux } from "./preizkus-platforma.ts";
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -133,12 +134,12 @@ describe("Lina sama: mapa, zaklep, vrata (brez Safeer OS)", { concurrency: 1 }, 
     const env = { HOME: "/home/uporabnik", XDG_DATA_HOME: "" };
     assert.equal(privzetaMapa(env, "linux"), defaultDataDir("linux", env));
     assert.equal(privzetaMapa({ LOCALAPPDATA: "C:\\L" }, "win32"), defaultDataDir("win32", { LOCALAPPDATA: "C:\\L" }));
-    assert.equal(mapaPodatkov({ LINA_DATA: "/tmp/x/../lina-a" }, "linux"), "/tmp/lina-a");
+    assert.equal(mapaPodatkov({ LINA_DATA: "/tmp/x/../lina-a" }, "linux"), path.resolve("/tmp/lina-a")); // naloga 97: razresi gostitelj
     for (const slaba of ["/home/u/.config/safeer-mint/lina", "/home/u/.local/share/SafeerOS/podatki", "/home/u/.local/share/safeer"]) assert.equal(mapaJeSafeerjeva(slaba), true, slaba);
     for (const dobra of ["/home/u/.local/share/lina", "/home/u/antigravity-safeer/lina"]) assert.equal(mapaJeSafeerjeva(dobra), false, dobra);
   });
 
-  it("zagon brez Safeer OS: lastna mapa, zaklep s PID in vrati, vrata iz LINA_VRATA, ob SIGTERM se zaklep sprosti", async () => {
+  it("zagon brez Safeer OS: lastna mapa, zaklep s PID in vrati, vrata iz LINA_VRATA, ob SIGTERM se zaklep sprosti", { skip: samoLinux("scripts/start.mjs je zagon za Linux (signali SIGTERM/SIGKILL in koda 128+n za systemd); lupina na Windows zazene .output/server/index.mjs") }, async () => {
     const mapa = novaMapa("sama");
     const vrata = await prostaVrata();
     const lina = zazeniLino(okoljeLine(mapa, vrata));
@@ -210,7 +211,7 @@ describe("Lina sama: mapa, zaklep, vrata (brez Safeer OS)", { concurrency: 1 }, 
 });
 
 describe("Lina ob Safeer OS: zaznava prek D-Bus, nobenega trcenja, obe smeri zagona", { concurrency: 1 }, () => {
-  it("Safeer OS tece (in ima prednostna vrata): Lina ga zazna, vzame druga vrata, svoja mapa in zaklep; oba odgovarjata", async () => {
+  it("Safeer OS tece (in ima prednostna vrata): Lina ga zazna, vzame druga vrata, svoja mapa in zaklep; oba odgovarjata", { skip: samoLinux("zaznava Safeer OS prek sejnega vodila D-Bus (dbus-daemon, gdbus)") }, async () => {
     const vrata = await prostaVrata();
     const os = await zazeniVodiloInOs(vrata);
     const mapa = novaMapa("ob-os");
@@ -229,7 +230,7 @@ describe("Lina ob Safeer OS: zaznava prek D-Bus, nobenega trcenja, obe smeri zag
     }
   });
 
-  it("obratni vrstni red: Lina tece, nato se zazene Safeer OS - nic se ne pokvari, drugi zagon Line se ne podvoji", async () => {
+  it("obratni vrstni red: Lina tece, nato se zazene Safeer OS - nic se ne pokvari, drugi zagon Line se ne podvoji", { skip: samoLinux("zaznava Safeer OS prek sejnega vodila D-Bus (dbus-daemon, gdbus)") }, async () => {
     const vrata = await prostaVrata();
     const mapa = novaMapa("lina-prej");
     const lina = zazeniLino(okoljeLine(mapa, vrata));
@@ -257,7 +258,7 @@ describe("Lina ob Safeer OS: zaznava prek D-Bus, nobenega trcenja, obe smeri zag
 });
 
 describe("Lina: zagon kot storitev po izbiri in brez odvisnosti od Safeerja", () => {
-  it("enota systemd --user: lastna pot, brez Safeer storitev, nic se ne vklopi sam", () => {
+  it("enota systemd --user: lastna pot, brez Safeer storitev, nic se ne vklopi sam", { skip: samoLinux("enota systemd --user") }, () => {
     const enota = sestaviEnoto({ node: "/usr/bin/node", koren: "/opt/lina" });
     assert.match(enota, /^ExecStart="\/usr\/bin\/node" "\/opt\/lina\/scripts\/start\.mjs"$/m);
     assert.match(enota, /^Restart=on-failure$/m);

@@ -12,9 +12,12 @@ export function sistemskaMapa(): string {
   return jeWindows() ? (process.env.SystemRoot ?? "C:\\Windows") : "/etc";
 }
 
-/** Windows: sistemske mape za zanke preizkusov (namesto /, /etc, /usr ...); na Linuxu se ne uporablja. */
+/**
+ * Windows: OBSTOJECE sistemske mape za zanke preizkusov (namesto /, /etc, /usr ...); na Linuxu se ne uporablja. Samo obstojece: neobstojeca
+ * da drug razlog (mapa-ni), preizkus z ustvari:true pa ne sme nikoli ustvariti mape zunaj peskovnika (kot je »/etc« ustvaril C:\\etc).
+ */
 export function sistemskeMapeWindows(): string[] {
   const sis = process.env.SystemRoot ?? "C:\\Windows";
   const disk = sis.slice(0, 3);
-  return [sis, `${sis}\\System32`, `${disk}Program Files\\Lina`, process.env.ProgramData ?? `${disk}ProgramData`, disk, `${disk}Users`];
+  return [sis, `${sis}\\System32`, `${disk}Program Files`, process.env.ProgramData ?? `${disk}ProgramData`, disk, `${disk}Users`];
 }

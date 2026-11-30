@@ -2,6 +2,7 @@
 // Pravi podproces kanala (scripts/kanal-claude.mts), prava Unix vticnica, lazni Claude Code na stdio, izmisljene naprave s
 // pravimi kljuci EC P-256. Vsako varovalo je preverjeno z umikom v kopiji (orodja/lina-kanal-mutacije.py).
 import assert from "node:assert/strict";
+import { jeWindows } from "./platforma.server.ts";
 import { assertNacin } from "./preizkus-nacin.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createPrivateKey, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
@@ -44,6 +45,8 @@ import { najdiDovoljenje, obsegIzPrikaza, prekliciDovoljenje, zapisiDovoljenje }
 import { ORODJE_DODATKI, opisDodatka, predogledDodatka } from "./kanal-claude.ts";
 
 const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+// naloga 97: relativna pot vedno z »/« (na Windows path.relative da »\\« in filtri z »/« bi tiho ne ujeli nicesar)
+const relKorena = (f: string) => path.relative(KOREN, f).split(path.sep).join("/");
 const SKRIPTA = path.join(KOREN, "scripts", "kanal-claude.mts");
 
 type Naprava = NapravaKroga & { zasebni: KeyObject };
@@ -340,7 +343,8 @@ test("4.2 / N3 prijava: brez dokaza, z napacnim dokazom ali brez prijave zavrnje
   });
   const zeton = randomBytes(32).toString("base64url");
   try {
-    const pot = path.join(dir, "lazni.sock");
+    // naloga 97: na Windows je kanal imenovana cev (Unix vticnice na poti datoteke tam ni: listen EACCES)
+    const pot = jeWindows() ? `\\\\?\\pipe\\lina-lazni-${randomBytes(8).toString("hex")}` : path.join(dir, "lazni.sock");
     await new Promise<void>((ok) => lazni.listen(pot, ok));
     const l = new IzvajalecClaudeCode({ pot, zeton: async () => zeton, ozjiKrog: () => new Set([ANA.id]) });
     assert.equal(await l.razpolozljiv(), false);
@@ -476,7 +480,7 @@ test("4.4 pot tajnice (vsi vhodi klica) nima nobene poti do kanala ali asistentk
   assert.ok(tajnica.size > 20, `premalo datotek (${tajnica.size}): preizkus bi bil prazen`);
   // T1-S2: vsi moduli poti telefona (tudi novi: OpenLine povabilo, koda, varovalka, SPAKE2, oglas mDNS, QR) in vhoda, ki ju zazene
   // (zagon.server.ts, functions.ts), so za pot klica prepovedani
-  const prepovedane = [...tajnica].filter((f) => PREPOVEDANO_ZA_KLIC.test(path.relative(KOREN, f)));
+  const prepovedane = [...tajnica].filter((f) => PREPOVEDANO_ZA_KLIC.test(relKorena(f)));
   assert.deepEqual(prepovedane, []);
 });
 
@@ -494,7 +498,7 @@ test("4.4 T1-S2: pot telefona ne uvaza poti klica, in poti klica v ISTEM procesu
     "src/lib/lina/oddaljeni-prehod.server.ts",
   ]);
   assert.ok(telefon.size > 20, `premalo datotek (${telefon.size}): preizkus bi bil prazen`);
-  const klic = [...telefon].map((f) => path.relative(KOREN, f)).filter((f) => /src\/lib\/lina\/(service\.server|voice\.server|twilio\.server|live\/)|src\/routes\/api\/voice/.test(f));
+  const klic = [...telefon].map((f) => relKorena(f)).filter((f) => /src\/lib\/lina\/(service\.server|voice\.server|twilio\.server|live\/)|src\/routes\/api\/voice/.test(f));
   assert.deepEqual(klic, []);
   // kdo sploh uvaza module poti telefona (razen njih samih): zagon.server.ts, functions.ts in locen zagon za zivi preizkus (scripts/asistent-streznik.mts)
   const telefonskiModuli = /(?:from|import)\s*\(?\s*["'][^"']*(asistent-telefon\.server|asistent-streznik\.server|openline-povabilo\.server|koda-seznanitev|varovalka-kode|spake2|mdns-oglas\.server|\/qr)(\.ts)?["']/;
@@ -504,7 +508,7 @@ test("4.4 T1-S2: pot telefona ne uvaza poti klica, in poti klica v ISTEM procesu
       const p = path.join(mapa, ime.name);
       if (ime.isDirectory()) { if (ime.name !== "node_modules" && ime.name !== ".output") poisci(p); continue; }
       if (!/\.(ts|tsx|mts)$/.test(ime.name) || /\.test\./.test(ime.name)) continue;
-      const r = path.relative(KOREN, p);
+      const r = relKorena(p);
       if (/src\/lib\/lina\/(asistent-telefon|asistent-streznik|asistent|kanal-claude|openline-povabilo|openline-zagon|openline-veza|oddaljeni-prehod|koda-seznanitev|varovalka-kode|spake2|mdns-oglas|qr|skupni-vektorji)/.test(r)) continue;
       if (telefonskiModuli.test(readFileSync(p, "utf8"))) uvazalci.push(r);
     }
@@ -521,7 +525,7 @@ test("4.4 T1-S2: pot telefona ne uvaza poti klica, in poti klica v ISTEM procesu
       const p = path.join(mapa, ime.name);
       if (ime.isDirectory()) { if (ime.name !== "node_modules" && ime.name !== ".output") poisciUvoz(p); continue; }
       if (!/\.(ts|tsx|mts)$/.test(ime.name) || /\.test\./.test(ime.name)) continue;
-      if (/skupni-vektorji(\.ts)?["']/.test(readFileSync(p, "utf8"))) izdelovalec.push(path.relative(KOREN, p));
+      if (/skupni-vektorji(\.ts)?["']/.test(readFileSync(p, "utf8"))) izdelovalec.push(relKorena(p));
     }
   };
   for (const m of ["src", "server", "scripts"]) poisciUvoz(path.join(KOREN, m));

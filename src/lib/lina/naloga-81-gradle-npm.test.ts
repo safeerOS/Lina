@@ -75,7 +75,7 @@ describe("naloga 81: Gradle prek skripte npm se lokalno ne pozene", () => {
     const e = await okolje({ test: "./gradlew test" }, {}, { "pytest.ini": "[pytest]\n" });
     const r = await e.o("zazeni_preizkuse").izvedi({ mapa: e.proj }, kontekst());
     assert.doesNotMatch(besedilo(r), /Gradle se lokalno ne poganja/);
-    assert.match(besedilo(r), /Peskovnik/);
+    assert.match(besedilo(r), /peskovnik/i); // naloga 97: na Windows produkcija zavrne z »... ne zazene: peskovnik (bubblewrap) ...«
   });
 
   it("kontrola: npm test brez Gradla tece (nadomestek preizkusa dobi ukaz)", async () => {
