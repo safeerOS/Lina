@@ -272,6 +272,11 @@ async function izvajalec(root: string): Promise<Sinteza | KodaGlasu> {
   }
 }
 
+/** NALOGA-91: Linin glas za branje zunaj klica (zvocni povzetek zvezka): isti izvajalec kot klic (Vertex ali laznik preizkusa), PCM 24 kHz. */
+export function sintezaZaBranje(root: string): Promise<Sinteza | KodaGlasu> {
+  return izvajalec(root);
+}
+
 /** Ali ima ta namestitev Linin glas (prijava Google Cloud). Brez omrezja. */
 export async function glasNaVoljo(dir?: string): Promise<boolean> {
   return typeof (await izvajalec(resolveDataDir(dir))) !== "string";

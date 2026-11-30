@@ -59,7 +59,7 @@ describe("NALOGA-85: zaslon Poraba", () => {
     expect(menijStrani("osebna", "en").find((v) => v.id === "poraba")?.oznaka).toBe("Usage");
     const okvir = readFileSync(new URL("../../components/lina2/okvir.tsx", import.meta.url), "utf8");
     expect(okvir).toMatch(/aktivnaStran === "poraba" \? <PorabaPanel \/>/);
-    expect(okvir).toMatch(/"racunalnik", "poraba", "klic"\]/);
+    expect(okvir).toMatch(/"racunalnik", "poraba", "zvezki", "klic"\]/);
     expect(readFileSync(new URL("../../components/lina2/domov.tsx", import.meta.url), "utf8")).toMatch(/\n  poraba: <path /);
     const kljuci = Object.keys(sl2).filter((k) => k.startsWith("por") || k === "navPoraba" || k === "pogMejaNadaljujeno") as Array<keyof typeof sl2>;
     expect(kljuci.length).toBeGreaterThan(15);

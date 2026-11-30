@@ -22,6 +22,7 @@ export const sl2 = {
   navRacunalnik: "Računalnik",
   // NALOGA-85: pregled porabe in dnevna meja placljivih modelov
   navPoraba: "Poraba",
+  navZvezki: "Zvezki",
   porNaslov: "Poraba modelov",
   porNamig: "Žetoni plačljivih modelov (oblak, Grok, Vertex, lasten strežnik). Številke so na tem računalniku; ponudnik zaračuna po svojem ceniku.",
   porDanes: "Danes",
@@ -526,6 +527,7 @@ export const en2: { [K in Beseda2]: string } = {
   navLinija: "Line",
   navRacunalnik: "Computer",
   navPoraba: "Usage",
+  navZvezki: "Notebooks",
   porNaslov: "Model usage",
   porNamig: "Tokens of paid models (cloud, Grok, Vertex, own server). Counted on this computer; the provider bills by its own price list.",
   porDanes: "Today",

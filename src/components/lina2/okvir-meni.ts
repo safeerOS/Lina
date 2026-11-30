@@ -10,7 +10,7 @@ import { jeOsebniNacin, razdelekViden, type NacinKlica } from "../../lib/lina/os
 import type { RazdelekLine } from "../../lib/lina/ui-videz.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
 
-export type Stran = "domov" | "pogovor" | "koledar" | "imenik" | "novice" | "mediji" | "kontrola" | "racunalnik" | "poraba" | RazdelekLine;
+export type Stran = "domov" | "pogovor" | "koledar" | "imenik" | "novice" | "mediji" | "kontrola" | "racunalnik" | "poraba" | "zvezki" | RazdelekLine;
 
 export type VnosMenija = { id: Stran; ikona: string; oznaka: string };
 
@@ -26,6 +26,8 @@ const OSNOVNI_MENI: ReadonlyArray<{ id: Stran; ikona: string; oznaka: Beseda2 }>
   { id: "znanje", ikona: "znanje", oznaka: "navZnanje" },
   { id: "dnevnik", ikona: "dnevnik", oznaka: "navDnevnik" },
   { id: "zapiski", ikona: "zapiski", oznaka: "navZapiski" },
+  // NALOGA-91: zvezki virov s citati (tudi v osebnem nacinu)
+  { id: "zvezki", ikona: "zvezki", oznaka: "navZvezki" },
   { id: "telefon", ikona: "telefon", oznaka: "navTelefon" },
   { id: "linija", ikona: "linija", oznaka: "navLinija" },
   { id: "kontrola", ikona: "kontrola", oznaka: "navKontrola" },

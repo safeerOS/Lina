@@ -14,6 +14,7 @@ import { ImeKartica } from "./ime-kartica.tsx";
 import { MedijiPanel } from "./mediji.tsx";
 import { NovicePanel } from "./novice.tsx";
 import { PorabaPanel } from "./poraba.tsx";
+import { ZvezkiPanel } from "./zvezki.tsx";
 import { RacunalnikPanel } from "./racunalnik.tsx";
 import { KontrolaTiskaPanel } from "./kontrola-tiska.tsx";
 import { AsistentPanel } from "./pogovor.tsx";
@@ -32,7 +33,7 @@ import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
  */
 type Props = Parameters<typeof LinaDesk>[0];
 
-const LASTNI: ReadonlyArray<Stran> = ["domov", "pogovor", "koledar", "imenik", "novice", "mediji", "kontrola", "racunalnik", "poraba", "klic"];
+const LASTNI: ReadonlyArray<Stran> = ["domov", "pogovor", "koledar", "imenik", "novice", "mediji", "kontrola", "racunalnik", "poraba", "zvezki", "klic"];
 const KLJUC_MENIJA = "lina2-menu-zmanjsan";
 const KLJUC_OGLED = "lina-klici-ogled";
 const KLJUC_OBVESTILA_POSODOBITVE = "lina-obvestilo-posodobitve";
@@ -439,6 +440,7 @@ export function Lina2Okvir(props: Props) {
             {aktivnaStran === "kontrola" ? <KontrolaTiskaPanel /> : null}
             {aktivnaStran === "racunalnik" ? <RacunalnikPanel /> : null}
             {aktivnaStran === "poraba" ? <PorabaPanel /> : null}
+            {aktivnaStran === "zvezki" ? <ZvezkiPanel klici={props.calls} /> : null}
             {aktivnaStran === "klic" ? (
               <PrevzetiKliciPanel
                 calls={props.calls}
