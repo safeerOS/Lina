@@ -108,11 +108,26 @@ class Naloga113PonovitevPotiTest {
         f2.cakaj(2)
         assertEquals(2, izidi.size, "izpad omrezja po setupComplete ni nov izid")
         assertTrue(izidi2.isEmpty(), "omrezje ni zavrnitev: $izidi2")
-        // zaprtje s strani streznika po rokovanju, pred setupComplete = zavrnitev
+        // zaprtje s strani streznika po rokovanju, pred setupComplete, s 1008 = zavrnitev
         val k2 = f2.odprte[1]
         k2.poslusalec.onOpen(k2)
         k2.poslusalec.onClose(1008, "API key not valid")
         assertEquals(listOf(PotLive.API_KLJUC to false), izidi2.toList())
+        // omrezje pred setupComplete in preobremenitev (1011) nista zavrnitev; 404 ob rokovanju je
+        for ((dogodek, pricakovano) in listOf<Pair<(WsPoslusalec, WsPovezava) -> Unit, List<Pair<PotLive, Boolean>>>>(
+            { p: WsPoslusalec, _: WsPovezava -> p.onError(java.net.SocketException("Connection reset")) } to emptyList(),
+            { p: WsPoslusalec, v: WsPovezava -> p.onOpen(v); p.onClose(1011, "Internal error") } to emptyList(),
+            { p: WsPoslusalec, _: WsPovezava -> p.onError(java.net.ProtocolException("Expected HTTP 101 response but was '404 Not Found'")) } to listOf(PotLive.VERTEX to false),
+        )) {
+            val f3 = Fabrika()
+            val o3 = odjemalec(f3)
+            val izidi3 = CopyOnWriteArrayList<Pair<PotLive, Boolean>>()
+            o3.naIzidPoti = { p, ok -> izidi3 += p to ok }
+            o3.pripraviKlic()
+            f3.cakaj(1)
+            dogodek(f3.odprte[0].poslusalec, f3.odprte[0])
+            assertEquals(pricakovano, izidi3.toList())
+        }
     }
 
     @Test

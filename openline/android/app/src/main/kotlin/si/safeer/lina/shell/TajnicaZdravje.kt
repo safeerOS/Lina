@@ -50,6 +50,7 @@ object TajnicaZdravje {
     private const val K_NAPAKA = "prva_napaka"
     private const val K_NADOMESTEK = "nadomestek"
     private val tece = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val znova = java.util.concurrent.atomic.AtomicBoolean(false)
     private const val K_ZADNJE = "zadnje_obvestilo"
     private const val K_ZADNJA = "zadnja_preverba"
     private const val K_GOOGLE_ROK = "google_rok"
@@ -114,9 +115,12 @@ object TajnicaZdravje {
     /** Ena preverba naenkrat: ce ze tece, se nova ne zacne (slepi pregled n93, 7); obIzidu tece v vsakem primeru. */
     private fun vOzadju(c: Context, obIzidu: () -> Unit = {}) {
         val ac = c.applicationContext
-        if (!tece.compareAndSet(false, true)) { obIzidu(); return }
+        // slepi pregled 113-2: zahteva med tekom (npr. druga zavrnitev poti) se ne izgubi - preverba se ponovi enkrat po koncu
+        if (!tece.compareAndSet(false, true)) { znova.set(true); obIzidu(); return }
         Thread({
-            try { runCatching { preveri(ac) }.onFailure { Log.w(TAG, "preverba", it) } } finally { tece.set(false) }
+            try {
+                do { znova.set(false); runCatching { preveri(ac) }.onFailure { Log.w(TAG, "preverba", it) } } while (znova.get())
+            } finally { tece.set(false) }
             obIzidu()
         }, "lina-zdravje").start()
     }
@@ -217,9 +221,11 @@ object TajnicaZdravje {
     private fun google(c: Context): Google {
         val o = GoogleZetonOsvezevalnik(si.safeer.lina.asistent.SkupniKljuci.shrambaZaPonudnika(c, Ponudnik.VERTEX), si.safeer.lina.asistent.AndroidPrenos())
         if (!o.prijavljen() || si.safeer.lina.asistent.GoogleShramba(c).projekt() == null) return Google.NI_PRIJAVLJEN
+        // NALOGA-113: Vertex Live je klic zavrnil (npr. projekt brez API) - za klic prijava ne deluje, ne glede na osvezitev zetona
+        // (tudi brez omrezja ne NEZNANO/zeleno; slepi pregled 113-2)
+        if (shramba(c).getBoolean(K_ZAVRNJEN_VERTEX, false)) return Google.ZAVRNJENO
         return when (o.preveri()) {
-            // NALOGA-113: zeton velja, Vertex Live pa je klic zavrnil (npr. projekt brez API) - za klic prijava ne deluje
-            GoogleOAuth.IzidPreverbe.VELJA -> if (shramba(c).getBoolean(K_ZAVRNJEN_VERTEX, false)) Google.ZAVRNJENO else Google.VELJA
+            GoogleOAuth.IzidPreverbe.VELJA -> Google.VELJA
             GoogleOAuth.IzidPreverbe.ZAVRNJENO -> Google.ZAVRNJENO
             GoogleOAuth.IzidPreverbe.NEZNANO -> Google.NEZNANO
         }

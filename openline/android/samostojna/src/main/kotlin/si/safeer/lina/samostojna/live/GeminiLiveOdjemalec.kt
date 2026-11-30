@@ -66,7 +66,7 @@ class GeminiLiveOdjemalec(
         const val KONEC_VARNOSTNI_ROK_MS = 4000L
         /** Pocakamo, da se izgovor slovesa predvaja do konca (predvajalna vrsta), preden se klic prekine. */
         const val KONEC_PO_OBRATU_MS = 1500L
-        private val ZAVRNJENO_ROKOVANJE = Regex("'(401|403)\\b")
+        private val ZAVRNJENO_ROKOVANJE = Regex("'(4\\d\\d)\\b")
         const val UPORABI_CONFIG_NAMESTO_SETUP = false // uradna dokumentacija (get-started-websocket, 19. 11. 2026): vsi primeri uporabljajo "setup"
     }
 
@@ -360,9 +360,10 @@ class GeminiLiveOdjemalec(
                     prepis = ""
                 ))
                 // NALOGA-113: zavrnjeno rokovanje (npr. Vertex 401/403) OkHttp javi samo z onFailure, brez onClosed - prej brez ponovitve.
-                // Odgovor brez 101 = ProtocolException »...but was '403 Forbidden'« (OkHttp RealWebSocket); zavrnitev poti samo 401/403 -
-                // 429/5xx (preobremenitev) in druge IOException (omrezje) niso trajna zavrnitev.
-                konecVticnice(zavrnitev = napaka is java.net.ProtocolException && ZAVRNJENO_ROKOVANJE.containsMatchIn(napaka.message ?: ""))
+                // Odgovor brez 101 = ProtocolException »...but was '403 Forbidden'« (OkHttp RealWebSocket); zavrnitev poti = 4xx razen
+                // 408/429 - 429/5xx (preobremenitev) in druge IOException (omrezje) niso trajna zavrnitev.
+                val koda = (napaka as? java.net.ProtocolException)?.message?.let { ZAVRNJENO_ROKOVANJE.find(it)?.groupValues?.get(1)?.toInt() }
+                konecVticnice(zavrnitev = koda != null && koda != 408 && koda != 429)
             }
 
             override fun onClose(koda: Int, razlog: String) {
@@ -378,8 +379,9 @@ class GeminiLiveOdjemalec(
                     povzetek = "Zaprto (koda $koda): $textRazlog",
                     prepis = ""
                 ))
-                // zaprtje s strani streznika pred setupComplete = pot zavrnjena (avtentikacija, projekt, model)
-                konecVticnice(zavrnitev = true)
+                // zaprtje s strani streznika pred setupComplete s 1007/1008 = pot zavrnjena (avtentikacija, projekt, model);
+                // 1001/1011/1013 (izpad, preobremenitev) niso trajna zavrnitev. Kode Googla NEPREVERJENE (NALOGA-113).
+                konecVticnice(zavrnitev = koda == 1007 || koda == 1008)
             }
 
             /**
