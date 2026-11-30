@@ -289,6 +289,13 @@ describe("NALOGA-91: preoblikovanja (shranjeni ukazi na vir)", () => {
     assert.deepEqual(await preoblikujVir(token, zvezek, vir, "izbrisi-vse", dir), { napaka: "prazno" });
   });
 
+  it("vir, ki ga Lina ne sme brati, ne gre v preoblikovanje (streznik, ne samo gumb)", async () => {
+    const { dir, token, zvezek, vir } = await pripravi();
+    jeStanje(await nastaviVir(token, zvezek, vir, { vKontekstu: false }, dir));
+    assert.deepEqual(await preoblikujVir(token, zvezek, vir, "povzetek", dir), { napaka: "izkljucen" });
+    assert.equal(zahteve.length, 0);
+  });
+
   it("dolg vir: v model gre najvec 24 000 znakov, izid pove »delno«", async () => {
     const { dir, token, zvezek } = await pripravi();
     const dolg = Array.from({ length: 80 }, (_, i) => `Odstavek ${i + 1} opisuje servis kotla in garancijo za popravila po pogodbi.`.padEnd(500, " x")).join("\n\n");

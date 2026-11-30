@@ -73,7 +73,7 @@ export type Zvezek = { id: string; ime: string; ustvarjen: string; viri: VirZvez
 export type StanjeZvezkov = { vklopljen: boolean; zvezki: Zvezek[] };
 
 export type NapakaZvezka =
-  | { napaka: "izklopljeno" | "ni" | "meja" | "prazno" | "brezMozganov" | "brezPovzetka" | "naslov" | "zasebno" | "omrezje" | "klic" }
+  | { napaka: "izklopljeno" | "ni" | "izkljucen" | "meja" | "prazno" | "brezMozganov" | "brezPovzetka" | "naslov" | "zasebno" | "omrezje" | "klic" }
   | { napaka: "dokument"; razlog: RazlogDokumenta }
   | { napaka: "model"; sporocilo: string }
   | { napaka: "glas"; koda: KodaGlasu | "samoMoje" };
@@ -417,6 +417,7 @@ export async function preoblikujVir(token: string | null, zvezekId: unknown, vir
   if (!s.vklopljen) return { napaka: "izklopljeno" };
   const v = s.zvezki.find((x) => x.id === zvezekId)?.viri.find((x) => x.id === virId);
   if (!v) return { napaka: "ni" };
+  if (!v.vKontekstu) return { napaka: "izkljucen" };
   const vsi = await odsekiVira(root, v);
   if (!vsi.length) return { napaka: "prazno" };
   const { odseki, delno } = odsekiZaPreoblikovanje(vsi);
