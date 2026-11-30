@@ -616,6 +616,8 @@ async function namestiDatoteke(root: string, odv: Odvisnosti, nastavi: (k: Korak
 async function nadgradi(root: string, odv: Odvisnosti, k: Koncano, nastavi: (k: Korak, st: StanjeKoraka) => void): Promise<void> {
   const koren = path.join(root, MAPA);
   const nova: Koncano["mapa"] = k.mapa === "" ? NADGRADNJA : "";
+  // CodeRabbit 97d #3: mapa brez oznake Line (rocna namestitev) - nic ne ustavi in nic ne brisi
+  if (!existsSync(path.join(koren, OZNAKA))) throw new NapakaNamestitve(`Mapa ${koren} že obstaja in je ni ustvarila Lina, zato je Lina ne uporabi.`);
   // drugi slepi krog #3: sirota nove reze (Lina ubita sredi prejsnjega preklopa) bi drzala vrata; stara reza, ki tece, ostane
   await ustaviSiroto(koren, [mapaReze(koren, nova)]);
   await pocistiRezo(koren, nova);

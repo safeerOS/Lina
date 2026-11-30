@@ -593,3 +593,21 @@ describe("naloga 97d/8: neuspela namestitev nove reze", () => {
     await odstraniOmniroute(n.token, n.dir);
   });
 });
+
+describe("naloga 97e: najdbe CodeRabbita nadgradnje OmniRoute", () => {
+  it("#3: mapa brez oznake Line z neujemajoco oznako koncano: nadgradnja nic ne ustavi in nic ne izbrise", async () => {
+    await ustaviOmniroute();
+    const n = await nova();
+    const koren = korenOmniroute(n.dir);
+    mkdirSync(path.join(koren, "nadgradnja"), { recursive: true });
+    writeFileSync(path.join(koren, "koncano"), "3.8.40\n");
+    writeFileSync(path.join(koren, "nadgradnja", "moje.txt"), "rocno");
+    await namestiOmniroute(n.token, n.dir, odvisnosti());
+    await pocakajNamestitev();
+    const st = await stanjeNamestitve(n.token, n.dir);
+    assert.match(st.napaka ?? "", /ni ustvarila Lina/);
+    assert.ok(existsSync(path.join(koren, "nadgradnja", "moje.txt")), "tuja reza ostane");
+    assert.equal(existsSync(path.join(koren, "nadgradnja-neuspela")), false, "v tujo mapo Lina nic ne zapise");
+    assert.equal(existsSync(path.join(koren, "lina-namestitev.json")), false);
+  });
+});
