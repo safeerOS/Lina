@@ -83,7 +83,7 @@ import { NapakaSinhron, izmenjajSinhron, preveriZahtevo } from "./sinhron-telefo
 import { izmenjajKljuce } from "./kljuci-mozganov.server.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
-import { kljucSeznanjenegaRacunalnika, kodaRacunalnikaOdprta, odstraniRacunalnik, porabiKodoRacunalnika, rokKodeRacunalnika, vrniKodoRacunalnika, zapisiSeznanjenRacunalnik } from "./racunalniki-mreza.server.ts";
+import { kljucSeznanjenegaRacunalnika, kodaRacunalnikaOdprta, odstraniRacunalnik, porabiKodoRacunalnika, preveriNovNaslovRacunalnika, rokKodeRacunalnika, vrniKodoRacunalnika, zapisiSeznanjenRacunalnik } from "./racunalniki-mreza.server.ts";
 import { kljucReleja } from "./rele-lina.server.ts";
 import { zamenjajDatoteko } from "./store.server.ts";
 
@@ -671,7 +671,8 @@ export class AsistentStreznik {
       if (prehod !== null && POTI_ODDALJENO.get(url.pathname) !== req.method) throw new NiOddaljeno(403, "zavrnjeno", "Pot ni dovoljena prek oddaljene poti.");
       if (req.method === "GET" && url.pathname === `${POT}/dogodki`) return await this.dogodki(req, res, url);
       if (req.method === "GET" && url.pathname === `${POT}/seznani`) return this.poslji(res, 200, this.stanjeSeznanitve(req, url));
-      if (req.method === "GET" && url.pathname === `${POT}/stanje`) return this.poslji(res, 200, await this.stanjeSeje(url));
+      // NALOGA-112: naslov vticnice samo za neposredno zahtevo iz domacega omrezja (ne prek releja ali prehoda)
+      if (req.method === "GET" && url.pathname === `${POT}/stanje`) return this.poslji(res, 200, await this.stanjeSeje(url, prehod === null && oddaljen === undefined ? req.socket.remoteAddress ?? null : null));
       if (req.method === "GET" && url.pathname === `${POT}/dodatki`) return this.poslji(res, 200, await this.stanjeDodatkov(url));
       if (req.method === "GET" && url.pathname === `${POT}/dodatki/n8n`) return this.poslji(res, 200, await this.stanjeN8n(url));
       if (req.method === "GET" && url.pathname === `${POT}/gradnje`) return this.poslji(res, 200, await this.stanjeGradenj(url));
@@ -1301,7 +1302,7 @@ export class AsistentStreznik {
   }
 
   /** Stanje seje Claude Code za napravo s seznama (podpisana poizvedba, telefon jo poslje pred nalogo in med cakanjem). */
-  private async stanjeSeje(url: URL) {
+  private async stanjeSeje(url: URL, neposredniNaslov: string | null = null) {
     const q = url.searchParams;
     const posiljatelj = q.get("posiljatelj");
     const t = { cas: Number(q.get("cas")), enkratni: q.get("enkratni") ?? "", podpis: q.get("podpis") ?? "" };
@@ -1309,9 +1310,15 @@ export class AsistentStreznik {
     this.predPreverba(t);
     // NALOGA-102: seznanjen racunalnik (moji-racunalniki.json s kljucem) sme brati SAMO /stanje; naprava telefona ima prednost.
     // Neznan posiljatelj dobi 403 ni_seznanjen (drug racunalnik pokaze »Ni seznanjen«, ne »Dostop zavrnjen«); razkrije samo, da id ni znan.
-    const kljuc = (await this.kanal()).dovoljene.get(posiljatelj) ?? (await this.kljucRacunalnika(posiljatelj));
+    const kljucTelefona = (await this.kanal()).dovoljene.get(posiljatelj);
+    const kljuc = kljucTelefona ?? (await this.kljucRacunalnika(posiljatelj));
     if (!kljuc) throw new Napaka(403, "ni_seznanjen", "Ta racunalnik ni seznanjen.");
     this.preveriSKljucem(kljuc, t, (c, e) => nizStanja(posiljatelj, c, e));
+    // NALOGA-112 (DHCP): podpisana zahteva seznanjenega RACUNALNIKA (ne telefona) neposredno iz domacega omrezja - ce je prisla z drugega
+    // naslova, kot je zapisan, se novi naslov zapise sele, ko na njem odgovori isti racunalnik (pripet odtis + podpis); ne caka odgovora
+    if (!kljucTelefona && neposredniNaslov) {
+      void preveriNovNaslovRacunalnika(posiljatelj, neposredniNaslov, { dir: this.m.root, vir: "zahteva", zdaj: this.zdaj, dnevnik: (x) => this.dnevnik(x) }).catch(() => undefined);
+    }
     const odprta = await this.m.izvajalec.razpolozljiv().catch(() => false);
     // id Line na releju samo podpisani napravi in samo, ce je Global Link vklopljen (telefon ga shrani za pot od zunaj)
     const rele = this.m.omogociOddaljeno ? this.m.rele?.() ?? null : null;
