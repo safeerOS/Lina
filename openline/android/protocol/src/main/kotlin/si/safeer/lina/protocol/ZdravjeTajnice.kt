@@ -18,12 +18,20 @@ object ZdravjeTajnice {
     /** Prijava Google (Vertex): izid osvezitve zetona, brez klica modela. */
     enum class Google { NI_V_RABI, NI_PRIJAVLJEN, VELJA, ZAVRNJENO, NEZNANO }
 
+    /** NALOGA-105: kljuc Gemini (edini kljuc API, ki ga sprejme klic Gemini Live): ni / velja (oblika, ni izlocen) / izlocen po 401/403. */
+    enum class Kljuc { NI, VELJA, IZLOCEN }
+
+    /** NALOGA-105: poti klica (GeminiLiveOdjemalec: najprej Vertex, nato kljuc Gemini). */
+    enum class Pot { VERTEX, KLJUC_GEMINI }
+
     /** Kljuc ADB po kratki NOVI povezavi z lastnim kljucem. */
     enum class Adb { NI_SEZNANJENO, VELJA, PREKLICAN, NEZNANO }
 
     /** Vrstni red = prednost obvestila (prvi najprej). */
     enum class Vzrok {
         PRIJAVA_GOOGLE_POTEKLA,
+        /** NALOGA-105: kljuc Gemini je izlocen (401/403) in ni druge delujoce poti. */
+        KLJUC_GEMINI_NE_DELUJE,
         MOZGANI_NISO_NASTAVLJENI,
         KLJUC_ADB_PREKLICAN,
         NI_PRIVZETA_ZA_KLICE,
@@ -39,8 +47,8 @@ object ZdravjeTajnice {
         val google: Google,
         /** Rok osvezitvenega zetona (Google refresh_token_expires_in); 0 = ni znan (trajen ali stara prijava). */
         val googleRokMs: Long,
-        /** Ponudnik s kljucem API ima shranjen kljuc. */
-        val imaKljucApi: Boolean,
+        /** NALOGA-105: kljuc Gemini za klic (kljuc drugega ponudnika klic ne uporabi). */
+        val kljucGemini: Kljuc,
         val adb: Adb,
         /** Lupina zvoka tece (drzana ali samostojna) - preklican kljuc je takrat "dela do izklopa seje". */
         val zvokTece: Boolean,
@@ -52,20 +60,36 @@ object ZdravjeTajnice {
 
     data class Tezava(val vzrok: Vzrok, val stanje: Stanje)
 
+    private fun potekla(d: Dejstva) = d.google == Google.ZAVRNJENO || (d.google == Google.VELJA && d.googleRokMs > 0 && d.zdajMs >= d.googleRokMs)
+    private fun vertexDela(d: Dejstva) = d.google == Google.VELJA && !potekla(d)
+    private fun kljucDela(d: Dejstva) = d.kljucGemini == Kljuc.VELJA
+    // Slepi pregled 105 (8): brez vnesenega kljuca Gemini (aktiven npr. Claude) je za klic glavna pot Vertex, ne »nadomestek«
+    private fun glavnaDela(d: Dejstva) = if (d.vertex) vertexDela(d) else kljucDela(d) || (d.kljucGemini == Kljuc.NI && vertexDela(d))
+
+    /**
+     * NALOGA-105: pot, prek katere klic dela, ko glavna (aktivni ponudnik: Vertex ali kljuc) dokazano ne dela; null = glavna dela,
+     * glavna ni izmerjena (NEZNANO) ali ni nobene delujoce poti. Glavna Vertex brez izmere (ni omrezja) ni »prek nadomestka«.
+     */
+    fun nadomestek(d: Dejstva): Pot? = when {
+        glavnaDela(d) -> null
+        d.vertex -> if (d.google != Google.NEZNANO && kljucDela(d)) Pot.KLJUC_GEMINI else null
+        else -> if (vertexDela(d)) Pot.VERTEX else null
+    }
+
+    /** Glavna ne dela, nadomestka ni, a prijava Google ni izmerjena: posteno NEZNANO (ni zeleno, ni rdece). */
+    private fun neznano(d: Dejstva) = !glavnaDela(d) && nadomestek(d) == null && d.google == Google.NEZNANO
+
     fun tezave(d: Dejstva): List<Tezava> {
         val out = mutableListOf<Tezava>()
-        if (d.vertex) {
-            when (d.google) {
-                Google.ZAVRNJENO -> out += Tezava(Vzrok.PRIJAVA_GOOGLE_POTEKLA, Stanje.NAPAKA)
-                Google.NI_PRIJAVLJEN -> out += Tezava(Vzrok.MOZGANI_NISO_NASTAVLJENI, Stanje.NI_NASTAVLJENO)
-                Google.VELJA -> if (d.googleRokMs > 0 && d.zdajMs >= d.googleRokMs - OPOMNIK_PRED_MS) {
-                    out += Tezava(if (d.zdajMs >= d.googleRokMs) Vzrok.PRIJAVA_GOOGLE_POTEKLA else Vzrok.PRIJAVA_GOOGLE_KMALU,
-                        if (d.zdajMs >= d.googleRokMs) Stanje.NAPAKA else Stanje.POVEZANO)
-                }
-                Google.NI_V_RABI, Google.NEZNANO -> Unit
-            }
-        } else if (!d.imaKljucApi) {
-            out += Tezava(Vzrok.MOZGANI_NISO_NASTAVLJENI, Stanje.NI_NASTAVLJENO)
+        // opomnik pred rokom, dokler Vertex se dela (tudi ce je vnesen kljuc Gemini)
+        if (d.vertex && vertexDela(d) && d.googleRokMs > 0 && d.zdajMs >= d.googleRokMs - OPOMNIK_PRED_MS) {
+            out += Tezava(Vzrok.PRIJAVA_GOOGLE_KMALU, Stanje.POVEZANO)
+        }
+        // NALOGA-105: rdece samo, ko ni nobene delujoce poti klica; prek nadomestka ni tezave (prvi zaslon pove nadomestek)
+        if (!glavnaDela(d) && nadomestek(d) == null && !neznano(d)) {
+            if (potekla(d)) out += Tezava(Vzrok.PRIJAVA_GOOGLE_POTEKLA, Stanje.NAPAKA)
+            if (d.kljucGemini == Kljuc.IZLOCEN) out += Tezava(Vzrok.KLJUC_GEMINI_NE_DELUJE, Stanje.NAPAKA)
+            if (!potekla(d) && d.kljucGemini != Kljuc.IZLOCEN) out += Tezava(Vzrok.MOZGANI_NISO_NASTAVLJENI, Stanje.NI_NASTAVLJENO)
         }
         if (d.adb == Adb.PREKLICAN) out += Tezava(Vzrok.KLJUC_ADB_PREKLICAN, Stanje.NAPAKA)
         // Slepi pregled n93 (4): brez seznanitve in brez tekoce lupine ni zvoka klica - nikoli zeleno.
@@ -81,7 +105,7 @@ object ZdravjeTajnice {
         val t = tezave(d)
         if (t.any { it.stanje == Stanje.NAPAKA }) return Stanje.NAPAKA
         if (t.any { it.stanje == Stanje.NI_NASTAVLJENO }) return Stanje.NI_NASTAVLJENO
-        if ((d.vertex && d.google == Google.NEZNANO) || d.adb == Adb.NEZNANO) return Stanje.NEZNANO
+        if (neznano(d) || d.adb == Adb.NEZNANO) return Stanje.NEZNANO
         return Stanje.POVEZANO
     }
 

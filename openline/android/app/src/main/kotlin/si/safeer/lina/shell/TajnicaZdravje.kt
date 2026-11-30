@@ -24,6 +24,8 @@ import si.safeer.lina.R
 import si.safeer.lina.protocol.ZdravjeTajnice
 import si.safeer.lina.protocol.ZdravjeTajnice.Adb
 import si.safeer.lina.protocol.ZdravjeTajnice.Google
+import si.safeer.lina.protocol.ZdravjeTajnice.Kljuc
+import si.safeer.lina.protocol.ZdravjeTajnice.Pot
 import si.safeer.lina.protocol.ZdravjeTajnice.Stanje
 import si.safeer.lina.protocol.ZdravjeTajnice.Vzrok
 import si.safeer.lina.samostojna.GoogleOAuth
@@ -46,6 +48,7 @@ object TajnicaZdravje {
     private const val K_ADB = "adb"
     private const val K_GOOGLE = "google"
     private const val K_NAPAKA = "prva_napaka"
+    private const val K_NADOMESTEK = "nadomestek"
     private val tece = java.util.concurrent.atomic.AtomicBoolean(false)
     private const val K_ZADNJE = "zadnje_obvestilo"
     private const val K_ZADNJA = "zadnja_preverba"
@@ -135,11 +138,14 @@ object TajnicaZdravje {
     fun preveri(c: Context): Stanje {
         val vertex = si.safeer.lina.asistent.SkupniKljuci.aktivniPonudnik(c) == Ponudnik.VERTEX
         val prejGoogle = runCatching { Google.valueOf(shramba(c).getString(K_GOOGLE, null) ?: "") }.getOrDefault(Google.NEZNANO)
+        // NALOGA-105: klic (Gemini Live) ima dve poti, Vertex in kljuc Gemini; prijavo Google izmerimo tudi kot nadomestek kljuca
+        val kljucGemini = kljucGemini(c)
+        val meriGoogle = vertex || kljucGemini != Kljuc.VELJA
         val d = ZdravjeTajnice.Dejstva(
             vertex = vertex,
-            google = if (vertex) ZdravjeTajnice.ohrani(prejGoogle, google(c)) else Google.NI_V_RABI,
+            google = if (meriGoogle) ZdravjeTajnice.ohrani(prejGoogle, google(c)) else Google.NI_V_RABI,
             googleRokMs = shramba(c).getLong(K_GOOGLE_ROK, 0L),
-            imaKljucApi = !vertex && si.safeer.lina.asistent.SkupniKljuci.preberiKljucAktivnegaPonudnika(c) != null,
+            kljucGemini = kljucGemini,
             adb = ZdravjeTajnice.ohrani(adb(c), sondaAdb(c)),
             zvokTece = si.safeer.lina.audio.CallAudioBridge.status(c) == si.safeer.lina.audio.CallAudioBridge.Status.READY,
             privzetaZaKlice = runCatching { c.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER) }.getOrDefault(false),
@@ -157,6 +163,7 @@ object TajnicaZdravje {
             .putString(K_ADB, d.adb.name)
             .putString(K_GOOGLE, d.google.name)
             .putString(K_NAPAKA, ZdravjeTajnice.prvaNapaka(tezave)?.name ?: "")
+            .putString(K_NADOMESTEK, ZdravjeTajnice.nadomestek(d)?.name ?: "")
             .putLong(K_ZADNJA, d.zdajMs)
             .apply()
         if (vzrok == null) {
@@ -166,6 +173,17 @@ object TajnicaZdravje {
             shramba(c).edit().putString(K_ZADNJE, vzrok.name).apply()
         }
         return skupno
+    }
+
+    /**
+     * NALOGA-105: kljuc Gemini tako, kot ga uporabi klic (LokalniPrehodUpravljalnik, GeminiLiveOdjemalec: samo oblika kljuca Google
+     * API), in izlocitev po napaki dostopa asistentke (IzlocitveKljucev, odtis vrednosti; samo v pomnilniku procesa).
+     */
+    private fun kljucGemini(c: Context): Kljuc {
+        val v = runCatching { si.safeer.lina.asistent.SkupniKljuci.shrambaZaPonudnika(c, Ponudnik.GEMINI).preberi()?.izpostavi() }.getOrNull()
+        if (v == null || !si.safeer.lina.samostojna.live.jeKljucGoogleApi(v)) return Kljuc.NI
+        val izlocen = si.safeer.lina.samostojna.IzlocitveKljucev.jeIzlocen(Ponudnik.GEMINI.id, si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(v))
+        return if (izlocen) Kljuc.IZLOCEN else Kljuc.VELJA
     }
 
     private fun google(c: Context): Google {
@@ -217,6 +235,7 @@ object TajnicaZdravje {
         when (v) {
             Vzrok.PRIJAVA_GOOGLE_POTEKLA -> R.string.zdravje_google_potekla
             Vzrok.PRIJAVA_GOOGLE_KMALU -> R.string.zdravje_google_kmalu
+            Vzrok.KLJUC_GEMINI_NE_DELUJE -> R.string.zdravje_kljuc_gemini
             Vzrok.MOZGANI_NISO_NASTAVLJENI -> R.string.zdravje_mozgani
             Vzrok.KLJUC_ADB_PREKLICAN -> R.string.zdravje_adb_preklican
             Vzrok.NI_PRIVZETA_ZA_KLICE -> R.string.zdravje_vloga
@@ -228,6 +247,18 @@ object TajnicaZdravje {
 
     /** Prva shranjena NAPAKA (rdeca vrstica in njen dotik). */
     fun prvaNapaka(c: Context): Vzrok? = runCatching { Vzrok.valueOf(shramba(c).getString(K_NAPAKA, null) ?: "") }.getOrNull()
+
+    /** NALOGA-105: zadnja izmerjena pot, prek katere klic dela namesto glavne; null = glavna dela ali ni nobene. */
+    fun nadomestek(c: Context): Pot? = runCatching { Pot.valueOf(shramba(c).getString(K_NADOMESTEK, null) ?: "") }.getOrNull()
+
+    /** NALOGA-105: zelena vrstica prvega zaslona »Lina sprejema klice prek nadomestka (X), ker Y ne deluje«. */
+    fun besediloNadomestka(c: Context): String? {
+        val (prek, glavna) = when (nadomestek(c) ?: return null) {
+            Pot.KLJUC_GEMINI -> R.string.zdravje_pot_gemini to R.string.zdravje_pot_google
+            Pot.VERTEX -> R.string.zdravje_pot_google to R.string.zdravje_pot_gemini
+        }
+        return c.getString(R.string.zdravje_nadomestek, c.getString(prek), c.getString(glavna))
+    }
 
     /** Besedilo rdece vrstice prvega zaslona: prva NAPAKA (ne prva tezava). */
     fun besediloStanja(c: Context): String? = prvaNapaka(c)?.let { besedilo(c, it) }

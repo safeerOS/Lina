@@ -126,6 +126,10 @@
     <string name="zdravje_google_potekla">The receptionist cannot answer calls: your Google sign-in has expired. Tap to sign in again.</string>
     <string name="zdravje_google_kmalu">Your Google sign-in expires within a day. Tap to sign in again so calls keep being answered.</string>
     <string name="zdravje_mozgani">The receptionist has no AI set up (Google sign-in or key). Tap to set it up.</string>
+    <string name="zdravje_nadomestek">Lina answers calls through the fallback (%1$s) because %2$s is not working. Tap to fix.</string>
+    <string name="zdravje_kljuc_gemini">The receptionist cannot answer calls: the Gemini key was rejected. Tap to enter a new key or sign in to Google.</string>
+    <string name="zdravje_pot_google">Google sign-in</string>
+    <string name="zdravje_pot_gemini">the Gemini key</string>
     <string name="zdravje_adb_preklican">Android revoked Lina’s key: call audio works only until the current session ends. Tap to pair again.</string>
     <string name="zdravje_adb_preklican_stanje">Key revoked – call audio works only until the session ends. Tap Pair again.</string>
     <string name="zdravje_vloga">Lina is not the default phone app, so she cannot answer calls. Tap to fix.</string>
