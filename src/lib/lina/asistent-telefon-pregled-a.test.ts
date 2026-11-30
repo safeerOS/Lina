@@ -3,6 +3,7 @@
  * k ponudniku modela) in shranjevanje nastavitev tece pod istim zaklepom kot seznam naprav.
  */
 import assert from "node:assert/strict";
+import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { generateKeyPairSync } from "node:crypto";
 import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -27,7 +28,9 @@ test("A-12: datoteke ni = vklopljeno; pokvarjena, ne-objekt, neveljavna vrednost
   assert.equal(await dovoliOcenoIzida(dir), true, "veljavna datoteka brez polja = privzeto");
   await writeFile(f, JSON.stringify({ ocenaIzida: false }));
   assert.equal(await dovoliOcenoIzida(dir), false);
-  if (process.getuid?.() !== 0) {
+  // naloga 97: chmod 000 na Windows datoteke ne naredi neberljive (POSIX nacin tam nima pomena) - viden preskok, Linux nespremenjen
+  if (!imaPosixDovoljenja()) console.log("# PRESKOCENO na Windows: neberljiva datoteka (chmod 000) - POSIX nacin tam nima pomena");
+  else if (process.getuid?.() !== 0) {
     await writeFile(f, JSON.stringify({ ocenaIzida: true }));
     await chmod(f, 0o000);
     assert.equal(await dovoliOcenoIzida(dir), false, "neberljiva datoteka");

@@ -18,6 +18,8 @@ import { recordCaller, zakljuciKlic } from "./service.server.ts";
 import { readJsonFile, writeJson } from "./store.server.ts";
 import { casZaIme, imeDatoteke, imeKlicatelja, naslovZapiska, varnoIme, vsebinaZapiska, zdruziVsebine } from "./zapiski.ts";
 import { jeSistemskaMapa, preveriMapoZapiskov } from "./zapiski-mapa.server.ts";
+import { imaPosixDovoljenja, jeWindows } from "./platforma.server.ts";
+import { sistemskaMapa, sistemskeMapeWindows } from "./preizkus-platforma.ts";
 import {
   izberiMapoZapiskov,
   odpriMapoZapiskov,
@@ -201,11 +203,12 @@ describe("G5: mapa zapiskov", () => {
 
   it("sistemske mape so zavrnjene, tudi prek simbolne povezave", async () => {
     const dir = await scratch();
-    for (const vnos of ["/", "/etc", "/etc/lina", "/usr/share/x", "/proc/self", "/bin", "/home"]) {
+    // naloga 97: na Windows je »/etc« navadna mapa C:\etc; enakovredne so sistemske mape Windows (Linux seznam nespremenjen)
+    for (const vnos of jeWindows() ? sistemskeMapeWindows() : ["/", "/etc", "/etc/lina", "/usr/share/x", "/proc/self", "/bin", "/home"]) {
       assert.equal((await preveriMapoZapiskov(vnos, dir, { ustvari: true })).ok, false, vnos);
     }
     const povezava = path.join(dir, "povezava");
-    await symlink("/etc", povezava);
+    await symlink(sistemskaMapa(), povezava);
     assert.equal((await preveriMapoZapiskov(povezava, dir, { ustvari: true })).ok, false);
     // Brez ustvarjanja (samo prikaz): povezava na sistemski imenik je prav tako zavrnjena.
     assert.equal((await preveriMapoZapiskov(povezava, dir)).ok, false);
@@ -229,7 +232,9 @@ describe("G5: mapa zapiskov", () => {
     const odprta = path.join(dir, "odprta");
     await mkdir(odprta);
     await chmod(odprta, 0o755);
-    assert.ok((await preveriMapoZapiskov(odprta, dir)).opozorila.some((o) => /drugim uporabnikom/.test(o)));
+    // opozorilaMape (storage.server.ts) na Windows dovoljenj skupine namerno ne gleda: viden preskok, Linux nespremenjen
+    if (imaPosixDovoljenja()) assert.ok((await preveriMapoZapiskov(odprta, dir)).opozorila.some((o) => /drugim uporabnikom/.test(o)));
+    else console.log("# PRESKOCENO na Windows: opozorilo »berljiva drugim uporabnikom« - POSIX nacin tam nima pomena (opozorilaMape)");
   });
 
   it("izbira mape: zapise se v pravila, stari zapiski ostanejo, novi gredo v novo mapo", async () => {
@@ -259,7 +264,7 @@ describe("G5: mapa zapiskov", () => {
     const izid = await izberiMapoZapiskov("~/zapiski", token, dir);
     assert.equal(izid.ok, false);
     assert.equal((await pogledMapeZapiskov(token, dir)).jePrivzeta, true);
-    assert.equal((await izberiMapoZapiskov("/etc", token, dir)).ok, false);
+    assert.equal((await izberiMapoZapiskov(sistemskaMapa(), token, dir)).ok, false);
   });
 });
 

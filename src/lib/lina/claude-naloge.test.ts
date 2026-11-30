@@ -29,7 +29,8 @@ import {
 } from "./claude-naloge.ts";
 import { okoljeZaAgenta, predlagajClaudeNalogo, stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti } from "./claude-naloge.server.ts";
 import { obdelajClaudeCode } from "./asistent-pogovor.server.ts";
-import { ukazTerminala } from "./platforma.server.ts";
+import { jeWindows, ukazTerminala } from "./platforma.server.ts";
+import { sistemskeMapeWindows } from "./preizkus-platforma.ts";
 import { potrdiOpozorilo } from "./opozorilo.server.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-claude-naloge-"));
@@ -79,8 +80,9 @@ async function pripravi(e: Awaited<ReturnType<typeof okolje>>, mapa = e.projekt,
 describe("claude-naloge: cista logika", () => {
   it("preveriMapo: samo obstojeca podmapa doma ali dovoljene mape, brez .., skritih delov in podatkov Line", () => {
     const meje = { dom: "/home/a", podatki: "/home/a/.local/share/lina", dovoljene: ["/srv/delo"] };
-    assert.deepEqual(preveriMapo("/home/a/projekt", meje), { mapa: "/home/a/projekt" });
-    assert.deepEqual(preveriMapo("/srv/delo/x", meje), { mapa: "/srv/delo/x" });
+    // path.resolve: na Linuxu ista pot, na Windows ista pot z diskom (preveriMapo vrne razreseno pot)
+    assert.deepEqual(preveriMapo("/home/a/projekt", meje), { mapa: path.resolve("/home/a/projekt") });
+    assert.deepEqual(preveriMapo("/srv/delo/x", meje), { mapa: path.resolve("/srv/delo/x") });
     assert.deepEqual(preveriMapo("projekt", meje), { razlog: "mapa" });
     assert.deepEqual(preveriMapo("/home/a/projekt/../../b", meje), { razlog: "mapa" });
     assert.deepEqual(preveriMapo("/home/a", meje), { razlog: "mapa-zunaj" });
@@ -503,7 +505,8 @@ describe("drugi pregled 0.2.10: naloge Claude Code", { concurrency: 1 }, () => {
     const povezava = path.join(KOREN, "cr6-izhod");
     symlinkSync("/", povezava);
     await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "mape", mape: [povezava] }, e.podatki, e.o), { razlog: "mapa" });
-    for (const m of ["/etc", "/usr/local", "/opt"]) await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "mape", mape: [m] }, e.podatki, e.o), { razlog: "mapa" }, m);
+    // naloga 97: na Windows sistemske mape Windows (»/etc« je tam navadna mapa C:\etc); Linux seznam nespremenjen
+    for (const m of jeWindows() ? sistemskeMapeWindows() : ["/etc", "/usr/local", "/opt"]) await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "mape", mape: [m] }, e.podatki, e.o), { razlog: "mapa" }, m);
     // Ze shranjena (npr. starejsa razlicica) povezava na koren: potomci niso dovoljeni.
     writeFileSync(path.join(e.podatki, "claude-naloge.json"), JSON.stringify({ v: 1, mape: [povezava], naloge: [] }));
     await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "pripravi", mapa: path.join(povezava, "usr"), besedilo: "x" }, e.podatki, e.o), { razlog: "mapa-zunaj" });

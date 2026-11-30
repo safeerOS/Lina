@@ -6,7 +6,8 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, readFileSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
+import { samoLinux } from "./preizkus-platforma.ts";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -323,7 +324,7 @@ describe("naloga 60: poskusna zdruzitev in odstranitev", () => {
     assert.equal(g.vodja?.faza, "uveljavljeno");
     assert.ok(g.vodja?.odstranjeno, "kopija ni odstranjena");
     assert.ok(!existsSync(a.kopija!), "mapa kopije se obstaja");
-    assert.match(g.kopija ?? "", new RegExp(`^${path.join(e.podatki, "delo", a.id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/arhiv-[0-9a-f]{6}$`));
+    assert.match(g.kopija ?? "", new RegExp(`^${path.join(e.podatki, "delo", a.id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${path.sep === "\\" ? "\\\\" : "/"}arhiv-[0-9a-f]{6}$`)); // naloga 97: locilo poti platforme
     assert.match(g.porocilo ?? "", /Narejeno/);
     assert.equal(git(e.projekt, "rev-parse", "--verify", `lina/claude-${a.id}`).length, 40, "veja ostane");
     assert.equal(readFileSync(path.join(e.projekt, "c.txt"), "utf8"), "nova\n");
@@ -439,7 +440,9 @@ describe("naloga 60: najdbe slepega pregleda (krog 1)", () => {
     writeFileSync(path.join(tuj, "z.txt"), "z\n");
     git(tuj, "add", "-A");
     git(tuj, "commit", "-q", "-m", "tuj");
-    writeFileSync(path.join(a.kopija!, ".git"), `gitdir: ${path.join(tuj, ".git")}\n`);
+    // naloga 97 (kot 88 v naloga-61): Git for Windows .git v worktreeju skrije; writeFile skrito datoteko zavrne (EPERM) - prepis na mestu
+    const fd = openSync(path.join(a.kopija!, ".git"), "r+");
+    try { ftruncateSync(fd, 0); writeSync(fd, `gitdir: ${path.join(tuj, ".git")}\n`, 0); } finally { closeSync(fd); }
     const dat = await spremenjeneDatoteke(deps(), e.projekt, a.kopija!, osnova);
     assert.ok(dat, "datotek ni bilo mogoce prebrati");
     assert.ok(dat.includes("b.txt"), JSON.stringify(dat));
@@ -466,7 +469,7 @@ describe("naloga 60: najdbe slepega pregleda (krog 1)", () => {
     assert.equal(r.spor, null);
   });
 
-  it("#7 arhiv porocil kopira samo datoteke in mape (FIFO agenta ne ustavi odstranitve)", async () => {
+  it("#7 arhiv porocil kopira samo datoteke in mape (FIFO agenta ne ustavi odstranitve)", { skip: samoLinux("FIFO (mkfifo) na Windows ne obstaja") }, async () => {
     const e = await okolje("p7-fifo");
     const a = await dodeli(e, "claude", "Naloga ena.");
     await koncajInPreglej(e, a, (k) => {
@@ -635,7 +638,7 @@ describe("naloga 60: najdbe slepega pregleda (krog 4, surova primerjava)", () =>
     });
   });
 
-  it("#4 izvrsljivost ob core.filemode=false -> zavrne", async () => {
+  it("#4 izvrsljivost ob core.filemode=false -> zavrne", { skip: samoLinux("izvrsljivega bita (chmod +x) na NTFS ni") }, async () => {
     await zavrni("k4-filemode", (k, e) => {
       git(e.projekt, "config", "core.filemode", "false");
       execFileSync("chmod", ["+x", path.join(k, "a.txt")]);
@@ -657,7 +660,7 @@ describe("naloga 60: najdbe slepega pregleda (krog 4, surova primerjava)", () =>
     const a = await dodeli(e, "claude", "Naloga ena.");
     const v = (await naloga(e, a.id)).vodja!;
     writeFileSync(path.join(a.kopija!, "c.txt"), "c\n");
-    execFileSync("ln", ["-s", "c.txt", path.join(a.kopija!, "povezava")]);
+    symlinkSync("c.txt", path.join(a.kopija!, "povezava")); // naloga 97: brez zunanjega »ln« (na Windows ga ni na poti)
     commit(a.kopija!);
     await odstraniKopijo(deps(), e.podatki, a.id, { projekt: e.projekt, kopija: a.kopija!, lastnistvo: v.lastnistvo, glava: git(a.kopija!, "rev-parse", "HEAD"), zahtevajZdruzeno: false });
     assert.ok(!existsSync(a.kopija!));
@@ -700,7 +703,7 @@ describe("naloga 60: najdbe slepega pregleda (krog 5)", () => {
     assert.ok(existsSync(a.kopija!));
   });
 
-  it("#1 ne-UTF-8 ime se ne zlije z imenom U+FFFD: zavrne", async () => {
+  it("#1 ne-UTF-8 ime se ne zlije z imenom U+FFFD: zavrne", { skip: samoLinux("ime z bajtom 0xFF (ne UTF-8) na NTFS ni mogoce") }, async () => {
     const { e, a, v } = await priprava("k5-bajti");
     const k = Buffer.from(a.kopija!);
     const ff = Buffer.concat([k, Buffer.from("/"), Buffer.from([0xff])]);
