@@ -55,10 +55,17 @@ function pocisti(zdaj: number): void {
   while (casiPreverb.length && casiPreverb[0] <= zdaj - 60_000) casiPreverb.shift();
 }
 
-/** From se primerja samo, ce sta obe strani prava stevilka; klicatelj s prikrito stevilko (Twilio jo poda kot anonymous ali prazno) ima v Twilio lahko drugo obliko. */
+/** Besede, s katerimi Twilio oznaci prikrito stevilko (kot SKRITA_STEVILKA v stik.ts); +266696687 je ze E.164. */
+const PRIKRITA = /^(anonymous|restricted|unavailable|unknown|private|withheld|blocked)$/i;
+
+/**
+ * NALOGA-97a (zunanji pregled 2): From zahteve mora biti NATANCNO tisti, ki ga Twilio vodi za ta klic, in biti E.164 ali
+ * beseda za prikrito stevilko; vse drugo je zavrnitev (prej: true, ce katera stran ni bila E.164 - ponarejen From je sel skozi).
+ * Prikrit klicatelj (lastnik 12. 11. 2026) ostane sprejet, ce Twilio v webhooku in v API poda isto besedo.
+ * NI PREVERJENO s pravim Twilio, ali sta pri prikritem klicatelju niza v webhooku in v API enaka; ce nista, je tak klic 403.
+ */
 function fromUjema(rest: unknown, zahteva: string): boolean {
-  if (typeof rest === "string" && E164.test(rest) && E164.test(zahteva)) return rest === zahteva;
-  return true;
+  return typeof rest === "string" && rest === zahteva && (E164.test(zahteva) || PRIKRITA.test(zahteva));
 }
 
 const brezKoncnihLom = (naslov: string): string => naslov.trim().replace(/\/+$/, "");
@@ -72,7 +79,7 @@ export async function sprejetKlicVeljaven(
   odZa: { od: string; za: string } | null = null,
 ): Promise<boolean> {
   try {
-    // Klicatelj je lahko KATERAKOLI stevilka, tudi s prikrito stevilko (lastnik 12. 11. 2026): From ni pogoj, samo vezava.
+    // Klicatelj je lahko KATERAKOLI stevilka, tudi s prikrito stevilko (lastnik 12. 11. 2026); From se mora ujemati s Twilio (fromUjema).
     if (!SID_KLICA.test(callSid) || !odZa || !E164.test(odZa.za) || odZa.od.length > 64) return false;
     pocisti(zdaj);
     if ((zavrnjeni.get(callSid) ?? 0) > zdaj) return false;
