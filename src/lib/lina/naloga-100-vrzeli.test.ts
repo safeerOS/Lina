@@ -197,6 +197,9 @@ test("N100-5: jezik osnutka: jezik prejemnika, ce je zapisan, sicer jezik pogovo
     assert.match(sys, /lastnik reče drugače/);
   }
   assert.match(navodiloJezika("en"), /drafts .*recipient's language/i);
+  // meritev 74 po popravku (v70 EN): sibek model je slovenski zgled cene prepisal v angleski pogovor
+  assert.match(navodiloJezika("en"), /subject and the whole body, even for a recipient with a Slovene name/);
+  assert.match(navodiloJezika("en"), /prepare the exact price and any discount in a quote/);
   assert.doesNotMatch(navodiloJezika("en"), /Always respond in English, matching/);
   assert.match(navodiloJezika("sl"), /razen osnutka za prejemnika/);
 });
