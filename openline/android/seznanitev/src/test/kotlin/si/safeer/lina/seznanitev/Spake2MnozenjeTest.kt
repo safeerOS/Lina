@@ -16,7 +16,7 @@ import kotlin.test.assertNull
 
 /**
  * NALOGA-98b: pomnozi z maskiranim skalarjem in fiksnim stevilom korakov mora dati iste tocke kot stara zanka (referenca
- * spodaj, dobesedno iz Android-tv) in kot neodvisna izvedba (JCA ECDH vrne x koordinato k*P).
+ * spodaj, vsebinsko kot Android-tv) in kot neodvisna izvedba (JCA ECDH vrne x koordinato k*P).
  */
 class Spake2MnozenjeTest {
     private val p = BigInteger("FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF", 16)
@@ -27,7 +27,7 @@ class Spake2MnozenjeTest {
     private val nn = Spake2.dekodiraj(Spake2.hex("03d8bbd6c639c62937b04d997f38c3770719c629d7014d49a24b4f98baa1292b49"))
     private val nakljucno = SecureRandom()
 
-    // ---- referenca: stara afina zanka (Android-tv Spake2.kt @6b1eaa8)
+    // ---- referenca: stara afina zanka (vsebinsko enaka Android-tv Spake2.kt @6b1eaa8, skrajsan zapis)
     private fun inv(v: BigInteger) = v.mod(p).modPow(p.subtract(BigInteger.TWO), p)
     private fun sestej(p1: Spake2.Companion.Tocka?, p2: Spake2.Companion.Tocka?): Spake2.Companion.Tocka? {
         if (p1 == null) return p2
@@ -79,24 +79,28 @@ class Spake2MnozenjeTest {
         // n-1 = -1: nasprotna tocka
         assertEquals(bajti(Spake2.Companion.Tocka(g.x, g.y.negate().mod(p))), bajti(Spake2.pomnozi(n.subtract(BigInteger.ONE), g)))
         // 0, n, 2n in tocka v neskoncnosti: neskoncnost
+        // negativen skalar: mod n ga prevede v [0, n)
+        assertEquals(bajti(Spake2.pomnozi(n.subtract(BigInteger.ONE), g)), bajti(Spake2.pomnozi(BigInteger.ONE.negate(), g)))
         for (k in listOf(BigInteger.ZERO, n, n.shiftLeft(1))) assertNull(Spake2.pomnozi(k, g), "k=${k.toString(16)}")
         assertNull(Spake2.pomnozi(BigInteger.TEN, null))
     }
 
     /**
-     * Rdeci preizkus lastnosti: stara zanka za k=1 naredi 0 sestevanj, za k=2^255-1 pa ~510 (razmerje casa ~1:100).
-     * Zdaj je korakov vedno enako; meja 1:2 je siroka, da preizkus ne niha, a stara koda jo zgresi za dva reda velikosti.
+     * Rdeci preizkus lastnosti: stara zanka za k=1 naredi 1 podvojitev, za k=2^255-1 pa ~510 sestevanj (izmerjeno na
+     * stari kodi 20 us proti 8159 us, ~1:400). Zdaj je korakov vedno enako; meritve so prepletene (kratek, dolg, kratek ...),
+     * da obremenitev ali GC zadene oba enako; meja 1:2 je siroka, stara koda jo zgresi za dva reda velikosti.
      */
     @Test
     fun `cas ni odvisen od dolzine in stevila enic skalarja`() {
         val kratek = BigInteger.ONE
         val dolg = BigInteger.ONE.shiftLeft(255).subtract(BigInteger.ONE)
         fun ns(k: BigInteger): Long { val z = System.nanoTime(); Spake2.pomnozi(k, m); return System.nanoTime() - z }
-        repeat(5) { ns(kratek); ns(dolg) } // ogrevanje JIT
-        val a = List(9) { ns(kratek) }.sorted()[4]
-        val b = List(9) { ns(dolg) }.sorted()[4]
-        val razmerje = a.toDouble() / b
-        kotlin.test.assertTrue(razmerje in 0.5..2.0, "mediana k=1: ${a / 1000} us, k=2^255-1: ${b / 1000} us, razmerje $razmerje")
+        repeat(10) { ns(kratek); ns(dolg) } // ogrevanje JIT
+        val casi = List(11) { ns(kratek) to ns(dolg) }
+        val tk = casi.map { it.first }.sorted()[5]
+        val td = casi.map { it.second }.sorted()[5]
+        val razmerje = tk.toDouble() / td
+        kotlin.test.assertTrue(razmerje in 0.5..2.0, "mediana k=1: ${tk / 1000} us, k=2^255-1: ${td / 1000} us, razmerje $razmerje")
     }
 
     @Test
