@@ -16,4 +16,28 @@ class AudioWatchdogTest {
         assertTrue(AudioWatchdog.releasesSession(AudioWatchdog.Action.STOP))
         assertFalse(AudioWatchdog.releasesSession(AudioWatchdog.Action.RETRY))
     }
+
+    @Test
+    fun `NALOGA-98d T5 - kratke prekinitve, locene z zdravim delovanjem, ne koncajo zvoka`() {
+        val c = AudioWatchdog.FaultCounter()
+        var t = 0L
+        repeat(10) {
+            assertEquals(AudioWatchdog.Action.RETRY, c.onFault(t), "prekinitev ${it + 1}")
+            t += AudioWatchdog.HEALTHY_MS
+        }
+    }
+
+    @Test
+    fun `NALOGA-98d T5 - zaporedne napake brez zdravega obdobja (npr zagata vsakih 11 s) se vedno ustavijo`() {
+        val c = AudioWatchdog.FaultCounter()
+        assertEquals(AudioWatchdog.Action.RETRY, c.onFault(0))
+        assertEquals(AudioWatchdog.Action.RETRY, c.onFault(11_000))
+        assertEquals(AudioWatchdog.Action.STOP, c.onFault(22_000))
+        // Tudi tik pod mejo zdravega obdobja (zagata 10 s + cakanje 1 s je dalec pod njo).
+        val d = AudioWatchdog.FaultCounter()
+        d.onFault(0)
+        d.onFault(AudioWatchdog.HEALTHY_MS - 1)
+        assertEquals(AudioWatchdog.Action.STOP, d.onFault(2 * (AudioWatchdog.HEALTHY_MS - 1)))
+        assertTrue(AudioWatchdog.HEALTHY_MS > UplinkPacer.STALL_MS + 1_000)
+    }
 }

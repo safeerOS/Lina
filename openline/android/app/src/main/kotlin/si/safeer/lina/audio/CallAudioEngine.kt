@@ -162,7 +162,7 @@ class CallAudioEngine(private val context: Context?) {
         @Volatile
         private var openedSocket: WebSocket? = null
         private val threads = mutableListOf<Thread>()
-        private var faults = 0
+        private val faults = AudioWatchdog.FaultCounter()
 
         fun confirm() {
             confirmedAt = SystemClock.elapsedRealtime()
@@ -310,8 +310,7 @@ class CallAudioEngine(private val context: Context?) {
 
         private fun takeAction(): AudioWatchdog.Action? = synchronized(this) {
             if (!running || closed) return null
-            faults += 1
-            AudioWatchdog.afterFailure(faults)
+            faults.onFault(SystemClock.elapsedRealtime())
         }
 
         private fun onSocketFault(failed: WebSocket) {
