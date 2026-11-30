@@ -142,3 +142,17 @@ describe("CR3: izbira (mozganiKlica) in klic po verigi uporabljata isto osnovo m
     assert.equal(izid?.izbran, c);
   });
 });
+
+describe("A10: premik ure nazaj ne podaljsa odklopa", () => {
+  afterEach(() => nastaviUroPreklopa(null));
+  it("oznacen ob T, ura skoci na T - 1 h -> ni vec v oknu, sonda je mogoca", () => {
+    let zdaj = Date.parse("2026-11-30T18:00:00Z");
+    nastaviUroPreklopa(() => zdaj);
+    const m: M = { provider: "claude", model: "claude-sonnet-5-5" };
+    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("pogovor", m, { ok: false, sporocilo: "Ponudnik je zavrnil klic (503)." });
+    assert.notEqual(stanjeNedelujocega("pogovor", m), null, "kontrola: oznacen");
+    zdaj -= 60 * 60_000;
+    assert.equal(stanjeNedelujocega("pogovor", m), null);
+    assert.equal(preskociNedelujocega("pogovor", m), false);
+  });
+});

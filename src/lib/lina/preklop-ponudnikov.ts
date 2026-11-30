@@ -291,7 +291,9 @@ const kljucZdravja = (namen: NamenKlica, m: Kandidat) => `${namen}|${m.provider}
 export function stanjeNedelujocega(namen: NamenKlica, m: Kandidat): { od: string; vzrok: string; vzrokEn: string } | null {
   const z = zdravjeModelov.get(kljucZdravja(namen, m));
   if (!z?.od) return null;
-  const vOknu = ura() - z.od < ODKLOP_MS || (z.poskus !== undefined && ura() - z.poskus < ODKLOP_MS);
+  // NALOGA-100c A10: premik ure nazaj (negativen razmik) ni »v oknu« - odklop se ne podaljsa za cas premika
+  const vRoku = (od: number) => ura() - od >= 0 && ura() - od < ODKLOP_MS;
+  const vOknu = vRoku(z.od) || (z.poskus !== undefined && vRoku(z.poskus));
   return vOknu ? { od: new Date(z.od).toISOString(), vzrok: z.vzrok ?? "", vzrokEn: z.vzrokEn ?? "" } : null;
 }
 
