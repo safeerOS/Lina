@@ -19,6 +19,9 @@ export function oznakaMozganov(m: unknown): string | null {
 export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
   const [s, setS] = useState<Stanje | null>(null);
   const [napaka, setNapaka] = useState("");
+  // NALOGA-95: med shranjevanjem vrstnega reda gumbi ↑/↓ cakajo (dvojni klik ne povozi prejsnjega), novo mesto se pove bralniku
+  const [shranjujem, setShranjujem] = useState(false);
+  const [obvestiloVrste, setObvestiloVrste] = useState("");
   useEffect(() => {
     let zivo = true;
     izbiraMozganovFn()
@@ -84,7 +87,11 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
                 const ids = s.veriga.map((x) => x.id);
                 const [x] = ids.splice(i, 1);
                 ids.splice(i + smer, 0, x!);
-                void shrani({ veriga: ids });
+                setShranjujem(true);
+                void shrani({ veriga: ids }).finally(() => {
+                  setShranjujem(false);
+                  setObvestiloVrste(`${k.model}: ${i + 1 + smer}.`);
+                });
               };
               return (
                 <li key={k.id} className="flex flex-wrap items-center gap-2">
@@ -92,16 +99,19 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
                     {i + 1}. {k.ponudnik} {k.model}
                     {k.izlocen ? ` - ${t2(k.vzrok === "prijava" ? "mozIzlocenPrijava" : k.vzrok === "dobroimetje" ? "mozIzlocenDobroimetje" : "mozIzlocenKljuc")}` : ""}
                   </span>
-                  <button type="button" className="rounded border border-[var(--color-rule)] px-1" disabled={i === 0} aria-label={`${t2("mozVisje")}: ${k.model}`} onClick={() => premakni(-1)}>
+                  <button type="button" className="rounded border border-[var(--color-rule)] px-1" disabled={i === 0 || shranjujem} aria-label={`${t2("mozVisje")}: ${k.model}`} onClick={() => premakni(-1)}>
                     ↑
                   </button>
-                  <button type="button" className="rounded border border-[var(--color-rule)] px-1" disabled={i === s.veriga.length - 1} aria-label={`${t2("mozNizje")}: ${k.model}`} onClick={() => premakni(1)}>
+                  <button type="button" className="rounded border border-[var(--color-rule)] px-1" disabled={i === s.veriga.length - 1 || shranjujem} aria-label={`${t2("mozNizje")}: ${k.model}`} onClick={() => premakni(1)}>
                     ↓
                   </button>
                 </li>
               );
             })}
           </ol>
+          <p className="sr-only" aria-live="polite">
+            {obvestiloVrste}
+          </p>
           {s.vrstniRedUrejen ? (
             <button type="button" className="mt-1 underline" onClick={() => void shrani({ veriga: [] })}>
               {t2("mozVerigaPrivzeto")}

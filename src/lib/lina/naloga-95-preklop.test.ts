@@ -23,6 +23,7 @@ import { LiveMost, type OdvisnostiMosta, type TwilioVrata } from "./live/most.ts
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
 import { nastaviToplePovezave } from "./povezave.server.ts";
 import { izloci, jeIzlocen, klicPoVerigi, nastaviUroPreklopa, odprteIzlocitve, pocistiIzlocitve, RAZMIK_DOBROIMETJA_MS, verigaPreklopa, vrstaNapake } from "./preklop-ponudnikov.ts";
+import { steviloIzlocenih } from "./preklop-ponudnikov.server.ts";
 import { verigaAsistentke, verigaKlica } from "./preklop-ponudnikov.server.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-n95-"));
@@ -155,6 +156,19 @@ describe("veriga preklopa: vrsta napake, vrstni red, izlocitev", () => {
     assert.equal(jeIzlocen(m), true);
     zdaj += RAZMIK_DOBROIMETJA_MS;
     assert.equal(jeIzlocen(m), false);
+  });
+
+  it("obvestilo enkrat: 402 po izteku razmika in ponovni napaki ni novo obvestilo; rok se ne ponovi", async () => {
+    let zdaj = 1_000_000;
+    nastaviUroPreklopa(() => zdaj);
+    const m = { provider: "grok" as const, model: "grok-4.7", key: "d2" };
+    assert.equal(izloci(m, "dobroimetje"), true);
+    zdaj += RAZMIK_DOBROIMETJA_MS;
+    assert.equal(jeIzlocen(m), false);
+    assert.equal(izloci(m, "dobroimetje"), false, "isti kljuc, ze obvescen");
+    const klici: string[] = [];
+    await klicPoVerigi([{ provider: "claude" as const, model: "claude-opus-5-5", key: "r1" }], async (k) => (klici.push(k.key), { ok: false, sporocilo: "Ponudnik ni odgovoril pravočasno." }), { ponovitevMs: 0 });
+    assert.deepEqual(klici, ["r1"], "rok brez ponovitve");
   });
 
   it("Vertex: potekla prijava izloci vse modele projekta; nova prijava (prehod v deluje) jih vrne", () => {
@@ -290,7 +304,10 @@ describe("tajnica (pot Gather): odgovor modela prek verige, Live/glas ob potekli
     while (!poslano.some((p) => p.includes('"media"')) && Date.now() < rok) await new Promise((r) => setTimeout(r, 10));
     assert.deepEqual(slisano, [t("oprostiteSlovo")]);
     assert.ok(poslano.some((p) => p.includes('"media"')), "klicatelj slisi opravicilo");
-    void zaprto;
+    assert.equal(zaprto, false, "klic se ne zapre pred koncem opravicila");
+    const rok2 = Date.now() + 6000;
+    while (!zaprto && Date.now() < rok2) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(zaprto, true, "po opravicilu se klic konca");
   });
 });
 
@@ -316,6 +333,24 @@ describe("rdeca ekipa: ponarejena napaka ne preusmeri izven lastnikovih kljucev"
     const s = await nastaviIzbiroMozganov({ veriga: ["grok|grok-4.7", "claude|claude-sonnet-5-5"] }, token, dir);
     assert.deepEqual(s.veriga.slice(0, 2).map((x) => x.id), ["grok|grok-4.7", "claude|claude-sonnet-5-5"]);
     await assert.rejects(nastaviIzbiroMozganov({ veriga: [] }, "napacen-zeton", dir));
+  });
+
+  it("B9: brez mozganov za klice (lasten streznik ni na lastnikovi napravi) ni verige; lasten streznik asistentke ne gre v oblak", async () => {
+    const { dir } = await pripravi({ rocno: undefined });
+    writeFileSync(path.join(dir, "kljuci.json"), JSON.stringify({ provider: "custom", model: "moj-model", naslov: "https://primer.invalid/v1" }));
+    assert.deepEqual(await verigaKlica(dir), []);
+    for (const model of ["moj-model", "lina-lokalni"]) {
+      const v = await verigaAsistentke(dir, { provider: "custom", model, key: "", naslov: "http://127.0.0.1:1" });
+      assert.deepEqual(v.map((m) => m.provider), ["custom"], model);
+    }
+  });
+
+  it("kartica steje samo trenutno shranjene izlocene kljuce (zamenjan kljuc ne steje)", async () => {
+    const { dir, token } = await pripravi({ rocno: undefined });
+    izloci({ provider: "claude", model: "claude-sonnet-5-5", key: KLJUC_CLAUDE }, "kljuc");
+    assert.equal(await steviloIzlocenih(dir), 1);
+    await saveBrain({ provider: "claude", model: "claude-sonnet-5-5", key: `${KLJUC_CLAUDE}-nov` }, token, dir);
+    assert.equal(await steviloIzlocenih(dir), 0);
   });
 
   it("brezplacni model nikoli v verigi klica (vsebina klica)", async () => {

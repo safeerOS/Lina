@@ -8,7 +8,7 @@ import { urejenaVeriga } from "./izbira-mozganov.server.ts";
 import { ALIAS_LOKALNIH } from "./izbira-mozganov.ts";
 import { activeBrain, kandidatiAsistentke } from "./keys.server.ts";
 import { rezervniKljuci } from "./kljuci-mozganov.server.ts";
-import { jeIzlocen, klicPoVerigi, verigaPreklopa, zabeleziNadomestek } from "./preklop-ponudnikov.ts";
+import { jeIzlocen, klicPoVerigi, kljucIzlocitve, verigaPreklopa, zabeleziNadomestek } from "./preklop-ponudnikov.ts";
 import { callProvider, type ProviderCall, type RezultatPonudnika } from "./providers.ts";
 import { resolveDataDir } from "./store.server.ts";
 import { IME_PONUDNIKA, jeBrezplacenModel } from "./types.ts";
@@ -32,7 +32,8 @@ async function shranjeni(root: string): Promise<Mozgani[]> {
  */
 export async function verigaAsistentke(dir: string | undefined, izbrani: Mozgani, o: { zaupno?: boolean } = {}): Promise<Mozgani[]> {
   const root = resolveDataDir(dir);
-  if (izbrani.provider === "custom" && izbrani.model !== ALIAS_LOKALNIH) return [izbrani];
+  // tudi lokalni mozgani Line (NALOGA-77) so lastnikova izbira zasebnosti: ob napaki ne gredo v oblak
+  if (izbrani.provider === "custom") return [izbrani];
   const kandidati = (await shranjeni(root)).filter((k) => !(o.zaupno && jeBrezplacenModel(k.model)));
   return verigaPreklopa(izbrani, kandidati, await urejenaVeriga(root));
 }
@@ -44,7 +45,9 @@ export async function verigaAsistentke(dir: string | undefined, izbrani: Mozgani
 export async function verigaKlica(dir?: string): Promise<Mozgani[]> {
   const root = resolveDataDir(dir);
   const glavni = await activeBrain(root);
-  if (glavni?.provider === "custom") return [glavni];
+  // B9: brez mozganov za klice (npr. lasten streznik ni na lastnikovi napravi, OmniRoute brez izrecne izbire) ni verige - kot prej
+  if (!glavni) return [];
+  if (glavni.provider === "custom") return [glavni];
   const kandidati = (await shranjeni(root)).filter(
     (k) => !jeBrezplacenModel(k.model) && k.provider !== "omniroute" && (k.provider !== "custom" || k.model === ALIAS_LOKALNIH),
   );
@@ -86,3 +89,14 @@ export function besediloPreklopa(iz: Kandidat & { provider: keyof typeof IME_PON
 }
 
 export { idKandidata };
+
+/**
+ * Kartica »Kaj potrebuje vas«: koliko TRENUTNO shranjenih kljucev (in kljuc za klice) je zdaj izlocenih. Zamenjan kljuc (nov odtis)
+ * ali spet veljavna prijava Google se ne steje vec.
+ */
+export async function steviloIzlocenih(dir?: string): Promise<number> {
+  const root = resolveDataDir(dir);
+  const glavni = await activeBrain(root).catch(() => null);
+  const vsi = [...(glavni ? [glavni] : []), ...(await shranjeni(root))];
+  return new Set(vsi.filter((m) => jeIzlocen(m)).map((m) => kljucIzlocitve(m))).size;
+}

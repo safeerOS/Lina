@@ -47,6 +47,7 @@ export function nastaviUroPreklopa(u: (() => number) | null): void {
 /** Samo za preizkuse. */
 export function pocistiIzlocitve(): void {
   izloceni.clear();
+  obvesceni.clear();
   zadnjiNadomestek.clear();
 }
 
@@ -60,6 +61,7 @@ export function jeIzlocen(m: KandidatKljuca): boolean {
     // lastnik se je znova prijavil (prehod v »deluje« po izlocitvi): Vertex spet velja
     if (z && zdravje === "deluje" && rodDelujocePrijave() !== z.rodPrijave) {
       izloceni.delete(k);
+      obvesceni.delete(k);
       return false;
     }
   }
@@ -75,9 +77,13 @@ export function izlocitevVzrok(m: KandidatKljuca): string | undefined {
   return izloceni.get(kljucIzlocitve(m))?.vzrok;
 }
 
+/** Kljuci, za katere je lastnik ze dobil obvestilo (enkrat na kljuc; po novi prijavi Google znova mogoce). */
+const obvesceni = new Set<string>();
+
 export function izloci(m: KandidatKljuca, vzrok: string): boolean {
   const k = kljucIzlocitve(m);
-  const novo = !izloceni.has(k);
+  const novo = !izloceni.has(k) && !obvesceni.has(k);
+  obvesceni.add(k);
   izloceni.set(k, { vzrok, cas: ura(), ponudnik: m.provider, model: m.model, oznaka: m.oznaka ?? "", rodPrijave: rodDelujocePrijave() });
   return novo;
 }
@@ -153,7 +159,8 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
     let vrsta = vrstaNapake(r);
     // samoDostop: prehodna ali druga napaka gre klicatelju takoj (njegove dosedanje rezervne poti, rok klica)
     if (o.samoDostop && vrsta !== "dostop") return { rezultat: r, izbran: m, indeks: i, preklop: poskuseni.length > 1 || i > 0, poskuseni, novaIzlocitev };
-    if (vrsta === "prehodna") {
+    // ponovitev samo ob 429 in 5xx; rok se ne ponovi (podvojil bi najdaljsi cas obrata), gre takoj na naslednjega
+    if (vrsta === "prehodna" && (r.vzrok === "omejitev" || /\(5\d\d\)/.test(r.sporocilo ?? ""))) {
       await new Promise((res) => setTimeout(res, o.ponovitevMs ?? 300));
       r = await klic(m);
       vrsta = vrstaNapake(r);

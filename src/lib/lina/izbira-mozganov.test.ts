@@ -303,7 +303,8 @@ describe("asistentka: samodejna izbira med lastnikovimi kljuci", () => {
       try {
         const r = await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
         assert.equal(r.ok, true, `${napaka}: ${r.sporocilo}`);
-        assert.deepEqual(zahtevki.map((z) => z.kljuc), [KLJUC_CLAUDE, KLJUC_CLAUDE, KLJUC_CLAUDE_2], napaka);
+        // NALOGA-95: 429 in 5xx dobita eno kratko ponovitev, rok ne (podvojil bi najdaljsi cas)
+        assert.deepEqual(zahtevki.map((z) => z.kljuc), napaka === "rok" ? [KLJUC_CLAUDE, KLJUC_CLAUDE_2] : [KLJUC_CLAUDE, KLJUC_CLAUDE, KLJUC_CLAUDE_2], napaka);
         assert.equal((zadnja(r).mozgani as { preklop?: boolean }).preklop, true);
       } finally {
         console.warn = staro;
