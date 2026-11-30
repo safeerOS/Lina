@@ -21,7 +21,8 @@ import si.safeer.lina.samostojna.prehod.LokalniPrehod
 import java.security.cert.X509Certificate
 
 object LokalniPrehodUpravljalnik {
-    var prehod: LokalniPrehod? = null
+    /** Volatile: tece() bere tudi nit vrstice stanja (NALOGA-98c), pise pa sinhronizirani start/ustavi. */
+    @Volatile var prehod: LokalniPrehod? = null
     var most: si.safeer.lina.samostojna.prehod.ZvocniMost? = null
     @Volatile var gemini: GeminiLiveOdjemalec? = null
 

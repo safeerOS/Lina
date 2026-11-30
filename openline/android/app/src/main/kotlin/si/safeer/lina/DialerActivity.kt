@@ -238,11 +238,31 @@ class DialerActivity : Activity() {
         gumb.contentDescription = if (novi > 0) getString(R.string.tab_calls_new_fmt, osnova, novi) else osnova
     }
 
+    /**
+     * NALOGA-98c: stanje vrstice se bere v ozadju (RoleManager in do dve desifriranji AndroidKeyStore sta bila vsakih 1,5 s na
+     * glavni niti); glavna nit samo zapise, kar se je spremenilo. [tikRod] zavrze izid po onPause ali po novejsem izrisu.
+     */
+    private val bralnikStanja = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "lina-stanje-vrstice") }
+    private var tikRod = 0
+    private var izrisRod = 0
+
     private val ticker = object : Runnable {
         override fun run() {
-            renderConnection()
-            osveziZnackoKlicev()
-            handler.postDelayed(this, 1_500)
+            val rod = tikRod
+            val izris = izrisRod
+            runCatching {
+                bralnikStanja.execute {
+                    val stanje = runCatching { preberiStanjeVrstice() }
+                        .onFailure { android.util.Log.w("LinaVrstica", "branje stanja vrstice ni uspelo", it) }.getOrNull()
+                    runOnUiThread {
+                        if (rod != tikRod || isFinishing || isDestroyed) return@runOnUiThread
+                        // Medtem je dogodek (parjenje, zdravje) izrisal svezje stanje: starega ne zapisemo cez.
+                        if (stanje != null && izris == izrisRod) renderConnection(stanje)
+                        osveziZnackoKlicev()
+                        handler.postDelayed(this, 1_500)
+                    }
+                }
+            }
         }
     }
 
@@ -353,7 +373,9 @@ class DialerActivity : Activity() {
         renderLines()
         refreshAudioStatus()
         // Naloga 93: zdravje tajnice ob vrnitvi v aplikacijo (najvec vsakih 5 min), nato posteno stanje na prvem zaslonu.
-        si.safeer.lina.shell.TajnicaZdravje.obVrnitvi(this) { runOnUiThread { if (!isFinishing) { renderConnection(); renderAudioStep() } } }
+        si.safeer.lina.shell.TajnicaZdravje.obVrnitvi(this) { runOnUiThread { if (!isFinishing && !isDestroyed) { renderConnection(); renderAudioStep() } } }
+        tikRod++
+        handler.removeCallbacks(ticker)
         handler.post(ticker)
         runCatching {
             getSystemService(ConnectivityManager::class.java).registerNetworkCallback(
@@ -372,11 +394,13 @@ class DialerActivity : Activity() {
         wifiDialog?.dismiss()
         odkrivanje?.ustavi()
         if (::asistent.isInitialized) asistent.zapri()
+        bralnikStanja.shutdown()
         super.onDestroy()
     }
 
     override fun onPause() {
         oknaAktivna = false
+        tikRod++
         handler.removeCallbacks(ticker)
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(wifiCallback) }
         // Ob zasuku ga ne zapremo tu (zapisalo bi se kot zaprto); zapre ga onDestroy, nova Activity ga pokaze iz shranjene vrste.
@@ -1250,39 +1274,63 @@ class DialerActivity : Activity() {
 
     // ---- Status ---------------------------------------------------------------------------
 
-    private fun renderConnection() {
+    /** Vse, kar vrstica stanja prebere iz shramb in sistema; brez pogledov, zato se sme brati izven glavne niti (NALOGA-98c). */
+    private data class StanjeVrstice(
+        val isDefault: Boolean,
+        val pcConnected: Boolean,
+        val localReady: Boolean,
+        val skupno: si.safeer.lina.protocol.ZdravjeTajnice.Stanje,
+        val vzroki: List<si.safeer.lina.protocol.ZdravjeTajnice.Vzrok>,
+        val nadomestekPot: si.safeer.lina.protocol.ZdravjeTajnice.Pot?,
+        val nadomestek: String?,
+        val besediloStanja: String?,
+    )
+
+    private fun preberiStanjeVrstice() = StanjeVrstice(
+        isDefault = getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_DIALER),
+        pcConnected = GatewayRuntime.isConnected(),
+        localReady = si.safeer.lina.telecom.SamostojnaPripravljenost.jePripravljena(this),
+        skupno = si.safeer.lina.shell.TajnicaZdravje.skupno(this),
+        vzroki = si.safeer.lina.shell.TajnicaZdravje.vzroki(this),
+        nadomestekPot = si.safeer.lina.shell.TajnicaZdravje.nadomestek(this),
+        nadomestek = si.safeer.lina.shell.TajnicaZdravje.besediloNadomestka(this),
+        besediloStanja = si.safeer.lina.shell.TajnicaZdravje.besediloStanja(this),
+    )
+
+    private fun renderConnection(s: StanjeVrstice) {
+        // Na glavni niti: load() ob praznem deviceId tudi pise (preveri-nato-zapisi), zato ne na niti bralnika (slepi pregled 98c).
         val config = configStore.load()
-        val isDefault = getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_DIALER)
-        val pcConnected = GatewayRuntime.isConnected()
-        val localReady = si.safeer.lina.telecom.SamostojnaPripravljenost.jePripravljena(this)
-        val nadomestek = si.safeer.lina.shell.TajnicaZdravje.besediloNadomestka(this)
-        
         val host = config.wsUrl.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: config.wsUrl
         val (color, text) = when {
             pairingMessage != null -> R.color.ring to pairingMessage!!
             // Naloga 93: napaka zdravja je rdeca tudi, ce je kljuc "nastavljen" (prej zeleno ob potekli prijavi Google).
-            si.safeer.lina.shell.TajnicaZdravje.skupno(this) == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA ->
-                R.color.bad to (si.safeer.lina.shell.TajnicaZdravje.besediloStanja(this) ?: getString(R.string.zdravje_napaka))
-            pcConnected -> R.color.live to getString(R.string.lina_answers_pc)
-            !isDefault -> R.color.bad to getString(R.string.lina_silent_no_role)
+            s.skupno == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA ->
+                R.color.bad to (s.besediloStanja ?: getString(R.string.zdravje_napaka))
+            s.pcConnected -> R.color.live to getString(R.string.lina_answers_pc)
+            !s.isDefault -> R.color.bad to getString(R.string.lina_silent_no_role)
             // NALOGA-105/113: pravilo v ZdravjeTajnice.vrsticaLokalno (preizkus vseh kombinacij prijave Google in kljuca Gemini)
-            else -> when (si.safeer.lina.protocol.ZdravjeTajnice.vrsticaLokalno(
-                localReady, si.safeer.lina.shell.TajnicaZdravje.skupno(this), si.safeer.lina.shell.TajnicaZdravje.vzroki(this),
-                si.safeer.lina.shell.TajnicaZdravje.nadomestek(this),
-            )) {
+            else -> when (si.safeer.lina.protocol.ZdravjeTajnice.vrsticaLokalno(s.localReady, s.skupno, s.vzroki, s.nadomestekPot)) {
                 si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.NAPAKA ->
-                    R.color.bad to (si.safeer.lina.shell.TajnicaZdravje.besediloStanja(this) ?: getString(R.string.zdravje_napaka))
+                    R.color.bad to (s.besediloStanja ?: getString(R.string.zdravje_napaka))
                 si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.NADOMESTEK ->
-                    R.color.live to (nadomestek ?: getString(R.string.lina_answers_local))
+                    R.color.live to (s.nadomestek ?: getString(R.string.lina_answers_local))
                 si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.LOKALNO -> R.color.live to getString(R.string.lina_answers_local)
                 si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.BREZ_MOZGANOV -> R.color.line to getString(R.string.lina_silent_no_key)
                 // CodeRabbit 113b-4: pot klica ni izmerjena (brez omrezja) - ni zeleno
                 si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.NEZNANO -> R.color.line to getString(R.string.zdravje_mozgani_neizmerjeni)
             }
         }
-        connectionDot.backgroundTintList = ColorStateList.valueOf(getColor(color))
-        connectionText.text = text
+        // Samo spremembe: enak napis in barva ne sprozita nove postavitve vsakih 1,5 s.
+        val barva = ColorStateList.valueOf(getColor(color))
+        if (connectionDot.backgroundTintList?.defaultColor != barva.defaultColor) connectionDot.backgroundTintList = barva
+        if (connectionText.text.toString() != text) connectionText.text = text
         renderServerStep(config, host)
+    }
+
+    /** Takojsen izris ob dogodku (parjenje, zdravje, vrnitev); zanka tickerja bere v ozadju. */
+    private fun renderConnection() {
+        izrisRod++
+        renderConnection(preberiStanjeVrstice())
     }
 
     private fun renderSteps() {
