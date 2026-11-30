@@ -25,6 +25,7 @@ import {
   dodajVir,
   izbrisiVir,
   MAPA_VIROV,
+  MEJA_VHODA_LASTNI,
   nastaviVir,
   nastaviZvezke,
   preoblikujVir,
@@ -216,6 +217,8 @@ describe("NALOGA-91: vprasanje zvezku", () => {
     });
     const s = await dodajVir(token, zvezek, { vrsta: "klic", klic: "CA1" }, dir);
     jeStanje(s);
+    // 10:00 UTC = 11:00 v Ljubljani (CET)
+    assert.ok(s.zvezki[0]!.viri[1]!.ime.startsWith("Prepis klica") && s.zvezki[0]!.viri[1]!.ime.includes("11:00"), s.zvezki[0]!.viri[1]!.ime);
     jeStanje(await nastaviVir(token, zvezek, s.zvezki[0]!.viri[0]!.id, { vKontekstu: false }, dir));
     const r = await vprasajZvezek(token, zvezek, "Kaj je klicatelj vprašal o garanciji za popravila kotla?", dir);
     assert.ok("napaka" in r && r.napaka === "model", JSON.stringify(r));
@@ -229,6 +232,19 @@ describe("NALOGA-91: vprasanje zvezku", () => {
     const r = await vprasajZvezek(token, zvezek, "Koliko časa velja garancija za popravila?", dir);
     assert.ok("napaka" in r && r.napaka === "model");
     assert.equal(zahteve.length, 0);
+  });
+});
+
+describe("NALOGA-91: meja vhoda lastnega streznika pri vprasanju", () => {
+  it("vprasanje z veliko dolgimi zadetki: zahteva ostane v 4000 znakih in vprasanje je na koncu celo", async () => {
+    const { dir, token, zvezek } = await pripravi();
+    const dolg = Array.from({ length: 8 }, (_, i) => `Garancija za popravila kotla ${"in servis ".repeat(55)}velja po pogodbi ${i + 1}.`).join("\n\n");
+    jeStanje(await dodajVir(token, zvezek, { vrsta: "besedilo", ime: "Dolgi pogoji", besedilo: dolg }, dir));
+    odgovor = "Garancija za popravila kotla velja po pogodbi [V1].";
+    await vprasajZvezek(token, zvezek, "Kako velja garancija za popravila kotla?", dir);
+    assert.equal(zahteve.length, 1);
+    assert.ok(zahteve[0]!.user.length <= MEJA_VHODA_LASTNI, `dolzina ${zahteve[0]!.user.length}`);
+    assert.ok(zahteve[0]!.user.endsWith("Kako velja garancija za popravila kotla?"));
   });
 });
 
@@ -440,7 +456,10 @@ describe("NALOGA-91 slepi pregled 1", () => {
     odgovor = "Servis kotla opisuje garancijo [V1].";
     const s2 = await preoblikujVir(token, zvezek, s.zvezki[0]!.viri[1]!.id, "povzetek", dir);
     jeStanje(s2);
-    assert.ok(zahteve[0]!.user.length <= 40_000, `dolzina ${zahteve[0]!.user.length}`);
+    // lasten streznik (pot preizkusa) dobi najvec 4000 znakov (lastni-streznik.ts): zahteva je zgrajena v tej meji, ne odrezana
+    assert.ok(zahteve[0]!.user.length <= MEJA_VHODA_LASTNI, `dolzina ${zahteve[0]!.user.length}`);
+    assert.ok(zahteve[0]!.user.length >= 3000, `dolzina ${zahteve[0]!.user.length}`);
+    assert.ok(/odsek \d+:\nServis kotla \d+ opisuje garancijo za popravila po pogodbi x\.$/.test(zahteve[0]!.user), "zadnji odsek je cel");
     const p = s2.zvezki[0]!.viri[1]!.preoblikovanja.povzetek;
     assert.ok(p && !("niVVirih" in p) && p.delno === true);
   });
@@ -547,6 +566,16 @@ describe("NALOGA-91 slepi pregled 2", () => {
   it("(8) vprasanje za ucenje sme imeti vprasalne besede, ki jih v viru ni", () => {
     const en: OdsekVira[] = [{ vir: "a", ime: "T", st: 1, besedilo: "The warranty lasts six months." }];
     assert.equal(ni("What is the warranty period? [V1]", en), false);
+  });
+
+  it("(8b) stevilcen seznam: oznaka seznama »1.« ni stevilka trditve, vsaka vrstica s citatom ostane", () => {
+    const z: OdsekVira[] = [{ vir: "a", ime: "P", st: 1, besedilo: "Garancija za popravila velja šest mesecev." }];
+    const r = preveriOdgovorZvezka("1. Kaj velja za garancijo popravil? [V1]\n2. Koliko časa velja garancija? [V1]", z);
+    assert.ok(!r.niVVirih, JSON.stringify(r));
+    if (r.niVVirih) return;
+    assert.equal(r.besedilo, "1. Kaj velja za garancijo popravil? [1]\n2. Koliko časa velja garancija? [1]");
+    // stevilka v trditvi (ne oznaka seznama) se se vedno preveri
+    assert.equal(preveriOdgovorZvezka("1. Garancija velja 7 mesecev [V1]", z).niVVirih, true);
   });
 
   it("(9) kratke besede v drugem sklonu (cena/ceno, nizka/nizko) se ujemajo", () => {

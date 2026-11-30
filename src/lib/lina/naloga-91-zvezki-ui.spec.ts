@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
-import { besediloNapake, ZvezkiPogled } from "../../components/lina2/zvezki.tsx";
+import { besediloNapake, kliciZaVir, ZvezkiPogled } from "../../components/lina2/zvezki.tsx";
+import type { CallSession } from "./types.ts";
 import { menijStrani } from "../../components/lina2/okvir-meni.ts";
 import { nastaviJezikVmesnika } from "./besedila.ts";
 import { enZ, slZ } from "./besedila-zvezki.ts";
@@ -68,6 +69,19 @@ describe("NALOGA-91: zaslon Zvezki", () => {
     expect(izris(S)).toContain('maxLength="2000"');
   });
 
+  it("prepis klica: izbira zadnjih zakljucenih klicev s prepisom (ID ni treba vpisati)", () => {
+    const k = (callSid: string, startedAt: string, status: string, vrstic: number) =>
+      ({ callSid, startedAt, status, transcript: Array.from({ length: vrstic }, () => ({ role: "stranka", text: "x" })), order: { customerName: "Ana Primer" } }) as unknown as CallSession;
+    const izbor = kliciZaVir([k("CA1", "2026-11-28T10:00:00.000Z", "zakljucen", 2), k("CA2", "2026-11-29T10:00:00.000Z", "zakljucen", 1), k("CA3", "2026-11-30T10:00:00.000Z", "v-teku", 3), k("CA4", "2026-11-30T11:00:00.000Z", "zakljucen", 0)]);
+    expect(izbor.map((x) => x.id)).toEqual(["CA2", "CA1"]);
+    const h = renderToStaticMarkup(
+      createElement(ZvezkiPogled, { stanje: S, klici: izbor, izbran: null, odgovor: null, zvok: null, zaposlen: false, sporocilo: "", onIzberi: ni, onDejanje: ni, onVprasaj: ni, onZvok: ni, onDatoteka: ni }),
+    );
+    expect(h).toContain('<option value="CA2">');
+    expect(h).toContain("Ana Primer");
+    expect(izris(S)).toContain(slZ.niKlicev);
+  });
+
   it("izklopljeno: brez zvezkov in vprasanja, z razlogom; prazno: »Še ni zvezkov«", () => {
     const h = izris({ ...S, vklopljen: false });
     expect(h).toContain(slZ.izklopljeno);
@@ -91,7 +105,7 @@ describe("NALOGA-91: zaslon Zvezki", () => {
     expect(menijStrani("podjetje", "en").find((v) => v.id === "zvezki")?.oznaka).toBe("Notebooks");
     expect(menijStrani("osebna", "sl").find((v) => v.id === "zvezki")?.oznaka).toBe("Zvezki");
     const okvir = readFileSync(new URL("../../components/lina2/okvir.tsx", import.meta.url), "utf8");
-    expect(okvir).toMatch(/aktivnaStran === "zvezki" \? <ZvezkiPanel \/>/);
+    expect(okvir).toMatch(/aktivnaStran === "zvezki" \? <ZvezkiPanel klici=\{props\.calls\} \/>/);
     expect(okvir).toMatch(/const LASTNI[^\n]*"zvezki"/);
     const ikone = readFileSync(new URL("../../components/lina2/domov.tsx", import.meta.url), "utf8");
     expect(ikone).toMatch(/\n  zvezki: <path/);

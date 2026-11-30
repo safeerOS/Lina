@@ -41,6 +41,7 @@ import {
   zahtevaPreoblikovanja,
   zahtevaVprasanja,
   type Citat,
+  MEJA_ZNAKOV_PREOBLIKOVANJA,
   type OdsekVira,
   type VrstaPreoblikovanja,
   type VrstaVira,
@@ -282,7 +283,9 @@ async function besediloVnosa(root: string, vnos: VnosVira, odv: OdvZvezkov): Pro
       const knjiga = await readJsonFile<Record<string, { startedAt?: unknown; transcript?: unknown }>>(root, "calls.json").catch(() => null);
       const k = knjiga && Object.hasOwn(knjiga, vnos.klic) ? knjiga[vnos.klic] : null;
       if (!k || !Array.isArray(k.transcript)) return { napaka: "klic" };
-      const zacetek = typeof k.startedAt === "string" ? k.startedAt.slice(0, 16).replace("T", " ") : "";
+      // cas v Ljubljani (ne UTC)
+      const d = typeof k.startedAt === "string" ? new Date(k.startedAt) : null;
+      const zacetek = d && Number.isFinite(d.getTime()) ? d.toLocaleString("sl-SI", { timeZone: "Europe/Ljubljana", dateStyle: "short", timeStyle: "short" }) : "";
       return { ime: `Prepis klica ${zacetek}`.trim(), besedilo: besediloPrepisa(k.transcript) };
     }
     default:
@@ -393,9 +396,14 @@ export async function zadetkiZvezka(odseki: readonly OdsekVira[], vprasanje: str
 
 // ------------------------------------------------------------------ Model
 
-async function poklici(root: string, system: string, text: string, vsebinaKlica: boolean): Promise<{ ok: true; text: string } | NapakaZvezka> {
-  const b = await pogovorBrain(root).catch(() => null);
-  if (!b) return { napaka: "brezMozganov" };
+/** Lasten streznik (»custom«) dobi najvec 4000 znakov vhoda ne glede na najvecVhoda (lastni-streznik.ts lastniZahtevek). */
+export const MEJA_VHODA_LASTNI = 4000;
+export const MEJA_VHODA_ZVEZKA = 40_000;
+
+type Mozgani = NonNullable<Awaited<ReturnType<typeof pogovorBrain>>>;
+const mejaVhoda = (b: Mozgani) => (b.provider === "custom" ? MEJA_VHODA_LASTNI : MEJA_VHODA_ZVEZKA);
+
+async function poklici(b: Mozgani, system: string, text: string, vsebinaKlica: boolean): Promise<{ ok: true; text: string } | NapakaZvezka> {
   // polja izrecno (ne razsiritev zapisa mozganov); brezplacni modeli izkljuceni, ker je v oknu podatek tretjih (naloga 81)
   const r = await callProvider({
     provider: b.provider,
@@ -408,7 +416,7 @@ async function poklici(root: string, system: string, text: string, vsebinaKlica:
     text,
     maxTokens: 1500,
     najvecZnakov: 6000,
-    najvecVhoda: 40_000,
+    najvecVhoda: mejaVhoda(b),
     vsebinaKlica,
     brezplacniDovoljeni: false,
     brezplacniZaradiPodatka: true,
@@ -435,9 +443,15 @@ export async function vprasajZvezek(token: string | null, zvezekId: unknown, vpr
   const zadetki = await zadetkiZvezka(vsi, q);
   if (!zadetki.length) return { niVVirih: true };
   const klic = viri.some((v) => v.vrsta === "klic" && zadetki.some((o) => o.vir === v.id));
-  const r = await poklici(root, navodiloVprasanja(z.ime), zahtevaVprasanja(zadetki, q), klic);
+  const b = await pogovorBrain(root).catch(() => null);
+  if (!b) return { napaka: "brezMozganov" };
+  // zahteva mora biti v meji vhoda ponudnika (sicer bi bilo vprasanje na koncu odrezano): manj odsekov, nikoli odrezano
+  let poslani = zadetki;
+  while (poslani.length > 1 && zahtevaVprasanja(poslani, q).length > mejaVhoda(b)) poslani = poslani.slice(0, -1);
+  if (zahtevaVprasanja(poslani, q).length > mejaVhoda(b)) return { napaka: "prazno" };
+  const r = await poklici(b, navodiloVprasanja(z.ime), zahtevaVprasanja(poslani, q), klic);
   if ("napaka" in r) return r;
-  const p = preveriOdgovorZvezka(r.text, zadetki);
+  const p = preveriOdgovorZvezka(r.text, poslani);
   return p.niVVirih ? { niVVirih: true } : { niVVirih: false, besedilo: p.besedilo, citati: p.citati };
 }
 
@@ -453,8 +467,12 @@ export async function preoblikujVir(token: string | null, zvezekId: unknown, vir
   if (!v.vKontekstu) return { napaka: "izkljucen" };
   const vsi = await odsekiVira(root, v);
   if (!vsi.length) return { napaka: "prazno" };
-  const { odseki, delno } = odsekiZaPreoblikovanje(vsi);
-  const r = await poklici(root, navodiloPreoblikovanja(vrstaO), zahtevaPreoblikovanja(odseki), v.vrsta === "klic");
+  const b = await pogovorBrain(root).catch(() => null);
+  if (!b) return { napaka: "brezMozganov" };
+  // blok odsekov v meji vhoda ponudnika (24 000 ali manj pri lastnem strezniku), z rezervo za glavo zahteve
+  const { odseki, delno } = odsekiZaPreoblikovanje(vsi, Math.min(MEJA_ZNAKOV_PREOBLIKOVANJA, mejaVhoda(b) - 100));
+  if (!odseki.length) return { napaka: "prazno" };
+  const r = await poklici(b, navodiloPreoblikovanja(vrstaO), zahtevaPreoblikovanja(odseki), v.vrsta === "klic");
   if ("napaka" in r) return r;
   const p = preveriOdgovorZvezka(r.text, odseki);
   const kdaj = (odv.zdaj?.() ?? new Date()).toISOString();

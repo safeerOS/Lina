@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { vprasajZvezekFn, zvezkiDejanjeFn, zvezkiFn, zvokZvezkaFn } from "@/lib/lina/functions.ts";
-import { t } from "@/lib/lina/besedila.ts";
+import { lokalizacija, t } from "@/lib/lina/besedila.ts";
+import type { CallSession } from "@/lib/lina/types.ts";
 import { tZ, type BesedaZ } from "@/lib/lina/besedila-zvezki.ts";
 import { besedaDatotek, type BesedaDatotek } from "@/lib/lina/znanje-datoteke-besedila.ts";
 import type { NapakaZvezka, OdgovorZvezka, StanjeZvezkov, VirZvezka, Zvezek } from "@/lib/lina/zvezki.server.ts";
@@ -34,8 +35,21 @@ export type DejanjeZvezka =
   | { dejanje: "kontekst"; zvezek: string; vir: string; vKontekstu: boolean }
   | { dejanje: "preoblikuj"; zvezek: string; vir: string; vrsta: VrstaPreoblikovanja };
 
+/** Klic za izbiro vira »prepis klica«: ID in cas (lastnik ID klica sicer ne vidi nikjer). */
+export type KlicZaVir = { id: string; kdaj: string; ime: string };
+
+/** Zadnjih 30 zakljucenih klicev s prepisom, najnovejsi prvi. */
+export function kliciZaVir(klici: ReadonlyArray<CallSession> | undefined): KlicZaVir[] {
+  return (klici ?? [])
+    .filter((k) => k.status === "zakljucen" && (k.transcript?.length ?? 0) > 0 && typeof k.callSid === "string")
+    .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1))
+    .slice(0, 30)
+    .map((k) => ({ id: k.callSid, kdaj: new Date(k.startedAt).toLocaleString(lokalizacija()), ime: k.order?.customerName || "" }));
+}
+
 type Props = {
   stanje: StanjeZvezkov | null;
+  klici?: KlicZaVir[];
   izbran: string | null;
   odgovor: OdgovorZvezka | null;
   zvok: string | null;
@@ -108,7 +122,7 @@ function Odgovor({ besedilo, citati }: { besedilo: string; citati: ReadonlyArray
   );
 }
 
-function DodajVir({ z, zaposlen, onDejanje, onDatoteka }: { z: Zvezek; zaposlen: boolean; onDejanje: Props["onDejanje"]; onDatoteka: Props["onDatoteka"] }) {
+function DodajVir({ z, klici, zaposlen, onDejanje, onDatoteka }: { z: Zvezek; klici: KlicZaVir[]; zaposlen: boolean; onDejanje: Props["onDejanje"]; onDatoteka: Props["onDatoteka"] }) {
   const [naslov, setNaslov] = useState("");
   const [ime, setIme] = useState("");
   const [besedilo, setBesedilo] = useState("");
@@ -145,7 +159,15 @@ function DodajVir({ z, zaposlen, onDejanje, onDatoteka }: { z: Zvezek; zaposlen:
       <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => (e.preventDefault(), onDejanje({ dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "klic", klic } }))}>
         <label className="flex items-center gap-2">
           {tZ("dodajKlic")}
-          <input className={POLJE} value={klic} onChange={(e) => setKlic(e.target.value)} />
+          <select className={POLJE} value={klic} onChange={(e) => setKlic(e.target.value)}>
+            <option value="">{klici.length ? tZ("izberiKlic") : tZ("niKlicev")}</option>
+            {klici.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.kdaj}
+                {k.ime ? ` · ${k.ime}` : ""}
+              </option>
+            ))}
+          </select>
         </label>
         <button type="submit" className="lina-gumb-majhen" disabled={zaposlen || !klic.trim()}>{tZ("dodaj")}</button>
       </form>
@@ -223,7 +245,7 @@ export function ZvezkiPogled(p: Props) {
           ) : (
             <p className="text-sm">{tZ("brezVirov")}</p>
           )}
-          <DodajVir z={z} zaposlen={p.zaposlen} onDejanje={p.onDejanje} onDatoteka={p.onDatoteka} />
+          <DodajVir z={z} klici={p.klici ?? []} zaposlen={p.zaposlen} onDejanje={p.onDejanje} onDatoteka={p.onDatoteka} />
           <button
             type="button"
             className="lina-gumb-majhen self-start"
@@ -247,7 +269,7 @@ function base64(f: File): Promise<string> {
   });
 }
 
-export function ZvezkiPanel() {
+export function ZvezkiPanel({ klici }: { klici?: ReadonlyArray<CallSession> }) {
   const [stanje, setStanje] = useState<StanjeZvezkov | null>(null);
   const [izbran, setIzbran] = useState<string | null>(null);
   const [odgovor, setOdgovor] = useState<OdgovorZvezka | null>(null);
@@ -276,6 +298,7 @@ export function ZvezkiPanel() {
   return (
     <ZvezkiPogled
       stanje={stanje}
+      klici={kliciZaVir(klici)}
       izbran={z?.id ?? null}
       odgovor={odgovor}
       zvok={zvok}

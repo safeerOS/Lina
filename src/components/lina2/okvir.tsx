@@ -440,7 +440,7 @@ export function Lina2Okvir(props: Props) {
             {aktivnaStran === "kontrola" ? <KontrolaTiskaPanel /> : null}
             {aktivnaStran === "racunalnik" ? <RacunalnikPanel /> : null}
             {aktivnaStran === "poraba" ? <PorabaPanel /> : null}
-            {aktivnaStran === "zvezki" ? <ZvezkiPanel /> : null}
+            {aktivnaStran === "zvezki" ? <ZvezkiPanel klici={props.calls} /> : null}
             {aktivnaStran === "klic" ? (
               <PrevzetiKliciPanel
                 calls={props.calls}
