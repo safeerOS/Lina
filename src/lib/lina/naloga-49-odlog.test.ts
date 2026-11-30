@@ -3,6 +3,7 @@
  * odlozenega izvede sele po lastnikovem »dovoli«. Nadomestni model (brez omrezja), zacasna mapa podatkov, vprasanja po skupni poti.
  * Brez popravka (d62a523) naloga po prvem koraku s potrditvijo stoji v »caka-potrditev« in neodvisni korak se ne izvede.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -23,7 +24,7 @@ function orodje(ime: string, razred: OrodjeOrkestratorja["razred"], izvedi: Orod
   return { razred, ...(potrditev === undefined ? {} : { potrditev }), definicija: { ime, opis: ime, parametri: { type: "object", properties: { pot: { type: "string" } } } }, izvedi };
 }
 
-async function cakaj(fn: () => Promise<boolean> | boolean, ms = 4000): Promise<void> {
+async function cakaj(fn: () => Promise<boolean> | boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (Date.now() < konec) {
     if (await fn()) return;

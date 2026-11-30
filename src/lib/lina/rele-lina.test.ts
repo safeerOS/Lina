@@ -2,6 +2,7 @@
 // Lazen rele v preizkusu govori isti protokol kot core/link_rele.py (Safeer OS): /v1/presence, /v1/listen, /v1/connect, /v1/accept,
 // glave X-Safeer-Key/Time/Signature (SHA256withECDSA nad METODA\nPOT\nCAS\nsha256(telo)). Skozi kanal tece TLS LININEGA potrdila
 // (telefon pripne odtis kot doma); rele vidi samo sifrirane bajte.
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { assertNacin } from "./preizkus-nacin.ts";
 import { createHash, generateKeyPairSync, randomBytes, sign, verify, createPublicKey, type KeyObject } from "node:crypto";
@@ -27,7 +28,7 @@ import {
 } from "./rele-lina.server.ts";
 
 const premor = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function caka(pogoj: () => boolean, ms = 5000): Promise<void> {
+async function caka(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > konec) throw new Error("rok cakanja potekel");
@@ -469,7 +470,7 @@ test("pregled 0213 A12: AgentReleja.ustavi zapre tudi ze sprejete kanale (ne sam
     const kanal = await kanalReleja(rele, lina, ANA);
     assert.deepEqual(await zahteveNaKanalu(kanal, [{ metoda: "GET", pot: podpisanoStanje(ANA) }]), [200]);
     lina.agent.ustavi();
-    await caka(() => kanal.destroyed || kanal.closed, 3000);
+    await caka(() => kanal.destroyed || kanal.closed);
   } finally {
     await lina.pospravi();
     await rele.ustavi();
@@ -548,7 +549,7 @@ test("pregled 3: ustavitev Line zapre odprt kanal tudi na strani releja (mesto s
     await new Promise<void>((ok, ne) => { tls.once("secureConnect", () => ok()); tls.once("error", ne); });
     await caka(() => rele.sprejeti.length === 1);
     await lina.s.ustavi();
-    await caka(() => rele.sprejeti[0].s.destroyed, 3000);
+    await caka(() => rele.sprejeti[0].s.destroyed);
     tls.destroy();
   } finally {
     await lina.pospravi();

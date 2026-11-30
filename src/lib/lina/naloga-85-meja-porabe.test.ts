@@ -5,6 +5,7 @@
  *    lokalni in brezplacni modeli se ne stejejo, nov dan, nastavitev skozi streznisko funkcijo (lastnik).
  * Komentarji brez sumnikov.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { chmod, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -338,7 +339,7 @@ describe("NALOGA-85: meja skozi prave poti (callProvider, orodja, pogovor, orkes
   }
   const zdajSt = async (token: string, dir: string) => (await stanjeMejePorabe(token, dir)).danes.zetoni;
   async function pocakajZetone(token: string, dir: string, n: number) {
-    const konec = Date.now() + 3000;
+    const konec = Date.now() + ROK_CAKANJA_PREIZKUSA_MS;
     while (Date.now() < konec) {
       if ((await zdajSt(token, dir)) >= n) return;
       await new Promise((r) => setTimeout(r, 10));

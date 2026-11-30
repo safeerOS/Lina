@@ -2,6 +2,7 @@
  * Naloga 41 (29. 11. 2026): varovala po zamislih iz github.com/mrlegendary25/slopstream (Apache-2.0; README, docs/security.md,
  * THREAT_MODEL.md - koda ni prevzeta). Del 1: varovalo orodij po nezaupanem besedilu v orkestratorju.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { mkdtemp } from "node:fs/promises";
@@ -26,7 +27,7 @@ function orodje(ime: string, razred: OrodjeOrkestratorja["razred"], izvedi: Orod
   return { razred, ...dodatno, definicija: { ime, opis: ime, parametri: { type: "object", properties: { q: { type: "string" } } } }, izvedi };
 }
 const brez = { oceni: null, ucenje: null, imaGeslo: async () => true } as const;
-async function cakaj(fn: () => Promise<boolean>, ms = 3000): Promise<void> {
+async function cakaj(fn: () => Promise<boolean>, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (Date.now() < konec) {
     if (await fn()) return;

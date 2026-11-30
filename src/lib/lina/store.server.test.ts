@@ -4,6 +4,7 @@
  * podprocesu, os.environ se ne spreminja), lasten dbus-daemon in lasten lazni streznik; Safeer OS je samo oseba, ki zaseda
  * ime aplikacije na zasebnem vodilu (pravi Safeer OS na testnem PC ni preizkusen).
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { samoLinux } from "./preizkus-platforma.ts";
 import { type ChildProcess, spawn } from "node:child_process";
@@ -65,7 +66,7 @@ function zazeniLino(okolje: Record<string, string>): Zagnan {
   return { proces, izpis: () => izpis, konec };
 }
 
-async function pocakaj(pogoj: () => boolean | Promise<boolean>, ms = 8000): Promise<void> {
+async function pocakaj(pogoj: () => boolean | Promise<boolean>, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const rok = Date.now() + ms;
   while (Date.now() < rok) {
     if (await pogoj()) return;

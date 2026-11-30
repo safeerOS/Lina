@@ -3,6 +3,7 @@
  * vprasanje pride v Lino, Dovoli/Zavrni se vrne agentu, rok = zavrnitev, nevarno dejanje se nikoli samodejno ne odobri.
  * Lazni Claude (spodaj) prebere --mcp-config in --permission-prompt-tool iz SVOJIH argumentov: ce jih Lina ne poda, pade.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { samoLinux } from "./preizkus-platforma.ts";
 import { assertNacin } from "./preizkus-nacin.ts";
@@ -97,7 +98,7 @@ function okolje() {
   return { root, delovna };
 }
 
-async function pocakaj<T>(fn: () => Promise<T | null | undefined | false> | T | null | undefined | false, ms = 8000): Promise<T> {
+async function pocakaj<T>(fn: () => Promise<T | null | undefined | false> | T | null | undefined | false, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<T> {
   const konec = Date.now() + ms;
   for (;;) {
     const v = await fn();

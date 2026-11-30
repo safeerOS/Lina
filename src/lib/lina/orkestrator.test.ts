@@ -2,6 +2,7 @@
  * Preizkusi orkestratorja (lastnik 25. 11. 2026): nadomestni model (brez omrezja), zacasna mapa podatkov, vprasanja po skupni poti
  * vprasanja-agentov. Komentarji brez sumnikov.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { assertNacin } from "./preizkus-nacin.ts";
 import { fileURLToPath } from "node:url";
@@ -38,7 +39,7 @@ function orodje(ime: string, razred: OrodjeOrkestratorja["razred"], izvedi: Orod
 
 const brez = { oceni: null, ucenje: null, imaGeslo: async () => true } as const;
 
-async function cakaj(fn: () => Promise<boolean> | boolean, ms = 3000): Promise<void> {
+async function cakaj(fn: () => Promise<boolean> | boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (Date.now() < konec) {
     if (await fn()) return;

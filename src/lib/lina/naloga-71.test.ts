@@ -3,6 +3,7 @@
  * Celota v zacasnem HOME s pokvarjeno izmisljeno ADC in nadomestkom gcloud: Lina pove »potekla«, en gumb zazene prijavo, po
  * uspehu sama preveri (print-access-token) in javi »deluje«. Brez omrezja, brez pravih kljucev; komentarji brez sumnikov.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -34,7 +35,7 @@ const { klicZNadomestnim } = await import("./izbira-mozganov.server.ts");
 const { STOPNJE } = await import("./izbira-mozganov.ts");
 const { pocistiIzlocitve } = await import("./preklop-ponudnikov.ts");
 
-const pocakaj = async (pogoj: () => Promise<boolean>, ms = 8000) => {
+const pocakaj = async (pogoj: () => Promise<boolean>, ms = ROK_CAKANJA_PREIZKUSA_MS) => {
   const do_ = Date.now() + ms;
   while (!(await pogoj()) && Date.now() < do_) await new Promise((r) => setTimeout(r, 50));
 };

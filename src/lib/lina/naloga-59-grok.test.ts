@@ -4,6 +4,7 @@
  * Seznam --deny primerja s posnetkom pravil iz orodja pomocnik-grok.sh (naloga-59-deny.fixture.txt); z LINA_POMOCNIK_GROK=<pot skripte>
  * se primerja se z dejansko skripto na tem racunalniku.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { samoLinux } from "./preizkus-platforma.ts";
 import { assertNacin } from "./preizkus-nacin.ts";
@@ -249,7 +250,7 @@ describe("naloga 59: najdbe slepega pregleda", { skip: samoLinux("Grok v ozadju 
     process.kill(pid, 0);
     const po = await e.ukaz({ ukaz: "preklici", id: z.id });
     assert.equal(po.naloge.find((n) => n.id === z.id)?.stanje, "preklicano");
-    const rok = Date.now() + 8000;
+    const rok = Date.now() + ROK_CAKANJA_PREIZKUSA_MS;
     let zivi = true;
     while (zivi && Date.now() < rok) {
       await new Promise((r) => setTimeout(r, 50));

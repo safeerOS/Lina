@@ -3,6 +3,7 @@
  * pravi lokalni lazni HTTP streznik n8n na 127.0.0.1, pravi TLS + EC P-256 podpisi telefona, pravi kanal Claude Code in
  * lazni izvajalec Docker (brez pravega Dockerja v peskovniku).
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { zapriSpominBazo } from "./spomin-baza.server.ts";
 import { assertNacin } from "./preizkus-nacin.ts";
@@ -246,7 +247,7 @@ function httpsZahteva(vrata: number, cert: string, odtis: string, metoda: string
 }
 
 const premor = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function caka(pogoj: () => boolean, ms = 5000): Promise<void> {
+async function caka(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > konec) throw new Error("rok cakanja potekel");

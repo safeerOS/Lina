@@ -4,6 +4,7 @@
  * WASM). Stikalo izklopljeno ali RNNoise ni nalozen = vedenje kot prej, bajt za bajtom. Lazen Live, brez omrezja.
  * Komentarji so brez sumnikov.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
@@ -93,7 +94,7 @@ function most(nast: Partial<NastavitveMosta>, tovarna: OdvisnostiMosta["ciscenje
 }
 
 async function nared(o: ReturnType<typeof most>): Promise<void> {
-  const rok = Date.now() + 3000;
+  const rok = Date.now() + ROK_CAKANJA_PREIZKUSA_MS;
   while (!o.odprt()) {
     if (Date.now() > rok) throw new Error("Live se ni odprl");
     await new Promise((r) => setTimeout(r, 10));
@@ -115,7 +116,7 @@ function pricakovano8(okvirji: Uint8Array[], wiener: boolean, dodatno: boolean):
   );
 }
 
-describe("(b) Twilio / SIP 8 kHz: RNNoise za stikalom", { timeout: 30000 }, () => {
+describe("(b) Twilio / SIP 8 kHz: RNNoise za stikalom", { timeout: 4 * ROK_CAKANJA_PREIZKUSA_MS }, () => {
   const okvirji = vOkvirje(hrup);
   for (const [ime, nast] of [["privzeto", {}], ["izrecno vklopljeno", { ciscenjeZvoka: true }]] as const) {
     it(`${ime}: zvok v Live = ${WIENER_Z_RNNOISE ? "Wiener, nato " : ""}RNNoise (8 kHz), nato 16 kHz; ob koncu klica unici natanko enkrat`, async () => {
@@ -155,7 +156,7 @@ describe("(b) Twilio / SIP 8 kHz: RNNoise za stikalom", { timeout: 30000 }, () =
   });
 });
 
-describe("(c) telefon kot prehod 16 kHz (naPcm16k): RNNoise za stikalom", { timeout: 30000 }, () => {
+describe("(c) telefon kot prehod 16 kHz (naPcm16k): RNNoise za stikalom", { timeout: 4 * ROK_CAKANJA_PREIZKUSA_MS }, () => {
   const pcm16 = new Prevzorcevalnik(8000, 16000).process(hrup);
   const kosi: Uint8Array[] = [];
   for (let i = 0; i + 320 <= pcm16.length && kosi.length < 100; i += 320) kosi.push(pcmVBajte(pcm16.subarray(i, i + 320)));
@@ -206,7 +207,7 @@ describe("(c) telefon kot prehod 16 kHz (naPcm16k): RNNoise za stikalom", { time
   });
 });
 
-describe("pravaOdvisnost: RNNoise se nalozi v nalozi() in tovarna da CiscenjeRnnoise z izbrano mesanico", { timeout: 30000 }, () => {
+describe("pravaOdvisnost: RNNoise se nalozi v nalozi() in tovarna da CiscenjeRnnoise z izbrano mesanico", { timeout: 4 * ROK_CAKANJA_PREIZKUSA_MS }, () => {
   it("vklopljeno: 16 kHz (telefon kot prehod) dobi RNNoise 50/50; 8 kHz (Twilio/SIP) ne - meritev WER: samo Wiener; izklopljeno: nalozi deluje", async () => {
     const dir = await mkdtemp(path.join(KOREN, "d-"));
     const token = await setupOwner("geslo-test-1234", dir);

@@ -2,6 +2,7 @@
  * Preizkusi vgradnje izbirnega dodatka Soniox v streznisko klicno pot (naloga-soniox-vgradnja).
  * Brez omrezja, z lazno sejo in lazno vticnico. Vsi podatki so izmisljeni.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -83,7 +84,7 @@ class LaznaVticnica implements SonioxVticnica {
   }
 }
 
-async function cakajDo(pogoj: () => boolean, ms = 2000): Promise<void> {
+async function cakajDo(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const rok = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > rok) throw new Error("rok cakanja potekel");

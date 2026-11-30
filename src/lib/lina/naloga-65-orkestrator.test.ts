@@ -1,5 +1,6 @@
 // NALOGA-65 skozi PRAVO zanko orkestratorja (privzeto ucenje, zVescinami): uporaba vescine s poskusom razlicice dobi krak; lastnikova
 // zavrnitev potrditve = popravek; lastnikov preklic = razveljavitev; »ne« na vprasanje (vprasaj_lastnika) NI popravek.
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -22,7 +23,7 @@ const beri = orodje("beri", "branje");
 const poslji = orodje("poslji", "zunanje");
 const ID = idVescine("veriga", "raziskava", "beri");
 
-async function cakaj(fn: () => Promise<boolean> | boolean, ms = 4000): Promise<void> {
+async function cakaj(fn: () => Promise<boolean> | boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (Date.now() < konec) {
     if (await fn()) return;
