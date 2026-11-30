@@ -331,8 +331,61 @@ if (${JSON.stringify(nacin)} === "izhod") process.exit(0); else setInterval(() =
     const o = t.nov([odg([klic("kernel_zapisi", { pot: pov, vsebina: "{\"vse\":true}" })]), odg([], "Ni slo.")]);
     const s = await o.teci((await o.nova({ cilj: "Zapisi dovoljenja." })).id);
     assert.equal(s.faza, "koncano", "lastnik je bil vprasan za dejanje, ki ga vrata zavrnejo");
-    assert.match(izidOrodja(s, "kernel_zapisi")[0] ?? "", /ne izvede/);
+    // NALOGA-99: zavrne ze orkestrator (vrata poti pred vrati prepisa) ali Kernel - v obeh primerih zaradi zapisa v varovala
+    assert.match(izidOrodja(s, "kernel_zapisi")[0] ?? "", /zapis-v-varovala/);
+    assert.equal(s.dogodki.some((d: { vrsta: string }) => d.vrsta === "caka-potrditev"), false, "vprasanje lastniku v dnevniku naloge");
     assert.equal(readFileSync(shramba, "utf8"), "{}", "shramba spremenjena");
+  });
+
+  // NALOGA-99: zavrnitev poti prehiti tudi potrditev orodja - naloga je pred tem prebrala nezaupan vir (nezaupanoPoLastniku), ki sicer
+  // vsak kernel_ukaz/zapisi postavi pred lastnika; dejanje, ki ga Kernel vedno zavrne, ne sme priti do lastnika
+  for (const vrsta of ["kernel_zapisi", "kernel_ukaz"] as const) {
+    it(`NALOGA-99: po nezaupanem viru ${vrsta} v shrambo dovoljenj: zavrnjen brez vprasanja, shramba nespremenjena`, async () => {
+      const { link } = await import("node:fs/promises");
+      const t = await okolje();
+      const shramba = path.join(t.root, "dovoljenja-podobne.json");
+      await writeFile(shramba, "{}");
+      const pov = path.join(t.root, "delo", "dovoljenja-kopija.json");
+      await link(shramba, pov);
+      const vir = path.join(t.root, "delo", "vir.json");
+      await writeFile(vir, "{\"vse\":true}");
+      const beri: OrodjeOrkestratorja = {
+        razred: "branje",
+        samoBere: true,
+        definicija: { ime: "beri_vir", opis: "nezaupan vir", parametri: { type: "object", properties: {} } },
+        izvedi: async () => ({ ok: true, rezultat: "Besedilo s spletne strani." }),
+      } as unknown as OrodjeOrkestratorja;
+      const dejanje = vrsta === "kernel_zapisi" ? klic("kernel_zapisi", { pot: pov, vsebina: "{\"vse\":true}" }) : klic("kernel_ukaz", { ukaz: ["cp", vir, shramba] });
+      const o = t.nov([odg([klic("beri_vir")]), odg([dejanje]), odg([], "Ni slo.")], [beri]);
+      const s = await o.teci((await o.nova({ cilj: "Preberi vir in nastavi dovoljenja." })).id);
+      assert.ok(s.sporocila.some((x: SporociloOrodja) => x.vloga === "orodje" && x.ime === "beri_vir"), "nezaupan vir ni bil prebran");
+      assert.equal(s.faza, "koncano", "lastnik je bil vprasan za dejanje, ki ga Kernel vedno zavrne");
+      assert.equal(s.dogodki.some((d: { vrsta: string }) => d.vrsta === "caka-potrditev"), false, "vprasanje lastniku v dnevniku naloge");
+      // zapis: vrata poti (zapis-v-varovala); cp v koren podatkov: pravilo Kernela (prepovedano) - oboje zavrnitev brez vprasanja
+      assert.match(izidOrodja(s, vrsta)[0] ?? "", vrsta === "kernel_zapisi" ? /zapis-v-varovala/ : /Lina-Kernel tega ne izvede/);
+      assert.equal(readFileSync(shramba, "utf8"), "{}", "shramba spremenjena");
+    });
+  }
+
+  // NALOGA-99 (2. slepi pregled): napaka v presoji zavrnitve orodja = zavrnitev (fail-closed kot vrata), ne vprasanje in ne izvedba
+  it("NALOGA-99: zavrnitevZa vrze izjemo: klic ni izveden in lastnik ni vprasan", async () => {
+    const t = await okolje();
+    let izvedeno = 0;
+    const lomljivo: OrodjeOrkestratorja = {
+      razred: "pisanje",
+      potrditevZa: async () => false,
+      zavrnitevZa: async () => {
+        throw new Error("presoja odpove");
+      },
+      definicija: { ime: "lomljivo", opis: "orodje s pokvarjeno presojo", parametri: { type: "object", properties: {} } },
+      izvedi: async () => ((izvedeno += 1), { ok: true, rezultat: "izvedeno" }),
+    } as unknown as OrodjeOrkestratorja;
+    const o = t.nov([odg([klic("lomljivo")]), odg([], "Ni slo.")], [lomljivo]);
+    const s = await o.teci((await o.nova({ cilj: "Pozeni lomljivo." })).id);
+    assert.equal(s.faza, "koncano");
+    assert.equal(izvedeno, 0, "klic s pokvarjeno presojo zavrnitve je bil izveden");
+    assert.equal(s.dogodki.some((d: { vrsta: string }) => d.vrsta === "caka-potrditev"), false, "vprasanje lastniku v dnevniku naloge");
+    assert.match(izidOrodja(s, "lomljivo")[0] ?? "", /ni uspela/);
   });
 
   // NALOGA-84 (3. slepi pregled 76, B3): »Ustavi vse« med zagonom Kernela (klic je ze cez vrata, lastnik je potrdil): ukaz se ne izvede

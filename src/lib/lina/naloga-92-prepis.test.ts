@@ -138,6 +138,39 @@ describe("NALOGA-92: vrata prepisa (vrata-dejanj.server.ts)", () => {
     const v = await vrataDejanja(root, "kernel", "kernel_zapis", "{}", { pisePoti: [path.join(root, "kopije-prepisov.json")] });
     assert.equal(v.odlocitev, "zavrni");
   });
+
+  // NALOGA-99 (zdruzitev 84 x 92): pri orodju, ki zavezo preveri samo (samoUstavitev, kernel_zapisi), zavrnitev poti prehiti vprasanje prepisa
+  it("NALOGA-99: samoUstavitev + prepis v trdo povezavo na shrambo: zavrni (ne vprasaj); kontroli: navadna datoteka in trda povezava brez varoval ostaneta vprasanje", async () => {
+    const { link } = await import("node:fs/promises");
+    const { root, proj } = await okolje();
+    const shramba = path.join(root, "dovoljenja-podobne.json");
+    await writeFile(shramba, "{}");
+    const pov = path.join(proj, "dovoljenja-kopija.json");
+    await link(shramba, pov);
+    const m = (pot: string, vsebina: string) => ({ samoUstavitev: true, pisePoti: [pot], prepis: { pot, vsebina } });
+    const z = await vrataDejanja(root, "orkestrator", "kernel_zapisi", "", m(pov, "{\"vse\":true}"));
+    assert.equal(z.odlocitev, "zavrni", z.razlogi.join(","));
+    assert.ok(z.razlogi.includes("zapis-v-varovala"), z.razlogi.join(","));
+    assert.equal(await readFile(shramba, "utf8"), "{}");
+    // skrajsanje shrambe prek trde povezave (vrata prepisa bi vprasala »prepis-skrajsa«): tudi zavrni
+    await writeFile(shramba, dnevnik(3000));
+    const z2 = await vrataDejanja(root, "orkestrator", "kernel_zapisi", "", m(pov, "{}"));
+    assert.equal(z2.odlocitev, "zavrni", z2.razlogi.join(","));
+    assert.ok(!z2.razlogi.includes("prepis-skrajsa"), z2.razlogi.join(","));
+    // kontrola: navadna datoteka, ki se skrajsa, ostane vprasanje s stevilkami (vrata prepisa niso oslabljena)
+    const cilj = path.join(proj, "DNEVNIK.md");
+    await writeFile(cilj, dnevnik(3000));
+    const v = await vrataDejanja(root, "orkestrator", "kernel_zapisi", "", m(cilj, dnevnik(9)));
+    assert.equal(v.odlocitev, "vprasaj");
+    assert.ok(v.razlogi.includes("prepis-skrajsa"), v.razlogi.join(","));
+    // kontrola: trda povezava brez varoval (dve imeni) se pri samoUstavitev ne zavrne - vprasanje poti ostane orodju (potrditevZa)
+    const prvo = path.join(proj, "prvo.txt");
+    await writeFile(prvo, "staro\n");
+    await link(prvo, path.join(proj, "drugo.txt"));
+    assert.equal((await vrataDejanja(root, "orkestrator", "kernel_zapisi", "", m(path.join(proj, "drugo.txt"), "staro\nnovo\n"))).odlocitev, "dovoli");
+    const { presodiSPotmi } = await import("./vrata-dejanj.server.ts");
+    assert.equal((await presodiSPotmi(root, "", "", { pisePoti: [path.join(proj, "drugo.txt")] })).odlocitev, "vprasaj", "vprasanje poti (trda povezava) ostane orodju");
+  });
 });
 
 describe("NALOGA-92: zapisi_datoteko in uredi_kodo prek orkestratorja", () => {

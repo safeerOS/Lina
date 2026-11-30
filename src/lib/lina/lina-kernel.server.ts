@@ -17,7 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { potiIzArgumentov, presodiSPotmi, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
-import { razdeliArgumente } from "./zaveza.ts";
+import { besediloPresoje, razdeliArgumente } from "./zaveza.ts";
 import { datotekaPaketa } from "./viri-paketa.server.ts";
 import type { IzidOrodja, KontekstOrodja, OrodjeOrkestratorja } from "./orkestrator.ts";
 
@@ -616,6 +616,17 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     }
     return r.razred === "potrditev" || (k.imaPodatke && !(u().tece() && u().nalogeVUporabi().includes(k.nalogaId)));
   };
+  /**
+   * NALOGA-99: razlog, zaradi katerega klic zavrne (pravilo »prepovedano« ali zaveza s potmi »zavrni«, enako kot klic in potrebujePotrditev).
+   * Orkestrator ga preveri pred vsakim vprasanjem - tudi po okuzbi ali nezaupanem viru, kjer bi sicer vprasal ne glede na potrditevZa.
+   */
+  const zavrnitevZa = async (v: VhodRazvrstitve, vsebina = ""): Promise<string | null> => {
+    const r = await razvrsti(v);
+    if (r.razred === "prepovedano") return `Lina-Kernel tega ne izvede: ${r.razlog}.`;
+    if (v.vrsta === "preberi") return null;
+    const z = await presodiSPotmi(resolveDataDir(dir), ...opisZaveze(v, vsebina), { bere: r.razred === "branje", pisePoti: pisePotiZa(v, r.razred) });
+    return z.odlocitev === "zavrni" ? `Lina-Kernel tega ne izvede. ${besediloPresoje(z)}` : null;
+  };
   const argv = (a: Record<string, unknown>) => (Array.isArray(a.ukaz) ? a.ukaz.map(String) : []);
   const vhodUkaza = (a: Record<string, unknown>): VhodRazvrstitve => ({ vrsta: "ukaz", ukaz: argv(a), ...(typeof a.mapa === "string" ? { mapa: a.mapa } : {}) });
   const vhodAdb = (a: Record<string, unknown>): VhodRazvrstitve => ({ vrsta: "adb", ukaz: argv(a), ...(typeof a.naprava === "string" ? { naprava: a.naprava } : {}) });
@@ -626,6 +637,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
       razred: "pisanje",
       zavezaVOrodju: true,
       potrditevZa: (a, k) => potrebujePotrditev(vhodUkaza(a), k),
+      zavrnitevZa: (a) => zavrnitevZa(vhodUkaza(a)),
       zasebniIzid: true,
       // naloga 44 (tocka 11): bralni ukaz v delovni kopiji te naloge (git status, ls, cat nad kopijo) ne sprozi varovala po nezaupanem besedilu
       // slepi pregled 44 #1: tudi vsaka pot v argumentih (absolutna ali po »=«) mora biti v kopiji; »..« in »~« niso zaupni
@@ -679,6 +691,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
       razred: "pisanje",
       zavezaVOrodju: true,
       potrditevZa: (a, k) => potrebujePotrditev({ vrsta: "preberi", pot: String(a.pot) }, k),
+      zavrnitevZa: (a) => zavrnitevZa({ vrsta: "preberi", pot: String(a.pot) }),
       zasebniIzid: true,
       zaupenIzid: async (a, k) => typeof a.pot === "string" && vKopijiNaloge(a.pot, k.nalogaId),
       samoBere: true, // naloga 41: varovalo po nezaupanem besedilu ustavi ukaz, pisanje in adb, branje ne (zagon po podatkih caka vseeno, F3)
@@ -703,6 +716,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
       razred: "pisanje",
       zavezaVOrodju: true,
       potrditevZa: (a, k) => potrebujePotrditev({ vrsta: "zapis", pot: String(a.pot) }, k, typeof a.vsebina === "string" ? a.vsebina : ""),
+      zavrnitevZa: (a) => zavrnitevZa({ vrsta: "zapis", pot: String(a.pot) }, typeof a.vsebina === "string" ? a.vsebina : ""),
       // NALOGA-92: zapis cele datoteke - orkestrator ga da skozi vrata prepisa (vprasanje s stevilkami, zavrnitev iz odrezanega branja)
       prepisCele: (a) => ({ pot: a.pot, vsebina: a.vsebina }),
       zasebniIzid: true,
@@ -734,6 +748,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
       razred: "pisanje",
       zavezaVOrodju: true,
       potrditevZa: (a, k) => potrebujePotrditev(vhodAdb(a), k),
+      zavrnitevZa: (a) => zavrnitevZa(vhodAdb(a)),
       zasebniIzid: true,
       definicija: {
         ime: "kernel_adb",

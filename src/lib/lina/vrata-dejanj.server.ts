@@ -171,7 +171,10 @@ export async function vrataDejanja(root: string, vhod: VhodDejanja, opis: string
     if (await ustavljenoVse(root)) {
       izid = { odlocitev: "zavrni", pravilo: "a", razlogi: ["ustavi-vse"], ustavljeno: true, besedilo: "Lastnik je ustavil vse (»Ustavi vse«): dejanje ni izvedeno." };
     } else if (m.samoUstavitev) {
-      izid = { odlocitev: "dovoli", pravilo: null, razlogi: [], ustavljeno: false, besedilo: "" };
+      // NALOGA-99: pred vrati prepisa se poti zapisa (datoteka varoval, trda povezava nanjo) - zavrnitev prehiti vprasanje prepisa;
+      // besedilo (vzorce) presodi orodje samo, zato tu brez opisa in vsebine, in vprasanje poti (trda povezava) ostane orodju
+      const p = m.prepis ? await presodiSPotmi(root, "", "", { pisePoti: m.pisePoti }) : null;
+      izid = p?.odlocitev === "zavrni" ? { ...p, ustavljeno: false, besedilo: besediloPresoje(p) } : { odlocitev: "dovoli", pravilo: null, razlogi: [], ustavljeno: false, besedilo: "" };
     } else {
       const p = await presodiSPotmi(root, opis, vsebina, m);
       izid = { ...p, ustavljeno: false, besedilo: p.odlocitev === "dovoli" ? "" : besediloPresoje(p) };

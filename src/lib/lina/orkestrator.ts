@@ -43,6 +43,8 @@ export type OrodjeOrkestratorja = {
    * imaPodatke: v zgodovini naloge je ze izid orodja (podatek, v katerem je lahko nezaznan vbrizg).
    */
   potrditevZa?: (argumenti: Record<string, unknown>, k: { nalogaId: string; imaPodatke: boolean }) => Promise<boolean>;
+  /** NALOGA-99: razlog, zaradi katerega orodje klic VEDNO zavrne (ne glede na lastnikov odgovor); orkestrator ga preveri pred vsakim vprasanjem. */
+  zavrnitevZa?: (argumenti: Record<string, unknown>) => Promise<string | null>;
   /**
    * Potrditev, kadar je v zgodovini ze kak izid orodja (podatek, ki bi lahko vseboval vrinjeno navodilo, ki ga zaznava vzorcev zgresi).
    * Za orodja brez lastne potrditve, ki pa vodijo v dejanje drugje (dodeli_pomocniku: podobne naloge se tam lahko potrdijo same).
