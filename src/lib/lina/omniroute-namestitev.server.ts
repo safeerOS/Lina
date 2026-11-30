@@ -797,10 +797,14 @@ export async function odlociNadgradnjo(token: string | null, da: boolean, dir?: 
   await requireOwner(token, root);
   const koren = path.join(root, MAPA);
   if (!existsSync(path.join(koren, OZNAKA))) throw new Error("Lina tega OmniRoute ni namestila.");
-  const zacasna = path.join(koren, `${ODLOCITEV}.zacasno`);
+  // slepi pregled 97e P4: edinstveno ime zacasne datoteke (dvojni klik: dva hkratna zapisa)
+  const zacasna = path.join(koren, `${ODLOCITEV}.${randomBytes(6).toString("hex")}.zacasno`);
   await writeFile(zacasna, `${JSON.stringify({ oznaka: OZNAKA_ZAKLEPA, odgovor: da ? "da" : "ne" })}\n`, { mode: 0o600 });
   await zamenjajDatoteko(zacasna, path.join(koren, ODLOCITEV));
-  return da ? namestiOmniroute(token, dir, odv) : stanjeNamestitve(token, dir);
+  if (!da) return stanjeNamestitve(token, dir);
+  // slepi pregled 97e P2: zapor drzi druga operacija (zagon, branje oznak) - Da se ne sme tiho izgubiti; pocaka konec in nato nadgradi
+  await g().vTeku?.catch(() => undefined);
+  return namestiOmniroute(token, dir, odv);
 }
 
 /**

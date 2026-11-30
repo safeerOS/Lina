@@ -876,6 +876,25 @@ describe("NALOGA-97e, odlocitev lastnika: nadgradnja OmniRoute (~3 GB) samo z od
     await odstraniOmniroute(n.token, n.dir);
   });
 
+  it("slepi pregled 97e P2: Da, ko je zapor zaseden (zagon stare reze), se vseeno izvede (ne izgubi se tiho)", async () => {
+    const n = await namescenaStara97e(false);
+    // zapor drzi gumb »Zaženi« (zagon stare reze, odlocitev ze prebrana); Da pride med tem
+    await namestiOmniroute(n.token, n.dir, odvisnosti());
+    await N.odlociNadgradnjo(n.token, true, n.dir, odvisnosti());
+    for (let i = 0; i < 2; i += 1) await pocakajNamestitev();
+    assert.equal(klicevNpm97e(n.dir), 2, "Da mora sprožiti nadgradnjo");
+    assert.equal((await stanjeNamestitve(n.token, n.dir)).nadgradnja, null);
+    await ustaviOmniroute();
+    await odstraniOmniroute(n.token, n.dir);
+  });
+
+  it("slepi pregled 97e P4: dvojni klik (dva hkratna odgovora) ne vrne napake", async () => {
+    const n = await namescenaStara97e(false);
+    await Promise.all([N.odlociNadgradnjo(n.token, false, n.dir, odvisnosti()), N.odlociNadgradnjo(n.token, false, n.dir, odvisnosti())]);
+    assert.equal((await stanjeNamestitve(n.token, n.dir)).nadgradnja?.odlocitev, "ne");
+    await odstraniOmniroute(n.token, n.dir);
+  });
+
   it("odgovor za drug zaklep (starejsa Lina) ne velja: vprasanje znova", async () => {
     const n = await namescenaStara97e(false);
     writeFileSync(path.join(korenOmniroute(n.dir), "nadgradnja-odlocitev.json"), JSON.stringify({ oznaka: "3.8.40+star", odgovor: "da" }));
