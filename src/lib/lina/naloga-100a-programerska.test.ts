@@ -24,6 +24,7 @@ import {
   pocakajProgramerskoNalogo,
   povzetekPreizkusov,
   pripraviMapo,
+  zacniProgramerskoNalogo,
   zapisiVMapo,
   zaznajProgramerskoNalogo,
   type IzidZagona,
@@ -309,6 +310,26 @@ describe("NALOGA-100c CR13: zapisi vezani na mapo, ki je prestala preverbo", () 
     assert.equal(izid.uspelo, false);
     assert.match(izid.besedilo, /Ustavljeno: delovna mapa je bila zamenjana/, izid.besedilo);
     assert.deepEqual(readdirSync(mapa), [], "v zamenjano mapo ni nic zapisano");
+  });
+});
+
+describe("NALOGA-100c CR16: izid ostane, ce dostava v pogovor ne uspe", () => {
+  it("dodaj dvakrat zavrne, tretjic uspe -> izid dostavljen natanko enkrat, naloga se ne izvede znova", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "cr16-d-"));
+    const dom = await mkdtemp(path.join(KOREN, "cr16-dom-"));
+    nastaviProgramerskoNalogoZaPreizkus({ dom, meje: async () => ({ prepovedane: [], podatki: dir }), zazeni: nodeTest, zamikiDostave: [0, 0, 0] });
+    let modelnih = 0;
+    const dostavljeno: string[] = [];
+    let poskusov = 0;
+    await zacniProgramerskoNalogo(dir, KRATKA, { mapa: null }, { model: async () => (modelnih++, { ok: true, text: bloki(false) }) }, async (b) => {
+      if (++poskusov <= 2) throw new Error("disk poln");
+      dostavljeno.push(b);
+    });
+    const izid = await pocakajProgramerskoNalogo(dir);
+    assert.equal(poskusov, 3);
+    assert.deepEqual(dostavljeno, [izid]);
+    assert.match(izid ?? "", /uspelo je 15 od 15/);
+    assert.equal(modelnih, 1, "naloga se ni ponovila");
   });
 });
 

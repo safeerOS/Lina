@@ -88,6 +88,8 @@ export type OdvisnostiNaloge = {
   meje?: () => Promise<Meje>;
   ura?: () => number;
   najvecObratov?: number;
+  /** NALOGA-100c CR16: zamiki ponovne dostave izida v pogovor (ms); privzeto 1 s, 5 s, 30 s. */
+  zamikiDostave?: number[];
 };
 
 const znotraj = (koren: string, p: string) => {
@@ -423,7 +425,17 @@ export async function zacniProgramerskoNalogo(
     .then((i) => i.besedilo)
     .catch((e: unknown) => `Programerske naloge v mapi ${mapa} nisem dokončala: notranja napaka (${e instanceof Error ? e.message.slice(0, 200) : "neznano"}).`)
     .then(async (b) => {
-      await dodaj(b).catch(() => undefined);
+      // NALOGA-100c CR16: dostava se ponovi z ISTIM besedilom (naloga se nikoli ne izvede znova); neuspeh se zapise v dnevnik z izidom
+      const zamiki = o.zamikiDostave ?? [1000, 5000, 30_000];
+      for (let i = 0; ; i++) {
+        const napaka = await dodaj(b).then(() => null, (e: unknown) => e);
+        if (!napaka) break;
+        if (i >= zamiki.length) {
+          console.error(`LINA PROGRAMERSKA NALOGA: izida ni bilo mogoce dodati v pogovor (${napaka instanceof Error ? napaka.message : "napaka"}). Izid: ${b}`);
+          break;
+        }
+        await new Promise((r) => setTimeout(r, zamiki[i]));
+      }
       return b;
     })
     .finally(() => tekoce.delete(root));
