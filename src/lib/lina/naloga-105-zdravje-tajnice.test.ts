@@ -5,7 +5,7 @@
  * Izmisljeni kljuci, brez pravega omrezja. Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,6 +17,8 @@ import { kajPotrebujeTebe } from "./kaj-potrebuje-tebe.server.ts";
 import { saveBrain } from "./keys.server.ts";
 import { izloci, jeIzlocen, odprteIzlocitve, pocistiIzlocitve } from "./preklop-ponudnikov.ts";
 import { verigaKlica } from "./preklop-ponudnikov.server.ts";
+import { mapaPrijave } from "./google-poti.server.ts";
+import { potAdc } from "./prijava-google.server.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-n105-"));
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
@@ -132,6 +134,17 @@ describe("NALOGA-105: kartica Kaj potrebuje vas (pravi podatki, prava veriga kli
     assert.equal(zahtevkov, 0, "pregled ne klice omrezja");
     assert.equal(JSON.stringify(odprteIzlocitve()), prej, "pregled ne izloci in ne zabelezi nadomestka");
     assert.ok(!(await verigaKlica(dir)).slice(1).some((m) => jeIzlocen(m)), "nadomestki niso izloceni zaradi pregleda");
+  });
+
+  it("slepi pregled 105 (1): prijava se ni izmerjena (zagon), datoteke prijave ni -> Vertex ne deluje, nadomestek; z datoteko ni vrstice", async () => {
+    const { dir, token } = await vertexZNadomestki();
+    zabeleziZdravjePrijave("neznano");
+    const t = await tajnica(dir, token);
+    assert.equal(t && "pot" in t ? t.pot : undefined, "nadomestek", JSON.stringify(t));
+    const adc = potAdc(mapaPrijave(dir));
+    mkdirSync(path.dirname(adc), { recursive: true });
+    writeFileSync(adc, "{}");
+    assert.deepEqual(await tajnica(dir, token), { vir: "tajnica", stevilo: 0, najstarejse: null }, "datoteka prijave obstaja: ni dokaza, da ne dela");
   });
 
   it("samo lastnik", async () => {

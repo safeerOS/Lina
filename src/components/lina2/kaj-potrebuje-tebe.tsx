@@ -16,7 +16,7 @@ import {
 const OSVEZI_MS = 60_000;
 
 const NAPIS_VIRA: Record<VirPotrebe, BesedaF> = {
-  tajnica: "tajnicaBrez", vprasanja: "vprasanja", avtonomija: "avtonomija", n8n: "n8n", posta: "posta", poraba: "porabaOpozorilo", preklop: "preklop", povezave: "povezave", klici: "klici",
+  tajnica: "tajnica", vprasanja: "vprasanja", avtonomija: "avtonomija", n8n: "n8n", posta: "posta", poraba: "porabaOpozorilo", preklop: "preklop", povezave: "povezave", klici: "klici",
 };
 
 /**
@@ -36,6 +36,8 @@ export function napisVrstice(v: IzidVira): string {
     const ime = Object.hasOwn(IME_PONUDNIKA, v.prek ?? "") ? IME_PONUDNIKA[v.prek as BrainProvider] : "";
     return tF("tajnicaNadomestek").replace("{prek}", () => ime).trim();
   }
+  // slepi pregled 105 (2): napaka branja ostane »Ne morem prebrati: Zdravje tajnice«, ne trditev »brez delujoce poti«
+  if (v.vir === "tajnica" && !jeNapakaVira(v) && v.pot === "brez") return tF("tajnicaBrez");
   return tF(NAPIS_VIRA[v.vir]);
 }
 

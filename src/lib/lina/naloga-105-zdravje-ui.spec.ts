@@ -36,6 +36,12 @@ describe("NALOGA-105: vrstica tajnice", () => {
     expect(izris([{ vir: "tajnica", stevilo: 1, najstarejse: null, pot: "nadomestek", prek: "constructor" }])).not.toContain("function");
   });
 
+  it("slepi pregled 105 (2): napaka branja vira ni trditev »brez delujoce poti«", () => {
+    const h = izris([{ vir: "tajnica", napaka: true }]);
+    expect(h).not.toContain(slF.tajnicaBrez);
+    expect(h).toContain(`${slF.napaka}: ${slF.tajnica}`);
+  });
+
   it("anglesko", () => {
     nastaviJezikVmesnika("en");
     expect(izris([{ vir: "tajnica", stevilo: 1, najstarejse: null, pot: "nadomestek", prek: "claude" }])).toContain("The receptionist is working through the fallback Claude");
