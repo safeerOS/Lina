@@ -4,12 +4,13 @@
  */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import type { Kandidat } from "./izbira-mozganov.ts";
 import { nastaviToplePovezave } from "./povezave.server.ts";
 import { izloci, jeIzlocen, klicPoVerigi, mocOsnoveVerige, NAPAK_DO_ODKLOPA, nastaviUroPreklopa, ODKLOP_MS, pocistiIzlocitve, preskociNedelujocega, stanjeNedelujocega, vrstaNapake, zabeleziIzidModela, type IzidKlica } from "./preklop-ponudnikov.ts";
 import { callProvider, vzrokNapake } from "./providers.ts";
 
 const praviFetch = globalThis.fetch;
-type M = { provider: "claude" | "openai" | "gemini" | "openrouter" | "xai"; model: string; key?: string };
+type M = Kandidat & { key?: string };
 
 beforeEach(() => {
   pocistiIzlocitve();
