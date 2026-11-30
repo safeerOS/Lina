@@ -130,6 +130,13 @@ object IzbiraMozganov {
 
     /** NALOGA-95: napaka dostopa (kljuc 401/403, brez dobroimetja 402) - takoj naslednji kljuc, brez ponovitve. */
     fun jeDostop(status: Int?): Boolean = status == 401 || status == 403 || status == 402
+
+    /** NALOGA-101c (slepi pregled zdravja H1): tudi Googlov 400 »API key not valid« (NAPAKA_KLJUC_NEVELJAVEN) je napaka kljuca. */
+    fun jeDostopNapake(n: Rezultat.Napaka): Boolean =
+        jeDostop(n.koda) || n.sporocilo == NAPAKA_KLJUC_NEVELJAVEN || n.sporocilo == NAPAKA_KLJUC_BLOKIRAN
+
+    /** Koda za izlocitev: 401/402/403 kot je, kljuc z drugo kodo (400) = 401. */
+    fun kodaIzlocitve(n: Rezultat.Napaka): Int = n.koda?.takeIf { jeDostop(it) } ?: 401
 }
 
 /**
@@ -201,7 +208,7 @@ class UsmerjeniOdjemalec(
     }
 
     private fun jeDostopPrivzetega(n: Rezultat.Napaka): Boolean =
-        IzbiraMozganov.jeDostop(n.koda) || n.sporocilo == "Prijava poteka" || n.sporocilo == NAPAKA_PRIJAVA_ZAVRNJENA
+        IzbiraMozganov.jeDostopNapake(n) || n.sporocilo == "Prijava poteka" || n.sporocilo == NAPAKA_PRIJAVA_ZAVRNJENA
 
     private fun nadomestekPrivzetega(vsi: List<Pair<KandidatMozganov, PonudnikOdjemalec>>, stopnja: Stopnja, zgodovina: List<Sporocilo>, sistemsko: String, napaka: Rezultat.Napaka?): Rezultat {
         // isti vrstni red kot glavna zanka (zahtevno = najmocnejsi najprej)
@@ -210,8 +217,8 @@ class UsmerjeniOdjemalec(
             val o = vsi.first { it.first === k }.second
             if (k.odtis != null && IzlocitveKljucev.jeIzlocen(k.ponudnik, k.odtis)) continue
             val izid = o.poslji(zgodovina, sistemsko)
-            if (izid is Rezultat.Napaka && IzbiraMozganov.jeDostop(izid.koda)) {
-                if (k.odtis != null) IzlocitveKljucev.izloci(k.ponudnik, k.odtis, izid.koda ?: 401)
+            if (izid is Rezultat.Napaka && IzbiraMozganov.jeDostopNapake(izid)) {
+                if (k.odtis != null) IzlocitveKljucev.izloci(k.ponudnik, k.odtis, IzbiraMozganov.kodaIzlocitve(izid))
                 continue
             }
             preklop = true
@@ -281,7 +288,7 @@ class UsmerjeniOdjemalec(
             if (k.odtis != null && IzlocitveKljucev.jeIzlocen(k.ponudnik, k.odtis)) continue
             val izid = vsi.first { it.first === k }.second.poslji(zgodovina, sistemsko)
             val koda = (izid as? Rezultat.Napaka)?.koda
-            val dostop = izid is Rezultat.Napaka && IzbiraMozganov.jeDostop(koda)
+            val dostop = izid is Rezultat.Napaka && IzbiraMozganov.jeDostopNapake(izid)
             val prehodna = !dostop && izid is Rezultat.Napaka && IzbiraMozganov.jePrehodna(koda, koda == null && (izid.sporocilo == "Brez povezave" || izid.sporocilo == NAPAKA_ROK))
             if (!dostop && !prehodna) {
                 zadnja = k to r
@@ -291,7 +298,7 @@ class UsmerjeniOdjemalec(
                 return zObvestilom(izid, k)
             }
             if (dostop) {
-                if (k.odtis != null && IzlocitveKljucev.izloci(k.ponudnik, k.odtis, koda ?: 401)) novaIzlocitev = k
+                if (k.odtis != null && IzlocitveKljucev.izloci(k.ponudnik, k.odtis, IzbiraMozganov.kodaIzlocitve(izid as Rezultat.Napaka))) novaIzlocitev = k
                 zadnjaNapaka = izid
             } else vsiDostop = false
         }

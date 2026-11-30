@@ -109,7 +109,14 @@ object GoogleOAuth {
      */
     fun osvezi(prenos: Prenos, osvezitveni: String): Zetona? {
         val telo = "client_id=${enc(ID_ODJEMALCA)}&refresh_token=${enc(osvezitveni)}&grant_type=refresh_token"
-        return prenos.post(NASLOV_ZETONA, obrazec, telo, 20000L).takeIf { it.koda == 200 }?.let { razberi(it.telo) }
+        val o = prenos.post(NASLOV_ZETONA, obrazec, telo, 20000L)
+        // NALOGA-101c (slepi pregled zdravja H4): samo invalid_grant je potekla prijava; 5xx/429/neberljiv odgovor je prehodna napaka
+        // (IOException kot brez povezave), sicer bi preklop in odjava izbrisala osvezitveni zeton zaradi motnje Googlovega streznika.
+        return when {
+            o.koda == 200 -> razberi(o.telo) ?: throw IOException("streznik zetonov: neberljiv odgovor")
+            o.koda == 400 && jeInvalidGrant(o.telo) -> null
+            else -> throw IOException("streznik zetonov ${o.koda}")
+        }
     }
 }
 
