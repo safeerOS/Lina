@@ -17,8 +17,16 @@ export type ZdravjePrijave = "neznano" | "deluje" | "manjka" | "potekla";
 
 let zdravje: ZdravjePrijave = "neznano";
 
+/** NALOGA-95: steje prehode v »deluje« (nova prijava po potekli): izlocitev Vertexa v verigi preklopa velja do naslednjega prehoda. */
+let rodDelujoce = 0;
+
 export function zabeleziZdravjePrijave(z: ZdravjePrijave): void {
+  if (z === "deluje" && zdravje !== "deluje") rodDelujoce += 1;
   zdravje = z;
+}
+
+export function rodDelujocePrijave(): number {
+  return rodDelujoce;
 }
 
 export function zdravjePrijave(): ZdravjePrijave {

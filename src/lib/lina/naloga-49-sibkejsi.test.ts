@@ -11,7 +11,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import * as pogovor from "./asistent-pogovor.server.ts";
 import { setupOwner } from "./auth.server.ts";
-import { pocistiDnevnikIzbire, stanjeIzbire } from "./izbira-mozganov.server.ts";
+import { nastaviPonovitevZaPreizkus, pocistiDnevnikIzbire, stanjeIzbire } from "./izbira-mozganov.server.ts";
+import { pocistiIzlocitve } from "./preklop-ponudnikov.ts";
 import { saveBrain } from "./keys.server.ts";
 import { nastaviToplePovezave } from "./povezave.server.ts";
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
@@ -37,6 +38,8 @@ beforeEach(() => {
   nastaviToplePovezave(false);
   nastaviOgrevanjeZaPreizkus(async () => {});
   pocistiDnevnikIzbire();
+  pocistiIzlocitve();
+  nastaviPonovitevZaPreizkus(0);
   zahtevki = [];
   odziv = (z) => ok(z.gostitelj);
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -90,7 +93,8 @@ describe("naloga 49 tocka 2: »Da, uporabi sibkejsega«", () => {
     assert.ok(r.sibkejsi?.id && /^[0-9a-f]{32}$/.test(r.sibkejsi.id), JSON.stringify(r.sibkejsi));
     assert.match(r.sibkejsi!.model, /Gemini|gemini/);
     assert.match(r.sporocilo, /Da, uporabi šibkejšega/);
-    assert.deepEqual(zahtevki.map((z) => z.gostitelj), ["api.anthropic.com"], "brez klika ni klica sibkejsemu");
+    // NALOGA-95: prehodna napaka (429) dobi eno kratko ponovitev pri istem kljucu
+    assert.deepEqual(zahtevki.map((z) => z.gostitelj), ["api.anthropic.com", "api.anthropic.com"], "brez klika ni klica sibkejsemu");
     assert.ok(!JSON.stringify(r.zgodovina).includes(r.sibkejsi!.id));
     for (const p of await vseDatoteke(dir)) assert.ok(!(await readFile(p, "latin1")).includes(r.sibkejsi!.id), p);
   });

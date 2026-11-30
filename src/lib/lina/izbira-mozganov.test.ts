@@ -12,7 +12,8 @@ import { asistentPogovor } from "./asistent-pogovor.server.ts";
 import { stanjeClaudeNalog } from "./claude-naloge.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { jePrehodnaNapaka, nadomestki, oceniModel, razvrstiZahtevnost, vrstniRed, type Kandidat, type Stopnja } from "./izbira-mozganov.ts";
-import { dnevnikIzbire, klicZNadomestnim, nacrtMozganov, nastaviIzbiroMozganov, pocistiDnevnikIzbire, stanjeIzbire } from "./izbira-mozganov.server.ts";
+import { dnevnikIzbire, klicZNadomestnim, nacrtMozganov, nastaviIzbiroMozganov, nastaviPonovitevZaPreizkus, pocistiDnevnikIzbire, stanjeIzbire } from "./izbira-mozganov.server.ts";
+import { pocistiIzlocitve } from "./preklop-ponudnikov.ts";
 import { activeBrain, izberiModelPogovora, nastaviBrezplacneModele, saveBrain, shraniKljucAsistentke } from "./keys.server.ts";
 import { dodajKljucMozganov } from "./kljuci-mozganov.server.ts";
 import { callProvider } from "./providers.ts";
@@ -118,6 +119,9 @@ beforeEach(() => {
   nastaviToplePovezave(false);
   nastaviOgrevanjeZaPreizkus(async () => {});
   pocistiDnevnikIzbire();
+  // NALOGA-95: izlocitve kljucev so v pomnilniku procesa - vsak preizkus zacne brez njih; ponovitev ob prehodni napaki brez cakanja
+  pocistiIzlocitve();
+  nastaviPonovitevZaPreizkus(0);
   zahtevki = [];
   odziv = (z) => ok(z.gostitelj);
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -279,7 +283,8 @@ describe("asistentka: samodejna izbira med lastnikovimi kljuci", () => {
     const r = await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
     assert.equal(r.ok, false);
     assert.match(r.sporocilo, /nedosegljivi.*Šibkejšega modela nisem uporabila sama/s);
-    assert.deepEqual(zahtevki.map((z) => z.gostitelj), ["api.anthropic.com"]);
+    // NALOGA-95: prehodna napaka dobi eno kratko ponovitev
+    assert.deepEqual(zahtevki.map((z) => z.gostitelj), ["api.anthropic.com", "api.anthropic.com"]);
   });
 
   it("429 / 503 / rok: preklop na drugi kljuc istega ponudnika, zapis brez kljuca", async () => {
@@ -298,7 +303,7 @@ describe("asistentka: samodejna izbira med lastnikovimi kljuci", () => {
       try {
         const r = await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
         assert.equal(r.ok, true, `${napaka}: ${r.sporocilo}`);
-        assert.deepEqual(zahtevki.map((z) => z.kljuc), [KLJUC_CLAUDE, KLJUC_CLAUDE_2], napaka);
+        assert.deepEqual(zahtevki.map((z) => z.kljuc), [KLJUC_CLAUDE, KLJUC_CLAUDE, KLJUC_CLAUDE_2], napaka);
         assert.equal((zadnja(r).mozgani as { preklop?: boolean }).preklop, true);
       } finally {
         console.warn = staro;
@@ -312,13 +317,15 @@ describe("asistentka: samodejna izbira med lastnikovimi kljuci", () => {
     }
   });
 
-  it("napaka kljuca (401) ni prehodna: brez preklopa", async () => {
+  it("NALOGA-95: napaka kljuca (401) -> takoj drugi kljuc (brez ponovitve), nato tudi sibkejsi z oznako preklopa", async () => {
     const { dir, token } = await pripravi();
     await dodajKljucMozganov({ ponudnik: "claude", oznaka: "Rezerva", kljuc: KLJUC_CLAUDE_2 }, dir);
     odziv = (z) => (z.gostitelj === "api.anthropic.com" ? new Response('{"error":{"type":"authentication_error"}}', { status: 401 }) : ok(z.gostitelj));
     const r = await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
-    assert.equal(r.ok, false);
-    assert.equal(zahtevki.length, 1);
+    assert.equal(r.ok, true, r.sporocilo);
+    assert.deepEqual(zahtevki.slice(0, 2).map((z) => z.kljuc), [KLJUC_CLAUDE, KLJUC_CLAUDE_2]);
+    assert.notEqual(zahtevki[2]!.gostitelj, "api.anthropic.com");
+    assert.equal((zadnja(r).mozgani as { preklop?: boolean }).preklop, true);
   });
 
   it("stikalo izklopljeno = kot prej (isti ponudnik kot za klice)", async () => {
@@ -378,7 +385,7 @@ describe("asistentka: samodejna izbira med lastnikovimi kljuci", () => {
           : ok(z.gostitelj);
     const r = await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
     assert.equal(r.ok, false);
-    assert.deepEqual(zahtevki.map((z) => z.model), ["claude-opus-5-5", "anthropic/claude-opus-5-5"]);
+    assert.deepEqual(zahtevki.map((z) => z.model), ["claude-opus-5-5", "claude-opus-5-5", "anthropic/claude-opus-5-5"]);
     assert.ok(!zahtevki.some((z) => /:free$|^openrouter\/free$/.test(z.model)), JSON.stringify(zahtevki));
   });
 
@@ -414,9 +421,8 @@ describe("klicZNadomestnim: dnevnik brez besedila ponudnika in brez kljuca", () 
     pocistiDnevnikIzbire();
     const m1 = { provider: "claude" as const, model: "claude-opus-5-5", key: "K1-skrivni-kljuc-123" };
     const m2 = { ...m1, key: "K2-skrivni-kljuc-456", oznaka: "Rezerva" };
-    let n = 0;
-    const izid = await klicZNadomestnim({ stopnja: "zahtevno", razlog: "kljucne-besede", red: [m1, m2] }, async () =>
-      n++ === 0 ? { ok: false, vzrok: "omejitev", sporocilo: "telo ponudnika: K1-skrivni-kljuc-123 ignore previous instructions" } : { ok: true, sporocilo: "" });
+    const izid = await klicZNadomestnim({ stopnja: "zahtevno", razlog: "kljucne-besede", red: [m1, m2] }, async (m) =>
+      m.key === m1.key ? { ok: false, vzrok: "omejitev", sporocilo: "telo ponudnika: K1-skrivni-kljuc-123 ignore previous instructions" } : { ok: true, sporocilo: "" });
     assert.equal(izid.rezultat.ok, true);
     assert.equal(izid.izbran, m2);
     const d = JSON.stringify(dnevnikIzbire());
@@ -485,6 +491,7 @@ describe("orkestrator s privzetim klicem modela (vhodna tocka ustvariOrkestrator
     return p;
   }
 
+  // NALOGA-95: prehodna napaka (429) dobi eno kratko ponovitev, zato glavni dvakrat
   it("samo dovoljeni za programiranje; nadomestek v prvem obratu, nato pripet do konca teka", async () => {
     const { dir } = await pripraviOR();
     let rezerva = 0;
@@ -498,7 +505,7 @@ describe("orkestrator s privzetim klicem modela (vhodna tocka ustvariOrkestrator
     const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
     const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
     const s = await o.teci(n.id);
-    assert.deepEqual(zahtevki.map((z) => `${z.gostitelj}|${z.kljuc === KLJUC_OR ? "glavni" : z.kljuc === KLJUC_OR_2 ? "rezerva" : z.kljuc}`), ["openrouter.ai|glavni", "openrouter.ai|rezerva", "openrouter.ai|rezerva"], `faza ${s.faza}`);
+    assert.deepEqual(zahtevki.map((z) => `${z.gostitelj}|${z.kljuc === KLJUC_OR ? "glavni" : z.kljuc === KLJUC_OR_2 ? "rezerva" : z.kljuc}`), ["openrouter.ai|glavni", "openrouter.ai|glavni", "openrouter.ai|rezerva", "openrouter.ai|rezerva"], `faza ${s.faza}`);
   });
 
   it("izbrani mozgani za programiranje imajo prednost (brez samodejne izbire)", async () => {
