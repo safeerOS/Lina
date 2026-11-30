@@ -12,8 +12,8 @@
  */
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, readlink, realpath, rename, rm, statfs, writeFile } from "node:fs/promises";
+import { createReadStream, existsSync } from "node:fs";
+import { cp, lstat, mkdir, readdir, readFile, readlink, realpath, rename, rm, statfs, writeFile } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
@@ -22,11 +22,25 @@ import ZAKLEP from "./omniroute-zaklep.json" with { type: "json" };
 import { veljavenNaslovOmniroute } from "./omniroute.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { poslusaZunajZanke, tujPoslusalec } from "./vrata-poslusalci.server.ts";
+import { kljucPlatforme } from "./platforma.server.ts";
 
 export const OMNIROUTE_RAZLICICA = "3.8.54";
 /** npm 11.21.3: sha512 iz registra (npm view npm@11.21.3 dist.integrity), preverjeno 26. 11. 2026. */
 export const NPM_PRIPET = { razlicica: "11.21.3", sha512: "5Cf+jE+XctbhH/zjOOqXC+ity7eec/Tkk4Ql38tf6w+1htp2wYPHmE4c1R1Es3DY227Ac14+SLrlYJwkBicbTg==" };
 export const REGISTER = "https://registry.npmjs.org";
+/**
+ * Naloga 96 (R3-7): `playwright install` prenese brskalnik brez preverbe vsote (Playwright je ne objavi). Po namestitvi Lina preveri
+ * odtis drevesa (odtisDrevesa) mape brskalnika revizije iz browsers.json playwright-core te razlicice; neujemanje = mapa odstranjena,
+ * namestitev ni koncana. Odtis linux-x64: namestitev Line 28. 11. 2026 s cdn.playwright.dev (287 datotek), primerjan z neodvisnim
+ * izracunom v Pythonu; uradne vsote ni, zato je to odtis ob prvi namestitvi, ne potrdilo izdajatelja.
+ */
+export const BRSKALNIK_PRIPET = {
+  playwright: "1.62.1",
+  mapa: "chromium_headless_shell-1234",
+  odtisi: { "linux-x64": "96473b25141c74f98d79a19ffffd0be87ec0c3e3965d26226ec55e59b007cb7c" } as Readonly<Record<string, string>>,
+};
+/** Oznake, ki jih Playwright zapise po razsiritvi (niso del arhiva). */
+const OZNAKE_PLAYWRIGHT = new Set(["INSTALLATION_COMPLETE", "DEPENDENCIES_VALIDATED"]);
 export const VRATA_OMNIROUTE = 20128;
 const MAPA = "omniroute";
 const OZNAKA = "lina-namestitev.json";
@@ -64,6 +78,8 @@ export type Odvisnosti = {
   rokOdgovoraMs: number;
   prostor: (dir: string) => Promise<number>;
   npm: { razlicica: string; sha512: string };
+  /** Naloga 96 (R3-7): mapa brskalnika pod brskalniki/ in pricakovan odtis drevesa; odtis null = platforma brez pripetega odtisa. */
+  brskalnik?: { mapa: string; odtis: string | null };
   /** Naloga 87 (R3-4, R3-17): kdo posluša na vratih (privzeto /proc/net na Linuxu; preizkus: nadomestek). */
   vrataDrzi?: { tuj: (vrata: number) => Promise<boolean>; zunajZanke: (vrata: number) => Promise<boolean> };
 };
@@ -82,7 +98,34 @@ export function privzeteOdvisnosti(): Odvisnosti {
       return s.bavail * s.bsize;
     },
     npm: NPM_PRIPET,
+    // shortcut: odtis je pripet samo za linux-x64 (izmerjen); win32-x64 brez odtisa namesti brez preverbe kot prej - dodaj odtis z
+    // namestitve na testnem PC (Windows), ko bo izmerjen, sicer bi napacen odtis vsem uporabnikom onemogocil brezplacne modele
+    brskalnik: { mapa: BRSKALNIK_PRIPET.mapa, odtis: BRSKALNIK_PRIPET.odtisi[kljucPlatforme()] ?? null },
   };
+}
+
+/**
+ * Odtis drevesa: SHA-256 nad urejenimi vrsticami »relativna/pot<TAB>sha256 vsebine« vseh navadnih datotek (oznake Playwrighta na vrhu
+ * izvzete). Povezava ali posebna datoteka = napaka (arhiv brskalnika jih nima).
+ */
+export async function odtisDrevesa(mapa: string): Promise<string> {
+  const vrstice: string[] = [];
+  const pojdi = async (rel: string): Promise<void> => {
+    for (const ime of await readdir(rel ? path.join(mapa, rel) : mapa)) {
+      const r = rel ? `${rel}/${ime}` : ime;
+      if (!rel && OZNAKE_PLAYWRIGHT.has(ime)) continue;
+      const st = await lstat(path.join(mapa, r));
+      if (st.isDirectory()) await pojdi(r);
+      else if (st.isFile()) {
+        const h = createHash("sha256");
+        for await (const kos of createReadStream(path.join(mapa, r))) h.update(kos as Buffer);
+        vrstice.push(`${r}\t${h.digest("hex")}\n`);
+      } else throw new Error(`Nepricakovana datoteka v brskalniku: ${r}`);
+    }
+  };
+  await pojdi("");
+  vrstice.sort();
+  return createHash("sha256").update(vrstice.join("")).digest("hex");
 }
 
 type Skrivnosti = { geslo: string; jwt: string; apiKeySecret: string; storageKey: string; kljuc?: string };
@@ -456,6 +499,14 @@ async function namestiDatoteke(root: string, odv: Odvisnosti, nastavi: (k: Korak
     shell: false,
   }));
   if ((await pocakaj(pw, 15 * 60_000)) !== 0) throw new NapakaNamestitve("Namestitev brskalnika za brezplačne modele ni uspela. Poskusite znova.");
+  if (odv.brskalnik?.odtis) {
+    const mapaB = path.join(koren, "brskalniki", odv.brskalnik.mapa);
+    if ((await odtisDrevesa(mapaB).catch(() => null)) !== odv.brskalnik.odtis) {
+      // mapa pod korenom z oznako Line (namestila jo je ta namestitev); rm ne sledi povezavam
+      await rm(mapaB, { recursive: true, force: true });
+      throw new NapakaNamestitve("Prenesen brskalnik za brezplačne modele se ne ujema s pričakovano vsoto in je odstranjen. Poskusite znova.");
+    }
+  }
   const dist = path.join(app, "node_modules", "omniroute", "dist");
   if (!existsSync(dist)) throw new NapakaNamestitve("Namestitev OmniRoute ni popolna.");
   // Namesto postinstall (ne tece): isto kot ensureStandaloneRuntimePackages v omniroute/scripts/build/postinstall.mjs.

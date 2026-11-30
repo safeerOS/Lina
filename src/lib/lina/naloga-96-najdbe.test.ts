@@ -19,6 +19,8 @@ import { pripraviKanal } from "./kanal-claude.server.ts";
 import type { Izvajalec } from "./asistent.server.ts";
 import { POT_STANJA, izberiRacunalnikZaNalogo, dodajAliPosodobiRacunalnik, normirajOdtis, preveriStanjeOddaljenegaRacunalnika, type SeznanjenRacunalnik } from "./racunalniki-mreza.server.ts";
 import type { KljucReleja } from "./rele-lina.server.ts";
+import { BRSKALNIK_PRIPET, odtisDrevesa, privzeteOdvisnosti } from "./omniroute-namestitev.server.ts";
+import { kljucPlatforme } from "./platforma.server.ts";
 
 const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const praviFetch = globalThis.fetch;
@@ -331,5 +333,43 @@ describe("R1-9a: preverba stanja oddaljenega racunalnika (podpis, pripet odtis)"
       preveriOddaljenega: async () => ({ dosegljiv: true }),
     });
     assert.equal(izbira.cilj, "lokalno");
+  });
+});
+
+describe("R3-7: brskalnik za brezplacne modele s pripetim odtisom", () => {
+  it("pripet odtis velja za playwright iz zaklepa OmniRoute in revizijo iz browsers.json te razlicice", () => {
+    const zaklep = JSON.parse(readFileSync(path.join(KOREN, "src/lib/lina/omniroute-zaklep.json"), "utf8")) as { packages: Record<string, { version?: string }> };
+    assert.equal(zaklep.packages["node_modules/playwright"]?.version, BRSKALNIK_PRIPET.playwright);
+    assert.equal(zaklep.packages["node_modules/playwright-core"]?.version, BRSKALNIK_PRIPET.playwright);
+    assert.equal(BRSKALNIK_PRIPET.playwright, "1.62.1");
+    assert.equal(BRSKALNIK_PRIPET.mapa, "chromium_headless_shell-1234"); // browsers.json playwright-core 1.62.1: revision 1234
+    assert.match(BRSKALNIK_PRIPET.odtisi["linux-x64"]!, /^[0-9a-f]{64}$/);
+  });
+
+  it("privzete odvisnosti preverijo brskalnik na linux-x64; platforma brez odtisa ga ne preverja", () => {
+    const b = privzeteOdvisnosti().brskalnik;
+    assert.equal(b?.mapa, "chromium_headless_shell-1234");
+    assert.equal(b?.odtis, BRSKALNIK_PRIPET.odtisi[kljucPlatforme()] ?? null);
+  });
+
+  it("odtisDrevesa: vsebina in imena stejejo, oznake Playwrighta ne; povezava je napaka", async () => {
+    const m = await mkdtemp(path.join(tmpdir(), "lina-n96-br-"));
+    await mkdir(path.join(m, "chrome"));
+    await writeFile(path.join(m, "chrome", "a.txt"), "lazni brskalnik");
+    const pricakovan = createHash("sha256").update(`chrome/a.txt\t${createHash("sha256").update("lazni brskalnik").digest("hex")}\n`).digest("hex");
+    assert.equal(await odtisDrevesa(m), pricakovan);
+    await writeFile(path.join(m, "INSTALLATION_COMPLETE"), "");
+    await writeFile(path.join(m, "DEPENDENCIES_VALIDATED"), "");
+    assert.equal(await odtisDrevesa(m), pricakovan);
+    await writeFile(path.join(m, "chrome", "b.so"), "");
+    assert.notEqual(await odtisDrevesa(m), pricakovan);
+    await symlink("/etc/hostname", path.join(m, "chrome", "c"));
+    await assert.rejects(odtisDrevesa(m));
+  });
+
+  it("odtis linux-x64 se ujema z namescenim brskalnikom, ce je na tem racunalniku (sicer preskok z razlogom)", async (t) => {
+    const mapa = path.join(process.env.LINA_N96_BRSKALNIK ?? "", BRSKALNIK_PRIPET.mapa);
+    if (!process.env.LINA_N96_BRSKALNIK || !existsSync(mapa)) return t.skip("ni namescenega brskalnika (LINA_N96_BRSKALNIK)");
+    assert.equal(await odtisDrevesa(mapa), BRSKALNIK_PRIPET.odtisi["linux-x64"]);
   });
 });
