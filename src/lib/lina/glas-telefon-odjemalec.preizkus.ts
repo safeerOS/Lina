@@ -90,7 +90,11 @@ export class Odjemalec {
     return z ? (z.podatki.length >= 2 ? z.podatki.readUInt16BE(0) : 1005) : null;
   }
   async cakajZaprtje(ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
-    await Promise.race([this.zaprtoKoncno, premor(ms).then(() => { throw new Error("povezava ni bila zaprta"); })]);
+    // NALOGA-109c: casovnik roka pobrisi po uspehu, sicer drzi proces preizkusa se ms (30 s) po zaprtju
+    let t: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([this.zaprtoKoncno, new Promise<never>((_, z) => { t = setTimeout(() => z(new Error("povezava ni bila zaprta")), ms); })]);
+    } finally { clearTimeout(t); }
   }
   zapri(): void { this.v.destroy(); }
 }
@@ -113,7 +117,8 @@ export async function odpri(z: { vrata: number; cert: string; odtis: string }, o
   let zahteva = `${o.metoda ?? "GET"} ${o.pot ?? POT_TELEFON} HTTP/1.1\r\n`;
   for (const [k, vr] of Object.entries(glave)) if (vr !== undefined) zahteva += `${k}: ${vr}\r\n`;
   v.write(zahteva + "\r\n");
-  await Promise.race([caka(() => od.odziv !== null || od.zaprta), premor(4000)]);
+  // NALOGA-109c: brez stenskega roka 4 s (pod obremenitvijo je vrnil odjemalca brez odziva); caka vrze napako po skupnem roku
+  await caka(() => od.odziv !== null || od.zaprta);
   return od;
 }
 export const odpriWs = async (z: { vrata: number; cert: string; odtis: string }, o: Parameters<typeof odpri>[1] = {}): Promise<Odjemalec> => {

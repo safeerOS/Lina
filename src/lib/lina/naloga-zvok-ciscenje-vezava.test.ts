@@ -211,7 +211,7 @@ async function zvokVLive(nastavitve: Partial<NastavitveMosta>): Promise<Buffer> 
   return Buffer.concat(deli);
 }
 
-describe("LiveMost: zvok klicatelja (Twilio media; SIP gre prek istega mosta)", { timeout: 30000 }, () => {
+describe("LiveMost: zvok klicatelja (Twilio media; SIP gre prek istega mosta)", { timeout: 4 * ROK_CAKANJA_PREIZKUSA_MS }, () => {
   const okvirji = vOkvirje(hrup).slice(0, 120);
 
   it("privzeto (nastavitev brez polja) se cisti", async () => {
