@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { nastaviToplePovezave } from "./povezave.server.ts";
-import { klicPoVerigi, NAPAK_DO_ODKLOPA, pocistiIzlocitve, stanjeNedelujocega, vrstaNapake, zabeleziIzidModela, type IzidKlica } from "./preklop-ponudnikov.ts";
+import { klicPoVerigi, NAPAK_DO_ODKLOPA, nastaviUroPreklopa, ODKLOP_MS, pocistiIzlocitve, preskociNedelujocega, stanjeNedelujocega, vrstaNapake, zabeleziIzidModela, type IzidKlica } from "./preklop-ponudnikov.ts";
 import { callProvider, vzrokNapake } from "./providers.ts";
 
 const praviFetch = globalThis.fetch;
@@ -65,5 +65,30 @@ describe("CR10 / A5: prevelik vhod ne oznaci modela kot nedelujocega (kratko spo
     const izid = await klicPoVerigi([m], async () => (klicev++, { ok: true }), { ponovitevMs: 0, namen: "pogovor" });
     assert.equal(klicev, 1);
     assert.equal(izid?.rezultat.ok, true);
+  });
+});
+
+describe("CR9 / CR8 / A9: niz zaporednih napak in rezervacija sonde", () => {
+  afterEach(() => nastaviUroPreklopa(null));
+  it("CR9: rok, zavrnitev dnevne meje, rok -> ni dveh ZAPOREDNIH napak, model ni nedelujoc", () => {
+    const m: M = { provider: "claude", model: "claude-sonnet-5-5" };
+    zabeleziIzidModela("pogovor", m, { ok: false, sporocilo: "The operation was aborted due to timeout" });
+    zabeleziIzidModela("pogovor", m, { ok: false, sporocilo: "Dosežena je dnevna meja porabe.", vzrok: "meja-porabe" });
+    zabeleziIzidModela("pogovor", m, { ok: false, sporocilo: "The operation was aborted due to timeout" });
+    assert.equal(stanjeNedelujocega("pogovor", m), null);
+  });
+  it("CR8/A9: sonda, ki konca z napako dostopa ali drugo napako, sprosti rezervacijo (model ni nedelujoc se 5 min)", () => {
+    let zdaj = 1_000_000;
+    nastaviUroPreklopa(() => zdaj);
+    for (const koncna of [{ ok: false, sporocilo: "Ključ ni veljaven (401).", vzrok: "kljuc" }, { ok: false, sporocilo: "Ponudnik je zavrnil klic (400)." }]) {
+      const m: M = { provider: "openai", model: `gpt-5-${koncna.vzrok ?? "drugo"}` };
+      for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("pogovor", m, { ok: false, sporocilo: "Ponudnik je zavrnil klic (503)." });
+      zdaj += ODKLOP_MS + 1;
+      assert.equal(preskociNedelujocega("pogovor", m), false, "sonda");
+      assert.notEqual(stanjeNedelujocega("pogovor", m), null, "kontrola: med sondo je oznacen");
+      zabeleziIzidModela("pogovor", m, koncna);
+      assert.equal(stanjeNedelujocega("pogovor", m), null, koncna.sporocilo);
+      assert.equal(preskociNedelujocega("pogovor", m), false);
+    }
   });
 });

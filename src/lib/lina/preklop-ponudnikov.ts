@@ -291,7 +291,11 @@ export function zabeleziIzidModela(namen: NamenKlica, m: Kandidat, r: IzidKlica)
   }
   // samo rok, 5xx in 429 (omejitev); dostop ureja izlocitev, meja porabe in druge napake niso »model ne dela«
   // NALOGA-100c CR10/A5: prevelik vhod je lastnost ZAHTEVE (kratko sporocilo isti model doseze) - veriga preklopi (A6), zdravje ne steje
-  if (vrstaNapake(r) !== "prehodna" || r.vzrok === "vhod" || JE_PREVELIK_VHOD.test(r.sporocilo ?? "")) return;
+  // NALOGA-100c CR9/CR8/A9: koncan obrat, ki ne steje, prekine niz zaporednih napak IN sprosti rezervacijo sonde (dostop ureja izlocitev)
+  if (vrstaNapake(r) !== "prehodna" || r.vzrok === "vhod" || JE_PREVELIK_VHOD.test(r.sporocilo ?? "")) {
+    zdravjeModelov.delete(k);
+    return;
+  }
   const z = zdravjeModelov.get(k) ?? { zaporedne: 0 };
   z.zaporedne++;
   if (z.zaporedne >= NAPAK_DO_ODKLOPA) Object.assign(z, { od: ura(), poskus: undefined, vzrok: razlogNapakeModela(r), vzrokEn: razlogNapakeModela(r, true) });
