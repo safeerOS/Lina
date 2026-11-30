@@ -335,6 +335,12 @@ describe("naloga 97d/7: Grok v ozadju vidi iz ~/.grok samo seznam dovoljenih (pr
     writeFileSync(path.join(g, "grove", "pin.json"), "GROVE");
     mkdirSync(path.join(g, "sessions", "druga-mapa"), { recursive: true });
     writeFileSync(path.join(g, "sessions", "druga-mapa", "s.json"), "STARA-SEJA");
+    // program pod ~/.grok (kot grok 1.0.13: downloads/grok-linux-x86_64); soseda v isti mapi ne sme biti vidna (drugi slepi krog #6)
+    mkdirSync(path.join(g, "downloads"), { recursive: true });
+    writeFileSync(path.join(g, "downloads", "grok-linux-x86_64"), "PROGRAM");
+    writeFileSync(path.join(g, "downloads", "star-prenos.bin"), "STAR-PRENOS");
+    const najdi = e.o.najdi!;
+    e.o.najdi = (p) => (p === "grok" ? path.join(g, "downloads", "grok-linux-x86_64") : najdi(p));
     const s = await e.ukaz({ ukaz: "dodeli", agent: "grok-ozadje", mapa: e.projekt, besedilo: "Dodaj funkcijo vsota.", pogoj: "zdaj" });
     const z = s.naloge[0]!;
     const { ukaz } = e.ozadje[0]!;
@@ -344,10 +350,10 @@ describe("naloga 97d/7: Grok v ozadju vidi iz ~/.grok samo seznam dovoljenih (pr
     const kontrola = sh("echo TECE");
     if (/setting up uid map|Operation not permitted|No permissions to creating new namespace/i.test(kontrola.stderr)) return t.skip(`bwrap brez imenskih prostorov: ${kontrola.stderr.trim()}`);
     assert.equal(kontrola.stdout.trim(), "TECE", kontrola.stderr);
-    for (const [p, v] of [["auth.json", "ZETON-PRIJAVE"], ["config.toml", "NASTAVITVE"], ["bundled/a.md", "BUNDLED"]] as const) {
+    for (const [p, v] of [["auth.json", "ZETON-PRIJAVE"], ["config.toml", "NASTAVITVE"], ["bundled/a.md", "BUNDLED"], ["downloads/grok-linux-x86_64", "PROGRAM"]] as const) {
       assert.equal(sh(`cat '${path.join(g, p)}'`).stdout, v, `${p} mora biti berljiv (Grok brez prijave ne dela - meritev M1/M3)`);
     }
-    for (const p of ["agent_id", "worktrees.db", "grove/pin.json", "sessions/druga-mapa/s.json"]) {
+    for (const p of ["agent_id", "worktrees.db", "grove/pin.json", "sessions/druga-mapa/s.json", "downloads/star-prenos.bin"]) {
       const r = sh(`cat '${path.join(g, p)}' 2>/dev/null; true`);
       assert.equal(r.stdout, "", `${p} je viden v peskovniku: ${r.stdout}`);
     }
