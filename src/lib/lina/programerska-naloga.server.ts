@@ -150,12 +150,20 @@ export function razberiDatoteke(odgovor: string): Array<{ ime: string; vsebina: 
   return izid;
 }
 
-/** Zapis ene datoteke v omejeno mapo; ime brez map, cilj ni povezava, mapa se ni zamenjana (vsak zapis znova). */
-export async function zapisiVMapo(mapa: string, ime: string, vsebina: string): Promise<string | null> {
+/** Identiteta preverjene mape (NALOGA-100c CR13): ista pot z DRUGO mapo (dev/ino) ni vec preverjena mapa. */
+export type IdentitetaMape = { dev: number; ino: number };
+
+/**
+ * Zapis ene datoteke v omejeno mapo; ime brez map, cilj ni povezava, mapa se ni zamenjana (vsak zapis znova; z [id] tudi ne z drugo
+ * pravo mapo na isti poti). shortcut: preverba in odprtje sta dva klica (Node nima openat); okno je ozko, peskovnik mape ne more zamenjati
+ * (nadmapa ni v peskovniku) - nadgradnja ob razpolozljivem openat ali O_BENEATH.
+ */
+export async function zapisiVMapo(mapa: string, ime: string, vsebina: string, id?: IdentitetaMape): Promise<string | null> {
   if (!IME_DATOTEKE.test(ime) || ime.includes("..")) return `ime »${ime.slice(0, 80)}« ni dovoljeno (samo ime brez map, končnice ts/js/json/md)`;
   if (vsebina.length > NAJVEC_ZNAKOV_DATOTEKE) return `datoteka ${ime} je prevelika`;
   const sm = await lstat(mapa).catch(() => null);
   if (!sm?.isDirectory() || sm.isSymbolicLink() || (await realpath(mapa).catch(() => null)) !== mapa) return "delovna mapa je bila zamenjana";
+  if (id && (sm.dev !== id.dev || sm.ino !== id.ino)) return "delovna mapa je bila zamenjana";
   const cilj = path.join(mapa, ime);
   const st = await lstat(cilj).catch(() => null);
   if (st && !st.isFile()) return `${ime} ni navadna datoteka (povezava ali mapa)`;
@@ -223,6 +231,9 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
   let povratna = "";
   let zadnji: ReturnType<typeof povzetekPreizkusov> & { izpis: string; koda: number; datotek: number } = { preizkusov: 0, uspelih: 0, padlih: 0, uspelo: false, brezPreizkusov: [], izpis: "", koda: -1, datotek: 0 };
   let obratov = 0;
+  // NALOGA-100c CR13: identiteta mape ob zacetku; vsak zapis jo preveri
+  const zacetna = await lstat(mapa).catch(() => null);
+  const id: IdentitetaMape | undefined = zacetna?.isDirectory() ? { dev: zacetna.dev, ino: zacetna.ino } : undefined;
   // NALOGA-100c A17: peskovnik, ki se ne zazene, ne porabi obratov modela (napaka bwrap ni padec preizkusa)
   let ustavljeno: string | null = preveri ? await preveri() : null;
   for (let obrat = 1; obrat <= meja && !ustavljeno; obrat++) {
@@ -244,7 +255,7 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
     }
     let napaka: string | null = null;
     for (const d of nove.slice(0, NAJVEC_DATOTEK)) {
-      napaka = await zapisiVMapo(mapa, d.ime, d.vsebina);
+      napaka = await zapisiVMapo(mapa, d.ime, d.vsebina, id);
       if (napaka) break;
       datoteke.set(d.ime, d.vsebina);
     }

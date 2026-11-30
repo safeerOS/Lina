@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -285,6 +285,30 @@ describe("NALOGA-100c: zaznava poti in jezika", () => {
     assert.equal(zaznajProgramerskoNalogo("Napiši Python modul in preizkuse z node:test."), null);
     assert.deepEqual(zaznajProgramerskoNalogo("Napiši TypeScript modul (ne Python) in preizkuse z node:test."), { mapa: null });
     assert.deepEqual(zaznajProgramerskoNalogo("Napiši funkcijo vsota in preizkuse z node:test."), { mapa: null }, "kontrola: brez drugega jezika node:test pomeni JS/TS");
+  });
+});
+
+describe("NALOGA-100c CR13: zapisi vezani na mapo, ki je prestala preverbo", () => {
+  it("mapa, zamenjana z DRUGO pravo mapo na isti poti (med obratoma), ustavi nalogo; v zamenjavo se nic ne zapise", async () => {
+    const dom = mkdtempSync(path.join(KOREN, "cr13-"));
+    const p = await pripraviMapo({ mapa: `${dom}/naloga` }, { dom, meje: { prepovedane: [], podatki: path.join(dom, "podatki") } });
+    assert.ok(p.ok);
+    const mapa = p.ok ? p.mapa : "";
+    let obrat = 0;
+    const izid = await izvediProgramerskoNalogo(KRATKA, mapa, {
+      model: async () => ({ ok: true, text: bloki(true) }),
+      zazeni: async (m, d) => {
+        const z = await nodeTest(m, d);
+        if (obrat++ === 0) {
+          renameSync(m, `${m}-stara`);
+          mkdirSync(m);
+        }
+        return z;
+      },
+    });
+    assert.equal(izid.uspelo, false);
+    assert.match(izid.besedilo, /Ustavljeno: delovna mapa je bila zamenjana/, izid.besedilo);
+    assert.deepEqual(readdirSync(mapa), [], "v zamenjano mapo ni nic zapisano");
   });
 });
 
