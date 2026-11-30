@@ -669,6 +669,8 @@ async function nadgradi(root: string, odv: Odvisnosti, k: Koncano, nastavi: (k: 
     const modeli = await seznamModelov(odv, naslovLokalnega(odv.vrata), kljuc);
     if (!modeli || modeli.length === 0) throw new NapakaNamestitve("brez seznama modelov");
     if (!sk.kljuc) novKljuc = { ...sk, kljuc };
+    // CodeRabbit 97d #6: neuspel zapis oznake gre v povratek (sicer bi nova stregla, ponovni zagon pa izbral staro in nova bila izbrisana)
+    await zapisiKoncano(koren, nova);
   } catch {
     await ustaviOmniroute();
     await pocistiRezo(koren, nova);
@@ -677,7 +679,6 @@ async function nadgradi(root: string, odv: Odvisnosti, k: Koncano, nastavi: (k: 
     await writeFile(path.join(koren, NEUSPELA), `${OZNAKA_ZAKLEPA}\n`).catch(() => undefined);
     throw new NapakaNamestitve("Nova različica OmniRoute se ni odzvala, zato Lina še naprej uporablja prejšnjo (ostala je nameščena).");
   }
-  await zapisiKoncano(koren, nova);
   if (novKljuc) await zapisiSkrivnosti(root, novKljuc).catch(() => undefined);
   await rm(path.join(koren, NEUSPELA), { force: true }).catch(() => undefined);
   // slepi pregled 97d #4: preklop je ze zapisan; neuspelo brisanje (Windows EBUSY) ni napaka, ostanek pobere naslednja nadgradnja

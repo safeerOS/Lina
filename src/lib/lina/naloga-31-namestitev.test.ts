@@ -733,6 +733,20 @@ describe("naloga 97e: najdbe CodeRabbita nadgradnje OmniRoute", () => {
     await odstraniOmniroute(n.token, n.dir);
   });
 
+  it("#6: zapis oznake preklopa ne uspe (nova ze streze): povratek na staro, nova reza odstranjena", async () => {
+    const n = await namescenaStara97e();
+    const koren = korenOmniroute(n.dir);
+    // zapis oznake (koncano.zacasno -> koncano) pade: na poti zacasne datoteke je mapa
+    mkdirSync(path.join(koren, "koncano.zacasno"));
+    await namestiOmniroute(n.token, n.dir, odvisnosti());
+    await pocakajNamestitev();
+    const staraDist = await realpath(path.join(koren, "app", "node_modules", "omniroute", "dist"));
+    assert.equal(readFileSync(path.join(koren, "zagoni.txt"), "utf8").split("\n").filter(Boolean).at(-1), staraDist, "zadnja zagnana je stara");
+    await preveriPovratek(n, "3.8.40\n");
+    await ustaviOmniroute();
+    await odstraniOmniroute(n.token, n.dir);
+  });
+
   it("#2 kontrola: kljuca ni, nova reza ga ustvari in vrne modele -> preklop, Mozgani dobijo kljuc", async () => {
     await ustaviOmniroute();
     const n = await nova();
