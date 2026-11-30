@@ -66,6 +66,7 @@ class GeminiLiveOdjemalec(
         const val KONEC_VARNOSTNI_ROK_MS = 4000L
         /** Pocakamo, da se izgovor slovesa predvaja do konca (predvajalna vrsta), preden se klic prekine. */
         const val KONEC_PO_OBRATU_MS = 1500L
+        private val ZAVRNJENO_ROKOVANJE = Regex("'(4\\d\\d)\\b")
         const val UPORABI_CONFIG_NAMESTO_SETUP = false // uradna dokumentacija (get-started-websocket, 19. 11. 2026): vsi primeri uporabljajo "setup"
     }
 
@@ -96,6 +97,8 @@ class GeminiLiveOdjemalec(
 
     /** Naloga 93: prijava Google ni dala zetona (potek, preklic, brez omrezja); klic gre na drugo pot, uporabnik pa mora izvedeti. */
     var naNeuspehMozganov: (() -> Unit)? = null
+    /** NALOGA-113: izid poti, kot ga je dal streznik (true = setupComplete, false = zavrnjena pred njim); zdravje tajnice ga shrani. */
+    var naIzidPoti: ((PotLive, Boolean) -> Unit)? = null
     /** Ob koncu klica: zapis (ime, stevilka, podjetje, sporocilo). Aplikacija ga zapise tudi v datoteko v mapi uporabnika. */
     var naKlicZakljucen: ((ZapisKlica) -> Unit)? = null
     /** Stevilka klicatelja za naslednji klic; nastavi jo aplikacija, preden se klic zacne. */
@@ -106,6 +109,8 @@ class GeminiLiveOdjemalec(
     
     private var ws: WsPovezava? = null
     private val isClosed = AtomicBoolean(false)
+    /** NALOGA-113: stevec poskusov povezave; konec starejse vticnice ne sprozi ponovitve. */
+    private val poskusi = java.util.concurrent.atomic.AtomicLong(0)
     private val stevecSistemskih = java.util.concurrent.atomic.AtomicLong(0)
     /** Enolicen id sistemskega zapisa (dva zapisa v isti milisekundi se sicer prepiseta). */
     private fun sistemskiId() = "sys-${System.currentTimeMillis()}-${stevecSistemskih.incrementAndGet()}"
@@ -150,6 +155,7 @@ class GeminiLiveOdjemalec(
     /** Ob dvigu klica: odpre sejo z modelom vnaprej, da je ob zacetku zvoka ze pripravljena. Napaka ni usodna (nastaviIzhod zacne znova). */
     fun pripraviKlic() {
         synchronized(vhodniMutex) {
+            poskusi.incrementAndGet() // zaprtje prejsnje seje ni napaka te poti
             ws?.zapri(1000, "Nov klic")
             ws = null
             stanje = StanjePovezave.POVEZUJE
@@ -253,11 +259,16 @@ class GeminiLiveOdjemalec(
         }
 
         val cleanUrl = if (jeApiKljuc) "wss://generativelanguage.googleapis.com/...key=SKRITO" else url
+        val poskus = poskusi.incrementAndGet()
 
         val listener = object : WsPoslusalec {
+            private val koncana = AtomicBoolean(false)
+            @Volatile private var sprejeta = false
+
             override fun onOpen(povezava: WsPovezava) {
                 val sendSetup = synchronized(vhodniMutex) {
-                    if (isClosed.get() || stanje == StanjePovezave.ZAPRT) {
+                    // NALOGA-113 (slepi pregled 7b): zastarela vticnica ne sme nadomestiti tekoce
+                    if (isClosed.get() || stanje == StanjePovezave.ZAPRT || poskus != poskusi.get()) {
                         povezava.zapri(1000, "Konec klica")
                         false
                     } else {
@@ -330,11 +341,14 @@ class GeminiLiveOdjemalec(
             }
 
             override fun onText(besedilo: String) {
+                if (!sprejeta && besedilo.contains("\"setupComplete\"") && poskus == poskusi.get()) {
+                    sprejeta = true
+                    runCatching { naIzidPoti?.invoke(pot, true) }
+                }
                 obdelajSporocilo(besedilo)
             }
 
             override fun onError(napaka: Throwable) {
-                if (!isClosed.get()) izbiraPoti.neuspeh(pot)
                 val msg = napaka.message ?: napaka.javaClass.simpleName
                 val varnoSporocilo = maskirajSkrivnosti(msg)
                 dnevnik.dodaj(si.safeer.lina.samostojna.ZapisKlica(
@@ -345,9 +359,11 @@ class GeminiLiveOdjemalec(
                     povzetek = "Napaka povezave: $varnoSporocilo",
                     prepis = ""
                 ))
-                synchronized(vhodniMutex) {
-                    stanje = StanjePovezave.ZAPRT
-                }
+                // NALOGA-113: zavrnjeno rokovanje (npr. Vertex 401/403) OkHttp javi samo z onFailure, brez onClosed - prej brez ponovitve.
+                // Odgovor brez 101 = ProtocolException »...but was '403 Forbidden'« (OkHttp RealWebSocket); zavrnitev poti = 4xx razen
+                // 408/429 - 429/5xx (preobremenitev) in druge IOException (omrezje) niso trajna zavrnitev.
+                val koda = (napaka as? java.net.ProtocolException)?.message?.let { ZAVRNJENO_ROKOVANJE.find(it)?.groupValues?.get(1)?.toInt() }
+                konecVticnice(zavrnitev = koda != null && koda != 408 && koda != 429)
             }
 
             override fun onClose(koda: Int, razlog: String) {
@@ -363,13 +379,31 @@ class GeminiLiveOdjemalec(
                     povzetek = "Zaprto (koda $koda): $textRazlog",
                     prepis = ""
                 ))
-                if (!isClosed.get()) izbiraPoti.neuspeh(pot)
-                synchronized(vhodniMutex) {
-                    stanje = StanjePovezave.ZAPRT
+                // zaprtje s strani streznika pred setupComplete s 1007/1008 = pot zavrnjena (avtentikacija, projekt, model);
+                // 1001/1011/1013 (izpad, preobremenitev) niso trajna zavrnitev. Kode Googla NEPREVERJENE (NALOGA-113).
+                konecVticnice(zavrnitev = koda == 1007 || koda == 1008)
+            }
+
+            /**
+             * NALOGA-113: prvi konec TE vticnice (napaka ali zaprtje; OkHttp poklice enega, lazne fabrike oba) kaznuje pot in enkrat ponovi
+             * na naslednjo (pot v premoru -> brez zanke). Stanje POVEZUJE, ne ZAPRT: onOpen nove seje bi se sicer zaprl sam. Stara
+             * vticnica (nov poskus ali nov klic je ze tekel) ne spremeni nicesar. Zavrnitev pred setupComplete gre v zdravje (naIzidPoti).
+             */
+            private fun konecVticnice(zavrnitev: Boolean) {
+                if (!koncana.compareAndSet(false, true)) return
+                val ponovi = synchronized(vhodniMutex) {
+                    if (poskus != poskusi.get()) return // slepi pregled 7a: preverba in stanje pod isto kljucavnico
+                    val p = !isClosed.get()
+                    stanje = if (p) StanjePovezave.POVEZUJE else StanjePovezave.ZAPRT
+                    // slepi pregled 4: nadzornik 5 s v vKlic steje od zacetka ponovitve, ne od prve seje klica
+                    if (p) startTimeMs = System.currentTimeMillis()
+                    p
                 }
-                if (!isClosed.get()) {
-                    poskusiPovezavo(true)
-                }
+                if (!ponovi) return
+                if (zavrnitev && !sprejeta) runCatching { naIzidPoti?.invoke(pot, false) }
+                izbiraPoti.neuspeh(pot)
+                // slepi pregled 7d: na niti OkHttp nobena izjema ne sme uiti
+                runCatching { poskusiPovezavo(true) }
             }
         }
 
@@ -396,7 +430,8 @@ class GeminiLiveOdjemalec(
                 prepis = ""
             ))
             synchronized(vhodniMutex) {
-                stanje = StanjePovezave.ZAPRT
+                // NALOGA-113: ob ponovitvi POVEZUJE, sicer se onOpen nove seje zapre sam
+                stanje = if (!zacasnaNapaka && !isClosed.get()) StanjePovezave.POVEZUJE else StanjePovezave.ZAPRT
             }
             if (!zacasnaNapaka) poskusiPovezavo(true) // ponovitev enkrat
             else dnevnik.dodaj(si.safeer.lina.samostojna.ZapisKlica(
@@ -637,6 +672,7 @@ class GeminiLiveOdjemalec(
                 stanje != StanjePovezave.ZAPRT && !isClosed.get()
             predpripravaOd = 0L
             if (!sveza) {
+                poskusi.incrementAndGet() // NALOGA-113: namerno zaprtje stare seje ni napaka poti in ne odpre nove
                 ws?.zapri(1000, "Nov klic")
                 ws = null
                 stanje = StanjePovezave.ZAPRT

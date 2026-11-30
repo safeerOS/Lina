@@ -50,9 +50,12 @@ object TajnicaZdravje {
     private const val K_NAPAKA = "prva_napaka"
     private const val K_NADOMESTEK = "nadomestek"
     private val tece = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val znova = java.util.concurrent.atomic.AtomicBoolean(false)
     private const val K_ZADNJE = "zadnje_obvestilo"
     private const val K_ZADNJA = "zadnja_preverba"
     private const val K_GOOGLE_ROK = "google_rok"
+    private const val K_ZAVRNJEN_KLJUC = "live_zavrnjen_kljuc" // odtis kljuca, ne vrednost
+    private const val K_ZAVRNJEN_VERTEX = "live_zavrnjen_vertex"
     private const val ID_NALOGE = 9301
     private const val ID_OBVESTILA = 9301
     const val KANAL = "zdravje_tajnice"
@@ -81,7 +84,7 @@ object TajnicaZdravje {
     /** Slepi pregled n93 (3): projekt Google je shranjen - sele zdaj preverba vidi popolno prijavo in rdece izgine. */
     fun poPripravljenemProjektu(c: Context) {
         // Uspesna prijava je izmerjena veljavnost: lepljiva ZAVRNJENO + NEZNANO ne sme ohraniti rdecega (svetovalec n93).
-        shramba(c).edit().putString(K_GOOGLE, Google.VELJA.name).apply()
+        shramba(c).edit().putString(K_GOOGLE, Google.VELJA.name).remove(K_ZAVRNJEN_VERTEX).apply()
         vOzadju(c)
     }
 
@@ -112,9 +115,12 @@ object TajnicaZdravje {
     /** Ena preverba naenkrat: ce ze tece, se nova ne zacne (slepi pregled n93, 7); obIzidu tece v vsakem primeru. */
     private fun vOzadju(c: Context, obIzidu: () -> Unit = {}) {
         val ac = c.applicationContext
-        if (!tece.compareAndSet(false, true)) { obIzidu(); return }
+        // slepi pregled 113-2: zahteva med tekom (npr. druga zavrnitev poti) se ne izgubi - preverba se ponovi enkrat po koncu
+        if (!tece.compareAndSet(false, true)) { znova.set(true); obIzidu(); return }
         Thread({
-            try { runCatching { preveri(ac) }.onFailure { Log.w(TAG, "preverba", it) } } finally { tece.set(false) }
+            try {
+                do { znova.set(false); runCatching { preveri(ac) }.onFailure { Log.w(TAG, "preverba", it) } } while (znova.get())
+            } finally { tece.set(false) }
             obIzidu()
         }, "lina-zdravje").start()
     }
@@ -138,12 +144,12 @@ object TajnicaZdravje {
     fun preveri(c: Context): Stanje {
         val vertex = si.safeer.lina.asistent.SkupniKljuci.aktivniPonudnik(c) == Ponudnik.VERTEX
         val prejGoogle = runCatching { Google.valueOf(shramba(c).getString(K_GOOGLE, null) ?: "") }.getOrDefault(Google.NEZNANO)
-        // NALOGA-105: klic (Gemini Live) ima dve poti, Vertex in kljuc Gemini; prijavo Google izmerimo tudi kot nadomestek kljuca
+        // NALOGA-105/113: klic (Gemini Live) vedno najprej poskusi Vertex, nato kljuc Gemini - prijavo Google merimo neodvisno od
+        // aktivnega ponudnika asistentke, enako kot klic (osvezitev zetona, brezplacno)
         val kljucGemini = kljucGemini(c)
-        val meriGoogle = vertex || kljucGemini != Kljuc.VELJA
         val d = ZdravjeTajnice.Dejstva(
             vertex = vertex,
-            google = if (meriGoogle) ZdravjeTajnice.ohrani(prejGoogle, google(c)) else Google.NI_V_RABI,
+            google = ZdravjeTajnice.ohrani(prejGoogle, google(c)),
             googleRokMs = shramba(c).getLong(K_GOOGLE_ROK, 0L),
             kljucGemini = kljucGemini,
             adb = ZdravjeTajnice.ohrani(adb(c), sondaAdb(c)),
@@ -177,18 +183,47 @@ object TajnicaZdravje {
 
     /**
      * NALOGA-105: kljuc Gemini tako, kot ga uporabi klic (LokalniPrehodUpravljalnik, GeminiLiveOdjemalec: samo oblika kljuca Google
-     * API), in izlocitev po napaki dostopa asistentke (IzlocitveKljucev, odtis vrednosti; samo v pomnilniku procesa).
+     * API). NALOGA-113: brez izlocitev asistentke (IzlocitveKljucev) - klic jih ne bere in kljuc vseeno poskusi; izlocitev asistentke
+     * bi pokazala rdece, ceprav klic dela. Kljuc.IZLOCEN = kljuc je zavrnil streznik Live (poIzidu), do spremembe kljuca.
      */
     private fun kljucGemini(c: Context): Kljuc {
-        val v = runCatching { si.safeer.lina.asistent.SkupniKljuci.shrambaZaPonudnika(c, Ponudnik.GEMINI).preberi()?.izpostavi() }.getOrNull()
-        if (v == null || !si.safeer.lina.samostojna.live.jeKljucGoogleApi(v)) return Kljuc.NI
-        val izlocen = si.safeer.lina.samostojna.IzlocitveKljucev.jeIzlocen(Ponudnik.GEMINI.id, si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(v))
-        return if (izlocen) Kljuc.IZLOCEN else Kljuc.VELJA
+        val v = kljucGeminiVrednost(c) ?: return Kljuc.NI
+        // slepi pregled 113 (1): kljuc, ki ga je streznik Live zavrnil (pred setupComplete), je IZLOCEN do spremembe kljuca
+        return if (shramba(c).getString(K_ZAVRNJEN_KLJUC, null) == si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(v)) Kljuc.IZLOCEN else Kljuc.VELJA
+    }
+
+    private fun kljucGeminiVrednost(c: Context): String? =
+        runCatching { si.safeer.lina.asistent.SkupniKljuci.shrambaZaPonudnika(c, Ponudnik.GEMINI).preberi()?.izpostavi() }.getOrNull()
+            ?.takeIf { si.safeer.lina.samostojna.live.jeKljucGoogleApi(it) }
+
+    /**
+     * NALOGA-113: izid poti klica (GeminiLiveOdjemalec.naIzidPoti) - kar klic res dozivi, ne izlocitve asistentke. Zavrnitev takoj
+     * sprozi preverbo (rdece in obvestilo), sprejem jo pobrise. Zastavica kljuca ostane, dokler kljuca klic ne poskusi znova
+     * (pri delujocem Vertexu zdravje pove »prek prijave Google, ker kljuc Gemini ne deluje« - resnicno za zadnji izmerjeni izid).
+     */
+    fun poIzidu(c: Context, pot: si.safeer.lina.samostojna.live.PotLive, sprejeta: Boolean) {
+        val s = shramba(c)
+        val k = if (pot == si.safeer.lina.samostojna.live.PotLive.API_KLJUC) K_ZAVRNJEN_KLJUC else K_ZAVRNJEN_VERTEX
+        // sprejem brez prejsnje zavrnitve: nic za spremeniti (brez preverbe ob vsakem klicu)
+        if (sprejeta && !s.contains(k)) return
+        val e = s.edit()
+        when (pot) {
+            si.safeer.lina.samostojna.live.PotLive.API_KLJUC ->
+                if (sprejeta) e.remove(K_ZAVRNJEN_KLJUC)
+                else kljucGeminiVrednost(c)?.let { e.putString(K_ZAVRNJEN_KLJUC, si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(it)) }
+            si.safeer.lina.samostojna.live.PotLive.VERTEX -> if (sprejeta) e.remove(K_ZAVRNJEN_VERTEX) else e.putBoolean(K_ZAVRNJEN_VERTEX, true)
+        }
+        e.apply()
+        // zavrnitev: rdece takoj; sprejem po zavrnitvi: rdece in obvestilo izgineta takoj
+        vOzadju(c)
     }
 
     private fun google(c: Context): Google {
         val o = GoogleZetonOsvezevalnik(si.safeer.lina.asistent.SkupniKljuci.shrambaZaPonudnika(c, Ponudnik.VERTEX), si.safeer.lina.asistent.AndroidPrenos())
         if (!o.prijavljen() || si.safeer.lina.asistent.GoogleShramba(c).projekt() == null) return Google.NI_PRIJAVLJEN
+        // NALOGA-113: Vertex Live je klic zavrnil (npr. projekt brez API) - za klic prijava ne deluje, ne glede na osvezitev zetona
+        // (tudi brez omrezja ne NEZNANO/zeleno; slepi pregled 113-2)
+        if (shramba(c).getBoolean(K_ZAVRNJEN_VERTEX, false)) return Google.ZAVRNJENO
         return when (o.preveri()) {
             GoogleOAuth.IzidPreverbe.VELJA -> Google.VELJA
             GoogleOAuth.IzidPreverbe.ZAVRNJENO -> Google.ZAVRNJENO

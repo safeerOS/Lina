@@ -85,6 +85,8 @@ object LokalniPrehodUpravljalnik {
         ).apply {
             // Naloga 93: neuspel klic sprozi preverbo zdravja (npr. potekla prijava Google), da vzrok ni tih.
             naNeuspehMozganov = { si.safeer.lina.shell.TajnicaZdravje.poNeuspelemKlicu(context) }
+            // NALOGA-113: zdravje pove, kar klic res dozivi (zavrnjen kljuc Gemini ali Vertex), ne izlocitev asistentke
+            naIzidPoti = { pot, sprejeta -> si.safeer.lina.shell.TajnicaZdravje.poIzidu(context, pot, sprejeta) }
             naNapako = { razlog ->
                 si.safeer.lina.shell.TajnicaZdravje.poNeuspelemKlicu(context)
                 val manager = context.getSystemService(android.app.NotificationManager::class.java)

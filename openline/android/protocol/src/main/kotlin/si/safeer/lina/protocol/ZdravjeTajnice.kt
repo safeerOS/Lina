@@ -113,6 +113,21 @@ object ZdravjeTajnice {
     fun zaObvestilo(t: List<Tezava>, opomniki: Boolean): Vzrok? =
         t.firstOrNull { it.stanje == Stanje.NAPAKA || (opomniki && (it.vzrok == Vzrok.PRIJAVA_GOOGLE_KMALU)) }?.vzrok
 
+    /** NALOGA-113: vrstica prvega zaslona za lokalni sprejem klicev (racunalnik ni povezan, Lina je privzeta za klice). */
+    enum class Vrstica { NAPAKA, NADOMESTEK, LOKALNO, BREZ_MOZGANOV }
+
+    /**
+     * NALOGA-113: DialerActivity.renderConnection. [pripravljena] = SamostojnaPripravljenost.jePripravljena (shranjena prijava ALI
+     * kljuc); zadnja meritev ([skupno], [vzroki], [nadomestek]) pove, ali klic res ima pot.
+     */
+    fun vrsticaLokalno(pripravljena: Boolean, skupno: Stanje, vzroki: List<Vzrok>, nadomestek: Pot?): Vrstica = when {
+        skupno == Stanje.NAPAKA -> Vrstica.NAPAKA
+        // shranjena prijava brez projekta (ali brez kljuca) je »pripravljena«, klic pa nima poti: ni zeleno
+        !pripravljena || Vzrok.MOZGANI_NISO_NASTAVLJENI in vzroki -> Vrstica.BREZ_MOZGANOV
+        nadomestek != null -> Vrstica.NADOMESTEK
+        else -> Vrstica.LOKALNO
+    }
+
     /** Besedilo rdece vrstice: prva NAPAKA, ne prva tezava (slepi pregled n93, 5). */
     fun prvaNapaka(t: List<Tezava>): Vzrok? = t.firstOrNull { it.stanje == Stanje.NAPAKA }?.vzrok
 
