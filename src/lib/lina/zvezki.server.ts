@@ -446,7 +446,7 @@ async function poklici(b: Mozgani, system: string, text: string, vsebinaKlica: b
     timeoutMs: 60_000,
     zgornjiRokMs: 60_000,
     // brez prehoda OmniRoute: ta odreze vhod na 4000 znakov (providers.ts klicPrekPrehoda), zvezek ga ima do 24 000 (slepi pregled 91-2, 11)
-    prehod: { vklop: false, kljuc: "" },
+    prehod: { vklop: false, naslov: "", klici: false, kljuc: "" },
   }).catch((e: unknown) => ({ ok: false as const, sporocilo: e instanceof Error ? e.message : "napaka" }));
   return r.ok ? { ok: true, text: r.text } : { napaka: "model", sporocilo: r.sporocilo };
 }
