@@ -117,8 +117,9 @@ export async function sprejetKlicVeljaven(
     if (st.status !== 200) return false;
     const seznam = (st.json as { incoming_phone_numbers?: Array<Record<string, unknown>> } | null)?.incoming_phone_numbers;
     const nasa = Array.isArray(seznam) && seznam.some((s) => s.phone_number === odZa.za && typeof s.voice_url === "string" && brezKoncnihLom(s.voice_url) === `${javni}/api/voice/incoming`);
-    const oknoZaTaKlic = !klicOkna || (klicOkna.sid === callSid && klicOkna.od === odZa.od && klicOkna.za === odZa.za);
-    const brezStevilk = Array.isArray(seznam) && seznam.length === 0 && testnoOknoAktivno(zdaj) && oknoZaTaKlic;
+    // Iztek okna omeji samo sprejem NOVEGA klica: vezan klic ostane sprejet do konca (Twilio ga mora se voditi kot vhodnega v teku).
+    const oknoZaTaKlic = klicOkna ? klicOkna.sid === callSid && klicOkna.od === odZa.od && klicOkna.za === odZa.za : testnoOknoAktivno(zdaj);
+    const brezStevilk = Array.isArray(seznam) && seznam.length === 0 && oknoZaTaKlic;
     if (!nasa && !brezStevilk) return zavrni();
     if (!nasa) klicOkna ??= { sid: callSid, od: odZa.od, za: odZa.za };
     if (sprejeti.size >= NAJVEC_ZAPISOV) sprejeti.clear();

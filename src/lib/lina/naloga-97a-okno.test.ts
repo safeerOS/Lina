@@ -81,6 +81,24 @@ describe("NALOGA-97a/3: testno okno sprejme en klic in ga veze", () => {
     assert.equal(await sprejetKlicVeljaven(DRUGI, dir, t, zdaj + 1000, { od: OD, za: ZA }), true);
   });
 
+  it("klic, sprejet tik pred iztekom okna, ostane sprejet ob preverbi po izteku; nov klic po izteku ne", async () => {
+    const dir = await pripravi();
+    const t = twilio({ [PRVI]: { from: OD, to: ZA }, [DRUGI]: { from: OD, to: ZA } });
+    const zdaj = 5_000_000;
+    vklopiTestnoOknoSprejema(zdaj);
+    const pozno = zdaj + 30 * 60_000 - 10_000;
+    assert.equal(await sprejetKlicVeljaven(PRVI, dir, t, pozno, { od: OD, za: ZA }), true);
+    assert.equal(await sprejetKlicVeljaven(PRVI, dir, t, pozno + 40_000, { od: OD, za: ZA }), true, "pogovor se ne sme prekiniti");
+    assert.equal(await sprejetKlicVeljaven(DRUGI, dir, t, pozno + 40_000, { od: OD, za: ZA }), false);
+  });
+
+  it("po izteku okna brez sprejetega klica ni sprejema", async () => {
+    const dir = await pripravi();
+    const t = twilio({ [PRVI]: { from: OD, to: ZA } });
+    vklopiTestnoOknoSprejema(6_000_000);
+    assert.equal(await sprejetKlicVeljaven(PRVI, dir, t, 6_000_000 + 30 * 60_000, { od: OD, za: ZA }), false);
+  });
+
   it("ponoven vklop okna (lastnik znova zazene tunel) dovoli nov klic; ugasnitev vezavo izbrise", async () => {
     const dir = await pripravi();
     const t = twilio({ [PRVI]: { from: OD, to: ZA }, [DRUGI]: { from: OD, to: ZA } });
