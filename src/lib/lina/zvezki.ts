@@ -59,7 +59,8 @@ const PRAVILO_CITATOV =
 
 /** Sistemsko navodilo za vprasanje zvezku (odseki gredo v besedilo zahteve, ne v navodilo). */
 export function navodiloVprasanja(imeZvezka: string): string {
-  return `Si Lina, asistentka. Odgovarjaš na vprašanje lastnika SAMO iz odsekov virov zvezka »${brezOznakZvezka(cistoIme(imeZvezka))}«. ${PRAVILO_CITATOV}`;
+  // NALOGA-111: preverjalnik primerja besede odgovora z odseki, zato odgovor v jeziku odsekov (angleski odgovor na slovenski vir izpade)
+  return `Si Lina, asistentka. Odgovarjaš na vprašanje lastnika SAMO iz odsekov virov zvezka »${brezOznakZvezka(cistoIme(imeZvezka))}«. ${PRAVILO_CITATOV} Odgovori v jeziku odsekov, tudi če je vprašanje v drugem jeziku.`;
 }
 
 export function zahtevaVprasanja(odseki: readonly OdsekVira[], vprasanje: string): string {
