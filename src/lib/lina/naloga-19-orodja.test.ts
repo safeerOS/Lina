@@ -4,6 +4,7 @@
  * nezaupan podatek: vbrizg iz strani ne sprozi pisanja brez potrditve; po branju lokalne datoteke splet caka potrditev (iznos podatkov).
  * Izkusnja vsakega orodja (uspeh/napaka, cas) gre v ucenje-lh. Komentarji brez sumnikov.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -127,7 +128,7 @@ function scenarij(koraki: Array<RezultatOrodij | ((s: SporociloOrodja[]) => Rezu
 
 const brez = { oceni: null, ucenje: null, imaGeslo: async () => true } as const;
 
-async function cakaj(fn: () => Promise<boolean> | boolean, ms = 4000): Promise<void> {
+async function cakaj(fn: () => Promise<boolean> | boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (Date.now() < konec) {
     if (await fn()) return;

@@ -3,6 +3,7 @@
  * systemd (% in $ v poteh), ime uporabnika »safeer«, tekma pri obnovi zastarelega zaklepa, streznik ob ubitem ovoju,
  * nepricakovan signal streznika (koda izhoda), odstranitev storitve, ki je ni mogoce ustaviti.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { samoLinux } from "./preizkus-platforma.ts";
 import { type ChildProcess, spawn } from "node:child_process";
@@ -75,7 +76,7 @@ function zazeniLino(okolje: Record<string, string>): Zagnan {
 
 const koncaSe = (z: Zagnan) => Promise.race([z.konec, new Promise<string>((r) => setTimeout(() => r("ne-konca-se"), 10000))]);
 
-async function pocakaj(pogoj: () => boolean, ms = 8000): Promise<void> {
+async function pocakaj(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const rok = Date.now() + ms;
   while (Date.now() < rok) {
     if (pogoj()) return;

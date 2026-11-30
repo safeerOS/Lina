@@ -1,5 +1,6 @@
 // Dodatki na racunalniku s telefona ozjega kroga (lastnik 23. 11. 2026). Pravi TLS streznika asistentke, pravi podpisi EC P-256,
 // lazni Docker, namestitev in RSDO (preizkus se pravih vsebnikov ne dotakne). Linina stran orodja dodatki z laznim kanalom.
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -22,7 +23,7 @@ import { jeWindows } from "./platforma.server.ts";
 import { loadPravila, nastaviDodatekIzTelefona, poSpremembiDodatkov, type UskladitevDodatkov } from "./pravila.server.ts";
 
 const premor = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function caka(pogoj: () => boolean, ms = 5000): Promise<void> {
+async function caka(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > konec) throw new Error("rok cakanja potekel");

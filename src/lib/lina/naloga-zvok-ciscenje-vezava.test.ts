@@ -3,6 +3,7 @@
  * (VhodTwilioVLive) in LiveMost (Twilio media in SIP prek mosta), nalozi() v vstop.server.ts. Brez omrezja, lazni Live.
  * Vsi podatki so izmisljeni. NEPREVERJENO ostaja korist za razumevanje na pravih klicih. Komentarji so brez sumnikov.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
@@ -190,7 +191,7 @@ function laznMost(nastavitve: Partial<NastavitveMosta>) {
   };
 }
 
-async function cakajDo(pogoj: () => boolean, ms = 3000): Promise<void> {
+async function cakajDo(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const rok = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > rok) throw new Error("rok cakanja potekel");

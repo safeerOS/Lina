@@ -1,5 +1,6 @@
 // R2 (15. 11. 2026): strežniška stran odobritve (kanal-claude.server.ts, asistent.server.ts). Vsak preizkus z oznako
 // »NAJDBA« brez popravka pade; preizkusi z oznako »OK« potrjujejo obstoječe varovalo (padejo, če varovalo odstraniš).
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { jeWindows } from "./platforma.server.ts";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -37,7 +38,7 @@ const naloga = (d: Naprava, id: string, besedilo: string) => ({
 const dokazOdobritve = (d: Naprava, zahtevaId: string, dovoli: boolean, chatId: string, zgostitev: string, cas = Date.now(), e = enkratni()) =>
   dokaz(d, (c, x) => nizOdobritve(zahtevaId, dovoli, d.id, c, x, chatId, zgostitev), cas, e);
 
-async function caka(pogoj: () => boolean, ms = 5000): Promise<void> {
+async function caka(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > konec) throw new Error("rok cakanja potekel");
@@ -157,7 +158,7 @@ test("R2-2a/SR-3: isti zahtevaId z drugo vsebino zapre odprto zahtevo; druga ne 
     await premor(300);
     assert.equal(odobritve().length, 1, "druga zahteva z istim ID ne sme na telefon");
     odgovori("abcde", true, prva);
-    await caka(() => zavrnjeno().length === 1, 2000);
+    await caka(() => zavrnjeno().length === 1);
     assert.equal(k.obvestila(DOVOLJENJE).filter((o) => o.params?.behavior === "allow").length, 0, "zaprta zahteva ne sme dobiti allow");
   } finally {
     r.s.destroy();

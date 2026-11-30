@@ -3,6 +3,7 @@
  * kljucem; obvestilo enkrat; klic brez tisine; rdeca ekipa (ponarejena napaka ne preusmeri na ponudnika, ki ga lastnik ni vnesel).
  * Brez pravega omrezja in kljucev: lazni fetch, izmisljeni kljuci. Komentarji brez sumnikov.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
@@ -356,12 +357,12 @@ describe("tajnica (pot Gather): odgovor modela prek verige, Live/glas ob potekli
     const most = new LiveMost(twilio, odv);
     most.naSporocilo(JSON.stringify({ event: "connected" }));
     most.naSporocilo(JSON.stringify({ event: "start", start: { streamSid: "MZ1", callSid: "KLIC-95", mediaFormat: { encoding: "audio/x-mulaw", sampleRate: 8000, channels: 1 }, customParameters: { zeton: "z" } } }));
-    const rok = Date.now() + 3000;
+    const rok = Date.now() + ROK_CAKANJA_PREIZKUSA_MS;
     while (!poslano.some((p) => p.includes('"media"')) && Date.now() < rok) await new Promise((r) => setTimeout(r, 10));
     assert.deepEqual(slisano, [t("oprostiteSlovo")]);
     assert.ok(poslano.some((p) => p.includes('"media"')), "klicatelj slisi opravicilo");
     assert.equal(zaprto, false, "klic se ne zapre pred koncem opravicila");
-    const rok2 = Date.now() + 6000;
+    const rok2 = Date.now() + ROK_CAKANJA_PREIZKUSA_MS;
     while (!zaprto && Date.now() < rok2) await new Promise((r) => setTimeout(r, 20));
     assert.equal(zaprto, true, "po opravicilu se klic konca");
   });

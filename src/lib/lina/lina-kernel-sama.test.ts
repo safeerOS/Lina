@@ -4,6 +4,7 @@
  * Moduli se uvozijo dinamicno: na osnovi brez naloge 40 preizkus pade na trditvi (ni orodij Kernela), ne na uvozu.
  * Komentarji brez sumnikov.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -44,7 +45,7 @@ const ziv = (pid: number | null | undefined) => {
     return false;
   }
 };
-async function cakaj(fn: () => Promise<boolean> | boolean, ms = 6000): Promise<void> {
+async function cakaj(fn: () => Promise<boolean> | boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (Date.now() < konec) {
     if (await fn()) return;

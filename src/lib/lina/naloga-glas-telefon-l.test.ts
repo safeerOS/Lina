@@ -392,7 +392,7 @@ test("L-08 zeton v glas-telefon-zeton.json ni v cistem besedilu; star zapis se s
     assert.equal(od.odziv?.status, 101, "star zapis dela naprej (brez ponovne seznanitve)");
     od.besedilo({ type: "start", callId: "klic-1" });
     await caka(() => d.zacni.length === 1);
-    await caka(() => !readFileSync(datoteka, "utf8").includes(ZETON), 3000);
+    await caka(() => !readFileSync(datoteka, "utf8").includes(ZETON));
     od.besedilo({ type: "stop" });
     await od.cakajZaprtje();
     od = await odpriWs({ vrata, cert, odtis: odtisPotrdila(cert) });

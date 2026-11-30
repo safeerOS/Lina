@@ -2,6 +2,7 @@
  * Popravki pregleda 029 (prevezava med klicem, RSDO, Dodatki). Vsak preizkus brez popravka pade (mutacije v POROCILO.md).
  * Brez omrezja in brez pravega RSDO; samo izmisljene stevilke. Komentarji so brez sumnikov.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { samoLinux } from "./preizkus-platforma.ts";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -77,7 +78,7 @@ const LAZNI = path.join(KOREN, "lazni-rsdo.mjs");
 writeFileSync(LAZNI, 'process.stdout.write(JSON.stringify({ pripravljen: true }) + "\\n"); process.stdin.on("data", () => {}); process.stdin.on("end", () => process.exit(0));');
 const lazniUkaz = async () => ({ program: process.execPath, args: [LAZNI] });
 
-async function pocakaj(pogoj: () => boolean, ms = 3000): Promise<void> {
+async function pocakaj(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > konec) throw new Error(`pogoj ni izpolnjen (stanje ${JSON.stringify(stanjeRsdo())})`);

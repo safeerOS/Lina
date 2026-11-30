@@ -1,3 +1,4 @@
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { samoLinux } from "./preizkus-platforma.ts";
 import { spawn, spawnSync } from "node:child_process";
@@ -67,7 +68,7 @@ const ziv = (pid: number) => {
     return false;
   }
 };
-async function pocakaj(pogoj: () => boolean, ms = 5000): Promise<void> {
+async function pocakaj(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > konec) throw new Error(`pogoj ni izpolnjen v ${ms} ms (stanje ${JSON.stringify(stanjeRsdo())})`);
@@ -114,7 +115,7 @@ test("brez ustavitve ob nedejavnosti: po 3 urah brez zahtev proces tece", async 
   try {
     nastavi("ok");
     await vklopiRsdo();
-    const konec = Date.now() + 5000;
+    const konec = Date.now() + ROK_CAKANJA_PREIZKUSA_MS;
     while (stanjeRsdo().stanje !== "pripravljen" && Date.now() < konec) await new Promise((r) => setImmediate(r));
     assert.equal(stanjeRsdo().stanje, "pripravljen");
     pid = stanjeRsdo().pid!;
@@ -463,7 +464,7 @@ test("CodeRabbit 029 (naloga 2, B5): hiter izklop in vklop med iskanjem ukaza - 
   const drugi = vklopiRsdo();
   assert.equal(stanjeRsdo().stanje, "nalaga", "nov rod se nalaga, ne ostane izklopljen");
   await Promise.all([prvi, drugi, ...iskanja]);
-  await pocakaj(() => stanjeRsdo().stanje === "pripravljen", 3000);
+  await pocakaj(() => stanjeRsdo().stanje === "pripravljen");
   assert.equal(vrstice(dnevnik, "zagon").length, 1, "en sam proces");
 });
 

@@ -2,6 +2,7 @@
  * Naloga 19b: popravki po slepem pregledu naloge 19 (orodja orkestratorja F2). Vsak preizkus pade brez svojega popravka (mutacije
  * orodja/n19b-mutacije.py). Komentarji brez sumnikov; nevidni znaki samo prek String.fromCodePoint (nikoli dobesedno v izvorni kodi).
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { assertNacin } from "./preizkus-nacin.ts";
 import { mkdir, mkdtemp, readFile, realpath, stat, symlink, writeFile } from "node:fs/promises";
@@ -72,7 +73,7 @@ function scenarij(koraki: RezultatOrodij[]) {
   return { f, vhodi };
 }
 const brez = { oceni: null, ucenje: null, imaGeslo: async () => true } as const;
-async function cakaj(fn: () => Promise<boolean> | boolean, ms = 4000): Promise<void> {
+async function cakaj(fn: () => Promise<boolean> | boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (Date.now() < konec) {
     if (await fn()) return;

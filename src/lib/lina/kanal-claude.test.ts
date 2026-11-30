@@ -1,6 +1,7 @@
 // Kanal Lina -> Claude Code (NALOGA-lina-kanal-claude-code.md, razdelek 4; neodvisni pregled 14. 11. 2026, N1-N10).
 // Pravi podproces kanala (scripts/kanal-claude.mts), prava Unix vticnica, lazni Claude Code na stdio, izmisljene naprave s
 // pravimi kljuci EC P-256. Vsako varovalo je preverjeno z umikom v kopiji (orodja/lina-kanal-mutacije.py).
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { jeWindows } from "./platforma.server.ts";
 import { assertNacin } from "./preizkus-nacin.ts";
@@ -78,7 +79,7 @@ const dokazUstavitve = (d: Naprava, id: string) => dokaz(d, (c, e) => nizUstavit
 const dokazNadaljevanja = (d: Naprava, id: string, besedilo: string, podpisal = d) =>
   dokaz(podpisal, (c, e) => nizNadaljevanja(id, d.id, besedilo, c, e));
 
-async function caka(pogoj: () => boolean, ms = 5000): Promise<void> {
+async function caka(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > konec) throw new Error("rok cakanja potekel");
@@ -643,7 +644,7 @@ test("C5 socasni nalogi z dveh naprav: odobritev samo v terminalu; ena naprava: 
     assert.equal(ana[1].vrsta === "odobritev" && ana[1].zahtevaId, "bcdef");
     // povezava Line se prekine in obnovi: odprta zahteva pride znova ISTI nalogi
     l.vticnice.at(-1)!.destroy();                                                                // izpad povezave Line
-    await caka(() => ana.filter((d) => d.vrsta === "odobritev").length === 2, 6000);
+    await caka(() => ana.filter((d) => d.vrsta === "odobritev").length === 2);
     await l.odobri("naloga-soc-ana1", "bcdef", true, ANA.id, dokazOdobritve(ANA, "bcdef", true, "naloga-soc-ana1", zgostitevIz(ana, "bcdef")));
     await caka(() => k.obvestila(DOVOLJENJE).length === 1);
     assert.deepEqual(k.obvestila(DOVOLJENJE)[0].params, { request_id: "bcdef", behavior: "allow" });
@@ -809,7 +810,7 @@ test("N10 rok naloge: po izteku izid ok:false za lastnika in kanal sam ustavi na
   try {
     const dogodki: Dogodek[] = [];
     await l.zacni(naloga(ANA, "naloga-rok-001", "neskoncna naloga"), (d) => dogodki.push(d));
-    await caka(() => dogodki.length === 1, 3000);
+    await caka(() => dogodki.length === 1);
     assert.equal(dogodki[0].vrsta === "izid" && !dogodki[0].ok && /ni koncana/.test(dogodki[0].besedilo), true);
     await caka(() => k.obvestila(KANALSKO).length === 2, 6000);                                 // obcasna preverba vsake 3 s
     assert.equal(k.obvestila(KANALSKO)[1].params.meta.ustavi, "da");
@@ -901,8 +902,8 @@ test("N-E druga prijava ne izrine zive Line; ustavitev samo s podpisom naprave n
     await caka(() => k.obvestila(KANALSKO).length === 3);
     const pred = l.vticnice.length;
     await zamenjajZetonKanala(k.dir);
-    await caka(() => d.some((x) => x.vrsta === "stanje" && x.besedilo === SPOROCILO_IZGUBLJENA), 6000);
-    await caka(() => d.some((x) => x.vrsta === "stanje" && x.besedilo === SPOROCILO_OBNOVLJENA), 6000);
+    await caka(() => d.some((x) => x.vrsta === "stanje" && x.besedilo === SPOROCILO_IZGUBLJENA));
+    await caka(() => d.some((x) => x.vrsta === "stanje" && x.besedilo === SPOROCILO_OBNOVLJENA));
     assert.ok(l.vticnice.length > pred);
   } finally {
     l.zapri();
@@ -1116,7 +1117,7 @@ test("orodje dodatki: stanje prek Line; vklop odpre odobritev na napravi naloge;
     klic(35, { chat_id: chatId, dejanje: "vklopi", dodatek: "affine" });
     await caka(() => dogodki.filter((d) => d.vrsta === "odobritev").length === 3);
     k.poslji({ jsonrpc: "2.0", id: 36, method: "tools/call", params: { name: "reply", arguments: { chat_id: chatId, text: "koncano", vrsta: "koncano" } } });
-    await caka(() => !!izid(35), 8000);
+    await caka(() => !!izid(35));
     assert.equal(izid(35).isError, true);
     assert.deepEqual(preklopi, [["n8n", true]]);
   } finally {
@@ -1415,7 +1416,7 @@ test("A-5: zavrnitev DRUGEGA nadaljevanja ne konca naloge, ki tece po PRVEM; pra
     await caka(() => dog.some((d) => d.vrsta === "stanje" && d.besedilo === SPOROCILO_ODOBRITEV_Z_GUMBOM));
     assert.equal(dog.filter((d) => d.vrsta === "izid").length, 1, "zavrnitev drugega je koncala nalogo prvega");
     reply(k, 901, "naloga-dve-nadl", "Korak A narejen.", { vrsta: "koncano" });
-    await caka(() => dog.filter((d) => d.vrsta === "izid").length === 2, 2000);
+    await caka(() => dog.filter((d) => d.vrsta === "izid").length === 2);
     assert.deepEqual(dog.filter((d) => d.vrsta === "izid").at(-1), { vrsta: "izid", ok: true, besedilo: "Korak A narejen." });
     // kontrola: eno samo zavrnjeno nadaljevanje koncane naloge jo zapre znova (kot doslej)
     await l.nadaljuj!("naloga-dve-nadl", "yes fghij", ANA.id, dokazNadaljevanja(ANA, "naloga-dve-nadl", "yes fghij"));

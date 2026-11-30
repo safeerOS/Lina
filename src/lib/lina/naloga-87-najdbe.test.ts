@@ -1,5 +1,6 @@
 // Naloga 87: preizkusi pravih najdb slepega pregleda izdaje 0.2.15 (NAJDBE-slepi.md naloge 82), ki brez popravka padejo.
 // Vsak preizkus dela v svoji zacasni mapi; nic ne zazene prave naprave, omrezja ali programa zunaj procesa (razen tar/gpg v R3-14b).
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { zapriSpominBazo } from "./spomin-baza.server.ts";
 import { execFileSync } from "node:child_process";
@@ -33,7 +34,7 @@ import { ustvariZip } from "./zunanja-koda.ts";
 
 process.env.LINA_LLM = "0";
 const mapa = async (ime: string) => realpath(await mkdtemp(path.join(os.tmpdir(), `lina-n87-${ime}-`)));
-const caka = async (pogoj: () => boolean, ms = 3000) => {
+const caka = async (pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS) => {
   for (let t = Date.now(); !pogoj() && Date.now() - t < ms;) await new Promise((r) => setTimeout(r, 20));
 };
 
@@ -306,7 +307,7 @@ test("R1-3b: vticnica, ki po rokovanju TLS ne poslje nicesar, se zapre po roku m
     c.on("error", () => undefined);
     let zaprto = false;
     c.on("close", () => { zaprto = true; });
-    await caka(() => zaprto, 4000);
+    await caka(() => zaprto);
     assert.equal(zaprto, true, "mirujoca vticnica ni bila zaprta");
     assert.ok(Date.now() - t0 < 3000);
   } finally { await s.ustavi(); await rm(dir, { recursive: true, force: true }); }
@@ -328,7 +329,7 @@ test("R1-11b: zaprt dolg poizvedek ne ostane v cakajocih naloge", async () => {
     const izid = (s as unknown as { dogodkiZaTelefon?: unknown; dogodki: (q: unknown, r: unknown, u: URL) => Promise<void> });
     const res = { headersSent: false, writeHead: () => undefined, end: () => undefined, on: () => undefined, once: () => undefined };
     const p = izid.dogodki(req, res, url).catch(() => undefined);
-    await caka(() => n.cakajo.size === 1, 2000);
+    await caka(() => n.cakajo.size === 1);
     assert.equal(n.cakajo.size, 1, "poizvedek ne caka");
     (req as unknown as PassThrough).emit("close");
     await p;

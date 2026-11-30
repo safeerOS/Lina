@@ -3,6 +3,7 @@
  * stanje (podtaknjeno ali pokvarjeno) se ne nadaljuje, ne pride na seznam in se enkrat zapise v dnevnik naloge.
  * Veljavno stanje (tudi z odprtim klicem orodja, ki ga je model izmislil) se nadaljuje kot doslej.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,7 +22,7 @@ function model() {
   return { f, klicev: () => klicev };
 }
 
-async function cakaj(fn: () => Promise<boolean> | boolean, ms = 3000): Promise<void> {
+async function cakaj(fn: () => Promise<boolean> | boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (Date.now() < konec) {
     if (await fn()) return;

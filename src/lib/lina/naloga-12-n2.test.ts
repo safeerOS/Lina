@@ -4,6 +4,7 @@
  * Nedokoncan klic, ki ni branje in ga ni odprl ta proces (stanje z diska po zagonu), vedno caka potrditev.
  * Meja: vrnjen indeks SKUPAJ s starim stanjem po ponovnem zagonu ostane veljaven (varuje pravilo potrditve). Komentarji brez sumnikov.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,7 +18,7 @@ const brez = { oceni: null, ucenje: null, imaGeslo: async () => true } as const;
 const koncni: KlicModela = async () => ({ ok: true, besedilo: "Koncano z dokazom.", klici: [], usage: null, razlogKonca: "konec" });
 const datoteka = (root: string, id: string) => path.join(root, "orkestrator", `${id}.json`);
 
-async function cakaj(fn: () => Promise<boolean> | boolean, ms = 3000): Promise<void> {
+async function cakaj(fn: () => Promise<boolean> | boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (Date.now() < konec) {
     if (await fn()) return;

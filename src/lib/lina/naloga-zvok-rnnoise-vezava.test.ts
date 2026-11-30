@@ -4,6 +4,7 @@
  * WASM). Stikalo izklopljeno ali RNNoise ni nalozen = vedenje kot prej, bajt za bajtom. Lazen Live, brez omrezja.
  * Komentarji so brez sumnikov.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
@@ -93,7 +94,7 @@ function most(nast: Partial<NastavitveMosta>, tovarna: OdvisnostiMosta["ciscenje
 }
 
 async function nared(o: ReturnType<typeof most>): Promise<void> {
-  const rok = Date.now() + 3000;
+  const rok = Date.now() + ROK_CAKANJA_PREIZKUSA_MS;
   while (!o.odprt()) {
     if (Date.now() > rok) throw new Error("Live se ni odprl");
     await new Promise((r) => setTimeout(r, 10));

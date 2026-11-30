@@ -3,6 +3,7 @@
  * velja samo v procesu, ki jo je dobil; po zagonu se vprasanje zastavi znova), naloga z izidi orodij je po zagonu okuzena.
  * Komentarji brez sumnikov.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,7 +17,7 @@ const mapa = () => mkdtemp(path.join(tmpdir(), "lina-n11-n1-"));
 const brez = { oceni: null, ucenje: null, imaGeslo: async () => true } as const;
 const koncni: KlicModela = async () => ({ ok: true, besedilo: "Koncano z dokazom.", klici: [], usage: null, razlogKonca: "konec" });
 
-async function cakaj(fn: () => Promise<boolean> | boolean, ms = 3000): Promise<void> {
+async function cakaj(fn: () => Promise<boolean> | boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (Date.now() < konec) {
     if (await fn()) return;

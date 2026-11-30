@@ -1,5 +1,6 @@
 // Koncna tocka asistentke za telefon (asistent-streznik.server.ts). Pravi TLS, pripet odtis kot na telefonu (PinnedHttp), pravi
 // podpisi iz Kotlina (vektor) in skozi pravi kanal Claude Code. Vsako varovalo preverjeno z mutacijo (orodja/lina-kanal-mutacije.py).
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { assertNacin } from "./preizkus-nacin.ts";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -30,7 +31,7 @@ const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "
 const KT = {"kljuc":"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEMXPKgY7glU5wzt4CW77vhsOWrgyAEheLL98DrS3/UF3ShNvdwVvPUo2ashMAYpPMOfy2rfHFYs7nNVKaYVl3mg==","id":"n-7fd01d326eac2590","cas":1763130000000,"naloga":{"id":"kotlinVektorNaloga0001xyz","posiljatelj":"n-7fd01d326eac2590","besedilo":"izpisi git status v repozitoriju Line","cas":1763130000000,"enkratni":"kotlin-enkratni-0001","podpis":"MEUCIFkxYErIzKNK4pgztjcJtlK4/Hb/ndngXoSjvo7LIfLWAiEAtnmrDsT2Kt/aTSYEH5HqFVoOj3zpkWX19+aOga26BiM="},"odobritev":"MEUCIQDzXtMUiKAASI/fOAyD20yF3oImOSs6d+J+i939/BCbnAIgTUtIPf29ScVMCzaEoqqfX2jIQAxG5X4f38xwvmgwogQ=","ustavitev":"MEYCIQDOzuqjxnvrg3jbqU5QQiHvcZL2uBxpiTC2L3nfWF8pRQIhAMdTlW0nhBk2bl2igWSZohPNO+IDiW8Oar3/rGCrMSEZ"} as const;
 
 const premor = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function caka(pogoj: () => boolean, ms = 5000): Promise<void> {
+async function caka(pogoj: () => boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (!pogoj()) {
     if (Date.now() > konec) throw new Error("rok cakanja potekel");
@@ -279,7 +280,7 @@ test("T1-S2: najvec NAJVEC_POVEZAV_NA_NASLOV hkratnih povezav z enega naslova; p
     await premor(150);
     assert.equal(zaprte[NAJVEC_POVEZAV_NA_NASLOV], true, "povezava nad mejo se zapre takoj");
     assert.deepEqual(zaprte.slice(0, NAJVEC_POVEZAV_NA_NASLOV), new Array(NAJVEC_POVEZAV_NA_NASLOV).fill(false), "prvih 8 caka na rokovanje");
-    await caka(() => zaprte.every(Boolean), 4000);
+    await caka(() => zaprte.every(Boolean));
     // rok rokovanja je sprostil mesta: navadna zahteva spet uspe
     assert.equal((await s.z("GET", `${POT}/nic`)).status, 405);
   } finally {
@@ -990,7 +991,7 @@ test("naloga 26r CRR3-3: /ustavi med oddajo v sejo (202), prva ustavitev pade - 
     assert.equal((await s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, id))).status, 202, "telefon dobi 202 in ustavitve ne poslje vec");
     z.odpri();
     assert.equal((await p).status, 202);
-    await caka(() => z.ustavitve.includes("ok"), 3000);
+    await caka(() => z.ustavitve.includes("ok"));
     assert.deepEqual(z.ustavitve, ["napaka", "napaka", "ok"]);
     await premor(100);
     assert.equal(z.ustavitve.length, 3, "po uspeli ustavitvi ni vec poskusov");
@@ -1015,7 +1016,7 @@ test("naloga 26r CRR3-3: ponavljanje odlozene ustavitve se konca, ko se streznik
     assert.equal((await s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, id))).status, 202);
     z.odpri();
     await p;
-    await caka(() => z.ustavitve.length >= 3, 3000);
+    await caka(() => z.ustavitve.length >= 3);
   } finally {
     // slepi pregled 26r N5: stevec preberi SINHRONO ob ustavitvi (pospravi do prvega await ustavi streznik); klic izvajalca se zapise
     // ob zacetku, zato n vsebuje vsak klic, ki je tekel ob ustavitvi - casovnik, ki sprozi med zapiranjem, se steje kot nov poskus
@@ -1042,9 +1043,9 @@ test("naloga 26r CRR3-3: ponavljanje se konca, preden podpis telefona zastara (k
     assert.equal((await s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, id, ura.t))).status, 202);
     z.odpri();
     await p;
-    await caka(() => z.ustavitve.length >= 2, 3000);
+    await caka(() => z.ustavitve.length >= 2);
     ura.t += OKNO_PODPISA_MS;                                                                     // podpis /ustavi je zdaj prestar
-    await caka(() => dnevnik.some((v) => v.includes("opuscena")), 3000);
+    await caka(() => dnevnik.some((v) => v.includes("opuscena")));
     const n = z.ustavitve.length;
     await premor(150);
     assert.equal(z.ustavitve.length, n, "po izteku okna podpisa ni vec poskusov");
@@ -1068,9 +1069,9 @@ test("naloga 26r krog 3 K3-3: ura gre nazaj za vec kot okno podpisa - ponavljanj
     assert.equal((await s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, id, ura.t))).status, 202);
     z.odpri();
     await p;
-    await caka(() => z.ustavitve.length >= 2, 3000);
+    await caka(() => z.ustavitve.length >= 2);
     ura.t -= OKNO_PODPISA_MS + 1000;
-    await caka(() => dnevnik.some((v) => v.includes("opuscena")), 3000);
+    await caka(() => dnevnik.some((v) => v.includes("opuscena")));
     const n = z.ustavitve.length;
     await premor(150);
     assert.equal(z.ustavitve.length, n);
@@ -1102,12 +1103,12 @@ test("naloga 27r CRR4-1: /nadaljuj med cakajoco odlozeno ustavitvijo dobi 409 in
     assert.equal((await s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, id))).status, 202);
     z.odpri();
     assert.equal((await p).status, 202);
-    await caka(() => ustavitve.length >= 1, 3000);                                               // prvi poskus je padel, ponovitev caka
+    await caka(() => ustavitve.length >= 1);                                               // prvi poskus je padel, ponovitev caka
     const r = await s.z("POST", `${POT}/nadaljuj`, telefonNadaljuj(ANA, id, "nadaljuj z gradnjo"));
     assert.equal(r.status, 409, "ustavljena naloga (202) se ne nadaljuje");
     assert.deepEqual(nadaljevanja, [], "nadaljevanje ni slo v sejo, zato ga zakasnjena ustavitev ne more ustaviti");
     dol = false;
-    await caka(() => ustavitve.includes("ok"), 3000);
+    await caka(() => ustavitve.includes("ok"));
     assert.equal(ustavitve.filter((u) => u === "ok").length, 1);
   } finally {
     ponovitevUstavitve.ms = prej;

@@ -4,6 +4,7 @@
  * brez stikala): dodaj_na_konec (brez branja), vprasanje lastnika s stevilkami ob skrajsanju, zavrnitev zapisa cele datoteke iz
  * odrezanega branja, kopija pred vsakim prepisom in povrnitev. Komentarji brez sumnikov.
  */
+import { ROK_CAKANJA_PREIZKUSA_MS } from "./preizkus-cakanje.ts";
 import assert from "node:assert/strict";
 import { assertNacin } from "./preizkus-nacin.ts";
 import { samoLinux } from "./preizkus-platforma.ts";
@@ -54,7 +55,7 @@ function scenarij(koraki: RezultatOrodij[]) {
 
 const brez = { oceni: null, ucenje: null, imaGeslo: async () => true } as const;
 
-async function cakaj(fn: () => Promise<boolean> | boolean, ms = 4000): Promise<void> {
+async function cakaj(fn: () => Promise<boolean> | boolean, ms = ROK_CAKANJA_PREIZKUSA_MS): Promise<void> {
   const konec = Date.now() + ms;
   while (Date.now() < konec) {
     if (await fn()) return;
@@ -428,7 +429,9 @@ describe("NALOGA-92: najdbe slepega pregleda", () => {
     // medtem datoteka zraste (drug zapis): ob lastnikovem da bi isti zapis izgubil vecino vrstic
     await writeFile(cilj, dnevnik(3000));
     await odgovori(root, n.id, "dovoli");
-    await cakaj(async () => (await o.preberi(n.id))?.odlozeni?.length === 0);
+    // NALOGA-109: koncaj() izbrise odlozeni, zato je »prazen seznam« prehoden (zamujena anketa ga zgresi); cakaj koncno fazo
+    await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano");
+    assert.match(besediloIzida((await o.preberi(n.id))!, "zapisi_datoteko"), /Odlozeni korak NI izveden/);
     assert.equal(await readFile(cilj, "utf8"), dnevnik(3000));
     assert.notEqual(izvirnik, dnevnik(3000));
   });
