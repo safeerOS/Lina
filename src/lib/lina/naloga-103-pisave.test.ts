@@ -40,11 +40,11 @@ function zadetkiGoogle(mape: string[], izpusti: (p: string) => boolean): string[
   return izid;
 }
 
-test("103-1 izvorna koda okna (src, public, lupina) ne omenja fonts.googleapis.com/fonts.gstatic.com", () => {
+test("103-1 izvorna koda okna (src, public, lupina, server, scripts) ne omenja fonts.googleapis.com/fonts.gstatic.com", () => {
   const izpusti = (p: string) => /[\\/]node_modules$/.test(p) || /\.(test|spec)\.ts$/.test(p);
   const pregledane = datoteke(path.join(KOREN, "src"), izpusti).length;
   assert.ok(pregledane > 100, `pregledanih datotek src: ${pregledane}`);
-  assert.deepEqual(zadetkiGoogle(["src", "public", "lupina"], izpusti), []);
+  assert.deepEqual(zadetkiGoogle(["src", "public", "lupina", "server", "scripts"], izpusti), []);
 });
 
 test("103-2 zgrajeni izhod (.output) ne omenja Googlovih pisav", (t) => {
