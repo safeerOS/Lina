@@ -229,6 +229,8 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
     zadnjiPraviPoskus.set(k, ura());
     const r = await klic(m);
     const vrsta = vrstaNapake(r);
+    // NALOGA-100c CR5: izid zabelezi tudi zdravje (kot na obicajni poti), sicer uspeh pusti model v odklopu
+    if (namen) zabeleziIzidModela(namen, m, r);
     if (vrsta === "dostop") izloci(m, r.vzrok ?? "kljuc");
     // samo uspeh dokaze, da kljuc spet dela (rok ali brez povezave ne)
     else if (vrsta === null) izbrisiIzlocitev(m);

@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { nastaviToplePovezave } from "./povezave.server.ts";
-import { klicPoVerigi, NAPAK_DO_ODKLOPA, nastaviUroPreklopa, ODKLOP_MS, pocistiIzlocitve, preskociNedelujocega, stanjeNedelujocega, vrstaNapake, zabeleziIzidModela, type IzidKlica } from "./preklop-ponudnikov.ts";
+import { izloci, jeIzlocen, klicPoVerigi, NAPAK_DO_ODKLOPA, nastaviUroPreklopa, ODKLOP_MS, pocistiIzlocitve, preskociNedelujocega, stanjeNedelujocega, vrstaNapake, zabeleziIzidModela, type IzidKlica } from "./preklop-ponudnikov.ts";
 import { callProvider, vzrokNapake } from "./providers.ts";
 
 const praviFetch = globalThis.fetch;
@@ -90,5 +90,19 @@ describe("CR9 / CR8 / A9: niz zaporednih napak in rezervacija sonde", () => {
       assert.equal(stanjeNedelujocega("pogovor", m), null, koncna.sporocilo);
       assert.equal(preskociNedelujocega("pogovor", m), false);
     }
+  });
+});
+
+describe("CR5: izolirani pravi poskus izlocenega kljuca zabelezi tudi zdravje modela", () => {
+  it("izlocen (dostop) IN nedelujoc -> pravi poskus uspe -> ni vec ne izlocen ne nedelujoc", async () => {
+    const m: M = { provider: "openai", model: "gpt-5", key: "k" };
+    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("pogovor", m, { ok: false, sporocilo: "Ponudnik je zavrnil klic (503)." });
+    izloci(m, "kljuc");
+    let klicev = 0;
+    const izid = await klicPoVerigi([m], async () => (klicev++, { ok: true }), { ponovitevMs: 0, namen: "pogovor" });
+    assert.equal(klicev, 1, "kontrola: pravi poskus je bil");
+    assert.equal(izid?.rezultat.ok, true);
+    assert.equal(jeIzlocen(m), false);
+    assert.equal(stanjeNedelujocega("pogovor", m), null);
   });
 });
