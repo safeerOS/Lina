@@ -119,10 +119,10 @@ import {
   type IzidTocke,
   type PovzetekTock,
 } from "./tocke-naloge.ts";
-import { jeWindows, koncnicaIzvedljive, platformaZdaj, programPeskovnika, ukazTerminala, type Platforma, jeZasedenoUstvarjanje } from "./platforma.server.ts";
+import { jeWindows, koncnicaIzvedljive, platformaZdaj, programPeskovnika, ukazTerminala, type Platforma } from "./platforma.server.ts";
 import { jeNovProjekt, sestaviPregledProjekta } from "./pregled-projekta.server.ts";
 import { kazaloZaProjekt, zapisiOpazanjeNaloge } from "./spomin-nalog.server.ts";
-import { resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
+import { resolveDataDir, writeJson, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
 import { jeSistemskaMapa } from "./zapiski-mapa.server.ts";
 import { casZagonaProcesa } from "./tunel.server.ts";
 
@@ -1207,8 +1207,8 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
 
   // Nova mapa naloge; obstojeca (ali simbolna povezava) se ne uporabi. NALOGA.md samo z »wx« (nikoli prepis).
   const mapaNalog = path.join(delovna, MAPA_NALOG);
-  await mkdir(mapaNalog, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => {
-    if (!jeZasedenoUstvarjanje(e.code)) throw e; // NALOGA-106: na Windows tudi EPERM (ime v brisanju), kot NALOGA-97 a4
+  await mkdir(mapaNalog, { mode: 0o700 }).catch(async (e: NodeJS.ErrnoException) => {
+    if (!(await zasedenoIme(e.code, mapaNalog))) throw e; // NALOGA-106: na Windows tudi EPERM, ce ime obstaja ali je v brisanju (NALOGA-97 a4)
   });
   if (!(await lstat(mapaNalog)).isDirectory()) throw new ClaudeNalogaNapaka("naloga-obstaja");
   const mapaNaloge = path.join(mapaNalog, z.id);

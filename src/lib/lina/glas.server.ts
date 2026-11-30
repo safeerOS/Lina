@@ -31,12 +31,11 @@ import {
 import { izenaciGovor, meriTisine8k, ocistiTisino8k, PREMOR_NAJVEC_MS, skrciTisine8k, TISINA_KONEC_MS, TISINA_ZACETEK_MS } from "./glas-izenacenje.ts";
 import { activeBrain } from "./keys.server.ts";
 import { llmOn } from "./llm.server.ts";
-import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
+import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
 import { merjeno, zabeleziOdgovor } from "./meritve.server.ts";
 import { topliFetch } from "./povezave.server.ts";
 import type { KodaGlasu, StanjeGlasu } from "./types.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
-import { jeZasedenoUstvarjanje } from "./platforma.server.ts";
 
 export type { KodaGlasu, StanjeGlasu } from "./types.ts";
 
@@ -327,7 +326,7 @@ export async function preberiAliUstvariSol(root: string): Promise<Buffer> {
       await link(tmp, file);
     } catch (error) {
       const koda = (error as NodeJS.ErrnoException).code;
-      if (!jeZasedenoUstvarjanje(koda)) { // NALOGA-106: na Windows tudi EPERM (ime v brisanju), kot NALOGA-97 a4
+      if (!(await zasedenoIme(koda, file))) { // NALOGA-106: na Windows tudi EPERM, ce ime obstaja ali je v brisanju (NALOGA-97 a4)
         await unlink(tmp).catch(() => undefined);
         throw error;
       }

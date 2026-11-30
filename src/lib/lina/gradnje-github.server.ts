@@ -64,7 +64,7 @@ import { kljucObsega, nizDovoljenja } from "./dovoljenja-podobne.ts";
 import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { preveriPodpisNaprave } from "./kanal-claude.ts";
 import { sistemskoOkoljeWindows, type Platforma } from "./platforma.server.ts";
-import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
+import { resolveDataDir, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
 export const DATOTEKA_STANJA = "gradnje-github.json";
@@ -670,7 +670,7 @@ async function vVidnoMapo(o: Odv, osnova: string, zacasna: string, g: ZapisGradn
       await zamenjajDatoteko(zacasna, cilj);
     } catch (e) {
       const c = (e as NodeJS.ErrnoException).code;
-      if (c !== "EEXIST" && c !== "ENOTEMPTY") throw e;
+      if (c !== "ENOTEMPTY" && !(await zasedenoIme(c, cilj))) throw e; // NALOGA-106: trk imena mape na Windows je lahko EPERM
       zasedena.add(ime);
       continue;
     }

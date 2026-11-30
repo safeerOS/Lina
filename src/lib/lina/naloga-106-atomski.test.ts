@@ -16,6 +16,7 @@ import { podpisSeznama } from "./claude-naloge.server.ts";
 import { odsifrirajSkrivnost, sifrirajSkrivnost } from "./keys.server.ts";
 import { orodjaLine } from "./orkestrator-orodja.server.ts";
 import { simulacijaPlatforme, type Platforma } from "./platforma.server.ts";
+import { zasedenoIme } from "./store.server.ts";
 
 const fsp = createRequire(import.meta.url)("node:fs/promises") as typeof import("node:fs/promises");
 const eperm = () => Object.assign(new Error("EPERM: operation not permitted (lazno, kot Windows)"), { code: "EPERM" });
@@ -86,15 +87,39 @@ describe("NALOGA-106: kljuc sifriranja (keys.server), ko link vrne EPERM", () =>
     const dir = await realpath(await mkdtemp(path.join(tmpdir(), "lina-n106-kl-")));
     await assert.rejects(zLaznim("linux", { link }, () => sifrirajSkrivnost("x", dir)), /EPERM/);
   });
+
+  it("win32: EPERM, ko .kljuc NE obstaja (FAT brez trdih povezav), ostane prava napaka EPERM (slepi pregled 106)", async () => {
+    const dir = await realpath(await mkdtemp(path.join(tmpdir(), "lina-n106-kf-")));
+    await assert.rejects(zLaznim("win32", { link: async () => { throw eperm(); } }, () => sifrirajSkrivnost("x", dir)), /EPERM/);
+  });
+});
+
+describe("NALOGA-106: zasedenoIme (wx, link, mkdir)", () => {
+  it("EEXIST vedno; EPERM samo na Windows in samo, ce ime obstaja; ENOENT/EACCES nikoli", async () => {
+    const dir = await realpath(await mkdtemp(path.join(tmpdir(), "lina-n106-z-")));
+    const obstaja = path.join(dir, "a");
+    await writeFile(obstaja, "x");
+    const ni = path.join(dir, "b");
+    assert.equal(await zasedenoIme("EEXIST", ni, "linux"), true);
+    assert.equal(await zasedenoIme("EEXIST", ni, "win32"), true);
+    assert.equal(await zasedenoIme("EPERM", obstaja, "win32"), true);
+    assert.equal(await zasedenoIme("EPERM", ni, "win32"), false, "EPERM brez imena: prava napaka (zascitena mapa, FAT)");
+    assert.equal(await zasedenoIme("EPERM", obstaja, "linux"), false, "Linux nespremenjen");
+    assert.equal(await zasedenoIme("EACCES", obstaja, "win32"), false);
+    assert.equal(await zasedenoIme("ENOENT", obstaja, "win32"), false);
+  });
 });
 
 // Staticna preverba: nov neposreden rename v src/lib/lina mora skozi zamenjajDatoteko (store.server.ts). Izjeme s stevilom vrstic in razlogom.
 const IZJEME: Record<string, { n: number; razlog: string }> = {
-  "gcloud-namestitev.server.ts": { n: 1, razlog: "renameSync mape SDK ob namestitvi (sinhrona pot; NALOGA-106 odprto)" },
-  "neposredno.server.ts": { n: 1, razlog: "renameSync prenesenega programa Caddy (sinhrona pot; NALOGA-106 odprto)" },
-  "tunel.server.ts": { n: 2, razlog: "renameSync programa in zapisa (sinhrona pot; NALOGA-106 odprto)" },
+  "fs-stevec.ts": { n: 2, razlog: "pomocnik preizkusov: steje klice rename (ni zapis)" },
+  "gcloud-namestitev.server.ts": { n: 2, razlog: "renameSync mape SDK ob namestitvi (sinhrona pot; NALOGA-106 odprto)" },
+  "neposredno.server.ts": { n: 2, razlog: "renameSync prenesenega programa Caddy (sinhrona pot; NALOGA-106 odprto)" },
+  "tunel.server.ts": { n: 3, razlog: "renameSync programa in zapisa (sinhrona pot; NALOGA-106 odprto)" },
+  "zagon-lina.mjs": { n: 2, razlog: "renameSync zaklepa zagona (sinhrona pot, .mjs; NALOGA-106 odprto)" },
 };
-const RENAME = /\brename(?:Sync)?\s*\(|\.rename\s*\(/;
+// beseda, ne klic: ujame tudi uvoz (rename kot vrednost, npr. .then(rename)) in klic cez vec vrstic
+const RENAME = /\brename(?:Sync)?\b/;
 
 describe("NALOGA-106: brez neposrednega rename zunaj store.server.ts", () => {
   it("vsak rename v src/lib/lina (brez preizkusov) gre skozi zamenjajDatoteko ali je na seznamu izjem", () => {
@@ -105,9 +130,9 @@ describe("NALOGA-106: brez neposrednega rename zunaj store.server.ts", () => {
       for (const ime of readdirSync(mapa)) {
         const pot = path.join(mapa, ime);
         if (statSync(pot).isDirectory()) { if (ime !== "node_modules") obhodi(pot); continue; }
-        if (!/\.(ts|tsx)$/.test(ime) || /\.test\.(ts|tsx)$/.test(ime) || ime === "store.server.ts") continue;
+        if (!/\.(ts|tsx|mjs|js)$/.test(ime) || /\.test\.(ts|tsx|mjs|js)$/.test(ime) || ime === "store.server.ts") continue;
         pregledanih++;
-        const n = readFileSync(pot, "utf8").split("\n").filter((v) => RENAME.test(v) && !/^\s*(\/\/|\*)/.test(v)).length;
+        const n = readFileSync(pot, "utf8").split("\n").filter((v) => RENAME.test(v) && !/^\s*(\/\/|\*|\/\*)/.test(v)).length;
         if (n > 0) dejansko[path.relative(koren, pot).split(path.sep).join("/")] = n;
       }
     };

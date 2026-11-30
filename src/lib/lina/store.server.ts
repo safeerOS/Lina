@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdir, open, readdir, readFile, rename, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, rename, unlink } from "node:fs/promises";
 import path from "node:path";
-import { jePrehodnaNapakaZamenjave } from "./platforma.server.ts";
+import { jePrehodnaNapakaZamenjave, jeZasedenoUstvarjanje } from "./platforma.server.ts";
 
 export const NASTAVITVE_DATOTEKA = "nastavitve.json";
 
@@ -122,6 +122,15 @@ export async function zamenjajDatoteko(
       await new Promise((r) => setTimeout(r, premor));
     }
   }
+}
+
+/**
+ * NALOGA-106: ustvarjanje (wx, link, mkdir) je padlo, ker je ime zasedeno - EEXIST, na Windows tudi EPERM, a samo ce ime res obstaja
+ * ali je v brisanju (lstat ne vrne ENOENT). EPERM brez imena (FAT brez trdih povezav, zascitena mapa) ostane prava napaka.
+ */
+export async function zasedenoIme(koda: string | undefined, pot: string, platforma?: NodeJS.Platform): Promise<boolean> {
+  if (!jeZasedenoUstvarjanje(koda, platforma)) return false;
+  return koda === "EEXIST" || lstat(pot).then(() => true, (e: NodeJS.ErrnoException) => e.code !== "ENOENT");
 }
 
 export async function readJsonFile<T>(dir: string, name: string, moznosti?: { premakniPokvarjen?: boolean }): Promise<T | null> {

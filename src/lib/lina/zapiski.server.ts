@@ -12,11 +12,10 @@ import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { t } from "./besedila.ts";
 import { loadPravila, normalizePravila, vVrstiPravil } from "./pravila.server.ts";
-import { resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
+import { resolveDataDir, writeJson, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
 import type { CallSession } from "./types.ts";
 import { KONCNICA, NAJVEC_VELIKOST, NAJVEC_ZDRUZENIH, casIzVsebine, jeNujenZapisek, imeDatoteke, jeZdruzen, naslovZapiska, vsebinaZapiska, zdruziVsebine, type Zapisek, type ZapisekVsebina, klicateljIzVsebine, klicateljIzNaslova } from "./zapiski.ts";
 import { preveriMapoZapiskov, type MapaZapiskov } from "./zapiski-mapa.server.ts";
-import { jeZasedenoUstvarjanje } from "./platforma.server.ts";
 
 const NAJVEC_NA_SEZNAMU = 1000;
 /**
@@ -154,7 +153,7 @@ async function ustvariDatoteko(mapa: string, naslov: string, vsebina: string): P
     try {
       rocaj = await open(pot, "wx", 0o600);
     } catch (error) {
-      if (jeZasedenoUstvarjanje((error as NodeJS.ErrnoException).code)) continue; // NALOGA-106: na Windows tudi EPERM (ime v brisanju), kot NALOGA-97 a4
+      if (await zasedenoIme((error as NodeJS.ErrnoException).code, pot)) continue; // NALOGA-106: na Windows tudi EPERM, ce ime obstaja ali je v brisanju (NALOGA-97 a4)
       throw error;
     }
     try {
@@ -180,7 +179,7 @@ async function ustvariMapoKlica(mapa: string, naslov: string, vsebina: string): 
     try {
       await mkdir(pot, { mode: 0o700 });
     } catch (error) {
-      if (jeZasedenoUstvarjanje((error as NodeJS.ErrnoException).code)) continue; // NALOGA-106: na Windows tudi EPERM (ime v brisanju), kot NALOGA-97 a4
+      if (await zasedenoIme((error as NodeJS.ErrnoException).code, pot)) continue; // NALOGA-106: na Windows tudi EPERM, ce ime obstaja ali je v brisanju (NALOGA-97 a4)
       throw error;
     }
     const rocaj = await open(path.join(pot, ZAPISEK_V_MAPI), "wx", 0o600);

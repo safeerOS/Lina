@@ -22,8 +22,8 @@ import { randomBytes } from "node:crypto";
 import { najdiNaPoti, okoljeZaAgenta, privzetiZagonTerminala, type Zagon } from "./claude-naloge.server.ts";
 import { KOREN_PROGRAMA, nastavitevMcp } from "./kanal-claude.server.ts";
 import { MAPA_KANALA } from "./kanal-claude.ts";
-import { platformaZdaj, ukazTerminala, type Platforma, jeZasedenoUstvarjanje } from "./platforma.server.ts";
-import { zamenjajDatoteko } from "./store.server.ts";
+import { platformaZdaj, ukazTerminala, type Platforma } from "./platforma.server.ts";
+import { zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
 
 export type RazlogSeje = "ni-terminala" | "ni-claude" | "izklopljeno" | "opozorilo" | "omejitev" | "napaka";
 export type IzidOdpiranjaSeje = { ok: true } | { ok: false; razlog: RazlogSeje };
@@ -95,8 +95,8 @@ const zivPid = (pid: number, zacetek: string | null) => {
 /** Mapa seje: navadna mapa tega uporabnika pod domom (ustvari 0700), ne simbolna povezava in ne v podatkih Line. */
 async function mapaSeje(dom: string, root: string): Promise<string> {
   const mapa = path.join(dom, IME_MAPE_SEJE);
-  await mkdir(mapa, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => {
-    if (!jeZasedenoUstvarjanje(e.code)) throw e; // NALOGA-106: na Windows tudi EPERM (ime v brisanju), kot NALOGA-97 a4
+  await mkdir(mapa, { mode: 0o700 }).catch(async (e: NodeJS.ErrnoException) => {
+    if (!(await zasedenoIme(e.code, mapa))) throw e; // NALOGA-106: na Windows tudi EPERM, ce ime obstaja ali je v brisanju (NALOGA-97 a4)
   });
   const st = await lstat(mapa);
   if (!st.isDirectory() || st.isSymbolicLink()) throw new Error("mapa seje ni navadna mapa");
