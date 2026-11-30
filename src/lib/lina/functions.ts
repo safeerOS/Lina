@@ -2400,10 +2400,13 @@ export const preveriOddaljeneRacunalnikeFn = createServerFn({ method: "POST" }).
   const { preberiSeznanjeneRacunalnike, preveriStanjeOddaljenegaRacunalnika, posodobiRacunalnike } = await import("./racunalniki-mreza.server.ts");
   // naloga 87 (R1-9b): omrezje brez zaklepa, zapis samo izida po id v zaporedni vrsti (hkratno dodan ali odstranjen racunalnik ostane)
   const izidi = new Map<string, NonNullable<Awaited<ReturnType<typeof preberiSeznanjeneRacunalnike>>[number]["zadnjaObremenitev"]>>();
+  // NALOGA-112 (drugi krog #6): meritev starega naslova ne prepise vnosa, ki je medtem dobil nov naslov (preveriNovNaslovRacunalnika)
+  const izmerjeno = new Map<string, string>();
   for (const r of await preberiSeznanjeneRacunalnike(root)) {
+    izmerjeno.set(r.id, `${r.naslov}\n${r.vrata}`);
     izidi.set(r.id, { ...(await preveriStanjeOddaljenegaRacunalnika(r, 5000, { dir: root })), preverjenoOb: new Date().toISOString() });
   }
-  const racunalniki = await posodobiRacunalnike((sez) => sez.map((r) => (izidi.has(r.id) ? { ...r, zadnjaObremenitev: izidi.get(r.id) } : r)), root);
+  const racunalniki = await posodobiRacunalnike((sez) => sez.map((r) => (izidi.has(r.id) && izmerjeno.get(r.id) === `${r.naslov}\n${r.vrata}` ? { ...r, zadnjaObremenitev: izidi.get(r.id) } : r)), root);
   return { ok: true as const, racunalniki };
 });
 

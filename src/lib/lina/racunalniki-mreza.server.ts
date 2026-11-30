@@ -256,8 +256,11 @@ export function naslovZZono(naslov: unknown): boolean {
 export function normirajNaslov(naslov: string): string | null {
   const s = naslov.trim();
   const gol = s.startsWith("[") && s.endsWith("]") ? s.slice(1, -1) : s;
-  if (isIP(gol) === 6) return `[${gol.toLowerCase()}]`;
+  if (isIP(gol) === 6) return gol === "::" ? null : `[${gol.toLowerCase()}]`;
   if (gol !== s) return null;
+  // drugi krog 112 #5: ime iz samih stevilskih delov (010.0.0.1, 127.1, 2130706433, 0x7f.1) razresevalnik bere kot IPv4 - samo pravi IPv4
+  // brez vodilnih nicel (kot zasebenNaslov); 0.0.0.0 ni naslov drugega racunalnika
+  if (/^(?:0x[0-9a-f]*|\d+)(?:\.(?:0x[0-9a-f]*|\d+))*\.?$/i.test(s)) return isIP(s) === 4 && !s.split(".").some((d) => d.length > 1 && d.startsWith("0")) && s !== "0.0.0.0" ? s : null;
   return /^(?:[A-Za-z0-9-]{1,63}\.)*[A-Za-z0-9-]{1,63}$/.test(s) ? s : null;
 }
 
@@ -361,7 +364,8 @@ export function razberiKodoRacunalnika(niz: unknown): PodatkiKode | null {
   let p: unknown;
   try { p = JSON.parse(Buffer.from(s.slice(PREDPONA_KODE.length), "base64url").toString("utf8")); } catch { return null; }
   const x = p as { n?: unknown; v?: unknown; o?: unknown; k?: unknown } | null;
-  if (!x || typeof x !== "object" || typeof x.n !== "string" || !NASLOV.test(x.n)) return null;
+  // drugi krog 112 #2: ista normizacija kot rocni vnos in nov naslov ([192.168.1.5], [::], velike crke IPv6)
+  if (!x || typeof x !== "object" || typeof x.n !== "string" || !NASLOV.test(x.n) || normirajNaslov(x.n) !== x.n) return null;
   if (!Number.isInteger(x.v) || (x.v as number) < 1 || (x.v as number) > 65535) return null;
   const odtis = normirajOdtis(x.o);
   if (!odtis || typeof x.k !== "string" || !KODA_RAC.test(x.k)) return null;
@@ -428,7 +432,7 @@ export async function zapisiSeznanjenRacunalnik(
   r: Required<Pick<SeznanjenRacunalnik, "id" | "ime" | "odtis" | "naslov" | "vrata" | "kljuc">>,
   dir?: string
 ): Promise<SeznanjenRacunalnik[]> {
-  if (!NASLOV.test(r.naslov)) throw new Error("Neveljaven naslov racunalnika.");
+  if (!NASLOV.test(r.naslov) || normirajNaslov(r.naslov) !== r.naslov) throw new Error("Neveljaven naslov racunalnika.");
   return posodobiRacunalnike((obstojeci) => {
     const jeStari = (x: SeznanjenRacunalnik) => x.id === r.id || (!x.kljuc && normirajOdtis(x.odtis) === r.odtis);
     // drugi krog 102 #1: lastnikova izbira (predaja, id releja) zamenjanega vnosa ostane; meritev in sinhronizacija ne

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import type { Server } from "node:https";
 import { connect as netConnect, createServer as createNetServer } from "node:net";
 import path from "node:path";
 import { after, describe, it } from "node:test";
@@ -15,7 +16,7 @@ import { posodobiRacunalnike, preberiSeznanjeneRacunalnike, preveriStanjeOddalje
 
 const IZVAJALEC: Izvajalec = { ime: "lazni", razpolozljiv: async () => true, zacni: async () => {}, odobri: async () => {}, ustavi: async () => {} };
 
-type Rac = { dir: string; s: AsistentStreznik; vrata: number; odtis: string; kljuc: KljucReleja };
+type Rac = { dir: string; s: AsistentStreznik; vrata: number; odtis: string; kljuc: KljucReleja; zahtev: () => number };
 const vsi: Rac[] = [];
 const drugi: Array<{ close: () => void }> = [];
 after(async () => {
@@ -28,7 +29,9 @@ async function racunalnik(ime: string, naslov?: string): Promise<Rac> {
   await pripraviKanal([], dir);
   const s = new AsistentStreznik({ root: dir, izvajalec: IZVAJALEC, dnevnik: () => {}, obremenitev: () => ({ ime, jedra: 4, obremenitev5: 1, prostMb: 6000 }), ...(naslov ? { naslov } : {}) });
   const z = await s.zazeni();
-  const r: Rac = { dir, s, vrata: z.vrata, odtis: z.odtis, kljuc: await kljucReleja(dir) };
+  let n = 0;
+  (s as unknown as { streznik: Server }).streznik.on("request", () => n++);
+  const r: Rac = { dir, s, vrata: z.vrata, odtis: z.odtis, kljuc: await kljucReleja(dir), zahtev: () => n };
   vsi.push(r);
   return r;
 }
@@ -96,6 +99,8 @@ describe("NALOGA-112: IPv6 z zono", () => {
     assert.equal(razlogNaslova("pc.local"), null);
     // slepi pregled 112 #2: ip:vrata ni IPv6
     for (const x of ["192.168.1.5:8446", "[192.168.1.5:8446]", "[192.168.1.5]", "a:b", "[:::]", "[pc.local]"]) assert.equal(razlogNaslova(x), "naslov", x);
+    // drugi krog 112 #5: stevilske oblike, ki jih razresevalnik bere kot IPv4, in nedoloceni naslovi
+    for (const x of ["010.0.0.1", "127.1", "2130706433", "0x7f.1", "0.0.0.0", "[::]", "::", "999.1.1.1"]) assert.equal(razlogNaslova(x), "naslov", x);
     const { normirajNaslov } = mreza as unknown as { normirajNaslov: (x: string) => string | null };
     assert.equal(normirajNaslov("FD00::1"), "[fd00::1]");
     assert.equal(normirajNaslov(" 192.168.1.5 "), "192.168.1.5");
@@ -153,9 +158,14 @@ describe("NALOGA-112: nov naslov po DHCP (isti racunalnik po odtisu, brez nove s
     const vrataP = (posrednik.address() as { port: number }).port;
     // kontrola: kandidat 127.0.0.3 bi preverbo po odtisu PRESTAL (posrednik do pravega A)
     assert.equal((await preveriStanjeOddaljenegaRacunalnika({ ...(await zapisB(a, b))!, naslov: "127.0.0.3" }, 5000, { dir: b.dir })).dosegljiv, true);
-    assert.ok(doA >= 1, "kontrola: posrednik do A je bil uporabljen");
+    assert.ok(doA >= 1, "kontrola: posrednik do A deluje");
+    const doAPrej = doA;
+    const zahtevAPrej = a.zahtev();
     assert.equal((await preveriStanjeOddaljenegaRacunalnika({ ...zB!, vrata: vrataP }, 5000, { dir: a.dir })).dosegljiv, true, "kontrola: zahteva prek posrednika je veljavna");
-    await new Promise((r) => setTimeout(r, 1500));
+    // B se odzove s preverbo (stari naslov ali kandidat) - obe pripeljeta do A; pocakaj nanjo, nato se kratko na odlocitev
+    assert.ok(await pocakaj(async () => a.zahtev() > zahtevAPrej), "kontrola: B je ob zahtevi prek posrednika preverjal A");
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(doA, doAPrej, "B ni preverjal kandidata posrednika (star naslov odgovarja)");
     assert.equal((await zapisB(a, b))?.naslov, "127.0.0.1", "naslov se ne zamenja s posrednikovim");
     // neposredno (brez premora): vir zahteva s kandidatom posrednika -> star naslov odgovarja -> »enak«
     assert.equal(await nov!(a.kljuc.id, "127.0.0.4", { dir: b.dir, vir: "zahteva", timeoutMs: 3000 }), "enak");
@@ -190,6 +200,27 @@ describe("NALOGA-112: nov naslov po DHCP (isti racunalnik po odtisu, brez nove s
     assert.equal(await nov!(a.kljuc.id, "127.0.0.1", { dir: b.dir, vir: "zahteva" }), "enak");
     assert.equal(await nov!(a.kljuc.id, "localhost", { dir: b.dir, vir: "zahteva" }), "naslov");
     assert.equal((await zapisB(a, b))?.naslov, "racunalnik-a.local");
+  });
+
+  it("koda z naslovom v nenormirani obliki ([192.168.1.5], [FD00::1], [::]) ni prava koda", async () => {
+    const { razberiKodoRacunalnika } = mreza as unknown as { razberiKodoRacunalnika: (x: string) => unknown };
+    for (const n of ["[192.168.1.5]", "[FD00::1]", "[::]", "010.0.0.1"]) {
+      const niz = "lina-racunalnik-1." + Buffer.from(JSON.stringify({ n, v: 8446, o: "a".repeat(64), k: "A".repeat(22) })).toString("base64url");
+      assert.equal(razberiKodoRacunalnika(niz), null, n);
+    }
+    const ok = "lina-racunalnik-1." + Buffer.from(JSON.stringify({ n: "[fd00::1]", v: 8446, o: "a".repeat(64), k: "A".repeat(22) })).toString("base64url");
+    assert.notEqual(razberiKodoRacunalnika(ok), null, "kontrola: normirana oblika je sprejeta");
+  });
+
+  it("vrata, spremenjena med preverbo, ostanejo (zapis samo nespremenjenega vnosa)", async () => {
+    assert.ok(nov);
+    const { a, b } = await parStarNaslov();
+    const p = nov!(a.kljuc.id, "127.0.0.1", { dir: b.dir, vir: "lastnik", timeoutMs: 3000 });
+    await posodobiRacunalnike((sez) => sez.map((x) => (x.id === a.kljuc.id ? { ...x, vrata: 4444 } : x)), b.dir);
+    const izid = await p;
+    const z = (await zapisB(a, b))!;
+    assert.equal(z.vrata, 4444);
+    assert.equal(z.naslov, "127.0.0.9", `izid ${izid}: preverjena kombinacija ni vec zapisana, zato se naslov ne zamenja`);
   });
 
   it("zapis med preverbo odstranjenega racunalnika ne vrne (vnos ostane odstranjen)", async () => {
