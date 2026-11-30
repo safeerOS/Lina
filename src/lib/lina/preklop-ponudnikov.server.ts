@@ -10,7 +10,7 @@ import { activeBrain, kandidatiAsistentke } from "./keys.server.ts";
 import { rezervniKljuci } from "./kljuci-mozganov.server.ts";
 import { jeIzlocen, klicPoVerigi, kljucIzlocitve, verigaPreklopa, zabeleziNadomestek } from "./preklop-ponudnikov.ts";
 import { callProvider, type ProviderCall, type RezultatPonudnika } from "./providers.ts";
-import { resolveDataDir } from "./store.server.ts";
+import { readJsonFile, resolveDataDir } from "./store.server.ts";
 import { IME_PONUDNIKA, jeBrezplacenModel } from "./types.ts";
 
 type Mozgani = NonNullable<Awaited<ReturnType<typeof activeBrain>>> & { oznaka?: string; brezplacniDovoljeni?: boolean };
@@ -48,8 +48,14 @@ export async function verigaKlica(dir?: string): Promise<Mozgani[]> {
   // B9: brez mozganov za klice (npr. lasten streznik ni na lastnikovi napravi, OmniRoute brez izrecne izbire) ni verige - kot prej
   if (!glavni) return [];
   if (glavni.provider === "custom") return [glavni];
+  // kljuc samo za asistentko (samoAsistentka, A4/C v keys.server.ts) klici nikoli ne berejo
+  const samoAsistentka = new Set(
+    Object.entries((await readJsonFile<{ ponudniki?: Record<string, { samoAsistentka?: unknown }> }>(root, "ponudniki.json").catch(() => null))?.ponudniki ?? {})
+      .filter(([, z]) => z?.samoAsistentka === true)
+      .map(([p]) => p),
+  );
   const kandidati = (await shranjeni(root)).filter(
-    (k) => !jeBrezplacenModel(k.model) && k.provider !== "omniroute" && (k.provider !== "custom" || k.model === ALIAS_LOKALNIH),
+    (k) => !samoAsistentka.has(k.provider) && !jeBrezplacenModel(k.model) && k.provider !== "omniroute" && (k.provider !== "custom" || k.model === ALIAS_LOKALNIH),
   );
   return verigaPreklopa(glavni, kandidati, await urejenaVeriga(root));
 }

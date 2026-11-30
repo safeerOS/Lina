@@ -36,6 +36,9 @@ export function kljucIzlocitve(m: KandidatKljuca): string {
 }
 
 export const RAZMIK_DOBROIMETJA_MS = 15 * 60_000;
+/** Napaka kljuca (403 je lahko tudi zavrnitev posamezne zahteve) in znano potekla prijava se preverita znova po tem razmiku. */
+export const RAZMIK_PONOVNE_PREVERBE_MS = 30 * 60_000;
+let zadnjaPreverbaVertexa = 0;
 type Izlocitev = { vzrok: string; cas: number; ponudnik: string; model: string; oznaka: string; rodPrijave: number };
 const izloceni = new Map<string, Izlocitev>();
 
@@ -46,6 +49,7 @@ export function nastaviUroPreklopa(u: (() => number) | null): void {
 }
 /** Samo za preizkuse. */
 export function pocistiIzlocitve(): void {
+  zadnjaPreverbaVertexa = 0;
   izloceni.clear();
   obvesceni.clear();
   zadnjiNadomestek.clear();
@@ -57,7 +61,14 @@ export function jeIzlocen(m: KandidatKljuca): boolean {
   const z = izloceni.get(k);
   if (m.provider === "vertex") {
     const zdravje = zdravjePrijave();
-    if (zdravje === "manjka" || zdravje === "potekla") return true;
+    if (zdravje === "manjka" || zdravje === "potekla") {
+      // enkrat na razmik pravi poskus (prijava je morda spet veljavna brez odpiranja Nastavitev)
+      if (ura() - zadnjaPreverbaVertexa >= RAZMIK_PONOVNE_PREVERBE_MS) {
+        zadnjaPreverbaVertexa = ura();
+        return false;
+      }
+      return true;
+    }
     // lastnik se je znova prijavil (prehod v »deluje« po izlocitvi): Vertex spet velja
     if (z && zdravje === "deluje" && rodDelujocePrijave() !== z.rodPrijave) {
       izloceni.delete(k);
@@ -66,11 +77,18 @@ export function jeIzlocen(m: KandidatKljuca): boolean {
     }
   }
   if (!z) return false;
-  if (z.vzrok === "dobroimetje" && ura() - z.cas >= RAZMIK_DOBROIMETJA_MS) {
+  if ((z.vzrok === "dobroimetje" && ura() - z.cas >= RAZMIK_DOBROIMETJA_MS) || ura() - z.cas >= RAZMIK_PONOVNE_PREVERBE_MS) {
     izloceni.delete(k);
     return false;
   }
   return true;
+}
+
+/** Uspesen klic izlocenega kljuca: izlocitev in obvestilo ne veljata vec. */
+export function izbrisiIzlocitev(m: KandidatKljuca): void {
+  const k = kljucIzlocitve(m);
+  izloceni.delete(k);
+  obvesceni.delete(k);
 }
 
 export function izlocitevVzrok(m: KandidatKljuca): string | undefined {
@@ -172,7 +190,14 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
     } else vsiDostop = false;
     o.dnevnik?.(`preklop ${m.provider} ${m.model}: ${vrsta}${r.vzrok ? ` (${r.vzrok})` : ""}`);
   }
-  if (!zadnji) return null;
+  // vsi so bili izloceni (npr. en sam kljuc): en pravi poskus prvega, da se popravljen kljuc ali prijava pozna takoj
+  if (!zadnji) {
+    const m = veriga[0]!;
+    const r = await klic(m);
+    if (vrstaNapake(r) === "dostop") izloci(m, r.vzrok ?? "kljuc");
+    else izbrisiIzlocitev(m);
+    return { rezultat: r, izbran: m, indeks: 0, preklop: false, poskuseni: [m], novaIzlocitev };
+  }
   return { rezultat: zadnji.r, izbran: zadnji.m, indeks: zadnji.i, preklop: false, poskuseni, novaIzlocitev };
 }
 

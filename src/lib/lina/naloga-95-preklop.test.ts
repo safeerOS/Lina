@@ -17,14 +17,16 @@ import { zabeleziZdravjePrijave } from "./google-prijava-stanje.ts";
 import { glasNaVoljo } from "./glas.server.ts";
 import { klicZNadomestnim, nastaviIzbiroMozganov, nastaviPonovitevZaPreizkus, pocistiDnevnikIzbire, stanjeIzbire, type NacrtMozganov } from "./izbira-mozganov.server.ts";
 import { kajPotrebujeTebe } from "./kaj-potrebuje-tebe.server.ts";
-import { izberiModelPogovora, saveBrain } from "./keys.server.ts";
+import { izberiModelPogovora, saveBrain, shraniKljucAsistentke } from "./keys.server.ts";
+import { pocistiStanjaPorabe, pristejDnevniPorabi, shraniMejoPorabe } from "./meja-porabe.server.ts";
 import { polishReplyIzid } from "./llm.server.ts";
 import { LiveMost, type OdvisnostiMosta, type TwilioVrata } from "./live/most.ts";
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
 import { nastaviToplePovezave } from "./povezave.server.ts";
-import { izloci, jeIzlocen, klicPoVerigi, nastaviUroPreklopa, odprteIzlocitve, pocistiIzlocitve, RAZMIK_DOBROIMETJA_MS, verigaPreklopa, vrstaNapake } from "./preklop-ponudnikov.ts";
+import { izloci, jeIzlocen, klicPoVerigi, nastaviUroPreklopa, odprteIzlocitve, pocistiIzlocitve, RAZMIK_DOBROIMETJA_MS, RAZMIK_PONOVNE_PREVERBE_MS, verigaPreklopa, vrstaNapake } from "./preklop-ponudnikov.ts";
 import { steviloIzlocenih } from "./preklop-ponudnikov.server.ts";
 import { verigaAsistentke, verigaKlica } from "./preklop-ponudnikov.server.ts";
+import { nastaviMapoPorabeZaPreizkus } from "./providers.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-n95-"));
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
@@ -148,6 +150,16 @@ describe("veriga preklopa: vrsta napake, vrstni red, izlocitev", () => {
     assert.equal(jeIzlocen(mocan), false, "prehodna napaka ne izloci");
   });
 
+  it("napaka kljuca se znova preveri po RAZMIK_PONOVNE_PREVERBE_MS", () => {
+    let zdaj = 5_000_000;
+    nastaviUroPreklopa(() => zdaj);
+    const m = { provider: "claude" as const, model: "claude-opus-5-5", key: "k403" };
+    izloci(m, "kljuc");
+    assert.equal(jeIzlocen(m), true);
+    zdaj += RAZMIK_PONOVNE_PREVERBE_MS;
+    assert.equal(jeIzlocen(m), false);
+  });
+
   it("402: izlocen RAZMIK_DOBROIMETJA_MS, nato znova poskusen", () => {
     let zdaj = 1_000_000;
     nastaviUroPreklopa(() => zdaj);
@@ -172,6 +184,7 @@ describe("veriga preklopa: vrsta napake, vrstni red, izlocitev", () => {
   });
 
   it("Vertex: potekla prijava izloci vse modele projekta; nova prijava (prehod v deluje) jih vrne", () => {
+    nastaviUroPreklopa(() => 0); // brez ponovne preverbe (razmik se ni pretekel)
     const v1 = { provider: "vertex" as const, model: "gemini-3-flash-preview", key: "", project: "p" };
     const v2 = { ...v1, model: "gemini-3.1-pro-preview" };
     zabeleziZdravjePrijave("deluje");
@@ -210,6 +223,34 @@ describe("asistentka: rocno izbran ponudnik odpove -> drug vneseni kljuc, obvest
       assert.equal((await stanjeIzbire(token, dir)).veriga.find((x) => x.ponudnik === "gemini")?.izlocen, true);
     });
   }
+
+  it("en sam kljuc: 403 enkrat, nato deluje -> naslednje sporocilo je odgovorjeno (pravi poskus, ko so vsi izloceni)", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "d-"));
+    process.env.LINA_DATA = dir;
+    const token = await setupOwner("geslo-test-1234", dir);
+    await saveBrain({ provider: "claude", model: "claude-sonnet-5-5", key: KLJUC_CLAUDE }, token, dir);
+    let n = 0;
+    odziv = (z) => (n++ === 0 ? napaka(403, { error: { type: "permission_error" } }) : ok(z.gostitelj));
+    const r1 = await asistentPogovor("Kaj misliš o tem, da bi v delavnici jutri delali dlje, ker je veliko naročil?", token, dir);
+    assert.equal(r1.ok, false);
+    const r2 = await asistentPogovor("In kaj še?", token, dir);
+    assert.equal(r2.ok, true, r2.sporocilo);
+    assert.equal(zahtevki.length, 2);
+  });
+
+  it("dosezena dnevna meja: ne primarni ne nadomestni ponudnik nista klicana (meja velja tudi za nadomestek)", async () => {
+    const { dir, token } = await pripravi();
+    pocistiStanjaPorabe();
+    nastaviMapoPorabeZaPreizkus(dir);
+    await shraniMejoPorabe({ dnevnaMejaZetonov: 50_000 }, token, dir);
+    for (const p of ["gemini", "claude", "grok"] as const) await pristejDnevniPorabi(p, "x", 60_000, { dir });
+    odziv = (z) => (z.gostitelj === "generativelanguage.googleapis.com" ? napaka(401) : ok(z.gostitelj));
+    const r = await asistentPogovor("Kaj misliš o tem, da bi v delavnici jutri delali dlje, ker je veliko naročil?", token, dir);
+    assert.equal(r.ok, false);
+    assert.equal(zahtevki.length, 0, JSON.stringify(zahtevki));
+    nastaviMapoPorabeZaPreizkus(null);
+    pocistiStanjaPorabe();
+  });
 
   it("429 na rocno izbranem: kot prej (brez preklopa na drug ponudnik, ena zahteva)", async () => {
     const { dir, token } = await pripravi();
@@ -263,6 +304,18 @@ describe("tajnica (pot Gather): odgovor modela prek verige, Live/glas ob potekli
     zahtevki = [];
     await polishReplyIzid("Odpiralni čas je od 8 do 16.", dir, 5000);
     assert.ok(!zahtevki.some((z) => z.gostitelj === "api.x.ai"), "izlocen kljuc za klice ni klican ob vsakem klicu");
+  });
+
+  it("lastnikov primer: klici na Vertex, prijava potekla (invalid_grant) -> parafraza iz drugega vnesenega kljuca", async () => {
+    const { dir, token } = await pripravi({ rocno: undefined });
+    await saveBrain({ provider: "vertex", model: "gemini-3-flash-preview", project: "izmisljen-projekt" }, token, dir);
+    process.env.LINA_LLM = "1";
+    adc.pozabiZeton();
+    adc.nastaviPridobitevZaPreizkus(async () => Promise.reject(Object.assign(new Error("invalid_grant"), { response: { data: { error: "invalid_grant" } } })));
+    zahtevki = [];
+    const r = await polishReplyIzid("Odpiralni čas je od 8 do 16.", dir, 5000);
+    assert.equal(r, ODGOVOR);
+    assert.ok(zahtevki.length >= 1 && zahtevki.every((z) => z.gostitelj !== "aiplatform.googleapis.com"));
   });
 
   it("potekla prijava: glas Vertex (in pot Live) ni na voljo -> klic gre na Gather", async () => {
@@ -351,6 +404,12 @@ describe("rdeca ekipa: ponarejena napaka ne preusmeri izven lastnikovih kljucev"
     assert.equal(await steviloIzlocenih(dir), 1);
     await saveBrain({ provider: "claude", model: "claude-sonnet-5-5", key: `${KLJUC_CLAUDE}-nov` }, token, dir);
     assert.equal(await steviloIzlocenih(dir), 0);
+  });
+
+  it("kljuc samo za asistentko (OpenRouter) ni v verigi klica", async () => {
+    const { dir, token } = await pripravi({ rocno: undefined });
+    await shraniKljucAsistentke({ key: "sk-or-izmisljen-kljuc-asistentke-0095", model: "anthropic/claude-opus-5-5", soglasje: true }, token, dir);
+    assert.ok((await verigaKlica(dir)).every((m) => m.provider !== "openrouter"), JSON.stringify((await verigaKlica(dir)).map((m) => m.provider)));
   });
 
   it("brezplacni model nikoli v verigi klica (vsebina klica)", async () => {
