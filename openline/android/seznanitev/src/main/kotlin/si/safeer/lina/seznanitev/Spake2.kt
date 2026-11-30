@@ -3,6 +3,7 @@ package si.safeer.lina.seznanitev
 // KOPIJA (dobesedno, razen imena paketa) iz Android-tv src/main/kotlin/si/safeer/tv/cast/Spake2.kt @6b1eaa8 - SPAKE2 (RFC 9382)
 // s 6-mestno kodo kot pri Safeer Linku. Ne spreminjaj tu: popravek gre najprej v Android-tv; ujemanje z originalom in z
 // Linux core/spake2.py drzi Spake2Test (RFC vektor in vektor iz core/spake2.py).
+// Odstopanje (NALOGA-98b, 30. 11. 2026): pomnozi z maskiranim skalarjem; bajti so isti, Android-tv in core/spake2.py ga se nimata.
 
 import java.math.BigInteger
 import java.security.MessageDigest
@@ -21,7 +22,7 @@ import javax.crypto.spec.SecretKeySpec
  * izmenjanih sporocil ne izve nic in kode ne more uganiti brez povezave: vsak poskus
  * zahteva nov krog s Hubom, ki poskuse steje.
  *
- * Brez zunanjih knjiznic: aritmetika na P-256 z BigInteger. Enak zapis kot spake2.py v
+ * Brez zunanjih knjiznic: aritmetika na P-256 z BigInteger (ni casovno konstantna; glej pomnozi). Enak zapis kot spake2.py v
  * brskalniku za Linux; oba preverja isti testni vektor iz RFC 9382 (Spake2Test).
  *
  * Vloge: Hub je stran A (uporablja tocko M), naprava, ki se prikljucuje, stran B (N).
@@ -135,17 +136,26 @@ class Spake2 private constructor(
             return Tocka(x3, y3)
         }
 
-        private fun pomnozi(kIn: BigInteger, tocka: Tocka?): Tocka? {
-            var k = kIn.mod(N)
+        /**
+         * k * tocka. NALOGA-98b (odstopanje od Android-tv): stara zanka je tekla bitLength(k) korakov in sestevala samo ob
+         * enici, zato je cas izdajal dolzino in stevilo enic skrivnega w oz. x. Zdaj: maskiran skalar k + r*n (r nakljucen,
+         * 64 bitov; vse tocke na P-256 imajo red n, zato je rezultat isti), vedno MASKA_BITOV korakov in sestevanje v vsakem.
+         * To casovno razliko ZMANJSA, ne odpravi: BigInteger (inv, mod) ni casovno konstanten.
+         */
+        internal fun pomnozi(kIn: BigInteger, tocka: Tocka?): Tocka? {
+            val k = kIn.mod(N).add(BigInteger(64, nakljucno).multiply(N))
             var rezultat: Tocka? = null
             var osnova = tocka
-            while (k.signum() > 0) {
-                if (k.testBit(0)) rezultat = sestej(rezultat, osnova)
+            for (i in 0 until MASKA_BITOV) {
+                val vsota = sestej(rezultat, osnova)
+                if (k.testBit(i)) rezultat = vsota
                 osnova = sestej(osnova, osnova)
-                k = k.shiftRight(1)
             }
             return rezultat
         }
+
+        /** k + r*n < 2^64 * n < 2^320. */
+        private val MASKA_BITOV = N.bitLength() + 64
 
         private fun negiraj(t: Tocka?): Tocka? = if (t == null) null else Tocka(t.x, t.y.negate().mod(P))
 
