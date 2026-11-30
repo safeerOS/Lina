@@ -32,6 +32,7 @@ const ORODJA = [{ ime: "beri", opis: "Prebere datoteko.", parametri: { type: "ob
 const { jePrehodnaNapaka, opisPrehodne } = await import("./izbira-mozganov.ts");
 const { klicZNadomestnim } = await import("./izbira-mozganov.server.ts");
 const { STOPNJE } = await import("./izbira-mozganov.ts");
+const { pocistiIzlocitve } = await import("./preklop-ponudnikov.ts");
 
 const pocakaj = async (pogoj: () => Promise<boolean>, ms = 8000) => {
   const do_ = Date.now() + ms;
@@ -139,6 +140,9 @@ describe("mozgani: potekla prijava preklopi na drug kljuc ali pove, da cakajo pr
     assert.equal(izid.mozgani.preklop, true);
   });
   it("po zavrnjeni prijavi ostali kandidati Vertex niso klicani (ista prijava), drug ponudnik je", async () => {
+    // NALOGA-95: stanje prijave in izlocitve so v pomnilniku procesa; prejsnji preizkusi v datoteki pustijo »potekla«
+    zabeleziZdravjePrijave("neznano");
+    pocistiIzlocitve();
     const m = (provider: string, oznaka: string) => ({ provider, model: "gemini-3-flash-preview", key: "", oznaka }) as never;
     const klicani: string[] = [];
     const izid = await klicZNadomestnim({ stopnja: STOPNJE[0]!, razlog: "preizkus", red: [m("vertex", "a"), m("vertex", "b"), m("gemini", "c")] }, async (x: { provider: string; oznaka?: string }) => {
@@ -150,6 +154,9 @@ describe("mozgani: potekla prijava preklopi na drug kljuc ali pove, da cakajo pr
     assert.equal(izid.rezultat.ok, true);
   });
   it("brez drugega kljuca jasno pove, da caka prijavo", async () => {
+    // NALOGA-95: stanje prijave in izlocitve so v pomnilniku procesa; prejsnji preizkusi v datoteki pustijo »potekla«
+    zabeleziZdravjePrijave("neznano");
+    pocistiIzlocitve();
     const m = { provider: "vertex", model: "gemini-3-flash-preview", key: "" } as never;
     const izid = await klicZNadomestnim({ stopnja: STOPNJE[0]!, razlog: "preizkus", red: [m] }, async () => ({ ok: false, sporocilo: PRIJAVA_POTEKLA, vzrok: "prijava" }));
     assert.equal(izid.rezultat.ok, false);

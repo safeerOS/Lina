@@ -8,10 +8,10 @@
  * Komentarji so brez sumnikov.
  */
 
-export type VirPotrebe = "vprasanja" | "avtonomija" | "n8n" | "posta" | "poraba" | "povezave" | "klici";
+export type VirPotrebe = "vprasanja" | "avtonomija" | "n8n" | "posta" | "poraba" | "preklop" | "povezave" | "klici";
 
 /** Vrstni red na kartici: najprej, kar ustavi delo agentov, nato posta, poraba in povezave. */
-export const RED_VIROV: readonly VirPotrebe[] = ["vprasanja", "avtonomija", "n8n", "posta", "poraba", "povezave", "klici"];
+export const RED_VIROV: readonly VirPotrebe[] = ["vprasanja", "avtonomija", "n8n", "posta", "poraba", "preklop", "povezave", "klici"];
 
 export type IzidVira =
   | { vir: VirPotrebe; stevilo: number; najstarejse: string | null; stopnja?: "opozorilo" | "dosezena" }
@@ -26,12 +26,14 @@ export const STRAN_VIRA: Record<VirPotrebe, string> = {
   n8n: "racunalnik",
   posta: "pogovor",
   poraba: "poraba",
+  // NALOGA-95: izlocen ponudnik (potekla prijava Google, neveljaven kljuc) - Nastavitve → Mozgani
+  preklop: "nastavitve",
   povezave: "nastavitve",
   klici: "klic",
 };
 
 /** Sidro (id razdelka) za globoko povezavo v podokno (podokna.tsx bere #sidro); brez sidra = privzeto podokno strani. */
-export const SIDRO_VIRA: Partial<Record<VirPotrebe, string>> = { avtonomija: "zn-avtonomija", povezave: "nast-dodatki" };
+export const SIDRO_VIRA: Partial<Record<VirPotrebe, string>> = { avtonomija: "zn-avtonomija", preklop: "nast-mozgani", povezave: "nast-dodatki" };
 
 /** Napaka seje (LinaAuthError, auth.server.ts:21): ni lastnika ali je seja potekla - kartice ni, to ni »ne morem prebrati«. */
 export function jePrijavaObvezna(napaka: unknown): boolean {

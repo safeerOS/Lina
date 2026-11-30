@@ -140,6 +140,7 @@ export function pravaOdvisnost(root: string, zasedenost: ZasedenostLive, dnevnik
         ciscenjeZvoka,
       };
     },
+    oprostiloZasilno: async () => zRazkritjem(await loadPravila(root), t("oprostiteSlovo")),
     // v1 in START_SENSITIVITY_LOW nista preverjena skupaj: ob zavrnitvi setupa ena ponovitev brez polja (odpri-rezerva.ts).
     odpriLive: zRezervoSetupa(odpriLiveWs(), dnevnik),
     zapisnik: zapisnikIzKnjige(root),

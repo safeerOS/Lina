@@ -10,11 +10,12 @@
  * - Nadomestek velja za ta klic: nic se ne shrani (ne zamenja modela, kljuca ali ponudnika za klice).
  */
 import { requireOwner } from "./auth.server.ts";
-import { idKandidata, jePrehodnaNapaka, jeStopnja, nadomestki, oceniModel, opisPrehodne, razvrstiZahtevnost, STOPNJE, vrstniRed, type OpisNaloge, type Stopnja } from "./izbira-mozganov.ts";
+import { idKandidata, jePrehodnaNapaka, jeStopnja, oceniModel, opisPrehodne, razvrstiZahtevnost, STOPNJE, vrstniRed, type OpisNaloge, type Stopnja } from "./izbira-mozganov.ts";
 import { kandidatiAsistentke } from "./keys.server.ts";
 import { rezervniKljuci } from "./kljuci-mozganov.server.ts";
 import { posnetekPorabe } from "./poraba-modelov.ts";
 import { hideSecret } from "./providers.ts";
+import { izlocitevVzrok, jeIzlocen, klicPoVerigi, verigaPreklopa, vrstaNapake, zabeleziNadomestek } from "./preklop-ponudnikov.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { IME_PONUDNIKA, jeBrezplacenModel, type BrainProvider } from "./types.ts";
 
@@ -23,7 +24,11 @@ export const NASTAVITVE_IZBIRE = "izbira-mozganov.json";
 export type Mozgani = Awaited<ReturnType<typeof kandidatiAsistentke>>["kandidati"][number] & { oznaka?: string };
 export type NacrtMozganov = { stopnja: Stopnja; razlog: string; red: Mozgani[] };
 export type OznakaMozganov = { ponudnik: BrainProvider; model: string; stopnja: Stopnja; razlog: string; preklop?: true };
-type Nastavitve = { samodejno: boolean; prvi: Partial<Record<Stopnja, string>> };
+/** veriga = NALOGA-95: lastnikov vrstni red preklopa ob izpadu ponudnika (id kandidatov; filtriran ob vsakem branju). */
+type Nastavitve = { samodejno: boolean; prvi: Partial<Record<Stopnja, string>>; veriga?: string[] };
+export const NAJVEC_VERIGE = 40;
+const veljavnaVeriga = (v: unknown): string[] =>
+  Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && x.length <= 120))].slice(0, NAJVEC_VERIGE) : [];
 
 /** Ni datoteke = vklopljeno (lastnikova ideja). Pokvarjena datoteka = izklopljeno (kot pred nalogo 42). */
 export async function nastavitveIzbire(dir?: string): Promise<Nastavitve> {
@@ -41,7 +46,13 @@ export async function nastavitveIzbire(dir?: string): Promise<Nastavitve> {
   if (o.prvi && typeof o.prvi === "object") {
     for (const [s, v] of Object.entries(o.prvi as Record<string, unknown>)) if (jeStopnja(s) && typeof v === "string" && v.length <= 120) prvi[s] = v;
   }
-  return { samodejno: o.samodejno !== false, prvi };
+  const veriga = veljavnaVeriga((o as { veriga?: unknown }).veriga);
+  return { samodejno: o.samodejno !== false, prvi, ...(veriga.length ? { veriga } : {}) };
+}
+
+/** NALOGA-95: lastnikov vrstni red verige (pokvarjena datoteka = privzeti red). */
+export async function urejenaVeriga(dir?: string): Promise<string[]> {
+  return (await nastavitveIzbire(dir)).veriga ?? [];
 }
 
 async function vsiKandidati(root: string, o: { dovoljeni?: ReadonlySet<string>; zaupno?: boolean }): Promise<Mozgani[] | null> {
@@ -111,7 +122,7 @@ export function dnevnikIzbire(): { poKljucu: Array<VrsticaPorabe & { vhod: numbe
 }
 
 function vprasanjeBrezNadomestka(nacrt: NacrtMozganov, poskuseni: readonly Mozgani[], vzrok: string): string {
-  const sibkejsi = nacrt.red.find((k) => !poskuseni.includes(k));
+  const sibkejsi = nacrt.red.find((k) => !poskuseni.includes(k) && !jeIzlocen(k));
   const rep = sibkejsi
     ? ` Šibkejšega modela nisem uporabila sama. Želite, da odgovori ${IME_PONUDNIKA[sibkejsi.provider]} ${sibkejsi.model}? Izberite ga v izbirniku modela ali poskusite čez trenutek.`
     : " Poskusite čez trenutek.";
@@ -126,29 +137,59 @@ export async function klicZNadomestnim<T extends { ok: boolean; sporocilo?: stri
   nacrt: NacrtMozganov,
   klic: (m: Mozgani) => Promise<T>,
 ): Promise<{ rezultat: T | { ok: false; sporocilo: string }; mozgani: OznakaMozganov; izbran: Mozgani; sibkejsi?: Mozgani }> {
-  const poskusi = [nacrt.red[0]!, ...nadomestki(nacrt.red)];
-  const oznaka = (m: Mozgani, i: number): OznakaMozganov => ({ ponudnik: m.provider, model: m.model, stopnja: nacrt.stopnja, razlog: nacrt.razlog, ...(i > 0 ? { preklop: true as const } : {}) });
-  let vzrok = "";
-  // Naloga 71 (slepi pregled 2, krog 2): vsi kandidati Vertex uporabljajo isto prijavo - po zavrnjeni prijavi jih ne klicemo znova.
-  let prijavaZavrnjena = false;
-  for (let i = 0; i < poskusi.length; i++) {
-    const m = poskusi[i]!;
-    if (prijavaZavrnjena && m.provider === "vertex") continue;
+  const oznaka = (m: Mozgani, preklop: boolean): OznakaMozganov => ({ ponudnik: m.provider, model: m.model, stopnja: nacrt.stopnja, razlog: nacrt.razlog, ...(preklop ? { preklop: true as const } : {}) });
+  // NALOGA-95: veriga preklopa (preklop-ponudnikov.ts). Dostop (kljuc, prijava, dobroimetje) -> takoj naslednji, tudi nizji (z oznako);
+  // prehodna -> ena ponovitev, nato samo iste ali vecje moci (NALOGA-42). Izloceni kljuci (npr. potekla prijava Google) se ne klicejo znova.
+  // Naloga 71: vsi kandidati Vertex delijo prijavo - ena izlocitev velja za vse (kljucIzlocitve).
+  let prviPoskus: Mozgani | null = null;
+  const napake = new Map<Mozgani, T>();
+  const izid = await klicPoVerigi(nacrt.red, async (m) => {
+    prviPoskus ??= m;
     const r = await klic(m);
-    if (!r.ok && r.vzrok === "prijava") prijavaZavrnjena = true;
-    zabelezi(m, r.ok, i > 0);
-    if (r.ok || !jePrehodnaNapaka(r)) return { rezultat: r, mozgani: oznaka(m, i), izbran: m };
-    // opis iz vrste napake, ne surovo sporocilo ponudnika (to lahko nosi telo odgovora); kljuc nikoli
-    vzrok = hideSecret(opisPrehodne(r), m.key);
-    const naslednji = poskusi[i + 1];
-    const zapis: Preklop = { cas: new Date().toISOString(), iz: `${imeKljuca(m)} ${m.model}`, na: naslednji ? `${imeKljuca(naslednji)} ${naslednji.model}` : "-", vzrok };
+    zabelezi(m, r.ok, m !== prviPoskus);
+    if (!r.ok) napake.set(m, r);
+    return r;
+  }, { ponovitevMs: PONOVITEV_MS });
+  // en zapis preklopa na odpadlega kandidata (ponovitev ob prehodni napaki ni nov preklop); opis iz vrste napake, ne surovo
+  // sporocilo ponudnika (to lahko nosi telo odgovora); kljuc nikoli
+  const poskuseni0 = izid?.poskuseni ?? [];
+  poskuseni0.forEach((m, i) => {
+    const r = napake.get(m);
+    if (!r || (izid?.izbran === m && izid.rezultat.ok) || !(jePrehodnaNapaka(r) || vrstaNapake(r) === "dostop")) return;
+    const na = poskuseni0[i + 1];
+    const zapis: Preklop = { cas: new Date().toISOString(), iz: `${imeKljuca(m)} ${m.model}`, na: na ? `${imeKljuca(na)} ${na.model}` : "-", vzrok: hideSecret(opisDostopa(r), m.key) };
     preklopi.push(zapis);
     if (preklopi.length > NAJVEC_PREKLOPOV) preklopi.shift();
-    console.warn(`LINA MOZGANI: preklop ${zapis.iz} -> ${zapis.na} (${nacrt.stopnja}): ${vzrok}`);
+    console.warn(`LINA MOZGANI: preklop ${zapis.iz} -> ${zapis.na} (${nacrt.stopnja}): ${zapis.vzrok}`);
+  });
+  if (izid && (izid.rezultat.ok || vrstaNapake(izid.rezultat) === "drugo")) {
+    if (izid.preklop) for (const p of izid.poskuseni.slice(0, -1)) zabeleziNadomestek(p, izid.izbran);
+    return { rezultat: izid.rezultat, mozgani: oznaka(izid.izbran, izid.preklop), izbran: izid.izbran };
   }
+  // vsi so odpadli zaradi kljuca: lastnik dobi navodilo zadnjega ponudnika (npr. nov kljuc v AI Studio), kot pred nalogo 95
+  if (izid && izid.rezultat.vzrok === "kljuc") return { rezultat: izid.rezultat, mozgani: oznaka(izid.izbran, izid.preklop), izbran: izid.izbran };
+  // nihce ni bil klican (vsi izloceni): vzrok iz izlocitve prvega (npr. potekla prijava Google)
+  const prvi0 = nacrt.red[0]!;
+  const vzrok = izid
+    ? hideSecret(opisDostopa(izid.rezultat), izid.izbran.key)
+    : opisDostopa({ vzrok: izlocitevVzrok(prvi0) ?? (prvi0.provider === "vertex" ? "prijava" : "kljuc") });
+  const poskuseni = izid?.poskuseni ?? [];
   // naloga 49: sibkejsi kandidat (iz istega nacrta, torej z istim filtrom zaupnosti) za lastnikov enkraten »Da, uporabi sibkejsega«
-  const sibkejsi = nacrt.red.find((k) => !poskusi.includes(k));
-  return { rezultat: { ok: false, sporocilo: vprasanjeBrezNadomestka(nacrt, poskusi, vzrok) }, mozgani: oznaka(poskusi[0]!, 0), izbran: poskusi[0]!, ...(sibkejsi ? { sibkejsi } : {}) };
+  const sibkejsi = nacrt.red.find((k) => !poskuseni.includes(k) && !jeIzlocen(k));
+  const prvi = nacrt.red[0]!;
+  return { rezultat: { ok: false, sporocilo: vprasanjeBrezNadomestka(nacrt, poskuseni, vzrok) }, mozgani: oznaka(prvi, false), izbran: prvi, ...(sibkejsi ? { sibkejsi } : {}) };
+}
+
+/** Kratka ponovitev ob prehodni napaki (preizkusi jo skrajsajo). */
+let PONOVITEV_MS = 300;
+export function nastaviPonovitevZaPreizkus(ms: number | null): void {
+  PONOVITEV_MS = ms ?? 300;
+}
+
+/** Opis napake dostopa ali prehodne za lastnika (brez statusa in besedila ponudnika). */
+export function opisDostopa(r: { sporocilo?: string; vzrok?: string }): string {
+  if (r.vzrok === "kljuc") return "ključ ni veljaven ali nima dovoljenja";
+  return opisPrehodne(r);
 }
 
 // --- nastavitve (samo lastnik) ----------------------------------------------------------------------------------------
@@ -161,13 +202,17 @@ export type StanjeIzbire = {
   kandidati: Array<{ id: string; ponudnik: BrainProvider; model: string; moc: number; cena: number }>;
   /** privzeti vrstni red (id) po stopnjah, z upostevano lastnikovo izbiro */
   red: Record<Stopnja, string[]>;
+  /** NALOGA-95: veriga preklopa ob izpadu (kljuc, prijava Google, dobroimetje); izlocen = Lina ga zdaj preskoci */
+  veriga: Array<{ id: string; ponudnik: BrainProvider; model: string; izlocen: boolean; vzrok?: string }>;
+  vrstniRedUrejen: boolean;
 } & ReturnType<typeof dnevnikIzbire>;
 
 export async function stanjeIzbire(token: string | null, dir?: string): Promise<StanjeIzbire> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const n = await nastavitveIzbire(root);
-  const vsi = (await vsiKandidati(root, {})) ?? [];
+  // NALOGA-95: veriga velja tudi ob rocni izbiri, zato seznam vseh shranjenih (ne samo kandidatov samodejne izbire)
+  const vsi = (await vsiKandidati(root, {})) ?? (await kandidatiAsistentke(root)).kandidati;
   const edini = vsi.filter((k, i) => vsi.findIndex((x) => idKandidata(x) === idKandidata(k)) === i);
   const red = Object.fromEntries(STOPNJE.map((s) => [s, vrstniRed(s, edini, n.prvi[s]).map(idKandidata)])) as Record<Stopnja, string[]>;
   return {
@@ -176,15 +221,29 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
     prvi: n.prvi,
     kandidati: edini.map((k) => ({ id: idKandidata(k), ponudnik: k.provider, model: k.model, ...oceniModel(k.provider, k.model) })),
     red,
+    veriga: verigaPreklopa(null, edini, n.veriga).map((k) => {
+      const vzrok = izlocitevVzrok(k);
+      return { id: idKandidata(k), ponudnik: k.provider, model: k.model, izlocen: jeIzlocen(k), ...(vzrok ? { vzrok } : {}) };
+    }),
+    vrstniRedUrejen: Boolean(n.veriga?.length),
     ...dnevnikIzbire(),
   };
 }
 
-export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; stopnja?: unknown; prvi?: unknown }, token: string | null, dir?: string): Promise<StanjeIzbire> {
+export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }, token: string | null, dir?: string): Promise<StanjeIzbire> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const n = await nastavitveIzbire(root);
   if (typeof vhod.samodejno === "boolean") n.samodejno = vhod.samodejno;
+  if (vhod.veriga !== undefined) {
+    // NALOGA-95: samo id shranjenih kandidatov; prazen seznam = privzeti red
+    if (!Array.isArray(vhod.veriga)) throw new Error("Vrstni red mora biti seznam.");
+    const shranjeni = new Set((await kandidatiAsistentke(root)).kandidati.map(idKandidata));
+    const v = veljavnaVeriga(vhod.veriga);
+    if (v.length !== vhod.veriga.length || v.some((id) => !shranjeni.has(id))) throw new Error("Izberite model s seznama shranjenih.");
+    if (v.length) n.veriga = v;
+    else delete n.veriga;
+  }
   if (vhod.stopnja !== undefined) {
     if (!jeStopnja(vhod.stopnja)) throw new Error("Neznana stopnja.");
     if (vhod.prvi === "" || vhod.prvi === null) delete n.prvi[vhod.stopnja];

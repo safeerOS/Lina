@@ -15,6 +15,7 @@ import { DATOTEKA_ZADNJE_POSTE, jeRazvrscanjeVklopljeno } from "./posta-pogovor.
 import { razvrstiSporocilo } from "./posta-razvrscanje.ts";
 import { potAdc } from "./prijava-google.server.ts";
 import { preberiNastavitveSip, stanjeRegistracijeSip } from "./sip/sluzba-sip.server.ts";
+import { steviloIzlocenih } from "./preklop-ponudnikov.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
 
@@ -83,6 +84,8 @@ export const PRIVZETI_BRALCI: Record<Exclude<VirPotrebe, "klici" | "avtonomija">
     const p = await stanjeMejePorabe(token, root, zdaj);
     return p.stopnja === "opozorilo" || p.stopnja === "dosezena" ? { stevilo: 1, najstarejse: null, stopnja: p.stopnja } : { stevilo: 0, najstarejse: null };
   },
+  // NALOGA-95: ponudniki, ki jih je veriga preklopa izlocila (od zagona Line); Lina medtem dela prek drugega vnesenega kljuca
+  preklop: async (root) => ({ stevilo: await steviloIzlocenih(root), najstarejse: null }),
   povezave: async (root, token) => ({ stevilo: steviloNapakPovezav(await preberiPovezave(root, token)), najstarejse: null }),
 };
 

@@ -1,4 +1,5 @@
 import { fold } from "./guards.ts";
+import { klicKlica } from "./preklop-ponudnikov.server.ts";
 import { activeBrain } from "./keys.server.ts";
 import { callProvider, hideSecret, httpsFetch } from "./providers.ts";
 import { readJsonFile, resolveDataDir } from "./store.server.ts";
@@ -66,13 +67,12 @@ export async function polishReply(facts: string, dir?: string, timeoutMs?: numbe
  */
 export async function polishReplyIzid(facts: string, dir?: string, timeoutMs?: number, signal?: AbortSignal): Promise<string | null> {
   if (!llmOn()) return null;
-  const brain = await activeBrain(dir);
-  if (!brain) return null;
   const lastnik = await readJsonFile<{ slog?: string; navodila?: string }>(resolveDataDir(dir), "pravila.json").catch(() => null);
   const system = navodiloZSlogom(lastnik?.slog, lastnik?.navodila);
-  const result = await callProvider({ ...brain, text: facts, system, maxTokens: 180, timeoutMs, signal });
-  if (!result.ok) return null;
-  const reply = hideSecret(result.text, brain.key);
+  // NALOGA-95: ob napaki dostopa (kljuc, potekla prijava Google, dobroimetje) naslednji shranjeni kljuc (preklop-ponudnikov.server.ts)
+  const result = await klicKlica(dir, { text: facts, system, maxTokens: 180, timeoutMs, signal });
+  if (!result.ok || !result.mozgani) return null;
+  const reply = hideSecret(result.text, result.mozgani.key);
   if (!reply || reply.length > 500 || leaks(facts, reply)) return null;
   return reply;
 }

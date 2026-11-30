@@ -15,7 +15,7 @@ import {
 const OSVEZI_MS = 60_000;
 
 const NAPIS_VIRA: Record<VirPotrebe, BesedaF> = {
-  vprasanja: "vprasanja", avtonomija: "avtonomija", n8n: "n8n", posta: "posta", poraba: "porabaOpozorilo", povezave: "povezave", klici: "klici",
+  vprasanja: "vprasanja", avtonomija: "avtonomija", n8n: "n8n", posta: "posta", poraba: "porabaOpozorilo", preklop: "preklop", povezave: "povezave", klici: "klici",
 };
 
 /**

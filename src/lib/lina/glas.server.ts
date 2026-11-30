@@ -8,7 +8,7 @@ import { constants as FS, readdirSync, unlinkSync } from "node:fs";
 import { chmod, link, mkdir, open, readdir, readFile, realpath, rename, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { ADC_MANJKA, pozabiZeton, vertexAccessToken } from "./adc.server.ts";
-import { jeNapakaPrijave } from "./google-prijava-stanje.ts";
+import { jeNapakaPrijave, zdravjePrijave } from "./google-prijava-stanje.ts";
 import {
   cistoBesedilo,
   jeKljucZvoka,
@@ -257,6 +257,9 @@ async function izvajalec(root: string): Promise<Sinteza | KodaGlasu> {
   try {
     const brain = await activeBrain(root);
     if (brain?.provider !== "vertex" || !brain.project) return "glasNiVertex";
+    // NALOGA-95: znano potekla ali manjkajoca prijava Google - glasu Vertex (in poti Live) ni; klic gre na pot Gather (<Say>, drug kljuc)
+    const zdravje = zdravjePrijave();
+    if (zdravje === "potekla" || zdravje === "manjka") return "glasNiVertex";
     const projekt = brain.project;
     return (besedilo, _root, navodilo, seme) =>
       sintetizirajVertex(besedilo, projekt, {
