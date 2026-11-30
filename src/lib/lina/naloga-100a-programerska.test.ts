@@ -152,7 +152,7 @@ describe("izvedba iz pogovora: brez potrditve, v omejeni mapi, izid iz izpisa", 
     const mapa = path.join(dom, "safeer-delo", "lina-preizkus-naloga");
     assert.match(takoj, new RegExp(`izvajam sama v omejeni mapi ${mapa.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
     const izid = await pocakajProgramerskoNalogo(dir);
-    assert.match(izid ?? "", /uspelo je 15 od 15 preizkusov \(izpis node --test, koda 0\)/, izid ?? "");
+    assert.match(izid ?? "", /uspelo je 15 od 15 preizkusov v 1 datoteki \(izpis node --test, koda 0\)/, izid ?? "");
     assert.match(izid ?? "", /Porabljen čas: \d+ s/);
     assert.deepEqual(readdirSync(mapa).sort(), ["slovenske-stevilke.test.ts", "slovenske-stevilke.ts"]);
     const zgodovina = JSON.parse(readFileSync(path.join(dir, "asistent.json"), "utf8")) as Array<{ besedilo: string }>;
@@ -224,6 +224,21 @@ describe("cikel popravljanja z nadomestnim modelom", () => {
     assert.equal(povzetekPreizkusov({ koda: 0, izpis: "# tests 3\n# pass 2\n# fail 1" }).uspelo, false);
     const tri = "  type: 'test'\n".repeat(3);
     assert.equal(povzetekPreizkusov({ koda: 0, izpis: `${tri}# tests 3\n# pass 3\n# fail 0` }).uspelo, true);
+  });
+
+  it("NALOGA-100c A1/CR4: datoteka preizkusov brez preizkusa (Node jo javi kot en uspel »test« z imenom datoteke) ni uspeh", async () => {
+    const mapa = mkdtempSync(path.join(KOREN, "prazna-"));
+    const prazna = "=== DATOTEKA: modul.ts ===\nexport const x = 1;\n=== KONEC ===\n=== DATOTEKA: modul.test.ts ===\n// tu ni preizkusa\nexport {};\n=== KONEC ===";
+    const izid = await izvediProgramerskoNalogo(KRATKA, mapa, { model: async () => ({ ok: true, text: prazna }), zazeni: nodeTest, najvecObratov: 1 });
+    assert.equal(izid.uspelo, false, izid.besedilo);
+    assert.doesNotMatch(izid.besedilo, /izvedla sama/);
+    assert.match(izid.besedilo, /brez preizkusov: modul\.test\.ts/);
+    // kontrola: ista datoteka z enim pravim preizkusom je uspeh (ime preizkusa ni ime datoteke)
+    const mapa2 = mkdtempSync(path.join(KOREN, "ena-"));
+    const ena = prazna.replace("// tu ni preizkusa\nexport {};", 'import { test } from "node:test";\ntest("x je 1", () => {});');
+    const izid2 = await izvediProgramerskoNalogo(KRATKA, mapa2, { model: async () => ({ ok: true, text: ena }), zazeni: nodeTest, najvecObratov: 1 });
+    assert.equal(izid2.uspelo, true, izid2.besedilo);
+    assert.match(izid2.besedilo, /uspelo je 1 od 1 preizkusov v 1 datoteki/);
   });
 
   it("slepi pregled #2: izpis kode preizkusov (predpona »# «) in stderr ne ponaredita stevila; povzetek mora ustrezati porocilom", () => {

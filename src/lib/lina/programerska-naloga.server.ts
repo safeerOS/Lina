@@ -145,8 +145,11 @@ export async function zapisiVMapo(mapa: string, ime: string, vsebina: string): P
   return null;
 }
 
-/** Povzetek TAP (zadnji v izpisu); uspeh samo s kodo 0, vsaj enim preizkusom, brez padcev. */
-export function povzetekPreizkusov(z: IzidZagona): { preizkusov: number; uspelih: number; padlih: number; uspelo: boolean } {
+/**
+ * Povzetek TAP (zadnji v izpisu); uspeh samo s kodo 0, vsaj enim preizkusom, brez padcev. [datoteke] = pognane datoteke preizkusov:
+ * NALOGA-100c A1/CR4 - datoteko BREZ preizkusa Node javi kot en uspel »test« z imenom datoteke (Node 22 in 24); taka datoteka ni uspeh.
+ */
+export function povzetekPreizkusov(z: IzidZagona, datoteke: readonly string[] = []): { preizkusov: number; uspelih: number; padlih: number; uspelo: boolean; brezPreizkusov: string[] } {
   const zadnja = (ime: string) => {
     const vse = [...z.izpis.matchAll(new RegExp(`^# ${ime} (\\d+)$`, "gm"))];
     return vse.length ? Number(vse.at(-1)![1]) : 0;
@@ -156,7 +159,10 @@ export function povzetekPreizkusov(z: IzidZagona): { preizkusov: number; uspelih
   const padlih = zadnja("fail");
   // slepi pregled 100a #2: povzetek se mora ujemati s stevilom porocil posameznih preizkusov v TAP (type: 'test')
   const porocil = (z.izpis.match(/^\s+type: 'test'$/gm) ?? []).length;
-  return { preizkusov, uspelih, padlih, uspelo: z.koda === 0 && preizkusov > 0 && padlih === 0 && uspelih === preizkusov && porocil === preizkusov };
+  // porocilo na vrhnji ravni z imenom pognane datoteke = datoteka brez registriranega preizkusa
+  const imena = new Set([...z.izpis.matchAll(/^(?:not )?ok \d+ - (.+)$/gm)].map((m) => m[1]!.trim()));
+  const brezPreizkusov = datoteke.filter((d) => imena.has(d));
+  return { preizkusov, uspelih, padlih, brezPreizkusov, uspelo: z.koda === 0 && preizkusov > 0 && padlih === 0 && uspelih === preizkusov && porocil === preizkusov && !brezPreizkusov.length };
 }
 
 /** Za popravek: vsak padec TAP (ime, napaka, pricakovano, dejansko; brez sklada) in povzetek; brez padcev zacetek izpisa (npr. napaka prevajanja). */
@@ -190,7 +196,7 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
   const zazeni = odv.zazeni ?? ((m: string, d: string[]) => privzetZagon(odv.root, m, d, odv.dom));
   const datoteke = new Map<string, string>();
   let povratna = "";
-  let zadnji: ReturnType<typeof povzetekPreizkusov> & { izpis: string; koda: number } = { preizkusov: 0, uspelih: 0, padlih: 0, uspelo: false, izpis: "", koda: -1 };
+  let zadnji: ReturnType<typeof povzetekPreizkusov> & { izpis: string; koda: number; datotek: number } = { preizkusov: 0, uspelih: 0, padlih: 0, uspelo: false, brezPreizkusov: [], izpis: "", koda: -1, datotek: 0 };
   let obratov = 0;
   let ustavljeno: string | null = null;
   for (let obrat = 1; obrat <= meja; obrat++) {
@@ -234,9 +240,10 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
       ustavljeno = z.napaka;
       break;
     }
-    zadnji = { ...povzetekPreizkusov(z), izpis: z.izpis, koda: z.koda };
+    zadnji = { ...povzetekPreizkusov(z, preizkusi), izpis: z.izpis, koda: z.koda, datotek: preizkusi.length };
     if (zadnji.uspelo) break;
-    povratna = `Preizkusi niso uspeli (koda ${z.koda}; uspelih ${zadnji.uspelih} od ${zadnji.preizkusov}). Padci (node --test):\n${varenIzpis(padciZaPopravek(z.izpis + (z.stderr ? `\n${z.stderr}` : "")), 3500)}`;
+    const prazne = zadnji.brezPreizkusov.length ? ` Datoteke brez preizkusov (dodaj vsaj en test()): ${zadnji.brezPreizkusov.join(", ")}.` : "";
+    povratna = `Preizkusi niso uspeli (koda ${z.koda}; uspelih ${zadnji.uspelih} od ${zadnji.preizkusov}).${prazne} Padci (node --test):\n${varenIzpis(padciZaPopravek(z.izpis + (z.stderr ? `\n${z.stderr}` : "")), 3500)}`;
   }
   const casMs = ura() - zacetek;
   const sekund = Math.max(1, Math.round(casMs / 1000));
@@ -244,9 +251,10 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
   const model = odv.imeModela ? ` Model: ${odv.imeModela}.` : "";
   let besedilo: string;
   if (zadnji.uspelo) {
-    besedilo = `Programersko nalogo sem izvedla sama v mapi ${mapa}: uspelo je ${zadnji.uspelih} od ${zadnji.preizkusov} preizkusov (izpis node --test, koda 0). Obratov: ${obratov} (popravkov: ${obratov - 1}). Porabljen čas: ${sekund} s. Datoteke: ${imena.join(", ")}.${model}`;
+    besedilo = `Programersko nalogo sem izvedla sama v mapi ${mapa}: uspelo je ${zadnji.uspelih} od ${zadnji.preizkusov} preizkusov v ${zadnji.datotek} ${zadnji.datotek === 1 ? "datoteki" : "datotekah"} (izpis node --test, koda 0). Obratov: ${obratov} (popravkov: ${obratov - 1}). Porabljen čas: ${sekund} s. Datoteke: ${imena.join(", ")}.${model}`;
   } else {
-    const izmerjeno = zadnji.koda >= 0 ? ` Zadnji tek: uspelo ${zadnji.uspelih} od ${zadnji.preizkusov} preizkusov (koda ${zadnji.koda}).` : " Preizkusi se niso pognali.";
+    const brez = zadnji.brezPreizkusov.length ? ` Datoteke brez preizkusov: ${zadnji.brezPreizkusov.join(", ")}.` : "";
+    const izmerjeno = zadnji.koda >= 0 ? ` Zadnji tek: uspelo ${zadnji.uspelih} od ${zadnji.preizkusov} preizkusov (koda ${zadnji.koda}).${brez}` : " Preizkusi se niso pognali.";
     const zakaj = ustavljeno ? ` Ustavljeno: ${ustavljeno}.` : ` Po ${obratov} obratih (meja ${meja}) preizkusi še ne uspejo.`;
     const izpis = zadnji.koda >= 0 && zadnji.izpis ? `\nZadnji izpis (skrajšan):\n${varenIzpis(zadnji.izpis, 800)}` : "";
     besedilo = `Programerske naloge v mapi ${mapa} nisem dokončala.${zakaj}${izmerjeno} Porabljen čas: ${sekund} s.${imena.length ? ` Datoteke: ${imena.join(", ")}.` : ""}${model}${izpis}`;
