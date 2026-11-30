@@ -66,6 +66,7 @@ class GeminiLiveOdjemalec(
         const val KONEC_VARNOSTNI_ROK_MS = 4000L
         /** Pocakamo, da se izgovor slovesa predvaja do konca (predvajalna vrsta), preden se klic prekine. */
         const val KONEC_PO_OBRATU_MS = 1500L
+        private val ZAVRNJENO_ROKOVANJE = Regex("'(401|403)\\b")
         const val UPORABI_CONFIG_NAMESTO_SETUP = false // uradna dokumentacija (get-started-websocket, 19. 11. 2026): vsi primeri uporabljajo "setup"
     }
 
@@ -359,8 +360,9 @@ class GeminiLiveOdjemalec(
                     prepis = ""
                 ))
                 // NALOGA-113: zavrnjeno rokovanje (npr. Vertex 401/403) OkHttp javi samo z onFailure, brez onClosed - prej brez ponovitve.
-                // Odgovor brez 101 = ProtocolException (streznik je pot zavrnil); druge IOException so omrezje, ne zavrnitev poti.
-                konecVticnice(zavrnitev = napaka is java.net.ProtocolException)
+                // Odgovor brez 101 = ProtocolException »...but was '403 Forbidden'« (OkHttp RealWebSocket); zavrnitev poti samo 401/403 -
+                // 429/5xx (preobremenitev) in druge IOException (omrezje) niso trajna zavrnitev.
+                konecVticnice(zavrnitev = napaka is java.net.ProtocolException && ZAVRNJENO_ROKOVANJE.containsMatchIn(napaka.message ?: ""))
             }
 
             override fun onClose(koda: Int, razlog: String) {

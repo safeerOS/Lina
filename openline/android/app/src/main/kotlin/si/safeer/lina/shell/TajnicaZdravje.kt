@@ -194,10 +194,15 @@ object TajnicaZdravje {
 
     /**
      * NALOGA-113: izid poti klica (GeminiLiveOdjemalec.naIzidPoti) - kar klic res dozivi, ne izlocitve asistentke. Zavrnitev takoj
-     * sprozi preverbo (rdece in obvestilo), sprejem jo pobrise.
+     * sprozi preverbo (rdece in obvestilo), sprejem jo pobrise. Zastavica kljuca ostane, dokler kljuca klic ne poskusi znova
+     * (pri delujocem Vertexu zdravje pove »prek prijave Google, ker kljuc Gemini ne deluje« - resnicno za zadnji izmerjeni izid).
      */
     fun poIzidu(c: Context, pot: si.safeer.lina.samostojna.live.PotLive, sprejeta: Boolean) {
-        val e = shramba(c).edit()
+        val s = shramba(c)
+        val k = if (pot == si.safeer.lina.samostojna.live.PotLive.API_KLJUC) K_ZAVRNJEN_KLJUC else K_ZAVRNJEN_VERTEX
+        // sprejem brez prejsnje zavrnitve: nic za spremeniti (brez preverbe ob vsakem klicu)
+        if (sprejeta && !s.contains(k)) return
+        val e = s.edit()
         when (pot) {
             si.safeer.lina.samostojna.live.PotLive.API_KLJUC ->
                 if (sprejeta) e.remove(K_ZAVRNJEN_KLJUC)
@@ -205,7 +210,8 @@ object TajnicaZdravje {
             si.safeer.lina.samostojna.live.PotLive.VERTEX -> if (sprejeta) e.remove(K_ZAVRNJEN_VERTEX) else e.putBoolean(K_ZAVRNJEN_VERTEX, true)
         }
         e.apply()
-        if (!sprejeta) vOzadju(c)
+        // zavrnitev: rdece takoj; sprejem po zavrnitvi: rdece in obvestilo izgineta takoj
+        vOzadju(c)
     }
 
     private fun google(c: Context): Google {

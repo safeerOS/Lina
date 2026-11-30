@@ -103,7 +103,8 @@ class Naloga113PonovitevPotiTest {
         o2.naIzidPoti = { p, ok -> izidi2 += p to ok }
         o2.pripraviKlic()
         f2.cakaj(1)
-        f2.odprte[0].poslusalec.onError(java.net.UnknownHostException("us-central1-aiplatform.googleapis.com"))
+        // preobremenitev ob rokovanju (429) ni trajna zavrnitev poti; omrezje tudi ne
+        f2.odprte[0].poslusalec.onError(java.net.ProtocolException("Expected HTTP 101 response but was '429 Too Many Requests'"))
         f2.cakaj(2)
         assertEquals(2, izidi.size, "izpad omrezja po setupComplete ni nov izid")
         assertTrue(izidi2.isEmpty(), "omrezje ni zavrnitev: $izidi2")
