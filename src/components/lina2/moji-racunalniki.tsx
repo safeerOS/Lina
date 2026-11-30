@@ -29,6 +29,24 @@ const NOV_NASLOV: Record<string, Parameters<typeof t>[0]> = {
 
 const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
 
+/** NALOGA-115: posten razlog (pozarni zid Windows) namesto golega »Ni dosegljiv« na drugi strani; v javnem omrezju brez gumba. */
+export function OpozoriloZidu({ zid, zaposlen, onDovoli }: { zid: StanjeZidu | null; zaposlen: boolean; onDovoli: () => void }) {
+  if (zid !== "manjka" && zid !== "blokirano" && zid !== "javno-omrezje") return null;
+  return (
+    <div role="alert" className="flex flex-col gap-2 rounded-xl border border-rose-500/40 bg-rose-500/5 p-3 text-xs">
+      <p className="text-rose-500">{t(zid === "manjka" ? "mrZid_manjka" : zid === "blokirano" ? "mrZid_blokirano" : "mrZid_javnoOmrezje")}</p>
+      {zid !== "javno-omrezje" && (
+        <>
+          <p className="text-[var(--color-moss)]">{t("mrZid_uac")}</p>
+          <button type="button" onClick={onDovoli} disabled={zaposlen} className="lina-gumb-majhen self-start">
+            {t("mrZid_gumb")}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 /**
  * Kartica »Moji računalniki« (NALOGA-34 / NALOGA-35):
  * Upravljanje z omrežjem lastnikovih računalnikov z merjenjem obremenitve,
@@ -294,20 +312,7 @@ export function MojiRacunalnikiKartica() {
         </div>
       )}
 
-      {/* NALOGA-115: posten razlog namesto »Ni dosegljiv« na drugi strani */}
-      {(zid === "manjka" || zid === "blokirano" || zid === "javno-omrezje") && (
-        <div role="alert" className="flex flex-col gap-2 rounded-xl border border-rose-500/40 bg-rose-500/5 p-3 text-xs">
-          <p className="text-rose-500">{t(zid === "manjka" ? "mrZid_manjka" : zid === "blokirano" ? "mrZid_blokirano" : "mrZid_javnoOmrezje")}</p>
-          {zid !== "javno-omrezje" && (
-            <>
-              <p className="text-[var(--color-moss)]">{t("mrZid_uac")}</p>
-              <button type="button" onClick={() => void dovoliZid()} disabled={zaposlen} className="lina-gumb-majhen self-start">
-                {t("mrZid_gumb")}
-              </button>
-            </>
-          )}
-        </div>
-      )}
+      <OpozoriloZidu zid={zid} zaposlen={zaposlen} onDovoli={() => void dovoliZid()} />
 
       {/* Seznam oddaljenih seznanjenih računalnikov */}
       <div className="flex flex-col gap-2">

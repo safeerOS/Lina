@@ -213,7 +213,8 @@ test("besedila sl in en za vsa stanja kartice", () => {
 
 test("kartica pokaze opozorilo z gumbom namesto golega »Ni dosegljiv«", () => {
   const k = readFileSync(path.join(KOREN, "src/components/lina2/moji-racunalniki.tsx"), "utf8");
-  assert.ok(k.includes('zid === "manjka" || zid === "blokirano" || zid === "javno-omrezje"'));
+  // izris po stanjih preverja naloga-115-pozarni-zid-ui.spec.ts; tu samo, da je v kartici in povezano z gumbom
+  assert.ok(k.includes("<OpozoriloZidu zid={zid} zaposlen={zaposlen} onDovoli={() => void dovoliZid()} />"));
   assert.ok(k.includes("dovoliPozarniZidFn()"));
   assert.ok(k.includes('t("mrNedosegljivNamig")'));
 });
