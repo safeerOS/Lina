@@ -1,6 +1,25 @@
 # HTTP Gateway — Project Status and Complete Work Log
 
-Last updated: 2026-09-07
+## Current status (30. 11. 2026, Safeer fork: Lina for Android)
+
+**Everything below this section is a historical log from 2026-09-07 and is out of date.** The current,
+code-checked status table (works / implemented but switched off / in development / depends on the
+phone) is in the [repository README](../../README.md#status-in-this-fork). Main changes since the log:
+
+- The phone app is **Lina** (`si.safeer.lina`), not "HTTP Gateway Dialer": call takeover and the Lina
+  assistant in one app. It has a foreground service (`transport/GatewayConnectionService.kt`), SIM line
+  selection (`LineGate`), Android Keystore for keys, and call audio over an ADB shell on the phone.
+- The server stores data in SQLite (not in memory), requires Node.js 22.13+, always uses TLS and
+  listens only on 127.0.0.1 or a private home-network address; `0.0.0.0`, `ws://` and `http://`
+  examples below no longer work. A console exists.
+- The server's built-in Gemini agent is **switched off** (`server/src/agent/agent-manager.ts`);
+  incoming calls go to Lina on the computer (when configured) or to the Gemini Live receptionist on
+  the phone (in development, not verified on a device).
+- Real carrier calls through this fork stay disabled until an independent review is clean.
+
+---
+
+Last updated (historical log): 2026-09-07
 
 ## Objective
 
