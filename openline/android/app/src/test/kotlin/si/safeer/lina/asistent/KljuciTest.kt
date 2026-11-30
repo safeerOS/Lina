@@ -22,9 +22,10 @@ class KljuciTest {
 
     @Test
     fun testEnaNastavitevKljucaHkratiPripraviObePoti() {
-        val lazna = LaznaShramba()
+        // NALOGA-95: locena shramba na ponudnika (tajnica gleda kljuc Gemini ali prijavo Vertex, ne enega skupnega mesta)
+        val shrambe = mutableMapOf<Ponudnik, LaznaShramba>()
         SkupniKljuci.aktivniPonudnikTest = Ponudnik.GEMINI
-        SkupniKljuci.shrambaZaPonudnikaTest = { lazna }
+        SkupniKljuci.shrambaZaPonudnikaTest = { p -> shrambe.getOrPut(p) { LaznaShramba() } }
 
         val context = mock(Context::class.java)
 
@@ -34,13 +35,13 @@ class KljuciTest {
         assertEquals(null, asistentKljuc, "Asistentki manjka kljuc")
 
         // Uporabnik vnese kljuc na enem mestu (v Nastavitvah)
-        val testniKljuc = KljucGemini("skrivnost1234567890123")
+        val testniKljuc = KljucGemini("AIzaSkrivnost12345678901234567890123456")
         SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.GEMINI).shrani(testniKljuc)
 
         // Obe poti (asistentka in tajnica) sta hkrati pripravljeni
         assertTrue(SamostojnaPripravljenost.imaNastavljenKljuc(context), "Tajnica ima kljuc")
         asistentKljuc = SkupniKljuci.preberiKljucAktivnegaPonudnika(context)
-        assertEquals("skrivnost1234567890123", asistentKljuc?.izpostavi(), "Asistentka ima isti kljuc")
+        assertEquals("AIzaSkrivnost12345678901234567890123456", asistentKljuc?.izpostavi(), "Asistentka ima isti kljuc")
 
         // Pocisti
         SkupniKljuci.aktivniPonudnikTest = null

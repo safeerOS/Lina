@@ -69,6 +69,35 @@ class Naloga95PreklopTest {
     }
 
     @Test
+    fun dosedanjaPotZNapakoDostopaGreNaVneseniKljucObvestiloEnkratInPremor() {
+        var zdaj = 0L
+        val privzetiNapaka = Lazni { Rezultat.Napaka(null, "Prijava poteka") }
+        val gemini = Lazni(ok)
+        val o = UsmerjeniOdjemalec({ listOf(KandidatMozganov("gemini", "gemini-3.8-flash", odtis = "g") to gemini) }, { privzetiNapaka },
+            privzetiKandidat = { KandidatMozganov("vertex", "vertex") }, ura = { zdaj }, samoNadomestek = { true })
+        val r1 = o.povej("Živjo!")
+        assertTrue(r1 is Rezultat.Besedilo && r1.besedilo.contains("Prijava Google ne deluje"), r1.toString())
+        assertEquals(1, privzetiNapaka.klici); assertTrue(o.preklop)
+        val r2 = o.povej("Živjo!")
+        assertTrue(r2 is Rezultat.Besedilo && !r2.besedilo.contains("ne deluje"), "obvestilo samo enkrat")
+        assertEquals(1, privzetiNapaka.klici, "dosedanja pot v premoru ni klicana ob vsakem obratu")
+        zdaj += IzlocitveKljucev.RAZMIK_DOBROIMETJA_MS
+        o.povej("Živjo!")
+        assertEquals(2, privzetiNapaka.klici, "po premoru znova poskusi dosedanjo pot")
+        // priponke / nezaupano besedilo (naloga null) ostane na dosedanji poti
+        o.nastaviNalogo(null); o.poslji(listOf(Sporocilo("user", "x")), "")
+        assertEquals(3, gemini.klici, "nadomestek trikrat, nezaupan obrat ne")
+    }
+
+    @Test
+    fun vsiIzloceniVrneNapakoDostopa() {
+        IzlocitveKljucev.izloci("claude", "a", 401); IzlocitveKljucev.izloci("gemini", "b", 401)
+        val o = UsmerjeniOdjemalec({ listOf(KandidatMozganov("claude", "claude-opus-5-5", odtis = "a") to Lazni(ok), KandidatMozganov("gemini", "gemini-3.5-flash-lite", odtis = "b") to Lazni(ok)) }, { privzeti })
+        val r = o.povej("Sprogramiraj skripto v Pythonu.")
+        assertTrue(r is Rezultat.Napaka && r.koda == 401 && !r.sporocilo.contains("Šibkejšega"), r.toString())
+    }
+
+    @Test
     fun liveSamoKljucGoogleApi() {
         assertTrue(jeKljucGoogleApi("AIzaIzmisljen0000000000000000000000095"))
         for (k in listOf("sk-ant-izmisljen-kljuc-claude-0095", "sk-proj-izmisljen", "xai-izmisljen", "AIza", "AIza kratek")) assertFalse(jeKljucGoogleApi(k), k)
