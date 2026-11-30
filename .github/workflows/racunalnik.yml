@@ -125,6 +125,9 @@ jobs:
           grep -q 'opt/Lina/lina-lupina$' vsebina-deb.txt
           grep -q 'resources/lina/.output/server/index.mjs' vsebina-deb.txt
           grep -q 'resources/lina/.output/public/favicon.svg' vsebina-deb.txt
+          # NALOGA-103: pisave okna so v paketu (ne z Googla)
+          grep -q 'resources/lina/.output/public/pisave/outfit-latin-wght-normal.woff2' vsebina-deb.txt
+          grep -q 'resources/lina/.output/public/pisave/fraunces-latin-opsz-normal.woff2' vsebina-deb.txt
           grep -q 'resources/lina/openline/dist/index.js' vsebina-deb.txt
           # 23. 11. 2026: electron-builder je izpustil openline/node_modules (OpenLine se ni zagnal: »Pot klicev ni pripravljena«)
           grep -q 'resources/lina/openline/node_modules/express/package.json' vsebina-deb.txt

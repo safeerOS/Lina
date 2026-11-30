@@ -119,6 +119,8 @@ jobs:
           test -f izid/win-unpacked/resources/app.asar
           test -f "$R/.output/server/index.mjs"
           test -f "$R/.output/public/favicon.svg"
+          test -f "$R/.output/public/pisave/outfit-latin-wght-normal.woff2"
+          test -f "$R/.output/public/pisave/fraunces-latin-opsz-normal.woff2"
           test -f "$R/openline/dist/index.js"
           # deb 0.2.8/0.2.9: electron-builder je izpustil gnezdene node_modules (OpenLine se ni zagnal)
           test -f "$R/openline/node_modules/express/package.json"

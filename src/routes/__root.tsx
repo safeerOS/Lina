@@ -22,10 +22,7 @@ export const Route = createRootRoute({
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
       { rel: "stylesheet", href: appCss },
       { rel: "stylesheet", href: lina2Css },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,680&family=Outfit:wght@380;500;640&display=swap",
-      },
+      // Pisave so v paketu (styles.css, public/pisave): okno ne kliče Googla (NALOGA-103).
     ],
   }),
   component: RootComponent,
