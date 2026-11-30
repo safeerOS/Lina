@@ -67,17 +67,17 @@ class Naloga98aUplinkPacerTest {
     }
 
     @Test
-    fun `trajna zagata je 2 s brez napredka`() {
+    fun `trajna zagata je STALL_MS brez napredka`() {
         val v = LaznaVticnica()
         val p = UplinkPacer()
         repeat(10) { p.offer(v, okvir(it), 0) } // zadnji napredek ob 0, vrsta vticnice polna
-        assertEquals(UplinkPacer.Outcome.OK, p.offer(v, okvir(10), 1_000))
+        assertEquals(UplinkPacer.Outcome.OK, p.offer(v, okvir(10), 5_000)) // kratek izpad (predaja omrezja) ni zagata
         assertEquals(UplinkPacer.Outcome.OK, p.offer(v, okvir(11), UplinkPacer.STALL_MS - 1))
         assertEquals(UplinkPacer.Outcome.STALLED, p.offer(v, okvir(12), UplinkPacer.STALL_MS))
     }
 
     @Test
-    fun `prvi okvir ob polni vrsti zacne steti, zagata sele po 2 s`() {
+    fun `prvi okvir ob polni vrsti zacne steti, zagata sele po STALL_MS`() {
         val v = LaznaVticnica()
         repeat(10) { v.send(ByteString.of(*okvir(0))) } // vrsta polna ze ob prvem okviru
         val p = UplinkPacer()
@@ -137,6 +137,21 @@ class Naloga98aUplinkPacerTest {
         val nova = LaznaVticnica()
         p.offer(nova, okvir(7), 0)
         assertEquals(listOf(7), nova.izprazni())
+    }
+
+    @Test
+    fun `menjava vticnice brez vmesnega null zavrze okvirje stare`() {
+        val p = UplinkPacer(stallMs = Long.MAX_VALUE)
+        val stara = LaznaVticnica().also { v -> repeat(10) { v.send(ByteString.of(*okvir(0))) } }
+        repeat(5) { p.offer(stara, okvir(50 + it), 0) } // 5 caka na staro
+        val nova = LaznaVticnica()
+        p.offer(nova, okvir(9), 20)
+        assertEquals(listOf(9), nova.izprazni())
+    }
+
+    @Test
+    fun `meja trajne zagate je daljsa od kratkega izpada omrezja`() {
+        assertTrue(UplinkPacer.STALL_MS >= 10_000L)
     }
 
     @Test

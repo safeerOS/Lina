@@ -12,7 +12,7 @@ import okio.ByteString.Companion.toByteString
  * ob prelivu se zavrze NAJSTAREJSI (pogovor ostane sproten, ne kopici se).
  * `queueSize()` so bajti vsebine (izmerjeno na OkHttp 4.12.0: 640 B na okvir 20 ms). Ne vidi medpomnilnika jedra:
  * zamik je najvec ~400 ms (OkHttp + lastna vrsta) plus to, kar sprejme jedro, preden se vticnica ustavi.
- * Zagata = 2 s brez napredka (noben okvir ni sel v vrsto OkHttp, ker se ni sprostila). Pocasna, a ziva povezava
+ * Zagata = 10 s brez napredka (noben okvir ni sel v vrsto OkHttp, ker se ni sprostila). Pocasna, a ziva povezava
  * ni zagata: okvirji se zavrzejo, povezava ostane.
  *
  * Uporablja samo nit zajema; ni varno za vec niti.
@@ -27,6 +27,7 @@ class UplinkPacer(
 
     private val pending = ArrayDeque<ByteArray>()
     private var lastProgressAt = -1L
+    private var lastSocket: WebSocket? = null
     private var droppedAtLog = 0L
     private var lastLogAt = 0L
     private var logged = false
@@ -46,6 +47,8 @@ class UplinkPacer(
             reset()
             return Outcome.OK
         }
+        if (socket !== lastSocket) reset() // nova povezava ne dobi okvirjev, ki so cakali na staro
+        lastSocket = socket
         pending.addLast(frame)
         while (pending.size > maxPending) {
             pending.removeFirst()
@@ -69,6 +72,7 @@ class UplinkPacer(
     fun reset() {
         pending.clear()
         lastProgressAt = -1L
+        lastSocket = null
     }
 
     /** Novi zavrzeni okvirji od zadnjega zapisa, najvec enkrat na [logEveryMs]; sicer null. */
@@ -89,8 +93,12 @@ class UplinkPacer(
         /** Se 10 okvirjev = 200 ms v lastni vrsti; skupaj ~400 ms (+ medpomnilnik jedra) namesto minut. */
         const val MAX_PENDING_FRAMES = 10
 
-        /** Vticnica, ki 2 s ne odda nicesar, je v trajni zagati. */
-        const val STALL_MS = 2_000L
+        /**
+         * Vticnica, ki 10 s ne odda nicesar, je v trajni zagati. Obnova na strezniku ustavi most do Line
+         * (media-relay: device_media_closed -> stop), zato kratek izpad (predaja celica/Wi-Fi, nekaj s) ne sme sprozit
+         * obnove; brez te meje bi mrtvo povezavo zaznal sele ping OkHttp (20 s + 20 s).
+         */
+        const val STALL_MS = 10_000L
 
         const val LOG_EVERY_MS = 5_000L
     }
