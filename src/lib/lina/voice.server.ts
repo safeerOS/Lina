@@ -335,12 +335,15 @@ export function osveziAktivniKlic(root: string, sid: string, zdaj = Date.now()):
  */
 export async function prevzemiLinijo(root: string, sid: string, zdaj = Date.now()): Promise<boolean> {
   const aktivni = aktivniKlici.get(root) ?? null;
+  let zakljucen = false;
   if (aktivni && aktivni.sid !== sid) {
-    const zapis = await preberiKlic(aktivni.sid, root);
-    if (jeLinijaZasedena({ aktivni, sid, aktivniZakljucen: zapis?.status === "zakljucen", now: zdaj })) return false;
+    zakljucen = (await preberiKlic(aktivni.sid, root))?.status === "zakljucen";
+    if (jeLinijaZasedena({ aktivni, sid, aktivniZakljucen: zakljucen, now: zdaj })) return false;
   }
   const zdajAktivni = aktivniKlici.get(root) ?? null;
   if (zdajAktivni && zdajAktivni.sid !== sid && zdajAktivni.sid !== aktivni?.sid) return false;
+  // CodeRabbit 97d #8: med await je aktivni klic lahko osvezil rezervacijo (isti sid, nov cas) - presoja znova z novim zapisom
+  if (zdajAktivni && zdajAktivni.sid !== sid && jeLinijaZasedena({ aktivni: zdajAktivni, sid, aktivniZakljucen: zakljucen, now: zdaj })) return false;
   aktivniKlici.set(root, { sid, zadnji: zdaj });
   return true;
 }
