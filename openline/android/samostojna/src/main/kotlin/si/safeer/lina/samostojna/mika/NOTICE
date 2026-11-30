@@ -1,0 +1,26 @@
+Lina - upravljanje aplikacij na telefonu (NALOGA-114a)
+
+Ta mapa (si.safeer.lina.samostojna.mika) in datoteke znanja samostojna/src/main/resources/mika/znanje/*.md
+vsebujejo zamisli in obliko, prevzete po projektu:
+
+  Mika
+  Copyright 2026 wangzan101
+  https://github.com/wangzan101/mika (prebrano: commit 163fb4faf69e74db53c627dfe53ebd537822cf3b, 2026-11-29)
+  Licenca: Apache License 2.0 (besedilo: LICENSE-APACHE-2.0 v tej mapi)
+
+Kaj je prevzeto (zamisel ali oblika; koda je napisana na novo v Kotlinu za Lino, ni kopirana):
+  - Zaslon.kt: drevo zaslona z oštevilčenimi elementi, ki jih model naslavlja s številko (core/screen/uistate, agent/ScreenElementTable.kt).
+  - Dejanje.kt: nabor dejanj odpri / tap / vnos / drsenje / nazaj / konec (core/tool).
+  - VrataDejanj.kt: razred tveganja dejanja, potrditev samo za eno dejanje, »ne vem, kaj tapam« = vprašaj
+    (core/action/RiskJudge.kt, Approval.kt, safety/gate/IrreversibleDetector.kt, ConfirmationGate.kt). Besede in pravila so
+    napisani na novo in so strožji (brez samostojnega načina; pošiljanje, klici, brisanje, nastavitve, prijave, gesla, CAPTCHA vedno
+    s potrditvijo).
+  - ZankaUpravljanja.kt: zanka z mejo korakov in časa, prekinitev, poraba na nalogo (core/agent/AgentLoop.kt, StopRules.kt).
+  - ZnanjeAplikacij.kt in znanje/*.md: znanje o aplikaciji v Markdown z glavo paketov, naloženo samo za aplikacijo v ospredju
+    (core/src/main/resources/knowledge/apps/<ime>/APP.md). nastavitve.md in koledar.md sta delno prirejena (prevod in povzetek)
+    po android-settings/APP.md in google-calendar/APP.md; ura.md je napisana za Lino.
+
+Kaj NI prevzeto: PRoot/Alpine in druge komponente GPL/LGPL, pomočnik za skriti navidezni zaslon, seznanitev brez računalnika,
+OCR, oddaljeni dostop (remote/), klici (calls/, FlashPhone), vtičniki. Glej POROCILO-114a.md.
+
+Spremembe glede na Mika: vse datoteke so nove (Lina, Safeer, 30. 11. 2026).

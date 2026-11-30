@@ -33,6 +33,11 @@ class DovoljenjaPogled(private val a: Activity) {
         stikalo.setOnCheckedChangeListener { _, vklop -> sistem.nastavi(vklop) }
         dodaj(stikalo, 8)
         dodaj(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.sys_switch_note) }, 4)
+        // NALOGA-114a: upravljanje aplikacij (privzeto vklopljeno, lastnik 30. 11. 2026); izklop velja takoj, tudi za tekoco nalogo.
+        val aplikacije = CheckBox(a).apply { setTextAppearance(R.style.Gw_Body); setText(R.string.app_ctrl_switch); isChecked = UpravljanjeAplikacij.vklopljeno(a) }
+        aplikacije.setOnCheckedChangeListener { _, vklop -> UpravljanjeAplikacij.nastavi(a, vklop) }
+        dodaj(aplikacije, 12)
+        dodaj(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.app_ctrl_switch_note) }, 4)
         dodaj(TextView(a).apply { setTextAppearance(R.style.Gw_Heading); setText(R.string.consent_heading); isAccessibilityHeading = true }, 20)
         dodaj(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.consent_note) }, 4)
         dodaj(seznam, 8)
