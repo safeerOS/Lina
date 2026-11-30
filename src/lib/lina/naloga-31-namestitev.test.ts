@@ -563,3 +563,33 @@ describe("naloga 97d/8: najdbe slepega pregleda nadgradnje", () => {
     await odstraniOmniroute(n.token, n.dir);
   });
 });
+
+describe("naloga 97d/8: neuspela namestitev nove reze", () => {
+  it("padec brskalnika v novi rezi: stara tece naprej, ob naslednjem zagonu Line brez ponovnega prenosa", async () => {
+    await ustaviOmniroute();
+    const n = await nova();
+    await namestiOmniroute(n.token, n.dir, odvisnosti());
+    await pocakajNamestitev();
+    await ustaviOmniroute();
+    const koren = korenOmniroute(n.dir);
+    writeFileSync(path.join(koren, "koncano"), "3.8.40\n");
+    writeFileSync(path.join(n.dir, "pw-pade"), "1");
+    try {
+      await zazeniObZagonu(n.dir, odvisnosti());
+      await pocakajNamestitev();
+      const klici = json<unknown[]>(path.join(koren, "npm-klici.json")).length;
+      assert.equal(klici, 2);
+      assert.equal((await stanjeNamestitve(n.token, n.dir)).tece, true, "stara tece");
+      assert.equal(existsSync(path.join(koren, "nadgradnja")), false, "nepopolna nova reza odstranjena");
+      await ustaviOmniroute();
+      await zazeniObZagonu(n.dir, odvisnosti());
+      await pocakajNamestitev();
+      assert.equal(json<unknown[]>(path.join(koren, "npm-klici.json")).length, klici, "brez ponovnega prenosa ob zagonu");
+      assert.equal(readFileSync(path.join(koren, "koncano"), "utf8"), "3.8.40\n");
+    } finally {
+      rmSync(path.join(n.dir, "pw-pade"));
+    }
+    await ustaviOmniroute();
+    await odstraniOmniroute(n.token, n.dir);
+  });
+});

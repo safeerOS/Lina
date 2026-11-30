@@ -619,7 +619,14 @@ async function nadgradi(root: string, odv: Odvisnosti, k: Koncano, nastavi: (k: 
   // drugi slepi krog #3: sirota nove reze (Lina ubita sredi prejsnjega preklopa) bi drzala vrata; stara reza, ki tece, ostane
   await ustaviSiroto(koren, [mapaReze(koren, nova)]);
   await pocistiRezo(koren, nova);
-  await namestiDatoteke(root, odv, nastavi, nova);
+  try {
+    await namestiDatoteke(root, odv, nastavi, nova);
+  } catch (e) {
+    // stara tece naprej; tudi neuspela namestitev (npm, brskalnik) se ob zagonu Line ne ponavlja (svetovalec: oznaka samo ob zagonu je bila pol popravka)
+    await pocistiRezo(koren, nova).catch(() => undefined);
+    await writeFile(path.join(koren, NEUSPELA), `${OZNAKA_ZAKLEPA}\n`).catch(() => undefined);
+    throw e;
+  }
   await g().zaganjam?.catch(() => undefined);
   // slepi pregled 97d #1: ne ustavi OmniRoute sredi klica (pogovor klica gre lahko prek njega); najvec NAJDLJE_CAKANJA_KLICA_MS, potem preklop
   const klic = odv.klic ?? { tece: async () => (await import("./voice.server.ts")).klicTeceZdaj(root) };
