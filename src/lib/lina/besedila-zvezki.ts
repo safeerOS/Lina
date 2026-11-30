@@ -22,6 +22,7 @@ export const slZ = {
   vKontekstu: "Lina sme brati",
   izbrisi: "Izbriši",
   delno: "shranjen samo začetek vira",
+  delnoPreoblikovanje: "Narejeno samo iz začetka vira (vir je predolg za eno preoblikovanje).",
   znakov: "znakov",
   povzetek: "Povzetek",
   tocke: "Ključne točke",
@@ -47,7 +48,8 @@ export const slZ = {
   e_zasebno: "Naslovov v domačem omrežju in na tem računalniku ne berem.",
   e_omrezje: "Strani ne morem prebrati.",
   e_klic: "Klica s tem ID ni ali nima prepisa.",
-  e_samoMoje: "Vklopljeno je »Samo moje naprave«: Linin glas je v oblaku, zato zvoka nisem naredila.",
+  e_samoMoje: "Vklopljeno je »Samo moje naprave«: Lina ne bere spletnih strani in ne uporabi glasu v oblaku.",
+  e_oblika: "Na tem naslovu ni spletne strani z besedilom (npr. PDF ali slika). Dokument prenesite in ga dodajte kot dokument.",
 };
 export type BesedaZ = keyof typeof slZ;
 export const enZ: { [K in BesedaZ]: string } = {
@@ -72,6 +74,7 @@ export const enZ: { [K in BesedaZ]: string } = {
   vKontekstu: "Lina may read",
   izbrisi: "Delete",
   delno: "only the start of the source was saved",
+  delnoPreoblikovanje: "Made only from the start of the source (the source is too long for one run).",
   znakov: "characters",
   povzetek: "Summary",
   tocke: "Key points",
@@ -97,7 +100,8 @@ export const enZ: { [K in BesedaZ]: string } = {
   e_zasebno: "I don't read addresses on your home network or this computer.",
   e_omrezje: "I can't read the page.",
   e_klic: "There is no call with this ID or it has no transcript.",
-  e_samoMoje: "“Only my devices” is on: Lina's voice is in the cloud, so I made no audio.",
+  e_samoMoje: "“Only my devices” is on: Lina does not read web pages or use the cloud voice.",
+  e_oblika: "This address is not a web page with text (e.g. a PDF or an image). Download the document and add it as a document.",
 };
 
 export function tZ(kljuc: BesedaZ, jezik: Jezik = jezikVmesnika()): string {

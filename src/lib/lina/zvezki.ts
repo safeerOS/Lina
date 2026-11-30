@@ -9,6 +9,8 @@
  */
 import { stevilkeSoVViru } from "./citat.ts";
 import { brezOznak, cistoIme } from "./dokumenti-viri.ts";
+import { fold } from "./guards.ts";
+import { predponaIskanja } from "./iskanje-predpona.ts";
 
 export type VrstaVira = "datoteka" | "splet" | "besedilo" | "klic";
 export const VRSTE_VIRA: readonly VrstaVira[] = ["datoteka", "splet", "besedilo", "klic"];
@@ -40,11 +42,14 @@ const NAVODILA_PREOBLIKOVANJ: Record<VrstaPreoblikovanja, string> = {
   vprasanja: "Napiši 5 do 8 vprašanj za učenje, na katera vir odgovarja (vsako v svoji vrstici, konča se z vprašajem), v jeziku vira.",
 };
 
-/** Odseki kot podatek z oznakami [V1].. (oznake z ucinkom [[ in [Vn] iz vsebine so nevtralizirane). */
+/** Nezaupano besedilo (vir, ime, vprasanje) brez oznak z ucinkom [[, oznak odsekov [Vn] in oznake »ni v virih« (slepi pregled 91, 4 in 5). */
+export function brezOznakZvezka(s: string): string {
+  return brezOznak(s).replace(/\[\s*V\s*(\d{1,3})\s*\]/gi, "(V$1)").replace(/\[\s*NI\s+V\s+VIRIH\s*\]/gi, "(NI V VIRIH)");
+}
+
+/** Odseki kot podatek z oznakami [V1].. (oznake iz imena in vsebine so nevtralizirane). */
 export function blokOdsekov(odseki: readonly OdsekVira[]): string {
-  return odseki
-    .map((o, i) => `[V${i + 1}] «${cistoIme(o.ime)}», odsek ${o.st}:\n${brezOznak(o.besedilo).replace(/\[\s*V\s*(\d{1,3})\s*\]/gi, "(V$1)")}`)
-    .join("\n\n");
+  return odseki.map((o, i) => `[V${i + 1}] «${brezOznakZvezka(cistoIme(o.ime))}», odsek ${o.st}:\n${brezOznakZvezka(o.besedilo)}`).join("\n\n");
 }
 
 const PRAVILO_CITATOV =
@@ -55,11 +60,11 @@ const PRAVILO_CITATOV =
 
 /** Sistemsko navodilo za vprasanje zvezku (odseki gredo v besedilo zahteve, ne v navodilo). */
 export function navodiloVprasanja(imeZvezka: string): string {
-  return `Si Lina, asistentka. Odgovarjaš na vprašanje lastnika SAMO iz odsekov virov zvezka »${cistoIme(imeZvezka)}«. ${PRAVILO_CITATOV}`;
+  return `Si Lina, asistentka. Odgovarjaš na vprašanje lastnika SAMO iz odsekov virov zvezka »${brezOznakZvezka(cistoIme(imeZvezka))}«. ${PRAVILO_CITATOV}`;
 }
 
 export function zahtevaVprasanja(odseki: readonly OdsekVira[], vprasanje: string): string {
-  return `ODSEKI VIROV:\n${blokOdsekov(odseki)}\n\nVPRAŠANJE LASTNIKA:\n${brezOznak(vprasanje).slice(0, 2000)}`;
+  return `ODSEKI VIROV:\n${blokOdsekov(odseki)}\n\nVPRAŠANJE LASTNIKA:\n${brezOznakZvezka(vprasanje.slice(0, 2000))}`;
 }
 
 export function navodiloPreoblikovanja(vrsta: VrstaPreoblikovanja): string {
@@ -70,19 +75,37 @@ export function zahtevaPreoblikovanja(odseki: readonly OdsekVira[]): string {
   return `ODSEKI VIRA:\n${blokOdsekov(odseki)}`;
 }
 
-/** Odseki vira do meje znakov preoblikovanja; delno = vir je daljsi in ostanek ni bil poslan. */
+/**
+ * Odseki vira do meje znakov preoblikovanja; delno = vir je daljsi in ostanek ni bil poslan.
+ * Steje dolzino ZGRAJENEGA bloka (glava [Vn] «ime», odsek k), ne samo besedila (slepi pregled 91, 6: sicer callProvider tiho odreze rep).
+ */
 export function odsekiZaPreoblikovanje(odseki: readonly OdsekVira[], meja = MEJA_ZNAKOV_PREOBLIKOVANJA): { odseki: OdsekVira[]; delno: boolean } {
   const izid: OdsekVira[] = [];
   let znakov = 0;
   for (const o of odseki) {
-    if (znakov + o.besedilo.length > meja) return { odseki: izid, delno: true };
+    const dolzina = blokOdsekov([{ ...o }]).length + `${izid.length + 1}`.length + 2;
+    if (znakov + dolzina > meja) return { odseki: izid, delno: true };
     izid.push(o);
-    znakov += o.besedilo.length;
+    znakov += dolzina;
   }
   return { odseki: izid, delno: false };
 }
 
 const OZNAKA = /\s*\[\s*V\s*(\d{1,3})\s*\]/gi;
+/** Oznake na koncu povedi (za njimi samo locila in presledki); samo te so citat povedi (slepi pregled 91, 2). */
+const KONCNE_OZNAKE = /(?:\s*\[\s*V\s*\d{1,3}\s*\])+[\s.!?:;,]*$/i;
+/** Delez vsebinskih besed povedi (vsaj 4 crke, predpona 5), ki morajo biti v navedenih odsekih. */
+export const DELEZ_BESED_V_VIRU = 0.5;
+
+const vsebinskeBesede = (s: string) => [...new Set((fold(s).match(/[\p{L}]+/gu) ?? []).filter((b) => b.length >= 4).map(predponaIskanja))];
+
+/** Trditev brez stevilk mora imeti vsaj DELEZ_BESED_V_VIRU vsebinskih besed v navedenem besedilu (model ne sme pripisati viru novih trditev). */
+export function besedeSoVViru(poved: string, vir: string): boolean {
+  const iz = vsebinskeBesede(poved);
+  if (!iz.length) return true;
+  const besede = fold(vir).match(/[\p{L}]+/gu) ?? [];
+  return iz.filter((i) => besede.some((b) => b.startsWith(i))).length >= Math.ceil(DELEZ_BESED_V_VIRU * iz.length);
+}
 
 function izsek(besedilo: string): string {
   const b = besedilo.replace(/\s+/g, " ").trim();
@@ -95,21 +118,32 @@ function izsek(besedilo: string): string {
  */
 export function preveriOdgovorZvezka(odgovor: string, odseki: readonly OdsekVira[]): PreverjenOdgovor {
   const surovo = typeof odgovor === "string" ? odgovor : "";
-  if (!odseki.length || !surovo.trim() || surovo.toUpperCase().includes(OZNAKA_NI_V_VIRIH)) return { niVVirih: true, izpuscenih: 0 };
+  // »ni v virih« samo kot cel odgovor (slepi pregled 91, 5: niz iz vira sredi odgovora ga ne izbrise)
+  if (!odseki.length || !surovo.trim() || surovo.trim().replace(/[\s.!]+$/, "").toUpperCase() === OZNAKA_NI_V_VIRIH) return { niVVirih: true, izpuscenih: 0 };
   const citati: Citat[] = [];
   const indeks = new Map<number, number>();
   let izpuscenih = 0;
   // povedi s presledkom za locilom ali nova vrstica; pika za stevko ni konec povedi (datum, seznam »1.«)
-  const povedi = surovo.split(/(?<=(?<!\d)[.!?])(?=\s)|(?=\n)/);
+  const deli = surovo.split(/(?<=(?<!\d)[.!?])(?=\s)|(?=\n)/);
+  // oznaka za piko (»... mesecev. [V1]«) je svoj del brez besed: pripada prejsnji povedi
+  const povedi: string[] = [];
+  for (const d of deli) {
+    if (povedi.length && !/[\p{L}\p{N}]/u.test(d.replace(OZNAKA, "")) && /\[\s*V\s*\d/i.test(d) && !/^\n/.test(d)) povedi[povedi.length - 1] += d;
+    else povedi.push(d);
+  }
   const ohranjene: string[] = [];
   for (const poved of povedi) {
-    const brez = poved.replace(OZNAKA, "");
+    const brez = brezOznak(poved.replace(OZNAKA, ""));
     if (!/[\p{L}\p{N}]/u.test(brez)) continue; // samo locila ali prazno (tudi osamljena oznaka)
-    const st = [...poved.matchAll(OZNAKA)].map((m) => Number(m[1]));
+    const koncne = KONCNE_OZNAKE.exec(poved)?.[0] ?? "";
+    const st = [...koncne.matchAll(OZNAKA)].map((m) => Number(m[1]));
     const veljavne = [...new Set(st.filter((n) => n >= 1 && n <= odseki.length))];
     const navedeni = veljavne.map((n) => odseki[n - 1]!);
     const jedro = brez.replace(/\s+$/, "");
-    if (!navedeni.length || (/\d/.test(jedro) && !stevilkeSoVViru(jedro, navedeni.map((o) => o.besedilo).join("\n")))) {
+    const navedeno = navedeni.map((o) => o.besedilo).join("\n");
+    // oznaka sredi povedi (za njo se besedilo) ni citat; poved mora biti v navedenem odseku po stevilkah in po besedah
+    const sredi = /\[\s*V\s*\d{1,3}\s*\]/i.test(poved.slice(0, poved.length - koncne.length));
+    if (!navedeni.length || sredi || (/\d/.test(jedro) && !stevilkeSoVViru(jedro, navedeno)) || !besedeSoVViru(jedro, navedeno)) {
       izpuscenih++;
       continue;
     }
@@ -143,7 +177,8 @@ export const MEJA_ZNAKOV_HTML = 2_000_000;
 /** Besedilo strani: brez znack, skript in slogov; bloki v svoje vrstice. En prehod (vhod je nezaupan, do MEJA_ZNAKOV_HTML znakov). */
 export function besediloIzHtml(html: string): string {
   const s = String(html ?? "").slice(0, MEJA_ZNAKOV_HTML);
-  const male = s.toLowerCase();
+  // samo ASCII: toLowerCase lahko spremeni dolzino niza (İ), indeksi morajo veljati za oba niza (slepi pregled 91, 12)
+  const male = s.replace(/[A-Z]+/g, (x) => x.toLowerCase());
   let ven = "";
   let i = 0;
   while (i < s.length) {

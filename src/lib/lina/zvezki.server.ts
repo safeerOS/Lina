@@ -12,7 +12,7 @@
  * - Ni orodij modela z ucinkom: vsako dejanje je klik lastnika (requireOwner), zato vrata-dejanj tu nimajo vhoda.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, unlink } from "node:fs/promises";
+import { mkdir, readdir, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { requireOwner } from "./auth.server.ts";
@@ -21,10 +21,11 @@ import { izraziVprasanja } from "./dokumenti-podjetja.server.ts";
 import { cistoIme } from "./dokumenti-viri.ts";
 import { razdeliZaGlas } from "./glas.ts";
 import { pogovorBrain } from "./keys.server.ts";
-import { SPOROCILO_SAMO_MOJE, zavrniCeSamoMojeNaprave } from "./moje-naprave.server.ts";
+import { samoMojeNaprave, SPOROCILO_SAMO_MOJE, zavrniCeSamoMojeNaprave } from "./moje-naprave.server.ts";
 import { prenesiBesedilo, type NoviceOdv } from "./novice.server.ts";
 import { callProvider } from "./providers.ts";
 import { razresiDns, poveziHttps } from "./splet-povezava.server.ts";
+import { MEJA_BAJTOV } from "./splet.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import type { KodaGlasu } from "./types.ts";
 import { razdeliNaOdseke } from "./znanje-odseki.ts";
@@ -73,7 +74,7 @@ export type Zvezek = { id: string; ime: string; ustvarjen: string; viri: VirZvez
 export type StanjeZvezkov = { vklopljen: boolean; zvezki: Zvezek[] };
 
 export type NapakaZvezka =
-  | { napaka: "izklopljeno" | "ni" | "izkljucen" | "meja" | "prazno" | "brezMozganov" | "brezPovzetka" | "naslov" | "zasebno" | "omrezje" | "klic" }
+  | { napaka: "izklopljeno" | "ni" | "izkljucen" | "samoMoje" | "oblika" | "meja" | "prazno" | "brezMozganov" | "brezPovzetka" | "naslov" | "zasebno" | "omrezje" | "klic" }
   | { napaka: "dokument"; razlog: RazlogDokumenta }
   | { napaka: "model"; sporocilo: string }
   | { napaka: "glas"; koda: KodaGlasu | "samoMoje" };
@@ -151,6 +152,16 @@ async function izbrisiBesedilo(root: string, id: string): Promise<void> {
   await unlink(path.join(mapaVirov(root), `${id}.json`)).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? undefined : Promise.reject(e)));
 }
 
+/** Datoteke virov (veljaven id), ki jih noben zvezek ne navaja: po neuspelem zapisu ali izbrisu (slepi pregled 91, 10). Drugih datotek ne dotakne. */
+async function pocistiSirote(root: string, s: { zvezki: Zvezek[] }): Promise<void> {
+  const znani = new Set(s.zvezki.flatMap((z) => z.viri.map((v) => v.id)));
+  const imena = await readdir(mapaVirov(root)).catch(() => [] as string[]);
+  for (const ime of imena) {
+    const id = ime.endsWith(".json") ? ime.slice(0, -5) : "";
+    if (ID.test(id) && !znani.has(id)) await izbrisiBesedilo(root, id).catch(() => undefined);
+  }
+}
+
 async function lastnik(token: string | null, dir?: string): Promise<string> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
@@ -203,9 +214,11 @@ export async function izbrisiZvezek(token: string | null, zvezekId: unknown, dir
     const s = await preberi(root);
     const z = s.zvezki.find((x) => x.id === zvezekId);
     if (!z) return { napaka: "ni" };
+    // najprej besedila (ob napaki ostane zapis in lastnik lahko ponovi), nato zapis, nato sirote
+    for (const v of z.viri) await izbrisiBesedilo(root, v.id);
     s.zvezki = s.zvezki.filter((x) => x.id !== z.id);
     await zapisi(root, s);
-    for (const v of z.viri) await izbrisiBesedilo(root, v.id);
+    await pocistiSirote(root, s);
     return s;
   });
 }
@@ -234,9 +247,15 @@ async function besediloVnosa(root: string, vnos: VnosVira, odv: OdvZvezkov): Pro
     }
     case "splet": {
       if (typeof vnos.naslov !== "string" || !vnos.naslov.trim() || vnos.naslov.length > 2000) return { napaka: "naslov" };
+      // »Samo moje naprave (nic na internet)« velja tudi za branje strani (slepi pregled 91, 1)
+      if (await samoMojeNaprave(root).catch(() => true)) return { napaka: "samoMoje" };
       try {
         const { besedilo, url } = await prenesiBesedilo(vnos.naslov.trim(), odv.splet ?? { razresi: razresiDns, povezava: poveziHttps });
-        return { ime: niz(url, 160), besedilo: besediloIzHtml(besedilo) };
+        // binarna vsebina (PDF, slika) ni stran: NUL ali veliko nadomestnih znakov (slepi pregled 91, 8)
+        const zacetek = besedilo.slice(0, 4096);
+        if (zacetek.includes("\u0000") || (zacetek.match(/\uFFFD/g) ?? []).length > zacetek.length / 50) return { napaka: "oblika" };
+        // telo, prebrano do meje branja, je odrezano
+        return { ime: niz(url, 160), besedilo: besediloIzHtml(besedilo), skrajsano: Buffer.byteLength(besedilo, "utf8") >= MEJA_BAJTOV - 4 };
       } catch (e) {
         // NapakaPrenosa (novice.server.ts) nosi kodo v sporocilu
         const r = e instanceof Error ? e.message : "omrezje";
@@ -303,9 +322,10 @@ export async function izbrisiVir(token: string | null, zvezekId: unknown, virId:
     const z = s.zvezki.find((x) => x.id === zvezekId);
     const v = z?.viri.find((x) => x.id === virId);
     if (!z || !v) return { napaka: "ni" };
+    await izbrisiBesedilo(root, v.id);
     z.viri = z.viri.filter((x) => x.id !== v.id);
     await zapisi(root, s);
-    await izbrisiBesedilo(root, v.id);
+    await pocistiSirote(root, s);
     return s;
   });
 }
@@ -396,13 +416,14 @@ export async function vprasajZvezek(token: string | null, zvezekId: unknown, vpr
   const z = s.zvezki.find((x) => x.id === zvezekId);
   if (!z) return { napaka: "ni" };
   if (typeof vprasanje !== "string" || !vprasanje.trim()) return { napaka: "prazno" };
+  const q = vprasanje.slice(0, 2000);
   const viri = z.viri.filter((v) => v.vKontekstu);
   const vsi: OdsekVira[] = [];
   for (const v of viri) vsi.push(...(await odsekiVira(root, v)));
-  const zadetki = await zadetkiZvezka(vsi, vprasanje);
+  const zadetki = await zadetkiZvezka(vsi, q);
   if (!zadetki.length) return { niVVirih: true };
   const klic = viri.some((v) => v.vrsta === "klic" && zadetki.some((o) => o.vir === v.id));
-  const r = await poklici(root, navodiloVprasanja(z.ime), zahtevaVprasanja(zadetki, vprasanje), klic);
+  const r = await poklici(root, navodiloVprasanja(z.ime), zahtevaVprasanja(zadetki, q), klic);
   if ("napaka" in r) return r;
   const p = preveriOdgovorZvezka(r.text, zadetki);
   return p.niVVirih ? { niVVirih: true } : { niVVirih: false, besedilo: p.besedilo, citati: p.citati };

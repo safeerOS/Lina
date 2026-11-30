@@ -11,6 +11,9 @@ import { Ikona } from "./domov.tsx";
  * NALOGA-91: zaslon Zvezki (levi meni). Viri po projektu, vprasanje s citati, preoblikovanja na vir, zvocni povzetek z Lininim glasom.
  * ZvezkiPogled je cist izris (vitest brez nalaganja); ZvezkiPanel nalaga in klice streznik.
  */
+export const MEJA_VPRASANJA = 2000;
+/** Najvec bajtov dokumenta (enako kot MEJE_DOKUMENTA.bajtov na strezniku): vecjega ne posljemo. */
+export const NAJVEC_BAJTOV_DATOTEKE = 15 * 1024 * 1024;
 const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-2 py-1 text-sm";
 
 export function besediloNapake(n: NapakaZvezka): string {
@@ -75,7 +78,14 @@ function Vir({ z, v, zaposlen, onDejanje }: { z: Zvezek; v: VirZvezka; zaposlen:
         return (
           <div key={vr} className="text-sm">
             <p className="text-xs font-semibold">{tZ(vr)}</p>
-            {"niVVirih" in p ? <p>{tZ("niVVirih")}</p> : <Odgovor besedilo={p.besedilo} citati={p.citati} />}
+            {"niVVirih" in p ? (
+              <p>{tZ("niVVirih")}</p>
+            ) : (
+              <>
+                <Odgovor besedilo={p.besedilo} citati={p.citati} />
+                {p.delno ? <p className="text-xs text-[var(--color-signal)]">{tZ("delnoPreoblikovanje")}</p> : null}
+              </>
+            )}
           </div>
         );
       })}
@@ -107,7 +117,11 @@ function DodajVir({ z, zaposlen, onDejanje, onDatoteka }: { z: Zvezek; zaposlen:
     <div className="flex flex-col gap-2 text-sm">
       <label className="flex flex-wrap items-center gap-2">
         {tZ("dodajDatoteko")}
-        <input type="file" accept=".pdf,.docx,.odt,.xlsx,.csv,.txt,.md" disabled={zaposlen} onChange={(e) => e.target.files?.[0] && onDatoteka(e.target.files[0])} />
+        <input type="file" accept=".pdf,.docx,.odt,.xlsx,.csv,.txt,.md" disabled={zaposlen} onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = ""; // ista datoteka znova sprozi izbiro
+            if (f) onDatoteka(f);
+          }} />
       </label>
       <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => (e.preventDefault(), onDejanje({ dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "splet", naslov } }))}>
         <label className="flex items-center gap-2">
@@ -188,7 +202,7 @@ export function ZvezkiPogled(p: Props) {
           <form className="flex flex-col gap-2 text-sm" onSubmit={(e) => (e.preventDefault(), p.onVprasaj(vprasanje))}>
             <label className="flex flex-col gap-1">
               {tZ("vprasanje")}
-              <input className={POLJE} value={vprasanje} onChange={(e) => setVprasanje(e.target.value)} />
+              <input className={POLJE} maxLength={MEJA_VPRASANJA} value={vprasanje} onChange={(e) => setVprasanje(e.target.value)} />
             </label>
             <button type="submit" className="lina-gumb-majhen self-start" disabled={p.zaposlen || !vprasanje.trim()}>{tZ("vprasaj")}</button>
           </form>
@@ -268,7 +282,11 @@ export function ZvezkiPanel() {
       zaposlen={zaposlen}
       sporocilo={sporocilo}
       onIzberi={(id) => (setIzbran(id), setOdgovor(null), setZvok(null))}
-      onDejanje={(d) => void delo(() => zvezkiDejanjeFn({ data: d }))}
+      onDejanje={(d) => {
+        // odgovor iz izbrisanega ali izkljucenega vira ne ostane na zaslonu
+        if (d.dejanje === "izbrisiVir" || d.dejanje === "kontekst" || d.dejanje === "izbrisi") setOdgovor(null);
+        void delo(() => zvezkiDejanjeFn({ data: d }));
+      }}
       onVprasaj={(q) =>
         void delo(async () => {
           setOdgovor(null);
@@ -285,7 +303,10 @@ export function ZvezkiPanel() {
           return r;
         })
       }
-      onDatoteka={(f) => z && void delo(async () => zvezkiDejanjeFn({ data: { dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "datoteka", ime: f.name, podatki: await base64(f) } } }))}
+      onDatoteka={(f) => {
+        if (f.size > NAJVEC_BAJTOV_DATOTEKE) return setSporocilo(besedaDatotek("velik"));
+        if (z) void delo(async () => zvezkiDejanjeFn({ data: { dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "datoteka", ime: f.name, podatki: await base64(f) } } }));
+      }}
     />
   );
 }

@@ -60,6 +60,14 @@ describe("NALOGA-91: zaslon Zvezki", () => {
     expect((h.match(new RegExp(slZ.niVVirih, "g")) ?? []).length).toBe(1);
   });
 
+  it("slepi pregled 91 (7, 14): preoblikovanje iz zacetka vira je oznaceno; vprasanje ima mejo dolzine", () => {
+    const v = S.zvezki[0]!.viri[0]!;
+    const delno: StanjeZvezkov = { ...S, zvezki: [{ ...S.zvezki[0]!, viri: [{ ...v, preoblikovanja: { povzetek: { besedilo: "Garancija velja šest mesecev. [1]", citati: [], kdaj: "x", delno: true } } }] }] };
+    expect(izris(delno)).toContain(slZ.delnoPreoblikovanje);
+    expect(izris(S)).not.toContain(slZ.delnoPreoblikovanje);
+    expect(izris(S)).toContain('maxLength="2000"');
+  });
+
   it("izklopljeno: brez zvezkov in vprasanja, z razlogom; prazno: »Še ni zvezkov«", () => {
     const h = izris({ ...S, vklopljen: false });
     expect(h).toContain(slZ.izklopljeno);
