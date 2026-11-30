@@ -261,6 +261,33 @@ describe("cikel popravljanja z nadomestnim modelom", () => {
   });
 });
 
+describe("NALOGA-100c: zaznava poti in jezika", () => {
+  it("A7: pot s koncnim / ne da lazne napake »delovna mapa je bila zamenjana«", async () => {
+    const dom = mkdtempSync(path.join(KOREN, "a7-"));
+    const p = await pripraviMapo({ mapa: `${dom}/nov/` }, { dom, meje: { prepovedane: [], podatki: path.join(dom, "podatki") } });
+    assert.ok(p.ok, p.ok ? "" : p.sporocilo);
+    assert.equal(await zapisiVMapo(p.ok ? p.mapa : "", "a.ts", "x"), null);
+    assert.deepEqual(zaznajProgramerskoNalogo("V mapi ~/nov/ napiši TypeScript funkcijo s preizkusi."), { mapa: "~/nov/" });
+  });
+  it("CR18: pot v narekovajih s presledkom ostane cela; nezakljucen narekovaj = vprasanje lastniku, ne predpona", async () => {
+    assert.deepEqual(zaznajProgramerskoNalogo('Write TypeScript tests in "~/Lina tasks" for a sum function.'), { mapa: "~/Lina tasks" });
+    assert.deepEqual(zaznajProgramerskoNalogo("Napiši TypeScript funkcijo s preizkusi v mapi «~/Moje naloge/prva»."), { mapa: "~/Moje naloge/prva" });
+    const nejasna = zaznajProgramerskoNalogo('Write TypeScript tests in "~/Lina tasks for a sum function.');
+    assert.ok(nejasna);
+    const dom = mkdtempSync(path.join(KOREN, "cr18-"));
+    const p = await pripraviMapo(nejasna!, { dom, meje: { prepovedane: [], podatki: path.join(dom, "podatki") } });
+    assert.equal(p.ok, false);
+    assert.match(p.ok ? "" : p.sporocilo, /narekovaj/);
+    assert.deepEqual(readdirSync(dom), [], "nic ni nastalo");
+  });
+  it("CR6/A12: poganjalnik preizkusov (node:test) ni jezik naloge - Python ostane na stari poti", () => {
+    assert.equal(zaznajProgramerskoNalogo("Write a Python module and run its tests with node:test."), null);
+    assert.equal(zaznajProgramerskoNalogo("Napiši Python modul in preizkuse z node:test."), null);
+    assert.deepEqual(zaznajProgramerskoNalogo("Napiši TypeScript modul (ne Python) in preizkuse z node:test."), { mapa: null });
+    assert.deepEqual(zaznajProgramerskoNalogo("Napiši funkcijo vsota in preizkuse z node:test."), { mapa: null }, "kontrola: brez drugega jezika node:test pomeni JS/TS");
+  });
+});
+
 describe("NALOGA-100c A13: prepovedane mape veljajo za pripravo mape tudi brez podpisanega seznama (strozje, fail-closed)", () => {
   it("nepodpisan seznam prepovedanih: mapa v prepovedani se ne ustvari", async () => {
     const { dir, token, dom } = await pripravi();

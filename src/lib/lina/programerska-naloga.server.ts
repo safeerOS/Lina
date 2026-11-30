@@ -97,7 +97,8 @@ export async function pripraviMapo(zaznana: ZaznanaNaloga, o: { dom?: string; me
   const zelena = podana === null || podana === undefined ? path.join(dom, "Lina-naloge", cas(o.zdaj ?? new Date())) : podana.startsWith("~/") ? path.join(dom, podana.slice(2)) : podana;
   const zavrni = (zakaj: string) => ({ ok: false as const, sporocilo: `Mape »${zelena}« ne uporabim za samostojno izvedbo: ${zakaj}. Nalogo izvedem sama v novi ali prazni mapi pod domačo mapo (npr. ${path.join(dom, "Lina-naloge")}); drugo mapo potrdite vi.` });
   if (!path.isAbsolute(zelena) || /[\u0000-\u001f\u007f]/.test(zelena) || zelena.split(/[\\/]+/).includes("..")) return zavrni("pot mora biti absolutna, brez »..«");
-  const mapa = path.normalize(zelena);
+  // NALOGA-100c A7: path.normalize ohrani koncni »/«, realpath ga ne (zapisiVMapo bi javil »zamenjana«)
+  const mapa = path.normalize(zelena).replace(/(.)\/+$/, "$1");
   if (!znotraj(dom, mapa) || mapa === dom) return zavrni("ni v domači mapi");
   if (path.relative(dom, mapa).split(/[\\/]+/).some((d) => d.startsWith("."))) return zavrni("skrite mape niso dovoljene");
   if (znotraj(o.meje.podatki, mapa) || znotraj(mapa, o.meje.podatki)) return zavrni("to je mapa podatkov Line");
