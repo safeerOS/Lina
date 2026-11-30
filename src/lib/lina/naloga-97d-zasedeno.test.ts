@@ -12,7 +12,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { stalniStavki } from "./glas.ts";
-import { nastaviSintezoZaPreizkus, pocakajDnevnikGlasu, pocakajGlas, pripraviStalne, ustaviCiscenjeZvoka } from "./glas.server.ts";
+import { nastaviSintezoZaPreizkus, pocakajDnevnikGlasu, pocakajGlas, pripraviStalne, pripravljeniKljuci, ustaviCiscenjeZvoka } from "./glas.server.ts";
+import { t } from "./besedila.ts";
+import { zRazkritjem } from "./povzetek.ts";
 import { defaultPravila, loadPravila } from "./pravila.server.ts";
 import { writeJson } from "./store.server.ts";
 import type { Catalog } from "./types.ts";
@@ -93,7 +95,17 @@ describe("naloga 97d/9: drugi hkratni klic", () => {
     const connect = [a, b].filter((x) => /<Connect>/.test(x));
     assert.equal(connect.length, 1, `en klic na Live, drugi zasedeno:\nA: ${a}\nB: ${b}`);
     const drugi = connect[0] === a ? b : a;
-    assert.match(drugi, /<Play>|<Say/, "drugi klicatelj nekaj slisi");
+    // 97e #5 (CodeRabbit): drugi slisi PRAV razkritje UI in napoved zasedenosti (ne kakrsno koli opravicilo), nato konec
+    const besedilo = zRazkritjem(await loadPravila(dir), t("linijaZasedena"));
+    assert.match(besedilo, ZASEDENO);
+    const kljuci = await pripravljeniKljuci(besedilo, dir);
+    if (kljuci) {
+      const predvajano = [...drugi.matchAll(/<Play>([^<]+)<\/Play>/g)].map((m) => m[1]!);
+      assert.equal(predvajano.length, kljuci.length, drugi);
+      kljuci.forEach((k, i) => assert.ok(predvajano[i]!.includes(k), `posnetek ${i + 1} ni del napovedi zasedenosti: ${predvajano[i]}`));
+    } else {
+      assert.match(/<Say[^>]*>([^<]+)<\/Say>/.exec(drugi)?.[1] ?? "", ZASEDENO, drugi);
+    }
     assert.match(drugi, /<Hangup\/><\/Response>$/);
   });
 });
