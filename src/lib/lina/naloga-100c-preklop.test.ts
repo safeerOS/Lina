@@ -170,3 +170,16 @@ describe("A11: zdravje modela je po racunu (kljucu) - rezervni kljuc istega mode
     assert.equal(izid?.rezultat.ok, true);
   });
 });
+
+describe("CR11 (vprasanje): edini model v odklopu za »agent« na prvem obratu orodij", () => {
+  it("klicZNadomestnim vrne strukturiran neuspeh (ok: false z razlogom), model se ne klice, ni izjeme", async () => {
+    const { klicZNadomestnim } = await import("./izbira-mozganov.server.ts");
+    const m = { provider: "claude" as const, model: "claude-sonnet-5-5", key: "k-agent" };
+    for (let i = 0; i < NAPAK_DO_ODKLOPA; i++) zabeleziIzidModela("agent", m, { ok: false, sporocilo: "Ponudnik je zavrnil klic (503)." });
+    let klicev = 0;
+    const izid = await klicZNadomestnim({ stopnja: "srednja", razlog: "preizkus", red: [m] } as unknown as Parameters<typeof klicZNadomestnim>[0], async () => (klicev++, { ok: true }), "agent");
+    assert.equal(klicev, 0);
+    assert.equal(izid.rezultat.ok, false);
+    assert.match((izid.rezultat as { sporocilo: string }).sporocilo, /ne deluje/);
+  });
+});
