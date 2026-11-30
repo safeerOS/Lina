@@ -49,8 +49,7 @@ object TajnicaZdravje {
     private const val K_GOOGLE = "google"
     private const val K_NAPAKA = "prva_napaka"
     private const val K_NADOMESTEK = "nadomestek"
-    private val tece = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val znova = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val preverbe = si.safeer.lina.protocol.EnaPreverbaNaenkrat()
     private const val K_ZADNJE = "zadnje_obvestilo"
     private const val K_ZADNJA = "zadnja_preverba"
     private const val K_GOOGLE_ROK = "google_rok"
@@ -115,12 +114,11 @@ object TajnicaZdravje {
     /** Ena preverba naenkrat: ce ze tece, se nova ne zacne (slepi pregled n93, 7); obIzidu tece v vsakem primeru. */
     private fun vOzadju(c: Context, obIzidu: () -> Unit = {}) {
         val ac = c.applicationContext
-        // slepi pregled 113-2: zahteva med tekom (npr. druga zavrnitev poti) se ne izgubi - preverba se ponovi enkrat po koncu
-        if (!tece.compareAndSet(false, true)) { znova.set(true); obIzidu(); return }
+        // slepi pregled 113-2 in CodeRabbit 113b-3: zahteva med tekom (npr. druga zavrnitev poti) se ne izgubi, tudi tik pred
+        // koncem delavca - pravilo in preizkus v EnaPreverbaNaenkrat (protocol)
+        if (!preverbe.zahtevaj()) { obIzidu(); return }
         Thread({
-            try {
-                do { znova.set(false); runCatching { preveri(ac) }.onFailure { Log.w(TAG, "preverba", it) } } while (znova.get())
-            } finally { tece.set(false) }
+            preverbe.teci { runCatching { preveri(ac) }.onFailure { Log.w(TAG, "preverba", it) } }
             obIzidu()
         }, "lina-zdravje").start()
     }
@@ -201,16 +199,20 @@ object TajnicaZdravje {
      * sprozi preverbo (rdece in obvestilo), sprejem jo pobrise. Zastavica kljuca ostane, dokler kljuca klic ne poskusi znova
      * (pri delujocem Vertexu zdravje pove »prek prijave Google, ker kljuc Gemini ne deluje« - resnicno za zadnji izmerjeni izid).
      */
-    fun poIzidu(c: Context, pot: si.safeer.lina.samostojna.live.PotLive, sprejeta: Boolean) {
+    fun poIzidu(c: Context, pot: si.safeer.lina.samostojna.live.PotLive, sprejeta: Boolean, odtisKljuca: String?) {
         val s = shramba(c)
         val k = if (pot == si.safeer.lina.samostojna.live.PotLive.API_KLJUC) K_ZAVRNJEN_KLJUC else K_ZAVRNJEN_VERTEX
         // sprejem brez prejsnje zavrnitve: nic za spremeniti (brez preverbe ob vsakem klicu)
         if (sprejeta && !s.contains(k)) return
         val e = s.edit()
         when (pot) {
-            si.safeer.lina.samostojna.live.PotLive.API_KLJUC ->
-                if (sprejeta) e.remove(K_ZAVRNJEN_KLJUC)
-                else kljucGeminiVrednost(c)?.let { e.putString(K_ZAVRNJEN_KLJUC, si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(it)) }
+            si.safeer.lina.samostojna.live.PotLive.API_KLJUC -> {
+                // CodeRabbit 113b-5: odtis kljuca, ki ga je klic poskusil (ne kljuca v shrambi zdaj); sprejem pobrise samo istega
+                val prej = s.getString(K_ZAVRNJEN_KLJUC, null)
+                val zdaj = ZdravjeTajnice.zavrnjenKljucPoIzidu(prej, odtisKljuca, sprejeta)
+                if (zdaj == prej) return
+                if (zdaj == null) e.remove(K_ZAVRNJEN_KLJUC) else e.putString(K_ZAVRNJEN_KLJUC, zdaj)
+            }
             si.safeer.lina.samostojna.live.PotLive.VERTEX -> if (sprejeta) e.remove(K_ZAVRNJEN_VERTEX) else e.putBoolean(K_ZAVRNJEN_VERTEX, true)
         }
         e.apply()
@@ -272,6 +274,7 @@ object TajnicaZdravje {
             Vzrok.PRIJAVA_GOOGLE_KMALU -> R.string.zdravje_google_kmalu
             Vzrok.KLJUC_GEMINI_NE_DELUJE -> R.string.zdravje_kljuc_gemini
             Vzrok.MOZGANI_NISO_NASTAVLJENI -> R.string.zdravje_mozgani
+            Vzrok.MOZGANI_NEIZMERJENI -> R.string.zdravje_mozgani_neizmerjeni
             Vzrok.KLJUC_ADB_PREKLICAN -> R.string.zdravje_adb_preklican
             Vzrok.NI_PRIVZETA_ZA_KLICE -> R.string.zdravje_vloga
             Vzrok.DOVOLJENJA_KLICEV -> R.string.zdravje_dovoljenja

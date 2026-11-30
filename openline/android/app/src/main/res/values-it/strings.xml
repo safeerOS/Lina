@@ -126,6 +126,7 @@
     <string name="zdravje_google_potekla">La receptionist non può rispondere alle chiamate: l’accesso Google è scaduto. Tocca per accedere di nuovo.</string>
     <string name="zdravje_google_kmalu">L’accesso Google scade entro un giorno. Tocca per accedere di nuovo.</string>
     <string name="zdravje_mozgani">La receptionist non ha un’IA configurata (accesso Google o chiave). Tocca per configurarla.</string>
+    <string name="zdravje_mozgani_neizmerjeni">Lina non ha potuto verificare se la sua IA funziona (nessuna connessione a Google). Le chiamate potrebbero non ricevere risposta; apri Lina quando sei online.</string>
     <string name="zdravje_nadomestek">Lina risponde alle chiamate tramite l’alternativa (%1$s) perché %2$s non funziona. Tocca per risolvere.</string>
     <string name="zdravje_kljuc_gemini">La receptionist non può rispondere alle chiamate: la chiave Gemini è stata rifiutata. Tocca per inserire una nuova chiave o accedere a Google.</string>
     <string name="zdravje_pot_google">l’accesso Google</string>
