@@ -89,3 +89,5 @@ async function klic(ponovitev: number): Promise<void> {
 
 for (let p = 0; p <= N; p++) await klic(p); // p = 0 je ogrevanje
 console.log("GATHER-KONEC");
+// casovniki Line (ciscenje opravil, ogrevanje) drzijo proces odprt; meritev je koncana in zapisana
+process.exit(0);
