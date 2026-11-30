@@ -242,6 +242,22 @@ describe("NALOGA-97b: ziva pot - koliko modelovega govora o ceni/roku uide v kli
     assert.ok(o.dogodki(od).filter((x) => x.vrsta === "model").length > 0, JSON.stringify(o.dogodki(od)));
     assert.equal(o.dnevniki.filter((k) => k === "varovalka-vprasanje").length, 1, o.dnevniki.join(","));
   });
+  it("CodeRabbit 97b: »Koliko stane?« brez zakljucka izreka, nato konec obrata brez zvoka - NASLEDNJI model ni zaprt", async () => {
+    const o = okolje();
+    await o.zacni();
+    o.live({ serverContent: { inputTranscription: { text: "Koliko stane?" } } });
+    o.live({ serverContent: { turnComplete: true } }); // izrek se zakljuci sele tu, po konec-obrata ciscenju
+    const od = o.poslano.length;
+    o.live({ serverContent: zvok });
+    assert.ok(o.dogodki(od).filter((x) => x.vrsta === "model").length > 0, JSON.stringify(o.dogodki(od)));
+    assert.ok(!o.dnevniki.includes("varovalka-vprasanje"), o.dnevniki.join(","));
+  });
+
+  it("CodeRabbit 97b: »Kako hitro lahko govorite?« ni vprasanje o roku, »Kako hitro bodo vizitke gotove?« je", () => {
+    assert.equal(vprasanjeORoku("Kako hitro lahko govorite?"), false);
+    assert.equal(vprasanjeOTemiKode("Kako hitro lahko govorite?"), false);
+    assert.equal(vprasanjeORoku("Kako hitro bodo vizitke gotove?"), true);
+  });
 });
 
 describe("NALOGA-97b: prepoznava vprasanja o temi, ki jo pove koda", () => {

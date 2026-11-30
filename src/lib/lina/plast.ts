@@ -269,7 +269,8 @@ const ROK_VPRASANJE = new RegExp(
     "\\b(?:koliko|kolko|kolk|kok)\\s+(?:casa|cajta|dni|tednov)\\s+(?:\\S+\\s+){0,2}?(?:traja\\w*|rabite|rabi|potrebujete|bo|bi|boste)\\b",
     "\\b(?:koliko|kolko|kolk|kok)\\s+traja\\w*",
     "\\bv\\s+(?:kolik|kolk)\\w*\\s+(?:cas\\w*|dneh|tednih)",
-    "\\bkako\\s+hitro\\b",
+    // »kako hitro lahko govorite« je hitrost govora: potreben je glagol izdelave/prevzema (CodeRabbit 97b)
+    `\\bkako\\s+hitro\\s+(?:\\S+\\s+){0,3}?${GLAGOL_ROKA}`,
     "\\bkako\\s+dolgo\\s+(?:\\S+\\s+){0,2}?(?:traja\\w*|bo|bi|rabite|potrebujete)",
     "\\bkaksen\\s+(?:je\\s+)?rok\\b",
   ].join("|"),

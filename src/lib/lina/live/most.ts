@@ -945,10 +945,11 @@ export class LiveMost {
   }
 
   private naKonecObrata(): void {
-    // Vprasanje pred tem obratom je obrat ze obravnaval (sprozeno ob zvoku ali model ni govoril): zastavica ne preide v naslednji obrat.
+    // Najprej zakljuci izrek (obratModela ostane, da pozen rep vprasanja v aktivnem obratu se sprozi varovalko), SELE NATO pocisti:
+    // vprasanje pred tem obratom je obrat ze obravnaval ali model ni govoril, zastavica ne preide v naslednji obrat (CodeRabbit 97b).
+    if (this.vhodPrepis) this.zakljuciIzrek();
     this.temaKlicatelja = false;
     this.besediloObrata = "";
-    if (this.vhodPrepis) this.zakljuciIzrek();
     this.obratModela = false;
     this.zapisiIzhod();
     this.sprostiZaporo();
@@ -1070,9 +1071,12 @@ export class LiveMost {
       const r = await this.odv.zapisnik.cas(this.callSid, "opozorilo");
       if (r && !this.konec && !this.slovoVTeku) {
         // Opozorilo izreka model po nalogi kode: zapora vprasanja (tudi iz se nezakljucenega izreka) ga ne sme zamenjati.
+        // obratModela = false: zakljucek izreka NE sme sprociti varovalke vprasanja (ta bi zamenjala opozorilo); stanje vprasanja se pocisti po zakljucku (CodeRabbit 97b).
+        this.obratModela = false;
         if (this.vhodPrepis) this.zakljuciIzrek();
         this.temaKlicatelja = false;
-        this.dovoljeni =[r.besedilo, ...r.besedilo.split(/(?<=[.!?])\s+/)];
+        this.besediloObrata = "";
+        this.dovoljeni = [r.besedilo, ...r.besedilo.split(/(?<=[.!?])\s+/)];
         this.posljiBesediloVLive(`Klicatelju zdaj povej natanko to, brez kakrsnihkoli dodatkov: ${r.besedilo}`);
       }
       return;
