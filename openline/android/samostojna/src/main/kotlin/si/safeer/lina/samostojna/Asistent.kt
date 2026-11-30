@@ -22,6 +22,11 @@ sealed class Odgovor {
     class Napaka(val sporocilo: String) : Odgovor()
     /** Naloga za racunalnik (Claude Code prek podpisanega kanala); izvede jo aplikacija, ne model. */
     class NalogaRacunalniku(val besedilo: String) : Odgovor()
+    /**
+     * NALOGA-114a: upravljanje aplikacije na telefonu (zanka ZankaUpravljanja v aplikaciji). [vnosLastnika] = lastnikovo izvirno
+     * sporocilo tega obrata (prazno, ce obrat ni bil zaupan); samo iz njega koda odloci o zasebnih sporocilih, ne iz [naloga] modela.
+     */
+    class UpravljajAplikacijo(val naloga: String, val vnosLastnika: String) : Odgovor()
 }
 
 class Asistent(
@@ -51,6 +56,8 @@ class Asistent(
     private val razlicica: String = "",
     // Naloga 32: novice iz javnih virov RSS brez kljuca (odgovor sestavi koda, ne model).
     private val novice: BralnikNovic? = null,
+    // NALOGA-114a: stikalo »Lina upravlja aplikacije« IN seznanjena lupina ADB; prebere se ob vsakem obratu (izklop velja takoj).
+    private val upravljanje: () -> Boolean = { false },
 ) {
     /** Ali je zadnji obrat bral nezaupano besedilo (rezultati orodij, priponke): takrat aplikacija dejanje vedno potrdi pri uporabniku. */
     // N2 (pregled 1750): ko je nezaupana vsebina v seji, ostane true do konca seje (tudi po obnovi zgodovine) - samo vklop, nikoli izklop.
@@ -122,7 +129,7 @@ class Asistent(
 
     private fun jeVrsticaOrodja(vrstica: String): Boolean {
         val v = vrstica.trim()
-        return v.startsWith("[[") && v.endsWith("]]") && (v.startsWith("[[iskanje:") || v.startsWith("[[beri:") || v.startsWith("[[koledar:") || v.startsWith("[[racunalnik:"))
+        return v.startsWith("[[") && v.endsWith("]]") && (v.startsWith("[[iskanje:") || v.startsWith("[[beri:") || v.startsWith("[[koledar:") || v.startsWith("[[racunalnik:") || v.startsWith("[[aplikacija:"))
     }
 
     /**
@@ -179,12 +186,13 @@ class Asistent(
             spomin?.let { if (zaNalogo) it.prikliči(vnos, zgodovina.map { z -> z.besedilo }, VECJI_PRIKLIC, ZNAKOV_VECJEGA_PRIKLICA) else it.prikliči(vnos, zgodovina.map { z -> z.besedilo }) } ?: ""
         }.getOrDefault("")
         val sistemVklopljen = runCatching { sistem?.vklopljen() == true }.getOrDefault(false)
+        val upravljanjeVklopljeno = runCatching { upravljanje() }.getOrDefault(false)
         val nezaupanVnos = priponke.isNotEmpty() || jeNezaupano(vnos)
         obratNezaupan = nezaupanVnos
         if (nezaupanVnos || jeNezaupano(priklic)) zadnjiObratPoOrodjih = true
         val navodilo = sistemskoNavodilo + SistemskoNavodilo.racunalnik(stanje, izmerjeno) + OSebi.navodilo(razlicica) +
             (if (sistemVklopljen) SistemskiNadzor.navodilo(runCatching { sistem!!.baterija() }.getOrNull()) else "") + navodiloPovzetkaSeje(povzetek) + navodiloZapiskov(zapiskiZdaj()) +
-            navodiloSpomina(priklic) + (if (nezaupanVnos) NAVODILO_PRIPONK else "")
+            navodiloSpomina(priklic) + (if (nezaupanVnos) NAVODILO_PRIPONK else "") + (if (upravljanjeVklopljeno) NAVODILO_UPRAVLJANJA else "")
 
         zgodovina.add(Sporocilo("user", vnos, priponke))
         var dodano = 1
@@ -247,6 +255,18 @@ class Asistent(
                                 return Odgovor.NalogaRacunalniku(p.besedilo)
                             }
                         }
+                    }
+                }
+                // NALOGA-114a: vrstica aplikacije je ukaz programu (uporabnik je ne vidi), zato iz izvirnega besedila; samo z vklopljenim stikalom.
+                if (upravljanjeVklopljeno) {
+                    val nal = rezultat.besedilo.lines().map { it.trim() }.firstOrNull { it.startsWith("[[aplikacija:") && it.endsWith("]]") }
+                        ?.let { it.substring(13, it.length - 2).trim().take(500) }
+                    if (!nal.isNullOrEmpty()) {
+                        val zapis = "[program: začelo se je upravljanje aplikacije: ${nevtraliziraj(nal.take(300))}; izid sporoči program]"
+                        zgodovina.add(Sporocilo("model", zapis))
+                        obrezi()
+                        zapomni(vnos, zapis)
+                        return Odgovor.UpravljajAplikacijo(nal, if (nezaupanVnos) "" else vnos)
                     }
                 }
                 // Zenska oblika ze v zgodovini in spominu (23. 11. 2026): model v naslednjem obratu ne bere svojih moskih oblik nazaj.
@@ -319,6 +339,16 @@ class Asistent(
     }
 
     /**
+     * NALOGA-114a: izid upravljanja aplikacije gre v zgodovino tega pogovora z oznako nezaupano (povzetek je napisal model, ki je bral
+     * zaslon), seja ostane nezaupana (dejanja v nadaljevanju aplikacija potrdi). V trajno zgodovino in spomin ne gre nic z zaslona.
+     */
+    fun zapisiUpravljanje(porocilo: String) {
+        zgodovina.add(Sporocilo("model", OZNAKA_NEZAUPANO + "\n[program: upravljanje aplikacije] " + porocilo.take(1500)))
+        obrezi()
+        zadnjiObratPoOrodjih = true
+    }
+
+    /**
      * Lina sama odgovori Claude Code (23. 11. 2026): en klic modela brez orodij, z zgodovino seje in zapiski; vprasanje Claude Code je
      * podatek. Varovala (brisanje, push, sudo, odobritev, [[...]]) preveri koda - model ne more podpisati nicesar, kar jih zadene.
      */
@@ -350,6 +380,11 @@ class Asistent(
 
     companion object {
         private const val NAJVEC_KROGOV_ORODIJ = 2
+        /** NALOGA-114a: navodilo za orodje upravljanja aplikacij (samo, ko je stikalo vklopljeno in lupina ADB seznanjena). */
+        const val NAVODILO_UPRAVLJANJA = "\n\nUpravljanje aplikacij na telefonu: ko lastnik zeli, da nekaj narediš v aplikaciji na tem telefonu " +
+            "(npr. Nastavitve, Koledar, Ura) in tega ne zmores z drugimi dejanji, dodaj samostojno vrstico natanko [[aplikacija: <natancna naloga>]]. " +
+            "Program nato sam bere zaslon in izvaja korake; pred placilom, posiljanjem, klicem, brisanjem, spremembo nastavitve ali prijavo vprasa lastnika " +
+            "in ob koncu sporoci izid. Ne trdi, da je naloga narejena: izid pove program. Ne uporabi za placila in nakupe."
         private const val ZACASNI_IZID = "[naloga za računalnik je šla programu; izid sporoči program: "
         /** Vecji priklic za nalogo racunalniku in odgovor Claude Code (navadni: SpominPogovorov.NAJVEC_PRIKLICANIH po 300 znakov). */
         const val VECJI_PRIKLIC = 15
