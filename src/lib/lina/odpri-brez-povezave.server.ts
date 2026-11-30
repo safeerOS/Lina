@@ -12,7 +12,8 @@ import { lstat, open, type FileHandle } from "node:fs/promises";
 export async function odpriBrezPovezave(
   pot: string, zastavice: number, nacin?: number, imaNofollow: boolean = constants.O_NOFOLLOW !== undefined,
 ): Promise<FileHandle> {
-  if (imaNofollow) return open(pot, zastavice | constants.O_NOFOLLOW, nacin);
+  // vsiljen »true« brez O_NOFOLLOW (Windows) ne sme izklopiti preverbe: zastavica bi bila 0 in open bi sledil povezavi
+  if (imaNofollow && constants.O_NOFOLLOW !== undefined) return open(pot, zastavice | constants.O_NOFOLLOW, nacin);
   const pred = await lstat(pot, { bigint: true }).catch((e: NodeJS.ErrnoException) => {
     // nova datoteka (O_CREAT): poti se ni; preverba po odprtju spodaj
     if (e.code === "ENOENT" && (zastavice & constants.O_CREAT) !== 0) return null;

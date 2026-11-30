@@ -509,7 +509,8 @@ describe("drugi pregled 0.2.10: naloge Claude Code", { concurrency: 1 }, () => {
     for (const m of jeWindows() ? sistemskeMapeWindows() : ["/etc", "/usr/local", "/opt"]) await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "mape", mape: [m] }, e.podatki, e.o), { razlog: "mapa" }, m);
     // Ze shranjena (npr. starejsa razlicica) povezava na koren: potomci niso dovoljeni.
     writeFileSync(path.join(e.podatki, "claude-naloge.json"), JSON.stringify({ v: 1, mape: [povezava], naloge: [] }));
-    await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "pripravi", mapa: path.join(povezava, "usr"), besedilo: "x" }, e.podatki, e.o), { razlog: "mapa-zunaj" });
+    // naloga 97: obstojeca podmapa korena (na Windows »C:\\usr« ne obstaja -> mapa-ni, ne preverja meje)
+    await assert.rejects(ukazClaudeNalog(e.token, { ukaz: "pripravi", mapa: path.join(povezava, jeWindows() ? "Windows" : "usr"), besedilo: "x" }, e.podatki, e.o), { razlog: "mapa-zunaj" });
     // Povezava (alias) na dovoljeno mapo se shrani kot prava pot in deluje (CodeRabbit: podpora aliasom ostane).
     const delo = path.join(KOREN, "cr6-delo");
     mkdirSync(path.join(delo, "p"), { recursive: true });

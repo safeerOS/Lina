@@ -14,8 +14,9 @@ const KOREN = mkdtempSync(path.join(tmpdir(), "lina-n97-povezave-"));
 const R = constants.O_RDONLY;
 
 describe("NALOGA-97: odpiranje brez sledenja povezavi", () => {
+  // na pravem Windows O_NOFOLLOW ne obstaja: tam tece samo pot brez njega (privzeta), vsiljen »true« pa mora delovati enako varno
   for (const imaNofollow of [false, true]) {
-    const ime = imaNofollow ? "z O_NOFOLLOW (Linux)" : "brez O_NOFOLLOW (kot Windows)";
+    const ime = imaNofollow ? (constants.O_NOFOLLOW === undefined ? "vsiljen O_NOFOLLOW, ki ga ni (Windows): enako varno" : "z O_NOFOLLOW (Linux)") : "brez O_NOFOLLOW (kot Windows)";
     it(`${ime}: navadna datoteka se odpre, simbolna povezava na skrivnost NE (ELOOP)`, async () => {
       const m = mkdtempSync(path.join(KOREN, "a-"));
       const skrivnost = path.join(m, "skrivnost.txt");
