@@ -127,6 +127,18 @@ describe("AttemptThrottle", () => {
     }
   });
 
+  it("loopback brez glav (tudi posrednik brez glav) deli eno vedro local, ki omeji ugibanje (karakterizacija, NALOGA-98d, T4)", () => {
+    const c = ura();
+    const t = new AttemptThrottle({ ...LOGIN_LIMITS, now: c.now, log: () => {} });
+    let skupaj = 0;
+    for (let s = 0; s < 24 * 3600; s++) {
+      skupaj += poskusi(t, LOCAL_CLIENT, `r${s}@x`, 1);
+      c.naprej(1_000);
+    }
+    expect(skupaj).toBeLessThan(200); // 5 prostih, nato najvec ~1 na 15 min (meja racuna in globalna tu ne veljata)
+    expect(t.allowed(LOCAL_CLIENT, "lastnik@example.com")).toBe(false); // znano: lastnik za racunalnikom brez piskotka caka
+  });
+
   it("neznan odjemalec tunela se steje samo v racun in globalno", () => {
     const c = ura();
     const t = new AttemptThrottle({ ...LOGIN_LIMITS, now: c.now, log: () => {} });

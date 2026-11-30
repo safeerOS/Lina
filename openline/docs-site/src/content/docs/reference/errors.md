@@ -20,7 +20,7 @@ Validation errors add `issues` with the field-level details.
 | 409 | `DEVICE_OFFLINE` | The phone isn't connected; it can't take commands right now. |
 | 409 | `CALL_NOT_LIVE` | Streams can only be attached to live calls. |
 | 409 | `AGENT_UNAVAILABLE` | The assistant can't join (no Gemini key, or the call isn't live). |
-| 429 | `TOO_MANY_ATTEMPTS` | Too many wrong pairing codes or passwords from this client or for this account; the wait grows with each further failure (from 1 s up to 15 min). A browser that has signed in to the account before is not locked by other people's failures, whatever e-mail they type; it only waits after its own wrong passwords. |
+| 429 | `TOO_MANY_ATTEMPTS` | Too many wrong pairing codes or passwords from this client or for this account; the wait grows with each further failure (from 1 s up to 15 min). A browser that has signed in to the account before is not locked by other people's failures, whatever e-mail they type; wrong passwords typed in such browsers count against a separate limit shared by all of that account's signed-in browsers. |
 | 500 | `INTERNAL_ERROR` | A bug. The server log has details. |
 
 Retry `DEVICE_OFFLINE` after the phone reconnects (`GET /v1/devices`). Don't retry `4xx`
