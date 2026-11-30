@@ -20,6 +20,7 @@ import { lstat, mkdir, open, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
+import { vidniZnaki } from "./claude-naloge.ts";
 
 export const NAJVEC_OBRATOV = 4;
 const NAJVEC_DATOTEK = 10;
@@ -176,9 +177,9 @@ export function padciZaPopravek(izpis: string, meja = 3000): string {
   return `${(padci.length ? padci.join("\n") : izpis).slice(0, meja)}\n${povzetek}`;
 }
 
-/** Izpis kode je nezaupan: skrivnosti zakrite, oznake [[ ]] nevtralizirane, skrajsan. */
+/** Izpis kode je nezaupan: skrivnosti zakrite, oznake [[ ]] nevtralizirane, nevidni, smerni in kontrolni znaki (tudi ANSI ESC) vidni kot <U+XXXX>, skrajsan. */
 function varenIzpis(s: string, meja: number): string {
-  return zakrijZnaneSkrivnosti(s.slice(-meja)).replace(/\[\[/g, "[ [").replace(/\]\]/g, "] ]");
+  return vidniZnaki(zakrijZnaneSkrivnosti(s.slice(-meja))).replace(/\[\[/g, "[ [").replace(/\]\]/g, "] ]");
 }
 
 export const NAVODILO_PROGRAMERKE =
@@ -211,7 +212,8 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
       : `Naloga lastnika:\n${naloga}\n\nTrenutne datoteke:\n${trenutne}\n\n${povratna}\nPopravi KODO tako, da preizkusi uspejo (pričakovanj v preizkusih ne spreminjaj, razen če so v nasprotju z nalogo). Vrni celotne popravljene datoteke.`;
     const r = await odv.model(NAVODILO_PROGRAMERKE, besedilo);
     if (!r.ok) {
-      ustavljeno = `model ni odgovoril (${r.sporocilo.slice(0, 200)})`;
+      // NALOGA-100c A3: besedilo ponudnika je nezaupano (gre v porocilo in zgodovino)
+      ustavljeno = `model ni odgovoril (${varenIzpis(r.sporocilo.slice(0, 200), 200)})`;
       break;
     }
     const nove = razberiDatoteke(r.text);
@@ -259,7 +261,7 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
   } else {
     const brez = zadnji.brezPreizkusov.length ? ` Datoteke brez preizkusov: ${zadnji.brezPreizkusov.join(", ")}.` : "";
     const izmerjeno = zadnji.koda >= 0 ? ` Zadnji tek: uspelo ${zadnji.uspelih} od ${zadnji.preizkusov} preizkusov (koda ${zadnji.koda}).${brez}` : " Preizkusi se niso pognali.";
-    const zakaj = ustavljeno ? ` Ustavljeno: ${ustavljeno}.` : ` Po ${obratov} obratih (meja ${meja}) preizkusi še ne uspejo.`;
+    const zakaj = ustavljeno ? ` Ustavljeno: ${varenIzpis(ustavljeno, 400)}.` : ` Po ${obratov} obratih (meja ${meja}) preizkusi še ne uspejo.`;
     const izpis = zadnji.koda >= 0 && zadnji.izpis ? `\nZadnji izpis (skrajšan):\n${varenIzpis(zadnji.izpis, 800)}` : "";
     besedilo = `Programerske naloge v mapi ${mapa} nisem dokončala.${zakaj}${izmerjeno} Porabljen čas: ${sekund} s.${imena.length ? ` Datoteke: ${imena.join(", ")}.` : ""}${model}${izpis}`;
   }

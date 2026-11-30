@@ -263,11 +263,12 @@ function dodajVPogovor(root: string, nova: SporociloAsistenta[]): Promise<Sporoc
 }
 
 /** Lina sama pove izid gradnje na GitHubu (gradnje-github.server.ts): sporocilo, ki ga sestavi KODA, gre na konec pogovora. */
-export async function dodajSporociloLine(dir: string, besedilo: string): Promise<void> {
+/** [o.izVirov] (NALOGA-100c A3): besedilo nosi nezaupan izpis (koda modela, ponudnik) - v zgodovini je podatek, ne Linina izjava. */
+export async function dodajSporociloLine(dir: string, besedilo: string, o: { izVirov?: boolean } = {}): Promise<void> {
   const root = resolveDataDir(dir);
   await vVrstiPogovora(root, async () => {
     const zgodovina = await preberiZgodovino(root).catch(() => []);
-    await writeJson(root, DATOTEKA, [...zgodovina, { vloga: "lina" as const, besedilo, cas: new Date().toISOString() }].slice(-MEJA_SPOROCIL));
+    await writeJson(root, DATOTEKA, [...zgodovina, { vloga: "lina" as const, besedilo, cas: new Date().toISOString(), ...(o.izVirov ? { izVirov: true as const } : {}) }].slice(-MEJA_SPOROCIL));
   });
 }
 
@@ -796,7 +797,7 @@ export async function asistentPogovor(
     if (!kandidat) return zakljuci(await razlogBrezAsistentke(root));
     const m = brezBrezplacnih(kandidat);
     const model = (system: string, text: string) => callProvider({ ...m, text, system, maxTokens: 4000, najvecZnakov: 6000, najvecVhoda: 30_000, vsebinaKlica: false, timeoutMs: 120_000 });
-    return zakljuci(await zacniProgramerskoNalogo(root, novo, programerska, { imeModela: m.model, model }, (b) => dodajSporociloLine(root, b)));
+    return zakljuci(await zacniProgramerskoNalogo(root, novo, programerska, { imeModela: m.model, model }, (b) => dodajSporociloLine(root, b, { izVirov: true })));
   }
   // Samodejna prepoznava in odgovor o poti do izvorne kode programov Line ali drugih programov lastnika (lastnik 28. 11. 2026)
   if (vprasanjeOPotiKode(novo)) {
