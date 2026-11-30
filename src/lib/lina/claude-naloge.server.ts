@@ -721,7 +721,10 @@ async function prepovedaneInKljuci(root: string | undefined, s: Stanje): Promise
 async function skritoVPeskovniku(root: string | undefined, o: Odvisnosti, agent: AgentId | null): Promise<string[]> {
   const dom = o.dom ?? homedir();
   const tuje = AGENTI.filter((a) => a !== agent).flatMap((a) => OPIS_AGENTOV[a].nastavitve ?? []);
-  return prekrij([...(root ? [root] : []), ...[...SKRITO_V_DOMU, ...tuje].map((r) => path.join(dom, r))]);
+  // naloga 97d/7: prijave agentov brez peskovnika (Grok, Pi, Kimi) so bile berljive agy/opencode (z omrezjem); ~/.grok ostane samo
+  // Groku v ozadju, ki dobi svoj seznam dovoljenih (vezaveGroka)
+  const prijave = [".pi", ".kimi", ...(agent && OPIS_AGENTOV[agent].program === "grok" ? [] : [".grok"])];
+  return prekrij([...(root ? [root] : []), ...[...SKRITO_V_DOMU, ...prijave, ...tuje].map((r) => path.join(dom, r))]);
 }
 
 /**

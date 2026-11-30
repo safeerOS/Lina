@@ -149,3 +149,21 @@ it("A4: resnicna preverba bwrap ob zaznavi uspe na tem racunalniku", { skip: sam
   const s = await stanjeClaudeNalog(e.token, e.podatki, e.o, T0);
   assert.equal(s.agenti.find((a) => a.id === "opencode")?.stanje, "pripravljen");
 });
+
+it("97d/7: prijave drugih agentov v domu (~/.grok, ~/.pi, ~/.kimi) so v peskovniku agy/opencode skrite", { skip: samoLinux("peskovnik bubblewrap (bwrap) je samo Linux") }, async () => {
+  const e = await okolje("prijave-drugih");
+  for (const [mapa, ime] of [[".grok", "auth.json"], [path.join(".pi", "agent"), "auth.json"], [".kimi", "credentials.json"]] as const) {
+    mkdirSync(path.join(e.dom, mapa), { recursive: true });
+    writeFileSync(path.join(e.dom, mapa, ime), `ZETON-${mapa}`);
+  }
+  writeFileSync(path.join(e.dom, "odprto.txt"), "ODPRTO");
+  await e.ukaz({ ukaz: "dodeli", agent: "opencode", mapa: e.projekt, besedilo: "Preglej kodo.", pogoj: "zdaj" });
+  const k = e.klici.find((x) => x.cwd === e.projekt);
+  assert.ok(k, "opencode zagnan");
+  for (const p of [path.join(".grok", "auth.json"), path.join(".pi", "agent", "auth.json"), path.join(".kimi", "credentials.json")]) {
+    const r = vPeskovniku(k.args, "/usr/bin/opencode", ["/bin/cat", path.join(e.dom, p)]);
+    assert.ok(!r.stdout.includes("ZETON"), `${p} je viden v peskovniku: ${r.stdout}`);
+  }
+  // kontrola: ista ovojnica bere navadno datoteko doma
+  assert.equal(vPeskovniku(k.args, "/usr/bin/opencode", ["/bin/cat", path.join(e.dom, "odprto.txt")]).stdout, "ODPRTO");
+});
