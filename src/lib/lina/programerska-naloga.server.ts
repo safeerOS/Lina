@@ -355,6 +355,10 @@ const KVOTA_CPU = "200%";
 const RAZMIK_PONOVNE_ENOTE_MS = 60_000;
 let predponaSystemd: { p: Promise<string[]>; cas: number } | null = null;
 const preveriEnoto = (p: string[]) => new Promise<boolean>((r) => execFile(p[0]!, [...p.slice(1), "/bin/true"], { timeout: 10_000, windowsHide: true }, (e) => r(!e)));
+/** Samo za preizkuse: pozabi izid poskusa systemd-run (preizkus z laznim poskusom ne sme vplivati na prave zagone). */
+export function ponastaviOmejitevEnoteZaPreizkus(): void {
+  predponaSystemd = null;
+}
 /** systemd-run --user --scope z mejami (pomnilnik vkljucno s tmpfs, procesi, CPU), ce uporabniski systemd zares zazene enoto; sicer []. */
 export async function omejitevEnote(najdi: (ime: string) => string | null, preveri: (p: string[]) => Promise<boolean> = preveriEnoto, zdaj = Date.now()): Promise<string[]> {
   if (predponaSystemd && ((await predponaSystemd.p).length || zdaj - predponaSystemd.cas < RAZMIK_PONOVNE_ENOTE_MS)) return predponaSystemd.p;

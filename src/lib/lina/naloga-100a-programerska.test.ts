@@ -372,13 +372,19 @@ describe("NALOGA-100c A15: lastnik z angleskim vmesnikom dobi angleska sporocila
 
 describe("NALOGA-100c B2 (slepi pregled): neuspel poskus systemd-run se ne zapomni za vedno", () => {
   it("prvi poskus ne uspe -> brez enote; cez 60 s nov poskus uspe -> enota z MemoryMax, TasksMax in CPUQuota", async () => {
-    const { omejitevEnote } = await import("./programerska-naloga.server.ts");
+    const { omejitevEnote, ponastaviOmejitevEnoteZaPreizkus } = await import("./programerska-naloga.server.ts");
     const najdi = () => "/usr/bin/systemd-run";
     const t0 = 5_000_000_000_000;
-    assert.deepEqual(await omejitevEnote(najdi, async () => false, t0), []);
-    assert.deepEqual(await omejitevEnote(najdi, async () => true, t0 + 1000), [], "kratek razmik: ne preverja ob vsakem zagonu");
-    const p = await omejitevEnote(najdi, async () => true, t0 + 61_000);
-    assert.ok(p.includes("TasksMax=64") && p.some((x) => x.startsWith("MemoryMax=")) && p.some((x) => x.startsWith("CPUQuota=")), p.join(" "));
+    ponastaviOmejitevEnoteZaPreizkus();
+    try {
+      assert.deepEqual(await omejitevEnote(najdi, async () => false, t0), []);
+      assert.deepEqual(await omejitevEnote(najdi, async () => true, t0 + 1000), [], "kratek razmik: ne preverja ob vsakem zagonu");
+      const p = await omejitevEnote(najdi, async () => true, t0 + 61_000);
+      assert.ok(p.includes("TasksMax=64") && p.some((x) => x.startsWith("MemoryMax=")) && p.some((x) => x.startsWith("CPUQuota=")), p.join(" "));
+    } finally {
+      // lazni izid ne sme ostati za prave zagone v peskovniku (brez vodila bi jih podrl)
+      ponastaviOmejitevEnoteZaPreizkus();
+    }
   });
 });
 
@@ -565,7 +571,11 @@ describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/b
     assert.match(izid.besedilo, /Zadnji tek: uspelo 0 od 1 preizkusov/, "preizkus je tekel in padel zaradi meje (ne zaradi peskovnika)");
   });
 
-  it("NALOGA-100c A2: stevilo procesov je omejeno (TasksMax, ce je systemd --user na voljo)", { skip: !existsSync("/usr/bin/systemd-run") && "ni systemd-run" }, async () => {
+  it("NALOGA-100c A2: stevilo procesov je omejeno (TasksMax, ce je systemd --user na voljo)", async (t) => {
+    // preskok po PRAVEM poskusu enote (program brez uporabniskega vodila je enako kot brez systemd)
+    const { omejitevEnote } = await import("./programerska-naloga.server.ts");
+    const { najdiNaPoti } = await import("./claude-naloge.server.ts");
+    if (!(await omejitevEnote(najdiNaPoti)).length) return t.skip("systemd --user ni na voljo (ni meje procesov)");
     const dir = await mkdtemp(path.join(KOREN, "pesk4-d-"));
     const dom = await mkdtemp(path.join(KOREN, "pesk4-dom-"));
     const p = await pripraviMapo({ mapa: `${dom}/naloga` }, { dom, meje: { prepovedane: [], podatki: dir } });
