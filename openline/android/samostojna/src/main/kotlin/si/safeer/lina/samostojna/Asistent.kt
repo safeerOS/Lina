@@ -219,12 +219,27 @@ class Asistent(
             rezultat = odjemalec.poslji(zgodovina, navodilo)
         }
 
+        // Samodejno nadaljevanje odrezanega odgovora (MAX_TOKENS / length / max_tokens): najvec 1 krog, da se stavek ne prekine na pol.
+        if (rezultat is Rezultat.Besedilo && rezultat.odrezano) {
+            val prviDel = rezultat.besedilo
+            val nadaljujZgodovina = zgodovina + Sporocilo("model", prviDel) + Sporocilo(
+                "user",
+                "Nadaljuj natanko od mesta, kjer se je prejšnji odgovor prekinil, brez ponavljanja že napisanega besedila.",
+            )
+            val drugi = odjemalec.poslji(nadaljujZgodovina, navodilo)
+            if (drugi is Rezultat.Besedilo && drugi.besedilo.isNotBlank()) {
+                val presledek = if (prviDel.endsWith(" ") || prviDel.endsWith("\n") || drugi.besedilo.startsWith(" ")) "" else " "
+                rezultat = Rezultat.Besedilo("$prviDel$presledek${drugi.besedilo.trimStart()}", odrezano = drugi.odrezano)
+            }
+        }
+
         when (rezultat) {
             is Rezultat.Besedilo -> {
                 // Vrstic orodja uporabniku ne pokazemo (tudi, ce jih model po omejitvi krogov ponovi).
                 // Naloga za racunalnik: vrstica je ukaz aplikaciji, uporabnik je ne vidi (zato se razcleni iz izvirnega besedila).
                 // Seznanjen a nedosegljiv: naloga gre vseeno programu, ki jo poskusi poslati in pove izid (ali ponudi shranjevanje).
-                if (stanje != StanjeRacunalnika.NI_SEZNANJEN) {
+                // Strogo varovalo (tajnica -> asistentka): iz nezaupanega vnosa (zapisnik klica tajnice, Deli, priponke) se [[racunalnik:...]] NIKOLI ne izvede.
+                if (stanje != StanjeRacunalnika.NI_SEZNANJEN && !nezaupanVnos) {
                     val nal = rezultat.besedilo.lines().map { it.trim() }
                         .firstOrNull { it.startsWith("[[racunalnik:") && it.endsWith("]]") }
                         ?.let { it.substring(13, it.length - 2).trim() }

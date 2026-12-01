@@ -230,9 +230,10 @@ class OpenAiOdjemalec(
         val o = try { json.parseToJsonElement(telo).jsonObject } catch (e: Exception) { return Rezultat.Napaka(null, "Neveljaven JSON") }
         napakaIzTelesa(o)?.let { return it }
         val izbira = ((o["choices"] as? JsonArray)?.firstOrNull() as? JsonObject) ?: return Rezultat.Napaka(null, "Prazen odgovor")
-        if ((izbira["finish_reason"] as? JsonPrimitive)?.contentOrNull == "content_filter") return Rezultat.Zavrnjeno("content_filter")
+        val finishReason = (izbira["finish_reason"] as? JsonPrimitive)?.contentOrNull
+        if (finishReason == "content_filter") return Rezultat.Zavrnjeno("content_filter")
         val besedilo = ((izbira["message"] as? JsonObject)?.get("content") as? JsonPrimitive)?.contentOrNull
-        return if (besedilo.isNullOrEmpty()) Rezultat.Napaka(null, "Manjka besedilo") else Rezultat.Besedilo(besedilo)
+        return if (besedilo.isNullOrEmpty()) Rezultat.Napaka(null, "Manjka besedilo") else Rezultat.Besedilo(besedilo, odrezano = finishReason == "length")
     }
 }
 
@@ -246,7 +247,7 @@ class ClaudeOdjemalec(
 
     fun gradiTelo(zgodovina: List<Sporocilo>, sistemsko: String): String = buildJsonObject {
         put("model", model)
-        put("max_tokens", 1024)
+        put("max_tokens", 4096)
         if (sistemsko.isNotEmpty()) put("system", sistemsko)
         put("messages", buildJsonArray {
             for (s in zgodovina) add(buildJsonObject {
@@ -273,9 +274,10 @@ class ClaudeOdjemalec(
     fun razberi(telo: String): Rezultat {
         val o = try { json.parseToJsonElement(telo).jsonObject } catch (e: Exception) { return Rezultat.Napaka(null, "Neveljaven JSON") }
         napakaIzTelesa(o)?.let { return it }
-        if ((o["stop_reason"] as? JsonPrimitive)?.contentOrNull == "refusal") return Rezultat.Zavrnjeno("refusal")
+        val stopReason = (o["stop_reason"] as? JsonPrimitive)?.contentOrNull
+        if (stopReason == "refusal") return Rezultat.Zavrnjeno("refusal")
         val besedilo = (o["content"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.takeIf { b -> (b["type"] as? JsonPrimitive)?.contentOrNull == "text" }?.get("text")?.jsonPrimitive?.contentOrNull }?.joinToString("")
-        return if (besedilo.isNullOrEmpty()) Rezultat.Napaka(null, "Manjka besedilo") else Rezultat.Besedilo(besedilo)
+        return if (besedilo.isNullOrEmpty()) Rezultat.Napaka(null, "Manjka besedilo") else Rezultat.Besedilo(besedilo, odrezano = stopReason == "max_tokens")
     }
 }
 

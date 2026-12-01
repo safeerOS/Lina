@@ -1501,8 +1501,8 @@ class DialerActivity : Activity() {
                 audioStatus = status
                 needsWifi = result == ShellLauncher.Result.NeedsWifi
                 renderAudioStep()
-                // V vrsto: nikoli cez opozorilo ali drugo okno (najdba lastnika 24. 11. 2026).
-                if (needsWifi) dodajOkno(si.safeer.lina.samostojna.OknoZagona.WIFI)
+                // Delovanje brez Wi-Fi (5G/Global Link ali brez povezave): ob odprtju aplikacije NE vsiljujemo okna Wi-Fi;
+                // uporabnik ga vidi samo, ko izrecno pritisne Zazeni/Pripravi zvok klica.
             }
         }.start()
     }

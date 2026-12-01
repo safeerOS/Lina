@@ -36,6 +36,11 @@ class AgentiNalogePogled(private val a: Activity, starsi: LinearLayout, mesto: I
     private val glavna = Handler(Looper.getMainLooper())
     private val koren = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
     private val stanje = TextView(a, null, 0, R.style.Gw_Muted).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+    private val povzetekEkipe = TextView(a, null, 0, R.style.Gw_Body).apply {
+        visibility = View.GONE
+        setBackgroundResource(R.drawable.bg_panel)
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+    }
     private val seznam = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     private val dodeli = Button(a, null, 0, R.style.Gw_Button).apply { setText(R.string.agents_assign); isEnabled = false }
     @Volatile private var dela = false
@@ -48,6 +53,7 @@ class AgentiNalogePogled(private val a: Activity, starsi: LinearLayout, mesto: I
             setText(R.string.agents_title); isAccessibilityHeading = true; setPadding(0, dp(16), 0, 0)
         })
         koren.addView(TextView(a, null, 0, R.style.Gw_Muted).apply { setText(R.string.agents_desc) })
+        koren.addView(povzetekEkipe, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(6) })
         koren.addView(stanje)
         dodeli.setOnClickListener { izberiAgenta() }
         koren.addView(dodeli)
@@ -139,6 +145,17 @@ class AgentiNalogePogled(private val a: Activity, starsi: LinearLayout, mesto: I
 
     private fun prikazi(s: StanjeAgentov) {
         zadnje = s
+        val pripravljeni = s.agenti.filter { it.stanje == "pripravljen" }
+        val tecejo = s.naloge.count { it.stanje == "tece" || it.stanje == "zaganja" }
+        val cakajo = s.naloge.count { it.stanje == "caka" || it.stanje == "dodeljeno" }
+        val pregled = s.naloge.count { it.stanje == "nepopolno" }
+        val imena = pripravljeni.joinToString(", ") { AgentiLine.IMENA[it.id] ?: it.id }
+        povzetekEkipe.text = buildString {
+            append("Ekipa agentov: ${pripravljeni.size}/${s.agenti.size} pripravljenih · Tečejo: $tecejo · Čakajo: $cakajo")
+            if (pregled > 0) append(" · Za pregled: $pregled")
+            if (imena.isNotEmpty()) append("\n$imena")
+        }
+        povzetekEkipe.visibility = View.VISIBLE
         stanje.text = if (s.naloge.isEmpty()) a.getString(R.string.agents_empty) else ""
         dodeli.isEnabled = true
         seznam.removeAllViews()
@@ -169,7 +186,9 @@ class AgentiNalogePogled(private val a: Activity, starsi: LinearLayout, mesto: I
 
     private fun vrstica(n: NalogaAgenta): View = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(0, dp(12), 0, 0)
+        setBackgroundResource(R.drawable.bg_panel)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) }
         addView(TextView(a, null, 0, R.style.Gw_Heading).apply { text = a.getString(R.string.agents_item, imeAgenta(n.agent), besediloStanja(n.stanje)) })
         addView(tiho(n.mapa, izbirno = true))
         addView(tiho(n.besedilo.take(200)))

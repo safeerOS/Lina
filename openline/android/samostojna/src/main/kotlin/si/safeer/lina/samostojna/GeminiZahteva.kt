@@ -8,7 +8,7 @@ import kotlinx.serialization.json.Json
 data class Sporocilo(val vloga: String, val besedilo: String, val priponke: List<Priponka> = emptyList())
 
 sealed class Rezultat {
-    data class Besedilo(val besedilo: String) : Rezultat()
+    data class Besedilo(val besedilo: String, val odrezano: Boolean = false) : Rezultat()
     data class Zavrnjeno(val razlog: String) : Rezultat()
     data class Napaka(val koda: Int?, val sporocilo: String) : Rezultat()
 }
@@ -113,5 +113,5 @@ fun razberiOdgovor(json: String): Rezultat {
         return Rezultat.Napaka(null, "Manjka besedilo")
     }
 
-    return Rezultat.Besedilo(text)
+    return Rezultat.Besedilo(text, odrezano = candidate.finishReason == "MAX_TOKENS")
 }
