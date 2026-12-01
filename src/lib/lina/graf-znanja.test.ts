@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -73,6 +73,15 @@ describe("graf znanja in 4-fazno učenje (desktop)", () => {
       assert.match(zgradiOdsekGrafaZnanja(graf, "Teach me Rust", "en"), /Adaptive 4-phase learning harness/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("tajnica (klici) nikoli ne uvaža grafa znanja ali sodelovanja modelov asistentke", () => {
+    const mapa = path.resolve(import.meta.dirname ?? "src/lib/lina");
+    const datotekeKlica = readdirSync(mapa).filter((f) => /klic|tajnic/i.test(f) && f.endsWith(".ts") && !f.endsWith(".test.ts"));
+    for (const f of datotekeKlica) {
+      const vsebina = readFileSync(path.join(mapa, f), "utf8");
+      assert.doesNotMatch(vsebina, /graf-znanja|sodelovanje-modelov/, `Datoteka klica/tajnice ${f} ne sme uvažati grafa znanja ali sodelovanja modelov`);
     }
   });
 });

@@ -1253,18 +1253,36 @@ async function pogovorSPriponkami(
   const stroke = await odsekStrokPogovor(root, `${zahteva}\n${pripravljeno.besedila.map((b) => b.besedilo).join("\n")}`.slice(0, 50_000));
   const jezik = await razresiJezikUporabnika(root);
   const vhod = sestaviAsistenta(zgodovina, zaModel, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${stroke}`, { najvecZnakov: 100_000, razlicica: await razlicicaLine(), jezik });
-  const klicPriponk = (b: typeof brain) =>
-    callProvider({
+  const klicPriponk = async (b: typeof brain) => {
+    const r = await callProvider({
       ...b,
       text: vhod.text,
       system: vhod.system + NAVODILO_PRIPONK,
       priponke: pripravljeno.binarne,
       najvecVhoda: 100_000,
-      maxTokens: 2000,
-      najvecZnakov: 6000,
+      maxTokens: 4096,
+      najvecZnakov: 12_000,
       timeoutMs: 120_000,
       vsebinaKlica: false,
     });
+    if (r.ok && r.odrezano) {
+      const konec = r.text.slice(-300);
+      const nad = await callProvider({
+        ...b,
+        text: `${vhod.text}\n\n[Prejšnji del odgovora se je prekinil pri:]\n${konec}\n\nNadaljuj natanko od mesta prekinitve brez ponavljanja že napisanega besedila.`,
+        system: vhod.system + NAVODILO_PRIPONK,
+        najvecVhoda: 100_000,
+        maxTokens: 2048,
+        najvecZnakov: 8_000,
+        timeoutMs: 120_000,
+        vsebinaKlica: false,
+      });
+      if (nad.ok && nad.text.trim()) {
+        return { ...r, text: `${r.text}${nad.text}`, odrezano: nad.odrezano };
+      }
+    }
+    return r;
+  };
   // ena pot: z nacrtom isti model in isti nadomestni kljuci kot glavna pot; binarne priponke samo s ponudnikom, ki jih je pripravil
   const znakovVhoda = vhod.text.length + vhod.system.length + NAVODILO_PRIPONK.length;
   const izbira = nacrt && !pripravljeno.binarne.length ? await klicZNadomestnim(nacrt, klicPriponk, "priponke", znakovVhoda) : null;
@@ -1286,9 +1304,9 @@ async function pogovorSPriponkami(
         system: vhod.system + NAVODILO_PRIPONK,
         priponke: pripravljeno.binarne,
         najvecVhoda: 100_000,
-        maxTokens: 2000,
-        najvecZnakov: 6000,
-        timeoutMs: 15_000,
+        maxTokens: 4096,
+        najvecZnakov: 12_000,
+        timeoutMs: 25_000,
         vsebinaKlica: false,
       });
       zabeleziIzidModela("priponke", { ...brain, model: rezModel }, rezervni, znakovVhoda);
