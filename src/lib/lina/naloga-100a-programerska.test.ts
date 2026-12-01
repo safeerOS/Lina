@@ -241,7 +241,7 @@ describe("cikel popravljanja z nadomestnim modelom", () => {
     // kontrola: ista datoteka z enim pravim preizkusom je uspeh (ime preizkusa ni ime datoteke)
     const mapa2 = mkdtempSync(path.join(KOREN, "ena-"));
     const ena = prazna.replace("// tu ni preizkusa\nexport {};", 'import { test } from "node:test";\ntest("x je 1", () => {});');
-    const izid2 = await izvediProgramerskoNalogo(KRATKA, mapa2, { model: async () => ({ ok: true, text: ena }), zazeni: nodeTest, najvecObratov: 1 });
+    const izid2 = await izvediProgramerskoNalogo("Napiši TypeScript modul in preizkus z node:test.", mapa2, { model: async () => ({ ok: true, text: ena }), zazeni: nodeTest, najvecObratov: 1 });
     assert.equal(izid2.uspelo, true, izid2.besedilo);
     assert.match(izid2.besedilo, /uspelo je 1 od 1 preizkusov v 1 datoteki/);
   });
@@ -503,7 +503,7 @@ describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/b
     assert.ok(p.ok);
     // NALOGA-100c CR7/A16: mapa je v peskovniku SAMO ZA BRANJE (zapis bi polnil disk doma in pustil podtaknjene datoteke); /tmp je zapisljiv
     const preizkus = `import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { existsSync, writeFileSync } from "node:fs";\ntest("dom", () => { assert.equal(existsSync(${JSON.stringify(skrivnost)}), false); assert.equal(existsSync(${JSON.stringify(path.join(process.cwd(), "package.json"))}), false); assert.throws(() => writeFileSync("v-mapi.txt", "x"), /EROFS|EACCES/); writeFileSync("/tmp/v-tmp.txt", "ok"); });\n`;
-    const izid = await izvediProgramerskoNalogo(KRATKA, p.ok ? p.mapa : "", { root: dir, dom, model: async () => ({ ok: true, text: `=== DATOTEKA: dom.test.ts ===\n${preizkus}=== KONEC ===` }) });
+    const izid = await izvediProgramerskoNalogo("Napiši TypeScript modul in preizkus z node:test.", p.ok ? p.mapa : "", { root: dir, dom, model: async () => ({ ok: true, text: `=== DATOTEKA: dom.test.ts ===\n${preizkus}=== KONEC ===` }) });
     assert.equal(izid.uspelo, true, izid.besedilo);
     assert.equal(existsSync(path.join(p.ok ? p.mapa : "", "v-mapi.txt")), false, "koda preizkusov v mapo ne pise");
     const { NAVODILO_PROGRAMERKE } = await import("./programerska-naloga.server.ts");
@@ -517,7 +517,7 @@ describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/b
     assert.ok(p.ok);
     assert.ok(existsSync("/etc/passwd") && existsSync("/var/lib"), "kontrola: na gostitelju obstajata");
     const preizkus = `import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { existsSync } from "node:fs";\ntest("sistem", () => { for (const p of ["/etc/passwd", "/etc/hostname", "/var/lib", "/var/cache", "/boot", "/opt/google"]) assert.equal(existsSync(p), false, p); assert.equal(existsSync("/usr/bin"), true); });\n`;
-    const izid = await izvediProgramerskoNalogo(KRATKA, p.ok ? p.mapa : "", { root: dir, dom, najvecObratov: 1, model: async () => ({ ok: true, text: `=== DATOTEKA: sistem.test.ts ===\n${preizkus}=== KONEC ===` }) });
+    const izid = await izvediProgramerskoNalogo("Napiši TypeScript modul in preizkus z node:test.", p.ok ? p.mapa : "", { root: dir, dom, najvecObratov: 1, model: async () => ({ ok: true, text: `=== DATOTEKA: sistem.test.ts ===\n${preizkus}=== KONEC ===` }) });
     assert.equal(izid.uspelo, true, izid.besedilo);
   });
 
@@ -557,7 +557,7 @@ describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/b
     const p = await pripraviMapo({ mapa: null }, { dom: povezava, meje: { prepovedane: [], podatki: dir } });
     assert.ok(p.ok, p.ok ? "" : p.sporocilo);
     const preizkus = `import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { existsSync } from "node:fs";\ntest("dom", () => { assert.equal(existsSync(${JSON.stringify(skrivnost)}), false); assert.equal(existsSync(${JSON.stringify(path.join(povezava, "zasebno-cr17.txt"))}), false); });\n`;
-    const izid = await izvediProgramerskoNalogo(KRATKA, p.ok ? p.mapa : "", { root: dir, dom: povezava, najvecObratov: 1, model: async () => ({ ok: true, text: `=== DATOTEKA: dom.test.ts ===\n${preizkus}=== KONEC ===` }) });
+    const izid = await izvediProgramerskoNalogo("Napiši TypeScript modul in preizkus z node:test.", p.ok ? p.mapa : "", { root: dir, dom: povezava, najvecObratov: 1, model: async () => ({ ok: true, text: `=== DATOTEKA: dom.test.ts ===\n${preizkus}=== KONEC ===` }) });
     assert.equal(izid.uspelo, true, izid.besedilo);
   });
 

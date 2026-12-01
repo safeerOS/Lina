@@ -36,7 +36,7 @@ const IME_DATOTEKE = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*\.(?:ts|mts
 const JE_PREIZKUS = /\.test\.(?:ts|mts|js|mjs|cjs)$/;
 
 const L = "\\p{L}";
-const GLAGOL = new RegExp(`(?:^|[^${L}])(?:napi[sš]i|napi[sš]ite|ustvari|ustvarite|naredi|naredite|sprogramiraj|implementiraj|spi[sš]i|write|create|implement)(?=[^${L}]|$)`, "iu");
+const GLAGOL = new RegExp(`(?:^|[^${L}])(?:napi[sš]i|napi[sš]ite|ustvari|ustvarite|naredi|naredite|sprogramiraj|programiraj|zgradi|zgradite|sestavi|implementiraj|spi[sš]i|write|create|build|implement)(?=[^${L}]|$)`, "iu");
 // slepi pregled 100a #4: samo izrecen TS/JS (ne »modul«, »funkcija« ali »test« v »latest«); preizkusi kot samostalnik ali node:test
 const PREIZKUSI = /preizkus|node:test|(?<![\p{L}])tests?(?![\p{L}])|(?<![\p{L}])test(?:e|i|ov|om)(?![\p{L}])/iu;
 // NALOGA-100c B5: imena jezikov kot cele besede (»trust« ni Rust, »scargo« ni cargo); \b v JS ne pozna sumnikov, zato \p{L}
@@ -152,7 +152,8 @@ export async function pripraviMapo(zaznana: ZaznanaNaloga, o: { dom?: string; me
   if (o.meje.prepovedane.some((x) => znotraj(x, mapa) || znotraj(mapa, x))) return zavrni("mapa je prepovedana ali vsebuje prepovedano");
   // nadmapa mora obstajati brez simbolnih povezav (kanonicna pot = zapisana); privzeta ~/Lina-naloge nastane po potrebi
   const nad = path.dirname(mapa);
-  if (zaznana.mapa === null) await mkdir(nad, { recursive: true, mode: 0o700 });
+  const privzetaNad = path.join(dom, "Lina-naloge");
+  if (zaznana.mapa === null || nad === privzetaNad) await mkdir(nad, { recursive: true, mode: 0o700 });
   const praviNad = await realpath(nad).catch(() => null);
   if (praviNad !== nad) return zavrni(praviNad ? "pot vsebuje simbolno povezavo" : "nadmapa ne obstaja");
   const st = await lstat(mapa).catch(() => null);
@@ -248,11 +249,28 @@ export const NAVODILO_PROGRAMERKE =
 
 export type IzidNaloge = { mapa: string; uspelo: boolean; obratov: number; preizkusov: number; uspelih: number; casMs: number; datoteke: string[]; besedilo: string };
 
+/** Iz besedila naloge izlusci najmanjse zahtevano stevilo preizkusov (npr. »vsaj 15 primerov«, »>=15 testov«, »15 preizkusov«); privzeto 1. */
+export function zahtevanoSteviloPreizkusov(naloga: string): number {
+  const vzorci = [
+    /(?:vsaj|najmanj|minimalno|min\.?|>=|≥|at\s+least|minimum)\s*(\d{1,3})\s*(?:preizkus\p{L}*|test\p{L}*|primer\p{L}*|cases?)/iu,
+    /(?<![\d.,])\b(\d{1,3})\s+(?:preizkus\p{L}*|test(?:ov|e|i|s)?|primer(?:ov|e|i))(?!\p{L})/iu,
+  ];
+  let najvec = 1;
+  for (const r of vzorci) {
+    const m = naloga.match(r);
+    if (!m) continue;
+    const n = Number(m[1]);
+    if (Number.isInteger(n) && n > najvec && n <= 500) najvec = n;
+  }
+  return najvec;
+}
+
 /** Cikel: model napise datoteke -> zapis -> preizkusi -> ob padcu popravek z izpisom, do zelenih ali do meje obratov. */
 export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv: OdvisnostiNaloge & { root?: string }): Promise<IzidNaloge> {
   const ura = odv.ura ?? (() => Date.now());
   const zacetek = ura();
   const meja = Math.max(1, odv.najvecObratov ?? NAJVEC_OBRATOV);
+  const zahtevano = zahtevanoSteviloPreizkusov(naloga);
   const zazeni = odv.zazeni ?? ((m: string, d: string[]) => privzetZagon(odv.root, m, d, odv.dom));
   const preveri = odv.preveriPeskovnik ?? (odv.zazeni ? null : () => preveriPrivzetZagon(odv.root, mapa, odv.dom));
   const datoteke = new Map<string, string>();
@@ -310,8 +328,14 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
       ustavljeno = z.napaka;
       break;
     }
-    zadnji = { ...povzetekPreizkusov(z, preizkusi), izpis: z.izpis, koda: z.koda, datotek: preizkusi.length };
+    const pov = povzetekPreizkusov(z, preizkusi);
+    const premalo = pov.uspelo && pov.uspelih < zahtevano;
+    zadnji = { ...pov, uspelo: pov.uspelo && !premalo, izpis: z.izpis, koda: z.koda, datotek: preizkusi.length };
     if (zadnji.uspelo) break;
+    if (premalo) {
+      povratna = opomba + `Preizkusi sicer uspejo (${zadnji.uspelih} od ${zadnji.preizkusov}), vendar naloga zahteva najmanj ${zahtevano} preizkusov. Dodaj manjkajoče posamezne test() primere (vključno z vsemi zahtevanimi robnimi primeri) in vrni celotno posodobljeno datoteko s preizkusi.`;
+      continue;
+    }
     const prazne = zadnji.brezPreizkusov.length ? ` Datoteke brez preizkusov (dodaj vsaj en test()): ${zadnji.brezPreizkusov.join(", ")}.` : "";
     povratna = opomba + `Preizkusi niso uspeli (koda ${z.koda}; uspelih ${zadnji.uspelih} od ${zadnji.preizkusov}).${prazne} Padci (node --test):\n${varenIzpis(padciZaPopravek(z.izpis + (z.stderr ? `\n${z.stderr}` : "")), 3500)}`;
   }
@@ -326,9 +350,12 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
       ? `I did the programming task myself in the folder ${mapa}: ${zadnji.uspelih} of ${zadnji.preizkusov} tests passed in ${zadnji.datotek} ${zadnji.datotek === 1 ? "file" : "files"} (node --test output, exit code 0). Rounds: ${obratov} (fixes: ${obratov - 1}). Time used: ${sekund} s. Files: ${imena.join(", ")}.${model}`
       : `Programersko nalogo sem izvedla sama v mapi ${mapa}: uspelo je ${zadnji.uspelih} od ${zadnji.preizkusov} preizkusov v ${zadnji.datotek} ${zadnji.datotek === 1 ? "datoteki" : "datotekah"} (izpis node --test, koda 0). Obratov: ${obratov} (popravkov: ${obratov - 1}). Porabljen čas: ${sekund} s. Datoteke: ${imena.join(", ")}.${model}`;
   } else {
+    const premaloOpomba = zadnji.koda === 0 && zadnji.padlih === 0 && zadnji.uspelih > 0 && zadnji.uspelih < zahtevano
+      ? (en ? ` Required at least ${zahtevano} tests, got ${zadnji.uspelih}.` : ` Zahtevanih je bilo najmanj ${zahtevano} preizkusov, izvedenih pa le ${zadnji.uspelih}.`)
+      : "";
     const brez = zadnji.brezPreizkusov.length ? (en ? ` Test files without tests: ${zadnji.brezPreizkusov.join(", ")}.` : ` Datoteke brez preizkusov: ${zadnji.brezPreizkusov.join(", ")}.`) : "";
     const izmerjeno = zadnji.koda >= 0
-      ? (en ? ` Last run: ${zadnji.uspelih} of ${zadnji.preizkusov} tests passed (exit code ${zadnji.koda}).${brez}` : ` Zadnji tek: uspelo ${zadnji.uspelih} od ${zadnji.preizkusov} preizkusov (koda ${zadnji.koda}).${brez}`)
+      ? (en ? ` Last run: ${zadnji.uspelih} of ${zadnji.preizkusov} tests passed (exit code ${zadnji.koda}).${premaloOpomba}${brez}` : ` Zadnji tek: uspelo ${zadnji.uspelih} od ${zadnji.preizkusov} preizkusov (koda ${zadnji.koda}).${premaloOpomba}${brez}`)
       : en ? " The tests did not run." : " Preizkusi se niso pognali.";
     const zakaj = ustavljeno
       ? (en ? ` Stopped: ${varenIzpis(ustavljeno, 400)}.` : ` Ustavljeno: ${varenIzpis(ustavljeno, 400)}.`)

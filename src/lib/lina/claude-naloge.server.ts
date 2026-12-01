@@ -1130,6 +1130,8 @@ function razlogTerminala(o: Odvisnosti): RazlogNaloge | null {
 // ------------------------------------------------------------------ zaznava in preverba agentov
 
 const ROK_PREDPOMNILNIKA_MS = 10 * 60_000;
+/** Neuspeh preverbe (--version) se predpomni le kratek cas, da zacasna obremenitev ne zaklene agenta za 10 min. */
+const ROK_NEUSPEHA_PREVERBE_MS = 15_000;
 type Preverjen = { pot: string; stanje: StanjeAgenta["stanje"]; razlicica: string; do: number };
 /** Predpomnilnik preverb na preverbo (preizkusi vbrizgajo svojo); osvezi ga ukaz »preveri-agente«. */
 const predpomnilnik = new WeakMap<PreverbaZagona, Map<AgentId, Preverjen>>();
@@ -1168,8 +1170,9 @@ async function stanjeAgentov(s: Stanje, o: Odvisnosti, osvezi = false, root?: st
         // A4: agent z omejenimi mapami brez delujocega peskovnika se ne zaganja niti za --version
         p = (opis.omejeneMape || opis.ozadje) && !(await peskovnikDeluje(o, preveri))
           ? { pot, stanje: "brez-peskovnika", razlicica: "" }
-          : await preveriAgenta(id, pot, opis.omejeneMape ? await preverbaVPeskovniku(id, s, o, preveri, root) : preveri);
-        pomnilnik.set(id, { ...p, do: Date.now() + ROK_PREDPOMNILNIKA_MS });
+          : await preveriAgenta(id, pot, opis.omejeneMape ? await preverbaVPeskovniku(id, pot, s, o, preveri, root) : preveri);
+        const rok = p.stanje === "pripravljen" ? ROK_PREDPOMNILNIKA_MS : ROK_NEUSPEHA_PREVERBE_MS;
+        pomnilnik.set(id, { ...p, do: Date.now() + rok });
       }
     }
     izid.push({
@@ -1183,13 +1186,24 @@ async function stanjeAgentov(s: Stanje, o: Odvisnosti, osvezi = false, root?: st
 /**
  * N10: --version in prijava agenta z omejenimi mapami tudi v peskovniku (agent ob zagonu nalozi svoje nastavitve in vticnike, ki jih je
  * morda zapisal v prejsnji nalogi). Vrne preverbo, ki ukaz ovije z bwrap.
+ * Simbolne povezave in programi pod domom (npr. ~/.local/bin, ~/.local/lib) dobijo --ro-bind, da jih bwrap vidi.
  */
-async function preverbaVPeskovniku(agent: AgentId, s: Stanje, o: Odvisnosti, preveri: PreverbaZagona, root?: string): Promise<PreverbaZagona> {
+async function preverbaVPeskovniku(agent: AgentId, potPrograma: string, s: Stanje, o: Odvisnosti, preveri: PreverbaZagona, root?: string): Promise<PreverbaZagona> {
   const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj())!;
   const dom = o.dom ?? homedir();
   const net = await omrezjeAgenta(root, o);
+  const programBind: string[] = [];
+  const resnicnaPot = await realpath(potPrograma).catch(() => potPrograma);
+  const videno = new Set<string>();
+  for (const ciljna of [potPrograma, resnicnaPot]) {
+    const mapa = path.dirname(ciljna);
+    if (!videno.has(mapa) && (mapa === dom || mapa.startsWith(`${dom}${path.sep}`))) {
+      videno.add(mapa);
+      programBind.push("--ro-bind", mapa, mapa);
+    }
+  }
   const plasti = [
-    ...osnovaPeskovnika(process.env, false), ...net.dns, ...(await nastavitveAgenta(agent, dom)), ...(await skritoVPeskovniku(root, o, agent)),
+    ...osnovaPeskovnika(process.env, false), ...net.dns, ...programBind, ...(await nastavitveAgenta(agent, dom)), ...(await skritoVPeskovniku(root, o, agent)),
     ...(await prekrij(await prepovedaneInKljuci(root, s))),
   ];
   const predpona = [...plasti, ...(await maskeVticnic(plasti)), "--chdir", "/tmp", "--"];
@@ -1199,11 +1213,15 @@ async function preverbaVPeskovniku(agent: AgentId, s: Stanje, o: Odvisnosti, pre
 
 /** Agent, ki ga Lina sme zagnati z nalogo: vklopljen, preverjen in z zacetnim pozivom. Vrne pot programa. */
 async function agentZaNalogo(agent: AgentId, s: Stanje, o: Odvisnosti, root: string): Promise<string> {
-  const a = (await stanjeAgentov(s, o, false, root)).find((x) => x.id === agent)!;
+  let a = (await stanjeAgentov(s, o, false, root)).find((x) => x.id === agent)!;
+  if (a.vklopljen && a.pot && a.stanje === "ne-deluje") {
+    a = (await stanjeAgentov(s, o, true, root)).find((x) => x.id === agent)!;
+  }
   if (!a.vklopljen) throw new ClaudeNalogaNapaka("agent-izklopljen");
   if (a.stanje === "brez-peskovnika") throw new ClaudeNalogaNapaka("peskovnik");
-  // claude: stara koda razloga (vmesnik in preizkusi pred 24. 11. 2026)
-  if (a.stanje !== "pripravljen" || !a.pot) throw new ClaudeNalogaNapaka(agent === "claude" ? "ni-claude" : "agent-ni-pripravljen");
+  // claude: stara koda razloga »ni-claude« samo, ko programa res ni na PATH (ne zavajajoco, ko je najden a --version pade)
+  if (!a.pot) throw new ClaudeNalogaNapaka(agent === "claude" ? "ni-claude" : "agent-ni-pripravljen");
+  if (a.stanje !== "pripravljen") throw new ClaudeNalogaNapaka("agent-ni-pripravljen");
   if (!a.zacetniPoziv) throw new ClaudeNalogaNapaka("agent-brez-poziva");
   return a.pot;
 }

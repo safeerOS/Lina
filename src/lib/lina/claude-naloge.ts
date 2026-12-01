@@ -414,14 +414,14 @@ export const NAVODILO_OZNAKE =
   " Ko lastnik zeli, da Claude Code na njegovem racunalniku opravi nalogo v projektni mapi, dodaj na konec odgovora oznako " +
   "[[claude-code: <absolutna pot do projektne mape> | <ozka naloga: cilj, datoteke, merilo konca>]]. Oznaka nicesar ne zazene: " +
   "lastnik predlog vidi in potrdi v zavihku Racunalnik. Ne trdi, da naloga tece, dokler je lastnik ne potrdi." +
-  " Za drugega agenta (agy, opencode, pi, grok, grok-ozadje = Grok v ozadju brez terminala) ali kasnejsi zagon uporabi [[agent-naloga: <agent> | <absolutna pot> | <zdaj ali HH:MM ali po <id naloge>> | <ozka naloga>]];" +
+  " Za drugega agenta (agy, opencode, codex, gemini, aider, kimi, pi, grok, grok-ozadje = Grok v ozadju brez terminala) ali kasnejsi zagon uporabi [[agent-naloga: <agent> | <absolutna pot> | <zdaj ali HH:MM ali po <id naloge>> | <ozka naloga>]];" +
   " tudi to je samo predlog, ki ga lastnik potrdi." +
   " Pot projekta vzemi samo iz lastnikovih besed ali pogovora; ce je ne ves, ga vprasaj in oznake ne dodaj (imena mape si nikoli ne izmisli).";
 
 // ------------------------------------------------------------------ Lina vodi vse agente (lastnik 24. 11. 2026)
 
 /** Dovoljeni agenti. Freebuff je odstranjen (vodja 24. 11. 03:15: nima ukazne vrstice, --help obvisi v oknu). */
-export const AGENTI = ["claude", "agy", "opencode", "kimi", "pi", "grok", "grok-ozadje"] as const;
+export const AGENTI = ["claude", "agy", "opencode", "codex", "gemini", "aider", "kimi", "pi", "grok", "grok-ozadje"] as const;
 export type AgentId = (typeof AGENTI)[number];
 export function jeAgent(v: unknown): v is AgentId {
   return typeof v === "string" && (AGENTI as readonly string[]).includes(v);
@@ -463,6 +463,12 @@ export const OPIS_AGENTOV: Readonly<Record<AgentId, OpisAgenta>> = {
     ime: "opencode (Gemini)", program: "opencode", kanal: false, zacetniPoziv: true, omejeneMape: true,
     nastavitve: [".config/opencode", ".local/share/opencode", ".local/state/opencode", ".cache/opencode"],
   },
+  // OpenAI Codex CLI: »codex [prompt]« - privzeto interaktivno
+  codex: { ime: "Codex", program: "codex", kanal: false, zacetniPoziv: true, omejeneMape: false },
+  // Google Gemini CLI: »gemini -i <prompt>« - interaktivno z zacetnim pozivom (omejeneMape: Google agent)
+  gemini: { ime: "Gemini CLI", program: "gemini", kanal: false, zacetniPoziv: true, omejeneMape: true, nastavitve: [".gemini"] },
+  // Aider CLI: »aider --message <prompt>«
+  aider: { ime: "Aider", program: "aider", kanal: false, zacetniPoziv: true, omejeneMape: false },
   // kimi 2.2.0: »-p, --prompt  Run one prompt non-interactively«; interaktivnega zacetnega poziva ni
   kimi: { ime: "Kimi", program: "kimi", kanal: false, zacetniPoziv: false, omejeneMape: false },
   // pi 1.4.0: »# Interactive mode with initial prompt: pi "List all .ts files in src/"«
@@ -479,6 +485,10 @@ export function argvAgenta(agent: AgentId, poziv: string): string[] | null {
       return ["--prompt-interactive", poziv];
     case "opencode":
       return ["--prompt", poziv];
+    case "gemini":
+      return ["-i", poziv];
+    case "aider":
+      return ["--message", poziv];
     case "kimi":
       return null;
     case "grok-ozadje":
