@@ -28,6 +28,8 @@ class NastavitveMeni(
     private val dovoljenja = DovoljenjaPogled(a)
     /** Nastavitve > Dokumenti (lokalni indeks in OCR, 23. 11. 2026); plosca je zgrajena v kodi, brez postavitve XML. */
     lateinit var dokumenti: DokumentiPogled; private set
+    /** Nastavitve > Mozgani > Offline lokalni mozgani (GGUF + RAM varovalo). */
+    lateinit var lokalniGguf: LokalniGgufPogled; private set
     /** Nastavitve > Posodobitev (naloga 28): posodobitev Line z GitHuba brez racunalnika. */
     lateinit var posodobitev: PosodobitevPogled; private set
 
@@ -66,6 +68,7 @@ class NastavitveMeni(
         novaPlosca(Podmeni.DOVOLJENJA).addView(dovoljenja.koren)
         koren.removeView(asist)
         dokumenti = DokumentiPogled(a, novaPlosca(Podmeni.DOKUMENTI))
+        lokalniGguf = LokalniGgufPogled(a, plosce[Podmeni.MOZGANI]!!)
         posodobitev = PosodobitevPogled(a, novaPlosca(Podmeni.POSODOBITEV))
         zgradiMeni()
         koren.addView(meni, 0)

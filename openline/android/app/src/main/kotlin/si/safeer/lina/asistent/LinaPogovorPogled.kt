@@ -480,7 +480,18 @@ class LinaPogovorPogled(
         val danes = zdaj.toLocalDate()
         val obstojeci = asistent
         if (obstojeci != null && asistentDan == danes) return obstojeci
-        val odjemalec = odjemalecAsistentke(usmerjeno = true)
+        val osnovni = odjemalecAsistentke(usmerjeno = true)
+        val lokalni = si.safeer.lina.samostojna.LokalniMotorOdjemalec(
+            vrata = { LokalniGgufShramba.vrata(a) },
+            imeModela = { LokalniGgufShramba.izbraniModel(a) },
+        )
+        val odjemalec = si.safeer.lina.samostojna.OfflineRezervaOdjemalec(
+            glavni = osnovni,
+            lokalni = lokalni,
+            vklopljen = { LokalniGgufShramba.samodejniPreklop(a) },
+            imeLokalnega = { LokalniGgufShramba.izbraniModel(a) },
+            en = { a.resources.configuration.locales[0]?.language == "en" },
+        )
         val orodja = nastavitveKljuci.orodja()
         val navodilo = SistemskoNavodilo.zgradi(zdaj, iskanje = orodja.iskanjeNaVoljo, branje = orodja.branjeNaVoljo, koledar = true)
         vprasajZaKoledar()

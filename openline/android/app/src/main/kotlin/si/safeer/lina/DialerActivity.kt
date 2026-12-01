@@ -1035,6 +1035,11 @@ class DialerActivity : Activity() {
             if (resultCode == RESULT_OK) data?.data?.let { nastavitveMeni.dokumenti.obdelajMapo(it) }
             return
         }
+        // Uvoz lokalnega GGUF modela (Nastavitve > Mozgani > Offline lokalni mozgani).
+        if (requestCode == si.safeer.lina.asistent.LokalniGgufPogled.ZAHTEVA_GGUF) {
+            if (resultCode == RESULT_OK) data?.data?.let { nastavitveMeni.lokalniGguf.obdelajUvoz(it) }
+            return
+        }
         if (requestCode != OzjiKrogSafeerLepilo.ZAHTEVA) return
         assistantCircleButton.isEnabled = true
         val izid = OzjiKrogSafeer.izid(resultCode == RESULT_OK, data?.getStringExtra(OzjiKrogSafeer.POLJE_IZID))
