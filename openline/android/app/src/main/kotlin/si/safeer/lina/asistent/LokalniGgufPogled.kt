@@ -117,6 +117,13 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
                 })
             }
         }
+        val trditve = UcniGrafShramba(a).trditve()
+        val steviloRaz = trditve.count { it.status == si.safeer.lina.samostojna.StatusZnanja.RAZUMLJENO }
+        val steviloZmed = trditve.count { it.status == si.safeer.lina.samostojna.StatusZnanja.ZMEDA }
+        seznam.addView(TextView(a, null, 0, R.style.Gw_Muted).apply {
+            text = if (en) "Learning knowledge graph: ${trditve.size} propositions ($steviloRaz understood, $steviloZmed to clarify)."
+            else "Trajni graf znanja (učenje): ${trditve.size} trditev ($steviloRaz razumljenih, $steviloZmed za pojasnilo)."
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
     }
 
     private fun preveriMotor() {

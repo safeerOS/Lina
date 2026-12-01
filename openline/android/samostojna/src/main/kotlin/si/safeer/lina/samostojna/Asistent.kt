@@ -58,6 +58,8 @@ class Asistent(
     private val novice: BralnikNovic? = null,
     // NALOGA-114a: stikalo »Lina upravlja aplikacije« IN seznanjena lupina ADB; prebere se ob vsakem obratu (izklop velja takoj).
     private val upravljanje: () -> Boolean = { false },
+    // Trajni graf znanja in 4-fazno ucenje (zamisel LearnHarness, samo za asistentko).
+    private val ucniGraf: UcniGrafVir? = null,
 ) {
     /** Ali je zadnji obrat bral nezaupano besedilo (rezultati orodij, priponke): takrat aplikacija dejanje vedno potrdi pri uporabniku. */
     // N2 (pregled 1750): ko je nezaupana vsebina v seji, ostane true do konca seje (tudi po obnovi zgodovine) - samo vklop, nikoli izklop.
@@ -190,9 +192,10 @@ class Asistent(
         val nezaupanVnos = priponke.isNotEmpty() || jeNezaupano(vnos)
         obratNezaupan = nezaupanVnos
         if (nezaupanVnos || jeNezaupano(priklic)) zadnjiObratPoOrodjih = true
+        val grafKontekst = ucniGraf?.let { g -> runCatching { UcniGraf.zgradiKontekst(g.trditve(), vnos) }.getOrDefault("") }.orEmpty()
         val navodilo = sistemskoNavodilo + SistemskoNavodilo.racunalnik(stanje, izmerjeno) + OSebi.navodilo(razlicica) +
             (if (sistemVklopljen) SistemskiNadzor.navodilo(runCatching { sistem!!.baterija() }.getOrNull()) else "") + navodiloPovzetkaSeje(povzetek) + navodiloZapiskov(zapiskiZdaj()) +
-            navodiloSpomina(priklic) + (if (nezaupanVnos) NAVODILO_PRIPONK else "") + (if (upravljanjeVklopljeno) NAVODILO_UPRAVLJANJA else "")
+            navodiloSpomina(priklic) + grafKontekst + (if (nezaupanVnos) NAVODILO_PRIPONK else "") + (if (upravljanjeVklopljeno) NAVODILO_UPRAVLJANJA else "")
 
         zgodovina.add(Sporocilo("user", vnos, priponke))
         var dodano = 1
@@ -288,8 +291,12 @@ class Asistent(
                         return Odgovor.UpravljajAplikacijo(nal, if (nezaupanVnos) "" else vnos, oznaka)
                     }
                 }
+                val (brezZnanja, predlogiZnanja) = UcniGraf.izluciOznake(rezultat.besedilo)
+                if (!obratNezaupan && !nezaupanVnos && predlogiZnanja.isNotEmpty()) {
+                    ucniGraf?.let { g -> runCatching { g.zapisi(predlogiZnanja) } }
+                }
                 // Zenska oblika ze v zgodovini in spominu (23. 11. 2026): model v naslednjem obratu ne bere svojih moskih oblik nazaj.
-                val brezOrodij = popraviMoskeOblike(rezultat.besedilo.lines().filterNot { jeVrsticaOrodja(it) }.joinToString("\n").trim())
+                val brezOrodij = popraviMoskeOblike(brezZnanja.lines().filterNot { jeVrsticaOrodja(it) }.joinToString("\n").trim())
                 // Tu program naloge ni predal: trditev o posiljanju ali povezavi zamenja dejstvo (razlaga ze predane naloge ostane).
                 if (!izmerjeno && PredajaNaloge.omenjaRacunalnik(brezOrodij)) stanje = izmeri()
                 // T7 (pregled 0213): ob zahtevi za NOVO nalogo prejsnja sprejeta naloga ne dovoli trditve »poslala sem«.

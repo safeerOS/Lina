@@ -485,11 +485,18 @@ class LinaPogovorPogled(
             vrata = { LokalniGgufShramba.vrata(a) },
             imeModela = { LokalniGgufShramba.izbraniModel(a) },
         )
-        val odjemalec = si.safeer.lina.samostojna.OfflineRezervaOdjemalec(
+        val zOffline = si.safeer.lina.samostojna.OfflineRezervaOdjemalec(
             glavni = osnovni,
             lokalni = lokalni,
             vklopljen = { LokalniGgufShramba.samodejniPreklop(a) },
             imeLokalnega = { LokalniGgufShramba.izbraniModel(a) },
+            en = { a.resources.configuration.locales[0]?.language == "en" },
+        )
+        val odjemalec = si.safeer.lina.samostojna.SodelujociOdjemalec(
+            glavni = zOffline,
+            drugi = lokalni,
+            imeGlavnega = { if (a.resources.configuration.locales[0]?.language == "en") "cloud API" else "oblačni API" },
+            imeDrugega = { LokalniGgufShramba.izbraniModel(a) },
             en = { a.resources.configuration.locales[0]?.language == "en" },
         )
         val orodja = nastavitveKljuci.orodja()
@@ -500,7 +507,7 @@ class LinaPogovorPogled(
             racunalnikSeznanjen = racunalnikSeznanjen, razlicica = si.safeer.lina.BuildConfig.VERSION_NAME,
             koledar = KoledarIzvajalec(KoledarAndroid(a)), seja = SpominPogovorovPogled.seja(a),
             zapiski = { vidniZapiski(zapiski.beri()).map { it.besedilo } }, tockeNaloge = { TockeNalog.vklopljeno(a) }, sistem = sistem,
-            novice = bralnikNovic, upravljanje = { UpravljanjeAplikacij.naVoljo(a) }).also { asistent = it; asistentDan = danes }
+            novice = bralnikNovic, upravljanje = { UpravljanjeAplikacij.naVoljo(a) }, ucniGraf = UcniGrafShramba(a)).also { asistent = it; asistentDan = danes }
     }
 
     /** Enkrat (ob prvem pogovoru) vpraša za dovoljenje branja koledarja; zavrnitev se ne ponavlja (orodje takrat pove, da dovoljenja ni). */
