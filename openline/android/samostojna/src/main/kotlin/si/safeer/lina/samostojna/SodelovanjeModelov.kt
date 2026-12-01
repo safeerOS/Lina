@@ -43,6 +43,7 @@ class SodelujociOdjemalec(
     private val imeGlavnega: () -> String = { "glavni API" },
     private val imeDrugega: () -> String = { "lokalni GGUF" },
     private val en: () -> Boolean = { false },
+    private val preskociSodelovanje: () -> Boolean = { false },
 ) : PonudnikOdjemalec, NalogaObrata {
     override fun nastaviNalogo(r: Razvrstitev?) {
         (glavni as? NalogaObrata)?.nastaviNalogo(r)
@@ -50,9 +51,9 @@ class SodelujociOdjemalec(
 
     override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat {
         val r = glavni.poslji(zgodovina, sistemsko)
-        if (r !is Rezultat.Besedilo || r.odrezano) return r
+        if (r !is Rezultat.Besedilo || r.odrezano || preskociSodelovanje()) return r
         val zadnjeUporabnik = zgodovina.lastOrNull { it.vloga == "user" } ?: return r
-        if (zgodovina.any { it.priponke.isNotEmpty() } || zadnjeUporabnik.besedilo.startsWith(Asistent.OZNAKA_NEZAUPANO)) {
+        if (zgodovina.any { it.priponke.isNotEmpty() || Asistent.jeNezaupano(it.besedilo) }) {
             return r
         }
         if (!SodelovanjeModelov.jeZahtevaZaSodelovanje(zadnjeUporabnik.besedilo)) return r
@@ -66,12 +67,13 @@ class SodelujociOdjemalec(
         }.getOrNull()
 
         if (pregled is Rezultat.Besedilo && pregled.besedilo.trim().length >= 12) {
+            if (pregled.odrezano) return pregled
             val oznaka = if (jeEn) {
                 "\n\n(Multi-model collaboration: ${imeGlavnega()} + ${imeDrugega()}.)"
             } else {
                 "\n\n(Sodelovanje modelov: ${imeGlavnega()} + ${imeDrugega()}.)"
             }
-            return Rezultat.Besedilo(pregled.besedilo.trim() + oznaka, odrezano = pregled.odrezano)
+            return Rezultat.Besedilo(pregled.besedilo.trim() + oznaka, odrezano = false)
         }
         return r
     }

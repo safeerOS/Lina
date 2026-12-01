@@ -82,7 +82,8 @@ object UcniGraf {
     private val OZNAKA_RE = Regex("""\[\[\s*znanje\s*:\s*([^\]]+)]]""", RegexOption.IGNORE_CASE)
     private val NEBESEDE_RE = Regex("""[^\p{L}\p{N}]+""")
 
-    fun jeUcnaZahteva(besedilo: String): Boolean = UCENJE_RE.containsMatchIn(besedilo)
+    fun jeUcnaZahteva(besedilo: String): Boolean =
+        UCENJE_RE.containsMatchIn(besedilo) || NACRT_RE.containsMatchIn(besedilo)
 
     fun zaznajFazo(besedilo: String): FazaUcenja = when {
         VADBA_RE.containsMatchIn(besedilo) -> FazaUcenja.VADBA

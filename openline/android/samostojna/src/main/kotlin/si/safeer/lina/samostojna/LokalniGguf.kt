@@ -197,16 +197,22 @@ class OfflineRezervaOdjemalec(
     private val imeLokalnega: () -> String = { "lokalni GGUF" },
     private val en: () -> Boolean = { false },
 ) : PonudnikOdjemalec, NalogaObrata {
+    @Volatile
+    var zadnjiIzLokalnega: Boolean = false
+        private set
+
     override fun nastaviNalogo(r: Razvrstitev?) {
         (glavni as? NalogaObrata)?.nastaviNalogo(r)
     }
 
     override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat {
+        zadnjiIzLokalnega = false
         val r = glavni.poslji(zgodovina, sistemsko)
         // Samo ob omreznem izpadu (koda == null, ne 401/403/402/429), brez priponk in ob vklopljenem offline preklopu poskusimo lokalni motor.
         if (r is Rezultat.Napaka && r.koda == null && vklopljen() && zgodovina.none { it.priponke.isNotEmpty() }) {
             val l = lokalni.poslji(zgodovina, sistemsko)
             if (l is Rezultat.Besedilo) {
+                zadnjiIzLokalnega = true
                 if (l.odrezano) return l
                 val oznaka = if (en()) "\n\n(Answered offline by local model: ${imeLokalnega()}.)" else "\n\n(Odgovoril lokalni offline model: ${imeLokalnega()}.)"
                 return Rezultat.Besedilo(l.besedilo + oznaka, odrezano = false)

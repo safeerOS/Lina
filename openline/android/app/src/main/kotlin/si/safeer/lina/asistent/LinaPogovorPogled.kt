@@ -498,6 +498,7 @@ class LinaPogovorPogled(
             imeGlavnega = { if (a.resources.configuration.locales[0]?.language == "en") "cloud API" else "oblačni API" },
             imeDrugega = { LokalniGgufShramba.izbraniModel(a) },
             en = { a.resources.configuration.locales[0]?.language == "en" },
+            preskociSodelovanje = { zOffline.zadnjiIzLokalnega },
         )
         val orodja = nastavitveKljuci.orodja()
         val navodilo = SistemskoNavodilo.zgradi(zdaj, iskanje = orodja.iskanjeNaVoljo, branje = orodja.branjeNaVoljo, koledar = true)

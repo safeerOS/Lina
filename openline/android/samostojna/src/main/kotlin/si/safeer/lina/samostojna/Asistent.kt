@@ -292,7 +292,7 @@ class Asistent(
                     }
                 }
                 val (brezZnanja, predlogiZnanja) = UcniGraf.izluciOznake(rezultat.besedilo)
-                if (!obratNezaupan && !nezaupanVnos && predlogiZnanja.isNotEmpty()) {
+                if (!obratNezaupan && !nezaupanVnos && !zadnjiObratPoOrodjih && predlogiZnanja.isNotEmpty()) {
                     ucniGraf?.let { g -> runCatching { g.zapisi(predlogiZnanja) } }
                 }
                 // Zenska oblika ze v zgodovini in spominu (23. 11. 2026): model v naslednjem obratu ne bere svojih moskih oblik nazaj.

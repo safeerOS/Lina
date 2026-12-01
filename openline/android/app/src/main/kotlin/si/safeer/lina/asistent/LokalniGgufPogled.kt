@@ -146,9 +146,14 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
                     if (koda !in 200..299) return@runCatching false to null
                     val telo = runCatching {
                         c.inputStream.bufferedReader().use { r ->
-                            val buf = CharArray(16 * 1024)
-                            val n = r.read(buf)
-                            if (n > 0) String(buf, 0, n) else ""
+                            val sb = StringBuilder()
+                            val buf = CharArray(4 * 1024)
+                            while (sb.length < 16 * 1024) {
+                                val n = r.read(buf, 0, minOf(buf.size, 16 * 1024 - sb.length))
+                                if (n < 0) break
+                                sb.append(buf, 0, n)
+                            }
+                            sb.toString()
                         }
                     }.getOrDefault("")
                     val modelId = runCatching {
