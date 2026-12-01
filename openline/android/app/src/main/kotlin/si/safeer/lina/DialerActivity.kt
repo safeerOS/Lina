@@ -200,10 +200,11 @@ class DialerActivity : Activity() {
     /** Last start attempt said Wi-Fi is needed (adbd not reachable on mobile data). */
     private var needsWifi = false
 
-    /** Wi-Fi came up while the screen is open: start call audio without another tap. */
+    /** Wi-Fi came up while the screen is open: start call audio without another tap, and reset Global Link path cooldowns. */
     private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             runOnUiThread {
+                if (::asistent.isInitialized) asistent.obSpremembiOmrezja()
                 wifiDialog?.dismiss()
                 if (audioStatus == CallAudioBridge.Status.STOPPED) refreshAudioStatus()
                 else renderAudioStep()
@@ -211,7 +212,10 @@ class DialerActivity : Activity() {
         }
 
         override fun onLost(network: Network) {
-            runOnUiThread(::renderAudioStep)
+            runOnUiThread {
+                if (::asistent.isInitialized) asistent.obSpremembiOmrezja()
+                renderAudioStep()
+            }
         }
     }
 
@@ -221,21 +225,41 @@ class DialerActivity : Activity() {
      */
     private var znackaCas = 0L
     private var znackaZavihek: Zavihek? = null
+    private var oknoView: View? = null
+    private var rootView: View? = null
+    private var navBarView: View? = null
+    private var navCallsButton: Button? = null
+    private var topComputerView: View? = null
+    private var assistantComposerView: View? = null
+    private var assistantComposerAttachmentsView: android.view.ViewGroup? = null
+    private var assistantAutoStopButtonView: Button? = null
+    @Volatile private var predpomnjenIdNaprave: String? = null
+    @Volatile private var predpomnjenOzjiKrog: Boolean? = null
+    @Volatile private var beremIdNaprave = false
 
     private fun osveziZnackoKlicev(prisilno: Boolean = false) {
-        val gumb = findViewById<Button>(R.id.navCalls) ?: return
+        val gumb = navCallsButton ?: findViewById<Button>(R.id.navCalls)?.also { navCallsButton = it } ?: return
         val zdaj = System.currentTimeMillis()
         if (!prisilno && zavihekZdaj == znackaZavihek && zdaj - znackaCas < 10_000) return
         znackaCas = zdaj
         znackaZavihek = zavihekZdaj
-        val zapisi = runCatching {
-            si.safeer.lina.asistent.DnevnikKlicevSkupni.dobi(this).seznamPoDatumu(nujniNaVrhu = false)
-        }.getOrDefault(emptyList())
-        val novi = si.safeer.lina.asistent.PreverjeniKliciTelefon.steviloNepreverjenih(this, zapisi)
-        val osnova = getString(R.string.tab_calls)
-        val napis = if (novi > 0) "$osnova ${if (novi > 9) "9+" else novi}" else osnova
-        if (gumb.text.toString() != napis) gumb.text = napis
-        gumb.contentDescription = if (novi > 0) getString(R.string.tab_calls_new_fmt, osnova, novi) else osnova
+        val rod = tikRod
+        runCatching {
+            bralnikStanja.execute {
+                val zapisi = runCatching {
+                    si.safeer.lina.asistent.DnevnikKlicevSkupni.dobi(this).seznamPoDatumu(nujniNaVrhu = false)
+                }.getOrDefault(emptyList())
+                val novi = si.safeer.lina.asistent.PreverjeniKliciTelefon.steviloNepreverjenih(this, zapisi)
+                val osnova = getString(R.string.tab_calls)
+                val napis = if (novi > 0) "$osnova ${if (novi > 9) "9+" else novi}" else osnova
+                val opis = if (novi > 0) getString(R.string.tab_calls_new_fmt, osnova, novi) else osnova
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || rod != tikRod) return@runOnUiThread
+                    if (gumb.text.toString() != napis) gumb.text = napis
+                    gumb.contentDescription = opis
+                }
+            }
+        }
     }
 
     /**
@@ -438,7 +462,14 @@ class DialerActivity : Activity() {
 
     private fun bindViews() {
         // Zgoraj in ob straneh odmik dobi vsebina, spodnji odmik (navigacijska vrstica sistema) spodnja navigacija.
-        val oknoPogled = findViewById<View>(R.id.okno)
+        val oknoPogled = findViewById<View>(R.id.okno).also { oknoView = it }
+        rootView = findViewById(R.id.root)
+        navBarView = findViewById(R.id.navBar)
+        navCallsButton = findViewById(R.id.navCalls)
+        topComputerView = findViewById(R.id.topComputer)
+        assistantComposerView = findViewById(R.id.assistantComposer)
+        assistantComposerAttachmentsView = findViewById(R.id.assistantComposerAttachments)
+        assistantAutoStopButtonView = findViewById(R.id.assistantAutoStopButton)
         oknoPogled.setOnApplyWindowInsetsListener { okno, insets -> uporabiOdmike(okno, insets); insets }
         // Naloga 93 (A): po koncu animacije tipkovnice (skrij s puscico, nazaj, kretnjo) se postavitev znova izracuna iz
         // TRENUTNIH insetov; prej je ostalo stanje zadnje dostave (vnos dvignjen, meni skrit - lastnik 29. 11. 2026).
@@ -453,9 +484,17 @@ class DialerActivity : Activity() {
         bindViewsNaprej()
     }
 
+    /** Zasuk (lezece <-> pokoncno): Activity se ne unici in ne gradi na novo (brez crnega zaslona), samo inseti se posodobijo. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val okno = oknoView ?: findViewById<View>(R.id.okno) ?: return
+        okno.requestApplyInsets()
+        okno.post { if (!isFinishing && !isDestroyed) preracunajOdmike() }
+    }
+
     /** Naloga 93 (A): isti izracun kot ob dostavi insetov, a iz trenutnih (rootWindowInsets); varno, ce insetov se ni. */
     private fun preracunajOdmike() {
-        val okno = findViewById<View>(R.id.okno) ?: return
+        val okno = oknoView ?: findViewById<View>(R.id.okno) ?: return
         okno.rootWindowInsets?.let { uporabiOdmike(okno, it) } ?: okno.requestApplyInsets()
     }
 
@@ -466,7 +505,7 @@ class DialerActivity : Activity() {
     }
 
     private fun uporabiOdmike(okno: View, insets: WindowInsets) {
-            val view = findViewById<View>(R.id.root)
+            val view = rootView ?: findViewById<View>(R.id.root).also { rootView = it }
             val b = SistemskeVrstice.odmiki(insets)
             // Tipkovnica: ob robu do roba je zaslon ne zmanjsa sam, zato drsno obmocje dobi spodnji odmik v visini tipkovnice,
             // spodnja navigacija se skrije, polje v fokusu pa se pomakne nad tipkovnico (lastnik 18. 11. 2026: ni videl, kaj tipka).
@@ -478,7 +517,7 @@ class DialerActivity : Activity() {
                 navSpodaj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) insets.getInsets(WindowInsets.Type.navigationBars()).bottom else b[3],
             )
             val tipkovnica = postavitev.spodnjiOdmik
-            val nav = findViewById<View>(R.id.navBar)
+            val nav = navBarView ?: findViewById<View>(R.id.navBar).also { navBarView = it }
             nav.visibility = if (postavitev.navViden) View.VISIBLE else View.GONE
             // Vsebina se ne sme drsati pod vrstico stanja (lastnik 22. 11. 2026: prekrivanje); odmik je izven obmocja risanja.
             (view as android.view.ViewGroup).clipToPadding = true
@@ -775,15 +814,15 @@ class DialerActivity : Activity() {
         navButtons[Zavihek.RACUNALNIK]?.visibility = View.GONE
         navButtons[Zavihek.TELEFON]?.visibility = View.GONE
         navButtons[Zavihek.NASTAVITVE]?.visibility = View.GONE
-        findViewById<View>(R.id.topComputer).visibility = if (racunalnikPotreben() || zavihekZdaj == Zavihek.RACUNALNIK) View.VISIBLE else View.GONE
+        (topComputerView ?: findViewById<View>(R.id.topComputer)).visibility = if (racunalnikPotreben() || zavihekZdaj == Zavihek.RACUNALNIK) View.VISIBLE else View.GONE
     }
 
     /** Vrstica za vnos pogovora: samo v zavihku Lina in samo, ko je pogovor na voljo. */
     private fun osveziSestavljalnik() {
         val viden = zavihekZdaj == Zavihek.LINA && samostojniPogled.imaKlepet()
-        findViewById<View>(R.id.assistantComposer).visibility = if (viden) View.VISIBLE else View.GONE
+        (assistantComposerView ?: findViewById<View>(R.id.assistantComposer)).visibility = if (viden) View.VISIBLE else View.GONE
         // Izbrane priponke ostanejo, vrstica pa je vidna samo skupaj z vrstico za vnos.
-        val vrstica = findViewById<android.view.ViewGroup>(R.id.assistantComposerAttachments)
+        val vrstica = assistantComposerAttachmentsView ?: findViewById<android.view.ViewGroup>(R.id.assistantComposerAttachments)
         vrstica.visibility = if (viden && vrstica.childCount > 0) View.VISIBLE else View.GONE
     }
 
@@ -825,14 +864,15 @@ class DialerActivity : Activity() {
         tabNotes.visibility = if (z == Zavihek.ZAPISKI) View.VISIBLE else View.GONE
         tabSummary.visibility = if (z == Zavihek.POVZETEK) View.VISIBLE else View.GONE
         // Domov in Pogovor imata svoj prostor brez skupnega drsenja; ostali zavihki so v drsnem obmocju.
-        findViewById<View>(R.id.root).visibility = if (z == Zavihek.DOMOV || z == Zavihek.LINA) View.GONE else View.VISIBLE
+        val koren = rootView ?: findViewById<View>(R.id.root)
+        koren.visibility = if (z == Zavihek.DOMOV || z == Zavihek.LINA) View.GONE else View.VISIBLE
         tabCalls.visibility = if (z == Zavihek.KLICI) View.VISIBLE else View.GONE
         tabPhone.visibility = if (z == Zavihek.TELEFON) View.VISIBLE else View.GONE
         tabLina.visibility = if (z == Zavihek.LINA) View.VISIBLE else View.GONE
         tabSettings.visibility = if (z == Zavihek.NASTAVITVE) View.VISIBLE else View.GONE
         tabComputer.visibility = if (z == Zavihek.RACUNALNIK) View.VISIBLE else View.GONE
         for ((t, b) in navButtons) { b.isSelected = t == z; b.contentDescription = b.text }
-        findViewById<View>(R.id.root).scrollTo(0, 0)
+        koren.scrollTo(0, 0)
         if (z == Zavihek.DOMOV) domov.osvezi()
         if (z == Zavihek.POVZETEK) povzetekKlicev.osvezi()
         osveziSestavljalnik()
@@ -908,7 +948,7 @@ class DialerActivity : Activity() {
         }
         assistantStopButton.visibility = if (p.ustavi) View.VISIBLE else View.GONE
         val zaOdgovor = asistent.nalogaZaOdgovor()
-        findViewById<Button>(R.id.assistantAutoStopButton).visibility =
+        (assistantAutoStopButtonView ?: findViewById<Button>(R.id.assistantAutoStopButton)).visibility =
             if (p.ustavi && zaOdgovor != null && !asistent.samodejni.ustavljen(zaOdgovor)) View.VISIBLE else View.GONE
         assistantTaskInput.hint = getString(if (p.odgovor) R.string.assistant_answer_hint else R.string.assistant_task_hint)
         assistantSendButton.text = getString(if (p.odgovor) R.string.assistant_answer_send else R.string.assistant_send)
@@ -923,20 +963,36 @@ class DialerActivity : Activity() {
             assistantApprovalPreview.text = o.predogled
             assistantApprovalDescription.text = o.opis
         }
-        // Pregled 17 (B6): KeyStore ne na glavni niti.
-        Thread {
-            val id = runCatching { NapravaKljuc.id() }.getOrNull()
-            runOnUiThread {
-                if (id != null && !isFinishing) {
-                    assistantDeviceId.text = getString(R.string.assistant_device_id, id)
-                    assistantDeviceId.visibility = View.VISIBLE
+        // Pregled 17 (B6): KeyStore ne na glavni niti; rezultat se predpomni, da se ob vsakem izrisu ne zaganja nova nit.
+        val idCached = predpomnjenIdNaprave
+        val krogCached = predpomnjenOzjiKrog
+        if (idCached != null && krogCached != null) {
+            assistantDeviceId.text = getString(R.string.assistant_device_id, idCached)
+            assistantDeviceId.visibility = View.VISIBLE
+            assistantCircleButton.visibility = if (krogCached) View.VISIBLE else View.GONE
+        } else if (!beremIdNaprave) {
+            beremIdNaprave = true
+            runCatching {
+                bralnikStanja.execute {
+                    val id = runCatching { NapravaKljuc.id() }.getOrNull()
+                    val cilj = OzjiKrogSafeerLepilo.cilj(this)
+                    val pokazi = id != null && OzjiKrogSafeer.pokaziGumb(cilj != null)
+                    if (id != null) {
+                        predpomnjenIdNaprave = id
+                        predpomnjenOzjiKrog = pokazi
+                    }
+                    beremIdNaprave = false
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        if (id != null) {
+                            assistantDeviceId.text = getString(R.string.assistant_device_id, id)
+                            assistantDeviceId.visibility = View.VISIBLE
+                        }
+                        assistantCircleButton.visibility = if (pokazi) View.VISIBLE else View.GONE
+                    }
                 }
-            }
-            // Potrditev v ozji krog prek Safeerja: gumb vedno, ko je Safeer na voljo; clanstvo preveri Safeer, Lina ga ne hrani (T4-6).
-            val cilj = OzjiKrogSafeerLepilo.cilj(this)
-            val pokazi = id != null && OzjiKrogSafeer.pokaziGumb(cilj != null)
-            runOnUiThread { if (!isFinishing) assistantCircleButton.visibility = if (pokazi) View.VISIBLE else View.GONE }
-        }.start()
+            }.onFailure { beremIdNaprave = false }
+        }
     }
 
     /** Ena potrditev v Safeerju (okno zasciteno z dovoljenjem ravni signature); Lina sama sebe ne more vpisati. */

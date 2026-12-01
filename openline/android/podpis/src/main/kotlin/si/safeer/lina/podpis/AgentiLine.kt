@@ -69,13 +69,16 @@ sealed class IzidAgentov {
  * nezaupljiv: neznane vrednosti = zavrzen ves odgovor.
  */
 object AgentiLine {
-    // naloga 73: racunalnik 0.2.15 (naloga 59) poslje tudi »grok-ozadje«; brez njega je telefon zavrgel ves odgovor /agent-naloge
-    val AGENTI = setOf("claude", "agy", "opencode", "kimi", "pi", "grok", "grok-ozadje")
+    // naloga 73 + 0216: vsi agenti racunalnika (claude-naloge.ts OPIS_AGENTOV); brez ujemanja telefon zavrze /agent-naloge
+    val AGENTI = setOf("claude", "agy", "opencode", "codex", "gemini", "aider", "kimi", "pi", "grok", "grok-ozadje")
     /** Imena iz stalne tabele telefona (claude-naloge.ts OPIS_AGENTOV). Odgovor streznika sem ne pride. */
     val IMENA: Map<String, String> = mapOf(
         "claude" to "Claude Code",
         "agy" to "Antigravity",
         "opencode" to "opencode (Gemini)",
+        "codex" to "Codex",
+        "gemini" to "Gemini CLI",
+        "aider" to "Aider",
         "kimi" to "Kimi",
         "pi" to "Pi",
         "grok" to "Grok Build (terminal)",

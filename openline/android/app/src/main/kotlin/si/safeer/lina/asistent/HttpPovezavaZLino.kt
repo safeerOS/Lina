@@ -26,10 +26,11 @@ import java.util.concurrent.TimeUnit
 class HttpPovezavaZLino(
     private val naslov: AsistentNaslov,
     osnovni: OkHttpClient = PinnedHttp.client(naslov.odtis, pingSeconds = 0),
+    connectTimeoutSec: Long = 5L,
 ) : PovezavaZLino, java.io.Closeable {
     private val osnova = naslov.osnova()
     private val client: OkHttpClient = osnovni.newBuilder()
-        .connectTimeout(5, TimeUnit.SECONDS)
+        .connectTimeout(connectTimeoutSec, TimeUnit.SECONDS)
         .readTimeout(35, TimeUnit.SECONDS) // dolgo poizvedovanje: Lina caka najvec 25 s
         .writeTimeout(10, TimeUnit.SECONDS)
         .followRedirects(false)
@@ -63,7 +64,8 @@ class HttpPovezavaZLino(
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            android.util.Log.w("LinaPovezava", "zahteva ${r.url.encodedPath} ni uspela: ${e.javaClass.simpleName}: ${e.message}")
             OdgovorLine.Nedosegljiva
         }
         return if (odg is OdgovorLine.Nedosegljiva) IzidOddaje.poNapaki(oddano.get(), spreminja) else odg

@@ -50,9 +50,16 @@ object PovezavaLine {
         if (odtis == null || cilj == null) { vrata.values.forEach { it.close() }; vrata.clear() } else vrata.remove(kljucVrat(odtis, cilj))?.close()
     }
 
+    /** Global Link (rele link.safeer.si + sprejem na racunalniku + E2E TLS) na 5G potrebuje vec kot 5 s za vzpostavitev. */
+    const val RELE_CONNECT_TIMEOUT_SEC = 25L
+
     private fun relePovezava(cilj: String, odtis: String): HttpPovezavaZLino? {
         val v = vrataZa(odtis, cilj) ?: return null
         val naslov = AsistentQr.naslov("127.0.0.1", v.vrata, odtis) ?: return null
-        return HttpPovezavaZLino(naslov, PinnedHttp.client(odtis, pingSeconds = 0).newBuilder().socketFactory(v.tovarna()).build())
+        return HttpPovezavaZLino(
+            naslov,
+            PinnedHttp.client(odtis, pingSeconds = 0).newBuilder().socketFactory(v.tovarna()).build(),
+            connectTimeoutSec = RELE_CONNECT_TIMEOUT_SEC,
+        )
     }
 }

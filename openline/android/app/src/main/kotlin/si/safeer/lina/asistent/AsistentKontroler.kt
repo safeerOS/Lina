@@ -396,6 +396,12 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
     /** Zadnja izmerjena dosegljivost (vrednost, cas ms); seznanitev ni dosegljivost (naloga 11, 06:49 na 5G). */
     @Volatile private var zadnjaDosegljivost: Pair<Boolean, Long>? = null
 
+    /** Ob menjavi omrezja (Wi-Fi <-> 5G) pocisti premor poti in predpomnjeno dosegljivost, da Global Link takoj poskusi znova. */
+    fun obSpremembiOmrezja() {
+        zadnjaDosegljivost = null
+        for (p in prenosi.values) p.spremembaOmrezja()
+    }
+
     /**
      * Ali racunalnik ZDAJ odgovarja (podpisan GET /stanje; vsak odgovor streznika, tudi napaka, pomeni dosegljivo pot). Klice se v ozadju
      * ob vprasanju Lini; rezultat velja 30 s. Ob prehodu v dosegljivo poslje shranjeno nalogo (ce telefon ne dela druge).
@@ -412,13 +418,15 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
             return dosegljiv
         }
         // en racunalnik ali rocna izbira: nova naloga gre na izbranega - meri se on (ne racunalnik prejsnje naloge)
-        val pov = ustvari(sez.izbrani()) ?: return false
+        val izbrani = sez.izbrani() ?: return false
+        val pov = ustvari(izbrani) ?: return false
         val cas = System.currentTimeMillis()
         val enkratni = NalogaLine.nakljucno(32)
         val podpis = runCatching { NapravaKljuc.podpisiStanje(cas, enkratni) }.getOrNull()
         val id = runCatching { NapravaKljuc.id() }.getOrNull()
         val odg = if (podpis == null || id == null) OdgovorLine.Nedosegljiva else pov.stanjeSeje(id, cas, enkratni, podpis)
         pov.zapri()
+        if (odg is OdgovorLine.Ok) zapisiStanje(izbrani, odg.telo)
         val dosegljiv = odg !is OdgovorLine.Nedosegljiva
         zadnjaDosegljivost = dosegljiv to System.currentTimeMillis()
         if (dosegljiv) naGlavni { posljiShranjeno() }

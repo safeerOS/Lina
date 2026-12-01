@@ -20,12 +20,16 @@ class ReleKanal(
     private val podpisi: (pot: String, casS: Long) -> String?,
     private val rokMs: Int = 20_000,
 ) {
+    /** Zadnji vzrok neuspeha odpiranja kanala releja (diagnostika za uporabnika/dnevnik); null po uspehu. */
+    @Volatile var zadnjaNapaka: String? = null
+        private set
+
     fun odpri(cilj: String): Pair<InputStream, OutputStream>? {
-        val pot = ReleProtokol.potPovezave(cilj) ?: return null
-        val k = kljuc() ?: return null
+        val pot = ReleProtokol.potPovezave(cilj) ?: run { zadnjaNapaka = "neveljaven id releja"; return null }
+        val k = kljuc() ?: run { zadnjaNapaka = "manjka kljuc naprave"; return null }
         val cas = System.currentTimeMillis() / 1000
-        val podpis = podpisi(pot, cas) ?: return null
-        val s = try { odpri() } catch (_: Exception) { return null }
+        val podpis = podpisi(pot, cas) ?: run { zadnjaNapaka = "podpis releja ni na voljo"; return null }
+        val s = try { odpri() } catch (e: Exception) { zadnjaNapaka = "povezava do releja: ${e.javaClass.simpleName}"; return null }
         // skupni rok do »ready« (pregled 4): rele s pingi ali pocasno glavo ne sme drzati niti; po roku se vticnica zapre
         val pripravljen = java.util.concurrent.atomic.AtomicBoolean(false)
         val cuvaj = Thread { try { Thread.sleep(rokMs.toLong()); if (!pripravljen.get()) s.close() } catch (_: Exception) {} }.apply { isDaemon = true; start() }
@@ -40,14 +44,16 @@ class ReleKanal(
             val vhod = s.getInputStream()
             val (prva, glave) = glavaOdgovora(vhod) ?: throw IOException("rele: ni glave")
             if (!prva.startsWith("HTTP/1.1 101 ") || glave["sec-websocket-accept"] != ReleProtokol.pricakovanAccept(wsKljuc) ||
-                glave["upgrade"]?.lowercase() != "websocket") throw IOException("rele: zavrnjeno")
+                glave["upgrade"]?.lowercase() != "websocket") throw IOException("rele: zavrnjeno (${prva.take(40)})")
             val tok = WsTok(s, vhod, izhod)
             if (!tok.cakajReady()) throw IOException("rele: ni ready")
             if (!pripravljen.compareAndSet(false, true)) throw IOException("rele: rok")
             cuvaj.interrupt()
             s.soTimeout = 0
+            zadnjaNapaka = null
             tok.vhod to tok.izhod
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            zadnjaNapaka = e.message ?: e.javaClass.simpleName
             try { s.close() } catch (_: Exception) {}
             null
         }

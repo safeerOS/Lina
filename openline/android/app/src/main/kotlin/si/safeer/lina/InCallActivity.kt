@@ -45,6 +45,11 @@ class InCallActivity : Activity(), CallRegistry.Listener {
         super.attachBaseContext(AppLocale.wrap(newBase))
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        findViewById<View>(R.id.root)?.requestApplyInsets()
+    }
+
     private lateinit var stateDot: View
     private lateinit var stateText: TextView
     private lateinit var nameText: TextView
