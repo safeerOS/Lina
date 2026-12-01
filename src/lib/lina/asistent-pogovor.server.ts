@@ -25,6 +25,7 @@ import { jePopravekLastnika } from "./ucenje-popravkov.ts";
 import { naucIzDokumenta, odsekStrokPogovor, zabeleziPogovorLastnika } from "./stroke.server.ts";
 import { ucenjeLHOdsek, ucenjeLHSporocilo } from "./ucenje-lh-vrata.server.ts";
 import { obdelajOznakeZnanja, odsekGrafaZnanja } from "./graf-znanja.server.ts";
+import { izvediSodelovanjeModelov, jeZahtevaZaSodelovanje } from "./sodelovanje-modelov.ts";
 import { besediloDatotek, oznakaPriponk, pripraviPriponke, type PripravljenoBesedilo } from "./priponke.ts";
 import { najdiPovezaveGithub, vMejiZnakov, type PovezavaGithub } from "./github-koda.ts";
 import { besedilaKode, GithubKodaNapaka, povzetekBranja, preberiKodoGithub, type OdvGithubKoda } from "./github-koda.server.ts";
@@ -1102,8 +1103,44 @@ export async function asistentPogovor(
   const obdelanSurovo = await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, obdelanZnanje, uc.vklopljeno && brezDok), brezDok, {}, podatekVOknu, { lastnik: lastnikoveBesede, jezik, oNapravi }), brezDok, {}, podatekVOknu), brezDok);
   // krog 2 (1): ob dokumentih ni predlogov kode, zato koncno ciscenje (oznake in oznaka potrditve do stabilnosti) ne odstrani nic pravega
   const obdelan = brezDok ? obdelanSurovo : brezOznakInPotrditve(obdelanSurovo);
+  // Sodelovanje več modelov (Orca vzorec): kadar lastnik izrecno zahteva drugo mnenje / sodelovanje in ni nezaupanega podatka v oknu,
+  // drugi razpoložljivi model (drugi API ponudnik ali lokalni motor) neodvisno pregleda in izboljša odgovor.
+  let sodelovanjeBesedilo = obdelan;
+  let sodelovanjeOpomba = "";
+  if (brezDok && !podatekVOknu && obdelan && jeZahtevaZaSodelovanje(novo)) {
+    const veriga = await verigaAsistentke(root, brain, { zaupno: podatekVOknu }).catch(() => []);
+    const trenutniProvider = izbira?.izbran.provider ?? brain.provider;
+    const trenutniModel = izbira?.izbran.model ?? brain.model;
+    const drugi = veriga.find((k) => k.provider !== trenutniProvider || k.model !== trenutniModel);
+    if (drugi) {
+      const izidSod = await izvediSodelovanjeModelov(
+        novo,
+        obdelan,
+        `${trenutniProvider}/${trenutniModel}`,
+        `${drugi.provider}/${drugi.model}`,
+        async (poziv) => {
+          const r2 = await callProvider({
+            ...drugi,
+            system: poziv.system,
+            text: poziv.text,
+            maxTokens: 2048,
+            najvecZnakov: 8_000,
+            vsebinaKlica: false,
+            timeoutMs: 25_000,
+          });
+          return { ok: r2.ok, text: r2.ok ? hideSecret(r2.text, drugi.key) : "" };
+        },
+        jezik === "en" ? "en" : "sl",
+      );
+      if (izidSod.ok && izidSod.besedilo) {
+        sodelovanjeBesedilo = izidSod.besedilo;
+        sodelovanjeOpomba = izidSod.opomba;
+      }
+    }
+  }
+  const sSodelovanjem = sodelovanjeOpomba ? `${sodelovanjeBesedilo}\n\n(${sodelovanjeOpomba})` : sodelovanjeBesedilo;
   // C6: ce je odgovoril rezervni brezplacni model istega ponudnika, lastnik to izve v odgovoru.
-  const sNeizvedenim = neizvedeno && obdelan ? `${obdelan}\n\n${opombaNeizvedenega(jezik)}` : obdelan;
+  const sNeizvedenim = neizvedeno && sSodelovanjem ? `${sSodelovanjem}\n\n${opombaNeizvedenega(jezik)}` : sSodelovanjem;
   const zOpombo = preverja ? `${sNeizvedenim}\n\n${opombaNepreverjenega(jezik)}`.trim() : sNeizvedenim;
   const sPovratkom = rezultat.povratek && zOpombo ? `${zOpombo}\n\n(${rezultat.povratek})` : zOpombo;
   // NALOGA-77 (4): dokumenti podjetja so zasebni podatki - ce jih je obdelal oblak in ima lastnik lokalne mozgane, Lina to predlaga.

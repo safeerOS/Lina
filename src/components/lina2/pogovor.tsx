@@ -817,6 +817,7 @@ export function AsistentPanel({
                 { oznaka: "Autonomous task", vnos: "Write a TypeScript module with node:test tests: " },
                 { oznaka: "Working copy", vnos: "Create an isolated working copy of project " },
                 { oznaka: "Learn (graph)", vnos: "Teach me step by step (measure first, knowledge graph): " },
+                { oznaka: "Multi-model", vnos: "Give me a second opinion (multi-model collaboration): " },
               ]
             : [
                 { oznaka: "Povzetek dneva", vnos: "Pripravi kratek povzetek današnjega dne (koledar, zapiski in sprejeti klici)." },
@@ -824,6 +825,7 @@ export function AsistentPanel({
                 { oznaka: "Samostojna naloga", vnos: "Napiši TypeScript modul z node:test preizkusi: " },
                 { oznaka: "Delovna kopija", vnos: "Ustvari samostojno delovno kopijo projekta " },
                 { oznaka: "Učenje (graf)", vnos: "Nauči me korak za korakom (najprej izmeri moje znanje, graf znanja): " },
+                { oznaka: "Sodelovanje modelov", vnos: "Preveri z drugim modelom (sodelovanje modelov): " },
               ]
           ).map((h) => (
             <button
