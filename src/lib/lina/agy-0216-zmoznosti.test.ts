@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import { NAVODILO_ASISTENTA } from "./asistent-pogovor.server.ts";
 import { AGENTI, argvAgenta, OPIS_AGENTOV } from "./claude-naloge.ts";
 import { FUNKCIJE_LINE, navodiloOSebi } from "./o-sebi.server.ts";
+import { besediloOdgovora } from "./providers.ts";
 import {
   izvediProgramerskoNalogo,
   pripraviMapo,
@@ -83,5 +84,23 @@ describe("agy-0216: samostojno programiranje, mapa in upravljanje vseh agentov",
     assert.deepEqual(argvAgenta("codex", "naloga"), ["naloga"]);
     assert.deepEqual(argvAgenta("gemini", "naloga"), ["-i", "naloga"]);
     assert.deepEqual(argvAgenta("aider", "naloga"), ["--message", "naloga"]);
+  });
+
+  it("besediloOdgovora zazna odrezan odgovor pri Claude, Gemini in OpenAI/OpenRouter", () => {
+    const cl = besediloOdgovora("claude", JSON.stringify({ type: "message", stop_reason: "max_tokens", content: [{ type: "text", text: "Polovica stav" }] }));
+    assert.equal(cl.ok, true);
+    if (cl.ok) assert.equal(cl.odrezano, true);
+
+    const gm = besediloOdgovora("gemini", JSON.stringify({ candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ text: "Polovica" }] } }] }));
+    assert.equal(gm.ok, true);
+    if (gm.ok) assert.equal(gm.odrezano, true);
+
+    const oa = besediloOdgovora("openrouter", JSON.stringify({ choices: [{ finish_reason: "length", message: { content: "Polovica" } }] }));
+    assert.equal(oa.ok, true);
+    if (oa.ok) assert.equal(oa.odrezano, true);
+
+    const ok = besediloOdgovora("claude", JSON.stringify({ type: "message", stop_reason: "end_turn", content: [{ type: "text", text: "Cel stavek." }] }));
+    assert.equal(ok.ok, true);
+    if (ok.ok) assert.equal(ok.odrezano, false);
   });
 });

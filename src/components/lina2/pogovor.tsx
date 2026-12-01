@@ -808,6 +808,29 @@ export function AsistentPanel({
           </ul>
         ) : null}
 
+        {/* Hitra dejanja (Mina Companion + Multica vzorec): 1 klik brez nepotrebnega tipkanja */}
+        <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Hitra dejanja">
+          {[
+            { oznaka: "Povzetek dneva", vnos: "Pripravi kratek povzetek današnjega dne (koledar, zapiski in sprejeti klici)." },
+            { oznaka: "Stanje agentov", vnos: "Preveri, kateri agenti so pripravljeni in kakšno je stanje nalog." },
+            { oznaka: "Samostojna naloga", vnos: "Napiši TypeScript modul v ~/Lina-naloge/ z node:test preizkusi: " },
+            { oznaka: "Delovna kopija", vnos: "Ustvari samostojno delovno kopijo projekta " },
+          ].map((h) => (
+            <button
+              key={h.oznaka}
+              type="button"
+              disabled={caka}
+              onClick={() => {
+                setBesedilo(h.vnos);
+                polje.current?.focus();
+              }}
+              className="rounded-full border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-1 text-xs font-medium text-[var(--color-ink)] transition-colors hover:border-[var(--aurora-1)] disabled:opacity-50"
+            >
+              {h.oznaka}
+            </button>
+          ))}
+        </div>
+
         {/* Enotno spodnje vnosno polje */}
         <form
           className="mt-3 flex flex-col gap-2 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-surface)]/95 backdrop-blur-md p-3 shadow-xl focus-within:border-[var(--aurora-1)] focus-within:ring-2 focus-within:ring-[var(--aurora-1)]/20 transition-all"

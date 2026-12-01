@@ -946,9 +946,29 @@ export async function asistentPogovor(
   const vhod = sestaviAsistenta(zgodovina, novo, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${popravkiPravila}${stroke}${enote}${odsekDok}`, { povzetek: await preberiPovzetek(root), razlicica: await razlicicaLine(), jezik });
   const sistemGlavni = vhod.system + NAVODILO_OZNAKE + ((await jeGradnjaVklopljena(root).catch(() => false)) ? NAVODILO_OZNAKE_GRADNJE : "") + (pravila.dodatki?.n8n === true ? NAVODILO_OZNAKE_N8N : "");
   // krog 2 (2) in svetovalec: tudi kandidati samodejne izbire (klicZNadomestnim) s podatkom v oknu brez brezplacnega modela
-  const klicGlavni = (b: typeof brain) =>
-    // naloga 69 (N54-4): mocan model (razmisljanje) dobi daljsi rok; ob izteku klicZNadomestnim preklopi na enako mocnega
-    callProvider({ ...(podatekVOknu ? brezBrezplacnih(b) : b), text: vhod.text, system: sistemGlavni, maxTokens: 1000, najvecZnakov: 4000, vsebinaKlica: false, timeoutMs: b.provider === "omniroute" ? 12_000 : rokPogovora(b.provider, b.model), zgornjiRokMs: rokPogovora(b.provider, b.model) });
+  const klicGlavni = async (b: typeof brain) => {
+    // naloga 69 (N54-4): mocan model (razmisljanje) dobi daljsi rok; maxTokens 4096 prepreci rezanje sredi stavka pri razmisljajocih modelih
+    const cilj = podatekVOknu ? brezBrezplacnih(b) : b;
+    const rok = rokPogovora(b.provider, b.model);
+    const r = await callProvider({ ...cilj, text: vhod.text, system: sistemGlavni, maxTokens: 4096, najvecZnakov: 12_000, vsebinaKlica: false, timeoutMs: b.provider === "omniroute" ? 12_000 : rok, zgornjiRokMs: rok });
+    if (r.ok && r.odrezano) {
+      const konec = r.text.slice(-300);
+      const nad = await callProvider({
+        ...cilj,
+        text: `${vhod.text}\n\n[Prejšnji del odgovora se je prekinil pri:]\n${konec}\n\nNadaljuj natanko od mesta prekinitve brez ponavljanja že napisanega besedila.`,
+        system: sistemGlavni,
+        maxTokens: 2048,
+        najvecZnakov: 8_000,
+        vsebinaKlica: false,
+        timeoutMs: b.provider === "omniroute" ? 12_000 : rok,
+        zgornjiRokMs: rok,
+      });
+      if (nad.ok && nad.text.trim()) {
+        return { ...r, text: `${r.text}${nad.text.startsWith(" ") || r.text.endsWith(" ") || r.text.endsWith("\n") ? "" : " "}${nad.text.trimStart()}`, odrezano: nad.odrezano };
+      }
+    }
+    return r;
+  };
   // NALOGA-42: ob 429/kvoti/5xx/roku naslednji kljuc iste ali vecje moci; spodnji rezervni poti (OmniRoute, slovenski) tedaj ne veljata
   // NALOGA-100c B3: velikost vhoda (prevelik vhod istega modela se z enako velikim ne klice znova)
   const znakovVhoda = vhod.text.length + sistemGlavni.length;
@@ -984,8 +1004,8 @@ export async function asistentPogovor(
         model: rezModel,
         text: vhod.text,
         system: vhod.system + NAVODILO_OZNAKE + ((await jeGradnjaVklopljena(root).catch(() => false)) ? NAVODILO_OZNAKE_GRADNJE : "") + (pravila.dodatki?.n8n === true ? NAVODILO_OZNAKE_N8N : ""),
-        maxTokens: 1000,
-        najvecZnakov: 4000,
+        maxTokens: 4096,
+        najvecZnakov: 12_000,
         vsebinaKlica: false,
         timeoutMs: 8_000,
       });
@@ -1007,8 +1027,8 @@ export async function asistentPogovor(
         ...slovenski,
         text: vhod.text,
         system: vhod.system + NAVODILO_OZNAKE + ((await jeGradnjaVklopljena(root).catch(() => false)) ? NAVODILO_OZNAKE_GRADNJE : "") + (pravila.dodatki?.n8n === true ? NAVODILO_OZNAKE_N8N : ""),
-        maxTokens: 1000,
-        najvecZnakov: 4000,
+        maxTokens: 4096,
+        najvecZnakov: 12_000,
         vsebinaKlica: false,
         timeoutMs: 15_000,
       });

@@ -176,6 +176,43 @@ export function RacunalnikPanel() {
         {/* naloga 63: obrazec gesla ni vec znotraj obrazca naloge (gnezden <form>: oddaja gesla je sprozila tudi »pripravi«) */}
         <div className="lina-kartica flex flex-col gap-3">
           <h3><Ikona ime="racunalnik" /> {t("rcNaslov")}</h3>
+          {stanje ? (() => {
+            const pripravljeni = stanje.agenti.filter((a) => a.stanje === "pripravljen");
+            const tecejo = stanje.naloge.filter((n) => n.stanje === "tece" || n.stanje === "zaganja").length;
+            const cakajo = stanje.naloge.filter((n) => n.stanje === "caka" || n.stanje === "dodeljeno").length;
+            const pregled = stanje.naloge.filter((n) => n.stanje === "nepopolno").length;
+            return (
+              <div className="flex flex-col gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)]/80 p-3">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
+                  <div className="rounded-lg border border-[var(--color-rule)] px-2.5 py-1.5">
+                    <div className="text-[var(--color-moss)]">Agenti pripravljeni</div>
+                    <div className="text-sm font-semibold text-[var(--color-ink)]">{pripravljeni.length} / {stanje.agenti.length}</div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--color-rule)] px-2.5 py-1.5">
+                    <div className="text-[var(--color-moss)]">Tečejo</div>
+                    <div className="text-sm font-semibold text-[var(--color-ink)]">{tecejo}</div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--color-rule)] px-2.5 py-1.5">
+                    <div className="text-[var(--color-moss)]">Čakajo</div>
+                    <div className="text-sm font-semibold text-[var(--color-ink)]">{cakajo}</div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--color-rule)] px-2.5 py-1.5">
+                    <div className="text-[var(--color-moss)]">Za pregled</div>
+                    <div className="text-sm font-semibold text-[var(--color-ink)]">{pregled}</div>
+                  </div>
+                </div>
+                {pripravljeni.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {pripravljeni.map((a) => (
+                      <span key={a.id} className="rounded-full border border-[var(--color-rule)] px-2.5 py-0.5 text-xs text-[var(--color-ink)]">
+                        {a.ime}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })() : null}
           <p className="text-sm text-[var(--color-moss)]">{t("rcNamig")}</p>
           {stanje && !stanje.geslo ? (
             <div className="flex flex-col gap-2">

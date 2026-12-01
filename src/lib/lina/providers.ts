@@ -166,7 +166,7 @@ export function mejaZnakov(vrednost: number | undefined): number {
 
 /** povratek (C6): odgovoril je rezervni brezplacni model istega ponudnika - uporabnik mora to izvedeti. */
 export type RezultatPonudnika =
-  | { ok: true; text: string; opozorilo?: string; povratek?: string }
+  | { ok: true; text: string; odrezano?: true; opozorilo?: string; povratek?: string }
   | { ok: false; sporocilo: string; vzrok?: VzrokNapake };
 
 /** D3 (naloga 29): ponudnik je vrnil ovojnico (choices/content/candidates) brez besedila. */
@@ -890,7 +890,7 @@ async function poZamenjaviModela(input: ProviderCall, model: string, secret: str
 export function besediloOdgovora(
   provider: BrainProvider,
   raw: string,
-): { ok: true; text: string; predmet: Record<string, unknown> } | { ok: false; sporocilo: string; predmet: Record<string, unknown> | null } {
+): { ok: true; text: string; odrezano?: boolean; predmet: Record<string, unknown> } | { ok: false; sporocilo: string; predmet: Record<string, unknown> | null } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -903,13 +903,18 @@ export function besediloOdgovora(
   const ne = { ok: false as const, sporocilo: NEPRICAKOVAN_ODGOVOR, predmet: p };
   if (p.error != null || p.type === "error") return ne;
   let ovojnica = false;
+  let odrezano = false;
   if (provider === "claude") {
     ovojnica = Array.isArray(p.content) && p.content.every((d) => jePredmet(d));
+    odrezano = p.stop_reason === "max_tokens";
   } else if (provider === "gemini" || provider === "vertex") {
-    ovojnica = Array.isArray(p.candidates) && p.candidates.length > 0 && jePredmet(p.candidates[0]);
+    const c0 = Array.isArray(p.candidates) ? p.candidates[0] : undefined;
+    ovojnica = jePredmet(c0);
+    odrezano = jePredmet(c0) && c0.finishReason === "MAX_TOKENS";
   } else {
     const prva = Array.isArray(p.choices) ? (p.choices[0] as unknown) : undefined;
     ovojnica = jePredmet(prva) && jePredmet(prva.message) && prva.error == null && prva.finish_reason !== "error";
+    odrezano = jePredmet(prva) && prva.finish_reason === "length";
   }
   if (!ovojnica) return ne;
   let text = "";
@@ -918,7 +923,7 @@ export function besediloOdgovora(
   } catch {
     return ne;
   }
-  if (text) return { ok: true, text, predmet: p };
+  if (text) return { ok: true, text, odrezano, predmet: p };
   // Prazna ovojnica Anthropic mora biti sporocilo (type message), sicer je tuj predmet z enakim imenom polja.
   if (provider === "claude" && p.type !== "message") return ne;
   return { ok: false, sporocilo: PRAZEN_ODGOVOR, predmet: p };
@@ -972,7 +977,8 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
     if (porabaKlica || izid.ok) zabeleziKlic(input.provider, cleanModel(input.model, input.provider), porabaKlica, "pogovor", () => znakovKlica(input, izid.ok ? izid.text : ""));
     if (!izid.ok) return { ok: false, sporocilo: izid.sporocilo };
     const text = izid.text;
-    return { ok: true, text: hideSecret(text.slice(0, input.audio ? 2000 : mejaZnakov(input.najvecZnakov)), secret) };
+    const koncno = hideSecret(text.slice(0, input.audio ? 2000 : mejaZnakov(input.najvecZnakov)), secret);
+    return { ok: true, text: koncno, ...(izid.odrezano ? { odrezano: true as const } : {}) };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Klic ponudnika ni uspel.";
     // Naloga 71: vzrok »prijava« sprozi preklop na drug kljuc (izbira-mozganov), besedilo pove, kaj klikniti.
