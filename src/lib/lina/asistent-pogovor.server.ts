@@ -24,6 +24,7 @@ import { odsekPravilIzPopravkov, zabeleziPopravek } from "./ucenje-popravkov.ser
 import { jePopravekLastnika } from "./ucenje-popravkov.ts";
 import { naucIzDokumenta, odsekStrokPogovor, zabeleziPogovorLastnika } from "./stroke.server.ts";
 import { ucenjeLHOdsek, ucenjeLHSporocilo } from "./ucenje-lh-vrata.server.ts";
+import { obdelajOznakeZnanja, odsekGrafaZnanja } from "./graf-znanja.server.ts";
 import { besediloDatotek, oznakaPriponk, pripraviPriponke, type PripravljenoBesedilo } from "./priponke.ts";
 import { najdiPovezaveGithub, vMejiZnakov, type PovezavaGithub } from "./github-koda.ts";
 import { besedilaKode, GithubKodaNapaka, povzetekBranja, preberiKodoGithub, type OdvGithubKoda } from "./github-koda.server.ts";
@@ -943,7 +944,8 @@ export async function asistentPogovor(
   // slepi pregled S1: z nezaupano vsebino v oknu modela predlog naloge vedno caka lastnika (brez dovoljenja za podobne); dokumenti so tudi nezaupani
   const podatekVOknu = dokumenti.length > 0 || zgodovinaVMeji(zgodovina, novo).some(jePodatek);
   const jezik = await razresiJezikUporabnika(root);
-  const vhod = sestaviAsistenta(zgodovina, novo, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${popravkiPravila}${stroke}${enote}${odsekDok}`, { povzetek: await preberiPovzetek(root), razlicica: await razlicicaLine(), jezik });
+  const grafOdsek = await odsekGrafaZnanja(root, novo, jezik === "en" ? "en" : "sl");
+  const vhod = sestaviAsistenta(zgodovina, novo, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${popravkiPravila}${stroke}${enote}${grafOdsek}${odsekDok}`, { povzetek: await preberiPovzetek(root), razlicica: await razlicicaLine(), jezik });
   const sistemGlavni = vhod.system + NAVODILO_OZNAKE + ((await jeGradnjaVklopljena(root).catch(() => false)) ? NAVODILO_OZNAKE_GRADNJE : "") + (pravila.dodatki?.n8n === true ? NAVODILO_OZNAKE_N8N : "");
   // krog 2 (2) in svetovalec: tudi kandidati samodejne izbire (klicZNadomestnim) s podatkom v oknu brez brezplacnega modela
   const klicGlavni = async (b: typeof brain) => {
@@ -1096,7 +1098,8 @@ export async function asistentPogovor(
   // (slepi pregled 56 (5)); neposredni ukazi lastnika gredo mimo modela
   const brezDok = dokumenti.length === 0;
   const lastnikoveBesede = [...zgodovina.slice(-MEJA_ZA_MODEL).filter((s) => s.vloga === "lastnik").map((s) => s.besedilo), novo].join("\n");
-  const obdelanSurovo = await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, cisto, uc.vklopljeno && brezDok), brezDok, {}, podatekVOknu, { lastnik: lastnikoveBesede, jezik, oNapravi }), brezDok, {}, podatekVOknu), brezDok);
+  const obdelanZnanje = await obdelajOznakeZnanja(root, cisto, brezDok && !podatekVOknu);
+  const obdelanSurovo = await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, obdelanZnanje, uc.vklopljeno && brezDok), brezDok, {}, podatekVOknu, { lastnik: lastnikoveBesede, jezik, oNapravi }), brezDok, {}, podatekVOknu), brezDok);
   // krog 2 (1): ob dokumentih ni predlogov kode, zato koncno ciscenje (oznake in oznaka potrditve do stabilnosti) ne odstrani nic pravega
   const obdelan = brezDok ? obdelanSurovo : brezOznakInPotrditve(obdelanSurovo);
   // C6: ce je odgovoril rezervni brezplacni model istega ponudnika, lastnik to izve v odgovoru.
@@ -1309,7 +1312,8 @@ async function pogovorSPriponkami(
   // NALOGA-100: tudi odgovor na priponko je lahko besedilo za stranko - brez namescene razlicice Line
   cistoPriponke = brezNotranjihPodatkov(cistoPriponke, zahteva, await razlicicaLine());
   const zaUcenje = prebrano ? izluciUci(cistoPriponke).besedilo : cistoPriponke;
-  const obdelan = (await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, zaUcenje, !prebrano && uc.vklopljeno), false), false), false)) || "…";
+  const brezZnanjaPriponke = await obdelajOznakeZnanja(root, zaUcenje, false);
+  const obdelan = (await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, brezZnanjaPriponke, !prebrano && uc.vklopljeno), false), false), false)) || "…";
   const sPovratkomPriponke = rezultat.povratek ? `${obdelan}\n\n(${rezultat.povratek})` : obdelan;
   const opozoriloMeje = await opozoriloDnevneMeje(jezik === "en" ? "en" : "sl", { dir: root }).catch(() => null);
   const odgovor = opozoriloMeje ? `${sPovratkomPriponke}\n\n${opozoriloMeje}` : sPovratkomPriponke;

@@ -816,12 +816,14 @@ export function AsistentPanel({
                 { oznaka: "Agent status", vnos: "Check which agents are ready and the status of tasks." },
                 { oznaka: "Autonomous task", vnos: "Write a TypeScript module with node:test tests: " },
                 { oznaka: "Working copy", vnos: "Create an isolated working copy of project " },
+                { oznaka: "Learn (graph)", vnos: "Teach me step by step (measure first, knowledge graph): " },
               ]
             : [
                 { oznaka: "Povzetek dneva", vnos: "Pripravi kratek povzetek današnjega dne (koledar, zapiski in sprejeti klici)." },
                 { oznaka: "Stanje agentov", vnos: "Preveri, kateri agenti so pripravljeni in kakšno je stanje nalog." },
                 { oznaka: "Samostojna naloga", vnos: "Napiši TypeScript modul z node:test preizkusi: " },
                 { oznaka: "Delovna kopija", vnos: "Ustvari samostojno delovno kopijo projekta " },
+                { oznaka: "Učenje (graf)", vnos: "Nauči me korak za korakom (najprej izmeri moje znanje, graf znanja): " },
               ]
           ).map((h) => (
             <button
