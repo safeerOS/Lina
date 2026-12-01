@@ -150,9 +150,15 @@ class AgentiNalogePogled(private val a: Activity, starsi: LinearLayout, mesto: I
         val cakajo = s.naloge.count { it.stanje == "caka" || it.stanje == "dodeljeno" }
         val pregled = s.naloge.count { it.stanje == "nepopolno" }
         val imena = pripravljeni.joinToString(", ") { AgentiLine.IMENA[it.id] ?: it.id }
+        val en = a.resources.configuration.locales[0]?.language == "en"
         povzetekEkipe.text = buildString {
-            append("Ekipa agentov: ${pripravljeni.size}/${s.agenti.size} pripravljenih · Tečejo: $tecejo · Čakajo: $cakajo")
-            if (pregled > 0) append(" · Za pregled: $pregled")
+            if (en) {
+                append("Agent team: ${pripravljeni.size}/${s.agenti.size} ready · Running: $tecejo · Queued: $cakajo")
+                if (pregled > 0) append(" · Review: $pregled")
+            } else {
+                append("Ekipa agentov: ${pripravljeni.size}/${s.agenti.size} pripravljenih · Tečejo: $tecejo · Čakajo: $cakajo")
+                if (pregled > 0) append(" · Za pregled: $pregled")
+            }
             if (imena.isNotEmpty()) append("\n$imena")
         }
         povzetekEkipe.visibility = View.VISIBLE

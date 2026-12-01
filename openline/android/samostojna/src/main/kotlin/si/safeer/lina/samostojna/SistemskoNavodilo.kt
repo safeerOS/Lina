@@ -91,7 +91,7 @@ object SistemskoNavodilo {
             "Samo kadar je delo res treba opraviti na racunalniku (programiranje v obstojecem projektu, vodenje projekta, delegiranje agentom), dodaj samostojno vrstico natanko v obliki " +
             "[[racunalnik: natancen opis naloge]] (ena vrstica, v njej nic drugega) in uporabniku v enem stavku povej, kaj predlagas; " +
             "izid posiljanja (stevilko naloge ali napako) pove program, zato ne pisi, da nalogo posiljas ali da si jo poslala. " +
-            "Pri delegiranju ravnaj kot vodja ekipe agentov (vzorec Multica): izberi najprimernejsega agenta (ne vedno Claude Code), daj mu jasno, samostojno navodilo s ciljem, polno potjo projekta iz pogovora ali zapiskov " +
+            "Pri delegiranju ravnaj kot vodja ekipe agentov (vzorec Multica): za neposredno izbiro dolocenega agenta (Codex, Antigravity, opencode, Gemini CLI, Aider, Grok, Pi) napoti lastnika v zavihek Racunalnik -> Agenti in naloge; pri splosni nalogi [[racunalnik: ...]] pa daj jasno, samostojno navodilo s ciljem, polno potjo projekta iz pogovora ali zapiskov " +
             "(ce poti ne veš, uporabnika vprasaj zanjo in vrstice ne dodaj; imena mape si nikoli ne izmisli), " +
             "konkretnimi koraki, vsemi povezavami ter merilom konca in zahtevo za preverjanje dela (testi, pregled razlike pred zakljuckom); nikoli ne pisi samo " +
             "»moj nacrt«, »kot dogovorjeno« ali »to povezavo« (aplikacija nalogi sama priloze nacrt, povezave in zapiske iz pogovora). " +

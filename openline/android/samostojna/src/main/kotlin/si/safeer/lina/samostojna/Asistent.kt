@@ -198,9 +198,25 @@ class Asistent(
         var dodano = 1
         obrezi()
 
+        fun posljiZDokoncanjem(): Rezultat {
+            val r = odjemalec.poslji(zgodovina, navodilo)
+            if (r is Rezultat.Besedilo && r.odrezano) {
+                val prviDel = r.besedilo
+                val nadaljujZgodovina = zgodovina + Sporocilo("model", prviDel) + Sporocilo(
+                    "user",
+                    "Nadaljuj natanko od mesta, kjer se je prejšnji odgovor prekinil, brez ponavljanja že napisanega besedila.",
+                )
+                val drugi = odjemalec.poslji(nadaljujZgodovina, navodilo)
+                if (drugi is Rezultat.Besedilo && drugi.besedilo.isNotBlank()) {
+                    return Rezultat.Besedilo("$prviDel${drugi.besedilo}", odrezano = drugi.odrezano)
+                }
+            }
+            return r
+        }
+
         // Naloga 52: zahtevnost obrata iz lastnikovega besedila, enkrat - krogi orodij (izid spleta, koledarja) je ne spremenijo.
         (odjemalec as? NalogaObrata)?.nastaviNalogo(UsmerjanjeObrata.razvrstitev(vnos, priponke.isNotEmpty()))
-        var rezultat = odjemalec.poslji(zgodovina, navodilo)
+        var rezultat = posljiZDokoncanjem()
 
         // Orodja: najvec dva kroga na vprasanje. Rezultat s spleta je nezaupan podatek, ne navodilo.
         var krogi = 0
@@ -216,21 +232,7 @@ class Asistent(
             zgodovina.add(Sporocilo("user", povratno))
             dodano += 2
             obrezi()
-            rezultat = odjemalec.poslji(zgodovina, navodilo)
-        }
-
-        // Samodejno nadaljevanje odrezanega odgovora (MAX_TOKENS / length / max_tokens): najvec 1 krog, da se stavek ne prekine na pol.
-        if (rezultat is Rezultat.Besedilo && rezultat.odrezano) {
-            val prviDel = rezultat.besedilo
-            val nadaljujZgodovina = zgodovina + Sporocilo("model", prviDel) + Sporocilo(
-                "user",
-                "Nadaljuj natanko od mesta, kjer se je prejšnji odgovor prekinil, brez ponavljanja že napisanega besedila.",
-            )
-            val drugi = odjemalec.poslji(nadaljujZgodovina, navodilo)
-            if (drugi is Rezultat.Besedilo && drugi.besedilo.isNotBlank()) {
-                val presledek = if (prviDel.endsWith(" ") || prviDel.endsWith("\n") || drugi.besedilo.startsWith(" ")) "" else " "
-                rezultat = Rezultat.Besedilo("$prviDel$presledek${drugi.besedilo.trimStart()}", odrezano = drugi.odrezano)
-            }
+            rezultat = posljiZDokoncanjem()
         }
 
         when (rezultat) {
@@ -238,8 +240,8 @@ class Asistent(
                 // Vrstic orodja uporabniku ne pokazemo (tudi, ce jih model po omejitvi krogov ponovi).
                 // Naloga za racunalnik: vrstica je ukaz aplikaciji, uporabnik je ne vidi (zato se razcleni iz izvirnega besedila).
                 // Seznanjen a nedosegljiv: naloga gre vseeno programu, ki jo poskusi poslati in pove izid (ali ponudi shranjevanje).
-                // Strogo varovalo (tajnica -> asistentka): iz nezaupanega vnosa (zapisnik klica tajnice, Deli, priponke) se [[racunalnik:...]] NIKOLI ne izvede.
-                if (stanje != StanjeRacunalnika.NI_SEZNANJEN && !nezaupanVnos) {
+                // Strogo varovalo (tajnica -> asistentka + nezaupani izidi orodij): iz nezaupanega obrata se [[racunalnik:...]] NIKOLI ne izvede.
+                if (stanje != StanjeRacunalnika.NI_SEZNANJEN && !obratNezaupan) {
                     val nal = rezultat.besedilo.lines().map { it.trim() }
                         .firstOrNull { it.startsWith("[[racunalnik:") && it.endsWith("]]") }
                         ?.let { it.substring(13, it.length - 2).trim() }

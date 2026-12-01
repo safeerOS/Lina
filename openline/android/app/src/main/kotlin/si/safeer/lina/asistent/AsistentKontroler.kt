@@ -395,9 +395,11 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
 
     /** Zadnja izmerjena dosegljivost (vrednost, cas ms); seznanitev ni dosegljivost (naloga 11, 06:49 na 5G). */
     @Volatile private var zadnjaDosegljivost: Pair<Boolean, Long>? = null
+    private val omrezjeRod = java.util.concurrent.atomic.AtomicInteger(0)
 
-    /** Ob menjavi omrezja (Wi-Fi <-> 5G) pocisti premor poti in predpomnjeno dosegljivost, da Global Link takoj poskusi znova. */
+    /** Ob menjavi omrezja (Wi-Fi <-> 5G) pocisti premor poti in predpomnjeno dosegljivost; stare zahteve v letu je ne prepisejo. */
     fun obSpremembiOmrezja() {
+        omrezjeRod.incrementAndGet()
         zadnjaDosegljivost = null
         for (p in prenosi.values) p.spremembaOmrezja()
     }
@@ -407,13 +409,14 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
      * ob vprasanju Lini; rezultat velja 30 s. Ob prehodu v dosegljivo poslje shranjeno nalogo (ce telefon ne dela druge).
      */
     fun dosegljivZdaj(): Boolean {
+        val rod = omrezjeRod.get()
         zadnjaDosegljivost?.let { (v, t) -> if (System.currentTimeMillis() - t < VELJAVNOST_DOSEGLJIVOSTI_MS) return v }
         // naloga 34: z vec racunalniki je Lina dosegljiva, ce odgovori katerikoli (naloga gre potem nanj, izberiZaNalogo)
         val sez = AsistentShramba.seznam(context)
         val vsi = sez.racunalniki
         if (vsi.size > 1 && sez.samodejno) {
             val dosegljiv = izmeriVse(vsi).any { it.dosegljiv && !it.r.prepovedan }
-            zadnjaDosegljivost = dosegljiv to System.currentTimeMillis()
+            if (omrezjeRod.get() == rod) zadnjaDosegljivost = dosegljiv to System.currentTimeMillis()
             if (dosegljiv) naGlavni { posljiShranjeno() }
             return dosegljiv
         }
@@ -428,7 +431,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
         pov.zapri()
         if (odg is OdgovorLine.Ok) zapisiStanje(izbrani, odg.telo)
         val dosegljiv = odg !is OdgovorLine.Nedosegljiva
-        zadnjaDosegljivost = dosegljiv to System.currentTimeMillis()
+        if (omrezjeRod.get() == rod) zadnjaDosegljivost = dosegljiv to System.currentTimeMillis()
         if (dosegljiv) naGlavni { posljiShranjeno() }
         return dosegljiv
     }

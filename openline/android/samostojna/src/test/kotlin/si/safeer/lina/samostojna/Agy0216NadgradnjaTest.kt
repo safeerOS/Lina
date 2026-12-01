@@ -21,7 +21,7 @@ class Agy0216NadgradnjaTest {
             override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat {
                 klic++
                 return if (klic == 1) Rezultat.Besedilo("Prvi del odgovora je", odrezano = true)
-                else Rezultat.Besedilo("zdaj lepo dokončan.", odrezano = false)
+                else Rezultat.Besedilo(" zdaj lepo dokončan.", odrezano = false)
             }
         }
         val a = Asistent(odjemalec, "S")
