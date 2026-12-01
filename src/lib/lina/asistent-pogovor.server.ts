@@ -959,12 +959,13 @@ export async function asistentPogovor(
         system: sistemGlavni,
         maxTokens: 2048,
         najvecZnakov: 8_000,
+        najvecVhoda: 8_000,
         vsebinaKlica: false,
         timeoutMs: b.provider === "omniroute" ? 12_000 : rok,
         zgornjiRokMs: rok,
       });
       if (nad.ok && nad.text.trim()) {
-        return { ...r, text: `${r.text}${nad.text.startsWith(" ") || r.text.endsWith(" ") || r.text.endsWith("\n") ? "" : " "}${nad.text.trimStart()}`, odrezano: nad.odrezano };
+        return { ...r, text: `${r.text}${nad.text}`, odrezano: nad.odrezano };
       }
     }
     return r;

@@ -467,8 +467,8 @@ export const OPIS_AGENTOV: Readonly<Record<AgentId, OpisAgenta>> = {
   codex: { ime: "Codex", program: "codex", kanal: false, zacetniPoziv: true, omejeneMape: false },
   // Google Gemini CLI: »gemini -i <prompt>« - interaktivno z zacetnim pozivom (omejeneMape: Google agent)
   gemini: { ime: "Gemini CLI", program: "gemini", kanal: false, zacetniPoziv: true, omejeneMape: true, nastavitve: [".gemini"] },
-  // Aider CLI: »aider --message <prompt>«
-  aider: { ime: "Aider", program: "aider", kanal: false, zacetniPoziv: true, omejeneMape: false },
+  // Aider CLI: »--message« je enkratni neinteraktivni poziv (kot kimi -p); interaktivnega zacetnega poziva ni
+  aider: { ime: "Aider", program: "aider", kanal: false, zacetniPoziv: false, omejeneMape: false },
   // kimi 2.2.0: »-p, --prompt  Run one prompt non-interactively«; interaktivnega zacetnega poziva ni
   kimi: { ime: "Kimi", program: "kimi", kanal: false, zacetniPoziv: false, omejeneMape: false },
   // pi 1.4.0: »# Interactive mode with initial prompt: pi "List all .ts files in src/"«
@@ -488,7 +488,6 @@ export function argvAgenta(agent: AgentId, poziv: string): string[] | null {
     case "gemini":
       return ["-i", poziv];
     case "aider":
-      return ["--message", poziv];
     case "kimi":
       return null;
     case "grok-ozadje":

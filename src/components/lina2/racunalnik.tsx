@@ -181,23 +181,24 @@ export function RacunalnikPanel() {
             const tecejo = stanje.naloge.filter((n) => n.stanje === "tece" || n.stanje === "zaganja").length;
             const cakajo = stanje.naloge.filter((n) => n.stanje === "caka" || n.stanje === "dodeljeno").length;
             const pregled = stanje.naloge.filter((n) => n.stanje === "nepopolno").length;
+            const enJezik = jezikVmesnika() === "en";
             return (
               <div className="flex flex-col gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)]/80 p-3">
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
                   <div className="rounded-lg border border-[var(--color-rule)] px-2.5 py-1.5">
-                    <div className="text-[var(--color-moss)]">Agenti pripravljeni</div>
+                    <div className="text-[var(--color-moss)]">{enJezik ? "Agents ready" : "Agenti pripravljeni"}</div>
                     <div className="text-sm font-semibold text-[var(--color-ink)]">{pripravljeni.length} / {stanje.agenti.length}</div>
                   </div>
                   <div className="rounded-lg border border-[var(--color-rule)] px-2.5 py-1.5">
-                    <div className="text-[var(--color-moss)]">Tečejo</div>
+                    <div className="text-[var(--color-moss)]">{enJezik ? "Running" : "Tečejo"}</div>
                     <div className="text-sm font-semibold text-[var(--color-ink)]">{tecejo}</div>
                   </div>
                   <div className="rounded-lg border border-[var(--color-rule)] px-2.5 py-1.5">
-                    <div className="text-[var(--color-moss)]">Čakajo</div>
+                    <div className="text-[var(--color-moss)]">{enJezik ? "Queued" : "Čakajo"}</div>
                     <div className="text-sm font-semibold text-[var(--color-ink)]">{cakajo}</div>
                   </div>
                   <div className="rounded-lg border border-[var(--color-rule)] px-2.5 py-1.5">
-                    <div className="text-[var(--color-moss)]">Za pregled</div>
+                    <div className="text-[var(--color-moss)]">{enJezik ? "Needs review" : "Za pregled"}</div>
                     <div className="text-sm font-semibold text-[var(--color-ink)]">{pregled}</div>
                   </div>
                 </div>

@@ -24,10 +24,12 @@ describe("agy-0216: samostojno programiranje, mapa in upravljanje vseh agentov",
     assert.match(NAVODILO_ASISTENTA, /BREZ potrebe po Claude Code/i);
   });
 
-  it("zahtevanoSteviloPreizkusov prepozna zahteve iz besedila", () => {
+  it("zahtevanoSteviloPreizkusov prepozna zahteve iz besedila (vkljucno z vec stevili in zgornjo mejo)", () => {
     assert.equal(zahtevanoSteviloPreizkusov("napiši TS modul in vsaj 15 primerov z node:test"), 15);
     assert.equal(zahtevanoSteviloPreizkusov("napiši 12 preizkusov"), 12);
     assert.equal(zahtevanoSteviloPreizkusov("write at least 20 tests"), 20);
+    assert.equal(zahtevanoSteviloPreizkusov("vsaj 5 testov za prazne vhode in vsaj 15 testov skupno"), 15);
+    assert.equal(zahtevanoSteviloPreizkusov("vsaj 600 testov"), 500);
     assert.equal(zahtevanoSteviloPreizkusov("napiši modul in preizkuse"), 1);
   });
 
@@ -83,7 +85,7 @@ describe("agy-0216: samostojno programiranje, mapa in upravljanje vseh agentov",
     }
     assert.deepEqual(argvAgenta("codex", "naloga"), ["naloga"]);
     assert.deepEqual(argvAgenta("gemini", "naloga"), ["-i", "naloga"]);
-    assert.deepEqual(argvAgenta("aider", "naloga"), ["--message", "naloga"]);
+    assert.equal(argvAgenta("aider", "naloga"), null);
   });
 
   it("besediloOdgovora zazna odrezan odgovor pri Claude, Gemini in OpenAI/OpenRouter", () => {

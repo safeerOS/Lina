@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { en, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
+import { en, jezikVmesnika, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
 import { asistentFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn } from "@/lib/lina/functions.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
 import { PRIVZETE_NASTAVITVE_OBVESTIL, odlociObvestilo } from "@/lib/lina/obvestila-odlocitev.ts";
@@ -809,13 +809,21 @@ export function AsistentPanel({
         ) : null}
 
         {/* Hitra dejanja (Mina Companion + Multica vzorec): 1 klik brez nepotrebnega tipkanja */}
-        <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Hitra dejanja">
-          {[
-            { oznaka: "Povzetek dneva", vnos: "Pripravi kratek povzetek današnjega dne (koledar, zapiski in sprejeti klici)." },
-            { oznaka: "Stanje agentov", vnos: "Preveri, kateri agenti so pripravljeni in kakšno je stanje nalog." },
-            { oznaka: "Samostojna naloga", vnos: "Napiši TypeScript modul v ~/Lina-naloge/ z node:test preizkusi: " },
-            { oznaka: "Delovna kopija", vnos: "Ustvari samostojno delovno kopijo projekta " },
-          ].map((h) => (
+        <div className="mt-2 flex flex-wrap gap-1.5" aria-label={jezikVmesnika() === "en" ? "Quick actions" : "Hitra dejanja"}>
+          {(jezikVmesnika() === "en"
+            ? [
+                { oznaka: "Daily summary", vnos: "Prepare a short summary of today (calendar, notes, and answered calls)." },
+                { oznaka: "Agent status", vnos: "Check which agents are ready and the status of tasks." },
+                { oznaka: "Autonomous task", vnos: "Write a TypeScript module with node:test tests: " },
+                { oznaka: "Working copy", vnos: "Create an isolated working copy of project " },
+              ]
+            : [
+                { oznaka: "Povzetek dneva", vnos: "Pripravi kratek povzetek današnjega dne (koledar, zapiski in sprejeti klici)." },
+                { oznaka: "Stanje agentov", vnos: "Preveri, kateri agenti so pripravljeni in kakšno je stanje nalog." },
+                { oznaka: "Samostojna naloga", vnos: "Napiši TypeScript modul z node:test preizkusi: " },
+                { oznaka: "Delovna kopija", vnos: "Ustvari samostojno delovno kopijo projekta " },
+              ]
+          ).map((h) => (
             <button
               key={h.oznaka}
               type="button"

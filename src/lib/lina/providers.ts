@@ -692,7 +692,8 @@ export async function callProvider(input: ProviderCall): Promise<RezultatPonudni
   if (!izidPonudnika.ok) return izidPonudnika;
   const obnovljeno = obnovi(izidPonudnika.text);
   const povratek = izidPonudnika.povratek ? { povratek: izidPonudnika.povratek } : {};
-  return opozorilo ? { ok: true, text: obnovljeno, opozorilo, ...povratek } : { ok: true, text: obnovljeno, ...povratek };
+  const odrezano = izidPonudnika.odrezano ? { odrezano: true as const } : {};
+  return opozorilo ? { ok: true, text: obnovljeno, opozorilo, ...povratek, ...odrezano } : { ok: true, text: obnovljeno, ...povratek, ...odrezano };
 }
 
 /**
