@@ -7,7 +7,10 @@ package si.safeer.lina.protocol
 object AudioWatchdog {
     const val MAX_ATTEMPTS = 3
 
-    /** Po toliko casu brez napake se stevec napak ponastavi (vec kot zagata UplinkPacer.STALL_MS + cakanje 1 s). */
+    /**
+     * Toliko casa mora biti vticnica odprta pred napako, da se stevec napak ponastavi (vec kot zagata UplinkPacer.STALL_MS +
+     * cakanje 1 s). Cas zagate se steje zraven: vticnica, ki dela ~20 s in se nato zatakne, se steje za zdravo.
+     */
     const val HEALTHY_MS = 30_000L
 
     enum class Action { RETRY, STOP }

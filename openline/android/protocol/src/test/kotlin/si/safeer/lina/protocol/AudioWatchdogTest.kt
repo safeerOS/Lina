@@ -50,11 +50,13 @@ class AudioWatchdogTest {
         assertEquals(AudioWatchdog.Action.RETRY, c.onFault(0))
         assertEquals(AudioWatchdog.Action.RETRY, c.onFault(11_000))
         assertEquals(AudioWatchdog.Action.STOP, c.onFault(22_000))
-        // Tudi tik pod mejo zdravega obdobja (zagata 10 s + cakanje 1 s je dalec pod njo).
+        // Vticnica, odprta 1 ms manj od zdravega obdobja, ne ponastavi (slepi pregled 102a: prej brez onOpen, meja ni bila preizkusena).
         val d = AudioWatchdog.FaultCounter()
         d.onFault(0)
-        d.onFault(AudioWatchdog.HEALTHY_MS - 1)
-        assertEquals(AudioWatchdog.Action.STOP, d.onFault(2 * (AudioWatchdog.HEALTHY_MS - 1)))
+        d.onOpen(1_000)
+        assertEquals(AudioWatchdog.Action.RETRY, d.onFault(1_000 + AudioWatchdog.HEALTHY_MS - 1))
+        d.onOpen(40_000)
+        assertEquals(AudioWatchdog.Action.STOP, d.onFault(40_000 + AudioWatchdog.HEALTHY_MS - 1))
         assertTrue(AudioWatchdog.HEALTHY_MS > UplinkPacer.STALL_MS + 1_000)
     }
 }
