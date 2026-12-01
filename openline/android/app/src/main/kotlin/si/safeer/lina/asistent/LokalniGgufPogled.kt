@@ -12,11 +12,13 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import org.json.JSONObject
 import si.safeer.lina.R
 import si.safeer.lina.samostojna.KatalogGguf
 import si.safeer.lina.samostojna.OcenaVelikosti
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Nastavitve > Mozgani > Offline lokalni model (GGUF + RAM varovalo + lokalni motor na 127.0.0.1).
@@ -28,6 +30,7 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
     }
 
     private val glavna = Handler(Looper.getMainLooper())
+    private val preverbaRod = AtomicInteger(0)
     private val en get() = a.resources.configuration.locales[0]?.language == "en"
     private val ramOpis = TextView(a, null, 0, R.style.Gw_Muted)
     private val stanjeMotorja = TextView(a, null, 0, R.style.Gw_Muted)
@@ -60,7 +63,8 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
         kartica.addView(ramOpis, vLp)
         kartica.addView(stikalo, vLp)
         kartica.addView(TextView(a, null, 0, R.style.Gw_Muted).apply {
-            text = if (en) "Local on-device llama.cpp port (127.0.0.1 only):" else "Lokalna vrata motorja llama.cpp na telefonu (samo 127.0.0.1):"
+            text = if (en) "Local on-device llama.cpp port (127.0.0.1 only; external llama-server uses the model it loaded, imported .gguf files are verified in Lina's private storage):"
+            else "Lokalna vrata motorja llama.cpp na telefonu (samo 127.0.0.1; zunanji llama-server uporablja svoj naloženi model, uvožene .gguf datoteke pa se preverijo v zasebni shrambi Line):"
         }, vLp)
         kartica.addView(vrataVnos, vLp)
 
@@ -119,23 +123,44 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
         val v = vrataVnos.text.toString().trim().toIntOrNull()?.coerceIn(1024, 65535) ?: LokalniGgufShramba.PRIVZETA_VRATA
         LokalniGgufShramba.nastaviVrata(a, v)
         vrataVnos.setText(v.toString())
-        stanjeMotorja.text = if (en) "Checking 127.0.0.1:$v ..." else "Preverjam 127.0.0.1:$v ..."
+        val rod = preverbaRod.incrementAndGet()
+        val jeEn = en
+        stanjeMotorja.text = if (jeEn) "Checking 127.0.0.1:$v ..." else "Preverjam 127.0.0.1:$v ..."
         Thread({
-            val ok = runCatching {
-                val c = URL("http://127.0.0.1:$v/v1/models").openConnection() as HttpURLConnection
-                c.connectTimeout = 2_000
-                c.readTimeout = 2_000
-                c.requestMethod = "GET"
-                val koda = c.responseCode
-                c.disconnect()
-                koda in 200..299
-            }.getOrDefault(false)
+            val (ok, zaznanModel) = runCatching {
+                var c: HttpURLConnection? = null
+                try {
+                    c = (URL("http://127.0.0.1:$v/v1/models").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 2_000
+                        readTimeout = 2_000
+                        requestMethod = "GET"
+                    }
+                    val koda = c.responseCode
+                    if (koda !in 200..299) return@runCatching false to null
+                    val telo = runCatching {
+                        c.inputStream.bufferedReader().use { r ->
+                            val buf = CharArray(16 * 1024)
+                            val n = r.read(buf)
+                            if (n > 0) String(buf, 0, n) else ""
+                        }
+                    }.getOrDefault("")
+                    val modelId = runCatching {
+                        JSONObject(telo).optJSONArray("data")?.optJSONObject(0)?.optString("id")?.trim()?.takeIf { it.isNotEmpty() }
+                    }.getOrNull()
+                    true to modelId
+                } finally {
+                    c?.disconnect()
+                }
+            }.getOrDefault(false to null)
             glavna.post {
-                if (!a.isFinishing && !a.isDestroyed) {
+                if (preverbaRod.get() == rod && !a.isFinishing && !a.isDestroyed) {
+                    if (ok && zaznanModel != null) LokalniGgufShramba.nastaviIzbraniModel(a, zaznanModel)
                     stanjeMotorja.text = if (ok) {
-                        if (en) "Local offline engine is ready on 127.0.0.1:$v." else "Lokalni offline motor je pripravljen na 127.0.0.1:$v."
+                        val opisModela = zaznanModel?.let { " ($it)" } ?: ""
+                        if (jeEn) "Local offline engine is ready on 127.0.0.1:$v$opisModela."
+                        else "Lokalni offline motor je pripravljen na 127.0.0.1:$v$opisModela."
                     } else {
-                        if (en) "No local engine responding on 127.0.0.1:$v (start llama-server / PocketPal on port $v)."
+                        if (jeEn) "No local engine responding on 127.0.0.1:$v (start llama-server / PocketPal on port $v)."
                         else "Na 127.0.0.1:$v ni odziva lokalnega motorja (zaženi llama-server na vratih $v)."
                     }
                 }

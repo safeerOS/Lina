@@ -61,7 +61,7 @@ class DrugiPonudnikiTest {
         assertEquals("https://api.anthropic.com/v1/messages", p.url)
         assertEquals("sk-ant-1", p.glave["x-api-key"])
         assertEquals("2023-06-01", p.glave["anthropic-version"])
-        assertTrue(p.telo.contains("\"system\":\"nav\"") && p.telo.contains("\"max_tokens\":1024"))
+        assertTrue(p.telo.contains("\"system\":\"nav\"") && p.telo.contains("\"max_tokens\":4096"))
     }
 
     @Test

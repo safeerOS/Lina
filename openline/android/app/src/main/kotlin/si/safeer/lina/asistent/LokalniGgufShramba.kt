@@ -81,8 +81,14 @@ object LokalniGgufShramba {
         }
         val cistoIme = ime.replace(Regex("[^A-Za-z0-9._-]"), "_").let { if (it.endsWith(".gguf", ignoreCase = true)) it else "$it.gguf" }
         val profil = ramProfil(c)
+        val maxDovoljenoMb = (profil.varnaMejaModelaMb * 125L) / 100L
+        if (maxDovoljenoMb <= 0L) {
+            return if (en) "Not enough free RAM (${profil.prostoMb} MB) to safely import a local GGUF model."
+            else "Trenutno ni dovolj prostega RAM (${profil.prostoMb} MB) za varen uvoz lokalnega GGUF modela."
+        }
+        val maxDovoljenoBajtov = maxDovoljenoMb * 1024L * 1024L
         if (velikost > 0L) {
-            val mb = velikost / (1024L * 1024L)
+            val mb = (velikost + (1024L * 1024L) - 1L) / (1024L * 1024L)
             if (RamVarovalo.oceniModel(mb, profil) == OcenaVelikosti.PREVELIKO) {
                 return if (en) "Model ($mb MB) exceeds the safe RAM limit (${profil.varnaMejaModelaMb} MB) for this device."
                 else "Model ($mb MB) presega varno mejo RAM (${profil.varnaMejaModelaMb} MB) za to napravo (tveganje za prekinitev klicev)."
@@ -94,16 +100,39 @@ object LokalniGgufShramba {
             return if (en) "Selected file is not a valid GGUF model (missing GGUF header)."
             else "Izbrana datoteka ni veljaven GGUF model (manjka glava GGUF)."
         }
-        val cilj = File(mapaGguf(c), cistoIme)
+        val mapa = mapaGguf(c)
+        val cilj = File(mapa, cistoIme)
+        val zacasna = File(mapa, "$cistoIme.${System.nanoTime()}.tmp")
+        var prevelika = false
         return runCatching {
+            var skupajBajtov = 0L
             cr.openInputStream(uri)?.use { vhod ->
-                cilj.outputStream().use { izhod -> vhod.copyTo(izhod, bufferSize = 64 * 1024) }
+                zacasna.outputStream().use { izhod ->
+                    val medpomnilnik = ByteArray(64 * 1024)
+                    while (true) {
+                        val prebrano = vhod.read(medpomnilnik)
+                        if (prebrano < 0) break
+                        skupajBajtov += prebrano
+                        if (skupajBajtov > maxDovoljenoBajtov) {
+                            prevelika = true
+                            error("prevelika")
+                        }
+                        izhod.write(medpomnilnik, 0, prebrano)
+                    }
+                    izhod.flush()
+                }
             } ?: error("ni toka")
-            nastaviIzbraniModel(c, cistoIme.removeSuffix(".gguf"))
+            if (skupajBajtov < 4L) error("prazna")
+            if (!zacasna.renameTo(cilj)) error("preimenovanje")
             null
         }.getOrElse {
-            runCatching { cilj.delete() }
-            if (en) "Import failed: ${it.javaClass.simpleName}" else "Uvoz ni uspel: ${it.javaClass.simpleName}"
+            runCatching { zacasna.delete() }
+            if (prevelika) {
+                if (en) "Model exceeds the safe RAM limit (${profil.varnaMejaModelaMb} MB) during import."
+                else "Model med uvozom presega varno mejo RAM (${profil.varnaMejaModelaMb} MB) za to napravo."
+            } else {
+                if (en) "Import failed: ${it.javaClass.simpleName}" else "Uvoz ni uspel: ${it.javaClass.simpleName}"
+            }
         }
     }
 }

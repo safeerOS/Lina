@@ -63,4 +63,46 @@ class LokalniGgufTest {
             .poslji(listOf(Sporocilo("user", "Zdravo")), "")
         assertIs<Rezultat.Napaka>(r3)
     }
+
+    @Test
+    fun ramVarovaloStrogoOmejiZProstimRamTudiNa12GbNapravi() {
+        val zasedenS25 = RamVarovalo.izracunaj(skupajRamMb = 12_288L, prostoRamMb = 2_500L, jedraCpu = 8)
+        assertEquals(452L, zasedenS25.varnaMejaModelaMb)
+        assertEquals(OcenaVelikosti.PREVELIKO, RamVarovalo.oceniModel(2_550L, zasedenS25))
+
+        val kriticnoMalo = RamVarovalo.izracunaj(skupajRamMb = 12_288L, prostoRamMb = 1_500L, jedraCpu = 8)
+        assertEquals(0L, kriticnoMalo.varnaMejaModelaMb)
+        assertEquals(OcenaVelikosti.PREVELIKO, RamVarovalo.oceniModel(1_050L, kriticnoMalo))
+    }
+
+    @Test
+    fun offlinePreklopNeZavrziPriponkInNeDodaNogePredNadaljevanjem() {
+        val slika = Priponka("test.jpg", "image/jpeg", "AAAA", VrstaPriponke.SLIKA)
+        val lokalniDirekt = LokalniMotorOdjemalec(vrata = { 8080 })
+        val napakaPriponka = lokalniDirekt.poslji(listOf(Sporocilo("user", "Kaj je na sliki?", listOf(slika))), "")
+        assertIs<Rezultat.Napaka>(napakaPriponka)
+
+        var lokalniKlican = false
+        val lokalni = object : PonudnikOdjemalec {
+            override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat {
+                lokalniKlican = true
+                return Rezultat.Besedilo("Prvi del odgovora", odrezano = true)
+            }
+        }
+        val brezInterneta = object : PonudnikOdjemalec {
+            override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat =
+                Rezultat.Napaka(null, "UnknownHostException")
+        }
+
+        val rPriponka = OfflineRezervaOdjemalec(brezInterneta, lokalni, vklopljen = { true })
+            .poslji(listOf(Sporocilo("user", "Preberi sliko", listOf(slika))), "")
+        assertIs<Rezultat.Napaka>(rPriponka)
+        assertFalse(lokalniKlican)
+
+        val rOdrezano = OfflineRezervaOdjemalec(brezInterneta, lokalni, vklopljen = { true }, imeLokalnega = { "Gemma 3 4B" })
+            .poslji(listOf(Sporocilo("user", "Dolg odgovor")), "")
+        assertIs<Rezultat.Besedilo>(rOdrezano)
+        assertTrue(rOdrezano.odrezano)
+        assertEquals("Prvi del odgovora", rOdrezano.besedilo)
+    }
 }

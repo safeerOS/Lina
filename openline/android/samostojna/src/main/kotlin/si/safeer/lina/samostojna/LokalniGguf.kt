@@ -48,14 +48,15 @@ object RamVarovalo {
     fun izracunaj(skupajRamMb: Long, prostoRamMb: Long, jedraCpu: Int): RamProfil {
         val skupaj = skupajRamMb.coerceAtLeast(1_024L)
         val prosto = prostoRamMb.coerceIn(0L, skupaj)
-        // Na 12 GB S25: (12288 * 0.30) = ~3686 MB, omejeno tudi s prostim RAM minus rezerva za sistem in klice.
+        // Na 12 GB S25: (12288 * 0.30) = ~3686 MB, strogo omejeno tudi s prostim RAM minus rezerva za sistem in klice.
         val izSkupnega = (skupaj * 30L) / 100L
         val izProstega = (prosto - REZERVA_SISTEMA_MB).coerceAtLeast(0L)
-        val varna = when {
-            skupaj >= 10_000L -> minOf(MAX_VARNA_MEJA_MB, maxOf(2_800L, minOf(izSkupnega, if (izProstega > 0) izProstega else izSkupnega)))
+        val mejaPoSkupnem = when {
+            skupaj >= 10_000L -> minOf(MAX_VARNA_MEJA_MB, izSkupnega)
             skupaj >= 7_000L -> minOf(2_200L, izSkupnega)
             else -> minOf(1_200L, izSkupnega).coerceAtLeast(MIN_VARNA_MEJA_MB)
         }
+        val varna = minOf(mejaPoSkupnem, izProstega)
         val razred = when {
             varna >= 2_600L -> "3B–4B Q4_K_M"
             varna >= 1_600L -> "1.5B–3B Q4_K_M"
@@ -163,6 +164,9 @@ class LokalniMotorOdjemalec(
     }.toString()
 
     override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat {
+        if (zgodovina.any { it.priponke.isNotEmpty() }) {
+            return Rezultat.Napaka(null, "Lokalni offline model ne podpira priponk (slike/PDF).")
+        }
         val v = vrata()
         if (!veljavnaVrata(v)) return Rezultat.Napaka(null, "Neveljavna lokalna vrata")
         val url = "http://127.0.0.1:$v/v1/chat/completions"
@@ -199,12 +203,13 @@ class OfflineRezervaOdjemalec(
 
     override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat {
         val r = glavni.poslji(zgodovina, sistemsko)
-        // Samo ob omreznem izpadu (koda == null, ne 401/403/402/429) in vklopljenem offline preklopu poskusimo lokalni motor.
-        if (r is Rezultat.Napaka && r.koda == null && vklopljen()) {
+        // Samo ob omreznem izpadu (koda == null, ne 401/403/402/429), brez priponk in ob vklopljenem offline preklopu poskusimo lokalni motor.
+        if (r is Rezultat.Napaka && r.koda == null && vklopljen() && zgodovina.none { it.priponke.isNotEmpty() }) {
             val l = lokalni.poslji(zgodovina, sistemsko)
             if (l is Rezultat.Besedilo) {
+                if (l.odrezano) return l
                 val oznaka = if (en()) "\n\n(Answered offline by local model: ${imeLokalnega()}.)" else "\n\n(Odgovoril lokalni offline model: ${imeLokalnega()}.)"
-                return Rezultat.Besedilo(l.besedilo + oznaka, odrezano = l.odrezano)
+                return Rezultat.Besedilo(l.besedilo + oznaka, odrezano = false)
             }
         }
         return r
