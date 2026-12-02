@@ -324,9 +324,33 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
         sporocilo: "Za programiranje izberite primerne možgane (Gemini, OpenRouter ali OmniRoute) v Nastavitvah.",
       };
     }
+    const zakrito = zakrijZaModel(sporocila);
+    if (pripet) return callProviderZOrodji(pripet, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
+    const nadaljevanje = sporocila.some((s) => s.vloga === "asistent");
+    // Ob rucno izbranem ponudniku (npr. OmniRoute 503) orkestrator v prvem obratu samodejno preklopi na naslednji delujoc
+    // dovoljeni ponudnik iz verige asistentke (npr. Vertex/Gemini ali OpenRouter), namesto da takoj pade na prvem 503.
+    if (!nadaljevanje && !izbrani) {
+      const { verigaAsistentke } = await import("./preklop-ponudnikov.server.ts");
+      const vsi = await verigaAsistentke(dir, brain, { zaupno: true }).catch(() => [brain]);
+      const kandidati = [brain, ...vsi.filter((k) => k.provider !== brain.provider || k.model !== brain.model)]
+        .filter((k) => DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(k.provider));
+      let zadnji: Awaited<ReturnType<typeof callProviderZOrodji>> | null = null;
+      for (const k of kandidati) {
+        const res = await callProviderZOrodji(k, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
+        if (res.ok) {
+          pripet = k;
+          uc?.naMozgane(`${k.provider}|${k.model}`);
+          return res;
+        }
+        zadnji = res;
+        if (res.vzrok === "meja-porabe") return res;
+      }
+      if (zadnji) return zadnji;
+    }
+    pripet = brain;
     uc?.naMozgane(`${brain.provider}|${brain.model}`);
     // naloga 41: callProviderZOrodji nima izhodnega filtra (callProvider ga ima) - skrivnosti ne gredo v oblak
-    return callProviderZOrodji(brain, zakrijZaModel(sporocila), orodja, { ...moznosti, vsebinaKlica: false });
+    return callProviderZOrodji(brain, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
   };
 }
 

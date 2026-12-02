@@ -88,7 +88,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
       for (const d of stanje.dogodki) {
         if (d.st > zadnjiStDogodka) {
           zadnjiStDogodka = d.st;
-          if (d.vrsta === "nacrt" || d.vrsta === "vmesno" || d.vrsta === "izid-orodja" || d.vrsta === "korak-zacet") {
+          if (d.vrsta === "nacrt" || d.vrsta === "vmesno" || d.vrsta === "izid-orodja" || d.vrsta === "korak-zacet" || d.vrsta === "napaka") {
             naDogodek({ vrsta: "stanje", besedilo: d.besedilo });
           }
         }
@@ -129,7 +129,11 @@ export class IzvajalecOrkestrator implements Izvajalec {
       if (stanje.faza === "koncano" || stanje.faza === "ustavljeno" || stanje.faza === "napaka") {
         if (zapis.casovnik) clearInterval(zapis.casovnik);
         const ok = stanje.faza === "koncano";
-        const besedilo = stanje.odgovor || (ok ? "Avtonomni cikel programiranja uspešno zaključen." : `Naloga zaključena: ${stanje.faza}. ${stanje.razlog ?? ""}`);
+        const zadnjaNapaka = [...stanje.dogodki].reverse().find((d) => d.vrsta === "napaka" && d.besedilo)?.besedilo;
+        const razlog = stanje.razlog && stanje.razlog !== stanje.faza ? ` (${stanje.razlog})` : "";
+        const besedilo = stanje.odgovor || (ok
+          ? "Avtonomni cikel programiranja uspešno zaključen."
+          : (zadnjaNapaka || `Naloga zaključena: ${stanje.faza}${razlog}.`));
         naDogodek({ vrsta: "izid", ok, besedilo });
         this.aktivne.delete(naloga.id);
       }
