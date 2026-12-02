@@ -76,6 +76,8 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
     var naVprasanje: ((String, String, String) -> Unit)? = null
     /** Klic ob uspesnem izidu naloge (glavna nit): id, besedilo naloge, izid - Lina ga pregleda (23. 11. 2026, tocka (c)). */
     var naIzid: ((String, String, String) -> Unit)? = null
+    /** Lina 0.2.26: tekoči pregledni povzetki in končni izid naloge računalnika gredo neposredno v Pogovor. */
+    var naSporociloVPogovor: ((String) -> Unit)? = null
     private val noveKode = java.util.concurrent.LinkedBlockingQueue<String>()
     @Volatile private var poizvedovalec: Thread? = null
     @Volatile private var ustavljen = false
@@ -755,7 +757,13 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
         var zaPregled: DogodekLine.Izid? = null
         for (d in dogodki) when (d) {
             is DogodekLine.Stanje -> {
-                dodaj(d.besedilo)
+                val b = d.besedilo.trim()
+                val jeSum = Regex("""^(?:Klic modela \d+|kernel_preberi|porocaj_vmesno|Naloga sprejeta\.|uspeh:\s*Sporoceno lastniku\.)$""").matches(b)
+                if (!jeSum) {
+                    dodaj(b)
+                    if (b.contains("Potrditev sprejeta", ignoreCase = true)) odprta = null
+                    naSporociloVPogovor?.invoke("💻 $b")
+                }
                 if (si.safeer.lina.samostojna.SamodejniOdgovor.jeVprasanje(d.besedilo, d.vprasanje)) cakaOdgovor = true
                 else if (d.odgovor) cakaOdgovor = false
             }
@@ -768,7 +776,11 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
                 }
                 odprta = d
             }
-            is DogodekLine.Izid -> { izid = d; cakaOdgovor = false; dodaj(d.besedilo); zaPregled = d.takeIf { it.ok } }
+            is DogodekLine.Izid -> {
+                izid = d; cakaOdgovor = false; dodaj(d.besedilo); zaPregled = d.takeIf { it.ok }
+                val predpona = if (d.ok) "✅ Računalnik je končal:\n" else "⚠️ Računalnik:\n"
+                naSporociloVPogovor?.invoke(predpona + d.besedilo)
+            }
         }
         if (koncano) { nalogaId = null; odprta = null; cakaOdgovor = false; spremljana = id }
         if (zadnje != null && cakaOdgovor) naVprasanje?.invoke(id, nalogaBesedilo.orEmpty(), zadnje.besedilo)

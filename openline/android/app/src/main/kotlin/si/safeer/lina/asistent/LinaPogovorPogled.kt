@@ -379,6 +379,17 @@ class LinaPogovorPogled(
         }
     }
 
+    /** Glavna nit: pregledno sporočilo o poteku ali zaključku naloge na računalniku neposredno v Pogovoru (0.2.26). */
+    fun dodajObvestiloRacunalnika(besedilo: String) {
+        if (a.isFinishing || a.isDestroyed) return
+        val c = besedilo.trim()
+        if (c.isEmpty() || sporocila.lastOrNull()?.second == c) return
+        sporocila += true to c
+        if (sporocila.size > NAJVEC_PRIKAZANIH) sporocila.removeAt(0)
+        prisilnoNaDno = true
+        osvezi()
+    }
+
     /** Pogovor je na voljo (ponudnik ima kljuc ali prijavo): takrat je vrstica za vnos vidna v zavihku Lina. */
     fun imaKlepet(): Boolean = klepetBlok.visibility == View.VISIBLE
 
