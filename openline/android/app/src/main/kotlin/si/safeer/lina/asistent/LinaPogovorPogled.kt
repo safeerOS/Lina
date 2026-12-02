@@ -486,12 +486,7 @@ class LinaPogovorPogled(
             imeModela = { LokalniGgufShramba.izbraniModel(a) },
             prenos = prenos,
         )
-        val vgrajeniLokalni = VgrajeniLlamaMotor.odjemalec(a)
-        val lokalni = object : si.safeer.lina.samostojna.PonudnikOdjemalec {
-            override fun poslji(zgodovina: List<si.safeer.lina.samostojna.Sporocilo>, sistemsko: String): si.safeer.lina.samostojna.Rezultat =
-                if (LokalniGgufShramba.vgrajeniMotorDovoljen(a)) vgrajeniLokalni.poslji(zgodovina, sistemsko)
-                else loopbackLokalni.poslji(zgodovina, sistemsko)
-        }
+        val lokalni = VgrajeniLlamaMotor.izbirniOdjemalec(a, loopbackLokalni)
         val zOffline = si.safeer.lina.samostojna.OfflineRezervaOdjemalec(
             glavni = osnovni,
             lokalni = lokalni,

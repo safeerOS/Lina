@@ -61,6 +61,16 @@ object VgrajeniLlamaMotor {
         }
     }
 
+    /** Dinamicni lokalni odjemalec: ce je vgrajeni llama.cpp vklopljen, uporabi njega, sicer loopback rezervo. */
+    fun izbirniOdjemalec(c: Context, rezervni: PonudnikOdjemalec): PonudnikOdjemalec {
+        val vgrajeni = odjemalec(c)
+        return object : PonudnikOdjemalec {
+            override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat =
+                if (LokalniGgufShramba.vgrajeniMotorDovoljen(c)) vgrajeni.poslji(zgodovina, sistemsko)
+                else rezervni.poslji(zgodovina, sistemsko)
+        }
+    }
+
     private fun izvedi(c: Context, datoteka: File, zgodovina: List<Sporocilo>, sistemsko: String): Rezultat = synchronized(zaklep) {
         if (!LokalniGgufShramba.vgrajeniMotorDovoljen(c)) {
             sprosti()
