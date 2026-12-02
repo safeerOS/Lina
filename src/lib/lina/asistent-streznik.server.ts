@@ -834,10 +834,14 @@ export class AsistentStreznik {
     const rez = { posiljatelj: posiljatelj as string, ustavi: null as Dokaz | null, izid: Promise.resolve() };
     this.zacenja.set(id, rez);
     rez.izid = (async () => {
-      // Samostojno programiranje Line brez Claude Code (tudi ko naloga pride s telefona prek LAN ali Global Linka):
-      // ce besedilo naroca programiranje/gradnjo in NE zahteva izrecno Claude Code, Lina izvede nalogo sama v peskovniku.
-      const samostojna = !/\bclaude\s*code\b/i.test(besedilo) ? zaznajProgramerskoNalogo(besedilo) : null;
-      if (samostojna) {
+      // Samostojno delovanje Line brez Claude Code (tudi ko naloga pride s telefona prek LAN ali Global Linka):
+      // 1) ce besedilo naroca programiranje/gradnjo brez Claude Code -> Lina izvede v svojem peskovniku,
+      // 2) ce besedilo naroca nacrt/analizo/odgovor brez Claude Code (npr. "sama", "brez claude", "pripravi nacrt") -> Lina odgovori sama.
+      const zahtevaClaude = /\bclaude\s*code\b/i.test(besedilo);
+      const samostojna = !zahtevaClaude ? zaznajProgramerskoNalogo(besedilo) : null;
+      const samostojnaAnaliza = !zahtevaClaude && !samostojna &&
+        /\b(sama|brez\s+claude|lina\s+sama|pripravi\s+na[cč]rt|naredi\s+na[cč]rt|predlagaj|analiziraj|preveri\s+povezav|oceni)\b/i.test(besedilo);
+      if (samostojna || samostojnaAnaliza) {
         if (rez.ustavi) throw obstaja();
         const nacrtMoz = await nacrtMozganov(this.m.root, { besedilo }, { zaupno: false }).catch(() => null);
         const osnovni = (await pogovorBrain(this.m.root).catch(() => null)) ?? (await activeBrain(this.m.root).catch(() => null));
@@ -848,26 +852,35 @@ export class AsistentStreznik {
         if (veriga.length > 0) {
           const n: NalogaTelefona = { posiljatelj: posiljatelj as string, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() };
           this.naloge.set(id, n);
-          const zacetek = await zacniProgramerskoNalogo(
-            this.m.root,
-            besedilo,
-            samostojna,
-            {
-              model: async (system, text) => {
-                let zadnjaNapaka = "ni ponudnika";
-                for (const b of veriga) {
-                  const r = await callProvider({ ...b, system, text, maxTokens: 4096, najvecZnakov: 16_000, najvecVhoda: 24_000, timeoutMs: 90_000, vsebinaKlica: false });
-                  if (r.ok) return { ok: true as const, text: hideSecret(r.text, b.key) };
-                  zadnjaNapaka = hideSecret(r.sporocilo, b.key);
-                }
-                return { ok: false as const, sporocilo: zadnjaNapaka };
+          const pokliciVerigo = async (system: string, text: string) => {
+            let zadnjaNapaka = "ni ponudnika";
+            for (const b of veriga) {
+              const r = await callProvider({ ...b, system, text, maxTokens: 4096, najvecZnakov: 16_000, najvecVhoda: 24_000, timeoutMs: 90_000, vsebinaKlica: false });
+              if (r.ok) return { ok: true as const, text: hideSecret(r.text, b.key) };
+              zadnjaNapaka = hideSecret(r.sporocilo, b.key);
+            }
+            return { ok: false as const, sporocilo: zadnjaNapaka };
+          };
+          if (samostojna) {
+            const zacetek = await zacniProgramerskoNalogo(
+              this.m.root,
+              besedilo,
+              samostojna,
+              { model: pokliciVerigo },
+              async (izidBesedilo) => {
+                this.dogodek(id, { vrsta: "izid", ok: /uspelo je \d+ od \d+/i.test(izidBesedilo), besedilo: izidBesedilo });
               },
-            },
-            async (izidBesedilo) => {
-              this.dogodek(id, { vrsta: "izid", ok: /uspelo je \d+ od \d+/i.test(izidBesedilo), besedilo: izidBesedilo });
-            },
-          );
-          this.dogodek(id, { vrsta: "stanje", besedilo: zacetek });
+            );
+            this.dogodek(id, { vrsta: "stanje", besedilo: zacetek });
+          } else {
+            this.dogodek(id, { vrsta: "stanje", besedilo: "Nalogo izvajam sama na računalniku brez Claude Code ..." });
+            void pokliciVerigo(
+              "Si Lina, osebna AI asistentka na računalniku lastnika. Nalogo si prejela s telefona prek Global Linka. Odgovori jedrnato, konkretno in v celoti v slovenščini.",
+              besedilo,
+            ).then((r) => {
+              this.dogodek(id, { vrsta: "izid", ok: r.ok, besedilo: r.ok ? r.text : `Napaka pri izvedbi: ${r.sporocilo}` });
+            });
+          }
           return;
         }
       }
