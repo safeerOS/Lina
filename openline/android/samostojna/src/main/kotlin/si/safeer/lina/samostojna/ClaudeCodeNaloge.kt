@@ -83,6 +83,18 @@ object SamostojnaNaloga {
     private val POT_WINDOWS = Regex("(?<![\\w])[A-Za-z]:\\\\[^\\s,;\"'»«„“”]+")
     // brez IGNORE_CASE: \\p{Lu} mora ostati velika crka
     private val IME_MAPE_GOLO = Regex("(?:[Mm]ap[aoie]\\w*|[Pp]rojekt\\w*)\\s+([\\p{L}\\d]+(?:[-_][\\p{L}\\d]+)+|\\p{L}+\\p{Lu}[\\p{L}\\d]*)")
+    /** Uporabnik izrecno prosi, naj racunalnik ustvari novo / svojo delovno mapo -> ne sprasuj po obstojeci poti. */
+    private val NOVA_MAPA_ZAHTEVA = Regex(
+        "(?:ustvar\\p{L}*|nared\\p{L}*|priprav\\p{L}*|odpr\\p{L}*)\\s+(?:[\\p{L}]+\\s+){0,3}(?:nov[aoeu]?|svoj[aoeu]?|delovn[aoeu]?|samostojn[aoeu]?)\\s+(?:delovn[aoeu]?\\s+)?map|" +
+            "(?:v\\s+)?(?:nov[io]|svoj[io]|samostojn[io])\\s+(?:delovn[io]\\s+)?map|" +
+            "\\b(?:create|make|new)\\s+(?:a\\s+|its\\s+own\\s+)?(?:working\\s+)?(?:folder|directory)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    /** Uporabnik potrdi predlagano mapo (npr. »Da lahko uporabi to mapo«, »Da«, »OK«) -> prepreci zanko ponovnega sprasevanja. */
+    private val POTRDITEV_MAPE = Regex(
+        "^(?:da|ja|ok|okej|v\\s+redu|lahko|potrjujem|potrdi|kar|se\\s+strinjam|uporabi|yes|sure|go\\s+ahead)\\b",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** Prva pot ali ime mape iz naloge, ki je ni v [viri] (besedila uporabnika in zapiski); podpot omenjene poti velja. */
     internal fun neznanaMapa(naloga: String, viri: List<String>): String? {
@@ -100,9 +112,16 @@ object SamostojnaNaloga {
         val kljucne = besede(n)
         val zePovezave = POVEZAVA.findAll(n).map { it.value }.toSet()
 
-        // 0. Naloga 11 (06:49: izmisljena mapa »Lina-Project«): pot ali ime mape mora priti od uporabnika (pogovor) ali iz zapiskov.
-        neznanaMapa(n.replace(POVEZAVA, " "), pogovor.filter { it.vloga == "user" }.map { it.besedilo } + zapiski)?.let {
-            return Izid.Manjka("V nalogi je mapa »$it«, ki je v najinem pogovoru in zapiskih ne najdem. Katera je prava pot projekta na računalniku? Povej jo, pa nalogo pripravim.")
+        // 0. Preverba mape: ce uporabnik zeli novo/svojo delovno mapo, racunalnik jo ustvari sam (brez vprasanj).
+        // Ce je uporabnik pravkar potrdil predlagano mapo (»Da, lahko uporabi to mapo«), se uposteva tudi zadnji predlog Line.
+        val uporabnikSporocila = pogovor.filter { it.vloga == "user" }.map { it.besedilo }
+        val zeliNovoMapo = uporabnikSporocila.takeLast(3).any { NOVA_MAPA_ZAHTEVA.containsMatchIn(it) }
+        val potrdilZadnjo = uporabnikSporocila.lastOrNull()?.trim()?.let { POTRDITEV_MAPE.containsMatchIn(it) } == true
+        val predhodniModel = if (potrdilZadnjo) pogovor.lastOrNull { it.vloga == "model" }?.besedilo?.let { listOf(it) } ?: emptyList() else emptyList()
+        if (!zeliNovoMapo) {
+            neznanaMapa(n.replace(POVEZAVA, " "), uporabnikSporocila + predhodniModel + zapiski)?.let {
+                return Izid.Manjka("Za nalogo je predlagana mapa »$it«, ki je še nimam zapisane. Odgovori z »da«, če naj jo računalnik uporabi (ali ustvari novo delovno mapo), ali pa napiši drugo ime mape.")
+            }
         }
 
         // 1. Povezave: tiste, ki jih naloga omenja (beseda iz naloge v naslovu) ali vse, ce se naloga sklicuje na povezavo.
