@@ -124,6 +124,24 @@ class LinaPogovorPogled(
     init {
         a.findViewById<Button>(R.id.assistantBackToAssistant).setOnClickListener { nazaj() }
         klepetPosli.setOnClickListener { poslji() }
+        // Optimizacija pisanja (0.2.25): fiksna visina v XML + sprememba visine SAMO, ko se dejansko spremeni stevilo vrstic (3..6),
+        // da vsaka vtipkana crka ne sproza requestLayout() nad celotnim ScrollView-om.
+        var zadnjeVrstice = 2
+        klepetVnos.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val vrstic = klepetVnos.lineCount.coerceIn(2, 6)
+                if (vrstic == zadnjeVrstice) return
+                zadnjeVrstice = vrstic
+                val novaVisina = dp(44 + vrstic * 22).coerceIn(dp(84), dp(184))
+                val lp = klepetVnos.layoutParams
+                if (lp != null && lp.height != novaVisina) {
+                    lp.height = novaVisina
+                    klepetVnos.layoutParams = lp
+                }
+            }
+        })
         a.findViewById<View>(R.id.assistantChatMic).setOnClickListener { govori() }
         a.findViewById<View>(R.id.assistantChatAttach).setOnClickListener { izberiPriponke() }
         a.findViewById<View>(R.id.assistantChatPhoto).setOnClickListener { fotografiraj() }
@@ -312,7 +330,13 @@ class LinaPogovorPogled(
         posljiBesedilo(prikaz, vnos, binarne, dodatek = dodatekZaPonovitev, nezaupano = nezaupanoZaPonovitev)
     }
 
+    private var zadnjiPodpisSporocil: Int = 0
+    private var zapiskiPrvicOsvezeni = false
+
     private fun narisiSporocila() {
+        val podpis = (sporocila.size * 31 + (sporocila.lastOrNull()?.hashCode() ?: 0)) * 31 + (if (napakaZaPonovitev != null) 1 else 0)
+        if (podpis == zadnjiPodpisSporocil && klepetDnevnik.childCount > 0) return
+        zadnjiPodpisSporocil = podpis
         val doDna = prisilnoNaDno || jeNaDnu()
         prisilnoNaDno = false
         klepetDnevnik.removeAllViews()
@@ -322,7 +346,9 @@ class LinaPogovorPogled(
             val prikazano = if (jeLina) si.safeer.lina.samostojna.besediloBrezMarkdowna(besedilo) else besedilo
             klepetDnevnik.addView(TextView(a, null, 0, R.style.Gw_Body).apply {
                 text = prikazano
-                setTextIsSelectable(true)
+                // Brez setTextIsSelectable(true) na 60 mehurckih (ustvari 60 tezkih Editorjev in povzroca zastoje pri pisanju);
+                // dolg pritisk kopira takoj, pod odgovorom Line pa je tudi gumb Kopiraj.
+                setOnLongClickListener { kopiraj(besedilo); true }
                 background = a.getDrawable(if (jeLina) R.drawable.bg_bubble_lina else R.drawable.bg_bubble_jaz)
                 if (!jeLina) setTextColor(0xFFFFFFFF.toInt())
                 setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -357,20 +383,23 @@ class LinaPogovorPogled(
     fun imaKlepet(): Boolean = klepetBlok.visibility == View.VISIBLE
 
     fun osvezi() {
-        val imaKljuc = imaDostop()
-        val ponudnik = SkupniKljuci.aktivniPonudnik(a)
-        info.text = a.getString(R.string.local_info)
+        val novInfo = a.getString(R.string.local_info)
+        if (info.text.toString() != novInfo) info.text = novInfo
         naloziZgodovino()
-        klepetBlok.visibility = View.VISIBLE
+        if (klepetBlok.visibility != View.VISIBLE) klepetBlok.visibility = View.VISIBLE
         // Prazno stanje samo pred prvim sporocilom.
-        klepetPrazno.visibility = if (sporocila.isEmpty()) View.VISIBLE else View.GONE
-        klepetPredlogi.visibility = View.VISIBLE
-        namig.visibility = View.GONE
+        val praznoVis = if (sporocila.isEmpty()) View.VISIBLE else View.GONE
+        if (klepetPrazno.visibility != praznoVis) klepetPrazno.visibility = praznoVis
+        if (klepetPredlogi.visibility != View.VISIBLE) klepetPredlogi.visibility = View.VISIBLE
+        if (namig.visibility != View.GONE) namig.visibility = View.GONE
         narisiSporocila()
         klepetPosli.isEnabled = !caka
-        nastavitveKljuci.osvezi()
-        osveziZapiske()
-        osveziIzvoz()
+        if (!zapiskiPrvicOsvezeni || !klepetBlok.isShown) {
+            zapiskiPrvicOsvezeni = true
+            nastavitveKljuci.osvezi()
+            osveziZapiske()
+            osveziIzvoz()
+        }
     }
 
     private fun shraniZapiske(novi: List<Zapisek>) {
@@ -852,6 +881,11 @@ class LinaPogovorPogled(
                     // T7 (pregled 1915): naloga iz nezaupane seje gre racunalniku sele po lastnikovi potrditvi.
                     is Odgovor.NalogaRacunalniku ->
                         if (asist.zadnjiObratPoOrodjih) { potrdiNalogoRacunalniku(asist, odgovor.besedilo); a.getString(R.string.local_task_proposed, odgovor.besedilo) }
+                        else if (zahtevaPotrditevNaloge(vnos)) {
+                            potrdiNalogoRacunalniku(asist, odgovor.besedilo, zZahtevoLastnika = true)
+                            if (a.resources.configuration.locales[0]?.language == "en") "Confirm sending this task to your computer:\n${odgovor.besedilo}"
+                            else "Potrdi pošiljanje te naloge računalniku:\n${odgovor.besedilo}"
+                        }
                         else { predajNalogo(asist, odgovor.besedilo); a.getString(R.string.local_task_preverjam) }
                     is Odgovor.UpravljajAplikacijo -> upravljajAplikacijo(asist, odgovor)
                     is Odgovor.Napaka -> when (odgovor.sporocilo) {
@@ -1027,10 +1061,21 @@ class LinaPogovorPogled(
         }, "lina-upravljanje").apply { isDaemon = true }.start()
     }
 
-    private fun potrdiNalogoRacunalniku(asist: Asistent, besedilo: String) {
-        android.app.AlertDialog.Builder(a)
+    private fun zahtevaPotrditevNaloge(vnos: String): Boolean =
+        Regex("""(?:za\s+potrditev|v\s+potrditev|preden\s+po[sš]lje|potrditven|poka[zž]i\s+nalog|predogled\s+nalog|\bconfirm\b|\bapproval\b)""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(vnos)
+
+    private fun potrdiNalogoRacunalniku(asist: Asistent, besedilo: String, zZahtevoLastnika: Boolean = false) {
+        if (a.isFinishing || a.isDestroyed) return
+        val sporocilo = if (zZahtevoLastnika) {
+            if (a.resources.configuration.locales[0]?.language == "en") "Send this task to your computer?\n\n$besedilo"
+            else "Pošljem to nalogo računalniku?\n\n$besedilo"
+        } else {
+            a.getString(R.string.local_task_confirm_msg, besedilo)
+        }
+        android.app.AlertDialog.Builder(a, R.style.Gw_Dialog)
             .setTitle(R.string.local_task_confirm_title)
-            .setMessage(a.getString(R.string.local_task_confirm_msg, besedilo))
+            .setMessage(sporocilo)
             .setPositiveButton(R.string.local_task_confirm_send) { _, _ ->
                 predajNalogo(asist, besedilo)
             }

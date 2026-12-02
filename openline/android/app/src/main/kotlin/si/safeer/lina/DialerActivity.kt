@@ -76,6 +76,9 @@ class DialerActivity : Activity() {
         val badge: TextView = root.findViewById(R.id.stepNumber)
         val status: TextView = root.findViewById(R.id.stepStatus)
         val action: Button = root.findViewById(R.id.stepAction)
+        private var lastDone: Boolean? = null
+        private var lastStatus: String? = null
+        private var lastAction: String? = null
 
         init {
             badge.text = number.toString()
@@ -83,11 +86,17 @@ class DialerActivity : Activity() {
         }
 
         fun render(done: Boolean, statusText: String, actionText: String?) {
-            status.text = statusText
-            badge.setBackgroundResource(if (done) R.drawable.step_badge_done else R.drawable.step_badge)
-            badge.setTextColor(badge.context.getColor(if (done) R.color.on_accent else R.color.muted))
-            action.visibility = if (actionText == null) View.GONE else View.VISIBLE
-            if (actionText != null) action.text = actionText
+            // Samo spremembe: 1,5 s ticker sicer vsakic sprozi poln requestLayout() med pisanjem v klepetu.
+            if (lastDone == done && lastStatus == statusText && lastAction == actionText) return
+            if (lastStatus != statusText) status.text = statusText
+            if (lastDone != done) {
+                badge.setBackgroundResource(if (done) R.drawable.step_badge_done else R.drawable.step_badge)
+                badge.setTextColor(badge.context.getColor(if (done) R.color.on_accent else R.color.muted))
+            }
+            val vis = if (actionText == null) View.GONE else View.VISIBLE
+            if (action.visibility != vis) action.visibility = vis
+            if (actionText != null && lastAction != actionText) action.text = actionText
+            lastDone = done; lastStatus = statusText; lastAction = actionText
         }
     }
 
@@ -952,8 +961,10 @@ class DialerActivity : Activity() {
             if (p.ustavi && zaOdgovor != null && !asistent.samodejni.ustavljen(zaOdgovor)) View.VISIBLE else View.GONE
         assistantTaskInput.hint = getString(if (p.odgovor) R.string.assistant_answer_hint else R.string.assistant_task_hint)
         assistantSendButton.text = getString(if (p.odgovor) R.string.assistant_answer_send else R.string.assistant_send)
-        assistantLog.text = asistent.dnevnik.joinToString("\n")
-        assistantLog.visibility = if (asistent.dnevnik.isEmpty()) View.GONE else View.VISIBLE
+        val novDnevnik = asistent.dnevnik.joinToString("\n")
+        if (assistantLog.text.toString() != novDnevnik) assistantLog.text = novDnevnik
+        val dnevnikVis = if (asistent.dnevnik.isEmpty()) View.GONE else View.VISIBLE
+        if (assistantLog.visibility != dnevnikVis) assistantLog.visibility = dnevnikVis
         osveziNavRacunalnik()
         val o = asistent.odprta
         assistantApproval.visibility = if (p.odobritev && o != null) View.VISIBLE else View.GONE

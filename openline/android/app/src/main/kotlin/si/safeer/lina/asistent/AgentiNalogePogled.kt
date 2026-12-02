@@ -53,10 +53,10 @@ class AgentiNalogePogled(private val a: Activity, starsi: LinearLayout, mesto: I
             setText(R.string.agents_title); isAccessibilityHeading = true; setPadding(0, dp(16), 0, 0)
         })
         koren.addView(TextView(a, null, 0, R.style.Gw_Muted).apply { setText(R.string.agents_desc) })
+        dodeli.setOnClickListener { izberiAgenta() }
+        koren.addView(dodeli, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         koren.addView(povzetekEkipe, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(6) })
         koren.addView(stanje)
-        dodeli.setOnClickListener { izberiAgenta() }
-        koren.addView(dodeli)
         koren.addView(seznam)
         koren.addView(Button(a, null, 0, R.style.Gw_Button).apply { setText(R.string.builds_refresh); setOnClickListener { osvezi() } })
         starsi.addView(koren, if (mesto in 0..starsi.childCount) mesto else starsi.childCount)
