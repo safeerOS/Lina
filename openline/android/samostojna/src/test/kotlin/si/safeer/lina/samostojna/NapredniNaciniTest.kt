@@ -18,5 +18,11 @@ class NapredniNaciniTest {
         assertTrue(k.contains("n8n avtomatizacije"))
         assertTrue(k.contains("Preverjena dejstva"))
         assertTrue(k.contains("150-250 ms"))
+
+        assertTrue(NapredniNacini.jeCevovodIzdaje("Daj v CI na GitHub, preveri s CodeRabbit in naredi namestitveni paket"))
+        assertFalse(NapredniNacini.jeCevovodIzdaje("Kako si danes?"))
+        val kc = NapredniNacini.zgradiKontekst("Poženi cevovod izdaje s CodeRabbit")
+        assertTrue(kc.contains("1-klik cevovod izdaje"))
+        assertTrue(kc.contains("na telefonu ALI na racunalniku"))
     }
 }
