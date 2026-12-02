@@ -27,6 +27,7 @@ import { ucenjeLHOdsek, ucenjeLHSporocilo } from "./ucenje-lh-vrata.server.ts";
 import { obdelajOznakeZnanja, odsekGrafaZnanja } from "./graf-znanja.server.ts";
 import { izvediSodelovanjeModelov, jeZahtevaZaSodelovanje } from "./sodelovanje-modelov.ts";
 import { optimizirajVnos } from "./optimizacija-vnosa.ts";
+import { odsekNaprednihNacinov } from "./napredni-nacini.ts";
 import { besediloDatotek, oznakaPriponk, pripraviPriponke, type PripravljenoBesedilo } from "./priponke.ts";
 import { najdiPovezaveGithub, vMejiZnakov, type PovezavaGithub } from "./github-koda.ts";
 import { besedilaKode, GithubKodaNapaka, povzetekBranja, preberiKodoGithub, type OdvGithubKoda } from "./github-koda.server.ts";
@@ -948,7 +949,8 @@ export async function asistentPogovor(
   const podatekVOknu = dokumenti.length > 0 || zgodovinaVMeji(zgodovina, novo).some(jePodatek);
   const jezik = await razresiJezikUporabnika(root);
   const grafOdsek = await odsekGrafaZnanja(root, novo, jezik === "en" ? "en" : "sl");
-  const vhod = sestaviAsistenta(zgodovina, novo, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${popravkiPravila}${stroke}${enote}${grafOdsek}${odsekDok}`, { povzetek: await preberiPovzetek(root), razlicica: await razlicicaLine(), jezik });
+  const napredniOdsek = odsekNaprednihNacinov(novo, jezik === "en" ? "en" : "sl");
+  const vhod = sestaviAsistenta(zgodovina, novo, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${popravkiPravila}${stroke}${enote}${grafOdsek}${napredniOdsek}${odsekDok}`, { povzetek: await preberiPovzetek(root), razlicica: await razlicicaLine(), jezik });
   const sistemGlavni = vhod.system + NAVODILO_OZNAKE + ((await jeGradnjaVklopljena(root).catch(() => false)) ? NAVODILO_OZNAKE_GRADNJE : "") + (pravila.dodatki?.n8n === true ? NAVODILO_OZNAKE_N8N : "");
   // krog 2 (2) in svetovalec: tudi kandidati samodejne izbire (klicZNadomestnim) s podatkom v oknu brez brezplacnega modela
   const klicGlavni = async (b: typeof brain) => {

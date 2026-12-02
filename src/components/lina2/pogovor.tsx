@@ -818,14 +818,20 @@ export function AsistentPanel({
                 { oznaka: "Working copy", vnos: "Create an isolated working copy of project " },
                 { oznaka: "Learn (graph)", vnos: "Teach me step by step (measure first, knowledge graph): " },
                 { oznaka: "Multi-model", vnos: "Give me a second opinion (multi-model collaboration): " },
+                { oznaka: "Deep Research", vnos: "Deep research with primary sources: " },
+                { oznaka: "n8n workflow", vnos: "Design a multi-step n8n workflow in one step: " },
+                { oznaka: "UI micro-interactions", vnos: "Design UI micro-interactions and all 6 states for: " },
               ]
             : [
                 { oznaka: "Povzetek dneva", vnos: "Pripravi kratek povzetek današnjega dne (koledar, zapiski in sprejeti klici)." },
                 { oznaka: "Stanje agentov", vnos: "Preveri, kateri agenti so pripravljeni in kakšno je stanje nalog." },
-                { oznaka: "Samostojna naloga", vnos: "Napiši TypeScript modul z node:test preizkusi: " },
+                { oznaka: "Samostojna naloga", vnos: "Napiši program in ga preizkusi: " },
                 { oznaka: "Delovna kopija", vnos: "Ustvari samostojno delovno kopijo projekta " },
                 { oznaka: "Učenje (graf)", vnos: "Nauči me korak za korakom (najprej izmeri moje znanje, graf znanja): " },
                 { oznaka: "Sodelovanje modelov", vnos: "Preveri z drugim modelom (sodelovanje modelov): " },
+                { oznaka: "Globoko raziskovanje", vnos: "Globoko razišči primarne vire za: " },
+                { oznaka: "n8n tok", vnos: "Pripravi več-stopenjsko n8n avtomatizacijo v enem koraku za: " },
+                { oznaka: "UI mikro-interakcije", vnos: "Načrtuj mikro-interakcije in vseh 6 stanj vmesnika za: " },
               ]
           ).map((h) => (
             <button
