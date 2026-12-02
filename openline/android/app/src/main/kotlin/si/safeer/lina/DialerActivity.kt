@@ -63,6 +63,8 @@ import si.safeer.lina.protocol.GatewayUrl
 import si.safeer.lina.protocol.NoticePermission
 import si.safeer.lina.protocol.ShellLoss
 import si.safeer.lina.protocol.ShownError
+import si.safeer.lina.protocol.PostavitevTipkovnice
+import android.view.WindowInsets
 import java.util.UUID
 
 class DialerActivity : Activity() {
@@ -102,7 +104,6 @@ class DialerActivity : Activity() {
     private lateinit var deviceTokenInput: EditText
     private lateinit var certInput: EditText
     private lateinit var ringTimeoutInput: EditText
-    private var notificationAsked = false
     private lateinit var allowlistInput: EditText
     private lateinit var allowlistEnabled: CheckBox
     private lateinit var stopCleanButton: Button
@@ -110,19 +111,49 @@ class DialerActivity : Activity() {
     private lateinit var linePermissionButton: Button
     private lateinit var lineSpinner: Spinner
     private lateinit var tabCalls: View
-    private val linaKlici by lazy { si.safeer.lina.asistent.LinaKlicPogled(this) }
+    private lateinit var tabHome: View
+    private lateinit var tabNotes: View
+    private lateinit var tabSummary: View
+    private lateinit var nastavitveMeni: si.safeer.lina.asistent.NastavitveMeni
+    private lateinit var domov: si.safeer.lina.asistent.DomovPogled
+    private val linaKlici by lazy {
+        si.safeer.lina.asistent.LinaKlicPogled(this, povzetek = { prikaz, poziv ->
+            // Povzetek vseh sporocil klicatelja pripravi Lina v Pogovoru; brez mozganov LinaKlicPogled pokaze lokalni povzetek.
+            if (!::samostojniPogled.isInitialized || !samostojniPogled.imaMozgane()) false
+            else {
+                showTab(Zavihek.LINA)
+                samostojniPogled.posljiPoziv(prikaz, poziv)
+            }
+        }, obSpremembi = { osveziZnackoKlicev(prisilno = true) })
+    }
+    private val povzetekKlicev by lazy {
+        si.safeer.lina.asistent.PovzetekKlicevPogled(this, povzemi = { prikaz, poziv, dodatek ->
+            // Povzetek vseh klicev pripravi Lina v Pogovoru; brez mozganov PovzetekKlicevPogled pokaze lokalni povzetek.
+            if (!::samostojniPogled.isInitialized || !samostojniPogled.imaMozgane()) false
+            else {
+                val poslano = samostojniPogled.posljiPoziv(prikaz, poziv, dodatek)
+                if (poslano) showTab(Zavihek.LINA)
+                poslano
+            }
+        }, obSpremembi = { osveziZnackoKlicev(prisilno = true) })
+    }
     private lateinit var tabPhone: View
     private lateinit var tabLina: View
     private lateinit var tabSettings: View
     private lateinit var tabComputer: View
+    private lateinit var dodatkiRacunalnika: si.safeer.lina.asistent.DodatkiRacunalnikaPogled
+    private lateinit var gradnje: si.safeer.lina.asistent.GradnjePogled
+    private lateinit var agentiNaloge: si.safeer.lina.asistent.AgentiNalogePogled
+    /** Opozorilo ob prvem zagonu in Nastavitve > O Lini (24. 11. 2026). */
+    private val opozorilo by lazy { si.safeer.lina.asistent.OpozoriloPogled(this) }
     private lateinit var navButtons: Map<Zavihek, Button>
 
     /** Podmeniji spodnje navigacije (lastnik 18. 11. 2026: brez dolgega drsenja, vsak sklop svoj meni). */
-    private enum class Zavihek { KLICI, TELEFON, LINA, RACUNALNIK, NASTAVITVE }
+    private enum class Zavihek { DOMOV, KLICI, TELEFON, LINA, ZAPISKI, POVZETEK, RACUNALNIK, NASTAVITVE }
 
     /** Zavihek pred odprtimi Nastavitvami: gumb Nazaj ga obnovi. */
-    private var zavihekPred = Zavihek.LINA
-    private var zavihekZdaj = Zavihek.LINA
+    private var zavihekPred = Zavihek.DOMOV
+    private var zavihekZdaj = Zavihek.DOMOV
     private lateinit var assistantStatus: TextView
     private lateinit var assistantDeviceId: TextView
     private lateinit var assistantTaskInput: EditText
@@ -135,6 +166,7 @@ class DialerActivity : Activity() {
     private lateinit var assistantCodeButton: Button
     private lateinit var assistantCircleButton: Button
     private lateinit var assistantForgetButton: Button
+    private lateinit var racunalnikiPogled: si.safeer.lina.asistent.RacunalnikiPogled
     private lateinit var assistantStopButton: Button
     private lateinit var assistantLog: TextView
     private lateinit var samostojniPogled: si.safeer.lina.asistent.LinaPogovorPogled
@@ -154,14 +186,25 @@ class DialerActivity : Activity() {
     private var audioStatus: CallAudioBridge.Status? = null
     private var audioWasReady = false
     private var wifiDialog: AlertDialog? = null
-    private var wifiPromptShown = false
+    /**
+     * Okna ob zagonu (opozorilo, parjenje iz povezave, prosnja za obvestila, Wi-Fi) eno za drugim (lastnik 24. 11. 2026: opozorilo
+     * in Wi-Fi sta bila odprta hkrati). Logika in preizkusi: samostojna/VrstaOkenZagona. Stanje prezivi zasuk (onSaveInstanceState).
+     */
+    private var vrstaOken = si.safeer.lina.samostojna.VrstaOkenZagona()
+    /** Med onResume in onPause; okno, dodano zunaj tega (npr. iz onCreate ali po onPause), pocaka na naslednji onResume. */
+    private var oknaAktivna = false
+    /** Prvi onResume po zasuku ne pozabi zaprtega okna Wi-Fi (sicer bi se po »Ne zdaj« ob zasuku pokazalo znova). */
+    private var poZasuku = false
+    private var parDialog: AlertDialog? = null
+    private var cakajociPar: GatewayPairing.Invite? = null
     /** Last start attempt said Wi-Fi is needed (adbd not reachable on mobile data). */
     private var needsWifi = false
 
-    /** Wi-Fi came up while the screen is open: start call audio without another tap. */
+    /** Wi-Fi came up while the screen is open: start call audio without another tap, and reset Global Link path cooldowns. */
     private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             runOnUiThread {
+                if (::asistent.isInitialized) asistent.obSpremembiOmrezja()
                 wifiDialog?.dismiss()
                 if (audioStatus == CallAudioBridge.Status.STOPPED) refreshAudioStatus()
                 else renderAudioStep()
@@ -169,14 +212,81 @@ class DialerActivity : Activity() {
         }
 
         override fun onLost(network: Network) {
-            runOnUiThread(::renderAudioStep)
+            runOnUiThread {
+                if (::asistent.isInitialized) asistent.obSpremembiOmrezja()
+                renderAudioStep()
+            }
         }
     }
 
+    /**
+     * Znacka novih klicev na zavihku Klici (znanje 22. 11. 2026, Material 3: znacka z dinamicnim stevilom). Novi = klici po zadnjem
+     * ogledu zavihka Klici; ogled zavihka znacko pobrise. Napis ostane berljiv tudi za bralnik zaslona.
+     */
+    private var znackaCas = 0L
+    private var znackaZavihek: Zavihek? = null
+    private var oknoView: View? = null
+    private var rootView: View? = null
+    private var navBarView: View? = null
+    private var navCallsButton: Button? = null
+    private var topComputerView: View? = null
+    private var assistantComposerView: View? = null
+    private var assistantComposerAttachmentsView: android.view.ViewGroup? = null
+    private var assistantAutoStopButtonView: Button? = null
+    @Volatile private var predpomnjenIdNaprave: String? = null
+    @Volatile private var predpomnjenOzjiKrog: Boolean? = null
+    @Volatile private var beremIdNaprave = false
+
+    private fun osveziZnackoKlicev(prisilno: Boolean = false) {
+        val gumb = navCallsButton ?: findViewById<Button>(R.id.navCalls)?.also { navCallsButton = it } ?: return
+        val zdaj = System.currentTimeMillis()
+        if (!prisilno && zavihekZdaj == znackaZavihek && zdaj - znackaCas < 10_000) return
+        znackaCas = zdaj
+        znackaZavihek = zavihekZdaj
+        val rod = tikRod
+        runCatching {
+            bralnikStanja.execute {
+                val zapisi = runCatching {
+                    si.safeer.lina.asistent.DnevnikKlicevSkupni.dobi(this).seznamPoDatumu(nujniNaVrhu = false)
+                }.getOrDefault(emptyList())
+                val novi = si.safeer.lina.asistent.PreverjeniKliciTelefon.steviloNepreverjenih(this, zapisi)
+                val osnova = getString(R.string.tab_calls)
+                val napis = if (novi > 0) "$osnova ${if (novi > 9) "9+" else novi}" else osnova
+                val opis = if (novi > 0) getString(R.string.tab_calls_new_fmt, osnova, novi) else osnova
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || rod != tikRod) return@runOnUiThread
+                    if (gumb.text.toString() != napis) gumb.text = napis
+                    gumb.contentDescription = opis
+                }
+            }
+        }
+    }
+
+    /**
+     * NALOGA-98c: stanje vrstice se bere v ozadju (RoleManager in do dve desifriranji AndroidKeyStore sta bila vsakih 1,5 s na
+     * glavni niti); glavna nit samo zapise, kar se je spremenilo. [tikRod] zavrze izid po onPause ali po novejsem izrisu.
+     */
+    private val bralnikStanja = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "lina-stanje-vrstice") }
+    private var tikRod = 0
+    private var izrisRod = 0
+
     private val ticker = object : Runnable {
         override fun run() {
-            renderConnection()
-            handler.postDelayed(this, 1_500)
+            val rod = tikRod
+            val izris = izrisRod
+            runCatching {
+                bralnikStanja.execute {
+                    val stanje = runCatching { preberiStanjeVrstice() }
+                        .onFailure { android.util.Log.w("LinaVrstica", "branje stanja vrstice ni uspelo", it) }.getOrNull()
+                    runOnUiThread {
+                        if (rod != tikRod || isFinishing || isDestroyed) return@runOnUiThread
+                        // Medtem je dogodek (parjenje, zdravje) izrisal svezje stanje: starega ne zapisemo cez.
+                        if (stanje != null && izris == izrisRod) renderConnection(stanje)
+                        osveziZnackoKlicev()
+                        handler.postDelayed(this, 1_500)
+                    }
+                }
+            }
         }
     }
 
@@ -186,9 +296,74 @@ class DialerActivity : Activity() {
         linaSettings = LinaSettingsStore(this)
         controller = CallCommandController(this)
         setContentView(R.layout.activity_dialer)
+        if (savedInstanceState != null) {
+            poZasuku = true
+            // Okna aplikacije so umrla s staro Activity in spet cakajo; prosnja za obvestila (sistem) prezivi, izid pride sem.
+            vrstaOken = si.safeer.lina.samostojna.VrstaOkenZagona.izNiza(savedInstanceState.getString(STANJE_OKEN))
+                .poZasuku(setOf(si.safeer.lina.samostojna.OknoZagona.OBVESTILA))
+            val par = savedInstanceState.getStringArray(STANJE_PAR)
+            if (par != null && par.size == 3) cakajociPar = GatewayPairing.Invite(par[0], par[1], par[2])
+        }
         bindViews()
+        // T1 (pregled 1915): oznaka besedila iz Deli v osnutku prezivi zasuk in smrt procesa (osnutek EditText obnovi sam).
+        if (savedInstanceState?.getBoolean(STANJE_DELJENO) == true) samostojniPogled.deljenoVOsnutku = true
+        // Deli -> Lina: samo ob prvem zagonu za ta namen (ob vrtenju zaslona bi se priponke dodale znova; iz Nedavnih pride isti
+        // namen brez zacasnega dovoljenja za URI, zato ga ne obdelamo).
+        val izZgodovine = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (savedInstanceState == null && !izZgodovine && sprejmiDeljenje(intent)) return
         applyDialIntent(intent)
         applyPairingIntent(intent)
+    }
+
+    /** Deljenje iz druge aplikacije odpre Pogovor s priponkami; poslje lastnik sam (LinaPogovorPogled.sprejmiDeljenje). */
+    private fun sprejmiDeljenje(namen: Intent): Boolean {
+        if (namen.action != Intent.ACTION_SEND && namen.action != Intent.ACTION_SEND_MULTIPLE) return false
+        showTab(Zavihek.LINA)
+        samostojniPogled.sprejmiDeljenje(namen)
+        return true
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STANJE_OKEN, vrstaOken.vNiz())
+        if (::samostojniPogled.isInitialized) outState.putBoolean(STANJE_DELJENO, samostojniPogled.deljenoVOsnutku)
+        cakajociPar?.let { outState.putStringArray(STANJE_PAR, arrayOf(it.serverUrl, it.code, it.certSha256)) }
+    }
+
+    private fun dodajOkno(o: si.safeer.lina.samostojna.OknoZagona) {
+        vrstaOken = vrstaOken.dodaj(o)
+        pokaziNaslednjeOkno()
+    }
+
+    private fun zaprtoOkno(o: si.safeer.lina.samostojna.OknoZagona) {
+        vrstaOken = vrstaOken.zapri(o)
+        pokaziNaslednjeOkno()
+    }
+
+    /** Pokaze naslednje okno iz vrste, ce nobeno ni odprto. Okno, ki ni vec potrebno, se takoj zapre in pride naslednje. */
+    private fun pokaziNaslednjeOkno() {
+        if (!oknaAktivna || isFinishing || isDestroyed) return
+        val (o, nova) = vrstaOken.naslednje() ?: return
+        vrstaOken = nova
+        val pokazano = when (o) {
+            si.safeer.lina.samostojna.OknoZagona.OPOZORILO ->
+                opozorilo.trebaObOdprtju().also { if (it) opozorilo.pokazi { zaprtoOkno(o) } }
+            si.safeer.lina.samostojna.OknoZagona.PARJENJE ->
+                cakajociPar?.let { inv ->
+                    // Poslusalec dismiss tece kasneje (sporocilo): ce je medtem prislo novo vabilo, ga staro okno ne sme pobrisati.
+                    confirmAndPair(inv).setOnDismissListener { if (cakajociPar === inv) { cakajociPar = null; zaprtoOkno(o) } }
+                    true
+                } ?: false
+            si.safeer.lina.samostojna.OknoZagona.OBVESTILA -> {
+                // Izid (tudi preklic) pride v onRequestPermissionsResult, ki okno zapre.
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS_MISSED)
+                true
+            }
+            // V vrsto pride samo ob needsWifi (tudi iz shranjene vrste po zasuku, ko nova Activity se ni preverila zvoka);
+            // ce se je Wi-Fi medtem povezal, okna ne potrebujemo.
+            si.safeer.lina.samostojna.OknoZagona.WIFI -> !DeviceHealth.isOnWifi(this) && showWifiRequired()
+        }
+        if (!pokazano) zaprtoOkno(o)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -200,6 +375,9 @@ class DialerActivity : Activity() {
             samostojniPogled.obdelajPovezavo(intent.data.toString())
             return
         }
+        if (sprejmiDeljenje(intent)) return
+        if (odpriPosodobitev(intent)) return
+        if (odpriSeznanitev(intent)) return
         fillAdvancedFields()
         applyDialIntent(intent)
         applyPairingIntent(intent)
@@ -207,13 +385,21 @@ class DialerActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        wifiPromptShown = false
-        if (zavihekZdaj == Zavihek.KLICI) linaKlici.osvezi()
+        // Ob vsaki vrnitvi v aplikacijo se sme okno Wi-Fi spet pokazati (kot prej), razen ob zasuku zaslona.
+        if (poZasuku) poZasuku = false else vrstaOken = vrstaOken.pozabi(si.safeer.lina.samostojna.OknoZagona.WIFI)
+        // Opozorilo prvo v vrsti; enkrat na odprtje (»Pozneje« se ob vracanju iz nastavitev ali zasuku ne ponovi).
+        if (opozorilo.trebaObOdprtju()) vrstaOken = vrstaOken.dodaj(si.safeer.lina.samostojna.OknoZagona.OPOZORILO)
         si.safeer.lina.asistent.SinhronizacijaZLino.zazeni(this)
+        // naloga 41 (tocka 6): kar je Lina medtem sama odgovorila ali pustila lastniku - en povzetek ob odprtju
+        if (::asistent.isInitialized) asistent.povzetekSamodejnih.prevzemi()?.let { asistent.dodaj(it); renderAssistant() }
         notifyMissedWithoutPermission()
         renderSteps()
         renderLines()
         refreshAudioStatus()
+        // Naloga 93: zdravje tajnice ob vrnitvi v aplikacijo (najvec vsakih 5 min), nato posteno stanje na prvem zaslonu.
+        si.safeer.lina.shell.TajnicaZdravje.obVrnitvi(this) { runOnUiThread { if (!isFinishing && !isDestroyed) { renderConnection(); renderAudioStep() } } }
+        tikRod++
+        handler.removeCallbacks(ticker)
         handler.post(ticker)
         runCatching {
             getSystemService(ConnectivityManager::class.java).registerNetworkCallback(
@@ -221,23 +407,37 @@ class DialerActivity : Activity() {
                 wifiCallback,
             )
         }
+        oknaAktivna = true
+        pokaziNaslednjeOkno()
     }
 
     override fun onDestroy() {
+        // Okna ob zagonu umrejo s to Activity (zasuk): zapremo jih, nova Activity jih pokaze iz shranjene vrste.
+        opozorilo.zapri()
+        parDialog?.dismiss()
+        wifiDialog?.dismiss()
         odkrivanje?.ustavi()
         if (::asistent.isInitialized) asistent.zapri()
+        bralnikStanja.shutdown()
         super.onDestroy()
     }
 
     override fun onPause() {
+        oknaAktivna = false
+        tikRod++
         handler.removeCallbacks(ticker)
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(wifiCallback) }
-        wifiDialog?.dismiss()
+        // Ob zasuku ga ne zapremo tu (zapisalo bi se kot zaprto); zapre ga onDestroy, nova Activity ga pokaze iz shranjene vrste.
+        if (!isChangingConfigurations) wifiDialog?.dismiss()
+        if (::samostojniPogled.isInitialized) samostojniPogled.ustaviMikrofon()
         super.onPause()
     }
 
     /** Pomakne polje v fokusu v vidni del drsnega obmocja (nad tipkovnico). */
     private fun pokaziVDrsnemObmocju(drsno: android.widget.ScrollView, pogled: View) {
+        // Fokus je lahko zunaj drsnega obmocja (zgornja vrstica, vrstica za vnos, Pogovor): offsetDescendantRectToMyCoords
+        // bi vrgel IllegalArgumentException (sesutje na Samsungu 22. 11. 2026), zato najprej preveri, da je pogled potomec.
+        if (!jePotomec(drsno, pogled)) return
         val r = android.graphics.Rect()
         pogled.getDrawingRect(r)
         drsno.offsetDescendantRectToMyCoords(pogled, r)
@@ -245,23 +445,109 @@ class DialerActivity : Activity() {
         drsno.requestChildRectangleOnScreen(drsno.getChildAt(0), r, false)
     }
 
+    private fun jePotomec(prednik: View, pogled: View): Boolean {
+        var p: android.view.ViewParent? = pogled.parent
+        while (p != null) {
+            if (p === prednik) return true
+            p = p.parent
+        }
+        return false
+    }
+
+    /** Pomik drsnega obmocja na dno BREZ premika fokusa (fullScroll bi fokus vzel polju za vnos). */
+    private fun naDnoBrezFokusa(drsno: android.widget.ScrollView) {
+        val vsebina = drsno.getChildAt(0) ?: return
+        drsno.scrollTo(0, maxOf(0, vsebina.height - drsno.height + drsno.paddingBottom))
+    }
+
     private fun bindViews() {
         // Zgoraj in ob straneh odmik dobi vsebina, spodnji odmik (navigacijska vrstica sistema) spodnja navigacija.
-        findViewById<View>(R.id.root).setOnApplyWindowInsetsListener { view, insets ->
+        val oknoPogled = findViewById<View>(R.id.okno).also { oknoView = it }
+        rootView = findViewById(R.id.root)
+        navBarView = findViewById(R.id.navBar)
+        navCallsButton = findViewById(R.id.navCalls)
+        topComputerView = findViewById(R.id.topComputer)
+        assistantComposerView = findViewById(R.id.assistantComposer)
+        assistantComposerAttachmentsView = findViewById(R.id.assistantComposerAttachments)
+        assistantAutoStopButtonView = findViewById(R.id.assistantAutoStopButton)
+        oknoPogled.setOnApplyWindowInsetsListener { okno, insets -> uporabiOdmike(okno, insets); insets }
+        // Naloga 93 (A): po koncu animacije tipkovnice (skrij s puscico, nazaj, kretnjo) se postavitev znova izracuna iz
+        // TRENUTNIH insetov; prej je ostalo stanje zadnje dostave (vnos dvignjen, meni skrit - lastnik 29. 11. 2026).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            oknoPogled.setWindowInsetsAnimationCallback(object : android.view.WindowInsetsAnimation.Callback(android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                override fun onProgress(insets: WindowInsets, animacije: MutableList<android.view.WindowInsetsAnimation>): WindowInsets = insets
+                override fun onEnd(animacija: android.view.WindowInsetsAnimation) {
+                    if (animacija.typeMask and WindowInsets.Type.ime() != 0) preracunajOdmike()
+                }
+            })
+        }
+        bindViewsNaprej()
+    }
+
+    /** Zasuk (lezece <-> pokoncno): Activity se ne unici in ne gradi na novo (brez crnega zaslona), samo inseti se posodobijo. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val okno = oknoView ?: findViewById<View>(R.id.okno) ?: return
+        okno.requestApplyInsets()
+        okno.post { if (!isFinishing && !isDestroyed) preracunajOdmike() }
+    }
+
+    /** Naloga 93 (A): isti izracun kot ob dostavi insetov, a iz trenutnih (rootWindowInsets); varno, ce insetov se ni. */
+    private fun preracunajOdmike() {
+        val okno = oknoView ?: findViewById<View>(R.id.okno) ?: return
+        okno.rootWindowInsets?.let { uporabiOdmike(okno, it) } ?: okno.requestApplyInsets()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Vrnitev iz drugega okna (razdeljen zaslon, nedavne, plavajoca tipkovnica): insete preberi znova.
+        if (hasFocus) preracunajOdmike()
+    }
+
+    private fun uporabiOdmike(okno: View, insets: WindowInsets) {
+            val view = rootView ?: findViewById<View>(R.id.root).also { rootView = it }
             val b = SistemskeVrstice.odmiki(insets)
             // Tipkovnica: ob robu do roba je zaslon ne zmanjsa sam, zato drsno obmocje dobi spodnji odmik v visini tipkovnice,
             // spodnja navigacija se skrije, polje v fokusu pa se pomakne nad tipkovnico (lastnik 18. 11. 2026: ni videl, kaj tipka).
-            val tipkovnica = SistemskeVrstice.visinaTipkovnice(insets)
-            val nav = findViewById<View>(R.id.navBar)
-            nav.visibility = if (tipkovnica > 0) View.GONE else View.VISIBLE
-            (view as android.view.ViewGroup).clipToPadding = false
-            view.setPadding(b[0], b[1], b[2], tipkovnica)
+            // Naloga 93: en vir resnice - ime + navigationBars; meni Line je viden, ko ni tipkovnice na dnu.
+            val postavitev = PostavitevTipkovnice.izInsetov(
+                Build.VERSION.SDK_INT,
+                imeVidna = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && insets.isVisible(WindowInsets.Type.ime()),
+                imeSpodaj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) insets.getInsets(WindowInsets.Type.ime()).bottom else 0,
+                navSpodaj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) insets.getInsets(WindowInsets.Type.navigationBars()).bottom else b[3],
+            )
+            val tipkovnica = postavitev.spodnjiOdmik
+            val nav = navBarView ?: findViewById<View>(R.id.navBar).also { navBarView = it }
+            nav.visibility = if (postavitev.navViden) View.VISIBLE else View.GONE
+            // Vsebina se ne sme drsati pod vrstico stanja (lastnik 22. 11. 2026: prekrivanje); odmik je izven obmocja risanja.
+            (view as android.view.ViewGroup).clipToPadding = true
+            // Prenova 22. 11. 2026: odmik vrstice stanja in tipkovnice dobi celotno okno; zgornja vrstica in vrstica za vnos
+            // (zunaj drsnih obmocij) zato stojita pod vrstico stanja in tik nad tipkovnico.
+            okno.setPadding(b[0], b[1], b[2], tipkovnica)
             nav.setPadding(b[0], 0, b[2], b[3])
-            if (tipkovnica > 0) view.post { currentFocus?.let { pokaziVDrsnemObmocju(view as android.widget.ScrollView, it) } }
-            insets
-        }
+            if (tipkovnica > 0) view.post {
+                currentFocus?.let { f ->
+                    // Polje pogovora je v vrstici nad tipkovnico (zunaj drsnega obmocja); zadnji odgovor ostane viden na dnu.
+                    // Lastnik 22. 11. 2026: po dotiku polja je moral klikniti se enkrat. ScrollView.fullScroll s FOCUS_DOWN PRESTAVI FOKUS
+                    // na zadnji pogled v drsnem obmocju in polju vzame fokus; zato samo pomik (scrollTo), fokus ostane v polju.
+                    if (f.id == R.id.assistantChatInput) naDnoBrezFokusa(findViewById(R.id.chatScroll))
+                    else pokaziVDrsnemObmocju(view as android.widget.ScrollView, f)
+                }
+            }
+    }
+
+    private fun bindViewsNaprej() {
         connectionDot = findViewById(R.id.connectionDot)
         connectionText = findViewById(R.id.connectionText)
+        // Naloga 93: rdeca vrstica pravi »Tapnite ...«: dotik odpre resitev prve napake (kot obvestilo).
+        connectionText.setOnClickListener {
+            if (si.safeer.lina.shell.TajnicaZdravje.skupno(this) == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA) {
+                si.safeer.lina.shell.TajnicaZdravje.prvaNapaka(this)?.let { odpriResitevZdravja(it.name) }
+            } else if (si.safeer.lina.shell.TajnicaZdravje.nadomestek(this) != null) {
+                // NALOGA-105: »prek nadomestka ... Tapnite za popravek« odpre kljuce in prijavo Google
+                odpriNastavitveKljucev()
+            }
+        }
         stepRole = Step(findViewById(R.id.stepRole), 1, getString(R.string.step_role_title))
         stepServer = Step(findViewById(R.id.stepServer), 2, getString(R.string.step_server_title))
         stepAudio = Step(findViewById(R.id.stepAudio), 3, getString(R.string.step_audio_title))
@@ -276,6 +562,8 @@ class DialerActivity : Activity() {
                 else -> startAudioSetup()
             }
         }
+        // Naloga 93: seznanitev znova je vedno tu (prej samo v Nastavitve > Klici, kjer je lastnik ni nasel).
+        findViewById<Button>(R.id.stepAudioRepair).setOnClickListener { startAudioSetup() }
 
         numberInput = findViewById(R.id.numberInput)
         findViewById<View>(R.id.callButton).setOnClickListener { requestOrDial(numberInput.text.toString().trim()) }
@@ -377,16 +665,30 @@ class DialerActivity : Activity() {
      */
     private fun bindTabs() {
         tabCalls = findViewById(R.id.tabCalls)
-        // Klici, ki jih je sprejela Lina: na vrhu zavihka Klici (lastnik 20. 11. 2026).
-        (tabCalls as android.view.ViewGroup).addView(linaKlici.pogled, 0)
+        // Lastnik 22. 11. 2026: kartice »Lina je odgovorila na N klicev« na zavihku Klici ne zelimo (preveč; klici so v Domov > Sprejeti).
+        // linaKlici ostane samo za odpiranje klicatelja iz obvestila po klicu (pogled ni v zavihku).
         tabPhone = findViewById(R.id.tabPhone)
         tabLina = findViewById(R.id.tabLina)
         tabSettings = findViewById(R.id.tabSettings)
         tabComputer = findViewById(R.id.tabComputer)
+        dodatkiRacunalnika = si.safeer.lina.asistent.DodatkiRacunalnikaPogled(this, tabComputer as android.widget.LinearLayout)
+        gradnje = si.safeer.lina.asistent.GradnjePogled(this, tabComputer as android.widget.LinearLayout) { opozorilo.pokazi() }
+        // Agenti in naloge (24. 11. 2026): na istem mestu kot Dovoli/Zavrni za Claude Code - kartica tik nad tem razdelkom.
+        (tabComputer as android.widget.LinearLayout).let { t ->
+            agentiNaloge = si.safeer.lina.asistent.AgentiNalogePogled(this, t, t.indexOfChild(findViewById(R.id.assistantApproval))) { opozorilo.pokazi() }
+        }
+        tabHome = findViewById(R.id.tabHome)
+        tabNotes = findViewById(R.id.tabNotes)
+        tabSummary = findViewById(R.id.tabSummary)
+        domov = si.safeer.lina.asistent.DomovPogled(this, { odpriIzDomova(it) }, { vprasajLino() }, { showTab(Zavihek.TELEFON) }, { linaKlici.odpriMapo() })
+        findViewById<View>(R.id.topSettings).setOnClickListener { showTab(Zavihek.NASTAVITVE); nastavitveMeni.pokaziMeni() }
+        findViewById<View>(R.id.topComputer).setOnClickListener { showTab(Zavihek.RACUNALNIK) }
         navButtons = mapOf(
+            Zavihek.DOMOV to findViewById<Button>(R.id.navHome),
             Zavihek.KLICI to findViewById<Button>(R.id.navCalls),
             Zavihek.TELEFON to findViewById<Button>(R.id.navPhone),
             Zavihek.LINA to findViewById<Button>(R.id.navLina),
+            Zavihek.ZAPISKI to findViewById<Button>(R.id.navNotes),
             Zavihek.RACUNALNIK to findViewById<Button>(R.id.navComputer),
             Zavihek.NASTAVITVE to findViewById<Button>(R.id.navSettings),
         )
@@ -404,7 +706,13 @@ class DialerActivity : Activity() {
         assistantForgetButton = findViewById(R.id.assistantForgetButton)
         assistantStopButton = findViewById(R.id.assistantStopButton)
         assistantLog = findViewById(R.id.assistantLog)
-        samostojniPogled = si.safeer.lina.asistent.LinaPogovorPogled(this, { odpriNastavitveKljucev() }, { showTab(zavihekPred) })
+        samostojniPogled = si.safeer.lina.asistent.LinaPogovorPogled(this, nazaj = { showTab(zavihekPred) }, odpriNastavitve = { odpriNastavitveKljucev() },
+            racunalnikPovezan = { ::asistent.isInitialized && asistent.dosegljivZdaj() },
+            racunalnikSeznanjen = { AsistentShramba.beri(this) != null },
+            posljiRacunalniku = { besedilo, izid -> if (::asistent.isInitialized) asistent.poslji(besedilo, izid) else izid(si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV, null) },
+            shraniZaPozneje = { besedilo, obIzidu -> ::asistent.isInitialized && asistent.shraniZaPozneje(besedilo, obIzidu) })
+        // Podmeniji nastavitev (lastnik 22. 11. 2026); po LinaPogovorPogled, ker ta v nastavitve vstavi razdelka Ime in Spomin.
+        nastavitveMeni = si.safeer.lina.asistent.NastavitveMeni(this, { showTab(Zavihek.TELEFON) }, { showTab(Zavihek.RACUNALNIK) }, { opozorilo.pokazi() })
         assistantApproval = findViewById(R.id.assistantApproval)
         assistantApprovalTool = findViewById(R.id.assistantApprovalTool)
         assistantApprovalPreview = findViewById(R.id.assistantApprovalPreview)
@@ -414,23 +722,81 @@ class DialerActivity : Activity() {
         assistantOpenSetupButton.setOnClickListener { showTab(Zavihek.TELEFON) }
         findViewById<Button>(R.id.setupCodeButton).setOnClickListener { izberiNacinKode() }
         assistantForgetButton.setOnClickListener { AsistentShramba.pozabi(this); renderAssistant() }
+        // naloga 34: »Moji racunalniki« pod gumbom Pozabi (seznam, stanje, preimenuj, izkljuci, odstrani)
+        racunalnikiPogled = si.safeer.lina.asistent.RacunalnikiPogled(this, { if (::asistent.isInitialized) asistent else null }) { renderAssistant() }
+        (assistantForgetButton.parent as android.widget.LinearLayout).addView(racunalnikiPogled.koren)
         assistantStopButton.setOnClickListener { asistent.ustavi(); toast(getString(R.string.assistant_stop_sent)) }
+        // Lina sama odgovori Claude Code (lastnik 23. 11. 2026); lastnik jo za nalogo ustavi s tem gumbom.
+        findViewById<Button>(R.id.assistantAutoStopButton).setOnClickListener { asistent.ustaviSamodejne(); renderAssistant() }
+        asistent.naVprasanje = { id, naloga, vprasanje -> samodejnoOdgovori(id, naloga, vprasanje) }
+        asistent.naIzid = { id, naloga, izid -> samodejnoOdgovori(id, naloga, izid, izid = true) }
         findViewById<Button>(R.id.assistantAllowButton).setOnClickListener { asistent.odgovori(dovoli = true) }
         findViewById<Button>(R.id.assistantDenyButton).setOnClickListener { asistent.odgovori(dovoli = false) }
-        showTab(Zavihek.KLICI)
+        // Zacetni zaslon je Domov po skici Lina 2.0 (lastnik 22. 11. 2026); klicanje (ACTION_DIAL) odpre Klice.
+        showTab(Zavihek.DOMOV)
         // Proces je bil med prijavo v brskalniku ubit: vrnitev pride v onCreate namesto onNewIntent.
         if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == si.safeer.lina.samostojna.GoogleOAuth.SHEMA) {
             odpriNastavitveKljucev()   // prijava Google je v Nastavitvah
             samostojniPogled.obdelajPovezavo(intent.data.toString())
         }
+        // Naloga 28: posodobitev z GitHuba (stikalo privzeto vklopljeno); obvestilo odpre Nastavitve > Posodobitev.
+        si.safeer.lina.asistent.PosodobitevLine.obZagonu(this)
+        // Naloga 89: opomnik pred iztekom seznanitve ADB in obvestilo ob izgubi (stikalo v Nastavitve > Klici).
+        si.safeer.lina.shell.AdbKeyWatch.obZagonu(this)
+        // Naloga 93: urna naloga zdravja tajnice; takojsnjo preverbo opravi onResume (obVrnitvi), da ne tece dvakrat.
+        si.safeer.lina.shell.TajnicaZdravje.nacrtuj(applicationContext)
+        // samo ob prvem odprtju: po zasuku zaslona namen ostane v getIntent() in ne sme znova odpreti zaslona
+        if (!poZasuku) { odpriPosodobitev(intent); odpriSeznanitev(intent) }
+    }
+
+    /** Naloga 89: dotik obvestila o seznanitvi ADB - ponovna seznanitev ali zaslon Brezzicno odpravljanje napak. */
+    private fun odpriSeznanitev(i: Intent?): Boolean {
+        val akcija = i?.action
+        if (akcija != si.safeer.lina.shell.AdbKeyWatch.SEZNANI && akcija != si.safeer.lina.shell.AdbKeyWatch.BREZZICNO &&
+            akcija != si.safeer.lina.shell.TajnicaZdravje.ODPRI) return false
+        // Aktivnost je izvozena: brez Lininega zetona (samo v nase PendingIntent) akcijo prezri (slepi pregled n89, najdba 2).
+        if (!si.safeer.lina.shell.AdbKeyWatch.namenJeLinin(this, i)) return true
+        // Ponovno ustvarjanje iz Nedavnih ne sme znova sprozti seznanitve (najdba 3; task obdrzi korenski namen, vzorec izZgodovine).
+        if ((i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return true
+        setIntent(Intent(i).apply { action = null; removeExtra(si.safeer.lina.shell.AdbKeyWatch.EXTRA_ZETON) })
+        when (akcija) {
+            si.safeer.lina.shell.AdbKeyWatch.SEZNANI -> startAudioSetup()
+            si.safeer.lina.shell.AdbKeyWatch.BREZZICNO -> openWirelessDebugging()
+            else -> odpriResitevZdravja(i.getStringExtra(si.safeer.lina.shell.TajnicaZdravje.EXTRA_VZROK))
+        }
+        return true
+    }
+
+    /** Naloga 93: en dotik obvestila zdravja do resitve (ponovna prijava brez terminala, seznanitev, vloga, baterija). */
+    private fun odpriResitevZdravja(vzrok: String?) {
+        when (runCatching { si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.valueOf(vzrok ?: "") }.getOrNull()) {
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.PRIJAVA_GOOGLE_POTEKLA,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.PRIJAVA_GOOGLE_KMALU,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.MOZGANI_NISO_NASTAVLJENI,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.MOZGANI_NEIZMERJENI,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.KLJUC_GEMINI_NE_DELUJE,
+            -> odpriNastavitveKljucev()
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.KLJUC_ADB_PREKLICAN,
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.ZVOK_KLICA_NI_NASTAVLJEN,
+            -> startAudioSetup()
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.NI_PRIVZETA_ZA_KLICE -> requestDialerRole()
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.BATERIJA_OMEJENA -> requestBackgroundRunning()
+            si.safeer.lina.protocol.ZdravjeTajnice.Vzrok.DOVOLJENJA_KLICEV, null -> showTab(Zavihek.TELEFON)
+        }
+    }
+
+    /** Dotik obvestila »Na voljo je Lina X.Y.Z«: Nastavitve > Posodobitev z gumbom Posodobi. */
+    private fun odpriPosodobitev(i: Intent?): Boolean {
+        if (i?.action != si.safeer.lina.asistent.PosodobitevLine.ODPRI) return false
+        showTab(Zavihek.NASTAVITVE)
+        nastavitveMeni.odpri(si.safeer.lina.asistent.NastavitveMeni.Podmeni.POSODOBITEV)
+        return true
     }
 
     /** Kljuci so v Nastavitvah (lastnik 19. 11. 2026: zavihek Lina je pogovor): odpri jih in drsi do ploscice kljucev. */
     private fun odpriNastavitveKljucev() {
         showTab(Zavihek.NASTAVITVE)
-        val drsno = findViewById<android.widget.ScrollView>(R.id.root)
-        val plosca = findViewById<View>(R.id.assistantSetupPanel)
-        drsno.post { drsno.smoothScrollTo(0, (tabSettings.top + plosca.top).coerceAtLeast(0)) }
+        nastavitveMeni.odpri(si.safeer.lina.asistent.NastavitveMeni.Podmeni.MOZGANI)
     }
 
     /** Racunalnik ima opravilo samo med seznanjanjem, po seznanitvi ali ko je izid seznanitve se za prebrati (lastnik 19. 11. 2026); seznanjanje je v Pripravi. */
@@ -443,26 +809,85 @@ class DialerActivity : Activity() {
     private fun osveziNavRacunalnik() {
         navButtons[Zavihek.RACUNALNIK]?.visibility =
             if (racunalnikPotreben() || zavihekZdaj == Zavihek.RACUNALNIK) View.VISIBLE else View.GONE
+        // Prenova 22. 11. 2026: spodaj 4 enakovredni zavihki; Racunalnik je ikona v zgornji vrstici (samo ko je potreben),
+        // Priprava se odpre iz vrstice stanja na Domovu, Nastavitve iz zgornje vrstice.
+        navButtons[Zavihek.RACUNALNIK]?.visibility = View.GONE
+        navButtons[Zavihek.TELEFON]?.visibility = View.GONE
+        navButtons[Zavihek.NASTAVITVE]?.visibility = View.GONE
+        (topComputerView ?: findViewById<View>(R.id.topComputer)).visibility = if (racunalnikPotreben() || zavihekZdaj == Zavihek.RACUNALNIK) View.VISIBLE else View.GONE
+    }
+
+    /** Vrstica za vnos pogovora: samo v zavihku Lina in samo, ko je pogovor na voljo. */
+    private fun osveziSestavljalnik() {
+        val viden = zavihekZdaj == Zavihek.LINA && samostojniPogled.imaKlepet()
+        (assistantComposerView ?: findViewById<View>(R.id.assistantComposer)).visibility = if (viden) View.VISIBLE else View.GONE
+        // Izbrane priponke ostanejo, vrstica pa je vidna samo skupaj z vrstico za vnos.
+        val vrstica = assistantComposerAttachmentsView ?: findViewById<android.view.ViewGroup>(R.id.assistantComposerAttachments)
+        vrstica.visibility = if (viden && vrstica.childCount > 0) View.VISIBLE else View.GONE
+    }
+
+    private fun odpriIzDomova(p: si.safeer.lina.samostojna.PloscaDomov) {
+        when (p) {
+            si.safeer.lina.samostojna.PloscaDomov.POGOVOR -> showTab(Zavihek.LINA)
+            si.safeer.lina.samostojna.PloscaDomov.KLICI -> showTab(Zavihek.KLICI)
+            si.safeer.lina.samostojna.PloscaDomov.PRIPRAVA -> showTab(Zavihek.TELEFON)
+            si.safeer.lina.samostojna.PloscaDomov.RACUNALNIK -> showTab(Zavihek.RACUNALNIK)
+            si.safeer.lina.samostojna.PloscaDomov.NASTAVITVE -> showTab(Zavihek.NASTAVITVE)
+            si.safeer.lina.samostojna.PloscaDomov.ZAPISKI -> showTab(Zavihek.ZAPISKI)
+            si.safeer.lina.samostojna.PloscaDomov.POVZETEK -> showTab(Zavihek.POVZETEK)
+        }
+    }
+
+    /** Vrstica »Vprasajte Lino« na Domovu: pogovor s kurzorjem v polju in tipkovnico. */
+    private fun vprasajLino() {
+        showTab(Zavihek.LINA)
+        val polje = findViewById<EditText>(R.id.assistantChatInput)
+        polje.post {
+            if (polje.isShown && polje.requestFocus()) {
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(polje, 0)
+            }
+        }
+    }
+
+    /** Nazaj: podmeni nastavitev -> seznam podmenijev, drug zavihek -> Domov, Domov -> privzeto (zapre okno). */
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+    override fun onBackPressed() {
+        if (zavihekZdaj == Zavihek.NASTAVITVE && nastavitveMeni.nazaj()) return
+        if (zavihekZdaj != Zavihek.DOMOV) { showTab(Zavihek.DOMOV); return }
+        super.onBackPressed()
     }
 
     private fun showTab(z: Zavihek) {
         if (z != Zavihek.NASTAVITVE) zavihekPred = z
         zavihekZdaj = z
+        tabHome.visibility = if (z == Zavihek.DOMOV) View.VISIBLE else View.GONE
+        tabNotes.visibility = if (z == Zavihek.ZAPISKI) View.VISIBLE else View.GONE
+        tabSummary.visibility = if (z == Zavihek.POVZETEK) View.VISIBLE else View.GONE
+        // Domov in Pogovor imata svoj prostor brez skupnega drsenja; ostali zavihki so v drsnem obmocju.
+        val koren = rootView ?: findViewById<View>(R.id.root)
+        koren.visibility = if (z == Zavihek.DOMOV || z == Zavihek.LINA) View.GONE else View.VISIBLE
         tabCalls.visibility = if (z == Zavihek.KLICI) View.VISIBLE else View.GONE
         tabPhone.visibility = if (z == Zavihek.TELEFON) View.VISIBLE else View.GONE
         tabLina.visibility = if (z == Zavihek.LINA) View.VISIBLE else View.GONE
         tabSettings.visibility = if (z == Zavihek.NASTAVITVE) View.VISIBLE else View.GONE
         tabComputer.visibility = if (z == Zavihek.RACUNALNIK) View.VISIBLE else View.GONE
         for ((t, b) in navButtons) { b.isSelected = t == z; b.contentDescription = b.text }
-        findViewById<View>(R.id.root).scrollTo(0, 0)
-        if (z == Zavihek.KLICI) linaKlici.osvezi()
-        if (z != Zavihek.KLICI && z != Zavihek.TELEFON) renderAssistant()
+        koren.scrollTo(0, 0)
+        if (z == Zavihek.DOMOV) domov.osvezi()
+        if (z == Zavihek.POVZETEK) povzetekKlicev.osvezi()
+        osveziSestavljalnik()
+        if (z != Zavihek.KLICI && z != Zavihek.TELEFON && z != Zavihek.DOMOV) renderAssistant()
+        // Domov kaze stanje povezave (vrstica stanja je zdaj na Domovu).
+        if (z == Zavihek.DOMOV) renderAssistant()
         if (z == Zavihek.LINA || z == Zavihek.RACUNALNIK) asistent.preveriSejo()
+        if (z == Zavihek.RACUNALNIK) asistent.osveziObremenitve()
+        if (z == Zavihek.RACUNALNIK) { dodatkiRacunalnika.osvezi(); gradnje.osvezi(); agentiNaloge.osvezi() }
         osveziNavRacunalnik()
     }
 
     private fun renderAssistant() {
         samostojniPogled.osvezi()
+        osveziSestavljalnik()
         val stanje = asistent.stanje()
         val p = AsistentPrikaz.izracunaj(stanje)
         val naslov = AsistentShramba.beri(this)
@@ -484,6 +909,7 @@ class DialerActivity : Activity() {
             !stanje.seznanjen -> getString(R.string.assistant_no_link)
             asistent.napaka != null -> getString(napakaNiz(asistent.napaka!!))
             stanje.posiljam -> getString(R.string.assistant_sending)
+            stanje.nalogaTece && stanje.cakaOdgovor -> getString(R.string.assistant_waiting_answer)
             stanje.nalogaTece -> getString(R.string.assistant_running)
             asistent.izid != null -> getString(if (asistent.izid!!.ok) R.string.assistant_done_ok else R.string.assistant_done_fail)
             izidS == AsistentKontroler.IzidSeznanitve.SPREJETO -> getString(R.string.assistant_pair_accepted)
@@ -495,7 +921,14 @@ class DialerActivity : Activity() {
             false -> getString(R.string.assistant_session_closed)
             null -> null
         }
-        assistantStatus.text = if (seja == null) glavno else "$glavno\n$seja"
+        // Pot samo iz dejanskega izida zadnje zahteve (PovezavaLine.zadnjaPot); neznana se ne pokaze (naloga 22).
+        val pot = if (!stanje.seznanjen) null else when (si.safeer.lina.asistent.PovezavaLine.zadnjaPot) {
+            si.safeer.lina.podpis.PotLine.DOMACE_OMREZJE -> getString(R.string.assistant_route_home)
+            si.safeer.lina.podpis.PotLine.GLOBAL_LINK -> getString(R.string.assistant_route_global)
+            si.safeer.lina.podpis.PotLine.NEPOSREDNO -> getString(R.string.assistant_route_direct)
+            null -> null
+        }
+        assistantStatus.text = listOfNotNull(glavno, seja, pot).joinToString("\n")
         // Kar ni narejeno, se ne pokaze: vsak gumb samo, ko ima ucinek (AsistentPrikaz, preizkusi v modulu podpis).
         assistantOpenSetupButton.visibility = if (p.seznani && !iscemLino) View.VISIBLE else View.GONE
         assistantCodeButton.visibility = if (p.seznani && !iscemLino) View.VISIBLE else View.GONE
@@ -503,9 +936,22 @@ class DialerActivity : Activity() {
         // Razdelek klicev iz /koda/potrdi: ista potrditev kot pri QR (gostitelj in odtis na zaslonu).
         asistent.vzemiKlice()?.let { confirmAndPair(GatewayPairing.Invite(it.serverUrl, it.code, it.certSha256)) }
         assistantForgetButton.visibility = if (p.pozabi) View.VISIBLE else View.GONE
+        if (::racunalnikiPogled.isInitialized) racunalnikiPogled.osvezi()  // renderAssistant se lahko poklice pred koncem onCreate
         assistantTaskInput.visibility = if (p.vnos) View.VISIBLE else View.GONE
         assistantSendButton.visibility = if (p.poslji) View.VISIBLE else View.GONE
+        // naloga 23t: naloga, ki je racunalnik zaradi zagona Claude Code ni sprejel, je v vnosu za rocno ponovitev (en dotik Poslji)
+        // naloga 24 CR2: vzame jo sele po obnovi stanja pogleda (onRestoreInstanceState teče po onStart, renderAssistant pa ze v onCreate) -
+        // sicer obnovljen osnutek prepise nalogo, ki je iz shrambe ze izbrisana; neprazen osnutek jo pusti v shrambi
+        if (p.vnos && !p.odgovor && assistantTaskInput.text.isNullOrEmpty()) assistantTaskInput.post {
+            val q = AsistentPrikaz.izracunaj(asistent.stanje()) // stanje se je do izvedbe lahko spremenilo (npr. vnos za odgovor)
+            if (!isDestroyed && q.vnos && !q.odgovor && assistantTaskInput.text.isNullOrEmpty()) asistent.vzemiZaPonovitev()?.let { assistantTaskInput.setText(it) }
+        }
         assistantStopButton.visibility = if (p.ustavi) View.VISIBLE else View.GONE
+        val zaOdgovor = asistent.nalogaZaOdgovor()
+        (assistantAutoStopButtonView ?: findViewById<Button>(R.id.assistantAutoStopButton)).visibility =
+            if (p.ustavi && zaOdgovor != null && !asistent.samodejni.ustavljen(zaOdgovor)) View.VISIBLE else View.GONE
+        assistantTaskInput.hint = getString(if (p.odgovor) R.string.assistant_answer_hint else R.string.assistant_task_hint)
+        assistantSendButton.text = getString(if (p.odgovor) R.string.assistant_answer_send else R.string.assistant_send)
         assistantLog.text = asistent.dnevnik.joinToString("\n")
         assistantLog.visibility = if (asistent.dnevnik.isEmpty()) View.GONE else View.VISIBLE
         osveziNavRacunalnik()
@@ -517,20 +963,36 @@ class DialerActivity : Activity() {
             assistantApprovalPreview.text = o.predogled
             assistantApprovalDescription.text = o.opis
         }
-        // Pregled 17 (B6): KeyStore ne na glavni niti.
-        Thread {
-            val id = runCatching { NapravaKljuc.id() }.getOrNull()
-            runOnUiThread {
-                if (id != null && !isFinishing) {
-                    assistantDeviceId.text = getString(R.string.assistant_device_id, id)
-                    assistantDeviceId.visibility = View.VISIBLE
+        // Pregled 17 (B6): KeyStore ne na glavni niti; rezultat se predpomni, da se ob vsakem izrisu ne zaganja nova nit.
+        val idCached = predpomnjenIdNaprave
+        val krogCached = predpomnjenOzjiKrog
+        if (idCached != null && krogCached != null) {
+            assistantDeviceId.text = getString(R.string.assistant_device_id, idCached)
+            assistantDeviceId.visibility = View.VISIBLE
+            assistantCircleButton.visibility = if (krogCached) View.VISIBLE else View.GONE
+        } else if (!beremIdNaprave) {
+            beremIdNaprave = true
+            runCatching {
+                bralnikStanja.execute {
+                    val id = runCatching { NapravaKljuc.id() }.getOrNull()
+                    val cilj = OzjiKrogSafeerLepilo.cilj(this)
+                    val pokazi = id != null && OzjiKrogSafeer.pokaziGumb(cilj != null)
+                    if (id != null) {
+                        predpomnjenIdNaprave = id
+                        predpomnjenOzjiKrog = pokazi
+                    }
+                    beremIdNaprave = false
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        if (id != null) {
+                            assistantDeviceId.text = getString(R.string.assistant_device_id, id)
+                            assistantDeviceId.visibility = View.VISIBLE
+                        }
+                        assistantCircleButton.visibility = if (pokazi) View.VISIBLE else View.GONE
+                    }
                 }
-            }
-            // Potrditev v ozji krog prek Safeerja: gumb vedno, ko je Safeer na voljo; clanstvo preveri Safeer, Lina ga ne hrani (T4-6).
-            val cilj = OzjiKrogSafeerLepilo.cilj(this)
-            val pokazi = id != null && OzjiKrogSafeer.pokaziGumb(cilj != null)
-            runOnUiThread { if (!isFinishing) assistantCircleButton.visibility = if (pokazi) View.VISIBLE else View.GONE }
-        }.start()
+            }.onFailure { beremIdNaprave = false }
+        }
     }
 
     /** Ena potrditev v Safeerju (okno zasciteno z dovoljenjem ravni signature); Lina sama sebe ne more vpisati. */
@@ -551,8 +1013,31 @@ class DialerActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        // Priponke za pogovor z Lino (22. 11. 2026).
+        if (requestCode == si.safeer.lina.asistent.LinaPogovorPogled.ZAHTEVA_PRIPONKA) {
+            if (resultCode == RESULT_OK) samostojniPogled.dodajPriponke(data)
+            return
+        }
+        if (requestCode == si.safeer.lina.asistent.LinaPogovorPogled.ZAHTEVA_FOTO) {
+            samostojniPogled.dodajFotografijo(resultCode == RESULT_OK)
+            return
+        }
+        if (requestCode == si.safeer.lina.asistent.LinaPogovorPogled.ZAHTEVA_GOVOR) {
+            if (resultCode == RESULT_OK) data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { samostojniPogled.vstaviGovor(it) }
+            return
+        }
         if (requestCode == si.safeer.lina.asistent.ZapiskiIzvoz.ZAHTEVA_MAPA) {
             if (resultCode == RESULT_OK) data?.data?.let { samostojniPogled.obdelajMapo(it) }
+            return
+        }
+        // Mapa za lokalno iskanje po dokumentih (Nastavitve > Dokumenti, 23. 11. 2026).
+        if (requestCode == si.safeer.lina.asistent.DokumentiLokalno.ZAHTEVA_MAPA) {
+            if (resultCode == RESULT_OK) data?.data?.let { nastavitveMeni.dokumenti.obdelajMapo(it) }
+            return
+        }
+        // Uvoz lokalnega GGUF modela (Nastavitve > Mozgani > Offline lokalni mozgani).
+        if (requestCode == si.safeer.lina.asistent.LokalniGgufPogled.ZAHTEVA_GGUF) {
+            if (resultCode == RESULT_OK) data?.data?.let { nastavitveMeni.lokalniGguf.obdelajUvoz(it) }
             return
         }
         if (requestCode != OzjiKrogSafeerLepilo.ZAHTEVA) return
@@ -627,7 +1112,7 @@ class DialerActivity : Activity() {
                 if (n == null) toast(getString(R.string.assistant_code_bad_address)) else naprejKoda(n.first, n.second, naTelefonu)
             }
             .setNegativeButton(getString(R.string.pair_cancel), null)
-            .show()
+            .pokaziVarno()
     }
 
     /** Nacin A: koda ni bila prava; nov krog gre na isti pair_id (brez novega iskanja Line). */
@@ -649,7 +1134,7 @@ class DialerActivity : Activity() {
                 if (k == null) { toast(getString(R.string.assistant_code_bad_code)); kodoZnova() } else asistent.vnesiKodoZnova(k)
             }
             .setNegativeButton(getString(R.string.pair_cancel)) { _, _ -> ponovniVnosOdprt = false; asistent.vnesiKodoZnova(null) }
-            .show()
+            .pokaziVarno()
     }
 
     private fun naprejKoda(naslov: String, vrata: Int, naTelefonu: Boolean) {
@@ -668,7 +1153,7 @@ class DialerActivity : Activity() {
                 else asistent.povezisKodo(naslov, vrata, vnos.text.toString())
             }
             .setNegativeButton(getString(R.string.pair_cancel), null)
-            .show()
+            .pokaziVarno()
     }
 
     private fun napakaNiz(n: SporociloNapake): Int = when (n) {
@@ -678,11 +1163,69 @@ class DialerActivity : Activity() {
         SporociloNapake.PREVEC -> R.string.assistant_err_busy
         SporociloNapake.NI_NALOGE -> R.string.assistant_err_gone
         SporociloNapake.NAPAKA -> R.string.assistant_err_other
+        SporociloNapake.NEZNAN_IZID -> R.string.assistant_err_unknown
     }
 
-    private fun sendTask() {
-        if (!asistent.poslji(assistantTaskInput.text.toString())) return toast(getString(R.string.assistant_bad_text))
+    private fun sendTask(skrivnostDovoljena: Boolean = false) {
+        // Claude Code caka odgovor: besedilo gre v ISTO nalogo (POST /nadaljuj), ne kot nova naloga.
+        val odgovor = AsistentPrikaz.izracunaj(asistent.stanje()).odgovor
+        // Brez »Razumem« kljuc naprave naloge ne podpise (Podpisnik); tu samo jasno sporocilo namesto »ni dosegljiv«.
+        if (!si.safeer.lina.config.OpozoriloShramba(this).smeDelati()) { toast(getString(R.string.builds_need_warning)); opozorilo.pokazi(); return }
+        // naloga 41: skrivnost (kljuc, geslo, zeton) gre racunalniku samo, ce jo lastnik dovoli za TO sporocilo
+        val zadetki = si.safeer.lina.samostojna.VarovalaAgentov.pregledOdhodnega(assistantTaskInput.text.toString())
+        if (zadetki.isNotEmpty() && !skrivnostDovoljena) {
+            AlertDialog.Builder(this)
+                .setMessage(getString(R.string.assistant_secret_confirm, si.safeer.lina.samostojna.VarovalaAgentov.opisZadetkov(zadetki)))
+                .setPositiveButton(R.string.assistant_secret_send_once) { _, _ -> sendTask(skrivnostDovoljena = true) }
+                .setNegativeButton(android.R.string.cancel, null)
+                .pokaziVarno()
+            return
+        }
+        val ok = if (odgovor) asistent.nadaljuj(assistantTaskInput.text.toString()) else asistent.poslji(assistantTaskInput.text.toString())
+        if (!ok) return toast(getString(R.string.assistant_bad_text))
         assistantTaskInput.setText("")
+    }
+
+    /**
+     * Claude Code je vprasal (lastnik 23. 11. 2026 »Lina sama odgovori Claude Code«): Lina odgovori iz nacrta, zapiskov in pogovora.
+     * Meje v kodi (SamodejniOdgovor): najvec 2 na nalogo (4 sporocila agent-agent, naloga 41), nikoli odobritev, brisanje, push ali sudo; ce ne ve, vprasa lastnika.
+     * Deluje, dokler je aplikacija odprta (poizvedovanje se ustavi z zaslonom) - NEPREVERJENO na napravi.
+     */
+    private fun samodejnoOdgovori(id: String, naloga: String, vprasanje: String, izid: Boolean = false) {
+        val s = asistent.samodejni
+        val razlogBrez = when {
+            s.ustavljen(id) -> getString(R.string.assistant_auto_off)
+            !s.lahko(id) -> getString(R.string.assistant_auto_limit, si.safeer.lina.samostojna.SamodejniOdgovor.NAJVEC_NA_NALOGO)
+            !::samostojniPogled.isInitialized || !samostojniPogled.imaMozgane() -> getString(R.string.assistant_auto_no_brain)
+            else -> null
+        }
+        // pregled izida brez mozganov ali po meji: nic (naloga je koncana, lastnik izid vidi)
+        if (razlogBrez != null) {
+            if (!izid) asistent.povzetekSamodejnih.prepustila(razlogBrez) // naloga 41: povzetek ob naslednjem odprtju
+            return if (izid) Unit else vprasajLastnika(vprasanje, razlogBrez)
+        }
+        samostojniPogled.odgovoriClaudeCode(naloga, vprasanje, izid) { o ->
+            when (o) {
+                is si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev.Koncano -> Unit
+                is si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev.Poslji ->
+                    // lastnik je medtem morda ze odgovoril, ustavil ali dal novo nalogo: takrat Lina ne poslje nicesar
+                    if (asistent.nalogaZaOdgovor() == id && (asistent.cakaOdgovor || izid) && s.porabi(id)) {
+                        if (!asistent.nadaljuj(o.besedilo, samodejno = true)) vprasajLastnika(vprasanje, getString(R.string.assistant_auto_busy))
+                        else asistent.povzetekSamodejnih.odgovorila(o.besedilo)
+                    }
+                is si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev.VprasajLastnika -> {
+                    asistent.povzetekSamodejnih.prepustila(o.razlog)
+                    vprasajLastnika(vprasanje, o.razlog)
+                }
+            }
+            renderAssistant()
+        }
+    }
+
+    private fun vprasajLastnika(vprasanje: String, razlog: String) {
+        asistent.dodaj(getString(R.string.assistant_auto_ask_owner, razlog))
+        if (::samostojniPogled.isInitialized) samostojniPogled.obvestilo(getString(R.string.assistant_claude_asks, vprasanje.take(500), razlog))
+        renderAssistant()
     }
 
     private fun confirmAsistent(v: AsistentVabilo) {
@@ -696,7 +1239,7 @@ class DialerActivity : Activity() {
                 showTab(Zavihek.RACUNALNIK)
             }
             .setNegativeButton(getString(R.string.pair_cancel), null)
-            .show()
+            .pokaziVarno()
     }
 
     /**
@@ -785,30 +1328,70 @@ class DialerActivity : Activity() {
                     .setMessage(message)
                     .setPositiveButton(getString(R.string.open_wireless)) { _, _ -> openWirelessDebugging() }
                     .setNegativeButton(getString(R.string.close), null)
-                    .show()
+                    .pokaziVarno()
             }
         }.start()
     }
 
     // ---- Status ---------------------------------------------------------------------------
 
-    private fun renderConnection() {
+    /** Vse, kar vrstica stanja prebere iz shramb in sistema; brez pogledov, zato se sme brati izven glavne niti (NALOGA-98c). */
+    private data class StanjeVrstice(
+        val isDefault: Boolean,
+        val pcConnected: Boolean,
+        val localReady: Boolean,
+        val skupno: si.safeer.lina.protocol.ZdravjeTajnice.Stanje,
+        val vzroki: List<si.safeer.lina.protocol.ZdravjeTajnice.Vzrok>,
+        val nadomestekPot: si.safeer.lina.protocol.ZdravjeTajnice.Pot?,
+        val nadomestek: String?,
+        val besediloStanja: String?,
+    )
+
+    private fun preberiStanjeVrstice() = StanjeVrstice(
+        isDefault = getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_DIALER),
+        pcConnected = GatewayRuntime.isConnected(),
+        localReady = si.safeer.lina.telecom.SamostojnaPripravljenost.jePripravljena(this),
+        skupno = si.safeer.lina.shell.TajnicaZdravje.skupno(this),
+        vzroki = si.safeer.lina.shell.TajnicaZdravje.vzroki(this),
+        nadomestekPot = si.safeer.lina.shell.TajnicaZdravje.nadomestek(this),
+        nadomestek = si.safeer.lina.shell.TajnicaZdravje.besediloNadomestka(this),
+        besediloStanja = si.safeer.lina.shell.TajnicaZdravje.besediloStanja(this),
+    )
+
+    private fun renderConnection(s: StanjeVrstice) {
+        // Na glavni niti: load() ob praznem deviceId tudi pise (preveri-nato-zapisi), zato ne na niti bralnika (slepi pregled 98c).
         val config = configStore.load()
-        val isDefault = getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_DIALER)
-        val pcConnected = GatewayRuntime.isConnected()
-        val localReady = si.safeer.lina.telecom.SamostojnaPripravljenost.jePripravljena(this)
-        
         val host = config.wsUrl.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: config.wsUrl
         val (color, text) = when {
             pairingMessage != null -> R.color.ring to pairingMessage!!
-            pcConnected -> R.color.live to getString(R.string.lina_answers_pc)
-            !isDefault -> R.color.bad to getString(R.string.lina_silent_no_role)
-            localReady -> R.color.live to getString(R.string.lina_answers_local)
-            else -> R.color.line to getString(R.string.lina_silent_no_key)
+            // Naloga 93: napaka zdravja je rdeca tudi, ce je kljuc "nastavljen" (prej zeleno ob potekli prijavi Google).
+            s.skupno == si.safeer.lina.protocol.ZdravjeTajnice.Stanje.NAPAKA ->
+                R.color.bad to (s.besediloStanja ?: getString(R.string.zdravje_napaka))
+            s.pcConnected -> R.color.live to getString(R.string.lina_answers_pc)
+            !s.isDefault -> R.color.bad to getString(R.string.lina_silent_no_role)
+            // NALOGA-105/113: pravilo v ZdravjeTajnice.vrsticaLokalno (preizkus vseh kombinacij prijave Google in kljuca Gemini)
+            else -> when (si.safeer.lina.protocol.ZdravjeTajnice.vrsticaLokalno(s.localReady, s.skupno, s.vzroki, s.nadomestekPot)) {
+                si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.NAPAKA ->
+                    R.color.bad to (s.besediloStanja ?: getString(R.string.zdravje_napaka))
+                si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.NADOMESTEK ->
+                    R.color.live to (s.nadomestek ?: getString(R.string.lina_answers_local))
+                si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.LOKALNO -> R.color.live to getString(R.string.lina_answers_local)
+                si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.BREZ_MOZGANOV -> R.color.line to getString(R.string.lina_silent_no_key)
+                // CodeRabbit 113b-4: pot klica ni izmerjena (brez omrezja) - ni zeleno
+                si.safeer.lina.protocol.ZdravjeTajnice.Vrstica.NEZNANO -> R.color.line to getString(R.string.zdravje_mozgani_neizmerjeni)
+            }
         }
-        connectionDot.backgroundTintList = ColorStateList.valueOf(getColor(color))
-        connectionText.text = text
+        // Samo spremembe: enak napis in barva ne sprozita nove postavitve vsakih 1,5 s.
+        val barva = ColorStateList.valueOf(getColor(color))
+        if (connectionDot.backgroundTintList?.defaultColor != barva.defaultColor) connectionDot.backgroundTintList = barva
+        if (connectionText.text.toString() != text) connectionText.text = text
         renderServerStep(config, host)
+    }
+
+    /** Takojsen izris ob dogodku (parjenje, zdravje, vrnitev); zanka tickerja bere v ozadju. */
+    private fun renderConnection() {
+        izrisRod++
+        renderConnection(preberiStanjeVrstice())
     }
 
     private fun renderSteps() {
@@ -852,7 +1435,9 @@ class DialerActivity : Activity() {
     private fun renderServerStep(config: GatewayConfig, host: String) {
         val paired = config.deviceToken.isNotBlank()
         stepServer.render(
-            done = paired && GatewayRuntime.isConnected(),
+            // 22. 11. 2026 (lastnik: »Čeprav sem povezan z računalnikom«): brez parjenja s strežnikom OpenLine Lina odgovarja sama v telefonu,
+            // zato korak ni zahtevan; povezava z računalnikom (ikona prenosnika) je loceno in se tu ne preverja.
+            done = !paired || GatewayRuntime.isConnected(),
             statusText = when {
                 !paired -> getString(R.string.server_scan)
                 GatewayRuntime.isConnected() -> host
@@ -866,9 +1451,12 @@ class DialerActivity : Activity() {
         val held = ShellClient(this).sessionHeld()
         val (done, text, action) = when (audioStatus) {
             null -> Triple(false, getString(R.string.audio_checking), null)
-            CallAudioBridge.Status.READY -> Triple(
+            // Naloga 93: drzana seja zvok se nosi, nova povezava pa je bila zavrnjena - ne zeleno, ampak posteno stanje.
+            CallAudioBridge.Status.READY -> if (si.safeer.lina.shell.TajnicaZdravje.adb(this) == si.safeer.lina.protocol.ZdravjeTajnice.Adb.PREKLICAN) {
+                Triple(false, getString(R.string.zdravje_adb_preklican_stanje), getString(R.string.wireless_debugging))
+            } else Triple(
                 true,
-                if (held) getString(R.string.audio_ready_held) else getString(R.string.audio_ready_detached),
+                (if (held) getString(R.string.audio_ready_held) else getString(R.string.audio_ready_detached)) + obnovaVrstica(),
                 getString(R.string.wireless_debugging),
             )
             CallAudioBridge.Status.STOPPED ->
@@ -877,9 +1465,24 @@ class DialerActivity : Activity() {
                 } else {
                     Triple(false, getString(R.string.audio_stopped), getString(R.string.start))
                 }
-            CallAudioBridge.Status.SETUP_REQUIRED -> Triple(false, getString(R.string.audio_setup), getString(R.string.set_up))
+            CallAudioBridge.Status.SETUP_REQUIRED -> Triple(
+                false,
+                // Naloga 89: po izgubi seznanitve jasno, kaj ne dela, ne splosno navodilo za prvo nastavitev.
+                getString(if (si.safeer.lina.shell.AdbKeyWatch.izgubljeno(this)) R.string.adbkey_lost_status else R.string.audio_setup),
+                getString(R.string.set_up),
+            )
         }
         stepAudio.render(done, text, action)
+        // Pri SETUP_REQUIRED je glavno dejanje ze Nastavi (seznanitev); sicer je Znova seznani dodaten gumb.
+        findViewById<View>(R.id.stepAudioRepair).visibility =
+            if (audioStatus == null || audioStatus == CallAudioBridge.Status.SETUP_REQUIRED) View.GONE else View.VISIBLE
+    }
+
+    /** Naloga 94: »Seznanitev se obnavlja samodejno; naslednja: <datum>«; prazno, ko obnova ne tece. */
+    private fun obnovaVrstica(): String {
+        val ob = si.safeer.lina.shell.AdbKeyWatch.naslednjaObnova(this) ?: return ""
+        val datum = android.text.format.DateFormat.getMediumDateFormat(this).format(java.util.Date(maxOf(ob, System.currentTimeMillis())))
+        return "\n" + getString(R.string.adbkey_renew_next, datum)
     }
 
     /**
@@ -903,15 +1506,19 @@ class DialerActivity : Activity() {
                 audioStatus = status
                 needsWifi = result == ShellLauncher.Result.NeedsWifi
                 renderAudioStep()
-                if (needsWifi && !wifiPromptShown) showWifiRequired()
+                // Delovanje brez Wi-Fi (5G/Global Link ali brez povezave): ob odprtju aplikacije NE vsiljujemo okna Wi-Fi;
+                // uporabnik ga vidi samo, ko izrecno pritisne Zazeni/Pripravi zvok klica.
             }
         }.start()
     }
 
-    /** Android can't switch Wi-Fi on for an app; this opens the Wi-Fi panel over the app instead. */
-    private fun showWifiRequired() {
-        if (isFinishing || wifiDialog?.isShowing == true) return
-        wifiPromptShown = true
+    /**
+     * Android can't switch Wi-Fi on for an app; this opens the Wi-Fi panel over the app instead. Ob zagonu jo klice samo vrsta oken
+     * (pokaziNaslednjeOkno); neposredno samo uporabnikov gumb. Vrne, ali je okno odprto.
+     */
+    private fun showWifiRequired(): Boolean {
+        if (isFinishing) return false
+        if (wifiDialog?.isShowing == true) return true
         val wifiOn = runCatching { getSystemService(WifiManager::class.java).isWifiEnabled }.getOrDefault(false)
         wifiDialog = AlertDialog.Builder(this, R.style.Gw_Dialog)
             .setTitle(getString(R.string.wifi_title))
@@ -920,7 +1527,9 @@ class DialerActivity : Activity() {
             )
             .setPositiveButton(getString(R.string.open_wifi)) { _, _ -> openWifiSettings() }
             .setNegativeButton(getString(R.string.not_now), null)
-            .show()
+            .setOnDismissListener { zaprtoOkno(si.safeer.lina.samostojna.OknoZagona.WIFI) }
+            .pokaziVarno()
+        return true
     }
 
     private fun openWifiSettings() {
@@ -936,7 +1545,8 @@ class DialerActivity : Activity() {
 
     private fun restartAudio() {
         stepAudio.status.text = getString(R.string.audio_starting)
-        wifiPromptShown = false
+        // Uporabnik je sam pritisnil Zazeni: okno Wi-Fi se sme spet pokazati (prej wifiPromptShown = false).
+        vrstaOken = vrstaOken.pozabi(si.safeer.lina.samostojna.OknoZagona.WIFI)
         CallAudioBridge.restart(this) { result ->
             runOnUiThread {
                 if (result == ShellLauncher.Result.NeedsWifi) {
@@ -961,9 +1571,9 @@ class DialerActivity : Activity() {
         val unseen = MissedCallNotice.takeUnseen(this)
         if (unseen > 0) toast(getString(R.string.missed_unseen, unseen))
         val isDefaultDialer = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER)
-        if (NoticePermission.shouldAsk(Build.VERSION.SDK_INT, granted, unseen, isDefaultDialer) && !notificationAsked) {
-            notificationAsked = true
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS_MISSED)
+        // Enkrat na odprtje zaslona (vrsta oken: zaprto okno se ne doda znova), za opozorilom.
+        if (NoticePermission.shouldAsk(Build.VERSION.SDK_INT, granted, unseen, isDefaultDialer)) {
+            dodajOkno(si.safeer.lina.samostojna.OknoZagona.OBVESTILA)
         }
     }
 
@@ -1013,7 +1623,9 @@ class DialerActivity : Activity() {
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         if (requestCode == REQUEST_CALL_PHONE && granted) pendingPermissionNumber?.let(::dialLocally)
         if (requestCode == REQUEST_CONTACTS) refreshContactSearch()
+        if (requestCode == si.safeer.lina.asistent.LinaPogovorPogled.KODA_MIKROFON && ::samostojniPogled.isInitialized) samostojniPogled.poDovoljenjuMikrofona(granted)
         if (requestCode == REQUEST_NOTIFICATIONS && granted) startAudioSetup()
+        if (requestCode == REQUEST_NOTIFICATIONS_MISSED) zaprtoOkno(si.safeer.lina.samostojna.OknoZagona.OBVESTILA)
         if (requestCode == REQUEST_PHONE_STATE) {
             // Prazen izid je preklic (okno se ni pokazalo), ne zavrnitev: zapis se spremeni samo ob pravem izidu.
             val prefs = getSharedPreferences(PREFS_UI, MODE_PRIVATE)
@@ -1040,19 +1652,9 @@ class DialerActivity : Activity() {
         val ink = getColor(R.color.ink)
         val muted = getColor(R.color.muted)
         for (tipka in si.safeer.lina.protocol.DialKeys.ALL) {
-            // Stevilka velika, crke pod njo majhne (kot v aplikaciji Telefon).
-            val besedilo = android.text.SpannableStringBuilder(tipka.digit).apply {
-                setSpan(android.text.style.AbsoluteSizeSpan(28, true), 0, length, 0)
-                setSpan(android.text.style.ForegroundColorSpan(ink), 0, length, 0)
-                if (tipka.letters.isNotEmpty()) {
-                    val od = length
-                    append("\n").append(tipka.letters)
-                    setSpan(android.text.style.AbsoluteSizeSpan(10, true), od, length, 0)
-                    setSpan(android.text.style.ForegroundColorSpan(muted), od, length, 0)
-                }
-            }
             val gumb = Button(this, null, 0, R.style.Gw_Button).apply {
-                text = besedilo
+                text = besediloTipke(tipka, ink, muted, 1f)
+                tag = tipka
                 background = getDrawable(R.drawable.key_round)
                 setPadding(0, 0, 0, 0)
                 minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
@@ -1070,9 +1672,52 @@ class DialerActivity : Activity() {
                 setMargins(0, dp(2), 0, dp(2))
             })
         }
+        // Tipkovnica se prilagodi visini zaslona (lastnik 22. 11. 2026, Samsung z vecjo pisavo: gumb za klic je bil odrezan pod
+        // spodnjo navigacijo): ce vsebina zavihka Klici ne gre na zaslon, se tipke zmanjsajo (najmanj 46 dp), sicer ostanejo 62 dp.
+        val drsno = findViewById<android.widget.ScrollView>(R.id.root)
+        drsno.viewTreeObserver.addOnGlobalLayoutListener { prilagodiTipkovnico(pad, drsno, ink, muted) }
         val brisi = findViewById<View>(R.id.backspaceButton)
         brisi.setOnClickListener { izbrisiZnak() }
         brisi.setOnLongClickListener { numberInput.setText(""); true }
+    }
+
+    /** Stevilka velika, crke pod njo majhne (kot v aplikaciji Telefon); [faktor] pomanjsa pisavo skupaj s tipko. */
+    private fun besediloTipke(tipka: si.safeer.lina.protocol.DialKey, ink: Int, muted: Int, faktor: Float): CharSequence =
+        android.text.SpannableStringBuilder(tipka.digit).apply {
+            setSpan(android.text.style.AbsoluteSizeSpan(Math.round(28 * faktor), true), 0, length, 0)
+            setSpan(android.text.style.ForegroundColorSpan(ink), 0, length, 0)
+            if (tipka.letters.isNotEmpty()) {
+                val od = length
+                append("\n").append(tipka.letters)
+                setSpan(android.text.style.AbsoluteSizeSpan(Math.max(8, Math.round(10 * faktor)), true), od, length, 0)
+                setSpan(android.text.style.ForegroundColorSpan(muted), od, length, 0)
+            }
+        }
+
+    private var zadnjaVisinaDrsnega = -1
+
+    /**
+     * Velikost tipk iz razpolozljive visine: presezek vsebine nad visino drsnega obmocja (pri trenutni velikosti) se razdeli na
+     * stiri vrstice tipk. Izracun je vedno od polne velikosti 62 dp, zato se ne ziba; ponovi se samo ob spremembi visine zaslona.
+     */
+    private fun prilagodiTipkovnico(pad: android.widget.GridLayout, drsno: android.widget.ScrollView, ink: Int, muted: Int) {
+        if (findViewById<View>(R.id.tabCalls).visibility != View.VISIBLE || pad.childCount == 0) return
+        val vsebina = drsno.getChildAt(0) ?: return
+        val visina = drsno.height - drsno.paddingTop - drsno.paddingBottom
+        if (visina <= 0 || (visina == zadnjaVisinaDrsnega && vsebina.height <= visina)) return
+        zadnjaVisinaDrsnega = visina
+        val zdaj = (pad.getChildAt(0).layoutParams as android.widget.GridLayout.LayoutParams).height
+        val polna = dp(62)
+        val presezekPriPolni = vsebina.height - visina + 4 * (polna - zdaj)
+        val cilj = (polna - Math.max(0, (presezekPriPolni + 3) / 4)).coerceIn(dp(46), polna)
+        if (cilj == zdaj) return
+        val faktor = cilj.toFloat() / polna
+        for (i in 0 until pad.childCount) {
+            val gumb = pad.getChildAt(i) as Button
+            (gumb.layoutParams as android.widget.GridLayout.LayoutParams).apply { width = cilj; height = cilj }
+            (gumb.tag as? si.safeer.lina.protocol.DialKey)?.let { gumb.text = besediloTipke(it, ink, muted, faktor) }
+        }
+        pad.requestLayout()
     }
 
     private fun vstaviZnak(znak: String) {
@@ -1212,17 +1857,25 @@ class DialerActivity : Activity() {
         val data = intent.data ?: return
         val invite = GatewayPairing.parse(data.toString())
         intent.data = null
-        if (invite != null) confirmAndPair(invite)
+        if (invite != null) {
+            // Ob zagonu prek povezave: v vrsto oken (za opozorilom), ne cez drugo okno. Vsaka nova povezava se sme pokazati
+            // (pozabi); odprto okno starega vabila se zapre in novo pride na vrsto.
+            if (parDialog?.isShowing == true) parDialog?.dismiss()
+            cakajociPar = invite
+            vrstaOken = vrstaOken.zapri(si.safeer.lina.samostojna.OknoZagona.PARJENJE).pozabi(si.safeer.lina.samostojna.OknoZagona.PARJENJE)
+            dodajOkno(si.safeer.lina.samostojna.OknoZagona.PARJENJE)
+        }
     }
 
-    private fun confirmAndPair(invite: GatewayPairing.Invite) {
+    private fun confirmAndPair(invite: GatewayPairing.Invite): AlertDialog {
         val host = Uri.parse(invite.serverUrl).host ?: invite.serverUrl
-        AlertDialog.Builder(this, R.style.Gw_Dialog)
+        return AlertDialog.Builder(this, R.style.Gw_Dialog)
             .setTitle(getString(R.string.pair_title))
             .setMessage(getString(R.string.pair_message, host, TlsPin.pretty(invite.certSha256)))
             .setPositiveButton(getString(R.string.pair_connect)) { _, _ -> pairWith(invite) }
             .setNegativeButton(getString(R.string.pair_cancel), null)
-            .show()
+            .pokaziVarno()
+            .also { parDialog = it }
     }
 
     private fun pairWith(invite: GatewayPairing.Invite) {
@@ -1282,7 +1935,15 @@ class DialerActivity : Activity() {
     }
 
     private fun applyDialIntent(intent: Intent) {
+        if (intent.action == si.safeer.lina.telecom.ObvestiloKlicaLine.ODPRI_KLICE) {
+            showTab(Zavihek.KLICI)
+            // Obvestilo ponovnega klicatelja odpre vsa njegova sporocila (z gumbom za povzetek).
+            intent.getStringExtra(si.safeer.lina.telecom.ObvestiloKlicaLine.ID_KLICA)?.let { id ->
+                if (intent.getBooleanExtra(si.safeer.lina.telecom.ObvestiloKlicaLine.PONOVNI, false)) linaKlici.odpriKlicatelja(id)
+            }
+        }
         if (intent.action == Intent.ACTION_DIAL) {
+            showTab(Zavihek.KLICI)
             intent.data?.schemeSpecificPart?.let { numberInput.setText(it) }
         }
     }
@@ -1306,6 +1967,9 @@ class DialerActivity : Activity() {
         const val REQUEST_NOTIFICATIONS = 1003
         const val REQUEST_NOTIFICATIONS_MISSED = 1004
         const val REQUEST_PHONE_STATE = 1005
+        const val STANJE_OKEN = "vrsta_oken_zagona"
+        const val STANJE_PAR = "cakajoci_par"
+        const val STANJE_DELJENO = "deljeno_v_osnutku"
         const val REQUEST_CONTACTS = 1006
         private const val PREFS_UI = "lina_ui"
         private const val KEY_PHONE_DENIED = "phone_permission_denied"

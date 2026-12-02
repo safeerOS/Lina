@@ -12,7 +12,14 @@ class Podpisnik(
     private val podpisi: (ByteArray) -> String,
     private val idNaprave: () -> String,
     private val javniKljuc: () -> String = { "" },
+    /**
+     * Opozorilo ob prvem zagonu (24. 11. 2026): brez »Razumem« (trenutna razlicica) se naloge, nadaljevanja in gradnje NE podpisejo.
+     * Branje stanja, dogodkov, ustavitev in odobritev ostanejo (lastnik mora videti in ustaviti). Izjema = zaprto.
+     */
+    private val smeDelati: () -> Boolean = { true },
 ) {
+    private fun sme(): Boolean = runCatching { smeDelati() }.getOrDefault(false)
+
     fun podpisiSeznanitev(koda: String, ime: String, cas: Long, enkratni: String): PodpisSeznanitve? {
         val id = idNaprave(); val kljuc = javniKljuc()
         val niz = NiziLine.nizSeznanitve(koda, id, kljuc, ime, cas, enkratni) ?: return null
@@ -41,8 +48,28 @@ class Podpisnik(
         return podpisi(niz.toByteArray(Charsets.UTF_8))
     }
 
+    /** NALOGA-35: izmenjava kljucev za mozgane; kot sinhronizacija (brez »Razumem«: samo uskladitev, nic se ne zazene). */
+    fun podpisiKljuce(vsebina: String, cas: Long, enkratni: String): String? {
+        if (!NiziLine.praviUnicode(vsebina)) return null
+        val niz = NiziLine.nizKljucev(idNaprave(), cas, enkratni, NiziLine.zgostitevSinhron(vsebina)) ?: return null
+        return podpisi(niz.toByteArray(Charsets.UTF_8))
+    }
+
+    fun podpisiStanjeDodatkov(cas: Long, enkratni: String): String? {
+        val niz = NiziLine.nizStanjaDodatkov(idNaprave(), cas, enkratni) ?: return null
+        return podpisi(niz.toByteArray(Charsets.UTF_8))
+    }
+
+    fun podpisiDodatek(dodatek: String, vklop: Boolean, cas: Long, enkratni: String): String? {
+        val niz = NiziLine.nizDodatka(idNaprave(), dodatek, vklop, cas, enkratni) ?: return null
+        return podpisi(niz.toByteArray(Charsets.UTF_8))
+    }
+
     fun podpisiNalogo(id: String, vnos: String, cas: Long, enkratni: String): PodpisanaNaloga? =
-        NalogaLine.podpisi(id, idNaprave(), vnos, cas, enkratni, podpisi)
+        if (!sme()) null else NalogaLine.podpisi(id, idNaprave(), vnos, cas, enkratni, podpisi)
+
+    fun podpisiNadaljevanje(id: String, vnos: String, cas: Long, enkratni: String): PodpisanaNaloga? =
+        if (!sme()) null else NalogaLine.podpisiNadaljevanje(id, idNaprave(), vnos, cas, enkratni, podpisi)
 
     fun podpisiOdobritev(
         zahtevaId: String, dovoli: Boolean, cas: Long, enkratni: String, chatId: String, orodje: String, predogled: String, opis: String,
@@ -54,6 +81,46 @@ class Podpisnik(
 
     fun podpisiUstavitev(id: String, cas: Long, enkratni: String): String? {
         val niz = NiziLine.nizUstavitve(id, idNaprave(), cas, enkratni) ?: return null
+        return podpisi(niz.toByteArray(Charsets.UTF_8))
+    }
+
+    fun podpisiStanjeGradenj(cas: Long, enkratni: String): String? {
+        val niz = NiziLine.nizStanjaGradenj(idNaprave(), cas, enkratni) ?: return null
+        return podpisi(niz.toByteArray(Charsets.UTF_8))
+    }
+
+    fun podpisiPredlogGradnje(tok: String, veja: String, cas: Long, enkratni: String): String? {
+        if (!sme()) return null
+        val niz = NiziLine.nizPredlogaGradnje(idNaprave(), tok, veja, cas, enkratni) ?: return null
+        return podpisi(niz.toByteArray(Charsets.UTF_8))
+    }
+
+    fun podpisiPotrditevGradnje(id: String, zgostitev: String, cas: Long, enkratni: String): String? {
+        if (!sme()) return null
+        val niz = NiziLine.nizPotrditveGradnje(idNaprave(), id, zgostitev, cas, enkratni) ?: return null
+        return podpisi(niz.toByteArray(Charsets.UTF_8))
+    }
+
+    /** Agenti in naloge (24. 11. 2026): branje in preklic brez »Razumem« (kot ustavitev), dodelitev samo po njem. */
+    fun podpisiStanjeAgentNalog(cas: Long, enkratni: String): String? {
+        val niz = NiziLine.nizStanjaAgentNalog(idNaprave(), cas, enkratni) ?: return null
+        return podpisi(niz.toByteArray(Charsets.UTF_8))
+    }
+
+    fun podpisiDodelitevAgentNaloge(zgostitev: String, cas: Long, enkratni: String): String? {
+        if (!sme()) return null
+        val niz = NiziLine.nizDodelitveAgentNaloge(idNaprave(), zgostitev, cas, enkratni) ?: return null
+        return podpisi(niz.toByteArray(Charsets.UTF_8))
+    }
+
+    fun podpisiPreklicAgentNaloge(id: String, cas: Long, enkratni: String): String? {
+        val niz = NiziLine.nizPreklicaAgentNaloge(idNaprave(), id, cas, enkratni) ?: return null
+        return podpisi(niz.toByteArray(Charsets.UTF_8))
+    }
+
+    fun podpisiApkGradnje(cas: Long, enkratni: String): String? {
+        if (!sme()) return null
+        val niz = NiziLine.nizApkGradnje(idNaprave(), cas, enkratni) ?: return null
         return podpisi(niz.toByteArray(Charsets.UTF_8))
     }
 }

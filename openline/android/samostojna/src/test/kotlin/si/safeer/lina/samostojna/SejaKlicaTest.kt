@@ -11,6 +11,21 @@ class SejaKlicaTest {
     private val t0 = 1_795_000_000_000L // 2026-11-18 v Ljubljani, vrednost je pomembna samo za obliko imena
 
     @Test
+    fun `odlomki prepisa brez locila se ob veliki crki locijo z novo vrstico`() {
+        val s = SejaKlica(t0, "+38641123456")
+        s.dodajVhod("Prosim bolj pravilno slovensko.")
+        s.dodajVhod("Pa ni umetnikova inteligenca")
+        s.dodajVhod(", ampak pomocnica.")
+        s.dodajVhod(" Ana Novak")
+        s.dodajVhod("Pravilno.")
+        val z = s.zakljuci(t0 + 5_000)
+        assertEquals(
+            "Prosim bolj pravilno slovensko.\nPa ni umetnikova inteligenca, ampak pomocnica. Ana Novak\nPravilno.",
+            z.sporociloDobesedno,
+        )
+    }
+
+    @Test
     fun `klic s sporocilom ima ime, podjetje, povzetek in dobesedni zapis`() {
         val s = SejaKlica(t0, "+38641123456")
         s.dodajVhod("Dober dan, tukaj Miha Horvat ")
@@ -94,5 +109,43 @@ class SejaKlicaTest {
         val b = besediloDatotekeKlica(z, java.time.ZoneId.of("UTC"))
         assertTrue(b.contains("Poklical bo jutri."))
         assertFalse(b.contains("Sporočila ni bilo."))
+    }
+
+    @Test
+    fun `Linine vrstice so v zapisu in v datoteki klica, vsak obrat v svoji vrstici`() {
+        val s = SejaKlica(t0, "+38641123456")
+        s.dodajIzhod("Dober dan, tukaj Lina. ")
+        s.dodajIzhod("Kako vam lahko pomagam?")
+        s.konecObrata()
+        s.dodajVhod("Prosim za povratni klic.")
+        s.konecObrata()
+        s.dodajIzhod("Sem zapisala.")
+        s.konecObrata()
+        val z = s.zakljuci(t0 + 30_000)
+        assertEquals("Dober dan, tukaj Lina. Kako vam lahko pomagam?\nSem zapisala.", z.linaDobesedno)
+        val datoteka = besediloDatotekeKlica(z, zona)
+        assertTrue(datoteka.contains("Dobesedno, kar je rekla Lina:\nDober dan, tukaj Lina. Kako vam lahko pomagam?\nSem zapisala."))
+        assertTrue(datoteka.contains("Dobesedno, kar je povedal klicatelj:\nProsim za povratni klic."))
+    }
+
+    // Lastnik 23. 11. 2026: »Lina ne shranjuje klicev po imenu, katere imam v imeniku«. Imena izmisljena.
+    @Test
+    fun `ime za prikaz zdruzi povedano ime in ime iz imenika`() {
+        assertEquals("", imeZaPrikaz("", ""))
+        assertEquals("Miha Horvat", imeZaPrikaz("Miha Horvat", ""))
+        assertEquals("Ana Novak (imenik)", imeZaPrikaz("", "Ana Novak"))
+        assertEquals("Ana Novak (imenik)", imeZaPrikaz(" ana  novak ", "Ana Novak"))
+        assertEquals("Miha (v imeniku: Ana Novak)", imeZaPrikaz("Miha", "Ana Novak"))
+    }
+
+    @Test
+    fun `datoteka klica pokaze ime iz imenika, ce klicatelj ni povedal imena`() {
+        val z = SejaKlica(t0, "+99955501001").zakljuci(t0 + 5_000).copy(imeImenik = "Ana Novak")
+        val besedilo = besediloDatotekeKlica(z, zona)
+        assertTrue(besedilo.contains("Klicatelj: Ana Novak (imenik)\n"), besedilo)
+        assertTrue(imeDatotekeKlica(z, zona).contains(" Ana Novak +99955501001"), imeDatotekeKlica(z, zona))
+        val drugo = z.copy(klicatelj = "Miha Horvat")
+        assertTrue(besediloDatotekeKlica(drugo, zona).contains("Klicatelj: Miha Horvat (v imeniku: Ana Novak)\n"))
+        assertTrue(besediloDatotekeKlica(z.copy(imeImenik = ""), zona).contains("Klicatelj: ni povedal imena\n"))
     }
 }

@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import si.safeer.lina.samostojna.KljucGemini
+import si.safeer.lina.samostojna.ModelShramba
 import si.safeer.lina.samostojna.OdgovorHttp
 import si.safeer.lina.samostojna.Ponudnik
 import si.safeer.lina.samostojna.Prenos
@@ -65,6 +66,8 @@ class AndroidPrenos : Prenos {
 }
 
 private const val SHRAMBA = "lina_asistent"
+/** Naloga 52: en zaklep za branje-spremembo-zapis potrjenih odtisov (vec primerkov AsistentkaShramba, vec niti). */
+private val ZAKLEP_POTRDITEV = Any()
 
 /** Kljuc Gemini je v shrambi samo kot AES-GCM tajnopis; AES kljuc ne zapusti AndroidKeyStore. Kljuca ne zapisemo nikamor drugam. */
 class KeystoreShranjevalnik private constructor(
@@ -83,6 +86,11 @@ class KeystoreShranjevalnik private constructor(
     constructor(context: Context, orodje: VrstaOrodja) : this(context, "lina_orodje_${orodje.id}", "orodje_${orodje.id}_kljuc")
 
     private fun prefs() = context.getSharedPreferences(SHRAMBA, Context.MODE_PRIVATE)
+
+    companion object {
+        /** NALOGA-35: stanje uskladitve kljucev za mozgane (z vrednostmi in kljucem para) - svoj AES kljuc in zapis. */
+        fun zaKljuceMozganov(context: Context) = KeystoreShranjevalnik(context, "lina_kljuci_mozganov", "kljuci_mozganov_stanje")
+    }
 
     private fun kljucAes(ustvari: Boolean): SecretKey? {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -115,6 +123,9 @@ class KeystoreShranjevalnik private constructor(
         prefs().edit().putString(KLJUC, Base64.encodeToString(c.iv + tajnopis, Base64.NO_WRAP)).apply()
     }
 
+    /** Zapis obstaja (tudi ce ga Keystore ta hip ne odpre) - loci »ni kljuca« od »neberljiv« (NALOGA-35, slepi S4). */
+    fun imaZapis(): Boolean = prefs().contains(KLJUC)
+
     override fun izbrisi() {
         prefs().edit().remove(KLJUC).apply()
         try { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS) } catch (_: Exception) {}
@@ -145,7 +156,54 @@ class GoogleShramba(private val context: Context) {
 }
 
 /** Orodja s kljucem, ki niso ponudniki AI. */
-enum class VrstaOrodja(val id: String) { BRAVE("brave"), TINYFISH("tinyfish"), TWILIO_ZETON("twilio_zeton") }
+enum class VrstaOrodja(val id: String) {
+    BRAVE("brave"), TINYFISH("tinyfish"), TWILIO_ZETON("twilio_zeton"),
+    /** Kljuc OpenRouter SAMO za asistentko (lastnik 24. 11. 2026): svoj AES kljuc in zapis, nikoli mesto ponudnika za klice. */
+    OPENROUTER_ASISTENTKA("openrouter_asistentka"),
+}
+
+/** Model asistentke in stikalo brezplacnih modelov (ni skrivnost). Brez kljuca asistentke se ne uporabi (A6: isti kot klici). */
+class AsistentkaShramba(private val context: Context) {
+    private fun prefs() = context.getSharedPreferences(SHRAMBA, Context.MODE_PRIVATE)
+    fun model(): String? = prefs().getString("asistentka_model", null)
+    fun shraniModel(m: String) { prefs().edit().putString("asistentka_model", m).apply() }
+    fun brezplacni(): Boolean = prefs().getBoolean("asistentka_brezplacni", false)
+    fun nastaviBrezplacne(v: Boolean) { prefs().edit().putBoolean("asistentka_brezplacni", v).apply() }
+
+    /** Naloga 52: samodejna izbira mozganov po zahtevnosti (lastnik 29. 11. 2026: privzeto vklopljena). */
+    fun samodejnaIzbira(): Boolean = prefs().getBoolean("samodejna_izbira_mozganov", true)
+    fun nastaviSamodejnoIzbiro(v: Boolean) { prefs().edit().putBoolean("samodejna_izbira_mozganov", v).apply() }
+
+    /**
+     * Naloga 52: ponudnik -> odtis vrednosti kljuca, ki jo je lastnik potrdil NA TEM telefonu (vpis kljuca, »Uporabi« na seznamu).
+     * Kandidat samodejne izbire je samo ponudnik, katerega trenutni kljuc ima ta odtis (UsmerjanjeObrata.kandidati); kljuc, ki ga
+     * vpise ali zamenja uskladitev z racunalnikom, ni kandidat, dokler ga lastnik ne potrdi.
+     * Seme (prvi klic, GatewayApplication.onCreate): samo trenutni kljuc ponudnika za klice - temu je asistentka ze dosedaj posiljala
+     * pogovor; ostale kljuce lastnik potrdi tako, da jih vpise ali izbere na tem telefonu.
+     */
+    fun potrjeniOdtisi(): Map<String, String> = synchronized(ZAKLEP_POTRDITEV) {
+        val shranjeno = prefs().getStringSet(POTRJENI, null)
+        if (shranjeno != null) return@synchronized shranjeno.mapNotNull { v -> v.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+        val aktivni = SkupniKljuci.aktivniPonudnik(context)
+        val vrednost = if (aktivni == Ponudnik.VERTEX) null else runCatching { SkupniKljuci.shrambaZaPonudnika(context, aktivni).preberi()?.izpostavi() }.getOrNull()
+        val seme = if (vrednost != null) mapOf(aktivni.id to si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(vrednost)) else emptyMap()
+        shrani(seme)
+        seme
+    }
+
+    /** Lastnik je na tem telefonu vpisal ali izbral [vrednost] za ponudnika [id]. */
+    fun potrdiKljuc(id: String, vrednost: String) {
+        if (id == Ponudnik.VERTEX.id || Ponudnik.entries.none { it.id == id } || vrednost.isEmpty()) return
+        synchronized(ZAKLEP_POTRDITEV) { shrani(potrjeniOdtisi() + (id to si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(vrednost))) }
+    }
+
+    /** Lastnik je kljuc ponudnika [id] na tem telefonu pozabil ali odstranil: ista vrednost iz uskladitve ni vec kandidat. */
+    fun prekliciKljuc(id: String) = synchronized(ZAKLEP_POTRDITEV) { shrani(potrjeniOdtisi() - id) }
+
+    private fun shrani(m: Map<String, String>) { prefs().edit().putStringSet(POTRJENI, m.map { "${it.key}=${it.value}" }.toSet()).apply() }
+
+    private companion object { const val POTRJENI = "potrjeni_odtisi_mozganov" }
+}
 
 /** Twilio Account SID ni skrivnost (zeton je v Keystore), zato navadne nastavitve. */
 class TwilioShramba(private val context: Context) {
@@ -154,6 +212,13 @@ class TwilioShramba(private val context: Context) {
     fun ime(): String? = prefs().getString("twilio_ime", null)
     fun shrani(sid: String, ime: String) { prefs().edit().putString("twilio_sid", sid).putString("twilio_ime", ime).apply() }
     fun izbrisi() { prefs().edit().remove("twilio_sid").remove("twilio_ime").apply() }
+}
+
+/** Samodejno izbran model za ponudnika (lastnik 24. 11. 2026); ni skrivnost, zato navadne nastavitve. */
+class ModelShrambaAndroid(private val context: Context) : ModelShramba {
+    private fun prefs() = context.getSharedPreferences(SHRAMBA, Context.MODE_PRIVATE)
+    override fun beri(p: Ponudnik): String? = prefs().getString("model_${p.id}", null)
+    override fun shrani(p: Ponudnik, model: String) { prefs().edit().putString("model_${p.id}", model).apply() }
 }
 
 /** Izbran ponudnik (ni skrivnost, zato navadne nastavitve). */
@@ -177,6 +242,10 @@ object SkupniKljuci {
         shrambaZaPonudnikaTest?.invoke(p) ?: KeystoreShranjevalnik(context, p)
     
     fun shrambaZaOrodje(context: Context, o: VrstaOrodja): ShranjevalnikKljuca = KeystoreShranjevalnik(context, o)
+
+    var shrambaAsistentkeTest: ShranjevalnikKljuca? = null
+    /** Kljuc samo za asistentko; klici (aktivniPonudnik, Gemini Live) tega mesta nikoli ne berejo. */
+    fun shrambaAsistentke(context: Context): ShranjevalnikKljuca = shrambaAsistentkeTest ?: KeystoreShranjevalnik(context, VrstaOrodja.OPENROUTER_ASISTENTKA)
     
     fun preberiKljucAktivnegaPonudnika(context: Context): KljucGemini? {
         return shrambaZaPonudnika(context, aktivniPonudnik(context)).preberi()

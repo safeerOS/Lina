@@ -1,8 +1,284 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/okno"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/paper"
     android:orientation="vertical">
+
+<!-- Zgornja vrstica (prenova 22. 11. 2026): avatar Line, ime, racunalnik (samo ko je potreben) in Nastavitve. Ne drsi. -->
+<LinearLayout
+    android:id="@+id/topBar"
+    android:layout_width="match_parent"
+    android:layout_height="60dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="20dp"
+    android:paddingEnd="8dp">
+
+    <ImageView
+        android:id="@+id/topAvatar"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:background="@drawable/bg_avatar"
+        android:clipToOutline="true"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop"
+        android:src="@drawable/lina_avatar" />
+
+    <TextView
+        android:id="@+id/topTitle"
+        style="@style/Gw.Title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_weight="1"
+        android:accessibilityHeading="true"
+        android:maxLines="1"
+        android:text="@string/app_name_short" />
+
+    <ImageButton
+        android:id="@+id/topComputer"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/tab_computer"
+        android:src="@drawable/ic_nav_computer"
+        android:tint="@color/muted"
+        android:visibility="gone" />
+
+    <ImageButton
+        android:id="@+id/topSettings"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/settings_title"
+        android:src="@drawable/ic_nav_settings"
+        android:tint="@color/muted" />
+</LinearLayout>
+
+<!-- Domov: en zaslon brez drsenja (prenova 22. 11. 2026, svet Duck.ai): pozdrav, stanje, kartica zadnjih klicev (23. 11. 2026),
+     velik gumb Pogovor z Lino in trije hitri gumbi. Vsebina, ki ne gre na zaslon, se skrajsa, ne drsi. Gradi DomovPogled. -->
+<LinearLayout
+    android:id="@+id/tabHome"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:orientation="vertical"
+    android:paddingStart="24dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="24dp"
+    android:paddingBottom="16dp"
+    android:visibility="gone">
+
+    <TextView
+        android:id="@+id/homeGreeting"
+        style="@style/Gw.Title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:ellipsize="end"
+        android:maxLines="1" />
+
+    <LinearLayout
+        android:id="@+id/connectionRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:background="?android:attr/selectableItemBackground"
+        android:gravity="center_vertical"
+        android:minHeight="32dp"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/connectionDot"
+            android:layout_width="8dp"
+            android:layout_height="8dp"
+            android:background="@drawable/dot" />
+
+        <TextView
+            android:id="@+id/connectionText"
+            style="@style/Gw.Muted"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <!-- Zadnji sprejeti klici takoj pod stanjem (lastnik 23. 11. 2026: »dosegljivi brez scrolling dol«); ostala vsebina je pod kartico. -->
+    <LinearLayout
+        android:id="@+id/homeToday"
+        style="@style/Gw.Panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_tile"
+        android:clickable="true"
+        android:focusable="true"
+        android:padding="16dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/Gw.Heading"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:accessibilityHeading="true"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/home_recent_title" />
+
+            <TextView
+                android:id="@+id/homeTodayCount"
+                style="@style/Gw.Muted"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp" />
+
+            <Button
+                android:id="@+id/homeAllCalls"
+                style="@style/Gw.Button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="@string/home_all_calls" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/homeNoticesList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="vertical" />
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/homeChat"
+        style="@style/Gw.Button.Solid"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginTop="16dp"
+        android:drawableStart="@drawable/ic_mic"
+        android:drawablePadding="10dp"
+        android:drawableTint="@color/on_accent"
+        android:gravity="center"
+        android:paddingStart="24dp"
+        android:paddingEnd="24dp"
+        android:text="@string/home_chat_button"
+        android:textSize="17sp" />
+
+    <LinearLayout
+        android:id="@+id/homeTiles"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:orientation="horizontal" />
+
+    <Button
+        android:id="@+id/homeOpenFolder"
+        style="@style/Gw.Button"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="@string/lina_calls_open_folder" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+</LinearLayout>
+
+<!-- Pogovor: pravi klepet (mehurcki, Lina levo, uporabnik desno), samodejni pomik na zadnje sporocilo; prazno stanje s predlogi
+     samo pred prvim sporocilom. Polje za pisanje je pripeto spodaj nad tipkovnico (assistantComposer). -->
+<LinearLayout
+    android:id="@+id/tabLina"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+    <ScrollView
+        android:id="@+id/chatScroll"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp">
+
+            <LinearLayout
+                android:id="@+id/chatEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:layout_width="120dp"
+                    android:layout_height="120dp"
+                    android:background="@drawable/bg_avatar"
+                    android:clipToOutline="true"
+                    android:importantForAccessibility="no"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/lina_avatar" />
+
+                <TextView
+                    style="@style/Gw.Title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center"
+                    android:text="@string/home_help" />
+
+                <TextView
+                    android:id="@+id/assistantSetupHint"
+                    style="@style/Gw.Muted"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center" />
+
+                <LinearLayout
+                    android:id="@+id/chatChips"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/assistantChatBlock"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/assistantChatLog"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>
 
 <ScrollView
     android:id="@+id/root"
@@ -16,47 +292,11 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingStart="20dp"
-        android:paddingTop="20dp"
+        android:paddingTop="4dp"
         android:paddingEnd="20dp"
         android:paddingBottom="32dp">
 
-        <!-- Header: what this phone is and whether it is online -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
 
-            <TextView
-                style="@style/Gw.Title"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/app_title" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <View
-                android:id="@+id/connectionDot"
-                android:layout_width="8dp"
-                android:layout_height="8dp"
-                android:background="@drawable/dot" />
-
-            <TextView
-                android:id="@+id/connectionText"
-                style="@style/Gw.Muted"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:textSize="14sp" />
-        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/tabCalls"
@@ -224,6 +464,16 @@
                 <include
                     android:id="@+id/stepAudio"
                     layout="@layout/item_setup_step" />
+
+                <!-- Naloga 93: Znova seznani je vedno dosegljiv v koraku Zvok klica, tudi ko drzana seja se dela (READY). -->
+                <Button
+                    android:id="@+id/stepAudioRepair"
+                    style="@style/Gw.Button"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="38dp"
+                    android:text="@string/zdravje_znova_seznani"
+                    android:visibility="gone" />
 
                 <include
                     android:id="@+id/stepBattery"
@@ -518,6 +768,13 @@
                 android:layout_marginTop="16dp">
 
                 <TextView
+                    android:id="@+id/assistantLocalInfo"
+                    style="@style/Gw.Muted"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp" />
+
+                <TextView
                     style="@style/Gw.Heading"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -607,6 +864,15 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:text="@string/local_google_sign_in" />
+
+                <TextView
+                    android:id="@+id/assistantGoogleHelp"
+                    style="@style/Gw.Muted"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textIsSelectable="true"
+                    android:text="@string/local_google_help" />
             </LinearLayout>
 
             <TextView
@@ -630,6 +896,23 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical" />
 
+            <!-- Deli -> Lina (24. 11. 2026): privzeto vklopljeno; v podmeniju Orodja (NastavitveMeni: med assistantToolsTitle in assistantKeyForget). -->
+            <Switch
+                android:id="@+id/assistantShareSwitch"
+                style="@style/Gw.Body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:minHeight="48dp"
+                android:text="@string/share_switch" />
+
+            <TextView
+                style="@style/Gw.Muted"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/share_switch_note" />
+
             <Button
                 android:id="@+id/assistantKeyForget"
                 style="@style/Gw.Button"
@@ -651,98 +934,76 @@
 
         </LinearLayout>
 
+        <!-- Zapiski: svoj zavihek v spodnji vrstici (prenova 22. 11. 2026). -->
         <LinearLayout
-            android:id="@+id/tabLina"
+            android:id="@+id/tabNotes"
             style="@style/Gw.Panel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="8dp"
             android:visibility="gone">
-
-            <TextView
-                style="@style/Gw.Heading"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/lina_chat_title" />
-
-            <!-- Samostojna asistentka: deluje brez racunalnika (lastnik 18. 11. 2026). -->
-            <TextView
-                android:id="@+id/assistantLocalInfo"
-                style="@style/Gw.Muted"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp" />
-
-            <!-- Ponudnik in kljuci so v Nastavitvah (zavihek Lina), ne tu (lastnik 18. 11. 2026). -->
-            <TextView
-                android:id="@+id/assistantSetupHint"
-                style="@style/Gw.Muted"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp" />
-
-            <Button
-                android:id="@+id/assistantOpenSettings"
-                style="@style/Gw.Button"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/assistant_open_settings" />
-
-            <LinearLayout
-                android:id="@+id/assistantChatBlock"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <TextView
-                    android:id="@+id/assistantChatLog"
-                    style="@style/Gw.Body"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:textIsSelectable="true"
-                    android:visibility="gone" />
-
-                <EditText
-                    android:id="@+id/assistantChatInput"
-                    style="@style/Gw.Field"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:gravity="top"
-                    android:hint="@string/local_chat_hint"
-                    android:importantForAutofill="no"
-                    android:inputType="textMultiLine"
-                    android:maxLength="4000"
-                    android:minLines="2" />
-
-                <Button
-                    android:id="@+id/assistantChatSend"
-                    style="@style/Gw.Button"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/local_send" />
-            </LinearLayout>
 
             <TextView
                 android:id="@+id/assistantNotesTitle"
                 style="@style/Gw.Heading"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="@string/local_notes_title"
-                android:visibility="gone" />
+                android:accessibilityHeading="true"
+                android:text="@string/local_notes_title" />
+
+            <TextView
+                android:id="@+id/notesEmpty"
+                style="@style/Gw.Muted"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/notes_empty" />
 
             <LinearLayout
                 android:id="@+id/assistantNotesList"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical" />
+        </LinearLayout>
 
+        <!-- Povzetek klicev (22. 11. 2026): svoj zaslon, podoben Zapiskom; odpre se s ploscice na Domovu. -->
+        <LinearLayout
+            android:id="@+id/tabSummary"
+            style="@style/Gw.Panel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:visibility="gone">
 
+            <TextView
+                android:id="@+id/summaryTitle"
+                style="@style/Gw.Heading"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:accessibilityHeading="true"
+                android:text="@string/summary_title" />
+
+            <Button
+                android:id="@+id/summaryAll"
+                style="@style/Gw.Button"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/summary_all" />
+
+            <TextView
+                android:id="@+id/summaryEmpty"
+                style="@style/Gw.Muted"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/summary_empty" />
+
+            <LinearLayout
+                android:id="@+id/summaryList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
         </LinearLayout>
 
         <LinearLayout
@@ -895,6 +1156,16 @@
                 android:text="@string/assistant_stop"
                 android:visibility="gone" />
 
+            <!-- Samodejni odgovori Line na vprasanja Claude Code (23. 11. 2026): lastnik jih za nalogo ustavi. -->
+            <Button
+                android:id="@+id/assistantAutoStopButton"
+                style="@style/Gw.Button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/assistant_auto_stop"
+                android:visibility="gone" />
+
             <!-- Vnos in gumb samo, ko je telefon seznanjen in nobena naloga ne tece (AsistentPrikaz). -->
             <EditText
                 android:id="@+id/assistantTaskInput"
@@ -930,6 +1201,111 @@
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
+<!-- Vrstica za vnos pogovora (lastnik 22. 11. 2026: »bi moralo biti kot tu« - kot v aplikaciji Claude): pritrjena na dno,
+     nad tipkovnico, gumb Poslji v vrstici. Vidna samo v zavihku Lina, ko je pogovor na voljo (DialerActivity.osveziSestavljalnik). -->
+<LinearLayout
+    android:id="@+id/assistantComposerAttachments"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/paper"
+    android:orientation="vertical"
+    android:paddingStart="16dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="16dp"
+    android:visibility="gone" />
+
+<!-- Sestavljalnik kot v aplikaciji Claude (lastnik 22. 11. 2026: »vecje okno, besedilo se bolje vidi«): kartica cez celo sirino,
+     zgoraj polje za besedilo (vec vrstic, vecja pisava), spodaj vrstica s sponko, mikrofonom in gumbom Poslji. -->
+<LinearLayout
+    android:id="@+id/assistantComposer"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="12dp"
+    android:layout_marginTop="4dp"
+    android:layout_marginEnd="12dp"
+    android:layout_marginBottom="8dp"
+    android:background="@drawable/bg_composer"
+    android:orientation="vertical"
+    android:paddingStart="6dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="8dp"
+    android:visibility="gone">
+
+    <EditText
+        android:id="@+id/assistantChatInput"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@null"
+        android:gravity="top|start"
+        android:hint="@string/local_chat_hint"
+        android:importantForAutofill="no"
+        android:inputType="textMultiLine|textCapSentences"
+        android:maxLength="4000"
+        android:maxLines="8"
+        android:minLines="2"
+        android:minHeight="64dp"
+        android:paddingStart="14dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="6dp"
+        android:scrollbars="vertical"
+        android:textColor="@color/ink"
+        android:textColorHint="@color/hint"
+        android:textSize="18sp" />
+
+    <LinearLayout
+        android:id="@+id/assistantComposerVrstica"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/assistantChatAttach"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="4dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/chat_attach"
+            android:src="@drawable/ic_attach"
+            android:tint="@color/muted" />
+
+        <!-- Fotografiraj (24. 11. 2026): program za fotografiranje, ki ga izbere sistem; slika gre med priponke. -->
+        <ImageButton
+            android:id="@+id/assistantChatPhoto"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="4dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/chat_photo"
+            android:src="@drawable/ic_camera"
+            android:tint="@color/muted" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageButton
+            android:id="@+id/assistantChatMic"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="8dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/chat_mic"
+            android:src="@drawable/ic_mic"
+            android:tint="@color/muted" />
+
+        <ImageButton
+            android:id="@+id/assistantChatSend"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:background="@drawable/bg_send"
+            android:contentDescription="@string/local_send"
+            android:src="@drawable/ic_send" />
+    </LinearLayout>
+</LinearLayout>
 <!-- Spodnja navigacija: pet podmenijev namesto enega dolgega zaslona (lastnik 18. 11. 2026). -->
 <LinearLayout
     android:id="@+id/navBar"
@@ -937,6 +1313,14 @@
     android:layout_height="wrap_content"
     android:background="@color/surface"
     android:orientation="horizontal">
+        <Button
+            android:id="@+id/navHome"
+            android:drawableTop="@drawable/ic_nav_home"
+            style="@style/Gw.Nav"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/tab_home" />
         <Button
             android:id="@+id/navCalls"
             android:drawableTop="@drawable/ic_nav_calls"
@@ -947,6 +1331,7 @@
             android:text="@string/tab_calls" />
         <Button
             android:id="@+id/navPhone"
+            android:visibility="gone"
             android:drawableTop="@drawable/ic_nav_phone"
             style="@style/Gw.Nav"
             android:layout_width="0dp"
@@ -956,17 +1341,22 @@
         <Button
             android:id="@+id/navLina"
             android:drawableTop="@drawable/ic_nav_lina"
-            android:layout_marginStart="4dp"
-            android:layout_marginEnd="4dp"
-            android:layout_marginTop="4dp"
-            android:layout_marginBottom="4dp"
-            style="@style/Gw.Nav.Lina"
+            style="@style/Gw.Nav"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="@string/tab_lina" />
+            android:text="@string/tab_chat" />
+        <Button
+            android:id="@+id/navNotes"
+            android:drawableTop="@drawable/ic_notes"
+            style="@style/Gw.Nav"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/home_tile_notes" />
         <Button
             android:id="@+id/navSettings"
+            android:visibility="gone"
             android:drawableTop="@drawable/ic_nav_settings"
             style="@style/Gw.Nav"
             android:layout_width="0dp"
@@ -975,6 +1365,7 @@
             android:text="@string/settings_title" />
         <Button
             android:id="@+id/navComputer"
+            android:visibility="gone"
             android:drawableTop="@drawable/ic_nav_computer"
             style="@style/Gw.Nav"
             android:layout_width="0dp"

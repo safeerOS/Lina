@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Golo HTTP je izklopljeno. Samopodpisani certifikat se pripne v OkHttp, ne prek uporabniskih CA. -->
+<!-- Golo HTTP je izklopljeno za vse zunanje naslove; izjema je samo lokalni loopback 127.0.0.1 za offline GGUF motor na napravi. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
 </network-security-config>

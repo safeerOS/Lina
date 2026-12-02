@@ -46,6 +46,8 @@ class GatewayInCallService : InCallService() {
     }
 
     private val callbacks = mutableMapOf<Call, Call.Callback>()
+    private var zadnjaPot = -1
+    @Volatile private var linaPrevzelaOb = 0L
     private val ringStartedAt = mutableMapOf<String, Long>()
     private val handler = Handler(Looper.getMainLooper())
     private val timers = mutableMapOf<String, Runnable>()
@@ -131,6 +133,7 @@ class GatewayInCallService : InCallService() {
         // Po uspesnem answer je klic ze lahko ACTIVE. Zvok se sprozi sele, ko je owned.
         LinaCallGate.setOwnedListener { callId ->
             // Glavna nit: najprej zavrni klice, ki ze zvonijo (N13-2), sele nato oceni linijo.
+            linaPrevzelaOb = SystemClock.elapsedRealtime()
             handler.post {
                 rejectRingingOthers(callId)
                 CallRegistry.get(callId)?.let { syncCallAudio(callId, it) }
@@ -139,7 +142,13 @@ class GatewayInCallService : InCallService() {
         CallAudioBridge.setLineRecheck(lineRecheck)
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        UtisanMikrofon.sluzba = this
+    }
+
     override fun onDestroy() {
+        UtisanMikrofon.sluzba = null
         CallAudioBridge.clearLineRecheck(lineRecheck)
         LinaCallGate.setOwnedListener(null)
         super.onDestroy()
@@ -186,6 +195,7 @@ class GatewayInCallService : InCallService() {
             if (CallLifecycle.emitRemoval(linaOwned, linaAnnounced)) {
                 GatewayRuntime.emitCallRemoved(callId, call)
             }
+            if (linaOwned) UtisanMikrofon.odutisaj()
             LinaCallGate.clear(callId)
         }
         CallRegistry.remove(call)
@@ -316,6 +326,11 @@ class GatewayInCallService : InCallService() {
                     LinaCallGate.announce(callId)
                     
                     if (pot == si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO) {
+                        // Lastnik 22. 11. 2026: mikrofon telefona je pri Lininem klicu izklopljen (klicatelj ne sliši okolice, Lino ne moti šum);
+                        // vklopljen je le, ko uporabnik klic dvigne sam. Izklop: lina_zvok/utisaj_mikrofon = false.
+                        if (getSharedPreferences("lina_zvok", MODE_PRIVATE).getBoolean("utisaj_mikrofon", true)) {
+                            runCatching { setMuted(true); UtisanMikrofon.utisano = true; Log.i(TAG, "mikrofon telefona utisan za Linin klic $callId") }
+                        }
                         LokalniKrmilnik(this).emitCallAdded(callId, still)
                     } else {
                         GatewayRuntime.emitCallAdded(callId, still)
@@ -342,6 +357,9 @@ class GatewayInCallService : InCallService() {
     }
 
     private fun evaluate(callId: String, call: Call): TakeoverVerdict {
+        // Opozorilo ob prvem zagonu (24. 11. 2026): nova namestitev brez »Razumem« klica ne prevzame (zvoni kot obicajno);
+        // ze namescena Lina sprejema kot prej, dokler ga ne potrdi (OpozoriloLine.smeSprejematiKlice).
+        if (!si.safeer.lina.config.OpozoriloShramba(this).smeSprejematiKlice()) return TakeoverVerdict.REFUSE
         val settings = LinaSettingsStore(this).load()
         val started = ringStartedAt[callId]
         val elapsed = if (started == null) 0L else SystemClock.elapsedRealtime() - started
@@ -372,7 +390,10 @@ class GatewayInCallService : InCallService() {
      */
     private fun syncCallAudio(callId: String, call: Call) {
         val otherLive = CallLine.blocksCapture(callId)
-        when (CallAudioPolicy.action(LinaCallGate.isOwned(callId), CallLine.audioState(call), otherLive)) {
+        val akcija = CallAudioPolicy.action(LinaCallGate.isOwned(callId), CallLine.audioState(call), otherLive)
+        // Diagnostika (22. 11. 2026: na Samsungu klic sprejet, zvoka Line ni bilo, brez zapisa v dnevniku): brez stevilke in vsebine.
+        Log.i(TAG, "zvok $callId: lina=${LinaCallGate.isOwned(callId)} stanje=${CallRegistry.androidState(call)} drug=$otherLive -> $akcija")
+        when (akcija) {
             CallAudioAction.START -> startOwnedAudio(callId, call)
             CallAudioAction.STOP -> {
                 // Linin klic ostane Linin (cakanje, uporabnikov klic): zajem se zadrzi, ne konca.
@@ -384,13 +405,32 @@ class GatewayInCallService : InCallService() {
     }
 
     private fun startOwnedAudio(callId: String, call: Call) {
-        if (!LinaCallGate.isOwned(callId)) return
+        // Po prevzemu (gumb, slusalke) Lina ne sme znova zagnati zvoka: ne takoj ne v zakasnjenem klicu spodaj (CodeRabbit 22. 11. 2026).
+        if (!LinaCallGate.isOwned(callId) || LinaCallGate.isManual(callId)) return
         when (CallRegistry.androidState(call)) {
             Call.STATE_ACTIVE -> {
                 val routed = runCatching { enterBackgroundAudioProcessing(call) }
                     .onFailure { Log.w(TAG, "background audio processing refused for $callId", it) }
                     .isSuccess
                 if (!routed) CallAudioBridge.onCallActive(callId)
+                else {
+                    Log.i(TAG, "zvok $callId: zahtevana obdelava v ozadju")
+                    // Ce Telecom klica ne prestavi v AUDIO_PROCESSING (izmerjeno na Samsungu 22. 11. 2026: ANSWERED -> ACTIVE, nic vec),
+                    // Lina sicer nikoli ne spregovori: po 1,5 s zacne zvok tudi v ACTIVE.
+                    // Telefon, ki AUDIO_PROCESSING enkrat ni dal, ga ne da nikoli: od drugega klica naprej zvok zacne TAKOJ v ACTIVE
+                    // (klic 22. 11. 2026 ob 10.39: 1,5 s tisine pred pozdravom samo zaradi tega cakanja).
+                    val zvokPrefs = getSharedPreferences("lina_zvok", MODE_PRIVATE)
+                    if (zvokPrefs.getBoolean("brez_audio_processing", false)) {
+                        Log.i(TAG, "zvok $callId: telefon ne da AUDIO_PROCESSING, zvok se zacne takoj v ACTIVE")
+                        CallAudioBridge.onCallActive(callId)
+                    } else handler.postDelayed({
+                        if (LinaCallGate.isOwned(callId) && !LinaCallGate.isManual(callId) && CallRegistry.androidState(call) == Call.STATE_ACTIVE) {
+                            Log.w(TAG, "zvok $callId: AUDIO_PROCESSING ni prisel v 1500 ms, zvok se zacne v ACTIVE")
+                            zvokPrefs.edit().putBoolean("brez_audio_processing", true).apply()
+                            CallAudioBridge.onCallActive(callId)
+                        }
+                    }, 1500)
+                }
             }
             Call.STATE_AUDIO_PROCESSING -> CallAudioBridge.onCallActive(callId)
         }
@@ -432,6 +472,24 @@ class GatewayInCallService : InCallService() {
         val wiredOrBt = (mask and (CallAudioState.ROUTE_BLUETOOTH or CallAudioState.ROUTE_WIRED_HEADSET)) != 0
         val car = (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_CAR
         RouteGuard.externalPickup = wiredOrBt || car
+        // Lastnik 22. 11. 2026: prevzem prek slušalk. Če uporabnik med Linino tajnico preklopi zvok na slušalke ali Bluetooth,
+        // je to prevzem klica (Lina utihne, mikrofon se vklopi). Prvi dogodek in dogodki prvih 3 s po prevzemu klica Line se ne štejejo.
+        val pot = audioState.route
+        val prejsnja = zadnjaPot
+        zadnjaPot = pot
+        val naSlusalke = pot == CallAudioState.ROUTE_BLUETOOTH || pot == CallAudioState.ROUTE_WIRED_HEADSET
+        if (prejsnja != -1 && pot != prejsnja && naSlusalke) {
+            val vsi = CallRegistry.snapshot()
+            // Zvok ima klic v stanju ACTIVE: prevzem je samo, ce je ta klic Linin. Zadrzan Linin klic ob aktivnem uporabnikovem klicu ni prevzem
+            // (CodeRabbit 22. 11. 2026); en sam aktiven Linin klic ostane prevzem.
+            val linin = vsi.firstOrNull { LinaCallGate.isOwned(it.callId) && !LinaCallGate.isManual(it.callId) && CallRegistry.androidState(it.call) == Call.STATE_ACTIVE }
+            val tujAktiven = vsi.any { !LinaCallGate.isOwned(it.callId) && CallRegistry.androidState(it.call) == Call.STATE_ACTIVE }
+            if (linin != null && !tujAktiven && SystemClock.elapsedRealtime() - linaPrevzelaOb > 3_000L) {
+                Log.i(TAG, "prevzem klica ${linin.callId}: zvok preklopljen na slusalke")
+                PrevzemKlica.ustavi(linin.callId)
+                runCatching { CallBackgroundAudio.exit(linin.call) }
+            }
+        }
     }
 
     private fun numberOf(call: Call): String = call.details.handle?.schemeSpecificPart.orEmpty()
@@ -453,5 +511,20 @@ class GatewayInCallService : InCallService() {
         if (number.isBlank()) return false
         val telephony = getSystemService(TelephonyManager::class.java) ?: return false
         return runCatching { telephony.isEmergencyNumber(number) }.getOrDefault(false)
+    }
+}
+
+/**
+ * Mikrofon telefona je pri Lininem klicu utisan (lastnik 22. 11. 2026). Vklop nazaj: ob koncu Linine klica in ko uporabnik klic vzame nazaj.
+ */
+object UtisanMikrofon {
+    @Volatile var sluzba: InCallService? = null
+    @Volatile var utisano = false
+
+    /** [sila]: ob prevzemu klica se mikrofon vklopi vedno, tudi ce zastavica ni bila nastavljena (uporabnik mora biti slišen). */
+    fun odutisaj(sila: Boolean = false) {
+        if (!utisano && !sila) return
+        utisano = false
+        runCatching { sluzba?.setMuted(false) }
     }
 }

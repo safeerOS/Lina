@@ -3,7 +3,10 @@ package si.safeer.lina.samostojna
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
 
 /**
  * Sinhronizacija telefona z racunalnikom (lastnik 20. 11. 2026): zapisi klicev, pogovor in navodila lastnika. Racunalnik steje
@@ -22,6 +25,8 @@ data class ZahtevaSinhron(
     val pogovor: List<PogovorSinhron> = emptyList(),
     val navodila: NavodilaSinhron? = null,
     val epoha: String? = null,
+    /** Id klicev, ki jih je uporabnik izbrisal na telefonu (N3): racunalnik jih izbrise s prepisom vred in jih ne vrne vec. */
+    val izbrisani: List<String> = emptyList(),
 )
 
 @Serializable
@@ -32,7 +37,21 @@ data class OdgovorSinhron(
     val pogovor: List<PogovorSinhron> = emptyList(),
     val navodila: NavodilaSinhron? = null,
     val ostane: Boolean = false,
+    /**
+     * Kaj racunalnik zna (slepi pregled 17t, N1). "prepis-v1" = prepisPogovora sprejme in shrani (tudi za id, ki ga ze pozna brez prepisa).
+     * Brez tega polja (racunalnik 0.2.13) telefon zapisa s prepisom ne steje za sprejetega: zadrzi ga in ga poslje znova po posodobitvi.
+     */
+    val zmoznosti: List<String> = emptyList(),
+    /**
+     * Rok hrambe podjetniskih klicev v dneh (zapiskiHrambaDni na racunalniku, 0214 A7); null = racunalnik ga ne poslje, velja zadnji znani.
+     * Bere se strpno (slepi pregled 21t, #7): necelo stevilo, niz ali objekt ne zavrne celega odgovora, samo rok se ne uposteva.
+     */
+    val rokHrambeDni: JsonElement? = null,
 )
+
+const val ZMOZNOST_PREPIS = "prepis-v1"
+/** Racunalnik zna izbrisati klic po seznamu izbrisani (N3); brez tega izbris ostane v vrsti telefona. */
+const val ZMOZNOST_IZBRIS = "izbris-v1"
 
 object SinhronLine {
     const val NAJVEC_VNOSOV = 300
@@ -84,9 +103,16 @@ object SinhronLine {
         var prvi = true
         repeat(NAJVEC_KROGOV) {
             val cakajoci = omejiPoBajtih(dnevnik.cakajociZaSinhronizacijo().take(NAJVEC_VNOSOV))
-            val telo = zahteva(ZahtevaSinhron(rev, cakajoci, if (prvi) pogovor.takeLast(NAJVEC_VNOSOV) else emptyList(), if (prvi) navodila else null, epoha.ifEmpty { null }))
+            val izbrisi = if (prvi) dnevnik.izbrisiZaRacunalnik().take(NAJVEC_VNOSOV) else emptyList()
+            val telo = zahteva(ZahtevaSinhron(rev, cakajoci, if (prvi) pogovor.takeLast(NAJVEC_VNOSOV) else emptyList(), if (prvi) navodila else null, epoha.ifEmpty { null }, izbrisi))
             val odg = odgovor(poslji(telo) ?: return false) ?: return false
-            dnevnik.potrdiPoslane(cakajoci)
+            val prepisSprejet = ZMOZNOST_PREPIS in odg.zmoznosti
+            // Rok pred sprejemom klicev: podjetniski klic po roku racunalnika se ne sprejme.
+            (odg.rokHrambeDni as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.let { try { dnevnik.nastaviRokHrambe(it) } catch (_: Exception) { return false } }
+            dnevnik.potrdiPoslane(cakajoci, prepisSprejet)
+            // Racunalnik zdaj zna prepis: zapisi, ki jih je star racunalnik dobil brez prepisa, gredo v vrsto (naslednji krog).
+            if (prepisSprejet) dnevnik.vrniZadrzanePrepise()
+            if (ZMOZNOST_IZBRIS in odg.zmoznosti) dnevnik.potrdiIzbrise(izbrisi)
             // Ce zapis prejetih klicev ne uspe, revizija ostane (racunalnik jih ob naslednjem krogu poslje znova).
             try { dnevnik.sprejmiIzRacunalnika(odg.klici) } catch (_: Exception) { return false }
             if (odg.pogovor.isNotEmpty()) prejetPogovor(odg.pogovor)

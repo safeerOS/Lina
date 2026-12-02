@@ -79,6 +79,35 @@ class GoogleOAuthTest {
     }
 
     @Test
+    fun `naloga 93 preverba prijave loci zavrnjeno od neznanega in ne klice modela`() {
+        val ok = Lazen(listOf(OdgovorHttp(200, """{"access_token":"ya29.x","expires_in":3600}""")))
+        assertEquals(GoogleOAuth.IzidPreverbe.VELJA, GoogleOAuth.preveriPrijavo(ok, "1//r").first)
+        assertEquals(listOf(GoogleOAuth.NASLOV_ZETONA), ok.naslovi, "samo osvezitev zetona, nikoli model")
+        assertEquals(GoogleOAuth.IzidPreverbe.ZAVRNJENO, GoogleOAuth.preveriPrijavo(Lazen(listOf(OdgovorHttp(400, """{"error":"invalid_grant"}"""))), "r").first)
+        assertEquals(GoogleOAuth.IzidPreverbe.NEZNANO, GoogleOAuth.preveriPrijavo(Lazen(listOf(OdgovorHttp(401, """{"error":"invalid_client"}"""))), "r").first, "napaka odjemalca ni potek prijave")
+        assertEquals(GoogleOAuth.IzidPreverbe.NEZNANO, GoogleOAuth.preveriPrijavo(Lazen(listOf(OdgovorHttp(400, """{"error":"invalid_request"}"""))), "r").first)
+        assertEquals(GoogleOAuth.IzidPreverbe.NEZNANO, GoogleOAuth.preveriPrijavo(Lazen(listOf(OdgovorHttp(400, "ni json"))), "r").first)
+        for (k in listOf(500, 503, 429)) assertEquals(GoogleOAuth.IzidPreverbe.NEZNANO, GoogleOAuth.preveriPrijavo(Lazen(listOf(OdgovorHttp(k, ""))), "r").first, "koda $k")
+        val brez = object : Prenos {
+            override fun post(url: String, glave: Map<String, String>, telo: String, casMs: Long): OdgovorHttp = throw java.io.IOException("brez omrezja")
+        }
+        assertEquals(GoogleOAuth.IzidPreverbe.NEZNANO, GoogleOAuth.preveriPrijavo(brez, "r").first)
+    }
+
+    @Test
+    fun `naloga 93 rok osvezitvenega zetona se razbere in osvezevalnik preveri brez odjave`() {
+        val z = GoogleOAuth.zamenjajKodo(Lazen(listOf(OdgovorHttp(200, """{"access_token":"a","refresh_token":"r","expires_in":3599,"refresh_token_expires_in":604799}"""))), "c", "p")!!
+        assertEquals(604799L, z.osvezitveniPotecePoS)
+        assertNull(GoogleOAuth.zamenjajKodo(Lazen(listOf(OdgovorHttp(200, """{"access_token":"a","expires_in":1}"""))), "c", "p")!!.osvezitveniPotecePoS)
+        val shramba = PomnilniskiShranjevalnik()
+        val o = GoogleZetonOsvezevalnik(shramba, Lazen(listOf(OdgovorHttp(400, """{"error":"invalid_grant"}"""))))
+        assertEquals(GoogleOAuth.IzidPreverbe.NEZNANO, o.preveri(), "brez prijave ni kaj preveriti")
+        o.nastavi(GoogleOAuth.Zetona("a", "r", 60))
+        assertEquals(GoogleOAuth.IzidPreverbe.ZAVRNJENO, o.preveri())
+        assertTrue(o.prijavljen(), "preverba ne odjavi: uporabnik vidi napako in se prijavi znova")
+    }
+
+    @Test
     fun `odjava izbrise osvezitveni zeton`() {
         val shramba = PomnilniskiShranjevalnik()
         val o = GoogleZetonOsvezevalnik(shramba, Lazen(listOf(OdgovorHttp(200, "{}"))))

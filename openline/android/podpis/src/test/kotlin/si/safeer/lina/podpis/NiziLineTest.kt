@@ -17,6 +17,24 @@ class NiziLineTest {
     private val zgostitev = "1ff96f9b02dde42794cc31a2f482cd354dceb99f074788ed51db8b1575772981"
 
     @Test
+    fun `niz nadaljevanja enak TS nizNadaljevanja, lastna predpona, podpis ni prenosljiv z naloge`() {
+        val besedilo = "Načrt je v docs/nacrt.md.\nKorak 2 😀"
+        val niz = NiziLine.nizNadaljevanja("naloga-vektor-01", id, besedilo, cas, "enkratni-vektor-0010")!!
+        // izracunano s TS: nizNadaljevanja("naloga-vektor-01", "n-5ef0fcb562008e97", besedilo, 1763120000000, "enkratni-vektor-0010")
+        assertEquals("safeer-lina-nadaljuj-v1\nnaloga-vektor-01\nn-5ef0fcb562008e97\n1763120000000\nenkratni-vektor-0010\nNačrt je v docs/nacrt.md.\nKorak 2 😀", niz)
+        assertFalse(KrogKljuc.preveriPodpisSKljucem(kljuc, niz.toByteArray(Charsets.UTF_8), podpisNaloge), "podpis naloge ne velja za nadaljevanje")
+        assertEquals(null, NiziLine.nizNadaljevanja("naloga\nvektor", id, "x", cas, "enkratni-vektor-0010"))
+        assertEquals(null, NiziLine.nizNadaljevanja("naloga-vektor-01", "$id\nx", "x", cas, "enkratni-vektor-0010"))
+        val par = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        val p = NalogaLine.podpisiNadaljevanje("a".repeat(22), id, "  odgovor  ", cas, "enkratni-vektor-0011") { b ->
+            java.util.Base64.getEncoder().encodeToString(java.security.Signature.getInstance("SHA256withECDSA").apply { initSign(par.private); update(b) }.sign())
+        }!!
+        assertEquals("odgovor", p.besedilo)
+        assertEquals(null, NalogaLine.podpisiNadaljevanje("kratek", id, "x", cas, "enkratni-vektor-0011") { "" })
+        assertEquals(null, NalogaLine.podpisiNadaljevanje("a".repeat(22), id, "x".repeat(4001), cas, "enkratni-vektor-0011") { "" })
+    }
+
+    @Test
     fun `id iz kljuca kot Python in TS`() {
         assertEquals(id, KrogKljuc.idIzKljuca(kljuc))
         assertTrue(KrogKljuc.jeIdIzKljuca(id))
@@ -82,5 +100,22 @@ class NiziLineTest {
         )
         assertEquals(null, NiziLine.nizSinhron("tuja\nnaprava", cas, "enkratni-vektor-0004", z))
         assertEquals(null, NiziLine.nizSinhron(id, cas, "enkratni-vektor-0004", "ni-zgostitev"))
+    }
+
+    @Test
+    fun `samostojna naloga in samodejni odgovor (vec vrstic, povezave, nacrt do 3400 znakov) gresta skozi preverbo naloge in podpis`() {
+        // oblika iz SamostojnaNaloga.pripravi (modul samostojna): naloga, nacrt, povezave, zapiski, omejitve
+        val nal = "Uporabi LearnHarness po mojem tehničnem načrtu.\n\nNačrt iz pogovora z lastnikom:\n" +
+            (1..60).joinToString("\n") { "$it. korak: preizkusi modul $it" } +
+            "\n\nPovezave iz pogovora z lastnikom:\n- github.com/primer/learnharness\n- https://example.org/a?b=c\n\n" +
+            "Pravila: upoštevaj AGENTS.md ciljnega projekta; ne briši datotek, ne uporabljaj git push in sudo. " +
+            "Ko potrebuješ odločitev ali podatek, pošlji reply z vrsta=\"vprasanje\"; ko je naloga v celoti končana, vrsta=\"koncano\"."
+        val dolga = (nal + "\n" + "x".repeat(3400)).take(3400)
+        for (b in listOf(nal, dolga, "Zdaj naredi korak 2 načrta:\n- dodaj preizkuse\n- poženi z mejo pomnilnika")) {
+            assertEquals(b, NalogaLine.besedilo(b))
+            val n = NalogaLine.podpisiNadaljevanje("naloga-0001-aaaaaaaaaaaa", "n-5ef0fcb562008e97", b, 1763120000000, "enkratni-vektor-0011") { "podpis" }
+            assertEquals(b, n?.besedilo)
+            assertTrue(NiziLine.nizNaloge("naloga-vektor-01", "n-5ef0fcb562008e97", b, 1763120000000, "enkratni-vektor-0012") != null)
+        }
     }
 }

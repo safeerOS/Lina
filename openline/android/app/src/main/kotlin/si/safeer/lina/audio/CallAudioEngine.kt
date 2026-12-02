@@ -18,6 +18,7 @@ import si.safeer.lina.protocol.AudioWatchdog
 import si.safeer.lina.protocol.MediaStream
 import si.safeer.lina.protocol.ShellLease
 import si.safeer.lina.protocol.UplinkGate
+import si.safeer.lina.protocol.UplinkPacer
 import si.safeer.lina.protocol.TlsPin as MediaPin
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -25,7 +26,6 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
-import okio.ByteString.Companion.toByteString
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -144,6 +144,7 @@ class CallAudioEngine(private val context: Context?) {
         // Omejena vrsta: polna vrsta okvir zavrze, namesto da raste brez meje (N12-8).
         private val playbackQueue = LinkedBlockingQueue<ByteArray>(MediaStream.MAX_PLAYBACK_FRAMES)
         private val uplink = UplinkGate()
+        private val uplinkPacer = UplinkPacer()
 
         @Volatile
         private var running = true
@@ -156,8 +157,12 @@ class CallAudioEngine(private val context: Context?) {
 
         @Volatile
         private var socket: WebSocket? = null
+
+        /** Vticnica, za katero je prisel onOpen (lahko pred dodelitvijo [socket]: primerja se istovetnost). */
+        @Volatile
+        private var openedSocket: WebSocket? = null
         private val threads = mutableListOf<Thread>()
-        private var faults = 0
+        private val faults = AudioWatchdog.FaultCounter()
 
         fun confirm() {
             confirmedAt = SystemClock.elapsedRealtime()
@@ -228,7 +233,7 @@ class CallAudioEngine(private val context: Context?) {
                     read += n
                 }
                 if (!dead) {
-                    if (running && read > 0) socket?.send(frame.toByteString(0, read))
+                    if (running && read > 0) sendUplink(frame.copyOf(read))
                     continue
                 }
                 val action = takeAction() ?: return
@@ -240,15 +245,45 @@ class CallAudioEngine(private val context: Context?) {
             }
         }
 
+        /** Samo nit zajema. Ob zagati zavrze najstarejse okvirje; trajna zagata = nova povezava po obstojeci poti napake. */
+        private fun sendUplink(bytes: ByteArray) {
+            val current = socket
+            val now = SystemClock.elapsedRealtime()
+            val outcome = uplinkPacer.offer(current, bytes, now, opened = current != null && openedSocket === current)
+            uplinkPacer.logDue(now)?.let {
+                Log.w(TAG, "zvok proti strezniku: zavrzenih $it okvirjev (skupaj ${uplinkPacer.dropped}), vticnica ne sprejema")
+            }
+            // Ob koncu klica close() vticnico zapre in send() vrne false: to ni zagata.
+            if (outcome == UplinkPacer.Outcome.STALLED && current != null && running) {
+                Log.w(TAG, "vticnica zvoka v trajni zagati, nova povezava")
+                uplinkPacer.reset()
+                onSocketFault(current)
+                current.cancel()
+            }
+        }
+
+        private val tisina = ByteArray(MediaStream.FRAME_BYTES)
+
         private fun playbackLoop() {
             while (running) {
                 val chunk = try {
-                    playbackQueue.poll(100, TimeUnit.MILLISECONDS)
+                    playbackQueue.poll(20, TimeUnit.MILLISECONDS)
                 } catch (_: InterruptedException) {
                     return
-                } ?: continue
+                }
+                // Brez zvoka Line gre v klic tisina: izhod ostane odprt. Klic 22. 11. 2026 ob 10.39: po vsakem premoru je sistem zavrgel
+                // AudioTrack (»dead IAudioTrack«, 9-krat v 50 s) in zacetek naslednjega stavka je bil popacen.
+                if (chunk == null) {
+                    track.write(tisina, 0, tisina.size)
+                    continue
+                }
                 track.write(chunk, 0, chunk.size)
             }
+        }
+
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            openedSocket = webSocket
+            faults.onOpen(SystemClock.elapsedRealtime())
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -276,8 +311,7 @@ class CallAudioEngine(private val context: Context?) {
 
         private fun takeAction(): AudioWatchdog.Action? = synchronized(this) {
             if (!running || closed) return null
-            faults += 1
-            AudioWatchdog.afterFailure(faults)
+            faults.onFault(SystemClock.elapsedRealtime())
         }
 
         private fun onSocketFault(failed: WebSocket) {

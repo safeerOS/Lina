@@ -52,7 +52,7 @@ interface PonudnikOdjemalec {
 class GeminiOdjemalec(
     private val shramba: ShranjevalnikKljuca,
     private val osnovniNaslov: String = "https://generativelanguage.googleapis.com",
-    private val model: String = "gemini-2.5-flash",
+    private val model: String = Ponudnik.GEMINI.model,
     private val prenos: Prenos = JavaHttpPrenos()
 ) : PonudnikOdjemalec {
     var spanje: (Long) -> Unit = { Thread.sleep(it) }
@@ -62,6 +62,8 @@ class GeminiOdjemalec(
         
         val url = "${osnovniNaslov.trimEnd('/')}/v1beta/models/$model:generateContent"
         val glave = mapOf("x-goog-api-key" to kljuc.izpostavi())
-        return posljiZPonovitvami(prenos, url, glave, gradiTelo(zgodovina, sistemsko), spanje, ::razberiOdgovor)
+        val r = posljiZPonovitvami(prenos, url, glave, gradiTelo(zgodovina, sistemsko), spanje, ::razberiOdgovor)
+        // naloga 73 (= racunalnik 69): blokiran ali neveljaven kljuc dobi jasno besedilo z enim korakom (aplikacija), ne surovega opisa Googla
+        return if (r is Rezultat.Napaka) napakaKljuca(r.koda, r.sporocilo)?.let { Rezultat.Napaka(r.koda, it) } ?: r else r
     }
 }

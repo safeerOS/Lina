@@ -15,6 +15,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import si.safeer.lina.samostojna.DnevnikKlicev
 import si.safeer.lina.samostojna.GoogleZeton
+import si.safeer.lina.samostojna.ImeTozilnik
+import si.safeer.lina.samostojna.Paket
 import si.safeer.lina.samostojna.SejaKlica
 import si.safeer.lina.samostojna.ZapisKlica
 import si.safeer.lina.samostojna.ShranjevalnikKljuca
@@ -34,11 +36,37 @@ class GeminiLiveOdjemalec(
     private val dnevnik: DnevnikKlicev,
     private val izbiraPoti: IzbiraPotiLive = IzbiraPotiLive(naVoljo = { true }),
     private val model: String = "gemini-3.8-live",
-    private val wsFabrika: WsFabrika
+    private val wsFabrika: WsFabrika,
+    /** Ime uporabnika in rocni tozilnik za pozdrav osebne tajnice (lastnik 21. 11. 2026); prazno = »Dosegli ste glasovno tajnico.«. */
+    private val imeUporabnika: () -> Pair<String, String> = { "" to "" },
+    /** Ime iz imenika telefona za stevilko (null = ni v imeniku ali ni dovoljenja READ_CONTACTS); za pozdrav in zapis klica. */
+    private val imeIzImenika: (String) -> String? = { null },
+    /** Stevilka je med zaupanimi klicatelji (seznam izjem v nastavitvah prevzema). */
+    private val zaupanKlicatelj: (String) -> Boolean = { false },
+    /** Stikalo »Ime povej samo znanim klicateljem« (lastnik 23. 11. 2026, privzeto vklopljeno). Napaka = vklopljeno. */
+    private val imeSamoZnanim: () -> Boolean = { true },
+    /** Casovni zapis poteka pozdrava (brez vsebine klica): »dvig«, »seja nared«, »uvod poslan«, »prvi zvok Line«, »konec obrata«. */
+    private val casovniZapis: (String) -> Unit = {},
+    // Obdelava zvoka (lastnik 22. 11. 2026: privzeto vklopljena, z izklopom): filter suma klicatelja, omejevalnik Linine ravni, nizka obcutljivost zacetka govora.
+    // Bere se sproti (stikalo »Zmanjsanje hrupa« v Nastavitvah, 24. 11. 2026): sprememba velja brez ponovnega zagona prehoda.
+    private val obdelavaZvokaNastavitev: () -> Boolean = { true },
+    /**
+     * Dostava paketa (lastnik 23. in 24. 11. 2026, Paket.kt): stavek za dostavljalca (»Paket pričakujemo. Prosim, pustite ga pred hišo.«) ali
+     * "" (izklopljeno). Prebere se sele, ko se klicatelj predstavi kot dostava; nikoli ni v sistemskem navodilu. Napaka = izklopljeno.
+     */
+    private val odgovorPaketa: () -> String = { "" },
 ) : ZvocniMost {
+    private val obdelavaZvoka: Boolean get() = obdelavaZvokaNastavitev()
 
     companion object {
         const val ORODJE_SPOROCILO = "shrani_sporocilo"
+        const val ORODJE_KONEC = "koncaj_klic"
+        const val ORODJE_SLISNOST = "klicatelj_ne_slisi"
+        /** Najdlje cakanje na konec Linega slovesa, preden se klic vseeno konca. */
+        const val KONEC_VARNOSTNI_ROK_MS = 4000L
+        /** Pocakamo, da se izgovor slovesa predvaja do konca (predvajalna vrsta), preden se klic prekine. */
+        const val KONEC_PO_OBRATU_MS = 1500L
+        private val ZAVRNJENO_ROKOVANJE = Regex("'(4\\d\\d)\\b")
         const val UPORABI_CONFIG_NAMESTO_SETUP = false // uradna dokumentacija (get-started-websocket, 19. 11. 2026): vsi primeri uporabljajo "setup"
     }
 
@@ -47,7 +75,35 @@ class GeminiLiveOdjemalec(
     }
 
     var naPrekinitev: (() -> Unit)? = null
+    /** Lastnik 22. 11. 2026: ko se Lina poslovi, naj klic tudi prekine. Pokliče se po orodju koncaj_klic, ko je slovo izgovorjeno. */
+    var naKonecPogovora: (() -> Unit)? = null
+
+    /**
+     * Klicatelj pove, da Line ne slisi (22. 11. 2026): model poklice orodje klicatelj_ne_slisi, aplikacija tezavo zapise v dnevnik.
+     * Mikrofona telefona se zaradi tega NE vklaplja (ukaz lastnika); Lina ponovi zadnji stavek.
+     */
+    var naTezavoSlisnosti: (() -> Unit)? = null
+    private val koncajCaka = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Model je poklical koncaj_klic: po tem Lina ne govori vec (zvok se zavrze), klic se prekine po predvajanju slovesa. */
+    @Volatile private var slovoKonec = false
+
+    /** [s] = seja klica, ki je konec zahteval (NALOGA-113c): casovnik klica A se po spanju ne sprozi za klic B (skupna zastavica koncajCaka). */
+    private fun sprozikKonec(cakaj: Long, s: SejaKlica) {
+        Thread({
+            runCatching { Thread.sleep(cakaj) }
+            val sprozi = synchronized(vhodniMutex) { seja === s && koncajCaka.compareAndSet(true, false) }
+            if (sprozi) { casovniZapis("konec pogovora (Lina je klic prekinila)"); runCatching { naKonecPogovora?.invoke() } }
+        }, "lina-konec-klica").start()
+    }
     var naNapako: ((String) -> Unit)? = null
+
+    /** Naloga 93: prijava Google ni dala zetona (potek, preklic, brez omrezja); klic gre na drugo pot, uporabnik pa mora izvedeti. */
+    var naNeuspehMozganov: (() -> Unit)? = null
+    /**
+     * NALOGA-113: izid poti, kot ga je dal streznik (true = setupComplete, false = zavrnjena pred njim); zdravje tajnice ga shrani.
+     * NALOGA-113b: tretji argument = odtis kljuca, ki ga je ta povezava prebrala (null pri Vertexu), ne kljuca v shrambi ob izidu.
+     */
+    var naIzidPoti: ((PotLive, Boolean, String?) -> Unit)? = null
     /** Ob koncu klica: zapis (ime, stevilka, podjetje, sporocilo). Aplikacija ga zapise tudi v datoteko v mapi uporabnika. */
     var naKlicZakljucen: ((ZapisKlica) -> Unit)? = null
     /** Stevilka klicatelja za naslednji klic; nastavi jo aplikacija, preden se klic zacne. */
@@ -58,6 +114,17 @@ class GeminiLiveOdjemalec(
     
     private var ws: WsPovezava? = null
     private val isClosed = AtomicBoolean(false)
+    /**
+     * NALOGA-113: stevec poskusov povezave; konec starejse vticnice ne sprozi ponovitve.
+     * NALOGA-113c: stevec se spremeni SAMO pod vhodniMutex IN izhodMutex (vrstni red vhodni -> izhod). Preverba `poskus == poskusi.get()`
+     * pod katero koli od obeh je zato atomarna z ucinkom v istem bloku: nov klic ne more zaceti med preverbo in ucinkom.
+     */
+    private val poskusi = java.util.concurrent.atomic.AtomicLong(0)
+
+    /** NALOGA-113c (CodeRabbit 2): kazen poti samo, ce je poskus se tekoci - preverba in kazen pod isto kljucavnico (IzbiraPotiLive nima kljucavnic). */
+    private fun kaznujPot(pot: PotLive, pricakovan: Long): Boolean = synchronized(vhodniMutex) {
+        if (poskusi.get() != pricakovan) false else { izbiraPoti.neuspeh(pot); true }
+    }
     private val stevecSistemskih = java.util.concurrent.atomic.AtomicLong(0)
     /** Enolicen id sistemskega zapisa (dva zapisa v isti milisekundi se sicer prepiseta). */
     private fun sistemskiId() = "sys-${System.currentTimeMillis()}-${stevecSistemskih.incrementAndGet()}"
@@ -69,15 +136,109 @@ class GeminiLiveOdjemalec(
     private val MAKS_OKVIRJEV_V_VRSTI = 100 // max ~2 s pri 20ms
 
     @Volatile private var nepopolnOkvir = ByteArray(0)
+    // Prevzorcenje glasu Line 24->16 kHz s stanjem med kosi (brez klikanja na mejah kosov).
+    private val prevzorcevalnik = Prevzorcevalnik24v16()
+    // Cistilnik zvoka klicatelja (visokopasovni 100 Hz + mehek ekspander); nov na vsak klic.
+    @Volatile private var filterKlicatelja = FiltrKlicatelja()
+
+    // Hiter in neprekinjen pozdrav (lastnik 22. 11. 2026 po klicu ob 10.39: »ko se telefon oglasi, se mora Lina takoj oglasiti«,
+    // »na zacetku se je dvakrat oglasila«):
+    //  - predpriprava: seja z modelom se odpre ze ob dvigu klica (pripraviKlic), ne sele ob prvem zvocnem okvirju;
+    //  - uvod (»Lina se predstavi.«) gre modelu sele, ko je zvocna pot nared (nastaviIzhod), in samo enkrat na klic;
+    //  - med pozdravom zvok klicatelja ne gre modelu (sum, »halo« ali odmev bi pozdrav prekinil in model bi zacel znova).
+    @Volatile private var predpripravaOd = 0L
+    @Volatile private var uvodPoslan = false
+    @Volatile private var prviZvokLine = false
+    @Volatile private var uvodDo = 0L
+    // Zgodnji pozdrav (lastnik 22. 11. 2026: »takoj ko se javi, naj zacne govoriti«): od dviga do aktivnega klica mine ~2 s (Android/operater),
+    // model pa potrebuje ~1 s do prvega zvoka. Uvod gre modelu takoj, ko je seja pripravljena; zvok se do zvocne poti shrani in se ob njej takoj preda.
+    private val izhodMutex = Any()
+    private val predpomnjenIzhod = java.util.ArrayDeque<ByteArray>()
+    private val MAKS_PREDPOMNJENIH_OKVIRJEV = 750 // 15 s
+
+    private fun oddajIzhod(okvir: ByteArray) {
+        // Brez zajema izhodnega zvoka (slepi pregled 17t, N10; lastnik 22. 11. 2026: osebni nacin = samo prepis, NIKOLI posnetek zvoka).
+        synchronized(izhodMutex) {
+            val cb = izhodniCallback
+            if (cb != null) cb(okvir) else if (predpomnjenIzhod.size < MAKS_PREDPOMNJENIH_OKVIRJEV) predpomnjenIzhod.addLast(okvir)
+        }
+    }
+    private val NAJDLJE_POZDRAV_MS = 15_000L
+    private val PREDPRIPRAVA_VELJA_MS = 30_000L
+
+    /** Ob dvigu klica: odpre sejo z modelom vnaprej, da je ob zacetku zvoka ze pripravljena. Napaka ni usodna (nastaviIzhod zacne znova). */
+    fun pripraviKlic() {
+        val rod = synchronized(vhodniMutex) {
+            val r = synchronized(izhodMutex) { poskusi.incrementAndGet() } // zaprtje prejsnje seje ni napaka te poti
+            // NALOGA-113d (CodeRabbit na 113c): zahteva za konec klica A ne sme preziveti do klica B - do nastaviIzhod `seja` se kaze na A
+            koncajCaka.set(false)
+            ws?.zapri(1000, "Nov klic")
+            ws = null
+            stanje = StanjePovezave.POVEZUJE
+            vhodnaVrsta.clear()
+            startTimeMs = 0L
+            nepopolnOkvir = ByteArray(0)
+            isClosed.set(false)
+            synchronized(izhodMutex) { izhodniCallback = null; predpomnjenIzhod.clear() }
+            uvodPoslan = false
+            prviZvokLine = false
+            uvodDo = 0L
+            predpripravaOd = System.currentTimeMillis()
+            r
+        }
+        casovniZapis("dvig klica, priprava seje")
+        Thread({ runCatching { poskusiPovezavo(pricakovan = rod) } }, "lina-live-priprava").start()
+    }
+
+    /** Ali klicatelj sme slisati ime lastnika (AGENTS.md »Pozdrav: ime lastnika samo znanim klicateljem«). Vsaka napaka = neznan = brez imena. */
+    private fun imeZaTaKlic(): Pair<String, String> {
+        val ime = runCatching(imeUporabnika).getOrDefault("" to "")
+        val samoZnanim = runCatching(imeSamoZnanim).getOrDefault(true)
+        // Prazno ime z rocnim tozilnikom se vedno izgovori ime (imeVTozilniku vrne rocni zapis), zato preskok samo, ce sta prazna oba.
+        if (!samoZnanim || (ime.first.isBlank() && ime.second.isBlank())) return ime
+        val stevilka = stevilkaNaslednjegaKlica
+        val t0 = System.nanoTime()
+        val znan = stevilka.isNotBlank() &&
+            (runCatching { imeIzImenika(stevilka) != null }.getOrDefault(false) || runCatching { zaupanKlicatelj(stevilka) }.getOrDefault(false))
+        // Samo trajanje (brez stevilke in imena): zacetek klica se ne sme opazno upocasniti.
+        casovniZapis("imenik preverjen v ${(System.nanoTime() - t0) / 1_000_000} ms")
+        return ImeTozilnik.imeZaPozdrav(ime, samoZnanim, znan)
+    }
+
+    private fun posljiUvodCeNared() {
+        val poslji = synchronized(vhodniMutex) {
+            if (uvodPoslan || stanje != StanjePovezave.PRIPRAVLJEN || isClosed.get()) false
+            else {
+                uvodPoslan = true
+                uvodDo = System.currentTimeMillis() + NAJDLJE_POZDRAV_MS
+                true
+            }
+        }
+        // gemini-3.8-live: besedilo gre prek realtimeInput.text (ai.google.dev, get-started-websocket)
+        if (poslji) {
+            casovniZapis("uvod poslan modelu")
+            ws?.posiljiBesedilo("""{"realtimeInput":{"text":"Lina se predstavi."}}""")
+        }
+    }
 
     private fun maskirajSkrivnosti(besedilo: String): String {
         return besedilo.replace(Regex("key=[^&\\s]+"), "key=SKRITO").replace(Regex("Bearer\\s+[^&\\s]+"), "Bearer SKRITO")
     }
 
-    private fun poskusiPovezavo(zacasnaNapaka: Boolean = false) {
-        if (isClosed.get()) return
+    /**
+     * [pricakovan] (NALOGA-113b, CodeRabbit 2, slepi pregled 3): vrednost stevca poskusov, ko je bil poskus sprozen (pripraviKlic,
+     * vKlic, ponovitev po koncu vticnice). Ce se je medtem zacel nov klic ali poskus (tudi med blokirajoco osvezitvijo zetona),
+     * ta poskus ne spremeni nicesar: ne zapre stanja, ne kaznuje poti, ne odpre povezave.
+     */
+    private fun poskusiPovezavo(zacasnaNapaka: Boolean = false, pricakovan: Long) {
+        fun zastarel() = poskusi.get() != pricakovan
+        if (isClosed.get() || zastarel()) return
         val pot = izbiraPoti.izberi()
         if (pot == null) {
+            synchronized(vhodniMutex) {
+                if (zastarel()) return
+                stanje = StanjePovezave.ZAPRT
+            }
             dnevnik.dodaj(si.safeer.lina.samostojna.ZapisKlica(
                 id = sistemskiId(),
                 casZacetka = System.currentTimeMillis(),
@@ -86,9 +247,6 @@ class GeminiLiveOdjemalec(
                 povzetek = "Ni na voljo nobena pot za povezavo.",
                 prepis = ""
             ))
-            synchronized(vhodniMutex) {
-                stanje = StanjePovezave.ZAPRT
-            }
             return
         }
 
@@ -96,14 +254,18 @@ class GeminiLiveOdjemalec(
         val modelPath: String
         var jeApiKljuc = false
         val glave = mutableMapOf<String, String>()
+        var odtisKljuca: String? = null
 
         when (pot) {
             PotLive.API_KLJUC -> {
                 val kljuc = apiKljuc.preberi()?.izpostavi()
-                if (kljuc == null) {
-                    izbiraPoti.neuspeh(pot)
-                    return poskusiPovezavo(zacasnaNapaka)
+                // NALOGA-95: Googlu gre samo kljuc Google API (Gemini); kljuc drugega ponudnika (Claude, OpenAI ...) nikoli v naslov
+                if (kljuc == null || !jeKljucGoogleApi(kljuc)) {
+                    if (!kaznujPot(pot, pricakovan)) return
+                    return poskusiPovezavo(zacasnaNapaka, pricakovan)
                 }
+                // NALOGA-113b (CodeRabbit 5): zdravje zavrne kljuc, ki ga je ta povezava res poslala, ne kasneje vnesenega
+                odtisKljuca = si.safeer.lina.samostojna.UsmerjanjeObrata.odtis(kljuc)
                 url = "${osnovniUrlApi}/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$kljuc"
                 modelPath = "models/$model"
                 jeApiKljuc = true
@@ -112,8 +274,10 @@ class GeminiLiveOdjemalec(
                 val zeton = try { googleZeton.zeton() } catch (e: Exception) { null }
                 val p = projekt()
                 if (zeton == null || p == null) {
-                    izbiraPoti.neuspeh(pot)
-                    return poskusiPovezavo(zacasnaNapaka)
+                    if (zastarel()) return
+                    naNeuspehMozganov?.invoke()
+                    if (!kaznujPot(pot, pricakovan)) return
+                    return poskusiPovezavo(zacasnaNapaka, pricakovan)
                 }
                 val location = "us-central1"
                 url = "wss://${location}-aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1beta1.LlmBidiService/BidiGenerateContent"
@@ -123,11 +287,19 @@ class GeminiLiveOdjemalec(
         }
 
         val cleanUrl = if (jeApiKljuc) "wss://generativelanguage.googleapis.com/...key=SKRITO" else url
+        // CAS: med preverbo zgoraj in tu se lahko zacne nov klic; ponovitev starega takrat ne prevzame stevca
+        val poskus = synchronized(vhodniMutex) { synchronized(izhodMutex) {
+            if (poskusi.compareAndSet(pricakovan, pricakovan + 1)) pricakovan + 1 else null
+        } } ?: return
 
         val listener = object : WsPoslusalec {
+            private val koncana = AtomicBoolean(false)
+            @Volatile private var sprejeta = false
+
             override fun onOpen(povezava: WsPovezava) {
                 val sendSetup = synchronized(vhodniMutex) {
-                    if (isClosed.get() || stanje == StanjePovezave.ZAPRT) {
+                    // NALOGA-113 (slepi pregled 7b): zastarela vticnica ne sme nadomestiti tekoce
+                    if (isClosed.get() || stanje == StanjePovezave.ZAPRT || poskus != poskusi.get()) {
                         povezava.zapri(1000, "Konec klica")
                         false
                     } else {
@@ -138,7 +310,8 @@ class GeminiLiveOdjemalec(
                 }
                 if (!sendSetup) return
                 izbiraPoti.uspeh(pot)
-                val sysNav = SistemskoNavodilo.zgradiZaKlic(ZonedDateTime.now())
+                val (ime, tozilnik) = imeZaTaKlic()
+                val sysNav = SistemskoNavodilo.zgradiZaKlic(ZonedDateTime.now(), ime, tozilnik)
                 
                 val keySetupStr = if (UPORABI_CONFIG_NAMESTO_SETUP && jeApiKljuc) "config" else "setup"
                 val setup = buildJsonObject {
@@ -158,11 +331,25 @@ class GeminiLiveOdjemalec(
                             }
                         }
                         // Prepis govora klicatelja in Line: podlaga za dobesedni zapis klica.
+                        // Nizja obcutljivost zacetka govora: sum v ozadju ne sproziva govora in prekinitev (privzeto je visoka). Vir: Live API, RealtimeInputConfig.
+                        if (obdelavaZvoka) putJsonObject("realtimeInputConfig") {
+                            putJsonObject("automaticActivityDetection") { put("startOfSpeechSensitivity", "START_SENSITIVITY_LOW") }
+                        }
                         putJsonObject("inputAudioTranscription") {}
                         putJsonObject("outputAudioTranscription") {}
                         putJsonArray("tools") {
                             add(buildJsonObject {
                                 putJsonArray("functionDeclarations") {
+                                    add(buildJsonObject {
+                                        put("name", ORODJE_SLISNOST)
+                                        put("description", "Poklici ga takoj, ce klicatelj reče, da te ne slisi (»ne slisim«, »halo, je kdo tam«, »nic ne slisim«), ali ce vec kot enkrat zaporedoma samo reče »halo«. Nato ponovi zadnji stavek.")
+                                        putJsonObject("parameters") { put("type", "OBJECT"); putJsonObject("properties") {} }
+                                    })
+                                    add(buildJsonObject {
+                                        put("name", ORODJE_KONEC)
+                                        put("description", "Konca klic. Poklici ga SAMO potem, ko si izrekla slovo in je klicatelj sporocilo zapisal ali ne zeli nic sporociti.")
+                                        putJsonObject("parameters") { put("type", "OBJECT"); putJsonObject("properties") {} }
+                                    })
                                     add(buildJsonObject {
                                         put("name", ORODJE_SPOROCILO)
                                         put("description", "Zapise sporocilo klicatelja. Poklici ga, ko klicatelj pove sporocilo, in ga pred koncem klica se enkrat dopolni z imenom, priimkom in podjetjem, ce so znani.")
@@ -185,11 +372,16 @@ class GeminiLiveOdjemalec(
             }
 
             override fun onText(besedilo: String) {
-                obdelajSporocilo(besedilo)
+                // slepi pregled 113b (2): zapirajoca se vticnica (close, ne cancel) lahko se dostavi sporocila - ne veljajo za nov klic
+                if (poskus != poskusi.get()) return
+                if (!sprejeta && besedilo.contains("\"setupComplete\"") && poskus == poskusi.get()) {
+                    sprejeta = true
+                    runCatching { naIzidPoti?.invoke(pot, true, odtisKljuca) }
+                }
+                obdelajSporocilo(besedilo, poskus)
             }
 
             override fun onError(napaka: Throwable) {
-                izbiraPoti.neuspeh(pot)
                 val msg = napaka.message ?: napaka.javaClass.simpleName
                 val varnoSporocilo = maskirajSkrivnosti(msg)
                 dnevnik.dodaj(si.safeer.lina.samostojna.ZapisKlica(
@@ -200,15 +392,19 @@ class GeminiLiveOdjemalec(
                     povzetek = "Napaka povezave: $varnoSporocilo",
                     prepis = ""
                 ))
-                synchronized(vhodniMutex) {
-                    stanje = StanjePovezave.ZAPRT
-                }
+                // NALOGA-113: zavrnjeno rokovanje (npr. Vertex 401/403) OkHttp javi samo z onFailure, brez onClosed - prej brez ponovitve.
+                // Odgovor brez 101 = ProtocolException »...but was '403 Forbidden'« (OkHttp RealWebSocket); zavrnitev poti = 4xx razen
+                // 408/429 - 429/5xx (preobremenitev) in druge IOException (omrezje) niso trajna zavrnitev.
+                val koda = (napaka as? java.net.ProtocolException)?.message?.let { ZAVRNJENO_ROKOVANJE.find(it)?.groupValues?.get(1)?.toInt() }
+                konecVticnice(zavrnitev = koda != null && koda != 408 && koda != 429)
             }
 
             override fun onClose(koda: Int, razlog: String) {
                 val maskiran = maskirajSkrivnosti(razlog)
                 val textRazlog = if (maskiran.isBlank()) "brez razloga" else maskiran
-                dnevnik.dodaj(si.safeer.lina.samostojna.ZapisKlica(
+                // Zaprtje, ki ga je sprozil klic sam (konec klica, Lina prekine klic), ni napaka: prej je nastal prazen zapis
+                // »Zaprto (koda 1000)« poleg pravega zapisa klica (22. 11. 2026 ob 12.49 in 13.19).
+                if (!isClosed.get()) dnevnik.dodaj(si.safeer.lina.samostojna.ZapisKlica(
                     id = sistemskiId(),
                     casZacetka = System.currentTimeMillis(),
                     stevilka = "Sistem",
@@ -216,28 +412,62 @@ class GeminiLiveOdjemalec(
                     povzetek = "Zaprto (koda $koda): $textRazlog",
                     prepis = ""
                 ))
-                izbiraPoti.neuspeh(pot)
-                synchronized(vhodniMutex) {
-                    stanje = StanjePovezave.ZAPRT
+                // zaprtje s strani streznika pred setupComplete s 1007/1008 = pot zavrnjena (avtentikacija, projekt, model);
+                // 1001/1011/1013 (izpad, preobremenitev) niso trajna zavrnitev. Kode Googla NEPREVERJENE (NALOGA-113).
+                konecVticnice(zavrnitev = koda == 1007 || koda == 1008)
+            }
+
+            /**
+             * NALOGA-113: prvi konec TE vticnice (napaka ali zaprtje; OkHttp poklice enega, lazne fabrike oba) kaznuje pot in enkrat ponovi
+             * na naslednjo (pot v premoru -> brez zanke). Stanje POVEZUJE, ne ZAPRT: onOpen nove seje bi se sicer zaprl sam. Stara
+             * vticnica (nov poskus ali nov klic je ze tekel) ne spremeni nicesar. Zavrnitev pred setupComplete gre v zdravje (naIzidPoti).
+             */
+            private fun konecVticnice(zavrnitev: Boolean) {
+                if (!koncana.compareAndSet(false, true)) return
+                val ponovi = synchronized(vhodniMutex) {
+                    if (poskus != poskusi.get()) return // slepi pregled 7a: preverba in stanje pod isto kljucavnico
+                    val p = !isClosed.get()
+                    stanje = if (p) StanjePovezave.POVEZUJE else StanjePovezave.ZAPRT
+                    // slepi pregled 4: nadzornik 5 s v vKlic steje od zacetka ponovitve, ne od prve seje klica
+                    if (p) startTimeMs = System.currentTimeMillis()
+                    if (p) {
+                        // NALOGA-113b (CodeRabbit 1): nova seja ne nadaljuje pozdrava stare - rok pozdrava ne sme dusiti klicatelja.
+                        // Ce pozdrav se ni prisel do klicatelja (ni zvoka ali je samo v predpomnilniku pred zvocno potjo), ga nova seja
+                        // poslje znova; odrezan zacetek iz predpomnilnika se zavrze. Ce je ze slisal del pozdrava: brez podvojenega.
+                        uvodDo = 0L
+                        nepopolnOkvir = ByteArray(0)
+                        synchronized(izhodMutex) {
+                            if (!prviZvokLine || izhodniCallback == null) {
+                                uvodPoslan = false
+                                prviZvokLine = false
+                                predpomnjenIzhod.clear()
+                            }
+                        }
+                    }
+                    p
                 }
-                if (!isClosed.get()) {
-                    poskusiPovezavo(true)
-                }
+                if (!ponovi) return
+                if (zavrnitev && !sprejeta) runCatching { naIzidPoti?.invoke(pot, false, odtisKljuca) }
+                // NALOGA-113b/113c (CodeRabbit 2): med sinhroniziranim blokom in tu se lahko zacne nov klic - ta vticnica nato ne kaznuje
+                // poti (preverba in kazen atomarno, kaznujPot) in ne odpre povezave s stanjem novega klica (poskusiPovezavo: CAS)
+                if (!kaznujPot(pot, poskus)) return
+                // slepi pregled 7d: na niti OkHttp nobena izjema ne sme uiti
+                runCatching { poskusiPovezavo(true, poskus) }
             }
         }
 
         try {
             val novaWs = wsFabrika.odpri(url, glave, listener)
             synchronized(vhodniMutex) {
-                if (isClosed.get() || stanje == StanjePovezave.ZAPRT) {
+                if (isClosed.get() || stanje == StanjePovezave.ZAPRT || poskus != poskusi.get()) {
                     novaWs.zapri(1000, "Konec klica")
                 } else {
                     ws = novaWs
+                    startTimeMs = System.currentTimeMillis()
                 }
             }
-            startTimeMs = System.currentTimeMillis()
         } catch (e: Exception) {
-            izbiraPoti.neuspeh(pot)
+            if (!kaznujPot(pot, poskus)) return // NALOGA-113b/113c: nov klic ali poskus je ze tekel
             val msg = e.message ?: e.javaClass.simpleName
             val varnoSporocilo = maskirajSkrivnosti(msg)
             dnevnik.dodaj(si.safeer.lina.samostojna.ZapisKlica(
@@ -249,9 +479,11 @@ class GeminiLiveOdjemalec(
                 prepis = ""
             ))
             synchronized(vhodniMutex) {
-                stanje = StanjePovezave.ZAPRT
+                if (poskus != poskusi.get()) return // NALOGA-113b: nov klic ali poskus je ze tekel
+                // NALOGA-113: ob ponovitvi POVEZUJE, sicer se onOpen nove seje zapre sam
+                stanje = if (!zacasnaNapaka && !isClosed.get()) StanjePovezave.POVEZUJE else StanjePovezave.ZAPRT
             }
-            if (!zacasnaNapaka) poskusiPovezavo(true) // ponovitev enkrat
+            if (!zacasnaNapaka) poskusiPovezavo(true, poskus) // ponovitev enkrat
             else dnevnik.dodaj(si.safeer.lina.samostojna.ZapisKlica(
                 id = sistemskiId(),
                 casZacetka = System.currentTimeMillis(),
@@ -263,22 +495,57 @@ class GeminiLiveOdjemalec(
         }
     }
 
-    /** Prepis govora (vhod = klicatelj, izhod = Lina) in klic orodja shrani_sporocilo; odgovor orodja gre modelu nazaj. */
-    private fun obdelajPrepisInOrodje(msg: String) {
-        if (!msg.contains("Transcription") && !msg.contains("toolCall")) return
-        val s = seja ?: return
+    /**
+     * Dostava paketa: koda presodi izrek klicatelja (Paket.jeDostava) in modelu poslje dobesedni stavek, najvec enkrat na klic. Telefon nima
+     * govora iz kode, zato stavek izgovori model (kot uvod »Lina se predstavi.«). [celIzrek] = konec obrata (turnComplete); zvok ali prepis
+     * modela NI meja (klicatelj lahko Lini skoci v besedo). Med odlomki prepisa velja samo vzorec, ki ga nadaljevanje izreka ne spremeni.
+     */
+    private fun preveriPaket(s: SejaKlica, celIzrek: Boolean, povezava: WsPovezava?) {
+        if (slovoKonec || s.jePaketPovedan()) return
+        val izrek = s.izrekObrata()
+        if (izrek.isBlank() || !Paket.jeDostava(izrek, celIzrek)) return
+        val stavek = runCatching(odgovorPaketa).getOrDefault("").trim()
+        if (stavek.isEmpty() || !s.oznaciPaket()) return
+        casovniZapis("dostava paketa zaznana, stavek poslan modelu")
+        val navodilo = "Klicatelj je dostavljalec paketa. Povej mu dobesedno samo tole: »$stavek« Nato ga vprasaj, ali zeli pustiti sporocilo; ce ne, se vljudno poslovi."
+        povezava?.posiljiBesedilo(buildJsonObject { putJsonObject("realtimeInput") { put("text", navodilo) } }.toString())
+    }
+
+    /**
+     * Prepis govora (vhod = klicatelj, izhod = Lina) in klic orodja shrani_sporocilo; odgovor orodja gre modelu nazaj.
+     * NALOGA-113c: [s] in [povezava] sta seja in vticnica, zajeti pod preverbo generacije [poskus] - prepis in odgovor nikoli v klic B.
+     */
+    private fun obdelajPrepisInOrodje(msg: String, s: SejaKlica?, povezava: WsPovezava?, poskus: Long) {
+        if (!msg.contains("Transcription") && !msg.contains("toolCall") && !msg.contains("\"turnComplete\"")) return
+        if (s == null) return
         try {
             val koren = Json.parseToJsonElement(msg).jsonObject
             koren["serverContent"]?.jsonObject?.let { sc ->
-                sc["inputTranscription"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull?.let { s.dodajVhod(it) }
+                sc["inputTranscription"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull?.let { s.dodajVhod(it); preveriPaket(s, celIzrek = false, povezava) }
                 sc["outputTranscription"]?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull?.let { s.dodajIzhod(it) }
             }
-            if (msg.contains("\"turnComplete\"")) s.konecObrata()
+            if (msg.contains("\"turnComplete\"")) { preveriPaket(s, celIzrek = true, povezava); s.konecObrata() }
             val klici = koren["toolCall"]?.jsonObject?.get("functionCalls")?.jsonArray ?: return
             val odgovori = klici.mapNotNull { k ->
                 val f = k.jsonObject
                 val ime = f["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                 val id = f["id"]?.jsonPrimitive?.contentOrNull
+                if (ime == ORODJE_KONEC) {
+                    // Lastnik 22. 11. 2026: po slovesu Lina ne reče nič več, klic se prekine. Modelu NE odgovorimo (sicer bi govoril naprej),
+                    // zvok, ki bi prišel po slovesu, se zavrže, klic pa se prekine, ko je slovo predvajano.
+                    // NALOGA-113c: zastavici klica samo, ce je poskus se tekoci (nastaviIzhod klica B ju ponastavi sele po spremembi stevca)
+                    val zacni = synchronized(vhodniMutex) {
+                        if (poskus != poskusi.get()) return@mapNotNull null
+                        slovoKonec = true
+                        koncajCaka.compareAndSet(false, true)
+                    }
+                    if (zacni) sprozikKonec(KONEC_VARNOSTNI_ROK_MS, s)
+                    return@mapNotNull null
+                }
+                if (ime == ORODJE_SLISNOST && poskus == poskusi.get()) {
+                    casovniZapis("klicatelj javlja, da Line ne slisi (mikrofon ostane utisan)")
+                    runCatching { naTezavoSlisnosti?.invoke() }
+                }
                 if (ime == ORODJE_SPOROCILO) {
                     val a = f["args"]?.jsonObject
                     fun polje(n: String) = a?.get(n)?.jsonPrimitive?.contentOrNull
@@ -287,14 +554,14 @@ class GeminiLiveOdjemalec(
                 buildJsonObject {
                     if (id != null) put("id", id)
                     put("name", ime)
-                    putJsonObject("response") { put("izid", if (ime == ORODJE_SPOROCILO) "zapisano" else "neznano orodje") }
+                    putJsonObject("response") { put("izid", when (ime) { ORODJE_SPOROCILO -> "zapisano"; ORODJE_KONEC -> "v redu"; ORODJE_SLISNOST -> "v redu, ponovi zadnji stavek"; else -> "neznano orodje" }) }
                 }
             }
             if (odgovori.isNotEmpty()) {
                 val odg = buildJsonObject {
                     putJsonObject("toolResponse") { putJsonArray("functionResponses") { odgovori.forEach { add(it) } } }
                 }.toString()
-                ws?.posiljiBesedilo(odg)
+                povezava?.posiljiBesedilo(odg)
             }
         } catch (e: Exception) { }
     }
@@ -303,7 +570,10 @@ class GeminiLiveOdjemalec(
     private fun zakljuciKlic() {
         val s = seja ?: return
         seja = null
-        val zapis = s.zakljuci(System.currentTimeMillis())
+        val osnova = s.zakljuci(System.currentTimeMillis())
+        // Ime iz imenika telefona (lastnik 23. 11. 2026); brez dovoljenja ali ob napaki zapis ostane brez njega.
+        val imenik = if (s.stevilka.isBlank()) "" else runCatching { imeIzImenika(s.stevilka) }.getOrNull()?.trim()?.take(SejaKlica.MEJA_IMENA).orEmpty()
+        val zapis = if (imenik.isEmpty()) osnova else osnova.copy(imeImenik = imenik)
         // Zapis ne sme izginiti zaradi enkratne napake shrambe: do trikrat poskusimo z istim zapisom.
         var shranjen = false
         for (poskus in 0 until 3) { if (dnevnik.dodaj(zapis)) { shranjen = true; break } }
@@ -314,12 +584,18 @@ class GeminiLiveOdjemalec(
         try { naKlicZakljucen?.invoke(zapis) } catch (e: Exception) { }
     }
 
-    private fun obdelajSporocilo(msg: String) {
-        obdelajPrepisInOrodje(msg)
+    /** [poskus] = poskus vticnice, ki je sporocilo dostavila (ponovni pregled 113b: preverba pod isto kljucavnico kot PRIPRAVLJEN). */
+    private fun obdelajSporocilo(msg: String, poskus: Long) {
+        fun velja() = poskus == poskusi.get()
+        // NALOGA-113c (CodeRabbit 1): preverba na zacetku onText ni atomarna z ucinki - nit vticnice A lahko obstane, medtem ko se
+        // zacne klic B. Zato vsak ucinek ponovi preverbo pod kljucavnico, pod katero se stevec spreminja (glej poskusi): stanje pod
+        // vhodniMutex, zvok in prekinitev pod izhodMutex. Seja in vticnica sta zajeti tu, prepis in odgovori orodij gredo v A, ne v B.
+        val (s, povezava) = synchronized(vhodniMutex) { if (!velja()) return; seja to ws }
+        obdelajPrepisInOrodje(msg, s, povezava, poskus)
         if (msg.contains("\"setupComplete\"")) {
             val zaPosiljanje = mutableListOf<ByteArray>()
             val doSend = synchronized(vhodniMutex) {
-                if (isClosed.get() || stanje == StanjePovezave.ZAPRT) {
+                if (isClosed.get() || stanje == StanjePovezave.ZAPRT || poskus != poskusi.get()) {
                     false
                 } else {
                     stanje = StanjePovezave.PRIPRAVLJEN
@@ -329,34 +605,44 @@ class GeminiLiveOdjemalec(
                 }
             }
             if (doSend) {
-                // "Ob dvigu klica poslji modelu uvodni stavek (Lina se predstavi)"
-                // gemini-3.8-live: besedilo gre prek realtimeInput.text (ai.google.dev, get-started-websocket)
-                val uvod = """{"realtimeInput":{"text":"Lina se predstavi."}}"""
-                ws?.posiljiBesedilo(uvod)
-                
-                for (okvir in zaPosiljanje) {
-                    posljiOkvirModelu(okvir)
-                }
+                // Uvod samo enkrat in sele z zvocno potjo. Okvirji, zbrani pred pripravljeno sejo (sum pred pozdravom), se zavrzejo:
+                // model bi jih vzel kot govor klicatelja in pozdrav prekinil (klic 22. 11. 2026 ob 10.39: dva pozdrava).
+                posljiUvodCeNared()
             }
         }
         if (msg.contains("\"interrupted\"")) {
-            nepopolnOkvir = ByteArray(0)
-            naPrekinitev?.invoke()
-        }
-        val dataStrs = izlusciBase64Audio(msg)
-        for (dataStr in dataStrs) {
-            val decoded = Base64.getDecoder().decode(dataStr)
-            val skupaj = nepopolnOkvir + resample24to16(decoded)
-            var offset = 0
-            while (skupaj.size - offset >= 640) {
-                izhodniCallback?.invoke(skupaj.copyOfRange(offset, offset + 640))
-                offset += 640
+            synchronized(izhodMutex) {
+                if (!velja()) return
+                casovniZapis("model je prekinil Linin govor (interrupted)")
+                s?.prekinjenObrat()
+                nepopolnOkvir = ByteArray(0)
             }
-            nepopolnOkvir = skupaj.copyOfRange(offset, skupaj.size)
+            // slepi pregled 113c (2): povratni klic zunaj kljucavnic (klic v odjemalca na tej niti bi obrnil vrstni red izhod -> vhod)
+            if (velja()) naPrekinitev?.invoke()
+        }
+        val dataStrs = if (slovoKonec) emptyList() else izlusciBase64Audio(msg)
+        if (dataStrs.isNotEmpty()) synchronized(izhodMutex) {
+            if (!velja()) return // zvok A ne gre v izhod B in ostanek okvirja A ne pred zvok B
+            for (dataStr in dataStrs) {
+                val decoded = Base64.getDecoder().decode(dataStr)
+                val skupaj = nepopolnOkvir + prevzorcevalnik.obdelaj(decoded).let { if (obdelavaZvoka) IzhodniLimiter.obdelaj(it) else it }
+                var offset = 0
+                while (skupaj.size - offset >= 640) {
+                    if (!prviZvokLine) { prviZvokLine = true; casovniZapis("prvi zvok Line klicatelju") }
+                    val okvir = skupaj.copyOfRange(offset, offset + 640)
+                    oddajIzhod(okvir)
+                    offset += 640
+                }
+                nepopolnOkvir = skupaj.copyOfRange(offset, skupaj.size)
+            }
         }
         // Ob koncu govora ostanek dopolnimo s tisino do polnega okvirja (20 ms = 640 B).
         if (msg.contains("\"turnComplete\"")) {
-            izprazniOstanek()
+            synchronized(izhodMutex) { if (!velja()) return; izprazniOstanek() }
+            // Pozdrav je izrecen: od zdaj model poslusa klicatelja. (Konec obrata A ne odpre zvoka klicatelja B med pozdravom B.)
+            val konec = synchronized(vhodniMutex) { if (!velja()) return; uvodDo = 0L; koncajCaka.get() }
+            casovniZapis("konec obrata Line")
+            if (konec && s != null) { sprozikKonec(KONEC_PO_OBRATU_MS, s) }
         }
     }
 
@@ -365,7 +651,7 @@ class GeminiLiveOdjemalec(
             val padded = ByteArray(640)
             System.arraycopy(nepopolnOkvir, 0, padded, 0, minOf(640, nepopolnOkvir.size))
             nepopolnOkvir = ByteArray(0)
-            izhodniCallback?.invoke(padded)
+            oddajIzhod(padded)
         }
     }
 
@@ -387,12 +673,15 @@ class GeminiLiveOdjemalec(
 
     override fun vKlic(okvir: ByteArray) {
         if (isClosed.get()) return
+        val okvirCist = if (obdelavaZvoka) filterKlicatelja.obdelaj(okvir) else okvir
         var needsConnect = false
+        var rod = 0L
         var isReady = false
         synchronized(vhodniMutex) {
             if (stanje == StanjePovezave.ZAPRT) {
                 stanje = StanjePovezave.POVEZUJE
                 needsConnect = true
+                rod = poskusi.get()
             }
             if (stanje == StanjePovezave.PRIPRAVLJEN) {
                 isReady = true
@@ -400,16 +689,17 @@ class GeminiLiveOdjemalec(
                 if (vhodnaVrsta.size >= MAKS_OKVIRJEV_V_VRSTI) {
                     vhodnaVrsta.removeFirst()
                 }
-                vhodnaVrsta.addLast(okvir)
+                vhodnaVrsta.addLast(okvirCist)
             }
         }
         
         if (needsConnect) {
-            poskusiPovezavo()
+            poskusiPovezavo(pricakovan = rod)
         }
         
-        if (isReady) {
-            posljiOkvirModelu(okvir)
+        // Med pozdravom (do prvega turnComplete, najvec 15 s) zvok klicatelja ne gre modelu.
+        if (isReady && !(uvodDo > 0L && System.currentTimeMillis() < uvodDo)) {
+            posljiOkvirModelu(okvirCist)
         }
         
         if (stanje != StanjePovezave.PRIPRAVLJEN && startTimeMs > 0 && System.currentTimeMillis() - startTimeMs > 5000) {
@@ -449,19 +739,39 @@ class GeminiLiveOdjemalec(
     override fun nastaviIzhod(posljiOkvir: (ByteArray) -> Unit) {
         // Prehod to pokliče ob vsaki novi medijski povezavi = začetek novega klica:
         // odjemalec se zato vrne v izhodiščno stanje in ga je mogoče uporabiti znova.
-        synchronized(vhodniMutex) {
-            ws?.zapri(1000, "Nov klic")
-            ws = null
-            stanje = StanjePovezave.ZAPRT
-            vhodnaVrsta.clear()
-            startTimeMs = 0L
-            nepopolnOkvir = ByteArray(0)
-            isClosed.set(false)
+        // Sveza predpripravljena seja (pripraviKlic ob dvigu) se ohrani; sicer izhodiscno stanje kot prej.
+        val ohrani = synchronized(vhodniMutex) {
+            val sveza = predpripravaOd > 0L && System.currentTimeMillis() - predpripravaOd < PREDPRIPRAVA_VELJA_MS &&
+                stanje != StanjePovezave.ZAPRT && !isClosed.get()
+            predpripravaOd = 0L
+            if (!sveza) {
+                synchronized(izhodMutex) { poskusi.incrementAndGet() } // NALOGA-113: namerno zaprtje stare seje ni napaka poti in ne odpre nove
+                ws?.zapri(1000, "Nov klic")
+                ws = null
+                stanje = StanjePovezave.ZAPRT
+                vhodnaVrsta.clear()
+                startTimeMs = 0L
+                nepopolnOkvir = ByteArray(0)
+                isClosed.set(false)
+                uvodPoslan = false
+            prviZvokLine = false
+                uvodDo = 0L
+            }
+            sveza
         }
         // Klic, ki je ostal odprt (brez konecKlica), se zapise, preden se zacne nov.
         zakljuciKlic()
+        slovoKonec = false
+        koncajCaka.set(false)
         seja = SejaKlica(System.currentTimeMillis(), stevilkaNaslednjegaKlica)
-        izhodniCallback = posljiOkvir
+        filterKlicatelja = FiltrKlicatelja()
+        synchronized(izhodMutex) {
+            if (!ohrani) predpomnjenIzhod.clear()
+            izhodniCallback = posljiOkvir
+            if (predpomnjenIzhod.isNotEmpty()) casovniZapis("zvok Line predan zvocni poti (predpomnjenih okvirjev: ${predpomnjenIzhod.size})")
+            while (predpomnjenIzhod.isNotEmpty()) posljiOkvir(predpomnjenIzhod.removeFirst())
+        }
+        if (ohrani) posljiUvodCeNared()
     }
 
     override fun pocisti() {
@@ -479,52 +789,7 @@ class GeminiLiveOdjemalec(
             zakljuciKlic()
         }
     }
-
-    private fun resample24to16(input: ByteArray): ByteArray {
-        val numInputSamples = input.size / 2
-        
-        val inShorts = ShortArray(numInputSamples)
-        for (i in 0 until numInputSamples) {
-            val low = input[i * 2].toInt() and 0xFF
-            val high = input[i * 2 + 1].toInt() shl 8
-            inShorts[i] = (low or high).toShort()
-        }
-        
-        // 15-tap FIR lowpass filter, fc = 5500 Hz at fs = 24000 Hz
-        val firTaps = floatArrayOf(
-            -0.0022f, 0.0047f, 0.0128f, -0.0174f, -0.0631f, 0.0341f, 0.3016f, 0.4589f,
-            0.3016f, 0.0341f, -0.0631f, -0.0174f, 0.0128f, 0.0047f, -0.0022f
-        )
-        val filtered = FloatArray(numInputSamples)
-        for (i in 0 until numInputSamples) {
-            var sum = 0f
-            for (j in 0 until 15) {
-                val idx = i - j + 7 // center tap is at 7
-                if (idx in 0 until numInputSamples) {
-                    sum += inShorts[idx] * firTaps[j]
-                }
-            }
-            filtered[i] = sum
-        }
-        
-        val numOutputSamples = numInputSamples * 2 / 3
-        val output = ByteArray(numOutputSamples * 2)
-        
-        for (i in 0 until numOutputSamples) {
-            val inIdx = i * 1.5f
-            val idx1 = inIdx.toInt()
-            val idx2 = (idx1 + 1).coerceAtMost(numInputSamples - 1)
-            val frac = inIdx - idx1
-            
-            val s1 = filtered[idx1]
-            val s2 = filtered[idx2]
-            val outS = (s1 * (1.0f - frac) + s2 * frac).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-            
-            val s = outS.toInt()
-            output[i * 2] = (s and 0xFF).toByte()
-            output[i * 2 + 1] = ((s shr 8) and 0xFF).toByte()
-        }
-        
-        return output
-    }
 }
+
+/** NALOGA-95: oblika kljuca Google API (Gemini): »AIza« + vsaj 30 znakov iz [0-9A-Za-z_-]. Drugi kljuci ne gredo na generativelanguage. */
+fun jeKljucGoogleApi(kljuc: String): Boolean = Regex("^AIza[0-9A-Za-z_-]{30,}$").matches(kljuc)

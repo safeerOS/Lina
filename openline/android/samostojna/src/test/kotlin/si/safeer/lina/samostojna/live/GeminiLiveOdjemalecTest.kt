@@ -19,6 +19,9 @@ import kotlin.test.assertTrue
 import java.io.InputStream
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 class LazniWs(val port: Int) {
     var running = AtomicBoolean(true)
@@ -136,7 +139,7 @@ class GeminiLiveOdjemalecTest {
 
         val shramba = object : ShranjevalnikKljuca {
             override fun shrani(kljuc: KljucGemini) {}
-            override fun preberi(): KljucGemini = KljucGemini("test-kljuc-ne-kazi")
+            override fun preberi(): KljucGemini = KljucGemini("AIzaTestKljucNeKazi0000000000000000000000")
             override fun izbrisi() {}
         }
         val zeton = GoogleZeton { "test-zeton" }
@@ -173,7 +176,17 @@ class GeminiLiveOdjemalecTest {
         strezhnik.poslji("""{"setupComplete":{}}""")
         Thread.sleep(200)
 
-        // setup + audio chunk = 2 messages
+        // Lastnik 22. 11. 2026 (klic ob 10.39, dva pozdrava): po setupComplete gre modelu SAMO uvod; zvok klicatelja sele po pozdravu.
+        val uvod = strezhnik.zadnjeSporocilo!!
+        assertTrue(uvod.contains("realtimeInput"))
+        assertTrue(uvod.contains("Lina se predstavi."))
+        odjemalec.vKlic(ByteArray(640))
+        Thread.sleep(100)
+        assertTrue(strezhnik.zadnjeSporocilo!!.contains("Lina se predstavi."), "med pozdravom zvok klicatelja ne gre modelu")
+        strezhnik.poslji("""{"serverContent":{"turnComplete":true}}""")
+        Thread.sleep(200)
+        odjemalec.vKlic(ByteArray(640))
+        Thread.sleep(200)
         val zadnje = strezhnik.zadnjeSporocilo!!
         assertTrue(zadnje.contains("realtimeInput"))
         assertTrue(zadnje.contains("audio/pcm"))
@@ -185,7 +198,7 @@ class GeminiLiveOdjemalecTest {
         Thread.sleep(200)
         
         assertTrue(receiveCount > 0)
-        assertTrue(dnevnik.seznam().none { it.povzetek.contains("test-kljuc-ne-kazi") })
+        assertTrue(dnevnik.seznam().none { it.povzetek.contains("AIzaTestKljucNeKazi0000000000000000000000") })
     }
 
     @Test
@@ -246,7 +259,7 @@ class GeminiLiveOdjemalecTest {
         
         val shramba = object : ShranjevalnikKljuca {
             override fun shrani(kljuc: KljucGemini) {}
-            override fun preberi(): KljucGemini = KljucGemini("skrivni-kljuc-api")
+            override fun preberi(): KljucGemini = KljucGemini("AIzaSkrivniKljucApi0000000000000000000000")
             override fun izbrisi() {}
         }
         val dnevnik = DnevnikKlicev(si.safeer.lina.samostojna.PomnilniskaShramba())
@@ -298,7 +311,7 @@ class GeminiLiveOdjemalecTest {
         }
         val shramba = object : ShranjevalnikKljuca {
             override fun shrani(kljuc: KljucGemini) {}
-            override fun preberi(): KljucGemini = KljucGemini("moj-kljuc")
+            override fun preberi(): KljucGemini = KljucGemini("AIzaMojKljuc000000000000000000000000000")
             override fun izbrisi() {}
         }
         val odj = GeminiLiveOdjemalec(
@@ -311,7 +324,7 @@ class GeminiLiveOdjemalecTest {
             wsFabrika = fabrika
         )
         odj.vKlic(ByteArray(0))
-        assertEquals("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=moj-kljuc", prejetUrl)
+        assertEquals("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=AIzaMojKljuc000000000000000000000000000", prejetUrl)
     }
 
     @Test
@@ -361,6 +374,152 @@ class GeminiLiveOdjemalecTest {
         assertEquals(640, rezultati[0].size)
     }
 
+    /** Lazna povezava: belezi poslano, test sam sprozi sporocila streznika. */
+    // Besedilo »Lina se predstavi.« je tudi v sistemskem navodilu (setup), zato stejemo samo sporocilo realtimeInput.
+    private class LaznaFabrika : WsFabrika {
+        val poslano = java.util.concurrent.CopyOnWriteArrayList<String>()
+        @Volatile var poslusalec: WsPoslusalec? = null
+        var odprtij = 0
+        override fun odpri(url: String, glave: Map<String, String>, poslusalec: WsPoslusalec): WsPovezava {
+            odprtij++
+            val pov = object : WsPovezava {
+                override fun posiljiBesedilo(besedilo: String) { poslano.add(besedilo) }
+                override fun zapri(koda: Int, razlog: String) {}
+            }
+            this.poslusalec = poslusalec
+            poslusalec.onOpen(pov)
+            return pov
+        }
+    }
+
+    private fun odjemalecZ(fabrika: WsFabrika) = GeminiLiveOdjemalec(
+        apiKljuc = object : ShranjevalnikKljuca {
+            override fun shrani(k: KljucGemini) {}
+            override fun preberi() = KljucGemini("AIzaK00000000000000000000000000000000")
+            override fun izbrisi() {}
+        },
+        googleZeton = GoogleZeton { "z" },
+        projekt = { "p" },
+        dnevnik = dnevnik,
+        izbiraPoti = IzbiraPotiLive(naVoljo = { it == PotLive.VERTEX }),
+        wsFabrika = fabrika
+    )
+
+    // Lastnik 22. 11. 2026: »ko se telefon oglasi, se mora Lina takoj oglasiti«.
+    @Test
+    fun `predpriprava ob dvigu - seja nared pred zvokom, uvod sele z zvocno potjo in samo enkrat`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        odj.pripraviKlic()
+        Thread.sleep(300)
+        assertEquals(1, f.odprtij)
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        assertEquals(1, f.poslano.count { it.contains("\"text\":\"Lina se predstavi.\"") }, "uvod gre takoj ob setupComplete, ne caka zvocne poti")
+        odj.nastaviIzhod { }
+        assertEquals(1, f.odprtij, "nastaviIzhod ohrani predpripravljeno sejo")
+        assertEquals(1, f.poslano.count { it.contains("\"text\":\"Lina se predstavi.\"") })
+        // Med pozdravom zvok klicatelja ne gre modelu; po turnComplete gre.
+        repeat(5) { odj.vKlic(ByteArray(640)) }
+        assertEquals(0, f.poslano.count { it.contains("audio/pcm") })
+        f.poslusalec!!.onText("""{"serverContent":{"turnComplete":true}}""")
+        odj.vKlic(ByteArray(640))
+        assertEquals(1, f.poslano.count { it.contains("audio/pcm") })
+        // Ponovni setupComplete ali nov okvir ne sprozi drugega pozdrava.
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        assertEquals(1, f.poslano.count { it.contains("\"text\":\"Lina se predstavi.\"") })
+        odj.konecKlica()
+    }
+
+    // Lastnik 22. 11. 2026: »ko se Lina poslovi, naj tudi prekine pogovor«.
+    @Test
+    fun `orodje koncaj_klic prekine klic po koncu obrata, brez orodja klica ne prekine`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        val konci = java.util.concurrent.atomic.AtomicInteger(0)
+        odj.naKonecPogovora = { konci.incrementAndGet() }
+        val prejetoPoSlovesu = java.util.Collections.synchronizedList(mutableListOf<ByteArray>())
+        odj.pripraviKlic()
+        Thread.sleep(300)
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        odj.nastaviIzhod { prejetoPoSlovesu.add(it) }
+        // Brez orodja turnComplete klica ne prekine.
+        f.poslusalec!!.onText("""{"serverContent":{"turnComplete":true}}""")
+        Thread.sleep(2000)
+        assertEquals(0, konci.get())
+        // Orodje + konec obrata: klic se prekine enkrat. Modelu se NE odgovori (sicer bi po slovesu govoril naprej, lastnik 22. 11. 2026),
+        // zvok, ki pride po slovesu, se zavrze.
+        f.poslusalec!!.onText("""{"toolCall":{"functionCalls":[{"id":"k1","name":"koncaj_klic","args":{}}]}}""")
+        assertTrue(f.poslano.none { it.contains("toolResponse") && it.contains("koncaj_klic") })
+        val b64s = java.util.Base64.getEncoder().encodeToString(ByteArray(1920))
+        f.poslusalec!!.onText("""{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"data":"$b64s"}}]}}}""")
+        assertEquals(0, prejetoPoSlovesu.size, "po koncaj_klic Lina ne govori vec")
+        f.poslusalec!!.onText("""{"serverContent":{"turnComplete":true}}""")
+        Thread.sleep(2500)
+        assertEquals(1, konci.get())
+        // Varnostni rok: orodje brez poznejsega konca obrata klic vseeno prekine (najvec 4 s).
+        val f2 = LaznaFabrika(); val odj2 = odjemalecZ(f2)
+        val konci2 = java.util.concurrent.atomic.AtomicInteger(0)
+        odj2.naKonecPogovora = { konci2.incrementAndGet() }
+        odj2.pripraviKlic(); Thread.sleep(300)
+        f2.poslusalec!!.onText("""{"setupComplete":{}}""")
+        odj2.nastaviIzhod { }
+        f2.poslusalec!!.onText("""{"toolCall":{"functionCalls":[{"id":"k2","name":"koncaj_klic","args":{}}]}}""")
+        Thread.sleep(4600)
+        assertEquals(1, konci2.get())
+        odj.konecKlica(); odj2.konecKlica()
+    }
+
+    @Test
+    fun `zgodnji pozdrav - zvok Line se do zvocne poti shrani in ob njej preda po vrsti`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        odj.pripraviKlic()
+        Thread.sleep(300)
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        val b64 = java.util.Base64.getEncoder().encodeToString(ByteArray(1920)) // 1920 B @24k -> 1280 B @16k = 2 okvirja
+        f.poslusalec!!.onText("""{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"data":"$b64"}}]}}}""")
+        val prejeti = java.util.Collections.synchronizedList(mutableListOf<ByteArray>())
+        odj.nastaviIzhod { prejeti.add(it) }
+        assertEquals(2, prejeti.size, "predpomnjeni okvirji gredo ob zvocni poti takoj")
+        assertEquals(1, f.poslano.count { it.contains("\"text\":\"Lina se predstavi.\"") })
+        f.poslusalec!!.onText("""{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"data":"$b64"}}]}}}""")
+        assertEquals(4, prejeti.size, "po vzpostavitvi zvocne poti gre zvok neposredno")
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `orodje klicatelj_ne_slisi sprozi zapis tezave (mikrofon se ne vklaplja), odgovor orodja je poslan`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        val klicano = java.util.concurrent.atomic.AtomicInteger(0)
+        odj.naTezavoSlisnosti = { klicano.incrementAndGet() }
+        odj.pripraviKlic()
+        Thread.sleep(300)
+        assertTrue(f.poslano.any { it.contains("\"klicatelj_ne_slisi\"") }, "orodje je v setup sporocilu")
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        odj.nastaviIzhod { }
+        f.poslusalec!!.onText("""{"toolCall":{"functionCalls":[{"id":"s1","name":"klicatelj_ne_slisi","args":{}}]}}""")
+        assertEquals(1, klicano.get())
+        assertTrue(f.poslano.any { it.contains("toolResponse") && it.contains("klicatelj_ne_slisi") })
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `brez predpriprave - nastaviIzhod zacne znova in uvod pride ob setupComplete`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        odj.nastaviIzhod { }
+        odj.vKlic(ByteArray(640))
+        assertEquals(1, f.odprtij)
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        assertEquals(1, f.poslano.count { it.contains("\"text\":\"Lina se predstavi.\"") })
+        // Nov klic brez predpriprave: stara seja se ne uporabi.
+        odj.nastaviIzhod { }
+        odj.vKlic(ByteArray(640))
+        assertEquals(2, f.odprtij)
+        odj.konecKlica()
+    }
+
     @Test
     fun `vrsta okvirjev pred setupComplete in max velikost`() {
         val ujetaSporocila = mutableListOf<String>()
@@ -384,7 +543,7 @@ class GeminiLiveOdjemalecTest {
         val odj = GeminiLiveOdjemalec(
             apiKljuc = object : ShranjevalnikKljuca {
                 override fun shrani(k: KljucGemini) {}
-                override fun preberi() = KljucGemini("k")
+                override fun preberi() = KljucGemini("AIzaK00000000000000000000000000000000")
                 override fun izbrisi() {}
             },
             googleZeton = GoogleZeton { "z" },
@@ -403,11 +562,220 @@ class GeminiLiveOdjemalecTest {
         
         Thread.sleep(1000) // cakamo da nit klice setupComplete
         
-        // Po setupComplete je bilo poslanih najvec 100 okvirjev (omejitev vrste)
+        // Lastnik 22. 11. 2026: okvirji, zbrani pred pripravljeno sejo (sum pred pozdravom), se zavrzejo (prej: poslanih do 100).
         val poslanihAudio = ujetaSporocila.count { it.contains("audio/pcm") }
-        assertEquals(100, poslanihAudio)
+        assertEquals(0, poslanihAudio)
         
         // prav tako ne sme biti clientContent
         assertTrue(ujetaSporocila.none { it.contains("clientContent") })
+    }
+
+    /** Navodilo (setup), ki ga odjemalec poslje modelu za klic s stevilke [stevilka]. */
+    private fun navodiloZaKlic(stevilka: String, imenik: (String) -> String?, zaupan: (String) -> Boolean = { false }, samoZnanim: Boolean = true, ime: Pair<String, String> = "Tomaž" to "Tomaža"): String {
+        var setup = ""
+        val fabrika = object : WsFabrika {
+            override fun odpri(url: String, glave: Map<String, String>, poslusalec: WsPoslusalec): WsPovezava {
+                val pov = object : WsPovezava {
+                    override fun posiljiBesedilo(besedilo: String) { if (besedilo.contains("\"setup\":")) setup = besedilo }
+                    override fun zapri(koda: Int, razlog: String) {}
+                }
+                poslusalec.onOpen(pov)
+                return pov
+            }
+        }
+        val odj = GeminiLiveOdjemalec(
+            apiKljuc = object : ShranjevalnikKljuca {
+                override fun shrani(k: KljucGemini) {}
+                override fun preberi() = KljucGemini("AIzaK00000000000000000000000000000000")
+                override fun izbrisi() {}
+            },
+            googleZeton = GoogleZeton { "z" },
+            projekt = { "p" },
+            dnevnik = DnevnikKlicev(si.safeer.lina.samostojna.PomnilniskaShramba()),
+            izbiraPoti = IzbiraPotiLive(naVoljo = { it == PotLive.VERTEX }),
+            wsFabrika = fabrika,
+            imeUporabnika = { ime },
+            imeIzImenika = imenik,
+            zaupanKlicatelj = zaupan,
+            imeSamoZnanim = { samoZnanim },
+        )
+        odj.stevilkaNaslednjegaKlica = stevilka
+        odj.vKlic(ByteArray(0))
+        odj.konecKlica()
+        assertTrue(setup.isNotEmpty(), "setup ni bil poslan")
+        return setup
+    }
+
+    // AGENTS.md »Pozdrav: ime lastnika samo znanim klicateljem« (lastnik 23. 11. 2026, po klicu prevaranta). Stevilke izmisljene.
+    @Test
+    fun `ime lastnika je v navodilu samo za znanega klicatelja`() {
+        val neznan = navodiloZaKlic("+99955501001", imenik = { null })
+        assertTrue(!neznan.contains("Tomaž"), "neznan klicatelj ne sme dobiti imena lastnika nikjer v navodilu")
+        assertTrue(neznan.contains("Dosegli ste glasovno tajnico."))
+        assertTrue(!navodiloZaKlic("+99955501001", imenik = { null }, ime = "" to "Tomaža").contains("Tomaž"), "samo rocni tozilnik brez imena je tudi ime")
+        assertTrue(!navodiloZaKlic("", imenik = { "Ana" }).contains("Tomaž"), "skrita stevilka je neznan klicatelj")
+        assertTrue(!navodiloZaKlic("+99955501001", imenik = { throw SecurityException("brez dovoljenja") }).contains("Tomaž"))
+        assertTrue(navodiloZaKlic("+99955501001", imenik = { if (it == "+99955501001") "Ana Novak" else null }).contains("Poklicali ste Tomaža."))
+        assertTrue(navodiloZaKlic("+99955501001", imenik = { null }, zaupan = { true }).contains("Poklicali ste Tomaža."))
+        assertTrue(navodiloZaKlic("+99955501001", imenik = { null }, samoZnanim = false).contains("Poklicali ste Tomaža."))
+    }
+
+    @Test
+    fun `zapis klica dobi ime iz imenika telefona`() {
+        val dn = DnevnikKlicev(si.safeer.lina.samostojna.PomnilniskaShramba())
+        val odj = GeminiLiveOdjemalec(
+            apiKljuc = object : ShranjevalnikKljuca {
+                override fun shrani(k: KljucGemini) {}
+                override fun preberi() = KljucGemini("AIzaK00000000000000000000000000000000")
+                override fun izbrisi() {}
+            },
+            googleZeton = GoogleZeton { "z" },
+            projekt = { "p" },
+            dnevnik = dn,
+            izbiraPoti = IzbiraPotiLive(naVoljo = { it == PotLive.VERTEX }),
+            wsFabrika = object : WsFabrika {
+                override fun odpri(url: String, glave: Map<String, String>, poslusalec: WsPoslusalec): WsPovezava = object : WsPovezava {
+                    override fun posiljiBesedilo(besedilo: String) {}
+                    override fun zapri(koda: Int, razlog: String) {}
+                }
+            },
+            imeIzImenika = { if (it == "+99955501002") "Ana Novak" else null },
+        )
+        odj.stevilkaNaslednjegaKlica = "+99955501002"
+        odj.nastaviIzhod { }
+        odj.konecKlica()
+        val zapis = dn.seznam().single { it.stevilka == "+99955501002" }
+        assertEquals("Ana Novak", zapis.imeImenik)
+    }
+
+    // Dostava paketa (lastnik 23. in 24. 11. 2026): koda zazna dostavljalca in modelu poslje dobesedni stavek, najvec enkrat na klic.
+    private val stavekPaketa = "Paket pričakujemo. Prosim, pustite ga pred hišo."
+
+    private fun klicPaketa(f: LaznaFabrika, stavek: String = stavekPaketa, dn: DnevnikKlicev = dnevnik): GeminiLiveOdjemalec {
+        val odj = GeminiLiveOdjemalec(
+            apiKljuc = object : ShranjevalnikKljuca {
+                override fun shrani(k: KljucGemini) {}
+                override fun preberi() = KljucGemini("AIzaK00000000000000000000000000000000")
+                override fun izbrisi() {}
+            },
+            googleZeton = GoogleZeton { "z" },
+            projekt = { "p" },
+            dnevnik = dn,
+            izbiraPoti = IzbiraPotiLive(naVoljo = { it == PotLive.VERTEX }),
+            wsFabrika = f,
+            imeUporabnika = { "Tomaž" to "Tomaža" },
+            imeSamoZnanim = { false },
+            odgovorPaketa = { stavek },
+        )
+        odj.stevilkaNaslednjegaKlica = "+99955501003"
+        odj.pripraviKlic()
+        Thread.sleep(300)
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        odj.nastaviIzhod { }
+        f.poslusalec!!.onText("""{"serverContent":{"turnComplete":true}}""") // konec pozdrava
+        return odj
+    }
+
+    private fun LaznaFabrika.izrek(besedilo: String, konec: Boolean = true) {
+        poslusalec!!.onText(buildJsonObject { putJsonObject("serverContent") { putJsonObject("inputTranscription") { put("text", besedilo) } } }.toString())
+        if (konec) poslusalec!!.onText("""{"serverContent":{"turnComplete":true}}""")
+    }
+
+    private fun LaznaFabrika.stavkiPaketa() = poslano.filter { it.contains("realtimeInput") && it.contains("Paket pričakujemo") }
+
+    @Test
+    fun `dostavljalec - modelu gre dobesedni stavek enkrat na klic, brez imena lastnika, nikoli v setup`() {
+        val f = LaznaFabrika()
+        val odj = klicPaketa(f)
+        assertTrue(f.poslano.first { it.contains("\"setup\":") }.let { !it.contains("pričakujemo") && !it.contains("pred hišo") }, "stavek ni v sistemskem navodilu")
+        f.izrek("Dober dan, tukaj DPD, imam paket za vas.")
+        assertEquals(1, f.stavkiPaketa().size)
+        val sporocilo = Json.parseToJsonElement(f.stavkiPaketa().single()).jsonObject["realtimeInput"]!!.jsonObject["text"].toString()
+        assertTrue(sporocilo.contains("»$stavekPaketa«"), sporocilo)
+        assertTrue(!sporocilo.contains("Tomaž"), "kdorkoli rece »tukaj DPD«, ne izve imena lastnika")
+        f.izrek("Tukaj DPD, kje naj pustim?")
+        assertEquals(1, f.stavkiPaketa().size, "najvec enkrat na klic")
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `nedostavni izreki, odlomki in izklop - stavka ni`() {
+        val f = LaznaFabrika()
+        val odj = klicPaketa(f)
+        for (s in listOf("Kje naj pustim?", "Poslal sem vam paket ponudb po pošti.", "Kličem glede paketa, ki sem ga naročil.")) f.izrek(s)
+        // Odlomki enega izreka: »Dostava« sama bi bila dostava, nadaljevanje jo spremeni v sporocilo.
+        f.izrek("Dostava", konec = false)
+        f.izrek(" paketa zamuja, prosim pokličite me.")
+        assertEquals(0, f.stavkiPaketa().size)
+        odj.konecKlica()
+
+        val g = LaznaFabrika()
+        val izklop = klicPaketa(g, stavek = "")
+        g.izrek("Dober dan, tukaj DPD, imam paket za vas.")
+        assertEquals(0, g.poslano.count { it.contains("realtimeInput") && it.contains("dostavljalec paketa") }, "izklopljeno: obicajen potek")
+        izklop.konecKlica()
+    }
+
+    @Test
+    fun `»Dostava!« kot cel izrek - stavek sele ob koncu obrata`() {
+        val f = LaznaFabrika()
+        val odj = klicPaketa(f)
+        f.izrek("Dostava!", konec = false)
+        assertEquals(0, f.stavkiPaketa().size, "med izrekom se caka")
+        f.poslusalec!!.onText("""{"serverContent":{"turnComplete":true}}""")
+        assertEquals(1, f.stavkiPaketa().size)
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `prekrivanje govora - zvok ali prepis modela sredi izreka klicatelja ni konec izreka`() {
+        // Klicatelj skoci Lini v besedo: odlomek, kos zvoka in prepisa modela, nadaljevanje izreka (oba izreka sta na seznamu NE).
+        val b64 = java.util.Base64.getEncoder().encodeToString(ByteArray(960))
+        for ((zacetek, nadaljevanje) in listOf("Dostava" to " paketa zamuja, prosim pokličite me.", "DPD" to " paket je izgubljen, kaj naj naredim?")) {
+            val f = LaznaFabrika()
+            val odj = klicPaketa(f)
+            f.izrek(zacetek, konec = false)
+            f.poslusalec!!.onText("""{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"data":"$b64"}}]}}}""")
+            f.poslusalec!!.onText("""{"serverContent":{"outputTranscription":{"text":"Oprostite"}}}""")
+            f.izrek(nadaljevanje)
+            assertEquals(0, f.stavkiPaketa().size, zacetek + nadaljevanje)
+            odj.konecKlica()
+        }
+    }
+
+    @Test
+    fun `naloga 17 - zapis klica ima prepis po vrsti z govorcem iz toka prepisov Gemini Live`() {
+        val dn = DnevnikKlicev(si.safeer.lina.samostojna.PomnilniskaShramba())
+        val f = LaznaFabrika()
+        val odj = klicPaketa(f, dn = dn)
+        f.poslusalec!!.onText("""{"serverContent":{"outputTranscription":{"text":"Kdo kliče?"}}}""")
+        f.poslusalec!!.onText("""{"serverContent":{"turnComplete":true}}""")
+        f.izrek("Tukaj Ana", konec = false)
+        f.izrek(" Novak.")
+        f.poslusalec!!.onText("""{"serverContent":{"outputTranscription":{"text":"Hvala, Ana."}}}""")
+        odj.konecKlica()
+        val zapis = dn.seznam().single { it.stevilka == "+99955501003" }
+        assertEquals(listOf("lina" to "Kdo kliče?", "klicatelj" to "Tukaj Ana Novak.", "lina" to "Hvala, Ana."), zapis.prepisPogovora.map { it.govorec to it.besedilo })
+        assertTrue(zapis.prepisPogovora.zipWithNext().all { (a, b) -> a.cas <= b.cas })
+        assertEquals(zapis.prepisPogovora, dn.cakajociZaSinhronizacijo().single { it.id == zapis.id }.prepisPogovora)
+    }
+
+    @Test
+    fun `po koncaj_klic ni stavka, zapis klica pove, da je klicala dostava`() {
+        val f = LaznaFabrika()
+        val odj = klicPaketa(f)
+        f.poslusalec!!.onText("""{"toolCall":{"functionCalls":[{"id":"k1","name":"koncaj_klic","args":{}}]}}""")
+        f.izrek("Tukaj DPD.")
+        assertEquals(0, f.stavkiPaketa().size)
+        odj.konecKlica()
+
+        val dn = DnevnikKlicev(si.safeer.lina.samostojna.PomnilniskaShramba())
+        val g = LaznaFabrika()
+        val drugi = klicPaketa(g, dn = dn)
+        g.izrek("Kličem iz Pošte Slovenije.")
+        drugi.konecKlica()
+        val zapis = dn.seznam().single { it.stevilka == "+99955501003" }
+        assertTrue(zapis.povzetek.contains("dostava paketa"), zapis.povzetek)
+        assertTrue(zapis.sporociloDobesedno.contains("Pošte Slovenije"))
     }
 }

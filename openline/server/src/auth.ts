@@ -1,13 +1,16 @@
-import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { NextFunction, Request, Response } from "express";
 import type { Database } from "./db.js";
 import { hashToken } from "./state.js";
 import { hasSecretQuery } from "./lan-url.js";
+import { AttemptThrottle, LOGIN_LIMITS, type ClientId } from "./login-throttle.js";
 
 const SESSION_COOKIE = "gw_session";
+/** Naprava, ki se je v racun ze prijavila: zanjo meje ugibanja tega racuna ne veljajo (NALOGA-98a). */
+const KNOWN_DEVICE_COOKIE = "gw_known";
+const KNOWN_DEVICE_TTL_MS = 365 * 24 * 60 * 60_000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
-const MAX_LOGIN_FAILURES_PER_MINUTE = 10;
 
 export interface UserInfo {
   id: string;
@@ -56,12 +59,15 @@ function readCookie(header: string | undefined, name: string): string | undefine
  * hashes), and console sessions (password login, httpOnly cookie).
  */
 export class AuthService {
-  private loginFailures: number[] = [];
-
   constructor(
     private readonly db: Database,
     private readonly rootApiKey: string,
-  ) {}
+    private readonly loginThrottle = new AttemptThrottle(LOGIN_LIMITS),
+  ) {
+    this.knownDeviceKey = createHmac("sha256", rootApiKey).update("openline-known-device").digest();
+  }
+
+  private readonly knownDeviceKey: Buffer;
 
   // ---- API keys ----
 
@@ -167,18 +173,23 @@ export class AuthService {
     return true;
   }
 
-  /** Returns a new session token, or why not. */
-  login(email: string, password: string): { token: string; expiresAt: Date } | "invalid" | "throttled" {
+  /** Returns a new session token, or why not. `client` je obvezen: brez privzete vrednosti "local" (NALOGA-98d, T13). */
+  login(
+    email: string,
+    password: string,
+    client: ClientId,
+    knownDevice = false,
+  ): { token: string; expiresAt: Date } | "invalid" | "throttled" {
+    if (!this.loginThrottle.allowed(client, email, knownDevice)) return "throttled";
     const now = Date.now();
-    this.loginFailures = this.loginFailures.filter((at) => now - at < 60_000);
-    if (this.loginFailures.length >= MAX_LOGIN_FAILURES_PER_MINUTE) return "throttled";
     const row = this.db.prepare("SELECT id, password_hash FROM users WHERE email = ?").get(email.trim()) as
       | { id: string; password_hash: string }
       | undefined;
     if (!row || !verifyPassword(password, row.password_hash)) {
-      this.loginFailures.push(now);
+      this.loginThrottle.failure(client, email, knownDevice);
       return "invalid";
     }
+    this.loginThrottle.success(email, knownDevice);
     const token = randomBytes(32).toString("base64url");
     const expiresAt = new Date(now + SESSION_TTL_MS);
     this.db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(new Date(now).toISOString());
@@ -186,6 +197,47 @@ export class AuthService {
       .prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
       .run(hashToken(token), row.id, new Date(now).toISOString(), expiresAt.toISOString());
     return { token, expiresAt };
+  }
+
+  /** Vrednost piskotka znane naprave: vezana na racun in trenutno geslo (sprememba gesla jo razveljavi). */
+  private knownDeviceValue(email: string): string | undefined {
+    const normalized = email.trim().toLowerCase();
+    const row = this.db.prepare("SELECT password_hash FROM users WHERE email = ?").get(normalized) as
+      | { password_hash: string }
+      | undefined;
+    if (!row) return undefined;
+    const mac = createHmac("sha256", this.knownDeviceKey).update(`${normalized}\n${row.password_hash}`).digest("base64url");
+    return `${Buffer.from(normalized).toString("base64url")}.${mac}`;
+  }
+
+  /** Ime piskotka je po racunu: prijava drugega racuna v istem brskalniku ne izbrise znane naprave prvega. */
+  private knownDeviceCookieName(email: string): string {
+    const tag = createHmac("sha256", this.knownDeviceKey).update(`ime\n${email.trim().toLowerCase()}`).digest("hex");
+    return `${KNOWN_DEVICE_COOKIE}_${tag.slice(0, 16)}`;
+  }
+
+  /** Zahteva nosi piskotek znane naprave za ta racun. */
+  isKnownDevice(request: { headers: IncomingMessage["headers"] }, email: string): boolean {
+    let provided: string | undefined;
+    try {
+      provided = readCookie(request.headers.cookie, this.knownDeviceCookieName(email));
+    } catch {
+      return false; // pokvarjen piskotek (napacen %) ne sme zrusiti prijave
+    }
+    const expected = provided ? this.knownDeviceValue(email) : undefined;
+    return Boolean(provided && expected && secureEquals(provided, expected));
+  }
+
+  setKnownDeviceCookie(request: Request, response: Response, email: string): void {
+    const value = this.knownDeviceValue(email);
+    if (!value) return;
+    response.cookie(this.knownDeviceCookieName(email), value, {
+      httpOnly: true,
+      sameSite: "strict",
+      secure: request.secure,
+      expires: new Date(Date.now() + KNOWN_DEVICE_TTL_MS),
+      path: "/v1/auth",
+    });
   }
 
   logout(token: string | undefined): void {
