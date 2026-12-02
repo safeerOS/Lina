@@ -36,22 +36,23 @@ const IME_DATOTEKE = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*\.(?:ts|mts
 const JE_PREIZKUS = /\.test\.(?:ts|mts|js|mjs|cjs)$/;
 
 const L = "\\p{L}";
-const GLAGOL = new RegExp(`(?:^|[^${L}])(?:napi[sš]i|napi[sš]ite|ustvari|ustvarite|naredi|naredite|sprogramiraj|programiraj|zgradi|zgradite|sestavi|implementiraj|spi[sš]i|write|create|build|implement)(?=[^${L}]|$)`, "iu");
-// slepi pregled 100a #4: samo izrecen TS/JS (ne »modul«, »funkcija« ali »test« v »latest«); preizkusi kot samostalnik ali node:test
-const PREIZKUSI = /preizkus|node:test|(?<![\p{L}])tests?(?![\p{L}])|(?<![\p{L}])test(?:e|i|ov|om)(?![\p{L}])/iu;
+const GLAGOL = new RegExp(`(?:^|[^${L}])(?:napi[sš]i|napi[sš]ite|ustvari|ustvarite|naredi|naredite|sprogramiraj|programiraj|zgradi|zgradite|sestavi|implementiraj|spi[sš]i|za[zž]eni|write|create|build|implement)(?=[^${L}]|$)`, "iu");
+// slepi pregled 100a #4: preizkusi/testi/zagon kot cele besede (ne »test« v »latest«)
+const PREIZKUSI = /preizkus\p{L}*|node:test|(?<![\p{L}])tests?(?![\p{L}])|(?<![\p{L}])test(?:e|i|ov|om|iraj\p{L}*)(?![\p{L}])|(?<![\p{L}])za[zž]en\p{L}*/iu;
 // NALOGA-100c B5: imena jezikov kot cele besede (»trust« ni Rust, »scargo« ni cargo); \b v JS ne pozna sumnikov, zato \p{L}
 const DRUG_JEZIK = /(?<![\p{L}\d])(?:python\d*|pytest|rust|cargo|golang|java|kotlin)(?![\p{L}\d])|\.py(?![\p{L}\d])|c\+\+/iu;
 const TS_JS = /typescript|javascript|node:test|\.(?:ts|mts|js|mjs)(?![\p{L}\d])/iu;
+const KODA_NARAVNO = /(?<![\p{L}\d])(?:program(?:[cč]ek)?|skript[aeou]?|kodo|kalkulator|pretvornik|cli\s+orodje)(?![\p{L}\d])/iu;
 /** NALOGA-100c CR6: JEZIK naloge (node:test je poganjalnik preizkusov, ne jezik) */
 const JEZIK_TS_JS = /typescript|javascript|\.(?:ts|mts|js|mjs)(?![\p{L}\d])/iu;
 
 /** nejasnaPot (NALOGA-100c CR18): pot z nezakljucenim narekovajem - priprava mape vprasa lastnika, nic ne ustvari. */
 export type ZaznanaNaloga = { mapa: string | null; nejasnaPot?: true };
 
-/** Programerska naloga za samostojno izvedbo (samo TS/JS s preizkusi); null = ni (gre po stari poti). */
+/** Programerska naloga za samostojno izvedbo (TS/JS ali naravna programska naloga brez drugega jezika s preizkusi); null = stara pot. */
 export function zaznajProgramerskoNalogo(besedilo: string): ZaznanaNaloga | null {
   const b = besedilo.trim();
-  if (!GLAGOL.test(b) || !TS_JS.test(b) || !PREIZKUSI.test(b)) return null;
+  if (!GLAGOL.test(b) || (!TS_JS.test(b) && !KODA_NARAVNO.test(b)) || !PREIZKUSI.test(b)) return null;
   // NALOGA-100c CR6/A12: drug jezik brez izrecnega TS/JS gre po stari poti, tudi ce omeni node:test (prej mrtva vrstica)
   if (DRUG_JEZIK.test(b) && !JEZIK_TS_JS.test(b)) return null;
   // svetovalec: pot do datoteke s kodo = naloga o OBSTOJECI kodi (ne nova mapa) -> stara pot; sicer prva absolutna pot ali ~/... je mapa
