@@ -195,9 +195,10 @@ class Asistent(
         obratNezaupan = nezaupanVnos
         if (nezaupanVnos || jeNezaupano(priklic)) zadnjiObratPoOrodjih = true
         val grafKontekst = ucniGraf?.let { g -> runCatching { UcniGraf.zgradiKontekst(g.trditve(), vnos) }.getOrDefault("") }.orEmpty()
+        val napredniKontekst = if (nezaupanVnos) "" else NapredniNacini.zgradiKontekst(vnos)
         val navodilo = sistemskoNavodilo + SistemskoNavodilo.racunalnik(stanje, izmerjeno) + OSebi.navodilo(razlicica) +
             (if (sistemVklopljen) SistemskiNadzor.navodilo(runCatching { sistem!!.baterija() }.getOrNull()) else "") + navodiloPovzetkaSeje(povzetek) + navodiloZapiskov(zapiskiZdaj()) +
-            navodiloSpomina(priklic) + grafKontekst + (if (nezaupanVnos) NAVODILO_PRIPONK else "") + (if (upravljanjeVklopljeno) NAVODILO_UPRAVLJANJA else "")
+            navodiloSpomina(priklic) + grafKontekst + napredniKontekst + (if (nezaupanVnos) NAVODILO_PRIPONK else "") + (if (upravljanjeVklopljeno) NAVODILO_UPRAVLJANJA else "")
 
         zgodovina.add(Sporocilo("user", vnos, priponke))
         var dodano = 1
