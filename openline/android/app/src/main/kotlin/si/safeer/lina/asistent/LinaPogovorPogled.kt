@@ -481,11 +481,17 @@ class LinaPogovorPogled(
         val obstojeci = asistent
         if (obstojeci != null && asistentDan == danes) return obstojeci
         val osnovni = odjemalecAsistentke(usmerjeno = true)
-        val lokalni = si.safeer.lina.samostojna.LokalniMotorOdjemalec(
+        val loopbackLokalni = si.safeer.lina.samostojna.LokalniMotorOdjemalec(
             vrata = { LokalniGgufShramba.vrata(a) },
             imeModela = { LokalniGgufShramba.izbraniModel(a) },
             prenos = prenos,
         )
+        val vgrajeniLokalni = VgrajeniLlamaMotor.odjemalec(a)
+        val lokalni = object : si.safeer.lina.samostojna.PonudnikOdjemalec {
+            override fun poslji(zgodovina: List<si.safeer.lina.samostojna.Sporocilo>, sistemsko: String): si.safeer.lina.samostojna.Rezultat =
+                if (LokalniGgufShramba.vgrajeniMotorDovoljen(a)) vgrajeniLokalni.poslji(zgodovina, sistemsko)
+                else loopbackLokalni.poslji(zgodovina, sistemsko)
+        }
         val zOffline = si.safeer.lina.samostojna.OfflineRezervaOdjemalec(
             glavni = osnovni,
             lokalni = lokalni,

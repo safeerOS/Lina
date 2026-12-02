@@ -20,6 +20,7 @@ import java.net.URL
 object LokalniGgufShramba {
     private const val PREFS = "lina_offline_gguf"
     private const val KLJUC_VKLOP = "samodejni_preklop"
+    private const val KLJUC_VGRAJENI = "vgrajeni_llama_dovoljen"
     private const val KLJUC_SODELOVANJE = "samodejno_sodelovanje"
     private const val KLJUC_VRATA = "lokalna_vrata"
     private const val KLJUC_MODEL = "izbrani_model"
@@ -32,8 +33,30 @@ object LokalniGgufShramba {
     fun samodejniPreklop(c: Context): Boolean = prefs(c).getBoolean(KLJUC_VKLOP, false)
     fun nastaviSamodejniPreklop(c: Context, vklop: Boolean) = prefs(c).edit().putBoolean(KLJUC_VKLOP, vklop).apply()
 
+    fun vgrajeniMotorDovoljen(c: Context): Boolean = prefs(c).getBoolean(KLJUC_VGRAJENI, false)
+    fun nastaviVgrajeniMotorDovoljen(c: Context, vklop: Boolean) = prefs(c).edit().putBoolean(KLJUC_VGRAJENI, vklop).apply()
+
     fun samodejnoSodelovanje(c: Context): Boolean = prefs(c).getBoolean(KLJUC_SODELOVANJE, true)
     fun nastaviSamodejnoSodelovanje(c: Context, vklop: Boolean) = prefs(c).edit().putBoolean(KLJUC_SODELOVANJE, vklop).apply()
+
+    /** Vrne najprimernejso veljavno .gguf datoteko v zasebni mapi Line, ki je znotraj varne meje RAM. */
+    fun aktivnaDatotekaGguf(c: Context): File? {
+        val profil = ramProfil(c)
+        val izbrani = izbraniModel(c)
+        val kandidati = mapaGguf(c).listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".gguf", ignoreCase = true) }
+            ?.sortedByDescending { it.name.removeSuffix(".gguf").equals(izbrani, ignoreCase = true) }
+            .orEmpty()
+        for (f in kandidati) {
+            val glava = ByteArray(4)
+            val prebrano = runCatching { f.inputStream().use { it.read(glava) } }.getOrDefault(0)
+            val mb = (f.length() / (1024L * 1024L)).coerceAtLeast(1L)
+            if (prebrano == 4 && RamVarovalo.jeVeljavnaGlavaGguf(glava) && RamVarovalo.oceniModel(mb, profil) != OcenaVelikosti.PREVELIKO) {
+                return f
+            }
+        }
+        return null
+    }
 
     fun vrata(c: Context): Int = prefs(c).getInt(KLJUC_VRATA, PRIVZETA_VRATA).coerceIn(1024, 65535)
     fun nastaviVrata(c: Context, v: Int) = prefs(c).edit().putInt(KLJUC_VRATA, v.coerceIn(1024, 65535)).apply()

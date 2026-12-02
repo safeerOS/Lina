@@ -13,8 +13,8 @@ android {
         applicationId = "si.safeer.lina"
         minSdk = 29
         targetSdk = 35
-        versionCode = 223
-        versionName = "0.2.19"
+        versionCode = 224
+        versionName = "0.2.20"
 
         val defaultWsUrl = providers.gradleProperty("GATEWAY_WS_URL")
             .orElse("")
@@ -54,6 +54,8 @@ dependencies {
     // OCR na telefonu za lokalni indeks dokumentov (23. 11. 2026): model prek storitev Google Play (APK ostane majhen),
     // prepoznava tece na napravi. Ni bilo prevedeno lokalno - preveri pri gradnji na GitHubu.
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
+    // Vgrajeni nativni llama.cpp (MIT, arm64-v8a) za samostojno poganjanje .gguf modelov na napravi (s stikalom uporabnika).
+    implementation("dev.ffmpegkit-maintained:llama-android:0.1.1")
 
     testImplementation("org.jetbrains.kotlin:kotlin-test")
 }

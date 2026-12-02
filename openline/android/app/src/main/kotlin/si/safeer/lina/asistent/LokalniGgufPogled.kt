@@ -39,6 +39,15 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
         inputType = InputType.TYPE_CLASS_NUMBER
         setText(LokalniGgufShramba.vrata(a).toString())
     }
+    private val stikaloVgrajeni = CheckBox(a).apply {
+        setTextAppearance(R.style.Gw_Body)
+        isChecked = LokalniGgufShramba.vgrajeniMotorDovoljen(a)
+        text = if (en) "Allow built-in local llama.cpp engine (runs downloaded .gguf on phone)" else "Dovoli vgrajeni lokalni motor llama.cpp (poganja prenesen .gguf na telefonu)"
+        setOnCheckedChangeListener { _, vklop ->
+            LokalniGgufShramba.nastaviVgrajeniMotorDovoljen(a, vklop)
+            if (!vklop) VgrajeniLlamaMotor.sprosti()
+        }
+    }
     private val stikalo = CheckBox(a).apply {
         setTextAppearance(R.style.Gw_Body)
         isChecked = LokalniGgufShramba.samodejniPreklop(a)
@@ -68,6 +77,7 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
             text = if (en) "Offline local brains (GGUF + RAM guard)" else "Offline lokalni možgani (GGUF + RAM varovalo)"
         })
         kartica.addView(ramOpis, vLp)
+        kartica.addView(stikaloVgrajeni, vLp)
         kartica.addView(stikalo, vLp)
         kartica.addView(stikaloSodelovanje, vLp)
         kartica.addView(TextView(a, null, 0, R.style.Gw_Muted).apply {
@@ -145,6 +155,18 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
         vrataVnos.setText(v.toString())
         val rod = preverbaRod.incrementAndGet()
         val jeEn = en
+        if (LokalniGgufShramba.vgrajeniMotorDovoljen(a)) {
+            stanjeMotorja.text = if (jeEn) "Checking built-in llama.cpp engine..." else "Preverjam vgrajeni motor llama.cpp ..."
+            Thread({
+                val (_, opis) = VgrajeniLlamaMotor.preveriStanje(a, jeEn)
+                glavna.post {
+                    if (preverbaRod.get() == rod && !a.isFinishing && !a.isDestroyed) {
+                        stanjeMotorja.text = opis
+                    }
+                }
+            }, "lina-gguf-health").start()
+            return
+        }
         stanjeMotorja.text = if (jeEn) "Checking 127.0.0.1:$v ..." else "Preverjam 127.0.0.1:$v ..."
         Thread({
             val (ok, zaznanModel) = runCatching {
