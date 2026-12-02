@@ -871,7 +871,13 @@ export class AsistentStreznik {
       // 1) ce besedilo naroca programiranje/gradnjo brez Claude Code -> Lina izvede v svojem peskovniku,
       // 2) ce besedilo naroca nacrt/analizo/odgovor brez Claude Code (npr. "sama", "brez claude", "pripravi nacrt") -> Lina odgovori sama.
       const zahtevaClaude = /\bclaude\s*code\b/i.test(besedilo);
-      const samostojna = !zahtevaClaude ? zaznajProgramerskoNalogo(besedilo) : null;
+      const samostojnaZaznana = !zahtevaClaude ? zaznajProgramerskoNalogo(besedilo) : null;
+      const samostojna = samostojnaZaznana ?? (
+        !zahtevaClaude &&
+        /(?:ustvar\p{L}*|nared\p{L}*|napi[sš]\p{L}*|priprav\p{L}*).*(?:delovn\p{L}*\s+map|dodatek|vti[cč]nik|modul|orodj|program|skript|aplikacij)/iu.test(besedilo)
+          ? { mapa: null }
+          : null
+      );
       const samostojnaAnaliza = !zahtevaClaude && !samostojna &&
         /\b(sama|brez\s+claude|lina\s+sama|pripravi\s+na[cč]rt|naredi\s+na[cč]rt|predlagaj|analiziraj|preveri\s+povezav|oceni)\b/i.test(besedilo);
       if (samostojna || samostojnaAnaliza) {
