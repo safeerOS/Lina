@@ -821,6 +821,7 @@ export function AsistentPanel({
                 { oznaka: "Deep Research", vnos: "Deep research with primary sources: " },
                 { oznaka: "n8n workflow", vnos: "Design a multi-step n8n workflow in one step: " },
                 { oznaka: "UI micro-interactions", vnos: "Design UI micro-interactions and all 6 states for: " },
+                { oznaka: "Release pipeline (1-click)", vnos: "Run release pipeline (CodeRabbit, CI, build package, and install): " },
               ]
             : [
                 { oznaka: "Povzetek dneva", vnos: "Pripravi kratek povzetek današnjega dne (koledar, zapiski in sprejeti klici)." },
@@ -832,6 +833,7 @@ export function AsistentPanel({
                 { oznaka: "Globoko raziskovanje", vnos: "Globoko razišči primarne vire za: " },
                 { oznaka: "n8n tok", vnos: "Pripravi več-stopenjsko n8n avtomatizacijo v enem koraku za: " },
                 { oznaka: "UI mikro-interakcije", vnos: "Načrtuj mikro-interakcije in vseh 6 stanj vmesnika za: " },
+                { oznaka: "Cevovod izdaje (1 klik)", vnos: "Poženi cevovod izdaje (CodeRabbit, CI, paket in namestitev): " },
               ]
           ).map((h) => (
             <button

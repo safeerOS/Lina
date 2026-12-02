@@ -28,6 +28,8 @@ import { pipeline } from "node:stream/promises";
 import { MAPA_SLIK, NAJVEC_BAJTOV_SLIKE, NAJVEC_BAJTOV_VIDEA, preberiKnjiznico } from "./slike-knjiznica.server.ts";
 import { NAJVEC_ZNAKOV, type Dogodek, type Izvajalec, type Naloga } from "./asistent.server.ts";
 import { zacniProgramerskoNalogo, zaznajProgramerskoNalogo } from "./programerska-naloga.server.ts";
+import { jePotrditevIzdaje, jeZahtevaCevovodaIzdaje, jeZavrnitevIzdaje } from "./cevovod-izdaje.ts";
+import { cakajociPredlogIzdaje, pocistiPredlogIzdaje, potrdiInIzvediIzdajo, pripraviPredlogIzdaje } from "./cevovod-izdaje.server.ts";
 import { activeBrain, pogovorBrain } from "./keys.server.ts";
 import { nacrtMozganov } from "./izbira-mozganov.server.ts";
 import { verigaAsistentke } from "./preklop-ponudnikov.server.ts";
@@ -834,6 +836,37 @@ export class AsistentStreznik {
     const rez = { posiljatelj: posiljatelj as string, ustavi: null as Dokaz | null, izid: Promise.resolve() };
     this.zacenja.set(id, rez);
     rez.izid = (async () => {
+      // 1-klik cevovod izdaje (Lina 0.2.23): lastnik lahko zahteva ali potrdi izdajo neposredno s telefona (LAN / Global Link)
+      const predlogIzdaje = await cakajociPredlogIzdaje(this.m.root).catch(() => null);
+      if (predlogIzdaje && (jePotrditevIzdaje(besedilo) || jeZavrnitevIzdaje(besedilo))) {
+        if (rez.ustavi) throw obstaja();
+        const n: NalogaTelefona = { posiljatelj: posiljatelj as string, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() };
+        this.naloge.set(id, n);
+        if (jeZavrnitevIzdaje(besedilo)) {
+          await pocistiPredlogIzdaje(this.m.root);
+          this.dogodek(id, { vrsta: "izid", ok: true, besedilo: "Cevovod izdaje je preklican." });
+          return;
+        }
+        this.dogodek(id, { vrsta: "stanje", besedilo: "Potrditev s telefona sprejeta — zaganjam cevovod izdaje (CodeRabbit -> git push -> GitHub CI -> paket -> namestitev) ..." });
+        void potrdiInIzvediIzdajo(this.m.root, {
+          obKoraku: (s) => this.dogodek(id, { vrsta: "stanje", besedilo: s }),
+        })
+          .then((r) => {
+            this.dogodek(id, { vrsta: "izid", ok: r.ok, besedilo: r.besedilo });
+          })
+          .catch((e: unknown) => {
+            this.dogodek(id, { vrsta: "izid", ok: false, besedilo: `Napaka cevovoda izdaje: ${String(e instanceof Error ? e.message : e).slice(0, 300)}` });
+          });
+        return;
+      }
+      if (jeZahtevaCevovodaIzdaje(besedilo)) {
+        if (rez.ustavi) throw obstaja();
+        const n: NalogaTelefona = { posiljatelj: posiljatelj as string, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() };
+        this.naloge.set(id, n);
+        const { vprasanje } = await pripraviPredlogIzdaje(this.m.root, besedilo);
+        this.dogodek(id, { vrsta: "izid", ok: true, besedilo: vprasanje });
+        return;
+      }
       // Samostojno delovanje Line brez Claude Code (tudi ko naloga pride s telefona prek LAN ali Global Linka):
       // 1) ce besedilo naroca programiranje/gradnjo brez Claude Code -> Lina izvede v svojem peskovniku,
       // 2) ce besedilo naroca nacrt/analizo/odgovor brez Claude Code (npr. "sama", "brez claude", "pripravi nacrt") -> Lina odgovori sama.

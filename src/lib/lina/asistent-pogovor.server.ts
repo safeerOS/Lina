@@ -28,6 +28,8 @@ import { obdelajOznakeZnanja, odsekGrafaZnanja } from "./graf-znanja.server.ts";
 import { izvediSodelovanjeModelov, jeZahtevaZaSodelovanje } from "./sodelovanje-modelov.ts";
 import { optimizirajVnos } from "./optimizacija-vnosa.ts";
 import { odsekNaprednihNacinov } from "./napredni-nacini.ts";
+import { jePotrditevIzdaje, jeZahtevaCevovodaIzdaje, jeZavrnitevIzdaje } from "./cevovod-izdaje.ts";
+import { cakajociPredlogIzdaje, pocistiPredlogIzdaje, potrdiInIzvediIzdajo, pripraviPredlogIzdaje } from "./cevovod-izdaje.server.ts";
 import { besediloDatotek, oznakaPriponk, pripraviPriponke, type PripravljenoBesedilo } from "./priponke.ts";
 import { najdiPovezaveGithub, vMejiZnakov, type PovezavaGithub } from "./github-koda.ts";
 import { besedilaKode, GithubKodaNapaka, povzetekBranja, preberiKodoGithub, type OdvGithubKoda } from "./github-koda.server.ts";
@@ -779,6 +781,23 @@ export async function asistentPogovor(
   // Neposredna potrditev ali preklic cakajoce naloge lastnika z »da« ali »ne«
   const potrditevNaloge = await obdelajPotrditevNaloge(root, token, novo, zdaj);
   if (potrditevNaloge !== null) return zakljuci(potrditevNaloge);
+  // 1-klik cevovod izdaje (Lina 0.2.23): eno vprasanje -> potrditev z »da« na racunalniku ALI na telefonu
+  const predlogIzdaje = await cakajociPredlogIzdaje(root).catch(() => null);
+  if (predlogIzdaje && jePotrditevIzdaje(novo)) {
+    const en = (await razresiJezikUporabnika(root)) === "en";
+    const izidIzdaje = await potrdiInIzvediIzdajo(root, { en });
+    return zakljuci(izidIzdaje.besedilo);
+  }
+  if (predlogIzdaje && jeZavrnitevIzdaje(novo)) {
+    const en = (await razresiJezikUporabnika(root)) === "en";
+    await pocistiPredlogIzdaje(root);
+    return zakljuci(en ? "Release pipeline cancelled." : "Cevovod izdaje je preklican.");
+  }
+  if (jeZahtevaCevovodaIzdaje(novo)) {
+    const en = (await razresiJezikUporabnika(root)) === "en";
+    const { vprasanje } = await pripraviPredlogIzdaje(root, novo, { en });
+    return zakljuci(vprasanje);
+  }
   // Samostojno ustvarjanje delovne kopije programa/aplikacije na neposredno zahtevo lastnika
   const delovnaKopija = await obdelajNeposrednoDelovnoKopijo(novo, undefined, root);
   if (delovnaKopija !== null) return zakljuci(delovnaKopija);
