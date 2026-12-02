@@ -484,6 +484,7 @@ class LinaPogovorPogled(
         val lokalni = si.safeer.lina.samostojna.LokalniMotorOdjemalec(
             vrata = { LokalniGgufShramba.vrata(a) },
             imeModela = { LokalniGgufShramba.izbraniModel(a) },
+            prenos = prenos,
         )
         val zOffline = si.safeer.lina.samostojna.OfflineRezervaOdjemalec(
             glavni = osnovni,
