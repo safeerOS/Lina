@@ -27,6 +27,11 @@ import { Transform, type Duplex } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { MAPA_SLIK, NAJVEC_BAJTOV_SLIKE, NAJVEC_BAJTOV_VIDEA, preberiKnjiznico } from "./slike-knjiznica.server.ts";
 import { NAJVEC_ZNAKOV, type Dogodek, type Izvajalec, type Naloga } from "./asistent.server.ts";
+import { zacniProgramerskoNalogo, zaznajProgramerskoNalogo } from "./programerska-naloga.server.ts";
+import { activeBrain, pogovorBrain } from "./keys.server.ts";
+import { nacrtMozganov } from "./izbira-mozganov.server.ts";
+import { verigaAsistentke } from "./preklop-ponudnikov.server.ts";
+import { callProvider, hideSecret } from "./providers.ts";
 import {
   ENKRATNI,
   ID_NAPRAVE,
@@ -829,6 +834,43 @@ export class AsistentStreznik {
     const rez = { posiljatelj: posiljatelj as string, ustavi: null as Dokaz | null, izid: Promise.resolve() };
     this.zacenja.set(id, rez);
     rez.izid = (async () => {
+      // Samostojno programiranje Line brez Claude Code (tudi ko naloga pride s telefona prek LAN ali Global Linka):
+      // ce besedilo naroca programiranje/gradnjo in NE zahteva izrecno Claude Code, Lina izvede nalogo sama v peskovniku.
+      const samostojna = !/\bclaude\s*code\b/i.test(besedilo) ? zaznajProgramerskoNalogo(besedilo) : null;
+      if (samostojna) {
+        if (rez.ustavi) throw obstaja();
+        const nacrtMoz = await nacrtMozganov(this.m.root, { besedilo }, { zaupno: false }).catch(() => null);
+        const osnovni = (await pogovorBrain(this.m.root).catch(() => null)) ?? (await activeBrain(this.m.root).catch(() => null));
+        const veriga = [
+          ...(nacrtMoz?.red ?? []),
+          ...(osnovni ? await verigaAsistentke(this.m.root, osnovni, { zaupno: false }).catch(() => []) : []),
+        ].filter((b, i, a) => a.findIndex((x) => x.provider === b.provider && x.model === b.model) === i);
+        if (veriga.length > 0) {
+          const n: NalogaTelefona = { posiljatelj: posiljatelj as string, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() };
+          this.naloge.set(id, n);
+          const zacetek = await zacniProgramerskoNalogo(
+            this.m.root,
+            besedilo,
+            samostojna,
+            {
+              model: async (system, text) => {
+                let zadnjaNapaka = "ni ponudnika";
+                for (const b of veriga) {
+                  const r = await callProvider({ ...b, system, text, maxTokens: 4096, najvecZnakov: 16_000, najvecVhoda: 24_000, timeoutMs: 90_000, vsebinaKlica: false });
+                  if (r.ok) return { ok: true as const, text: hideSecret(r.text, b.key) };
+                  zadnjaNapaka = hideSecret(r.sporocilo, b.key);
+                }
+                return { ok: false as const, sporocilo: zadnjaNapaka };
+              },
+            },
+            async (izidBesedilo) => {
+              this.dogodek(id, { vrsta: "izid", ok: /uspelo je \d+ od \d+/i.test(izidBesedilo), besedilo: izidBesedilo });
+            },
+          );
+          this.dogodek(id, { vrsta: "stanje", besedilo: zacetek });
+          return;
+        }
+      }
       const ok = await this.m.izvajalec.razpolozljiv().catch(() => false);
       // N6c/d: /ustavi je prisel med cakanjem na sejo - naloga se ne zacne in seja se zanjo ne odpira (slepi pregled 25, 2)
       if (rez.ustavi) throw obstaja();
