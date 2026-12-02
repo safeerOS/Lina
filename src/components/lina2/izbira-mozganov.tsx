@@ -40,7 +40,7 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
       zivo = false;
     };
   }, []);
-  async function shrani(data: { samodejno?: boolean; stopnja?: string; prvi?: string; veriga?: string[] }): Promise<boolean> {
+  async function shrani(data: { samodejno?: boolean; sodelovanje?: boolean; stopnja?: string; prvi?: string; veriga?: string[] }): Promise<boolean> {
     setNapaka("");
     try {
       setS(await nastaviIzbiroMozganovFn({ data }));
@@ -59,6 +59,10 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
         {t2("mozNaslov")}
       </label>
       <p id="moz-opis" className="mt-1 text-xs text-[var(--color-moss)]">{t2("mozOpis")}</p>
+      <label className={`${razred} mt-2`}>
+        <input type="checkbox" checked={Boolean((s as { sodelovanje?: boolean }).sodelovanje)} onChange={(e) => void shrani({ sodelovanje: e.target.checked })} />
+        {jezikVmesnika() === "en" ? "Allow multi-model collaboration (local + external APIs)" : "Dovoli sodelovanje modelov (lokalni + zunanji API ponudniki)"}
+      </label>
       {s.rocni ? <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("mozRocni")}</p> : null}
       {s.samodejno && !s.rocni && s.kandidati.length > 1 ? (
         <div className="mt-2 grid gap-2 sm:grid-cols-3">

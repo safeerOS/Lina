@@ -6,7 +6,7 @@ import { opisZadetkov, pregledOdhodnega } from "./varovala-agentov.ts";
 import { casBesedilo, casBesediloEn, jeKoledarskaNamera, navodiloIzluscenja, odgovorDneva, razberiIzluscenje, vprasanjeDneva } from "./koledar.ts";
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
 import { activeBrain, pogovorBrain, razlogBrezAsistentke } from "./keys.server.ts";
-import { klicZNadomestnim, nacrtMozganov, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
+import { klicZNadomestnim, nacrtMozganov, nastavitveIzbire, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
 import { besediloPreklopa, klicPoVerigiZBesedilom, verigaAsistentke } from "./preklop-ponudnikov.server.ts";
 import { izlocitevVzrok, preskociNedelujocega, razlogNapakeModela, stanjeNedelujocega, zabeleziIzidModela } from "./preklop-ponudnikov.ts";
 import type { Kandidat } from "./izbira-mozganov.ts";
@@ -1109,7 +1109,9 @@ export async function asistentPogovor(
   // drugi razpoložljivi model (drugi API ponudnik ali lokalni motor) neodvisno pregleda in izboljša odgovor.
   let sodelovanjeBesedilo = obdelan;
   let sodelovanjeOpomba = "";
-  if (brezDok && !podatekVOknu && obdelan && jeZahtevaZaSodelovanje(novo)) {
+  const stikaloSod = (await nastavitveIzbire(root).catch(() => null))?.sodelovanje === true;
+  const zahtevnoZaSod = stikaloSod && (novo.length >= 120 || /\b(na[cč]rt|arhitektur|primerjaj|analiziraj|preveri\s+kodo|popravi\s+napak|optimiziraj|strategij|architecture|compare|analyze|review\s+code|optimize)\b/i.test(novo));
+  if (brezDok && !podatekVOknu && obdelan && (jeZahtevaZaSodelovanje(novo) || zahtevnoZaSod)) {
     const veriga = await verigaAsistentke(root, brain, { zaupno: podatekVOknu }).catch(() => []);
     const trenutniProvider = izbira?.izbran.provider ?? brain.provider;
     const trenutniModel = izbira?.izbran.model ?? brain.model;

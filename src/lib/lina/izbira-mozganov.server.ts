@@ -25,7 +25,7 @@ export type Mozgani = Awaited<ReturnType<typeof kandidatiAsistentke>>["kandidati
 export type NacrtMozganov = { stopnja: Stopnja; razlog: string; red: Mozgani[] };
 export type OznakaMozganov = { ponudnik: BrainProvider; model: string; stopnja: Stopnja; razlog: string; preklop?: true };
 /** veriga = NALOGA-95: lastnikov vrstni red preklopa ob izpadu ponudnika (id kandidatov; filtriran ob vsakem branju). */
-type Nastavitve = { samodejno: boolean; prvi: Partial<Record<Stopnja, string>>; veriga?: string[] };
+type Nastavitve = { samodejno: boolean; sodelovanje?: boolean; prvi: Partial<Record<Stopnja, string>>; veriga?: string[] };
 export const NAJVEC_VERIGE = 40;
 const veljavnaVeriga = (v: unknown): string[] =>
   Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && x.length <= 120))].slice(0, NAJVEC_VERIGE) : [];
@@ -41,13 +41,13 @@ export async function nastavitveIzbire(dir?: string): Promise<Nastavitve> {
   }
   if (d === null) return { samodejno: true, prvi: {} };
   if (typeof d !== "object" || Array.isArray(d)) return { samodejno: false, prvi: {} };
-  const o = d as { samodejno?: unknown; prvi?: unknown };
+  const o = d as { samodejno?: unknown; sodelovanje?: unknown; prvi?: unknown };
   const prvi: Partial<Record<Stopnja, string>> = {};
   if (o.prvi && typeof o.prvi === "object") {
     for (const [s, v] of Object.entries(o.prvi as Record<string, unknown>)) if (jeStopnja(s) && typeof v === "string" && v.length <= 120) prvi[s] = v;
   }
   const veriga = veljavnaVeriga((o as { veriga?: unknown }).veriga);
-  return { samodejno: o.samodejno !== false, prvi, ...(veriga.length ? { veriga } : {}) };
+  return { samodejno: o.samodejno !== false, ...(o.sodelovanje === true ? { sodelovanje: true } : {}), prvi, ...(veriga.length ? { veriga } : {}) };
 }
 
 /** NALOGA-95: lastnikov vrstni red verige (pokvarjena datoteka = privzeti red). */
@@ -204,6 +204,7 @@ export function opisDostopa(r: { sporocilo?: string; vzrok?: string }): string {
 
 export type StanjeIzbire = {
   samodejno: boolean;
+  sodelovanje: boolean;
   /** lastnik drzi rocno izbiro modela za pogovor (ta ima prednost) */
   rocni: boolean;
   prvi: Partial<Record<Stopnja, string>>;
@@ -226,6 +227,7 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
   const red = Object.fromEntries(STOPNJE.map((s) => [s, vrstniRed(s, edini, n.prvi[s]).map(idKandidata)])) as Record<Stopnja, string[]>;
   return {
     samodejno: n.samodejno,
+    sodelovanje: n.sodelovanje === true,
     rocni: (await kandidatiAsistentke(root)).rocni,
     prvi: n.prvi,
     kandidati: edini.map((k) => ({ id: idKandidata(k), ponudnik: k.provider, model: k.model, ...oceniModel(k.provider, k.model) })),
@@ -240,11 +242,12 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
   };
 }
 
-export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }, token: string | null, dir?: string): Promise<StanjeIzbire> {
+export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; sodelovanje?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }, token: string | null, dir?: string): Promise<StanjeIzbire> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const n = await nastavitveIzbire(root);
   if (typeof vhod.samodejno === "boolean") n.samodejno = vhod.samodejno;
+  if (typeof vhod.sodelovanje === "boolean") n.sodelovanje = vhod.sodelovanje;
   if (vhod.veriga !== undefined) {
     // NALOGA-95: samo id shranjenih kandidatov; prazen seznam = privzeti red
     if (!Array.isArray(vhod.veriga)) throw new Error("Vrstni red mora biti seznam.");

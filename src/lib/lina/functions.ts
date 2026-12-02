@@ -2712,7 +2712,7 @@ export const izbiraMozganovFn = createServerFn({ method: "GET" }).handler(async 
 });
 
 export const nastaviIzbiroMozganovFn = createServerFn({ method: "POST" })
-  .validator((data: { samodejno?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }) => data)
+  .validator((data: { samodejno?: unknown; sodelovanje?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
