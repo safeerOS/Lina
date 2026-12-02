@@ -92,6 +92,20 @@ class ZvestobaVirom11Test {
         assertTrue(SamostojnaNaloga.pripravi("V mapi »safeer-stran« popravi glavo.", emptyList(), listOf("Mapa safeer-stran je moja stran.")) is SamostojnaNaloga.Izid.Pripravljena)
     }
 
+    @Test fun `enostavna dodelitev s telefona - nova delovna mapa ali potrditev z da ne sprozi zanke`() {
+        // 1) Uporabnik prosi za novo/svojo delovno mapo -> takoj pripravljena brez sprasevanja
+        val novaMapaPogovor = listOf(Sporocilo("user", "Daj nalogo na racunalnik naj ustvari svojo delovno mapo in majhen dodatek"))
+        assertTrue(SamostojnaNaloga.pripravi("Ustvari mapo /home/uporabnik/Lina-samostojno in naredi dodatek.", novaMapaPogovor, emptyList()) is SamostojnaNaloga.Izid.Pripravljena)
+
+        // 2) Lina je v prejsnjem obratu predlagala mapo, uporabnik potrdi z »Da lahko uporabi to mapo« -> takoj pripravljena (brez zanke!)
+        val potrditevPogovor = listOf(
+            Sporocilo("user", "Naredi dodatek na racunalniku."),
+            Sporocilo("model", "Za nalogo je predlagana mapa »/home/uporabnik/Lina-samostojno«, ki je še nimam zapisane. Odgovori z »da«."),
+            Sporocilo("user", "Da lahko uporabi to mapo"),
+        )
+        assertTrue(SamostojnaNaloga.pripravi("V mapi /home/uporabnik/Lina-samostojno naredi dodatek.", potrditevPogovor, emptyList()) is SamostojnaNaloga.Izid.Pripravljena)
+    }
+
     @Test fun `resnicni stavki ostanejo nespremenjeni - povezava ob dosegljivem, zanikanje, posiljanje po sprejeti nalogi`() {
         val dosegljiv = Model("Da, povezana sem z računalnikom.")
         assertEquals("Da, povezana sem z računalnikom.", besedilo(Asistent(dosegljiv, "S", racunalnikPovezan = { true }, racunalnikSeznanjen = { true }).povej("Si povezana z računalnikom?")))
