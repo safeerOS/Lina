@@ -53,5 +53,20 @@ class SodelovanjeModelovTest {
             .poslji(listOf(Sporocilo("user", "Zdravo, kako si?")), "")
         assertIs<Rezultat.Besedilo>(r3)
         assertFalse(drugiKlican)
+
+        // Samodejno online sodelovanje z 2. zunanjim API ponudnikom pri zahtevni nalogi
+        val zunanjiApi = object : PonudnikOdjemalec {
+            override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat =
+                Rezultat.Besedilo("Preverjena arhitektura z dvema zunanjima API ponudnikoma.")
+        }
+        val r4 = SodelujociOdjemalec(
+            glavni = glavni,
+            drugi = drugiNapaka,
+            imeGlavnega = { "claude" },
+            samodejnoVklopljeno = { true },
+            drugiZunanji = { "gemini/gemini-2.5-flash" to zunanjiApi },
+        ).poslji(listOf(Sporocilo("user", "Primerjaj arhitekturo za našo aplikacijo")), "")
+        assertIs<Rezultat.Besedilo>(r4)
+        assertTrue(r4.besedilo.contains("Sodelovanje modelov: claude + gemini/gemini-2.5-flash"))
     }
 }

@@ -45,6 +45,13 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
         text = if (en) "Automatic offline fallback (when internet is unavailable)" else "Samodejni offline preklop (ob izpadu interneta)"
         setOnCheckedChangeListener { _, vklop -> LokalniGgufShramba.nastaviSamodejniPreklop(a, vklop) }
     }
+    private val stikaloSodelovanje = CheckBox(a).apply {
+        setTextAppearance(R.style.Gw_Body)
+        isChecked = LokalniGgufShramba.samodejnoSodelovanje(a)
+        text = if (en) "Multi-model collaboration online & local (API + GGUF)" else "Samodejno sodelovanje modelov (zunanji API + lokalni)"
+        setOnCheckedChangeListener { _, vklop -> LokalniGgufShramba.nastaviSamodejnoSodelovanje(a, vklop) }
+    }
+    @Volatile private var prenasam = false
 
     private fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
 
@@ -62,6 +69,7 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
         })
         kartica.addView(ramOpis, vLp)
         kartica.addView(stikalo, vLp)
+        kartica.addView(stikaloSodelovanje, vLp)
         kartica.addView(TextView(a, null, 0, R.style.Gw_Muted).apply {
             text = if (en) "Local on-device llama.cpp port (127.0.0.1 only; external llama-server uses the model it loaded, imported .gguf files are verified in Lina's private storage):"
             else "Lokalna vrata motorja llama.cpp na telefonu (samo 127.0.0.1; zunanji llama-server uporablja svoj naloženi model, uvožene .gguf datoteke pa se preverijo v zasebni shrambi Line):"
@@ -80,6 +88,11 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
         gumbi.addView(shraniInPreveri, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         gumbi.addView(uvozi, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
         kartica.addView(gumbi, vLp)
+        val prenesiPriporocen = Button(a, null, 0, R.style.Gw_Button).apply {
+            text = if (en) "Auto-download recommended .gguf" else "Samodejno prenesi priporočen .gguf"
+            setOnClickListener { prenesiPriporoceniModel() }
+        }
+        kartica.addView(prenesiPriporocen, vLp)
         kartica.addView(stanjeMotorja, vLp)
         kartica.addView(seznam, vLp)
 
@@ -178,6 +191,43 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
                 }
             }
         }, "lina-gguf-health").start()
+    }
+
+    private fun prenesiPriporoceniModel() {
+        if (prenasam) return
+        val profil = LokalniGgufShramba.ramProfil(a)
+        val model = KatalogGguf.priporoceniZa(profil).firstOrNull()
+        val jeEn = en
+        if (model == null) {
+            stanjeMotorja.text = if (jeEn) "Not enough free RAM right now for a recommended .gguf download."
+            else "Trenutno ni dovolj prostega RAM za prenos priporočenega .gguf modela."
+            return
+        }
+        prenasam = true
+        stanjeMotorja.text = if (jeEn) "Downloading ${model.ime} (~${model.velikostMb} MB)..."
+        else "Prenašam ${model.ime} (~${model.velikostMb} MB) ..."
+        Thread({
+            val napaka = LokalniGgufShramba.prenesiModel(
+                a,
+                model,
+                onNapredek = { mb, skupaj ->
+                    glavna.post {
+                        if (!a.isFinishing && !a.isDestroyed) {
+                            stanjeMotorja.text = if (jeEn) "Downloading ${model.ime}: $mb / $skupaj MB ..."
+                            else "Prenašam ${model.ime}: $mb / $skupaj MB ..."
+                        }
+                    }
+                },
+                en = jeEn,
+            )
+            prenasam = false
+            glavna.post {
+                if (!a.isFinishing && !a.isDestroyed) {
+                    stanjeMotorja.text = napaka ?: (if (jeEn) "${model.ime} downloaded and verified." else "${model.ime} je prenesen in preverjen.")
+                    osvezi()
+                }
+            }
+        }, "lina-gguf-download").start()
     }
 
     private fun izberiGguf() {

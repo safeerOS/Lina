@@ -44,23 +44,43 @@ class SodelujociOdjemalec(
     private val imeDrugega: () -> String = { "lokalni GGUF" },
     private val en: () -> Boolean = { false },
     private val preskociSodelovanje: () -> Boolean = { false },
+    private val samodejnoVklopljeno: () -> Boolean = { false },
+    private val drugiZunanji: () -> Pair<String, PonudnikOdjemalec>? = { null },
 ) : PonudnikOdjemalec, NalogaObrata {
+    private val ZAHTEVNA_NALOGA_RE = Regex(
+        """\b(na[cč]rt|arhitektur|primerjaj|analiziraj|preveri\s+kodo|popravi\s+napak|optimiziraj|strategij|architecture|compare|analyze|review\s+code|optimize)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
     override fun nastaviNalogo(r: Razvrstitev?) {
         (glavni as? NalogaObrata)?.nastaviNalogo(r)
     }
 
     override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat {
         val r = glavni.poslji(zgodovina, sistemsko)
-        if (r !is Rezultat.Besedilo || r.odrezano || preskociSodelovanje()) return r
+        if (r !is Rezultat.Besedilo || r.odrezano) return r
         val zadnjeUporabnik = zgodovina.lastOrNull { it.vloga == "user" } ?: return r
         if (zgodovina.any { it.priponke.isNotEmpty() || Asistent.jeNezaupano(it.besedilo) }) {
             return r
         }
-        if (!SodelovanjeModelov.jeZahtevaZaSodelovanje(zadnjeUporabnik.besedilo)) return r
+        val izrecno = SodelovanjeModelov.jeZahtevaZaSodelovanje(zadnjeUporabnik.besedilo)
+        val samodejnoZahtevno = samodejnoVklopljeno() &&
+            (zadnjeUporabnik.besedilo.length >= 120 || ZAHTEVNA_NALOGA_RE.containsMatchIn(zadnjeUporabnik.besedilo))
+        if (!izrecno && !samodejnoZahtevno) return r
+
+        // Izbira 2. modela (online + lokalno): ce je na voljo drug vnesen zunanji API ponudnik, sodeluje z njim tudi online;
+        // ce je uporabnik izrecno zahteval lokalni model ali ni 2. API-ja (in 1. odgovor ni ze prisel iz lokalnega), uporabi lokalni GGUF.
+        val zeliLokalno = Regex("""\blokalni|\bgguf\b""", RegexOption.IGNORE_CASE).containsMatchIn(zadnjeUporabnik.besedilo)
+        val zunanji = if (!zeliLokalno) runCatching { drugiZunanji() }.getOrNull() else null
+        val (imePregledovalca, pregledovalec) = when {
+            zunanji != null -> zunanji
+            !preskociSodelovanje() -> imeDrugega() to drugi
+            else -> return r
+        }
 
         val jeEn = en()
         val pregled = runCatching {
-            drugi.poslji(
+            pregledovalec.poslji(
                 listOf(Sporocilo("user", SodelovanjeModelov.besediloZaPregledovalca(zadnjeUporabnik.besedilo, r.besedilo, jeEn))),
                 SodelovanjeModelov.sistemskoZaPregledovalca(jeEn),
             )
@@ -69,9 +89,9 @@ class SodelujociOdjemalec(
         if (pregled is Rezultat.Besedilo && pregled.besedilo.trim().length >= 12) {
             if (pregled.odrezano) return pregled
             val oznaka = if (jeEn) {
-                "\n\n(Multi-model collaboration: ${imeGlavnega()} + ${imeDrugega()}.)"
+                "\n\n(Multi-model collaboration: ${imeGlavnega()} + $imePregledovalca.)"
             } else {
-                "\n\n(Sodelovanje modelov: ${imeGlavnega()} + ${imeDrugega()}.)"
+                "\n\n(Sodelovanje modelov: ${imeGlavnega()} + $imePregledovalca.)"
             }
             return Rezultat.Besedilo(pregled.besedilo.trim() + oznaka, odrezano = false)
         }

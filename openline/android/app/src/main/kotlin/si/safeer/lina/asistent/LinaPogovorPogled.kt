@@ -496,10 +496,16 @@ class LinaPogovorPogled(
         val odjemalec = si.safeer.lina.samostojna.SodelujociOdjemalec(
             glavni = zOffline,
             drugi = lokalni,
-            imeGlavnega = { if (a.resources.configuration.locales[0]?.language == "en") "cloud API" else "oblačni API" },
+            imeGlavnega = { SkupniKljuci.aktivniPonudnik(a).id },
             imeDrugega = { LokalniGgufShramba.izbraniModel(a) },
             en = { a.resources.configuration.locales[0]?.language == "en" },
             preskociSodelovanje = { zOffline.zadnjiIzLokalnega },
+            samodejnoVklopljeno = { LokalniGgufShramba.samodejnoSodelovanje(a) },
+            drugiZunanji = {
+                val glavniId = SkupniKljuci.aktivniPonudnik(a).id
+                kandidatiAsistentke().firstOrNull { (k, _) -> k.ponudnik != glavniId }
+                    ?.let { (k, o) -> "${k.ponudnik}/${k.model}" to o }
+            },
         )
         val orodja = nastavitveKljuci.orodja()
         val navodilo = SistemskoNavodilo.zgradi(zdaj, iskanje = orodja.iskanjeNaVoljo, branje = orodja.branjeNaVoljo, koledar = true)

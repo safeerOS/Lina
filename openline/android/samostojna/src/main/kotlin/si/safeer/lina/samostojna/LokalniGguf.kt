@@ -36,6 +36,7 @@ data class KatalogGgufModel(
     val minRamMb: Long,
     val opisSl: String,
     val opisEn: String,
+    val prenosUrl: String = "",
 )
 
 object RamVarovalo {
@@ -102,6 +103,7 @@ object KatalogGguf {
             minRamMb = 10_000L,
             opisSl = "Zlata sredina za S25 (12 GB RAM): odlicna slovenscina, hiter odziv, nizko gretje.",
             opisEn = "Sweet spot for S25 (12 GB RAM): strong multilingual quality, fast, low heat.",
+            prenosUrl = "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf",
         ),
         KatalogGgufModel(
             id = "qwen2.5-3b-instruct-q4_k_m",
@@ -111,6 +113,7 @@ object KatalogGguf {
             minRamMb = 8_000L,
             opisSl = "Zelo zanesljiv pri strukturiranih ukazih (zapiski, koledar, opomniki) in kodi.",
             opisEn = "Very reliable for structured tool commands (notes, calendar, reminders) and code.",
+            prenosUrl = "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
         ),
         KatalogGgufModel(
             id = "llama-3.2-3b-instruct-q4_k_m",
@@ -120,6 +123,7 @@ object KatalogGguf {
             minRamMb = 8_000L,
             opisSl = "Hiter splosni pogovor in povzetki brez interneta.",
             opisEn = "Fast general chat and summaries without internet.",
+            prenosUrl = "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
         ),
         KatalogGgufModel(
             id = "qwen2.5-1.5b-instruct-q4_k_m",
@@ -129,11 +133,18 @@ object KatalogGguf {
             minRamMb = 6_000L,
             opisSl = "Ultra-lahek model za telefone z manj RAM ali za najdaljso baterijo.",
             opisEn = "Ultra-light model for lower-RAM phones or maximum battery life.",
+            prenosUrl = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
         ),
     )
 
     fun priporoceniZa(profil: RamProfil): List<KatalogGgufModel> =
         MODELI.filter { RamVarovalo.oceniModel(it.velikostMb, profil) == OcenaVelikosti.VARNO }
+
+    /** Dovoljeni HTTPS gostitelji za samodejni prenos uradnih .gguf datotek (preverjeno ob vsakem preusmerjanju). */
+    fun jeDovoljenGostiteljPrenosa(gostitelj: String): Boolean {
+        val g = gostitelj.trim().lowercase()
+        return g == "huggingface.co" || g == "hf.co" || g.endsWith(".huggingface.co") || g.endsWith(".hf.co") || g.endsWith(".xethub.hf.co")
+    }
 }
 
 /**

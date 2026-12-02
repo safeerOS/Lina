@@ -144,8 +144,10 @@ class Asistent(
         if (vnos.isBlank()) {
             return Odgovor.Besedilo("")
         }
+        val optimiziran = if (nezaupano) vnos else OptimizacijaVnosa.optimiziraj(vnos).besedilo
+        if (optimiziran.isBlank()) return Odgovor.Besedilo("")
         try {
-            return povejNotranje(if (nezaupano && !vnos.startsWith(OZNAKA_NEZAUPANO)) OZNAKA_NEZAUPANO + "\n" + vnos else vnos, priponke)
+            return povejNotranje(if (nezaupano && !optimiziran.startsWith(OZNAKA_NEZAUPANO)) OZNAKA_NEZAUPANO + "\n" + optimiziran else optimiziran, priponke)
         } finally {
             if (priponke.isNotEmpty()) {
                 val i = zgodovina.indexOfFirst { it.priponke.isNotEmpty() }

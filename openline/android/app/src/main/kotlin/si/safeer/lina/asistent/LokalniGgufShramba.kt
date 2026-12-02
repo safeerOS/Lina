@@ -4,10 +4,14 @@ import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import si.safeer.lina.samostojna.KatalogGguf
+import si.safeer.lina.samostojna.KatalogGgufModel
 import si.safeer.lina.samostojna.OcenaVelikosti
 import si.safeer.lina.samostojna.RamProfil
 import si.safeer.lina.samostojna.RamVarovalo
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * Shramba nastavitev za offline lokalne mozgane (GGUF + lokalni motor na 127.0.0.1).
@@ -16,6 +20,7 @@ import java.io.File
 object LokalniGgufShramba {
     private const val PREFS = "lina_offline_gguf"
     private const val KLJUC_VKLOP = "samodejni_preklop"
+    private const val KLJUC_SODELOVANJE = "samodejno_sodelovanje"
     private const val KLJUC_VRATA = "lokalna_vrata"
     private const val KLJUC_MODEL = "izbrani_model"
     const val PRIVZETA_VRATA = 8080
@@ -26,6 +31,9 @@ object LokalniGgufShramba {
 
     fun samodejniPreklop(c: Context): Boolean = prefs(c).getBoolean(KLJUC_VKLOP, false)
     fun nastaviSamodejniPreklop(c: Context, vklop: Boolean) = prefs(c).edit().putBoolean(KLJUC_VKLOP, vklop).apply()
+
+    fun samodejnoSodelovanje(c: Context): Boolean = prefs(c).getBoolean(KLJUC_SODELOVANJE, true)
+    fun nastaviSamodejnoSodelovanje(c: Context, vklop: Boolean) = prefs(c).edit().putBoolean(KLJUC_SODELOVANJE, vklop).apply()
 
     fun vrata(c: Context): Int = prefs(c).getInt(KLJUC_VRATA, PRIVZETA_VRATA).coerceIn(1024, 65535)
     fun nastaviVrata(c: Context, v: Int) = prefs(c).edit().putInt(KLJUC_VRATA, v.coerceIn(1024, 65535)).apply()
@@ -132,6 +140,111 @@ object LokalniGgufShramba {
                 else "Model med uvozom presega varno mejo RAM (${profil.varnaMejaModelaMb} MB) za to napravo."
             } else {
                 if (en) "Import failed: ${it.javaClass.simpleName}" else "Uvoz ni uspel: ${it.javaClass.simpleName}"
+            }
+        }
+    }
+
+    /**
+     * Samodejno prenese priporoceni .gguf model za to napravo prek HTTPS (samo dovoljeni gostitelji HuggingFace),
+     * sproti preverja magicno glavo "GGUF" in varno mejo RAM ter atomsko shrani v zasebno mapo Line.
+     */
+    fun prenesiModel(
+        c: Context,
+        model: KatalogGgufModel,
+        onNapredek: (prenesenoMb: Long, skupajMb: Long) -> Unit,
+        en: Boolean = false,
+    ): String? {
+        if (model.prenosUrl.isBlank()) return if (en) "Download URL is missing." else "Manjka povezava za prenos."
+        val profil = ramProfil(c)
+        val maxDovoljenoMb = (profil.varnaMejaModelaMb * 125L) / 100L
+        if (maxDovoljenoMb <= 0L || RamVarovalo.oceniModel(model.velikostMb, profil) == OcenaVelikosti.PREVELIKO) {
+            return if (en) "Not enough free RAM (${profil.prostoMb} MB) for ${model.ime}."
+            else "Premalo prostega RAM (${profil.prostoMb} MB) za varen prenos ${model.ime}."
+        }
+        val maxBajtov = maxDovoljenoMb * 1024L * 1024L
+        val mapa = mapaGguf(c)
+        val cilj = File(mapa, "${model.id}.gguf")
+        val zacasna = File(mapa, "${model.id}.${System.nanoTime()}.tmp")
+        var prevelika = false
+        var slabaGlava = false
+        return runCatching {
+            var trenutniUrl = URL(model.prenosUrl)
+            var conn: HttpURLConnection? = null
+            var skoki = 0
+            try {
+                while (true) {
+                    if (trenutniUrl.protocol != "https" || !KatalogGguf.jeDovoljenGostiteljPrenosa(trenutniUrl.host)) {
+                        error("nedovoljen-gostitelj")
+                    }
+                    conn = (trenutniUrl.openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 15_000
+                        readTimeout = 30_000
+                        requestMethod = "GET"
+                    }
+                    val koda = conn.responseCode
+                    if (koda in 301..308) {
+                        val lok = conn.getHeaderField("Location") ?: error("manjka-preusmeritev")
+                        conn.disconnect()
+                        conn = null
+                        if (++skoki > 5) error("prevec-preusmeritev")
+                        trenutniUrl = URL(trenutniUrl, lok)
+                        continue
+                    }
+                    if (koda !in 200..299) error("http-$koda")
+                    val skupajBajtov = conn.contentLengthLong.takeIf { it > 0L } ?: (model.velikostMb * 1024L * 1024L)
+                    var preneseno = 0L
+                    var zadnjiObvestiloMb = -1L
+                    val glava = ByteArray(4)
+                    var glavaN = 0
+                    conn.inputStream.use { vhod ->
+                        zacasna.outputStream().use { izhod ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = vhod.read(buf)
+                                if (n < 0) break
+                                if (glavaN < 4) {
+                                    val kop = minOf(4 - glavaN, n)
+                                    System.arraycopy(buf, 0, glava, glavaN, kop)
+                                    glavaN += kop
+                                    if (glavaN == 4 && !RamVarovalo.jeVeljavnaGlavaGguf(glava)) {
+                                        slabaGlava = true
+                                        error("slaba-glava")
+                                    }
+                                }
+                                preneseno += n
+                                if (preneseno > maxBajtov) {
+                                    prevelika = true
+                                    error("prevelika")
+                                }
+                                izhod.write(buf, 0, n)
+                                val mb = preneseno / (1024L * 1024L)
+                                if (mb != zadnjiObvestiloMb && (mb - zadnjiObvestiloMb >= 10L || mb == 0L)) {
+                                    zadnjiObvestiloMb = mb
+                                    onNapredek(mb, (skupajBajtov / (1024L * 1024L)).coerceAtLeast(1L))
+                                }
+                            }
+                            izhod.flush()
+                        }
+                    }
+                    if (glavaN < 4) {
+                        slabaGlava = true
+                        error("slaba-glava")
+                    }
+                    if (!zacasna.renameTo(cilj)) error("preimenovanje")
+                    nastaviIzbraniModel(c, model.id)
+                    break
+                }
+            } finally {
+                conn?.disconnect()
+            }
+            null
+        }.getOrElse {
+            runCatching { zacasna.delete() }
+            when {
+                slabaGlava -> if (en) "Downloaded file is not a valid GGUF model." else "Prenesena datoteka ni veljaven GGUF model."
+                prevelika -> if (en) "Download exceeded safe RAM limit (${profil.varnaMejaModelaMb} MB)." else "Prenos je presegel varno mejo RAM (${profil.varnaMejaModelaMb} MB)."
+                else -> if (en) "Download failed: ${it.message ?: it.javaClass.simpleName}" else "Prenos ni uspel: ${it.message ?: it.javaClass.simpleName}"
             }
         }
     }
