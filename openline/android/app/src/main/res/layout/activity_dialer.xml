@@ -1235,7 +1235,7 @@
     <EditText
         android:id="@+id/assistantChatInput"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="84dp"
         android:background="@null"
         android:gravity="top|start"
         android:hint="@string/local_chat_hint"

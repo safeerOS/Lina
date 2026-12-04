@@ -76,6 +76,9 @@ class DialerActivity : Activity() {
         val badge: TextView = root.findViewById(R.id.stepNumber)
         val status: TextView = root.findViewById(R.id.stepStatus)
         val action: Button = root.findViewById(R.id.stepAction)
+        private var lastDone: Boolean? = null
+        private var lastStatus: String? = null
+        private var lastAction: String? = null
 
         init {
             badge.text = number.toString()
@@ -83,11 +86,17 @@ class DialerActivity : Activity() {
         }
 
         fun render(done: Boolean, statusText: String, actionText: String?) {
-            status.text = statusText
-            badge.setBackgroundResource(if (done) R.drawable.step_badge_done else R.drawable.step_badge)
-            badge.setTextColor(badge.context.getColor(if (done) R.color.on_accent else R.color.muted))
-            action.visibility = if (actionText == null) View.GONE else View.VISIBLE
-            if (actionText != null) action.text = actionText
+            // Samo spremembe: 1,5 s ticker sicer vsakic sprozi poln requestLayout() med pisanjem v klepetu.
+            if (lastDone == done && lastStatus == statusText && lastAction == actionText) return
+            if (lastStatus != statusText) status.text = statusText
+            if (lastDone != done) {
+                badge.setBackgroundResource(if (done) R.drawable.step_badge_done else R.drawable.step_badge)
+                badge.setTextColor(badge.context.getColor(if (done) R.color.on_accent else R.color.muted))
+            }
+            val vis = if (actionText == null) View.GONE else View.VISIBLE
+            if (action.visibility != vis) action.visibility = vis
+            if (actionText != null && lastAction != actionText) action.text = actionText
+            lastDone = done; lastStatus = statusText; lastAction = actionText
         }
     }
 
@@ -174,6 +183,8 @@ class DialerActivity : Activity() {
     private lateinit var assistantApprovalTool: TextView
     private lateinit var assistantApprovalPreview: TextView
     private lateinit var assistantApprovalDescription: TextView
+    private var zadnjaOdobritevId: String? = null
+    private var zadnjiOknoOdobritve: AlertDialog? = null
     /** Polozaj, ki ga je nastavila koda (ne uporabnik): izbirnik ga ne shrani. */
     private var lineProgrammatic = -1
 
@@ -673,9 +684,10 @@ class DialerActivity : Activity() {
         tabComputer = findViewById(R.id.tabComputer)
         dodatkiRacunalnika = si.safeer.lina.asistent.DodatkiRacunalnikaPogled(this, tabComputer as android.widget.LinearLayout)
         gradnje = si.safeer.lina.asistent.GradnjePogled(this, tabComputer as android.widget.LinearLayout) { opozorilo.pokazi() }
-        // Agenti in naloge (24. 11. 2026): na istem mestu kot Dovoli/Zavrni za Claude Code - kartica tik nad tem razdelkom.
+        // Lina 0.2.26: potrditev (assistantApproval) ostane na vrhu pred Agenti in naloge, da je takoj vidna na zaslonu.
         (tabComputer as android.widget.LinearLayout).let { t ->
-            agentiNaloge = si.safeer.lina.asistent.AgentiNalogePogled(this, t, t.indexOfChild(findViewById(R.id.assistantApproval))) { opozorilo.pokazi() }
+            val poOdobritvi = t.indexOfChild(findViewById(R.id.assistantApproval)).let { if (it >= 0) it + 1 else t.childCount }
+            agentiNaloge = si.safeer.lina.asistent.AgentiNalogePogled(this, t, poOdobritvi) { opozorilo.pokazi() }
         }
         tabHome = findViewById(R.id.tabHome)
         tabNotes = findViewById(R.id.tabNotes)
@@ -717,7 +729,14 @@ class DialerActivity : Activity() {
         assistantApprovalTool = findViewById(R.id.assistantApprovalTool)
         assistantApprovalPreview = findViewById(R.id.assistantApprovalPreview)
         assistantApprovalDescription = findViewById(R.id.assistantApprovalDescription)
-        asistent = AsistentKontroler(this) { if (tabLina.visibility == View.VISIBLE || tabSettings.visibility == View.VISIBLE || tabComputer.visibility == View.VISIBLE) renderAssistant() }
+        asistent = AsistentKontroler(this) {
+            if (asistent.odprta != null || tabLina.visibility == View.VISIBLE || tabSettings.visibility == View.VISIBLE || tabComputer.visibility == View.VISIBLE) {
+                renderAssistant()
+            } else {
+                zadnjiOknoOdobritve?.dismiss(); zadnjiOknoOdobritve = null
+            }
+        }
+        asistent.naSporociloVPogovor = { msg -> samostojniPogled.dodajObvestiloRacunalnika(msg) }
         // En gumb »Skeniraj QR« za obe poti (lastnik 14. 11. 2026): isti bralnik kot v koraku 2.
         assistantOpenSetupButton.setOnClickListener { showTab(Zavihek.TELEFON) }
         findViewById<Button>(R.id.setupCodeButton).setOnClickListener { izberiNacinKode() }
@@ -952,8 +971,10 @@ class DialerActivity : Activity() {
             if (p.ustavi && zaOdgovor != null && !asistent.samodejni.ustavljen(zaOdgovor)) View.VISIBLE else View.GONE
         assistantTaskInput.hint = getString(if (p.odgovor) R.string.assistant_answer_hint else R.string.assistant_task_hint)
         assistantSendButton.text = getString(if (p.odgovor) R.string.assistant_answer_send else R.string.assistant_send)
-        assistantLog.text = asistent.dnevnik.joinToString("\n")
-        assistantLog.visibility = if (asistent.dnevnik.isEmpty()) View.GONE else View.VISIBLE
+        val novDnevnik = asistent.dnevnik.takeLast(12).joinToString("\n")
+        if (assistantLog.text.toString() != novDnevnik) assistantLog.text = novDnevnik
+        val dnevnikVis = if (asistent.dnevnik.isEmpty()) View.GONE else View.VISIBLE
+        if (assistantLog.visibility != dnevnikVis) assistantLog.visibility = dnevnikVis
         osveziNavRacunalnik()
         val o = asistent.odprta
         assistantApproval.visibility = if (p.odobritev && o != null) View.VISIBLE else View.GONE
@@ -962,6 +983,27 @@ class DialerActivity : Activity() {
             assistantApprovalTool.text = getString(R.string.assistant_approval_tool, o.orodje)
             assistantApprovalPreview.text = o.predogled
             assistantApprovalDescription.text = o.opis
+            if (p.odobritev && zadnjaOdobritevId != o.zahtevaId && !isFinishing && !isDestroyed) {
+                zadnjaOdobritevId = o.zahtevaId
+                zadnjiOknoOdobritve?.dismiss()
+                val en = resources.configuration.locales[0]?.language == "en"
+                val besediloOkna = buildString {
+                    append(if (en) "One confirmation for this task on your computer.\n\n" else "Ena potrditev za celotno nalogo na računalniku.\n\n")
+                    append(getString(R.string.assistant_approval_tool, o.orodje)).append("\n")
+                    if (o.predogled.isNotBlank()) append(o.predogled.take(400)).append("\n")
+                    if (o.opis.isNotBlank()) append("\n").append(o.opis)
+                }
+                zadnjiOknoOdobritve = AlertDialog.Builder(this, R.style.Gw_Dialog)
+                    .setTitle(if (en) "Approve computer task?" else "Potrdi nalogo na računalniku?")
+                    .setMessage(besediloOkna)
+                    .setPositiveButton(R.string.assistant_allow) { _, _ -> asistent.odgovori(dovoli = true) }
+                    .setNegativeButton(R.string.assistant_deny) { _, _ -> asistent.odgovori(dovoli = false) }
+                    .pokaziVarno()
+            }
+        } else {
+            zadnjiOknoOdobritve?.dismiss()
+            zadnjiOknoOdobritve = null
+            zadnjaOdobritevId = null
         }
         // Pregled 17 (B6): KeyStore ne na glavni niti; rezultat se predpomni, da se ob vsakem izrisu ne zaganja nova nit.
         val idCached = predpomnjenIdNaprave
