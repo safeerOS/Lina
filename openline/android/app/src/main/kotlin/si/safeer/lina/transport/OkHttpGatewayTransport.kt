@@ -61,6 +61,11 @@ class OkHttpGatewayTransport(
                         listener?.onMessage(text)
                     }
 
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        // streznik zapira: odgovori, da se zapiranje zakljuci in sprozi onClosed
+                        webSocket.close(1000, null)
+                    }
+
                     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                         socket = null
                         listener?.onClosed()

@@ -14,7 +14,8 @@ object ScamNumberSignals {
         val digits = TakeoverPolicy.digits(raw)
         if (digits.isEmpty()) return false
         if (TakeoverPolicy.isEmergency(raw)) return false
-        if (digits.startsWith("000") || digits.startsWith("1234")) return true
+        // 1234 samo pri domaci obliki; +1 234 je veljavna stevilka ZDA
+        if (digits.startsWith("000") || (!raw.startsWith("+") && !raw.startsWith("00") && digits.startsWith("1234"))) return true
         val intl = when {
             raw.startsWith("+") -> digits
             raw.startsWith("00") -> digits.removePrefix("00")

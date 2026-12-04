@@ -70,7 +70,7 @@ describe("vpetje: naloge agentom (claude-naloge)", { concurrency: 1 }, () => {
     const e = await okoljeNalog("sporocilo");
     const p = await ukazClaudeNalog(e.token, { ukaz: "pripravi", mapa: e.drugi, besedilo: "prva" }, e.podatki, e.o);
     await ukazClaudeNalog(e.token, { ukaz: "potrdi", id: p.naloge[0]!.id, zgostitev: p.naloge[0]!.zgostitev, podobne: true }, e.podatki, e.o);
-    const besedilo = await obdelajClaudeCode(e.podatki, "Ok. [[claude-code: " + e.drugi + " | se ena]]", true, e.o);
+    const besedilo = await obdelajClaudeCode(e.podatki, "Ok. [[claude-code: " + e.drugi + " | se ena]]", true, e.o, false, { lastnik: "Zazeni Claude Code" });
     assert.match(besedilo, /dovoljenju za podobne/);
   });
 

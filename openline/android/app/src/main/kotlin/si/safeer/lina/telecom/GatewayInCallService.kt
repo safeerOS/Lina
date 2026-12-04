@@ -54,6 +54,8 @@ class GatewayInCallService : InCallService() {
 
     /** Klici, zavrnjeni z zasedenim znakom, dokler jih Telecom ne odstrani. Samo glavna nit. */
     private val busyRejected = mutableSetOf<String>()
+    // samostojni klici: konec gre tudi lokalnemu prehodu (zapis klica, ciscenje)
+    private val lokalniKlici = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /**
      * Lastnik 18. 11. 2026: val prevar (3 razlicne neznane stevilke v 15 s) se tiho zavrne in zapomni; stevilke
@@ -195,6 +197,8 @@ class GatewayInCallService : InCallService() {
             if (CallLifecycle.emitRemoval(linaOwned, linaAnnounced)) {
                 GatewayRuntime.emitCallRemoved(callId, call)
             }
+            // samostojni klic: pocisti prehod in zapisi zapis klica
+            if (lokalniKlici.remove(callId)) LokalniKrmilnik(this).emitCallRemoved(callId, call)
             if (linaOwned) UtisanMikrofon.odutisaj()
             LinaCallGate.clear(callId)
         }
@@ -331,6 +335,7 @@ class GatewayInCallService : InCallService() {
                         if (getSharedPreferences("lina_zvok", MODE_PRIVATE).getBoolean("utisaj_mikrofon", true)) {
                             runCatching { setMuted(true); UtisanMikrofon.utisano = true; Log.i(TAG, "mikrofon telefona utisan za Linin klic $callId") }
                         }
+                        lokalniKlici += callId
                         LokalniKrmilnik(this).emitCallAdded(callId, still)
                     } else {
                         GatewayRuntime.emitCallAdded(callId, still)

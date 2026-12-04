@@ -325,9 +325,10 @@ class DnevnikKlicevTest {
         )
 
         assertFalse(dnevnik.dodaj(zCeno))
-        assertFalse(dnevnik.dodaj(zBrezplacno))
+        // Prepis je izrek klicatelja (lahko omeni ceno) - zapis klica se ohrani
+        assertTrue(dnevnik.dodaj(zBrezplacno))
         assertFalse(dnevnik.dodaj(zObljubo))
-        assertTrue(dnevnik.seznamPoDatumu().isEmpty())
+        assertEquals(listOf("cena-2"), dnevnik.seznamPoDatumu().map { it.id })
     }
 
     @Test

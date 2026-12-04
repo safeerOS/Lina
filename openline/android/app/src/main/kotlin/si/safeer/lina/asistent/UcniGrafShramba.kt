@@ -25,6 +25,10 @@ class UcniGrafShramba(private val c: Context) : UcniGrafVir {
         if (predlogi.isEmpty()) return
         synchronized(zaklep) {
             val trenutne = trditve()
+            // pokvarjen ali neberljiv graf: pred prepisom shrani varnostno kopijo
+            if (trenutne.isEmpty() && datoteka.isFile && datoteka.length() > 0L) {
+                if (runCatching { datoteka.copyTo(File(c.filesDir, "graf_znanja.pokvarjen.${System.currentTimeMillis()}.json"), overwrite = true) }.isFailure) return
+            }
             val nove = UcniGraf.posodobi(trenutne, predlogi, System.currentTimeMillis())
             val zacasna = File(c.filesDir, "graf_znanja.${System.nanoTime()}.tmp")
             runCatching {

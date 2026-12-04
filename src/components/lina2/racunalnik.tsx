@@ -190,11 +190,11 @@ export function RacunalnikPanel() {
                     <div className="text-sm font-semibold text-[var(--color-ink)]">{pripravljeni.length} / {stanje.agenti.length}</div>
                   </div>
                   <div className="rounded-lg border border-[var(--color-rule)] px-2.5 py-1.5">
-                    <div className="text-[var(--color-moss)]">{enJezik ? "Running" : "Tečejo"}</div>
+                    <div className="text-[var(--color-moss)]">{t2("racTecejo")}</div>
                     <div className="text-sm font-semibold text-[var(--color-ink)]">{tecejo}</div>
                   </div>
                   <div className="rounded-lg border border-[var(--color-rule)] px-2.5 py-1.5">
-                    <div className="text-[var(--color-moss)]">{enJezik ? "Queued" : "Čakajo"}</div>
+                    <div className="text-[var(--color-moss)]">{t2("racCakajo")}</div>
                     <div className="text-sm font-semibold text-[var(--color-ink)]">{cakajo}</div>
                   </div>
                   <div className="rounded-lg border border-[var(--color-rule)] px-2.5 py-1.5">

@@ -13,7 +13,7 @@
  * Izid je nezaupan podatek: ovije in preveri ga orkestrator.
  * Komentarji brez sumnikov.
  */
-import { lstat, open, readdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, open, readdir, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
@@ -590,7 +590,9 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         if ("napaka" in p) return napaka(p.napaka);
         const poizvedba = String(a.poizvedba ?? "").trim();
         if (!poizvedba) return napaka("Prazna poizvedba.");
-        const koncnice = Array.isArray(a.koncnice) ? a.koncnice.map((k) => String(k).toLowerCase()) : null;
+        // prazen seznam = vse datoteke; koncnica se ujema samo s piko (»ts« ne ujame »parts«)
+        const koncniceS = Array.isArray(a.koncnice) ? a.koncnice.map((k) => String(k).toLowerCase().replace(/^\.+/, "")).filter(Boolean) : [];
+        const koncnice = koncniceS.length ? koncniceS.map((e) => "." + e) : null;
         const maxHits = typeof a.najvecZadetkov === "number" && a.najvecZadetkov >= 1 && a.najvecZadetkov <= 100 ? a.najvecZadetkov : 30;
 
         const zadetki: string[] = [];
@@ -611,6 +613,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
               if (!st || st.size > 1_000_000) continue;
               const vsebina = await readFile(polna, "utf8").catch(() => null);
               if (vsebina === null) continue;
+              // binarne datoteke (znak NUL) preskoci, kot obljublja opis
+              if (vsebina.includes("\u0000")) continue;
               const vrstice = vsebina.split("\n");
               const iskaniLower = poizvedba.toLowerCase();
               for (let lineIdx = 0; lineIdx < vrstice.length; lineIdx++) {
@@ -986,7 +990,10 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         if (!kop.ok) return napaka(kop.napaka);
         const zacasna = path.join(path.dirname(p.pot), `.${path.basename(p.pot)}.${randomBytes(6).toString("hex")}.lina-uredi`);
         try {
-          await writeFile(zacasna, celotnaNova, "utf8");
+          // ohrani dovoljenja obstojece datoteke (+x, 0600) - sicer jih rename prepise s privzetimi
+          const stari = await stat(p.pot).catch(() => null);
+          await writeFile(zacasna, celotnaNova, { encoding: "utf8", mode: 0o600 });
+          if (stari) await chmod(zacasna, stari.mode & 0o7777);
           await zamenjajDatoteko(zacasna, p.pot);
         } catch (e) {
           await unlink(zacasna).catch(() => undefined);

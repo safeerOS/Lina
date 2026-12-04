@@ -247,11 +247,10 @@ class GeminiLiveOdjemalecTest {
                     }
                 }
                 poslusalec.onOpen(pov)
+                // test onClose call pred izjemo, ki brez nadomestne poti zakljuci klic (isClosed = true)
+                poslusalec.onClose(1000, "Normal closure key=skrivni-kljuc-zaprto")
                 // sprozi izjemo, da preverimo skrivanje v dnevniku
                 poslusalec.onError(RuntimeException("Connection failed: wss://test?key=skrivni-kljuc&other=1"))
-                
-                // test onClose call
-                poslusalec.onClose(1000, "Normal closure key=skrivni-kljuc-zaprto")
                 
                 return pov
             }

@@ -844,7 +844,11 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
             val odg = if (pov == null || podpis == null || posiljatelj == null) OdgovorLine.Nedosegljiva
                 else pov.odobritev(AsistentProtokol.teloOdobritve(id, o.zahtevaId, dovoli, posiljatelj, cas, enkratni, podpis))
             pov?.zapri()
-            naGlavni { napaka = NapakaLine.sporocilo(odg) }
+            naGlavni {
+                napaka = NapakaLine.sporocilo(odg)
+                // posiljanje ni uspelo: zahtevo pokazi znova, sicer je dogodek porabljen in racunalnik caka v nedogled
+                if (odg !is OdgovorLine.Ok && odprta == null && nalogaId == id) { odprta = o; obSpremembi() }
+            }
         }.start()
     }
 

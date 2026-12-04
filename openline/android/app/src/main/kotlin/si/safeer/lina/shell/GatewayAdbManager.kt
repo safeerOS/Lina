@@ -41,7 +41,9 @@ class GatewayAdbManager private constructor(context: Context) : AbsAdbConnection
     init {
         api = Build.VERSION.SDK_INT
         if (!certFile.exists() || (!encFile.exists() && !keyFile.exists())) generate()
-        privateKey = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(readPkcs8()))
+        // ovojni kljuc izgubljen (prenos naprave, Keystore): sifrograma ni mogoce odpreti, ustvari nov par
+        val pkcs8 = runCatching { readPkcs8() }.getOrElse { encFile.delete(); keyFile.delete(); generate(); readPkcs8() }
+        privateKey = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(pkcs8))
         certificate = certFile.inputStream().use { CertificateFactory.getInstance("X.509").generateCertificate(it) }
         // Naloga 93: libadb predpomni SSLContext prvega kljuca v procesu; nov primerek (po forget) mora TLS dati SVOJ kljuc,
         // sicer adbd vpise novega (PeerInfo), povezava pa predstavi starega (CERTIFICATE_UNKNOWN). Glej AdbTlsIdentity.

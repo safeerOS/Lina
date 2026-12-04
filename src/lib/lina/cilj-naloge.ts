@@ -46,7 +46,8 @@ export function ubeziIzid(izid: string): string {
  * izid ocenjen v celoti; sicer »manjka-dokaz« (A8: model ocene lahko dokaz izmisli ali ga izid podtakne).
  */
 function dokazVIzidu(dokaz: string, izid: string): boolean {
-  if (!dokaz.trim() || izid.length > NAJVEC_ZNAKOV_IZIDA) return false;
+  // trivialen dokaz (en znak, kratka beseda) je v skoraj vsakem izidu, zato ni dokaz
+  if (dokaz.trim().length < 8 || izid.length > NAJVEC_ZNAKOV_IZIDA) return false;
   return izid.includes(dokaz) || ubeziIzid(zakrijSkrivnosti(izid)).includes(dokaz);
 }
 

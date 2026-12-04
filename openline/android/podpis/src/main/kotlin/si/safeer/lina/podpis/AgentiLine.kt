@@ -107,7 +107,7 @@ object AgentiLine {
     /** Preklic sprejme racunalnik samo za ti stanji (claude-naloge.server.ts preklici). */
     val PREKLICLJIVA = setOf("dodeljeno", "zamujeno")
     private val IZVORI = setOf("lastnik", "lina", "telefon")
-    private val STANJA_AGENTA = setOf("pripravljen", "ni-najden", "ne-deluje", "prijava")
+    private val STANJA_AGENTA = setOf("pripravljen", "ni-najden", "ne-deluje", "prijava", "izklopljen", "brez-peskovnika")
     private val RAZLOGI_OPOMNIKA = setOf("se-tece", "terminal-zaprt", "brez-porocila")
     val ID = Regex("^[a-f0-9]{16}$")
     private val CAS = Regex("^[0-9TZ:.+-]{10,40}$")
@@ -371,7 +371,9 @@ object AgentiLine {
 
     /** Preklic dodeljene ali zamujene naloge; [podpisi] = Podpisnik.podpisiPreklicAgentNaloge. */
     fun preklici(pov: PovezavaZLino, posiljatelj: String, n: NalogaAgenta, cas: Long, enkratni: String, podpisi: (String, Long, String) -> String?): IzidAgentov {
-        if (n.stanje !in PREKLICLJIVA || !ID.matches(n.id)) return IzidAgentov.Napaka(NapakaGradenj.NAPAKA)
+        // racunalnik preklice tudi tekoco nalogo agenta v ozadju (claude-naloge.server.ts preklici)
+        val preklicljiva = n.stanje in PREKLICLJIVA || n.stanje == "caka" || (n.stanje in setOf("tece", "zaganja") && n.agent == "grok-ozadje")
+        if (!preklicljiva || !ID.matches(n.id)) return IzidAgentov.Napaka(NapakaGradenj.NAPAKA)
         val podpis = podpisi(n.id, cas, enkratni) ?: return IzidAgentov.Napaka(NapakaGradenj.NAPAKA)
         val telo = buildJsonObject { put("posiljatelj", posiljatelj); put("id", n.id); put("cas", cas); put("enkratni", enkratni); put("podpis", podpis) }.toString()
         val o = pov.prekliciAgentNalogo(telo)

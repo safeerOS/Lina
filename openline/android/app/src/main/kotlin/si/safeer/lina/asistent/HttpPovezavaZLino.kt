@@ -99,7 +99,8 @@ class HttpPovezavaZLino(
         .port(naslov.vrata).addPathSegments("api/asistent/v1/$pot").apply(vec).build()
 
     private fun get(pot: String, najvec: Int = AsistentProtokol.NAJVEC_ODGOVORA, vec: okhttp3.HttpUrl.Builder.() -> Unit): OdgovorLine =
-        izvedi(Request.Builder().url(url(pot, vec)).get().build(), najvec)
+        // enkratni niz je oddan tudi pri branju: rele oddane zahteve ne ponovi (Lina bi niz zavrnila s 403)
+        izvedi(Request.Builder().url(url(pot, vec)).get().build(), najvec, spreminja = true)
 
     private fun podpisanaPoizvedba(posiljatelj: String, cas: Long, enkratni: String, podpis: String): okhttp3.HttpUrl.Builder.() -> Unit = {
         addQueryParameter("posiljatelj", posiljatelj); addQueryParameter("cas", cas.toString())

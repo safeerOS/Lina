@@ -247,6 +247,9 @@ class GeminiLiveOdjemalec(
                 povzetek = "Ni na voljo nobena pot za povezavo.",
                 prepis = ""
             ))
+            // ni poti: koncaj klic, sicer vsak okvir zvoka ponovi poskus in zapis
+            naNapako?.invoke("Ni na voljo nobena pot")
+            konecKlica()
             return
         }
 
@@ -404,7 +407,8 @@ class GeminiLiveOdjemalec(
                 val textRazlog = if (maskiran.isBlank()) "brez razloga" else maskiran
                 // Zaprtje, ki ga je sprozil klic sam (konec klica, Lina prekine klic), ni napaka: prej je nastal prazen zapis
                 // »Zaprto (koda 1000)« poleg pravega zapisa klica (22. 11. 2026 ob 12.49 in 13.19).
-                if (!isClosed.get()) dnevnik.dodaj(si.safeer.lina.samostojna.ZapisKlica(
+                // zastarela vticnica (nov klic jo je zaprl) ne pise zapisa
+                if (!isClosed.get() && poskus == poskusi.get()) dnevnik.dodaj(si.safeer.lina.samostojna.ZapisKlica(
                     id = sistemskiId(),
                     casZacetka = System.currentTimeMillis(),
                     stevilka = "Sistem",

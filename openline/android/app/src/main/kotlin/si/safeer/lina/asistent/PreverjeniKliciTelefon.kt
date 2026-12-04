@@ -11,10 +11,13 @@ object PreverjeniKliciTelefon {
     private const val PREFS = "lina_preverjeni_klici"
     private const val KLJUC_SIDI = "preverjeni_idji"
     private const val KLJUC_OGLED = "vse_preverjeno_cas"
+    // izrecno odznaceni klici (prevladajo nad casom ogleda)
+    private const val KLJUC_ODZNACENI = "odznaceni_idji"
 
     fun jePreverjen(c: Context, z: ZapisKlica): Boolean {
         val sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val sidi = sp.getStringSet(KLJUC_SIDI, emptySet()) ?: emptySet()
+        if ((sp.getStringSet(KLJUC_ODZNACENI, emptySet()) ?: emptySet()).contains(z.id)) return false // odznacen rocno
         if (sidi.contains(z.id)) return true
         val zadnjiOgled = sp.getLong(KLJUC_OGLED, 0L)
         if (zadnjiOgled > 0L && z.casZacetka <= zadnjiOgled) return true
@@ -34,18 +37,19 @@ object PreverjeniKliciTelefon {
     fun oznaciKlic(c: Context, id: String, preverjen: Boolean) {
         val sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val sidi = (sp.getStringSet(KLJUC_SIDI, emptySet()) ?: emptySet()).toMutableSet()
-        if (preverjen) sidi.add(id) else sidi.remove(id)
-        sp.edit().putStringSet(KLJUC_SIDI, sidi).apply()
+        val odz = (sp.getStringSet(KLJUC_ODZNACENI, emptySet()) ?: emptySet()).toMutableSet()
+        if (preverjen) { sidi.add(id); odz.remove(id) } else { sidi.remove(id); odz.add(id) } // odznacitev si zapomnimo
+        sp.edit().putStringSet(KLJUC_SIDI, sidi).putStringSet(KLJUC_ODZNACENI, odz).apply()
     }
 
     fun oznaciVsePreverjene(c: Context, zapisi: List<ZapisKlica>) {
         val sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val sidi = (sp.getStringSet(KLJUC_SIDI, emptySet()) ?: emptySet()).toMutableSet()
         for (z in zapisi) sidi.add(z.id)
-        val zdaj = System.currentTimeMillis()
+        // samo ID-ji: cas ne sme skriti kasneje dodanih (sinhroniziranih) starejsih klicev
         sp.edit()
             .putStringSet(KLJUC_SIDI, sidi)
-            .putLong(KLJUC_OGLED, zdaj)
+            .remove(KLJUC_ODZNACENI)
             .apply()
     }
 }

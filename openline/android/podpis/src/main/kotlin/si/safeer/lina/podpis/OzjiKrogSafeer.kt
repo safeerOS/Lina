@@ -55,7 +55,8 @@ object OzjiKrogSafeer {
     fun izid(resultOk: Boolean, izid: String?): Izid = when {
         resultOk && izid == "dodano" -> Izid.V_KROGU
         resultOk && izid == "ze_v_krogu" -> Izid.ZE_V_KROGU
-        !resultOk && izid == "zavrnjeno" -> Izid.ZAVRNJENO
+        // preklic (RESULT_CANCELED brez izida) ni napaka
+        !resultOk && (izid == "zavrnjeno" || izid == null) -> Izid.ZAVRNJENO
         else -> Izid.NAPAKA
     }
 

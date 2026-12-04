@@ -254,10 +254,11 @@ export type IzidNaloge = { mapa: string; uspelo: boolean; obratov: number; preiz
 export function zahtevanoSteviloPreizkusov(naloga: string): number {
   const vzorci = [
     /(?:vsaj|najmanj|minimalno|min\.?|>=|≥|at\s+least|minimum)\s*(\d{1,4})\s*(?:preizkus\p{L}*|test\p{L}*|primer\p{L}*|cases?)/giu,
-    /(?<![\d.,])\b(\d{1,4})\s+(?:preizkus\p{L}*|test(?:ov|e|i|s)?|primer(?:ov|e|i))(?!\p{L})/giu,
+    /(?<![\d.,])\b(\d{1,4})\s+(?:preizkus\p{L}*|test(?:ov|e|i|s)?)(?!\p{L})/giu, // »1000 primerov podatkov« ni stevilo preizkusov
   ];
   let najvec = 1;
   for (const r of vzorci) {
+    if (najvec > 1) break; // izrecna zahteva (»vsaj N«) ima prednost pred golim stevilom
     for (const m of naloga.matchAll(r)) {
       const n = Number(m[1]);
       if (Number.isInteger(n) && n > 1) najvec = Math.max(najvec, Math.min(n, 500));

@@ -129,7 +129,7 @@ class LinaKlicPogled(
 
     /** Odpre skupino klicatelja (iz obvestila po klicu). */
     fun odpriKlicatelja(idKlica: String) {
-        if (skupine.isEmpty()) osvezi()
+        osvezi() // vedno sveze: nov klic morda se ni v predpomnjenem seznamu
         skupine.firstOrNull { s -> s.klici.any { it.id == idKlica } }?.let(::pokaziKlicatelja)
     }
 

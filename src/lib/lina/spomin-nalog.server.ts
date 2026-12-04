@@ -251,7 +251,8 @@ export async function zapisiOpazanjeNaloge(
   if (!opazanje || !opazanje.nalogaId || !opazanje.projekt || !opazanje.naslov) {
     return { zapisano: false, razlog: "prazno-ali-skrivnost" };
   }
-  const projektNorm = path.resolve(opazanje.projekt);
+  // kljuc projekta iz surove poti (kot isciOpazanja), ne iz ociscenega polja
+  const projektNorm = path.resolve("porocilo" in vnos ? vnos.projekt : opazanje.projekt);
   return vVrsti(root, async () => {
     const db = await odpri(root, true);
     if (!db) return { zapisano: false, razlog: "izklopljeno" };

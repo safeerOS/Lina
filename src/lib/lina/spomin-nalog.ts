@@ -117,6 +117,7 @@ export function izlusciOpazanje(nalogaId: string, projekt: string, besediloNalog
 
   const datotekeSet = new Set<string>();
   for (const vir of [varnoPorocilo, varnaNaloga]) {
+    if (datotekeSet.size >= NAJVEC_DATOTEK) break; // meja velja za oba vira
     for (const m of vir.matchAll(POT_DATOTEKE)) {
       const pot = m[1]?.trim();
       if (pot && !pot.startsWith(".") && !pot.includes("..") && !jeSkrivnost(pot)) {

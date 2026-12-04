@@ -1993,6 +1993,8 @@ export const stanjeDodatkovFn = createServerFn({ method: "GET" }).handler(async 
   noStore();
   clearLegacyCookie();
   const zeton = await sessionToken();
+  // samo lastnik: brez prijave ne usklajujemo vsebnikov in ne vracamo stanja
+  await requireOwner(zeton, resolveDataDir());
   void loadPravila().then((p) => uskladiEnkrat(p.dodatki)).catch(() => {});
   // slovenski (stalni proces RSDO): stanje v istem prikazu; poizvedba prijavljenega lastnika tudi ponovno poskusi zagon, ce namestitev
   // se ni bila koncana (pregled 029, najdba 11: brez prijave brez zagona procesa)

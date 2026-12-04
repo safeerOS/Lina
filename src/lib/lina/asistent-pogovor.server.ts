@@ -34,6 +34,7 @@ import { besediloDatotek, oznakaPriponk, pripraviPriponke, type PripravljenoBese
 import { najdiPovezaveGithub, vMejiZnakov, type PovezavaGithub } from "./github-koda.ts";
 import { besedilaKode, GithubKodaNapaka, povzetekBranja, preberiKodoGithub, type OdvGithubKoda } from "./github-koda.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { lastnikZahtevaZunanjegaAgenta } from "./zunanji-agenti.ts";
 import { predlagajClaudeNalogo, predlagajClaudeNalogoPodrobno, stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti } from "./claude-naloge.server.ts";
 import { NAVODILO_OZNAKE, imaNevidne, izluciPredloge } from "./claude-naloge.ts";
 import { NAJVEC_ZNAKOV_ODGOVORA, zacniProgramerskoNalogo, zaznajProgramerskoNalogo } from "./programerska-naloga.server.ts";
@@ -150,7 +151,7 @@ const REZERVA_CASA = 100;
 // vsako ime oznake (B1) in hkrati normalizirano ime ([[ Agent-Naloga : -> [agent-naloga:, agenti-naloge.test.ts)
 export const brezOznak = (s: string) => s.replace(/\[\[\s*([\p{L}\p{N}_-]+)\s*:/gu, (_m, ime: string) => `[${ime.toLowerCase()}:`);
 /** Naloga 56 (slepi pregled 3): s podatkom tretjih v oknu brez brezplacnega modela OpenRouter (providers.ts: brez zastavice ga zavrne). */
-export const brezBrezplacnih = <T extends { brezplacniDovoljeni?: boolean; rezervniBrezplacni?: string }>(b: T): T => ({ ...b, brezplacniDovoljeni: false, rezervniBrezplacni: undefined, brezplacniZaradiPodatka: true });
+export const brezBrezplacnih = <T extends object>(b: T): T & { brezplacniDovoljeni?: boolean; rezervniBrezplacni?: string; brezplacniZaradiPodatka?: boolean } => ({ ...b, brezplacniDovoljeni: false, rezervniBrezplacni: undefined, brezplacniZaradiPodatka: true });
 
 /** Linino sporocilo iz nezaupane vsebine (priponka, novice); novice tudi po glavi, ker sinhronizacija zastavic ne nese (slepi pregled V1). */
 export const jePodatek = (s: SporociloAsistenta) =>
@@ -327,6 +328,8 @@ export async function obdelajClaudeCode(root: string, odgovor: string, dovoliPre
   // Pregled 0213 B1: tudi brez (veljavne) oznake ali pri priponkah ne gre lastniku trditev, da je naloga poslana - poslana ni bila nikamor
   if (!predlogi.length) return brezLazneTrditve(ociscen);
   if (!dovoliPredlog) return brezLazneTrditve(besedilo);
+  // Lina dela sama: predlog zunanjemu agentu nastane samo, ce ga je lastnik v svojem sporocilu izrecno narocil
+  if (!lastnikZahtevaZunanjegaAgenta(kontekst.lastnik)) return brezLazneTrditve(brezTrditevOPosiljanju(besedilo));
   const p = predlogi[0]!;
   // Naloga 11: stavki modela o posiljanju ne gredo lastniku; izid pove spodnje sporocilo programa.
   const brezTrditev = brezTrditevOPosiljanju(besedilo);
@@ -1048,7 +1051,9 @@ export async function asistentPogovor(
   }
   if (!izbira && !rezultat.ok && jezik === "sl") {
     // naloga 38: lasten streznik (custom) je lastnikova izbira zasebnosti - pogovor ne gre k drugemu (oblacnemu) ponudniku
-    const slovenski = brain.provider === "custom" ? null : await activeBrain(root);
+    const aktivni = brain.provider === "custom" ? null : await activeBrain(root);
+    // podatek tretjih ali dokumenti v oknu: nikoli brezplacni model
+    const slovenski = aktivni && podatekVOknu ? brezBrezplacnih(aktivni) : aktivni;
     if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("pogovor", slovenski, znakovVhoda)) {
       const poskusSlovenski = await callProvider({
         ...slovenski,
@@ -1261,8 +1266,10 @@ async function pogovorSPriponkami(
   /** 29. 11. 2026 (ena pot): nacrt izbire po zahtevnosti iz glavne poti (naloga 42); brez njega izbrani model za pogovor. */
   nacrt?: NacrtMozganov | null,
 ): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; mejaPorabe?: true }> {
-  const brain = await pogovorBrain(root);
-  if (!brain) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
+  // kot glavna pot: brez izbranega modela prvi kandidat nacrta; priponka/GitHub je podatek tretjih - nikoli brezplacni model
+  const izbrani = (await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
+  if (!izbrani) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
+  const brain = brezBrezplacnih(izbrani);
   const iz = pripraviPriponke(priponke, brain.provider);
   if (!iz.ok) return { ok: false, sporocilo: iz.sporocilo, zgodovina };
   const pripravljeno = prebrano ? { ...iz, besedila: [...iz.besedila, ...prebrano.besedila] } : iz;
@@ -1280,7 +1287,7 @@ async function pogovorSPriponkami(
   const vhod = sestaviAsistenta(zgodovina, zaModel, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${stroke}`, { najvecZnakov: 100_000, razlicica: await razlicicaLine(), jezik });
   const klicPriponk = async (b: typeof brain) => {
     const r = await callProvider({
-      ...b,
+      ...brezBrezplacnih(b),
       text: vhod.text,
       system: vhod.system + NAVODILO_PRIPONK,
       priponke: pripravljeno.binarne,
@@ -1346,7 +1353,9 @@ async function pogovorSPriponkami(
   }
   if (!izbira && !rezultat.ok && jezik === "sl") {
     // naloga 38: lasten streznik (custom) je lastnikova izbira zasebnosti - pogovor ne gre k drugemu (oblacnemu) ponudniku
-    const slovenski = brain.provider === "custom" ? null : await activeBrain(root);
+    const aktivni = brain.provider === "custom" ? null : await activeBrain(root);
+    // priponka je podatek tretjih: nikoli brezplacni model
+    const slovenski = aktivni ? brezBrezplacnih(aktivni) : aktivni;
     if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("priponke", slovenski, znakovVhoda)) {
       const poskusSlovenski = await callProvider({
         ...slovenski,

@@ -622,7 +622,7 @@ const STALNE_BESEDE: Beseda[] = [
  * ponovna sinteza je potrebna samo ob spremembi besedila, glasu ali modela.
  */
 export function stalniStavki(
-  pravila: { pozdrav: string; povprasevanje?: string; temaOdgovor?: string; potrditevEposta?: boolean; potrditevNaslov?: string; nacinKlica?: string; imeLastnika?: string; imeLastnikaTozilnik?: string } & NastavitveOdsotnosti,
+  pravila: { pozdrav: string; povprasevanje?: string; temaOdgovor?: string; potrditevEposta?: boolean; potrditevNaslov?: string; nacinKlica?: string; imeLastnika?: string; imeLastnikaTozilnik?: string; snemanjeVklop?: boolean } & NastavitveOdsotnosti,
   podjetje: string,
   katalog?: Catalog,
   zdaj: Date = new Date(),
@@ -631,7 +631,7 @@ export function stalniStavki(
     // Osebna tajnica: samo to, kar sme povedati. Pozdrav in zakljucek sta vsak EN stavek = ena sinteza (en glas).
     const osebni = [
       t("trenutek"),
-      osebniDeli(pravila.pozdrav, pravila.imeLastnika ?? "", odsotnostStavek(pravila, zdaj), pravila.imeLastnikaTozilnik ?? "").join(" "),
+      osebniDeli(pravila.pozdrav, pravila.imeLastnika ?? "", odsotnostStavek(pravila, zdaj), pravila.imeLastnikaTozilnik ?? "", pravila.snemanjeVklop === true).join(" "),
       t("osebnaSporocilo"),
       t("osebnaNevarnost"),
       t("osebnaNazaj"),

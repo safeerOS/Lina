@@ -53,6 +53,8 @@ fun zaznajVrstoPriponke(b: ByteArray, ime: String): Pair<VrstaPriponke, String>?
     if (u(0) == 0x1a && u(1) == 0x45 && u(2) == 0xdf && u(3) == 0xa3) return VrstaPriponke.VIDEO to "video/webm"
     if (ascii(b, 0, 4) == "OggS") return VrstaPriponke.ZVOK to "audio/ogg"
     if (ascii(b, 0, 4) == "fLaC") return VrstaPriponke.ZVOK to "audio/flac"
+    // UTF-16 BOM (FF FE / FE FF) je besedilo, ne MP3
+    if (b.size >= 2 && ((u(0) == 0xff && u(1) == 0xfe) || (u(0) == 0xfe && u(1) == 0xff))) return VrstaPriponke.BESEDILO to "text/plain"
     if (ascii(b, 0, 3) == "ID3" || (u(0) == 0xff && u(1) >= 0 && (u(1) and 0xe0) == 0xe0)) return VrstaPriponke.ZVOK to "audio/mpeg"
     if (BESEDILO_KONCNICA.containsMatchIn(ime) || jeBesedilo(b)) return VrstaPriponke.BESEDILO to "text/plain"
     return null
@@ -95,7 +97,9 @@ fun pripraviPriponko(imeVhod: String?, bajti: ByteArray, p: Ponudnik): Pripravlj
         return PripravljenaPriponka.Napaka("Izbrani model ne zna prebrati ${vrsta.opis} (»$ime«). V Nastavitvah → Možgani izberite Gemini ali Google Cloud, ki znata slike, PDF, video in zvok.")
     }
     if (vrsta == VrstaPriponke.BESEDILO) {
-        val besedilo = String(bajti, Charsets.UTF_8)
+        // UTF-16 z BOM beremo kot UTF-16
+        val utf16 = bajti.size >= 2 && ((bajti[0] == 0xff.toByte() && bajti[1] == 0xfe.toByte()) || (bajti[0] == 0xfe.toByte() && bajti[1] == 0xff.toByte()))
+        val besedilo = String(bajti, if (utf16) Charsets.UTF_16 else Charsets.UTF_8)
         val obrezano = if (besedilo.length > NAJVEC_ZNAKOV_DATOTEKE) besedilo.take(NAJVEC_ZNAKOV_DATOTEKE) + "\n[… datoteka je daljša, Lina je prebrala prvih $NAJVEC_ZNAKOV_DATOTEKE znakov]" else besedilo
         return PripravljenaPriponka.Besedilna(ime, obrezano)
     }

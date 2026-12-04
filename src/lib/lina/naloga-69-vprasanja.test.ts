@@ -74,7 +74,7 @@ test("N54-5: orkestrator lahko samostojno delo dodeli Groku v ozadju (grok-ozadj
     return { ok: true, besedilo: "Koncano.", klici: [], usage: { vhod: 10, izhod: 5, predpomnjeni: 0 }, razlogKonca: "konec" };
   };
   const o = ustvariOrkestrator(root, { ...brez, klicModela: model, orodja: [], predlagajPomocniku: async (_m, _b, agent) => (agenti.push(agent), { id: "pomocnik-1" }) });
-  const s = await o.teci((await o.nova({ cilj: "Popravi preizkus v projektu." })).id);
+  const s = await o.teci((await o.nova({ cilj: "Popravi preizkus v projektu z agentom grok-ozadje." })).id);
   assert.deepEqual(agenti, ["grok-ozadje"]);
   assert.equal(s.faza, "caka-pomocnika");
 });

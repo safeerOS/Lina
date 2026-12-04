@@ -324,14 +324,17 @@ export async function preveriNovNaslovRacunalnika(
     if (!st.dosegljiv) return st.razlog ?? "nedosegljiv";
     const preverjenoOb = new Date(zdaj()).toISOString();
     let zapisan = false;
+    let seSeznanjen = false;
     await posodobiRacunalnike((sez) => sez.map((x) => {
+      if (x.id === r.id && x.kljuc) seSeznanjen = true;
       // slepi pregled 112 #3: vmes spremenjen naslov ali vrata (lastnik, druga preverba) ostane - preverjena je bila stara kombinacija
       if (x.id !== r.id || x.kljuc !== r.kljuc || x.odtis !== r.odtis || x.naslov !== r.naslov || x.vrata !== r.vrata) return x;
       zapisan = true;
       return { ...x, naslov: n, zadnjaObremenitev: { ...st, preverjenoOb } };
     }), odv.dir);
     if (zapisan && r.naslov !== n) odv.dnevnik?.(`racunalnik ${id}: nov naslov ${n} (prej ${r.naslov ?? "-"}, vir ${odv.vir}, isti odtis)`);
-    return zapisan ? "posodobljeno" : "ni-seznanjen";
+    // vnos se je vmes spremenil, racunalnik pa je se seznanjen (druga preverba je bila hitrejsa)
+    return zapisan ? "posodobljeno" : seSeznanjen ? "v-teku" : "ni-seznanjen";
   } finally {
     if (zahteva) preverbeNaslovov.delete(kljucVrste);
   }

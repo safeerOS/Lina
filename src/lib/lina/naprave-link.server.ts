@@ -308,7 +308,9 @@ export function orodjaNaprav(root: string, dovoljenaPot: PreveriPot, odv: Odvisn
     }
     if (r.koda === 0 && j?.ok === true) return { ok: true, j };
     const koda = typeof j?.code === "string" ? j.code : "";
-    if (r.koda === 3 || koda === "ni_controla") return { ok: false, napaka: koda === "stari_control" ? b.stariControl : b.niControla };
+    // stari_control prepoznan ne glede na izhodno kodo
+    if (koda === "stari_control") return { ok: false, napaka: b.stariControl };
+    if (r.koda === 3 || koda === "ni_controla") return { ok: false, napaka: b.niControla };
     if (koda === "ni_naprave") return { ok: false, napaka: b.niVLinku };
     if (koda === "ni_zmoznosti") return { ok: false, napaka: b.niUspelo };
     // naloga 96: brez berljivega odgovora ali z neznano kodo ni znano, ali je Control posiljko ze sprejel (kopija ostane do

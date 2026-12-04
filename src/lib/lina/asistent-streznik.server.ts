@@ -334,6 +334,8 @@ export const POTI_ODDALJENO: ReadonlyMap<string, string> = new Map([
 type DogodekTelefona = Dogodek & { st: number };
 type NalogaTelefona = {
   posiljatelj: string;
+  /** Naloga tece v Lini (veriga modelov ali programerska naloga), ne v izvajalcu Claude Code. */
+  samostojna?: boolean;
   dogodki: DogodekTelefona[];
   koncano: boolean;
   cas: number;
@@ -889,7 +891,7 @@ export class AsistentStreznik {
           ...(osnovni ? await verigaAsistentke(this.m.root, osnovni, { zaupno: false }).catch(() => []) : []),
         ].filter((b, i, a) => a.findIndex((x) => x.provider === b.provider && x.model === b.model) === i);
         if (veriga.length > 0) {
-          const n: NalogaTelefona = { posiljatelj: posiljatelj as string, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() };
+          const n: NalogaTelefona = { posiljatelj: posiljatelj as string, samostojna: true, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() };
           this.naloge.set(id, n);
           const pokliciVerigo = async (system: string, text: string) => {
             let zadnjaNapaka = "ni ponudnika";
@@ -901,15 +903,22 @@ export class AsistentStreznik {
             return { ok: false as const, sporocilo: zadnjaNapaka };
           };
           if (samostojna) {
-            const zacetek = await zacniProgramerskoNalogo(
-              this.m.root,
-              besedilo,
-              samostojna,
-              { model: pokliciVerigo },
-              async (izidBesedilo) => {
-                this.dogodek(id, { vrsta: "izid", ok: /uspelo je \d+ od \d+/i.test(izidBesedilo), besedilo: izidBesedilo });
-              },
-            );
+            let zacetek: string;
+            try {
+              zacetek = await zacniProgramerskoNalogo(
+                this.m.root,
+                besedilo,
+                samostojna,
+                { model: pokliciVerigo },
+                async (izidBesedilo) => {
+                  this.dogodek(id, { vrsta: "izid", ok: /uspelo je \d+ od \d+/i.test(izidBesedilo), besedilo: izidBesedilo });
+                },
+              );
+            } catch (e) {
+              // brez tega je mrtva naloga ostala v this.naloge in ponovno posiljanje je dobilo 409 »obstaja«
+              this.naloge.delete(id);
+              throw e;
+            }
             this.dogodek(id, { vrsta: "stanje", besedilo: zacetek });
           } else {
             this.dogodek(id, { vrsta: "stanje", besedilo: "Nalogo izvajam sama na računalniku brez Claude Code ..." });
@@ -918,6 +927,9 @@ export class AsistentStreznik {
               besedilo,
             ).then((r) => {
               this.dogodek(id, { vrsta: "izid", ok: r.ok, besedilo: r.ok ? r.text : `Napaka pri izvedbi: ${r.sporocilo}` });
+            }).catch((e: unknown) => {
+              // izjema ponudnika ne sme pustiti naloge brez izida (telefon bi cakal do ciscenja)
+              this.dogodek(id, { vrsta: "izid", ok: false, besedilo: `Napaka pri izvedbi: ${String((e as Error)?.message ?? e).slice(0, 300)}` });
             });
           }
           return;
@@ -1004,7 +1016,11 @@ export class AsistentStreznik {
   private dogodek(id: string, d: Dogodek): void {
     const n = this.naloge.get(id);
     if (!n) return;
+    // ustavljena samostojna naloga: poznejsi izid ne pride do telefona
+    if (n.samostojna && n.ustavljena) return;
     if (d.vrsta === "odobritev" && d.zgostitev) n.odprte.set(d.zahtevaId, d.zgostitev);
+    // cas = zadnja dejavnost (prej samo cas nastanka: naloga, daljsa od 1 h, je ob koncu takoj izginila in telefon izida ni dobil)
+    n.cas = this.zdaj();
     if (d.vrsta === "izid") n.koncano = true;
     // Claude Code je po koncu znova odgovoril (lastnik v terminalu): naloga je spet v teku, telefon jo spremlja naprej
     else if (d.vrsta === "stanje" && d.tip && n.koncano) { n.koncano = false; n.cas = this.zdaj(); }
@@ -1025,9 +1041,10 @@ export class AsistentStreznik {
     // odobri samo naprava, ki je dala nalogo, in samo zahtevo, ki je bila tej nalogi poslana; podpis vezan na prikazano
     if (!n || !zg || n.posiljatelj !== posiljatelj) throw zavrnjeno();
     const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizOdobritve(zahtevaId, dovoli, posiljatelj as string, c, e, nalogaId, zg));
-    n.odprte.delete(zahtevaId);
     if (dovoli && typeof t.podobnePodpis === "string") await this.dovoliPodobne(n, nalogaId, zahtevaId, zg, posiljatelj as string, dokaz, t.podobnePodpis);
     await this.m.izvajalec.odobri(nalogaId, zahtevaId, dovoli, posiljatelj as string, dokaz, zg);
+    // odprta ostane, dokler izvajalec ne sprejme; ob napaki (seja Claude Code nedosegljiva) jo naprava lahko odobri znova
+    n.odprte.delete(zahtevaId);
     return { status: 202, telo: { zahtevaId } };
   }
 
@@ -1069,7 +1086,9 @@ export class AsistentStreznik {
       if (n) n.ustavljena = true;
       this.vGrob(posiljatelj as string, id);
     } else if (n) {
-      await this.m.izvajalec.ustavi(id, dokaz);
+      // samostojna naloga ni v izvajalcu: telefon dobi konec, poznejsi izid se zavrze (klic modela se ne da prekiniti)
+      if (n.samostojna) { if (!n.koncano) this.dogodek(id, { vrsta: "izid", ok: false, besedilo: "Naloga je ustavljena." }); }
+      else await this.m.izvajalec.ustavi(id, dokaz);
       // slepi 27r S2: samo po uspehu (ob napaki telefon ne dobi 202 in naloga tece)
       n.ustavljena = true;
     }

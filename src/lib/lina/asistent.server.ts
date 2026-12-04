@@ -142,7 +142,10 @@ export class McpNaprave {
     if (this.proces) return this.proces;
     const p = this.zagon();
     p.stdout.on("data", (b) => this.prejmi(String(b)));
-    p.on("exit", () => this.zavrziVse("Streznik naprav se je ustavil."));
+    p.on("exit", () => {
+      // pozen exit starega procesa ne sme zavreci novega
+      if (this.proces === p) this.zavrziVse("Streznik naprav se je ustavil.");
+    });
     this.proces = p;
     return p;
   }
@@ -175,6 +178,8 @@ export class McpNaprave {
 
   private zavrziVse(razlog: string): void {
     this.proces = null;
+    // nov proces potrebuje nov initialize
+    this.zacetek = null;
     this.medpomnilnik = "";
     for (const [id, c] of this.caka) {
       clearTimeout(c.casovnik);
@@ -201,6 +206,8 @@ export class McpNaprave {
   /** Izvede orodje (naprave_seznam, ukaz_napravi); vrne kratek izid. Neveljavno nalogo zavrne streznik (seznam dovoljenega). */
   async orodje(ime: "naprave_seznam" | "ukaz_napravi", argumenti: Record<string, unknown>): Promise<{ ok: boolean; besedilo: string }> {
     this.zacetek ??= this.klic("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "lina", version: "1" } })
+      // zakljucek rokovanja MCP (streznik po specifikaciji brez tega zavrne zahteve)
+      .then(() => { this.zazeni().stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n"); })
       .catch((e) => { this.zacetek = null; throw e; });
     await this.zacetek;
     const r = (await this.klic("tools/call", { name: ime, arguments: argumenti })) as {

@@ -123,7 +123,8 @@ object SinhronKljucev {
             }
             if (koncano == true) return true
         }
-        return true
+        // vsi krogi so se koncali s sporom ali menjavo kljuca: odgovor ni bil uporabljen, zato to ni uspeh
+        return false
     }
 
     // ---- Vmesnik na telefonu (Nastavitve > Kljuci): seznam brez vrednosti, dodaj z oznako, uporabi, odstrani -------------------

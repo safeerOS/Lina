@@ -404,7 +404,7 @@ fun jeVeljavenZapisKlica(zapis: ZapisKlica): Boolean {
     if (zapis.trajanjeS < 0) return false
     // Pravilo o cenah in obljubah velja za Linine izjave. Sporocilo klicatelja je njegovo (lahko omeni ceno): zavrnitev bi zapis klica izgubila.
     if (zapis.sporocilo.isBlank() && vsebujeCenoAliObljubo(zapis.povzetek)) return false
-    if (vsebujeCenoAliObljubo(zapis.prepis)) return false
+    // prepis je izrek klicatelja: ni pod pravilom o cenah, zapis klica se ne sme izgubiti
     return true
 }
 

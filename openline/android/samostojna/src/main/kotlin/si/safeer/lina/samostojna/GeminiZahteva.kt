@@ -26,7 +26,7 @@ private data class InlineData(val mimeType: String, val data: String)
 private data class Part(val text: String? = null, val inlineData: InlineData? = null)
 
 @Serializable
-private data class Content(val role: String? = null, val parts: List<Part>)
+private data class Content(val role: String? = null, val parts: List<Part> = emptyList()) // odgovor brez parts ne sme podreti razbiranja
 
 @Serializable
 private data class SystemInstruction(val parts: List<Part>)

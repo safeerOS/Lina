@@ -94,7 +94,7 @@ const DOVOLJENE = new Set(
     "sporocilo sporocila sporocilu sporocilom zapisano zapisan zapisala posredovano posredovan posredovala posredujem prejeto prejel prejela " +
     "stevilka stevilko stevilke stevilki stevilkah lastnik lastnika lastniku lastnica lastnice lastnici " +
     "pomocnica pomocnico pomocnici umetna umetno umetne inteligenca inteligenco inteligence tajnica tajnico tajnice glasovna glasovno telefonska telefonsko " +
-    "klic klica klicali poklicali poklicala klicatelj klicateljica dobro lepo"
+    "klic klica klicali poklicali klicatelj klicateljica dobro lepo"
   ).split(/\s+/),
 );
 

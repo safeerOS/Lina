@@ -585,6 +585,8 @@ class LinaPogovorPogled(
 
     /** Obvestilo Line v pogovoru (npr. Claude Code sprasuje in Lina ne ve odgovora); ostane v trajnem pogovoru. */
     fun obvestilo(besedilo: String) {
+        // ponovitev velja le, ce je napaka zadnja; obvestilo jo prekine
+        napakaZaPonovitev = null
         sporocila += true to besedilo
         runCatching { PogovorSkupni.dobi(a).dodaj("lina", besedilo) }
         osvezi()

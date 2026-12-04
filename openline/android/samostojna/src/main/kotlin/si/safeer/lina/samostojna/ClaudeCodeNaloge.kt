@@ -161,11 +161,17 @@ object SamostojnaNaloga {
         if (nacrt != null) {
             val ostane = NAJVEC_ZNAKOV - deli.sumOf { it.length + 2 } - 40
             if (ostane < 200) return Izid.Manjka("Naloga z načrtom je predolga za en kos. Skrajšaj nalogo ali razdeli načrt na korake.")
-            val del = if (nacrt.length <= ostane) nacrt else nacrt.take(ostane - 30).trimEnd() + "\n[... načrt skrajšan; vprašaj za ostanek]"
+            val del = if (nacrt.length <= ostane) nacrt else nacrt.take(ostane - 32).trimEnd() + "\n[... načrt skrajšan; vprašaj za ostanek]"
             deli.add(1, "Načrt iz pogovora z lastnikom:\n$del")
         }
         var izid = deli.joinToString("\n\n")
-        if (izid.length > NAJVEC_ZNAKOV) izid = izid.take(NAJVEC_ZNAKOV)
+        if (izid.length > NAJVEC_ZNAKOV) {
+            // pravila ostanejo na koncu; skrajsanje je oznaceno, brez razpolovljenega para UTF-16
+            val rep = "\n[... skrajšano]" + if (OMEJITVE in deli) "\n\n$OMEJITVE" else ""
+            var k = NAJVEC_ZNAKOV - rep.length
+            if (Character.isHighSurrogate(izid[k - 1])) k--
+            izid = izid.take(k) + rep
+        }
         return Izid.Pripravljena(izid)
     }
 }

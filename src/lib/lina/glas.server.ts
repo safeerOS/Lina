@@ -1166,12 +1166,6 @@ export async function handleZvokRequest(request: Request, dir?: string, moznosti
     return niNajdeno();
   }
   const zdaj = ura();
-  if (prevecZahtev(zdaj)) {
-    return new Response("Prevec zahtev", {
-      status: 429,
-      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "retry-after": "10" },
-    });
-  }
   if (!kljuc) return niNajdeno();
   const root = resolveDataDir(dir);
   const file = potWav(root, kljuc);
@@ -1186,6 +1180,10 @@ export async function handleZvokRequest(request: Request, dir?: string, moznosti
     const info = await rocaj.stat();
     if (!info.isFile() || info.size < 44 || info.size > (moznosti.najvecBajtov ?? NAJVEC_POSNETKA)) return niNajdeno();
     if (zdaj - info.mtimeMs >= STAROST_NESTALNIH_MS && !(await obstaja(potOznake(root, kljuc)))) return niNajdeno();
+    // steje samo zahteve z obstojecim posnetkom: napacni kljuci ne porabijo meje pravih klicev
+    if (prevecZahtev(zdaj)) {
+      return new Response("Prevec zahtev", { status: 429, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "retry-after": "10" } });
+    }
     const telo = await rocaj.readFile();
     const priprava = pripravljeniKosi.get(kljuc);
     if (priprava) {

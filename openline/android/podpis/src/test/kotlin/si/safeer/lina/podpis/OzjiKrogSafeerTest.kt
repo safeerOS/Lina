@@ -46,8 +46,9 @@ class OzjiKrogSafeerTest {
         assertEquals(OzjiKrogSafeer.Izid.V_KROGU, OzjiKrogSafeer.izid(true, "dodano"))
         assertEquals(OzjiKrogSafeer.Izid.ZE_V_KROGU, OzjiKrogSafeer.izid(true, "ze_v_krogu"))
         assertEquals(OzjiKrogSafeer.Izid.ZAVRNJENO, OzjiKrogSafeer.izid(false, "zavrnjeno"))
+        assertEquals(OzjiKrogSafeer.Izid.ZAVRNJENO, OzjiKrogSafeer.izid(false, null))
         // Ne domnevamo uspeha: prazno, neznano, RESULT_OK brez izida, preklic z izidom »dodano« (nenavadno) = napaka.
-        for ((ok, s) in listOf(true to null, true to "", true to "DODANO", true to "da", false to "dodano", false to null, true to "zavrnjeno")) {
+        for ((ok, s) in listOf(true to null, true to "", true to "DODANO", true to "da", false to "dodano", true to "zavrnjeno")) {
             assertEquals(OzjiKrogSafeer.Izid.NAPAKA, OzjiKrogSafeer.izid(ok, s), "ok=$ok izid=$s")
         }
     }

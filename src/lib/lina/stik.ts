@@ -338,8 +338,10 @@ export function zajemiStik(
   const razponi: Array<{ start: number; end: number }> = [];
   if (posta) razponi.push(posta);
   if (telefon) {
-    const at = text.indexOf(telefon);
-    if (at >= 0) razponi.push({ start: at, end: at + telefon.length });
+    // presledke v zajeti stevilki smo strnili: v besedilu jih iscemo prozno
+    const vzorec = new RegExp(telefon.replace(/[+()\-]/g, "\\$&").replace(/ /g, "\\s+"));
+    const m = vzorec.exec(text);
+    if (m) razponi.push({ start: m.index, end: m.index + m[0].length });
   }
   if (ime) {
     const at = text.indexOf(ime);

@@ -162,6 +162,8 @@ export function izrecnoNiNujno(text: string): boolean {
 export function odgovorNujnost(text: string): "da" | "ne" | null {
   const k = fold(text).replace(/[.!?,;:]+/g, " ").replace(/\s+/g, " ").trim();
   if (!k) return null;
+  // »ne vem« je nejasen odgovor, ne zanikanje
+  if (/^ne vem(?![a-z])/.test(k)) return null;
   if (izrecnoNiNujno(text) || /^(ne|ni|nikakor|ni treba|ne rabim)(?![a-z])/.test(k)) return "ne";
   if (jeNujno(text) || /^(da|ja|jap|seveda|tocno|zelo|nujna|danes|takoj)(?![a-z])/.test(k)) return "da";
   return null;
@@ -230,7 +232,8 @@ export function zajemiTajnico(
       znana = true;
     }
   }
-  if (jeNujno(text)) {
+  // na vprasanje o nujnosti velja samo jasen »da«; »ne vem, ali je nujno« ni izjava o nujnosti
+  if (jeNujno(text) && !(caka === "nujnost" && odgovorNujnost(text) !== "da")) {
     nujno = true;
     znana = true;
   } else if (izrecnoNiNujno(text) && (prej?.nujno || jeSporociloDirektorju(text) || caka === "nujnost")) {

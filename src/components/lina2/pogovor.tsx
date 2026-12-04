@@ -47,6 +47,12 @@ function shraniKotDatoteko(besedilo: string, cas: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+/** Ura sporocila (HH:MM, krajevni cas); neveljaven cas = prazno. */
+function casSporocila(cas: string): string {
+  const d = new Date(cas);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
 type StanjeMika = "mirno" | "poslusam" | "prepisujem";
 
 const NAJDALJSI_POSNETEK_MS = 60_000;
@@ -135,6 +141,7 @@ export function AsistentPanel({
   const [mejaPorabe, setMejaPorabe] = useState(false);
   const [namig, setNamig] = useState("");
   const [kopiranoCas, setKopiranoCas] = useState<string | null>(null);
+  const [hitraOdprta, setHitraOdprta] = useState(false);
   const [stanje, setStanje] = useState<StanjeMika>("mirno");
   const [glasOn, setGlasOn] = useState(true);
   const [govori, setGovori] = useState(false);
@@ -190,9 +197,31 @@ export function AsistentPanel({
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     };
   }, []);
+  // Pregledni pogovor: samodejni pomik na zadnje sporocilo samo, ce je uporabnik ze pri dnu (branja starejsih sporocil ne prekinemo);
+  // pomika se samo okno pogovora, ne cela stran.
+  const okvirPogovora = useRef<HTMLDivElement | null>(null);
+  const priDnu = useRef(true);
+  const [pokaziNaDno, setPokaziNaDno] = useState(false);
+  const naDno = useCallback((gladko = false) => {
+    const el = okvirPogovora.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: gladko ? "smooth" : "auto" });
+    priDnu.current = true;
+    setPokaziNaDno(false);
+  }, []);
   useEffect(() => {
-    konec.current?.scrollIntoView({ block: "end" });
-  }, [sporocila, caka]);
+    const zadnje = sporocila[sporocila.length - 1];
+    // lastnikovo novo sporocilo vedno pokaze; Linin odgovor samo, ce je bil uporabnik pri dnu
+    if (priDnu.current || zadnje?.vloga === "lastnik") naDno();
+    else setPokaziNaDno(true);
+  }, [sporocila, caka, naDno]);
+  // vnosno polje raste z besedilom (do ~8 vrstic), nato se pomika
+  useEffect(() => {
+    const el = polje.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+  }, [besedilo]);
   // Domov (ozko okno, stran se pomika): okno odgovora v celoti nad spodnjo vrstico (CSS scroll-margin-bottom), 25. 11. 2026.
   const oknoOdgovora = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -630,9 +659,18 @@ export function AsistentPanel({
         </div>
 
         {/* Sporocila */}
+        <div className="relative mt-4 flex-1 min-h-0 flex flex-col">
         <div
-          className={`lina-pogovor mt-4 flex-1 min-h-0 flex flex-col gap-4 overflow-y-auto rounded-2xl border bg-[var(--color-paper)]/75 p-4 sm:p-6 scroll-smooth shadow-inner ${vlecenje ? "border-[var(--aurora-1)] ring-2 ring-[var(--aurora-1)]/20" : "border-[var(--color-rule)]/50"}`}
-          aria-live="polite"
+          ref={okvirPogovora}
+          role="log"
+          aria-label={jezikVmesnika() === "en" ? "Conversation with Lina" : "Pogovor z Lino"}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            const blizu = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            priDnu.current = blizu;
+            if (blizu) setPokaziNaDno(false);
+          }}
+          className={`lina-pogovor flex-1 min-h-0 flex flex-col gap-4 overflow-y-auto rounded-2xl border bg-[var(--color-paper)]/75 p-4 sm:p-6 scroll-smooth shadow-inner ${vlecenje ? "border-[var(--aurora-1)] ring-2 ring-[var(--aurora-1)]/20" : "border-[var(--color-rule)]/50"}`}
           onDragOver={(e) => {
             if (!Array.from(e.dataTransfer.types).includes("Files")) return;
             e.preventDefault();
@@ -660,6 +698,7 @@ export function AsistentPanel({
           {sporocila.map((s, i) =>
             s.vloga === "lastnik" ? (
               <div key={`${s.cas}-${i}`} className="flex flex-col items-end w-full group">
+                <div className="mb-1 mr-1 text-xs text-[var(--color-moss)]">{jezikVmesnika() === "en" ? "You" : "Vi"}{casSporocila(s.cas) ? ` · ${casSporocila(s.cas)}` : ""}</div>
                 <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-gradient-to-r from-[var(--color-ink-fill)] to-[#5c4ce4] text-white px-5 py-3.5 shadow-md shadow-indigo-950/40 text-[15px] sm:text-base leading-relaxed break-words select-text">
                   <span className="whitespace-pre-wrap">{s.besedilo}</span>
                 </div>
@@ -701,6 +740,7 @@ export function AsistentPanel({
                   <img src="/lina/lina-ikona.webp" alt="Lina" className="w-full h-full object-cover" />
                 </div>
                 <div className="flex-1 min-w-0 bg-[var(--color-surface)]/95 border border-[var(--color-rule)]/70 rounded-2xl rounded-tl-sm p-4 sm:p-5 shadow-md text-[var(--color-ink)] text-[15px] sm:text-base leading-[1.68] break-words space-y-2">
+                  <div className="text-xs font-semibold text-[var(--aurora-2)]">Lina{casSporocila(s.cas) ? <span className="ml-1 font-normal text-[var(--color-moss)]">· {casSporocila(s.cas)}</span> : null}</div>
                   <div className="whitespace-pre-wrap break-words">{s.besedilo}</div>
                   {oznakaMozganov(s.mozgani) ? <p className="text-xs text-[var(--color-moss)]">{oznakaMozganov(s.mozgani)}</p> : null}
                   <div className="mt-3 pt-2.5 border-t border-[var(--color-rule)]/40 flex flex-wrap items-center gap-3 text-xs text-[var(--color-moss)]">
@@ -784,6 +824,16 @@ export function AsistentPanel({
           ) : null}
           <div ref={konec} />
         </div>
+        {pokaziNaDno ? (
+          <button
+            type="button"
+            onClick={() => naDno(true)}
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-[var(--aurora-1)]/60 bg-[var(--color-surface)] px-4 py-1.5 text-xs font-medium text-[var(--color-ink)] shadow-lg hover:bg-[var(--color-sheet)]"
+          >
+            {t2("pogNaDno")}
+          </button>
+        ) : null}
+        </div>
 
         {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)] px-1">{napaka}</p> : null}
         {gumbSibkejsi ? <div className="px-1">{gumbSibkejsi}</div> : null}
@@ -809,8 +859,16 @@ export function AsistentPanel({
         ) : null}
 
         {/* Hitra dejanja (Mina Companion + Multica vzorec): 1 klik brez nepotrebnega tipkanja */}
-        <div className="mt-2 flex flex-wrap gap-1.5" aria-label={jezikVmesnika() === "en" ? "Quick actions" : "Hitra dejanja"}>
-          {(jezikVmesnika() === "en"
+        <div className="mt-2 flex flex-wrap items-center gap-1.5" aria-label={jezikVmesnika() === "en" ? "Quick actions" : "Hitra dejanja"}>
+          <button
+            type="button"
+            aria-expanded={hitraOdprta}
+            onClick={() => setHitraOdprta((x) => !x)}
+            className="rounded-full px-2 py-1 text-xs text-[var(--color-moss)] hover:text-[var(--color-ink)]"
+          >
+            {jezikVmesnika() === "en" ? (hitraOdprta ? "Hide quick actions ▴" : "Quick actions ▾") : (hitraOdprta ? "Skrij hitra dejanja ▴" : "Hitra dejanja ▾")}
+          </button>
+          {!hitraOdprta ? null : (jezikVmesnika() === "en"
             ? [
                 { oznaka: "Daily summary", vnos: "Prepare a short summary of today (calendar, notes, and answered calls)." },
                 { oznaka: "Agent status", vnos: "Check which agents are ready and the status of tasks." },
@@ -874,8 +932,9 @@ export function AsistentPanel({
                   void poslji();
                 }
               }}
-              className="w-full resize-none bg-transparent px-2 py-1 text-[15px] sm:text-base text-[var(--color-ink)] placeholder:text-[var(--color-moss)]/70 focus:outline-none"
+              className="w-full max-h-[220px] resize-none overflow-y-auto bg-transparent px-2 py-1 text-[15px] sm:text-base text-[var(--color-ink)] placeholder:text-[var(--color-moss)]/70 focus:outline-none"
             />
+            {besedilo.length > 1800 ? <span className="absolute bottom-0 right-2 text-[10px] text-[var(--color-moss)]" aria-live="polite">{besedilo.length}/2000</span> : null}
             {poslusam || stanje === "prepisujem" ? (
               <div className="absolute inset-0 flex flex-col justify-center gap-1 rounded-xl border border-[var(--aurora-1)] bg-[var(--color-surface)] px-3">
                 <canvas ref={platno} className="h-9 w-full" aria-hidden="true" />

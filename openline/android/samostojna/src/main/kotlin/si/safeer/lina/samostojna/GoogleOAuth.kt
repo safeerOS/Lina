@@ -51,10 +51,13 @@ object GoogleOAuth {
         if (iz < 0) return null
         val pot = povezava.substring(SHEMA.length + 1, iz)
         if (pot != "/oauth2redirect") return null
-        val parametri = povezava.substring(iz + 1).substringBefore('#').split('&').mapNotNull {
-            val i = it.indexOf('=')
-            if (i <= 0) null else URLDecoder.decode(it.substring(0, i), "UTF-8") to URLDecoder.decode(it.substring(i + 1), "UTF-8")
-        }.toMap()
+        // pokvarjen %-zapis (npr. %zz) vrze IllegalArgumentException; vrnemo null, ne sesujemo
+        val parametri = try {
+            povezava.substring(iz + 1).substringBefore('#').split('&').mapNotNull {
+                val i = it.indexOf('=')
+                if (i <= 0) null else URLDecoder.decode(it.substring(0, i), "UTF-8") to URLDecoder.decode(it.substring(i + 1), "UTF-8")
+            }.toMap()
+        } catch (e: IllegalArgumentException) { return null }
         if (parametri["error"] != null) return null
         val vracano = parametri["state"] ?: return null
         // Stalen cas: state nikoli ni skrivnost kljuca, a je dokaz, da odgovor pripada nasi zahtevi.

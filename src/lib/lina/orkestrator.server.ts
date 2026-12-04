@@ -14,6 +14,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { odlociNadaljevanje, zacetnoStanje, zakrijSkrivnosti, zakrijZnaneSkrivnosti, type Ocena, type StanjeCilja } from "./cilj-naloge.ts";
 import { NAJVEC_ZNAKOV_NALOGE_LINE } from "./claude-naloge.ts";
+import { lastnikZahtevaZunanjegaAgenta, SPOROCILO_SAMOSTOJNO } from "./zunanji-agenti.ts";
 import { oceniZModelom, type Oceni } from "./cilj-naloge.server.ts";
 import {
   NAVODILO_ORKESTRATORJA,
@@ -362,7 +363,7 @@ export const klicModelaProgramiranja = privzetiKlicModela;
 
 // --- vgrajena orodja ------------------------------------------------------------------------------------------------
 
-function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestratorja["predlagajPomocniku"]> }): OrodjeOrkestratorja[] {
+function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestratorja["predlagajPomocniku"]>; lastnikDovoliPomocnika?: (nalogaId: string | undefined) => Promise<boolean> }): OrodjeOrkestratorja[] {
   return [
     {
       razred: "branje",
@@ -397,14 +398,17 @@ function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestrat
       definicija: {
         ime: "dodeli_pomocniku",
         // naloga 69 (N54-5): samostojno delo brez okna zna samo grok-ozadje; ostali agenti odprejo okno terminala na namizju
-        opis: "Lina delo opravlja sama s svojimi orodji (branje, pisanje, iskanje po kodi, preizkusi). Pomocniku delo dodeli SAMO, kadar oceni, da potrebuje pomocnika (obsezno delo ali posebne zunanje zmoznosti). Za samostojno delo brez lastnika uporabi grok-ozadje (tece v ozadju, v peskovniku in Linini kopiji). claude, opencode, agy, pi in grok odprejo okno terminala na namizju lastnika in delajo samo, ko je lastnik ob racunalniku. Lastnik vsak predlog potrdi; izid pride nazaj.",
+        opis: "Lina delo opravlja sama s svojimi orodji (branje, pisanje, iskanje po kodi, preizkusi). Pomocniku delo dodeli SAMO, kadar ji lastnik to IZRECNO naroci (omeni agenta ali pomocnika); sicer to orodje zavrne klic. Za samostojno delo brez lastnika uporabi grok-ozadje (tece v ozadju, v peskovniku in Linini kopiji). claude, opencode, agy, pi in grok odprejo okno terminala na namizju lastnika in delajo samo, ko je lastnik ob racunalniku. Lastnik vsak predlog potrdi; izid pride nazaj.",
         parametri: {
           type: "object",
           properties: { mapa: { type: "string", maxLength: 500 }, naloga: { type: "string", maxLength: NAJVEC_ZNAKOV_NALOGE_LINE }, agent: { type: "string", enum: ["claude", "opencode", "agy", "pi", "grok", "grok-ozadje"] } },
           required: ["mapa", "naloga"],
         },
       },
-      izvedi: async (a) => {
+      izvedi: async (a, k) => {
+        if (d.lastnikDovoliPomocnika && !(await d.lastnikDovoliPomocnika(k?.nalogaId).catch(() => false))) {
+          return { ok: false, napaka: SPOROCILO_SAMOSTOJNO };
+        }
         const p = await d.predlagajPomocniku(String(a.mapa), String(a.naloga), typeof a.agent === "string" ? a.agent : "claude");
         return p ? { caka: "pomocnik", nalogaId: p.id } : { ok: false, napaka: "Predlog naloge pomocniku ni bil sprejet (mapa, agent ali besedilo)." };
       },
@@ -592,9 +596,18 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     const z = await predlagajClaudeNalogo(dir, m, b, {}, new Date(zdaj()), { agent, brezDovoljenjaPodobnih: true });
     return z ? { id: z.id } : null;
   });
+  // Lina dela sama: pomocnika sme poklicati samo, ce ga je lastnik izrecno omenil (cilj naloge ali njegovi odgovori)
+  const lastnikDovoliPomocnika = async (nalogaId: string | undefined): Promise<boolean> => {
+    if (!nalogaId || !/^o-[a-f0-9]{16}$/.test(nalogaId)) return false;
+    const s = await readJsonFile<{ cilj?: unknown; sporocila?: { vloga?: unknown; besedilo?: unknown; odLastnika?: unknown }[] }>(mapa, `${nalogaId}.json`).catch(() => null);
+    if (!s) return false;
+    if (typeof s.cilj === "string" && lastnikZahtevaZunanjegaAgenta(s.cilj)) return true;
+    // lastnikov odgovor na vprasaj_lastnika (ne odgovor z naprave) prav tako lahko izrecno naroci pomocnika
+    return (s.sporocila ?? []).some((m) => m.vloga === "uporabnik" && typeof m.besedilo === "string" && m.besedilo.startsWith(ODGOVOR_LASTNIKA) && lastnikZahtevaZunanjegaAgenta(m.besedilo.slice(ODGOVOR_LASTNIKA.length)));
+  };
   const sprostiKernel = o.sprostiKernel ?? ((id: string) => sprostiKernelNaloge(dir, id));
   const izidPomocnikaBeri = o.izidPomocnika ?? (async (id: string) => (await import("./claude-naloge.server.ts")).izidNalogePomocnika(dir, id));
-  const register: RegisterOrodij = ustvariRegister([...vgrajenaOrodja({ predlagajPomocniku }), ...(o.orodja ?? [])]);
+  const register: RegisterOrodij = ustvariRegister([...vgrajenaOrodja({ predlagajPomocniku, lastnikDovoliPomocnika }), ...(o.orodja ?? [])]);
   // NALOGA-65: register za preverbo povrnitve razlicice vescine (ukaz lastnika ucenje-povrni)
   orodjaUcenjaPoKorenu.set(resolveDataDir(dir), { register: new Set(register.keys()), zahtevaPotrditev: new Set([...register.values()].filter((x) => x.razred !== "branje").map((x) => x.definicija.ime)) });
   const definicije = [...register.values()].map((x) => x.definicija);

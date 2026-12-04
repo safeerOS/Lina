@@ -259,7 +259,9 @@ class ZapiskiShramba(private val context: Context) {
     @Synchronized fun beri(): List<Zapisek> {
         val surovo = prefs().getString(ZAPISKI, null) ?: return emptyList()
         zapiskiIzJsona(surovo)?.let { return it }
-        if (!prefs().contains(ZAPISKI_POSKODOVANI)) prefs().edit().putString(ZAPISKI_POSKODOVANI, surovo).apply()
+        // vsak razlicen poskodovan zapis dobi svojo kopijo
+        val kopija = if (prefs().getString(ZAPISKI_POSKODOVANI, surovo) == surovo) ZAPISKI_POSKODOVANI else ZAPISKI_POSKODOVANI + "_" + surovo.hashCode()
+        if (!prefs().contains(kopija)) prefs().edit().putString(kopija, surovo).apply()
         return emptyList()
     }
 

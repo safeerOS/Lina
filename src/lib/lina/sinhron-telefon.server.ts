@@ -428,6 +428,9 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
           try {
             znan.k = sPrepisom(brez, k as unknown as Record<string, unknown>);
             dopolnjeni.push({ prej, k: znan.k });
+            // nova revizija: dopolnjen prepis dobijo tudi druge naprave
+            st.rev += 1;
+            znan.rev = st.rev;
             sprememba = true;
           } catch {
             // obstojeci zapis je ze sam prevelik: ostane brez prepisa

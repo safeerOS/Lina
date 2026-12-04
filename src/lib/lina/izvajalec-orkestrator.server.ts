@@ -80,7 +80,15 @@ export class IzvajalecOrkestrator implements Izvajalec {
       naDogodek({ vrsta: "odobritev", zahtevaId: vprasanjeId, orodje, opis, predogled, zgostitev: zg });
     };
 
+    let vTeku = false;
+    let koncan = false;
     const opazuj = async () => {
+      // en poizvedovalni krog naenkrat in izid samo enkrat
+      if (vTeku || koncan) return;
+      vTeku = true;
+      try { await opazujEnkrat(); } finally { vTeku = false; }
+    };
+    const opazujEnkrat = async () => {
       if (zapis.ustavljeno) return;
       const stanje: StanjeNaloge | null = await o.preberi(s.id).catch(() => null);
       if (!stanje) return;
@@ -135,6 +143,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
 
       if (stanje.faza === "koncano" || stanje.faza === "ustavljeno" || stanje.faza === "napaka") {
         if (zapis.casovnik) clearInterval(zapis.casovnik);
+        koncan = true;
         const ok = stanje.faza === "koncano";
         const zadnjaNapaka = [...stanje.dogodki].reverse().find((d) => d.vrsta === "napaka" && d.besedilo)?.besedilo;
         const razlog = stanje.razlog && stanje.razlog !== stanje.faza ? ` (${stanje.razlog})` : "";

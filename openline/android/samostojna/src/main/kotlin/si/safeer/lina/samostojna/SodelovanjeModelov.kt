@@ -48,7 +48,7 @@ class SodelujociOdjemalec(
     private val drugiZunanji: () -> Pair<String, PonudnikOdjemalec>? = { null },
 ) : PonudnikOdjemalec, NalogaObrata {
     private val ZAHTEVNA_NALOGA_RE = Regex(
-        """\b(na[cč]rt|arhitektur|primerjaj|analiziraj|preveri\s+kodo|popravi\s+napak|optimiziraj|strategij|architecture|compare|analyze|review\s+code|optimize)\b""",
+        """\b(na[cč]rt|arhitektur|primerjaj|analiziraj|preveri\s+kodo|popravi\s+napak|optimiziraj|strategij|architecture|compare|analyze|review\s+code|optimize)""", // brez koncnega \b: koreni naj ujamejo sklone
         RegexOption.IGNORE_CASE,
     )
 
