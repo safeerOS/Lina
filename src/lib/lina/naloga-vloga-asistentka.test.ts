@@ -11,7 +11,7 @@ test("navodilo: Lina je tajnica, AI asistentka, vodja projektov in sodelavka", (
 });
 
 test("navodilo: ukazi drugim agentom na računalniku, a brez trditve, ki je program ne potrdi", () => {
-  assert.match(NAVODILO_ASISTENTA, /Drugim agentom, nameščenim na računalniku lastnika \(Claude Code, Antigravity, Grok, Codex\)/);
+  assert.match(NAVODILO_ASISTENTA, /Drugim agentom, nameščenim na računalniku in telefonu lastnika \(Claude Code, Antigravity, Gemini, Grok, Codex, OpenCode\)/);
   assert.match(NAVODILO_ASISTENTA, /Ukaz agentu pošlje program/);
   assert.match(NAVODILO_ASISTENTA, /dokler tega ne sporoči program: do takrat povej, da si jo zapisala/);
   assert.doesNotMatch(NAVODILO_ASISTENTA, /ker tega še ne znaš/);

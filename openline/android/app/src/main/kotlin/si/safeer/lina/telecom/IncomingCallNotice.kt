@@ -71,6 +71,12 @@ object IncomingCallNotice {
     }
 
     fun cancelAll(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
         for (entry in CallRegistry.snapshot()) cancel(context, entry.callId)
+        manager?.activeNotifications?.forEach {
+            if (it.id == NOTIFICATION_ID && it.notification?.channelId == CHANNEL) {
+                manager.cancel(it.tag, NOTIFICATION_ID)
+            }
+        }
     }
 }

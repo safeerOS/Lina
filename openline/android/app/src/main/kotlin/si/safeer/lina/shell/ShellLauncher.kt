@@ -113,10 +113,23 @@ object ShellLauncher {
         return ShellCleanup.wipeStopped(still)
     }
 
+    private fun localGatewayParams(context: Context): Triple<String, String, String> {
+        val localPrehod = si.safeer.lina.telecom.LokalniPrehodUpravljalnik.prehod ?: return Triple("", "", "")
+        val localPortStr = localPrehod.getPort().takeIf { it > 0 }?.toString() ?: ""
+        if (localPortStr.isEmpty()) return Triple("", "", "")
+        val localCert = si.safeer.lina.telecom.LokalniPrehodUpravljalnik.getCertFingerprint()
+        val localToken = context.getSharedPreferences("lokalni_prehod", Context.MODE_PRIVATE).getString("zeton", "") ?: ""
+        return Triple(localPortStr, localCert, localToken)
+    }
+
     private fun launch(context: Context, justPaired: Boolean): Result {
         val client = ShellClient(context)
         val config = GatewayConfigStore(context).load()
-        val signature = ShellAuth.configSignature(client.version, config.wsUrl, config.certSha256, config.deviceToken)
+        val (initLocalPort, initLocalCert, initLocalToken) = localGatewayParams(context)
+        val signature = ShellAuth.configSignature(
+            client.version, config.wsUrl, config.certSha256, config.deviceToken,
+            initLocalPort, initLocalCert, initLocalToken,
+        )
         var busySeen = 0
         while (true) {
             val probe = client.probe(signature)
@@ -157,10 +170,7 @@ object ShellLauncher {
             releaseHeld()
             client.rotateToken()
             val fresh = GatewayConfigStore(context).load()
-            val localPrehod = si.safeer.lina.telecom.LokalniPrehodUpravljalnik.prehod
-            val localPortStr = localPrehod?.getPort()?.toString() ?: ""
-            val localCert = if (localPrehod != null) si.safeer.lina.telecom.LokalniPrehodUpravljalnik.getCertFingerprint() else ""
-            val localToken = if (localPrehod != null) context.getSharedPreferences("lokalni_prehod", Context.MODE_PRIVATE).getString("zeton", "") ?: "" else ""
+            val (localPortStr, localCert, localToken) = localGatewayParams(context)
             val launch = client.launchConfig(
                 mediaUrl = fresh.wsUrl,
                 certSha256 = fresh.certSha256,

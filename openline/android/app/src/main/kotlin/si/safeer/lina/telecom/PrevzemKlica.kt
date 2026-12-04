@@ -26,8 +26,8 @@ object PrevzemKlica {
                 }
             }.start()
         }
-        // Mikrofon odutisamo le, ce ni drugega Lininega klica (UtisanMikrofon je skupen).
-        if (!drugiLinin) UtisanMikrofon.odutisaj(sila = true)
+        // Mikrofon odutisamo le, ce ni drugega Lininega klica (MicMutePolicy + UtisanMikrofon).
+        UtisanMikrofon.odutisajObPrevzemu(UtisanMikrofon.sluzba, callId)
         CallAudioBridge.onCallEnded(callId)
         GatewayRuntime.notifyCallEnded(callId)
     }

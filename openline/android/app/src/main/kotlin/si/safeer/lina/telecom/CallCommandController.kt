@@ -49,6 +49,7 @@ class CallCommandController(context: Context) {
                 CallAudioBridge.onCallEnded(command.callId)
                 GatewayRuntime.notifyCallEnded(command.callId)
             }
+            UtisanMikrofon.odutisajObPrevzemu(appContext, command.callId)
         }
         if (remote) execute(command) else perform(command)
     } catch (_: SecurityException) {
@@ -97,7 +98,10 @@ class CallCommandController(context: Context) {
         if (!LinaCallGate.beginAnswer(command.callId)) return Result(false, "call_controlled_locally")
 
         val result = try {
-            if (LinaCallGate.isManual(command.callId)) Result(false, "call_controlled_locally") else perform(command)
+            if (LinaCallGate.isManual(command.callId)) Result(false, "call_controlled_locally") else {
+                UtisanMikrofon.utisaj(appContext, "mikrofon telefona utisan za oddaljeni Linin ANSWER ${command.callId}")
+                perform(command)
+            }
         } catch (error: Exception) {
             LinaCallGate.finishAnswer(command.callId, success = false)
             throw error

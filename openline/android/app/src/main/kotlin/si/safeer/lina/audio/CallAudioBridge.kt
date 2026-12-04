@@ -82,6 +82,12 @@ object CallAudioBridge {
         lease.scheduleWithFixedDelay({ driver.post(CaptureMachine.Event.LeaseDue) }, 3, 3, TimeUnit.SECONDS)
     }
 
+    /** Uskladi tekoco lupino, ko se lokalni prehod med delovanjem vklopi ali ustavi. */
+    fun syncShell(context: Context) {
+        if (appContext == null) return
+        prep.execute { ShellLauncher.ensureRunning(context.applicationContext) }
+    }
+
     /** Blocking (local socket); call off the main thread. */
     fun status(context: Context): Status = when {
         ShellClient(context).isRunning() -> Status.READY

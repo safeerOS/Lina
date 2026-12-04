@@ -23,9 +23,10 @@ class GatewayApplication : Application() {
         // Lastnik: nikoli posnetek zvoka. Posnetki Lininega izhoda iz 0.2.13 (files/lina_zvok/zajem) se izbrisejo; napaka ne ustavi zagona (0214 A4).
         val files = filesDir
         Thread({ runCatching { si.safeer.lina.samostojna.izbrisiStarePosnetkeZvoka(files) } }, "lina-pocisti-zvok").start()
-        CallAudioBridge.initialize(this)
         LinaCallGate.setManualListener { GatewayRuntime.forgetCall(it) }
+        // Najprej GatewayRuntime (zazene LokalniPrehod na stalnih vratih te seje), nato CallAudioBridge (lupina vidi localPort).
         GatewayRuntime.initialize(this)
+        CallAudioBridge.initialize(this)
         GatewayConnectionService.start(this)
     }
 }

@@ -1,5 +1,6 @@
 package si.safeer.lina.telecom
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
@@ -22,6 +23,7 @@ import si.safeer.lina.protocol.IncomingCallAlert
 import si.safeer.lina.protocol.EmergencyNote
 import si.safeer.lina.protocol.LineCall
 import si.safeer.lina.protocol.LineRecheck
+import si.safeer.lina.protocol.MicMutePolicy
 import si.safeer.lina.protocol.SecondCallPolicy
 import si.safeer.lina.protocol.CallAudioAction
 import si.safeer.lina.protocol.CallAudioPolicy
@@ -134,9 +136,10 @@ class GatewayInCallService : InCallService() {
     init {
         // Po uspesnem answer je klic ze lahko ACTIVE. Zvok se sprozi sele, ko je owned.
         LinaCallGate.setOwnedListener { callId ->
-            // Glavna nit: najprej zavrni klice, ki ze zvonijo (N13-2), sele nato oceni linijo.
+            // Glavna nit: najprej zavrni klice, ki ze zvonijo (N13-2), uskladi utisanje mikrofona, sele nato oceni linijo.
             linaPrevzelaOb = SystemClock.elapsedRealtime()
             handler.post {
+                UtisanMikrofon.uskladi(this)
                 rejectRingingOthers(callId)
                 CallRegistry.get(callId)?.let { syncCallAudio(callId, it) }
             }
@@ -147,10 +150,12 @@ class GatewayInCallService : InCallService() {
     override fun onCreate() {
         super.onCreate()
         UtisanMikrofon.sluzba = this
+        UtisanMikrofon.sistemskoUtisan = null
     }
 
     override fun onDestroy() {
         UtisanMikrofon.sluzba = null
+        UtisanMikrofon.sistemskoUtisan = null
         CallAudioBridge.clearLineRecheck(lineRecheck)
         LinaCallGate.setOwnedListener(null)
         super.onDestroy()
@@ -199,8 +204,8 @@ class GatewayInCallService : InCallService() {
             }
             // samostojni klic: pocisti prehod in zapisi zapis klica
             if (lokalniKlici.remove(callId)) LokalniKrmilnik(this).emitCallRemoved(callId, call)
-            if (linaOwned) UtisanMikrofon.odutisaj()
             LinaCallGate.clear(callId)
+            UtisanMikrofon.uskladiPoOdstranitvi(this, bilaLina = linaOwned || linaAnnounced)
         }
         CallRegistry.remove(call)
         super.onCallRemoved(call)
@@ -301,6 +306,9 @@ class GatewayInCallService : InCallService() {
         if (CallLifecycle.publishWhileAnnounced(LinaCallGate.isAnnounced(callId))) {
             GatewayRuntime.emitCallState(callId, call)
         }
+        if (phase == TakeoverPhase.ACTIVE) {
+            UtisanMikrofon.uskladi(this)
+        }
         syncCallAudio(callId, call)
         // N13-2: tuj klic, ki zvoni in ni zavrnjen, zasede linijo Lininemu klicu (politika ga zanj ne vidi).
         if (phase == TakeoverPhase.RINGING && !LinaCallGate.isOwned(callId)) resyncOwnedCalls()
@@ -328,13 +336,11 @@ class GatewayInCallService : InCallService() {
                         return@post
                     }
                     LinaCallGate.announce(callId)
-                    
+                    // Lastnik 22. 11. in 4. 12. 2026: mikrofon telefona je pri Lininem klicu izklopljen v OBEH poteh (samostojno in racunalnik);
+                    // vklopljen je le, ko uporabnik klic sprejme ali prevzame sam. Izklop: lina_zvok/utisaj_mikrofon = false.
+                    UtisanMikrofon.utisaj(this, "mikrofon telefona utisan za Linin klic $callId ($pot)")
+
                     if (pot == si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO) {
-                        // Lastnik 22. 11. 2026: mikrofon telefona je pri Lininem klicu izklopljen (klicatelj ne sliši okolice, Lino ne moti šum);
-                        // vklopljen je le, ko uporabnik klic dvigne sam. Izklop: lina_zvok/utisaj_mikrofon = false.
-                        if (getSharedPreferences("lina_zvok", MODE_PRIVATE).getBoolean("utisaj_mikrofon", true)) {
-                            runCatching { setMuted(true); UtisanMikrofon.utisano = true; Log.i(TAG, "mikrofon telefona utisan za Linin klic $callId") }
-                        }
                         lokalniKlici += callId
                         LokalniKrmilnik(this).emitCallAdded(callId, still)
                     } else {
@@ -473,6 +479,8 @@ class GatewayInCallService : InCallService() {
 
     override fun onCallAudioStateChanged(audioState: CallAudioState) {
         super.onCallAudioStateChanged(audioState)
+        // Samsung Telecom ob call.answer() sam odklopi mikrofon (~10 ms po ANSWER): znova utisamo, dokler je klic Linin.
+        UtisanMikrofon.obSpremembiZvoka(this, audioState.isMuted)
         val mask = audioState.supportedRouteMask
         val wiredOrBt = (mask and (CallAudioState.ROUTE_BLUETOOTH or CallAudioState.ROUTE_WIRED_HEADSET)) != 0
         val car = (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_CAR
@@ -525,6 +533,58 @@ class GatewayInCallService : InCallService() {
 object UtisanMikrofon {
     @Volatile var sluzba: InCallService? = null
     @Volatile var utisano = false
+    @Volatile var sistemskoUtisan: Boolean? = null
+
+    fun dovoljiUtisanje(context: Context): Boolean =
+        context.applicationContext.getSharedPreferences("lina_zvok", Context.MODE_PRIVATE)
+            .getBoolean("utisaj_mikrofon", true)
+
+    fun posnetekKlicev(): List<MicMutePolicy.CallState> =
+        CallRegistry.snapshot().map { entry ->
+            MicMutePolicy.CallState(
+                callId = entry.callId,
+                ownedByLina = LinaCallGate.isOwned(entry.callId),
+                announcedByLina = LinaCallGate.isAnnounced(entry.callId),
+                answeringByLina = LinaCallGate.isAnswering(entry.callId),
+                manual = LinaCallGate.isManual(entry.callId),
+                phase = TelecomPhase.phase(CallRegistry.androidState(entry.call)),
+            )
+        }
+
+    fun utisaj(context: Context, razlog: String? = null) {
+        if (!dovoljiUtisanje(context)) return
+        runCatching {
+            sluzba?.setMuted(true)
+            utisano = true
+            if (razlog != null) Log.i("GatewayInCallService", razlog)
+        }
+    }
+
+    fun obSpremembiZvoka(context: Context, systemMuted: Boolean) {
+        sistemskoUtisan = systemMuted
+        if (MicMutePolicy.enforceOnAudioStateChanged(systemMuted, posnetekKlicev(), dovoljiUtisanje(context))) {
+            utisaj(context, "mikrofon ponovno utisan (Telecom odklopil med Lininim klicem)")
+        }
+    }
+
+    fun uskladi(context: Context) {
+        if (MicMutePolicy.shouldMute(posnetekKlicev(), dovoljiUtisanje(context))) {
+            if (sistemskoUtisan != true || !utisano) utisaj(context)
+        }
+    }
+
+    fun odutisajObPrevzemu(context: Context?, callId: String) {
+        val dovolji = context?.let(::dovoljiUtisanje) ?: true
+        if (MicMutePolicy.shouldUnmuteOnManualControl(posnetekKlicev(), callId, dovolji)) {
+            odutisaj(sila = true)
+        }
+    }
+
+    fun uskladiPoOdstranitvi(context: Context, bilaLina: Boolean) {
+        if (!MicMutePolicy.shouldMute(posnetekKlicev(), dovoljiUtisanje(context))) {
+            odutisaj(sila = bilaLina)
+        }
+    }
 
     /** [sila]: ob prevzemu klica se mikrofon vklopi vedno, tudi ce zastavica ni bila nastavljena (uporabnik mora biti slišen). */
     fun odutisaj(sila: Boolean = false) {

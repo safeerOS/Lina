@@ -96,24 +96,28 @@ function porocilo(mapa: string, id: string, mtime: Date) {
 }
 
 describe("agenti: seznam in argv (preverjeno z --help 24. 11. 2026)", () => {
-  it("dovoljeni agenti so natanko claude, agy, opencode, kimi, pi, grok (freebuff odstranjen)", () => {
-    assert.deepEqual([...AGENTI], ["claude", "agy", "opencode", "kimi", "pi", "grok", "grok-ozadje"]); // naloga 59: grok v ozadju
+  it("dovoljeni agenti so natanko claude, agy, opencode, codex, gemini, aider, kimi, pi, grok, grok-ozadje", () => {
+    assert.deepEqual([...AGENTI], ["claude", "agy", "opencode", "codex", "gemini", "aider", "kimi", "pi", "grok", "grok-ozadje"]); // naloga 59: grok v ozadju
   });
 
-  it("argv za interaktivni zagon z zacetnim pozivom, tocno po --help; kimi nima zacetnega poziva", () => {
+  it("argv za interaktivni zagon z zacetnim pozivom, tocno po --help; kimi in aider nimata zacetnega poziva", () => {
     const p = pozivZaClaude("0123456789abcdef");
     assert.deepEqual(argvAgenta("claude", p), [p]);
     assert.deepEqual(argvAgenta("agy", p), ["--prompt-interactive", p]);
     assert.deepEqual(argvAgenta("opencode", p), ["--prompt", p]);
+    assert.deepEqual(argvAgenta("codex", p), [p]);
+    assert.deepEqual(argvAgenta("gemini", p), ["-i", p]);
     assert.deepEqual(argvAgenta("pi", p), [p]);
     assert.deepEqual(argvAgenta("grok", p), [p]);
+    assert.equal(argvAgenta("aider", p), null);
     assert.equal(argvAgenta("kimi", p), null);
     assert.equal(OPIS_AGENTOV.kimi.zacetniPoziv, false);
+    assert.equal(OPIS_AGENTOV.aider.zacetniPoziv, false);
   });
 
-  it("samo claude ima kanal (samodejni odgovor); opencode in agy imata omejene mape", () => {
+  it("samo claude ima kanal (samodejni odgovor); opencode, agy in gemini imata omejene mape", () => {
     assert.deepEqual(AGENTI.filter((a) => OPIS_AGENTOV[a].kanal), ["claude"]);
-    assert.deepEqual(AGENTI.filter((a) => OPIS_AGENTOV[a].omejeneMape), ["agy", "opencode"]);
+    assert.deepEqual(AGENTI.filter((a) => OPIS_AGENTOV[a].omejeneMape), ["agy", "opencode", "gemini"]);
   });
 
   it("stanje agentov: zaznan in preverjen, ni najden, ne deluje, grok brez prijave; preverba samo --version (in grok models)", async () => {
@@ -122,7 +126,7 @@ describe("agenti: seznam in argv (preverjeno z --help 24. 11. 2026)", () => {
     e.o.najdi = (x) => (x === "opencode" ? null : ["xterm", "bwrap", ...AGENTI].includes(x as never) ? `/usr/bin/${x}` : null);
     const s = await stanjeClaudeNalog(e.token, e.podatki, e.o, T0);
     const po = Object.fromEntries(s.agenti.map((a) => [a.id, a.stanje]));
-    assert.deepEqual(po, { claude: "pripravljen", agy: "pripravljen", opencode: "ni-najden", kimi: "pripravljen", pi: "ne-deluje", grok: "prijava", "grok-ozadje": "prijava" });
+    assert.deepEqual(po, { claude: "pripravljen", agy: "pripravljen", opencode: "ni-najden", codex: "pripravljen", gemini: "pripravljen", aider: "pripravljen", kimi: "pripravljen", pi: "ne-deluje", grok: "prijava", "grok-ozadje": "prijava" });
     // A4: pred --version agenta z omejenimi mapami se preveri peskovnik (bwrap ... -- /bin/sh -c :)
     assert.ok(p.klici.every((k) => / --version$/.test(k) || k === "grok models" || (k.startsWith("bwrap ") && k.endsWith(" -- /bin/sh -c :"))), p.klici.join(";"));
     assert.ok(p.klici.includes("grok models"));
@@ -604,7 +608,7 @@ describe("oznaka [[agent-naloga: ...]] v pogovoru", { concurrency: 1 }, () => {
 
   it("Lina samo PREDLAGA: nastane »caka« z agentom in pogojem; nic se ne zazene, dokler lastnik ne potrdi", async () => {
     const e = await okolje("oznaka");
-    const odgovor = await obdelajClaudeCode(e.podatki, `Pripravila sem. [[agent-naloga: pi | ${e.projekt} | zdaj | Dodaj preizkus.]]`, true, e.o);
+    const odgovor = await obdelajClaudeCode(e.podatki, `Pripravila sem. [[agent-naloga: pi | ${e.projekt} | zdaj | Dodaj preizkus.]]`, true, e.o, false, { lastnik: "Dodeli nalogo zunanjemu agentu pi" });
     assert.ok(!odgovor.includes("[[agent-naloga"));
     // predlog nastane s pravim casom (pogovor), zato tudi branje s pravim casom (sicer bi bil »potekel« glede na T0)
     const s = await stanjeClaudeNalog(e.token, e.podatki, e.o, new Date());
@@ -628,7 +632,7 @@ describe("oznaka [[agent-naloga: ...]] v pogovoru", { concurrency: 1 }, () => {
     // Simuliramo prazne podatke brez auth.json (ownerExists vrne false)
     const prazniPodatki = path.join(e.osnova, "prazni-podatki");
     mkdirSync(prazniPodatki, { recursive: true });
-    const odgovor = await obdelajClaudeCode(prazniPodatki, `Naloga. [[agent-naloga: agy | ${e.projekt} | zdaj | Naredi nekaj.]]`, true, e.o);
+    const odgovor = await obdelajClaudeCode(prazniPodatki, `Naloga. [[agent-naloga: agy | ${e.projekt} | zdaj | Naredi nekaj.]]`, true, e.o, false, { lastnik: "Naj Antigravity naredi nekaj" });
     assert.ok(odgovor.includes("v programu še nimate nastavljenega gesla lastnika. Najprej ga nastavite v Nastavitve > Geslo"));
   });
 
@@ -636,7 +640,7 @@ describe("oznaka [[agent-naloga: ...]] v pogovoru", { concurrency: 1 }, () => {
     const e = await okolje("skrita-mapa");
     const skritaPot = path.join(e.dom, ".skrita-mapa", "projekt");
     mkdirSync(skritaPot, { recursive: true });
-    const odgovor = await obdelajClaudeCode(e.podatki, `Naloga. [[agent-naloga: agy | ${skritaPot} | zdaj | Naredi nekaj.]]`, true, e.o);
+    const odgovor = await obdelajClaudeCode(e.podatki, `Naloga. [[agent-naloga: agy | ${skritaPot} | zdaj | Naredi nekaj.]]`, true, e.o, false, { lastnik: "Naj Antigravity naredi nekaj" });
     assert.ok(odgovor.includes("je v skriti mapi (vsebuje mapo s piko"));
   });
 });

@@ -66,7 +66,15 @@ object ShellServerMain {
                 .put("callId", engine.activeCallId().orEmpty())
                 .put(
                     "config",
-                    ShellAuth.configSignature(version, config.mediaUrl, config.certSha256, config.deviceToken),
+                    ShellAuth.configSignature(
+                        version,
+                        config.mediaUrl,
+                        config.certSha256,
+                        config.deviceToken,
+                        config.localPort,
+                        config.localCertSha256,
+                        config.localDeviceToken,
+                    ),
                 )
             "confirm" -> {
                 if (!ShellAuth.acceptConfirm(engine.activeCallId(), op["callId"])) {

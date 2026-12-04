@@ -60,10 +60,17 @@ object GatewayRuntime : si.safeer.lina.telecom.CallEventSink {
 
     fun checkLokalniPrehod() {
         val context = synchronized(lock) { appContext } ?: return
+        val wasRunning = si.safeer.lina.telecom.LokalniPrehodUpravljalnik.tece()
         if (si.safeer.lina.telecom.SamostojnaPripravljenost.imaNastavljenKljuc(context)) {
             si.safeer.lina.telecom.LokalniPrehodUpravljalnik.start(context)
+            if (!wasRunning && si.safeer.lina.telecom.LokalniPrehodUpravljalnik.tece()) {
+                si.safeer.lina.audio.CallAudioBridge.syncShell(context)
+            }
         } else {
             si.safeer.lina.telecom.LokalniPrehodUpravljalnik.ustavi()
+            if (wasRunning && !si.safeer.lina.telecom.LokalniPrehodUpravljalnik.tece()) {
+                si.safeer.lina.audio.CallAudioBridge.syncShell(context)
+            }
         }
     }
 

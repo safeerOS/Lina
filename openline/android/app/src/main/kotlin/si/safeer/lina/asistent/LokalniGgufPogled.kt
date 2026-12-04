@@ -36,6 +36,7 @@ class LokalniGgufPogled(private val a: Activity, vsebnik: LinearLayout) {
     private val stanjeMotorja = TextView(a, null, 0, R.style.Gw_Muted)
     private val seznam = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     private val vrataVnos = EditText(a, null, 0, R.style.Gw_Field).apply {
+        isFocusableInTouchMode = true
         inputType = InputType.TYPE_CLASS_NUMBER
         setText(LokalniGgufShramba.vrata(a).toString())
     }
