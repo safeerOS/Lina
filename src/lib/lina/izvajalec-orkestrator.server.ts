@@ -48,7 +48,8 @@ export class IzvajalecOrkestrator implements Izvajalec {
     if (preklicana?.()) throw new Error("Naloga je bila preklicana pred oddajo.");
 
     const o = orkestrator(this.root);
-    const s = await o.nova({ cilj: naloga.besedilo, tip: "programiranje" });
+    // Lina 0.2.26: za naloge s telefona zadosca ENO potrdilo lastnika (na telefonu ALI racunalniku) za celo nalogo
+    const s = await o.nova({ cilj: naloga.besedilo, tip: "programiranje", enojnaPotrditev: true });
 
     const zapis: AktivnaNalogaOrkestratorja = {
       orkestratorId: s.id,
@@ -84,11 +85,13 @@ export class IzvajalecOrkestrator implements Izvajalec {
       const stanje: StanjeNaloge | null = await o.preberi(s.id).catch(() => null);
       if (!stanje) return;
 
-      // Posreduj nove dogodke orkestratorja kot vmesna stanja
+      // Posreduj nove dogodke orkestratorja kot pregledna vmesna stanja (brez nizkonivojskega suma Klic modela / kernel_preberi)
       for (const d of stanje.dogodki) {
         if (d.st > zadnjiStDogodka) {
           zadnjiStDogodka = d.st;
-          if (d.vrsta === "nacrt" || d.vrsta === "vmesno" || d.vrsta === "izid-orodja" || d.vrsta === "korak-zacet") {
+          const jeSum = d.vrsta === "korak-zacet" && /^(?:Klic modela \d+|kernel_preberi|porocaj_vmesno|Naloga sprejeta\.)$/.test(d.besedilo.trim());
+          const jePraznoPorocilo = d.vrsta === "izid-orodja" && d.orodje === "porocaj_vmesno";
+          if (!jeSum && !jePraznoPorocilo && (d.vrsta === "nacrt" || d.vrsta === "vmesno" || d.vrsta === "napaka" || (d.vrsta === "korak-zacet" && d.besedilo.includes("potrdil")))) {
             naDogodek({ vrsta: "stanje", besedilo: d.besedilo });
           }
         }
@@ -120,7 +123,11 @@ export class IzvajalecOrkestrator implements Izvajalec {
       }
 
       if (stanje.faza !== zadnjaFaza) {
+        const prejsnjaFaza = zadnjaFaza;
         zadnjaFaza = stanje.faza;
+        if (prejsnjaFaza === "caka-potrditev" && stanje.faza === "tece") {
+          naDogodek({ vrsta: "stanje", besedilo: "Potrditev sprejeta — naloga teče samodejno do zaključka." });
+        }
         if (stanje.faza === "caka-lastnika" && stanje.cakanje?.vprasanje) {
           naDogodek({ vrsta: "stanje", besedilo: stanje.cakanje.vprasanje, tip: "vprasanje" });
         }
@@ -129,7 +136,11 @@ export class IzvajalecOrkestrator implements Izvajalec {
       if (stanje.faza === "koncano" || stanje.faza === "ustavljeno" || stanje.faza === "napaka") {
         if (zapis.casovnik) clearInterval(zapis.casovnik);
         const ok = stanje.faza === "koncano";
-        const besedilo = stanje.odgovor || (ok ? "Avtonomni cikel programiranja uspešno zaključen." : `Naloga zaključena: ${stanje.faza}. ${stanje.razlog ?? ""}`);
+        const zadnjaNapaka = [...stanje.dogodki].reverse().find((d) => d.vrsta === "napaka" && d.besedilo)?.besedilo;
+        const razlog = stanje.razlog && stanje.razlog !== stanje.faza ? ` (${stanje.razlog})` : "";
+        const besedilo = stanje.odgovor || (ok
+          ? "Avtonomni cikel programiranja uspešno zaključen."
+          : (zadnjaNapaka || `Naloga zaključena: ${stanje.faza}${razlog}.`));
         naDogodek({ vrsta: "izid", ok, besedilo });
         this.aktivne.delete(naloga.id);
       }

@@ -132,6 +132,9 @@ export type StanjeNaloge = {
   izhodiscaPrepisov?: Record<string, { velikost: number; vrstic: number; sha256: string }>;
   /** Naloga 53: vprasanje za primer vhod -> izhod (caka = vprasano, brez odgovora; dan = odgovor je v zgodovini). */
   primer?: "caka" | "dan";
+  /** Lina 0.2.26: ena potrditev lastnika (s telefona ali racunalnika) velja za vse nadaljnje varne korake te naloge. */
+  enojnaPotrditev?: boolean;
+  odobrenaNaloga?: boolean;
   okuzeno: boolean;
   /** Naloga 12 #3: stanje iz izdaje pred podpisom (selitev ob nadgradnji): samo branje, vsebina ni preverjena. */
   nepreverjeno?: boolean;
@@ -324,9 +327,33 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
         sporocilo: "Za programiranje izberite primerne možgane (Gemini, OpenRouter ali OmniRoute) v Nastavitvah.",
       };
     }
+    const zakrito = zakrijZaModel(sporocila);
+    if (pripet) return callProviderZOrodji(pripet, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
+    const nadaljevanje = sporocila.some((s) => s.vloga === "asistent");
+    // Ob rucno izbranem ponudniku (npr. OmniRoute 503) orkestrator v prvem obratu samodejno preklopi na naslednji delujoc
+    // dovoljeni ponudnik iz verige asistentke (npr. Vertex/Gemini ali OpenRouter), namesto da takoj pade na prvem 503.
+    if (!nadaljevanje && !izbrani) {
+      const { verigaAsistentke } = await import("./preklop-ponudnikov.server.ts");
+      const vsi = await verigaAsistentke(dir, brain, { zaupno: true }).catch(() => [brain]);
+      const kandidati = [brain, ...vsi.filter((k) => k.provider !== brain.provider || k.model !== brain.model)]
+        .filter((k) => DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(k.provider));
+      let zadnji: Awaited<ReturnType<typeof callProviderZOrodji>> | null = null;
+      for (const k of kandidati) {
+        const res = await callProviderZOrodji(k, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
+        if (res.ok) {
+          pripet = k;
+          uc?.naMozgane(`${k.provider}|${k.model}`);
+          return res;
+        }
+        zadnji = res;
+        if (res.vzrok === "meja-porabe") return res;
+      }
+      if (zadnji) return zadnji;
+    }
+    pripet = brain;
     uc?.naMozgane(`${brain.provider}|${brain.model}`);
     // naloga 41: callProviderZOrodji nima izhodnega filtra (callProvider ga ima) - skrivnosti ne gredo v oblak
-    return callProviderZOrodji(brain, zakrijZaModel(sporocila), orodja, { ...moznosti, vsebinaKlica: false });
+    return callProviderZOrodji(brain, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
   };
 }
 
@@ -388,7 +415,7 @@ function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestrat
 // --- orkestrator ----------------------------------------------------------------------------------------------------
 
 export type Orkestrator = {
-  nova(v: { cilj: unknown; tip?: unknown; proracun?: unknown }): Promise<StanjeNaloge>;
+  nova(v: { cilj: unknown; tip?: unknown; proracun?: unknown; enojnaPotrditev?: boolean }): Promise<StanjeNaloge>;
   /** Pozene zanko naloge do konca ali do cakanja; vrne stanje. */
   teci(id: string): Promise<StanjeNaloge>;
   ustavi(id: string, razlog?: "preklic" | "izklopljeno"): Promise<StanjeNaloge>;
@@ -905,7 +932,12 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       s.cakanje = null;
       s.faza = "tece";
       if (odg.dovoli) {
-        dogodek(s, "korak-zacet", `Lastnik je potrdil ${k.ime}.`, { orodje: k.ime, klicId: k.id });
+        if (s.enojnaPotrditev && !s.okuzeno) {
+          s.odobrenaNaloga = true;
+          dogodek(s, "korak-zacet", `Lastnik je potrdil ${k.ime} (velja za celo nalogo brez dodatnih vprašanj).`, { orodje: k.ime, klicId: k.id });
+        } else {
+          dogodek(s, "korak-zacet", `Lastnik je potrdil ${k.ime}.`, { orodje: k.ime, klicId: k.id });
+        }
         k.zacet = true;
         potrjeniVProcesu.add(kljucPotrditve(s, k));
         await zapisi(s);
@@ -1130,14 +1162,18 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       opozorilaVprasanj.delete(kljucPotrditve(s, k));
       if (potrjeno && zavezaVprasa && (prikazano ?? "") !== vrata!.besedilo) potrjeno = false;
       const zDiska = !odprtiVProcesu.has(kljucPotrditve(s, k)) && orodje.razred !== "branje";
+      // Lina 0.2.26: po enkratni potrditvi lastnika za nalogo (s telefona ali racunalnika) nadaljnji nenevarni koraki tecejo brez ponovnih vprasanj.
+      if (!potrjeno && s.enojnaPotrditev && s.odobrenaNaloga && !s.okuzeno && !zavezaVprasa && !zDiska && !BREZ_ODLOGA.has(k.ime)) {
+        potrjeno = true;
+      }
       // naloga 40: potrditev po argumentih (pravilo, ne izvedba); napaka pravila = vprasaj lastnika
       const poArgumentih = !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti, { nalogaId: s.id, imaPodatke: imaPodatke(s) }).catch(() => true) : undefined;
       if (!potrjeno && (zDiska || zavezaVprasa || zahtevaPotrditev(orodje, s.okuzeno, imaPodatke(s), imaZasebne(s), poArgumentih, nezaupanoPoLastniku(s)))) {
         // naloga 49 (tocka 1): korak, odprt v tem procesu, se odlozi - vprasanje gre lastniku, naloga nadaljuje z drugimi koraki.
         // Klic z diska (zDiska), orodja, ki sama cakajo, in nad mejo odlozenih: naloga caka kot prej.
         const odlozeni = s.odlozeni ?? [];
-        // slepi pregled 49 #4: okuzena naloga (zaznan vbrizg) se ob tveganem koraku ustavi kot prej - z okuzenim kontekstom ne dela naprej
-        if (!zDiska && !s.okuzeno && !zavezaVprasa && !BREZ_ODLOGA.has(k.ime)) {
+        // slepi pregled 49 #4 + 0.2.26: pri enojnaPotrditev se ustavi takoj na ENEM vprasanju (ne kopici 19 odlozenih klicev in ne kuri zetonov)
+        if (!s.enojnaPotrditev && !zDiska && !s.okuzeno && !zavezaVprasa && !BREZ_ODLOGA.has(k.ime)) {
           const isti = odlozeni.find((e) => odtisKlica(e.klic.ime, e.klic.argumenti) === odtis);
           if (isti || odlozeni.length < NAJVEC_ODLOZENIH) {
             if (!isti) s.odlozeni = [...odlozeni, { klic: { id: k.id, ime: k.ime, argumenti: k.argumenti }, vprasanjeId: zastaviOdlozen(s, k) }];
@@ -1499,6 +1535,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         id: `o-${randomBytes(8).toString("hex")}`, cilj, tip, faza: "tece", razlog: null, odgovor: null, ocena: null,
         sporocila: [{ vloga: "uporabnik", besedilo: `NALOGA LASTNIKA:\n${cilj}${pravila.dodatek}` }], odprti: [], cakanje: null, dogodki: [], stDogodka: 0, koraki: 0,
         poraba: { vhod: 0, izhod: 0, klici: 0, ocenjeno: false }, casMs: 0, proracun: normirajProracun(v.proracun), ponovitve: {}, okuzeno: false,
+        ...(v.enojnaPotrditev ? { enojnaPotrditev: true } : {}),
         ucenje: ucenje !== null, enoteUcenja: [], cilja: zacetnoStanje(), samopregledov: 0, gesloObZacetku: await imaGeslo().catch(() => false),
         delovalo: [], ni: [], zacetek: iso(), posodobljeno: iso(),
       };
@@ -1797,7 +1834,7 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
   if (u.vrsta === "nova") {
     // NALOGA-76: med »Ustavi vse« nove naloge ne zacne (nadaljuje samo lastnik v Avtonomiji)
     if (await ustavljenoVse(root)) throw new OrkestratorNapaka("izklopljeno");
-    const s = await o.nova({ cilj: u.cilj, tip: u.tip });
+    const s = await o.nova({ cilj: u.cilj, tip: u.tip, enojnaPotrditev: true });
     void o.teci(s.id).catch(() => undefined);
   } else if (u.vrsta === "ustavi") {
     await o.ustavi(id);
