@@ -169,3 +169,40 @@ describe("OpenBot / OpenDuet delavnica", () => {
     }
   });
 });
+
+describe("Neomejeni koraki in nacin Turbo", () => {
+  it("samostojna naloga brez izrecne meje nima omejitve korakov; izrecna meja ostane", async () => {
+    const { normirajProracun, presezenaMeja } = await import("./orkestrator.ts");
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-turbo-"));
+    try {
+      const o = orkestrator(dir);
+      const s = await o.nova({ cilj: "Dolga naloga brez meje" });
+      assert.equal(s.proracun.najvecKorakov, 0);
+      assert.equal(presezenaMeja(s.proracun, { vhod: 0, izhod: 0, klici: 0, ocenjeno: false }, 0, 100000), null);
+      assert.equal(normirajProracun({ najvecKorakov: 3 }).najvecKorakov, 3);
+      const z = await o.nova({ cilj: "Z mejo", proracun: { najvecKorakov: 5 } });
+      assert.equal(z.proracun.najvecKorakov, 5);
+      await o.ustavi(s.id).catch(() => undefined);
+      await o.ustavi(z.id).catch(() => undefined);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("Turbo se privzeto vklopi ob zagonu, ga lastnik izklopi in stanje to pove", async () => {
+    const { jeTurboVklopljen, zagonPrivzetoTurbo } = await import("./orkestrator.server.ts");
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-turbo2-"));
+    try {
+      const token = await setupOwner("geslo-turbo-1234", dir);
+      assert.equal(await jeTurboVklopljen(dir), false);
+      await zagonPrivzetoTurbo(dir);
+      assert.equal(await jeTurboVklopljen(dir), true);
+      const st = await ukazOrkestratorja(token, { vrsta: "turbo", vklop: false }, dir, true);
+      assert.equal(st.turbo, false);
+      await zagonPrivzetoTurbo(dir);
+      assert.equal(await jeTurboVklopljen(dir), false, "izrecen izklop ostane");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

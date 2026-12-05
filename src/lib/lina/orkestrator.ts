@@ -219,6 +219,11 @@ export function normirajProracun(v: unknown): Proracun {
   const p = { ...PRIVZETI_PRORACUN };
   for (const k of Object.keys(p) as Array<keyof Proracun>) {
     const x = o[k];
+    // najvecKorakov === 0 pomeni neomejeno stevilo korakov v samostojnem nacrtu
+    if (k === "najvecKorakov" && x === 0) {
+      p[k] = 0;
+      continue;
+    }
     if (typeof x === "number" && Number.isFinite(x) && x >= 1) p[k] = Math.min(STROPI[k], Math.floor(x));
   }
   return p;
@@ -244,7 +249,7 @@ export function proracunKroga(p: Proracun, krog: number): Proracun {
 }
 
 export function presezenaMeja(p: Proracun, poraba: Poraba, casMs: number, koraki: number): RazlogUstavitve | null {
-  if (koraki >= p.najvecKorakov) return "koraki";
+  if (p.najvecKorakov > 0 && koraki >= p.najvecKorakov) return "koraki";
   if (poraba.vhod + poraba.izhod >= p.najvecZetonov) return "zetoni";
   if (casMs >= p.rokMs) return "cas";
   return null;

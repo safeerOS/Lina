@@ -109,6 +109,10 @@ export function OrkestratorKartica({
       <h3><Ikona ime="racunalnik" /> {naslov ?? t("orkNaslov")}</h3>
       <p className="text-sm text-[var(--color-moss)]">{opis ?? (st.vklopljen ? t("orkNamig") : t("orkIzklopljeno"))}</p>
       {st.indeksObnovljen ? <p role="note" className="mt-2 text-sm text-[var(--color-signal)]">{t("orkIndeksObnovljen")}</p> : null}
+      <label className="mt-2 flex cursor-pointer items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-0.5 h-4 w-4" checked={st.turbo} disabled={zaposlen} onChange={(e) => void ukaz({ vrsta: "turbo", vklop: e.target.checked })} />
+        <span><strong>{t2("turboNaslov")}</strong> — <span className="text-[var(--color-moss)]">{t2("turboOpis")}</span></span>
+      </label>
       {st.vklopljen && !brezObrazca ? (
         <>
           <form
@@ -246,7 +250,7 @@ function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUk
         <span className="text-xs text-[var(--color-moss)]">{n.faza === "caka-lastnika" ? t2("orkCakaLastnika") : t(`orkF${n.faza}` as Beseda)}</span>
       </div>
       <p className="mt-1 text-xs text-[var(--color-moss)]">
-        {datumInUra(new Date(n.zacetek))} · {t("orkKoraki")}: {n.koraki}/{n.proracun.najvecKorakov} · {t("orkPoraba")}: {n.poraba.vhod + n.poraba.izhod} {t("orkZetonov")}
+        {datumInUra(new Date(n.zacetek))} · {t("orkKoraki")}: {n.koraki}/{n.proracun.najvecKorakov > 0 ? n.proracun.najvecKorakov : "∞"} · {t("orkPoraba")}: {n.poraba.vhod + n.poraba.izhod} {t("orkZetonov")}
         {n.poraba.ocenjeno ? ` (${t("orkOcena")})` : ""}
       </p>
       {deli.length >= 2 ? (

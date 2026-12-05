@@ -201,6 +201,8 @@ export type NastavitveOrkestratorja = {
   najprejPreizkus?: boolean;
   /** Naloga 53 (privzeto vklopljeno): programerska naloga brez primera - Lina enkrat vprasa za primer vhod -> izhod. */
   primerVhodIzhod?: boolean;
+  /** Antigravity Turbo nacin: nenevarni koraki pisanja/preizkusov/ukazov tecejo samodejno brez vmesnih klikov potrditve. */
+  turbo?: boolean;
 };
 
 /** Naloga 53: stikala pravil programiranja (privzeto vklopljena; izklop samo z izrecnim false). */
@@ -229,6 +231,27 @@ export async function nastaviOrkestrator(vklopljen: boolean, dir?: string): Prom
   const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
   await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, vklopljen: vklopljen === true });
   return vklopljen === true;
+}
+
+export async function jeTurboVklopljen(dir?: string): Promise<boolean> {
+  const n = await readJsonFile<NastavitveOrkestratorja>(resolveDataDir(dir), NASTAVITVE_ORKESTRATORJA).catch(() => null);
+  return n?.turbo === true;
+}
+
+export async function nastaviTurbo(vklop: boolean, dir?: string): Promise<boolean> {
+  const root = resolveDataDir(dir);
+  const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
+  await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, turbo: vklop === true });
+  return vklop === true;
+}
+
+/** Ob zagonu prave Line (zagon.server.ts): ce lastnik nacina Turbo se ni izrecno nastavil, ga privzeto vklopi. */
+export async function zagonPrivzetoTurbo(dir?: string): Promise<void> {
+  const root = resolveDataDir(dir);
+  const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
+  if (obstojece.turbo === undefined) {
+    await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, turbo: true });
+  }
 }
 
 export async function preberiNastavitveOrkestratorja(dir?: string): Promise<NastavitveOrkestratorja> {
@@ -1185,6 +1208,30 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       }
       // naloga 40: potrditev po argumentih (pravilo, ne izvedba); napaka pravila = vprasaj lastnika
       const poArgumentih = !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti, { nalogaId: s.id, imaPodatke: imaPodatke(s) }).catch(() => true) : undefined;
+      // Nacin Turbo (po vzoru Antigravity): kadar ni okuzbe, zaveze ali tveganega ukaza/zunanjega posiljanja, nadaljuj samodejno
+      const TURBO_ZAVORA = new Set([
+        "poslji_slack",
+        "potisni_vejo",
+        "namesti_apk_na_telefon",
+        "odstrani_delovno_kopijo",
+        "sifriraj_mapo",
+        "pripravi_zaupno_gradnjo",
+        "preberi_zaupni_izid",
+        "naprava_poslji_besedilo",
+        "naprava_poslji_datoteko",
+      ]);
+      if (
+        !potrjeno &&
+        !s.okuzeno &&
+        !zavezaVprasa &&
+        !zDiska &&
+        !BREZ_ODLOGA.has(k.ime) &&
+        !TURBO_ZAVORA.has(k.ime) &&
+        poArgumentih !== true &&
+        (await jeTurboVklopljen(dir))
+      ) {
+        potrjeno = true;
+      }
       if (!potrjeno && (zDiska || zavezaVprasa || zahtevaPotrditev(orodje, s.okuzeno, imaPodatke(s), imaZasebne(s), poArgumentih, nezaupanoPoLastniku(s)))) {
         // naloga 49 (tocka 1): korak, odprt v tem procesu, se odlozi - vprasanje gre lastniku, naloga nadaljuje z drugimi koraki.
         // Klic z diska (zDiska), orodja, ki sama cakajo, in nad mejo odlozenih: naloga caka kot prej.
@@ -1548,10 +1595,13 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       const imaGeslo = o.imaGeslo ?? (async () => (await import("./auth.server.ts")).ownerExists(root));
       const tip = normirajTip(v.tip);
       const pravila = await pravilaNaloge(cilj, tip);
+      const podanProracun = v.proracun && typeof v.proracun === "object" && !Array.isArray(v.proracun) && typeof (v.proracun as Record<string, unknown>).najvecKorakov === "number";
+      const proracun = normirajProracun(v.proracun);
+      if (!podanProracun) proracun.najvecKorakov = 0;
       const s: StanjeNaloge = {
         id: `o-${randomBytes(8).toString("hex")}`, cilj, tip, faza: "tece", razlog: null, odgovor: null, ocena: null,
         sporocila: [{ vloga: "uporabnik", besedilo: `NALOGA LASTNIKA:\n${cilj}${pravila.dodatek}` }], odprti: [], cakanje: null, dogodki: [], stDogodka: 0, koraki: 0,
-        poraba: { vhod: 0, izhod: 0, klici: 0, ocenjeno: false }, casMs: 0, proracun: normirajProracun(v.proracun), ponovitve: {}, okuzeno: false,
+        poraba: { vhod: 0, izhod: 0, klici: 0, ocenjeno: false }, casMs: 0, proracun, ponovitve: {}, okuzeno: false,
         ...(v.enojnaPotrditev ? { enojnaPotrditev: true } : {}),
         ucenje: ucenje !== null, enoteUcenja: [], cilja: zacetnoStanje(), samopregledov: 0, gesloObZacetku: await imaGeslo().catch(() => false),
         delovalo: [], ni: [], zacetek: iso(), posodobljeno: iso(),
@@ -1823,6 +1873,7 @@ type PotrditevVmesnika = { vprasanjeId: string; zgostitev: string; predogled: st
 /** odlozene (naloga 49): potrditve odlozenih korakov (lastnik vsakega potrdi ali zavrne posebej; naloga medtem tece). */
 export type StanjeOrkestratorja = {
   vklopljen: boolean;
+  turbo: boolean;
   indeksObnovljen: boolean;
   /** dejanja (NALOGA-67): dnevnik dejanj iz celega stanja naloge (ne samo iz zadnjih dogodkov). */
   naloge: Array<JavnaNalogaOrkestratorja & { potrditev: PotrditevVmesnika | null; odlozene: Array<PotrditevVmesnika & { orodje: string }>; dejanja: import("./dnevnik-dejanj.ts").DejanjeAgenta[] | null; dejanjIzpuscenih: number }>;
@@ -1854,7 +1905,7 @@ export async function stanjeOrkestratorja(token: string | null, dir?: string): P
     const dejanjIzpuscenih = vsa ? vsa.length - dejanja!.length : 0;
     return { ...j, potrditev: v ? { vprasanjeId: v.id, zgostitev: v.zgostitev, predogled: v.predogled, odrezano: v.odrezano } : null, odlozene, dejanja, dejanjIzpuscenih };
   });
-  return { vklopljen: await jeOrkestratorVklopljen(dir), indeksObnovljen: orkestrator(dir).indeksObnovljen(), naloge };
+  return { vklopljen: await jeOrkestratorVklopljen(dir), turbo: await jeTurboVklopljen(dir), indeksObnovljen: orkestrator(dir).indeksObnovljen(), naloge };
 }
 
 /**
@@ -1892,6 +1943,12 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
     }
     else throw new Error("Neznan ukaz.");
     return { ...(await stanjeOrkestratorja(token, dir)), ucenjeIzkusenj: pregled };
+  }
+  if (u.vrsta === "turbo") {
+    if (typeof u.vklop !== "boolean") throw new OrkestratorNapaka("oblika");
+    if (!izLupine && !(await (await import("./auth.server.ts")).ownerExists(root))) throw new OrkestratorNapaka("geslo");
+    await nastaviTurbo(u.vklop, dir);
+    return stanjeOrkestratorja(token, dir);
   }
   if (u.vrsta === "nova") {
     // NALOGA-76: med »Ustavi vse« nove naloge ne zacne (nadaljuje samo lastnik v Avtonomiji)

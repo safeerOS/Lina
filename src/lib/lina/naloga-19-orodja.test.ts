@@ -53,6 +53,9 @@ const ZASLON = [
 const NAPRAVE = [
   "naprave_seznam", "naprava_zmoznosti", "naprava_stanje", "naprava_aplikacije", "naprava_zazeni_aplikacijo", "naprava_poslji_besedilo", "naprava_poslji_datoteko", // naloga 50
 ];
+const SLACK = [
+  "preberi_slack", "poslji_slack", // Slack integracija (0.2.32)
+];
 /** Cel register: vsaka skupina v svoji vrstici; nova skupina = nova vrstica na koncu. */
 const VSA_ORODJA = [
   ...F2,
@@ -61,6 +64,7 @@ const VSA_ORODJA = [
   ...RAZVOJ_BREZ_POTRDITVE, // naloga 44
   ...ZASLON, // naloga 43
   ...NAPRAVE, // naloga 50
+  ...SLACK, // Slack
 ];
 
 /** Mapa podatkov Line in projektna mapa (dovoljena v claude-naloge.json), loceni. */
@@ -169,9 +173,13 @@ describe("naloga 19: register orodij", () => {
       assert.equal(x.definicija.parametri.type, "object", x.definicija.ime);
       // poisci_projektne_poti: poizvedba je neobvezna (brez nje vrne vse dovoljene poti)
       // najdi_v_oknu_racunalnika (naloga 68): ime ALI vloga (vsaj eno preveri orodje samo)
-      if (x.definicija.ime !== "poisci_projektne_poti" && x.definicija.ime !== "najdi_v_oknu_racunalnika") assert.ok(Array.isArray(x.definicija.parametri.required) && x.definicija.parametri.required.length > 0, x.definicija.ime);
+      // preberi_slack: brez argumentov prebere seznam dostopnih kanalov
+      if (x.definicija.ime !== "poisci_projektne_poti" && x.definicija.ime !== "najdi_v_oknu_racunalnika" && x.definicija.ime !== "preberi_slack") assert.ok(Array.isArray(x.definicija.parametri.required) && x.definicija.parametri.required.length > 0, x.definicija.ime);
       assert.ok(x.definicija.opis.length > 20, x.definicija.ime);
     }
+    assert.equal(zahtevaPotrditev(o.get("preberi_slack")!, false, true), false, "preberi_slack brez okuzbe");
+    assert.equal(zahtevaPotrditev(o.get("preberi_slack")!, true, true), true, "preberi_slack po okuzbi caka");
+    assert.equal(zahtevaPotrditev(o.get("poslji_slack")!, false, false), true, "poslji_slack vedno caka");
     for (const i of ["seznam_mape", "preberi_datoteko", "poisci_v_znanju"]) {
       assert.equal(o.get(i)!.razred, "branje", i);
       assert.equal(zahtevaPotrditev(o.get(i)!, false, true), false, i);

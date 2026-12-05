@@ -207,13 +207,13 @@ export async function preberiSlack(
   if (!p) {
     return {
       ok: false,
-      napaka: "Slack še ni povezan. Vnesite Bot Token (xoxb-...) ali Webhook URL v Računalnik → Nastavitve → Slack.",
+      napaka: "Slack še ni povezan. Vnesite Bot Token (xoxb-...) ali Webhook URL v Računalnik → Nastavitve in gradnje → Slack.",
     };
   }
   if (p.nacin === "webhook") {
     return {
       ok: false,
-      napaka: "Za branje sporočil s Slacka prilepite Bot Token (xoxb-...) v Računalnik → Nastavitve → Slack; s trenutnim Webhookom lahko pošiljam sporočila.",
+      napaka: "Za branje sporočil s Slacka prilepite Bot Token (xoxb-...) v Računalnik → Nastavitve in gradnje → Slack; s trenutnim Webhookom lahko pošiljam sporočila.",
     };
   }
   try {
@@ -261,7 +261,7 @@ export async function posljiSlack(
   if (!p) {
     return {
       ok: false,
-      napaka: "Slack še ni povezan. Vnesite Bot Token (xoxb-...) ali Webhook URL v Računalnik → Nastavitve → Slack.",
+      napaka: "Slack še ni povezan. Vnesite Bot Token (xoxb-...) ali Webhook URL v Računalnik → Nastavitve in gradnje → Slack.",
     };
   }
   const besedilo = typeof moznosti.besedilo === "string" ? moznosti.besedilo.trim().slice(0, NAJVEC_BESEDILA) : "";

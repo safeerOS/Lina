@@ -572,6 +572,8 @@ export const sl2 = {
   slkNiPovezan: "Slack še ni povezan.",
   slkNapaka: "Povezava s Slackom ni uspela.",
   slkPovezujem: "Preverjam …",
+  turboNaslov: "Način Turbo",
+  turboOpis: "Lina izvaja nenevarne korake (pisanje datotek, preizkusi, ukazi) samodejno brez vmesnih potrditev, število korakov ni omejeno. Pošiljanje, potiskanje, brisanje in vse po zaznanem vbrizgu še vedno čaka tvojo potrditev.",
 } as const;
 
 export type Beseda2 = keyof typeof sl2;
@@ -1141,6 +1143,8 @@ export const en2: { [K in Beseda2]: string } = {
   slkNiPovezan: "Slack is not connected yet.",
   slkNapaka: "Could not connect to Slack.",
   slkPovezujem: "Checking …",
+  turboNaslov: "Turbo mode",
+  turboOpis: "Lina runs non-dangerous steps (writing files, tests, commands) automatically without intermediate confirmations, and the number of steps is unlimited. Sending, pushing, deleting and anything after a detected injection still waits for your confirmation.",
 };
 
 /** Privzeto jezik vmesnika (glej jezikVmesnika v lib/lina/besedila.ts). */
