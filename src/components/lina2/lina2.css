@@ -175,6 +175,39 @@
   }
 }
 
+.zar.zar-kompakt {
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 2.25rem;
+  box-shadow: 0 4px 14px -4px var(--aurora-1);
+}
+
+.zar.zar-kompakt:before {
+  inset: -3px;
+  -webkit-mask: radial-gradient(farthest-side, #0000 calc(100% - 2px), #000 calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, #0000 calc(100% - 2px), #000 calc(100% - 1.5px));
+}
+
+.zar.zar-kompakt:focus-visible {
+  outline-offset: 4px;
+}
+
+.zar.zar-kompakt svg {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.lina-pogovor-okvir textarea {
+  min-height: 2.5rem;
+}
+
+.lina-pogovor-vrh button,
+.lina-pogovor-vrh select,
+.lina-pogovor-akcije button,
+.lina-pogovor-orodja button {
+  min-height: 2rem;
+}
+
 @keyframes zar-vrtenje {
   to {
     rotate: 360deg;

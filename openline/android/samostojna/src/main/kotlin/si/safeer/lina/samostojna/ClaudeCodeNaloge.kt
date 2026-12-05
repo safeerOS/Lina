@@ -224,6 +224,12 @@ object SamodejniOdgovor {
 
     fun jeVprasanje(besedilo: String, oznacenoVprasanje: Boolean): Boolean = oznacenoVprasanje || CAKA.containsMatchIn(besedilo)
 
+    /**
+     * Pregled koncanega izida (AGENTS.md tocka (c)) velja samo za zunanjo sejo Claude Code;
+     * Linin lastni orkestrator in samostojna programerska naloga izid sama zakljucita in porocata lastniku.
+     */
+    fun aliPreglejIzid(naloga: String, izid: Boolean): Boolean = !izid || naloga.contains("claude", ignoreCase = true)
+
     /** Varovala odgovora (vsako ima razlog, ki ga lastnik vidi). */
     private val PREPOVEDANO: List<Pair<Regex, String>> = listOf(
         Regex("(^|[\\s;&|`(])(rm|rmdir|shred|unlink|truncate)\\s", RegexOption.IGNORE_CASE) to "brisanje",

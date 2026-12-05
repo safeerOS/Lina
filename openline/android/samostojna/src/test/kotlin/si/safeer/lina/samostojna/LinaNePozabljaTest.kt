@@ -257,4 +257,11 @@ class LinaNePozabljaTest {
         assertEquals(2, SamodejniOdgovor.zadnjeVprasanje(d))
         assertEquals(null, SamodejniOdgovor.zadnjeVprasanje(listOf("Poganjam." to false)))
     }
+
+    @Test
+    fun `dokoncana samostojna naloga brez claude ne gre v ponovni pregled izida`() {
+        assertFalse(SamodejniOdgovor.aliPreglejIzid("V mapi ~/Lina-naloge/20261205-build pripravi build.yml", izid = true))
+        assertTrue(SamodejniOdgovor.aliPreglejIzid("Naj Claude Code pregleda kodo", izid = true))
+        assertTrue(SamodejniOdgovor.aliPreglejIzid("V mapi ~/Lina-naloge/20261205-build pripravi build.yml", izid = false))
+    }
 }

@@ -13,7 +13,7 @@
  * Izid je nezaupan podatek: ovije in preveri ga orkestrator.
  * Komentarji brez sumnikov.
  */
-import { chmod, lstat, open, readdir, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readdir, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
@@ -397,13 +397,14 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         },
       },
       izvedi: async (a, k) => {
-        const p = await dovoljenaPot(root, a.pot, "pisi");
+        const p = await dovoljenaPot(root, a.pot, "pisi", { ustvariMape: true });
         if ("napaka" in p) return napaka(p.napaka);
         // naloga 44 (tocka 1): koda se ureja samo v Linini delovni kopiji, nikoli v glavnem drevesu repozitorija
         const glavno = await (await razvoj()).razlogProtiUrejanju(root, p.pot);
         if (glavno) return napaka(glavno);
         if (k?.nalogaId) await (await razvoj()).zabeleziUrejanje(root, p.pot, k.nalogaId);
         const vsebina = String(a.vsebina);
+        await mkdir(path.dirname(p.pot), { recursive: true, mode: 0o755 });
         const st = await lstat(p.pot).catch(() => null);
         if (st && !st.isFile()) return napaka("Na poti je mapa ali povezava; zapis ni dovoljen.");
         if (!st) {

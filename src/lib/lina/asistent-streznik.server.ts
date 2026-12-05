@@ -27,7 +27,7 @@ import { Transform, type Duplex } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { MAPA_SLIK, NAJVEC_BAJTOV_SLIKE, NAJVEC_BAJTOV_VIDEA, preberiKnjiznico } from "./slike-knjiznica.server.ts";
 import { NAJVEC_ZNAKOV, type Dogodek, type Izvajalec, type Naloga } from "./asistent.server.ts";
-import { zacniProgramerskoNalogo, zaznajProgramerskoNalogo } from "./programerska-naloga.server.ts";
+import { zacniProgramerskoNalogo, zaznajDatotecnoNalogo, zaznajProgramerskoNalogo } from "./programerska-naloga.server.ts";
 import { jePotrditevIzdaje, jeZahtevaCevovodaIzdaje, jeZavrnitevIzdaje } from "./cevovod-izdaje.ts";
 import { cakajociPredlogIzdaje, pocistiPredlogIzdaje, potrdiInIzvediIzdajo, pripraviPredlogIzdaje } from "./cevovod-izdaje.server.ts";
 import { activeBrain, pogovorBrain } from "./keys.server.ts";
@@ -869,27 +869,20 @@ export class AsistentStreznik {
         this.dogodek(id, { vrsta: "izid", ok: true, besedilo: vprasanje });
         return;
       }
-      // Samostojno delovanje Line brez Claude Code (tudi ko naloga pride s telefona prek LAN ali Global Linka):
-      // 1) ce besedilo naroca programiranje/gradnjo brez Claude Code -> Lina izvede v svojem peskovniku,
-      // 2) ce besedilo naroca nacrt/analizo/odgovor brez Claude Code (npr. "sama", "brez claude", "pripravi nacrt") -> Lina odgovori sama.
+      // Samostojno delovanje Line s telefona:
+      // 1) namenske programerske ali datotecne naloge v omejeni mapi ~/Lina-naloge/... brez zunanjega Claude Code -> zacniProgramerskoNalogo,
+      // 2) vse ostale naloge (vkljucno z analizo, branjem/pisanjem datotek v dovoljenih mapah, gradnjo in orodji) gredo naravnost v
+      //    this.m.izvajalec (IzvajalecLina -> IzvajalecOrkestrator s pravimi orodji, ali Claude Code ob izrecni omembi "claude").
       const zahtevaClaude = /\bclaude\s*code\b/i.test(besedilo);
-      const samostojnaZaznana = !zahtevaClaude ? zaznajProgramerskoNalogo(besedilo) : null;
-      const samostojna = samostojnaZaznana ?? (
-        !zahtevaClaude &&
-        /(?:ustvar\p{L}*|nared\p{L}*|napi[sš]\p{L}*|priprav\p{L}*).*(?:delovn\p{L}*\s+map|dodatek|vti[cč]nik|modul|orodj|program|skript|aplikacij)/iu.test(besedilo)
-          ? { mapa: null }
-          : null
-      );
-      const samostojnaAnaliza = !zahtevaClaude && !samostojna &&
-        /\b(sama|brez\s+claude|lina\s+sama|pripravi\s+na[cč]rt|naredi\s+na[cč]rt|predlagaj|analiziraj|preveri\s+povezav|oceni)\b/i.test(besedilo);
-      if (samostojna || samostojnaAnaliza) {
+      const samostojna = !zahtevaClaude ? (zaznajProgramerskoNalogo(besedilo) ?? zaznajDatotecnoNalogo(besedilo)) : null;
+      if (samostojna) {
         if (rez.ustavi) throw obstaja();
         const nacrtMoz = await nacrtMozganov(this.m.root, { besedilo }, { zaupno: false }).catch(() => null);
         const osnovni = (await pogovorBrain(this.m.root).catch(() => null)) ?? (await activeBrain(this.m.root).catch(() => null));
         const veriga = [
           ...(nacrtMoz?.red ?? []),
           ...(osnovni ? await verigaAsistentke(this.m.root, osnovni, { zaupno: false }).catch(() => []) : []),
-        ].filter((b, i, a) => a.findIndex((x) => x.provider === b.provider && x.model === b.model) === i);
+        ].filter((b, i, a) => a.findIndex((x) => x.provider === b.provider && b.model === x.model) === i);
         if (veriga.length > 0) {
           const n: NalogaTelefona = { posiljatelj: posiljatelj as string, samostojna: true, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() };
           this.naloge.set(id, n);
@@ -902,36 +895,23 @@ export class AsistentStreznik {
             }
             return { ok: false as const, sporocilo: zadnjaNapaka };
           };
-          if (samostojna) {
-            let zacetek: string;
-            try {
-              zacetek = await zacniProgramerskoNalogo(
-                this.m.root,
-                besedilo,
-                samostojna,
-                { model: pokliciVerigo },
-                async (izidBesedilo) => {
-                  this.dogodek(id, { vrsta: "izid", ok: /uspelo je \d+ od \d+/i.test(izidBesedilo), besedilo: izidBesedilo });
-                },
-              );
-            } catch (e) {
-              // brez tega je mrtva naloga ostala v this.naloge in ponovno posiljanje je dobilo 409 »obstaja«
-              this.naloge.delete(id);
-              throw e;
-            }
-            this.dogodek(id, { vrsta: "stanje", besedilo: zacetek });
-          } else {
-            this.dogodek(id, { vrsta: "stanje", besedilo: "Nalogo izvajam sama na računalniku brez Claude Code ..." });
-            void pokliciVerigo(
-              "Si Lina, osebna AI asistentka na računalniku lastnika. Nalogo si prejela s telefona prek Global Linka. Odgovori jedrnato, konkretno in v celoti v slovenščini.",
+          let zacetek: string;
+          try {
+            zacetek = await zacniProgramerskoNalogo(
+              this.m.root,
               besedilo,
-            ).then((r) => {
-              this.dogodek(id, { vrsta: "izid", ok: r.ok, besedilo: r.ok ? r.text : `Napaka pri izvedbi: ${r.sporocilo}` });
-            }).catch((e: unknown) => {
-              // izjema ponudnika ne sme pustiti naloge brez izida (telefon bi cakal do ciscenja)
-              this.dogodek(id, { vrsta: "izid", ok: false, besedilo: `Napaka pri izvedbi: ${String((e as Error)?.message ?? e).slice(0, 300)}` });
-            });
+              samostojna,
+              { model: pokliciVerigo },
+              async (izidBesedilo) => {
+                this.dogodek(id, { vrsta: "izid", ok: /uspelo je \d+ od \d+|datoteke sem zapisala|i wrote the files/i.test(izidBesedilo), besedilo: izidBesedilo });
+              },
+            );
+          } catch (e) {
+            // brez tega je mrtva naloga ostala v this.naloge in ponovno posiljanje je dobilo 409 »obstaja«
+            this.naloge.delete(id);
+            throw e;
           }
+          this.dogodek(id, { vrsta: "stanje", besedilo: zacetek });
           return;
         }
       }

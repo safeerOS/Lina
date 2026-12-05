@@ -27,6 +27,7 @@ import {
   pripraviMapo,
   zacniProgramerskoNalogo,
   zapisiVMapo,
+  zaznajDatotecnoNalogo,
   zaznajProgramerskoNalogo,
   type IzidZagona,
 } from "./programerska-naloga.server.ts";
@@ -598,5 +599,33 @@ describe("pravi peskovnik (bwrap) brez omrezja", { skip: !existsSync("/usr/bin/b
     assert.equal(klicev, 0);
     assert.equal(izid.uspelo, false);
     assert.match(izid.besedilo, /Ustavljeno: peskovnik \(bubblewrap\) se ne zazene/);
+  });
+
+  it("zazna in dejansko zapise datotecno/YAML nalogo v ~/Lina-naloge brez laznih trditev", async () => {
+    const zaznava = zaznajDatotecnoNalogo("Pripravi build.yml v mapi ~/Lina-naloge/20261205-build z uv in mold.");
+    assert.deepEqual(zaznava, { mapa: "~/Lina-naloge/20261205-build", brezTestov: true });
+    assert.equal(zaznajDatotecnoNalogo("Naj claude code uredi build.yml"), null);
+
+    const dir = await mkdtemp(path.join(KOREN, "yml-d-"));
+    const dom = await mkdtemp(path.join(KOREN, "yml-dom-"));
+    const p = await pripraviMapo({ mapa: `${dom}/Lina-naloge/20261205-build` }, { dom, meje: { prepovedane: [], podatki: dir } });
+    assert.ok(p.ok, p.ok ? "" : p.sporocilo);
+    const izid = await izvediProgramerskoNalogo(
+      "Pripravi build.yml v mapi ~/Lina-naloge/20261205-build",
+      p.ok ? p.mapa : "",
+      {
+        root: dir,
+        dom,
+        brezTestov: true,
+        model: async () => ({
+          ok: true,
+          text: "=== DATOTEKA: build.yml ===\nname: CI Build\non: [push]\njobs:\n  build:\n    runs-on: ubuntu-latest\n=== KONEC ===",
+        }),
+      },
+    );
+    assert.equal(izid.uspelo, true, izid.besedilo);
+    assert.match(izid.besedilo, /Datoteke sem zapisala v mapo .*build\.yml/);
+    const shranjeno = readFileSync(path.join(p.ok ? p.mapa : "", "build.yml"), "utf8");
+    assert.match(shranjeno, /name: CI Build/);
   });
 });

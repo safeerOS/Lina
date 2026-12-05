@@ -1234,6 +1234,9 @@ class DialerActivity : Activity() {
      * Deluje, dokler je aplikacija odprta (poizvedovanje se ustavi z zaslonom) - NEPREVERJENO na napravi.
      */
     private fun samodejnoOdgovori(id: String, naloga: String, vprasanje: String, izid: Boolean = false) {
+        // Samostojni orkestrator in programerska naloga Line na racunalniku sama zakljucita in preverita izid (ovijCilj);
+        // pregled izida (AGENTS.md tocka (c)) velja samo za zunanjo sejo Claude Code, nikoli za Linina lastna porocila.
+        if (!si.safeer.lina.samostojna.SamodejniOdgovor.aliPreglejIzid(naloga, izid)) return
         val s = asistent.samodejni
         val razlogBrez = when {
             s.ustavljen(id) -> getString(R.string.assistant_auto_off)
@@ -1255,7 +1258,7 @@ class DialerActivity : Activity() {
                         if (!asistent.nadaljuj(o.besedilo, samodejno = true)) vprasajLastnika(vprasanje, getString(R.string.assistant_auto_busy))
                         else asistent.povzetekSamodejnih.odgovorila(o.besedilo)
                     }
-                is si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev.VprasajLastnika -> {
+                is si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev.VprasajLastnika -> if (!izid) {
                     asistent.povzetekSamodejnih.prepustila(o.razlog)
                     vprasajLastnika(vprasanje, o.razlog)
                 }
