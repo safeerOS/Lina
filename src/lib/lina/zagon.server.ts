@@ -79,6 +79,8 @@ export async function handleZagonRequest(request: Request, dir?: string): Promis
   void import("./omniroute-namestitev.server.ts").then((m) => m.zazeniObZagonu(dir)).catch(() => undefined);
   // urnik samostojnih opravil (pravila avtonomije): sam nic ne vklopi; brez vklopljenih pravil obhod ne naredi nicesar
   zazeniAvtonomijo(resolveDataDir(dir));
+  // rutine in proaktivni pregledi (OpenBot/OpenDuet): vsakih 60 s preveri, ali je katera vklopljena rutina na vrsti
+  await import("./rutine.server.ts").then((m) => m.zazeniUrnikRutin(dir)).catch(() => undefined);
   // naloga 28: samodejna preverba posodobitev (2 min po zagonu, nato 6 h); samo namescena lupina, stikalo privzeto vklopljeno
   zazeniSamodejnoPreverbo(dir);
   // zagon ob prijavi (naloga 21): privzeto vklopljen; vnos XDG zapise samo streznik, ki ga je zagnala lupina; napaka ne podre zagona

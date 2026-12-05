@@ -1,0 +1,171 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  cakaLastnika,
+  prestejCakajoca,
+  stanjeIzFazeOrkestratorja,
+  urediOpravila,
+  type OpraviloNaMizi,
+} from "./openbot/task-groups.ts";
+import {
+  deliRutine,
+  izluciNavodiloRutine,
+  naslednjiZagonRutine,
+  odprtiDeli,
+  ovijNavodiloRutine,
+  razcleniUrnikRutine,
+} from "./openbot/routine-planner.ts";
+import {
+  oblikujPredogledDejanja,
+  pocloveciImeOrodja,
+  ponujaTrajnoDovoljenje,
+} from "./openbot/standing-rules.ts";
+import { setupOwner } from "./auth.server.ts";
+import { preveriInPozeniRutine, stanjeRutin, ukazRutin } from "./rutine.server.ts";
+import { orkestrator, stanjeOrkestratorja, ukazOrkestratorja } from "./orkestrator.server.ts";
+import { obdelajClaudeCode, obdelajOrkestrator } from "./asistent-pogovor.server.ts";
+
+describe("OpenBot / OpenDuet delavnica", () => {
+  it("razvrsti opravila tako, da cakanje na lastnika in napake vedno pridejo pred aktivnimi", () => {
+    const seznam: OpraviloNaMizi[] = [
+      { id: "done", naslov: "Koncano", stanje: "resolved", posodobljeno: "2026-12-05T10:00:00Z", vir: "orkestrator", podatki: null },
+      { id: "work", naslov: "Tece", stanje: "working", posodobljeno: "2026-12-05T11:00:00Z", vir: "orkestrator", podatki: null },
+      { id: "err", naslov: "Napaka", stanje: "failed", posodobljeno: "2026-12-05T09:00:00Z", vir: "orkestrator", podatki: null },
+      { id: "hand", naslov: "Caka vnos", stanje: "needs_input", posodobljeno: "2026-12-05T09:30:00Z", vir: "orkestrator", podatki: null },
+      { id: "rev", naslov: "Potrdi", stanje: "ready_for_review", posodobljeno: "2026-12-05T08:00:00Z", vir: "orkestrator", podatki: null },
+    ];
+    const urejeno = urediOpravila(seznam);
+    assert.deepEqual(urejeno.map((x) => x.id), ["rev", "hand", "err", "work", "done"]);
+    assert.equal(prestejCakajoca(urejeno), 3);
+    assert.equal(cakaLastnika(stanjeIzFazeOrkestratorja("caka-lastnika")), true);
+    assert.equal(stanjeIzFazeOrkestratorja("koncano", true), "failed");
+  });
+
+  it("ovije navodilo rutine in razcleni urnike ter vec-koracne kontrolne sezname", () => {
+    const ovito = ovijNavodiloRutine("Preveri mape");
+    assert.equal(ovijNavodiloRutine(ovito), ovito);
+    assert.equal(izluciNavodiloRutine(ovito), "Preveri mape");
+
+    const koraki = deliRutine("1. Preglej dnevnike napak\n2. Zapisi povzetek\n3. Obvesti lastnika");
+    assert.equal(koraki.length, 3);
+    const odprti = odprtiDeli(koraki, "Korak 1: opravljeno\nKorak 2: done");
+    assert.deepEqual(odprti.map((o) => o.stevilka), [3]);
+
+    const vsakih = razcleniUrnikRutine("Vsakih 15 minut preveri gradnjo");
+    assert.equal(vsakih?.vrsta, "interval");
+    assert.equal(vsakih?.vrsta === "interval" ? vsakih.minut : 0, 15);
+
+    const obUra = razcleniUrnikRutine("Vsak dan ob 08:30 pripravi pregled");
+    assert.equal(obUra?.vrsta, "dnevno");
+    assert.equal(obUra?.vrsta === "dnevno" ? obUra.ura : -1, 8);
+    assert.equal(obUra?.vrsta === "dnevno" ? obUra.minuta : -1, 30);
+
+    const naslednji = naslednjiZagonRutine(obUra!, Date.UTC(2026, 11, 5, 10, 0, 0));
+    assert.ok(naslednji > Date.UTC(2026, 11, 5, 10, 0, 0));
+    assert.equal(razcleniUrnikRutine("Naredi testno skripto"), null);
+  });
+
+  it("trajna dovoljenja omeji na varna orodja in polepsa JSON predogled", () => {
+    assert.equal(ponujaTrajnoDovoljenje({ orodje: "zapisi_datoteko", besedilo: '{"pot":"/tmp/a.txt"}' }), true);
+    assert.equal(ponujaTrajnoDovoljenje({ orodje: "poslji_eposto", besedilo: "{}" }), false);
+    assert.equal(ponujaTrajnoDovoljenje({ orodje: "lupina", besedilo: "rm -rf /tmp/x" }), false);
+    assert.equal(ponujaTrajnoDovoljenje({ orodje: "zapisi_datoteko", okuzeno: true }), false);
+    assert.equal(ponujaTrajnoDovoljenje({ orodje: "zapisi_datoteko", predaja: true }), false);
+
+    assert.equal(pocloveciImeOrodja("zapisi_datoteko"), "Zapisi datoteko");
+    const predogled = oblikujPredogledDejanja("zapisi_datoteko", JSON.stringify({ pot: "/home/u/Lina-naloge/a.yml", vsebina: "name: CI" }));
+    assert.equal(predogled.pot, "/home/u/Lina-naloge/a.yml");
+    assert.match(predogled.podrobnosti, /Pot: \/home\/u\/Lina-naloge\/a\.yml/);
+  });
+
+  it("upravlja rutine (dodajanje, preklop, rocni zagon in urnik) brez zunanjih stranskih ucinkov", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-rutine-"));
+    try {
+      const token = await setupOwner("geslo-openbot-1234", dir);
+      const zagnane: string[] = [];
+      const mockIzvedi = async (_r: string, rut: { id: string; navodilo: string }) => {
+        zagnane.push(`${rut.id}:${rut.navodilo}`);
+        return { ok: true, nalogaId: "o-mock-1", povzetek: "Vse v redu" };
+      };
+      const st1 = await ukazRutin(token, {
+        vrsta: "nova",
+        navodilo: "Vsak dan ob 09:00 preveri napake in samo porocaj",
+        samoPovej: true,
+      }, dir, true, { zdajMs: Date.UTC(2026, 11, 5, 7, 0, 0), izvedi: mockIzvedi });
+      assert.equal(st1.rutine.length, 1);
+      const id = st1.rutine[0]!.id;
+      assert.equal(st1.rutine[0]!.samoPovej, true);
+
+      const st2 = await ukazRutin(token, { vrsta: "zazeni", id }, dir, true, { izvedi: mockIzvedi });
+      assert.equal(st2.rutine.length, 1);
+      await new Promise((r) => setTimeout(r, 30));
+      assert.equal(zagnane.length, 1);
+
+      await ukazRutin(token, { vrsta: "preklopi", id, vklopljena: false }, dir, true);
+      const prebrano = await stanjeRutin(token, dir);
+      assert.equal(prebrano.rutine[0]!.vklopljena, false);
+
+      // Vklopljena rutina, ki je zapadla po casu, se zazene prek preveriInPozeniRutine
+      await ukazRutin(token, { vrsta: "preklopi", id, vklopljena: true }, dir, true, { zdajMs: Date.UTC(2026, 11, 5, 7, 0, 0) });
+      const sprozene = await preveriInPozeniRutine(dir, Date.UTC(2026, 11, 6, 12, 0, 0), mockIzvedi);
+      assert.deepEqual(sprozene, [id]);
+      await new Promise((r) => setTimeout(r, 30));
+      assert.equal(zagnane.length, 2);
+
+      const st3 = await ukazRutin(token, { vrsta: "izbrisi", id }, dir, true);
+      assert.equal(st3.rutine.length, 0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("orkestrator podpira prevzem (OpenDuet handoff), predajo nazaj in ponovitev", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-ork-handoff-"));
+    try {
+      const token = await setupOwner("geslo-openbot-1234", dir);
+      const o = orkestrator(dir);
+      const s = await o.nova({ cilj: "Pripravi testni potek", enojnaPotrditev: true });
+      const prevzeta = await o.prevzemi(s.id);
+      assert.equal(prevzeta.faza, "caka-lastnika");
+
+      const rPredaj = await ukazOrkestratorja(token, { vrsta: "predaj-nazaj", id: s.id, opomba: "Prijavil sem se v racun" }, dir, true);
+      const nal = rPredaj.naloge.find((x) => x.id === s.id);
+      assert.ok(nal);
+
+      await o.ustavi(s.id).catch(() => undefined);
+      const rPonovi = await ukazOrkestratorja(token, { vrsta: "ponovi", id: s.id }, dir, true);
+      const pon = rPonovi.naloge.find((x) => x.id !== s.id && x.faza !== "ustavljeno");
+      assert.ok(pon);
+      await o.ustavi(pon.id).catch(() => undefined);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("obdelajOrkestrator zazene nalogo ob dovoljeni oznaki in jo tiho odstrani, ko ni dovoljena", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-pog-ork-"));
+    try {
+      const token = await setupOwner("geslo-openbot-1234", dir);
+      const surovo = "Zapisujem datoteko.\n[[orkestrator: Ustvari build.yml v ~/Lina-naloge/test]]";
+      const brezDovoljenja = await obdelajOrkestrator(dir, surovo, false);
+      assert.equal(brezDovoljenja, "Zapisujem datoteko.");
+
+      const zClaude = await obdelajClaudeCode(dir, surovo, true, {}, false, { lastnik: "Naredi build.yml" });
+      assert.ok(zClaude.includes("[[orkestrator:"));
+
+      const izid = await obdelajOrkestrator(dir, zClaude, true, { lastnik: "Naredi build.yml", jezik: "sl" });
+      assert.ok(!izid.includes("[[orkestrator:"));
+      assert.match(izid, /Začela sem samostojno nalogo \(o-/);
+
+      const st = await stanjeOrkestratorja(token, dir);
+      assert.equal(st.naloge.length, 1);
+      assert.equal(st.naloge[0]!.cilj, "Ustvari build.yml v ~/Lina-naloge/test");
+      await orkestrator(dir).ustavi(st.naloge[0]!.id).catch(() => undefined);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

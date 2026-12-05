@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { t, type Beseda } from "@/lib/lina/besedila.ts";
+import { jezikVmesnika, t, type Beseda } from "@/lib/lina/besedila.ts";
 import { stanjeOrkestratorjaFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
+import { cakaLastnika, stanjeIzFazeOrkestratorja, urediOpravila, type OpraviloNaMizi } from "@/lib/lina/openbot/task-groups.ts";
+import { deliRutine, odprtiDeli } from "@/lib/lina/openbot/routine-planner.ts";
+import { oblikujPredogledDejanja, ponujaTrajnoDovoljenje } from "@/lib/lina/openbot/standing-rules.ts";
 import { datumInUra } from "@/lib/lina/ui-videz.ts";
 import { Ikona } from "./domov.tsx";
 import { sl2, t2, type Beseda2 } from "./besedila.ts";
@@ -12,13 +15,44 @@ const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surf
 const KONCNE = ["koncano", "ustavljeno", "napaka"];
 
 type Naloga = StanjeOrkestratorja["naloge"][number];
+export type FilterOrkestratorja = "vse" | "cakajoce" | "aktivnost";
+
+function urediNalogePoPrioriteti(naloge: readonly Naloga[]): Naloga[] {
+  const opravila: OpraviloNaMizi<Naloga>[] = naloge.map((n) => ({
+    id: n.id,
+    naslov: n.cilj,
+    stanje: stanjeIzFazeOrkestratorja(n.faza, n.nepreverjeno),
+    posodobljeno: n.zacetek,
+    vir: "orkestrator",
+    podatki: n,
+  }));
+  return urediOpravila(opravila).map((o) => o.podatki);
+}
 
 /**
- * Orkestrator (25. 11. 2026): kartica naloge z zivim seznamom korakov in vmesnimi izidi, Ustavi / Potrdi / Zavrni. Potrditev gre po poti
- * vprasanj agentov (zgostitev prikazanega vnosa, »Potrdi« z geslom). Med delom se osvezuje vsake 2 s, sicer vsakih 30 s.
+ * Orkestrator (OpenBot/OpenDuet delovna miza): zdruzene naloge z enotnim redosledom (Caka tebe -> V teku -> Koncano),
+ * 4-stopenjsko odobritvijo (Dovoli enkrat / Za to nalogo / Vedno v mapi / Zavrni), prevzemom (Prevzemi sam / Predaj nazaj)
+ * in zivim seznamom korakov ter dnevnikom dejanj.
  */
-export function OrkestratorKartica() {
-  const [st, setSt] = useState<StanjeOrkestratorja | null>(null);
+export function OrkestratorKartica({
+  filter = "vse",
+  brezObrazca = false,
+  naslov,
+  opis,
+  praznoBesedilo,
+  zunanjeStanje,
+  onStanje,
+}: {
+  filter?: FilterOrkestratorja;
+  brezObrazca?: boolean;
+  naslov?: string;
+  opis?: string;
+  praznoBesedilo?: string;
+  zunanjeStanje?: StanjeOrkestratorja | null;
+  onStanje?: (st: StanjeOrkestratorja) => void;
+} = {}) {
+  const [notranje, setNotranje] = useState<StanjeOrkestratorja | null>(null);
+  const st = zunanjeStanje !== undefined ? zunanjeStanje : notranje;
   const [cilj, setCilj] = useState("");
   const [zkVir, setZkVir] = useState<"zip" | "github">("zip");
   const [zkPot, setZkPot] = useState("");
@@ -27,14 +61,20 @@ export function OrkestratorKartica() {
   const [napaka, setNapaka] = useState("");
   const [zaposlen, setZaposlen] = useState(false);
   const osvezi = useCallback(() => {
-    void stanjeOrkestratorjaFn().then(setSt).catch(() => undefined);
-  }, []);
-  useEffect(osvezi, [osvezi]);
+    void stanjeOrkestratorjaFn().then((s) => {
+      setNotranje(s);
+      onStanje?.(s);
+    }).catch(() => undefined);
+  }, [onStanje]);
+  useEffect(() => {
+    if (zunanjeStanje === undefined) osvezi();
+  }, [osvezi, zunanjeStanje]);
   const dejavno = !!st?.naloge.some((n) => !KONCNE.includes(n.faza) && !n.nepreverjeno);
   useEffect(() => {
+    if (zunanjeStanje !== undefined) return;
     const c = setInterval(osvezi, dejavno ? 2000 : 30_000);
     return () => clearInterval(c);
-  }, [dejavno, osvezi]);
+  }, [dejavno, osvezi, zunanjeStanje]);
 
   async function ukaz(u: Record<string, unknown>): Promise<boolean> {
     setNapaka("");
@@ -42,7 +82,8 @@ export function OrkestratorKartica() {
     try {
       const r = await ukazOrkestratorjaFn({ data: { ukaz: u } });
       if (r.ok) {
-        setSt(r.stanje);
+        setNotranje(r.stanje);
+        onStanje?.(r.stanje);
         return true;
       }
       setNapaka(r.razlog === "izklopljeno" ? t("orkIzklopljeno") : r.razlog === "geslo" ? t("vaGeslo") : t("orkNapaka"));
@@ -57,12 +98,18 @@ export function OrkestratorKartica() {
   }
 
   if (!st) return null;
+  const urejene = urediNalogePoPrioriteti(st.naloge).filter((n) => {
+    const vrsta = stanjeIzFazeOrkestratorja(n.faza, n.nepreverjeno);
+    if (filter === "cakajoce") return cakaLastnika(vrsta) || n.odlozene.length > 0;
+    if (filter === "aktivnost") return !cakaLastnika(vrsta) && n.odlozene.length === 0;
+    return true;
+  });
   return (
     <div className="lina-kartica min-w-0">
-      <h3><Ikona ime="racunalnik" /> {t("orkNaslov")}</h3>
-      <p className="text-sm text-[var(--color-moss)]">{st.vklopljen ? t("orkNamig") : t("orkIzklopljeno")}</p>
+      <h3><Ikona ime="racunalnik" /> {naslov ?? t("orkNaslov")}</h3>
+      <p className="text-sm text-[var(--color-moss)]">{opis ?? (st.vklopljen ? t("orkNamig") : t("orkIzklopljeno"))}</p>
       {st.indeksObnovljen ? <p role="note" className="mt-2 text-sm text-[var(--color-signal)]">{t("orkIndeksObnovljen")}</p> : null}
-      {st.vklopljen ? (
+      {st.vklopljen && !brezObrazca ? (
         <>
           <form
             className="mt-3 flex flex-col gap-2"
@@ -165,9 +212,9 @@ export function OrkestratorKartica() {
         </>
       ) : null}
       {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)]">{napaka}</p> : null}
-      {st.naloge.length === 0 ? <p className="mt-3 text-sm text-[var(--color-moss)]">{t("orkPrazno")}</p> : (
+      {urejene.length === 0 ? <p className="mt-3 text-sm text-[var(--color-moss)]">{praznoBesedilo ?? t("orkPrazno")}</p> : (
         <ul className="mt-3 flex flex-col gap-3">
-          {st.naloge.map((n) => <NalogaOrk key={n.id} n={n} zaposlen={zaposlen} onUkaz={ukaz} />)}
+          {urejene.map((n) => <NalogaOrk key={n.id} n={n} zaposlen={zaposlen} onUkaz={ukaz} />)}
         </ul>
       )}
     </div>
@@ -176,19 +223,51 @@ export function OrkestratorKartica() {
 
 function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUkaz: (u: Record<string, unknown>) => Promise<boolean> }) {
   const [odgovor, setOdgovor] = useState("");
+  const jezik = jezikVmesnika() === "en" ? "en" : "sl";
   // naloga 14 N3: nepreverjena naloga je samo za branje (brez ustavi/odgovor/potrdi), izbris mozen
   const tece = !KONCNE.includes(n.faza) && !n.nepreverjeno;
   const ukazi = !n.nepreverjeno;
+  const deli = deliRutine(n.cilj);
+  const odprti = deli.length >= 2 ? odprtiDeli(deli, n.odgovor ?? "") : [];
+  const opravljenih = deli.length - odprti.length;
+  const predogled = n.potrditev ? oblikujPredogledDejanja(n.cakanje?.orodje ?? "", n.potrditev.predogled, jezik) : null;
+  const dovoliTrajno = n.potrditev
+    ? ponujaTrajnoDovoljenje({
+        orodje: n.cakanje?.orodje,
+        besedilo: n.potrditev.predogled,
+        okuzeno: n.okuzeno,
+        predaja: n.faza === "caka-lastnika",
+      })
+    : false;
   return (
     <li className="rounded-xl border border-[var(--color-rule)] p-3">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm font-medium">{n.cilj}</p>
-        <span className="text-xs text-[var(--color-moss)]">{t(`orkF${n.faza}` as Beseda)}</span>
+        <span className="text-xs text-[var(--color-moss)]">{n.faza === "caka-lastnika" ? t2("orkCakaLastnika") : t(`orkF${n.faza}` as Beseda)}</span>
       </div>
       <p className="mt-1 text-xs text-[var(--color-moss)]">
         {datumInUra(new Date(n.zacetek))} · {t("orkKoraki")}: {n.koraki}/{n.proracun.najvecKorakov} · {t("orkPoraba")}: {n.poraba.vhod + n.poraba.izhod} {t("orkZetonov")}
         {n.poraba.ocenjeno ? ` (${t("orkOcena")})` : ""}
       </p>
+      {deli.length >= 2 ? (
+        <div className="mt-2 rounded-lg border border-[var(--color-rule)] px-2.5 py-2 text-xs">
+          <p className="font-medium text-[var(--color-ink)]">
+            {t2("orkKorakiOdprti").replace("{done}", String(opravljenih)).replace("{total}", String(deli.length))}
+          </p>
+          <ul className="mt-1 grid gap-1 text-[var(--color-moss)]">
+            {deli.map((korak, idx) => {
+              const jeOdprt = odprti.some((o) => o.stevilka === idx + 1);
+              return (
+                <li key={idx} className="flex items-center gap-1.5">
+                  <span className="font-semibold">{idx + 1}.</span>
+                  <span className="min-w-0 flex-1 break-words">{korak}</span>
+                  <span>({jeOdprt ? t2("orkKorakOdprt") : t2("orkKorakOpravljen")})</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
       {n.okuzeno ? <p className="mt-1 text-xs text-[var(--color-signal)]">{t("orkOkuzeno")}</p> : null}
       {n.nepreverjeno ? <p className="mt-1 text-xs text-[var(--color-signal)]">{t("orkNepreverjeno")}</p> : null}
       <ol className="mt-2 max-h-64 overflow-auto text-xs" aria-live="polite">
@@ -202,7 +281,14 @@ function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUk
       {n.potrditev ? (
         <div className="mt-2 rounded-lg border border-[var(--color-rule)] p-2">
           <p className="text-sm">{n.faza === "caka-lastnika" ? t("orkCakaLastnika") : t("orkCakaPotrditev")}: {n.cakanje ? <>{oznakaOrodja(n.cakanje.orodje)} <ImeOrodja ime={n.cakanje.orodje} /></> : null}</p>
-          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">{n.potrditev.predogled}</pre>
+          {predogled && predogled.podrobnosti !== n.potrditev.predogled.trim() ? (
+            <>
+              <p className="mt-1 whitespace-pre-wrap break-words text-xs text-[var(--color-ink)]">{predogled.podrobnosti}</p>
+              <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-all text-xs text-[var(--color-moss)]">{n.potrditev.predogled}</pre>
+            </>
+          ) : (
+            <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">{n.potrditev.predogled}</pre>
+          )}
         </div>
       ) : null}
       {n.odlozene.map((d) => (
@@ -236,11 +322,29 @@ function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUk
         {ukazi && n.faza === "caka-potrditev" && n.potrditev ? (
           <>
             {n.potrditev.odrezano ? null : (
-              <button type="button" disabled={zaposlen} className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50"
-                onClick={() => void onUkaz({ vrsta: "potrdi", id: n.id, vprasanjeId: n.potrditev!.vprasanjeId, zgostitev: n.potrditev!.zgostitev })}>
-                {t("orkPotrdi")}
-              </button>
+              <>
+                <button type="button" disabled={zaposlen} className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50"
+                  onClick={() => void onUkaz({ vrsta: "odobri-pravilo", id: n.id, vprasanjeId: n.potrditev!.vprasanjeId, zgostitev: n.potrditev!.zgostitev, nacin: "enkrat" })}>
+                  {t2("orkDovoliEnkrat")}
+                </button>
+                {dovoliTrajno ? (
+                  <button type="button" disabled={zaposlen} className="lina-gumb-majhen"
+                    onClick={() => void onUkaz({ vrsta: "odobri-pravilo", id: n.id, vprasanjeId: n.potrditev!.vprasanjeId, zgostitev: n.potrditev!.zgostitev, nacin: "naloga" })}>
+                    {t2("orkZaToNalogo")}
+                  </button>
+                ) : null}
+                {dovoliTrajno && predogled?.pot ? (
+                  <button type="button" disabled={zaposlen} className="lina-gumb-majhen"
+                    onClick={() => void onUkaz({ vrsta: "odobri-pravilo", id: n.id, vprasanjeId: n.potrditev!.vprasanjeId, zgostitev: n.potrditev!.zgostitev, nacin: "mapa", pot: predogled.pot })}>
+                    {t2("orkVednoVMapi")}
+                  </button>
+                ) : null}
+              </>
             )}
+            <button type="button" disabled={zaposlen} className="lina-gumb-majhen"
+              onClick={() => void onUkaz({ vrsta: "prevzemi", id: n.id })}>
+              {t2("orkPrevzemiSam")}
+            </button>
             <button type="button" disabled={zaposlen} className="lina-gumb-majhen"
               onClick={() => void onUkaz({ vrsta: "zavrni", id: n.id, vprasanjeId: n.potrditev!.vprasanjeId, zgostitev: n.potrditev!.zgostitev })}>
               {t("orkZavrni")}
@@ -250,14 +354,33 @@ function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUk
         {/* naloga 53: vprasanje za primer ne ustavi naloge - polje za odgovor je vidno tudi med tekom */}
         {ukazi && n.primerCaka && n.faza !== "caka-lastnika" ? <p className="w-full text-sm">{t("orkPrimerVprasanje")}</p> : null}
         {ukazi && (n.faza === "caka-lastnika" || n.primerCaka) ? (
-          <form className="flex flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); if (odgovor.trim()) void onUkaz({ vrsta: "odgovor", id: n.id, besedilo: odgovor }).then((ok) => ok && setOdgovor("")); }}>
-            <label className="sr-only" htmlFor={`ork-odg-${n.id}`}>{t("orkOdgovorNamig")}</label>
-            <input id={`ork-odg-${n.id}`} value={odgovor} onChange={(e) => setOdgovor(e.target.value)} maxLength={2000} placeholder={t("orkOdgovorNamig")} className={`${POLJE} min-w-0 flex-1`} />
+          <form className="flex flex-1 flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (odgovor.trim()) void onUkaz({ vrsta: "odgovor", id: n.id, besedilo: odgovor }).then((ok) => ok && setOdgovor("")); }}>
+            <label className="sr-only" htmlFor={`ork-odg-${n.id}`}>{n.faza === "caka-lastnika" ? t2("orkOpombaPredajeNamig") : t("orkOdgovorNamig")}</label>
+            <input id={`ork-odg-${n.id}`} value={odgovor} onChange={(e) => setOdgovor(e.target.value)} maxLength={2000} placeholder={n.faza === "caka-lastnika" ? t2("orkOpombaPredajeNamig") : t("orkOdgovorNamig")} className={`${POLJE} min-w-0 flex-1`} />
             <button type="submit" disabled={zaposlen || !odgovor.trim()} className="lina-gumb-majhen">{t("orkOdgovori")}</button>
+            {n.faza === "caka-lastnika" ? (
+              <button type="button" disabled={zaposlen} className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50"
+                onClick={() => void onUkaz({ vrsta: "predaj-nazaj", id: n.id, opomba: odgovor.trim() || undefined }).then((ok) => ok && setOdgovor(""))}>
+                {t2("orkPredajNazaj")}
+              </button>
+            ) : null}
           </form>
         ) : null}
-        {tece ? <button type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => void onUkaz({ vrsta: "ustavi", id: n.id })}>{t("orkUstavi")}</button>
-          : <button type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => void onUkaz({ vrsta: "izbrisi", id: n.id })}>{t("orkIzbrisi")}</button>}
+        {tece ? (
+          <>
+            {n.faza === "tece" ? (
+              <button type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => void onUkaz({ vrsta: "prevzemi", id: n.id })}>{t2("orkPrevzemiSam")}</button>
+            ) : null}
+            <button type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => void onUkaz({ vrsta: "ustavi", id: n.id })}>{t("orkUstavi")}</button>
+          </>
+        ) : (
+          <>
+            {ukazi && (n.faza === "napaka" || n.faza === "ustavljeno") ? (
+              <button type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => void onUkaz({ vrsta: "ponovi", id: n.id })}>{t2("orkPoskusiZnova")}</button>
+            ) : null}
+            <button type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => void onUkaz({ vrsta: "izbrisi", id: n.id })}>{t("orkIzbrisi")}</button>
+          </>
+        )}
       </div>
     </li>
   );

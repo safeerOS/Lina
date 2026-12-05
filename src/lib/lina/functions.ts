@@ -1400,6 +1400,37 @@ export const nastaviOrkestratorFn = createServerFn({ method: "POST" })
     return { vklopljen: await nastaviOrkestrator(data.vklop, root) };
   });
 
+/** Rutine in proaktivni pregledi (po vzoru OpenBot / OpenDuet): seznam, ustvarjanje, preklop, zagon zdaj in izbris. */
+export const stanjeRutinFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { stanjeRutin } = await import("./rutine.server.ts");
+  return stanjeRutin(await sessionToken());
+});
+
+export const ukazRutinFn = createServerFn({ method: "POST" })
+  .validator((data: { ukaz?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { ukazRutin, RutinaNapaka } = await import("./rutine.server.ts");
+    const { GLAVA_LUPINE, veljavenZetonLupine, zetonLupine } = await import("./lupina.server.ts");
+    try {
+      return {
+        ok: true as const,
+        stanje: await ukazRutin(
+          await sessionToken(),
+          data?.ukaz,
+          undefined,
+          veljavenZetonLupine(getRequest().headers.get(GLAVA_LUPINE), zetonLupine()),
+        ),
+      };
+    } catch (e) {
+      if (e instanceof RutinaNapaka) return { ok: false as const, razlog: e.koda };
+      throw e;
+    }
+  });
+
 /** Naloga 53: stikala pravil programiranja (najprej preizkus ...); privzeto vklopljena, spremeni samo lastnik. */
 export const nastaviPraviloProgramiranjaFn = createServerFn({ method: "POST" })
   .validator((data: { pravilo?: unknown; vklop?: unknown }) => data)
