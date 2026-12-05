@@ -561,6 +561,17 @@ export const sl2 = {
   rutStanjeTece: "Teče …",
   rutStanjeNapaka: "Napaka",
   rutOdpriNalogo: "Odprta naloga:",
+  slkNaslov: "Slack",
+  slkOpis: "Prilepi Slack Bot Token (xoxb-…) za branje in pisanje ali Incoming Webhook URL samo za pošiljanje. Pošiljanje vedno potrdiš ti.",
+  slkNamig: "xoxb-… ali https://hooks.slack.com/services/…",
+  slkPoveziGumb: "Poveži Slack",
+  slkPozabiGumb: "Odklopi Slack",
+  slkPovezan: "Slack je povezan",
+  slkNacinBot: "Bot Token (branje in pošiljanje)",
+  slkNacinWebhook: "Webhook (samo pošiljanje)",
+  slkNiPovezan: "Slack še ni povezan.",
+  slkNapaka: "Povezava s Slackom ni uspela.",
+  slkPovezujem: "Preverjam …",
 } as const;
 
 export type Beseda2 = keyof typeof sl2;
@@ -1119,6 +1130,17 @@ export const en2: { [K in Beseda2]: string } = {
   rutStanjeTece: "Running …",
   rutStanjeNapaka: "Failed",
   rutOdpriNalogo: "Task:",
+  slkNaslov: "Slack",
+  slkOpis: "Paste a Slack Bot Token (xoxb-…) to read and write, or an Incoming Webhook URL for sending only. You always confirm sending.",
+  slkNamig: "xoxb-… or https://hooks.slack.com/services/…",
+  slkPoveziGumb: "Connect Slack",
+  slkPozabiGumb: "Disconnect Slack",
+  slkPovezan: "Slack is connected",
+  slkNacinBot: "Bot Token (read and send)",
+  slkNacinWebhook: "Webhook (send only)",
+  slkNiPovezan: "Slack is not connected yet.",
+  slkNapaka: "Could not connect to Slack.",
+  slkPovezujem: "Checking …",
 };
 
 /** Privzeto jezik vmesnika (glej jezikVmesnika v lib/lina/besedila.ts). */

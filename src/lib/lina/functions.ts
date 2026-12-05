@@ -34,6 +34,7 @@ import {
   zacniGooglePrijavo,
 } from "./google-racun.server.ts";
 import { poveziTinyFish, pozabiTinyFish, stanjeTinyFish } from "./tinyfish.server.ts";
+import { poveziSlack, pozabiSlack, stanjeSlack } from "./slack.server.ts";
 import { nastaviMejoBrave, poveziBrave, pozabiBrave, stanjeBrave } from "./brave.server.ts";
 import { daSoglasje, soglasjeDano } from "./soglasje.server.ts";
 import { opozoriloPotrjeno, potrdiOpozorilo } from "./opozorilo.server.ts";
@@ -1399,6 +1400,26 @@ export const nastaviOrkestratorFn = createServerFn({ method: "POST" })
     const { nastaviOrkestrator } = await import("./orkestrator.server.ts");
     return { vklopljen: await nastaviOrkestrator(data.vklop, root) };
   });
+
+export const stanjeSlackFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  return stanjeSlack(await sessionToken());
+});
+
+export const poveziSlackFn = createServerFn({ method: "POST" })
+  .validator((data: { vnos?: string }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    return poveziSlack(await sessionToken(), String(data?.vnos ?? ""));
+  });
+
+export const pozabiSlackFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  return pozabiSlack(await sessionToken());
+});
 
 /** Rutine in proaktivni pregledi (po vzoru OpenBot / OpenDuet): seznam, ustvarjanje, preklop, zagon zdaj in izbris. */
 export const stanjeRutinFn = createServerFn({ method: "GET" }).handler(async () => {

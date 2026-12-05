@@ -11,6 +11,7 @@ export type NacinOdobritve = "enkrat" | "naloga" | "mapa" | "prevzemi" | "zavrni
 const VEDNO_PO_KORAKIH = new Set([
   "poslji_eposto",
   "poslji_sporocilo",
+  "poslji_slack",
   "izbrisi_datoteko",
   "git_potisni",
   "objavi",

@@ -13,6 +13,9 @@ import {
   stanjeN8nFn,
   stanjeOrkestratorjaFn,
   stanjeRutinFn,
+  stanjeSlackFn,
+  poveziSlackFn,
+  pozabiSlackFn,
   ukazClaudeNalogFn,
   ukazGradenjFn,
   ukazN8nFn,
@@ -482,6 +485,7 @@ export function RacunalnikPanel() {
         <div className="grid items-start gap-5 lg:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-5">
             <AgentPomocStikala />
+            <SlackKartica />
             <MojiRacunalnikiKartica />
           </div>
           <div className="flex min-w-0 flex-col gap-5">
@@ -1811,6 +1815,64 @@ export function RutineKartica({
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** Slack: eno polje (Bot Token ali Webhook URL); poverilnica je sifrirana na strezniku in se v vmesniku nikoli ne prikaze. */
+export function SlackKartica() {
+  const [stanje, setStanje] = useState<{ povezan: boolean; nacin: "bot" | "webhook" | null; ekipa: string | null } | null>(null);
+  const [vnos, setVnos] = useState("");
+  const [napaka, setNapaka] = useState("");
+  const [zaposlen, setZaposlen] = useState(false);
+  useEffect(() => {
+    void stanjeSlackFn().then(setStanje).catch(() => undefined);
+  }, []);
+  async function poveži() {
+    setNapaka("");
+    setZaposlen(true);
+    try {
+      setStanje(await poveziSlackFn({ data: { vnos } }));
+      setVnos("");
+    } catch (e) {
+      setNapaka(e instanceof Error && e.message ? e.message : t2("slkNapaka"));
+    } finally {
+      setZaposlen(false);
+    }
+  }
+  async function pozabi() {
+    setZaposlen(true);
+    try {
+      setStanje(await pozabiSlackFn());
+    } catch {
+      setNapaka(t2("slkNapaka"));
+    } finally {
+      setZaposlen(false);
+    }
+  }
+  return (
+    <div className="lina-kartica min-w-0">
+      <h3><Ikona ime="racunalnik" /> {t2("slkNaslov")}</h3>
+      <p className="text-sm text-[var(--color-moss)]">{t2("slkOpis")}</p>
+      {stanje?.povezan ? (
+        <div className="mt-3 flex flex-col gap-2">
+          <p className="text-sm text-[var(--color-ink)]">
+            {t2("slkPovezan")} · {stanje.nacin === "bot" ? t2("slkNacinBot") : t2("slkNacinWebhook")}{stanje.ekipa ? ` · ${stanje.ekipa}` : ""}
+          </p>
+          <button type="button" disabled={zaposlen} className="lina-gumb-majhen self-start" onClick={() => void pozabi()}>{t2("slkPozabiGumb")}</button>
+        </div>
+      ) : (
+        <div className="mt-3 flex flex-col gap-2">
+          <label className="grid gap-1 text-sm" htmlFor="slack-vnos">
+            {t2("slkNiPovezan")}
+            <input id="slack-vnos" type="password" autoComplete="off" spellCheck={false} value={vnos} onChange={(e) => setVnos(e.target.value)} maxLength={300} placeholder={t2("slkNamig")} className={POLJE} />
+          </label>
+          <button type="button" disabled={zaposlen || !vnos.trim()} className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] self-start disabled:opacity-50" onClick={() => void poveži()}>
+            {zaposlen ? t2("slkPovezujem") : t2("slkPoveziGumb")}
+          </button>
+        </div>
+      )}
+      {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)]">{napaka}</p> : null}
     </div>
   );
 }

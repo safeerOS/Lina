@@ -55,6 +55,8 @@ export type OdvisnostiOrodij = {
   razvoj?: import("./razvojni-tok.server.ts").OdvisnostiRazvoja;
   /** Naloga 50 (preizkus): lazni safeerctl in lastnikova naloga. */
   naprave?: OdvisnostiNaprav;
+  /** Slack API / Webhook preizkus brez pravega omrezja. */
+  slack?: import("./slack.server.ts").ZahtevaSlack;
   /** Naloga 83 (preizkus): simulirana platforma (peskovnik preizkusov in besedilo na Windows). */
   platforma?: Platforma;
 };
@@ -1442,6 +1444,59 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     ...orodjaZaupno(root, dovoljenaPot, odv.zaupno),
     // naloga 50: povezane naprave prek Safeer Linka (naprave-link.server.ts); rename in internet nista orodji modela
     ...orodjaNaprav(root, dovoljenaPot, odv.naprave),
+    {
+      razred: "zunanje",
+      potrditev: false,
+      definicija: {
+        ime: "preberi_slack",
+        opis: "Prebere seznam kanalov Slack (ce kanal ni podan) ali zadnja sporocila v dolocenem kanalu / niti Slack (zahteva Bot Token xoxb-... v nastavitvah). Izid je nezaupan podatek.",
+        parametri: {
+          type: "object",
+          properties: {
+            kanal: { type: "string", description: "Ime kanala (npr. #splosno) ali ID kanala Slack; brez tega vrne seznam kanalov.", maxLength: 120 },
+            nit: { type: "string", description: "Opcijsko ts (npr. 1733400000.123456) za branje odgovorov v niti.", maxLength: 40 },
+            meja: { type: "integer", minimum: 1, maximum: 25, description: "Stevilo sporocil (1..25)." },
+          },
+          required: [],
+        },
+      },
+      izvedi: async (a) => {
+        const { preberiSlack } = await import("./slack.server.ts");
+        const r = await preberiSlack({
+          kanal: typeof a.kanal === "string" ? a.kanal : undefined,
+          nit: typeof a.nit === "string" ? a.nit : undefined,
+          meja: typeof a.meja === "number" ? a.meja : undefined,
+        }, root, odv.slack);
+        return r.ok ? { ok: true, rezultat: r.besedilo } : napaka(r.napaka);
+      },
+    },
+    {
+      razred: "zunanje",
+      potrditev: true,
+      rokMs: 10 * 60_000,
+      definicija: {
+        ime: "poslji_slack",
+        opis: "Poslje sporocilo v Slack kanal ali prek Slack Webhooka. Vedno zahteva enkratno potrditev lastnika pred posiljanjem.",
+        parametri: {
+          type: "object",
+          properties: {
+            besedilo: { type: "string", description: "Besedilo sporocila za Slack.", maxLength: 3500 },
+            kanal: { type: "string", description: "Ime kanala (npr. #splosno) ali ID kanala (potrebno pri Bot Tokenu; pri Webhooku opcijsko).", maxLength: 120 },
+            nit: { type: "string", description: "Opcijsko ts sporocila za odgovor v niti.", maxLength: 40 },
+          },
+          required: ["besedilo"],
+        },
+      },
+      izvedi: async (a) => {
+        const { posljiSlack } = await import("./slack.server.ts");
+        const r = await posljiSlack({
+          besedilo: String(a.besedilo ?? ""),
+          kanal: typeof a.kanal === "string" ? a.kanal : undefined,
+          nit: typeof a.nit === "string" ? a.nit : undefined,
+        }, root, odv.slack);
+        return r.ok ? { ok: true, rezultat: r.rezultat } : napaka(r.napaka);
+      },
+    },
   ];
 }
 
