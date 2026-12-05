@@ -389,22 +389,23 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       prepisCele: (a) => ({ pot: a.pot, vsebina: a.vsebina }),
       definicija: {
         ime: "zapisi_datoteko",
-        opis: "Zapise besedilno datoteko v dovoljeni mapi lastnika (lastnik vsak zapis potrdi). Obstojece ne prepise, razen s prepisi: true. Datoteko, ki je preberi_datoteko ni vrnil dobesedno (NI DOBESEDNO), prepise samo z dodatnim celotna: true, ko je vsebina v celoti nova in je v tej nalogi nisi bral odrezano (sicer zavrnjeno: dodaj_na_konec ali uredi_kodo). Ne brise in ne ustvarja map.",
+        opis: "Zapise besedilno datoteko v dovoljeni mapi lastnika (lastnik vsak zapis potrdi). Obstojece ne prepise, razen s prepisi: true. Datoteko, ki je preberi_datoteko ni vrnil dobesedno (NI DOBESEDNO), prepise samo z dodatnim celotna: true, ko je vsebina v celoti nova in je v tej nalogi nisi bral odrezano (sicer zavrnjeno: dodaj_na_konec ali uredi_kodo). Ce nadmapa se ne obstaja in jo je treba ustvariti, podaj ustvariMape: true; ne brise datotek.",
         parametri: {
           type: "object",
-          properties: { pot: { type: "string", maxLength: 512 }, vsebina: { type: "string", maxLength: NAJVEC_ZNAKOV_ZAPISA }, prepisi: { type: "boolean" }, celotna: { type: "boolean" } },
+          properties: { pot: { type: "string", maxLength: 512 }, vsebina: { type: "string", maxLength: NAJVEC_ZNAKOV_ZAPISA }, prepisi: { type: "boolean" }, celotna: { type: "boolean" }, ustvariMape: { type: "boolean" } },
           required: ["pot", "vsebina"],
         },
       },
       izvedi: async (a, k) => {
-        const p = await dovoljenaPot(root, a.pot, "pisi", { ustvariMape: true });
+        const ustvariMape = a.ustvariMape === true;
+        const p = await dovoljenaPot(root, a.pot, "pisi", ustvariMape ? { ustvariMape: true } : undefined);
         if ("napaka" in p) return napaka(p.napaka);
         // naloga 44 (tocka 1): koda se ureja samo v Linini delovni kopiji, nikoli v glavnem drevesu repozitorija
         const glavno = await (await razvoj()).razlogProtiUrejanju(root, p.pot);
         if (glavno) return napaka(glavno);
         if (k?.nalogaId) await (await razvoj()).zabeleziUrejanje(root, p.pot, k.nalogaId);
         const vsebina = String(a.vsebina);
-        await mkdir(path.dirname(p.pot), { recursive: true, mode: 0o755 });
+        if (ustvariMape) await mkdir(path.dirname(p.pot), { recursive: true, mode: 0o755 });
         const st = await lstat(p.pot).catch(() => null);
         if (st && !st.isFile()) return napaka("Na poti je mapa ali povezava; zapis ni dovoljen.");
         if (!st) {
