@@ -83,9 +83,6 @@ object LinaCallGate {
     fun isAnnounced(callId: String): Boolean = guard.isAnnounced(callId)
 
     @Synchronized
-    fun isAnswering(callId: String): Boolean = guard.isAnswering(callId)
-
-    @Synchronized
     fun controllableIds(): Set<String> = guard.controllableIds()
 
     @Synchronized

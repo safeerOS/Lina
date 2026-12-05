@@ -50,21 +50,7 @@ object NapravaKljuc {
         return java.util.Base64.getEncoder().encodeToString(s.sign())
     }
 
-    /**
-     * Opozorilo ob prvem zagonu (24. 11. 2026): nastavi GatewayApplication (OpozoriloShramba.smeDelati). Privzeto ZAPRTO - dokler
-     * ni nastavljeno, se naloge, nadaljevanja in gradnje ne podpisejo.
-     */
-    @Volatile var smeDelati: () -> Boolean = { false }
-
-    private val podpisnik = Podpisnik(::podpisi, ::id, ::javniKljucB64) { smeDelati() }
-
-    /**
-     * Global Link (naloga 22): podpis glav releja SAMO za pot /v1/connect?to=<id Line>&kanal=<32 hex> (ReleProtokol.jePotPovezave);
-     * niz »GET\nPOT\nCAS\nsha256(prazno)« se ne more ujemati z nizi safeer-lina-* ali vnosom v krog. Brez opozorila ob prvem
-     * zagonu (smeDelati) se ne podpise. null = pot ni dovoljena ali kljuca ni.
-     */
-    fun podpisiRele(pot: String, casS: Long): String? =
-        if (!smeDelati() || !ReleProtokol.jePotPovezave(pot)) null else runCatching { podpisi(ReleProtokol.sporociloPodpisa(pot, casS)) }.getOrNull()
+    private val podpisnik = Podpisnik(::podpisi, ::id, ::javniKljucB64)
 
     /** Seznanitev s kodo iz QR v1 (pogodba @7a065fb); null, ce polja niso veljavna. */
     fun podpisiSeznanitev(koda: String, ime: String, cas: Long, enkratni: String): PodpisSeznanitve? =
@@ -81,15 +67,10 @@ object NapravaKljuc {
 
     /** Sinhronizacija klicev, pogovora in navodil (podpis zgostitve vsebine). */
     fun podpisiSinhron(vsebina: String, cas: Long, enkratni: String): String? = podpisnik.podpisiSinhron(vsebina, cas, enkratni)
-    fun podpisiKljuce(vsebina: String, cas: Long, enkratni: String): String? = podpisnik.podpisiKljuce(vsebina, cas, enkratni)
 
     /** Naloga za Claude Code; null, ce vnos ni veljaven. */
     fun podpisiNalogo(id: String, vnos: String, cas: Long, enkratni: String): PodpisanaNaloga? =
         podpisnik.podpisiNalogo(id, vnos, cas, enkratni)
-
-    /** Odgovor v obstojeco nalogo (POST /nadaljuj, 23. 11. 2026); null, ce vnos ni veljaven. */
-    fun podpisiNadaljevanje(id: String, vnos: String, cas: Long, enkratni: String): PodpisanaNaloga? =
-        podpisnik.podpisiNadaljevanje(id, vnos, cas, enkratni)
 
     /** Odobritev ene zahteve; zgostitev iz polj, ki jih je lastnik videl. Vrne podpis ali null. */
     fun podpisiOdobritev(
@@ -98,19 +79,4 @@ object NapravaKljuc {
 
     /** Ustavitev naloge, ki jo je dala ta naprava. Vrne podpis ali null. */
     fun podpisiUstavitev(id: String, cas: Long, enkratni: String): String? = podpisnik.podpisiUstavitev(id, cas, enkratni)
-
-    /** Dodatki na racunalniku (23. 11. 2026): branje stanja in preklop enega dodatka. */
-    fun podpisiStanjeDodatkov(cas: Long, enkratni: String): String? = podpisnik.podpisiStanjeDodatkov(cas, enkratni)
-    fun podpisiDodatek(dodatek: String, vklop: Boolean, cas: Long, enkratni: String): String? = podpisnik.podpisiDodatek(dodatek, vklop, cas, enkratni)
-
-    /** Gradnje na GitHubu (24. 11. 2026). Predlog, potrditev in APK samo po »Razumem« (Podpisnik). */
-    fun podpisiStanjeGradenj(cas: Long, enkratni: String): String? = podpisnik.podpisiStanjeGradenj(cas, enkratni)
-    fun podpisiPredlogGradnje(tok: String, veja: String, cas: Long, enkratni: String): String? = podpisnik.podpisiPredlogGradnje(tok, veja, cas, enkratni)
-    fun podpisiPotrditevGradnje(id: String, zgostitev: String, cas: Long, enkratni: String): String? = podpisnik.podpisiPotrditevGradnje(id, zgostitev, cas, enkratni)
-    fun podpisiApkGradnje(cas: Long, enkratni: String): String? = podpisnik.podpisiApkGradnje(cas, enkratni)
-
-    /** Agenti in naloge (24. 11. 2026). Dodelitev samo po »Razumem« (Podpisnik). */
-    fun podpisiStanjeAgentNalog(cas: Long, enkratni: String): String? = podpisnik.podpisiStanjeAgentNalog(cas, enkratni)
-    fun podpisiDodelitevAgentNaloge(zgostitev: String, cas: Long, enkratni: String): String? = podpisnik.podpisiDodelitevAgentNaloge(zgostitev, cas, enkratni)
-    fun podpisiPreklicAgentNaloge(id: String, cas: Long, enkratni: String): String? = podpisnik.podpisiPreklicAgentNaloge(id, cas, enkratni)
 }

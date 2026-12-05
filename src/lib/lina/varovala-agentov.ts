@@ -157,7 +157,7 @@ export function zakrijZaPosiljanje(besedilo: string, dom?: string): { besedilo: 
   let ven = zakrijZnaneSkrivnosti(p.zadetki.some((z) => z === "kartica" || z === "iban") ? filtrirajIzhod(c, { vsebinaKlica: true }).besedilo : c)
     .replace(KLJUC_IME_G, (m, v: string) => (jeVrednostKljuca(v) ? m.slice(0, m.length - v.length) + "[zakrito]" : m))
     .replace(GESLO_G, (m, v: string) => (jeVrednostGesla(v) ? m.slice(0, m.length - v.length) + "[zakrito]" : m))
-    .replace(GESLO_V_NASLOVU_G, (m) => m.replace(/^([^:]+:\/\/[^\s:@/]+):[^\s@/]+@$/, "$1:[zakrito]@")) // celo geslo, tudi z »:«
+    .replace(GESLO_V_NASLOVU_G, (m) => m.replace(/:[^\s:@/]+@$/, ":[zakrito]@"))
     .replace(ZETON_GLAVE_G, (m) => `${m.split(/\s+/)[0]} [zakrito]`);
   ven = ven.replace(DOLG_NIZ, (m, i: number, cel: string) => (jeNakljucen(m, cel.slice(i + m.length, i + m.length + 10)) ? "[zakrito]" : m));
   return { besedilo: ven, zadetki: p.zadetki };

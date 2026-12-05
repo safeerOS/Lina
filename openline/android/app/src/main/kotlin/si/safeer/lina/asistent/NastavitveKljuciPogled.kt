@@ -11,8 +11,6 @@ import android.widget.TextView
 import si.safeer.lina.R
 import si.safeer.lina.samostojna.IzidOrodja
 import si.safeer.lina.samostojna.KljucGemini
-import si.safeer.lina.samostojna.PomnilniskiShranjevalnik
-import si.safeer.lina.samostojna.SamodejniModel
 import si.safeer.lina.samostojna.Prenos
 import si.safeer.lina.samostojna.SpletnaOrodja
 import java.util.concurrent.ExecutorService
@@ -27,12 +25,6 @@ import si.safeer.lina.samostojna.PrijavaGoogle
 import si.safeer.lina.samostojna.ProjektGoogle
 import si.safeer.lina.samostojna.poPrijaviGoogle
 import si.safeer.lina.samostojna.vklopiVertex
-import si.safeer.lina.samostojna.IzbiraAsistentke
-import si.safeer.lina.samostojna.OpenRouterRacun
-import si.safeer.lina.samostojna.PRIVZETI_BREZPLACNI
-import si.safeer.lina.samostojna.StanjeOpenRouter
-import android.widget.CheckBox
-import android.widget.Switch
 
 class NastavitveKljuciPogled(
     private val a: Activity,
@@ -62,33 +54,16 @@ class NastavitveKljuciPogled(
     private val tinyfish = SkupniKljuci.shrambaZaOrodje(a, VrstaOrodja.TINYFISH)
     private val twilioZeton = SkupniKljuci.shrambaZaOrodje(a, VrstaOrodja.TWILIO_ZETON)
     private val twilio = TwilioShramba(a)
-    private val kljucAsistentke = SkupniKljuci.shrambaAsistentke(a)
-    private val nastavitveAsistentke = AsistentkaShramba(a)
     private val osveziVse = mutableListOf<() -> Unit>()
 
     init {
-        // Ime in spomin sta svoja razdelka pred naslovom spletnih orodij (zaslon 22. 11. 2026: bila sta pod »Spletno iskanje in povezave«).
-        val naslovOrodij: View = a.findViewById(R.id.assistantToolsTitle)
-        val starsi = naslovOrodij.parent as LinearLayout
-        val mesto = starsi.indexOfChild(naslovOrodij)
-        val ime = ImeUporabnikaPogled(a, starsi, mesto)
-        // Dostava paketa (lastnik 23. in 24. 11. 2026) za imenom: oboje je vedenje osebne tajnice v klicu.
-        val paket = PaketDostavePogled(a, starsi, mesto + ime.dodanih)
-        SpominPogovorovPogled(a, starsi, mesto + ime.dodanih + paket.dodanih)
-        // Prosojna plast predloge (23. 11. 2026): pred »Pozabi kljuc«, zato v podmeniju Orodja.
-        ProsojnaPlastActivity.dodajVNastavitve(a, starsi, starsi.indexOfChild(kljucPozabi))
-        // Tik pred naslovom spletnih orodij, torej za spominom (24. 11. 2026).
-        TockeNalog.vstavi(a, starsi, starsi.indexOfChild(naslovOrodij))
         kljucShrani.setOnClickListener { shraniKljuc() }
         googleGumb.setOnClickListener { zacniPrijavoGoogle() }
         kljucPozabi.setOnClickListener {
             val p = SkupniKljuci.aktivniPonudnik(a)
-            if (p == Ponudnik.VERTEX) { google.odjava(); googleShramba.shraniProjekt(null); googleSporocilo = null }
-            else { SkupniKljuci.shrambaZaPonudnika(a, p).izbrisi(); nastavitveAsistentke.prekliciKljuc(p.id) } // naloga 52: pozabljen ni kandidat
+            if (p == Ponudnik.VERTEX) { google.odjava(); googleShramba.shraniProjekt(null); googleSporocilo = null } else SkupniKljuci.shrambaZaPonudnika(a, p).izbrisi()
             obSpremembi()
             osvezi()
-            // NALOGA-35: odstranitev kljuca gre na vse seznanjene naprave (zazna jo uskladitev, brez gumba)
-            if (p != Ponudnik.VERTEX) UskladitevKljucev.zazeni(a) { glavna.post { if (!a.isFinishing) osvezi() } }
         }
 
         for (p in Ponudnik.entries) {
@@ -99,10 +74,6 @@ class NastavitveKljuciPogled(
             )
         }
 
-        // NALOGA-35: kljuci za mozgane na vseh seznanjenih napravah (oznake, uporabi, odstrani)
-        val naNapravah = KljuciNaNapravahPogled(a, vsebnik, nit, glavna) { obSpremembi(); osvezi() }
-        osveziVse.add(naNapravah::narisi)
-        razdelekAsistentke()
         razdelek(
             naslov = R.string.tool_brave_title, opomba = R.string.tool_brave_note,
             polja = listOf(R.string.tool_brave_hint), skrita = listOf(true),
@@ -150,38 +121,13 @@ class NastavitveKljuciPogled(
     private fun jeVertex() = SkupniKljuci.aktivniPonudnik(a) == Ponudnik.VERTEX
     private fun imaDostop() = if (jeVertex()) google.prijavljen() && googleShramba.projekt() != null else SkupniKljuci.preberiKljucAktivnegaPonudnika(a) != null
 
-    /**
-     * Lastnik 24. 11. 2026: ob shranjevanju Lina sama izbere delujoc model (seznam, priporoceni, preizkusni klic). Kljuc, ki ga
-     * ponudnik zavrne (kljuc, dobroimetje, omejitev), se ne shrani in uporabnik vidi pravi vzrok; brez povezave privzeti model.
-     */
     private fun shraniKljuc() {
         val k = kljucVnos.text.toString().trim()
         if (k.length < 20 || k.any { it.isWhitespace() }) { kljucVnos.error = a.getString(R.string.local_key_bad); return }
-        if (caka) return
-        val p = SkupniKljuci.aktivniPonudnik(a)
-        caka = true
-        kljucShrani.isEnabled = false
-        nit.execute {
-            val izbira = SamodejniModel.izberi(prenos, p, PomnilniskiShranjevalnik().also { it.shrani(KljucGemini(k)) })
-            glavna.post {
-                caka = false
-                kljucShrani.isEnabled = true
-                if (a.isFinishing) return@post
-                val model = when (izbira) {
-                    is SamodejniModel.Izbira.Model -> izbira.model
-                    is SamodejniModel.Izbira.Napaka -> if (izbira.vzrok == null) p.model else { kljucVnos.error = izbira.sporocilo; return@post }
-                }
-                SkupniKljuci.shrambaZaPonudnika(a, p).shrani(KljucGemini(k))
-                nastavitveAsistentke.potrdiKljuc(p.id, k) // naloga 52: lastnik je ta kljuc vpisal na tem telefonu
-                ModelShrambaAndroid(a).shrani(p, model)
-                val sporocilo = if (izbira is SamodejniModel.Izbira.Model) a.getString(R.string.local_key_model_fmt, model) else a.getString(R.string.local_key_model_unchecked_fmt, model)
-                android.widget.Toast.makeText(a, sporocilo, android.widget.Toast.LENGTH_LONG).show()
-                kljucVnos.setText("")
-                obSpremembi()
-                osvezi()
-                UskladitevKljucev.zazeni(a) { glavna.post { if (!a.isFinishing) osvezi() } }
-            }
-        }
+        SkupniKljuci.shrambaZaPonudnika(a, SkupniKljuci.aktivniPonudnik(a)).shrani(KljucGemini(k))
+        kljucVnos.setText("")
+        obSpremembi()
+        osvezi()
     }
 
     private fun zacniPrijavoGoogle() {
@@ -202,23 +148,14 @@ class NastavitveKljuciPogled(
         nit.execute {
             val zetona = GoogleOAuth.zamenjajKodo(prenos, koda, zacetek.first)
             val izid = if (zetona == null) PrijavaGoogle.Napaka("koda")
-            else {
-                google.nastavi(zetona)
-                // Naloga 93: rok prijave (ce ga Google pove) za opomnik vnaprej; preverba zdravja pobrise rdece stanje.
-                si.safeer.lina.shell.TajnicaZdravje.poPrijaviGoogle(a, zetona.osvezitveniPotecePoS)
-                poPrijaviGoogle(zetona.dostop, prenos, googleShramba.projekt())
-            }
+            else { google.nastavi(zetona); poPrijaviGoogle(zetona.dostop, prenos, googleShramba.projekt()) }
             glavna.post { if (!a.isFinishing) obdelajIzid(izid, zetona?.dostop) }
         }
     }
 
     private fun obdelajIzid(izid: PrijavaGoogle, zeton: String?) {
         when (izid) {
-            is PrijavaGoogle.Pripravljeno -> {
-                googleShramba.shraniProjekt(izid.projekt.id); googleSporocilo = null; obSpremembi()
-                // Naloga 93: sele s shranjenim projektom je prijava popolna - zdaj preveri zdravje (rdece izgine takoj).
-                si.safeer.lina.shell.TajnicaZdravje.poPripravljenemProjektu(a)
-            }
+            is PrijavaGoogle.Pripravljeno -> { googleShramba.shraniProjekt(izid.projekt.id); googleSporocilo = null; obSpremembi() }
             is PrijavaGoogle.Napaka -> { google.odjava(); googleSporocilo = a.getString(R.string.local_google_err_fmt, izid.sporocilo) }
             is PrijavaGoogle.Izbira -> { izberiProjekt(izid.projekti, zeton ?: return); return }
         }
@@ -227,10 +164,7 @@ class NastavitveKljuciPogled(
 
     private fun izberiProjekt(projekti: List<ProjektGoogle>, zeton: String) {
         AlertDialog.Builder(a).setTitle(R.string.local_google_pick)
-            .setItems(projekti.map {
-                val obracun = when (it.obracun) { true -> " – " + a.getString(R.string.local_google_billing_on); false -> " – " + a.getString(R.string.local_google_billing_off); null -> "" }
-                "${it.ime} (${it.id})$obracun"
-            }.toTypedArray()) { _, i ->
+            .setItems(projekti.map { "${it.ime} (${it.id})" }.toTypedArray()) { _, i ->
                 nit.execute {
                     val izid = vklopiVertex(zeton, prenos, projekti[i])
                     glavna.post { if (!a.isFinishing) obdelajIzid(izid, zeton) }
@@ -270,104 +204,6 @@ class NastavitveKljuciPogled(
     }
 
     private fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
-
-    /**
-     * Kljuc OpenRouter SAMO za asistentko (lastnik 24. 11. 2026, C1-C4, C8, A6): svoje mesto shrambe, ponudnik za klice ostane.
-     * Brezplacen model samo s potrditvijo (enkrat); stikalo ostane za kasnejso spremembo. Brez kljuca: isti model kot klici.
-     */
-    private fun razdelekAsistentke() {
-        fun vrstica(v: View, zgoraj: Int) = vsebnik.addView(
-            v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(zgoraj) },
-        )
-        vrstica(TextView(a).apply { setTextAppearance(R.style.Gw_Body); setText(R.string.asist_or_title); typeface = android.graphics.Typeface.DEFAULT_BOLD }, 16)
-        vrstica(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.asist_or_note) }, 4)
-        val vnos = EditText(a, null, 0, R.style.Gw_Field).apply {
-            setHint(R.string.asist_or_key_hint)
-            isFocusable = true
-            isFocusableInTouchMode = true
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            filters = arrayOf(android.text.InputFilter.LengthFilter(400))
-        }.also { vrstica(it, 8) }
-        val model = EditText(a, null, 0, R.style.Gw_Field).apply {
-            setHint(R.string.asist_or_model_hint)
-            isFocusable = true
-            isFocusableInTouchMode = true
-            setText(nastavitveAsistentke.model() ?: PRIVZETI_BREZPLACNI)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-            filters = arrayOf(android.text.InputFilter.LengthFilter(80))
-        }.also { vrstica(it, 8) }
-        val izberi = Button(a, null, 0, R.style.Gw_Button).apply { setText(R.string.asist_or_pick) }.also { vrstica(it, 8) }
-        val soglasje = CheckBox(a).apply { setTextAppearance(R.style.Gw_Body); setText(R.string.asist_or_consent) }.also { vrstica(it, 8) }
-        val shrani = Button(a, null, 0, R.style.Gw_Button).apply { setText(R.string.asist_or_save) }.also { vrstica(it, 8) }
-        val stanje = TextView(a).apply { setTextAppearance(R.style.Gw_Muted); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }.also { vrstica(it, 8) }
-        val pozabi = Button(a, null, 0, R.style.Gw_Button).apply { setText(R.string.asist_or_forget) }.also { vrstica(it, 8) }
-        val stikalo = Switch(a).apply { setTextAppearance(R.style.Gw_Body); setText(R.string.asist_or_free_switch) }.also { vrstica(it, 12) }
-        vrstica(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.asist_or_free_note) }, 4)
-
-        var sporocilo: String? = null
-        fun narisi() {
-            val ima = kljucAsistentke.preberi() != null
-            soglasje.visibility = if (nastavitveAsistentke.brezplacni()) View.GONE else View.VISIBLE
-            pozabi.visibility = if (ima) View.VISIBLE else View.GONE
-            stikalo.isChecked = nastavitveAsistentke.brezplacni()
-            shrani.isEnabled = !caka
-            stanje.text = sporocilo ?: if (ima) a.getString(R.string.asist_or_ready_fmt, nastavitveAsistentke.model() ?: PRIVZETI_BREZPLACNI, SkupniKljuci.aktivniPonudnik(a).oznaka)
-            else a.getString(R.string.asist_or_same)
-        }
-        osveziVse.add(::narisi)
-
-        fun preberiStanje() = nit.execute {
-            val st = OpenRouterRacun.stanje(prenos, kljucAsistentke)
-            glavna.post { if (!a.isFinishing) { sporocilo = opisStanja(st); narisi() } }
-        }
-        shrani.setOnClickListener {
-            val k = vnos.text.toString().trim()
-            val m = model.text.toString().trim().ifEmpty { PRIVZETI_BREZPLACNI }
-            IzbiraAsistentke.razlogZavrnitve(k, kljucAsistentke.preberi() != null, m, soglasje.isChecked, nastavitveAsistentke.brezplacni())
-                ?.let { sporocilo = it; narisi(); return@setOnClickListener }
-            if (k.isNotEmpty()) kljucAsistentke.shrani(KljucGemini(k))
-            nastavitveAsistentke.shraniModel(m)
-            if (soglasje.isChecked) nastavitveAsistentke.nastaviBrezplacne(true)
-            vnos.setText(""); sporocilo = null; obSpremembi(); narisi()
-            preberiStanje()
-        }
-        // C3: brez dobroimetja samo brezplacni modeli z orodji, z dobroimetjem vsi (javni seznam).
-        izberi.setOnClickListener {
-            nit.execute {
-                val st = OpenRouterRacun.stanje(prenos, kljucAsistentke)
-                val modeli = OpenRouterRacun.modeli(prenos, samoBrezplacni = st?.brezplacniRacun != false)
-                glavna.post {
-                    if (a.isFinishing || modeli.isEmpty()) return@post
-                    AlertDialog.Builder(a).setTitle(R.string.asist_or_pick)
-                        .setItems(modeli.toTypedArray()) { _, i -> model.setText(modeli[i]) }
-                        .setNegativeButton(android.R.string.cancel, null).show()
-                }
-            }
-        }
-        pozabi.setOnClickListener { kljucAsistentke.izbrisi(); sporocilo = null; obSpremembi(); narisi() }
-        stikalo.setOnCheckedChangeListener { _, v ->
-            if (v != nastavitveAsistentke.brezplacni()) { nastavitveAsistentke.nastaviBrezplacne(v); obSpremembi(); narisi() }
-        }
-        // Naloga 52: samodejna izbira mozganov po zahtevnosti (privzeto vklopljena; klici ostanejo pri izbranem ponudniku).
-        val samodejno = Switch(a).apply { setTextAppearance(R.style.Gw_Body); setText(R.string.brains_auto_switch); isChecked = nastavitveAsistentke.samodejnaIzbira() }
-            .also { vrstica(it, 16) }
-        vrstica(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.brains_auto_note) }, 4)
-        osveziVse.add { samodejno.isChecked = nastavitveAsistentke.samodejnaIzbira() }
-        samodejno.setOnCheckedChangeListener { _, v ->
-            // brez obSpremembi: kandidati se zgradijo ob vsakem obratu, odgovor v teku se ne zavrze
-            if (v != nastavitveAsistentke.samodejnaIzbira()) nastavitveAsistentke.nastaviSamodejnoIzbiro(v)
-        }
-    }
-
-    private fun opisStanja(st: StanjeOpenRouter?): String? {
-        if (st == null) return null
-        val deli = listOfNotNull(
-            when (st.brezplacniRacun) { true -> a.getString(R.string.asist_or_account_free); false -> a.getString(R.string.asist_or_account_paid); null -> null },
-            if (st.dnevnoPreostalo != null && st.dnevnoMeja != null) a.getString(R.string.asist_or_daily_fmt, st.dnevnoPreostalo, st.dnevnoMeja) else null,
-        )
-        return deli.joinToString(" ").ifEmpty { null }
-    }
 
     private fun razdelek(
         naslov: Int, opomba: Int, polja: List<Int>, skrita: List<Boolean>,

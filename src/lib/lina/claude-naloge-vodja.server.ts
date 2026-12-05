@@ -252,10 +252,7 @@ async function cistGit(d: DepsVodje, projekt: string): Promise<string | null> {
   try {
     const top = await gitOk(d, projekt, ["rev-parse", "--show-toplevel"]);
     if ((await realpath(top)) !== (await realpath(projekt))) return null;
-    // brez trim: prva vrstica » M pot« bi izgubila presledek in slice(3) bi odrezal prvo crko poti
-    const r = await git(d, projekt, ["status", "--porcelain"]);
-    if (r.koda !== 0) return null;
-    const status = r.izpis.replace(/\n+$/, "");
+    const status = await gitOk(d, projekt, ["status", "--porcelain"]);
     if (status.split("\n").some((v) => v.trim() && !v.slice(3).startsWith(`${MAPA_NALOG}/`))) return null;
     return await gitOk(d, projekt, ["rev-parse", "--verify", "HEAD"]);
   } catch {

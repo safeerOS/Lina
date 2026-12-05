@@ -174,10 +174,6 @@ class LokalniPrehod(
                 val line = lines[i]
                 if (line.startsWith("Authorization: Bearer ", ignoreCase = true)) {
                     authHeader = line.substring("Authorization: Bearer ".length).trim()
-                } else if (line.startsWith("X-Device-Token: ", ignoreCase = true)) {
-                    // Zvocna lupina (CallAudioEngine) poslje zeton v glavi X-Device-Token, kot strezniku na racunalniku. Klic na Samsungu
-                    // 22. 11. 2026 ob 10.18: prehod je poznal samo Authorization in je lupino zavrnil s 401 (klic brez zvoka).
-                    authHeader = line.substring("X-Device-Token: ".length).trim()
                 } else if (line.startsWith("Sec-WebSocket-Key: ", ignoreCase = true)) {
                     wsKey = line.substring("Sec-WebSocket-Key: ".length).trim()
                 }
@@ -424,24 +420,21 @@ class LokalniPrehod(
     }
 
     private fun sendFrame(output: OutputStream, opcode: Int, payload: ByteArray) {
-        // Cel okvir v ENEM zapisu: posamezni write(bajt) na TLS vticnici bi bil vsak svoj zapis TLS (50 zvocnih okvirjev na sekundo).
-        val okvir = java.io.ByteArrayOutputStream(payload.size + 10)
-        okvir.write(0x80 or opcode)
-        if (payload.size < 126) {
-            okvir.write(payload.size)
-        } else if (payload.size <= 65535) {
-            okvir.write(126)
-            okvir.write((payload.size ushr 8) and 0xFF)
-            okvir.write(payload.size and 0xFF)
-        } else {
-            okvir.write(127)
-            for (i in 7 downTo 0) {
-                okvir.write((payload.size.toLong() ushr (i * 8)).toInt() and 0xFF)
-            }
-        }
-        okvir.write(payload)
         synchronized(output) {
-            output.write(okvir.toByteArray())
+            output.write(0x80 or opcode)
+            if (payload.size < 126) {
+                output.write(payload.size)
+            } else if (payload.size <= 65535) {
+                output.write(126)
+                output.write((payload.size ushr 8) and 0xFF)
+                output.write(payload.size and 0xFF)
+            } else {
+                output.write(127)
+                for (i in 7 downTo 0) {
+                    output.write((payload.size ushr (i * 8)) and 0xFF)
+                }
+            }
+            output.write(payload)
             output.flush()
         }
     }

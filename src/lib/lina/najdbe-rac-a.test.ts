@@ -213,8 +213,8 @@ it("A8: »dosezeno« velja samo z dokazom, ki je dobesedno v izidu; rezan izid n
   const r = odlociNadaljevanje(zacetnoStanje(), { ovira: "dosezeno", dokaz: "vsi testi uspesni 120/120" }, "nisem naredil nicesar");
   assert.deepEqual(r.odlocitev, { vrsta: "ustavi", razlog: "manjka-dokaz" });
   assert.deepEqual(odlociNadaljevanje(zacetnoStanje(), { ovira: "dosezeno", dokaz: "tests 5/5" }, "npm test: tests 5/5 ok").odlocitev, { vrsta: "koncano" });
-  // dokaz iz zakrite poti (model vidi »…/porocilo.ts«) velja
-  assert.deepEqual(odlociNadaljevanje(zacetnoStanje(), { ovira: "dosezeno", dokaz: "…/porocilo.ts" }, "zapisal /home/x/p/porocilo.ts").odlocitev, { vrsta: "koncano" });
+  // dokaz iz zakrite poti (model vidi »…/a.ts«) velja
+  assert.deepEqual(odlociNadaljevanje(zacetnoStanje(), { ovira: "dosezeno", dokaz: "…/a.ts" }, "zapisal /home/x/p/a.ts").odlocitev, { vrsta: "koncano" });
   const dolg = "x".repeat(3001) + " tests 5/5";
   assert.deepEqual(odlociNadaljevanje(zacetnoStanje(), { ovira: "dosezeno", dokaz: "xxx" }, dolg).odlocitev, { vrsta: "ustavi", razlog: "manjka-dokaz" });
 });

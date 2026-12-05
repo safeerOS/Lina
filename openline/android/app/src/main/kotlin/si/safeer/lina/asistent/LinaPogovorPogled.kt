@@ -10,14 +10,11 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import si.safeer.lina.R
-import si.safeer.lina.pokaziVarno
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import si.safeer.lina.samostojna.Asistent
-import si.safeer.lina.samostojna.BralnikNovic
-import si.safeer.lina.samostojna.KoledarIzvajalec
 import si.safeer.lina.samostojna.GoogleZetonOsvezevalnik
 import si.safeer.lina.samostojna.PrijavaGoogle
 import si.safeer.lina.samostojna.ProjektGoogle
@@ -25,30 +22,14 @@ import si.safeer.lina.samostojna.VertexOdjemalec
 import si.safeer.lina.samostojna.poPrijaviGoogle
 import si.safeer.lina.samostojna.vklopiVertex
 import si.safeer.lina.samostojna.Ponudnik
-import si.safeer.lina.samostojna.SamodejniOdjemalec
-import si.safeer.lina.samostojna.IzbiraAsistentke
+import si.safeer.lina.samostojna.ustvariOdjemalca
 import si.safeer.lina.samostojna.KljucGemini
 import si.safeer.lina.samostojna.Odgovor
 import si.safeer.lina.samostojna.SistemskoNavodilo
-import si.safeer.lina.samostojna.SistemskiNadzor
-import si.safeer.lina.samostojna.soglasja.Izvor
-import si.safeer.lina.samostojna.soglasja.VrstaDejanja
-import android.widget.CheckBox
 import si.safeer.lina.samostojna.dodajZapisek
 import si.safeer.lina.samostojna.izbrisiZapisek
 import si.safeer.lina.samostojna.vidniZapiski
 import si.safeer.lina.samostojna.Zapisek
-import si.safeer.lina.samostojna.NAJVEC_BAJTOV_PRIPONK
-import si.safeer.lina.samostojna.NAJVEC_PRIPONK
-import si.safeer.lina.samostojna.PRIVZETA_ZAHTEVA_PRIPONKE
-import si.safeer.lina.samostojna.PripravljenaPriponka
-import si.safeer.lina.samostojna.besediloZPriponkami
-import si.safeer.lina.samostojna.pripraviPriponko
-import si.safeer.lina.samostojna.poizvedbaFts
-import si.safeer.lina.samostojna.zahtevaIskanjaVDokumentih
-import si.safeer.lina.samostojna.OdlocitevDeljenja
-import si.safeer.lina.samostojna.ZavrnitevDeljenja
-import si.safeer.lina.samostojna.odlociDeljenje
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.util.UUID
@@ -56,55 +37,27 @@ import java.util.concurrent.Executors
 
 class LinaPogovorPogled(
     private val a: Activity,
-    private val nazaj: () -> Unit = {},
-    /** Odpre podmeni Mozgani v Nastavitvah (namig v praznem pogovoru brez kljuca). */
     private val odpriNastavitve: () -> Unit = {},
-    /** Povezava z Lino na racunalniku (nalogo podpise telefon, prevzame jo Claude Code). */
-    /** Izmerjena dosegljivost racunalnika (klice se v ozadju ob vprasanju); seznanitev je [racunalnikSeznanjen] (naloga 11). */
-    private val racunalnikPovezan: () -> Boolean = { false },
-    private val racunalnikSeznanjen: () -> Boolean = { false },
-    /** Poslje nalogo; izid (sprejeta s stevilko ali napaka) pride na glavni niti, sele po odgovoru racunalnika. */
-    private val posljiRacunalniku: (String, (si.safeer.lina.samostojna.IzidPredaje, String?) -> Unit) -> Unit = { _, izid -> izid(si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV, null) },
-    /** Shrani nalogo, ki jo telefon poslje, ko bo racunalnik dosegljiv (lastnikova potrditev v oknu). */
-    private val shraniZaPozneje: (String, (si.safeer.lina.samostojna.IzidPredaje, String?) -> Unit) -> Boolean = { _, _ -> false },
+    private val nazaj: () -> Unit = {},
 ) {
     private val glavna = Handler(Looper.getMainLooper())
     private val nit = Executors.newSingleThreadExecutor()
     private val zapiski = ZapiskiShramba(a)
     private val googleShramba = GoogleShramba(a)
     private val prenos = AndroidPrenos()
-    // Naloga 32: en bralnik (predpomnilnik 10 min) za vse asistentke tega zaslona
-    private val bralnikNovic = BralnikNovic(prenos)
     private val google = GoogleZetonOsvezevalnik(SkupniKljuci.shrambaZaPonudnika(a, Ponudnik.VERTEX), prenos)
-    /** Sistemski nadzor telefona in skupni modul soglasij (24. 11. 2026). */
-    private val sistem = SistemskiNadzorAndroid(a)
-    private val soglasja = SistemskiNadzorAndroid.soglasja(a)
     private var asistent: Asistent? = null
     private var asistentDan: LocalDate? = null
     private var caka = false
-    /** Sporocila na zaslonu (true = Lina). Ob zagonu se nalozi zadnjih [NAJVEC_PRIKAZANIH] iz trajnega pogovora. */
-    private val sporocila = mutableListOf<Pair<Boolean, String>>()
-    private var nalozeno = false
-    /** Priponke za naslednje sporocilo (22. 11. 2026); prebrane in preverjene ob izbiri. */
-    private val priponke = mutableListOf<PripravljenaPriponka>()
-    /** Besedila lokalnih rezultatov na zaslonu (pod njimi je gumb »Pošlji Lini«). */
-    private val lokalniRezultati = mutableSetOf<String>()
-    private val vrsticaPriponk: LinearLayout by lazy { a.findViewById(R.id.assistantComposerAttachments) }
+    private val pogovor = StringBuilder()
 
     private val info: TextView = a.findViewById(R.id.assistantLocalInfo)
-    private val namig: TextView = a.findViewById<TextView>(R.id.assistantSetupHint).apply {
-        // Uporabnik brez kljuca ne isce nastavitev sam: namig je gumb, ki odpre pravi podmeni (22. 11. 2026).
-        setOnClickListener { odpriNastavitve() }
-        isClickable = true
-    }
+    private val namig: TextView = a.findViewById(R.id.assistantSetupHint)
+    private val namigGumb: Button = a.findViewById(R.id.assistantOpenSettings)
     private val klepetBlok: View = a.findViewById(R.id.assistantChatBlock)
-    private val klepetDnevnik: LinearLayout = a.findViewById(R.id.assistantChatLog)
-    private val klepetPrazno: View = a.findViewById(R.id.chatEmpty)
-    private val klepetPredlogi: LinearLayout = a.findViewById(R.id.chatChips)
-    private val klepetDrsno: android.widget.ScrollView = a.findViewById(R.id.chatScroll)
-    private val zapiskiPrazno: View = a.findViewById(R.id.notesEmpty)
+    private val klepetDnevnik: TextView = a.findViewById(R.id.assistantChatLog)
     private val klepetVnos: EditText = a.findViewById(R.id.assistantChatInput)
-    private val klepetPosli: View = a.findViewById(R.id.assistantChatSend)
+    private val klepetPosli: Button = a.findViewById(R.id.assistantChatSend)
     private val zapisekNaslov: TextView = a.findViewById(R.id.assistantNotesTitle)
     private val zapiskiSeznam: LinearLayout = a.findViewById(R.id.assistantNotesList)
     private val izvoz = ZapiskiIzvoz(a)
@@ -115,302 +68,43 @@ class LinaPogovorPogled(
     /** Povecamo ob spremembi nastavitev: odgovor, ki je bil zahtevan prej, se zavrze. */
     private var rod = 0
     private val nastavitveKljuci = NastavitveKljuciPogled(a, prenos, nit, glavna) {
-        rod++; asistent = null
+        rod++; asistent = null; pogovor.setLength(0)
         // Ključ ali prijava sta se spremenila: lokalni prehod mora steči takoj (19. 11. 2026 je bil po vnosu ključa zagnan šele ob ponovnem zagonu aplikacije).
         Thread({ si.safeer.lina.transport.GatewayRuntime.checkLokalniPrehod() }, "lokalni-prehod-zagon").start()
         osvezi()
     }
 
     init {
+        namigGumb.setOnClickListener { odpriNastavitve() }
         a.findViewById<Button>(R.id.assistantBackToAssistant).setOnClickListener { nazaj() }
         klepetPosli.setOnClickListener { poslji() }
-        // Optimizacija pisanja (0.2.25): fiksna visina v XML + sprememba visine SAMO, ko se dejansko spremeni stevilo vrstic (3..6),
-        // da vsaka vtipkana crka ne sproza requestLayout() nad celotnim ScrollView-om.
-        var zadnjeVrstice = 2
-        klepetVnos.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: android.text.Editable?) {
-                val vrstic = klepetVnos.lineCount.coerceIn(2, 6)
-                if (vrstic == zadnjeVrstice) return
-                zadnjeVrstice = vrstic
-                val novaVisina = dp(44 + vrstic * 22).coerceIn(dp(84), dp(184))
-                val lp = klepetVnos.layoutParams
-                if (lp != null && lp.height != novaVisina) {
-                    lp.height = novaVisina
-                    klepetVnos.layoutParams = lp
-                }
-            }
-        })
-        a.findViewById<View>(R.id.assistantChatMic).setOnClickListener { govori() }
-        a.findViewById<View>(R.id.assistantChatAttach).setOnClickListener { izberiPriponke() }
-        a.findViewById<View>(R.id.assistantChatPhoto).setOnClickListener { fotografiraj() }
-        a.findViewById<android.widget.Switch>(R.id.assistantShareSwitch).apply {
-            isChecked = sprejemaDeljenje(a)
-            setOnCheckedChangeListener { _, vklop -> nastaviDeljenje(a, vklop) }
-        }
-        for (predlog in listOf(R.string.chat_chip_today, R.string.chat_chip_calls, R.string.chat_chip_remind)) {
-            klepetPredlogi.addView(Button(a, null, 0, R.style.Gw_Button).apply {
-                setText(predlog)
-                background = a.getDrawable(R.drawable.bg_chip)
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
-                setOnClickListener {
-                    val besedilo = a.getString(predlog)
-                    // »Opomni me …« potrebuje nadaljevanje: v polje, kurzor na konec; ostala dva se poslji takoj.
-                    if (besedilo.endsWith("…")) {
-                        klepetVnos.setText(besedilo.removeSuffix("…").trimEnd() + " ")
-                        klepetVnos.setSelection(klepetVnos.text.length)
-                        klepetVnos.requestFocus()
-                    } else { klepetVnos.setText(besedilo); poslji() }
-                }
-            })
-        }
         izvozIzberi.setOnClickListener {
             try { a.startActivityForResult(ZapiskiIzvoz.izbiraMape(), ZapiskiIzvoz.ZAHTEVA_MAPA) }
             catch (e: ActivityNotFoundException) { izvozStanje.text = a.getString(R.string.notes_storage_no_picker) }
         }
         izvozPrivzeto.setOnClickListener { izvoz.nastaviMapo(null); izvoziZapiske(); osveziIzvoz() }
         if (vidniZapiski(zapiski.beri()).isNotEmpty()) izvoziZapiske()
-        if (racunalnikSeznanjen()) {
-            UskladitevKljucev.zazeni(a) { glavna.post { if (!a.isFinishing) osvezi() } }
-        }
     }
 
     private fun jeVertex() = SkupniKljuci.aktivniPonudnik(a) == Ponudnik.VERTEX
-    private fun imaDostop() = racunalnikPovezan() || racunalnikSeznanjen() || imaKljucAsistentke() ||
-        if (jeVertex()) google.prijavljen() && googleShramba.projekt() != null else SkupniKljuci.preberiKljucAktivnegaPonudnika(a) != null
-    private fun imaKljucAsistentke() = SkupniKljuci.shrambaAsistentke(a).preberi() != null
+    private fun imaDostop() = if (jeVertex()) google.prijavljen() && googleShramba.projekt() != null else SkupniKljuci.preberiKljucAktivnegaPonudnika(a) != null
 
     fun obdelajPovezavo(povezava: String) {
         nastavitveKljuci.obdelajPovezavo(povezava)
     }
 
-    private fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
-
-    companion object {
-        const val ZAHTEVA_GOVOR = 7311
-        const val ZAHTEVA_PRIPONKA = 7312
-        const val ZAHTEVA_FOTO = 7313
-        const val KODA_MIKROFON = 7314
-        private const val NAJVEC_PRIKAZANIH = 40
-        private const val NASTAVITVE_VIDA = "lina_vid"
-        private const val KLJUC_DELJENJE = "sprejemaj_deljenje"
-
-        /** Stikalo »Sprejemaj slike iz drugih aplikacij« (lastnik 24. 11. 2026: privzeto vklopljeno). */
-        fun sprejemaDeljenje(c: android.content.Context) =
-            c.getSharedPreferences(NASTAVITVE_VIDA, android.content.Context.MODE_PRIVATE).getBoolean(KLJUC_DELJENJE, true)
-
-        fun nastaviDeljenje(c: android.content.Context, vklop: Boolean) =
-            c.getSharedPreferences(NASTAVITVE_VIDA, android.content.Context.MODE_PRIVATE).edit().putBoolean(KLJUC_DELJENJE, vklop).apply()
-    }
-
-    /**
-     * Mikrofon (lastnik 24. 11. 2026, hrupna tiskarna): s stikalom »Zmanjsanje hrupa« (privzeto vklopljeno) in ponudnikom, ki bere zvok,
-     * Lina zajame sama (VOICE_COMMUNICATION + NoiseSuppressor/AEC/AGC, konec govora odporen na hrup) in posnetek prepise isti ponudnik
-     * kot pogovor. Sicer (stikalo izklopljeno, drug ponudnik, brez dovoljenja) sistemska prepoznava kot prej. Drugi dotik konca posnetek.
-     * Besedilo gre v obeh primerih v polje, da ga uporabnik pregleda pred posiljanjem.
-     */
-    private fun govori() {
-        zajem?.let { it.ustavi(); return }
-        val ponudnik = if (imaKljucAsistentke()) Ponudnik.OPENROUTER else SkupniKljuci.aktivniPonudnik(a)
-        if (imaDostop() && si.safeer.lina.samostojna.lastniZajemGovora(ZmanjsanjeHrupa.vklopljeno(a), ponudnik)) {
-            if (a.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) zacniZajem()
-            else a.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), KODA_MIKROFON)
-            return
-        }
-        sistemskaPrepoznava()
-    }
-
-    /** Izid vprasanja za mikrofon (DialerActivity): brez dovoljenja sistemska prepoznava kot prej. */
-    fun poDovoljenjuMikrofona(dano: Boolean) = if (dano) zacniZajem() else sistemskaPrepoznava()
-
-    /** Aktivnost gre v ozadje: zajem se ustavi in zavrze (mikrofon ne tece v ozadju). */
-    fun ustaviMikrofon() { zajem?.ustavi(zavrzi = true); zajem = null }
-
-    private var zajem: ZajemMikrofona? = null
-
-    private fun zacniZajem() {
-        if (zajem != null) return
-        opozori(a.getString(R.string.chat_mic_listening))
-        val nov = ZajemMikrofona { pcm, govor ->
-            glavna.post {
-                zajem = null
-                if (a.isFinishing) return@post
-                if (govor) prepisi(pcm) else opozori(a.getString(R.string.chat_mic_no_speech))
-            }
-        }
-        zajem = nov
-        nov.zacni()
-    }
-
-    private fun prepisi(pcm: ByteArray) {
-        opozori(a.getString(R.string.chat_mic_transcribing))
-        val odjemalec = odjemalecAsistentke()
-        val wav = si.safeer.lina.samostojna.wavIzPcm(pcm)
-        val posnetek = si.safeer.lina.samostojna.Priponka("govor.wav", "audio/wav", java.util.Base64.getEncoder().encodeToString(wav), si.safeer.lina.samostojna.VrstaPriponke.ZVOK)
-        val mojRod = rod
-        nit.execute {
-            val prepis = try {
-                si.safeer.lina.samostojna.prepisIzRezultata(odjemalec.poslji(
-                    listOf(si.safeer.lina.samostojna.Sporocilo("user", "Prepiši posnetek.", listOf(posnetek))), si.safeer.lina.samostojna.NAVODILO_PREPISA))
-            } catch (e: Exception) { "" }
-            glavna.post {
-                if (a.isFinishing || mojRod != rod) return@post
-                if (prepis.isEmpty()) opozori(a.getString(R.string.chat_mic_fail)) else vstaviGovor(prepis)
-            }
-        }
-    }
-
-    private fun sistemskaPrepoznava() {
-        val namen = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
-        try { a.startActivityForResult(namen, ZAHTEVA_GOVOR) }
-        catch (e: ActivityNotFoundException) { klepetVnos.requestFocus() }
-    }
-
-    fun vstaviGovor(besedilo: String) {
-        if (besedilo.isBlank()) return
-        val prej = klepetVnos.text.toString().trimEnd()
-        klepetVnos.setText(if (prej.isEmpty()) besedilo else "$prej $besedilo")
-        klepetVnos.setSelection(klepetVnos.text.length)
-    }
-
-    private fun naloziZgodovino() {
-        if (nalozeno) return
-        nalozeno = true
-        runCatching {
-            for (p in PogovorSkupni.dobi(a).vsa().takeLast(NAJVEC_PRIKAZANIH)) sporocila += (p.vloga == "lina") to p.besedilo
-        }
-    }
-
-    /**
-     * Znanje 22. 11. 2026 (skil safeer-lina-tajnica-asistent-ui-znanje): pod odgovorom Line »Kopiraj«, pod napako »Poskusi znova«
-     * (besedilo uporabnika ostane), samodejni pomik na dno samo, ce je uporabnik ze na dnu ali je pravkar poslal sporocilo.
-     */
-    private var napakaZaPonovitev: Triple<String, String, List<si.safeer.lina.samostojna.Priponka>>? = null
-    /** Dodatek (npr. blok »Za klic nazaj«) neuspele prosnje: ob ponovitvi se pripne enako kot prvic. */
-    private var dodatekZaPonovitev: String = ""
-    /** Neuspela prosnja je bila nezaupana (N2): ponovitev jo poslje enako oznaceno. */
-    private var nezaupanoZaPonovitev = false
-    /** V osnutku je besedilo iz Deli (druga aplikacija): naslednja poslana prosnja je nezaupana (N2). */
-    // T1 (pregled 1915): DialerActivity jo shrani v onSaveInstanceState (EditText osnutek obnovi sam, zastavice ne).
-    var deljenoVOsnutku = false
-    private var prisilnoNaDno = true
-
-    private fun jeNaDnu(): Boolean {
-        val vsebina = klepetDrsno.getChildAt(0) ?: return true
-        return klepetDrsno.scrollY + klepetDrsno.height >= vsebina.bottom - dp(96)
-    }
-
-    private fun kopiraj(besedilo: String) {
-        val odlozisce = a.getSystemService(android.content.ClipboardManager::class.java) ?: return
-        odlozisce.setPrimaryClip(android.content.ClipData.newPlainText("Lina", besedilo))
-        // Android 13+ sam pokaze potrditev kopiranja; prej kratko obvestilo.
-        if (android.os.Build.VERSION.SDK_INT < 33) opozori(a.getString(R.string.chat_copied))
-    }
-
-    private fun dejanje(besedilo: String, klik: () -> Unit) = TextView(a).apply {
-        setTextAppearance(R.style.Gw_Muted)
-        text = besedilo
-        minHeight = dp(40)
-        gravity = android.view.Gravity.CENTER_VERTICAL
-        setPadding(dp(14), 0, dp(14), 0)
-        isClickable = true
-        isFocusable = true
-        setOnClickListener { klik() }
-    }
-
-    private fun ponovi() {
-        val (prikaz, vnos, binarne) = napakaZaPonovitev ?: return
-        if (caka) return
-        napakaZaPonovitev = null
-        // Odstrani neuspelo prosnjo in napako; poslje se znova enako (tudi priponke).
-        repeat(2) { odstraniZadnjo() }
-        posljiBesedilo(prikaz, vnos, binarne, dodatek = dodatekZaPonovitev, nezaupano = nezaupanoZaPonovitev)
-    }
-
-    private var zadnjiPodpisSporocil: Int = 0
-    private var zapiskiPrvicOsvezeni = false
-
-    private fun narisiSporocila() {
-        val podpis = (sporocila.size * 31 + (sporocila.lastOrNull()?.hashCode() ?: 0)) * 31 + (if (napakaZaPonovitev != null) 1 else 0)
-        if (podpis == zadnjiPodpisSporocil && klepetDnevnik.childCount > 0) return
-        zadnjiPodpisSporocil = podpis
-        val doDna = prisilnoNaDno || jeNaDnu()
-        prisilnoNaDno = false
-        klepetDnevnik.removeAllViews()
-        val razmislja = a.getString(R.string.local_thinking)
-        for ((i, par) in sporocila.withIndex()) {
-            val (jeLina, besedilo) = par
-            val prikazano = if (jeLina) si.safeer.lina.samostojna.besediloBrezMarkdowna(besedilo) else besedilo
-            klepetDnevnik.addView(TextView(a, null, 0, R.style.Gw_Body).apply {
-                text = prikazano
-                // Brez setTextIsSelectable(true) na 60 mehurckih (ustvari 60 tezkih Editorjev in povzroca zastoje pri pisanju);
-                // dolg pritisk kopira takoj, pod odgovorom Line pa je tudi gumb Kopiraj.
-                setOnLongClickListener { kopiraj(besedilo); true }
-                background = a.getDrawable(if (jeLina) R.drawable.bg_bubble_lina else R.drawable.bg_bubble_jaz)
-                if (!jeLina) setTextColor(0xFFFFFFFF.toInt())
-                setPadding(dp(14), dp(10), dp(14), dp(10))
-                maxWidth = (a.resources.displayMetrics.widthPixels * 0.8f).toInt()
-                contentDescription = (if (jeLina) a.getString(R.string.local_lina) else a.getString(R.string.local_you)) + ": " + prikazano
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(8)
-                    gravity = if (jeLina) android.view.Gravity.START else android.view.Gravity.END
-                }
-            })
-            if (jeLina && besedilo != razmislja) {
-                val vrstica = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
-                vrstica.addView(dejanje(a.getString(R.string.chat_copy)) { kopiraj(besedilo) })
-                // Lokalni rezultat iskanja po dokumentih gre Lini (v oblak) samo, ce ga uporabnik poslje sam.
-                if (besedilo in lokalniRezultati) vrstica.addView(dejanje(a.getString(R.string.docs_chat_send)) {
-                    if (!caka) a.getString(R.string.docs_chat_send_prefix).let { posljiBesedilo(it + "\n\n" + besedilo, it + "\n\n" + besedilo, nezaupano = true) }
-                })
-                if (i == sporocila.lastIndex && napakaZaPonovitev != null) {
-                    vrstica.addView(dejanje(a.getString(R.string.chat_retry)) { ponovi() })
-                }
-                klepetDnevnik.addView(vrstica)
-            }
-        }
-        // Brez fullScroll: ta prestavi fokus na zadnji gumb (»Kopiraj«) in polju za vnos vzame tipkovnico (lastnik 22. 11. 2026).
-        if (doDna) klepetDrsno.post {
-            val vsebina = klepetDrsno.getChildAt(0)
-            if (vsebina != null) klepetDrsno.scrollTo(0, maxOf(0, vsebina.height - klepetDrsno.height + klepetDrsno.paddingBottom))
-        }
-    }
-
-    /** Glavna nit: pregledno sporočilo o poteku ali zaključku naloge na računalniku neposredno v Pogovoru (0.2.26). */
-    fun dodajObvestiloRacunalnika(besedilo: String) {
-        if (a.isFinishing || a.isDestroyed) return
-        val c = besedilo.trim()
-        if (c.isEmpty() || sporocila.lastOrNull()?.second == c) return
-        sporocila += true to c
-        if (sporocila.size > NAJVEC_PRIKAZANIH) sporocila.removeAt(0)
-        prisilnoNaDno = true
-        osvezi()
-    }
-
-    /** Pogovor je na voljo (ponudnik ima kljuc ali prijavo): takrat je vrstica za vnos vidna v zavihku Lina. */
-    fun imaKlepet(): Boolean = klepetBlok.visibility == View.VISIBLE
-
     fun osvezi() {
-        val novInfo = a.getString(R.string.local_info)
-        if (info.text.toString() != novInfo) info.text = novInfo
-        naloziZgodovino()
-        if (klepetBlok.visibility != View.VISIBLE) klepetBlok.visibility = View.VISIBLE
-        // Prazno stanje samo pred prvim sporocilom.
-        val praznoVis = if (sporocila.isEmpty()) View.VISIBLE else View.GONE
-        if (klepetPrazno.visibility != praznoVis) klepetPrazno.visibility = praznoVis
-        if (klepetPredlogi.visibility != View.VISIBLE) klepetPredlogi.visibility = View.VISIBLE
-        if (namig.visibility != View.GONE) namig.visibility = View.GONE
-        narisiSporocila()
+        val imaKljuc = imaDostop()
+        val ponudnik = SkupniKljuci.aktivniPonudnik(a)
+        info.text = a.getString(R.string.local_info)
+        namig.text = if (imaKljuc) a.getString(R.string.assistant_setup_hint_active_fmt, ponudnik.oznaka) else a.getString(R.string.assistant_setup_hint_missing)
+        klepetBlok.visibility = if (imaKljuc) View.VISIBLE else View.GONE
+        klepetDnevnik.text = pogovor.toString()
+        klepetDnevnik.visibility = if (pogovor.isEmpty()) View.GONE else View.VISIBLE
         klepetPosli.isEnabled = !caka
-        if (!zapiskiPrvicOsvezeni || !klepetBlok.isShown) {
-            zapiskiPrvicOsvezeni = true
-            nastavitveKljuci.osvezi()
-            osveziZapiske()
-            osveziIzvoz()
-        }
+        nastavitveKljuci.osvezi()
+        osveziZapiske()
+        osveziIzvoz()
     }
 
     private fun shraniZapiske(novi: List<Zapisek>) {
@@ -451,8 +145,8 @@ class LinaPogovorPogled(
 
     private fun osveziZapiske() {
         val vidni = vidniZapiski(zapiski.beri())
-        zapisekNaslov.text = a.getString(R.string.local_notes_title) + if (vidni.isEmpty()) "" else " (" + vidni.size + ")"
-        zapiskiPrazno.visibility = if (vidni.isEmpty()) View.VISIBLE else View.GONE
+        zapisekNaslov.visibility = if (vidni.isEmpty()) View.GONE else View.VISIBLE
+        zapisekNaslov.text = a.getString(R.string.local_notes_title) + " (" + vidni.size + ")"
         val oblika = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)
         zapiskiSeznam.removeAllViews()
         for (z in vidni) {
@@ -472,451 +166,55 @@ class LinaPogovorPogled(
         }
     }
 
-    /**
-     * [usmerjeno] (naloga 52): samo za pogovor asistentke - glavni odgovor zaupanega obrata brez priponk izbere mozgane po zahtevnosti
-     * (UsmerjeniOdjemalec, odlocitev v Asistent); vse ostalo (prepis govora, priponke, nezaupano, odgovor agentu) gre po dosedanji poti.
-     */
-    private fun odjemalecAsistentke(usmerjeno: Boolean = false): si.safeer.lina.samostojna.PonudnikOdjemalec {
-        // A4, C (24. 11. 2026): kljuc samo za asistentko ima prednost; brez njega isti ponudnik kot klici (A6).
-        val nastavitveAsistentke = AsistentkaShramba(a)
-        val dosedanji = IzbiraAsistentke.odjemalec(SkupniKljuci.shrambaAsistentke(a), nastavitveAsistentke.model(), nastavitveAsistentke.brezplacni(), prenos)
-            // Lastnik 24. 11. 2026: model, ki ga ponudnik ne pozna vec, Lina sama zamenja z delujocim istega ponudnika.
-            ?: if (jeVertex()) VertexOdjemalec(google, { googleShramba.projekt() }, prenos = prenos)
-            else SamodejniOdjemalec(SkupniKljuci.aktivniPonudnik(a), SkupniKljuci.shrambaZaPonudnika(a, SkupniKljuci.aktivniPonudnik(a)), prenos, ModelShrambaAndroid(a))
-        if (!usmerjeno) return dosedanji
-        // dosedanja pot kot kandidat (za spodnjo mejo moci pri zahtevni nalogi); samo, ce je to ponudnik za klice s kljucem
-        val samodejni = dosedanji is SamodejniOdjemalec
-        return si.safeer.lina.samostojna.UsmerjeniOdjemalec({ kandidatiAsistentke() }, { dosedanji }, privzetiKandidat = {
-            if (samodejni) SkupniKljuci.aktivniPonudnik(a).let { p -> si.safeer.lina.samostojna.KandidatMozganov(p.id, ModelShrambaAndroid(a).beri(p) ?: p.model) }
-            else if (jeVertex()) si.safeer.lina.samostojna.KandidatMozganov("vertex", "vertex") else null
-        },
-            // NALOGA-95: s prijavo Google (Vertex) brez izbire po zahtevnosti; drugi potrjeni kljuci samo, ce prijava ne deluje
-            samoNadomestek = { jeVertex() })
-    }
-
-    /**
-     * Naloga 52: kandidati ob vsakem obratu (na niti pogovora). Prazno = dosedanja pot: stikalo izklopljeno, kljuc samo za asistentko (A4),
-     * prijava Google (Vertex) kot ponudnik za klice. Klici berejo aktivniPonudnik, ki ga ta pot nikoli ne zapise.
-     */
-    private fun kandidatiAsistentke(): List<Pair<si.safeer.lina.samostojna.KandidatMozganov, si.safeer.lina.samostojna.PonudnikOdjemalec>> {
-        val n = AsistentkaShramba(a)
-        // kljuc samo za asistentko (A4) ima prednost - tudi ce ga Keystore ta hip ne odpre (zapis obstaja): takrat ne usmerjamo drugam
-        val kljucAsistentke = SkupniKljuci.shrambaAsistentke(a)
-        if (!n.samodejnaIzbira() || (kljucAsistentke as? KeystoreShranjevalnik)?.imaZapis() == true || kljucAsistentke.preberi() != null) return emptyList()
-        val modeli = ModelShrambaAndroid(a)
-        return si.safeer.lina.samostojna.UsmerjanjeObrata.kandidati(
-            n.potrjeniOdtisi(),
-            { p -> runCatching { SkupniKljuci.shrambaZaPonudnika(a, p).preberi()?.izpostavi() }.getOrNull() },
-            { p -> modeli.beri(p) ?: p.model },
-        ).map { (k, kljuc) ->
-            // preverjena vrednost v pomnilniku (ne zivo mesto Keystore): uporabi se natanko kljuc, ki je imel potrjen odtis
-            val p = Ponudnik.izId(k.ponudnik)
-            k to SamodejniOdjemalec(p, si.safeer.lina.samostojna.PomnilniskiShranjevalnik().also { it.shrani(kljuc) }, prenos, modeli)
-        }
-    }
-
     private fun trenutniAsistent(): Asistent {
         val zdaj = ZonedDateTime.now()
         val danes = zdaj.toLocalDate()
         val obstojeci = asistent
         if (obstojeci != null && asistentDan == danes) return obstojeci
-        val osnovni = odjemalecAsistentke(usmerjeno = true)
-        val loopbackLokalni = si.safeer.lina.samostojna.LokalniMotorOdjemalec(
-            vrata = { LokalniGgufShramba.vrata(a) },
-            imeModela = { LokalniGgufShramba.izbraniModel(a) },
-            prenos = prenos,
-        )
-        val lokalni = VgrajeniLlamaMotor.izbirniOdjemalec(a, loopbackLokalni)
-        val zOffline = si.safeer.lina.samostojna.OfflineRezervaOdjemalec(
-            glavni = osnovni,
-            lokalni = lokalni,
-            vklopljen = { LokalniGgufShramba.samodejniPreklop(a) },
-            imeLokalnega = { LokalniGgufShramba.izbraniModel(a) },
-            en = { a.resources.configuration.locales[0]?.language == "en" },
-        )
-        val odjemalec = si.safeer.lina.samostojna.SodelujociOdjemalec(
-            glavni = zOffline,
-            drugi = lokalni,
-            imeGlavnega = { SkupniKljuci.aktivniPonudnik(a).id },
-            imeDrugega = { LokalniGgufShramba.izbraniModel(a) },
-            en = { a.resources.configuration.locales[0]?.language == "en" },
-            preskociSodelovanje = { zOffline.zadnjiIzLokalnega },
-            samodejnoVklopljeno = { LokalniGgufShramba.samodejnoSodelovanje(a) },
-            drugiZunanji = {
-                val glavniId = SkupniKljuci.aktivniPonudnik(a).id
-                kandidatiAsistentke().firstOrNull { (k, _) -> k.ponudnik != glavniId }
-                    ?.let { (k, o) -> "${k.ponudnik}/${k.model}" to o }
-            },
-        )
+        val odjemalec = if (jeVertex()) VertexOdjemalec(google, { googleShramba.projekt() }, prenos = prenos) else ustvariOdjemalca(SkupniKljuci.aktivniPonudnik(a), SkupniKljuci.shrambaZaPonudnika(a, SkupniKljuci.aktivniPonudnik(a)), prenos)
         val orodja = nastavitveKljuci.orodja()
-        val navodilo = SistemskoNavodilo.zgradi(zdaj, iskanje = orodja.iskanjeNaVoljo, branje = orodja.branjeNaVoljo, koledar = true)
-        vprasajZaKoledar()
-        // Trajna zgodovina seje in zapiski kot podatek (lastnik 23. 11. 2026: Lina je pozabljala pogovor in ni brala zapiskov).
-        return Asistent(odjemalec, navodilo, orodja = orodja, spomin = SpominPogovorovPogled.spomin(a), racunalnikPovezan = racunalnikPovezan,
-            racunalnikSeznanjen = racunalnikSeznanjen, razlicica = si.safeer.lina.BuildConfig.VERSION_NAME,
-            koledar = KoledarIzvajalec(KoledarAndroid(a)), seja = SpominPogovorovPogled.seja(a),
-            zapiski = { vidniZapiski(zapiski.beri()).map { it.besedilo } }, tockeNaloge = { TockeNalog.vklopljeno(a) }, sistem = sistem,
-            novice = bralnikNovic, upravljanje = { UpravljanjeAplikacij.naVoljo(a) }, ucniGraf = UcniGrafShramba(a)).also { asistent = it; asistentDan = danes }
-    }
-
-    /** Enkrat (ob prvem pogovoru) vpraša za dovoljenje branja koledarja; zavrnitev se ne ponavlja (orodje takrat pove, da dovoljenja ni). */
-    private fun vprasajZaKoledar() {
-        val prefs = a.getSharedPreferences("lina_koledar", android.content.Context.MODE_PRIVATE)
-        if (prefs.getBoolean("vprasano", false)) return
-        if (a.checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
-        prefs.edit().putBoolean("vprasano", true).apply()
-        a.requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR), 1010)
-    }
-
-    /**
-     * Lina sama odgovori Claude Code (23. 11. 2026): klic modela na niti pogovora (Asistent ni varen za hkratno rabo); rezultat
-     * na glavni niti. Podpis in posiljanje naredi AsistentKontroler.
-     */
-    fun odgovoriClaudeCode(
-        naloga: String, vprasanje: String, jeIzid: Boolean, izid: (si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev) -> Unit,
-    ) {
-        val asist = trenutniAsistent()
-        nit.execute {
-            val o = try { asist.odgovorZaClaudeCode(naloga, vprasanje, jeIzid) }
-                catch (e: Exception) { si.safeer.lina.samostojna.SamodejniOdgovor.Odlocitev.VprasajLastnika(e.javaClass.simpleName) }
-            glavna.post { if (!a.isFinishing) izid(o) }
-        }
-    }
-
-    /** Obvestilo Line v pogovoru (npr. Claude Code sprasuje in Lina ne ve odgovora); ostane v trajnem pogovoru. */
-    fun obvestilo(besedilo: String) {
-        // ponovitev velja le, ce je napaka zadnja; obvestilo jo prekine
-        napakaZaPonovitev = null
-        sporocila += true to besedilo
-        runCatching { PogovorSkupni.dobi(a).dodaj("lina", besedilo) }
-        osvezi()
-    }
-
-    /** Ali ima Lina mozgane (kljuc ali prijava Google s projektom); uporablja povzetek klicatelja v zavihku Klici. */
-    fun imaMozgane(): Boolean = imaDostop()
-
-    /**
-     * Povzetek klicatelja iz zavihka Klici (22. 11. 2026): v klepetu se pokaze kratka prosnja, model dobi celoten poziv s
-     * sporocili. Vrne false, ce Lina se caka na prejsnji odgovor.
-     */
-    fun posljiPoziv(prikaz: String, poziv: String, dodatek: String = ""): Boolean {
-        if (caka) return false
-        // Povzetek klicev nosi besedilo klicateljev: nezaupano (N2).
-        posljiBesedilo(prikaz, poziv, dodatek = dodatek, nezaupano = true)
-        return true
+        val navodilo = SistemskoNavodilo.zgradi(zdaj, iskanje = orodja.iskanjeNaVoljo, branje = orodja.branjeNaVoljo)
+        return Asistent(odjemalec, navodilo, orodja = orodja).also { asistent = it; asistentDan = danes }
     }
 
     private fun poslji() {
         val vnos = klepetVnos.text.toString().trim()
-        if ((vnos.isEmpty() && priponke.isEmpty()) || caka) return
+        if (vnos.isEmpty() || caka) return
+        caka = true
         klepetVnos.setText("")
-        val nezaupano = deljenoVOsnutku
-        deljenoVOsnutku = false
         (a.getSystemService(Activity.INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(klepetVnos.windowToken, 0)
-        if (priponke.isEmpty() && DokumentiLokalno.vklopljeno(a)) zahtevaIskanjaVDokumentih(vnos)?.let { isciVDokumentih(vnos, it); return }
-        if (priponke.isEmpty()) { posljiBesedilo(vnos, vnos, nezaupano = nezaupano); return }
-        val izbrane = priponke.toList()
-        priponke.clear()
-        narisiPriponke()
-        val imena = izbrane.joinToString(", ") { ime(it) }
-        val prikaz = listOf(vnos, "📎 $imena").filter { it.isNotEmpty() }.joinToString("\n")
-        val binarne = izbrane.filterIsInstance<PripravljenaPriponka.Binarna>().map { it.priponka }
-        posljiBesedilo(prikaz, besediloZPriponkami(vnos.ifEmpty { PRIVZETA_ZAHTEVA_PRIPONKE }, izbrane), binarne, nezaupano = nezaupano)
-    }
-
-    /**
-     * »Poišči v mojih dokumentih …« (23. 11. 2026): isce samo lokalni indeks na telefonu. Vprasanje in rezultat sta samo na
-     * zaslonu: ne gresta v trajni pogovor, sinhronizacijo z racunalnikom ali model, dokler uporabnik rezultata ne poslje Lini.
-     */
-    private fun isciVDokumentih(vnos: String, iskano: String) {
-        napakaZaPonovitev = null
-        prisilnoNaDno = true
-        sporocila += false to vnos
-        val poizvedba = poizvedbaFts(iskano)
-        if (poizvedba == null || !DokumentiLokalno.imaIndeks(a)) {
-            sporocila += true to a.getString(R.string.docs_chat_no_index)
-            osvezi()
-            return
-        }
-        caka = true
-        osvezi()
-        DokumentiLokalno.iskanje.execute {
-            val zadetki = runCatching { DokumentiLokalno.isci(a, poizvedba) }.getOrDefault(emptyList())
-            glavna.post {
-                if (a.isFinishing) return@post
-                caka = false
-                val besedilo = if (zadetki.isEmpty()) a.getString(R.string.docs_chat_none) else
-                    a.getString(R.string.docs_chat_found) + "\n\n" + zadetki.joinToString("\n\n") { z ->
-                        (z.stran?.let { a.getString(R.string.docs_source_page_fmt, z.ime, it) } ?: z.ime) + "\n" + z.izrezek
-                    }
-                sporocila += true to besedilo
-                if (zadetki.isNotEmpty()) lokalniRezultati += besedilo
-                osvezi()
-            }
-        }
-    }
-
-    private fun ime(p: PripravljenaPriponka) = when (p) {
-        is PripravljenaPriponka.Binarna -> p.priponka.ime
-        is PripravljenaPriponka.Besedilna -> p.ime
-        is PripravljenaPriponka.Napaka -> ""
-    }
-
-    /** Sistemski izbirnik datotek (brez dovoljenja za pomnilnik): slike, PDF, video, zvok, besedilo; vec naenkrat. */
-    private fun izberiPriponke() {
-        val namen = Intent(Intent.ACTION_OPEN_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("*/*")
-            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "application/pdf", "video/*", "audio/*", "text/*", "application/json"))
-            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-        try { a.startActivityForResult(namen, ZAHTEVA_PRIPONKA) }
-        catch (e: ActivityNotFoundException) { opozori(a.getString(R.string.chat_attach_no_picker)) }
-    }
-
-    /** Rezultat izbirnika (DialerActivity.onActivityResult). Branje in preverjanje na ozadni niti, meja 15 MB na datoteko. */
-    fun dodajPriponke(data: Intent?) {
-        val uriji = buildList {
-            data?.clipData?.let { c -> for (i in 0 until c.itemCount) add(c.getItemAt(i).uri) }
-            if (isEmpty()) data?.data?.let { add(it) }
-        }
-        dodajUrije(uriji)
-    }
-
-    /**
-     * Ista pot za izbiro, deljenje in fotografijo: branje na ozadni niti (z mejo), vrsta po bajtih, meje priponk.
-     * [poBranju] tece na ozadni niti po branju (fotografija: brisanje zacasne datoteke).
-     */
-    private fun dodajUrije(uriji: List<Uri>, poBranju: () -> Unit = {}) {
-        if (uriji.isEmpty()) { poBranju(); return }
-        val ponudnik = if (imaKljucAsistentke()) Ponudnik.OPENROUTER else SkupniKljuci.aktivniPonudnik(a)
-        nit.execute {
-            val izidi = try { uriji.map { uri -> preberiPriponko(uri, ponudnik) } } finally { poBranju() }
-            glavna.post {
-                if (a.isFinishing) return@post
-                for (izid in izidi) {
-                    when {
-                        izid is PripravljenaPriponka.Napaka -> opozori(izid.sporocilo)
-                        priponke.size >= NAJVEC_PRIPONK -> opozori(a.getString(R.string.chat_attach_too_many, NAJVEC_PRIPONK))
-                        else -> priponke += izid
-                    }
-                }
-                narisiPriponke()
-            }
-        }
-    }
-
-    private fun preberiPriponko(uri: Uri, ponudnik: Ponudnik): PripravljenaPriponka {
-        val r = a.contentResolver
-        var ime: String? = null
-        var velikost = -1L
-        runCatching {
-            r.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use {
-                if (it.moveToFirst()) {
-                    ime = it.getString(0)
-                    if (!it.isNull(1)) velikost = it.getLong(1)
-                }
-            }
-        }
-        if (velikost > NAJVEC_BAJTOV_PRIPONK) return PripravljenaPriponka.Napaka(a.getString(R.string.chat_attach_too_big, ime ?: ""))
-        val bajti = try {
-            r.openInputStream(uri)?.use { vhod ->
-                // Branje z mejo: ponudnik velikosti lahko ne pove, zato preberemo najvec meja + 1 bajt.
-                val izhod = java.io.ByteArrayOutputStream()
-                val med = ByteArray(64 * 1024)
-                var skupaj = 0
-                while (true) {
-                    val n = vhod.read(med)
-                    if (n < 0) break
-                    skupaj += n
-                    if (skupaj > NAJVEC_BAJTOV_PRIPONK) return PripravljenaPriponka.Napaka(a.getString(R.string.chat_attach_too_big, ime ?: ""))
-                    izhod.write(med, 0, n)
-                }
-                izhod.toByteArray()
-            }
-        } catch (e: Exception) { null } ?: return PripravljenaPriponka.Napaka(a.getString(R.string.chat_attach_read_fail, ime ?: ""))
-        return pripraviPriponko(ime, bajti, ponudnik)
-    }
-
-    /**
-     * Deli -> Lina (24. 11. 2026). Vrne false, ce namen ni deljenje. Datoteke gredo samo med priponke, besedilo v polje:
-     * NIC se ne poslje samo (tuja aplikacija ne sme sama sprozit poziva modelu), poslje lastnik s tapom Poslji.
-     * URI se prebere takoj z zacasnim dovoljenjem namena (brez takePersistableUriPermission); file:// in lasten ponudnik se zavrneta.
-     */
-    fun sprejmiDeljenje(namen: Intent): Boolean {
-        val uriji = runCatching { urijiDeljenja(namen) }.getOrDefault(emptyList())
-        val besedilo = runCatching { namen.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.getOrNull()
-        val o = odlociDeljenje(namen.action, namen.type, uriji.map { it.scheme to it.authority }, besedilo, sprejemaDeljenje(a), priponke.size,
-            setOf(PosnetekPonudnik.avtoriteta(a)))
-        when (o) {
-            OdlocitevDeljenja.NiDeljenje -> return false
-            is OdlocitevDeljenja.Zavrni -> opozori(a.getString(when (o.razlog) {
-                ZavrnitevDeljenja.IZKLOPLJENO -> R.string.share_off
-                ZavrnitevDeljenja.NEPODPRTA_VRSTA -> R.string.share_unsupported
-                ZavrnitevDeljenja.PRAZNO -> R.string.share_empty
-            }))
-            is OdlocitevDeljenja.Sprejmi -> {
-                o.besedilo?.let { b ->
-                    val zdaj = klepetVnos.text.toString().trimEnd()
-                    klepetVnos.setText(if (zdaj.isEmpty()) b else "$zdaj\n$b")
-                    deljenoVOsnutku = true
-                    klepetVnos.setSelection(klepetVnos.text.length)
-                }
-                if (o.cezMejo > 0) opozori(a.getString(R.string.chat_attach_too_many, NAJVEC_PRIPONK))
-                if (o.nedovoljeni > 0) opozori(a.getString(R.string.share_not_allowed, o.nedovoljeni))
-                if (o.indeksi.isNotEmpty()) opozori(a.getString(R.string.share_ready))
-                dodajUrije(o.indeksi.map { uriji[it] })
-            }
-        }
-        return true
-    }
-
-    @Suppress("DEPRECATION")
-    private fun urijiDeljenja(namen: Intent): List<Uri> {
-        val izDodatka = when (namen.action) {
-            Intent.ACTION_SEND -> listOfNotNull(namen.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
-            Intent.ACTION_SEND_MULTIPLE -> namen.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.filterNotNull().orEmpty()
-            else -> emptyList()
-        }
-        if (izDodatka.isNotEmpty()) return izDodatka
-        val c = namen.clipData ?: return emptyList()
-        return (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri }
-    }
-
-    /**
-     * Gumb »Fotografiraj«: program za fotografiranje, ki ga izbere sistem, zapise sliko v cacheDir prek [PosnetekPonudnik]
-     * (zacasno dovoljenje za pisanje iz namena; Lina nima dovoljenja CAMERA).
-     */
-    private fun fotografiraj() {
-        PosnetekPonudnik.datoteka(a).delete()   // ostanek, ce je bil proces med fotografiranjem ubit
-        val uri = PosnetekPonudnik.naslov(a)
-        val namen = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
-            .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
-            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        namen.clipData = android.content.ClipData.newRawUri("", uri)
-        try { a.startActivityForResult(namen, ZAHTEVA_FOTO) }
-        catch (e: ActivityNotFoundException) { opozori(a.getString(R.string.chat_photo_no_app)) }
-        catch (e: SecurityException) { opozori(a.getString(R.string.chat_photo_no_app)) }
-    }
-
-    /** Rezultat programa za fotografiranje (DialerActivity.onActivityResult): slika gre med priponke, zacasna datoteka se pobrise. */
-    fun dodajFotografijo(uspeh: Boolean) {
-        val uri = PosnetekPonudnik.naslov(a)
-        a.revokeUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val f = PosnetekPonudnik.datoteka(a)
-        if (!uspeh || f.length() == 0L) {
-            f.delete()
-            // Nekateri programi EXTRA_OUTPUT prezrejo in vrnejo samo sliciko: datoteka ostane prazna.
-            if (uspeh) opozori(a.getString(R.string.chat_attach_read_fail, f.name))
-            return
-        }
-        dodajUrije(listOf(uri)) { f.delete() }
-    }
-
-    private fun narisiPriponke() {
-        vrsticaPriponk.removeAllViews()
-        for (p in priponke.toList()) {
-            vrsticaPriponk.addView(TextView(a).apply {
-                setTextAppearance(R.style.Gw_Muted)
-                text = "📎 ${ime(p)}   ✕"
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-                minHeight = dp(40)
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                contentDescription = a.getString(R.string.chat_attach_remove, ime(p))
-                setOnClickListener { priponke.remove(p); narisiPriponke() }
-            })
-        }
-        vrsticaPriponk.visibility = if (priponke.isEmpty()) View.GONE else View.VISIBLE
-    }
-
-    private fun opozori(besedilo: String) {
-        android.widget.Toast.makeText(a, besedilo, android.widget.Toast.LENGTH_LONG).show()
-    }
-
-    private fun posljiBesedilo(prikaz: String, vnos: String, binarne: List<si.safeer.lina.samostojna.Priponka> = emptyList(), dodatek: String = "", nezaupano: Boolean = false) {
-        caka = true
-        napakaZaPonovitev = null
-        prisilnoNaDno = true
-        sporocila += false to prikaz
-        // Nalagalno sporočilo se odstrani po identiteti: poročilo upravljanja se lahko vmes doda na konec (CodeRabbit 114a, 2).
-        val nalaganje = true to a.getString(R.string.local_thinking)
-        sporocila += nalaganje
+        dodajVrstico(a.getString(R.string.local_you), vnos)
+        dodajVrstico(a.getString(R.string.local_lina), a.getString(R.string.local_thinking))
         osvezi()
         val asist = trenutniAsistent()
         val mojRod = rod
         nit.execute {
-            val odgovor = try { asist.povej(vnos, binarne, nezaupano) } catch (e: Exception) { Odgovor.Napaka(e.javaClass.simpleName) }
+            val odgovor = try { asist.povej(vnos) } catch (e: Exception) { Odgovor.Napaka(e.javaClass.simpleName) }
             glavna.post {
                 if (a.isFinishing) return@post
-                if (mojRod != rod) { odstrani(nalaganje); caka = false; osvezi(); return@post }
-                odstrani(nalaganje)
+                if (mojRod != rod) { caka = false; osvezi(); return@post }
+                odstraniZadnjo()
                 val besedilo = when (odgovor) {
-                    is Odgovor.Besedilo -> {
-                        // naloga 73: opombo o neizvedenem dejanju in stevilki brez vira doda aplikacija (jezik vmesnika), ne model
-                        val opombe = listOfNotNull(
-                            if (odgovor.neizvedeno) a.getString(R.string.local_action_not_done) else null,
-                            if (odgovor.brezVira) a.getString(R.string.local_no_source_numbers) else null,
-                        ).joinToString("\n")
-                        val zOpombo = if (opombe.isEmpty()) odgovor.besedilo else odgovor.besedilo.trimEnd() + "\n\n" + opombe
-                        if (dodatek.isBlank()) zOpombo else zOpombo.trimEnd() + "\n\n" + dodatek
-                    }
+                    is Odgovor.Besedilo -> odgovor.besedilo
                     is Odgovor.Zapisek -> {
                         shraniZapiske(dodajZapisek(zapiski.beri(), odgovor.besedilo, System.currentTimeMillis(), UUID.randomUUID().toString()))
                         a.getString(R.string.local_note_saved, odgovor.besedilo)
                     }
                     is Odgovor.Opomnik -> {
-                        // 2j: pravi alarm ob casu; neveljaven ali pretekel cas se ne nastavi tiho, ampak se uporabniku pove.
-                        val casMs = si.safeer.lina.samostojna.OpomnikCas.izracunaj(odgovor.cas, System.currentTimeMillis())
-                        if (casMs == null) a.getString(R.string.local_reminder_bad, odgovor.besedilo)
-                        else {
-                            val natancno = si.safeer.lina.asistent.OpomnikAlarm.nastavi(
-                                a, si.safeer.lina.samostojna.CakajociOpomnik(UUID.randomUUID().toString(), casMs, odgovor.besedilo),
-                            )
-                            val kdaj = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(casMs))
-                            a.getString(R.string.local_reminder_set, odgovor.besedilo, kdaj) + if (natancno) "" else " " + a.getString(R.string.local_reminder_approx)
-                        }
+                        val tekst = "${odgovor.besedilo} (${odgovor.cas})"
+                        shraniZapiske(dodajZapisek(zapiski.beri(), tekst, System.currentTimeMillis(), UUID.randomUUID().toString()))
+                        a.getString(R.string.local_note_saved, tekst)
                     }
-                    is Odgovor.NovaBudilka ->
-                        if (potrdiBudilko(odgovor, asist.zadnjiObratPoOrodjih)) a.getString(R.string.local_alarm_proposed, opisBudilke(odgovor))
-                        else a.getString(R.string.sys_alarm_auto, opisBudilke(odgovor))
-                    // Brez dostopa ostane v klepetu natancno ime nastavitve (tudi, ce uporabnik okno zapre).
-                    is Odgovor.NeMoti ->
-                        if (potrdiNeMoti(odgovor)) a.getString(if (odgovor.vklop) R.string.sys_dnd_proposed_on else R.string.sys_dnd_proposed_off)
-                        else a.getString(R.string.sys_dnd_access_msg)
-                    is Odgovor.Svetlost ->
-                        if (potrdiSvetlost(odgovor)) a.getString(R.string.sys_brightness_proposed, odgovor.odstotek)
-                        else a.getString(R.string.sys_brightness_access_msg)
-                    is Odgovor.NoviDogodek -> {
-                        val kdaj = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(odgovor.zacetekMs))
-                        potrdiDogodek(odgovor)
-                        a.getString(R.string.local_event_proposed, odgovor.naslov, kdaj)
-                    }
-                    // T7 (pregled 1915): naloga iz nezaupane seje gre racunalniku sele po lastnikovi potrditvi.
-                    is Odgovor.NalogaRacunalniku ->
-                        if (asist.zadnjiObratPoOrodjih) { potrdiNalogoRacunalniku(asist, odgovor.besedilo); a.getString(R.string.local_task_proposed, odgovor.besedilo) }
-                        else if (zahtevaPotrditevNaloge(vnos)) {
-                            potrdiNalogoRacunalniku(asist, odgovor.besedilo, zZahtevoLastnika = true)
-                            if (a.resources.configuration.locales[0]?.language == "en") "Confirm sending this task to your computer:\n${odgovor.besedilo}"
-                            else "Potrdi pošiljanje te naloge računalniku:\n${odgovor.besedilo}"
-                        }
-                        else { predajNalogo(asist, odgovor.besedilo); a.getString(R.string.local_task_preverjam) }
-                    is Odgovor.UpravljajAplikacijo -> upravljajAplikacijo(asist, odgovor)
                     is Odgovor.Napaka -> when (odgovor.sporocilo) {
                         "Brez povezave" -> a.getString(R.string.local_err_offline)
                         "Prijava poteka" -> { google.odjava(); a.getString(R.string.local_google_relogin) }
-                        // naloga 73 (= racunalnik 69): en korak namesto surovega opisa ponudnika
-                        si.safeer.lina.samostojna.NAPAKA_ROK -> a.getString(R.string.local_err_timeout, (si.safeer.lina.samostojna.ROK_ODGOVORA_MS / 1000).toInt())
-                        si.safeer.lina.samostojna.NAPAKA_KLJUC_BLOKIRAN -> a.getString(R.string.local_err_key_blocked)
-                        si.safeer.lina.samostojna.NAPAKA_KLJUC_NEVELJAVEN -> a.getString(R.string.local_err_key_invalid)
-                        si.safeer.lina.samostojna.NAPAKA_PRIJAVA_ZAVRNJENA -> a.getString(R.string.local_google_rejected)
                         else -> a.getString(R.string.local_err_generic, odgovor.sporocilo)
                     }
                 }
-                sporocila += true to besedilo
-                if (odgovor is Odgovor.Napaka) { napakaZaPonovitev = Triple(prikaz, vnos, binarne); dodatekZaPonovitev = dodatek; nezaupanoZaPonovitev = nezaupano }
+                dodajVrstico(a.getString(R.string.local_lina), besedilo)
                 if (odgovor !is Odgovor.Napaka) runCatching {
                     val trajen = PogovorSkupni.dobi(a)
-                    trajen.dodaj("lastnik", prikaz)
+                    trajen.dodaj("lastnik", vnos)
                     trajen.dodaj("lina", besedilo)
                     SinhronizacijaZLino.zazeni(a, takoj = true)
                 }
@@ -926,263 +224,13 @@ class LinaPogovorPogled(
         }
     }
 
-    /** Dogodek gre v koledar telefona sele po uporabnikovi potrditvi; brez dovoljenj se najprej zahtevajo (nato uporabnik znova povej). */
-    private fun potrdiDogodek(d: Odgovor.NoviDogodek) {
-        if (!KoledarAndroid.imaDovoljenja(a)) {
-            a.requestPermissions(KoledarAndroid.DOVOLJENJA, KoledarAndroid.KODA_DOVOLJENJ)
-            return
-        }
-        val kdaj = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(d.zacetekMs))
-        android.app.AlertDialog.Builder(a)
-            .setTitle(R.string.local_event_confirm_title)
-            .setMessage("${d.naslov}\n$kdaj")
-            .setPositiveButton(R.string.local_event_add) { _, _ ->
-                nit.execute {
-                    val ok = KoledarAndroid(a).dodaj(d.naslov, d.zacetekMs, d.konecMs)
-                    glavna.post { android.widget.Toast.makeText(a, if (ok) R.string.local_event_added else R.string.local_event_failed, android.widget.Toast.LENGTH_LONG).show() }
-                }
-            }
-            .setNegativeButton(R.string.local_event_cancel, null)
-            .pokaziVarno()
-    }
-
-    /**
-     * Naloga 11 (lastnik 25. 11. 2026): besedilo o predaji samo iz dejanskega izida (stevilka iz potrditve racunalnika); nedosegljiv
-     * racunalnik -> »nisem mogla poslati« in ponudba, da jo telefon shrani in poslje, ko bo racunalnik dosegljiv.
-     */
-    private fun predajNalogo(asist: Asistent, besedilo: String) {
-        // naloga 41 (slepi pregled T1): Linina naloga s skrivnostjo ne gre racunalniku sama - lastnik jo lahko poslje sam (potrditev)
-        val zadetki = si.safeer.lina.samostojna.VarovalaAgentov.pregledOdhodnega(besedilo)
-        if (zadetki.isNotEmpty()) return obvestilo(a.getString(R.string.local_task_skrivnost, si.safeer.lina.samostojna.VarovalaAgentov.opisZadetkov(zadetki)))
-        posljiRacunalniku(besedilo) { izid, id -> izidNaloge(asist, besedilo, izid, id, ponudiShranitev = true) }
-    }
-
-    /** Glavna nit: izid v klepet in (na niti pogovora, kot povej) v zgodovino Asistenta, da model ve, kaj se je zgodilo. */
-    private fun izidNaloge(asist: Asistent, besedilo: String, izid: si.safeer.lina.samostojna.IzidPredaje, id: String?, ponudiShranitev: Boolean) {
-        if (a.isFinishing) return
-        // imena nizov = PredajaNaloge.kljuc(izid); ZvestobaVirom11Test preveri, da obstajajo v vseh jezikih
-        val kljuc = when (izid) {
-            si.safeer.lina.samostojna.IzidPredaje.SPREJETA -> R.string.local_task_sprejeta
-            si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV -> R.string.local_task_nedosegljiv
-            si.safeer.lina.samostojna.IzidPredaje.CLAUDE_CODE_NI -> R.string.local_task_claude_code_ni
-            si.safeer.lina.samostojna.IzidPredaje.ZAVRNJENA -> R.string.local_task_zavrnjena
-            si.safeer.lina.samostojna.IzidPredaje.PREVEC -> R.string.local_task_prevec
-            si.safeer.lina.samostojna.IzidPredaje.ZASEDENO -> R.string.local_task_zasedeno
-            si.safeer.lina.samostojna.IzidPredaje.NAPAKA -> R.string.local_task_napaka
-            si.safeer.lina.samostojna.IzidPredaje.NEZNAN -> R.string.local_task_neznan
-            // naloga 23t: Lina odpira Claude Code (vmesno; koncni izid pride za njim) in razlogi zagona seje
-            si.safeer.lina.samostojna.IzidPredaje.ODPIRA -> R.string.local_task_odpira
-            si.safeer.lina.samostojna.IzidPredaje.ZAGON_NI_TERMINALA -> R.string.local_task_zagon_ni_terminala
-            si.safeer.lina.samostojna.IzidPredaje.ZAGON_NI_CLAUDE -> R.string.local_task_zagon_ni_claude
-            si.safeer.lina.samostojna.IzidPredaje.ZAGON_IZKLOPLJENO -> R.string.local_task_zagon_izklopljeno
-            si.safeer.lina.samostojna.IzidPredaje.ZAGON_OPOZORILO -> R.string.local_task_zagon_opozorilo
-            si.safeer.lina.samostojna.IzidPredaje.ZAGON_OMEJITEV -> R.string.local_task_zagon_omejitev
-            si.safeer.lina.samostojna.IzidPredaje.ZAGON_NAPAKA -> R.string.local_task_zagon_napaka
-            si.safeer.lina.samostojna.IzidPredaje.ZAGON_ROK -> R.string.local_task_zagon_rok
-            si.safeer.lina.samostojna.IzidPredaje.ZAGON_NI_SPREJELA -> R.string.local_task_zagon_ni_sprejela
-        }
-        // naloga 23t (slepi pregled N5): vmesni izid samo pokaze; v zgodovino modela gre sele koncni (sicer model misli, da ni predana)
-        if (izid == si.safeer.lina.samostojna.IzidPredaje.ODPIRA) { obvestilo(a.getString(kljuc)); return }
-        val sprejeta = izid == si.safeer.lina.samostojna.IzidPredaje.SPREJETA
-        val sporocilo = if (sprejeta) a.getString(kljuc, besedilo, si.safeer.lina.samostojna.PredajaNaloge.stevilka(id ?: "")) else a.getString(kljuc)
-        nit.execute { if (sprejeta) asist.nalogaPredana(besedilo) else asist.nalogaNiPredana(besedilo, sporocilo) }
-        obvestilo(sporocilo)
-        if (izid == si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV && ponudiShranitev) ponudiShranjevanje(asist, besedilo)
-    }
-
-    private fun ponudiShranjevanje(asist: Asistent, besedilo: String) {
-        android.app.AlertDialog.Builder(a)
-            .setTitle(R.string.local_task_shrani_naslov)
-            .setMessage(besedilo)
-            .setPositiveButton(R.string.local_task_shrani) { _, _ ->
-                // izid poznejse predaje gre v klepet in zgodovino (shranjena naloga se ne ponudi znova)
-                val ok = shraniZaPozneje(besedilo) { izid, id -> glavna.post { izidNaloge(asist, besedilo, izid, id, ponudiShranitev = false) } }
-                obvestilo(a.getString(if (ok) R.string.local_task_shranjena else R.string.local_task_napaka))
-            }
-            .setNegativeButton(R.string.local_event_cancel, null)
-            .pokaziVarno()
-    }
-
-    /** Naloga za racunalnik iz nezaupane seje: vedno potrditev (brez »Velja za podobne«), okno zavrne dotike skozi prekrivno plast. */
-    /**
-     * NALOGA-114a: zacetek upravljanja aplikacije. Naloga iz nezaupane seje (splet, priponka, prejsnji zaslon) se zacne sele po
-     * lastnikovi potrditvi; brez obvestil (gumb Ustavi, potrditve) se ne zacne. Vrne besedilo za klepet.
-     */
-    private fun upravljajAplikacijo(asist: Asistent, o: Odgovor.UpravljajAplikacijo): String {
-        // Nezacet zagon razresi svoj zapis v zgodovini Asistenta (sicer bi ostal »izid sporoci program«; 3. pregled 114a, 2).
-        fun nezacet(id: Int): String = a.getString(id).also { m -> runCatching { nit.execute { asist.zapisiUpravljanje(m, o.oznaka) } } }
-        if (!UpravljanjeAplikacij.naVoljo(a) || UpravljanjeAplikacij.klicTece(a)) return nezacet(R.string.app_ctrl_unavailable)
-        if (UpravljanjeAplikacij.tekoca.get() != null) return nezacet(R.string.app_ctrl_busy)
-        if (!ObvestiloUpravljanja.obvestilaDovoljena(a)) return nezacet(R.string.app_ctrl_no_notifications)
-        if (asist.zadnjiObratPoOrodjih) {
-            android.app.AlertDialog.Builder(a)
-                .setTitle(R.string.app_ctrl_start_title)
-                .setMessage(a.getString(R.string.app_ctrl_start_msg, o.naloga.take(300)))
-                .setPositiveButton(R.string.app_ctrl_start) { _, _ -> zazeniUpravljanje(asist, o) }
-                .setNegativeButton(R.string.app_ctrl_deny) { _, _ -> nezacet(R.string.app_ctrl_res_denied) }
-                .pokaziVarno()
-            return a.getString(R.string.app_ctrl_start_title)
-        }
-        zazeniUpravljanje(asist, o)
-        return a.getString(R.string.app_ctrl_started, o.naloga.take(300))
-    }
-
-    private fun zazeniUpravljanje(asist: Asistent, o: Odgovor.UpravljajAplikacijo) {
-        if (UpravljanjeAplikacij.tekoca.get() != null || !UpravljanjeAplikacij.naVoljo(a)) return
-        // Drevo zaslona gre samo lastnikovemu izbranemu ponudniku (brez usmerjanja med ponudniki).
-        val odjemalec = odjemalecAsistentke(usmerjeno = false)
-        lateinit var zanka: si.safeer.lina.samostojna.mika.ZankaUpravljanja
-        val obvestilo = ObvestiloUpravljanja(a, o.naloga) { zanka.ustavi() }
-        val vir = AdbZaslonVir(a) { zanka.jeUstavljena }
-        zanka = si.safeer.lina.samostojna.mika.ZankaUpravljanja(odjemalec, vir, { obvestilo.potrdi(it) },
-            vklopljeno = { UpravljanjeAplikacij.vklopljeno(a) && !UpravljanjeAplikacij.klicTece(a) },
-            sistemska = { UpravljanjeAplikacij.sistemska(a, it) })
-        if (!UpravljanjeAplikacij.tekoca.compareAndSet(null, zanka)) return
-        // Napaka obvestila ne sme pustiti zasedene zanke za ves proces (ponovni pregled 114a, 4).
-        if (runCatching { obvestilo.zacni() }.isFailure) {
-            runCatching { obvestilo.koncaj(null) }; UpravljanjeAplikacij.tekoca.compareAndSet(zanka, null)
-            opozori(a.getString(R.string.app_ctrl_res_failed))
-            return
-        }
-        Thread({
-            var porocilo: String? = null
-            var zaObvestilo: String? = null
-            try {
-                try {
-                    val p = zanka.zazeni(o.naloga, o.vnosLastnika)
-                    porocilo = ObvestiloUpravljanja.porocilo(a, p)
-                    zaObvestilo = ObvestiloUpravljanja.porocilo(a, p, sPovzetkom = false)
-                } catch (e: Exception) {
-                    porocilo = a.getString(R.string.app_ctrl_res_failed)
-                }
-            } finally {
-                // najprej obvestilo te zanke, nato sprostitev (nova zanka ne izgubi svojega obvestila; 3. pregled 114a, 5)
-                runCatching { obvestilo.koncaj(zaObvestilo ?: porocilo) }
-                UpravljanjeAplikacij.tekoca.compareAndSet(zanka, null)
-            }
-            val besedilo = porocilo ?: a.getString(R.string.app_ctrl_res_failed)
-            glavna.post {
-                // Porocilo (s povzetkom z zaslona) ostane samo v tem pogovoru: ne v trajni pogovor in ne v sinhronizacijo.
-                // Na niti pogovora (kot povej), da se zgodovina Asistenta ne spreminja socasno.
-                // Trenutni Asistent (ob menjavi kljuca ali dneva je lahko nov; ponovni pregled 114a, 5); na niti pogovora kot povej.
-                val cilj = asistent ?: asist
-                runCatching { nit.execute { cilj.zapisiUpravljanje(besedilo, o.oznaka) } }
-                if (a.isFinishing) return@post
-                sporocila += true to besedilo
-                osvezi()
-            }
-        }, "lina-upravljanje").apply { isDaemon = true }.start()
-    }
-
-    private fun zahtevaPotrditevNaloge(vnos: String): Boolean =
-        Regex("""(?:za\s+potrditev|v\s+potrditev|preden\s+po[sš]lje|potrditven|poka[zž]i\s+nalog|predogled\s+nalog|\bconfirm\b|\bapproval\b)""", RegexOption.IGNORE_CASE)
-            .containsMatchIn(vnos)
-
-    private fun potrdiNalogoRacunalniku(asist: Asistent, besedilo: String, zZahtevoLastnika: Boolean = false) {
-        if (a.isFinishing || a.isDestroyed) return
-        val sporocilo = if (zZahtevoLastnika) {
-            if (a.resources.configuration.locales[0]?.language == "en") "Send this task to your computer?\n\n$besedilo"
-            else "Pošljem to nalogo računalniku?\n\n$besedilo"
-        } else {
-            a.getString(R.string.local_task_confirm_msg, besedilo)
-        }
-        android.app.AlertDialog.Builder(a, R.style.Gw_Dialog)
-            .setTitle(R.string.local_task_confirm_title)
-            .setMessage(sporocilo)
-            .setPositiveButton(R.string.local_task_confirm_send) { _, _ ->
-                predajNalogo(asist, besedilo)
-            }
-            .setNegativeButton(R.string.local_event_cancel, null)
-            .pokaziVarno()
-    }
-
-    /** Opis za uporabnika: ura, oznaka in dnevi (kratka imena dni v jeziku telefona). */
-    private fun opisBudilke(b: Odgovor.NovaBudilka): String {
-        val ura = String.format(java.util.Locale.ROOT, "%02d:%02d", b.ura, b.minuta)
-        val imena = java.text.DateFormatSymbols.getInstance().shortWeekdays
-        val dnevi = b.dnevi.joinToString(", ") { imena[(it % 7) + 1] }
-        return listOf(ura, b.oznaka, dnevi).filter { it.isNotBlank() }.joinToString(" · ")
-    }
-
-    /**
-     * Potrditev dejanja s skupnim modulom soglasij (pravilo lastnika 19. in 24. 11. 2026): ob prvi potrditvi »Velja tudi za vse
-     * podobne« (privzeto obkljukano, preklic v Nastavitve > Dovoljenja); spremembe nastavitev sistema vprasajo vedno.
-     * Vrne true, ce je pokazala okno (dejanje se izvede ob potrditvi), false, ce je dejanje izvedla takoj.
-     */
-    private fun potrdi(vrsta: VrstaDejanja, naslov: Int, sporocilo: String, gumb: Int, poOrodjih: Boolean, izvedi: () -> Unit): Boolean {
-        if (!SistemskiNadzor.potrebnaPotrditev(vrsta, soglasja, poOrodjih)) { izvedi(); return false }
-        val zaPodobne = if (SistemskiNadzor.ponudiZaPodobne(vrsta)) CheckBox(a).apply {
-            setTextAppearance(R.style.Gw_Body); setText(R.string.consent_similar); isChecked = true
-        } else null
-        val okno = android.app.AlertDialog.Builder(a).setTitle(naslov)
-            .setMessage(if (zaPodobne == null) sporocilo + "\n\n" + a.getString(R.string.consent_always_asks) else sporocilo)
-            .setPositiveButton(gumb) { _, _ ->
-                if (zaPodobne?.isChecked == true) runCatching { soglasja.dodaj(vrsta, SistemskiNadzor.OBSEG, Izvor.UPORABNIK_V_APLIKACIJI, System.currentTimeMillis()) }
-                izvedi()
-            }
-            .setNegativeButton(R.string.local_event_cancel, null)
-        if (zaPodobne != null) okno.setView(android.widget.FrameLayout(a).apply { setPadding(dp(20), dp(4), dp(20), 0); addView(zaPodobne) })
-        okno.pokaziVarno()
-        return true
-    }
-
-    /** Dostop, ki ga da uporabnik sam v nastavitvah telefona: razlaga z natancnim imenom nastavitve in gumb, ki jo odpre. */
-    private fun razloziDostop(sporocilo: Int, namen: android.content.Intent) {
-        android.app.AlertDialog.Builder(a)
-            .setTitle(R.string.sys_access_title)
-            .setMessage(sporocilo)
-            .setPositiveButton(R.string.sys_access_open) { _, _ ->
-                if (runCatching { a.startActivity(namen) }.isFailure) opozori(a.getString(R.string.sys_access_open_failed))
-            }
-            .setNegativeButton(R.string.local_event_cancel, null)
-            .pokaziVarno()
-    }
-
-    /** Vrne false, ce dostopa ni (pokazana je razlaga), sicer true. */
-    private fun potrdiNeMoti(o: Odgovor.NeMoti): Boolean {
-        if (!sistem.imaDostopNeMoti()) { razloziDostop(R.string.sys_dnd_access_msg, sistem.namenDostopNeMoti()); return false }
-        return potrdi(VrstaDejanja.SPREMEMBA_NASTAVITEV_ALI_DOSTOPA, R.string.sys_dnd_confirm_title,
-            a.getString(if (o.vklop) R.string.sys_dnd_on else R.string.sys_dnd_off), R.string.sys_apply, poOrodjih = false) {
-            // Stikalo in dostop se preverita znova ob izvedbi (uporabnik ju je lahko vmes spremenil).
-            val ok = sistem.vklopljen() && sistem.nastaviNeMoti(o.vklop)
-            opozori(a.getString(if (ok) R.string.sys_done else R.string.sys_failed))
-        }
-    }
-
-    private fun potrdiSvetlost(o: Odgovor.Svetlost): Boolean {
-        if (!sistem.imaDostopSvetlost()) { razloziDostop(R.string.sys_brightness_access_msg, sistem.namenDostopSvetlost()); return false }
-        return potrdi(VrstaDejanja.SPREMEMBA_NASTAVITEV_ALI_DOSTOPA, R.string.sys_brightness_confirm_title,
-            a.getString(R.string.sys_brightness_msg, o.odstotek), R.string.sys_apply, poOrodjih = false) {
-            val ok = sistem.vklopljen() && sistem.nastaviSvetlost(o.odstotek)
-            opozori(a.getString(if (ok) R.string.sys_done else R.string.sys_failed))
-        }
-    }
-
-    /** Budilka gre v aplikacijo Ura (AlarmClock.ACTION_SET_ALARM) po potrditvi ali s trajnim soglasjem; vrne true, ce je vprasala. */
-    private fun potrdiBudilko(b: Odgovor.NovaBudilka, poOrodjih: Boolean): Boolean =
-        potrdi(VrstaDejanja.NASTAVI_BUDILKO, R.string.local_alarm_confirm_title, opisBudilke(b), R.string.local_alarm_add, poOrodjih) {
-                val namen = android.content.Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
-                    .putExtra(android.provider.AlarmClock.EXTRA_HOUR, b.ura)
-                    .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, b.minuta)
-                    .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
-                    .putExtra(android.provider.AlarmClock.EXTRA_VIBRATE, true)
-                // Izrecno zvok budilke: brez njega Ura obstojeco (morda tiho) budilko ob isti uri samo vklopi in ta ostane tiha.
-                android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)?.let {
-                    namen.putExtra(android.provider.AlarmClock.EXTRA_RINGTONE, it.toString())
-                }
-                if (b.oznaka.isNotBlank()) namen.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, b.oznaka)
-                // ISO 1 = ponedeljek ... 7 = nedelja -> java.util.Calendar (nedelja = 1, ponedeljek = 2 ...).
-                if (b.dnevi.isNotEmpty()) namen.putExtra(android.provider.AlarmClock.EXTRA_DAYS, ArrayList(b.dnevi.map { (it % 7) + 1 }))
-                val ok = runCatching { a.startActivity(namen) }.isSuccess
-                android.widget.Toast.makeText(a, if (ok) R.string.local_alarm_set else R.string.local_alarm_failed, android.widget.Toast.LENGTH_LONG).show()
-        }
-
-    private fun odstrani(sporocilo: Pair<Boolean, String>) {
-        val i = sporocila.indexOfLast { it === sporocilo }
-        if (i >= 0) sporocila.removeAt(i)
+    private fun dodajVrstico(kdo: String, besedilo: String) {
+        if (pogovor.isNotEmpty()) pogovor.append("\n\n")
+        pogovor.append(kdo).append(": ").append(besedilo)
     }
 
     private fun odstraniZadnjo() {
-        if (sporocila.isNotEmpty()) sporocila.removeAt(sporocila.lastIndex)
+        val i = pogovor.lastIndexOf("\n\n")
+        pogovor.setLength(if (i < 0) 0 else i)
     }
 }

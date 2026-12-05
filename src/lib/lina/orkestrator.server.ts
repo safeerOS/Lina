@@ -14,7 +14,6 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { odlociNadaljevanje, zacetnoStanje, zakrijSkrivnosti, zakrijZnaneSkrivnosti, type Ocena, type StanjeCilja } from "./cilj-naloge.ts";
 import { NAJVEC_ZNAKOV_NALOGE_LINE } from "./claude-naloge.ts";
-import { lastnikZahtevaZunanjegaAgenta, SPOROCILO_SAMOSTOJNO } from "./zunanji-agenti.ts";
 import { oceniZModelom, type Oceni } from "./cilj-naloge.server.ts";
 import {
   NAVODILO_ORKESTRATORJA,
@@ -363,7 +362,7 @@ export const klicModelaProgramiranja = privzetiKlicModela;
 
 // --- vgrajena orodja ------------------------------------------------------------------------------------------------
 
-function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestratorja["predlagajPomocniku"]>; lastnikDovoliPomocnika?: (nalogaId: string | undefined) => Promise<boolean> }): OrodjeOrkestratorja[] {
+function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestratorja["predlagajPomocniku"]> }): OrodjeOrkestratorja[] {
   return [
     {
       razred: "branje",
@@ -398,17 +397,14 @@ function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestrat
       definicija: {
         ime: "dodeli_pomocniku",
         // naloga 69 (N54-5): samostojno delo brez okna zna samo grok-ozadje; ostali agenti odprejo okno terminala na namizju
-        opis: "Lina delo opravlja sama s svojimi orodji (branje, pisanje, iskanje po kodi, preizkusi). Pomocniku delo dodeli SAMO, kadar ji lastnik to IZRECNO naroci (omeni agenta ali pomocnika); sicer to orodje zavrne klic. Za samostojno delo brez lastnika uporabi grok-ozadje (tece v ozadju, v peskovniku in Linini kopiji). claude, opencode, agy, pi in grok odprejo okno terminala na namizju lastnika in delajo samo, ko je lastnik ob racunalniku. Lastnik vsak predlog potrdi; izid pride nazaj.",
+        opis: "Lina delo opravlja sama s svojimi orodji (branje, pisanje, iskanje po kodi, preizkusi). Pomocniku delo dodeli SAMO, kadar oceni, da potrebuje pomocnika (obsezno delo ali posebne zunanje zmoznosti). Za samostojno delo brez lastnika uporabi grok-ozadje (tece v ozadju, v peskovniku in Linini kopiji). claude, opencode, agy, pi in grok odprejo okno terminala na namizju lastnika in delajo samo, ko je lastnik ob racunalniku. Lastnik vsak predlog potrdi; izid pride nazaj.",
         parametri: {
           type: "object",
           properties: { mapa: { type: "string", maxLength: 500 }, naloga: { type: "string", maxLength: NAJVEC_ZNAKOV_NALOGE_LINE }, agent: { type: "string", enum: ["claude", "opencode", "agy", "pi", "grok", "grok-ozadje"] } },
           required: ["mapa", "naloga"],
         },
       },
-      izvedi: async (a, k) => {
-        if (d.lastnikDovoliPomocnika && !(await d.lastnikDovoliPomocnika(k?.nalogaId).catch(() => false))) {
-          return { ok: false, napaka: SPOROCILO_SAMOSTOJNO };
-        }
+      izvedi: async (a) => {
         const p = await d.predlagajPomocniku(String(a.mapa), String(a.naloga), typeof a.agent === "string" ? a.agent : "claude");
         return p ? { caka: "pomocnik", nalogaId: p.id } : { ok: false, napaka: "Predlog naloge pomocniku ni bil sprejet (mapa, agent ali besedilo)." };
       },
@@ -423,10 +419,6 @@ export type Orkestrator = {
   /** Pozene zanko naloge do konca ali do cakanja; vrne stanje. */
   teci(id: string): Promise<StanjeNaloge>;
   ustavi(id: string, razlog?: "preklic" | "izklopljeno"): Promise<StanjeNaloge>;
-  /** OpenBot Human Handoff: lastnik prevzame delo rocno (naloga pocaka v caka-lastnika do predaj-nazaj). */
-  prevzemi(id: string): Promise<StanjeNaloge>;
-  /** OpenBot Standing Rule: za to nalogo odklene nadaljnje nenevarne korake brez ponovnega sprasevanja. */
-  odobriNalogo(id: string): Promise<StanjeNaloge>;
   /** Preveri cakajoce pomocnike (samo enega ali vse): koncan, zavrnjen, izginil ali cez rok -> izid v zanko. */
   preveriPomocnike(samo?: string): Promise<void>;
   /** izNaprave (naloga 41): odgovor s telefona (/nadaljuj) je lahko samodejen - gre v nalogo kot nezaupan podatek in varovala ne ponastavi. */
@@ -600,18 +592,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     const z = await predlagajClaudeNalogo(dir, m, b, {}, new Date(zdaj()), { agent, brezDovoljenjaPodobnih: true });
     return z ? { id: z.id } : null;
   });
-  // Lina dela sama: pomocnika sme poklicati samo, ce ga je lastnik izrecno omenil (cilj naloge ali njegovi odgovori)
-  const lastnikDovoliPomocnika = async (nalogaId: string | undefined): Promise<boolean> => {
-    if (!nalogaId || !/^o-[a-f0-9]{16}$/.test(nalogaId)) return false;
-    const s = await readJsonFile<{ cilj?: unknown; sporocila?: { vloga?: unknown; besedilo?: unknown; odLastnika?: unknown }[] }>(mapa, `${nalogaId}.json`).catch(() => null);
-    if (!s) return false;
-    if (typeof s.cilj === "string" && lastnikZahtevaZunanjegaAgenta(s.cilj)) return true;
-    // lastnikov odgovor na vprasaj_lastnika (ne odgovor z naprave) prav tako lahko izrecno naroci pomocnika
-    return (s.sporocila ?? []).some((m) => m.vloga === "uporabnik" && typeof m.besedilo === "string" && m.besedilo.startsWith(ODGOVOR_LASTNIKA) && lastnikZahtevaZunanjegaAgenta(m.besedilo.slice(ODGOVOR_LASTNIKA.length)));
-  };
   const sprostiKernel = o.sprostiKernel ?? ((id: string) => sprostiKernelNaloge(dir, id));
   const izidPomocnikaBeri = o.izidPomocnika ?? (async (id: string) => (await import("./claude-naloge.server.ts")).izidNalogePomocnika(dir, id));
-  const register: RegisterOrodij = ustvariRegister([...vgrajenaOrodja({ predlagajPomocniku, lastnikDovoliPomocnika }), ...(o.orodja ?? [])]);
+  const register: RegisterOrodij = ustvariRegister([...vgrajenaOrodja({ predlagajPomocniku }), ...(o.orodja ?? [])]);
   // NALOGA-65: register za preverbo povrnitve razlicice vescine (ukaz lastnika ucenje-povrni)
   orodjaUcenjaPoKorenu.set(resolveDataDir(dir), { register: new Set(register.keys()), zahtevaPotrditev: new Set([...register.values()].filter((x) => x.razred !== "branje").map((x) => x.definicija.ime)) });
   const definicije = [...register.values()].map((x) => x.definicija);
@@ -1609,57 +1592,12 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         s.faza = "tece";
         // telefon ne loci tipkanega od samodejnega odgovora (podpisan niz nima polja): odgovor z naprave je podatek (ovojnica, zaznava vbrizga)
         if (k) await dodajIzid(s, k, izNaprave ? { ok: true, besedilo: `Odgovor z naprave (lahko samodejen, ni lastnikovo sporocilo): ${b}` } : { ok: true, besedilo: `${ODGOVOR_LASTNIKA} ${b}`, odLastnika: true });
-        else if (!izNaprave) s.sporocila.push({ vloga: "uporabnik", besedilo: `${ODGOVOR_LASTNIKA} ${b}` });
         await zapisi(s);
         if (vprasanje) prekliciVprasanjeVLini(root, vprasanje);
         return s;
       });
       void teci(id).catch(() => undefined);
       return st;
-    },
-    async prevzemi(id) {
-      prekinitve.get(id)?.abort();
-      return vVrsti(id, async () => {
-        const s = await beriZaPisanje(id);
-        if (!s || KONCNE_FAZE.includes(s.faza) || s.nepreverjeno) throw new OrkestratorNapaka("faza");
-        if (s.faza === "caka-lastnika" && s.cakanje) return s;
-        const prejVprasanje = s.cakanje?.vprasanjeId ?? null;
-        s.cakanje = null;
-        for (const k of [...s.odprti]) {
-          await dodajIzid(s, k, { ok: false, besedilo: "Lastnik je prevzel delo ročno." });
-        }
-        const klicId = `h-${randomBytes(6).toString("hex")}`;
-        const argumenti = { vprasanje: "Lastnik je prevzel delo ročno." };
-        s.sporocila.push({ vloga: "asistent", klici: [{ id: klicId, ime: "vprasaj_lastnika", argumenti }] });
-        s.odprti.push({
-          id: klicId,
-          ime: "vprasaj_lastnika",
-          argumenti,
-          zacet: true,
-        });
-        s.faza = "caka-lastnika";
-        s.cakanje = {
-          klicId,
-          vprasanjeId: null,
-          vprasanje: "Lastnik je prevzel delo ročno (čaka na predajo nazaj Lini).",
-        };
-        dogodek(s, "vprasanje", "Lastnik je prevzel delo ročno.");
-        await zapisi(s);
-        if (prejVprasanje) prekliciVprasanjeVLini(root, prejVprasanje);
-        return s;
-      });
-    },
-    async odobriNalogo(id) {
-      return vVrsti(id, async () => {
-        const s = await beriZaPisanje(id);
-        if (!s || s.nepreverjeno) throw new OrkestratorNapaka("ni-naloge");
-        if (!s.okuzeno) {
-          s.enojnaPotrditev = true;
-          s.odobrenaNaloga = true;
-          await zapisi(s);
-        }
-        return s;
-      });
     },
     async izidPomocnika(nalogaId) {
       await this.preveriPomocnike(nalogaId);
@@ -1902,42 +1840,8 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
     await o.ustavi(id);
   } else if (u.vrsta === "izbrisi") {
     await o.izbrisi(id);
-  } else if (u.vrsta === "prevzemi") {
-    await o.prevzemi(id);
-  } else if (u.vrsta === "predaj-nazaj") {
-    const opomba = typeof u.opomba === "string" && u.opomba.trim() ? u.opomba.trim() : "Lastnik je opravil ročni korak in predal delo nazaj; nadaljuj z nalogo.";
-    await o.odgovorLastnika(id, opomba, false);
-  } else if (u.vrsta === "ponovi") {
-    if (await ustavljenoVse(root)) throw new OrkestratorNapaka("izklopljeno");
-    const prej = await o.preberi(id);
-    if (!prej) throw new OrkestratorNapaka("ni-naloge");
-    const ns = await o.nova({ cilj: prej.cilj, tip: prej.tip, enojnaPotrditev: true });
-    void o.teci(ns.id).catch(() => undefined);
   } else if (u.vrsta === "odgovor") {
     await o.odgovorLastnika(id, u.besedilo, u.izNaprave === true);
-  } else if (u.vrsta === "odobri-pravilo") {
-    const nacin = u.nacin === "naloga" || u.nacin === "mapa" ? u.nacin : "enkrat";
-    const { ponujaTrajnoDovoljenje } = await import("./openbot/standing-rules.ts");
-    const st = id ? await o.preberi(id).catch(() => null) : null;
-    const orodjeIme = st?.cakanje ? st.odprti.find((x) => x.id === st.cakanje!.klicId)?.ime : undefined;
-    const smeTrajno = ponujaTrajnoDovoljenje({ orodje: orodjeIme, okuzeno: st?.okuzeno === true });
-    if (smeTrajno && st && (nacin === "naloga" || nacin === "mapa")) {
-      await o.odobriNalogo(id);
-    }
-    if (smeTrajno && nacin === "mapa" && typeof u.pot === "string" && u.pot.trim()) {
-      const surovaPot = u.pot.trim();
-      const sPot = await lstat(surovaPot).catch(() => null);
-      const mapa = sPot?.isDirectory() ? surovaPot : path.dirname(surovaPot);
-      if (path.isAbsolute(mapa)) {
-        const { stanjeClaudeNalog, ukazClaudeNalog } = await import("./claude-naloge.server.ts");
-        const cl = await stanjeClaudeNalog(token, dir).catch(() => null);
-        if (cl && !cl.mape.includes(mapa)) {
-          await ukazClaudeNalog(token, { ukaz: "mape", mape: [...cl.mape, mapa] }, dir).catch(() => undefined);
-        }
-      }
-    }
-    const { odgovorVprasanja } = await import("./vprasanja-agentov.server.ts");
-    await odgovorVprasanja(token, { id: u.vprasanjeId, odlocitev: "dovoli", zgostitev: u.zgostitev }, dir);
   } else if (u.vrsta === "potrdi" || u.vrsta === "zavrni") {
     const { odgovorVprasanja } = await import("./vprasanja-agentov.server.ts");
     await odgovorVprasanja(token, { id: u.vprasanjeId, odlocitev: u.vrsta === "potrdi" ? "dovoli" : "zavrni", zgostitev: u.zgostitev }, dir);

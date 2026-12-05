@@ -13,7 +13,7 @@
  * Izid je nezaupan podatek: ovije in preveri ga orkestrator.
  * Komentarji brez sumnikov.
  */
-import { chmod, lstat, mkdir, open, readdir, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, open, readdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
@@ -55,8 +55,6 @@ export type OdvisnostiOrodij = {
   razvoj?: import("./razvojni-tok.server.ts").OdvisnostiRazvoja;
   /** Naloga 50 (preizkus): lazni safeerctl in lastnikova naloga. */
   naprave?: OdvisnostiNaprav;
-  /** Slack API / Webhook preizkus brez pravega omrezja. */
-  slack?: import("./slack.server.ts").ZahtevaSlack;
   /** Naloga 83 (preizkus): simulirana platforma (peskovnik preizkusov in besedilo na Windows). */
   platforma?: Platforma;
 };
@@ -391,23 +389,21 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
       prepisCele: (a) => ({ pot: a.pot, vsebina: a.vsebina }),
       definicija: {
         ime: "zapisi_datoteko",
-        opis: "Zapise besedilno datoteko v dovoljeni mapi lastnika (lastnik vsak zapis potrdi). Obstojece ne prepise, razen s prepisi: true. Datoteko, ki je preberi_datoteko ni vrnil dobesedno (NI DOBESEDNO), prepise samo z dodatnim celotna: true, ko je vsebina v celoti nova in je v tej nalogi nisi bral odrezano (sicer zavrnjeno: dodaj_na_konec ali uredi_kodo). Ce nadmapa se ne obstaja in jo je treba ustvariti, podaj ustvariMape: true; ne brise datotek.",
+        opis: "Zapise besedilno datoteko v dovoljeni mapi lastnika (lastnik vsak zapis potrdi). Obstojece ne prepise, razen s prepisi: true. Datoteko, ki je preberi_datoteko ni vrnil dobesedno (NI DOBESEDNO), prepise samo z dodatnim celotna: true, ko je vsebina v celoti nova in je v tej nalogi nisi bral odrezano (sicer zavrnjeno: dodaj_na_konec ali uredi_kodo). Ne brise in ne ustvarja map.",
         parametri: {
           type: "object",
-          properties: { pot: { type: "string", maxLength: 512 }, vsebina: { type: "string", maxLength: NAJVEC_ZNAKOV_ZAPISA }, prepisi: { type: "boolean" }, celotna: { type: "boolean" }, ustvariMape: { type: "boolean" } },
+          properties: { pot: { type: "string", maxLength: 512 }, vsebina: { type: "string", maxLength: NAJVEC_ZNAKOV_ZAPISA }, prepisi: { type: "boolean" }, celotna: { type: "boolean" } },
           required: ["pot", "vsebina"],
         },
       },
       izvedi: async (a, k) => {
-        const ustvariMape = a.ustvariMape === true;
-        const p = await dovoljenaPot(root, a.pot, "pisi", ustvariMape ? { ustvariMape: true } : undefined);
+        const p = await dovoljenaPot(root, a.pot, "pisi");
         if ("napaka" in p) return napaka(p.napaka);
         // naloga 44 (tocka 1): koda se ureja samo v Linini delovni kopiji, nikoli v glavnem drevesu repozitorija
         const glavno = await (await razvoj()).razlogProtiUrejanju(root, p.pot);
         if (glavno) return napaka(glavno);
         if (k?.nalogaId) await (await razvoj()).zabeleziUrejanje(root, p.pot, k.nalogaId);
         const vsebina = String(a.vsebina);
-        if (ustvariMape) await mkdir(path.dirname(p.pot), { recursive: true, mode: 0o755 });
         const st = await lstat(p.pot).catch(() => null);
         if (st && !st.isFile()) return napaka("Na poti je mapa ali povezava; zapis ni dovoljen.");
         if (!st) {
@@ -594,9 +590,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         if ("napaka" in p) return napaka(p.napaka);
         const poizvedba = String(a.poizvedba ?? "").trim();
         if (!poizvedba) return napaka("Prazna poizvedba.");
-        // prazen seznam = vse datoteke; koncnica se ujema samo s piko (»ts« ne ujame »parts«)
-        const koncniceS = Array.isArray(a.koncnice) ? a.koncnice.map((k) => String(k).toLowerCase().replace(/^\.+/, "")).filter(Boolean) : [];
-        const koncnice = koncniceS.length ? koncniceS.map((e) => "." + e) : null;
+        const koncnice = Array.isArray(a.koncnice) ? a.koncnice.map((k) => String(k).toLowerCase()) : null;
         const maxHits = typeof a.najvecZadetkov === "number" && a.najvecZadetkov >= 1 && a.najvecZadetkov <= 100 ? a.najvecZadetkov : 30;
 
         const zadetki: string[] = [];
@@ -617,8 +611,6 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
               if (!st || st.size > 1_000_000) continue;
               const vsebina = await readFile(polna, "utf8").catch(() => null);
               if (vsebina === null) continue;
-              // binarne datoteke (znak NUL) preskoci, kot obljublja opis
-              if (vsebina.includes("\u0000")) continue;
               const vrstice = vsebina.split("\n");
               const iskaniLower = poizvedba.toLowerCase();
               for (let lineIdx = 0; lineIdx < vrstice.length; lineIdx++) {
@@ -994,10 +986,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         if (!kop.ok) return napaka(kop.napaka);
         const zacasna = path.join(path.dirname(p.pot), `.${path.basename(p.pot)}.${randomBytes(6).toString("hex")}.lina-uredi`);
         try {
-          // ohrani dovoljenja obstojece datoteke (+x, 0600) - sicer jih rename prepise s privzetimi
-          const stari = await stat(p.pot).catch(() => null);
-          await writeFile(zacasna, celotnaNova, { encoding: "utf8", mode: 0o600 });
-          if (stari) await chmod(zacasna, stari.mode & 0o7777);
+          await writeFile(zacasna, celotnaNova, "utf8");
           await zamenjajDatoteko(zacasna, p.pot);
         } catch (e) {
           await unlink(zacasna).catch(() => undefined);
@@ -1444,59 +1433,6 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     ...orodjaZaupno(root, dovoljenaPot, odv.zaupno),
     // naloga 50: povezane naprave prek Safeer Linka (naprave-link.server.ts); rename in internet nista orodji modela
     ...orodjaNaprav(root, dovoljenaPot, odv.naprave),
-    {
-      razred: "zunanje",
-      potrditev: false,
-      definicija: {
-        ime: "preberi_slack",
-        opis: "Prebere seznam kanalov Slack (ce kanal ni podan) ali zadnja sporocila v dolocenem kanalu / niti Slack (zahteva Bot Token xoxb-... v nastavitvah). Izid je nezaupan podatek.",
-        parametri: {
-          type: "object",
-          properties: {
-            kanal: { type: "string", description: "Ime kanala (npr. #splosno) ali ID kanala Slack; brez tega vrne seznam kanalov.", maxLength: 120 },
-            nit: { type: "string", description: "Opcijsko ts (npr. 1733400000.123456) za branje odgovorov v niti.", maxLength: 40 },
-            meja: { type: "integer", minimum: 1, maximum: 25, description: "Stevilo sporocil (1..25)." },
-          },
-          required: [],
-        },
-      },
-      izvedi: async (a) => {
-        const { preberiSlack } = await import("./slack.server.ts");
-        const r = await preberiSlack({
-          kanal: typeof a.kanal === "string" ? a.kanal : undefined,
-          nit: typeof a.nit === "string" ? a.nit : undefined,
-          meja: typeof a.meja === "number" ? a.meja : undefined,
-        }, root, odv.slack);
-        return r.ok ? { ok: true, rezultat: r.besedilo } : napaka(r.napaka);
-      },
-    },
-    {
-      razred: "zunanje",
-      potrditev: true,
-      rokMs: 10 * 60_000,
-      definicija: {
-        ime: "poslji_slack",
-        opis: "Poslje sporocilo v Slack kanal ali prek Slack Webhooka. Vedno zahteva enkratno potrditev lastnika pred posiljanjem.",
-        parametri: {
-          type: "object",
-          properties: {
-            besedilo: { type: "string", description: "Besedilo sporocila za Slack.", maxLength: 3500 },
-            kanal: { type: "string", description: "Ime kanala (npr. #splosno) ali ID kanala (potrebno pri Bot Tokenu; pri Webhooku opcijsko).", maxLength: 120 },
-            nit: { type: "string", description: "Opcijsko ts sporocila za odgovor v niti.", maxLength: 40 },
-          },
-          required: ["besedilo"],
-        },
-      },
-      izvedi: async (a) => {
-        const { posljiSlack } = await import("./slack.server.ts");
-        const r = await posljiSlack({
-          besedilo: String(a.besedilo ?? ""),
-          kanal: typeof a.kanal === "string" ? a.kanal : undefined,
-          nit: typeof a.nit === "string" ? a.nit : undefined,
-        }, root, odv.slack);
-        return r.ok ? { ok: true, rezultat: r.rezultat } : napaka(r.napaka);
-      },
-    },
   ];
 }
 

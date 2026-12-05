@@ -32,11 +32,11 @@ const ROK_PREIZKUSOV_MS = 120_000;
 export const MEJA_KOPICE_MB = 512;
 /** Najvecja datoteka, ki jo koda preizkusov zapise (prlimit --fsize). */
 const NAJVEC_BAJTOV_ZAPISA = 50_000_000;
-const IME_DATOTEKE = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*\.(?:ts|mts|js|mjs|cjs|json|md|yml|yaml|toml|sh|txt|html|css|sql)$/;
+const IME_DATOTEKE = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*\.(?:ts|mts|js|mjs|cjs|json|md)$/;
 const JE_PREIZKUS = /\.test\.(?:ts|mts|js|mjs|cjs)$/;
 
 const L = "\\p{L}";
-const GLAGOL = new RegExp(`(?:^|[^${L}])(?:napi[sš]i|napi[sš]ite|ustvari|ustvarite|naredi|naredite|pripravi|pripravite|zapi[sš]i|zapi[sš]ite|sprogramiraj|programiraj|zgradi|zgradite|sestavi|implementiraj|spi[sš]i|za[zž]eni|write|create|prepare|build|implement)(?=[^${L}]|$)`, "iu");
+const GLAGOL = new RegExp(`(?:^|[^${L}])(?:napi[sš]i|napi[sš]ite|ustvari|ustvarite|naredi|naredite|sprogramiraj|programiraj|zgradi|zgradite|sestavi|implementiraj|spi[sš]i|za[zž]eni|write|create|build|implement)(?=[^${L}]|$)`, "iu");
 // slepi pregled 100a #4: preizkusi/testi/zagon kot cele besede (ne »test« v »latest«)
 const PREIZKUSI = /preizkus\p{L}*|node:test|(?<![\p{L}])tests?(?![\p{L}])|(?<![\p{L}])test(?:e|i|ov|om|iraj\p{L}*)(?![\p{L}])|(?<![\p{L}])za[zž]en\p{L}*/iu;
 // NALOGA-100c B5: imena jezikov kot cele besede (»trust« ni Rust, »scargo« ni cargo); \b v JS ne pozna sumnikov, zato \p{L}
@@ -45,13 +45,18 @@ const TS_JS = /typescript|javascript|node:test|\.(?:ts|mts|js|mjs)(?![\p{L}\d])/
 const KODA_NARAVNO = /(?<![\p{L}\d])(?:program(?:[cč]ek)?|skript[aeou]?|kodo|kalkulator|pretvornik|cli\s+orodje)(?![\p{L}\d])/iu;
 /** NALOGA-100c CR6: JEZIK naloge (node:test je poganjalnik preizkusov, ne jezik) */
 const JEZIK_TS_JS = /typescript|javascript|\.(?:ts|mts|js|mjs)(?![\p{L}\d])/iu;
-const KONFIG_DATOTEKA = /(?:^|[\s"'`(«„])(?:[A-Za-z0-9][A-Za-z0-9_-]*\.(?:yml|yaml|toml|json|md|sh|txt|html|css|sql)|github\s+actions|ci\s+build|workflow)(?![\p{L}\d])/iu;
-const NI_DATOTECNA_NALOGA = /(?<![\p{L}])(?:opomnik\w*|koledar\w*|sestan\w*|e-?po[sš]t\w*|mail\w*|sms|sporo[cč]il\w*\s+strank\w*)(?![\p{L}])/iu;
 
 /** nejasnaPot (NALOGA-100c CR18): pot z nezakljucenim narekovajem - priprava mape vprasa lastnika, nic ne ustvari. */
-export type ZaznanaNaloga = { mapa: string | null; nejasnaPot?: true; brezTestov?: true };
+export type ZaznanaNaloga = { mapa: string | null; nejasnaPot?: true };
 
-function izluciPoti(b: string): { poti: string[]; nejasna: boolean } {
+/** Programerska naloga za samostojno izvedbo (TS/JS ali naravna programska naloga brez drugega jezika s preizkusi); null = stara pot. */
+export function zaznajProgramerskoNalogo(besedilo: string): ZaznanaNaloga | null {
+  const b = besedilo.trim();
+  if (!GLAGOL.test(b) || (!TS_JS.test(b) && !KODA_NARAVNO.test(b)) || !PREIZKUSI.test(b)) return null;
+  // NALOGA-100c CR6/A12: drug jezik brez izrecnega TS/JS gre po stari poti, tudi ce omeni node:test (prej mrtva vrstica)
+  if (DRUG_JEZIK.test(b) && !JEZIK_TS_JS.test(b)) return null;
+  // svetovalec: pot do datoteke s kodo = naloga o OBSTOJECI kodi (ne nova mapa) -> stara pot; sicer prva absolutna pot ali ~/... je mapa
+  // NALOGA-100c CR18: pot v narekovajih (lahko s presledki) ostane CELA; nezakljucen narekovaj = nejasna pot (vprasanje, nikoli predpona)
   const poti: string[] = [];
   let nejasna = false;
   for (const m of b.matchAll(/(^|[\s"'«»“„(])((?:~\/|\/)[^\s"'«»“”„(),;]+)/g)) {
@@ -65,36 +70,8 @@ function izluciPoti(b: string): { poti: string[]; nejasna: boolean } {
     if (konec < 0 || b.slice(od, konec).includes("\n")) nejasna = true;
     poti.push((konec < 0 ? m[2]! : b.slice(od, konec)).trim().replace(/[.:!?]+$/, ""));
   }
-  return { poti, nejasna };
-}
-
-/** Programerska naloga za samostojno izvedbo (TS/JS ali naravna programska naloga brez drugega jezika s preizkusi); null = stara pot. */
-export function zaznajProgramerskoNalogo(besedilo: string): ZaznanaNaloga | null {
-  const b = besedilo.trim();
-  if (!GLAGOL.test(b) || (!TS_JS.test(b) && !KODA_NARAVNO.test(b)) || !PREIZKUSI.test(b)) return null;
-  // NALOGA-100c CR6/A12: drug jezik brez izrecnega TS/JS gre po stari poti, tudi ce omeni node:test (prej mrtva vrstica)
-  if (DRUG_JEZIK.test(b) && !JEZIK_TS_JS.test(b)) return null;
-  // svetovalec: pot do datoteke s kodo = naloga o OBSTOJECI kodi (ne nova mapa) -> stara pot; sicer prva absolutna pot ali ~/... je mapa
-  // NALOGA-100c CR18: pot v narekovajih (lahko s presledki) ostane CELA; nezakljucen narekovaj = nejasna pot (vprasanje, nikoli predpona)
-  const { poti, nejasna } = izluciPoti(b);
   if (poti.some((p) => /\.(?:ts|mts|tsx|js|mjs|cjs|jsx)$/i.test(p))) return null;
   return nejasna && poti.length ? { mapa: poti[0]!, nejasnaPot: true } : { mapa: poti[0] ?? null };
-}
-
-/**
- * Samostojna priprava in zapis datotek/konfiguracij (npr. build.yml, README.md, skripta) v ~/Lina-naloge/... ali podano prazno/novo mapo,
- * kadar lastnik izrecno naroci izdelavo datotek brez node:test preizkusov. Prepreci prazne chat-halucinacije brez zapisa na disk.
- */
-export function zaznajDatotecnoNalogo(besedilo: string): ZaznanaNaloga | null {
-  const b = besedilo.trim();
-  if (!GLAGOL.test(b) || NI_DATOTECNA_NALOGA.test(b)) return null;
-  const { poti, nejasna } = izluciPoti(b);
-  const imaLinaNaloge = poti.some((p) => /(?:^~\/|\/)Lina-naloge(?:\/|$)/i.test(p));
-  const imaKonfigInMapo = poti.length > 0 && KONFIG_DATOTEKA.test(b);
-  if (!imaLinaNaloge && !imaKonfigInMapo) return null;
-  if (poti.some((p) => /\.(?:ts|mts|tsx|js|mjs|cjs|jsx)$/i.test(p))) return null;
-  const mapa = poti.find((p) => !/\.[A-Za-z0-9]{1,8}$/i.test(p)) ?? poti[0]?.replace(/\/[^/]+\.[A-Za-z0-9]{1,8}$/i, "") ?? null;
-  return nejasna && mapa ? { mapa, nejasnaPot: true, brezTestov: true } : { mapa, brezTestov: true };
 }
 
 export type Meje = { prepovedane: string[]; podatki: string };
@@ -119,8 +96,6 @@ export type OdvisnostiNaloge = {
   en?: boolean;
   /** NALOGA-100c CR16: zamiki ponovne dostave izida v pogovor (ms); privzeto 1 s, 5 s, 30 s. */
   zamikiDostave?: number[];
-  /** Samostojno pisanje konfiguracijskih/workflow/dokumentnih datotek brez node:test preizkusov. */
-  brezTestov?: boolean;
 };
 
 const znotraj = (koren: string, p: string) => {
@@ -213,7 +188,7 @@ export type IdentitetaMape = { dev: number; ino: number };
  * (nadmapa ni v peskovniku) - nadgradnja ob razpolozljivem openat ali O_BENEATH.
  */
 export async function zapisiVMapo(mapa: string, ime: string, vsebina: string, id?: IdentitetaMape): Promise<string | null> {
-  if (!IME_DATOTEKE.test(ime) || ime.includes("..")) return `ime »${ime.slice(0, 80)}« ni dovoljeno (samo ime brez map, dovoljene besedilne končnice)`;
+  if (!IME_DATOTEKE.test(ime) || ime.includes("..")) return `ime »${ime.slice(0, 80)}« ni dovoljeno (samo ime brez map, končnice ts/js/json/md)`;
   if (vsebina.length > NAJVEC_ZNAKOV_DATOTEKE) return `datoteka ${ime} je prevelika`;
   const sm = await lstat(mapa).catch(() => null);
   if (!sm?.isDirectory() || sm.isSymbolicLink() || (await realpath(mapa).catch(() => null)) !== mapa) return "delovna mapa je bila zamenjana";
@@ -273,23 +248,16 @@ export const NAVODILO_PROGRAMERKE =
   "preizkusi z node:test in node:assert/strict v datoteki *.test.ts, modul uvozi z relativno potjo s končnico (import { f } from \"./modul.ts\"); " +
   "brez paketov npm in brez omrežja. Mapa naloge je med preizkusi samo za branje: začasne datoteke piši samo v os.tmpdir(). Vsak blok je CELOTNA datoteka.";
 
-export const NAVODILO_DATOTEK =
-  "Si Lina, inženirka. Lastnik zahteva ustvarjanje konkretnih datotek (npr. YAML/workflow, JSON, sh, Markdown). Program bo te bloke DEJANSKO zapisal na disk v njegovo mapo. " +
-  "Odgovori SAMO z bloki te oblike (nič drugega):\n=== DATOTEKA: ime.ext ===\n<celotna veljavna vsebina>\n=== KONEC ===\n" +
-  "Pravila: uporabi točno zahtevano ime datoteke (brez podmap; dovoljena so navadna imena s končnicami yml, yaml, json, md, toml, sh, txt, html, css, sql, ts, js). " +
-  "Nikoli ne piši nadomestnega TypeScript generatorja namesto zahtevane YAML/JSON/sh datoteke. Vsebina mora biti popolna, veljavna in pripravljena za takojšnjo uporabo.";
-
 export type IzidNaloge = { mapa: string; uspelo: boolean; obratov: number; preizkusov: number; uspelih: number; casMs: number; datoteke: string[]; besedilo: string };
 
 /** Iz besedila naloge izlusci najmanjse zahtevano stevilo preizkusov (npr. »vsaj 15 primerov«, »>=15 testov«, »15 preizkusov«); privzeto 1, zgornja meja 500. */
 export function zahtevanoSteviloPreizkusov(naloga: string): number {
   const vzorci = [
     /(?:vsaj|najmanj|minimalno|min\.?|>=|≥|at\s+least|minimum)\s*(\d{1,4})\s*(?:preizkus\p{L}*|test\p{L}*|primer\p{L}*|cases?)/giu,
-    /(?<![\d.,])\b(\d{1,4})\s+(?:preizkus\p{L}*|test(?:ov|e|i|s)?)(?!\p{L})/giu, // »1000 primerov podatkov« ni stevilo preizkusov
+    /(?<![\d.,])\b(\d{1,4})\s+(?:preizkus\p{L}*|test(?:ov|e|i|s)?|primer(?:ov|e|i))(?!\p{L})/giu,
   ];
   let najvec = 1;
   for (const r of vzorci) {
-    if (najvec > 1) break; // izrecna zahteva (»vsaj N«) ima prednost pred golim stevilom
     for (const m of naloga.matchAll(r)) {
       const n = Number(m[1]);
       if (Number.isInteger(n) && n > 1) najvec = Math.max(najvec, Math.min(n, 500));
@@ -298,51 +266,31 @@ export function zahtevanoSteviloPreizkusov(naloga: string): number {
   return najvec;
 }
 
-/** Preveri osnovno skladnjo zapisanih konfiguracijskih ali besedilnih datotek brez testov (YAML, JSON, nepraznost). */
-function preveriDatotekoBrezTestov(ime: string, vsebina: string): string | null {
-  if (!vsebina.trim()) return `datoteka ${ime} je prazna`;
-  if (/\.json$/i.test(ime)) {
-    try {
-      JSON.parse(vsebina);
-    } catch (e) {
-      return `neveljaven JSON v ${ime}: ${e instanceof Error ? e.message.slice(0, 120) : "napaka"}`;
-    }
-  } else if (/\.ya?ml$/i.test(ime)) {
-    const vrstice = vsebina.split("\n").filter((v) => v.trim() && !v.trimStart().startsWith("#"));
-    if (vrstice.some((v) => v.startsWith("\t"))) return `YAML ${ime} vsebuje tabulatorje za zamik; uporabi presledke`;
-    if (!vrstice.some((v) => /^[^:#\n]+:\s*/.test(v))) return `YAML ${ime} nima veljavnih ključev YAML`;
-  }
-  return null;
-}
-
-/** Cikel: model napise datoteke -> zapis -> preizkusi (ali preverba datotek pri brezTestov) -> ob padcu popravek, do meje obratov. */
+/** Cikel: model napise datoteke -> zapis -> preizkusi -> ob padcu popravek z izpisom, do zelenih ali do meje obratov. */
 export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv: OdvisnostiNaloge & { root?: string }): Promise<IzidNaloge> {
   const ura = odv.ura ?? (() => Date.now());
   const zacetek = ura();
   const meja = Math.max(1, odv.najvecObratov ?? NAJVEC_OBRATOV);
-  const brezTestov = odv.brezTestov === true;
-  const zahtevano = brezTestov ? 0 : zahtevanoSteviloPreizkusov(naloga);
+  const zahtevano = zahtevanoSteviloPreizkusov(naloga);
   const zazeni = odv.zazeni ?? ((m: string, d: string[]) => privzetZagon(odv.root, m, d, odv.dom));
-  const preveri = brezTestov ? null : (odv.preveriPeskovnik ?? (odv.zazeni ? null : () => preveriPrivzetZagon(odv.root, mapa, odv.dom)));
+  const preveri = odv.preveriPeskovnik ?? (odv.zazeni ? null : () => preveriPrivzetZagon(odv.root, mapa, odv.dom));
   const datoteke = new Map<string, string>();
   let povratna = "";
   let zadnji: ReturnType<typeof povzetekPreizkusov> & { izpis: string; koda: number; datotek: number } = { preizkusov: 0, uspelih: 0, padlih: 0, uspelo: false, brezPreizkusov: [], izpis: "", koda: -1, datotek: 0 };
-  let datotecniUspeh = false;
   let obratov = 0;
   // NALOGA-100c CR13: identiteta mape ob zacetku; vsak zapis jo preveri
   const zacetna = await lstat(mapa).catch(() => null);
   const id: IdentitetaMape | undefined = zacetna?.isDirectory() ? { dev: zacetna.dev, ino: zacetna.ino } : undefined;
   // NALOGA-100c A17: peskovnik, ki se ne zazene, ne porabi obratov modela (napaka bwrap ni padec preizkusa)
   let ustavljeno: string | null = preveri ? await preveri() : null;
-  const navodiloModela = brezTestov ? NAVODILO_DATOTEK : NAVODILO_PROGRAMERKE;
   for (let obrat = 1; obrat <= meja && !ustavljeno; obrat++) {
     obratov = obrat;
     const trenutne = [...datoteke].map(([ime, v]) => `=== DATOTEKA: ${ime} ===\n${v}=== KONEC ===`).join("\n");
     const besedilo = obrat === 1
       ? `Naloga lastnika:\n${naloga}`
       // NALOGA-100c A8: padci in navodilo PRED datotekami (rezanje vhoda pri najvecVhoda odreze konec datotek, ne navodila)
-      : `Naloga lastnika:\n${naloga}\n\n${povratna}\n${brezTestov ? "Popravi datoteke in vrni celotne popravljene bloke." : "Popravi KODO tako, da preizkusi uspejo (pričakovanj v preizkusih ne spreminjaj, razen če so v nasprotju z nalogo). Vrni celotne popravljene datoteke."}\n\nTrenutne datoteke:\n${trenutne}`;
-    const r = await odv.model(navodiloModela, besedilo);
+      : `Naloga lastnika:\n${naloga}\n\n${povratna}\nPopravi KODO tako, da preizkusi uspejo (pričakovanj v preizkusih ne spreminjaj, razen če so v nasprotju z nalogo). Vrni celotne popravljene datoteke.\n\nTrenutne datoteke:\n${trenutne}`;
+    const r = await odv.model(NAVODILO_PROGRAMERKE, besedilo);
     if (!r.ok) {
       // NALOGA-100c A3: besedilo ponudnika je nezaupano (gre v porocilo in zgodovino)
       ustavljeno = `model ni odgovoril (${varenIzpis(r.sporocilo.slice(0, 200), 200)})`;
@@ -358,10 +306,6 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
     }
     let napaka: string | null = null;
     for (const d of nove.slice(0, NAJVEC_DATOTEK)) {
-      if (brezTestov) {
-        napaka = preveriDatotekoBrezTestov(d.ime, d.vsebina);
-        if (napaka) break;
-      }
       napaka = await zapisiVMapo(mapa, d.ime, d.vsebina, id);
       if (napaka) break;
       datoteke.set(d.ime, d.vsebina);
@@ -374,10 +318,6 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
       }
       povratna = opomba + `Zapis ni uspel: ${napaka}.`;
       continue;
-    }
-    if (brezTestov) {
-      datotecniUspeh = true;
-      break;
     }
     const preizkusi = [...datoteke.keys()].filter((i) => JE_PREIZKUS.test(i));
     if (!preizkusi.length) {
@@ -405,13 +345,8 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
   const imena = [...datoteke.keys()];
   const model = odv.imeModela ? ` Model: ${odv.imeModela}.` : "";
   const en = odv.en === true;
-  const uspeh = datotecniUspeh || zadnji.uspelo;
   let besedilo: string;
-  if (datotecniUspeh) {
-    besedilo = en
-      ? `I wrote the files into the folder ${mapa}: ${imena.join(", ")} (rounds: ${obratov}, time used: ${sekund} s).${model}`
-      : `Datoteke sem zapisala v mapo ${mapa}: ${imena.join(", ")} (obratov: ${obratov}, porabljen čas: ${sekund} s).${model}`;
-  } else if (zadnji.uspelo) {
+  if (zadnji.uspelo) {
     besedilo = en
       ? `I did the programming task myself in the folder ${mapa}: ${zadnji.uspelih} of ${zadnji.preizkusov} tests passed in ${zadnji.datotek} ${zadnji.datotek === 1 ? "file" : "files"} (node --test output, exit code 0). Rounds: ${obratov} (fixes: ${obratov - 1}). Time used: ${sekund} s. Files: ${imena.join(", ")}.${model}`
       : `Programersko nalogo sem izvedla sama v mapi ${mapa}: uspelo je ${zadnji.uspelih} od ${zadnji.preizkusov} preizkusov v ${zadnji.datotek} ${zadnji.datotek === 1 ? "datoteki" : "datotekah"} (izpis node --test, koda 0). Obratov: ${obratov} (popravkov: ${obratov - 1}). Porabljen čas: ${sekund} s. Datoteke: ${imena.join(", ")}.${model}`;
@@ -420,22 +355,18 @@ export async function izvediProgramerskoNalogo(naloga: string, mapa: string, odv
       ? (en ? ` Required at least ${zahtevano} tests, got ${zadnji.uspelih}.` : ` Zahtevanih je bilo najmanj ${zahtevano} preizkusov, izvedenih pa le ${zadnji.uspelih}.`)
       : "";
     const brez = zadnji.brezPreizkusov.length ? (en ? ` Test files without tests: ${zadnji.brezPreizkusov.join(", ")}.` : ` Datoteke brez preizkusov: ${zadnji.brezPreizkusov.join(", ")}.`) : "";
-    const izmerjeno = brezTestov
-      ? ""
-      : zadnji.koda >= 0
+    const izmerjeno = zadnji.koda >= 0
       ? (en ? ` Last run: ${zadnji.uspelih} of ${zadnji.preizkusov} tests passed (exit code ${zadnji.koda}).${premaloOpomba}${brez}` : ` Zadnji tek: uspelo ${zadnji.uspelih} od ${zadnji.preizkusov} preizkusov (koda ${zadnji.koda}).${premaloOpomba}${brez}`)
       : en ? " The tests did not run." : " Preizkusi se niso pognali.";
     const zakaj = ustavljeno
       ? (en ? ` Stopped: ${varenIzpis(ustavljeno, 400)}.` : ` Ustavljeno: ${varenIzpis(ustavljeno, 400)}.`)
-      : brezTestov
-        ? (en ? ` After ${obratov} rounds (limit ${meja}) the files were not valid.` : ` Po ${obratov} obratih (meja ${meja}) datoteke niso bile veljavne.`)
-        : en ? ` After ${obratov} rounds (limit ${meja}) the tests still fail.` : ` Po ${obratov} obratih (meja ${meja}) preizkusi še ne uspejo.`;
+      : en ? ` After ${obratov} rounds (limit ${meja}) the tests still fail.` : ` Po ${obratov} obratih (meja ${meja}) preizkusi še ne uspejo.`;
     const izpis = zadnji.koda >= 0 && zadnji.izpis ? `\n${en ? "Last output (shortened)" : "Zadnji izpis (skrajšan)"}:\n${varenIzpis(zadnji.izpis, 800)}` : "";
     besedilo = en
       ? `I did not finish the programming task in the folder ${mapa}.${zakaj}${izmerjeno} Time used: ${sekund} s.${imena.length ? ` Files: ${imena.join(", ")}.` : ""}${model}${izpis}`
       : `Programerske naloge v mapi ${mapa} nisem dokončala.${zakaj}${izmerjeno} Porabljen čas: ${sekund} s.${imena.length ? ` Datoteke: ${imena.join(", ")}.` : ""}${model}${izpis}`;
   }
-  return { mapa, uspelo: uspeh, obratov, preizkusov: zadnji.preizkusov, uspelih: zadnji.uspelih, casMs, datoteke: imena, besedilo };
+  return { mapa, uspelo: zadnji.uspelo, obratov, preizkusov: zadnji.preizkusov, uspelih: zadnji.uspelih, casMs, datoteke: imena, besedilo };
 }
 
 /**
@@ -566,8 +497,7 @@ export async function zacniProgramerskoNalogo(
     return p.sporocilo;
   }
   const mapa = p.mapa;
-  const brezTestov = o.brezTestov ?? zaznana.brezTestov === true;
-  const izvedba = izvediProgramerskoNalogo(naloga, mapa, { ...o, root, brezTestov })
+  const izvedba = izvediProgramerskoNalogo(naloga, mapa, { ...o, root })
     .then((i) => i.besedilo)
     .catch((e: unknown) => {
       const zakaj = varenIzpis(e instanceof Error ? e.message.slice(0, 200) : "neznano", 200);
@@ -591,10 +521,6 @@ export async function zacniProgramerskoNalogo(
   tekoce.set(root, { mapa, izvedba });
   zadnje.set(root, izvedba);
   return o.en
-    ? (brezTestov
-      ? `I am preparing and writing the requested files in the restricted folder ${mapa}. I will report the written files here when finished.`
-      : `I am doing the programming task myself in the restricted folder ${mapa} (no network, tests in a sandbox, up to ${o.najvecObratov ?? NAJVEC_OBRATOV} fix rounds). I will report the measured result (number of passed tests and time used) here when it is finished.`)
-    : (brezTestov
-      ? `Pripravljam in zapisujem datoteke v omejeno mapo ${mapa}. Izid in seznam zapisanih datotek sporočim tukaj, ko bo končano.`
-      : `Programersko nalogo izvajam sama v omejeni mapi ${mapa} (brez omrežja, preizkusi v peskovniku, do ${o.najvecObratov ?? NAJVEC_OBRATOV} obratov popravkov). Izmerjen izid (število uspelih preizkusov in porabljen čas) sporočim tukaj, ko je končana.`);
+    ? `I am doing the programming task myself in the restricted folder ${mapa} (no network, tests in a sandbox, up to ${o.najvecObratov ?? NAJVEC_OBRATOV} fix rounds). I will report the measured result (number of passed tests and time used) here when it is finished.`
+    : `Programersko nalogo izvajam sama v omejeni mapi ${mapa} (brez omrežja, preizkusi v peskovniku, do ${o.najvecObratov ?? NAJVEC_OBRATOV} obratov popravkov). Izmerjen izid (število uspelih preizkusov in porabljen čas) sporočim tukaj, ko je končana.`;
 }

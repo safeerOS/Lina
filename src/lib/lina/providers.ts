@@ -314,8 +314,7 @@ async function klicPrekPrehoda(input: ProviderCall): Promise<{ text: string } | 
         messages: [...(input.system ? [{ role: "system", content: input.system }] : []), { role: "user", content: input.text.slice(0, mejaVhoda(input)) }],
         ...(jeOpenRouterPrehod(input, url) ? { provider: { data_collection: "deny" } } : {}),
       }),
-      // rok kot pri neposrednem klicu (zgornjiRokMs) in preklic klicatelja
-      signal: ((rok: AbortSignal) => (input.signal ? AbortSignal.any([input.signal, rok]) : rok))(AbortSignal.timeout(Math.max(500, Math.min(Math.max(PROVIDER_TIMEOUT_MS, input.zgornjiRokMs ?? 0), Math.round(input.timeoutMs ?? PROVIDER_TIMEOUT_MS))))),
+      signal: AbortSignal.timeout(Math.max(500, Math.min(PROVIDER_TIMEOUT_MS, Math.round(input.timeoutMs ?? PROVIDER_TIMEOUT_MS)))),
     });
     if (!odg.ok) return { napaka: `Prehod je zavrnil klic (${odg.status}).` };
     const surovo = await besediloZMejo(odg, NAJVEC_BAJTOV_ODGOVORA);

@@ -4,11 +4,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-/** [priponke]: slike, PDF, video, zvok samo v trenutnem obratu; po odgovoru Asistent v zgodovini pusti samo besedilo. */
-data class Sporocilo(val vloga: String, val besedilo: String, val priponke: List<Priponka> = emptyList())
+data class Sporocilo(val vloga: String, val besedilo: String)
 
 sealed class Rezultat {
-    data class Besedilo(val besedilo: String, val odrezano: Boolean = false) : Rezultat()
+    data class Besedilo(val besedilo: String) : Rezultat()
     data class Zavrnjeno(val razlog: String) : Rezultat()
     data class Napaka(val koda: Int?, val sporocilo: String) : Rezultat()
 }
@@ -19,14 +18,10 @@ class KljucGemini(private val vrednost: String) {
 }
 
 @Serializable
-private data class InlineData(val mimeType: String, val data: String)
-
-/** Prazna polja se ne zapisejo (privzete vrednosti brez encodeDefaults): del je besedilo ALI vgrajeni podatki. */
-@Serializable
-private data class Part(val text: String? = null, val inlineData: InlineData? = null)
+private data class Part(val text: String)
 
 @Serializable
-private data class Content(val role: String? = null, val parts: List<Part> = emptyList()) // odgovor brez parts ne sme podreti razbiranja
+private data class Content(val role: String? = null, val parts: List<Part>)
 
 @Serializable
 private data class SystemInstruction(val parts: List<Part>)
@@ -47,7 +42,7 @@ fun gradiTelo(zgodovina: List<Sporocilo>, sistemskoNavodilo: String): String {
     }
     
     val contents = zgodovina.map {
-        Content(role = it.vloga, parts = it.priponke.map { p -> Part(inlineData = InlineData(p.mime, p.base64)) } + Part(it.besedilo))
+        Content(role = it.vloga, parts = listOf(Part(it.besedilo)))
     }
     
     val request = GeminiRequest(systemInstruction = systemInstruction, contents = contents)
@@ -108,10 +103,10 @@ fun razberiOdgovor(json: String): Rezultat {
         return Rezultat.Napaka(null, "Manjka besedilo")
     }
     
-    val text = parts.joinToString("") { it.text.orEmpty() }
+    val text = parts.joinToString("") { it.text }
     if (text.isEmpty()) {
         return Rezultat.Napaka(null, "Manjka besedilo")
     }
 
-    return Rezultat.Besedilo(text, odrezano = candidate.finishReason == "MAX_TOKENS")
+    return Rezultat.Besedilo(text)
 }

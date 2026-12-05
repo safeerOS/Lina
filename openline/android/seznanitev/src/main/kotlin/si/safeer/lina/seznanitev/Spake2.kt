@@ -1,9 +1,8 @@
 package si.safeer.lina.seznanitev
 
-// KOPIJA iz Android-tv src/main/kotlin/si/safeer/tv/cast/Spake2.kt @6b1eaa8 - SPAKE2 (RFC 9382) s 6-mestno kodo kot pri
-// Safeer Linku. Razlike od izvirnika: ime paketa, parameter aad v zaTest in pomnozi (NALOGA-98b, 30. 11. 2026: maskiran
-// skalar, fiksno stevilo korakov; bajti so isti, Android-tv in core/spake2.py tega se nimata - isti popravek naj gre tja).
-// Ujemanje z originalom in z Linux core/spake2.py drzi Spake2Test (RFC vektor in vektor iz core/spake2.py).
+// KOPIJA (dobesedno, razen imena paketa) iz Android-tv src/main/kotlin/si/safeer/tv/cast/Spake2.kt @6b1eaa8 - SPAKE2 (RFC 9382)
+// s 6-mestno kodo kot pri Safeer Linku. Ne spreminjaj tu: popravek gre najprej v Android-tv; ujemanje z originalom in z
+// Linux core/spake2.py drzi Spake2Test (RFC vektor in vektor iz core/spake2.py).
 
 import java.math.BigInteger
 import java.security.MessageDigest
@@ -22,7 +21,7 @@ import javax.crypto.spec.SecretKeySpec
  * izmenjanih sporocil ne izve nic in kode ne more uganiti brez povezave: vsak poskus
  * zahteva nov krog s Hubom, ki poskuse steje.
  *
- * Brez zunanjih knjiznic: aritmetika na P-256 z BigInteger (ni casovno konstantna; glej pomnozi). Enak zapis kot spake2.py v
+ * Brez zunanjih knjiznic: aritmetika na P-256 z BigInteger. Enak zapis kot spake2.py v
  * brskalniku za Linux; oba preverja isti testni vektor iz RFC 9382 (Spake2Test).
  *
  * Vloge: Hub je stran A (uporablja tocko M), naprava, ki se prikljucuje, stran B (N).
@@ -82,8 +81,6 @@ class Spake2 private constructor(
         private val A = P.subtract(BigInteger.valueOf(3))
         private val B = BigInteger("5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B", 16)
         private val N = BigInteger("FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", 16)
-        /** Korakov v pomnozi: k + r*n < 2^64 * n < 2^320. */
-        private val MASKA_BITOV = N.bitLength() + 64
         private val G = Tocka(
             BigInteger("6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296", 16),
             BigInteger("4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5", 16)
@@ -138,21 +135,14 @@ class Spake2 private constructor(
             return Tocka(x3, y3)
         }
 
-        /**
-         * k * tocka. NALOGA-98b (odstopanje od Android-tv): stara zanka je tekla bitLength(k) korakov in sestevala samo ob
-         * enici, zato je cas izdajal dolzino in stevilo enic skrivnega w oz. x. Zdaj: maskiran skalar k + r*n (r nakljucen,
-         * 64 bitov; vse tocke na P-256 imajo red n, zato je rezultat isti), vedno MASKA_BITOV korakov in sestevanje v vsakem
-         * (do najnizje enice je sestevanje z null trivialno; to stevilo je zaradi maske nakljucno, neodvisno od k).
-         * To casovno razliko ZMANJSA, ne odpravi: BigInteger (inv, mod) ni casovno konstanten.
-         */
-        internal fun pomnozi(kIn: BigInteger, tocka: Tocka?): Tocka? {
-            val k = kIn.mod(N).add(BigInteger(64, nakljucno).multiply(N))
+        private fun pomnozi(kIn: BigInteger, tocka: Tocka?): Tocka? {
+            var k = kIn.mod(N)
             var rezultat: Tocka? = null
             var osnova = tocka
-            for (i in 0 until MASKA_BITOV) {
-                val vsota = sestej(rezultat, osnova)
-                if (k.testBit(i)) rezultat = vsota
+            while (k.signum() > 0) {
+                if (k.testBit(0)) rezultat = sestej(rezultat, osnova)
                 osnova = sestej(osnova, osnova)
+                k = k.shiftRight(1)
             }
             return rezultat
         }

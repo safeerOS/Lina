@@ -280,7 +280,7 @@ describe("orkestrator: dodelitev pomocniku", () => {
       predlagajPomocniku: async (mp, b, a) => (predlogi.push([mp, b, a]), { id: "n-123" }),
       izidPomocnika: async (id) => (id === "n-123" ? { koncano, stanje: koncano ? "koncano" : "tece", porocilo: koncano ? "PREIZKUS-ZELEN: 3/3" : null } : null),
     });
-    const n = await o.nova({ cilj: "Obsezna naloga, uporabi pomocnika." });
+    const n = await o.nova({ cilj: "Obsezna naloga." });
     const s1 = await o.teci(n.id);
     assert.equal(s1.faza, "caka-pomocnika");
     assert.deepEqual(predlogi, [["/tmp/projekt", "Napisi preizkus za X.", "claude"]]);
@@ -370,7 +370,7 @@ describe("orkestrator: ucenje (LearnHarness vmesnik)", () => {
 describe("orkestrator: samopregled, stikalo in locitev", () => {
   it("samopregled »se ni dosezeno« vrne nalogo v zanko, koncni odgovor sele po »dosezeno«", async () => {
     const root = await mapa();
-    const ocene = [{ ovira: "manjka-dokaz" as const, dokaz: "brez" }, { ovira: "dosezeno" as const, dokaz: "preizkus 3/3" }];
+    const ocene = [{ ovira: "manjka-dokaz" as const, dokaz: "brez" }, { ovira: "dosezeno" as const, dokaz: "3/3" }];
     const m = scenarij([odg([], "Koncano."), odg([], "Koncano: preizkus 3/3.")]);
     const o = ustvariOrkestrator(root, { ...brez, oceni: async () => ocene.shift() ?? null, klicModela: m.f });
     const s = await o.teci((await o.nova({ cilj: "x" })).id);
@@ -401,7 +401,7 @@ describe("orkestrator: pregled svetovalca (nikoli neskoncno, zombi, stikalo, las
     const m = scenarij([odg([klic("dodeli_pomocniku", { mapa: "/tmp/p", naloga: "x" })]), odg([], "Koncano brez pomocnika.")]);
     // brez izidPomocnika: privzeti izidNalogePomocnika na prazni mapi vrne null (naloge ni)
     const o = ustvariOrkestrator(root, { ...brez, klicModela: m.f, predlagajPomocniku: async () => ({ id: "n-nikoli" }) });
-    const n = await o.nova({ cilj: "x, poklici pomocnika" });
+    const n = await o.nova({ cilj: "x" });
     assert.equal((await o.teci(n.id)).faza, "caka-pomocnika");
     await o.preveriPomocnike();
     await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano");
@@ -410,7 +410,7 @@ describe("orkestrator: pregled svetovalca (nikoli neskoncno, zombi, stikalo, las
     const root2 = await mapa();
     const m2 = scenarij([odg([klic("dodeli_pomocniku", { mapa: "/tmp/p", naloga: "x" })]), odg([], "Koncano.")]);
     const o2 = ustvariOrkestrator(root2, { ...brez, klicModela: m2.f, predlagajPomocniku: async () => ({ id: "n-1" }), izidPomocnika: async () => ({ koncano: true, stanje: "odklonjeno", porocilo: null }) });
-    const n2 = await o2.nova({ cilj: "x, poklici pomocnika" });
+    const n2 = await o2.nova({ cilj: "x" });
     await o2.teci(n2.id);
     await o2.preveriPomocnike();
     await cakaj(async () => (await o2.preberi(n2.id))?.faza === "koncano");
@@ -424,7 +424,7 @@ describe("orkestrator: pregled svetovalca (nikoli neskoncno, zombi, stikalo, las
     let ura = Date.parse("2026-11-25T10:00:00Z");
     const m = scenarij([odg([klic("dodeli_pomocniku", { mapa: "/tmp/p", naloga: "x" })]), odg([], "Koncano.")]);
     const o = ustvariOrkestrator(root, { ...brez, zdaj: () => ura, klicModela: m.f, predlagajPomocniku: async () => ({ id: "n-1" }), izidPomocnika: async () => ({ koncano: false, stanje: "tece", porocilo: null }) });
-    const n = await o.nova({ cilj: "x, poklici pomocnika" });
+    const n = await o.nova({ cilj: "x" });
     await o.teci(n.id);
     await o.preveriPomocnike();
     assert.equal((await o.preberi(n.id))!.faza, "caka-pomocnika");

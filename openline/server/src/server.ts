@@ -12,7 +12,6 @@ import { DeviceEventService } from "./events.js";
 import { MediaRelay, ownMediaUrl } from "./media-relay.js";
 import { isEndedCallState } from "./state.js";
 import { listenHosts } from "./lan.js";
-import type { TrustedProxyHeader } from "./login-throttle.js";
 import { StateStore } from "./state.js";
 import { StreamManager } from "./stream/stream-manager.js";
 import { HttpWebhookDispatcher, type WebhookDispatcher } from "./webhooks.js";
@@ -45,8 +44,6 @@ export interface GatewayServerOptions {
   certFingerprint?: string;
   /** Directory of the SQLite database. Without it everything is kept in memory (tests). */
   dataDir?: string;
-  /** TRUSTED_PROXY_HEADER: glava z IP obiskovalca, ki jo doda posrednik (tunel) na tem racunalniku. */
-  trustedProxyHeader?: TrustedProxyHeader;
 }
 
 export interface GatewayServer {
@@ -133,7 +130,6 @@ export function createGatewayServer(options: GatewayServerOptions): GatewayServe
     streams,
     certFingerprint: options.certFingerprint,
     mayTakeOverNumber: (number) => mayTakeOver(number, allowlist, allowlistMode),
-    trustedProxyHeader: options.trustedProxyHeader,
   });
   httpServer = options.tls
     ? (createHttpsServer({ cert: options.tls.cert, key: options.tls.key }, app) as HttpServer)

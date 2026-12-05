@@ -84,13 +84,11 @@ function cisteNastavitve(n: Partial<Nastavitve> | null): Nastavitve {
  * ocena izida je IZKLOPLJENA (pregled 0225 A-12, odlocitev vodje: fail-closed - izid Claude Code ne gre k ponudniku modela, ce
  * lastnikovega izklopa ni mogoce prebrati). Ostale nastavitve ostanejo varne privzete (telefon izklopljen).
  */
-async function preberiNastavitve(root: string, zaZapis = false): Promise<Nastavitve> {
+async function preberiNastavitve(root: string): Promise<Nastavitve> {
   let n: unknown;
   try {
     n = await readJsonFile<unknown>(root, NASTAVITVE_ASISTENTA);
-  } catch (e) {
-    // pred zapisom napake branja ne prekrijemo s privzetimi, sicer bi prepisali lastnikove nastavitve
-    if (zaZapis && (e as NodeJS.ErrnoException)?.code !== "ENOENT") throw e;
+  } catch {
     return { ...cisteNastavitve(null), ocenaIzida: false, samodejniAgenti: false };
   }
   // readJsonFile da null tudi za vsebino »null«: privzeto samo, ce datoteke res ni
@@ -153,7 +151,7 @@ type Tekoci = {
 export type KodaNapakeAsistenta = "" | "naslov" | "vrata" | "omrezje" | "drugo";
 
 type Stanje = {
-  tekoci: Tekoci | null; napaka: string; prijave: Map<string, Prijava>; veriga: Promise<unknown>; vrstaSeznama?: Promise<unknown>; opozoriloKlicev: string;
+  tekoci: Tekoci | null; napaka: string; prijave: Map<string, Prijava>; veriga: Promise<unknown>; opozoriloKlicev: string;
   oglas: OglasMdns | null;
   /** Vezava zagona poti klicev (OpenLine); vpise jo zagon programa (zagon.server.ts). Brez nje (preizkusi) se nic ne zazene. */
   klici?: VezaKlicev | null;
@@ -698,7 +696,7 @@ export async function shraniAsistenta(token: string | null, vnos: { vklop?: unkn
   }
   // isti zaklep kot seznam naprav (A-12): branje-sprememba-zapis se ne prepleta z odlociSeznanitev ali odstraniNapravo
   await naSeznamu(async () => {
-    const n = await preberiNastavitve(root, true);
+    const n = await preberiNastavitve(root);
     const vrata = vnos.vrata === undefined ? n.vrata : Number(vnos.vrata);
     if (!Number.isInteger(vrata) || vrata < 1024 || vrata > 65535) throw new Error("Vrata morajo biti celo stevilo od 1024 do 65535.");
     await writeJson(root, NASTAVITVE_ASISTENTA, {
@@ -844,11 +842,10 @@ export async function odkleniPovezovanje(token: string | null, dir?: string): Pr
  * T1-N5: branje-spreminjanje-pisanje seznama naprav in imen je zaporedno. Dva hkratna »Dodaj« (ali »Dodaj« in »Odstrani«) sta
  * prej oba prebrala isti seznam in zadnji zapis je izgubil napravo drugega ali vrnil umaknjeno napravo.
  */
-// zaklep je na globalThis (kot stanje): modul se lahko nalozi vec kot enkrat
+let veriga: Promise<unknown> = Promise.resolve();
 function naSeznamu<T>(delo: () => Promise<T>): Promise<T> {
-  const s = stanje();
-  const p = (s.vrstaSeznama ?? Promise.resolve()).then(delo, delo);
-  s.vrstaSeznama = p.catch(() => undefined);
+  const p = veriga.then(delo, delo);
+  veriga = p.catch(() => undefined);
   return p;
 }
 
@@ -892,7 +889,7 @@ export async function odlociSeznanitev(token: string | null, koda: unknown, spre
       throw new Error("Ta id ze pripada drugi napravi; prijava je zavrnjena.");
     }
     await pripraviKanal([...[...k.dovoljene].map(([id, kljuc]) => ({ id, kljuc })).filter((x) => x.id !== p.naprava!.id), { id: p.naprava.id, kljuc: p.naprava.kljuc }], root);
-    const n = await preberiNastavitve(root, true);
+    const n = await preberiNastavitve(root);
     await writeJson(root, NASTAVITVE_ASISTENTA, { ...n, imena: { ...n.imena, [p.naprava.id]: p.naprava.ime } } satisfies Nastavitve);
     // T1-S1: pot klicev (koda OpenLine) se izda SELE zdaj in jo dobi samo ta naprava (POST /seznani/klici s podpisom); napaka
     // OpenLine Dodaj ne ovira, lastnik dobi opozorilo
@@ -919,7 +916,7 @@ export async function odstraniNapravo(token: string | null, id: unknown, dir?: s
     const k = await preberiKanal(root);
     if (typeof id !== "string" || !k.dovoljene.has(id)) throw new Error("Te naprave ni na seznamu.");
     await pripraviKanal([...k.dovoljene].filter(([i]) => i !== id).map(([i, kljuc]) => ({ id: i, kljuc })), root);
-    const n = await preberiNastavitve(root, true);
+    const n = await preberiNastavitve(root);
     const imena = { ...n.imena };
     delete imena[id];
     await writeJson(root, NASTAVITVE_ASISTENTA, { ...n, imena } satisfies Nastavitve);

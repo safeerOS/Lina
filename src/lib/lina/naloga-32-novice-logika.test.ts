@@ -196,10 +196,10 @@ describe("naloga 32: slepi pregled", () => {
     const p = await ukazClaudeNalog(token, { ukaz: "pripravi", mapa: projekt, besedilo: "prva" }, podatki, o);
     await ukazClaudeNalog(token, { ukaz: "potrdi", id: p.naloge[0]!.id, zgostitev: p.naloge[0]!.zgostitev, podobne: true }, podatki, o);
     const prej = klici.length;
-    const zPodatkom = await obdelajClaudeCode(podatki, `Ok. [[claude-code: ${projekt} | dodaj opis]]`, true, o, true, { lastnik: "Zazeni Claude Code" });
+    const zPodatkom = await obdelajClaudeCode(podatki, `Ok. [[claude-code: ${projekt} | dodaj opis]]`, true, o, true);
     assert.match(zPodatkom, /čaka vašo potrditev/);
     assert.equal(klici.length, prej, "nic se ne zazene brez lastnika");
-    const brez = await obdelajClaudeCode(podatki, `Ok. [[claude-code: ${projekt} | dodaj se opis]]`, true, o, false, { lastnik: "Zazeni Claude Code" });
+    const brez = await obdelajClaudeCode(podatki, `Ok. [[claude-code: ${projekt} | dodaj se opis]]`, true, o);
     assert.match(brez, /dovoljenju za podobne/, "brez podatka v oknu dovoljenje velja kot prej");
   });
 });

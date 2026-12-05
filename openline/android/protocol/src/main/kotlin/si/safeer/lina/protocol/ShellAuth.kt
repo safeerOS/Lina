@@ -174,18 +174,10 @@ object ShellAuth {
         return null
     }
 
-    /** Odtis zagona: sprememba naslova, odtisa, zetona, razlicice ali lokalnega prehoda zahteva nov zagon. */
-    fun configSignature(
-        version: Long,
-        mediaUrl: String,
-        certSha256: String,
-        deviceToken: String,
-        localPort: String = "",
-        localCertSha256: String = "",
-        localDeviceToken: String = "",
-    ): String {
+    /** Odtis zagona: sprememba naslova, odtisa, zetona ali razlicice zahteva nov zagon. */
+    fun configSignature(version: Long, mediaUrl: String, certSha256: String, deviceToken: String): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
-        val body = "$version\n$mediaUrl\n$certSha256\n$deviceToken\n$localPort\n$localCertSha256\n$localDeviceToken"
+        val body = "$version\n$mediaUrl\n$certSha256\n$deviceToken"
         return digest.digest(body.encodeToByteArray()).joinToString("") { "%02x".format(it) }
     }
 

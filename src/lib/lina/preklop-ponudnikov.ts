@@ -86,8 +86,7 @@ export function jeIzlocen(m: KandidatKljuca): boolean {
  * (prijava je morda spet veljavna, ne da bi lastnik odprl Nastavitve).
  */
 function zrelZaPreverbo(m: KandidatKljuca): boolean {
-  // zapis izlocitve ne blokira preverbe: ob potekli prijavi ga jeIzlocen nikoli ne odstrani (razmik omeji spodnja vrstica)
-  if (m.provider !== "vertex") return false;
+  if (m.provider !== "vertex" || izloceni.has(kljucIzlocitve(m))) return false;
   if (ura() - zadnjaPreverbaVertexa < RAZMIK_PONOVNE_PREVERBE_MS) return false;
   zadnjaPreverbaVertexa = ura();
   return true;
@@ -116,7 +115,6 @@ export function izloci(m: KandidatKljuca, vzrok: string): boolean {
   const novo = !izloceni.has(k) && !obvesceni.has(k);
   obvesceni.add(k);
   izloceni.set(k, { vzrok, cas: ura(), ponudnik: m.provider, model: m.model, oznaka: m.oznaka ?? "", rodPrijave: rodDelujocePrijave() });
-  if (m.provider === "vertex") zadnjaPreverbaVertexa = ura();
   return novo;
 }
 

@@ -147,8 +147,7 @@ export async function shraniMejoPorabe(popravek: unknown, token: string | null, 
   // najprej disk, nato pomnilnik (ob neuspelem zapisu ostane stara nastavitev); izracun v vrsti, da socasni popravki ne povozijo drug drugega
   return vVrsti(s, async () => {
     const nove = normirajMejoPorabe(popravek, s.nastavitve);
-    // samo pomnilnik (datoteke ni mogoce brati): velja v pomnilniku, da lastnik lahko izklopi ali dvigne mejo
-    if (!s.samoPomnilnik) await zapisiDisk(root, s, DATOTEKA_MEJE, nove);
+    await zapisiDisk(root, s, DATOTEKA_MEJE, nove);
     s.nastavitve = nove;
     return povzetek(s, zdaj);
   });
@@ -164,8 +163,7 @@ export async function nadaljujPorabaDanes(token: string | null, dir?: string, zd
   return vVrsti(s, async () => {
     const krat = s.dnevnik.odobreno?.dan === dan ? s.dnevnik.odobreno.krat : 0;
     const odobreno = { dan, krat: Math.min(100, krat + 1) };
-    // samo pomnilnik: odobritev velja v pomnilniku (sicer lastnik ne more nadaljevati do ponovnega zagona)
-    if (!s.samoPomnilnik) await zapisiDisk(root, s, DATOTEKA_PORABE, { ...s.dnevnik, odobreno });
+    await zapisiDisk(root, s, DATOTEKA_PORABE, { ...s.dnevnik, odobreno });
     s.dnevnik.odobreno = odobreno;
     return povzetek(s, zdaj);
   });

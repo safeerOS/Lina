@@ -37,20 +37,16 @@ class PogovorShramba(private val shramba: Shramba) {
 
     /** Sporocila z racunalnika: dodajo se manjkajoca, vrstni red po casu; vrne stevilo dodanih. */
     @Synchronized
-    fun zlij(prejeta: List<PogovorSinhron>): Int = zlijInVrni(prejeta).size
-
-    /** Kot [zlij], vrne pa dodana sporocila (za spomin pogovorov: samo nova, brez podvajanja). */
-    @Synchronized
-    fun zlijInVrni(prejeta: List<PogovorSinhron>): List<PogovorSinhron> {
+    fun zlij(prejeta: List<PogovorSinhron>): Int {
         val znana = sporocila.map { Triple(it.vloga, it.cas, it.besedilo) }.toHashSet()
-        val dodana = mutableListOf<PogovorSinhron>()
+        var dodanih = 0
         for (p in prejeta) {
             if (!veljavno(p) || !znana.add(Triple(p.vloga, p.cas, p.besedilo))) continue
-            sporocila.add(p); dodana += p
+            sporocila.add(p); dodanih++
         }
-        if (dodana.isEmpty()) return dodana
+        if (dodanih == 0) return 0
         sporocila = sporocila.sortedBy { java.time.Instant.parse(it.cas) }.takeLast(NAJVEC).toMutableList()
         try { shramba.shrani(json.encodeToString(sporocila)) } catch (_: Exception) { /* ostane v pomnilniku, naslednji zapis poskusi znova */ }
-        return dodana
+        return dodanih
     }
 }
