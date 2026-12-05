@@ -487,9 +487,8 @@ export function upraviteljKernela(dir?: string, moznosti: Omit<MoznostiUpravitel
 export async function ustaviVseKernele(): Promise<number> {
   // tudi upravitelj, ki se se zaganja (tece() je lahko se false): ustavi() na neteku je brez ucinka
   const vsi = [...upravitelji.values()];
-  // stejemo samo dejansko ugasnjene (ustavi() vrne true)
-  const izidi = await Promise.all(vsi.map((u) => u.ustavi().catch(() => false)));
-  return izidi.filter(Boolean).length + ((await ustaviKernel().catch(() => false)) ? 1 : 0);
+  await Promise.all(vsi.map((u) => u.ustavi().catch(() => false)));
+  return vsi.length + ((await ustaviKernel().catch(() => false)) ? 1 : 0);
 }
 
 /** Konec lastnikove naloge orkestratorja (uspeh, napaka, preklic, meja, izklop). */

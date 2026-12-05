@@ -1142,10 +1142,7 @@ async function obdelajVoiceZahtevo(
     }
 
     const sid = callSid || `klic-${crypto.randomUUID()}`;
-    // med await zgoraj je hkraten klic linijo lahko ze zasedel - ponovna preverba kot na poti Live
-    if (callSid && !(await prevzemiLinijo(root, callSid, ura()))) {
-      return poslji(zZbiranjem(await povej(zRazkritjem(pravila, t(jeOsebna(pravila) ? "osebnaLinijaZasedena" : "linijaZasedena"))), null));
-    }
+    if (callSid) aktivniKlici.set(root, { sid: callSid, zadnji: ura() });
     const from = params.From ?? "";
     const slisano = isTurn && !dialStatus ? params.SpeechResult || params.Digits || "" : "";
     const zapisKlica = await preberiKlic(sid, root);

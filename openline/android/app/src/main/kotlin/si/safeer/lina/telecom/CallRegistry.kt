@@ -117,9 +117,8 @@ object CallRegistry {
     private fun claimOutgoing(number: String): String? {
         if (pendingOutgoing.isEmpty()) return null
 
-        // rezervacijo vzamemo le ob ujemanju stevilke; brez stevilke le edino rezervacijo
         val match = pendingOutgoing.firstOrNull { numbersEquivalent(it.number, number) }
-            ?: pendingOutgoing.singleOrNull()?.takeIf { number.isBlank() }
+            ?: pendingOutgoing.firstOrNull()
             ?: return null
         pendingOutgoing.remove(match)
         return match.callId

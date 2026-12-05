@@ -29,7 +29,6 @@ import type { AgentManager } from "./agent/agent-manager.js";
 import type { StreamManager } from "./stream/stream-manager.js";
 import { MEDIA_FORMAT } from "./media-relay.js";
 import { PairingService, pairUri } from "./pairing.js";
-import { clientId, type TrustedProxyHeader } from "./login-throttle.js";
 import type { StateStore } from "./state.js";
 
 export interface AppDependencies {
@@ -46,8 +45,6 @@ export interface AppDependencies {
   certFingerprint?: string;
   /** Ista odlocitev kot pri samodejnem prevzemu. Brez nje je odgovor zavrnjen. */
   mayTakeOverNumber?: (number: string | null | undefined) => boolean;
-  /** Glava z IP obiskovalca za posrednikom na tem racunalniku; brez nje so obiskovalci tunela en neznan odjemalec. */
-  trustedProxyHeader?: TrustedProxyHeader;
 }
 
 export function createApp(deps: AppDependencies) {
@@ -103,9 +100,9 @@ export function createApp(deps: AppDependencies) {
   app.post("/v1/pair", (request, response) => {
     const parsed = pairSchema.safeParse(request.body);
     if (!parsed.success) return validationError(response, parsed.error.issues);
-    const result = pairing.consume(parsed.data.code, clientId(request, deps.trustedProxyHeader));
+    const result = pairing.consume(parsed.data.code);
     if (result === "throttled") {
-      return response.status(429).json(errorBody("TOO_MANY_ATTEMPTS", "too many invalid codes, try again later"));
+      return response.status(429).json(errorBody("TOO_MANY_ATTEMPTS", "too many invalid codes, wait a minute"));
     }
     if (result === "invalid") {
       return response.status(401).json(errorBody("INVALID_CODE", "pairing code is invalid or expired"));
@@ -154,12 +151,10 @@ export function createApp(deps: AppDependencies) {
   });
 
   function signIn(request: Request, response: Response, email: string, password: string) {
-    const known = deps.auth.isKnownDevice(request, email);
-    const result = deps.auth.login(email, password, clientId(request, deps.trustedProxyHeader), known);
-    if (result === "throttled") return response.status(429).json(errorBody("TOO_MANY_ATTEMPTS", "too many attempts, try again later"));
+    const result = deps.auth.login(email, password);
+    if (result === "throttled") return response.status(429).json(errorBody("TOO_MANY_ATTEMPTS", "too many attempts, wait a minute"));
     if (result === "invalid") return response.status(401).json(errorBody("INVALID_LOGIN", "wrong email or password"));
     deps.auth.setSessionCookie(request, response, result.token, result.expiresAt);
-    deps.auth.setKnownDeviceCookie(request, response, email);
     return response.json({ authenticated: true });
   }
 
@@ -174,8 +169,6 @@ export function createApp(deps: AppDependencies) {
     if (!deps.auth.changePassword(user.id, parsed.data.current, parsed.data.password, token)) {
       return response.status(401).json(errorBody("INVALID_PASSWORD", "current password is wrong"));
     }
-    // Stari piskotki znane naprave z geslom ne veljajo vec; ta brskalnik obdrzi izjemo (NALOGA-98d, T8).
-    deps.auth.setKnownDeviceCookie(request, response, user.email);
     return response.status(204).end();
   });
 

@@ -28,19 +28,11 @@ object NiziLine {
     const val PREDPONA_NALOGE = "safeer-lina-naloga-v1"
     const val PREDPONA_ODOBRITVE = "safeer-lina-odobritev-v3"
     const val PREDPONA_USTAVITVE = "safeer-lina-ustavi-v1"
-    /** Odgovor v obstojeco nalogo (kanal-claude.ts nizNadaljevanja, 23. 11. 2026). */
-    const val PREDPONA_NADALJEVANJA = "safeer-lina-nadaljuj-v1"
     const val PREDPONA_SEZNANITVE = "safeer-lina-seznani-v1"
     const val PREDPONA_STANJA = "safeer-lina-stanje-v1"
     const val PREDPONA_DOGODKI = "safeer-lina-dogodki-v1"
     const val PREDPONA_KLICI = "safeer-lina-klici-v1"
     const val PREDPONA_SINHRON = "safeer-lina-sinhron-v1"
-    /** NALOGA-35: izmenjava kljucev za mozgane (POST /kljuci); locen namen, da podpis sinhronizacije ne velja zanjo. */
-    const val PREDPONA_KLJUCEV = "safeer-lina-kljuci-v1"
-    const val PREDPONA_DODATKI_STANJE = "safeer-lina-dodatki-stanje-v1"
-    const val PREDPONA_DODATEK = "safeer-lina-dodatek-v1"
-    /** Dodatki na racunalniku, ki jih telefon sme videti in preklopiti (kanal-claude.ts DODATKI_TELEFONA, 23. 11. 2026). */
-    val DODATKI = listOf("paperclip", "n8n", "affine", "slovenski")
     /** Enkratna koda asistentke iz zdruzenega QR v1 (linakoda). */
     val KODA_SEZNANITVE = Regex("^[A-Za-z0-9_-]{22,64}$")
     private val B64 = Regex("^[A-Za-z0-9+/]{40,200}={0,2}$")
@@ -94,15 +86,6 @@ object NiziLine {
         return "$PREDPONA_NALOGE\n$id\n$posiljatelj\n$cas\n$enkratni\n$besedilo"
     }
 
-    /**
-     * Odgovor ali nadaljnje navodilo v ISTO nalogo (lastnik 23. 11. 2026 »Lina sama odgovori Claude Code«); lastna predpona,
-     * zato podpis naloge ni prenosljiv sem in obratno.
-     */
-    fun nizNadaljevanja(id: String, posiljatelj: String, besedilo: String, cas: Long, enkratni: String): String? {
-        if (!ID_NALOGE.matches(id) || !skupno(posiljatelj, cas, enkratni) || !praviUnicode(besedilo)) return null
-        return "$PREDPONA_NADALJEVANJA\n$id\n$posiljatelj\n$cas\n$enkratni\n$besedilo"
-    }
-
     /** Podpis je vezan na nalogo (chatId) in na prikazano (zgostitev): odobritev ni prenosljiva na drugo vsebino. */
     fun nizOdobritve(
         zahtevaId: String, dovoli: Boolean, posiljatelj: String, cas: Long, enkratni: String, chatId: String, zgostitev: String,
@@ -136,77 +119,6 @@ object NiziLine {
     fun nizSinhron(posiljatelj: String, cas: Long, enkratni: String, zgostitev: String): String? {
         if (!skupno(posiljatelj, cas, enkratni) || !ZGOSTITEV.matches(zgostitev)) return null
         return "$PREDPONA_SINHRON\n$posiljatelj\n$cas\n$enkratni\n$zgostitev"
-    }
-
-    /** NALOGA-35 (kanal-claude.ts nizKljucev): podpis pokriva zgostitev vsebine (javni kljuc para in zapisi v ovojnicah). */
-    fun nizKljucev(posiljatelj: String, cas: Long, enkratni: String, zgostitev: String): String? {
-        if (!skupno(posiljatelj, cas, enkratni) || !ZGOSTITEV.matches(zgostitev)) return null
-        return "$PREDPONA_KLJUCEV\n$posiljatelj\n$cas\n$enkratni\n$zgostitev"
-    }
-
-    /** Branje stanja dodatkov na racunalniku (kanal-claude.ts nizStanjaDodatkov). */
-    fun nizStanjaDodatkov(posiljatelj: String, cas: Long, enkratni: String): String? {
-        if (!skupno(posiljatelj, cas, enkratni)) return null
-        return "$PREDPONA_DODATKI_STANJE\n$posiljatelj\n$cas\n$enkratni"
-    }
-
-    /** Vklop ali izklop enega dodatka (kanal-claude.ts nizDodatka): podpis veze dodatek in smer. */
-    fun nizDodatka(posiljatelj: String, dodatek: String, vklop: Boolean, cas: Long, enkratni: String): String? {
-        if (!skupno(posiljatelj, cas, enkratni) || dodatek !in DODATKI) return null
-        return "$PREDPONA_DODATEK\n$posiljatelj\n$dodatek\n${if (vklop) "vklopi" else "izklopi"}\n$cas\n$enkratni"
-    }
-
-    const val PREDPONA_GRADNJE_STANJE = "safeer-lina-gradnje-stanje-v1"
-    const val PREDPONA_GRADNJA_PREDLOG = "safeer-lina-gradnja-predlog-v1"
-    const val PREDPONA_GRADNJA_POTRDI = "safeer-lina-gradnja-potrdi-v1"
-    const val PREDPONA_GRADNJA_APK = "safeer-lina-gradnja-apk-v1"
-    /** Id predloga gradnje (asistent-streznik.server.ts potrdiGradnjo). */
-    val ID_GRADNJE = Regex("^[a-f0-9]{16}$")
-
-    /** Gradnje na GitHubu (kanal-claude.ts nizStanjaGradenj, 24. 11. 2026): branje stanja. */
-    fun nizStanjaGradenj(posiljatelj: String, cas: Long, enkratni: String): String? {
-        if (!skupno(posiljatelj, cas, enkratni)) return null
-        return "$PREDPONA_GRADNJE_STANJE\n$posiljatelj\n$cas\n$enkratni"
-    }
-
-    /** Predlog gradnje (kanal-claude.ts nizPredlogaGradnje): tok s stalnega seznama, veja prave oblike (gradnje-github.ts oblikaVeje). */
-    fun nizPredlogaGradnje(posiljatelj: String, tok: String, veja: String, cas: Long, enkratni: String): String? {
-        if (!skupno(posiljatelj, cas, enkratni) || tok !in GradnjeLine.TOKOVI || !GradnjeLine.oblikaVeje(veja)) return null
-        return "$PREDPONA_GRADNJA_PREDLOG\n$posiljatelj\n$tok\n$veja\n$cas\n$enkratni"
-    }
-
-    /** Potrditev zagona (kanal-claude.ts nizPotrditveGradnje): podpis veze id predloga in zgostitev (repozitorij, tok, veja, commit). Oblika niza je ista. */
-    fun nizPotrditveGradnje(posiljatelj: String, id: String, zgostitev: String, cas: Long, enkratni: String): String? {
-        if (!skupno(posiljatelj, cas, enkratni) || !ID_GRADNJE.matches(id) || !ZGOSTITEV.matches(zgostitev)) return null
-        return "$PREDPONA_GRADNJA_POTRDI\n$posiljatelj\n$id\n$zgostitev\n$cas\n$enkratni"
-    }
-
-    /** Prenos APK zadnje potrjene gradnje (kanal-claude.ts nizApkGradnje). */
-    fun nizApkGradnje(posiljatelj: String, cas: Long, enkratni: String): String? {
-        if (!skupno(posiljatelj, cas, enkratni)) return null
-        return "$PREDPONA_GRADNJA_APK\n$posiljatelj\n$cas\n$enkratni"
-    }
-
-    const val PREDPONA_AGENTI_STANJE = "safeer-lina-agenti-stanje-v1"
-    const val PREDPONA_AGENT_DODELI = "safeer-lina-agent-dodeli-v1"
-    const val PREDPONA_AGENT_PREKLICI = "safeer-lina-agent-preklici-v1"
-
-    /** Vrsta nalog agentov (kanal-claude.ts nizStanjaAgentNalog, 24. 11. 2026): branje. */
-    fun nizStanjaAgentNalog(posiljatelj: String, cas: Long, enkratni: String): String? {
-        if (!skupno(posiljatelj, cas, enkratni)) return null
-        return "$PREDPONA_AGENTI_STANJE\n$posiljatelj\n$cas\n$enkratni"
-    }
-
-    /** Dodelitev naloge agentu (kanal-claude.ts nizDodelitveAgentNaloge): podpis veze zgostitev (agent, mapa, besedilo, pogoj). */
-    fun nizDodelitveAgentNaloge(posiljatelj: String, zgostitev: String, cas: Long, enkratni: String): String? {
-        if (!skupno(posiljatelj, cas, enkratni) || !ZGOSTITEV.matches(zgostitev)) return null
-        return "$PREDPONA_AGENT_DODELI\n$posiljatelj\n$zgostitev\n$cas\n$enkratni"
-    }
-
-    /** Preklic dodeljene naloge (kanal-claude.ts nizPreklicaAgentNaloge): podpis veze id. */
-    fun nizPreklicaAgentNaloge(posiljatelj: String, id: String, cas: Long, enkratni: String): String? {
-        if (!skupno(posiljatelj, cas, enkratni) || !AgentiLine.ID.matches(id)) return null
-        return "$PREDPONA_AGENT_PREKLICI\n$posiljatelj\n$id\n$cas\n$enkratni"
     }
 
     /** Besedilo brez osamljenih nadomestnih znakov; tako besedilo se zavrne, ne popravi (praviUnicode v Lini). */

@@ -5,7 +5,6 @@ import { createGatewayServer } from "./server.js";
 import { parseAllowlist, parseAllowlistMode } from "./allowlist.js";
 import { apiKeyProblem, tlsEnvProblem } from "./startup-check.js";
 import { loadOrCreateTls } from "./tls.js";
-import { parseTrustedProxyHeader, type TrustedProxyHeader } from "./login-throttle.js";
 
 const tlsProblem = tlsEnvProblem();
 if (tlsProblem) {
@@ -25,14 +24,6 @@ const port = parsePort(process.env.PORT ?? "8787");
 let host: string;
 try {
   host = bindHost(process.env.HOST);
-} catch (error) {
-  console.error(error instanceof Error ? error.message : error);
-  process.exit(1);
-}
-// Brez nastavitve se glavam posrednika ne verjame (obiskovalci tunela so en odjemalec za omejevanje prijav).
-let trustedProxyHeader: TrustedProxyHeader | undefined;
-try {
-  trustedProxyHeader = parseTrustedProxyHeader(process.env.TRUSTED_PROXY_HEADER);
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exit(1);
@@ -75,7 +66,6 @@ const gateway = createGatewayServer({
   allowlistMode,
   tls: { cert: tls.cert, key: tls.key },
   certFingerprint: tls.fingerprint256,
-  trustedProxyHeader,
 });
 
 gateway.listen(port, host).then(() => {

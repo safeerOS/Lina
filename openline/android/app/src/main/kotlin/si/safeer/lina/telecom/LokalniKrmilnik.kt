@@ -14,17 +14,6 @@ class LokalniKrmilnik(private val context: Context) : CallEventSink {
         // Stevilka klicatelja za zapis klica (skrita stevilka = prazno).
         LokalniPrehodUpravljalnik.gemini?.stevilkaNaslednjegaKlica = call.details?.handle?.schemeSpecificPart.orEmpty()
         val controller = CallCommandController(context)
-        // Ko se Lina poslovi, klic tudi prekine (lastnik 22. 11. 2026): model pokliče koncaj_klic, odjemalec sprozi prekinitev.
-        LokalniPrehodUpravljalnik.gemini?.naKonecPogovora = {
-            controller.handle(GatewayCommand(commandId = "loc_end_$callId", callId = callId, action = CommandAction.HANGUP, digits = null)) { r ->
-                Log.i("LokalniKrmilnik", "Call $callId ended by Lina: ok=${r.ok}")
-            }
-        }
-        // Lastnik 22. 11. 2026: mikrofon telefona se zaradi tezave s slisnostjo NE vklopi nazaj (Lina je program in ne potrebuje mikrofona telefona).
-        // Orodje klicatelj_ne_slisi samo zapise tezavo v dnevnik; Lina ponovi zadnji stavek. Vzrok (utisanje) se odpravi v kodi, ne z vklopom mikrofona.
-        LokalniPrehodUpravljalnik.gemini?.naTezavoSlisnosti = {
-            Log.w("LokalniKrmilnik", "klicatelj javlja, da Line ne slisi (mikrofon ostane utisan)")
-        }
         val answerCmd = GatewayCommand(
             commandId = "loc_ans_$callId",
             callId = callId,
@@ -34,8 +23,6 @@ class LokalniKrmilnik(private val context: Context) : CallEventSink {
         controller.handle(answerCmd) { result ->
             if (result.ok) {
                 Log.i("LokalniKrmilnik", "Call $callId answered locally")
-                // Seja z modelom se odpre ze zdaj (ob dvigu), da Lina spregovori takoj, ko zvok klica stece (lastnik 22. 11. 2026).
-                runCatching { LokalniPrehodUpravljalnik.gemini?.pripraviKlic() }
             } else {
                 Log.w("LokalniKrmilnik", "Failed to answer locally: ${result.error}")
             }

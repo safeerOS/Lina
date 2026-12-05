@@ -411,8 +411,7 @@ export function izluciPredloge(odgovor: string): { besedilo: string; predlogi: P
 }
 
 export const NAVODILO_OZNAKE =
-  " Lina nalogo VEDNO najprej opravi sama s svojimi zmoznostmi; zunanjega agenta predlaga SAMO, ko ga lastnik v svojem sporocilu izrecno omeni ali naroci (sicer oznaka odpade)." +
-  " Ko lastnik izrecno zeli, da Claude Code na njegovem racunalniku opravi nalogo v projektni mapi, dodaj na konec odgovora oznako " +
+  " Ko lastnik zeli, da Claude Code na njegovem racunalniku opravi nalogo v projektni mapi, dodaj na konec odgovora oznako " +
   "[[claude-code: <absolutna pot do projektne mape> | <ozka naloga: cilj, datoteke, merilo konca>]]. Oznaka nicesar ne zazene: " +
   "lastnik predlog vidi in potrdi v zavihku Racunalnik. Ne trdi, da naloga tece, dokler je lastnik ne potrdi." +
   " Za drugega agenta (agy, opencode, codex, gemini, aider, kimi, pi, grok, grok-ozadje = Grok v ozadju brez terminala) ali kasnejsi zagon uporabi [[agent-naloga: <agent> | <absolutna pot> | <zdaj ali HH:MM ali po <id naloge>> | <ozka naloga>]];" +

@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { LOCAL_CLIENT } from "../src/login-throttle.js";
 import { createGatewayServer } from "../src/server.js";
 
 const API_KEY = "test-api-key";
@@ -124,7 +123,7 @@ describe("persistence", () => {
     const events = await request(second.httpServer).get(`/v1/calls/${call.id}/events`).set(root);
     expect(events.body.events.map((e: { event: string }) => e.event)).toEqual(["call.active"]);
     expect(second.auth.setupRequired).toBe(false);
-    expect(second.auth.login("manu@example.com", "long-password", LOCAL_CLIENT)).toHaveProperty("token");
+    expect(second.auth.login("manu@example.com", "long-password")).toHaveProperty("token");
     expect(second.config.get("docsUrl")).toBe("https://docs.example.com");
     expect(second.agents.settings.ownerName).toBe("Manu K");
     expect(second.state.getDevice("p1")).toMatchObject({ name: "Phone", connected: false });

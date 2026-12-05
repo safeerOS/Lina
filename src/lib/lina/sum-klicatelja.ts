@@ -24,7 +24,7 @@ const FRAZE_BOTA = [
 export function jeBrezStevilke(from: string | undefined | null): boolean {
   const v = (from ?? "").trim().toLowerCase();
   if (!v) return true;
-  if (/^\+?\d{3,15}$/.test(v)) return false; // tudi stevke brez + (prikrita stevilka)
+  if (/^\+\d{3,15}$/.test(v)) return false;
   if (/^(anonymous|restricted|unavailable|unknown|private|blocked|withheld)$/.test(v)) return false;
   return true;
 }

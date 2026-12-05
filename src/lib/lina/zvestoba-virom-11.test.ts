@@ -52,11 +52,11 @@ test("seznam funkcij: vsaka funkcija ima modul v nameščeni kodi (seznam ne trd
 test("naloga z izmišljeno mapo: Lina vpraša za pravo pot; model ne more trditi, da je poslala", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "lina-11-"));
   const odgovor = "Pošiljam nalogo računalniku.\n[[claude-code: /nikjer/Lina-Project | popravi prijavo; merilo: preizkusi uspejo]]";
-  const r = await obdelajClaudeCode(root, odgovor, true, {}, false, { lastnik: "Zazeni Claude Code" });
+  const r = await obdelajClaudeCode(root, odgovor, true);
   assert.doesNotMatch(r, trdiPosiljanje);
   assert.match(r, /Lina-Project/);
   assert.match(r, /prav\w* pot/);
-  const r2 = await obdelajClaudeCode(root, "Poslala sem nalogo.\n[[claude-code: Lina-Project | popravi prijavo]]", true, {}, false, { lastnik: "Zazeni Claude Code" });
+  const r2 = await obdelajClaudeCode(root, "Poslala sem nalogo.\n[[claude-code: Lina-Project | popravi prijavo]]", true);
   assert.doesNotMatch(r2, trdiPosiljanje);
   assert.match(r2, /prav\w* pot/);
 });

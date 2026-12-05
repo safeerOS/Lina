@@ -71,8 +71,6 @@ class LocalCallGuard {
 
     fun isAnnounced(callId: String): Boolean = callId in announced || callId in owned
 
-    fun isAnswering(callId: String): Boolean = callId in answering
-
     fun controllableIds(): Set<String> = announced + owned
 
     fun clear(callId: String) {

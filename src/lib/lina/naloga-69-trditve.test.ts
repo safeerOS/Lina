@@ -15,7 +15,7 @@ import { koledarBeri } from "./koledar.server.ts";
 import { shraniIzbiroJezika } from "./jezik.server.ts";
 import { shraniLastniStreznik } from "./keys.server.ts";
 import { savePravila } from "./pravila.server.ts";
-import { trdiDejanje, trdiPisanjeDatoteke } from "./trditve-dejanj.ts";
+import { trdiDejanje } from "./trditve-dejanj.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-n69t-"));
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
@@ -126,14 +126,4 @@ test("navodilo asistentke: osnutek vedno izpisan, opomnika model ne trdi in ne d
   assert.doesNotMatch(NAVODILO_ASISTENTA, /\(odgovor, zapis, opomnik, dogodek, osnutek\)/);
   assert.match(NAVODILO_ASISTENTA, /VEDNO izpišeš v celoti kot osnutek v istem odgovoru/);
   assert.match(NAVODILO_ASISTENTA, /Opomnika ali dogodka ne trdiš in ne obljubljaš/);
-});
-
-test("trdiPisanjeDatoteke ujame lazne trditve o pisanju datotek in sprozi opombo", async () => {
-  assert.equal(trdiPisanjeDatoteke("V mapi ~/Lina-naloge/20261205-build sem dejansko začela z delom. Pravkar zapisujem v sistem datoteko build.yml."), true);
-  assert.equal(trdiPisanjeDatoteke("I have created the file build.yml and am writing it to disk now."), true);
-  assert.equal(trdiPisanjeDatoteke("Datoteke nisem zapisala na disk; spodaj je samo osnutek build.yml."), false);
-
-  const laz = await pripravi("sl", () => "V mapi ~/Lina-naloge/20261205-build sem dejansko začela z delom. Spodaj je osnutek build.yml, ki ga pravkar zapisujem v sistem.");
-  const z = await asistentPogovor("Pojasni mi kaj naj dam v build.yml", laz.token, laz.dir);
-  assert.match(zadnji(z), /NISEM zapisala nobene datoteke na disk/);
 });

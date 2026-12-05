@@ -80,25 +80,3 @@ export function opombaNepreverjenega(jezik: string): string {
     ? "(Lina's note: I can't see the status of this device from this conversation, so I have not checked anything. You can check it on the device itself or in its app.)"
     : "(Opomba Line: Stanja te naprave v tem pogovoru ne vidim, zato nisem ničesar preverila. Preverite ga lahko na sami napravi ali v njeni aplikaciji.)";
 }
-
-const PISANJE_DATOTEKE =
-  /\b(?:(?:sem\s+(?:ze\s+)?)?(?:zapisala|shranila|ustvarila)\s+(?:v\s+sistem\s+)?(?:datotek\w+|map\w+|skript\w+|kodo)|dejansko\s+zacela\s+z\s+delom|pravkar\s+(?:zapisujem|shranjujem|ustvarjam)\s+(?:datotek\w+|v\s+sistem)|(?:i'?ve|i\s+have)\s+(?:written|saved|created)\s+(?:the\s+)?(?:file|folder|directory|script)|(?:i'?m|i\s+am)\s+(?:now\s+)?writing\s+(?:this\s+|the\s+)?(?:file|it)\s+to\s+(?:the\s+)?(?:disk|system|folder))\b/;
-const ZANIKANJE_DATOTEKE = /\b(?:nisem|ni|nismo|not|never|haven't|hasn't|didn't)\s+(?:\w+\s+){0,3}$/;
-
-/** Ali besedilo navadnega pogovora (brez orodij) lazno trdi, da je Lina zapisala datoteko ali zacela samostojno delo na disku. */
-export function trdiPisanjeDatoteke(besedilo: string): boolean {
-  const f = fold(besedilo.slice(0, 8000).replace(/\u2019/g, "'").replace(/\s+/g, " "));
-  for (const m of f.matchAll(new RegExp(PISANJE_DATOTEKE.source, "g"))) {
-    const i = m.index ?? 0;
-    if (ZANIKANJE_DATOTEKE.test(f.slice(Math.max(0, i - 40), i))) continue;
-    return true;
-  }
-  return false;
-}
-
-/** Opomba, ki jo koda doda odgovoru, ce je model v navadnem pogovoru lazno trdil zapis datoteke na disk. */
-export function opombaNepisanjaDatoteke(jezik: string): string {
-  return jezik === "en"
-    ? "(Lina's note: I did NOT write any file to disk or start a background task from this text reply. Specify a workspace under ~/Lina-naloge/ (or open the Computer tab) so I can create it with tools.)"
-    : "(Opomba Line: V tem besedilnem odgovoru NISEM zapisala nobene datoteke na disk ali začela samostojnega dela. Navedite mapo pod ~/Lina-naloge/ (npr. »V mapi ~/Lina-naloge/moj-projekt pripravi datoteko …«) ali zaženite nalogo v zavihku Računalnik.)";
-}

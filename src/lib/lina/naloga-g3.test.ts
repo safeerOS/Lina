@@ -833,16 +833,13 @@ describe("naloga G3 N1-N7: meje in pot zvoka", { concurrency: 1 }, () => {
     assert.equal((await handleZvokRequest(new Request(`${IZVOR}/api/voice/zvok/${velik}.wav`), dir)).status, 404);
     await rm(path.join(mapaZvoka(dir), `${velik}.wav`));
 
-    // Omejitev stevila zahtev v oknu velja za obstojece posnetke (napacni kljuci ostanejo 404 in ne porabijo meje pravih klicev); po oknu spet dela.
+    // Omejitev stevila zahtev v oknu; po oknu spet dela. Velja tudi za ugibanje neobstojecih kljucev.
     ponastaviOmejitevZvoka();
     const zdaj = Date.now();
     nastaviUroGlasuZaPreizkus(() => zdaj);
     const ugibanje = `${IZVOR}/api/voice/zvok/${"0".repeat(32)}.wav`;
-    for (let i = 0; i < 5; i += 1) {
-      assert.equal((await handleZvokRequest(new Request(ugibanje), dir)).status, 404);
-    }
     for (let i = 0; i < ZVOK_NAJVEC_ZAHTEV; i += 1) {
-      assert.equal((await handleZvokRequest(new Request(naslov), dir)).status, 200);
+      assert.equal((await handleZvokRequest(new Request(i % 2 ? naslov : ugibanje), dir)).status, i % 2 ? 200 : 404);
     }
     const prevec = await handleZvokRequest(new Request(naslov), dir);
     assert.equal(prevec.status, 429);

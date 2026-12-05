@@ -417,7 +417,7 @@ export async function prevezavaIzid(callSid: string, oglasilVhod: boolean, dir?:
 
 function casNiPomemben(text: string): boolean {
   const kljuc = fold(text);
-  return /\b(ni pomemben|ni pomembno|ni nujn\w*|kadarkoli|kdajkoli|brez roka|cas ni pomemben|vseeno)\b/.test(kljuc);
+  return /\b(ni pomemben|ni pomembno|ni nujn|kadarkoli|kdajkoli|brez roka|cas ni pomemben|vseeno)\b/.test(kljuc);
 }
 
 /** Null, ce podjetja ni omenil. Prazen niz pomeni fizicno osebo, da ne vprasamo se enkrat. */

@@ -11,24 +11,14 @@ import {
   stanjeClaudeNalogFn,
   stanjeGradenjFn,
   stanjeN8nFn,
-  stanjeOrkestratorjaFn,
-  stanjeRutinFn,
-  stanjeSlackFn,
-  poveziSlackFn,
-  pozabiSlackFn,
   ukazClaudeNalogFn,
   ukazGradenjFn,
   ukazN8nFn,
   ukazOrkestratorjaFn,
-  ukazRutinFn,
 } from "@/lib/lina/functions.ts";
 import { t2 } from "./besedila.ts";
 import type { JavnaNaloga, JavnaZdruzitev, JavnoStanjeNalog, StanjeAgenta } from "@/lib/lina/claude-naloge.server.ts";
 import { OZNAKA_NACRTA, type AgentId, type RazlogNaloge, type StanjeNaloge } from "@/lib/lina/claude-naloge.ts";
-import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
-import type { Rutina, StanjeRutin } from "@/lib/lina/rutine.server.ts";
-import { razcleniUrnikRutine } from "@/lib/lina/openbot/routine-planner.ts";
-import { cakaLastnika, stanjeIzFazeOrkestratorja } from "@/lib/lina/openbot/task-groups.ts";
 import type { PovzetekTock, RazlogTocke } from "@/lib/lina/tocke-naloge.ts";
 import type { JavnoVprasanje, StanjeVprasanj } from "@/lib/lina/vprasanja-agentov.server.ts";
 import type { RazlogNevarnosti } from "@/lib/lina/vprasanja-agentov.ts";
@@ -132,19 +122,8 @@ function opisRazloga(r: RazlogNaloge): string {
 
 const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
 
-type ZavihekDelavnice = "miza" | "rutine" | "agenti" | "nastavitve";
-
 export function RacunalnikPanel() {
-  const [zavihek, setZavihek] = useState<ZavihekDelavnice>("miza");
   const [stanje, setStanje] = useState<JavnoStanjeNalog | null>(null);
-  const [orkStanje, setOrkStanje] = useState<StanjeOrkestratorja | null>(null);
-  const [rutineStanje, setRutineStanje] = useState<StanjeRutin | null>(null);
-  const [skatlaCilj, setSkatlaCilj] = useState("");
-  const [samoPovej, setSamoPovej] = useState(false);
-  const [skatlaZaposlena, setSkatlaZaposlena] = useState(false);
-  const [skatlaNapaka, setSkatlaNapaka] = useState("");
-  const [rutZaposlen, setRutZaposlen] = useState(false);
-  const [rutNapaka, setRutNapaka] = useState("");
   const [mapa, setMapa] = useState("");
   const [besedilo, setBesedilo] = useState("");
   const [najprejNacrt, setNajprejNacrt] = useState(false);
@@ -159,24 +138,15 @@ export function RacunalnikPanel() {
         setMape(s.mape.join("\n"));
       })
       .catch(() => setNapaka(t("rcRSplosno")));
-    void stanjeOrkestratorjaFn().then(setOrkStanje).catch(() => undefined);
-    void stanjeRutinFn().then(setRutineStanje).catch(() => undefined);
   }, []);
   useEffect(osvezi, [osvezi]);
-
-  const dejavnaKl = !!stanje?.naloge.some((n) => ["dodeljeno", "zaganja", "tece"].includes(n.stanje) || (n.vodja && !KONCNE.includes(n.vodja.faza)));
-  const dejavnaOrk = !!orkStanje?.naloge.some((n) => !["koncano", "ustavljeno", "napaka"].includes(n.faza) && !n.nepreverjeno);
+  // vrsta se med tekom in cakanjem na pogoj osvezuje sama (stanje, opomnik, zagon ob uri)
+  const dejavna = !!stanje?.naloge.some((n) => ["dodeljeno", "zaganja", "tece"].includes(n.stanje) || (n.vodja && !KONCNE.includes(n.vodja.faza)));
   useEffect(() => {
-    const ms = dejavnaOrk ? 2000 : dejavnaKl ? 15_000 : 30_000;
-    const c = setInterval(() => {
-      void stanjeOrkestratorjaFn().then(setOrkStanje).catch(() => undefined);
-      void stanjeRutinFn().then(setRutineStanje).catch(() => undefined);
-      if (dejavnaKl) {
-        void stanjeClaudeNalogFn().then((s) => setStanje(s)).catch(() => undefined);
-      }
-    }, ms);
+    if (!dejavna) return;
+    const c = setInterval(osvezi, 30_000);
     return () => clearInterval(c);
-  }, [dejavnaOrk, dejavnaKl]);
+  }, [dejavna, osvezi]);
 
   async function ukaz(u: Record<string, unknown>): Promise<boolean> {
     setNapaka("");
@@ -198,302 +168,126 @@ export function RacunalnikPanel() {
     }
   }
 
-  async function ukazRutinUi(u: Record<string, unknown>): Promise<boolean> {
-    setRutNapaka("");
-    setRutZaposlen(true);
-    try {
-      const r = await ukazRutinFn({ data: { ukaz: u } });
-      if (!r.ok) {
-        setRutNapaka(r.razlog === "geslo" ? t("rcBrezGesla") : t("orkNapaka"));
-        return false;
-      }
-      setRutineStanje(r.stanje);
-      if (u.vrsta === "zazeni-zdaj" || u.vrsta === "zazeni") {
-        void stanjeOrkestratorjaFn().then(setOrkStanje).catch(() => undefined);
-      }
-      return true;
-    } catch {
-      setRutNapaka(t("orkNapaka"));
-      return false;
-    } finally {
-      setRutZaposlen(false);
-    }
-  }
-
-  const razclenjenUrnik = razcleniUrnikRutine(skatlaCilj);
-  const jezik = jezikVmesnika() === "en" ? "en" : "sl";
-
-  async function zazeniSkatlo(kotRutino: boolean) {
-    const cisto = skatlaCilj.trim();
-    if (!cisto) return;
-    setSkatlaNapaka("");
-    setSkatlaZaposlena(true);
-    try {
-      if (kotRutino && razclenjenUrnik) {
-        const ok = await ukazRutinUi({ vrsta: "nova", navodilo: cisto, urnik: razclenjenUrnik, samoPovej });
-        if (ok) {
-          setSkatlaCilj("");
-          setSamoPovej(false);
-          setZavihek("rutine");
-        } else {
-          setSkatlaNapaka(t("orkNapaka"));
-        }
-        return;
-      }
-      const r = await ukazOrkestratorjaFn({ data: { ukaz: { vrsta: "nova", cilj: cisto } } });
-      if (r.ok) {
-        setOrkStanje(r.stanje);
-        setSkatlaCilj("");
-        setZavihek("miza");
-      } else {
-        setSkatlaNapaka(r.razlog === "izklopljeno" ? t("orkIzklopljeno") : r.razlog === "geslo" ? t("vaGeslo") : t("orkNapaka"));
-      }
-    } catch {
-      setSkatlaNapaka(t("orkNapaka"));
-    } finally {
-      setSkatlaZaposlena(false);
-    }
-  }
-
   const niNaVoljo = stanje && !stanje.naVoljo && stanje.razlogNiNaVoljo ? opisRazloga(stanje.razlogNiNaVoljo) : "";
-  const pripravljeni = stanje?.agenti.filter((a) => a.stanje === "pripravljen") ?? [];
-  const cakajoOrk = orkStanje?.naloge.filter((n) => cakaLastnika(stanjeIzFazeOrkestratorja(n.faza, n.nepreverjeno)) || n.odlozene.length > 0).length ?? 0;
-  const cakajoKl = stanje?.naloge.filter((n) => n.stanje === "caka" || n.stanje === "dodeljeno").length ?? 0;
-  const tecejoOrk = orkStanje?.naloge.filter((n) => !["koncano", "ustavljeno", "napaka"].includes(n.faza) && !n.nepreverjeno).length ?? 0;
-  const tecejoKl = stanje?.naloge.filter((n) => n.stanje === "tece" || n.stanje === "zaganja").length ?? 0;
-  const aktivneRutine = rutineStanje?.rutine.filter((r) => r.vklopljena).length ?? 0;
 
   return (
-    <section className="mt-5 flex flex-col gap-5">
-      {/* Vrh delovne mize po vzoru OpenBot / OpenDuet: pregled stanja + 4 zavihki */}
-      <div className="lina-kartica flex flex-col gap-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="text-sm text-[var(--color-moss)]">{t2("delPodnaslov")}</p>
-          <div role="tablist" className="flex flex-wrap gap-1.5">
-            {([
-              ["miza", t2("delZavihekMiza"), cakajoOrk + tecejoOrk],
-              ["rutine", t2("delZavihekRutine"), aktivneRutine],
-              ["agenti", t2("delZavihekAgenti"), cakajoKl + tecejoKl],
-              ["nastavitve", t2("delZavihekNastavitve"), 0],
-            ] as const).map(([id, napis, stevilo]) => {
-              const aktiven = zavihek === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={aktiven}
-                  onClick={() => setZavihek(id)}
-                  className={aktiven ? "rounded-full bg-[var(--color-signal)] px-3.5 py-1.5 text-sm font-medium text-[var(--color-on-ink)]" : "lina-gumb-majhen"}
-                >
-                  {napis}{stevilo > 0 ? ` (${stevilo})` : ""}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-          <button type="button" onClick={() => setZavihek(cakajoOrk === 0 && cakajoKl > 0 ? "agenti" : "miza")}
-            className="rounded-lg border border-[var(--color-rule)] px-3 py-2 text-left hover:border-[var(--aurora-1)]">
-            <div className="text-[var(--color-moss)]">{t2("delKpiCakaTebe")}</div>
-            <div className="text-base font-semibold text-[var(--color-ink)]">{cakajoOrk + cakajoKl}</div>
-          </button>
-          <button type="button" onClick={() => setZavihek("miza")}
-            className="rounded-lg border border-[var(--color-rule)] px-3 py-2 text-left hover:border-[var(--aurora-1)]">
-            <div className="text-[var(--color-moss)]">{t2("delKpiVTeku")}</div>
-            <div className="text-base font-semibold text-[var(--color-ink)]">{tecejoOrk + tecejoKl}</div>
-          </button>
-          <button type="button" onClick={() => setZavihek("rutine")}
-            className="rounded-lg border border-[var(--color-rule)] px-3 py-2 text-left hover:border-[var(--aurora-1)]">
-            <div className="text-[var(--color-moss)]">{t2("delKpiRutine")}</div>
-            <div className="text-base font-semibold text-[var(--color-ink)]">{aktivneRutine}</div>
-          </button>
-          <button type="button" onClick={() => setZavihek("agenti")}
-            className="rounded-lg border border-[var(--color-rule)] px-3 py-2 text-left hover:border-[var(--aurora-1)]">
-            <div className="text-[var(--color-moss)]">{t2("delKpiAgenti")}</div>
-            <div className="text-base font-semibold text-[var(--color-ink)]">{pripravljeni.length} / {stanje?.agenti.length ?? 0}</div>
-          </button>
-        </div>
-
-        {stanje && !stanje.geslo ? (
-          <div className="flex flex-col gap-2 rounded-xl border border-[var(--color-rule)] p-3">
-            <p className="text-sm text-[var(--color-signal)]">{t("rcBrezGesla")}</p>
-            <VnosGeslaLastnika onNastavljeno={osvezi} />
-          </div>
-        ) : null}
-
-        {(zavihek === "miza" || zavihek === "rutine") && (
+    <section className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="flex min-w-0 flex-col gap-5">
+        {/* naloga 63: obrazec gesla ni vec znotraj obrazca naloge (gnezden <form>: oddaja gesla je sprozila tudi »pripravi«) */}
+        <div className="lina-kartica flex flex-col gap-3">
+          <h3><Ikona ime="racunalnik" /> {t("rcNaslov")}</h3>
+          {stanje ? (() => {
+            const pripravljeni = stanje.agenti.filter((a) => a.stanje === "pripravljen");
+            const tecejo = stanje.naloge.filter((n) => n.stanje === "tece" || n.stanje === "zaganja").length;
+            const cakajo = stanje.naloge.filter((n) => n.stanje === "caka" || n.stanje === "dodeljeno").length;
+            const pregled = stanje.naloge.filter((n) => n.stanje === "nepopolno").length;
+            const enJezik = jezikVmesnika() === "en";
+            return (
+              <div className="flex flex-col gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)]/80 p-3">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
+                  <div className="rounded-lg border border-[var(--color-rule)] px-2.5 py-1.5">
+                    <div className="text-[var(--color-moss)]">{enJezik ? "Agents ready" : "Agenti pripravljeni"}</div>
+                    <div className="text-sm font-semibold text-[var(--color-ink)]">{pripravljeni.length} / {stanje.agenti.length}</div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--color-rule)] px-2.5 py-1.5">
+                    <div className="text-[var(--color-moss)]">{enJezik ? "Running" : "Tečejo"}</div>
+                    <div className="text-sm font-semibold text-[var(--color-ink)]">{tecejo}</div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--color-rule)] px-2.5 py-1.5">
+                    <div className="text-[var(--color-moss)]">{enJezik ? "Queued" : "Čakajo"}</div>
+                    <div className="text-sm font-semibold text-[var(--color-ink)]">{cakajo}</div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--color-rule)] px-2.5 py-1.5">
+                    <div className="text-[var(--color-moss)]">{enJezik ? "Needs review" : "Za pregled"}</div>
+                    <div className="text-sm font-semibold text-[var(--color-ink)]">{pregled}</div>
+                  </div>
+                </div>
+                {pripravljeni.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {pripravljeni.map((a) => (
+                      <span key={a.id} className="rounded-full border border-[var(--color-rule)] px-2.5 py-0.5 text-xs text-[var(--color-ink)]">
+                        {a.ime}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })() : null}
+          <p className="text-sm text-[var(--color-moss)]">{t("rcNamig")}</p>
+          {stanje && !stanje.geslo ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-sm text-[var(--color-signal)]">{t("rcBrezGesla")}</p>
+              <VnosGeslaLastnika onNastavljeno={osvezi} />
+            </div>
+          ) : null}
+          {niNaVoljo ? <p className="text-sm text-[var(--color-signal)]">{niNaVoljo}</p> : null}
           <form
-            className="flex flex-col gap-2 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)]/70 p-3"
+            className="flex flex-col gap-3"
             onSubmit={(e) => {
               e.preventDefault();
-              void zazeniSkatlo(!!razclenjenUrnik);
+              // oznaka gre v besedilo: lastnik jo vidi v predlogu, zgostitev jo pokrije
+              const b = najprejNacrt && !besedilo.trimStart().startsWith(OZNAKA_NACRTA) ? `${OZNAKA_NACRTA} ${besedilo.trimStart()}` : besedilo;
+              void ukaz({ ukaz: "pripravi", mapa, besedilo: b }).then((ok) => {
+                if (ok) setBesedilo("");
+              });
             }}
           >
-            <label htmlFor="lina-skatla" className="text-sm font-medium text-[var(--color-ink)]">{t2("delSkatlaNaslov")}</label>
-            <textarea
-              id="lina-skatla"
-              rows={2}
-              maxLength={4000}
-              value={skatlaCilj}
-              onChange={(e) => setSkatlaCilj(e.target.value)}
-              placeholder={t2("delSkatlaNamig")}
-              className={POLJE}
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--color-moss)]">
-                <span>
-                  {razclenjenUrnik
-                    ? `${t2("delSkatlaKotRutina")}${jezik === "en" ? razclenjenUrnik.opisEn : razclenjenUrnik.opisSl}`
-                    : t2("delSkatlaKotNaloga")}
-                </span>
-                {razclenjenUrnik ? (
-                  <label className="flex cursor-pointer items-center gap-1.5 text-[var(--color-ink)]">
-                    <input type="checkbox" className="h-3.5 w-3.5" checked={samoPovej} onChange={(e) => setSamoPovej(e.target.checked)} />
-                    <span>{t2("delSkatlaSamoPovej")}</span>
-                  </label>
-                ) : null}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {razclenjenUrnik ? (
-                  <button type="button" disabled={skatlaZaposlena || !skatlaCilj.trim()} className="lina-gumb-majhen"
-                    onClick={() => void zazeniSkatlo(false)}>
-                    {t2("delSkatlaZazeni")}
-                  </button>
-                ) : null}
-                <button type="submit" disabled={skatlaZaposlena || !skatlaCilj.trim()}
-                  className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
-                  {skatlaZaposlena ? t2("delSkatlaZaganja") : razclenjenUrnik ? t2("delSkatlaDodajRutino") : t2("delSkatlaZazeni")}
-                </button>
-              </div>
-            </div>
-            {skatlaNapaka ? <p role="alert" className="text-xs text-[var(--color-signal)]">{skatlaNapaka}</p> : null}
+          <label className="grid gap-1 text-sm">
+            {t("rcMapa")}
+            <input value={mapa} onChange={(e) => setMapa(e.target.value)} maxLength={512} spellCheck={false} autoComplete="off" className={POLJE} />
+          </label>
+          <label className="grid gap-1 text-sm">
+            {t("rcBesedilo")}
+            <textarea value={besedilo} onChange={(e) => setBesedilo(e.target.value)} maxLength={8000} rows={6} className={POLJE} />
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <input type="checkbox" className="h-4 w-4" checked={najprejNacrt} onChange={(e) => setNajprejNacrt(e.target.checked)} />
+            {t("rcNajprejNacrt")}
+          </label>
+          {napaka ? <p role="alert" className="text-sm text-[var(--color-signal)]">{napaka}</p> : null}
+          <button type="submit" disabled={zaposlen || !mapa.trim() || !besedilo.trim()} className="self-start rounded-full bg-[var(--color-signal)] px-5 py-2 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
+            {t("rcPripravi")}
+          </button>
           </form>
-        )}
+        </div>
+        <form
+          className="lina-kartica flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void ukaz({ ukaz: "mape", mape: mape.split("\n").map((m) => m.trim()).filter(Boolean) });
+          }}
+        >
+          <label className="grid gap-1 text-sm">
+            {t("rcMape")}
+            <textarea value={mape} onChange={(e) => setMape(e.target.value)} rows={3} spellCheck={false} className={POLJE} />
+          </label>
+          <button type="submit" disabled={zaposlen} className="lina-gumb-majhen self-start">{t("rcShraniMape")}</button>
+        </form>
+        {stanje ? <AgentiKartica stanje={stanje} zaposlen={zaposlen} onUkaz={ukaz} /> : null}
+        {stanje ? <VodjaKartica stanje={stanje} zaposlen={zaposlen} onUkaz={ukaz} /> : null}
+        <AgentPomocStikala />
+        <N8nKartica />
+        <GradnjeKartica />
+        <MojiRacunalnikiKartica />
       </div>
 
-      {zavihek === "miza" ? (
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <div className="flex min-w-0 flex-col gap-5">
-            <OrkestratorKartica
-              filter="cakajoce"
-              brezObrazca
-              zunanjeStanje={orkStanje}
-              onStanje={setOrkStanje}
-              naslov={t2("delCakaTebeNaslov")}
-              opis={t2("delCakaTebeOpis")}
-              praznoBesedilo={t2("delCakaTebePrazno")}
-            />
-            <VprasanjaAgentaKartica />
-          </div>
-          <div className="flex min-w-0 flex-col gap-5">
-            <OrkestratorKartica
-              filter="aktivnost"
-              brezObrazca
-              zunanjeStanje={orkStanje}
-              onStanje={setOrkStanje}
-              naslov={t2("delAktivnostNaslov")}
-            />
-          </div>
-        </div>
-      ) : null}
-
-      {zavihek === "rutine" ? (
-        <RutineKartica stanje={rutineStanje} zaposlen={rutZaposlen} napaka={rutNapaka} onUkaz={ukazRutinUi} />
-      ) : null}
-
-      {zavihek === "agenti" ? (
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <div className="flex min-w-0 flex-col gap-5">
-            <div className="lina-kartica flex flex-col gap-3">
-              <h3><Ikona ime="racunalnik" /> {t("rcNaslov")}</h3>
-              <p className="text-sm text-[var(--color-moss)]">{t("rcNamig")}</p>
-              {pripravljeni.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {pripravljeni.map((a) => (
-                    <span key={a.id} className="rounded-full border border-[var(--color-rule)] px-2.5 py-0.5 text-xs text-[var(--color-ink)]">
-                      {a.ime}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-              {niNaVoljo ? <p className="text-sm text-[var(--color-signal)]">{niNaVoljo}</p> : null}
-              <form
-                className="flex flex-col gap-3"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const b = najprejNacrt && !besedilo.trimStart().startsWith(OZNAKA_NACRTA) ? `${OZNAKA_NACRTA} ${besedilo.trimStart()}` : besedilo;
-                  void ukaz({ ukaz: "pripravi", mapa, besedilo: b }).then((ok) => {
-                    if (ok) setBesedilo("");
-                  });
-                }}
-              >
-                <label className="grid gap-1 text-sm">
-                  {t("rcMapa")}
-                  <input value={mapa} onChange={(e) => setMapa(e.target.value)} maxLength={512} spellCheck={false} autoComplete="off" className={POLJE} />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  {t("rcBesedilo")}
-                  <textarea value={besedilo} onChange={(e) => setBesedilo(e.target.value)} maxLength={8000} rows={5} className={POLJE} />
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 text-sm">
-                  <input type="checkbox" className="h-4 w-4" checked={najprejNacrt} onChange={(e) => setNajprejNacrt(e.target.checked)} />
-                  {t("rcNajprejNacrt")}
-                </label>
-                {napaka ? <p role="alert" className="text-sm text-[var(--color-signal)]">{napaka}</p> : null}
-                <button type="submit" disabled={zaposlen || !mapa.trim() || !besedilo.trim()} className="self-start rounded-full bg-[var(--color-signal)] px-5 py-2 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
-                  {t("rcPripravi")}
-                </button>
-              </form>
-            </div>
-            <form
-              className="lina-kartica flex flex-col gap-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void ukaz({ ukaz: "mape", mape: mape.split("\n").map((m) => m.trim()).filter(Boolean) });
-              }}
-            >
-              <label className="grid gap-1 text-sm">
-                {t("rcMape")}
-                <textarea value={mape} onChange={(e) => setMape(e.target.value)} rows={3} spellCheck={false} className={POLJE} />
-              </label>
-              <button type="submit" disabled={zaposlen} className="lina-gumb-majhen self-start">{t("rcShraniMape")}</button>
-            </form>
-            {stanje ? <AgentiKartica stanje={stanje} zaposlen={zaposlen} onUkaz={ukaz} /> : null}
-            {stanje ? <VodjaKartica stanje={stanje} zaposlen={zaposlen} onUkaz={ukaz} /> : null}
-          </div>
-          <div className="flex min-w-0 flex-col gap-5">
-            <VprasanjaAgentaKartica />
-            <div className="lina-kartica min-w-0">
-              <h3><Ikona ime="racunalnik" /> {t("rcSeznamNaslov")}</h3>
-              {!stanje || stanje.naloge.length === 0 ? (
-                <p className="mt-4 text-sm text-[var(--color-moss)]">{t("rcPrazno")}</p>
-              ) : (
-                <ul className="mt-2 divide-y divide-[var(--color-rule)]">
-                  {stanje.naloge.map((n) => (
-                    <NalogaVrstica key={n.id} n={n} zaposlen={zaposlen} onUkaz={ukaz} />
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {zavihek === "nastavitve" ? (
-        <div className="grid items-start gap-5 lg:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-5">
-            <AgentPomocStikala />
-            <SlackKartica />
-            <MojiRacunalnikiKartica />
-          </div>
-          <div className="flex min-w-0 flex-col gap-5">
-            <N8nKartica />
-            <GradnjeKartica />
-          </div>
-        </div>
-      ) : null}
+      <div className="flex min-w-0 flex-col gap-5">
+      <OrkestratorKartica />
+      <VprasanjaAgentaKartica />
+      <div className="lina-kartica min-w-0">
+        <h3><Ikona ime="racunalnik" /> {t("rcSeznamNaslov")}</h3>
+        {!stanje || stanje.naloge.length === 0 ? (
+          <p className="mt-4 text-sm text-[var(--color-moss)]">{t("rcPrazno")}</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-[var(--color-rule)]">
+            {stanje.naloge.map((n) => (
+              <NalogaVrstica key={n.id} n={n} zaposlen={zaposlen} onUkaz={ukaz} />
+            ))}
+          </ul>
+        )}
+      </div>
+      </div>
     </section>
   );
 }
@@ -1742,137 +1536,6 @@ function N8nKartica() {
           ) : null}
         </>
       ) : null}
-    </div>
-  );
-}
-
-/** Kartica ponavljajocih rutin in proaktivnih pregledov (po vzoru CopilotKit/OpenBot in OpenDuet). */
-export function RutineKartica({
-  stanje,
-  zaposlen,
-  napaka,
-  onUkaz,
-}: {
-  stanje: StanjeRutin | null;
-  zaposlen: boolean;
-  napaka: string;
-  onUkaz: (u: Record<string, unknown>) => Promise<boolean>;
-}) {
-  const en = jezikVmesnika() === "en";
-  const seznam: Rutina[] = stanje?.rutine ?? [];
-  return (
-    <div className="lina-kartica min-w-0">
-      <h2 className="text-base font-semibold text-[var(--color-ink)]"><Ikona ime="racunalnik" /> {t2("rutNaslov")}</h2>
-      <p className="text-sm text-[var(--color-moss)]">{t2("rutPodnaslov")}</p>
-      {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)]">{napaka}</p> : null}
-      {seznam.length === 0 ? (
-        <p className="mt-3 text-sm text-[var(--color-moss)]">{t2("rutPrazno")}</p>
-      ) : (
-        <ul className="mt-3 divide-y divide-[var(--color-rule)]">
-          {seznam.map((r) => (
-            <li key={r.id} className="flex flex-col gap-2 py-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-sm text-[var(--color-ink)]">{r.ime}</span>
-                <span className="rounded-full border border-[var(--color-rule)] px-2 py-0.5 text-xs text-[var(--color-moss)]">
-                  {en ? r.urnik.opisEn : r.urnik.opisSl}
-                </span>
-                <span className="rounded-full border border-[var(--color-rule)] px-2 py-0.5 text-xs text-[var(--color-ink)]">
-                  {r.samoPovej ? t2("rutSamoPovej") : t2("rutIzvedi")}
-                </span>
-                <span className="ml-auto text-xs text-[var(--color-moss)]">
-                  {r.vklopljena ? t2("rutVklopljena") : t2("rutPavza")}
-                </span>
-              </div>
-              <p className="whitespace-pre-wrap break-words text-xs text-[var(--color-moss)]">{r.navodilo}</p>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--color-moss)]">
-                <span>{t2("rutNaslednjiTek")} {datumInUra(new Date(r.naslednjiTek))}</span>
-                {r.zadnjiTek ? (
-                  <span>
-                    {t2("rutZadnjiTek")} {datumInUra(new Date(r.zadnjiTek.ob))} ·{" "}
-                    {r.zadnjiTek.izid === "uspeh" ? t2("rutStanjeUspeh") : r.zadnjiTek.izid === "tece" ? t2("rutStanjeTece") : t2("rutStanjeNapaka")}
-                    {r.zadnjiTek.nalogaId ? ` (${t2("rutOdpriNalogo")} ${r.zadnjiTek.nalogaId})` : ""}
-                  </span>
-                ) : null}
-              </div>
-              {r.zadnjiTek?.povzetek ? (
-                <p className="whitespace-pre-wrap break-words rounded-lg border border-[var(--color-rule)] p-2 text-xs text-[var(--color-ink)]">{r.zadnjiTek.povzetek}</p>
-              ) : null}
-              <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={zaposlen} className="lina-gumb-majhen"
-                  onClick={() => void onUkaz({ vrsta: "zazeni-zdaj", id: r.id })}>
-                  {t2("rutZazeni")}
-                </button>
-                <button type="button" disabled={zaposlen} className="lina-gumb-majhen"
-                  onClick={() => void onUkaz({ vrsta: "preklopi", id: r.id, vklopljena: !r.vklopljena })}>
-                  {r.vklopljena ? t2("rutPavziraj") : t2("rutVklopi")}
-                </button>
-                <button type="button" disabled={zaposlen} className="lina-gumb-majhen"
-                  onClick={() => void onUkaz({ vrsta: "izbrisi", id: r.id })}>
-                  {t2("rutIzbrisi")}
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-/** Slack: eno polje (Bot Token ali Webhook URL); poverilnica je sifrirana na strezniku in se v vmesniku nikoli ne prikaze. */
-export function SlackKartica() {
-  const [stanje, setStanje] = useState<{ povezan: boolean; nacin: "bot" | "webhook" | null; ekipa: string | null } | null>(null);
-  const [vnos, setVnos] = useState("");
-  const [napaka, setNapaka] = useState("");
-  const [zaposlen, setZaposlen] = useState(false);
-  useEffect(() => {
-    void stanjeSlackFn().then(setStanje).catch(() => undefined);
-  }, []);
-  async function poveži() {
-    setNapaka("");
-    setZaposlen(true);
-    try {
-      setStanje(await poveziSlackFn({ data: { vnos } }));
-      setVnos("");
-    } catch (e) {
-      setNapaka(e instanceof Error && e.message ? e.message : t2("slkNapaka"));
-    } finally {
-      setZaposlen(false);
-    }
-  }
-  async function pozabi() {
-    setZaposlen(true);
-    try {
-      setStanje(await pozabiSlackFn());
-    } catch {
-      setNapaka(t2("slkNapaka"));
-    } finally {
-      setZaposlen(false);
-    }
-  }
-  return (
-    <div className="lina-kartica min-w-0">
-      <h3><Ikona ime="racunalnik" /> {t2("slkNaslov")}</h3>
-      <p className="text-sm text-[var(--color-moss)]">{t2("slkOpis")}</p>
-      {stanje?.povezan ? (
-        <div className="mt-3 flex flex-col gap-2">
-          <p className="text-sm text-[var(--color-ink)]">
-            {t2("slkPovezan")} · {stanje.nacin === "bot" ? t2("slkNacinBot") : t2("slkNacinWebhook")}{stanje.ekipa ? ` · ${stanje.ekipa}` : ""}
-          </p>
-          <button type="button" disabled={zaposlen} className="lina-gumb-majhen self-start" onClick={() => void pozabi()}>{t2("slkPozabiGumb")}</button>
-        </div>
-      ) : (
-        <div className="mt-3 flex flex-col gap-2">
-          <label className="grid gap-1 text-sm" htmlFor="slack-vnos">
-            {t2("slkNiPovezan")}
-            <input id="slack-vnos" type="password" autoComplete="off" spellCheck={false} value={vnos} onChange={(e) => setVnos(e.target.value)} maxLength={300} placeholder={t2("slkNamig")} className={POLJE} />
-          </label>
-          <button type="button" disabled={zaposlen || !vnos.trim()} className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] self-start disabled:opacity-50" onClick={() => void poveži()}>
-            {zaposlen ? t2("slkPovezujem") : t2("slkPoveziGumb")}
-          </button>
-        </div>
-      )}
-      {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)]">{napaka}</p> : null}
     </div>
   );
 }
