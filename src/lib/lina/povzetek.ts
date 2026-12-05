@@ -139,7 +139,7 @@ export function uvodKlica(
   podjetje = "",
   zdaj: Date = new Date(),
 ): string {
-  return jeOsebna(pravila) ? osebniDeli(pravila.pozdrav, pravila.imeLastnika ?? "", odsotnostStavek(pravila, zdaj), pravila.imeLastnikaTozilnik ?? "", pravila.snemanjeVklop === true /* s snemanjem »snema in zapisuje« */).join(" ") : predstavitevKlica(pravila.pozdrav, podjetje, pravila);
+  return jeOsebna(pravila) ? osebniDeli(pravila.pozdrav, pravila.imeLastnika ?? "", odsotnostStavek(pravila, zdaj), pravila.imeLastnikaTozilnik ?? "").join(" ") : predstavitevKlica(pravila.pozdrav, podjetje, pravila);
 }
 
 /** Razkritje spredaj, ce prva replika ni bila prazen pozdrav. Vprasanja ne doda. */

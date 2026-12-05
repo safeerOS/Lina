@@ -179,8 +179,7 @@ function stavki(text: string): string[] {
   return parts.filter(Boolean);
 }
 
-// tisocice z locilom (1.500, 12 000) in decimalke
-const ZNESEK_STEVILKA = "(?:\\d{1,3}(?:[. ]\\d{3})+(?:,\\d{1,2})?|\\d{1,8}(?:[.,]\\d{1,2})?)";
+const ZNESEK_STEVILKA = "\\d{1,8}(?:[.,]\\d{1,2})?";
 const ZNESEK_VALUTA =
   "(?:€|£|\\$|eur\\b|evro\\w*|evre\\b|euro\\b|euros\\b|eura\\b|evrck\\w*|cent\\w*|usd\\b|dolar\\w*|chf\\b|gbp\\b|kuna\\b|kun\\b|kune\\b)";
 

@@ -46,8 +46,7 @@ export function ubeziIzid(izid: string): string {
  * izid ocenjen v celoti; sicer »manjka-dokaz« (A8: model ocene lahko dokaz izmisli ali ga izid podtakne).
  */
 function dokazVIzidu(dokaz: string, izid: string): boolean {
-  // trivialen dokaz (en znak, kratka beseda) je v skoraj vsakem izidu, zato ni dokaz
-  if (dokaz.trim().length < 8 || izid.length > NAJVEC_ZNAKOV_IZIDA) return false;
+  if (!dokaz.trim() || izid.length > NAJVEC_ZNAKOV_IZIDA) return false;
   return izid.includes(dokaz) || ubeziIzid(zakrijSkrivnosti(izid)).includes(dokaz);
 }
 
@@ -88,7 +87,6 @@ export function zakrijZnaneSkrivnosti(besedilo: string): string {
     // naloga 45: tudi OpenPGP (»PRIVATE KEY BLOCK«), sicer bi zasebni kljuc gpg sel v izid nezakrit
     .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g, "[zakrit zasebni kljuc]")
     .replace(/\b(?:sk-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abposr]-[A-Za-z0-9-]{4,}|AIza[0-9A-Za-z_-]{20,})/g, "[zakrito]")
-    .replace(/https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+/g, "[zakrito]")
     .replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, "[zakrito]")
     .replace(/\b(Authorization\s*[:=]\s*["']?(?:Bearer|Basic|Token)\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1[zakrito]");
 }

@@ -39,8 +39,7 @@ private fun jsonDolzina(cp: Int): Int = when {
 
 /** Majhen zapisek ostane nespremenjen; velik ziv gre v dele; velik nagrobnik postane navaden nagrobnik brez besedila. */
 fun razrezi(z: Zapisek): List<Zapisek> {
-    // +1 kot v poslji (SafeerZapiski), sicer zapisek na meji ni ne razrezan ne poslan
-    if (zapiskiVJson(listOf(z)).length + 1 <= CEZ_BINDER_NAJVEC_JSON) return listOf(z)
+    if (zapiskiVJson(listOf(z)).length <= CEZ_BINDER_NAJVEC_JSON) return listOf(z)
     if (z.izbrisan) return listOf(z.copy(besedilo = ""))
     val deli = mutableListOf<String>()
     val sb = StringBuilder()

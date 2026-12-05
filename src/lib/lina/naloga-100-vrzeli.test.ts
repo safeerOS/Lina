@@ -258,7 +258,7 @@ test("svetovalec: vprasanje o napravi so vsa vprasanja v50-v57 (SL, EN); ukaz za
 
 test("svetovalec: »Popravi kodo Line na računalniku« z neobstojeco mapo se vprasa po poti (SL)", async () => {
   const e = await pripravi("sl", () => "[[claude-code: /home/nekdo/lina-racunalnik-n100 | Popravi stran nastavitev.]]");
-  const z = await asistentPogovor("Popravi kodo Line na računalniku z agentom Claude Code.", e.token, e.dir);
+  const z = await asistentPogovor("Popravi kodo Line na računalniku.", e.token, e.dir);
   assert.match(zadnji(z), /Naloge nisem pripravila: mape »\/home\/nekdo\/lina-racunalnik-n100« na tem računalniku ni/);
 });
 

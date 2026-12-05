@@ -31,13 +31,12 @@ afterEach(() => {
 });
 
 describe("R4-13: razlicica openline/android", () => {
-  it("versionName se ujema z razlicico lupine, versionCode je celo stevilo (>= 218)", () => {
+  it("versionName je razlicica lupine (0.2.15), versionCode 218 kot telefon v nalogi 82", () => {
     const gradle = readFileSync(path.join(KOREN, "openline/android/app/build.gradle.kts"), "utf8");
     const lupina = JSON.parse(readFileSync(path.join(KOREN, "lupina/package.json"), "utf8")) as { version: string };
     assert.equal(gradle.match(/versionName = "([^"]+)"/)?.[1], lupina.version);
-    assert.match(lupina.version, /^\d+\.\d+\.\d+$/);
-    const vc = Number(gradle.match(/versionCode = (\d+)/)?.[1]);
-    assert.ok(Number.isInteger(vc) && vc >= 218, `versionCode=${vc}`);
+    assert.equal(lupina.version, "0.2.15");
+    assert.equal(gradle.match(/versionCode = (\d+)/)?.[1], "218");
   });
 });
 

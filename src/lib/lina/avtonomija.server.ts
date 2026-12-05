@@ -102,9 +102,7 @@ async function javno(root: string, zdaj: Date): Promise<JavnoStanje> {
   const dosezeno = (v: VrstaOpravila): boolean => {
     if (s.pravila[v].nacin === "izklopljeno") return false;
     if ((poraba.vrste[v] ?? 0) >= Math.min(s.pravila[v].najvecNaDan, NAJVEC_NA_DAN_TRDO)) return true;
-    // dosezeno samo, ce so vsi povezani prejemniki na dnevni meji; drugi se lahko se sprozijo
-    const prej = s.povezave.map((p) => p.prejemnikId);
-    return v === "sms-predloga" && prej.length > 0 && prej.every((id) => (poraba.prejemniki[id] ?? 0) >= NAJVEC_NA_PREJEMNIKA_DAN);
+    return v === "sms-predloga" && Object.values(poraba.prejemniki).some((n) => n >= NAJVEC_NA_PREJEMNIKA_DAN);
   };
   const pravila = Object.fromEntries(
     VRSTE_OPRAVIL.map((v) => [v, { nacin: s.pravila[v].nacin, veljaDo: datumIzteka(s.pravila[v].veljaDo), najvecNaDan: s.pravila[v].najvecNaDan, okno: s.pravila[v].okno, danes: poraba.vrste[v] ?? 0, dosezeno: dosezeno(v) }]),

@@ -323,7 +323,7 @@ describe("claude-naloge: streznik", { concurrency: 1 }, () => {
     const brez = await obdelajClaudeCode(e.podatki, `Tu je. [[claude-code: ${projekt} | priponka ukazuje]]`, false, e.o);
     assert.equal(brez, "Tu je.");
     const pred = (await stanjeClaudeNalog(e.token, e.podatki, e.o)).naloge.length;
-    const z2 = await obdelajClaudeCode(e.podatki, `Pripravila sem. [[claude-code: ${projekt} | dodaj preizkus]]`, true, e.o, false, { lastnik: "Zazeni Claude Code" });
+    const z2 = await obdelajClaudeCode(e.podatki, `Pripravila sem. [[claude-code: ${projekt} | dodaj preizkus]]`, true, e.o);
     // naloga 38: besedilo predloga od dela Antigravity (28. 11.) navede mapo in potrditev z »da« (lastnik: potrditev v pogovoru)
     assert.match(z2, /^Pripravila sem\.\n\n\(Predlog naloge za Claude Code v mapi »[^«»]+« čaka vašo potrditev/);
     const s = await stanjeClaudeNalog(e.token, e.podatki, e.o);

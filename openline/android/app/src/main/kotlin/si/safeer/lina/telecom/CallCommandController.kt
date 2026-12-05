@@ -49,7 +49,6 @@ class CallCommandController(context: Context) {
                 CallAudioBridge.onCallEnded(command.callId)
                 GatewayRuntime.notifyCallEnded(command.callId)
             }
-            UtisanMikrofon.odutisajObPrevzemu(appContext, command.callId)
         }
         if (remote) execute(command) else perform(command)
     } catch (_: SecurityException) {
@@ -93,15 +92,10 @@ class CallCommandController(context: Context) {
             lineAllowed = LinaLine.allowed(appContext, ringing),
         )
         if (!answer.allowed) return Result(false, answer.reason)
-        // Opozorilo ob prvem zagonu (24. 11. 2026): isto varovalo kot prevzem po casu zvonjenja.
-        if (!si.safeer.lina.config.OpozoriloShramba(appContext).smeSprejematiKlice()) return Result(false, "first_run_warning")
         if (!LinaCallGate.beginAnswer(command.callId)) return Result(false, "call_controlled_locally")
 
         val result = try {
-            if (LinaCallGate.isManual(command.callId)) Result(false, "call_controlled_locally") else {
-                UtisanMikrofon.utisaj(appContext, "mikrofon telefona utisan za oddaljeni Linin ANSWER ${command.callId}")
-                perform(command)
-            }
+            if (LinaCallGate.isManual(command.callId)) Result(false, "call_controlled_locally") else perform(command)
         } catch (error: Exception) {
             LinaCallGate.finishAnswer(command.callId, success = false)
             throw error

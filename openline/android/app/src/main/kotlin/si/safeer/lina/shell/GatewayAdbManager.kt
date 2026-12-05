@@ -5,7 +5,6 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import si.safeer.lina.protocol.AdbKeyBlob
-import si.safeer.lina.protocol.AdbTlsIdentity
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
@@ -36,30 +35,17 @@ class GatewayAdbManager private constructor(context: Context) : AbsAdbConnection
     private val certFile = File(dir, "adbkey.crt")
     private val privateKey: PrivateKey
     private val certificate: Certificate
-    private val tlsReset: Boolean
 
     init {
         api = Build.VERSION.SDK_INT
         if (!certFile.exists() || (!encFile.exists() && !keyFile.exists())) generate()
-        // ovojni kljuc izgubljen (prenos naprave, Keystore): sifrograma ni mogoce odpreti, ustvari nov par
-        val pkcs8 = runCatching { readPkcs8() }.getOrElse { encFile.delete(); keyFile.delete(); generate(); readPkcs8() }
-        privateKey = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(pkcs8))
+        privateKey = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(readPkcs8()))
         certificate = certFile.inputStream().use { CertificateFactory.getInstance("X.509").generateCertificate(it) }
-        // Naloga 93: libadb predpomni SSLContext prvega kljuca v procesu; nov primerek (po forget) mora TLS dati SVOJ kljuc,
-        // sicer adbd vpise novega (PeerInfo), povezava pa predstavi starega (CERTIFICATE_UNKNOWN). Glej AdbTlsIdentity.
-        tlsReset = AdbTlsIdentity.resetCachedContext(AbsAdbConnectionManager::class.java.classLoader)
     }
-
-    /** Kljuc je bil v tem procesu zamenjan, predpomnilnika knjiznice pa ni bilo mogoce pozabiti: najprej zapri Lino. */
-    fun mustRestartBeforePairing(): Boolean = AdbTlsIdentity.mustRestartBeforePairing(keyRotatedInProcess, tlsReset)
 
     override fun getPrivateKey(): PrivateKey = privateKey
 
     override fun getCertificate(): Certificate = certificate
-
-    /** Naloga 93: isti kljuc za kratko sondo zdravja (TajnicaZdravje), ki drzane seje ne odpre in ne zapre. */
-    fun kljuc(): PrivateKey = privateKey
-    fun certifikat(): Certificate = certificate
 
     /** Javni kljuc v obliki vrstice iz adb_keys. Brisanje te datoteke iz lupine ne deluje. */
     fun adbPublicKeyLine(): String {
@@ -122,10 +108,6 @@ class GatewayAdbManager private constructor(context: Context) : AbsAdbConnection
         @Volatile
         private var instance: GatewayAdbManager? = null
 
-        /** forget() je v tem procesu ze zamenjal kljuc (naloga 93). */
-        @Volatile
-        private var keyRotatedInProcess = false
-
         fun get(context: Context): GatewayAdbManager =
             instance ?: synchronized(this) {
                 instance ?: GatewayAdbManager(context.applicationContext).also { instance = it }
@@ -133,16 +115,11 @@ class GatewayAdbManager private constructor(context: Context) : AbsAdbConnection
 
         /** Pozabi kljuc v pomnilniku, na disku in v Keystore. Naslednji get() ustvari nov par. */
         fun forget(context: Context) {
-            // NALOGA-101c (CodeRabbit CT12, slepi pregled ADB 3): brisanje pod isto kljucavnico kot get(); sicer vzporedni get() (sonda
-            // zdravja) ustvari nov par, ovit s kljucem Keystore, ki ga ta forget nato izbrise - po ponovnem zagonu identiteta ADB ne dela.
-            synchronized(this) {
-                instance = null
-                keyRotatedInProcess = true
-                File(context.applicationContext.filesDir, "adb").deleteRecursively()
-                runCatching {
-                    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-                    if (store.containsAlias(WRAP_ALIAS)) store.deleteEntry(WRAP_ALIAS)
-                }
+            synchronized(this) { instance = null }
+            File(context.applicationContext.filesDir, "adb").deleteRecursively()
+            runCatching {
+                val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                if (store.containsAlias(WRAP_ALIAS)) store.deleteEntry(WRAP_ALIAS)
             }
         }
     }

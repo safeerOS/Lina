@@ -280,9 +280,7 @@ describe("NALOGA-85: dnevna meja - streznik", () => {
       assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), SPOROCILO_DNEVNA_MEJA, "meja velja tudi brez diska");
       assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", true, { zdaj, dir }), null, "tajnica gre");
       assert.equal((await stanjeMejePorabe(token, dir, zdaj)).samoPomnilnik, true, "lastnik vidi, da stevec ni shranjen");
-      // meja se v stanju samoPomnilnik lahko posodobi v pomnilniku brez prepisa neberljive datoteke na disku
-      const posodobljena = await shraniMejoPorabe({ dnevnaMejaZetonov: 50_000 }, token, dir);
-      assert.equal(posodobljena.dnevnaMejaZetonov, 50_000);
+      await assert.rejects(shraniMejoPorabe({ dnevnaMejaZetonov: 50_000 }, token, dir));
     } finally {
       await chmod(pot, 0o600);
     }

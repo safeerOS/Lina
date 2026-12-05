@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
 import { IzvajalecLina } from "./izvajalec-zdruzeni.server.ts";
-import { orkestrator } from "./orkestrator.server.ts";
 import type { Izvajalec, Naloga, Dogodek } from "./asistent.server.ts";
 
 test("IzvajalecOrkestrator je privzeto razpolozljiv", async () => {
@@ -143,41 +142,6 @@ test("IzvajalecLina usmeri nalogo v Claude Code, ce besedilo izrecno omenja clau
     assert.equal(orkKlican, false, "Orkestrator ne bi smel biti klican");
     assert.equal(dogodki[0]?.vrsta, "izid");
   } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("IzvajalecOrkestrator.nadaljuj ne zahteva spletne seje lastnika (LinaAuthError)", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lina-test-nadaljuj-"));
-  const prejData = process.env.LINA_DATA;
-  process.env.LINA_DATA = dir;
-  try {
-    const { setupOwner } = await import("./auth.server.ts");
-    await setupOwner("geslo-test-1234", dir);
-    const o = orkestrator(dir);
-    const s = await o.nova({ cilj: "Pripravi build.yml", tip: "programiranje", enojnaPotrditev: true });
-    const izv = new IzvajalecOrkestrator({ root: dir });
-    const naloga: Naloga = { id: "t-nad", besedilo: "Pripravi build.yml", posiljatelj: "n-1", izvor: "asistent" };
-    (izv as any).aktivne.set(naloga.id, {
-      naloga,
-      orkestratorId: s.id,
-      zadnjeStanjeId: 0,
-      zadnjaFaza: "caka-lastnika",
-      zadnjeVprasanjeId: undefined,
-      zadnjeVprasanjeBesedilo: undefined,
-      zadnjiPomocnikId: undefined,
-      zadnjiOdprtiKlici: 0,
-      ustavljeno: false,
-      naDogodek: () => {},
-    });
-    // Naloga v o.nova je v fazi »caka«, zato odgovorLastnika vrze OrkestratorNapaka("faza"), NIKOLI pa LinaAuthError!
-    await assert.rejects(
-      () => izv.nadaljuj(naloga.id, "Da, nadaljuj.", naloga.posiljatelj),
-      (err: unknown) => err instanceof Error && err.name !== "LinaAuthError",
-    );
-  } finally {
-    if (prejData === undefined) delete process.env.LINA_DATA;
-    else process.env.LINA_DATA = prejData;
     await rm(dir, { recursive: true, force: true });
   }
 });

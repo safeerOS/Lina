@@ -15,7 +15,7 @@ import { najvecObratovAgentov } from "./varovala-agentov.server.ts";
 import { spawn } from "node:child_process";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { constants, accessSync, existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, readlink, realpath, rmdir, statfs, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, readlink, realpath, statfs, writeFile } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -1035,14 +1035,7 @@ async function preberiDatotekoNaloge(
       if (nacin === "preveri") return { besedilo: "", cas: st.mtime.toISOString() };
       const buf = Buffer.alloc(Math.min(st.size, meja));
       const { bytesRead } = await ds.read(buf, 0, buf.length, 0);
-      // rez ne sme razpoloviti znaka UTF-8 (sicer U+FFFD na koncu porocila)
-      let n = bytesRead;
-      if (n === meja) {
-        let k = n;
-        while (k > 0 && (buf[k - 1] & 0xc0) === 0x80) k--;
-        if (k > 0 && buf[k - 1] >= 0xc0 && n - k + 1 < (buf[k - 1] >= 0xf0 ? 4 : buf[k - 1] >= 0xe0 ? 3 : 2)) n = k - 1;
-      }
-      return { besedilo: buf.subarray(0, n).toString("utf8"), cas: st.mtime.toISOString() };
+      return { besedilo: buf.subarray(0, bytesRead).toString("utf8"), cas: st.mtime.toISOString() };
     } finally {
       await ds.close();
     }
@@ -1373,9 +1366,6 @@ async function zazeniZapis(root: string, s: Stanje, z: ZapisNaloge, o: Odvisnost
     z.stanje = "dodeljeno";
     z.razlog = "zaveza";
     await zapisi(root, s);
-    // naslednji zagon mapo naloge ustvari znova (sicer mkdir vrze »naloga-obstaja«); samo nasa NALOGA.md in prazna mapa, brez rekurzije
-    await unlink(path.join(mapaNaloge, DATOTEKA_NALOGE)).catch(() => undefined);
-    await rmdir(mapaNaloge).catch(() => undefined);
     return;
   }
   try {
@@ -1437,11 +1427,9 @@ export async function izidNalogePomocnika(dir: string | undefined, id: string): 
   const root = resolveDataDir(dir);
   const z = (await preberi(root)).naloge.find((n) => n.id === id);
   if (!z) return null;
-  // potekel predlog se na disk zapise sele ob naslednjem ustvarjanju naloge - tu ga izracunamo sproti (kot javno())
-  const stanje = z.stanje === "caka" && jePotekel(z, new Date()) ? "poteklo" : z.stanje;
-  const koncano = ["koncano", "nepopolno", "odklonjeno", "poteklo", "napaka", "preklicano"].includes(stanje);
+  const koncano = ["koncano", "nepopolno", "odklonjeno", "poteklo", "napaka", "preklicano"].includes(z.stanje);
   const p = koncano ? await preberiPorocilo(root, z).catch(() => null) : null;
-  return { koncano, stanje, porocilo: p?.besedilo ?? null };
+  return { koncano, stanje: z.stanje, porocilo: p?.besedilo ?? null };
 }
 
 // ------------------------------------------------------------------ Lina kot vodja: pregled in zdruzitev dela vec agentov
@@ -2403,13 +2391,13 @@ export async function ukazClaudeNalog(token: string | null, ukaz: unknown, dir?:
 }
 
 /** Preklic dodeljene ali zamujene naloge (tekoce naloge Lina ne ustavi: terminal zapre lastnik). */
-async function preklici(root: string, id: unknown, tudiPredlog = false): Promise<void> {
+async function preklici(root: string, id: unknown): Promise<void> {
   if (!jeIdNaloge(id)) throw new ClaudeNalogaNapaka("ni-najdeno");
   await vVrsti(root, async () => {
     const s = await preberi(root);
     // naloga 59 (P2): tekoco nalogo v ozadju (ni terminala, ki bi ga lastnik zaprl) preklic ustavi
     const ozadje = (n: ZapisNaloge) => (n.stanje === "tece" || n.stanje === "zaganja") && OPIS_AGENTOV[n.agent ?? "claude"]?.ozadje === true;
-    const z = s.naloge.find((n) => n.id === id && (n.stanje === "dodeljeno" || n.stanje === "zamujeno" || ozadje(n) || (tudiPredlog && n.stanje === "caka")));
+    const z = s.naloge.find((n) => n.id === id && (n.stanje === "dodeljeno" || n.stanje === "zamujeno" || ozadje(n)));
     if (!z) throw new ClaudeNalogaNapaka("ni-najdeno");
     if (ozadje(z)) ustaviGrokVOzadju(root, z.id);
     z.stanje = "preklicano";
@@ -2442,8 +2430,6 @@ export async function telefonStanjeNalog(dir?: string, o: Odvisnosti = {}, zdaj 
   return {
     agenti: j.agenti.map(({ id, ime, stanje, vklopljen, zacetniPoziv, kanal }) => ({ id, ime, stanje, vklopljen, zacetniPoziv, kanal })),
     naloge: j.naloge.slice(0, 30).map(({ porocilo: _p, zgostitev: _z, ...n }) => n),
-    // dovoljene mape za izbiro na telefonu (tudi ob prazni vrsti)
-    mape: j.mape,
   };
 }
 
@@ -2461,6 +2447,5 @@ export async function telefonDodeli(
 }
 
 export async function telefonPreklici(dir: string | undefined, id: unknown, _o: Odvisnosti = {}): Promise<void> {
-  // telefon lahko preklice tudi svoj predlog, ki se caka potrditev (samodejno=false)
-  await preklici(resolveDataDir(dir), id, true);
+  await preklici(resolveDataDir(dir), id);
 }

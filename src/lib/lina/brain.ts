@@ -145,8 +145,7 @@ function captureName(text: string): string | null {
 function captureOutside(text: string, table: Record<string, string>): string | null {
   const folded = fold(text);
   for (const [key, label] of Object.entries(table)) {
-    // samo na zacetku besede: »izbor«, »zbornica« niso »bor«
-    if (new RegExp(`(?<![a-z])${key}`).test(folded)) return label;
+    if (folded.includes(key)) return label;
   }
   return null;
 }
@@ -161,8 +160,6 @@ export function odgovorNaPotrditev(text: string): "da" | "ne" | null {
   const kljuc = fold(text).replace(/[.!?,;:]+/g, " ").replace(/\s+/g, " ").trim();
   if (!kljuc) return null;
   if (/^(ne|ni|nikakor)\b|\b(ne potrjujem|ne drzi|ni tako|ni prav|ni res|narobe|napacno|ne strinjam)\b/.test(kljuc)) return "ne";
-  // prosnja za ponovitev (»lahko ponovite?«) ni potrditev
-  if (/\b(ponovi|ponovite|ponovili|se enkrat|ne razumem|kaj ste rekli)\b/.test(kljuc)) return null;
   if (/^(da|ja|jap|seveda|tocno|drzi|velja|prav|ok|okej|lahko|v redu|tako je|potrjujem|potrdim|se strinjam|strinjam se)\b/.test(kljuc)) return "da";
   if (/\b(potrjujem|potrdim|drzi|tako je|v redu|se strinjam|strinjam se)\b/.test(kljuc)) return "da";
   return null;
@@ -219,8 +216,7 @@ export function absorbUtterance(
   const phone = poisciTelefon(omejen);
   if (phone && !prior.phone) next.phone = phone;
 
-  // meja stevila: 1500 ne sme postati 500
-  const qty = omejen.match(/(?<!\d)(\d+)\s*(?:kos|kose|kosov|miz[ae]?)/i);
+  const qty = omejen.match(/(\d{1,3})\s*(?:kos|kose|kosov|miz[ae]?)/i);
   if (qty) next.quantity = Number(qty[1]);
   else {
     const kolicina = zajemiKolicino(omejen, catalog, Boolean(moznosti.kolicinaVprasana));
@@ -246,8 +242,7 @@ export function absorbUtterance(
     if (byKind.length === 1) next.requestedProduct = byKind[0].name;
   }
   const outsideProduct = captureOutside(omejen, OUTSIDE_PRODUCTS);
-  // izdelek iz kataloga ima prednost pred besedo zunaj kataloga (»Stol Klasik« ni »Stol«)
-  if (outsideProduct && !namedProduct) next.requestedProduct = outsideProduct;
+  if (outsideProduct) next.requestedProduct = outsideProduct;
 
   const materials = [...catalog.materials].sort((a, b) => b.name.length - a.name.length);
   const namedMaterial = materials.find((item) => mentioned(omejen, item.name));

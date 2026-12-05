@@ -49,7 +49,7 @@ test("pregled 0213 B1: obicajen odgovor brez trditve ostane nespremenjen do bajt
 test("pregled 0213 B2: neobstojeca mapa iz modela s skritimi znaki (U+202E) se lastniku ne izpise", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "lina-b2-"));
   const mapa = `/nikjer/racun${z(0x202e)}fdp.exe`;
-  const r = await obdelajClaudeCode(root, `[[claude-code: ${mapa} | popravi]]`, true, {}, false, { lastnik: "Zazeni Claude Code" });
+  const r = await obdelajClaudeCode(root, `[[claude-code: ${mapa} | popravi]]`, true);
   assert.ok(!r.includes(z(0x202e)), "znak za smer besedila ne sme v sporocilo lastniku");
   assert.match(r, /skritimi znaki/);
 });

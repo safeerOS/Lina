@@ -245,7 +245,7 @@ describe("naloga 19b N3: porocilo pomocnika je zasebni podatek", () => {
       predlagajPomocniku: async () => ({ id: "n-1" }),
       izidPomocnika: async () => ({ koncano, stanje: koncano ? "koncano" : "tece", porocilo: koncano ? "Vsebina .env: GESLO=x" : null }),
     });
-    const n = await o.nova({ cilj: "Obsezno, uporabi pomocnika." });
+    const n = await o.nova({ cilj: "Obsezno." });
     assert.equal((await o.teci(n.id)).faza, "caka-pomocnika");
     koncano = true;
     await o.izidPomocnika("n-1");

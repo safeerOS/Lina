@@ -379,8 +379,7 @@ export class LiveMost {
     this.cas0 = this.ura();
     this.zadnjeOsvezevanje = this.cas0;
     this.odv.zasedenost.osvezi(this.callSid);
-    // napaka zapisnika v tiku ne sme podreti procesa (vsi klici)
-    this.tikCasovnik = setInterval(() => void this.tik().catch(() => this.dnevnik("tik-napaka")), this.odv.tikMs ?? 500);
+    this.tikCasovnik = setInterval(() => void this.tik(), this.odv.tikMs ?? 500);
     this.tikCasovnik.unref?.();
     void this.zacni();
   }
@@ -859,8 +858,7 @@ export class LiveMost {
 
   /** Dovoljen stavek (opozorilo o izteku), ki ga model izreka dobesedno: iz preverbe se odstrani, ostalo se preveri. */
   private brezDovoljenih(besedilo: string): string {
-    // vzorec je brez sumnikov: isce se po besedilu brez sumnikov (locila ostanejo)
-    let ostanek = besedilo.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    let ostanek = besedilo;
     const norm = normaliziraj(besedilo);
     for (const stavek of this.dovoljeni) {
       const ns = normaliziraj(stavek);
@@ -1070,7 +1068,7 @@ export class LiveMost {
       if (klicateljGovori && ostane > 8_000) return;
       this.opozorjen = true;
       this.potekPo = zdaj + NAJVEC_ZAMIKA_SLOVA_MS;
-      const r = await this.odv.zapisnik.cas(this.callSid, "opozorilo").catch(() => null); // napaka zapisa: brez opozorila
+      const r = await this.odv.zapisnik.cas(this.callSid, "opozorilo");
       if (r && !this.konec && !this.slovoVTeku) {
         // Opozorilo izreka model po nalogi kode: zapora vprasanja (tudi iz se nezakljucenega izreka) ga ne sme zamenjati.
         // obratModela = false: zakljucek izreka NE sme sprociti varovalke vprasanja (ta bi zamenjala opozorilo); stanje vprasanja se pocisti po zakljucku (CodeRabbit 97b).
@@ -1087,11 +1085,7 @@ export class LiveMost {
       // Slovo ob izteku: ne sredi stavka klicatelja (najvec 5 s zamika), nato stalni posnetek in konec; modela ni vec.
       if (klicateljGovori && zdaj < this.potekPo + NAJVEC_ZAMIKA_SLOVA_MS) return;
       this.slovoVTeku = true;
-      // napaka ali zastoj zapisa ne sme pustiti klica odprtega: najvec 3 s, nato konec brez slova
-      const r = await Promise.race([
-        this.odv.zapisnik.cas(this.callSid, "potek").catch(() => null),
-        new Promise<null>((res) => setTimeout(() => res(null), 3_000).unref?.()),
-      ]);
+      const r = await this.odv.zapisnik.cas(this.callSid, "potek");
       this.live?.zapri();
       this.live = null;
       this.clear();
