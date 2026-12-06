@@ -37,10 +37,13 @@ class DomovPogled(
     private val stevec: TextView = a.findViewById(R.id.homeTodayCount)
 
     /**
-     * Hitri gumbi na Domovu (en skupni gradnik); Racunalnik in Priprava nista glavna gumba. Brez »Pogovor«: Domov ima ze velik gumb
-     * »Pogovor z Lino« (lastnik 22. 11. 2026: »zakaj je na domacem zaslonu 2 krat gumb pogovor«).
+     * Hitri gumbi na Domovu (en skupni gradnik): ko je telefon seznanjen z racunalnikom (OpenClaw companion-node vzorec),
+     * pokaze tudi hiter 1-klik gumb za Racunalnik / orkestrator neposredno z domacega zaslona.
      */
-    private val hitri = listOf(PloscaDomov.KLICI, PloscaDomov.POVZETEK, PloscaDomov.ZAPISKI)
+    private var zadnjiSeznanjen: Boolean? = null
+    private fun hitriGumbi(seznanjen: Boolean): List<PloscaDomov> =
+        if (seznanjen) listOf(PloscaDomov.KLICI, PloscaDomov.RACUNALNIK, PloscaDomov.POVZETEK, PloscaDomov.ZAPISKI)
+        else listOf(PloscaDomov.KLICI, PloscaDomov.POVZETEK, PloscaDomov.ZAPISKI)
 
     init {
         a.findViewById<Button>(R.id.homeChat).setOnClickListener { vprasaj() }
@@ -48,7 +51,7 @@ class DomovPogled(
         a.findViewById<Button>(R.id.homeAllCalls).setOnClickListener { odpri(PloscaDomov.KLICI) }
         a.findViewById<View>(R.id.connectionRow).setOnClickListener { odpriPripravo() }
         a.findViewById<Button>(R.id.homeOpenFolder).setOnClickListener { odpriMapoKlicev() }
-        zgradiGumbe()
+        zgradiGumbe(AsistentShramba.beri(a) != null)
     }
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), a.resources.displayMetrics).toInt()
@@ -63,7 +66,11 @@ class DomovPogled(
         PloscaDomov.NASTAVITVE -> R.drawable.ic_nav_settings to R.string.settings_title
     }
 
-    private fun zgradiGumbe() {
+    private fun zgradiGumbe(seznanjen: Boolean) {
+        if (zadnjiSeznanjen == seznanjen && gumbi.childCount > 0) return
+        zadnjiSeznanjen = seznanjen
+        val hitri = hitriGumbi(seznanjen)
+        val razmik = if (hitri.size >= 4) dp(8) else dp(12)
         gumbi.removeAllViews()
         hitri.forEachIndexed { i, p ->
             val (ikona, naslov) = opis(p)
@@ -76,14 +83,16 @@ class DomovPogled(
                 minHeight = dp(84)
                 setPadding(dp(4), dp(12), dp(4), dp(10))
                 maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 setOnClickListener { odpri(p) }
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(12) }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = razmik }
             })
         }
     }
 
     /** Ob vsakem prikazu Domova: pozdrav po uri in imenu, stevilo danasnjih klicev in zadnji sprejeti klici (ime, cas, povzetek). */
     fun osvezi() {
+        zgradiGumbe(AsistentShramba.beri(a) != null)
         val zdaj = ZonedDateTime.now()
         val dan = a.getString(when (delDneva(zdaj.hour)) {
             DelDneva.JUTRO -> R.string.home_greet_morning
