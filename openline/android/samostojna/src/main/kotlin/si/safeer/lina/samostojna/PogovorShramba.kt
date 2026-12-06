@@ -33,7 +33,7 @@ class PogovorShramba(private val shramba: Shramba) {
     /** Doda sporocilo (besedilo se skrajsa na mejo); vrne false, ce je prazno ali ze obstaja. */
     @Synchronized
     fun dodaj(vloga: String, besedilo: String, cas: java.time.Instant = java.time.Instant.now()): Boolean =
-        zlij(listOf(PogovorSinhron(vloga, besedilo.trim().take(NAJVEC_ZNAKOV), cas.toString()))) > 0
+        zlij(listOf(PogovorSinhron(vloga, OptimizacijaVnosa.rez(besedilo.trim(), NAJVEC_ZNAKOV), cas.toString()))) > 0
 
     /** Sporocila z racunalnika: dodajo se manjkajoca, vrstni red po casu; vrne stevilo dodanih. */
     @Synchronized

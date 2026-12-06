@@ -26,9 +26,9 @@ object SodelovanjeModelov {
     }
 
     fun besediloZaPregledovalca(vprasanje: String, osnutek: String, en: Boolean = false): String = if (en) {
-        "Owner request:\n${vprasanje.take(1_500)}\n\nDraft from Worker 1:\n${osnutek.take(4_000)}\n\nProvide the verified, improved final answer:"
+        "Owner request:\n${vprasanje.take(OptimizacijaVnosa.NAJVEC_VNOSA)}\n\nDraft from Worker 1:\n${osnutek.take(4_000)}\n\nProvide the verified, improved final answer:"
     } else {
-        "Zahteva lastnika:\n${vprasanje.take(1_500)}\n\nOsnutek 1. modela:\n${osnutek.take(4_000)}\n\nNapisi preverjen in izboljsan koncni odgovor:"
+        "Zahteva lastnika:\n${vprasanje.take(OptimizacijaVnosa.NAJVEC_VNOSA)}\n\nOsnutek 1. modela:\n${osnutek.take(4_000)}\n\nNapisi preverjen in izboljsan koncni odgovor:"
     }
 }
 
@@ -64,7 +64,8 @@ class SodelujociOdjemalec(
             return r
         }
         val izrecno = SodelovanjeModelov.jeZahtevaZaSodelovanje(zadnjeUporabnik.besedilo)
-        val samodejnoZahtevno = samodejnoVklopljeno() &&
+        // Zelo dolg vnos samodejno ne gre drugemu modelu (lokalni model ga morda ne sprejme celega, njegov odgovor pa bi zamenjal glavnega).
+        val samodejnoZahtevno = samodejnoVklopljeno() && zadnjeUporabnik.besedilo.length <= OptimizacijaVnosa.NAJVEC_STAREGA &&
             (zadnjeUporabnik.besedilo.length >= 120 || ZAHTEVNA_NALOGA_RE.containsMatchIn(zadnjeUporabnik.besedilo))
         if (!izrecno && !samodejnoZahtevno) return r
 
