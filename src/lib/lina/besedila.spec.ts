@@ -313,14 +313,15 @@ describe("podokna v osebnem nacinu", () => {
     expect(html).not.toContain('id="nast-zavihek-potrditev"');
     expect(deli.odgovori).toBeUndefined();
     expect(deli.potrditev).toBeUndefined();
+    expect(deli.narocila).toBeUndefined();
     expect(html.split('id="imeLastnika"').length - 1).toBe(1);
     expect(deli.prevzem).toContain('id="imeLastnika"');
     const pricakovana = NASTAVITVE.podokna
       .map((p) => p.id)
-      .filter((id) => id !== "odgovori" && id !== "potrditev")
+      .filter((id) => id !== "odgovori" && id !== "potrditev" && id !== "narocila")
       .sort();
     expect(Object.keys(deli).sort()).toEqual(pricakovana);
-    expect((html.match(/role="tab"/g) ?? []).length).toBe(NASTAVITVE.podokna.length - 2);
+    expect((html.match(/role="tab"/g) ?? []).length).toBe(NASTAVITVE.podokna.length - 3);
   });
 
   it("v poslovnem nacinu polja imeLastnika ni", () => {
