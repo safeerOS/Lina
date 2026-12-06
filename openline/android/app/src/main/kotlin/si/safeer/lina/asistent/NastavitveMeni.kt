@@ -157,14 +157,40 @@ class NastavitveMeni(
         contentDescription = a.getString(naslov) + ", " + a.getString(opis)
     }
 
+    private fun skupinaNaslov(naslov: Int): View = TextView(a, null, 0, R.style.Gw_Muted).apply {
+        setText(naslov)
+        textSize = 13f
+        isAllCaps = true
+        isAccessibilityHeading = true
+        setPadding(dp(4), dp(16), dp(4), dp(2))
+    }
+
+    private fun dodajPodmeni(p: Podmeni) {
+        val (n, o) = naslovInOpis(p)
+        meni.addView(vrstica(n, o) { odpri(p) })
+    }
+
     private fun zgradiMeni() {
         meni.addView(TextView(a, null, 0, R.style.Gw_Title).apply { setText(R.string.settings_title); isAccessibilityHeading = true })
-        for (p in Podmeni.entries) {
-            val (n, o) = naslovInOpis(p)
-            meni.addView(vrstica(n, o) { odpri(p) })
-        }
+
+        meni.addView(skupinaNaslov(R.string.set_group_personal))
+        dodajPodmeni(Podmeni.IME)
+        dodajPodmeni(Podmeni.KLICI)
+        dodajPodmeni(Podmeni.ZAPISKI)
         meni.addView(vrstica(R.string.set_menu_setup, R.string.set_menu_setup_desc) { odpriPripravo() })
+
+        meni.addView(skupinaNaslov(R.string.set_group_ai))
+        dodajPodmeni(Podmeni.MOZGANI)
+        dodajPodmeni(Podmeni.SPOMIN)
+        dodajPodmeni(Podmeni.DOKUMENTI)
+
+        meni.addView(skupinaNaslov(R.string.set_group_connections))
+        dodajPodmeni(Podmeni.ORODJA)
         meni.addView(vrstica(R.string.set_menu_computer, R.string.set_menu_computer_desc) { odpriRacunalnik() })
+        dodajPodmeni(Podmeni.DOVOLJENJA)
+
+        meni.addView(skupinaNaslov(R.string.set_group_system))
+        dodajPodmeni(Podmeni.POSODOBITEV)
         meni.addView(vrstica(R.string.set_menu_about, R.string.set_menu_about_desc) { odpriOLini() })
     }
 

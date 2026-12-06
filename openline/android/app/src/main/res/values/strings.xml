@@ -968,4 +968,8 @@
     <string name="app_ctrl_res_changed">The screen changed during confirmation, so I stopped.</string>
     <string name="app_ctrl_res_private">Private messages are on the screen, so I stopped.</string>
     <string name="app_ctrl_res_failed">The screen could not be read or the model did not answer.</string>
+    <string name="set_group_personal">Personal &amp; Calls</string>
+    <string name="set_group_ai">AI &amp; Memory</string>
+    <string name="set_group_connections">Connections &amp; Tools</string>
+    <string name="set_group_system">System</string>
 </resources>

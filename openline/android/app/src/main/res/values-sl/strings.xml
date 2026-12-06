@@ -969,4 +969,8 @@
     <string name="app_ctrl_res_changed">Zaslon se je med potrditvijo spremenil, zato sem ustavila.</string>
     <string name="app_ctrl_res_private">Na zaslonu so zasebna sporočila, zato sem ustavila.</string>
     <string name="app_ctrl_res_failed">Zaslona ni bilo mogoče prebrati ali model ni odgovoril.</string>
+    <string name="set_group_personal">Osebno in klici</string>
+    <string name="set_group_ai">AI in spomin</string>
+    <string name="set_group_connections">Povezave in orodja</string>
+    <string name="set_group_system">Sistem</string>
 </resources>
