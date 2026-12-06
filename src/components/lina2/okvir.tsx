@@ -15,7 +15,6 @@ import { MedijiPanel } from "./mediji.tsx";
 import { NovicePanel } from "./novice.tsx";
 import { PorabaPanel } from "./poraba.tsx";
 import { ZvezkiPanel } from "./zvezki.tsx";
-import { RacunalnikPanel } from "./racunalnik.tsx";
 import { KontrolaTiskaPanel } from "./kontrola-tiska.tsx";
 import { AsistentPanel } from "./pogovor.tsx";
 import { PrevzetiKliciPanel } from "./prevzeti-klici.tsx";
@@ -332,16 +331,16 @@ export function Lina2Okvir(props: Props) {
                   <button
                     type="button"
                     className="lina2-nav-gumb"
-                    aria-current={aktivnaStran === n.id ? "page" : undefined}
+                    aria-current={aktivnaStran === n.id || (n.id === "pogovor" && aktivnaStran === "racunalnik") ? "page" : undefined}
                     aria-label={
-                      n.id === "racunalnik" && vprasanj > 0
+                      n.id === "pogovor" && vprasanj > 0
                         ? `${n.oznaka}: ${vprasanj} ${t2("navVprasanjaAgenta")}`
                         : n.id === "klic" && novihKlicev > 0
                         ? `${n.oznaka}: ${novihKlicev} ${t2("obvestilaKlici")}`
                         : undefined
                     }
                     title={
-                      n.id === "racunalnik" && vprasanj > 0
+                      n.id === "pogovor" && vprasanj > 0
                         ? `${n.oznaka}: ${vprasanj} ${t2("navVprasanjaAgenta")}`
                         : n.id === "klic" && novihKlicev > 0
                         ? `${n.oznaka}: ${novihKlicev} ${t2("obvestilaKlici")}`
@@ -353,7 +352,7 @@ export function Lina2Okvir(props: Props) {
                   >
                     <Ikona ime={n.ikona} />
                     <span className="lina2-nav-besedilo">{n.oznaka}</span>
-                    {n.id === "racunalnik" && vprasanj > 0 ? <span className="lina2-znacka-st" aria-hidden="true">{vprasanj}</span> : null}
+                    {n.id === "pogovor" && vprasanj > 0 ? <span className="lina2-znacka-st" aria-hidden="true">{vprasanj}</span> : null}
                     {n.id === "klic" && novihKlicev > 0 ? <span className="lina2-znacka-st" aria-hidden="true">{novihKlicev}</span> : null}
                   </button>
                 </li>
@@ -422,8 +421,11 @@ export function Lina2Okvir(props: Props) {
                 posodobitev={posodobitev}
               />
             ) : null}
-            {aktivnaStran === "pogovor" ? (
+            {aktivnaStran === "pogovor" || aktivnaStran === "racunalnik" ? (
               <AsistentPanel
+                naloge={aktivnaStran === "racunalnik"}
+                onNaloge={(b) => pojdi(b ? "racunalnik" : "pogovor")}
+                cakaVprasanj={vprasanj}
                 brain={props.brain}
                 ukaz={ukaz}
                 glas={glas}
@@ -438,7 +440,6 @@ export function Lina2Okvir(props: Props) {
             {aktivnaStran === "novice" ? <NovicePanel /> : null}
             {aktivnaStran === "mediji" ? <MedijiPanel /> : null}
             {aktivnaStran === "kontrola" ? <KontrolaTiskaPanel /> : null}
-            {aktivnaStran === "racunalnik" ? <RacunalnikPanel /> : null}
             {aktivnaStran === "poraba" ? <PorabaPanel /> : null}
             {aktivnaStran === "zvezki" ? <ZvezkiPanel klici={props.calls} /> : null}
             {aktivnaStran === "klic" ? (

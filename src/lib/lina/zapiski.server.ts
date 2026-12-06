@@ -398,7 +398,7 @@ export async function izberiMapoZapiskov(vnos: unknown, token: string | null, di
 export type ZagonOdpiranja = (ukaz: string, args: string[]) => Promise<boolean>;
 
 /** Odpre mapo v upravitelju datotek: izvrsi program brez lupine; napaka ob zagonu ali izhod z napako pomeni, da ne gre. */
-const privzetiZagon: ZagonOdpiranja = (ukaz, args) =>
+export const privzetiZagon: ZagonOdpiranja = (ukaz, args) =>
   new Promise((resolve) => {
     let konec = false;
     const koncaj = (uspelo: boolean) => {
@@ -420,7 +420,7 @@ const privzetiZagon: ZagonOdpiranja = (ukaz, args) =>
 
 export type IzidOdpiranja = { ok: boolean; mapa: string; razlog: string };
 
-async function zazeniUpravitelj(
+export async function zazeniUpravitelj(
   mapa: string,
   zagon: ZagonOdpiranja,
   platform: NodeJS.Platform = process.platform,

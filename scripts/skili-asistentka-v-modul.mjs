@@ -26,6 +26,8 @@ export const PREGLEDANI_SKILI = [
   "demolab-deep-research",
   "demolab-frontend-design",
   "lina-odobritve-in-meje",
+  // lastnik 6. 12. 2026 (»če se delo ustavi, Lina z novim skilom popravi vzrok, če ga lahko, in nadaljuje«): besedilo je naše
+  "lina-odprava-zastoja",
   "lina-razporeditev-dela",
   "lina-razvoj-programov",
   "lina-ukazi-agentom",

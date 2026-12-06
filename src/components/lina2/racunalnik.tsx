@@ -40,6 +40,8 @@ import { opisRazlogaN8n, type RazlogN8n } from "@/lib/lina/n8n.ts";
 import { jezikVmesnika } from "@/lib/lina/besedila.ts";
 import { Ikona } from "./domov.tsx";
 import { OrkestratorKartica } from "./orkestrator-kartica.tsx";
+import { SejeSeznam } from "./seje.tsx";
+import { sejeIzStanja, type VrsticaSeje } from "@/lib/lina/seje.ts";
 import { MojiRacunalnikiKartica } from "./moji-racunalniki.tsx";
 import { StanjeNapaka } from "./ui-lina.tsx";
 import { datumInUra, uraGlave } from "@/lib/lina/ui-videz.ts";
@@ -132,10 +134,42 @@ function opisRazloga(r: RazlogNaloge): string {
 
 const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
 
+export const PREDPONA_AGENTA = "agent:";
 type ZavihekDelavnice = "miza" | "rutine" | "agenti" | "nastavitve";
 
-export function RacunalnikPanel() {
-  const [zavihek, setZavihek] = useState<ZavihekDelavnice>("miza");
+/** Naloge zunanjih agentov (Claude Code, Codex …) kot seje za skupni seznam; njihovi ukazi so na zavihku Agenti. */
+export function sejeAgentovIz(stanje: JavnoStanjeNalog | null): VrsticaSeje[] {
+  return (stanje?.naloge ?? []).map((n) => ({
+    id: `${PREDPONA_AGENTA}${n.id}`,
+    naslov: `${n.agent}: ${n.besedilo.split("\n")[0]!.slice(0, 120)}`,
+    // zamujena naloga čaka lastnikovo ponovno potrditev; dodeljena šteje med čakajoče kot v števcu delavnice
+    stanje: n.stanje === "caka" || n.stanje === "dodeljeno" || n.stanje === "zamujeno" ? "caka" : n.stanje === "tece" || n.stanje === "zaganja" ? "dela" : n.stanje === "koncano" ? "narejeno" : "ustavljeno",
+    cas: n.koncano ?? n.potrjeno ?? n.ustvarjeno,
+    odlocitev: null,
+  }));
+}
+
+/** Seje zunanjih agentov za seznam na strani Pogovor (bere samo, ko je pogled Naloge odprt). */
+export function useSejeAgentov(dejavno: boolean): VrsticaSeje[] {
+  const [st, setSt] = useState<JavnoStanjeNalog | null>(null);
+  useEffect(() => {
+    if (!dejavno) return;
+    const osvezi = () => void stanjeClaudeNalogFn().then(setSt).catch(() => undefined);
+    osvezi();
+    const c = setInterval(osvezi, 15_000);
+    return () => clearInterval(c);
+  }, [dejavno]);
+  return sejeAgentovIz(st);
+}
+
+/**
+ * `vNalogah`: plošča je del pogleda Naloge na strani Pogovor; seznam sej in potek seje sta tam, zato tu ostanejo rutine,
+ * agenti in nastavitve (brez zavihka Delovna miza in brez števcev, ki jih že kaže seznam sej).
+ */
+export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: boolean; zacetni?: "rutine" | "agenti" | "nastavitve" } = {}) {
+  const [zavihek, setZavihek] = useState<ZavihekDelavnice>(zacetni ?? (vNalogah ? "rutine" : "miza"));
+  // delovna miza je seznam sej (vsaka naloga ena seja) in potek izbrane seje
+  const [izbranaSeja, setIzbranaSeja] = useState<string | null>(null);
   const [stanje, setStanje] = useState<JavnoStanjeNalog | null>(null);
   const [orkStanje, setOrkStanje] = useState<StanjeOrkestratorja | null>(null);
   const [rutineStanje, setRutineStanje] = useState<StanjeRutin | null>(null);
@@ -244,7 +278,7 @@ export function RacunalnikPanel() {
       if (r.ok) {
         setOrkStanje(r.stanje);
         setSkatlaCilj("");
-        setZavihek("miza");
+        if (!vNalogah) setZavihek("miza");
       } else {
         setSkatlaNapaka(r.razlog === "izklopljeno" ? t("orkIzklopljeno") : r.razlog === "geslo" ? t("vaGeslo") : t("orkNapaka"));
       }
@@ -265,15 +299,19 @@ export function RacunalnikPanel() {
   const tecejoKl = stanje?.naloge.filter((n) => n.stanje === "tece" || n.stanje === "zaganja").length ?? 0;
   const aktivneRutine = rutineStanje?.rutine.filter((r) => r.vklopljena).length ?? 0;
 
+  const sejeOrk = sejeIzStanja(orkStanje);
+  // naloge agentov (Claude Code, Codex …) so v istem seznamu; klik odpre zavihek Agenti, kjer so njihovi ukazi
+  const sejeAgentov = sejeAgentovIz(stanje);
+  const seja = izbranaSeja && sejeOrk.some((s) => s.id === izbranaSeja) ? izbranaSeja : sejeOrk[0]?.id ?? null;
   return (
-    <section className="mt-5 flex flex-col gap-5">
+    <section className={`${vNalogah ? "" : "mt-5 "}flex flex-col gap-5`}>
       {/* Vrh delovne mize po vzoru OpenBot / OpenDuet: pregled stanja + 4 zavihki */}
       <div className="lina-kartica flex flex-col gap-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="text-sm text-[var(--color-moss)]">{t2("delPodnaslov")}</p>
           <div role="tablist" className="flex flex-wrap gap-1.5">
             {([
-              ["miza", t2("delZavihekMiza"), cakajoOrk + tecejoOrk],
+              ...(vNalogah ? [] : [["miza", t2("delZavihekMiza"), cakajoOrk + tecejoOrk] as const]),
               ["rutine", t2("delZavihekRutine"), aktivneRutine],
               ["agenti", t2("delZavihekAgenti"), cakajoKl + tecejoKl],
               ["nastavitve", t2("delZavihekNastavitve"), 0],
@@ -295,7 +333,7 @@ export function RacunalnikPanel() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+        <div className={`${vNalogah ? "hidden" : "grid"} grid-cols-2 gap-2 text-xs sm:grid-cols-4`}>
           <button type="button" onClick={() => setZavihek(cakajoOrk === 0 && cakajoKl > 0 ? "agenti" : "miza")}
             className="rounded-lg border border-[var(--color-rule)] px-3 py-2 text-left hover:border-[var(--aurora-1)]">
             <div className="text-[var(--color-moss)]">{t2("delKpiCakaTebe")}</div>
@@ -376,27 +414,19 @@ export function RacunalnikPanel() {
       </div>
 
       {zavihek === "miza" ? (
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <div className="flex min-w-0 flex-col gap-5">
-            <OrkestratorKartica
-              filter="cakajoce"
-              brezObrazca
-              zunanjeStanje={orkStanje}
-              onStanje={setOrkStanje}
-              naslov={t2("delCakaTebeNaslov")}
-              opis={t2("delCakaTebeOpis")}
-              praznoBesedilo={t2("delCakaTebePrazno")}
-            />
+        <div className="flex min-w-0 flex-col items-start gap-5 lg:flex-row">
+          <SejeSeznam
+            seje={[...sejeOrk, ...sejeAgentov].sort((a, b) => Number(b.stanje === "caka") - Number(a.stanje === "caka"))}
+            izbrana={seja}
+            onIzberi={(id) => (id?.startsWith(PREDPONA_AGENTA) ? setZavihek("agenti") : setIzbranaSeja(id))}
+          />
+          <div className="flex w-full min-w-0 flex-1 flex-col gap-5">
+            {seja ? (
+              <OrkestratorKartica samo={seja} sStikali zunanjeStanje={orkStanje} onStanje={setOrkStanje} />
+            ) : (
+              <OrkestratorKartica brezObrazca zunanjeStanje={orkStanje} onStanje={setOrkStanje} praznoBesedilo={t2("delCakaTebePrazno")} />
+            )}
             <VprasanjaAgentaKartica />
-          </div>
-          <div className="flex min-w-0 flex-col gap-5">
-            <OrkestratorKartica
-              filter="aktivnost"
-              brezObrazca
-              zunanjeStanje={orkStanje}
-              onStanje={setOrkStanje}
-              naslov={t2("delAktivnostNaslov")}
-            />
             <HitraAnalizaKodeKartica
               onZazeni={async (cilj) => {
                 const r = await ukazOrkestratorjaFn({ data: { ukaz: { vrsta: "nova", cilj } } });

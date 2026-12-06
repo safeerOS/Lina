@@ -161,6 +161,8 @@ export type StanjeNaloge = {
 export type KlicModela = (sporocila: SporociloOrodja[], orodja: DefinicijaOrodja[], moznosti: MoznostiOrodij) => Promise<RezultatOrodij>;
 
 export type OdvisnostiOrkestratorja = {
+  /** Po koncu naloge s projektom (zapis naloge je že končen): samodejna odprava zastoja. Preizkusi je ne podajo. */
+  obKoncuProjekta?: (projektId: string) => void;
   /** Klic modela z orodji; privzeto Linin ponudnik za pogovor (pogovorBrain) prek callProviderZOrodji. */
   klicModela?: KlicModela;
   /** Samopregled proti cilju; privzeto oceniZModelom (cilj-naloge.server.ts). null = brez samopregleda. */
@@ -915,6 +917,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       await import("./projekt.server.ts")
         .then((m) => m.oznacNiNarejeno(root, s.projekt!, rp, s.id))
         .catch(() => undefined);
+      // ne čaka: novo delo se ne sme začeti znotraj vrste naloge, ki se končuje
+      o.obKoncuProjekta?.(s.projekt);
     }
     const u = await ucenjeZa(s);
     if (u) {
@@ -1910,7 +1914,10 @@ export function orkestrator(dir?: string): Orkestrator {
   if (!p) {
     // naloga 19: Lina dobi prava orodja (F2); preizkusi z ustvariOrkestrator podajo svoja
     // naloga 40: orodja Lina-Kernel (zagon po potrebi, ustavitev ob koncu naloge)
-    p = ustvariOrkestrator(dir, { orodja: [...orodjaLine(dir), ...orodjaKernela(dir)] });
+    p = ustvariOrkestrator(dir, {
+      orodja: [...orodjaLine(dir), ...orodjaKernela(dir)],
+      obKoncuProjekta: (pid) => void import("./projekt.server.ts").then((m) => m.samodejnoNadaljuj(root, pid)).catch(() => undefined),
+    });
     primerki.set(root, p);
   }
   return p;
@@ -1941,6 +1948,12 @@ export async function zazeniOrkestrator(dir?: string): Promise<void> {
     setInterval(() => void o.preveriPomocnike().catch(() => undefined), 60_000).unref();
   }
   await o.nadaljujPoZagonu().catch(() => undefined);
+  // projekt v delu brez žive naloge (delo prekinjeno ob ugasnitvi): Lina ga nadaljuje sama, če sme (samopopravilo.ts)
+  const pr = await import("./projekt.server.ts");
+  for (const p of await pr.seznamProjektov(root, await o.seznam()).catch(() => [])) {
+    // samo sveže prekinjeno delo: projekt, ki stoji dlje kot en dan, čaka lastnikov »Nadaljuj«
+    if (p.zastal && p.listina?.potrjeno && Date.now() - Date.parse(p.posodobljeno) < 24 * 60 * 60 * 1000) await pr.samodejnoNadaljuj(root, p.id).catch(() => undefined);
+  }
 }
 
 // --- seja lastnika (vmesnik) ----------------------------------------------------------------------------------------
@@ -2003,8 +2016,8 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
   const u = ukaz && typeof ukaz === "object" && !Array.isArray(ukaz) ? (ukaz as Record<string, unknown>) : {};
   const o = orkestrator(dir);
   const id = typeof u.id === "string" ? u.id : "";
-  // nova naloga, odgovor namesto lastnika (gre v nalogo kot besedilo lastnika, brez ovojnice) in izbris: brez gesla samo okno lupine
-  if ((u.vrsta === "nova" || u.vrsta === "odgovor" || u.vrsta === "izbrisi" || (typeof u.vrsta === "string" && u.vrsta.startsWith("projekt-"))) && !izLupine && !(await (await import("./auth.server.ts")).ownerExists(root))) {
+  // nova naloga (tudi ponovitev), besedilo namesto lastnika (odgovor, predaja nazaj; gre v nalogo brez ovojnice) in izbris: brez gesla samo okno lupine
+  if ((u.vrsta === "nova" || u.vrsta === "ponovi" || u.vrsta === "odgovor" || u.vrsta === "predaj-nazaj" || u.vrsta === "popravek" || u.vrsta === "izbrisi" || (typeof u.vrsta === "string" && u.vrsta.startsWith("projekt-"))) && !izLupine && !(await (await import("./auth.server.ts")).ownerExists(root))) {
     throw new OrkestratorNapaka("geslo");
   }
   // NALOGA-57: ucenje iz izkusenj (samo lastnik - requireOwner zgoraj): pregled, stikalo, izklop/izbris vescine, pozabi vse
@@ -2041,10 +2054,24 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
       await pr.vVrstiProjekta(pid, async () => {
         if (u.vrsta === "projekt-merila") await pr.nastaviMerila(root, pid, u.merila);
         else if (u.vrsta === "projekt-zavrni") await pr.zavrniListino(root, pid);
-        else if (u.vrsta === "projekt-potrdi" || u.vrsta === "projekt-nadaljuj") {
+        else if (u.vrsta === "projekt-potrdi" || u.vrsta === "projekt-nadaljuj" || u.vrsta === "projekt-popravek") {
           if (await ustavljenoVse(root)) throw new OrkestratorNapaka("izklopljeno");
           if (u.vrsta === "projekt-potrdi") await pr.potrdiListino(root, pid, typeof u.zgostitev === "string" ? u.zgostitev : "");
-          else await pr.nadaljujProjekt(root, pid, (await o.seznam()).filter((x) => !x.nepreverjeno));
+          else {
+            const prej = await pr.preberiProjekt(root, pid);
+            // popravek po koncu naloge: besedilo je lastnikovo (vrata zgoraj), nadaljuje se tudi narejen projekt
+            await pr.nadaljujProjekt(root, pid, (await o.seznam()).filter((x) => !x.nepreverjeno), u.vrsta === "projekt-popravek" ? { popravek: u.besedilo as string } : {});
+            try {
+              await pr.zazeniProjekt(root, pid, { vPogovor: true });
+            } catch (e) {
+              // naloga se ni začela (polna vrsta): projekt ostane, kakršen je bil, sicer bi narejeno delo obviselo kot zastalo
+              // če je naloga kljub napaki nastala in teče, zapis projekta ostane pri njej
+              const tece = (await o.seznam()).some((x) => x.projekt === pid && !x.nepreverjeno && !KONCNE_FAZE.includes(x.faza));
+              if (prej && !tece) await pr.zapisiProjekt(root, prej);
+              throw e;
+            }
+            return;
+          }
           await pr.zazeniProjekt(root, pid, { vPogovor: true });
         } else throw new OrkestratorNapaka("oblika");
       });
@@ -2072,7 +2099,20 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
     if (await ustavljenoVse(root)) throw new OrkestratorNapaka("izklopljeno");
     const prej = await o.preberi(id);
     if (!prej) throw new OrkestratorNapaka("ni-naloge");
+    // cilj nepodpisanega zapisa ni lastnikov
+    if (prej.nepreverjeno) throw new OrkestratorNapaka("faza");
     const ns = await o.nova({ cilj: prej.cilj, tip: prej.tip, enojnaPotrditev: true });
+    void o.teci(ns.id).catch(() => undefined);
+  } else if (u.vrsta === "popravek") {
+    // popravek po koncu naloge brez projekta: nova naloga z istim ciljem in lastnikovim popravkom (naloga projekta gre skozi projekt-popravek)
+    if (await ustavljenoVse(root)) throw new OrkestratorNapaka("izklopljeno");
+    const prej = await o.preberi(id);
+    if (!prej) throw new OrkestratorNapaka("ni-naloge");
+    if (prej.projekt || prej.nepreverjeno || !KONCNE_FAZE.includes(prej.faza)) throw new OrkestratorNapaka("faza");
+    const popravek = typeof u.besedilo === "string" ? u.besedilo.normalize("NFC").trim().slice(0, 2000) : "";
+    if (!popravek) throw new OrkestratorNapaka("oblika");
+    // shortcut: vsak popravek podaljša cilj; ko preseže mejo cilja, nova() zavrne z »oblika« in lastnik začne novo nalogo
+    const ns = await o.nova({ cilj: `${prej.cilj}\n\nPopravek lastnika po koncu naloge:\n${popravek}`, tip: prej.tip, enojnaPotrditev: true });
     void o.teci(ns.id).catch(() => undefined);
   } else if (u.vrsta === "odgovor") {
     await o.odgovorLastnika(id, u.besedilo, u.izNaprave === true);

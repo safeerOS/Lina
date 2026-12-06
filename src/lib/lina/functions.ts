@@ -1389,6 +1389,21 @@ export const ukazOrkestratorjaFn = createServerFn({ method: "POST" })
     }
   });
 
+/** Gumb z mapo v seji naloge: odjemalec pošlje samo ID projekta, pot je iz podpisanega zapisa projekta. */
+export const odpriMapoProjektaFn = createServerFn({ method: "POST" })
+  .validator((data: { projekt?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { odpriMapoProjekta } = await import("./mapa-naloge.server.ts");
+    const { GLAVA_LUPINE, veljavenZetonLupine, zetonLupine } = await import("./lupina.server.ts");
+    const izLupine = veljavenZetonLupine(getRequest().headers.get(GLAVA_LUPINE), zetonLupine());
+    return odpriMapoProjekta(await sessionToken(), data?.projekt, undefined, undefined, undefined, undefined, izLupine).catch(async (e) => {
+      if (e instanceof Error && e.message === "geslo") return { ok: false, mapa: "", razlog: (await import("./besedila.ts")).t("vaGeslo"), datoteke: [], vec: 0 };
+      throw e;
+    });
+  });
+
 export const nastaviOrkestratorFn = createServerFn({ method: "POST" })
   .validator((data: { vklop?: unknown }) => data)
   .handler(async ({ data }) => {

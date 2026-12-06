@@ -36,6 +36,12 @@ const OSNOVNI_MENI: ReadonlyArray<{ id: Stran; ikona: string; oznaka: Beseda2 }>
   { id: "nastavitve", ikona: "nastavitve", oznaka: "navNastavitve" },
 ];
 
+/**
+ * Strani brez svojega vnosa v meniju. Računalnik je pogled »Naloge« na strani Pogovor (lastnik 6. 12. 2026: med pogovorom in
+ * nalogami se preklaplja na isti strani); naslov #racunalnik ostane veljaven, da obvestila in povezave še delujejo.
+ */
+const SKRITE: ReadonlyArray<Stran> = ["racunalnik"];
+
 function prikaziKontroloTiska(): boolean {
   try {
     if (typeof process !== "undefined" && process?.env?.LINA_KONTROLA_TISKA === "1") return true;
@@ -53,6 +59,7 @@ export function menijStrani(
   const osebno = jeOsebniNacin(nacin);
   const izid: VnosMenija[] = [];
   for (const vnos of OSNOVNI_MENI) {
+    if (SKRITE.includes(vnos.id)) continue;
     if (vnos.id === "znanje" && !razdelekViden("znanje", nacin)) continue;
     // Osebna izdaja nima poslovnega zavihka Naročila
     if (vnos.id === "narocila" && osebno) continue;
@@ -71,12 +78,12 @@ export function cakajocaVprasanja(st: { vprasanja?: ReadonlyArray<{ stanje: stri
 }
 
 export function jeStran(v: string, nacin: NacinKlica | string | undefined): v is Stran {
-  return menijStrani(nacin).some((n) => n.id === v);
+  return SKRITE.includes(v as Stran) || menijStrani(nacin).some((n) => n.id === v);
 }
 
 /** Stran, ki je v tem nacinu skrita (npr. Znanje v osebnem nacinu), preklopi na »klic«. */
 export function veljavnaStran(stran: Stran, nacin: NacinKlica | string | undefined): Stran {
-  return menijStrani(nacin).some((n) => n.id === stran) ? stran : "klic";
+  return SKRITE.includes(stran) || menijStrani(nacin).some((n) => n.id === stran) ? stran : "klic";
 }
 
 /** Poisce stran v vidnem meniju po prijazni oznaki (brez velikih crk in stresic). */
@@ -87,5 +94,6 @@ export function najdiStran(
 ): Stran | undefined {
   const f = fold(poizvedba);
   if (!f) return undefined;
-  return menijStrani(nacin, jezik).find((n) => fold(n.oznaka).includes(f))?.id;
+  // skrita stran se še vedno najde po imenu (»odpri računalnik« odpre pogled Naloge)
+  return menijStrani(nacin, jezik).find((n) => fold(n.oznaka).includes(f))?.id ?? OSNOVNI_MENI.find((v) => SKRITE.includes(v.id) && fold(t2(v.oznaka, jezik)).includes(f))?.id;
 }

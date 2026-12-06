@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { NAJVEC_SAMODEJNIH_NADALJEVANJ } from "@/lib/lina/samopopravilo.ts";
 import type { JavniProjekt } from "@/lib/lina/projekt.server.ts";
 import type { Preverjanje } from "@/lib/lina/projekt.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
@@ -36,12 +37,20 @@ const RAZLOG: Record<NonNullable<JavniProjekt["razlog"]>, Beseda2> = {
   "brez-meril": "prFBrezMeril",
 };
 
-const STANJE: Record<JavniProjekt["merila"][number]["stanje"], { znak: string; beseda: Beseda2 }> = {
-  odprto: { znak: "○", beseda: "prSOdprto" },
-  dokazano: { znak: "✓", beseda: "prSDokazano" },
-  padlo: { znak: "✗", beseda: "prSPadlo" },
-  cakam: { znak: "…", beseda: "prSCaka" },
-};
+type StanjeMerila = JavniProjekt["merila"][number]["stanje"];
+const STANJE: Record<StanjeMerila, Beseda2> = { odprto: "prSOdprto", dokazano: "prSDokazano", padlo: "prSPadlo", cakam: "prSCaka" };
+
+/** Znak stanja merila je narisan (krog, kljukica, križec, ura), stanje pa vedno pove tudi beseda ob merilu. */
+function ZnakMerila({ stanje }: { stanje: StanjeMerila }) {
+  const pot = { odprto: "", dokazano: "M3.5 8.5l3 3 6-7", padlo: "M4 4l8 8M12 4l-8 8", cakam: "M8 5v3l2 1.5" }[stanje];
+  const barva = stanje === "padlo" ? "text-[var(--color-signal)]" : stanje === "dokazano" ? "text-[var(--color-ink)]" : "text-[var(--color-moss)]";
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" className={`mt-0.5 h-4 w-4 shrink-0 ${barva}`} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      {stanje === "odprto" || stanje === "cakam" ? <circle cx="8" cy="8" r="5.5" /> : null}
+      {pot ? <path d={pot} /> : null}
+    </svg>
+  );
+}
 
 /** Merila, ki jih lastnik doda z enim klikom (ukazi so s seznama dovoljenih; strežnik jih preveri še enkrat). */
 const PREDLOGE: Array<{ kljuc: string; napis: Beseda2; naredi: (pot: string) => Preverjanje | null }> = [
@@ -65,19 +74,19 @@ export function seLahkoNadaljuje(p: JavniProjekt): boolean {
 }
 
 function Merila({ p, onOdstrani, zaposlen }: { p: JavniProjekt; onOdstrani?: (id: string) => void; zaposlen?: boolean }) {
-  if (p.merila.length === 0) return <p className="mt-1 text-xs text-[var(--color-signal)]">{t2("prBrezMeril")}</p>;
+  if (p.merila.length === 0) return <p className="mt-2 text-sm text-[var(--color-signal)]">{t2("prBrezMeril")}</p>;
   return (
-    <ul className="mt-1 grid gap-1 text-xs">
+    <ul className="mt-2 grid gap-1.5 text-sm">
       {p.merila.map((m) => (
-        <li key={m.id} className={`flex gap-1.5 ${onOdstrani ? "items-center" : "items-start"}`}>
-          <span aria-hidden="true" className={`w-3 shrink-0 font-semibold ${m.stanje === "padlo" ? "text-[var(--color-signal)]" : ""}`}>{STANJE[m.stanje].znak}</span>
+        <li key={m.id} className={`flex gap-2 ${onOdstrani ? "items-center" : "items-start"}`}>
+          <ZnakMerila stanje={m.stanje} />
           <span className="min-w-0 flex-1 break-words">
             {m.besedilo}
-            {m.opis && !m.besedilo.includes(m.opis) ? <span className="text-[var(--color-moss)]"> · {m.opis}</span> : null}
-            {onOdstrani ? null : <span className="text-[var(--color-moss)]"> ({t2(STANJE[m.stanje].beseda)})</span>}
+            {m.opis && !m.besedilo.includes(m.opis) ? <span className="ml-2 text-xs text-[var(--color-moss)]">{m.opis}</span> : null}
+            {onOdstrani ? null : <span className="ml-2 text-xs text-[var(--color-moss)]">{t2(STANJE[m.stanje])}</span>}
           </span>
           {onOdstrani ? (
-            <button type="button" disabled={zaposlen} className="lina-gumb-majhen shrink-0 disabled:opacity-50" aria-label={`${t2("prOdstrani")}: ${m.besedilo}`} onClick={() => onOdstrani(m.id)}>
+            <button type="button" disabled={zaposlen} className="shrink-0 rounded-full px-3 text-xs text-[var(--color-moss)] hover:text-[var(--color-ink)] disabled:opacity-50" aria-label={`${t2("prOdstrani")}: ${m.besedilo}`} onClick={() => onOdstrani(m.id)}>
               {t2("prOdstrani")}
             </button>
           ) : null}
@@ -88,27 +97,29 @@ function Merila({ p, onOdstrani, zaposlen }: { p: JavniProjekt; onOdstrani?: (id
 }
 
 /** Stanje projekta v kartici naloge: merila, poskus, zadnji padli izpis, razlog ustavitve in nadaljevanje. */
-export function ProjektBlok({ p, zaposlen, onUkaz }: { p: JavniProjekt; zaposlen: boolean; onUkaz?: Ukaz }) {
+/** `brezOdlocitve`: v pogledu seje je odločitev (potrdi, zavrni, nadaljuj) v okvirju »Čaka tebe« nad kartico, ne dvakrat. */
+export function ProjektBlok({ p, zaposlen, onUkaz, brezOdlocitve = false }: { p: JavniProjekt; zaposlen: boolean; onUkaz?: Ukaz; brezOdlocitve?: boolean }) {
   const razlog = p.zastal ? t2("prRZastal") : p.faza === "ni-narejeno" && p.razlog ? t2(RAZLOG[p.razlog]) : "";
   return (
-    <div className="mt-2 rounded-lg border border-[var(--color-rule)] px-2.5 py-2 text-xs">
+    <div className="mt-3 border-t border-[var(--color-rule)] pt-3 text-sm">
       <p className="flex flex-wrap items-baseline justify-between gap-x-3 font-medium text-[var(--color-ink)]">
         <span>{t2("prNarejenoPomeni")}</span>
         {/* bralnik zaslona sliši samo spremembo stanja, ne vseh meril in izpisa ob vsaki osvežitvi */}
-        <span className="font-normal text-[var(--color-moss)]" role="status" aria-atomic="true">
+        <span className="text-xs font-normal text-[var(--color-moss)]" role="status" aria-atomic="true">
           {opisStanjaProjekta(p)}
-          {p.poskusi > 0 ? ` · ${t2("prPoskus").replace("{x}", String(p.poskusi)).replace("{n}", String(p.najvecPoskusov))}` : ""}
+          {p.poskusi > 0 ? <span className="ml-2">{t2("prPoskus").replace("{x}", String(p.poskusi)).replace("{n}", String(p.najvecPoskusov))}</span> : null}
+          {p.samodejno > 0 ? <span className="ml-2">{t2("prSamodejno").replace("{x}", String(p.samodejno)).replace("{n}", String(NAJVEC_SAMODEJNIH_NADALJEVANJ))}</span> : null}
         </span>
       </p>
       <Merila p={p} />
       {p.zadnjiPadec ? (
         <details className="mt-2" open={p.faza !== "narejeno"}>
           <summary className="cursor-pointer text-[var(--color-ink)]">{t2("prZadnjiPadec")}</summary>
-          <pre tabIndex={0} className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-[var(--color-moss)]">{p.zadnjiPadec}</pre>
+          <pre tabIndex={0} className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs text-[var(--color-moss)]">{p.zadnjiPadec}</pre>
         </details>
       ) : null}
       {razlog ? <p className="mt-2 text-[var(--color-signal)]">{razlog}</p> : null}
-      {onUkaz && seLahkoNadaljuje(p) ? (
+      {onUkaz && !brezOdlocitve && seLahkoNadaljuje(p) ? (
         <button type="button" disabled={zaposlen} className={`${GLAVNI} mt-2`} onClick={() => void onUkaz({ vrsta: "projekt-nadaljuj", projekt: p.id })}>
           {t2("prNadaljuj")}
         </button>
@@ -118,7 +129,8 @@ export function ProjektBlok({ p, zaposlen, onUkaz }: { p: JavniProjekt; zaposlen
 }
 
 /** Samostojna kartica projekta brez žive naloge: listina čaka potrditev ali pa je delo zastalo. */
-export function ProjektKartica({ p, zaposlen, onUkaz }: { p: JavniProjekt; zaposlen: boolean; onUkaz: Ukaz }) {
+/** `brezOdlocitve`: v pogledu seje so Potrdi, Zavrni in Nadaljuj v okvirju »Čaka tebe« nad kartico (ena odločitev na enem mestu). */
+export function ProjektKartica({ p, zaposlen, onUkaz, brezOdlocitve = false }: { p: JavniProjekt; zaposlen: boolean; onUkaz: Ukaz; brezOdlocitve?: boolean }) {
   const [vrsta, setVrsta] = useState("datoteka");
   const [pot, setPot] = useState("");
   const cakaListino = p.faza === "cakam-listino" && !!p.listina;
@@ -134,7 +146,7 @@ export function ProjektKartica({ p, zaposlen, onUkaz }: { p: JavniProjekt; zapos
       {p.delovnaMapa ? <p className="mt-1 break-all text-xs text-[var(--color-moss)]">{t2("prMapa")}: {p.delovnaMapa}</p> : null}
 
       {cakaListino ? (
-        <div className="mt-2 rounded-lg border border-[var(--color-rule)] px-2.5 py-2 text-xs">
+        <div className="mt-3 border-t border-[var(--color-rule)] pt-3 text-sm">
           <p className="font-medium text-[var(--color-ink)]">{t2("prNarejenoPomeni")}</p>
           <Merila p={p} zaposlen={zaposlen} onOdstrani={(id) => void nastavi(p.merila.filter((m) => m.id !== id).map((m) => m.preverjanje))} />
           <form
@@ -157,22 +169,26 @@ export function ProjektKartica({ p, zaposlen, onUkaz }: { p: JavniProjekt; zapos
             ) : null}
             <button type="submit" disabled={zaposlen || (vrsta === "datoteka" && !pot.trim()) || p.merila.length >= 12} className="lina-gumb-majhen">{t2("prDodaj")}</button>
           </form>
-          {p.merila.length >= 12 ? <p className="mt-1 text-[var(--color-moss)]">{t2("prMerilNajvec")}</p> : null}
-          {p.listina!.neBom.length ? <p className="mt-2"><span className="font-medium text-[var(--color-ink)]">{t2("prNeBom")}:</span> {p.listina!.neBom.join(", ")}</p> : null}
+          {p.merila.length >= 12 ? <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("prMerilNajvec")}</p> : null}
+          {p.listina!.neBom.length ? <p className="mt-3"><span className="font-medium text-[var(--color-ink)]">{t2("prNeBom")}:</span> {p.listina!.neBom.join(", ")}</p> : null}
           {p.listina!.vprasalBomZa.length ? <p className="mt-1"><span className="font-medium text-[var(--color-ink)]">{t2("prVprasalaBom")}:</span> {p.listina!.vprasalBomZa.join(", ")}</p> : null}
-          <p className="mt-1 text-[var(--color-moss)]">{t2("prZgostitev")}: <code>{p.listina!.zgostitev.slice(0, 12)}</code></p>
-          <div className="mt-2 flex flex-wrap gap-2">
+          <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("prZgostitev")}: <code>{p.listina!.zgostitev.slice(0, 12)}</code></p>
+          {brezOdlocitve ? null : (
+          <div className="mt-3 flex flex-wrap gap-2">
             {/* potrditev pošlje zgostitev, ki jo lastnik vidi; če se listina vmes spremeni, strežnik potrditev zavrne */}
-            <button type="button" disabled={zaposlen} className={GLAVNI} onClick={() => void onUkaz({ vrsta: "projekt-potrdi", projekt: p.id, zgostitev: p.listina!.zgostitev })}>
-              {t2("prPotrdi")}
-            </button>
+            {(
+              <button type="button" disabled={zaposlen} className={GLAVNI} onClick={() => void onUkaz({ vrsta: "projekt-potrdi", projekt: p.id, zgostitev: p.listina!.zgostitev })}>
+                {t2("prPotrdi")}
+              </button>
+            )}
             <button type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => { if (window.confirm(t2("prZavrniVprasanje"))) void onUkaz({ vrsta: "projekt-zavrni", projekt: p.id }); }}>
               {t2("prZavrni")}
             </button>
           </div>
+          )}
         </div>
       ) : (
-        <ProjektBlok p={p} zaposlen={zaposlen} onUkaz={onUkaz} />
+        <ProjektBlok p={p} zaposlen={zaposlen} onUkaz={onUkaz} brezOdlocitve={brezOdlocitve} />
       )}
     </li>
   );

@@ -6,6 +6,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { OrkestratorKartica } from "../../components/lina2/orkestrator-kartica.tsx";
 import { ProjektBlok, ProjektKartica, seLahkoNadaljuje } from "../../components/lina2/projekt-kartica.tsx";
 import { en2, sl2 } from "../../components/lina2/besedila.ts";
 import type { JavniProjekt } from "./projekt.server.ts";
@@ -23,6 +24,8 @@ const osnova: JavniProjekt = {
   delovnaMapa: "/tmp/delo",
   naloga: null,
   zastal: false,
+  samodejno: 0,
+  samaNe: null,
   cakaLastnika: true,
   zacetek: "2026-12-06T10:00:00.000Z",
   posodobljeno: "2026-12-06T10:00:00.000Z",
@@ -55,6 +58,61 @@ describe("kartica projekta", () => {
     expect(b.match(/role="status"/g)?.length).toBe(1);
     expect(b).not.toMatch(/<div[^>]*(aria-live|role="status")/);
     expect(sl2.prZavrniVprasanje && en2.prZavrniVprasanje).toBeTruthy();
+  });
+
+  it("v pogledu seje kartica nima svojih gumbov odločitve (Potrdi, Zavrni, Nadaljuj so v okvirju »Čaka tebe«)", () => {
+    const h = renderToStaticMarkup(createElement(ProjektKartica, { p: osnova, zaposlen: false, onUkaz: ukaz, brezOdlocitve: true }));
+    expect(h).not.toContain(`>${sl2.prPotrdi}<`);
+    expect(h).not.toContain(`>${sl2.prZavrni}<`);
+    expect(h).toContain(sl2.prDodaj);
+    const zastal = { ...osnova, faza: "izvajam" as const, zastal: true, listina: { ...osnova.listina!, potrjeno: "2026-12-06T10:01:00.000Z" } };
+    expect(renderToStaticMarkup(createElement(ProjektKartica, { p: zastal, zaposlen: false, onUkaz: ukaz, brezOdlocitve: true }))).not.toContain(`>${sl2.prNadaljuj}<`);
+    expect(kartica(zastal)).toContain(`>${sl2.prNadaljuj}<`);
+  });
+
+  it("pogled ene seje (prava pot skozi kartico orkestratorja): vsaka odločitev je na zaslonu natanko enkrat", () => {
+    const seja = (p: JavniProjekt) =>
+      renderToStaticMarkup(createElement(OrkestratorKartica as never, { samo: p.id, zunanjeStanje: { vklopljen: true, turbo: false, indeksObnovljen: false, naloge: [], projekti: [p] } } as never));
+    const stej = (h: string, napis: string) => h.split(`>${napis}<`).length - 1;
+    const listina = seja(osnova);
+    expect(stej(listina, sl2.prPotrdi)).toBe(1);
+    expect(stej(listina, sl2.prZavrni)).toBe(1);
+    expect(listina).toContain(sl2.cakaListina);
+    const zastal = seja({ ...osnova, faza: "izvajam", zastal: true, listina: { ...osnova.listina!, potrjeno: "2026-12-06T10:01:00.000Z" } });
+    expect(stej(zastal, sl2.prNadaljuj)).toBe(1);
+    expect(zastal).toContain(sl2.cakaNadaljuj);
+  });
+
+  it("pogled seje: gumb z mapo je pri projektu z delovno mapo; polje za popravek samo, ko delo ne teče in je listina potrjena", () => {
+    const naloga = (faza: string, d: Record<string, unknown> = {}) => ({ id: "o-0123456789abcdef", cilj: "Cilj", faza, projekt: osnova.id, nepreverjeno: false, zacetek: "2026-12-06T10:00:00.000Z", posodobljeno: "2026-12-06T10:00:00.000Z", potrditev: null, odlozene: [], cakanje: null, primerCaka: false, dogodki: [], poraba: { koraki: 0, zetoni: 0 }, proracun: { koraki: 10, zetoni: 10 }, koraki: 0, okuzeno: false, odgovor: null, razlog: null, dejanja: [], dejanjaIzpuscenih: 0, ...d });
+    const seja = (samo: string, naloge: unknown[], projekti: unknown[]) =>
+      renderToStaticMarkup(createElement(OrkestratorKartica as never, { samo, zunanjeStanje: { vklopljen: true, turbo: false, indeksObnovljen: false, naloge, projekti } } as never));
+    const potrjena = { ...osnova.listina!, potrjeno: "2026-12-06T10:01:00.000Z" };
+    const narejen = { ...osnova, faza: "narejeno" as const, cakaLastnika: false, naloga: "o-0123456789abcdef", listina: potrjena };
+
+    const konec = seja(osnova.id, [naloga("koncano")], [narejen]);
+    expect(konec).toContain(sl2.mapaNaloge);
+    expect(konec).toContain(sl2.popravekNaslov);
+    expect(konec).toContain(`>${sl2.popravekPoslji}<`);
+    expect(konec).toContain(`id="seja-popravek-${osnova.id}"`);
+    expect(konec).not.toContain(sl2.popravekNovaSeja);
+    // naslov seje je lastnikov cilj, ne tehnični cilj naloge
+    expect(konec).toContain(">Naredi index.html</p>");
+    expect(konec).not.toContain(">Cilj</p>");
+    // ID stare naloge projekta odpre isto sejo projekta
+    expect(seja("o-0123456789abcdef", [naloga("koncano")], [narejen])).toContain(`id="seja-popravek-${osnova.id}"`);
+
+    const tece = seja(osnova.id, [naloga("tece")], [{ ...narejen, faza: "izvajam" }]);
+    expect(tece).toContain(sl2.mapaNaloge);
+    expect(tece).not.toContain(sl2.popravekNaslov);
+    expect(seja(osnova.id, [], [osnova])).not.toContain(sl2.popravekNaslov);
+    expect(seja(osnova.id, [naloga("koncano")], [{ ...narejen, delovnaMapa: null }])).not.toContain(sl2.mapaNaloge);
+
+    const brezProjekta = seja("o-0123456789abcdef", [naloga("koncano", { projekt: null })], []);
+    expect(brezProjekta).toContain(sl2.popravekNovaSeja);
+    expect(brezProjekta).toContain(`id="seja-popravek-o-0123456789abcdef"`);
+    expect(brezProjekta).not.toContain(sl2.mapaNaloge);
+    expect(seja("o-0123456789abcdef", [naloga("tece", { projekt: null })], [])).not.toContain(sl2.popravekNaslov);
   });
 
   it("listina brez meril opozori, da konec ne bo dokazan", () => {

@@ -8,6 +8,8 @@ import type { AgentId } from "./claude-naloge.ts";
  * razvrstitev namere (potrditev | pogovor | delo) in sestava svežega kontekstnega bloka za model.
  */
 
+import { NAJVEC_SAMODEJNIH_NADALJEVANJ, navodiloSamopopravila } from "./samopopravilo.ts";
+
 export const NAJVEC_CILJ_PROJEKTA = 4000;
 export const NAJVEC_MERIL = 12;
 export const NAJVEC_KORAKOV_PROJEKTA = 40;
@@ -125,6 +127,8 @@ export type Projekt = {
   nalogaOrkestratorja: string | null;
   agenti: string[];
   sporocilaLastnika: string[];
+  /** Zaporedna samodejna nadaljevanja po ustavitvi (samopopravilo.ts); lastnikov »Nadaljuj« števec ponastavi. Starejši zapisi polja nimajo. */
+  samodejno?: number;
   poraba: { korakiModela: number; zetoni: number; casMs: number };
   proracun: Proracun;
   zacetek: string;
@@ -428,6 +432,7 @@ export function razlogNeveljavnegaProjekta(x: unknown, id: string): string | nul
   if (!Array.isArray(p.koraki) || p.koraki.length > NAJVEC_KORAKOV_PROJEKTA) return "koraki";
   if (!Array.isArray(p.dokazi) || p.dokazi.length > NAJVEC_DOKAZOV) return "dokazi";
   if (!Array.isArray(p.sporocilaLastnika) || p.sporocilaLastnika.length > NAJVEC_SPOROCIL_LASTNIKA) return "sporocilaLastnika";
+  if (p.samodejno !== undefined && (!Number.isInteger(p.samodejno) || (p.samodejno as number) < 0 || (p.samodejno as number) > NAJVEC_SAMODEJNIH_NADALJEVANJ)) return "samodejno";
   if (p.listina !== null) {
     if (typeof p.listina !== "object" || Array.isArray(p.listina)) return "listina";
     const l = p.listina as Listina;
@@ -464,9 +469,10 @@ export function sestaviKontekstProjekta(p: Projekt): string {
     p.listina ? `LISTINA: ${p.listina.potrjeno ? `potrjena ${p.listina.zgostitev.slice(0, 8)}` : "čaka potrditev"}` : "",
     `MERILA (${dokazana}/${p.merila.length} dokazanih):\n${merilaVrstice || "  (ni meril)"}`,
     korakiVrstice ? `KORAKI:\n${korakiVrstice}` : "",
-    zadnjiDokaz ? `ZADNJI DOKAZ: ${zadnjiDokaz.id} za ${zadnjiDokaz.meriloId} -> ${zadnjiDokaz.uspeh ? "USPEH" : "PADEC"} (${zadnjiDokaz.izpis.slice(0, 240)})` : "",
+    zadnjiDokaz ? `ZADNJI DOKAZ: ${zadnjiDokaz.id} za ${zadnjiDokaz.meriloId} -> ${zadnjiDokaz.uspeh ? "USPEH" : "PADEC"} (${zadnjiDokaz.izpis.replace(/\s+/g, " ").slice(0, 240)})` : "",
     p.sporocilaLastnika.length ? `DODATNA SPOROČILA LASTNIKA:\n${p.sporocilaLastnika.map((s) => `  - ${s}`).join("\n")}` : "",
     p.listina?.neBom.length ? `NE DELAJ: ${p.listina.neBom.join(", ")}` : "",
+    navodiloSamopopravila(p.samodejno ?? 0),
     "PRAVILO: Naloga je končana šele, ko vsa merila prestanejo preverjanje s kodo. Ne zaključuj brez preverljivega dokaza.",
   ].filter(Boolean);
   return deli.join("\n");

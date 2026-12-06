@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { zaznajVbrizg } from "./vbrizg.ts";
+import { NAJVEC_SAMODEJNIH_NADALJEVANJ, odlocitevSamopopravila, type OdlocitevSamopopravila, type VzrokZastoja, type ZakajNeSama } from "./samopopravilo.ts";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -447,21 +449,103 @@ export async function zazeniProjekt(root: string, projektId: string, o: { vPogov
 /**
  * Nadaljevanje ustavljenega projekta z isto potrjeno listino (vsaka ustavitev je nadaljevalna in ima viden razlog):
  * zastal projekt brez žive naloge ali projekt, ki se je končal kot ni-narejeno. Zavrnjena listina se ne nadaljuje.
+ * Z `popravek` (lastnikovo besedilo po koncu naloge) se nadaljuje tudi narejen projekt.
  */
-export async function nadaljujProjekt(root: string, projektId: string, naloge: ReadonlyArray<{ id: string; faza: string }>): Promise<Projekt> {
+export async function nadaljujProjekt(root: string, projektId: string, naloge: ReadonlyArray<{ id: string; faza: string }>, o: { samodejno?: boolean; popravek?: string } = {}): Promise<Projekt> {
   const p = await preberiProjekt(root, projektId);
   if (!p || !p.listina?.potrjeno) throw new Error("Projekt nima potrjene listine.");
+  // popravek po koncu: lastnikovo besedilo (kaj popraviti, dodelati) gre med njegova sporočila in s tem v navodilo delavcu
+  const popravek = "popravek" in o ? (typeof o.popravek === "string" ? o.popravek.normalize("NFC").trim().slice(0, 2000) : "") : null;
+  if (popravek === "") throw new Error("Popravek je prazen.");
   const naloga = p.nalogaOrkestratorja ? naloge.find((n) => n.id === p.nalogaOrkestratorja) : undefined;
   const ziva = !!naloga && !KONCNE_FAZE_NALOGE.has(naloga.faza);
-  const sme = !ziva && (p.faza === "izvajam" || p.faza === "preverjam" || (p.faza === "ni-narejeno" && p.razlog !== "listina"));
+  // narejen projekt se odpre samo z lastnikovim popravkom; navaden »Nadaljuj« dokončanega dela ne začne znova
+  const sme = !ziva && (p.faza === "izvajam" || p.faza === "preverjam" || (p.faza === "ni-narejeno" && p.razlog !== "listina") || (p.faza === "narejeno" && popravek !== null));
   if (!sme) throw new Error("Projekta ni mogoče nadaljevati.");
+  // zapis 0.2.35 (zgostitev listine brez preverjanj) velja samo za končan projekt: znova odprt bi postal neberljiv
+  if (p.listina.zgostitev !== zgostitevListine(p.id, p.listina, p.merila)) throw new Error("Listina starejše različice: začni novo nalogo.");
   return zapisiProjekt(root, {
     ...p,
     faza: "izvajam",
     razlog: null,
+    sporocilaLastnika: popravek ? [...p.sporocilaLastnika, popravek].slice(-NAJVEC_SPOROCIL_LASTNIKA) : p.sporocilaLastnika,
+    // lastnikov »Nadaljuj« je nova odločitev (števec od začetka); samodejno nadaljevanje šteje do meje
+    samodejno: o.samodejno ? (p.samodejno ?? 0) + 1 : 0,
     // tudi že dokazana merila se izmerijo znova: nadaljevanje lahko podre, kar je prej delovalo
     merila: p.merila.map((m) => ({ ...m, stanje: "odprto" as const, dokazId: null })),
     koraki: p.koraki.map((k, i) => (i === 0 ? { ...k, stanje: "tece" as const, poskusi: 0 } : k)),
+  });
+}
+
+type NalogaZaProjekt = { id: string; faza: string; razlog?: string | null; okuzeno?: boolean };
+
+/** Ali se ustavljen projekt lahko nadaljuje brez lastnika; razlog konca in oznaka nezaupane vsebine sta iz zapisa njegove naloge. */
+function odlocitevZa(p: Projekt, naloga: NalogaZaProjekt | undefined, zastal: boolean): OdlocitevSamopopravila {
+  const zadnjiPadec = [...p.dokazi].reverse().find((d) => !d.uspeh)?.izpis ?? null;
+  return odlocitevSamopopravila({
+    zastal,
+    faza: p.faza,
+    razlogProjekta: p.razlog,
+    listinaPotrjena: !!p.listina?.potrjeno,
+    samodejno: p.samodejno ?? 0,
+    razlogKonca: naloga ? (naloga.razlog ?? "neznano") : null,
+    // izpis preverjanja pride iz delovne mape (nezaupano) in gre v navodilo nove naloge: vbrizg v njem šteje kot nezaupana vsebina
+    // v navodilo gre tudi izpis zadnjega dokaza (uspelega ali padlega)
+    okuzeno: !!naloga?.okuzeno || [zadnjiPadec, p.dokazi.at(-1)?.izpis].some((i) => !!i && zaznajVbrizg(i).nezaupano),
+    zadnjiPadec,
+  });
+}
+
+const VZROK_SL: Record<VzrokZastoja, string> = { prekinitev: "delo se je prekinilo", "napaka-modela": "klic modela ni uspel", zanka: "isti korak se je ponavljal brez napredka", merila: "merila še niso izpolnjena" };
+const VZROK_EN: Record<VzrokZastoja, string> = { prekinitev: "the work was interrupted", "napaka-modela": "the model call failed", zanka: "the same step kept repeating without progress", merila: "the criteria are not met yet" };
+
+/**
+ * Samodejna odprava zastoja: če je vzrok ustavitve tak, da ga Lina lahko odpravi (samopopravilo.ts), projekt z isto potrjeno
+ * listino nadaljuje sama in to pove v pogovoru; sicer ostane vprašanje lastniku. Teče pod istim zaklepom kot lastnikov
+ * »Nadaljuj«, zato dva sprožilca ne pripneta dveh nalog. `o` je za preizkuse (brez pravega orkestratorja).
+ */
+export async function samodejnoNadaljuj(
+  root: string,
+  projektId: string,
+  o: { naloge?: () => Promise<Array<NalogaZaProjekt & { nepreverjeno?: boolean }>>; zazeni?: (projektId: string) => Promise<unknown>; dovoljeno?: () => Promise<boolean>; povej?: (besedilo: string) => Promise<void> } = {},
+): Promise<OdlocitevSamopopravila> {
+  const dovoljeno = o.dovoljeno ?? (async () => {
+    const { jeOrkestratorVklopljen } = await import("./orkestrator.server.ts");
+    const { ustavljenoVse } = await import("./vrata-dejanj.server.ts");
+    return (await jeOrkestratorVklopljen(root)) && !(await ustavljenoVse(root));
+  });
+  const beriNaloge = o.naloge ?? (async () => (await import("./orkestrator.server.ts")).orkestrator(root).seznam());
+  return vVrstiProjekta(projektId, async (): Promise<OdlocitevSamopopravila> => {
+    if (!(await dovoljeno())) return { nadaljuj: false, zakaj: "izklopljeno" };
+    const p = await preberiProjekt(root, projektId);
+    if (!p) return { nadaljuj: false, zakaj: "neznano" };
+    const vse = await beriNaloge();
+    const naloga = p.nalogaOrkestratorja ? vse.find((n) => n.id === p.nalogaOrkestratorja) : undefined;
+    // naloga brez podpisa (zapis starejše izdaje) ni preverjena: o njej ne sklepamo
+    if (naloga?.nepreverjeno) return { nadaljuj: false, zakaj: "neznano" };
+    // projekt kaže na nalogo, ki je ni več (zapis izbrisan ali neveljaven): ali je brala nezaupano vsebino, se ne da več ugotoviti
+    if (p.nalogaOrkestratorja && !naloga) return { nadaljuj: false, zakaj: "neznano" };
+    const zastal = (p.faza === "izvajam" || p.faza === "preverjam") && (!naloga || KONCNE_FAZE_NALOGE.has(naloga.faza));
+    const odl = odlocitevZa(p, naloga, zastal);
+    if (!odl.nadaljuj) return odl;
+    // »Ustavi vse« med odločanjem: preverba tik pred zagonom (nova() sama tega stikala ne bere)
+    if (!(await dovoljeno())) return { nadaljuj: false, zakaj: "izklopljeno" };
+    const n = await nadaljujProjekt(root, projektId, vse.filter((x) => !x.nepreverjeno), { samodejno: true });
+    try {
+      await (o.zazeni ? o.zazeni(projektId) : zazeniProjekt(root, projektId, { vPogovor: true }));
+    } catch {
+      // zagon ni uspel (na primer izklop med zagonom): projekt se vrne v prejšnje stanje, poskus se ne šteje, lastnik vidi vprašanje
+      const zdaj = await preberiProjekt(root, projektId);
+      // če je naloga kljub napaki nastala in teče, zapis projekta ostane pri njej
+      const tece = (await beriNaloge().catch(() => [])).some((x) => x.id === zdaj?.nalogaOrkestratorja && x.id !== p.nalogaOrkestratorja && !KONCNE_FAZE_NALOGE.has(x.faza));
+      if (zdaj && !tece) await zapisiProjekt(root, { ...zdaj, faza: p.faza, razlog: p.razlog, samodejno: p.samodejno ?? 0, merila: p.merila, koraki: p.koraki });
+      return { nadaljuj: false, zakaj: "neznano" };
+    }
+    const besedilo = n.jezik === "en"
+      ? `Work on "${n.ciljLastnika.slice(0, 80)}" stopped: ${VZROK_EN[odl.vzrok]}. I am fixing the cause and continuing (${n.samodejno}/${NAJVEC_SAMODEJNIH_NADALJEVANJ}).`
+      : `Delo »${n.ciljLastnika.slice(0, 80)}« se je ustavilo: ${VZROK_SL[odl.vzrok]}. Odpravljam vzrok in nadaljujem sama (${n.samodejno}/${NAJVEC_SAMODEJNIH_NADALJEVANJ}).`;
+    await (o.povej ? o.povej(besedilo) : (await import("./asistent-pogovor.server.ts")).dodajSporociloLine(root, besedilo, { izVirov: true })).catch(() => undefined);
+    return odl;
   });
 }
 
@@ -480,6 +564,10 @@ export type JavniProjekt = {
   naloga: string | null;
   /** Potrjen projekt brez žive naloge (ponovni zagon Line, prekinjen delavec): ne teče, čaka »Nadaljuj«. */
   zastal: boolean;
+  /** kolikokrat zapored je Lina po ustavitvi nadaljevala sama */
+  samodejno: number;
+  /** ustavljen projekt, ki ga Lina ne nadaljuje sama: zakaj ne (lastnik to vidi ob vprašanju »Nadaljujem?«) */
+  samaNe: ZakajNeSama | null;
   cakaLastnika: boolean;
   zacetek: string;
   posodobljeno: string;
@@ -491,7 +579,7 @@ const HRANI_KONCANE_PROJEKTE_MS = 7 * 24 * 60 * 60 * 1000;
  * Živi projekti in končani zadnjih 7 dni, najnovejši najprej (največ 20).
  * shortcut: vsak klic prebere in preveri podpis vseh datotek v projekti/; ob več sto projektih dodaj indeks.
  */
-export async function seznamProjektov(root: string, naloge: ReadonlyArray<{ id: string; faza: string }>): Promise<JavniProjekt[]> {
+export async function seznamProjektov(root: string, naloge: ReadonlyArray<NalogaZaProjekt>): Promise<JavniProjekt[]> {
   const dir = resolveDataDir(root);
   const imena = await readdir(mapaProjektov(dir)).catch(() => [] as string[]);
   const zdaj = Date.now();
@@ -519,6 +607,8 @@ export async function seznamProjektov(root: string, naloge: ReadonlyArray<{ id: 
       delovnaMapa: p.delovnaMapa,
       naloga: p.nalogaOrkestratorja,
       zastal,
+      samodejno: p.samodejno ?? 0,
+      samaNe: zastal || p.faza === "ni-narejeno" ? ((odl) => (odl.nadaljuj ? null : odl.zakaj))(odlocitevZa(p, naloga, zastal)) : null,
       cakaLastnika: p.faza === "cakam-listino" || p.faza === "cakam-lastnika" || zastal,
       zacetek: p.zacetek,
       posodobljeno: p.posodobljeno,

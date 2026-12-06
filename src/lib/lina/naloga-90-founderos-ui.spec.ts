@@ -10,7 +10,7 @@ import { nastaviJezikVmesnika } from "./besedila.ts";
 import { slF, tF } from "./besedila-founderos.ts";
 import { SIDRO_VIRA, STRAN_VIRA, type KajPotrebujeTebe } from "./kaj-potrebuje-tebe.ts";
 import { NASTAVITVE, ZNANJE, podoknoZaRazdelek } from "./podokna-definicije.ts";
-import { menijStrani } from "../../components/lina2/okvir-meni.ts";
+import { jeStran } from "../../components/lina2/okvir-meni.ts";
 
 const ni = () => undefined;
 const S: KajPotrebujeTebe = {
@@ -55,8 +55,8 @@ describe("NALOGA-90: kartica Kaj potrebuje vas", () => {
   it("sidra vodijo v obstojece podokno (slepi pregled 90, 2); strani virov so v meniju", () => {
     expect(podoknoZaRazdelek(ZNANJE, `#${SIDRO_VIRA.avtonomija}`)).toBe("avtonomija");
     expect(podoknoZaRazdelek(NASTAVITVE, `#${SIDRO_VIRA.povezave}`)).toBe("dodatki");
-    const ids = menijStrani(undefined).map((m) => m.id as string);
-    for (const st of Object.values(STRAN_VIRA)) expect(ids).toContain(st);
+    // stran vira je v meniju ali pa je veljaven naslov brez vnosa (Računalnik = pogled Naloge na strani Pogovor)
+    for (const st of Object.values(STRAN_VIRA)) expect(jeStran(st, undefined), st).toBe(true);
   });
 
   it("sidro pride PO strani: pojdi() nastavi #stran, nato sidro podokna (slepi pregled 90, krog 2)", () => {
