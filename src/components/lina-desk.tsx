@@ -3348,11 +3348,13 @@ export function NastavitveVsebina({
             <StraniNastavitve onError={onError} />
           </Razdelek>
         ),
-        "nast-narocila": razdelekViden("znanje", pravila.nacinKlica) ? (
-          <Razdelek id="nast-narocila" naslov={t("nastPodNarocila")}>
-            <NarocilaNastavitve onError={onError} />
-          </Razdelek>
-        ) : null,
+        "nast-narocila": (
+          razdelekViden("znanje", pravila.nacinKlica) ? (
+            <Razdelek id="nast-narocila" naslov={t("nastPodNarocila")}>
+              <NarocilaNastavitve onError={onError} />
+            </Razdelek>
+          ) : null
+        ),
         "nast-dovoljenja": (
           <Razdelek id="nast-dovoljenja" naslov={t("dovoljenjaNaslov")}>
             <DovoljenjaNastavitve onError={onError} />

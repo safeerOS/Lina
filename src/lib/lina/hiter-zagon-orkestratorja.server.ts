@@ -35,6 +35,8 @@ export function jeNeposrednoDeloVOrkestratorju(besedilo: string): boolean {
   const c = besedilo.trim();
   if (!c) return false;
   if (INFORMATIVNO_VPRASANJE.test(c)) return false;
+  // Povezave GitHub obravnava namenski bralnik kode GitHub (z vsemi varovali podatkov tretjih)
+  if (/https?:\/\/(?:www\.)?github\.com\//i.test(c)) return false;
 
   const jeSlack =
     /\bslack\w*\b/iu.test(c) &&

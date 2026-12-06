@@ -574,6 +574,13 @@ export const sl2 = {
   slkPovezujem: "Preverjam …",
   turboNaslov: "Način Turbo",
   turboOpis: "Lina izvaja nenevarne korake (pisanje datotek, preizkusi, ukazi) samodejno brez vmesnih potrditev, število korakov ni omejeno. Pošiljanje, potiskanje, brisanje in vse po zaznanem vbrizgu še vedno čaka tvojo potrditev.",
+  analizaKodeZagnana: "Analiza kode je bila zagnana v orkestratorju.",
+  analizaKodeNapaka: "Analize kode ni bilo mogoče zagnati.",
+  analizaKodePodnaslov: "Najdi napako · Refaktoriraj · Razloži · Testi",
+  analizaKodeNapakaNamig: "Opcijsko: sporočilo napake ali opis težave...",
+  sipStreznikNamig: "Naslov SIP strežnika vašega operaterja ali usmerjevalnika (domena se izpolni samodejno).",
+  sipDomenaEnako: "Enako kot strežnik",
+  sipAvtOpcijsko: "Opcijsko (če se razlikuje od uporabnika)",
 } as const;
 
 export type Beseda2 = keyof typeof sl2;
@@ -1145,6 +1152,13 @@ export const en2: { [K in Beseda2]: string } = {
   slkPovezujem: "Checking …",
   turboNaslov: "Turbo mode",
   turboOpis: "Lina runs non-dangerous steps (writing files, tests, commands) automatically without intermediate confirmations, and the number of steps is unlimited. Sending, pushing, deleting and anything after a detected injection still waits for your confirmation.",
+  analizaKodeZagnana: "Code analysis started in the orchestrator.",
+  analizaKodeNapaka: "Could not start code analysis.",
+  analizaKodePodnaslov: "Debug · Refactor · Explain · Tests",
+  analizaKodeNapakaNamig: "Optional: error message or issue description...",
+  sipStreznikNamig: "SIP server address from your carrier or router (domain defaults to server).",
+  sipDomenaEnako: "Same as server",
+  sipAvtOpcijsko: "Optional (if different from username)",
 };
 
 /** Privzeto jezik vmesnika (glej jezikVmesnika v lib/lina/besedila.ts). */

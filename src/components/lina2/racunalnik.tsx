@@ -1942,9 +1942,9 @@ export function HitraAnalizaKodeKartica({ onZazeni }: { onZazeni: (cilj: string)
       await onZazeni(deli.join("\n"));
       setKoda("");
       setNapakaBesedilo("");
-      setSporocilo("Analiza kode je bila zagnana v orkestratorju.");
+      setSporocilo(t2("analizaKodeZagnana"));
     } catch {
-      setSporocilo("Analize kode ni bilo mogoče zagnati.");
+      setSporocilo(t2("analizaKodeNapaka"));
     } finally {
       setZaposlen(false);
     }
@@ -1954,7 +1954,7 @@ export function HitraAnalizaKodeKartica({ onZazeni }: { onZazeni: (cilj: string)
     <details className="lina-kartica min-w-0">
       <summary className="cursor-pointer list-none font-medium text-[var(--color-ink)]">
         <span className="inline-flex items-center gap-2"><Ikona ime="racunalnik" /> Hitra analiza kode</span>
-        <span className="ml-2 text-xs font-normal text-[var(--color-moss)]">Najdi napako · Refaktoriraj · Razloži · Testi</span>
+        <span className="ml-2 text-xs font-normal text-[var(--color-moss)]">{t2("analizaKodePodnaslov")}</span>
       </summary>
       <form onSubmit={(e) => void poslji(e)} className="mt-3 flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -1991,7 +1991,7 @@ export function HitraAnalizaKodeKartica({ onZazeni }: { onZazeni: (cilj: string)
         <input
           value={napakaBesedilo}
           onChange={(e) => setNapakaBesedilo(e.target.value)}
-          placeholder="Opcijsko: sporočilo napake ali opis težave..."
+          placeholder={t2("analizaKodeNapakaNamig")}
           className={POLJE}
         />
         <div className="flex items-center gap-3">

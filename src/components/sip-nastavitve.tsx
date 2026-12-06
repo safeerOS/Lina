@@ -170,7 +170,7 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
               onClick={() => uporabiPredlogo(p)}
               className={`rounded-full border px-3 py-1 text-xs transition-colors ${
                 registrar.trim() === p.registrar
-                  ? "border-[var(--color-signal)] bg-[var(--color-signal)] text-white"
+                  ? "border-[var(--color-signal)] bg-[var(--color-signal)] text-[var(--color-on-ink)]"
                   : "border-[var(--color-rule)] hover:border-[var(--color-ink)]"
               }`}
             >
@@ -192,7 +192,7 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
             className={POLJE}
             autoComplete="off"
           />
-          <span className={NAMIG}>Naslov SIP strežnika vašega operaterja ali usmerjevalnika (domena se izpolni samodejno).</span>
+          <span className={NAMIG}>{t2("sipStreznikNamig")}</span>
         </label>
         <label className={OZNAKA_POLJA} htmlFor="sip-uporabnik">
           {t("sipUporabnik")}
@@ -230,7 +230,7 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
             <input
               id="sip-domena"
               value={domena}
-              placeholder={registrar.trim() || "Enako kot strežnik"}
+              placeholder={registrar.trim() || t2("sipDomenaEnako")}
               onChange={(e) => setDomena(e.target.value)}
               className={POLJE}
               autoComplete="off"
@@ -253,7 +253,7 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
             <input
               id="sip-avtUporabnik"
               value={avtUporabnik}
-              placeholder="Opcijsko (če se razlikuje od uporabnika)"
+              placeholder={t2("sipAvtOpcijsko")}
               onChange={(e) => setAvtUporabnik(e.target.value)}
               className={POLJE}
               autoComplete="off"

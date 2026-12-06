@@ -41,7 +41,7 @@ test("navigacija uporablja zavihki() in veljavenZavihek(), a obdrzi TABS za podj
   assert.match(glavni, /const sporocila\s*=\s*useMemo/);
   assert.match(glavni, /prazenSeznamBesedilo\(pravila\.nacinKlica\)/);
   assert.match(glavni, /tab === "narocila" && pravila\.nacinKlica === "osebna"/);
-  assert.match(glavni, /<VajaKlica[^>]*nacin=\{pravila\.nacinKlica\}/);
+  assert.match(desk, /<VajaKlica[^>]*nacin=\{pravila\.nacinKlica\}/);
 });
 
 test("NastavitveVsebina skrije poslovne razdelke in vsebuje polja odsotnosti", () => {
