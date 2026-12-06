@@ -495,8 +495,8 @@ export const DEFAULT_BRAIN_MODELS: Record<BrainProvider, string> = {
  * Prvi je privzeti; seznam modelov ponudnika odloci, kateri od teh so na voljo. Imena iz javne dokumentacije 24. 11. 2026.
  */
 export const PRIPOROCENI_MODELI: Record<Exclude<BrainProvider, "custom">, readonly string[]> = {
-  gemini: [DEFAULT_BRAIN_MODELS.gemini, "gemini-3.6-flash", "gemini-3.5-flash-lite"],
-  vertex: [DEFAULT_BRAIN_MODELS.vertex, "gemini-3.8-flash", "gemini-3.6-flash"],
+  gemini: ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-pro", DEFAULT_BRAIN_MODELS.gemini, "gemini-3.6-flash", "gemini-3.5-flash-lite"],
+  vertex: ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-pro", DEFAULT_BRAIN_MODELS.vertex, "gemini-3.8-flash", "gemini-3.6-flash"],
   openai: [DEFAULT_BRAIN_MODELS.openai, "gpt-6.1-terra", "gpt-6.2-sol"],
   claude: [DEFAULT_BRAIN_MODELS.claude, "claude-haiku-5-5", "claude-sonnet-5", "claude-opus-5-5"],
   grok: [DEFAULT_BRAIN_MODELS.grok, "grok-4.7", "grok-4.6"],

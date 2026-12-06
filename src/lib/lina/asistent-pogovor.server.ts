@@ -406,23 +406,31 @@ export async function obdelajClaudeCode(root: string, odgovor: string, dovoliPre
 
 const OZNAKA_ORKESTRATOR = /\[\[\s*orkestrator\s*:([\s\S]{1,4000}?)\]\]/gi;
 
-/** Zažene samostojno nalogo v orkestratorju z vzporedno pripravo okolja in rezultat po zaključku zapiše nazaj v pogovor. */
+/** Zažene samostojno nalogo prek podpisane plasti Projekt z vzporedno pripravo okolja in rezultat po zaključku zapiše nazaj v pogovor. */
 async function zazeniOrkestratorIzPogovora(
   root: string,
   cilj: string,
   en: boolean,
-): Promise<{ ok: true; id: string; sporocilo: string } | { ok: false; sporocilo: string }> {
+): Promise<{ ok: true; id: string; projektId: string; sporocilo: string } | { ok: false; sporocilo: string }> {
   try {
-    const [{ orkestrator }, { pripraviHitriZagon }] = await Promise.all([
+    const [{ orkestrator }, { pripraviHitriZagon }, { odpriProjekt, pripniNalogo }] = await Promise.all([
       import("./orkestrator.server.ts"),
       import("./hiter-zagon-orkestratorja.server.ts"),
+      import("./projekt.server.ts"),
     ]);
     const zagon = await pripraviHitriZagon(root, cilj);
     const dopolnjenCilj = zagon.samodejnoUstvarjena && zagon.delovnaMapa
       ? `${cilj}\n\n[Pripravljena delovna mapa: ${zagon.delovnaMapa}]`
       : cilj;
+    const projekt = await odpriProjekt(root, dopolnjenCilj, {
+      jezik: en ? "en" : "sl",
+      delovnaMapa: zagon.delovnaMapa,
+      potrdiTakoj: true,
+    });
     const o = orkestrator(root);
-    const s = await o.nova({ cilj: dopolnjenCilj, tip: "programiranje", enojnaPotrditev: true });
+    const { naloga: s } = await pripniNalogo(root, projekt.id, (ciljNaloge, projektId) =>
+      o.nova({ cilj: ciljNaloge, tip: "programiranje", enojnaPotrditev: true, projekt: projektId }),
+    );
     void o.teci(s.id).then(async () => {
       const st = await o.preberi(s.id).catch(() => null);
       if (!st) return;
@@ -436,9 +444,10 @@ async function zazeniOrkestratorIzPogovora(
     return {
       ok: true,
       id: s.id,
+      projektId: projekt.id,
       sporocilo: en
-        ? `I started the autonomous task (${s.id}) with Lina's tools.${mapaOpomba} Progress and the result will appear here (and under Computer).`
-        : `Začela sem samostojno nalogo (${s.id}) z Lininimi orodji.${mapaOpomba} Potek in izid se prikažeta tukaj in v zavihku Računalnik.`,
+        ? `I started the autonomous task (${s.id}, project ${projekt.id}) with Lina's tools.${mapaOpomba} Progress and verified results will appear here (and under Computer).`
+        : `Začela sem samostojno nalogo (${s.id}, projekt ${projekt.id}) z Lininimi orodji.${mapaOpomba} Potek in preverjen izid se prikažeta tukaj in v zavihku Računalnik.`,
     };
   } catch (e) {
     return {
@@ -821,7 +830,9 @@ export async function asistentPogovor(
     await zavrziPaketPredlog(root);
     return pogovorSPriponkami(root, zgodovina, besedilo, priponke);
   }
-  const novo = besedilo.trim().slice(0, MEJA_BESEDILA);
+  // Celotno besedilo do 4000 znakov ohranimo za razvrstitev namere in cilj Projekta (v klepetni model gre največ MEJA_BESEDILA = 2000)
+  const polnoBesedilo = besedilo.trim().slice(0, 4000);
+  const novo = polnoBesedilo.slice(0, MEJA_BESEDILA);
   if (!novo) return { ok: false, sporocilo: "Napišite sporočilo.", zgodovina };
   async function zakljuci(odgovorKode: string) {
     const nova = await dodajVPogovor(root, [
@@ -926,11 +937,16 @@ export async function asistentPogovor(
       }
     }
   }
-  // Neposreden zagon Lininega avtonomnega orkestratorja iz pogovora (deterministična pot brez vmesne halucinacije modela)
-  const { jeNeposrednoDeloVOrkestratorju } = await import("./hiter-zagon-orkestratorja.server.ts");
-  if (!lastnikZahtevaZunanjegaAgenta(novo) && !jeKoledarskaNamera(novo) && jeNeposrednoDeloVOrkestratorju(novo)) {
+  // Neposreden zagon Lininega avtonomnega orkestratorja prek plasti Projekt (ena vrata: razvrstiNamero + deterministična pot)
+  const [{ jeNeposrednoDeloVOrkestratorju }, { razvrstiNamero }] = await Promise.all([
+    import("./hiter-zagon-orkestratorja.server.ts"),
+    import("./projekt.ts"),
+  ]);
+  const jeDeloNamera =
+    jeNeposrednoDeloVOrkestratorju(polnoBesedilo) || razvrstiNamero(polnoBesedilo, { cakaPotrditev: false }) === "delo";
+  if (!lastnikZahtevaZunanjegaAgenta(polnoBesedilo) && !jeKoledarskaNamera(polnoBesedilo) && jeDeloNamera) {
     const en = (await razresiJezikUporabnika(root)) === "en";
-    const izid = await zazeniOrkestratorIzPogovora(root, novo, en);
+    const izid = await zazeniOrkestratorIzPogovora(root, polnoBesedilo, en);
     return zakljuci(izid.sporocilo);
   }
   // Samodejna prepoznava in odgovor o poti do izvorne kode programov Line ali drugih programov lastnika (lastnik 28. 11. 2026)

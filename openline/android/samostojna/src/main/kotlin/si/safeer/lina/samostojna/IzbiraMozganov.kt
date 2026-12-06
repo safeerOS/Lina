@@ -85,6 +85,16 @@ object IzbiraMozganov {
         return Razvrstitev(Stopnja.SREDNJE, "privzeto")
     }
 
+    private val GEN_GLAVNI = Regex("(?:gemini|gpt|grok|o|qwen|llama|deepseek)[-_ ]?(\\d+(?:[.-]\\d+)?)", RegexOption.IGNORE_CASE)
+    private val GEN_CLAUDE = Regex("(?:opus|sonnet|haiku)[-_ ]?(\\d+(?:[.-]\\d+)?)", RegexOption.IGNORE_CASE)
+    private val GEMINI_4_PLUS = Regex("(?:^|/)gemini-(?:[4-9]|[1-9]\\d)")
+
+    fun generacijaModela(model: String): Double {
+        val m = model.lowercase()
+        val match = GEN_GLAVNI.find(m) ?: GEN_CLAUDE.find(m) ?: return 0.0
+        return match.groupValues[1].replace('-', '.').toDoubleOrNull() ?: 0.0
+    }
+
     /** Relativna moc in cena (1..4, brezplacni cena 0); vir in omejitev kot v izbira-mozganov.ts (red iz imena, ne cenik). */
     fun oceni(ponudnik: String, model: String): Ocena {
         val m = model.lowercase()
@@ -94,24 +104,27 @@ object IzbiraMozganov {
         // NALOGA-48/52 (kot racunalnik 17fab8c): stevilo parametrov je sibek kazalnik (Chinchilla); sibek je samo model < 15B.
         val milijard = MILIJARDE.find(m)?.groupValues?.get(1)?.toDoubleOrNull()
         if (milijard != null && milijard < 15) return Ocena(1, 1)
+        if (GEMINI_4_PLUS.containsMatchIn(m)) {
+            return if (m.contains("flash")) Ocena(3, 2) else Ocena(4, 4)
+        }
         if (m.contains("flash")) return Ocena(2, 1)
         if (m.contains("sonnet")) return Ocena(3, 3)
         if (ponudnik == "omniroute" && m == "auto") return Ocena(2, 1)
         return Ocena(2, 2)
     }
 
-    /** preprosto = najcenejsi, zahtevno = najmocnejsi, srednje = najcenejsi z mocjo vsaj 2; [prvi] = lastnikova izbira na zacetek. */
+    /** preprosto = najcenejsi, zahtevno = najmocnejsi + novejsa generacija, srednje = najcenejsi z mocjo vsaj 2; [prvi] = lastnikova izbira na zacetek. */
     fun vrstniRed(stopnja: Stopnja, kandidati: List<KandidatMozganov>, prvi: String? = null): List<KandidatMozganov> {
-        val z = kandidati.mapIndexed { i, k -> Triple(k, i, oceni(k.ponudnik, k.model)) }
-        val primerjaj = Comparator<Triple<KandidatMozganov, Int, Ocena>> { a, b ->
-            val r = when (stopnja) {
-                Stopnja.PREPROSTO -> compareValuesBy(a, b, { it.third.cena }, { it.third.moc }, { it.second })
-                Stopnja.ZAHTEVNO -> compareValuesBy(a, b, { -it.third.moc }, { it.third.cena }, { it.second })
-                Stopnja.SREDNJE -> compareValuesBy(a, b, { if (it.third.moc >= 2) 0 else 1 }, { it.third.cena }, { -it.third.moc }, { it.second })
+        data class Zapis(val k: KandidatMozganov, val i: Int, val o: Ocena, val gen: Double)
+        val z = kandidati.mapIndexed { i, k -> Zapis(k, i, oceni(k.ponudnik, k.model), generacijaModela(k.model)) }
+        val primerjaj = Comparator<Zapis> { a, b ->
+            when (stopnja) {
+                Stopnja.PREPROSTO -> compareValuesBy(a, b, { it.o.cena }, { it.o.moc }, { -it.gen }, { it.i })
+                Stopnja.ZAHTEVNO -> compareValuesBy(a, b, { -it.o.moc }, { -it.gen }, { it.o.cena }, { it.i })
+                Stopnja.SREDNJE -> compareValuesBy(a, b, { if (it.o.moc >= 2) 0 else 1 }, { it.o.cena }, { -it.o.moc }, { -it.gen }, { it.i })
             }
-            r
         }
-        val red = z.sortedWith(primerjaj).map { it.first }.toMutableList()
+        val red = z.sortedWith(primerjaj).map { it.k }.toMutableList()
         val j = if (prvi != null) red.indexOfFirst { it.id == prvi } else -1
         if (j > 0) red.add(0, red.removeAt(j))
         return red

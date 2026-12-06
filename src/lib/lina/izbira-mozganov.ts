@@ -68,6 +68,17 @@ export function nastaviMocLokalnih(moc: number | null): void {
   mocLokalnih = moc === null ? null : Math.max(1, Math.min(4, Math.round(moc)));
 }
 
+/** Stevilcna generacija modela iz imena (npr. gemini-4-neon -> 4, gemini-3.8-flash -> 3.8, claude-opus-5-5 -> 5.5). */
+export function generacijaModela(model: string): number {
+  const m = model.toLowerCase();
+  const ver =
+    /(?:gemini|gpt|grok|o|qwen|llama|deepseek)[-_ ]?(\d+(?:[.-]\d+)?)/i.exec(m) ??
+    /(?:opus|sonnet|haiku)[-_ ]?(\d+(?:[.-]\d+)?)/i.exec(m);
+  if (!ver) return 0;
+  const n = Number.parseFloat(ver[1]!.replace("-", "."));
+  return Number.isFinite(n) ? n : 0;
+}
+
 export function oceniModel(provider: BrainProvider, model: string): Ocena {
   // Lokalni mozgani: brez meritve najsibkejsi (ne ugibamo moci iz imena), cena 0 (tece na uporabnikovem racunalniku).
   if (provider === "custom" && model === ALIAS_LOKALNIH) return { moc: mocLokalnih ?? 1, cena: 0 };
@@ -79,6 +90,10 @@ export function oceniModel(provider: BrainProvider, model: string): Ocena {
   // samo majhen model (< 15B) je sibek, vecji (70b, 235b) ni »najsibkejsi« - gre na sredino kot neznan.
   const milijard = /(?:^|[-/.:])(\d+(?:\.\d+)?)b(?:$|[-/.:])/.exec(m);
   if (milijard && Number(milijard[1]) < 15) return { moc: 1, cena: 1 };
+  // Gemini 4+ (npr. gemini-4-neon, gemini-4-hydrogen) ima prednost pred Gemini 3; Gemini 4 flash je mocnejsi od Gemini 3 flash
+  if (/(?:^|\/)gemini-(?:[4-9]|[1-9]\d)/.test(m)) {
+    return /flash/.test(m) ? { moc: 3, cena: 2 } : { moc: 4, cena: 4 };
+  }
   if (/flash/.test(m)) return { moc: 2, cena: 1 };
   if (/sonnet/.test(m)) return { moc: 3, cena: 3 };
   if (provider === "omniroute" && m === "auto") return { moc: 2, cena: 1 };
@@ -105,13 +120,13 @@ export const najmanjsaMoc: Record<Stopnja, number> = { preprosto: 1, srednje: 2,
  * [prvi] = lastnikova izbira v nastavitvah (id kandidata), gre na zacetek, ce je med kandidati. Stabilno (enaki ostanejo v vrstnem redu).
  */
 export function vrstniRed<K extends Kandidat>(stopnja: Stopnja, kandidati: readonly K[], prvi?: string): K[] {
-  const z = kandidati.map((k, i) => ({ k, i, o: oceniModel(k.provider, k.model) }));
+  const z = kandidati.map((k, i) => ({ k, i, o: oceniModel(k.provider, k.model), gen: generacijaModela(k.model) }));
   const primerjaj = (a: (typeof z)[number], b: (typeof z)[number]): number => {
-    if (stopnja === "preprosto") return a.o.cena - b.o.cena || a.o.moc - b.o.moc || a.i - b.i;
-    if (stopnja === "zahtevno") return b.o.moc - a.o.moc || a.o.cena - b.o.cena || a.i - b.i;
+    if (stopnja === "preprosto") return a.o.cena - b.o.cena || a.o.moc - b.o.moc || b.gen - a.gen || a.i - b.i;
+    if (stopnja === "zahtevno") return b.o.moc - a.o.moc || b.gen - a.gen || a.o.cena - b.o.cena || a.i - b.i;
     const da = a.o.moc >= 2 ? 0 : 1;
     const db = b.o.moc >= 2 ? 0 : 1;
-    return da - db || a.o.cena - b.o.cena || b.o.moc - a.o.moc || a.i - b.i;
+    return da - db || a.o.cena - b.o.cena || b.o.moc - a.o.moc || b.gen - a.gen || a.i - b.i;
   };
   const red = z.sort(primerjaj).map((x) => x.k);
   const j = prvi ? red.findIndex((k) => idKandidata(k) === prvi) : -1;

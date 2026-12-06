@@ -101,6 +101,8 @@ type OdprtKlic = KlicOrodja & { zacet?: boolean };
 
 export type StanjeNaloge = {
   id: string;
+  /** Samo ce je nalogo odprl Projekt (p-<16 hex>). Brez polja = samostojna naloga. */
+  projekt?: string;
   cilj: string;
   tip: string;
   faza: Faza;
@@ -466,7 +468,7 @@ function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestrat
 // --- orkestrator ----------------------------------------------------------------------------------------------------
 
 export type Orkestrator = {
-  nova(v: { cilj: unknown; tip?: unknown; proracun?: unknown; enojnaPotrditev?: boolean }): Promise<StanjeNaloge>;
+  nova(v: { cilj: unknown; tip?: unknown; proracun?: unknown; enojnaPotrditev?: boolean; projekt?: string }): Promise<StanjeNaloge>;
   /** Pozene zanko naloge do konca ali do cakanja; vrne stanje. */
   teci(id: string): Promise<StanjeNaloge>;
   ustavi(id: string, razlog?: "preklic" | "izklopljeno"): Promise<StanjeNaloge>;
@@ -550,6 +552,7 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   if (!obj(pr) || !["najvecKorakov", "najvecZetonov", "rokMs", "najvecPonovitev"].every((p) => st(pr[p]))) return "proracun";
   if (!obj(x.ponovitve) || !Object.values(x.ponovitve).every(st)) return "ponovitve";
   if (x.primer !== undefined && x.primer !== "caka" && x.primer !== "dan") return "primer";
+  if (x.projekt !== undefined && (typeof x.projekt !== "string" || !/^p-[a-f0-9]{16}$/.test(x.projekt))) return "projekt";
   if (x.drevesaPreizkusov !== undefined && !(obj(x.drevesaPreizkusov) && Object.values(x.drevesaPreizkusov).every((v) => niz(v) && /^[0-9a-f]{40}$/.test(v as string)))) return "drevesaPreizkusov";
   if (x.izhodiscaPrepisov !== undefined && !(obj(x.izhodiscaPrepisov) && Object.keys(x.izhodiscaPrepisov).length <= NAJVEC_ODREZANIH && Object.values(x.izhodiscaPrepisov).every((v) => obj(v) && st(v.velikost) && st(v.vrstic) && niz(v.sha256) && /^[0-9a-f]{64}$/.test(v.sha256 as string)))) return "izhodiscaPrepisov";
   if (x.odrezanaBranja !== undefined && !(nizi(x.odrezanaBranja) && (x.odrezanaBranja as string[]).length <= NAJVEC_ODREZANIH)) return "odrezanaBranja";
@@ -904,6 +907,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     } finally {
       // po zapisu faza na disku je koncna; odgovorLastnika jo prebere sam
       koncujejo.delete(s.id);
+    }
+    if (s.projekt && (faza === "ustavljeno" || faza === "napaka")) {
+      await import("./projekt.server.ts")
+        .then((m) => m.oznacNiNarejeno(root, s.projekt!, razlog === "preklic" ? "ustavil" : "napaka"))
+        .catch(() => undefined);
     }
     const u = await ucenjeZa(s);
     if (u) {
@@ -1415,7 +1423,15 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         dogodek(s, "korak-zacet", `Klic modela ${s.koraki}`);
         await zapisi(s);
         const t0 = zdaj();
-        const r = await km(skrciZgodovino(s.sporocila), definicije, { system: NAVODILO_ORKESTRATORJA, signal: ac.signal, predpomniPredpono: true });
+        const projektZaBlok = s.projekt;
+        const blokProjekta = projektZaBlok
+          ? await import("./projekt.server.ts").then((m) => m.kontekstZaModel(root, { projekt: projektZaBlok })).catch(() => null)
+          : null;
+        const zgodovinaZaModel = skrciZgodovino(s.sporocila);
+        const vhodZaModel: SporociloOrodja[] = blokProjekta
+          ? [{ vloga: "uporabnik", besedilo: blokProjekta }, ...zgodovinaZaModel]
+          : zgodovinaZaModel;
+        const r = await km(vhodZaModel, definicije, { system: NAVODILO_ORKESTRATORJA, signal: ac.signal, predpomniPredpono: true });
         s.casMs += Math.max(0, zdaj() - t0);
         if (ac.signal.aborted) return (await preberi(id)) ?? s;
         if (!r.ok) {
@@ -1478,6 +1494,21 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           s.sporocila.push({ vloga: "uporabnik", besedilo: `Naloga se ni koncana: lastnikovo potrditev cakajo koraki ${kaj}. Ko lastnik odloci, dobis izid in nadaljujes; ne trdi, da so opravljeni.` });
           dogodek(s, "caka-potrditev", `Vse ostalo je narejeno; lastnika cakajo: ${kaj}.`);
           await zapisi(s);
+          return s;
+        }
+        // Plast Projekt: kadar naloga pripada Projektu, konec odobri izkljucno obKoncuDelavca s trdimi dokazi
+        if (s.projekt) {
+          const porociloProj = porociloZDokazom(s, r.besedilo);
+          const { obKoncuDelavca } = await import("./projekt.server.ts");
+          const sodba = await obKoncuDelavca(root, s, porociloProj);
+          if (sodba.odlocitev === "nadaljuj") {
+            dogodek(s, "samopregled", sodba.sporocilo.slice(0, 220));
+            s.sporocila.push({ vloga: "uporabnik", besedilo: sodba.sporocilo });
+            await zapisi(s);
+            continue;
+          }
+          s.odgovor = sodba.porocilo;
+          await koncaj(s, "koncano", sodba.razlog, s.odgovor);
           return s;
         }
         // naloga 44 (tocka 5): »narejeno« sele z izidom preizkusa - koda (ne navodilo) zavrne konec, dokler zadnja sprememba v delovni
@@ -1634,8 +1665,13 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       const podanProracun = v.proracun && typeof v.proracun === "object" && !Array.isArray(v.proracun) && typeof (v.proracun as Record<string, unknown>).najvecKorakov === "number";
       const proracun = normirajProracun(v.proracun);
       if (!podanProracun) proracun.najvecKorakov = 0;
+      const projektId = typeof v.projekt === "string" && /^p-[a-f0-9]{16}$/.test(v.projekt) ? v.projekt : undefined;
+      if (projektId) {
+        const zeZiva = (await this.seznam()).some((x) => x.projekt === projektId && !KONCNE_FAZE.includes(x.faza) && !x.nepreverjeno);
+        if (zeZiva) throw new OrkestratorNapaka("faza");
+      }
       const s: StanjeNaloge = {
-        id: `o-${randomBytes(8).toString("hex")}`, cilj, tip, faza: "tece", razlog: null, odgovor: null, ocena: null,
+        id: `o-${randomBytes(8).toString("hex")}`, ...(projektId ? { projekt: projektId } : {}), cilj, tip, faza: "tece", razlog: null, odgovor: null, ocena: null,
         sporocila: [{ vloga: "uporabnik", besedilo: `NALOGA LASTNIKA:\n${cilj}${pravila.dodatek}` }], odprti: [], cakanje: null, dogodki: [], stDogodka: 0, koraki: 0,
         poraba: { vhod: 0, izhod: 0, klici: 0, ocenjeno: false }, casMs: 0, proracun, ponovitve: {}, okuzeno: false,
         ...(v.enojnaPotrditev ? { enojnaPotrditev: true } : {}),
@@ -2041,6 +2077,7 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
 }
 
 export type JavnaNalogaOrkestratorja = Pick<StanjeNaloge, "id" | "cilj" | "faza" | "razlog" | "odgovor" | "koraki" | "poraba" | "proracun" | "okuzeno" | "zacetek" | "posodobljeno"> & {
+  projekt: string | null;
   nepreverjeno: boolean;
   dogodki: DogodekOrkestratorja[];
   cakanje: { orodje: string; argumenti: string; vprasanjeId: string | null; vprasanje: string | null; pomocnik: string | null } | null;
@@ -2054,7 +2091,7 @@ export type JavnaNalogaOrkestratorja = Pick<StanjeNaloge, "id" | "cilj" | "faza"
 export function javnaNaloga(s: StanjeNaloge): JavnaNalogaOrkestratorja {
   const k = s.cakanje ? s.odprti.find((x) => x.id === s.cakanje!.klicId) : undefined;
   return {
-    id: s.id, cilj: s.cilj, faza: s.faza, razlog: s.razlog, odgovor: s.odgovor, koraki: s.koraki, poraba: s.poraba, proracun: s.proracun, okuzeno: s.okuzeno,
+    id: s.id, projekt: s.projekt ?? null, cilj: s.cilj, faza: s.faza, razlog: s.razlog, odgovor: s.odgovor, koraki: s.koraki, poraba: s.poraba, proracun: s.proracun, okuzeno: s.okuzeno,
     nepreverjeno: s.nepreverjeno === true, zacetek: s.zacetek, posodobljeno: s.posodobljeno, dogodki: s.dogodki.slice(-60), casMs: s.casMs,
     cakanje: s.cakanje ? { orodje: k?.ime ?? "", argumenti: JSON.stringify(k?.argumenti ?? {}).slice(0, 2000), vprasanjeId: s.cakanje.vprasanjeId, vprasanje: s.cakanje.vprasanje ?? null, pomocnik: s.cakanje.pomocnik ?? null } : null,
     odlozeni: (s.odlozeni ?? []).map((e) => ({ orodje: e.klic.ime, vprasanjeId: e.vprasanjeId })),

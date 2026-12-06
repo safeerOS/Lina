@@ -142,14 +142,28 @@ export class IzvajalecOrkestrator implements Izvajalec {
       }
 
       if (stanje.faza === "koncano" || stanje.faza === "ustavljeno" || stanje.faza === "napaka") {
+        let projektStanje: { faza: string; povzetek?: string; zadnjiPadec?: string } | null = null;
+        if (stanje.projekt) {
+          const proj = await import("./projekt.server.ts").then((m) => m.preberiProjekt(this.root, stanje.projekt!)).catch(() => null);
+          if (proj) {
+            if (proj.faza === "izvajam" || proj.faza === "preverjam") return;
+            projektStanje = {
+              faza: proj.faza,
+              povzetek: proj.listina?.povzetek,
+              zadnjiPadec: [...proj.dokazi].reverse().find((d) => !d.uspeh)?.izpis,
+            };
+          }
+        }
         if (zapis.casovnik) clearInterval(zapis.casovnik);
         koncan = true;
-        const ok = stanje.faza === "koncano";
+        const ok = projektStanje
+          ? projektStanje.faza === "narejeno"
+          : (stanje.faza === "koncano" && stanje.razlog !== "neuspeh");
         const zadnjaNapaka = [...stanje.dogodki].reverse().find((d) => d.vrsta === "napaka" && d.besedilo)?.besedilo;
         const razlog = stanje.razlog && stanje.razlog !== stanje.faza ? ` (${stanje.razlog})` : "";
         const besedilo = stanje.odgovor || (ok
-          ? "Avtonomni cikel programiranja uspešno zaključen."
-          : (zadnjaNapaka || `Naloga zaključena: ${stanje.faza}${razlog}.`));
+          ? (projektStanje?.povzetek || "Avtonomni cikel programiranja uspešno zaključen.")
+          : (projektStanje?.zadnjiPadec || zadnjaNapaka || `Naloga zaključena: ${stanje.faza}${razlog}.`));
         naDogodek({ vrsta: "izid", ok, besedilo });
         this.aktivne.delete(naloga.id);
       }

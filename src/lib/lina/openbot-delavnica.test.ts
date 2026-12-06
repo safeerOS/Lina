@@ -162,7 +162,8 @@ describe("OpenBot / OpenDuet delavnica", () => {
 
       const st = await stanjeOrkestratorja(token, dir);
       assert.equal(st.naloge.length, 1);
-      assert.equal(st.naloge[0]!.cilj, "Ustvari build.yml v ~/Lina-naloge/test");
+      assert.ok(st.naloge[0]!.cilj.includes("Ustvari build.yml v ~/Lina-naloge/test"));
+      assert.match(st.naloge[0]!.projekt ?? "", /^p-[a-f0-9]{16}$/);
       await orkestrator(dir).ustavi(st.naloge[0]!.id).catch(() => undefined);
     } finally {
       rmSync(dir, { recursive: true, force: true });
