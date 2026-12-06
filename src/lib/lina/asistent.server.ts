@@ -65,6 +65,8 @@ export interface Izvajalec {
   odobri(nalogaId: string, zahtevaId: string, dovoli: boolean, posiljatelj: string, dokaz?: Dokaz, zgostitev?: string): Promise<void>;
   /** `dokaz` je podpis naprave, ki je nalogo dala (kanal-claude.ts nizUstavitve); rok in umik ustavi kanal sam. */
   ustavi(nalogaId: string, dokaz?: Dokaz): Promise<void>;
+  /** Ponovni priklop naloge po ponovnem zagonu Line (samo naloga iste naprave z istim id); false = take naloge ni. */
+  obnovi?(nalogaId: string, posiljatelj: string, naDogodek: (d: Dogodek) => void): Promise<boolean>;
   /**
    * Odgovor ali nadaljnje navodilo v ISTO nalogo (lastnik 23. 11. 2026). `dokaz` je podpis naprave, ki je nalogo dala
    * (kanal-claude.ts nizNadaljevanja). Izvajalec brez te zmoznosti ga nima (telefon dobi 501).

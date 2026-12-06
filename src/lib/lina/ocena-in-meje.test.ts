@@ -262,8 +262,8 @@ describe("ocena in meje: obvestilo in ocena v listini", () => {
   });
 });
 
-describe("ocena in meje: brez stropa samo po lastnikovem kliku na listino", () => {
-  it("listina, potrjena s klikom, da nalogo brez stropa; takojšnja potrditev brez klika je ne da", async () => {
+describe("ocena in meje: brez stropa po kliku na listino in pri nalogah brez klika (lastnik 6. 12. 2026)", () => {
+  it("listina, potrjena s klikom, da nalogo brez stropa; takojšnja potrditev brez klika prav tako", async () => {
     await zMapo(async (root) => {
       const delo = await mkdtemp(path.join(os.tmpdir(), "lina-ocena-delo-"));
       try {
@@ -275,7 +275,7 @@ describe("ocena in meje: brez stropa samo po lastnikovem kliku na listino", () =
         const takoj = await odpriProjekt(root, "Naredi b.txt", { delovnaMapa: delo, potrdiTakoj: true });
         const b = await zazeniProjekt(root, takoj.id);
         await orkestrator(root).ustavi(b.naloga.id).catch(() => undefined);
-        assert.equal(b.naloga.brezStropa, undefined);
+        assert.equal(b.naloga.brezStropa, true);
       } finally { await rm(delo, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
     });
   });

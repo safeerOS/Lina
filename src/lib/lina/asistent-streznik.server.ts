@@ -256,6 +256,8 @@ export const ROK_ZAHTEVE_MS = 10_000;
 export const NAJMANJSI_PRETOK_SLIKE_BS = 32 * 1024;
 export const NAJDALJSI_ROK_SLIKE_MS = ROK_ZAHTEVE_MS + Math.ceil(NAJVEC_TELO_SLIKA / NAJMANJSI_PRETOK_SLIKE_BS) * 1000;
 export const NAJVEC_NALOG = 200;
+/** Priklop sprejme samo »od«, ki ga telefon lahko res ima (številke dogodkov ostanejo varna cela števila). */
+const NAJVEC_OD_PRIKLOPA = 1_000_000_000;
 /**
  * Naloga 25 (N3b, N6c/d): podpisan /ustavi za id, ki ga racunalnik se nima, zapise id v grob te naprave; poznejsi POST /naloga s tem
  * id dobi 409 »obstaja« (telefon: sprejeta, ne odda znova) in se ne izvede. Rok mora biti daljsi od okna podpisa (OKNO_PODPISA_MS):
@@ -341,6 +343,11 @@ type NalogaTelefona = {
   cas: number;
   odprte: Map<string, string>; // zahtevaId -> zgostitev prikazanega
   cakajo: Set<() => void>;
+  /** Ponovno priklopljena naloga: številke dogodkov nadaljujejo nad zadnjo, ki jo je telefon že prebral. */
+  stOsnova?: number;
+  /** Priklop še teče: /ustavi ga počaka, da ustavi nalogo, ki jo izvajalec šele registrira. */
+  priklop?: Promise<boolean>;
+  priklopNapaka?: boolean;
   /** CRR4-1: /ustavi je dobil 202 - naloga je za telefon ustavljena, /nadaljuj se zavrne (tudi ce je odlozena ustavitev opuscena). */
   ustavljena?: true;
 };
@@ -459,6 +466,7 @@ class Napaka extends Error {
     this.dodatno = dodatno;
   }
 }
+const napakaPriklopa = () => new Napaka(503, "priklop", "Zapisov nalog ni mogoce prebrati.");
 const zavrnjeno = () => new Napaka(403, "zavrnjeno", "Podpis, naprava, cas ali enkratni niz ne velja.");
 /** Pot ni na belem seznamu oddaljenih poti: 403 kot prej, a ne steje med zavrnitve (pregled 1: skupna omejitev releja). */
 class NiOddaljeno extends Napaka {}
@@ -827,6 +835,8 @@ export class AsistentStreznik {
     const ustavljeno = await ustavljenoVse(this.m.root);
     const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizNaloge(id, posiljatelj as string, besedilo, c, e));
     if (ustavljeno) throw new Napaka(423, "ustavljeno", "Lastnik je ustavil vse (»Ustavi vse«); nadaljuje lahko samo na racunalniku.");
+    // priklop istega id še teče: počakaj izid (neuspel priklop ne sme dati 409 za nalogo, ki je ni)
+    await this.naloge.get(id)?.priklop;
     // naloga 25 N4: od tu do rezervacije brez await - dve socasni oddaji istega id: ena izvedba, druga 409 »obstaja«
     const obstaja = () => new Napaka(409, "obstaja", "Naloga s tem id ze obstaja.");
     const tece = this.zacenja.get(id);
@@ -993,6 +1003,34 @@ export class AsistentStreznik {
     this.grob.set(kljuc, this.zdaj());
   }
 
+  /**
+   * Priklop naloge iz zapisa orkestratorja. Zapis v this.naloge nastane pred prvim await, zato sočasna poizvedba najde isti zapis
+   * (en priklop na id); preklicana (grob) ali pravkar oddana naloga se ne priklopi.
+   */
+  private async priklopi(id: string, posiljatelj: string, od: number): Promise<NalogaTelefona | undefined> {
+    const obnovi = this.m.izvajalec.obnovi?.bind(this.m.izvajalec);
+    if (!obnovi || this.zacenja.has(id) || this.vGrobu(posiljatelj, id)) return undefined;
+    this.pocisti();
+    // polna tabela ni »ni take naloge«: telefon poskusi znova, /ustavi id-ja ne zapiše v grob
+    if (this.naloge.size + this.zacenja.size >= NAJVEC_NALOG) throw new Napaka(429, "prevec", "Prevec nalog hkrati.");
+    const n: NalogaTelefona = { posiljatelj, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set(), stOsnova: od };
+    this.naloge.set(id, n);
+    // napaka branja zapisov ni »ni take naloge«: 503 (telefon poskusi znova), brez groba
+    n.priklop = obnovi(id, posiljatelj, (d) => this.dogodek(id, d)).catch(() => { n.priklopNapaka = true; return false; });
+    const ok = await n.priklop;
+    delete n.priklop;
+    if (!ok && this.naloge.get(id) === n) this.naloge.delete(id);
+    if (n.priklopNapaka) throw napakaPriklopa();
+    return ok ? n : undefined;
+  }
+
+  /** Sočasna zahteva počaka priklop, ki ga je začela druga: napaka branja je 503 tudi zanjo (ne »ni take naloge«, ne grob). */
+  private async pocakajPriklop(n: NalogaTelefona | undefined): Promise<NalogaTelefona | undefined> {
+    if (!n?.priklop || (await n.priklop)) return n;
+    if (n.priklopNapaka) throw napakaPriklopa();
+    return undefined;
+  }
+
   private dogodek(id: string, d: Dogodek): void {
     const n = this.naloge.get(id);
     if (!n) return;
@@ -1005,7 +1043,7 @@ export class AsistentStreznik {
     // Claude Code je po koncu znova odgovoril (lastnik v terminalu): naloga je spet v teku, telefon jo spremlja naprej
     else if (d.vrsta === "stanje" && d.tip && n.koncano) { n.koncano = false; n.cas = this.zdaj(); }
     if (n.dogodki.length >= NAJVEC_DOGODKOV) n.dogodki.shift();
-    const st = (n.dogodki.at(-1)?.st ?? 0) + 1;
+    const st = (n.dogodki.at(-1)?.st ?? n.stOsnova ?? 0) + 1;
     n.dogodki.push({ ...d, st } as DogodekTelefona);
     for (const c of n.cakajo) c();
     n.cakajo.clear();
@@ -1057,8 +1095,15 @@ export class AsistentStreznik {
     if (tuja()) throw zavrnjeno();
     const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizUstavitve(id, posiljatelj as string, c, e));
     if (tuja()) throw zavrnjeno();
-    const z = this.zacenja.get(id);
-    const n = this.naloge.get(id);
+    let z = this.zacenja.get(id);
+    // po ponovnem zagonu Line: ustavitev najprej priklopi nalogo te naprave iz zapisa orkestratorja, sicer bi tekla naprej (id bi šel samo v grob)
+    const priklopTu = !z && !this.naloge.has(id);
+    let n = this.naloge.get(id) ?? (z ? undefined : await this.priklopi(id, posiljatelj as string, 0));
+    // sočasen priklop iz /dogodki: počakaj, da izvajalec nalogo registrira (sicer bi bil ustavi brez učinka)
+    n = await this.pocakajPriklop(n);
+    // med čakanjem na priklop je lahko prišla oddaja istega id: preklic velja zanjo (sicer bi stekla kljub 202)
+    if (tuja()) throw zavrnjeno();
+    z = this.zacenja.get(id);
     if (z) {
       // N6c/d: /naloga se obdeluje - ne zacne se (ali se ustavi takoj po zacni); grob za ponovljen POST
       z.ustavi = dokaz;
@@ -1068,9 +1113,17 @@ export class AsistentStreznik {
     } else if (n) {
       // samostojna naloga ni v izvajalcu: telefon dobi konec, poznejsi izid se zavrze (klic modela se ne da prekiniti)
       if (n.samostojna) { if (!n.koncano) this.dogodek(id, { vrsta: "izid", ok: false, besedilo: "Naloga je ustavljena." }); }
-      else await this.m.izvajalec.ustavi(id, dokaz);
+      else {
+        try { await this.m.izvajalec.ustavi(id, dokaz); } catch (e) {
+          // neuspela ustavitev: zapis, priklopljen samo zanjo (številke od 0), ne ostane za spremljanje
+          if (priklopTu && this.naloge.get(id) === n) this.naloge.delete(id);
+          throw e;
+        }
+      }
       // slepi 27r S2: samo po uspehu (ob napaki telefon ne dobi 202 in naloga tece)
       n.ustavljena = true;
+      // naloga, priklopljena samo zaradi ustavitve: zapis za spremljanje ne ostane (številke dogodkov bi bile pod telefonovimi), id gre v grob
+      if (priklopTu && this.naloge.get(id) === n) { this.naloge.delete(id); this.vGrob(posiljatelj as string, id); }
     }
     else {
       // N3b: naloga se ni prisla (zadrzan POST) - podpisan preklic se zapomni; ni zavrnitev (N5), zato 202 in ne 403
@@ -1120,7 +1173,10 @@ export class AsistentStreznik {
     const posiljatelj = q.get("posiljatelj");
     await this.preveri(posiljatelj, { cas: Number(q.get("cas")), enkratni: q.get("enkratni") ?? "", podpis: q.get("podpis") ?? "" },
       (c, e) => nizDogodkov(id, posiljatelj as string, c, e));
-    const n = this.naloge.get(id);
+    // po ponovnem zagonu Line naloge ni v pomnilniku: podpisana naprava se znova priklopi na SVOJO nalogo iz zapisa orkestratorja
+    let n = this.naloge.get(id) ?? (Number.isSafeInteger(od) && od >= 0 && od <= NAJVEC_OD_PRIKLOPA ? await this.priklopi(id, posiljatelj as string, od) : undefined);
+    // sočasen priklop: počakaj nanj (neuspel priklop = ni take naloge)
+    n = await this.pocakajPriklop(n);
     if (!n || n.posiljatelj !== posiljatelj) {
       this.neznan(naslov);
       throw new Napaka(404, "ni", "Ni take naloge.");

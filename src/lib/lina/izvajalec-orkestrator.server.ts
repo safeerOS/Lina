@@ -16,6 +16,9 @@ export type MoznostiIzvajalcaOrkestrator = {
   odmikPoizvedovanjaMs?: number;
 };
 
+/** Zaporedna branja brez veljavnega zapisa (pri 350 ms približno 7 s), preden spremljanje odneha. */
+const NAJVEC_NEVELJAVNIH = 20;
+
 type AktivnaNalogaOrkestratorja = {
   orkestratorId: string;
   posiljatelj: string;
@@ -27,6 +30,8 @@ type AktivnaNalogaOrkestratorja = {
    * (cakanje + odlozeni koraki), po zahtevaId.
    */
   poslano: Map<string, { zgostitev: string; orodje: string; predogled: string }>;
+  /** Ob prevezavi na nov poslušalec: čakajoče vprašanje lastniku in odobritev se pošljeta znova. */
+  ponastavi?: () => void;
 };
 
 export class IzvajalecOrkestrator implements Izvajalec {
@@ -46,6 +51,10 @@ export class IzvajalecOrkestrator implements Izvajalec {
 
   async zacni(naloga: Naloga, naDogodek: (d: Dogodek) => void, preklicana?: () => boolean): Promise<void> {
     if (preklicana?.()) throw new Error("Naloga je bila preklicana pred oddajo.");
+    // ista naprava je isti id zahteve že oddala (ponovitev po izgubljenem odgovoru ali ponovnem zagonu Line): ena naloga, ne dve
+    if (await this.obnovi(naloga.id, naloga.posiljatelj, naDogodek)) return;
+    // isti id pod drugo napravo ali ustavljen: nova naloga ne sme prepisati žive
+    if (this.aktivne.has(naloga.id)) throw new Error("Naloga s tem id ze tece.");
 
     const o = orkestrator(this.root);
     // Lina 0.2.26: za naloge s telefona zadosca ENO potrdilo lastnika (na telefonu ALI racunalniku) za celo nalogo
@@ -57,29 +66,45 @@ export class IzvajalecOrkestrator implements Izvajalec {
     const cilj = zagon?.delovnaMapa ? `${naloga.besedilo}\n\n[Pripravljena delovna mapa: ${zagon.delovnaMapa}]` : naloga.besedilo;
     const projekt = await pr.odpriProjekt(this.root, cilj, { delovnaMapa: zagon?.delovnaMapa ?? null, potrdiTakoj: true });
     const { naloga: s } = await pr.pripniNalogo(this.root, projekt.id, (ciljNaloge, projektId) =>
-      o.nova({ cilj: ciljNaloge, tip: "programiranje", enojnaPotrditev: true, projekt: projektId }),
+      o.nova({ cilj: ciljNaloge, tip: "programiranje", enojnaPotrditev: true, projekt: projektId, brezStropa: true, izvor: { naprava: naloga.posiljatelj, zahteva: naloga.id } }),
     ).catch(async (e) => {
       // naloga se ni ustvarila (npr. polna vrsta): projekt ne sme ostati odprt brez delavca
       await pr.oznacNiNarejeno(this.root, projekt.id, "napaka").catch(() => undefined);
       throw e;
     });
 
-    const zapis: AktivnaNalogaOrkestratorja = {
-      orkestratorId: s.id,
-      posiljatelj: naloga.posiljatelj,
-      naDogodek,
-      ustavljeno: false,
-      poslano: new Map(),
-    };
-    this.aktivne.set(naloga.id, zapis);
-
     naDogodek({
       vrsta: "stanje",
       besedilo: "Lina je prevzela nalogo in vzpostavlja avtonomni cikel programiranja.",
     });
 
-    let zadnjiStDogodka = 0;
+    const zapis = this.spremljaj(naloga.id, s.id, naloga.posiljatelj, naDogodek);
+
+    // Zaženi orkestratorsko zanko v ozadju
+    void o.teci(s.id).catch((err) => {
+      if (zapis.casovnik) clearInterval(zapis.casovnik);
+      // poslušalec je lahko medtem prevezan (obnovi): izid gre trenutnemu
+      zapis.naDogodek({ vrsta: "izid", ok: false, besedilo: `Napaka orkestratorja: ${(err as Error).message}` });
+      if (this.aktivne.get(naloga.id) === zapis) this.aktivne.delete(naloga.id);
+    });
+  }
+
+  /** Spremlja nalogo orkestratorja in jo prevaja v dogodke za telefon; odDogodka = zadnji dogodek, ki ga telefon ne dobi znova. */
+  private spremljaj(nalogaId: string, orkId: string, posiljatelj: string, naDogodek: (d: Dogodek) => void, odDogodka = 0): AktivnaNalogaOrkestratorja {
+    const o = orkestrator(this.root);
+    const zapis: AktivnaNalogaOrkestratorja = {
+      orkestratorId: orkId,
+      posiljatelj: posiljatelj,
+      naDogodek,
+      ustavljeno: false,
+      poslano: new Map(),
+    };
+    this.aktivne.set(nalogaId, zapis);
+
+    let zadnjiStDogodka = odDogodka;
     let zadnjaFaza = "";
+    zapis.ponastavi = () => { zadnjaFaza = ""; zapis.poslano.clear(); };
+    let neveljavnih = 0;
     // naloga 87 (R2-10): vprasanje v odlozenem koraku (faza caka-potrditev brez cakanja) gre telefonu kot odobritev, iz shrambe
     const posljiOdlozeno = (vprasanjeId: string, klic: { ime: string; argumenti?: Record<string, unknown> }) => {
       if (zapis.poslano.has(vprasanjeId)) return;
@@ -90,7 +115,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
       const predogled = shranjeno.predogled ?? JSON.stringify(klic.argumenti ?? {}).slice(0, 1000);
       const zg = zgostitevPrikaza(orodje, predogled, opis);
       zapis.poslano.set(vprasanjeId, { zgostitev: zg, orodje, predogled });
-      naDogodek({ vrsta: "odobritev", zahtevaId: vprasanjeId, orodje, opis, predogled, zgostitev: zg });
+      zapis.naDogodek({ vrsta: "odobritev", zahtevaId: vprasanjeId, orodje, opis, predogled, zgostitev: zg });
     };
 
     let vTeku = false;
@@ -103,8 +128,18 @@ export class IzvajalecOrkestrator implements Izvajalec {
     };
     const opazujEnkrat = async () => {
       if (zapis.ustavljeno) return;
-      const stanje: StanjeNaloge | null = await o.preberi(s.id).catch(() => null);
-      if (!stanje) return;
+      const stanje: StanjeNaloge | null = await o.preberi(orkId).catch(() => null);
+      // nepodpisan (zamenjan) zapis je samo za branje: telefon iz njega ne dobi ne izida ne vprašanja za odobritev
+      if (!stanje || stanje.nepreverjeno) {
+        // zapis je izginil ali ni več podpisan: po NAJVEC_NEVELJAVNIH zaporednih branjih telefon dobi konec (ne visi v nedogled), časovnik se ustavi
+        if ((neveljavnih += 1) < NAJVEC_NEVELJAVNIH) return;
+        if (zapis.casovnik) clearInterval(zapis.casovnik);
+        koncan = true;
+        zapis.naDogodek({ vrsta: "izid", ok: false, besedilo: "Zapis naloge na računalniku ni več veljaven; stanje preveri na računalniku." });
+        if (this.aktivne.get(nalogaId) === zapis) this.aktivne.delete(nalogaId);
+        return;
+      }
+      neveljavnih = 0;
 
       // Posreduj nove dogodke orkestratorja kot pregledna vmesna stanja (brez nizkonivojskega suma Klic modela / kernel_preberi)
       for (const d of stanje.dogodki) {
@@ -113,7 +148,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
           const jeSum = d.vrsta === "korak-zacet" && /^(?:Klic modela \d+|kernel_preberi|porocaj_vmesno|Naloga sprejeta\.)$/.test(d.besedilo.trim());
           const jePraznoPorocilo = d.vrsta === "izid-orodja" && d.orodje === "porocaj_vmesno";
           if (!jeSum && !jePraznoPorocilo && (d.vrsta === "nacrt" || d.vrsta === "vmesno" || d.vrsta === "napaka" || (d.vrsta === "korak-zacet" && d.besedilo.includes("potrdil")))) {
-            naDogodek({ vrsta: "stanje", besedilo: d.besedilo });
+            zapis.naDogodek({ vrsta: "stanje", besedilo: d.besedilo });
           }
         }
       }
@@ -133,7 +168,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
         const predogled = shranjeno?.predogled ?? JSON.stringify(k?.argumenti ?? (stanje.cakanje.pomocnik ? { pomocnik: stanje.cakanje.pomocnik } : {})).slice(0, 1000);
         const zg = zgostitevPrikaza(orodje, predogled, opis);
         zapis.poslano.set(stanje.cakanje.vprasanjeId, { zgostitev: zg, orodje, predogled });
-        naDogodek({
+        zapis.naDogodek({
           vrsta: "odobritev",
           zahtevaId: stanje.cakanje.vprasanjeId,
           orodje,
@@ -147,10 +182,10 @@ export class IzvajalecOrkestrator implements Izvajalec {
         const prejsnjaFaza = zadnjaFaza;
         zadnjaFaza = stanje.faza;
         if (prejsnjaFaza === "caka-potrditev" && stanje.faza === "tece") {
-          naDogodek({ vrsta: "stanje", besedilo: "Potrditev sprejeta — naloga teče samodejno do zaključka." });
+          zapis.naDogodek({ vrsta: "stanje", besedilo: "Potrditev sprejeta — naloga teče samodejno do zaključka." });
         }
         if (stanje.faza === "caka-lastnika" && stanje.cakanje?.vprasanje) {
-          naDogodek({ vrsta: "stanje", besedilo: stanje.cakanje.vprasanje, tip: "vprasanje" });
+          zapis.naDogodek({ vrsta: "stanje", besedilo: stanje.cakanje.vprasanje, tip: "vprasanje" });
         }
       }
 
@@ -177,20 +212,41 @@ export class IzvajalecOrkestrator implements Izvajalec {
         const besedilo = stanje.odgovor || (ok
           ? (projektStanje?.povzetek || "Avtonomni cikel programiranja uspešno zaključen.")
           : (projektStanje?.zadnjiPadec || zadnjaNapaka || `Naloga zaključena: ${stanje.faza}${razlog}.`));
-        naDogodek({ vrsta: "izid", ok, besedilo });
-        this.aktivne.delete(naloga.id);
+        zapis.naDogodek({ vrsta: "izid", ok, besedilo });
+        this.aktivne.delete(nalogaId);
       }
     };
 
     zapis.casovnik = setInterval(() => { void opazuj().catch(() => undefined); }, this.intervalMs);
     zapis.casovnik.unref?.();
+    return zapis;
+  }
 
-    // Zaženi orkestratorsko zanko v ozadju
-    void o.teci(s.id).catch((err) => {
-      if (zapis.casovnik) clearInterval(zapis.casovnik);
-      naDogodek({ vrsta: "izid", ok: false, besedilo: `Napaka orkestratorja: ${(err as Error).message}` });
-      this.aktivne.delete(naloga.id);
-    });
+  /**
+   * Ponovni priklop po ponovnem zagonu Line: povezava telefon-naloga je bila samo v pomnilniku, naloga pa teče naprej. Priklopi se samo
+   * naloga, ki jo je dala ISTA naprava z ISTIM id zahteve (oboje je v podpisanem zapisu naloge); nepreverjen zapis nikoli.
+   */
+  async obnovi(nalogaId: string, posiljatelj: string, naDogodek: (d: Dogodek) => void): Promise<boolean> {
+    const preveziZivo = (): boolean | null => {
+      const ziva = this.aktivne.get(nalogaId);
+      if (!ziva) return null;
+      if (ziva.posiljatelj !== posiljatelj || ziva.ustavljeno) return false;
+      // strežnik je svoj zapis pozabil (čiščenje), izvajalec nalogo še vodi: dogodki gredo novemu poslušalcu, čakajoča odobritev se pošlje znova
+      ziva.naDogodek = naDogodek;
+      ziva.ponastavi?.();
+      return true;
+    };
+    const ziva = preveziZivo();
+    if (ziva !== null) return ziva;
+    // napaka branja ni »take naloge ni«: izjema gre klicatelju (telefon dobi napako in poskusi znova; brez groba in brez druge naloge)
+    const s = (await orkestrator(this.root).seznam()).find((x) => !x.nepreverjeno && x.izvor?.zahteva === nalogaId && x.izvor.naprava === posiljatelj);
+    if (!s) return false;
+    // med branjem seznama jo je lahko priklopil sočasen klic: en časovnik na nalogo
+    const vmes = preveziZivo();
+    if (vmes !== null) return vmes;
+    naDogodek({ vrsta: "stanje", besedilo: "Lina se je znova zagnala; spremljanje naloge se nadaljuje." });
+    this.spremljaj(nalogaId, s.id, posiljatelj, naDogodek, s.dogodki.at(-1)?.st ?? 0);
+    return true;
   }
 
   async odobri(nalogaId: string, zahtevaId: string, dovoli: boolean, posiljatelj: string, _dokaz?: Dokaz, zgostitev?: string): Promise<void> {

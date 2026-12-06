@@ -328,6 +328,8 @@ export async function odpriProjekt(
     ciljLastnika: cistCilj,
     jezik: moznosti.jezik ?? "sl",
     faza: moznosti.potrdiTakoj ? "izvajam" : "cakam-listino",
+    // lastnik 6. 12. 2026: tudi naloge brez klika na načrt (pogovor v sveži mapi, telefon) tečejo brez stropa
+    ...(moznosti.potrdiTakoj ? { ocenaPotrjena: true } : {}),
     razlog: null,
     listina,
     merila,

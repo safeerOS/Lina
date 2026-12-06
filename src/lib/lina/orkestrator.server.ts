@@ -153,6 +153,8 @@ export type StanjeNaloge = {
   krogi?: number;
   /** Naloga projekta, katerega listino in okvirno oceno je lastnik potrdil s klikom: krogov ni omejeno število, lastnik je ob vsakem obveščen. */
   brezStropa?: boolean;
+  /** Naloga s telefona: naprava in id zahteve (oboje iz podpisane zahteve), da se telefon po ponovnem zagonu Line znova priklopi. */
+  izvor?: { naprava: string; zahteva: string };
   /** Prosti prostor (MB) ob zadnjem vprašanju o disku; znova vpraša, ko pade pod polovico te vrednosti; ko je prostora spet dovolj, se pobriše. */
   diskVprasanMb?: number;
   gesloObZacetku: boolean;
@@ -166,6 +168,10 @@ export type StanjeNaloge = {
 
 /** Predpona klica, s katerim Lina sama vpraša lastnika zaradi premalo prostora na disku. */
 const PREDPONA_VPRASANJA_DISKA = "d-";
+const veljavenIzvor = (v: unknown): v is { naprava: string; zahteva: string } => {
+  const o = v as { naprava?: unknown; zahteva?: unknown } | null;
+  return !!o && typeof o === "object" && typeof o.naprava === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(o.naprava) && typeof o.zahteva === "string" && /^[A-Za-z0-9_-]{22,64}$/.test(o.zahteva);
+};
 /** Odgovor na vprašanje o disku nadaljuje samo, če je VSAKA beseda pritrdilna (»Da, ustavi« in »ok, ampak ...« ustavita; ustavitev je popravljiva stran). */
 const PRITRDILNE = new Set(["da", "ja", "nadaljuj", "yes", "ok", "continue"]);
 export function jePritrdilno(besedilo: string): boolean {
@@ -489,7 +495,7 @@ function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestrat
 // --- orkestrator ----------------------------------------------------------------------------------------------------
 
 export type Orkestrator = {
-  nova(v: { cilj: unknown; tip?: unknown; proracun?: unknown; enojnaPotrditev?: boolean; projekt?: string; brezStropa?: boolean }): Promise<StanjeNaloge>;
+  nova(v: { cilj: unknown; tip?: unknown; proracun?: unknown; enojnaPotrditev?: boolean; projekt?: string; brezStropa?: boolean; izvor?: { naprava: string; zahteva: string } }): Promise<StanjeNaloge>;
   /** Pozene zanko naloge do konca ali do cakanja; vrne stanje. */
   teci(id: string): Promise<StanjeNaloge>;
   ustavi(id: string, razlog?: "preklic" | "izklopljeno"): Promise<StanjeNaloge>;
@@ -581,6 +587,7 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   if (x.nepreverjeno !== undefined && typeof x.nepreverjeno !== "boolean") return "nepreverjeno";
   if (x.krogi !== undefined && !(Number.isSafeInteger(x.krogi) && (x.krogi as number) >= 0 && (x.krogi as number) <= (x.brezStropa === true ? NAJVEC_KROGOV_BREZ_STROPA : NAJVEC_KROGOV))) return "krogi";
   if (x.brezStropa !== undefined && (typeof x.brezStropa !== "boolean" || (x.brezStropa && x.projekt === undefined))) return "brezStropa";
+  if (x.izvor !== undefined && !veljavenIzvor(x.izvor)) return "izvor";
   if (x.diskVprasanMb !== undefined && !(typeof x.diskVprasanMb === "number" && Number.isFinite(x.diskVprasanMb) && x.diskVprasanMb >= 0)) return "diskVprasanMb";
   if (x.verzija !== undefined && !(Number.isSafeInteger(x.verzija) && (x.verzija as number) >= 0)) return "verzija";
   if (!nizi(x.enoteUcenja)) return "enoteUcenja";
@@ -1740,6 +1747,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         sporocila: [{ vloga: "uporabnik", besedilo: `NALOGA LASTNIKA:\n${cilj}${pravila.dodatek}` }], odprti: [], cakanje: null, dogodki: [], stDogodka: 0, koraki: 0,
         poraba: { vhod: 0, izhod: 0, klici: 0, ocenjeno: false }, casMs: 0, proracun, ponovitve: {}, okuzeno: false,
         ...(v.enojnaPotrditev ? { enojnaPotrditev: true } : {}),
+        ...(veljavenIzvor(v.izvor) ? { izvor: { naprava: v.izvor.naprava, zahteva: v.izvor.zahteva } } : {}),
         ucenje: ucenje !== null, enoteUcenja: [], cilja: zacetnoStanje(), samopregledov: 0, gesloObZacetku: await imaGeslo().catch(() => false),
         delovalo: [], ni: [], zacetek: iso(), posodobljeno: iso(),
       };
