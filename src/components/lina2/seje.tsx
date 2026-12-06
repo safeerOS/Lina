@@ -4,7 +4,7 @@ import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
 import type { OdlocitevSeje, VrsticaSeje } from "@/lib/lina/seje.ts";
 import type { IzidMapeNaloge } from "@/lib/lina/mapa-naloge.server.ts";
 import { datumInUra } from "@/lib/lina/ui-videz.ts";
-import { t2, type Beseda2 } from "./besedila.ts";
+import { besediloOcene, t2, type Beseda2 } from "./besedila.ts";
 
 /**
  * Seje: vsaka naloga je ena vrstica v seznamu (naslov in čas), razvrščene v skupine »Čaka tebe«, »Dela« in »Zadnje«;
@@ -135,6 +135,8 @@ export function CakaTebe({ odlocitev, n, p, zaposlen, onUkaz }: { odlocitev: Odl
         {odlocitev === "vprasanje" && n?.cakanje?.vprasanje ? n.cakanje.vprasanje : t2(VPRASANJE[odlocitev])}
       </p>
       {odlocitev === "listina" ? <p className="mt-1 text-sm text-[var(--color-moss)]">{t2("cakaListinaNamig")}</p> : null}
+      {/* potrditev tukaj potrdi tudi okvirno oceno, zato jo lastnik vidi ob gumbu */}
+      {odlocitev === "listina" && p?.listina && !p.listina.potrjeno ? <p className="mt-1 text-sm text-[var(--color-ink)]">{besediloOcene(p.ocena)}</p> : null}
       {odlocitev === "nadaljuj" && p?.samaNe && SAMA_NE[p.samaNe] ? <p className="mt-1 text-sm text-[var(--color-moss)]">{t2(SAMA_NE[p.samaNe]!)}</p> : null}
       <div className="mt-3 flex flex-wrap items-center gap-1">
         {odlocitev === "listina" && p?.listina ? (

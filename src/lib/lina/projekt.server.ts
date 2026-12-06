@@ -357,6 +357,7 @@ export async function potrdiListino(root: string, projektId: string, zgostitev: 
   return zapisiProjekt(root, {
     ...p,
     faza: "izvajam",
+    ocenaPotrjena: true,
     listina: { ...p.listina, potrjeno: zdaj },
     koraki: p.koraki.map((k, i) => (i === 0 && k.stanje === "pripravljen" ? { ...k, stanje: "tece" } : k)),
   });
@@ -432,7 +433,9 @@ export function vVrstiProjekta<T>(projektId: string, delo: () => Promise<T>): Pr
 export async function zazeniProjekt(root: string, projektId: string, o: { vPogovor?: boolean } = {}): Promise<{ projekt: Projekt; naloga: StanjeNaloge }> {
   const { orkestrator } = await import("./orkestrator.server.ts");
   const ork = orkestrator(root);
-  const izid = await pripniNalogo(root, projektId, (cilj, pid) => ork.nova({ cilj, tip: "programiranje", enojnaPotrditev: true, projekt: pid }));
+  // okvirno oceno je lastnik potrdil samo, če je listino potrdil s klikom
+  const brezStropa = (await preberiProjekt(root, projektId))?.ocenaPotrjena === true;
+  const izid = await pripniNalogo(root, projektId, (cilj, pid) => ork.nova({ cilj, tip: "programiranje", enojnaPotrditev: true, projekt: pid, brezStropa }));
   const en = izid.projekt.jezik === "en";
   void ork.teci(izid.naloga.id).then(async () => {
     if (!o.vPogovor) return;
@@ -549,6 +552,24 @@ export async function samodejnoNadaljuj(
   });
 }
 
+/**
+ * Naloga projekta je dosegla okvirno oceno, ki jo je lastnik potrdil z listino, in teče naprej (lastnik 6. 12. 2026): obvestilo v pogovor,
+ * poraba do zdaj (iz zapisa naloge, ne iz besedila modela) in nova ocena; vmesno poročilo o narejenem je v seji naloge. Lastnik lahko delo kadarkoli ustavi.
+ */
+export async function obvestiOMeji(
+  root: string,
+  projektId: string,
+  d: { koraki: number; zetoni: number; minut: number; seMinut: number; seZetonov: number },
+  povej?: (besedilo: string) => Promise<unknown>,
+): Promise<void> {
+  const p = await preberiProjekt(root, projektId);
+  if (!p) return;
+  const besedilo = p.jezik === "en"
+    ? `Work on "${p.ciljLastnika.slice(0, 80)}" has reached the estimate you confirmed. So far: ${d.koraki} steps, ${d.minut} min, ${d.zetoni} tokens; what is done is in the task's session. I am continuing; new estimate: up to ${d.seMinut} more min and ${d.seZetonov} tokens. You can stop the work at any time; what is done stays.`
+    : `Delo »${p.ciljLastnika.slice(0, 80)}« je doseglo okvirno oceno, ki si jo potrdil. Do zdaj: ${d.koraki} korakov, ${d.minut} min, ${d.zetoni} žetonov; kaj je narejeno, je v seji naloge. Nadaljujem; nova ocena: še do ${d.seMinut} min in ${d.seZetonov} žetonov. Delo lahko kadarkoli ustaviš; narejeno ostane.`;
+  await (povej ? povej(besedilo) : (await import("./asistent-pogovor.server.ts")).dodajSporociloLine(root, besedilo, { izVirov: true }));
+}
+
 /** Pogled projekta za kartico v zavihku Računalnik (brez surovih dokazov; izpis je že zakrit ob merjenju). */
 export type JavniProjekt = {
   id: string;
@@ -569,6 +590,8 @@ export type JavniProjekt = {
   /** ustavljen projekt, ki ga Lina ne nadaljuje sama: zakaj ne (lastnik to vidi ob vprašanju »Nadaljujem?«) */
   samaNe: ZakajNeSama | null;
   cakaLastnika: boolean;
+  /** Okvirna ocena, s katero naloga res teče (meja enega kroga): lastnik jo potrdi skupaj z listino. */
+  ocena: { minut: number; zetonov: number };
   zacetek: string;
   posodobljeno: string;
 };
@@ -610,6 +633,7 @@ export async function seznamProjektov(root: string, naloge: ReadonlyArray<Naloga
       samodejno: p.samodejno ?? 0,
       samaNe: zastal || p.faza === "ni-narejeno" ? ((odl) => (odl.nadaljuj ? null : odl.zakaj))(odlocitevZa(p, naloga, zastal)) : null,
       cakaLastnika: p.faza === "cakam-listino" || p.faza === "cakam-lastnika" || zastal,
+      ocena: { minut: Math.round(PRIVZETI_PRORACUN.rokMs / 60_000), zetonov: PRIVZETI_PRORACUN.najvecZetonov },
       zacetek: p.zacetek,
       posodobljeno: p.posodobljeno,
     });

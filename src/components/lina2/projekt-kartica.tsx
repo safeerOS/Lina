@@ -2,7 +2,7 @@ import { useState } from "react";
 import { NAJVEC_SAMODEJNIH_NADALJEVANJ } from "@/lib/lina/samopopravilo.ts";
 import type { JavniProjekt } from "@/lib/lina/projekt.server.ts";
 import type { Preverjanje } from "@/lib/lina/projekt.ts";
-import { t2, type Beseda2 } from "./besedila.ts";
+import { besediloOcene, t2, type Beseda2 } from "./besedila.ts";
 
 /**
  * Kartica podpisanega projekta (listina, merila, dokazi) za zavihek Računalnik.
@@ -172,6 +172,8 @@ export function ProjektKartica({ p, zaposlen, onUkaz, brezOdlocitve = false }: {
           {p.merila.length >= 12 ? <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("prMerilNajvec")}</p> : null}
           {p.listina!.neBom.length ? <p className="mt-3"><span className="font-medium text-[var(--color-ink)]">{t2("prNeBom")}:</span> {p.listina!.neBom.join(", ")}</p> : null}
           {p.listina!.vprasalBomZa.length ? <p className="mt-1"><span className="font-medium text-[var(--color-ink)]">{t2("prVprasalaBom")}:</span> {p.listina!.vprasalBomZa.join(", ")}</p> : null}
+          {/* obljuba velja za listino, ki jo lastnik potrdi s klikom; že potrjena brez klika ocene ni videla */}
+          {p.listina!.potrjeno ? null : <p className="mt-3 text-sm text-[var(--color-ink)]">{besediloOcene(p.ocena)}</p>}
           <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("prZgostitev")}: <code>{p.listina!.zgostitev.slice(0, 12)}</code></p>
           {brezOdlocitve ? null : (
           <div className="mt-3 flex flex-wrap gap-2">

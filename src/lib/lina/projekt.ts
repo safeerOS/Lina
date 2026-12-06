@@ -129,6 +129,8 @@ export type Projekt = {
   sporocilaLastnika: string[];
   /** Zaporedna samodejna nadaljevanja po ustavitvi (samopopravilo.ts); lastnikov »Nadaljuj« števec ponastavi. Starejši zapisi polja nimajo. */
   samodejno?: number;
+  /** Lastnik je listino potrdil s klikom in s tem videl okvirno oceno (takojšnja potrditev brez klika je nima). */
+  ocenaPotrjena?: boolean;
   poraba: { korakiModela: number; zetoni: number; casMs: number };
   proracun: Proracun;
   zacetek: string;
@@ -433,6 +435,7 @@ export function razlogNeveljavnegaProjekta(x: unknown, id: string): string | nul
   if (!Array.isArray(p.dokazi) || p.dokazi.length > NAJVEC_DOKAZOV) return "dokazi";
   if (!Array.isArray(p.sporocilaLastnika) || p.sporocilaLastnika.length > NAJVEC_SPOROCIL_LASTNIKA) return "sporocilaLastnika";
   if (p.samodejno !== undefined && (!Number.isInteger(p.samodejno) || (p.samodejno as number) < 0 || (p.samodejno as number) > NAJVEC_SAMODEJNIH_NADALJEVANJ)) return "samodejno";
+  if (p.ocenaPotrjena !== undefined && typeof p.ocenaPotrjena !== "boolean") return "ocenaPotrjena";
   if (p.listina !== null) {
     if (typeof p.listina !== "object" || Array.isArray(p.listina)) return "listina";
     const l = p.listina as Listina;

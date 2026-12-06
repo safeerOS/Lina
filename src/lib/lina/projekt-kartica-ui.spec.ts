@@ -27,6 +27,7 @@ const osnova: JavniProjekt = {
   samodejno: 0,
   samaNe: null,
   cakaLastnika: true,
+  ocena: { minut: 45, zetonov: 400000 },
   zacetek: "2026-12-06T10:00:00.000Z",
   posodobljeno: "2026-12-06T10:00:00.000Z",
 };
@@ -63,6 +64,11 @@ describe("kartica projekta", () => {
   it("v pogledu seje kartica nima svojih gumbov odločitve (Potrdi, Zavrni, Nadaljuj so v okvirju »Čaka tebe«)", () => {
     const h = renderToStaticMarkup(createElement(ProjektKartica, { p: osnova, zaposlen: false, onUkaz: ukaz, brezOdlocitve: true }));
     expect(h).not.toContain(`>${sl2.prPotrdi}<`);
+    // okvirna ocena je del tega, kar lastnik potrdi z listino
+    expect(h).toContain("Okvirna ocena: do 45 min dela in 400.000 žetonov.");
+    expect(en2.prOcena).toContain("{m}");
+    // listina, potrjena brez klika, ocene ni pokazala: obljube ni
+    expect(renderToStaticMarkup(createElement(ProjektKartica, { p: { ...osnova, listina: { ...osnova.listina!, potrjeno: "2026-12-06T10:01:00.000Z" } }, zaposlen: false, onUkaz: ukaz, brezOdlocitve: true }))).not.toContain("Okvirna ocena");
     expect(h).not.toContain(`>${sl2.prZavrni}<`);
     expect(h).toContain(sl2.prDodaj);
     const zastal = { ...osnova, faza: "izvajam" as const, zastal: true, listina: { ...osnova.listina!, potrjeno: "2026-12-06T10:01:00.000Z" } };

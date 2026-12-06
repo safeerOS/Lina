@@ -45,11 +45,14 @@ describe("seznam sej", () => {
 });
 
 describe("okvir »Čaka tebe«", () => {
-  const p = { id: "p-1", listina: { zgostitev: "ab".repeat(32), potrjeno: null } };
+  const p = { id: "p-1", listina: { zgostitev: "ab".repeat(32), potrjeno: null }, ocena: { minut: 45, zetonov: 400000 } };
   const n = { id: "o-1", cakanje: { vprasanje: "Katero barvo naj uporabim?" } };
 
   it("listina: eno vprašanje in oba odgovora na enem mestu (Potrdi listino, Zavrni)", () => {
     const h = caka("listina", null, p);
+    // potrditev tukaj potrdi tudi okvirno oceno: lastnik jo vidi ob gumbu; že potrjena listina je ne kaže
+    expect(h).toContain("Okvirna ocena: do 45 min dela in 400.000 žetonov.");
+    expect(caka("listina", null, { ...p, listina: { ...p.listina, potrjeno: "2026-12-06T10:00:00.000Z" } })).not.toContain("Okvirna ocena");
     expect(h).toContain(sl2.cakaListina);
     expect(h).toContain(`>${sl2.prPotrdi}<`);
     expect(h).toContain(`>${sl2.prZavrni}<`);

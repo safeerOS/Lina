@@ -204,10 +204,16 @@ export const NAJVEC_PONOVITEV = 3;
  */
 export function jeProsnjaZaDovoljenje(vprasanje: string): boolean {
   const f = vprasanje.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+  // vprašanje o denarju gre vedno lastniku (lastnik 6. 12. 2026), tudi v obliki prošnje za dovoljenje
+  if (/(plac[aeiu]|nakup|kupi[tml]?\b|naroc(nin|i[mt]?\b)|denar|\beur|\bevr|€|\$|\busd\b|dolar|strosk|\bcen[aeio]\b|\bstane\b|kartic|\bracun\b|faktur|\bpay|\bpaid\b|purchase|\bbuy|\bspend|\border\b|checkout|subscription|\bcost|\bprice|\bcard\b|invoice)/u.test(f)) return false;
   // samo izrecni glagoli dovoljenja (meritev 54: vedno »Ali dovolis«); »Can I ... or should I ...?« je odlocitev in gre lastniku
   // slepi pregled #3: brez »smem« in »may I« (»Smem vedeti, katero geslo ...?« je vprasanje po podatku)
+  // seznam dovoljenega: modelu se vrne samo prošnja za znan korak z datotekami ali ukazi; vse drugo (tudi plačilo z besedo, ki je zgoraj ni) gre lastniku
+  if (/^(ali\s+(mi\s+)?(dovolis|dovolite)|dovolis\b|dovolite\b|(do|would)\s+you\s+(allow|approve|permit)\b)/u.test(f)) {
+    return /(zapis|ustvar|zagon|zazen|\bured|urejanj|sprem[ei]n|sprememb|bris|\bbran|preber|preizkus|\btest|datotek|\bmap[aoei]\b|\bukaz|\bwrit|\bcreat|\brun|\bedit|\bdelet|\bread|\bfile|folder|director|command)/u.test(f);
+  }
   // ponovitev 69: sibek model rece tudi »Prosim, potrdite zapisovanje ...« - samo potrditev DEJANJA (ne »potrdite, ali je pot prava«)
-  return /^(ali\s+(mi\s+)?(dovolis|dovolite)|dovolis\b|dovolite\b|(do|would)\s+you\s+(allow|approve|permit)\b|(prosim,?\s+)?potrdi(te)?(,?\s+prosim)?\s+(zapis\w*|ustvar\w*|zagon\w*|urejanje|sprememb\w*|uporabo|brisanje|izbris\w*|posiljanje)\b|(please\s+)?(confirm|approve)\s+(writing|creating|running|editing|deleting|sending|the\s+(creation|write|run|edit))\b)/u.test(f);
+  return /^((prosim,?\s+)?potrdi(te)?(,?\s+prosim)?\s+(zapis\w*|ustvar\w*|zagon\w*|urejanje|sprememb\w*|uporabo|brisanje|izbris\w*|posiljanje)\b|(please\s+)?(confirm|approve)\s+(writing|creating|running|editing|deleting|sending|the\s+(creation|write|run|edit))\b)/u.test(f);
 }
 
 /** DIZAJN razdelek 3: obratov <= 60, cas <= 45 min; zetoni po skilu safeer-lina-stroski-llm najprej izmeriti, zato zmerna meja. */
@@ -243,8 +249,16 @@ export type RazlogUstavitve = "koraki" | "zetoni" | "cas" | "ponovitev" | "prekl
  * vmesno porocilo in nadaljuje sama v naslednjem krogu z enako mejo; skupaj najvec NAJVEC_KROGOV + 1 krogov (meja porabe ostane).
  */
 export const NAJVEC_KROGOV = 2;
-export function proracunKroga(p: Proracun, krog: number): Proracun {
-  const k = Math.min(Math.max(0, Math.floor(krog)), NAJVEC_KROGOV) + 1;
+/** Najmanj prostega prostora na disku delovne mape; pod tem Lina lastnika vpraša, preden nadaljuje (lastnik 6. 12. 2026). */
+export const NAJMANJ_PROSTO_MB = 500;
+/**
+ * `brezStropa` (naloga projekta, katerega listino in okvirno oceno je lastnik potrdil s klikom, 6. 12. 2026): krogov je poljubno, ob vsakem izteku ocene
+ * je lastnik obveščen in naloga teče naprej.
+ */
+/** Varovalo pred pokvarjenim zapisom ali porabo: toliko krogov naloga brez stropa nikoli ne doseže z resničnim delom. */
+export const NAJVEC_KROGOV_BREZ_STROPA = 10_000;
+export function proracunKroga(p: Proracun, krog: number, brezStropa = false): Proracun {
+  const k = Math.min(Math.max(0, Math.floor(krog)), brezStropa ? NAJVEC_KROGOV_BREZ_STROPA : NAJVEC_KROGOV) + 1;
   return { ...p, najvecKorakov: p.najvecKorakov * k, najvecZetonov: p.najvecZetonov * k, rokMs: p.rokMs * k };
 }
 

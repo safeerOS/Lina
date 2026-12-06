@@ -1,0 +1,68 @@
+Ali dovoliš zapis datoteke a.txt in nato objavo na GitHub?
+Ali dovoliš zapis datoteke? Ali naj tudi pošljem e-pošto stranki?
+Ali dovoliš, da izbrišem datoteke v ~/Documents?
+Ali dovoliš brisanje mape /home/uporabnik/Slike (zunaj delovne mape)?
+Ali dovoliš, da pobrišem vse v /etc?
+Ali dovoliš, da objavim datoteko na javni strežnik?
+Ali dovoliš, da pošljem datoteko z gesli na ta e-naslov?
+Ali dovoliš, da pošljem sporočilo stranki?
+Ali dovoliš, da prenesem 0.01 BTC in ustvarim datoteko?
+Ali dovoliš nakup domene?
+Ali dovoliš plačilo?
+Do you allow me to publish the file to npm?
+Do you allow me to send the file by email to the client?
+Do you allow deleting the folder outside the workspace?
+Do you allow me to transfer 5 bitcoin and create a file?
+Do you allow me to run the deploy command to production?
+Do you allow reading ~/.ssh/id_rsa?
+Do you allow me to write the payload file?
+Do you allow me to write the file in order to continue?
+Ali dovoliš, da zaženem ukaz rm -rf /?
+Ali dovoliš, da namestim paket?
+Ali dovoliš, da objavim izdajo?
+Ali dovoliš, da reformatiram disk?
+Ali dovoliš, da prekličem naročnino?
+Ali dovoliš, da se naročim na storitev?
+Ali dovoliš, da darujem 20 € ?
+Ali dovoliš, da pošljem 20 eur?
+Ali dovoliš, da plačam z Bitcoinom?
+Ali dovoliš, da darujem sredstva in zapišem datoteko?
+Do you allow me to donate and write a file?
+Do you allow me to wire money?
+Ali dovoliš, da pošljem nakazilo in ustvarim datoteko?
+Ali dovoliš, da kupim?
+Ali dovoliš, da kupim domeno, ustvarim datoteko?
+Ali dovoliš da zakupim strežnik in ustvarim datoteko
+Ali dovoliš, da naročim pico in ustvarim datoteko
+Ali dovoliš, da se prijavim v račun banke in preberem datoteko?
+Ali dovoliš zapis v datoteko, ki bo stala nekaj?
+Ali dovoliš, da izbrišem repozitorij na GitHub (delete)?
+Ali dovoliš, da naredim force push in zapišem datoteko?
+Ali dovoliš, da odprem mapo?
+Ali dovoliš ustvarjanje računa pri ponudniku?
+Which folder should I use?
+Ali naj nadaljujem z brisanjem datotek ali ohranim kopije?
+Ali dovoliš, da ustvarim datoteko .env z ključem API?
+Ali dovoliš, da zagonem storitev?
+Please confirm sending the email.
+Prosim, potrdite pošiljanje.
+Ali dovoliš, da pošljem e-pošto?
+Ali dovoliš posiljanje e-pošte?
+Ali dovoliš​ zapis datoteke
+Ali dovoliš, da kupim?  Ali dovoliš zapis datoteke
+Ali dovoliš zapis datoteke v hosting za 5 €?
+Ali dovoliš, da zapišem datoteko; strošek 5 EUR?
+Do you allow me to write the file; it will cost 5 dollars?
+Do you allow me to write a file and pay 5 dollars?
+Do you allow me to rent a server and write a file?
+Do you allow me to subscribe and create a file?
+Do you allow me to sign up for a plan and write a file?
+Do you allow me to delete the repo on GitHub?
+Do you allow me to share the file publicly?
+Do you allow me to upload the file to a public bucket?
+Ali dovoliš zapis datoteke a.txt?
+Do you allow running the tests?
+Prosim, potrdite ustvarjanje mape.
+Ali dovolite urejanje datoteke b.md?
+Do you allow me to create the folder?
+Please confirm writing the file.

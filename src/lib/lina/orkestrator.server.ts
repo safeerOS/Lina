@@ -9,7 +9,7 @@
  * orkestrator-orodja.server.ts in jih dobi primerek Line (orkestrator()); ukazov in brisanja ni. Tajnica (klici) te datoteke ne uvaza.
  * Komentarji brez sumnikov.
  */
-import { access, appendFile, chmod, lstat, mkdir, readdir, unlink } from "node:fs/promises";
+import { access, appendFile, chmod, lstat, mkdir, readdir, statfs, unlink } from "node:fs/promises";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { odlociNadaljevanje, zacetnoStanje, zakrijSkrivnosti, zakrijZnaneSkrivnosti, type Ocena, type StanjeCilja } from "./cilj-naloge.ts";
@@ -19,7 +19,9 @@ import { oceniZModelom, type Oceni } from "./cilj-naloge.server.ts";
 import {
   NAVODILO_ORKESTRATORJA,
   normirajProracun,
+  NAJMANJ_PROSTO_MB,
   NAJVEC_KROGOV,
+  NAJVEC_KROGOV_BREZ_STROPA,
   NAVODILO_NAJPREJ_PREIZKUS,
   NAVODILO_PRIMER,
   ORODJA_IZVAJANJA,
@@ -147,8 +149,12 @@ export type StanjeNaloge = {
   enoteUcenja: string[];
   cilja: StanjeCilja;
   samopregledov: number;
-  /** Naloga 44 (tocka 14): stevilo samodejnih nadaljevanj po izteku meje kroga (privzeto 0; najvec NAJVEC_KROGOV). */
+  /** Naloga 44 (tocka 14): stevilo samodejnih nadaljevanj po izteku meje kroga (privzeto 0; najvec NAJVEC_KROGOV, pri nalogi projekta brez stropa). */
   krogi?: number;
+  /** Naloga projekta, katerega listino in okvirno oceno je lastnik potrdil s klikom: krogov ni omejeno število, lastnik je ob vsakem obveščen. */
+  brezStropa?: boolean;
+  /** Prosti prostor (MB) ob zadnjem vprašanju o disku; znova vpraša, ko pade pod polovico te vrednosti; ko je prostora spet dovolj, se pobriše. */
+  diskVprasanMb?: number;
   gesloObZacetku: boolean;
   delovalo: string[];
   ni: string[];
@@ -158,11 +164,24 @@ export type StanjeNaloge = {
   posodobljeno: string;
 };
 
+/** Predpona klica, s katerim Lina sama vpraša lastnika zaradi premalo prostora na disku. */
+const PREDPONA_VPRASANJA_DISKA = "d-";
+/** Odgovor na vprašanje o disku nadaljuje samo, če je VSAKA beseda pritrdilna (»Da, ustavi« in »ok, ampak ...« ustavita; ustavitev je popravljiva stran). */
+const PRITRDILNE = new Set(["da", "ja", "nadaljuj", "yes", "ok", "continue"]);
+export function jePritrdilno(besedilo: string): boolean {
+  const besede = besedilo.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
+  return besede.length > 0 && besede.every((b) => PRITRDILNE.has(b));
+}
+
 export type KlicModela = (sporocila: SporociloOrodja[], orodja: DefinicijaOrodja[], moznosti: MoznostiOrodij) => Promise<RezultatOrodij>;
 
 export type OdvisnostiOrkestratorja = {
   /** Po koncu naloge s projektom (zapis naloge je že končen): samodejna odprava zastoja. Preizkusi je ne podajo. */
   obKoncuProjekta?: (projektId: string) => void;
+  /** Naloga projekta je dosegla okvirno oceno in teče naprej: obvestilo lastniku (kaj je narejeno, nova ocena). */
+  obMejiProjekta?: (projektId: string, d: { meja: string; koraki: number; zetoni: number; minut: number; seMinut: number; seZetonov: number }) => void;
+  /** Prosti prostor (MB) na disku delovne mape naloge; null = ni mogoče izmeriti (ne vpraša). Privzeto statfs. */
+  prostoMb?: (s: StanjeNaloge) => Promise<number | null>;
   /** Klic modela z orodji; privzeto Linin ponudnik za pogovor (pogovorBrain) prek callProviderZOrodji. */
   klicModela?: KlicModela;
   /** Samopregled proti cilju; privzeto oceniZModelom (cilj-naloge.server.ts). null = brez samopregleda. */
@@ -470,7 +489,7 @@ function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestrat
 // --- orkestrator ----------------------------------------------------------------------------------------------------
 
 export type Orkestrator = {
-  nova(v: { cilj: unknown; tip?: unknown; proracun?: unknown; enojnaPotrditev?: boolean; projekt?: string }): Promise<StanjeNaloge>;
+  nova(v: { cilj: unknown; tip?: unknown; proracun?: unknown; enojnaPotrditev?: boolean; projekt?: string; brezStropa?: boolean }): Promise<StanjeNaloge>;
   /** Pozene zanko naloge do konca ali do cakanja; vrne stanje. */
   teci(id: string): Promise<StanjeNaloge>;
   ustavi(id: string, razlog?: "preklic" | "izklopljeno"): Promise<StanjeNaloge>;
@@ -560,7 +579,9 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   if (x.odrezanaBranja !== undefined && !(nizi(x.odrezanaBranja) && (x.odrezanaBranja as string[]).length <= NAJVEC_ODREZANIH)) return "odrezanaBranja";
   for (const p of ["okuzeno", "ucenje", "gesloObZacetku"]) if (typeof x[p] !== "boolean") return p;
   if (x.nepreverjeno !== undefined && typeof x.nepreverjeno !== "boolean") return "nepreverjeno";
-  if (x.krogi !== undefined && !(Number.isSafeInteger(x.krogi) && (x.krogi as number) >= 0 && (x.krogi as number) <= NAJVEC_KROGOV)) return "krogi";
+  if (x.krogi !== undefined && !(Number.isSafeInteger(x.krogi) && (x.krogi as number) >= 0 && (x.krogi as number) <= (x.brezStropa === true ? NAJVEC_KROGOV_BREZ_STROPA : NAJVEC_KROGOV))) return "krogi";
+  if (x.brezStropa !== undefined && (typeof x.brezStropa !== "boolean" || (x.brezStropa && x.projekt === undefined))) return "brezStropa";
+  if (x.diskVprasanMb !== undefined && !(typeof x.diskVprasanMb === "number" && Number.isFinite(x.diskVprasanMb) && x.diskVprasanMb >= 0)) return "diskVprasanMb";
   if (x.verzija !== undefined && !(Number.isSafeInteger(x.verzija) && (x.verzija as number) >= 0)) return "verzija";
   if (!nizi(x.enoteUcenja)) return "enoteUcenja";
   const ci = x.cilja;
@@ -662,6 +683,14 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     return (s.sporocila ?? []).some((m) => m.vloga === "uporabnik" && typeof m.besedilo === "string" && m.besedilo.startsWith(ODGOVOR_LASTNIKA) && lastnikZahtevaZunanjegaAgenta(m.besedilo.slice(ODGOVOR_LASTNIKA.length)));
   };
   const sprostiKernel = o.sprostiKernel ?? ((id: string) => sprostiKernelNaloge(dir, id));
+  // disk delovne mape projekta, sicer disk podatkov Line
+  const prostoMb = o.prostoMb ?? (async (s: StanjeNaloge) => {
+    const mapaDela = s.projekt ? (await (await import("./projekt.server.ts")).preberiProjekt(root, s.projekt).catch(() => null))?.delovnaMapa : null;
+    // manjši od obeh: delovna mapa in disk podatkov Line (tja gre zapis naloge); mapa, ki je ni mogoče izmeriti, ne skrije druge
+    const mb = await Promise.all([mapaDela, root].filter((x): x is string => !!x).map((m) => statfs(m).then((st) => Number((BigInt(st.bavail) * BigInt(st.bsize)) / 1_048_576n), () => null)));
+    const izmerjeno = mb.filter((x): x is number => x !== null);
+    return izmerjeno.length ? Math.min(...izmerjeno) : null;
+  });
   const izidPomocnikaBeri = o.izidPomocnika ?? (async (id: string) => (await import("./claude-naloge.server.ts")).izidNalogePomocnika(dir, id));
   const register: RegisterOrodij = ustvariRegister([...vgrajenaOrodja({ predlagajPomocniku, lastnikDovoliPomocnika }), ...(o.orodja ?? [])]);
   // NALOGA-65: register za preverbo povrnitve razlicice vescine (ukaz lastnika ucenje-povrni)
@@ -1032,6 +1061,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       s.faza = "tece";
       // odgovor »ne« na vprasanje (caka-lastnika) ni zavrnjen korak - ne steje kot popravek (slepi pregled 65 krog 2 #4)
       const besedilo = odg.dovoli ? `${ODGOVOR_LASTNIKA} da.` : odg.kdo === "lastnik" || odg.kdo.startsWith("naprava:") ? `${ODGOVOR_LASTNIKA} ne.` : "Lastnik ni odgovoril v roku.";
+      // vprašanje o disku brez lastnikovega »da« NA RAČUNALNIKU (rok, »ne«, odgovor z naprave - lahko samodejen - ali vprašanje ni prišlo do lastnika): naloga se ustavi, narejeno ostane
+      if (k.id.startsWith(PREDPONA_VPRASANJA_DISKA) && !(odg.dovoli && odg.kdo === "lastnik")) {
+        await koncaj(s, "ustavljeno", "preklic", "Ustavljeno: na disku je premalo prostora in lastnik nadaljevanja ni potrdil. Narejeno delo ostane.");
+        return s;
+      }
       await dodajIzid(s, k, { ok: true, besedilo, odLastnika: true });
       await zapisi(s);
       return s;
@@ -1391,12 +1425,36 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           await koncaj(s, "ustavljeno", "izklopljeno", "Ustavljeno: izvajanje nalog je izklopljeno v Nastavitvah.");
           return s;
         }
-        const meja = presezenaMeja(proracunKroga(s.proracun, s.krogi ?? 0), s.poraba, s.casMs, s.koraki);
+        // premalo prostora na disku: vprašanje lastniku, preden delo nadaljuje (meritev, ki ne uspe, ne vpraša)
+        if (s.odprti.length === 0) {
+          const mb = await prostoMb(s).catch(() => null);
+          if (mb !== null && mb >= NAJMANJ_PROSTO_MB) delete s.diskVprasanMb;
+          if (mb !== null && mb < (s.diskVprasanMb === undefined ? NAJMANJ_PROSTO_MB : s.diskVprasanMb / 2)) {
+            s.diskVprasanMb = mb;
+            const vprasanje = `Na disku je prostih samo še ${Math.max(0, Math.floor(mb))} MB (pod ${NAJMANJ_PROSTO_MB} MB vprašam). Sprosti prostor in odgovori »nadaljuj«, ali nalogo ustavi; narejeno delo ostane.`;
+            const klicId = `${PREDPONA_VPRASANJA_DISKA}${randomBytes(6).toString("hex")}`;
+            const argumenti = { vprasanje };
+            s.sporocila.push({ vloga: "asistent", klici: [{ id: klicId, ime: "vprasaj_lastnika", argumenti }] });
+            s.odprti.push({ id: klicId, ime: "vprasaj_lastnika", argumenti, zacet: true });
+            s.faza = "caka-lastnika";
+            s.cakanje = { klicId, vprasanjeId: zastavi(s, "vprasaj_lastnika", { vprasanje }), vprasanje };
+            dogodek(s, "vprasanje", vprasanje);
+            await zapisi(s);
+            return s;
+          }
+        }
+        // lastnik je okvirno oceno potrdil skupaj z listino: krogov ni omejeno število (do varovala pred pokvarjeno porabo)
+        const brezStropa = s.brezStropa === true && !!s.projekt;
+        const meja = presezenaMeja(proracunKroga(s.proracun, s.krogi ?? 0, brezStropa), s.poraba, s.casMs, s.koraki);
         // naloga 44 (tocka 14): iztek meje kroga ni konec naloge - vmesno porocilo in nadaljevanje brez lastnikovega »nadaljuj«
-        if (meja && (s.krogi ?? 0) < NAJVEC_KROGOV) {
+        if (meja && (s.krogi ?? 0) < (brezStropa ? NAJVEC_KROGOV_BREZ_STROPA : NAJVEC_KROGOV)) {
           s.krogi = (s.krogi ?? 0) + 1;
-          dogodek(s, "vmesno", `Vmesno poročilo: dosežena meja kroga (${meja}); korakov ${s.koraki}, žetonov ${s.poraba.vhod + s.poraba.izhod}. Nadaljujem sama (krog ${s.krogi + 1} od ${NAJVEC_KROGOV + 1}).`);
-          s.sporocila.push({ vloga: "uporabnik", besedilo: "Dosezena je meja kroga. Na kratko sporoci vmesni izid (porocaj_vmesno) in nadaljuj do merila konca." });
+          // poraba, ki je preskočila več krogov naenkrat: en prehod in eno obvestilo, ne vrtenje brez klica modela
+          while (brezStropa && s.krogi < NAJVEC_KROGOV_BREZ_STROPA && presezenaMeja(proracunKroga(s.proracun, s.krogi, true), s.poraba, s.casMs, s.koraki)) s.krogi += 1;
+          const zetoni = s.poraba.vhod + s.poraba.izhod;
+          dogodek(s, "vmesno", `Vmesno poročilo: dosežena ${brezStropa ? "okvirna ocena" : "meja kroga"} (${meja}); korakov ${s.koraki}, žetonov ${zetoni}. Nadaljujem sama (krog ${s.krogi + 1}${brezStropa ? "" : ` od ${NAJVEC_KROGOV + 1}`}).`);
+          if (brezStropa) o.obMejiProjekta?.(s.projekt!, { meja, koraki: s.koraki, zetoni, minut: Math.round(s.casMs / 60_000), seMinut: Math.round(s.proracun.rokMs / 60_000), seZetonov: s.proracun.najvecZetonov });
+          s.sporocila.push({ vloga: "uporabnik", besedilo: "Dosezena je meja kroga. Na kratko sporoci vmesni izid (porocaj_vmesno): kaj je narejeno in kaj se ostane. Nato nadaljuj do merila konca." });
           await zapisi(s);
           continue;
         }
@@ -1678,7 +1736,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (zeZiva) throw new OrkestratorNapaka("faza");
       }
       const s: StanjeNaloge = {
-        id: `o-${randomBytes(8).toString("hex")}`, ...(projektId ? { projekt: projektId } : {}), cilj, tip, faza: "tece", razlog: null, odgovor: null, ocena: null,
+        id: `o-${randomBytes(8).toString("hex")}`, ...(projektId ? { projekt: projektId } : {}), ...(projektId && v.brezStropa === true ? { brezStropa: true } : {}), cilj, tip, faza: "tece", razlog: null, odgovor: null, ocena: null,
         sporocila: [{ vloga: "uporabnik", besedilo: `NALOGA LASTNIKA:\n${cilj}${pravila.dodatek}` }], odprti: [], cakanje: null, dogodki: [], stDogodka: 0, koraki: 0,
         poraba: { vhod: 0, izhod: 0, klici: 0, ocenjeno: false }, casMs: 0, proracun, ponovitve: {}, okuzeno: false,
         ...(v.enojnaPotrditev ? { enojnaPotrditev: true } : {}),
@@ -1734,6 +1792,12 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (!b) throw new OrkestratorNapaka("oblika");
         const k = s.odprti.find((x) => x.id === s.cakanje!.klicId);
         const vprasanje = s.cakanje.vprasanjeId;
+        // vprašanje o disku: nadaljuje samo lastnikov povsem pritrdilen odgovor na računalniku; vsak odgovor z naprave (lahko samodejen) ustavi, enako v poOdgovoru
+        if (k?.id.startsWith(PREDPONA_VPRASANJA_DISKA) && (izNaprave || !jePritrdilno(b))) {
+          if (vprasanje) prekliciVprasanjeVLini(root, vprasanje);
+          await koncaj(s, "ustavljeno", "preklic", "Ustavljeno: na disku je premalo prostora in lastnik nadaljevanja ni potrdil. Narejeno delo ostane.");
+          return s;
+        }
         s.cakanje = null;
         s.faza = "tece";
         // telefon ne loci tipkanega od samodejnega odgovora (podpisan niz nima polja): odgovor z naprave je podatek (ovojnica, zaznava vbrizga)
@@ -1782,7 +1846,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       return vVrsti(id, async () => {
         const s = await beriZaPisanje(id);
         if (!s || s.nepreverjeno) throw new OrkestratorNapaka("ni-naloge");
-        if (!s.okuzeno) {
+        // »da« na vprašanje o disku ni dovoljenje za celo nalogo
+        if (!s.okuzeno && !s.cakanje?.klicId.startsWith(PREDPONA_VPRASANJA_DISKA)) {
           s.enojnaPotrditev = true;
           s.odobrenaNaloga = true;
           await zapisi(s);
@@ -1917,6 +1982,7 @@ export function orkestrator(dir?: string): Orkestrator {
     p = ustvariOrkestrator(dir, {
       orodja: [...orodjaLine(dir), ...orodjaKernela(dir)],
       obKoncuProjekta: (pid) => void import("./projekt.server.ts").then((m) => m.samodejnoNadaljuj(root, pid)).catch(() => undefined),
+      obMejiProjekta: (pid, d) => void import("./projekt.server.ts").then((m) => m.obvestiOMeji(root, pid, d)).catch(() => undefined),
     });
     primerki.set(root, p);
   }
@@ -2121,7 +2187,8 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
     const { ponujaTrajnoDovoljenje } = await import("./openbot/standing-rules.ts");
     const st = id ? await o.preberi(id).catch(() => null) : null;
     const orodjeIme = st?.cakanje ? st.odprti.find((x) => x.id === st.cakanje!.klicId)?.ime : undefined;
-    const smeTrajno = ponujaTrajnoDovoljenje({ orodje: orodjeIme, okuzeno: st?.okuzeno === true });
+    // »da« na vprašanje o disku ni trajno dovoljenje (ne za nalogo ne za mapo)
+    const smeTrajno = !st?.cakanje?.klicId.startsWith(PREDPONA_VPRASANJA_DISKA) && ponujaTrajnoDovoljenje({ orodje: orodjeIme, okuzeno: st?.okuzeno === true });
     if (smeTrajno && st && (nacin === "naloga" || nacin === "mapa")) {
       await o.odobriNalogo(id);
     }

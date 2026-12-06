@@ -661,6 +661,7 @@ export const sl2 = {
   prPotDatoteke: "pot datoteke, npr. index.html",
   prMapa: "Mapa",
   prZgostitev: "Zgostitev listine",
+  prOcena: "Okvirna ocena: do {m} min dela in {z} žetonov. Če jo naloga preseže, ti sporočim porabo do takrat in novo oceno ter nadaljujem; kaj je narejeno, vidiš v seji naloge. Ustaviš lahko kadarkoli, narejeno ostane. Vprašam te, če na disku ostane manj kot 500 MB prostora.",
   prProjektiNaslov: "Projekti, ki čakajo nate",
 } as const;
 
@@ -1320,10 +1321,16 @@ export const en2: { [K in Beseda2]: string } = {
   prPotDatoteke: "file path, e.g. index.html",
   prMapa: "Folder",
   prZgostitev: "Charter hash",
+  prOcena: "Rough estimate: up to {m} min of work and {z} tokens. If the task exceeds it, I tell you the usage so far and a new estimate, and continue; what is done is in the task session. You can stop at any time and what is done stays. I ask you when less than 500 MB of disk space is left.",
   prProjektiNaslov: "Projects that need you",
 };
 
 /** Privzeto jezik vmesnika (glej jezikVmesnika v lib/lina/besedila.ts). */
 export function t2(kljuc: Beseda2, jezik: Jezik = jezikVmesnika()): string {
   return (jezik === "en" ? en2 : sl2)[kljuc];
+}
+
+/** Okvirna ocena v listini (kartica projekta in polje »Čaka tebe«): isto besedilo povsod, kjer lastnik potrdi listino. */
+export function besediloOcene(ocena: { minut: number; zetonov: number }): string {
+  return t2("prOcena").replace("{m}", String(ocena.minut)).replace("{z}", ocena.zetonov.toLocaleString(t2("prOcena") === en2.prOcena ? "en-US" : "sl-SI"));
 }
