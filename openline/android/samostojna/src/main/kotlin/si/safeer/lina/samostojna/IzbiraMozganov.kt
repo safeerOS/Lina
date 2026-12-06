@@ -120,7 +120,7 @@ object IzbiraMozganov {
         val primerjaj = Comparator<Zapis> { a, b ->
             when (stopnja) {
                 Stopnja.PREPROSTO -> compareValuesBy(a, b, { it.o.cena }, { it.o.moc }, { -it.gen }, { it.i })
-                Stopnja.ZAHTEVNO -> compareValuesBy(a, b, { -it.o.moc }, { -it.gen }, { it.o.cena }, { it.i })
+                Stopnja.ZAHTEVNO -> compareValuesBy(a, b, { -it.o.moc }, { it.o.cena }, { -it.gen }, { it.i })
                 Stopnja.SREDNJE -> compareValuesBy(a, b, { if (it.o.moc >= 2) 0 else 1 }, { it.o.cena }, { -it.o.moc }, { -it.gen }, { it.i })
             }
         }

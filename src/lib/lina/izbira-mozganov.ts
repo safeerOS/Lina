@@ -123,7 +123,7 @@ export function vrstniRed<K extends Kandidat>(stopnja: Stopnja, kandidati: reado
   const z = kandidati.map((k, i) => ({ k, i, o: oceniModel(k.provider, k.model), gen: generacijaModela(k.model) }));
   const primerjaj = (a: (typeof z)[number], b: (typeof z)[number]): number => {
     if (stopnja === "preprosto") return a.o.cena - b.o.cena || a.o.moc - b.o.moc || b.gen - a.gen || a.i - b.i;
-    if (stopnja === "zahtevno") return b.o.moc - a.o.moc || b.gen - a.gen || a.o.cena - b.o.cena || a.i - b.i;
+    if (stopnja === "zahtevno") return b.o.moc - a.o.moc || a.o.cena - b.o.cena || b.gen - a.gen || a.i - b.i;
     const da = a.o.moc >= 2 ? 0 : 1;
     const db = b.o.moc >= 2 ? 0 : 1;
     return da - db || a.o.cena - b.o.cena || b.o.moc - a.o.moc || b.gen - a.gen || a.i - b.i;
