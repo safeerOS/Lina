@@ -11,7 +11,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import * as adc from "./adc.server.ts";
-import { asistentPogovor } from "./asistent-pogovor.server.ts";
+import { asistentPogovor, MEJA_VNOSA, oknoVnosa } from "./asistent-pogovor.server.ts";
+import { readFileSync } from "node:fs";
 import { setupOwner } from "./auth.server.ts";
 import { t } from "./besedila.ts";
 import { zabeleziZdravjePrijave } from "./google-prijava-stanje.ts";
@@ -38,7 +39,7 @@ const KLJUC_GROK = "xai-izmisljen-kljuc-grok-0095";
 const KLJUC_OKOLJE = "sk-izmisljen-kljuc-iz-okolja-0095";
 const ODGOVOR = "Seveda, tukaj je moj odgovor na vaše vprašanje.";
 
-type Zahtevek = { gostitelj: string; model: string; kljuc: string };
+type Zahtevek = { gostitelj: string; model: string; kljuc: string; telo?: string };
 let zahtevki: Zahtevek[] = [];
 let odziv: (z: Zahtevek) => Response | Promise<Response>;
 const okolje: Record<string, string | undefined> = {};
@@ -68,7 +69,7 @@ beforeEach(() => {
     const model = telo.model ?? decodeURIComponent(u.pathname.split("/models/")[1]?.split(":")[0] ?? "");
     const kljuc = glave.get("x-api-key") ?? glave.get("x-goog-api-key") ?? u.searchParams.get("key") ?? (glave.get("authorization") ?? "").replace(/^Bearer /, "");
     if (!["generativelanguage.googleapis.com", "api.anthropic.com", "api.x.ai", "api.openai.com"].includes(u.hostname)) throw new Error(`nepricakovan naslov ${u.hostname}`);
-    const z = { gostitelj: u.hostname, model, kljuc };
+    const z = { gostitelj: u.hostname, model, kljuc, telo: String(init?.body ?? "") };
     zahtevki.push(z);
     return odziv(z);
   }) as typeof fetch;
@@ -419,5 +420,67 @@ describe("rdeca ekipa: ponarejena napaka ne preusmeri izven lastnikovih kljucev"
   it("brezplacni model nikoli v verigi klica (vsebina klica)", async () => {
     const { dir } = await pripravi({ rocno: undefined });
     assert.ok((await verigaKlica(dir)).every((m) => !m.model.endsWith(":free")));
+  });
+});
+
+// ------------------------------------------------------------------ dolg vnos v pogovoru (lastnik 6. 12. 2026: omejitev vnosa odpravljena)
+
+describe("dolg vnos v pogovoru", () => {
+  it("okno modela: do 2000 znakov nespremenjeno, daljse raste z dolzino in ostane pod mejo ponudnika", () => {
+    assert.deepEqual([1, 2000, 2001, 20_000, MEJA_VNOSA].map(oknoVnosa), [4000, 4000, 6001, 24_000, 94_000]);
+    assert.ok(oknoVnosa(MEJA_VNOSA) < 100_000);
+  });
+
+  it("celo sporocilo (zacetek, sredina, konec) pride do ponudnika in se shrani v pogovor", async () => {
+    const { dir, token } = await pripravi();
+    const dolgo = `ZACETEK-OZNAKA ${"Stavek o delavnici in narocilih. ".repeat(500)}SREDINA-OZNAKA ${"Se en stavek o rokih in strankah. ".repeat(500)}KONEC-OZNAKA`;
+    assert.ok(dolgo.length > 30_000);
+    const r = await asistentPogovor(dolgo, token, dir);
+    assert.equal(r.ok, true, r.sporocilo);
+    const telo = zahtevki.find((x) => x.telo?.includes("ZACETEK-OZNAKA"))?.telo ?? "";
+    for (const oznaka of ["ZACETEK-OZNAKA", "SREDINA-OZNAKA", "KONEC-OZNAKA", "Lina:"]) assert.ok(telo.includes(oznaka), oznaka);
+    assert.equal(r.zgodovina.find((x) => x.vloga === "lastnik")?.besedilo, dolgo);
+  });
+
+  it("rob: 90.000 znakov s ponavljanjem in oznakami gre skozi v omejenem casu; kar je cez mejo, se odreze", async () => {
+    const { dir, token } = await pripravi();
+    const rep = " KONEC-ROB";
+    const vnos = `${"besede [[x: in se \t presledki   ".repeat(4000).slice(0, MEJA_VNOSA - rep.length)}${rep}${"z".repeat(5000)}`;
+    const zacetek = Date.now();
+    const r = await asistentPogovor(vnos, token, dir);
+    assert.equal(r.ok, true, r.sporocilo);
+    assert.ok(Date.now() - zacetek < 10_000, `trajalo ${Date.now() - zacetek} ms`);
+    const telo = zahtevki.find((x) => x.telo?.includes("KONEC-ROB"))?.telo ?? "";
+    assert.ok(telo.includes("Lina:"), "konec vhoda (poziv Lini) ni odrezan");
+    assert.equal(telo.includes("zzzzz"), false, "besedilo nad mejo vnosa ne gre v model");
+    assert.equal(r.zgodovina.find((x) => x.vloga === "lastnik")?.besedilo.length, MEJA_VNOSA);
+  });
+
+  it("ponovljene vrstice (oznake izpusta besedilo podaljsajo) in zgodovina: konec vhoda ni odrezan", async () => {
+    const { dir, token } = await pripravi();
+    await asistentPogovor("Kaj misliš o tem, da bi v delavnici jutri delali dlje, ker je veliko naročil?", token, dir);
+    zahtevki = [];
+    const vnos = `PRVA-VRSTICA\n${Array.from({ length: 6000 }, (_, i) => `v${i}\nv${i}`).join("\n")}\nZADNJA-VRSTICA`;
+    const r = await asistentPogovor(vnos, token, dir);
+    assert.equal(r.ok, true, r.sporocilo);
+    const telo = zahtevki.find((x) => x.telo?.includes("PRVA-VRSTICA"))?.telo ?? "";
+    assert.ok(telo.includes("ZADNJA-VRSTICA"), "konec lastnikovega sporocila je odrezan");
+    assert.ok(/Lina:"/.test(telo), "poziv Lini je odrezan");
+  });
+
+  it("kratko sporocilo: en klic ponudnika, vhod pod 4000 znaki kot prej", async () => {
+    const { dir, token } = await pripravi();
+    const r = await asistentPogovor("Kaj misliš o tem, da bi v delavnici jutri delali dlje, ker je veliko naročil?", token, dir);
+    assert.equal(r.ok, true, r.sporocilo);
+    const klic = zahtevki.filter((x) => x.telo?.includes("delavnici jutri"));
+    assert.equal(klic.length, 1);
+    assert.ok(/Lastnik: Kaj misli/.test(klic[0]!.telo!));
+  });
+
+  it("izbor zgodovine za varnostno odlocitev in vhod modela uporablja isto okno (v asistentPogovor ni vec klica s privzetim oknom)", () => {
+    const vir = readFileSync(new URL("./asistent-pogovor.server.ts", import.meta.url), "utf8");
+    const telo = vir.slice(vir.indexOf("export async function asistentPogovor("), vir.indexOf("export async function asistentPogovorSibkejsi("));
+    assert.ok(telo.includes("zgodovinaVMeji(zgodovina, celo, okno)"));
+    assert.equal(/zgodovinaVMeji\(zgodovina, novo/.test(telo), false);
   });
 });

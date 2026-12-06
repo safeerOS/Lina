@@ -1000,7 +1000,7 @@ export function AsistentPanel({
                 ref={polje}
                 value={besedilo}
                 rows={1}
-                maxLength={2000}
+                maxLength={90_000}
                 aria-label={t("pogovorPolje")}
                 placeholder={t2("pogPoljeNamig")}
                 onChange={(event) => setBesedilo(event.target.value)}
@@ -1012,7 +1012,7 @@ export function AsistentPanel({
                 }}
                 className="w-full max-h-[180px] resize-none overflow-y-auto bg-transparent px-1 py-1 text-[14.5px] sm:text-[15px] leading-relaxed text-[var(--color-ink)] placeholder:text-[var(--color-moss)]/70 focus:outline-none"
               />
-              {besedilo.length > 1800 ? <span className="absolute bottom-0 right-2 text-[10px] text-[var(--color-moss)]" aria-live="polite">{besedilo.length}/2000</span> : null}
+              {besedilo.length > 80_000 ? <span className="absolute bottom-0 right-2 text-[10px] text-[var(--color-moss)]" aria-live="polite">{besedilo.length}/90000</span> : null}
               {poslusam || stanje === "prepisujem" ? (
                 <div className="absolute inset-0 flex flex-col justify-center gap-0.5 rounded-xl border border-[var(--aurora-1)] bg-[var(--color-surface)] px-3">
                   <canvas ref={platno} className="h-7 w-full" aria-hidden="true" />

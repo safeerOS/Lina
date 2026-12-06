@@ -33,6 +33,8 @@ export const MEJA_ODGOVORA = 300;
 /** Odgovor telefona sme imeti najvec 64 KiB (AsistentProtokol.NAJVEC_ODGOVORA): vnosi se dodajajo do te meje, ostalo v naslednjem krogu. */
 export const MEJA_ODGOVORA_B = 48 * 1024;
 export const MEJA_BESEDILA = 2000;
+/** Rez na mejo za telefon brez razpolovljenega znaka (osamljen nadomestek bi preveriPogovor zavrnil in sporočilo bi izginilo iz pogovora). */
+const zaTelefon = (b: unknown) => { const r = String(b).slice(0, MEJA_BESEDILA); return /[\uD800-\uDBFF]$/.test(r) ? r.slice(0, -1) : r; };
 export { MEJA_DOBESEDNO };
 export const MEJA_NAVODIL = 1500;
 export const MEJA_VNOSOV_ZAHTEVE = 300;
@@ -472,7 +474,7 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
       const lokalni = await readJsonFile<SporociloAsistenta[]>(root, "asistent.json");
       for (const s of Array.isArray(lokalni) ? lokalni : []) {
         try {
-          dodajPogovor(preveriPogovor({ vloga: s.vloga, besedilo: String(s.besedilo).slice(0, MEJA_BESEDILA), cas: s.cas }));
+          dodajPogovor(preveriPogovor({ vloga: s.vloga, besedilo: zaTelefon(s.besedilo), cas: s.cas }));
         } catch {
           // pokvarjen vnos na racunalniku se preskoci, sinhronizacija ne odpove
         }
@@ -500,9 +502,17 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
       // naloga 42: oznaka modela ob odgovoru (mozgani) ostane na racunalniku, k telefonu ne gre
       const zastavice = new Map<string, Pick<SporociloAsistenta, "izPriponke" | "izVirov" | "mozgani">>();
       for (const s of Array.isArray(lokalni) ? lokalni : []) {
-        if (s && (s.izPriponke || s.izVirov || s.mozgani)) zastavice.set(`${s.vloga}\n${s.cas}\n${String(s.besedilo).slice(0, MEJA_BESEDILA)}`, { ...(s.izPriponke ? { izPriponke: true as const } : {}), ...(s.izVirov ? { izVirov: true as const } : {}), ...(s.mozgani ? { mozgani: s.mozgani } : {}) });
+        if (s && (s.izPriponke || s.izVirov || s.mozgani)) zastavice.set(`${s.vloga}\n${s.cas}\n${zaTelefon(s.besedilo)}`, { ...(s.izPriponke ? { izPriponke: true as const } : {}), ...(s.izVirov ? { izVirov: true as const } : {}), ...(s.mozgani ? { mozgani: s.mozgani } : {}) });
       }
-      const zeljen: SporociloAsistenta[] = st.pogovor.map((x) => ({ ...x.p, ...zastavice.get(`${x.p.vloga}\n${x.p.cas}\n${x.p.besedilo}`) }));
+      // k telefonu gre največ MEJA_BESEDILA znakov; daljše besedilo (dolg vnos lastnika, dolg odgovor) na računalniku ostane celo
+      const cela = new Map<string, string>();
+      for (const s of Array.isArray(lokalni) ? lokalni : []) {
+        if (s && typeof s.besedilo === "string" && s.besedilo.length > MEJA_BESEDILA) cela.set(`${s.vloga}\n${s.cas}\n${zaTelefon(s.besedilo)}`, s.besedilo);
+      }
+      const zeljen: SporociloAsistenta[] = st.pogovor.map((x) => {
+        const k = `${x.p.vloga}\n${x.p.cas}\n${x.p.besedilo}`;
+        return { ...x.p, ...(cela.has(k) ? { besedilo: cela.get(k)! } : {}), ...zastavice.get(k) };
+      });
       if (sprememba || JSON.stringify(Array.isArray(lokalni) ? lokalni : []) !== JSON.stringify(zeljen)) await writeJson(root, "asistent.json", zeljen);
     });
     // Mape izbrisanih klicev (po zapisu stanja: zapisa ni vec, tudi ce mapa ne uspe; oznaka ostane za ponovni poskus).
