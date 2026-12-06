@@ -9,6 +9,7 @@ import { datumInUra } from "@/lib/lina/ui-videz.ts";
 import { Ikona } from "./domov.tsx";
 import { sl2, t2, type Beseda2 } from "./besedila.ts";
 import { oznakaOrodja } from "./oznake-orodij.ts";
+import { ProjektBlok, ProjektKartica } from "./projekt-kartica.tsx";
 import type { DejanjeAgenta, SkupinaDejanja } from "@/lib/lina/dnevnik-dejanj.ts";
 
 const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
@@ -104,6 +105,10 @@ export function OrkestratorKartica({
     if (filter === "aktivnost") return !cakaLastnika(vrsta) && n.odlozene.length === 0;
     return true;
   });
+  // projekt brez žive naloge (listina čaka potrditev ali je delo zastalo) nima kartice naloge, zato dobi svojo med čakajočimi;
+  // projekt z nalogo se pokaže v kartici te naloge (en seznam, ne dva)
+  const projekti = st.projekti ?? [];
+  const samostojni = filter === "aktivnost" ? [] : projekti.filter((p) => p.faza === "cakam-listino" || (p.zastal && !st.naloge.some((n) => n.id === p.naloga)));
   return (
     <div className="lina-kartica min-w-0">
       <h3><Ikona ime="racunalnik" /> {naslov ?? t("orkNaslov")}</h3>
@@ -216,16 +221,17 @@ export function OrkestratorKartica({
         </>
       ) : null}
       {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)]">{napaka}</p> : null}
-      {urejene.length === 0 ? <p className="mt-3 text-sm text-[var(--color-moss)]">{praznoBesedilo ?? t("orkPrazno")}</p> : (
+      {urejene.length === 0 && samostojni.length === 0 ? <p className="mt-3 text-sm text-[var(--color-moss)]">{praznoBesedilo ?? t("orkPrazno")}</p> : (
         <ul className="mt-3 flex flex-col gap-3">
-          {urejene.map((n) => <NalogaOrk key={n.id} n={n} zaposlen={zaposlen} onUkaz={ukaz} />)}
+          {samostojni.map((p) => <ProjektKartica key={p.id} p={p} zaposlen={zaposlen} onUkaz={ukaz} />)}
+          {urejene.map((n) => <NalogaOrk key={n.id} n={n} projekt={projekti.find((p) => p.id === n.projekt) ?? null} zaposlen={zaposlen} onUkaz={ukaz} />)}
         </ul>
       )}
     </div>
   );
 }
 
-function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUkaz: (u: Record<string, unknown>) => Promise<boolean> }) {
+function NalogaOrk({ n, projekt, zaposlen, onUkaz }: { n: Naloga; projekt: StanjeOrkestratorja["projekti"][number] | null; zaposlen: boolean; onUkaz: (u: Record<string, unknown>) => Promise<boolean> }) {
   const [odgovor, setOdgovor] = useState("");
   const jezik = jezikVmesnika() === "en" ? "en" : "sl";
   // naloga 14 N3: nepreverjena naloga je samo za branje (brez ustavi/odgovor/potrdi), izbris mozen
@@ -272,6 +278,7 @@ function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUk
           </ul>
         </div>
       ) : null}
+      {projekt && !n.nepreverjeno ? <ProjektBlok p={projekt} zaposlen={zaposlen} onUkaz={projekt.naloga === n.id ? onUkaz : undefined} /> : null}
       {n.okuzeno ? <p className="mt-1 text-xs text-[var(--color-signal)]">{t("orkOkuzeno")}</p> : null}
       {n.nepreverjeno ? <p className="mt-1 text-xs text-[var(--color-signal)]">{t("orkNepreverjeno")}</p> : null}
       <ol className="mt-2 max-h-64 overflow-auto text-xs" aria-live="polite">

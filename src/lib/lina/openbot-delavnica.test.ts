@@ -158,9 +158,15 @@ describe("OpenBot / OpenDuet delavnica", () => {
 
       const izid = await obdelajOrkestrator(dir, zClaude, true, { lastnik: "Naredi build.yml", jezik: "sl" });
       assert.ok(!izid.includes("[[orkestrator:"));
-      assert.match(izid, /Začela sem samostojno nalogo \(o-/);
+      // obstoječa mapa (ni sveže ustvarjena za to nalogo): Lina pripravi listino in čaka lastnikov »Potrdi listino«
+      assert.match(izid, /Pripravila sem projekt p-[a-f0-9]{16}[\s\S]*Potrdi listino/);
+      const pred = await stanjeOrkestratorja(token, dir);
+      assert.equal(pred.naloge.length, 0, "pred potrditvijo listine naloga ne teče");
+      const caka = pred.projekti.find((x) => x.faza === "cakam-listino");
+      assert.ok(caka?.listina);
+      assert.ok(!caka.merila.some((m) => m.vrsta === "preizkus"), "pot ~/Lina-naloge/test ni zahteva po preizkusih");
 
-      const st = await stanjeOrkestratorja(token, dir);
+      const st = await ukazOrkestratorja(token, { vrsta: "projekt-potrdi", projekt: caka.id, zgostitev: caka.listina.zgostitev }, dir);
       assert.equal(st.naloge.length, 1);
       assert.ok(st.naloge[0]!.cilj.includes("Ustvari build.yml v ~/Lina-naloge/test"));
       assert.match(st.naloge[0]!.projekt ?? "", /^p-[a-f0-9]{16}$/);

@@ -257,7 +257,9 @@ export function RacunalnikPanel() {
 
   const niNaVoljo = stanje && !stanje.naVoljo && stanje.razlogNiNaVoljo ? opisRazloga(stanje.razlogNiNaVoljo) : "";
   const pripravljeni = stanje?.agenti.filter((a) => a.stanje === "pripravljen") ?? [];
-  const cakajoOrk = orkStanje?.naloge.filter((n) => cakaLastnika(stanjeIzFazeOrkestratorja(n.faza, n.nepreverjeno)) || n.odlozene.length > 0).length ?? 0;
+  // listina, ki čaka potrditev, ali zastal projekt brez naloge šteje med »Čaka tebe« (isti pogoj kot samostojna kartica projekta)
+  const cakajoProjekti = orkStanje?.projekti?.filter((p) => p.faza === "cakam-listino" || (p.zastal && !orkStanje.naloge.some((n) => n.id === p.naloga))).length ?? 0;
+  const cakajoOrk = (orkStanje?.naloge.filter((n) => cakaLastnika(stanjeIzFazeOrkestratorja(n.faza, n.nepreverjeno)) || n.odlozene.length > 0).length ?? 0) + cakajoProjekti;
   const cakajoKl = stanje?.naloge.filter((n) => n.stanje === "caka" || n.stanje === "dodeljeno").length ?? 0;
   const tecejoOrk = orkStanje?.naloge.filter((n) => !["koncano", "ustavljeno", "napaka"].includes(n.faza) && !n.nepreverjeno).length ?? 0;
   const tecejoKl = stanje?.naloge.filter((n) => n.stanje === "tece" || n.stanje === "zaganja").length ?? 0;

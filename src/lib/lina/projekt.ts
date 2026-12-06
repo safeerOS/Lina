@@ -31,9 +31,10 @@ export type FazaProjekta =
   | "narejeno"
   | "ni-narejeno";
 
-export type RazlogProjekta = "listina" | "meja" | "ustavil" | "ni-dokaza" | "napaka" | null;
+/** brez-meril: končano brez strojnega dokaza (kartica tega ne pokaže kot dokazano). */
+export type RazlogProjekta = "listina" | "meja" | "ustavil" | "ni-dokaza" | "napaka" | "brez-meril" | null;
 
-export type VrstaMerila = "datoteka" | "preizkus" | "drevo" | "gradnja" | "besedilo" | "rocno";
+export type VrstaMerila = "datoteka" | "preizkus" | "drevo" | "gradnja" | "besedilo" | "rocno" | "sprememba";
 
 export type ParserPreizkusa = "tap" | "pytest" | "gradle" | "koda-0";
 
@@ -43,7 +44,9 @@ export type Preverjanje =
   | { vrsta: "drevo"; poti: string[]; morajoBitiSpremenjene: boolean }
   | { vrsta: "gradnja"; ukaz: string[] }
   | { vrsta: "besedilo"; pot: string; vsebuje: string }
-  | { vrsta: "rocno"; vprasanje: string };
+  | { vrsta: "rocno"; vprasanje: string }
+  /** V delovni mapi je po času `od` nastala ali se spremenila vsaj ena datoteka (privzeto merilo, ko cilj ne pove nič preverljivega). */
+  | { vrsta: "sprememba"; od: string };
 
 export type StanjeMerila = "odprto" | "dokazano" | "padlo" | "cakam";
 
@@ -131,7 +134,6 @@ export type Projekt = {
 export const DOVOLJENI_UKAZI_PREVERJANJA = new Set([
   "node",
   "npm",
-  "npx",
   "pnpm",
   "python3",
   "python",
@@ -140,8 +142,11 @@ export const DOVOLJENI_UKAZI_PREVERJANJA = new Set([
   "gradle",
   "gradlew",
   "./gradlew",
-  "git",
 ]);
+
+/** Zastavice, s katerimi tolmač izvede kodo ali modul iz argumenta (tudi prilepljeno: -cKODA, -mmodul); izhod 0 brez preizkusa. */
+const ZASTAVICA_KODE_RE = /^(?:-[a-zA-Z]*[ecpmr]|--(?:eval|print|require|import|loader|experimental-loader)(?:=|$))/;
+const IME_SKRIPTE_RE = /^[\w:.-]{1,60}$/;
 
 /** Preveri varno relativno pot (brez .., absolutnega zacetka, nicelnega bajta ali novih vrstic). */
 export function jeVarnaRelativnaPot(pot: string): boolean {
@@ -157,7 +162,21 @@ export function jeVarenUkazPreverjanja(ukaz: readonly string[]): boolean {
   if (!Array.isArray(ukaz) || ukaz.length < 1 || ukaz.length > 8) return false;
   const prog = ukaz[0];
   if (typeof prog !== "string" || !DOVOLJENI_UKAZI_PREVERJANJA.has(prog)) return false;
-  return ukaz.every((a) => typeof a === "string" && a.length > 0 && a.length <= 200 && !/[|;&$`\n\r]|\.\./.test(a));
+  if (!ukaz.every((a) => typeof a === "string" && a.length > 0 && a.length <= 200 && !/[|;&$`\n\r]|\.\./.test(a))) return false;
+  // absolutna pot v argumentu bi preverjanje izpeljala iz delovne mape (npr. npm --prefix /drugam)
+  if (ukaz.slice(1).some((a) => a.startsWith("/") || a.startsWith("~") || /^--?[\w-]+=[/~]/.test(a))) return false;
+  // npm exec / pnpm dlx sta isto kot npx (tuja koda): dovoljena sta samo `test` in `run <skripta>`
+  if (prog === "npm" || prog === "pnpm") {
+    return (ukaz.length === 2 && ukaz[1] === "test") || (ukaz.length === 3 && ukaz[1] === "run" && IME_SKRIPTE_RE.test(ukaz[2]!));
+  }
+  if (/^python3?$/.test(prog)) {
+    // edina dovoljena oblika z -m: python -m unittest|pytest ...
+    const zMod = ukaz[1] === "-m" && (ukaz[2] === "unittest" || ukaz[2] === "pytest");
+    return !ukaz.slice(zMod ? 3 : 1).some((a) => ZASTAVICA_KODE_RE.test(a));
+  }
+  // node -e / -p / --require: poljubna koda z izhodom 0 ni preverjanje
+  if (prog === "node" && ukaz.slice(1).some((a) => ZASTAVICA_KODE_RE.test(a))) return false;
+  return true;
 }
 
 /** Kanonicni JSON (urejeni kljuci) za deterministično SHA-256 zgostitev listine. */
@@ -169,10 +188,15 @@ function kanonicniJson(v: unknown): string {
   return `{${k.map((x) => `${JSON.stringify(x)}:${kanonicniJson(o[x])}`).join(",")}}`;
 }
 
-/** SHA-256 zgostitev listine (brez polja potrjeno): »da« velja izkljucno za to zgostitev. */
+/**
+ * SHA-256 zgostitev listine (brez polja potrjeno): »da« velja izkljucno za to zgostitev.
+ * Z `merila` zgostitev veze tudi preverjanja (ukaz, pot, prag): zamenjan ukaz pri istem id-ju je druga listina.
+ * Brez `merila` je to oblika 0.2.35 (samo za branje ze koncanih projektov).
+ */
 export function zgostitevListine(
   projektId: string,
   l: Pick<Listina, "povzetek" | "merila" | "neBom" | "vprasalBomZa">,
+  merila?: readonly Pick<Merilo, "id" | "besedilo" | "preverjanje">[],
 ): string {
   return createHash("sha256")
     .update(kanonicniJson({
@@ -181,8 +205,52 @@ export function zgostitevListine(
       merila: l.merila,
       neBom: l.neBom,
       vprasalBomZa: l.vprasalBomZa,
+      ...(merila ? { preverjanja: merila.map((m) => ({ id: m.id, besedilo: m.besedilo, preverjanje: m.preverjanje })) } : {}),
     }))
     .digest("hex");
+}
+
+const PARSERJI = new Set(["tap", "pytest", "gradle", "koda-0"]);
+
+/** Oblika in varnost enega preverjanja (ista vrata za branje z diska in za popravek meril na kartici). */
+export function jeVeljavnoPreverjanje(x: unknown): x is Preverjanje {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return false;
+  const p = x as Record<string, unknown>;
+  const niz = (v: unknown, najvec: number) => typeof v === "string" && v.length > 0 && v.length <= najvec;
+  switch (p.vrsta) {
+    case "datoteka":
+      return typeof p.pot === "string" && jeVarnaRelativnaPot(p.pot) && Number.isInteger(p.minBajtov) && (p.minBajtov as number) >= 0;
+    case "besedilo":
+      return typeof p.pot === "string" && jeVarnaRelativnaPot(p.pot) && niz(p.vsebuje, 500);
+    case "preizkus": {
+      if (!Array.isArray(p.ukaz) || !jeVarenUkazPreverjanja(p.ukaz as string[]) || typeof p.parser !== "string" || !PARSERJI.has(p.parser)) return false;
+      // Gradle: BUILD SUCCESSFUL brez naloge test/check ni dokaz preizkusov (npr. ./gradlew help)
+      return p.parser !== "gradle" || (p.ukaz as string[]).slice(1).some((a) => /(?:^|:)(?:test|check)\w*$/i.test(a));
+    }
+    case "gradnja":
+      return Array.isArray(p.ukaz) && jeVarenUkazPreverjanja(p.ukaz as string[]);
+    case "drevo":
+      // prazen seznam poti bi vedno uspel
+      return Array.isArray(p.poti) && p.poti.length >= 1 && p.poti.length <= 20 && p.poti.every((q) => typeof q === "string" && jeVarnaRelativnaPot(q)) && typeof p.morajoBitiSpremenjene === "boolean";
+    case "rocno":
+      return niz(p.vprasanje, 500);
+    case "sprememba":
+      return typeof p.od === "string" && p.od.length <= 40 && Number.isFinite(Date.parse(p.od));
+    default:
+      return false;
+  }
+}
+
+/** Kratek opis preverjanja za kartico (lastnik vidi, KAJ se bo merilo). */
+export function opisPreverjanja(p: Preverjanje): string {
+  switch (p.vrsta) {
+    case "datoteka": return p.pot;
+    case "besedilo": return `${p.pot}: »${p.vsebuje.slice(0, 80)}«`;
+    case "preizkus": case "gradnja": return p.ukaz.join(" ");
+    case "drevo": return p.poti.join(", ");
+    case "rocno": return p.vprasanje;
+    case "sprememba": return "";
+  }
 }
 
 export type IzidRazclenitvePreizkusa = {
@@ -218,10 +286,12 @@ export function razcleniDokazPreizkusa(
     const okCount = (cist.match(/^ok\s+\d+/gm) ?? []).length;
     const notOkCount = (cist.match(/^not ok\s+\d+/gm) ?? []).length;
 
+    const stevec = (ime: string) => Number([...cist.matchAll(new RegExp(`^[#ℹ]\\s*${ime}\\s+(\\d+)`, "gm"))].at(-1)?.[1] ?? 0);
     const tests = testsM ? Number(testsM[1]) : planM ? Number(planM[1]) : okCount + notOkCount;
     const pass = passM ? Number(passM[1]) : okCount;
     const fail = failM ? Number(failM[1]) : notOkCount;
-    const uspeh = koda === 0 && tests > 0 && fail === 0;
+    // vsak preizkus mora biti opravljen ali izrecno preskocen (skipped/todo); »# tests 5« brez pass ni dokaz
+    const uspeh = koda === 0 && tests > 0 && fail === 0 && pass > 0 && stevec("cancelled") === 0 && pass + stevec("skipped") + stevec("todo") === tests;
     return {
       uspeh,
       povzetek: uspeh
@@ -255,6 +325,44 @@ export function razcleniDokazPreizkusa(
     opravljenih: uspeh ? 1 : 0,
     padlih: uspeh ? 0 : 1,
   };
+}
+
+// Naslednje tri funkcije: vzorci iz HolmesGPT (Apache-2.0, https://github.com/HolmesGPT/holmesgpt; samo ideje, koda je naša):
+// omejitev enega izpisa orodja s kazalcem na izpuščeno, namig o vzroku (»[OOM]«) namesto gole kode, zaznava ponovitve.
+
+/** Glava in rep izpisa: seštevek in padli preizkus sta praviloma na koncu, ukaz in prva napaka na začetku. */
+export function skrajsajIzpis(izpis: string, meja = NAJVEC_IZPISA_DOKAZA): string {
+  if (izpis.length <= meja) return izpis;
+  if (meja < 64) return izpis.slice(0, meja);
+  const oznaka = (n: number) => `\n… [izpuščeno ${n} znakov] …\n`;
+  const prostor = meja - oznaka(izpis.length).length;
+  const glava = Math.floor(prostor / 3);
+  const rep = prostor - glava;
+  return izpis.slice(0, glava) + oznaka(izpis.length - glava - rep) + izpis.slice(izpis.length - rep);
+}
+
+/** Zakaj se ukaz preverjanja ni končal sam: namig pove delavcu, kaj naj spremeni (ne »koda 1«). */
+export function vzrokPadcaUkaza(
+  e: { code?: number | string | null; killed?: boolean; signal?: string | null },
+  rokS: number,
+): { koda: number; namig: string | null } {
+  const koda = typeof e.code === "number" ? e.code : 1;
+  if (e.code === "ENOENT") return { koda, namig: "[NI PROGRAMA] Programa za preverjanje ni na tem računalniku; to ni napaka v tvojem delu. Vprašaj lastnika." };
+  if (e.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return { koda, namig: "[IZPIS] Preverjanje je izpisalo preveč in je bilo prekinjeno. Zmanjšaj izpis preizkusov (brez razhroščevalnih izpisov)." };
+  if (e.signal === "SIGKILL" || e.code === 137 || e.code === -9) return { koda, namig: "[POMNILNIK] Sistem je preverjanje ubil, verjetno zaradi pomnilnika. Zoži preizkuse ali zmanjšaj podatke; istega ukaza ne ponavljaj." };
+  if (e.killed || e.signal === "SIGTERM") return { koda, namig: `[ČAS] Preverjanje je bilo prekinjeno po ${rokS} s. Poišči preizkus, ki visi (odprt strežnik, časovnik, čakanje na vnos), ne ponavljaj istega.` };
+  return { koda, namig: null };
+}
+
+/** Imena padlih preizkusov iz izpisa (TAP »not ok N - ime«, spec »✖ ime«); delavec jih dobi pred skrajšanim izpisom. */
+export function padliPreizkusi(izpis: string, najvec = 5): string[] {
+  const imena = [...izpis.matchAll(/^\s*(?:not ok \d+ - |✖ )(.+)$/gm)].map((m) => m[1]!.replace(/\s*\([\d.]+m?s\)$/, "").trim());
+  return [...new Set(imena)].slice(0, najvec);
+}
+
+/** Izpis padca brez trajanj: dva teka istega padca se razlikujeta samo v milisekundah. */
+export function jedroPadca(izpis: string): string {
+  return izpis.replace(/duration_ms:?\s*[\d.]+/g, "").replace(/\(?\b[\d.]+\s*m?s\b\)?/g, "").replace(/… \[izpuščeno \d+ znakov\] …/g, "…").replace(/[ \t]+$/gm, "");
 }
 
 export type NameraSporocila = "potrditev" | "pogovor" | "delo";
@@ -308,14 +416,30 @@ export function razlogNeveljavnegaProjekta(x: unknown, id: string): string | nul
     return "nalogaOrkestratorja";
   }
   if (!Array.isArray(p.merila) || p.merila.length > NAJVEC_MERIL) return "merila";
+  const stanjaMeril = new Set(["odprto", "dokazano", "padlo", "cakam"]);
+  const idMeril = new Set<string>();
+  for (const m of p.merila as Array<Record<string, unknown>>) {
+    if (!m || typeof m !== "object" || typeof m.id !== "string" || !ID_MERILA_RE.test(m.id) || idMeril.has(m.id)) return "merilo-id";
+    idMeril.add(m.id);
+    if (typeof m.besedilo !== "string" || m.besedilo.length < 1 || m.besedilo.length > 300) return "merilo-besedilo";
+    if (typeof m.stanje !== "string" || !stanjaMeril.has(m.stanje)) return "merilo-stanje";
+    if (!jeVeljavnoPreverjanje(m.preverjanje) || m.preverjanje.vrsta !== m.vrsta) return "merilo-preverjanje";
+  }
   if (!Array.isArray(p.koraki) || p.koraki.length > NAJVEC_KORAKOV_PROJEKTA) return "koraki";
   if (!Array.isArray(p.dokazi) || p.dokazi.length > NAJVEC_DOKAZOV) return "dokazi";
   if (!Array.isArray(p.sporocilaLastnika) || p.sporocilaLastnika.length > NAJVEC_SPOROCIL_LASTNIKA) return "sporocilaLastnika";
   if (p.listina !== null) {
     if (typeof p.listina !== "object" || Array.isArray(p.listina)) return "listina";
     const l = p.listina as Listina;
-    const pricakovana = zgostitevListine(id, l);
-    if (l.zgostitev !== pricakovana) return "zgostitev-listine";
+    const nizi = (v: unknown, najvec: number) => Array.isArray(v) && v.length <= najvec && v.every((x) => typeof x === "string" && x.length <= 300);
+    if (typeof l.povzetek !== "string" || !nizi(l.merila, NAJVEC_MERIL) || !nizi(l.neBom, 20) || !nizi(l.vprasalBomZa, 20)) return "listina-oblika";
+    if (l.potrjeno !== null && typeof l.potrjeno !== "string") return "listina-oblika";
+    if (l.merila.length !== idMeril.size || !l.merila.every((m) => idMeril.has(m))) return "listina-merila";
+    if (l.zgostitev !== zgostitevListine(id, l, p.merila as Merilo[])) {
+      // zapis 0.2.35 (zgostitev brez preverjanj): samo ze koncan projekt, da ziv ne tece naprej z nevezanimi ukazi
+      const koncan = p.faza === "narejeno" || p.faza === "ni-narejeno";
+      if (!koncan || l.zgostitev !== zgostitevListine(id, l)) return "zgostitev-listine";
+    }
   }
   return null;
 }

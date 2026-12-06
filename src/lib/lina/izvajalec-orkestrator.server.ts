@@ -49,7 +49,20 @@ export class IzvajalecOrkestrator implements Izvajalec {
 
     const o = orkestrator(this.root);
     // Lina 0.2.26: za naloge s telefona zadosca ENO potrdilo lastnika (na telefonu ALI racunalniku) za celo nalogo
-    const s = await o.nova({ cilj: naloga.besedilo, tip: "programiranje", enojnaPotrditev: true });
+    // Naloga s telefona dobi isti podpisani Projekt kot naloga z računalnika (ena kartica, ista listina in dokazi). Listina se
+    // podpiše takoj: lastnik je nalogo sprožil z enim klikom na svoji napravi.
+    const pr = await import("./projekt.server.ts");
+    const zagon = await import("./hiter-zagon-orkestratorja.server.ts").then((m) => m.pripraviHitriZagon(this.root, naloga.besedilo)).catch(() => null);
+    // delavec mora vedeti, katero mapo sodnik meri (enako kot pri zagonu iz pogovora)
+    const cilj = zagon?.delovnaMapa ? `${naloga.besedilo}\n\n[Pripravljena delovna mapa: ${zagon.delovnaMapa}]` : naloga.besedilo;
+    const projekt = await pr.odpriProjekt(this.root, cilj, { delovnaMapa: zagon?.delovnaMapa ?? null, potrdiTakoj: true });
+    const { naloga: s } = await pr.pripniNalogo(this.root, projekt.id, (ciljNaloge, projektId) =>
+      o.nova({ cilj: ciljNaloge, tip: "programiranje", enojnaPotrditev: true, projekt: projektId }),
+    ).catch(async (e) => {
+      // naloga se ni ustvarila (npr. polna vrsta): projekt ne sme ostati odprt brez delavca
+      await pr.oznacNiNarejeno(this.root, projekt.id, "napaka").catch(() => undefined);
+      throw e;
+    });
 
     const zapis: AktivnaNalogaOrkestratorja = {
       orkestratorId: s.id,
@@ -146,7 +159,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
         if (stanje.projekt) {
           const proj = await import("./projekt.server.ts").then((m) => m.preberiProjekt(this.root, stanje.projekt!)).catch(() => null);
           if (proj) {
-            if (proj.faza === "izvajam" || proj.faza === "preverjam") return;
+            // naloga je končana: sodnik je projekt zaprl že pred koncem naloge, zato živ projekt tu pomeni neuspeh (ne čakanja v nedogled)
             projektStanje = {
               faza: proj.faza,
               povzetek: proj.listina?.povzetek,

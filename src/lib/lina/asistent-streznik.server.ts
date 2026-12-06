@@ -1140,7 +1140,10 @@ export class AsistentStreznik {
     // »koncano« velja samo, ce so poslani vsi.
     const vsi = nova();
     const poslani = dogodkiDoMeje(vsi, NAJVEC_ODGOVOR_DOGODKOV_B);
-    this.poslji(res, 200, { dogodki: poslani, koncano: n.koncano && poslani.length === vsi.length });
+    // Ideja iz Zulipa (Apache-2.0, vrsta dogodkov z last_event_id): ko obroc izrine dogodke, ki jih telefon se ni prebral, mu to povemo,
+    // da luknje ne prikaze kot celoten potek. Polje je samo ob luknji; starejsi telefon neznano polje preskoci.
+    const izpusceno = Math.max(0, (n.dogodki[0]?.st ?? od + 1) - od - 1);
+    this.poslji(res, 200, { dogodki: poslani, koncano: n.koncano && poslani.length === vsi.length, ...(izpusceno ? { izpusceno } : {}) });
   }
 
   /**

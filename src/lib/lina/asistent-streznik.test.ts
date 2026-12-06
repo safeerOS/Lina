@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { IzvajalecClaudeCode, type Dogodek, type Izvajalec, type Naloga } from "./asistent.server.ts";
 import {
   AsistentStreznik, NAJVEC_NEZNANIH_NA_MINUTO, NAJVEC_POVEZAV_NA_NASLOV, NAJVEC_ZAHTEV_NA_MINUTO, NAJVEC_ZAVRNITEV_NA_MINUTO, POT, odtisPotrdila, potrdiloAsistenta, ustvariPotrdilo, zasebenNaslov, zasebenOdjemalec,
-  dogodkiDoMeje, NAJVEC_ODGOVOR_DOGODKOV_B, POTI_ODDALJENO, POT_SLIKA_KONTROLE, ponovitevUstavitve,
+  dogodkiDoMeje, NAJVEC_DOGODKOV, NAJVEC_ODGOVOR_DOGODKOV_B, POTI_ODDALJENO, POT_SLIKA_KONTROLE, ponovitevUstavitve,
 } from "./asistent-streznik.server.ts";
 import { OKNO_PODPISA_MS, idIzKljuca, nizDogodkov, nizNadaljevanja, nizNaloge, nizOdobritve, nizKljucev, nizSinhron, nizSlikeKontrole, nizUstavitve, zgostitevPrikaza, zgostitevSinhron, type Dokaz } from "./kanal-claude.ts";
 import { preberiKanal, pripraviKanal } from "./kanal-claude.server.ts";
@@ -182,6 +182,25 @@ test("podpis s casom pred zagonom, naprava izven seznama, kratek id in napacna o
     assert.equal(n.glave.location, undefined);                                                   // nikoli preusmeritve
     assert.equal((await s.z("GET", `${POT}/naloga`)).status, 405);
     assert.equal(s.l.klici.length, 0);
+  } finally {
+    await s.pospravi();
+  }
+});
+
+test("dogodki: ko obroc izrine starejse od kazalca telefona, odgovor pove, koliko jih manjka (Zulip: vrsta dogodkov z luknjo)", async () => {
+  const s = await streznik({ krog: [ANA] });
+  try {
+    const n = telefonNaloga(ANA, idNaloge(), "dolga naloga");
+    assert.equal((await s.z("POST", `${POT}/naloga`, n)).status, 202);
+    for (let i = 0; i < NAJVEC_DOGODKOV + 5; i++) s.l.dogodek(n.id, { vrsta: "stanje", besedilo: `korak ${i}` });
+    const prvi = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: { st: number }[]; izpusceno?: number };
+    assert.equal(prvi.dogodki[0]!.st, 6);
+    assert.equal(prvi.izpusceno, 5);
+    assert.equal(((await s.z("GET", dogodkiUrl(ANA, n.id, "&od=3"))).telo as { izpusceno?: number }).izpusceno, 2);
+    // telefon, ki je na tekocem, polja ne dobi (odgovor ostane enak kot prej)
+    const tekoc = (await s.z("GET", dogodkiUrl(ANA, n.id, `&od=${NAJVEC_DOGODKOV + 4}`))).telo as Record<string, unknown>;
+    assert.deepEqual(Object.keys(tekoc).sort(), ["dogodki", "koncano"]);
+    assert.equal("izpusceno" in ((await s.z("GET", dogodkiUrl(ANA, n.id, "&od=5"))).telo as object), false);
   } finally {
     await s.pospravi();
   }

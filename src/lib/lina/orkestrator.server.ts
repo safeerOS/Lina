@@ -908,9 +908,12 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // po zapisu faza na disku je koncna; odgovorLastnika jo prebere sam
       koncujejo.delete(s.id);
     }
-    if (s.projekt && (faza === "ustavljeno" || faza === "napaka")) {
+    // vsak konec naloge zapre tudi projekt (sodnik ga je ob uspehu ze zaprl; oznacNiNarejeno koncanega ne spremeni), sicer bi
+    // kartica in telefon cakala projekt, ki ga nihce vec ne izvaja
+    if (s.projekt) {
+      const rp = razlog === "preklic" ? "ustavil" : razlog === "koraki" || razlog === "zetoni" || razlog === "cas" || razlog === "dnevna-meja" ? "meja" : "napaka";
       await import("./projekt.server.ts")
-        .then((m) => m.oznacNiNarejeno(root, s.projekt!, razlog === "preklic" ? "ustavil" : "napaka"))
+        .then((m) => m.oznacNiNarejeno(root, s.projekt!, rp, s.id))
         .catch(() => undefined);
     }
     const u = await ucenjeZa(s);
@@ -1797,6 +1800,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (i === undefined && !potekel) continue;
         if (i && !i.koncano && !potekel) continue;
         const besedilo = i === null ? "Pomocnik: naloge ni (zavrnjena ali odstranjena)."
+          : i && i.stanje === "brez-porocila" ? "Pomocnik se je koncal brez porocila (okno agenta je zaprto). Ne cakaj nanj: preglej delovno mapo, nadaljuj sam ali vprasaj lastnika."
           : i && i.koncano ? `Pomocnik: stanje ${i.stanje}.\nPorocilo:\n${i.porocilo ?? "(brez porocila)"}`
             : "Pomocnik ni koncal v roku; nadaljuj brez njega ali vprasaj lastnika.";
         const ok = !!i && i.koncano && i.stanje === "koncano";
@@ -1949,6 +1953,8 @@ export type StanjeOrkestratorja = {
   indeksObnovljen: boolean;
   /** dejanja (NALOGA-67): dnevnik dejanj iz celega stanja naloge (ne samo iz zadnjih dogodkov). */
   naloge: Array<JavnaNalogaOrkestratorja & { potrditev: PotrditevVmesnika | null; odlozene: Array<PotrditevVmesnika & { orodje: string }>; dejanja: import("./dnevnik-dejanj.ts").DejanjeAgenta[] | null; dejanjIzpuscenih: number }>;
+  /** Podpisani projekti (listina, merila, dokazi) za kartico projekta; isti seznam za naloge z racunalnika in s telefona. */
+  projekti: import("./projekt.server.ts").JavniProjekt[];
   /** NALOGA-57: samo v odgovoru na ukaz »ucenje-*« (kartica Ucenje iz izkusenj). */
   ucenjeIzkusenj?: import("./ucenje-izkusenj.server.ts").PregledUcenja;
 };
@@ -1962,7 +1968,12 @@ export async function stanjeOrkestratorja(token: string | null, dir?: string): P
   // naloga 14 N3: preverjene najprej (stabilno, po zacetku), da podtaknjene nepreverjene z novejsim zacetkom ne skrijejo pravih
   const { dejanjaNaloge, NAJVEC_DEJANJ } = await import("./dnevnik-dejanj.ts");
   const ork = orkestrator(dir);
-  const naloge = (await ork.seznam()).sort((a, b) => Number(!!a.nepreverjeno) - Number(!!b.nepreverjeno)).slice(0, 20).map((s) => {
+  const vseNaloge = await ork.seznam();
+  // nepreverjena (podtaknjena) naloga ne more prikazati projekta kot zivega
+  const projekti = await import("./projekt.server.ts")
+    .then((m) => m.seznamProjektov(root, vseNaloge.filter((x) => !x.nepreverjeno)))
+    .catch(() => []);
+  const naloge = vseNaloge.sort((a, b) => Number(!!a.nepreverjeno) - Number(!!b.nepreverjeno)).slice(0, 20).map((s) => {
     const j = javnaNaloga(s);
     const v = j.cakanje?.vprasanjeId && !j.nepreverjeno ? vprasanja.find((x) => x.id === j.cakanje!.vprasanjeId && x.stanje === "caka") : undefined;
     const odlozene = j.nepreverjeno ? [] : j.odlozeni.flatMap((e) => {
@@ -1977,7 +1988,7 @@ export async function stanjeOrkestratorja(token: string | null, dir?: string): P
     const dejanjIzpuscenih = vsa ? vsa.length - dejanja!.length : 0;
     return { ...j, potrditev: v ? { vprasanjeId: v.id, zgostitev: v.zgostitev, predogled: v.predogled, odrezano: v.odrezano } : null, odlozene, dejanja, dejanjIzpuscenih };
   });
-  return { vklopljen: await jeOrkestratorVklopljen(dir), turbo: await jeTurboVklopljen(dir), indeksObnovljen: orkestrator(dir).indeksObnovljen(), naloge };
+  return { vklopljen: await jeOrkestratorVklopljen(dir), turbo: await jeTurboVklopljen(dir), indeksObnovljen: orkestrator(dir).indeksObnovljen(), naloge, projekti };
 }
 
 /**
@@ -1993,7 +2004,7 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
   const o = orkestrator(dir);
   const id = typeof u.id === "string" ? u.id : "";
   // nova naloga, odgovor namesto lastnika (gre v nalogo kot besedilo lastnika, brez ovojnice) in izbris: brez gesla samo okno lupine
-  if ((u.vrsta === "nova" || u.vrsta === "odgovor" || u.vrsta === "izbrisi") && !izLupine && !(await (await import("./auth.server.ts")).ownerExists(root))) {
+  if ((u.vrsta === "nova" || u.vrsta === "odgovor" || u.vrsta === "izbrisi" || (typeof u.vrsta === "string" && u.vrsta.startsWith("projekt-"))) && !izLupine && !(await (await import("./auth.server.ts")).ownerExists(root))) {
     throw new OrkestratorNapaka("geslo");
   }
   // NALOGA-57: ucenje iz izkusenj (samo lastnik - requireOwner zgoraj): pregled, stikalo, izklop/izbris vescine, pozabi vse
@@ -2020,6 +2031,27 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
     if (typeof u.vklop !== "boolean") throw new OrkestratorNapaka("oblika");
     if (!izLupine && !(await (await import("./auth.server.ts")).ownerExists(root))) throw new OrkestratorNapaka("geslo");
     await nastaviTurbo(u.vklop, dir);
+    return stanjeOrkestratorja(token, dir);
+  }
+  if (typeof u.vrsta === "string" && u.vrsta.startsWith("projekt-")) {
+    // Kartica projekta: listino potrdi ali zavrne samo lastnik (model lahko samo poroca); potrditev veze zgostitev, ki jo je videl
+    const pid = typeof u.projekt === "string" ? u.projekt : "";
+    const pr = await import("./projekt.server.ts");
+    try {
+      await pr.vVrstiProjekta(pid, async () => {
+        if (u.vrsta === "projekt-merila") await pr.nastaviMerila(root, pid, u.merila);
+        else if (u.vrsta === "projekt-zavrni") await pr.zavrniListino(root, pid);
+        else if (u.vrsta === "projekt-potrdi" || u.vrsta === "projekt-nadaljuj") {
+          if (await ustavljenoVse(root)) throw new OrkestratorNapaka("izklopljeno");
+          if (u.vrsta === "projekt-potrdi") await pr.potrdiListino(root, pid, typeof u.zgostitev === "string" ? u.zgostitev : "");
+          else await pr.nadaljujProjekt(root, pid, (await o.seznam()).filter((x) => !x.nepreverjeno));
+          await pr.zazeniProjekt(root, pid, { vPogovor: true });
+        } else throw new OrkestratorNapaka("oblika");
+      });
+    } catch (e) {
+      if (e instanceof OrkestratorNapaka) throw e;
+      throw new OrkestratorNapaka("faza");
+    }
     return stanjeOrkestratorja(token, dir);
   }
   if (u.vrsta === "nova") {

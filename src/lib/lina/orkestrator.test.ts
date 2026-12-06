@@ -419,6 +419,19 @@ describe("orkestrator: pregled svetovalca (nikoli neskoncno, zombi, stikalo, las
     assert.match(String(izid.rezultat), /odklonjeno/);
   });
 
+  it("pomocnik z zaprtim oknom in brez porocila: orkestrator ne caka do roka, model dobi navodilo, naj nadaljuje sam", async () => {
+    const root = await mapa();
+    const m = scenarij([odg([klic("dodeli_pomocniku", { mapa: "/tmp/p", naloga: "x" })]), odg([], "Koncano brez pomocnika.")]);
+    const o = ustvariOrkestrator(root, { ...brez, klicModela: m.f, predlagajPomocniku: async () => ({ id: "n-1" }), izidPomocnika: async () => ({ koncano: true, stanje: "brez-porocila", porocilo: null }) });
+    const n = await o.nova({ cilj: "x, poklici pomocnika" });
+    assert.equal((await o.teci(n.id)).faza, "caka-pomocnika");
+    await o.preveriPomocnike();
+    await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano");
+    const izid = (await o.preberi(n.id))!.sporocila.find((x) => x.vloga === "orodje") as Extract<SporociloOrodja, { vloga: "orodje" }>;
+    assert.equal(izid.napaka, true);
+    assert.match(String(izid.rezultat), /koncal brez porocila.*nadaljuj sam/);
+  });
+
   it("pomocnik, ki ne konca: po roku izid »ni koncal v roku«", async () => {
     const root = await mapa();
     let ura = Date.parse("2026-11-25T10:00:00Z");

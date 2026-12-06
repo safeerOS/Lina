@@ -411,10 +411,9 @@ async function zazeniOrkestratorIzPogovora(
   root: string,
   cilj: string,
   en: boolean,
-): Promise<{ ok: true; id: string; projektId: string; sporocilo: string } | { ok: false; sporocilo: string }> {
+): Promise<{ ok: true; id: string | null; projektId: string; sporocilo: string } | { ok: false; sporocilo: string }> {
   try {
-    const [{ orkestrator }, { pripraviHitriZagon }, { odpriProjekt, pripniNalogo }] = await Promise.all([
-      import("./orkestrator.server.ts"),
+    const [{ pripraviHitriZagon }, { odpriProjekt, zazeniProjekt }] = await Promise.all([
       import("./hiter-zagon-orkestratorja.server.ts"),
       import("./projekt.server.ts"),
     ]);
@@ -422,23 +421,28 @@ async function zazeniOrkestratorIzPogovora(
     const dopolnjenCilj = zagon.samodejnoUstvarjena && zagon.delovnaMapa
       ? `${cilj}\n\n[Pripravljena delovna mapa: ${zagon.delovnaMapa}]`
       : cilj;
+    // NALOGA-100a: v sveži, samo za to nalogo ustvarjeni mapi Lina dela sama (listina se podpiše takoj). V obstoječi mapi
+    // lastnik najprej na kartici vidi listino (merila, česa Lina ne bo naredila) in jo potrdi.
+    const samaZacne = zagon.samodejnoUstvarjena;
     const projekt = await odpriProjekt(root, dopolnjenCilj, {
       jezik: en ? "en" : "sl",
       delovnaMapa: zagon.delovnaMapa,
-      potrdiTakoj: true,
+      potrdiTakoj: samaZacne,
     });
-    const o = orkestrator(root);
-    const { naloga: s } = await pripniNalogo(root, projekt.id, (ciljNaloge, projektId) =>
-      o.nova({ cilj: ciljNaloge, tip: "programiranje", enojnaPotrditev: true, projekt: projektId }),
-    );
-    void o.teci(s.id).then(async () => {
-      const st = await o.preberi(s.id).catch(() => null);
-      if (!st) return;
-      const zadnjaNapaka = [...st.dogodki].reverse().find((d) => d.vrsta === "napaka" && d.besedilo)?.besedilo;
-      const spor = st.odgovor || zadnjaNapaka || (en ? `Autonomous task (${st.faza}).` : `Avtonomna naloga zaključena (${st.faza}).`);
-      await dodajSporociloLine(root, spor, { izVirov: true }).catch(() => undefined);
-    }).catch(() => undefined);
-    const mapaOpomba = zagon.samodejnoUstvarjena && zagon.delovnaMapa
+    if (!samaZacne) {
+      const merila = projekt.merila.map((m) => `- ${m.besedilo}`).join("\n") || (en ? "- (none)" : "- (brez strojnih meril)");
+      const neBom = projekt.listina?.neBom.join(", ") ?? "";
+      return {
+        ok: true,
+        id: null,
+        projektId: projekt.id,
+        sporocilo: en
+          ? `I prepared project ${projekt.id}${zagon.delovnaMapa ? ` in ${zagon.delovnaMapa}` : ""}. Done means:\n${merila}\nI will not: ${neBom}.\nOpen Computer and press "Confirm charter" to start (you can adjust the checks there first).`
+          : `Pripravila sem projekt ${projekt.id}${zagon.delovnaMapa ? ` v mapi ${zagon.delovnaMapa}` : ""}. Narejeno pomeni:\n${merila}\nNe bom: ${neBom}.\nV zavihku Računalnik pritisnite »Potrdi listino«, da začnem (merila lahko tam prej popravite).`,
+      };
+    }
+    const { naloga: s } = await zazeniProjekt(root, projekt.id, { vPogovor: true });
+    const mapaOpomba = zagon.delovnaMapa
       ? (en ? ` Workspace ready: ${zagon.delovnaMapa}.` : ` Delovna mapa pripravljena: ${zagon.delovnaMapa}.`)
       : "";
     return {
@@ -446,8 +450,8 @@ async function zazeniOrkestratorIzPogovora(
       id: s.id,
       projektId: projekt.id,
       sporocilo: en
-        ? `I started the autonomous task (${s.id}, project ${projekt.id}) with Lina's tools.${mapaOpomba} Progress and verified results will appear here (and under Computer).`
-        : `Začela sem samostojno nalogo (${s.id}, projekt ${projekt.id}) z Lininimi orodji.${mapaOpomba} Potek in preverjen izid se prikažeta tukaj in v zavihku Računalnik.`,
+        ? `I started the autonomous task (${s.id}, project ${projekt.id}) with Lina's tools.${mapaOpomba} The project card under Computer shows the checks and their proof.`
+        : `Začela sem samostojno nalogo (${s.id}, projekt ${projekt.id}) z Lininimi orodji.${mapaOpomba} Kartica projekta v zavihku Računalnik kaže merila in dokaze.`,
     };
   } catch (e) {
     return {
