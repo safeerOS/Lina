@@ -1,0 +1,125 @@
+import { mkdir } from "node:fs/promises";
+import { homedir } from "node:os";
+import path from "node:path";
+import { pogovorBrain } from "./keys.server.ts";
+import { mejeOrodijOrkestratorja } from "./claude-naloge.server.ts";
+
+/**
+ * Hitri zagon orkestratorja, vzporedna priprava delovnega okolja in zascita pred halucinacijami v pogovoru.
+ * - Analiza poti ukaza: deterministična ločitev med informativnim vprašanjem, ponavljajočo rutino in dejansko nalogo.
+ * - Vzporedna orkestracija: hkrati preveri razpoložljivost modela/agentov in pripravi delovno mapo.
+ * - Hitri zagon (po vzoru Taje): samodejno ustvari in pooblasti delovno mapo v ~/Lina-naloge/<slug>,
+ *   da orkestrator nikoli ne obstane v povratni zanki zaradi manjkajoče dovoljene mape.
+ */
+
+const INFORMATIVNO_VPRASANJE =
+  /^(?:kaj\s+(?:je|so|pomeni|pomenijo|bi)|kako\s+(?:deluje|delujejo|bi|nastavim|lahko)|zakaj\b|ali\s+(?:zna[sš]|lahko|obstaja|podpira)|razlo[zž]i\b|kaj\s+je\s+razlika|what\s+(?:is|are|does|do)\b|how\s+(?:does|do|to)\b|why\b|explain\b|can\s+you\s+explain\b)/iu;
+
+const UKAZ_SLACK_DEJANJE =
+  /\b(?:preber\w*|poglej\w*|povzem\w*|napi[sš]\w*|po[sš]lj\w*|objav\w*|sporo[cč]i\w*|odgovor\w*|prever\w*|read|check|summar\w*|send|post|reply|write)\b/iu;
+
+const UKAZ_ORKESTRATOR_IZRECNO =
+  /(?:z\s+orkestratorj\w*|v\s+orkestratorju|za[zž]eni\s+orkestrator\w*|samostojno\s+z\s+orodj\w*|uporabi\s+(?:svoja\s+)?orodja)/iu;
+
+const UKAZ_RACUNALNIK_AKCIJA =
+  /(?:dokon[cč]aj\s+nalog|nadaljuj\s+nalog|v\s+zavihku\s+ra[cč]unalnik|na\s+ra[cč]unalniku\s+(?:izvedi|naredi|pripravi|odpri|preveri)|Lina-naloge)/iu;
+
+const UKAZ_DELO_V_MAPI_ALI_REPOJU =
+  /(?:^(?:preveri|poglej|za[zž]eni|popravi|ustvari|naredi|preglej|izvedi|posodobi|zgradi|poi[sš][cč]i|o[cč]isti)\b[^?]{0,120}(?:\b(?:git|repo|repozitorij|test\w*|preizkus\w*|gradnj\w*|build|map[aioe]|datotek\w*|kodo|projekt\w*|paket|apk|deb|npm|pnpm|node|script|skript)\b|~\/|\/home\/))/iu;
+
+/**
+ * Deterministična zaznava ukaza za neposreden zagon Lininega orkestratorja iz pogovora
+ * (brez nepotrebnega vmesnega klica klepetalnega modela, ki nima orodij in zato halucinira).
+ */
+export function jeNeposrednoDeloVOrkestratorju(besedilo: string): boolean {
+  const c = besedilo.trim();
+  if (!c) return false;
+  if (INFORMATIVNO_VPRASANJE.test(c)) return false;
+
+  const jeSlack =
+    /\bslack\w*\b/iu.test(c) &&
+    !/(?:kako|zakaj|ali\s+zna[sš]|kaj\s+pomeni|what\s+does|how\s+to|why)/iu.test(c) &&
+    UKAZ_SLACK_DEJANJE.test(c);
+
+  if (jeSlack) return true;
+  if (UKAZ_ORKESTRATOR_IZRECNO.test(c)) return true;
+  if (UKAZ_RACUNALNIK_AKCIJA.test(c)) return true;
+  if (UKAZ_DELO_V_MAPI_ALI_REPOJU.test(c)) return true;
+  return false;
+}
+
+const HALUCINACIJA_IZVEDBE =
+  /(?:zapletl\w*[^.]{0,40}protokol|nisem\s+uporab\w*[^.]{0,40}orodj|pravkar\s+(?:zapisujem|preverjam|zaganjam|izvajam|po[sš]iljam|ustvarjam)|sem\s+(?:pravkar\s+)?(?:zagnala|spro[zž]ila|odprla\s+mapo|preverila\s+(?:mapo|repo|datotek|git|slack)|popravila\s+kodo|ustvarila\s+datoteko|poslala\s+v\s+slack)|za[cč]enjam\s+(?:z\s+delom|samostojno\s+nalogo|izvajanje\s+naloge)|naloga\s+je\s+(?:že\s+)?(?:v\s+teku|zagnana|spro[zž]ena))/iu;
+
+/**
+ * Zazna, kadar je klepetalni model (ki nima orodij) v odgovoru trdil, da izvaja ali je že izvedel nalogo,
+ * ne da bi oddal oznako [[orkestrator:...]] ali dejansko sprožil nalogo v sistemu.
+ */
+export function jeHalucinacijaIzvedbe(odgovorModela: string, besediloLastnika: string): boolean {
+  if (!odgovorModela.trim()) return false;
+  if (INFORMATIVNO_VPRASANJE.test(besediloLastnika.trim())) return false;
+  return HALUCINACIJA_IZVEDBE.test(odgovorModela);
+}
+
+export function slugDelovneMape(cilj: string): string {
+  const ocisceno = cilj
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 36);
+  return ocisceno || `naloga-${Date.now().toString(36)}`;
+}
+
+export type IzidHitregaZagona = {
+  casMs: number;
+  imaModel: boolean;
+  modelOpis: string | null;
+  delovnaMapa: string | null;
+  samodejnoUstvarjena: boolean;
+};
+
+/**
+ * Vzporedna orkestracija ob zagonu naloge:
+ * 1) Hkrati preveri razpoložljivost modela in seznam dovoljenih delovnih map.
+ * 2) Če ni nobene dovoljene mape (ali če v cilju ni izrecne absolutne poti), samodejno ustvari
+ *    in pooblasti svežo delovno mapo v ~/Lina-naloge/<slug>, da se orkestrator izogne zankam.
+ */
+export async function pripraviHitriZagon(
+  root: string,
+  cilj: string,
+  dom: string = homedir(),
+): Promise<IzidHitregaZagona> {
+  const zacetek = Date.now();
+  const [brain, meje] = await Promise.all([
+    pogovorBrain(root).catch(() => null),
+    mejeOrodijOrkestratorja(root, { dom }).catch(() => ({ dovoljene: [] as string[], podatki: root, prepovedane: [] as string[] })),
+  ]);
+
+  const korenNaloge = path.join(dom, "Lina-naloge");
+  const baza = meje.dovoljene.find((m) => m === korenNaloge || m.startsWith(korenNaloge + path.sep)) ?? meje.dovoljene[0] ?? null;
+  let delovnaMapa: string | null = baza;
+  let samodejnoUstvarjena = false;
+
+  const imaEksplicitnoPot = /(?:^|\s)(?:~\/|\/(?:home|mnt|tmp|var|opt)\/)/i.test(cilj);
+  const zeliNovProjekt = /\b(?:ustvari|naredi|zgradi|pripravi)\s+(?:nov\w*\s+)?(?:program|aplikacij|projekt|stran|orodje|skript)\b/iu.test(cilj);
+  if (baza && !imaEksplicitnoPot && zeliNovProjekt) {
+    try {
+      const pot = path.join(baza, slugDelovneMape(cilj));
+      await mkdir(pot, { recursive: true });
+      delovnaMapa = pot;
+      samodejnoUstvarjena = true;
+    } catch {
+      delovnaMapa = baza;
+    }
+  }
+
+  return {
+    casMs: Date.now() - zacetek,
+    imaModel: Boolean(brain),
+    modelOpis: brain ? `${brain.provider}/${brain.model}` : null,
+    delovnaMapa,
+    samodejnoUstvarjena,
+  };
+}

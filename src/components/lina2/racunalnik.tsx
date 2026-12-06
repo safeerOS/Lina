@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { t, type Beseda } from "@/lib/lina/besedila.ts";
 import { PodobneIzbira } from "@/components/podobne-izbira.tsx";
 import {
@@ -395,6 +395,13 @@ export function RacunalnikPanel() {
               onStanje={setOrkStanje}
               naslov={t2("delAktivnostNaslov")}
             />
+            <HitraAnalizaKodeKartica
+              onZazeni={async (cilj) => {
+                const r = await ukazOrkestratorjaFn({ data: { ukaz: { vrsta: "nova", cilj } } });
+                if (r.ok) setOrkStanje(r.stanje);
+                else throw new Error(r.razlog ?? "napaka");
+              }}
+            />
           </div>
         </div>
       ) : null}
@@ -485,7 +492,6 @@ export function RacunalnikPanel() {
         <div className="grid items-start gap-5 lg:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-5">
             <AgentPomocStikala />
-            <SlackKartica />
             <MojiRacunalnikiKartica />
           </div>
           <div className="flex min-w-0 flex-col gap-5">
@@ -1822,13 +1828,32 @@ export function RutineKartica({
 /** Slack: eno polje (Bot Token ali Webhook URL); poverilnica je sifrirana na strezniku in se v vmesniku nikoli ne prikaze. */
 export function SlackKartica() {
   const [stanje, setStanje] = useState<{ povezan: boolean; nacin: "bot" | "webhook" | null; ekipa: string | null } | null>(null);
+  const [nalagam, setNalagam] = useState(true);
+  const [napakaNalaganja, setNapakaNalaganja] = useState(false);
   const [vnos, setVnos] = useState("");
   const [napaka, setNapaka] = useState("");
   const [zaposlen, setZaposlen] = useState(false);
+  const spremembaRef = useRef(0);
+  const osveziStanje = () => {
+    const gen = spremembaRef.current;
+    setNalagam(true);
+    setNapakaNalaganja(false);
+    void stanjeSlackFn()
+      .then((s) => {
+        if (spremembaRef.current === gen) setStanje(s);
+      })
+      .catch(() => {
+        if (spremembaRef.current === gen) setNapakaNalaganja(true);
+      })
+      .finally(() => {
+        if (spremembaRef.current === gen) setNalagam(false);
+      });
+  };
   useEffect(() => {
-    void stanjeSlackFn().then(setStanje).catch(() => undefined);
+    osveziStanje();
   }, []);
   async function poveži() {
+    spremembaRef.current += 1;
     setNapaka("");
     setZaposlen(true);
     try {
@@ -1838,9 +1863,11 @@ export function SlackKartica() {
       setNapaka(e instanceof Error && e.message ? e.message : t2("slkNapaka"));
     } finally {
       setZaposlen(false);
+      setNalagam(false);
     }
   }
   async function pozabi() {
+    spremembaRef.current += 1;
     setZaposlen(true);
     try {
       setStanje(await pozabiSlackFn());
@@ -1848,13 +1875,19 @@ export function SlackKartica() {
       setNapaka(t2("slkNapaka"));
     } finally {
       setZaposlen(false);
+      setNalagam(false);
     }
   }
   return (
     <div className="lina-kartica min-w-0">
       <h3><Ikona ime="racunalnik" /> {t2("slkNaslov")}</h3>
       <p className="text-sm text-[var(--color-moss)]">{t2("slkOpis")}</p>
-      {stanje?.povezan ? (
+      {napakaNalaganja ? (
+        <div className="mt-3 flex items-center gap-2">
+          <p className="text-sm text-[var(--color-signal)]">{t2("slkNapaka")}</p>
+          <button type="button" className="lina-gumb-majhen" onClick={osveziStanje}>Poskusi znova</button>
+        </div>
+      ) : stanje?.povezan ? (
         <div className="mt-3 flex flex-col gap-2">
           <p className="text-sm text-[var(--color-ink)]">
             {t2("slkPovezan")} · {stanje.nacin === "bot" ? t2("slkNacinBot") : t2("slkNacinWebhook")}{stanje.ekipa ? ` · ${stanje.ekipa}` : ""}
@@ -1865,14 +1898,113 @@ export function SlackKartica() {
         <div className="mt-3 flex flex-col gap-2">
           <label className="grid gap-1 text-sm" htmlFor="slack-vnos">
             {t2("slkNiPovezan")}
-            <input id="slack-vnos" type="password" autoComplete="off" spellCheck={false} value={vnos} onChange={(e) => setVnos(e.target.value)} maxLength={300} placeholder={t2("slkNamig")} className={POLJE} />
+            <input id="slack-vnos" type="password" autoComplete="off" spellCheck={false} value={vnos} onChange={(e) => setVnos(e.target.value)} maxLength={300} placeholder={t2("slkNamig")} className={POLJE} disabled={nalagam || zaposlen} />
           </label>
-          <button type="button" disabled={zaposlen || !vnos.trim()} className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] self-start disabled:opacity-50" onClick={() => void poveži()}>
+          <button type="button" disabled={nalagam || zaposlen || !vnos.trim()} className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] self-start disabled:opacity-50" onClick={() => void poveži()}>
             {zaposlen ? t2("slkPovezujem") : t2("slkPoveziGumb")}
           </button>
         </div>
       )}
       {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)]">{napaka}</p> : null}
     </div>
+  );
+}
+
+const JEZIKI_KODE = ["TypeScript", "JavaScript", "Python", "SQL", "Bash", "CSS / Tailwind", "C++"] as const;
+const AKCIJE_KODE: ReadonlyArray<{ id: string; oznaka: string; navodilo: string }> = [
+  { id: "debug", oznaka: "Najdi napako", navodilo: "Najdi vzrok napake v tej kodi, kratko razloži vzrok in predlagaj popravljeno kodo." },
+  { id: "refactor", oznaka: "Refaktoriraj", navodilo: "Poenostavi in refaktoriraj to kodo za boljšo berljivost in vzdrževanje brez spremembe delovanja." },
+  { id: "explain", oznaka: "Razloži", navodilo: "Jasno in jedrnato razloži, kaj počne ta koda in na katere robne primere je treba paziti." },
+  { id: "tests", oznaka: "Napiši teste", navodilo: "Napiši enotske preizkuse za to kodo (vključno z robnimi primeri)." },
+];
+
+/** Hitra analiza kode (po vzoru Taje): prilepi odsek kode in napako ter z enim klikom sproži orkestrator. */
+export function HitraAnalizaKodeKartica({ onZazeni }: { onZazeni: (cilj: string) => Promise<void> }) {
+  const [jezik, setJezik] = useState<string>("TypeScript");
+  const [akcija, setAkcija] = useState<string>("debug");
+  const [koda, setKoda] = useState("");
+  const [napakaBesedilo, setNapakaBesedilo] = useState("");
+  const [zaposlen, setZaposlen] = useState(false);
+  const [sporocilo, setSporocilo] = useState("");
+
+  async function poslji(e: FormEvent) {
+    e.preventDefault();
+    if (!koda.trim() && !napakaBesedilo.trim()) return;
+    const izbrana = AKCIJE_KODE.find((a) => a.id === akcija) ?? AKCIJE_KODE[0]!;
+    const deli = [
+      `${izbrana.navodilo} (Jezik: ${jezik})`,
+      koda.trim() ? `\nKoda:\n\`\`\`\n${koda.trim().slice(0, 6000)}\n\`\`\`` : "",
+      napakaBesedilo.trim() ? `\nNapaka / izpis:\n${napakaBesedilo.trim().slice(0, 2000)}` : "",
+    ].filter(Boolean);
+    setZaposlen(true);
+    setSporocilo("");
+    try {
+      await onZazeni(deli.join("\n"));
+      setKoda("");
+      setNapakaBesedilo("");
+      setSporocilo("Analiza kode je bila zagnana v orkestratorju.");
+    } catch {
+      setSporocilo("Analize kode ni bilo mogoče zagnati.");
+    } finally {
+      setZaposlen(false);
+    }
+  }
+
+  return (
+    <details className="lina-kartica min-w-0">
+      <summary className="cursor-pointer list-none font-medium text-[var(--color-ink)]">
+        <span className="inline-flex items-center gap-2"><Ikona ime="racunalnik" /> Hitra analiza kode</span>
+        <span className="ml-2 text-xs font-normal text-[var(--color-moss)]">Najdi napako · Refaktoriraj · Razloži · Testi</span>
+      </summary>
+      <form onSubmit={(e) => void poslji(e)} className="mt-3 flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Programski jezik"
+            value={jezik}
+            onChange={(e) => setJezik(e.target.value)}
+            className="rounded-lg border border-[var(--color-rule)] bg-transparent px-2.5 py-1.5 text-xs"
+          >
+            {JEZIKI_KODE.map((j) => <option key={j} value={j}>{j}</option>)}
+          </select>
+          <div className="flex flex-wrap gap-1">
+            {AKCIJE_KODE.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => setAkcija(a.id)}
+                className={akcija === a.id
+                  ? "rounded-full bg-[var(--color-signal)] px-3 py-1 text-xs font-medium text-[var(--color-on-ink)]"
+                  : "lina-gumb-majhen text-xs"}
+              >
+                {a.oznaka}
+              </button>
+            ))}
+          </div>
+        </div>
+        <textarea
+          value={koda}
+          onChange={(e) => setKoda(e.target.value)}
+          rows={5}
+          placeholder="Prilepi odsek kode..."
+          className={`${POLJE} font-mono text-xs`}
+        />
+        <input
+          value={napakaBesedilo}
+          onChange={(e) => setNapakaBesedilo(e.target.value)}
+          placeholder="Opcijsko: sporočilo napake ali opis težave..."
+          className={POLJE}
+        />
+        <div className="flex items-center gap-3">
+          <button
+            type="submit"
+            disabled={zaposlen || (!koda.trim() && !napakaBesedilo.trim())}
+            className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm font-medium text-[var(--color-on-ink)] disabled:opacity-50"
+          >
+            {zaposlen ? "Zaganjam..." : "Analiziraj kodo"}
+          </button>
+          {sporocilo ? <span className="text-xs text-[var(--color-moss)]" role="status">{sporocilo}</span> : null}
+        </div>
+      </form>
+    </details>
   );
 }

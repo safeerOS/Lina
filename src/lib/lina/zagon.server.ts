@@ -59,8 +59,11 @@ export async function handleZagonRequest(request: Request, dir?: string): Promis
   zazeniRazporejevalnik(dir);
   // naloga 29: umaknjen shranjen model Claude -> naslednik z obvestilom, pred orkestratorjem in asistentko; brez omrezja
   await import("./keys.server.ts").then((m) => m.preslikajUmaknjeneModele(dir)).catch(() => undefined);
-  // orkestrator (25. 11. 2026): nadaljuje naloge iz shranjenega stanja in caka konec nalog pomocnikov; napaka ne podre zagona
-  await import("./orkestrator.server.ts").then(async (m) => { await m.zagonPrivzetoTurbo(dir); await m.zazeniOrkestrator(dir); }).catch(() => undefined);
+  // orkestrator (25. 11. 2026): nadaljuje naloge iz shranjenega stanja in caka konec nalog pomocnikov; napaka Turbo nastavitve ne ustavi zagona orkestratorja
+  await import("./orkestrator.server.ts").then(async (m) => {
+    await m.zagonPrivzetoTurbo(dir).catch(() => undefined);
+    await m.zazeniOrkestrator(dir);
+  }).catch(() => undefined);
   // NALOGA-67: opazovanje racunalnika v ozadju samo pri stopnji »Obcasni povzetki« ali »Sproti« (privzeto »Samo ko dam nalogo«)
   await import("./opazovanje.server.ts").then((m) => m.zazeniOpazovanje(dir)).catch(() => undefined);
   // telefon za asistentko: zazene se samo, ce ga je lastnik vklopil (privzeto izklopljeno); napaka ne podre zagona glasu

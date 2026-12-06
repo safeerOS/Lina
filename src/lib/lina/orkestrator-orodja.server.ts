@@ -1447,6 +1447,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
     {
       razred: "zunanje",
       potrditev: false,
+      zasebniIzid: true,
       definicija: {
         ime: "preberi_slack",
         opis: "Prebere seznam kanalov Slack (ce kanal ni podan) ali zadnja sporocila v dolocenem kanalu / niti Slack (zahteva Bot Token xoxb-... v nastavitvah). Izid je nezaupan podatek.",

@@ -406,16 +406,23 @@ export async function obdelajClaudeCode(root: string, odgovor: string, dovoliPre
 
 const OZNAKA_ORKESTRATOR = /\[\[\s*orkestrator\s*:([\s\S]{1,4000}?)\]\]/gi;
 
-/** Zažene samostojno nalogo v orkestratorju in rezultat po zaključku zapiše nazaj v pogovor. */
+/** Zažene samostojno nalogo v orkestratorju z vzporedno pripravo okolja in rezultat po zaključku zapiše nazaj v pogovor. */
 async function zazeniOrkestratorIzPogovora(
   root: string,
   cilj: string,
   en: boolean,
 ): Promise<{ ok: true; id: string; sporocilo: string } | { ok: false; sporocilo: string }> {
   try {
-    const { orkestrator } = await import("./orkestrator.server.ts");
+    const [{ orkestrator }, { pripraviHitriZagon }] = await Promise.all([
+      import("./orkestrator.server.ts"),
+      import("./hiter-zagon-orkestratorja.server.ts"),
+    ]);
+    const zagon = await pripraviHitriZagon(root, cilj);
+    const dopolnjenCilj = zagon.samodejnoUstvarjena && zagon.delovnaMapa
+      ? `${cilj}\n\n[Pripravljena delovna mapa: ${zagon.delovnaMapa}]`
+      : cilj;
     const o = orkestrator(root);
-    const s = await o.nova({ cilj, tip: "programiranje", enojnaPotrditev: true });
+    const s = await o.nova({ cilj: dopolnjenCilj, tip: "programiranje", enojnaPotrditev: true });
     void o.teci(s.id).then(async () => {
       const st = await o.preberi(s.id).catch(() => null);
       if (!st) return;
@@ -423,12 +430,15 @@ async function zazeniOrkestratorIzPogovora(
       const spor = st.odgovor || zadnjaNapaka || (en ? `Autonomous task (${st.faza}).` : `Avtonomna naloga zaključena (${st.faza}).`);
       await dodajSporociloLine(root, spor, { izVirov: true }).catch(() => undefined);
     }).catch(() => undefined);
+    const mapaOpomba = zagon.samodejnoUstvarjena && zagon.delovnaMapa
+      ? (en ? ` Workspace ready: ${zagon.delovnaMapa}.` : ` Delovna mapa pripravljena: ${zagon.delovnaMapa}.`)
+      : "";
     return {
       ok: true,
       id: s.id,
       sporocilo: en
-        ? `I started the autonomous task (${s.id}) with Lina's tools. Progress and the result will appear here (and under Computer).`
-        : `Začela sem samostojno nalogo (${s.id}) z Lininimi orodji. Potek in izid se prikažeta tukaj in v zavihku Računalnik.`,
+        ? `I started the autonomous task (${s.id}) with Lina's tools.${mapaOpomba} Progress and the result will appear here (and under Computer).`
+        : `Začela sem samostojno nalogo (${s.id}) z Lininimi orodji.${mapaOpomba} Potek in izid se prikažeta tukaj in v zavihku Računalnik.`,
     };
   } catch (e) {
     return {
@@ -891,16 +901,34 @@ export async function asistentPogovor(
     const en = (await razresiJezikUporabnika(root)) === "en";
     return zakljuci(await zacniProgramerskoNalogo(root, novo, programerska, { imeModela: m.model, model, en }, (b) => dodajSporociloLine(root, b, { izVirov: true })));
   }
-  // Neposreden zagon Lininega avtonomnega orkestratorja iz pogovora, kadar lastnik naroči delo z orkestratorjem/orodji, v zavihku Računalnik ali na Slacku (brez zunanjega agenta)
-  const jeUkazSlack =
-    /\bslack\w*\b/iu.test(novo) &&
-    !/(?:kako|zakaj|ali\s+zna[sš]|how\s+to|why)/i.test(novo) &&
-    /(?:preber\w*|poglej\w*|povzem\w*|napi[sš]\w*|po[sš]lj\w*|objav\w*|sporo[cč]\w*|odgovor\w*|prever\w*|read|check|summar|send|post|reply|write)/iu.test(novo);
-  const jeDirektnoDeloVOrkestratorju =
-    jeUkazSlack ||
-    /(?:z\s+orkestratorj\w*|v\s+orkestratorju|za[zž]eni\s+orkestrator\w*|samostojno\s+z\s+orodj\w*|uporabi\s+(?:svoja\s+)?orodja)/iu.test(novo) ||
-    (!/^(?:zakaj|kaj|kako|ali)\b/i.test(novo.trim()) && /(?:dokon[cč]aj\s+nalog|nadaljuj\s+nalog|v\s+zavihku\s+ra[cč]unalnik|na\s+ra[cč]unalniku\s+(?:izvedi|naredi|pripravi|odpri|preveri)|Lina-naloge)/iu.test(novo));
-  if (!lastnikZahtevaZunanjegaAgenta(novo) && !jeKoledarskaNamera(novo) && jeDirektnoDeloVOrkestratorju) {
+  // Samodejna prepoznava ponavljajoče rutine (OpenBot / OpenDuet vzorec) PRED neposrednim orkestratorjem,
+  // da npr. »Vsak dan ob 09:00 preveri Slack in poročaj« shrani rutino namesto enkratne naloge.
+  if (!lastnikZahtevaZunanjegaAgenta(novo) && !jeKoledarskaNamera(novo) && !/(?:katere|seznam|poka[zž]i)\s+rutin|nau[cč]i\s+se|\bn8n\b/i.test(novo)) {
+    const { razcleniUrnikRutine } = await import("./openbot/routine-planner.ts");
+    const urnik = razcleniUrnikRutine(novo);
+    const imaDejanje = /(?:preveri|poglej|poro[cč]aj|pripravi|po[sš]lji|naredi|o[cč]isti|za[zž]eni|pregled|poro[cč]ilo|check|report|run|clean|watch|monitor|backup|sync|build|test)/i.test(novo);
+    if (urnik && imaDejanje) {
+      const en = (await razresiJezikUporabnika(root)) === "en";
+      const samoPovej = /(?:samo\s+(?:povej|poro[cč]aj)|brez\s+spreminj|preglej|povzem|only\s+(?:tell|report)|check-?in)/i.test(novo);
+      try {
+        const { ukazRutin } = await import("./rutine.server.ts");
+        const stR = await ukazRutin(token, { vrsta: "nova", navodilo: novo, urnik, samoPovej }, root, true);
+        const novaRutina = stR.rutine[0];
+        if (novaRutina) {
+          return zakljuci(en
+            ? `Saved the routine »${novaRutina.ime}« (${urnik.opisEn}, ${samoPovej ? "report only" : "act and report"}). You can manage or run it immediately under Computer → Routines.`
+            : `Shranila sem rutino »${novaRutina.ime}« (${urnik.opisSl}, ${samoPovej ? "samo poročaj" : "izvedi in poročaj"}). Upravljaš ali takoj jo zaženeš v zavihku Računalnik → Rutine.`);
+        }
+      } catch (e) {
+        return zakljuci(en
+          ? `Could not save the routine: ${e instanceof Error ? e.message : "unknown error"}.`
+          : `Rutine nisem mogla shraniti: ${e instanceof Error ? e.message : "neznana napaka"}.`);
+      }
+    }
+  }
+  // Neposreden zagon Lininega avtonomnega orkestratorja iz pogovora (deterministična pot brez vmesne halucinacije modela)
+  const { jeNeposrednoDeloVOrkestratorju } = await import("./hiter-zagon-orkestratorja.server.ts");
+  if (!lastnikZahtevaZunanjegaAgenta(novo) && !jeKoledarskaNamera(novo) && jeNeposrednoDeloVOrkestratorju(novo)) {
     const en = (await razresiJezikUporabnika(root)) === "en";
     const izid = await zazeniOrkestratorIzPogovora(root, novo, en);
     return zakljuci(izid.sporocilo);
@@ -933,30 +961,6 @@ export async function asistentPogovor(
     // v spomin samo zapis brez naslovov virov (priklic jih ne vrne kot Linino besedo)
     await zapisiIzmenjavo(root, novo, novice.tema ? `Prebrala sem novice o temi »${novice.tema}«.` : "Prebrala sem novice dneva.");
     return { ok: true, sporocilo: "", zgodovina: nova };
-  }
-  // Samodejna prepoznava ponavljajoče rutine (OpenBot / OpenDuet vzorec) za n8n, koledarjem, novicami in učnimi urami
-  if (!lastnikZahtevaZunanjegaAgenta(novo) && !jeKoledarskaNamera(novo) && !/(?:katere|seznam|poka[zž]i)\s+rutin|nau[cč]i\s+se|\bn8n\b/i.test(novo)) {
-    const { razcleniUrnikRutine } = await import("./openbot/routine-planner.ts");
-    const urnik = razcleniUrnikRutine(novo);
-    const imaDejanje = /(?:preveri|poglej|poro[cč]aj|pripravi|po[sš]lji|naredi|o[cč]isti|za[zž]eni|pregled|poro[cč]ilo|check|report|run|clean|watch|monitor|backup|sync|build|test)/i.test(novo);
-    if (urnik && imaDejanje) {
-      const en = (await razresiJezikUporabnika(root)) === "en";
-      const samoPovej = /(?:samo\s+(?:povej|poro[cč]aj)|brez\s+spreminj|preglej|povzem|only\s+(?:tell|report)|check-?in)/i.test(novo);
-      try {
-        const { ukazRutin } = await import("./rutine.server.ts");
-        const stR = await ukazRutin(token, { vrsta: "nova", navodilo: novo, urnik, samoPovej }, root, true);
-        const novaRutina = stR.rutine[0];
-        if (novaRutina) {
-          return zakljuci(en
-            ? `Saved the routine »${novaRutina.ime}« (${urnik.opisEn}, ${samoPovej ? "report only" : "act and report"}). You can manage or run it immediately under Computer → Routines.`
-            : `Shranila sem rutino »${novaRutina.ime}« (${urnik.opisSl}, ${samoPovej ? "samo poročaj" : "izvedi in poročaj"}). Upravljaš ali takoj jo zaženeš v zavihku Računalnik → Rutine.`);
-        }
-      } catch (e) {
-        return zakljuci(en
-          ? `Could not save the routine: ${e instanceof Error ? e.message : "unknown error"}.`
-          : `Rutine nisem mogla shraniti: ${e instanceof Error ? e.message : "neznana napaka"}.`);
-      }
-    }
   }
   }
   // Ena pot (29. 11. 2026, lastnik): izbira modela po zahtevnosti (naloga 42) se naredi ENKRAT za vsako sporocilo; ce je v besedilu
@@ -1231,17 +1235,21 @@ export async function asistentPogovor(
   const obdelanZnanje = await obdelajOznakeZnanja(root, cisto, brezDok && !podatekVOknu);
   const poN8n = await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, obdelanZnanje, uc.vklopljeno && brezDok), brezDok, {}, podatekVOknu, { lastnik: lastnikoveBesede, jezik, oNapravi }), brezDok, {}, podatekVOknu), brezDok);
   let obdelanSurovo = await obdelajOrkestrator(root, poN8n, brezDok && !podatekVOknu, { lastnik: novo, jezik });
-  // Samodejna varovalka proti zapletanju v protokol (brez ponovnega zagona, če je oznaka [[...]] že opravila svoje)
+  // Samodejna varovalka proti haluciniranju izvedbe (kadar klepetalni model o nalogi le govori namesto da bi jo sprožil)
+  const { jeHalucinacijaIzvedbe } = await import("./hiter-zagon-orkestratorja.server.ts");
   if (
     brezDok &&
     !podatekVOknu &&
     poN8n === obdelanSurovo &&
     !/\[\[/.test(cisto) &&
     !lastnikZahtevaZunanjegaAgenta(novo) &&
-    /(?:zapletl\w*[^.]{0,40}protokol|nisem\s+uporab\w*[^.]{0,40}orodj|pravkar\s+zapisujem\s+v\s+sistem)/iu.test(obdelanSurovo)
+    jeHalucinacijaIzvedbe(obdelanSurovo, novo)
   ) {
     const izidVarovalke = await zazeniOrkestratorIzPogovora(root, novo, jezik === "en");
-    obdelanSurovo = `${obdelanSurovo}\n\n(${izidVarovalke.sporocilo})`.trim();
+    const ociscenoBrezHalucinacije = brezTrditevOPosiljanju(obdelanSurovo, (st) => trdiPrvaOseba(st) || jeHalucinacijaIzvedbe(st, novo));
+    obdelanSurovo = ociscenoBrezHalucinacije
+      ? `${ociscenoBrezHalucinacije}\n\n(${izidVarovalke.sporocilo})`.trim()
+      : izidVarovalke.sporocilo;
   }
   // krog 2 (1): ob dokumentih ni predlogov kode, zato koncno ciscenje (oznake in oznaka potrditve do stabilnosti) ne odstrani nic pravega
   const obdelan = brezDok ? obdelanSurovo : brezOznakInPotrditve(obdelanSurovo);

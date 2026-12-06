@@ -1,9 +1,16 @@
 import { useEffect, useState } from "react";
 import { t } from "@/lib/lina/besedila.ts";
 import { preberiSipFn, shraniSipFn, pozabiSipFn, stanjeSipFn } from "@/lib/lina/functions.ts";
-import { GUMB, GUMB_OBROBA, OZNAKA_POLJA, POLJE, Razdelek, Znacka } from "@/components/ui-lina.tsx";
+import { GUMB, GUMB_OBROBA, NAMIG, OZNAKA_POLJA, POLJE, Razdelek, Znacka } from "@/components/ui-lina.tsx";
 import type { StanjeRegistracije } from "@/lib/lina/sip/sluzba-sip.server.ts";
 import { t2 } from "./lina2/besedila.ts";
+
+const SIP_PREDLOGE: ReadonlyArray<{ id: string; ime: string; registrar: string; domena: string; vrata: number }> = [
+  { id: "telekom", ime: "Telekom Slovenije", registrar: "sip.telekom.si", domena: "sip.telekom.si", vrata: 5060 },
+  { id: "a1", ime: "A1 Slovenija", registrar: "sip.a1.si", domena: "sip.a1.si", vrata: 5060 },
+  { id: "t2", ime: "T-2", registrar: "sip.t-2.net", domena: "sip.t-2.net", vrata: 5060 },
+  { id: "fritz", ime: "Fritz!Box (domači)", registrar: "fritz.box", domena: "fritz.box", vrata: 5060 },
+];
 
 export function SipNastavitve({ onError }: { onError: (message: string) => void }) {
   const [registrar, setRegistrar] = useState("");
@@ -42,8 +49,8 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
       try {
         const s = await stanjeSipFn();
         if (ziv) setStanje(s);
-      } catch (e) {
-        // Prezri napake osvezevanja
+      } catch {
+        // Prezri občasne napake osveževanja
       }
     }
     if (nastavljen) {
@@ -54,13 +61,32 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
     return () => { ziv = false; };
   }, [nastavljen]);
 
+  function uporabiPredlogo(p: (typeof SIP_PREDLOGE)[number]) {
+    setRegistrar(p.registrar);
+    setDomena(p.domena);
+    setVrata(p.vrata);
+    setNote("");
+  }
+
   async function shrani() {
     setBusy(true);
     setDela("shrani");
     onError("");
     setNote("");
+    const cistRegistrar = registrar.trim();
+    const dejanskaDomena = domena.trim() || cistRegistrar;
     try {
-      const izid = await shraniSipFn({ data: { registrar, vrata, domena, uporabnik, avtUporabnik, geslo, expires } });
+      const izid = await shraniSipFn({
+        data: {
+          registrar: cistRegistrar,
+          vrata: vrata || 5060,
+          domena: dejanskaDomena,
+          uporabnik: uporabnik.trim(),
+          avtUporabnik: avtUporabnik.trim(),
+          geslo,
+          expires: expires || 300,
+        },
+      });
       setNastavljen(izid.nastavljen);
       setRegistrar(izid.registrar || "");
       setVrata(izid.vrata || 5060);
@@ -71,11 +97,11 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
       setImaGeslo(izid.imaGeslo);
       setGeslo("");
       setNote(t("sipShranjeno"));
-      
+
       const s = await stanjeSipFn();
       setStanje(s);
-    } catch (cause: any) {
-      onError(cause.message || t2("splNapaka"));
+    } catch (cause: unknown) {
+      onError(cause instanceof Error ? cause.message : t2("splNapaka"));
     } finally {
       setBusy(false);
       setDela("");
@@ -99,8 +125,8 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
       setImaGeslo(izid.imaGeslo);
       setGeslo("");
       setStanje(null);
-    } catch (cause: any) {
-      onError(cause.message || t2("splNapaka"));
+    } catch (cause: unknown) {
+      onError(cause instanceof Error ? cause.message : t2("splNapaka"));
     } finally {
       setBusy(false);
       setDela("");
@@ -120,87 +146,72 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
 
   return (
     <Razdelek id="nast-sip" naslov={t("sipNaslov")} opis={t("sipUvod")}>
-      {nastavljen && stanje ? (
-        <div className="mb-5 flex items-center gap-2">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium">{t("sipStanje")}</span>
-          <Znacka ton={stanje.stanje === "registriran" ? "moss" : stanje.stanje === "ponovno" ? "signal" : "brass"}>
-            {opisStanja(stanje)}
-          </Znacka>
+          {nastavljen && stanje ? (
+            <Znacka ton={stanje.stanje === "registriran" ? "moss" : stanje.stanje === "ponovno" ? "signal" : "brass"}>
+              {opisStanja(stanje)}
+            </Znacka>
+          ) : (
+            <Znacka ton="brass">{t("sipIzklopljen")}</Znacka>
+          )}
         </div>
-      ) : null}
-      
+      </div>
+
+      {/* Hitra izbira operaterja — izpolni strežnik, domeno in vrata samodejno */}
+      <div className="mb-4">
+        <p className="mb-2 text-xs font-medium text-[var(--color-moss)]">Hitra izbira operaterja</p>
+        <div className="flex flex-wrap gap-2">
+          {SIP_PREDLOGE.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => uporabiPredlogo(p)}
+              className={`rounded-full border px-3 py-1 text-xs transition-colors ${
+                registrar.trim() === p.registrar
+                  ? "border-[var(--color-signal)] bg-[var(--color-signal)] text-white"
+                  : "border-[var(--color-rule)] hover:border-[var(--color-ink)]"
+              }`}
+            >
+              {p.ime}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Samo 3 osnovna polja za hitro nastavitev */}
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className={OZNAKA_POLJA} htmlFor="sip-registrar">
+        <label className={`${OZNAKA_POLJA} sm:col-span-2`} htmlFor="sip-registrar">
           {t("sipRegistrar")}
           <input
             id="sip-registrar"
             value={registrar}
+            placeholder="npr. sip.telekom.si ali fritz.box"
             onChange={(e) => setRegistrar(e.target.value)}
             className={POLJE}
             autoComplete="off"
           />
-        </label>
-        <label className={OZNAKA_POLJA} htmlFor="sip-vrata">
-          {t("sipVrata")}
-          <input
-            id="sip-vrata"
-            type="number"
-            value={vrata}
-            onChange={(e) => setVrata(Number(e.target.value))}
-            className={POLJE}
-            min={1}
-            max={65535}
-          />
-        </label>
-        <label className={OZNAKA_POLJA} htmlFor="sip-domena">
-          {t("sipDomena")}
-          <input
-            id="sip-domena"
-            value={domena}
-            onChange={(e) => setDomena(e.target.value)}
-            className={POLJE}
-            autoComplete="off"
-          />
-        </label>
-        <label className={OZNAKA_POLJA} htmlFor="sip-expires">
-          {t("sipExpires")}
-          <input
-            id="sip-expires"
-            type="number"
-            value={expires}
-            onChange={(e) => setExpires(Number(e.target.value))}
-            className={POLJE}
-            min={60}
-            max={86400}
-          />
+          <span className={NAMIG}>Naslov SIP strežnika vašega operaterja ali usmerjevalnika (domena se izpolni samodejno).</span>
         </label>
         <label className={OZNAKA_POLJA} htmlFor="sip-uporabnik">
           {t("sipUporabnik")}
           <input
             id="sip-uporabnik"
             value={uporabnik}
+            placeholder="npr. 012345678 ali 620"
             onChange={(e) => setUporabnik(e.target.value)}
             className={POLJE}
             autoComplete="off"
           />
         </label>
-        <label className={OZNAKA_POLJA} htmlFor="sip-avtUporabnik">
-          {t("sipAvtUporabnik")}
-          <input
-            id="sip-avtUporabnik"
-            value={avtUporabnik}
-            onChange={(e) => setAvtUporabnik(e.target.value)}
-            className={POLJE}
-            autoComplete="off"
-          />
-        </label>
-        <label className={`${OZNAKA_POLJA} sm:col-span-2`} htmlFor="sip-geslo">
+        <label className={OZNAKA_POLJA} htmlFor="sip-geslo">
           {t("sipGeslo")}
           <input
             id="sip-geslo"
             type="password"
             value={geslo}
-            placeholder={imaGeslo ? t("sipShranjeno") : ""}
+            placeholder={imaGeslo ? t("sipShranjeno") : "SIP geslo operaterja"}
             onChange={(e) => setGeslo(e.target.value)}
             className={POLJE}
             autoComplete="new-password"
@@ -208,8 +219,69 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
         </label>
       </div>
 
+      {/* Napredna tehnična polja so skrita, da uporabnika ne obremenjujejo */}
+      <details className="mt-4 rounded-xl border border-[var(--color-rule)] px-4 py-3">
+        <summary className="cursor-pointer text-sm font-medium text-[var(--color-moss)]">
+          Napredne nastavitve SIP (vrata, domena, avtentikacija)
+        </summary>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <label className={OZNAKA_POLJA} htmlFor="sip-domena">
+            {t("sipDomena")}
+            <input
+              id="sip-domena"
+              value={domena}
+              placeholder={registrar.trim() || "Enako kot strežnik"}
+              onChange={(e) => setDomena(e.target.value)}
+              className={POLJE}
+              autoComplete="off"
+            />
+          </label>
+          <label className={OZNAKA_POLJA} htmlFor="sip-vrata">
+            {t("sipVrata")}
+            <input
+              id="sip-vrata"
+              type="number"
+              value={vrata}
+              onChange={(e) => setVrata(Number(e.target.value))}
+              className={POLJE}
+              min={1}
+              max={65535}
+            />
+          </label>
+          <label className={OZNAKA_POLJA} htmlFor="sip-avtUporabnik">
+            {t("sipAvtUporabnik")}
+            <input
+              id="sip-avtUporabnik"
+              value={avtUporabnik}
+              placeholder="Opcijsko (če se razlikuje od uporabnika)"
+              onChange={(e) => setAvtUporabnik(e.target.value)}
+              className={POLJE}
+              autoComplete="off"
+            />
+          </label>
+          <label className={OZNAKA_POLJA} htmlFor="sip-expires">
+            {t("sipExpires")}
+            <input
+              id="sip-expires"
+              type="number"
+              value={expires}
+              onChange={(e) => setExpires(Number(e.target.value))}
+              className={POLJE}
+              min={60}
+              max={86400}
+            />
+          </label>
+        </div>
+      </details>
+
       <div className="mt-5 flex flex-wrap gap-2">
-        <button type="button" disabled={busy} aria-busy={dela === "shrani"} onClick={() => void shrani()} className={GUMB}>
+        <button
+          type="button"
+          disabled={busy || !registrar.trim() || !uporabnik.trim()}
+          aria-busy={dela === "shrani"}
+          onClick={() => void shrani()}
+          className={GUMB}
+        >
           {t("sipShrani")}
         </button>
         {nastavljen ? (

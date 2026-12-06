@@ -54,12 +54,11 @@ export function menijStrani(
   const izid: VnosMenija[] = [];
   for (const vnos of OSNOVNI_MENI) {
     if (vnos.id === "znanje" && !razdelekViden("znanje", nacin)) continue;
+    // Osebna izdaja nima poslovnega zavihka Naročila
+    if (vnos.id === "narocila" && osebno) continue;
     // Kontrola tiska ni del izdaje za uporabnika (vklopljena le namensko z LINA_KONTROLA_TISKA=1).
     if (vnos.id === "kontrola" && (!prikaziKontroloTiska() || osebno)) continue;
-    const oznaka =
-      vnos.id === "narocila" && osebno
-        ? t("zavihekSporocila", jezik)
-        : t2(vnos.oznaka, jezik);
+    const oznaka = t2(vnos.oznaka, jezik);
     izid.push({ id: vnos.id, ikona: vnos.ikona, oznaka });
   }
   return izid;

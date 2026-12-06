@@ -180,14 +180,23 @@ async function razresiKanalId(
 ): Promise<string> {
   const cist = kanal.trim().replace(/^#/, "");
   if (/^[CGD][A-Z0-9]{6,}$/.test(cist)) return cist;
-  const seznam = await slackApi(botToken, "conversations.list", {
-    types: "public_channel,private_channel",
-    exclude_archived: true,
-    limit: 200,
-  }, zahteva, true);
-  const kanali = Array.isArray(seznam.channels) ? (seznam.channels as Array<Record<string, unknown>>) : [];
-  const najden = kanali.find((c) => typeof c.name === "string" && c.name.toLowerCase() === cist.toLowerCase());
-  if (najden && typeof najden.id === "string") return najden.id;
+  let cursor: string | undefined;
+  for (let stran = 0; stran < 10; stran++) {
+    const params: Record<string, string | number | boolean> = {
+      types: "public_channel,private_channel",
+      exclude_archived: true,
+      limit: 200,
+    };
+    if (cursor) params.cursor = cursor;
+    const seznam = await slackApi(botToken, "conversations.list", params, zahteva, true);
+    const kanali = Array.isArray(seznam.channels) ? (seznam.channels as Array<Record<string, unknown>>) : [];
+    const najden = kanali.find((c) => typeof c.name === "string" && c.name.toLowerCase() === cist.toLowerCase());
+    if (najden && typeof najden.id === "string") return najden.id;
+    const meta = seznam.response_metadata as Record<string, unknown> | undefined;
+    const next = typeof meta?.next_cursor === "string" ? meta.next_cursor.trim() : "";
+    if (!next) break;
+    cursor = next;
+  }
   throw new Error(`Kanala »${cist}« na Slacku ni mogoče najti (preverite ime ali povabite bota v kanal).`);
 }
 
@@ -228,7 +237,12 @@ export async function preberiSlack(
       const kanali = Array.isArray(seznam.channels) ? (seznam.channels as Array<Record<string, unknown>>) : [];
       if (!kanali.length) return { ok: true, besedilo: "Na Slacku ni najdenih dostopnih kanalov." };
       const vrstice = kanali.slice(0, 40).map((c) => `#${String(c.name ?? "")} (${String(c.id ?? "")})${c.is_private ? " [zasebni]" : ""}`);
-      return { ok: true, besedilo: `Dostopni kanali Slack (${vrstice.length}):\n${vrstice.join("\n")}` };
+      const meta = seznam.response_metadata as Record<string, unknown> | undefined;
+      const vecStrani = typeof meta?.next_cursor === "string" && meta.next_cursor.trim().length > 0;
+      return {
+        ok: true,
+        besedilo: `Dostopni kanali Slack (${vrstice.length}${vecStrani ? "+" : ""}):\n${vrstice.join("\n")}${vecStrani ? "\n(Na voljo je še več kanalov — navedite točno ime kanala za iskanje.)" : ""}`,
+      };
     }
     const channelId = await razresiKanalId(p.vrednost, kanalVnos, zahteva);
     const nit = typeof moznosti.nit === "string" && /^\d+\.\d+$/.test(moznosti.nit.trim()) ? moznosti.nit.trim() : undefined;
@@ -267,23 +281,29 @@ export async function posljiSlack(
   const besedilo = typeof moznosti.besedilo === "string" ? moznosti.besedilo.trim().slice(0, NAJVEC_BESEDILA) : "";
   if (!besedilo) return { ok: false, napaka: "Sporočilo za Slack je prazno." };
   try {
+    const kanalVnos = typeof moznosti.kanal === "string" ? moznosti.kanal.trim() : "";
+    const nit = typeof moznosti.nit === "string" && /^\d+\.\d+$/.test(moznosti.nit.trim()) ? moznosti.nit.trim() : undefined;
     if (p.nacin === "webhook") {
+      if (kanalVnos) {
+        return {
+          ok: false,
+          napaka: `Slack Webhook je vezan na en fiksen kanal in ne more preusmeriti sporočila v »${kanalVnos}«. Za pošiljanje v izbrani kanal uporabite Bot Token (xoxb-...) ali izpustite parameter kanal.`,
+        };
+      }
       const odg = await zahteva(p.vrednost, {
         method: "POST",
         headers: { "Content-Type": "application/json; charset=utf-8" },
-        body: JSON.stringify({ text: besedilo }),
+        body: JSON.stringify({ text: besedilo, ...(nit ? { thread_ts: nit } : {}) }),
       });
       if (odg.status !== 200) {
         return { ok: false, napaka: `Pošiljanje na Slack Webhook ni uspelo (HTTP ${odg.status}).` };
       }
       return { ok: true, rezultat: "Sporočilo je bilo poslano prek Slack Webhooka." };
     }
-    const kanalVnos = typeof moznosti.kanal === "string" ? moznosti.kanal.trim() : "";
     if (!kanalVnos) {
       return { ok: false, napaka: "Navedite ime kanala (npr. #splosno) ali ID kanala Slack." };
     }
     const channelId = await razresiKanalId(p.vrednost, kanalVnos, zahteva);
-    const nit = typeof moznosti.nit === "string" && /^\d+\.\d+$/.test(moznosti.nit.trim()) ? moznosti.nit.trim() : undefined;
     const odg = await slackApi(p.vrednost, "chat.postMessage", {
       channel: channelId,
       text: besedilo,

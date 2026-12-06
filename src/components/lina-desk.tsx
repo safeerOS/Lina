@@ -22,6 +22,8 @@ import { JezikPreklop } from "@/components/jezik-preklop.tsx";
 import { GooglePrijava } from "@/components/google-prijava.tsx";
 import { PotNaslova } from "@/components/pot-naslova.tsx";
 import { TwilioRacun } from "@/components/twilio-racun.tsx";
+import { SipNastavitve } from "@/components/sip-nastavitve.tsx";
+import { SlackKartica } from "@/components/lina2/racunalnik.tsx";
 import { NujnoOznaka } from "@/components/nujno-oznaka.tsx";
 import { NujniKlici } from "@/components/nujni-klici.tsx";
 import { PrepisKlica, ZnackaTelefon } from "@/components/klic-telefon.tsx";
@@ -793,7 +795,12 @@ export function LinaDesk({
                 ? `${t("glasPripravljam")} ${line.glas.pripravljenih}/${line.glas.vseh}`
                 : t(line.glas.razlog || "glasPripravljam")}
           </p>
-          <VajaKlica busy={busy} nacin={pravila.nacinKlica} onError={setError} onBusy={setBusy} />
+          <p className="mt-4 text-sm text-[var(--color-moss)]">
+            Testiranje telefonskega pogovora in SIP linija sta zdaj urejena v{" "}
+            <button type="button" className="underline hover:text-[var(--color-ink)]" onClick={() => setTab("nastavitve")}>
+              Nastavitve
+            </button>.
+          </p>
         </section>
       ) : null}
       {tab === "nastavitve" ? (
@@ -2747,6 +2754,9 @@ export function NastavitveVsebina({
                 </label>
               ) : null}
             </Podrazdelek>
+            <div className="mt-6 border-t border-[var(--color-rule)] pt-5">
+              <VajaKlica busy={busy} nacin={pravila.nacinKlica} onError={onError} onBusy={onBusy} />
+            </div>
           </Razdelek>
         ),
         "pr-nacin": (
@@ -3090,17 +3100,20 @@ export function NastavitveVsebina({
           </div>
         ),
         "pr-twilio": (
-          <div className={`${PLOSCA} p-5 sm:p-7`}>
-            <Podrazdelek naslov={t("nastPodTwilio")} opis={t("statusUrl")} id="pr-twilio">
-              <TwilioRacun
-                naslovKlicev={
-                  /^https:\/\//i.test((pravila.javniNaslov ?? "").trim())
-                    ? `${(pravila.javniNaslov ?? "").trim().replace(/\/+$/, "")}/api/voice/incoming`
-                    : ""
-                }
-                onError={onError}
-              />
-            </Podrazdelek>
+          <div className="grid gap-6">
+            <SipNastavitve onError={onError} />
+            <div className={`${PLOSCA} p-5 sm:p-7`}>
+              <Podrazdelek naslov={t("nastPodTwilio")} opis={t("statusUrl")} id="pr-twilio">
+                <TwilioRacun
+                  naslovKlicev={
+                    /^https:\/\//i.test((pravila.javniNaslov ?? "").trim())
+                      ? `${(pravila.javniNaslov ?? "").trim().replace(/\/+$/, "")}/api/voice/incoming`
+                      : ""
+                  }
+                  onError={onError}
+                />
+              </Podrazdelek>
+            </div>
           </div>
         ),
         "pr-tema": razdelekViden("tema", pravila.nacinKlica) ? (
@@ -3335,11 +3348,11 @@ export function NastavitveVsebina({
             <StraniNastavitve onError={onError} />
           </Razdelek>
         ),
-        "nast-narocila": (
+        "nast-narocila": razdelekViden("znanje", pravila.nacinKlica) ? (
           <Razdelek id="nast-narocila" naslov={t("nastPodNarocila")}>
             <NarocilaNastavitve onError={onError} />
           </Razdelek>
-        ),
+        ) : null,
         "nast-dovoljenja": (
           <Razdelek id="nast-dovoljenja" naslov={t("dovoljenjaNaslov")}>
             <DovoljenjaNastavitve onError={onError} />
@@ -4153,6 +4166,10 @@ function DodatkiPanel({ pravila, busy, onChange, onSave, onError }: { pravila: P
       <RazvrscanjePoste busy={busy} onError={onError} />
       <KajPotrebujeStikalo busy={busy} onError={onError} />
       <StanjePovezavPregled />
+      <div className="mt-4 grid gap-4">
+        <SlackKartica />
+        <TinyFishKljuc onError={onError} />
+      </div>
       <SonioxNastavitve
         vklop={pravila.sonioxVklop === true}
         busy={busy}

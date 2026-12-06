@@ -56,50 +56,50 @@ test("menijStrani v nacinu podjetje in undefined vrne vseh 17 vnosov v starem vr
   assert.equal(enPodjetje.find((v) => v.id === "novice")?.oznaka, "News");
 });
 
-test("menijStrani v osebnem nacinu skrije Znanje in preimenuje Narocila v Sporocila", () => {
+test("menijStrani v osebnem nacinu skrije Znanje in Narocila (osebna izdaja)", () => {
   const meni = menijStrani("osebna");
-  assert.equal(meni.length, 16);
+  assert.equal(meni.length, 15);
   assert.equal(
     meni.some((v) => v.id === "znanje"),
     false,
     "znanje se v osebnem nacinu ne sme prikazati",
   );
-  assert.equal(meni.find((v) => v.id === "narocila")?.oznaka, t("zavihekSporocila"));
-  assert.equal(meni.find((v) => v.id === "narocila")?.oznaka, "Sporočila");
+  assert.equal(
+    meni.some((v) => v.id === "narocila"),
+    false,
+    "narocila se v osebnem nacinu ne smejo prikazati",
+  );
   assert.deepEqual(
     meni.map((v) => v.id),
-    PRICAKOVANI_PODJETJE_SL.filter((v) => v.id !== "znanje").map((v) => v.id),
+    PRICAKOVANI_PODJETJE_SL.filter((v) => v.id !== "znanje" && v.id !== "narocila").map((v) => v.id),
   );
 
   const meniEn = menijStrani("osebna", "en");
-  assert.equal(meniEn.length, 16);
+  assert.equal(meniEn.length, 15);
   assert.equal(meniEn.some((v) => v.id === "znanje"), false);
-  assert.equal(meniEn.find((v) => v.id === "narocila")?.oznaka, t("zavihekSporocila", "en"));
-  assert.equal(meniEn.find((v) => v.id === "narocila")?.oznaka, "Messages");
+  assert.equal(meniEn.some((v) => v.id === "narocila"), false);
 });
 
-test("iskanje, jeStran in veljavnaStran v osebnem nacinu ne odprejo Znanja in preklopijo na klic", () => {
+test("iskanje, jeStran in veljavnaStran v osebnem nacinu ne odprejo Znanja ali Narocil in preklopijo na klic", () => {
   assert.equal(najdiStran("znanje", "osebna"), undefined);
   assert.equal(najdiStran("Znanje", "podjetje"), "znanje");
   assert.equal(najdiStran("znanje", undefined), "znanje");
 
-  assert.equal(najdiStran("sporocila", "osebna"), "narocila");
-  assert.equal(najdiStran("Sporočila", "osebna"), "narocila");
   assert.equal(najdiStran("narocila", "osebna"), undefined);
   assert.equal(najdiStran("narocila", "podjetje"), "narocila");
 
   assert.equal(jeStran("znanje", "osebna"), false);
   assert.equal(jeStran("znanje", "podjetje"), true);
   assert.equal(jeStran("znanje", undefined), true);
-  assert.equal(jeStran("narocila", "osebna"), true);
+  assert.equal(jeStran("narocila", "osebna"), false);
   assert.equal(jeStran("domov", "osebna"), true);
   assert.equal(jeStran("neobstaja", "podjetje"), false);
 
   assert.equal(veljavnaStran("znanje", "osebna"), "klic");
+  assert.equal(veljavnaStran("narocila", "osebna"), "klic");
   assert.equal(veljavnaStran("znanje", "podjetje"), "znanje");
   assert.equal(veljavnaStran("znanje", undefined), "znanje");
   assert.equal(veljavnaStran("domov", "osebna"), "domov");
-  assert.equal(veljavnaStran("narocila", "osebna"), "narocila");
 });
 
 test("okvir.tsx uporablja menijStrani, props.pravila.nacinKlica in varuje prehod na skrito stran", () => {
@@ -107,7 +107,7 @@ test("okvir.tsx uporablja menijStrani, props.pravila.nacinKlica in varuje prehod
   const meniVir = beri("../../components/lina2/okvir-meni.ts");
 
   assert.match(meniVir, /razdelekViden\("znanje",\s*nacin\)/);
-  assert.match(meniVir, /t\("zavihekSporocila"/);
+  assert.match(meniVir, /vnos\.id === "narocila" && osebno/);
 
   assert.match(okvir, /props\.pravila\.nacinKlica/);
   assert.match(okvir, /menijStrani\(/);

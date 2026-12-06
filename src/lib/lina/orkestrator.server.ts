@@ -226,11 +226,21 @@ export async function jeOrkestratorVklopljen(dir?: string): Promise<boolean> {
 export const USTAVLJENO_DNEVNA_MEJA =
   "Ustavljeno: dosežena je dnevna meja porabe plačljivih modelov (nov klic modela ni bil poslan). Če želite nadaljevati, v Porabi kliknite »Da, nadaljuj danes« in nalogo zaženite znova.";
 
+const verigaNastavitev = new Map<string, Promise<unknown>>();
+function serializirajNastavitve<T>(root: string, fn: () => Promise<T>): Promise<T> {
+  const prejsnji = verigaNastavitev.get(root) ?? Promise.resolve();
+  const naslednji = prejsnji.catch(() => undefined).then(fn);
+  verigaNastavitev.set(root, naslednji);
+  return naslednji;
+}
+
 export async function nastaviOrkestrator(vklopljen: boolean, dir?: string): Promise<boolean> {
   const root = resolveDataDir(dir);
-  const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
-  await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, vklopljen: vklopljen === true });
-  return vklopljen === true;
+  return serializirajNastavitve(root, async () => {
+    const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
+    await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, vklopljen: vklopljen === true });
+    return vklopljen === true;
+  });
 }
 
 export async function jeTurboVklopljen(dir?: string): Promise<boolean> {
@@ -240,18 +250,32 @@ export async function jeTurboVklopljen(dir?: string): Promise<boolean> {
 
 export async function nastaviTurbo(vklop: boolean, dir?: string): Promise<boolean> {
   const root = resolveDataDir(dir);
-  const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
-  await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, turbo: vklop === true });
-  return vklop === true;
+  return serializirajNastavitve(root, async () => {
+    const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
+    await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, turbo: vklop === true });
+    return vklop === true;
+  });
 }
 
-/** Ob zagonu prave Line (zagon.server.ts): ce lastnik nacina Turbo se ni izrecno nastavil, ga privzeto vklopi. */
+/** Ob zagonu prave Line (zagon.server.ts): ce lastnik nacina Turbo se ni izrecno nastavil, ga privzeto vklopi. Napake branja (razen ENOENT) se ne prepisejo. */
 export async function zagonPrivzetoTurbo(dir?: string): Promise<void> {
   const root = resolveDataDir(dir);
-  const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
-  if (obstojece.turbo === undefined) {
-    await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, turbo: true });
-  }
+  await serializirajNastavitve(root, async () => {
+    let obstojece: NastavitveOrkestratorja;
+    try {
+      const prebrano = await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA);
+      obstojece = prebrano ?? {};
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+        obstojece = {};
+      } else {
+        throw err;
+      }
+    }
+    if (obstojece.turbo === undefined) {
+      await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, turbo: true });
+    }
+  });
 }
 
 export async function preberiNastavitveOrkestratorja(dir?: string): Promise<NastavitveOrkestratorja> {
@@ -1190,6 +1214,15 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (prej && zdajDrevo && zdajDrevo !== prej) s.ponovitve[odtis] = 0;
       }
       s.ponovitve[odtis] = (s.ponovitve[odtis] ?? 0) + (k.zacet ? 0 : 1);
+      // Varovalka preusmeritve strategije (po vzoru Taje): pred koncno ustavitvijo (ob >= 3 ponovitvah) prestrezi zanko in preusmeri agenta
+      if (s.ponovitve[odtis]! === s.proracun.najvecPonovitev && s.proracun.najvecPonovitev >= 3 && orodje.razred !== "branje") {
+        dogodek(s, "vmesno", `Preusmeritev strategije: klic ${k.ime} z enakimi argumenti se ponavlja.`, { orodje: k.ime, klicId: k.id });
+        await dodajIzid(s, k, {
+          ok: false,
+          besedilo: `PREUSMERITEV STRATEGIJE: Orodje "${k.ime}" z enakimi argumenti se ponavlja brez spremembe stanja. Ne ponavljaj istega klica — najprej preberi datoteko ali napako, spremeni parametre ali izberi drug pristop.`,
+        });
+        continue;
+      }
       if (s.ponovitve[odtis]! > s.proracun.najvecPonovitev) {
         // paket ostane cel: vsi odprti klici dobijo izid, zgodovina je veljavna tudi po ustavitvi
         for (const x of [...s.odprti]) await dodajIzid(s, x, { ok: false, besedilo: "Ni izvedeno: naloga je ustavljena (ponovljen klic)." });
@@ -1202,13 +1235,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       opozorilaVprasanj.delete(kljucPotrditve(s, k));
       if (potrjeno && zavezaVprasa && (prikazano ?? "") !== vrata!.besedilo) potrjeno = false;
       const zDiska = !odprtiVProcesu.has(kljucPotrditve(s, k)) && orodje.razred !== "branje";
-      // Lina 0.2.26: po enkratni potrditvi lastnika za nalogo (s telefona ali racunalnika) nadaljnji nenevarni koraki tecejo brez ponovnih vprasanj.
-      if (!potrjeno && s.enojnaPotrditev && s.odobrenaNaloga && !s.okuzeno && !zavezaVprasa && !zDiska && !BREZ_ODLOGA.has(k.ime)) {
-        potrjeno = true;
-      }
-      // naloga 40: potrditev po argumentih (pravilo, ne izvedba); napaka pravila = vprasaj lastnika
-      const poArgumentih = !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti, { nalogaId: s.id, imaPodatke: imaPodatke(s) }).catch(() => true) : undefined;
-      // Nacin Turbo (po vzoru Antigravity): kadar ni okuzbe, zaveze ali tveganega ukaza/zunanjega posiljanja, nadaljuj samodejno
+      // Nacin Turbo in enojna potrditev nikoli ne preskocita teh tveganih / zunanjih orodij
       const TURBO_ZAVORA = new Set([
         "poslji_slack",
         "potisni_vejo",
@@ -1220,11 +1247,20 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         "naprava_poslji_besedilo",
         "naprava_poslji_datoteko",
       ]);
+      // Lina 0.2.26: po enkratni potrditvi lastnika za nalogo (s telefona ali racunalnika) nadaljnji nenevarni koraki tecejo brez ponovnih vprasanj.
+      if (!potrjeno && s.enojnaPotrditev && s.odobrenaNaloga && !s.okuzeno && !zavezaVprasa && !zDiska && !BREZ_ODLOGA.has(k.ime) && !TURBO_ZAVORA.has(k.ime)) {
+        potrjeno = true;
+      }
+      // naloga 40: potrditev po argumentih (pravilo, ne izvedba); napaka pravila = vprasaj lastnika
+      const poArgumentih = !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti, { nalogaId: s.id, imaPodatke: imaPodatke(s) }).catch(() => true) : undefined;
+      const zascitaZasebnih = imaZasebne(s) && (orodje.potrditevPoZasebnih === true || orodje.razred === "zunanje");
+      // Nacin Turbo (po vzoru Antigravity): kadar ni okuzbe, zaveze, zasebnega iznosa ali tveganega ukaza, nadaljuj samodejno
       if (
         !potrjeno &&
         !s.okuzeno &&
         !zavezaVprasa &&
         !zDiska &&
+        !zascitaZasebnih &&
         !BREZ_ODLOGA.has(k.ime) &&
         !TURBO_ZAVORA.has(k.ime) &&
         poArgumentih !== true &&
