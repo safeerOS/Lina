@@ -1,7 +1,7 @@
 /**
  * NALOGA-85: dnevna meja porabe placljivih modelov - stanje na disku in odlocitve lastnika.
  * - poraba-dnevna.json: samo stevila zetonov in klicev po dnevu in ponudniku (nikoli model, vsebina ali kljuc); prezivi ponovni zagon.
- * - meja-porabe.json: stikalo (privzeto vklopljeno) in dnevna meja.
+ * - meja-porabe.json: stikalo (privzeto izklopljeno, lastnik 7. 12. 2026) in dnevna meja.
  * - Ena kopija stanja v procesu na mapo podatkov; zapisi gredo po vrsti (atomicen writeJson), ne preberi-spremeni-zapisi ob klicu.
  * - Zavrnitev velja samo za klice brez vsebine klica (pogovor z asistentko, naloge, ozadje); klic tajnice se nikoli ne ustavi.
  * Komentarji so brez sumnikov.

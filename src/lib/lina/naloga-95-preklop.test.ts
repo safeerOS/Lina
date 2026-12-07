@@ -247,7 +247,7 @@ describe("asistentka: rocno izbran ponudnik odpove -> drug vneseni kljuc, obvest
     const { dir, token } = await pripravi();
     pocistiStanjaPorabe();
     nastaviMapoPorabeZaPreizkus(dir);
-    await shraniMejoPorabe({ dnevnaMejaZetonov: 50_000 }, token, dir);
+    await shraniMejoPorabe({ vklop: true, dnevnaMejaZetonov: 50_000 }, token, dir);
     for (const p of ["gemini", "claude", "grok"] as const) await pristejDnevniPorabi(p, "x", 60_000, { dir });
     odziv = (z) => (z.gostitelj === "generativelanguage.googleapis.com" ? napaka(401) : ok(z.gostitelj));
     const r = await asistentPogovor("Kaj misliš o tem, da bi v delavnici jutri delali dlje, ker je veliko naročil?", token, dir);

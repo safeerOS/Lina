@@ -81,14 +81,14 @@ describe("NALOGA-85: presezenaMeja (proracun naloge)", () => {
 });
 
 describe("NALOGA-85: dnevna meja - cista logika", () => {
-  it("privzeto vklopljena, 1 000 000 zetonov na dan; nastavitev omejena in brez tujih polj", () => {
-    assert.deepEqual(PRIVZETA_MEJA_PORABE, { vklop: true, dnevnaMejaZetonov: 1_000_000 });
-    assert.deepEqual(normirajMejoPorabe(null), { vklop: true, dnevnaMejaZetonov: 1_000_000 });
+  it("privzeto izklopljena, 1 000 000 zetonov na dan; nastavitev omejena in brez tujih polj", () => {
+    assert.deepEqual(PRIVZETA_MEJA_PORABE, { vklop: false, dnevnaMejaZetonov: 1_000_000 }); // lastnik 7. 12. 2026: privzeto izklopljena
+    assert.deepEqual(normirajMejoPorabe(null), { vklop: false, dnevnaMejaZetonov: 1_000_000 });
     assert.deepEqual(normirajMejoPorabe({ vklop: false, dnevnaMejaZetonov: 250_000.7, x: 1 }), { vklop: false, dnevnaMejaZetonov: 250_000 });
     assert.equal(normirajMejoPorabe({ dnevnaMejaZetonov: 5 }).dnevnaMejaZetonov, 10_000, "spodnja meja");
     assert.equal(normirajMejoPorabe({ dnevnaMejaZetonov: 1e12 }).dnevnaMejaZetonov, 100_000_000, "zgornja meja");
     assert.equal(normirajMejoPorabe({ dnevnaMejaZetonov: Number.NaN }).dnevnaMejaZetonov, 1_000_000);
-    assert.equal(normirajMejoPorabe({ vklop: "ne" }).vklop, true, "vklop samo z bool");
+    assert.equal(normirajMejoPorabe({ vklop: "ne" }, { vklop: true, dnevnaMejaZetonov: 1_000_000 }).vklop, true, "vklop samo z bool");
   });
   it("vnos meje: locila tisocic sl/en, brez decimalk in eksponenta, v mejah", () => {
     assert.equal(razberiVnosMeje("250000"), 250_000);
@@ -142,7 +142,7 @@ describe("NALOGA-85: dnevna meja - cista logika", () => {
     pristejPorabo(d, "2026-11-01", "grok", 10);
     pristejPorabo(d, "2026-11-29", "grok", 20);
     pristejPorabo(d, "2026-11-29", "vertex", 30);
-    const p = povzetekPorabe(PRIVZETA_MEJA_PORABE, d, new Date("2026-11-29T10:00:00Z"));
+    const p = povzetekPorabe({ vklop: true, dnevnaMejaZetonov: 1_000_000 }, d, new Date("2026-11-29T10:00:00Z"));
     assert.equal(p.danes.zetoni, 50);
     assert.equal(p.danes.klici, 2);
     assert.deepEqual(p.danes.poPonudniku, { grok: 20, vertex: 30 });
@@ -185,7 +185,7 @@ describe("NALOGA-85: dnevna meja - streznik", () => {
     pocistiStanjaPorabe();
     const dir = await mkdtemp(path.join(tmpdir(), "lina-85-"));
     const token = await setupOwner("geslo-test-1234", dir);
-    await shraniMejoPorabe({ dnevnaMejaZetonov: meja }, token, dir);
+    await shraniMejoPorabe({ vklop: true, dnevnaMejaZetonov: meja }, token, dir); // lastnik mejo vklopi sam (privzeto izklopljena)
     return { dir, token };
   }
 
@@ -310,6 +310,22 @@ describe("NALOGA-85: dnevna meja - streznik", () => {
     assert.equal((await stanjeMejePorabe(token, dir, zdaj)).dnevnaMejaZetonov, 50_000, "po popravku pravic zapis uspe (vrsta zapisov ni obtičala)");
   });
 
+  it("lastnik 7. 12. 2026: brez shranjene nastavitve (privzeto izklopljena) poraba nad 1 000 000 ne zavrne pogovora ne naloge in opozorila pri 80 % ni", async () => {
+    pocistiStanjaPorabe();
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-85-"));
+    const token = await setupOwner("geslo-test-1234", dir); // brez shraniMejoPorabe: velja privzeto
+    await pristejDnevniPorabi("grok", "grok-4", 900_000, { zdaj, dir });
+    assert.equal(await opozoriloDnevneMeje("sl", { zdaj, dir }), null, "90 % privzete meje: brez opozorila");
+    await pristejDnevniPorabi("grok", "grok-4", 600_000, { zdaj, dir });
+    assert.equal(await zavrnitevDnevneMeje("grok", "grok-4", false, { zdaj, dir }), null, "pogovor in naloga pri 1 500 000 nista zavrnjena");
+    assert.equal(await opozoriloDnevneMeje("sl", { zdaj, dir }), null);
+    const s = await stanjeMejePorabe(token, dir, zdaj);
+    assert.equal(s.vklop, false);
+    assert.equal(s.stopnja, "izklopljeno");
+    assert.equal(s.danes.zetoni, 1_500_000, "steje se naprej");
+    await assert.rejects(stat(path.join(dir, "meja-porabe.json")), "nastavitev se ne zapise sama");
+  });
+
   it("nastavitve in pregled samo za lastnika", async () => {
     const { dir } = await pripravi();
     await assert.rejects(shraniMejoPorabe({ vklop: false }, null, dir));
@@ -336,7 +352,7 @@ describe("NALOGA-85: meja skozi prave poti (callProvider, orodja, pogovor, orkes
     process.env.LINA_DATA = dir;
     nastaviMapoPorabeZaPreizkus(dir);
     const token = await setupOwner("geslo-test-1234", dir);
-    await shraniMejoPorabe({ dnevnaMejaZetonov: meja }, token, dir);
+    await shraniMejoPorabe({ vklop: true, dnevnaMejaZetonov: meja }, token, dir); // lastnik mejo vklopi sam (privzeto izklopljena)
     return { dir, token };
   }
   const zdajSt = async (token: string, dir: string) => (await stanjeMejePorabe(token, dir)).danes.zetoni;

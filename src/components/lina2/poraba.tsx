@@ -7,7 +7,7 @@ import { Ikona } from "./domov.tsx";
 import { t2 } from "./besedila.ts";
 
 /**
- * NALOGA-85: pregled porabe placljivih modelov (danes, ta mesec, po ponudniku) in dnevna meja (stikalo privzeto vklopljeno).
+ * NALOGA-85: pregled porabe placljivih modelov (danes, ta mesec, po ponudniku) in dnevna meja (stikalo privzeto izklopljeno, lastnik 7. 12. 2026; vklopi ga lastnik sam).
  * MejaPorabeNastavitve je ista kartica v Nastavitvah > Mozgani; zaslon Poraba je v levem meniju.
  */
 const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-2 py-1 text-sm";

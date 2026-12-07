@@ -18,7 +18,8 @@ export type NastavitveMejePorabe = { vklop: boolean; dnevnaMejaZetonov: number }
 export const PRIVZETA_DNEVNA_MEJA_ZETONOV = 1_000_000;
 export const NAJMANJ_DNEVNA_MEJA = 10_000;
 export const NAJVEC_DNEVNA_MEJA = 100_000_000;
-export const PRIVZETA_MEJA_PORABE: NastavitveMejePorabe = { vklop: true, dnevnaMejaZetonov: PRIVZETA_DNEVNA_MEJA_ZETONOV };
+// Lastnik 7. 12. 2026: dnevna meja ni samodejno nastavljena; privzeto izklopljena, vklopi jo lastnik sam.
+export const PRIVZETA_MEJA_PORABE: NastavitveMejePorabe = { vklop: false, dnevnaMejaZetonov: PRIVZETA_DNEVNA_MEJA_ZETONOV };
 const NAJVEC_DNI = 62;
 const NAJVEC_DNI_NALAGANJE = 400;
 const NAJVEC_ODOBRITEV = 100;
