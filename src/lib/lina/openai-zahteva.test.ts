@@ -8,6 +8,7 @@ import { afterEach, describe, it } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { lastniOdgovor } from "./lastni-streznik.ts";
 import { resolveDataDir } from "./store.server.ts";
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
 import { nastaviToplePovezave } from "./povezave.server.ts";
@@ -127,6 +128,28 @@ describe("OpenAI z orodji: gpt-6-luna z reasoning_effort none, terra/sol/astra z
 describe("OpenAI od zahteve do odgovora (lažni fetch)", () => {
   it("N6: podatkovna mapa preizkusa je začasna, ne lastnikova (callProvider iz nje bere nastavitve prehoda)", () => {
     assert.ok(resolveDataDir().startsWith(tmpdir() + path.sep), resolveDataDir());
+  });
+
+  it("S4/N3: nedokončan odgovor z besedilom (length, content_filter) nosi oznako odrezano na vseh treh poteh", async () => {
+    const klic = { provider: "openai" as const, model: "gpt-6-luna", key: KLJUC, text: "x", vsebinaKlica: false };
+    const brez = { vklop: false, naslov: "", klici: false, kljuc: "" };
+    const prek = { vklop: true, naslov: "https://api.openai.com/v1", klici: false, kljuc: "k-prehoda" };
+    for (const konec of ["length", "content_filter"]) {
+      const odgovor = { choices: [{ message: { content: "Odpiralni čas je od osmih do šestna" }, finish_reason: konec }] };
+      lazni(odgovor);
+      const neposredno = await callProvider({ ...klic, prehod: brez });
+      assert.equal(neposredno.ok && neposredno.odrezano, true, `neposredno ${konec}`);
+      const prehod = await callProvider({ ...klic, prehod: prek });
+      assert.equal(prehod.ok && prehod.opozorilo, undefined, `klic je šel prek prehoda ${konec}`);
+      assert.equal(prehod.ok && prehod.odrezano, true, `prehod ${konec}`);
+      const lasten = lastniOdgovor(JSON.stringify(odgovor));
+      assert.equal(lasten.ok && lasten.odrezano, true, `lasten strežnik ${konec}`);
+    }
+    // kontrola: dokončan odgovor oznake nima
+    const cel = { choices: [{ message: { content: "Ok." }, finish_reason: "stop" }] };
+    lazni(cel);
+    for (const prehod of [brez, prek]) assert.ok(!Object.hasOwn(await callProvider({ ...klic, prehod }), "odrezano"));
+    assert.ok(!Object.hasOwn(lastniOdgovor(JSON.stringify(cel)), "odrezano"));
   });
 
   it("navaden klic z majhno mejo pošlje spodnjo mejo; prazen odgovor z length je napaka, ne prazen uspeh", async () => {

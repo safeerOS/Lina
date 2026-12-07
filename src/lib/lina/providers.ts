@@ -16,7 +16,7 @@ import { topliFetch } from "./povezave.server.ts";
 import { naslovKlica, OMNIROUTE_PRIVZETI_NASLOV, smePrekPrehoda, veljavenNaslovOmniroute, veljavenNaslovPrehoda, type PrehodNastavitve } from "./omniroute.ts";
 import { prehodZaKlic } from "./omniroute.server.ts";
 import { tujPoslusalec } from "./vrata-poslusalci.server.ts";
-import { lastniOdgovor, lastniZahtevek, NAJMANJ_ZETONOV_LASTNI, normirajNaslov } from "./lastni-streznik.ts";
+import { lastniOdgovor, lastniZahtevek, NAJMANJ_ZETONOV_LASTNI, nedokoncanKonec, normirajNaslov } from "./lastni-streznik.ts";
 import {
   pocistiPorabo,
   posnetekPorabe,
@@ -298,7 +298,7 @@ function jeOpenRouterPrehod(input: ProviderCall, url: string): boolean {
 }
 
 /** Klic prek prehoda (oblika OpenAI): brez preusmeritev, rok kot pri ponudnikih. null = prehod ni uspel (razlog v opozorilo). */
-async function klicPrekPrehoda(input: ProviderCall): Promise<{ text: string } | { napaka: string }> {
+async function klicPrekPrehoda(input: ProviderCall): Promise<{ text: string; odrezano: boolean } | { napaka: string }> {
   const prehod = input.prehod;
   const url = prehod ? naslovKlica(prehod) : null;
   if (!prehod || !url) return { napaka: "Naslov prehoda ni veljaven." };
@@ -320,12 +320,14 @@ async function klicPrekPrehoda(input: ProviderCall): Promise<{ text: string } | 
     if (!odg.ok) return { napaka: `Prehod je zavrnil klic (${odg.status}).` };
     const surovo = await besediloZMejo(odg, NAJVEC_BAJTOV_ODGOVORA);
     let besedilo = "";
+    let odrezano = false;
     try {
       const parsed = JSON.parse(surovo) as Parameters<typeof readText>[0];
       besedilo = readText(parsed);
+      odrezano = nedokoncanKonec((parsed as { choices?: Array<{ finish_reason?: unknown }> }).choices?.[0]?.finish_reason);
       zabeleziKlic(input.provider, cleanModel(input.model, input.provider), razberiPorabo(parsed), "pogovor", () => znakovKlica(input, besedilo));
     } catch { /* ni JSON */ }
-    return besedilo ? { text: hideSecret(besedilo.slice(0, mejaZnakov(input.najvecZnakov)), prehod.kljuc) } : { napaka: "Prehod ni vrnil besedila." };
+    return besedilo ? { text: hideSecret(besedilo.slice(0, mejaZnakov(input.najvecZnakov)), prehod.kljuc), odrezano } : { napaka: "Prehod ni vrnil besedila." };
   } catch (error) {
     const besedilo = String(error);
     return { napaka: hideSecret(/redirect/i.test(besedilo) ? "Preusmeritev ni dovoljena." : /prevelik/.test(besedilo) ? "Odgovor prehoda je prevelik." : "Prehod ni dosegljiv.", prehod.kljuc) };
@@ -712,7 +714,7 @@ export async function callProvider(input: ProviderCall): Promise<RezultatPonudni
   const prehod = filtriranVhod.prehod ?? (filtriranVhod.audio || sPriponkami || brezPrehoda ? undefined : await prehodZaKlic().catch(() => undefined));
   if (!filtriranVhod.audio && !sPriponkami && !brezPrehoda && smePrekPrehoda(prehod, vsebinaKlica)) {
     const izid = await klicPrekPrehoda({ ...filtriranVhod, prehod });
-    if ("text" in izid) return { ok: true, text: obnovi(izid.text) };
+    if ("text" in izid) return { ok: true, text: obnovi(izid.text), ...(izid.odrezano ? { odrezano: true as const } : {}) };
     // Ne tiho na tretjega: vrnemo se na izbranega ponudnika in uporabniku pokazemo razlog.
     opozorilo = `${izid.napaka} Uporabljen je izbrani ponudnik.`;
   } else if (prehod?.vklop === true && !veljavenNaslovPrehoda(prehod.naslov)) {
@@ -800,7 +802,7 @@ async function callLastni(input: ProviderCall): Promise<RezultatPonudnika> {
     const izid = lastniOdgovor(raw);
     if (!izid.ok) return { ok: false, sporocilo: hideSecret(izid.sporocilo, secret) };
     zabeleziKlic("custom", cleanModel(input.model, "custom"), razberiPoraboIzBesedila(raw), "pogovor", () => znakovKlica(input, izid.text));
-    return { ok: true, text: hideSecret(izid.text.slice(0, mejaZnakov(input.najvecZnakov)), secret) };
+    return { ok: true, text: hideSecret(izid.text.slice(0, mejaZnakov(input.najvecZnakov)), secret), ...(izid.odrezano ? { odrezano: true as const } : {}) };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Klic strežnika ni uspel.";
     if (error instanceof Error && error.name === "TimeoutError") return { ok: false, sporocilo: "Strežnik ni odgovoril pravočasno." };
@@ -947,7 +949,7 @@ export function besediloOdgovora(
   } else {
     const prva = Array.isArray(p.choices) ? (p.choices[0] as unknown) : undefined;
     ovojnica = jePredmet(prva) && jePredmet(prva.message) && prva.error == null && prva.finish_reason !== "error";
-    odrezano = jePredmet(prva) && prva.finish_reason === "length";
+    odrezano = jePredmet(prva) && nedokoncanKonec(prva.finish_reason);
   }
   if (!ovojnica) return ne;
   let text = "";
