@@ -99,7 +99,8 @@ describe("OpenBot / OpenDuet delavnica", () => {
       const id = st1.rutine[0]!.id;
       assert.equal(st1.rutine[0]!.samoPovej, true);
 
-      const st2 = await ukazRutin(token, { vrsta: "zazeni", id }, dir, true, { izvedi: mockIzvedi });
+      // Ura je podana: z resnicno uro je bil naslednji tek po 6. 12. 2026 v prihodnosti in spodnja preverba zapadlosti je padla.
+      const st2 = await ukazRutin(token, { vrsta: "zazeni", id }, dir, true, { izvedi: mockIzvedi, zdajMs: Date.UTC(2026, 11, 5, 7, 0, 0) });
       assert.equal(st2.rutine.length, 1);
       await new Promise((r) => setTimeout(r, 30));
       assert.equal(zagnane.length, 1);
