@@ -11,6 +11,7 @@ import si.safeer.lina.protocol.FifoCleanup
 import si.safeer.lina.protocol.LaunchSteps
 import si.safeer.lina.protocol.ShellAuth
 import si.safeer.lina.protocol.ShellCleanup
+import si.safeer.lina.protocol.ShellHandshake
 import si.safeer.lina.protocol.ShellLaunchVerdict
 import si.safeer.lina.protocol.ShellStarter
 import org.lsposed.hiddenapibypass.HiddenApiBypass
@@ -64,13 +65,26 @@ object ShellLauncher {
      */
     fun zazeniCeNeTece(context: Context) {
         val app = context.applicationContext
+        // En samodejni poskus naenkrat: spremembe omrezja pridejo v rafalih.
+        if (!samodejnoTece.compareAndSet(false, true)) return
         Thread({
+            try {
+                zazeniSamodejno(app)
+            } finally {
+                samodejnoTece.set(false)
+            }
+        }, "lina-pomocnik-samodejno").start()
+    }
+
+    private val samodejnoTece = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun zazeniSamodejno(app: Context) {
             runCatching {
+                if (!isOnWifi(app)) return@runCatching
                 // Med klicem nic: zasedena lupina na ping ne odgovori in ponovni zagon bi prekinil zvok klica.
                 if (si.safeer.lina.telecom.CallRegistry.snapshot().isNotEmpty()) return@runCatching
                 if (ShellClient(app).ping() == null) ensureRunning(app, samodejno = true)
             }
-        }, "lina-pomocnik-samodejno").start()
     }
 
     /** Poskrbi, da lupina tece. Brez samodejnega tcpip in brez vklopa brezzicnega odpravljanja napak. */
@@ -148,6 +162,10 @@ object ShellLauncher {
         var busySeen = 0
         while (true) {
             val probe = client.probe(signature)
+            // Samodejni poskus se zive lupine ne dotakne (zasedena, stara ali tuja na vratih): ustavi jo samo zagon na zahtevo.
+            if (samodejno && probe != ShellHandshake.Probe.ABSENT && probe != ShellHandshake.Probe.OURS) {
+                return Result.Failed("samodejno_lupina_ziva")
+            }
             val steps = LaunchSteps.sequence(
                 probe,
                 paired = isPaired(context),
@@ -181,6 +199,7 @@ object ShellLauncher {
                 if (!isOnWifi(context)) return Result.NeedsWifi
                 if (!adb.autoConnect(context, CONNECT_TIMEOUT_MS)) return Result.Failed("wireless_unreachable")
             }
+            if (samodejno && si.safeer.lina.telecom.CallRegistry.snapshot().isNotEmpty()) return Result.Failed("samodejno_med_klicem")
             client.exit()
             releaseHeld()
             client.rotateToken()
@@ -220,7 +239,7 @@ object ShellLauncher {
                     } else {
                         ShellLaunchVerdict.Kind.HOLD
                     }
-                    client.rememberDetach(verdict)
+                    if (!samodejno || verdict == ShellLaunchVerdict.Kind.DETACHED) client.rememberDetach(verdict)
                     if (verdict == ShellLaunchVerdict.Kind.DETACHED) {
                         client.setSessionHeld(false)
                         return Result.Running
