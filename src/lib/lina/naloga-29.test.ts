@@ -184,9 +184,10 @@ describe("naloga 29 D1: Claude z orodji brez temperature", () => {
     }
   });
 
-  it("kontrola: OpenAI z orodji temperaturo poslje kot doslej; Claude brez orodij je nima", async () => {
+  // 7. 12. 2026: OpenAI temperature ne dobi vec (openai-zahteva.test.ts); kontrola je zato Grok, ki ostane pri obliki OpenAI s temperaturo
+  it("kontrola: Grok z orodji temperaturo poslje kot doslej; Claude brez orodij je nima", async () => {
     const zajeto = lazni(200, OPENAI_OK);
-    const r = await callProviderZOrodji({ provider: "openai", model: "gpt-6-luna", key: "sk-izmisljen" }, [{ vloga: "uporabnik", besedilo: "Zivjo" }], [], { temperatura: 0.7 });
+    const r = await callProviderZOrodji({ provider: "grok", model: "grok-5", key: "xai-izmisljen" }, [{ vloga: "uporabnik", besedilo: "Zivjo" }], [], { temperatura: 0.7 });
     assert.equal(r.ok, true);
     assert.equal(zajeto[0]!.temperature, 0.7);
     const { init } = providerRequest({ provider: "claude", model: "claude-sonnet-5-5", key: KLJUC, text: "x" });

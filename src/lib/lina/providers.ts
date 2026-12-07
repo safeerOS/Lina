@@ -16,7 +16,7 @@ import { topliFetch } from "./povezave.server.ts";
 import { naslovKlica, OMNIROUTE_PRIVZETI_NASLOV, smePrekPrehoda, veljavenNaslovOmniroute, veljavenNaslovPrehoda, type PrehodNastavitve } from "./omniroute.ts";
 import { prehodZaKlic } from "./omniroute.server.ts";
 import { tujPoslusalec } from "./vrata-poslusalci.server.ts";
-import { lastniOdgovor, lastniZahtevek, normirajNaslov } from "./lastni-streznik.ts";
+import { lastniOdgovor, lastniZahtevek, NAJMANJ_ZETONOV_LASTNI, normirajNaslov } from "./lastni-streznik.ts";
 import {
   pocistiPorabo,
   posnetekPorabe,
@@ -395,6 +395,16 @@ function geminiBody(input: ProviderCall, text: string, model: string): unknown {
 }
 
 /**
+ * OpenAI (api.openai.com): max_tokens je opuščen, novejši modeli ga zavrnejo, enako temperature, ki ni privzeta
+ * (besedili napak v naloga-model-samodejno.test.ts). Drugi OpenAI-združljivi strežniki ostanejo pri max_tokens in temperature.
+ * max_completion_tokens šteje tudi žetone razmisleka (dokumentacija OpenAI, 7. 12. 2026): pri majhni meji je odgovor prazen,
+ * zato ista spodnja meja kot pri lastnem strežniku. reasoning_effort ne pošiljamo: vsak model ne podpira vsake vrednosti.
+ */
+function mejaInTemperatura(provider: string, maxTokens: number, temperatura: number): Record<string, number> {
+  return provider === "openai" ? { max_completion_tokens: Math.max(NAJMANJ_ZETONOV_LASTNI, maxTokens) } : { max_tokens: maxTokens, temperature: temperatura };
+}
+
+/**
  * Oblika zahteve. Ključ in žeton sta v glavi, nikoli v naslovu. Samo https.
  * Gemini AI Studio ostane na generativelanguage.googleapis.com.
  * Vertex uporablja aiplatform.googleapis.com in žeton ADC.
@@ -456,8 +466,7 @@ export function providerRequest(input: ProviderCall): { url: string; init: Reque
     ];
     body = {
       model,
-      max_tokens: maxTokens,
-      temperature: 0,
+      ...mejaInTemperatura(input.provider, maxTokens, 0),
       messages,
       ...(input.provider === "openrouter" && !smeBrezDeny(input, model) ? { provider: { data_collection: "deny" } } : {}),
       ...(input.provider === "nvidia" ? { stream: false } : {}),
@@ -1333,8 +1342,7 @@ export function providerRequestZOrodji(
     // naloga 9 V11 (B9): klic z orodji nosi izide orodij (datoteke, splet), ne samo pogovor lastnika - deny vedno, tudi za :free
     body = {
       model,
-      max_tokens: maxTokens,
-      temperature: temperatura,
+      ...mejaInTemperatura(ponudnik.provider, maxTokens, temperatura),
       messages: sporocilaZaOpenAI(sporocila, moznosti.system),
       ...(orodja.length > 0
         ? {

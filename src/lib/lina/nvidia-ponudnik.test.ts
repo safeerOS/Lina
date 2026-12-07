@@ -303,6 +303,9 @@ describe("NVIDIA v orkestratorju (programiranje)", () => {
       const telo = JSON.parse(zahteve[0].telo) as { tools: Array<{ function: { name: string } }>; messages: Array<Record<string, unknown>>; stream?: boolean };
       assert.equal(telo.tools[0].function.name, "beri", p);
       if (p === "nvidia") assert.equal(telo.stream, false);
+      // OpenAI dobi max_completion_tokens, drugi max_tokens (openai-zahteva.test.ts)
+      assert.equal(Object.hasOwn(telo, "max_completion_tokens"), p === "openai", p);
+      assert.equal(Object.hasOwn(telo, "max_tokens"), p !== "openai", p);
       assert.equal(telo.messages.find((m) => m.role === "tool")?.tool_call_id, "call_0", p);
       assert.equal((telo.messages.find((m) => m.role === "assistant")?.tool_calls as Array<{ id: string }>)[0].id, "call_0", p);
     }
