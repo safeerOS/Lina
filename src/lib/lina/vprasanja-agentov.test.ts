@@ -223,6 +223,12 @@ describe("vprasanja agenta (Claude Code -> Lina)", () => {
     assert.ok(!nev("Bash", { command: "npm test" }).nevarno);
     assert.ok(nev("Write", { file_path: "/dom/projekt/.claude/settings.json" }).razlogi.includes("nastavitve"));
     assert.ok(nev("Edit", { file_path: "/dom/projekt/.git/hooks/pre-commit" }).razlogi.includes("nastavitve"));
+    // Datoteke, ki se izvedejo pozneje brez imena v ukazu (CI, kljuke, pytest). Ideja: OpenWorker (MIT), coworker/permissions.py.
+    for (const p of [".github/workflows/ci.yml", ".github/actions/a/action.yml", ".gitlab-ci.yml", ".gitattributes", ".pre-commit-config.yaml",
+      "tox.ini", ".devcontainer/devcontainer.json", ".circleci/config.yml", "testi/conftest.py", "pytest.ini", "setup.py"])
+      assert.ok(nev("Write", { file_path: "/dom/projekt/" + p }).razlogi.includes("nastavitve"), p);
+    for (const p of [".github/README.md", "src/setup.py.txt", "src/moj-conftest.py", "docs/tox.ini.md"])
+      assert.ok(!nev("Write", { file_path: "/dom/projekt/" + p }).razlogi.includes("nastavitve"), p);
     assert.ok(nev("Read", { file_path: "/dom/.ssh/id_ed25519" }).razlogi.includes("zunaj-mape"));
     assert.ok(nev("Grep", { pattern: "x", path: "/dom/.local/share/lina" }).razlogi.includes("zunaj-mape"));
     assert.ok(!nev("Read", { file_path: "/dom/projekt/a.ts" }).nevarno);

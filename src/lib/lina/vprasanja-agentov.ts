@@ -82,7 +82,8 @@ const IZVRSLJIVO = /\.(?:sh|bash|zsh|fish|ps1|psm1|bat|cmd|exe|com|py|js|mjs|cjs
 /** Pisanje sem spremeni, kako se agent ali git obnasata pozneje (kljuke, pravila, MCP), zato je vedno nevarno. */
 // NALOGA-97: locilo »/« ali »\« (path.normalize na Windows da »\«; prej na Windows nobena pot ni bila »nastavitve«), brez razlikovanja
 // velikih crk in s pikami/presledki na koncu imena (NTFS ».git. « odpre .git). Na Linuxu je to strozje (vec oznak), nikoli manj.
-const NASTAVITVENE = /(^|[\\/])(\.claude|\.git|\.vscode|\.husky)[. ]*([\\/]|$)|(^|[\\/])(\.mcp\.json|CLAUDE\.md|AGENTS\.md|\.envrc|package\.json)[. ]*$/i;
+// Datoteke, ki jih CI, git, pytest ali orodje okolja izvede pozneje brez imena v ukazu. Ideja: OpenWorker (MIT), coworker/permissions.py.
+const NASTAVITVENE = /(^|[\\/])(\.claude|\.git|\.vscode|\.husky|\.devcontainer|\.circleci|\.github[\\/](workflows|actions))[. ]*([\\/]|$)|(^|[\\/])(\.mcp\.json|CLAUDE\.md|AGENTS\.md|\.envrc|package\.json|\.gitlab-ci\.yml|\.gitattributes|\.pre-commit-config\.yaml|tox\.ini|conftest\.py|pytest\.ini|setup\.py)[. ]*$/i;
 // NALOGA-97 (slepi pregled): na NTFS ista mapa/datoteka tudi prek toka (».git::$INDEX_ALLOCATION«, »CLAUDE.md::$DATA«) in kratkega imena
 // 8.3 (»GIT~1«, »CLAUDE~1.MD«); ime ni preverljivo, zato je vsak del poti z »:« (razen diska na zacetku) ali »~<stevka>« »nastavitve«
 const NTFS_DRUGO_IME = /:|~\d/;
