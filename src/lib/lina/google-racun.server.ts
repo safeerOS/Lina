@@ -19,7 +19,7 @@ import {
 } from "./prijava-google.server.ts";
 import { resolveDataDir } from "./store.server.ts";
 import { zabeleziZdravjePrijave, zdravjePrijave, type ZdravjePrijave } from "./google-prijava-stanje.ts";
-import { klicTece } from "./voice.server.ts";
+import { klicTece } from "./aktivni-klic.ts";
 
 /**
  * Googlov racun Line (lastnik 11. 11. 2026): en gumb, privzeti brskalnik, gcloud v Lini lastni mapi, dovoljenje za
@@ -174,6 +174,20 @@ export async function pozabiGoogleRacun(token: string | null, dir?: string): Pro
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   if (klicTece(root)) throw new Error("Med klicem računa ni mogoče menjati.");
+  // lastnik 7. 12. 2026: odjava na eni napravi odjavi usklajeno prijavo povsod - izrecna odjava naredi grob zapisa v uskladitvi
+  // (prazno mesto samo po sebi ni grob). Neuspeh zapisa groba odjave na racunalniku ne ustavi, lastnik pa ga izve.
+  const kljuci = await import("./kljuci-mozganov.server.ts");
+  const brezGroba = await kljuci.odjaviVertex(root).then(() => false, () => true);
+  // klic, ki se je zacel med zapisom groba: prijava ostane do konca klica, cakajoco odjavo izvede naslednji korak uskladitve
+  if (klicTece(root)) throw new Error("Med klicem računa ni mogoče menjati.");
+  await pozabiInPonastavi(root);
+  // korak po brisanju zakljuci cakajoco odjavo (mesto je prazno), da je naslednja prijava spet nov zapis
+  await kljuci.pregledKljucev(root).catch(() => undefined);
+  if (brezGroba) throw new Error("Na tem računalniku ste odjavljeni, drugim napravam pa odjave ni bilo mogoče sporočiti.");
+  return stanjeGoogleRacuna(token, dir);
+}
+
+async function pozabiInPonastavi(root: string): Promise<void> {
   await pozabiGoogle(poisciGcloud(mapaOrodja(root)), mapaPrijave(root), pozabiZeton);
   // Po pozabi stanje prijave ni vec znano (privzeta ADC se preveri znova).
   zabeleziZdravjePrijave("neznano");
@@ -181,5 +195,11 @@ export async function pozabiGoogleRacun(token: string | null, dir?: string): Pro
   // Pozna preverba prijave, ki je tekla med pozabo, stanja ne prepise (slepi pregled 2).
   rodPreverbe += 1;
   preverba = "mirno";
-  return stanjeGoogleRacuna(token, dir);
+}
+
+/** Odjava brez lastnikove seje: oddaljen grob v uskladitvi kljucev ali »Odstrani« v seznamu kljucev. false = tece klic, nic ni storjeno. */
+export async function pozabiGoogleIzUskladitve(root: string): Promise<boolean> {
+  if (klicTece(root)) return false;
+  await pozabiInPonastavi(root);
+  return true;
 }

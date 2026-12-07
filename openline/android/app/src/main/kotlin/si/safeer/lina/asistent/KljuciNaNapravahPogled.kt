@@ -114,7 +114,7 @@ class KljuciNaNapravahPogled(
         dodaj.text = a.getString(R.string.keys_sync_add_fmt, p.oznaka)
         stanje.text = sporocilo.orEmpty()
         stanje.visibility = if (sporocilo == null) View.GONE else View.VISIBLE
-        val vidno = p != Ponudnik.VERTEX // Google Cloud nima kljuca API (prijava), ne usklajuje se
+        val vidno = p != Ponudnik.VERTEX // Google Cloud nima kljuca API: zapis nastane s prijavo, ne z vnosom
         for (v in listOf(oznaka, kljuc, dodaj)) v.visibility = if (vidno) View.VISIBLE else View.GONE
         nit.execute {
             val shramba = UskladitevKljucev.shramba(a)

@@ -12,9 +12,10 @@ import {
   noviParKljucev,
   novCas,
   novId,
+  razberiVertex,
   razlicica,
   veljavnaOznaka,
-  veljavnaVrednost,
+  veljavnaVrednostZa,
   zZice,
   zaZico,
   type Aktivni,
@@ -53,7 +54,7 @@ type Datoteka = {
 type Stanje = { d: Datoteka; st: StanjeNabora; zasebni: string; neberljivi: ZapisNaDisku[] };
 
 const aadDiska = (id: string) => `lina-kljuci-mozganov-disk-v1|${id}`;
-const privzetaOznaka = (p: PonudnikKljuca) => ({ gemini: "Gemini", openai: "OpenAI", claude: "Claude", grok: "Grok", openrouter: "OpenRouter" })[p];
+const privzetaOznaka = (p: PonudnikKljuca) => ({ gemini: "Gemini", openai: "OpenAI", claude: "Claude", grok: "Grok", openrouter: "OpenRouter", vertex: "Google Cloud" })[p];
 
 const vrste = new Map<string, Promise<unknown>>();
 function zaporedno<T>(root: string, delo: () => Promise<T>): Promise<T> {
@@ -130,7 +131,8 @@ async function korak(root: string, s: Stanje, prejeti: readonly ZapisKljuca[], z
   const spremembe: Partial<Record<PonudnikKljuca, { prej: string; novo: string | null }>> = {};
   for (const [p, novo] of Object.entries(k.uporaba.sloti) as Array<[PonudnikKljuca, string | null]>) spremembe[p] = { prej: sloti[p] ?? "", novo };
   const preskoceni = Object.keys(spremembe).length ? await uporabiSlote(spremembe, root) : [];
-  // slot, ki ga je lastnik spremenil med korakom, ostane njegov: naslednji korak ga zajame kot lastno spremembo
+  // slot, ki ga je lastnik spremenil med korakom, ostane njegov: naslednji korak ga zajame kot lastno spremembo. Odjava Vertex,
+  // ki je ta hip ni mogoce izvesti (klic), caka: izbrani zapis ostane grob in naslednji korak jo poskusi znova (lokalneSpremembe)
   const aktivni = { ...k.stanje.aktivni };
   for (const p of preskoceni) {
     if (s.st.aktivni[p] !== undefined) aktivni[p] = s.st.aktivni[p];
@@ -237,7 +239,8 @@ export async function rezervniKljuci(dir?: string): Promise<Array<{ id: string; 
   if (!s) return [];
   const { sloti } = await slotiKljucev(root);
   return s.st.zapisi
-    .filter((z) => !z.izbrisan && z.vrednost && s.st.aktivni[z.ponudnik] !== z.id && z.vrednost !== sloti[z.ponudnik])
+    // prijava Vertex ni kljuc API: nikoli v verigo modelov (klic Vertex bi osvezitveni zeton dobil kot »kljuc«)
+    .filter((z) => z.ponudnik !== "vertex" && !z.izbrisan && z.vrednost && s.st.aktivni[z.ponudnik] !== z.id && z.vrednost !== sloti[z.ponudnik])
     .map(({ id, ponudnik, oznaka, vrednost }) => ({ id, ponudnik, oznaka, vrednost }));
 }
 
@@ -250,8 +253,9 @@ export function dodajKljucMozganov(vhod: { ponudnik?: unknown; oznaka?: unknown;
   const p = vhod.ponudnik;
   const oznaka = typeof vhod.oznaka === "string" ? vhod.oznaka.trim() : "";
   const kljuc = typeof vhod.kljuc === "string" ? vhod.kljuc.trim() : "";
-  if (!jePonudnikKljuca(p)) return Promise.reject(new Error("Ta ponudnik nima ključa za uskladitev."));
-  if (!veljavnaVrednost(kljuc)) return Promise.reject(new Error("Ključ mora imeti med 8 in 400 znakov brez presledkov."));
+  // Vertex je prijava Google: zapis nastane samo s prijavo na telefonu, ne z vnosom v vmesnik
+  if (!jePonudnikKljuca(p) || p === "vertex") return Promise.reject(new Error("Ta ponudnik nima ključa za uskladitev."));
+  if (!veljavnaVrednostZa(p, kljuc)) return Promise.reject(new Error("Ključ mora imeti med 8 in 400 znakov brez presledkov."));
   if (!veljavnaOznaka(oznaka)) return Promise.reject(new Error("Oznaka ima 1-40 znakov brez nadzornih znakov."));
   return dejanje(dir, (s, zdaj, sloti) => {
     if (s.st.zapisi.some((z) => z.ponudnik === p && !z.izbrisan && z.vrednost === kljuc)) throw new Error("Ta ključ je že shranjen.");
@@ -287,11 +291,30 @@ export function odstraniKljucMozganov(id: unknown, dir?: string, odv: { zdaj?: (
   }, odv);
 }
 
+/**
+ * Izrecna odjava Google Cloud na tem racunalniku: grob zapisa prijave v uporabi (odjava na vseh napravah, ki ga uporabljajo).
+ * Same prijave ne brise - to naredi klicatelj (pozabiGoogleRacun).
+ */
+export function odjaviVertex(dir?: string, odv: { zdaj?: () => number } = {}): Promise<PregledKljucev> {
+  return dejanje(dir, (s, zdaj) => {
+    const z = s.st.zapisi.find((x) => x.id === s.st.aktivni.vertex && !x.izbrisan);
+    if (!z) return { s };
+    // odjava zadene prijavo (osvezitveni zeton), ne samo zapisa v uporabi: ista prijava z drugim projektom je drug zapis.
+    // Dokler prijava na disku obstaja, iz nje ne nastane nov zapis (grob z njenim id); naslednji korak jo pobrise, ce je klicatelj ni.
+    const zeton = razberiVertex(z.vrednost)?.osvezitveni;
+    let s1 = s;
+    for (const x of s.st.zapisi) if (x.ponudnik === "vertex" && !x.izbrisan && razberiVertex(x.vrednost)?.osvezitveni === zeton) s1 = zamenjaj(s1, x, { ...x, izbrisan: true, vrednost: "" }, zdaj);
+    return { s: s1 };
+  }, odv);
+}
+
 export function preimenujKljucMozganov(id: unknown, oznaka: unknown, dir?: string, odv: { zdaj?: () => number } = {}): Promise<PregledKljucev> {
   const o = typeof oznaka === "string" ? oznaka.trim() : "";
   if (!veljavnaOznaka(o)) return Promise.reject(new Error("Oznaka ima 1-40 znakov brez nadzornih znakov."));
   return dejanje(dir, (s, zdaj) => {
     const z = poisci(s, id);
+    // zamenjaj vpise to napravo kot [naprava]; pri prijavi Vertex je to lastnik zapisa, ki se ne menja (zdruzi)
+    if (z.ponudnik === "vertex" && z.naprava !== s.d.jaz) throw new Error("Prijavo Google Cloud lahko preimenujete na napravi, kjer je nastala.");
     return { s: zamenjaj(s, z, { ...z, oznaka: o }, zdaj) };
   }, odv);
 }

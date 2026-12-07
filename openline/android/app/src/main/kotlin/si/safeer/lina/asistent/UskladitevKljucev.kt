@@ -17,7 +17,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Kljuci za mozgane na vseh seznanjenih napravah (NALOGA-35) na telefonu: stanje uskladitve je en AES-GCM zapis v AndroidKeyStore
- * (KeystoreShranjevalnik.zaKljuceMozganov), sloti so obstojeca mesta kljucev ponudnikov (Keystore). Izmenjava z Lino na racunalniku
+ * (KeystoreShranjevalnik.zaKljuceMozganov), sloti so obstojeca mesta kljucev ponudnikov (Keystore); za Google Cloud je mesto
+ * prijava (osvezitveni zeton v Keystore + projekt v GoogleShramba), lastnik 7. 12. 2026. Izmenjava z Lino na racunalniku
  * po POST /kljuci s podpisom naprave; doma ali prek Global Linka (IzbirnaPovezava). Logika je v modulu samostojna (SinhronKljucev).
  */
 object UskladitevKljucev {
@@ -38,7 +39,15 @@ object UskladitevKljucev {
             val neznani = HashSet<String>()
             for (id in KljuciMozganov.PONUDNIKI) {
                 val s = SkupniKljuci.shrambaZaPonudnika(c, Ponudnik.izId(id))
-                val v = s.preberi()?.izpostavi()
+                val surovo = s.preberi()?.izpostavi()
+                val v = if (id == Ponudnik.VERTEX.id && surovo != null) {
+                    // prijava Google: zapis je projekt + shranjena prijava. Brez izbranega projekta (prijava se tece) ali v obliki,
+                    // ki je uskladitev ne sprejme, je mesto NEZNANO - nikoli prazno (prazno mesto bi prevzelo prijavo druge naprave).
+                    val projekt = GoogleShramba(c).projekt()
+                    val sestavljeno = if (projekt == null) null else KljuciMozganov.sestaviVertex(projekt, surovo)
+                    if (sestavljeno == null) { neznani.add(id); continue }
+                    sestavljeno
+                } else surovo
                 if (v != null) vrednosti[id] = v else if ((s as? KeystoreShranjevalnik)?.imaZapis() == true) neznani.add(id)
             }
             zadnjiNeznani = neznani
@@ -47,6 +56,14 @@ object UskladitevKljucev {
         override fun neznani(): Set<String> = zadnjiNeznani ?: preberi().let { zadnjiNeznani.orEmpty() }
         override fun zapisi(ponudnik: String, vrednost: String?) {
             val s = SkupniKljuci.shrambaZaPonudnika(c, Ponudnik.izId(ponudnik))
+            if (ponudnik == Ponudnik.VERTEX.id) {
+                val g = GoogleShramba(c)
+                if (vrednost == null) { s.izbrisi(); g.shraniProjekt(null); return }
+                val (projekt, shranjeno) = KljuciMozganov.razberiVertex(vrednost) ?: return
+                // najprej zeton, nato projekt: vmesno stanje (nov zeton, star projekt) se bere kot popolna prijava samo en hip
+                s.shrani(KljucGemini(shranjeno)); g.shraniProjekt(projekt)
+                return
+            }
             if (vrednost == null) s.izbrisi() else s.shrani(KljucGemini(vrednost))
         }
     }

@@ -1,11 +1,11 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { chmod, link, lstat, mkdir, open, unlink, type FileHandle } from "node:fs/promises";
+import { chmod, link, lstat, mkdir, open, readFile, unlink, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { obnoviOsvezevanjePoMenjavi, pozabiZeton } from "./adc.server.ts";
 import { requireOwner } from "./auth.server.ts";
 import { callProvider, gcpLocation, gcpProject, hideSecret, PRAZEN_ODGOVOR, razlogVzroka, type RezultatPonudnika } from "./providers.ts";
-import { PONUDNIKI_KLJUCEV, type PonudnikKljuca, type Sloti } from "./kljuci-mozganov.ts";
+import { PONUDNIKI_KLJUCEV, sestaviVertex, type PonudnikKljuca, type Sloti } from "./kljuci-mozganov.ts";
 import { normirajNaslov } from "./lastni-streznik.ts";
 import { OMNIROUTE_NE_TECE, OMNIROUTE_PRIVZETI_NASLOV, veljavenNaslovOmniroute } from "./omniroute.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
@@ -714,6 +714,29 @@ export async function naslovOmniroute(dir?: string): Promise<string | null> {
  * NALOGA-35: kljuci za mozgane, kot jih vidi uskladitev med napravami (en »slot« na ponudnika = zapis v ponudniki.json oz. kljuci.json).
  * Samo ponudniki s kljucem API (PONUDNIKI_KLJUCEV); naslov, projekt in OmniRoute ostanejo lokalni.
  */
+/** Prijava Vertex, prejeta z uskladitvijo (sifrirana z glavnim kljucem, 0600). Racunalnik jo hrani in daje telefonom; sam je se ne uporablja. */
+export const DATOTEKA_VERTEX_SINHRON = "vertex-sinhron.json";
+
+/** Lastna prijava Google te naprave (datoteka ADC v mapi Line) kot vrednost zapisa za uskladitev. */
+async function lastnaPrijavaVertex(root: string, projekt: string | undefined): Promise<{ stanje: "ni" | "neznana" } | { stanje: "je"; vrednost: string }> {
+  const { potAdc } = await import("./prijava-google.server.ts");
+  const { mapaPrijave } = await import("./google-poti.server.ts");
+  let surovo: string;
+  try {
+    surovo = await readFile(potAdc(mapaPrijave(root)), "utf8");
+  } catch (e) {
+    return { stanje: (e as NodeJS.ErrnoException).code === "ENOENT" ? "ni" : "neznana" };
+  }
+  try {
+    const j = JSON.parse(surovo) as { type?: unknown; client_id?: unknown; client_secret?: unknown; refresh_token?: unknown };
+    if (j.type !== "authorized_user" || typeof j.client_id !== "string" || typeof j.client_secret !== "string" || typeof j.refresh_token !== "string" || !projekt) return { stanje: "neznana" };
+    const vrednost = sestaviVertex(projekt, j.refresh_token, { id: j.client_id, skrivnost: j.client_secret });
+    return vrednost ? { stanje: "je", vrednost } : { stanje: "neznana" };
+  } catch {
+    return { stanje: "neznana" };
+  }
+}
+
 export async function slotiKljucev(dir?: string): Promise<{ sloti: Sloti; neznani: Set<PonudnikKljuca> }> {
   const root = resolveDataDir(dir);
   return zaporedno(root, async () => {
@@ -723,7 +746,20 @@ export async function slotiKljucev(dir?: string): Promise<{ sloti: Sloti; neznan
     // zapis s sifro, ki se ne odpre (zamenjan .kljuc): »neznan«, ne prazen - sicer bi uskladitev kljuc izbrisala na vseh napravah
     const neznani = new Set<PonudnikKljuca>();
     for (const p of PONUDNIKI_KLJUCEV) {
-      const z = ponudniki[p];
+      // prijava Vertex s telefona ima svojo datoteko: ponudniki.json in kljuci.json (izbira, projekt, lastna prijava) ostanejo nedotaknjeni
+      if (p === "vertex") {
+        // lastna prijava racunalnika ima prednost pred prejeto; prijava brez projekta ali neberljiva je »neznana«, ne prazna
+        const lastna = await lastnaPrijavaVertex(root, ponudniki.vertex?.project);
+        if (lastna.stanje === "je") {
+          sloti.vertex = lastna.vrednost;
+          // shranjena prijava telefona je zdaj zasencena in je ne vidi nobena odjava: pocisti jo, sicer se po odjavi racunalnika obudi
+          const zasencena = await readJsonFile<KeyFile>(root, DATOTEKA_VERTEX_SINHRON).catch(() => null);
+          if (zasencena?.ciphertext) await writeJson(root, DATOTEKA_VERTEX_SINHRON, {});
+        }
+        if (lastna.stanje === "neznana") neznani.add("vertex");
+        if (lastna.stanje !== "ni") continue;
+      }
+      const z = p === "vertex" ? ((await readJsonFile<KeyFile>(root, DATOTEKA_VERTEX_SINHRON).catch(() => ({ ciphertext: "?" }) as KeyFile)) ?? undefined) : ponudniki[p];
       const v = z ? skrivnostZapisa(p, z, kljuc) : null;
       if (v) sloti[p] = v;
       else if (z?.ciphertext) neznani.add(p);
@@ -746,7 +782,32 @@ export async function uporabiSlote(spremembe: Partial<Record<PonudnikKljuca, { p
     const zaKlice = await readFileState(root);
     let noviKlici: KeyFile | null = null;
     const preskoceni: PonudnikKljuca[] = [];
+    let zapisanVertex = false;
     for (const [p, s] of Object.entries(spremembe) as Array<[PonudnikKljuca, { prej: string; novo: string | null }]>) {
+      if (p === "vertex") {
+        const lastna = await lastnaPrijavaVertex(root, ponudniki.vertex?.project);
+        if (lastna.stanje !== "ni") {
+          // lastne prijave prejet zapis ne zamenja; odstrani jo samo oddaljen izbris prav tega zapisa (lastnik 7. 12. 2026: odjava povsod)
+          if (lastna.stanje !== "je" || lastna.vrednost !== s.prej || s.novo !== null) {
+            preskoceni.push(p);
+            continue;
+          }
+          // ista varovala kot lastnikova odjava v vmesniku (ne med klicem, stanje zdravja prijave se ponastavi)
+          // neuspelo brisanje (pravice, zasedena datoteka) ne sme podreti izmenjave vseh kljucev: odjava caka in se ponovi
+          if (await (await import("./google-racun.server.ts")).pozabiGoogleIzUskladitve(root).catch(() => false)) zapisanVertex = true;
+          else preskoceni.push(p);
+          continue;
+        }
+        const stara = await readJsonFile<KeyFile>(root, DATOTEKA_VERTEX_SINHRON).catch(() => null);
+        if (((stara ? skrivnostZapisa(p, stara, kljuc) : null) ?? "") !== s.prej) {
+          preskoceni.push(p);
+          continue;
+        }
+        await writeJson(root, DATOTEKA_VERTEX_SINHRON, s.novo === null ? {} : encrypt(s.novo, kljuc));
+        await lock(path.join(root, DATOTEKA_VERTEX_SINHRON));
+        zapisanVertex = true;
+        continue;
+      }
       const z = ponudniki[p];
       const zdaj = (z ? skrivnostZapisa(p, z, kljuc) : null) ?? "";
       if (zdaj !== s.prej) {
@@ -771,7 +832,7 @@ export async function uporabiSlote(spremembe: Partial<Record<PonudnikKljuca, { p
       ponudniki[p] = z ? { ...z, ...sifra } : { model: DEFAULT_BRAIN_MODELS[p], ...(p === "openrouter" ? { samoAsistentka: true } : {}), ...sifra };
       if (klicSTem) noviKlici = { ...zaKlice, ...sifra };
     }
-    if (preskoceni.length === Object.keys(spremembe).length) return preskoceni;
+    if (preskoceni.length + (zapisanVertex ? 1 : 0) === Object.keys(spremembe).length) return preskoceni;
     if (noviKlici) {
       await writeJson(root, "kljuci.json", noviKlici);
       await lock(path.join(root, "kljuci.json"));
