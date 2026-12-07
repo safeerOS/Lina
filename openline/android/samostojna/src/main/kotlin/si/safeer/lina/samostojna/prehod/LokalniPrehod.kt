@@ -15,9 +15,14 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLServerSocketFactory
 import kotlin.concurrent.thread
 import kotlin.experimental.xor
+
+/** Suricode L2: privzeti nabor doloca platforma (Android 10-13 ima TLS 1.0 in 1.1 se omogocena); prehod sprejme samo TLS 1.2 in 1.3. */
+internal fun samoTls12Plus(podprti: Array<String>): Array<String> =
+    podprti.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
 
 interface PotrdiloDobavitelj {
     fun pridobiSSLContext(): Pair<SSLContext, String>
@@ -90,7 +95,8 @@ class LokalniPrehod(
         if (!running.compareAndSet(false, true)) return
 
         val serverSocketFactory: SSLServerSocketFactory = sslContext.serverSocketFactory
-        val socket = serverSocketFactory.createServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val socket = serverSocketFactory.createServerSocket(0, 50, InetAddress.getByName("127.0.0.1")) as SSLServerSocket
+        socket.enabledProtocols = samoTls12Plus(socket.supportedProtocols)
         this.serverSocket = socket
         this.port = socket.localPort
 
