@@ -14,6 +14,8 @@ const MEJE: Record<string, Record<string, string>> = {
   "package-lock.json": { "cross-spawn": "7.1.1" },
   "openline/server/package-lock.json": {
     "body-parser": "2.4.0",
+    "node-forge": "1.4.4",
+    "proxy-addr": "2.0.8",
     qs: "6.16.1",
     "source-map-js": "1.2.2",
     vite: "7.3.7",
@@ -24,6 +26,8 @@ const MEJE: Record<string, Record<string, string>> = {
     astro: "7.4.7",
     "fast-uri": "3.1.9",
     "form-data": "4.0.6",
+    // veja 6.x; za 7.x je meja 7.1.6 (te veje 7. 12. 2026 ni v datoteki)
+    "postcss-selector-parser": "6.1.5",
     undici: "8.12.2",
     zod: "4.6.6",
   },
