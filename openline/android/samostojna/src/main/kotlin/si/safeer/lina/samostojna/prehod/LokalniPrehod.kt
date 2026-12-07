@@ -20,7 +20,7 @@ import javax.net.ssl.SSLServerSocketFactory
 import kotlin.concurrent.thread
 import kotlin.experimental.xor
 
-/** Suricode L2: privzeti nabor doloca platforma (Android 10-13 ima TLS 1.0 in 1.1 se omogocena); prehod sprejme samo TLS 1.2 in 1.3. */
+/** Suricode L2 (utrditev): privzeti nabor protokolov doloca platforma in na napravah ni izmerjen; prehod sprejme samo TLS 1.2 in 1.3. */
 internal fun samoTls12Plus(podprti: Array<String>): Array<String> =
     podprti.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
 

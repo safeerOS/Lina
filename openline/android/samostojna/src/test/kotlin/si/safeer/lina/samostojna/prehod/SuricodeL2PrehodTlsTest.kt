@@ -5,7 +5,7 @@ import kotlin.test.assertContentEquals
 
 /**
  * Suricode L2 (7. 12. 2026): strezniska vticnica lokalnega prehoda sprejme samo TLS 1.2 in novejsi. Privzeti nabor doloca
- * platforma (Android 10-13 ima TLS 1.0 in 1.1 se omogocena), zato ga prehod zozi sam.
+ * platforma (na napravah ni izmerjen), zato ga prehod zozi sam.
  */
 class SuricodeL2PrehodTlsTest {
     @Test
