@@ -82,19 +82,28 @@ object ShellStarter {
         } | $redirect app_process /system/bin --nice-name=$nameQ $mainQ $version
     """.trimIndent()
 
+    // Navadna datoteka, ne mkfifo: SELinux lupini (u:r:shell) v /data/local/tmp ne dovoli ustvariti fifo_file
+    // (WP28 S, Android 14, 7. 12. 2026: avc denied create fifo_file). Z mkfifo je odcepljen zagon vedno padel,
+    // lupina je ostala vezana na sejo ADB in je ugasnila skupaj z Wi-Fi.
     private fun detachedBody(apkQ: String, mainQ: String, nameQ: String, version: Long): String = """
-        fifo="/data/local/tmp/openline.port.${'$'}${'$'}"
-        rm -f "${'$'}fifo"
-        mkfifo "${'$'}fifo" 2>/dev/null || exit 1
-        chmod 600 "${'$'}fifo" 2>/dev/null || true
+        out="/data/local/tmp/openline.port.${'$'}${'$'}"
+        rm -f "${'$'}out"
+        ( umask 077; set -C; : > "${'$'}out" ) 2>/dev/null || exit 1
         (
           trap '' HUP
           export CLASSPATH=$apkQ
-          ${feed(nameQ, mainQ, version, "setsid")} >"${'$'}fifo" 2>/dev/null &
+          ${feed(nameQ, mainQ, version, "setsid")} >"${'$'}out" 2>/dev/null &
           exit 0
         ) &
-        IFS= read -r portline < "${'$'}fifo" || exit 1
-        rm -f "${'$'}fifo"
+        portline=""
+        n=0
+        while [ ${'$'}n -lt 100 ]; do
+          IFS= read -r portline < "${'$'}out" && break
+          portline=""
+          n=${'$'}((n+1))
+          sleep 0.1
+        done
+        rm -f "${'$'}out"
         case "${'$'}portline" in
           PORT\ [0-9]*) print -r -- "${'$'}portline" ;;
           *) exit 1 ;;
@@ -116,6 +125,12 @@ object ShellStarter {
  */
 object ShellLaunchVerdict {
     enum class Kind { DETACHED, HOLD }
+
+    /**
+     * Kljuc shranjenega izida. Stari kljuc "detach_verdict" je na vseh napravah nosil HOLD iz casa, ko je odcepljen
+     * zagon padel na mkfifo; z novim kljucem se po posodobitvi izmeri znova.
+     */
+    const val SPOMIN_KLJUC = "detach_verdict_2"
 
     const val EARLY_WINDOW_MS = 4_000L
     const val PING_GAP_MS = 1_000L

@@ -147,6 +147,27 @@ object RingTimeoutGate {
         if (evaluated != TakeoverVerdict.TAKE || still != TakeoverVerdict.TAKE) return false
         return TakeoverPolicy.allowTake(TakeoverVerdict.TAKE, freshPing, pot) == TakeoverVerdict.TAKE
     }
+
+    /**
+     * Lina bi klic prevzela, pa ne more (pomocnik ne tece ali ni poti): razlog za zapis v dnevnik klicev.
+     * null = klic je prevzet ali ga Lina sploh ne bi vzela (takrat zapisa ni).
+     */
+    fun razlogNeprevzema(
+        evaluated: TakeoverVerdict,
+        freshPing: Boolean,
+        pot: PotPrevzema,
+        still: TakeoverVerdict,
+    ): String? {
+        if (evaluated != TakeoverVerdict.TAKE || still != TakeoverVerdict.TAKE) return null
+        return when {
+            !freshPing -> NI_POMOCNIKA
+            pot == PotPrevzema.NI -> NI_POTI
+            else -> null
+        }
+    }
+
+    const val NI_POMOCNIKA = "Lina klica ni prevzela: zvočni pomočnik v telefonu ni tekel. Odpri Lino, ko je telefon na Wi-Fi, da se pomočnik znova zažene."
+    const val NI_POTI = "Lina klica ni prevzela: ni povezave z računalnikom in samostojni način ni pripravljen."
 }
 
 /** Naslov prehoda. Predpona wss:// ni dovolj: prazen, presledek ali odprt oklepaj sesuje OkHttp. */

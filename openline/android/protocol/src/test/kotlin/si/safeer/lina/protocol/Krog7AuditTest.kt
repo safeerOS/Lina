@@ -326,6 +326,22 @@ class Krog7AuditTest {
     }
 
     @Test
+    fun `odcepljen zagon ne potrebuje mkfifo in star izid HOLD se ne uposteva`() {
+        val script = ShellStarter.detachedScript("/data/app/base.apk", "Main", 1, "httpgateway_shell")
+        // SELinux lupini ne dovoli fifo_file v /data/local/tmp: z mkfifo zagon pade in lupina ostane vezana na Wi-Fi.
+        assertFalse(script.contains("mkfifo"), script)
+        assertTrue(script.contains("umask 077"), script)
+        assertTrue(script.contains("setsid app_process"), script)
+        assertTrue(script.contains("rm -f \"\$out\""), script)
+        // Ime datoteke ostane v vzorcu ciscenja.
+        assertTrue(script.contains("/data/local/tmp/openline.port."), script)
+        assertFalse(ShellStarter.heldScript("/data/app/base.apk", "Main", 1, "httpgateway_shell").contains("setsid"))
+        // Stari kljuc je povsod nosil HOLD; nov kljuc pomeni novo meritev po posodobitvi.
+        assertFalse(ShellLaunchVerdict.SPOMIN_KLJUC == "detach_verdict")
+        assertTrue(ShellLaunchVerdict.shouldMeasure(null))
+    }
+
+    @Test
     fun `toString seje in konfiguracije nima zetona`() {
         val token = "z".repeat(24)
         val record = ShellSessionWrite.commit(token, 43111)
@@ -355,6 +371,17 @@ class Krog7AuditTest {
         assertFalse(RingTimeoutGate.admit(TakeoverVerdict.TAKE, freshPing = true, pot = PotPrevzema.NI, still = TakeoverVerdict.TAKE))
         assertFalse(RingTimeoutGate.admit(TakeoverVerdict.TAKE, freshPing = true, pot = PotPrevzema.RACUNALNIK, still = TakeoverVerdict.REFUSE))
         assertTrue(RingTimeoutGate.admit(TakeoverVerdict.TAKE, freshPing = true, pot = PotPrevzema.RACUNALNIK, still = TakeoverVerdict.TAKE))
+    }
+
+    @Test
+    fun `klic ki ga Lina ne more prevzeti dobi razlog za zapis, prevzet ali zavrnjen pa ne`() {
+        val take = TakeoverVerdict.TAKE
+        assertEquals(RingTimeoutGate.NI_POMOCNIKA, RingTimeoutGate.razlogNeprevzema(take, freshPing = false, pot = PotPrevzema.SAMOSTOJNO, still = take))
+        assertEquals(RingTimeoutGate.NI_POTI, RingTimeoutGate.razlogNeprevzema(take, freshPing = true, pot = PotPrevzema.NI, still = take))
+        assertNull(RingTimeoutGate.razlogNeprevzema(take, freshPing = true, pot = PotPrevzema.SAMOSTOJNO, still = take))
+        // uporabnik je medtem sprejel sam ali klic ni vec za Lino: brez zapisa
+        assertNull(RingTimeoutGate.razlogNeprevzema(take, freshPing = false, pot = PotPrevzema.NI, still = TakeoverVerdict.REFUSE))
+        assertNull(RingTimeoutGate.razlogNeprevzema(TakeoverVerdict.REFUSE, freshPing = false, pot = PotPrevzema.NI, still = take))
     }
 
     @Test

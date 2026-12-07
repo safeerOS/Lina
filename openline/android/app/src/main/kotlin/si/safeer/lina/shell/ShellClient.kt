@@ -140,6 +140,6 @@ class ShellClient(context: Context) {
         const val KEY_TOKEN = "token"
         const val KEY_PORT = "port"
         const val KEY_HELD = "adb_session_held"
-        const val KEY_DETACH = "detach_verdict"
+        const val KEY_DETACH = ShellLaunchVerdict.SPOMIN_KLJUC
     }
 }

@@ -56,6 +56,7 @@ class GatewayInCallService : InCallService() {
 
     /** Klici, zavrnjeni z zasedenim znakom, dokler jih Telecom ne odstrani. Samo glavna nit. */
     private val busyRejected = mutableSetOf<String>()
+    private val neprevzetiZapisani = HashSet<String>()
     // samostojni klici: konec gre tudi lokalnemu prehodu (zapis klica, ciscenje)
     private val lokalniKlici = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
@@ -190,6 +191,7 @@ class GatewayInCallService : InCallService() {
             learnWangiri(callId, call)
             busyRejected.remove(callId)
             scamChecked.remove(callId)
+            neprevzetiZapisani.remove(callId)
             IncomingCallNotice.cancel(this, callId)
             cancelTimer(callId)
             ringStartedAt.remove(callId)
@@ -332,7 +334,9 @@ class GatewayInCallService : InCallService() {
                 
                 handler.post {
                     val still = CallRegistry.get(callId) ?: return@post
-                    if (!RingTimeoutGate.admit(verdict, fresh, pot, evaluate(callId, still))) {
+                    val zdaj = evaluate(callId, still)
+                    if (!RingTimeoutGate.admit(verdict, fresh, pot, zdaj)) {
+                        RingTimeoutGate.razlogNeprevzema(verdict, fresh, pot, zdaj)?.let { zapisiNeprevzet(callId, still, it) }
                         return@post
                     }
                     LinaCallGate.announce(callId)
@@ -351,6 +355,25 @@ class GatewayInCallService : InCallService() {
             TakeoverVerdict.WAIT -> armRingTimer(callId, call, reschedule = true)
             TakeoverVerdict.REFUSE -> Unit
         }
+    }
+
+    /** Lastnik 7. 12. 2026: klic, ki ga Lina ni mogla prevzeti, mora biti v njenem seznamu klicev. Enkrat na klic (casovnik se med zvonjenjem ponovi). */
+    private fun zapisiNeprevzet(callId: String, call: Call, razlog: String) {
+        if (!neprevzetiZapisani.add(callId)) return
+        val cas = System.currentTimeMillis()
+        val zapis = si.safeer.lina.samostojna.ZapisKlica(
+            id = "neprevzet-$cas-$callId",
+            casZacetka = cas,
+            stevilka = numberOf(call).ifBlank { "skrita številka" },
+            trajanjeS = 0,
+            povzetek = razlog,
+            brezSporocilaRazlog = razlog,
+        )
+        Thread {
+            val zapisan = runCatching { si.safeer.lina.asistent.DnevnikKlicevSkupni.dobi(this).dodaj(zapis) }.getOrDefault(false)
+            // Neuspel zapis: naslednji potek casovnika poskusi znova.
+            if (!zapisan) handler.post { neprevzetiZapisani.remove(callId) }
+        }.start()
     }
 
     private fun armRingTimer(callId: String, call: Call, reschedule: Boolean = false) {
