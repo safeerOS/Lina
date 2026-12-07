@@ -210,7 +210,7 @@ export function odpakiraj(kljucOvoja: Buffer, o: Ovojnica, aad: Buffer): string 
     if (tag.length !== 16) throw new Error("ovojnica");
     if (iv.length !== 12) throw new Error("ovojnica");
     
-    const decipher = createDecipheriv("aes-256-gcm", kljucOvoja, iv);
+    const decipher = createDecipheriv("aes-256-gcm", kljucOvoja, iv, { authTagLength: 16 });
     decipher.setAAD(aad);
     decipher.setAuthTag(tag);
     

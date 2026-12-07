@@ -212,9 +212,12 @@ function encrypt(secret: string, key: Buffer, aad?: string): Pick<KeyFile, "iv" 
 function decrypt(file: KeyFile, key: Buffer, aad?: string): string | null {
   if (!file.iv || !file.tag || !file.ciphertext) return null;
   try {
-    const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(file.iv, "base64"));
+    // Suricode L8: samo polna 16-bajtna oznaka; brez authTagLength Node sprejme tudi skrajsano (4 bajte), ki jo je lazje ponarediti.
+    const tag = Buffer.from(file.tag, "base64");
+    if (tag.length !== 16) return null;
+    const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(file.iv, "base64"), { authTagLength: 16 });
     if (aad !== undefined) decipher.setAAD(Buffer.from(aad, "utf8"));
-    decipher.setAuthTag(Buffer.from(file.tag, "base64"));
+    decipher.setAuthTag(tag);
     const plain = Buffer.concat([
       decipher.update(Buffer.from(file.ciphertext, "base64")),
       decipher.final(),
