@@ -91,11 +91,13 @@ describe("orkestrator-orodja: isci_v_kodi, zazeni_preizkuse in mozgani programir
     }
   });
 
-  it("mozgani za programiranje: podprti so tocno Gemini/Vertex, OpenRouter in OmniRoute", async () => {
+  it("mozgani za programiranje: podprti so tocno Gemini/Vertex, OpenRouter, OmniRoute in NVIDIA", async () => {
     assert.ok(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("gemini"));
     assert.ok(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("vertex"));
     assert.ok(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("openrouter"));
     assert.ok(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("omniroute"));
+    assert.ok(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("nvidia"));
+    assert.equal(DOVOLJENI_MOZGANI_PROGRAMIRANJA.size, 5);
     assert.equal(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("claude"), false);
     assert.equal(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("openai"), false);
     assert.equal(DOVOLJENI_MOZGANI_PROGRAMIRANJA.has("grok"), false);

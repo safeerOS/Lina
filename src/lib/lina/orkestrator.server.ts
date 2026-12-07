@@ -228,7 +228,7 @@ export class OrkestratorNapaka extends Error {
 
 export type NastavitveOrkestratorja = {
   vklopljen?: boolean;
-  mozganiProgramiranja?: "gemini" | "vertex" | "openrouter" | "omniroute";
+  mozganiProgramiranja?: "gemini" | "vertex" | "openrouter" | "omniroute" | "nvidia";
   /** Naloga 53 (lastnikova ideja, privzeto vklopljeno): pri programiranju najprej preizkus, ki pade, nato koda. */
   najprejPreizkus?: boolean;
   /** Naloga 53 (privzeto vklopljeno): programerska naloga brez primera - Lina enkrat vprasa za primer vhod -> izhod. */
@@ -324,7 +324,7 @@ export async function preberiNastavitveOrkestratorja(dir?: string): Promise<Nast
 }
 
 export async function nastaviMozganeProgramiranja(
-  mozgani: "gemini" | "vertex" | "openrouter" | "omniroute",
+  mozgani: "gemini" | "vertex" | "openrouter" | "omniroute" | "nvidia",
   dir?: string,
 ): Promise<void> {
   const root = resolveDataDir(dir);
@@ -334,13 +334,14 @@ export async function nastaviMozganeProgramiranja(
 
 // --- privzete odvisnosti --------------------------------------------------------------------------------------------
 
-export const DOVOLJENI_MOZGANI_PROGRAMIRANJA = new Set(["gemini", "vertex", "openrouter", "omniroute"]);
+export const DOVOLJENI_MOZGANI_PROGRAMIRANJA = new Set(["gemini", "vertex", "openrouter", "omniroute", "nvidia"]);
 
 /** NALOGA-57: naloga, za katero je klic (prednost naucenih mozganov) in povratni klic z mozgani, ki so odgovorili (ponudnik|model). */
 type UcenjeKlica = { naloga: string; tip: string; naMozgane: (id: string) => void };
 
 async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicModela> {
-  const { pogovorBrain, activeBrain } = await import("./keys.server.ts");
+  const { pogovorBrain, activeBrain, kandidatiAsistentke } = await import("./keys.server.ts");
+  const { jeBrezplacenModel } = await import("./types.ts");
   const { callProviderZOrodji } = await import("./providers.ts");
   const { klicZNadomestnim, nacrtMozganov, nastavitveIzbire } = await import("./izbira-mozganov.server.ts");
   const { nadomestki } = await import("./izbira-mozganov.ts");
@@ -357,9 +358,11 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
     const root = resolveDataDir(dir);
     const n = await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null);
     const izbrani = n?.mozganiProgramiranja;
+    // naloga 41: callProviderZOrodji nima izhodnega filtra - skrivnosti zakrijemo pred VSAKO potjo v oblak (tudi samodejni nacrt)
+    const zakrito = zakrijZaModel(sporocila);
     // Brez izrecne izbire za programiranje: najmocnejsi dovoljeni po zahtevnosti (zahtevno), brezplacni nikoli; nadomestek samo v prvem obratu.
     if (!izbrani) {
-      if (pripet) return callProviderZOrodji(pripet, sporocila, orodja, { ...moznosti, vsebinaKlica: false });
+      if (pripet) return callProviderZOrodji(pripet, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
       const nacrt = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true }).catch(() => null);
       if (nacrt) {
         // NALOGA-57: nauceno samo preuredi ze filtriran red (nikoli pod najmanjso mocjo, nikoli mimo lastnikove izbire stopnje).
@@ -374,7 +377,7 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
           nacrt.red = preurediMozgane(nacrt.red, { stopnja: nacrt.stopnja, tip: uc.tip, lastnikIzbral, prednost: p.prednost, model: nadaljevanje ? null : p.model });
           if (p.id && p.prednost === `${nacrt.red[0]!.provider}|${nacrt.red[0]!.model}`) oznaciUporabo(dir, uc.naloga, p.id);
         }
-        const klic = (m: M) => callProviderZOrodji(m, sporocila, orodja, { ...moznosti, vsebinaKlica: false });
+        const klic = (m: M) => callProviderZOrodji(m, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
         if (nadaljevanje) {
           pripet = nacrt.red[0]!;
           uc?.naMozgane(`${pripet.provider}|${pripet.model}`);
@@ -424,6 +427,10 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
         const aBrain = await activeBrain(dir);
         if (aBrain && aBrain.provider === izbrani) {
           brain = aBrain;
+        } else {
+          // Izbrani ponudnik ni ne v pogovoru ne v klicih (npr. kljuc samo za asistentko: NVIDIA, OpenRouter): prvi shranjen placljiv
+          // model tega ponudnika. shortcut: prvi shranjen, ne najmocnejsi; ce lastnik hrani vec modelov, razvrsti po oceniModel.
+          brain = (await kandidatiAsistentke(dir)).kandidati.find((k) => k.provider === izbrani && !jeBrezplacenModel(k.model)) ?? null;
         }
       }
     }
@@ -436,10 +443,9 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
     if (!brain) {
       return {
         ok: false,
-        sporocilo: "Za programiranje izberite primerne možgane (Gemini, OpenRouter ali OmniRoute) v Nastavitvah.",
+        sporocilo: "Za programiranje izberite primerne možgane (Gemini, OpenRouter, OmniRoute ali NVIDIA) v Nastavitvah.",
       };
     }
-    const zakrito = zakrijZaModel(sporocila);
     if (pripet) return callProviderZOrodji(pripet, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
     const nadaljevanje = sporocila.some((s) => s.vloga === "asistent");
     // Ob rucno izbranem ponudniku (npr. OmniRoute 503) orkestrator v prvem obratu samodejno preklopi na naslednji delujoc

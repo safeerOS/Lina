@@ -2269,11 +2269,12 @@ export const nastaviMozganeProgramiranjaFn = createServerFn({ method: "POST" })
     const root = resolveDataDir();
     await requireOwner(await sessionToken(), root);
     const m = String(data?.mozgani);
-    if (!["gemini", "vertex", "openrouter", "omniroute"].includes(m)) {
+    // en seznam za gumb in orkestrator (svetovalec: locen seznam tu ni imel preizkusa)
+    const { nastaviMozganeProgramiranja, DOVOLJENI_MOZGANI_PROGRAMIRANJA } = await import("./orkestrator.server.ts");
+    if (!DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(m)) {
       throw new Error("Neveljavni možgani.");
     }
-    const { nastaviMozganeProgramiranja } = await import("./orkestrator.server.ts");
-    await nastaviMozganeProgramiranja(m as "gemini" | "vertex" | "openrouter" | "omniroute", root);
+    await nastaviMozganeProgramiranja(m as "gemini" | "vertex" | "openrouter" | "omniroute" | "nvidia", root);
     return { ok: true as const, mozgani: m };
   });
 

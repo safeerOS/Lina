@@ -9,8 +9,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
-import { activeBrain, checkBrain, kljucLastnika, odstraniKljucAsistentke, preveriAsistentko, saveBrain, shraniKljucAsistentke } from "./keys.server.ts";
+import { nacrtMozganov } from "./izbira-mozganov.server.ts";
+import { activeBrain, checkBrain, izberiModelPogovora, kljucLastnika, odstraniKljucAsistentke, preveriAsistentko, saveBrain, shraniKljucAsistentke } from "./keys.server.ts";
+import { DOVOLJENI_MOZGANI_PROGRAMIRANJA, klicModelaProgramiranja, nastaviMozganeProgramiranja } from "./orkestrator.server.ts";
+import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
 import { shraniOmniroute } from "./omniroute.server.ts";
+import { nastaviToplePovezave } from "./povezave.server.ts";
 import { verigaKlica } from "./preklop-ponudnikov.server.ts";
 import { callProvider, callProviderZOrodji, preizkusiModel, providerRequest, providerRequestZOrodji } from "./providers.ts";
 import { zahtevaSeznama } from "./samodejni-model.server.ts";
@@ -29,20 +33,26 @@ async function nova(): Promise<{ dir: string; token: string }> {
   return { dir, token: await setupOwner("geslo-test-1234", dir) };
 }
 
-let zahteve: Array<{ url: string; glave: Headers }> = [];
+let zahteve: Array<{ url: string; glave: Headers; telo: string }> = [];
+let odgovor: unknown = null;
 beforeEach(() => {
   zahteve = [];
+  odgovor = null;
+  // saveBrain po 1 s sproži ogrevanje, tople povezave pa obidejo lažni fetch (slepi pregled orkestratorja)
+  nastaviToplePovezave(false);
+  nastaviOgrevanjeZaPreizkus(async () => {});
   for (const ime of OKOLJE) {
     shranjeno[ime] = process.env[ime];
     if (ime !== "LINA_DATA") delete process.env[ime];
   }
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
-    zahteve.push({ url: String(url), glave: new Headers(init?.headers) });
-    return new Response(JSON.stringify({ choices: [{ message: { content: "da" }, finish_reason: "stop" }] }), { status: 200 });
+    zahteve.push({ url: String(url), glave: new Headers(init?.headers), telo: String(init?.body ?? "") });
+    return new Response(JSON.stringify(odgovor ?? { choices: [{ message: { content: "da" }, finish_reason: "stop" }] }), { status: 200 });
   }) as typeof fetch;
 });
 afterEach(() => {
   globalThis.fetch = praviFetch;
+  nastaviOgrevanjeZaPreizkus(null);
   for (const ime of OKOLJE) {
     if (shranjeno[ime] === undefined) delete process.env[ime];
     else process.env[ime] = shranjeno[ime];
@@ -197,5 +207,111 @@ describe("NVIDIA: samo asistentka, nikoli klic tajnice", () => {
   it("brez ključa NVIDIA shranjevanje pove, kaj manjka", async () => {
     const { dir, token } = await nova();
     await assert.rejects(shraniKljucAsistentke({ provider: "nvidia" }, token, dir), /Vpišite ključ NVIDIA/);
+  });
+});
+
+// Lastnik 7. 12. 2026: »zelim da orkestrator NVIDIA dovoli«. Skozi pravi privzeti klic modela orkestratorja, lazni fetch.
+describe("NVIDIA v orkestratorju (programiranje)", () => {
+  const SPOROCILA = [{ vloga: "uporabnik" as const, besedilo: "Popravi funkcijo." }];
+  const gostitelji = () => zahteve.map((z) => new URL(z.url).hostname);
+
+  it("izrecna izbira NVIDIA za programiranje velja tudi, ko je pogovor pri drugem ponudniku", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "gemini", model: "gemini-3-pro", key: "AIzaIzmisljenKljucGemini0005" }, token, dir);
+    await shraniKljucAsistentke({ provider: "nvidia", key: KLJUC }, token, dir);
+    await izberiModelPogovora({ provider: "gemini", model: "gemini-3-pro" }, token, dir);
+    await nastaviMozganeProgramiranja("nvidia", dir);
+    zahteve = [];
+    const r = await (await klicModelaProgramiranja(dir))(SPOROCILA, [], {});
+    assert.equal(r.ok, true, r.ok ? "" : r.sporocilo);
+    assert.deepEqual(gostitelji(), ["integrate.api.nvidia.com"]);
+    assert.equal(zahteve[0].glave.get("authorization"), `Bearer ${KLJUC}`);
+  });
+
+  it("brez izrecne izbire: pogovor pri NVIDIA pomeni programiranje pri NVIDIA, tudi ob vklopljenem prehodu (ključ ne gre na prehod)", async () => {
+    const { dir, token } = await nova();
+    await shraniKljucAsistentke({ provider: "nvidia", key: KLJUC }, token, dir);
+    await shraniOmniroute(token, { vklop: true, naslov: "http://127.0.0.1:20128/v1", klici: false, kljuc: "om-izmisljen-test-kljuc-0004" }, dir);
+    zahteve = [];
+    const r = await (await klicModelaProgramiranja(dir))(SPOROCILA, [], {});
+    assert.equal(r.ok, true, r.ok ? "" : r.sporocilo);
+    assert.deepEqual(gostitelji(), ["integrate.api.nvidia.com"]);
+  });
+
+  it("samodejni načrt za programiranje vsebuje NVIDIA, brezplačnih in nedovoljenih ponudnikov ne", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "gemini", model: "gemini-3-pro", key: "AIzaIzmisljenKljucGemini0005" }, token, dir);
+    await saveBrain({ provider: "openai", key: "sk-izmisljen-test-kljuc-0002" }, token, dir);
+    await shraniKljucAsistentke({ provider: "nvidia", key: KLJUC }, token, dir);
+    // ročna izbira pogovora izklopi samodejni načrt; brez nje (privzeto) NVIDIA tekmuje z ostalimi
+    assert.equal(await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true }), null);
+    await izberiModelPogovora({}, token, dir);
+    const n = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true });
+    assert.ok(n);
+    assert.deepEqual(n.red.map((k) => k.provider).sort(), ["gemini", "nvidia"]);
+    assert.ok(n.red.every((k) => !k.model.endsWith(":free")));
+  });
+
+  it("izrecna izbira, pogovor drugje: med shranjenimi modeli izbranega ponudnika se brezplačen ne vzame", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "gemini", model: "gemini-3-pro", key: "AIzaIzmisljenKljucGemini0005" }, token, dir);
+    await shraniKljucAsistentke({ provider: "openrouter", key: "sk-or-v1-izmisljen-test-kljuc-0006", model: "nvidia/nemotron-3-ultra-550b-a55b:free", soglasje: true }, token, dir);
+    await izberiModelPogovora({ provider: "gemini", model: "gemini-3-pro" }, token, dir);
+    await nastaviMozganeProgramiranja("openrouter", dir);
+    zahteve = [];
+    const r = await (await klicModelaProgramiranja(dir))(SPOROCILA, [], {});
+    assert.equal(r.ok, false);
+    assert.deepEqual(zahteve, []);
+  });
+
+  it("slepi pregled: samodejni načrt pošlje ponudniku zakrite skrivnosti (kot izrecna izbira)", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "gemini", model: "gemini-3-flash", key: "AIzaIzmisljenKljucGemini0005" }, token, dir);
+    await shraniKljucAsistentke({ provider: "nvidia", key: KLJUC }, token, dir);
+    await izberiModelPogovora({}, token, dir);
+    const skrivnost = [{ vloga: "uporabnik" as const, besedilo: "V .env je TOKEN=ghp_ABCDEFGHIJKLMNOPQRSTuvwx0123, popravi prijavo." }];
+    const km = await klicModelaProgramiranja(dir);
+    zahteve = [];
+    assert.equal((await km(skrivnost, [], {})).ok, true);
+    // drugi obrat iste naloge gre pripetemu modelu - tudi ta zakrit
+    assert.equal((await km([...skrivnost, { vloga: "asistent", besedilo: "Berem." }, ...skrivnost], [], {})).ok, true);
+    assert.deepEqual(gostitelji(), ["integrate.api.nvidia.com", "integrate.api.nvidia.com"]);
+    for (const z of zahteve) assert.equal(z.telo.includes("ghp_ABCD"), false);
+  });
+
+  it("CodeRabbit: cel krog klica orodja pri NVIDIA (definicija, izid prejšnjega klica, nov klic)", async () => {
+    await nova();
+    odgovor = { choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "call_n1", type: "function", function: { name: "beri", arguments: '{"pot":"src/a.ts"}' } }] }, finish_reason: "tool_calls" }] };
+    const orodja = [{ ime: "beri", opis: "Prebere datoteko.", parametri: { type: "object" as const, properties: { pot: { type: "string" } }, required: ["pot"] } }];
+    const r = await callProviderZOrodji(
+      { provider: "nvidia", model: "", key: KLJUC },
+      [
+        { vloga: "uporabnik", besedilo: "Preveri a.ts" },
+        { vloga: "asistent", klici: [{ id: "call_0", ime: "beri", argumenti: { pot: "src/b.ts" } }] },
+        { vloga: "orodje", id: "call_0", ime: "beri", rezultat: "vsebina b" },
+      ],
+      orodja,
+      { vsebinaKlica: false },
+    );
+    assert.equal(r.ok, true, r.ok ? "" : r.sporocilo);
+    assert.deepEqual(r.ok ? r.klici : null, [{ id: "call_n1", ime: "beri", argumenti: { pot: "src/a.ts" } }]);
+    assert.equal(new URL(zahteve[0].url).hostname, "integrate.api.nvidia.com");
+    const telo = JSON.parse(zahteve[0].telo) as { tools: Array<{ function: { name: string } }>; messages: Array<Record<string, unknown>>; stream: boolean };
+    assert.equal(telo.tools[0].function.name, "beri");
+    assert.equal(telo.stream, false);
+    const orodje = telo.messages.find((m) => m.role === "tool");
+    assert.equal(orodje?.tool_call_id, "call_0");
+    assert.equal((telo.messages.find((m) => m.role === "assistant")?.tool_calls as Array<{ id: string }>)[0].id, "call_0");
+  });
+
+  it("izbira NVIDIA brez shranjenega ključa NVIDIA: jasno sporočilo, nič v omrežje", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "gemini", model: "gemini-3-pro", key: "AIzaIzmisljenKljucGemini0005" }, token, dir);
+    await nastaviMozganeProgramiranja("nvidia", dir);
+    zahteve = [];
+    const r = await (await klicModelaProgramiranja(dir))(SPOROCILA, [], {});
+    assert.equal(r.ok, false);
+    assert.match(r.ok ? "" : r.sporocilo, /NVIDIA/);
+    assert.deepEqual(zahteve, []);
   });
 });
