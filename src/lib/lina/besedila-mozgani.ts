@@ -25,6 +25,8 @@ export const slM = {
   stikaloOpis:
     "Ponudnik brezplačnega modela lahko vaša sporočila uporabi za učenje. Velja samo za pogovor z asistentko, nikoli za klice. V računu OpenRouter morate vklopiti tudi Settings → Privacy → Enable free endpoints that may train on inputs.",
   modelAsistentke: "Model asistentke (OpenRouter)",
+  ponudnikKljuca: "Ponudnik ključa",
+  nvidiaOpis: "NVIDIA (build.nvidia.com) je samo za asistentko. Telefonska tajnica tega ključa ne uporablja.",
   racunBrezplacen: "Račun brez dobroimetja: na voljo so samo brezplačni modeli.",
   racunPlacljiv: "Račun z dobroimetjem: izberete lahko katerikoli model.",
   dnevno: "Brezplačni zahtevki danes: še {preostalo} od {meja}.",
@@ -54,6 +56,8 @@ export const enM: { [K in BesedaM]: string } = {
   stikaloOpis:
     "The provider of a free model may use your messages for training. Applies only to conversations with the assistant, never to calls. In your OpenRouter account you must also enable Settings → Privacy → Enable free endpoints that may train on inputs.",
   modelAsistentke: "Assistant model (OpenRouter)",
+  ponudnikKljuca: "Key provider",
+  nvidiaOpis: "NVIDIA (build.nvidia.com) is for the assistant only. The phone receptionist never uses this key.",
   racunBrezplacen: "Account without credit: only free models are available.",
   racunPlacljiv: "Account with credit: you can choose any model.",
   dnevno: "Free requests today: {preostalo} of {meja} left.",
@@ -81,6 +85,8 @@ export const deM: { [K in BesedaM]: string } = {
   stikaloOpis:
     "Der Anbieter eines kostenlosen Modells kann Ihre Nachrichten zum Training verwenden. Gilt nur für Gespräche mit der Assistentin, nie für Anrufe. Im OpenRouter-Konto müssen Sie auch Settings → Privacy → Enable free endpoints that may train on inputs aktivieren.",
   modelAsistentke: "Modell der Assistentin (OpenRouter)",
+  ponudnikKljuca: "Anbieter des Schlüssels",
+  nvidiaOpis: "NVIDIA (build.nvidia.com) ist nur für die Assistentin. Die Telefonsekretärin verwendet diesen Schlüssel nie.",
   racunBrezplacen: "Konto ohne Guthaben: nur kostenlose Modelle verfügbar.",
   racunPlacljiv: "Konto mit Guthaben: Sie können jedes Modell wählen.",
   dnevno: "Kostenlose Anfragen heute: noch {preostalo} von {meja}.",
@@ -108,6 +114,8 @@ export const esM: { [K in BesedaM]: string } = {
   stikaloOpis:
     "El proveedor de un modelo gratuito puede usar sus mensajes para entrenamiento. Solo para conversaciones con la asistente, nunca para llamadas. En su cuenta de OpenRouter también debe activar Settings → Privacy → Enable free endpoints that may train on inputs.",
   modelAsistentke: "Modelo de la asistente (OpenRouter)",
+  ponudnikKljuca: "Proveedor de la clave",
+  nvidiaOpis: "NVIDIA (build.nvidia.com) es solo para la asistente. La recepcionista telefónica nunca usa esta clave.",
   racunBrezplacen: "Cuenta sin saldo: solo hay modelos gratuitos.",
   racunPlacljiv: "Cuenta con saldo: puede elegir cualquier modelo.",
   dnevno: "Solicitudes gratuitas hoy: quedan {preostalo} de {meja}.",
@@ -135,6 +143,8 @@ export const frM: { [K in BesedaM]: string } = {
   stikaloOpis:
     "Le fournisseur d'un modèle gratuit peut utiliser vos messages pour l'entraînement. Uniquement pour les conversations avec l'assistante, jamais pour les appels. Dans votre compte OpenRouter, vous devez aussi activer Settings → Privacy → Enable free endpoints that may train on inputs.",
   modelAsistentke: "Modèle de l'assistante (OpenRouter)",
+  ponudnikKljuca: "Fournisseur de la clé",
+  nvidiaOpis: "NVIDIA (build.nvidia.com) sert uniquement à l'assistante. La secrétaire téléphonique n'utilise jamais cette clé.",
   racunBrezplacen: "Compte sans crédit : seuls les modèles gratuits sont disponibles.",
   racunPlacljiv: "Compte avec crédit : vous pouvez choisir n'importe quel modèle.",
   dnevno: "Requêtes gratuites aujourd'hui : encore {preostalo} sur {meja}.",
@@ -162,6 +172,8 @@ export const itM: { [K in BesedaM]: string } = {
   stikaloOpis:
     "Il fornitore di un modello gratuito può usare i tuoi messaggi per l'addestramento. Vale solo per le conversazioni con l'assistente, mai per le chiamate. Nel tuo account OpenRouter devi attivare anche Settings → Privacy → Enable free endpoints that may train on inputs.",
   modelAsistentke: "Modello dell'assistente (OpenRouter)",
+  ponudnikKljuca: "Fornitore della chiave",
+  nvidiaOpis: "NVIDIA (build.nvidia.com) è solo per l'assistente. La segretaria telefonica non usa mai questa chiave.",
   racunBrezplacen: "Account senza credito: solo modelli gratuiti disponibili.",
   racunPlacljiv: "Account con credito: puoi scegliere qualsiasi modello.",
   dnevno: "Richieste gratuite oggi: ne restano {preostalo} su {meja}.",

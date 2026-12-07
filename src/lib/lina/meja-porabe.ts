@@ -23,7 +23,7 @@ export const PRIVZETA_MEJA_PORABE: NastavitveMejePorabe = { vklop: false, dnevna
 const NAJVEC_DNI = 62;
 const NAJVEC_DNI_NALAGANJE = 400;
 const NAJVEC_ODOBRITEV = 100;
-const PONUDNIKI: ReadonlySet<string> = new Set<BrainProvider>(["gemini", "vertex", "openai", "claude", "grok", "openrouter", "omniroute", "custom"]);
+const PONUDNIKI: ReadonlySet<string> = new Set<BrainProvider>(["gemini", "vertex", "openai", "claude", "grok", "openrouter", "omniroute", "nvidia", "custom"]);
 const DAN = /^\d{4}-\d{2}-\d{2}$/;
 /** Pravi koledarski dan (2026-02-30 ali 9999-99-99 ne). */
 function jeDan(v: string): boolean {

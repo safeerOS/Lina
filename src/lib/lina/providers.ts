@@ -10,7 +10,7 @@ import {
   type Kategorija,
 } from "./izhodni-filter.ts";
 import { zapisiDnevnikFiltra } from "./izhodni-filter.server.ts";
-import { BREZPLACNI_PODATEK_TRETJIH, BREZPLACNI_SAMO_ASISTENTKA, DEFAULT_BRAIN_MODELS, DEFAULT_VERTEX_LOCATION, IME_PONUDNIKA, jeBrezplacenModel, jeTocnoBrezplacen, type BrainProvider } from "./types.ts";
+import { BREZPLACNI_PODATEK_TRETJIH, BREZPLACNI_SAMO_ASISTENTKA, NVIDIA_SAMO_ASISTENTKA, DEFAULT_BRAIN_MODELS, DEFAULT_VERTEX_LOCATION, IME_PONUDNIKA, jeBrezplacenModel, jeTocnoBrezplacen, type BrainProvider } from "./types.ts";
 import { zabeleziOdgovor } from "./meritve.server.ts";
 import { topliFetch } from "./povezave.server.ts";
 import { naslovKlica, OMNIROUTE_PRIVZETI_NASLOV, smePrekPrehoda, veljavenNaslovOmniroute, veljavenNaslovPrehoda, type PrehodNastavitve } from "./omniroute.ts";
@@ -332,6 +332,14 @@ async function klicPrekPrehoda(input: ProviderCall): Promise<{ text: string } | 
   }
 }
 
+const NVIDIA_GOSTITELJ = "integrate.api.nvidia.com";
+const NVIDIA_NASLOV = `https://${NVIDIA_GOSTITELJ}/v1/chat/completions`;
+/** Kljuc NVIDIA gre samo k NVIDIA in noben drug kljuc ne gre tja (zgresena veja v verigi ponudnikov ne sme poslati kljuca drugam). */
+const NVIDIA_SAMO_SVOJ_GOSTITELJ = "Ključ NVIDIA sme samo na integrate.api.nvidia.com.";
+/** Naslov, ki ga vpise lastnik (lasten streznik, OmniRoute), ni vgrajena veriga: tam odloca lastnik, kot pred NVIDIA. */
+const jeTujGostiteljNvidia = (p: BrainProvider, gostitelj: string): boolean =>
+  p === "nvidia" ? gostitelj !== NVIDIA_GOSTITELJ : p !== "custom" && p !== "omniroute" && gostitelj === NVIDIA_GOSTITELJ;
+
 function cleanModel(model: string, provider: BrainProvider): string {
   const value = model.trim().slice(0, 80);
   return value || DEFAULT_BRAIN_MODELS[provider];
@@ -416,7 +424,7 @@ export function providerRequest(input: ProviderCall): { url: string; init: Reque
     headers.authorization = `Bearer ${input.key}`;
     headers["x-goog-user-project"] = project;
     body = geminiBody(input, text, model);
-  } else if (input.provider === "openai" || input.provider === "grok" || input.provider === "openrouter" || input.provider === "omniroute") {
+  } else if (input.provider === "openai" || input.provider === "grok" || input.provider === "openrouter" || input.provider === "omniroute" || input.provider === "nvidia") {
     const omniroute = input.provider === "omniroute" ? veljavenNaslovOmniroute(input.naslov ?? OMNIROUTE_PRIVZETI_NASLOV) : null;
     if (input.provider === "omniroute" && !omniroute) throw new Error("Naslov OmniRoute ni veljaven: http samo za 127.0.0.1 ali localhost, sicer https.");
     url = omniroute
@@ -425,7 +433,9 @@ export function providerRequest(input: ProviderCall): { url: string; init: Reque
         ? "https://api.openai.com/v1/chat/completions"
         : input.provider === "openrouter"
           ? "https://openrouter.ai/api/v1/chat/completions"
-          : "https://api.x.ai/v1/chat/completions";
+          : input.provider === "nvidia"
+            ? NVIDIA_NASLOV
+            : "https://api.x.ai/v1/chat/completions";
     headers.authorization = `Bearer ${input.key}`;
     // Neobvezna oznaka aplikacije pri OpenRouter (brez osebnih podatkov in brez naslova uporabnika).
     if (input.provider === "openrouter") headers["X-Title"] = "Lina";
@@ -450,6 +460,7 @@ export function providerRequest(input: ProviderCall): { url: string; init: Reque
       temperature: 0,
       messages,
       ...(input.provider === "openrouter" && !smeBrezDeny(input, model) ? { provider: { data_collection: "deny" } } : {}),
+      ...(input.provider === "nvidia" ? { stream: false } : {}),
     };
   } else {
     url = "https://api.anthropic.com/v1/messages";
@@ -484,6 +495,7 @@ export function providerRequest(input: ProviderCall): { url: string; init: Reque
   if (input.provider === "openrouter" && parsed.hostname !== "openrouter.ai") {
     throw new Error("OpenRouter sme klicati samo openrouter.ai.");
   }
+  if (jeTujGostiteljNvidia(input.provider, parsed.hostname)) throw new Error(NVIDIA_SAMO_SVOJ_GOSTITELJ);
   if (input.provider === "vertex" && parsed.hostname !== "aiplatform.googleapis.com") {
     throw new Error("Vertex sme klicati samo aiplatform.googleapis.com.");
   }
@@ -618,6 +630,7 @@ async function zagotoviLokalneVRoku(naslov: string | undefined, rokMs: number): 
 
 export async function callProvider(input: ProviderCall): Promise<RezultatPonudnika> {
   const modelKlica = cleanModel(input.model, input.provider);
+  if (input.provider === "nvidia" && (input.vsebinaKlica !== false || input.audio)) return { ok: false, sporocilo: NVIDIA_SAMO_ASISTENTKA };
   // B3 (lastnik 24. 11. 2026): brezplacen model (lahko uci na pozivih) nikoli ne dobi vsebine klica, ne glede na ponudnika ali prehod.
   if (jeBrezplacenModel(modelKlica) && (input.vsebinaKlica !== false || input.audio)) {
     return { ok: false, sporocilo: BREZPLACNI_SAMO_ASISTENTKA };
@@ -829,6 +842,7 @@ export function pozabiZamenjaveModelov(): void {
 export async function preizkusiModel(input: ProviderCall): Promise<RezultatPonudnika> {
   if (input.provider === "custom") return { ok: false, sporocilo: "Lasten strežnik nima samodejne izbire modela." };
   const modelKlica = cleanModel(input.model, input.provider);
+  if (input.provider === "nvidia" && (input.vsebinaKlica !== false || input.audio)) return { ok: false, sporocilo: NVIDIA_SAMO_ASISTENTKA };
   if (jeBrezplacenModel(modelKlica) && (input.vsebinaKlica !== false || input.audio)) {
     return { ok: false, sporocilo: BREZPLACNI_SAMO_ASISTENTKA };
   }
@@ -1291,6 +1305,7 @@ export function providerRequestZOrodji(
     ponudnik.provider === "grok" ||
     ponudnik.provider === "openrouter" ||
     ponudnik.provider === "omniroute" ||
+    ponudnik.provider === "nvidia" ||
     ponudnik.provider === "custom"
   ) {
     if (ponudnik.provider === "custom") {
@@ -1309,7 +1324,9 @@ export function providerRequestZOrodji(
           ? "https://api.openai.com/v1/chat/completions"
           : ponudnik.provider === "openrouter"
             ? "https://openrouter.ai/api/v1/chat/completions"
-            : "https://api.x.ai/v1/chat/completions";
+            : ponudnik.provider === "nvidia"
+              ? NVIDIA_NASLOV
+              : "https://api.x.ai/v1/chat/completions";
       headers.authorization = `Bearer ${ponudnik.key}`;
       if (ponudnik.provider === "openrouter") headers["X-Title"] = "Lina";
     }
@@ -1328,6 +1345,7 @@ export function providerRequestZOrodji(
           }
         : {}),
       ...(ponudnik.provider === "openrouter" ? { provider: { data_collection: "deny" } } : {}),
+      ...(ponudnik.provider === "nvidia" ? { stream: false } : {}),
     };
   } else {
     url = "https://api.anthropic.com/v1/messages";
@@ -1366,6 +1384,7 @@ export function providerRequestZOrodji(
   if (ponudnik.provider === "openrouter" && parsed.hostname !== "openrouter.ai") {
     throw new Error("OpenRouter sme klicati samo openrouter.ai.");
   }
+  if (jeTujGostiteljNvidia(ponudnik.provider, parsed.hostname)) throw new Error(NVIDIA_SAMO_SVOJ_GOSTITELJ);
   if (ponudnik.provider === "vertex" && parsed.hostname !== "aiplatform.googleapis.com") {
     throw new Error("Vertex sme klicati samo aiplatform.googleapis.com.");
   }
@@ -1579,6 +1598,7 @@ export async function callProviderZOrodji(
 
   const model = cleanModel(ponudnik.model, ponudnik.provider);
   const vsebinaKlica = moznosti.vsebinaKlica === true;
+  if (ponudnik.provider === "nvidia" && vsebinaKlica) return { ok: false, sporocilo: NVIDIA_SAMO_ASISTENTKA };
   if (jeBrezplacenModel(model) && vsebinaKlica) {
     return { ok: false, sporocilo: BREZPLACNI_SAMO_ASISTENTKA };
   }

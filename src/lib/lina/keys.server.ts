@@ -20,9 +20,11 @@ import {
   type BrainProvider,
   type BrainPublic,
   type ShranjenPonudnik,
+  NVIDIA_SAMO_ASISTENTKA,
+  IME_PONUDNIKA,
 } from "./types.ts";
 
-const PROVIDERS = new Set<BrainProvider>(["gemini", "openai", "claude", "grok", "vertex", "openrouter", "omniroute", "custom"]);
+const PROVIDERS = new Set<BrainProvider>(["gemini", "openai", "claude", "grok", "vertex", "openrouter", "omniroute", "nvidia", "custom"]);
 
 type KeyFile = {
   provider: BrainProvider;
@@ -283,7 +285,7 @@ type PonudnikiFile = {
 const PONUDNIKI_DATOTEKA = "ponudniki.json";
 const NAJVEC_MODELOV = 12;
 const VELJAVEN_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,79}$/;
-const RED_PONUDNIKOV: BrainProvider[] = ["gemini", "vertex", "openai", "claude", "grok", "openrouter", "omniroute", "custom"];
+const RED_PONUDNIKOV: BrainProvider[] = ["gemini", "vertex", "openai", "claude", "grok", "openrouter", "omniroute", "nvidia", "custom"];
 
 function skrivnostZapisa(provider: BrainProvider, zapis: PonudnikZapis, kljuc: Buffer): string | null {
   return decrypt({ provider, model: zapis.model, iv: zapis.iv, tag: zapis.tag, ciphertext: zapis.ciphertext }, kljuc);
@@ -487,7 +489,7 @@ export async function kljucLastnika(
 ): Promise<{ provider: BrainProvider; model: string; key: string } | null> {
   const root = resolveDataDir(dir);
   const saved = await readFileState(root);
-  if (!saved || !isProvider(saved.provider) || saved.provider === "vertex" || saved.provider === "custom") return null;
+  if (!saved || !isProvider(saved.provider) || saved.provider === "vertex" || saved.provider === "custom" || saved.provider === "nvidia") return null;
   if (saved.provider === "omniroute" && saved.klici !== true) return null;
   const key = decrypt(saved, await masterKey(root));
   if (!key) return null;
@@ -528,7 +530,7 @@ async function readBrainOsnova(root: string): Promise<BrainPublic> {
     const lokalni = await lokalniZaKlice(root, { naslov: saved.naslov });
     return lokalni ? { provider: "custom", model: lokalni.model, nastavljen: true, namig: null, projekt: null, lokacija: null } : emptyBrain();
   }
-  if (!saved || !isProvider(saved.provider)) return emptyBrain();
+  if (!saved || !isProvider(saved.provider) || saved.provider === "nvidia") return emptyBrain();
   if (saved.provider === "omniroute" && saved.klici !== true) return emptyBrain();
   if (saved.provider === "vertex") return publicVertex(saved);
   const secret = decrypt(saved, await masterKey(root));
@@ -573,6 +575,8 @@ export async function saveBrain(
   const provider = parseProvider(input.provider);
   // Lastnik 21. 11. 2026: lasten streznik je samo za pogovor; kljuci.json (mozgani za klice) ga ne sme vsebovati.
   if (provider === "custom") throw new Error("Lasten strežnik se nastavi v svojem razdelku (samo za pogovor).");
+  // Lastnik 7. 12. 2026: NVIDIA nikoli v kljuci.json (mozgani za klice).
+  if (provider === "nvidia") throw new Error(NVIDIA_SAMO_ASISTENTKA);
   const rocni = typeof input.model === "string" && input.model.trim() ? input.model.trim().slice(0, 80) : "";
   // Samodejno samo, ce uporabnik modela ni vpisal sam (Napredno); saveBrain brez zastavice ostane brez omrezja.
   const samodejno = input.samodejno === true && !rocni;
@@ -845,7 +849,8 @@ export async function uporabiSlote(spremembe: Partial<Record<PonudnikKljuca, { p
 /** Rezerva, če lastnik ključa ni vpisal. Vrednosti ne zapisuje. Vertex nima ključa v okolju. */
 export function envKey(provider: BrainProvider): string | null {
   // OmniRoute nikoli iz okolja (B9: samo izrecna izbira lastnika).
-  if (provider === "vertex" || provider === "custom" || provider === "omniroute") return null;
+  // NVIDIA: samo kljuc, ki ga lastnik shrani za asistentko (brez te vrstice bi veriga spodaj vrnila kljuc xAI).
+  if (provider === "vertex" || provider === "custom" || provider === "omniroute" || provider === "nvidia") return null;
   const value =
     provider === "gemini"
       ? process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY
@@ -868,6 +873,8 @@ export async function activeBrain(
   // NALOGA-77 (lastnik 29. 11. 2026): custom za klice samo, ce je naslov uporabnikova naprava (moje-naprave.server.ts);
   // sicer brez mozganov za klice, nikoli ponudnik iz okolja.
   if (saved && isProvider(saved.provider) && saved.provider === "custom") return lokalniZaKlice(root, { naslov: saved.naslov });
+  // NVIDIA nikoli za klice, tudi ce je zapis v kljuci.json vpisan mimo saveBrain; nikoli drug ponudnik iz okolja.
+  if (saved?.provider === "nvidia") return null;
   // OmniRoute za klice samo z izrecno izbiro (klici: true) in veljavnim naslovom; sicer brez mozganov (ne drug ponudnik).
   if (saved && saved.provider === "omniroute") {
     const naslov = veljavenNaslovOmniroute(saved.naslov);
@@ -964,7 +971,12 @@ export async function checkBrain(
     if (!r.ok) return { ok: false, sporocilo: r.vzrok === "model" ? razlogVzroka(provider, "model") : r.sporocilo };
     return { ok: true, sporocilo: "OmniRoute deluje." };
   }
-  const stored = saved && saved.provider === provider ? decrypt(saved, await masterKey(root)) : null;
+  const zapisNvidia = provider === "nvidia" ? (await preberiPonudnike(root)).ponudniki.nvidia : undefined;
+  const stored = zapisNvidia
+    ? skrivnostZapisa("nvidia", zapisNvidia, await masterKey(root))
+    : saved && saved.provider === provider
+      ? decrypt(saved, await masterKey(root))
+      : null;
   const key = typed || stored || envKey(provider);
   if (!key) return { ok: false, sporocilo: "Ključ ni nastavljen." };
   const result = prazenJeOdziv(
@@ -976,6 +988,8 @@ export async function checkBrain(
       maxTokens: 8,
       // Preverba ne zamenja shranjenega modela; vzrok pove razumljivo (model, kljuc, dobroimetje, omejitev).
       brezZamenjave: true,
+      // NVIDIA: brez vsebine klica in naravnost k ponudniku (prek prehoda bi preverba uspela, ne da bi kljuc sploh videl NVIDIA)
+      ...(provider === "nvidia" ? { vsebinaKlica: false, prehod: { vklop: false, naslov: "", klici: false, kljuc: "" } } : {}),
     }),
   );
   // Samo »model ni na voljo« dobi novo besedilo; ostala sporocila (in podrobna OpenRouter) ostanejo kot prej.
@@ -1290,8 +1304,15 @@ export async function odstraniLastniStreznik(token: string | null, dir?: string)
   });
 }
 
-// ---- Kljuc OpenRouter SAMO za asistentko (lastnik 24. 11. 2026, naloga C) ---------------------------------------------------------
+// ---- Kljuc OpenRouter ali NVIDIA SAMO za asistentko (lastnik 24. 11. 2026, naloga C; NVIDIA 7. 12. 2026) ---------------------------------------------------------
 // Zapis je samo v ponudniki.json z oznako samoAsistentka, nikoli v kljuci.json: ponudnik za klice ostane, kot ga je izbral uporabnik.
+
+/** Ponudnika s kljucem samo za asistentko; brez izbire OpenRouter (kot pred NVIDIA). */
+function ponudnikAsistentke(v: unknown): "openrouter" | "nvidia" {
+  if (v === undefined || v === null || v === "openrouter") return "openrouter";
+  if (v === "nvidia") return "nvidia";
+  throw new Error("Izberite ponudnika.");
+}
 
 export const SOGLASJE_BREZPLACNI = "Za brezplačne modele potrdite obvestilo (ponudnik lahko sporočila uporabi za učenje).";
 
@@ -1301,34 +1322,38 @@ export const SOGLASJE_BREZPLACNI = "Za brezplačne modele potrdite obvestilo (po
  * potrditev vklopi stikalo brezplacnih modelov (B1). Placljiv model deluje tudi brez potrditve, vedno z deny.
  */
 export async function shraniKljucAsistentke(
-  input: { key?: unknown; model?: unknown; soglasje?: unknown },
+  input: { key?: unknown; model?: unknown; soglasje?: unknown; provider?: unknown },
   token: string | null,
   dir?: string,
 ): Promise<BrainPublic> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
+  const p = ponudnikAsistentke(input.provider);
   return zaporedno(root, async () => {
-    const model = typeof input.model === "string" && input.model.trim() ? input.model.trim().slice(0, 80) : PRIVZETI_BREZPLACNI;
+    const model = typeof input.model === "string" && input.model.trim() ? input.model.trim().slice(0, 80) : p === "nvidia" ? DEFAULT_BRAIN_MODELS.nvidia : PRIVZETI_BREZPLACNI;
     if (!VELJAVEN_MODEL.test(model)) throw new Error("Ime modela ni veljavno.");
+    // stikalo brezplacnih velja samo za OpenRouter: model :free bi pri NVIDIA ostal brez odgovora
+    if (p === "nvidia" && jeBrezplacenModel(model)) throw new Error("Za NVIDIA izberite model brez oznake :free.");
     const trenutno = await preberiPonudnike(root);
-    const prejsnji = trenutno.ponudniki.openrouter;
+    const prejsnji = trenutno.ponudniki[p];
     const typed = typeof input.key === "string" ? input.key.trim() : "";
     if (typed && (typed.length < 8 || typed.length > 400)) throw new Error("Ključ mora imeti med 8 in 400 znakov.");
     // Prazno polje: ze shranjen kljuc OpenRouter (asistentke ali, ce ga ni, klicev) - uporabnik z obstojecim kljucem ga ne vpisuje znova.
     // kljuci.json se ne spremeni; zapis za asistentko dobi svojo kopijo (samoAsistentka), klici ostanejo na svojem.
     const zaKlice = await readFileState(root);
     const previous =
-      (prejsnji ? skrivnostZapisa("openrouter", prejsnji, await masterKey(root)) : null) ??
-      (zaKlice?.provider === "openrouter" ? decrypt(zaKlice, await masterKey(root)) : null);
+      (prejsnji ? skrivnostZapisa(p, prejsnji, await masterKey(root)) : null) ??
+      (p === "openrouter" && zaKlice?.provider === "openrouter" ? decrypt(zaKlice, await masterKey(root)) : null);
     const secret = typed || previous;
-    if (!secret) throw new Error("Vpišite ključ OpenRouter.");
-    const soglasje = input.soglasje === true;
+    if (!secret) throw new Error(`Vpišite ključ ${IME_PONUDNIKA[p]}.`);
+    // soglasje velja samo za brezplacne modele OpenRouter (slepi pregled: skrito polje vmesnika ga ne sme vklopiti ob kljucu NVIDIA)
+    const soglasje = p === "openrouter" && input.soglasje === true;
     if (jeBrezplacenModel(model) && !soglasje && !trenutno.brezplacniModeli) throw new Error(SOGLASJE_BREZPLACNI);
-    await vpisiPonudnika(root, "openrouter", { model, samoAsistentka: true, ...encrypt(secret, await masterKey(root)) });
+    await vpisiPonudnika(root, p, { model, samoAsistentka: true, ...encrypt(secret, await masterKey(root)) });
     const po = await preberiPonudnike(root);
     await zapisiPonudnike(root, {
       ponudniki: po.ponudniki,
-      pogovor: { provider: "openrouter", model },
+      pogovor: { provider: p, model },
       brezplacniModeli: soglasje || po.brezplacniModeli,
     });
     return readBrain(token, dir);
@@ -1336,14 +1361,15 @@ export async function shraniKljucAsistentke(
 }
 
 /** A3, C2: odstranitev kljuca za asistentko vrne asistentko na privzeto (isti kot klici). Klicev ne spremeni. */
-export async function odstraniKljucAsistentke(token: string | null, dir?: string): Promise<BrainPublic> {
+export async function odstraniKljucAsistentke(token: string | null, dir?: string, ponudnik?: unknown): Promise<BrainPublic> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
+  const p = ponudnikAsistentke(ponudnik);
   return zaporedno(root, async () => {
     const trenutno = await preberiPonudnike(root);
-    if (trenutno.ponudniki.openrouter?.samoAsistentka) {
-      const { openrouter: _asistentka, ...drugi } = trenutno.ponudniki;
-      await zapisiPonudnike(root, { ponudniki: drugi, pogovor: trenutno.pogovor?.provider === "openrouter" ? null : trenutno.pogovor });
+    if (trenutno.ponudniki[p]?.samoAsistentka) {
+      const { [p]: _asistentka, ...drugi } = trenutno.ponudniki;
+      await zapisiPonudnike(root, { ponudniki: drugi, pogovor: trenutno.pogovor?.provider === p ? null : trenutno.pogovor });
     }
     return readBrain(token, dir);
   });
@@ -1370,7 +1396,9 @@ export async function preveriAsistentko(token: string | null, dir?: string): Pro
     const stanje = await preberiPonudnike(root);
     return { ok: false, sporocilo: stanje.pogovor ? await razlogBrezAsistentke(root) : "Ključ ni nastavljen." };
   }
-  const result = prazenJeOdziv(await callProvider({ ...brain, text: "Odgovori samo z besedo: da.", maxTokens: 8, vsebinaKlica: false, timeoutMs: 20_000 }));
+  // NVIDIA naravnost k ponudniku: prek prehoda bi preverba uspela, ne da bi kljuc sploh videl NVIDIA.
+  const brezPrehoda = brain.provider === "nvidia" ? { prehod: { vklop: false, naslov: "", klici: false, kljuc: "" } } : {};
+  const result = prazenJeOdziv(await callProvider({ ...brain, ...brezPrehoda, text: "Odgovori samo z besedo: da.", maxTokens: 8, vsebinaKlica: false, timeoutMs: 20_000 }));
   if (!result.ok) return { ok: false, sporocilo: hideSecret(result.sporocilo, brain.key) };
   return { ok: true, sporocilo: `Asistentka deluje (${brain.model}).`, ...(result.povratek ? { opozorilo: result.povratek } : {}) };
 }

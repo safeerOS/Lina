@@ -266,7 +266,7 @@ export const izberiModelFn = createServerFn({ method: "POST" })
 
 /** Kljuc OpenRouter samo za asistentko (lastnik 24. 11. 2026, naloga C): nikoli v kljuci.json (klici). */
 export const shraniKljucAsistentkeFn = createServerFn({ method: "POST" })
-  .validator((data: { key?: unknown; model?: unknown; soglasje?: unknown }) => data)
+  .validator((data: { key?: unknown; model?: unknown; soglasje?: unknown; provider?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
@@ -275,13 +275,15 @@ export const shraniKljucAsistentkeFn = createServerFn({ method: "POST" })
     return izid;
   });
 
-export const odstraniKljucAsistentkeFn = createServerFn({ method: "POST" }).handler(async () => {
-  noStore();
-  clearLegacyCookie();
-  const izid = await odstraniKljucAsistentke(await sessionToken());
-  await zabeleziKljuce();
-  return izid;
-});
+export const odstraniKljucAsistentkeFn = createServerFn({ method: "POST" })
+  .validator((data: { provider?: unknown } | undefined) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const izid = await odstraniKljucAsistentke(await sessionToken(), undefined, data.provider);
+    await zabeleziKljuce();
+    return izid;
+  });
 
 /**
  * NALOGA-35 (slepi pregled S2): sprememba kljuca v Mozganih dobi cas TAKRAT (ne ob naslednji izmenjavi s telefonom), sicer bi starejsa

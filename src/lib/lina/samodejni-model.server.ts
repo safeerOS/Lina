@@ -26,6 +26,8 @@ const DRUZINA: Record<Exclude<BrainProvider, "custom">, RegExp> = {
   openrouter: /^(openai\/gpt-|anthropic\/claude-|google\/gemini-)/,
   // OmniRoute: modeli so imena prehoda (npr. kr/claude-sonnet); vrstni red doloci seznam prehoda.
   omniroute: /./,
+  // NVIDIA: seznam ima tudi vdelave, varnostne in PII modele; brez druzine = samo priporoceni (types.ts).
+  nvidia: /^$/,
 };
 /** Modeli, ki niso za besedilni pogovor (glas, slika, iskanje, vdelave ...). */
 export const NI_ZA_POGOVOR = /(audio|realtime|transcribe|tts|image|imagine|search|embedding|live|voice|vision|instruct|codex|native)/i;
@@ -43,6 +45,8 @@ export function zahtevaSeznama(provider: BrainProvider, key: string, naslov?: st
   if (provider === "grok") return { url: "https://api.x.ai/v1/models", headers: { authorization: `Bearer ${key}` } };
   // Javni seznam OpenRouter: kljuca ne posljemo (ni potreben).
   if (provider === "openrouter") return { url: "https://openrouter.ai/api/v1/models", headers: {} };
+  // Javni seznam NVIDIA (izmerjeno 7. 12. 2026: 200 brez kljuca): kljuca ne posljemo.
+  if (provider === "nvidia") return { url: "https://integrate.api.nvidia.com/v1/models", headers: {} };
   if (provider === "gemini") return { url: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", headers: { "x-goog-api-key": key } };
   return null;
 }

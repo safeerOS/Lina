@@ -9,7 +9,7 @@ import {
   shraniKljucAsistentkeFn,
   stanjeOpenRouterFn,
 } from "@/lib/lina/functions.ts";
-import { IME_PONUDNIKA, jeBrezplacenModel, PREDLOGI_BREZPLACNIH, PRIVZETI_BREZPLACNI, type BrainPublic } from "@/lib/lina/types.ts";
+import { DEFAULT_BRAIN_MODELS, IME_PONUDNIKA, jeBrezplacenModel, PREDLOGI_BREZPLACNIH, PRIPOROCENI_MODELI, PRIVZETI_BREZPLACNI, type BrainPublic } from "@/lib/lina/types.ts";
 
 /**
  * Model za asistentko (lastnik 24. 11. 2026, A1, A6, B5, C1-C4, C8): locen od modela za klice (razdelek Mozgani). Z enim ponudnikom
@@ -36,15 +36,24 @@ export function ModelAsistentke({
   onBusy: (busy: boolean) => void;
 }) {
   const [kljuc, setKljuc] = useState("");
-  const [model, setModel] = useState<string>(PRIVZETI_BREZPLACNI);
+  const kljuciAsistentke = (brain.shranjeni ?? []).filter((p) => (p.provider === "openrouter" || p.provider === "nvidia") && p.samoAsistentka);
+  // Kdor ima samo kljuc NVIDIA, ga vidi takoj (gumb Odstrani, namig kljuca), ne sele po preklopu izbire.
+  const [ponudnik, setPonudnik] = useState<"openrouter" | "nvidia">(() =>
+    kljuciAsistentke.length > 0 && kljuciAsistentke.every((p) => p.provider === "nvidia") ? "nvidia" : "openrouter",
+  );
+  const nvidia = ponudnik === "nvidia";
+  // Besedila polj imenujejo OpenRouter; pri NVIDIA zamenjamo samo ime ponudnika (enako v vseh jezikih).
+  const zaPonudnika = (b: string) => (nvidia ? b.replace("OpenRouter", "NVIDIA") : b);
+  const [model, setModel] = useState<string>(nvidia ? DEFAULT_BRAIN_MODELS.nvidia : PRIVZETI_BREZPLACNI);
   const [soglasje, setSoglasje] = useState(false);
   const [stanje, setStanje] = useState<Stanje | null>(null);
   const [sporocilo, setSporocilo] = useState("");
   const shranjeni = brain.shranjeni ?? [];
-  const asistentka = shranjeni.find((p) => p.provider === "openrouter" && p.samoAsistentka);
+  const asistentka = shranjeni.find((p) => p.provider === ponudnik && p.samoAsistentka);
   const brezplacni = brain.brezplacniModeli === true;
   // A6 izjema: edini ponudnik je kljuc asistentke ali je v kljuci.json brezplacen model - klici nimajo modela.
-  const kliciBrezModela = brain.provider === null ? Boolean(asistentka) : jeBrezplacenModel(brain.model);
+  // Opozorilo govori o modelih :free, zato samo ob kljucu OpenRouter (neodvisno od izbire v seznamu).
+  const kliciBrezModela = brain.provider === null ? kljuciAsistentke.some((p) => p.provider === "openrouter") : jeBrezplacenModel(brain.model);
 
   async function izvedi(delo: () => Promise<void>) {
     onBusy(true);
@@ -67,10 +76,10 @@ export function ModelAsistentke({
 
   const shrani = () =>
     izvedi(async () => {
-      onBrain(await shraniKljucAsistentkeFn({ data: { key: kljuc, model, soglasje } }));
+      onBrain(await shraniKljucAsistentkeFn({ data: { key: kljuc, model, soglasje, provider: ponudnik } }));
       setKljuc("");
       setSporocilo(tM("shranjeno"));
-      setStanje(await stanjeOpenRouterFn());
+      if (!nvidia) setStanje(await stanjeOpenRouterFn());
     });
 
   return (
@@ -113,21 +122,42 @@ export function ModelAsistentke({
       </Podrazdelek>
 
       <Podrazdelek naslov={tM("kljucAsistentke")} opis={tM("kljucAsistentkeOpis")} id="asist-kljuc">
+        <label className={`${OZNAKA_POLJA} mb-4`} htmlFor="ponudnik-kljuca-asistentke">
+          {tM("ponudnikKljuca")}
+          <select
+            id="ponudnik-kljuca-asistentke"
+            className={POLJE}
+            disabled={busy}
+            value={ponudnik}
+            onChange={(e) => {
+              const p = e.target.value === "nvidia" ? "nvidia" : "openrouter";
+              setPonudnik(p);
+              setKljuc("");
+              setSoglasje(false);
+              setStanje(null);
+              setModel(p === "nvidia" ? DEFAULT_BRAIN_MODELS.nvidia : PRIVZETI_BREZPLACNI);
+            }}
+          >
+            <option value="openrouter">{IME_PONUDNIKA.openrouter}</option>
+            <option value="nvidia">{IME_PONUDNIKA.nvidia}</option>
+          </select>
+        </label>
+        {nvidia ? <p className={`${NAMIG} mb-4`}>{tM("nvidiaOpis")}</p> : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className={OZNAKA_POLJA} htmlFor="kljuc-asistentke">
-            {tM("kljucAsistentke")}
+            {zaPonudnika(tM("kljucAsistentke"))}
             <input
               id="kljuc-asistentke"
               type="password"
               autoComplete="off"
               value={kljuc}
-              placeholder={asistentka?.namig ? `…${asistentka.namig}` : "sk-or-…"}
+              placeholder={asistentka?.namig ? `…${asistentka.namig}` : nvidia ? "nvapi-…" : "sk-or-…"}
               onChange={(e) => setKljuc(e.target.value)}
               className={POLJE}
             />
           </label>
           <label className={OZNAKA_POLJA} htmlFor="model-or-asistentke">
-            {tM("modelAsistentke")}
+            {zaPonudnika(tM("modelAsistentke"))}
             <input
               id="model-or-asistentke"
               list="modeli-or-asistentke"
@@ -137,13 +167,13 @@ export function ModelAsistentke({
               className={POLJE}
             />
             <datalist id="modeli-or-asistentke">
-              {(stanje?.modeli.length ? stanje.modeli : [...PREDLOGI_BREZPLACNIH]).map((m) => (
+              {(nvidia ? [...PRIPOROCENI_MODELI.nvidia] : stanje?.modeli.length ? stanje.modeli : [...PREDLOGI_BREZPLACNIH]).map((m) => (
                 <option key={m} value={m} />
               ))}
             </datalist>
           </label>
         </div>
-        {!brezplacni ? (
+        {!brezplacni && !nvidia ? (
           <label className="mt-4 flex items-start gap-3 text-sm" htmlFor="soglasje-brezplacni">
             <input
               id="soglasje-brezplacni"
@@ -178,16 +208,18 @@ export function ModelAsistentke({
           </button>
           {asistentka ? (
             <>
-              <button type="button" className={GUMB_OBROBA} disabled={busy} onClick={() => void izvedi(async () => setStanje(await stanjeOpenRouterFn()))}>
-                {tM("osveziStanje")}
-              </button>
+              {nvidia ? null : (
+                <button type="button" className={GUMB_OBROBA} disabled={busy} onClick={() => void izvedi(async () => setStanje(await stanjeOpenRouterFn()))}>
+                  {tM("osveziStanje")}
+                </button>
+              )}
               <button
                 type="button"
                 className={GUMB_OBROBA}
                 disabled={busy}
                 onClick={() =>
                   void izvedi(async () => {
-                    onBrain(await odstraniKljucAsistentkeFn());
+                    onBrain(await odstraniKljucAsistentkeFn({ data: { provider: ponudnik } }));
                     setStanje(null);
                   })
                 }
