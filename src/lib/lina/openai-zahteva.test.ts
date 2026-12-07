@@ -5,12 +5,20 @@
  */
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { resolveDataDir } from "./store.server.ts";
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
 import { nastaviToplePovezave } from "./povezave.server.ts";
 import { callProvider, callProviderZOrodji, providerRequest, providerRequestZOrodji } from "./providers.ts";
 
 nastaviToplePovezave(false);
 nastaviOgrevanjeZaPreizkus(async () => {});
+// N6: callProvider bere nastavitve prehoda iz podatkovne mape; brez tega bi bral lastnikovo pravo mapo
+const KOREN = mkdtempSync(path.join(tmpdir(), "lina-openai-"));
+process.env.LINA_DATA = KOREN;
+process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
 const praviFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = praviFetch;
@@ -117,6 +125,10 @@ describe("OpenAI z orodji: gpt-6-luna z reasoning_effort none, terra/sol/astra z
 });
 
 describe("OpenAI od zahteve do odgovora (lažni fetch)", () => {
+  it("N6: podatkovna mapa preizkusa je začasna, ne lastnikova (callProvider iz nje bere nastavitve prehoda)", () => {
+    assert.ok(resolveDataDir().startsWith(tmpdir() + path.sep), resolveDataDir());
+  });
+
   it("navaden klic z majhno mejo pošlje spodnjo mejo; prazen odgovor z length je napaka, ne prazen uspeh", async () => {
     const telesa = lazni({ choices: [{ message: { content: "" }, finish_reason: "length" }], usage: { prompt_tokens: 5, completion_tokens: 1024 } });
     const r = await callProvider({ provider: "openai", model: "gpt-6-luna", key: KLJUC, text: "x", maxTokens: 60 });
