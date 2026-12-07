@@ -106,7 +106,7 @@ object ShellLauncher {
             .remove("token")
             .remove("port")
             .putBoolean("adb_session_held", false)
-            .remove(ShellClient.KEY_DETACH)
+            .remove(si.safeer.lina.protocol.ShellLaunchVerdict.SPOMIN_KLJUC)
             .apply()
         AdbKeyWatch.pozabi(context)
         if (!acknowledged && still) Log.w(TAG, "pkill ni potrdil konca")
