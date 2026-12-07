@@ -26,8 +26,8 @@ const MEJE: Record<string, Record<string, string>> = {
     astro: "7.4.7",
     "fast-uri": "3.1.9",
     "form-data": "4.0.6",
-    // veja 6.x; za 7.x je meja 7.1.6 (te veje 7. 12. 2026 ni v datoteki)
-    "postcss-selector-parser": "6.1.5",
+    // meja po glavni razlicici: "a|b" (najnizja najprej)
+    "postcss-selector-parser": "6.1.5|7.1.6",
     undici: "8.12.2",
     zod: "4.6.6",
   },
@@ -35,11 +35,28 @@ const MEJE: Record<string, Record<string, string>> = {
   "lupina/package-lock.json": { "cross-spawn": "7.1.1", tar: "7.5.24" },
 };
 
-function manjsa(a: string, b: string): boolean {
-  const [x, y] = [a, b].map((v) => v.split("-")[0].split(".").map(Number));
+function manjsa(a: string, meje: string): boolean {
+  const deli = (v: string) => v.split("-")[0].split(".").map(Number);
+  const x = deli(a);
+  // meja iste glavne razlicice; ce je ni, najnizja (prva)
+  const vse = meje.split("|").map(deli);
+  const y = vse.find((m) => m[0] === x[0]) ?? vse[0];
+  // nenumericna razlicica ne sme tiho veljati za dovolj visoko (NaN < n je vedno false)
+  assert.ok([...x, ...y].length === 6 && [...x, ...y].every(Number.isInteger), `nerazumljiva razlicica: ${a} proti ${meje}`);
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i];
   return false;
 }
+
+test("manjsa: meja po glavni razlicici in zavrnitev nenumericne", () => {
+  assert.equal(manjsa("6.1.4", "6.1.5|7.1.6"), true);
+  assert.equal(manjsa("6.1.5", "6.1.5|7.1.6"), false);
+  assert.equal(manjsa("7.1.5", "6.1.5|7.1.6"), true);
+  assert.equal(manjsa("7.1.6", "6.1.5|7.1.6"), false);
+  assert.equal(manjsa("5.9.9", "6.1.5|7.1.6"), true);
+  assert.equal(manjsa("8.0.0", "6.1.5|7.1.6"), false);
+  assert.throws(() => manjsa("latest", "1.0.0"));
+  assert.throws(() => manjsa("1.x.0", "1.0.0"));
+});
 
 for (const [datoteka, meje] of Object.entries(MEJE)) {
   test(`${datoteka}: nobena kopija ni pod popravljeno razlicico`, () => {
