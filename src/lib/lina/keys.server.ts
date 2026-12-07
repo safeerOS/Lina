@@ -955,6 +955,22 @@ export async function izberiModelPogovora(
  * uporaben (brez placljivega modela po izklopu stikala, neberljiv kljuc, neveljaven naslov ali projekt) null, nikoli drug ponudnik.
  * Na mozgane za klice (activeBrain) pade SAMO, ce asistentka ni posebej izbrana (privzeto = isti kot klici).
  */
+/**
+ * Shranjen lasten streznik (»custom«), ne glede na to, kateri ponudnik je izbran za pogovor: pot /lokalni-model (telefon vprasa
+ * lokalni model na racunalniku) klice samo njega. null = ni nastavljen ali naslov ne velja.
+ */
+export async function lastniStreznik(dir?: string): Promise<{ provider: "custom"; model: string; key: string; naslov: string } | null> {
+  const root = resolveDataDir(dir);
+  const zapis = (await preberiPonudnike(root)).ponudniki.custom;
+  const n = zapis ? normirajNaslov(zapis.naslov) : null;
+  if (!zapis || !n?.ok) return null;
+  try {
+    return { provider: "custom", model: zapis.model || DEFAULT_BRAIN_MODELS.custom, key: skrivnostZapisa("custom", zapis, await masterKey(root)) ?? "", naslov: n.naslov };
+  } catch {
+    return null;
+  }
+}
+
 export async function pogovorBrain(
   dir?: string,
 ): Promise<{

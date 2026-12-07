@@ -125,6 +125,14 @@ export function nizSeznanitve(koda: string, id: string, kljuc: string, ime: stri
   return `safeer-lina-seznani-v1\n${koda}\n${id}\n${kljuc}\n${cas}\n${enkratni}\n${ime}`;
 }
 
+/**
+ * Kar podpise telefon za vprasanje lokalnemu modelu na racunalniku (pot /lokalni-model). Dolzina navodila je v nizu, zato meje med
+ * navodilom in besedilom ni mogoce premakniti brez novega podpisa.
+ */
+export function nizLokalnegaModela(id: string, posiljatelj: string, sistem: string, besedilo: string, cas: number, enkratni: string): string {
+  return `safeer-lina-lokalni-model-v1\n${id}\n${posiljatelj}\n${cas}\n${enkratni}\n${sistem.length}\n${sistem}\n${besedilo}`;
+}
+
 /** Kar podpise telefon za poizvedbo o stanju seje Claude Code. */
 export function nizStanja(posiljatelj: string, cas: number, enkratni: string): string {
   return `safeer-lina-stanje-v1\n${posiljatelj}\n${cas}\n${enkratni}`;

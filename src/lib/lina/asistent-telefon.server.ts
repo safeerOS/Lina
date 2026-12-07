@@ -547,6 +547,11 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
         agentiNaloge, vprasanjaAgentov, omogociOddaljeno: n.globalLink, rele: () => kljucR?.id ?? null,
         // NALOGA-76: »Ustavi vse« z naprave ozjega kroga (podpis preveri streznik)
         ustaviVse: async (naprava: string) => (await import("./ustavi-vse.server.ts")).ustaviVseZNaprave(root, naprava),
+        // Lokalni model (lasten streznik) za asistentko na telefonu, doma in prek Global Linka (lastnik 7. 12. 2026)
+        lokalniModel: {
+          razpolozljiv: async () => (await (await import("./keys.server.ts")).lastniStreznik(root)) !== null,
+          vprasaj: async (sistem: string, besedilo: string) => (await import("./lokalni-model-telefon.server.ts")).vprasajLokalniModel(sistem, besedilo, { root }),
+        },
         // naloga 18: stikalo se prebere ob vsaki nalogi (izklop velja takoj); streznik klice samo po preverbi podpisa naprave
         // brez potrjenega opozorila ob prvem zagonu agentov (lastnik 24. 11.) Lina ne zazene nobenega agenta - tudi seje ne (slepi pregled 18 N6)
         odpriSejoClaude: async () => !(await preberiNastavitve(root)).samodejniAgenti ? { ok: false, razlog: "izklopljeno" }
