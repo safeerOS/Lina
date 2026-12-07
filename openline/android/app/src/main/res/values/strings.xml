@@ -189,7 +189,7 @@
     <string name="missed_channel">Missed calls</string>
     <string name="missed_title">Missed call</string>
     <string name="missed_while_lina">%1$s called while Lina was on another call.</string>
-    <string name="missed_lina_unavailable">%1$s called and Lina could not answer. Open Lina while the phone is on Wi-Fi.</string>
+    <string name="missed_lina_unavailable">%1$s called and Lina could not answer. The reason is in the Lina call list.</string>
     <string name="missed_unseen">Calls missed while Lina was busy: %1$d. Notifications are off, so they are not shown in the notification list. Allow notifications for Lina.</string>
     <string name="line_label">Line Lina answers (SIM or eSIM)</string>
     <string name="line_choose">Choose a line</string>

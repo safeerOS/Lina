@@ -239,6 +239,14 @@ object ShellLauncher {
                     client.rememberPort(port)
                 }
                 runCatching { adb.disconnect() }
+                if (port != null && samodejno) {
+                    // Samodejni poskus ne meri 10 s in ne pade na zagon, vezan na sejo: kratko drzi zaklep in nikoli ne pozene drugega pkill.
+                    if (waitUntil { client.isRunning() }) {
+                        client.setSessionHeld(false)
+                        return Result.Running
+                    }
+                    return Result.Failed("samodejno_ni_odgovora")
+                }
                 if (port != null) {
                     val verdict = if (ShellLaunchVerdict.shouldMeasure(known)) {
                         measureDetach(client)
@@ -253,6 +261,10 @@ object ShellLauncher {
                         return Result.Running
                     }
                 }
+            }
+            if (samodejno) {
+                runCatching { adb.disconnect() }
+                return Result.Failed("samodejno_brez_odcepitve")
             }
             if (!adb.isConnected) {
                 if (!isOnWifi(context)) return Result.NeedsWifi

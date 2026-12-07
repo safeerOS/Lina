@@ -190,7 +190,7 @@
     <string name="missed_channel">Chiamate perse</string>
     <string name="missed_title">Chiamata persa</string>
     <string name="missed_while_lina">%1$s ha chiamato mentre Lina era in linea con un altro chiamante.</string>
-    <string name="missed_lina_unavailable">%1$s ha chiamato e Lina non ha potuto rispondere. Apri Lina quando il telefono è in Wi-Fi.</string>
+    <string name="missed_lina_unavailable">%1$s ha chiamato e Lina non ha potuto rispondere. Il motivo è nella lista chiamate di Lina.</string>
     <string name="missed_unseen">Chiamate perse mentre Lina era occupata: %1$d. Le notifiche sono disattivate, quindi non compaiono nell’elenco delle notifiche. Consenti le notifiche per Lina.</string>
     <string name="line_label">Linea su cui risponde Lina (SIM o eSIM)</string>
     <string name="line_choose">Scegli una linea</string>

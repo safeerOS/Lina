@@ -196,7 +196,9 @@ class GatewayInCallService : InCallService() {
             // Klic, ki ga je Lina pozneje vendarle prevzela ali je dobil zaseden znak, ni neprevzet zaradi pomocnika.
             val razlogNeprevzema = neprevzetiRazlog.remove(callId)
             val obravnavan = bilAktiven.remove(callId) || LinaCallGate.isOwned(callId) || LinaCallGate.isAnnounced(callId) ||
-                CallRegistry.wasBusyRejected(callId)
+                CallRegistry.wasBusyRejected(callId) ||
+                // uporabnik je klic zavrnil sam: ni zgresen
+                call.details?.disconnectCause?.code == android.telecom.DisconnectCause.REJECTED
             RingTimeoutGate.zapisNeprevzetega(razlogNeprevzema, obravnavan)?.let { zapisiNeprevzet(callId, call, it) }
             IncomingCallNotice.cancel(this, callId)
             cancelTimer(callId)

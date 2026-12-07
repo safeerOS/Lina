@@ -189,7 +189,7 @@
     <string name="missed_channel">Verpasste Anrufe</string>
     <string name="missed_title">Verpasster Anruf</string>
     <string name="missed_while_lina">%1$s hat angerufen, während Lina ein anderes Gespräch führte.</string>
-    <string name="missed_lina_unavailable">%1$s hat angerufen und Lina konnte den Anruf nicht annehmen. Öffne Lina, wenn das Telefon im WLAN ist.</string>
+    <string name="missed_lina_unavailable">%1$s hat angerufen und Lina konnte den Anruf nicht annehmen. Der Grund steht in Linas Anrufliste.</string>
     <string name="missed_unseen">Anrufe, die verpasst wurden, während Lina beschäftigt war: %1$d. Benachrichtigungen sind ausgeschaltet, daher erscheinen sie nicht in der Benachrichtigungsliste. Erlauben Sie Benachrichtigungen für Lina.</string>
     <string name="line_label">Leitung, auf der Lina antwortet (SIM oder eSIM)</string>
     <string name="line_choose">Leitung auswählen</string>
