@@ -2274,7 +2274,7 @@ export const nastaviMozganeProgramiranjaFn = createServerFn({ method: "POST" })
     if (!DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(m)) {
       throw new Error("Neveljavni možgani.");
     }
-    await nastaviMozganeProgramiranja(m as "gemini" | "vertex" | "openrouter" | "omniroute" | "nvidia", root);
+    await nastaviMozganeProgramiranja(m as "gemini" | "vertex" | "openrouter" | "omniroute" | "nvidia" | "openai" | "grok", root);
     return { ok: true as const, mozgani: m };
   });
 

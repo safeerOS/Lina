@@ -241,14 +241,16 @@ describe("NVIDIA v orkestratorju (programiranje)", () => {
   it("samodejni načrt za programiranje vsebuje NVIDIA, brezplačnih in nedovoljenih ponudnikov ne", async () => {
     const { dir, token } = await nova();
     await saveBrain({ provider: "gemini", model: "gemini-3-pro", key: "AIzaIzmisljenKljucGemini0005" }, token, dir);
+    await saveBrain({ provider: "claude", key: "sk-ant-izmisljen-test-kljuc-0007" }, token, dir);
     await saveBrain({ provider: "openai", key: "sk-izmisljen-test-kljuc-0002" }, token, dir);
+    await saveBrain({ provider: "grok", key: "xai-izmisljen-test-kljuc-0008" }, token, dir);
     await shraniKljucAsistentke({ provider: "nvidia", key: KLJUC }, token, dir);
     // ročna izbira pogovora izklopi samodejni načrt; brez nje (privzeto) NVIDIA tekmuje z ostalimi
     assert.equal(await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true }), null);
     await izberiModelPogovora({}, token, dir);
     const n = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true });
     assert.ok(n);
-    assert.deepEqual(n.red.map((k) => k.provider).sort(), ["gemini", "nvidia"]);
+    assert.deepEqual(n.red.map((k) => k.provider).sort(), ["gemini", "grok", "nvidia", "openai"]);
     assert.ok(n.red.every((k) => !k.model.endsWith(":free")));
   });
 
@@ -279,29 +281,45 @@ describe("NVIDIA v orkestratorju (programiranje)", () => {
     for (const z of zahteve) assert.equal(z.telo.includes("ghp_ABCD"), false);
   });
 
-  it("CodeRabbit: cel krog klica orodja pri NVIDIA (definicija, izid prejšnjega klica, nov klic)", async () => {
+  it("CodeRabbit: cel krog klica orodja pri NVIDIA, OpenAI in Grok (definicija, izid prejšnjega klica, nov klic)", async () => {
     await nova();
     odgovor = { choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "call_n1", type: "function", function: { name: "beri", arguments: '{"pot":"src/a.ts"}' } }] }, finish_reason: "tool_calls" }] };
     const orodja = [{ ime: "beri", opis: "Prebere datoteko.", parametri: { type: "object" as const, properties: { pot: { type: "string" } }, required: ["pot"] } }];
-    const r = await callProviderZOrodji(
-      { provider: "nvidia", model: "", key: KLJUC },
-      [
-        { vloga: "uporabnik", besedilo: "Preveri a.ts" },
-        { vloga: "asistent", klici: [{ id: "call_0", ime: "beri", argumenti: { pot: "src/b.ts" } }] },
-        { vloga: "orodje", id: "call_0", ime: "beri", rezultat: "vsebina b" },
-      ],
-      orodja,
-      { vsebinaKlica: false },
-    );
-    assert.equal(r.ok, true, r.ok ? "" : r.sporocilo);
-    assert.deepEqual(r.ok ? r.klici : null, [{ id: "call_n1", ime: "beri", argumenti: { pot: "src/a.ts" } }]);
-    assert.equal(new URL(zahteve[0].url).hostname, "integrate.api.nvidia.com");
-    const telo = JSON.parse(zahteve[0].telo) as { tools: Array<{ function: { name: string } }>; messages: Array<Record<string, unknown>>; stream: boolean };
-    assert.equal(telo.tools[0].function.name, "beri");
-    assert.equal(telo.stream, false);
-    const orodje = telo.messages.find((m) => m.role === "tool");
-    assert.equal(orodje?.tool_call_id, "call_0");
-    assert.equal((telo.messages.find((m) => m.role === "assistant")?.tool_calls as Array<{ id: string }>)[0].id, "call_0");
+    for (const p of ["nvidia", "openai", "grok"] as const) {
+      zahteve = [];
+      const r = await callProviderZOrodji(
+        { provider: p, model: "", key: KLJUC },
+        [
+          { vloga: "uporabnik", besedilo: "Preveri a.ts" },
+          { vloga: "asistent", klici: [{ id: "call_0", ime: "beri", argumenti: { pot: "src/b.ts" } }] },
+          { vloga: "orodje", id: "call_0", ime: "beri", rezultat: "vsebina b" },
+        ],
+        orodja,
+        { vsebinaKlica: false },
+      );
+      assert.equal(r.ok, true, r.ok ? p : r.sporocilo);
+      assert.deepEqual(r.ok ? r.klici : null, [{ id: "call_n1", ime: "beri", argumenti: { pot: "src/a.ts" } }], p);
+      assert.deepEqual(gostitelji(), [GOSTITELJ[p]], p);
+      const telo = JSON.parse(zahteve[0].telo) as { tools: Array<{ function: { name: string } }>; messages: Array<Record<string, unknown>>; stream?: boolean };
+      assert.equal(telo.tools[0].function.name, "beri", p);
+      if (p === "nvidia") assert.equal(telo.stream, false);
+      assert.equal(telo.messages.find((m) => m.role === "tool")?.tool_call_id, "call_0", p);
+      assert.equal((telo.messages.find((m) => m.role === "assistant")?.tool_calls as Array<{ id: string }>)[0].id, "call_0", p);
+    }
+  });
+
+  it("OpenAI in Grok za programiranje: izrecna izbira gre na svojega gostitelja s svojim ključem", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "grok", key: "xai-izmisljen-test-kljuc-0008" }, token, dir);
+    await saveBrain({ provider: "openai", key: "sk-izmisljen-test-kljuc-0002" }, token, dir);
+    for (const [p, gostitelj, kljuc] of [["openai", "api.openai.com", "sk-izmisljen-test-kljuc-0002"], ["grok", "api.x.ai", "xai-izmisljen-test-kljuc-0008"]] as const) {
+      await nastaviMozganeProgramiranja(p, dir);
+      zahteve = [];
+      const r = await (await klicModelaProgramiranja(dir))(SPOROCILA, [], {});
+      assert.equal(r.ok, true, r.ok ? "" : r.sporocilo);
+      assert.deepEqual(gostitelji(), [gostitelj], p);
+      assert.equal(zahteve[0].glave.get("authorization"), `Bearer ${kljuc}`, p);
+    }
   });
 
   it("izbira NVIDIA brez shranjenega ključa NVIDIA: jasno sporočilo, nič v omrežje", async () => {

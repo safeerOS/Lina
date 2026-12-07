@@ -228,7 +228,7 @@ export class OrkestratorNapaka extends Error {
 
 export type NastavitveOrkestratorja = {
   vklopljen?: boolean;
-  mozganiProgramiranja?: "gemini" | "vertex" | "openrouter" | "omniroute" | "nvidia";
+  mozganiProgramiranja?: "gemini" | "vertex" | "openrouter" | "omniroute" | "nvidia" | "openai" | "grok";
   /** Naloga 53 (lastnikova ideja, privzeto vklopljeno): pri programiranju najprej preizkus, ki pade, nato koda. */
   najprejPreizkus?: boolean;
   /** Naloga 53 (privzeto vklopljeno): programerska naloga brez primera - Lina enkrat vprasa za primer vhod -> izhod. */
@@ -324,7 +324,7 @@ export async function preberiNastavitveOrkestratorja(dir?: string): Promise<Nast
 }
 
 export async function nastaviMozganeProgramiranja(
-  mozgani: "gemini" | "vertex" | "openrouter" | "omniroute" | "nvidia",
+  mozgani: "gemini" | "vertex" | "openrouter" | "omniroute" | "nvidia" | "openai" | "grok",
   dir?: string,
 ): Promise<void> {
   const root = resolveDataDir(dir);
@@ -334,7 +334,7 @@ export async function nastaviMozganeProgramiranja(
 
 // --- privzete odvisnosti --------------------------------------------------------------------------------------------
 
-export const DOVOLJENI_MOZGANI_PROGRAMIRANJA = new Set(["gemini", "vertex", "openrouter", "omniroute", "nvidia"]);
+export const DOVOLJENI_MOZGANI_PROGRAMIRANJA = new Set(["gemini", "vertex", "openrouter", "omniroute", "nvidia", "openai", "grok"]);
 
 /** NALOGA-57: naloga, za katero je klic (prednost naucenih mozganov) in povratni klic z mozgani, ki so odgovorili (ponudnik|model). */
 type UcenjeKlica = { naloga: string; tip: string; naMozgane: (id: string) => void };
@@ -443,7 +443,7 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
     if (!brain) {
       return {
         ok: false,
-        sporocilo: "Za programiranje izberite primerne možgane (Gemini, OpenRouter, OmniRoute ali NVIDIA) v Nastavitvah.",
+        sporocilo: "Za programiranje izberite primerne možgane (Gemini, OpenRouter, OmniRoute, NVIDIA, OpenAI ali Grok) v Nastavitvah.",
       };
     }
     if (pripet) return callProviderZOrodji(pripet, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
