@@ -373,7 +373,12 @@ class LinaPogovorPogled(
             }
         }
         // Brez fullScroll: ta prestavi fokus na zadnji gumb (»Kopiraj«) in polju za vnos vzame tipkovnico (lastnik 22. 11. 2026).
-        if (doDna) klepetDrsno.post {
+        if (doDna) naDno()
+    }
+
+    /** Pomik na zadnje sporocilo; klice ga tudi odprtje zavihka Pogovor (lastnik 7. 12. 2026: brez rocnega drsenja do zadnjega odgovora). */
+    fun naDno() {
+        klepetDrsno.post {
             val vsebina = klepetDrsno.getChildAt(0)
             if (vsebina != null) klepetDrsno.scrollTo(0, maxOf(0, vsebina.height - klepetDrsno.height + klepetDrsno.paddingBottom))
         }
@@ -862,7 +867,7 @@ class LinaPogovorPogled(
                     }
                     is Odgovor.Zapisek -> {
                         shraniZapiske(dodajZapisek(zapiski.beri(), odgovor.besedilo, System.currentTimeMillis(), UUID.randomUUID().toString()))
-                        a.getString(R.string.local_note_saved, odgovor.besedilo)
+                        odgovor.prikaz(a.getString(R.string.local_note_saved, odgovor.besedilo))
                     }
                     is Odgovor.Opomnik -> {
                         // 2j: pravi alarm ob casu; neveljaven ali pretekel cas se ne nastavi tiho, ampak se uporabniku pove.

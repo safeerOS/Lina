@@ -81,6 +81,39 @@ class AsistentTest {
     }
 
     @Test
+    fun `zapisek - spremno besedilo modela se pokaze skupaj s potrditvijo`() {
+        val prenos = LazenPrenos()
+        prenos.naslednjiTeloOdgovora = formatirajOdgovor("Predlagam krajsi uvod.\\n[[zapisek: Kupi mleko]]\\nKaj zelis naprej?")
+        val odgovor = Asistent(ustvariOdjemalca(prenos), "").povej("Zapisi si: kupi mleko") as Odgovor.Zapisek
+        assertEquals("Predlagam krajsi uvod.\nKaj zelis naprej?", odgovor.spremno)
+        assertEquals("Predlagam krajsi uvod.\nKaj zelis naprej?\n\nZapisano: Kupi mleko", odgovor.prikaz("Zapisano: Kupi mleko"))
+    }
+
+    @Test
+    fun `zapisek - spremno besedilo s trditvijo drugega dejanja se ne pokaze`() {
+        val prenos = LazenPrenos()
+        prenos.naslednjiTeloOdgovora = formatirajOdgovor("Nastavila sem opomnik za jutri.\\n[[zapisek: Kupi mleko]]")
+        val odgovor = Asistent(ustvariOdjemalca(prenos), "").povej("Zapisi si: kupi mleko") as Odgovor.Zapisek
+        assertEquals("", odgovor.spremno)
+        assertEquals("Zapisano: Kupi mleko", odgovor.prikaz("Zapisano: Kupi mleko"))
+    }
+
+    @Test
+    fun `zapisek - predolgo spremno besedilo in vrstica dejanja z navpicnim tabulatorjem se ne pokazeta`() {
+        val prenos = LazenPrenos()
+        prenos.naslednjiTeloOdgovora = formatirajOdgovor("Predlagam krajsi uvod. ".repeat(400) + "Nastavila sem opomnik za jutri.\\n[[zapisek: Kupi mleko]]")
+        assertEquals("", (Asistent(ustvariOdjemalca(prenos), "").povej("Zapisi si: kupi mleko") as Odgovor.Zapisek).spremno)
+        assertEquals("Dobro.", TrditveDejanj.brezVrsticDejanj("Dobro.\n\u000B[[zapisek: Kupi mleko]]\n[[neznano: x]]"))
+    }
+
+    @Test
+    fun `navodilo - zapisek samo na izrecno zahtevo, prilepljeno besedilo ni zapisek`() {
+        val n = SistemskoNavodilo.zgradi(java.time.ZonedDateTime.now())
+        assertTrue(n.contains("IZRECNO zeli, da si kaj zapomnis ali zapises"))
+        assertTrue(n.contains("prilepi besedilo brez navodila, ga NE zapisi"))
+    }
+
+    @Test
     fun `povej - ukaz za opomnik z veljavnim casom`() {
         val prenos = LazenPrenos()
         prenos.naslednjiTeloOdgovora = formatirajOdgovor("[[opomnik: 2026-11-18T10:00:00Z | Poklici mamo]]")

@@ -38,6 +38,11 @@ object TrditveDejanj {
     // EN oblike (za jezik zapisa v zgodovini; vidno opombo izbere aplikacija po jeziku vmesnika)
     private val EN = Regex("\\b(i'?ve|i have|i'?ll|you will|reminder|alarm (is|has))\\b")
 
+    /** Besedilo modela brez znanih vrstic dejanj in orodij. */
+    // po vrsticah in s trim() kot Asistent.dejanjeIzVrstic: kar ta razcleni kot dejanje, tu ne sme ostati vidno
+    fun brezVrsticDejanj(besedilo: String): String =
+        besedilo.lines().filterNot { val v = it.trim(); v.startsWith("[[") && v.endsWith("]]") }.joinToString("\n").replace(Regex("\\n{3,}"), "\n\n").trim()
+
     /** Ali besedilo modela (brez vrstic [[...]]) trdi opravljen zapis/nastavitev/posiljanje ali obljublja opomnik. */
     fun trdiDejanje(besedilo: String): Boolean {
         // en presledek (brez kvadratnega iskanja pri dolgih vrstah presledkov), najvec 8000 znakov - kot racunalnik

@@ -9,7 +9,11 @@ sealed class Odgovor {
      * ki je v priloženi datoteki ni (naloga 73 = racunalnik 56). Opombo v jeziku vmesnika doda aplikacija.
      */
     class Besedilo(val besedilo: String, val neizvedeno: Boolean = false, val brezVira: Boolean = false) : Odgovor()
-    class Zapisek(val besedilo: String) : Odgovor()
+    /** [spremno]: besedilo modela ob vrstici zapiska (brez vrstic dejanj); prazno, ce trdi kako dejanje ali ima stevilko brez vira. */
+    class Zapisek(val besedilo: String, val spremno: String = "") : Odgovor() {
+        /** Kar vidi uporabnik: spremno besedilo modela in potrditev aplikacije. */
+        fun prikaz(potrditev: String): String = if (spremno.isBlank()) potrditev else spremno.trimEnd() + "\n\n" + potrditev
+    }
     class Opomnik(val besedilo: String, val cas: String) : Odgovor()
     /** Nov dogodek v koledarju telefona: zapise ga aplikacija po uporabnikovi potrditvi, ne model. */
     class NoviDogodek(val naslov: String, val zacetekMs: Long, val konecMs: Long) : Odgovor()
@@ -342,6 +346,14 @@ class Asistent(
                 zgodovina.add(Sporocilo("model", zapis))
                 obrezi()
                 if (izModela.isNotEmpty()) { runCatching { spomin?.zapisi(oznaciNezaupano(vnos), zapis) }; zapomni(vnos, zapis) }
+                // Lastnik 7. 12. 2026: ob zapisku se pokaze tudi odgovor modela (predlogi, nadaljevanje pogovora), ne samo »Zapisano«.
+                // Spremno besedilo s trditvijo dejanja ali stevilko brez vira se ne pokaze (enako varovalo kot pri navadnem odgovoru).
+                if (dejanje is Odgovor.Zapisek) {
+                    val spremno = TrditveDejanj.brezVrsticDejanj(izModela)
+                    // trdiDejanje preveri prvih 8000 znakov: daljse spremno besedilo se ne pokaze
+                    val cisto = spremno.length <= 8000 && !TrditveDejanj.trdiDejanje(spremno) && !(priponke.isEmpty() && stevilkeBrezViraPriponk(spremno, vnos))
+                    return Odgovor.Zapisek(dejanje.besedilo, if (cisto) spremno else "")
+                }
                 return dejanje ?: Odgovor.Besedilo(besedilo, neizvedeno, brezVira)
             }
             is Rezultat.Napaka -> {
