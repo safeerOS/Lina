@@ -264,3 +264,24 @@ test("lokalni model: vrsta je omejena - prevec cakajocih vprasanj dobi 429, po k
     for (const f of spusti) f();
   } finally { await s.pospravi(); }
 });
+
+// Posneti odgovori izvirnika (TS) za stran telefona (Kotlin): telefon mora za iste vhode sestaviti bajt za bajtom isti niz za podpis.
+// Zamisel: posnemi izvirnik, prepis preverjaj na posnetkih (boracomet/go-anything, MIT, prebrano 7. 12. 2026; koda ni prevzeta).
+test("lokalni model: skupni vektor niza za podpis (telefon ga mora sestaviti enako) je pripet in se ujema s TS", async () => {
+  const { createHash } = await import("node:crypto");
+  const { readFileSync } = await import("node:fs");
+  const { fileURLToPath } = await import("node:url");
+  const pot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "openline", "android", "skupni-vektorji", "lokalni-model-v1.json");
+  const surovo = readFileSync(pot);
+  assert.equal(createHash("sha256").update(surovo).digest("hex"), "fd9e08622af3f5a54aedce893073b6b65930133a8b3f09cbc2d7e1db0bd1500f", "vektor se je spremenil: posodobi vsoto tukaj in v preizkusu telefona");
+  const v = JSON.parse(surovo.toString("utf8")) as { primeri: Array<{ ime: string; id: string; posiljatelj: string; sistem: string; besedilo: string; cas: number; enkratni: string; dolzina_sistema: number; niz: string; niz_sha256: string }> };
+  assert.ok(v.primeri.length >= 7);
+  for (const p of v.primeri) {
+    const niz = nizLokalnegaModela(p.id, p.posiljatelj, p.sistem, p.besedilo, p.cas, p.enkratni);
+    assert.equal(niz, p.niz, p.ime);
+    assert.equal(p.sistem.length, p.dolzina_sistema, `${p.ime}: dolzina v enotah UTF-16`);
+    assert.equal(createHash("sha256").update(niz, "utf8").digest("hex"), p.niz_sha256, p.ime);
+  }
+  // nobena dva primera ne smeta dati istega niza (meja navodilo/besedilo, prazno navodilo, znak zunaj BMP)
+  assert.equal(new Set(v.primeri.map((p) => p.niz)).size, v.primeri.length);
+});

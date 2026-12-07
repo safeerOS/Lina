@@ -1,0 +1,113 @@
+{
+ "opis": "Niz za podpis poti POST /lokalni-model (racunalnik kanal-claude.ts nizLokalnegaModela; telefon ga mora sestaviti bajt za bajtom enako). dolzina_sistema je v kodnih enotah UTF-16 (Kotlin String.length), ne v bajtih ali znakih. Datoteka je posnetek odgovorov TS; vsota je pripeta v lokalni-model-telefon.test.ts.",
+ "primeri": [
+  {
+   "ime": "osnovno",
+   "id": "vektorLokalniModel000000",
+   "posiljatelj": "n-d402b0b2bd8a9e7b",
+   "sistem": "Si Lina.",
+   "besedilo": "zdravo",
+   "cas": 1765000000000,
+   "enkratni": "enkratniLokalni-0000",
+   "dolzina_sistema": 8,
+   "niz": "safeer-lina-lokalni-model-v1\nvektorLokalniModel000000\nn-d402b0b2bd8a9e7b\n1765000000000\nenkratniLokalni-0000\n8\nSi Lina.\nzdravo",
+   "niz_sha256": "884d877164bf724aecd4423536f4c47f20a7836c0054b285c8da390436a637c6"
+  },
+  {
+   "ime": "prazno_navodilo",
+   "id": "vektorLokalniModel000001",
+   "posiljatelj": "n-d402b0b2bd8a9e7b",
+   "sistem": "",
+   "besedilo": "zdravo",
+   "cas": 1765000000100,
+   "enkratni": "enkratniLokalni-0001",
+   "dolzina_sistema": 0,
+   "niz": "safeer-lina-lokalni-model-v1\nvektorLokalniModel000001\nn-d402b0b2bd8a9e7b\n1765000000100\nenkratniLokalni-0001\n0\n\nzdravo",
+   "niz_sha256": "852dd1c3784012330c9520d52d78b746ceec32cf0ca64107b9b1a51262cedc3e"
+  },
+  {
+   "ime": "meja_a",
+   "id": "vektorLokalniModel000002",
+   "posiljatelj": "n-d402b0b2bd8a9e7b",
+   "sistem": "a\nb",
+   "besedilo": "c",
+   "cas": 1765000000200,
+   "enkratni": "enkratniLokalni-0002",
+   "dolzina_sistema": 3,
+   "niz": "safeer-lina-lokalni-model-v1\nvektorLokalniModel000002\nn-d402b0b2bd8a9e7b\n1765000000200\nenkratniLokalni-0002\n3\na\nb\nc",
+   "niz_sha256": "66c157949ee7f8945c08ef1e7a8369cea83df9c916bdfdb206331927a7729d51"
+  },
+  {
+   "ime": "meja_b",
+   "id": "vektorLokalniModel000003",
+   "posiljatelj": "n-d402b0b2bd8a9e7b",
+   "sistem": "a",
+   "besedilo": "b\nc",
+   "cas": 1765000000300,
+   "enkratni": "enkratniLokalni-0003",
+   "dolzina_sistema": 1,
+   "niz": "safeer-lina-lokalni-model-v1\nvektorLokalniModel000003\nn-d402b0b2bd8a9e7b\n1765000000300\nenkratniLokalni-0003\n1\na\nb\nc",
+   "niz_sha256": "28b0e6992eb9fc2b448c37b6d71ca61a3a19921460f705223f06a0bd2c577a23"
+  },
+  {
+   "ime": "sumniki",
+   "id": "vektorLokalniModel000004",
+   "posiljatelj": "n-d402b0b2bd8a9e7b",
+   "sistem": "Odgovarjaj kratko: čšž ČŠŽ »x«",
+   "besedilo": "Kdaj je sestanek?\n\nHvala!",
+   "cas": 1765000000400,
+   "enkratni": "enkratniLokalni-0004",
+   "dolzina_sistema": 30,
+   "niz": "safeer-lina-lokalni-model-v1\nvektorLokalniModel000004\nn-d402b0b2bd8a9e7b\n1765000000400\nenkratniLokalni-0004\n30\nOdgovarjaj kratko: čšž ČŠŽ »x«\nKdaj je sestanek?\n\nHvala!",
+   "niz_sha256": "2ccc3094d49345a2272d6dc3475fc986f04474cf1612af0bd88dd4258809a7b4"
+  },
+  {
+   "ime": "zunaj_bmp",
+   "id": "vektorLokalniModel000005",
+   "posiljatelj": "n-d402b0b2bd8a9e7b",
+   "sistem": "😀",
+   "besedilo": "x",
+   "cas": 1765000000500,
+   "enkratni": "enkratniLokalni-0005",
+   "dolzina_sistema": 2,
+   "niz": "safeer-lina-lokalni-model-v1\nvektorLokalniModel000005\nn-d402b0b2bd8a9e7b\n1765000000500\nenkratniLokalni-0005\n2\n😀\nx",
+   "niz_sha256": "dd849973389dc9ef67f3d0b87897ad4b5789dcd740d500569457ddb8b45ee3ba"
+  },
+  {
+   "ime": "zunaj_bmp_v_besedilu",
+   "id": "vektorLokalniModel000006",
+   "posiljatelj": "n-d402b0b2bd8a9e7b",
+   "sistem": "",
+   "besedilo": "😀\nx",
+   "cas": 1765000000600,
+   "enkratni": "enkratniLokalni-0006",
+   "dolzina_sistema": 0,
+   "niz": "safeer-lina-lokalni-model-v1\nvektorLokalniModel000006\nn-d402b0b2bd8a9e7b\n1765000000600\nenkratniLokalni-0006\n0\n\n😀\nx",
+   "niz_sha256": "eb2e0387607ed0cc6c55887fd7bc478f03a4f83f315382c7478ee6be9ee6f638"
+  },
+  {
+   "ime": "stevilka_na_zacetku",
+   "id": "vektorLokalniModel000007",
+   "posiljatelj": "n-d402b0b2bd8a9e7b",
+   "sistem": "1",
+   "besedilo": "2\n3",
+   "cas": 1765000000700,
+   "enkratni": "enkratniLokalni-0007",
+   "dolzina_sistema": 1,
+   "niz": "safeer-lina-lokalni-model-v1\nvektorLokalniModel000007\nn-d402b0b2bd8a9e7b\n1765000000700\nenkratniLokalni-0007\n1\n1\n2\n3",
+   "niz_sha256": "76f38c2d343948bab6f0c8de01e818d13ab3379161cdfd03570957746b8862cf"
+  },
+  {
+   "ime": "crlf",
+   "id": "vektorLokalniModel000008",
+   "posiljatelj": "n-d402b0b2bd8a9e7b",
+   "sistem": "a\r\nb",
+   "besedilo": "c\r\n",
+   "cas": 1765000000800,
+   "enkratni": "enkratniLokalni-0008",
+   "dolzina_sistema": 4,
+   "niz": "safeer-lina-lokalni-model-v1\nvektorLokalniModel000008\nn-d402b0b2bd8a9e7b\n1765000000800\nenkratniLokalni-0008\n4\na\r\nb\nc\r\n",
+   "niz_sha256": "c541d61e99f967640edbadda85d0b5f823b398710852ac4ca78175e0a709a8d8"
+  }
+ ]
+}
