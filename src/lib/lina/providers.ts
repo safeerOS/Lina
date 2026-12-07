@@ -398,8 +398,16 @@ function geminiBody(input: ProviderCall, text: string, model: string): unknown {
  * OpenAI (api.openai.com): max_tokens je opuščen, novejši modeli ga zavrnejo, enako temperature, ki ni privzeta
  * (besedili napak v naloga-model-samodejno.test.ts). Drugi OpenAI-združljivi strežniki ostanejo pri max_tokens in temperature.
  * max_completion_tokens šteje tudi žetone razmisleka (dokumentacija OpenAI, 7. 12. 2026): pri majhni meji je odgovor prazen,
- * zato ista spodnja meja kot pri lastnem strežniku. reasoning_effort ne pošiljamo: vsak model ne podpira vsake vrednosti.
+ * zato ista spodnja meja kot pri lastnem strežniku. reasoning_effort gre samo modelu gpt-6-luna pri klicu z orodji (spodaj).
  */
+/**
+ * Dokumentacija OpenAI (7. 12. 2026): gpt-6.1-terra, gpt-6.2-sol in gpt-6.2-astra za klice orodij zahtevajo Responses API (Lina ga
+ * nima). Samo api.openai.com; isto ime pri drugem ponudniku (OpenRouter) ni zajeto. Orkestrator take modele preskoci.
+ */
+export function openaiBrezOrodij(provider: string, model: string): boolean {
+  return provider === "openai" && /^gpt-6(\.\d+)?-(terra|sol|astra)(-|$)/i.test(model.trim());
+}
+
 function mejaInTemperatura(provider: string, maxTokens: number, temperatura: number): Record<string, number> {
   return provider === "openai" ? { max_completion_tokens: Math.max(NAJMANJ_ZETONOV_LASTNI, maxTokens) } : { max_tokens: maxTokens, temperature: temperatura };
 }
@@ -859,7 +867,7 @@ export async function preizkusiModel(input: ProviderCall): Promise<RezultatPonud
     return { ok: false, sporocilo: input.brezplacniZaradiPodatka ? BREZPLACNI_PODATEK_TRETJIH : "OpenRouter: vklopite stikalo za brezplačne modele." };
   }
   const r = await callProviderNeposredno({ ...input, brezZamenjave: true, prehod: undefined });
-  // Model, ki pri 8 zetonih porabi vse za razmislek, vrne prazno ovojnico s 200: obstaja in dela (D3 velja za pravi odgovor).
+  // Model, ki pri majhni meji (8 zetonov; pri OpenAI spodnja meja 1024) porabi vse za razmislek, vrne prazno ovojnico s 200: obstaja in dela (D3 velja za pravi odgovor).
   return !r.ok && r.sporocilo === PRAZEN_ODGOVOR ? { ok: true, text: "" } : r;
 }
 
@@ -1085,7 +1093,7 @@ export type MoznostiOrodij = {
   maxTokens?: number;
   /** Najvec skupnih znakov vhodnih sporocil in sistema (privzeto in najvec NAJVEC_ZNAKOV_VHODA). */
   najvecVhoda?: number;
-  /** Temperatura (privzeto 0). */
+  /** Temperatura (privzeto 0). Claude in OpenAI (api.openai.com) je ne dobita: novejsi modeli zavrnejo vrednost, ki ni privzeta. */
   temperatura?: number;
   /** Rok klica v ms (privzeto PROVIDER_TIMEOUT_PRIPONKE_MS = 120 s). */
   timeoutMs?: number;
@@ -1339,10 +1347,17 @@ export function providerRequestZOrodji(
       headers.authorization = `Bearer ${ponudnik.key}`;
       if (ponudnik.provider === "openrouter") headers["X-Title"] = "Lina";
     }
+    // Dokumentacija OpenAI (7. 12. 2026): gpt-6.1-terra, gpt-6.2-sol in gpt-6.2-astra za klice orodij zahtevajo Responses API (Lina
+    // ga nima); gpt-6-luna jih v Chat Completions podpira samo z reasoning_effort "none". Samo api.openai.com, drugi ponudniki ne.
+    const orodjaOpenAI = ponudnik.provider === "openai" && orodja.length > 0;
+    if (orodja.length > 0 && openaiBrezOrodij(ponudnik.provider, model)) {
+      throw new Error(`Model ${model} pri OpenAI ne podpira orodij prek tega vmesnika. Za programiranje izberite gpt-6-luna ali drugega ponudnika.`);
+    }
     // naloga 9 V11 (B9): klic z orodji nosi izide orodij (datoteke, splet), ne samo pogovor lastnika - deny vedno, tudi za :free
     body = {
       model,
       ...mejaInTemperatura(ponudnik.provider, maxTokens, temperatura),
+      ...(orodjaOpenAI && /^gpt-6(\.\d+)?-luna(-|$)/i.test(model) ? { reasoning_effort: "none" } : {}),
       messages: sporocilaZaOpenAI(sporocila, moznosti.system),
       ...(orodja.length > 0
         ? {

@@ -311,6 +311,35 @@ describe("tajnica (pot Gather): odgovor modela prek verige, Live/glas ob potekli
     assert.ok(!zahtevki.some((z) => z.gostitelj === "api.x.ai"), "izlocen kljuc za klice ni klican ob vsakem klicu");
   });
 
+  it("odgovor modela, odrezan na meji žetonov, ne gre v govor: parafraze ni", async () => {
+    const { dir } = await pripravi({ rocno: undefined });
+    process.env.LINA_LLM = "1";
+    const kos = "Odpiralni čas je od osmih do šestna";
+    odziv = (z) =>
+      z.gostitelj === "generativelanguage.googleapis.com"
+        ? Response.json({ candidates: [{ content: { parts: [{ text: kos }] }, finishReason: "MAX_TOKENS" }] })
+        : z.gostitelj === "api.anthropic.com"
+          ? Response.json({ type: "message", content: [{ type: "text", text: kos }], stop_reason: "max_tokens" })
+          : Response.json({ choices: [{ message: { content: kos }, finish_reason: "length" }] });
+    assert.equal(await polishReplyIzid("Odpiralni čas je od 8 do 16.", dir, 5000), null);
+    assert.ok(zahtevki.length >= 1);
+  });
+
+  it("odgovor modela nad 500 znakov ne gre v govor (prej tiho odrezan na 500): parafraze ni", async () => {
+    const { dir } = await pripravi({ rocno: undefined });
+    process.env.LINA_LLM = "1";
+    const dolg = "Odpiralni čas je od osmih do šestnajstih. ".repeat(20);
+    assert.ok(dolg.length > 500);
+    odziv = (z) =>
+      z.gostitelj === "generativelanguage.googleapis.com"
+        ? Response.json({ candidates: [{ content: { parts: [{ text: dolg }] }, finishReason: "STOP" }] })
+        : z.gostitelj === "api.anthropic.com"
+          ? Response.json({ type: "message", content: [{ type: "text", text: dolg }], stop_reason: "end_turn" })
+          : Response.json({ choices: [{ message: { content: dolg }, finish_reason: "stop" }] });
+    assert.equal(await polishReplyIzid("Odpiralni čas je od 8 do 16.", dir, 5000), null);
+    assert.ok(zahtevki.length >= 1);
+  });
+
   it("lastnikov primer: klici na Vertex, prijava potekla (invalid_grant) -> parafraza iz drugega vnesenega kljuca", async () => {
     const { dir, token } = await pripravi({ rocno: undefined });
     await saveBrain({ provider: "vertex", model: "gemini-3-flash-preview", project: "izmisljen-projekt" }, token, dir);

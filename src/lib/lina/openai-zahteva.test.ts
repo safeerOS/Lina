@@ -4,8 +4,29 @@
  * Drugi OpenAI-združljivi ponudniki ostanejo pri max_tokens in temperature. Brez omrežja: samo sestava zahteve.
  */
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
-import { providerRequest, providerRequestZOrodji } from "./providers.ts";
+import { afterEach, describe, it } from "node:test";
+import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
+import { nastaviToplePovezave } from "./povezave.server.ts";
+import { callProvider, callProviderZOrodji, providerRequest, providerRequestZOrodji } from "./providers.ts";
+
+nastaviToplePovezave(false);
+nastaviOgrevanjeZaPreizkus(async () => {});
+const praviFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = praviFetch;
+});
+const ORODJE = [{ ime: "beri", opis: "Prebere datoteko.", parametri: { type: "object" as const, properties: {} } }];
+const UPORABNIK = [{ vloga: "uporabnik" as const, besedilo: "x" }];
+/** Lažni fetch: samo api.openai.com, vse drugo vrže napako; šteje klice in hrani telesa. */
+function lazni(odgovor: unknown): Array<Record<string, unknown>> {
+  const telesa: Array<Record<string, unknown>> = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (new URL(String(url)).hostname !== "api.openai.com") throw new Error(`neznan gostitelj: ${String(url)}`);
+    telesa.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+    return Response.json(odgovor);
+  }) as typeof fetch;
+  return telesa;
+}
 
 const KLJUC = "izmisljen-kljuc";
 const telo = (r: { init: RequestInit }) => JSON.parse(String(r.init.body)) as Record<string, unknown>;
@@ -55,5 +76,52 @@ describe("zahteva OpenAI: max_completion_tokens, brez temperature", () => {
     const c = telo(providerRequestZOrodji({ provider: "custom", model: "m", key: KLJUC, naslov: "https://primer.example/v1" }, [{ vloga: "uporabnik", besedilo: "x" }], [], { maxTokens: 900 }));
     assert.equal(c.max_tokens, 900);
     assert.equal(c.temperature, 0);
+  });
+});
+
+// Dokumentacija OpenAI (7. 12. 2026): gpt-6-luna podpira klice orodij v Chat Completions samo z reasoning_effort "none";
+// gpt-6.1-terra, gpt-6.2-sol in gpt-6.2-astra za orodja zahtevajo Responses API, ki ga Lina nima.
+describe("OpenAI z orodji: gpt-6-luna z reasoning_effort none, terra/sol/astra zavrnjeni pred omrežjem", () => {
+  it("gpt-6-luna z orodji dobi reasoning_effort none; brez orodij in pri drugih modelih polja ni", () => {
+    const zOrodji = telo(providerRequestZOrodji({ provider: "openai", model: "gpt-6-luna", key: KLJUC }, UPORABNIK, ORODJE));
+    assert.equal(zOrodji.reasoning_effort, "none");
+    for (const [provider, model, orodja] of [["openai", "gpt-6-luna", []], ["openai", "gpt-4o", ORODJE], ["grok", "gpt-6-luna", ORODJE], ["openrouter", "openai/gpt-6-luna", ORODJE]] as const) {
+      const t = telo(providerRequestZOrodji({ provider, model, key: KLJUC }, UPORABNIK, orodja));
+      assert.ok(!Object.hasOwn(t, "reasoning_effort"), `${provider} ${model}`);
+    }
+  });
+
+  it("terra, sol in astra z orodji: jasna napaka z imenom gpt-6-luna, v omrežje ne gre nič", async () => {
+    for (const model of ["gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra"]) {
+      const telesa = lazni({ choices: [{ message: { content: "Ok." }, finish_reason: "stop" }] });
+      const r = await callProviderZOrodji({ provider: "openai", model, key: KLJUC }, UPORABNIK, ORODJE);
+      assert.equal(r.ok, false, model);
+      assert.match(r.ok ? "" : r.sporocilo, /gpt-6-luna/, model);
+      assert.equal(telesa.length, 0, model);
+    }
+  });
+
+  it("zapisi imen: velike črke in pripona datuma so zajeti, podobna imena (solar, lunar) ne", () => {
+    const sestavi = (model: string) => providerRequestZOrodji({ provider: "openai", model, key: KLJUC }, UPORABNIK, ORODJE);
+    for (const model of ["GPT-6.2-Sol", "gpt-6.2-sol-2026-11-20", " gpt-6.1-terra "]) assert.throws(() => sestavi(model), /gpt-6-luna/, model);
+    for (const model of ["gpt-6.2-solar", "gpt-6.2-astral"]) assert.doesNotThrow(() => sestavi(model), model);
+    for (const model of ["Gpt-6-Luna", "gpt-6-luna-2026-11-20"]) assert.equal(telo(sestavi(model)).reasoning_effort, "none", model);
+    assert.ok(!Object.hasOwn(telo(sestavi("gpt-6-lunar")), "reasoning_effort"));
+  });
+
+  it("kontrola: isti modeli brez orodij in drugi ponudniki z istim imenom modela niso zavrnjeni", () => {
+    assert.doesNotThrow(() => providerRequestZOrodji({ provider: "openai", model: "gpt-6.2-sol", key: KLJUC }, UPORABNIK, []));
+    assert.doesNotThrow(() => providerRequestZOrodji({ provider: "openrouter", model: "openai/gpt-6.2-sol", key: KLJUC }, UPORABNIK, ORODJE));
+    assert.doesNotThrow(() => providerRequestZOrodji({ provider: "openai", model: "gpt-6-luna", key: KLJUC }, UPORABNIK, ORODJE));
+  });
+});
+
+describe("OpenAI od zahteve do odgovora (lažni fetch)", () => {
+  it("navaden klic z majhno mejo pošlje spodnjo mejo; prazen odgovor z length je napaka, ne prazen uspeh", async () => {
+    const telesa = lazni({ choices: [{ message: { content: "" }, finish_reason: "length" }], usage: { prompt_tokens: 5, completion_tokens: 1024 } });
+    const r = await callProvider({ provider: "openai", model: "gpt-6-luna", key: KLJUC, text: "x", maxTokens: 60 });
+    assert.equal(telesa.length, 1);
+    assert.equal(telesa[0]!.max_completion_tokens, 1024);
+    assert.equal(r.ok, false);
   });
 });

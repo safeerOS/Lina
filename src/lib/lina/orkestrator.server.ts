@@ -342,7 +342,7 @@ type UcenjeKlica = { naloga: string; tip: string; naMozgane: (id: string) => voi
 async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicModela> {
   const { pogovorBrain, activeBrain, kandidatiAsistentke } = await import("./keys.server.ts");
   const { jeBrezplacenModel } = await import("./types.ts");
-  const { callProviderZOrodji } = await import("./providers.ts");
+  const { callProviderZOrodji, openaiBrezOrodij } = await import("./providers.ts");
   const { klicZNadomestnim, nacrtMozganov, nastavitveIzbire } = await import("./izbira-mozganov.server.ts");
   const { nadomestki } = await import("./izbira-mozganov.ts");
   // NALOGA-42: model, ki je odgovoril na prvi obrat, velja do konca teka (podpisi Gemini in id-ji klicev orodij so vezani na ponudnika)
@@ -363,8 +363,17 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
     // Brez izrecne izbire za programiranje: najmocnejsi dovoljeni po zahtevnosti (zahtevno), brezplacni nikoli; nadomestek samo v prvem obratu.
     if (!izbrani) {
       if (pripet) return callProviderZOrodji(pripet, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
-      const nacrt = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true }).catch(() => null);
-      if (nacrt) {
+      const nacrt0 = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true }).catch(() => null);
+      // model, ki orodij ne podpira (openaiBrezOrodij), bi nalogo koncal, ceprav je na voljo drug ponudnik: v nacrtu ga ni.
+      // Ce je bil prvi, ostanejo samo enako mocni ali mocnejsi (nikoli tiho sibkejsi); ce ne ostane nihce, jasna napaka prvega
+      // (brez omrezja) namesto stare poti spodaj, ki bi lahko poklicala brezplacen model pogovora.
+      const brez = (m: M) => orodja.length > 0 && openaiBrezOrodij(m.provider, m.model);
+      const prvi0 = nacrt0?.red[0];
+      const { oceniModel } = await import("./izbira-mozganov.ts");
+      const najmanj = prvi0 && brez(prvi0) ? oceniModel(prvi0.provider, prvi0.model).moc : 0;
+      const nacrt = nacrt0 && { ...nacrt0, red: nacrt0.red.filter((m) => !brez(m) && oceniModel(m.provider, m.model).moc >= najmanj) };
+      if (prvi0 && !nacrt!.red.length) return callProviderZOrodji(prvi0, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
+      if (nacrt && nacrt.red.length) {
         // NALOGA-57: nauceno samo preuredi ze filtriran red (nikoli pod najmanjso mocjo, nikoli mimo lastnikove izbire stopnje).
         // Ob nadaljevanju (po ponovnem zagonu ni pripetega modela) isti deterministicni nacrt vescin kot na prvem obratu, brez lokalnega
         // modela, ki se med tem lahko spremeni (slepi pregled 57, krog 1 #5 in krog 2 #1).

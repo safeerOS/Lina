@@ -281,6 +281,39 @@ describe("NVIDIA v orkestratorju (programiranje)", () => {
     for (const z of zahteve) assert.equal(z.telo.includes("ghp_ABCD"), false);
   });
 
+  it("slepi pregled: samodejni načrt preskoči model OpenAI, ki orodij ne podpira, in pokliče naslednjega ponudnika", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "grok", key: "xai-izmisljen-test-kljuc-0011" }, token, dir);
+    await saveBrain({ provider: "openai", model: "gpt-6.2-sol", key: "sk-izmisljen-test-kljuc-0011" }, token, dir);
+    const nacrt = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true });
+    assert.equal(nacrt?.red[0]?.model, "gpt-6.2-sol", "predpogoj: model brez orodij je prvi v načrtu");
+    await izberiModelPogovora({}, token, dir);
+    const orodja = [{ ime: "beri", opis: "Prebere datoteko.", parametri: { type: "object" as const, properties: {} } }];
+    const km = await klicModelaProgramiranja(dir);
+    zahteve = [];
+    const r = await km([{ vloga: "uporabnik", besedilo: "Preveri a.ts" }], orodja, {});
+    assert.equal(r.ok, true, r.ok ? "" : r.sporocilo);
+    assert.deepEqual(gostitelji(), ["api.x.ai"]);
+  });
+
+  it("zadnji pregled: model OpenAI brez orodij je prvi, ostane samo šibkejši: jasna napaka, nikoli tiho šibkejši; brez orodij ga pokliče", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "gemini", model: "gemini-3.5-flash-lite", key: "AIzaIzmisljenKljucGemini0012" }, token, dir);
+    await saveBrain({ provider: "openai", model: "gpt-6.2-sol", key: "sk-izmisljen-test-kljuc-0012" }, token, dir);
+    const nacrt = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true });
+    assert.deepEqual(nacrt?.red.map((m) => m.model), ["gpt-6.2-sol", "gemini-3.5-flash-lite"], "predpogoj: za modelom brez orodij je samo šibkejši");
+    await izberiModelPogovora({}, token, dir);
+    const orodja = [{ ime: "beri", opis: "Prebere datoteko.", parametri: { type: "object" as const, properties: {} } }];
+    zahteve = [];
+    const r = await (await klicModelaProgramiranja(dir))([{ vloga: "uporabnik", besedilo: "Preveri a.ts" }], orodja, {});
+    assert.equal(r.ok, false);
+    assert.match(r.ok ? "" : r.sporocilo, /ne podpira orodij/);
+    assert.deepEqual(gostitelji(), []);
+    // kontrola: klic brez orodij modela ne izloči
+    assert.equal((await (await klicModelaProgramiranja(dir))([{ vloga: "uporabnik", besedilo: "Povzemi." }], [], {})).ok, true);
+    assert.deepEqual(gostitelji(), ["api.openai.com"]);
+  });
+
   it("CodeRabbit: cel krog klica orodja pri NVIDIA, OpenAI in Grok (definicija, izid prejšnjega klica, nov klic)", async () => {
     await nova();
     odgovor = { choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "call_n1", type: "function", function: { name: "beri", arguments: '{"pot":"src/a.ts"}' } }] }, finish_reason: "tool_calls" }] };
