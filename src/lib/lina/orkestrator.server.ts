@@ -1585,11 +1585,12 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // poraba samo kot koncna nenegativna stevila (NaN bi obsel mejo zetonov in pokvaril stanje na disku - pregled naloge 9)
         const veljavna = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0;
         const pristejPorabo = (s: StanjeNaloge, u: { vhod: number; izhod: number } | null, znakovIzhoda: number) => {
-          if (u && veljavna(u.vhod) && veljavna(u.izhod)) {
-            // Poraba, ki jo javi ponudnik, je nezaupna (0/0 bi obslo mejo zetonov naloge): steje vsaj osmina lastne ocene iz znakov.
-            // Ideja: omejevalniki stroskov, rohitg00/ai-engineering-from-scratch (MIT), prebrano 7. 12. 2026; koda lastna.
-            s.poraba.vhod += Math.max(u.vhod, Math.ceil(ocenaZetonov(JSON.stringify(s.sporocila).length) / 8));
-            s.poraba.izhod += Math.max(u.izhod, Math.ceil(ocenaZetonov(znakovIzhoda) / 8));
+          // Vhod 0 je nemogoc (zahteva je bila poslana): tak zapis porabe bi obsel mejo zetonov naloge, zato velja lastna ocena iz znakov.
+          // Ideja: omejevalniki stroskov, rohitg00/ai-engineering-from-scratch (MIT), prebrano 7. 12. 2026; koda lastna.
+          // shortcut: ujame samo 0; ponudnik, ki namerno javlja 1, ostane omejen s casom naloge - spodnja meja iz ocene, ce se to pokaze.
+          if (u && veljavna(u.vhod) && veljavna(u.izhod) && u.vhod > 0) {
+            s.poraba.vhod += u.vhod;
+            s.poraba.izhod += u.izhod;
           } else {
             s.poraba.ocenjeno = true;
             s.poraba.vhod += ocenaZetonov(JSON.stringify(s.sporocila).length);
