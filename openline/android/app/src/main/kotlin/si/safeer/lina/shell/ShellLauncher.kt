@@ -79,13 +79,21 @@ object ShellLauncher {
     private val samodejnoTece = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun zazeniSamodejno(app: Context) {
-            runCatching {
-                if (!isOnWifi(app)) return@runCatching
+        runCatching {
+            // Po vrnitvi Wi-Fi se brezzicno odpravljanje napak lahko prikaze sele cez nekaj sekund: trije poskusi z odmorom.
+            repeat(SAMODEJNI_POSKUSI) { poskus ->
+                if (!isOnWifi(app)) return
                 // Med klicem nic: zasedena lupina na ping ne odgovori in ponovni zagon bi prekinil zvok klica.
-                if (si.safeer.lina.telecom.CallRegistry.snapshot().isNotEmpty()) return@runCatching
-                if (ShellClient(app).ping() == null) ensureRunning(app, samodejno = true)
+                if (si.safeer.lina.telecom.CallRegistry.snapshot().isNotEmpty()) return
+                if (ShellClient(app).ping() != null) return
+                if (ensureRunning(app, samodejno = true).servesAudio()) return
+                if (poskus < SAMODEJNI_POSKUSI - 1) Thread.sleep(SAMODEJNI_ODMOR_MS)
             }
+        }
     }
+
+    private const val SAMODEJNI_POSKUSI = 3
+    private const val SAMODEJNI_ODMOR_MS = 20_000L
 
     /** Poskrbi, da lupina tece. Brez samodejnega tcpip in brez vklopa brezzicnega odpravljanja napak. */
     /** Po vrsti: vzporedni zagoni bi ubili streznik drug drugega (`pkill`) in se stepli za vrata. */

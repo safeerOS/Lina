@@ -22,7 +22,7 @@ class BootReceiver : BroadcastReceiver() {
             Thread { runCatching { ShellLauncher.ensureRunning(app) } }.start()
         } else {
             // Lastnik 7. 12. 2026: po zagonu telefona naj pomocnik stece sam, cim je brezzicno odpravljanje napak dosegljivo.
-            runCatching { ShellClient(app).forgetDetach() }
+            runCatching { ShellClient(app).forgetHold() }
             ShellLauncher.zazeniCeNeTece(app)
         }
     }
