@@ -44,7 +44,7 @@ import { SejeSeznam } from "./seje.tsx";
 import { sejeIzStanja, type VrsticaSeje } from "@/lib/lina/seje.ts";
 import { MojiRacunalnikiKartica } from "./moji-racunalniki.tsx";
 import { StanjeNapaka } from "./ui-lina.tsx";
-import { datumInUra, uraGlave } from "@/lib/lina/ui-videz.ts";
+import { datumInUra, uraGlave, vstavi } from "@/lib/lina/ui-videz.ts";
 import { VnosGeslaLastnika } from "@/components/lina-geslo-nastavi.tsx";
 
 /**
@@ -538,7 +538,7 @@ export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: bool
 
 const RAZLOG_NEVARNOSTI: Record<RazlogNevarnosti, Beseda> = {
   brisanje: "vaRbrisanje", "git-push": "vaRgitPush", sudo: "vaRsudo", omrezje: "vaRomrezje", namescanje: "vaRnamescanje",
-  "zunaj-mape": "vaRzunajMape", nastavitve: "vaRnastavitve", sestavljen: "vaRsestavljen", neznano: "vaRneznano",
+  "zunaj-mape": "vaRzunajMape", nastavitve: "vaRnastavitve", sestavljen: "vaRsestavljen", neznano: "vaRneznano", "agentova-datoteka": "vaRagentova",
 };
 
 /**
@@ -592,6 +592,7 @@ export function VprasanjaAgentaKartica() {
                 {v.orodje}
                 {v.nevarno ? <span className="ml-2 text-[var(--color-signal)]">{t("vaNevarno")}: {v.razlogi.map((r) => t(RAZLOG_NEVARNOSTI[r])).join(", ")}</span> : null}
               </p>
+              {v.agentovaPredKoraki !== undefined ? <p className="mt-1 text-sm text-[var(--color-signal)]">{vstavi(t("vaAgentova"), { n: v.agentovaPredKoraki })}</p> : null}
               <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs">{v.predogled}</pre>
               <p className="mt-1 text-xs text-[var(--color-moss)]">{t("vaRok")}: {ura(v.rok)}</p>
               <div className="mt-2 flex gap-2">

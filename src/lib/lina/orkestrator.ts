@@ -269,6 +269,18 @@ export function presezenaMeja(p: Proracun, poraba: Poraba, casMs: number, koraki
   return null;
 }
 
+/**
+ * Ideja: OpenWorker (MIT), coworker/engine.py - model je klic orodja zapisal kot besedilo (oznake klica zunaj blokov kode); to ni
+ * odgovor. Bloki kode (``` ali ~~~, tudi nezaprt, in `...` v eni vrstici) se ne stejejo, oznaka pa mora biti na zacetku vrstice,
+ * da razlaga oznak ali omemba sredi stavka ni zadetek.
+ * shortcut: klic, puscen sredi vrstice ali v bloku kode, ni zaznan; gola oznaka na zacetku vrstice v prozi je zadetek. Nadgradi s
+ * preverbo imen registriranih orodij, ce bo to motilo.
+ */
+export function jePuscenKlicOrodja(besedilo: string): boolean {
+  const brezKode = besedilo.replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, "x").replace(/`[^`\n]*`/g, "x");
+  return /^[ \t]*(?:<tool_call|<function=|<invoke |<parameter=)/im.test(brezKode);
+}
+
 /** Odtis klica (ime + argumenti s kljuci po abecedi) za stetje ponovitev in vezavo potrditve. */
 export function odtisKlica(ime: string, argumenti: Record<string, unknown>): string {
   const urejeno = (v: unknown): unknown =>

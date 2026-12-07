@@ -379,7 +379,7 @@ describe("F1: callProviderZOrodji — OpenAI-zdruzljivi (OpenRouter, OmniRoute, 
     assert.equal(zajeto[1]!.url, "http://127.0.0.1:11434/v1/chat/completions");
   });
 
-  it("OpenAI-zdruzljivi: napacen JSON ali ne-objekt v tool_calls.function.arguments -> napaka, ne izvedba", async () => {
+  it("OpenAI-zdruzljivi: napacen JSON ali ne-objekt v tool_calls.function.arguments -> neveljaven-klic, ne izvedba", async () => {
     const zajeto: ZajetaZahteva[] = [];
     globalThis.fetch = lazniFetch(
       [
@@ -446,7 +446,12 @@ describe("F1: callProviderZOrodji — OpenAI-zdruzljivi (OpenRouter, OmniRoute, 
     const ponudnik = { provider: "openai" as const, model: "gpt-6-luna", key: "sk-test-openai" };
     for (let k = 0; k < 4; k += 1) {
       const r = await callProviderZOrodji(ponudnik, [{ vloga: "uporabnik", besedilo: "test" }], ORODJA);
-      assert.equal(r.ok, false, `Poskus ${k + 1} mora vrniti napako.`);
+      // slab klic ni vec napaka ponudnika (naloga bi se koncala): razlog »neveljaven-klic« brez klicev, orkestrator prosi za ponovitev
+      assert.equal(r.ok, true, `Poskus ${k + 1}: slab klic ni napaka ponudnika.`);
+      if (!r.ok) continue;
+      assert.equal(r.razlogKonca, "neveljaven-klic");
+      assert.deepEqual(r.klici, [], `Poskus ${k + 1}: nic se ne izvede.`);
+      assert.equal(r.neveljavenKlic?.ime, "beri");
     }
   });
 });

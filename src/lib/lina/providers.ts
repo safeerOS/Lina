@@ -1074,7 +1074,8 @@ export type MoznostiOrodij = {
   predpomniPredpono?: boolean;
 };
 
-export type RazlogKoncaOrodij = "konec" | "orodje" | "dolzina" | "varnost" | "drugo";
+/** »neveljaven-klic«: argumenti klica orodja niso razclenljivi (in odgovor ni bil odrezan); klicatelj model prosi za ponovitev. */
+export type RazlogKoncaOrodij = "konec" | "orodje" | "dolzina" | "varnost" | "drugo" | "neveljaven-klic";
 
 export type RezultatOrodij =
   | {
@@ -1083,6 +1084,8 @@ export type RezultatOrodij =
       klici: KlicOrodja[];
       usage: PorabaZetonov | null;
       razlogKonca: RazlogKoncaOrodij;
+      /** Samo ob razlogu »neveljaven-klic«: ime orodja in stalno besedilo napake (nikoli surovi argumenti). */
+      neveljavenKlic?: { ime: string; napaka: string };
     }
   | {
       ok: false;
@@ -1488,6 +1491,14 @@ export function razberiOdgovorZOrodji(provider: BrainProvider, surovo: string): 
 
   const besedilo = besediloIzOpenAIVsebine(message.content).trim();
   const klici: KlicOrodja[] = [];
+  const finishReason = typeof izbira.finish_reason === "string" ? izbira.finish_reason : "";
+  // Ideja: OpenWorker (MIT), coworker/engine.py - nerazclenljiv klic orodja ni napaka ponudnika. Odrez (length) gre v obstojeci opomnik
+  // »dolzina«, sicer »neveljaven-klic«; noben klic iz tega odgovora se ne izvede, surovi argumenti in sporocilo JSON.parse ne gredo naprej.
+  // Varnostni filter ima prednost pred slabim klicem (ponovitev zavrnjenega odgovora ni popravek).
+  const neveljaven = (ime: string, napaka: string): RezultatOrodij =>
+    finishReason === "length" || finishReason === "content_filter"
+      ? { ok: true, besedilo, klici: [], usage, razlogKonca: finishReason === "length" ? "dolzina" : "varnost" }
+      : { ok: true, besedilo: "", klici: [], usage, razlogKonca: "neveljaven-klic", neveljavenKlic: { ime: ime.replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64), napaka } };
   if (message.tool_calls !== undefined && message.tool_calls !== null) {
     if (!Array.isArray(message.tool_calls)) {
       return { ok: false, sporocilo: "Polje tool_calls v odgovoru ni seznam." };
@@ -1502,29 +1513,28 @@ export function razberiOdgovorZOrodji(provider: BrainProvider, surovo: string): 
       let argumenti: Record<string, unknown>;
       if (typeof suroviArg === "string") {
         if (!suroviArg.trim()) {
-          return { ok: false, sporocilo: "Argumenti orodja niso veljaven JSON." };
+          return neveljaven(ime, "Argumenti orodja niso veljaven JSON.");
         }
         let razclenjeno: unknown;
         try {
           razclenjeno = JSON.parse(suroviArg);
         } catch {
-          return { ok: false, sporocilo: "Argumenti orodja niso veljaven JSON." };
+          return neveljaven(ime, "Argumenti orodja niso veljaven JSON.");
         }
         if (!jeJsonObjekt(razclenjeno)) {
-          return { ok: false, sporocilo: "Argumenti orodja morajo biti veljaven JSON objekt." };
+          return neveljaven(ime, "Argumenti orodja morajo biti veljaven JSON objekt.");
         }
         argumenti = razclenjeno;
       } else if (jeJsonObjekt(suroviArg)) {
         argumenti = suroviArg;
       } else {
-        return { ok: false, sporocilo: "Argumenti orodja morajo biti veljaven JSON objekt." };
+        return neveljaven(ime, "Argumenti orodja morajo biti veljaven JSON objekt.");
       }
       const id = typeof tc.id === "string" && tc.id.trim() ? tc.id.trim() : nadomestniId("openai", klici.length + 1);
       klici.push({ id, ime, argumenti });
     }
   }
 
-  const finishReason = typeof izbira.finish_reason === "string" ? izbira.finish_reason : "";
   let razlogKonca: RazlogKoncaOrodij;
   if (finishReason === "tool_calls" || finishReason === "function_call") {
     razlogKonca = "orodje";
@@ -1637,6 +1647,7 @@ export async function callProviderZOrodji(
     return {
       ...izid,
       besedilo: hideSecret(izid.besedilo, secret),
+      ...(izid.neveljavenKlic ? { neveljavenKlic: { ...izid.neveljavenKlic, ime: hideSecret(izid.neveljavenKlic.ime, secret) } } : {}),
       // model lahko kljuc ponovi tudi v argumentih; JSON.stringify ubezi narekovaje, zato zamenjava ostane veljaven JSON
       klici: izid.klici.map((k) => ({ ...k, argumenti: JSON.parse(hideSecret(JSON.stringify(k.argumenti), secret)) as Record<string, unknown> })),
     };

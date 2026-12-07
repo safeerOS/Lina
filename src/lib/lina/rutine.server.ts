@@ -15,6 +15,7 @@ import {
   razcleniUrnikRutine,
   type UrnikRutine,
 } from "./openbot/routine-planner.ts";
+import type { StanjeNaloge } from "./orkestrator.server.ts";
 
 const DATOTEKA = "rutine.json";
 const NAJVEC_RUTIN = 30;
@@ -45,8 +46,9 @@ export type StanjeRutin = {
 };
 
 export class RutinaNapaka extends Error {
-  readonly koda: "geslo" | "oblika" | "polno" | "ni-rutine";
-  constructor(koda: "geslo" | "oblika" | "polno" | "ni-rutine") {
+  /** »tece«: rocni zagon rutine, ki ze tece (drugega teka ni). */
+  readonly koda: "geslo" | "oblika" | "polno" | "ni-rutine" | "tece";
+  constructor(koda: "geslo" | "oblika" | "polno" | "ni-rutine" | "tece") {
     super(koda);
     this.koda = koda;
   }
@@ -72,6 +74,24 @@ async function zapisiDatoteko(root: string, rutine: readonly Rutina[]): Promise<
   await zamenjajDatoteko(zacasna, path.join(root, DATOTEKA));
 }
 
+/** Ena veriga obljub na mapo podatkov: spremembe rutine.json v tem procesu tecejo zaporedno. */
+const vrste = new Map<string, Promise<unknown>>();
+
+/**
+ * Beri-spremeni-zapisi kot en kriticni odsek: `fn` dobi SVEZ seznam in vrne nov seznam (brez polja `seznam` se nic ne
+ * zapise). `fn` je sinhrona, da odsek nikoli ne caka na tek rutine, orkestrator ali Pogovor.
+ */
+function spremeni<T>(root: string, fn: (seznam: Rutina[]) => { seznam?: readonly Rutina[]; vrni: T }): Promise<T> {
+  const korak = async (): Promise<T> => {
+    const izid = fn(await preberiDatoteko(root));
+    if (izid.seznam) await zapisiDatoteko(root, izid.seznam);
+    return izid.vrni;
+  };
+  const p = (vrste.get(root) ?? Promise.resolve()).then(korak, korak);
+  vrste.set(root, p.catch(() => undefined));
+  return p;
+}
+
 function naslovIzNavodila(navodilo: string, podanoIme?: unknown): string {
   if (typeof podanoIme === "string" && podanoIme.trim()) return podanoIme.trim().slice(0, 100);
   const prva = navodilo.trim().split(/\r?\n/)[0] ?? "";
@@ -89,19 +109,84 @@ export async function stanjeRutin(token: string | null, dir?: string): Promise<S
   return { rutine: await preberiDatoteko(root) };
 }
 
+/** sporocilo: besedilo za Pogovor; poslje se sele po zapisanem izidu, da se ob napaki zapisa ne ponavlja. */
+export type IzidTeka = { ok: boolean; nalogaId?: string; povzetek?: string; sporocilo?: string };
+
+/** obZacetku: izvajalec sporoci id naloge TEGA teka, takoj ko naloga obstaja (pred tekom), da se zapise ob »tece«. */
 export type IzvediRutinoFn = (
   root: string,
   rutina: Rutina,
-) => Promise<{ ok: boolean; nalogaId?: string; povzetek?: string }>;
+  obZacetku?: (nalogaId: string) => Promise<void>,
+) => Promise<IzidTeka>;
+
+/** Del stanja naloge orkestratorja, iz katerega nastane izid teka rutine. */
+export type NalogaTeka = Pick<StanjeNaloge, "faza" | "odgovor" | "dogodki" | "nepreverjeno">;
+
+export type OdvisnostiRutin = {
+  preberiNalogo?: (root: string, nalogaId: string) => Promise<NalogaTeka | null>;
+  sporoci?: (root: string, besedilo: string) => Promise<void>;
+};
+
+const KONCNE_FAZE: ReadonlySet<StanjeNaloge["faza"]> = new Set(["koncano", "ustavljeno", "napaka"]);
+const PREKINJENO = "prekinjeno ob ponovnem zagonu";
+
+/**
+ * Teki rutin, ki jih vodi TA proces (kljuc: mapa podatkov + id rutine).
+ * Ideja: OpenWorker (MIT), coworker/automation/scheduler.py - varovalo prekrivanja je tam samo v pomnilniku.
+ * Tukaj je »tece« tudi na disku in prezivi sesutje, zato ga po zagonu razresi uskladiPrekinjeneTeke; zapisov iz tega
+ * nabora se uskladitev ne dotakne.
+ */
+const vTeku = new Set<string>();
+const kljucTeka = (root: string, id: string) => `${root}\0${id}`;
+
+const jezikRutin = async (root: string): Promise<"sl" | "en"> => {
+  const { razresiJezikUporabnika } = await import("./jezik.server.ts");
+  return (await razresiJezikUporabnika(root).catch(() => "sl")) === "en" ? "en" : "sl";
+};
+
+const privzetoSporoci = async (root: string, besedilo: string): Promise<void> => {
+  const { dodajSporociloLine } = await import("./asistent-pogovor.server.ts");
+  await dodajSporociloLine(root, besedilo, { izVirov: true });
+};
+
+/** Izid teka iz koncnega stanja naloge (ob rednem koncu in ob uskladitvi po zagonu); v Pogovor ne poslje nicesar. */
+async function izidNaloge(root: string, r: Rutina, nalogaId: string, koncno: NalogaTeka): Promise<IzidTeka> {
+  const jezik = await jezikRutin(root);
+  const zadnjaNapaka = [...koncno.dogodki].reverse().find((d) => d.vrsta === "napaka" && d.besedilo)?.besedilo;
+  const ok = koncno.faza === "koncano";
+  const povzetek = (koncno.odgovor || zadnjaNapaka || koncno.faza).slice(0, 600);
+  const besediloPogovora = ok
+    ? `${jezik === "en" ? "Routine" : "Rutina"} »${r.ime}«:\n${povzetek}`
+    : `${jezik === "en" ? "Routine failed" : "Rutina ni uspela"} »${r.ime}«: ${povzetek}`;
+  const povej = !r.samoPovej || !ok || !/brez novosti|ni novosti|nič novega|nothing new/i.test(povzetek);
+  return { ok, nalogaId, povzetek, ...(povej ? { sporocilo: besediloPogovora } : {}) };
+}
+
+const zapisIzida = (res: IzidTeka): ZadnjiTekRutine => ({
+  ob: new Date().toISOString(),
+  izid: res.ok ? "uspeh" : "napaka",
+  ...(res.nalogaId ? { nalogaId: res.nalogaId } : {}),
+  ...(res.povzetek ? { povzetek: res.povzetek.slice(0, 400) } : {}),
+});
+
+/** Spremeni zadnji tek ENE rutine nad svezim seznamom; `nov` vrne null = brez spremembe. Vrne, ali je zapisano. */
+function zapisiZadnjiTek(root: string, id: string, nov: (prej: ZadnjiTekRutine | null) => ZadnjiTekRutine | null): Promise<boolean> {
+  return spremeni(root, (seznam) => {
+    const pos = seznam.findIndex((x) => x.id === id);
+    const zadnjiTek = pos < 0 ? null : nov(seznam[pos]!.zadnjiTek);
+    if (!zadnjiTek) return { vrni: false };
+    seznam[pos] = { ...seznam[pos]!, zadnjiTek };
+    return { seznam, vrni: true };
+  });
+}
 
 async function privzetoIzvediRutino(
   root: string,
   r: Rutina,
-): Promise<{ ok: boolean; nalogaId?: string; povzetek?: string }> {
+  obZacetku?: (nalogaId: string) => Promise<void>,
+): Promise<IzidTeka> {
   const { orkestrator } = await import("./orkestrator.server.ts");
-  const { razresiJezikUporabnika } = await import("./jezik.server.ts");
-  const { dodajSporociloLine } = await import("./asistent-pogovor.server.ts");
-  const jezik = (await razresiJezikUporabnika(root).catch(() => "sl")) === "en" ? "en" : "sl";
+  const jezik = await jezikRutin(root);
   const cilj = ovijNavodiloRutine(
     r.samoPovej
       ? jezik === "en"
@@ -112,64 +197,83 @@ async function privzetoIzvediRutino(
   );
   const o = orkestrator(root);
   const s = await o.nova({ cilj, tip: "programiranje", enojnaPotrditev: !r.samoPovej });
-  const koncno = await o.teci(s.id);
-  const zadnjaNapaka = [...koncno.dogodki].reverse().find((d) => d.vrsta === "napaka" && d.besedilo)?.besedilo;
-  const ok = koncno.faza === "koncano";
-  const povzetek = (koncno.odgovor || zadnjaNapaka || koncno.faza).slice(0, 600);
-  const besediloPogovora = ok
-    ? `${jezik === "en" ? "Routine" : "Rutina"} »${r.ime}«:\n${povzetek}`
-    : `${jezik === "en" ? "Routine failed" : "Rutina ni uspela"} »${r.ime}«: ${povzetek}`;
-  if (!r.samoPovej || !ok || !/brez novosti|ni novosti|nič novega|nothing new/i.test(povzetek)) {
-    await dodajSporociloLine(root, besediloPogovora, { izVirov: true }).catch(() => undefined);
-  }
-  return { ok, nalogaId: s.id, povzetek };
+  await obZacetku?.(s.id);
+  return izidNaloge(root, r, s.id, await o.teci(s.id));
 }
 
-async function zazeniEnoRutino(
-  root: string,
-  id: string,
-  izvedi: IzvediRutinoFn,
-): Promise<void> {
-  const seznam = await preberiDatoteko(root);
-  const r = seznam.find((x) => x.id === id);
-  if (!r) return;
-  const idx = seznam.indexOf(r);
-  const zdaj = new Date().toISOString();
-  seznam[idx] = {
-    ...r,
-    zadnjiTek: { ob: zdaj, izid: "tece", nalogaId: r.zadnjiTek?.nalogaId, povzetek: "" },
-  };
-  await zapisiDatoteko(root, seznam);
+/**
+ * Rutine z »tece«, ki jih ta proces ne vodi (Lina se je med tekom ugasnila). Naloga orkestratorja se po zagonu nadaljuje
+ * sama, zato se rutina tukaj NIKOLI ne zazene znova: koncana naloga da izid, ziva pusti »tece«, manjkajoca da »napaka«.
+ */
+async function uskladiPrekinjeneTeke(root: string, odv: OdvisnostiRutin): Promise<Set<string>> {
+  const preberiNalogo =
+    odv.preberiNalogo ??
+    (async (koren: string, nalogaId: string) => (await import("./orkestrator.server.ts")).orkestrator(koren).preberi(nalogaId));
+  const usklajene = new Set<string>();
+  for (const r of await preberiDatoteko(root)) {
+    const kljuc = kljucTeka(root, r.id);
+    const prej = r.zadnjiTek;
+    if (prej?.izid !== "tece" || vTeku.has(kljuc)) continue;
+    vTeku.add(kljuc);
+    try {
+      const { nalogaId, ob } = prej;
+      const s = nalogaId ? await preberiNalogo(root, nalogaId) : null;
+      // stari zapisi so ob »tece« nosili id PREJSNJEGA teka: naloga brez dogodka po zacetku tega teka ni njegova
+      const zadnjiDogodek = s?.dogodki.at(-1)?.cas;
+      const naloga = s && !s.nepreverjeno && !(zadnjiDogodek && Date.parse(zadnjiDogodek) < Date.parse(ob)) ? s : null;
+      // Naloga se zivi: »tece« ostane. Da rutina tu ne obtici, je odvisno od tega, da nedokoncano nalogo po zagonu nadaljuje
+      // (ali ob izklopljenem stikalu ustavi) nadaljujPoZagonu v orkestrator.server.ts, klicana iz zazeniOrkestrator v
+      // zagon.server.ts pred zazeniUrnikRutin; ko naloga pride v koncno fazo, naslednji prehod zapise izid.
+      if (naloga && !KONCNE_FAZE.has(naloga.faza)) continue;
+      const res = naloga && nalogaId ? await izidNaloge(root, r, nalogaId, naloga) : null;
+      // samo, ce je zapis se isti »tece« (vmes ga je lahko spremenil rocni ukaz)
+      const zapisano = await zapisiZadnjiTek(root, r.id, (zdaj) =>
+        zdaj?.izid === "tece" && zdaj.ob === ob && zdaj.nalogaId === nalogaId
+          ? res
+            ? zapisIzida(res)
+            : { ob: new Date().toISOString(), izid: "napaka", povzetek: PREKINJENO }
+          : null,
+      );
+      if (!zapisano) continue;
+      usklajene.add(r.id);
+      if (res?.sporocilo) await (odv.sporoci ?? privzetoSporoci)(root, res.sporocilo).catch(() => undefined);
+    } catch {
+      // stanja naloge ni mogoce prebrati ali izida zapisati: zapis ostane, naslednji prehod poskusi znova (brez sporocila)
+    } finally {
+      vTeku.delete(kljuc);
+    }
+  }
+  return usklajene;
+}
+
+/** Tek v ozadju (brez await): zavrnitev se ujame in zabelezi s kodo napake, brez poti in vsebine. */
+function pozeni(root: string, id: string, izvedi: IzvediRutinoFn, odv: OdvisnostiRutin): void {
+  void zazeniEnoRutino(root, id, izvedi, odv).catch((e: unknown) => {
+    const koda = e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : "neznano";
+    console.warn(`[rutine] izid teka rutine ${id} ni zapisan (${koda}); uskladi ga naslednji prehod urnika`);
+  });
+}
+
+/** Tek rutine, ki je na disku ze oznacena »tece« in ima kljuc v vTeku (oboje naredi klicatelj v kriticnem odseku). */
+async function zazeniEnoRutino(root: string, id: string, izvedi: IzvediRutinoFn, odv: OdvisnostiRutin): Promise<void> {
   try {
-    const res = await izvedi(root, r);
-    const sveze = await preberiDatoteko(root);
-    const pos = sveze.findIndex((x) => x.id === id);
-    if (pos >= 0) {
-      sveze[pos] = {
-        ...sveze[pos]!,
-        zadnjiTek: {
-          ob: new Date().toISOString(),
-          izid: res.ok ? "uspeh" : "napaka",
-          ...(res.nalogaId ? { nalogaId: res.nalogaId } : {}),
-          ...(res.povzetek ? { povzetek: res.povzetek.slice(0, 400) } : {}),
-        },
-      };
-      await zapisiDatoteko(root, sveze);
+    const r = (await preberiDatoteko(root)).find((x) => x.id === id);
+    if (!r) return;
+    let res: IzidTeka;
+    try {
+      // nalogaId TEGA teka ob »tece«; napaka tega zapisa teka ne ustavi (brez id-ja po sesutju: »prekinjeno«)
+      res = await izvedi(root, r, async (nalogaId) => {
+        await zapisiZadnjiTek(root, id, (prej) => ({ ob: prej?.ob ?? new Date().toISOString(), izid: "tece", nalogaId, povzetek: "" })).catch(() => false);
+      });
+    } catch (e) {
+      res = { ok: false, povzetek: e instanceof Error ? e.message.slice(0, 200) : "Napaka izvedbe rutine" };
     }
-  } catch (e) {
-    const sveze = await preberiDatoteko(root);
-    const pos = sveze.findIndex((x) => x.id === id);
-    if (pos >= 0) {
-      sveze[pos] = {
-        ...sveze[pos]!,
-        zadnjiTek: {
-          ob: new Date().toISOString(),
-          izid: "napaka",
-          povzetek: e instanceof Error ? e.message.slice(0, 200) : "Napaka izvedbe rutine",
-        },
-      };
-      await zapisiDatoteko(root, sveze);
-    }
+    // napaka zapisa vrze pred sporocilom; rutina, izbrisana med tekom, izid vseeno sporoci
+    await zapisiZadnjiTek(root, id, () => zapisIzida(res));
+    if (res.sporocilo) await (odv.sporoci ?? privzetoSporoci)(root, res.sporocilo).catch(() => undefined);
+  } finally {
+    // tudi ob napaki zapisa: rutina ne ostane »tece« v pomnilniku, zapis na disku razresi uskladitev
+    vTeku.delete(kljucTeka(root, id));
   }
 }
 
@@ -177,28 +281,33 @@ export async function preveriInPozeniRutine(
   dir?: string,
   zdajMs = Date.now(),
   izvedi: IzvediRutinoFn = privzetoIzvediRutino,
+  odv: OdvisnostiRutin = {},
 ): Promise<string[]> {
   const root = resolveDataDir(dir);
   const obstaja = await stat(path.join(root, DATOTEKA)).catch(() => null);
   if (!obstaja) return [];
-  const seznam = await preberiDatoteko(root);
-  if (!seznam.length) return [];
-  const sprozene: string[] = [];
-  let spremenjeno = false;
-  const posodobljen = seznam.map((r) => {
-    if (!r.vklopljena || zdajMs < r.naslednjiTek || r.zadnjiTek?.izid === "tece") return r;
-    sprozene.push(r.id);
-    spremenjeno = true;
-    return {
-      ...r,
-      naslednjiTek: naslednjiZagonRutine(r.urnik, zdajMs),
-      zadnjiTek: { ob: new Date(zdajMs).toISOString(), izid: "tece" as const },
-    };
+  // pravkar usklajena rutina se v istem prehodu ne zazene; naslednji tek pride po urniku
+  const usklajene = await uskladiPrekinjeneTeke(root, odv);
+  const oznacene: string[] = [];
+  const sprozene = await spremeni(root, (seznam) => {
+    const posodobljen = seznam.map((r) => {
+      const kljuc = kljucTeka(root, r.id);
+      if (!r.vklopljena || zdajMs < r.naslednjiTek || r.zadnjiTek?.izid === "tece" || usklajene.has(r.id) || vTeku.has(kljuc)) return r;
+      // kljuc ze pred zapisom, da socasna uskladitev zapisa ne razglasi za prekinjenega
+      vTeku.add(kljuc);
+      oznacene.push(r.id);
+      return {
+        ...r,
+        naslednjiTek: naslednjiZagonRutine(r.urnik, zdajMs),
+        zadnjiTek: { ob: new Date(zdajMs).toISOString(), izid: "tece" as const },
+      };
+    });
+    return oznacene.length ? { seznam: posodobljen, vrni: [...oznacene] } : { vrni: [] };
+  }).catch((e: unknown) => {
+    for (const id of oznacene) vTeku.delete(kljucTeka(root, id));
+    throw e;
   });
-  if (spremenjeno) await zapisiDatoteko(root, posodobljen);
-  for (const id of sprozene) {
-    void zazeniEnoRutino(root, id, izvedi);
-  }
+  for (const id of sprozene) pozeni(root, id, izvedi, odv);
   return sprozene;
 }
 
@@ -207,7 +316,7 @@ export async function ukazRutin(
   ukaz: unknown,
   dir?: string,
   izLupine = false,
-  opcije: { izvedi?: IzvediRutinoFn; zdajMs?: number } = {},
+  opcije: { izvedi?: IzvediRutinoFn; zdajMs?: number; odv?: OdvisnostiRutin } = {},
 ): Promise<StanjeRutin> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
@@ -219,12 +328,11 @@ export async function ukazRutin(
   const id = typeof u.id === "string" ? u.id : "";
   const zdajMs = opcije.zdajMs ?? Date.now();
   const izvedi = opcije.izvedi ?? privzetoIzvediRutino;
-  const seznam = await preberiDatoteko(root);
+  const odv = opcije.odv ?? {};
 
   if (vrsta === "nova") {
     const navodilo = typeof u.navodilo === "string" ? u.navodilo.normalize("NFC").trim() : "";
     if (!navodilo || navodilo.length > 4000) throw new RutinaNapaka("oblika");
-    if (seznam.length >= NAJVEC_RUTIN) throw new RutinaNapaka("polno");
     const razclenjen =
       u.urnik && typeof u.urnik === "object"
         ? (u.urnik as UrnikRutine)
@@ -247,45 +355,58 @@ export async function ukazRutin(
       zadnjiTek: null,
       ustvarjeno: new Date(zdajMs).toISOString(),
     };
-    const novo = [r, ...seznam];
-    await zapisiDatoteko(root, novo);
-    return { rutine: novo };
+    return spremeni(root, (seznam) => {
+      if (seznam.length >= NAJVEC_RUTIN) throw new RutinaNapaka("polno");
+      const novo = [r, ...seznam];
+      return { seznam: novo, vrni: { rutine: novo } };
+    });
   }
 
-  const idx = seznam.findIndex((x) => x.id === id);
-  if (idx < 0) throw new RutinaNapaka("ni-rutine");
+  const zazeni = vrsta === "zazeni-zdaj" || vrsta === "zazeni";
+  if (!zazeni && vrsta !== "preklopi" && vrsta !== "izbrisi") {
+    throw new RutinaNapaka((await preberiDatoteko(root)).some((x) => x.id === id) ? "oblika" : "ni-rutine");
+  }
 
-  if (vrsta === "preklopi") {
-    const vklopljena = typeof u.vklopljena === "boolean" ? u.vklopljena : !seznam[idx]!.vklopljena;
+  const kljuc = kljucTeka(root, id);
+  if (zazeni && !vTeku.has(kljuc)) {
+    // »tece« z diska, ki ga ta proces ne vodi: najprej uskladitev (koncana ali izginula naloga sprosti rutino, ziva ne)
+    const tr = (await preberiDatoteko(root)).find((x) => x.id === id);
+    if (tr?.zadnjiTek?.izid === "tece") await uskladiPrekinjeneTeke(root, odv);
+  }
+  let oznacen = false;
+  const stanje = await spremeni(root, (seznam): { seznam: readonly Rutina[]; vrni: StanjeRutin } => {
+    const idx = seznam.findIndex((x) => x.id === id);
+    if (idx < 0) throw new RutinaNapaka("ni-rutine");
     const tr = seznam[idx]!;
-    seznam[idx] = {
-      ...tr,
-      vklopljena,
-      naslednjiTek: vklopljena && tr.naslednjiTek <= zdajMs ? naslednjiZagonRutine(tr.urnik, zdajMs) : tr.naslednjiTek,
-    };
-    await zapisiDatoteko(root, seznam);
-    return { rutine: seznam };
-  }
-
-  if (vrsta === "izbrisi") {
-    const novo = seznam.filter((x) => x.id !== id);
-    await zapisiDatoteko(root, novo);
-    return { rutine: novo };
-  }
-
-  if (vrsta === "zazeni-zdaj" || vrsta === "zazeni") {
-    const tr = seznam[idx]!;
+    if (vrsta === "izbrisi") {
+      const novo = seznam.filter((x) => x.id !== id);
+      return { seznam: novo, vrni: { rutine: novo } };
+    }
+    if (vrsta === "preklopi") {
+      const vklopljena = typeof u.vklopljena === "boolean" ? u.vklopljena : !tr.vklopljena;
+      seznam[idx] = {
+        ...tr,
+        vklopljena,
+        naslednjiTek: vklopljena && tr.naslednjiTek <= zdajMs ? naslednjiZagonRutine(tr.urnik, zdajMs) : tr.naslednjiTek,
+      };
+      return { seznam, vrni: { rutine: seznam } };
+    }
+    // rocni zagon rutine, ki ze tece (v tem procesu ali z zivo nalogo po zagonu): drugega teka ni
+    if (tr.zadnjiTek?.izid === "tece" || vTeku.has(kljuc)) throw new RutinaNapaka("tece");
+    vTeku.add(kljuc);
+    oznacen = true;
     seznam[idx] = {
       ...tr,
       naslednjiTek: naslednjiZagonRutine(tr.urnik, zdajMs),
       zadnjiTek: { ob: new Date(zdajMs).toISOString(), izid: "tece" },
     };
-    await zapisiDatoteko(root, seznam);
-    void zazeniEnoRutino(root, id, izvedi);
-    return { rutine: seznam };
-  }
-
-  throw new RutinaNapaka("oblika");
+    return { seznam, vrni: { rutine: seznam } };
+  }).catch((e: unknown) => {
+    if (oznacen) vTeku.delete(kljuc);
+    throw e;
+  });
+  if (oznacen) pozeni(root, id, izvedi, odv);
+  return stanje;
 }
 
 const casovniki = new Map<string, ReturnType<typeof setInterval>>();

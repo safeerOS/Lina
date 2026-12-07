@@ -28,6 +28,7 @@ import {
   ORODJA_KODE,
   jeUspelTek,
   jeProsnjaZaDovoljenje,
+  jePuscenKlicOrodja,
   oznaciNepreverjeneIzide,
   PRAVILA_LINE,
   PRIMER_LASTNIKA,
@@ -83,6 +84,8 @@ const NAJVEC_SAMOPREGLEDOV = 2;
 const NAJVEC_KLICEV_NA_ODGOVOR = 8;
 /** Naloga 69 (N54-1): po tolikih enakih napakah istega orodja se naloga ustavi kot zastoj. */
 export const NAJVEC_ISTIH_NAPAK = 3;
+/** Kljuc v stanju `ponovitve` za zaporedne slabe klice modela (ni odtis klica orodja, zato se z njimi ne more prekriti). */
+const KLJUC_SLABEGA_KLICA = "model:slab-klic";
 /** Zacetek izida vprasaj_lastnika, ko je lastnik res odgovoril (ne rok); naloga 41 po njem ponastavi varovalo nezaupanega besedila. */
 const ODGOVOR_LASTNIKA = "Lastnik je odgovoril:";
 /** Naloga 49: najvec hkrati odlozenih korakov na nalogo; nad mejo naloga caka kot prej (ves tek stoji do odgovora). */
@@ -340,6 +343,7 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
   const { pogovorBrain, activeBrain } = await import("./keys.server.ts");
   const { callProviderZOrodji } = await import("./providers.ts");
   const { klicZNadomestnim, nacrtMozganov, nastavitveIzbire } = await import("./izbira-mozganov.server.ts");
+  const { nadomestki } = await import("./izbira-mozganov.ts");
   // NALOGA-42: model, ki je odgovoril na prvi obrat, velja do konca teka (podpisi Gemini in id-ji klicev orodij so vezani na ponudnika)
   let pripet: Parameters<typeof callProviderZOrodji>[0] | null = null;
   return async (sporocila, orodja, moznosti) => {
@@ -363,13 +367,32 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
           nacrt.red = preurediMozgane(nacrt.red, { stopnja: nacrt.stopnja, tip: uc.tip, lastnikIzbral, prednost: p.prednost, model: nadaljevanje ? null : p.model });
           if (p.id && p.prednost === `${nacrt.red[0]!.provider}|${nacrt.red[0]!.model}`) oznaciUporabo(dir, uc.naloga, p.id);
         }
-        const klic = (m: Parameters<typeof callProviderZOrodji>[0]) => callProviderZOrodji(m, sporocila, orodja, { ...moznosti, vsebinaKlica: false });
+        type M = Parameters<typeof callProviderZOrodji>[0];
+        const klic = (m: M) => callProviderZOrodji(m, sporocila, orodja, { ...moznosti, vsebinaKlica: false });
         if (nadaljevanje) {
           pripet = nacrt.red[0]!;
           uc?.naMozgane(`${pripet.provider}|${pripet.model}`);
           return klic(pripet);
         }
-        const izid = await klicZNadomestnim(nacrt, klic, "agent");
+        // Neveljaven klic orodja v prvem obratu je zgresen poskus (za dnevnik izbire napaka, ne uspeh): poskusi se naslednji enako mocan
+        // ali mocnejsi model (nikoli tiho sibkejsi). Sele ko nihce ne odgovori veljavno, se vrne slab klic prvega takega modela, da
+        // orkestrator prosi za ponovitev (model je dosegljiv).
+        const slabi = new Map<M, Awaited<ReturnType<typeof klic>>>();
+        const klicBrezSlabih = async (m: M): Promise<Awaited<ReturnType<typeof klic>>> => {
+          const r = await klic(m);
+          if (!r.ok || r.razlogKonca !== "neveljaven-klic") return r;
+          slabi.set(m, r);
+          return { ok: false, sporocilo: "Model je poslal neveljaven klic orodja." };
+        };
+        let red = nacrt.red;
+        let izid = await klicZNadomestnim(nacrt, klicBrezSlabih, "agent");
+        while (!izid.rezultat.ok && slabi.has(izid.izbran)) {
+          red = nadomestki(nacrt.red).filter((m) => red.indexOf(m) > red.indexOf(izid.izbran));
+          if (!red.length) break;
+          izid = await klicZNadomestnim({ ...nacrt, red }, klicBrezSlabih, "agent");
+        }
+        const [prviSlab] = slabi;
+        if (!izid.rezultat.ok && prviSlab && !("vzrok" in izid.rezultat && izid.rezultat.vzrok === "meja-porabe")) izid = { ...izid, rezultat: prviSlab[1], izbran: prviSlab[0] };
         if (izid.rezultat.ok) {
           pripet = izid.izbran;
           uc?.naMozgane(`${pripet.provider}|${pripet.model}`);
@@ -415,8 +438,14 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
       const kandidati = [brain, ...vsi.filter((k) => k.provider !== brain.provider || k.model !== brain.model)]
         .filter((k) => DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(k.provider));
       let zadnji: Awaited<ReturnType<typeof callProviderZOrodji>> | null = null;
+      let prviSlab: { k: (typeof kandidati)[number]; res: Awaited<ReturnType<typeof callProviderZOrodji>> } | null = null;
       for (const k of kandidati) {
         const res = await callProviderZOrodji(k, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
+        // neveljaven klic orodja je zgresen poskus: naslednji kandidat; ce nihce ne uspe, velja slab klic prvega (opomnik za ponovitev)
+        if (res.ok && res.razlogKonca === "neveljaven-klic") {
+          prviSlab ??= { k, res };
+          continue;
+        }
         if (res.ok) {
           pripet = k;
           uc?.naMozgane(`${k.provider}|${k.model}`);
@@ -424,6 +453,11 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
         }
         zadnji = res;
         if (res.vzrok === "meja-porabe") return res;
+      }
+      if (prviSlab) {
+        pripet = prviSlab.k;
+        uc?.naMozgane(`${prviSlab.k.provider}|${prviSlab.k.model}`);
+        return prviSlab.res;
       }
       if (zadnji) return zadnji;
     }
@@ -1165,6 +1199,14 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     return true;
   };
 
+  /** Steje zaporedne slabe klice modela (neveljavni argumenti, klic puscen kot besedilo); ob meji nalogo ustavi in vrne true. */
+  const slabKlicIzcrpan = async (s: StanjeNaloge, sporocilo: string): Promise<boolean> => {
+    s.ponovitve[KLJUC_SLABEGA_KLICA] = (s.ponovitve[KLJUC_SLABEGA_KLICA] ?? 0) + 1;
+    if (s.ponovitve[KLJUC_SLABEGA_KLICA]! < NAJVEC_ISTIH_NAPAK) return false;
+    await koncaj(s, "ustavljeno", "ponovitev", sporocilo);
+    return true;
+  };
+
   /**
    * Naloga 49: odlozeni koraki, o katerih je lastnik odlocil. »dovoli« = izvedba zdaj (potrjeno, en klic), izid kot novo sporocilo z
    * oznako izida; »zavrni« ali rok = izid »ni dovolil«. Brez odlocitve korak caka naprej. Vrne true, ce je bil kak korak obdelan.
@@ -1538,7 +1580,19 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           await zapisi(s);
           continue;
         }
+        if (r.razlogKonca === "neveljaven-klic") {
+          // Ideja: OpenWorker (MIT), coworker/engine.py - slab klic orodja ni konec naloge: model dobi diagnozo (ime orodja in stalno
+          // besedilo napake, brez surovih argumentov) in klic ponovi. Zapored najvec NAJVEC_ISTIH_NAPAK, vsak poskus je korak.
+          const ime = r.neveljavenKlic?.ime || "(neznano)";
+          const napaka = r.neveljavenKlic?.napaka ?? "Argumenti orodja niso veljaven JSON.";
+          if (await slabKlicIzcrpan(s, `Ustavljeno (zastoj): model je ${NAJVEC_ISTIH_NAPAK}-krat zapored poslal neveljaven klic orodja ${ime}: ${napaka}`)) return s;
+          s.sporocila.push({ vloga: "uporabnik", besedilo: `Klic orodja ${ime} ni bil izveden: ${napaka} Orodje ni prejelo nicesar. Ponovi klic z deklariranimi parametri orodja (veljaven JSON objekt).` });
+          dogodek(s, "napaka", `Neveljaven klic orodja ${ime}; prosnja za ponovitev.`);
+          await zapisi(s);
+          continue;
+        }
         if (r.klici.length) {
+          delete s.ponovitve[KLJUC_SLABEGA_KLICA];
           // pregled V4: najvec NAJVEC_KLICEV_NA_ODGOVOR klicev na odgovor (sicer tisoce zapisov stanja in rast datoteke pred preverbo meja);
           // v zgodovino gredo samo izvedeni klici, zato ima vsak klic izid (paket cel)
           const vsi = preimenujKlice(r.klici, s.koraki);
@@ -1556,6 +1610,16 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           await zapisi(s);
           continue;
         }
+        if (jePuscenKlicOrodja(r.besedilo)) {
+          // Ideja: OpenWorker (MIT), coworker/engine.py - klic orodja, puscen kot besedilo, ni koncni odgovor (nic ni bilo izvedeno);
+          // besedilo ne gre v zgodovino ne v odgovor. Ista meja in isti stevec kot neveljaven klic.
+          if (await slabKlicIzcrpan(s, `Ustavljeno (zastoj): model je ${NAJVEC_ISTIH_NAPAK}-krat zapored zapisal klic orodja kot besedilo namesto pravega klica; nic od tega ni bilo izvedeno.`)) return s;
+          s.sporocila.push({ vloga: "uporabnik", besedilo: "Tvoj odgovor vsebuje klic orodja, zapisan kot besedilo (oznake klica); nic ni bilo izvedeno. Ponovi ga kot pravi klic orodja. Ce oznake samo razlagas, jih daj v blok kode." });
+          dogodek(s, "napaka", "Model je klic orodja zapisal kot besedilo; prosnja za pravi klic.");
+          await zapisi(s);
+          continue;
+        }
+        delete s.ponovitve[KLJUC_SLABEGA_KLICA];
         s.sporocila.push({ vloga: "asistent", besedilo: r.besedilo });
         // naloga 49: koncni odgovor, medtem ko koraki se cakajo lastnika - naloga ni koncana; odgovor nasteje, kaj caka (koda, ne model)
         if (s.odlozeni?.length) {

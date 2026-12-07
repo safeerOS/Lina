@@ -559,7 +559,7 @@ export async function obdelajPotrditevOrkestratorja(
   const veljavna = !!napovedano && napovedano.id === v.id && napovedano.zgostitev === v.zgostitev && starost >= 0 && starost <= ROK_NAPOVEDI_MS;
   if (odlocitev === "da" && !veljavna) {
     return {
-      besedilo: `Čaka potrditev dejanja »${v.orodje}«${v.nevarno ? ` (${v.razlogi.join(", ")})` : ""}:\n${v.predogled.slice(0, NAJVEC_PREDOGLEDA)}${predolg ? "\n[predogled ni cel - potrdite v zavihku Računalnik]" : "\nČe ga želite izvesti, odgovorite »da« (velja samo za to dejanje), sicer »ne«."}`,
+      besedilo: `Čaka potrditev dejanja »${v.orodje}«${v.nevarno ? ` (${v.razlogi.join(", ")})` : ""}:${v.agentovaPredKoraki !== undefined ? `\nTo datoteko je v tej nalogi ustvaril ali spremenil agent (korakov nazaj: ${v.agentovaPredKoraki}).` : ""}\n${v.predogled.slice(0, NAJVEC_PREDOGLEDA)}${predolg ? "\n[predogled ni cel - potrdite v zavihku Računalnik]" : "\nČe ga želite izvesti, odgovorite »da« (velja samo za to dejanje), sicer »ne«."}`,
       napoved: { id: v.id, zgostitev: v.zgostitev, cas: zdaj.getTime() },
     };
   }
