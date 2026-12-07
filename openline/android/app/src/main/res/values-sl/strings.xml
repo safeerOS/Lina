@@ -191,6 +191,7 @@
     <string name="missed_channel">Zgrešeni klici</string>
     <string name="missed_title">Zgrešen klic</string>
     <string name="missed_while_lina">%1$s je klical, medtem ko je Lina govorila z drugim klicateljem.</string>
+    <string name="missed_lina_unavailable">%1$s je klical, Lina pa klica ni mogla prevzeti. Odpri Lino, ko je telefon na Wi-Fi.</string>
     <string name="missed_unseen">Zgrešenih klicev, medtem ko je Lina govorila: %1$d. Obvestila so izklopljena, zato jih ne vidite v seznamu obvestil. Dovolite obvestila za Lino.</string>
     <string name="line_label">Linija, na kateri se oglasi Lina (SIM ali eSIM)</string>
     <string name="line_choose">Izberite linijo</string>

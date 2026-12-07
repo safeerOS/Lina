@@ -56,7 +56,8 @@ class GatewayInCallService : InCallService() {
 
     /** Klici, zavrnjeni z zasedenim znakom, dokler jih Telecom ne odstrani. Samo glavna nit. */
     private val busyRejected = mutableSetOf<String>()
-    private val neprevzetiZapisani = HashSet<String>()
+    private val neprevzetiRazlog = HashMap<String, String>()
+    private val bilAktiven = HashSet<String>()
     // samostojni klici: konec gre tudi lokalnemu prehodu (zapis klica, ciscenje)
     private val lokalniKlici = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
@@ -191,7 +192,9 @@ class GatewayInCallService : InCallService() {
             learnWangiri(callId, call)
             busyRejected.remove(callId)
             scamChecked.remove(callId)
-            neprevzetiZapisani.remove(callId)
+            // Zapis in obvestilo sele ob koncu klica: ce ga je uporabnik sprejel sam, ni neprevzet.
+            RingTimeoutGate.zapisNeprevzetega(neprevzetiRazlog.remove(callId), bilAktiven.remove(callId))
+                ?.let { zapisiNeprevzet(callId, call, it) }
             IncomingCallNotice.cancel(this, callId)
             cancelTimer(callId)
             ringStartedAt.remove(callId)
@@ -309,6 +312,7 @@ class GatewayInCallService : InCallService() {
             GatewayRuntime.emitCallState(callId, call)
         }
         if (phase == TakeoverPhase.ACTIVE) {
+            bilAktiven += callId
             UtisanMikrofon.uskladi(this)
         }
         syncCallAudio(callId, call)
@@ -336,7 +340,7 @@ class GatewayInCallService : InCallService() {
                     val still = CallRegistry.get(callId) ?: return@post
                     val zdaj = evaluate(callId, still)
                     if (!RingTimeoutGate.admit(verdict, fresh, pot, zdaj)) {
-                        RingTimeoutGate.razlogNeprevzema(verdict, fresh, pot, zdaj)?.let { zapisiNeprevzet(callId, still, it) }
+                        RingTimeoutGate.razlogNeprevzema(verdict, fresh, pot, zdaj)?.let { neprevzetiRazlog[callId] = it }
                         return@post
                     }
                     LinaCallGate.announce(callId)
@@ -357,22 +361,23 @@ class GatewayInCallService : InCallService() {
         }
     }
 
-    /** Lastnik 7. 12. 2026: klic, ki ga Lina ni mogla prevzeti, mora biti v njenem seznamu klicev. Enkrat na klic (casovnik se med zvonjenjem ponovi). */
+    /** Lastnik 7. 12. 2026: klic, ki ga Lina ni mogla prevzeti in ga ni sprejel nihce, gre v njen seznam klicev in v obvestilo. */
     private fun zapisiNeprevzet(callId: String, call: Call, razlog: String) {
-        if (!neprevzetiZapisani.add(callId)) return
         val cas = System.currentTimeMillis()
+        val stevilka = numberOf(call)
         val zapis = si.safeer.lina.samostojna.ZapisKlica(
             id = "neprevzet-$cas-$callId",
             casZacetka = cas,
-            stevilka = numberOf(call).ifBlank { "skrita številka" },
+            stevilka = stevilka.ifBlank { "skrita številka" },
             trajanjeS = 0,
             povzetek = razlog,
             brezSporocilaRazlog = razlog,
         )
+        MissedCallNotice.show(this, callId, stevilka, si.safeer.lina.R.string.missed_lina_unavailable)
+        val app = applicationContext
         Thread {
-            val zapisan = runCatching { si.safeer.lina.asistent.DnevnikKlicevSkupni.dobi(this).dodaj(zapis) }.getOrDefault(false)
-            // Neuspel zapis: naslednji potek casovnika poskusi znova.
-            if (!zapisan) handler.post { neprevzetiZapisani.remove(callId) }
+            val zapisan = runCatching { si.safeer.lina.asistent.DnevnikKlicevSkupni.dobi(app).dodaj(zapis) }.getOrDefault(false)
+            if (!zapisan) Log.w(TAG, "neprevzet klic ni zapisan v dnevnik klicev")
         }.start()
     }
 

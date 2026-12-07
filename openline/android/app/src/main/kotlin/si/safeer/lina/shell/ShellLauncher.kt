@@ -58,11 +58,26 @@ object ShellLauncher {
         prefs(context).edit().putBoolean(KEY_PAIRED, true).apply()
     }
 
+    /**
+     * Samodejni poskus (zagon telefona, vrnitev omrezja): samo ce lupina ne odgovarja, torej nikoli ne ustavi zive lupine.
+     * Neuspeh ne zapise izida HOLD: pocasen zagon ob vklopu telefona ne sme trajno vrniti zagona, vezanega na sejo.
+     */
+    fun zazeniCeNeTece(context: Context) {
+        val app = context.applicationContext
+        Thread({
+            runCatching {
+                // Med klicem nic: zasedena lupina na ping ne odgovori in ponovni zagon bi prekinil zvok klica.
+                if (si.safeer.lina.telecom.CallRegistry.snapshot().isNotEmpty()) return@runCatching
+                if (ShellClient(app).ping() == null) ensureRunning(app, samodejno = true)
+            }
+        }, "lina-pomocnik-samodejno").start()
+    }
+
     /** Poskrbi, da lupina tece. Brez samodejnega tcpip in brez vklopa brezzicnega odpravljanja napak. */
     /** Po vrsti: vzporedni zagoni bi ubili streznik drug drugega (`pkill`) in se stepli za vrata. */
     @Synchronized
-    fun ensureRunning(context: Context, justPaired: Boolean = false): Result =
-        launch(context, justPaired).also { if (!it.servesAudio()) Log.w(TAG, "shell server not running: $it") }
+    fun ensureRunning(context: Context, justPaired: Boolean = false, samodejno: Boolean = false): Result =
+        launch(context, justPaired, samodejno).also { if (!it.servesAudio()) Log.w(TAG, "shell server not running: $it") }
 
     /**
      * Ustavi lupino in pozabi lokalni kljuc. Kljuca na telefonu ne brišemo:
@@ -122,7 +137,7 @@ object ShellLauncher {
         return Triple(localPortStr, localCert, localToken)
     }
 
-    private fun launch(context: Context, justPaired: Boolean): Result {
+    private fun launch(context: Context, justPaired: Boolean, samodejno: Boolean = false): Result {
         val client = ShellClient(context)
         val config = GatewayConfigStore(context).load()
         val (initLocalPort, initLocalCert, initLocalToken) = localGatewayParams(context)
@@ -191,7 +206,7 @@ object ShellLauncher {
                 }
                 val port = runStarter(adb, command, ShellAuth.stdinText(launch), hold = false)
                 if (port == null) {
-                    client.rememberDetach(ShellLaunchVerdict.Kind.HOLD)
+                    if (!samodejno) client.rememberDetach(ShellLaunchVerdict.Kind.HOLD)
                     cleanupFifos(adb)
                 } else {
                     client.rememberPort(port)
@@ -230,7 +245,7 @@ object ShellLauncher {
             }
             client.rememberPort(heldPort)
             client.setSessionHeld(true)
-            if (ShellLaunchVerdict.shouldMeasure(known)) client.rememberDetach(ShellLaunchVerdict.Kind.HOLD)
+            if (!samodejno && ShellLaunchVerdict.shouldMeasure(known)) client.rememberDetach(ShellLaunchVerdict.Kind.HOLD)
             Result.Held
         } catch (_: io.github.muntashirakon.adb.AdbPairingRequiredException) {
             // Naloga 93: takoj po uspesni seznanitvi zavrnitev ni izguba seznanitve (Android jo je ravno vpisal).

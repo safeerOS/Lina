@@ -102,6 +102,8 @@ object GatewayRuntime : si.safeer.lina.telecom.CallEventSink {
                         }
                         reconnectHandler.post { reconnectNow(force = switched) }
                         reportHealthSoon()
+                        // Vrnitev na Wi-Fi: ce pomocnik ne tece (npr. po zagonu telefona), ga zazeni brez odpiranja Line.
+                        si.safeer.lina.shell.ShellLauncher.zazeniCeNeTece(context)
                     }
 
                     override fun onLost(network: Network) {

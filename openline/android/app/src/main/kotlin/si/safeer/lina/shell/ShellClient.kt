@@ -48,6 +48,9 @@ class ShellClient(context: Context) {
 
     fun sessionHeld(): Boolean = prefs.getBoolean(KEY_HELD, false)
 
+    /** Nov zagon telefona je nova priloznost za odcepljen zagon: stari HOLD ne velja vec. */
+    fun forgetDetach() { prefs.edit().remove(KEY_DETACH).apply() }
+
     fun detachMemory(): String? = prefs.getString(KEY_DETACH, null)?.takeIf { it.isNotBlank() }
 
     fun rememberDetach(kind: ShellLaunchVerdict.Kind) {

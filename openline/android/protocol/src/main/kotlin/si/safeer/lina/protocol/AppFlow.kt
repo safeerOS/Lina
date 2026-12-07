@@ -166,6 +166,9 @@ object RingTimeoutGate {
         }
     }
 
+    /** Razlog ostane samo, ce klic nikoli ni bil aktiven (sprejel ga ni ne uporabnik ne Lina). */
+    fun zapisNeprevzetega(razlog: String?, bilAktiven: Boolean): String? = razlog.takeIf { !bilAktiven }
+
     const val NI_POMOCNIKA = "Lina klica ni prevzela: zvočni pomočnik v telefonu ni tekel. Odpri Lino, ko je telefon na Wi-Fi, da se pomočnik znova zažene."
     const val NI_POTI = "Lina klica ni prevzela: ni povezave z računalnikom in samostojni način ni pripravljen."
 }

@@ -190,6 +190,7 @@
     <string name="missed_channel">Llamadas perdidas</string>
     <string name="missed_title">Llamada perdida</string>
     <string name="missed_while_lina">%1$s llamó mientras Lina estaba en otra llamada.</string>
+    <string name="missed_lina_unavailable">%1$s llamó y Lina no pudo atender la llamada. Abre Lina cuando el teléfono esté en Wi-Fi.</string>
     <string name="missed_unseen">Llamadas perdidas mientras Lina estaba ocupada: %1$d. Las notificaciones están desactivadas, por lo que no aparecen en la lista de notificaciones. Permita las notificaciones para Lina.</string>
     <string name="line_label">Línea en la que responde Lina (SIM o eSIM)</string>
     <string name="line_choose">Elija una línea</string>

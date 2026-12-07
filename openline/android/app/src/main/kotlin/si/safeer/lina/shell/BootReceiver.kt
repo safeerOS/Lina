@@ -6,7 +6,7 @@ import android.content.Intent
 import si.safeer.lina.transport.GatewayConnectionService
 
 /**
- * Po zagonu telefona samo znova odpre povezavo do streznika.
+ * Po zagonu telefona znova odpre povezavo do streznika in poskusi zagnati lupino (uspe le, ce je brezzicno odpravljanje napak ze vklopljeno).
  * Po posodobitvi aplikacije se lupina znova zazene: stara nosi staro konfiguracijo.
  * Ni tcpip 5555, ni podelitve pravic in ni vklopa brezzicnega odpravljanja napak.
  */
@@ -20,6 +20,10 @@ class BootReceiver : BroadcastReceiver() {
         TajnicaZdravje.obZagonu(app)
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             Thread { runCatching { ShellLauncher.ensureRunning(app) } }.start()
+        } else {
+            // Lastnik 7. 12. 2026: po zagonu telefona naj pomocnik stece sam, cim je brezzicno odpravljanje napak dosegljivo.
+            runCatching { ShellClient(app).forgetDetach() }
+            ShellLauncher.zazeniCeNeTece(app)
         }
     }
 

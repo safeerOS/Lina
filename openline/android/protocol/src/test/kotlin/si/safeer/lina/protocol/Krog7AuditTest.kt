@@ -382,6 +382,10 @@ class Krog7AuditTest {
         // uporabnik je medtem sprejel sam ali klic ni vec za Lino: brez zapisa
         assertNull(RingTimeoutGate.razlogNeprevzema(take, freshPing = false, pot = PotPrevzema.NI, still = TakeoverVerdict.REFUSE))
         assertNull(RingTimeoutGate.razlogNeprevzema(TakeoverVerdict.REFUSE, freshPing = false, pot = PotPrevzema.NI, still = take))
+        // klic, ki ga je uporabnik potem sprejel sam, ni neprevzet: brez zapisa in obvestila
+        assertEquals(RingTimeoutGate.NI_POMOCNIKA, RingTimeoutGate.zapisNeprevzetega(RingTimeoutGate.NI_POMOCNIKA, bilAktiven = false))
+        assertNull(RingTimeoutGate.zapisNeprevzetega(RingTimeoutGate.NI_POMOCNIKA, bilAktiven = true))
+        assertNull(RingTimeoutGate.zapisNeprevzetega(null, bilAktiven = false))
     }
 
     @Test

@@ -190,6 +190,7 @@
     <string name="missed_channel">Appels manqués</string>
     <string name="missed_title">Appel manqué</string>
     <string name="missed_while_lina">%1$s a appelé pendant que Lina était en communication avec un autre appelant.</string>
+    <string name="missed_lina_unavailable">%1$s a appelé et Lina n\'a pas pu répondre. Ouvrez Lina quand le téléphone est en Wi-Fi.</string>
     <string name="missed_unseen">Appels manqués pendant que Lina était occupée : %1$d. Les notifications sont désactivées, ils n’apparaissent donc pas dans la liste des notifications. Autorisez les notifications pour Lina.</string>
     <string name="line_label">Ligne sur laquelle Lina répond (SIM ou eSIM)</string>
     <string name="line_choose">Choisissez une ligne</string>
