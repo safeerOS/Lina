@@ -132,6 +132,18 @@ describe("V7: kontrola - veljavno stanje se nadaljuje", () => {
     assert.equal(napacni.length, cudni.length);
   });
 
+  // Ideja: omejevalniki stroškov (rohitg00/ai-engineering-from-scratch, faza 15, lekcija 13, MIT, prebrano 7. 12. 2026); koda lastna.
+  it("ponudnik javi porabo 0/0: šteje vsaj delež lastne ocene iz znakov (meja žetonov ni v rokah ponudnika)", async () => {
+    const root = await mapa();
+    const o = ustvariOrkestrator(root, { ...brez, klicModela: async () => ({ ...koncni, usage: { vhod: 0, izhod: 0, predpomnjeni: 0 } }) });
+    const n = await o.nova({ cilj: "Ponudnik javlja porabo nič. ".repeat(40) });
+    const s = await o.teci(n.id);
+    assert.equal(s.faza, "koncano", JSON.stringify(s.dogodki.slice(-4)));
+    const znakov = JSON.stringify(s.sporocila).length;
+    assert.ok(s.poraba.vhod >= Math.floor(znakov / 40), `vhod ${s.poraba.vhod} pri ${znakov} znakih`);
+    assert.ok(s.poraba.izhod >= 1, `izhod ${s.poraba.izhod}`);
+  });
+
   it("odprt klic orodja, ki ga je model izmislil, ostane veljaven: dobi izid »ne obstaja« (pot V1)", async () => {
     const root = await mapa();
     const id = "o-00000000000000d7";

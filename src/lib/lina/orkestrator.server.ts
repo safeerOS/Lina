@@ -1586,8 +1586,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         const veljavna = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0;
         const pristejPorabo = (s: StanjeNaloge, u: { vhod: number; izhod: number } | null, znakovIzhoda: number) => {
           if (u && veljavna(u.vhod) && veljavna(u.izhod)) {
-            s.poraba.vhod += u.vhod;
-            s.poraba.izhod += u.izhod;
+            // Poraba, ki jo javi ponudnik, je nezaupna (0/0 bi obslo mejo zetonov naloge): steje vsaj osmina lastne ocene iz znakov.
+            // Ideja: omejevalniki stroskov, rohitg00/ai-engineering-from-scratch (MIT), prebrano 7. 12. 2026; koda lastna.
+            s.poraba.vhod += Math.max(u.vhod, Math.ceil(ocenaZetonov(JSON.stringify(s.sporocila).length) / 8));
+            s.poraba.izhod += Math.max(u.izhod, Math.ceil(ocenaZetonov(znakovIzhoda) / 8));
           } else {
             s.poraba.ocenjeno = true;
             s.poraba.vhod += ocenaZetonov(JSON.stringify(s.sporocila).length);
