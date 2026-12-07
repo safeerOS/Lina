@@ -142,6 +142,14 @@ describe("V7: kontrola - veljavno stanje se nadaljuje", () => {
     const znakov = JSON.stringify(s.sporocila).length;
     assert.ok(s.poraba.vhod >= Math.floor(znakov / 40), `vhod ${s.poraba.vhod} pri ${znakov} znakih`);
     assert.ok(s.poraba.izhod >= 1, `izhod ${s.poraba.izhod}`);
+    assert.equal(s.poraba.ocenjeno, true);
+  });
+
+  it("ponudnik javi vhod 0 in veljaven izhod: javljeni izhod se ne zavrže (ocena iz vidnih znakov bi štela manj)", async () => {
+    const root = await mapa();
+    const o = ustvariOrkestrator(root, { ...brez, klicModela: async () => ({ ...koncni, usage: { vhod: 0, izhod: 5000, predpomnjeni: 0 } }) });
+    const s = await o.teci((await o.nova({ cilj: "Samo izhod je javljen." })).id);
+    assert.ok(s.poraba.vhod > 0 && s.poraba.izhod >= 5000, JSON.stringify(s.poraba));
   });
 
   it("odprt klic orodja, ki ga je model izmislil, ostane veljaven: dobi izid »ne obstaja« (pot V1)", async () => {

@@ -1594,7 +1594,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           } else {
             s.poraba.ocenjeno = true;
             s.poraba.vhod += ocenaZetonov(JSON.stringify(s.sporocila).length);
-            s.poraba.izhod += ocenaZetonov(znakovIzhoda);
+            // veljaven javljeni izhod (tudi zetoni razmisleka, ki jih v znakih ni) se ob oceni vhoda ne zavrze
+            s.poraba.izhod += Math.max(u && veljavna(u.izhod) ? u.izhod : 0, ocenaZetonov(znakovIzhoda));
           }
         };
         // zavrzeni slabi klici tega koraka (zamenjal jih je drug model) so placani: stejejo tudi, ko korak ne uspe
