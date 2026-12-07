@@ -760,4 +760,18 @@ describe("F1 pregled (orkestrator): popravki klica z orodji", () => {
     assert.equal(r.ok, true);
     if (r.ok) assert.equal(JSON.stringify(r.klici).includes("sk-or-skrivni-kljuc-123"), false);
   });
+
+  it("ime orodja v diagnostiki slabega klica: samo deklarirano ime; predolg kljuc v imenu se ne izpise niti delno", async () => {
+    const kljuc = `sk-or-v1-${"izmisljen0".repeat(8)}`; // daljsi od 64 znakov
+    const slab = (ime: string) => ({ telo: { choices: [{ message: { content: null, tool_calls: [{ id: "c1", type: "function", function: { name: ime, arguments: '{"pot": ' } }] }, finish_reason: "tool_calls" }] } });
+    globalThis.fetch = lazniFetch([slab(kljuc), slab("ni_deklarirano"), slab("isci")], []);
+    const ponudnik = { provider: "openrouter" as const, model: "openai/gpt-x", key: kljuc };
+    const klic = () => callProviderZOrodji(ponudnik, [{ vloga: "uporabnik", besedilo: "x" }], ORODJA);
+    for (const pricakovano of ["", "", "isci"]) {
+      const r = await klic();
+      assert.ok(r.ok && r.razlogKonca === "neveljaven-klic");
+      assert.equal(JSON.stringify(r).includes(kljuc.slice(0, 24)), false, "del kljuca ne sme v izid");
+      assert.equal(r.neveljavenKlic?.ime, pricakovano);
+    }
+  });
 });

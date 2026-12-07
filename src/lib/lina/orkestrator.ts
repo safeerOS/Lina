@@ -272,13 +272,28 @@ export function presezenaMeja(p: Proracun, poraba: Poraba, casMs: number, koraki
 /**
  * Ideja: OpenWorker (MIT), coworker/engine.py - model je klic orodja zapisal kot besedilo (oznake klica zunaj blokov kode); to ni
  * odgovor. Bloki kode (``` ali ~~~, tudi nezaprt, in `...` v eni vrstici) se ne stejejo, oznaka pa mora biti na zacetku vrstice,
- * da razlaga oznak ali omemba sredi stavka ni zadetek.
+ * da razlaga oznak ali omemba sredi stavka ni zadetek. Ograja bloka je samo na zacetku vrstice (s poljubnim zamikom); zapre jo
+ * ograja istega znaka, ki je vsaj tako dolga kot odpiralna (blok s stirimi znaki sme vsebovati vrstico s tremi).
  * shortcut: klic, puscen sredi vrstice ali v bloku kode, ni zaznan; gola oznaka na zacetku vrstice v prozi je zadetek. Nadgradi s
  * preverbo imen registriranih orodij, ce bo to motilo.
  */
 export function jePuscenKlicOrodja(besedilo: string): boolean {
-  const brezKode = besedilo.replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, "x").replace(/`[^`\n]*`/g, "x");
-  return /^[ \t]*(?:<tool_call|<function=|<invoke |<parameter=)/im.test(brezKode);
+  let ograja = ""; // odpiralna ograja odprtega bloka kode; prazno = zunaj bloka
+  for (const vrstica of besedilo.split(/\r?\n/)) {
+    // zamik ni omejen: ograja v gnezdenem seznamu (4+ presledki) je se vedno blok kode
+    const o = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(vrstica);
+    if (ograja) {
+      if (o && o[1]![0] === ograja[0] && o[1]!.length >= ograja.length && !o[2]!.trim()) ograja = "";
+      continue;
+    }
+    // ``` z ` v nadaljevanju vrstice je koda v vrstici, ne ograja
+    if (o && !(o[1]![0] === "`" && o[2]!.includes("`"))) {
+      ograja = o[1]!;
+      continue;
+    }
+    if (/^[ \t]*(?:<tool_call|<function=|<invoke |<parameter=)/i.test(vrstica.replace(/`[^`]*`/g, "x"))) return true;
+  }
+  return false;
 }
 
 /** Odtis klica (ime + argumenti s kljuci po abecedi) za stetje ponovitev in vezavo potrditve. */

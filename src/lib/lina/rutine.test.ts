@@ -3,12 +3,12 @@
  * zato se rutina ne zazene znova; izid se uskladi iz stanja naloge (ali »napaka«, ce naloge ni vec).
  */
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
-import { preberiRutine, preveriInPozeniRutine, RutinaNapaka, ukazRutin, type IzvediRutinoFn, type NalogaTeka } from "./rutine.server.ts";
+import { izidNaloge, preberiRutine, preveriInPozeniRutine, RutinaNapaka, ukazRutin, type IzvediRutinoFn, type NalogaTeka } from "./rutine.server.ts";
 
 const ZDAJ = Date.UTC(2026, 11, 7, 12, 0, 0);
 const OB = new Date(ZDAJ - 7_200_000).toISOString();
@@ -231,5 +231,126 @@ describe("rutine: »tece« po ponovnem zagonu", () => {
     await pocakaj();
     assert.equal((await zadnji(dir))?.izid, "uspeh");
     assert.equal(o.sporocila.length, 1);
+  });
+});
+
+describe("rutine: izid iz stanja naloge in varnost zapisa", () => {
+  const rutina = async (dir: string) => (await preberiRutine(dir)).rutine[0]!;
+  const PO_ZDAJ = new Date(ZDAJ + 1000).toISOString();
+
+  it("naloga caka lastnika: rutina ostane »tece« s svojim nalogaId, brez sporocila; izid zapise uskladitev ob koncu naloge", async () => {
+    const dir = await mapaZRutino({ ob: PRED, izid: "uspeh" });
+    const token = await setupOwner("geslo-rutine-1234", dir);
+    const caka: NalogaTeka = { faza: "caka-potrditev", razlog: null, odgovor: "Caka potrditev.", dogodki: [dogodek(PO_ZDAJ)] };
+    const izid = await izidNaloge(dir, await rutina(dir), "o-7", caka);
+    assert.equal(izid.caka, true);
+    assert.equal(izid.sporocilo, undefined);
+    let naloga = caka;
+    let tekov = 0;
+    const sporocila: string[] = [];
+    const odv = { preberiNalogo: async () => naloga, sporoci: async (_r: string, b: string) => void sporocila.push(b) };
+    const izvedi: IzvediRutinoFn = async (root, r, obZacetku) => {
+      await obZacetku?.("o-7");
+      tekov++;
+      return izidNaloge(root, r, "o-7", naloga);
+    };
+    assert.deepEqual(await preveriInPozeniRutine(dir, ZDAJ, izvedi, odv), ["r-1"]);
+    await dokler(async () => tekov === 1);
+    await pocakaj();
+    assert.deepEqual({ izid: (await zadnji(dir))?.izid, nalogaId: (await zadnji(dir))?.nalogaId }, { izid: "tece", nalogaId: "o-7" });
+    assert.equal(sporocila.length, 0, "cakanje ni neuspeh");
+    // naloga se caka: ne tik ne rocni zagon ne zazeneta druge naloge
+    assert.deepEqual(await preveriInPozeniRutine(dir, ZDAJ + 86_400_000, izvedi, odv), []);
+    await assert.rejects(ukazRutin(token, { vrsta: "zazeni", id: "r-1" }, dir, true, { izvedi, zdajMs: ZDAJ, odv }), (e) => e instanceof RutinaNapaka && e.koda === "tece");
+    await pocakaj();
+    assert.equal(tekov, 1);
+    // lastnik potrdi, naloga se konca: izid zapise uskladitev ob naslednjem tiku
+    naloga = { faza: "koncano", razlog: "dosezeno", odgovor: "Narejeno.", dogodki: [dogodek(PO_ZDAJ)], zacetek: new Date(ZDAJ).toISOString() };
+    assert.deepEqual(await preveriInPozeniRutine(dir, ZDAJ + 86_460_000, izvedi, odv), []);
+    assert.deepEqual({ izid: (await zadnji(dir))?.izid, povzetek: (await zadnji(dir))?.povzetek }, { izid: "uspeh", povzetek: "Narejeno." });
+    assert.equal(sporocila.length, 1);
+    assert.equal(tekov, 1);
+  });
+
+  it("koncano z razlogom »neuspeh« (NI NAREJENO) je neuspeh; koncano brez razloga ali »dosezeno« je uspeh", async () => {
+    const dir = await mapaZRutino(null);
+    const r = await rutina(dir);
+    const ni = await izidNaloge(dir, r, "o-1", { faza: "koncano", razlog: "neuspeh", odgovor: "NI NAREJENO: preizkus ni uspel.", dogodki: [] });
+    assert.equal(ni.ok, false);
+    assert.match(ni.sporocilo ?? "", /ni uspela.*NI NAREJENO/s);
+    for (const razlog of [null, "dosezeno"] as const) {
+      assert.equal((await izidNaloge(dir, r, "o-1", { faza: "koncano", razlog, odgovor: "Vse je v redu.", dogodki: [] })).ok, true);
+    }
+  });
+
+  it("ustavljeno ali napaka: v obvestilu je koncna napaka, ne star odgovor; ob uspehu odgovor", async () => {
+    const dir = await mapaZRutino(null);
+    const r = await rutina(dir);
+    const dogodki = [dogodek(PO, "napaka", "vmesna napaka orodja"), dogodek(PO, "napaka", "Ustavljeno: preklic.")];
+    for (const faza of ["ustavljeno", "napaka"] as const) {
+      const izid = await izidNaloge(dir, r, "o-1", { faza, razlog: "preklic", odgovor: "Čakam potrditev.", dogodki });
+      assert.equal(izid.povzetek, "Ustavljeno: preklic.");
+    }
+    assert.equal((await izidNaloge(dir, r, "o-1", { faza: "koncano", razlog: null, odgovor: "Vse je v redu.", dogodki })).povzetek, "Vse je v redu.");
+  });
+
+  it("privzeto branje naloge: prehodna napaka branja pusti »tece«, samo manjkajoca naloga je »prekinjeno«", async () => {
+    const id = "o-0123456789abcdef";
+    const o = okolje(null);
+    const odv = { sporoci: o.odv.sporoci };
+    const dir = await mapaZRutino({ ob: OB, izid: "tece", nalogaId: id, povzetek: "" });
+    // mapa na mestu datoteke stanja: branje vrne EISDIR (deluje tudi kot root)
+    await mkdir(path.join(dir, "orkestrator", `${id}.json`), { recursive: true });
+    assert.deepEqual(await preveriInPozeniRutine(dir, ZDAJ, o.izvedi, odv), []);
+    assert.equal((await zadnji(dir))?.izid, "tece");
+    assert.equal(o.tekov(), 0);
+    const dir2 = await mapaZRutino({ ob: OB, izid: "tece", nalogaId: id, povzetek: "" });
+    assert.deepEqual(await preveriInPozeniRutine(dir2, ZDAJ, o.izvedi, odv), []);
+    assert.deepEqual({ izid: (await zadnji(dir2))?.izid, povzetek: (await zadnji(dir2))?.povzetek }, { izid: "napaka", povzetek: "prekinjeno ob ponovnem zagonu" });
+  });
+
+  it("povezave z nalogo ni mogoce zapisati: naloga ne stece, tek je »napaka«", async (t) => {
+    if (process.getuid?.() === 0 || process.platform === "win32") return t.skip("root obide pravice; na Windows chmod pisanja ne prepreci");
+    const dir = await mapaZRutino({ ob: PRED, izid: "uspeh" });
+    const o = okolje(null);
+    let stekla = false;
+    const izvedi: IzvediRutinoFn = async (_root, _r, obZacetku) => {
+      await chmod(dir, 0o555);
+      try {
+        await obZacetku?.("o-5");
+      } finally {
+        await chmod(dir, 0o755);
+      }
+      stekla = true;
+      return { ok: true, nalogaId: "o-5", povzetek: "opravljeno" };
+    };
+    assert.deepEqual(await preveriInPozeniRutine(dir, ZDAJ, izvedi, o.odv), ["r-1"]);
+    await dokler(async () => (await zadnji(dir))?.izid !== "tece").catch(() => undefined);
+    assert.equal(stekla, false, "brez zapisane povezave naloga ne sme steci");
+    assert.equal((await zadnji(dir))?.izid, "napaka");
+  });
+
+  it("pokvarjen rutine.json: branje vrze, zapis ne povozi rutin, tik se ne sesuje nenadzorovano", async () => {
+    for (const vsebina of ["{pokvarjeno", "{}"]) {
+      const dir = await mapaZRutino(null);
+      const token = await setupOwner("geslo-rutine-1234", dir);
+      await writeFile(path.join(dir, "rutine.json"), vsebina);
+      const o = okolje(null);
+      await assert.rejects(ukazRutin(token, { vrsta: "nova", navodilo: "Vsak dan ob 8:00 preveri gradnjo" }, dir, true, { zdajMs: ZDAJ }));
+      await assert.rejects(preveriInPozeniRutine(dir, ZDAJ, o.izvedi, o.odv));
+      await assert.rejects(preberiRutine(dir));
+      assert.equal(await readFile(path.join(dir, "rutine.json"), "utf8"), vsebina);
+      assert.equal(o.tekov(), 0);
+    }
+    // manjkajoca datoteka je prazen seznam
+    assert.deepEqual(await preberiRutine(await mkdtemp(path.join(tmpdir(), "lina-rutine-"))), { rutine: [] });
+  });
+
+  it("star zapis »tece« z nalogaId prejsnjega teka: naloga, zaceta pred tekom, ni njegov izid, tudi ce ima novejse dogodke", async () => {
+    const dir = await mapaZRutino({ ob: OB, izid: "tece", nalogaId: "o-star", povzetek: "" });
+    const o = okolje({ faza: "koncano", razlog: "dosezeno", odgovor: "odgovor prejsnjega teka", dogodki: [dogodek(PO)], zacetek: PRED });
+    assert.deepEqual(await preveriInPozeniRutine(dir, ZDAJ, o.izvedi, o.odv), []);
+    assert.deepEqual({ izid: (await zadnji(dir))?.izid, povzetek: (await zadnji(dir))?.povzetek }, { izid: "napaka", povzetek: "prekinjeno ob ponovnem zagonu" });
+    assert.equal(o.sporocila.length, 0);
   });
 });

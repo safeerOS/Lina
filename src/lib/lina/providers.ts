@@ -1084,14 +1084,22 @@ export type RezultatOrodij =
       klici: KlicOrodja[];
       usage: PorabaZetonov | null;
       razlogKonca: RazlogKoncaOrodij;
-      /** Samo ob razlogu »neveljaven-klic«: ime orodja in stalno besedilo napake (nikoli surovi argumenti). */
+      /** Samo ob razlogu »neveljaven-klic«: ime deklariranega orodja (prazno, ce ga model ni zadel) in stalno besedilo napake (nikoli surovi argumenti). */
       neveljavenKlic?: { ime: string; napaka: string };
+      zavrzeno?: ZavrzenaPoraba;
     }
   | {
       ok: false;
       sporocilo: string;
       vzrok?: VzrokNapake;
+      zavrzeno?: ZavrzenaPoraba;
     };
+
+/**
+ * Poraba zavrzenih poskusov istega koraka (slab klic orodja, ki ga je zamenjal drug model): placani odgovori, ki jih klicatelj sicer ne
+ * vidi. Doda jo ovoj, ki izbira med modeli (ne callProviderZOrodji); null = ponudnik porabe ni vrnil (klicatelj oceni).
+ */
+export type ZavrzenaPoraba = Array<PorabaZetonov | null>;
 
 function jeJsonObjekt(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -1647,7 +1655,8 @@ export async function callProviderZOrodji(
     return {
       ...izid,
       besedilo: hideSecret(izid.besedilo, secret),
-      ...(izid.neveljavenKlic ? { neveljavenKlic: { ...izid.neveljavenKlic, ime: hideSecret(izid.neveljavenKlic.ime, secret) } } : {}),
+      // ime iz odgovora modela je nezaupljivo (skrajsan kljuc uide hideSecret): naprej gre samo ime deklariranega orodja tega klica, sicer prazno
+      ...(izid.neveljavenKlic ? { neveljavenKlic: { ...izid.neveljavenKlic, ime: orodja.some((o) => o.ime === izid.neveljavenKlic!.ime) ? izid.neveljavenKlic.ime : "" } } : {}),
       // model lahko kljuc ponovi tudi v argumentih; JSON.stringify ubezi narekovaje, zato zamenjava ostane veljaven JSON
       klici: izid.klici.map((k) => ({ ...k, argumenti: JSON.parse(hideSecret(JSON.stringify(k.argumenti), secret)) as Record<string, unknown> })),
     };

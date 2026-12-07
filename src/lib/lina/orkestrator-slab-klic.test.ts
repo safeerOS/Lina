@@ -3,15 +3,20 @@
  * puscen kot besedilo. Nadomestni model vraca SUROV odgovor ponudnika skozi pravi razclenjevalnik. Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 import { jePuscenKlicOrodja, type OrodjeOrkestratorja } from "./orkestrator.ts";
 import { NAJVEC_ISTIH_NAPAK, ustvariOrkestrator, type KlicModela } from "./orkestrator.server.ts";
 import { razberiOdgovorZOrodji, type RezultatOrodij, type SporociloOrodja } from "./providers.ts";
 
-const mapa = () => mkdtemp(path.join(tmpdir(), "lina-slab-klic-"));
+/** Zacasna mapa; ciscenje je registrirano takoj po nastanku (tudi ob padcu preizkusa). */
+const mapa = async (t: TestContext) => {
+  const d = await mkdtemp(path.join(tmpdir(), "lina-slab-klic-"));
+  t.after(() => rm(d, { recursive: true, force: true }));
+  return d;
+};
 const brez = { oceni: null, ucenje: null, imaGeslo: async () => true } as const;
 const SKRIVNI_DEL = "odrezana-vsebina-7731";
 
@@ -96,8 +101,8 @@ describe("orkestrator: slab klic orodja ne konca naloge", () => {
     ["odrezani argumenti (length)", "length", /odrezan/i],
     ["nerazclenljivi argumenti", "tool_calls", /beri[\s\S]*deklariranimi parametri/],
   ] as const) {
-    it(`${opis}: model dobi opomnik, naslednji veljaven klic se izvede, naloga konca »koncano«`, async () => {
-      const root = await mapa();
+    it(`${opis}: model dobi opomnik, naslednji veljaven klic se izvede, naloga konca »koncano«`, async (t) => {
+      const root = await mapa(t);
       const prebrano: string[] = [];
       const m = scenarij([surovo(`{"pot":"${SKRIVNI_DEL}`, finish), surovo(`{"pot":"a"}`, "tool_calls"), besedilo("Koncano: a prebran.")]);
       const o = ustvariOrkestrator(root, { ...brez, klicModela: m.f, orodja: [beriOrodje(prebrano)] });
@@ -110,14 +115,54 @@ describe("orkestrator: slab klic orodja ne konca naloge", () => {
     });
   }
 
-  it("nerazclenljivi argumenti zapored: po obstojeci meji istih napak se naloga ustavi z razlogom »ponovitev«", async () => {
-    const root = await mapa();
+  it("nerazclenljivi argumenti zapored: po obstojeci meji istih napak se naloga ustavi z razlogom »ponovitev«", async (t) => {
+    const root = await mapa(t);
     const m = scenarij([surovo("{ni json", "tool_calls")]);
     const o = ustvariOrkestrator(root, { ...brez, klicModela: m.f, orodja: [beriOrodje([])] });
     const s = await o.teci((await o.nova({ cilj: "Preberi a." })).id);
     assert.equal(s.faza, "ustavljeno");
     assert.equal(s.razlog, "ponovitev");
     assert.equal(m.stevilo(), NAJVEC_ISTIH_NAPAK);
+  });
+});
+
+describe("orkestrator: stevec slabih klicev in sporocilo ob ustavitvi", () => {
+  const PUSCEN = `<tool_call>{"name":"beri","arguments":{"pot":"a"}}</tool_call>`;
+  const slab = () => surovo("{ni json", "tool_calls");
+
+  for (const [opis, koraki, zadnji] of [
+    ["2x neveljaven klic + 1x besedilni", [slab(), slab(), besedilo(PUSCEN)], /zadnji[^.]*besedilo/i],
+    ["2x besedilni + 1x neveljaven klic", [besedilo(PUSCEN), besedilo(PUSCEN), slab()], /zadnji[^.]*neveljaven klic orodja beri/i],
+  ] as const) {
+    it(`mesan niz (${opis}): sporocilo ne pripise zadnjega tipa vsem trem`, async (t) => {
+      const root = await mapa(t);
+      const m = scenarij([...koraki]);
+      const o = ustvariOrkestrator(root, { ...brez, klicModela: m.f, orodja: [beriOrodje([])] });
+      const s = await o.teci((await o.nova({ cilj: "Preberi a." })).id);
+      assert.equal(s.razlog, "ponovitev");
+      assert.equal(m.stevilo(), NAJVEC_ISTIH_NAPAK);
+      const stanje = JSON.stringify(s);
+      assert.doesNotMatch(stanje, /-krat zapored (zapisal klic orodja kot besedilo|poslal neveljaven klic)/);
+      assert.match(stanje, new RegExp(`${NAJVEC_ISTIH_NAPAK}-krat[^.]*slab klic orodja`));
+      assert.match(stanje, zadnji);
+    });
+  }
+
+  it("odrezan ali prazen odgovor stevca ne ponastavi (ponastavi ga samo veljaven odgovor): tretji slab klic ustavi nalogo", async (t) => {
+    const root = await mapa(t);
+    const m = scenarij([slab(), surovo(`{"pot":"a`, "length"), slab(), besedilo(""), slab(), besedilo("Koncano.")]);
+    const o = ustvariOrkestrator(root, { ...brez, klicModela: m.f, orodja: [beriOrodje([])] });
+    const s = await o.teci((await o.nova({ cilj: "Preberi a." })).id);
+    assert.equal(s.razlog, "ponovitev");
+    assert.equal(m.stevilo(), 5);
+  });
+
+  it("veljaven klic orodja stevec ponastavi: slab, slab, veljaven, slab, slab ne ustavi naloge", async (t) => {
+    const root = await mapa(t);
+    const m = scenarij([slab(), slab(), surovo(`{"pot":"a"}`, "tool_calls"), slab(), slab(), besedilo("Koncano: a prebran.")]);
+    const o = ustvariOrkestrator(root, { ...brez, klicModela: m.f, orodja: [beriOrodje([])] });
+    const s = await o.teci((await o.nova({ cilj: "Preberi a." })).id);
+    assert.equal(s.faza, "koncano", `razlog: ${s.razlog}`);
   });
 });
 
@@ -147,13 +192,40 @@ describe("jePuscenKlicOrodja", () => {
       "",
     ]) assert.equal(jePuscenKlicOrodja(b), false, b);
   });
+
+  it("ograja z zamikom 4+ (blok kode v gnezdenem seznamu) je blok kode: primer oznake v njem ni puscen klic", () => {
+    const b = "1. Korak\n   - primer:\n\n     ```xml\n     <tool_call>{}</tool_call>\n     ```\n\nKonec.";
+    assert.equal(jePuscenKlicOrodja(b), false, b);
+    // zunaj bloka je zamaknjena oznaka se vedno zadetek
+    assert.equal(jePuscenKlicOrodja("Besedilo\n     <tool_call>{}</tool_call>"), true);
+  });
+
+  it("krajsa ograja ne zapre daljse; ograja sredi vrstice proze ne odpre bloka", () => {
+    // blok s stirimi znaki, v njem vrstica s tremi: oznaka je se vedno v bloku
+    for (const b of [
+      "Primer:\n````\n```\n<tool_call>{}</tool_call>\n```\n````\nKonec.",
+      "~~~~\n~~~\n<invoke name=\"x\">\n~~~~",
+      "~~~\n```\n<function=beri>\n~~~",
+      "Nezaprt daljsi blok:\n````\n```\n<function=beri>",
+      "   ```\n<tool_call>{}\n   ```",
+      "Primer (CRLF):\r\n```\r\n<tool_call>{}</tool_call>\r\n```\r\nKonec.",
+    ]) assert.equal(jePuscenKlicOrodja(b), false, b);
+    for (const b of [
+      // daljsi blok je pravilno zaprt, klic za njim je puscen
+      "````\n```\n````\n<tool_call>{\"name\":\"beri\"}",
+      "Ograjo ``` uporabi za kodo.\n<tool_call>{\"name\":\"beri\"}",
+      "Znak ~~~ sredi stavka ni ograja.\n<invoke name=\"beri\">",
+      // ograja z drugim znakom bloka ne zapre in ne odpre novega
+      "```\nkoda\n```\n<function=beri>{}",
+    ]) assert.equal(jePuscenKlicOrodja(b), true, b);
+  });
 });
 
 describe("orkestrator: klic orodja, puscen kot besedilo, ni koncni odgovor", () => {
   const PUSCEN = `<tool_call>{"name":"beri","arguments":{"pot":"a"}}</tool_call>`;
 
-  it("model dobi prosnjo za pravi klic; po pravem klicu naloga konca »koncano« brez puscenega besedila", async () => {
-    const root = await mapa();
+  it("model dobi prosnjo za pravi klic; po pravem klicu naloga konca »koncano« brez puscenega besedila", async (t) => {
+    const root = await mapa(t);
     const prebrano: string[] = [];
     const m = scenarij([besedilo(PUSCEN), surovo(`{"pot":"a"}`, "tool_calls"), besedilo("Koncano: a prebran.")]);
     const o = ustvariOrkestrator(root, { ...brez, klicModela: m.f, orodja: [beriOrodje(prebrano)] });
@@ -164,8 +236,8 @@ describe("orkestrator: klic orodja, puscen kot besedilo, ni koncni odgovor", () 
     assert.match(String((m.vhodi[1]!.at(-1) as { besedilo?: string }).besedilo), /pravi klic orodja/);
   });
 
-  it("model vztraja: naloga se ustavi (»ponovitev«), ni »koncano« in pusceno besedilo ni odgovor", async () => {
-    const root = await mapa();
+  it("model vztraja: naloga se ustavi (»ponovitev«), ni »koncano« in pusceno besedilo ni odgovor", async (t) => {
+    const root = await mapa(t);
     const m = scenarij([besedilo(PUSCEN)]);
     const o = ustvariOrkestrator(root, { ...brez, klicModela: m.f, orodja: [beriOrodje([])] });
     const s = await o.teci((await o.nova({ cilj: "Preberi a." })).id);
@@ -175,8 +247,8 @@ describe("orkestrator: klic orodja, puscen kot besedilo, ni koncni odgovor", () 
     assert.equal(m.stevilo(), NAJVEC_ISTIH_NAPAK);
   });
 
-  it("razlaga oznak v bloku kode je veljaven koncni odgovor", async () => {
-    const root = await mapa();
+  it("razlaga oznak v bloku kode je veljaven koncni odgovor", async (t) => {
+    const root = await mapa(t);
     const odgovor = "Koncano. Zapis klica:\n```\n<tool_call>{}</tool_call>\n```";
     const o = ustvariOrkestrator(root, { ...brez, klicModela: scenarij([besedilo(odgovor)]).f, orodja: [beriOrodje([])] });
     const s = await o.teci((await o.nova({ cilj: "Razlozi zapis." })).id);

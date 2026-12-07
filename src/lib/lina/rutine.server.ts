@@ -5,7 +5,7 @@
  * `ovijNavodiloRutine`, koncni povzetek pa se po potrebi sporoci v Pogovor.
  */
 import { randomBytes } from "node:crypto";
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { readJsonFile, resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
@@ -55,8 +55,10 @@ export class RutinaNapaka extends Error {
 }
 
 async function preberiDatoteko(root: string): Promise<Rutina[]> {
-  const surovo = await readJsonFile<{ rutine?: unknown }>(root, DATOTEKA).catch(() => null);
-  if (!surovo || !Array.isArray(surovo.rutine)) return [];
+  // samo manjkajoca datoteka (null) je prazen seznam; napaka branja ali razclenitve se vrze, da naslednji zapis ne povozi rutin
+  const surovo = await readJsonFile<{ rutine?: unknown }>(root, DATOTEKA);
+  if (surovo === null) return [];
+  if (typeof surovo !== "object" || !Array.isArray(surovo.rutine)) throw new Error("rutine.json nima seznama rutin");
   return surovo.rutine.filter(
     (r): r is Rutina =>
       !!r &&
@@ -110,7 +112,8 @@ export async function stanjeRutin(token: string | null, dir?: string): Promise<S
 }
 
 /** sporocilo: besedilo za Pogovor; poslje se sele po zapisanem izidu, da se ob napaki zapisa ne ponavlja. */
-export type IzidTeka = { ok: boolean; nalogaId?: string; povzetek?: string; sporocilo?: string };
+/** caka: naloga se ni v koncni fazi (caka lastnika ali se tece); izid se ne zapise, rutina ostane »tece« do uskladitve. */
+export type IzidTeka = { ok: boolean; nalogaId?: string; povzetek?: string; sporocilo?: string; caka?: true };
 
 /** obZacetku: izvajalec sporoci id naloge TEGA teka, takoj ko naloga obstaja (pred tekom), da se zapise ob »tece«. */
 export type IzvediRutinoFn = (
@@ -120,7 +123,7 @@ export type IzvediRutinoFn = (
 ) => Promise<IzidTeka>;
 
 /** Del stanja naloge orkestratorja, iz katerega nastane izid teka rutine. */
-export type NalogaTeka = Pick<StanjeNaloge, "faza" | "odgovor" | "dogodki" | "nepreverjeno">;
+export type NalogaTeka = Pick<StanjeNaloge, "faza" | "odgovor" | "dogodki" | "nepreverjeno"> & Partial<Pick<StanjeNaloge, "razlog" | "zacetek">>;
 
 export type OdvisnostiRutin = {
   preberiNalogo?: (root: string, nalogaId: string) => Promise<NalogaTeka | null>;
@@ -149,12 +152,15 @@ const privzetoSporoci = async (root: string, besedilo: string): Promise<void> =>
   await dodajSporociloLine(root, besedilo, { izVirov: true });
 };
 
-/** Izid teka iz koncnega stanja naloge (ob rednem koncu in ob uskladitvi po zagonu); v Pogovor ne poslje nicesar. */
-async function izidNaloge(root: string, r: Rutina, nalogaId: string, koncno: NalogaTeka): Promise<IzidTeka> {
+/** Izid teka iz stanja naloge (ob rednem koncu in ob uskladitvi); v Pogovor ne poslje nicesar. Nekoncna faza: `caka`. */
+export async function izidNaloge(root: string, r: Rutina, nalogaId: string, koncno: NalogaTeka): Promise<IzidTeka> {
+  if (!KONCNE_FAZE.has(koncno.faza)) return { ok: false, nalogaId, caka: true };
   const jezik = await jezikRutin(root);
   const zadnjaNapaka = [...koncno.dogodki].reverse().find((d) => d.vrsta === "napaka" && d.besedilo)?.besedilo;
-  const ok = koncno.faza === "koncano";
-  const povzetek = (koncno.odgovor || zadnjaNapaka || koncno.faza).slice(0, 600);
+  // koncano z razlogom »neuspeh« je porocilo NI NAREJENO, ne uspeh
+  const ok = koncno.faza === "koncano" && koncno.razlog !== "neuspeh";
+  // ustavljeno/napaka: odgovor je lahko se star (»caka potrditev«), konec opise zadnji dogodek napake
+  const povzetek = ((koncno.faza === "koncano" ? koncno.odgovor || zadnjaNapaka : zadnjaNapaka || koncno.odgovor) || koncno.faza).slice(0, 600);
   const besediloPogovora = ok
     ? `${jezik === "en" ? "Routine" : "Rutina"} »${r.ime}«:\n${povzetek}`
     : `${jezik === "en" ? "Routine failed" : "Rutina ni uspela"} »${r.ime}«: ${povzetek}`;
@@ -197,8 +203,34 @@ async function privzetoIzvediRutino(
   );
   const o = orkestrator(root);
   const s = await o.nova({ cilj, tip: "programiranje", enojnaPotrditev: !r.samoPovej });
-  await obZacetku?.(s.id);
+  // shortcut: sesutje med nova() in zapisom povezave pusti nalogo brez rutine (po zagonu se nadaljuje, rutina pa je »prekinjeno«);
+  // zapre se, ko nova() sprejme vnaprej dolocen id naloge
+  try {
+    await obZacetku?.(s.id);
+  } catch (e) {
+    // brez zapisane povezave naloga ne stece; ustavljena je, da je po ponovnem zagonu nihce ne nadaljuje
+    await o.ustavi(s.id).catch(() => undefined);
+    throw e;
+  }
   return izidNaloge(root, r, s.id, await o.teci(s.id));
+}
+
+/**
+ * preberi() orkestratorja vrne null tudi ob napaki branja. »Naloge ni« je samo manjkajoca datoteka (ali neveljavno stanje, ki se
+ * nikoli ne nadaljuje); druga napaka branja (EACCES, EIO, EISDIR) se vrze, da rutina ostane »tece« do naslednje uskladitve.
+ */
+async function privzetoPreberiNalogo(root: string, nalogaId: string): Promise<NalogaTeka | null> {
+  const { MAPA_ORKESTRATORJA, orkestrator } = await import("./orkestrator.server.ts");
+  const o = orkestrator(root);
+  const s = await o.preberi(nalogaId);
+  if (s) return s;
+  // shortcut: pot datoteke stanja je tu ponovljena; odpade, ko preberi() loci »ni naloge« od napake branja
+  const berljiva = await readFile(path.join(root, MAPA_ORKESTRATORJA, `${nalogaId}.json`)).then(() => true, (e: NodeJS.ErrnoException) => {
+    if (e.code !== "ENOENT") throw e;
+    return false;
+  });
+  // datoteka se bere: prvo branje je padlo prehodno (drugo jo vrne) ali pa je stanje neveljavno (null)
+  return berljiva ? o.preberi(nalogaId) : null;
 }
 
 /**
@@ -206,9 +238,7 @@ async function privzetoIzvediRutino(
  * sama, zato se rutina tukaj NIKOLI ne zazene znova: koncana naloga da izid, ziva pusti »tece«, manjkajoca da »napaka«.
  */
 async function uskladiPrekinjeneTeke(root: string, odv: OdvisnostiRutin): Promise<Set<string>> {
-  const preberiNalogo =
-    odv.preberiNalogo ??
-    (async (koren: string, nalogaId: string) => (await import("./orkestrator.server.ts")).orkestrator(koren).preberi(nalogaId));
+  const preberiNalogo = odv.preberiNalogo ?? privzetoPreberiNalogo;
   const usklajene = new Set<string>();
   for (const r of await preberiDatoteko(root)) {
     const kljuc = kljucTeka(root, r.id);
@@ -218,9 +248,11 @@ async function uskladiPrekinjeneTeke(root: string, odv: OdvisnostiRutin): Promis
     try {
       const { nalogaId, ob } = prej;
       const s = nalogaId ? await preberiNalogo(root, nalogaId) : null;
-      // stari zapisi so ob »tece« nosili id PREJSNJEGA teka: naloga brez dogodka po zacetku tega teka ni njegova
+      // stari zapisi so ob »tece« nosili id PREJSNJEGA teka: naloga, zaceta pred tem tekom (ali brez dogodka po njegovem zacetku),
+      // ni njegova - prejsnja naloga, ki je se cakala lastnika, dobi dogodke tudi po zacetku tega teka
       const zadnjiDogodek = s?.dogodki.at(-1)?.cas;
-      const naloga = s && !s.nepreverjeno && !(zadnjiDogodek && Date.parse(zadnjiDogodek) < Date.parse(ob)) ? s : null;
+      const starejsa = (cas?: string) => !!cas && Date.parse(cas) < Date.parse(ob);
+      const naloga = s && !s.nepreverjeno && !starejsa(s.zacetek) && !starejsa(zadnjiDogodek) ? s : null;
       // Naloga se zivi: »tece« ostane. Da rutina tu ne obtici, je odvisno od tega, da nedokoncano nalogo po zagonu nadaljuje
       // (ali ob izklopljenem stikalu ustavi) nadaljujPoZagonu v orkestrator.server.ts, klicana iz zazeniOrkestrator v
       // zagon.server.ts pred zazeniUrnikRutin; ko naloga pride v koncno fazo, naslednji prehod zapise izid.
@@ -261,13 +293,17 @@ async function zazeniEnoRutino(root: string, id: string, izvedi: IzvediRutinoFn,
     if (!r) return;
     let res: IzidTeka;
     try {
-      // nalogaId TEGA teka ob »tece«; napaka tega zapisa teka ne ustavi (brez id-ja po sesutju: »prekinjeno«)
+      // nalogaId TEGA teka ob »tece«; brez zapisane povezave (napaka zapisa, rutina izbrisana) izvajalec naloge ne sme zagnati
       res = await izvedi(root, r, async (nalogaId) => {
-        await zapisiZadnjiTek(root, id, (prej) => ({ ob: prej?.ob ?? new Date().toISOString(), izid: "tece", nalogaId, povzetek: "" })).catch(() => false);
+        const zapisano = await zapisiZadnjiTek(root, id, (prej) => ({ ob: prej?.ob ?? new Date().toISOString(), izid: "tece", nalogaId, povzetek: "" })).catch(() => false);
+        // stalno besedilo: sporocilo napake zapisa nosi pot datoteke, ta ne sme v povzetek
+        if (!zapisano) throw new Error("Povezave rutine z nalogo ni bilo mogoce zapisati");
       });
     } catch (e) {
       res = { ok: false, povzetek: e instanceof Error ? e.message.slice(0, 200) : "Napaka izvedbe rutine" };
     }
+    // naloga caka lastnika ali se tece: zapis ostane »tece« z nalogaId, koncni izid zapise uskladitev ob tiku urnika
+    if (res.caka) return;
     // napaka zapisa vrze pred sporocilom; rutina, izbrisana med tekom, izid vseeno sporoci
     await zapisiZadnjiTek(root, id, () => zapisIzida(res));
     if (res.sporocilo) await (odv.sporoci ?? privzetoSporoci)(root, res.sporocilo).catch(() => undefined);
