@@ -49,12 +49,24 @@ function jeObjekt(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
-function nenegativnoCelo(v: unknown): number | null {
-  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : null;
-}
-
 /** Zgornja meja javljenih zetonov enega klica: noben kontekst ni tako velik; vec je pokvarjen ali podtaknjen zapis (vsota bi sla v Infinity). */
 export const NAJVEC_JAVLJENIH_ZETONOV = 100_000_000;
+
+// pregled 5: vrednost nad zgornjo mejo ni podatek (tudi stevec v pomnilniku bi sel v Infinity)
+function nenegativnoCelo(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= NAJVEC_JAVLJENIH_ZETONOV ? Math.floor(v) : null;
+}
+
+/** Rezerva vhoda nad poslanimi znaki (oblika sporocil, posebni zetoni) in najvec izhoda enega klica (z razmislekom; Lina zahteva najvec 16384). */
+export const REZERVA_VHODA = 1_000;
+export const NAJVEC_IZHODA_KLICA = 64_000;
+
+/**
+ * Pregled 4: najvec zetonov, ki jih je klic s `znakov` znaki lahko porabil (najvec 1 zeton na znak + rezerva + izhod z razmislekom).
+ * Ponudnik, ki za kratek klic javi 1e8, bi sicer izcrpal dnevno mejo (vsi placljivi klici do polnoci). Klic s priponkami ali zvokom
+ * te meje nima (zetoni slike in zvoka niso v znakih).
+ */
+export const najvecStetih = (znakov: number): number => znakov + REZERVA_VHODA + NAJVEC_IZHODA_KLICA;
 
 /**
  * S5: ali je javljena poraba sploh mogoca za klic, ki je nosil `znakov` znakov (vhod in izhod). Ponudnik, ki javlja 1/1 ali 1e308,

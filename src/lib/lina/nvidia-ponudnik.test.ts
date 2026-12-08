@@ -114,7 +114,9 @@ describe("NVIDIA: samo asistentka, nikoli klic tajnice", () => {
       await preizkusiModel(osnova),
       await callProviderZOrodji({ provider: "nvidia", model: "", key: KLJUC }, [{ vloga: "uporabnik", besedilo: "zdravo" }], [], { vsebinaKlica: true }),
     ]) {
-      assert.deepEqual(r, { ok: false, sporocilo: NVIDIA_SAMO_ASISTENTKA });
+      // N8: klic z orodji zavrnitev pred omrežjem tudi označi (brezOmrezja)
+      const { brezOmrezja: _, ...brez } = r as typeof r & { brezOmrezja?: true };
+      assert.deepEqual(brez, { ok: false, sporocilo: NVIDIA_SAMO_ASISTENTKA });
     }
     assert.equal(zahteve.length, 0);
   });

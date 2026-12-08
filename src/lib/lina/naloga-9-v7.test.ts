@@ -133,7 +133,8 @@ describe("V7: kontrola - veljavno stanje se nadaljuje", () => {
   });
 
   // Ideja: omejevalniki stroškov (rohitg00/ai-engineering-from-scratch, faza 15, lekcija 13, MIT, prebrano 7. 12. 2026); koda lastna.
-  it("ponudnik javi porabo 0/0: šteje vsaj delež lastne ocene iz znakov (meja žetonov ni v rokah ponudnika)", async () => {
+  // točka 14: naslov pove samo, kar preizkus preverja (primer 1/1 je v preizkusih S5 spodaj)
+  it("ponudnik javi porabo 0/0: namesto javljene ničle se šteje lastna ocena iz znakov (ocenjeno)", async () => {
     const root = await mapa();
     const o = ustvariOrkestrator(root, { ...brez, klicModela: async () => ({ ...koncni, usage: { vhod: 0, izhod: 0, predpomnjeni: 0 } }) });
     const n = await o.nova({ cilj: "Ponudnik javlja porabo nič. ".repeat(40) });

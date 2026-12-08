@@ -61,6 +61,7 @@ import { orodjaLine, pozabiSlikeNaloge } from "./orkestrator-orodja.server.ts";
 import { zaznajVbrizg } from "./vbrizg.ts";
 import type { DefinicijaOrodja, KlicOrodja, MoznostiOrodij, RezultatOrodij, SporociloOrodja } from "./providers.ts";
 import { NAJVEC_JAVLJENIH_ZETONOV, verjetnaPoraba } from "./poraba-modelov.ts";
+import { vrsticaMerilca } from "./merilec-naloge.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { potiIzArgumentov, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
@@ -87,6 +88,8 @@ const NAJVEC_KLICEV_NA_ODGOVOR = 8;
 export const NAJVEC_ISTIH_NAPAK = 3;
 /** Kljuc v stanju `ponovitve` za slabe klice modela brez vmesnega veljavnega odgovora (ni odtis klica orodja, zato se z njimi ne more prekriti). */
 const KLJUC_SLABEGA_KLICA = "model:slab-klic";
+/** Pregled 6: odgovor brez potrjenega konca (razlog »drugo«) je ze dobil prosnjo za potrditev - enkrat na nalogo. */
+const KLJUC_NEZNANEGA_KONCA = "model:neznan-konec";
 /** Zacetek izida vprasaj_lastnika, ko je lastnik res odgovoril (ne rok); naloga 41 po njem ponastavi varovalo nezaupanega besedila. */
 const ODGOVOR_LASTNIKA = "Lastnik je odgovoril:";
 /** Naloga 49: najvec hkrati odlozenih korakov na nalogo; nad mejo naloga caka kot prej (ves tek stoji do odgovora). */
@@ -236,6 +239,8 @@ export type NastavitveOrkestratorja = {
   primerVhodIzhod?: boolean;
   /** Antigravity Turbo nacin: nenevarni koraki pisanja/preizkusov/ukazov tecejo samodejno brez vmesnih klikov potrditve. */
   turbo?: boolean;
+  /** Tocka 15 (privzeto vklopljeno): vrstica merilca (korak, kontekst, poraba, cas) po vsakem obratu v tem, kar model vidi. */
+  merilec?: boolean;
 };
 
 /** Naloga 53: stikala pravil programiranja (privzeto vklopljena; izklop samo z izrecnim false). */
@@ -286,6 +291,29 @@ export async function nastaviTurbo(vklop: boolean, dir?: string): Promise<boolea
   return serializirajNastavitve(root, async () => {
     const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
     await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, turbo: vklop === true });
+    return vklop === true;
+  });
+}
+
+/**
+ * Tocka 15: vrstica merilca na konec ZADNJEGA sporocila, ki ga model vidi (izid orodja ali besedilo uporabnika): predpona zgodovine
+ * ostane enaka (predpomnjenje), sistemsko navodilo in definicije orodij se ne spremenijo, zgodovina naloge (s.sporocila) je brez nje.
+ */
+function zMerilcem(vhod: SporociloOrodja[], vrstica: string): SporociloOrodja[] {
+  const zadnji = vhod.at(-1);
+  if (!zadnji || zadnji.vloga === "asistent") return vhod;
+  const dodan: SporociloOrodja = zadnji.vloga === "orodje"
+    ? { ...zadnji, rezultat: typeof zadnji.rezultat === "string" ? `${zadnji.rezultat}\n\n${vrstica}` : { ...zadnji.rezultat, merilec: vrstica } }
+    : { ...zadnji, besedilo: `${zadnji.besedilo}\n\n${vrstica}` };
+  return [...vhod.slice(0, -1), dodan];
+}
+
+/** Tocka 15: stikalo merilca (privzeto vklopljeno; izklop samo z izrecnim false). */
+export async function nastaviMerilec(vklop: boolean, dir?: string): Promise<boolean> {
+  const root = resolveDataDir(dir);
+  return serializirajNastavitve(root, async () => {
+    const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
+    await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, merilec: vklop === true });
     return vklop === true;
   });
 }
@@ -406,14 +434,16 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
           return { ok: false, sporocilo: "Model je poslal neveljaven klic orodja." };
         };
         const dnevnaMeja = (r: { ok: boolean; vzrok?: string }) => !r.ok && r.vzrok === "meja-porabe";
-        let izid = await klicZNadomestnim(nacrt, klicBrezSlabih, "agent");
+        // tocka 10 (CodeRabbit): ce je bil lastnikov prvi izlocen (brez orodij), velja pravilo moci po njem, ne po prvem preostalem
+        const mocOsnove = prvi0 && brez(prvi0) ? najmanj : undefined;
+        let izid = await klicZNadomestnim(nacrt, klicBrezSlabih, "agent", undefined, mocOsnove);
         // Po slabem klicu: se neklicani nadomestki, merjeni po moci PRVEGA v nacrtu. Veriga meri moc po prvem v podanem redu, zato po 5xx
         // mocnejsega nadomestka sama ne poskusi modela, ki je enako mocan kot prvi. Krog, ki ne klice nikogar novega, konca zanko.
         while (!izid.rezultat.ok && slabi.size && !dnevnaMeja(izid.rezultat)) {
-          const red = nadomestki(nacrt.red).filter((m) => !klicani.has(m));
+          const red = (mocOsnove === undefined ? nadomestki(nacrt.red) : nacrt.red.slice(1).filter((m) => oceniModel(m.provider, m.model).moc >= mocOsnove)).filter((m) => !klicani.has(m));
           const prej = klicani.size;
           if (!red.length) break;
-          izid = await klicZNadomestnim({ ...nacrt, red }, klicBrezSlabih, "agent");
+          izid = await klicZNadomestnim({ ...nacrt, red }, klicBrezSlabih, "agent", undefined, mocOsnove);
           if (klicani.size === prej) break;
         }
         const [prviSlab] = slabi;
@@ -431,17 +461,17 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
 
     // Če je izrecno izbran določen ponudnik za programiranje
     if (izbrani && DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(izbrani)) {
-      if (pBrain && pBrain.provider === izbrani) {
-        brain = pBrain;
-      } else {
+      // Prednost: model pogovora, nato model klicev, nato prvi shranjen placljiv model izbranega ponudnika (npr. kljuc samo za
+      // asistentko: NVIDIA, OpenRouter). S6 (b): ob klicu z orodji se model, ki orodij ne podpira (openaiBrezOrodij), preskoci, ce ima
+      // ponudnik shranjen drug model; sicer ostane in klic vrne jasno napako brez omrezja.
+      // shortcut: prvi primeren, ne najmocnejsi; ce lastnik hrani vec modelov, razvrsti po oceniModel.
+      const zOrodji = (k: { provider: string; model: string }) => !(orodja.length > 0 && openaiBrezOrodij(k.provider, k.model));
+      brain = pBrain && pBrain.provider === izbrani ? pBrain : null;
+      if (!brain || !zOrodji(brain)) {
         const aBrain = await activeBrain(dir);
-        if (aBrain && aBrain.provider === izbrani) {
-          brain = aBrain;
-        } else {
-          // Izbrani ponudnik ni ne v pogovoru ne v klicih (npr. kljuc samo za asistentko: NVIDIA, OpenRouter): prvi shranjen placljiv
-          // model tega ponudnika. shortcut: prvi shranjen, ne najmocnejsi; ce lastnik hrani vec modelov, razvrsti po oceniModel.
-          brain = (await kandidatiAsistentke(dir)).kandidati.find((k) => k.provider === izbrani && !jeBrezplacenModel(k.model)) ?? null;
-        }
+        const shranjeni = (await kandidatiAsistentke(dir)).kandidati.filter((k) => k.provider === izbrani && !jeBrezplacenModel(k.model));
+        const izbranega = [...(brain ? [brain] : []), ...(aBrain && aBrain.provider === izbrani ? [aBrain] : []), ...shranjeni];
+        brain = izbranega.find(zOrodji) ?? izbranega[0] ?? null;
       }
     }
 
@@ -454,6 +484,7 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
       return {
         ok: false,
         sporocilo: "Za programiranje izberite primerne možgane (Gemini, OpenRouter, OmniRoute, NVIDIA, OpenAI ali Grok) v Nastavitvah.",
+        brezOmrezja: true,
       };
     }
     if (pripet) return callProviderZOrodji(pripet, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
@@ -462,10 +493,14 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
     // dovoljeni ponudnik iz verige asistentke (npr. Vertex/Gemini ali OpenRouter), namesto da takoj pade na prvem 503.
     // S6: po ponovnem zagonu (nadaljevanje brez pripetega modela) bi rocno izbran model pogovora, ki orodij ne podpira, vrnil napako
     // v vsakem obratu; tedaj velja ista izbira kandidatov kot v prvem obratu (model brez orodij odpade brez omrezja).
-    if (!izbrani && (!nadaljevanje || (orodja.length > 0 && openaiBrezOrodij(brain.provider, brain.model)))) {
+    const brainBrezOrodij = orodja.length > 0 && openaiBrezOrodij(brain.provider, brain.model);
+    if (!izbrani && (!nadaljevanje || brainBrezOrodij)) {
       const { verigaAsistentke } = await import("./preklop-ponudnikov.server.ts");
+      const { oceniModel } = await import("./izbira-mozganov.ts");
       const vsi = await verigaAsistentke(dir, brain, { zaupno: true }).catch(() => [brain]);
-      const kandidati = [brain, ...vsi.filter((k) => k.provider !== brain.provider || k.model !== brain.model)]
+      // lastnikov model brez orodij odpade, nadomesti ga samo enako mocan ali mocnejsi (nikoli tiho sibkejsi, kot samodejni nacrt)
+      const najmanj = brainBrezOrodij ? oceniModel(brain.provider, brain.model).moc : -Infinity;
+      const kandidati = [brain, ...vsi.filter((k) => (k.provider !== brain.provider || k.model !== brain.model) && oceniModel(k.provider, k.model).moc >= najmanj)]
         .filter((k) => DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(k.provider));
       let zadnji: R | null = null;
       const slabi: R[] = [];
@@ -1585,9 +1620,14 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           ? await import("./projekt.server.ts").then((m) => m.kontekstZaModel(root, { projekt: projektZaBlok })).catch(() => null)
           : null;
         const zgodovinaZaModel = skrciZgodovino(s.sporocila);
-        const vhodZaModel: SporociloOrodja[] = blokProjekta
+        const osnovaVhoda: SporociloOrodja[] = blokProjekta
           ? [{ vloga: "uporabnik", besedilo: blokProjekta }, ...zgodovinaZaModel]
           : zgodovinaZaModel;
+        // tocka 15 (ideja microsoft/FreeHand, MIT): od drugega obrata naprej model vidi stanje naloge (korak, kontekst, poraba, cas)
+        const merilec = s.koraki > 1 && (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null))?.merilec !== false;
+        const vhodZaModel = merilec
+          ? zMerilcem(osnovaVhoda, vrsticaMerilca({ korak: s.koraki, znakovKonteksta: JSON.stringify(osnovaVhoda).length, vhod: s.poraba.vhod, izhod: s.poraba.izhod, casMs: s.casMs }, proracunKroga(s.proracun, s.krogi ?? 0, brezStropa)))
+          : osnovaVhoda;
         const r = await km(vhodZaModel, definicije, { system: NAVODILO_ORKESTRATORJA, signal: ac.signal, predpomniPredpono: true });
         s.casMs += Math.max(0, zdaj() - t0);
         if (ac.signal.aborted) return (await preberi(id)) ?? s;
@@ -1613,7 +1653,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // zavrzeni slabi klici tega koraka (zamenjal jih je drug model) so placani: stejejo tudi, ko korak ne uspe
         for (const u of r.zavrzeno ?? []) pristejPorabo(s, u, 0);
         if (!r.ok) {
-          s.poraba.klici += 1;
+          // N8: zavrnitev pred omrezjem (meja, model brez orodij, ni mozganov) ni klic modela
+          if (!r.brezOmrezja) s.poraba.klici += 1;
           // NALOGA-85: dnevna meja porabe ni napaka naloge - ustavi z vprasanjem lastniku (gumb »Da, nadaljuj danes« v Porabi)
           if (r.vzrok === "meja-porabe") {
             await koncaj(s, "ustavljeno", "dnevna-meja", USTAVLJENO_DNEVNA_MEJA);
@@ -1671,6 +1712,16 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           if (await slabKlicIzcrpan(s, "klic orodja, zapisan kot besedilo namesto pravega klica.")) return s;
           s.sporocila.push({ vloga: "uporabnik", besedilo: "Tvoj odgovor vsebuje klic orodja, zapisan kot besedilo (oznake klica); nic ni bilo izvedeno. Ponovi ga kot pravi klic orodja. Ce oznake samo razlagas, jih daj v blok kode." });
           dogodek(s, "napaka", "Model je klic orodja zapisal kot besedilo; prosnja za pravi klic.");
+          await zapisi(s);
+          continue;
+        }
+        if (r.razlogKonca === "drugo" && !s.ponovitve[KLJUC_NEZNANEGA_KONCA]) {
+          // pregled 6: ponudnik konca ni potrdil (Gemini OTHER, Claude pause_turn, neznan ali manjkajoc finish_reason) - besedilo je lahko
+          // delno, zato ni koncni odgovor; model ga potrdi ali nadaljuje. Enkrat na nalogo: strezniki, ki razloga ne posiljajo, dobijo en korak vec.
+          s.ponovitve[KLJUC_NEZNANEGA_KONCA] = 1;
+          s.sporocila.push({ vloga: "asistent", besedilo: r.besedilo });
+          s.sporocila.push({ vloga: "uporabnik", besedilo: "Ponudnik ni potrdil, da je odgovor koncan (morda je delen). Ce je to tvoj celoten koncni odgovor, ga ponovi v celoti; sicer nadaljuj." });
+          dogodek(s, "napaka", "Ponudnik ni potrdil konca odgovora; prosnja za potrditev.");
           await zapisi(s);
           continue;
         }
