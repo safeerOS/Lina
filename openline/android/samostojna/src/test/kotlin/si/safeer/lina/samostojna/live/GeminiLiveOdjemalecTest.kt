@@ -454,6 +454,84 @@ class GeminiLiveOdjemalecTest {
         assertEquals(1, konci.get(), "klic se prekine (HANGUP), ne samo seja z modelom")
     }
 
+    private fun odjemalecBrezPoti(naVoljo: (PotLive) -> Boolean, dn: DnevnikKlicev = dnevnik) = GeminiLiveOdjemalec(
+        apiKljuc = object : ShranjevalnikKljuca {
+            override fun shrani(k: KljucGemini) {}
+            override fun preberi(): KljucGemini? = null
+            override fun izbrisi() {}
+        },
+        googleZeton = GoogleZeton { "z" },
+        projekt = { "p" },
+        dnevnik = dn,
+        izbiraPoti = IzbiraPotiLive(naVoljo = naVoljo),
+        wsFabrika = LaznaFabrika()
+    )
+
+    private fun pocakaj(pogoj: () -> Boolean) {
+        val rok = System.currentTimeMillis() + 3000
+        while (!pogoj() && System.currentTimeMillis() < rok) Thread.sleep(20)
+    }
+
+    @Test
+    fun `T2a nadzornik 5 s klic tudi prekine, ne zapre samo seje z modelom`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        val konci = AtomicInteger(0)
+        val napake = java.util.Collections.synchronizedList(mutableListOf<String>())
+        odj.naKonecPogovora = { konci.incrementAndGet() }
+        odj.naNapako = { napake.add(it) }
+        odj.nastaviIzhod { }
+        odj.vKlic(ByteArray(640)) // odpre sejo, setupComplete ne pride
+        assertEquals(1, f.odprtij)
+        Thread.sleep(5200)
+        repeat(3) { odj.vKlic(ByteArray(640)) }
+        assertEquals(listOf("Model se ni odzval v 5 s"), napake.toList())
+        assertEquals(1, konci.get(), "klicatelj ne ostane na zvezi v tisini")
+    }
+
+    @Test
+    fun `T2b prekinitev brez poti velja samo klicu te seje, ne naslednjemu`() {
+        val vIzbiri = java.util.concurrent.CountDownLatch(1)
+        val spusti = java.util.concurrent.CountDownLatch(1)
+        val odj = odjemalecBrezPoti({ vIzbiri.countDown(); spusti.await(3, java.util.concurrent.TimeUnit.SECONDS); false })
+        val konciA = AtomicInteger(0)
+        val konciB = AtomicInteger(0)
+        odj.naKonecPogovora = { konciA.incrementAndGet() }
+        odj.pripraviKlic()
+        assertTrue(vIzbiri.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        // LokalniKrmilnik.emitCallAdded naslednjega klica prepise polje pred dvigom, med tem je klic A se v izbiri poti
+        odj.naKonecPogovora = { konciB.incrementAndGet() }
+        spusti.countDown()
+        pocakaj { konciA.get() + konciB.get() > 0 }
+        Thread.sleep(100)
+        assertEquals(1, konciA.get(), "prekine se klic A")
+        assertEquals(0, konciB.get(), "HANGUP ne sme dobiti naslednji klic")
+    }
+
+    @Test
+    fun `T2c klic brez poti se sprozi enkrat na sejo, tudi ko zvocna pot pride po prekinitvi`() {
+        val dn = DnevnikKlicev(si.safeer.lina.samostojna.PomnilniskaShramba())
+        val odj = odjemalecBrezPoti({ false }, dn)
+        val konci = AtomicInteger(0)
+        val napake = java.util.Collections.synchronizedList(mutableListOf<String>())
+        odj.naKonecPogovora = { konci.incrementAndGet() }
+        odj.naNapako = { napake.add(it) }
+        odj.stevilkaNaslednjegaKlica = "040123456"
+        odj.pripraviKlic()
+        pocakaj { konci.get() > 0 }
+        // klic je ze prekinjen, Android pa medijsko povezavo vseeno vzpostavi (zvocna pot in prvi okvirji)
+        odj.nastaviIzhod { }
+        repeat(3) { odj.vKlic(ByteArray(640)) }
+        Thread.sleep(200)
+        odj.konecKlica()
+        assertEquals(1, konci.get(), "en HANGUP na klic")
+        assertEquals(listOf("Ni na voljo nobena pot"), napake.toList())
+        // seja z modelom se ni zacela: en sistemski zapis, brez visece seje, ki bi se zapisala sele ob naslednjem klicu
+        assertEquals(listOf("Ni na voljo nobena pot za povezavo."), dn.seznamPoDatumu().map { it.povzetek })
+        odj.nastaviIzhod { }
+        assertEquals(1, dn.seznamPoDatumu().size, "naslednji klic ne zapise visece seje prejsnjega")
+    }
+
     // Lastnik 22. 11. 2026: »ko se Lina poslovi, naj tudi prekine pogovor«.
     @Test
     fun `orodje koncaj_klic prekine klic po koncu obrata, brez orodja klica ne prekine`() {
