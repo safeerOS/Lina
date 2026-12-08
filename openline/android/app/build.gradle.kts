@@ -57,5 +57,8 @@ dependencies {
     // Vgrajeni nativni llama.cpp (MIT, arm64-v8a) za samostojno poganjanje .gguf modelov na napravi (s stikalom uporabnika).
     implementation("dev.ffmpegkit-maintained:llama-android:0.1.1")
 
-    testImplementation("org.jetbrains.kotlin:kotlin-test")
+    // Testi modula app tecejo na JUnit4 (privzeto za Androidove enotske teste); Context v KljuciTest je lazen (Mockito).
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.mockito:mockito-core:5.25.0")
 }
