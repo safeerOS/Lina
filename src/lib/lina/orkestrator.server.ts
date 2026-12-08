@@ -60,6 +60,7 @@ import { izberiUcenje, normirajTip, type UcenjeVmesnik } from "./orkestrator-uce
 import { orodjaLine, pozabiSlikeNaloge } from "./orkestrator-orodja.server.ts";
 import { zaznajVbrizg } from "./vbrizg.ts";
 import type { DefinicijaOrodja, KlicOrodja, MoznostiOrodij, RezultatOrodij, SporociloOrodja } from "./providers.ts";
+import { NAJVEC_JAVLJENIH_ZETONOV, verjetnaPoraba } from "./poraba-modelov.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { potiIzArgumentov, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
@@ -1583,12 +1584,14 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         s.casMs += Math.max(0, zdaj() - t0);
         if (ac.signal.aborted) return (await preberi(id)) ?? s;
         // poraba samo kot koncna nenegativna stevila (NaN bi obsel mejo zetonov in pokvaril stanje na disku - pregled naloge 9)
-        const veljavna = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0;
-        const pristejPorabo = (s: StanjeNaloge, u: { vhod: number; izhod: number } | null, znakovIzhoda: number) => {
-          // Vhod 0 je nemogoc (zahteva je bila poslana): tak zapis porabe bi obsel mejo zetonov naloge, zato velja lastna ocena iz znakov.
+        const veljavna = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= NAJVEC_JAVLJENIH_ZETONOV;
+        // S5: znaki, ki so res sli ponudniku (skrcena zgodovina, sistemsko navodilo, definicije orodij) - merilo, ali je javljena poraba mogoca
+        const znakovVhoda = JSON.stringify(vhodZaModel).length + NAVODILO_ORKESTRATORJA.length + JSON.stringify(definicije).length;
+        const pristejPorabo = (s: StanjeNaloge, u: { vhod: number; izhod: number; predpomnjeni?: number; zapisPredpomnilnika?: number } | null, znakovIzhoda: number) => {
+          // Vhod 0 je nemogoc (zahteva je bila poslana), prav tako poraba dalec pod poslanimi znaki (ponudnik, ki javlja 1/1) ali nad
+          // vsako mero (1e308): tak zapis bi obsel mejo zetonov naloge ali pokvaril stanje, zato velja lastna ocena iz znakov.
           // Ideja: omejevalniki stroskov, rohitg00/ai-engineering-from-scratch (MIT), prebrano 7. 12. 2026; koda lastna.
-          // shortcut: ujame samo 0; ponudnik, ki namerno javlja 1, ostane omejen s casom naloge - spodnja meja iz ocene, ce se to pokaze.
-          if (u && veljavna(u.vhod) && veljavna(u.izhod) && u.vhod > 0) {
+          if (u && u.vhod > 0 && verjetnaPoraba(u, znakovVhoda + znakovIzhoda)) {
             s.poraba.vhod += u.vhod;
             s.poraba.izhod += u.izhod;
           } else {

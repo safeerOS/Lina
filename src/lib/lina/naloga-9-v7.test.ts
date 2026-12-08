@@ -152,6 +152,51 @@ describe("V7: kontrola - veljavno stanje se nadaljuje", () => {
     assert.ok(s.poraba.vhod > 0 && s.poraba.izhod >= 5000, JSON.stringify(s.poraba));
   });
 
+  // S5: ponudnik, ki namerno javlja porabo 1/1, ne sme obiti meje žetonov; naloga brez meje korakov se mora ustaviti na žetonih.
+  const ENA = { vhod: 1, izhod: 1, predpomnjeni: 0 };
+  const ZANKE: Array<[string, RezultatOrodij]> = [
+    ["prazen odgovor", { ok: true, besedilo: "", klici: [], usage: ENA, razlogKonca: "konec" }],
+    ["odrezan odgovor", { ok: true, besedilo: "x", klici: [], usage: ENA, razlogKonca: "dolzina" }],
+  ];
+  for (const [ime, odgovor] of ZANKE) {
+    it(`S5: ponudnik javlja porabo 1/1 (${ime} v zanki): naloga se ustavi na meji žetonov po nekaj klicih`, async () => {
+      const root = await mapa();
+      let klicev = 0;
+      // trda meja lažnega modela: brez popravka bi zanka tekla do izteka roka (2 žetona na klic)
+      const f: KlicModela = async () => (++klicev >= 300 ? koncni : odgovor);
+      const o = ustvariOrkestrator(root, { ...brez, klicModela: f });
+      const n = await o.nova({ cilj: "Ponudnik javlja porabo ena. ".repeat(60), proracun: { najvecKorakov: 0, najvecZetonov: 3000 } });
+      const s = await o.teci(n.id);
+      assert.equal(s.faza, "ustavljeno", `${klicev} klicev, ${JSON.stringify(s.poraba)}`);
+      assert.equal(s.razlog, "zetoni");
+      assert.ok(klicev < 100, `${klicev} klicev`);
+      assert.equal(s.poraba.ocenjeno, true);
+    });
+  }
+
+  it("S5 kontrola: pošten ponudnik s predpomnjenjem (majhen vhod, velik predpomnjeni del) se šteje po javljenem", async () => {
+    const root = await mapa();
+    const o = ustvariOrkestrator(root, { ...brez, klicModela: async () => ({ ...koncni, usage: { vhod: 7, izhod: 20, predpomnjeni: 50_000 } }) });
+    const s = await o.teci((await o.nova({ cilj: "Dolg cilj s predpomnjeno predpono. ".repeat(60) })).id);
+    assert.equal(s.faza, "koncano");
+    assert.deepEqual({ vhod: s.poraba.vhod, izhod: s.poraba.izhod, ocenjeno: s.poraba.ocenjeno }, { vhod: 7, izhod: 20, ocenjeno: false });
+  });
+
+  it("točka 12: nesmiselno velika javljena poraba (1e308) ne uniči stanja: naloga ostane na seznamu s končno porabo", async () => {
+    const root = await mapa();
+    let i = 0;
+    const velika = { vhod: 1e308, izhod: 1e308, predpomnjeni: 0 };
+    const f: KlicModela = async () =>
+      i++ === 0 ? { ok: true, besedilo: "", klici: [{ id: "x", ime: "porocaj_vmesno", argumenti: { besedilo: "vmesno" } }], usage: velika, razlogKonca: "orodje" } : { ...koncni, usage: velika };
+    const o = ustvariOrkestrator(root, { ...brez, klicModela: f });
+    const n = await o.nova({ cilj: "Prevelika poraba." });
+    await o.teci(n.id);
+    const naDisku = await o.preberi(n.id);
+    assert.ok(naDisku && (await o.seznam()).some((x) => x.id === n.id), "naloga je izginila s seznama");
+    assert.ok(Number.isFinite(naDisku.poraba.vhod + naDisku.poraba.izhod), JSON.stringify(naDisku.poraba));
+    assert.equal(naDisku.poraba.ocenjeno, true);
+  });
+
   it("odprt klic orodja, ki ga je model izmislil, ostane veljaven: dobi izid »ne obstaja« (pot V1)", async () => {
     const root = await mapa();
     const id = "o-00000000000000d7";

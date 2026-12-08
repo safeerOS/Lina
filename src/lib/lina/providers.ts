@@ -22,6 +22,7 @@ import {
   posnetekPorabe,
   razberiPorabo,
   razberiPoraboIzBesedila,
+  verjetnaPoraba,
   zabeleziPorabo,
   type PorabaZetonov,
   type PosnetekPorabe,
@@ -49,7 +50,8 @@ function zabeleziKlic(provider: BrainProvider, model: string, poraba: PorabaZeto
   zabeleziPorabo(provider, model, poraba, nacin);
   const dnevna = dnevnaMejaAktivna();
   if (!dnevna) return;
-  const zetoni = poraba ? poraba.vhod + poraba.izhod : Math.ceil(znakov() / 4);
+  // tocka 11: neverjetna javljena poraba (0/0, 1/1, 1e308) ne doloca dnevnega stevca - isto merilo kot orkestrator (S5)
+  const zetoni = poraba && verjetnaPoraba(poraba, znakov()) ? poraba.vhod + poraba.izhod : Math.ceil(znakov() / 4);
   void import("./meja-porabe.server.ts").then((m) => m.pristejDnevniPorabi(provider, model, zetoni, dnevna)).catch(() => undefined);
 }
 

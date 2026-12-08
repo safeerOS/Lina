@@ -396,6 +396,21 @@ describe("NALOGA-85: meja skozi prave poti (callProvider, orodja, pogovor, orkes
     assert.equal(st.n, prej + 1);
   });
 
+  for (const [vhod, izhod] of [[0, 0], [1, 1], [1e308, 1e308]] as const) {
+    it(`točka 11: dnevni števec ne zaupa neverjetni javljeni porabi ${vhod}/${izhod}: šteje lastna ocena iz znakov`, async () => {
+      const { dir, token } = await pripravi(1_000_000);
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Odgovor." }] } }], usageMetadata: { promptTokenCount: vhod, candidatesTokenCount: izhod } }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })) as typeof fetch;
+      const r = await callProvider({ provider: "gemini", model: "gemini-3.8-flash", key: "AIza-1", text: "x".repeat(4000), vsebinaKlica: false });
+      assert.equal(r.ok, true);
+      await pocakajZetone(token, dir, 1_000); // ocena: 4000 znakov vhoda / 4
+      assert.ok((await zdajSt(token, dir)) < 5_000, `števec ${await zdajSt(token, dir)}`);
+    });
+  }
+
   it("callProviderZOrodji pri 100 % vrne vzrok meja-porabe brez omrezja; orkestrator ustavi z razlogom dnevna-meja (ne napaka)", async () => {
     const { dir } = await pripravi();
     const st = { n: 0 };
@@ -413,18 +428,20 @@ describe("NALOGA-85: meja skozi prave poti (callProvider, orodja, pogovor, orkes
   });
 
   it("pogovor z asistentko: pri 100 % vrne mejaPorabe in besedilo brez prepisa, ponudnik ni poklican; pri 80 % opozorilo v odgovoru", async () => {
-    const { dir, token } = await pripravi();
+    // točka 11: meja in zneski so 10x večji kot prej (pragova 80 % in 100 % enaka), da verjetna poraba enega pogovora
+    // (navodilo asistentke ima več tisoč znakov; prej javljenih 10/5 je pod šestnajstino znakov) ne preskoči praga
+    const { dir, token } = await pripravi(100_000);
     await shraniLastniStreznik({ naslov: "http://127.0.0.1:3192/v1", key: "izmisljen-kljuc-za-preizkus-85", model: "auto", uporabiZaPogovor: true }, token, dir);
     const klici: string[] = [];
     globalThis.fetch = (async (url: string | URL | Request) => {
       klici.push(String(url));
-      return new Response(JSON.stringify({ choices: [{ message: { content: "Tukaj sem." }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 } }), { status: 200 });
+      return new Response(JSON.stringify({ choices: [{ message: { content: "Tukaj sem." }, finish_reason: "stop" }], usage: { prompt_tokens: 1200, completion_tokens: 5 } }), { status: 200 });
     }) as typeof fetch;
-    await pristejDnevniPorabi("custom", "auto", 8_500, { dir });
+    await pristejDnevniPorabi("custom", "auto", 85_000, { dir });
     const a = await asistentPogovor("Razlozi mi, kako deluje sesalnik.", token, dir);
     assert.equal(a.ok, true);
-    assert.match(a.zgodovina.at(-1)!.besedilo, /Opozorilo: porabljenih je 8\d %/);
-    await pristejDnevniPorabi("custom", "auto", 2_000, { dir });
+    assert.match(a.zgodovina.at(-1)!.besedilo, /Opozorilo: porabljenih je 8\d %/, `števec ${await zdajSt(token, dir)}`);
+    await pristejDnevniPorabi("custom", "auto", 20_000, { dir });
     const n = klici.length;
     const b = await asistentPogovor("Razlozi mi, kako deluje stroj za rezanje.", token, dir);
     assert.equal(b.ok, false);
