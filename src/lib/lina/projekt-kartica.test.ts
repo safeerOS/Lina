@@ -31,8 +31,9 @@ async function zMapama<T>(f: (podatki: string, delo: string) => Promise<T>): Pro
   try {
     return await f(podatki, delo);
   } finally {
-    await rm(podatki, { recursive: true, force: true });
-    await rm(delo, { recursive: true, force: true });
+    // zagnana naloga lahko se pise v mapo orkestratorja (CI: ENOTEMPTY ob rmdir); ponovni poskusi
+    await rm(podatki, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    await rm(delo, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 }
 
