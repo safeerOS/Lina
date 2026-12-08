@@ -16,7 +16,7 @@ object PrevzemKlica {
         fun drugiLininKlic() = CallRegistry.snapshot().any { it.callId != callId && LinaCallGate.isOwned(it.callId) && !LinaCallGate.isManual(it.callId) }
         val drugiLinin = drugiLininKlic()
         if (!drugiLinin) {
-            val gemini = LokalniPrehodUpravljalnik.gemini
+            val gemini = LokalniPrehodUpravljalnik.most // glasovna pot tega klica (Gemini ali OpenAI)
             val prehod = LokalniPrehodUpravljalnik.prehod
             Thread {
                 // Objekta sta skupna za proces: ce je medtem zacel Linin NOV klic, ju ne zapiramo (ponovni preverek v niti; ostane majhno okno, NEPREVERJENO na napravi).

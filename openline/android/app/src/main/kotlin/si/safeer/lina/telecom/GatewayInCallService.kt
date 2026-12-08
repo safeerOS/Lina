@@ -328,7 +328,7 @@ class GatewayInCallService : InCallService() {
                 
                 val racunalnik = GatewayRuntime.isConnected()
                 val samostojnaPripravljena = SamostojnaPripravljenost.jePripravljena(this)
-                val potLive = LokalniPrehodUpravljalnik.gemini?.imaPotLive() ?: false
+                val potLive = SamostojnaPripravljenost.glasovnaPot(this) != null
                 val pot = SamostojnaPripravljenost.potPrevzema(racunalnik, samostojnaPripravljena, potLive)
 
                 handler.post {

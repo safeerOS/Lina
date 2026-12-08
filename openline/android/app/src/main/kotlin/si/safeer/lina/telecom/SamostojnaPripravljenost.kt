@@ -6,14 +6,26 @@ import si.safeer.lina.samostojna.Ponudnik
 
 object SamostojnaPripravljenost {
     /**
-     * NALOGA-95: tajnica na telefonu (Gemini Live) dela s prijavo Google (Vertex) ALI s kljucem Gemini, ne glede na aktivnega ponudnika
-     * asistentke; kljuc drugega ponudnika (Claude, OpenAI ...) za klic ne zadostuje.
+     * NALOGA-95: tajnica na telefonu dela s prijavo Google (Vertex) ALI s kljucem Gemini, ne glede na aktivnega ponudnika asistentke.
+     * Lastnik 8. 12. 2026 (»ce ima uporabnik vnesen drugi api lahko uporabi model drugega api«): tudi s kljucem ponudnika OpenAI
+     * (OpenAI Realtime). Kljuc Claude, Grok ali OpenRouter za klic ne zadostuje.
      */
-    fun imaNastavljenKljuc(context: Context): Boolean {
+    fun imaNastavljenKljuc(context: Context): Boolean = imaKljucGemini(context) || imaKljucOpenAi(context)
+
+    fun imaKljucGemini(context: Context): Boolean {
         val gemini = SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.GEMINI).preberi()?.izpostavi()
         if (gemini != null && si.safeer.lina.samostojna.live.jeKljucGoogleApi(gemini)) return true
         return SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.VERTEX).preberi() != null
     }
+
+    fun imaKljucOpenAi(context: Context): Boolean =
+        !SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.OPENAI).preberi()?.izpostavi().isNullOrBlank()
+
+    /** Glasovna pot za ta klic: Gemini (kljuc in pot zunaj premora) -> OpenAI Realtime (kljuc) -> null (Lina ne dvigne). */
+    fun glasovnaPot(context: Context): si.safeer.lina.samostojna.live.GlasovnaPot? = si.safeer.lina.samostojna.live.izberiGlasovnoPot(
+        gemini = runCatching { imaKljucGemini(context) && LokalniPrehodUpravljalnik.gemini?.imaPotLive() == true }.getOrDefault(false),
+        openAi = runCatching { imaKljucOpenAi(context) && LokalniPrehodUpravljalnik.openai != null }.getOrDefault(false),
+    )
 
     /**
      * T2d (lastnik: »Naj zvoni«): racunalnik ima prednost; samostojno samo, ce ima Live pot zunaj premora (IzbiraPotiLive).
