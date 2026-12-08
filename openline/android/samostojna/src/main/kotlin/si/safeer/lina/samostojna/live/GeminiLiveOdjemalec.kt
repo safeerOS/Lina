@@ -91,10 +91,12 @@ class GeminiLiveOdjemalec(
 
     /** [s] = seja klica, ki je konec zahteval (NALOGA-113c): casovnik klica A se po spanju ne sprozi za klic B (skupna zastavica koncajCaka). */
     private fun sprozikKonec(cakaj: Long, s: SejaKlica) {
+        // prekinitev klica te seje, zajeta ob zahtevi (kot T2b); polje naKonecPogovora je ob sprozitvi lahko ze od cakajocega klica
+        val prekini = synchronized(vhodniMutex) { prekiniTaKlic }
         Thread({
             runCatching { Thread.sleep(cakaj) }
             val sprozi = synchronized(vhodniMutex) { seja === s && koncajCaka.compareAndSet(true, false) }
-            if (sprozi) { casovniZapis("konec pogovora (Lina je klic prekinila)"); runCatching { naKonecPogovora?.invoke() } }
+            if (sprozi) { casovniZapis("konec pogovora (Lina je klic prekinila)"); runCatching { prekini?.invoke() } }
         }, "lina-konec-klica").start()
     }
     var naNapako: ((String) -> Unit)? = null
@@ -753,11 +755,15 @@ class GeminiLiveOdjemalec(
             naNapako?.invoke("Model se ni odzval v 5 s")
             konecKlica()
             runCatching { prekini() }
+            return
         }
 
-        // Timeout 10 min
+        // Rok klica (10 min): seja se zapre in klic prekine, enkrat (kot T2a)
         if (startTimeMs > 0 && System.currentTimeMillis() - startTimeMs > najdaljsiKlicMs) {
+            val prekini = synchronized(vhodniMutex) { prvaPrekinitevBrezModela(st) } ?: return
+            casovniZapis("rok klica, Lina je klic prekinila")
             konecKlica()
+            runCatching { prekini() }
         }
     }
 
