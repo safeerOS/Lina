@@ -21,7 +21,7 @@ import { idIzKljuca, nizDogodkov, nizNaloge, nizOdobritve, nizUstavitve, zgostit
 import { preberiKanal, pripraviKanal } from "./kanal-claude.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { saveBrain } from "./keys.server.ts";
-import type { zacniProgramerskoNalogo } from "./programerska-naloga.server.ts";
+import { nastaviProgramerskoNalogoZaPreizkus, pocakajProgramerskoNalogo, zacniProgramerskoNalogo } from "./programerska-naloga.server.ts";
 import type { nacrtMozganov } from "./izbira-mozganov.server.ts";
 
 const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -502,5 +502,32 @@ test("D2: /ustavi med izbiro mozganov samostojne naloge - naloga se ne zacne, od
     spusti();
     await r?.catch(() => undefined);
     await s.pospravi();
+  }
+});
+
+test("Samostojna naloga, ko programerska ze tece (npr. po ustavljeni): telefon dobi izid, ne samo 202", async () => {
+  const s = await streznik({
+    krog: [ANA],
+    izbiraMozganov: async () => ({ stopnja: "srednja", razlog: "preizkus", red: [{ provider: "gemini", model: "gemini-3.5-flash-lite", key: "AIzaIzmisljenKljucGemini0003" }] }) as unknown as Awaited<ReturnType<typeof nacrtMozganov>>,
+  });
+  let spusti!: () => void;
+  const zadrzan = new Promise<void>((r) => { spusti = r; });
+  const dom = await mkdtemp(path.join(tmpdir(), "lk-as-dom-"));
+  try {
+    nastaviProgramerskoNalogoZaPreizkus({ dom, meje: async () => ({ prepovedane: [], podatki: s.dir }), zazeni: async () => ({ koda: 0, izpis: "" }) });
+    // prejsnja (npr. ustavljena) naloga se izvaja naprej: klica modela ni mogoce prekiniti
+    await zacniProgramerskoNalogo(s.dir, "Napiši TypeScript funkcijo in preizkuse z node:test.", { mapa: null }, { model: async () => (await zadrzan, { ok: false, sporocilo: "konec" }) }, async () => {});
+    const n = telefonNaloga(ANA, idNaloge(), "Zgradi TypeScript modul v ~/Lina-naloge/druga z node:test preizkusi");
+    assert.equal((await s.z("POST", `${POT}/naloga`, n)).status, 202);
+    const d = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: Array<{ vrsta: string; ok?: boolean; besedilo?: string }>; koncano: boolean };
+    assert.equal(d.koncano, true, JSON.stringify(d.dogodki));
+    assert.deepEqual(d.dogodki.filter((x) => x.vrsta === "izid").map((x) => x.ok), [false]);
+    assert.match(d.dogodki.find((x) => x.vrsta === "izid")!.besedilo!, /že izvajam/);
+  } finally {
+    spusti();
+    await pocakajProgramerskoNalogo(s.dir);
+    nastaviProgramerskoNalogoZaPreizkus(null);
+    await s.pospravi();
+    await rm(dom, { recursive: true, force: true });
   }
 });

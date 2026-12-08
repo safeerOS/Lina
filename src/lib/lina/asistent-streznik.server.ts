@@ -937,7 +937,7 @@ export class AsistentStreznik {
               this.m.root,
               besedilo,
               samostojna,
-              { model: pokliciVerigo },
+              { model: pokliciVerigo, izidObZavrnitvi: true },
               async (izidBesedilo) => {
                 this.dogodek(id, { vrsta: "izid", ok: /uspelo je \d+ od \d+|datoteke sem zapisala|i wrote the files/i.test(izidBesedilo), besedilo: izidBesedilo });
               },
@@ -947,7 +947,8 @@ export class AsistentStreznik {
             this.naloge.delete(id);
             throw e;
           }
-          this.dogodek(id, { vrsta: "stanje", besedilo: zacetek });
+          // zavrnitev (zasedeno, neuspela mapa) je ze izid: stanje za njim ne pride
+          if (!this.naloge.get(id)?.koncano) this.dogodek(id, { vrsta: "stanje", besedilo: zacetek });
           return;
         }
       }

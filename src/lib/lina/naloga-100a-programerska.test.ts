@@ -336,6 +336,32 @@ describe("NALOGA-100c CR16: izid ostane, ce dostava v pogovor ne uspe", () => {
   });
 });
 
+describe("Telefon vedno dobi izid: izidObZavrnitvi tudi zavrnitev (zasedeno, neuspela mapa) poslje v dodaj", () => {
+  it("druga naloga med tekoco in naloga z neveljavno mapo -> dodaj dobi natanko vrnjeno besedilo", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "izid-d-"));
+    const dom = await mkdtemp(path.join(KOREN, "izid-dom-"));
+    nastaviProgramerskoNalogoZaPreizkus({ dom, meje: async () => ({ prepovedane: [], podatki: dir }), zazeni: nodeTest, zamikiDostave: [0] });
+    let spusti!: () => void;
+    const zadrzan = new Promise<void>((r) => { spusti = r; });
+    try {
+      await zacniProgramerskoNalogo(dir, KRATKA, { mapa: null }, { model: async () => (await zadrzan, { ok: true, text: bloki(false) }) }, async () => {});
+      const dobil: string[] = [];
+      const zasedeno = await zacniProgramerskoNalogo(dir, KRATKA, { mapa: null }, { model: async () => ({ ok: true, text: bloki(false) }), izidObZavrnitvi: true }, async (b) => { dobil.push(b); });
+      assert.match(zasedeno, /že izvajam/);
+      assert.deepEqual(dobil, [zasedeno], "zasedeno: telefon dobi izid");
+      spusti();
+      await pocakajProgramerskoNalogo(dir);
+      const dobil2: string[] = [];
+      const mapa = await zacniProgramerskoNalogo(dir, KRATKA, { mapa: "../ven" }, { model: async () => ({ ok: true, text: bloki(false) }), izidObZavrnitvi: true }, async (b) => { dobil2.push(b); });
+      assert.match(mapa, /ne uporabim/);
+      assert.deepEqual(dobil2, [mapa], "neuspela mapa: telefon dobi izid");
+    } finally {
+      spusti();
+      await pocakajProgramerskoNalogo(dir);
+    }
+  });
+});
+
 describe("NALOGA-100c A8: meje odgovora in vhoda se ujemajo; odrezan blok in rezanje vhoda nista tiha", () => {
   it("meja datoteke ni vecja od meje odgovora modela; vhod obrata 2+ ima napake in navodilo PRED datotekami", async () => {
     const pn = await import("./programerska-naloga.server.ts");
