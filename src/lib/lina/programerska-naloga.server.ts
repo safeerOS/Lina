@@ -551,7 +551,7 @@ export async function zacniProgramerskoNalogo(
     return b;
   };
   const zdaj = tekoce.get(root);
-  if (zdaj) return zavrni(o.en ? `I am already doing a programming task in the folder ${zdaj.mapa}. I will report the result here when it is finished.` : `Programersko nalogo že izvajam v mapi ${zdaj.mapa}. Izid sporočim tukaj, ko je končana.`);
+  if (zdaj) return zavrni(o.en ? `I am already doing a programming task in the folder ${zdaj.mapa}. Send the new task when it is finished.` : `Programersko nalogo že izvajam v mapi ${zdaj.mapa}. Novo nalogo pošlji, ko se ta konča.`);
   // slepi pregled 100a #3: zasedeno SINHRONO pred prvim await (dve sporocili hkrati ne pripravita iste mape)
   const zasedeno = { mapa: "(pripravljam mapo)", izvedba: Promise.resolve("") };
   tekoce.set(root, zasedeno);
