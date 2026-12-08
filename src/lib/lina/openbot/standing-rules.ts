@@ -15,6 +15,8 @@ const VEDNO_PO_KORAKIH = new Set([
   "izbrisi_datoteko",
   "git_potisni",
   "objavi",
+  // terminal v Orci: »da« za branje ali eno pisanje ne sme odobriti celotne naloge (neodvisni pregled izdaje 0.2.36, N6)
+  "orca",
 ]);
 
 const NEVARNI_VZORCI = /\b(rm\s+-|rmdir|shred|unlink|sudo|pkexec|doas|git\s+push|git\s+reset\s+--hard|apt\s+|npm\s+publish|curl\b.*\|\s*(?:bash|sh))\b/i;

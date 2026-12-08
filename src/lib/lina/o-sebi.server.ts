@@ -32,7 +32,7 @@ export const FUNKCIJE_LINE: readonly { ime: string; modul: string }[] = [
   { ime: "samodejna izbira možganov po zahtevnosti in nadomestni ključ", modul: "izbira-mozganov.server.ts" },
   // lastnik 8. 12. 2026: »Lina more vedeti in našteti kaj vse zmore ... in nalogo tudi znati izpeljati od začetka do zaključka«
   { ime: "samostojna izvedba naloge od načrta do končnega poročila z dokazom (orodja, vmesna poročila; kar ostane odprto, pove v razdelku »Nerazrešeno«)", modul: "orkestrator.server.ts" },
-  { ime: "Lina-Kernel: ukazi v terminalu ter branje in pisanje datotek na računalniku (nevarne ukaze zavrne, ostalo potrdi lastnik)", modul: "lina-kernel.server.ts" },
+  { ime: "Lina-Kernel: ukazi v terminalu ter branje in pisanje datotek na računalniku (nevarne ukaze zavrne, spremembe potrdi lastnik)", modul: "lina-kernel.server.ts" },
   { ime: "povezane naprave v Safeer Linku (seznam, stanje, aplikacije; zagon in pošiljanje po lastnikovi potrditvi)", modul: "naprave-link.server.ts" },
   { ime: "projekti s ciljem, merili in dokazi (podpisana plast Projekt)", modul: "projekt.ts" },
   { ime: "Orca: seznam terminalov in agentov, branje izpisa, pošiljanje besedila v terminal in odpiranje zavihka z ukazom (pisanje potrdi lastnik; z enojno potrditvijo prvo pisanje v nalogi)", modul: "orca-orodje.ts" },

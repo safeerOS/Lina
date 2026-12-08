@@ -71,6 +71,7 @@ describe("OpenBot / OpenDuet delavnica", () => {
   it("trajna dovoljenja omeji na varna orodja in polepsa JSON predogled", () => {
     assert.equal(ponujaTrajnoDovoljenje({ orodje: "zapisi_datoteko", besedilo: '{"pot":"/tmp/a.txt"}' }), true);
     assert.equal(ponujaTrajnoDovoljenje({ orodje: "poslji_eposto", besedilo: "{}" }), false);
+    assert.equal(ponujaTrajnoDovoljenje({ orodje: "orca", besedilo: '{"dejanje":"preberi"}' }), false, "Orca: brez »Za to nalogo«");
     assert.equal(ponujaTrajnoDovoljenje({ orodje: "lupina", besedilo: "rm -rf /tmp/x" }), false);
     assert.equal(ponujaTrajnoDovoljenje({ orodje: "zapisi_datoteko", okuzeno: true }), false);
     assert.equal(ponujaTrajnoDovoljenje({ orodje: "zapisi_datoteko", predaja: true }), false);
