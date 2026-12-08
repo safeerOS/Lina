@@ -187,4 +187,36 @@ class GoogleOAuthTest {
         }
         assertEquals("ya29.nova", GoogleZetonOsvezevalnik(shramba2, p2) { 1_000_000L }.zeton())
     }
+
+    @Test
+    fun `uskladitev vpise prijavo med primerjavo in zapisom zamenjanega zetona - zapis uskladitve ostane`() {
+        // CodeRabbit (razsodba 6): primerjava »shranjeno == os« in zapis zamenjanega osvezitvenega zetona tecejo pod zaklepom
+        // uskladitve kljucev (SinhronKljucev), sicer zamenjan zeton stare prijave prepise prijavo, ki jo je uskladitev vpisala vmes
+        val prijava = PomnilniskiShranjevalnik().apply { shrani(KljucGemini("1//stara")) }
+        val jaz = "n-aaaaaaaaaaaaaaaa"
+        val usk = ShrambaUskladitve(PomnilniskiShranjevalnik())
+        val z = ZapisKljuca("0123456789abcdef", "gemini", "Druga prijava", 5, jaz, false, "", "AIzaTESTkljuc-ena-1111")
+        usk.shrani(usk.preberi()!!.let { it.copy(stanje = StanjeKljucev(listOf(z))) })
+        // »Uporabi« v uskladitvi: lazno mesto vpise drugo prijavo v shrambo, ki jo bere osvezevalnik
+        val sloti = object : SlotiKljucev {
+            override fun preberi(): Map<String, String> = emptyMap()
+            override fun zapisi(ponudnik: String, vrednost: String?) { prijava.shrani(KljucGemini("1//nova")) }
+        }
+        var branj = 0
+        var uskladitev: Thread? = null
+        val shramba = object : ShranjevalnikKljuca {
+            override fun preberi(): KljucGemini? = prijava.preberi().also {
+                // drugo branje = primerjava po odgovoru Googla: uskladitev na drugi niti hkrati poskusi vpisati drugo prijavo
+                if (++branj == 2) uskladitev = Thread { SinhronKljucev.uporabi(usk, sloti, jaz, 6, z.id) }.also { t -> t.start(); t.join(2000) }
+            }
+            override fun shrani(k: KljucGemini) = prijava.shrani(k)
+            override fun izbrisi() = prijava.izbrisi()
+        }
+        val p = Lazen(listOf(OdgovorHttp(200, """{"access_token":"ya29.a","refresh_token":"1//stara-2","expires_in":3600}""")))
+        assertEquals("ya29.a", GoogleZetonOsvezevalnik(shramba, p) { 1_000_000L }.zeton())
+        val t = uskladitev!!
+        t.join(5000)
+        assertFalse(t.isAlive, "uskladitev se je koncala")
+        assertEquals("1//nova", prijava.preberi()!!.izpostavi(), "zamenjan zeton stare prijave ne prepise prijave, ki jo je vmes vpisala uskladitev")
+    }
 }

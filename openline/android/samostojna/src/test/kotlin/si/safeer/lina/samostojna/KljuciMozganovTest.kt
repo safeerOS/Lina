@@ -104,6 +104,9 @@ class KljuciMozganovTest {
 
     private class Sloti : SlotiKljucev {
         val m = mutableMapOf<String, String>()
+        /** Mesta, ki ta hip niso berljiva (npr. prijava Google brez projekta, dokler se prijava ne konca). */
+        val neznaniM = mutableSetOf<String>()
+        override fun neznani(): Set<String> = neznaniM.toSet()
         private var obBranju: (() -> Unit)? = null
         private var branj = 0
         /** [f] se izvede tik pred drugim branjem slotov od zdaj (= po odgovoru racunalnika, med izmenjavo). */
@@ -361,6 +364,20 @@ class KljuciMozganovTest {
         assertEquals(K2, a.sloti.m["gemini"])
         assertTrue(r.zapisi.any { !it.izbrisan && it.vrednost == K1 }, "kljuc z racunalnika ostane")
         assertTrue(r.zapisi.any { !it.izbrisan && it.vrednost == K2 })
+    }
+
+    @Test
+    fun mestoNeznanoMedIzmenjavoNeDobiPrijaveRacunalnika() {
+        // CodeRabbit (razsodba 1): med omrezjem lastnik konca prijavo Google (zeton se brez projekta = mesto NEZNANO); prijava
+        // racunalnika ne sme zapolniti mesta, ki je bilo pred izmenjavo prazno - sicer prepise lastnikov nov zeton
+        val r = Racunalnik(); val a = Telefon("n-aaaaaaaaaaaaaaaa")
+        a.sinhroniziraj(r)
+        val x = KljuciMozganov.sestaviVertex("projekt-racunalnika", "1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")!!
+        r.sloti["vertex"] = x; r.zdaj = 2000; r.korak(emptyList())
+        assertTrue(r.zapisi.any { it.ponudnik == "vertex" && !it.izbrisan }, "racunalnik ima zivo prijavo")
+        a.sloti.medIzmenjavo { a.sloti.neznaniM += "vertex" }
+        r.zdaj = 2100; a.sinhroniziraj(r, 2100)
+        assertNull(a.sloti.m["vertex"], "neznano mesto (prijava se tece) ne dobi prijave racunalnika")
     }
 
     // ---- Prijava Google Cloud (Vertex) v uskladitvi, lastnik 7. 12. 2026 ----

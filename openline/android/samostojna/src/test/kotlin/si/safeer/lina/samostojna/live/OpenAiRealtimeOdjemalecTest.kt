@@ -118,6 +118,24 @@ class OpenAiRealtimeOdjemalecTest {
     }
 
     @Test
+    fun `ostanek Lininega zvoka pod 20 ms gre klicatelju ob koncu obrata, ne na zacetek naslednjega odgovora`() {
+        // CodeRabbit (razsodba 9): kot Gemini izprazniOstanek ob turnComplete
+        val f = Fabrika()
+        val odj = odjemalec(f)
+        odj.pripraviKlic(); pocakaj { f.poslano.isNotEmpty() }
+        f.poslusalec!!.onText("""{"type":"session.updated"}""")
+        val okvirji = CopyOnWriteArrayList<ByteArray>()
+        odj.nastaviIzhod { okvirji += it }
+        // 720 vzorcev 24 kHz = 480 vzorcev 16 kHz = en okvir (320 vzorcev) in ostanek 160 vzorcev
+        f.poslusalec!!.onText("""{"type":"response.output_audio.delta","delta":"${pcm24(720)}"}""")
+        val pred = okvirji.size
+        f.poslusalec!!.onText("""{"type":"response.done"}""")
+        assertEquals(pred + 1, okvirji.size, "zadnji, dopolnjen okvir odgovora gre klicatelju ob koncu obrata")
+        assertEquals(640, okvirji.last().size)
+        odj.konecKlica()
+    }
+
+    @Test
     fun `koncaj_klic prekine klic enkrat po koncu obrata, zapis klica ima prepis in sporocilo`() {
         val f = Fabrika()
         val dn = DnevnikKlicev(PomnilniskaShramba())
