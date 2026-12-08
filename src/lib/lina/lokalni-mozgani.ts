@@ -4,23 +4,26 @@
  *
  * Viri (preverjeno 29. 11. 2026, metapodatki API GitHub in Hugging Face; vsote so iz teh metapodatkov, izvajalnik za Linux CPU
  * je bil tudi prenesen in vsota izmerjena s sha256sum):
- * - izvajalnik: llama.cpp (MIT, github.com/ggml-org/llama.cpp), izdaja b12843, llama-server; samo 127.0.0.1;
- * - modeli: Qwen3 GGUF (Apache-2.0, huggingface.co/Qwen), pripeta revizija repozitorija in SHA-256 datoteke.
+ * - izvajalnik: llama.cpp (MIT, github.com/ggml-org/llama.cpp), izdaja b13077, llama-server; samo 127.0.0.1;
+ * - modeli: Qwen3.5 GGUF (Apache-2.0; ggml-org = uradna organizacija llama.cpp, 9B od unsloth, ker ggml-org in Qwen 9B GGUF
+ *   nimata), pripeta revizija repozitorija in SHA-256 datoteke (lastnik 8. 12. 2026: »Qwen3 je zastarel«; metapodatki HF 8. 12.).
+ * shortcut: Qwen4-35B-A3B in Qwen3.6-35B-A3B (MoE) nista v seznamu: GGUF je razdeljen na vec datotek in ocena hitrosti
+ *   racuna z gostim modelom; dodaj, ko prenos podpira vec delov in ocena aktivne parametre.
  * Nikoli »latest«: novejse vire prinese nova Lina z novimi vsotami. Komentarji so brez sumnikov.
  */
 import { ALIAS_LOKALNIH } from "./izbira-mozganov.ts";
 
-export const IZDAJA_LLAMA = "b12843";
+export const IZDAJA_LLAMA = "b13077";
 const OSNOVA_LLAMA = `https://github.com/ggml-org/llama.cpp/releases/download/${IZDAJA_LLAMA}/`;
 
 export type Pospesevanje = "cpu" | "vulkan";
 export type Izvajalnik = { datoteka: string; sha256: string; velikost: number; url: string; arhiv: "tar.gz" | "zip"; pospesevanje: Pospesevanje };
 
 const IZVAJALNIKI: Record<string, Omit<Izvajalnik, "url">> = {
-  "linux-x64-cpu": { datoteka: `llama-${IZDAJA_LLAMA}-bin-ubuntu-x64.tar.gz`, sha256: "742c6c06c363a6f58812d3bef9862a98d3c204ee167cc22edfaa9b1b9e9d386f", velikost: 23_590_717, arhiv: "tar.gz", pospesevanje: "cpu" },
-  "linux-x64-vulkan": { datoteka: `llama-${IZDAJA_LLAMA}-bin-ubuntu-vulkan-x64.tar.gz`, sha256: "b33a0a9de135c41e980dc9d4247dc4e556d98578b6eb9bbd5e72fa8bb3903252", velikost: 37_393_580, arhiv: "tar.gz", pospesevanje: "vulkan" },
-  "win32-x64-cpu": { datoteka: `llama-${IZDAJA_LLAMA}-bin-win-cpu-x64.zip`, sha256: "53cc9a5e7a796398a86b0665ff07a360735ad070ee13e4fdd69f68950ff1b44c", velikost: 25_413_702, arhiv: "zip", pospesevanje: "cpu" },
-  "win32-x64-vulkan": { datoteka: `llama-${IZDAJA_LLAMA}-bin-win-vulkan-x64.zip`, sha256: "36c21a6f74695b573a9099cc78073d2b880e01c71faf43414c2bc3c1dea90826", velikost: 39_399_534, arhiv: "zip", pospesevanje: "vulkan" },
+  "linux-x64-cpu": { datoteka: `llama-${IZDAJA_LLAMA}-bin-ubuntu-x64.tar.gz`, sha256: "51ed6dd1371e96aaa678a8ed68cb182c30ff3ad26484110b75b21b1defe40033", velikost: 23_833_919, arhiv: "tar.gz", pospesevanje: "cpu" },
+  "linux-x64-vulkan": { datoteka: `llama-${IZDAJA_LLAMA}-bin-ubuntu-vulkan-x64.tar.gz`, sha256: "d497baad093ff1ecffb89d0c31f4ac9d3620f8789fa3e7f9c9f8b7d7528e2f83", velikost: 36_643_404, arhiv: "tar.gz", pospesevanje: "vulkan" },
+  "win32-x64-cpu": { datoteka: `llama-${IZDAJA_LLAMA}-bin-win-cpu-x64.zip`, sha256: "19dacdc381efc6791e5100e12ffa7708591a4c2ef22fac3149d135e0e036df26", velikost: 25_640_500, arhiv: "zip", pospesevanje: "cpu" },
+  "win32-x64-vulkan": { datoteka: `llama-${IZDAJA_LLAMA}-bin-win-vulkan-x64.zip`, sha256: "fa068c7ffe6c52a3f4b1ecc91e169078f4790a0b171666e8f9990bd6078386ee", velikost: 38_722_530, arhiv: "zip", pospesevanje: "vulkan" },
 };
 
 /** Izvajalnik za platformo ali null (npr. macOS, ARM: Lina tam ne ponudi namestitve). Vulkan samo z namenskim GPU. */
@@ -44,10 +47,9 @@ export type ModelLokalni = {
 };
 
 export const MODELI: readonly ModelLokalni[] = [
-  { id: "qwen3-0.6b", ime: "Qwen3 0.6B", parametri: 0.6, repo: "Qwen/Qwen3-0.6B-GGUF", revizija: "23749fefcc72300e3a2ad315e1317431b06b590a", datoteka: "Qwen3-0.6B-Q8_0.gguf", sha256: "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031", velikost: 639_446_688, preizkusni: true },
-  { id: "qwen3-4b", ime: "Qwen3 4B", parametri: 4, repo: "Qwen/Qwen3-4B-GGUF", revizija: "bc640142c66e1fdd12af0bd68f40445458f3869b", datoteka: "Qwen3-4B-Q4_K_M.gguf", sha256: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5", velikost: 2_497_280_256 },
-  { id: "qwen3-8b", ime: "Qwen3 8B", parametri: 8, repo: "Qwen/Qwen3-8B-GGUF", revizija: "7c41481f57cb95916b40956ab2f0b139b296d974", datoteka: "Qwen3-8B-Q4_K_M.gguf", sha256: "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785", velikost: 5_027_783_488 },
-  { id: "qwen3-14b", ime: "Qwen3 14B", parametri: 14, repo: "Qwen/Qwen3-14B-GGUF", revizija: "530227a7d994db8eca5ab5ced2fb692b614357fd", datoteka: "Qwen3-14B-Q4_K_M.gguf", sha256: "500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0", velikost: 9_001_752_960 },
+  { id: "qwen3.5-0.8b", ime: "Qwen3.5 0.8B", parametri: 0.8, repo: "ggml-org/Qwen3.5-0.8B-GGUF", revizija: "1c0b5292de5ccd62235595d1557c0d70d46c3d9d", datoteka: "Qwen3.5-0.8B-Q8_0.gguf", sha256: "49738991d8d1441056f9048043a518bf61ff8c83bb51eed9b621358f7797da30", velikost: 833_590_240, preizkusni: true },
+  { id: "qwen3.5-4b", ime: "Qwen3.5 4B", parametri: 4, repo: "ggml-org/Qwen3.5-4B-GGUF", revizija: "8d43d974efc48399cb58957ad49c8b26bf5a109c", datoteka: "Qwen3.5-4B-Q4_K_M.gguf", sha256: "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14", velikost: 3_032_091_584 },
+  { id: "qwen3.5-9b", ime: "Qwen3.5 9B", parametri: 9, repo: "unsloth/Qwen3.5-9B-GGUF", revizija: "3885219b6810b007914f3a7950a8d1b469d598a5", datoteka: "Qwen3.5-9B-Q4_K_M.gguf", sha256: "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8", velikost: 5_680_522_464 },
 ];
 
 export function urlModela(m: ModelLokalni): string {

@@ -18,6 +18,7 @@ import {
   argumentiStreznika,
   izvajalnikZa,
   jeDovoljenGostiteljPrenosa,
+  IZDAJA_LLAMA,
   MODELI,
   nacinKlica,
   oceniRacunalnik,
@@ -59,13 +60,19 @@ describe("NALOGA-77 (1): ocena racunalnika", () => {
     }
   });
 
-  it("namenska grafika 12 GB zmore 14B, 8 GB zmore 8B (hitrost oznacena kot ocena)", () => {
-    const z12 = oceniRacunalnik({ ...PRENOSNIK, gpu: [{ vrsta: "nvidia", ime: "RTX 3060", vram: 12 * GB }] });
-    assert.equal(z12.zmore && z12.model.id, "qwen3-14b");
-    assert.equal(z12.zmore && z12.pospesevanje, "vulkan");
+  it("namenska grafika 8 GB zmore 9B, 6 GB zmore 4B (hitrost oznacena kot ocena)", () => {
     const z8 = oceniRacunalnik({ ...PRENOSNIK, gpu: [{ vrsta: "amd", ime: "RX 6600", vram: 8 * GB }] });
-    assert.equal(z8.zmore && z8.model.id, "qwen3-8b");
-    assert.match(z8.zmore ? z8.besedilo : "", /zmore model Qwen3 8B.*ocenjena hitrost/);
+    assert.equal(z8.zmore && z8.model.id, "qwen3.5-9b");
+    assert.equal(z8.zmore && z8.pospesevanje, "vulkan");
+    assert.match(z8.zmore ? z8.besedilo : "", /zmore model Qwen3\.5 9B.*ocenjena hitrost/);
+    const z6 = oceniRacunalnik({ ...PRENOSNIK, gpu: [{ vrsta: "nvidia", ime: "RTX 2060", vram: 6 * GB }] });
+    assert.equal(z6.zmore && z6.model.id, "qwen3.5-4b");
+  });
+
+  it("seznam modelov: brez zastarelega Qwen3, izvajalnik dovolj nov za Qwen3.5 (lastnik 8. 12. 2026)", () => {
+    assert.equal(MODELI.some((m) => /^qwen3-/.test(m.id)), false);
+    assert.ok(MODELI.filter((m) => !m.preizkusni).every((m) => m.id.startsWith("qwen3.5-")));
+    assert.ok(Number(IZDAJA_LLAMA.slice(1)) >= 13077);
   });
 
   it("premalo diska in nepodprt sistem: posten razlog", () => {
@@ -84,13 +91,13 @@ describe("NALOGA-77 (1): ocena racunalnika", () => {
 describe("NALOGA-77 (2, 6): viri in streznik", () => {
   it("izvajalnik: Linux nikoli zip/.exe, Windows zip, macOS ni ponujen; vse vsote 64 hex", () => {
     const l = izvajalnikZa("linux-x64", "cpu");
-    assert.match(l?.url ?? "", /^https:\/\/github\.com\/ggml-org\/llama\.cpp\/releases\/download\/b12843\/llama-b12843-bin-ubuntu-x64\.tar\.gz$/);
+    assert.match(l?.url ?? "", /^https:\/\/github\.com\/ggml-org\/llama\.cpp\/releases\/download\/b13077\/llama-b13077-bin-ubuntu-x64\.tar\.gz$/);
     assert.equal(izvajalnikZa("win32-x64", "vulkan")?.arhiv, "zip");
     assert.equal(izvajalnikZa("darwin-arm64", "cpu"), null);
     for (const k of ["linux-x64", "win32-x64"]) for (const p of ["cpu", "vulkan"] as const) assert.match(izvajalnikZa(k, p)!.sha256, /^[a-f0-9]{64}$/);
     for (const m of MODELI) {
       assert.match(m.sha256, /^[a-f0-9]{64}$/);
-      assert.match(urlModela(m), /^https:\/\/huggingface\.co\/Qwen\/Qwen3-[0-9.]+B-GGUF\/resolve\/[a-f0-9]{40}\//);
+      assert.match(urlModela(m), /^https:\/\/huggingface\.co\/(ggml-org|unsloth)\/Qwen3\.5-[0-9.]+B-GGUF\/resolve\/[a-f0-9]{40}\//);
     }
   });
 
