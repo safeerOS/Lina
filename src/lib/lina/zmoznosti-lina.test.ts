@@ -29,7 +29,7 @@ test("odgovor o zmožnostih: našteje vsako funkcijo iz nameščene kode in pove
 });
 
 test("seznam zmožnosti pokriva izvedbo naloge, Lina-Kernel, naprave v Linku in projekte; vsaka ima modul", () => {
-  for (const m of ["orkestrator.server.ts", "lina-kernel.server.ts", "naprave-link.server.ts", "projekt.ts"]) assert.ok(FUNKCIJE_LINE.some((f) => f.modul === m), m);
+  for (const m of ["orkestrator.server.ts", "lina-kernel.server.ts", "naprave-link.server.ts", "projekt.ts", "orca-orodje.ts"]) assert.ok(FUNKCIJE_LINE.some((f) => f.modul === m), m);
   for (const f of FUNKCIJE_LINE) assert.ok(existsSync(path.join(import.meta.dirname, f.modul)), `${f.ime}: ${f.modul}`);
 });
 
