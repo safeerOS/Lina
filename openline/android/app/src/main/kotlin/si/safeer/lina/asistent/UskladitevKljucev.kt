@@ -60,8 +60,9 @@ object UskladitevKljucev {
                 val g = GoogleShramba(c)
                 if (vrednost == null) { s.izbrisi(); g.shraniProjekt(null); return }
                 val (projekt, shranjeno) = KljuciMozganov.razberiVertex(vrednost) ?: return
-                // najprej zeton, nato projekt: vmesno stanje (nov zeton, star projekt) se bere kot popolna prijava samo en hip
-                s.shrani(KljucGemini(shranjeno)); g.shraniProjekt(projekt)
+                // najprej projekt izprazni (kot prijava v NastavitveKljuciPogled), nato zeton in projekt: ob padcu procesa vmes je mesto
+                // NEZNANO (brez projekta) in se ne objavi - nikoli nov zeton s starim projektom (razsodba 3)
+                g.shraniProjekt(null); s.shrani(KljucGemini(shranjeno)); g.shraniProjekt(projekt)
                 return
             }
             if (vrednost == null) s.izbrisi() else s.shrani(KljucGemini(vrednost))

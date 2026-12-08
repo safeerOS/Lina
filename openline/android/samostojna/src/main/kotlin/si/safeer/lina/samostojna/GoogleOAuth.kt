@@ -162,8 +162,11 @@ class GoogleZetonOsvezevalnik(
         val os = shramba.preberi()?.izpostavi() ?: return GoogleOAuth.IzidPreverbe.NEZNANO
         val (izid, z) = GoogleOAuth.preveriPrijavo(prenos, os)
         // uskladitev kljucev je prijavo med zahtevo zamenjala ali odjavila: odgovor stare prijave ne velja za novo
-        if (shramba.preberi()?.izpostavi() != os) return GoogleOAuth.IzidPreverbe.NEZNANO
-        z?.let { nastavi(it, os.substringAfter('|', ""), os) }
+        // primerjava in zapis pod zaklepom uskladitve (razsodba 6): uskladitev ne vpise prijave med njima; omrezje ni pod zaklepom
+        synchronized(SinhronKljucev.zaklep) {
+            if (shramba.preberi()?.izpostavi() != os) return GoogleOAuth.IzidPreverbe.NEZNANO
+            z?.let { nastavi(it, os.substringAfter('|', ""), os) }
+        }
         return izid
     }
 
@@ -175,11 +178,14 @@ class GoogleZetonOsvezevalnik(
             val nov = GoogleOAuth.osvezi(prenos, os) // IOException gre naprej: brez povezave
             // uskladitev kljucev je prijavo med zahtevo zamenjala ali odjavila: odgovor stare prijave se ne shrani cez novo in ne
             // pomeni, da je nova zavrnjena - poskusi z novo
-            if (shramba.preberi()?.izpostavi() == os) {
-                if (nov == null) return null
-                // Nov osvezitveni zeton (redko) zamenja starega; sicer ostane star.
-                nastavi(nov, os.substringAfter('|', ""), os)
-                return dostop
+            // primerjava in zapis pod zaklepom uskladitve (razsodba 6), omrezje (osvezi) zunaj njega
+            synchronized(SinhronKljucev.zaklep) {
+                if (shramba.preberi()?.izpostavi() == os) {
+                    if (nov == null) return null
+                    // Nov osvezitveni zeton (redko) zamenja starega; sicer ostane star.
+                    nastavi(nov, os.substringAfter('|', ""), os)
+                    return dostop
+                }
             }
         }
         throw IOException("prijava se je med osvezitvijo zamenjala")

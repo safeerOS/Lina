@@ -225,6 +225,13 @@ class OpenAiRealtimeOdjemalec(
         val (s, konec) = synchronized(zaklep) {
             if (st != stKlica) return
             medPozdravom = false
+            // ostanek pod 20 ms dopolnjen odda zdaj, ne na zacetku naslednjega odgovora (kot Gemini izprazniOstanek, razsodba 9)
+            if (nepopolnOkvir.isNotEmpty()) {
+                val okvir = nepopolnOkvir.copyOf(640)
+                nepopolnOkvir = ByteArray(0)
+                val cb = izhod
+                if (cb != null) cb(okvir) else if (predpomnilnik.size < 750) predpomnilnik.addLast(okvir)
+            }
             seja to koncajCaka
         }
         val odgovori = synchronized(zaklep) { odgovorPoObratu.also { odgovorPoObratu = false } && !slovoKonec }

@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import java.io.InputStream
 import kotlinx.serialization.json.Json
@@ -560,7 +561,9 @@ class GeminiLiveOdjemalecTest {
         val konciA = AtomicInteger(0)
         val konciB = AtomicInteger(0)
         odj.naKonecPogovora = { konciA.incrementAndGet() }
-        odj.pripraviKlic(); Thread.sleep(300)
+        // poslusalec je nastavljen pred onOpen; setup je poslan na koncu onOpen
+        odj.pripraviKlic(); pocakaj { f.poslano.isNotEmpty() }
+        assertNotNull(f.poslusalec, "priprava ni odprla povezave")
         f.poslusalec!!.onText("""{"setupComplete":{}}""")
         odj.nastaviIzhod { }
         f.poslusalec!!.onText("""{"toolCall":{"functionCalls":[{"id":"k1","name":"koncaj_klic","args":{}}]}}""")
@@ -586,7 +589,8 @@ class GeminiLiveOdjemalecTest {
         )
         val konci = AtomicInteger(0)
         odj.naKonecPogovora = { konci.incrementAndGet() }
-        odj.pripraviKlic(); Thread.sleep(300)
+        odj.pripraviKlic(); pocakaj { f.poslano.isNotEmpty() }
+        assertNotNull(f.poslusalec, "priprava ni odprla povezave")
         f.poslusalec!!.onText("""{"setupComplete":{}}""")
         odj.nastaviIzhod { }
         Thread.sleep(400)

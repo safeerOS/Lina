@@ -9,6 +9,11 @@ import si.safeer.lina.samostojna.live.GlasovnaPot
 
 class LokalniKrmilnik(private val context: Context) : CallEventSink {
     override fun emitCallAdded(callId: String, call: Call) {
+        emitCallAdded(callId, call, SamostojnaPripravljenost.glasovnaPot(context) ?: return)
+    }
+
+    /** [glasovnaPot] izracuna onRingTimeout enkrat PRED najavo klica (razsodba 5): vmes izbrisan kljuc ne pomeni dviga in takojsnjega HANGUP. */
+    fun emitCallAdded(callId: String, call: Call, glasovnaPot: GlasovnaPot) {
         // Ob prejemu klica za SAMOSTOJNO pot naredimo to, kar bi naredil racunalnik (prehod):
         // 1. Dvignemo klic (ANSWER)
         // Usmeritev zvoka in ostalo se zgodi v CallAudioBridge po uspesnem dvigu, ko preide v ACTIVE.
@@ -27,7 +32,7 @@ class LokalniKrmilnik(private val context: Context) : CallEventSink {
         // Lastnik 8. 12. 2026: Gemini, nato OpenAI Realtime (rezerva); brez poti onRingTimeout klica sploh ne preda sem.
         val openai = LokalniPrehodUpravljalnik.openai
         val gemini = LokalniPrehodUpravljalnik.gemini
-        val pripravi: () -> Unit = if (openai != null && SamostojnaPripravljenost.glasovnaPot(context) == GlasovnaPot.OPENAI) {
+        val pripravi: () -> Unit = if (openai != null && glasovnaPot == GlasovnaPot.OPENAI) {
             openai.stevilkaNaslednjegaKlica = stevilka
             openai.naKonecPogovora = prekini
             openai.naTezavoSlisnosti = slisnost

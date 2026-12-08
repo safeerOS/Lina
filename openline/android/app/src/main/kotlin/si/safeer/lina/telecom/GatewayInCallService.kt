@@ -341,14 +341,21 @@ class GatewayInCallService : InCallService() {
                         )?.let { zapisiNeprevzet(callId, still, it) }
                         return@post
                     }
+                    // razsodba 5: glasovna pot enkrat, PRED najavo in utisanjem; lastnik je vmes izbrisal kljuc = neprevzet klic, ne dvig
+                    val glasovna = if (pot == si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO) {
+                        SamostojnaPripravljenost.glasovnaPot(this) ?: run {
+                            zapisiNeprevzet(callId, still, getString(si.safeer.lina.R.string.call_not_taken_model_unavailable))
+                            return@post
+                        }
+                    } else null
                     LinaCallGate.announce(callId)
                     // Lastnik 22. 11. in 4. 12. 2026: mikrofon telefona je pri Lininem klicu izklopljen v OBEH poteh (samostojno in racunalnik);
                     // vklopljen je le, ko uporabnik klic sprejme ali prevzame sam. Izklop: lina_zvok/utisaj_mikrofon = false.
                     UtisanMikrofon.utisaj(this, "mikrofon telefona utisan za Linin klic $callId ($pot)")
 
-                    if (pot == si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO) {
+                    if (glasovna != null) {
                         lokalniKlici += callId
-                        LokalniKrmilnik(this).emitCallAdded(callId, still)
+                        LokalniKrmilnik(this).emitCallAdded(callId, still, glasovna)
                     } else {
                         GatewayRuntime.emitCallAdded(callId, still)
                     }

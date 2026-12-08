@@ -77,7 +77,7 @@ object SinhronKljucev {
      * Branje in zapis stanja (pred in po omrezju) ter vsako dejanje vmesnika tecejo pod istim zaklepom; omrezje ne. Izmenjava odgovor
      * uporabi samo, ce se stanje medtem ni spremenilo - sicer bi prepisala kljuc, ki ga je lastnik vmes dodal ali odstranil.
      */
-    private val zaklep = Any()
+    internal val zaklep = Any() // tudi GoogleZetonOsvezevalnik: primerjava in zapis zamenjanega zetona (razsodba 6)
 
     fun privzetaOznaka(p: String): String = when (p) {
         "gemini" -> "Gemini"; "openai" -> "OpenAI"; "claude" -> "Claude"; "grok" -> "Grok"; "openrouter" -> "OpenRouter"; "vertex" -> "Google Cloud"; else -> p
@@ -113,8 +113,9 @@ object SinhronKljucev {
                 }
                 val k = KljuciMozganov.kljucPara(vse.par.zasebni, javniR, jaz)
                 val prejeti = odg.zapisi.mapNotNull { KljuciMozganov.zZice(it, k, KljuciMozganov.SMER_RT) }
-                val slotiZdaj = try { sloti.preberi() } catch (_: Exception) { return false }
-                val po = KljuciMozganov.poOdgovoru(vse.stanje, if (kljuc == null) emptyList() else p.poslani, prejeti, p.slotiPrej, slotiZdaj, jaz, zdaj(), ::privzetaOznaka, p.neznani)
+                // mesto, ki je postalo neberljivo MED omrezjem (npr. prijava Google brez projekta), se ne zapolni (razsodba 1)
+                val (slotiZdaj, neznaniZdaj) = try { sloti.preberi() to sloti.neznani() } catch (_: Exception) { return false }
+                val po = KljuciMozganov.poOdgovoru(vse.stanje, if (kljuc == null) emptyList() else p.poslani, prejeti, p.slotiPrej, slotiZdaj, jaz, zdaj(), ::privzetaOznaka, p.neznani + neznaniZdaj)
                 try {
                     for ((pp, v) in po.uporaba.sloti) sloti.zapisi(pp, v)
                 } catch (_: Exception) { return false }
