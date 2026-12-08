@@ -147,6 +147,26 @@ class OpenAiRealtimeOdjemalecTest {
     }
 
     @Test
+    fun `po izidu orodja nov odgovor sele po response done (en odgovor naenkrat)`() {
+        val f = Fabrika()
+        val odj = odjemalec(f)
+        odj.pripraviKlic(); pocakaj { f.poslano.isNotEmpty() }
+        f.poslusalec!!.onText("""{"type":"session.updated"}""")
+        odj.nastaviIzhod { }
+        f.poslusalec!!.onText("""{"type":"response.done"}""")
+        fun odgovori() = f.poslano.count { it.contains("\"response.create\"") }
+        val pred = odgovori()
+        f.poslusalec!!.onText("""{"type":"response.function_call_arguments.done","name":"shrani_sporocilo","call_id":"c1","arguments":"{\"sporocilo\":\"klic nazaj\"}"}""")
+        assertEquals(1, f.poslano.count { it.contains("function_call_output") && it.contains("c1") })
+        assertEquals(pred, odgovori(), "med tekocim odgovorom OpenAI zavrne drugi response.create")
+        f.poslusalec!!.onText("""{"type":"response.done"}""")
+        assertEquals(pred + 1, odgovori(), "po koncu obrata model odgovori na izid orodja")
+        f.poslusalec!!.onText("""{"type":"response.done"}""")
+        assertEquals(pred + 1, odgovori(), "samo en nov odgovor na izid")
+        odj.konecKlica()
+    }
+
+    @Test
     fun `T2a in T2c - brez odziva modela v roku se klic prekine enkrat, zvocna pot po prekinitvi ga ne obudi`() {
         val f = Fabrika()
         val dn = DnevnikKlicev(PomnilniskaShramba())
