@@ -93,7 +93,7 @@ export function odgovorOZmoznostih(razlicica: string | null): string {
     FUNKCIJE_LINE.map((f, i) => `${i + 1}. ${f.ime}`).join("\n") +
     "\n\nNalogo izpeljem od začetka do konca: najprej kratek načrt (široko nalogo razdelim na nekaj podciljev), nato korake z orodji in sproti poročam. " +
     "Na koncu dobiš povzetek in dokaz (pot, izpis, številka); kar ostane odprto, naštejem v razdelku »Nerazrešeno«. " +
-    "Kar kaj spremeni, pošlje ali namesti, najprej potrdiš ti. Povej, kaj naj naredim."
+    "Kar kaj spremeni, pošlje ali namesti, potrdiš ti; v nalogi z enojno potrditvijo samo prvo spremembo. Povej, kaj naj naredim."
   );
 }
 
