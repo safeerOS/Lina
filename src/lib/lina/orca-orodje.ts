@@ -77,7 +77,7 @@ export function kosiUkaza(b: string, brezNarekovajev = false): string[][] {
   let cilji = new Set<number>();
   const brezOvojev = (k: string[]) => {
     // ovoj tudi s potjo (/usr/bin/env), stevilski argument ovoja (timeout 9); slepi pregled 4 N3, N8
-    while (k.length && (OVOJI.has(path.basename(k[0]!)) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(k[0]!) || (/^\d+[smhd]?$/.test(k[0]!) && k.length > 1))) k.shift();
+    while (k.length && (OVOJI.has(path.basename(k[0]!)) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(k[0]!) || (/^\d+(\.\d+)?[smhd]?$/.test(k[0]!) && k.length > 1))) k.shift();
     if (k.length) kosi.push(k);
   };
   const konecBesede = () => {
@@ -115,7 +115,7 @@ export function kosiUkaza(b: string, brezNarekovajev = false): string[][] {
       else if (c === "\\" && nar === '"' && i + 1 < b.length) t += b[++i];
       else t += c;
     } else if (c === "$" && (b[i + 1] === '"' || b[i + 1] === "'")) {
-      // $"..." lupina razbere kot "..." (d$"d" je dd); $'...' Kernel zavrne ze prej (CodeRabbit 4)
+      // $"..." je brez prevoda "..." (d$"d" je dd); $' in $" Kernel zavrne ze prej (CodeRabbit 4, 5)
     } else if ((c === '"' || c === "'") && razsuto) {
       // po razsutju narekovaj ne odpira in ne zapira; pri ponovitvi brez narekovajev ga izpustimo kot lupina ('dd' je dd, sicer obid seznama prepovedanih)
       if (brezNarekovajev) ima = true;
