@@ -1139,9 +1139,15 @@ export class LiveMost {
         /* ze zaprto */
       }
       this.live = null;
-      await this.vrsta;
+      // K1: zastoj zapisa (poln disk, zaklep) ne sme drzati klicatelja na zvezi ali linije zasedene - najvec 3 s na cakanje
+      const zRokom = async (p: Promise<unknown>) => {
+        let t: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([p, new Promise<void>((res) => { t = setTimeout(() => { this.dnevnik("zapisnik-rok"); res(); }, 3_000); t.unref?.(); })]);
+        clearTimeout(t);
+      };
+      await zRokom(this.vrsta);
       if (bilaZacetaFaza !== "caka" && this.callSid) {
-        if (this.zapisnikZacet) await this.odv.zapisnik.zakljuci(this.callSid).catch(() => this.dnevnik("zapisnik-napaka"));
+        if (this.zapisnikZacet) await zRokom(this.odv.zapisnik.zakljuci(this.callSid).catch(() => this.dnevnik("zapisnik-napaka")));
         this.odv.zasedenost.sprosti(this.callSid);
       }
       try {

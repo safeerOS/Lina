@@ -91,4 +91,39 @@ describe("97e #11: Live tok osvezuje zasedenost v istem zemljevidu kot klicTeceZ
     while (klicTeceZdaj(root, ura.zdaj) && Date.now() < rok) await new Promise((r) => setTimeout(r, 10));
     assert.equal(klicTeceZdaj(root, ura.zdaj), false, "po koncu toka linija prosta");
   });
+
+  it("K1: zapisnik, ki ob koncu klica obvisi, ne drzi klicatelja na zvezi in ne pusti linije zasedene", async () => {
+    const root = nova();
+    const ura = { zdaj: 5_000_000 };
+    const sid = "CA-LIVE-K1";
+    assert.equal(await prevzemiLinijo(root, sid, ura.zdaj), true);
+    let zaprto = false;
+    let zakljucekKlican = false;
+    const twilio: TwilioVrata = { poslji: () => undefined, zapri: () => void (zaprto = true) };
+    const odv = {
+      porabiZeton: () => ({ izid: "ok", from: "+38640000001" }),
+      nalozi: async () => ({ setup: { setup: {} }, katalog: { company: { name: "P", trade: "", phone: "", address: "", hours: "", about: "" }, materials: [], products: [], zapiski: [], znanje: "" }, pozdrav: "Pozdravljeni, Lina, umetna inteligenca.", temaOdgovor: "x", oprostilo: "x", najdaljsiMinut: null }),
+      odpriLive: async () => ({ poslji: () => undefined, zapri: () => undefined }),
+      zapisnik: {
+        zacni: async () => undefined, izrek: async () => undefined, odgovor: async () => undefined, vrzel: async () => undefined,
+        cas: async () => null, povprasevanje: async () => ({ sprejeto: [], zavrnjeno: [] }),
+        // zapis na disk se nikoli ne konca (poln disk, zaklenjena datoteka)
+        zakljuci: () => { zakljucekKlican = true; return new Promise<undefined>(() => undefined); },
+      },
+      zasedenost: { osvezi: (s: string) => osveziAktivniKlic(root, s, ura.zdaj), sprosti: (s: string) => sprostiAktivniKlic(root, s) },
+      posnetek: async () => new Uint8Array(1600),
+      ura: () => ura.zdaj,
+      tikMs: 5,
+    } as OdvisnostiMosta;
+    const most = new LiveMost(twilio, odv);
+    most.naSporocilo(JSON.stringify({ event: "connected" }));
+    most.naSporocilo(JSON.stringify({ event: "start", start: { streamSid: "MZK1", callSid: sid, mediaFormat: { encoding: "audio/x-mulaw", sampleRate: 8000, channels: 1 }, customParameters: { zeton: "z" } } }));
+    await new Promise((r) => setTimeout(r, 200)); // klic se zacne (zapisnik.zacni)
+    most.naSporocilo(JSON.stringify({ event: "stop" }));
+    const rok = Date.now() + 6_000; // rok zapisnika v mostu je 3 s
+    while ((!zaprto || klicTeceZdaj(root, ura.zdaj)) && Date.now() < rok) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(zakljucekKlican, true, "predpogoj: most je zakljucek zapisa res poklical");
+    assert.equal(zaprto, true, "povezava s klicateljem se zapre kljub visecemu zapisniku");
+    assert.equal(klicTeceZdaj(root, ura.zdaj), false, "linija je prosta za naslednjega klicatelja");
+  });
 });
