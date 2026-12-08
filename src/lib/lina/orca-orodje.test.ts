@@ -73,11 +73,19 @@ describe("orca: razrez besedila za terminal", () => {
     // >>, >|, >&pot (slepi pregled 3 #1)
     for (const p of [">>", ">|", ">&"]) assert.deepEqual(kosiUkaza(`echo x ${p}/p/avtonomija.json`)[0], ["tee", "/p/avtonomija.json"], p);
     // preusmeritev sredi ali pred ukazom ne odtrga programa od argumentov (slepi pregled 3 #3)
-    assert.deepEqual(kosiUkaza("rm -rf >/dev/null ~"), [["tee", "/dev/null"], ["rm", "-rf", "~"], ["rm", "-rf", "/dev/null", "~"]]);
+    assert.deepEqual(kosiUkaza("rm -rf >/dev/null ~"), [["tee", "/dev/null"], ["rm", "-rf", "~"], ["/dev/null", "~"], ["rm", "-rf", "/dev/null", "~"]]);
     // cilj za ovojem ali prireditvijo, opisnik 2>, vec preusmeritev pred programom (svetovalec): program je vedno presojen
     for (const b of ["A=1 >/tmp/x dd if=/dev/zero of=/dev/sda", "sudo >/tmp/x dd if=/dev/zero", "2>/dev/null dd if=/dev/zero", ">/dev/null 2>&1 dd if=/dev/zero", ">/tmp/a >/tmp/b dd if=/dev/zero"])
       assert.ok(kosiUkaza(b).some((k) => k[0] === "dd"), b);
     assert.ok(kosiUkaza("2>/dev/null rm -rf ~").some((k) => k.join(" ") === "rm -rf ~"));
+    // slepi pregled 4: > v narekovajih za pravim ciljem (N1), {ime}> (N2), ovoj s potjo (N3), timeout 9, rezervirane besede (N8)
+    for (const b of [': "$(:)"; 2>/dev/null Y=">" dd if=/dev/zero of=/dev/sda', "{x}>/dev/null dd if=/dev/zero", "/usr/bin/env dd if=/dev/zero",
+      "timeout 9 dd if=/dev/zero", "setsid dd if=/dev/zero", "{ dd if=/dev/zero; }", "! dd if=/dev/zero", "if dd if=/dev/zero; then :; fi"])
+      assert.ok(kosiUkaza(b).some((k) => k[0] === "dd"), b);
+    // $"..." je za lupino "..." (CodeRabbit 4): d$"d" je dd, tudi po razsutju
+    for (const b of ['d$"d" if=/dev/zero', '$"dd" if=/dev/zero', ': "$(:)"; d$"d" if=/dev/zero']) assert.ok(kosiUkaza(b).some((k) => k[0] === "dd"), b);
+    assert.deepEqual(kosiUkaza('grep "napaka$" log.txt'), [["grep", "napaka$", "log.txt"]]);
+    assert.ok(kosiUkaza("/usr/bin/sudo rm -rf ~").some((k) => k.join(" ") === "rm -rf ~"));
     assert.ok(kosiUkaza("echo 2 >x").some((k) => k.join(" ") === "echo 2"), "stevilka s presledkom pred > je beseda, ne opisnik");
     assert.ok(kosiUkaza("> /tmp/x rm -rf ~").some((k) => k.join(" ") === "rm -rf ~"));
     // > v narekovajih za $( (razsuto): program za njim ostane program (slepi pregled 3 #0)

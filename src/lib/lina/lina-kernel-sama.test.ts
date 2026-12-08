@@ -634,6 +634,25 @@ describe("Orca kot orodje Line (lazni Orcin CLI, pravi Kernel)", () => {
     assert.match(izidi.at(-1) ?? "", /Orca tega ne dobi/, JSON.stringify(izidi));
   });
 
+  it("enojna potrditev: »da« za branje terminala ne odobri pisanja; prvo pisanje caka in pokaze besedilo (slepi pregled 4 N6)", async () => {
+    const t = await zOrco();
+    const o = t.nov([
+      odg([klic("orca", { dejanje: "seznam" })]),
+      odg([klic("orca", { dejanje: "preberi", terminal: T1 })]),
+      odg([klic("orca", { dejanje: "poslji", terminal: T1, besedilo: "echo VIDNO-BESEDILO" })]),
+      odg([], "Narejeno."),
+    ]);
+    const n = await o.nova({ cilj: "Poglej terminal v Orci in mu napisi, naj nadaljuje.", enojnaPotrditev: true });
+    await o.teci(n.id);
+    const v1 = t.caka(n.id)!;
+    assert.ok(v1, "branje po nezaupanem seznamu ni vprasalo");
+    await V.odgovoriNaVprasanje(t.root, v1.id, "dovoli", v1.zgostitev, "lastnik");
+    await cakaj(async () => (await o.preberi(n.id))?.faza === "koncano" || !!t.caka(n.id));
+    const v2 = t.caka(n.id);
+    assert.ok(v2 && JSON.stringify(v2).includes("VIDNO-BESEDILO"), "pisanje po »da« za branje ni vprasalo ali ne pokaze besedila");
+    assert.ok(!t.klici().some((x) => x.includes("send")), "besedilo je slo v terminal brez lastnikovega »da« zanj");
+  });
+
   it("lastnikov »ne«: v terminal ne gre nic; brez enojne potrditve en »da« pomeni en klic", async () => {
     const t = await zOrco();
     const o = t.nov([odg([klic("orca", { dejanje: "poslji", terminal: T1, besedilo: "ls" })]), odg([], "Ni.")]);
@@ -661,6 +680,17 @@ describe("Orca kot orodje Line (lazni Orcin CLI, pravi Kernel)", () => {
     const zavrnjeni: Array<[Record<string, unknown>, RegExp]> = [
       // slepi pregled 2 #1: ime programa v narekovajih ob nezaprtem narekovaju
       [{ dejanje: "poslji", terminal: T1, besedilo: "'dd' if=/dev/zero of=/dev/sda #'" }, /Orca tega ne dobi/],
+      // slepi pregled 4: glob, zgodovina, ovoj s potjo
+      [{ dejanje: "poslji", terminal: T1, besedilo: "rm -rf ~/*" }, /Orca tega ne dobi|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "ls ~/*" }, /vzorca|Lina-Kernel tega ne/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "ls /us[r]/bin" }, /vzorca/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "cat ~/.a[w]s/credentials" }, /vzorca/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "/usr/bin/d[d] if=/dev/zero of=/dev/sda" }, /vzorca/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "!!:1-$" }, /zgodovine/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "d$'\\x64' if=/dev/zero of=/dev/sda" }, /Orca tega ne dobi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: 'd$"d" if=/dev/zero of=/dev/sda' }, /Orca tega ne dobi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "^echo ^" }, /zgodovine/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "/usr/bin/env dd if=/dev/zero of=/dev/sda" }, /Orca tega ne dobi/],
       [{ dejanje: "poslji", terminal: T1, besedilo: "sudo >/tmp/x dd if=/dev/zero of=/dev/sda" }, /Orca tega ne dobi/],
       [{ dejanje: "poslji", terminal: T1, besedilo: "2>/dev/null rm -rf ~" }, /Orca tega ne dobi/],
       // slepi pregled 3: $'..', preusmeritev sredi ukaza, > v nizu za $(
