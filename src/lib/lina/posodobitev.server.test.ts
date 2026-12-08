@@ -265,6 +265,26 @@ test("vir A: prenos samo z github.com/safeerOS/Lina (ne browser_download_url), v
   zagoni[0]!.otrok.emit("exit", 0);
 });
 
+test("mapa vira brez novejse razlicice ne skrije izdaje na GitHubu (lastnik 8. 12. 2026); novejsa v mapi ima prednost", async () => {
+  ponastaviPredpomnilnik();
+  const { dir, token } = await novaMapa();
+  const mapa = mkdtempSync(path.join(KOREN, "izhod-"));
+  writeFileSync(path.join(mapa, "lina-lupina_0.2.9_amd64.deb"), "star");
+  writeFileSync(path.join(dir, "posodobitev.json"), JSON.stringify({ mapa }));
+  const deb = Buffer.from("pravi paket 0.3.0");
+  const { fetchFn } = github({ deb, vsote: `${sha(deb)}  lina-lupina_0.3.0_amd64.deb\n` });
+  const koncna = path.join(path.resolve(dir), "posodobitev", "lina-lupina_0.3.0_amd64.deb");
+  const { odv, zagoni } = lazno({ namescena: "0.2.35", paketi: { [koncna]: { paket: "lina-lupina", razlicica: "0.3.0" } }, dodatno: { fetchFn } });
+  const stanje = (await stanjePosodobitve(token, dir, odv)) as { razpolozljiva: string; vir: string; novejsa: boolean };
+  assert.deepEqual([stanje.razpolozljiva, stanje.vir, stanje.novejsa], ["0.3.0", "github", true]);
+  assert.deepEqual(await zacniPosodobitev(token, dir, odv), { ok: true, razlicica: "0.3.0" });
+  zagoni[0]!.otrok.emit("exit", 0);
+
+  writeFileSync(path.join(mapa, "lina-lupina_0.4.0_amd64.deb"), "razvojni");
+  const vMapi = (await stanjePosodobitve(token, dir, odv)) as { razpolozljiva: string; vir: string };
+  assert.deepEqual([vMapi.razpolozljiva, vMapi.vir], ["0.4.0", "mapa"]);
+});
+
 test("vir A: neujemanje SHA-256 -> zavrnitev, prenesena datoteka se pobrise, ni zagona", async () => {
   ponastaviPredpomnilnik();
   const { dir, token } = await novaMapa();
