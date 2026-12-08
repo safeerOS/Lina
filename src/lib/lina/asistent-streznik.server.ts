@@ -392,6 +392,8 @@ export type MoznostiStreznika = {
   odpriSejoClaude?: () => Promise<import("./seja-claude.server.ts").IzidOdpiranjaSeje>;
   /** Samo za preizkuse: zagon samostojne naloge (privzeto zacniProgramerskoNalogo), da preizkus zadrzi zagon (D2). */
   zacniProgramersko?: typeof zacniProgramerskoNalogo;
+  /** Samo za preizkuse: izbira mozganov samostojne naloge (privzeto nacrtMozganov), da preizkus zadrzi ta await (D2). */
+  izbiraMozganov?: typeof nacrtMozganov;
   /** 127.0.0.1 (privzeto) ali zasebni naslov domacega omrezja; 0.0.0.0 in javni naslov se zavrneta. */
   naslov?: string;
   vrata?: number;
@@ -909,7 +911,7 @@ export class AsistentStreznik {
       const samostojna = !zahtevaClaude ? (zaznajProgramerskoNalogo(besedilo) ?? zaznajDatotecnoNalogo(besedilo)) : null;
       if (samostojna) {
         if (rez.ustavi) throw obstaja();
-        const nacrtMoz = await nacrtMozganov(this.m.root, { besedilo }, { zaupno: false }).catch(() => null);
+        const nacrtMoz = await (this.m.izbiraMozganov ?? nacrtMozganov)(this.m.root, { besedilo }, { zaupno: false }).catch(() => null);
         const osnovni = (await pogovorBrain(this.m.root).catch(() => null)) ?? (await activeBrain(this.m.root).catch(() => null));
         const veriga = [
           ...(nacrtMoz?.red ?? []),
