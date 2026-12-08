@@ -396,11 +396,12 @@ describe("NALOGA-85: meja skozi prave poti (callProvider, orodja, pogovor, orkes
     assert.equal(st.n, prej + 1);
   });
 
-  for (const [vhod, izhod] of [[0, 0], [1, 1], [1e308, 1e308]] as const) {
-    it(`točka 11: dnevni števec ne zaupa neverjetni javljeni porabi ${vhod}/${izhod}: šteje lastna ocena iz znakov`, async () => {
+  // tretja številka: predpomnjeni del (slepi pregled 8. 12. 2026: z njim se poraba 1/1 ne sme zdeti verjetna)
+  for (const [vhod, izhod, predpomnjeni] of [[0, 0, 0], [1, 1, 0], [1e308, 1e308, 0], [1, 1, 100_000_000]] as const) {
+    it(`točka 11: dnevni števec ne zaupa neverjetni javljeni porabi ${vhod}/${izhod} (predpomnjeno ${predpomnjeni}): šteje lastna ocena iz znakov`, async () => {
       const { dir, token } = await pripravi(1_000_000);
       globalThis.fetch = (async () =>
-        new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Odgovor." }] } }], usageMetadata: { promptTokenCount: vhod, candidatesTokenCount: izhod } }), {
+        new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Odgovor." }] } }], usageMetadata: { promptTokenCount: vhod, candidatesTokenCount: izhod, cachedContentTokenCount: predpomnjeni } }), {
           status: 200,
           headers: { "content-type": "application/json" },
         })) as typeof fetch;

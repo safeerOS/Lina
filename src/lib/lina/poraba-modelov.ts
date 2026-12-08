@@ -59,13 +59,14 @@ export const NAJVEC_JAVLJENIH_ZETONOV = 100_000_000;
 /**
  * S5: ali je javljena poraba sploh mogoca za klic, ki je nosil `znakov` znakov (vhod in izhod). Ponudnik, ki javlja 1/1 ali 1e308,
  * ne sme dolocati meje zetonov: neverjeten zapis klicatelj zamenja z lastno oceno (4 znaki = 1 zeton).
- * Spodnja meja je sestnajstina znakov in steje tudi predpomnjene zetone, da posten ponudnik s predpomnjenjem (Claude javi majhen
- * vhod in velik predpomnjeni del) nikoli ne pade pod njo.
+ * Spodnja meja je sestnajstina znakov. Merita se samo vhod in izhod, torej to, kar klicatelj tudi steje: predpomnjenega dela ni
+ * mogoce preveriti in bi z njim poraba 1/1 postala »verjetna« (slepi pregled 8. 12. 2026). Posledica: Claude, ki javi vhod brez
+ * predpomnjenega dela, se steje po lastni oceni celega poslanega vhoda.
  * shortcut: ponudnik, ki javlja ravno sestnajstino, steje ~4x manj od lastne ocene; ce se to pokaze, dvigni delitelj po meritvi.
  */
-export function verjetnaPoraba(u: { vhod: unknown; izhod: unknown; predpomnjeni?: unknown; zapisPredpomnilnika?: unknown } | null | undefined, znakov: number): boolean {
+export function verjetnaPoraba(u: { vhod: unknown; izhod: unknown } | null | undefined, znakov: number): boolean {
   if (!u) return false;
-  const deli = [u.vhod, u.izhod, u.predpomnjeni ?? 0, u.zapisPredpomnilnika ?? 0];
+  const deli = [u.vhod, u.izhod];
   if (!deli.every((n): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= NAJVEC_JAVLJENIH_ZETONOV)) return false;
   return deli.reduce((a, b) => a + b, 0) >= Math.ceil(znakov / 16);
 }

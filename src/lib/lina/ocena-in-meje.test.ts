@@ -62,8 +62,9 @@ describe("ocena in meje: naloga projekta teče naprej", () => {
       let obvestil = 0;
       const m = model(3);
       let prvi = true;
-      const o = ustvariOrkestrator(root, { ...brez, orodja: [beri], obMejiProjekta: () => void obvestil++, klicModela: async () => { const r = await m(); if (prvi) { prvi = false; return { ...r, usage: { vhod: 950, izhod: 0, predpomnjeni: 0 } }; } return r; } });
-      const n = await o.nova({ cilj: "Dolga naloga.", projekt: PID, brezStropa: true, proracun: { najvecKorakov: 100, najvecZetonov: 100 } });
+      const o = ustvariOrkestrator(root, { ...brez, orodja: [beri], obMejiProjekta: () => void obvestil++, klicModela: async () => { const r = await m(); if (prvi) { prvi = false; return { ...r, usage: { vhod: 950_000, izhod: 0, predpomnjeni: 0 } }; } return r; } });
+      // S5 (8. 12. 2026): meja in skok sta 1000x vecja kot prej, ker se poraba 1/1 naslednjih klicev zdaj steje po oceni iz znakov
+      const n = await o.nova({ cilj: "Dolga naloga.", projekt: PID, brezStropa: true, proracun: { najvecKorakov: 100, najvecZetonov: 100_000 } });
       const s = await o.teci(n.id);
       assert.deepEqual([s.faza, obvestil], ["koncano", 1]);
       assert.equal(s.krogi, 9, "meja skoči tik nad porabo");

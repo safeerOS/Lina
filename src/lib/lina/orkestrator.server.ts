@@ -1598,7 +1598,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
             s.poraba.izhod += u.izhod;
           } else {
             s.poraba.ocenjeno = true;
-            s.poraba.vhod += ocenaZetonov(JSON.stringify(s.sporocila).length);
+            // ocena iz istih znakov, kot dolocajo prag (kar je res slo ponudniku), in nikoli pod veljavnim javljenim vhodom
+            s.poraba.vhod += Math.max(u && veljavna(u.vhod) ? u.vhod : 0, ocenaZetonov(znakovVhoda));
             // veljaven javljeni izhod (tudi zetoni razmisleka, ki jih v znakih ni) se ob oceni vhoda ne zavrze
             s.poraba.izhod += Math.max(u && veljavna(u.izhod) ? u.izhod : 0, ocenaZetonov(znakovIzhoda));
           }

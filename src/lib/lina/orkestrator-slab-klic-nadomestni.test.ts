@@ -30,19 +30,20 @@ let staroOkolje: string | undefined;
 let mape: string[] = [];
 let zeton = "";
 
-// poraba je izrecna (slab 100+20, dober OpenRouter 40+8, Gemini 30+7), da preizkusi porabe ne sestevajo ocen
-const slabKlic = { choices: [{ message: { content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "beri", arguments: '{"pot": ' } }] }, finish_reason: "tool_calls" }], usage: { prompt_tokens: 100, completion_tokens: 20 } };
+// poraba je izrecna (slab 2000+400, dober OpenRouter 800+160, Gemini 600+140), da preizkusi porabe ne sestevajo ocen;
+// S5 (8. 12. 2026): stevilke so 20x vecje kot prej, ker zahteva nosi ~6300 znakov in javljena poraba pod ~400 zetoni ni verjetna
+const slabKlic = { choices: [{ message: { content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "beri", arguments: '{"pot": ' } }] }, finish_reason: "tool_calls" }], usage: { prompt_tokens: 2000, completion_tokens: 400 } };
 const dobroOpenRouter = (n: number) => ({
   ...(n === 1
     ? { choices: [{ message: { content: null, tool_calls: [{ id: "c2", type: "function", function: { name: "beri", arguments: '{"pot":"a"}' } }] }, finish_reason: "tool_calls" }] }
     : { choices: [{ message: { content: "Koncano: a prebran." }, finish_reason: "stop" }] }),
-  usage: { prompt_tokens: 40, completion_tokens: 8 },
+  usage: { prompt_tokens: 800, completion_tokens: 160 },
 });
 const dobroGemini = (n: number) => ({
   candidates: [n === 1
     ? { content: { parts: [{ functionCall: { name: "beri", args: { pot: "a" } } }] }, finishReason: "STOP" }
     : { content: { parts: [{ text: "Koncano: a prebran." }] }, finishReason: "STOP" }],
-  usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 7 },
+  usageMetadata: { promptTokenCount: 600, candidatesTokenCount: 140 },
 });
 
 beforeEach(() => {
@@ -153,8 +154,8 @@ describe("orkestrator: slab klic orodja in nadomestni model", () => {
       const o = ustvariOrkestrator(dir, { ...brez, orodja: [beriOrodje([])] });
       const s = await o.teci((await o.nova({ cilj: "Preberi a." })).id);
       assert.equal(s.faza, "koncano", `razlog: ${s.razlog}; klici: ${klici.join(",")}`);
-      // zavrzen slab klic OpenRouter (100 + 20) in dva klica Gemini (2 x 30 + 7)
-      assert.deepEqual({ vhod: s.poraba.vhod, izhod: s.poraba.izhod, ocenjeno: s.poraba.ocenjeno }, { vhod: 160, izhod: 34, ocenjeno: false });
+      // zavrzen slab klic OpenRouter (2000 + 400) in dva klica Gemini (2 x 600 + 140)
+      assert.deepEqual({ vhod: s.poraba.vhod, izhod: s.poraba.izhod, ocenjeno: s.poraba.ocenjeno }, { vhod: 2000 + 600 + 600, izhod: 400 + 140 + 140, ocenjeno: false });
     });
   }
 
@@ -164,19 +165,19 @@ describe("orkestrator: slab klic orodja in nadomestni model", () => {
     slabihNajvec = 1;
     const s = await o.teci((await o.nova({ cilj: "Preberi a." })).id);
     assert.equal(s.faza, "koncano", `razlog: ${s.razlog}`);
-    assert.deepEqual({ vhod: s.poraba.vhod, izhod: s.poraba.izhod }, { vhod: 100 + 40 + 40, izhod: 20 + 8 + 8 });
+    assert.deepEqual({ vhod: s.poraba.vhod, izhod: s.poraba.izhod }, { vhod: 2000 + 800 + 800, izhod: 400 + 160 + 160 });
   });
 
   for (const samodejno of [true, false]) it(`dnevna meja (${samodejno ? "samodejna izbira" : "veriga asistentke"}): poraba slabega klica velja ze za naslednji poskus (nadomestni model ni klican), naloga jo steje`, async () => {
     const dir = await pripravi(true, samodejno);
     nastaviMapoPorabeZaPreizkus(dir);
-    await shraniMejoPorabe({ vklop: true, dnevnaMejaZetonov: 10_000 }, zeton, dir);
-    await pristejDnevniPorabi("openrouter", "anthropic/claude-sonnet-4", 9_950, { dir }); // do meje manjka 50
+    await shraniMejoPorabe({ vklop: true, dnevnaMejaZetonov: 100_000 }, zeton, dir);
+    await pristejDnevniPorabi("openrouter", "anthropic/claude-sonnet-4", 99_000, { dir }); // do meje manjka 1000
     const o = ustvariOrkestrator(dir, { ...brez, orodja: [beriOrodje([])] });
     const s = await o.teci((await o.nova({ cilj: "Preberi a." })).id);
-    assert.deepEqual(klici, ["openrouter.ai"], "slab klic (120 zetonov) preseze preostanek 50; Gemini ne sme v omrezje");
+    assert.deepEqual(klici, ["openrouter.ai"], "slab klic (2400 zetonov) preseze preostanek 1000; Gemini ne sme v omrezje");
     assert.equal(s.razlog, "dnevna-meja");
-    assert.equal(s.poraba.vhod + s.poraba.izhod, 120, "zetoni zavrzenega slabega klica so v porabi naloge");
+    assert.equal(s.poraba.vhod + s.poraba.izhod, 2400, "zetoni zavrzenega slabega klica so v porabi naloge");
   });
 
   // A (OpenRouter) vrne neveljaven klic, B vrne 503, C odgovori. B = prvi klicani za A (vrstni red enako mocnih ni del preizkusa).

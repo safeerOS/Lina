@@ -157,6 +157,8 @@ describe("V7: kontrola - veljavno stanje se nadaljuje", () => {
   const ZANKE: Array<[string, RezultatOrodij]> = [
     ["prazen odgovor", { ok: true, besedilo: "", klici: [], usage: ENA, razlogKonca: "konec" }],
     ["odrezan odgovor", { ok: true, besedilo: "x", klici: [], usage: ENA, razlogKonca: "dolzina" }],
+    // slepi pregled 8. 12. 2026: velik »predpomnjeni« del ne sme narediti porabe 1/1 verjetne (šteje se samo vhod + izhod)
+    ["prazen odgovor s podloženim predpomnjenim delom", { ok: true, besedilo: "", klici: [], usage: { ...ENA, predpomnjeni: 100_000_000 }, razlogKonca: "konec" }],
   ];
   for (const [ime, odgovor] of ZANKE) {
     it(`S5: ponudnik javlja porabo 1/1 (${ime} v zanki): naloga se ustavi na meji žetonov po nekaj klicih`, async () => {
@@ -174,12 +176,26 @@ describe("V7: kontrola - veljavno stanje se nadaljuje", () => {
     });
   }
 
-  it("S5 kontrola: pošten ponudnik s predpomnjenjem (majhen vhod, velik predpomnjeni del) se šteje po javljenem", async () => {
+  // Sprememba obračuna (8. 12. 2026): Claude javi vhod brez predpomnjenega dela; tak klic se šteje po lastni oceni celega poslanega
+  // vhoda (kot pri ponudnikih, ki predpomnjeni del štejejo v vhod), ker predpomnjenega polja ni mogoče preveriti.
+  it("S5: majhen vhod z velikim predpomnjenim delom se šteje po oceni poslanega vhoda, javljeni izhod ostane", async () => {
     const root = await mapa();
+    const cilj = "Dolg cilj s predpomnjeno predpono. ".repeat(60);
     const o = ustvariOrkestrator(root, { ...brez, klicModela: async () => ({ ...koncni, usage: { vhod: 7, izhod: 20, predpomnjeni: 50_000 } }) });
-    const s = await o.teci((await o.nova({ cilj: "Dolg cilj s predpomnjeno predpono. ".repeat(60) })).id);
+    const s = await o.teci((await o.nova({ cilj })).id);
     assert.equal(s.faza, "koncano");
-    assert.deepEqual({ vhod: s.poraba.vhod, izhod: s.poraba.izhod, ocenjeno: s.poraba.ocenjeno }, { vhod: 7, izhod: 20, ocenjeno: false });
+    assert.equal(s.poraba.ocenjeno, true);
+    assert.ok(s.poraba.vhod >= Math.ceil(cilj.length / 4), JSON.stringify(s.poraba));
+    assert.equal(s.poraba.izhod, 20);
+  });
+
+  it("S5: zavrnjena javljena poraba se nikoli ne zamenja z manjšo (kratek vhod, dolg izhod)", async () => {
+    const root = await mapa();
+    const dolg = "x".repeat(400_000);
+    const o = ustvariOrkestrator(root, { ...brez, klicModela: async () => ({ ...koncni, besedilo: dolg, usage: { vhod: 5000, izhod: 1, predpomnjeni: 0 } }) });
+    const s = await o.teci((await o.nova({ cilj: "Kratek cilj." })).id);
+    assert.equal(s.poraba.ocenjeno, true);
+    assert.ok(s.poraba.vhod >= 5000, JSON.stringify(s.poraba));
   });
 
   it("točka 12: nesmiselno velika javljena poraba (1e308) ne uniči stanja: naloga ostane na seznamu s končno porabo", async () => {

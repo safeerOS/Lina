@@ -172,7 +172,8 @@ describe("lastniOdgovor", () => {
 
   test("length z pravo (odrezano) vsebino, drugacno od razmisleka, je sprejeta", () => {
     const izid = lastniOdgovor(telo({ message: { content: "Zacetek odgovora, ki je", reasoning: "drug razmislek" }, finish_reason: "length" }));
-    assert.deepEqual(izid, { ok: true, text: "Zacetek odgovora, ki je" });
+    // S4 (8. 12. 2026): odrezano besedilo je sprejeto, a oznaceno, da ga klicatelj ne izgovori kot dokoncan odgovor
+    assert.deepEqual(izid, { ok: true, text: "Zacetek odgovora, ki je", odrezano: true });
   });
 
   test("bloki <think> se odstranijo, neprekinjen <think> odreze konec", () => {
