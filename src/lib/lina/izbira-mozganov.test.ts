@@ -200,16 +200,41 @@ describe("ena pot: povezava GitHub in izbira po zahtevnosti (29. 11. 2026)", () 
 
   it("A8: priponka brez izbranega modela za pogovor (ni mozganov za klice) dobi kandidata nacrta, ne »ni asistentke«", async () => {
     const { dir, token } = await pripravi();
+    // brezplacni kandidat je v pripravi (sicer je trditev o :free spodaj prazna); brez zaupnosti bi bil prvi (najcenejsi)
+    const PROST = "meta-llama/llama-3.3-70b-instruct:free";
+    await shraniKljucAsistentke({ key: "sk-or-izmisljen-kljuc-0001", model: PROST, soglasje: true }, token, dir);
+    await izberiModelPogovora({ provider: "" }, token, dir);
     // ponudnika za klice ni vec (npr. kljuc v uporabi izbrisan s telefona, naloga 35): activeBrain je null, kljuci drugih ostanejo
     rmSync(path.join(dir, "kljuci.json"));
     assert.equal(await pogovorBrain(dir), null, "predpogoj: model za pogovor ni izbran");
+    assert.equal((await nacrtMozganov(dir, { besedilo: "Kdaj je dobava?" }))?.red[0]?.model, PROST, "predpogoj: brez zaupnosti bi sel brezplacni");
     zahtevki = [];
     const priponka = { ime: "zapisek.txt", vrsta: "text/plain", podatki: Buffer.from("Dobava je v torek.").toString("base64") };
     const r = await asistentPogovor("Kdaj je dobava?", token, dir, [priponka]);
     assert.equal(r.ok, true, r.sporocilo);
     assert.equal(zahtevki.length >= 1, true, "model je bil klican");
     // priponka je podatek tretjih: nikoli brezplacni model
-    assert.equal(zahtevki.some((z) => /:free$/.test(z.model)), false);
+    assert.equal(zahtevki.some((z) => /:free$/.test(z.model)), false, JSON.stringify(zahtevki));
+  });
+
+  it("A8: en sam kandidat in brez izbranega modela za pogovor - uporabi ga (ne »ni asistentke«)", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "d-"));
+    process.env.LINA_DATA = dir;
+    const token = await setupOwner("geslo-test-1234", dir);
+    await saveBrain({ provider: "claude", model: "claude-opus-5-5", key: KLJUC_CLAUDE }, token, dir);
+    // z izbranim modelom za pogovor ostane dosedanja pot (z rezervnimi potmi): brez nacrta
+    assert.equal(await nacrtMozganov(dir, { besedilo: "Živjo!" }), null);
+    rmSync(path.join(dir, "kljuci.json"));
+    assert.equal(await pogovorBrain(dir), null, "predpogoj: model za pogovor ni izbran");
+    zahtevki = [];
+    const priponka = { ime: "zapisek.txt", vrsta: "text/plain", podatki: Buffer.from("Dobava je v torek.").toString("base64") };
+    const r = await asistentPogovor("Kdaj je dobava?", token, dir, [priponka]);
+    assert.equal(r.ok, true, r.sporocilo);
+    assert.deepEqual(zahtevki.map((z) => z.model), ["claude-opus-5-5"]);
+    zahtevki = [];
+    const b = await asistentPogovor("Živjo!", token, dir);
+    assert.equal(b.ok, true, b.sporocilo);
+    assert.deepEqual(zahtevki.map((z) => z.model), ["claude-opus-5-5"]);
   });
 
   it("A8: prvi kandidat nacrta ne dela - priponka gre naslednjemu kandidatu (ne samo red[0])", async () => {
