@@ -35,7 +35,7 @@ export const FUNKCIJE_LINE: readonly { ime: string; modul: string }[] = [
   { ime: "Lina-Kernel: ukazi v terminalu ter branje in pisanje datotek na računalniku (nevarne ukaze zavrne, ostalo potrdi lastnik)", modul: "lina-kernel.server.ts" },
   { ime: "povezane naprave v Safeer Linku (seznam, stanje, aplikacije; zagon in pošiljanje po lastnikovi potrditvi)", modul: "naprave-link.server.ts" },
   { ime: "projekti s ciljem, merili in dokazi (podpisana plast Projekt)", modul: "projekt.ts" },
-  { ime: "Orca: seznam terminalov in agentov, branje izpisa, pošiljanje besedila v terminal in odpiranje zavihka z ukazom (pisanje potrdi lastnik)", modul: "orca-orodje.ts" },
+  { ime: "Orca: seznam terminalov in agentov, branje izpisa, pošiljanje besedila v terminal in odpiranje zavihka z ukazom (pisanje potrdi lastnik; z enojno potrditvijo prvo pisanje v nalogi)", modul: "orca-orodje.ts" },
 ];
 
 type Izvedi = (program: string, argumenti: string[]) => Promise<string>;
