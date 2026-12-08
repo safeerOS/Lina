@@ -1515,6 +1515,7 @@ async function pogovorSPriponkami(
       }
     }
   }
+  let opombaRezerve = "";
   if (!izbira && !rezultat.ok && jezik === "sl") {
     // naloga 38: lasten streznik (custom) je lastnikova izbira zasebnosti - pogovor ne gre k drugemu (oblacnemu) ponudniku
     const aktivni = brain.provider === "custom" ? null : await activeBrain(root);
@@ -1522,6 +1523,7 @@ async function pogovorSPriponkami(
     const slovenski = aktivni ? brezBrezplacnih(aktivni) : aktivni;
     // priponke so preverjene za glavnega ponudnika: rezerva drugega ponudnika samo, ce zna iste vrste (sicer bi binarne tiho izpadle)
     const zaSlovenskega = slovenski ? pripraviPriponke(priponke, slovenski.provider) : null;
+    if (slovenski && zaSlovenskega && !zaSlovenskega.ok) opombaRezerve = ` Rezervnega modela ${slovenski.model} nisem uporabila, ker te vrste priponke ne zna prebrati.`;
     if (slovenski && zaSlovenskega?.ok && (slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("priponke", slovenski, znakovVhoda)) {
       const poskusSlovenski = await callProvider({
         ...slovenski,
@@ -1554,7 +1556,7 @@ async function pogovorSPriponkami(
     } else if (sporocilo.includes("504")) {
       sporocilo = "Ponudnik modela ni pravočasno odgovoril (504). Poskusite znova.";
     }
-    return { ok: false, sporocilo, zgodovina };
+    return { ok: false, sporocilo: `${sporocilo}${opombaRezerve}`, zgodovina };
   }
   let cistoPriponke = hideSecret(rezultat.text, izbira?.izbran.key ?? brain.key).replace(/^Lina:\s*/i, "").trim();
   if (jezik === "sl" && brain.provider !== "custom" && jeAngleskiOdgovor(cistoPriponke)) {

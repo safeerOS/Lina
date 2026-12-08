@@ -248,6 +248,7 @@ describe("ena pot: povezava GitHub in izbira po zahtevnosti (29. 11. 2026)", () 
     assert.ok(zahtevki.some((z) => z.gostitelj === "generativelanguage.googleapis.com"), "predpogoj: glavni (Gemini) je bil klican");
     assert.deepEqual(zahtevki.filter((z) => z.gostitelj === "api.x.ai"), [], "grok PDF-ja ne zna: rezerva se ne poklice");
     assert.equal(r.ok, false);
+    assert.match(r.sporocilo, /Rezervnega modela grok-4\.7 nisem uporabila, ker te vrste priponke ne zna prebrati/, "lastnik izve, zakaj rezerve ni bilo");
     // kontrola: sliko PNG zna tudi grok - binarna priponka gre skozi slovensko rezervo, ta odgovori
     zahtevki = [];
     const png = { ime: "slika.png", vrsta: "image/png", podatki: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]).toString("base64") };
