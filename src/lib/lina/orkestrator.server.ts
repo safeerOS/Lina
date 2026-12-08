@@ -861,7 +861,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     await p;
   };
   const zeJavljeno = new Set<string>();
-  const preberi = async (id: string): Promise<StanjeNaloge | null> => {
+  const preberi = async (id: string, poskus = 0): Promise<StanjeNaloge | null> => {
     if (!VELJAVEN_ID.test(id)) return null;
     const x = await readJsonFile<unknown>(mapa, pot(id)).catch(() => null);
     if (x === null) return null;
@@ -873,7 +873,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     if (podpisan || brezPodpisa) odstraniPotrjeno(x);
     let razlog = podpisan || brezPodpisa ? razlogNeveljavnegaStanja(x, id, (ime) => register.has(ime)) : "podpis";
     const m = razlog === null ? await znaneVerzije() : null;
-    if (m && ((x as StanjeNaloge).verzija ?? 0) < (m.get(id) ?? 0)) razlog = "verzija";
+    if (m && ((x as StanjeNaloge).verzija ?? 0) < (m.get(id) ?? 0)) {
+      // datoteka je bila prebrana tik pred novim zapisom (indeks je medtem zrasel): preberi znova; vrnjena kopija ostane nizka tudi potem
+      if (poskus < 3) return preberi(id, poskus + 1);
+      razlog = "verzija";
+    }
     if (m && razlog === null) {
       const s = x as StanjeNaloge;
       // naloga 14 N2: prebrana podpisana verzija gre v indeks v pomnilniku (naslednji zapis indeksa je ne zniza); nepodpisana nikoli
@@ -2080,7 +2084,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       }
       return nadaljevane;
     },
-    preberi,
+    preberi: (id: string) => preberi(id),
     seznam: seznamVeljavnih,
     indeksObnovljen: () => brezVnosa.size > 0,
     imenaOrodij: () => [...register.keys()],

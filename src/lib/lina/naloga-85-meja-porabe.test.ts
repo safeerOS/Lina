@@ -438,7 +438,8 @@ describe("NALOGA-85: meja skozi prave poti (callProvider, orodja, pogovor, orkes
       klici.push(String(url));
       return new Response(JSON.stringify({ choices: [{ message: { content: "Tukaj sem." }, finish_reason: "stop" }], usage: { prompt_tokens: 1200, completion_tokens: 5 } }), { status: 200 });
     }) as typeof fetch;
-    await pristejDnevniPorabi("custom", "auto", 85_000, { dir });
+    // 80 %: navodilo asistentke (z naborom zmoznosti) da lastno oceno okoli 5.100 zetonov; ostane v pasu 80-89 %
+    await pristejDnevniPorabi("custom", "auto", 80_000, { dir });
     const a = await asistentPogovor("Razlozi mi, kako deluje sesalnik.", token, dir);
     assert.equal(a.ok, true);
     assert.match(a.zgodovina.at(-1)!.besedilo, /Opozorilo: porabljenih je 8\d %/, `števec ${await zdajSt(token, dir)}`);
