@@ -1150,8 +1150,16 @@ export class LiveMost {
         if (this.zapisnikZacet) {
           // zakljucek gre v vrsto: po izteku roka zgoraj se ne sme izvesti pred zapisi, ki se cakajo (zadnji izreki)
           const sid = this.callSid;
-          this.vVrsto(() => this.odv.zapisnik.zakljuci(sid));
+          let zacet = false;
+          const zakljuci = () => {
+            if (zacet) return Promise.resolve();
+            zacet = true;
+            return this.odv.zapisnik.zakljuci(sid);
+          };
+          this.vVrsto(zakljuci);
           await zRokom(this.vrsta);
+          // zapis v vrsti visi dlje od obeh rokov: zakljucek (stanje klica, izbris posnetkov) vseeno, enkrat in brez cakanja
+          if (!zacet) void zakljuci().catch(() => this.dnevnik("zapisnik-napaka"));
         }
         this.odv.zasedenost.sprosti(this.callSid);
       }

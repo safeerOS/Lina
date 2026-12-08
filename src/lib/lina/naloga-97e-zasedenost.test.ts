@@ -163,4 +163,40 @@ describe("97e #11: Live tok osvezuje zasedenost v istem zemljevidu kot klicTeceZ
     assert.equal(zaprto, true);
     assert.equal(klicTeceZdaj(root, ura.zdaj), false);
   });
+
+  it("K1: zapis v vrsti visi za vedno - zakljucek (stanje klica, izbris posnetkov) se vseeno izvede, natanko enkrat", async () => {
+    const root = nova();
+    const ura = { zdaj: 5_000_000 };
+    const sid = "CA-LIVE-K1C";
+    assert.equal(await prevzemiLinijo(root, sid, ura.zdaj), true);
+    let zaprto = false;
+    let zakljuckov = 0;
+    const twilio: TwilioVrata = { poslji: () => undefined, zapri: () => void (zaprto = true) };
+    const odv = {
+      porabiZeton: () => ({ izid: "ok", from: "+38640000001" }),
+      nalozi: async () => ({ setup: { setup: {} }, katalog: { company: { name: "P", trade: "", phone: "", address: "", hours: "", about: "" }, materials: [], products: [], zapiski: [], znanje: "" }, pozdrav: "Pozdravljeni, Lina, umetna inteligenca.", temaOdgovor: "x", oprostilo: "x", najdaljsiMinut: null }),
+      odpriLive: async () => ({ poslji: () => undefined, zapri: () => undefined }),
+      zapisnik: {
+        zacni: () => new Promise<undefined>(() => undefined), // zaklenjena datoteka: zapis se ne konca nikoli
+        izrek: async () => undefined, odgovor: async () => undefined, vrzel: async () => undefined,
+        cas: async () => null, povprasevanje: async () => ({ sprejeto: [], zavrnjeno: [] }),
+        zakljuci: async () => { zakljuckov += 1; },
+      },
+      zasedenost: { osvezi: (s: string) => osveziAktivniKlic(root, s, ura.zdaj), sprosti: (s: string) => sprostiAktivniKlic(root, s) },
+      posnetek: async () => new Uint8Array(1600),
+      ura: () => ura.zdaj,
+      tikMs: 5,
+    } as OdvisnostiMosta;
+    const most = new LiveMost(twilio, odv);
+    most.naSporocilo(JSON.stringify({ event: "connected" }));
+    most.naSporocilo(JSON.stringify({ event: "start", start: { streamSid: "MZK1C", callSid: sid, mediaFormat: { encoding: "audio/x-mulaw", sampleRate: 8000, channels: 1 }, customParameters: { zeton: "z" } } }));
+    await new Promise((r) => setTimeout(r, 200));
+    most.naSporocilo(JSON.stringify({ event: "stop" }));
+    const rok = Date.now() + 9_000; // dva roka po 3 s
+    while ((!zaprto || zakljuckov === 0) && Date.now() < rok) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(zakljuckov, 1, "zakljucek natanko enkrat kljub visecemu zapisu");
+    assert.equal(zaprto, true);
+    assert.equal(klicTeceZdaj(root, ura.zdaj), false);
+  });
 });
