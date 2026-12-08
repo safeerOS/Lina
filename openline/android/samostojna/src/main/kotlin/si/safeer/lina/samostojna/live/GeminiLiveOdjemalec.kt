@@ -55,6 +55,8 @@ class GeminiLiveOdjemalec(
      * "" (izklopljeno). Prebere se sele, ko se klicatelj predstavi kot dostava; nikoli ni v sistemskem navodilu. Napaka = izklopljeno.
      */
     private val odgovorPaketa: () -> String = { "" },
+    /** Najdaljsi klic (10 min); parameter samo zaradi preizkusa. */
+    private val najdaljsiKlicMs: Long = 600_000L,
 ) : ZvocniMost {
     private val obdelavaZvoka: Boolean get() = obdelavaZvokaNastavitev()
 
@@ -754,7 +756,7 @@ class GeminiLiveOdjemalec(
         }
 
         // Timeout 10 min
-        if (startTimeMs > 0 && System.currentTimeMillis() - startTimeMs > 600000) {
+        if (startTimeMs > 0 && System.currentTimeMillis() - startTimeMs > najdaljsiKlicMs) {
             konecKlica()
         }
     }

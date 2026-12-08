@@ -554,6 +554,48 @@ class GeminiLiveOdjemalecTest {
     }
 
     @Test
+    fun `koncaj_klic prekine klic te seje, tudi ce aplikacija vmes nastavi prekinitev za naslednji klic`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        val konciA = AtomicInteger(0)
+        val konciB = AtomicInteger(0)
+        odj.naKonecPogovora = { konciA.incrementAndGet() }
+        odj.pripraviKlic(); Thread.sleep(300)
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        odj.nastaviIzhod { }
+        f.poslusalec!!.onText("""{"toolCall":{"functionCalls":[{"id":"k1","name":"koncaj_klic","args":{}}]}}""")
+        // cakajoci klic B zvoni: LokalniKrmilnik.emitCallAdded prepise polje, preden se varnostni rok izteče
+        odj.naKonecPogovora = { konciB.incrementAndGet() }
+        Thread.sleep(GeminiLiveOdjemalec.KONEC_VARNOSTNI_ROK_MS + 600)
+        assertEquals(1, konciA.get(), "prekine se klic, ki je poklical koncaj_klic")
+        assertEquals(0, konciB.get(), "HANGUP ne sme dobiti drugi klic")
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `rok klica prekine klic enkrat, ne zapre samo seje z modelom`() {
+        val f = LaznaFabrika()
+        val odj = GeminiLiveOdjemalec(
+            apiKljuc = object : ShranjevalnikKljuca {
+                override fun shrani(k: KljucGemini) {}
+                override fun preberi(): KljucGemini? = null
+                override fun izbrisi() {}
+            },
+            googleZeton = GoogleZeton { "z" }, projekt = { "p" }, dnevnik = dnevnik,
+            izbiraPoti = IzbiraPotiLive(naVoljo = { it == PotLive.VERTEX }), wsFabrika = f, najdaljsiKlicMs = 300L
+        )
+        val konci = AtomicInteger(0)
+        odj.naKonecPogovora = { konci.incrementAndGet() }
+        odj.pripraviKlic(); Thread.sleep(300)
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        odj.nastaviIzhod { }
+        Thread.sleep(400)
+        repeat(3) { odj.vKlic(ByteArray(640)) }
+        assertEquals(1, konci.get(), "po roku se klic prekine, klicatelj ne ostane v tisini")
+        odj.konecKlica()
+    }
+
+    @Test
     fun `T2c naslednji klic brez predpriprave po prekinjenem klicu ni zaprt`() {
         val dostopna = AtomicBoolean(false)
         val f = LaznaFabrika()
