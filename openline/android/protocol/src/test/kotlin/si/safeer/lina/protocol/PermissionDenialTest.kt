@@ -32,4 +32,14 @@ class PermissionDenialTest {
         assertFalse(PermissionDenial.afterResult(true, granted))
         assertFalse(PermissionDenial.deniedForever(granted = true, recordedDenial = true, showRationale = false))
     }
+
+    // DialerActivity.requestOrDial: prej je zavrnjen CALL_PHONE klic tiho opustil (tudi 112).
+    @Test
+    fun `zavrnjen ali preklican CALL_PHONE ne opusti klica, stevilka gre sistemskemu klicalniku`() {
+        kotlin.test.assertEquals(PermissionDenial.Klic.SISTEMSKI_KLICALNIK, PermissionDenial.callAfterResult("112", denied))
+        kotlin.test.assertEquals(PermissionDenial.Klic.SISTEMSKI_KLICALNIK, PermissionDenial.callAfterResult("112", IntArray(0)))
+        kotlin.test.assertEquals(PermissionDenial.Klic.KLICI, PermissionDenial.callAfterResult("112", granted))
+        kotlin.test.assertEquals(PermissionDenial.Klic.NIC, PermissionDenial.callAfterResult(null, granted))
+        kotlin.test.assertEquals(PermissionDenial.Klic.NIC, PermissionDenial.callAfterResult(" ", denied))
+    }
 }
