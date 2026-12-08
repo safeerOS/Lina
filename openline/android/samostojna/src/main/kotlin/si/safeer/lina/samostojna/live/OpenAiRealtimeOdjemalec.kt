@@ -62,6 +62,8 @@ class OpenAiRealtimeOdjemalec(
     private var medPozdravom = false
     private var slovoKonec = false
     private var koncajCaka = false
+    /** Izid orodja je poslan; response.create sele po response.done (OpenAI dovoli en tekoci odgovor naenkrat). */
+    private var odgovorPoObratu = false
     private var seja: SejaKlica? = null
     private var izhod: ((ByteArray) -> Unit)? = null
     private val predpomnilnik = ArrayDeque<ByteArray>()
@@ -89,7 +91,7 @@ class OpenAiRealtimeOdjemalec(
             prekiniTaKlic = naKonecPogovora
             prekinjen = false; zaprt = false; klicKoncan = false
             ws = null; pripravljen = false; zacetek = System.currentTimeMillis()
-            medPozdravom = true; slovoKonec = false; koncajCaka = false; zvokLinePrisel = false; pripravljenOd = 0L
+            medPozdravom = true; slovoKonec = false; koncajCaka = false; odgovorPoObratu = false; zvokLinePrisel = false; pripravljenOd = 0L
             seja = SejaKlica(zacetek, stevilkaNaslednjegaKlica)
             izhod = null; predpomnilnik.clear(); nepopolnOkvir = ByteArray(0)
             navzdol = Prevzorcevalnik24v16(); navzgor = Prevzorcevalnik16v24()
@@ -225,6 +227,8 @@ class OpenAiRealtimeOdjemalec(
             medPozdravom = false
             seja to koncajCaka
         }
+        val odgovori = synchronized(zaklep) { odgovorPoObratu.also { odgovorPoObratu = false } && !slovoKonec }
+        if (odgovori) poslji(st, """{"type":"response.create"}""")
         s?.konecObrata()
         if (konec) sproziKonec(st, GeminiLiveOdjemalec.KONEC_PO_OBRATU_MS)
     }
@@ -252,7 +256,8 @@ class OpenAiRealtimeOdjemalec(
             put("type", "conversation.item.create")
             putJsonObject("item") { put("type", "function_call_output"); put("call_id", id); put("output", buildJsonObject { put("izid", izid) }.toString()) }
         }.toString()
-        poslji(st, odgovor, """{"type":"response.create"}""")
+        synchronized(zaklep) { odgovorPoObratu = true }
+        poslji(st, odgovor)
     }
 
     /** Prekinitev klica [st] po koncaj_klic: samo, ce je klic se tekoci in se ni bil prekinjen (enkrat). */
