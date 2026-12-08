@@ -375,6 +375,8 @@ export type MoznostiStreznika = {
    * N-C), zato jo mora telefon po odprtju seje podpisati in poslati znova (odgovor 503 s stanje.zagon = "odpira").
    */
   odpriSejoClaude?: () => Promise<import("./seja-claude.server.ts").IzidOdpiranjaSeje>;
+  /** Samo za preizkuse: zagon samostojne naloge (privzeto zacniProgramerskoNalogo), da preizkus zadrzi zagon (D2). */
+  zacniProgramersko?: typeof zacniProgramerskoNalogo;
   /** 127.0.0.1 (privzeto) ali zasebni naslov domacega omrezja; 0.0.0.0 in javni naslov se zavrneta. */
   naslov?: string;
   vrata?: number;
@@ -884,6 +886,8 @@ export class AsistentStreznik {
           ...(osnovni ? await verigaAsistentke(this.m.root, osnovni, { zaupno: false }).catch(() => []) : []),
         ].filter((b, i, a) => a.findIndex((x) => x.provider === b.provider && b.model === x.model) === i);
         if (veriga.length > 0) {
+          // D2: /ustavi med izbiro mozganov (await zgoraj) - naloga se ne zacne
+          if (rez.ustavi) throw obstaja();
           const n: NalogaTelefona = { posiljatelj: posiljatelj as string, samostojna: true, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() };
           this.naloge.set(id, n);
           const pokliciVerigo = async (system: string, text: string) => {
@@ -897,7 +901,7 @@ export class AsistentStreznik {
           };
           let zacetek: string;
           try {
-            zacetek = await zacniProgramerskoNalogo(
+            zacetek = await (this.m.zacniProgramersko ?? zacniProgramerskoNalogo)(
               this.m.root,
               besedilo,
               samostojna,
@@ -948,8 +952,18 @@ export class AsistentStreznik {
       this.zacenja.delete(id);
     }
     // /ustavi, ki se je razresil po oddaji v sejo (zacni ze koncan, ta nadaljevanje se ne): naloga se ustavi takoj
-    if (rez.ustavi) await this.ustaviPozneje(id, rez.ustavi);
+    if (rez.ustavi) {
+      const n = this.naloge.get(id);
+      // D2: samostojne naloge ni v izvajalcu (prej je sla ustavitev v sejo Claude Code, ki naloge ne pozna)
+      if (n?.samostojna) { this.koncajUstavljeno(id, n); n.ustavljena = true; }
+      else await this.ustaviPozneje(id, rez.ustavi);
+    }
     return { status: 202, telo: { id } };
+  }
+
+  /** Telefon dobi natanko en konec ustavljene samostojne naloge; klicatelj nato nastavi `ustavljena` (poznejsi dogodki se zavrzejo). */
+  private koncajUstavljeno(id: string, n: NalogaTelefona): void {
+    if (!n.koncano && !n.ustavljena) this.dogodek(id, { vrsta: "izid", ok: false, besedilo: "Naloga je ustavljena." });
   }
 
   /**
@@ -1063,11 +1077,13 @@ export class AsistentStreznik {
       // N6c/d: /naloga se obdeluje - ne zacne se (ali se ustavi takoj po zacni); grob za ponovljen POST
       z.ustavi = dokaz;
       // slepi 27r S1: naloga je lahko ze v this.naloge (zacni tece) - /nadaljuj do konca zacni ne sme mimo
+      // D2: samostojna naloga med zagonom dobi konec takoj (prej samo zastavica: telefon izida ni dobil nikoli)
+      if (n?.samostojna) this.koncajUstavljeno(id, n);
       if (n) n.ustavljena = true;
       this.vGrob(posiljatelj as string, id);
     } else if (n) {
       // samostojna naloga ni v izvajalcu: telefon dobi konec, poznejsi izid se zavrze (klic modela se ne da prekiniti)
-      if (n.samostojna) { if (!n.koncano) this.dogodek(id, { vrsta: "izid", ok: false, besedilo: "Naloga je ustavljena." }); }
+      if (n.samostojna) this.koncajUstavljeno(id, n);
       else await this.m.izvajalec.ustavi(id, dokaz);
       // slepi 27r S2: samo po uspehu (ob napaki telefon ne dobi 202 in naloga tece)
       n.ustavljena = true;

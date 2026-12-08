@@ -19,6 +19,9 @@ import {
 } from "./asistent-streznik.server.ts";
 import { idIzKljuca, nizDogodkov, nizNaloge, nizOdobritve, nizUstavitve, zgostitevPrikaza, type Dokaz } from "./kanal-claude.ts";
 import { preberiKanal, pripraviKanal } from "./kanal-claude.server.ts";
+import { setupOwner } from "./auth.server.ts";
+import { saveBrain } from "./keys.server.ts";
+import type { zacniProgramerskoNalogo } from "./programerska-naloga.server.ts";
 
 const KOREN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 /** Vektor 21. 11. 2026 (odobritev v3; prejsnji iz 14. 11. je bil v2): ustvaril ga je Kotlin (podpis: Podpisnik, NiziLine, NalogaLine; generator outputs/naloge/ui-racunalnik/kotlin-vektor-v3/GeneriraVektor.kt) z novim kljucem; prej: Kotlin (openline-gemini-linije @a54d304, modul podpis: Podpisnik, NiziLine, NalogaLine), JCA SHA256withECDSA. */
@@ -70,11 +73,11 @@ function lazni() {
   return { iz, klici, dogodek: (id: string, d: Dogodek) => poslusalci.get(id)!(d) };
 }
 
-async function streznik(o: { krog: Array<{ id: string; kljuc: string }>; ura?: { t: number }; izvajalec?: Izvajalec; preberi?: typeof preberiKanal; rokRokovanja?: number }) {
+async function streznik(o: { krog: Array<{ id: string; kljuc: string }>; ura?: { t: number }; izvajalec?: Izvajalec; preberi?: typeof preberiKanal; rokRokovanja?: number; zacniProgramersko?: typeof zacniProgramerskoNalogo }) {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-as-"));
   await pripraviKanal(o.krog, dir);
   const l = lazni();
-  const s = new AsistentStreznik({ root: dir, izvajalec: o.izvajalec ?? l.iz, zdaj: o.ura ? () => o.ura!.t : undefined, dnevnik: () => {}, preberiKanal: o.preberi, rokRokovanja: o.rokRokovanja });
+  const s = new AsistentStreznik({ root: dir, izvajalec: o.izvajalec ?? l.iz, zdaj: o.ura ? () => o.ura!.t : undefined, dnevnik: () => {}, preberiKanal: o.preberi, rokRokovanja: o.rokRokovanja, zacniProgramersko: o.zacniProgramersko });
   const { vrata, odtis } = await s.zazeni();
   const { cert } = await potrdiloAsistenta(dir);
   const z = (metoda: string, pot: string, telo?: unknown, tip?: string) => zahteva(vrata, cert, odtis, metoda, pot, telo, tip);
@@ -435,5 +438,37 @@ test("naloga 25 (slepi pregled 1): /ustavi med zacni (izvajalec bere programe) -
     p.stdin!.end();
     await new Promise((x) => (p.exitCode !== null ? x(null) : p.on("exit", x)));
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("D2: /ustavi med zagonom samostojne naloge - telefon dobi natanko en izid »ustavljena«, poznejsi izid se zavrze, izvajalec ni klican", async () => {
+  let spusti!: (s: string) => void;
+  const zadrzan = new Promise<string>((r) => { spusti = r; });
+  let klicev = 0;
+  let pozniIzid: ((b: string) => Promise<void>) | undefined;
+  // pravi zagon (zapis v ~/Lina-naloge, klic modela) v preizkusu nikoli ne tece
+  const s = await streznik({ krog: [ANA], zacniProgramersko: async (_r, _n, _z, _o, dodaj) => { klicev += 1; pozniIzid = dodaj; return zadrzan; } });
+  let r: Promise<Odgovor> | undefined;
+  try {
+    const token = await setupOwner("geslo-test-1234", s.dir);
+    await saveBrain({ provider: "gemini", model: "gemini-3.5-flash-lite", key: "AIzaIzmisljenKljucGemini0001" }, token, s.dir);
+    const n = telefonNaloga(ANA, idNaloge(), "Zgradi TypeScript modul v ~/Lina-naloge/d2-preizkus z node:test preizkusi");
+    r = s.z("POST", `${POT}/naloga`, n);
+    await caka(() => klicev === 1);
+    const u = await s.z("POST", `${POT}/ustavi`, { id: n.id, posiljatelj: ANA.id, ...podpisi(ANA, (c, e) => nizUstavitve(n.id, ANA.id, c, e)) });
+    assert.equal(u.status, 202);
+    // telefon izve za konec takoj, ne sele ko se zagon konca
+    const takoj = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: Array<{ vrsta: string; ok?: boolean }>; koncano: boolean };
+    assert.equal(takoj.koncano, true, "ustavljena naloga je za telefon koncana");
+    spusti("Začenjam.");
+    await r;
+    await pozniIzid!("Uspelo je 3 od 3 preizkusov.");
+    const d = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as typeof takoj;
+    assert.deepEqual(d.dogodki.map((x) => [x.vrsta, x.ok]), [["izid", false]], "natanko en izid, brez poznejsega stanja ali uspeha");
+    assert.equal(s.l.klici.filter((k) => k.kaj === "ustavi").length, 0, "samostojna naloga ni v izvajalcu Claude Code");
+  } finally {
+    spusti("");
+    await r?.catch(() => undefined);
+    await s.pospravi();
   }
 });
