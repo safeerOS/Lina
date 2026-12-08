@@ -14,7 +14,7 @@ import { setupOwner } from "./auth.server.ts";
 import { jePrehodnaNapaka, nadomestki, oceniModel, razvrstiZahtevnost, vrstniRed, type Kandidat, type Stopnja } from "./izbira-mozganov.ts";
 import { dnevnikIzbire, klicZNadomestnim, nacrtMozganov, nastaviIzbiroMozganov, nastaviPonovitevZaPreizkus, pocistiDnevnikIzbire, stanjeIzbire } from "./izbira-mozganov.server.ts";
 import { pocistiIzlocitve } from "./preklop-ponudnikov.ts";
-import { activeBrain, izberiModelPogovora, nastaviBrezplacneModele, saveBrain, shraniKljucAsistentke } from "./keys.server.ts";
+import { activeBrain, izberiModelPogovora, nastaviBrezplacneModele, pogovorBrain, saveBrain, shraniKljucAsistentke } from "./keys.server.ts";
 import { dodajKljucMozganov } from "./kljuci-mozganov.server.ts";
 import { callProvider } from "./providers.ts";
 import { izmeri, NALOGE_MERITVE, povzemi } from "./izbira-mozganov-meritev.ts";
@@ -196,6 +196,20 @@ describe("ena pot: povezava GitHub in izbira po zahtevnosti (29. 11. 2026)", () 
     // oznaka pri odgovoru pove isti model in stopnjo (lastnik vidi, kdo je odgovoril)
     const oznaka = zadnja(r).mozgani as { ponudnik: string; model: string; stopnja: string };
     assert.deepEqual([oznaka.ponudnik, oznaka.model, oznaka.stopnja], ["claude", "claude-opus-5-5", "zahtevno"]);
+  });
+
+  it("A8: priponka brez izbranega modela za pogovor (ni mozganov za klice) dobi kandidata nacrta, ne »ni asistentke«", async () => {
+    const { dir, token } = await pripravi();
+    // ponudnika za klice ni vec (npr. kljuc v uporabi izbrisan s telefona, naloga 35): activeBrain je null, kljuci drugih ostanejo
+    rmSync(path.join(dir, "kljuci.json"));
+    assert.equal(await pogovorBrain(dir), null, "predpogoj: model za pogovor ni izbran");
+    zahtevki = [];
+    const priponka = { ime: "zapisek.txt", vrsta: "text/plain", podatki: Buffer.from("Dobava je v torek.").toString("base64") };
+    const r = await asistentPogovor("Kdaj je dobava?", token, dir, [priponka]);
+    assert.equal(r.ok, true, r.sporocilo);
+    assert.equal(zahtevki.length >= 1, true, "model je bil klican");
+    // priponka je podatek tretjih: nikoli brezplacni model
+    assert.equal(zahtevki.some((z) => /:free$/.test(z.model)), false);
   });
 
   it("zahtevnost doloci samo lastnikovo sporocilo, ne prebrana koda (tuja koda ne more izsiliti drazjega modela)", async () => {

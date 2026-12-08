@@ -1407,7 +1407,12 @@ async function pogovorSPriponkami(
   nacrt?: NacrtMozganov | null,
 ): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; mejaPorabe?: true }> {
   // kot glavna pot: brez izbranega modela prvi kandidat nacrta; priponka/GitHub je podatek tretjih - nikoli brezplacni model
-  const izbrani = (await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
+  // A8: klic s pravimi priponkami nacrta ne poda - izracuna se tukaj (zaupno: priponka je podatek tretjih), sele ko izbranega modela ni
+  const izbrani =
+    (await pogovorBrain(root)) ??
+    nacrt?.red[0] ??
+    (nacrt === undefined ? (await nacrtMozganov(root, { besedilo }, { zaupno: true }).catch(() => null))?.red[0] : undefined) ??
+    null;
   if (!izbrani) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
   const brain = brezBrezplacnih(izbrani);
   const iz = pripraviPriponke(priponke, brain.provider);
