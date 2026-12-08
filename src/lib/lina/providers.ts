@@ -1023,7 +1023,7 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
     }
     const raw = await besediloZMejo(response, NAJVEC_BAJTOV_ODGOVORA);
     if (!response.ok) {
-      const vzrok = vzrokNapake(response.status, raw);
+      const vzrok = vzrokNapake(response.status, raw) ?? (nepodprtoZaModel(response.status, raw) ? "nepodprto" : null);
       const model = cleanModel(input.model, input.provider);
       // Brezplacni modeli OpenRouter imajo svoja sporocila (B6); zamenjava samo za placljive.
       if (vzrok === "model" && !(input.provider === "openrouter" && jeBrezplacenModel(model))) return poZamenjaviModela(input, model, secret, response.status);

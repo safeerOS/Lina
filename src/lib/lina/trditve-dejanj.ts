@@ -96,6 +96,13 @@ export function trdiPisanjeDatoteke(besedilo: string): boolean {
   return false;
 }
 
+/** Pregled 7: ponudnik je odgovor prekinil (dolzina ali filter vsebine) in nadaljevanje ga ni dokoncalo. */
+export function opombaNepopolnega(jezik: string): string {
+  return jezik === "en"
+    ? "(Lina's note: the answer is incomplete - the model provider cut it off. Ask me to continue or to answer more briefly.)"
+    : "(Opomba Line: odgovor je nepopoln - ponudnik modela ga je prekinil. Prosite me, naj nadaljujem ali odgovorim krajše.)";
+}
+
 /** Opomba, ki jo koda doda odgovoru, ce je model v navadnem pogovoru lazno trdil zapis datoteke na disk. */
 export function opombaNepisanjaDatoteke(jezik: string): string {
   return jezik === "en"

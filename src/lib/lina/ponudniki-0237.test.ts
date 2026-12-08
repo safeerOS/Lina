@@ -180,6 +180,17 @@ describe("S2: napaka 400 prvega v načrtu", () => {
     assert.equal(r.ok, false);
     assert.deepEqual(gostitelji(), ["api.openai.com"]);
   });
+
+  it("neposredni klic (pogovor brez orodij): 400 zaradi modela ima vzrok »nepodprto«, 400 zaradi vsebine ne", async () => {
+    const nepodprt = { error: { message: "Unsupported value: 'temperature' does not support 0.7 with this model. Only the default (1) value is supported.", type: "invalid_request_error", param: "temperature", code: "unsupported_value" } };
+    const vsebina = { error: { message: "This model's maximum context length is 128000 tokens.", type: "invalid_request_error", param: "messages", code: "context_length_exceeded" } };
+    for (const [telo, vzrok] of [[nepodprt, "nepodprto"], [vsebina, undefined]] as const) {
+      poGostitelju = { "api.openai.com": () => ({ status: 400, telo }) };
+      const r = await callProvider({ provider: "openai", model: "gpt-6.2-sol", key: "sk-izmisljen-test-kljuc-0027", text: "Pozdrav", vsebinaKlica: false });
+      assert.equal(r.ok, false);
+      assert.equal(!r.ok ? r.vzrok : null, vzrok, JSON.stringify(telo));
+    }
+  });
 });
 
 describe("N8: zavrnjen klic pred omrežjem ni klic modela", () => {

@@ -14,7 +14,7 @@ import { idKandidata, oceniModel, rokPogovora } from "./izbira-mozganov.ts";
 import { IME_PONUDNIKA } from "./types.ts";
 import { randomBytes } from "node:crypto";
 import { hideSecret, callProvider, NAJVEC_ZNAKOV_VHODA } from "./providers.ts";
-import { jeVprasanjeONapravi, opombaNeizvedenega, opombaNepisanjaDatoteke, opombaNepreverjenega, trdiDejanje, trdiPisanjeDatoteke, trdiPreverjanje } from "./trditve-dejanj.ts";
+import { jeVprasanjeONapravi, opombaNeizvedenega, opombaNepisanjaDatoteke, opombaNepopolnega, opombaNepreverjenega, trdiDejanje, trdiPisanjeDatoteke, trdiPreverjanje } from "./trditve-dejanj.ts";
 import { loadPravila } from "./pravila.server.ts";
 import { navodiloSkilov, SKILI_ASISTENTKE, type SkilAsistentke } from "./skili-asistentka.ts";
 import { prikliciSpomin, stevecIzbrisaSpomina, zapisiIzmenjavo } from "./spomin-pogovor.server.ts";
@@ -1333,7 +1333,8 @@ export async function asistentPogovor(
   const neizvedenaDatoteka = brezDok && trdiPisanjeDatoteke(sSodelovanjem);
   const sNeizvedenimDat = neizvedenaDatoteka && sSodelovanjem ? `${sSodelovanjem}\n\n${opombaNepisanjaDatoteke(jezik)}` : sSodelovanjem;
   const sNeizvedenim = neizvedeno && sNeizvedenimDat ? `${sNeizvedenimDat}\n\n${opombaNeizvedenega(jezik)}` : sNeizvedenimDat;
-  const zOpombo = preverja ? `${sNeizvedenim}\n\n${opombaNepreverjenega(jezik)}`.trim() : sNeizvedenim;
+  const sPreverbo = preverja ? `${sNeizvedenim}\n\n${opombaNepreverjenega(jezik)}`.trim() : sNeizvedenim;
+  const zOpombo = rezultat.ok && rezultat.odrezano && sPreverbo ? `${sPreverbo}\n\n${opombaNepopolnega(jezik)}` : sPreverbo;
   const sPovratkom = rezultat.povratek && zOpombo ? `${zOpombo}\n\n(${rezultat.povratek})` : zOpombo;
   // NALOGA-77 (4): dokumenti podjetja so zasebni podatki - ce jih je obdelal oblak in ima lastnik lokalne mozgane, Lina to predlaga.
   const predlog = dokumenti.length && sPovratkom ? predlogLokalnihZaZasebno(brain.provider, await lokalniNamesceni(root).catch(() => false), jezik) : null;
@@ -1568,7 +1569,8 @@ async function pogovorSPriponkami(
   const zaUcenje = prebrano ? izluciUci(cistoPriponke).besedilo : cistoPriponke;
   const brezZnanjaPriponke = await obdelajOznakeZnanja(root, zaUcenje, false);
   const obdelan = (await obdelajOrkestrator(root, await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, brezZnanjaPriponke, !prebrano && uc.vklopljeno), false), false), false), false)) || "…";
-  const sPovratkomPriponke = rezultat.povratek ? `${obdelan}\n\n(${rezultat.povratek})` : obdelan;
+  const zOpomboPriponke = rezultat.ok && rezultat.odrezano ? `${obdelan}\n\n${opombaNepopolnega(jezik)}` : obdelan;
+  const sPovratkomPriponke = rezultat.povratek ? `${zOpomboPriponke}\n\n(${rezultat.povratek})` : zOpomboPriponke;
   const opozoriloMeje = await opozoriloDnevneMeje(jezik === "en" ? "en" : "sl", { dir: root }).catch(() => null);
   const odgovor = opozoriloMeje ? `${sPovratkomPriponke}\n\n${opozoriloMeje}` : sPovratkomPriponke;
   const zapisLastnika = `${besedilo.trim().slice(0, MEJA_BESEDILA)}${besedilo.trim() ? "\n" : ""}${oznaka}`;

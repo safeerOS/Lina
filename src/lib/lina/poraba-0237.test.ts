@@ -102,6 +102,28 @@ describe("pregled 7: filter vsebine ni odrez", () => {
       assert.equal(klici.length, klicev, konec);
     }
   });
+
+  it("drugi del: nepopoln odgovor (filter, ponovno odrezano nadaljevanje, neuspelo nadaljevanje) lastnik dobi z opombo", async () => {
+    const primeri: [string, (n: number) => Response][] = [
+      ["filter", () => Response.json({ choices: [{ message: { content: "Delni odgovor" }, finish_reason: "content_filter" }] })],
+      ["nadaljevanje spet odrezano", () => Response.json({ choices: [{ message: { content: "Delni odgovor" }, finish_reason: "length" }] })],
+      ["nadaljevanje ni uspelo", (n) => (n === 1 ? Response.json({ choices: [{ message: { content: "Delni odgovor" }, finish_reason: "length" }] }) : new Response("napaka", { status: 500 }))],
+      ["kontrola: celoten odgovor", () => Response.json({ choices: [{ message: { content: "Celoten odgovor." }, finish_reason: "stop" }] })],
+    ];
+    for (const [ime, odgovor] of primeri) {
+      const { dir, token } = await pripravi();
+      let n = 0;
+      globalThis.fetch = (async (url: string | URL | Request) => {
+        if (new URL(String(url)).hostname !== "127.0.0.1") throw new Error(`neznan gostitelj: ${String(url)}`);
+        return odgovor(++n);
+      }) as typeof fetch;
+      const izid = await asistentPogovor("Razlozi mi, kako deluje sesalnik.", token, dir);
+      assert.equal(izid.ok, true, `${ime}: ${izid.sporocilo}`);
+      const zadnji = izid.zgodovina.at(-1)?.besedilo ?? "";
+      if (ime.startsWith("kontrola")) assert.doesNotMatch(zadnji, /nepopoln/, ime);
+      else assert.match(zadnji, /odgovor je nepopoln/i, `${ime}: ${zadnji}`);
+    }
+  });
 });
 
 describe("pregled 6: odgovor brez potrjenega konca (razlog »drugo«)", () => {
