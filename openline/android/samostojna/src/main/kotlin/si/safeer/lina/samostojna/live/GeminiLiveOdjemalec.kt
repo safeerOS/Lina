@@ -250,6 +250,8 @@ class GeminiLiveOdjemalec(
             // ni poti: koncaj klic, sicer vsak okvir zvoka ponovi poskus in zapis
             naNapako?.invoke("Ni na voljo nobena pot")
             konecKlica()
+            // T2: konecKlica zapre samo sejo z modelom; brez prekinitve klica klicatelj ostane na zvezi v tisini
+            runCatching { naKonecPogovora?.invoke() }
             return
         }
 

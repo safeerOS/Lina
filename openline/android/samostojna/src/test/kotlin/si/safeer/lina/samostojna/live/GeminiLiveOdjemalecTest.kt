@@ -429,6 +429,31 @@ class GeminiLiveOdjemalecTest {
         odj.konecKlica()
     }
 
+    @Test
+    fun `T2 klic brez poti se prekine, klicatelj ne ostane na zvezi v tisini`() {
+        val odj = GeminiLiveOdjemalec(
+            apiKljuc = object : ShranjevalnikKljuca {
+                override fun shrani(k: KljucGemini) {}
+                override fun preberi(): KljucGemini? = null
+                override fun izbrisi() {}
+            },
+            googleZeton = GoogleZeton { "z" },
+            projekt = { "p" },
+            dnevnik = dnevnik,
+            izbiraPoti = IzbiraPotiLive(naVoljo = { false }),
+            wsFabrika = LaznaFabrika()
+        )
+        val konci = java.util.concurrent.atomic.AtomicInteger(0)
+        val napake = java.util.Collections.synchronizedList(mutableListOf<String>())
+        odj.naKonecPogovora = { konci.incrementAndGet() }
+        odj.naNapako = { napake.add(it) }
+        odj.pripraviKlic()
+        val rok = System.currentTimeMillis() + 3000
+        while (konci.get() == 0 && System.currentTimeMillis() < rok) Thread.sleep(20)
+        assertEquals(listOf("Ni na voljo nobena pot"), napake.toList())
+        assertEquals(1, konci.get(), "klic se prekine (HANGUP), ne samo seja z modelom")
+    }
+
     // Lastnik 22. 11. 2026: »ko se Lina poslovi, naj tudi prekine pogovor«.
     @Test
     fun `orodje koncaj_klic prekine klic po koncu obrata, brez orodja klica ne prekine`() {
