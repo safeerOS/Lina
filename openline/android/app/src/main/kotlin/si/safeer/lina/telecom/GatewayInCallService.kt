@@ -326,17 +326,19 @@ class GatewayInCallService : InCallService() {
             TakeoverVerdict.TAKE -> Thread {
                 val fresh = runCatching { ShellClient(this).ping() != null }.getOrDefault(false)
                 
-                val pot = when {
-                    GatewayRuntime.isConnected() -> si.safeer.lina.protocol.PotPrevzema.RACUNALNIK
-                    SamostojnaPripravljenost.jePripravljena(this) -> si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO
-                    else -> si.safeer.lina.protocol.PotPrevzema.NI
-                }
-                
+                val racunalnik = GatewayRuntime.isConnected()
+                val samostojnaPripravljena = SamostojnaPripravljenost.jePripravljena(this)
+                val potLive = SamostojnaPripravljenost.glasovnaPot(this) != null
+                val pot = SamostojnaPripravljenost.potPrevzema(racunalnik, samostojnaPripravljena, potLive)
+
                 handler.post {
                     val still = CallRegistry.get(callId) ?: return@post
                     val zdaj = evaluate(callId, still)
                     if (!RingTimeoutGate.admit(verdict, fresh, pot, zdaj)) {
-                        RingTimeoutGate.razlogNeprevzema(verdict, fresh, pot, zdaj)?.let { zapisiNeprevzet(callId, still, it) }
+                        SamostojnaPripravljenost.razlogNeprevzema(
+                            RingTimeoutGate.razlogNeprevzema(verdict, fresh, pot, zdaj), racunalnik, samostojnaPripravljena, potLive,
+                            getString(si.safeer.lina.R.string.call_not_taken_model_unavailable),
+                        )?.let { zapisiNeprevzet(callId, still, it) }
                         return@post
                     }
                     LinaCallGate.announce(callId)

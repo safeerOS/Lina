@@ -55,6 +55,8 @@ class GeminiLiveOdjemalec(
      * "" (izklopljeno). Prebere se sele, ko se klicatelj predstavi kot dostava; nikoli ni v sistemskem navodilu. Napaka = izklopljeno.
      */
     private val odgovorPaketa: () -> String = { "" },
+    /** Najdaljsi klic (10 min); parameter samo zaradi preizkusa. */
+    private val najdaljsiKlicMs: Long = 600_000L,
 ) : ZvocniMost {
     private val obdelavaZvoka: Boolean get() = obdelavaZvokaNastavitev()
 
@@ -89,13 +91,41 @@ class GeminiLiveOdjemalec(
 
     /** [s] = seja klica, ki je konec zahteval (NALOGA-113c): casovnik klica A se po spanju ne sprozi za klic B (skupna zastavica koncajCaka). */
     private fun sprozikKonec(cakaj: Long, s: SejaKlica) {
+        // prekinitev klica te seje, zajeta ob zahtevi (kot T2b); polje naKonecPogovora je ob sprozitvi lahko ze od cakajocega klica
+        val prekini = synchronized(vhodniMutex) { prekiniTaKlic }
         Thread({
             runCatching { Thread.sleep(cakaj) }
             val sprozi = synchronized(vhodniMutex) { seja === s && koncajCaka.compareAndSet(true, false) }
-            if (sprozi) { casovniZapis("konec pogovora (Lina je klic prekinila)"); runCatching { naKonecPogovora?.invoke() } }
+            if (sprozi) { casovniZapis("konec pogovora (Lina je klic prekinila)"); runCatching { prekini?.invoke() } }
         }, "lina-konec-klica").start()
     }
     var naNapako: ((String) -> Unit)? = null
+
+    /**
+     * T2b: prekinitev klica, zajeta ob zacetku klica (pripraviKlic, nastaviIzhod) pod vhodniMutex. Aplikacija (LokalniKrmilnik)
+     * naKonecPogovora za naslednji klic prepise ze pred dvigom - branje polja ob sprozitvi bi prekinilo naslednji klic.
+     */
+    private var prekiniTaKlic: (() -> Unit)? = null
+    private var stKlica = 0L
+    /** T2c: klic je ze prekinjen, ker modela ni (brez poti ali 5 s) - zapis, napaka in HANGUP samo enkrat na klic. */
+    private var prekinjenBrezModela = false
+
+    /** Pod vhodniMutex: nov klic dobi svojo prekinitev in stanje »se ni prekinjen«. */
+    private fun zacniKlic() {
+        stKlica++
+        prekiniTaKlic = naKonecPogovora
+        prekinjenBrezModela = false
+    }
+
+    /** Pod vhodniMutex: prekinitev klica [st], ce je se tekoci in se ni bil prekinjen zaradi modela; sicer null. */
+    private fun prvaPrekinitevBrezModela(st: Long): (() -> Unit)? {
+        if (st != stKlica || prekinjenBrezModela) return null
+        prekinjenBrezModela = true
+        return prekiniTaKlic ?: {}
+    }
+
+    /** T2d: ali ima Live vsaj eno pot zunaj premora (izberi nima stranskih ucinkov). Brez poti Lina klica ne dvigne. */
+    fun imaPotLive(): Boolean = izbiraPoti.izberi() != null
 
     /** Naloga 93: prijava Google ni dala zetona (potek, preklic, brez omrezja); klic gre na drugo pot, uporabnik pa mora izvedeti. */
     var naNeuspehMozganov: (() -> Unit)? = null
@@ -172,6 +202,7 @@ class GeminiLiveOdjemalec(
             val r = synchronized(izhodMutex) { poskusi.incrementAndGet() } // zaprtje prejsnje seje ni napaka te poti
             // NALOGA-113d (CodeRabbit na 113c): zahteva za konec klica A ne sme preziveti do klica B - do nastaviIzhod `seja` se kaze na A
             koncajCaka.set(false)
+            zacniKlic()
             ws?.zapri(1000, "Nov klic")
             ws = null
             stanje = StanjePovezave.POVEZUJE
@@ -235,9 +266,10 @@ class GeminiLiveOdjemalec(
         if (isClosed.get() || zastarel()) return
         val pot = izbiraPoti.izberi()
         if (pot == null) {
-            synchronized(vhodniMutex) {
+            val prekini = synchronized(vhodniMutex) {
                 if (zastarel()) return
                 stanje = StanjePovezave.ZAPRT
+                prvaPrekinitevBrezModela(stKlica) ?: return
             }
             dnevnik.dodaj(si.safeer.lina.samostojna.ZapisKlica(
                 id = sistemskiId(),
@@ -249,9 +281,9 @@ class GeminiLiveOdjemalec(
             ))
             // ni poti: koncaj klic, sicer vsak okvir zvoka ponovi poskus in zapis
             naNapako?.invoke("Ni na voljo nobena pot")
-            konecKlica()
+            zapriSejo()
             // T2: konecKlica zapre samo sejo z modelom; brez prekinitve klica klicatelj ostane na zvezi v tisini
-            runCatching { naKonecPogovora?.invoke() }
+            runCatching { prekini() }
             return
         }
 
@@ -683,7 +715,7 @@ class GeminiLiveOdjemalec(
         var needsConnect = false
         var rod = 0L
         var isReady = false
-        synchronized(vhodniMutex) {
+        val st = synchronized(vhodniMutex) {
             if (stanje == StanjePovezave.ZAPRT) {
                 stanje = StanjePovezave.POVEZUJE
                 needsConnect = true
@@ -697,8 +729,9 @@ class GeminiLiveOdjemalec(
                 }
                 vhodnaVrsta.addLast(okvirCist)
             }
+            stKlica
         }
-        
+
         if (needsConnect) {
             poskusiPovezavo(pricakovan = rod)
         }
@@ -709,6 +742,8 @@ class GeminiLiveOdjemalec(
         }
         
         if (stanje != StanjePovezave.PRIPRAVLJEN && startTimeMs > 0 && System.currentTimeMillis() - startTimeMs > 5000) {
+            // T2a: kot veja brez poti - klic se tudi prekine (samo klic te seje, enkrat)
+            val prekini = synchronized(vhodniMutex) { prvaPrekinitevBrezModela(st) } ?: return
             dnevnik.dodaj(si.safeer.lina.samostojna.ZapisKlica(
                 id = sistemskiId(),
                 casZacetka = System.currentTimeMillis(),
@@ -719,11 +754,16 @@ class GeminiLiveOdjemalec(
             ))
             naNapako?.invoke("Model se ni odzval v 5 s")
             konecKlica()
+            runCatching { prekini() }
+            return
         }
 
-        // Timeout 10 min
-        if (startTimeMs > 0 && System.currentTimeMillis() - startTimeMs > 600000) {
+        // Rok klica (10 min): seja se zapre in klic prekine, enkrat (kot T2a)
+        if (startTimeMs > 0 && System.currentTimeMillis() - startTimeMs > najdaljsiKlicMs) {
+            val prekini = synchronized(vhodniMutex) { prvaPrekinitevBrezModela(st) } ?: return
+            casovniZapis("rok klica, Lina je klic prekinila")
             konecKlica()
+            runCatching { prekini() }
         }
     }
 
@@ -746,10 +786,13 @@ class GeminiLiveOdjemalec(
         // Prehod to pokliče ob vsaki novi medijski povezavi = začetek novega klica:
         // odjemalec se zato vrne v izhodiščno stanje in ga je mogoče uporabiti znova.
         // Sveza predpripravljena seja (pripraviKlic ob dvigu) se ohrani; sicer izhodiscno stanje kot prej.
-        val ohrani = synchronized(vhodniMutex) {
-            val sveza = predpripravaOd > 0L && System.currentTimeMillis() - predpripravaOd < PREDPRIPRAVA_VELJA_MS &&
-                stanje != StanjePovezave.ZAPRT && !isClosed.get()
+        val (ohrani, zePrekinjen) = synchronized(vhodniMutex) {
+            val istiKlic = predpripravaOd > 0L && System.currentTimeMillis() - predpripravaOd < PREDPRIPRAVA_VELJA_MS
+            val sveza = istiKlic && stanje != StanjePovezave.ZAPRT && !isClosed.get()
+            // T2c: klic, ki ga je pripraviKlic ze prekinil (ni modela), ostane zaprt - prvi okvir ne sme ponoviti zapisa in HANGUP
+            val zePrekinjen = istiKlic && prekinjenBrezModela
             predpripravaOd = 0L
+            if (!istiKlic) zacniKlic()
             if (!sveza) {
                 synchronized(izhodMutex) { poskusi.incrementAndGet() } // NALOGA-113: namerno zaprtje stare seje ni napaka poti in ne odpre nove
                 ws?.zapri(1000, "Nov klic")
@@ -758,18 +801,19 @@ class GeminiLiveOdjemalec(
                 vhodnaVrsta.clear()
                 startTimeMs = 0L
                 nepopolnOkvir = ByteArray(0)
-                isClosed.set(false)
+                isClosed.set(zePrekinjen)
                 uvodPoslan = false
-            prviZvokLine = false
+                prviZvokLine = false
                 uvodDo = 0L
             }
-            sveza
+            sveza to zePrekinjen
         }
         // Klic, ki je ostal odprt (brez konecKlica), se zapise, preden se zacne nov.
         zakljuciKlic()
         slovoKonec = false
         koncajCaka.set(false)
-        seja = SejaKlica(System.currentTimeMillis(), stevilkaNaslednjegaKlica)
+        // T2c: prekinjen klic brez modela nima seje (konecKlica je ze bil); sicer bi visela do naslednjega klica
+        seja = if (zePrekinjen) null else SejaKlica(System.currentTimeMillis(), stevilkaNaslednjegaKlica)
         filterKlicatelja = FiltrKlicatelja()
         synchronized(izhodMutex) {
             if (!ohrani) predpomnjenIzhod.clear()
@@ -784,7 +828,14 @@ class GeminiLiveOdjemalec(
         // Pusti pocisti() samo za izhodno vrsto, nobenega sporocila modelu.
     }
 
+    /** Konec klica s strani aplikacije: predpriprava tega klica ne velja vec, naslednji klic prek nastaviIzhod ni »ze prekinjen« (T2c). */
     override fun konecKlica() {
+        synchronized(vhodniMutex) { predpripravaOd = 0L }
+        zapriSejo()
+    }
+
+    /** Zapre sejo z modelom in zapise klic; notranja zaprtja (brez poti) predpripravo ohranijo, da nastaviIzhod ve, da je klic prekinjen. */
+    private fun zapriSejo() {
         if (!isClosed.getAndSet(true)) {
             nepopolnOkvir = ByteArray(0)
             synchronized(vhodniMutex) {

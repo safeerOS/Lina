@@ -23,8 +23,9 @@ import java.security.cert.X509Certificate
 object LokalniPrehodUpravljalnik {
     /** Volatile: tece() bere tudi nit vrstice stanja (NALOGA-98c), pise pa sinhronizirani start/ustavi. */
     @Volatile var prehod: LokalniPrehod? = null
-    var most: si.safeer.lina.samostojna.prehod.ZvocniMost? = null
+    @Volatile var most: si.safeer.lina.samostojna.live.PreklopniMost? = null
     @Volatile var gemini: GeminiLiveOdjemalec? = null
+    @Volatile var openai: si.safeer.lina.samostojna.live.OpenAiRealtimeOdjemalec? = null
 
     fun tece(): Boolean = prehod?.getPort()?.let { it > 0 } ?: false
 
@@ -105,7 +106,6 @@ object LokalniPrehodUpravljalnik {
                 manager.notify(7005, notification)
             }
         }
-        most = zvocniMost
         gemini = zvocniMost
         // Zapis klica: ob koncu klica gre v datoteko v mapi uporabnika (z ozadne niti; neuspeh zapisa ne izgubi zapisa v dnevniku).
         zvocniMost.naKlicZakljucen = { zapis ->
@@ -115,8 +115,23 @@ object LokalniPrehodUpravljalnik {
                 si.safeer.lina.asistent.SinhronizacijaZLino.zazeni(context, takoj = true)
             }, "klic-izvoz").start()
         }
+        // Rezervna glasovna pot (lastnik 8. 12. 2026): samo kljuc ponudnika OpenAI, nikoli kljuc asistentke ali OpenRouter.
+        openai = si.safeer.lina.samostojna.live.OpenAiRealtimeOdjemalec(
+            kljuc = SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.OPENAI),
+            dnevnik = dnevnik,
+            wsFabrika = OkHttpWsFabrika(),
+            imeUporabnika = { si.safeer.lina.asistent.ImeUporabnika.preberi(context) },
+            imeIzImenika = { st -> si.safeer.lina.ContactSearch(context).nameOf(st) },
+            zaupanKlicatelj = { st -> si.safeer.lina.protocol.TakeoverPolicy.onAllowlist(st, si.safeer.lina.config.LinaSettingsStore(context).load().allowlist) },
+            imeSamoZnanim = { si.safeer.lina.asistent.ImeUporabnika.samoZnanim(context) },
+        ).apply {
+            naNapako = zvocniMost.naNapako
+            naKlicZakljucen = zvocniMost.naKlicZakljucen
+        }
+        val preklopni = si.safeer.lina.samostojna.live.PreklopniMost(zvocniMost)
+        most = preklopni
 
-        val novPrehod = LokalniPrehod(sslContext, zeton, zvocniMost)
+        val novPrehod = LokalniPrehod(sslContext, zeton, preklopni)
         novPrehod.start()
         prehod = novPrehod
     }

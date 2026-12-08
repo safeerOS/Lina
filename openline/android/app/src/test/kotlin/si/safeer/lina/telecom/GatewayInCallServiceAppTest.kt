@@ -1,10 +1,33 @@
 package si.safeer.lina.telecom
 
+import si.safeer.lina.protocol.PotPrevzema
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
+/** onRingTimeout: izbira poti prevzema (SamostojnaPripravljenost.potPrevzema). Prej je bil tu prazen preizkus brez preverb. */
 class GatewayInCallServiceAppTest {
     @Test
-    fun `onRingTimeout test`() {
-        // ...
+    fun `T2d med premorom obeh poti Live Lina klica ne dvigne, telefon zvoni uporabniku`() {
+        // prej: samostojno je bilo izbrano samo po kljucu, klic se je dvignil in takoj prekinil
+        assertEquals(PotPrevzema.NI, SamostojnaPripravljenost.potPrevzema(racunalnik = false, samostojnaPripravljena = true, potLive = false))
+    }
+
+    @Test
+    fun `T2d racunalnik ima prednost, samostojno samo s pripravljenostjo in potjo Live`() {
+        assertEquals(PotPrevzema.RACUNALNIK, SamostojnaPripravljenost.potPrevzema(racunalnik = true, samostojnaPripravljena = true, potLive = false))
+        assertEquals(PotPrevzema.SAMOSTOJNO, SamostojnaPripravljenost.potPrevzema(racunalnik = false, samostojnaPripravljena = true, potLive = true))
+        assertEquals(PotPrevzema.NI, SamostojnaPripravljenost.potPrevzema(racunalnik = false, samostojnaPripravljena = false, potLive = true))
+    }
+
+    @Test
+    fun `zapis neprevzetega klica med premorom modela pove resnico, ne »samostojni nacin ni pripravljen«`() {
+        val ni = si.safeer.lina.protocol.RingTimeoutGate.NI_POTI
+        val nedosegljiv = "model nedosegljiv"
+        // prej je bil zapis vedno NI_POTI
+        assertEquals(nedosegljiv, SamostojnaPripravljenost.razlogNeprevzema(ni, racunalnik = false, samostojnaPripravljena = true, potLive = false, modelNedosegljiv = nedosegljiv))
+        assertEquals(ni, SamostojnaPripravljenost.razlogNeprevzema(ni, racunalnik = false, samostojnaPripravljena = false, potLive = false, modelNedosegljiv = nedosegljiv))
+        val pomocnik = si.safeer.lina.protocol.RingTimeoutGate.NI_POMOCNIKA
+        assertEquals(pomocnik, SamostojnaPripravljenost.razlogNeprevzema(pomocnik, racunalnik = false, samostojnaPripravljena = true, potLive = false, modelNedosegljiv = nedosegljiv))
+        assertEquals(null, SamostojnaPripravljenost.razlogNeprevzema(null, racunalnik = false, samostojnaPripravljena = true, potLive = true, modelNedosegljiv = nedosegljiv))
     }
 }

@@ -6,14 +6,42 @@ import si.safeer.lina.samostojna.Ponudnik
 
 object SamostojnaPripravljenost {
     /**
-     * NALOGA-95: tajnica na telefonu (Gemini Live) dela s prijavo Google (Vertex) ALI s kljucem Gemini, ne glede na aktivnega ponudnika
-     * asistentke; kljuc drugega ponudnika (Claude, OpenAI ...) za klic ne zadostuje.
+     * NALOGA-95: tajnica na telefonu dela s prijavo Google (Vertex) ALI s kljucem Gemini, ne glede na aktivnega ponudnika asistentke.
+     * Lastnik 8. 12. 2026 (»ce ima uporabnik vnesen drugi api lahko uporabi model drugega api«): tudi s kljucem ponudnika OpenAI
+     * (OpenAI Realtime). Kljuc Claude, Grok ali OpenRouter za klic ne zadostuje.
      */
-    fun imaNastavljenKljuc(context: Context): Boolean {
+    fun imaNastavljenKljuc(context: Context): Boolean = imaKljucGemini(context) || imaKljucOpenAi(context)
+
+    fun imaKljucGemini(context: Context): Boolean {
         val gemini = SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.GEMINI).preberi()?.izpostavi()
         if (gemini != null && si.safeer.lina.samostojna.live.jeKljucGoogleApi(gemini)) return true
         return SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.VERTEX).preberi() != null
     }
+
+    fun imaKljucOpenAi(context: Context): Boolean =
+        !SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.OPENAI).preberi()?.izpostavi().isNullOrBlank()
+
+    /** Glasovna pot za ta klic: Gemini (kljuc in pot zunaj premora) -> OpenAI Realtime (kljuc in pot zunaj premora) -> null (Lina ne dvigne). */
+    fun glasovnaPot(context: Context): si.safeer.lina.samostojna.live.GlasovnaPot? = si.safeer.lina.samostojna.live.izberiGlasovnoPot(
+        gemini = runCatching { imaKljucGemini(context) && LokalniPrehodUpravljalnik.gemini?.imaPotLive() == true }.getOrDefault(false),
+        // imaPot() bere isto shrambo OPENAI in vrne false med premorom po zavrnjeni seji
+        openAi = runCatching { LokalniPrehodUpravljalnik.openai?.imaPot() == true }.getOrDefault(false),
+    )
+
+    /**
+     * T2d (lastnik: »Naj zvoni«): racunalnik ima prednost; samostojno samo, ce ima Live pot zunaj premora (IzbiraPotiLive).
+     * Sicer NI: Lina klica ne dvigne, telefon zvoni uporabniku. jePripravljena ostane brez premora (usmerja zvok ze dvignjenega klica).
+     */
+    fun potPrevzema(racunalnik: Boolean, samostojnaPripravljena: Boolean, potLive: Boolean): si.safeer.lina.protocol.PotPrevzema = when {
+        racunalnik -> si.safeer.lina.protocol.PotPrevzema.RACUNALNIK
+        samostojnaPripravljena && potLive -> si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO
+        else -> si.safeer.lina.protocol.PotPrevzema.NI
+    }
+
+    /** Razlog za zapis neprevzetega klica: med premorom modela NI_POTI (»samostojni nacin ni pripravljen«) ne drzi, zato [modelNedosegljiv]. */
+    fun razlogNeprevzema(razlog: String?, racunalnik: Boolean, samostojnaPripravljena: Boolean, potLive: Boolean, modelNedosegljiv: String): String? =
+        if (razlog == si.safeer.lina.protocol.RingTimeoutGate.NI_POTI && !racunalnik && samostojnaPripravljena && !potLive) modelNedosegljiv
+        else razlog
 
     fun jePripravljena(context: Context): Boolean {
         if (!si.safeer.lina.telecom.LokalniPrehodUpravljalnik.tece()) return false

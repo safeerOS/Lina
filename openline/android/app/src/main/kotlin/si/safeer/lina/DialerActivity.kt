@@ -1667,7 +1667,14 @@ class DialerActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        if (requestCode == REQUEST_CALL_PHONE && granted) pendingPermissionNumber?.let(::dialLocally)
+        if (requestCode == REQUEST_CALL_PHONE) {
+            val number = pendingPermissionNumber
+            when (PermissionDenial.callAfterResult(number, grantResults)) {
+                PermissionDenial.Klic.KLICI -> number?.let(::dialLocally)
+                PermissionDenial.Klic.SISTEMSKI_KLICALNIK -> number?.let(::odpriSistemskiKlicalnik)
+                PermissionDenial.Klic.NIC -> Unit
+            }
+        }
         if (requestCode == REQUEST_CONTACTS) refreshContactSearch()
         if (requestCode == si.safeer.lina.asistent.LinaPogovorPogled.KODA_MIKROFON && ::samostojniPogled.isInitialized) samostojniPogled.poDovoljenjuMikrofona(granted)
         if (requestCode == REQUEST_NOTIFICATIONS && granted) startAudioSetup()
@@ -1878,6 +1885,18 @@ class DialerActivity : Activity() {
         controller.placeLocalCall("call_${UUID.randomUUID()}", number) { result ->
             if (!result.ok) runOnUiThread { toast(textFor(result.error)) }
         }
+    }
+
+    /**
+     * CALL_PHONE zavrnjen: klic (tudi 112) se ne opusti tiho. ACTION_DIAL ne zahteva dovoljenja; izrecno sistemski klicalnik, ker je Lina
+     * lahko sama privzeti klicalnik in bi implicitni intent stevilko samo vpisal nazaj v Lino. Ce ga ni, uporabnik izve, kaj manjka.
+     */
+    private fun odpriSistemskiKlicalnik(number: String) {
+        val sistemski = runCatching { getSystemService(android.telecom.TelecomManager::class.java).systemDialerPackage }.getOrNull()
+        val odprt = sistemski != null && sistemski != packageName && runCatching {
+            startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)).setPackage(sistemski))
+        }.isSuccess
+        if (!odprt) toast(getString(R.string.call_phone_permission_missing))
     }
 
     private fun scanPairingQr() {

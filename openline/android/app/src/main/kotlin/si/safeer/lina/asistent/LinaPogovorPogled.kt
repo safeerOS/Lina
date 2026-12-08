@@ -290,7 +290,7 @@ class LinaPogovorPogled(
      */
     private var napakaZaPonovitev: Triple<String, String, List<si.safeer.lina.samostojna.Priponka>>? = null
     /** T11: vrstici neuspele prosnje in njene napake (po istovetnosti); gumb in odstranitev veljata zanju, ne za zadnji vrstici pogovora. */
-    private var vrsticiZaPonovitev: Pair<Pair<Boolean, String>, Pair<Boolean, String>>? = null
+    private val vrsticiZaPonovitev = VrsticiPonovitve()
     /** Dodatek (npr. blok »Za klic nazaj«) neuspele prosnje: ob ponovitvi se pripne enako kot prvic. */
     private var dodatekZaPonovitev: String = ""
     /** Neuspela prosnja je bila nezaupana (N2): ponovitev jo poslje enako oznaceno. */
@@ -328,7 +328,7 @@ class LinaPogovorPogled(
         if (caka) return
         napakaZaPonovitev = null
         // Odstrani neuspelo prosnjo in napako; poslje se znova enako (tudi priponke). Obvestilo racunalnika, ki je prislo vmes, ostane.
-        vrsticiZaPonovitev?.let { (prosnja, napaka) -> PonovitevPogovora.odstraniNeuspelo(sporocila, prosnja, napaka) }
+        vrsticiZaPonovitev.odstrani(sporocila)
         posljiBesedilo(prikaz, vnos, binarne, dodatek = dodatekZaPonovitev, nezaupano = nezaupanoZaPonovitev)
     }
 
@@ -368,7 +368,7 @@ class LinaPogovorPogled(
                 if (besedilo in lokalniRezultati) vrstica.addView(dejanje(a.getString(R.string.docs_chat_send)) {
                     if (!caka) a.getString(R.string.docs_chat_send_prefix).let { posljiBesedilo(it + "\n\n" + besedilo, it + "\n\n" + besedilo, nezaupano = true) }
                 })
-                if (napakaZaPonovitev != null && par === vrsticiZaPonovitev?.second) {
+                if (vrsticiZaPonovitev.imaGumb(par, ponovitevMogoca = napakaZaPonovitev != null)) {
                     vrstica.addView(dejanje(a.getString(R.string.chat_retry)) { ponovi() })
                 }
                 klepetDnevnik.addView(vrstica)
@@ -923,7 +923,7 @@ class LinaPogovorPogled(
                 }
                 val vrstica = true to besedilo
                 sporocila += vrstica
-                if (odgovor is Odgovor.Napaka) { napakaZaPonovitev = Triple(prikaz, vnos, binarne); vrsticiZaPonovitev = prosnja to vrstica; dodatekZaPonovitev = dodatek; nezaupanoZaPonovitev = nezaupano }
+                if (odgovor is Odgovor.Napaka) { napakaZaPonovitev = Triple(prikaz, vnos, binarne); vrsticiZaPonovitev.zapomni(prosnja, vrstica); dodatekZaPonovitev = dodatek; nezaupanoZaPonovitev = nezaupano }
                 if (odgovor !is Odgovor.Napaka) runCatching {
                     val trajen = PogovorSkupni.dobi(a)
                     trajen.dodaj("lastnik", prikaz)

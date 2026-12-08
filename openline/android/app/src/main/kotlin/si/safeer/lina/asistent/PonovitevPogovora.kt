@@ -9,3 +9,18 @@ internal object PonovitevPogovora {
         sporocila.removeAll { it === prosnja || it === napaka }
     }
 }
+
+/** T11: vezava v LinaPogovorPogled (gumb in odstranitev) - vrstici zadnje neuspele prosnje, izlocena zaradi preizkusa brez Androida. */
+internal class VrsticiPonovitve {
+    private var vrstici: Pair<Pair<Boolean, String>, Pair<Boolean, String>>? = null
+
+    fun zapomni(prosnja: Pair<Boolean, String>, napaka: Pair<Boolean, String>) { vrstici = prosnja to napaka }
+
+    /** Gumb samo pod vrstico napake neuspele prosnje, dokler je ponovitev mogoca (ne pod enakim besedilom ali zadnjo vrstico). */
+    fun imaGumb(vrstica: Pair<Boolean, String>, ponovitevMogoca: Boolean): Boolean = ponovitevMogoca && vrstica === vrstici?.second
+
+    fun odstrani(sporocila: MutableList<Pair<Boolean, String>>) {
+        vrstici?.let { (prosnja, napaka) -> PonovitevPogovora.odstraniNeuspelo(sporocila, prosnja, napaka) }
+        vrstici = null
+    }
+}

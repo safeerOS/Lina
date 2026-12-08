@@ -171,6 +171,7 @@
     <string name="telecom_action_failed">The phone didn\'t do that.</string>
     <string name="telecom_permission_denied">The phone blocked that.</string>
     <string name="call_phone_permission_missing">Allow phone calls for Lina.</string>
+    <string name="call_not_taken_model_unavailable">Lina did not take the call: the voice model is currently unreachable, so calls ring on your phone.</string>
     <string name="call_controlled_locally">This call is on the handset.</string>
     <string name="call_not_found">That call is already gone.</string>
     <string name="call_not_taken_over">Lina doesn\'t have this call.</string>

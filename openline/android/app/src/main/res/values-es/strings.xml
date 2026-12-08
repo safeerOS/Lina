@@ -172,6 +172,7 @@
     <string name="telecom_action_failed">El teléfono no ha hecho eso.</string>
     <string name="telecom_permission_denied">El teléfono lo ha bloqueado.</string>
     <string name="call_phone_permission_missing">Permita que Lina haga llamadas telefónicas.</string>
+    <string name="call_not_taken_model_unavailable">Lina no atendió la llamada: el modelo de voz no está disponible en este momento; las llamadas suenan en su teléfono.</string>
     <string name="call_controlled_locally">Esta llamada está en el auricular.</string>
     <string name="call_not_found">Esa llamada ya no existe.</string>
     <string name="call_not_taken_over">Lina no tiene esta llamada.</string>

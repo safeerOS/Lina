@@ -21,4 +21,16 @@ object PermissionDenial {
 
     fun deniedForever(granted: Boolean, recordedDenial: Boolean, showRationale: Boolean): Boolean =
         !granted && recordedDenial && !showRationale
+
+    enum class Klic { KLICI, SISTEMSKI_KLICALNIK, NIC }
+
+    /**
+     * Izid prosnje za CALL_PHONE za cakajoco stevilko. Zavrnitev, trajna zavrnitev (izid brez okna) ali preklic (prazen izid) klica ne
+     * opusti tiho (tudi 112): stevilka gre sistemskemu klicalniku z ACTION_DIAL, ki dovoljenja ne zahteva.
+     */
+    fun callAfterResult(number: String?, grantResults: IntArray): Klic = when {
+        number.isNullOrBlank() -> Klic.NIC
+        grantResults.firstOrNull() == GRANTED -> Klic.KLICI
+        else -> Klic.SISTEMSKI_KLICALNIK
+    }
 }

@@ -454,6 +454,172 @@ class GeminiLiveOdjemalecTest {
         assertEquals(1, konci.get(), "klic se prekine (HANGUP), ne samo seja z modelom")
     }
 
+    private fun odjemalecBrezPoti(naVoljo: (PotLive) -> Boolean, dn: DnevnikKlicev = dnevnik) = GeminiLiveOdjemalec(
+        apiKljuc = object : ShranjevalnikKljuca {
+            override fun shrani(k: KljucGemini) {}
+            override fun preberi(): KljucGemini? = null
+            override fun izbrisi() {}
+        },
+        googleZeton = GoogleZeton { "z" },
+        projekt = { "p" },
+        dnevnik = dn,
+        izbiraPoti = IzbiraPotiLive(naVoljo = naVoljo),
+        wsFabrika = LaznaFabrika()
+    )
+
+    private fun pocakaj(pogoj: () -> Boolean) {
+        val rok = System.currentTimeMillis() + 3000
+        while (!pogoj() && System.currentTimeMillis() < rok) Thread.sleep(20)
+    }
+
+    @Test
+    fun `T2d imaPotLive - po napaki obeh poti premor, po premoru pot spet na voljo`() {
+        var zdaj = 1000L
+        val izbira = IzbiraPotiLive(naVoljo = { true }, ura = { zdaj })
+        val odj = GeminiLiveOdjemalec(
+            apiKljuc = object : ShranjevalnikKljuca {
+                override fun shrani(k: KljucGemini) {}
+                override fun preberi(): KljucGemini? = null
+                override fun izbrisi() {}
+            },
+            googleZeton = GoogleZeton { "z" }, projekt = { "p" }, dnevnik = dnevnik, izbiraPoti = izbira, wsFabrika = LaznaFabrika()
+        )
+        assertTrue(odj.imaPotLive())
+        izbira.neuspeh(PotLive.VERTEX)
+        assertTrue(odj.imaPotLive(), "druga pot je se na voljo")
+        izbira.neuspeh(PotLive.API_KLJUC)
+        assertEquals(false, odj.imaPotLive(), "obe poti v premoru: Lina klica ne dvigne")
+        zdaj += IzbiraPotiLive.ZACETNI_PREMOR_S
+        assertTrue(odj.imaPotLive())
+    }
+
+    @Test
+    fun `T2a nadzornik 5 s klic tudi prekine, ne zapre samo seje z modelom`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        val konci = AtomicInteger(0)
+        val napake = java.util.Collections.synchronizedList(mutableListOf<String>())
+        odj.naKonecPogovora = { konci.incrementAndGet() }
+        odj.naNapako = { napake.add(it) }
+        odj.nastaviIzhod { }
+        odj.vKlic(ByteArray(640)) // odpre sejo, setupComplete ne pride
+        assertEquals(1, f.odprtij)
+        Thread.sleep(5200)
+        repeat(3) { odj.vKlic(ByteArray(640)) }
+        assertEquals(listOf("Model se ni odzval v 5 s"), napake.toList())
+        assertEquals(1, konci.get(), "klicatelj ne ostane na zvezi v tisini")
+    }
+
+    @Test
+    fun `T2b prekinitev brez poti velja samo klicu te seje, ne naslednjemu`() {
+        val vIzbiri = java.util.concurrent.CountDownLatch(1)
+        val spusti = java.util.concurrent.CountDownLatch(1)
+        val odj = odjemalecBrezPoti({ vIzbiri.countDown(); spusti.await(3, java.util.concurrent.TimeUnit.SECONDS); false })
+        val konciA = AtomicInteger(0)
+        val konciB = AtomicInteger(0)
+        odj.naKonecPogovora = { konciA.incrementAndGet() }
+        odj.pripraviKlic()
+        assertTrue(vIzbiri.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        // LokalniKrmilnik.emitCallAdded naslednjega klica prepise polje pred dvigom, med tem je klic A se v izbiri poti
+        odj.naKonecPogovora = { konciB.incrementAndGet() }
+        spusti.countDown()
+        pocakaj { konciA.get() + konciB.get() > 0 }
+        Thread.sleep(100)
+        assertEquals(1, konciA.get(), "prekine se klic A")
+        assertEquals(0, konciB.get(), "HANGUP ne sme dobiti naslednji klic")
+    }
+
+    @Test
+    fun `T2c klic brez poti se sprozi enkrat na sejo, tudi ko zvocna pot pride po prekinitvi`() {
+        val dn = DnevnikKlicev(si.safeer.lina.samostojna.PomnilniskaShramba())
+        val odj = odjemalecBrezPoti({ false }, dn)
+        val konci = AtomicInteger(0)
+        val napake = java.util.Collections.synchronizedList(mutableListOf<String>())
+        odj.naKonecPogovora = { konci.incrementAndGet() }
+        odj.naNapako = { napake.add(it) }
+        odj.stevilkaNaslednjegaKlica = "040123456"
+        odj.pripraviKlic()
+        pocakaj { konci.get() > 0 }
+        // klic je ze prekinjen, Android pa medijsko povezavo vseeno vzpostavi (zvocna pot in prvi okvirji)
+        odj.nastaviIzhod { }
+        repeat(3) { odj.vKlic(ByteArray(640)) }
+        Thread.sleep(200)
+        odj.konecKlica()
+        assertEquals(1, konci.get(), "en HANGUP na klic")
+        assertEquals(listOf("Ni na voljo nobena pot"), napake.toList())
+        // seja z modelom se ni zacela: en sistemski zapis, brez visece seje, ki bi se zapisala sele ob naslednjem klicu
+        assertEquals(listOf("Ni na voljo nobena pot za povezavo."), dn.seznamPoDatumu().map { it.povzetek })
+        odj.nastaviIzhod { }
+        assertEquals(1, dn.seznamPoDatumu().size, "naslednji klic ne zapise visece seje prejsnjega")
+    }
+
+    @Test
+    fun `koncaj_klic prekine klic te seje, tudi ce aplikacija vmes nastavi prekinitev za naslednji klic`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        val konciA = AtomicInteger(0)
+        val konciB = AtomicInteger(0)
+        odj.naKonecPogovora = { konciA.incrementAndGet() }
+        odj.pripraviKlic(); Thread.sleep(300)
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        odj.nastaviIzhod { }
+        f.poslusalec!!.onText("""{"toolCall":{"functionCalls":[{"id":"k1","name":"koncaj_klic","args":{}}]}}""")
+        // cakajoci klic B zvoni: LokalniKrmilnik.emitCallAdded prepise polje, preden se varnostni rok izteče
+        odj.naKonecPogovora = { konciB.incrementAndGet() }
+        Thread.sleep(GeminiLiveOdjemalec.KONEC_VARNOSTNI_ROK_MS + 600)
+        assertEquals(1, konciA.get(), "prekine se klic, ki je poklical koncaj_klic")
+        assertEquals(0, konciB.get(), "HANGUP ne sme dobiti drugi klic")
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `rok klica prekine klic enkrat, ne zapre samo seje z modelom`() {
+        val f = LaznaFabrika()
+        val odj = GeminiLiveOdjemalec(
+            apiKljuc = object : ShranjevalnikKljuca {
+                override fun shrani(k: KljucGemini) {}
+                override fun preberi(): KljucGemini? = null
+                override fun izbrisi() {}
+            },
+            googleZeton = GoogleZeton { "z" }, projekt = { "p" }, dnevnik = dnevnik,
+            izbiraPoti = IzbiraPotiLive(naVoljo = { it == PotLive.VERTEX }), wsFabrika = f, najdaljsiKlicMs = 300L
+        )
+        val konci = AtomicInteger(0)
+        odj.naKonecPogovora = { konci.incrementAndGet() }
+        odj.pripraviKlic(); Thread.sleep(300)
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        odj.nastaviIzhod { }
+        Thread.sleep(400)
+        repeat(3) { odj.vKlic(ByteArray(640)) }
+        assertEquals(1, konci.get(), "po roku se klic prekine, klicatelj ne ostane v tisini")
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `T2c naslednji klic brez predpriprave po prekinjenem klicu ni zaprt`() {
+        val dostopna = AtomicBoolean(false)
+        val f = LaznaFabrika()
+        val odj = GeminiLiveOdjemalec(
+            apiKljuc = object : ShranjevalnikKljuca {
+                override fun shrani(k: KljucGemini) {}
+                override fun preberi(): KljucGemini? = null
+                override fun izbrisi() {}
+            },
+            googleZeton = GoogleZeton { "z" }, projekt = { "p" }, dnevnik = dnevnik,
+            izbiraPoti = IzbiraPotiLive(naVoljo = { dostopna.get() && it == PotLive.VERTEX }), wsFabrika = f
+        )
+        val konci = AtomicInteger(0)
+        odj.naKonecPogovora = { konci.incrementAndGet() }
+        odj.pripraviKlic()
+        pocakaj { konci.get() > 0 }
+        odj.konecKlica() // klic A odstranjen (emitCallRemoved), se v 30 s predpriprave
+        dostopna.set(true)
+        odj.nastaviIzhod { } // klic B samo prek zvocne poti
+        odj.vKlic(ByteArray(640))
+        assertEquals(1, f.odprtij, "klic B odpre sejo z modelom, ne ostane tiho zaprt")
+        odj.konecKlica()
+    }
+
     // Lastnik 22. 11. 2026: »ko se Lina poslovi, naj tudi prekine pogovor«.
     @Test
     fun `orodje koncaj_klic prekine klic po koncu obrata, brez orodja klica ne prekine`() {
