@@ -18,4 +18,16 @@ class GatewayInCallServiceAppTest {
         assertEquals(PotPrevzema.SAMOSTOJNO, SamostojnaPripravljenost.potPrevzema(racunalnik = false, samostojnaPripravljena = true, potLive = true))
         assertEquals(PotPrevzema.NI, SamostojnaPripravljenost.potPrevzema(racunalnik = false, samostojnaPripravljena = false, potLive = true))
     }
+
+    @Test
+    fun `zapis neprevzetega klica med premorom modela pove resnico, ne »samostojni nacin ni pripravljen«`() {
+        val ni = si.safeer.lina.protocol.RingTimeoutGate.NI_POTI
+        val nedosegljiv = "model nedosegljiv"
+        // prej je bil zapis vedno NI_POTI
+        assertEquals(nedosegljiv, SamostojnaPripravljenost.razlogNeprevzema(ni, racunalnik = false, samostojnaPripravljena = true, potLive = false, modelNedosegljiv = nedosegljiv))
+        assertEquals(ni, SamostojnaPripravljenost.razlogNeprevzema(ni, racunalnik = false, samostojnaPripravljena = false, potLive = false, modelNedosegljiv = nedosegljiv))
+        val pomocnik = si.safeer.lina.protocol.RingTimeoutGate.NI_POMOCNIKA
+        assertEquals(pomocnik, SamostojnaPripravljenost.razlogNeprevzema(pomocnik, racunalnik = false, samostojnaPripravljena = true, potLive = false, modelNedosegljiv = nedosegljiv))
+        assertEquals(null, SamostojnaPripravljenost.razlogNeprevzema(null, racunalnik = false, samostojnaPripravljena = true, potLive = true, modelNedosegljiv = nedosegljiv))
+    }
 }

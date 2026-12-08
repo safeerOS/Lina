@@ -172,6 +172,7 @@
     <string name="telecom_action_failed">Telefon tega ni naredil.</string>
     <string name="telecom_permission_denied">Telefon je to zavrnil.</string>
     <string name="call_phone_permission_missing">Lina potrebuje dovoljenje za klicanje.</string>
+    <string name="call_not_taken_model_unavailable">Lina klica ni prevzela: glasovni model trenutno ni dosegljiv, klici zvonijo tebi.</string>
     <string name="call_controlled_locally">Ta klic je na slušalki.</string>
     <string name="call_not_found">Tega klica ni več.</string>
     <string name="call_not_taken_over">Lina tega klica nima.</string>

@@ -172,6 +172,7 @@
     <string name="telecom_action_failed">Le téléphone n’a pas effectué cette action.</string>
     <string name="telecom_permission_denied">Le téléphone a bloqué cette action.</string>
     <string name="call_phone_permission_missing">Autorisez Lina à passer des appels téléphoniques.</string>
+    <string name="call_not_taken_model_unavailable">Lina n’a pas pris l’appel : le modèle vocal est momentanément injoignable, les appels sonnent chez vous.</string>
     <string name="call_controlled_locally">Cet appel est sur le combiné.</string>
     <string name="call_not_found">Cet appel n’existe plus.</string>
     <string name="call_not_taken_over">Lina n’a pas cet appel.</string>
