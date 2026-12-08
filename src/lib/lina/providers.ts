@@ -16,7 +16,7 @@ import { topliFetch } from "./povezave.server.ts";
 import { naslovKlica, OMNIROUTE_PRIVZETI_NASLOV, smePrekPrehoda, veljavenNaslovOmniroute, veljavenNaslovPrehoda, type PrehodNastavitve } from "./omniroute.ts";
 import { prehodZaKlic } from "./omniroute.server.ts";
 import { tujPoslusalec } from "./vrata-poslusalci.server.ts";
-import { lastniOdgovor, lastniZahtevek, NAJMANJ_ZETONOV_LASTNI, nedokoncanKonec, normirajNaslov } from "./lastni-streznik.ts";
+import { jeNaslovOpenAI, lastniOdgovor, lastniZahtevek, NAJMANJ_ZETONOV_LASTNI, nedokoncanKonec, normirajNaslov } from "./lastni-streznik.ts";
 import {
   pocistiPorabo,
   posnetekPorabe,
@@ -311,8 +311,8 @@ async function klicPrekPrehoda(input: ProviderCall): Promise<{ text: string; odr
       headers: { "content-type": "application/json", authorization: `Bearer ${prehod.kljuc}` },
       body: JSON.stringify({
         model: cleanModel(input.model, input.provider),
-        max_tokens: input.maxTokens ?? 32,
-        temperature: 0,
+        // N4: prehod z naslovom api.openai.com dobi enako obliko meje kot neposredni klic OpenAI
+        ...mejaInTemperatura(jeNaslovOpenAI(url) ? "openai" : "", input.maxTokens ?? 32, 0),
         messages: [...(input.system ? [{ role: "system", content: input.system }] : []), { role: "user", content: input.text.slice(0, mejaVhoda(input)) }],
         ...(jeOpenRouterPrehod(input, url) ? { provider: { data_collection: "deny" } } : {}),
       }),

@@ -86,6 +86,15 @@ export type LastniZahtevek = {
   najvecVhoda?: number;
 };
 
+/** Naslov kaze na OpenAI (api.openai.com), ne glede na to, ali gre klic neposredno, prek prehoda ali kot lasten streznik. */
+export const jeNaslovOpenAI = (naslov: string): boolean => {
+  try {
+    return new URL(naslov).hostname === "api.openai.com";
+  } catch {
+    return false;
+  }
+};
+
 /** Zahtevek za pogovor. Kljuc je neobvezen (lokalni streznik ga pogosto nima); gre samo v glavo Authorization, nikoli v naslov. */
 export function lastniZahtevek(vhod: LastniZahtevek): { url: string; init: RequestInit } {
   const izid = normirajNaslov(vhod.naslov);
@@ -106,7 +115,8 @@ export function lastniZahtevek(vhod: LastniZahtevek): { url: string; init: Reque
     init: {
       method: "POST",
       headers: glave,
-      body: JSON.stringify({ model: vhod.model, max_tokens: zetoni, messages: sporocila }),
+      // N4: api.openai.com zavrne opusceni max_tokens (novejsi modeli); drugi zdruzljivi strezniki ostanejo pri max_tokens
+      body: JSON.stringify({ model: vhod.model, [jeNaslovOpenAI(izid.naslov) ? "max_completion_tokens" : "max_tokens"]: zetoni, messages: sporocila }),
     },
   };
 }

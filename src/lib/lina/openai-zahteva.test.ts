@@ -152,6 +152,18 @@ describe("OpenAI od zahteve do odgovora (lažni fetch)", () => {
     assert.ok(!Object.hasOwn(lastniOdgovor(JSON.stringify(cel)), "odrezano"));
   });
 
+  it("N4: prehod in lasten strežnik z naslovom api.openai.com pošljeta max_completion_tokens, ne max_tokens in temperature", async () => {
+    const telesa = lazni({ choices: [{ message: { content: "Ok." }, finish_reason: "stop" }] });
+    const prek = { vklop: true, naslov: "https://api.openai.com/v1", klici: false, kljuc: "k-prehoda" };
+    const a = await callProvider({ provider: "openai", model: "gpt-6-luna", key: KLJUC, text: "x", vsebinaKlica: false, maxTokens: 60, prehod: prek });
+    const b = await callProvider({ provider: "custom", model: "gpt-6-luna", key: KLJUC, naslov: "https://api.openai.com/v1", text: "x", vsebinaKlica: false, maxTokens: 60 });
+    assert.deepEqual([a.ok, b.ok, telesa.length], [true, true, 2], JSON.stringify([a, b]));
+    for (const t of telesa) {
+      assert.ok(!Object.hasOwn(t, "max_tokens") && !Object.hasOwn(t, "temperature"), JSON.stringify(Object.keys(t)));
+      assert.ok(Number(t.max_completion_tokens) >= 1024, JSON.stringify(t));
+    }
+  });
+
   it("navaden klic z majhno mejo pošlje spodnjo mejo; prazen odgovor z length je napaka, ne prazen uspeh", async () => {
     const telesa = lazni({ choices: [{ message: { content: "" }, finish_reason: "length" }], usage: { prompt_tokens: 5, completion_tokens: 1024 } });
     const r = await callProvider({ provider: "openai", model: "gpt-6-luna", key: KLJUC, text: "x", maxTokens: 60 });
