@@ -314,6 +314,23 @@ describe("NVIDIA v orkestratorju (programiranje)", () => {
     assert.deepEqual(gostitelji(), ["api.openai.com"]);
   });
 
+  it("S6: ročno izbran pogovor na modelu OpenAI brez orodij: nadaljevanje po ponovnem zagonu ne obtiči na njem", async () => {
+    const { dir, token } = await nova();
+    await saveBrain({ provider: "grok", key: "xai-izmisljen-test-kljuc-0013" }, token, dir);
+    await saveBrain({ provider: "openai", model: "gpt-6.2-sol", key: "sk-izmisljen-test-kljuc-0013" }, token, dir);
+    await izberiModelPogovora({ provider: "openai", model: "gpt-6.2-sol" }, token, dir);
+    const orodja = [{ ime: "beri", opis: "Prebere datoteko.", parametri: { type: "object" as const, properties: {} } }];
+    const u = [{ vloga: "uporabnik" as const, besedilo: "Popravi a.ts" }];
+    // nov klicatelj modela (kot po ponovnem zagonu) dobi zgodovino z odgovorom asistenta: pripetega modela ni
+    const km = await klicModelaProgramiranja(dir);
+    zahteve = [];
+    for (let obrat = 0; obrat < 2; obrat++) {
+      const r = await km([...u, { vloga: "asistent", besedilo: "Berem." }, ...u], orodja, {});
+      assert.equal(r.ok, true, r.ok ? "" : r.sporocilo);
+    }
+    assert.deepEqual(gostitelji(), ["api.x.ai", "api.x.ai"]);
+  });
+
   it("CodeRabbit: cel krog klica orodja pri NVIDIA, OpenAI in Grok (definicija, izid prejšnjega klica, nov klic)", async () => {
     await nova();
     odgovor = { choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "call_n1", type: "function", function: { name: "beri", arguments: '{"pot":"src/a.ts"}' } }] }, finish_reason: "tool_calls" }] };

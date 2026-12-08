@@ -460,7 +460,9 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
     const nadaljevanje = sporocila.some((s) => s.vloga === "asistent");
     // Ob rucno izbranem ponudniku (npr. OmniRoute 503) orkestrator v prvem obratu samodejno preklopi na naslednji delujoc
     // dovoljeni ponudnik iz verige asistentke (npr. Vertex/Gemini ali OpenRouter), namesto da takoj pade na prvem 503.
-    if (!nadaljevanje && !izbrani) {
+    // S6: po ponovnem zagonu (nadaljevanje brez pripetega modela) bi rocno izbran model pogovora, ki orodij ne podpira, vrnil napako
+    // v vsakem obratu; tedaj velja ista izbira kandidatov kot v prvem obratu (model brez orodij odpade brez omrezja).
+    if (!izbrani && (!nadaljevanje || (orodja.length > 0 && openaiBrezOrodij(brain.provider, brain.model)))) {
       const { verigaAsistentke } = await import("./preklop-ponudnikov.server.ts");
       const vsi = await verigaAsistentke(dir, brain, { zaupno: true }).catch(() => [brain]);
       const kandidati = [brain, ...vsi.filter((k) => k.provider !== brain.provider || k.model !== brain.model)]
