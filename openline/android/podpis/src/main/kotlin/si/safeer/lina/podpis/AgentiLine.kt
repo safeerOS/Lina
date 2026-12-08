@@ -369,11 +369,16 @@ object AgentiLine {
     fun dolzinaVRedu(besedilo: String, mapa: String): Boolean =
         besedilo.length <= NAJVEC_BESEDILO && (jsonNiz(besedilo) + jsonNiz(mapa)).toByteArray(Charsets.UTF_8).size + 400 <= NAJVEC_TELO
 
-    /** Preklic dodeljene ali zamujene naloge; [podpisi] = Podpisnik.podpisiPreklicAgentNaloge. */
+    /**
+     * Eno merilo za gumb »Prekliči« in za [preklici] (S3/S4: gumb je kazal samo [PREKLICLJIVA], preklic pa je dovolil vec).
+     * Racunalnik preklice tudi cakajoco nalogo in tekoco nalogo agenta v ozadju (claude-naloge.server.ts preklici).
+     */
+    fun jePreklicljiva(n: NalogaAgenta): Boolean =
+        n.stanje in PREKLICLJIVA || n.stanje == "caka" || (n.stanje in setOf("tece", "zaganja") && n.agent == "grok-ozadje")
+
+    /** Preklic naloge, ki je [jePreklicljiva]; [podpisi] = Podpisnik.podpisiPreklicAgentNaloge. */
     fun preklici(pov: PovezavaZLino, posiljatelj: String, n: NalogaAgenta, cas: Long, enkratni: String, podpisi: (String, Long, String) -> String?): IzidAgentov {
-        // racunalnik preklice tudi tekoco nalogo agenta v ozadju (claude-naloge.server.ts preklici)
-        val preklicljiva = n.stanje in PREKLICLJIVA || n.stanje == "caka" || (n.stanje in setOf("tece", "zaganja") && n.agent == "grok-ozadje")
-        if (!preklicljiva || !ID.matches(n.id)) return IzidAgentov.Napaka(NapakaGradenj.NAPAKA)
+        if (!jePreklicljiva(n) || !ID.matches(n.id)) return IzidAgentov.Napaka(NapakaGradenj.NAPAKA)
         val podpis = podpisi(n.id, cas, enkratni) ?: return IzidAgentov.Napaka(NapakaGradenj.NAPAKA)
         val telo = buildJsonObject { put("posiljatelj", posiljatelj); put("id", n.id); put("cas", cas); put("enkratni", enkratni); put("podpis", podpis) }.toString()
         val o = pov.prekliciAgentNalogo(telo)

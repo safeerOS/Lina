@@ -265,6 +265,22 @@ class AgentiLineTest {
     }
 
     @Test
+    fun `S3 S4 gumb in preklic imata isto merilo - cakajoca in tekoca naloga agenta v ozadju sta preklicljivi`() {
+        val n = stanje.naloge.first { it.stanje == "dodeljeno" }
+        assertTrue(AgentiLine.jePreklicljiva(n))
+        assertTrue(AgentiLine.jePreklicljiva(n.copy(stanje = "zamujeno")))
+        assertTrue(AgentiLine.jePreklicljiva(n.copy(stanje = "caka")))
+        assertTrue(AgentiLine.jePreklicljiva(n.copy(stanje = "tece", agent = "grok-ozadje")))
+        assertTrue(AgentiLine.jePreklicljiva(n.copy(stanje = "zaganja", agent = "grok-ozadje")))
+        assertFalse(AgentiLine.jePreklicljiva(n.copy(stanje = "tece", agent = "claude")))
+        assertFalse(AgentiLine.jePreklicljiva(n.copy(stanje = "koncano")))
+        // preklic sprejme natanko to, kar pokaze gumb
+        val pov = Lazna(OdgovorLine.Ok("""{"id":"${n.id}"}"""))
+        assertEquals(IzidAgentov.Preklicano(n.id), AgentiLine.preklici(pov, id, n.copy(stanje = "caka"), 3, e) { _, _, _ -> "P" })
+        assertEquals(IzidAgentov.Napaka(NapakaGradenj.NAPAKA), AgentiLine.preklici(pov, id, n.copy(stanje = "tece", agent = "claude"), 3, e) { _, _, _ -> "P" })
+    }
+
+    @Test
     fun `preklic samo dodeljene ali zamujene naloge, podpis veze id, odgovor mora vrniti isti id`() {
         val n = stanje.naloge.first { it.stanje == "dodeljeno" }
         val pov = Lazna(OdgovorLine.Ok("""{"id":"0123456789abcdef"}"""))

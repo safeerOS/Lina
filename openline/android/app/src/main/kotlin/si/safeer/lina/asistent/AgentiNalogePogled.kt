@@ -213,7 +213,7 @@ class AgentiNalogePogled(private val a: Activity, starsi: LinearLayout, mesto: I
         n.razlog?.let { addView(tiho(a.getString(R.string.builds_reason, it))) }
         if (TockeNalog.vklopljeno(a)) tocke(n).forEach { addView(it) }
         if (n.stanje == "zamujeno") addView(tiho(a.getString(R.string.agents_missed)))
-        if (n.stanje in AgentiLine.PREKLICLJIVA) addView(Button(a, null, 0, R.style.Gw_Button).apply {
+        if (AgentiLine.jePreklicljiva(n)) addView(Button(a, null, 0, R.style.Gw_Button).apply {
             setText(R.string.agents_cancel); setOnClickListener { preklici(n) }
         })
     }
