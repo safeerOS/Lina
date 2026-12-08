@@ -689,6 +689,8 @@ describe("Orca kot orodje Line (lazni Orcin CLI, pravi Kernel)", () => {
       [{ dejanje: "poslji", terminal: T1, besedilo: "!!:1-$" }, /zgodovine/],
       [{ dejanje: "poslji", terminal: T1, besedilo: "d$'\\x64' if=/dev/zero of=/dev/sda" }, /Orca tega ne dobi/],
       [{ dejanje: "poslji", terminal: T1, besedilo: 'd$"d" if=/dev/zero of=/dev/sda' }, /Orca tega ne dobi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: 'cat $"status"' }, /Orca tega ne dobi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "timeout 0.5 dd if=/dev/zero of=/dev/sda" }, /Orca tega ne dobi/],
       [{ dejanje: "poslji", terminal: T1, besedilo: "^echo ^" }, /zgodovine/],
       [{ dejanje: "poslji", terminal: T1, besedilo: "/usr/bin/env dd if=/dev/zero of=/dev/sda" }, /Orca tega ne dobi/],
       [{ dejanje: "poslji", terminal: T1, besedilo: "sudo >/tmp/x dd if=/dev/zero of=/dev/sda" }, /Orca tega ne dobi/],

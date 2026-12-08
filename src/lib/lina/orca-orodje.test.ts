@@ -85,6 +85,7 @@ describe("orca: razrez besedila za terminal", () => {
     // $"..." je za lupino "..." (CodeRabbit 4): d$"d" je dd, tudi po razsutju
     for (const b of ['d$"d" if=/dev/zero', '$"dd" if=/dev/zero', ': "$(:)"; d$"d" if=/dev/zero']) assert.ok(kosiUkaza(b).some((k) => k[0] === "dd"), b);
     assert.deepEqual(kosiUkaza('grep "napaka$" log.txt'), [["grep", "napaka$", "log.txt"]]);
+    assert.ok(kosiUkaza("timeout 0.5 dd if=/dev/zero").some((k) => k[0] === "dd"), "decimalni cas ovoja (CodeRabbit 5)");
     assert.ok(kosiUkaza("/usr/bin/sudo rm -rf ~").some((k) => k.join(" ") === "rm -rf ~"));
     assert.ok(kosiUkaza("echo 2 >x").some((k) => k.join(" ") === "echo 2"), "stevilka s presledkom pred > je beseda, ne opisnik");
     assert.ok(kosiUkaza("> /tmp/x rm -rf ~").some((k) => k.join(" ") === "rm -rf ~"));

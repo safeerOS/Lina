@@ -671,8 +671,8 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     }
     // druga mreza: besedilo za terminal kot ukazi lupine po istem pravilu kot neposreden ukaz (dd, mkfs, rm nad domom, kljuci ...)
     // $'...' in $"..." lupina razresi sama ($'\x64d' je dd): razrez tega ne bere, zato zavrnjeno (slepi pregled 3 #2)
-    // kjerkoli, tudi sredi besede: d$'\x64' je dd (CodeRabbit 4); $"..." razrez bere kot "..."
-    if (o.vsebina && /\$'/.test(o.vsebina)) return "Orca tega ne dobi: $'...' Lina ne presodi; poslji besedilo brez njega.";
+    // kjerkoli, tudi sredi besede: d$'\x64' je dd (CodeRabbit 4), $"..." lupina lahko prevede iz kataloga (CodeRabbit 5)
+    if (o.vsebina && /\$['"]/.test(o.vsebina)) return "Orca tega ne dobi: $'...' in $\"...\" Lina ne presodi; poslji besedilo brez njiju.";
     // razsiritev zgodovine (!!:1-$, !-2, ^a^b) izvede prejsnji ukaz, ki ga lastnik v vprasanju ne vidi (slepi pregled 4 N5)
     if (o.vsebina && /![^\s=(]/.test(o.vsebina)) return "Orca tega ne dobi: »!« pred znakom lupina razsiri iz zgodovine; napisi brez njega.";
     const kosi = o.vsebina ? kosiUkaza(o.vsebina) : [];
