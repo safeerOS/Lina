@@ -70,11 +70,13 @@ class OpenAiRealtimeOdjemalecTest {
         assertEquals("realtime", s["type"]!!.jsonPrimitive.content)
         assertEquals(24000, s["audio"]!!.jsonObject["input"]!!.jsonObject["format"]!!.jsonObject["rate"]!!.jsonPrimitive.content.toInt())
         assertEquals(setOf("koncaj_klic", "shrani_sporocilo", "klicatelj_ne_slisi"), s["tools"]!!.jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content }.toSet())
-        assertTrue(f.poslano.none { it.contains("Lina se predstavi") }, "pozdrav sele, ko streznik sprejme sejo")
+        // navodilo seje omenja »Lina se predstavi.«; pozdrav je sporocilo conversation.item.create s tem besedilom
+        fun pozdravi() = f.poslano.count { it.contains("conversation.item.create") && it.contains("Lina se predstavi") }
+        assertEquals(0, pozdravi(), "pozdrav sele, ko streznik sprejme sejo")
         f.poslusalec!!.onText("""{"type":"session.updated"}""")
-        assertEquals(1, f.poslano.count { it.contains("Lina se predstavi") })
+        assertEquals(1, pozdravi())
         f.poslusalec!!.onText("""{"type":"session.updated"}""")
-        assertEquals(1, f.poslano.count { it.contains("Lina se predstavi") }, "pozdrav samo enkrat")
+        assertEquals(1, pozdravi(), "pozdrav samo enkrat")
         assertEquals(1, f.poslano.count { it.contains("response.create") })
         odj.konecKlica()
     }
