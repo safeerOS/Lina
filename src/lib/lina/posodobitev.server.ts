@@ -389,6 +389,9 @@ export async function kandidat(o: Odv, root: string, sveze: boolean, paket: ImeP
   if (!mapa) return kandidatGithub(o, sveze, paket);
   // lastnik 8. 12. 2026: mapa brez novejse razlicice (ali neveljavna) ne sme skriti podpisane izdaje na GitHubu; novejsa v mapi ima prednost
   const izMape = mapa === "neveljavno" ? null : await kandidatMapa(o, mapa, paket);
+  // n28: ce je v mapi novejsa od namescene, brez omrezja
+  const namescena = izMape ? await namescenaRazlicica(o, paket) : null;
+  if (izMape && namescena && primerjajRazlicici(izMape.razlicica, namescena) > 0) return izMape;
   const izGithuba = await kandidatGithub(o, sveze, paket).catch(() => null);
   if (!izGithuba) return izMape;
   return izMape && primerjajRazlicici(izMape.razlicica, izGithuba.razlicica) >= 0 ? izMape : izGithuba;
