@@ -1408,11 +1408,9 @@ async function pogovorSPriponkami(
 ): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; mejaPorabe?: true }> {
   // kot glavna pot: brez izbranega modela prvi kandidat nacrta; priponka/GitHub je podatek tretjih - nikoli brezplacni model
   // A8: klic s pravimi priponkami nacrta ne poda - izracuna se tukaj (zaupno: priponka je podatek tretjih), sele ko izbranega modela ni
-  const izbrani =
-    (await pogovorBrain(root)) ??
-    nacrt?.red[0] ??
-    (nacrt === undefined ? (await nacrtMozganov(root, { besedilo }, { zaupno: true }).catch(() => null))?.red[0] : undefined) ??
-    null;
+  const shranjen = await pogovorBrain(root);
+  const plan = nacrt !== undefined || shranjen ? nacrt : await nacrtMozganov(root, { besedilo }, { zaupno: true }).catch(() => null);
+  const izbrani = shranjen ?? plan?.red[0] ?? null;
   if (!izbrani) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
   const brain = brezBrezplacnih(izbrani);
   const iz = pripraviPriponke(priponke, brain.provider);
@@ -1462,7 +1460,7 @@ async function pogovorSPriponkami(
   };
   // ena pot: z nacrtom isti model in isti nadomestni kljuci kot glavna pot; binarne priponke samo s ponudnikom, ki jih je pripravil
   const znakovVhoda = vhod.text.length + vhod.system.length + NAVODILO_PRIPONK.length;
-  const izbira = nacrt && !pripravljeno.binarne.length ? await klicZNadomestnim(nacrt, klicPriponk, "priponke", znakovVhoda) : null;
+  const izbira = plan && !pripravljeno.binarne.length ? await klicZNadomestnim(plan, klicPriponk, "priponke", znakovVhoda) : null;
   let rezultat = izbira ? izbira.rezultat : await klicPriponk(brain);
   const razlogGlavnega = rezultat.ok ? "" : (opisNedelujocegaModela(brain, jezik === "en") ?? razlogNapakeModela(rezultat, jezik === "en"));
   if (!izbira && !rezultat.ok && brain.provider === "omniroute") {

@@ -34,7 +34,8 @@ describe("agy-0216: samostojno programiranje, mapa in upravljanje vseh agentov",
   });
 
   it("A1: stevilka razlicice pred besedo »tests« ni zahtevano stevilo preizkusov; pravo stevilo ostane", () => {
-    for (const naloga of ["Uporabi Node 22 tests runner.", "Napiši modul; Python 3 testi naj tečejo.", "Java 21 tests z JUnit.", "node v22 tests", "razvrsti 1000 primerov"]) {
+    for (const naloga of ["Uporabi Node 22 tests runner.", "Napiši modul; Python 3 testi naj tečejo.", "Java 21 tests z JUnit.", "node v22 tests", "razvrsti 1000 primerov",
+      "Node.js 22 tests", "JUnit 5 teste poženi", "Vitest 3 tests", "Jest 29 tests", "Kotlin 2 testi"]) {
       assert.equal(zahtevanoSteviloPreizkusov(naloga), 1, naloga);
     }
     assert.equal(zahtevanoSteviloPreizkusov("Za Node 22 napiši 15 testov."), 15);

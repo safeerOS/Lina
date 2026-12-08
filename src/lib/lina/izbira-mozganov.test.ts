@@ -212,6 +212,21 @@ describe("ena pot: povezava GitHub in izbira po zahtevnosti (29. 11. 2026)", () 
     assert.equal(zahtevki.some((z) => /:free$/.test(z.model)), false);
   });
 
+  it("A8: prvi kandidat nacrta ne dela - priponka gre naslednjemu kandidatu (ne samo red[0])", async () => {
+    const { dir, token } = await pripravi();
+    rmSync(path.join(dir, "kljuci.json"));
+    zahtevki = [];
+    let prvi: string | undefined;
+    odziv = (z) => {
+      prvi ??= z.gostitelj;
+      return z.gostitelj === prvi ? new Response('{"error":{"code":500,"message":"napaka"}}', { status: 500 }) : ok(z.gostitelj);
+    };
+    const priponka = { ime: "zapisek.txt", vrsta: "text/plain", podatki: Buffer.from("Dobava je v torek.").toString("base64") };
+    const r = await asistentPogovor("Kdaj je dobava?", token, dir, [priponka]);
+    assert.equal(r.ok, true, r.sporocilo);
+    assert.equal(new Set(zahtevki.map((z) => z.gostitelj)).size >= 2, true, "klican je bil tudi drug ponudnik");
+  });
+
   it("zahtevnost doloci samo lastnikovo sporocilo, ne prebrana koda (tuja koda ne more izsiliti drazjega modela)", async () => {
     const { dir, token } = await pripravi();
     lazniGithub();

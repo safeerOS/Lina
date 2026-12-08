@@ -37,10 +37,11 @@ export function zajemiRazlog(text: string): string {
  * NE: »nujne zapore« (pridevnik pri izdelku), »takoj po novem letu«, »takoj ko bo mogoce«, »ponudba za danes«.
  */
 export function jeNujno(text: string): boolean {
-  const k = fold(text).replace(/[.!?,;:]+/g, " ").replace(/\s+/g, " ");
   if (izrecnoNiNujno(text)) return false;
-  // K12: dvom ni izjava (»ne vem, ali je nujno«); ozko - samo, ko se dvom nanasa na nujnost samo
-  if (/(?<![a-z])(?:ne vem|nisem preprican\w*|nisem sigur\w*)\s+(?:ali|ce|a)\s+(?:je|bo|gre)\s+(?:\w+\s+){0,2}nujn/.test(k)) return false;
+  // K12: dvom ni izjava (»ne vem, ali je nujno«). Izreze se samo dvom o nujnosti sami (brez poljubnih besed vmes, da ne seze v
+  // naslednji stavek); drugi znaki nujnosti v istem izreku se presojajo naprej.
+  const k = fold(text).replace(/[.!?,;:]+/g, " ").replace(/\s+/g, " ")
+    .replace(/(?<![a-z])(?:ne vem|nisem preprican\w*|nisem sigur\w*)\s+(?:ali|ce|a)\s+(?:je|bo|gre)\s+(?:(?:to|tako|res|zelo|sploh)\s+)?nujn\w*/g, " ");
   const nujn = "nujn(?:o|a|en)";
   if (new RegExp(`(?<![a-z])(?:je|bo|zelo|res|prav|gre za)\\s+${nujn}(?![a-z])`).test(k)) return true;
   if (new RegExp(`(?<![a-z])${nujn}\\s+(?:je|zadev\\w*|stvar\\w*|sporocil\\w*|klic\\w*|primer\\w*|potrebujem|rabim|prosim|poklic\\w*|odgovor\\w*)`).test(k)) return true;

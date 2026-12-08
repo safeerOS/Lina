@@ -99,6 +99,9 @@ describe("tajnica: prepoznava izrekov (cista logika)", () => {
     }
     // jasna izjava ob dvomu o cem drugem ostane nujna
     assert.equal(jeNujno("Ne vem, kdaj pride, je pa nujno."), true);
+    // dvom ne seze cez mejo stavka in ne preglasi drugega znaka nujnosti v istem izreku (slepi pregled 8. 12.)
+    assert.equal(jeNujno("Ne vem, ali je direktor tam, nujno je."), true);
+    assert.equal(jeNujno("Ne vem, ali je nujno, ampak rabim odgovor danes."), true);
   });
 });
 
