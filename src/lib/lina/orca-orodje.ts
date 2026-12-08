@@ -55,7 +55,9 @@ export function argvOrce(cli: string, a: Record<string, unknown>): KlicOrce | { 
 }
 
 // programi, ki samo zazenejo naslednji program: pravilo presodi tega
-const OVOJI = new Set(["sudo", "doas", "env", "nohup", "time", "exec", "command", "nice"]);
+// rezervirane besede lupine ({ ! if then do ...) zacnejo ukaz enako kot ovoj (slepi pregled 4 N8)
+const OVOJI = new Set(["sudo", "doas", "env", "nohup", "time", "exec", "command", "builtin", "nice", "setsid", "timeout", "busybox", "coproc",
+  "{", "}", "!", "if", "then", "elif", "else", "while", "until", "do"]);
 
 /**
  * Besedilo za terminal kot ukazi lupine: razrez po ; & | ( ) ` v sezname argumentov (brez ovojev in SPREMENLJIVKA=vrednost na zacetku); < > glej spodaj.
@@ -74,7 +76,8 @@ export function kosiUkaza(b: string, brezNarekovajev = false): string[][] {
   let preus: string | null = null;
   let cilji = new Set<number>();
   const brezOvojev = (k: string[]) => {
-    while (k.length && (OVOJI.has(k[0]!) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(k[0]!))) k.shift();
+    // ovoj tudi s potjo (/usr/bin/env), stevilski argument ovoja (timeout 9); slepi pregled 4 N3, N8
+    while (k.length && (OVOJI.has(path.basename(k[0]!)) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(k[0]!) || (/^\d+[smhd]?$/.test(k[0]!) && k.length > 1))) k.shift();
     if (k.length) kosi.push(k);
   };
   const konecBesede = () => {
@@ -93,6 +96,8 @@ export function kosiUkaza(b: string, brezNarekovajev = false): string[][] {
     konecBesede();
     // »A=1 >/tmp/x prog«, »2>/dev/null prog«: brez ciljev; »X="$(true)>" prog« (> v narekovajih): z njimi. Ovoji odpadejo v obeh.
     if (cilji.size) brezOvojev(kos.filter((_, j) => !cilji.has(j)));
+    // > v narekovajih po razsutju: beseda za ciljem je lahko program (slepi pregled 4 N1)
+    for (const j of cilji) if (j + 1 < kos.length) brezOvojev(kos.slice(j));
     brezOvojev(kos);
     kos = [];
     preus = null;
@@ -109,6 +114,8 @@ export function kosiUkaza(b: string, brezNarekovajev = false): string[][] {
       if (c === nar) nar = null;
       else if (c === "\\" && nar === '"' && i + 1 < b.length) t += b[++i];
       else t += c;
+    } else if (c === "$" && (b[i + 1] === '"' || b[i + 1] === "'")) {
+      // $"..." lupina razbere kot "..." (d$"d" je dd); $'...' Kernel zavrne ze prej (CodeRabbit 4)
     } else if ((c === '"' || c === "'") && razsuto) {
       // po razsutju narekovaj ne odpira in ne zapira; pri ponovitvi brez narekovajev ga izpustimo kot lupina ('dd' je dd, sicer obid seznama prepovedanih)
       if (brezNarekovajev) ima = true;
@@ -122,8 +129,8 @@ export function kosiUkaza(b: string, brezNarekovajev = false): string[][] {
     else if (c === "<" || c === ">") {
       // preusmeritev je branje ali pisanje poti: pravilo jo presodi kot cat (<) ali tee (>), npr. < ~/.aws/credentials, > podatki Line;
       // >>, >|, >&pot, <> so ista preusmeritev
-      // stevilka tik pred preusmeritvijo (2>, 1>>) je opisnik, ne beseda ukaza
-      if (ima && !preus && /^\d+$/.test(t)) {
+      // stevilka ali {ime} tik pred preusmeritvijo (2>, {x}>) je opisnik, ne beseda ukaza (slepi pregled 4 N2)
+      if (ima && !preus && /^(\d+|\{[A-Za-z_][A-Za-z0-9_]*\})$/.test(t)) {
         t = "";
         ima = false;
       } else konecBesede();

@@ -1004,7 +1004,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       s.cakanje = null;
       s.faza = "tece";
       if (odg.dovoli) {
-        if (s.enojnaPotrditev && !s.okuzeno) {
+        // »da« za branje terminala (orca seznam/preberi) ne odobri nadaljnjega pisanja v terminal: lastnik mora videti prvo besedilo (slepi pregled 4 N6)
+        const branjeOrce = k.ime === "orca" && (k.argumenti.dejanje === "seznam" || k.argumenti.dejanje === "preberi");
+        if (s.enojnaPotrditev && !s.okuzeno && !branjeOrce) {
           s.odobrenaNaloga = true;
           dogodek(s, "korak-zacet", `Lastnik je potrdil ${k.ime} (velja za celo nalogo brez dodatnih vprašanj).`, { orodje: k.ime, klicId: k.id });
         } else {

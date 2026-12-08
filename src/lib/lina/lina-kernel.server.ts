@@ -671,11 +671,17 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     }
     // druga mreza: besedilo za terminal kot ukazi lupine po istem pravilu kot neposreden ukaz (dd, mkfs, rm nad domom, kljuci ...)
     // $'...' in $"..." lupina razresi sama ($'\x64d' je dd): razrez tega ne bere, zato zavrnjeno (slepi pregled 3 #2)
-    if (o.vsebina && /\$['"]/.test(o.vsebina)) return "Orca tega ne dobi: $'...' in $\"...\" Lina ne presodi; poslji besedilo brez njiju.";
+    // kjerkoli, tudi sredi besede: d$'\x64' je dd (CodeRabbit 4); $"..." razrez bere kot "..."
+    if (o.vsebina && /\$'/.test(o.vsebina)) return "Orca tega ne dobi: $'...' Lina ne presodi; poslji besedilo brez njega.";
+    // razsiritev zgodovine (!!:1-$, !-2, ^a^b) izvede prejsnji ukaz, ki ga lastnik v vprasanju ne vidi (slepi pregled 4 N5)
+    if (o.vsebina && /![^\s=(]/.test(o.vsebina)) return "Orca tega ne dobi: »!« pred znakom lupina razsiri iz zgodovine; napisi brez njega.";
     const kosi = o.vsebina ? kosiUkaza(o.vsebina) : [];
     if (kosi.length > 24) return "Orca: prevec ukazov v enem besedilu (najvec 24).";
     for (const kos of kosi) {
       // ovoj z moznostmi (env -i, nice -n 19, sudo -u root): pravilo bi presodilo »-i« namesto programa za njim (CodeRabbit 3, slepi 2 #6)
+      if (kos[0]!.startsWith("^") || path.basename(kos[0]!) === "fc") return "Orca tega ne dobi: ponovitev ukaza iz zgodovine (^, fc) Lina ne presodi.";
+      // vzorec (* ? [) v imenu programa ali v poti od doma ali korena razsiri lupina terminala, pravilo ga ne vidi (slepi pregled 4 N4)
+      if (kos.some((w, j) => /[*?[]/.test(w) && (j === 0 || /^(~|\/|\$HOME|\$\{HOME\})/.test(w)))) return "Orca tega ne dobi: vzorca (* ? [) v imenu programa ali v poti od doma ali korena Lina ne presodi; napisi celo pot.";
       if (kos[0]!.startsWith("-")) return "Orca tega ne dobi: ukaza za ovojem z moznostmi (env -i, nice -n, sudo -u ...) Lina ne presodi; poslji ukaz brez ovoja.";
       const r = await razvrsti({ vrsta: "ukaz", ukaz: kos, ...(o.mapa ? { mapa: o.mapa } : {}) });
       if (r.razred === "prepovedano") return `Orca tega ne dobi: ${r.razlog}.`;
