@@ -171,6 +171,38 @@ class OpenAiRealtimeOdjemalecTest {
     }
 
     @Test
+    fun `po neuspehu pred zvokom Line je pot v premoru (klici zvonijo uporabniku), po premoru spet na voljo`() {
+        var zdaj = 1_000_000L
+        val f = Fabrika()
+        val odj = OpenAiRealtimeOdjemalec(kljuc = shramba(testniKljuc), dnevnik = DnevnikKlicev(PomnilniskaShramba()), wsFabrika = f, ura = { zdaj })
+        odj.pripraviKlic(); pocakaj { f.poslano.isNotEmpty() }
+        f.poslusalec!!.onError(RuntimeException("Expected HTTP 101 response but was '401 Unauthorized'"))
+        assertFalse(odj.imaPot(), "zavrnjena seja: naslednji klic se ne sme dvigniti in takoj prekiniti")
+        zdaj += 300_000L
+        assertTrue(odj.imaPot())
+        // uspeh (Lina je spregovorila) premor pocisti; poznejsi izpad ni zavrnitev poti
+        odj.pripraviKlic(); pocakaj { f.odprte.size == 2 && f.poslano.size >= 2 }
+        f.poslusalec!!.onText("""{"type":"session.updated"}""")
+        f.poslusalec!!.onText("""{"type":"response.output_audio.delta","delta":"${pcm24(960)}"}""")
+        f.poslusalec!!.onError(RuntimeException("izpad med klicem"))
+        assertTrue(odj.imaPot())
+    }
+
+    @Test
+    fun `seja sprejeta, Lina ne spregovori - po roku pozdrava se klic prekine enkrat`() {
+        val f = Fabrika()
+        val odj = OpenAiRealtimeOdjemalec(kljuc = shramba(testniKljuc), dnevnik = DnevnikKlicev(PomnilniskaShramba()), wsFabrika = f, rokPozdravaMs = 300L)
+        val konci = AtomicInteger(0)
+        odj.naKonecPogovora = { konci.incrementAndGet() }
+        odj.pripraviKlic(); pocakaj { f.poslano.isNotEmpty() }
+        f.poslusalec!!.onText("""{"type":"session.updated"}""")
+        odj.nastaviIzhod { }
+        Thread.sleep(400)
+        repeat(3) { odj.vKlic(ByteArray(640)) }
+        assertEquals(1, konci.get(), "klicatelj ne ostane v tisini")
+    }
+
+    @Test
     fun `T2b prekinitev velja klicu, ki jo je zahteval, ne naslednjemu`() {
         val f = Fabrika()
         val odj = odjemalec(f)

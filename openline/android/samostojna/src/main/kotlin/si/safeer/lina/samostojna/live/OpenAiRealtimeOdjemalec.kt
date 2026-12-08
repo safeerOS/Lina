@@ -39,6 +39,10 @@ class OpenAiRealtimeOdjemalec(
     private val imeSamoZnanim: () -> Boolean = { true },
     private val rokOdzivaMs: Long = 5000L,
     private val najdaljsiKlicMs: Long = 600_000L,
+    /** Do prvega zvoka Line po sprejeti seji (kot NAJDLJE_POZDRAV_MS pri Gemini). */
+    private val rokPozdravaMs: Long = 15_000L,
+    /** Ura premora poti (preizkus jo zamakne). */
+    private val ura: () -> Long = System::currentTimeMillis,
 ) : ZvocniMost {
     var naKonecPogovora: (() -> Unit)? = null
     var naNapako: ((String) -> Unit)? = null
