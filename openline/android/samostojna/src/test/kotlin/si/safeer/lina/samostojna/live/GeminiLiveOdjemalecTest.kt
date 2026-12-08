@@ -473,6 +473,27 @@ class GeminiLiveOdjemalecTest {
     }
 
     @Test
+    fun `T2d imaPotLive - po napaki obeh poti premor, po premoru pot spet na voljo`() {
+        var zdaj = 1000L
+        val izbira = IzbiraPotiLive(naVoljo = { true }, ura = { zdaj })
+        val odj = GeminiLiveOdjemalec(
+            apiKljuc = object : ShranjevalnikKljuca {
+                override fun shrani(k: KljucGemini) {}
+                override fun preberi(): KljucGemini? = null
+                override fun izbrisi() {}
+            },
+            googleZeton = GoogleZeton { "z" }, projekt = { "p" }, dnevnik = dnevnik, izbiraPoti = izbira, wsFabrika = LaznaFabrika()
+        )
+        assertTrue(odj.imaPotLive())
+        izbira.neuspeh(PotLive.VERTEX)
+        assertTrue(odj.imaPotLive(), "druga pot je se na voljo")
+        izbira.neuspeh(PotLive.API_KLJUC)
+        assertEquals(false, odj.imaPotLive(), "obe poti v premoru: Lina klica ne dvigne")
+        zdaj += IzbiraPotiLive.ZACETNI_PREMOR_S
+        assertTrue(odj.imaPotLive())
+    }
+
+    @Test
     fun `T2a nadzornik 5 s klic tudi prekine, ne zapre samo seje z modelom`() {
         val f = LaznaFabrika()
         val odj = odjemalecZ(f)

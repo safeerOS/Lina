@@ -15,6 +15,16 @@ object SamostojnaPripravljenost {
         return SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.VERTEX).preberi() != null
     }
 
+    /**
+     * T2d (lastnik: »Naj zvoni«): racunalnik ima prednost; samostojno samo, ce ima Live pot zunaj premora (IzbiraPotiLive).
+     * Sicer NI: Lina klica ne dvigne, telefon zvoni uporabniku. jePripravljena ostane brez premora (usmerja zvok ze dvignjenega klica).
+     */
+    fun potPrevzema(racunalnik: Boolean, samostojnaPripravljena: Boolean, potLive: Boolean): si.safeer.lina.protocol.PotPrevzema = when {
+        racunalnik -> si.safeer.lina.protocol.PotPrevzema.RACUNALNIK
+        samostojnaPripravljena && potLive -> si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO
+        else -> si.safeer.lina.protocol.PotPrevzema.NI
+    }
+
     fun jePripravljena(context: Context): Boolean {
         if (!si.safeer.lina.telecom.LokalniPrehodUpravljalnik.tece()) return false
         return imaNastavljenKljuc(context)
