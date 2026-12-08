@@ -61,6 +61,7 @@ import { orodjaLine, pozabiSlikeNaloge } from "./orkestrator-orodja.server.ts";
 import { zaznajVbrizg } from "./vbrizg.ts";
 import type { DefinicijaOrodja, KlicOrodja, MoznostiOrodij, RezultatOrodij, SporociloOrodja } from "./providers.ts";
 import { NAJVEC_JAVLJENIH_ZETONOV, verjetnaPoraba } from "./poraba-modelov.ts";
+import { vrsticaMerilca } from "./merilec-naloge.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { potiIzArgumentov, ustavljenoVse, vrataDejanja } from "./vrata-dejanj.server.ts";
@@ -238,6 +239,8 @@ export type NastavitveOrkestratorja = {
   primerVhodIzhod?: boolean;
   /** Antigravity Turbo nacin: nenevarni koraki pisanja/preizkusov/ukazov tecejo samodejno brez vmesnih klikov potrditve. */
   turbo?: boolean;
+  /** Tocka 15 (privzeto vklopljeno): vrstica merilca (korak, kontekst, poraba, cas) po vsakem obratu v tem, kar model vidi. */
+  merilec?: boolean;
 };
 
 /** Naloga 53: stikala pravil programiranja (privzeto vklopljena; izklop samo z izrecnim false). */
@@ -288,6 +291,29 @@ export async function nastaviTurbo(vklop: boolean, dir?: string): Promise<boolea
   return serializirajNastavitve(root, async () => {
     const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
     await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, turbo: vklop === true });
+    return vklop === true;
+  });
+}
+
+/**
+ * Tocka 15: vrstica merilca na konec ZADNJEGA sporocila, ki ga model vidi (izid orodja ali besedilo uporabnika): predpona zgodovine
+ * ostane enaka (predpomnjenje), sistemsko navodilo in definicije orodij se ne spremenijo, zgodovina naloge (s.sporocila) je brez nje.
+ */
+function zMerilcem(vhod: SporociloOrodja[], vrstica: string): SporociloOrodja[] {
+  const zadnji = vhod.at(-1);
+  if (!zadnji || zadnji.vloga === "asistent") return vhod;
+  const dodan: SporociloOrodja = zadnji.vloga === "orodje"
+    ? { ...zadnji, rezultat: typeof zadnji.rezultat === "string" ? `${zadnji.rezultat}\n\n${vrstica}` : { ...zadnji.rezultat, merilec: vrstica } }
+    : { ...zadnji, besedilo: `${zadnji.besedilo}\n\n${vrstica}` };
+  return [...vhod.slice(0, -1), dodan];
+}
+
+/** Tocka 15: stikalo merilca (privzeto vklopljeno; izklop samo z izrecnim false). */
+export async function nastaviMerilec(vklop: boolean, dir?: string): Promise<boolean> {
+  const root = resolveDataDir(dir);
+  return serializirajNastavitve(root, async () => {
+    const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
+    await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, merilec: vklop === true });
     return vklop === true;
   });
 }
@@ -1594,9 +1620,14 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           ? await import("./projekt.server.ts").then((m) => m.kontekstZaModel(root, { projekt: projektZaBlok })).catch(() => null)
           : null;
         const zgodovinaZaModel = skrciZgodovino(s.sporocila);
-        const vhodZaModel: SporociloOrodja[] = blokProjekta
+        const osnovaVhoda: SporociloOrodja[] = blokProjekta
           ? [{ vloga: "uporabnik", besedilo: blokProjekta }, ...zgodovinaZaModel]
           : zgodovinaZaModel;
+        // tocka 15 (ideja microsoft/FreeHand, MIT): od drugega obrata naprej model vidi stanje naloge (korak, kontekst, poraba, cas)
+        const merilec = s.koraki > 1 && (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null))?.merilec !== false;
+        const vhodZaModel = merilec
+          ? zMerilcem(osnovaVhoda, vrsticaMerilca({ korak: s.koraki, znakovKonteksta: JSON.stringify(osnovaVhoda).length, vhod: s.poraba.vhod, izhod: s.poraba.izhod, casMs: s.casMs }, proracunKroga(s.proracun, s.krogi ?? 0, brezStropa)))
+          : osnovaVhoda;
         const r = await km(vhodZaModel, definicije, { system: NAVODILO_ORKESTRATORJA, signal: ac.signal, predpomniPredpono: true });
         s.casMs += Math.max(0, zdaj() - t0);
         if (ac.signal.aborted) return (await preberi(id)) ?? s;
