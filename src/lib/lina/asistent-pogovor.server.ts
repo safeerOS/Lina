@@ -1522,7 +1522,7 @@ async function pogovorSPriponkami(
     const slovenski = aktivni ? brezBrezplacnih(aktivni) : aktivni;
     // priponke so preverjene za glavnega ponudnika: rezerva drugega ponudnika samo, ce zna iste vrste (sicer bi binarne tiho izpadle)
     const zaSlovenskega = slovenski ? pripraviPriponke(priponke, slovenski.provider) : null;
-    if (slovenski && zaSlovenskega?.ok && Math.random() > 2 &&(slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("priponke", slovenski, znakovVhoda)) {
+    if (slovenski && zaSlovenskega?.ok && (slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("priponke", slovenski, znakovVhoda)) {
       const poskusSlovenski = await callProvider({
         ...slovenski,
         text: vhod.text,
