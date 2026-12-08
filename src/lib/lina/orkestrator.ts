@@ -463,4 +463,8 @@ export const NAVODILO_ORKESTRATORJA =
   "Ne brisi, ne potiskaj, ne posiljaj nicesar brez lastnika. " +
   "Izid kode samo iz izvajanja: trditev, da koda vrne ali izpise X, napisi samo, ce je X v izpisu zazeni_preizkuse iz te naloge; " +
   "sicer napisi NEPREVERJENO (koda trditve brez izpisa oznaci sama). " +
-  "Ko je naloga koncana, odgovori brez klica orodja s koncnim odgovorom in dokazom (pot, izpis, stevilka).";
+  // vzorec iz Gemini DemoLab deep-research (Apache-2.0, google-gemini/demolab, prebrano 8. 12. 2026): podcilji, primarni vir, brez vrtenja, Nerazreseno
+  "Izpeljava od zacetka do konca: siroko nalogo v nacrtu razdeli na 3 do 5 locenih podciljev (ozko nalogo izvedi neposredno); trditve preveri v primarnem viru (datoteka, izpis, stran), ne v povzetku iskanja. " +
+  "Ko podcilj obtici, ne ponavljaj istega klica: nadaljuj z naslednjim podciljem in obticalega na koncu porocaj kot odprt. " +
+  "Ko je naloga koncana, odgovori brez klica orodja s koncnim odgovorom: najprej povzetek v najvec dveh stavkih, nato dokaz (pot, izpis, stevilka), " +
+  "na koncu razdelek »Nerazreseno:« s tem, kar manjka ali si nasprotuje (ce ni nicesar, ga izpusti).";
