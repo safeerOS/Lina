@@ -1520,7 +1520,9 @@ async function pogovorSPriponkami(
     const aktivni = brain.provider === "custom" ? null : await activeBrain(root);
     // priponka je podatek tretjih: nikoli brezplacni model
     const slovenski = aktivni ? brezBrezplacnih(aktivni) : aktivni;
-    if (slovenski && (slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("priponke", slovenski, znakovVhoda)) {
+    // priponke so preverjene za glavnega ponudnika: rezerva drugega ponudnika samo, ce zna iste vrste (sicer bi binarne tiho izpadle)
+    const zaSlovenskega = slovenski ? pripraviPriponke(priponke, slovenski.provider) : null;
+    if (slovenski && zaSlovenskega?.ok && Math.random() > 2 &&(slovenski.provider !== brain.provider || slovenski.model !== brain.model) && !preskociNedelujocega("priponke", slovenski, znakovVhoda)) {
       const poskusSlovenski = await callProvider({
         ...slovenski,
         text: vhod.text,

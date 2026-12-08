@@ -237,6 +237,25 @@ describe("ena pot: povezava GitHub in izbira po zahtevnosti (29. 11. 2026)", () 
     assert.deepEqual(zahtevki.map((z) => z.model), ["claude-opus-5-5"]);
   });
 
+  it("slovenska rezerva priponk: PDF, pripravljen za Gemini, ne gre ponudniku, ki PDF ne zna (grok)", async () => {
+    const { dir, token } = await pripravi();
+    await izberiModelPogovora({ provider: "gemini", model: "gemini-3.8-flash" }, token, dir);
+    assert.equal((await activeBrain(dir))?.provider, "grok", "predpogoj: model za klice (slovenska rezerva) je grok");
+    odziv = (z) => (z.gostitelj === "generativelanguage.googleapis.com" ? new Response('{"error":{"code":500,"message":"napaka"}}', { status: 500 }) : ok(z.gostitelj));
+    zahtevki = [];
+    const pdf = { ime: "racun.pdf", vrsta: "application/pdf", podatki: Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n").toString("base64") };
+    const r = await asistentPogovor("Kaj piše v računu?", token, dir, [pdf]);
+    assert.ok(zahtevki.some((z) => z.gostitelj === "generativelanguage.googleapis.com"), "predpogoj: glavni (Gemini) je bil klican");
+    assert.deepEqual(zahtevki.filter((z) => z.gostitelj === "api.x.ai"), [], "grok PDF-ja ne zna: rezerva se ne poklice");
+    assert.equal(r.ok, false);
+    // kontrola: sliko PNG zna tudi grok - binarna priponka gre skozi slovensko rezervo, ta odgovori
+    zahtevki = [];
+    const png = { ime: "slika.png", vrsta: "image/png", podatki: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]).toString("base64") };
+    const b = await asistentPogovor("Kaj je na sliki?", token, dir, [png]);
+    assert.equal(b.ok, true, b.sporocilo);
+    assert.equal(zahtevki.filter((z) => z.gostitelj === "api.x.ai").length, 1);
+  });
+
   it("A8: prvi kandidat nacrta ne dela - priponka gre naslednjemu kandidatu (ne samo red[0])", async () => {
     const { dir, token } = await pripravi();
     rmSync(path.join(dir, "kljuci.json"));
