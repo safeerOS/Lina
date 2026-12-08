@@ -968,17 +968,17 @@
 
 .lina-hero-oblacek-posodobitev {
   cursor: pointer;
-  border: 2px solid #818cf8;
+  border: 2px solid var(--color-brass);
   background: #fffffffa;
-  box-shadow: 0 0 25px -4px rgba(99, 102, 241, 0.35), 0 18px 40px -22px #4a3fb0aa;
+  box-shadow: 0 0 25px -4px color-mix(in srgb, var(--color-brass) 35%, transparent), 0 18px 40px -22px #4a3fb0aa;
   transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease;
   user-select: none;
 }
 
 .lina-hero-oblacek-posodobitev:hover {
   transform: translateY(-2px) scale(1.008);
-  border-color: #6366f1;
-  box-shadow: 0 0 32px -2px rgba(99, 102, 241, 0.5), 0 22px 45px -20px #4a3fb0aa;
+  border-color: var(--color-brass);
+  box-shadow: 0 0 32px -2px color-mix(in srgb, var(--color-brass) 50%, transparent), 0 22px 45px -20px #4a3fb0aa;
 }
 
 .lina-hero-oblacek-posodobitev:active {
@@ -986,7 +986,7 @@
 }
 
 .lina-hero-oblacek-posodobitev::before {
-  border-right-color: #818cf8;
+  border-right-color: var(--color-brass);
 }
 
 .lina-posodobitev-znacka {
@@ -997,11 +997,11 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #4f46e5;
-  background: #eef2ff;
+  color: var(--color-brass);
+  background: color-mix(in srgb, var(--color-brass) 10%, transparent);
   padding: 0.2rem 0.65rem;
   border-radius: 9999px;
-  border: 1px solid #c7d2fe;
+  border: 1px solid color-mix(in srgb, var(--color-brass) 30%, transparent);
 }
 
 .lina-hero-poziv {
@@ -1009,7 +1009,7 @@
   align-items: center;
   margin-top: 0.45rem !important;
   font-weight: 600;
-  color: #4338ca !important;
+  color: var(--color-brass) !important;
 }
 
 .lina-plosce {
@@ -1860,27 +1860,27 @@
 
 :root[data-theme="dark"] .lina-hero-oblacek-posodobitev {
   background: var(--lina2-temno-steklo);
-  border-color: #6366f1;
-  box-shadow: 0 0 28px -4px rgba(99, 102, 241, 0.45), 0 18px 40px -22px #00000088;
+  border-color: var(--color-brass);
+  box-shadow: 0 0 28px -4px color-mix(in srgb, var(--color-brass) 45%, transparent), 0 18px 40px -22px #00000088;
 }
 
 :root[data-theme="dark"] .lina-hero-oblacek-posodobitev:hover {
-  border-color: #818cf8;
+  border-color: var(--color-brass);
   box-shadow: 0 0 36px -2px rgba(129, 140, 248, 0.6), 0 22px 45px -20px #000000aa;
 }
 
 :root[data-theme="dark"] .lina-hero-oblacek-posodobitev::before {
-  border-right-color: #6366f1;
+  border-right-color: var(--color-brass);
 }
 
 :root[data-theme="dark"] .lina-posodobitev-znacka {
-  color: #a5b4fc;
-  background: #312e8166;
-  border-color: #4338ca88;
+  color: var(--color-brass);
+  background: color-mix(in srgb, var(--color-brass) 14%, transparent);
+  border-color: color-mix(in srgb, var(--color-brass) 35%, transparent);
 }
 
 :root[data-theme="dark"] .lina-hero-poziv {
-  color: #a5b4fc !important;
+  color: var(--color-brass) !important;
 }
 
 /* NALOGA-67: osebni predlog na Domovu (pod ploscicami; ne prekrije obraza, kompakten) */

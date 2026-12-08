@@ -42,4 +42,14 @@ class PogovorShrambaTest {
         assertEquals("sporocilo 20", p.vsa().first().besedilo)
         assertEquals(0, PogovorShramba(PomnilniskaShramba("to ni json")).vsa().size)
     }
+
+    @Test
+    fun `rez dolgega sporocila ne razpolovi znaka`() {
+        val p = PogovorShramba(PomnilniskaShramba())
+        // Emoji (dva znaka UTF-16) natanko cez mejo: brez varnega reza ostane osamljena polovica, ki jo racunalnik zavrne.
+        assertTrue(p.dodaj("lastnik", "a".repeat(PogovorShramba.NAJVEC_ZNAKOV - 1) + "\uD83D\uDE00" + "rep", t0))
+        val b = p.vsa().single().besedilo
+        assertEquals(PogovorShramba.NAJVEC_ZNAKOV - 1, b.length)
+        assertFalse(b.last().isSurrogate())
+    }
 }

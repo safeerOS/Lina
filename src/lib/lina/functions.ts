@@ -266,7 +266,7 @@ export const izberiModelFn = createServerFn({ method: "POST" })
 
 /** Kljuc OpenRouter samo za asistentko (lastnik 24. 11. 2026, naloga C): nikoli v kljuci.json (klici). */
 export const shraniKljucAsistentkeFn = createServerFn({ method: "POST" })
-  .validator((data: { key?: unknown; model?: unknown; soglasje?: unknown }) => data)
+  .validator((data: { key?: unknown; model?: unknown; soglasje?: unknown; provider?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
@@ -275,13 +275,15 @@ export const shraniKljucAsistentkeFn = createServerFn({ method: "POST" })
     return izid;
   });
 
-export const odstraniKljucAsistentkeFn = createServerFn({ method: "POST" }).handler(async () => {
-  noStore();
-  clearLegacyCookie();
-  const izid = await odstraniKljucAsistentke(await sessionToken());
-  await zabeleziKljuce();
-  return izid;
-});
+export const odstraniKljucAsistentkeFn = createServerFn({ method: "POST" })
+  .validator((data: { provider?: unknown } | undefined) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const izid = await odstraniKljucAsistentke(await sessionToken(), undefined, data.provider);
+    await zabeleziKljuce();
+    return izid;
+  });
 
 /**
  * NALOGA-35 (slepi pregled S2): sprememba kljuca v Mozganih dobi cas TAKRAT (ne ob naslednji izmenjavi s telefonom), sicer bi starejsa
@@ -1389,6 +1391,21 @@ export const ukazOrkestratorjaFn = createServerFn({ method: "POST" })
     }
   });
 
+/** Gumb z mapo v seji naloge: odjemalec pošlje samo ID projekta, pot je iz podpisanega zapisa projekta. */
+export const odpriMapoProjektaFn = createServerFn({ method: "POST" })
+  .validator((data: { projekt?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { odpriMapoProjekta } = await import("./mapa-naloge.server.ts");
+    const { GLAVA_LUPINE, veljavenZetonLupine, zetonLupine } = await import("./lupina.server.ts");
+    const izLupine = veljavenZetonLupine(getRequest().headers.get(GLAVA_LUPINE), zetonLupine());
+    return odpriMapoProjekta(await sessionToken(), data?.projekt, undefined, undefined, undefined, undefined, izLupine).catch(async (e) => {
+      if (e instanceof Error && e.message === "geslo") return { ok: false, mapa: "", razlog: (await import("./besedila.ts")).t("vaGeslo"), datoteke: [], vec: 0 };
+      throw e;
+    });
+  });
+
 export const nastaviOrkestratorFn = createServerFn({ method: "POST" })
   .validator((data: { vklop?: unknown }) => data)
   .handler(async ({ data }) => {
@@ -2252,11 +2269,12 @@ export const nastaviMozganeProgramiranjaFn = createServerFn({ method: "POST" })
     const root = resolveDataDir();
     await requireOwner(await sessionToken(), root);
     const m = String(data?.mozgani);
-    if (!["gemini", "vertex", "openrouter", "omniroute"].includes(m)) {
+    // en seznam za gumb in orkestrator (svetovalec: locen seznam tu ni imel preizkusa)
+    const { nastaviMozganeProgramiranja, DOVOLJENI_MOZGANI_PROGRAMIRANJA } = await import("./orkestrator.server.ts");
+    if (!DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(m)) {
       throw new Error("Neveljavni možgani.");
     }
-    const { nastaviMozganeProgramiranja } = await import("./orkestrator.server.ts");
-    await nastaviMozganeProgramiranja(m as "gemini" | "vertex" | "openrouter" | "omniroute", root);
+    await nastaviMozganeProgramiranja(m as "gemini" | "vertex" | "openrouter" | "omniroute" | "nvidia" | "openai" | "grok", root);
     return { ok: true as const, mozgani: m };
   });
 

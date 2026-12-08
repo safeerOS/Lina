@@ -47,6 +47,7 @@ import { rokZbira } from "./trajanje.ts";
 import { REZERVA_PO_POZDRAVU_MS, stevilkaBesedno } from "./osebna-polnila.ts";
 import { odlocitevLinije } from "./ure.ts";
 import { jeLinijaZasedena, ZASEDENOST_IZTEK_MS, type AktivniKlic } from "./zasedenost.ts";
+import { aktivniKlici, klicTece } from "./aktivni-klic.ts";
 import { Zbiralnik, trenutniZbiralnik, vZbiralniku } from "./meritve.server.ts";
 import type { ModelRazumevanja } from "./razumevanje.server.ts";
 import { ogrejZaKlic } from "./ogrevanje-klica.server.ts";
@@ -305,15 +306,8 @@ export function pocistiOpravila(zdaj = Date.now()): number {
 }
 
 /** Konec klica: opravila in stevec napak tega klica gredo iz pomnilnika takoj. */
-/** Aktivni klic Line po podatkovni mapi (en klic naenkrat, lastnik 11. 11. 2026). */
-// N-7: en vir stanja za vse instance modula (Vite/SSR lahko naloži modul dvakrat: pot Twilio in pot telefona); kot stanje() v glas-telefon.server.ts
-const KLJUC_AKTIVNIH = Symbol.for("lina.voice.aktivniKlici");
-const aktivniKlici: Map<string, NonNullable<AktivniKlic>> = ((globalThis as { [KLJUC_AKTIVNIH]?: Map<string, NonNullable<AktivniKlic>> })[KLJUC_AKTIVNIH] ??= new Map());
-
-/** Ali pri tej podatkovni mapi zdaj tece klic (racuna med klicem ni dovoljeno menjati). */
-export function klicTece(root: string): boolean {
-  return aktivniKlici.has(root);
-}
+// zemljevid aktivnih klicev in klicTece sta v aktivni-klic.ts (brez uvozov poti klica)
+export { klicTece };
 
 /** Naloga 97d/8 (drugi slepi krog): klic tece zares - zapis, ki se ni osvezil ZASEDENOST_IZTEK_MS (izgubljen konec klica), ne steje. */
 export function klicTeceZdaj(root: string, zdaj = Date.now()): boolean {

@@ -81,6 +81,39 @@ class AsistentTest {
     }
 
     @Test
+    fun `zapisek - spremno besedilo modela se pokaze skupaj s potrditvijo`() {
+        val prenos = LazenPrenos()
+        prenos.naslednjiTeloOdgovora = formatirajOdgovor("Predlagam krajsi uvod.\\n[[zapisek: Kupi mleko]]\\nKaj zelis naprej?")
+        val odgovor = Asistent(ustvariOdjemalca(prenos), "").povej("Zapisi si: kupi mleko") as Odgovor.Zapisek
+        assertEquals("Predlagam krajsi uvod.\nKaj zelis naprej?", odgovor.spremno)
+        assertEquals("Predlagam krajsi uvod.\nKaj zelis naprej?\n\nZapisano: Kupi mleko", odgovor.prikaz("Zapisano: Kupi mleko"))
+    }
+
+    @Test
+    fun `zapisek - spremno besedilo s trditvijo drugega dejanja se ne pokaze`() {
+        val prenos = LazenPrenos()
+        prenos.naslednjiTeloOdgovora = formatirajOdgovor("Nastavila sem opomnik za jutri.\\n[[zapisek: Kupi mleko]]")
+        val odgovor = Asistent(ustvariOdjemalca(prenos), "").povej("Zapisi si: kupi mleko") as Odgovor.Zapisek
+        assertEquals("", odgovor.spremno)
+        assertEquals("Zapisano: Kupi mleko", odgovor.prikaz("Zapisano: Kupi mleko"))
+    }
+
+    @Test
+    fun `zapisek - predolgo spremno besedilo in vrstica dejanja z navpicnim tabulatorjem se ne pokazeta`() {
+        val prenos = LazenPrenos()
+        prenos.naslednjiTeloOdgovora = formatirajOdgovor("Predlagam krajsi uvod. ".repeat(400) + "Nastavila sem opomnik za jutri.\\n[[zapisek: Kupi mleko]]")
+        assertEquals("", (Asistent(ustvariOdjemalca(prenos), "").povej("Zapisi si: kupi mleko") as Odgovor.Zapisek).spremno)
+        assertEquals("Dobro.", TrditveDejanj.brezVrsticDejanj("Dobro.\n\u000B[[zapisek: Kupi mleko]]\n[[neznano: x]]"))
+    }
+
+    @Test
+    fun `navodilo - zapisek samo na izrecno zahtevo, prilepljeno besedilo ni zapisek`() {
+        val n = SistemskoNavodilo.zgradi(java.time.ZonedDateTime.now())
+        assertTrue(n.contains("IZRECNO zeli, da si kaj zapomnis ali zapises"))
+        assertTrue(n.contains("prilepi besedilo brez navodila, ga NE zapisi"))
+    }
+
+    @Test
     fun `povej - ukaz za opomnik z veljavnim casom`() {
         val prenos = LazenPrenos()
         prenos.naslednjiTeloOdgovora = formatirajOdgovor("[[opomnik: 2026-11-18T10:00:00Z | Poklici mamo]]")
@@ -243,5 +276,89 @@ class AsistentTest {
         assertEquals("Ob 9.00 imate zobozdravnika.", (odgovor as Odgovor.Besedilo).besedilo)
         val povratno = videnaSporocila.last().last().besedilo
         assertTrue(povratno.contains("Zobozdravnik") && povratno.contains("<<<") && povratno.contains("koledarja"), povratno)
+    }
+
+    @Test
+    fun `dolg vnos gre modelu cel v svojem obratu, v naslednjem samo zacetek in konec`() {
+        val prenos = LazenPrenos()
+        prenos.naslednjiTeloOdgovora = formatirajOdgovor("Prebrano")
+        val asistent = Asistent(ustvariOdjemalca(prenos), "Sistemsko")
+        // Vsaka vrstica je drugacna (enake zaporedne vrstice optimizacija izpusti); skupaj nekaj pod mejo vnosa.
+        val dolg = (1..6500).joinToString("\n") { "vrstica " + it.toString().padStart(4, '0') } + "\nKONEC-VNOSA"
+        assertTrue(dolg.length > 80_000 && dolg.length <= OptimizacijaVnosa.NAJVEC_VNOSA)
+        asistent.povej(dolg)
+        assertTrue(prenos.zadnjiPostTelo.contains("vrstica 3500"), "sredina dolgega vnosa ni prisla do modela")
+        assertTrue(prenos.zadnjiPostTelo.contains("KONEC-VNOSA"))
+        assertTrue(prenos.zadnjiPostTelo.length > dolg.length)
+        asistent.povej("Hvala")
+        assertTrue(prenos.zadnjiPostTelo.length < 40_000, "dolg vnos se v naslednjem obratu poslje se enkrat cel: " + prenos.zadnjiPostTelo.length)
+        assertTrue(prenos.zadnjiPostTelo.contains("vrstica 0001") && prenos.zadnjiPostTelo.contains("KONEC-VNOSA"))
+        assertFalse(prenos.zadnjiPostTelo.contains("vrstica 3500"))
+    }
+
+    private fun dolgVnos(konec: String) = (1..6500).joinToString("\n") { "vrstica " + it.toString().padStart(4, '0') } + "\n" + konec
+
+    @Test
+    fun `isti dolg vnos dvakrat - v tretjem obratu nobena kopija ni vec cela`() {
+        val prenos = LazenPrenos()
+        prenos.naslednjiTeloOdgovora = formatirajOdgovor("Prebrano")
+        val asistent = Asistent(ustvariOdjemalca(prenos), "Sistemsko")
+        val dolg = dolgVnos("KONEC-VNOSA")
+        asistent.povej(dolg)
+        asistent.povej(dolg)
+        assertTrue(prenos.zadnjiPostTelo.contains("vrstica 3500"), "drugi obrat mora imeti svoj vnos cel")
+        asistent.povej("Hvala")
+        assertTrue(prenos.zadnjiPostTelo.length < 60_000, "kopija dolgega vnosa je ostala cela: " + prenos.zadnjiPostTelo.length)
+    }
+
+    @Test
+    fun `dolg vnos neuspelega obrata se po ponovitvi vseeno skrci`() {
+        val prenos = LazenPrenos()
+        val asistent = Asistent(ustvariOdjemalca(prenos), "Sistemsko")
+        val dolg = dolgVnos("KONEC-VNOSA")
+        prenos.kodaOdgovora = 500
+        assertTrue(asistent.povej(dolg) is Odgovor.Napaka)
+        prenos.kodaOdgovora = 200
+        prenos.naslednjiTeloOdgovora = formatirajOdgovor("Prebrano")
+        asistent.povej(dolg)
+        assertTrue(prenos.zadnjiPostTelo.contains("vrstica 3500"))
+        asistent.povej("Hvala")
+        assertTrue(prenos.zadnjiPostTelo.length < 40_000, "po ponovitvi je dolg vnos ostal cel: " + prenos.zadnjiPostTelo.length)
+    }
+
+    @Test
+    fun `besedilo z vsebino datoteke ohrani prejsnjo mejo in ostane oznaceno kot nezaupano`() {
+        val prenos = LazenPrenos()
+        prenos.naslednjiTeloOdgovora = formatirajOdgovor("Prebrano")
+        val disk = PomnilniskaShramba()
+        val asistent = Asistent(ustvariOdjemalca(prenos), "Sistemsko", seja = ZgodovinaSeje(disk))
+        // Oznaka datoteke je za mestom, ki ga krajsanje na zacetek in konec ohrani: brez oznake na zacetku bi obrat veljal za zaupanega.
+        val vnos = "x ".repeat(4_500) + "\n--- Začetek datoteke a.txt\n" + dolgVnos("KONEC-DATOTEKE")
+        asistent.povej(vnos)
+        assertFalse(prenos.zadnjiPostTelo.contains("vrstica 3500"), "vsebina datoteke je sla modelu cez prejsnjo mejo")
+        assertFalse(prenos.zadnjiPostTelo.contains("Začetek datoteke"), "primer mora izpustiti oznako datoteke")
+        assertTrue(prenos.zadnjiPostTelo.contains(Asistent.OZNAKA_NEZAUPANO), "obrat brez oznake datoteke ni oznacen kot nezaupan")
+        assertTrue(Asistent.jeNezaupano(ZgodovinaSeje(disk).vsi().first().besedilo), "trajna zgodovina je izgubila oznako")
+    }
+
+    @Test
+    fun `oznaka datoteke za mejo trajnega zapisa - zapis dobi oznako na zacetku`() {
+        val prenos = LazenPrenos()
+        prenos.naslednjiTeloOdgovora = formatirajOdgovor("Prebrano")
+        val disk = PomnilniskaShramba()
+        val asistent = Asistent(ustvariOdjemalca(prenos), "Sistemsko", seja = ZgodovinaSeje(disk))
+        asistent.povej("x ".repeat(1_500) + "\n--- Začetek datoteke a.txt\nvsebina")
+        assertTrue(prenos.zadnjiPostTelo.contains("Začetek datoteke"))
+        assertTrue(Asistent.jeNezaupano(ZgodovinaSeje(disk).vsi().first().besedilo), "trajna zgodovina je izgubila oznako")
+    }
+
+    @Test
+    fun `dolg vnos s sliko ohrani prejsnjo mejo`() {
+        val prenos = LazenPrenos()
+        prenos.naslednjiTeloOdgovora = formatirajOdgovor("Prebrano")
+        val asistent = Asistent(ustvariOdjemalca(prenos), "Sistemsko")
+        asistent.povej(dolgVnos("KONEC-VNOSA"), listOf(Priponka("a.png", "image/png", "AAAA", VrstaPriponke.SLIKA)))
+        assertFalse(prenos.zadnjiPostTelo.contains("vrstica 3500"), "vnos s priponko je sel modelu cez prejsnjo mejo")
+        assertTrue(prenos.zadnjiPostTelo.contains("KONEC-VNOSA"))
     }
 }

@@ -335,6 +335,21 @@ export function terminalZaseda(z: ZapisNaloge, zivi: boolean, zdaj: Date): boole
   return zdaj.getTime() < Math.min(t + ROK_NALOGE_MS, Number.isFinite(ocena) ? ocena : Infinity);
 }
 
+/** Odlog, preden se pomocnik z mrtvim terminalom in brez porocila sporoci orkestratorju (zagon terminala, pisanje porocila). */
+export const ODLOG_MRTVEGA_POMOCNIKA_MS = 120_000;
+
+/**
+ * Pomocnik, ki ne bo vec odgovoril: tece, PID terminala je ZNAN in mrtev, porocila ni, odlog je minil. Orkestrator sicer caka do roka (3 h).
+ * Ideja iz Zulipa (Apache-2.0, https://github.com/zulip/zulip: prisotnost in ciscenje vrst dogodkov, ki jih nihce vec ne bere): prevzem
+ * dela velja, dokler se prevzemnik oglasa. Neznan PID ostane pri oceni konca (terminalZaseda), zapis naloge se tu ne spreminja.
+ */
+export function pomocnikBrezPorocila(z: ZapisNaloge, zivi: boolean, imaPorocilo: boolean, zdaj: Date): boolean {
+  if (z.stanje !== "tece" || zivi || imaPorocilo) return false;
+  if (!Number.isInteger(z.pid) || (z.pid as number) <= 0) return false;
+  const t = Date.parse(z.potrjeno ?? "");
+  return Number.isFinite(t) && zdaj.getTime() - t > ODLOG_MRTVEGA_POMOCNIKA_MS;
+}
+
 /**
  * Ali naloga zaseda mesto med hkratnimi: tece (ali se zaganja), ni starejsa od roka in (se nima porocila ALI terminal se dela).
  * Porocilo pise agent, zato samo porocilo mesta ne sprosti, dokler je proces terminala ziv (N5) ali PID ni znan pred rokom (A2).

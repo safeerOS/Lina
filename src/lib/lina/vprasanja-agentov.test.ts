@@ -18,20 +18,26 @@ import { AGENTI } from "./claude-naloge.ts";
 import { stanjeClaudeNalog, ukazClaudeNalog, type Odvisnosti } from "./claude-naloge.server.ts";
 import {
   DNEVNIK_ODLOCITEV,
+  NAJVEC_AGENTOVIH_POTI,
+  NAJVEC_ZNAKOV_AGENTOVE_POTI,
   ORODJE_DOVOLJENJA,
   argvClaudeVLini,
   razvrstiDejanje,
   vrsticaDnevnika,
+  zapisanaPot,
   zgostitevVprasanja,
 } from "./vprasanja-agentov.ts";
 import {
+  koncajTekVLini,
   odgovorVprasanja,
   odgovoriNaVprasanje,
+  odpriTekVLini,
   stanjeVprasanj,
   stanjeVprasanjZaRoot,
   telefonOdgovor,
   telefonVprasanja,
   ustaviVseVLini,
+  zastaviVprasanjeVLini,
   zazeniVLini,
 } from "./vprasanja-agentov.server.ts";
 import { nizOdgovoraVprasanja, nizStanjaVprasanj } from "./kanal-claude.ts";
@@ -223,6 +229,12 @@ describe("vprasanja agenta (Claude Code -> Lina)", () => {
     assert.ok(!nev("Bash", { command: "npm test" }).nevarno);
     assert.ok(nev("Write", { file_path: "/dom/projekt/.claude/settings.json" }).razlogi.includes("nastavitve"));
     assert.ok(nev("Edit", { file_path: "/dom/projekt/.git/hooks/pre-commit" }).razlogi.includes("nastavitve"));
+    // Datoteke, ki se izvedejo pozneje brez imena v ukazu (CI, kljuke, pytest). Ideja: OpenWorker (MIT), coworker/permissions.py.
+    for (const p of [".github/workflows/ci.yml", ".github/actions/a/action.yml", ".gitlab-ci.yml", ".gitattributes", ".pre-commit-config.yaml",
+      "tox.ini", ".devcontainer/devcontainer.json", ".circleci/config.yml", "testi/conftest.py", "pytest.ini", "setup.py"])
+      assert.ok(nev("Write", { file_path: "/dom/projekt/" + p }).razlogi.includes("nastavitve"), p);
+    for (const p of [".github/README.md", "src/setup.py.txt", "src/moj-conftest.py", "docs/tox.ini.md"])
+      assert.ok(!nev("Write", { file_path: "/dom/projekt/" + p }).razlogi.includes("nastavitve"), p);
     assert.ok(nev("Read", { file_path: "/dom/.ssh/id_ed25519" }).razlogi.includes("zunaj-mape"));
     assert.ok(nev("Grep", { pattern: "x", path: "/dom/.local/share/lina" }).razlogi.includes("zunaj-mape"));
     assert.ok(!nev("Read", { file_path: "/dom/projekt/a.ts" }).nevarno);
@@ -524,5 +536,103 @@ describe("vprasanja agenta s telefona", () => {
     // pregled 0213 A10: tudi prek Global Linka (naloga, dodeljena od zunaj, sicer caka do roka); isti podpis naprave
     assert.equal(POTI_ODDALJENO.get(`${POT}/agent-vprasanja`), "GET");
     assert.equal(POTI_ODDALJENO.get(`${POT}/agent-vprasanje/odgovor`), "POST");
+  });
+});
+
+// Ideja: OpenWorker (MIT), coworker/provenance.py
+describe("izvor datoteke: dejanje nad datoteko, ki jo je v isti nalogi zapisal agent", () => {
+  const vpr = (root: string, id: string) => stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.id === id)!;
+  const vprasaj = (root: string, naloga: string, orodje: string, vnos: Record<string, unknown>) => vpr(root, zastaviVprasanjeVLini(root, naloga, orodje, vnos).id);
+  const odobri = async (root: string, naloga: string, orodje: string, vnos: Record<string, unknown>, odlocitev = "dovoli") => {
+    const v = vprasaj(root, naloga, orodje, vnos);
+    await odgovoriNaVprasanje(root, v.id, odlocitev, v.zgostitev, "lastnik");
+  };
+  const oznaka = "agentova-datoteka" as const;
+
+  it("agent zapise skripto in jo hoce zagnati: vprasanje dobi razlog agentova-datoteka in korake; obstojeci razlogi ostanejo, odloca lastnik", async () => {
+    const e = okolje();
+    odpriTekVLini(e.root, "n1", e.delovna, true);
+    odpriTekVLini(e.root, "n2", e.delovna, true);
+    const skripta = path.join(e.delovna, "orodja", "pocisti.sh");
+    assert.ok(!vprasaj(e.root, "n1", "Bash", { command: `bash ${skripta}` }).razlogi.includes(oznaka), "pred zapisom ni oznake");
+    // pot z »..« se primerja normalizirano
+    await odobri(e.root, "n1", "Write", { file_path: path.join(e.delovna, "x", "..", "orodja", "pocisti.sh"), content: "rm -rf build" });
+    await odobri(e.root, "n1", "Write", { file_path: path.join(e.delovna, "zavrnjena.sh"), content: "x" }, "zavrni");
+
+    const v = vprasaj(e.root, "n1", "Bash", { command: `bash ${skripta}` });
+    assert.ok(v.razlogi.includes(oznaka), JSON.stringify(v.razlogi));
+    assert.ok(v.razlogi.includes("sestavljen"), "obstojeca oznaka ostane");
+    assert.equal(v.nevarno, true);
+    assert.equal(v.stanje, "caka", "nic se ne odobri ali zavrne samo");
+    assert.equal(v.agentovaPredKoraki, 2, "zapis je bil 2 vprasanji prej (vmes zavrnjen zapis)");
+    assert.ok(stanjeVprasanjZaRoot(e.root).teki.find((t) => t.naloga === "n1")!.vrstice.at(-1)!.includes(oznaka), "oznaka je v dnevniku dela");
+
+    // ukaz, ki je bil prej brez oznake, je zdaj oznacen (oznaka nikoli ne zmanjsa nevarnosti)
+    for (const c of ["./orodja/pocisti.sh", "orodja/pocisti.sh --vse", "cd orodja && ./pocisti.sh", "cd orodja; sh pocisti.sh", `sh -c "${skripta}"`, `x --skripta=${skripta}`])
+      assert.ok(vpr(e.root, zastaviVprasanjeVLini(e.root, "n1", "Bash", { command: c }).id).razlogi.includes(oznaka), c);
+    for (const c of ["npm test", `bash ${skripta}.bak`, "bash moj-pocisti.sh", `bash ${path.join(e.delovna, "zavrnjena.sh")}`, "echo pocisti"])
+      assert.ok(!vpr(e.root, zastaviVprasanjeVLini(e.root, "n1", "Bash", { command: c }).id).razlogi.includes(oznaka), c);
+    assert.equal(vprasaj(e.root, "n1", "Bash", { command: "npm test" }).nevarno, false, "brez omembe datoteke ni nove oznake");
+    // ponovno pisanje iste datoteke je oznaceno; omemba poti v VSEBINI druge datoteke ni
+    assert.ok(vprasaj(e.root, "n1", "Edit", { file_path: skripta, old_string: "a", new_string: "b" }).razlogi.includes(oznaka));
+    assert.ok(!vprasaj(e.root, "n1", "Write", { file_path: path.join(e.delovna, "README.md"), content: `zazeni ${skripta}` }).razlogi.includes(oznaka));
+    // druga naloga ne podeduje sledi
+    assert.ok(!vprasaj(e.root, "n2", "Bash", { command: `bash ${skripta}` }).razlogi.includes(oznaka), "druga naloga");
+    koncajTekVLini(e.root, "n1", true);
+    koncajTekVLini(e.root, "n2", true);
+  });
+
+  it("orkestrator: zapisi_datoteko, nato kernel_ukaz z isto potjo; brez delovne mape relativna pot ni oznacena", async () => {
+    const e = okolje();
+    odpriTekVLini(e.root, "o1", "", true);
+    const pot = path.join(e.delovna, "gradnja.mjs");
+    await odobri(e.root, "o1", "zapisi_datoteko", { pot, vsebina: "x" });
+    const v = vprasaj(e.root, "o1", "kernel_ukaz", { ukaz: ["node", pot] });
+    assert.ok(v.razlogi.includes(oznaka));
+    assert.equal(v.agentovaPredKoraki, 1);
+    assert.ok(vprasaj(e.root, "o1", "kernel_ukaz", { ukaz: ["node", "gradnja.mjs"] }).razlogi.includes(oznaka), "golo ime kot samostojen argument");
+    assert.ok(!vprasaj(e.root, "o1", "kernel_ukaz", { ukaz: ["node", "src/gradnja.mjs"] }).razlogi.includes(oznaka), "relativne poti brez delovne mape ne ugibamo");
+    // relativna pot brez delovne mape: ista (normalizirana) relativna pot se ujema
+    await odobri(e.root, "o1", "kernel_zapisi", { pot: "orodja/./zagon.sh", vsebina: "x" });
+    assert.ok(vprasaj(e.root, "o1", "kernel_ukaz", { ukaz: ["bash", "orodja/zagon.sh"] }).razlogi.includes(oznaka), "ista relativna pot");
+    await odobri(e.root, "o1", "dodaj_na_konec", { pot, besedilo: "y" });
+    assert.equal(vprasaj(e.root, "o1", "kernel_ukaz", { ukaz: ["node", pot] }).agentovaPredKoraki, 1, "zadnja sprememba steje");
+    koncajTekVLini(e.root, "o1", true);
+  });
+
+  it("popravka po pregledu: urejanje lastne datoteke samo po sebi ni nevarno (oznaka ostane informacija); predolga pot ne gre v sled", async () => {
+    const e = okolje();
+    odpriTekVLini(e.root, "p1", e.delovna, true);
+    const moja = path.join(e.delovna, "src", "a.ts");
+    const zunaj = path.join(e.root, "zunaj.sh");
+    await odobri(e.root, "p1", "Write", { file_path: moja, content: "x" });
+    await odobri(e.root, "p1", "Write", { file_path: zunaj, content: "x" });
+    for (const [orodje, vnos] of [["Edit", { file_path: moja, old_string: "a", new_string: "b" }], ["Write", { file_path: moja, content: "y" }]] as const) {
+      const v = vprasaj(e.root, "p1", orodje, vnos);
+      assert.ok(v.razlogi.includes(oznaka), orodje);
+      assert.equal(typeof v.agentovaPredKoraki, "number", "informacija za prikaz ostane");
+      assert.equal(v.nevarno, false, `${orodje} lastne datoteke brez drugih razlogov ni nevaren`);
+    }
+    // obstojece oznake se ne zmanjsajo: pisanje zunaj mape ostane nevarno, izvedba ostane nevarna
+    const z = vprasaj(e.root, "p1", "Edit", { file_path: zunaj, old_string: "a", new_string: "b" });
+    assert.ok(z.nevarno && z.razlogi.includes("zunaj-mape") && z.razlogi.includes(oznaka));
+    assert.equal(vprasaj(e.root, "p1", "Bash", { command: "./src/a.ts" }).nevarno, true, "izvedba agentove datoteke ostane nevarna");
+    assert.equal(vprasaj(e.root, "p1", "kernel_ukaz", { ukaz: ["node", moja] }).nevarno, true);
+    // predolga pot: se ne zapise (lazno negativno), krajsa tik pod mejo se
+    const dolga = path.join(e.delovna, "d".repeat(NAJVEC_ZNAKOV_AGENTOVE_POTI));
+    assert.equal(zapisanaPot("Write", { file_path: dolga }, e.delovna), null);
+    assert.equal(zapisanaPot("Write", { file_path: moja }, e.delovna), moja);
+    await odobri(e.root, "p1", "Write", { file_path: dolga, content: "x" });
+    assert.ok(!vprasaj(e.root, "p1", "Bash", { command: `bash ${dolga}` }).razlogi.includes(oznaka));
+    koncajTekVLini(e.root, "p1", true);
+  });
+
+  it("sled je omejena: najstarejsa pot se pozabi (lazno negativno, nikoli pomirjujoce)", async () => {
+    const e = okolje();
+    odpriTekVLini(e.root, "m1", e.delovna, true);
+    for (let i = 0; i <= NAJVEC_AGENTOVIH_POTI; i++) await odobri(e.root, "m1", "Write", { file_path: path.join(e.delovna, `d${i}.sh`), content: "" });
+    assert.ok(!vprasaj(e.root, "m1", "Bash", { command: "./d0.sh" }).razlogi.includes(oznaka));
+    assert.ok(vprasaj(e.root, "m1", "Bash", { command: `./d${NAJVEC_AGENTOVIH_POTI}.sh` }).razlogi.includes(oznaka));
+    koncajTekVLini(e.root, "m1", true);
   });
 });

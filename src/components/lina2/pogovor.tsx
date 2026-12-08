@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { en, jezikVmesnika, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
-import { asistentFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn } from "@/lib/lina/functions.ts";
+import { asistentFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
 import { PRIVZETE_NASTAVITVE_OBVESTIL, odlociObvestilo } from "@/lib/lina/obvestila-odlocitev.ts";
 import { pregledDneva, razberiCas, uraBesedilo, type ZapisKoledar } from "@/lib/lina/koledar.ts";
@@ -14,6 +14,13 @@ import { oznakaMozganov } from "./izbira-mozganov.tsx";
 import { naloziSpomin, zapomniSi } from "./spomin.ts";
 import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
 import { t2 } from "./besedila.ts";
+import { sejeIzStanja } from "@/lib/lina/seje.ts";
+import { OrkestratorKartica } from "./orkestrator-kartica.tsx";
+import { PreklopNacina, SejeSeznam, useStanjeSej } from "./seje.tsx";
+import { HitraAnalizaKodeKartica, PREDPONA_AGENTA, RacunalnikPanel, VprasanjaAgentaKartica, useSejeAgentov } from "./racunalnik.tsx";
+
+/** Izbira v stolpcu sej, ki ni seja: rutine, agenti in nastavitve. */
+const ORODJA = "orodja";
 
 /** Prva stran programa: pogovor z Lino (tipkanje ali govor) in pregled dneva. Videz: styles.css (.zar, .lina-*). */
 export const DOGODEK_KOLEDAR = "lina-koledar";
@@ -119,7 +126,15 @@ export function AsistentPanel({
   pogovorModel,
   izbireModelov,
   onIzberiModel,
+  naloge,
+  onNaloge,
+  cakaVprasanj = 0,
 }: {
+  /** Pogled Naloge namesto pogovora; določa ga naslov strani (#racunalnik), da povezave in obvestila odprejo pravi pogled. */
+  naloge?: boolean;
+  onNaloge?: (naloge: boolean) => void;
+  /** Vprašanja zunanjih agentov, ki čakajo lastnika (števec ob preklopu Naloge). */
+  cakaVprasanj?: number;
   brain: BrainPublic;
   ukaz?: { id: number; besedilo: string } | null;
   glas?: number;
@@ -133,6 +148,23 @@ export function AsistentPanel({
   const [sporocila, setSporocila] = useState<Sporocilo[]>([]);
   // Pregledna povrsina kot pogovorno okno: stranski pregled dneva je privzeto zlozen in na voljo z gumbom na vrhu.
   const [prikaziDanes, setPrikaziDanes] = useState(false);
+  // na isti strani se preklaplja med pogovorom in nalogami (vsaka naloga je seja); osnutek sporočila ob preklopu ostane
+  const [stanjeSej, setStanjeSej] = useStanjeSej(!kompakt);
+  const [nacinLokalni, setNacinLokalni] = useState<"pogovor" | "naloge">("pogovor");
+  const nacin = naloge === undefined ? nacinLokalni : naloge ? "naloge" : "pogovor";
+  const setNacin = (n: "pogovor" | "naloge") => (onNaloge ? onNaloge(n === "naloge") : setNacinLokalni(n));
+  const [izbranaSeja, setIzbranaSeja] = useState<string | null>(null);
+  useEffect(() => {
+    if (nacin !== "naloge") return;
+    // velja tudi za mikrofon, ki se šele odpira: po zagonu se takoj ustavi in posnetek zavrže
+    zavrziPosnetek.current = true;
+    snemanje.current?.ustavi();
+  }, [nacin]);
+  const sejeOrk = sejeIzStanja(stanjeSej);
+  const seje = [...sejeOrk, ...useSejeAgentov(!kompakt)];
+  const seja = izbranaSeja && sejeOrk.some((s) => s.id === izbranaSeja) ? izbranaSeja : null;
+  // rutine, agenti in nastavitve (prej zavihek Računalnik); seja zunanjega agenta odpre njegove ukaze na zavihku Agenti
+  const orodja = izbranaSeja === ORODJA ? "rutine" : izbranaSeja?.startsWith(PREDPONA_AGENTA) && seje.some((s) => s.id === izbranaSeja) ? "agenti" : null;
   const [besedilo, setBesedilo] = useState("");
   const [caka, setCaka] = useState(false);
   const [napaka, setNapaka] = useState("");
@@ -156,6 +188,8 @@ export function AsistentPanel({
   const zar = useRef<HTMLButtonElement | null>(null);
   const platno = useRef<HTMLCanvasElement | null>(null);
   const snemanje = useRef<{ ustavi: () => void } | null>(null);
+  // preklop na Naloge med snemanjem: posnetek se zavrže (pogovor je skrit, govor se ne sme poslati brez pogleda nanj)
+  const zavrziPosnetek = useRef(false);
   // N9: en sam zagon mikrofona naenkrat (od odpiranja do rec.onstop)
   const zaklepMikrofona = useRef<Zaklep>({ zaseden: false });
   const zvok = useRef<HTMLAudioElement | null>(null);
@@ -410,6 +444,7 @@ export function AsistentPanel({
     }
     utisaj();
     setNapaka("");
+    zavrziPosnetek.current = false;
     // Stikalo »Zmanjšanje hrupa« (zvok.json, privzeto vklopljeno): konec govora po zaznavi, odporni na hrup; izklop = stari stalni prag.
     const zmanjsanjeHrupa = nastavitveZvokaFn().then((n) => n.ciscenjeKlicev !== false, () => true);
     // N9: zaklep (drugi zagon se zavrne), preverba priklopa po vsakem await, ob napaki priprave se sledi ustavijo
@@ -517,6 +552,11 @@ export function AsistentPanel({
       zar.current?.style.removeProperty("--glasnost");
       snemanje.current = null;
       if (!ziv.current) return;
+      if (zavrziPosnetek.current) {
+        zavrziPosnetek.current = false;
+        setStanje("mirno");
+        return;
+      }
       if (!govoril && !slisno) {
         setStanje("mirno");
         setNapaka(t("mikNicGovora"));
@@ -550,6 +590,7 @@ export function AsistentPanel({
     }
     setStanje("poslusam");
     okvir = requestAnimationFrame(risi);
+    if (zavrziPosnetek.current) ustavi();
   }
 
   function preklopiMikrofon() {
@@ -603,8 +644,40 @@ export function AsistentPanel({
     );
   }
   return (
-    <section className="lina-pogovor-okvir flex flex-1 h-[calc(100vh-5rem)] min-h-[420px] w-full gap-4 overflow-hidden">
-      <div className="flex flex-1 min-w-0 flex-col rounded-2xl bg-[var(--color-sheet)]/90 border border-[var(--color-rule)]/50 px-3 sm:px-5 pt-2.5 pb-3 overflow-hidden">
+    <section className="lina-pogovor-okvir flex flex-1 flex-col lg:flex-row h-[calc(100vh-5rem)] min-h-[420px] w-full gap-4 overflow-hidden">
+      <div className="flex shrink-0 flex-col gap-4 lg:w-60 lg:overflow-y-auto">
+        <PreklopNacina nacin={nacin} onNacin={setNacin} cakajo={seje.filter((s) => s.stanje === "caka").length + cakaVprasanj} />
+        {nacin === "naloge" ? (
+          <>
+            <SejeSeznam seje={seje} izbrana={orodja === "rutine" ? ORODJA : orodja ? izbranaSeja : seja} onIzberi={setIzbranaSeja} prva={t2("sejeNova")} />
+            <button type="button" aria-current={orodja === "rutine" ? "page" : undefined} className={`rounded-xl px-3 py-2 text-left text-sm text-[var(--color-moss)] hover:text-[var(--color-ink)] ${orodja === "rutine" ? "bg-[var(--color-surface)] text-[var(--color-ink)]" : ""}`} onClick={() => setIzbranaSeja(ORODJA)}>
+              {t2("sejeOrodja")}
+            </button>
+          </>
+        ) : null}
+      </div>
+      {nacin === "naloge" ? (
+        <div className="flex flex-1 min-w-0 flex-col overflow-y-auto rounded-2xl bg-[var(--color-sheet)]/90 p-4 sm:p-6">
+          {orodja ? (
+            <RacunalnikPanel key={izbranaSeja ?? orodja} vNalogah zacetni={orodja} />
+          ) : seja ? (
+            <OrkestratorKartica samo={seja} onSeja={setIzbranaSeja} sStikali zunanjeStanje={stanjeSej} onStanje={setStanjeSej} />
+          ) : (
+            <div className="flex flex-col gap-5">
+              <OrkestratorKartica brezSeznama zunanjeStanje={stanjeSej} onStanje={setStanjeSej} />
+              <VprasanjaAgentaKartica />
+              <HitraAnalizaKodeKartica
+                onZazeni={async (cilj) => {
+                  const r = await ukazOrkestratorjaFn({ data: { ukaz: { vrsta: "nova", cilj } } });
+                  if (r.ok) setStanjeSej(r.stanje);
+                  else throw new Error(r.razlog ?? "napaka");
+                }}
+              />
+            </div>
+          )}
+        </div>
+      ) : null}
+      <div className={`${nacin === "naloge" ? "hidden" : "flex"} flex-1 min-w-0 flex-col rounded-2xl bg-[var(--color-sheet)]/90 border border-[var(--color-rule)]/50 px-3 sm:px-5 pt-2.5 pb-3 overflow-hidden`}>
         {/* Vrh pogovora: enovrsticna kompaktna vrstica kot sodobno klepetalno okno */}
         <div className="lina-pogovor-vrh flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--color-rule)]/35 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -927,7 +1000,7 @@ export function AsistentPanel({
                 ref={polje}
                 value={besedilo}
                 rows={1}
-                maxLength={2000}
+                maxLength={90_000}
                 aria-label={t("pogovorPolje")}
                 placeholder={t2("pogPoljeNamig")}
                 onChange={(event) => setBesedilo(event.target.value)}
@@ -939,7 +1012,7 @@ export function AsistentPanel({
                 }}
                 className="w-full max-h-[180px] resize-none overflow-y-auto bg-transparent px-1 py-1 text-[14.5px] sm:text-[15px] leading-relaxed text-[var(--color-ink)] placeholder:text-[var(--color-moss)]/70 focus:outline-none"
               />
-              {besedilo.length > 1800 ? <span className="absolute bottom-0 right-2 text-[10px] text-[var(--color-moss)]" aria-live="polite">{besedilo.length}/2000</span> : null}
+              {besedilo.length > 80_000 ? <span className="absolute bottom-0 right-2 text-[10px] text-[var(--color-moss)]" aria-live="polite">{besedilo.length}/90000</span> : null}
               {poslusam || stanje === "prepisujem" ? (
                 <div className="absolute inset-0 flex flex-col justify-center gap-0.5 rounded-xl border border-[var(--aurora-1)] bg-[var(--color-surface)] px-3">
                   <canvas ref={platno} className="h-7 w-full" aria-hidden="true" />

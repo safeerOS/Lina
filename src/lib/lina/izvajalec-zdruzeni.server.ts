@@ -61,6 +61,15 @@ export class IzvajalecLina implements Izvajalec {
     }
   }
 
+  async obnovi(nalogaId: string, posiljatelj: string, naDogodek: (d: Dogodek) => void): Promise<boolean> {
+    const ok = await this.orkestrator.obnovi(nalogaId, posiljatelj, (d) => {
+      if (d.vrsta === "izid") this.aktivni.delete(nalogaId);
+      naDogodek(d);
+    });
+    if (ok) this.aktivni.set(nalogaId, this.orkestrator);
+    return ok;
+  }
+
   async odobri(nalogaId: string, zahtevaId: string, dovoli: boolean, posiljatelj: string, dokaz?: Dokaz, zgostitev?: string): Promise<void> {
     const izbrani = this.aktivni.get(nalogaId) ?? this.orkestrator;
     await izbrani.odobri(nalogaId, zahtevaId, dovoli, posiljatelj, dokaz, zgostitev);

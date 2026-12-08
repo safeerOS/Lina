@@ -70,7 +70,7 @@ describe("Plast Projekt: podpis, listina, merila, dokazi in vez z orkestratorjem
       const p = await odpriProjekt(dir, "Naredi index.html stran brez objave", { delovnaMapa: dir });
       assert.equal(p.faza, "cakam-listino");
       assert.ok(p.listina);
-      assert.equal(p.listina.zgostitev, zgostitevListine(p.id, p.listina));
+      assert.equal(p.listina.zgostitev, zgostitevListine(p.id, p.listina, p.merila));
 
       await assert.rejects(() => potrdiListino(dir, p.id, "0".repeat(64)));
       const potrjen = await potrdiListino(dir, p.id, p.listina.zgostitev);

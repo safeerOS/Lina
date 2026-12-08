@@ -18,6 +18,7 @@ import { resolveDataDir } from "./store.server.ts";
 import {
   DNEVNIK_ODLOCITEV,
   IME_STREZNIKA_VPRASANJ,
+  NAJVEC_AGENTOVIH_POTI,
   MAPA_VPRASANJ,
   NAJVEC_ODPRTIH_VPRASANJ,
   NAJVEC_PREDOGLED_TELEFON,
@@ -28,10 +29,13 @@ import {
   VprasanjeNapaka,
   argvClaudeVLini,
   cisto,
+  jeOrodjeZapisa,
+  korakAgentoveDatoteke,
   predogledVnosa,
   predogledZaDnevnik,
   razvrstiDejanje,
   vrsticaDnevnika,
+  zapisanaPot,
   zgostitevVnosa,
   zgostitevVprasanja,
   type Odlocitev,
@@ -47,6 +51,8 @@ export type JavnoVprasanje = {
   odrezano: boolean;
   razlogi: RazlogNevarnosti[];
   nevarno: boolean;
+  /** Razlog »agentova-datoteka«: pred koliko vprasanji te naloge je agent to datoteko zapisal (samo prikaz). */
+  agentovaPredKoraki?: number;
   cas: string;
   rok: string;
   zgostitev: string;
@@ -69,7 +75,8 @@ export type StanjeVprasanj = { teki: JavniTek[]; vprasanja: JavnoVprasanje[] };
 
 type Vprasanje = JavnoVprasanje & { vnos: Record<string, unknown>; odgovori: (o: { behavior: "allow"; updatedInput: Record<string, unknown> } | { behavior: "deny"; message: string }) => void; casovnik: ReturnType<typeof setTimeout> };
 /** gesloObZagonu: lastnik je imel geslo ze ob zagonu (geslo, ki ga nastavi sele agent sam, ne odobri nicesar - pregled 25. 11., V1). */
-type Tek = Omit<JavniTek, "vrstice"> & { vrstice: string[]; proces: ChildProcess | null; streznik: Server | null; datoteke: string[]; gesloObZagonu: boolean };
+/** korak = stevec vprasanj naloge; zapisane = pot -> korak odobrenega zapisa (izvor datoteke; samo v pomnilniku, omejeno). */
+type Tek = Omit<JavniTek, "vrstice"> & { vrstice: string[]; proces: ChildProcess | null; streznik: Server | null; datoteke: string[]; gesloObZagonu: boolean; korak: number; zapisane: Map<string, number> };
 
 /** Najvec zapomnjenih zagonov in zaprtih vprasanj na mapo podatkov (koncani se pozabijo najprej). */
 const NAJVEC_TEKOV = 20;
@@ -95,9 +102,21 @@ function javno(v: Vprasanje): JavnoVprasanje {
 export function stanjeVprasanjZaRoot(root: string): StanjeVprasanj {
   const s = shramba(path.resolve(root));
   return {
-    teki: [...s.teki.values()].map(({ proces: _p, streznik: _s, datoteke: _d, gesloObZagonu: _g, ...t }) => ({ ...t, vrstice: [...t.vrstice] })),
+    teki: [...s.teki.values()].map(({ proces: _p, streznik: _s, datoteke: _d, gesloObZagonu: _g, korak: _k, zapisane: _z, ...t }) => ({ ...t, vrstice: [...t.vrstice] })),
     vprasanja: [...s.vprasanja.values()].map(javno),
   };
+}
+
+/**
+ * Izvor datoteke (ideja: OpenWorker (MIT), coworker/provenance.py): razvrstitvi DODA razlog, ce dejanje imenuje datoteko, ki jo je v tej
+ * nalogi zapisal agent. Obstojeci razlogi ostanejo; vprasanje caka lastnika kot vsako drugo.
+ */
+function zIzvorom(t: Tek, orodje: string, vnos: Record<string, unknown>, r: { nevarno: boolean; razlogi: RazlogNevarnosti[] }): { nevarno: boolean; razlogi: RazlogNevarnosti[]; agentovaPredKoraki?: number } {
+  t.korak++;
+  const k = korakAgentoveDatoteke(vnos, t.mapa, t.zapisane);
+  // pisanje (Edit/Write) lastne datoteke: oznaka je samo informacija, nevarno ostane, kot ga dolocijo drugi razlogi (sicer bi se lastnik
+  // navadil na opozorila); izvedba, branje in vsa druga orodja: nevarno. Nikoli manj nevarno kot brez oznake.
+  return k === null ? r : { nevarno: r.nevarno || !jeOrodjeZapisa(orodje), razlogi: [...r.razlogi, "agentova-datoteka"], agentovaPredKoraki: t.korak - k };
 }
 
 async function zapisiOdlocitev(root: string, v: Vprasanje): Promise<void> {
@@ -130,8 +149,16 @@ async function zapriVprasanje(root: string, v: Vprasanje, odlocitev: Odlocitev, 
       sporocilo = "Dnevnik odlocitev ni zapisljiv; dejanje je zavrnjeno.";
     }
   }
-  v.odgovori(odlocitev === "dovoli" ? { behavior: "allow", updatedInput: v.vnos } : { behavior: "deny", message: sporocilo });
   const s = shramba(root);
+  // izvor datoteke: odobren zapis si naloga zapomni (pred odgovorom agentu, da ga naslednje vprasanje ze vidi)
+  const t = odlocitev === "dovoli" ? s.teki.get(v.naloga) : undefined;
+  const zapisana = t ? zapisanaPot(v.orodje, v.vnos, t.mapa) : null;
+  if (t && zapisana) {
+    t.zapisane.delete(zapisana);
+    t.zapisane.set(zapisana, t.korak);
+    if (t.zapisane.size > NAJVEC_AGENTOVIH_POTI) t.zapisane.delete(t.zapisane.keys().next().value as string);
+  }
+  v.odgovori(odlocitev === "dovoli" ? { behavior: "allow", updatedInput: v.vnos } : { behavior: "deny", message: sporocilo });
   const zaprta = [...s.vprasanja.values()].filter((x) => x.stanje !== "caka");
   for (const x of zaprta.slice(0, Math.max(0, zaprta.length - NAJVEC_ZAPRTIH))) s.vprasanja.delete(x.id);
 }
@@ -215,10 +242,10 @@ function sprejmiVprasanje(root: string, t: Tek, zeton: Buffer, delovna: string, 
     }
     const id = randomBytes(8).toString("hex");
     const { predogled, odrezano } = predogledVnosa(vnos);
-    const { nevarno, razlogi } = razvrstiDejanje(orodje, vnos, delovna);
+    const { nevarno, razlogi, agentovaPredKoraki } = zIzvorom(t, orodje, vnos, razvrstiDejanje(orodje, vnos, delovna));
     const zdaj = Date.now();
     const v: Vprasanje = {
-      id, naloga: t.naloga, orodje, predogled, odrezano, razlogi, nevarno, cas: new Date(zdaj).toISOString(), rok: new Date(zdaj + rokMs).toISOString(),
+      id, naloga: t.naloga, orodje, predogled, odrezano, razlogi, nevarno, ...(agentovaPredKoraki === undefined ? {} : { agentovaPredKoraki }), cas: new Date(zdaj).toISOString(), rok: new Date(zdaj + rokMs).toISOString(),
       zgostitev: zgostitevVprasanja({ id, naloga: t.naloga, orodje, predogled, vnos: zgostitevVnosa(vnos) }), stanje: "caka", kdo: null, vnos,
       odgovori: poslji, casovnik: setTimeout(() => void zapriVprasanje(root, v, "zavrni", "rok", "Rok za odgovor lastnika je potekel; dejanje je zavrnjeno."), rokMs),
     };
@@ -289,6 +316,8 @@ export async function zazeniVLini(
   const t: Tek = {
     naloga, mapa: delovna, stanje: "tece", zacetek: new Date().toISOString(), konec: null, vrstice: [], vticnica, proces: null, streznik: null,
     datoteke: [vticnica, pomocnik, konfig], gesloObZagonu: await ownerExists(root),
+    // ponovni zagon iste naloge obdrzi sled izvora datotek
+    korak: prejsnji?.korak ?? 0, zapisane: prejsnji?.zapisane ?? new Map(),
   };
   const rokMs = m.rokMs ?? ROK_VPRASANJA_MS;
   const streznik = createServer((sock) => sprejmiVprasanje(root, t, Buffer.from(zeton), delovna, rokMs, sock));
@@ -356,7 +385,7 @@ export function odpriTekVLini(root0: string, naloga: string, mapa: string, geslo
     t.konec = null;
     return;
   }
-  s.teki.set(naloga, { naloga, mapa, stanje: "tece", zacetek: new Date().toISOString(), konec: null, vrstice: [], vticnica: null, proces: null, streznik: null, datoteke: [], gesloObZagonu });
+  s.teki.set(naloga, { naloga, mapa, stanje: "tece", zacetek: new Date().toISOString(), konec: null, vrstice: [], vticnica: null, proces: null, streznik: null, datoteke: [], gesloObZagonu, korak: 0, zapisane: new Map() });
   const koncani = [...s.teki.values()].filter((x) => x.stanje !== "tece");
   for (const x of koncani.slice(0, Math.max(0, s.teki.size - NAJVEC_TEKOV))) s.teki.delete(x.naloga);
 }
@@ -395,10 +424,10 @@ export function zastaviVprasanjeVLini(root0: string, naloga: string, orodje0: st
   let razresi!: (o: OdgovorVLini) => void;
   const odgovor = new Promise<OdgovorVLini>((r) => (razresi = r));
   const { predogled, odrezano } = predogledVnosa(vnos);
-  const { nevarno, razlogi } = razvrstiDejanje(orodje, vnos, t.mapa);
+  const { nevarno, razlogi, agentovaPredKoraki } = zIzvorom(t, orodje, vnos, razvrstiDejanje(orodje, vnos, t.mapa));
   const zdaj = Date.now();
   const v: Vprasanje = {
-    id, naloga, orodje, predogled, odrezano, razlogi, nevarno, cas: new Date(zdaj).toISOString(), rok: new Date(zdaj + rokMs).toISOString(),
+    id, naloga, orodje, predogled, odrezano, razlogi, nevarno, ...(agentovaPredKoraki === undefined ? {} : { agentovaPredKoraki }), cas: new Date(zdaj).toISOString(), rok: new Date(zdaj + rokMs).toISOString(),
     zgostitev: zgostitevVprasanja({ id, naloga, orodje, predogled, vnos: zgostitevVnosa(vnos) }), stanje: "caka", kdo: null, vnos,
     odgovori: (o) => razresi(o.behavior === "allow" ? { dovoli: true, kdo: v.kdo ?? "", sporocilo: "" } : { dovoli: false, kdo: v.kdo ?? "", sporocilo: o.message }),
     casovnik: setTimeout(() => void zapriVprasanje(root, v, "zavrni", "rok", "Rok za odgovor lastnika je potekel; dejanje je zavrnjeno."), rokMs),

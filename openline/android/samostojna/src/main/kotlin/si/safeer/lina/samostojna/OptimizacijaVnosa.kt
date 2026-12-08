@@ -8,6 +8,13 @@ package si.safeer.lina.samostojna
  * - pri predolgih vnosih ohrani zacetek in konec (kljucne napake, poti, stevilke) namesto slepega rezanja konca.
  */
 object OptimizacijaVnosa {
+    /** Najdaljsi vnos lastnika v pogovoru, ki gre modelu cel (ista meja kot MEJA_VNOSA na racunalniku; lastnik 6. 12. 2026). */
+    const val NAJVEC_VNOSA = 90_000
+    /** Dolg vnos iz prejsnjih obratov se v zgodovini skrci na to dolzino (zacetek in konec), da ne gre cel ob vsakem vprasanju. */
+    const val NAJVEC_STAREGA = 12_000
+
+    /** Rez na [n] znakov, ki ne razpolovi nadomestnega para (osamljena polovica ni veljaven Unicode in jo racunalnik zavrne). */
+    fun rez(b: String, n: Int): String = b.take(n).let { if (it.isNotEmpty() && it.last().isHighSurrogate()) it.dropLast(1) else it }
     private val NEVIDNI_RE = Regex("""[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200D\uFEFF]""")
     private val VEC_PRAZNIH_RE = Regex("""\n{3,}""")
 
@@ -60,9 +67,9 @@ object OptimizacijaVnosa {
         }
         val glava = (najvecZnakov * 65) / 100
         val rep = (najvecZnakov - glava - 60).coerceAtLeast(200)
-        val skrajsano = zdruzeno.take(glava).trimEnd() +
+        val skrajsano = rez(zdruzeno, glava).trimEnd() +
             "\n\n[... srednji del (${zdruzeno.length - glava - rep} znakov) optimizirano izpuščen ...]\n\n" +
-            zdruzeno.takeLast(rep).trimStart()
+            zdruzeno.takeLast(rep).let { if (it.first().isLowSurrogate()) it.drop(1) else it }.trimStart()
         return RezultatOptimizacije(skrajsano, izvirno, true)
     }
 }

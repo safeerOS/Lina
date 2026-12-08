@@ -66,7 +66,8 @@ data class UporabaKljucev(val sloti: Map<String, String?>, val aktivni: Map<Stri
 data class Ovojnica(val v: Int, val iv: String, val ct: String, val tag: String)
 
 object KljuciMozganov {
-    val PONUDNIKI = listOf("gemini", "openai", "claude", "grok", "openrouter")
+    // »vertex« ni kljuc API, ampak prijava Google (projekt + osvezitveni zeton, glej sestaviVertex); lastnik 7. 12. 2026
+    val PONUDNIKI = listOf("gemini", "openai", "claude", "grok", "openrouter", "vertex")
     const val CAS_UVOZA = 1L
     const val NAJVEC_NAPREJ_MS = 10 * 60 * 1000L
     const val NAJVEC_ZIVIH = 40
@@ -92,15 +93,45 @@ object KljuciMozganov {
     fun veljavnaOznaka(o: String): Boolean = o.trim { it.isWhitespace() || it == '\uFEFF' }.isNotEmpty() && o.length <= NAJVEC_OZNAKA && !NEDOVOLJENI_OZNAKA.containsMatchIn(o)
     fun veljavnaVrednost(v: String): Boolean = VREDNOST.matches(v)
 
+    // Enako kot kljuci-mozganov.ts (skupni-vektorji/vertex-prijava-v1.json): lina-vertex-v1|projekt|zeton[|client_id|client_secret]
+    private const val VERTEX_PREDPONA = "lina-vertex-v1"
+    // enako kot ID_PROJEKTA pri klicih (GoogleCloud.kt): projekta, ki ga klic zavrne, ne usklajujemo
+    private val VERTEX_PROJEKT = Regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    private val VERTEX_ZETON = Regex("^[A-Za-z0-9._~+/=-]{20,360}$")
+    private val VERTEX_ODJEMALEC = Regex("^[0-9]{6,20}-[a-z0-9]{16,48}\\.apps\\.googleusercontent\\.com$")
+    private val VERTEX_SKRIVNOST = Regex("^[A-Za-z0-9_-]{8,80}$")
+
+    /**
+     * Prijava Vertex iz vrednosti zapisa: projekt in »shranjeno« = osvezitveni zeton ali zeton|client_id|client_secret (prijava z
+     * racunalnika nosi svojega odjemalca OAuth). »Shranjeno« je natanko to, kar hrani shramba ponudnika VERTEX na telefonu.
+     */
+    fun razberiVertex(v: String): Pair<String, String>? {
+        if (!veljavnaVrednost(v)) return null
+        val d = v.split('|')
+        if ((d.size != 3 && d.size != 5) || d[0] != VERTEX_PREDPONA || !VERTEX_PROJEKT.matches(d[1]) || !VERTEX_ZETON.matches(d[2])) return null
+        if (d.size == 5 && (!VERTEX_ODJEMALEC.matches(d[3]) || !VERTEX_SKRIVNOST.matches(d[4]))) return null
+        return d[1] to d.drop(2).joinToString("|")
+    }
+    fun sestaviVertex(projekt: String, shranjeno: String): String? = "$VERTEX_PREDPONA|$projekt|$shranjeno".takeIf { razberiVertex(it) != null }
+    /** Vrednost, ki jo sme nositi zapis tega ponudnika. */
+    fun veljavnaVrednostZa(p: String, v: String): Boolean = if (p == "vertex") razberiVertex(v) != null else veljavnaVrednost(v) && !v.startsWith("$VERTEX_PREDPONA|")
+
     fun novejsi(a: ZapisKljuca, b: ZapisKljuca): Boolean = when {
         a.cas != b.cas -> a.cas > b.cas
         a.naprava != b.naprava -> a.naprava > b.naprava // primerjava po kodnih enotah kot JS (id naprav so ASCII)
         else -> a.izbrisan && !b.izbrisan
     }
 
+    /**
+     * Zapis prijave Vertex je natanko ENA prijava (kot idVertex v TS): id je izpeljan iz vrednosti, zato se prijava v zapisu ne more
+     * zamenjati in odjava (grob) zadene samo prijavo, ki jo je zapis nosil.
+     */
+    fun idVertex(vrednost: String): String = sha256Hex("lina-vertex-id-v1|$vrednost").substring(0, 16)
+
     fun veljaven(z: ZapisKljuca, zdaj: Long): Boolean =
         ID.matches(z.id) && jePonudnik(z.ponudnik) && veljavnaOznaka(z.oznaka) && z.cas >= CAS_UVOZA && z.cas <= zdaj + NAJVEC_NAPREJ_MS &&
-            NAPRAVA.matches(z.naprava) && PREJ.matches(z.prej) && (if (z.izbrisan) z.vrednost.isEmpty() else veljavnaVrednost(z.vrednost))
+            NAPRAVA.matches(z.naprava) && PREJ.matches(z.prej) &&
+            (if (z.izbrisan) z.vrednost.isEmpty() else veljavnaVrednostZa(z.ponudnik, z.vrednost) && (z.ponudnik != "vertex" || z.id == idVertex(z.vrednost)))
 
     fun idSpora(z: ZapisKljuca): String = sha256Hex("lina-kljuci-spor-v1|${z.id}|${z.cas}|${z.naprava}").substring(0, 16)
 
@@ -132,9 +163,12 @@ object KljuciMozganov {
             if (l == null) { dodaj(z); continue }
             if (l.ponudnik != z.ponudnik) continue
             if (l.razlicica == z.razlicica && l.izbrisan == z.izbrisan) continue
-            val zmaga = novejsi(z, l)
+            // prijava Vertex (kot zdruzi v TS): vrednost je vezana na id (veljaven), ziva razlicica se razlikuje samo po oznaki -
+            // sprejmemo jo samo od naprave, ki je zapis naredila. Odjava (grob) velja od vseh, zmaga ne glede na cas in se ne vrne.
+            if (z.ponudnik == "vertex" && !z.izbrisan && (l.izbrisan || z.naprava != l.naprava)) continue
+            val zmaga = (z.ponudnik == "vertex" && z.izbrisan && !l.izbrisan) || novejsi(z, l)
             val (zm, po) = if (zmaga) z to l else l to z
-            if (kopije && izgubljenaVrednost(zm, po)) dodaj(po.copy(id = idSpora(po), oznaka = oznakaSpora(po.oznaka), prej = ""))
+            if (kopije && z.ponudnik != "vertex" && izgubljenaVrednost(zm, po)) dodaj(po.copy(id = idSpora(po), oznaka = oznakaSpora(po.oznaka), prej = ""))
             if (zmaga) m[z.id] = z
         }
         val grobovi = m.values.filter { it.izbrisan }.sortedWith(compareByDescending<ZapisKljuca> { it.cas }.thenBy { it.id })
@@ -161,7 +195,25 @@ object KljuciMozganov {
             val v = sloti[p].orEmpty()
             val a = akt[p]?.let { m[it] }
             if (v.isNotEmpty()) {
-                if (!veljavnaVrednost(v)) continue
+                if (!veljavnaVrednostZa(p, v)) continue
+                if (p == "vertex") {
+                    // kot TS: zapis prijave se nikoli ne popravi na mestu. Prijava na mestu JE zapis z id iz njene vrednosti: ziv ->
+                    // v uporabi; grob -> prav ta prijava je odjavljena (zaUporabo mesto izprazni); sicer nov zapis.
+                    val id = idVertex(v)
+                    val z = m[id]
+                    if (z != null) {
+                        if (z.ponudnik == "vertex") akt[p] = id
+                        continue
+                    }
+                    if (m.values.count { !it.izbrisan } >= NAJVEC_ZIVIH) {
+                        if (a != null) akt[p] = BREZ
+                        continue
+                    }
+                    m[id] = ZapisKljuca(id, p, privzetaOznaka(p), if (uvoz) CAS_UVOZA else zdaj, jaz, false, "", v)
+                    akt[p] = id
+                    spremenjeni.add(id)
+                    continue
+                }
                 if (a != null && !a.izbrisan && a.vrednost == v) continue
                 val enak = m.values.firstOrNull { it.ponudnik == p && !it.izbrisan && it.vrednost == v }
                 if (enak != null) { akt[p] = enak.id; continue }
@@ -170,12 +222,18 @@ object KljuciMozganov {
                     spremenjeni.add(a.id)
                     continue
                 }
-                if (m.values.count { !it.izbrisan } >= NAJVEC_ZIVIH) continue
+                if (m.values.count { !it.izbrisan } >= NAJVEC_ZIVIH) {
+                    // poln nabor: nova prijava ostane samo na tej napravi (brez izbranega zapisa je uskladitev ne prepise s staro)
+                    if (a != null) akt[p] = BREZ
+                    continue
+                }
                 val n = ZapisKljuca(novId(), p, privzetaOznaka(p), if (uvoz) CAS_UVOZA else zdaj, jaz, false, "", v)
                 m[n.id] = n
                 akt[p] = n.id
                 spremenjeni.add(n.id)
-            } else if (a != null && !a.izbrisan) {
+            } else if (a != null && !a.izbrisan && p != "vertex") {
+                // prazno mesto Vertex NI odjava (samodejna odjava ob zavrnjenem zetonu, preklicana prijava): grob bi odjavil vse
+                // naprave in preklical prijavo racunalnika. Odjava povsod nastane samo z izrecno odjavo (SinhronKljucev.odjaviVertex).
                 m[a.id] = a.copy(cas = novCas(zdaj, a.cas), naprava = jaz, izbrisan = true, prej = a.razlicica, vrednost = "")
                 spremenjeni.add(a.id)
             }
@@ -194,14 +252,17 @@ object KljuciMozganov {
             val a = akt[p]?.let { m[it] }
             val v = sloti[p].orEmpty()
             // lastnikov vnos, ki ga uskladitev ne sprejme, ostane - ne prepise se s staro vrednostjo
-            if (v.isNotEmpty() && !veljavnaVrednost(v)) continue
+            if (v.isNotEmpty() && !veljavnaVrednostZa(p, v)) continue
             if (a != null && a.izbrisan) {
+                // odjava Vertex velja samo za prijavo, ki jo je zapis nosil; druga prijava na mestu ostane (lokalneSpremembe jo objavi)
+                if (p == "vertex" && v.isNotEmpty() && idVertex(v) != a.id) continue
                 akt[p] = BREZ
                 if (v.isNotEmpty()) { izhod[p] = null; odstranjeni.add(p) }
                 continue
             }
             if (a != null) {
-                if (a.vrednost != v) izhod[p] = a.vrednost
+                // prazno mesto Vertex ob zivem zapisu ostane prazno (zavrnjenega zetona ne vpisemo nazaj; lastnik se prijavi ali izbere »Uporabi«)
+                if (a.vrednost != v && !(p == "vertex" && v.isEmpty())) izhod[p] = a.vrednost
                 continue
             }
             if (v.isNotEmpty()) continue
@@ -234,7 +295,8 @@ object KljuciMozganov {
         val potrjeni = poslani.filter { p -> nabor.any { it.id == p.id && it.razlicica == p.razlicica && it.izbrisan == p.izbrisan } }.map { it.id }.toSet()
         val vNaboru = nabor.map { it.id }.toSet()
         // zivi zapis telefona, ki ga racunalnik nima (nov ali obnovljen racunalnik): ne zavrzi ga, poslji ga znova
-        val svoji = st.zapisi.filter { (it.id in st.neposlani && it.id !in potrjeni) || (!it.izbrisan && it.id !in vNaboru) }
+        // tuje prijave Vertex racunalnik od telefona ne sprejme: ne posiljamo je; prijava v uporabi postane nov, svoj zapis
+        val svoji = st.zapisi.filter { (it.id in st.neposlani && it.id !in potrjeni) || (!it.izbrisan && it.id !in vNaboru && !(it.ponudnik == "vertex" && it.naprava != jaz)) }
         var zapisi = zdruzi(nabor, svoji, zdaj)
         var neposlani = svoji.filter { s -> zapisi.any { it.id == s.id && it.razlicica == s.razlicica && it.izbrisan == s.izbrisan } }.map { it.id }
         val u = zaUporabo(zapisi, st.aktivni, slotiPrej, neznani)
@@ -260,7 +322,7 @@ object KljuciMozganov {
             znova = znova || l.spremenjeni.isNotEmpty()
         }
         // ob neberljivem slotu uvoz se ni koncan (kot korakRacunalnika v TS)
-        return PoOdgovoru(StanjeKljucev(zapisi, aktivni, st.uvozeno || neznani.isEmpty(), neposlani), UporabaKljucev(sloti, aktivni, odstranjeni), znova)
+        return PoOdgovoru(StanjeKljucev(zapisi, aktivni, st.uvozeno || neznani.all { it == "vertex" }, neposlani), UporabaKljucev(sloti, aktivni, odstranjeni), znova)
     }
 
     // ---- Ovoj para (ECDH P-256 + HKDF-SHA256 + AES-256-GCM), enako kot kljuci-sinhron.ts / kljuci-mozganov.ts ----------------
@@ -365,7 +427,8 @@ object KljuciMozganov {
         if ((o["v"] as? JsonPrimitive)?.longOrNull != 1L || naprava == null || javni == null || zapisi == null) null else Odgovor(naprava, javni, zapisi)
     } catch (_: Exception) { null }
 
-    fun namig(v: String): String = if (v.length >= 8) "…" + v.takeLast(4) else ""
+    /** Za prijavo Vertex projekt (konec vrednosti bi bil konec zetona ali skrivnosti odjemalca). */
+    fun namig(v: String): String = razberiVertex(v)?.first ?: if (v.length >= 8) "…" + v.takeLast(4) else ""
 
     private fun sha256Hex(s: String): String = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 }

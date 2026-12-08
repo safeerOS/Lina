@@ -1,0 +1,657 @@
+{
+ "opis": "Oblika vrednosti zapisa »vertex« v uskladitvi kljucev (lina-vertex-v1|projekt|zeton[|client_id|client_secret]). Bereta kljuci-vertex-sinhron.test.ts in KljuciMozganovTest.kt; projekt null = vrednost se zavrne. Vsi zetoni in odjemalci so izmisljeni. »pravila«: id zapisa vertex iz vrednosti (idVertex), odlocitve zdruzi (kopije=false) in lokalneSpremembe; izid mora biti enak na racunalniku in telefonu.",
+ "primeri": [
+  {
+   "ime": "prijava telefona (brez odjemalca)",
+   "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+   "projekt": "projekt-telefona-1",
+   "shranjeno": "1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+  },
+  {
+   "ime": "prijava racunalnika (z odjemalcem)",
+   "vrednost": "lina-vertex-v1|projekt-racunalnika|1//09TESTracunalnik-osvezitveni_zeton-ABCDEFGHIJKLMNOPQRSTUVWXYZ|123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com|d-TESTskrivnost_odjemalca",
+   "projekt": "projekt-racunalnika",
+   "shranjeno": "1//09TESTracunalnik-osvezitveni_zeton-ABCDEFGHIJKLMNOPQRSTUVWXYZ|123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com|d-TESTskrivnost_odjemalca"
+  },
+  {
+   "ime": "projekt z domeno (klic ga zavrne, zato se ne usklajuje)",
+   "vrednost": "lina-vertex-v1|example.com:moj-projekt|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+   "projekt": null,
+   "shranjeno": null
+  },
+  {
+   "ime": "najdaljsi projekt (30 znakov)",
+   "vrednost": "lina-vertex-v1|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+   "projekt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "shranjeno": "1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+  },
+  {
+   "ime": "najkrajsi zeton (20 znakov)",
+   "vrednost": "lina-vertex-v1|abcdef|AAAAAAAAAAAAAAAAAAAA",
+   "projekt": "abcdef",
+   "shranjeno": "AAAAAAAAAAAAAAAAAAAA"
+  },
+  {
+   "ime": "napacna predpona",
+   "vrednost": "lina-vertex-v2|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+   "projekt": null,
+   "shranjeno": null
+  },
+  {
+   "ime": "brez projekta",
+   "vrednost": "lina-vertex-v1||1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+   "projekt": null,
+   "shranjeno": null
+  },
+  {
+   "ime": "projekt z veliko crko",
+   "vrednost": "lina-vertex-v1|Projekt-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+   "projekt": null,
+   "shranjeno": null
+  },
+  {
+   "ime": "projekt se konca z vezajem",
+   "vrednost": "lina-vertex-v1|projekt-|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+   "projekt": null,
+   "shranjeno": null
+  },
+  {
+   "ime": "prekratek zeton",
+   "vrednost": "lina-vertex-v1|projekt-telefona-1|AAAAAAAAAAAAAAAAAAA",
+   "projekt": null,
+   "shranjeno": null
+  },
+  {
+   "ime": "zeton s presledkom",
+   "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izm isljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+   "projekt": null,
+   "shranjeno": null
+  },
+  {
+   "ime": "samo id odjemalca brez skrivnosti",
+   "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789|123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com",
+   "projekt": null,
+   "shranjeno": null
+  },
+  {
+   "ime": "odjemalec ni Googlov",
+   "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789|https://napadalec.example/x|d-TESTskrivnost_odjemalca",
+   "projekt": null,
+   "shranjeno": null
+  },
+  {
+   "ime": "prekratka skrivnost",
+   "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789|123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com|abc",
+   "projekt": null,
+   "shranjeno": null
+  },
+  {
+   "ime": "dodatno polje",
+   "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789|123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com|d-TESTskrivnost_odjemalca|x",
+   "projekt": null,
+   "shranjeno": null
+  },
+  {
+   "ime": "prelom vrstice na koncu",
+   "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\n",
+   "projekt": null,
+   "shranjeno": null
+  },
+  {
+   "ime": "predolga vrednost (nad 400)",
+   "vrednost": "lina-vertex-v1|projekt-telefona-1|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com|d-TESTskrivnost_odjemalca",
+   "projekt": null,
+   "shranjeno": null
+  },
+  {
+   "ime": "navaden kljuc API",
+   "vrednost": "sk-navaden-kljuc-1234567890",
+   "projekt": null,
+   "shranjeno": null
+  },
+  {
+   "ime": "prazno",
+   "vrednost": "",
+   "projekt": null,
+   "shranjeno": null
+  },
+  {
+   "ime": "predolg projekt (31 znakov)",
+   "vrednost": "lina-vertex-v1|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+   "projekt": null,
+   "shranjeno": null
+  }
+ ],
+ "pravila": {
+  "zdaj": 9000,
+  "id": [
+   {
+    "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+    "id": "ce8071e03980cf8a"
+   },
+   {
+    "vrednost": "lina-vertex-v1|projekt-drugi-22|1//0gDRUGIosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+    "id": "9abd8788f4d806e7"
+   }
+  ],
+  "zdruzi": [
+   {
+    "ime": "tuja naprava ne preimenuje",
+    "lokalni": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 1000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "prejeti": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Sluzba",
+      "cas": 2000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": false,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "izid": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 1000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ]
+   },
+   {
+    "ime": "druga prijava pod istim id se zavrne tudi od lastnika zapisa",
+    "lokalni": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 1000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "prejeti": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 2000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": "lina-vertex-v1|projekt-drugi-22|1//0gDRUGIosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "izid": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 1000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ]
+   },
+   {
+    "ime": "druga prijava pod sproscen id (grob je izpadel) se zavrne",
+    "lokalni": [],
+    "prejeti": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 1000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-drugi-22|1//0gDRUGIosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "izid": []
+   },
+   {
+    "ime": "prijava pod poljubnim id se zavrne",
+    "lokalni": [],
+    "prejeti": [
+     {
+      "id": "00000000000000aa",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 1000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "izid": []
+   },
+   {
+    "ime": "nova prijava z id iz vrednosti se sprejme",
+    "lokalni": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 1000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "prejeti": [
+     {
+      "id": "9abd8788f4d806e7",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 2000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-drugi-22|1//0gDRUGIosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "izid": [
+     {
+      "id": "9abd8788f4d806e7",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 2000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-drugi-22|1//0gDRUGIosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     },
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 1000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ]
+   },
+   {
+    "ime": "lastnik zapisa preimenuje",
+    "lokalni": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 1000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "prejeti": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Doma",
+      "cas": 2000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "izid": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Doma",
+      "cas": 2000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ]
+   },
+   {
+    "ime": "odjava z druge naprave velja",
+    "lokalni": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 1000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "prejeti": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 2000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": true,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": ""
+     }
+    ],
+    "izid": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 2000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": true,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": ""
+     }
+    ]
+   },
+   {
+    "ime": "starejsi grob premaga novejsi zivi zapis",
+    "lokalni": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Doma",
+      "cas": 5000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "prejeti": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 2000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": true,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": ""
+     }
+    ],
+    "izid": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 2000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": true,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": ""
+     }
+    ]
+   },
+   {
+    "ime": "novejsi zivi zapis ne obudi groba",
+    "lokalni": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 2000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": true,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": ""
+     }
+    ],
+    "prejeti": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 3000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": false,
+      "prej": "2000/n-fedcba9876543210",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "izid": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 2000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": true,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": ""
+     }
+    ]
+   },
+   {
+    "ime": "lastnik ne obudi groba",
+    "lokalni": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 2000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": true,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": ""
+     }
+    ],
+    "prejeti": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 3000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "izid": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 2000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": true,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": ""
+     }
+    ]
+   },
+   {
+    "ime": "kljuc API ohrani staro pravilo (tuja zamenjava velja)",
+    "lokalni": [
+     {
+      "id": "00000000000000aa",
+      "ponudnik": "openai",
+      "oznaka": "OpenAI",
+      "cas": 1000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "sk-stari-kljuc-1234"
+     }
+    ],
+    "prejeti": [
+     {
+      "id": "00000000000000aa",
+      "ponudnik": "openai",
+      "oznaka": "OpenAI",
+      "cas": 2000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": false,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": "sk-novi-kljuc-5678"
+     }
+    ],
+    "izid": [
+     {
+      "id": "00000000000000aa",
+      "ponudnik": "openai",
+      "oznaka": "OpenAI",
+      "cas": 2000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": false,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": "sk-novi-kljuc-5678"
+     }
+    ]
+   }
+  ],
+  "lokalne": [
+   {
+    "ime": "cakajoca odjava (prijava na mestu je odjavljena) ne naredi novega zapisa",
+    "zapisi": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 2000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": true,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": ""
+     }
+    ],
+    "aktivni": "ce8071e03980cf8a",
+    "slot": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+    "jaz": "n-0123456789abcdef",
+    "zivih": 0,
+    "spremenjenih": 0
+   },
+   {
+    "ime": "po odjavi je druga prijava nov zapis",
+    "zapisi": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 2000,
+      "naprava": "n-fedcba9876543210",
+      "izbrisan": true,
+      "prej": "1000/n-0123456789abcdef",
+      "vrednost": ""
+     }
+    ],
+    "aktivni": "ce8071e03980cf8a",
+    "slot": "lina-vertex-v1|projekt-drugi-22|1//0gDRUGIosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+    "jaz": "n-0123456789abcdef",
+    "zivih": 1,
+    "spremenjenih": 1
+   },
+   {
+    "ime": "ob tujem zapisu je druga prijava nov zapis",
+    "zapisi": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 1000,
+      "naprava": "r-racunalnik",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "aktivni": "ce8071e03980cf8a",
+    "slot": "lina-vertex-v1|projekt-drugi-22|1//0gDRUGIosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+    "jaz": "n-0123456789abcdef",
+    "zivih": 2,
+    "spremenjenih": 1
+   },
+   {
+    "ime": "tudi ob svojem zapisu je druga prijava nov zapis",
+    "zapisi": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 1000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "aktivni": "ce8071e03980cf8a",
+    "slot": "lina-vertex-v1|projekt-drugi-22|1//0gDRUGIosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+    "jaz": "n-0123456789abcdef",
+    "zivih": 2,
+    "spremenjenih": 1
+   },
+   {
+    "ime": "ista prijava ne naredi dvojnika",
+    "zapisi": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 1000,
+      "naprava": "r-racunalnik",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "aktivni": "-",
+    "slot": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+    "jaz": "n-0123456789abcdef",
+    "zivih": 1,
+    "spremenjenih": 0
+   },
+   {
+    "ime": "prazno mesto ni odjava",
+    "zapisi": [
+     {
+      "id": "ce8071e03980cf8a",
+      "ponudnik": "vertex",
+      "oznaka": "Google Cloud",
+      "cas": 1000,
+      "naprava": "n-0123456789abcdef",
+      "izbrisan": false,
+      "prej": "",
+      "vrednost": "lina-vertex-v1|projekt-telefona-1|1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+     }
+    ],
+    "aktivni": "ce8071e03980cf8a",
+    "slot": "",
+    "jaz": "n-0123456789abcdef",
+    "zivih": 1,
+    "spremenjenih": 0
+   }
+  ]
+ }
+}

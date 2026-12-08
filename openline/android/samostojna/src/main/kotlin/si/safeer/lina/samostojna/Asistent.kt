@@ -9,7 +9,11 @@ sealed class Odgovor {
      * ki je v priloženi datoteki ni (naloga 73 = racunalnik 56). Opombo v jeziku vmesnika doda aplikacija.
      */
     class Besedilo(val besedilo: String, val neizvedeno: Boolean = false, val brezVira: Boolean = false) : Odgovor()
-    class Zapisek(val besedilo: String) : Odgovor()
+    /** [spremno]: besedilo modela ob vrstici zapiska (brez vrstic dejanj); prazno, ce trdi kako dejanje ali ima stevilko brez vira. */
+    class Zapisek(val besedilo: String, val spremno: String = "") : Odgovor() {
+        /** Kar vidi uporabnik: spremno besedilo modela in potrditev aplikacije. */
+        fun prikaz(potrditev: String): String = if (spremno.isBlank()) potrditev else spremno.trimEnd() + "\n\n" + potrditev
+    }
     class Opomnik(val besedilo: String, val cas: String) : Odgovor()
     /** Nov dogodek v koledarju telefona: zapise ga aplikacija po uporabnikovi potrditvi, ne model. */
     class NoviDogodek(val naslov: String, val zacetekMs: Long, val konecMs: Long) : Odgovor()
@@ -97,7 +101,8 @@ class Asistent(
 
     /** Obrat z nezaupano vsebino (tudi rezultat orodja, ki ga trajna zgodovina ne hrani) se shrani z oznako (N2); cisti obrati brez nje. */
     private fun oznaciNezaupano(vnos: String): String =
-        if (obratNezaupan && !jeNezaupano(vnos)) OZNAKA_NEZAUPANO + "\n" + vnos else vnos
+        // Oznaka mora biti v delu, ki ga trajna zgodovina ohrani (zapis se skrajsa na ZgodovinaSeje.NAJVEC_ZNAKOV).
+        if (obratNezaupan && !jeNezaupano(vnos.take(ZgodovinaSeje.NAJVEC_ZNAKOV))) OZNAKA_NEZAUPANO + "\n" + vnos else vnos
 
     /**
      * Klice aplikacija, ko je racunalnik nalogo res sprejel (zavrnjena naloga ne sme postati »zadnja«). Oznaka gre v trajno zgodovino
@@ -129,6 +134,22 @@ class Asistent(
         while (zgodovina.size > najvecSporocil) zgodovina.removeAt(0)
     }
 
+    /** Dolgi lastnikovi vnosi te seje (samo ti se pozneje skrcijo; izidi orodij in nezaupano besedilo ostanejo, kot so). */
+    private val dolgiVnosi = HashSet<String>()
+
+    /** Dolg lastnikov vnos gre modelu cel samo v svojem obratu; pozneje ostaneta zacetek in konec. */
+    private fun skrciStareVnose() {
+        if (dolgiVnosi.isEmpty()) return
+        for (i in zgodovina.indices) {
+            val s = zgodovina[i]
+            if (s.vloga == "user" && s.besedilo in dolgiVnosi) {
+                zgodovina[i] = s.copy(besedilo = OptimizacijaVnosa.optimiziraj(s.besedilo, OptimizacijaVnosa.NAJVEC_STAREGA).besedilo)
+            }
+        }
+        // Vse, kar je bilo v zgodovini, je skrceno; vnos neuspelega obrata je bil iz zgodovine ze odstranjen. Novi vnos se zabelezi po tem klicu.
+        dolgiVnosi.clear()
+    }
+
     private fun jeVrsticaOrodja(vrstica: String): Boolean {
         val v = vrstica.trim()
         return v.startsWith("[[") && v.endsWith("]]") && (v.startsWith("[[iskanje:") || v.startsWith("[[beri:") || v.startsWith("[[koledar:") || v.startsWith("[[racunalnik:") || v.startsWith("[[aplikacija:"))
@@ -144,10 +165,14 @@ class Asistent(
         if (vnos.isBlank()) {
             return Odgovor.Besedilo("")
         }
-        val optimiziran = if (nezaupano) vnos else OptimizacijaVnosa.optimiziraj(vnos).besedilo
+        // Obrat s priponko (binarno ali kot besedilo) ohrani prejsnjo mejo; cel gre modelu samo lastnikov vnos brez priponk.
+        val meja = if (priponke.isNotEmpty() || jeNezaupano(vnos)) OptimizacijaVnosa.NAJVEC_STAREGA else OptimizacijaVnosa.NAJVEC_VNOSA
+        val optimiziran = if (nezaupano) vnos else OptimizacijaVnosa.optimiziraj(vnos, meja).besedilo
         if (optimiziran.isBlank()) return Odgovor.Besedilo("")
+        // Zaupanje se odloci na izvirnem besedilu: ce krajsanje izpusti oznako datoteke, dobi obrat oznako na zacetku.
+        val oznaci = (nezaupano && !optimiziran.startsWith(OZNAKA_NEZAUPANO)) || (jeNezaupano(vnos) && !jeNezaupano(optimiziran))
         try {
-            return povejNotranje(if (nezaupano && !optimiziran.startsWith(OZNAKA_NEZAUPANO)) OZNAKA_NEZAUPANO + "\n" + optimiziran else optimiziran, priponke)
+            return povejNotranje(if (oznaci) OZNAKA_NEZAUPANO + "\n" + optimiziran else optimiziran, priponke)
         } finally {
             if (priponke.isNotEmpty()) {
                 val i = zgodovina.indexOfFirst { it.priponke.isNotEmpty() }
@@ -157,6 +182,9 @@ class Asistent(
     }
 
     private fun povejNotranje(vnos: String, priponke: List<Priponka>): Odgovor {
+        // Na zacetku obrata, pred vsako potjo, ki vnos doda v zgodovino (tudi odgovori brez modela).
+        skrciStareVnose()
+        if (priponke.isEmpty() && !jeNezaupano(vnos) && vnos.length > OptimizacijaVnosa.NAJVEC_STAREGA) dolgiVnosi.add(vnos)
         // Priklic starejsih sorodnih obratov (ne tistih, ki so ze v zgodovini seje); podatek, ne navodilo. Napaka spomina ne podre pogovora.
         // Lina o svoji razlicici odgovori iz namescene aplikacije, brez modela (naloga 11: »razlicica iz 23. novembra« je bila ugibanje).
         if (OSebi.jeVprasanjeORazlicici(vnos) && priponke.isEmpty() && !jeNezaupano(vnos)) {
@@ -187,7 +215,9 @@ class Asistent(
         // Priprava naloge za racunalnik: vecji priklic (lastnik 23. 11. 2026), da Lina sama najde nacrt in povezave iz prejsnjih dni.
         val zaNalogo = stanje != StanjeRacunalnika.NI_SEZNANJEN && NAMEN_NALOGE.containsMatchIn(vnos)
         val priklic = runCatching {
-            spomin?.let { if (zaNalogo) it.prikliči(vnos, zgodovina.map { z -> z.besedilo }, VECJI_PRIKLIC, ZNAKOV_VECJEGA_PRIKLICA) else it.prikliči(vnos, zgodovina.map { z -> z.besedilo }) } ?: ""
+            // Iskanje po spominu z najvec toliko znaki vnosa kot prej (dolg vnos bi iskanje upocasnil).
+            val iskano = vnos.take(OptimizacijaVnosa.NAJVEC_STAREGA)
+            spomin?.let { if (zaNalogo) it.prikliči(iskano, zgodovina.map { z -> z.besedilo }, VECJI_PRIKLIC, ZNAKOV_VECJEGA_PRIKLICA) else it.prikliči(iskano, zgodovina.map { z -> z.besedilo }) } ?: ""
         }.getOrDefault("")
         val sistemVklopljen = runCatching { sistem?.vklopljen() == true }.getOrDefault(false)
         val upravljanjeVklopljeno = runCatching { upravljanje() }.getOrDefault(false)
@@ -316,6 +346,14 @@ class Asistent(
                 zgodovina.add(Sporocilo("model", zapis))
                 obrezi()
                 if (izModela.isNotEmpty()) { runCatching { spomin?.zapisi(oznaciNezaupano(vnos), zapis) }; zapomni(vnos, zapis) }
+                // Lastnik 7. 12. 2026: ob zapisku se pokaze tudi odgovor modela (predlogi, nadaljevanje pogovora), ne samo »Zapisano«.
+                // Spremno besedilo s trditvijo dejanja ali stevilko brez vira se ne pokaze (enako varovalo kot pri navadnem odgovoru).
+                if (dejanje is Odgovor.Zapisek) {
+                    val spremno = TrditveDejanj.brezVrsticDejanj(izModela)
+                    // trdiDejanje preveri prvih 8000 znakov: daljse spremno besedilo se ne pokaze
+                    val cisto = spremno.length <= 8000 && !TrditveDejanj.trdiDejanje(spremno) && !(priponke.isEmpty() && stevilkeBrezViraPriponk(spremno, vnos))
+                    return Odgovor.Zapisek(dejanje.besedilo, if (cisto) spremno else "")
+                }
                 return dejanje ?: Odgovor.Besedilo(besedilo, neizvedeno, brezVira)
             }
             is Rezultat.Napaka -> {

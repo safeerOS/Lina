@@ -57,7 +57,7 @@ class KljuciMozganovTest {
     fun samoDovoljeniPonudnikiInUraNajvec10MinNaprej() {
         val z = ZapisKljuca("0123456789abcdef", "gemini", "Moj", 5000, "n-a", false, "", vVrednost)
         assertTrue(KljuciMozganov.veljaven(z, 5000))
-        for (p in listOf("vertex", "omniroute", "custom")) assertFalse(KljuciMozganov.veljaven(z.copy(ponudnik = p), 5000), p)
+        for (p in listOf("omniroute", "custom")) assertFalse(KljuciMozganov.veljaven(z.copy(ponudnik = p), 5000), p)
         assertFalse(KljuciMozganov.veljaven(z.copy(cas = 5000 + KljuciMozganov.NAJVEC_NAPREJ_MS + 1), 5000))
         assertFalse(KljuciMozganov.veljaven(z.copy(oznaka = "a\u202Eb"), 5000))
         assertFalse(KljuciMozganov.veljaven(z.copy(izbrisan = true), 5000), "grob brez vrednosti")
@@ -361,5 +361,100 @@ class KljuciMozganovTest {
         assertEquals(K2, a.sloti.m["gemini"])
         assertTrue(r.zapisi.any { !it.izbrisan && it.vrednost == K1 }, "kljuc z racunalnika ostane")
         assertTrue(r.zapisi.any { !it.izbrisan && it.vrednost == K2 })
+    }
+
+    // ---- Prijava Google Cloud (Vertex) v uskladitvi, lastnik 7. 12. 2026 ----
+
+    @Test
+    fun vertexSkupniVektorOblikeVrednosti() {
+        val datoteka = java.io.File("../skupni-vektorji/vertex-prijava-v1.json")
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(datoteka.readBytes()).joinToString("") { "%02x".format(it) }
+        assertEquals("43729aa9fcd2bc29b2539b1c1570384257569ae4fdd379197e5c4fcd8b2078f5", sha, "vektor se je spremenil: posodobi vsoto tukaj in v kljuci-vertex-sinhron.test.ts")
+        val primeri = Json.parseToJsonElement(datoteka.readText(Charsets.UTF_8)).jsonObject["primeri"] as JsonArray
+        assertTrue(primeri.size >= 14)
+        for (e in primeri) {
+            val o = e.jsonObject
+            val ime = (o["ime"] as JsonPrimitive).content
+            val vrednost = (o["vrednost"] as JsonPrimitive).content
+            val projekt = (o["projekt"] as JsonPrimitive).takeIf { it.isString }?.content
+            val r = KljuciMozganov.razberiVertex(vrednost)
+            if (projekt == null) { assertNull(r, ime); assertFalse(KljuciMozganov.veljavnaVrednostZa("vertex", vrednost), ime); continue }
+            assertEquals(projekt to (o["shranjeno"] as JsonPrimitive).content, r, ime)
+            assertEquals(vrednost, KljuciMozganov.sestaviVertex(r!!.first, r.second), ime)
+        }
+    }
+
+    @Test
+    fun vertexSkupniVektorPravil() {
+        val pravila = Json.parseToJsonElement(java.io.File("../skupni-vektorji/vertex-prijava-v1.json").readText(Charsets.UTF_8)).jsonObject["pravila"]!!.jsonObject
+        val zdaj = (pravila["zdaj"] as JsonPrimitive).content.toLong()
+        fun niz(o: JsonObject, k: String) = (o[k] as JsonPrimitive).content
+        fun zapis(e: kotlinx.serialization.json.JsonElement): ZapisKljuca {
+            val o = e.jsonObject
+            return ZapisKljuca(niz(o, "id"), niz(o, "ponudnik"), niz(o, "oznaka"), niz(o, "cas").toLong(), niz(o, "naprava"), niz(o, "izbrisan") == "true", niz(o, "prej"), niz(o, "vrednost"))
+        }
+        fun zapisi(o: JsonObject, k: String) = (o[k] as JsonArray).map(::zapis)
+        val zdruzi = pravila["zdruzi"] as JsonArray
+        val lokalne = pravila["lokalne"] as JsonArray
+        assertTrue(zdruzi.size >= 10 && lokalne.size >= 4)
+        for (e in pravila["id"] as JsonArray) assertEquals(niz(e.jsonObject, "id"), KljuciMozganov.idVertex(niz(e.jsonObject, "vrednost")))
+        for (e in zdruzi) {
+            val o = e.jsonObject
+            assertEquals(zapisi(o, "izid"), KljuciMozganov.zdruzi(zapisi(o, "lokalni"), zapisi(o, "prejeti"), zdaj), niz(o, "ime"))
+        }
+        for (e in lokalne) {
+            val o = e.jsonObject
+            val slot = niz(o, "slot")
+            val l = KljuciMozganov.lokalneSpremembe(zapisi(o, "zapisi"), mapOf("vertex" to niz(o, "aktivni")), if (slot.isEmpty()) emptyMap() else mapOf("vertex" to slot),
+                niz(o, "jaz"), zdaj, false, SinhronKljucev::privzetaOznaka)
+            assertEquals(niz(o, "zivih").toInt(), l.zapisi.count { !it.izbrisan }, niz(o, "ime"))
+            assertEquals(niz(o, "spremenjenih").toInt(), l.spremenjeni.size, niz(o, "ime"))
+        }
+    }
+
+    @Test
+    fun vertexZapisNosiSamoPrijavoInDrugaPrijavaJeNovZapis() {
+        val zeton = "1//0gTESTosvezitveni-zeton_izmisljen-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        val x = KljuciMozganov.sestaviVertex("projekt-racunalnika", "$zeton|123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com|d-TESTskrivnost_odjemalca")!!
+        val y = KljuciMozganov.sestaviVertex("projekt-telefona-1", zeton)!!
+        val r = ZapisKljuca(KljuciMozganov.idVertex(x), "vertex", "Google Cloud", 1000, "r-racunalnik", false, "", x)
+        assertTrue(KljuciMozganov.veljaven(r, 5000))
+        assertFalse(KljuciMozganov.veljaven(r.copy(id = "00000000000000aa"), 5000), "id prijave je izpeljan iz vrednosti")
+        assertFalse(KljuciMozganov.veljaven(r.copy(vrednost = y), 5000), "druga prijava pod istim id")
+        assertFalse(KljuciMozganov.veljaven(r.copy(vrednost = "AIzaNAVADEN-kljuc-1234"), 5000), "kljuc API ni prijava Vertex")
+        assertEquals("projekt-racunalnika", KljuciMozganov.namig(x), "namig je projekt, nikoli konec skrivnosti")
+        // telefon z zapisom racunalnika v uporabi se prijavi z drugim racunom: zapis racunalnika ostane, nastane nov
+        val l = KljuciMozganov.lokalneSpremembe(listOf(r), mapOf("vertex" to r.id), mapOf("vertex" to y), "n-0123456789abcdef", 5000, false, SinhronKljucev::privzetaOznaka)
+        assertEquals(r, l.zapisi.first { it.id == r.id })
+        val nov = l.zapisi.single { it.id != r.id }
+        assertEquals(y, nov.vrednost); assertEquals(nov.id, l.aktivni["vertex"]); assertEquals("Google Cloud", nov.oznaka)
+        // tudi svoj zapis se ne popravi na mestu: zapis je ena prijava, druga prijava je drug zapis
+        val svoj = r.copy(naprava = "n-0123456789abcdef")
+        val ls = KljuciMozganov.lokalneSpremembe(listOf(svoj), mapOf("vertex" to svoj.id), mapOf("vertex" to y), "n-0123456789abcdef", 5000, false, SinhronKljucev::privzetaOznaka)
+        assertEquals(2, ls.zapisi.size); assertEquals(svoj, ls.zapisi.first { it.id == svoj.id }); assertEquals(KljuciMozganov.idVertex(y), ls.aktivni["vertex"])
+        // odjava stare prijave (grob) nove prijave na mestu ne pobrise; iste prijave pa ne objavi znova in mesto izprazni
+        val grobR = r.copy(cas = 2000, izbrisan = true, prej = r.razlicica, vrednost = "")
+        assertTrue(KljuciMozganov.zaUporabo(listOf(grobR), mapOf("vertex" to r.id), mapOf("vertex" to y)).sloti.isEmpty())
+        val caka = KljuciMozganov.lokalneSpremembe(listOf(grobR), emptyMap(), mapOf("vertex" to x), "n-0123456789abcdef", 5000, false, SinhronKljucev::privzetaOznaka)
+        assertTrue(caka.spremenjeni.isEmpty()); assertEquals(r.id, caka.aktivni["vertex"])
+        assertEquals(mapOf<String, String?>("vertex" to null), KljuciMozganov.zaUporabo(caka.zapisi, caka.aktivni, mapOf("vertex" to x)).sloti)
+        // prazno mesto NI odjava (samodejna odjava ob zavrnjenem zetonu): ni groba in zeton se ne vpise nazaj; kljuc API ohrani staro pravilo
+        val prazno = KljuciMozganov.lokalneSpremembe(listOf(r), mapOf("vertex" to r.id), emptyMap(), "n-0123456789abcdef", 5000, false, SinhronKljucev::privzetaOznaka)
+        assertEquals(listOf(r), prazno.zapisi); assertTrue(prazno.spremenjeni.isEmpty())
+        assertTrue(KljuciMozganov.zaUporabo(listOf(r), mapOf("vertex" to r.id), emptyMap()).sloti.isEmpty())
+        val k = r.copy(ponudnik = "openai", vrednost = "sk-stari-kljuc-1234")
+        assertTrue(KljuciMozganov.lokalneSpremembe(listOf(k), mapOf("openai" to k.id), emptyMap(), "n-0123456789abcdef", 5000, false, SinhronKljucev::privzetaOznaka).zapisi.single().izbrisan)
+        // sprejem: prijavo v zapisu zamenja samo naprava, ki ga je napisala; grob velja od vseh in ne ozivi; brez kopije spora
+        val tuj = r.copy(cas = 2000, naprava = "n-fedcba9876543210", prej = r.razlicica, vrednost = y)
+        assertEquals(x, KljuciMozganov.zdruzi(listOf(r), listOf(tuj), 5000, kopije = true).single().vrednost)
+        assertEquals(x, KljuciMozganov.zdruzi(listOf(r), listOf(tuj.copy(naprava = r.naprava)), 5000, kopije = true).single().vrednost, "tudi lastnik prijave v zapisu ne zamenja")
+        val grob = tuj.copy(izbrisan = true, vrednost = "")
+        assertTrue(KljuciMozganov.zdruzi(listOf(r), listOf(grob), 5000, kopije = true).single().izbrisan)
+        assertTrue(KljuciMozganov.zdruzi(listOf(grob), listOf(tuj.copy(cas = 3000, prej = grob.razlicica, vrednost = x)), 5000, kopije = true).single().izbrisan)
+        // vrednost prijave ni kljuc drugega ponudnika
+        assertFalse(KljuciMozganov.veljavnaVrednostZa("openai", y)); assertTrue(KljuciMozganov.veljavnaVrednostZa("openai", "sk-navaden-kljuc-1234567890"))
+        assertEquals(listOf(r), KljuciMozganov.lokalneSpremembe(listOf(r), mapOf("vertex" to r.id), emptyMap(), "n-0123456789abcdef", 5000, false, SinhronKljucev::privzetaOznaka, setOf("vertex")).zapisi)
+        // prazno mesto dobi prijavo z racunalnika (lastnik: vsaka seznanjena naprava dobi polno prijavo)
+        assertEquals(x, KljuciMozganov.zaUporabo(listOf(r), emptyMap(), emptyMap()).sloti["vertex"])
     }
 }

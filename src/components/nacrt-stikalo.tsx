@@ -168,6 +168,9 @@ export function NacrtStikalo({ id }: { id: string }) {
           <option value="vertex">Vertex AI (Google Cloud)</option>
           <option value="openrouter">OpenRouter</option>
           <option value="omniroute">OmniRoute</option>
+          <option value="nvidia">NVIDIA</option>
+          <option value="openai">OpenAI</option>
+          <option value="grok">Grok (xAI)</option>
         </select>
       </div>
     </Razdelek>

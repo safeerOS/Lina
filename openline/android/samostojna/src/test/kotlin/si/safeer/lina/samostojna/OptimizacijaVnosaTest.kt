@@ -33,4 +33,16 @@ class OptimizacijaVnosaTest {
         assertTrue(r.besedilo.endsWith("KONEC_NAPAKA_404"))
         assertTrue(r.besedilo.length <= 1_100)
     }
+
+    @Test
+    fun `krajsanje ne razpolovi znaka na nobenem rezu`() {
+        // Liho stevilo znakov pred emojiji: rez glave in rez repa padeta sredi para.
+        for ((pred, za) in listOf("a" to "", "ab" to "", "a" to "z", "ab" to "z")) {
+            val r = OptimizacijaVnosa.optimiziraj(pred + "\uD83D\uDE00".repeat(2_000) + za, najvecZnakov = 1_000).besedilo
+            for (i in r.indices) {
+                if (r[i].isHighSurrogate()) kotlin.test.assertTrue(i + 1 < r.length && r[i + 1].isLowSurrogate(), "osamljena prva polovica na $i")
+                if (r[i].isLowSurrogate()) kotlin.test.assertTrue(i > 0 && r[i - 1].isHighSurrogate(), "osamljena druga polovica na $i")
+            }
+        }
+    }
 }

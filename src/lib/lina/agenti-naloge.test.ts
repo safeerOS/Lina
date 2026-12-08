@@ -16,11 +16,13 @@ import { setupOwner } from "./auth.server.ts";
 import { potrdiOpozorilo } from "./opozorilo.server.ts";
 import {
   AGENTI,
+  ODLOG_MRTVEGA_POMOCNIKA_MS,
   OPIS_AGENTOV,
   PRIVZETO_TRAJANJE_MS,
   argvAgenta,
   izluciPredloge,
   ocenaTrajanja,
+  pomocnikBrezPorocila,
   pozivZaClaude,
   razberiPogoj,
   razpored,
@@ -29,6 +31,7 @@ import {
 } from "./claude-naloge.ts";
 import {
   DATOTEKA_STANJA,
+  izidNalogePomocnika,
   korakRazporejevalnika,
   obNalogaKoncana,
   privzetaPreverba,
@@ -331,6 +334,34 @@ describe("vrsta vnaprej dodeljenih nalog", { concurrency: 1 }, () => {
     cas = "b";
     await korakRazporejevalnika(e.podatki, o, new Date(T0.getTime() + 7 * MIN));
     assert.equal(surovo(), "koncano");
+  });
+
+  it("pomocnik z znanim, a mrtvim PID in brez porocila: orkestrator dobi »brez-porocila« po odlogu, zapis ostane tece (Zulip: zastarel prevzem)", async () => {
+    const e = await okolje("mrtev-pomocnik");
+    let cas = "a";
+    const o = { ...e.o, casZagona: () => cas, zazeni: async () => process.pid };
+    const s = await ukazClaudeNalog(e.token, { ukaz: "dodeli", agent: "pi", mapa: e.projekt, besedilo: "Prva.", pogoj: "zdaj" }, e.podatki, o, T0);
+    const id = s.naloge[0]!.id;
+    const izid = (min: number) => izidNalogePomocnika(e.podatki, id, { casZagona: () => cas, zdaj: new Date(T0.getTime() + min * MIN) });
+    assert.deepEqual(await izid(5), { koncano: false, stanje: "tece", porocilo: null }, "ziv terminal dela naprej");
+    cas = "b"; // PID zdaj pripada drugemu procesu = terminal naloge je zaprt
+    assert.deepEqual(await izid(1), { koncano: false, stanje: "tece", porocilo: null }, "pred odlogom se ne razglasi");
+    assert.deepEqual(await izid(5), { koncano: true, stanje: "brez-porocila", porocilo: null });
+    const surovo = (JSON.parse(readFileSync(path.join(e.podatki, DATOTEKA_STANJA), "utf8")) as { naloge: { id: string; stanje: string }[] }).naloge.find((n) => n.id === id)!.stanje;
+    assert.equal(surovo, "tece", "zapisa naloge ne spreminja (lastnik jo se vidi z opomnikom)");
+    porocilo(e.projekt, id, new Date(T0.getTime() + 5 * MIN));
+    assert.equal((await izid(6))!.stanje, "tece", "s porocilom konec razglasi razporejevalnik, ne ta pot");
+  });
+
+  it("pomocnikBrezPorocila: neznan PID ostane pri oceni konca, ziv ali s porocilom ni mrtev", () => {
+    const z = { stanje: "tece", pid: 4321, potrjeno: T0.toISOString() } as Parameters<typeof pomocnikBrezPorocila>[0];
+    const pozneje = new Date(T0.getTime() + 10 * MIN);
+    assert.equal(pomocnikBrezPorocila(z, false, false, pozneje), true);
+    assert.equal(pomocnikBrezPorocila(z, true, false, pozneje), false);
+    assert.equal(pomocnikBrezPorocila(z, false, true, pozneje), false);
+    assert.equal(pomocnikBrezPorocila({ ...z, pid: undefined }, false, false, pozneje), false);
+    assert.equal(pomocnikBrezPorocila({ ...z, stanje: "caka" }, false, false, pozneje), false);
+    assert.equal(pomocnikBrezPorocila(z, false, false, new Date(T0.getTime() + ODLOG_MRTVEGA_POMOCNIKA_MS)), false);
   });
 
   it("NALOGA.md vsakega agenta: pregled novega projekta ob prvem zagonu, kazalo spomina prejsnjih nalog v istem projektu", async () => {

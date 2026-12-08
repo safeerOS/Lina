@@ -898,6 +898,7 @@ class DialerActivity : Activity() {
         if (z != Zavihek.KLICI && z != Zavihek.TELEFON && z != Zavihek.DOMOV) renderAssistant()
         // Domov kaze stanje povezave (vrstica stanja je zdaj na Domovu).
         if (z == Zavihek.DOMOV) renderAssistant()
+        if (z == Zavihek.LINA && ::samostojniPogled.isInitialized) samostojniPogled.naDno()
         if (z == Zavihek.LINA || z == Zavihek.RACUNALNIK) asistent.preveriSejo()
         if (z == Zavihek.RACUNALNIK) asistent.osveziObremenitve()
         if (z == Zavihek.RACUNALNIK) { dodatkiRacunalnika.osvezi(); gradnje.osvezi(); agentiNaloge.osvezi() }

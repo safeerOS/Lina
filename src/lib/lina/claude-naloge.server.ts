@@ -56,6 +56,7 @@ import {
   razlogDovoljeneMape,
   razpored,
   stejeMedHkratne,
+  pomocnikBrezPorocila,
   terminalZaseda,
   vPrepovedani,
   vsebinaNaloge,
@@ -1433,10 +1434,18 @@ export function obNalogaKoncana(fn: (d: DogodekNalogaKoncana) => void): () => vo
  * Za orkestrator (dodeli pomocniku): stanje naloge in, ko je koncana, njeno porocilo po isti varni poti kot zavihek Racunalnik.
  * null = naloge ni. Koncna stanja so vsa, ki ne cakajo vec (koncano, nepopolno, odklonjeno, poteklo, napaka, preklicano).
  */
-export async function izidNalogePomocnika(dir: string | undefined, id: string): Promise<{ koncano: boolean; stanje: string; porocilo: string | null } | null> {
+export async function izidNalogePomocnika(
+  dir: string | undefined,
+  id: string,
+  o: { casZagona?: (pid: number) => string | null; zdaj?: Date } = {},
+): Promise<{ koncano: boolean; stanje: string; porocilo: string | null } | null> {
   const root = resolveDataDir(dir);
   const z = (await preberi(root)).naloge.find((n) => n.id === id);
   if (!z) return null;
+  // terminal zaprt brez porocila: orkestrator ne caka do roka; zapis ostane tece (lastnik ga vidi z opomnikom »terminal-zaprt«)
+  if (z.stanje === "tece" && pomocnikBrezPorocila(z, zivi(z, o.casZagona ?? casZagonaProcesa), (await preberiPorocilo(root, z).catch(() => null)) !== null, o.zdaj ?? new Date())) {
+    return { koncano: true, stanje: "brez-porocila", porocilo: null };
+  }
   // potekel predlog se na disk zapise sele ob naslednjem ustvarjanju naloge - tu ga izracunamo sproti (kot javno())
   const stanje = z.stanje === "caka" && jePotekel(z, new Date()) ? "poteklo" : z.stanje;
   const koncano = ["koncano", "nepopolno", "odklonjeno", "poteklo", "napaka", "preklicano"].includes(stanje);

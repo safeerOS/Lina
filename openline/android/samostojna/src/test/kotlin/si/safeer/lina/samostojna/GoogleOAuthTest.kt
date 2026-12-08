@@ -130,4 +130,61 @@ class GoogleOAuthTest {
         val v = VertexOdjemalec(o, { "my-first-project-12345" }, prenos = p).poslji(emptyList(), "")
         assertEquals("Brez povezave", (v as Rezultat.Napaka).sporocilo)
     }
+
+    @Test
+    fun `prijava z racunalnika se osvezi s svojim odjemalcem in ga ob zamenjavi zetona obdrzi`() {
+        var cas = 1_000_000L
+        val shramba = PomnilniskiShranjevalnik()
+        shramba.shrani(KljucGemini("1//racunalnik|123-abc.apps.googleusercontent.com|skrivnost-x"))
+        val p = Lazen(listOf(OdgovorHttp(200, """{"access_token":"ya29.a","expires_in":3600}"""), OdgovorHttp(200, """{"access_token":"ya29.b","refresh_token":"1//nov","expires_in":3600}""")))
+        val o = GoogleZetonOsvezevalnik(shramba, p) { cas }
+        assertEquals("ya29.a", o.zeton())
+        assertEquals("client_id=123-abc.apps.googleusercontent.com&client_secret=skrivnost-x&refresh_token=1%2F%2Fracunalnik&grant_type=refresh_token", p.telesa[0])
+        assertEquals("1//racunalnik|123-abc.apps.googleusercontent.com|skrivnost-x", shramba.preberi()!!.izpostavi())
+        cas += 3_600_000L
+        assertEquals("ya29.b", o.zeton())
+        assertEquals("1//nov|123-abc.apps.googleusercontent.com|skrivnost-x", shramba.preberi()!!.izpostavi(), "zamenjan zeton obdrzi odjemalca")
+        // nova prijava na telefonu (lastni odjemalec, brez skrivnosti) odjemalca racunalnika ne podeduje
+        o.nastavi(GoogleOAuth.Zetona("ya29.c", "1//telefon", 3600))
+        assertEquals("1//telefon", shramba.preberi()!!.izpostavi())
+        assertFalse(GoogleOAuth.teloOsvezitve("1//telefon").contains("client_secret"))
+        // uskladitev zamenja prijavo mimo tega primerka: predpomnjen zeton prejsnjega racuna ne velja vec; po odjavi ni zetona
+        assertEquals("ya29.c", o.zeton())
+        shramba.shrani(KljucGemini("1//drug-racun"))
+        assertEquals("ya29.b", o.zeton(), "nova prijava se osvezi (lazni prenos vrne zadnji odgovor)")
+        shramba.izbrisi()
+        assertNull(o.zeton())
+        assertTrue(GoogleOAuth.teloOsvezitve("1//telefon").startsWith("client_id=" + java.net.URLEncoder.encode(GoogleOAuth.ID_ODJEMALCA, "UTF-8") + "&refresh_token="))
+    }
+
+    @Test
+    fun `prijava zamenjana med osvezitvijo - odgovor stare prijave se ne shrani cez novo in je ne odjavi`() {
+        val shramba = PomnilniskiShranjevalnik()
+        shramba.shrani(KljucGemini("1//stara"))
+        val telesa = ArrayList<String>()
+        // prvi klic: uskladitev med zahtevo zamenja prijavo, Google staro zavrne z zamenjanim zetonom; drugi klic je ze za novo prijavo
+        val p = object : Prenos {
+            override fun post(url: String, glave: Map<String, String>, telo: String, casMs: Long): OdgovorHttp {
+                telesa.add(telo)
+                if (telesa.size == 1) { shramba.shrani(KljucGemini("1//nova")); return OdgovorHttp(200, """{"access_token":"ya29.stara","refresh_token":"1//stara-2","expires_in":3600}""") }
+                return OdgovorHttp(200, """{"access_token":"ya29.nova","expires_in":3600}""")
+            }
+        }
+        val o = GoogleZetonOsvezevalnik(shramba, p) { 1_000_000L }
+        assertEquals("ya29.nova", o.zeton())
+        assertEquals("1//nova", shramba.preberi()!!.izpostavi(), "zamenjan zeton stare prijave ne prepise nove")
+        assertTrue(telesa[1].contains("refresh_token=1%2F%2Fnova"))
+        // zavrnjena stara prijava (invalid_grant) ne pomeni, da je nova zavrnjena
+        val shramba2 = PomnilniskiShranjevalnik()
+        shramba2.shrani(KljucGemini("1//stara"))
+        var klic = 0
+        val p2 = object : Prenos {
+            override fun post(url: String, glave: Map<String, String>, telo: String, casMs: Long): OdgovorHttp {
+                klic += 1
+                if (klic == 1) { shramba2.shrani(KljucGemini("1//nova")); return OdgovorHttp(400, """{"error":"invalid_grant"}""") }
+                return OdgovorHttp(200, """{"access_token":"ya29.nova","expires_in":3600}""")
+            }
+        }
+        assertEquals("ya29.nova", GoogleZetonOsvezevalnik(shramba2, p2) { 1_000_000L }.zeton())
+    }
 }

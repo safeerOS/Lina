@@ -379,7 +379,7 @@ describe("F1: callProviderZOrodji — OpenAI-zdruzljivi (OpenRouter, OmniRoute, 
     assert.equal(zajeto[1]!.url, "http://127.0.0.1:11434/v1/chat/completions");
   });
 
-  it("OpenAI-zdruzljivi: napacen JSON ali ne-objekt v tool_calls.function.arguments -> napaka, ne izvedba", async () => {
+  it("OpenAI-zdruzljivi: napacen JSON ali ne-objekt v tool_calls.function.arguments -> neveljaven-klic, ne izvedba", async () => {
     const zajeto: ZajetaZahteva[] = [];
     globalThis.fetch = lazniFetch(
       [
@@ -446,7 +446,12 @@ describe("F1: callProviderZOrodji — OpenAI-zdruzljivi (OpenRouter, OmniRoute, 
     const ponudnik = { provider: "openai" as const, model: "gpt-6-luna", key: "sk-test-openai" };
     for (let k = 0; k < 4; k += 1) {
       const r = await callProviderZOrodji(ponudnik, [{ vloga: "uporabnik", besedilo: "test" }], ORODJA);
-      assert.equal(r.ok, false, `Poskus ${k + 1} mora vrniti napako.`);
+      // slab klic ni vec napaka ponudnika (naloga bi se koncala): razlog »neveljaven-klic« brez klicev, orkestrator prosi za ponovitev
+      assert.equal(r.ok, true, `Poskus ${k + 1}: slab klic ni napaka ponudnika.`);
+      if (!r.ok) continue;
+      assert.equal(r.razlogKonca, "neveljaven-klic");
+      assert.deepEqual(r.klici, [], `Poskus ${k + 1}: nic se ne izvede.`);
+      assert.equal(r.neveljavenKlic?.ime, "beri");
     }
   });
 });
@@ -754,5 +759,19 @@ describe("F1 pregled (orkestrator): popravki klica z orodji", () => {
     const r = await callProviderZOrodji({ provider: "openrouter", model: "openai/gpt-x", key: "sk-or-skrivni-kljuc-123" }, [{ vloga: "uporabnik", besedilo: "x" }], ORODJA);
     assert.equal(r.ok, true);
     if (r.ok) assert.equal(JSON.stringify(r.klici).includes("sk-or-skrivni-kljuc-123"), false);
+  });
+
+  it("ime orodja v diagnostiki slabega klica: samo deklarirano ime; predolg kljuc v imenu se ne izpise niti delno", async () => {
+    const kljuc = `sk-or-v1-${"izmisljen0".repeat(8)}`; // daljsi od 64 znakov
+    const slab = (ime: string) => ({ telo: { choices: [{ message: { content: null, tool_calls: [{ id: "c1", type: "function", function: { name: ime, arguments: '{"pot": ' } }] }, finish_reason: "tool_calls" }] } });
+    globalThis.fetch = lazniFetch([slab(kljuc), slab("ni_deklarirano"), slab("isci")], []);
+    const ponudnik = { provider: "openrouter" as const, model: "openai/gpt-x", key: kljuc };
+    const klic = () => callProviderZOrodji(ponudnik, [{ vloga: "uporabnik", besedilo: "x" }], ORODJA);
+    for (const pricakovano of ["", "", "isci"]) {
+      const r = await klic();
+      assert.ok(r.ok && r.razlogKonca === "neveljaven-klic");
+      assert.equal(JSON.stringify(r).includes(kljuc.slice(0, 24)), false, "del kljuca ne sme v izid");
+      assert.equal(r.neveljavenKlic?.ime, pricakovano);
+    }
   });
 });

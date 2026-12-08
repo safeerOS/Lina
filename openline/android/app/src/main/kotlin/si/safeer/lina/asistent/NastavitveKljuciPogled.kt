@@ -83,12 +83,31 @@ class NastavitveKljuciPogled(
         googleGumb.setOnClickListener { zacniPrijavoGoogle() }
         kljucPozabi.setOnClickListener {
             val p = SkupniKljuci.aktivniPonudnik(a)
-            if (p == Ponudnik.VERTEX) { google.odjava(); googleShramba.shraniProjekt(null); googleSporocilo = null }
+            if (p == Ponudnik.VERTEX) {
+                // izrecna odjava (lastnik 7. 12. 2026: odjava na eni napravi odjavi usklajeno prijavo povsod): grob zapisa v uporabi.
+                // Samo ta gumb naredi grob - prazno mesto po zavrnjenem zetonu ali preklicani prijavi ni odjava drugih naprav.
+                googleSporocilo = null
+                nit.execute {
+                    // »ni« = prijava se ni bila usklajena (ni cesa odjaviti drugje); napaka shrambe = drugim napravam odjava ni sporocena
+                    val izid = runCatching {
+                        val jaz = si.safeer.lina.podpis.NapravaKljuc.id()
+                        si.safeer.lina.samostojna.SinhronKljucev.odjaviVertex(UskladitevKljucev.shramba(a), UskladitevKljucev.sloti(a), jaz, System.currentTimeMillis())
+                    }.getOrDefault("napaka")
+                    google.odjava(); googleShramba.shraniProjekt(null)
+                    glavna.post {
+                        if (a.isFinishing) return@post
+                        if (izid == "napaka") googleSporocilo = a.getString(R.string.local_google_err_fmt, "sync")
+                        obSpremembi(); osvezi()
+                        UskladitevKljucev.zazeni(a) { glavna.post { if (!a.isFinishing) osvezi() } }
+                    }
+                }
+                return@setOnClickListener
+            }
             else { SkupniKljuci.shrambaZaPonudnika(a, p).izbrisi(); nastavitveAsistentke.prekliciKljuc(p.id) } // naloga 52: pozabljen ni kandidat
             obSpremembi()
             osvezi()
             // NALOGA-35: odstranitev kljuca gre na vse seznanjene naprave (zazna jo uskladitev, brez gumba)
-            if (p != Ponudnik.VERTEX) UskladitevKljucev.zazeni(a) { glavna.post { if (!a.isFinishing) osvezi() } }
+            UskladitevKljucev.zazeni(a) { glavna.post { if (!a.isFinishing) osvezi() } }
         }
 
         for (p in Ponudnik.entries) {
@@ -203,10 +222,14 @@ class NastavitveKljuciPogled(
             val zetona = GoogleOAuth.zamenjajKodo(prenos, koda, zacetek.first)
             val izid = if (zetona == null) PrijavaGoogle.Napaka("koda")
             else {
+                // med prijavo (omrezni klic, izbira projekta) nov zeton s starim projektom ni popolna prijava: brez projekta je mesto
+                // za uskladitev »neznano« in se ne objavi
+                val prejsnjiProjekt = googleShramba.projekt()
+                googleShramba.shraniProjekt(null)
                 google.nastavi(zetona)
                 // Naloga 93: rok prijave (ce ga Google pove) za opomnik vnaprej; preverba zdravja pobrise rdece stanje.
                 si.safeer.lina.shell.TajnicaZdravje.poPrijaviGoogle(a, zetona.osvezitveniPotecePoS)
-                poPrijaviGoogle(zetona.dostop, prenos, googleShramba.projekt())
+                poPrijaviGoogle(zetona.dostop, prenos, prejsnjiProjekt)
             }
             glavna.post { if (!a.isFinishing) obdelajIzid(izid, zetona?.dostop) }
         }
@@ -218,6 +241,8 @@ class NastavitveKljuciPogled(
                 googleShramba.shraniProjekt(izid.projekt.id); googleSporocilo = null; obSpremembi()
                 // Naloga 93: sele s shranjenim projektom je prijava popolna - zdaj preveri zdravje (rdece izgine takoj).
                 si.safeer.lina.shell.TajnicaZdravje.poPripravljenemProjektu(a)
+                // prijava je popolna (zeton + projekt): gre na seznanjene naprave
+                UskladitevKljucev.zazeni(a) { glavna.post { if (!a.isFinishing) osvezi() } }
             }
             is PrijavaGoogle.Napaka -> { google.odjava(); googleSporocilo = a.getString(R.string.local_google_err_fmt, izid.sporocilo) }
             is PrijavaGoogle.Izbira -> { izberiProjekt(izid.projekti, zeton ?: return); return }

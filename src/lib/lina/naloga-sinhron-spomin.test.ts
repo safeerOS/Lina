@@ -45,4 +45,22 @@ describe("sinhron telefona v spomin racunalnika", () => {
     const z = await isci("nalogo racunalnik", 20, { dir, seja: SEJA_ASISTENTA, katerakoli: true });
     assert.equal(z.filter((o) => o.besedilo.includes("Lastnik zeli")).length, 0, "naslov ni v spominu kot Linina beseda");
   });
+
+  it("dolgo besedilo (nad 2000 znakov) na racunalniku ostane celo po sinhronizaciji; telefon dobi najvec 2000", async () => {
+    const dir = await mkdtemp(path.join(KOREN, "d-"));
+    const dolgo = { vloga: "lastnik", besedilo: `${"Dolg vnos lastnika. ".repeat(400)}KONEC`, cas: "2026-12-06T09:00:00.000Z" };
+    const odgovor = { vloga: "lina", besedilo: `${"Dolg odgovor. ".repeat(300)}KONEC`, cas: "2026-12-06T09:00:05.000Z" };
+    // znak iz dveh enot natanko na meji 2000: rez ga ne sme razpoloviti (sicer bi sporočilo izginilo iz pogovora)
+    const zEmojijem = { vloga: "lina", besedilo: `${"a".repeat(1999)}😀${"b".repeat(50)}`, cas: "2026-12-06T09:00:07.000Z", izVirov: true };
+    writeFileSync(path.join(dir, "asistent.json"), JSON.stringify([dolgo, odgovor, zEmojijem]));
+    const s = { vloga: "lastnik" as const, besedilo: "S telefona.", cas: "2026-12-06T10:00:00.000Z" };
+    const a = await izmenjajSinhron({ rev: 0, klici: [], pogovor: [s], navodila: null }, dir);
+    await izmenjajSinhron({ rev: a.rev, klici: [], pogovor: [], navodila: null }, dir);
+    const zapis = JSON.parse(readFileSync(path.join(dir, "asistent.json"), "utf8")) as Array<{ cas: string; besedilo: string }>;
+    assert.equal(zapis.length, 4);
+    assert.deepEqual(zapis.find((x) => x.cas === zEmojijem.cas), zEmojijem);
+    assert.equal(zapis.find((x) => x.cas === dolgo.cas)?.besedilo, dolgo.besedilo);
+    assert.equal(zapis.find((x) => x.cas === odgovor.cas)?.besedilo, odgovor.besedilo);
+    assert.ok(a.pogovor.every((x) => x.besedilo.length <= 2000), "k telefonu gre najvec 2000 znakov");
+  });
 });

@@ -10,18 +10,19 @@ import {
   type Kategorija,
 } from "./izhodni-filter.ts";
 import { zapisiDnevnikFiltra } from "./izhodni-filter.server.ts";
-import { BREZPLACNI_PODATEK_TRETJIH, BREZPLACNI_SAMO_ASISTENTKA, DEFAULT_BRAIN_MODELS, DEFAULT_VERTEX_LOCATION, IME_PONUDNIKA, jeBrezplacenModel, jeTocnoBrezplacen, type BrainProvider } from "./types.ts";
+import { BREZPLACNI_PODATEK_TRETJIH, BREZPLACNI_SAMO_ASISTENTKA, NVIDIA_SAMO_ASISTENTKA, DEFAULT_BRAIN_MODELS, DEFAULT_VERTEX_LOCATION, IME_PONUDNIKA, jeBrezplacenModel, jeTocnoBrezplacen, type BrainProvider } from "./types.ts";
 import { zabeleziOdgovor } from "./meritve.server.ts";
 import { topliFetch } from "./povezave.server.ts";
 import { naslovKlica, OMNIROUTE_PRIVZETI_NASLOV, smePrekPrehoda, veljavenNaslovOmniroute, veljavenNaslovPrehoda, type PrehodNastavitve } from "./omniroute.ts";
 import { prehodZaKlic } from "./omniroute.server.ts";
 import { tujPoslusalec } from "./vrata-poslusalci.server.ts";
-import { lastniOdgovor, lastniZahtevek, normirajNaslov } from "./lastni-streznik.ts";
+import { jeNaslovOpenAI, lastniOdgovor, lastniZahtevek, NAJMANJ_ZETONOV_LASTNI, nedokoncanKonec, normirajNaslov } from "./lastni-streznik.ts";
 import {
   pocistiPorabo,
   posnetekPorabe,
   razberiPorabo,
   razberiPoraboIzBesedila,
+  verjetnaPoraba,
   zabeleziPorabo,
   type PorabaZetonov,
   type PosnetekPorabe,
@@ -49,7 +50,8 @@ function zabeleziKlic(provider: BrainProvider, model: string, poraba: PorabaZeto
   zabeleziPorabo(provider, model, poraba, nacin);
   const dnevna = dnevnaMejaAktivna();
   if (!dnevna) return;
-  const zetoni = poraba ? poraba.vhod + poraba.izhod : Math.ceil(znakov() / 4);
+  // tocka 11: neverjetna javljena poraba (0/0, 1/1, 1e308) ne doloca dnevnega stevca - isto merilo kot orkestrator (S5)
+  const zetoni = poraba && verjetnaPoraba(poraba, znakov()) ? poraba.vhod + poraba.izhod : Math.ceil(znakov() / 4);
   void import("./meja-porabe.server.ts").then((m) => m.pristejDnevniPorabi(provider, model, zetoni, dnevna)).catch(() => undefined);
 }
 
@@ -298,7 +300,7 @@ function jeOpenRouterPrehod(input: ProviderCall, url: string): boolean {
 }
 
 /** Klic prek prehoda (oblika OpenAI): brez preusmeritev, rok kot pri ponudnikih. null = prehod ni uspel (razlog v opozorilo). */
-async function klicPrekPrehoda(input: ProviderCall): Promise<{ text: string } | { napaka: string }> {
+async function klicPrekPrehoda(input: ProviderCall): Promise<{ text: string; odrezano: boolean } | { napaka: string }> {
   const prehod = input.prehod;
   const url = prehod ? naslovKlica(prehod) : null;
   if (!prehod || !url) return { napaka: "Naslov prehoda ni veljaven." };
@@ -309,8 +311,8 @@ async function klicPrekPrehoda(input: ProviderCall): Promise<{ text: string } | 
       headers: { "content-type": "application/json", authorization: `Bearer ${prehod.kljuc}` },
       body: JSON.stringify({
         model: cleanModel(input.model, input.provider),
-        max_tokens: input.maxTokens ?? 32,
-        temperature: 0,
+        // N4: prehod z naslovom api.openai.com dobi enako obliko meje kot neposredni klic OpenAI
+        ...mejaInTemperatura(jeNaslovOpenAI(url) ? "openai" : "", input.maxTokens ?? 32, 0),
         messages: [...(input.system ? [{ role: "system", content: input.system }] : []), { role: "user", content: input.text.slice(0, mejaVhoda(input)) }],
         ...(jeOpenRouterPrehod(input, url) ? { provider: { data_collection: "deny" } } : {}),
       }),
@@ -320,17 +322,27 @@ async function klicPrekPrehoda(input: ProviderCall): Promise<{ text: string } | 
     if (!odg.ok) return { napaka: `Prehod je zavrnil klic (${odg.status}).` };
     const surovo = await besediloZMejo(odg, NAJVEC_BAJTOV_ODGOVORA);
     let besedilo = "";
+    let odrezano = false;
     try {
       const parsed = JSON.parse(surovo) as Parameters<typeof readText>[0];
       besedilo = readText(parsed);
+      odrezano = nedokoncanKonec((parsed as { choices?: Array<{ finish_reason?: unknown }> }).choices?.[0]?.finish_reason);
       zabeleziKlic(input.provider, cleanModel(input.model, input.provider), razberiPorabo(parsed), "pogovor", () => znakovKlica(input, besedilo));
     } catch { /* ni JSON */ }
-    return besedilo ? { text: hideSecret(besedilo.slice(0, mejaZnakov(input.najvecZnakov)), prehod.kljuc) } : { napaka: "Prehod ni vrnil besedila." };
+    return besedilo ? { text: hideSecret(besedilo.slice(0, mejaZnakov(input.najvecZnakov)), prehod.kljuc), odrezano } : { napaka: "Prehod ni vrnil besedila." };
   } catch (error) {
     const besedilo = String(error);
     return { napaka: hideSecret(/redirect/i.test(besedilo) ? "Preusmeritev ni dovoljena." : /prevelik/.test(besedilo) ? "Odgovor prehoda je prevelik." : "Prehod ni dosegljiv.", prehod.kljuc) };
   }
 }
+
+const NVIDIA_GOSTITELJ = "integrate.api.nvidia.com";
+const NVIDIA_NASLOV = `https://${NVIDIA_GOSTITELJ}/v1/chat/completions`;
+/** Kljuc NVIDIA gre samo k NVIDIA in noben drug kljuc ne gre tja (zgresena veja v verigi ponudnikov ne sme poslati kljuca drugam). */
+const NVIDIA_SAMO_SVOJ_GOSTITELJ = "Ključ NVIDIA sme samo na integrate.api.nvidia.com.";
+/** Naslov, ki ga vpise lastnik (lasten streznik, OmniRoute), ni vgrajena veriga: tam odloca lastnik, kot pred NVIDIA. */
+const jeTujGostiteljNvidia = (p: BrainProvider, gostitelj: string): boolean =>
+  p === "nvidia" ? gostitelj !== NVIDIA_GOSTITELJ : p !== "custom" && p !== "omniroute" && gostitelj === NVIDIA_GOSTITELJ;
 
 function cleanModel(model: string, provider: BrainProvider): string {
   const value = model.trim().slice(0, 80);
@@ -387,6 +399,24 @@ function geminiBody(input: ProviderCall, text: string, model: string): unknown {
 }
 
 /**
+ * OpenAI (api.openai.com): max_tokens je opuščen, novejši modeli ga zavrnejo, enako temperature, ki ni privzeta
+ * (besedili napak v naloga-model-samodejno.test.ts). Drugi OpenAI-združljivi strežniki ostanejo pri max_tokens in temperature.
+ * max_completion_tokens šteje tudi žetone razmisleka (dokumentacija OpenAI, 7. 12. 2026): pri majhni meji je odgovor prazen,
+ * zato ista spodnja meja kot pri lastnem strežniku. reasoning_effort gre samo modelu gpt-6-luna pri klicu z orodji (spodaj).
+ */
+/**
+ * Dokumentacija OpenAI (7. 12. 2026): gpt-6.1-terra, gpt-6.2-sol in gpt-6.2-astra za klice orodij zahtevajo Responses API (Lina ga
+ * nima). Samo api.openai.com; isto ime pri drugem ponudniku (OpenRouter) ni zajeto. Orkestrator take modele preskoci.
+ */
+export function openaiBrezOrodij(provider: string, model: string): boolean {
+  return provider === "openai" && /^gpt-6(\.\d+)?-(terra|sol|astra)(-|$)/i.test(model.trim());
+}
+
+function mejaInTemperatura(provider: string, maxTokens: number, temperatura: number): Record<string, number> {
+  return provider === "openai" ? { max_completion_tokens: Math.max(NAJMANJ_ZETONOV_LASTNI, maxTokens) } : { max_tokens: maxTokens, temperature: temperatura };
+}
+
+/**
  * Oblika zahteve. Ključ in žeton sta v glavi, nikoli v naslovu. Samo https.
  * Gemini AI Studio ostane na generativelanguage.googleapis.com.
  * Vertex uporablja aiplatform.googleapis.com in žeton ADC.
@@ -416,7 +446,7 @@ export function providerRequest(input: ProviderCall): { url: string; init: Reque
     headers.authorization = `Bearer ${input.key}`;
     headers["x-goog-user-project"] = project;
     body = geminiBody(input, text, model);
-  } else if (input.provider === "openai" || input.provider === "grok" || input.provider === "openrouter" || input.provider === "omniroute") {
+  } else if (input.provider === "openai" || input.provider === "grok" || input.provider === "openrouter" || input.provider === "omniroute" || input.provider === "nvidia") {
     const omniroute = input.provider === "omniroute" ? veljavenNaslovOmniroute(input.naslov ?? OMNIROUTE_PRIVZETI_NASLOV) : null;
     if (input.provider === "omniroute" && !omniroute) throw new Error("Naslov OmniRoute ni veljaven: http samo za 127.0.0.1 ali localhost, sicer https.");
     url = omniroute
@@ -425,7 +455,9 @@ export function providerRequest(input: ProviderCall): { url: string; init: Reque
         ? "https://api.openai.com/v1/chat/completions"
         : input.provider === "openrouter"
           ? "https://openrouter.ai/api/v1/chat/completions"
-          : "https://api.x.ai/v1/chat/completions";
+          : input.provider === "nvidia"
+            ? NVIDIA_NASLOV
+            : "https://api.x.ai/v1/chat/completions";
     headers.authorization = `Bearer ${input.key}`;
     // Neobvezna oznaka aplikacije pri OpenRouter (brez osebnih podatkov in brez naslova uporabnika).
     if (input.provider === "openrouter") headers["X-Title"] = "Lina";
@@ -446,10 +478,10 @@ export function providerRequest(input: ProviderCall): { url: string; init: Reque
     ];
     body = {
       model,
-      max_tokens: maxTokens,
-      temperature: 0,
+      ...mejaInTemperatura(input.provider, maxTokens, 0),
       messages,
       ...(input.provider === "openrouter" && !smeBrezDeny(input, model) ? { provider: { data_collection: "deny" } } : {}),
+      ...(input.provider === "nvidia" ? { stream: false } : {}),
     };
   } else {
     url = "https://api.anthropic.com/v1/messages";
@@ -484,6 +516,7 @@ export function providerRequest(input: ProviderCall): { url: string; init: Reque
   if (input.provider === "openrouter" && parsed.hostname !== "openrouter.ai") {
     throw new Error("OpenRouter sme klicati samo openrouter.ai.");
   }
+  if (jeTujGostiteljNvidia(input.provider, parsed.hostname)) throw new Error(NVIDIA_SAMO_SVOJ_GOSTITELJ);
   if (input.provider === "vertex" && parsed.hostname !== "aiplatform.googleapis.com") {
     throw new Error("Vertex sme klicati samo aiplatform.googleapis.com.");
   }
@@ -618,6 +651,7 @@ async function zagotoviLokalneVRoku(naslov: string | undefined, rokMs: number): 
 
 export async function callProvider(input: ProviderCall): Promise<RezultatPonudnika> {
   const modelKlica = cleanModel(input.model, input.provider);
+  if (input.provider === "nvidia" && (input.vsebinaKlica !== false || input.audio)) return { ok: false, sporocilo: NVIDIA_SAMO_ASISTENTKA };
   // B3 (lastnik 24. 11. 2026): brezplacen model (lahko uci na pozivih) nikoli ne dobi vsebine klica, ne glede na ponudnika ali prehod.
   if (jeBrezplacenModel(modelKlica) && (input.vsebinaKlica !== false || input.audio)) {
     return { ok: false, sporocilo: BREZPLACNI_SAMO_ASISTENTKA };
@@ -682,7 +716,7 @@ export async function callProvider(input: ProviderCall): Promise<RezultatPonudni
   const prehod = filtriranVhod.prehod ?? (filtriranVhod.audio || sPriponkami || brezPrehoda ? undefined : await prehodZaKlic().catch(() => undefined));
   if (!filtriranVhod.audio && !sPriponkami && !brezPrehoda && smePrekPrehoda(prehod, vsebinaKlica)) {
     const izid = await klicPrekPrehoda({ ...filtriranVhod, prehod });
-    if ("text" in izid) return { ok: true, text: obnovi(izid.text) };
+    if ("text" in izid) return { ok: true, text: obnovi(izid.text), ...(izid.odrezano ? { odrezano: true as const } : {}) };
     // Ne tiho na tretjega: vrnemo se na izbranega ponudnika in uporabniku pokazemo razlog.
     opozorilo = `${izid.napaka} Uporabljen je izbrani ponudnik.`;
   } else if (prehod?.vklop === true && !veljavenNaslovPrehoda(prehod.naslov)) {
@@ -770,7 +804,7 @@ async function callLastni(input: ProviderCall): Promise<RezultatPonudnika> {
     const izid = lastniOdgovor(raw);
     if (!izid.ok) return { ok: false, sporocilo: hideSecret(izid.sporocilo, secret) };
     zabeleziKlic("custom", cleanModel(input.model, "custom"), razberiPoraboIzBesedila(raw), "pogovor", () => znakovKlica(input, izid.text));
-    return { ok: true, text: hideSecret(izid.text.slice(0, mejaZnakov(input.najvecZnakov)), secret) };
+    return { ok: true, text: hideSecret(izid.text.slice(0, mejaZnakov(input.najvecZnakov)), secret), ...(izid.odrezano ? { odrezano: true as const } : {}) };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Klic strežnika ni uspel.";
     if (error instanceof Error && error.name === "TimeoutError") return { ok: false, sporocilo: "Strežnik ni odgovoril pravočasno." };
@@ -829,6 +863,7 @@ export function pozabiZamenjaveModelov(): void {
 export async function preizkusiModel(input: ProviderCall): Promise<RezultatPonudnika> {
   if (input.provider === "custom") return { ok: false, sporocilo: "Lasten strežnik nima samodejne izbire modela." };
   const modelKlica = cleanModel(input.model, input.provider);
+  if (input.provider === "nvidia" && (input.vsebinaKlica !== false || input.audio)) return { ok: false, sporocilo: NVIDIA_SAMO_ASISTENTKA };
   if (jeBrezplacenModel(modelKlica) && (input.vsebinaKlica !== false || input.audio)) {
     return { ok: false, sporocilo: BREZPLACNI_SAMO_ASISTENTKA };
   }
@@ -836,7 +871,7 @@ export async function preizkusiModel(input: ProviderCall): Promise<RezultatPonud
     return { ok: false, sporocilo: input.brezplacniZaradiPodatka ? BREZPLACNI_PODATEK_TRETJIH : "OpenRouter: vklopite stikalo za brezplačne modele." };
   }
   const r = await callProviderNeposredno({ ...input, brezZamenjave: true, prehod: undefined });
-  // Model, ki pri 8 zetonih porabi vse za razmislek, vrne prazno ovojnico s 200: obstaja in dela (D3 velja za pravi odgovor).
+  // Model, ki pri majhni meji (8 zetonov; pri OpenAI spodnja meja 1024) porabi vse za razmislek, vrne prazno ovojnico s 200: obstaja in dela (D3 velja za pravi odgovor).
   return !r.ok && r.sporocilo === PRAZEN_ODGOVOR ? { ok: true, text: "" } : r;
 }
 
@@ -916,7 +951,7 @@ export function besediloOdgovora(
   } else {
     const prva = Array.isArray(p.choices) ? (p.choices[0] as unknown) : undefined;
     ovojnica = jePredmet(prva) && jePredmet(prva.message) && prva.error == null && prva.finish_reason !== "error";
-    odrezano = jePredmet(prva) && prva.finish_reason === "length";
+    odrezano = jePredmet(prva) && nedokoncanKonec(prva.finish_reason);
   }
   if (!ovojnica) return ne;
   let text = "";
@@ -1062,7 +1097,7 @@ export type MoznostiOrodij = {
   maxTokens?: number;
   /** Najvec skupnih znakov vhodnih sporocil in sistema (privzeto in najvec NAJVEC_ZNAKOV_VHODA). */
   najvecVhoda?: number;
-  /** Temperatura (privzeto 0). */
+  /** Temperatura (privzeto 0). Claude in OpenAI (api.openai.com) je ne dobita: novejsi modeli zavrnejo vrednost, ki ni privzeta. */
   temperatura?: number;
   /** Rok klica v ms (privzeto PROVIDER_TIMEOUT_PRIPONKE_MS = 120 s). */
   timeoutMs?: number;
@@ -1074,7 +1109,8 @@ export type MoznostiOrodij = {
   predpomniPredpono?: boolean;
 };
 
-export type RazlogKoncaOrodij = "konec" | "orodje" | "dolzina" | "varnost" | "drugo";
+/** »neveljaven-klic«: argumenti klica orodja niso razclenljivi (in odgovor ni bil odrezan); klicatelj model prosi za ponovitev. */
+export type RazlogKoncaOrodij = "konec" | "orodje" | "dolzina" | "varnost" | "drugo" | "neveljaven-klic";
 
 export type RezultatOrodij =
   | {
@@ -1083,12 +1119,22 @@ export type RezultatOrodij =
       klici: KlicOrodja[];
       usage: PorabaZetonov | null;
       razlogKonca: RazlogKoncaOrodij;
+      /** Samo ob razlogu »neveljaven-klic«: ime deklariranega orodja (prazno, ce ga model ni zadel) in stalno besedilo napake (nikoli surovi argumenti). */
+      neveljavenKlic?: { ime: string; napaka: string };
+      zavrzeno?: ZavrzenaPoraba;
     }
   | {
       ok: false;
       sporocilo: string;
       vzrok?: VzrokNapake;
+      zavrzeno?: ZavrzenaPoraba;
     };
+
+/**
+ * Poraba zavrzenih poskusov istega koraka (slab klic orodja, ki ga je zamenjal drug model): placani odgovori, ki jih klicatelj sicer ne
+ * vidi. Doda jo ovoj, ki izbira med modeli (ne callProviderZOrodji); null = ponudnik porabe ni vrnil (klicatelj oceni).
+ */
+export type ZavrzenaPoraba = Array<PorabaZetonov | null>;
 
 function jeJsonObjekt(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -1280,6 +1326,7 @@ export function providerRequestZOrodji(
     ponudnik.provider === "grok" ||
     ponudnik.provider === "openrouter" ||
     ponudnik.provider === "omniroute" ||
+    ponudnik.provider === "nvidia" ||
     ponudnik.provider === "custom"
   ) {
     if (ponudnik.provider === "custom") {
@@ -1298,15 +1345,23 @@ export function providerRequestZOrodji(
           ? "https://api.openai.com/v1/chat/completions"
           : ponudnik.provider === "openrouter"
             ? "https://openrouter.ai/api/v1/chat/completions"
-            : "https://api.x.ai/v1/chat/completions";
+            : ponudnik.provider === "nvidia"
+              ? NVIDIA_NASLOV
+              : "https://api.x.ai/v1/chat/completions";
       headers.authorization = `Bearer ${ponudnik.key}`;
       if (ponudnik.provider === "openrouter") headers["X-Title"] = "Lina";
+    }
+    // Dokumentacija OpenAI (7. 12. 2026): gpt-6.1-terra, gpt-6.2-sol in gpt-6.2-astra za klice orodij zahtevajo Responses API (Lina
+    // ga nima); gpt-6-luna jih v Chat Completions podpira samo z reasoning_effort "none". Samo api.openai.com, drugi ponudniki ne.
+    const orodjaOpenAI = ponudnik.provider === "openai" && orodja.length > 0;
+    if (orodja.length > 0 && openaiBrezOrodij(ponudnik.provider, model)) {
+      throw new Error(`Model ${model} pri OpenAI ne podpira orodij prek tega vmesnika. Za programiranje izberite gpt-6-luna ali drugega ponudnika.`);
     }
     // naloga 9 V11 (B9): klic z orodji nosi izide orodij (datoteke, splet), ne samo pogovor lastnika - deny vedno, tudi za :free
     body = {
       model,
-      max_tokens: maxTokens,
-      temperature: temperatura,
+      ...mejaInTemperatura(ponudnik.provider, maxTokens, temperatura),
+      ...(orodjaOpenAI && /^gpt-6(\.\d+)?-luna(-|$)/i.test(model) ? { reasoning_effort: "none" } : {}),
       messages: sporocilaZaOpenAI(sporocila, moznosti.system),
       ...(orodja.length > 0
         ? {
@@ -1317,6 +1372,7 @@ export function providerRequestZOrodji(
           }
         : {}),
       ...(ponudnik.provider === "openrouter" ? { provider: { data_collection: "deny" } } : {}),
+      ...(ponudnik.provider === "nvidia" ? { stream: false } : {}),
     };
   } else {
     url = "https://api.anthropic.com/v1/messages";
@@ -1355,6 +1411,7 @@ export function providerRequestZOrodji(
   if (ponudnik.provider === "openrouter" && parsed.hostname !== "openrouter.ai") {
     throw new Error("OpenRouter sme klicati samo openrouter.ai.");
   }
+  if (jeTujGostiteljNvidia(ponudnik.provider, parsed.hostname)) throw new Error(NVIDIA_SAMO_SVOJ_GOSTITELJ);
   if (ponudnik.provider === "vertex" && parsed.hostname !== "aiplatform.googleapis.com") {
     throw new Error("Vertex sme klicati samo aiplatform.googleapis.com.");
   }
@@ -1488,6 +1545,14 @@ export function razberiOdgovorZOrodji(provider: BrainProvider, surovo: string): 
 
   const besedilo = besediloIzOpenAIVsebine(message.content).trim();
   const klici: KlicOrodja[] = [];
+  const finishReason = typeof izbira.finish_reason === "string" ? izbira.finish_reason : "";
+  // Ideja: OpenWorker (MIT), coworker/engine.py - nerazclenljiv klic orodja ni napaka ponudnika. Odrez (length) gre v obstojeci opomnik
+  // »dolzina«, sicer »neveljaven-klic«; noben klic iz tega odgovora se ne izvede, surovi argumenti in sporocilo JSON.parse ne gredo naprej.
+  // Varnostni filter ima prednost pred slabim klicem (ponovitev zavrnjenega odgovora ni popravek).
+  const neveljaven = (ime: string, napaka: string): RezultatOrodij =>
+    finishReason === "length" || finishReason === "content_filter"
+      ? { ok: true, besedilo, klici: [], usage, razlogKonca: finishReason === "length" ? "dolzina" : "varnost" }
+      : { ok: true, besedilo: "", klici: [], usage, razlogKonca: "neveljaven-klic", neveljavenKlic: { ime: ime.replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64), napaka } };
   if (message.tool_calls !== undefined && message.tool_calls !== null) {
     if (!Array.isArray(message.tool_calls)) {
       return { ok: false, sporocilo: "Polje tool_calls v odgovoru ni seznam." };
@@ -1502,29 +1567,28 @@ export function razberiOdgovorZOrodji(provider: BrainProvider, surovo: string): 
       let argumenti: Record<string, unknown>;
       if (typeof suroviArg === "string") {
         if (!suroviArg.trim()) {
-          return { ok: false, sporocilo: "Argumenti orodja niso veljaven JSON." };
+          return neveljaven(ime, "Argumenti orodja niso veljaven JSON.");
         }
         let razclenjeno: unknown;
         try {
           razclenjeno = JSON.parse(suroviArg);
         } catch {
-          return { ok: false, sporocilo: "Argumenti orodja niso veljaven JSON." };
+          return neveljaven(ime, "Argumenti orodja niso veljaven JSON.");
         }
         if (!jeJsonObjekt(razclenjeno)) {
-          return { ok: false, sporocilo: "Argumenti orodja morajo biti veljaven JSON objekt." };
+          return neveljaven(ime, "Argumenti orodja morajo biti veljaven JSON objekt.");
         }
         argumenti = razclenjeno;
       } else if (jeJsonObjekt(suroviArg)) {
         argumenti = suroviArg;
       } else {
-        return { ok: false, sporocilo: "Argumenti orodja morajo biti veljaven JSON objekt." };
+        return neveljaven(ime, "Argumenti orodja morajo biti veljaven JSON objekt.");
       }
       const id = typeof tc.id === "string" && tc.id.trim() ? tc.id.trim() : nadomestniId("openai", klici.length + 1);
       klici.push({ id, ime, argumenti });
     }
   }
 
-  const finishReason = typeof izbira.finish_reason === "string" ? izbira.finish_reason : "";
   let razlogKonca: RazlogKoncaOrodij;
   if (finishReason === "tool_calls" || finishReason === "function_call") {
     razlogKonca = "orodje";
@@ -1561,6 +1625,7 @@ export async function callProviderZOrodji(
 
   const model = cleanModel(ponudnik.model, ponudnik.provider);
   const vsebinaKlica = moznosti.vsebinaKlica === true;
+  if (ponudnik.provider === "nvidia" && vsebinaKlica) return { ok: false, sporocilo: NVIDIA_SAMO_ASISTENTKA };
   if (jeBrezplacenModel(model) && vsebinaKlica) {
     return { ok: false, sporocilo: BREZPLACNI_SAMO_ASISTENTKA };
   }
@@ -1637,6 +1702,8 @@ export async function callProviderZOrodji(
     return {
       ...izid,
       besedilo: hideSecret(izid.besedilo, secret),
+      // ime iz odgovora modela je nezaupljivo (skrajsan kljuc uide hideSecret): naprej gre samo ime deklariranega orodja tega klica, sicer prazno
+      ...(izid.neveljavenKlic ? { neveljavenKlic: { ...izid.neveljavenKlic, ime: orodja.some((o) => o.ime === izid.neveljavenKlic!.ime) ? izid.neveljavenKlic.ime : "" } } : {}),
       // model lahko kljuc ponovi tudi v argumentih; JSON.stringify ubezi narekovaje, zato zamenjava ostane veljaven JSON
       klici: izid.klici.map((k) => ({ ...k, argumenti: JSON.parse(hideSecret(JSON.stringify(k.argumenti), secret)) as Record<string, unknown> })),
     };

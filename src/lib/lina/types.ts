@@ -469,7 +469,7 @@ export type AuthView = {
   llm: boolean;
 };
 
-export type BrainProvider = "gemini" | "vertex" | "openai" | "claude" | "grok" | "openrouter" | "omniroute" | "custom";
+export type BrainProvider = "gemini" | "vertex" | "openai" | "claude" | "grok" | "openrouter" | "omniroute" | "nvidia" | "custom";
 
 /**
  * Privzeti modeli, preverjeni proti javni dokumentaciji ponudnikov 24. 11. 2026: gemini-2.0-flash ugasnjen (1. 6. 2026),
@@ -486,6 +486,8 @@ export const DEFAULT_BRAIN_MODELS: Record<BrainProvider, string> = {
   openrouter: "openai/gpt-4o",
   /** Lokalni prehod OmniRoute: »auto« prepusti izbiro prehodu (seznam iz /v1/models). */
   omniroute: "auto",
+  /** NVIDIA (build.nvidia.com, oblika OpenAI); model iz lastnikovega primera 7. 12. 2026. Samo asistentka (NVIDIA_SAMO_ASISTENTKA). */
+  nvidia: "moonshotai/kimi-k3.1-pro",
   /** Lasten OpenAI-zdruzljiv streznik (freellmapi, LM Studio, Ollama): »auto« prepusti izbiro strezniku. Samo za pogovor. */
   custom: "auto",
 };
@@ -504,6 +506,8 @@ export const PRIPOROCENI_MODELI: Record<Exclude<BrainProvider, "custom">, readon
   openrouter: [DEFAULT_BRAIN_MODELS.openrouter],
   // OmniRoute: »auto« je vedno prvi kandidat, ostali pridejo samo s seznama prehoda (samodejni-model.server.ts).
   omniroute: [DEFAULT_BRAIN_MODELS.omniroute],
+  // NVIDIA: na javnem seznamu 7. 12. 2026; seznam vsebuje tudi modele, ki niso za pogovor, zato samo priporoceni.
+  nvidia: [DEFAULT_BRAIN_MODELS.nvidia, "nvidia/nemotron-3-ultra-550b-a55b"],
 };
 
 /**
@@ -566,6 +570,8 @@ export const PREDLOGI_BREZPLACNIH = [
 ] as const;
 export const PRIVZETI_BREZPLACNI = PREDLOGI_BREZPLACNIH[0];
 export const BREZPLACNI_SAMO_ASISTENTKA = "Brezplačni modeli so samo za asistentko.";
+/** Lastnik 7. 12. 2026: NVIDIA samo za asistentko, dokler razumevanje slovenščine pri klicih ni izmerjeno. */
+export const NVIDIA_SAMO_ASISTENTKA = "NVIDIA je samo za asistentko.";
 /** Naloga 81 (POROCILO-56, odprto 0): s podatkom tretjih v oknu (dokumenti, posta, novice, priponke) brezplacni model ni dovoljen tudi s stikalom. */
 export const BREZPLACNI_PODATEK_TRETJIH = "Brezplačni model ni dovoljen, ko so v pogovoru podatki tretjih (dokumenti, pošta, novice ali priponke). Izberite plačljiv model asistentke.";
 
@@ -594,6 +600,7 @@ export const IME_PONUDNIKA: Record<BrainProvider, string> = {
   grok: "Grok",
   openrouter: "OpenRouter",
   omniroute: "OmniRoute",
+  nvidia: "NVIDIA",
   custom: "Lasten strežnik",
 };
 

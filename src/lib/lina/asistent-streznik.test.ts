@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { IzvajalecClaudeCode, type Dogodek, type Izvajalec, type Naloga } from "./asistent.server.ts";
 import {
   AsistentStreznik, NAJVEC_NEZNANIH_NA_MINUTO, NAJVEC_POVEZAV_NA_NASLOV, NAJVEC_ZAHTEV_NA_MINUTO, NAJVEC_ZAVRNITEV_NA_MINUTO, POT, odtisPotrdila, potrdiloAsistenta, ustvariPotrdilo, zasebenNaslov, zasebenOdjemalec,
-  dogodkiDoMeje, NAJVEC_ODGOVOR_DOGODKOV_B, POTI_ODDALJENO, POT_SLIKA_KONTROLE, ponovitevUstavitve,
+  dogodkiDoMeje, NAJVEC_DOGODKOV, NAJVEC_ODGOVOR_DOGODKOV_B, POTI_ODDALJENO, POT_SLIKA_KONTROLE, ponovitevUstavitve,
 } from "./asistent-streznik.server.ts";
 import { OKNO_PODPISA_MS, idIzKljuca, nizDogodkov, nizNadaljevanja, nizNaloge, nizOdobritve, nizKljucev, nizSinhron, nizSlikeKontrole, nizUstavitve, zgostitevPrikaza, zgostitevSinhron, type Dokaz } from "./kanal-claude.ts";
 import { preberiKanal, pripraviKanal } from "./kanal-claude.server.ts";
@@ -182,6 +182,25 @@ test("podpis s casom pred zagonom, naprava izven seznama, kratek id in napacna o
     assert.equal(n.glave.location, undefined);                                                   // nikoli preusmeritve
     assert.equal((await s.z("GET", `${POT}/naloga`)).status, 405);
     assert.equal(s.l.klici.length, 0);
+  } finally {
+    await s.pospravi();
+  }
+});
+
+test("dogodki: ko obroc izrine starejse od kazalca telefona, odgovor pove, koliko jih manjka (Zulip: vrsta dogodkov z luknjo)", async () => {
+  const s = await streznik({ krog: [ANA] });
+  try {
+    const n = telefonNaloga(ANA, idNaloge(), "dolga naloga");
+    assert.equal((await s.z("POST", `${POT}/naloga`, n)).status, 202);
+    for (let i = 0; i < NAJVEC_DOGODKOV + 5; i++) s.l.dogodek(n.id, { vrsta: "stanje", besedilo: `korak ${i}` });
+    const prvi = (await s.z("GET", dogodkiUrl(ANA, n.id, "&od=0"))).telo as { dogodki: { st: number }[]; izpusceno?: number };
+    assert.equal(prvi.dogodki[0]!.st, 6);
+    assert.equal(prvi.izpusceno, 5);
+    assert.equal(((await s.z("GET", dogodkiUrl(ANA, n.id, "&od=3"))).telo as { izpusceno?: number }).izpusceno, 2);
+    // telefon, ki je na tekocem, polja ne dobi (odgovor ostane enak kot prej)
+    const tekoc = (await s.z("GET", dogodkiUrl(ANA, n.id, `&od=${NAJVEC_DOGODKOV + 4}`))).telo as Record<string, unknown>;
+    assert.deepEqual(Object.keys(tekoc).sort(), ["dogodki", "koncano"]);
+    assert.equal("izpusceno" in ((await s.z("GET", dogodkiUrl(ANA, n.id, "&od=5"))).telo as object), false);
   } finally {
     await s.pospravi();
   }
@@ -1165,6 +1184,226 @@ test("naloga 27r slepi krog 2: neposredna /ustavi pade (ni 202) - naloga tece, /
     assert.notEqual((await s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, n.id))).status, 202);
     assert.equal((await s.z("POST", `${POT}/nadaljuj`, telefonNadaljuj(ANA, n.id, "korak 2"))).status, 202);
     assert.deepEqual(nadaljevanja, ["korak 2"]);
+  } finally {
+    await s.pospravi();
+  }
+});
+
+test("predaja: po ponovnem zagonu Line se podpisana naprava znova priklopi na SVOJO nalogo; številke dogodkov nadaljujejo nad prebranimi", async () => {
+  const znana = idNaloge();
+  const l = lazni();
+  const klici: Array<[string, string]> = [];
+  const iz: Izvajalec = {
+    ...l.iz,
+    obnovi: async (id, posiljatelj, cb) => {
+      klici.push([id, posiljatelj]);
+      if (id !== znana || posiljatelj !== ANA.id) return false;
+      cb({ vrsta: "stanje", besedilo: "Lina se je znova zagnala; spremljanje naloge se nadaljuje." });
+      cb({ vrsta: "izid", ok: true, besedilo: "Konec." });
+      return true;
+    },
+  };
+  const s = await streznik({ krog: [ANA, BOR], izvajalec: iz });
+  const naloge = (s.s as unknown as { naloge: Map<string, unknown> }).naloge;
+  try {
+    assert.equal((await s.z("GET", dogodkiUrl(BOR, znana, "&od=7"))).status, 404, "druga naprava se ne priklopi na tujo nalogo");
+    assert.equal((await s.z("GET", dogodkiUrl(ANA, idNaloge(), "&od=7"))).status, 404, "neznan id");
+    assert.equal(naloge.size, 0, "neuspel priklop ne pusti zapisa");
+    assert.equal((await s.z("GET", `${POT}/dogodki?id=${znana}&od=0`)).status, 400, "brez podpisa ni priklopa");
+    assert.equal(klici.length, 2, "nepodpisana zahteva ne pride do izvajalca");
+    const d = await s.z("GET", dogodkiUrl(ANA, znana, "&od=7"));
+    assert.equal(d.status, 200);
+    assert.deepEqual(d.telo, { dogodki: [
+      { vrsta: "stanje", besedilo: "Lina se je znova zagnala; spremljanje naloge se nadaljuje.", st: 8 },
+      { vrsta: "izid", ok: true, besedilo: "Konec.", st: 9 },
+    ], koncano: true });
+    assert.equal((await s.z("GET", dogodkiUrl(BOR, znana, "&od=0"))).status, 404, "po priklopu tuja naprava še vedno ne bere");
+    assert.equal(klici.length, 3, "priklopljena naloga se ne priklaplja znova");
+    assert.equal((await s.z("POST", `${POT}/naloga`, telefonNaloga(ANA, znana, "ponovi"))).status, 409, "isti id ne ustvari druge naloge");
+  } finally {
+    await s.pospravi();
+  }
+});
+
+test("predaja: dve sočasni poizvedbi za isto nalogo jo priklopita enkrat", async () => {
+  const znana = idNaloge();
+  let klicev = 0;
+  const iz: Izvajalec = {
+    ...lazni().iz,
+    obnovi: async (_id, _p, cb) => { klicev += 1; await premor(80); cb({ vrsta: "izid", ok: true, besedilo: "Konec." }); return true; },
+  };
+  const s = await streznik({ krog: [ANA], izvajalec: iz });
+  try {
+    const [a, b] = await Promise.all([s.z("GET", dogodkiUrl(ANA, znana, "&od=0")), s.z("GET", dogodkiUrl(ANA, znana, "&od=0"))]);
+    assert.deepEqual([a.status, b.status, klicev], [200, 200, 1]);
+  } finally {
+    await s.pospravi();
+  }
+});
+
+test("predaja: ustavitev po ponovnem zagonu Line ustavi nalogo te naprave v izvajalcu; neznana gre v grob kot prej", async () => {
+  const znana = idNaloge();
+  const neznana = idNaloge();
+  const l = lazni();
+  const iz: Izvajalec = { ...l.iz, obnovi: async (id, posiljatelj) => id === znana && posiljatelj === ANA.id };
+  const s = await streznik({ krog: [ANA, BOR], izvajalec: iz });
+  try {
+    assert.equal((await s.z("POST", `${POT}/ustavi`, ustaviNiz(BOR, znana))).status, 202, "tuja naprava: samo njen grob");
+    assert.equal(l.klici.filter((k) => k.kaj === "ustavi").length, 0);
+    assert.equal((await s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, znana))).status, 202);
+    assert.deepEqual(l.klici.filter((k) => k.kaj === "ustavi").map((k) => k.args[0]), [znana]);
+    assert.equal((s.s as unknown as { naloge: Map<string, unknown> }).naloge.has(znana), false, "priklop samo za ustavitev ne pusti zapisa za spremljanje");
+    assert.equal((await s.z("POST", `${POT}/naloga`, telefonNaloga(ANA, znana, "x"))).status, 409, "ustavljen id je v grobu");
+    assert.equal((await s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, neznana))).status, 202);
+    assert.equal(l.klici.filter((k) => k.kaj === "ustavi").length, 1);
+    assert.equal((await s.z("POST", `${POT}/naloga`, telefonNaloga(ANA, neznana, "x"))).status, 409, "neznan id je v grobu preklicanih");
+    assert.equal((await s.z("GET", dogodkiUrl(ANA, neznana, "&od=0"))).status, 404, "preklicana naloga se ne priklopi");
+    // preklican id, ki bi ga izvajalec sicer priklopil (ustavitev med oddajo): grob ima prednost
+    const druga = idNaloge();
+    const iz2 = iz as { obnovi: Izvajalec["obnovi"] };
+    iz2.obnovi = async () => true;
+    (s.s as unknown as { vGrob(p: string, id: string): void }).vGrob(ANA.id, druga);
+    assert.equal((await s.z("GET", dogodkiUrl(ANA, druga, "&od=0"))).status, 404);
+  } finally {
+    await s.pospravi();
+  }
+});
+
+test("predaja: ustavitev med priklopom počaka, da izvajalec nalogo registrira; polna tabela vrne 429 in ne zapiše groba", async () => {
+  const znana = idNaloge();
+  const potek: string[] = [];
+  const l = lazni();
+  const iz: Izvajalec = {
+    ...l.iz,
+    obnovi: async () => { potek.push("obnovi-zacetek"); await premor(120); potek.push("obnovi-konec"); return true; },
+    ustavi: async () => { potek.push("ustavi"); },
+  };
+  const s = await streznik({ krog: [ANA], izvajalec: iz });
+  const naloge = (s.s as unknown as { naloge: Map<string, unknown> }).naloge;
+  try {
+    const poizvedba = s.z("GET", dogodkiUrl(ANA, znana, "&od=0"));
+    await caka(() => potek.includes("obnovi-zacetek"));
+    assert.equal((await s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, znana))).status, 202);
+    await poizvedba;
+    assert.deepEqual(potek, ["obnovi-zacetek", "obnovi-konec", "ustavi"]);
+    assert.equal((await s.z("GET", dogodkiUrl(ANA, znana, "&od=2000000000"))).status, 200, "že priklopljena naloga: »od« samo filtrira");
+    const druga = idNaloge();
+    assert.equal((await s.z("GET", dogodkiUrl(ANA, druga, "&od=2000000000"))).status, 404, "nesmiseln »od« ne priklopi");
+    for (let i = 0; naloge.size < 200; i += 1) naloge.set(`polnilo-${i}`, { posiljatelj: "x", dogodki: [], koncano: false, cas: Date.now(), odprte: new Map(), cakajo: new Set() });
+    assert.equal((await s.z("GET", dogodkiUrl(ANA, druga, "&od=0"))).status, 429);
+    assert.equal((await s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, druga))).status, 429);
+    for (const k of [...naloge.keys()]) if (k.startsWith("polnilo-")) naloge.delete(k);
+    assert.equal((await s.z("GET", dogodkiUrl(ANA, druga, "&od=0"))).status, 200, "id ni v grobu: po sprostitvi se priklopi");
+  } finally {
+    await s.pospravi();
+  }
+});
+
+test("predaja: napaka branja zapisov da 503 brez groba; oddaja med neuspelim priklopom ni 409", async () => {
+  const id = idNaloge();
+  const l = lazni();
+  let nacin: "napaka" | "pocasi-ni" = "napaka";
+  const iz: Izvajalec = { ...l.iz, obnovi: async () => { if (nacin === "napaka") throw new Error("EIO"); await premor(120); return false; } };
+  const s = await streznik({ krog: [ANA], izvajalec: iz });
+  const naloge = (s.s as unknown as { naloge: Map<string, unknown> }).naloge;
+  try {
+    assert.equal((await s.z("GET", dogodkiUrl(ANA, id, "&od=0"))).status, 503);
+    assert.equal((await s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, id))).status, 503);
+    assert.equal(naloge.size, 0);
+    nacin = "pocasi-ni";
+    const poizvedba = s.z("GET", dogodkiUrl(ANA, id, "&od=0"));
+    await caka(() => naloge.has(id));
+    const [oddaja, druga] = await Promise.all([s.z("POST", `${POT}/naloga`, telefonNaloga(ANA, id, "naredi")), s.z("GET", dogodkiUrl(ANA, id, "&od=0"))]);
+    assert.equal((await poizvedba).status, 404);
+    assert.equal(druga.status === 404 || druga.status === 200, true, "sočasna poizvedba: ni naloge ali že nova naloga");
+    assert.equal(oddaja.status, 202, "id ni v grobu in neuspel priklop ne da 409");
+    assert.equal(l.klici.filter((k) => k.kaj === "zacni").length, 1);
+  } finally {
+    await s.pospravi();
+  }
+});
+
+test("predaja: prava veriga (strežnik, združeni izvajalec, orkestrator): oddaja zapiše izvor, po ponovnem zagonu jo ista naprava spremlja in ustavi", async () => {
+  const { IzvajalecOrkestrator } = await import("./izvajalec-orkestrator.server.ts");
+  const { IzvajalecLina } = await import("./izvajalec-zdruzeni.server.ts");
+  const { orkestrator, nastaviOrkestrator } = await import("./orkestrator.server.ts");
+  const root = await mkdtemp(path.join(tmpdir(), "lk-veriga-"));
+  const claude = { razpolozljiv: async () => false, ustavi: async () => undefined, zapri: () => undefined };
+  // nov par izvajalcev = stanje po ponovnem zagonu Line (povezave v pomnilniku ni več)
+  const nov = () => new IzvajalecLina({ orkestrator: new IzvajalecOrkestrator({ root, odmikPoizvedovanjaMs: 20 }), claude: claude as never });
+  await nastaviOrkestrator(true, root);
+  const o = orkestrator(root);
+  (o as unknown as { teci: () => Promise<void> }).teci = async () => undefined; // brez modela: zapis naloge ostane, zanka ne teče
+  const id = idNaloge();
+  const najdi = async () => (await o.seznam()).find((x) => x.izvor?.zahteva === id);
+  let s = await streznik({ krog: [ANA, BOR], izvajalec: nov() });
+  try {
+    assert.equal((await s.z("POST", `${POT}/naloga`, telefonNaloga(ANA, id, "naloga"))).status, 202);
+    for (let i = 0; i < 200 && !(await najdi()); i += 1) await premor(20);
+    assert.deepEqual((await najdi())?.izvor, { naprava: ANA.id, zahteva: id }, "oddaja s telefona zapiše izvor v podpisan zapis");
+    assert.equal((await najdi())?.brezStropa, true, "naloga s telefona teče brez stropa (lastnik 6. 12. 2026)");
+  } finally {
+    await s.pospravi();
+  }
+  s = await streznik({ krog: [ANA, BOR], izvajalec: nov() });
+  try {
+    assert.equal((await s.z("GET", dogodkiUrl(BOR, id, "&od=0"))).status, 404, "tuja naprava");
+    const d = await s.z("GET", dogodkiUrl(ANA, id, "&od=0"));
+    assert.equal(d.status, 200);
+    assert.equal(d.telo.dogodki[0].besedilo, "Lina se je znova zagnala; spremljanje naloge se nadaljuje.");
+    assert.equal((await s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, id))).status, 202);
+    for (let i = 0; i < 200 && (await najdi())?.faza !== "ustavljeno"; i += 1) await premor(20);
+    assert.equal((await najdi())?.faza, "ustavljeno", "ustavitev s telefona ustavi zapis orkestratorja");
+  } finally {
+    await s.pospravi();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});
+
+test("predaja: napaka branja med priklopom je 503 tudi za sočasno ustavitev in poizvedbo; id ne gre v grob", async () => {
+  const id = idNaloge();
+  let pokvarjeno = true;
+  const l = lazni();
+  const iz: Izvajalec = { ...l.iz, obnovi: async () => { await premor(80); if (pokvarjeno) throw new Error("disk"); return false; } };
+  const s = await streznik({ krog: [ANA], izvajalec: iz });
+  try {
+    const d1 = s.z("GET", dogodkiUrl(ANA, id, "&od=3"));
+    await premor(30);
+    const [u, d2] = await Promise.all([s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, id)), s.z("GET", dogodkiUrl(ANA, id, "&od=3"))]);
+    assert.deepEqual([(await d1).status, u.status, d2.status], [503, 503, 503]);
+    pokvarjeno = false;
+    assert.equal((await s.z("POST", `${POT}/naloga`, telefonNaloga(ANA, id, "x"))).status, 202, "id ni v grobu preklicanih");
+  } finally {
+    await s.pospravi();
+  }
+});
+
+test("predaja: neuspela ustavitev po priklopu samo za ustavitev ne pusti zapisa s številkami od 0", async () => {
+  const id = idNaloge();
+  const l = lazni();
+  const iz: Izvajalec = { ...l.iz, obnovi: async () => true, ustavi: async () => { throw new Error("seja"); } };
+  const s = await streznik({ krog: [ANA], izvajalec: iz });
+  try {
+    assert.notEqual((await s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, id))).status, 202);
+    assert.equal((s.s as unknown as { naloge: Map<string, unknown> }).naloge.has(id), false);
+  } finally {
+    await s.pospravi();
+  }
+});
+
+test("predaja: oddaja istega id, ki pride med čakanjem ustavitve na priklop, se ne začne", async () => {
+  const id = idNaloge();
+  const l = lazni();
+  const iz: Izvajalec = { ...l.iz, obnovi: async () => { await premor(80); return false; } };
+  const s = await streznik({ krog: [ANA], izvajalec: iz });
+  try {
+    const u = s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, id));
+    await premor(30);
+    const n = s.z("POST", `${POT}/naloga`, telefonNaloga(ANA, id, "x"));
+    assert.equal((await u).status, 202);
+    await n;
+    await premor(100);
+    assert.equal(l.klici.filter((k) => k.kaj === "zacni" && !l.klici.some((x) => x.kaj === "ustavi")).length, 0, "preklicana oddaja je stekla brez ustavitve");
   } finally {
     await s.pospravi();
   }

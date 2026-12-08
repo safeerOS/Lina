@@ -77,7 +77,7 @@ test("pregled 0213 B7: vprasanja agenta so vidna izven zavihka Racunalnik - znac
   assert.equal(cakajocaVprasanja!(null), 0);
   const okvir = readFileSync(new URL("../../components/lina2/okvir.tsx", import.meta.url), "utf8");
   assert.match(okvir, /stanjeVprasanjAgentovFn\(\)/, "okvir (vedno odprt) bere vprasanja, ne samo zavihek Racunalnik");
-  assert.match(okvir, /n\.id === "racunalnik" && vprasanj > 0 \? <span className="lina2-znacka-st"/);
+  assert.match(okvir, /n\.id === "pogovor" && vprasanj > 0 \? <span className="lina2-znacka-st"/);
   assert.match(okvir, /new Notification\(t2\("obvestiloVprasanjaNaslov"\)/);
   const { t2 } = await import("../../components/lina2/besedila.ts");
   for (const k of ["navVprasanjaAgenta", "obvestiloVprasanjaNaslov", "obvestiloVprasanjaTelo"] as const) {

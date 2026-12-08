@@ -370,6 +370,9 @@ describe("claude-naloge: locitev", () => {
       "lib/lina/claude-naloge-vodja.ts",
       "lib/lina/functions.ts",
       "lib/lina/hiter-zagon-orkestratorja.server.ts",
+      // 6. 12. 2026: gumb z mapo v seji naloge preveri razrešeno pot proti mejam orodij (mapa podatkov, prepovedane mape); uvaža
+      // ga samo functions.ts, pot klica ne
+      "lib/lina/mapa-naloge.server.ts",
       // 25. 11. 2026 (orkestrator): vidniZnaki za ovojnico podatkov, dodeli_pomocniku prek predlagajClaudeNalogo; pot klica ga ne uvaza
       // 26. 11. 2026 (naloga 19): orodja orkestratorja berejo dovoljene in prepovedane mape lastnika (mejeOrodijOrkestratorja)
       "lib/lina/orkestrator-orodja.server.ts",

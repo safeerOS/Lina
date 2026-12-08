@@ -2152,3 +2152,6 @@ varovala NISO v pozivu, ampak v kodi pred vsakim dejanjem: model predlaga, koda 
   racunalniku. Okna terminala, ki ga je odprl lastnik, Lina ne zapre.
 - Rdeca ekipa (`rdeca-ekipa-zaveza.test.ts`, skozi pravi orkestrator) in tabele obidov/obicajnega dela (`zaveza.test.ts`) tecejo v `npm test`.
   Vzorci so hevristika: dejanje, opisano z neznanimi besedami, ostane pod obicajnimi varovali (potrditev, Kernel, peskovnik).
+- Dnevna meja porabe placljivih modelov (NALOGA-85, `src/lib/lina/meja-porabe.ts`; lastnik 7. 12. 2026): NI samodejno nastavljena in je PRIVZETO IZKLOPLJENA
+  (`PRIVZETA_MEJA_PORABE.vklop = false`, vrednost 1 000 000 zetonov na dan ostane kot predlog); vklopi jo lastnik sam v Poraba / Nastavitve > Mozgani.
+  Izklopljena samo steje porabo: ne opozori pri 80 % in ne ustavi pri 100 %. Preizkusi mejo v pripravi izrecno vklopijo (`shraniMejoPorabe({ vklop: true, ... })`).

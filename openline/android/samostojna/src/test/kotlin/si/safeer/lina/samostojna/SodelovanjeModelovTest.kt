@@ -69,4 +69,26 @@ class SodelovanjeModelovTest {
         assertIs<Rezultat.Besedilo>(r4)
         assertTrue(r4.besedilo.contains("Sodelovanje modelov: claude + gemini/gemini-2.5-flash"))
     }
+
+    @Test
+    fun pregledovalecDobiCeloDolgoVprasanje() {
+        val vprasanje = "a".repeat(20_000) + " KONEC-VPRASANJA"
+        for (en in listOf(false, true)) assertTrue(SodelovanjeModelov.besediloZaPregledovalca(vprasanje, "osnutek", en).contains(vprasanje))
+    }
+
+    @Test
+    fun zeloDolgVnosSamodejnoNeGreDrugemuModelu() {
+        val glavni = object : PonudnikOdjemalec {
+            override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat = Rezultat.Besedilo("Odgovor glavnega modela.")
+        }
+        var klicev = 0
+        val drugi = object : PonudnikOdjemalec {
+            override fun poslji(zgodovina: List<Sporocilo>, sistemsko: String): Rezultat { klicev++; return Rezultat.Besedilo("Odgovor drugega modela.") }
+        }
+        val o = SodelujociOdjemalec(glavni, drugi, samodejnoVklopljeno = { true })
+        o.poslji(listOf(Sporocilo("user", "analiziraj " + "a".repeat(OptimizacijaVnosa.NAJVEC_STAREGA))), "")
+        assertEquals(0, klicev)
+        o.poslji(listOf(Sporocilo("user", "analiziraj " + "a".repeat(500))), "")
+        assertEquals(1, klicev)
+    }
 }

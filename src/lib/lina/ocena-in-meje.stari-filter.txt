@@ -1,0 +1,7 @@
+function jeProsnjaZaDovoljenje(vprasanje) {
+  const f = vprasanje.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+  // samo izrecni glagoli dovoljenja (meritev 54: vedno »Ali dovolis«); »Can I ... or should I ...?« je odlocitev in gre lastniku
+  // slepi pregled #3: brez »smem« in »may I« (»Smem vedeti, katero geslo ...?« je vprasanje po podatku)
+  // ponovitev 69: sibek model rece tudi »Prosim, potrdite zapisovanje ...« - samo potrditev DEJANJA (ne »potrdite, ali je pot prava«)
+  return /^(ali\s+(mi\s+)?(dovolis|dovolite)|dovolis\b|dovolite\b|(do|would)\s+you\s+(allow|approve|permit)\b|(prosim,?\s+)?potrdi(te)?(,?\s+prosim)?\s+(zapis\w*|ustvar\w*|zagon\w*|urejanje|sprememb\w*|uporabo|brisanje|izbris\w*|posiljanje)\b|(please\s+)?(confirm|approve)\s+(writing|creating|running|editing|deleting|sending|the\s+(creation|write|run|edit))\b)/u.test(f);
+}

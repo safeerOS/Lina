@@ -114,4 +114,8 @@ class PostavitevTelefonTest {
         val telo = koda.substringAfter("private fun pokaziVDrsnemObmocju").substringBefore("val r = android.graphics.Rect()")
         assertTrue("if (!jePotomec(drsno, pogled)) return" in telo)
     }
+
+    @Test fun `polje pogovora sprejme vnos do meje, ki gre modelu cela`() {
+        assertEquals(OptimizacijaVnosa.NAJVEC_VNOSA.toString(), poId("assistantChatInput").getAttributeNS(ns, "maxLength"))
+    }
 }

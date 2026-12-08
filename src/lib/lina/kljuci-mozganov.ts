@@ -10,7 +10,8 @@ import { izpeljiKljucOvoja, odpakiraj, zapakiraj, type Ovojnica } from "./kljuci
  * Brez izgube: vrednost, ki je zmagovalec ni videl (prej != njena razlicica), ostane kot nov zapis z oznako »(spor)«; id kopije je
  * izpeljan, zato vse naprave pridejo do istega nabora ne glede na vrstni red sporocil.
  */
-export const PONUDNIKI_KLJUCEV = ["gemini", "openai", "claude", "grok", "openrouter"] as const;
+// »vertex« ni kljuc API, ampak prijava Google s telefona (projekt + osvezitveni zeton, glej sestaviVertex); lastnik 7. 12. 2026.
+export const PONUDNIKI_KLJUCEV = ["gemini", "openai", "claude", "grok", "openrouter", "vertex"] as const;
 export type PonudnikKljuca = (typeof PONUDNIKI_KLJUCEV)[number];
 export const jePonudnikKljuca = (v: unknown): v is PonudnikKljuca => typeof v === "string" && (PONUDNIKI_KLJUCEV as readonly string[]).includes(v);
 
@@ -59,6 +60,44 @@ export function veljavnaVrednost(v: unknown): v is string {
   return typeof v === "string" && /^[\x21-\x7E]{8,400}$/.test(v);
 }
 
+const VERTEX_PREDPONA = "lina-vertex-v1";
+// projekt Google Cloud (tudi stari »domena.si:projekt«) in osvezitveni zeton OAuth; locilo »|« ni v nobenem od njiju
+// enako kot ID_PROJEKTA pri klicih (GoogleCloud.kt): projekta, ki ga klic zavrne, ne usklajujemo
+const VERTEX_PROJEKT = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
+const VERTEX_ZETON = /^[A-Za-z0-9._~+/=-]{20,360}$/;
+
+// odjemalec OAuth, ki je zeton izdal (prijava racunalnika prek gcloud); brez njega velja odjemalec Line na telefonu
+const VERTEX_ODJEMALEC = /^[0-9]{6,20}-[a-z0-9]{16,48}\.apps\.googleusercontent\.com$/;
+const VERTEX_SKRIVNOST = /^[A-Za-z0-9_-]{8,80}$/;
+export type OdjemalecGoogle = { id: string; skrivnost: string };
+export type PrijavaVertex = { projekt: string; osvezitveni: string; odjemalec?: OdjemalecGoogle };
+
+/** Prijava Vertex kot vrednost zapisa. null: polje ni po pravilih ali vrednost ne gre v zapis (veljavnaVrednost, 400 znakov). */
+export function sestaviVertex(projekt: string, osvezitveni: string, odjemalec?: OdjemalecGoogle): string | null {
+  if (!VERTEX_PROJEKT.test(projekt) || !VERTEX_ZETON.test(osvezitveni)) return null;
+  if (odjemalec && (!VERTEX_ODJEMALEC.test(odjemalec.id) || !VERTEX_SKRIVNOST.test(odjemalec.skrivnost))) return null;
+  const v = `${VERTEX_PREDPONA}|${projekt}|${osvezitveni}${odjemalec ? `|${odjemalec.id}|${odjemalec.skrivnost}` : ""}`;
+  return veljavnaVrednost(v) ? v : null;
+}
+
+export function razberiVertex(v: unknown): PrijavaVertex | null {
+  if (!veljavnaVrednost(v)) return null;
+  const d = v.split("|");
+  if ((d.length !== 3 && d.length !== 5) || d[0] !== VERTEX_PREDPONA || !VERTEX_PROJEKT.test(d[1]) || !VERTEX_ZETON.test(d[2])) return null;
+  if (d.length === 3) return { projekt: d[1], osvezitveni: d[2] };
+  if (!VERTEX_ODJEMALEC.test(d[3]) || !VERTEX_SKRIVNOST.test(d[4])) return null;
+  return { projekt: d[1], osvezitveni: d[2], odjemalec: { id: d[3], skrivnost: d[4] } };
+}
+
+/** Vrednost, ki jo sme nositi zapis tega ponudnika (kljuc API ne sme postati prijava Vertex in obratno ni nevarno, a je napaka). */
+export const veljavnaVrednostZa = (p: PonudnikKljuca, v: unknown): v is string => (p === "vertex" ? razberiVertex(v) !== null : veljavnaVrednost(v) && !v.startsWith(`${VERTEX_PREDPONA}|`));
+
+/**
+ * Zapis prijave Vertex je natanko ENA prijava: id je izpeljan iz vrednosti, zato se prijava v zapisu ne more zamenjati (druga
+ * prijava je vedno drug zapis) in odjava (grob) zadene samo prijavo, ki jo je zapis nosil - tudi ce grob pozneje izpade iz nabora.
+ */
+export const idVertex = (vrednost: string): string => createHash("sha256").update(`lina-vertex-id-v1|${vrednost}`, "utf8").digest("hex").slice(0, 16);
+
 /** Zapis, ki ga ta naprava sprejme; vse drugo se prezre (nikoli ne podre uskladitve). */
 export function veljavenZapis(z: unknown, zdaj: number): z is ZapisKljuca {
   if (!z || typeof z !== "object") return false;
@@ -69,7 +108,8 @@ export function veljavenZapis(z: unknown, zdaj: number): z is ZapisKljuca {
   if (typeof o.cas !== "number" || !Number.isSafeInteger(o.cas) || o.cas < CAS_UVOZA || o.cas > zdaj + NAJVEC_NAPREJ_MS) return false;
   if (typeof o.naprava !== "string" || !NAPRAVA.test(o.naprava) || typeof o.prej !== "string" || !PREJ.test(o.prej)) return false;
   if (typeof o.izbrisan !== "boolean") return false;
-  return o.izbrisan ? o.vrednost === "" : veljavnaVrednost(o.vrednost);
+  if (o.izbrisan) return o.vrednost === "";
+  return veljavnaVrednostZa(o.ponudnik, o.vrednost) && (o.ponudnik !== "vertex" || o.id === idVertex(o.vrednost));
 }
 
 export const idSpora = (z: Pick<ZapisKljuca, "id" | "cas" | "naprava">): string =>
@@ -125,9 +165,13 @@ export function zdruzi(lokalni: readonly ZapisKljuca[], prejeti: readonly unknow
     }
     if (l.ponudnik !== z.ponudnik) continue; // id ne menja ponudnika (kljuc enega ponudnika ne sme k drugemu)
     if (razlicica(l) === razlicica(z) && l.izbrisan === z.izbrisan) continue;
-    const zmaga = novejsi(z, l);
+    // prijava Vertex: vrednost je vezana na id (veljavenZapis), ziva razlicica se zato razlikuje samo po oznaki - sprejmemo jo
+    // samo od naprave, ki je zapis naredila. Odjava (grob) velja od vseh, zmaga ne glede na cas in se z istim id ne vrne.
+    if (z.ponudnik === "vertex" && !z.izbrisan && (l.izbrisan || z.naprava !== l.naprava)) continue;
+    const zmaga = (z.ponudnik === "vertex" && z.izbrisan && !l.izbrisan) || novejsi(z, l);
     const [zm, po] = zmaga ? [z, l] : [l, z];
-    if (kopije && izgubljenaVrednost(zm, po) && dodaj(kopijaSpora(po))) spori.push(idSpora(po));
+    // prijava Vertex nima kopije spora: ziva kopija bi prezivela odjavo povsod
+    if (kopije && z.ponudnik !== "vertex" && izgubljenaVrednost(zm, po) && dodaj(kopijaSpora(po))) spori.push(idSpora(po));
     if (zmaga) {
       m.set(z.id, z);
       spremenjeni.add(z.id);
@@ -147,7 +191,8 @@ export const novCas = (zdaj: number, prejsnji: number): number => Math.max(zdaj,
  */
 export function odTelefona(prejeti: readonly ZapisKljuca[], idTelefona: string, znani: ReadonlySet<string>): ZapisKljuca[] {
   // tuj grob za neznan id nima ucinka, lahko pa bi izrinil prave grobove (meja stevila) - zato samo zivi zapisi
-  return prejeti.filter((z) => z.naprava === idTelefona || (!znani.has(z.id) && !z.izbrisan));
+  // prijava Vertex: lastnik zapisa je posiljatelj tudi pri novem id (sicer bi se telefon izdal za lastnika tuje prijave)
+  return prejeti.filter((z) => z.naprava === idTelefona || (!znani.has(z.id) && !z.izbrisan && z.ponudnik !== "vertex"));
 }
 export const novId = (): string => randomBytes(8).toString("hex");
 
@@ -180,7 +225,26 @@ export function lokalneSpremembe(
     const v = sloti[p];
     const a = akt[p] !== undefined ? m.get(akt[p] as string) : undefined;
     if (v !== undefined && v !== "") {
-      if (!veljavnaVrednost(v)) continue;
+      if (!veljavnaVrednostZa(p, v)) continue;
+      if (p === "vertex") {
+        // zapis prijave se nikoli ne popravi na mestu: prijava na mestu JE zapis z id iz njene vrednosti. Ziv -> v uporabi; grob ->
+        // prav ta prijava je odjavljena in odjava caka (klic, neuspelo brisanje), zaUporabo mesto izprazni; sicer nov zapis.
+        // shortcut: zeton, ki ga Google zamenja med izmenjavo z odjavo, je nova vrednost in se objavi kot nov zapis (redko)
+        const id = idVertex(v);
+        const z = m.get(id);
+        if (z) {
+          if (z.ponudnik === "vertex") akt[p] = id;
+          continue;
+        }
+        if ([...m.values()].filter((x) => !x.izbrisan).length >= NAJVEC_ZIVIH) {
+          if (a) akt[p] = BREZ;
+          continue;
+        }
+        m.set(id, { id, ponudnik: p, oznaka: privzetaOznaka(p), cas: uvoz ? CAS_UVOZA : zdaj, naprava: jaz, izbrisan: false, prej: "", vrednost: v });
+        akt[p] = id;
+        spremenjeni.push(id);
+        continue;
+      }
       if (a && !a.izbrisan && a.vrednost === v) continue;
       const enak = [...m.values()].find((z) => z.ponudnik === p && !z.izbrisan && z.vrednost === v);
       if (enak) {
@@ -193,12 +257,18 @@ export function lokalneSpremembe(
         spremenjeni.push(a.id);
         continue;
       }
-      if ([...m.values()].filter((z) => !z.izbrisan).length >= NAJVEC_ZIVIH) continue;
+      if ([...m.values()].filter((z) => !z.izbrisan).length >= NAJVEC_ZIVIH) {
+        // poln nabor: nova prijava ostane samo na tej napravi (brez izbranega zapisa je uskladitev ne prepise s staro)
+        if (a) akt[p] = BREZ;
+        continue;
+      }
       const n: ZapisKljuca = { id: novId(), ponudnik: p, oznaka: privzetaOznaka(p), cas: uvoz ? CAS_UVOZA : zdaj, naprava: jaz, izbrisan: false, prej: "", vrednost: v };
       m.set(n.id, n);
       akt[p] = n.id;
       spremenjeni.push(n.id);
-    } else if (a && !a.izbrisan) {
+    } else if (a && !a.izbrisan && p !== "vertex") {
+      // prazno mesto Vertex NI odjava (samodejna odjava ob zavrnjenem zetonu, preklicana prijava, izginula datoteka): grob bi
+      // odjavil vse naprave in preklical prijavo racunalnika. Odjava povsod nastane samo z izrecno odjavo (odjaviVertex, »Odstrani«).
       m.set(a.id, { ...a, cas: novCas(zdaj, a.cas), naprava: jaz, izbrisan: true, prej: razlicica(a), vrednost: "" });
       spremenjeni.push(a.id);
     }
@@ -227,8 +297,10 @@ export function zaUporabo(zapisi: readonly ZapisKljuca[], aktivni: Aktivni, slot
     const a = akt[p] !== undefined ? m.get(akt[p] as string) : undefined;
     const v = sloti[p] ?? "";
     // lastnikov vnos, ki ga uskladitev ne sprejme (presledek, ne-ASCII), ostane, kot je - ne prepise se s staro vrednostjo
-    if (v !== "" && !veljavnaVrednost(v)) continue;
+    if (v !== "" && !veljavnaVrednostZa(p, v)) continue;
     if (a && a.izbrisan) {
+      // odjava Vertex velja samo za prijavo, ki jo je zapis nosil; druga prijava na mestu ostane (lokalneSpremembe jo objavi)
+      if (p === "vertex" && v !== "" && idVertex(v) !== a.id) continue;
       akt[p] = BREZ;
       if (v !== "") {
         izid.sloti[p] = null;
@@ -237,7 +309,8 @@ export function zaUporabo(zapisi: readonly ZapisKljuca[], aktivni: Aktivni, slot
       continue;
     }
     if (a) {
-      if (a.vrednost !== v) izid.sloti[p] = a.vrednost;
+      // prazno mesto Vertex ob zivem zapisu ostane prazno (zavrnjenega zetona ne vpisemo nazaj; lastnik se prijavi ali izbere »Uporabi«)
+      if (a.vrednost !== v && !(p === "vertex" && v === "")) izid.sloti[p] = a.vrednost;
       continue;
     }
     if (v !== "") continue; // slot brez zapisa: lokalna sprememba jo zajame (lokalneSpremembe), ne prepisemo je
@@ -270,7 +343,7 @@ export function korakRacunalnika(
   const z = zdruzi(l.zapisi, prejeti, zdaj, true);
   const uporaba = zaUporabo(z.zapisi, l.aktivni, sloti, neznani);
   // ob neberljivem slotu uvoz se ni koncan (ta kljuc bi sicer ob prvem branju dobil cas zdaj namesto CAS_UVOZA)
-  return { stanje: { zapisi: z.zapisi, aktivni: uporaba.aktivni, uvozeno: st.uvozeno || neznani.size === 0 }, uporaba, spori: z.spori };
+  return { stanje: { zapisi: z.zapisi, aktivni: uporaba.aktivni, uvozeno: st.uvozeno || [...neznani].every((p) => p === "vertex") }, uporaba, spori: z.spori };
 }
 
 /** Telefon pred zahtevo: lastne spremembe -> kaj poslati. Pred prvo izmenjavo ne uvaza (najprej dobi nabor, da ne podvoji kljuca). */
@@ -301,7 +374,8 @@ export function poOdgovoruTelefona(
   const potrjeni = new Set(poslani.filter((p) => nabor.some((z) => z.id === p.id && razlicica(z) === razlicica(p) && z.izbrisan === p.izbrisan)).map((p) => p.id));
   const vNaboru = new Set(nabor.map((z) => z.id));
   // zivi zapis telefona, ki ga racunalnik nima (nov ali obnovljen racunalnik, izgubljena datoteka): ne zavrzi ga, poslji ga znova
-  const svoji = st.zapisi.filter((z) => (st.neposlani.includes(z.id) && !potrjeni.has(z.id)) || (!z.izbrisan && !vNaboru.has(z.id)));
+  // tuje prijave Vertex racunalnik od telefona ne sprejme (odTelefona): ne posiljamo je; prijava v uporabi postane nov, svoj zapis
+  const svoji = st.zapisi.filter((z) => (st.neposlani.includes(z.id) && !potrjeni.has(z.id)) || (!z.izbrisan && !vNaboru.has(z.id) && !(z.ponudnik === "vertex" && z.naprava !== jaz)));
   const z = zdruzi(nabor, svoji, zdaj, false);
   // svoja sprememba, ki jo je nabor preglasil (novejsa drugje), ni vec neposlana; tista, ki je zmagala, ostane za naslednji krog
   let neposlani = svoji.filter((s) => z.zapisi.some((x) => x.id === s.id && razlicica(x) === razlicica(s) && x.izbrisan === s.izbrisan)).map((s) => s.id);
@@ -396,4 +470,5 @@ export function zZice(v: unknown, kljuc: Buffer, smer: Smer): ZapisKljuca | null
 }
 
 /** Za vmesnik: nikoli cel kljuc (zadnji 4 znaki). */
-export const namigKljuca = (v: string): string => (v.length >= 8 ? `…${v.slice(-4)}` : "");
+/** Za prijavo Vertex projekt (konec vrednosti bi bil konec zetona ali skrivnosti odjemalca). */
+export const namigKljuca = (v: string): string => razberiVertex(v)?.projekt ?? (v.length >= 8 ? `…${v.slice(-4)}` : "");

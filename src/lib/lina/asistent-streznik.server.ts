@@ -44,6 +44,7 @@ import {
   nizKlici,
   nizNadaljevanja,
   nizNaloge,
+  nizLokalnegaModela,
   nizOdobritve,
   nizSeznanitve,
   nizKljucev,
@@ -89,6 +90,7 @@ import { NapakaKode, PAIR_ID, type SeznanitevSKodo } from "./koda-seznanitev.ts"
 import { NapakaSinhron, izmenjajSinhron, preveriZahtevo } from "./sinhron-telefon.server.ts";
 import { izmenjajKljuce } from "./kljuci-mozganov.server.ts";
 import { ustavljenoVse } from "./vrata-dejanj.server.ts";
+import { NAJVEC_ZNAKOV_LOKALNI_MODEL } from "./lokalni-model-telefon.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 import { kljucSeznanjenegaRacunalnika, kodaRacunalnikaOdprta, odstraniRacunalnik, porabiKodoRacunalnika, preveriNovNaslovRacunalnika, rokKodeRacunalnika, vrniKodoRacunalnika, zapisiSeznanjenRacunalnik } from "./racunalniki-mreza.server.ts";
 import { kljucReleja } from "./rele-lina.server.ts";
@@ -240,6 +242,10 @@ export const NAJVEC_TELO = 16 * 1024;
 export const NAJVEC_TELO_SINHRON = 768 * 1024;
 /** NALOGA-35: neposlane spremembe telefona (do NAJVEC_ZIVIH + NAJVEC_GROBOV zapisov po ~500 B z ovojnico) in javni kljuc para. */
 export const NAJVEC_TELO_KLJUCEV = 128 * 1024;
+/** Vprasanje lokalnemu modelu (/lokalni-model): navodilo in besedilo do NAJVEC_ZNAKOV_LOKALNI_MODEL znakov (UTF-8 do 4 B na znak). */
+export const NAJVEC_TELO_LOKALNI_MODEL = 256 * 1024;
+/** Vprasanj, ki hkrati cakajo na lokalni model (brez tistega, ki tece). */
+export const NAJVEC_CAKA_LOKALNI_MODEL = 8;
 /**
  * Fotografija za kontrolo tiska: telo so SUROVI bajti slike (image/jpeg ali image/png) do 16 MiB; podpis je v glavah in se
  * preveri PRED branjem telesa (neodvisni pregled 24. 11. 2026, N1), zgostitev telesa se primerja po branju.
@@ -256,6 +262,8 @@ export const ROK_ZAHTEVE_MS = 10_000;
 export const NAJMANJSI_PRETOK_SLIKE_BS = 32 * 1024;
 export const NAJDALJSI_ROK_SLIKE_MS = ROK_ZAHTEVE_MS + Math.ceil(NAJVEC_TELO_SLIKA / NAJMANJSI_PRETOK_SLIKE_BS) * 1000;
 export const NAJVEC_NALOG = 200;
+/** Priklop sprejme samo »od«, ki ga telefon lahko res ima (številke dogodkov ostanejo varna cela števila). */
+const NAJVEC_OD_PRIKLOPA = 1_000_000_000;
 /**
  * Naloga 25 (N3b, N6c/d): podpisan /ustavi za id, ki ga racunalnik se nima, zapise id v grob te naprave; poznejsi POST /naloga s tem
  * id dobi 409 »obstaja« (telefon: sprejeta, ne odda znova) in se ne izvede. Rok mora biti daljsi od okna podpisa (OKNO_PODPISA_MS):
@@ -329,6 +337,8 @@ export const POTI_ODDALJENO: ReadonlyMap<string, string> = new Map([
   [`${POT}/kljuci`, "POST"],
   // NALOGA-76 »Ustavi vse« (lastnik 29. 11. 2026: »en gumb in ukaz z druge naprave ozjega kroga«): podpis naprave; nadaljuj samo racunalnik.
   [`${POT}/ustavi-vse`, "POST"],
+  // Lokalni model na racunalniku za asistentko na telefonu (lastnik 7. 12. 2026: »preko global ali lokal linka«, »Tudi Global Link«).
+  [`${POT}/lokalni-model`, "POST"],
 ]);
 
 type DogodekTelefona = Dogodek & { st: number };
@@ -341,6 +351,11 @@ type NalogaTelefona = {
   cas: number;
   odprte: Map<string, string>; // zahtevaId -> zgostitev prikazanega
   cakajo: Set<() => void>;
+  /** Ponovno priklopljena naloga: številke dogodkov nadaljujejo nad zadnjo, ki jo je telefon že prebral. */
+  stOsnova?: number;
+  /** Priklop še teče: /ustavi ga počaka, da ustavi nalogo, ki jo izvajalec šele registrira. */
+  priklop?: Promise<boolean>;
+  priklopNapaka?: boolean;
   /** CRR4-1: /ustavi je dobil 202 - naloga je za telefon ustavljena, /nadaljuj se zavrne (tudi ce je odlozena ustavitev opuscena). */
   ustavljena?: true;
 };
@@ -435,6 +450,14 @@ export type MoznostiStreznika = {
    */
   /** NALOGA-76: »Ustavi vse« z naprave (ustavi-vse.server.ts ustaviVseZNaprave); brez nje /ustavi-vse odgovori 404. */
   ustaviVse?: (naprava: string) => Promise<unknown>;
+  /**
+   * Lokalni model (lasten streznik) za asistentko na telefonu (lokalni-model-telefon.server.ts); brez njega /lokalni-model odgovori 404
+   * in /stanje polja lokalniModel nima. `vprasaj` klice SAMO lasten streznik - ob napaki telefon dobi napako, ne drugega ponudnika.
+   */
+  lokalniModel?: {
+    razpolozljiv(): Promise<boolean>;
+    vprasaj(sistem: string, besedilo: string): Promise<{ ok: true; text: string } | { ok: false; sporocilo: string }>;
+  };
   agentiNaloge?: {
     stanje(): Promise<unknown>;
     dodeli(agent: string, mapa: string, besedilo: string, pogoj: string): Promise<{ id: string }>;
@@ -461,6 +484,7 @@ class Napaka extends Error {
     this.dodatno = dodatno;
   }
 }
+const napakaPriklopa = () => new Napaka(503, "priklop", "Zapisov nalog ni mogoce prebrati.");
 const zavrnjeno = () => new Napaka(403, "zavrnjeno", "Podpis, naprava, cas ali enkratni niz ne velja.");
 /** Pot ni na belem seznamu oddaljenih poti: 403 kot prej, a ne steje med zavrnitve (pregled 1: skupna omejitev releja). */
 class NiOddaljeno extends Napaka {}
@@ -472,6 +496,9 @@ export function imeNaprave(ime: unknown): ime is string {
 export class AsistentStreznik {
   private streznik: Server | null = null;
   private readonly naloge = new Map<string, NalogaTelefona>();
+  /** Lokalni model streze eno zahtevo naenkrat (ena delovna postaja, en model v pomnilniku): vprasanja cakajo v vrsti. */
+  private vrstaLokalnega: Promise<void> = Promise.resolve();
+  private cakaLokalnih = 0;
   /**
    * Naloga 25 N4: id, ki ga /naloga ze obdeluje (od preverjenega podpisa do konca zacni); ustavi = podpisan /ustavi med tem,
    * izid = obljuba prve oddaje (druga oddaja istega id caka nanjo).
@@ -695,7 +722,7 @@ export class AsistentStreznik {
       if (req.method === "GET" && url.pathname === `${POT}/agent-vprasanja`) return this.poslji(res, 200, await this.stanjeVprasanjAgentov(url));
       if (req.method !== "POST") throw new Napaka(url.pathname.startsWith(POT) ? 405 : 404, "ni", "Ni take poti.");
       if (url.pathname === POT_SLIKA_KONTROLE) return this.poslji(res, 200, await this.slikaKontrole(req));
-      const telo = await this.telo(req, url.pathname === `${POT}/sinhron` ? NAJVEC_TELO_SINHRON : url.pathname === `${POT}/kljuci` ? NAJVEC_TELO_KLJUCEV : NAJVEC_TELO);
+      const telo = await this.telo(req, url.pathname === `${POT}/sinhron` ? NAJVEC_TELO_SINHRON : url.pathname === `${POT}/kljuci` ? NAJVEC_TELO_KLJUCEV : url.pathname === `${POT}/lokalni-model` ? NAJVEC_TELO_LOKALNI_MODEL : NAJVEC_TELO);
       const izid = url.pathname === `${POT}/naloga` ? await this.naloga(telo)
         : url.pathname === `${POT}/odobritev` ? await this.odobritev(telo)
           : url.pathname === `${POT}/ustavi` ? await this.ustavitev(telo)
@@ -718,6 +745,7 @@ export class AsistentStreznik {
                                 : url.pathname === `${POT}/agent-naloga/dodeli` ? await this.dodeliAgentNalogo(telo)
                                   : url.pathname === `${POT}/agent-naloga/preklici` ? await this.prekliciAgentNalogo(telo)
                                   : url.pathname === `${POT}/ustavi-vse` ? await this.ustaviVse(telo)
+                                  : url.pathname === `${POT}/lokalni-model` ? await this.lokalniModel(telo)
                                     : url.pathname === `${POT}/agent-vprasanje/odgovor` ? await this.odgovorVprasanjaAgenta(telo)
                                     : null;
       if (!izid) throw new Napaka(404, "ni", "Ni take poti.");
@@ -829,6 +857,8 @@ export class AsistentStreznik {
     const ustavljeno = await ustavljenoVse(this.m.root);
     const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizNaloge(id, posiljatelj as string, besedilo, c, e));
     if (ustavljeno) throw new Napaka(423, "ustavljeno", "Lastnik je ustavil vse (»Ustavi vse«); nadaljuje lahko samo na racunalniku.");
+    // priklop istega id še teče: počakaj izid (neuspel priklop ne sme dati 409 za nalogo, ki je ni)
+    await this.naloge.get(id)?.priklop;
     // naloga 25 N4: od tu do rezervacije brez await - dve socasni oddaji istega id: ena izvedba, druga 409 »obstaja«
     const obstaja = () => new Napaka(409, "obstaja", "Naloga s tem id ze obstaja.");
     const tece = this.zacenja.get(id);
@@ -1007,6 +1037,34 @@ export class AsistentStreznik {
     this.grob.set(kljuc, this.zdaj());
   }
 
+  /**
+   * Priklop naloge iz zapisa orkestratorja. Zapis v this.naloge nastane pred prvim await, zato sočasna poizvedba najde isti zapis
+   * (en priklop na id); preklicana (grob) ali pravkar oddana naloga se ne priklopi.
+   */
+  private async priklopi(id: string, posiljatelj: string, od: number): Promise<NalogaTelefona | undefined> {
+    const obnovi = this.m.izvajalec.obnovi?.bind(this.m.izvajalec);
+    if (!obnovi || this.zacenja.has(id) || this.vGrobu(posiljatelj, id)) return undefined;
+    this.pocisti();
+    // polna tabela ni »ni take naloge«: telefon poskusi znova, /ustavi id-ja ne zapiše v grob
+    if (this.naloge.size + this.zacenja.size >= NAJVEC_NALOG) throw new Napaka(429, "prevec", "Prevec nalog hkrati.");
+    const n: NalogaTelefona = { posiljatelj, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set(), stOsnova: od };
+    this.naloge.set(id, n);
+    // napaka branja zapisov ni »ni take naloge«: 503 (telefon poskusi znova), brez groba
+    n.priklop = obnovi(id, posiljatelj, (d) => this.dogodek(id, d)).catch(() => { n.priklopNapaka = true; return false; });
+    const ok = await n.priklop;
+    delete n.priklop;
+    if (!ok && this.naloge.get(id) === n) this.naloge.delete(id);
+    if (n.priklopNapaka) throw napakaPriklopa();
+    return ok ? n : undefined;
+  }
+
+  /** Sočasna zahteva počaka priklop, ki ga je začela druga: napaka branja je 503 tudi zanjo (ne »ni take naloge«, ne grob). */
+  private async pocakajPriklop(n: NalogaTelefona | undefined): Promise<NalogaTelefona | undefined> {
+    if (!n?.priklop || (await n.priklop)) return n;
+    if (n.priklopNapaka) throw napakaPriklopa();
+    return undefined;
+  }
+
   private dogodek(id: string, d: Dogodek): void {
     const n = this.naloge.get(id);
     if (!n) return;
@@ -1019,7 +1077,7 @@ export class AsistentStreznik {
     // Claude Code je po koncu znova odgovoril (lastnik v terminalu): naloga je spet v teku, telefon jo spremlja naprej
     else if (d.vrsta === "stanje" && d.tip && n.koncano) { n.koncano = false; n.cas = this.zdaj(); }
     if (n.dogodki.length >= NAJVEC_DOGODKOV) n.dogodki.shift();
-    const st = (n.dogodki.at(-1)?.st ?? 0) + 1;
+    const st = (n.dogodki.at(-1)?.st ?? n.stOsnova ?? 0) + 1;
     n.dogodki.push({ ...d, st } as DogodekTelefona);
     for (const c of n.cakajo) c();
     n.cakajo.clear();
@@ -1071,8 +1129,15 @@ export class AsistentStreznik {
     if (tuja()) throw zavrnjeno();
     const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizUstavitve(id, posiljatelj as string, c, e));
     if (tuja()) throw zavrnjeno();
-    const z = this.zacenja.get(id);
-    const n = this.naloge.get(id);
+    let z = this.zacenja.get(id);
+    // po ponovnem zagonu Line: ustavitev najprej priklopi nalogo te naprave iz zapisa orkestratorja, sicer bi tekla naprej (id bi šel samo v grob)
+    const priklopTu = !z && !this.naloge.has(id);
+    let n = this.naloge.get(id) ?? (z ? undefined : await this.priklopi(id, posiljatelj as string, 0));
+    // sočasen priklop iz /dogodki: počakaj, da izvajalec nalogo registrira (sicer bi bil ustavi brez učinka)
+    n = await this.pocakajPriklop(n);
+    // med čakanjem na priklop je lahko prišla oddaja istega id: preklic velja zanjo (sicer bi stekla kljub 202)
+    if (tuja()) throw zavrnjeno();
+    z = this.zacenja.get(id);
     if (z) {
       // N6c/d: /naloga se obdeluje - ne zacne se (ali se ustavi takoj po zacni); grob za ponovljen POST
       z.ustavi = dokaz;
@@ -1084,9 +1149,17 @@ export class AsistentStreznik {
     } else if (n) {
       // samostojna naloga ni v izvajalcu: telefon dobi konec, poznejsi izid se zavrze (klic modela se ne da prekiniti)
       if (n.samostojna) this.koncajUstavljeno(id, n);
-      else await this.m.izvajalec.ustavi(id, dokaz);
+      else {
+        try { await this.m.izvajalec.ustavi(id, dokaz); } catch (e) {
+          // neuspela ustavitev: zapis, priklopljen samo zanjo (številke od 0), ne ostane za spremljanje
+          if (priklopTu && this.naloge.get(id) === n) this.naloge.delete(id);
+          throw e;
+        }
+      }
       // slepi 27r S2: samo po uspehu (ob napaki telefon ne dobi 202 in naloga tece)
       n.ustavljena = true;
+      // naloga, priklopljena samo zaradi ustavitve: zapis za spremljanje ne ostane (številke dogodkov bi bile pod telefonovimi), id gre v grob
+      if (priklopTu && this.naloge.get(id) === n) { this.naloge.delete(id); this.vGrob(posiljatelj as string, id); }
     }
     else {
       // N3b: naloga se ni prisla (zadrzan POST) - podpisan preklic se zapomni; ni zavrnitev (N5), zato 202 in ne 403
@@ -1136,7 +1209,10 @@ export class AsistentStreznik {
     const posiljatelj = q.get("posiljatelj");
     await this.preveri(posiljatelj, { cas: Number(q.get("cas")), enkratni: q.get("enkratni") ?? "", podpis: q.get("podpis") ?? "" },
       (c, e) => nizDogodkov(id, posiljatelj as string, c, e));
-    const n = this.naloge.get(id);
+    // po ponovnem zagonu Line naloge ni v pomnilniku: podpisana naprava se znova priklopi na SVOJO nalogo iz zapisa orkestratorja
+    let n = this.naloge.get(id) ?? (Number.isSafeInteger(od) && od >= 0 && od <= NAJVEC_OD_PRIKLOPA ? await this.priklopi(id, posiljatelj as string, od) : undefined);
+    // sočasen priklop: počakaj nanj (neuspel priklop = ni take naloge)
+    n = await this.pocakajPriklop(n);
     if (!n || n.posiljatelj !== posiljatelj) {
       this.neznan(naslov);
       throw new Napaka(404, "ni", "Ni take naloge.");
@@ -1156,7 +1232,10 @@ export class AsistentStreznik {
     // »koncano« velja samo, ce so poslani vsi.
     const vsi = nova();
     const poslani = dogodkiDoMeje(vsi, NAJVEC_ODGOVOR_DOGODKOV_B);
-    this.poslji(res, 200, { dogodki: poslani, koncano: n.koncano && poslani.length === vsi.length });
+    // Ideja iz Zulipa (Apache-2.0, vrsta dogodkov z last_event_id): ko obroc izrine dogodke, ki jih telefon se ni prebral, mu to povemo,
+    // da luknje ne prikaze kot celoten potek. Polje je samo ob luknji; starejsi telefon neznano polje preskoci.
+    const izpusceno = Math.max(0, (n.dogodki[0]?.st ?? od + 1) - od - 1);
+    this.poslji(res, 200, { dogodki: poslani, koncano: n.koncano && poslani.length === vsi.length, ...(izpusceno ? { izpusceno } : {}) });
   }
 
   /**
@@ -1434,7 +1513,9 @@ export class AsistentStreznik {
     // naloga 34: obremenitev za razdelitev nalog; napaka pri branju ne podre /stanje (polje se izpusti = telefon: neznano)
     let racunalnik: ObremenitevRacunalnika | undefined;
     try { racunalnik = (this.m.obremenitev ?? obremenitevRacunalnika)(); } catch { racunalnik = undefined; }
-    return { claudeCode: odprta ? "odprta" : "zaprta", ...(rele ? { rele } : {}), ...(racunalnik ? { racunalnik } : {}) };
+    // lokalni model za asistentko na telefonu: polje samo, ko je lasten streznik nastavljen (manjkajoce polje = ni na voljo)
+    const lokalniModel = (await this.m.lokalniModel?.razpolozljiv().catch(() => false)) === true;
+    return { claudeCode: odprta ? "odprta" : "zaprta", ...(rele ? { rele } : {}), ...(racunalnik ? { racunalnik } : {}), ...(lokalniModel ? { lokalniModel: true } : {}) };
   }
 
   private dodatkiStreznika() {
@@ -1554,6 +1635,49 @@ export class AsistentStreznik {
     await this.preveri(posiljatelj, t, (c, e) => nizUstaviVse(posiljatelj as string, c, e));
     await this.m.ustaviVse(posiljatelj as string);
     return { status: 202, telo: { ustavljeno: true } };
+  }
+
+  /**
+   * Telefon vprasa lokalni model na racunalniku: podpis veze id, navodilo in besedilo. Odgovor pride kot dogodek »izid« (telefon bere
+   * /dogodki kot pri nalogi, ker model lahko odgovarja dlje od roka ene zahteve); /ustavi zavrze poznejsi izid. Brez orodij in dejanj.
+   */
+  private async lokalniModel(t: Record<string, unknown>) {
+    const m = this.m.lokalniModel;
+    if (!m) throw new Napaka(404, "ni", "Ni take poti.");
+    const { id, posiljatelj, sistem, besedilo } = t;
+    if (typeof id !== "string" || !ID_NALOGE_TELEFONA.test(id)) throw new Napaka(400, "oblika", "Id mora imeti 22-64 znakov [A-Za-z0-9_-].");
+    if (typeof sistem !== "string" || typeof besedilo !== "string" || !besedilo.trim() || sistem.length + besedilo.length > NAJVEC_ZNAKOV_LOKALNI_MODEL
+      || !praviUnicode(sistem) || !praviUnicode(besedilo)) {
+      throw new Napaka(400, "oblika", "Besedilo je prazno, predolgo ali ni veljaven Unicode.");
+    }
+    const ustavljeno = await ustavljenoVse(this.m.root);
+    await this.preveri(posiljatelj, t, (c, e) => nizLokalnegaModela(id, posiljatelj as string, sistem, besedilo, c, e));
+    if (ustavljeno) throw new Napaka(423, "ustavljeno", "Lastnik je ustavil vse (»Ustavi vse«); nadaljuje lahko samo na racunalniku.");
+    if (!(await m.razpolozljiv().catch(() => false))) throw new Napaka(404, "ni", "Lokalni model ni nastavljen.");
+    // od tu do rezervacije brez await: dve oddaji istega id ne dobita dveh klicev
+    if (this.vGrobu(posiljatelj as string, id) || this.naloge.has(id) || this.zacenja.has(id)) throw new Napaka(409, "obstaja", "Naloga s tem id ze obstaja.");
+    this.pocisti();
+    if (this.naloge.size + this.zacenja.size >= NAJVEC_NALOG) throw new Napaka(429, "prevec", "Prevec nalog hkrati.");
+    // en model, en klic naenkrat: dolga vrsta bi ga zasedla za ure in drzala mesta v skupni tabeli nalog
+    if (this.cakaLokalnih >= NAJVEC_CAKA_LOKALNI_MODEL) throw new Napaka(429, "prevec", "Prevec vprasanj caka na lokalni model.");
+    const n: NalogaTelefona = { posiljatelj: posiljatelj as string, samostojna: true, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set() };
+    this.naloge.set(id, n);
+    this.cakaLokalnih++;
+    this.vrstaLokalnega = this.vrstaLokalnega.then(async () => {
+      this.cakaLokalnih--;
+      if (n.ustavljena || this.naloge.get(id) !== n) return;
+      // ugasnjen streznik in »Ustavi vse« veljata tudi za vprasanja, ki so ze cakala v vrsti (izid zapre vnos, ce se streznik zazene znova)
+      if (!this.streznik) return void this.dogodek(id, { vrsta: "izid", ok: false, besedilo: "Asistentka na računalniku je bila ustavljena." });
+      if (await ustavljenoVse(this.m.root)) return void this.dogodek(id, { vrsta: "izid", ok: false, besedilo: "Lastnik je ustavil vse (»Ustavi vse«)." });
+      // tudi sinhrona izjema klica je samo neuspel izid tega vprasanja
+      const r = await Promise.resolve().then(() => m.vprasaj(sistem, besedilo)).catch(() => ({ ok: false as const, sporocilo: "Klic lokalnega modela ni uspel." }));
+      this.dogodek(id, { vrsta: "izid", ok: r.ok, besedilo: r.ok ? r.text : r.sporocilo });
+    }).catch((e: unknown) => {
+      // zavrnjena veriga bi ustavila vsa poznejsa vprasanja; vprasanje brez izida bi telefon cakal do roka
+      this.dnevnik(`lokalni model: ${String(e instanceof Error ? e.message : e).slice(0, 200)}`);
+      if (!n.koncano && this.naloge.get(id) === n) try { this.dogodek(id, { vrsta: "izid", ok: false, besedilo: "Klic lokalnega modela ni uspel." }); } catch { /* dnevnik ze ima vzrok */ }
+    });
+    return { status: 202, telo: { id } };
   }
 
   /** Preklic dodeljene naloge s telefona: podpis veze id. */

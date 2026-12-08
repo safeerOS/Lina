@@ -9,6 +9,9 @@ import { datumInUra } from "@/lib/lina/ui-videz.ts";
 import { Ikona } from "./domov.tsx";
 import { sl2, t2, type Beseda2 } from "./besedila.ts";
 import { oznakaOrodja } from "./oznake-orodij.ts";
+import { ProjektBlok, ProjektKartica } from "./projekt-kartica.tsx";
+import { CakaTebe, MapaNaloge, PopravekSeje } from "./seje.tsx";
+import { nadaljevanjeSeje, naslovProjekta, odlocitevSeje, sejaPoId } from "@/lib/lina/seje.ts";
 import type { DejanjeAgenta, SkupinaDejanja } from "@/lib/lina/dnevnik-dejanj.ts";
 
 const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
@@ -42,6 +45,10 @@ export function OrkestratorKartica({
   praznoBesedilo,
   zunanjeStanje,
   onStanje,
+  samo,
+  onSeja,
+  sStikali = false,
+  brezSeznama = false,
 }: {
   filter?: FilterOrkestratorja;
   brezObrazca?: boolean;
@@ -50,6 +57,14 @@ export function OrkestratorKartica({
   praznoBesedilo?: string;
   zunanjeStanje?: StanjeOrkestratorja | null;
   onStanje?: (st: StanjeOrkestratorja) => void;
+  /** Pogled ene seje: samo ta naloga ali projekt, brez glave in obrazca, z okvirjem »Čaka tebe« na vrhu. */
+  samo?: string;
+  /** Popravek naloge brez projekta začne novo nalogo: pogled sej naj izbere njeno sejo. */
+  onSeja?: (id: string) => void;
+  /** V pogledu seje pokaže še stikalo Turbo. */
+  sStikali?: boolean;
+  /** Samo obrazec za novo nalogo (seznam je v stolpcu sej). */
+  brezSeznama?: boolean;
 } = {}) {
   const [notranje, setNotranje] = useState<StanjeOrkestratorja | null>(null);
   const st = zunanjeStanje !== undefined ? zunanjeStanje : notranje;
@@ -84,6 +99,10 @@ export function OrkestratorKartica({
       if (r.ok) {
         setNotranje(r.stanje);
         onStanje?.(r.stanje);
+        if (u.vrsta === "popravek") {
+          const nova = r.stanje.naloge.filter((x) => !st?.naloge.some((y) => y.id === x.id)).sort((x, y) => y.zacetek.localeCompare(x.zacetek))[0];
+          if (nova) onSeja?.(nova.id);
+        }
         return true;
       }
       setNapaka(r.razlog === "izklopljeno" ? t("orkIzklopljeno") : r.razlog === "geslo" ? t("vaGeslo") : t("orkNapaka"));
@@ -104,6 +123,37 @@ export function OrkestratorKartica({
     if (filter === "aktivnost") return !cakaLastnika(vrsta) && n.odlozene.length === 0;
     return true;
   });
+  // projekt brez žive naloge (listina čaka potrditev ali je delo zastalo) nima kartice naloge, zato dobi svojo med čakajočimi;
+  // projekt z nalogo se pokaže v kartici te naloge (en seznam, ne dva)
+  const projekti = st.projekti ?? [];
+  const samostojni = filter === "aktivnost" ? [] : projekti.filter((p) => p.faza === "cakam-listino" || (p.zastal && !st.naloge.some((n) => n.id === p.naloga)));
+  if (samo) {
+    const { n, p } = sejaPoId(st, samo);
+    const odlocitev = odlocitevSeje(n, p);
+    const popravek = nadaljevanjeSeje(n, p);
+    // odločitev, ki jo ponuja okvir »Čaka tebe«, kartica spodaj ne ponudi še enkrat
+    const zgoraj = odlocitev === "listina" || odlocitev === "nadaljuj";
+    return (
+      <div className="flex min-w-0 flex-col gap-5">
+        {st.indeksObnovljen ? <p role="note" className="text-sm text-[var(--color-signal)]">{t("orkIndeksObnovljen")}</p> : null}
+        {napaka ? <p role="alert" className="text-sm text-[var(--color-signal)]">{napaka}</p> : null}
+        {odlocitev ? <CakaTebe odlocitev={odlocitev} n={n} p={p} zaposlen={zaposlen} onUkaz={ukaz} /> : null}
+        {n || p ? (
+          <ul className="flex flex-col [&>li]:rounded-none [&>li]:border-0 [&>li]:p-0 [&>li>div:first-child>p]:text-base [&>li>div:first-child>p]:font-semibold">
+            {n ? <NalogaOrk key={n.id} n={n} projekt={p} zaposlen={zaposlen} onUkaz={ukaz} brezOdlocitve={zgoraj} /> : <ProjektKartica p={p!} zaposlen={zaposlen} onUkaz={ukaz} brezOdlocitve={zgoraj} />}
+          </ul>
+        ) : <p className="text-sm text-[var(--color-moss)]">{t2("sejeNiVec")}</p>}
+        {p?.delovnaMapa ? <MapaNaloge key={p.id} projekt={p.id} /> : null}
+        {popravek ? <PopravekSeje key={p?.id ?? n?.id} vrsta={popravek} n={n} p={p} zaposlen={zaposlen} onUkaz={ukaz} /> : null}
+        {sStikali ? (
+          <label className="flex cursor-pointer items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 h-4 w-4" checked={st.turbo} disabled={zaposlen} onChange={(e) => void ukaz({ vrsta: "turbo", vklop: e.target.checked })} />
+            <span><span className="font-medium">{t2("turboNaslov")}</span><span className="block text-xs text-[var(--color-moss)]">{t2("turboOpis")}</span></span>
+          </label>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <div className="lina-kartica min-w-0">
       <h3><Ikona ime="racunalnik" /> {naslov ?? t("orkNaslov")}</h3>
@@ -216,16 +266,17 @@ export function OrkestratorKartica({
         </>
       ) : null}
       {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)]">{napaka}</p> : null}
-      {urejene.length === 0 ? <p className="mt-3 text-sm text-[var(--color-moss)]">{praznoBesedilo ?? t("orkPrazno")}</p> : (
+      {brezSeznama ? null : urejene.length === 0 && samostojni.length === 0 ? <p className="mt-3 text-sm text-[var(--color-moss)]">{praznoBesedilo ?? t("orkPrazno")}</p> : (
         <ul className="mt-3 flex flex-col gap-3">
-          {urejene.map((n) => <NalogaOrk key={n.id} n={n} zaposlen={zaposlen} onUkaz={ukaz} />)}
+          {samostojni.map((p) => <ProjektKartica key={p.id} p={p} zaposlen={zaposlen} onUkaz={ukaz} />)}
+          {urejene.map((n) => <NalogaOrk key={n.id} n={n} projekt={projekti.find((p) => p.id === n.projekt) ?? null} zaposlen={zaposlen} onUkaz={ukaz} />)}
         </ul>
       )}
     </div>
   );
 }
 
-function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUkaz: (u: Record<string, unknown>) => Promise<boolean> }) {
+function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n: Naloga; projekt: StanjeOrkestratorja["projekti"][number] | null; zaposlen: boolean; onUkaz: (u: Record<string, unknown>) => Promise<boolean>; brezOdlocitve?: boolean }) {
   const [odgovor, setOdgovor] = useState("");
   const jezik = jezikVmesnika() === "en" ? "en" : "sl";
   // naloga 14 N3: nepreverjena naloga je samo za branje (brez ustavi/odgovor/potrdi), izbris mozen
@@ -246,7 +297,8 @@ function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUk
   return (
     <li className="rounded-xl border border-[var(--color-rule)] p-3">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm font-medium">{n.cilj}</p>
+        {/* naloga projekta ima tehnični cilj (»PROJEKT p-…«): lastnik vidi svoj cilj */}
+        <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm font-medium">{projekt ? naslovProjekta(projekt) : n.cilj}</p>
         <span className="text-xs text-[var(--color-moss)]">{n.faza === "caka-lastnika" ? t2("orkCakaLastnika") : t(`orkF${n.faza}` as Beseda)}</span>
       </div>
       <p className="mt-1 text-xs text-[var(--color-moss)]">
@@ -272,6 +324,7 @@ function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUk
           </ul>
         </div>
       ) : null}
+      {projekt && !n.nepreverjeno ? <ProjektBlok p={projekt} zaposlen={zaposlen} onUkaz={projekt.naloga === n.id ? onUkaz : undefined} brezOdlocitve={brezOdlocitve} /> : null}
       {n.okuzeno ? <p className="mt-1 text-xs text-[var(--color-signal)]">{t("orkOkuzeno")}</p> : null}
       {n.nepreverjeno ? <p className="mt-1 text-xs text-[var(--color-signal)]">{t("orkNepreverjeno")}</p> : null}
       <ol className="mt-2 max-h-64 overflow-auto text-xs" aria-live="polite">
@@ -283,7 +336,7 @@ function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUk
       </ol>
       <DnevnikDejanj dejanja={n.dejanja} izpuscenih={n.dejanjIzpuscenih} />
       {n.potrditev ? (
-        <div className="mt-2 rounded-lg border border-[var(--color-rule)] p-2">
+        <div id={`ork-odl-${n.id}`} tabIndex={-1} className="mt-2 rounded-lg border border-[var(--color-rule)] p-2">
           <p className="text-sm">{n.faza === "caka-lastnika" ? t("orkCakaLastnika") : t("orkCakaPotrditev")}: {n.cakanje ? <>{oznakaOrodja(n.cakanje.orodje)} <ImeOrodja ime={n.cakanje.orodje} /></> : null}</p>
           {predogled && predogled.podrobnosti !== n.potrditev.predogled.trim() ? (
             <>
@@ -295,8 +348,9 @@ function NalogaOrk({ n, zaposlen, onUkaz }: { n: Naloga; zaposlen: boolean; onUk
           )}
         </div>
       ) : null}
-      {n.odlozene.map((d) => (
-        <div key={d.vprasanjeId} className="mt-2 rounded-lg border border-[var(--color-rule)] p-2">
+      {n.odlozene.map((d, i) => (
+        // brez tekoče potrditve gumb »Čaka tebe« pripelje na prvi odloženi korak
+        <div key={d.vprasanjeId} id={!n.potrditev && i === 0 ? `ork-odl-${n.id}` : undefined} tabIndex={-1} className="mt-2 rounded-lg border border-[var(--color-rule)] p-2">
           <p className="text-sm">{t("orkOdlozeno")}: {oznakaOrodja(d.orodje)} <ImeOrodja ime={d.orodje} /></p>
           <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">{d.predogled}</pre>
           {ukazi ? (

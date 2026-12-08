@@ -80,7 +80,7 @@ object SinhronKljucev {
     private val zaklep = Any()
 
     fun privzetaOznaka(p: String): String = when (p) {
-        "gemini" -> "Gemini"; "openai" -> "OpenAI"; "claude" -> "Claude"; "grok" -> "Grok"; "openrouter" -> "OpenRouter"; else -> p
+        "gemini" -> "Gemini"; "openai" -> "OpenAI"; "claude" -> "Claude"; "grok" -> "Grok"; "openrouter" -> "OpenRouter"; "vertex" -> "Google Cloud"; else -> p
     }
 
     fun izmenjaj(shramba: ShrambaUskladitve, sloti: SlotiKljucev, jaz: String, zdaj: () -> Long, poslji: (String) -> String?): Boolean {
@@ -167,8 +167,9 @@ object SinhronKljucev {
 
     fun dodaj(shramba: ShrambaUskladitve, sloti: SlotiKljucev, jaz: String, zdaj: Long, ponudnik: String, oznaka: String, kljuc: String): String? {
         val o = oznaka.trim(); val k = kljuc.trim()
-        if (!KljuciMozganov.jePonudnik(ponudnik)) return "ponudnik"
-        if (!KljuciMozganov.veljavnaVrednost(k)) return "kljuc"
+        // prijava Vertex nastane samo s prijavo Google, nikoli z vnosom kljuca
+        if (!KljuciMozganov.jePonudnik(ponudnik) || ponudnik == "vertex") return "ponudnik"
+        if (!KljuciMozganov.veljavnaVrednostZa(ponudnik, k)) return "kljuc"
         if (!KljuciMozganov.veljavnaOznaka(o)) return "oznaka"
         return dejanje(shramba, sloti, jaz, zdaj) { st, zdajSloti ->
             if (st.zapisi.any { it.ponudnik == ponudnik && !it.izbrisan && it.vrednost == k }) return@dejanje null
@@ -197,11 +198,28 @@ object SinhronKljucev {
             else s1.copy(aktivni = s1.aktivni + (z.ponudnik to KljuciMozganov.BREZ)) to mapOf(z.ponudnik to null)
         }
 
+    /**
+     * Izrecna odjava Google Cloud na telefonu: grob zapisa prijave v uporabi (odjava na vseh napravah, ki ga uporabljajo) in prazno
+     * mesto. Prazno mesto samo po sebi ni odjava (KljuciMozganov.lokalneSpremembe). »ni« = zapisa ni (prijava se ni bila usklajena).
+     */
+    fun odjaviVertex(shramba: ShrambaUskladitve, sloti: SlotiKljucev, jaz: String, zdaj: Long): String? =
+        dejanje(shramba, sloti, jaz, zdaj) { st, _ ->
+            val z = st.zapisi.firstOrNull { it.id == st.aktivni["vertex"] && !it.izbrisan } ?: return@dejanje null
+            // odjava zadene prijavo (osvezitveni zeton), ne samo zapisa v uporabi: ista prijava z drugim projektom je drug zapis
+            fun zeton(x: ZapisKljuca) = KljuciMozganov.razberiVertex(x.vrednost)?.second?.substringBefore('|')
+            val odjavljen = zeton(z)
+            var s1 = st
+            for (x in st.zapisi) if (x.ponudnik == "vertex" && !x.izbrisan && zeton(x) == odjavljen) s1 = spremeni(s1, x, x.copy(izbrisan = true, vrednost = ""), jaz, zdaj)
+            s1.copy(aktivni = s1.aktivni + ("vertex" to KljuciMozganov.BREZ)) to mapOf("vertex" to null)
+        }
+
     fun preimenuj(shramba: ShrambaUskladitve, sloti: SlotiKljucev, jaz: String, zdaj: Long, id: String, oznaka: String): String? {
         val o = oznaka.trim()
         if (!KljuciMozganov.veljavnaOznaka(o)) return "oznaka"
         return dejanje(shramba, sloti, jaz, zdaj) { st, _ ->
             val z = st.zapisi.firstOrNull { it.id == id && !it.izbrisan } ?: return@dejanje null
+            // spremeni vpise to napravo kot [naprava]; pri prijavi Vertex je to lastnik zapisa, ki se ne menja (zdruzi)
+            if (z.ponudnik == "vertex" && z.naprava != jaz) return@dejanje null
             spremeni(st, z, z.copy(oznaka = o), jaz, zdaj) to emptyMap()
         }
     }

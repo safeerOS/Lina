@@ -66,7 +66,8 @@ export function podpira(ponudnik: Ponudnik, vrsta: VrstaPriponke, mime: string):
   if (ponudnik === "gemini" || ponudnik === "vertex") return true;
   const navadnaSlika = vrsta === "slika" && mime !== "image/heic";
   if (ponudnik === "openai" || ponudnik === "openrouter" || ponudnik === "claude") return navadnaSlika || vrsta === "pdf";
-  if (ponudnik === "grok") return navadnaSlika;
+  // NVIDIA: image_url po lastnikovem primeru (7. 12. 2026); ali model sprejme data URL, brez kljuca NI preverjeno.
+  if (ponudnik === "grok" || ponudnik === "nvidia") return navadnaSlika;
   return false;
 }
 

@@ -28,9 +28,13 @@ export const NAJVEC_ZNAKOV_VRSTICE = 500;
 export const NAJVEC_PREDOGLED = 200_000;
 /** Telefon dobi krajsi predogled; vnos, ki na telefonu ni ves viden, se s telefona lahko samo zavrne. */
 export const NAJVEC_PREDOGLED_TELEFON = 4000;
+/** Najvec zapomnjenih poti, ki jih je agent zapisal v eni nalogi (izvor datoteke); najstarejsa se pozabi. */
+export const NAJVEC_AGENTOVIH_POTI = 500;
+/** Daljsa pot se v sled ne zapise (500 poti ne sme zasesti pomnilnika); lazno negativno. */
+export const NAJVEC_ZNAKOV_AGENTOVE_POTI = 4096;
 
 export type Odlocitev = "dovoli" | "zavrni";
-export type RazlogNevarnosti = "brisanje" | "git-push" | "sudo" | "omrezje" | "namescanje" | "zunaj-mape" | "nastavitve" | "sestavljen" | "neznano";
+export type RazlogNevarnosti = "brisanje" | "git-push" | "sudo" | "omrezje" | "namescanje" | "zunaj-mape" | "nastavitve" | "sestavljen" | "neznano" | "agentova-datoteka";
 
 export class VprasanjeNapaka extends Error {
   readonly razlog: "ni-vprasanja" | "zgostitev" | "geslo" | "oblika" | "odrezano";
@@ -82,7 +86,8 @@ const IZVRSLJIVO = /\.(?:sh|bash|zsh|fish|ps1|psm1|bat|cmd|exe|com|py|js|mjs|cjs
 /** Pisanje sem spremeni, kako se agent ali git obnasata pozneje (kljuke, pravila, MCP), zato je vedno nevarno. */
 // NALOGA-97: locilo »/« ali »\« (path.normalize na Windows da »\«; prej na Windows nobena pot ni bila »nastavitve«), brez razlikovanja
 // velikih crk in s pikami/presledki na koncu imena (NTFS ».git. « odpre .git). Na Linuxu je to strozje (vec oznak), nikoli manj.
-const NASTAVITVENE = /(^|[\\/])(\.claude|\.git|\.vscode|\.husky)[. ]*([\\/]|$)|(^|[\\/])(\.mcp\.json|CLAUDE\.md|AGENTS\.md|\.envrc|package\.json)[. ]*$/i;
+// Datoteke, ki jih CI, git, pytest ali orodje okolja izvede pozneje brez imena v ukazu. Ideja: OpenWorker (MIT), coworker/permissions.py.
+const NASTAVITVENE = /(^|[\\/])(\.claude|\.git|\.vscode|\.husky|\.devcontainer|\.circleci|\.github[\\/](workflows|actions))[. ]*([\\/]|$)|(^|[\\/])(\.mcp\.json|CLAUDE\.md|AGENTS\.md|\.envrc|package\.json|\.gitlab-ci\.yml|\.gitattributes|\.pre-commit-config\.yaml|tox\.ini|conftest\.py|pytest\.ini|setup\.py)[. ]*$/i;
 // NALOGA-97 (slepi pregled): na NTFS ista mapa/datoteka tudi prek toka (».git::$INDEX_ALLOCATION«, »CLAUDE.md::$DATA«) in kratkega imena
 // 8.3 (»GIT~1«, »CLAUDE~1.MD«); ime ni preverljivo, zato je vsak del poti z »:« (razen diska na zacetku) ali »~<stevka>« »nastavitve«
 const NTFS_DRUGO_IME = /:|~\d/;
@@ -131,6 +136,54 @@ export function razvrstiDejanje(orodje: string, vnos: Record<string, unknown>, d
   }
   const razlogi = [...r];
   return { nevarno: razlogi.length > 0, razlogi };
+}
+
+// ------------------------------------------------------------------ izvor datoteke
+// Ideja: OpenWorker (MIT), coworker/provenance.py
+// Lastnik naj vidi, da dejanje (zlasti zagon) zadeva datoteko, ki jo je v isti nalogi zapisal agent sam. Samo dodatna oznaka:
+// nobene druge oznake ne odvzame in nicesar ne odobri ali zavrne. Odsotnost oznake NE pomeni, da datoteka ni agentova. Znane meje
+// (lazno negativno): datoteka, ustvarjena z ukazom lupine (echo > x, cp, mv, git), pot s presledki ali spremenljivko lupine v ukazu,
+// razlika v velikosti crk (Windows), simbolicne povezave, relativna pot po »cd« (razen golega imena), sled nad NAJVEC_AGENTOVIH_POTI
+// po ponovnem zagonu Line, pot z »~«, vprasanje, zastavljeno pred odobritvijo zapisa. Zapisan je ODOBREN zapis: ce orodje nato ni uspelo, je oznaka odvec (nikoli pomirjujoca). Golo ime
+// se ujema tudi z istoimensko datoteko v drugi mapi.
+const ORODJA_ZAPISA_ORKESTRATORJA = new Set(["zapisi_datoteko", "uredi_kodo", "kernel_zapisi", "dodaj_na_konec"]);
+
+/** Pot brez »..«: absolutna; brez znane delovne mape (orkestrator) relativna ostane relativna (path.resolve bi tiho vzel mapo procesa Line). */
+function absolutna(p: string, delovna: string): string {
+  const n = p.normalize("NFKC");
+  return path.isAbsolute(n) || !path.isAbsolute(delovna) ? path.normalize(n) : path.resolve(delovna, n);
+}
+
+/** Pot, ki jo orodje pisanja ustvari ali spremeni (kljuc sledi naloge), ali null. */
+export function zapisanaPot(orodje: string, vnos: Record<string, unknown>, delovna: string): string | null {
+  const p = ORODJA_PISANJA.has(orodje) ? (vnos.file_path ?? vnos.notebook_path) : ORODJA_ZAPISA_ORKESTRATORJA.has(orodje) ? vnos.pot : null;
+  return typeof p === "string" && p && p.length <= NAJVEC_ZNAKOV_AGENTOVE_POTI ? absolutna(p, delovna) : null;
+}
+
+/** Orodje, ki datoteko pise (ne izvede): ponovno urejanje agentove datoteke samo po sebi ni nevarno. */
+export const jeOrodjeZapisa = (orodje: string): boolean => ORODJA_PISANJA.has(orodje) || ORODJA_ZAPISA_ORKESTRATORJA.has(orodje);
+
+/**
+ * Korak zadnjega zapisa datoteke, ki jo dejanje imenuje, ali null. Gleda samo polja poti in ukaza (ne vsebine datotek): pot kot celo
+ * polje, ukaz po zetonih (cel zeton, nikoli del niza) - kot pot ali kot golo ime datoteke (»ime« ali »./ime«).
+ */
+export function korakAgentoveDatoteke(vnos: Record<string, unknown>, delovna: string, zapisane: ReadonlyMap<string, number>): number | null {
+  if (!zapisane.size) return null;
+  const nizi = (x: unknown): string[] => (typeof x === "string" ? [x] : Array.isArray(x) ? x.filter((y): y is string => typeof y === "string") : []);
+  const kandidati = [
+    ...[vnos.file_path, vnos.notebook_path, vnos.pot, vnos.path].flatMap(nizi),
+    ...[vnos.command, vnos.ukaz].flatMap(nizi).flatMap((u) => u.normalize("NFKC").split(/[\s;&|()<>`"'=,]+/)),
+  ].filter(Boolean);
+  const imena = new Map<string, number>();
+  for (const [p, k] of zapisane) imena.set(path.basename(p), Math.max(k, imena.get(path.basename(p)) ?? 0));
+  let naj: number | null = null;
+  for (const z of kandidati) {
+    const a = absolutna(z, delovna);
+    const golo = z.replace(/^\.[\\/]/, "");
+    const k = zapisane.get(a) ?? (/[\\/]/.test(golo) ? undefined : imena.get(golo.normalize("NFKC")));
+    if (k !== undefined && (naj === null || k > naj)) naj = k;
+  }
+  return naj;
 }
 
 // eslint-disable-next-line no-control-regex
