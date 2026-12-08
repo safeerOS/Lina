@@ -105,7 +105,8 @@ describe("mozgani: potekla prijava preklopi na drug kljuc ali pove, da cakajo pr
         [{ vloga: "uporabnik", besedilo: "Pozdrav" }] as never,
         ORODJA,
       );
-      assert.deepEqual(r, { ok: false, sporocilo: PRIJAVA_POTEKLA, vzrok: "prijava" });
+      // prijava pade pred fetch: klic ni šel v omrežje (N8, ne šteje se v porabo)
+      assert.deepEqual(r, { ok: false, sporocilo: PRIJAVA_POTEKLA, vzrok: "prijava", brezOmrezja: true });
       assert.equal(jePrehodnaNapaka(r), true);
     } finally {
       adc.nastaviPridobitevZaPreizkus(null);
