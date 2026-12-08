@@ -553,6 +553,31 @@ class GeminiLiveOdjemalecTest {
         assertEquals(1, dn.seznamPoDatumu().size, "naslednji klic ne zapise visece seje prejsnjega")
     }
 
+    @Test
+    fun `T2c naslednji klic brez predpriprave po prekinjenem klicu ni zaprt`() {
+        val dostopna = AtomicBoolean(false)
+        val f = LaznaFabrika()
+        val odj = GeminiLiveOdjemalec(
+            apiKljuc = object : ShranjevalnikKljuca {
+                override fun shrani(k: KljucGemini) {}
+                override fun preberi(): KljucGemini? = null
+                override fun izbrisi() {}
+            },
+            googleZeton = GoogleZeton { "z" }, projekt = { "p" }, dnevnik = dnevnik,
+            izbiraPoti = IzbiraPotiLive(naVoljo = { dostopna.get() && it == PotLive.VERTEX }), wsFabrika = f
+        )
+        val konci = AtomicInteger(0)
+        odj.naKonecPogovora = { konci.incrementAndGet() }
+        odj.pripraviKlic()
+        pocakaj { konci.get() > 0 }
+        odj.konecKlica() // klic A odstranjen (emitCallRemoved), se v 30 s predpriprave
+        dostopna.set(true)
+        odj.nastaviIzhod { } // klic B samo prek zvocne poti
+        odj.vKlic(ByteArray(640))
+        assertEquals(1, f.odprtij, "klic B odpre sejo z modelom, ne ostane tiho zaprt")
+        odj.konecKlica()
+    }
+
     // Lastnik 22. 11. 2026: »ko se Lina poslovi, naj tudi prekine pogovor«.
     @Test
     fun `orodje koncaj_klic prekine klic po koncu obrata, brez orodja klica ne prekine`() {
