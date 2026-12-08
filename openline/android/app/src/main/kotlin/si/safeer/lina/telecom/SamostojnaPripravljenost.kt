@@ -21,10 +21,11 @@ object SamostojnaPripravljenost {
     fun imaKljucOpenAi(context: Context): Boolean =
         !SkupniKljuci.shrambaZaPonudnika(context, Ponudnik.OPENAI).preberi()?.izpostavi().isNullOrBlank()
 
-    /** Glasovna pot za ta klic: Gemini (kljuc in pot zunaj premora) -> OpenAI Realtime (kljuc) -> null (Lina ne dvigne). */
+    /** Glasovna pot za ta klic: Gemini (kljuc in pot zunaj premora) -> OpenAI Realtime (kljuc in pot zunaj premora) -> null (Lina ne dvigne). */
     fun glasovnaPot(context: Context): si.safeer.lina.samostojna.live.GlasovnaPot? = si.safeer.lina.samostojna.live.izberiGlasovnoPot(
         gemini = runCatching { imaKljucGemini(context) && LokalniPrehodUpravljalnik.gemini?.imaPotLive() == true }.getOrDefault(false),
-        openAi = runCatching { imaKljucOpenAi(context) && LokalniPrehodUpravljalnik.openai != null }.getOrDefault(false),
+        // imaPot() bere isto shrambo OPENAI in vrne false med premorom po zavrnjeni seji
+        openAi = runCatching { LokalniPrehodUpravljalnik.openai?.imaPot() == true }.getOrDefault(false),
     )
 
     /**
