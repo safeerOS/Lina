@@ -44,7 +44,7 @@ import { NAVODILO_OZNAKE_GRADNJE } from "./gradnje-github.ts";
 import { obdelajNeposredniN8n, obdelajOznakeN8n } from "./n8n.server.ts";
 import { NAVODILO_OZNAKE_N8N, brezOznakInPotrditve, brezOznakePotrditveN8n } from "./n8n.ts";
 import { paketKlepet, zavrziPaketPredlog } from "./paket-klepet.server.ts";
-import { navodiloOSebi, odgovorOPosodobitvah, odgovorORazlicici, razlicicaLine, vprasanjeOPosodobitvah, vprasanjeORazlicici } from "./o-sebi.server.ts";
+import { navodiloOSebi, odgovorOPosodobitvah, odgovorORazlicici, odgovorOZmoznostih, razlicicaLine, vprasanjeOPosodobitvah, vprasanjeORazlicici, vprasanjeOZmoznostih } from "./o-sebi.server.ts";
 import { NAVODILO_NOVIC, jeOdgovorNovic, vprasanjeONovicah } from "./novice-pogovor.ts";
 import { noviceZaPogovor, type NovicePogovorOdv } from "./novice.server.ts";
 import { razresiJezikUporabnika } from "./jezik.server.ts";
@@ -963,6 +963,7 @@ export async function asistentPogovor(
   // Lina o posodobitvah in svoji različici odgovori iz nameščenega paketa (naloga 11), ne model.
   if (vprasanjeOPosodobitvah(novo)) return zakljuci(odgovorOPosodobitvah(await razlicicaLine()));
   if (vprasanjeORazlicici(novo)) return zakljuci(odgovorORazlicici(await razlicicaLine()));
+  if (vprasanjeOZmoznostih(novo)) return zakljuci(odgovorOZmoznostih(await razlicicaLine()));
   const dan = vprasanjeDneva(novo);
   if (dan !== null) return zakljuci(odgovorDneva(await koledarBeri(root), zdaj, dan));
   // Naloga 32: novice prebere koda (zaslon Novice ali javni viri), brez modela in brez nastavljanja; naslovi so podatek (izVirov).

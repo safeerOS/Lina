@@ -30,6 +30,11 @@ export const FUNKCIJE_LINE: readonly { ime: string; modul: string }[] = [
   { ime: "dostava paketov iz klepeta", modul: "paket-klepet.server.ts" },
   { ime: "posodobitve programa", modul: "posodobitev.server.ts" },
   { ime: "samodejna izbira možganov po zahtevnosti in nadomestni ključ", modul: "izbira-mozganov.server.ts" },
+  // lastnik 8. 12. 2026: »Lina more vedeti in našteti kaj vse zmore ... in nalogo tudi znati izpeljati od začetka do zaključka«
+  { ime: "samostojna izvedba naloge od načrta do končnega poročila z dokazom (orodja, vmesna poročila; kar ostane odprto, pove v razdelku »Nerazrešeno«)", modul: "orkestrator.server.ts" },
+  { ime: "Lina-Kernel: ukazi v terminalu ter branje in pisanje datotek na računalniku (nevarne ukaze zavrne, ostalo potrdi lastnik)", modul: "lina-kernel.server.ts" },
+  { ime: "povezane naprave v Safeer Linku (seznam, stanje, aplikacije; zagon in pošiljanje po lastnikovi potrditvi)", modul: "naprave-link.server.ts" },
+  { ime: "projekti s ciljem, merili in dokazi (podpisana plast Projekt)", modul: "projekt.ts" },
 ];
 
 type Izvedi = (program: string, argumenti: string[]) => Promise<string>;
@@ -69,6 +74,27 @@ export function odgovorORazlicici(razlicica: string | null): string {
   return razlicica
     ? `Nameščena je Lina ${razlicica} (vir: nameščeni paket ${IME_PAKETA} na tem računalniku).`
     : "Različice ne vem: nameščenega paketa Lina na tem računalniku ne najdem (morda teče razvojna različica).";
+}
+
+/**
+ * Vprasanje »kaj znas / kaj vse zmores / nastej svoje zmoznosti«: odgovor sestavi koda iz FUNKCIJE_LINE (seznam ne trdi, cesar ni).
+ * Celo vprasanje mora biti to vprasanje (»Kaj znas o Pythonu?« ni), zato je vzorec zasidran na obeh koncih.
+ */
+const VPRASANJE_ZMOZNOSTI =
+  /^(lina[,\s]+)?(in\s+|torej\s+|povej[,\s]+)?(kaj\s+(vse\s+)?(zna[sš]|zmore[sš]|lahko\s+(zame\s+)?(naredi[sš]|dela[sš]|po[cč]ne[sš]))(\s+(vse|narediti|delati|zame))?|katere\s+(so\s+)?(vse\s+)?(tvoje\s+)?(funkcije|zmo[zž]nosti|sposobnosti)(\s+ima[sš])?|na[sš]tej\s+(mi\s+)?(svoje\s+|vse\s+)*(funkcije|zmo[zž]nosti|sposobnosti)|what\s+can\s+you\s+do)(\s*,?\s*lina)?\s*[?.!]*$/iu;
+
+export function vprasanjeOZmoznostih(besedilo: string): boolean {
+  return besedilo.length <= 120 && VPRASANJE_ZMOZNOSTI.test(besedilo.trim());
+}
+
+export function odgovorOZmoznostih(razlicica: string | null): string {
+  return (
+    `To znam${razlicica ? ` (Lina ${razlicica})` : ""}; seznam je iz nameščene kode, ne ugibam:\n` +
+    FUNKCIJE_LINE.map((f, i) => `${i + 1}. ${f.ime}`).join("\n") +
+    "\n\nNalogo izpeljem od začetka do konca: najprej kratek načrt (široko nalogo razdelim na nekaj podciljev), nato korake z orodji in sproti poročam. " +
+    "Na koncu dobiš povzetek in dokaz (pot, izpis, številka); kar ostane odprto, naštejem v razdelku »Nerazrešeno«. " +
+    "Kar kaj spremeni, pošlje ali namesti, najprej potrdiš ti. Povej, kaj naj naredim."
+  );
 }
 
 const VPRASANJE_POSODOBITVE =
