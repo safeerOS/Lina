@@ -277,7 +277,7 @@ class GeminiLiveOdjemalec(
             ))
             // ni poti: koncaj klic, sicer vsak okvir zvoka ponovi poskus in zapis
             naNapako?.invoke("Ni na voljo nobena pot")
-            konecKlica()
+            zapriSejo()
             // T2: konecKlica zapre samo sejo z modelom; brez prekinitve klica klicatelj ostane na zvezi v tisini
             runCatching { prekini() }
             return
@@ -820,7 +820,14 @@ class GeminiLiveOdjemalec(
         // Pusti pocisti() samo za izhodno vrsto, nobenega sporocila modelu.
     }
 
+    /** Konec klica s strani aplikacije: predpriprava tega klica ne velja vec, naslednji klic prek nastaviIzhod ni »ze prekinjen« (T2c). */
     override fun konecKlica() {
+        synchronized(vhodniMutex) { predpripravaOd = 0L }
+        zapriSejo()
+    }
+
+    /** Zapre sejo z modelom in zapise klic; notranja zaprtja (brez poti) predpripravo ohranijo, da nastaviIzhod ve, da je klic prekinjen. */
+    private fun zapriSejo() {
         if (!isClosed.getAndSet(true)) {
             nepopolnOkvir = ByteArray(0)
             synchronized(vhodniMutex) {
