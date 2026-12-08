@@ -68,9 +68,18 @@ class OpenAiRealtimeOdjemalec(
     private var nepopolnOkvir = ByteArray(0)
     private var navzdol = Prevzorcevalnik24v16()
     private var navzgor = Prevzorcevalnik16v24()
+    /** Lina je v tem klicu ze spregovorila (prvi zvok): pot deluje, poznejsi izpad ni zavrnitev poti. */
+    private var zvokLinePrisel = false
+    private var pripravljenOd = 0L
+    // Premor poti kot IzbiraPotiLive (300-1800 s): zavrnjena seja (kljuc, kvota, model) sicer dvigne in takoj prekine vsak naslednji klic.
+    private var zaporedniNeuspehi = 0
+    private var premorDo = 0L
 
-    /** Pot je mozna, ce je shranjen kljuc OpenAI (preverba kljuca je sele pri povezavi). */
-    fun imaPot(): Boolean = runCatching { !kljuc.preberi()?.izpostavi().isNullOrBlank() }.getOrDefault(false)
+    /** Pot je mozna, ce je shranjen kljuc OpenAI in pot ni v premoru po neuspehu (preverba kljuca je sele pri povezavi). */
+    fun imaPot(): Boolean {
+        if (synchronized(zaklep) { ura() < premorDo }) return false
+        return runCatching { !kljuc.preberi()?.izpostavi().isNullOrBlank() }.getOrDefault(false)
+    }
 
     /** Ob dvigu klica: nova seja klica in povezava z modelom. */
     fun pripraviKlic() {
@@ -80,7 +89,7 @@ class OpenAiRealtimeOdjemalec(
             prekiniTaKlic = naKonecPogovora
             prekinjen = false; zaprt = false; klicKoncan = false
             ws = null; pripravljen = false; zacetek = System.currentTimeMillis()
-            medPozdravom = true; slovoKonec = false; koncajCaka = false
+            medPozdravom = true; slovoKonec = false; koncajCaka = false; zvokLinePrisel = false; pripravljenOd = 0L
             seja = SejaKlica(zacetek, stevilkaNaslednjegaKlica)
             izhod = null; predpomnilnik.clear(); nepopolnOkvir = ByteArray(0)
             navzdol = Prevzorcevalnik24v16(); navzgor = Prevzorcevalnik16v24()
@@ -117,7 +126,7 @@ class OpenAiRealtimeOdjemalec(
             fun polje(n: String) = o[n]?.jsonPrimitive?.contentOrNull
             when (polje("type")) {
                 "session.updated" -> {
-                    val pozdrav = synchronized(zaklep) { if (st != stKlica || pripravljen) false else { pripravljen = true; true } }
+                    val pozdrav = synchronized(zaklep) { if (st != stKlica || pripravljen) false else { pripravljen = true; pripravljenOd = System.currentTimeMillis(); true } }
                     if (pozdrav) poslji(st, """{"type":"conversation.item.create","item":{"type":"message","role":"user","content":[{"type":"input_text","text":"Lina se predstavi."}]}}""", """{"type":"response.create"}""")
                 }
                 "response.output_audio.delta" -> polje("delta")?.let { zvokLine(st, it) }
@@ -127,8 +136,9 @@ class OpenAiRealtimeOdjemalec(
                 "response.function_call_arguments.done" -> orodje(st, polje("name"), polje("call_id"), polje("arguments"))
                 "error" -> {
                     val sporocilo = o["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull ?: "neznana napaka"
-                    val brezModela = synchronized(zaklep) { st == stKlica && !pripravljen }
+                    val brezModela = synchronized(zaklep) { st == stKlica && !zvokLinePrisel }
                     if (brezModela) prekiniBrezModela(st, "OpenAI je sejo zavrnil", "OpenAI Realtime: ${maskiraj(sporocilo)}")
+                    else if (velja()) dnevnik.dodaj(ZapisKlica(id = "sys-openai-${System.currentTimeMillis()}-$st", casZacetka = System.currentTimeMillis(), stevilka = "Sistem", trajanjeS = 0, povzetek = "OpenAI Realtime: ${maskiraj(sporocilo)}", prepis = ""))
                 }
             }
         }
@@ -191,18 +201,22 @@ class OpenAiRealtimeOdjemalec(
     }
 
     private fun zvokLine(st: Long, b64: String) {
-        val okvirji = synchronized(zaklep) {
+        synchronized(zaklep) {
             if (st != stKlica || zaprt || slovoKonec) return
             val skupaj = nepopolnOkvir + navzdol.obdelaj(Base64.getDecoder().decode(b64))
-            val seznam = ArrayList<ByteArray>()
             var i = 0
-            while (skupaj.size - i >= 640) { seznam += skupaj.copyOfRange(i, i + 640); i += 640 }
-            nepopolnOkvir = skupaj.copyOfRange(i, skupaj.size)
             val cb = izhod
-            if (cb == null) { seznam.forEach { if (predpomnilnik.size < 750) predpomnilnik.addLast(it) }; return }
-            cb to seznam
+            // pod zaklepom (kot izhodMutex pri Gemini): zvok in predaja predpomnilnika v nastaviIzhod se ne pomesata
+            while (skupaj.size - i >= 640) {
+                val okvir = skupaj.copyOfRange(i, i + 640)
+                if (cb != null) cb(okvir) else if (predpomnilnik.size < 750) predpomnilnik.addLast(okvir)
+                i += 640
+            }
+            nepopolnOkvir = skupaj.copyOfRange(i, skupaj.size)
+            // Lina je spregovorila: pot deluje, premor po prejsnjih neuspehih se pocisti
+            zvokLinePrisel = true
+            zaporedniNeuspehi = 0; premorDo = 0L
         }
-        okvirji.second.forEach { okvirji.first(it) }
     }
 
     private fun konecObrata(st: Long) {
@@ -257,6 +271,11 @@ class OpenAiRealtimeOdjemalec(
         val prekini = synchronized(zaklep) {
             if (st != stKlica || prekinjen || zaprt) return
             prekinjen = true
+            // pot ni delovala (Lina ni spregovorila): premor 300 s, podvojen do 1800 s; naslednji klic zvoni uporabniku
+            if (!zvokLinePrisel) {
+                zaporedniNeuspehi++
+                premorDo = ura() + (300_000L shl (zaporedniNeuspehi - 1).coerceAtMost(3)).coerceAtMost(1_800_000L)
+            }
             prekiniTaKlic ?: {}
         }
         dnevnik.dodaj(ZapisKlica(id = "sys-openai-${System.currentTimeMillis()}-$st", casZacetka = System.currentTimeMillis(), stevilka = "Sistem", trajanjeS = 0, povzetek = povzetek, prepis = ""))
@@ -272,6 +291,8 @@ class OpenAiRealtimeOdjemalec(
             when {
                 !pripravljen && zdaj - zacetek > rokOdzivaMs -> stKlica to "rok"
                 zdaj - zacetek > najdaljsiKlicMs -> stKlica to "konec"
+                // seja sprejeta, Lina pa ne spregovori: klicatelj ne ostane v tisini
+                pripravljen && !zvokLinePrisel && zdaj - pripravljenOd > rokPozdravaMs -> stKlica to "pozdrav"
                 // med pozdravom zvok klicatelja ne gre modelu (sum ali »halo« bi pozdrav prekinil)
                 !pripravljen || medPozdravom -> return
                 else -> stKlica to null
@@ -280,6 +301,7 @@ class OpenAiRealtimeOdjemalec(
         when (za) {
             "rok" -> return prekiniBrezModela(st, "Model se ni odzval v 5 s", "OpenAI Realtime: povezava ni bila vzpostavljena v 5 s")
             "konec" -> return prekiniBrezModela(st, "Rok klica", "OpenAI Realtime: rok klica")
+            "pozdrav" -> return prekiniBrezModela(st, "Model ni spregovoril", "OpenAI Realtime: Lina ni spregovorila v roku")
         }
         val pcm24 = synchronized(zaklep) { navzgor.obdelaj(okvir) }
         poslji(st, """{"type":"input_audio_buffer.append","audio":"${Base64.getEncoder().encodeToString(pcm24)}"}""")
@@ -288,11 +310,11 @@ class OpenAiRealtimeOdjemalec(
     override fun nastaviIzhod(posljiOkvir: (ByteArray) -> Unit) {
         // klic brez pripraviKlic (ali po koncu prejsnjega) zacne svojo sejo; klic, ki je ze prekinjen, ostane zaprt (en HANGUP)
         if (synchronized(zaklep) { klicKoncan }) pripraviKlic()
-        val predaj = synchronized(zaklep) {
+        // predaja pod zaklepom: zvokLine med predajo ne vrine novejsega okvirja pred starejse
+        synchronized(zaklep) {
             izhod = posljiOkvir
-            val p = predpomnilnik.toList(); predpomnilnik.clear(); p
+            predpomnilnik.forEach(posljiOkvir); predpomnilnik.clear()
         }
-        predaj.forEach(posljiOkvir)
     }
 
     override fun pocisti() {}
