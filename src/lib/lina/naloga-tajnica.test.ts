@@ -91,6 +91,15 @@ describe("tajnica: prepoznava izrekov (cista logika)", () => {
     assert.equal(odgovorNujnost("Ne, lahko počaka."), "ne");
     assert.equal(odgovorNujnost("Mogoče bi lahko jutri."), null);
   });
+
+  it("K12: dvom o nujnosti (»ne vem, ali je nujno«) ni izjava o nujnosti, tudi brez Lininega vprasanja (pot Live, osebna tajnica)", () => {
+    for (const izrek of ["Ne vem, ali je nujno.", "Ne vem, če je nujno.", "Ne vem ali je to nujna zadeva", "Nisem prepričan, ali je nujno."]) {
+      assert.equal(jeNujno(izrek), false, izrek);
+      assert.notEqual(zajemiTajnico(izrek, izrek, undefined)?.nujno, true, izrek);
+    }
+    // jasna izjava ob dvomu o cem drugem ostane nujna
+    assert.equal(jeNujno("Ne vem, kdaj pride, je pa nujno."), true);
+  });
 });
 
 describe("tajnica: povprasevanje IN sporocilo za direktorja v istem klicu", { concurrency: 1 }, () => {

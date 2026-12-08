@@ -39,6 +39,8 @@ export function zajemiRazlog(text: string): string {
 export function jeNujno(text: string): boolean {
   const k = fold(text).replace(/[.!?,;:]+/g, " ").replace(/\s+/g, " ");
   if (izrecnoNiNujno(text)) return false;
+  // K12: dvom ni izjava (»ne vem, ali je nujno«); ozko - samo, ko se dvom nanasa na nujnost samo
+  if (/(?<![a-z])(?:ne vem|nisem preprican\w*|nisem sigur\w*)\s+(?:ali|ce|a)\s+(?:je|bo|gre)\s+(?:\w+\s+){0,2}nujn/.test(k)) return false;
   const nujn = "nujn(?:o|a|en)";
   if (new RegExp(`(?<![a-z])(?:je|bo|zelo|res|prav|gre za)\\s+${nujn}(?![a-z])`).test(k)) return true;
   if (new RegExp(`(?<![a-z])${nujn}\\s+(?:je|zadev\\w*|stvar\\w*|sporocil\\w*|klic\\w*|primer\\w*|potrebujem|rabim|prosim|poklic\\w*|odgovor\\w*)`).test(k)) return true;
