@@ -661,6 +661,8 @@ describe("Orca kot orodje Line (lazni Orcin CLI, pravi Kernel)", () => {
     const zavrnjeni: Array<[Record<string, unknown>, RegExp]> = [
       // slepi pregled 2 #1: ime programa v narekovajih ob nezaprtem narekovaju
       [{ dejanje: "poslji", terminal: T1, besedilo: "'dd' if=/dev/zero of=/dev/sda #'" }, /Orca tega ne dobi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "sudo >/tmp/x dd if=/dev/zero of=/dev/sda" }, /Orca tega ne dobi/],
+      [{ dejanje: "poslji", terminal: T1, besedilo: "2>/dev/null rm -rf ~" }, /Orca tega ne dobi/],
       // slepi pregled 3: $'..', preusmeritev sredi ukaza, > v nizu za $(
       [{ dejanje: "poslji", terminal: T1, besedilo: "$'dd' if=/dev/zero of=/dev/sda" }, /Lina ne presodi/],
       [{ dejanje: "poslji", terminal: T1, besedilo: "rm -rf >/dev/null ~" }, /Orca tega ne dobi/],

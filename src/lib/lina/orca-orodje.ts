@@ -70,9 +70,9 @@ export function kosiUkaza(b: string, brezNarekovajev = false): string[][] {
   let nar: string | null = null;
   // zamenjava ukaza ($(...) ali `...`) se v dvojnih narekovajih izvede: od tam naprej razrez kot brez narekovajev
   let razsuto = brezNarekovajev;
-  // preusmeritev (< >): cilj je svoj kos [cat|tee, cilj] in ostane tudi beseda ukaza; razsuto se ne ve, ali je bil > v narekovajih
+  // preusmeritev (< >): cilj je svoj kos [cat|tee, cilj]; ukaz se presodi brez ciljev in z njimi (razsuto se ne ve, ali je bil > v narekovajih)
   let preus: string | null = null;
-  let ciljNaZacetku = false;
+  let cilji = new Set<number>();
   const brezOvojev = (k: string[]) => {
     while (k.length && (OVOJI.has(k[0]!) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(k[0]!))) k.shift();
     if (k.length) kosi.push(k);
@@ -81,7 +81,7 @@ export function kosiUkaza(b: string, brezNarekovajev = false): string[][] {
     if (ima) {
       if (preus) {
         kosi.push([preus, t]);
-        ciljNaZacetku ||= kos.length === 0;
+        cilji.add(kos.length);
         preus = null;
       }
       kos.push(t);
@@ -91,12 +91,12 @@ export function kosiUkaza(b: string, brezNarekovajev = false): string[][] {
   };
   const konecKosa = () => {
     konecBesede();
-    // cilj pred programom (> /tmp/x prog ...) ali > v narekovajih za $( (X="$(true)>" prog ...): kos presodi z ciljem na zacetku in brez njega
-    if (ciljNaZacetku && kos.length > 1) brezOvojev(kos.slice(1));
+    // »A=1 >/tmp/x prog«, »2>/dev/null prog«: brez ciljev; »X="$(true)>" prog« (> v narekovajih): z njimi. Ovoji odpadejo v obeh.
+    if (cilji.size) brezOvojev(kos.filter((_, j) => !cilji.has(j)));
     brezOvojev(kos);
     kos = [];
     preus = null;
-    ciljNaZacetku = false;
+    cilji = new Set();
   };
   for (let i = 0; i < b.length; i++) {
     const c = b[i]!;
@@ -122,7 +122,11 @@ export function kosiUkaza(b: string, brezNarekovajev = false): string[][] {
     else if (c === "<" || c === ">") {
       // preusmeritev je branje ali pisanje poti: pravilo jo presodi kot cat (<) ali tee (>), npr. < ~/.aws/credentials, > podatki Line;
       // >>, >|, >&pot, <> so ista preusmeritev
-      konecBesede();
+      // stevilka tik pred preusmeritvijo (2>, 1>>) je opisnik, ne beseda ukaza
+      if (ima && !preus && /^\d+$/.test(t)) {
+        t = "";
+        ima = false;
+      } else konecBesede();
       preus = c === "<" ? "cat" : "tee";
       if (i + 1 < b.length && "|&><".includes(b[i + 1]!)) i++;
     } else if (";&|()`".includes(c)) konecKosa();
