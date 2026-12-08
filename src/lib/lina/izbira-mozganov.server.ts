@@ -11,7 +11,7 @@
  */
 import { requireOwner } from "./auth.server.ts";
 import { idKandidata, jePrehodnaNapaka, jeStopnja, oceniModel, opisPrehodne, razvrstiZahtevnost, STOPNJE, vrstniRed, type OpisNaloge, type Stopnja } from "./izbira-mozganov.ts";
-import { kandidatiAsistentke } from "./keys.server.ts";
+import { kandidatiAsistentke, pogovorBrain } from "./keys.server.ts";
 import { rezervniKljuci } from "./kljuci-mozganov.server.ts";
 import { posnetekPorabe } from "./poraba-modelov.ts";
 import { hideSecret } from "./providers.ts";
@@ -71,14 +71,17 @@ async function vsiKandidati(root: string, o: { dovoljeni?: ReadonlySet<string>; 
 
 /**
  * Nacrt za eno nalogo: stopnja, razlog in vrstni red kandidatov. null = velja dosedanja pot (pogovorBrain): stikalo izklopljeno,
- * lastnik drzi rocno izbiro ali je manj kot dva kandidata.
+ * lastnik drzi rocno izbiro, ni kandidata ali je en sam ob izbranem modelu za pogovor.
  */
 export async function nacrtMozganov(dir: string | undefined, opis: OpisNaloge, o: { dovoljeni?: ReadonlySet<string>; zaupno?: boolean } = {}): Promise<NacrtMozganov | null> {
   const root = resolveDataDir(dir);
   const n = await nastavitveIzbire(root);
   if (!n.samodejno) return null;
   const vsi = await vsiKandidati(root, o);
-  if (!vsi || vsi.length < 2) return null;
+  if (!vsi?.length) return null;
+  // A8: en sam kandidat velja samo, ko izbranega modela za pogovor ni (sicer »ni asistentke«); z izbranim ostane dosedanja pot
+  // z rezervnimi potmi (veriga, OmniRoute, slovenska rezerva), ki jih nacrt izkljuci
+  if (vsi.length < 2 && (await pogovorBrain(root).catch(() => null))) return null;
   const r = razvrstiZahtevnost(opis);
   return { ...r, red: vrstniRed(r.stopnja, vsi, n.prvi[r.stopnja]) };
 }

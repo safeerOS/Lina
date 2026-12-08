@@ -103,6 +103,17 @@ describe("tajnica: prepoznava izrekov (cista logika)", () => {
     assert.equal(jeNujno("Ne vem, ali je direktor tam, nujno je."), true);
     assert.equal(jeNujno("Ne vem, ali je nujno, ampak rabim odgovor danes."), true);
   });
+
+  it("K12: oblike dvoma »ne vem, kako nujno je«, »ne vem, če bi bilo nujno« niso izjava; dvom ne seze cez stavek", () => {
+    // tudi dvojni presledek, nova vrstica in dvopicje (prej so se poenotili pred vzorcem)
+    for (const izrek of ["Ne vem, kako nujno je.", "Ne vem, če bi bilo nujno.", "Ne vem kako zelo nujno je to.", "Nisem prepričana, če bi bilo to nujno.", "Ne  vem, ali je nujno.", "Ne vem,\nali je nujno.", "Ne vem: ali je nujno."]) {
+      assert.equal(jeNujno(izrek), false, izrek);
+      assert.notEqual(zajemiTajnico(izrek, izrek, undefined)?.nujno, true, izrek);
+    }
+    assert.equal(jeNujno("Ne vem, kako nujno je, rabim pa odgovor danes."), true, "drug znak nujnosti ostane");
+    assert.equal(jeNujno("Ne vem kako. Nujno je."), true, "dvom ne seze v naslednji stavek");
+    assert.equal(jeNujno("Ne vem, če bi. Nujno je."), true, "dvom ne seze v naslednji stavek");
+  });
 });
 
 describe("tajnica: povprasevanje IN sporocilo za direktorja v istem klicu", { concurrency: 1 }, () => {

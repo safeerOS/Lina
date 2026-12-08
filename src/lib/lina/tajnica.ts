@@ -39,9 +39,16 @@ export function zajemiRazlog(text: string): string {
 export function jeNujno(text: string): boolean {
   if (izrecnoNiNujno(text)) return false;
   // K12: dvom ni izjava (»ne vem, ali je nujno«). Izreze se samo dvom o nujnosti sami (brez poljubnih besed vmes, da ne seze v
-  // naslednji stavek); drugi znaki nujnosti v istem izreku se presojajo naprej.
-  const k = fold(text).replace(/[.!?,;:]+/g, " ").replace(/\s+/g, " ")
-    .replace(/(?<![a-z])(?:ne vem|nisem preprican\w*|nisem sigur\w*)\s+(?:ali|ce|a)\s+(?:je|bo|gre)\s+(?:(?:to|tako|res|zelo|sploh)\s+)?nujn\w*/g, " ");
+  // naslednji stavek); drugi znaki nujnosti v istem izreku se presojajo naprej. Izreze se PRED brisanjem locil: med besedami dvoma
+  // so dovoljeni samo presledki, vejica in dvopicje, ne konec stavka. Oblike: »ali je nujno«, »ce bi bilo nujno«, »kako (zelo) nujno je«.
+  const s = "[\\s,:]+";
+  const glagol = `(?:je|bo|gre|bi(?:${s}(?:bilo|bila|bil|blo))?)`;
+  const dvom = new RegExp(
+    `(?<![a-z])(?:ne${s}vem|nisem${s}preprican\\w*|nisem${s}sigur\\w*)${s}(?:(?:ali|ce|a)${s}${glagol}${s}(?:(?:to|tako|res|zelo|sploh)${s})?nujn\\w*` +
+      `|kako${s}(?:(?:zelo|res)${s})?nujn\\w*(?:${s}${glagol}(?![a-z]))?)`,
+    "g",
+  );
+  const k = fold(text).replace(dvom, " ").replace(/[.!?,;:]+/g, " ").replace(/\s+/g, " ");
   const nujn = "nujn(?:o|a|en)";
   if (new RegExp(`(?<![a-z])(?:je|bo|zelo|res|prav|gre za)\\s+${nujn}(?![a-z])`).test(k)) return true;
   if (new RegExp(`(?<![a-z])${nujn}\\s+(?:je|zadev\\w*|stvar\\w*|sporocil\\w*|klic\\w*|primer\\w*|potrebujem|rabim|prosim|poklic\\w*|odgovor\\w*)`).test(k)) return true;

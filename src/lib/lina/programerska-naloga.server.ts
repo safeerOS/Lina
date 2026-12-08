@@ -121,6 +121,8 @@ export type OdvisnostiNaloge = {
   zamikiDostave?: number[];
   /** Samostojno pisanje konfiguracijskih/workflow/dokumentnih datotek brez node:test preizkusov. */
   brezTestov?: boolean;
+  /** Telefon: zavrnitev brez izvedbe (zasedeno, neuspela mapa) gre tudi v dodaj, sicer telefon izida ne dobi nikoli. */
+  izidObZavrnitvi?: boolean;
 };
 
 const znotraj = (koren: string, p: string) => {
@@ -544,8 +546,12 @@ export async function zacniProgramerskoNalogo(
   dodaj: (besedilo: string) => Promise<void>,
 ): Promise<string> {
   const o = { ...odv, ...(odvisnostiZaPreizkus ?? {}) } as OdvisnostiNaloge;
+  const zavrni = async (b: string) => {
+    if (o.izidObZavrnitvi) await dodaj(b).catch(() => undefined);
+    return b;
+  };
   const zdaj = tekoce.get(root);
-  if (zdaj) return o.en ? `I am already doing a programming task in the folder ${zdaj.mapa}. I will report the result here when it is finished.` : `Programersko nalogo že izvajam v mapi ${zdaj.mapa}. Izid sporočim tukaj, ko je končana.`;
+  if (zdaj) return zavrni(o.en ? `I am already doing a programming task in the folder ${zdaj.mapa}. Send the new task when it is finished.` : `Programersko nalogo že izvajam v mapi ${zdaj.mapa}. Novo nalogo pošlji, ko se ta konča.`);
   // slepi pregled 100a #3: zasedeno SINHRONO pred prvim await (dve sporocili hkrati ne pripravita iste mape)
   const zasedeno = { mapa: "(pripravljam mapo)", izvedba: Promise.resolve("") };
   tekoce.set(root, zasedeno);
@@ -564,7 +570,7 @@ export async function zacniProgramerskoNalogo(
   }
   if (!p.ok) {
     tekoce.delete(root);
-    return p.sporocilo;
+    return zavrni(p.sporocilo);
   }
   const mapa = p.mapa;
   const brezTestov = o.brezTestov ?? zaznana.brezTestov === true;
