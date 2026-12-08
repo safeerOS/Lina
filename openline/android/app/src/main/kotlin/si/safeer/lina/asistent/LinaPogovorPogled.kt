@@ -289,6 +289,8 @@ class LinaPogovorPogled(
      * (besedilo uporabnika ostane), samodejni pomik na dno samo, ce je uporabnik ze na dnu ali je pravkar poslal sporocilo.
      */
     private var napakaZaPonovitev: Triple<String, String, List<si.safeer.lina.samostojna.Priponka>>? = null
+    /** T11: vrstici neuspele prosnje in njene napake (po istovetnosti); gumb in odstranitev veljata zanju, ne za zadnji vrstici pogovora. */
+    private var vrsticiZaPonovitev: Pair<Pair<Boolean, String>, Pair<Boolean, String>>? = null
     /** Dodatek (npr. blok »Za klic nazaj«) neuspele prosnje: ob ponovitvi se pripne enako kot prvic. */
     private var dodatekZaPonovitev: String = ""
     /** Neuspela prosnja je bila nezaupana (N2): ponovitev jo poslje enako oznaceno. */
@@ -325,8 +327,8 @@ class LinaPogovorPogled(
         val (prikaz, vnos, binarne) = napakaZaPonovitev ?: return
         if (caka) return
         napakaZaPonovitev = null
-        // Odstrani neuspelo prosnjo in napako; poslje se znova enako (tudi priponke).
-        repeat(2) { odstraniZadnjo() }
+        // Odstrani neuspelo prosnjo in napako; poslje se znova enako (tudi priponke). Obvestilo racunalnika, ki je prislo vmes, ostane.
+        vrsticiZaPonovitev?.let { (prosnja, napaka) -> PonovitevPogovora.odstraniNeuspelo(sporocila, prosnja, napaka) }
         posljiBesedilo(prikaz, vnos, binarne, dodatek = dodatekZaPonovitev, nezaupano = nezaupanoZaPonovitev)
     }
 
@@ -341,7 +343,7 @@ class LinaPogovorPogled(
         prisilnoNaDno = false
         klepetDnevnik.removeAllViews()
         val razmislja = a.getString(R.string.local_thinking)
-        for ((i, par) in sporocila.withIndex()) {
+        for (par in sporocila) {
             val (jeLina, besedilo) = par
             val prikazano = if (jeLina) si.safeer.lina.samostojna.besediloBrezMarkdowna(besedilo) else besedilo
             klepetDnevnik.addView(TextView(a, null, 0, R.style.Gw_Body).apply {
@@ -366,7 +368,7 @@ class LinaPogovorPogled(
                 if (besedilo in lokalniRezultati) vrstica.addView(dejanje(a.getString(R.string.docs_chat_send)) {
                     if (!caka) a.getString(R.string.docs_chat_send_prefix).let { posljiBesedilo(it + "\n\n" + besedilo, it + "\n\n" + besedilo, nezaupano = true) }
                 })
-                if (i == sporocila.lastIndex && napakaZaPonovitev != null) {
+                if (napakaZaPonovitev != null && par === vrsticiZaPonovitev?.second) {
                     vrstica.addView(dejanje(a.getString(R.string.chat_retry)) { ponovi() })
                 }
                 klepetDnevnik.addView(vrstica)
@@ -837,7 +839,8 @@ class LinaPogovorPogled(
         caka = true
         napakaZaPonovitev = null
         prisilnoNaDno = true
-        sporocila += false to prikaz
+        val prosnja = false to prikaz
+        sporocila += prosnja
         // Nalagalno sporočilo se odstrani po identiteti: poročilo upravljanja se lahko vmes doda na konec (CodeRabbit 114a, 2).
         val nalaganje = true to a.getString(R.string.local_thinking)
         sporocila += nalaganje
@@ -906,14 +909,16 @@ class LinaPogovorPogled(
                         "Prijava poteka" -> { google.odjava(); a.getString(R.string.local_google_relogin) }
                         // naloga 73 (= racunalnik 69): en korak namesto surovega opisa ponudnika
                         si.safeer.lina.samostojna.NAPAKA_ROK -> a.getString(R.string.local_err_timeout, (si.safeer.lina.samostojna.ROK_ODGOVORA_MS / 1000).toInt())
+                        si.safeer.lina.samostojna.NAPAKA_ODREZANO -> a.getString(R.string.local_err_truncated)
                         si.safeer.lina.samostojna.NAPAKA_KLJUC_BLOKIRAN -> a.getString(R.string.local_err_key_blocked)
                         si.safeer.lina.samostojna.NAPAKA_KLJUC_NEVELJAVEN -> a.getString(R.string.local_err_key_invalid)
                         si.safeer.lina.samostojna.NAPAKA_PRIJAVA_ZAVRNJENA -> a.getString(R.string.local_google_rejected)
                         else -> a.getString(R.string.local_err_generic, odgovor.sporocilo)
                     }
                 }
-                sporocila += true to besedilo
-                if (odgovor is Odgovor.Napaka) { napakaZaPonovitev = Triple(prikaz, vnos, binarne); dodatekZaPonovitev = dodatek; nezaupanoZaPonovitev = nezaupano }
+                val vrstica = true to besedilo
+                sporocila += vrstica
+                if (odgovor is Odgovor.Napaka) { napakaZaPonovitev = Triple(prikaz, vnos, binarne); vrsticiZaPonovitev = prosnja to vrstica; dodatekZaPonovitev = dodatek; nezaupanoZaPonovitev = nezaupano }
                 if (odgovor !is Odgovor.Napaka) runCatching {
                     val trajen = PogovorSkupni.dobi(a)
                     trajen.dodaj("lastnik", prikaz)
@@ -1180,9 +1185,5 @@ class LinaPogovorPogled(
     private fun odstrani(sporocilo: Pair<Boolean, String>) {
         val i = sporocila.indexOfLast { it === sporocilo }
         if (i >= 0) sporocila.removeAt(i)
-    }
-
-    private fun odstraniZadnjo() {
-        if (sporocila.isNotEmpty()) sporocila.removeAt(sporocila.lastIndex)
     }
 }

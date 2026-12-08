@@ -90,6 +90,20 @@ class GeminiZahtevaTest {
     }
 
     @Test
+    fun `T14 razberiOdgovor - MAX_TOKENS brez besedila pove, da je odgovor odrezan`() {
+        for (json in listOf(
+            """{"candidates":[{"finishReason":"MAX_TOKENS"}]}""",
+            """{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model"}}]}""",
+            """{"candidates":[{"finishReason":"MAX_TOKENS","content":{"parts":[]}}]}""",
+            """{"candidates":[{"finishReason":"MAX_TOKENS","content":{"parts":[{"text":""}]}}]}""",
+        )) {
+            val rezultat = razberiOdgovor(json)
+            assertTrue(rezultat is Rezultat.Napaka, json)
+            assertEquals(NAPAKA_ODREZANO, (rezultat as Rezultat.Napaka).sporocilo, json)
+        }
+    }
+
+    @Test
     fun `razberiOdgovor - manjka besedilo`() {
         val json = """{"candidates":[{"finishReason":"STOP","content":{"parts":[]}}]}"""
         val rezultat = razberiOdgovor(json)

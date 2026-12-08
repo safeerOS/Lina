@@ -67,6 +67,8 @@ const val NAPAKA_ROK = "Rok"
 /** Oznaki napake kljuca (naloga 73 = racunalnik 69 sporociloKljuca): aplikacija pokaze besedilo z enim korakom iz virov. */
 const val NAPAKA_KLJUC_BLOKIRAN = "Ključ blokiran"
 const val NAPAKA_KLJUC_NEVELJAVEN = "Ključ neveljaven"
+/** T14: model je porabil mejo zetonov, preden je nastalo besedilo (finishReason MAX_TOKENS brez delov); aplikacija pokaze besedilo iz virov. */
+const val NAPAKA_ODREZANO = "Odgovor odrezan"
 
 /**
  * Napaka kljuca iz statusa in sporocila ponudnika, ali null. Blokiran = kljuc velja, a ta API je zanj zaprt (Google 403

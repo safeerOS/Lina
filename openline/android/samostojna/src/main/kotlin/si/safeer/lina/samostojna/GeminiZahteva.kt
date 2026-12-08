@@ -103,14 +103,16 @@ fun razberiOdgovor(json: String): Rezultat {
         return Rezultat.Zavrnjeno(candidate.finishReason!!)
     }
 
+    // T14: odrezan odgovor brez besedila ni »manjka besedilo« - uporabnik mora izvedeti, da je bila dosezena meja
+    val prazno = if (candidate.finishReason == "MAX_TOKENS") NAPAKA_ODREZANO else "Manjka besedilo"
     val parts = candidate.content?.parts
     if (parts.isNullOrEmpty()) {
-        return Rezultat.Napaka(null, "Manjka besedilo")
+        return Rezultat.Napaka(null, prazno)
     }
     
     val text = parts.joinToString("") { it.text.orEmpty() }
     if (text.isEmpty()) {
-        return Rezultat.Napaka(null, "Manjka besedilo")
+        return Rezultat.Napaka(null, prazno)
     }
 
     return Rezultat.Besedilo(text, odrezano = candidate.finishReason == "MAX_TOKENS")

@@ -356,6 +356,7 @@
     <string name="local_action_not_done">(Hinweis von Lina: Das habe ich in dieser Antwort NICHT ausgeführt - nichts wurde gespeichert, als Erinnerung oder Wecker gestellt oder gesendet. Für eine Erinnerung sagen Sie z. B.: „Erinnere mich morgen um 9:00, den Lieferanten anzurufen“.)</string>
     <string name="local_no_source_numbers">(Einige Zahlen dieser Antwort stehen nicht in der angehängten Datei.)</string>
     <string name="local_err_timeout">Das Modell hat nicht innerhalb von %1$d s geantwortet. Versuchen Sie es erneut oder wählen Sie ein anderes Modell unter Einstellungen > Gehirn und Schlüssel.</string>
+    <string name="local_err_truncated">Die Antwort wurde abgeschnitten, bevor Text entstand. Stellen Sie eine kürzere Frage oder wählen Sie ein anderes Modell unter Einstellungen > Gehirn und Schlüssel.</string>
     <string name="local_err_key_blocked">Der Schlüssel ist für diesen Dienst gesperrt. Ein Schritt: Geben Sie unter Einstellungen > Gehirn und Schlüssel einen neuen Schlüssel ein (oder melden Sie sich mit Google an).</string>
     <string name="local_err_key_invalid">Der Schlüssel ist ungültig oder hat keine Berechtigung. Ein Schritt: Geben Sie unter Einstellungen > Gehirn und Schlüssel einen neuen Schlüssel ein.</string>
     <string name="local_google_rejected">Google hat die Anmeldung nicht akzeptiert. Ein Schritt: Melden Sie sich unter Einstellungen > Gehirn und Schlüssel von Google ab und erneut an.</string>

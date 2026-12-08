@@ -357,6 +357,7 @@
     <string name="local_action_not_done">(Nota de Lina: NO he hecho esto en esta respuesta: no se ha guardado nada, ni se ha puesto un recordatorio o alarma, ni se ha enviado nada. Para un recordatorio diga por ejemplo: «Recuérdame mañana a las 9:00 llamar al proveedor».)</string>
     <string name="local_no_source_numbers">(Algunos números de esta respuesta no están en el archivo adjunto.)</string>
     <string name="local_err_timeout">El modelo no respondió en %1$d s. Inténtelo de nuevo o elija otro modelo en Ajustes > Cerebro y claves.</string>
+    <string name="local_err_truncated">La respuesta se cortó antes de generar texto. Haga una pregunta más corta o elija otro modelo en Ajustes > Cerebro y claves.</string>
     <string name="local_err_key_blocked">La clave está bloqueada para este servicio. Un paso: en Ajustes > Cerebro y claves introduzca una clave nueva (o inicie sesión con Google).</string>
     <string name="local_err_key_invalid">La clave no es válida o no tiene permiso. Un paso: en Ajustes > Cerebro y claves introduzca una clave nueva.</string>
     <string name="local_google_rejected">Google no aceptó el inicio de sesión. Un paso: en Ajustes > Cerebro y claves cierre la sesión de Google e inicie sesión de nuevo.</string>
