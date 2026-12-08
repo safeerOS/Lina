@@ -122,10 +122,12 @@ export function lastniZahtevek(vhod: LastniZahtevek): { url: string; init: Reque
   };
 }
 
-export type LastniOdgovor = { ok: true; text: string; odrezano?: true } | { ok: false; sporocilo: string };
+export type LastniOdgovor = { ok: true; text: string; odrezano?: true; filtrirano?: true } | { ok: false; sporocilo: string };
 
 /** Konec odgovora oblike OpenAI, po katerem besedilo ni dokončano (meja žetonov, filter vsebine): tak odgovor ne sme v govor. */
 export const nedokoncanKonec = (finishReason: unknown): boolean => finishReason === "length" || finishReason === "content_filter";
+/** Pregled 7: filter vsebine (ob odrezano) - nadaljevanje »nadaljuj od mesta prekinitve« nima smisla, filter bi se sprozil znova. */
+export const filtriranKonec = (finishReason: unknown): boolean => finishReason === "content_filter";
 
 function izDelov(v: unknown): string {
   if (typeof v === "string") return v;
@@ -173,5 +175,10 @@ export function lastniOdgovor(telo: string): LastniOdgovor {
     };
   }
   if (!vsebina) return { ok: false, sporocilo: "Strežnik ni vrnil besedila." };
-  return { ok: true, text: vsebina, ...(nedokoncanKonec(izbira?.finish_reason) ? { odrezano: true as const } : {}) };
+  return {
+    ok: true,
+    text: vsebina,
+    ...(nedokoncanKonec(izbira?.finish_reason) ? { odrezano: true as const } : {}),
+    ...(filtriranKonec(izbira?.finish_reason) ? { filtrirano: true as const } : {}),
+  };
 }

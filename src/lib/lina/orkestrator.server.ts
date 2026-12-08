@@ -87,6 +87,8 @@ const NAJVEC_KLICEV_NA_ODGOVOR = 8;
 export const NAJVEC_ISTIH_NAPAK = 3;
 /** Kljuc v stanju `ponovitve` za slabe klice modela brez vmesnega veljavnega odgovora (ni odtis klica orodja, zato se z njimi ne more prekriti). */
 const KLJUC_SLABEGA_KLICA = "model:slab-klic";
+/** Pregled 6: odgovor brez potrjenega konca (razlog »drugo«) je ze dobil prosnjo za potrditev - enkrat na nalogo. */
+const KLJUC_NEZNANEGA_KONCA = "model:neznan-konec";
 /** Zacetek izida vprasaj_lastnika, ko je lastnik res odgovoril (ne rok); naloga 41 po njem ponastavi varovalo nezaupanega besedila. */
 const ODGOVOR_LASTNIKA = "Lastnik je odgovoril:";
 /** Naloga 49: najvec hkrati odlozenih korakov na nalogo; nad mejo naloga caka kot prej (ves tek stoji do odgovora). */
@@ -1679,6 +1681,16 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           if (await slabKlicIzcrpan(s, "klic orodja, zapisan kot besedilo namesto pravega klica.")) return s;
           s.sporocila.push({ vloga: "uporabnik", besedilo: "Tvoj odgovor vsebuje klic orodja, zapisan kot besedilo (oznake klica); nic ni bilo izvedeno. Ponovi ga kot pravi klic orodja. Ce oznake samo razlagas, jih daj v blok kode." });
           dogodek(s, "napaka", "Model je klic orodja zapisal kot besedilo; prosnja za pravi klic.");
+          await zapisi(s);
+          continue;
+        }
+        if (r.razlogKonca === "drugo" && !s.ponovitve[KLJUC_NEZNANEGA_KONCA]) {
+          // pregled 6: ponudnik konca ni potrdil (Gemini OTHER, Claude pause_turn, neznan ali manjkajoc finish_reason) - besedilo je lahko
+          // delno, zato ni koncni odgovor; model ga potrdi ali nadaljuje. Enkrat na nalogo: strezniki, ki razloga ne posiljajo, dobijo en korak vec.
+          s.ponovitve[KLJUC_NEZNANEGA_KONCA] = 1;
+          s.sporocila.push({ vloga: "asistent", besedilo: r.besedilo });
+          s.sporocila.push({ vloga: "uporabnik", besedilo: "Ponudnik ni potrdil, da je odgovor koncan (morda je delen). Ce je to tvoj celoten koncni odgovor, ga ponovi v celoti; sicer nadaljuj." });
+          dogodek(s, "napaka", "Ponudnik ni potrdil konca odgovora; prosnja za potrditev.");
           await zapisi(s);
           continue;
         }

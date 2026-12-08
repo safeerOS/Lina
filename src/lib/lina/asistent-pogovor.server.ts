@@ -1120,7 +1120,8 @@ export async function asistentPogovor(
     const cilj = podatekVOknu ? brezBrezplacnih(b) : b;
     const rok = rokPogovora(b.provider, b.model);
     const r = await callProvider({ ...cilj, text: vhod.text, system: sistemGlavni, maxTokens: 4096, najvecZnakov: 12_000, najvecVhoda: okno, vsebinaKlica: false, timeoutMs: b.provider === "omniroute" ? 12_000 : rok, zgornjiRokMs: rok });
-    if (r.ok && r.odrezano) {
+    // pregled 7: samo odrez zaradi dolzine se nadaljuje; filter vsebine bi drugi placan klic sprozil znova
+    if (r.ok && r.odrezano && !r.filtrirano) {
       const konec = r.text.slice(-300);
       const nad = await callProvider({
         ...cilj,
@@ -1461,7 +1462,7 @@ async function pogovorSPriponkami(
       timeoutMs: 120_000,
       vsebinaKlica: false,
     });
-    if (r.ok && r.odrezano) {
+    if (r.ok && r.odrezano && !r.filtrirano) {
       const konec = r.text.slice(-300);
       const nad = await callProvider({
         ...b,
