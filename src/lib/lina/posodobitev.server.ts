@@ -386,8 +386,12 @@ async function kandidatMapa(o: Odv, mapa: string, paket: ImePaketa = IME_PAKETA)
 /** Mapa iz posodobitev.json (razvojni racunalnik) velja za vse pakete s seznama: v njej se isce <paket>_*_amd64.deb. */
 export async function kandidat(o: Odv, root: string, sveze: boolean, paket: ImePaketa = IME_PAKETA): Promise<Kandidat | null> {
   const mapa = await mapaVira(root);
-  if (mapa === "neveljavno") return null;
-  return mapa ? kandidatMapa(o, mapa, paket) : kandidatGithub(o, sveze, paket);
+  if (!mapa) return kandidatGithub(o, sveze, paket);
+  // lastnik 8. 12. 2026: mapa brez novejse razlicice (ali neveljavna) ne sme skriti podpisane izdaje na GitHubu; novejsa v mapi ima prednost
+  const izMape = mapa === "neveljavno" ? null : await kandidatMapa(o, mapa, paket);
+  const izGithuba = await kandidatGithub(o, sveze, paket).catch(() => null);
+  if (!izGithuba) return izMape;
+  return izMape && primerjajRazlicici(izMape.razlicica, izGithuba.razlicica) >= 0 ? izMape : izGithuba;
 }
 
 export async function zadnjiIzid(root: string, paket: ImePaketa = IME_PAKETA): Promise<IzidPosodobitve | null> {
