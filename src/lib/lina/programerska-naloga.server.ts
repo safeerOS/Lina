@@ -285,7 +285,8 @@ export type IzidNaloge = { mapa: string; uspelo: boolean; obratov: number; preiz
 export function zahtevanoSteviloPreizkusov(naloga: string): number {
   const vzorci = [
     /(?:vsaj|najmanj|minimalno|min\.?|>=|≥|at\s+least|minimum)\s*(\d{1,4})\s*(?:preizkus\p{L}*|test\p{L}*|primer\p{L}*|cases?)/giu,
-    /(?<![\d.,])\b(\d{1,4})\s+(?:preizkus\p{L}*|test(?:ov|e|i|s)?)(?!\p{L})/giu, // »1000 primerov podatkov« ni stevilo preizkusov
+    // »1000 primerov podatkov« ni stevilo preizkusov; stevilo za imenom orodja je razlicica (»Node 22 tests«), ne zahteva
+    /(?<![\d.,])(?<!\b(?:node(?:js)?|python|java|jdk|php|ruby|deno|bun|go|ts|typescript|version|verzij\p{L}*|razlicic\p{L}*)\s{1,2})\b(\d{1,4})\s+(?:preizkus\p{L}*|test(?:ov|e|i|s)?)(?!\p{L})/giu,
   ];
   let najvec = 1;
   for (const r of vzorci) {

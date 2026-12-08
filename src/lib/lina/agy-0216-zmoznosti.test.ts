@@ -33,6 +33,14 @@ describe("agy-0216: samostojno programiranje, mapa in upravljanje vseh agentov",
     assert.equal(zahtevanoSteviloPreizkusov("napiši modul in preizkuse"), 1);
   });
 
+  it("A1: stevilka razlicice pred besedo »tests« ni zahtevano stevilo preizkusov; pravo stevilo ostane", () => {
+    for (const naloga of ["Uporabi Node 22 tests runner.", "Napiši modul; Python 3 testi naj tečejo.", "Java 21 tests z JUnit.", "node v22 tests", "razvrsti 1000 primerov"]) {
+      assert.equal(zahtevanoSteviloPreizkusov(naloga), 1, naloga);
+    }
+    assert.equal(zahtevanoSteviloPreizkusov("Za Node 22 napiši 15 testov."), 15);
+    assert.equal(zahtevanoSteviloPreizkusov("write 8 tests for Python 3"), 8);
+  });
+
   it("izvediProgramerskoNalogo ne trdi uspeha, ce uspe manj preizkusov od zahtevanega stevila", async () => {
     const koren = mkdtempSync(path.join(tmpdir(), "lina-agy-0216-"));
     try {
