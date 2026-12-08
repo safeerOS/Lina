@@ -24,7 +24,9 @@ export function vrstaNapake(r: IzidKlica): VrstaNapake | null {
   if (r.ok) return null;
   if (r.vzrok === "kljuc" || r.vzrok === "prijava" || r.vzrok === "dobroimetje") return "dostop";
   // NALOGA-100c A6: prevelik vhod - naslednji model (morda z vecjim kontekstom), brez ponovitve istega
-  if (r.vzrok === "vhod") return "prehodna";
+  // S2: 400 zaradi modela (neznan model, nepodprt parameter ali orodja) - naslednji model iste ali vecje moci, brez ponovitve;
+  // ni »dostop« (ta bi dovolil sibkejsega in izlocil cel kljuc). 400 zaradi vsebine zahteve nima vzroka in konca verigo.
+  if (r.vzrok === "vhod" || r.vzrok === "model" || r.vzrok === "nepodprto") return "prehodna";
   return jePrehodnaNapaka(r) ? "prehodna" : "drugo";
 }
 
@@ -179,10 +181,11 @@ export type IzidVerige<K, T> = { rezultat: T; izbran: K; indeks: number; preklop
 export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica>(
   veriga: readonly K[],
   klic: (m: K) => Promise<T>,
-  o: { ponovitevMs?: number; dnevnik?: (vrstica: string) => void; samoDostop?: boolean; namen?: NamenKlica; brezPreskoka?: boolean; znakov?: number } = {},
+  o: { ponovitevMs?: number; dnevnik?: (vrstica: string) => void; samoDostop?: boolean; namen?: NamenKlica; brezPreskoka?: boolean; znakov?: number; mocOsnove?: number } = {},
 ): Promise<IzidVerige<K, T> | null> {
   if (!veriga.length) return null;
-  const mocPrvega = mocOsnoveVerige(veriga);
+  // mocOsnove: klicatelj je prvega (lastnikovo izbiro) izlocil pred verigo (npr. model brez orodij) - pravilo moci velja po njem
+  const mocPrvega = o.mocOsnove ?? mocOsnoveVerige(veriga);
   const poskuseni: K[] = [];
   const novaIzlocitev: K[] = [];
   const preskoceni: K[] = [];

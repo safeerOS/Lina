@@ -89,7 +89,8 @@ export type LastniZahtevek = {
 /** Naslov kaze na OpenAI (api.openai.com), ne glede na to, ali gre klic neposredno, prek prehoda ali kot lasten streznik. */
 export const jeNaslovOpenAI = (naslov: string): boolean => {
   try {
-    return new URL(naslov).hostname === "api.openai.com";
+    // zakljucna pika (api.openai.com.) je isti gostitelj v DNS in TLS
+    return new URL(naslov).hostname.replace(/\.$/, "") === "api.openai.com";
   } catch {
     return false;
   }

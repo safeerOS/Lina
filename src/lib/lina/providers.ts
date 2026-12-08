@@ -180,7 +180,27 @@ export const NEPRICAKOVAN_ODGOVOR = "Ponudnik je vrnil nepričakovan odgovor.";
 /** prijava (naloga 71): prijava v Google (Vertex) manjka ali je potekla; mozgani poskusijo drug kljuc. */
 /** meja-porabe (NALOGA-85): dosezena dnevna meja placljivih modelov - lastnik odloci (»Da, nadaljuj danes«), ni prehodna napaka. */
 /** vhod (NALOGA-100c A6): ponudnik zavrne vhod zaradi velikosti - ni omejitev hitrosti; veriga preklopi na naslednji model. */
-export type VzrokNapake = "model" | "kljuc" | "dobroimetje" | "omejitev" | "prijava" | "meja-porabe" | "vhod";
+/** nepodprto (S2): 400, ker model ne podpira parametra ali orodij te zahteve - lastnost modela, drug model jo lahko izvede. */
+export type VzrokNapake = "model" | "kljuc" | "dobroimetje" | "omejitev" | "prijava" | "meja-porabe" | "vhod" | "nepodprto";
+
+/**
+ * S2: 400 zaradi modela (nepodprt parameter, vrednost ali orodja; oblika napake OpenAI) - veriga gre na naslednjega kandidata.
+ * 400 zaradi vsebine zahteve (prevelik vnos, neveljavna sporocila) ostane neprepoznan in konca verigo: isti vnos bi zavrnili vsi.
+ * Locen od vzrokNapake: vzrok »model« sprozi samodejno zamenjavo modela, ta ne.
+ */
+export function nepodprtoZaModel(status: number, surovo: string): boolean {
+  if (status !== 400) return false;
+  let e: { code?: unknown; message?: unknown } = {};
+  try {
+    const j = JSON.parse(surovo) as { error?: unknown } | null;
+    if (j && typeof j.error === "object" && j.error) e = j.error as typeof e;
+  } catch {
+    return false;
+  }
+  if (e.code === "unsupported_parameter" || e.code === "unsupported_value") return true;
+  const sporocilo = typeof e.message === "string" ? e.message.slice(0, 500) : "";
+  return /not supported (with|by|for) this model|only supported in v1\/responses|does not support (tools|tool calling|function calling)/i.test(sporocilo);
+}
 
 /**
  * Vzrok iz statusa IN telesa napake (nikoli samo iz 404: pri OpenRouter in Vertex 404 pomeni tudi drugo).
@@ -1128,6 +1148,8 @@ export type RezultatOrodij =
       sporocilo: string;
       vzrok?: VzrokNapake;
       zavrzeno?: ZavrzenaPoraba;
+      /** N8: zahteva ni sla ponudniku (zavrnjena prej) - ni klic modela. */
+      brezOmrezja?: true;
     };
 
 /**
@@ -1355,7 +1377,8 @@ export function providerRequestZOrodji(
     // ga nima); gpt-6-luna jih v Chat Completions podpira samo z reasoning_effort "none". Samo api.openai.com, drugi ponudniki ne.
     const orodjaOpenAI = ponudnik.provider === "openai" && orodja.length > 0;
     if (orodja.length > 0 && openaiBrezOrodij(ponudnik.provider, model)) {
-      throw new Error(`Model ${model} pri OpenAI ne podpira orodij prek tega vmesnika. Za programiranje izberite gpt-6-luna ali drugega ponudnika.`);
+      // tocka 9: izbira za programiranje izbere ponudnika; model OpenAI z orodji vzame izmed shranjenih (orkestrator.server.ts)
+      throw new Error(`Model ${model} pri OpenAI ne podpira orodij prek tega vmesnika. Za programiranje pri OpenAI dodajte model gpt-6-luna (Nastavitve → Možgani) ali za programiranje izberite drugega ponudnika.`);
     }
     // naloga 9 V11 (B9): klic z orodji nosi izide orodij (datoteke, splet), ne samo pogovor lastnika - deny vedno, tudi za :free
     body = {
@@ -1615,6 +1638,19 @@ export async function callProviderZOrodji(
   orodja: ReadonlyArray<DefinicijaOrodja>,
   moznosti: MoznostiOrodij = {},
 ): Promise<RezultatOrodij> {
+  // N8: zavrnitev, preden je zahteva sla ponudniku (meja, model brez orodij, kljuc), ni klic modela
+  const stanje = { poslano: false };
+  const r = await klicZOrodji(ponudnik, sporocila, orodja, moznosti, stanje);
+  return !r.ok && !stanje.poslano ? { ...r, brezOmrezja: true } : r;
+}
+
+async function klicZOrodji(
+  ponudnik: PonudnikZOrodji,
+  sporocila: ReadonlyArray<SporociloOrodja>,
+  orodja: ReadonlyArray<DefinicijaOrodja>,
+  moznosti: MoznostiOrodij,
+  stanje: { poslano: boolean },
+): Promise<RezultatOrodij> {
   if (!sporocila.length) {
     return { ok: false, sporocilo: "Manjkajo sporočila za klic modela." };
   }
@@ -1658,6 +1694,7 @@ export async function callProviderZOrodji(
     const rok = moznosti.timeoutMs ?? PROVIDER_TIMEOUT_PRIPONKE_MS;
     const niZagnan = zNaslovom.provider === "custom" ? await zagotoviLokalneVRoku(zNaslovom.naslov, rok) : null;
     if (niZagnan) return { ok: false, sporocilo: niZagnan };
+    stanje.poslano = true;
     const response =
       zNaslovom.provider === "custom"
         ? await lastniFetch(url, reqInit, rok, PROVIDER_TIMEOUT_PRIPONKE_MS)
@@ -1671,7 +1708,7 @@ export async function callProviderZOrodji(
     }
     const raw = await besediloZMejo(response, NAJVEC_BAJTOV_ODGOVORA);
     if (!response.ok) {
-      const vzrok = vzrokNapake(response.status, raw);
+      const vzrok = vzrokNapake(response.status, raw) ?? (nepodprtoZaModel(response.status, raw) ? "nepodprto" : null);
       if (zNaslovom.provider === "openrouter") {
         const sporocilo =
           razlogOpenRouter(response.status, {

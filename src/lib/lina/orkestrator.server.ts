@@ -406,14 +406,16 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
           return { ok: false, sporocilo: "Model je poslal neveljaven klic orodja." };
         };
         const dnevnaMeja = (r: { ok: boolean; vzrok?: string }) => !r.ok && r.vzrok === "meja-porabe";
-        let izid = await klicZNadomestnim(nacrt, klicBrezSlabih, "agent");
+        // tocka 10 (CodeRabbit): ce je bil lastnikov prvi izlocen (brez orodij), velja pravilo moci po njem, ne po prvem preostalem
+        const mocOsnove = prvi0 && brez(prvi0) ? najmanj : undefined;
+        let izid = await klicZNadomestnim(nacrt, klicBrezSlabih, "agent", undefined, mocOsnove);
         // Po slabem klicu: se neklicani nadomestki, merjeni po moci PRVEGA v nacrtu. Veriga meri moc po prvem v podanem redu, zato po 5xx
         // mocnejsega nadomestka sama ne poskusi modela, ki je enako mocan kot prvi. Krog, ki ne klice nikogar novega, konca zanko.
         while (!izid.rezultat.ok && slabi.size && !dnevnaMeja(izid.rezultat)) {
-          const red = nadomestki(nacrt.red).filter((m) => !klicani.has(m));
+          const red = (mocOsnove === undefined ? nadomestki(nacrt.red) : nacrt.red.slice(1).filter((m) => oceniModel(m.provider, m.model).moc >= mocOsnove)).filter((m) => !klicani.has(m));
           const prej = klicani.size;
           if (!red.length) break;
-          izid = await klicZNadomestnim({ ...nacrt, red }, klicBrezSlabih, "agent");
+          izid = await klicZNadomestnim({ ...nacrt, red }, klicBrezSlabih, "agent", undefined, mocOsnove);
           if (klicani.size === prej) break;
         }
         const [prviSlab] = slabi;
@@ -431,17 +433,17 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
 
     // Če je izrecno izbran določen ponudnik za programiranje
     if (izbrani && DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(izbrani)) {
-      if (pBrain && pBrain.provider === izbrani) {
-        brain = pBrain;
-      } else {
+      // Prednost: model pogovora, nato model klicev, nato prvi shranjen placljiv model izbranega ponudnika (npr. kljuc samo za
+      // asistentko: NVIDIA, OpenRouter). S6 (b): ob klicu z orodji se model, ki orodij ne podpira (openaiBrezOrodij), preskoci, ce ima
+      // ponudnik shranjen drug model; sicer ostane in klic vrne jasno napako brez omrezja.
+      // shortcut: prvi primeren, ne najmocnejsi; ce lastnik hrani vec modelov, razvrsti po oceniModel.
+      const zOrodji = (k: { provider: string; model: string }) => !(orodja.length > 0 && openaiBrezOrodij(k.provider, k.model));
+      brain = pBrain && pBrain.provider === izbrani ? pBrain : null;
+      if (!brain || !zOrodji(brain)) {
         const aBrain = await activeBrain(dir);
-        if (aBrain && aBrain.provider === izbrani) {
-          brain = aBrain;
-        } else {
-          // Izbrani ponudnik ni ne v pogovoru ne v klicih (npr. kljuc samo za asistentko: NVIDIA, OpenRouter): prvi shranjen placljiv
-          // model tega ponudnika. shortcut: prvi shranjen, ne najmocnejsi; ce lastnik hrani vec modelov, razvrsti po oceniModel.
-          brain = (await kandidatiAsistentke(dir)).kandidati.find((k) => k.provider === izbrani && !jeBrezplacenModel(k.model)) ?? null;
-        }
+        const shranjeni = (await kandidatiAsistentke(dir)).kandidati.filter((k) => k.provider === izbrani && !jeBrezplacenModel(k.model));
+        const izbranega = [...(brain ? [brain] : []), ...(aBrain && aBrain.provider === izbrani ? [aBrain] : []), ...shranjeni];
+        brain = izbranega.find(zOrodji) ?? izbranega[0] ?? null;
       }
     }
 
@@ -454,6 +456,7 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
       return {
         ok: false,
         sporocilo: "Za programiranje izberite primerne možgane (Gemini, OpenRouter, OmniRoute, NVIDIA, OpenAI ali Grok) v Nastavitvah.",
+        brezOmrezja: true,
       };
     }
     if (pripet) return callProviderZOrodji(pripet, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
@@ -462,10 +465,14 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
     // dovoljeni ponudnik iz verige asistentke (npr. Vertex/Gemini ali OpenRouter), namesto da takoj pade na prvem 503.
     // S6: po ponovnem zagonu (nadaljevanje brez pripetega modela) bi rocno izbran model pogovora, ki orodij ne podpira, vrnil napako
     // v vsakem obratu; tedaj velja ista izbira kandidatov kot v prvem obratu (model brez orodij odpade brez omrezja).
-    if (!izbrani && (!nadaljevanje || (orodja.length > 0 && openaiBrezOrodij(brain.provider, brain.model)))) {
+    const brainBrezOrodij = orodja.length > 0 && openaiBrezOrodij(brain.provider, brain.model);
+    if (!izbrani && (!nadaljevanje || brainBrezOrodij)) {
       const { verigaAsistentke } = await import("./preklop-ponudnikov.server.ts");
+      const { oceniModel } = await import("./izbira-mozganov.ts");
       const vsi = await verigaAsistentke(dir, brain, { zaupno: true }).catch(() => [brain]);
-      const kandidati = [brain, ...vsi.filter((k) => k.provider !== brain.provider || k.model !== brain.model)]
+      // lastnikov model brez orodij odpade, nadomesti ga samo enako mocan ali mocnejsi (nikoli tiho sibkejsi, kot samodejni nacrt)
+      const najmanj = brainBrezOrodij ? oceniModel(brain.provider, brain.model).moc : -Infinity;
+      const kandidati = [brain, ...vsi.filter((k) => (k.provider !== brain.provider || k.model !== brain.model) && oceniModel(k.provider, k.model).moc >= najmanj)]
         .filter((k) => DOVOLJENI_MOZGANI_PROGRAMIRANJA.has(k.provider));
       let zadnji: R | null = null;
       const slabi: R[] = [];
@@ -1613,7 +1620,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // zavrzeni slabi klici tega koraka (zamenjal jih je drug model) so placani: stejejo tudi, ko korak ne uspe
         for (const u of r.zavrzeno ?? []) pristejPorabo(s, u, 0);
         if (!r.ok) {
-          s.poraba.klici += 1;
+          // N8: zavrnitev pred omrezjem (meja, model brez orodij, ni mozganov) ni klic modela
+          if (!r.brezOmrezja) s.poraba.klici += 1;
           // NALOGA-85: dnevna meja porabe ni napaka naloge - ustavi z vprasanjem lastniku (gumb »Da, nadaljuj danes« v Porabi)
           if (r.vzrok === "meja-porabe") {
             await koncaj(s, "ustavljeno", "dnevna-meja", USTAVLJENO_DNEVNA_MEJA);
