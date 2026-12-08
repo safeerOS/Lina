@@ -1147,7 +1147,12 @@ export class LiveMost {
       };
       await zRokom(this.vrsta);
       if (bilaZacetaFaza !== "caka" && this.callSid) {
-        if (this.zapisnikZacet) await zRokom(this.odv.zapisnik.zakljuci(this.callSid).catch(() => this.dnevnik("zapisnik-napaka")));
+        if (this.zapisnikZacet) {
+          // zakljucek gre v vrsto: po izteku roka zgoraj se ne sme izvesti pred zapisi, ki se cakajo (zadnji izreki)
+          const sid = this.callSid;
+          this.vVrsto(() => this.odv.zapisnik.zakljuci(sid));
+          await zRokom(this.vrsta);
+        }
         this.odv.zasedenost.sprosti(this.callSid);
       }
       try {
