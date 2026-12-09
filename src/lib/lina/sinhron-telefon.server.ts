@@ -513,7 +513,11 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
         const k = `${x.p.vloga}\n${x.p.cas}\n${x.p.besedilo}`;
         return { ...x.p, ...(cela.has(k) ? { besedilo: cela.get(k)! } : {}), ...zastavice.get(k) };
       });
-      if (sprememba || JSON.stringify(Array.isArray(lokalni) ? lokalni : []) !== JSON.stringify(zeljen)) await writeJson(root, "asistent.json", zeljen);
+      if (sprememba || JSON.stringify(Array.isArray(lokalni) ? lokalni : []) !== JSON.stringify(zeljen)) {
+        // faza 3: sporocila, ki jih sinhronizacija odreze (meja ali telefon), gredo pred zapisom v trajni arhiv
+        await (await import("./spomin-pogovor.server.ts")).arhivirajIzpadla(root, Array.isArray(lokalni) ? lokalni : [], zeljen);
+        await writeJson(root, "asistent.json", zeljen);
+      }
     });
     // Mape izbrisanih klicev (po zapisu stanja: zapisa ni vec, tudi ce mapa ne uspe; oznaka ostane za ponovni poskus).
     const neuspeliIzbrisi = await izbrisiMapeKlicev(root, st.izbrisani).catch(() => null);
