@@ -7,6 +7,7 @@ import { jezikVmesnika, type Jezik } from "../../lib/lina/besedila.ts";
 
 export const sl2 = {
   navAria: "Glavni meni",
+  navVec: "Več",
   navDomov: "Domov",
   navPogovor: "Pogovor",
   navKoledar: "Koledar",
@@ -669,6 +670,7 @@ export type Beseda2 = keyof typeof sl2;
 
 export const en2: { [K in Beseda2]: string } = {
   navAria: "Main menu",
+  navVec: "More",
   navDomov: "Home",
   navPogovor: "Chat",
   navKoledar: "Calendar",

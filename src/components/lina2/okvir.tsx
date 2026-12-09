@@ -1,5 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { LinaDesk } from "@/components/lina-desk.tsx";
 import { izberiModelFn, logoutFn, obvestiloPosodobitveFn, stanjeVprasanjAgentovFn, telefonZaLinijoFn } from "@/lib/lina/functions.ts";
 import type { ObvestiloPosodobitve } from "@/lib/lina/posodobitev-samodejno.server.ts";
@@ -20,7 +20,7 @@ import { AsistentPanel } from "./pogovor.tsx";
 import { PrevzetiKliciPanel } from "./prevzeti-klici.tsx";
 import { usePreverjeniKlici } from "@/lib/lina/preverjeni-klici.ts";
 import { t2 } from "./besedila.ts";
-import { cakajocaVprasanja, jeStran, menijStrani, najdiStran, veljavnaStran, type Stran } from "./okvir-meni.ts";
+import { cakajocaVprasanja, jeStran, menijStrani, najdiStran, skupineMenija, veljavnaStran, type Stran } from "./okvir-meni.ts";
 import { zabeleziObiskZaslona } from "./predlogi-odjemalec.ts";
 import { naloziSpomin, rodSpomina, zapomniSi } from "./spomin.ts";
 import { DOGODEK_POZABI } from "@/lib/lina/spomin-vmesnika.ts";
@@ -51,6 +51,10 @@ export function Lina2Okvir(props: Props) {
     return "domov";
   });
   const aktivnaStran = veljavnaStran(stran, nacin);
+  // Lastnik 9. 12. 2026: krajsi meni; »Več« je odprt rocno ali kadar je izbrana stran v njem.
+  const skupine = skupineMenija(meni, aktivnaStran);
+  const [vecRocno, setVecRocno] = useState(false);
+  const vecViden = vecRocno || skupine.vecOdprt;
   // NALOGA-58: brez izrecnega cilja (#stran, ?stran=, zavihek lupine) Lina odpre zadnji zaslon in drsnik, kjer je uporabnik ostal.
   const spominNalozen = useRef(false);
   // NALOGA-67: zacetni in iz spomina obnovljeni zaslon nista obisk uporabnika
@@ -326,8 +330,23 @@ export function Lina2Okvir(props: Props) {
           </div>
           <nav aria-label={t2("navAria")}>
             <ul className="lina2-nav">
-              {meni.map((n) => (
-                <li key={n.id}>
+              {[...skupine.glavno, ...(vecViden ? skupine.vec : []), ...skupine.dno].map((n) => (
+                <Fragment key={n.id}>
+                {n.id === (vecViden ? skupine.vec[0]?.id : skupine.dno[0]?.id) && skupine.vec.length > 0 ? (
+                  <li>
+                    <button
+                      type="button"
+                      className="lina2-nav-gumb lina2-nav-vec"
+                      aria-expanded={vecViden}
+                      title={zmanjsan ? t2("navVec") : undefined}
+                      onClick={() => setVecRocno((v) => !v)}
+                    >
+                      <Ikona ime="vec" />
+                      <span className="lina2-nav-besedilo">{t2("navVec")}</span>
+                    </button>
+                  </li>
+                ) : null}
+                <li>
                   <button
                     type="button"
                     className="lina2-nav-gumb"
@@ -356,6 +375,7 @@ export function Lina2Okvir(props: Props) {
                     {n.id === "klic" && novihKlicev > 0 ? <span className="lina2-znacka-st" aria-hidden="true">{novihKlicev}</span> : null}
                   </button>
                 </li>
+                </Fragment>
               ))}
             </ul>
           </nav>

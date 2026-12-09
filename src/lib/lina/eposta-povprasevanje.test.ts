@@ -22,6 +22,9 @@ import { loadLine, publishLine, recordCaller } from "./service.server.ts";
 import { preberiStran, type SpletOdgovor, type SpletZahteva } from "./splet.ts";
 import { potrdiPredlog, preberiStranPodjetja } from "./splet.server.ts";
 
+/** Zaslon Lina je razdeljen na vec datotek (lina-desk, lina-zapiski, lina-splet, lina-vaja): preizkus bere vse skupaj. */
+const deskVse = () => ["lina-desk", "lina-zapiski", "lina-splet", "lina-vaja"].map((n) => readFileSync(new URL(`../../components/${n}.tsx`, import.meta.url), "utf8")).join("\n");
+
 process.env.LINA_LLM = "0";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-eposta-pov-"));
@@ -203,7 +206,7 @@ describe("predlog e-poste iz strani podjetja", { concurrency: 1 }, () => {
     assert.equal(naslovNaDomeni("info@posta.primer.si", "primer.si"), false, "poddomena ni ista");
     const www = await preberiStran("https://www.primer.si/", stran(HTML_SVOJ));
     assert.equal(www.predlog.eposta?.izbrano, true);
-    const desk = readFileSync(new URL("../../components/lina-desk.tsx", import.meta.url), "utf8");
+    const desk = deskVse();
     const i = desk.indexOf('t("spletEpostaTuja")');
     assert.ok(desk.slice(i - 300, i).includes("naslovNaDomeni(predlog.eposta.naslov, predlog.gostitelj)"), "vmesnik: ista preverba");
   });

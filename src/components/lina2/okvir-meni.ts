@@ -71,6 +71,20 @@ export function menijStrani(
   return izid;
 }
 
+/** Lastnik 9. 12. 2026: na prvi ravni menija samo glavne strani, Nastavitve na dnu, ostalo pod »Več«. */
+const GLAVNE: ReadonlyArray<Stran> = ["domov", "pogovor", "klic", "narocila", "telefon", "znanje"];
+const DNO: ReadonlyArray<Stran> = ["nastavitve"];
+
+export type SkupineMenija = { glavno: VnosMenija[]; vec: VnosMenija[]; dno: VnosMenija[]; vecOdprt: boolean };
+
+/** Razdeli vidne vnose v skupine; »Več« je odprt, kadar je aktivna stran v njem (da je izbira vedno vidna). */
+export function skupineMenija(meni: ReadonlyArray<VnosMenija>, aktivna: string): SkupineMenija {
+  const glavno = meni.filter((v) => GLAVNE.includes(v.id));
+  const dno = meni.filter((v) => DNO.includes(v.id));
+  const vec = meni.filter((v) => !GLAVNE.includes(v.id) && !DNO.includes(v.id));
+  return { glavno, vec, dno, vecOdprt: vec.some((v) => v.id === aktivna) };
+}
+
 /** Preveri, ali je oznaka veljavna in vidna stran v trenutnem nacinu. */
 /** Pregled 0213 B7: koliko vprasanj agenta caka lastnika (znacka na Racunalniku in obvestilo namizja, ne glede na odprt zavihek). */
 export function cakajocaVprasanja(st: { vprasanja?: ReadonlyArray<{ stanje: string }> } | null | undefined): number {

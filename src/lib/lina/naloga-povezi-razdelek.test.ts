@@ -8,6 +8,9 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { en, sl } from "./besedila.ts";
 
+/** Zaslon Lina je razdeljen na vec datotek (lina-desk, lina-zapiski, lina-splet, lina-vaja): preizkus bere vse skupaj. */
+const deskVse = () => ["lina-desk", "lina-zapiski", "lina-splet", "lina-vaja"].map((n) => readFileSync(new URL(`../../components/${n}.tsx`, import.meta.url), "utf8")).join("\n");
+
 const beri = (pot: string) => readFileSync(new URL(pot, import.meta.url), "utf8");
 const telo = (vir: string, ime: string) => {
   const zacetek = vir.search(new RegExp(`\\n(?:export )?(?:async )?function ${ime}\\(`));
@@ -17,7 +20,7 @@ const telo = (vir: string, ime: string) => {
 };
 
 test("Poveži telefon je samostojen razdelek takoj za Klicem, ne del polja za splet", () => {
-  const desk = beri("../../components/lina-desk.tsx");
+  const desk = deskVse();
   assert.match(desk, /\{ id: "klic", label: "uiTabKlic" \},\s*\{ id: "telefon", label: "uiTabTelefon" \}/);
   assert.match(desk, /tab === "telefon" \? \([\s\S]*?<PoveziTelefon onError=\{setError\} \/>/);
   assert.doesNotMatch(telo(desk, "SpletPanel"), /PoveziTelefon/);

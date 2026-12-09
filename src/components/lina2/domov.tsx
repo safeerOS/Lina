@@ -42,6 +42,7 @@ export const IKONE: Record<string, ReactNode> = {
   zvezki: <path d="M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6zM9 3v18M12 8h4M12 12h4" />,
   kontrola: <path d="M4 4h11v11H4zM7 8h5M7 11h3M14 14l6 6M3 20h6" />,
   mik: <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4" />,
+  vec: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />,
 };
 
 export function Ikona({ ime }: { ime: string }) {

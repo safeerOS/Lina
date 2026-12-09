@@ -126,6 +126,16 @@
   outline-offset: 2px;
 }
 
+/* Lastnik 9. 12. 2026: nevarna dejanja (pozabi, odstrani) v barvi signala in odmaknjena od »Shrani«; potrditev je v gumbu. */
+.lina2 .lina-gumb-nevaren {
+  color: var(--color-signal);
+  margin-inline-start: .75rem;
+}
+
+.lina2 .lina-gumb-nevaren:hover:not(:disabled) {
+  border-color: var(--color-signal);
+}
+
 .zar {
   --glasnost: 1;
   cursor: pointer;

@@ -310,6 +310,16 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
           <p className="font-medium text-[var(--color-ink)]">
             {t2("orkKorakiOdprti").replace("{done}", String(opravljenih)).replace("{total}", String(deli.length))}
           </p>
+          <div
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={deli.length}
+            aria-valuenow={opravljenih}
+            aria-label={t2("orkKorakiOdprti").replace("{done}", String(opravljenih)).replace("{total}", String(deli.length))}
+            className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-rule)]"
+          >
+            <div className="h-full rounded-full bg-[var(--color-moss)] motion-safe:transition-[width]" style={{ width: `${Math.round((opravljenih / deli.length) * 100)}%` }} />
+          </div>
           <ul className="mt-1 grid gap-1 text-[var(--color-moss)]">
             {deli.map((korak, idx) => {
               const jeOdprt = odprti.some((o) => o.stevilka === idx + 1);
