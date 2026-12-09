@@ -119,7 +119,7 @@ async function preberiInPopravi(root: string): Promise<{ n: unknown; popravljeno
   }
   if (!pokvarjena) return { n: null, popravljeno: false };
   // ni dobre kopije: varne privzete (kot doslej ob neberljivi datoteki), zapisane, da naslednje branje ni vec pokvarjeno
-  const varne = { ...cisteNastavitve(null), ocenaIzida: false, samodejniAgenti: false };
+  const varne = { ...cisteNastavitve(null), ocenaIzida: false, samodejniAgenti: false, globalLink: false };
   await zapisiNastavitve(root, varne);
   return { n: varne, popravljeno: true };
 }
@@ -131,19 +131,21 @@ async function preberiNastavitve(root: string, zaZapis = false): Promise<Nastavi
   } catch (e) {
     // pred zapisom napake branja ne prekrijemo s privzetimi, sicer bi prepisali lastnikove nastavitve
     if (zaZapis && (e as NodeJS.ErrnoException)?.code !== "ENOENT") throw e;
-    return { ...cisteNastavitve(null), ocenaIzida: false, samodejniAgenti: false };
+    return { ...cisteNastavitve(null), ocenaIzida: false, samodejniAgenti: false, globalLink: false };
   }
   // readJsonFile da null tudi za vsebino »null«: privzeto samo, ce datoteke res ni
-  if (n === null) return (await lstat(path.join(root, NASTAVITVE_ASISTENTA)).then(() => true, () => false)) ? { ...cisteNastavitve(null), ocenaIzida: false, samodejniAgenti: false } : cisteNastavitve(null);
-  if (typeof n !== "object" || Array.isArray(n)) return { ...cisteNastavitve(null), ocenaIzida: false, samodejniAgenti: false };
+  if (n === null) return (await lstat(path.join(root, NASTAVITVE_ASISTENTA)).then(() => true, () => false)) ? { ...cisteNastavitve(null), ocenaIzida: false, samodejniAgenti: false, globalLink: false } : cisteNastavitve(null);
+  if (typeof n !== "object" || Array.isArray(n)) return { ...cisteNastavitve(null), ocenaIzida: false, samodejniAgenti: false, globalLink: false };
   const c = cisteNastavitve(n as Partial<Nastavitve>);
   const ocena = (n as { ocenaIzida?: unknown }).ocenaIzida;
   // samodejniAgenti (naloga 18, slepi pregled N5): neveljavna vrednost ali neberljiva datoteka = izklopljeno (lastnikovega izklopa ne preglasimo)
   const samodejni = (n as { samodejniAgenti?: unknown }).samodejniAgenti;
-  return { ...c, ...(ocena === undefined || typeof ocena === "boolean" ? {} : { ocenaIzida: false }), ...(samodejni === undefined || typeof samodejni === "boolean" ? {} : { samodejniAgenti: false }) };
+  // Global Link (pregled V2, lastnik 9. 12. 2026): dvomljiva vrednost (niz »false«, 0, null) = izklopljen; vklop samo ob true ali brez polja
+  const gl = (n as { globalLink?: unknown }).globalLink;
+  return { ...c, ...(ocena === undefined || typeof ocena === "boolean" ? {} : { ocenaIzida: false }), ...(samodejni === undefined || typeof samodejni === "boolean" ? {} : { samodejniAgenti: false }), ...(gl === undefined || typeof gl === "boolean" ? {} : { globalLink: false }) };
 }
 
-/** Global Link (naloga 22): ali Lina poslusa na releju; privzeto DA (lastnik 25. 11. 2026), tudi ob neberljivi datoteki; NE samo ob izrecnem false. */
+/** Global Link (naloga 22): ali Lina poslusa na releju; privzeto DA samo za novo namestitev (lastnik 25. 11. 2026); ob pokvarjeni, neberljivi ali dvomljivi nastavitvi IZKLOPLJEN (lastnik 9. 12. 2026, fail-closed). */
 export async function globalLinkVklopljen(dir?: string): Promise<boolean> {
   return (await preberiNastavitve(resolveDataDir(dir))).globalLink;
 }

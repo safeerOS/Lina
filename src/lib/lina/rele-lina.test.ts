@@ -560,13 +560,13 @@ test("pregled 3: ustavitev Line zapre odprt kanal tudi na strani releja (mesto s
   }
 });
 
-test("allow iz kanala: samo id, izpeljan iz shranjenega kljuca; Global Link privzeto VKLOPLJEN (lastnik 25. 11. 2026), izklopi ga samo izrecni false", async () => {
+test("allow iz kanala: samo id, izpeljan iz shranjenega kljuca; Global Link privzeto VKLOPLJEN za novo namestitev (lastnik 25. 11. 2026), ob pokvarjeni datoteki IZKLOPLJEN (9. 12. 2026), izklopi ga tudi izrecni false", async () => {
   assert.deepEqual(dovoljeniIzKanala(new Map([[ANA.id, ANA.kljuc], [TUJEC.id, ANA.kljuc], ["n-zzzz", "x"]])), [ANA.id]);
   const dir = await mkdtemp(path.join(tmpdir(), "lk-gl-"));
   try {
     assert.equal(await globalLinkVklopljen(dir), true);
     await writeFile(path.join(dir, NASTAVITVE_ASISTENTA), "{ni json");
-    assert.equal(await globalLinkVklopljen(dir), true);
+    assert.equal(await globalLinkVklopljen(dir), false, "pokvarjena datoteka: fail-closed (lastnik 9. 12. 2026)");
     await writeFile(path.join(dir, NASTAVITVE_ASISTENTA), JSON.stringify({ globalLink: false }));
     assert.equal(await globalLinkVklopljen(dir), false);
     await writeFile(path.join(dir, NASTAVITVE_ASISTENTA), JSON.stringify({ globalLink: true }));
