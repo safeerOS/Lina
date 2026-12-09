@@ -118,7 +118,7 @@ export function ZapiskiPanel({ onError, naKlic }: { onError: (message: string) =
         {seznam === null ? <p className="text-sm">{t("zapiskiNalaganje")}</p> : null}
         {seznam?.length === 0 ? (
           <StanjePrazno
-            naslov={t("zapiskiTab")}
+            naslov={t("zapiskiPraznoNaslov")}
             opis={t("zapiskiPrazno")}
             dejanje={naKlic ? { oznaka: t("zapiskiPrazenGumb"), onClick: naKlic } : undefined}
           />

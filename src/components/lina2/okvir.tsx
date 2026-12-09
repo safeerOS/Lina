@@ -53,8 +53,10 @@ export function Lina2Okvir(props: Props) {
   const aktivnaStran = veljavnaStran(stran, nacin);
   // Lastnik 9. 12. 2026: krajsi meni; »Več« je odprt rocno ali kadar je izbrana stran v njem.
   const skupine = skupineMenija(meni, aktivnaStran);
-  const [vecRocno, setVecRocno] = useState(false);
-  const vecViden = vecRocno || skupine.vecOdprt;
+  // null = samodejno (odprto, ko je aktivna stran v skupini Več); klik gumba Več vedno preklopi prikaz.
+  const [vecRocno, setVecRocno] = useState<boolean | null>(null);
+  const vecViden = vecRocno ?? skupine.vecOdprt;
+  useEffect(() => { setVecRocno(null); }, [aktivnaStran]);
   // NALOGA-58: brez izrecnega cilja (#stran, ?stran=, zavihek lupine) Lina odpre zadnji zaslon in drsnik, kjer je uporabnik ostal.
   const spominNalozen = useRef(false);
   // NALOGA-67: zacetni in iz spomina obnovljeni zaslon nista obisk uporabnika
@@ -339,7 +341,7 @@ export function Lina2Okvir(props: Props) {
                       className="lina2-nav-gumb lina2-nav-vec"
                       aria-expanded={vecViden}
                       title={zmanjsan ? t2("navVec") : undefined}
-                      onClick={() => setVecRocno((v) => !v)}
+                      onClick={() => setVecRocno(!vecViden)}
                     >
                       <Ikona ime="vec" />
                       <span className="lina2-nav-besedilo">{t2("navVec")}</span>
