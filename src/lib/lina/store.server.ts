@@ -71,6 +71,10 @@ async function readJson<T>(dir: string, name: string, moznosti?: { premakniPokva
     return parsed;
   } catch (error) {
     if (moznosti?.premakniPokvarjen && error instanceof SyntaxError) {
+      // Dokler smo razclenjevali, je lahko drug zapis ze zamenjal datoteko z veljavno: premakne se samo ista pokvarjena vsebina.
+      const zdaj = await readFile(file, "utf8").catch(() => null);
+      if (zdaj === null) return null;
+      if (zdaj !== raw) return readJson<T>(dir, name, moznosti);
       await zamenjajDatoteko(file, `${file}.pokvarjen`).catch(() => undefined);
       return null;
     }
