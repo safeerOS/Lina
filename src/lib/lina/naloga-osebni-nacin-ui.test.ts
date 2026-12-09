@@ -9,6 +9,9 @@ import { test } from "node:test";
 import { RAZLOGI_KATALOG, razlogOdsotnosti } from "./odsotnost.ts";
 import { obveznoBesedilo, prazenSeznamBesedilo, razdelekViden, vajaNamigBesedilo, veljavenZavihek, zavihki } from "./osebni-nacin.ts";
 
+/** Zaslon Lina je razdeljen na vec datotek (lina-desk, lina-zapiski, lina-splet, lina-vaja): preizkus bere vse skupaj. */
+const deskVse = () => ["lina-desk", "lina-zapiski", "lina-splet", "lina-vaja"].map((n) => readFileSync(new URL(`../../components/${n}.tsx`, import.meta.url), "utf8")).join("\n");
+
 const beri = (pot: string) => readFileSync(new URL(pot, import.meta.url), "utf8");
 const telo = (vir: string, ime: string) => {
   const zacetek = vir.search(new RegExp(`\\n(?:export )?(?:async )?function ${ime}\\(`));
@@ -72,7 +75,7 @@ test("OdsotnostRazlog in casovne pomozne funkcije so v lina-desk.tsx", () => {
 });
 
 test("Slip, VrsticaKlica in VajaKlica upostevajo osebni nacin in povedano odsotnost", () => {
-  const desk = beri("../../components/lina-desk.tsx");
+  const desk = deskVse();
   const slipFn = telo(desk, "Slip");
   assert.match(slipFn, /call\?\.nacin === "osebna"/);
   assert.match(slipFn, /odsotnostPovedana/);

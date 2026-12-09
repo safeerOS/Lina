@@ -10,6 +10,9 @@ import { en, sl } from "./besedila.ts";
 import * as definicije from "./podokna-definicije.ts";
 import { NASTAVITVE, ZNANJE, jePodoknoId, kljucPodokna, naslednjePodokno, preberiPodokno, shraniPodokno, type DefinicijaPodoken } from "./podokna-definicije.ts";
 
+/** Zaslon Lina je razdeljen na vec datotek (lina-desk, lina-zapiski, lina-splet, lina-vaja): preizkus bere vse skupaj. */
+const deskVse = () => ["lina-desk", "lina-zapiski", "lina-splet", "lina-vaja"].map((n) => readFileSync(new URL(`../../components/${n}.tsx`, import.meta.url), "utf8")).join("\n");
+
 const beri = (pot: string) => readFileSync(new URL(pot, import.meta.url), "utf8");
 
 /** Najde telo `razdelki={{ ... }}` znotraj klica `<Podokna def={imeDef} ...>`. */
@@ -60,7 +63,7 @@ describe("naloga-podokna: izvorna koda in definicije", { concurrency: 1 }, () =>
   });
 
   it("(c) vsak id razdelka je v tabeli tocno enkrat (brez podvojitev) in obstaja kot id=\"...\" v lina-desk.tsx", () => {
-    const desk = beri("../../components/lina-desk.tsx");
+    const desk = deskVse();
     const vsiNast = NASTAVITVE.podokna.flatMap((p) => [...p.razdelki]);
     const vsiZn = ZNANJE.podokna.flatMap((p) => [...p.razdelki]);
     const vsi = [...vsiNast, ...vsiZn];
