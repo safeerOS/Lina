@@ -1408,3 +1408,64 @@ test("predaja: oddaja istega id, ki pride med čakanjem ustavitve na priklop, se
     await s.pospravi();
   }
 });
+
+// ------------------------------------------------------------------ dnevnik nalog na disku (lastnik 9. 12. 2026: »Da«)
+
+async function znovaZagnan(dir: string, iz: Izvajalec) {
+  const s = new AsistentStreznik({ root: dir, izvajalec: iz, dnevnik: () => {} });
+  const { vrata, odtis } = await s.zazeni();
+  const { cert } = await potrdiloAsistenta(dir);
+  await premor(5); // podpis telefona je novejsi od zagona
+  return { s, z: (metoda: string, pot: string, telo?: unknown) => zahteva(vrata, cert, odtis, metoda, pot, telo) };
+}
+
+test("dnevnik nalog: po ponovnem zagonu Line telefon dobi zamujene dogodke in konec; ista naloga in preklican id ne stečeta znova", async () => {
+  const s = await streznik({ krog: [ANA] });
+  const id = idNaloge();
+  const preklican = idNaloge();
+  let s2: Awaited<ReturnType<typeof znovaZagnan>> | undefined;
+  try {
+    assert.equal((await s.z("POST", `${POT}/naloga`, telefonNaloga(ANA, id, "dolga naloga"))).status, 202);
+    for (const b of ["korak 1", "korak 2", "korak 3"]) s.l.dogodek(id, { vrsta: "stanje", besedilo: b });
+    assert.equal((await s.z("GET", dogodkiUrl(ANA, id, "&od=0"))).telo.dogodki.length, 3);
+    assert.equal((await s.z("POST", `${POT}/ustavi`, ustaviNiz(ANA, preklican))).status, 202);
+    await premor(100);
+    await s.s.ustavi();
+    // izvajalec naloge po zagonu ne pozna (samostojna naloga ali izgubljen zapis)
+    const l2 = lazni();
+    s2 = await znovaZagnan(s.dir, l2.iz);
+    assert.equal((await s2.z("POST", `${POT}/naloga`, telefonNaloga(ANA, id, "dolga naloga"))).status, 409, "ista naloga se ne izvede znova");
+    assert.equal((await s2.z("POST", `${POT}/naloga`, telefonNaloga(ANA, preklican, "x"))).status, 409, "preklic pred nalogo velja tudi po zagonu");
+    assert.equal(l2.klici.filter((k) => k.kaj === "zacni").length, 0);
+    const po = await s2.z("GET", dogodkiUrl(ANA, id, "&od=1"));
+    assert.equal(po.status, 200, JSON.stringify(po.telo));
+    assert.deepEqual(po.telo.dogodki.map((d: { st: number }) => d.st), [2, 3, 4], "zamujena koraka iz dnevnika in konec");
+    assert.equal(po.telo.dogodki[2].vrsta, "izid");
+    assert.equal(po.telo.dogodki[2].ok, false, "prekinjena naloga ni uspeh");
+    assert.equal(po.telo.koncano, true);
+  } finally {
+    await s2?.s.ustavi();
+    await rm(s.dir, { recursive: true, force: true });
+  }
+});
+
+test("dnevnik nalog: končana naloga po zagonu vrne svoj izid brez priklopa v izvajalec; tuja naprava je ne bere", async () => {
+  const s = await streznik({ krog: [ANA, BOR] });
+  const id = idNaloge();
+  let s2: Awaited<ReturnType<typeof znovaZagnan>> | undefined;
+  try {
+    assert.equal((await s.z("POST", `${POT}/naloga`, telefonNaloga(ANA, id, "kratka"))).status, 202);
+    s.l.dogodek(id, { vrsta: "izid", ok: true, besedilo: "Koncano." });
+    await premor(100);
+    await s.s.ustavi();
+    let obnov = 0;
+    s2 = await znovaZagnan(s.dir, { ...lazni().iz, obnovi: async () => { obnov += 1; return true; } });
+    assert.equal((await s2.z("GET", dogodkiUrl(BOR, id, "&od=0"))).status, 404, "tuja naprava");
+    const po = await s2.z("GET", dogodkiUrl(ANA, id, "&od=0"));
+    assert.deepEqual(po.telo, { dogodki: [{ vrsta: "izid", ok: true, besedilo: "Koncano.", st: 1 }], koncano: true });
+    assert.equal(obnov, 0, "koncana naloga se ne priklaplja v izvajalec");
+  } finally {
+    await s2?.s.ustavi();
+    await rm(s.dir, { recursive: true, force: true });
+  }
+});

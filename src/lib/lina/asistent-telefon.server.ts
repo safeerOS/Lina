@@ -15,7 +15,7 @@
 import { oceniZModelom, ovijCilj } from "./cilj-naloge.server.ts";
 import { pogovorBrain } from "./keys.server.ts";
 import { randomBytes } from "node:crypto";
-import { lstat, rename } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { IzvajalecClaudeCode } from "./asistent.server.ts";
 import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
@@ -34,7 +34,7 @@ import { jeClanKroga, PRESKOK_PRIMERJAVE_ZA_CLANE } from "./clan-kroga.server.ts
 import { OglasMdns, type MoznostiOglasa } from "./mdns-oglas.server.ts";
 import { kodaQr, svgQr } from "./qr.ts";
 import { SKUPNO_KRAT, VarovalkaKode } from "./varovalka-kode.ts";
-import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { nastaviDodatekZaTelefon, opisStanjaDodatkov, stanjeDodatkovZaTelefon } from "./dodatki-telefon.server.ts";
 import { kanalSeznamN8n, kanalUstvariN8n, kanalZazeniN8n, telefonPotrdiN8n, telefonPredlogN8n, telefonStanjeN8n } from "./n8n.server.ts";
 import { apkZaTelefon, telefonPotrdi, telefonPredlog, telefonStanje } from "./gradnje-github.server.ts";
@@ -112,7 +112,7 @@ async function preberiInPopravi(root: string): Promise<{ n: unknown; popravljeno
   }
   if (!pokvarjena && glavna !== null) return { n: glavna, popravljeno: false };
   const kopija = await readJsonFile<unknown>(root, KOPIJA_NASTAVITEV).catch(() => null);
-  if (pokvarjena) await rename(path.join(root, NASTAVITVE_ASISTENTA), path.join(root, `${NASTAVITVE_ASISTENTA}.pokvarjen`)).catch(() => undefined);
+  if (pokvarjena) await zamenjajDatoteko(path.join(root, NASTAVITVE_ASISTENTA), path.join(root, `${NASTAVITVE_ASISTENTA}.pokvarjen`)).catch(() => undefined);
   if (jeObjekt(kopija)) {
     await writeJson(root, NASTAVITVE_ASISTENTA, kopija);
     return { n: kopija, popravljeno: true };

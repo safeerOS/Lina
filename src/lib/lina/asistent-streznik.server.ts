@@ -15,7 +15,7 @@
 import { obremenitevRacunalnika, type ObremenitevRacunalnika } from "./obremenitev.server.ts";
 import { createHash, generateKeyPairSync, randomBytes, sign, timingSafeEqual, X509Certificate, createPrivateKey } from "node:crypto";
 import { constants as fsKonstante } from "node:fs";
-import { chmod, lstat, mkdir, open, readFile, unlink, writeFile } from "node:fs/promises";
+import { appendFile, chmod, lstat, mkdir, open, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:https";
 import { constants as cryptoKonstante } from "node:crypto";
 import { TLSSocket, createSecureContext, type SecureContext } from "node:tls";
@@ -275,6 +275,10 @@ export const NAJVEC_GROB = 1000;
 /** CRR3-3: odlozena ustavitev (/ustavi je ze vrnil 202) se ob napaki ponovi na toliko ms (spremenljivo samo za preizkuse). */
 export const ponovitevUstavitve = { ms: 5_000 };
 export const NAJVEC_DOGODKOV = 200;
+/** Dnevnik nalog s telefona na disku (lastnik 9. 12. 2026): dogodki in sprejeti ali preklicani id prezivijo ponovni zagon Line. */
+export const MAPA_DNEVNIKA_NALOG = "asistent-naloge-telefona";
+/** Dnevnik naloge se pozabi po tem casu (kot naloga v pomnilniku). */
+export const ROK_DNEVNIKA_NALOG_MS = 24 * 3600_000;
 /** SR-8: telefon zavrne odgovor nad 64 KiB, zato Lina dogodke razdeli (z rezervo za ovojnico). */
 export const NAJVEC_ODGOVOR_DOGODKOV_B = 48 * 1024;
 /** Prvi dogodki, katerih skupna dolzina JSON ne presega [najvec] bajtov (vedno vsaj en, da telefon napreduje). */
@@ -358,6 +362,9 @@ type NalogaTelefona = {
   priklopNapaka?: boolean;
   /** CRR4-1: /ustavi je dobil 202 - naloga je za telefon ustavljena, /nadaljuj se zavrne (tudi ce je odlozena ustavitev opuscena). */
   ustavljena?: true;
+  /** Stevilo vrstic v dnevniku na disku; undefined = naloga se ni sprejeta (ne zapisuje se). */
+  vDnevniku?: number;
+  zapis?: Promise<void>;
 };
 
 /** Enkratna koda iz QR (128 bitov, base64url). */
@@ -508,6 +515,8 @@ export class AsistentStreznik {
   private readonly zacenja = new Map<string, { posiljatelj: string; ustavi: Dokaz | null; izid: Promise<void> }>();
   /** Naloga 25 N3b: posiljatelj + "\n" + id -> cas zapisa (vrstni red vstavljanja = od najstarejsega). */
   private readonly grob = new Map<string, number>();
+  private zapisGroba: Promise<void> = Promise.resolve();
+  private zadnjeCiscenjeDnevnikov = 0;
   private readonly videni = new Map<string, number>();
   private readonly neznani = new Map<string, number[]>();
   private readonly zahteve = new Map<string, number[]>();
@@ -663,7 +672,9 @@ export class AsistentStreznik {
     for (const t of this.oddaljeneVticnice) t.destroy();
     if (!s) return Promise.resolve();
     s.closeAllConnections?.();
-    return new Promise((ok) => s.close(() => ok()));
+    // zapisi dnevnika nalog se dokoncajo pred koncem (brez tega bi ustavitev prekinila zapis na disk)
+    const zapisi = [...[...this.naloge.values()].map((n) => n.zapis), this.zapisGroba];
+    return new Promise<void>((ok) => s.close(() => ok())).then(() => Promise.all(zapisi)).then(() => undefined);
   }
 
   private poslji(res: ServerResponse, status: number, telo: unknown): void {
@@ -859,6 +870,8 @@ export class AsistentStreznik {
     const ustavljeno = await ustavljenoVse(this.m.root);
     const dokaz = await this.preveri(posiljatelj, t, (c, e) => nizNaloge(id, posiljatelj as string, besedilo, c, e));
     if (ustavljeno) throw new Napaka(423, "ustavljeno", "Lastnik je ustavil vse (»Ustavi vse«); nadaljuje lahko samo na racunalniku.");
+    // po ponovnem zagonu: id, ki je ze bil sprejet ali preklican (dnevnik na disku), se ne izvede znova
+    if (!this.naloge.has(id) && !this.zacenja.has(id) && (await this.zeVDnevniku(id, posiljatelj as string))) throw new Napaka(409, "obstaja", "Naloga s tem id ze obstaja.");
     // priklop istega id še teče: počakaj izid (neuspel priklop ne sme dati 409 za nalogo, ki je ni)
     await this.naloge.get(id)?.priklop;
     // naloga 25 N4: od tu do rezervacije brez await - dve socasni oddaji istega id: ena izvedba, druga 409 »obstaja«
@@ -991,6 +1004,9 @@ export class AsistentStreznik {
       if (n?.samostojna) { this.koncajUstavljeno(id, n); n.ustavljena = true; }
       else await this.ustaviPozneje(id, rez.ustavi);
     }
+    // sprejeta naloga gre v dnevnik na disku, preden telefon dobi 202
+    const sprejeta = this.naloge.get(id);
+    if (sprejeta) await this.zacniDnevnik(id, sprejeta);
     return { status: 202, telo: { id } };
   }
 
@@ -1035,9 +1051,20 @@ export class AsistentStreznik {
     const predpona = `${posiljatelj}\n`;
     const svoji = [...this.grob.keys()].filter((k) => k.startsWith(predpona));
     // najprej izrine najstarejse iste naprave, tako da ena naprava ne izrine groba druge
-    for (const k of svoji.slice(0, Math.max(0, svoji.length - NAJVEC_GROB_NA_NAPRAVO + 1))) this.grob.delete(k);
-    while (this.grob.size >= NAJVEC_GROB) this.grob.delete(this.grob.keys().next().value as string);
+    const izrinjeni = svoji.slice(0, Math.max(0, svoji.length - NAJVEC_GROB_NA_NAPRAVO + 1));
+    for (const k of izrinjeni) this.grob.delete(k);
+    while (this.grob.size >= NAJVEC_GROB) {
+      const k = this.grob.keys().next().value as string;
+      izrinjeni.push(k);
+      this.grob.delete(k);
+    }
+    for (const k of izrinjeni) {
+      // izrinjen grob izgine tudi z diska (sicer bi po zagonu veljal dlje kot v pomnilniku)
+      const [p, i] = k.split("\n");
+      this.zapisGroba = this.zapisGroba.then(async () => { const z = await this.preberiDnevnik(i); if (z?.grob && z.posiljatelj === p) await unlink(this.potDnevnika(i)); }).catch(() => undefined);
+    }
     this.grob.set(kljuc, this.zdaj());
+    this.grobNaDisk(posiljatelj, id);
   }
 
   /**
@@ -1046,14 +1073,38 @@ export class AsistentStreznik {
    */
   private async priklopi(id: string, posiljatelj: string, od: number): Promise<NalogaTelefona | undefined> {
     const obnovi = this.m.izvajalec.obnovi?.bind(this.m.izvajalec);
-    if (!obnovi || this.zacenja.has(id) || this.vGrobu(posiljatelj, id)) return undefined;
+    if (this.zacenja.has(id) || this.vGrobu(posiljatelj, id)) return undefined;
     this.pocisti();
     // polna tabela ni »ni take naloge«: telefon poskusi znova, /ustavi id-ja ne zapiše v grob
     if (this.naloge.size + this.zacenja.size >= NAJVEC_NALOG) throw new Napaka(429, "prevec", "Prevec nalog hkrati.");
     const n: NalogaTelefona = { posiljatelj, dogodki: [], koncano: false, cas: this.zdaj(), odprte: new Map(), cakajo: new Set(), stOsnova: od };
     this.naloge.set(id, n);
     // napaka branja zapisov ni »ni take naloge«: 503 (telefon poskusi znova), brez groba
-    n.priklop = obnovi(id, posiljatelj, (d) => this.dogodek(id, d)).catch(() => { n.priklopNapaka = true; return false; });
+    n.priklop = (async () => {
+      const z0 = await this.preberiDnevnik(id);
+      // tuja naloga ali preklican id: ni priklopa
+      // grob druge naprave ne velja za to napravo (kot v pomnilniku: grob je po napravi)
+      const z = z0?.grob && z0.posiljatelj !== posiljatelj ? null : z0;
+      if (z && (z.grob || z.posiljatelj !== posiljatelj)) return false;
+      if (z) {
+        n.dogodki = z.dogodki;
+        n.vDnevniku = 1 + z.dogodki.length;
+        for (const d of z.dogodki) {
+          if (d.vrsta === "izid") n.koncano = true;
+          else if (d.vrsta === "stanje" && d.tip) n.koncano = false;
+        }
+        // koncana naloga: izid je v dnevniku, izvajalec je ne priklaplja (drugi izid bi bil podvojen)
+        if (n.koncano) return true;
+      }
+      if (obnovi && (await obnovi(id, posiljatelj, (d) => this.dogodek(id, d)))) {
+        if (!z) void this.zacniDnevnik(id, n);
+        return true;
+      }
+      if (!z) return false;
+      // naloga je bila sprejeta, a je ob ponovnem zagonu nihce vec ne vodi (samostojna naloga ali izgubljen zapis): telefon dobi jasen konec
+      this.dogodek(id, { vrsta: "izid", ok: false, besedilo: "Naloga se je ob ponovnem zagonu Line prekinila; stanje preveri na računalniku." });
+      return true;
+    })().catch(() => { n.priklopNapaka = true; return false; });
     const ok = await n.priklop;
     delete n.priklop;
     if (!ok && this.naloge.get(id) === n) this.naloge.delete(id);
@@ -1068,6 +1119,91 @@ export class AsistentStreznik {
     return undefined;
   }
 
+  private potDnevnika(id: string): string {
+    return path.join(this.m.root, MAPA_DNEVNIKA_NALOG, `${id}.jsonl`);
+  }
+
+  /** Vrstice v vrsti (ena naloga = ena veriga pisanj); napaka pisanja gre v dnevnik, naloga tece naprej. */
+  private vDnevnik(n: NalogaTelefona, delo: () => Promise<void>): Promise<void> {
+    n.zapis = (n.zapis ?? Promise.resolve()).then(delo).catch((e: unknown) => this.dnevnik(`dnevnik naloge: ${String((e as Error)?.message ?? e).slice(0, 200)}`));
+    return n.zapis;
+  }
+
+  /** Sprejeta naloga: glava (naprava) in dosedanji dogodki na disk; poznejsi dogodki se dopisujejo. */
+  private zacniDnevnik(id: string, n: NalogaTelefona): Promise<void> {
+    if (n.vDnevniku !== undefined) return n.zapis ?? Promise.resolve();
+    const vrstice = [JSON.stringify({ posiljatelj: n.posiljatelj, cas: this.zdaj() }), ...n.dogodki.map((d) => JSON.stringify(d))];
+    n.vDnevniku = vrstice.length;
+    const pot = this.potDnevnika(id);
+    return this.vDnevnik(n, async () => {
+      await mkdir(path.dirname(pot), { recursive: true, mode: 0o700 });
+      await writeFile(pot, vrstice.join("\n") + "\n", { mode: 0o600 });
+    });
+  }
+
+  private dopisiDnevnik(id: string, n: NalogaTelefona, d: DogodekTelefona): void {
+    if (n.vDnevniku === undefined) return;
+    n.vDnevniku += 1;
+    const pot = this.potDnevnika(id);
+    // dnevnik ne raste brez meje: ob dvakratni meji se prepise z zadnjimi dogodki iz pomnilnika
+    if (n.vDnevniku > 2 * NAJVEC_DOGODKOV) {
+      const vrstice = [JSON.stringify({ posiljatelj: n.posiljatelj, cas: this.zdaj() }), ...n.dogodki.map((x) => JSON.stringify(x))];
+      n.vDnevniku = vrstice.length;
+      void this.vDnevnik(n, async () => {
+        await writeFile(`${pot}.nov`, vrstice.join("\n") + "\n", { mode: 0o600 });
+        await zamenjajDatoteko(`${pot}.nov`, pot);
+      });
+      return;
+    }
+    void this.vDnevnik(n, () => appendFile(pot, JSON.stringify(d) + "\n", { mode: 0o600 }));
+  }
+
+  /** Preklic pred nalogo (grob) se zapise tudi na disk; po zagonu velja do ROK_GROBA_MS. */
+  private grobNaDisk(posiljatelj: string, id: string): void {
+    const pot = this.potDnevnika(id);
+    const vrstica = JSON.stringify({ posiljatelj, cas: this.zdaj(), grob: true }) + "\n";
+    this.zapisGroba = this.zapisGroba.then(async () => {
+      await mkdir(path.dirname(pot), { recursive: true, mode: 0o700 });
+      await writeFile(pot, vrstica, { mode: 0o600 });
+    }).catch(() => undefined);
+  }
+
+  /** Dnevnik naloge z diska; pokvarjene vrstice (npr. prekinjen zapis) se preskocijo. null = ga ni ali je neberljiv. */
+  private async preberiDnevnik(id: string): Promise<{ posiljatelj: string; cas: number; grob: boolean; dogodki: DogodekTelefona[] } | null> {
+    const besedilo = await readFile(this.potDnevnika(id), "utf8").catch(() => null);
+    if (besedilo === null) return null;
+    const vrstice = besedilo.split("\n").filter(Boolean).map((v) => { try { return JSON.parse(v) as Record<string, unknown>; } catch { return null; } });
+    const glava = vrstice[0];
+    if (!glava || typeof glava.posiljatelj !== "string" || typeof glava.cas !== "number") return null;
+    const dogodki = vrstice.slice(1)
+      .filter((d): d is DogodekTelefona & Record<string, unknown> => !!d && Number.isSafeInteger(d.st) && typeof d.vrsta === "string")
+      .sort((a, b) => a.st - b.st)
+      .filter((d, i, a) => i === 0 || a[i - 1].st !== d.st)
+      .slice(-NAJVEC_DOGODKOV);
+    return { posiljatelj: glava.posiljatelj, cas: glava.cas, grob: glava.grob === true, dogodki };
+  }
+
+  /** Ali id po dnevniku ze obstaja (sprejeta naloga) ali je preklican od te naprave v roku groba. */
+  private async zeVDnevniku(id: string, posiljatelj: string): Promise<boolean> {
+    const z = await this.preberiDnevnik(id);
+    if (!z) return false;
+    if (!z.grob) return true;
+    // grob iz tega zagona velja samo, ce je se v pomnilniku (izrinjen ali potekel ne velja, tudi ce ga brisanje z diska se ni doseglo)
+    if (z.cas >= this.zagnan) return this.vGrobu(posiljatelj, id);
+    return z.posiljatelj === posiljatelj && this.zdaj() - z.cas <= ROK_GROBA_MS;
+  }
+
+  /** Dnevniki, starejsi od ROK_DNEVNIKA_NALOG_MS, se izbrisejo (ob zagonu in najvec enkrat na uro). */
+  private async pocistiDnevnike(): Promise<void> {
+    const mapa = path.join(this.m.root, MAPA_DNEVNIKA_NALOG);
+    const t = Date.now();
+    for (const ime of await readdir(mapa).catch(() => [] as string[])) {
+      const pot = path.join(mapa, ime);
+      const s = await stat(pot).catch(() => null);
+      if (s && t - s.mtimeMs > ROK_DNEVNIKA_NALOG_MS) await unlink(pot).catch(() => undefined);
+    }
+  }
+
   private dogodek(id: string, d: Dogodek): void {
     const n = this.naloge.get(id);
     if (!n) return;
@@ -1080,8 +1216,11 @@ export class AsistentStreznik {
     // Claude Code je po koncu znova odgovoril (lastnik v terminalu): naloga je spet v teku, telefon jo spremlja naprej
     else if (d.vrsta === "stanje" && d.tip && n.koncano) { n.koncano = false; n.cas = this.zdaj(); }
     if (n.dogodki.length >= NAJVEC_DOGODKOV) n.dogodki.shift();
-    const st = (n.dogodki.at(-1)?.st ?? n.stOsnova ?? 0) + 1;
-    n.dogodki.push({ ...d, st } as DogodekTelefona);
+    // stOsnova: telefon je morda prebral vec, kot je ostalo v dnevniku - stevilke ne smejo pasti pod prebrane
+    const st = Math.max(n.dogodki.at(-1)?.st ?? 0, n.stOsnova ?? 0) + 1;
+    const dt = { ...d, st } as DogodekTelefona;
+    n.dogodki.push(dt);
+    this.dopisiDnevnik(id, n, dt);
     for (const c of n.cakajo) c();
     n.cakajo.clear();
   }
@@ -1900,5 +2039,6 @@ export class AsistentStreznik {
   private pocisti(): void {
     const t = this.zdaj();
     for (const [id, n] of this.naloge) if ((n.koncano && t - n.cas > 3600_000) || t - n.cas > 24 * 3600_000) this.naloge.delete(id);
+    if (t - this.zadnjeCiscenjeDnevnikov > 3600_000) { this.zadnjeCiscenjeDnevnikov = t; void this.pocistiDnevnike(); }
   }
 }
