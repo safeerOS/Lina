@@ -125,7 +125,7 @@ export function OmniRouteNamestitev({
       {stanje?.namescen && !stanje.vTeku ? (
         <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-ink)]">
           <span>{vstavi(t("omNamescen"), { razlicica: stanje.razlicica })}</span>
-          <button type="button" className={GUMB_OBROBA} disabled={busy} onClick={onOdstrani}>
+          <button type="button" className={`${GUMB_OBROBA} lina-gumb-nevaren`} disabled={busy} onClick={() => { if (typeof window === "undefined" || window.confirm(t("omOdstraniVprasanje"))) onOdstrani(); }}>
             {t("omOdstrani")}
           </button>
         </div>

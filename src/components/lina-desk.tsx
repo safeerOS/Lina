@@ -3797,13 +3797,14 @@ function OmnirouteNastavitve({ onError }: { onError: (sporocilo: string) => void
       {stanje?.povezan ? (
         <button
           type="button"
-          className="lina-gumb-majhen w-fit"
+          className="lina-gumb-majhen lina-gumb-nevaren w-fit"
           disabled={zaposlen}
-          onClick={() =>
+          onClick={() => {
+            if (typeof window !== "undefined" && !window.confirm(t("omPozabiVprasanje"))) return;
             void pozabiOmnirouteFn()
               .then(prevzemi)
-              .catch((c) => onError(fault(c)))
-          }
+              .catch((c) => onError(fault(c)));
+          }}
         >
           {t("omPozabi")}
         </button>
