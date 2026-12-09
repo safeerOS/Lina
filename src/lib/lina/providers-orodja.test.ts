@@ -509,7 +509,7 @@ describe("F1: callProviderZOrodji — Claude", () => {
     assert.equal(r.besedilo, "Odprem datoteko.");
     assert.equal(r.razlogKonca, "orodje");
     assert.deepEqual(r.klici, [{ id: "toolu_01", ime: "beri", argumenti: { pot: "src/main.ts" } }]);
-    assert.deepEqual(r.usage, { vhod: 300, izhod: 55, predpomnjeni: 180, zapisPredpomnilnika: 40 });
+    assert.deepEqual(r.usage, { vhod: 300 + 180 + 40, izhod: 55, predpomnjeni: 180, zapisPredpomnilnika: 40 });
 
     assert.equal(zajeto[0]!.url, "https://api.anthropic.com/v1/messages");
     assert.equal(zajeto[0]!.glave["x-api-key"], "sk-ant-test-kljuc");
@@ -687,7 +687,7 @@ describe("F1: varovala in belezenje porabe (callProvider in callProviderZOrodji)
 
     const posnetek = posnetekPorabe();
     assert.equal(posnetek.skupaj.klici, 5);
-    assert.equal(posnetek.skupaj.vhod, 100 + 200 + 150 + 70 + 300);
+    assert.equal(posnetek.skupaj.vhod, 100 + (200 + 60 + 15) + 150 + 70 + 300);
     assert.equal(posnetek.skupaj.izhod, 25 + 50 + 30 + 10 + 80);
     assert.equal(posnetek.skupaj.predpomnjeni, 40 + 60 + 20 + 0 + 100);
     assert.equal(posnetek.skupaj.zapisPredpomnilnika, 15);

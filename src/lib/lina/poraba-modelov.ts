@@ -97,11 +97,13 @@ export function razberiPorabo(json: unknown): PorabaZetonov | null {
     const m = json.usageMetadata;
     const vhod = nenegativnoCelo(m.promptTokenCount);
     const izhod = nenegativnoCelo(m.candidatesTokenCount);
+    // pregled 0.2.37 #7: zetoni razmisleka (Gemini 2.5+) so zaracunani kot izhod, v candidatesTokenCount pa jih ni
+    const razmislek = nenegativnoCelo(m.thoughtsTokenCount);
     const predpomnjeni = nenegativnoCelo(m.cachedContentTokenCount);
-    if (vhod === null && izhod === null && predpomnjeni === null) return null;
+    if (vhod === null && izhod === null && predpomnjeni === null && razmislek === null) return null;
     return {
       vhod: vhod ?? 0,
-      izhod: izhod ?? 0,
+      izhod: (izhod ?? 0) + (razmislek ?? 0),
       predpomnjeni: predpomnjeni ?? 0,
     };
   }
@@ -117,8 +119,11 @@ export function razberiPorabo(json: unknown): PorabaZetonov | null {
       nenegativnoCelo(u.cached_tokens);
     const zapis = nenegativnoCelo(u.cache_creation_input_tokens);
     if (vhod === null && izhod === null && predpomnjeni === null && zapis === null) return null;
+    // pregled 0.2.37 #7: Claude (input_tokens) predpomnjenih in zapisanih zetonov ne steje v input_tokens; OpenAI (prompt_tokens) jih ze
+    const claude = nenegativnoCelo(u.prompt_tokens) === null && nenegativnoCelo(u.input_tokens) !== null;
+    const dodatek = claude ? (nenegativnoCelo(u.cache_read_input_tokens) ?? 0) + (zapis ?? 0) : 0;
     return {
-      vhod: vhod ?? 0,
+      vhod: (vhod ?? 0) + dodatek,
       izhod: izhod ?? 0,
       predpomnjeni: predpomnjeni ?? 0,
       ...(zapis !== null && zapis > 0 ? { zapisPredpomnilnika: zapis } : {}),

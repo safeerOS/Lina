@@ -108,8 +108,12 @@ object TakeoverPolicy {
         if (raw.isEmpty()) return false
         if (raw in EMERGENCY) return true
         val stripped = raw.trimStart('0')
-        return stripped != raw && stripped in EMERGENCY
+        if (stripped != raw && stripped in EMERGENCY) return true
+        // pregled 0.2.37 #9: +386112 / 00386112 (klicna koda drzave pred kratko stevilko)
+        return stripped.startsWith(KODA_SI) && stripped.removePrefix(KODA_SI) in EMERGENCY
     }
+
+    private const val KODA_SI = "386"
 
     fun digits(value: String): String = value.filter(Char::isDigit)
 
