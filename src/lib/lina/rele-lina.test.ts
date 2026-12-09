@@ -712,3 +712,23 @@ test("predaja naloge: oddana doma, telefon gre ven (rele) - naloga tece naprej, 
     await rele.ustavi();
   }
 });
+
+test("S2: po zaporednih napakah releja Lina poskusi znova najkasneje vsako minuto (ne caka 5 min)", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lk-rele-s2-"));
+  try {
+    const kljuc = await kljucReleja(dir);
+    // zaprta vrata: vsaka povezava pade takoj
+    const agent = new AgentReleja({ kljuc, dovoljeni: async () => [], sprejmi: () => {}, povezava: { host: "127.0.0.1", port: 9, servername: "localhost", ca: "" }, dnevnik: () => {} });
+    const cakanja: number[] = [];
+    (agent as unknown as { premor: (ms: number) => Promise<void> }).premor = async (ms: number) => {
+      cakanja.push(ms);
+      if (cakanja.length >= 9) agent.ustavi();
+    };
+    agent.zazeni();
+    await caka(() => cakanja.length >= 9);
+    assert.ok(Math.max(...cakanja) <= 60_000, `premori: ${cakanja.join(",")}`);
+    assert.ok(cakanja.includes(60_000), "premor naraste do 1 min");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

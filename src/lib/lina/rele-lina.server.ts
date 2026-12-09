@@ -428,7 +428,8 @@ export class AgentReleja {
         this.stanje = "napaka";
         this.dnevnik(`rele: ${(e as Error).message.slice(0, 120)}; znova cez ${cakaj / 1000} s`);
         await this.premor(cakaj);
-        cakaj = Math.min(cakaj * 2, 300_000);
+        // S2 (pregled Global Linka): najvec 1 min - prej 5 min, Lina je bila po kratkem izpadu releja predolgo nedosegljiva
+        cakaj = Math.min(cakaj * 2, 60_000);
       }
     }
     this.stanje = "izklopljen";
