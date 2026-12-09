@@ -109,5 +109,9 @@
       "shortcutName": "Lina",
       "artifactName": "Lina-${version}-x64-namestitev.${ext}"
     }
+  },
+  "overrides": {
+    "minimatch@>=10.0.0 <11.0.10": "^11.0.10",
+    "tar@>=7.0.0 <8.0.2": "^8.1.0"
   }
 }
