@@ -39,6 +39,10 @@ const NAJVEC_DELOV = 1024;
 const ROK_ROKOVANJA_MS = 15_000;
 const UA = "SafeerLink/1.0";
 const KANAL = /^[0-9a-f]{32}$/;
+/** Id naprave (idIzKljuca: »n-« + 16 hex), kot ga rele poslje v »incoming«.from. */
+const ID_NAPRAVE = /^n-[0-9a-f]{16}$/;
+/** V3: ena naprava lahko hkrati zasede najvec toliko kanalov (od NAJVEC_KANALOV). */
+export const NAJVEC_KANALOV_NA_NAPRAVO = 4;
 export const ID_RELEJA = /^n-[0-9a-f]{16}$/;
 
 export type KljucReleja = { javni: string; id: string; podpisi: (d: Buffer) => string };
@@ -284,8 +288,8 @@ export type MoznostiAgenta = {
   kljuc: KljucReleja;
   /** Id-ji naprav, ki jih je lastnik seznanil z Lino (bere se ob vsaki objavi: umik velja ob naslednji objavi, zahteve pa takoj). */
   dovoljeni: () => Promise<string[]>;
-  /** Preda kanal strezniku (AsistentStreznik.sprejmiOddaljeno); false = zavrnjen. */
-  sprejmi: (d: Duplex) => boolean;
+  /** Preda kanal strezniku (AsistentStreznik.sprejmiOddaljeno); [od] = id naprave, ki jo je rele overil (from), ce ga rele poslje. false = zavrnjen. */
+  sprejmi: (d: Duplex, od?: string) => boolean;
   povezava?: MoznostiPovezave;
   dnevnik?: (s: string) => void;
   pingMs?: number;
@@ -299,6 +303,7 @@ export class AgentReleja {
   private ustavljen = true;
   private ws: WsPovezava | null = null;
   private kanali = 0;
+  private readonly naNapravo = new Map<string, number>();
   /** Pregled 0213 A12: sprejeti kanali, da jih ustavi() zapre (ne samo poslusalca). */
   private readonly odprtiKanali = new Set<{ destroy(): void }>();
   private budilka: (() => void) | null = null;
@@ -358,20 +363,37 @@ export class AgentReleja {
     });
   }
 
-  private kanal(kanal: string): void {
+  private kanal(kanal: string, from?: unknown): void {
     if (this.kanali >= NAJVEC_KANALOV) { this.dnevnik("prevec kanalov hkrati - kanal zavrnjen"); return; }
+    // V1/V3 (pregled Global Linka): rele pove, katera naprava je odprla kanal (podpisan klic /v1/connect). Neveljaven id ali naprava, ki ni
+    // seznanjena, ne dobi kanala; ena naprava ne zasede vseh mest. Star rele brez from: kot prej (vir »rele«).
+    const od = from === undefined ? undefined : typeof from === "string" && ID_NAPRAVE.test(from) ? from : null;
+    if (od === null) { this.dnevnik("kanal z neveljavnim id naprave - zavrnjen"); return; }
+    if (od !== undefined && (this.naNapravo.get(od) ?? 0) >= NAJVEC_KANALOV_NA_NAPRAVO) { this.dnevnik("prevec kanalov ene naprave - kanal zavrnjen"); return; }
     this.kanali++;
+    if (od !== undefined) this.naNapravo.set(od, (this.naNapravo.get(od) ?? 0) + 1);
     const pot = `/v1/accept?kanal=${kanal}`;
     let sproscen = false;
-    const sprosti = () => { if (!sproscen) { sproscen = true; this.kanali--; } };
-    odpriWs(pot, podpisaneGlave("GET", pot, Buffer.alloc(0), this.m.kljuc), this.m.povezava).then((ws) => {
-      ws.vticnica.once("close", sprosti);
-      if (this.ustavljen) { ws.zapri(); return; }
-      this.odprtiKanali.add(ws.vticnica);
-      ws.vticnica.once("close", () => this.odprtiKanali.delete(ws.vticnica));
-      const d = kotDuplex(ws);
-      if (!this.m.sprejmi(d)) d.destroy();
-    }, () => { sprosti(); this.dnevnik("kanala ni bilo mogoce odpreti"); });
+    const sprosti = () => {
+      if (sproscen) return;
+      sproscen = true;
+      this.kanali--;
+      if (od !== undefined) { const m = (this.naNapravo.get(od) ?? 1) - 1; if (m <= 0) this.naNapravo.delete(od); else this.naNapravo.set(od, m); }
+    };
+    const dovoljena = od === undefined ? Promise.resolve(true) : this.m.dovoljeni().then((d) => d.includes(od), () => false);
+    dovoljena
+      .then((ok) => {
+        if (!ok) throw new Error("naprava ni seznanjena");
+        return odpriWs(pot, podpisaneGlave("GET", pot, Buffer.alloc(0), this.m.kljuc), this.m.povezava);
+      })
+      .then((ws) => {
+        ws.vticnica.once("close", sprosti);
+        if (this.ustavljen) { ws.zapri(); return; }
+        this.odprtiKanali.add(ws.vticnica);
+        ws.vticnica.once("close", () => this.odprtiKanali.delete(ws.vticnica));
+        const d = kotDuplex(ws);
+        if (!this.m.sprejmi(d, od)) d.destroy();
+      }, (e: unknown) => { sprosti(); this.dnevnik(`kanala ni bilo mogoce odpreti: ${String((e as Error)?.message ?? e).slice(0, 80)}`); });
   }
 
   private async zanka(): Promise<void> {
@@ -396,8 +418,8 @@ export class AgentReleja {
             zadnji = Date.now();
             if (op !== 1 || p[0] !== 0x7b) return; // samo JSON; »pong« samo osvezi zadnji okvir
             try {
-              const s = JSON.parse(p.toString("utf8")) as { type?: unknown; kanal?: unknown };
-              if (s.type === "incoming" && typeof s.kanal === "string" && KANAL.test(s.kanal)) this.kanal(s.kanal);
+              const s = JSON.parse(p.toString("utf8")) as { type?: unknown; kanal?: unknown; from?: unknown };
+              if (s.type === "incoming" && typeof s.kanal === "string" && KANAL.test(s.kanal)) this.kanal(s.kanal, s.from);
             } catch { /* neveljavno sporocilo releja se zavrze */ }
           };
           const t = setInterval(() => {
@@ -428,7 +450,8 @@ export class AgentReleja {
         this.stanje = "napaka";
         this.dnevnik(`rele: ${(e as Error).message.slice(0, 120)}; znova cez ${cakaj / 1000} s`);
         await this.premor(cakaj);
-        cakaj = Math.min(cakaj * 2, 300_000);
+        // S2 (pregled Global Linka): najvec 1 min - prej 5 min, Lina je bila po kratkem izpadu releja predolgo nedosegljiva
+        cakaj = Math.min(cakaj * 2, 60_000);
       }
     }
     this.stanje = "izklopljen";

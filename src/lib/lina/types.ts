@@ -503,7 +503,9 @@ export const PRIPOROCENI_MODELI: Record<Exclude<BrainProvider, "custom">, readon
   claude: [DEFAULT_BRAIN_MODELS.claude, "claude-haiku-5-5", "claude-sonnet-5", "claude-opus-5-5"],
   grok: [DEFAULT_BRAIN_MODELS.grok, "grok-4.7", "grok-4.6"],
   // Imena OpenRouter niso preverjena v dokumentaciji: drugi kandidati pridejo samo iz seznama modelov (samodejni-model.server.ts).
-  openrouter: [DEFAULT_BRAIN_MODELS.openrouter],
+  // meta/muse-ember = Muse Ember 1.0 (placljiv; 1.1 je na OpenRouter samo brezplacen): na javnem seznamu 9. 12. 2026, orodja, 1M konteksta, ~25x cenejsi
+  // od gpt-4o; drugi, ker slovenscina pri klicih ni izmerjena (Artificial Analysis: ~24 % halucinacij) - NEPREVERJENO
+  openrouter: [DEFAULT_BRAIN_MODELS.openrouter, "meta/muse-ember"],
   // OmniRoute: »auto« je vedno prvi kandidat, ostali pridejo samo s seznama prehoda (samodejni-model.server.ts).
   omniroute: [DEFAULT_BRAIN_MODELS.omniroute],
   // NVIDIA: na javnem seznamu 7. 12. 2026; seznam vsebuje tudi modele, ki niso za pogovor, zato samo priporoceni.
@@ -564,6 +566,9 @@ export function jeTocnoBrezplacen(model: string): boolean {
  */
 export const PREDLOGI_BREZPLACNIH = [
   "google/gemma-4-31b-it:free",
+  // lastnik 9. 12. 2026: Muse Ember 1.1 (Meta) mu je vsec; na seznamu OpenRouter 9. 12. 2026 brezplacen, z orodji, 1M konteksta.
+  // Drugi, ne privzeti: brezplacen je le omejen cas (viri: do 15. 12. 2026), privzeti pa je tudi rezerva (keys.server.ts).
+  "meta/muse-ember-1.1:free",
   "nvidia/nemotron-3-ultra-550b-a55b:free",
   "inclusionai/ling-3.2-flash:free",
   "openrouter/free",

@@ -34,7 +34,7 @@ import { jeClanKroga, PRESKOK_PRIMERJAVE_ZA_CLANE } from "./clan-kroga.server.ts
 import { OglasMdns, type MoznostiOglasa } from "./mdns-oglas.server.ts";
 import { kodaQr, svgQr } from "./qr.ts";
 import { SKUPNO_KRAT, VarovalkaKode } from "./varovalka-kode.ts";
-import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { nastaviDodatekZaTelefon, opisStanjaDodatkov, stanjeDodatkovZaTelefon } from "./dodatki-telefon.server.ts";
 import { kanalSeznamN8n, kanalUstvariN8n, kanalZazeniN8n, telefonPotrdiN8n, telefonPredlogN8n, telefonStanjeN8n } from "./n8n.server.ts";
 import { apkZaTelefon, telefonPotrdi, telefonPredlog, telefonStanje } from "./gradnje-github.server.ts";
@@ -84,10 +84,50 @@ function cisteNastavitve(n: Partial<Nastavitve> | null): Nastavitve {
  * ocena izida je IZKLOPLJENA (pregled 0225 A-12, odlocitev vodje: fail-closed - izid Claude Code ne gre k ponudniku modela, ce
  * lastnikovega izklopa ni mogoce prebrati). Ostale nastavitve ostanejo varne privzete (telefon izklopljen).
  */
+/** Kopija zadnjega dobrega zapisa nastavitev (lastnik 9. 12. 2026: »Datoteka nastavitev ne sme biti pokvarjena, popravi jo«). */
+export const KOPIJA_NASTAVITEV = `${NASTAVITVE_ASISTENTA}.kopija`;
+
+const jeObjekt = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+
+/** Zapis nastavitev: glavna datoteka (atomsko), nato kopija zadnjega dobrega stanja. */
+async function zapisiNastavitve(root: string, n: Nastavitve): Promise<void> {
+  await writeJson(root, NASTAVITVE_ASISTENTA, n);
+  await writeJson(root, KOPIJA_NASTAVITEV, n).catch(() => undefined);
+}
+
+/**
+ * Pokvarjena ali manjkajoca glavna datoteka se popravi iz kopije; brez dobre kopije gre pokvarjena na stran (.pokvarjen) in se
+ * zapisejo varne privzete nastavitve, da datoteka ni vec pokvarjena. Vrne prebrano vsebino ali null (datoteke in kopije ni).
+ */
+async function preberiInPopravi(root: string): Promise<{ n: unknown; popravljeno: boolean }> {
+  let glavna: unknown;
+  let pokvarjena = false;
+  try {
+    glavna = await readJsonFile<unknown>(root, NASTAVITVE_ASISTENTA);
+    if (glavna !== null && !jeObjekt(glavna)) pokvarjena = true;
+    else if (glavna === null && (await lstat(path.join(root, NASTAVITVE_ASISTENTA)).then(() => true, () => false))) pokvarjena = true;
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    pokvarjena = true;
+  }
+  if (!pokvarjena && glavna !== null) return { n: glavna, popravljeno: false };
+  const kopija = await readJsonFile<unknown>(root, KOPIJA_NASTAVITEV).catch(() => null);
+  if (pokvarjena) await zamenjajDatoteko(path.join(root, NASTAVITVE_ASISTENTA), path.join(root, `${NASTAVITVE_ASISTENTA}.pokvarjen`)).catch(() => undefined);
+  if (jeObjekt(kopija)) {
+    await writeJson(root, NASTAVITVE_ASISTENTA, kopija);
+    return { n: kopija, popravljeno: true };
+  }
+  if (!pokvarjena) return { n: null, popravljeno: false };
+  // ni dobre kopije: varne privzete (kot doslej ob neberljivi datoteki), zapisane, da naslednje branje ni vec pokvarjeno
+  const varne = { ...cisteNastavitve(null), ocenaIzida: false, samodejniAgenti: false };
+  await zapisiNastavitve(root, varne);
+  return { n: varne, popravljeno: true };
+}
+
 async function preberiNastavitve(root: string, zaZapis = false): Promise<Nastavitve> {
   let n: unknown;
   try {
-    n = await readJsonFile<unknown>(root, NASTAVITVE_ASISTENTA);
+    n = (await preberiInPopravi(root)).n;
   } catch (e) {
     // pred zapisom napake branja ne prekrijemo s privzetimi, sicer bi prepisali lastnikove nastavitve
     if (zaZapis && (e as NodeJS.ErrnoException)?.code !== "ENOENT") throw e;
@@ -388,7 +428,7 @@ async function slediNaslovu(root: string, n: Nastavitve): Promise<Nastavitve> {
     const m = await preberiNastavitve(root);
     if (m.naslov !== n.naslov || !m.vklop) return m;
     const z = { ...m, naslov: nov };
-    await writeJson(root, NASTAVITVE_ASISTENTA, z satisfies Nastavitve);
+    await zapisiNastavitve(root, z satisfies Nastavitve);
     return z;
   });
 }
@@ -583,7 +623,8 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
           kljuc: kljucR,
           povezava: povezavaReleja,
           dovoljeni: async () => dovoljeniIzKanala((await preberiKanal(root)).dovoljene),
-          sprejmi: (d) => s.sprejmiOddaljeno(d, "rele"),
+          // V1/V3: vir je naprava, ki jo je overil rele (omejitve po napravi); star rele brez from ostane skupni »rele«
+          sprejmi: (d, od) => s.sprejmiOddaljeno(d, od ? `rele:${od}` : "rele"),
         }) : null;
         rele?.zazeni();
         stanje().tekoci = { streznik, izvajalec, osvezi, naslov, vrata, odtis, koda, varovalka, rele, globalLink: n.globalLink,
@@ -706,7 +747,7 @@ export async function shraniAsistenta(token: string | null, vnos: { vklop?: unkn
     const n = await preberiNastavitve(root, true);
     const vrata = vnos.vrata === undefined ? n.vrata : Number(vnos.vrata);
     if (!Number.isInteger(vrata) || vrata < 1024 || vrata > 65535) throw new Error("Vrata morajo biti celo stevilo od 1024 do 65535.");
-    await writeJson(root, NASTAVITVE_ASISTENTA, {
+    await zapisiNastavitve(root, {
       ...n, vklop: vnos.vklop === undefined ? n.vklop : vnos.vklop === true, naslov: typeof vnos.naslov === "string" ? vnos.naslov : n.naslov, vrata,
       ocenaIzida: typeof vnos.ocenaIzida === "boolean" ? vnos.ocenaIzida : n.ocenaIzida,
       globalLink: typeof vnos.globalLink === "boolean" ? vnos.globalLink : n.globalLink,
@@ -898,7 +939,7 @@ export async function odlociSeznanitev(token: string | null, koda: unknown, spre
     }
     await pripraviKanal([...[...k.dovoljene].map(([id, kljuc]) => ({ id, kljuc })).filter((x) => x.id !== p.naprava!.id), { id: p.naprava.id, kljuc: p.naprava.kljuc }], root);
     const n = await preberiNastavitve(root, true);
-    await writeJson(root, NASTAVITVE_ASISTENTA, { ...n, imena: { ...n.imena, [p.naprava.id]: p.naprava.ime } } satisfies Nastavitve);
+    await zapisiNastavitve(root, { ...n, imena: { ...n.imena, [p.naprava.id]: p.naprava.ime } } satisfies Nastavitve);
     // T1-S1: pot klicev (koda OpenLine) se izda SELE zdaj in jo dobi samo ta naprava (POST /seznani/klici s podpisom); napaka
     // OpenLine Dodaj ne ovira, lastnik dobi opozorilo
     const t = stanje().tekoci;
@@ -927,7 +968,7 @@ export async function odstraniNapravo(token: string | null, id: unknown, dir?: s
     const n = await preberiNastavitve(root, true);
     const imena = { ...n.imena };
     delete imena[id];
-    await writeJson(root, NASTAVITVE_ASISTENTA, { ...n, imena } satisfies Nastavitve);
+    await zapisiNastavitve(root, { ...n, imena } satisfies Nastavitve);
   });
   return stanjeAsistenta(token, root);
 }

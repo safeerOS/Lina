@@ -153,6 +153,13 @@ class GoogleZetonOsvezevalnik(
         dostopZa = novo ?: za ?: shramba.preberi()?.izpostavi()
     }
 
+    /**
+     * Nova prijava na telefonu: [predZapisom] (izpraznitev projekta) in zapis zetona tecejo pod zaklepom uskladitve kljucev, da izmenjava
+     * (SinhronKljucev, faza 3) med njima ne vpise prijave racunalnika cez svezo prijavo (slepi pregled delte c0f435e9, najdba 2).
+     * Vrstni red zaklepov kot v zeton(): primerek, nato zaklep uskladitve.
+     */
+    @Synchronized fun novaPrijava(z: GoogleOAuth.Zetona, predZapisom: () -> Unit) = synchronized(SinhronKljucev.zaklep) { predZapisom(); nastavi(z) }
+
     @Synchronized fun odjava() { dostop = null; dostopZa = null; pretece = 0; shramba.izbrisi() }
 
     fun prijavljen(): Boolean = shramba.preberi() != null

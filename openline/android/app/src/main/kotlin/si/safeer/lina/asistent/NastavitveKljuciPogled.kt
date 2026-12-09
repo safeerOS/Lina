@@ -225,8 +225,7 @@ class NastavitveKljuciPogled(
                 // med prijavo (omrezni klic, izbira projekta) nov zeton s starim projektom ni popolna prijava: brez projekta je mesto
                 // za uskladitev »neznano« in se ne objavi
                 val prejsnjiProjekt = googleShramba.projekt()
-                googleShramba.shraniProjekt(null)
-                google.nastavi(zetona)
+                google.novaPrijava(zetona) { googleShramba.shraniProjekt(null) }
                 // Naloga 93: rok prijave (ce ga Google pove) za opomnik vnaprej; preverba zdravja pobrise rdece stanje.
                 si.safeer.lina.shell.TajnicaZdravje.poPrijaviGoogle(a, zetona.osvezitveniPotecePoS)
                 poPrijaviGoogle(zetona.dostop, prenos, prejsnjiProjekt)

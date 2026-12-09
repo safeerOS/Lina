@@ -185,6 +185,27 @@ class OpenAiRealtimeOdjemalecTest {
     }
 
     @Test
+    fun `po preklicanem obratu ni dodatnega response create in napaka aktivnega odgovora ne gre v dnevnik`() {
+        // slepi pregled delte c0f435e9, najdba 3: klicatelj spregovori, strezniski VAD sam zacne odgovor
+        val f = Fabrika()
+        val dn = DnevnikKlicev(PomnilniskaShramba())
+        val odj = odjemalec(f, dn)
+        odj.pripraviKlic(); pocakaj { f.poslano.isNotEmpty() }
+        f.poslusalec!!.onText("""{"type":"session.updated"}""")
+        odj.nastaviIzhod { }
+        f.poslusalec!!.onText("""{"type":"response.output_audio.delta","delta":"${pcm24(480)}"}""")
+        f.poslusalec!!.onText("""{"type":"response.done"}""")
+        fun odgovori() = f.poslano.count { it.contains("\"response.create\"") }
+        val pred = odgovori()
+        f.poslusalec!!.onText("""{"type":"response.function_call_arguments.done","name":"shrani_sporocilo","call_id":"c1","arguments":"{}"}""")
+        f.poslusalec!!.onText("""{"type":"response.done","response":{"status":"cancelled"}}""")
+        assertEquals(pred, odgovori(), "preklican obrat: odgovor zacne strezniski VAD, ne mi")
+        f.poslusalec!!.onText("""{"type":"error","error":{"code":"conversation_already_has_active_response","message":"active response"}}""")
+        assertTrue(dn.seznamPoDatumu().none { it.povzetek.contains("OpenAI Realtime") }, "odvecni response.create ni napaka klica")
+        odj.konecKlica()
+    }
+
+    @Test
     fun `T2a in T2c - brez odziva modela v roku se klic prekine enkrat, zvocna pot po prekinitvi ga ne obudi`() {
         val f = Fabrika()
         val dn = DnevnikKlicev(PomnilniskaShramba())

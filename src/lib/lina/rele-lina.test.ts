@@ -15,7 +15,7 @@ import { Duplex } from "node:stream";
 import { test } from "node:test";
 import type { Dogodek, Izvajalec, Naloga } from "./asistent.server.ts";
 import { AsistentStreznik, POT, potrdiloAsistenta, ustvariPotrdilo } from "./asistent-streznik.server.ts";
-import { idIzKljuca, nizNaloge, nizOdgovoraVprasanja, nizStanja, nizStanjaVprasanj } from "./kanal-claude.ts";
+import { idIzKljuca, nizDogodkov, nizNaloge, nizOdgovoraVprasanja, nizStanja, nizStanjaVprasanj } from "./kanal-claude.ts";
 // samo konstante, ki obstajajo tudi na izvirniku: rdeci tek pade na trditvi, ne na uvozu
 import { NAJVEC_ZAVRNITEV_NA_MINUTO, type MoznostiStreznika } from "./asistent-streznik.server.ts";
 import { pripraviKanal } from "./kanal-claude.server.ts";
@@ -92,7 +92,7 @@ class StranReleja {
 type LazenRele = {
   vrata: number; cert: string; prisotnost: Map<string, string[]>; poslusalci: Map<string, StranReleja>; sprejeti: StranReleja[];
   /** false = rele ne preverja seznama allow (obramba v globino: streznik mora vseeno zavrniti). */
-  strog: boolean; zavrnjeni: number; ustavi: () => Promise<void>;
+  strog: boolean; zavrnjeni: number; /** star rele brez polja from v »incoming« */ brezOd?: boolean; ustavi: () => Promise<void>;
   /** naloga 87 (R1-8a): rele zavrne objavo prisotnosti (500). */
   pokvarjenaPrisotnost?: boolean;
 };
@@ -151,7 +151,7 @@ async function lazenRele(): Promise<LazenRele> {
       if (!p || (st.strog && !(prisotnost.get(cilj) ?? []).includes(id))) { st.zavrnjeni++; return odgovor(s, 403); }
       const odj = nadgradi(s, g, ostanek);
       cakajo.set(kanal, odj);
-      p.poslji(1, Buffer.from(JSON.stringify({ type: "incoming", kanal })));
+      p.poslji(1, Buffer.from(JSON.stringify({ type: "incoming", kanal, ...(st.brezOd ? {} : { from: id }) })));
       return;
     }
     if (u.pathname === "/v1/accept") {
@@ -190,7 +190,7 @@ function lazniIzvajalec() {
   return { iz, klici };
 }
 
-async function linaZRelejem(rele: LazenRele, o: { oddaljeno?: boolean; vprasanjaAgentov?: MoznostiStreznika["vprasanjaAgentov"] } = {}) {
+async function linaZRelejem(rele: LazenRele, o: { dovoljeni?: string[]; oddaljeno?: boolean; vprasanjaAgentov?: MoznostiStreznika["vprasanjaAgentov"] } = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-rele-"));
   await pripraviKanal([{ id: ANA.id, kljuc: ANA.kljuc }], dir);
   const l = lazniIzvajalec();
@@ -199,7 +199,7 @@ async function linaZRelejem(rele: LazenRele, o: { oddaljeno?: boolean; vprasanja
   const { odtis, vrata } = await s.zazeni();
   const { cert } = await potrdiloAsistenta(dir);
   const povezava: MoznostiPovezave = { host: "127.0.0.1", port: rele.vrata, servername: "localhost", ca: rele.cert };
-  const agent = new AgentReleja({ kljuc, dovoljeni: async () => [ANA.id], sprejmi: (d) => s.sprejmiOddaljeno(d, "rele"), povezava, dnevnik: () => {} });
+  const agent = new AgentReleja({ kljuc, dovoljeni: async () => [ANA.id, ...(o.dovoljeni ?? [])], sprejmi: (d, od) => s.sprejmiOddaljeno(d, od ? `rele:${od}` : "rele"), povezava, dnevnik: () => {} });
   agent.zazeni();
   await caka(() => agent.stanje === "povezan" && rele.poslusalci.has(kljuc.id));
   return {
@@ -308,6 +308,9 @@ test("naprava, ki ni seznanjena: rele jo zavrne po seznamu allow; tudi ce rele n
     await assert.rejects(prekoReleja(rele, lina, TUJEC, "GET", podpisanoStanje(TUJEC)));
     assert.ok(rele.zavrnjeni >= 1);
     rele.strog = false; // rele brez seznama allow: obramba v globino
+    // V1 (pregled Global Linka): rele pove, kdo je odprl kanal (from) - Lina kanala neseznanjene naprave sploh ne sprejme
+    await assert.rejects(prekoReleja(rele, lina, TUJEC, "GET", podpisanoStanje(TUJEC)), /ready|zaprt/);
+    rele.brezOd = true; // star rele brez from: kot prej, Lina zavrne nepodpisano in tuje
     assert.equal((await prekoReleja(rele, lina, TUJEC, "GET", podpisanoStanje(TUJEC))).status, 403);
     assert.equal((await prekoReleja(rele, lina, TUJEC, "POST", `${POT}/naloga`, podpisanaNaloga(TUJEC, "x"))).status, 403);
     assert.equal(lina.l.klici.length, 0);
@@ -643,5 +646,109 @@ test("naloga 87 (R1-8b): pokvarjen kljuc releja ne ustavi strežnika za domace o
     await ponastaviAsistenta();
     await rele.ustavi();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+
+// ------------------------------------------------------------------ predaja naloge LAN -> rele (lastnik 9. 12. 2026)
+
+function podpisaniDogodki(d: Naprava, id: string, od: number, caka = 0): string {
+  const cas = Date.now();
+  const e = enkratni();
+  const podpis = sign("sha256", Buffer.from(nizDogodkov(id, d.id, cas, e)), d.zasebni).toString("base64");
+  return `${POT}/dogodki?id=${encodeURIComponent(id)}&posiljatelj=${d.id}&cas=${cas}&enkratni=${e}&podpis=${encodeURIComponent(podpis)}&od=${od}&caka=${caka}`;
+}
+
+/** Telefon doma: neposredno TLS do Line na domacem naslovu s pripetim odtisom. */
+function prekoLan(lina: { vrata: number; cert: string; odtis: string }, metoda: string, pot: string, telo?: unknown): Promise<Odgovor> {
+  return new Promise((ok, ne) => {
+    const r = request({
+      host: "127.0.0.1", port: lina.vrata, method: metoda, path: pot, ca: lina.cert, servername: "localhost",
+      headers: telo === undefined ? {} : { "content-type": "application/json" },
+      checkServerIdentity: (_h, c) => (c.fingerprint256.replace(/:/g, "").toLowerCase() === lina.odtis ? undefined : new Error("odtis")),
+    }, (res) => {
+      const d: Buffer[] = [];
+      res.on("data", (x) => d.push(x));
+      res.on("end", () => { let j: unknown = Buffer.concat(d).toString("utf8"); try { j = JSON.parse(j as string); } catch { /* ni JSON */ } ok({ status: res.statusCode ?? 0, telo: j }); });
+    });
+    r.on("error", ne);
+    r.end(telo === undefined ? undefined : JSON.stringify(telo));
+  });
+}
+
+test("predaja naloge: oddana doma, telefon gre ven (rele) - naloga tece naprej, telefon dobi samo manjkajoce dogodke in izid, ponovna oddaja je 409", async () => {
+  const rele = await lazenRele();
+  const lina = await linaZRelejem(rele);
+  try {
+    let poslji: ((d: Dogodek) => void) | undefined;
+    lina.l.iz.zacni = async (n: Naloga, cb: (d: Dogodek) => void) => { lina.l.klici.push(n); poslji = cb; };
+    const n = podpisanaNaloga(ANA, "dolga naloga");
+    assert.equal((await prekoLan(lina, "POST", `${POT}/naloga`, n)).status, 202);
+    await caka(() => poslji !== undefined);
+    poslji!({ vrsta: "stanje", besedilo: "korak 1" });
+    poslji!({ vrsta: "stanje", besedilo: "korak 2" });
+    const doma = await prekoLan(lina, "GET", podpisaniDogodki(ANA, n.id, 0));
+    assert.equal(doma.status, 200, JSON.stringify(doma.telo));
+    assert.deepEqual(doma.telo.dogodki.map((d: { st: number }) => d.st), [1, 2]);
+    // dolgo poizvedovanje doma se zbudi takoj ob novem dogodku (ne caka 25 s)
+    const t0 = Date.now();
+    const cakanje = prekoLan(lina, "GET", podpisaniDogodki(ANA, n.id, 2, 25));
+    await premor(200);
+    poslji!({ vrsta: "stanje", besedilo: "korak 3" });
+    assert.deepEqual((await cakanje).telo.dogodki.map((d: { st: number }) => d.st), [3]);
+    assert.ok(Date.now() - t0 < 5000, "dogodek pride takoj, ne po izteku cakanja");
+    // telefon brez povezave: naloga na racunalniku tece naprej do konca
+    poslji!({ vrsta: "stanje", besedilo: "korak 4" });
+    poslji!({ vrsta: "izid", ok: true, besedilo: "Koncano." });
+    // telefon je zunaj doma: isti id, od zadnje prebrane stevilke, prek releja
+    const zunaj = await prekoReleja(rele, lina, ANA, "GET", podpisaniDogodki(ANA, n.id, 3));
+    assert.equal(zunaj.status, 200, JSON.stringify(zunaj.telo));
+    assert.deepEqual(zunaj.telo.dogodki.map((d: { st: number }) => d.st), [4, 5], "samo manjkajoci, brez podvojenih");
+    assert.equal(zunaj.telo.koncano, true);
+    // ponovna oddaja iste naloge (nov podpis, isti id) prek releja se ne izvede znova
+    const znova = { ...podpisanaNaloga(ANA, "dolga naloga"), id: n.id };
+    znova.podpis = sign("sha256", Buffer.from(nizNaloge(n.id, ANA.id, "dolga naloga", znova.cas, znova.enkratni)), ANA.zasebni).toString("base64");
+    assert.equal((await prekoReleja(rele, lina, ANA, "POST", `${POT}/naloga`, znova)).status, 409);
+    assert.equal(lina.l.klici.length, 1, "naloga se ni izvedla dvakrat");
+  } finally {
+    await lina.pospravi();
+    await rele.ustavi();
+  }
+});
+
+test("S2: po zaporednih napakah releja Lina poskusi znova najkasneje vsako minuto (ne caka 5 min)", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lk-rele-s2-"));
+  try {
+    const kljuc = await kljucReleja(dir);
+    // zaprta vrata: vsaka povezava pade takoj
+    const agent = new AgentReleja({ kljuc, dovoljeni: async () => [], sprejmi: () => false, povezava: { host: "127.0.0.1", port: 9, servername: "localhost", ca: "" }, dnevnik: () => {} });
+    const cakanja: number[] = [];
+    (agent as unknown as { premor: (ms: number) => Promise<void> }).premor = async (ms: number) => {
+      cakanja.push(ms);
+      if (cakanja.length >= 9) agent.ustavi();
+    };
+    agent.zazeni();
+    await caka(() => cakanja.length >= 9);
+    assert.ok(Math.max(...cakanja) <= 60_000, `premori: ${cakanja.join(",")}`);
+    assert.ok(cakanja.includes(60_000), "premor naraste do 1 min");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+
+test("V3: ena naprava s slabimi podpisi prek releja ne zapre poti drugi napravi (omejitve po napravi, ne za ves rele)", async () => {
+  const rele = await lazenRele();
+  const BOR = naprava();
+  const lina = await linaZRelejem(rele, { dovoljeni: [BOR.id] });
+  try {
+    const slabo = `${POT}/stanje?posiljatelj=${ANA.id}&cas=${Date.now()}&enkratni=${enkratni()}&podpis=AAAA`;
+    for (let i = 0; i < 5 * NAJVEC_ZAVRNITEV_NA_MINUTO; i++) await prekoReleja(rele, lina, ANA, "GET", slabo);
+    assert.equal((await prekoReleja(rele, lina, ANA, "GET", slabo)).status, 429, "napadalec je omejen");
+    const b = await prekoReleja(rele, lina, BOR, "GET", podpisanoStanje(BOR));
+    assert.notEqual(b.status, 429, "druga naprava ni zaprta");
+  } finally {
+    await lina.pospravi();
+    await rele.ustavi();
   }
 });
