@@ -1469,3 +1469,36 @@ test("dnevnik nalog: končana naloga po zagonu vrne svoj izid brez priklopa v iz
     await rm(s.dir, { recursive: true, force: true });
   }
 });
+
+test("dnevnik nalog: preklic druge naprave ne prepise dnevnika; ponarejen (nepodpisan) dnevnik ne velja", async () => {
+  const s = await streznik({ krog: [ANA, BOR] });
+  const id = idNaloge();
+  let s2: Awaited<ReturnType<typeof znovaZagnan>> | undefined;
+  try {
+    assert.equal((await s.z("POST", `${POT}/naloga`, telefonNaloga(ANA, id, "kratka"))).status, 202);
+    s.l.dogodek(id, { vrsta: "izid", ok: true, besedilo: "Koncano." });
+    await premor(100);
+    await s.s.ustavi();
+    s2 = await znovaZagnan(s.dir, lazni().iz);
+    assert.equal((await s2.z("POST", `${POT}/ustavi`, ustaviNiz(BOR, id))).status, 202);
+    await premor(100);
+    await s2.s.ustavi();
+    const l3 = lazni();
+    s2 = await znovaZagnan(s.dir, l3.iz);
+    const po = await s2.z("GET", dogodkiUrl(ANA, id, "&od=0"));
+    assert.equal(po.status, 200, JSON.stringify(po.telo));
+    assert.equal(po.telo.dogodki.at(-1).besedilo, "Koncano.");
+    assert.equal((await s2.z("POST", `${POT}/naloga`, telefonNaloga(ANA, id, "kratka"))).status, 409);
+    // ponarejen dnevnik (brez podpisa) za nov id: ni izida in ni 409
+    const lazen = idNaloge();
+    const { writeFile: pisi, mkdir: mapa } = await import("node:fs/promises");
+    await mapa(path.join(s.dir, "asistent-naloge-telefona"), { recursive: true });
+    await pisi(path.join(s.dir, "asistent-naloge-telefona", `${lazen}.jsonl`),
+      `${JSON.stringify({ posiljatelj: ANA.id, cas: Date.now() })}\n${JSON.stringify({ vrsta: "izid", ok: true, besedilo: "PONAREJENO", st: 1 })}\n`);
+    assert.equal((await s2.z("GET", dogodkiUrl(ANA, lazen, "&od=0"))).status, 404, "nepodpisan dnevnik ni naloga");
+    assert.equal((await s2.z("POST", `${POT}/naloga`, telefonNaloga(ANA, lazen, "x"))).status, 202, "nepodpisan dnevnik ne blokira");
+  } finally {
+    await s2?.s.ustavi();
+    await rm(s.dir, { recursive: true, force: true });
+  }
+});

@@ -516,6 +516,7 @@ export class AsistentStreznik {
   /** Naloga 25 N3b: posiljatelj + "\n" + id -> cas zapisa (vrstni red vstavljanja = od najstarejsega). */
   private readonly grob = new Map<string, number>();
   private zapisGroba: Promise<void> = Promise.resolve();
+  private readonly odprtiZapisi = new Set<Promise<void>>();
   private zadnjeCiscenjeDnevnikov = 0;
   private readonly videni = new Map<string, number>();
   private readonly neznani = new Map<string, number[]>();
@@ -673,7 +674,7 @@ export class AsistentStreznik {
     if (!s) return Promise.resolve();
     s.closeAllConnections?.();
     // zapisi dnevnika nalog se dokoncajo pred koncem (brez tega bi ustavitev prekinila zapis na disk)
-    const zapisi = [...[...this.naloge.values()].map((n) => n.zapis), this.zapisGroba];
+    const zapisi = [...this.odprtiZapisi, this.zapisGroba];
     return new Promise<void>((ok) => s.close(() => ok())).then(() => Promise.all(zapisi)).then(() => undefined);
   }
 
@@ -1061,7 +1062,7 @@ export class AsistentStreznik {
     for (const k of izrinjeni) {
       // izrinjen grob izgine tudi z diska (sicer bi po zagonu veljal dlje kot v pomnilniku)
       const [p, i] = k.split("\n");
-      this.zapisGroba = this.zapisGroba.then(async () => { const z = await this.preberiDnevnik(i); if (z?.grob && z.posiljatelj === p) await unlink(this.potDnevnika(i)); }).catch(() => undefined);
+      this.zapisGroba = this.zapisGroba.then(() => unlink(this.potGroba(p, i))).catch(() => undefined);
     }
     this.grob.set(kljuc, this.zdaj());
     this.grobNaDisk(posiljatelj, id);
@@ -1081,11 +1082,12 @@ export class AsistentStreznik {
     this.naloge.set(id, n);
     // napaka branja zapisov ni »ni take naloge«: 503 (telefon poskusi znova), brez groba
     n.priklop = (async () => {
-      const z0 = await this.preberiDnevnik(id);
-      // tuja naloga ali preklican id: ni priklopa
-      // grob druge naprave ne velja za to napravo (kot v pomnilniku: grob je po napravi)
-      const z = z0?.grob && z0.posiljatelj !== posiljatelj ? null : z0;
-      if (z && (z.grob || z.posiljatelj !== posiljatelj)) return false;
+      // preklican id te naprave (grob na disku v roku): ni priklopa
+      const g = await this.preberiDnevnik(id, posiljatelj);
+      if (g && this.zdaj() - g.cas <= ROK_GROBA_MS && (g.cas < this.zagnan || this.vGrobu(posiljatelj, id))) return false;
+      const z = await this.preberiDnevnik(id);
+      // tuja naloga: ni priklopa
+      if (z && z.posiljatelj !== posiljatelj) return false;
       if (z) {
         n.dogodki = z.dogodki;
         n.vDnevniku = 1 + z.dogodki.length;
@@ -1123,19 +1125,49 @@ export class AsistentStreznik {
     return path.join(this.m.root, MAPA_DNEVNIKA_NALOG, `${id}.jsonl`);
   }
 
+  /** Preklic pred nalogo: loceno po napravi (preklic ene naprave ne prepise dnevnika ali groba druge). */
+  private potGroba(posiljatelj: string, id: string): string {
+    return path.join(this.m.root, MAPA_DNEVNIKA_NALOG, `${id}.${posiljatelj}.grob`);
+  }
+
+  /** Vrstica dnevnika s podpisom (HMAC s kljucem celovitosti Line, kot zapisi orkestratorja); podpis veze tudi id naloge. */
+  private async podpisanaVrstica(id: string, x: object): Promise<string> {
+    const { podpisStanja } = await import("./orkestrator.server.ts");
+    return JSON.stringify({ ...x, podpis: await podpisStanja(this.m.root, { ...x, id }, "naloge-telefona") });
+  }
+
+  private async preverjenaVrstica(id: string, v: string): Promise<Record<string, unknown> | null> {
+    try {
+      const x = JSON.parse(v) as Record<string, unknown>;
+      if (!x || typeof x !== "object" || typeof x.podpis !== "string") return null;
+      const { podpis, ...brez } = x;
+      const { podpisStanja } = await import("./orkestrator.server.ts");
+      const pricakovan = Buffer.from(await podpisStanja(this.m.root, { ...brez, id }, "naloge-telefona"));
+      const dan = Buffer.from(podpis as string);
+      return dan.length === pricakovan.length && timingSafeEqual(dan, pricakovan) ? brez : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Vrstice v vrsti (ena naloga = ena veriga pisanj); napaka pisanja gre v dnevnik, naloga tece naprej. */
   private vDnevnik(n: NalogaTelefona, delo: () => Promise<void>): Promise<void> {
-    n.zapis = (n.zapis ?? Promise.resolve()).then(delo).catch((e: unknown) => this.dnevnik(`dnevnik naloge: ${String((e as Error)?.message ?? e).slice(0, 200)}`));
-    return n.zapis;
+    const z = (n.zapis ?? Promise.resolve()).then(delo).catch((e: unknown) => this.dnevnik(`dnevnik naloge: ${String((e as Error)?.message ?? e).slice(0, 200)}`));
+    n.zapis = z;
+    // ustavitev pocaka tudi zapise nalog, ki so ze odstranjene iz pomnilnika
+    this.odprtiZapisi.add(z);
+    void z.then(() => this.odprtiZapisi.delete(z));
+    return z;
   }
 
   /** Sprejeta naloga: glava (naprava) in dosedanji dogodki na disk; poznejsi dogodki se dopisujejo. */
   private zacniDnevnik(id: string, n: NalogaTelefona): Promise<void> {
     if (n.vDnevniku !== undefined) return n.zapis ?? Promise.resolve();
-    const vrstice = [JSON.stringify({ posiljatelj: n.posiljatelj, cas: this.zdaj() }), ...n.dogodki.map((d) => JSON.stringify(d))];
-    n.vDnevniku = vrstice.length;
+    const zapisi = [{ posiljatelj: n.posiljatelj, cas: this.zdaj() }, ...n.dogodki];
+    n.vDnevniku = zapisi.length;
     const pot = this.potDnevnika(id);
     return this.vDnevnik(n, async () => {
+      const vrstice = await Promise.all(zapisi.map((x) => this.podpisanaVrstica(id, x)));
       await mkdir(path.dirname(pot), { recursive: true, mode: 0o700 });
       await writeFile(pot, vrstice.join("\n") + "\n", { mode: 0o600 });
     });
@@ -1147,34 +1179,38 @@ export class AsistentStreznik {
     const pot = this.potDnevnika(id);
     // dnevnik ne raste brez meje: ob dvakratni meji se prepise z zadnjimi dogodki iz pomnilnika
     if (n.vDnevniku > 2 * NAJVEC_DOGODKOV) {
-      const vrstice = [JSON.stringify({ posiljatelj: n.posiljatelj, cas: this.zdaj() }), ...n.dogodki.map((x) => JSON.stringify(x))];
-      n.vDnevniku = vrstice.length;
+      const zapisi = [{ posiljatelj: n.posiljatelj, cas: this.zdaj() }, ...n.dogodki];
+      n.vDnevniku = zapisi.length;
       void this.vDnevnik(n, async () => {
+        const vrstice = await Promise.all(zapisi.map((x) => this.podpisanaVrstica(id, x)));
         await writeFile(`${pot}.nov`, vrstice.join("\n") + "\n", { mode: 0o600 });
         await zamenjajDatoteko(`${pot}.nov`, pot);
       });
       return;
     }
-    void this.vDnevnik(n, () => appendFile(pot, JSON.stringify(d) + "\n", { mode: 0o600 }));
+    void this.vDnevnik(n, async () => appendFile(pot, (await this.podpisanaVrstica(id, d)) + "\n", { mode: 0o600 }));
   }
 
   /** Preklic pred nalogo (grob) se zapise tudi na disk; po zagonu velja do ROK_GROBA_MS. */
   private grobNaDisk(posiljatelj: string, id: string): void {
-    const pot = this.potDnevnika(id);
-    const vrstica = JSON.stringify({ posiljatelj, cas: this.zdaj(), grob: true }) + "\n";
+    const pot = this.potGroba(posiljatelj, id);
+    const glava = { posiljatelj, cas: this.zdaj(), grob: true };
     this.zapisGroba = this.zapisGroba.then(async () => {
+      const vrstica = await this.podpisanaVrstica(id, glava);
       await mkdir(path.dirname(pot), { recursive: true, mode: 0o700 });
-      await writeFile(pot, vrstica, { mode: 0o600 });
+      await writeFile(pot, vrstica + "\n", { mode: 0o600 });
     }).catch(() => undefined);
   }
 
   /** Dnevnik naloge z diska; pokvarjene vrstice (npr. prekinjen zapis) se preskocijo. null = ga ni ali je neberljiv. */
-  private async preberiDnevnik(id: string): Promise<{ posiljatelj: string; cas: number; grob: boolean; dogodki: DogodekTelefona[] } | null> {
-    const besedilo = await readFile(this.potDnevnika(id), "utf8").catch(() => null);
+  private async preberiDnevnik(id: string, grobOd?: string): Promise<{ posiljatelj: string; cas: number; grob: boolean; dogodki: DogodekTelefona[] } | null> {
+    const besedilo = await readFile(grobOd ? this.potGroba(grobOd, id) : this.potDnevnika(id), "utf8").catch(() => null);
     if (besedilo === null) return null;
-    const vrstice = besedilo.split("\n").filter(Boolean).map((v) => { try { return JSON.parse(v) as Record<string, unknown>; } catch { return null; } });
+    // nepodpisana ali spremenjena vrstica se zavrze (ponarejen zapis ne da izida, ne 409)
+    const vrstice = await Promise.all(besedilo.split("\n").filter(Boolean).map((v) => this.preverjenaVrstica(id, v)));
     const glava = vrstice[0];
-    if (!glava || typeof glava.posiljatelj !== "string" || typeof glava.cas !== "number") return null;
+    if (!glava || typeof glava.posiljatelj !== "string" || typeof glava.cas !== "number" || (glava.grob === true) !== (grobOd !== undefined)) return null;
+    if (grobOd !== undefined && glava.posiljatelj !== grobOd) return null;
     const dogodki = vrstice.slice(1)
       .filter((d): d is DogodekTelefona & Record<string, unknown> => !!d && Number.isSafeInteger(d.st) && typeof d.vrsta === "string")
       .sort((a, b) => a.st - b.st)
@@ -1185,9 +1221,9 @@ export class AsistentStreznik {
 
   /** Ali id po dnevniku ze obstaja (sprejeta naloga) ali je preklican od te naprave v roku groba. */
   private async zeVDnevniku(id: string, posiljatelj: string): Promise<boolean> {
-    const z = await this.preberiDnevnik(id);
+    if (await this.preberiDnevnik(id)) return true;
+    const z = await this.preberiDnevnik(id, posiljatelj);
     if (!z) return false;
-    if (!z.grob) return true;
     // grob iz tega zagona velja samo, ce je se v pomnilniku (izrinjen ali potekel ne velja, tudi ce ga brisanje z diska se ni doseglo)
     if (z.cas >= this.zagnan) return this.vGrobu(posiljatelj, id);
     return z.posiljatelj === posiljatelj && this.zdaj() - z.cas <= ROK_GROBA_MS;
