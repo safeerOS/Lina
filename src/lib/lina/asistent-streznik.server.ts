@@ -309,7 +309,7 @@ export const ROK_ROKOVANJA_MS = 5_000;
 export const NAJVEC_ZAHTEV_NA_MINUTO = 120;
 export const NAJVEC_ZAVRNITEV_NA_MINUTO = 20;
 /**
- * Pregled 0213 A2: rele ne pove, katera naprava je odprla kanal, zato zgornji meji veljata po KANALU (en kanal s slabimi podpisi ne
+ * Pregled 0213 A2 (+ V3, 9. 12. 2026: rele, ki poslje from, da vir »rele:<naprava>« - meje so potem po napravi): zgornji meji veljata po KANALU (en kanal s slabimi podpisi ne
  * zapre poti drugim), vsi kanali istega transporta skupaj pa imajo visjo skupno mejo (menjava kanalov ne obide T1-N6).
  */
 export const NAJVEC_ZAHTEV_ODDALJENO_SKUPAJ = 5 * NAJVEC_ZAHTEV_NA_MINUTO;

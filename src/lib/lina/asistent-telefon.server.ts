@@ -623,7 +623,8 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
           kljuc: kljucR,
           povezava: povezavaReleja,
           dovoljeni: async () => dovoljeniIzKanala((await preberiKanal(root)).dovoljene),
-          sprejmi: (d) => s.sprejmiOddaljeno(d, "rele"),
+          // V1/V3: vir je naprava, ki jo je overil rele (omejitve po napravi); star rele brez from ostane skupni »rele«
+          sprejmi: (d, od) => s.sprejmiOddaljeno(d, od ? `rele:${od}` : "rele"),
         }) : null;
         rele?.zazeni();
         stanje().tekoci = { streznik, izvajalec, osvezi, naslov, vrata, odtis, koda, varovalka, rele, globalLink: n.globalLink,
