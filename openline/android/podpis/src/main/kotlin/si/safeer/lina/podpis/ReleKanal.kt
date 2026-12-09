@@ -143,12 +143,24 @@ class ReleKanal(
 
     companion object {
         /** TLS do releja: sistemska korenska potrdila in preverba imena gostitelja (endpointIdentification HTTPS). */
-        fun tlsDoReleja(): Socket {
+        fun tlsDoReleja(): Socket = tlsDoReleja(ReleProtokol.GOSTITELJ, 443)
+
+        /**
+         * S3 (pregled Global Linka): rok velja tudi za rokovanje TLS - prej je zaustavljen streznik (brez odgovora na ClientHello)
+         * drzal nit in eno mesto v ReleVrata v nedogled. Po rokovanju odpri() nastavi svoj rok, po »ready« brez roka.
+         */
+        fun tlsDoReleja(gostitelj: String, vrata: Int, rokMs: Int = 10_000): Socket {
             val s = SSLSocketFactory.getDefault().createSocket() as SSLSocket
-            s.sslParameters = s.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS"; serverNames = listOf(javax.net.ssl.SNIHostName(ReleProtokol.GOSTITELJ)) }
-            s.connect(InetSocketAddress(ReleProtokol.GOSTITELJ, 443), 10_000)
-            s.startHandshake()
-            return s
+            try {
+                s.sslParameters = s.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS"; serverNames = listOf(javax.net.ssl.SNIHostName(ReleProtokol.GOSTITELJ)) }
+                s.connect(InetSocketAddress(gostitelj, vrata), rokMs)
+                s.soTimeout = rokMs
+                s.startHandshake()
+                return s
+            } catch (e: Exception) {
+                runCatching { s.close() }
+                throw e
+            }
         }
     }
 }
