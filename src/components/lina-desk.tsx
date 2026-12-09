@@ -740,7 +740,7 @@ export function LinaDesk({
           )}
         </section>
       ) : null}
-      {tab === "zapiski" ? <ZapiskiPanel onError={setError} /> : null}
+      {tab === "zapiski" ? <ZapiskiPanel onError={setError} naKlic={() => setTab("klic")} /> : null}
       {tab === "telefon" ? (
         // naloga 16: zaslon ima sam dva stolpca (levo nastavitve, desno QR, koda in vnos kode), zato ni ozke kartice
         <PoveziTelefon onError={setError} />

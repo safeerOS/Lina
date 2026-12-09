@@ -3,7 +3,7 @@ import { kopirajBesedilo } from "@/lib/lina/odlozisca.ts";
 import { useEffect, useRef, useState } from "react";
 import { t } from "@/lib/lina/besedila.ts";
 import { casKlica } from "@/lib/lina/ui-videz.ts";
-import { FOKUS, GUMB, GUMB_OBROBA, OZNAKA_POLJA, POLJE, Razdelek, StanjeNalaganja, StanjeNapaka } from "@/components/ui-lina.tsx";
+import { FOKUS, GUMB, GUMB_OBROBA, OZNAKA_POLJA, POLJE, Razdelek, StanjeNalaganja, StanjeNapaka, StanjePrazno } from "@/components/ui-lina.tsx";
 import { NujnoOznaka } from "@/components/nujno-oznaka.tsx";
 import { pogledMapeZapiskovFn, izberiMapoZapiskovFn, odpriMapoZapiskovFn, seznamZapiskovFn, preberiZapisekFn, preberiPosnetekFn, zdruziZapiskeFn, povzetekKlicateljaFn } from "@/lib/lina/functions.ts";
 import type { MapaZapiskov, Zapisek, ZapisekVsebina } from "@/lib/lina/zapiski.ts";
@@ -13,7 +13,7 @@ function casZapiska(iso: string): string {
 }
 
 /** Oddelek »Zapiski«: seznam po casu, izbira vec zapiskov, Zdruzi in »Odpri« v vrstici vsakega zapiska. */
-export function ZapiskiPanel({ onError }: { onError: (message: string) => void }) {
+export function ZapiskiPanel({ onError, naKlic }: { onError: (message: string) => void; naKlic?: () => void }) {
   const [seznam, setSeznam] = useState<Zapisek[] | null>(null);
   const [izbrani, setIzbrani] = useState<string[]>([]);
   const [odstrani, setOdstrani] = useState(false);
@@ -116,7 +116,13 @@ export function ZapiskiPanel({ onError }: { onError: (message: string) => void }
           </button>
         </div>
         {seznam === null ? <p className="text-sm">{t("zapiskiNalaganje")}</p> : null}
-        {seznam?.length === 0 ? <p className="text-sm">{t("zapiskiPrazno")}</p> : null}
+        {seznam?.length === 0 ? (
+          <StanjePrazno
+            naslov={t("zapiskiTab")}
+            opis={t("zapiskiPrazno")}
+            dejanje={naKlic ? { oznaka: t("zapiskiPrazenGumb"), onClick: naKlic } : undefined}
+          />
+        ) : null}
         {seznam && seznam.length > 0 ? (
           <ul className="grid gap-2" aria-label={t("zapiskiSeznam")}>
             {seznam.map((z) => (
