@@ -38,3 +38,12 @@ test("A3: prejsnji povzetek gre v vhod povzemanja tudi pri dolgem izpadlem pogov
   assert.match(vhod, /STARI-POVZETEK obljuba do petka\./);
   assert.ok(vhod.length <= 6000);
 });
+
+test("A3: vsa izpadla sporocila od zadnjega povzetka gredo v povzetek, tudi ce jih je vec kot 40", async () => {
+  const root = await mapa();
+  const kratko = (i: number): SporociloAsistenta => ({ vloga: i % 2 ? "lina" : "lastnik", besedilo: `obrat-${i} dogovor`, cas: new Date(Date.UTC(2026, 11, 9, 8, 0, i * 10)).toISOString() });
+  let vhod = "";
+  const klic = async (c: { text: string }) => { vhod = c.text; return { ok: true, text: "Povzetek." }; };
+  await posodobiPovzetek(root, Array.from({ length: 120 }, (_, i) => kratko(i)), { provider: "gemini", model: "m", key: "SKRIVNOST-KLJUC" }, klic);
+  for (const i of [0, 39, 60]) assert.match(vhod, new RegExp(`obrat-${i} `), `obrat-${i}`);
+});

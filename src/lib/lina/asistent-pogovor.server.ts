@@ -217,13 +217,20 @@ export async function posodobiPovzetek(root: string, zgodovina: SporociloAsisten
     // Okno pri NAJDALJSEM novem sporocilu (N10): obrati, ki ob dolgem sporocilu izpadejo, morajo biti ze v povzetku.
     const vKontekstu = zgodovinaVMeji(zgodovina, "x".repeat(MEJA_BESEDILA), MEJA_VHODA, MEJA_POVZETKA + 80).length;
     // Odgovori na priponke (vsebina datoteke) ne gredo v trajni povzetek (S2).
-    const izpadli = zgodovina.slice(0, zgodovina.length - vKontekstu).slice(-40).filter((s) => !jePodatek(s));
-    if (!izpadli.length) return;
+    const vsiIzpadli = zgodovina.slice(0, zgodovina.length - vKontekstu).filter((s) => !jePodatek(s));
+    if (!vsiIzpadli.length) return;
     const star = await readJsonFile<Povzetek>(root, DATOTEKA_POVZETKA).catch(() => null);
-    if (star?.do === izpadli.at(-1)!.cas) return;
+    if (star?.do === vsiIzpadli.at(-1)!.cas) return;
+    // pregled racunalnika A3 (lastnik 9. 12. 2026): vsa sporocila od zadnjega povzetka naprej, ne samo zadnjih 40 - sicer so
+    // vmesna izpadla brez povzetka in jih rez pri MEJA_SPOROCIL nato trajno odstrani. Brez sidra (odrezano) = vsa izpadla.
+    const sidro = star?.do ? vsiIzpadli.map((x) => x.cas).lastIndexOf(star.do) : -1;
+    const izpadli = vsiIzpadli.slice(sidro + 1);
     // pregled racunalnika A3: rez z zacetka je odrezal prav prejsnji povzetek; ta ostane cel, reze se samo starejsi pogovor
     const glava = `${star?.besedilo ? `PREJŠNJI POVZETEK:\n${star.besedilo}\n\n` : ""}STAREJŠI POGOVOR:\n`;
-    const vir = glava + izpadli.map(vrsticaZgodovine).join("").slice(-Math.max(0, 6000 - glava.length));
+    // vsako sporocilo dobi enak delez prostora (zacetek ostane), da nobeno ne izpade v celoti
+    const prostor = Math.max(0, 6000 - glava.length);
+    const delez = Math.max(60, Math.floor(prostor / izpadli.length));
+    const vir = glava + izpadli.map((x) => { const v = vrsticaZgodovine(x); return v.length > delez ? `${v.slice(0, delez - 2)}…\n` : v; }).join("").slice(-prostor);
     const r = await klic({
       ...brain,
       text: hideSecret(vir, brain.key),
