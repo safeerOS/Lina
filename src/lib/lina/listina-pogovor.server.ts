@@ -1,0 +1,63 @@
+/**
+ * Lastnik 9. 12. 2026: nalogo, dano v pogovoru, potrdi v ISTEM pogovoru (»da« / »ne«), ne samo z gumbom v zavihku Računalnik.
+ * Vezava je zapis programa (projekt, zgostitev listine, čas Linine ponudbe), nikoli besedilo modela: »da« velja samo kot odgovor na
+ * zadnje Linino sporočilo, ki je ta ponudba, in samo v roku. Vmes drugo sporočilo (drug predlog) = ni ugibanja, zapis se zavrže.
+ */
+import { unlink } from "node:fs/promises";
+import path from "node:path";
+import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+
+export const CAKAJOCA_LISTINA = "cakajoca-listina.json";
+export const ROK_LISTINE_V_POGOVORU_MS = 30 * 60_000;
+const ID_PROJEKTA = /^p-[0-9a-f]{16}$/;
+
+export type CakajocaListina = { projekt: string; zgostitev: string; linaCas: string };
+
+export async function zapomniListino(root: string, z: CakajocaListina): Promise<void> {
+  await writeJson(root, CAKAJOCA_LISTINA, z);
+}
+
+async function pozabi(root: string): Promise<void> {
+  await unlink(path.join(resolveDataDir(root), CAKAJOCA_LISTINA)).catch(() => undefined);
+}
+
+function veljaven(x: unknown): x is CakajocaListina {
+  const z = x as Partial<CakajocaListina> | null;
+  return !!z && typeof z.projekt === "string" && ID_PROJEKTA.test(z.projekt) && typeof z.zgostitev === "string" && z.zgostitev.length > 0
+    && typeof z.linaCas === "string" && Number.isFinite(Date.parse(z.linaCas));
+}
+
+/**
+ * `odlocitev`: lastnikov kratek odgovor (»da« / »ne«) ali null. `zadnjiLininCas`: čas zadnjega Lininega sporočila v pogovoru.
+ * `izvedi`: ukaz orkestratorja (projekt-potrdi / projekt-zavrni), ista vrata kot gumb na kartici. null = to ni odgovor na listino.
+ */
+export async function obdelajListinoVPogovoru(
+  root: string,
+  odlocitev: "da" | "ne" | null,
+  zadnjiLininCas: string | undefined,
+  izvedi: (ukaz: Record<string, unknown>) => Promise<unknown>,
+  o: { en?: boolean; zdaj?: number } = {},
+): Promise<string | null> {
+  const z = await readJsonFile<unknown>(root, CAKAJOCA_LISTINA).catch(() => null);
+  if (z === null) return null;
+  if (!veljaven(z)) { await pozabi(root); return null; }
+  const zdaj = o.zdaj ?? Date.now();
+  // ponudba ni več zadnje Linino sporočilo ali je prestara: »da« ne velja zanjo (gumb na kartici ostane)
+  if (z.linaCas !== zadnjiLininCas || zdaj - Date.parse(z.linaCas) > ROK_LISTINE_V_POGOVORU_MS) { await pozabi(root); return null; }
+  if (odlocitev === null) return null;
+  await pozabi(root);
+  const en = o.en === true;
+  try {
+    if (odlocitev === "da") {
+      await izvedi({ vrsta: "projekt-potrdi", projekt: z.projekt, zgostitev: z.zgostitev });
+      return en
+        ? `Charter confirmed - I am working on project ${z.projekt} now. I will only ask again before pushing, installing, deleting or using the network.`
+        : `Listino sem potrdila in začela delo na projektu ${z.projekt}. Ponovno vprašam samo pred potiskom, namestitvijo, brisanjem ali uporabo omrežja.`;
+    }
+    await izvedi({ vrsta: "projekt-zavrni", projekt: z.projekt });
+    return en ? `Cancelled - project ${z.projekt} will not start.` : `Preklicano - projekta ${z.projekt} ne začnem.`;
+  } catch (e) {
+    const razlog = String(e instanceof Error ? e.message : e).slice(0, 200);
+    return en ? `I could not ${odlocitev === "da" ? "start" : "cancel"} the project: ${razlog}` : `Projekta nisem mogla ${odlocitev === "da" ? "začeti" : "preklicati"}: ${razlog}`;
+  }
+}

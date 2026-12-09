@@ -172,6 +172,8 @@ describe("OpenBot / OpenDuet delavnica", () => {
       assert.equal(st.naloge.length, 1);
       assert.ok(st.naloge[0]!.cilj.includes("Ustvari build.yml v ~/Lina-naloge/test"));
       assert.match(st.naloge[0]!.projekt ?? "", /^p-[a-f0-9]{16}$/);
+      // lastnik 9. 12. 2026: potrjena listina je ena potrditev za varne korake cele naloge
+      assert.equal((await orkestrator(dir).preberi(st.naloge[0]!.id))?.odobrenaNaloga, true);
       await orkestrator(dir).ustavi(st.naloge[0]!.id).catch(() => undefined);
     } finally {
       rmSync(dir, { recursive: true, force: true });

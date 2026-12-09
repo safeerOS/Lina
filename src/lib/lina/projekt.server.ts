@@ -181,6 +181,14 @@ function novoMerilo(st: number, p: Preverjanje): Merilo {
  * Začetna merila: najprej iz cilja lastnika, nato privzeta iz delovne mape (da naloga nima praznega sodnika):
  * `node --test`, če mapa preizkuse že ima, sicer vsaj »v mapi je nastala datoteka«. Lastnik jih na kartici popravi pred potrditvijo.
  */
+/** Zadnji padli izpis; splošno »ni spremembe na disku« ne zakrije konkretnega padca (preizkus, datoteka) istega kroga. */
+function zadnjiPadecDokazov(dokazi: Dokaz[], meril: number): string | null {
+  const padli = [...dokazi].reverse().filter((d) => !d.uspeh);
+  // zadnji krog preverjanj: največ toliko dokazov, kolikor je meril (starejši padec ne zakrije novejšega)
+  const krog = dokazi.slice(-Math.max(1, meril)).filter((d) => !d.uspeh).reverse();
+  return (krog.find((d) => d.vrsta !== "sprememba") ?? padli[0])?.izpis ?? null;
+}
+
 export function izpeljiZacetnaMerila(cilj: string, mapa?: { imaPreizkuse: boolean; od: string } | null): Merilo[] {
   // brez delovne mape meril ni mogoče izmeriti (vsako bi padlo z »nima delovne mape«): projekt se konča kot brez-meril
   if (!mapa) return [];
@@ -188,7 +196,8 @@ export function izpeljiZacetnaMerila(cilj: string, mapa?: { imaPreizkuse: boolea
   // privzeta merila samo za nalogo, ki nekaj ustvari ali spremeni; pregled ali vprašanje (»preveri mapo«) ne sme pasti, ker ni nič zapisal
   if (SPREMINJA_RE.test(cilj)) {
     if (mapa.imaPreizkuse && !merila.some((m) => m.vrsta === "preizkus")) merila.push(novoMerilo(merila.length + 1, { vrsta: "preizkus", ukaz: ["node", "--test"], parser: "tap" }));
-    if (merila.length === 0) merila.push(novoMerilo(1, { vrsta: "sprememba", od: mapa.od }));
+    // lastnik 9. 12. 2026: »končana šele s preizkusi s kodo 0 in diffom na disku« - sprememba je merilo tudi ob preizkusih
+    if (!merila.some((m) => m.vrsta === "sprememba")) merila.push(novoMerilo(merila.length + 1, { vrsta: "sprememba", od: mapa.od }));
   }
   return merila;
 }
@@ -432,12 +441,12 @@ export function vVrstiProjekta<T>(projektId: string, delo: () => Promise<T>): Pr
  * En sam zagon potrjenega projekta (pogovor, gumb na kartici, telefon): pripne nalogo orkestratorja in jo požene v ozadju.
  * `vPogovor`: izid se po koncu zapiše v pogovor asistentke.
  */
-export async function zazeniProjekt(root: string, projektId: string, o: { vPogovor?: boolean } = {}): Promise<{ projekt: Projekt; naloga: StanjeNaloge }> {
+export async function zazeniProjekt(root: string, projektId: string, o: { vPogovor?: boolean; odobrenNacrt?: boolean } = {}): Promise<{ projekt: Projekt; naloga: StanjeNaloge }> {
   const { orkestrator } = await import("./orkestrator.server.ts");
   const ork = orkestrator(root);
   // okvirno oceno je lastnik potrdil samo, če je listino potrdil s klikom
   const brezStropa = (await preberiProjekt(root, projektId))?.ocenaPotrjena === true;
-  const izid = await pripniNalogo(root, projektId, (cilj, pid) => ork.nova({ cilj, tip: "programiranje", enojnaPotrditev: true, projekt: pid, brezStropa }));
+  const izid = await pripniNalogo(root, projektId, (cilj, pid) => ork.nova({ cilj, tip: "programiranje", enojnaPotrditev: true, projekt: pid, brezStropa, ...(o.odobrenNacrt ? { odobrenNacrt: true } : {}) }));
   const en = izid.projekt.jezik === "en";
   void ork.teci(izid.naloga.id).then(async () => {
     if (!o.vPogovor) return;
@@ -486,7 +495,7 @@ type NalogaZaProjekt = { id: string; faza: string; razlog?: string | null; okuze
 
 /** Ali se ustavljen projekt lahko nadaljuje brez lastnika; razlog konca in oznaka nezaupane vsebine sta iz zapisa njegove naloge. */
 function odlocitevZa(p: Projekt, naloga: NalogaZaProjekt | undefined, zastal: boolean): OdlocitevSamopopravila {
-  const zadnjiPadec = [...p.dokazi].reverse().find((d) => !d.uspeh)?.izpis ?? null;
+  const zadnjiPadec = zadnjiPadecDokazov(p.dokazi, p.merila.length);
   return odlocitevSamopopravila({
     zastal,
     faza: p.faza,
@@ -628,7 +637,7 @@ export async function seznamProjektov(root: string, naloge: ReadonlyArray<Naloga
       merila: p.merila.map((m) => ({ id: m.id, besedilo: m.besedilo, vrsta: m.vrsta, stanje: m.stanje, opis: opisPreverjanja(m.preverjanje), preverjanje: m.preverjanje })),
       poskusi: Math.max(0, ...p.koraki.map((k) => k.poskusi)),
       najvecPoskusov: NAJVEC_POSKUSOV_KORAKA,
-      zadnjiPadec: padlo ? ([...p.dokazi].reverse().find((d) => !d.uspeh)?.izpis ?? null) : null,
+      zadnjiPadec: padlo ? zadnjiPadecDokazov(p.dokazi, p.merila.length) : null,
       delovnaMapa: p.delovnaMapa,
       naloga: p.nalogaOrkestratorja,
       zastal,
