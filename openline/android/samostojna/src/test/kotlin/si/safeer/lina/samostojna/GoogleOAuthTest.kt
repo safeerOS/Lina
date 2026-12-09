@@ -228,13 +228,18 @@ class GoogleOAuthTest {
         var projektIzpraznjen = false
         val zaklenjeno = java.util.concurrent.CountDownLatch(1)
         val sprosti = java.util.concurrent.CountDownLatch(1)
-        val izmenjava = Thread { synchronized(SinhronKljucev.zaklep) { zaklenjeno.countDown(); sprosti.await() } }.apply { start() }
+        // niti so demonske in zaklep se sprosti v finally: padec preizkusa ne sme pustiti zaklenjenega SinhronKljucev.zaklep (CI je obvisel)
+        val izmenjava = Thread { synchronized(SinhronKljucev.zaklep) { zaklenjeno.countDown(); sprosti.await(5, java.util.concurrent.TimeUnit.SECONDS) } }.apply { isDaemon = true; start() }
         zaklenjeno.await()
-        val prijavaNit = Thread { g.novaPrijava(GoogleOAuth.Zetona("ya29.b", "1//nova", 3600)) { projektIzpraznjen = true } }.apply { start() }
-        prijavaNit.join(500)
-        assertFalse(projektIzpraznjen, "projekt se ne izprazni, dokler izmenjava drzi zaklep")
-        assertEquals("1//stara", prijava.preberi()!!.izpostavi(), "nov zeton se ne zapise, dokler izmenjava drzi zaklep")
-        sprosti.countDown(); izmenjava.join(2000); prijavaNit.join(2000)
+        val prijavaNit = Thread { g.novaPrijava(GoogleOAuth.Zetona("ya29.b", "1//nova", 3600)) { projektIzpraznjen = true } }.apply { isDaemon = true; start() }
+        try {
+            prijavaNit.join(500)
+            assertFalse(projektIzpraznjen, "projekt se ne izprazni, dokler izmenjava drzi zaklep")
+            assertEquals("1//stara", prijava.preberi()!!.izpostavi(), "nov zeton se ne zapise, dokler izmenjava drzi zaklep")
+        } finally {
+            sprosti.countDown()
+        }
+        izmenjava.join(2000); prijavaNit.join(2000)
         assertFalse(prijavaNit.isAlive, "prijava se konca po sprostitvi zaklepa")
         assertTrue(projektIzpraznjen)
         assertEquals("1//nova", prijava.preberi()!!.izpostavi())
