@@ -45,6 +45,7 @@ object LokalniPrehodUpravljalnik {
         }
         val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
         kmf.init(ks, geslo)
+        // Protokole omeji LokalniPrehod (samoTls12Plus: TLS 1.2/1.3); preizkus: SuricodeL2PrehodTlsTest.kt
         val sslContext = SSLContext.getInstance("TLS")
         sslContext.init(kmf.keyManagers, null, SecureRandom())
         // Star kljuc v AndroidKeyStore ni vec v rabi.

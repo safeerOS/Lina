@@ -1,5 +1,6 @@
 package si.safeer.lina.protocol
 
+import okhttp3.ConnectionSpec
 import okhttp3.OkHttpClient
 import java.security.SecureRandom
 import java.security.cert.CertificateException
@@ -23,6 +24,7 @@ object PinnedHttp {
             .sslSocketFactory(context.socketFactory, trust)
             // Istovetnost je odtis lista. Potrdilo je za localhost, ne za naslov DHCP.
             .hostnameVerifier { _, _ -> true }
+            .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS)) // samo TLS 1.2/1.3, izrecno (Suricode)
             .followRedirects(false)
             .followSslRedirects(false)
             .pingInterval(pingSeconds, TimeUnit.SECONDS)

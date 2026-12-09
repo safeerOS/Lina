@@ -1,5 +1,6 @@
 package si.safeer.lina.asistent
 
+import okhttp3.ConnectionSpec
 import okhttp3.OkHttpClient
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -34,6 +35,7 @@ class OdtisPrvePovezave {
         return OkHttpClient.Builder()
             .sslSocketFactory(ctx.socketFactory, trust)
             .hostnameVerifier { _, _ -> true }
+            .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS)) // samo TLS 1.2/1.3, izrecno (Suricode)
             .followRedirects(false)
             .followSslRedirects(false)
             .connectTimeout(5, TimeUnit.SECONDS)
