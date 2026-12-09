@@ -9,7 +9,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { MEJA_SPOROCIL, dodajSporociloLine, asistentZgodovina } from "./asistent-pogovor.server.ts";
 import { setupOwner } from "./auth.server.ts";
-import { ARHIV_POGOVORA, izbrisiSpominPogovorov } from "./spomin-pogovor.server.ts";
+import { ARHIV_POGOVORA, arhivirajIzpadla, izbrisiSpominPogovorov } from "./spomin-pogovor.server.ts";
 
 const vrstice = (pot: string) => readFileSync(pot, "utf8").trim().split("\n").filter(Boolean).map((v) => JSON.parse(v) as { besedilo: string });
 
@@ -27,6 +27,16 @@ describe("pogovor: rez ne izgubi sporocil", () => {
       assert.equal(statSync(pot).mode & 0o777, 0o600);
       await izbrisiSpominPogovorov(token, dir);
       assert.equal(existsSync(pot), false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("sporocila z ISTIM casom (ista milisekunda) se ne izgubijo: arhivira se tocno toliko starih, kolikor jih odpade", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-arhiv-"));
+    try {
+      const cas = "2026-12-09T10:00:00.000Z";
+      const prej = ["a", "b", "c", "d", "e"].map((besedilo) => ({ vloga: "lina", cas, besedilo }));
+      await arhivirajIzpadla(dir, prej, prej.slice(-2));
+      assert.deepEqual(vrstice(path.join(dir, ARHIV_POGOVORA)).map((x) => x.besedilo), ["a", "b", "c"]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

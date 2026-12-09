@@ -23,8 +23,18 @@ const kljucVrstice = (s: VrsticaPogovora) => `${s.vloga}\n${s.cas}`;
 
 /** Arhivira sporocila iz `prej`, ki jih v `potem` ni (primerjava po vlogi in casu; besedilo je lahko skrajsano za telefon). */
 export async function arhivirajIzpadla(root: string, prej: readonly VrsticaPogovora[], potem: readonly VrsticaPogovora[]): Promise<number> {
-  const ostala = new Set(potem.map(kljucVrstice));
-  const izpadla = prej.filter((s) => s && typeof s.cas === "string" && !ostala.has(kljucVrstice(s)));
+  // Stejemo po veckratnosti (dve sporocili v isti milisekundi imata isti kljuc) in od najnovejsega: odpadejo najstarejsa.
+  const ostala = new Map<string, number>();
+  for (const s of potem) ostala.set(kljucVrstice(s), (ostala.get(kljucVrstice(s)) ?? 0) + 1);
+  const izpadla: VrsticaPogovora[] = [];
+  for (let i = prej.length - 1; i >= 0; i--) {
+    const s = prej[i]!;
+    if (!s || typeof s.cas !== "string") continue;
+    const k = kljucVrstice(s);
+    const n = ostala.get(k) ?? 0;
+    if (n > 0) ostala.set(k, n - 1);
+    else izpadla.unshift(s);
+  }
   if (!izpadla.length) return 0;
   const mapa = resolveDataDir(root);
   await mkdir(mapa, { recursive: true, mode: 0o700 });
