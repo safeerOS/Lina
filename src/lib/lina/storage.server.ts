@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { chmod, copyFile, mkdir, open, readFile, stat, statfs, unlink } from "node:fs/promises";
+import { chmod, copyFile, mkdir, open, readdir, readFile, stat, statfs, unlink } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { kljucBrezPravic } from "./keys.server.ts";
@@ -82,6 +82,17 @@ function znotraj(parent: string, child: string): boolean {
   return !rel.startsWith("..") && !path.isAbsolute(rel);
 }
 
+/** Navadne datoteke v mapi podatkov (rekurzivno); povezave, zacasne in prenosne datoteke ne. */
+async function seznamZaPrenos(koren: string, pod = ""): Promise<Array<{ rel: string; velikost: number }>> {
+  const izhod: Array<{ rel: string; velikost: number }> = [];
+  for (const e of await readdir(path.join(koren, pod), { withFileTypes: true })) {
+    const rel = path.join(pod, e.name);
+    if (e.isDirectory()) izhod.push(...(await seznamZaPrenos(koren, rel)));
+    else if (e.isFile() && !/\.tmp$|\.nov$/.test(e.name) && !e.name.startsWith(".prenos-")) izhod.push({ rel, velikost: (await stat(path.join(koren, rel))).size });
+  }
+  return izhod;
+}
+
 /**
  * Prekopira stanje, preveri SHA-256 in šele nato zapiše izbrano mapo.
  * Stare datoteke ostanejo take, kot so bile.
@@ -113,8 +124,13 @@ export async function moveDataDir(
   const staged: string[] = [];
   const ready: Array<{ name: string; stage: string }> = [];
   try {
-    for (const name of PRENOS_DATOTEK) {
+    // A1 (pregled racunalnika 9. 12. 2026): prenese se VSE stanje (tudi podmape), ne samo imenovane datoteke
+    const vse = await seznamZaPrenos(from);
+    const skupaj = vse.reduce((n, x) => n + x.velikost, 0);
+    if (free < BigInt(MIN_PROSTO) + BigInt(skupaj)) return razlog(from, "V mapi je premalo prostora za vse podatke.", opozorila);
+    for (const name of vse.map((x) => x.rel)) {
       const src = path.join(from, name);
+      await mkdir(path.join(target, path.dirname(name)), { recursive: true, mode: 0o700 });
       let before: string;
       try {
         before = await sha256(src);
@@ -122,7 +138,7 @@ export async function moveDataDir(
         if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
         throw error;
       }
-      const stage = path.join(target, `.prenos-${name.replace(/^\./, "")}.${process.pid}.tmp`);
+      const stage = path.join(target, path.dirname(name), `.prenos-${path.basename(name).replace(/^\./, "")}.${process.pid}.tmp`);
       await copyFile(src, stage);
       staged.push(stage);
       const after = await sha256(stage);

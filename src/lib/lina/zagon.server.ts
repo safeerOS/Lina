@@ -21,10 +21,11 @@ import { uskladiSamodejniZagon } from "./samodejni-zagon.server.ts";
 import { resolveDataDir } from "./store.server.ts";
 
 const KLJUC = Symbol.for("lina.zagon.zeton");
+const V_TEKU = Symbol.for("lina.zagon.v-teku");
 export const GLAVA_ZAGONA = "x-lina-zagon";
 export const POT_ZAGONA = "/api/zagon";
 
-type Globalno = { [KLJUC]?: string };
+type Globalno = { [KLJUC]?: string; [V_TEKU]?: boolean };
 
 /** Enkratni zeton zagona v pomnilniku procesa (globalThis je skupen obema svezenjema). Nikoli na disk ali v dnevnik. */
 export function novZetonZagona(): string {
@@ -33,13 +34,30 @@ export function novZetonZagona(): string {
   return zeton;
 }
 
-function porabiZeton(dan: string): boolean {
+function jeVeljavenZeton(dan: string): boolean {
   const shranjen = (globalThis as Globalno)[KLJUC];
   if (!shranjen || dan.length !== shranjen.length) return false;
-  if (!timingSafeEqual(Buffer.from(dan), Buffer.from(shranjen))) return false;
-  // En zagon, ena zahteva: ponovitev ali ugibanje od zunaj nima vec cesa zadeti.
-  delete (globalThis as Globalno)[KLJUC];
-  return true;
+  return timingSafeEqual(Buffer.from(dan), Buffer.from(shranjen));
+}
+
+/** Pregled racunalnika A4: izvede korak do `poskusi`-krat; napake so izpisane, ne pogoltnjene. Vrne true ob uspehu. */
+export async function poskusiVecKrat(
+  ime: string,
+  korak: () => Promise<unknown>,
+  o: { poskusi?: number; premorMs?: number; spi?: (ms: number) => Promise<void> } = {},
+): Promise<boolean> {
+  const poskusi = o.poskusi ?? 3;
+  const spi = o.spi ?? ((ms: number) => new Promise<void>((v) => setTimeout(v, ms)));
+  for (let i = 1; i <= poskusi; i++) {
+    try {
+      await korak();
+      return true;
+    } catch (e) {
+      console.error(`lina: ${ime} ni uspel (poskus ${i}/${poskusi}): ${e instanceof Error ? e.message : String(e)}`);
+      if (i < poskusi) await spi((o.premorMs ?? 2000) * i);
+    }
+  }
+  return false;
 }
 
 /**
@@ -48,9 +66,21 @@ function porabiZeton(dan: string): boolean {
  */
 export async function handleZagonRequest(request: Request, dir?: string): Promise<Response> {
   const glave = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" };
-  if (request.method !== "POST" || !porabiZeton(request.headers.get(GLAVA_ZAGONA) ?? "")) {
+  if (request.method !== "POST" || !jeVeljavenZeton(request.headers.get(GLAVA_ZAGONA) ?? "")) {
     return new Response("Prepovedano", { status: 403, headers: glave });
   }
+  // En zagon, ena zahteva: zeton se porabi SELE ob uspesnem zagonu (A4: ob napaki ga vticnik lahko ponovi); sočasna ponovitev ne zazene dvakrat
+  const g = globalThis as Globalno;
+  if (g[V_TEKU]) return new Response("Prepovedano", { status: 403, headers: glave });
+  g[V_TEKU] = true;
+  try {
+    return await izvediZagon(dir, glave);
+  } finally {
+    g[V_TEKU] = false;
+  }
+}
+
+async function izvediZagon(dir: string | undefined, glave: Record<string, string>): Promise<Response> {
   const stanje: StanjeZagona = await pripraviGlasObZagonu(dir);
   // pot klicev (OpenLine) za telefon asistentke: ob vklopu telefona se zazene sama (#17, uporabnik ne vpise nic); vezava sama nic ne vklopi
   registrirajVezoKlicev(ustvariVezoKlicev());
@@ -60,10 +90,12 @@ export async function handleZagonRequest(request: Request, dir?: string): Promis
   // naloga 29: umaknjen shranjen model Claude -> naslednik z obvestilom, pred orkestratorjem in asistentko; brez omrezja
   await import("./keys.server.ts").then((m) => m.preslikajUmaknjeneModele(dir)).catch(() => undefined);
   // orkestrator (25. 11. 2026): nadaljuje naloge iz shranjenega stanja in caka konec nalog pomocnikov; napaka Turbo nastavitve ne ustavi zagona orkestratorja
-  await import("./orkestrator.server.ts").then(async (m) => {
+  const orkestratorTece = await poskusiVecKrat("nadaljevanje orkestratorja", async () => {
+    const m = await import("./orkestrator.server.ts");
     await m.zagonPrivzetoTurbo(dir).catch(() => undefined);
     await m.zazeniOrkestrator(dir);
-  }).catch(() => undefined);
+  });
+  if (!orkestratorTece) console.error("lina: orkestrator se ob zagonu ni nadaljeval; naloge ostanejo, kot so bile (zagon Line ponovite)");
   // NALOGA-67: opazovanje racunalnika v ozadju samo pri stopnji »Obcasni povzetki« ali »Sproti« (privzeto »Samo ko dam nalogo«)
   await import("./opazovanje.server.ts").then((m) => m.zazeniOpazovanje(dir)).catch(() => undefined);
   // telefon za asistentko: zazene se samo, ce ga je lastnik vklopil (privzeto izklopljeno); napaka ne podre zagona glasu
@@ -88,5 +120,6 @@ export async function handleZagonRequest(request: Request, dir?: string): Promis
   zazeniSamodejnoPreverbo(dir);
   // zagon ob prijavi (naloga 21): privzeto vklopljen; vnos XDG zapise samo streznik, ki ga je zagnala lupina; napaka ne podre zagona
   await uskladiSamodejniZagon(dir).catch(() => undefined);
+  delete (globalThis as Globalno)[KLJUC];
   return new Response(stanje, { status: 200, headers: glave });
 }

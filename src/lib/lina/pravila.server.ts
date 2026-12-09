@@ -293,7 +293,10 @@ function jeStaraNamestitev(raw: Partial<Pravila>): boolean {
 }
 
 export async function loadPravila(dir?: string): Promise<Pravila> {
-  const saved = await readJsonFile<Partial<Pravila>>(resolveDataDir(dir), "pravila.json");
+  const root = resolveDataDir(dir);
+  // nerazclenljiv JSON gre v karanteno (pravila.json.pokvarjen) in veljajo privzeta pravila; veljaven JSON, ki ni objekt, ostane nedotaknjen
+  const saved = await readJsonFile<Partial<Pravila>>(root, "pravila.json").catch((e: unknown) =>
+    e instanceof SyntaxError ? readJsonFile<Partial<Pravila>>(root, "pravila.json", { premakniPokvarjen: true }) : Promise.reject(e));
   return normalizePravila(saved);
 }
 

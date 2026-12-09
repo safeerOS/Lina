@@ -68,14 +68,33 @@ export default definePlugin((nitroApp) => {
   process.env.PATH = dopolniPath(process.env.PATH);
   const zeton = randomBytes(32).toString("hex");
   (globalThis as Globalno)[KLJUC] = zeton;
-  void Promise.resolve()
-    .then(() =>
-      nitroApp.fetch(
-        new Request(NASLOV, {
-          method: "POST",
-          headers: { [GLAVA]: zeton },
-        }),
-      ),
-    )
-    .catch(() => undefined);
+  // A4: ob napaki (streznik se ni pripravljen, 5xx) se zahteva ponovi; 403 pomeni, da je zagon ze opravljen
+  void zazeniZPonovitvijo(() =>
+    nitroApp.fetch(
+      new Request(NASLOV, {
+        method: "POST",
+        headers: { [GLAVA]: zeton },
+      }),
+    ),
+  );
 });
+
+/** Pregled racunalnika A4: do `poskusi` poskusov z naraščajočim premorom; vrne true, ko zagon uspe (ali je ze opravljen). */
+export async function zazeniZPonovitvijo(
+  poslji: () => Response | Promise<Response>,
+  o: { poskusi?: number; premorMs?: number; spi?: (ms: number) => Promise<void> } = {},
+): Promise<boolean> {
+  const poskusi = o.poskusi ?? 5;
+  const spi = o.spi ?? ((ms: number) => new Promise<void>((v) => setTimeout(v, ms)));
+  for (let i = 1; i <= poskusi; i++) {
+    try {
+      const odgovor = await poslji();
+      if (odgovor.status < 500) return true;
+    } catch {
+      /* streznik se ni pripravljen: ponovi */
+    }
+    if (i < poskusi) await spi((o.premorMs ?? 1000) * i);
+  }
+  console.error("lina: zagon programa ni uspel ob nobenem poskusu; zaprite in znova odprite Lino");
+  return false;
+}
