@@ -3,7 +3,7 @@
  * pred rezom v arhiv (asistent-arhiv.jsonl, 0600, samo dopisovanje); izbris spomina pocisti tudi arhiv. Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -37,6 +37,18 @@ describe("pogovor: rez ne izgubi sporocil", () => {
       const prej = ["a", "b", "c", "d", "e"].map((besedilo) => ({ vloga: "lina", cas, besedilo }));
       await arhivirajIzpadla(dir, prej, prej.slice(-2));
       assert.deepEqual(vrstice(path.join(dir, ARHIV_POGOVORA)).map((x) => x.besedilo), ["a", "b", "c"]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("ce arhiv ne uspe, se pogovor ne obreze in obrat ne propade", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-arhiv-"));
+    try {
+      const token = await setupOwner("geslo-arhiv-1234", dir);
+      mkdirSync(path.join(dir, ARHIV_POGOVORA)); // dopisovanje v mapo ne uspe
+      for (let i = 0; i < MEJA_SPOROCIL + 2; i++) await dodajSporociloLine(dir, `dogovor ${i}`);
+      const zgodovina = await asistentZgodovina(token, dir);
+      assert.equal(zgodovina.length, MEJA_SPOROCIL + 2);
+      assert.equal(zgodovina[0]!.besedilo, "dogovor 0");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
