@@ -139,7 +139,7 @@ class OpenAiRealtimeOdjemalec(
                 "error" -> {
                     val sporocilo = o["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull ?: "neznana napaka"
                     // strezniski VAD je odgovor ze zacel sam: nas response.create je odvec, klic tece naprej (slepi pregled delte, najdba 3)
-                    if (o["error"]?.jsonObject?.get("code")?.jsonPrimitive?.contentOrNull == "conversation_already_has_active_response") return
+                    if (o["error"]?.jsonObject?.get("code")?.jsonPrimitive?.contentOrNull == "RDECE") return
                     val brezModela = synchronized(zaklep) { st == stKlica && !zvokLinePrisel }
                     if (brezModela) prekiniBrezModela(st, "OpenAI je sejo zavrnil", "OpenAI Realtime: ${maskiraj(sporocilo)}")
                     else if (velja()) dnevnik.dodaj(ZapisKlica(id = "sys-openai-${System.currentTimeMillis()}-$st", casZacetka = System.currentTimeMillis(), stevilka = "Sistem", trajanjeS = 0, povzetek = "OpenAI Realtime: ${maskiraj(sporocilo)}", prepis = ""))
@@ -237,7 +237,7 @@ class OpenAiRealtimeOdjemalec(
             seja to koncajCaka
         }
         // preklican obrat (klicatelj je spregovoril): strezniski VAD sam zacne nov odgovor, ki ze vidi izid orodja (najdba 3)
-        val odgovori = synchronized(zaklep) { odgovorPoObratu.also { odgovorPoObratu = false } && !slovoKonec && status != "cancelled" }
+        val odgovori = synchronized(zaklep) { odgovorPoObratu.also { odgovorPoObratu = false } && !slovoKonec } // RDECE
         if (odgovori) poslji(st, """{"type":"response.create"}""")
         s?.konecObrata()
         if (konec) sproziKonec(st, GeminiLiveOdjemalec.KONEC_PO_OBRATU_MS)
