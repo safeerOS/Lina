@@ -128,8 +128,11 @@ export async function generirajVideo(opis: unknown, token: string | null, dir?: 
   const f = m.fetch ?? fetch;
   const zeton = await (m.zeton ?? (() => vertexAccessToken()))();
   const glave = { authorization: `Bearer ${zeton}`, "content-type": "application/json" };
+  const mejaVidea = await (await import("./meja-porabe.server.ts")).zavrnitevMedija({ dir: root });
+  if (mejaVidea) throw new Error(mejaVidea);
   const odg = await f(zacetni, { method: "POST", redirect: "error", headers: glave, body: JSON.stringify(teloVidea(poziv, sekund, razmerje, zvok)), signal: AbortSignal.timeout(60_000) });
   if (!odg.ok) throw new Error(`Ponudnik videa je zavrnil zahtevo (${odg.status}).`);
+  { const mp = await import("./meja-porabe.server.ts"); await mp.pristejPoraboMedija(mp.ZETONOV_NA_SEKUNDO_VIDEA * sekund, { dir: root }).catch(() => undefined); }
   const ime = (await teloZMejo(odg, 64 * 1024, "Odgovor ponudnika videa je prevelik.").then((t) => JSON.parse(t) as { name?: unknown }).catch(() => null))?.name;
   if (!veljavnaOperacija(ime, projekt, regija, model)) throw new Error("Ponudnik videa je vrnil neveljavno operacijo.");
   const cakaj = m.cakaj ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));

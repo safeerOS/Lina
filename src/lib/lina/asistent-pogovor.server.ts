@@ -17,7 +17,7 @@ import { hideSecret, callProvider, NAJVEC_ZNAKOV_VHODA } from "./providers.ts";
 import { jeVprasanjeONapravi, opombaNeizvedenega, opombaNepisanjaDatoteke, opombaNepopolnega, opombaNepreverjenega, trdiDejanje, trdiPisanjeDatoteke, trdiPreverjanje } from "./trditve-dejanj.ts";
 import { loadPravila } from "./pravila.server.ts";
 import { navodiloSkilov, SKILI_ASISTENTKE, type SkilAsistentke } from "./skili-asistentka.ts";
-import { prikliciSpomin, stevecIzbrisaSpomina, zapisiIzmenjavo } from "./spomin-pogovor.server.ts";
+import { arhivirajIzpadla, prikliciSpomin, stevecIzbrisaSpomina, zapisiIzmenjavo } from "./spomin-pogovor.server.ts";
 import { jeSamoucenjeVklopljeno } from "./samoucenje-baza.server.ts";
 import { izluciUci, naucSeVOzadju, odsekSamoucenja, prikliciZnanje } from "./samoucenje-pogovor.server.ts";
 import { odsekPravilIzPopravkov, zabeleziPopravek } from "./ucenje-popravkov.server.ts";
@@ -287,7 +287,9 @@ async function preberiZgodovino(root: string): Promise<SporociloAsistenta[]> {
 /** Doda sporocila na konec SVEZE prebrane zgodovine (v vrsti) in vrne novo zgodovino. */
 function dodajVPogovor(root: string, nova: SporociloAsistenta[]): Promise<SporociloAsistenta[]> {
   return vVrstiPogovora(root, async () => {
-    const zgodovina = [...(await preberiZgodovino(root)), ...nova].slice(-MEJA_SPOROCIL);
+    const vse = [...(await preberiZgodovino(root)), ...nova];
+    const zgodovina = vse.slice(-MEJA_SPOROCIL);
+    await arhivirajIzpadla(root, vse, zgodovina); // rez nikoli ne izbrise dogovora; napaka arhiva ustavi zapis (brez izgube)
     await writeJson(root, DATOTEKA, zgodovina);
     return zgodovina;
   });
@@ -299,7 +301,10 @@ export async function dodajSporociloLine(dir: string, besedilo: string, o: { izV
   const root = resolveDataDir(dir);
   await vVrstiPogovora(root, async () => {
     const zgodovina = await preberiZgodovino(root).catch(() => []);
-    await writeJson(root, DATOTEKA, [...zgodovina, { vloga: "lina" as const, besedilo, cas: new Date().toISOString(), ...(o.izVirov ? { izVirov: true as const } : {}) }].slice(-MEJA_SPOROCIL));
+    const vse = [...zgodovina, { vloga: "lina" as const, besedilo, cas: new Date().toISOString(), ...(o.izVirov ? { izVirov: true as const } : {}) }];
+    const ostanejo = vse.slice(-MEJA_SPOROCIL);
+    await arhivirajIzpadla(root, vse, ostanejo);
+    await writeJson(root, DATOTEKA, ostanejo);
   });
 }
 

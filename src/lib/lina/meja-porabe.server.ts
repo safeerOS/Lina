@@ -112,6 +112,27 @@ export async function zavrnitevDnevneMeje(provider: BrainProvider, model: string
   return stopnjaMeje(s.nastavitve, s.dnevnik, danPorabe(o.zdaj ?? new Date())) === "dosezena" ? SPOROCILO_DNEVNA_MEJA : null;
 }
 
+/**
+ * Lastnik 9. 12. 2026 (»vsak uporabnik sam doloci svojo mejo«): slike in video (Vertex) so vedno placljivi in se stejejo v isto dnevno mejo.
+ * shortcut: meja je v zetonih, zato fiksni enakovrednik na sliko / sekundo videa (ne cena iz cenika); ce lastnik zeli tocnost, cenik z virom.
+ */
+export const ZETONOV_NA_SLIKO = 5_000;
+export const ZETONOV_NA_SEKUNDO_VIDEA = 20_000;
+
+/** Pred placljivim klicem slike ali videa: besedilo zavrnitve, ce je dnevna meja dosezena, sicer null. */
+export async function zavrnitevMedija(o: Moznosti = {}): Promise<string | null> {
+  const s = await stanjeZa(resolveDataDir(o.dir));
+  return stopnjaMeje(s.nastavitve, s.dnevnik, danPorabe(o.zdaj ?? new Date())) === "dosezena" ? SPOROCILO_DNEVNA_MEJA : null;
+}
+
+/** Po uspesnem klicu slike ali videa. */
+export async function pristejPoraboMedija(zetoni: number, o: Moznosti = {}): Promise<void> {
+  const root = resolveDataDir(o.dir);
+  const s = await stanjeZa(root);
+  pristejPorabo(s.dnevnik, danPorabe(o.zdaj ?? new Date()), "vertex", zetoni);
+  await vVrsti(s, () => zapisiDisk(root, s, DATOTEKA_PORABE, s.dnevnik));
+}
+
 const fmt = (n: number, jezik: "sl" | "en") => n.toLocaleString(jezik === "en" ? "en-GB" : "sl-SI");
 
 /** Opozorilo ob 80 % v pogovoru: enkrat na veljavno mejo dneva (ponovno sele po »nadaljuj danes«). */

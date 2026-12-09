@@ -1,0 +1,32 @@
+/**
+ * Pregled racunalnika (faza 3, 9. 12. 2026): rez pogovora na MEJA_SPOROCIL ne sme trajno izbrisati dogovorov. Odrezana sporocila gredo
+ * pred rezom v arhiv (asistent-arhiv.jsonl, 0600, samo dopisovanje); izbris spomina pocisti tudi arhiv. Komentarji so brez sumnikov.
+ */
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { MEJA_SPOROCIL, dodajSporociloLine, asistentZgodovina } from "./asistent-pogovor.server.ts";
+import { setupOwner } from "./auth.server.ts";
+import { ARHIV_POGOVORA, izbrisiSpominPogovorov } from "./spomin-pogovor.server.ts";
+
+const vrstice = (pot: string) => readFileSync(pot, "utf8").trim().split("\n").filter(Boolean).map((v) => JSON.parse(v) as { besedilo: string });
+
+describe("pogovor: rez ne izgubi sporocil", () => {
+  it("sporocila nad mejo so v arhivu po vrstnem redu, arhiv je 0600; izbris spomina ga pocisti", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-arhiv-"));
+    try {
+      const token = await setupOwner("geslo-arhiv-1234", dir);
+      for (let i = 0; i < MEJA_SPOROCIL + 3; i++) await dodajSporociloLine(dir, `dogovor ${i}`);
+      const zgodovina = await asistentZgodovina(token, dir);
+      assert.equal(zgodovina.length, MEJA_SPOROCIL);
+      assert.equal(zgodovina[0]!.besedilo, "dogovor 3");
+      const pot = path.join(dir, ARHIV_POGOVORA);
+      assert.deepEqual(vrstice(pot).map((x) => x.besedilo), ["dogovor 0", "dogovor 1", "dogovor 2"]);
+      assert.equal(statSync(pot).mode & 0o777, 0o600);
+      await izbrisiSpominPogovorov(token, dir);
+      assert.equal(existsSync(pot), false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});

@@ -5,13 +5,34 @@
  * modela (isti za vse ponudnike). Klici tajnice ga ne dobijo (seja »asistent«). Napaka spomina nikoli ne podre pogovora.
  * V dnevnik gredo samo stevila. Komentarji so brez sumnikov.
  */
-import { rm } from "node:fs/promises";
+import { appendFile, chmod, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { isci, izbrisiVse, jeSpominBazeVklopljen, nastaviSpominBaze, sledeciObrati, zapisiObrat, type ObratZapis } from "./spomin-baza.server.ts";
 import { resolveDataDir } from "./store.server.ts";
 
 export const SEJA_ASISTENTA = "asistent";
+
+/**
+ * Trajni arhiv pogovora (faza 3, 9. 12. 2026): sporocila, ki jih rez na MEJA_SPOROCIL odstrani iz asistent.json, gredo PRED rezom sem
+ * (samo dopisovanje, 0600). Dogovor se ne izgubi, ce povzetek ne nastane. Izbris spomina ga pocisti.
+ */
+export const ARHIV_POGOVORA = "asistent-arhiv.jsonl";
+type VrsticaPogovora = { vloga: string; cas: string };
+const kljucVrstice = (s: VrsticaPogovora) => `${s.vloga}\n${s.cas}`;
+
+/** Arhivira sporocila iz `prej`, ki jih v `potem` ni (primerjava po vlogi in casu; besedilo je lahko skrajsano za telefon). */
+export async function arhivirajIzpadla(root: string, prej: readonly VrsticaPogovora[], potem: readonly VrsticaPogovora[]): Promise<number> {
+  const ostala = new Set(potem.map(kljucVrstice));
+  const izpadla = prej.filter((s) => s && typeof s.cas === "string" && !ostala.has(kljucVrstice(s)));
+  if (!izpadla.length) return 0;
+  const mapa = resolveDataDir(root);
+  await mkdir(mapa, { recursive: true, mode: 0o700 });
+  const pot = path.join(mapa, ARHIV_POGOVORA);
+  await appendFile(pot, izpadla.map((s) => JSON.stringify(s)).join("\n") + "\n", { mode: 0o600 });
+  await chmod(pot, 0o600).catch(() => undefined);
+  return izpadla.length;
+}
 export const NAJVEC_PRIKLICANIH = 6;
 /** NALOGA-100: najvec obratov, ki sledijo zadetkom (popravki), poleg NAJVEC_PRIKLICANIH. */
 const NAJVEC_SLEDECIH = 4;
@@ -93,5 +114,6 @@ export async function izbrisiSpominPogovorov(token: string | null, dir?: string)
   const izbrisanih = (await izbrisiVse({ dir: root })).izbrisanihDatotek;
   // povzetek starejsega pogovora (asistent-pogovor.server.ts) je izpeljan iz pogovorov: ob izbrisu spomina gre tudi on
   await rm(path.join(root, "asistent-povzetek.json"), { force: true });
+  await rm(path.join(root, ARHIV_POGOVORA), { force: true });
   return { izbrisanih };
 }

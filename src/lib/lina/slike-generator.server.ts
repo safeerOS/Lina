@@ -181,6 +181,9 @@ export async function ustvariSliko(root: string, opis: unknown, m: MoznostiGener
   // Ena slika na zahtevo (candidateCount > 1 vrne 400, izmerjeno 26. 11. 2026); zaporedno, da kvota ne pade na 429.
   for (let i = 0; i < stevilo; i++) {
     m.signal?.throwIfAborted();
+    // uporabnikova dnevna meja porabe (9. 12. 2026): dosezena meja zavrne PRED placljivim klicem
+    const mejaSlik = await (await import("./meja-porabe.server.ts")).zavrnitevMedija({ dir: root });
+    if (mejaSlik) throw new Error(mejaSlik);
     const rok = AbortSignal.timeout(ROK_ZAHTEVE_MS);
     const odg = await (m.fetch ?? fetch)(url, {
       method: "POST",
@@ -190,6 +193,7 @@ export async function ustvariSliko(root: string, opis: unknown, m: MoznostiGener
       signal: m.signal ? AbortSignal.any([rok, m.signal]) : rok,
     });
     if (!odg.ok) throw new Error(`Ponudnik slik je zavrnil zahtevo (${odg.status}).`);
+    await (await import("./meja-porabe.server.ts")).pristejPoraboMedija((await import("./meja-porabe.server.ts")).ZETONOV_NA_SLIKO, { dir: root }).catch(() => undefined);
     const besediloOdg = await teloZMejo(odg, NAJVEC_ZNAKOV_ODGOVORA, "Odgovor ponudnika slik je prevelik.");
     let json: unknown;
     try {
