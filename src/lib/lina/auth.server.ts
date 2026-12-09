@@ -69,7 +69,18 @@ async function readAuth(dir: string): Promise<AuthFile | null> {
 }
 
 async function readSessions(dir: string): Promise<SessionFile> {
-  return (await readJsonFile<SessionFile>(dir, "sessions.json")) ?? { sessions: [] };
+  // pregled racunalnika A2: pokvarjen sessions.json je ohromil prijavo in zaslon; karantena = vse seje odjavljene (varno)
+  const book = await readJsonFile<SessionFile>(dir, "sessions.json", { premakniPokvarjen: true });
+  return book && Array.isArray(book.sessions) ? book : { sessions: [] };
+}
+
+// pregled racunalnika A5: seje in stevec napacnih gesel so branje-sprememba-zapis; vzporedne zahteve so stevec obsle
+// (N napacnih gesel naenkrat = 1) in izgubljale odjave. Ena vrsta na mapo podatkov.
+const vrste = new Map<string, Promise<unknown>>();
+function vVrsti<T>(root: string, delo: () => Promise<T>): Promise<T> {
+  const izid = (vrste.get(root) ?? Promise.resolve()).then(delo, delo);
+  vrste.set(root, izid.catch(() => undefined));
+  return izid;
 }
 
 export async function ownerExists(dir?: string): Promise<boolean> {
@@ -85,6 +96,10 @@ export async function setupOwner(password: string, dir?: string, origin?: SetupO
   if (origin) assertLocalSetup(origin);
   const root = resolveDataDir(dir);
   checkPasswordShape(password);
+  return vVrsti(root, () => setupOwnerVVrsti(password, root));
+}
+
+async function setupOwnerVVrsti(password: string, root: string): Promise<string> {
   if (await ownerExists(root)) throw new Error("Geslo je že nastavljeno.");
   const salt = randomBytes(16);
   const hash = await hashPassword(password, salt);
@@ -111,10 +126,14 @@ function recentFailures(failures: string[], now: number): string[] {
 export async function loginOwner(password: string, dir?: string, now = Date.now()): Promise<string> {
   const root = resolveDataDir(dir);
   checkPasswordShape(password);
+  return vVrsti(root, () => loginOwnerVVrsti(password, root, now));
+}
+
+async function loginOwnerVVrsti(password: string, root: string, now: number): Promise<string> {
   const auth = await readAuth(root);
   if (!auth) throw new Error("Najprej nastavite geslo lastnika.");
-  const guard = (await readJsonFile<LoginGuard>(root, "prijave.json")) ?? { failures: [] };
-  const failures = recentFailures(guard.failures, now);
+  const guard = (await readJsonFile<LoginGuard>(root, "prijave.json", { premakniPokvarjen: true })) ?? { failures: [] };
+  const failures = recentFailures(Array.isArray(guard.failures) ? guard.failures : [], now);
   if (failures.length >= LOGIN_MAX_FAILURES) {
     throw new Error("Preveč napačnih gesel. Počakajte 15 minut in poskusite znova.");
   }
@@ -153,16 +172,18 @@ export async function odpriLokalnoSejo(zahteva: LokalnaZahteva, dir?: string): P
   const root = resolveDataDir(dir);
   if (await ownerExists(root)) return null;
   if (!jeLokalnaZahteva(zahteva)) return null;
-  return openSession(root);
+  return vVrsti(root, () => openSession(root));
 }
 
 export async function logoutOwner(token: string | null, dir?: string): Promise<void> {
   if (!token) return;
   const root = resolveDataDir(dir);
-  const book = await readSessions(root);
-  const hash = sha256(token);
-  book.sessions = book.sessions.filter((row) => !sameHex(row.tokenHash, hash));
-  await writeJson(root, "sessions.json", book);
+  await vVrsti(root, async () => {
+    const book = await readSessions(root);
+    const hash = sha256(token);
+    book.sessions = book.sessions.filter((row) => !sameHex(row.tokenHash, hash));
+    await writeJson(root, "sessions.json", book);
+  });
   pozabiZeton();
 }
 

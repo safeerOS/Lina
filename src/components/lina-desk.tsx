@@ -299,6 +299,8 @@ export function LinaDesk({
     try {
       await turn(active?.callSid ?? `lokalno-${crypto.randomUUID()}`, clean);
     } catch (cause) {
+      // pregled racunalnika B1: ob napaki vtipkano besedilo vrni (ce lastnik vmes ni zacel novega)
+      setDraft((zdaj) => zdaj || clean);
       setError(fault(cause));
     } finally {
       setBusy(false);
