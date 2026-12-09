@@ -975,4 +975,7 @@
     <string name="set_group_ai">AI in spomin</string>
     <string name="set_group_connections">Povezave in orodja</string>
     <string name="set_group_system">Sistem</string>
+    <string name="adb_auto_switch">Po ponovnem zagonu sama vklopi brezžično odpravljanje napak</string>
+    <string name="adb_auto_note">Ko se telefon znova zažene in ste na Wi-Fi, ki ste ga že dovolili, Lina sama vklopi brezžično odpravljanje napak in zažene zvok klicev. Lina s tem dobi dovoljenje za spreminjanje varnostnih nastavitev. Brez Wi-Fi to ni mogoče. Privzeto izklopljeno.</string>
+    <string name="adb_auto_failed">Lina ni dobila dovoljenja. Vklopite brezžično odpravljanje napak, povežite se na Wi-Fi in poskusite znova.</string>
 </resources>

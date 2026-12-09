@@ -20,7 +20,7 @@ import java.io.InputStream
  * Zazene zvocni streznik lupine prek lastnega adbd, kot Shizuku, brez korena in brez racunalnika.
  * Klic je blokirajoc; klici ga izven glavne niti.
  *
- * Ne preklapljamo adbd na tcpip 5555, ne podeljujemo WRITE_SECURE_SETTINGS in ne vklapljamo
+ * Ne preklapljamo adbd na tcpip 5555; WRITE_SECURE_SETTINGS in vklop brezzicnega odpravljanja napak samo ob stikalu SamodejniAdbTelefon, sicer ne vklapljamo
  * brezzicnega odpravljanja napak sami. Po vnovicnem zagonu telefona lupina ne stece sama.
  * Running pomeni, da je lupina odgovorila sele po zaprtju seje ADB. Ce seja na tem
  * Androidu lupino ubije, sejo drzimo odprto, dokler je brezzicno odpravljanje napak vklopljeno.
@@ -56,6 +56,29 @@ object ShellLauncher {
         // Najprej cas seznanitve, nato paired: preveri sicer vidi paired=true s starim casom (slepi pregled 2, 3.2).
         AdbKeyWatch.obSeznanitvi(context)
         prefs(context).edit().putBoolean(KEY_PAIRED, true).apply()
+    }
+
+    /**
+     * Stikalo SamodejniAdbTelefon (lastnik 9. 12. 2026): enkratna podelitev ali odvzem WRITE_SECURE_SETTINGS prek lastnega adbd.
+     * Povezavo, ki jo odpremo tu, tu tudi zapremo; obstojece (vezana lupina) ne zapiramo.
+     */
+    @Synchronized
+    fun spremeniDovoljenje(context: Context, podeli: Boolean): Boolean {
+        prepare()
+        val adb = GatewayAdbManager.get(context)
+        val povezal = !adb.isConnected
+        if (povezal && (!isOnWifi(context) || !adb.autoConnect(context, CONNECT_TIMEOUT_MS))) return false
+        return try {
+            val stream = adb.openStream("shell:" + si.safeer.lina.protocol.SamodejniAdb.ukazDovoljenja(context.packageName, podeli))
+            runCatching { stream.openInputStream().readBytes() }
+            runCatching { stream.close() }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "permission change failed", e)
+            false
+        } finally {
+            if (povezal) runCatching { adb.disconnect() }
+        }
     }
 
     /** Poskrbi, da lupina tece. Brez samodejnega tcpip in brez vklopa brezzicnega odpravljanja napak. */

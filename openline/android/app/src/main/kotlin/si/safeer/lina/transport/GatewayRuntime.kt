@@ -102,6 +102,8 @@ object GatewayRuntime : si.safeer.lina.telecom.CallEventSink {
                         }
                         reconnectHandler.post { reconnectNow(force = switched) }
                         reportHealthSoon()
+                        // novo omrezje (npr. Wi-Fi po ponovnem zagonu): stikalo samodejnega ADB, ce ga je uporabnik vklopil
+                        si.safeer.lina.shell.SamodejniAdbTelefon.obDogodku(context)
                     }
 
                     override fun onLost(network: Network) {

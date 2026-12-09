@@ -963,4 +963,7 @@
     <string name="app_ctrl_res_changed">La pantalla cambió durante la confirmación, así que me detuve.</string>
     <string name="app_ctrl_res_private">Hay mensajes privados en la pantalla, así que me detuve.</string>
     <string name="app_ctrl_res_failed">No se pudo leer la pantalla o el modelo no respondió.</string>
+    <string name="adb_auto_switch">Activar la depuración inalámbrica tras reiniciar</string>
+    <string name="adb_auto_note">Tras reiniciar el teléfono, Lina vuelve a activar la depuración inalámbrica por sí sola cuando está en una red Wi-Fi ya permitida e inicia el audio de llamadas. Lina obtiene permiso para cambiar ajustes seguros. Sin Wi-Fi no es posible. Desactivado por defecto.</string>
+    <string name="adb_auto_failed">Lina no obtuvo el permiso. Active la depuración inalámbrica, conéctese a la red Wi-Fi e inténtelo de nuevo.</string>
 </resources>

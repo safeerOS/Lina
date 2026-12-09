@@ -126,6 +126,27 @@ class NastavitveMeni(
             setOnCheckedChangeListener { _, vklop -> si.safeer.lina.shell.AdbKeyWatch.nastaviObnovo(a, vklop) }
         }, lp(12))
         plosca.addView(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.adbkey_renew_note) }, lp(4))
+        // Lastnik 9. 12. 2026: po ponovnem zagonu sama vklopi brezzicno odpravljanje napak (privzeto izklopljeno).
+        plosca.addView(android.widget.CheckBox(a).apply {
+            setText(R.string.adb_auto_switch)
+            setTextAppearance(R.style.Gw_Body)
+            minimumHeight = dp(48)
+            isChecked = si.safeer.lina.shell.SamodejniAdbTelefon.vklopljeno(a)
+            setOnCheckedChangeListener { gumb, vklop ->
+                gumb.isEnabled = false
+                Thread {
+                    val novo = si.safeer.lina.shell.SamodejniAdbTelefon.nastavi(a, vklop)
+                    gumb.post {
+                        gumb.isEnabled = true
+                        if (novo != vklop) {
+                            (gumb as android.widget.CheckBox).isChecked = novo
+                            android.widget.Toast.makeText(a, R.string.adb_auto_failed, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.start()
+            }
+        }, lp(12))
+        plosca.addView(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.adb_auto_note) }, lp(4))
     }
 
     private fun naslovInOpis(p: Podmeni): Pair<Int, Int> = when (p) {

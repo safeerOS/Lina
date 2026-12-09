@@ -962,4 +962,7 @@
     <string name="app_ctrl_res_changed">Der Bildschirm hat sich während der Bestätigung geändert, daher habe ich gestoppt.</string>
     <string name="app_ctrl_res_private">Auf dem Bildschirm sind private Nachrichten, daher habe ich gestoppt.</string>
     <string name="app_ctrl_res_failed">Der Bildschirm konnte nicht gelesen werden oder das Modell hat nicht geantwortet.</string>
+    <string name="adb_auto_switch">Kabelloses Debugging nach Neustart selbst einschalten</string>
+    <string name="adb_auto_note">Nach einem Neustart schaltet Lina das kabellose Debugging selbst wieder ein, sobald Sie in einem bereits erlaubten WLAN sind, und startet den Anrufton. Lina erhält dafür die Berechtigung, sichere Einstellungen zu ändern. Ohne WLAN nicht möglich. Standardmäßig aus.</string>
+    <string name="adb_auto_failed">Lina hat die Berechtigung nicht erhalten. Schalten Sie kabelloses Debugging ein, verbinden Sie sich mit dem WLAN und versuchen Sie es erneut.</string>
 </resources>

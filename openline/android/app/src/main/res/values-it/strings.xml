@@ -963,4 +963,7 @@
     <string name="app_ctrl_res_changed">Lo schermo è cambiato durante la conferma, quindi mi sono fermata.</string>
     <string name="app_ctrl_res_private">Sullo schermo ci sono messaggi privati, quindi mi sono fermata.</string>
     <string name="app_ctrl_res_failed">Non è stato possibile leggere lo schermo o il modello non ha risposto.</string>
+    <string name="adb_auto_switch">Riattiva il debug wireless dopo il riavvio</string>
+    <string name="adb_auto_note">Dopo il riavvio, Lina riattiva da sola il debug wireless quando sei su una rete Wi-Fi già consentita e avvia l\'audio delle chiamate. Lina ottiene il permesso di modificare le impostazioni protette. Senza Wi-Fi non è possibile. Disattivato per impostazione predefinita.</string>
+    <string name="adb_auto_failed">Lina non ha ottenuto il permesso. Attiva il debug wireless, connettiti al Wi-Fi e riprova.</string>
 </resources>

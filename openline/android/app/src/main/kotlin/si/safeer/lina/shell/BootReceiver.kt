@@ -8,7 +8,7 @@ import si.safeer.lina.transport.GatewayConnectionService
 /**
  * Po zagonu telefona samo znova odpre povezavo do streznika.
  * Po posodobitvi aplikacije se lupina znova zazene: stara nosi staro konfiguracijo.
- * Ni tcpip 5555, ni podelitve pravic in ni vklopa brezzicnega odpravljanja napak.
+ * Ni tcpip 5555. Vklop brezzicnega odpravljanja napak samo, ce ga je uporabnik izrecno vklopil (SamodejniAdbTelefon).
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -18,6 +18,7 @@ class BootReceiver : BroadcastReceiver() {
         // Naloga 89: po ponovnem zagonu je brezzicno odpravljanje napak pogosto izklopljeno; uporabnik izve takoj.
         AdbKeyWatch.obZagonu(app)
         TajnicaZdravje.obZagonu(app)
+        SamodejniAdbTelefon.obDogodku(app)
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             Thread { runCatching { ShellLauncher.ensureRunning(app) } }.start()
         }

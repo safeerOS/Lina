@@ -974,4 +974,7 @@
     <string name="set_group_ai">AI &amp; Memory</string>
     <string name="set_group_connections">Connections &amp; Tools</string>
     <string name="set_group_system">System</string>
+    <string name="adb_auto_switch">Turn on Wireless debugging by itself after a restart</string>
+    <string name="adb_auto_note">After the phone restarts, Lina turns Wireless debugging back on by itself once you are on a Wi-Fi network you have already allowed, and starts call audio. This gives Lina permission to change secure settings. Without Wi-Fi it is not possible. Off by default.</string>
+    <string name="adb_auto_failed">Lina could not get the permission. Turn on Wireless debugging, connect to Wi-Fi and try again.</string>
 </resources>
