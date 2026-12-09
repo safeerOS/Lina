@@ -284,12 +284,23 @@ async function preberiZgodovino(root: string): Promise<SporociloAsistenta[]> {
   return Array.isArray(saved) ? saved.filter((s) => s && typeof s.besedilo === "string") : [];
 }
 
+/** Rez na MEJA_SPOROCIL: odrezano gre prej v arhiv. Ce arhiv ne uspe, se NE obreze (dogovor ostane, obrat se ne zavrze). */
+async function rezZArhivom(root: string, vse: SporociloAsistenta[]): Promise<SporociloAsistenta[]> {
+  const rez = vse.slice(-MEJA_SPOROCIL);
+  try {
+    await arhivirajIzpadla(root, vse, rez);
+    return rez;
+  } catch {
+    console.warn("lina pogovor: arhiv ni uspel, rez preskocen");
+    return vse;
+  }
+}
+
 /** Doda sporocila na konec SVEZE prebrane zgodovine (v vrsti) in vrne novo zgodovino. */
 function dodajVPogovor(root: string, nova: SporociloAsistenta[]): Promise<SporociloAsistenta[]> {
   return vVrstiPogovora(root, async () => {
     const vse = [...(await preberiZgodovino(root)), ...nova];
-    const zgodovina = vse.slice(-MEJA_SPOROCIL);
-    await arhivirajIzpadla(root, vse, zgodovina); // rez nikoli ne izbrise dogovora; napaka arhiva ustavi zapis (brez izgube)
+    const zgodovina = await rezZArhivom(root, vse);
     await writeJson(root, DATOTEKA, zgodovina);
     return zgodovina;
   });
@@ -302,8 +313,7 @@ export async function dodajSporociloLine(dir: string, besedilo: string, o: { izV
   await vVrstiPogovora(root, async () => {
     const zgodovina = await preberiZgodovino(root).catch(() => []);
     const vse = [...zgodovina, { vloga: "lina" as const, besedilo, cas: new Date().toISOString(), ...(o.izVirov ? { izVirov: true as const } : {}) }];
-    const ostanejo = vse.slice(-MEJA_SPOROCIL);
-    await arhivirajIzpadla(root, vse, ostanejo);
+    const ostanejo = await rezZArhivom(root, vse);
     await writeJson(root, DATOTEKA, ostanejo);
   });
 }
