@@ -283,6 +283,7 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
   const tece = !KONCNE.includes(n.faza) && !n.nepreverjeno;
   const ukazi = !n.nepreverjeno;
   const deli = deliRutine(n.cilj);
+  const idKorakov = `koraki-${n.id}`;
   const odprti = deli.length >= 2 ? odprtiDeli(deli, n.odgovor ?? "") : [];
   const opravljenih = deli.length - odprti.length;
   const predogled = n.potrditev ? oblikujPredogledDejanja(n.cakanje?.orodje ?? "", n.potrditev.predogled, jezik) : null;
@@ -307,7 +308,7 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
       </p>
       {deli.length >= 2 ? (
         <div className="mt-2 rounded-lg border border-[var(--color-rule)] px-2.5 py-2 text-xs">
-          <p className="font-medium text-[var(--color-ink)]">
+          <p id={`${idKorakov}-naslov`} className="font-medium text-[var(--color-ink)]">
             {t2("orkKorakiOdprti").replace("{done}", String(opravljenih)).replace("{total}", String(deli.length))}
           </p>
           <div
@@ -315,7 +316,8 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
             aria-valuemin={0}
             aria-valuemax={deli.length}
             aria-valuenow={opravljenih}
-            aria-label={t2("orkKorakiOdprti").replace("{done}", String(opravljenih)).replace("{total}", String(deli.length))}
+            aria-valuetext={`${opravljenih} / ${deli.length}`}
+            aria-labelledby={`${idKorakov}-naslov`}
             className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-rule)]"
           >
             <div className="h-full rounded-full bg-[var(--color-moss)] motion-safe:transition-[width]" style={{ width: `${Math.round((opravljenih / deli.length) * 100)}%` }} />
