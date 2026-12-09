@@ -435,6 +435,10 @@
     <string name="memory_delete">Borrar todas las conversaciones recordadas</string>
     <string name="memory_delete_confirm">¿Borrar de verdad todas las conversaciones recordadas?</string>
     <string name="memory_deleted">Memoria de conversaciones borrada.</string>
+    <string name="name_gender_title">Su género (Lina se refiere a usted correctamente)</string>
+    <string name="name_gender_male">Hombre</string>
+    <string name="name_gender_female">Mujer</string>
+    <string name="name_gender_undisclosed">Prefiero no decirlo</string>
     <string name="name_save">Guardar</string>
     <string name="name_known_only">Decir su nombre solo a llamantes conocidos</string>
     <string name="name_known_only_note">Quienes están en sus contactos o en la lista de confianza oyen su nombre. Los demás oyen: «Ha contactado con la asistente de voz».</string>

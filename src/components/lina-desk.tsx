@@ -2836,6 +2836,21 @@ export function NastavitveVsebina({
                       className={POLJE}
                     />
                   </label>
+                  {/* Spol lastnika (lastnik 9. 12. 2026): Lina odgovarja in o lastniku govori v pravem spolu. */}
+                  <label className={`${OZNAKA_POLJA} mt-3`} htmlFor="spolLastnika">
+                    {t("spolLastnikaNaslov")}
+                    <select
+                      id="spolLastnika"
+                      value={pravila.spolLastnika ?? ""}
+                      onChange={(event) => onChange({ ...pravila, spolLastnika: event.target.value as Pravila["spolLastnika"] })}
+                      className={POLJE}
+                    >
+                      <option value="">{t("spolLastnikaNi")}</option>
+                      <option value="moski">{t("spolLastnikaMoski")}</option>
+                      <option value="zenski">{t("spolLastnikaZenski")}</option>
+                      <option value="neopredeljeno">{t("spolLastnikaNeopredeljeno")}</option>
+                    </select>
+                  </label>
                   <fieldset className="mt-4">
                     <legend className={OZNAKA_POLJA}>{t("odsotnostNaslov")}</legend>
                     <label className={`${IZBIRA} mt-2`}>

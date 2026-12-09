@@ -34,6 +34,8 @@ class OpenAiRealtimeOdjemalec(
     private val osnovniUrl: String = "wss://api.openai.com/v1/realtime",
     private val model: String = "gpt-realtime-2.1",
     private val imeUporabnika: () -> Pair<String, String> = { "" to "" },
+    /** Spol uporabnika (»moski«, »zenski«, ...); velja samo, kadar klicatelj slisi ime. */
+    private val spolUporabnika: () -> String = { "" },
     private val imeIzImenika: (String) -> String? = { null },
     private val zaupanKlicatelj: (String) -> Boolean = { false },
     private val imeSamoZnanim: () -> Boolean = { true },
@@ -156,7 +158,7 @@ class OpenAiRealtimeOdjemalec(
 
     private fun nastavitevSeje(): String {
         val (ime, tozilnik) = imeZaTaKlic()
-        val navodilo = SistemskoNavodilo.zgradiZaKlic(ZonedDateTime.now(), ime, tozilnik)
+        val navodilo = SistemskoNavodilo.zgradiZaKlic(ZonedDateTime.now(), ime, tozilnik, runCatching(spolUporabnika).getOrDefault(""))
         return buildJsonObject {
             put("type", "session.update")
             putJsonObject("session") {

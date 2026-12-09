@@ -1755,7 +1755,19 @@
   font-size: .8rem;
 }
 
-.lina-ime-polje input {
+fieldset.lina-ime-polje {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.lina-ime-polje input[type="radio"] {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.lina-ime-polje input:not([type="radio"]) {
   padding: .45rem .7rem;
   border: 1px solid var(--color-rule);
   border-radius: .8rem;

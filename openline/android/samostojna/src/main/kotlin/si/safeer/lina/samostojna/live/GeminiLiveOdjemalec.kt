@@ -39,6 +39,8 @@ class GeminiLiveOdjemalec(
     private val wsFabrika: WsFabrika,
     /** Ime uporabnika in rocni tozilnik za pozdrav osebne tajnice (lastnik 21. 11. 2026); prazno = »Dosegli ste glasovno tajnico.«. */
     private val imeUporabnika: () -> Pair<String, String> = { "" to "" },
+    /** Spol uporabnika (»moski«, »zenski«, ...); velja samo, kadar klicatelj slisi ime. */
+    private val spolUporabnika: () -> String = { "" },
     /** Ime iz imenika telefona za stevilko (null = ni v imeniku ali ni dovoljenja READ_CONTACTS); za pozdrav in zapis klica. */
     private val imeIzImenika: (String) -> String? = { null },
     /** Stevilka je med zaupanimi klicatelji (seznam izjem v nastavitvah prevzema). */
@@ -348,7 +350,7 @@ class GeminiLiveOdjemalec(
                 if (!sendSetup) return
                 izbiraPoti.uspeh(pot)
                 val (ime, tozilnik) = imeZaTaKlic()
-                val sysNav = SistemskoNavodilo.zgradiZaKlic(ZonedDateTime.now(), ime, tozilnik)
+                val sysNav = SistemskoNavodilo.zgradiZaKlic(ZonedDateTime.now(), ime, tozilnik, runCatching(spolUporabnika).getOrDefault(""))
                 
                 val keySetupStr = if (UPORABI_CONFIG_NAMESTO_SETUP && jeApiKljuc) "config" else "setup"
                 val setup = buildJsonObject {

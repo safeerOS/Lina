@@ -76,6 +76,7 @@ object LokalniPrehodUpravljalnik {
             dnevnik = dnevnik,
             wsFabrika = OkHttpWsFabrika(),
             imeUporabnika = { si.safeer.lina.asistent.ImeUporabnika.preberi(context) },
+            spolUporabnika = { si.safeer.lina.asistent.ImeUporabnika.spol(context) },
             // Lastnik 23. 11. 2026: ime iz imenika v zapisu klica; ime lastnika v pozdravu samo znanim (imenik ali zaupani, kot GatewayInCallService).
             imeIzImenika = { st -> si.safeer.lina.ContactSearch(context).nameOf(st) },
             zaupanKlicatelj = { st -> si.safeer.lina.protocol.TakeoverPolicy.onAllowlist(st, si.safeer.lina.config.LinaSettingsStore(context).load().allowlist) },
@@ -121,6 +122,7 @@ object LokalniPrehodUpravljalnik {
             dnevnik = dnevnik,
             wsFabrika = OkHttpWsFabrika(),
             imeUporabnika = { si.safeer.lina.asistent.ImeUporabnika.preberi(context) },
+            spolUporabnika = { si.safeer.lina.asistent.ImeUporabnika.spol(context) },
             imeIzImenika = { st -> si.safeer.lina.ContactSearch(context).nameOf(st) },
             zaupanKlicatelj = { st -> si.safeer.lina.protocol.TakeoverPolicy.onAllowlist(st, si.safeer.lina.config.LinaSettingsStore(context).load().allowlist) },
             imeSamoZnanim = { si.safeer.lina.asistent.ImeUporabnika.samoZnanim(context) },

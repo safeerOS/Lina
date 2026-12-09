@@ -33,7 +33,7 @@ export type OsebnoRazumevanje = { vrsta: VrstaOsebnega; sporocilo: string; ime: 
 const VRSTE: readonly VrstaOsebnega[] = ["sporocilo", "dopolnilo", "pozdrav", "vprasanje", "slovo", "cakaj", "pogovor", "nedokoncano", "nerazumljivo", "nejasno"];
 
 /** Dejstva, ki jih ima Lina res: iz njih (in samo iz njih) sme model sestaviti odgovor. */
-export type DejstvaOsebna = { imeLastnika: string; imeTozilnik?: string; stevilkaBesedno: string; izrek: string; zapisano: boolean; odsotnost?: string };
+export type DejstvaOsebna = { imeLastnika: string; imeTozilnik?: string; spolOsebe?: string; stevilkaBesedno: string; izrek: string; zapisano: boolean; odsotnost?: string };
 
 /**
  * Navodilo modela = pogodba NACINA (oblika JSON, nameni, polja, varovala odgovora) + splosna pravila razumevanja in zapisa iz skila
@@ -72,7 +72,7 @@ export function sestaviVhod(izrek: string, zadnjaLina: string, d: DejstvaOsebna,
   const zadnji = prejsnji.filter(varen).map((p) => vrstica(p, 200)).filter(Boolean).slice(-PREJSNJIH_IZREKOV);
   return (
     // Ime v tozilniku (lastnik 21. 11. 2026: »Poklicali ste Petra«); brez besede »osebo«, ki je osebna tajnica ne sme ponoviti.
-    `Dejstva:\n- Klicatelj je poklical (tozilnik): ${vrstica(d.imeTozilnik || d.imeLastnika, 80) || "(ime ni podano)"}${d.imeLastnika ? `; imenovalnik: ${vrstica(d.imeLastnika, 80)}` : ""}\n- Lina je umetna inteligenca.\n` +
+    `Dejstva:\n- Klicatelj je poklical (tozilnik): ${vrstica(d.imeTozilnik || d.imeLastnika, 80) || "(ime ni podano)"}${d.imeLastnika ? `; imenovalnik: ${vrstica(d.imeLastnika, 80)}` : ""}\n${d.spolOsebe ? `- Spol osebe, ki jo je klicatelj klical: ${vrstica(d.spolOsebe, 120)}\n` : ""}- Lina je umetna inteligenca.\n` +
     `- Stevilka klicatelja (z besedami): ${vrstica(d.stevilkaBesedno, 200) || "(ni znana)"}\n` +
     `- Sporocilo klicatelja je ${d.zapisano ? "ze zapisano in bo posredovano" : "se NI zapisano"}.\n` +
     (d.odsotnost ? `- Odsotnost osebe (dejstvo iz nastavitev; povej natancno s temi besedami, brez obljube povratnega klica): ${vrstica(d.odsotnost, 200)}\n` : "") +

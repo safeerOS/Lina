@@ -47,6 +47,10 @@ export type Zapisek = {
 };
 
 /** Nastavitve, ki jih lastnik vidi pod Znanjem ali Nastavitvami. */
+/** Spol lastnika; »neopredeljeno« = uporabnik ga ne zeli povedati (Lina govori nevtralno, kartica ne vprasa znova). */
+export type SpolLastnika = "moski" | "zenski" | "neopredeljeno";
+export const SPOLI_LASTNIKA: readonly SpolLastnika[] = ["moski", "zenski", "neopredeljeno"];
+
 export type Pravila = Omit<NastavitveOdsotnosti, "nacinKlica" | "imeLastnika"> & {
   povprasevanje: string;
   prevzem: NacinPrevzema;
@@ -147,6 +151,8 @@ export type Pravila = Omit<NastavitveOdsotnosti, "nacinKlica" | "imeLastnika"> &
   imeLastnika?: string;
   /** Ime lastnika v tozilniku (»Poklicali ste Petra«); prazno = samodejno sklanjanje (ime-tozilnik.ts). */
   imeLastnikaTozilnik?: string;
+  /** Spol lastnika (lastnik 9. 12. 2026: Lina ob prvem zagonu vprasa in odgovarja primerno spolu); prazno = se ni vprasano. */
+  spolLastnika?: SpolLastnika | "";
   /** Mapa zapiskov pogovorov (G5): polna pot, ki jo izbere uporabnik. Prazno = mapa »zapiski« v podatkovni mapi Line. */
   mapaZapiskov: string;
   /** Izbirni dodatek Soniox za dobesedni zapis govora klicatelja. Privzeto izklopljeno; ucinkovito samo z lastnim kljucem. */

@@ -30,6 +30,16 @@ object ImeUporabnika {
         return (p.getString(KLJUC_IME, "") ?: "") to (p.getString(KLJUC_TOZILNIK, "") ?: "")
     }
 
+    /** Spol uporabnika (lastnik 9. 12. 2026): »moski«, »zenski«, »neopredeljeno«; prazno = se ni izbran. */
+    const val KLJUC_SPOL = "spol"
+    val SPOLI = listOf("moski", "zenski", "neopredeljeno")
+
+    fun spol(c: Context): String = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KLJUC_SPOL, "").orEmpty().takeIf { it in SPOLI }.orEmpty()
+
+    fun shraniSpol(c: Context, spol: String) {
+        if (spol in SPOLI) c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KLJUC_SPOL, spol).apply()
+    }
+
     fun samoZnanim(c: Context): Boolean = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KLJUC_SAMO_ZNANIM, true)
 
     fun nastaviSamoZnanim(c: Context, vklop: Boolean) {
@@ -77,6 +87,22 @@ class ImeUporabnikaPogled(private val a: Activity, private val vsebnik: LinearLa
         }
         val imePolje = polje(R.string.name_hint, ime0).also { vrstica(it, 8) }
         val tozPolje = polje(R.string.name_acc_hint, toz0).also { vrstica(it, 8) }
+        // Spol (lastnik 9. 12. 2026): Lina o uporabniku govori v pravem spolu; izbira se shrani takoj.
+        vrstica(TextView(a).apply { setTextAppearance(R.style.Gw_Body); setText(R.string.name_gender_title) }, 12)
+        vrstica(android.widget.RadioGroup(a).apply {
+            orientation = LinearLayout.VERTICAL
+            val izbran = ImeUporabnika.spol(a)
+            for ((vrednost, besedilo) in listOf("moski" to R.string.name_gender_male, "zenski" to R.string.name_gender_female, "neopredeljeno" to R.string.name_gender_undisclosed)) {
+                addView(android.widget.RadioButton(a).apply {
+                    id = View.generateViewId()
+                    setText(besedilo)
+                    setTextAppearance(R.style.Gw_Body)
+                    minimumHeight = dp(48)
+                    isChecked = vrednost == izbran
+                    setOnCheckedChangeListener { _, da -> if (da) ImeUporabnika.shraniSpol(a, vrednost) }
+                })
+            }
+        }, 4)
         val predogled = TextView(a).apply { setTextAppearance(R.style.Gw_Muted); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         vrstica(predogled, 6)
         val shrani = Button(a, null, 0, R.style.Gw_Button).apply { setText(R.string.name_save) }

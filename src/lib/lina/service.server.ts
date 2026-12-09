@@ -1,4 +1,5 @@
 import { requireOwner } from "./auth.server.ts";
+import { spolOsebeZaKlic } from "./nagovor.ts";
 import { imeVTozilniku } from "./ime-tozilnik.ts";
 import { absorbUtterance, draftFromOrder, freshCall, jeSignalPopravka, odgovorNaPotrditev, renderReply, slipFromGuard, wantsHangup } from "./brain.ts";
 import { defaultLine } from "./catalog.ts";
@@ -1148,7 +1149,7 @@ async function obratKlica(
         dir: root,
         model: moznosti.razumevanje,
         rokMs: moznosti.osebnaRokMs,
-        dejstva: { imeLastnika: ime, imeTozilnik: ime ? imeVTozilniku(ime, pravila.imeLastnikaTozilnik ?? "") : "", stevilkaBesedno: stevilkaBesedno(call.from ?? ""), izrek: zapisano.izrek ?? zapisano.sporocilo, zapisano: true, ...(odsDejstvo ? { odsotnost: odsDejstvo } : {}) },
+        dejstva: { imeLastnika: ime, spolOsebe: spolOsebeZaKlic(pravila.spolLastnika), imeTozilnik: ime ? imeVTozilniku(ime, pravila.imeLastnikaTozilnik ?? "") : "", stevilkaBesedno: stevilkaBesedno(call.from ?? ""), izrek: zapisano.izrek ?? zapisano.sporocilo, zapisano: true, ...(odsDejstvo ? { odsotnost: odsDejstvo } : {}) },
         prejsnji: prejsnjiIzreki(),
       });
       if (!jeSamoPozdravnoPolnilo(text)) odlocil = razum ? "model" : "rezerva";
@@ -1251,7 +1252,7 @@ async function obratKlica(
           dir: root,
           model: moznosti.razumevanje,
           rokMs: moznosti.osebnaRokMs,
-          dejstva: { imeLastnika, imeTozilnik: imeLastnika ? imeVTozilniku(imeLastnika, pravila.imeLastnikaTozilnik ?? "") : "", stevilkaBesedno: stevilkaBesedno(call.from ?? ""), izrek: "", zapisano: false, ...(odsDejstvo ? { odsotnost: odsDejstvo } : {}) },
+          dejstva: { imeLastnika, spolOsebe: spolOsebeZaKlic(pravila.spolLastnika), imeTozilnik: imeLastnika ? imeVTozilniku(imeLastnika, pravila.imeLastnikaTozilnik ?? "") : "", stevilkaBesedno: stevilkaBesedno(call.from ?? ""), izrek: "", zapisano: false, ...(odsDejstvo ? { odsotnost: odsDejstvo } : {}) },
           prejsnji: prejsnjiIzreki(),
         });
     if (!odlocno && !jeSamoPozdravnoPolnilo(text)) odlocil = razum ? "model" : "rezerva";

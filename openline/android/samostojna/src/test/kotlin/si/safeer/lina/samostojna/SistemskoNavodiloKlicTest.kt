@@ -42,4 +42,13 @@ class SistemskoNavodiloKlicTest {
         assertTrue(n.contains("ti si vedno Lina"), n)
         assertTrue(n.contains("ne vprasaj znova po imenu"), n)
     }
+
+    /** Lastnik 9. 12. 2026: Lina o uporabniku govori v pravem spolu; neznanemu klicatelju (brez imena) ostane nevtralno. */
+    @Test fun `spol uporabnika gre v navodilo klica samo z imenom`() {
+        assertTrue("je zasedena" in SistemskoNavodilo.zgradiZaKlic(zdaj, "Ana", "", "zenski"))
+        assertTrue("je zaseden" in SistemskoNavodilo.zgradiZaKlic(zdaj, "Marko", "", "moski"))
+        assertFalse("spol (»je" in SistemskoNavodilo.zgradiZaKlic(zdaj, "", "", "zenski"), "brez imena ni spola")
+        assertFalse("spol (»je" in SistemskoNavodilo.zgradiZaKlic(zdaj, "Ana", "", "neopredeljeno"))
+        assertFalse("spol (»je" in SistemskoNavodilo.zgradiZaKlic(zdaj, "Ana"), "brez izbire ostane kot prej")
+    }
 }

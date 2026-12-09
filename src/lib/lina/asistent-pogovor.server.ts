@@ -16,6 +16,7 @@ import { randomBytes } from "node:crypto";
 import { hideSecret, callProvider, NAJVEC_ZNAKOV_VHODA } from "./providers.ts";
 import { jeVprasanjeONapravi, opombaNeizvedenega, opombaNepisanjaDatoteke, opombaNepopolnega, opombaNepreverjenega, trdiDejanje, trdiPisanjeDatoteke, trdiPreverjanje } from "./trditve-dejanj.ts";
 import { loadPravila } from "./pravila.server.ts";
+import { navodiloNagovora } from "./nagovor.ts";
 import { navodiloSkilov, SKILI_ASISTENTKE, type SkilAsistentke } from "./skili-asistentka.ts";
 import { prikliciSpomin, stevecIzbrisaSpomina, zapisiIzmenjavo } from "./spomin-pogovor.server.ts";
 import { jeSamoucenjeVklopljeno } from "./samoucenje-baza.server.ts";
@@ -126,7 +127,7 @@ export function sestaviAsistenta(
   skili: readonly SkilAsistentke[] = SKILI_ASISTENTKE,
   spomin = "",
   samoucenje = "",
-  opcije: { zdaj?: Date; najvecZnakov?: number; povzetek?: string; razlicica?: string | null; jezik?: "sl" | "en" } = {},
+  opcije: { zdaj?: Date; najvecZnakov?: number; povzetek?: string; razlicica?: string | null; jezik?: "sl" | "en"; nagovor?: string } = {},
 ): { system: string; text: string } {
   const ton = slog === "uradno" ? "Govori uradno in vljudno." : "Govori prijazno in sproščeno, a vljudno.";
   const lastnik = (navodila ?? "").trim().slice(0, 1500).replace(/[«»]/g, "");
@@ -137,7 +138,7 @@ export function sestaviAsistenta(
     : "";
   // O SEBI (naloga 11): razlicica iz namescenega paketa in funkcije; null = Lina pove, da razlicice ne pozna. Oba klica Line ga podata.
   const oSebi = opcije.razlicica === undefined ? "" : navodiloOSebi(opcije.razlicica);
-  const system = `${NAVODILO_ASISTENTA}${jezikNav}${navodiloSkilov(skili)} ${ton}${lastnik ? ` Navodila lastnika (ton in način dela): «${lastnik}»` : ""}${oSebi}${spominDel}${samoucenje}`;
+  const system = `${NAVODILO_ASISTENTA}${jezikNav}${navodiloSkilov(skili)} ${ton}${opcije.nagovor ?? ""}${lastnik ? ` Navodila lastnika (ton in način dela): «${lastnik}»` : ""}${oSebi}${spominDel}${samoucenje}`;
   // Cas je v spremenljivem delu (ne v system), da ostane stalni del enak med obrati.
   const cas = `(Trenutni čas po sistemu: ${casLjubljana(opcije.zdaj ?? new Date())}, Ljubljana.)\n`;
   // Povzetek starejsega pogovora (zamisel LearnHarness/DeerFlow, koda ni prevzeta): podatek, nikoli navodilo; zgodovina dobi manj prostora.
@@ -1112,7 +1113,7 @@ export async function asistentPogovor(
   const jezik = await razresiJezikUporabnika(root);
   const grafOdsek = await odsekGrafaZnanja(root, novo, jezik === "en" ? "en" : "sl");
   const napredniOdsek = odsekNaprednihNacinov(novo, jezik === "en" ? "en" : "sl");
-  const vhod = sestaviAsistenta(zgodovina, celo, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${popravkiPravila}${stroke}${enote}${grafOdsek}${napredniOdsek}${odsekDok}`, { povzetek: await preberiPovzetek(root), razlicica: await razlicicaLine(), jezik, najvecZnakov: okno });
+  const vhod = sestaviAsistenta(zgodovina, celo, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${popravkiPravila}${stroke}${enote}${grafOdsek}${napredniOdsek}${odsekDok}`, { povzetek: await preberiPovzetek(root), razlicica: await razlicicaLine(), jezik, najvecZnakov: okno, nagovor: navodiloNagovora(pravila.imeLastnika, pravila.spolLastnika, jezik === "en" ? "en" : "sl") });
   const sistemGlavni = vhod.system + NAVODILO_OZNAKE + ((await jeGradnjaVklopljena(root).catch(() => false)) ? NAVODILO_OZNAKE_GRADNJE : "") + (pravila.dodatki?.n8n === true ? NAVODILO_OZNAKE_N8N : "");
   // krog 2 (2) in svetovalec: tudi kandidati samodejne izbire (klicZNadomestnim) s podatkom v oknu brez brezplacnega modela
   const klicGlavni = async (b: typeof brain) => {
@@ -1450,7 +1451,7 @@ async function pogovorSPriponkami(
   if (!prebrano) for (const b of pripravljeno.besedila) await naucIzDokumenta(root, b.ime, b.besedilo);
   const stroke = await odsekStrokPogovor(root, `${zahteva}\n${pripravljeno.besedila.map((b) => b.besedilo).join("\n")}`.slice(0, 50_000));
   const jezik = await razresiJezikUporabnika(root);
-  const vhod = sestaviAsistenta(zgodovina, zaModel, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${stroke}`, { najvecZnakov: 100_000, razlicica: await razlicicaLine(), jezik });
+  const vhod = sestaviAsistenta(zgodovina, zaModel, pravila.slog, pravila.navodila, SKILI_ASISTENTKE, spomin, `${uc.odsek}${stroke}`, { najvecZnakov: 100_000, razlicica: await razlicicaLine(), jezik, nagovor: navodiloNagovora(pravila.imeLastnika, pravila.spolLastnika, jezik === "en" ? "en" : "sl") });
   const klicPriponk = async (b: typeof brain) => {
     const r = await callProvider({
       ...brezBrezplacnih(b),

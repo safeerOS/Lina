@@ -34,6 +34,7 @@ import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { preveriMapoZapiskov } from "./zapiski-mapa.server.ts";
 import { odgovorTemeLastnika } from "./teme.ts";
 import type { CallSession, Catalog, LineState, Pravila, Vrzel, Zapisek } from "./types.ts";
+import { SPOLI_LASTNIKA } from "./types.ts";
 import { CAKANJE_PRIVZETO_SEK, cakanjePredPrevzemom } from "./ure.ts";
 import { normirajHints, veljavenGovorModel } from "./govor-model.ts";
 import type { NacinPrevzema } from "./ure.ts";
@@ -95,6 +96,7 @@ export function defaultPravila(): Pravila {
     nacinKlica: "podjetje",
     imeLastnika: "",
     imeLastnikaTozilnik: "",
+    spolLastnika: "",
     odsotnostVklop: false,
     odsotnostRazlog: "",
     odsotnostDo: "",
@@ -277,6 +279,7 @@ export function normalizePravila(raw: Partial<Pravila> | null): Pravila {
     podrobniPotek: typeof raw.podrobniPotek === "boolean" ? raw.podrobniPotek : PRIVZETO_PODROBNO,
     imeLastnika: typeof raw.imeLastnika === "string" ? raw.imeLastnika.replace(/\s+/g, " ").trim().slice(0, 60) : "",
     imeLastnikaTozilnik: typeof raw.imeLastnikaTozilnik === "string" ? raw.imeLastnikaTozilnik.replace(/\s+/g, " ").trim().slice(0, 60) : "",
+    spolLastnika: SPOLI_LASTNIKA.find((s) => s === raw.spolLastnika) ?? "",
     odsotnostVklop,
     odsotnostRazlog,
     odsotnostDo,
@@ -411,6 +414,7 @@ async function shraniPravila(input: Partial<Pravila>, root: string): Promise<Shr
   preveriTip("odsotnostCasovniPas", input.odsotnostCasovniPas, "string");
   preveriTip("imeLastnika", input.imeLastnika, "string");
   preveriTip("imeLastnikaTozilnik", input.imeLastnikaTozilnik, "string");
+  preveriTip("spolLastnika", input.spolLastnika, "string");
   preveriTip("sonioxVklop", input.sonioxVklop, "boolean");
   preveriTip("prevezaNaZahtevo", input.prevezaNaZahtevo, "boolean");
   preveriTip("prevezavaUrnikVklop", input.prevezavaUrnikVklop, "boolean");

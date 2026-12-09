@@ -408,6 +408,10 @@
     <string name="memory_delete">Izbriši vse zapomnjene pogovore</string>
     <string name="memory_delete_confirm">Res izbrišem vse zapomnjene pogovore?</string>
     <string name="memory_deleted">Spomin pogovorov je izbrisan.</string>
+    <string name="name_gender_title">Vaš spol (Lina o vas govori v pravem spolu)</string>
+    <string name="name_gender_male">Moški</string>
+    <string name="name_gender_female">Ženska</string>
+    <string name="name_gender_undisclosed">Ne želim povedati</string>
     <string name="name_save">Shrani</string>
     <string name="name_known_only">Ime povej samo znanim klicateljem</string>
     <string name="name_known_only_note">Klicatelji iz imenika ali s seznama zaupanih slišijo vaše ime. Drugi slišijo: »Dosegli ste glasovno tajnico.«</string>
