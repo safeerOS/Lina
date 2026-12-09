@@ -2190,6 +2190,17 @@ export async function zazeniOrkestrator(dir?: string): Promise<void> {
     obNalogaKoncana((d) => void o.izidPomocnika(d.id).catch(() => undefined));
     // zavrnjen, potekel ali izginil predlog pomocniku nima dogodka: preverba vsako minuto (casovnik ne drzi procesa)
     setInterval(() => void o.preveriPomocnike().catch(() => undefined), 60_000).unref();
+    // faza 3: naloga, ki caka lastnika vec kot 15 minut, sproži en opomnik v pogovoru (ze opomnjeni kljuci samo v pomnilniku procesa)
+    const opomnjeni = new Set<string>();
+    setInterval(() => void (async () => {
+      const { opomnikiZaCakajoce } = await import("./opomnik-cakanja.ts");
+      const naloge = (await o.seznam()).map((n) => ({ id: n.id, faza: n.faza, cilj: n.cilj, posodobljeno: n.cakanje?.od ?? n.posodobljeno, cakanje: n.cakanje }));
+      const en = (await (await import("./jezik.server.ts")).razresiJezikUporabnika(root)) === "en";
+      for (const op of opomnikiZaCakajoce(naloge, Date.now(), opomnjeni, en ? "en" : "sl")) {
+        opomnjeni.add(op.kljuc);
+        await (await import("./asistent-pogovor.server.ts")).dodajSporociloLine(root, op.besedilo);
+      }
+    })().catch(() => undefined), 60_000).unref();
   }
   await o.nadaljujPoZagonu().catch(() => undefined);
   // projekt v delu brez žive naloge (delo prekinjeno ob ugasnitvi): Lina ga nadaljuje sama, če sme (samopopravilo.ts)
