@@ -7,7 +7,7 @@ const http = require("http");
 const net = require("net");
 const path = require("path");
 const fs = require("fs");
-const { APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
+const { APP_ID, shranjenaVrata, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
 
 const NAMESTITEV = app.isPackaged ? path.join(process.resourcesPath, "lina") : path.join(__dirname, "..");
 const IKONA = path.join(__dirname, "ikona.png");
@@ -55,15 +55,25 @@ if (!app.requestSingleInstanceLock({ koncaj: process.env.LINA_KONCAJ_ZETON || ""
   });
 }
 
-function prostaVrata() {
-  return new Promise((resolve, reject) => {
+function prostaVrata(zelena = 0) {
+  const poslusaj = (v) => new Promise((resolve, reject) => {
     const s = net.createServer();
     s.once("error", reject);
-    s.listen(0, "127.0.0.1", () => {
+    s.listen(v, "127.0.0.1", () => {
       const { port } = s.address();
       s.close(() => resolve(port));
     });
   });
+  // ista vrata kot zadnjic (isti izvor = localStorage ostane); po posodobitvi jih stari streznik lahko se nekaj trenutkov drzi,
+  // zato do ~3 s poskusov; zasedena ali neveljavna -> nakljucna
+  const poskusi = async (n) => {
+    try { return await poslusaj(zelena); } catch (e) {
+      if (n <= 0 || e?.code !== "EADDRINUSE") throw e;
+      await new Promise((r) => setTimeout(r, 300));
+      return poskusi(n - 1);
+    }
+  };
+  return zelena ? poskusi(10).catch(() => poslusaj(0)) : poslusaj(0);
 }
 
 function pocakajStreznik(vrata, rok = 30000) {
@@ -80,10 +90,14 @@ function pocakajStreznik(vrata, rok = 30000) {
 }
 
 async function zazeniStreznik() {
-  const vrata = await prostaVrata();
   const podatki = mapaPodatkov(process.platform, process.env, app.getPath("userData"));
   fs.mkdirSync(podatki, { recursive: true, mode: 0o700 });
   mapaPodatkovLupine = podatki;
+  const zadnja = shranjenaVrata(beriPodatek("vrata-lupine.json"));
+  const vrata = await prostaVrata(zadnja);
+  if (vrata !== zadnja) {
+    try { fs.writeFileSync(path.join(podatki, "vrata-lupine.json"), String(vrata), { mode: 0o600 }); } catch { /* naslednjic nakljucna, kot prej */ }
+  }
   strez = spawn(process.execPath, [path.join(NAMESTITEV, ".output/server/index.mjs")], {
     cwd: NAMESTITEV,
     env: {

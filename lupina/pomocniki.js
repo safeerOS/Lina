@@ -236,4 +236,16 @@ function tujPoslusalec(vrata, beri, uid) {
   return false;
 }
 
-module.exports = { APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
+/**
+ * Lastnik 9. 12. 2026 (»da ne morem ob vsaki posodobitvi klice oznacit, da sem jih ze preveril«): localStorage okna je vezan na izvor
+ * http://127.0.0.1:<vrata>; nova nakljucna vrata ob vsakem zagonu so izgubila preverjene klice in drugo stanje vmesnika. Lupina si
+ * zapomni zadnja vrata (vrata-lupine.json v mapi podatkov) in jih ob naslednjem zagonu poskusi znova; zasedena = nova nakljucna.
+ * Vrne shranjena vrata ali 0 (nakljucna), ce zapisa ni ali ni veljaven.
+ */
+function shranjenaVrata(besedilo) {
+  const m = /^\s*(\d{4,5})\s*$/.exec(String(besedilo ?? ""));
+  const v = m ? Number(m[1]) : 0;
+  return v >= 1024 && v <= 65535 ? v : 0;
+}
+
+module.exports = { APP_ID, shranjenaVrata, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
