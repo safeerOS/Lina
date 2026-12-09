@@ -877,6 +877,15 @@ export async function asistentPogovor(
   // naloga 49 (slepi pregled #1): klik »Da, uporabi sibkejsega« ponovi samo odgovor modela - nobena bliznjica kode (potrditve »da«,
   // paket, n8n, delovna kopija ...) se ob ponovitvi ne izvede (sicer bi stari »da« potrdil predlog, ki ga lastnik ni videl)
   if (vsiliKandidat === undefined) {
+  // Lastnik 9. 12. 2026: »da« / »ne« na listino, ki jo je Lina pravkar ponudila v pogovoru (zapis programa, ne besedilo modela)
+  {
+    const { obdelajListinoVPogovoru } = await import("./listina-pogovor.server.ts");
+    const zadnjiLininCas = [...zgodovina].reverse().find((s) => s.vloga === "lina")?.cas;
+    const listina = await obdelajListinoVPogovoru(root, potrditevVPogovoru(novo), zadnjiLininCas,
+      async (ukaz) => (await import("./orkestrator.server.ts")).ukazOrkestratorja(token, ukaz, root),
+      { en: (await razresiJezikUporabnika(root)) === "en" });
+    if (listina !== null) return zakljuci(listina);
+  }
   // Navodilo za dostavo (paket-klepet.server.ts): samo iz lastnikovega besedila, pred koledarjem in modelom; shrani sele po »da«.
   const paket = await paketKlepet(root, token, novo, zdaj);
   if (paket !== null) return zakljuci(paket);
@@ -974,7 +983,16 @@ export async function asistentPogovor(
   if (!lastnikZahtevaZunanjegaAgenta(polnoBesedilo) && !jeKoledarskaNamera(polnoBesedilo) && jeDeloNamera) {
     const en = (await razresiJezikUporabnika(root)) === "en";
     const izid = await zazeniOrkestratorIzPogovora(root, polnoBesedilo, en);
-    return zakljuci(izid.sporocilo);
+    if (!izid.ok || izid.id !== null) return zakljuci(izid.sporocilo);
+    // obstoječa mapa: listina čaka; lastnik jo lahko potrdi kar tu (»da«) - enkrat za cel načrt, nato Lina dela sama
+    const vabilo = en ? `\nOr just reply "yes" here to confirm the charter.` : `\nAli pa kar tu odgovorite »da«.`;
+    const izidPogovora = await zakljuci(izid.sporocilo + vabilo);
+    const p = await (await import("./projekt.server.ts")).preberiProjekt(root, izid.projektId);
+    const linaCas = [...izidPogovora.zgodovina].reverse().find((s) => s.vloga === "lina")?.cas;
+    if (p?.listina?.zgostitev && linaCas) {
+      await (await import("./listina-pogovor.server.ts")).zapomniListino(root, { projekt: p.id, zgostitev: p.listina.zgostitev, linaCas });
+    }
+    return izidPogovora;
   }
   // Samodejna prepoznava in odgovor o poti do izvorne kode programov Line ali drugih programov lastnika (lastnik 28. 11. 2026)
   if (vprasanjeOPotiKode(novo)) {

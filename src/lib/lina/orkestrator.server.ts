@@ -147,6 +147,8 @@ export type StanjeNaloge = {
   /** Lina 0.2.26: ena potrditev lastnika (s telefona ali racunalnika) velja za vse nadaljnje varne korake te naloge. */
   enojnaPotrditev?: boolean;
   odobrenaNaloga?: boolean;
+  /** Lastnik 9. 12. 2026: lastnik je potrdil listino (načrt) s klikom ali v pogovoru - to je ena potrditev za varne korake; omrežje vpraša vedno. */
+  odobrenNacrt?: boolean;
   okuzeno: boolean;
   /** Naloga 12 #3: stanje iz izdaje pred podpisom (selitev ob nadgradnji): samo branje, vsebina ni preverjena. */
   nepreverjeno?: boolean;
@@ -596,7 +598,7 @@ function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestrat
 // --- orkestrator ----------------------------------------------------------------------------------------------------
 
 export type Orkestrator = {
-  nova(v: { cilj: unknown; tip?: unknown; proracun?: unknown; enojnaPotrditev?: boolean; projekt?: string; brezStropa?: boolean; izvor?: { naprava: string; zahteva: string } }): Promise<StanjeNaloge>;
+  nova(v: { cilj: unknown; tip?: unknown; proracun?: unknown; enojnaPotrditev?: boolean; odobrenNacrt?: boolean; projekt?: string; brezStropa?: boolean; izvor?: { naprava: string; zahteva: string } }): Promise<StanjeNaloge>;
   /** Pozene zanko naloge do konca ali do cakanja; vrne stanje. */
   teci(id: string): Promise<StanjeNaloge>;
   ustavi(id: string, razlog?: "preklic" | "izklopljeno"): Promise<StanjeNaloge>;
@@ -1424,11 +1426,13 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         "naprava_poslji_datoteko",
       ]);
       // Lina 0.2.26: po enkratni potrditvi lastnika za nalogo (s telefona ali racunalnika) nadaljnji nenevarni koraki tecejo brez ponovnih vprasanj.
-      if (!potrjeno && s.enojnaPotrditev && s.odobrenaNaloga && !s.okuzeno && !zavezaVprasa && !zDiska && !BREZ_ODLOGA.has(k.ime) && !TURBO_ZAVORA.has(k.ime)) {
-        potrjeno = true;
-      }
       // naloga 40: potrditev po argumentih (pravilo, ne izvedba); napaka pravila = vprasaj lastnika
       const poArgumentih = !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti, { nalogaId: s.id, imaPodatke: imaPodatke(s) }).catch(() => true) : undefined;
+      // lastnik 9. 12. 2026: potrjen načrt ne preskoči tveganih ukazov po argumentih (rm, namestitev) in zunanjih orodij s potrditvijo
+      const nacrtVprasa = s.odobrenNacrt === true && (orodje.razred === "zunanje" || poArgumentih === true);
+      if (!potrjeno && s.enojnaPotrditev && s.odobrenaNaloga && !s.okuzeno && !zavezaVprasa && !zDiska && !nacrtVprasa && !BREZ_ODLOGA.has(k.ime) && !TURBO_ZAVORA.has(k.ime)) {
+        potrjeno = true;
+      }
       const zascitaZasebnih = imaZasebne(s) && (orodje.potrditevPoZasebnih === true || orodje.razred === "zunanje");
       // Nacin Turbo (po vzoru Antigravity): kadar ni okuzbe, zaveze, zasebnega iznosa ali tveganega ukaza, nadaljuj samodejno
       if (
@@ -1916,7 +1920,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         id: `o-${randomBytes(8).toString("hex")}`, ...(projektId ? { projekt: projektId } : {}), ...(projektId && v.brezStropa === true ? { brezStropa: true } : {}), cilj, tip, faza: "tece", razlog: null, odgovor: null, ocena: null,
         sporocila: [{ vloga: "uporabnik", besedilo: `NALOGA LASTNIKA:\n${cilj}${pravila.dodatek}` }], odprti: [], cakanje: null, dogodki: [], stDogodka: 0, koraki: 0,
         poraba: { vhod: 0, izhod: 0, klici: 0, ocenjeno: false }, casMs: 0, proracun, ponovitve: {}, okuzeno: false,
-        ...(v.enojnaPotrditev ? { enojnaPotrditev: true } : {}),
+        ...(v.enojnaPotrditev || v.odobrenNacrt ? { enojnaPotrditev: true } : {}),
+        // potrjen načrt je že lastnikova potrditev: varni koraki tečejo brez ponovnega vprašanja (zavora in omrežje ostaneta)
+        ...(v.odobrenNacrt ? { odobrenaNaloga: true, odobrenNacrt: true } : {}),
         ...(veljavenIzvor(v.izvor) ? { izvor: { naprava: v.izvor.naprava, zahteva: v.izvor.zahteva } } : {}),
         ucenje: ucenje !== null, enoteUcenja: [], cilja: zacetnoStanje(), samopregledov: 0, gesloObZacetku: await imaGeslo().catch(() => false),
         delovalo: [], ni: [], zacetek: iso(), posodobljeno: iso(),
@@ -2316,7 +2322,8 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
             }
             return;
           }
-          await pr.zazeniProjekt(root, pid, { vPogovor: true });
+          // lastnik 9. 12. 2026: klik »Potrdi listino« je ena potrditev za varne korake cele naloge (nadaljevanje in popravek ne)
+          await pr.zazeniProjekt(root, pid, { vPogovor: true, odobrenNacrt: true });
         } else throw new OrkestratorNapaka("oblika");
       });
     } catch (e) {
