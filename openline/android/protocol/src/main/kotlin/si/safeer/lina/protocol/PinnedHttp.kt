@@ -18,7 +18,7 @@ import javax.net.ssl.X509TrustManager
 object PinnedHttp {
     fun client(fingerprint: String, pingSeconds: Long = 20): OkHttpClient {
         val trust = FingerprintTrustManager(fingerprint)
-        val context = SSLContext.getInstance("TLS")
+        val context = SSLContext.getInstance("TLSv1.3") // TLS 1.3 in 1.2 (minSdk 29); brez starih protokolov (Suricode)
         context.init(null, arrayOf(trust), SecureRandom())
         return OkHttpClient.Builder()
             .sslSocketFactory(context.socketFactory, trust)

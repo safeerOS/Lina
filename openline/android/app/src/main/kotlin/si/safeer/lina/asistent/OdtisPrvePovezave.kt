@@ -31,7 +31,7 @@ class OdtisPrvePovezave {
 
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
         }
-        val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), SecureRandom()) }
+        val ctx = SSLContext.getInstance("TLSv1.3") // TLS 1.3 in 1.2 (minSdk 29); brez starih protokolov (Suricode).apply { init(null, arrayOf(trust), SecureRandom()) }
         return OkHttpClient.Builder()
             .sslSocketFactory(ctx.socketFactory, trust)
             .hostnameVerifier { _, _ -> true }
