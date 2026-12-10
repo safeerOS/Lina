@@ -18,8 +18,14 @@ export const SEJA_ASISTENTA = "asistent";
  * (samo dopisovanje, 0600). Dogovor se ne izgubi, ce povzetek ne nastane. Izbris spomina ga pocisti.
  */
 export const ARHIV_POGOVORA = "asistent-arhiv.jsonl";
-type VrsticaPogovora = { vloga: string; cas: string };
-const kljucVrstice = (s: VrsticaPogovora) => `${s.vloga}\n${s.cas}`;
+type VrsticaPogovora = { vloga: string; cas: string; besedilo?: string };
+/** Besedilo, kot ga vidi telefon (sinhron-telefon.server.ts: zaTelefon, MEJA_BESEDILA = 2000): prvih 2000 znakov, brez razpolovljenega
+ * znaka. Skrajsano besedilo s telefona in celo besedilo na racunalniku se tako se vedno ujemata (N8). */
+const besediloZaTelefon = (b: unknown): string => {
+  const r = String(b ?? "").slice(0, 2000);
+  return /[\uD800-\uDBFF]$/.test(r) ? r.slice(0, -1) : r;
+};
+const kljucVrstice = (s: VrsticaPogovora) => `${s.vloga}\n${s.cas}\n${besediloZaTelefon(s.besedilo)}`;
 
 /** Arhivira sporocila iz `prej`, ki jih v `potem` ni (primerjava po vlogi in casu; besedilo je lahko skrajsano za telefon). */
 export async function arhivirajIzpadla(root: string, prej: readonly VrsticaPogovora[], potem: readonly VrsticaPogovora[]): Promise<number> {

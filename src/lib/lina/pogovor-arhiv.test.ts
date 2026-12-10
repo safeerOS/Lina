@@ -40,6 +40,17 @@ describe("pogovor: rez ne izgubi sporocil", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
+  it("sporocili z isto vlogo in casom, a razlicnim besedilom, nista isti: drugo ne prekrije prvega (N8)", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-arhiv-"));
+    try {
+      const cas = "2026-12-09T10:00:00.000Z";
+      const a = { vloga: "lina", cas, besedilo: "dogovor A" };
+      const b = { vloga: "lina", cas, besedilo: "dogovor B" };
+      await arhivirajIzpadla(dir, [a], [b]);
+      assert.deepEqual(vrstice(path.join(dir, ARHIV_POGOVORA)).map((x) => x.besedilo), ["dogovor A"]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it("ce arhiv ne uspe, se pogovor ne obreze in obrat ne propade", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "lina-arhiv-"));
     try {
