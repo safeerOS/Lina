@@ -84,13 +84,14 @@ function znotraj(parent: string, child: string): boolean {
 
 /** Navadne datoteke v mapi podatkov (rekurzivno); povezave, zacasne in prenosne datoteke ne. */
 const SMETI = /^(?:\.DS_Store|Thumbs\.db|desktop\.ini|lost\+found|System Volume Information|\$RECYCLE\.BIN)$/i;
-const DATOTEKE_LINE = ["pravila.json", "kljuci.json", ".kljuc", "revizija.jsonl", "asistent.json"];
+const DATOTEKE_LINE = ["pravila.json", "kljuci.json", ".kljuc", "revizija.jsonl", "asistent.json", "line.json", "auth.json"];
 
 async function seznamZaPrenos(koren: string, pod = ""): Promise<Array<{ rel: string; velikost: number }>> {
   const izhod: Array<{ rel: string; velikost: number }> = [];
   for (const e of await readdir(path.join(koren, pod), { withFileTypes: true })) {
     const rel = path.join(pod, e.name);
-    if (SMETI.test(e.name) || (!pod && e.name.startsWith("prejsnje-"))) continue;
+    // nastavitve.json v korenu je kazalec na izbrano mapo, ne stanje: se ne kopira in ne umika
+    if (SMETI.test(e.name) || (!pod && (e.name === NASTAVITVE_DATOTEKA || e.name.startsWith("prejsnje-")))) continue;
     if (e.isDirectory()) izhod.push(...(await seznamZaPrenos(koren, rel)));
     else if (e.isFile() && !/\.tmp$|\.nov$/.test(e.name) && !e.name.startsWith(".prenos-")) izhod.push({ rel, velikost: (await stat(path.join(koren, rel))).size });
   }
@@ -126,10 +127,10 @@ export async function moveDataDir(
   }
   // N1: ostanki starejše namestitve v cilju bi po preklopu spet veljali (npr. kljuci.json,
   // ki ga vir nima več) — ciljna mapa mora biti prazna.
-  // nastavitve.json v privzeti mapi kaze na izbrano mapo, ni del stanja. Prejsnja mapa Line se dovoli: njena vsebina gre v prejsnje-<cas>.
+  // Prejsnja mapa Line se dovoli: njena vsebina gre v prejsnje-<cas>.
   let obstojece: string[];
   try {
-    obstojece = (await seznamZaPrenos(target)).map((x) => x.rel).filter((rel) => rel !== NASTAVITVE_DATOTEKA);
+    obstojece = (await seznamZaPrenos(target)).map((x) => x.rel);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") return razlog(from, "Izbrane mape ni mogoče prebrati.", opozorila);
     obstojece = [];
@@ -204,7 +205,7 @@ export async function moveDataDir(
     }
   } catch {
     // samo datoteke tega poskusa; umaknjeno se vrne, da je ponovni poskus mogoc
-    for (const file of [...staged, ...ustvarjene]) if (path.basename(file) !== NASTAVITVE_DATOTEKA) await unlink(file).catch(() => undefined);
+    for (const file of [...staged, ...ustvarjene]) await unlink(file).catch(() => undefined);
     for (const rel of umaknjene) await rename(path.join(stara, rel), path.join(target, rel)).catch(() => undefined);
     return razlog(from, "Kopija se ne ujema. Mapa ostane stara.", opozorila);
   }

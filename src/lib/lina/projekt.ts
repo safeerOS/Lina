@@ -389,6 +389,9 @@ const DELO_PREDMET_RE =
 const DELO_PISANJE_RE =
   /^(?:napi[sš](?:i|e[sš])|doda(?:j|[sš])|spremeni[sš]?|uredi[sš]?)(?!\p{L})(?:(?:\s+mi)?\s+(?:program|skript|kodo|aplikacij|funkcij|test(?!\p{L}*\s+krvi)|preizkus)|.*(?:\b(?:kod[aeio]|repo\w*|git\b|gradle|pytest|apk\b|deb\b|python\w*|rust\w*|kotlin\w*|java\b|typescript\w*|javascript\w*|golang)\b|~\/|\/home\/|\b[\w.-]+\.(?:py|rs|kt|kts|java|ts|tsx|js|mjs|go|c|cpp|h|sh|rb|php|cs|swift|json|ya?ml|toml|md)\b))/iu;
 
+/** »Napiši (Ani) mail/SMS ...« je sporocilo, tudi ce omenja kodo ali naslov s koncnico (.rs). */
+const SPOROCILO_RE = /^napi[sš]\S*\s+(?:\S+\s+)?(?:e-?mail|mail|sms|sporo[cč]ilo|pismo)(?!\p{L})/iu;
+
 /** Nagovor in vljudnost pred ukazom (»Lina, prosim, ...«, »Ali lahko ...«) - razvrstitev gleda ukaz za njim. */
 const UVOD_RE = /^(?:(?:lina|prosim|hej)\b[\s,!:.]*|(?:ali\s+)?lahko\b\s*)+/iu;
 
@@ -414,7 +417,7 @@ export function razvrstiNamero(
   if (!prosnja && INFORMATIVNO_RE.test(c)) return "pogovor";
   // Povezave GitHub gredo v namenski bralnik kode (varovala za podatke tretjih)
   if (/https?:\/\/(?:www\.)?github\.com\//i.test(c)) return "pogovor";
-  if (DELO_PISANJE_RE.test(jedro)) return "delo";
+  if (DELO_PISANJE_RE.test(jedro) && !SPOROCILO_RE.test(jedro)) return "delo";
   if (!/^(?:napi[sš]|doda|spremeni|uredi)/iu.test(jedro) && (DELO_GLAGOL_RE.test(jedro) || prosnja) && DELO_PREDMET_RE.test(c)) return "delo";
   if (/(?:z\s+orkestratorj\w*|v\s+orkestratorju|za[zž]eni\s+orkestrator\w*|samostojno\s+z\s+orodj\w*|Lina-naloge)/iu.test(c)) {
     return "delo";
