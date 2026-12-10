@@ -10,6 +10,8 @@ import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.Signature
 import java.util.Base64
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -60,6 +62,16 @@ class PosodobitevGithubTest {
             "https://release-assets.githubusercontent.com/a/apk" to mutableListOf(Triple(200, mapOf("content-length" to apkTelo.size.toString()), apkTelo)),
         ),
     )
+
+    @Test fun `tovarna TLS omeji nepovezano vticnico na TLS 1_2 in 1_3 (N6)`() {
+        val vticnica = Tls12PlusTovarna(SSLSocketFactory.getDefault()).createSocket() as SSLSocket
+        try {
+            assertTrue(vticnica.enabledProtocols.isNotEmpty())
+            assertTrue(vticnica.enabledProtocols.all { it == "TLSv1.2" || it == "TLSv1.3" })
+        } finally {
+            runCatching { vticnica.close() }
+        }
+    }
 
     @Test fun `vgrajeni kljuc je isti kot na racunalniku (odtis DER)`() {
         assertEquals("a3ae3bcb5b6de559199ee5212bf04d9b25c9e45ea499b635f7869821971a0b56", sha(PosodobitevGithub.javniKljuc()))

@@ -13,11 +13,14 @@ import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.net.Socket
 import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 
 /**
  * Posodobitev Line na telefonu neposredno z GitHuba (naloga 28, lastnik 26. 11. 2026: »ko objavimo update za Lino, da obvestilo
@@ -347,6 +350,8 @@ object PosodobitevGithub {
             val c = URL(url).openConnection() as HttpsURLConnection
             c.instanceFollowRedirects = false
             c.useCaches = false
+            // N6 (0.2.38): samo TLS 1.2/1.3 — privzeta tovarna bi ponudila tudi starejse protokole.
+            c.sslSocketFactory = Tls12PlusTovarna(HttpsURLConnection.getDefaultSSLSocketFactory())
             c.connectTimeout = 15_000
             c.readTimeout = rokBranjaMs
             glave.forEach { (k, v) -> c.setRequestProperty(k, v) }
@@ -361,4 +366,31 @@ object PosodobitevGithub {
             }
         }
     }
+}
+
+/**
+ * Tovarna vtičnic, ki omogoči samo TLS 1.2/1.3 (N6, 0.2.38): ovije privzeto tovarno in vsaki
+ * ustvarjeni vtičnici zoži enabledProtocols na presek s podprtimi. Če platforma ne podpira
+ * nobenega od njiju, pusti privzeto (prazen presek ne nastavi ničesar).
+ */
+internal class Tls12PlusTovarna(private val ovita: SSLSocketFactory) : SSLSocketFactory() {
+    override fun getDefaultCipherSuites(): Array<String> = ovita.defaultCipherSuites
+    override fun getSupportedCipherSuites(): Array<String> = ovita.supportedCipherSuites
+
+    private fun omeji(vticnica: Socket): Socket {
+        val ssl = vticnica as? SSLSocket ?: return vticnica
+        val omejeni = ssl.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
+        if (omejeni.isNotEmpty()) ssl.enabledProtocols = omejeni
+        return ssl
+    }
+
+    override fun createSocket(): Socket = omeji(ovita.createSocket())
+    override fun createSocket(gostitelj: String, vrata: Int): Socket = omeji(ovita.createSocket(gostitelj, vrata))
+    override fun createSocket(gostitelj: String, vrata: Int, lokalniNaslov: java.net.InetAddress, lokalnaVrata: Int): Socket =
+        omeji(ovita.createSocket(gostitelj, vrata, lokalniNaslov, lokalnaVrata))
+    override fun createSocket(gostitelj: java.net.InetAddress, vrata: Int): Socket = omeji(ovita.createSocket(gostitelj, vrata))
+    override fun createSocket(naslov: java.net.InetAddress, vrata: Int, lokalniNaslov: java.net.InetAddress, lokalnaVrata: Int): Socket =
+        omeji(ovita.createSocket(naslov, vrata, lokalniNaslov, lokalnaVrata))
+    override fun createSocket(vticnica: Socket, gostitelj: String, vrata: Int, samodejnoZapri: Boolean): Socket =
+        omeji(ovita.createSocket(vticnica, gostitelj, vrata, samodejnoZapri))
 }

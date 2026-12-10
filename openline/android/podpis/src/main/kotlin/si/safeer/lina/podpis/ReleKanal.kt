@@ -145,6 +145,18 @@ class ReleKanal(
         /** TLS do releja: sistemska korenska potrdila in preverba imena gostitelja (endpointIdentification HTTPS). */
         fun tlsDoReleja(): Socket = tlsDoReleja(ReleProtokol.GOSTITELJ, 443)
 
+        /** Samo TLS 1.2/1.3 od podprtih protokolov (N6, 0.2.38); prazen seznam pomeni privzeto. */
+        internal fun tls12Plus(podprti: Array<String>): Array<String> =
+            podprti.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
+
+        /** Nastavi preverbo imena in omejitev protokolov na vticnici (loceno za preizkus). */
+        internal fun nastaviTls(vticnica: SSLSocket): SSLSocket {
+            vticnica.sslParameters = vticnica.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS"; serverNames = listOf(javax.net.ssl.SNIHostName(ReleProtokol.GOSTITELJ)) }
+            val omejeni = tls12Plus(vticnica.supportedProtocols)
+            if (omejeni.isNotEmpty()) vticnica.enabledProtocols = omejeni
+            return vticnica
+        }
+
         /**
          * S3 (pregled Global Linka): rok velja tudi za rokovanje TLS - prej je zaustavljen streznik (brez odgovora na ClientHello)
          * drzal nit in eno mesto v ReleVrata v nedogled. Po rokovanju odpri() nastavi svoj rok, po »ready« brez roka.
@@ -152,7 +164,7 @@ class ReleKanal(
         fun tlsDoReleja(gostitelj: String, vrata: Int, rokMs: Int = 10_000): Socket {
             val s = SSLSocketFactory.getDefault().createSocket() as SSLSocket
             try {
-                s.sslParameters = s.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS"; serverNames = listOf(javax.net.ssl.SNIHostName(ReleProtokol.GOSTITELJ)) }
+                nastaviTls(s)
                 s.connect(InetSocketAddress(gostitelj, vrata), rokMs)
                 s.soTimeout = rokMs
                 s.startHandshake()
