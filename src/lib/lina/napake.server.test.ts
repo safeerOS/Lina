@@ -219,7 +219,10 @@ describe("Napake API", () => {
         dir,
       );
       assert.equal(r.status, 200);
-      assert.equal(await readFile(path.join(dir, "napake.json.pokvarjen"), "utf8"), "pokvarjeno-2");
+      // prejsnja karantena ostane, nova dobi ime s casom
+      assert.equal(await readFile(path.join(dir, "napake.json.pokvarjen"), "utf8"), pokvarjenoBesedilo);
+      const druga = (await readdir(dir)).find((x) => x.startsWith("napake.json.pokvarjen."))!;
+      assert.equal(await readFile(path.join(dir, druga), "utf8"), "pokvarjeno-2");
       const cisto = await readJsonFile<any>(dir, "napake.json");
       assert.equal(cisto.vnosi.length, 1);
       assert.equal(cisto.vnosi[0].izjema, "nova napaka");

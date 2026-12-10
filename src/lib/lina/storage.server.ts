@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
-import { chmod, copyFile, mkdir, open, readdir, readFile, stat, statfs, unlink, rename } from "node:fs/promises";
+import { chmod, copyFile, mkdir, open, readdir, readFile, stat, statfs, unlink } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { kljucBrezPravic } from "./keys.server.ts";
-import { defaultDataDir, NASTAVITVE_DATOTEKA, readChosenDir, resolveDataDir, writeJson } from "./store.server.ts";
+import { defaultDataDir, NASTAVITVE_DATOTEKA, readChosenDir, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import type { StorageView } from "./types.ts";
 
 /** Znanje, dnevnik, seje, prijave, prijava lastnika, šifrirani ključi (aktivni možgani za klice in shramba več ponudnikov) in revizijska veriga. */
@@ -151,7 +151,7 @@ export async function moveDataDir(
     if (free < BigInt(MIN_PROSTO) + BigInt(skupaj)) return razlog(from, "V mapi je premalo prostora za vse podatke.", opozorila);
     for (const rel of obstojece) {
       await mkdir(path.dirname(path.join(stara, rel)), { recursive: true, mode: 0o700 });
-      await rename(path.join(target, rel), path.join(stara, rel));
+      await zamenjajDatoteko(path.join(target, rel), path.join(stara, rel));
       umaknjene.push(rel);
     }
     for (const name of vse.map((x) => x.rel)) {
@@ -206,7 +206,7 @@ export async function moveDataDir(
   } catch {
     // samo datoteke tega poskusa; umaknjeno se vrne, da je ponovni poskus mogoc
     for (const file of [...staged, ...ustvarjene]) await unlink(file).catch(() => undefined);
-    for (const rel of umaknjene) await rename(path.join(stara, rel), path.join(target, rel)).catch(() => undefined);
+    for (const rel of umaknjene) await zamenjajDatoteko(path.join(stara, rel), path.join(target, rel)).catch(() => undefined);
     return razlog(from, "Kopija se ne ujema. Mapa ostane stara.", opozorila);
   }
 
