@@ -120,6 +120,12 @@ export async function moveDataDir(
   if (free < BigInt(MIN_PROSTO)) {
     return razlog(from, "V mapi je premalo prostora. Potrebnih je vsaj 50 MB.", opozorila);
   }
+  // N1: ostanki starejše namestitve v cilju bi po preklopu spet veljali (npr. kljuci.json,
+  // ki ga vir nima več) — ciljna mapa mora biti prazna.
+  const obstojece = await seznamZaPrenos(target).catch(() => []);
+  if (obstojece.length > 0) {
+    return razlog(from, "Izbrana mapa ni prazna. Izberite prazno mapo.", opozorila);
+  }
 
   const staged: string[] = [];
   const ready: Array<{ name: string; stage: string }> = [];
@@ -150,6 +156,30 @@ export async function moveDataDir(
       const dest = path.join(target, item.name);
       await copyFile(item.stage, dest);
       await unlink(item.stage).catch(() => undefined);
+    }
+    // N1: zapisi, nastali med kopiranjem, bi sicer ostali v stari mapi — ponavljaj prehod,
+    // dokler se vir in cilj ne ujemata (nove ali spremenjene datoteke se dokopirajo).
+    // Ce se vir nikoli ne umiri (zivi zapisi), selitev pade in stara mapa ostane.
+    for (let prehod = 0; prehod < 3; prehod++) {
+      let spremenjeno = false;
+      for (const { rel } of await seznamZaPrenos(from)) {
+        const src = path.join(from, rel);
+        const dest = path.join(target, rel);
+        const hashSrc = await sha256(src).catch(() => null);
+        if (hashSrc === null) continue;
+        const hashDest = await sha256(dest).catch(() => null);
+        if (hashDest === hashSrc) continue;
+        await mkdir(path.join(target, path.dirname(rel)), { recursive: true, mode: 0o700 });
+        const stage = path.join(target, path.dirname(rel), `.prenos-${path.basename(rel).replace(/^\./, "")}.${process.pid}.tmp`);
+        await copyFile(src, stage);
+        staged.push(stage);
+        if ((await sha256(stage)) !== hashSrc || (await sha256(src)) !== hashSrc) throw new Error("hash");
+        await copyFile(stage, dest);
+        await unlink(stage).catch(() => undefined);
+        spremenjeno = true;
+      }
+      if (!spremenjeno) break;
+      if (prehod === 2) throw new Error("hash");
     }
   } catch {
     for (const file of staged) await unlink(file).catch(() => undefined);

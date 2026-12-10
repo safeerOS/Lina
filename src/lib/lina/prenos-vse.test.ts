@@ -38,3 +38,38 @@ describe("selitev mape podatkov prenese vse stanje", () => {
     assert.equal(existsSync(path.join(from, "asistent.json")), true, "stara mapa ostane cela");
   });
 });
+
+describe("selitev mape: zapisi med kopiranjem se ne izgubijo (N1)", () => {
+  it("datoteka, nastala med kopiranjem, pride v novo mapo", async () => {
+    const koren = mkdtempSync(path.join(KOREN, "p-tekma-"));
+    const from = path.join(koren, "stara");
+    const target = path.join(koren, "nova");
+    const configDir = path.join(koren, "nastavitve");
+    mkdirSync(from, { recursive: true });
+    mkdirSync(configDir, { recursive: true });
+    // Velika datoteka razsiri okno kopiranja; nova datoteka nastane med njim.
+    writeFileSync(path.join(from, "aaa-velika.bin"), Buffer.alloc(16 * 1024 * 1024));
+    writeFileSync(path.join(from, "asistent.json"), "[]", { mode: 0o600 });
+    const selitev = moveDataDir(target, { from, configDir, platform: "linux" });
+    await new Promise((r) => setTimeout(r, 2));
+    writeFileSync(path.join(from, "zzz-nova.json"), '{"novo":true}', { mode: 0o600 });
+    const izid = await selitev;
+    assert.equal(izid.ok, true, izid.razlog);
+    assert.equal(readFileSync(path.join(target, "zzz-nova.json"), "utf8"), '{"novo":true}');
+    assert.equal(readFileSync(path.join(target, "asistent.json"), "utf8"), "[]");
+  });
+
+  it("ne prazna ciljna mapa: selitev se zavrne, izbira ostane stara", async () => {
+    const koren = mkdtempSync(path.join(KOREN, "p-neprazna-"));
+    const from = path.join(koren, "stara");
+    const target = path.join(koren, "nova");
+    const configDir = path.join(koren, "nastavitve");
+    for (const d of [from, configDir, target]) mkdirSync(d, { recursive: true });
+    writeFileSync(path.join(from, "asistent.json"), "[]", { mode: 0o600 });
+    writeFileSync(path.join(target, "kljuci.json"), '{"star":true}', { mode: 0o600 });
+    const izid = await moveDataDir(target, { from, configDir, platform: "linux" });
+    assert.equal(izid.ok, false);
+    assert.match(izid.razlog, /ni prazna/);
+    assert.equal(readFileSync(path.join(target, "kljuci.json"), "utf8"), '{"star":true}');
+  });
+});
