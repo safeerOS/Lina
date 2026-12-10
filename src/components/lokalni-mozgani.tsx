@@ -51,6 +51,7 @@ export function LokalniMozgani({
   const [model, setModel] = useState("");
   const [kljuc, setKljuc] = useState("");
   const [shranjen, setShranjen] = useState(false);
+  const [zamenjaj, setZamenjaj] = useState(false);
 
   const osvezi = async () => setStanje(await stanjeLokalnihFn());
   useEffect(() => {
@@ -229,7 +230,7 @@ export function LokalniMozgani({
           disabled={busy || !naslov.trim() || !kljuc.trim()}
           onClick={() =>
             void izvedi(async () => {
-              onBrain(await shraniStreznikSKljucemFn({ data: { naslov, model, key: kljuc } }));
+              onBrain(await shraniStreznikSKljucemFn({ data: { naslov, model, key: kljuc, zamenjaj } }));
               setKljuc("");
               setShranjen(true);
               await osvezi();
@@ -238,6 +239,10 @@ export function LokalniMozgani({
         >
           {tL("omrezjeShraniKljuc")}
         </button>
+        <label className="mt-2 flex items-center gap-2 text-sm" htmlFor="lokalni-zamenjaj">
+          <input id="lokalni-zamenjaj" type="checkbox" checked={zamenjaj} onChange={(e) => setZamenjaj(e.target.checked)} />
+          {tL("omrezjeZamenjaj")}
+        </label>
         {shranjen ? <p className={NAMIG} role="status">{tL("omrezjeKljucShranjen")}</p> : null}
         {stanje.naprava ? (
           <p className={NAMIG} data-naprava={stanje.naprava.naslov}>

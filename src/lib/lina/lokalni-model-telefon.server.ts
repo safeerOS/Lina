@@ -4,7 +4,7 @@
  * Klice SAMO shranjen lasten streznik (»custom«): brez verige modelov in brez preklopa - ob napaki telefon dobi napako in sam odloci,
  * ali vprasa svoj model. Brez orodij, brez dejanj; odgovor je besedilo.
  */
-import { lastniStreznik } from "./keys.server.ts";
+import { lastniStreznik, lastniStreznikNaMojiNapravi } from "./keys.server.ts";
 import { callProvider, type ProviderCall, type RezultatPonudnika } from "./providers.ts";
 
 /**
@@ -22,7 +22,7 @@ export async function vprasajLokalniModel(
   besedilo: string,
   m: { root?: string; lastni?: () => Promise<Lastni | null>; klic?: (v: ProviderCall) => Promise<RezultatPonudnika> },
 ): Promise<{ ok: true; text: string } | { ok: false; sporocilo: string }> {
-  const b = await (m.lastni ?? (() => lastniStreznik(m.root)))();
+  const b = await (m.lastni ?? (() => lastniStreznikNaMojiNapravi(m.root)))();
   if (!b) return { ok: false, sporocilo: "Lokalni model na računalniku ni nastavljen." };
   const r = await (m.klic ?? callProvider)({
     ...b, text: besedilo, ...(sistem ? { system: sistem } : {}),

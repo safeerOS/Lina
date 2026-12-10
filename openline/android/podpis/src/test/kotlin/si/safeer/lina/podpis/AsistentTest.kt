@@ -23,6 +23,14 @@ class AsistentTest {
         assertEquals(6, AsistentProtokol.zadnjaSt(telo, 2))
     }
 
+    /** Oblika odobritve, ki jo posilja Linin orkestrator (5 crk); 16 sestnajstiskih (pred 0.2.39) zavrze cel odgovor. */
+    @Test
+    fun `odobritev Lininega orkestratorja ima petcrkovni id`() {
+        fun telo(id: String) = """{"dogodki":[{"st":4,"vrsta":"odobritev","zahtevaId":"$id","orodje":"kernel_ukaz","predogled":"ls","opis":"Ga izvedem? (kernel_ukaz)","zgostitev":"${"c".repeat(64)}"}],"koncano":false}"""
+        assertEquals(1, assertNotNull(AsistentProtokol.razberiDogodke(telo("hkuxh"), od = 3)).dogodki.size)
+        assertNull(AsistentProtokol.razberiDogodke(telo("dd3f1626a002b3a7"), od = 3))
+    }
+
     @Test
     fun `stanje nosi tip odgovora Claude Code (vprasanje, vmesno), sistemsko stanje ga nima`() {
         val telo = """{"dogodki":[{"st":1,"vrsta":"stanje","besedilo":"Katero vejo?","tip":"vprasanje"},

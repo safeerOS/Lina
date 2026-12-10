@@ -2888,21 +2888,17 @@ export const potrdiNapravoVOmrezjuFn = createServerFn({ method: "POST" })
 
 /** Lasten strežnik s ključem: shrani samo naslov, model in ključ; naprave NE potrdi (klici ga ne dobijo) in izbire za pogovor ne spremeni. */
 export const shraniStreznikSKljucemFn = createServerFn({ method: "POST" })
-  .validator((data: { naslov?: unknown; model?: unknown; key?: unknown }) => ({
+  .validator((data: { naslov?: unknown; model?: unknown; key?: unknown; zamenjaj?: unknown }) => ({
     naslov: typeof data?.naslov === "string" ? data.naslov : "",
     model: typeof data?.model === "string" ? data.model : "",
     key: typeof data?.key === "string" ? data.key : "",
+    zamenjaj: data?.zamenjaj === true,
   }))
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
-    // samo ta racunalnik ali domace omrezje: telefonska pot »lokalni model« uporabi lastni streznik, kjerkoli je
-    const { normirajNaslov } = await import("./lastni-streznik.ts");
-    const n = normirajNaslov(data.naslov);
-    if (!n.ok) throw new Error(n.razlog);
-    if (!n.lokalen) throw new Error("S ključem lahko shranite samo strežnik na tem računalniku ali v domačem omrežju (zasebni naslov).");
-    const { shraniLastniStreznik } = await import("./keys.server.ts");
-    return shraniLastniStreznik({ naslov: n.naslov, model: data.model || undefined, key: data.key }, await sessionToken());
+    const { shraniStreznikSKljucem } = await import("./keys.server.ts");
+    return shraniStreznikSKljucem(data, await sessionToken());
   });
 
 // ---- NALOGA-86: slepa primerjava mozganov in razvrscanje poste (zamisli iz Odysseus, koda napisana na novo) ----------------

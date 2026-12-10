@@ -239,6 +239,8 @@ export function okoljeZaAgenta(okolje: NodeJS.ProcessEnv = process.env): NodeJS.
   const cisto = Object.fromEntries(Object.entries(okolje).filter(([k]) => DOVOLJENO_OKOLJE.test(k)));
   const dom = cisto.HOME ?? okolje.HOME ?? homedir();
   cisto.PATH = dopolniPath(cisto.PATH, dom);
+  // brez tega Claude Code sam prebere datoteko iz »@/pot« v besedilu naloge (tudi tujem), mimo odobritev (preverjeno 10. 12. 2026)
+  cisto.CLAUDE_CODE_DISABLE_ATTACHMENTS = "1";
   return cisto;
 }
 

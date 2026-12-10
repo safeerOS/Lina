@@ -596,7 +596,7 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
         ustaviVse: async (naprava: string) => (await import("./ustavi-vse.server.ts")).ustaviVseZNaprave(root, naprava),
         // Lokalni model (lasten streznik) za asistentko na telefonu, doma in prek Global Linka (lastnik 7. 12. 2026)
         lokalniModel: {
-          razpolozljiv: async () => (await (await import("./keys.server.ts")).lastniStreznik(root)) !== null,
+          razpolozljiv: async () => (await (await import("./keys.server.ts")).lastniStreznikNaMojiNapravi(root)) !== null,
           vprasaj: async (sistem: string, besedilo: string) => (await import("./lokalni-model-telefon.server.ts")).vprasajLokalniModel(sistem, besedilo, { root }),
         },
         // naloga 18: stikalo se prebere ob vsaki nalogi (izklop velja takoj); streznik klice samo po preverbi podpisa naprave

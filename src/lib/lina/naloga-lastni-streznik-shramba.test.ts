@@ -23,6 +23,8 @@ import {
   readBrain,
   saveBrain,
   shraniLastniStreznik,
+  shraniStreznikSKljucem,
+  lastniStreznikNaMojiNapravi,
 } from "./keys.server.ts";
 import { callProvider, providerRequest } from "./providers.ts";
 
@@ -421,12 +423,28 @@ describe("lasten streznik: preverba", () => {
 });
 // Lastnik 10. 12. 2026: strežnik s ključem brez potrditve naprave (obrazec »Shrani s ključem«).
 describe("lasten strežnik s ključem brez potrditve naprave", () => {
-  it("obrazec ne potrdi naprave in ne nastavi izbire za pogovor", async () => {
-    const { readFile } = await import("node:fs/promises");
-    const vir = await readFile(new URL("./functions.ts", import.meta.url), "utf8");
-    const od = vir.indexOf("export const shraniStreznikSKljucemFn");
-    const telo = vir.slice(od, vir.indexOf("// ---- NALOGA-86", od));
-    assert.ok(od > 0 && telo.includes("shraniLastniStreznik"));
-    assert.doesNotMatch(telo, /potrdiMojoNapravo|uporabiZaPogovor/);
+  const vnos = { naslov: NASLOV, model: "m-1", key: KLJUC };
+
+  it("shrani, a naprave ne potrdi: telefonska pot »lokalni model« in klici ga ne dobijo, izbira za pogovor ostane", async () => {
+    const { dir, token } = await nova();
+    const pred = (await readBrain(token, dir)).provider;
+    const po = await shraniStreznikSKljucem(vnos, token, dir);
+    assert.equal(po.provider, pred);
+    assert.equal(await lastniStreznikNaMojiNapravi(dir), null);
+  });
+
+  it("javni naslov, prazen ključ in odsotna prijava so zavrnjeni", async () => {
+    const { dir, token } = await nova();
+    await assert.rejects(shraniStreznikSKljucem({ ...vnos, naslov: "https://primer.example/v1" }, token, dir), /domačem omrežju/);
+    await assert.rejects(shraniStreznikSKljucem({ ...vnos, key: " " }, token, dir), /ključ/);
+    await assert.rejects(shraniStreznikSKljucem(vnos, "napacen-zeton", dir));
+  });
+
+  it("drugega shranjenega strežnika ne prepiše brez izrecne zamenjave", async () => {
+    const { dir, token } = await nova();
+    await shraniStreznikSKljucem(vnos, token, dir);
+    const drug = { ...vnos, naslov: "http://127.0.0.1:3192/v1" };
+    await assert.rejects(shraniStreznikSKljucem(drug, token, dir), /Zamenjaj prejšnjega/);
+    await shraniStreznikSKljucem({ ...drug, zamenjaj: true }, token, dir);
   });
 });

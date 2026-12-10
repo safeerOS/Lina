@@ -1215,6 +1215,31 @@ export async function obnoviKliceZaLokalnimi(naslov: string, dir?: string): Prom
  * Shrani lasten streznik. Kljuc je neobvezen in velja SAMO za streznik, ki mu pripada: ob spremembi naslova se stari kljuc
  * NE prenese (ne sme k drugemu gostitelju) in seznam modelov se zacne znova.
  */
+/** Obrazec »Shrani s ključem«: samo strežnik na tem računalniku ali v domačem omrežju, naprave ne potrdi in drugega ne prepiše brez izrecne zamenjave. */
+export async function shraniStreznikSKljucem(
+  input: { naslov?: unknown; model?: unknown; key?: unknown; zamenjaj?: unknown },
+  token: string | null,
+  dir?: string,
+): Promise<BrainPublic> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  const n = normirajNaslov(input.naslov);
+  if (!n.ok) throw new Error(n.razlog);
+  // telefonska pot in pogovor strežnik uporabita, kjerkoli je: javni naslov bi poslal besedila na internet
+  if (!n.lokalen) throw new Error("S ključem lahko shranite samo strežnik na tem računalniku ali v domačem omrežju (zasebni naslov).");
+  if (typeof input.key !== "string" || !input.key.trim()) throw new Error("Vpišite ključ strežnika.");
+  const prej = (await preberiPonudnike(root)).ponudniki.custom;
+  if (prej && prej.naslov !== n.naslov && input.zamenjaj !== true) {
+    throw new Error(`Shranjen je že lasten strežnik (${prej.naslov}). Za zamenjavo obkljukajte »Zamenjaj prejšnjega«.`);
+  }
+  return shraniLastniStreznik({ naslov: n.naslov, model: input.model, key: input.key }, token, dir);
+}
+
+/** Lasten strežnik na potrjeni napravi (telefonska pot »lokalni model«): nepotrjen strežnik ni »lokalni model«. */
+export async function lastniStreznikNaMojiNapravi(dir?: string): Promise<{ provider: "custom"; model: string; key: string; naslov: string } | null> {
+  return lokalniZaKlice(resolveDataDir(dir));
+}
+
 export async function shraniLastniStreznik(
   input: { naslov?: unknown; model?: unknown; key?: unknown; uporabiZaPogovor?: unknown },
   token: string | null,
