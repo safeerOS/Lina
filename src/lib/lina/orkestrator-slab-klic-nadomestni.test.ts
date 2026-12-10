@@ -222,3 +222,38 @@ describe("orkestrator: dolg odgovor", () => {
     assert.match(s.odgovor ?? "", /Prvi del seznama, drugi del\. KONEC/);
   });
 });
+
+describe("orkestrator: sestavljanje dolgega odgovora", () => {
+  const del = (content: string, finish_reason: string | null) => ({ choices: [{ message: { content }, finish_reason }], usage: { prompt_tokens: 800, completion_tokens: 160 } });
+  async function odgovorZa(zaporedje: Array<ReturnType<typeof del> | number>) {
+    const dir = await pripravi(false);
+    let n = 0;
+    globalThis.fetch = (async () => {
+      const x = zaporedje[Math.min(n++, zaporedje.length - 1)]!;
+      return typeof x === "number" ? new Response("napaka", { status: x }) : Response.json(x);
+    }) as typeof fetch;
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beriOrodje([])] });
+    return o.teci((await o.nova({ cilj: "Nastej." })).id);
+  }
+  const kolikokrat = (v: string, kaj: string) => v.split(kaj).length - 1;
+
+  it("nepotrjen konec sredi nadaljevanja je del odgovora, nic se ne podvoji in ne izpade", async () => {
+    const s = await odgovorZa([del("AAA, ", "length"), del("BBB, ", null), del("CCC.", "stop")]);
+    assert.equal(s.odgovor?.match(/AAA|BBB|CCC/g)?.join(""), "AAABBBCCC", s.odgovor ?? "");
+  });
+  it("po meji delov se odgovor konca z vsemi deli", async () => {
+    const s = await odgovorZa([del("kos, ", "length")]);
+    assert.equal(s.faza, "koncano", `${s.razlog}; ${s.odgovor}`);
+    assert.equal(kolikokrat(s.odgovor ?? "", "kos,"), 7);
+    assert.match(s.odgovor ?? "", /predolg/);
+  });
+  it("napaka sredi nadaljevanja ne zavrze napisanega", async () => {
+    const s = await odgovorZa([del("Zacetek odgovora, ", "length"), 400]);
+    assert.notEqual(s.faza, "koncano");
+    assert.match(s.odgovor ?? "", /Zacetek odgovora,[\s\S]*ni dokončan/);
+  });
+  it("ponovljena celota ne podvoji zacetka", async () => {
+    const s = await odgovorZa([del("Seznam vseh naprav v domacem omrezju po vrsti: ena, ", "length"), del("Seznam vseh naprav v domacem omrezju po vrsti: ena, dva.", "stop")]);
+    assert.equal(kolikokrat(s.odgovor ?? "", "Seznam:"), 1, s.odgovor ?? "");
+  });
+});

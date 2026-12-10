@@ -305,10 +305,10 @@ export class IzvajalecOrkestrator implements Izvajalec {
     a.ustavljeno = true;
     if (a.casovnik) clearInterval(a.casovnik);
     const o = orkestrator(this.root);
-    await o.ustavi(a.orkestratorId, "preklic").catch(() => undefined);
+    const konec = await o.ustavi(a.orkestratorId, "preklic").catch(() => undefined);
     this.aktivne.delete(nalogaId);
-    // brez konca telefon ustavljeno nalogo še naprej kaže kot tekočo
-    a.naDogodek({ vrsta: "izid", ok: false, besedilo: sporocilo });
+    // brez konca telefon ustavljeno nalogo še naprej kaže kot tekočo; že napisan del odgovora gre zraven
+    a.naDogodek({ vrsta: "izid", ok: false, besedilo: konec?.odgovor ? `${konec.odgovor}\n\n${sporocilo}` : sporocilo });
   }
 
   async nadaljuj(nalogaId: string, besedilo: string, posiljatelj: string, _dokaz?: Dokaz): Promise<void> {

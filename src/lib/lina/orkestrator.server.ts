@@ -649,6 +649,7 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   if (!FAZE.includes(x.faza as Faza)) return "faza";
   if (x.razlog !== null && !niz(x.razlog)) return "razlog";
   if (x.odgovor !== null && !niz(x.odgovor)) return "odgovor";
+  if (x.deliOdgovora !== undefined && !(Array.isArray(x.deliOdgovora) && x.deliOdgovora.length <= NAJVEC_DELOV_ODGOVORA && x.deliOdgovora.every((d) => typeof d === "string"))) return "deliOdgovora";
   if (x.ocena !== null && !(obj(x.ocena) && niz(x.ocena.ovira) && niz(x.ocena.dokaz))) return "ocena";
   if (!Array.isArray(x.sporocila) || !x.sporocila.every((m) =>
     obj(m) && (m.vloga === "uporabnik" ? niz(m.besedilo) && (m.izid === undefined || (obj(m.izid) && niz(m.izid.ime) && (m.izid.zaupno === undefined || m.izid.zaupno === true) && (m.izid.napaka === undefined || m.izid.napaka === true)))
@@ -1041,6 +1042,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     s.cakanje = null;
     // naloga 49: vprasanja odlozenih korakov zapre koncajTekVLini spodaj (vsa vprasanja naloge); kasnejsi »dovoli« nima cesa izvesti
     delete s.odlozeni;
+    // nedokoncan dolg odgovor ne izgine: kar je model ze napisal, dobi lastnik (ustavitev, meja, napaka)
+    if (s.deliOdgovora) {
+      s.odgovor ??= `${s.deliOdgovora.join("").trim()}\n\n(Odgovor ni dokončan.)`;
+      delete s.deliOdgovora;
+    }
     for (const k of odlocitveOdlozenih.keys()) if (k.startsWith(`${s.id}/`)) odlocitveOdlozenih.delete(k);
     // naloga 12 #12: potrditev v pomnilniku ne prezivi konca naloge (vrnjeno stanje z istim klicem bi jo porabilo)
     for (const mn of [potrjeniVProcesu, odprtiVProcesu]) for (const k of mn) if (k.startsWith(`${s.id}/`)) mn.delete(k);
@@ -1689,10 +1695,15 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
             await zapisi(s);
             continue;
           }
+          // po zadnjem dovoljenem delu se sestavljanje konca s tem, kar je (prosnja »krajse« bi odgovor podvojila)
+          if (r.klici.length || !r.besedilo || !s.deliOdgovora) {
           s.sporocila.push({ vloga: "uporabnik", besedilo: "Odgovor je bil odrezan (meja dolzine). Ce je to koncni odgovor, ga napisi kot navadno besedilo brez orodij (lahko je dolg, Lina ga sestavi iz delov). Sicer ponovi krajse, en klic orodja naenkrat." });
           dogodek(s, "napaka", "Odgovor modela je bil odrezan; prosnja za krajsega.");
           await zapisi(s);
           continue;
+          }
+          r.neobrezano = `${r.neobrezano ?? r.besedilo}\n\n(Odgovor je predolg in se tu konča.)`;
+          r.razlogKonca = "konec";
         }
         if (r.razlogKonca === "neveljaven-klic") {
           // Ideja: OpenWorker (MIT), coworker/engine.py - slab klic orodja ni konec naloge: model dobi diagnozo (ime orodja in stalno
@@ -1706,7 +1717,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           continue;
         }
         if (r.klici.length) {
-          delete s.deliOdgovora;
+          // deli ostanejo: model vmes pogosto pokliče porocaj_vmesno in nato nadaljuje
           delete s.ponovitve[KLJUC_SLABEGA_KLICA];
           // pregled V4: najvec NAJVEC_KLICEV_NA_ODGOVOR klicev na odgovor (sicer tisoce zapisov stanja in rast datoteke pred preverbo meja);
           // v zgodovino gredo samo izvedeni klici, zato ima vsak klic izid (paket cel)
@@ -1734,7 +1745,15 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           await zapisi(s);
           continue;
         }
-        if (r.razlogKonca === "drugo" && !s.ponovitve[KLJUC_NEZNANEGA_KONCA]) {
+        // med sestavljanjem nepotrjen konec je se en del; ponovitev celote bi odgovor podvojila
+        if (r.razlogKonca === "drugo" && s.deliOdgovora && s.deliOdgovora.length < NAJVEC_DELOV_ODGOVORA && r.besedilo !== "[KONEC]") {
+          s.deliOdgovora.push(r.neobrezano ?? r.besedilo);
+          s.sporocila.push({ vloga: "asistent", besedilo: r.besedilo });
+          s.sporocila.push({ vloga: "uporabnik", besedilo: "Nadaljuj natanko tam, kjer se je koncalo, brez ponavljanja. Ce je besedilo ze koncano, odgovori samo [KONEC]." });
+          await zapisi(s);
+          continue;
+        }
+        if (r.razlogKonca === "drugo" && !s.deliOdgovora && !s.ponovitve[KLJUC_NEZNANEGA_KONCA]) {
           // pregled 6: ponudnik konca ni potrdil (Gemini OTHER, Claude pause_turn, neznan ali manjkajoc finish_reason) - besedilo je lahko
           // delno, zato ni koncni odgovor; model ga potrdi ali nadaljuje. Enkrat na nalogo: strezniki, ki razloga ne posiljajo, dobijo en korak vec.
           s.ponovitve[KLJUC_NEZNANEGA_KONCA] = 1;
@@ -1747,7 +1766,12 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         delete s.ponovitve[KLJUC_SLABEGA_KLICA];
         s.sporocila.push({ vloga: "asistent", besedilo: r.besedilo });
         if (s.deliOdgovora) {
-          r.besedilo = (s.deliOdgovora.join("") + (r.neobrezano ?? r.besedilo)).trim();
+          const zadnji = r.besedilo === "[KONEC]" ? "" : (r.neobrezano ?? r.besedilo);
+          // model, ki namesto nadaljevanja ponovi celoto, ne sme podvojiti zacetka
+          const zacetek = s.deliOdgovora[0]!.trim().slice(0, 200);
+          r.besedilo = (zacetek.length >= 40 && zadnji.trim().startsWith(zacetek) ? zadnji : s.deliOdgovora.join("") + zadnji).trim();
+          const zadnjeSporocilo = s.sporocila.at(-1)!;
+          if (zadnjeSporocilo.vloga === "asistent") zadnjeSporocilo.besedilo = r.besedilo;
           delete s.deliOdgovora;
         }
         // naloga 49: koncni odgovor, medtem ko koraki se cakajo lastnika - naloga ni koncana; odgovor nasteje, kaj caka (koda, ne model)
