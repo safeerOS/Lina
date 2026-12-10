@@ -11,6 +11,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { MEJA_ODGOVORA_B, izmenjajSinhron, kliciTelefona, preveriZahtevo, type KlicSinhron } from "./sinhron-telefon.server.ts";
+import { MEJA_SPOROCIL } from "./asistent-pogovor.server.ts";
+import { ARHIV_POGOVORA } from "./spomin-pogovor.server.ts";
+import { writeJson } from "./store.server.ts";
 
 process.env.LINA_LLM = "0";
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-n17r2-"));
@@ -224,5 +227,16 @@ describe("17r2 slepi pregled", () => {
     assert.equal(await readFile(pot, "utf8"), urejen);
     assert.deepEqual((await stanje(dir)).klici[0].k.prepisPogovora, prepis);
     assert.deepEqual(await mapeKlicev(dir), [mapa], "brez nove mape");
+  });
+
+  it("N9: neuspel arhiv ne podre sinhronizacije - pogovor ostane neobrezen", async () => {
+    const dir = await novaMapa();
+    const sporocila = Array.from({ length: MEJA_SPOROCIL + 5 }, (_, i) => ({ vloga: (i % 2 ? "lina" : "lastnik") as "lina" | "lastnik", besedilo: `sporocilo ${i}`, cas: new Date(CAS + i * 1000).toISOString() }));
+    await writeJson(dir, "asistent.json", sporocila);
+    await mkdir(path.join(dir, ARHIV_POGOVORA)); // dopisovanje v mapo ne uspe
+    await izmenjajSinhron(zTelefona({}), dir);
+    const po = JSON.parse(await readFile(path.join(dir, "asistent.json"), "utf8")) as Array<{ besedilo: string }>;
+    assert.equal(po.length, MEJA_SPOROCIL + 5, "vsa sporocila ostanejo");
+    assert.equal(po[0]!.besedilo, "sporocilo 0");
   });
 });

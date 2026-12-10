@@ -484,6 +484,8 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
       // racunalnika (spomin.sqlite); racunalniska sporocila je zapisal ze asistentPogovor, zato jih tu ne podvajamo.
       for (const p of zahteva.pogovor) if (Date.parse(p.cas) >= najstarejsi && dodajPogovor(p)) noviIzTelefona.push(p);
       st.pogovor.sort((a, b) => Date.parse(a.p.cas) - Date.parse(b.p.cas) || a.rev - b.rev);
+      // Neobrezena zdruzena zgodovina za primer, da arhiv ne uspe (N9): rez brez arhiva bi trajno izbrisal sporocila.
+      const predRezom = st.pogovor;
       if (st.pogovor.length > MEJA_SPOROCIL) st.pogovor = st.pogovor.slice(-MEJA_SPOROCIL);
 
       const n = zahteva.navodila;
@@ -509,14 +511,22 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
       for (const s of Array.isArray(lokalni) ? lokalni : []) {
         if (s && typeof s.besedilo === "string" && s.besedilo.length > MEJA_BESEDILA) cela.set(`${s.vloga}\n${s.cas}\n${zaTelefon(s.besedilo)}`, s.besedilo);
       }
-      const zeljen: SporociloAsistenta[] = st.pogovor.map((x) => {
+      const vZeljen = (seznam: typeof st.pogovor): SporociloAsistenta[] => seznam.map((x) => {
         const k = `${x.p.vloga}\n${x.p.cas}\n${x.p.besedilo}`;
         return { ...x.p, ...(cela.has(k) ? { besedilo: cela.get(k)! } : {}), ...zastavice.get(k) };
       });
+      const zeljen = vZeljen(st.pogovor);
       if (sprememba || JSON.stringify(Array.isArray(lokalni) ? lokalni : []) !== JSON.stringify(zeljen)) {
-        // faza 3: sporocila, ki jih sinhronizacija odreze (meja ali telefon), gredo pred zapisom v trajni arhiv
-        await (await import("./spomin-pogovor.server.ts")).arhivirajIzpadla(root, Array.isArray(lokalni) ? lokalni : [], zeljen);
-        await writeJson(root, "asistent.json", zeljen);
+        // faza 3: sporocila, ki jih sinhronizacija odreze (meja ali telefon), gredo pred zapisom v trajni arhiv; ce arhiv ne uspe,
+        // se zapise neobrezena zdruzena zgodovina (kot rezZArhivom v asistent-pogovor.server.ts), sinhronizacija pa uspe
+        let zaZapis = zeljen;
+        try {
+          await (await import("./spomin-pogovor.server.ts")).arhivirajIzpadla(root, Array.isArray(lokalni) ? lokalni : [], zeljen);
+        } catch {
+          console.warn("lina sinhron: arhiv ni uspel, pogovor ostane neobrezen");
+          zaZapis = vZeljen(predRezom);
+        }
+        await writeJson(root, "asistent.json", zaZapis);
       }
     });
     // Mape izbrisanih klicev (po zapisu stanja: zapisa ni vec, tudi ce mapa ne uspe; oznaka ostane za ponovni poskus).
