@@ -211,7 +211,7 @@
     <string name="assistant_no_link">Questo telefono non è associato a Lina su un computer. L’associazione è facoltativa: in Lina sul computer mostra il codice QR per il telefono e scansionalo nella scheda «Prepara», passo 2.</string>
     <string name="assistant_ready">Connesso a Lina sul tuo computer. Un’attività viene firmata con la chiave di questo telefono.</string>
     <string name="assistant_device_id">Questo telefono nella cerchia ristretta di Safeer Link: %1$s</string>
-    <string name="assistant_task_hint">Attività per Claude Code</string>
+    <string name="assistant_task_hint">Attività per il computer</string>
     <string name="assistant_send">Invia</string>
     <string name="assistant_sent">Attività firmata e inviata.</string>
     <string name="assistant_not_sent">Lina non ha accettato l’attività.</string>

@@ -210,7 +210,7 @@
     <string name="assistant_no_link">Not paired with Lina on a computer. Pairing is optional: in Lina on the computer, show the QR code for the phone and scan it in the \u201cSetup\u201d tab, step 2.</string>
     <string name="assistant_ready">Connected to Lina on your computer. A task is signed with this phone\'s key.</string>
     <string name="assistant_device_id">This phone in the Safeer Link circle: %1$s</string>
-    <string name="assistant_task_hint">Task for Claude Code</string>
+    <string name="assistant_task_hint">Task for the computer</string>
     <string name="assistant_send">Send</string>
     <string name="assistant_sent">Task signed and sent.</string>
     <string name="assistant_not_sent">Lina did not accept the task.</string>

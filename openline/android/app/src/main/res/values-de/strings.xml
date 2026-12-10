@@ -210,7 +210,7 @@
     <string name="assistant_no_link">Dieses Telefon ist nicht mit Lina auf einem Computer gekoppelt. Die Kopplung ist optional: Lassen Sie in Lina auf dem Computer den QR-Code für das Telefon anzeigen und scannen Sie ihn im Tab „Einrichtung“, Schritt 2.</string>
     <string name="assistant_ready">Mit Lina auf Ihrem Computer verbunden. Eine Aufgabe wird mit dem Schlüssel dieses Telefons signiert.</string>
     <string name="assistant_device_id">Dieses Telefon im engeren Kreis von Safeer Link: %1$s</string>
-    <string name="assistant_task_hint">Aufgabe für Claude Code</string>
+    <string name="assistant_task_hint">Aufgabe für den Computer</string>
     <string name="assistant_send">Senden</string>
     <string name="assistant_sent">Aufgabe signiert und gesendet.</string>
     <string name="assistant_not_sent">Lina hat die Aufgabe nicht angenommen.</string>
