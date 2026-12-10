@@ -86,3 +86,25 @@ test("posodobiPovzetek: povzame izpadla sporocila v ozadju, enkrat; napaka pusti
   await posodobiPovzetek(kratka, [{ vloga: "lastnik", besedilo: "zdravo", cas: "x" }], { provider: "gemini", model: "m", key: "k" }, klic);
   assert.equal(klicev, 1, "kratek pogovor se ne povzema");
 });
+
+test("posodobiPovzetek: novo sporocilo z istim casom kot sidro se povzame (N7)", async () => {
+  const { mkdtemp } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = await mkdtemp(join(tmpdir(), "lina-povzetek-"));
+  const T0 = "2026-11-23T10:00:00Z";
+  const T1 = "2026-11-23T11:00:00Z";
+  const zgodovina = Array.from({ length: 20 }, (_, i) => ({ ...dolga(i), cas: T0 }));
+  let klicev = 0;
+  let vhod = "";
+  const klic = async (c: { text: string }) => { klicev++; vhod = c.text; return { ok: true, text: "Povzetek." }; };
+  await posodobiPovzetek(root, zgodovina, { provider: "gemini", model: "m", key: "k" }, klic);
+  assert.equal(klicev, 1);
+  // novo sporocilo z ISTIM casom kot sidro povzetka; za njim tri novejsa, da izpade iz vhoda
+  const nova: SporociloAsistenta[] = [...zgodovina,
+    { vloga: "lastnik", besedilo: "NOVO-S-T0 " + "y".repeat(1990), cas: T0 },
+    ...[30, 31, 32].map((i) => ({ ...dolga(i), cas: T1 }))];
+  await posodobiPovzetek(root, nova, { provider: "gemini", model: "m", key: "k" }, klic);
+  assert.equal(klicev, 2, "drugo povzemanje mora steci: novo sporocilo z istim casom se ni povzeto");
+  assert.match(vhod, /NOVO-S-T0/, "novo sporocilo z istim casom kot sidro mora biti v vhodu povzemanja");
+});

@@ -196,7 +196,7 @@ export function zgodovinaVMeji(zgodovina: SporociloAsistenta[], novo: string, me
 
 export const MEJA_POVZETKA = 800;
 const DATOTEKA_POVZETKA = "asistent-povzetek.json";
-type Povzetek = { do: string; besedilo: string };
+type Povzetek = { do: string; besedilo: string; doStevilo?: number };
 type KlicModela = (c: Record<string, unknown> & { text: string }) => Promise<{ ok: boolean; text?: string }>;
 const povzemanje = new Set<string>();
 
@@ -220,10 +220,20 @@ export async function posodobiPovzetek(root: string, zgodovina: SporociloAsisten
     const vsiIzpadli = zgodovina.slice(0, zgodovina.length - vKontekstu).filter((s) => !jePodatek(s));
     if (!vsiIzpadli.length) return;
     const star = await readJsonFile<Povzetek>(root, DATOTEKA_POVZETKA).catch(() => null);
-    if (star?.do === vsiIzpadli.at(-1)!.cas) return;
+    // Sidro je (cas, stevilo sporocil s tem casom): novo sporocilo z istim casom kot star.do sicer preskoci povzemanje (N7).
+    // Stari povzetki brez doStevilo se obnasajo kot doslej (vsa sporocila s casom do so povzeta).
+    const zadnjiCas = vsiIzpadli.at(-1)!.cas;
+    const stZadnjiCas = vsiIzpadli.filter((x) => x.cas === zadnjiCas).length;
+    if (star?.do === zadnjiCas && (star.doStevilo === undefined || star.doStevilo >= stZadnjiCas)) return;
     // pregled racunalnika A3 (lastnik 9. 12. 2026): vsa sporocila od zadnjega povzetka naprej, ne samo zadnjih 40 - sicer so
     // vmesna izpadla brez povzetka in jih rez pri MEJA_SPOROCIL nato trajno odstrani. Brez sidra (odrezano) = vsa izpadla.
-    const sidro = star?.do ? vsiIzpadli.map((x) => x.cas).lastIndexOf(star.do) : -1;
+    // Sidro je zadnje ze povzeto sporocilo s casom star.do: pri doStevilo je to doStevilo-to sporocilo s tem casom, sicer zadnje.
+    let sidro = -1;
+    if (star?.do) {
+      const meja = star.doStevilo ?? Number.POSITIVE_INFINITY;
+      let st = 0;
+      for (let i = 0; i < vsiIzpadli.length; i++) if (vsiIzpadli[i]!.cas === star.do) { st++; if (st <= meja) sidro = i; }
+    }
     const izpadli = vsiIzpadli.slice(sidro + 1);
     // pregled racunalnika A3: rez z zacetka je odrezal prav prejsnji povzetek; ta ostane cel, reze se samo starejsi pogovor
     const glava = `${star?.besedilo ? `PREJŠNJI POVZETEK:\n${star.besedilo}\n\n` : ""}STAREJŠI POGOVOR:\n`;
@@ -242,7 +252,8 @@ export async function posodobiPovzetek(root: string, zgodovina: SporociloAsisten
     });
     const besedilo = r.ok && r.text ? hideSecret(r.text, brain.key).replace(/\s+/g, " ").trim().slice(0, MEJA_POVZETKA) : "";
     // Lastnik je med povzemanjem izbrisal spomin (N10): povzetka izbrisanega pogovora ne zapisemo znova.
-    if (besedilo && stevecIzbrisaSpomina(root) === izbris) await writeJson(root, DATOTEKA_POVZETKA, { do: izpadli.at(-1)!.cas, besedilo });
+    // Povzetek pokrije vsa izpadla sporocila (prejsnja + nova), zato doStevilo steje sporocila s casom do med vsemi izpadlimi.
+    if (besedilo && stevecIzbrisaSpomina(root) === izbris) await writeJson(root, DATOTEKA_POVZETKA, { do: izpadli.at(-1)!.cas, doStevilo: vsiIzpadli.filter((x) => x.cas === izpadli.at(-1)!.cas).length, besedilo });
   } catch {
     // povzetek je samo pomoc: brez njega deluje kot doslej
   } finally {
