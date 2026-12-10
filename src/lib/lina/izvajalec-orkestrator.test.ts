@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { ID_ODOBRITVE } from "./kanal-claude.ts";
 import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
 import { IzvajalecLina } from "./izvajalec-zdruzeni.server.ts";
 import { orkestrator } from "./orkestrator.server.ts";
@@ -178,6 +179,34 @@ test("IzvajalecOrkestrator.nadaljuj ne zahteva spletne seje lastnika (LinaAuthEr
   } finally {
     if (prejData === undefined) delete process.env.LINA_DATA;
     else process.env.LINA_DATA = prejData;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// Telefon (tudi ze izdan) sprejme samo 5-crkovni id odobritve (ID_ODOBRITVE); vprasanje orkestratorja ima 16 sestnajstiskih
+// znakov, zato je telefon zavrnil cel odgovor z dogodki in odobritve ni nikoli dobil (preizkus na napravi 10. 12. 2026).
+test("odobritev orkestratorja ima id, ki ga telefon sprejme, in odgovor najde isto vprasanje", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-test-odobritev-"));
+  const o = orkestrator(dir) as any;
+  const preberi = o.preberi;
+  o.preberi = async () => ({
+    faza: "caka-potrditev", dogodki: [], odprti: [{ id: "k1", ime: "kernel_ukaz", argumenti: {} }],
+    cakanje: { klicId: "k1", vprasanjeId: "dd3f1626a002b3a7" },
+  });
+  const izv = new IzvajalecOrkestrator({ root: dir, odmikPoizvedovanjaMs: 10 });
+  const dogodki: Dogodek[] = [];
+  const zapis = (izv as any).spremljaj("t-odo", "o-1", "n-1", (d: Dogodek) => dogodki.push(d));
+  try {
+    for (let i = 0; i < 100 && !dogodki.some((d) => d.vrsta === "odobritev"); i += 1) await new Promise((r) => setTimeout(r, 10));
+    const d = dogodki.find((x) => x.vrsta === "odobritev") as Extract<Dogodek, { vrsta: "odobritev" }>;
+    assert.ok(d, "odobritev ni bila poslana");
+    assert.match(d.zahtevaId, ID_ODOBRITVE);
+    // vprasanja v shrambi ni: pravilno preslikan id pride do »ne caka vec«, neznan id obstane ze pri »ne pripada«
+    await assert.rejects(() => izv.odobri("t-odo", d.zahtevaId, false, "n-1"), /ne caka vec/);
+    await assert.rejects(() => izv.odobri("t-odo", "zzzzz", false, "n-1"), /ne pripada/);
+  } finally {
+    clearInterval(zapis.casovnik);
+    o.preberi = preberi;
     await rm(dir, { recursive: true, force: true });
   }
 });

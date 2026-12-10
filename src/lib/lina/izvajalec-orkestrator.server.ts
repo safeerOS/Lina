@@ -4,6 +4,7 @@
  * orkestratorja z vgrajenimi orodji (raziskovanje kode, Gradle CLI gradnja, preizkusi, popravki)
  * ali predlagati pomočnika (dodeli_pomocniku), ne da bi bil Claude Code potreben ali nameščen.
  */
+import { createHash } from "node:crypto";
 import type { Izvajalec, Naloga, Dogodek } from "./asistent.server.ts";
 import type { Dokaz } from "./kanal-claude.ts";
 import { orkestrator, jeOrkestratorVklopljen, type StanjeNaloge } from "./orkestrator.server.ts";
@@ -33,6 +34,13 @@ type AktivnaNalogaOrkestratorja = {
   /** Ob prevezavi na nov poslušalec: čakajoče vprašanje lastniku in odobritev se pošljeta znova. */
   ponastavi?: () => void;
 };
+
+/**
+ * Id odobritve za telefon: 5 crk po ID_ODOBRITVE (a-z brez l). Telefon in streznik drugih oblik ne sprejmeta, id vprasanja
+ * orkestratorja pa ima 16 sestnajstiskih znakov. Izpeljan iz njega, zato je po ponovnem zagonu in prevezavi enak.
+ */
+const oznakaOdobritve = (vprasanjeId: string): string =>
+  [...createHash("sha256").update(vprasanjeId).digest().subarray(0, 5)].map((b) => "abcdefghijkmnopqrstuvwxyz"[b % 25]).join("");
 
 export class IzvajalecOrkestrator implements Izvajalec {
   readonly ime = "lina-orkestrator";
@@ -115,7 +123,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
       const predogled = shranjeno.predogled ?? JSON.stringify(klic.argumenti ?? {}).slice(0, 1000);
       const zg = zgostitevPrikaza(orodje, predogled, opis);
       zapis.poslano.set(vprasanjeId, { zgostitev: zg, orodje, predogled });
-      zapis.naDogodek({ vrsta: "odobritev", zahtevaId: vprasanjeId, orodje, opis, predogled, zgostitev: zg });
+      zapis.naDogodek({ vrsta: "odobritev", zahtevaId: oznakaOdobritve(vprasanjeId), orodje, opis, predogled, zgostitev: zg });
     };
 
     let vTeku = false;
@@ -170,7 +178,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
         zapis.poslano.set(stanje.cakanje.vprasanjeId, { zgostitev: zg, orodje, predogled });
         zapis.naDogodek({
           vrsta: "odobritev",
-          zahtevaId: stanje.cakanje.vprasanjeId,
+          zahtevaId: oznakaOdobritve(stanje.cakanje.vprasanjeId),
           orodje,
           opis,
           predogled,
@@ -255,15 +263,16 @@ export class IzvajalecOrkestrator implements Izvajalec {
 
     // naloga 38: naprava odobri samo vprasanje, ki ga je ta naloga poslala njej, in samo z zgostitvijo prikaza, ki ga je videla
     // (prej: katero koli cakajoce vprasanje in brez zgostitve je streznik vstavil pravo - odobritev brez ogleda)
-    const p = a.poslano.get(zahtevaId);
+    const vprasanjeId = [...a.poslano.keys()].find((k) => oznakaOdobritve(k) === zahtevaId) ?? "";
+    const p = a.poslano.get(vprasanjeId);
     if (!p) throw new Error("Vprasanje ne pripada tej nalogi.");
     if (dovoli && (typeof zgostitev !== "string" || zgostitev !== p.zgostitev)) throw new Error("Zgostitev prikaza se ne ujema.");
     const stanje = stanjeVprasanjZaRoot(this.root);
-    const vprasanje = stanje.vprasanja.find((x) => x.id === zahtevaId && x.stanje === "caka");
+    const vprasanje = stanje.vprasanja.find((x) => x.id === vprasanjeId && x.stanje === "caka");
     if (!vprasanje) throw new Error("Vprasanje ne caka vec.");
     // Q1: odobri se samo vprasanje, katerega orodje in predogled je naprava videla (prikaz je bil iz shrambe)
     if (dovoli && (p.orodje !== vprasanje.orodje || p.predogled !== vprasanje.predogled)) throw new Error("Prikaz se ne ujema z vprasanjem.");
-    await odgovoriNaVprasanje(this.root, zahtevaId, dovoli ? "dovoli" : "zavrni", vprasanje.zgostitev, `naprava:${posiljatelj}`);
+    await odgovoriNaVprasanje(this.root, vprasanjeId, dovoli ? "dovoli" : "zavrni", vprasanje.zgostitev, `naprava:${posiljatelj}`);
   }
 
   async ustavi(nalogaId: string, _dokaz?: Dokaz): Promise<void> {
