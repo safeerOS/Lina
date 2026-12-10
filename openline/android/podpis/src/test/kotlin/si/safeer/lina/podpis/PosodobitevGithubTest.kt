@@ -64,7 +64,7 @@ class PosodobitevGithubTest {
     )
 
     @Test fun `tovarna TLS omeji nepovezano vticnico na TLS 1_2 in 1_3 (N6)`() {
-        val vticnica = Tls12PlusTovarna(SSLSocketFactory.getDefault()).createSocket() as SSLSocket
+        val vticnica = Tls12PlusTovarna(SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket() as SSLSocket
         try {
             assertTrue(vticnica.enabledProtocols.isNotEmpty())
             assertTrue(vticnica.enabledProtocols.all { it == "TLSv1.2" || it == "TLSv1.3" })
