@@ -362,7 +362,7 @@ class DialerActivity : Activity() {
             si.safeer.lina.samostojna.OknoZagona.PARJENJE ->
                 cakajociPar?.let { inv ->
                     // Poslusalec dismiss tece kasneje (sporocilo): ce je medtem prislo novo vabilo, ga staro okno ne sme pobrisati.
-                    confirmAndPair(inv).setOnDismissListener { if (cakajociPar === inv) { cakajociPar = null; zaprtoOkno(o) } }
+                    confirmAndPair(inv, zunanja = true).setOnDismissListener { if (cakajociPar === inv) { cakajociPar = null; zaprtoOkno(o) } }
                     true
                 } ?: false
             si.safeer.lina.samostojna.OknoZagona.OBVESTILA -> {
@@ -1932,11 +1932,13 @@ class DialerActivity : Activity() {
         }
     }
 
-    private fun confirmAndPair(invite: GatewayPairing.Invite): AlertDialog {
+    private fun confirmAndPair(invite: GatewayPairing.Invite, zunanja: Boolean = false): AlertDialog {
         val host = Uri.parse(invite.serverUrl).host ?: invite.serverUrl
         return AlertDialog.Builder(this, R.style.Gw_Dialog)
             .setTitle(getString(R.string.pair_title))
-            .setMessage(getString(R.string.pair_message, host, TlsPin.pretty(invite.certSha256)))
+            // zahteva iz zunanjega namena: katerakoli aplikacija jo lahko poslje, zato to povemo
+            .setMessage((if (zunanja) getString(R.string.pair_external) + "\n\n" else "") +
+                getString(R.string.pair_message, host, TlsPin.pretty(invite.certSha256)))
             .setPositiveButton(getString(R.string.pair_connect)) { _, _ -> pairWith(invite) }
             .setNegativeButton(getString(R.string.pair_cancel), null)
             .pokaziVarno()

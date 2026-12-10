@@ -146,13 +146,15 @@ class GoogleShramba(private val context: Context) {
         prefs().edit().putString("google_preverjalnik", preverjalnik).putString("google_stanje", stanje).putLong("google_do", doMs).apply()
     }
 
-    /** Vrne (preverjalnik, stanje) samo enkrat in samo, dokler ne poteče; nato ga pobrise. */
-    fun vzemiZacetek(zdaj: Long): Pair<String, String>? {
+    /** Vrne (preverjalnik, stanje), dokler ne potece. Ne pobrise: tuja povratna povezava ne sme podreti prijave. */
+    fun preberiZacetek(zdaj: Long): Pair<String, String>? {
         val p = prefs()
-        val prev = p.getString("google_preverjalnik", null); val st = p.getString("google_stanje", null); val doMs = p.getLong("google_do", 0)
-        p.edit().remove("google_preverjalnik").remove("google_stanje").remove("google_do").apply()
-        return if (prev != null && st != null && zdaj < doMs) prev to st else null
+        val prev = p.getString("google_preverjalnik", null); val st = p.getString("google_stanje", null)
+        return if (prev != null && st != null && zdaj < p.getLong("google_do", 0)) prev to st else null
     }
+
+    /** Po povratku s pravim stanjem: zacetek velja samo enkrat. */
+    fun pozabiZacetek() { prefs().edit().remove("google_preverjalnik").remove("google_stanje").remove("google_do").apply() }
 }
 
 /** Orodja s kljucem, ki niso ponudniki AI. */

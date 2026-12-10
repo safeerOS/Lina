@@ -214,9 +214,10 @@ class NastavitveKljuciPogled(
     }
 
     fun obdelajPovezavo(povezava: String) {
-        val zacetek = googleShramba.vzemiZacetek(System.currentTimeMillis())
+        val zacetek = googleShramba.preberiZacetek(System.currentTimeMillis())
         val koda = zacetek?.let { GoogleOAuth.kodaIzPovezave(povezava, it.second) }
         if (zacetek == null || koda == null) { googleSporocilo = a.getString(R.string.local_google_err_fmt, "state"); osvezi(); return }
+        googleShramba.pozabiZacetek()
         googleSporocilo = a.getString(R.string.local_google_working); osvezi()
         nit.execute {
             val zetona = GoogleOAuth.zamenjajKodo(prenos, koda, zacetek.first)

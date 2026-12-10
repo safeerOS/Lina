@@ -76,6 +76,7 @@
     <string name="scanner_unavailable">Scanner non disponibile</string>
     <string name="pair_title">Connettersi a questo server?</string>
     <string name="pair_message">Host: %1$s\nImpronta digitale: %2$s</string>
+    <string name="pair_external">Questa richiesta arriva da un’altra app o da un link. Collega solo se l’hai avviata tu. Sostituisce il collegamento attuale.</string>
     <string name="pair_connect">Connetti</string>
     <string name="pair_cancel">Annulla</string>
     <string name="connecting_to">Connessione a %1$s…</string>

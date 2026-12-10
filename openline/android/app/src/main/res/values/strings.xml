@@ -76,6 +76,7 @@
     <string name="scanner_unavailable">Scanner unavailable</string>
     <string name="pair_title">Connect to this server?</string>
     <string name="pair_message">Host: %1$s\nFingerprint: %2$s</string>
+    <string name="pair_external">This request came from another app or a link. Connect only if you started it yourself. It replaces the current connection.</string>
     <string name="pair_connect">Connect</string>
     <string name="pair_cancel">Cancel</string>
     <string name="connecting_to">Connecting to %1$s…</string>
