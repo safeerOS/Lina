@@ -976,4 +976,8 @@
     <string name="set_group_ai">AI &amp; Memory</string>
     <string name="set_group_connections">Connections &amp; Tools</string>
     <string name="set_group_system">System</string>
+    <string name="assistant_forget_confirm">Forget Lina on the computer? The pairing with all your computers is removed and you would have to pair again.</string>
+    <string name="assistant_key_forget_confirm">Remove the key? Lina stops using it, on your other paired devices too.</string>
+    <string name="assistant_confirm_remove">Forget</string>
+    <string name="assistant_confirm_cancel">Cancel</string>
 </resources>

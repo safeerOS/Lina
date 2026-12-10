@@ -1132,7 +1132,7 @@
 
                     <Button
                         android:id="@+id/assistantAllowButton"
-                        style="@style/Gw.Button"
+                        style="@style/Gw.Button.Solid"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/assistant_allow" />
@@ -1142,7 +1142,7 @@
                         style="@style/Gw.Button"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
+                        android:layout_marginStart="24dp"
                         android:text="@string/assistant_deny" />
                 </LinearLayout>
             </LinearLayout>

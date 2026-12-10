@@ -740,7 +740,14 @@ class DialerActivity : Activity() {
         // En gumb »Skeniraj QR« za obe poti (lastnik 14. 11. 2026): isti bralnik kot v koraku 2.
         assistantOpenSetupButton.setOnClickListener { showTab(Zavihek.TELEFON) }
         findViewById<Button>(R.id.setupCodeButton).setOnClickListener { izberiNacinKode() }
-        assistantForgetButton.setOnClickListener { AsistentShramba.pozabi(this); renderAssistant() }
+        assistantForgetButton.setOnClickListener {
+            // en pomotni dotik je prej izbrisal seznanitev z vsemi računalniki
+            AlertDialog.Builder(this, R.style.Gw_Dialog)
+                .setMessage(R.string.assistant_forget_confirm)
+                .setPositiveButton(R.string.assistant_confirm_remove) { _, _ -> AsistentShramba.pozabi(this); renderAssistant() }
+                .setNegativeButton(R.string.assistant_confirm_cancel, null)
+                .pokaziVarno()
+        }
         // naloga 34: »Moji racunalniki« pod gumbom Pozabi (seznam, stanje, preimenuj, izkljuci, odstrani)
         racunalnikiPogled = si.safeer.lina.asistent.RacunalnikiPogled(this, { if (::asistent.isInitialized) asistent else null }) { renderAssistant() }
         (assistantForgetButton.parent as android.widget.LinearLayout).addView(racunalnikiPogled.koren)
@@ -991,8 +998,8 @@ class DialerActivity : Activity() {
                 val besediloOkna = buildString {
                     append(if (en) "One confirmation for this task on your computer.\n\n" else "Ena potrditev za celotno nalogo na računalniku.\n\n")
                     append(getString(R.string.assistant_approval_tool, o.orodje)).append("\n")
-                    if (o.predogled.isNotBlank()) append(o.predogled.take(400)).append("\n")
-                    if (o.opis.isNotBlank()) append("\n").append(o.opis)
+                    if (o.predogled.isNotBlank()) append(o.predogled).append("\n")
+                    if (o.opis.isNotBlank()) append("\n").append(getString(R.string.assistant_approval_desc)).append("\n").append(o.opis)
                 }
                 zadnjiOknoOdobritve = AlertDialog.Builder(this, R.style.Gw_Dialog)
                     .setTitle(if (en) "Approve computer task?" else "Potrdi nalogo na računalniku?")

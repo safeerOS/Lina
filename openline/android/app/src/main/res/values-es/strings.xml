@@ -969,4 +969,8 @@
     <string name="set_group_ai">IA y memoria</string>
     <string name="set_group_connections">Conexiones y herramientas</string>
     <string name="set_group_system">Sistema</string>
+    <string name="assistant_forget_confirm">¿Olvidar Lina en el ordenador? Se borra el emparejamiento con todos sus ordenadores y habrá que emparejar de nuevo.</string>
+    <string name="assistant_key_forget_confirm">¿Quitar la clave? Lina dejará de usarla, también en sus otros dispositivos emparejados.</string>
+    <string name="assistant_confirm_remove">Olvidar</string>
+    <string name="assistant_confirm_cancel">Cancelar</string>
 </resources>

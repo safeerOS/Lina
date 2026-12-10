@@ -1,5 +1,6 @@
 package si.safeer.lina.asistent
 
+import si.safeer.lina.pokaziVarno
 import android.app.Activity
 import android.os.Handler
 import android.text.InputType
@@ -81,7 +82,8 @@ class NastavitveKljuciPogled(
         TockeNalog.vstavi(a, starsi, starsi.indexOfChild(naslovOrodij))
         kljucShrani.setOnClickListener { shraniKljuc() }
         googleGumb.setOnClickListener { zacniPrijavoGoogle() }
-        kljucPozabi.setOnClickListener {
+        // odstranitev gre na vse naprave (pri Googlu je to odjava povsod), zato najprej vprašamo
+        val pozabi = fun() {
             val p = SkupniKljuci.aktivniPonudnik(a)
             if (p == Ponudnik.VERTEX) {
                 // izrecna odjava (lastnik 7. 12. 2026: odjava na eni napravi odjavi usklajeno prijavo povsod): grob zapisa v uporabi.
@@ -101,13 +103,20 @@ class NastavitveKljuciPogled(
                         UskladitevKljucev.zazeni(a) { glavna.post { if (!a.isFinishing) osvezi() } }
                     }
                 }
-                return@setOnClickListener
+                return
             }
             else { SkupniKljuci.shrambaZaPonudnika(a, p).izbrisi(); nastavitveAsistentke.prekliciKljuc(p.id) } // naloga 52: pozabljen ni kandidat
             obSpremembi()
             osvezi()
             // NALOGA-35: odstranitev kljuca gre na vse seznanjene naprave (zazna jo uskladitev, brez gumba)
             UskladitevKljucev.zazeni(a) { glavna.post { if (!a.isFinishing) osvezi() } }
+        }
+        kljucPozabi.setOnClickListener {
+            android.app.AlertDialog.Builder(a, R.style.Gw_Dialog)
+                .setMessage(R.string.assistant_key_forget_confirm)
+                .setPositiveButton(R.string.assistant_confirm_remove) { _, _ -> pozabi() }
+                .setNegativeButton(R.string.assistant_confirm_cancel, null)
+                .pokaziVarno()
         }
 
         for (p in Ponudnik.entries) {

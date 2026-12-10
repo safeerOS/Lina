@@ -969,4 +969,8 @@
     <string name="set_group_ai">IA et mémoire</string>
     <string name="set_group_connections">Connexions et outils</string>
     <string name="set_group_system">Système</string>
+    <string name="assistant_forget_confirm">Oublier Lina sur l’ordinateur ? L’appairage avec tous vos ordinateurs est supprimé et sera à refaire.</string>
+    <string name="assistant_key_forget_confirm">Supprimer la clé ? Lina ne l’utilisera plus, y compris sur vos autres appareils appairés.</string>
+    <string name="assistant_confirm_remove">Oublier</string>
+    <string name="assistant_confirm_cancel">Annuler</string>
 </resources>

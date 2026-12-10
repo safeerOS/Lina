@@ -968,4 +968,8 @@
     <string name="set_group_ai">KI &amp; Gedächtnis</string>
     <string name="set_group_connections">Verbindungen &amp; Werkzeuge</string>
     <string name="set_group_system">System</string>
+    <string name="assistant_forget_confirm">Lina auf dem Computer entfernen? Die Kopplung mit allen Computern wird gelöscht und muss neu eingerichtet werden.</string>
+    <string name="assistant_key_forget_confirm">Schlüssel entfernen? Lina verwendet ihn nicht mehr, auch nicht auf Ihren anderen gekoppelten Geräten.</string>
+    <string name="assistant_confirm_remove">Entfernen</string>
+    <string name="assistant_confirm_cancel">Abbrechen</string>
 </resources>

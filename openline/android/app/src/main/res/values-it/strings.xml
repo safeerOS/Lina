@@ -969,4 +969,8 @@
     <string name="set_group_ai">IA e memoria</string>
     <string name="set_group_connections">Connessioni e strumenti</string>
     <string name="set_group_system">Sistema</string>
+    <string name="assistant_forget_confirm">Dimenticare Lina sul computer? L’abbinamento con tutti i computer viene eliminato e andrà rifatto.</string>
+    <string name="assistant_key_forget_confirm">Rimuovere la chiave? Lina smetterà di usarla, anche sugli altri dispositivi abbinati.</string>
+    <string name="assistant_confirm_remove">Dimentica</string>
+    <string name="assistant_confirm_cancel">Annulla</string>
 </resources>

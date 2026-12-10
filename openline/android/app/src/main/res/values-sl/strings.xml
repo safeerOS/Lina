@@ -977,4 +977,8 @@
     <string name="set_group_ai">AI in spomin</string>
     <string name="set_group_connections">Povezave in orodja</string>
     <string name="set_group_system">Sistem</string>
+    <string name="assistant_forget_confirm">Pozabim Lino na računalniku? Seznanitev z vsemi računalniki se izbriše in bo treba seznaniti znova.</string>
+    <string name="assistant_key_forget_confirm">Odstranim ključ? Lina ga neha uporabljati, tudi na drugih seznanjenih napravah.</string>
+    <string name="assistant_confirm_remove">Pozabi</string>
+    <string name="assistant_confirm_cancel">Prekliči</string>
 </resources>
