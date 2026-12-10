@@ -419,3 +419,14 @@ describe("lasten streznik: preverba", () => {
     assert.equal(vidno.length, n);
   });
 });
+// Lastnik 10. 12. 2026: strežnik s ključem brez potrditve naprave (obrazec »Shrani s ključem«).
+describe("lasten strežnik s ključem brez potrditve naprave", () => {
+  it("obrazec ne potrdi naprave in ne nastavi izbire za pogovor", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const vir = await readFile(new URL("./functions.ts", import.meta.url), "utf8");
+    const od = vir.indexOf("export const shraniStreznikSKljucemFn");
+    const telo = vir.slice(od, vir.indexOf("// ---- NALOGA-86", od));
+    assert.ok(od > 0 && telo.includes("shraniLastniStreznik"));
+    assert.doesNotMatch(telo, /potrdiMojoNapravo|uporabiZaPogovor/);
+  });
+});

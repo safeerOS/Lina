@@ -12,6 +12,7 @@ import {
   nastaviSamoMojeNapraveFn,
   odstraniLokalneFn,
   potrdiNapravoVOmrezjuFn,
+  shraniStreznikSKljucemFn,
   stanjeLokalnihFn,
   uporabiLokalneZaKliceFn,
 } from "@/lib/lina/functions.ts";
@@ -48,6 +49,8 @@ export function LokalniMozgani({
   const [vprasaj, setVprasaj] = useState(false);
   const [naslov, setNaslov] = useState("");
   const [model, setModel] = useState("");
+  const [kljuc, setKljuc] = useState("");
+  const [shranjen, setShranjen] = useState(false);
 
   const osvezi = async () => setStanje(await stanjeLokalnihFn());
   useEffect(() => {
@@ -201,6 +204,10 @@ export function LokalniMozgani({
             {tL("omrezjeModel")}
             <input id="lokalni-model" className={POLJE} value={model} autoComplete="off" onChange={(e) => setModel(e.target.value)} />
           </label>
+          <label className={OZNAKA_POLJA} htmlFor="lokalni-kljuc">
+            {tL("omrezjeKljuc")}
+            <input id="lokalni-kljuc" type="password" className={POLJE} value={kljuc} autoComplete="off" onChange={(e) => { setKljuc(e.target.value); setShranjen(false); }} />
+          </label>
         </div>
         <button
           type="button"
@@ -216,6 +223,22 @@ export function LokalniMozgani({
         >
           {tL("omrezjePotrdi")}
         </button>
+        <button
+          type="button"
+          className={`${GUMB_OBROBA} mt-3 ml-2`}
+          disabled={busy || !naslov.trim() || !kljuc.trim()}
+          onClick={() =>
+            void izvedi(async () => {
+              onBrain(await shraniStreznikSKljucemFn({ data: { naslov, model, key: kljuc } }));
+              setKljuc("");
+              setShranjen(true);
+              await osvezi();
+            })
+          }
+        >
+          {tL("omrezjeShraniKljuc")}
+        </button>
+        {shranjen ? <p className={NAMIG} role="status">{tL("omrezjeKljucShranjen")}</p> : null}
         {stanje.naprava ? (
           <p className={NAMIG} data-naprava={stanje.naprava.naslov}>
             {vstavi(tL("naprava"), { naslov: stanje.naprava.naslov, vir: tL(stanje.naprava.vir === "lina" ? "virLina" : "virPotrdil") })}

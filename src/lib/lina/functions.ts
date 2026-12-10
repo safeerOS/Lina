@@ -2886,6 +2886,20 @@ export const potrdiNapravoVOmrezjuFn = createServerFn({ method: "POST" })
     return { brain, naslov: n.naslov };
   });
 
+/** Lasten strežnik s ključem: shrani samo naslov, model in ključ; naprave NE potrdi (klici ga ne dobijo) in izbire za pogovor ne spremeni. */
+export const shraniStreznikSKljucemFn = createServerFn({ method: "POST" })
+  .validator((data: { naslov?: unknown; model?: unknown; key?: unknown }) => ({
+    naslov: typeof data?.naslov === "string" ? data.naslov : "",
+    model: typeof data?.model === "string" ? data.model : "",
+    key: typeof data?.key === "string" ? data.key : "",
+  }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { shraniLastniStreznik } = await import("./keys.server.ts");
+    return shraniLastniStreznik({ naslov: data.naslov, model: data.model || undefined, key: data.key }, await sessionToken());
+  });
+
 // ---- NALOGA-86: slepa primerjava mozganov in razvrscanje poste (zamisli iz Odysseus, koda napisana na novo) ----------------
 
 export const stanjePrimerjaveFn = createServerFn({ method: "GET" }).handler(async () => {
