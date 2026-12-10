@@ -502,6 +502,13 @@ export function imeNaprave(ime: unknown): ime is string {
   return typeof ime === "string" && !!ime.trim() && ime.length <= 60 && praviUnicode(ime) && !/[\u0000-\u001f\u007f-\u009f]|\p{Cf}/u.test(ime);
 }
 
+/** Telefon zavrne cel odgovor, če je kateri koli »besedilo« daljši od 8000 znakov; dnevnik naloge ohrani celoto. */
+export function skrajsajZaTelefon<T extends object>(d: T): T {
+  const b = (d as { besedilo?: unknown }).besedilo;
+  if (typeof b !== "string" || b.length <= 8000) return d;
+  return { ...d, besedilo: `${b.slice(0, 7900).replace(/[\uD800-\uDBFF]$/, "")}\n\n(Odgovor je za telefon skrajšan.)` };
+}
+
 export class AsistentStreznik {
   private streznik: Server | null = null;
   private readonly naloge = new Map<string, NalogaTelefona>();
@@ -1401,7 +1408,7 @@ export class AsistentStreznik {
       throw new Napaka(404, "ni", "Ni take naloge.");
     }
     if (!Number.isSafeInteger(od) || od < 0) throw new Napaka(400, "oblika", "od mora biti nenegativno celo stevilo.");
-    const nova = () => n.dogodki.filter((d) => d.st > od);
+    const nova = () => n.dogodki.filter((d) => d.st > od).map(skrajsajZaTelefon);
     if (!nova().length && !n.koncano && caka > 0) {
       await new Promise<void>((ok) => {
         const t = setTimeout(() => { n.cakajo.delete(koncaj); ok(); }, caka * 1000);
