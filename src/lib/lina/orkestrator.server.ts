@@ -61,6 +61,7 @@ import { orodjaLine, pozabiSlikeNaloge } from "./orkestrator-orodja.server.ts";
 import { zaznajVbrizg } from "./vbrizg.ts";
 import type { DefinicijaOrodja, KlicOrodja, MoznostiOrodij, RezultatOrodij, SporociloOrodja } from "./providers.ts";
 import { NAJVEC_JAVLJENIH_ZETONOV, verjetnaPoraba } from "./poraba-modelov.ts";
+import { IME_ORODJA_SVETOVALCA, orodjeSvetovalca, stanjeSvetovalca } from "./svetovalec.server.ts";
 import { vrsticaMerilca } from "./merilec-naloge.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
@@ -812,7 +813,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     return izmerjeno.length ? Math.min(...izmerjeno) : null;
   });
   const izidPomocnikaBeri = o.izidPomocnika ?? (async (id: string) => (await import("./claude-naloge.server.ts")).izidNalogePomocnika(dir, id));
-  const register: RegisterOrodij = ustvariRegister([...vgrajenaOrodja({ predlagajPomocniku, lastnikDovoliPomocnika }), ...(o.orodja ?? [])]);
+  const register: RegisterOrodij = ustvariRegister([...vgrajenaOrodja({ predlagajPomocniku, lastnikDovoliPomocnika }), ...(o.orodja ?? []), orodjeSvetovalca(resolveDataDir(dir))]);
   // NALOGA-65: register za preverbo povrnitve razlicice vescine (ukaz lastnika ucenje-povrni)
   orodjaUcenjaPoKorenu.set(resolveDataDir(dir), { register: new Set(register.keys()), zahtevaPotrditev: new Set([...register.values()].filter((x) => x.razred !== "branje").map((x) => x.definicija.ime)) });
   const definicije = [...register.values()].map((x) => x.definicija);
@@ -1647,7 +1648,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         const vhodZaModel = merilec
           ? zMerilcem(osnovaVhoda, vrsticaMerilca({ korak: s.koraki, znakovKonteksta: JSON.stringify(osnovaVhoda).length, vhod: s.poraba.vhod, izhod: s.poraba.izhod, casMs: s.casMs }, proracunKroga(s.proracun, s.krogi ?? 0, brezStropa)))
           : osnovaVhoda;
-        const r = await km(vhodZaModel, definicije, { system: NAVODILO_ORKESTRATORJA, signal: ac.signal, predpomniPredpono: true });
+        // svetovalca ponudimo modelu samo, kadar ga je lastnik izbral
+        const zaModel = (await stanjeSvetovalca(root)).izbran ? definicije : definicije.filter((d) => d.ime !== IME_ORODJA_SVETOVALCA);
+        const r = await km(vhodZaModel, zaModel, { system: NAVODILO_ORKESTRATORJA, signal: ac.signal, predpomniPredpono: true });
         s.casMs += Math.max(0, zdaj() - t0);
         if (ac.signal.aborted) return (await preberi(id)) ?? s;
         // poraba samo kot koncna nenegativna stevila (NaN bi obsel mejo zetonov in pokvaril stanje na disku - pregled naloge 9)

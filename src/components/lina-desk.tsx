@@ -42,6 +42,7 @@ import { razvrstiKlice } from "@/lib/lina/tajnica.ts";
 import { OMNIROUTE_NE_TECE, OMNIROUTE_PRIVZETI_NASLOV } from "@/lib/lina/omniroute.ts";
 import type { StanjeNamestitve } from "@/lib/lina/omniroute-namestitev.server.ts";
 import { jeLokalniPrivzeti, OmniRouteNamestitev } from "@/components/omniroute-namestitev.tsx";
+import { SvetovalecIzbira } from "@/components/lina2/svetovalec-izbira.tsx";
 import { LokalniMozgani } from "@/components/lokalni-mozgani.tsx";
 import { PrimerjavaMozganov, RazvrscanjePoste } from "@/components/primerjava-mozganov.tsx";
 import { KajPotrebujeStikalo, StanjePovezavPregled } from "@/components/lina2/kaj-potrebuje-tebe.tsx";
@@ -2772,6 +2773,7 @@ export function NastavitveVsebina({
             <Settings brain={mind} busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
             <ModelAsistentke brain={mind} busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
             <KljuciNaprav busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
+            <SvetovalecIzbira />
             <LokalniMozgani busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
             <PrimerjavaMozganov busy={busy} onError={onError} onBusy={onBusy} />
             <MejaPorabeKartica />

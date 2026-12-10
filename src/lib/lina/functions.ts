@@ -2810,6 +2810,24 @@ export const nastaviUpravljanjeStikaloFn = createServerFn({ method: "POST" })
     return nastaviUpravljanjeLastnik(data?.vklop, await sessionToken());
   });
 
+// ---- Svetovalec lokalnega modela (claude, agy, grok), samo lastnik --------------------------------------------------------
+
+export const svetovalecFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { svetovalecLastnik } = await import("./svetovalec.server.ts");
+  return svetovalecLastnik(await sessionToken());
+});
+
+export const izberiSvetovalcaFn = createServerFn({ method: "POST" })
+  .validator((data: { agent?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { svetovalecLastnik } = await import("./svetovalec.server.ts");
+    return svetovalecLastnik(await sessionToken(), { agent: data?.agent });
+  });
+
 // ---- NALOGA-77: lokalni mozgani in »Samo moje naprave« ----------------------------------------------------------------------
 
 export const stanjeLokalnihFn = createServerFn({ method: "GET" }).handler(async () => {
