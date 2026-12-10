@@ -507,12 +507,15 @@ export function imeNaprave(ime: unknown): ime is string {
  * prejšnji deli kot »stanje«, zadnji ohrani vrsto in vsa polja (konec naloge ali vprašanje).
  */
 export function razdeliZaTelefon(d: Dogodek): Dogodek[] {
-  if (!("besedilo" in d) || typeof d.besedilo !== "string" || d.besedilo.length <= 8000) return [d];
+  // rezerva do 8000: telefon doda predpono (»✅ Računalnik je končal:«) in v spominu pogovora odreže pri 8000
+  // shortcut: telefonov pregled izida zunanje seje vidi samo zadnji del; če bo to motilo, naj telefon dele sestavi
+  const MEJA = 7900;
+  if (!("besedilo" in d) || typeof d.besedilo !== "string" || d.besedilo.length <= MEJA) return [d];
   const deli: string[] = [];
   let b = d.besedilo;
-  while (b.length > 8000) {
+  while (b.length > MEJA) {
     // rez na koncu odstavka, vrstice ali besede; brez njih na meji, a nikoli sredi znaka
-    let r = ["\n\n", "\n", " "].map((m) => b.lastIndexOf(m, 7999) + m.length).find((x) => x > 4000) ?? 8000;
+    let r = ["\n\n", "\n", " "].map((m) => { const i = b.lastIndexOf(m, MEJA - m.length); return i + m.length; }).find((x) => x > 4000) ?? MEJA;
     if (/[\uD800-\uDBFF]/.test(b[r - 1]!)) r -= 1;
     deli.push(b.slice(0, r));
     b = b.slice(r);

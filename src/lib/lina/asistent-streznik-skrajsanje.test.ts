@@ -23,3 +23,12 @@ test("dolg odgovor pride telefonu v celoti, v delih pod mejo; konec naloge je za
   assert.equal(deli.at(-1)!.ok, true);
   assert.equal(razdeliZaTelefon({ vrsta: "stanje", besedilo: "kratko" }).length, 1);
 });
+
+test("noben del ne preseže meje, tudi ko je odstavek natanko na meji", () => {
+  for (const mesto of [7897, 7898, 7899, 7900, 7998, 7999, 8000]) {
+    const celo = `${"a".repeat(mesto)}\n\n${"b".repeat(9000)}`;
+    const deli = razdeliZaTelefon({ vrsta: "izid", ok: true, besedilo: celo }) as Array<{ besedilo: string }>;
+    assert.equal(deli.map((d) => d.besedilo).join(""), celo);
+    for (const d of deli) assert.ok(d.besedilo.length <= 7900, `${mesto}: ${d.besedilo.length}`);
+  }
+});
