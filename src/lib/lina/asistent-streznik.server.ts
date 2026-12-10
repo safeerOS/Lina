@@ -502,6 +502,24 @@ export function imeNaprave(ime: unknown): ime is string {
   return typeof ime === "string" && !!ime.trim() && ime.length <= 60 && praviUnicode(ime) && !/[\u0000-\u001f\u007f-\u009f]|\p{Cf}/u.test(ime);
 }
 
+/**
+ * Dolg odgovor gre telefonu v celoti, v več dogodkih po vrsti (telefon sprejme največ 8000 znakov na dogodek):
+ * prejšnji deli kot »stanje«, zadnji ohrani vrsto in vsa polja (konec naloge ali vprašanje).
+ */
+export function razdeliZaTelefon(d: Dogodek): Dogodek[] {
+  if (!("besedilo" in d) || typeof d.besedilo !== "string" || d.besedilo.length <= 8000) return [d];
+  const deli: string[] = [];
+  let b = d.besedilo;
+  while (b.length > 8000) {
+    // rez na koncu odstavka, vrstice ali besede; brez njih na meji, a nikoli sredi znaka
+    let r = ["\n\n", "\n", " "].map((m) => b.lastIndexOf(m, 7999) + m.length).find((x) => x > 4000) ?? 8000;
+    if (/[\uD800-\uDBFF]/.test(b[r - 1]!)) r -= 1;
+    deli.push(b.slice(0, r));
+    b = b.slice(r);
+  }
+  return [...deli.map((besedilo) => ({ vrsta: "stanje" as const, besedilo })), { ...d, besedilo: b }];
+}
+
 /** Telefon zavrne cel odgovor, če je kateri koli »besedilo« daljši od 8000 znakov; dnevnik naloge ohrani celoto. */
 export function skrajsajZaTelefon<T extends object>(d: T): T {
   const b = (d as { besedilo?: unknown }).besedilo;
@@ -1253,6 +1271,10 @@ export class AsistentStreznik {
   }
 
   private dogodek(id: string, d: Dogodek): void {
+    for (const del of razdeliZaTelefon(d)) this.dodajDogodek(id, del);
+  }
+
+  private dodajDogodek(id: string, d: Dogodek): void {
     const n = this.naloge.get(id);
     if (!n) return;
     // ustavljena samostojna naloga: poznejsi izid ne pride do telefona
