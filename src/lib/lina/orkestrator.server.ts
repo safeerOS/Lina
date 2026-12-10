@@ -117,6 +117,8 @@ export type StanjeNaloge = {
   faza: Faza;
   razlog: RazlogUstavitve | "dosezeno" | "neuspeh" | null;
   odgovor: string | null;
+  /** Odrezani deli dolgega koncnega odgovora; zdruzijo se z zadnjim delom. */
+  deliOdgovora?: string[];
   ocena: Ocena | null;
   sporocila: SporociloOrodja[];
   odprti: OdprtKlic[];
@@ -548,7 +550,7 @@ function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestrat
       razred: "branje",
       definicija: {
         ime: "porocaj_vmesno",
-        opis: "Sporoci lastniku vmesni izid ali nacrt (en do tri stavki). Uporabi po vsakem pomembnem koraku.",
+        opis: "Sporoci lastniku vmesni izid ali nacrt (en do tri stavki). Uporabi po vsakem pomembnem koraku. Vsebine koncnega odgovora ne posiljaj s tem orodjem: napisi jo kot navadno besedilo.",
         parametri: { type: "object", properties: { besedilo: { type: "string", maxLength: 1000 } }, required: ["besedilo"] },
       },
       izvedi: async (a) => ({ vmesno: String(a.besedilo) }),
@@ -733,6 +735,9 @@ async function podpisVelja(root: string, x: object, namen?: string): Promise<boo
   const dobljen = Buffer.from(typeof podpis === "string" ? podpis : "");
   return dobljen.length === pricakovan.length && timingSafeEqual(dobljen, pricakovan);
 }
+
+/** Najvec nadaljevanj enega odrezanega odgovora (6 x privzeta meja izhoda je dalec nad vsakim smiselnim odgovorom). */
+const NAJVEC_DELOV_ODGOVORA = 6;
 
 /**
  * Naloga 40: id nalog, katerih zanka v TEM procesu prav zdaj tece (naloge ustvari samo lastnik: ukazOrkestratorja, ozji krog).
@@ -1675,7 +1680,16 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         }
         if (r.razlogKonca === "dolzina") {
           // odrezani argumenti se ne izvedejo; zahteva za krajsi odgovor steje kot korak
-          s.sporocila.push({ vloga: "uporabnik", besedilo: "Odgovor je bil odrezan (meja dolzine). Ponovi krajse, en klic orodja naenkrat." });
+          // dolg koncni odgovor se ne krajsa: odrezano besedilo obdrzimo in model nadaljuje (lastnik: odgovor mora priti cel)
+          if (!r.klici.length && r.besedilo && (s.deliOdgovora?.length ?? 0) < NAJVEC_DELOV_ODGOVORA) {
+            (s.deliOdgovora ??= []).push(r.surovo ?? r.besedilo);
+            s.sporocila.push({ vloga: "asistent", besedilo: r.besedilo });
+            s.sporocila.push({ vloga: "uporabnik", besedilo: "Besedilo je bilo odrezano. Nadaljuj natanko tam, kjer se je koncalo, brez uvoda in brez ponavljanja." });
+            dogodek(s, "vmesno", "Odgovor je dolg, nadaljujem.");
+            await zapisi(s);
+            continue;
+          }
+          s.sporocila.push({ vloga: "uporabnik", besedilo: "Odgovor je bil odrezan (meja dolzine). Ce je to koncni odgovor, ga napisi kot navadno besedilo brez orodij (lahko je dolg, Lina ga sestavi iz delov). Sicer ponovi krajse, en klic orodja naenkrat." });
           dogodek(s, "napaka", "Odgovor modela je bil odrezan; prosnja za krajsega.");
           await zapisi(s);
           continue;
@@ -1692,6 +1706,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           continue;
         }
         if (r.klici.length) {
+          delete s.deliOdgovora;
           delete s.ponovitve[KLJUC_SLABEGA_KLICA];
           // pregled V4: najvec NAJVEC_KLICEV_NA_ODGOVOR klicev na odgovor (sicer tisoce zapisov stanja in rast datoteke pred preverbo meja);
           // v zgodovino gredo samo izvedeni klici, zato ima vsak klic izid (paket cel)
@@ -1731,6 +1746,10 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         }
         delete s.ponovitve[KLJUC_SLABEGA_KLICA];
         s.sporocila.push({ vloga: "asistent", besedilo: r.besedilo });
+        if (s.deliOdgovora) {
+          r.besedilo = (s.deliOdgovora.join("") + (r.surovo ?? r.besedilo)).trim();
+          delete s.deliOdgovora;
+        }
         // naloga 49: koncni odgovor, medtem ko koraki se cakajo lastnika - naloga ni koncana; odgovor nasteje, kaj caka (koda, ne model)
         if (s.odlozeni?.length) {
           const kaj = s.odlozeni.map((e) => `${e.klic.ime} (klic ${e.klic.id})`).join(", ");

@@ -209,3 +209,16 @@ describe("orkestrator: slab klic orodja in nadomestni model", () => {
     });
   }
 });
+
+describe("orkestrator: dolg odgovor", () => {
+  it("odrezan koncni odgovor model nadaljuje in lastnik dobi vse dele", async () => {
+    const dir = await pripravi(false);
+    let n = 0;
+    const del = (content: string, finish_reason: string) => ({ choices: [{ message: { content }, finish_reason }], usage: { prompt_tokens: 800, completion_tokens: 160 } });
+    globalThis.fetch = (async () => Response.json(++n === 1 ? del("Prvi del seznama, ", "length") : del("drugi del. KONEC", "stop"))) as typeof fetch;
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beriOrodje([])] });
+    const s = await o.teci((await o.nova({ cilj: "Nastej." })).id);
+    assert.equal(s.faza, "koncano", `razlog: ${s.razlog}; odgovor: ${s.odgovor}`);
+    assert.match(s.odgovor ?? "", /Prvi del seznama, drugi del\. KONEC/);
+  });
+});

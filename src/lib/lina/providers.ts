@@ -1154,6 +1154,8 @@ export type RezultatOrodij =
       klici: KlicOrodja[];
       usage: PorabaZetonov | null;
       razlogKonca: RazlogKoncaOrodij;
+      /** Neobrezano besedilo: pri sestavljanju odrezanega odgovora presledki na stiku ostanejo. */
+      surovo?: string;
       /** Samo ob razlogu »neveljaven-klic«: ime deklariranega orodja (prazno, ce ga model ni zadel) in stalno besedilo napake (nikoli surovi argumenti). */
       neveljavenKlic?: { ime: string; napaka: string };
       zavrzeno?: ZavrzenaPoraba;
@@ -1533,7 +1535,7 @@ export function razberiOdgovorZOrodji(provider: BrainProvider, surovo: string): 
     } else {
       razlogKonca = klici.length > 0 ? "orodje" : "drugo";
     }
-    return { ok: true, besedilo: besediloDeli.join("").trim(), klici, usage, razlogKonca };
+    return { ok: true, besedilo: besediloDeli.join("").trim(), surovo: besediloDeli.join(""), klici, usage, razlogKonca };
   }
 
   if (provider === "claude") {
@@ -1568,7 +1570,7 @@ export function razberiOdgovorZOrodji(provider: BrainProvider, surovo: string): 
     } else {
       razlogKonca = klici.length > 0 ? "orodje" : "drugo";
     }
-    return { ok: true, besedilo: besediloDeli.join("").trim(), klici, usage, razlogKonca };
+    return { ok: true, besedilo: besediloDeli.join("").trim(), surovo: besediloDeli.join(""), klici, usage, razlogKonca };
   }
 
   // OpenAI-zdruzljivi: openai, grok, openrouter, omniroute, custom.
@@ -1581,7 +1583,8 @@ export function razberiOdgovorZOrodji(provider: BrainProvider, surovo: string): 
   const message = jeJsonObjekt(izbira.message) ? izbira.message : null;
   if (!message) return { ok: false, sporocilo: "Ponudnik ni vrnil sporočila." };
 
-  const besedilo = besediloIzOpenAIVsebine(message.content).trim();
+  const surovo = besediloIzOpenAIVsebine(message.content);
+  const besedilo = surovo.trim();
   const klici: KlicOrodja[] = [];
   const finishReason = typeof izbira.finish_reason === "string" ? izbira.finish_reason : "";
   // Ideja: OpenWorker (MIT), coworker/engine.py - nerazclenljiv klic orodja ni napaka ponudnika. Odrez (length) gre v obstojeci opomnik
@@ -1589,7 +1592,7 @@ export function razberiOdgovorZOrodji(provider: BrainProvider, surovo: string): 
   // Varnostni filter ima prednost pred slabim klicem (ponovitev zavrnjenega odgovora ni popravek).
   const neveljaven = (ime: string, napaka: string): RezultatOrodij =>
     finishReason === "length" || finishReason === "content_filter"
-      ? { ok: true, besedilo, klici: [], usage, razlogKonca: finishReason === "length" ? "dolzina" : "varnost" }
+      ? { ok: true, besedilo, surovo, klici: [], usage, razlogKonca: finishReason === "length" ? "dolzina" : "varnost" }
       : { ok: true, besedilo: "", klici: [], usage, razlogKonca: "neveljaven-klic", neveljavenKlic: { ime: ime.replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64), napaka } };
   if (message.tool_calls !== undefined && message.tool_calls !== null) {
     if (!Array.isArray(message.tool_calls)) {
@@ -1640,7 +1643,7 @@ export function razberiOdgovorZOrodji(provider: BrainProvider, surovo: string): 
     razlogKonca = klici.length > 0 ? "orodje" : "drugo";
   }
 
-  return { ok: true, besedilo, klici, usage, razlogKonca };
+  return { ok: true, besedilo, surovo, klici, usage, razlogKonca };
 }
 
 /**
