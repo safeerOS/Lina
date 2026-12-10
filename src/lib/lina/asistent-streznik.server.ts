@@ -1229,11 +1229,15 @@ export class AsistentStreznik {
     return z.posiljatelj === posiljatelj && this.zdaj() - z.cas <= ROK_GROBA_MS;
   }
 
-  /** Dnevniki, starejsi od ROK_DNEVNIKA_NALOG_MS, se izbrisejo (ob zagonu in najvec enkrat na uro). */
+  /** Dnevniki, starejsi od ROK_DNEVNIKA_NALOG_MS, se izbrisejo (ob zagonu in najvec enkrat na uro). Dnevnik zive naloge ostane, tudi ce je
+   * starejsi od roka: telefon ga se bere, naloga pa se ni koncala (N4). */
   private async pocistiDnevnike(): Promise<void> {
     const mapa = path.join(this.m.root, MAPA_DNEVNIKA_NALOG);
     const t = Date.now();
     for (const ime of await readdir(mapa).catch(() => [] as string[])) {
+      // id je ime brez .jsonl; pri grobu (<id>.<posiljatelj>.grob) je id pred prvo piko (id nima pike)
+      const id = ime.endsWith(".jsonl") ? ime.slice(0, -".jsonl".length) : ime.endsWith(".grob") ? ime.split(".")[0]! : "";
+      if (id && (this.naloge.has(id) || this.zacenja.has(id))) continue;
       const pot = path.join(mapa, ime);
       const s = await stat(pot).catch(() => null);
       if (s && t - s.mtimeMs > ROK_DNEVNIKA_NALOG_MS) await unlink(pot).catch(() => undefined);

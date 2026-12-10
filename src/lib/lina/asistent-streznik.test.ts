@@ -16,7 +16,7 @@ import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { fileURLToPath } from "node:url";
 import { IzvajalecClaudeCode, type Dogodek, type Izvajalec, type Naloga } from "./asistent.server.ts";
 import {
-  AsistentStreznik, NAJVEC_NEZNANIH_NA_MINUTO, NAJVEC_POVEZAV_NA_NASLOV, NAJVEC_ZAHTEV_NA_MINUTO, NAJVEC_ZAVRNITEV_NA_MINUTO, POT, odtisPotrdila, potrdiloAsistenta, ustvariPotrdilo, zasebenNaslov, zasebenOdjemalec,
+  AsistentStreznik, MAPA_DNEVNIKA_NALOG, NAJVEC_NEZNANIH_NA_MINUTO, NAJVEC_POVEZAV_NA_NASLOV, NAJVEC_ZAHTEV_NA_MINUTO, NAJVEC_ZAVRNITEV_NA_MINUTO, POT, odtisPotrdila, potrdiloAsistenta, ustvariPotrdilo, zasebenNaslov, zasebenOdjemalec,
   dogodkiDoMeje, NAJVEC_DOGODKOV, NAJVEC_ODGOVOR_DOGODKOV_B, POTI_ODDALJENO, POT_SLIKA_KONTROLE, ponovitevUstavitve,
 } from "./asistent-streznik.server.ts";
 import { OKNO_PODPISA_MS, idIzKljuca, nizDogodkov, nizNadaljevanja, nizNaloge, nizOdobritve, nizKljucev, nizSinhron, nizSlikeKontrole, nizUstavitve, zgostitevPrikaza, zgostitevSinhron, type Dokaz } from "./kanal-claude.ts";
@@ -1500,5 +1500,32 @@ test("dnevnik nalog: preklic druge naprave ne prepise dnevnika; ponarejen (nepod
   } finally {
     await s2?.s.ustavi();
     await rm(s.dir, { recursive: true, force: true });
+  }
+});
+
+test("dnevnik nalog: ciscenje ne izbrise dnevnika zive naloge, mrtvega pa izbrise (N4)", async () => {
+  const ura = { t: Date.now() };
+  const s = await streznik({ krog: [ANA], ura });
+  const id = idNaloge();
+  const mrtev = idNaloge();
+  try {
+    assert.equal((await s.z("POST", `${POT}/naloga`, telefonNaloga(ANA, id, "dolga naloga", ura.t))).status, 202);
+    s.l.dogodek(id, { vrsta: "stanje", besedilo: "korak 1" });
+    const mapa = path.join(s.dir, MAPA_DNEVNIKA_NALOG);
+    const ziva = path.join(mapa, `${id}.jsonl`);
+    await caka(() => existsSync(ziva));
+    const mrtva = path.join(mapa, `${mrtev}.jsonl`);
+    const { writeFile: pisi, utimes } = await import("node:fs/promises");
+    await pisi(mrtva, "");
+    const star = new Date(Date.now() - 25 * 3600_000);
+    await utimes(ziva, star, star);
+    await utimes(mrtva, star, star);
+    // ura naprej za vec kot 1 h, da pocisti() znova pozene pocistiDnevnike
+    ura.t += 2 * 3600_000;
+    assert.equal((await s.z("POST", `${POT}/naloga`, telefonNaloga(ANA, idNaloge(), "druga", ura.t))).status, 202);
+    assert.equal(existsSync(ziva), true, "dnevnik zive naloge mora ostati");
+    assert.equal(existsSync(mrtva), false, "dnevnik mrtve naloge se izbrise");
+  } finally {
+    await s.pospravi();
   }
 });
