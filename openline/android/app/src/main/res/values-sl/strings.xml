@@ -984,4 +984,5 @@
     <string name="assistant_approval_dialog_title">Potrdi nalogo na računalniku?</string>
     <string name="assistant_approval_dialog_note">Ena potrditev za celotno nalogo na računalniku.</string>
     <string name="assistant_google_signout_confirm">Odjavim Google? Odjavljeni boste tudi na drugih seznanjenih napravah.</string>
+    <string name="assistant_steer_hint">Popravek ali dodatno navodilo</string>
 </resources>

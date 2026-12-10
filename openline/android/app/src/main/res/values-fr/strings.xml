@@ -976,4 +976,5 @@
     <string name="assistant_approval_dialog_title">Approuver la tâche sur l’ordinateur ?</string>
     <string name="assistant_approval_dialog_note">Une seule confirmation pour toute cette tâche sur l’ordinateur.</string>
     <string name="assistant_google_signout_confirm">Se déconnecter de Google ? Vous serez aussi déconnecté de vos autres appareils appairés.</string>
+    <string name="assistant_steer_hint">Correction ou consigne supplémentaire</string>
 </resources>

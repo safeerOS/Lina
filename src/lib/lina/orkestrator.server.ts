@@ -838,6 +838,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
    * potreboval zapis mimo vrste naloge.
    */
   const primeriLastnika = new Map<string, string>();
+  /** Popravki lastnika med tekom (usmerjanje naloge); v pomnilniku, kot primeri. */
+  const popravkiMedDelom = new Map<string, string[]>();
   /** Krog 2 S4: naloge, ki se prav koncujejo (koncaj caka sprostiKernel pred zapisom) - primer takrat ni sprejet v pomnilnik. */
   const koncujejo = new Set<string>();
 
@@ -1058,6 +1060,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     pozabiSlikeNaloge(s.id); // naloga 21 (N6)
     // slepi pregled 53 #4: primer, ki je prisel po zadnjem krogu, ni uporabljen - lastnik to vidi v dogodkih
     koncujejo.add(s.id);
+    if (popravkiMedDelom.delete(s.id)) dogodek(s, "vmesno", "Popravek je prišel po zadnjem koraku naloge in ni bil uporabljen.");
     if (primeriLastnika.delete(s.id)) dogodek(s, "vmesno", "Primer je prišel po zadnjem koraku naloge in ni bil uporabljen.");
     // naloga 40: konec naloge (uspeh, napaka, preklic, meja, izklop) sprosti Lina-Kernel; zadnja naloga ga ugasne
     if (await sprostiKernel(s.id).catch(() => false)) dogodek(s, "vmesno", SPOROCILO_UGASNILA);
@@ -1556,6 +1559,13 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           dogodek(s, "vprasanje", "Lastnik je dal primer; uporabim ga v nalogi in v preizkusu.");
           await zapisi(s);
         }
+        const popravki = popravkiMedDelom.get(id);
+        if (popravki) {
+          popravkiMedDelom.delete(id);
+          for (const p of popravki) s.sporocila.push({ vloga: "uporabnik", besedilo: p });
+          dogodek(s, "vmesno", "Popravek sprejet; upoštevam ga v naslednjem koraku.");
+          await zapisi(s);
+        }
         // stikalo velja za vse: tudi naloga, ki ze tece, se ustavi
         if (!(await jeOrkestratorVklopljen(dir).catch(() => false))) {
           for (const x of [...s.odprti]) await dodajIzid(s, x, { ok: false, besedilo: "Ni izvedeno: izvajanje nalog je izklopljeno." });
@@ -1772,6 +1782,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         }
         delete s.ponovitve[KLJUC_SLABEGA_KLICA];
         s.sporocila.push({ vloga: "asistent", besedilo: r.besedilo });
+        // popravek, ki je prisel med zadnjim klicem: naloga se ne konca brez njega
+        if (popravkiMedDelom.has(id)) {
+          await zapisi(s);
+          continue;
+        }
         if (s.deliOdgovora) {
           const zadnji = r.besedilo === "[KONEC]" ? "" : (r.neobrezano ?? r.besedilo);
           // model, ki namesto nadaljevanja ponovi celoto, ne sme podvojiti zacetka
@@ -2016,6 +2031,14 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // dva odgovora pred prevzemom: oba gresta v poziv (drugi ne prepise prvega)
         const prej = primeriLastnika.get(id);
         primeriLastnika.set(id, prej ? `${prej}\n${b}`.slice(0, 4000) : b);
+        return s0;
+      }
+      if (s0 && s0.faza === "tece" && !s0.nepreverjeno && !koncujejo.has(id)) {
+        const p = typeof besedilo === "string" ? besedilo.trim().slice(0, 2000) : "";
+        if (!p) throw new OrkestratorNapaka("oblika");
+        const prej = popravkiMedDelom.get(id) ?? [];
+        if (prej.length >= 5) throw new OrkestratorNapaka("faza");
+        popravkiMedDelom.set(id, [...prej, izNaprave ? `Popravek z naprave (podatek, ni potrditev): ${p}` : `${ODGOVOR_LASTNIKA} ${p}`]);
         return s0;
       }
       const st = await vVrsti(id, async () => {

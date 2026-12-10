@@ -977,7 +977,7 @@ class DialerActivity : Activity() {
         val zaOdgovor = asistent.nalogaZaOdgovor()
         (assistantAutoStopButtonView ?: findViewById<Button>(R.id.assistantAutoStopButton)).visibility =
             if (p.ustavi && zaOdgovor != null && !asistent.samodejni.ustavljen(zaOdgovor)) View.VISIBLE else View.GONE
-        assistantTaskInput.hint = getString(if (p.odgovor) R.string.assistant_answer_hint else R.string.assistant_task_hint)
+        assistantTaskInput.hint = getString(if (p.odgovor) { if (stanje.cakaOdgovor) R.string.assistant_answer_hint else R.string.assistant_steer_hint } else R.string.assistant_task_hint)
         assistantSendButton.text = getString(if (p.odgovor) R.string.assistant_answer_send else R.string.assistant_send)
         val novDnevnik = asistent.dnevnik.takeLast(12).joinToString("\n")
         if (assistantLog.text.toString() != novDnevnik) assistantLog.text = novDnevnik

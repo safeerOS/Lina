@@ -976,4 +976,5 @@
     <string name="assistant_approval_dialog_title">Approvare l’attività sul computer?</string>
     <string name="assistant_approval_dialog_note">Un’unica conferma per tutta questa attività sul computer.</string>
     <string name="assistant_google_signout_confirm">Uscire da Google? Uscirà anche dagli altri dispositivi abbinati.</string>
+    <string name="assistant_steer_hint">Correzione o istruzione aggiuntiva</string>
 </resources>

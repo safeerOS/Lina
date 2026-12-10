@@ -430,7 +430,7 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
             ))}
           </div>
         ) : null}
-        {ukazi && (n.faza === "caka-lastnika" || n.primerCaka) ? (
+        {ukazi && (n.faza === "caka-lastnika" || n.faza === "tece" || n.primerCaka) ? (
           <form className="flex flex-1 flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (odgovor.trim()) void onUkaz({ vrsta: "odgovor", id: n.id, besedilo: odgovor }).then((ok) => ok && setOdgovor("")); }}>
             <label className="sr-only" htmlFor={`ork-odg-${n.id}`}>{n.faza === "caka-lastnika" ? t2("orkOpombaPredajeNamig") : t("orkOdgovorNamig")}</label>
             <input id={`ork-odg-${n.id}`} value={odgovor} onChange={(e) => setOdgovor(e.target.value)} maxLength={2000} placeholder={n.faza === "caka-lastnika" ? t2("orkOpombaPredajeNamig") : t("orkOdgovorNamig")} className={`${POLJE} min-w-0 flex-1`} />

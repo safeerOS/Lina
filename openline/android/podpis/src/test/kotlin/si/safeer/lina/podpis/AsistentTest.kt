@@ -41,9 +41,9 @@ class AsistentTest {
     }
 
     @Test
-    fun `med nalogo z vprasanjem je vnos odgovor, brez vprasanja ga ni`() {
+    fun `med nalogo je vnos odgovor ali popravek, brez naloge nova naloga`() {
         val brez = AsistentPrikaz.izracunaj(StanjeAsistenta(seznanjen = true, nalogaTece = true, odprtaOdobritev = null))
-        assertFalse(brez.vnos); assertFalse(brez.odgovor)
+        assertTrue(brez.vnos && brez.poslji && brez.odgovor) // popravek med delom
         val z = AsistentPrikaz.izracunaj(StanjeAsistenta(seznanjen = true, nalogaTece = true, odprtaOdobritev = null, cakaOdgovor = true))
         assertTrue(z.vnos && z.poslji && z.odgovor && z.ustavi)
         val prosto = AsistentPrikaz.izracunaj(StanjeAsistenta(seznanjen = true, nalogaTece = false, odprtaOdobritev = null))

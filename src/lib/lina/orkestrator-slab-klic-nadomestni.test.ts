@@ -269,3 +269,24 @@ describe("orkestrator: vprasanje s predlaganimi odgovori", () => {
     assert.deepEqual(s.cakanje?.predlogi, ["Prenosi", "Dokumenti", "x".repeat(80), "Slike"]);
   });
 });
+
+describe("orkestrator: usmerjanje med delom", () => {
+  it("popravek med tekom gre v naslednji klic modela in naloga se ne konca brez njega", async () => {
+    const dir = await pripravi(false);
+    const vhodi: string[] = [];
+    let o: ReturnType<typeof ustvariOrkestrator>;
+    let id = "";
+    globalThis.fetch = (async (_u: string | URL | Request, init?: RequestInit) => {
+      vhodi.push(String(init?.body ?? ""));
+      if (vhodi.length === 1) await o.odgovorLastnika(id, "Raje v mapo Dokumenti.");
+      return Response.json({ choices: [{ message: { content: `Odgovor ${vhodi.length}.` }, finish_reason: "stop" }], usage: { prompt_tokens: 800, completion_tokens: 160 } });
+    }) as typeof fetch;
+    o = ustvariOrkestrator(dir, { ...brez, orodja: [beriOrodje([])] });
+    id = (await o.nova({ cilj: "Shrani." })).id;
+    const s = await o.teci(id);
+    assert.equal(s.faza, "koncano", `${s.razlog}; ${s.odgovor}`);
+    assert.equal(vhodi.length, 2);
+    assert.match(vhodi[1]!, /Raje v mapo Dokumenti/);
+    assert.match(s.odgovor ?? "", /Odgovor 2/);
+  });
+});

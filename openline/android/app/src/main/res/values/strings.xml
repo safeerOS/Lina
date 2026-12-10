@@ -983,4 +983,5 @@
     <string name="assistant_approval_dialog_title">Approve computer task?</string>
     <string name="assistant_approval_dialog_note">One confirmation for this task on your computer.</string>
     <string name="assistant_google_signout_confirm">Sign out of Google? You will be signed out on your other paired devices too.</string>
+    <string name="assistant_steer_hint">Correction or extra instruction</string>
 </resources>

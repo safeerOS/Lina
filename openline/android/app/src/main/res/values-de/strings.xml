@@ -975,4 +975,5 @@
     <string name="assistant_approval_dialog_title">Aufgabe auf dem Computer bestätigen?</string>
     <string name="assistant_approval_dialog_note">Eine Bestätigung für diese ganze Aufgabe auf dem Computer.</string>
     <string name="assistant_google_signout_confirm">Bei Google abmelden? Sie werden auch auf Ihren anderen gekoppelten Geräten abgemeldet.</string>
+    <string name="assistant_steer_hint">Korrektur oder zusätzliche Anweisung</string>
 </resources>
