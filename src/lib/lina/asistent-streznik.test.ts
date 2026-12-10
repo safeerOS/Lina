@@ -1449,6 +1449,27 @@ test("dnevnik nalog: po ponovnem zagonu Line telefon dobi zamujene dogodke in ko
   }
 });
 
+test("dnevnik nalog: stara odobritev z id-jem, ki ga telefon zavrne, po zagonu ne pride do njega", async () => {
+  const s = await streznik({ krog: [ANA] });
+  const id = idNaloge();
+  let s2: Awaited<ReturnType<typeof znovaZagnan>> | undefined;
+  try {
+    assert.equal((await s.z("POST", `${POT}/naloga`, telefonNaloga(ANA, id, "dolga naloga"))).status, 202);
+    s.l.dogodek(id, { vrsta: "stanje", besedilo: "korak 1" });
+    s.l.dogodek(id, { vrsta: "odobritev", zahtevaId: "dd3f1626a002b3a7", orodje: "kernel_ukaz", predogled: "ls", opis: "x" });
+    await premor(100);
+    await s.s.ustavi();
+    s2 = await znovaZagnan(s.dir, lazni().iz);
+    await s2.z("POST", `${POT}/naloga`, telefonNaloga(ANA, id, "dolga naloga"));
+    const po = await s2.z("GET", dogodkiUrl(ANA, id, "&od=0"));
+    assert.equal(po.status, 200, JSON.stringify(po.telo));
+    assert.deepEqual(po.telo.dogodki.map((d: { vrsta: string }) => d.vrsta), ["stanje", "izid"]);
+  } finally {
+    await s2?.s.ustavi();
+    await rm(s.dir, { recursive: true, force: true });
+  }
+});
+
 test("dnevnik nalog: končana naloga po zagonu vrne svoj izid brez priklopa v izvajalec; tuja naprava je ne bere", async () => {
   const s = await streznik({ krog: [ANA, BOR] });
   const id = idNaloge();

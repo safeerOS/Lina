@@ -1089,7 +1089,8 @@ export class AsistentStreznik {
       // tuja naloga: ni priklopa
       if (z && z.posiljatelj !== posiljatelj) return false;
       if (z) {
-        n.dogodki = z.dogodki;
+        // stara odobritev z id-jem, ki ga telefon zavrne (pred 0.2.39), bi mu zavrgla cel odgovor
+        n.dogodki = z.dogodki.filter((d) => d.vrsta !== "odobritev" || ID_ODOBRITVE.test(d.zahtevaId));
         n.vDnevniku = 1 + z.dogodki.length;
         for (const d of z.dogodki) {
           if (d.vrsta === "izid") n.koncano = true;

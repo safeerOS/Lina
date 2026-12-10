@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ID_ODOBRITVE } from "./kanal-claude.ts";
+import { odpriTekVLini, zastaviVprasanjeVLini, koncajTekVLini } from "./vprasanja-agentov.server.ts";
 import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
 import { IzvajalecLina } from "./izvajalec-zdruzeni.server.ts";
 import { orkestrator } from "./orkestrator.server.ts";
@@ -207,6 +208,35 @@ test("odobritev orkestratorja ima id, ki ga telefon sprejme, in odgovor najde is
   } finally {
     clearInterval(zapis.casovnik);
     o.preberi = preberi;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// Telefon zavrne CEL odgovor, ce je predogled daljsi od 4000 znakov; shranjeno vprasanje ima lahko 200000 znakov.
+test("dolg predogled gre na telefon skrajsan in s telefona se ga ne da dovoliti", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-test-predogled-"));
+  const o = orkestrator(dir) as any;
+  const preberi = o.preberi;
+  odpriTekVLini(dir, "o-1", dir, false);
+  const v = zastaviVprasanjeVLini(dir, "o-1", "kernel_zapisi", { pot: "a.txt", vsebina: "x".repeat(3999) + "😀".repeat(600) });
+  o.preberi = async () => ({
+    faza: "caka-potrditev", dogodki: [], odprti: [{ id: "k1", ime: "kernel_zapisi", argumenti: {} }],
+    cakanje: { klicId: "k1", vprasanjeId: v.id },
+  });
+  const izv = new IzvajalecOrkestrator({ root: dir, odmikPoizvedovanjaMs: 10 });
+  const dogodki: Dogodek[] = [];
+  const zapis = (izv as any).spremljaj("t-dolg", "o-1", "n-1", (d: Dogodek) => dogodki.push(d));
+  try {
+    for (let i = 0; i < 100 && !dogodki.some((d) => d.vrsta === "odobritev"); i += 1) await new Promise((r) => setTimeout(r, 10));
+    const d = dogodki.find((x) => x.vrsta === "odobritev") as Extract<Dogodek, { vrsta: "odobritev" }>;
+    assert.ok(d.predogled.length <= 4000, `predogled ${d.predogled.length}`);
+    assert.doesNotMatch(d.predogled, /[\uD800-\uDBFF]$/, "rez ne sme razpoloviti znaka");
+    assert.match(d.opis, /na računalniku/);
+    await assert.rejects(() => izv.odobri("t-dolg", d.zahtevaId, true, "n-1", undefined, d.zgostitev), /Prikaz se ne ujema/);
+  } finally {
+    clearInterval(zapis.casovnik);
+    o.preberi = preberi;
+    koncajTekVLini(dir, "o-1", true);
     await rm(dir, { recursive: true, force: true });
   }
 });

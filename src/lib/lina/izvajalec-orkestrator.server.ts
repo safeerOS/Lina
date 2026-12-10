@@ -36,6 +36,17 @@ type AktivnaNalogaOrkestratorja = {
 };
 
 /**
+ * Telefon zavrne cel odgovor z dogodki, ce je predogled daljsi od 4000 ali opis od 8000 znakov, zato oboje skrajsamo.
+ * Skrajsanega predogleda se s telefona ne da dovoliti (odobri() ga primerja s shranjenim): lastnik ne vidi celote.
+ */
+const zaTelefon = (predogled: string, opis: string): { predogled: string; opis: string } => {
+  const rez = (b: string, n: number) => b.slice(0, n).replace(/[\uD800-\uDBFF]$/, "");
+  return predogled.length > 4000
+    ? { predogled: rez(predogled, 4000), opis: `${rez(opis, 7800)} Predogled je skrajšan: celoto preveri in dovoli na računalniku.` }
+    : { predogled, opis: rez(opis, 8000) };
+};
+
+/**
  * Id odobritve za telefon: 5 crk po ID_ODOBRITVE (a-z brez l). Telefon in streznik drugih oblik ne sprejmeta, id vprasanja
  * orkestratorja pa ima 16 sestnajstiskih znakov. Izpeljan iz njega, zato je po ponovnem zagonu in prevezavi enak.
  */
@@ -119,8 +130,8 @@ export class IzvajalecOrkestrator implements Izvajalec {
       const shranjeno = stanjeVprasanjZaRoot(this.root).vprasanja.find((x) => x.id === vprasanjeId && x.stanje === "caka");
       if (!shranjeno) return;
       const orodje = shranjeno.orodje ?? klic.ime;
-      const opis = orodje.startsWith("kernel_") ? `Ga izvedem? (${orodje})` : `Potrditev za izvedbo orodja ${orodje}`;
-      const predogled = shranjeno.predogled ?? JSON.stringify(klic.argumenti ?? {}).slice(0, 1000);
+      const { predogled, opis } = zaTelefon(shranjeno.predogled ?? JSON.stringify(klic.argumenti ?? {}).slice(0, 1000),
+        orodje.startsWith("kernel_") ? `Ga izvedem? (${orodje})` : `Potrditev za izvedbo orodja ${orodje}`);
       const zg = zgostitevPrikaza(orodje, predogled, opis);
       zapis.poslano.set(vprasanjeId, { zgostitev: zg, orodje, predogled });
       zapis.naDogodek({ vrsta: "odobritev", zahtevaId: oznakaOdobritve(vprasanjeId), orodje, opis, predogled, zgostitev: zg });
@@ -169,11 +180,11 @@ export class IzvajalecOrkestrator implements Izvajalec {
         // naloga 38 (Q1): telefon vidi predogled in orodje SHRANJENEGA vprasanja (to se odobri), ne surovih argumentov modela
         const shranjeno = stanjeVprasanjZaRoot(this.root).vprasanja.find((x) => x.id === stanje.cakanje!.vprasanjeId);
         const orodje = shranjeno?.orodje ?? k?.ime ?? (stanje.faza === "caka-pomocnika" ? "dodeli_pomocniku" : "orodje");
-        const opis = stanje.cakanje.vprasanje ?? (stanje.faza === "caka-pomocnika"
+        const celOpis = stanje.cakanje.vprasanje ?? (stanje.faza === "caka-pomocnika"
           ? `Lina predlaga pomočnika ${stanje.cakanje.pomocnik ?? "agent"} za obsežnejše delo.`
           // naloga 40: dejanje Lina-Kernel lastnik potrdi kot vprasanje »Ga izvedem?« (en da = en klic)
           : orodje.startsWith("kernel_") ? `Ga izvedem? (${orodje})` : `Potrditev za izvedbo orodja ${orodje}`);
-        const predogled = shranjeno?.predogled ?? JSON.stringify(k?.argumenti ?? (stanje.cakanje.pomocnik ? { pomocnik: stanje.cakanje.pomocnik } : {})).slice(0, 1000);
+        const { predogled, opis } = zaTelefon(shranjeno?.predogled ?? JSON.stringify(k?.argumenti ?? (stanje.cakanje.pomocnik ? { pomocnik: stanje.cakanje.pomocnik } : {})).slice(0, 1000), celOpis);
         const zg = zgostitevPrikaza(orodje, predogled, opis);
         zapis.poslano.set(stanje.cakanje.vprasanjeId, { zgostitev: zg, orodje, predogled });
         zapis.naDogodek({
