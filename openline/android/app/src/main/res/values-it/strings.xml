@@ -973,4 +973,7 @@
     <string name="assistant_key_forget_confirm">Rimuovere la chiave? Lina smetterà di usarla, anche sugli altri dispositivi abbinati.</string>
     <string name="assistant_confirm_remove">Dimentica</string>
     <string name="assistant_confirm_cancel">Annulla</string>
+    <string name="assistant_approval_dialog_title">Approvare l’attività sul computer?</string>
+    <string name="assistant_approval_dialog_note">Un’unica conferma per tutta questa attività sul computer.</string>
+    <string name="assistant_google_signout_confirm">Uscire da Google? Uscirà anche dagli altri dispositivi abbinati.</string>
 </resources>

@@ -990,21 +990,23 @@ class DialerActivity : Activity() {
             // Prikazano je natanko to, kar podpis zgosti (orodje, predogled, opis); opis modela je loceno oznacen.
             assistantApprovalTool.text = getString(R.string.assistant_approval_tool, o.orodje)
             assistantApprovalPreview.text = o.predogled
+            // skrajšanega predogleda računalnik s telefona ne sprejme (lastnik ne vidi celote)
+            val skrajsan = o.predogled.endsWith("\u2026 [skrajšano]")
+            findViewById<View>(R.id.assistantAllowButton).visibility = if (skrajsan) View.GONE else View.VISIBLE
             assistantApprovalDescription.text = o.opis
             if (p.odobritev && zadnjaOdobritevId != o.zahtevaId && !isFinishing && !isDestroyed) {
                 zadnjaOdobritevId = o.zahtevaId
                 zadnjiOknoOdobritve?.dismiss()
-                val en = resources.configuration.locales[0]?.language == "en"
                 val besediloOkna = buildString {
-                    append(if (en) "One confirmation for this task on your computer.\n\n" else "Ena potrditev za celotno nalogo na računalniku.\n\n")
+                    append(getString(R.string.assistant_approval_dialog_note)).append("\n\n")
                     append(getString(R.string.assistant_approval_tool, o.orodje)).append("\n")
                     if (o.predogled.isNotBlank()) append(o.predogled).append("\n")
                     if (o.opis.isNotBlank()) append("\n").append(getString(R.string.assistant_approval_desc)).append("\n").append(o.opis)
                 }
                 zadnjiOknoOdobritve = AlertDialog.Builder(this, R.style.Gw_Dialog)
-                    .setTitle(if (en) "Approve computer task?" else "Potrdi nalogo na računalniku?")
+                    .setTitle(R.string.assistant_approval_dialog_title)
                     .setMessage(besediloOkna)
-                    .setPositiveButton(R.string.assistant_allow) { _, _ -> asistent.odgovori(dovoli = true) }
+                    .apply { if (!skrajsan) setPositiveButton(R.string.assistant_allow) { _, _ -> asistent.odgovori(dovoli = true) } }
                     .setNegativeButton(R.string.assistant_deny) { _, _ -> asistent.odgovori(dovoli = false) }
                     .pokaziVarno()
             }

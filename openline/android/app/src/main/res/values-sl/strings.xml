@@ -981,4 +981,7 @@
     <string name="assistant_key_forget_confirm">Odstranim ključ? Lina ga neha uporabljati, tudi na drugih seznanjenih napravah.</string>
     <string name="assistant_confirm_remove">Pozabi</string>
     <string name="assistant_confirm_cancel">Prekliči</string>
+    <string name="assistant_approval_dialog_title">Potrdi nalogo na računalniku?</string>
+    <string name="assistant_approval_dialog_note">Ena potrditev za celotno nalogo na računalniku.</string>
+    <string name="assistant_google_signout_confirm">Odjavim Google? Odjavljeni boste tudi na drugih seznanjenih napravah.</string>
 </resources>

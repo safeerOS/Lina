@@ -113,7 +113,7 @@ class NastavitveKljuciPogled(
         }
         kljucPozabi.setOnClickListener {
             android.app.AlertDialog.Builder(a, R.style.Gw_Dialog)
-                .setMessage(R.string.assistant_key_forget_confirm)
+                .setMessage(if (SkupniKljuci.aktivniPonudnik(a) == Ponudnik.VERTEX) R.string.assistant_google_signout_confirm else R.string.assistant_key_forget_confirm)
                 .setPositiveButton(R.string.assistant_confirm_remove) { _, _ -> pozabi() }
                 .setNegativeButton(R.string.assistant_confirm_cancel, null)
                 .pokaziVarno()

@@ -980,4 +980,7 @@
     <string name="assistant_key_forget_confirm">Remove the key? Lina stops using it, on your other paired devices too.</string>
     <string name="assistant_confirm_remove">Forget</string>
     <string name="assistant_confirm_cancel">Cancel</string>
+    <string name="assistant_approval_dialog_title">Approve computer task?</string>
+    <string name="assistant_approval_dialog_note">One confirmation for this task on your computer.</string>
+    <string name="assistant_google_signout_confirm">Sign out of Google? You will be signed out on your other paired devices too.</string>
 </resources>

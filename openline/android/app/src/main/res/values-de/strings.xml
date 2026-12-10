@@ -972,4 +972,7 @@
     <string name="assistant_key_forget_confirm">Schlüssel entfernen? Lina verwendet ihn nicht mehr, auch nicht auf Ihren anderen gekoppelten Geräten.</string>
     <string name="assistant_confirm_remove">Entfernen</string>
     <string name="assistant_confirm_cancel">Abbrechen</string>
+    <string name="assistant_approval_dialog_title">Aufgabe auf dem Computer bestätigen?</string>
+    <string name="assistant_approval_dialog_note">Eine Bestätigung für diese ganze Aufgabe auf dem Computer.</string>
+    <string name="assistant_google_signout_confirm">Bei Google abmelden? Sie werden auch auf Ihren anderen gekoppelten Geräten abgemeldet.</string>
 </resources>

@@ -973,4 +973,7 @@
     <string name="assistant_key_forget_confirm">¿Quitar la clave? Lina dejará de usarla, también en sus otros dispositivos emparejados.</string>
     <string name="assistant_confirm_remove">Olvidar</string>
     <string name="assistant_confirm_cancel">Cancelar</string>
+    <string name="assistant_approval_dialog_title">¿Aprobar la tarea en el ordenador?</string>
+    <string name="assistant_approval_dialog_note">Una sola confirmación para toda esta tarea en el ordenador.</string>
+    <string name="assistant_google_signout_confirm">¿Cerrar sesión en Google? También se cerrará en sus otros dispositivos emparejados.</string>
 </resources>

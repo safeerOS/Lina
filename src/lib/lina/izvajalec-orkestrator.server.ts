@@ -39,10 +39,13 @@ type AktivnaNalogaOrkestratorja = {
  * Telefon zavrne cel odgovor z dogodki, ce je predogled daljsi od 4000 ali opis od 8000 znakov, zato oboje skrajsamo.
  * Skrajsanega predogleda se s telefona ne da dovoliti (odobri() ga primerja s shranjenim): lastnik ne vidi celote.
  */
+/** Zadnja vrstica skrajšanega predogleda; isti niz preverja telefon (DialerActivity). */
+const SKRAJSANO = "… [skrajšano]";
 const zaTelefon = (predogled: string, opis: string): { predogled: string; opis: string } => {
   const rez = (b: string, n: number) => b.slice(0, n).replace(/[\uD800-\uDBFF]$/, "");
+  // oznaka je v predogledu (ne v nepreverjenem opisu modela); telefon ob njej ne ponudi »Dovoli«
   return predogled.length > 4000
-    ? { predogled: rez(predogled, 4000), opis: `${rez(opis, 7800)} Predogled je skrajšan: celoto preveri in dovoli na računalniku.` }
+    ? { predogled: `${rez(predogled, 4000 - SKRAJSANO.length - 1)}\n${SKRAJSANO}`, opis: rez(opis, 8000) }
     : { predogled, opis: rez(opis, 8000) };
 };
 

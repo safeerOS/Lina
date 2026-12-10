@@ -6,7 +6,8 @@ const KLJUC = "lina-tema";
 
 /**
  * Skript v <head>: nastavi data-theme pred prvim izrisom (brez utripa).
- * Po želji lastnika (28. 11. 2026) je privzeta tema TEMNA (črno ozadje). Svetla se uporabi le, če jo lastnik izrecno izbere.
+ * Po želji lastnika (28. 11. 2026) je privzeta tema TEMNA (črno ozadje). Svetla se uporabi, če jo lastnik izbere ali če
+ * izbere »sistem« in je sistem svetel.
  */
 export const SKRIPT_TEMA =
   'try{var t=localStorage.getItem("lina-tema");var d=document.documentElement;if(t==="svetla")d.dataset.theme="light";else if(t==="sistem"){if(window.matchMedia&&matchMedia("(prefers-color-scheme: light)").matches)d.dataset.theme="light";else d.dataset.theme="dark";}else d.dataset.theme="dark";}catch(e){}';
@@ -28,6 +29,13 @@ export function TemaPreklop() {
       /* shramba ni na voljo: ostane sistem */
     }
   }, []);
+  useEffect(() => {
+    if (tema !== "sistem" || typeof window.matchMedia !== "function") return;
+    const m = window.matchMedia("(prefers-color-scheme: light)");
+    const ob = () => uporabi("sistem");
+    m.addEventListener("change", ob);
+    return () => m.removeEventListener("change", ob);
+  }, [tema]);
   const izberi = (nova: Tema) => {
     setTema(nova);
     uporabi(nova);
