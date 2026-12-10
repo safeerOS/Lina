@@ -77,6 +77,7 @@
     <string name="pair_title">Se connecter à ce serveur ?</string>
     <string name="pair_message">Hôte : %1$s\nEmpreinte : %2$s</string>
     <string name="pair_external">Cette demande vient d’une autre application ou d’un lien. Connectez-vous seulement si vous l’avez lancée vous-même. Elle remplace la connexion actuelle.</string>
+    <string name="pair_external_rejected">L\'association depuis un lien externe n\'est pas autorisée. Utilisez Scanner le QR dans l\'application.</string>
     <string name="pair_connect">Se connecter</string>
     <string name="pair_cancel">Annuler</string>
     <string name="connecting_to">Connexion à %1$s…</string>

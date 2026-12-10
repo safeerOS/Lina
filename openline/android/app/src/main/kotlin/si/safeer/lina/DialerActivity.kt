@@ -1917,18 +1917,16 @@ class DialerActivity : Activity() {
             }
     }
 
-    /** Zunanji intent ne sme sam povezati. Uporabnik najprej vidi gostitelja in odtis. */
+    /** Zunanji namen ne sme sam povezati (0.2.38): vsako veljavno vabilo iz zunanjega namena se
+     *  zavrne — opozorilo v dialogu ni dovolj, ker uporabnik ne vidi pošiljatelja, en dotik pa bi
+     *  zamenjal celotno povezavo. Edina pot je skener QR znotraj aplikacije (scanPairingQr).
+     *  Odločitev je v čisti funkciji ZunanjaSeznanitev.razsodi (modul seznanitev). */
     private fun applyPairingIntent(intent: Intent) {
         val data = intent.data ?: return
-        val invite = GatewayPairing.parse(data.toString())
         intent.data = null
-        if (invite != null) {
-            // Ob zagonu prek povezave: v vrsto oken (za opozorilom), ne cez drugo okno. Vsaka nova povezava se sme pokazati
-            // (pozabi); odprto okno starega vabila se zapre in novo pride na vrsto.
-            if (parDialog?.isShowing == true) parDialog?.dismiss()
-            cakajociPar = invite
-            vrstaOken = vrstaOken.zapri(si.safeer.lina.samostojna.OknoZagona.PARJENJE).pozabi(si.safeer.lina.samostojna.OknoZagona.PARJENJE)
-            dodajOkno(si.safeer.lina.samostojna.OknoZagona.PARJENJE)
+        if (si.safeer.lina.seznanitev.ZunanjaSeznanitev.razsodi(data.toString()) ==
+            si.safeer.lina.seznanitev.OdlocitevZunanjeSeznanitve.ZAVRNJENO) {
+            toast(getString(R.string.pair_external_rejected))
         }
     }
 

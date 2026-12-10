@@ -77,6 +77,7 @@
     <string name="pair_title">Poveži s tem strežnikom?</string>
     <string name="pair_message">Gostitelj: %1$s\nOdtis: %2$s</string>
     <string name="pair_external">To zahtevo je poslala druga aplikacija ali povezava. Povežite samo, če ste jo sprožili sami. Zamenjala bo trenutno povezavo.</string>
+    <string name="pair_external_rejected">Seznanitev iz zunanje povezave ni dovoljena. Uporabi Skeniraj QR v aplikaciji.</string>
     <string name="pair_connect">Poveži</string>
     <string name="pair_cancel">Prekliči</string>
     <string name="connecting_to">Povezujem se z %1$s…</string>

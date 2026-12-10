@@ -77,6 +77,7 @@
     <string name="pair_title">¿Conectar con este servidor?</string>
     <string name="pair_message">Host: %1$s\nHuella digital: %2$s</string>
     <string name="pair_external">Esta solicitud llegó desde otra aplicación o un enlace. Conecta solo si la iniciaste tú. Sustituye la conexión actual.</string>
+    <string name="pair_external_rejected">El emparejamiento desde un enlace externo no está permitido. Usa Escanear QR en la aplicación.</string>
     <string name="pair_connect">Conectar</string>
     <string name="pair_cancel">Cancelar</string>
     <string name="connecting_to">Conectando con %1$s…</string>

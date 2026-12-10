@@ -77,6 +77,7 @@
     <string name="pair_title">Mit diesem Server verbinden?</string>
     <string name="pair_message">Host: %1$s\nFingerabdruck: %2$s</string>
     <string name="pair_external">Diese Anfrage kam von einer anderen App oder einem Link. Nur verbinden, wenn Sie sie selbst ausgelöst haben. Sie ersetzt die aktuelle Verbindung.</string>
+    <string name="pair_external_rejected">Koppeln über einen externen Link ist nicht erlaubt. Verwende QR scannen in der App.</string>
     <string name="pair_connect">Verbinden</string>
     <string name="pair_cancel">Abbrechen</string>
     <string name="connecting_to">Verbindung mit %1$s wird hergestellt …</string>
