@@ -3,7 +3,7 @@
  * podmape), ne samo devet imenovanih datotek; sicer je po preklopu videti, kot da je vse izginilo. Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync, symlinkSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -59,7 +59,7 @@ describe("selitev mape: zapisi med kopiranjem se ne izgubijo (N1)", () => {
     assert.equal(readFileSync(path.join(target, "asistent.json"), "utf8"), "[]");
   });
 
-  it("ne prazna ciljna mapa: selitev se zavrne, izbira ostane stara", async () => {
+  it("prejsnja mapa Line: njeni stari kljuci se umaknejo in ne veljajo vec", async () => {
     const koren = mkdtempSync(path.join(KOREN, "p-neprazna-"));
     const from = path.join(koren, "stara");
     const target = path.join(koren, "nova");
@@ -68,8 +68,9 @@ describe("selitev mape: zapisi med kopiranjem se ne izgubijo (N1)", () => {
     writeFileSync(path.join(from, "asistent.json"), "[]", { mode: 0o600 });
     writeFileSync(path.join(target, "kljuci.json"), '{"star":true}', { mode: 0o600 });
     const izid = await moveDataDir(target, { from, configDir, platform: "linux" });
-    assert.equal(izid.ok, false);
-    assert.match(izid.razlog, /ni prazna/);
-    assert.equal(readFileSync(path.join(target, "kljuci.json"), "utf8"), '{"star":true}');
+    assert.equal(izid.ok, true, izid.razlog);
+    assert.equal(existsSync(path.join(target, "kljuci.json")), false);
+    const stara = readdirSync(target).find((x) => x.startsWith("prejsnje-"))!;
+    assert.equal(readFileSync(path.join(target, stara, "kljuci.json"), "utf8"), '{"star":true}');
   });
 });

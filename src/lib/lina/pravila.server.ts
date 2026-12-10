@@ -294,9 +294,21 @@ function jeStaraNamestitev(raw: Partial<Pravila>): boolean {
 
 export async function loadPravila(dir?: string): Promise<Pravila> {
   const root = resolveDataDir(dir);
-  // nerazclenljiv JSON gre v karanteno (pravila.json.pokvarjen) in veljajo privzeta pravila; veljaven JSON, ki ni objekt, ostane nedotaknjen
-  const saved = await readJsonFile<Partial<Pravila>>(root, "pravila.json").catch((e: unknown) =>
-    e instanceof SyntaxError ? readJsonFile<Partial<Pravila>>(root, "pravila.json", { premakniPokvarjen: true }) : Promise.reject(e));
+  // nerazclenljiv JSON gre v karanteno (pravila.json.pokvarjen) in veljajo privzeta pravila brez snemanja; veljaven JSON, ki ni objekt, ostane nedotaknjen
+  let saved: Partial<Pravila> | null;
+  try {
+    saved = await readJsonFile<Partial<Pravila>>(root, "pravila.json");
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    saved = await readJsonFile<Partial<Pravila>>(root, "pravila.json", { premakniPokvarjen: true });
+    if (!saved) {
+      // Snemanje je privzeto vklopljeno: po izgubi pravil ostane izklopljeno, dokler ga lastnik ne vklopi sam.
+      const varna = { ...normalizePravila(null), snemanjeVklop: false };
+      await writeJson(root, "pravila.json", varna);
+      console.warn("lina pravila: pravila.json je bil pokvarjen (shranjen kot .pokvarjen); snemanje je izklopljeno");
+      return varna;
+    }
+  }
   return normalizePravila(saved);
 }
 

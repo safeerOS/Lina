@@ -380,10 +380,14 @@ const INFORMATIVNO_RE =
   /^(?:kaj\s+(?:je|so|pomeni|pomenijo|bi)|kako\s+(?:deluje|delujejo|bi|nastavim|lahko)|zakaj\b|ali\s+(?:zna[sš]|lahko|obstaja|podpira)|razlo[zž]i\b|kaj\s+je\s+razlika|what\s+(?:is|are|does|do)\b|how\s+(?:does|do|to)\b|why\b|explain\b|can\s+you\s+explain\b)/iu;
 
 const DELO_GLAGOL_RE =
-  /^(?:naredi|ustvari|zgradi|napi[sš]i|dodaj|spremeni|uredi|popravi|implementiraj|refaktoriraj|za[zž]eni|preveri|preglej|posodobi|o[cč]isti|build|create|fix|implement|refactor|run|test)\b/iu;
+  /^(?:naredi|ustvari|zgradi|popravi|implementiraj|refaktoriraj|za[zž]eni|preveri|preglej|posodobi|o[cč]isti|build|create|fix|implement|refactor|run|test)\b/iu;
 
 const DELO_PREDMET_RE =
   /\b(?:projekt\w*|program\w*|aplikacij\w*|spletn\w+\s+stran|repo\w*|git\b|datotek\w*|map[aioe]\b|skript\w*|test\w*|preizkus\w*|gradnj\w*|build\b|apk\b|deb\b|gradle|pytest|slack\w*|orkestrator\w*|ra[cč]unalnik\w*|python\w*|rust\w*|kotlin\w*|java\b|typescript\w*|javascript\w*|golang)\b|~\/|\/home\/|\b[\w.-]+\.(?:py|rs|kt|kts|java|ts|tsx|js|mjs|go|c|cpp|h|sh|rb|php|cs|swift|json|ya?ml|toml|md)\b/iu;
+
+/** »Napiši/dodaj/spremeni/uredi« so tudi narocila tajnici (mail, sestanek): delo samo s programerskim predmetom ali datoteko. */
+const DELO_PISANJE_RE =
+  /^(?:napi[sš](?:i|e[sš])|doda(?:j|[sš])|spremeni[sš]?|uredi[sš]?)(?!\p{L})(?:(?:\s+mi)?\s+(?:program|skript|kodo|aplikacij|funkcij|test(?!\p{L}*\s+krvi)|preizkus)|.*(?:\b(?:kod[aeio]|repo\w*|git\b|gradle|pytest|apk\b|deb\b|python\w*|rust\w*|kotlin\w*|java\b|typescript\w*|javascript\w*|golang)\b|~\/|\/home\/|\b[\w.-]+\.(?:py|rs|kt|kts|java|ts|tsx|js|mjs|go|c|cpp|h|sh|rb|php|cs|swift|json|ya?ml|toml|md)\b))/iu;
 
 /** Nagovor in vljudnost pred ukazom (»Lina, prosim, ...«, »Ali lahko ...«) - razvrstitev gleda ukaz za njim. */
 const UVOD_RE = /^(?:(?:lina|prosim|hej)\b[\s,!:.]*|(?:ali\s+)?lahko\b\s*)+/iu;
@@ -410,7 +414,8 @@ export function razvrstiNamero(
   if (!prosnja && INFORMATIVNO_RE.test(c)) return "pogovor";
   // Povezave GitHub gredo v namenski bralnik kode (varovala za podatke tretjih)
   if (/https?:\/\/(?:www\.)?github\.com\//i.test(c)) return "pogovor";
-  if ((DELO_GLAGOL_RE.test(jedro) || prosnja) && DELO_PREDMET_RE.test(c)) return "delo";
+  if (DELO_PISANJE_RE.test(jedro)) return "delo";
+  if (!/^(?:napi[sš]|doda|spremeni|uredi)/iu.test(jedro) && (DELO_GLAGOL_RE.test(jedro) || prosnja) && DELO_PREDMET_RE.test(c)) return "delo";
   if (/(?:z\s+orkestratorj\w*|v\s+orkestratorju|za[zž]eni\s+orkestrator\w*|samostojno\s+z\s+orodj\w*|Lina-naloge)/iu.test(c)) {
     return "delo";
   }

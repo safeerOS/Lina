@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { chmod, copyFile, mkdir, open, readdir, readFile, stat, statfs, unlink } from "node:fs/promises";
+import { chmod, copyFile, mkdir, open, readdir, readFile, stat, statfs, unlink, rename } from "node:fs/promises";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { kljucBrezPravic } from "./keys.server.ts";
@@ -83,10 +83,14 @@ function znotraj(parent: string, child: string): boolean {
 }
 
 /** Navadne datoteke v mapi podatkov (rekurzivno); povezave, zacasne in prenosne datoteke ne. */
+const SMETI = /^(?:\.DS_Store|Thumbs\.db|desktop\.ini|lost\+found|System Volume Information|\$RECYCLE\.BIN)$/i;
+const DATOTEKE_LINE = ["pravila.json", "kljuci.json", ".kljuc", "revizija.jsonl", "asistent.json"];
+
 async function seznamZaPrenos(koren: string, pod = ""): Promise<Array<{ rel: string; velikost: number }>> {
   const izhod: Array<{ rel: string; velikost: number }> = [];
   for (const e of await readdir(path.join(koren, pod), { withFileTypes: true })) {
     const rel = path.join(pod, e.name);
+    if (SMETI.test(e.name) || (!pod && e.name.startsWith("prejsnje-"))) continue;
     if (e.isDirectory()) izhod.push(...(await seznamZaPrenos(koren, rel)));
     else if (e.isFile() && !/\.tmp$|\.nov$/.test(e.name) && !e.name.startsWith(".prenos-")) izhod.push({ rel, velikost: (await stat(path.join(koren, rel))).size });
   }
@@ -122,18 +126,33 @@ export async function moveDataDir(
   }
   // N1: ostanki starejše namestitve v cilju bi po preklopu spet veljali (npr. kljuci.json,
   // ki ga vir nima več) — ciljna mapa mora biti prazna.
-  const obstojece = await seznamZaPrenos(target).catch(() => []);
-  if (obstojece.length > 0) {
+  // nastavitve.json v privzeti mapi kaze na izbrano mapo, ni del stanja. Prejsnja mapa Line se dovoli: njena vsebina gre v prejsnje-<cas>.
+  let obstojece: string[];
+  try {
+    obstojece = (await seznamZaPrenos(target)).map((x) => x.rel).filter((rel) => rel !== NASTAVITVE_DATOTEKA);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return razlog(from, "Izbrane mape ni mogoče prebrati.", opozorila);
+    obstojece = [];
+  }
+  if (obstojece.length > 0 && !DATOTEKE_LINE.some((d) => obstojece.includes(d))) {
     return razlog(from, "Izbrana mapa ni prazna. Izberite prazno mapo.", opozorila);
   }
 
   const staged: string[] = [];
   const ready: Array<{ name: string; stage: string }> = [];
+  const ustvarjene: string[] = [];
+  const umaknjene: string[] = [];
+  const stara = path.join(target, `prejsnje-${Date.now()}`);
   try {
     // A1 (pregled racunalnika 9. 12. 2026): prenese se VSE stanje (tudi podmape), ne samo imenovane datoteke
     const vse = await seznamZaPrenos(from);
     const skupaj = vse.reduce((n, x) => n + x.velikost, 0);
     if (free < BigInt(MIN_PROSTO) + BigInt(skupaj)) return razlog(from, "V mapi je premalo prostora za vse podatke.", opozorila);
+    for (const rel of obstojece) {
+      await mkdir(path.dirname(path.join(stara, rel)), { recursive: true, mode: 0o700 });
+      await rename(path.join(target, rel), path.join(stara, rel));
+      umaknjene.push(rel);
+    }
     for (const name of vse.map((x) => x.rel)) {
       const src = path.join(from, name);
       await mkdir(path.join(target, path.dirname(name)), { recursive: true, mode: 0o700 });
@@ -154,6 +173,7 @@ export async function moveDataDir(
     }
     for (const item of ready) {
       const dest = path.join(target, item.name);
+      ustvarjene.push(dest);
       await copyFile(item.stage, dest);
       await unlink(item.stage).catch(() => undefined);
     }
@@ -174,6 +194,7 @@ export async function moveDataDir(
         await copyFile(src, stage);
         staged.push(stage);
         if ((await sha256(stage)) !== hashSrc || (await sha256(src)) !== hashSrc) throw new Error("hash");
+        ustvarjene.push(dest);
         await copyFile(stage, dest);
         await unlink(stage).catch(() => undefined);
         spremenjeno = true;
@@ -182,7 +203,9 @@ export async function moveDataDir(
       if (prehod === 2) throw new Error("hash");
     }
   } catch {
-    for (const file of staged) await unlink(file).catch(() => undefined);
+    // samo datoteke tega poskusa; umaknjeno se vrne, da je ponovni poskus mogoc
+    for (const file of [...staged, ...ustvarjene]) if (path.basename(file) !== NASTAVITVE_DATOTEKA) await unlink(file).catch(() => undefined);
+    for (const rel of umaknjene) await rename(path.join(stara, rel), path.join(target, rel)).catch(() => undefined);
     return razlog(from, "Kopija se ne ujema. Mapa ostane stara.", opozorila);
   }
 
