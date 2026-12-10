@@ -7,6 +7,6 @@ test("dolg odgovor je za telefon skrajšan pod mejo razčlenjevalnika, kratek os
   const s = skrajsajZaTelefon(d);
   assert.ok(s.besedilo.length <= 8000);
   assert.ok(s.besedilo.endsWith("(Odgovor je za telefon skrajšan.)"));
-  assert.equal(s.besedilo.isWellFormed(), true);
+  assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(s.besedilo), false);
   assert.equal(skrajsajZaTelefon({ besedilo: "kratko" }).besedilo, "kratko");
 });
