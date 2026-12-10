@@ -27,6 +27,17 @@ class ZunanjiNamenVarnostTest {
         }
     }
 
+    @Test fun prejemnikZagonaNiIzvozen() {
+        // BOOT_COMPLETED in MY_PACKAGE_REPLACED sta zaščiteni oddaji sistema in ju dobi tudi
+        // neizvožen prejemnik (enako kot OpomnikPrejemnik v istem manifestu); izvožen
+        // BootReceiver bi lahko sprožila katerakoli aplikacija.
+        val m = vir("AndroidManifest.xml")
+        val zacetek = m.indexOf("android:name=\".shell.BootReceiver\"")
+        val konec = m.indexOf("</receiver>", zacetek)
+        val telo = m.substring(zacetek, konec)
+        assertTrue(telo.contains("android:exported=\"false\""))
+    }
+
     @Test fun zacetekPrijaveGoogleSePozabiSeleKoSeStanjeUjema() {
         val v = vir("kotlin/si/safeer/lina/asistent/NastavitveKljuciPogled.kt")
         val zavrnitev = v.indexOf("if (zacetek == null || koda == null)")

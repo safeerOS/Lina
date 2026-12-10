@@ -116,7 +116,7 @@ export const deviceHealthSchema = z.object({
   network: z.string().max(20).optional(),
   signal: z.number().int().min(0).max(4).optional(),
   carrier: z.string().max(64).optional(),
-  audio: z.string().max(32).optional(),
+  audio: z.enum(["running", "stopped", "pairing_required", "unsupported"]).optional(),
   appVersion: z.string().max(32).optional(),
   android: z.string().max(16).optional(),
   model: z.string().max(64).optional(),

@@ -1147,7 +1147,7 @@ function deviceHtml(d) {
       ${stat("Network", esc(NETWORK_TEXT[h.network] || h.network || "—"))}
       ${stat("Signal", h.signal !== undefined ? `${bars}${esc(h.carrier || "")}` : esc(h.carrier || "—"))}
       ${stat("Battery", h.battery !== undefined ? `${h.battery}%${h.charging ? ", charging" : ""}` : "—", h.battery !== undefined && h.battery < 15 && !h.charging ? "bad" : "")}
-      ${stat("Call audio", audioText[0], audioText[1])}
+      ${stat("Call audio", esc(audioText[0]), audioText[1])}
       ${stat("Last report", h.reportedAt ? timeAgo(h.reportedAt) : "—")}
     </div>
     ${h.audio === "stopped" ? `<p class="hint" style="margin-top:12px">Call audio needs the phone on Wi-Fi once to start. Open the OpenLine app on the phone.</p>` : ""}
