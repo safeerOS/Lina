@@ -28,6 +28,7 @@ export const slL = {
   neIzmerjeno: "ni izmerjeno",
   zaKlice: "Uporabi lokalne možgane tudi za klice (tajnica)",
   odstrani: "Odstrani lokalne možgane",
+  odstraniPotrdi: "Odstranim lokalne možgane? Izbrišeta se izvajalnik in preneseni model (več GB); za ponovno uporabo ju bo treba znova prenesti.",
   samoMoje: "Samo moje naprave (nič na internet)",
   samoMojeOpis:
     "Ko je vklopljeno, Lina uporablja samo možgane na tem računalniku in na vaši potrjeni napravi v domačem omrežju. Vsak ponudnik možganov na internetu je zavrnjen, tudi samodejni preklop na oblak. Zavrnjeni so tudi prepoznava in sinteza govora v oblaku (Gemini Live, Soniox, Google), zato klic brez lokalnega govora ne bo govoril. Sam telefonski klic (Twilio ali SIP) gre po telefonskem omrežju ponudnika, ki ste ga izbrali.",
@@ -71,6 +72,7 @@ export const enL: { [K in BesedaL]: string } = {
   neIzmerjeno: "not measured",
   zaKlice: "Use local brains for calls too (secretary)",
   odstrani: "Remove local brains",
+  odstraniPotrdi: "Remove local brains? The runtime and the downloaded model (several GB) will be deleted and would have to be downloaded again.",
   samoMoje: "Only my devices (nothing to the internet)",
   samoMojeOpis:
     "When on, Lina uses only brains on this computer and on your confirmed device in your home network. Every brains provider on the internet is refused, including the automatic switch to the cloud. Cloud speech recognition and synthesis (Gemini Live, Soniox, Google) are refused too, so a call without local speech will not speak. The phone call itself (Twilio or SIP) travels over the phone network of the provider you chose.",

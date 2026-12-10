@@ -185,7 +185,7 @@ export function LokalniMozgani({
                   type="button"
                   className={GUMB_OBROBA}
                   disabled={busy}
-                  onClick={() => void izvedi(async () => setStanje({ ...stanje, ...(await odstraniLokalneFn()) }))}
+                  onClick={() => { if (window.confirm(tL("odstraniPotrdi"))) void izvedi(async () => setStanje({ ...stanje, ...(await odstraniLokalneFn()) })); }}
                 >
                   {tL("odstrani")}
                 </button>

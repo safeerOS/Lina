@@ -368,7 +368,7 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
           {ukazi ? (
             <div className="mt-2 flex flex-wrap gap-2">
               {d.odrezano ? null : (
-                <button type="button" disabled={zaposlen} className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50"
+                <button type="button" disabled={zaposlen} className="rounded-full bg-[var(--color-ink)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50"
                   onClick={() => void onUkaz({ vrsta: "potrdi", id: n.id, vprasanjeId: d.vprasanjeId, zgostitev: d.zgostitev })}>
                   {t("orkPotrdi")}
                 </button>
@@ -393,7 +393,7 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
           <>
             {n.potrditev.odrezano ? null : (
               <>
-                <button type="button" disabled={zaposlen} className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50"
+                <button type="button" disabled={zaposlen} className="rounded-full bg-[var(--color-ink)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50"
                   onClick={() => void onUkaz({ vrsta: "odobri-pravilo", id: n.id, vprasanjeId: n.potrditev!.vprasanjeId, zgostitev: n.potrditev!.zgostitev, nacin: "enkrat" })}>
                   {t2("orkDovoliEnkrat")}
                 </button>

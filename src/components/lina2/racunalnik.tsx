@@ -597,7 +597,7 @@ export function VprasanjaAgentaKartica() {
               <p className="mt-1 text-xs text-[var(--color-moss)]">{t("vaRok")}: {ura(v.rok)}</p>
               <div className="mt-2 flex gap-2">
                 {v.odrezano ? <p className="text-sm text-[var(--color-signal)]">{t("vaOdrezano")}</p> : (
-                  <button type="button" disabled={zaposlen} onClick={() => void odgovori(v, "dovoli")} className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
+                  <button type="button" disabled={zaposlen} onClick={() => void odgovori(v, "dovoli")} className="rounded-full bg-[var(--color-ink)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
                     {t("vaDovoli")}
                   </button>
                 )}

@@ -13,10 +13,9 @@ export const SKRIPT_TEMA =
 
 function uporabi(tema: Tema) {
   const el = document.documentElement;
-  const sistemTemen = typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  if (tema === "temna" || (tema === "sistem" && sistemTemen)) el.dataset.theme = "dark";
-  else if (tema === "svetla") el.dataset.theme = "light";
-  else el.dataset.theme = "dark";
+  // enako kot SKRIPT_TEMA: »sistem« je svetel samo, kadar sistem izrecno zahteva svetlo
+  const sistemSvetel = typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: light)").matches;
+  el.dataset.theme = tema === "svetla" || (tema === "sistem" && sistemSvetel) ? "light" : "dark";
 }
 
 export function TemaPreklop() {
