@@ -222,6 +222,8 @@ export class IzvajalecOrkestrator implements Izvajalec {
             };
           }
         }
+        // med branjem projekta je lahko telefon nalogo ustavil: konec je takrat že dobil
+        if (zapis.ustavljeno) return;
         if (zapis.casovnik) clearInterval(zapis.casovnik);
         koncan = true;
         const ok = projektStanje
@@ -284,9 +286,17 @@ export class IzvajalecOrkestrator implements Izvajalec {
     if (!vprasanje) throw new Error("Vprasanje ne caka vec.");
     // Q1: odobri se samo vprasanje, katerega orodje in predogled je naprava videla (prikaz je bil iz shrambe)
     if (dovoli && (p.orodje !== vprasanje.orodje || p.predogled !== vprasanje.predogled)) throw new Error("Prikaz se ne ujema z vprasanjem.");
-    await odgovoriNaVprasanje(this.root, vprasanjeId, dovoli ? "dovoli" : "zavrni", vprasanje.zgostitev, `naprava:${posiljatelj}`);
+    const konca = !dovoli && p.orodje !== "dodeli_pomocniku";
+    // spremljanje utihne že pred odgovorom, da vmes ne pošlje nove prošnje za nalogo, ki se končuje
+    if (konca) a.ustavljeno = true;
+    try {
+      await odgovoriNaVprasanje(this.root, vprasanjeId, dovoli ? "dovoli" : "zavrni", vprasanje.zgostitev, `naprava:${posiljatelj}`);
+    } catch (e) {
+      if (konca) a.ustavljeno = false;
+      throw e;
+    }
     // zavrnitev na telefonu konča nalogo, sicer Lina išče druge poti in sprašuje znova (zavrnjen pomočnik pomeni le, da dela sama)
-    if (!dovoli && p.orodje !== "dodeli_pomocniku") await this.ustavi(nalogaId, undefined, "Zavrnili ste dovoljenje, zato sem nalogo ustavila.");
+    if (konca) await this.ustavi(nalogaId, undefined, "Zavrnili ste dovoljenje, zato sem nalogo ustavila.");
   }
 
   async ustavi(nalogaId: string, _dokaz?: Dokaz, sporocilo = "Naloga je ustavljena."): Promise<void> {
