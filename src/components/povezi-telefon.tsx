@@ -248,9 +248,11 @@ export function PoveziTelefon({ onError }: { onError: (m: string) => void }) {
     vTeku.current.qr = true;
     zacniSeznanitevFn()
       .then((p) => {
+        // pocisti samo napako, ki jo je pokazal QR (lokalna si delijo tudi koda in rocne akcije)
+        const bilaNapakaQr = neuspehov.current.qr >= NAPAK_DO_PRIKAZA;
         neuspehov.current.qr = 0;
         if (ziv.current) {
-          setLokalna("");
+          if (bilaNapakaQr) setLokalna("");
           mojQr.current = p.koda;
           setPovabilo({ ...p, do: Date.now() + p.velja, kljuc: kljucStreznika });
         }

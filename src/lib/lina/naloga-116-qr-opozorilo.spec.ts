@@ -17,6 +17,8 @@ describe("naloga 116: uspešen samodejni QR počisti staro opozorilo", () => {
     expect(konec, "veja catch za samodejni QR mora obstajati").toBeGreaterThan(zacetek);
     const uspeh = vir.slice(zacetek, konec);
 
+    // rutinska obnova QR ne sme izbrisati napake rocne akcije ali seznanitve s kodo
+    expect(uspeh).toMatch(/if \(bilaNapakaQr\) setLokalna\(""\);/);
     expect(uspeh).toMatch(/neuspehov\.current\.qr = 0;[\s\S]*setLokalna\(""\);/);
     expect(uspeh).toMatch(/setLokalna\(""\);[\s\S]*mojQr\.current = p\.koda/);
   });
