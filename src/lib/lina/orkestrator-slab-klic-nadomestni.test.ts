@@ -254,6 +254,6 @@ describe("orkestrator: sestavljanje dolgega odgovora", () => {
   });
   it("ponovljena celota ne podvoji zacetka", async () => {
     const s = await odgovorZa([del("Seznam vseh naprav v domacem omrezju po vrsti: ena, ", "length"), del("Seznam vseh naprav v domacem omrezju po vrsti: ena, dva.", "stop")]);
-    assert.equal(kolikokrat(s.odgovor ?? "", "Seznam:"), 1, s.odgovor ?? "");
+    assert.equal(kolikokrat(s.odgovor ?? "", "Seznam vseh"), 1, s.odgovor ?? "");
   });
 });
