@@ -249,7 +249,11 @@ export function PoveziTelefon({ onError }: { onError: (m: string) => void }) {
     zacniSeznanitevFn()
       .then((p) => {
         neuspehov.current.qr = 0;
-        if (ziv.current) { mojQr.current = p.koda; setPovabilo({ ...p, do: Date.now() + p.velja, kljuc: kljucStreznika }); }
+        if (ziv.current) {
+          setLokalna("");
+          mojQr.current = p.koda;
+          setPovabilo({ ...p, do: Date.now() + p.velja, kljuc: kljucStreznika });
+        }
         // naloga 21 (N2): QR, ki je prisel po zapustitvi zaslona (zacniSeznanitev caka do 25 s na pot klicev), ne ostane veljaven
         else void prekliciSeznanitevFn({ data: { koda: p.koda } }).catch(() => undefined);
       })
