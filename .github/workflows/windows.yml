@@ -193,8 +193,8 @@ jobs:
         timeout-minutes: 30
         run: |
           set +e
-          npm test > preizkusi.log 2>&1
-          KODA=$?
+          npm test 2>&1 | tee preizkusi.log
+          KODA=${PIPESTATUS[0]}
           echo "KODA=${KODA}"; tail -n 3 preizkusi.log
           {
             echo "### Preizkusi na Windows (koda ${KODA})"

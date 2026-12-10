@@ -8,7 +8,7 @@ const koren = join(dirname(fileURLToPath(import.meta.url)), "..");
 const mapa = join("src", "lib", "lina");
 const datoteke = readdirSync(join(koren, mapa)).filter((ime) => ime.endsWith(".test.ts")).sort().map((ime) => join(mapa, ime));
 // LINA_PODROBNI_POTEK=1: stari preizkusi poteka zbiranja podatkov (privzeti potek podjetja je kratek zakljucek).
-const izid = spawnSync(process.execPath, ["--experimental-strip-types", "--test", "--test-concurrency=1", ...datoteke], {
+const izid = spawnSync(process.execPath, ["--experimental-strip-types", "--test", "--test-concurrency=1", "--test-timeout=120000", ...datoteke], {
   cwd: koren,
   stdio: "inherit",
   env: { ...process.env, LINA_PODROBNI_POTEK: "1" },
