@@ -964,4 +964,8 @@
     <string name="app_ctrl_res_changed">Lo schermo è cambiato durante la conferma, quindi mi sono fermata.</string>
     <string name="app_ctrl_res_private">Sullo schermo ci sono messaggi privati, quindi mi sono fermata.</string>
     <string name="app_ctrl_res_failed">Non è stato possibile leggere lo schermo o il modello non ha risposto.</string>
+    <string name="set_group_personal">Personale e chiamate</string>
+    <string name="set_group_ai">IA e memoria</string>
+    <string name="set_group_connections">Connessioni e strumenti</string>
+    <string name="set_group_system">Sistema</string>
 </resources>

@@ -963,4 +963,8 @@
     <string name="app_ctrl_res_changed">Der Bildschirm hat sich während der Bestätigung geändert, daher habe ich gestoppt.</string>
     <string name="app_ctrl_res_private">Auf dem Bildschirm sind private Nachrichten, daher habe ich gestoppt.</string>
     <string name="app_ctrl_res_failed">Der Bildschirm konnte nicht gelesen werden oder das Modell hat nicht geantwortet.</string>
+    <string name="set_group_personal">Persönliches &amp; Anrufe</string>
+    <string name="set_group_ai">KI &amp; Gedächtnis</string>
+    <string name="set_group_connections">Verbindungen &amp; Werkzeuge</string>
+    <string name="set_group_system">System</string>
 </resources>

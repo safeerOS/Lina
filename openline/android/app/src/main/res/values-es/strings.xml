@@ -964,4 +964,8 @@
     <string name="app_ctrl_res_changed">La pantalla cambió durante la confirmación, así que me detuve.</string>
     <string name="app_ctrl_res_private">Hay mensajes privados en la pantalla, así que me detuve.</string>
     <string name="app_ctrl_res_failed">No se pudo leer la pantalla o el modelo no respondió.</string>
+    <string name="set_group_personal">Personal y llamadas</string>
+    <string name="set_group_ai">IA y memoria</string>
+    <string name="set_group_connections">Conexiones y herramientas</string>
+    <string name="set_group_system">Sistema</string>
 </resources>
