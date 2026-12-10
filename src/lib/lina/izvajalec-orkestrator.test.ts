@@ -231,7 +231,8 @@ test("dolg predogled gre na telefon skrajsan in s telefona se ga ne da dovoliti"
     const d = dogodki.find((x) => x.vrsta === "odobritev") as Extract<Dogodek, { vrsta: "odobritev" }>;
     assert.ok(d.predogled.length <= 4000, `predogled ${d.predogled.length}`);
     assert.doesNotMatch(d.predogled, /[\uD800-\uDBFF]$/, "rez ne sme razpoloviti znaka");
-    assert.match(d.opis, /na računalniku/);
+    // opozorilo je v predogledu, ne v nepreverjenem opisu; telefon ob tej zadnji vrstici skrije »Dovoli«
+    assert.ok(d.predogled.endsWith("\n… [skrajšano]"), d.predogled.slice(-40));
     await assert.rejects(() => izv.odobri("t-dolg", d.zahtevaId, true, "n-1", undefined, d.zgostitev), /Prikaz se ne ujema/);
   } finally {
     clearInterval(zapis.casovnik);
