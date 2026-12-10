@@ -240,3 +240,34 @@ test("dolg predogled gre na telefon skrajsan in s telefona se ga ne da dovoliti"
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("zavrnitev s telefona konča nalogo: telefon dobi en konec in nič novih prošenj", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-test-zavrni-"));
+  const o = orkestrator(dir) as any;
+  const { preberi, ustavi } = o;
+  const ustavljene: string[] = [];
+  odpriTekVLini(dir, "o-1", dir, false);
+  const v = zastaviVprasanjeVLini(dir, "o-1", "kernel_zapisi", { pot: "a.txt", vsebina: "test" });
+  o.preberi = async () => ({
+    faza: "caka-potrditev", dogodki: [], odprti: [{ id: "k1", ime: "kernel_zapisi", argumenti: {} }],
+    cakanje: { klicId: "k1", vprasanjeId: v.id },
+  });
+  o.ustavi = async (id: string) => { ustavljene.push(id); };
+  const izv = new IzvajalecOrkestrator({ root: dir, odmikPoizvedovanjaMs: 10 });
+  const dogodki: Dogodek[] = [];
+  const zapis = (izv as any).spremljaj("t-zav", "o-1", "n-1", (d: Dogodek) => dogodki.push(d));
+  try {
+    for (let i = 0; i < 100 && !dogodki.some((d) => d.vrsta === "odobritev"); i += 1) await new Promise((r) => setTimeout(r, 10));
+    const d = dogodki.find((x) => x.vrsta === "odobritev") as Extract<Dogodek, { vrsta: "odobritev" }>;
+    await izv.odobri("t-zav", d.zahtevaId, false, "n-1");
+    await new Promise((r) => setTimeout(r, 60));
+    assert.deepEqual(ustavljene, ["o-1"]);
+    assert.deepEqual(dogodki.map((x) => x.vrsta), ["odobritev", "izid"]);
+  } finally {
+    clearInterval(zapis.casovnik);
+    o.preberi = preberi;
+    o.ustavi = ustavi;
+    koncajTekVLini(dir, "o-1", true);
+    await rm(dir, { recursive: true, force: true });
+  }
+});

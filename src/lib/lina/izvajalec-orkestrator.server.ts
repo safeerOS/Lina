@@ -148,6 +148,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
     const opazujEnkrat = async () => {
       if (zapis.ustavljeno) return;
       const stanje: StanjeNaloge | null = await o.preberi(orkId).catch(() => null);
+      if (zapis.ustavljeno) return;
       // nepodpisan (zamenjan) zapis je samo za branje: telefon iz njega ne dobi ne izida ne vprašanja za odobritev
       if (!stanje || stanje.nepreverjeno) {
         // zapis je izginil ali ni več podpisan: po NAJVEC_NEVELJAVNIH zaporednih branjih telefon dobi konec (ne visi v nedogled), časovnik se ustavi
@@ -201,7 +202,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
         const prejsnjaFaza = zadnjaFaza;
         zadnjaFaza = stanje.faza;
         if (prejsnjaFaza === "caka-potrditev" && stanje.faza === "tece") {
-          zapis.naDogodek({ vrsta: "stanje", besedilo: "Potrditev sprejeta — naloga teče samodejno do zaključka." });
+          zapis.naDogodek({ vrsta: "stanje", besedilo: "Odgovor sprejet — naloga teče naprej." });
         }
         if (stanje.faza === "caka-lastnika" && stanje.cakanje?.vprasanje) {
           zapis.naDogodek({ vrsta: "stanje", besedilo: stanje.cakanje.vprasanje, tip: "vprasanje" });
@@ -284,9 +285,11 @@ export class IzvajalecOrkestrator implements Izvajalec {
     // Q1: odobri se samo vprasanje, katerega orodje in predogled je naprava videla (prikaz je bil iz shrambe)
     if (dovoli && (p.orodje !== vprasanje.orodje || p.predogled !== vprasanje.predogled)) throw new Error("Prikaz se ne ujema z vprasanjem.");
     await odgovoriNaVprasanje(this.root, vprasanjeId, dovoli ? "dovoli" : "zavrni", vprasanje.zgostitev, `naprava:${posiljatelj}`);
+    // zavrnitev na telefonu konča nalogo, sicer Lina išče druge poti in sprašuje znova (zavrnjen pomočnik pomeni le, da dela sama)
+    if (!dovoli && p.orodje !== "dodeli_pomocniku") await this.ustavi(nalogaId, undefined, "Zavrnili ste dovoljenje, zato sem nalogo ustavila.");
   }
 
-  async ustavi(nalogaId: string, _dokaz?: Dokaz): Promise<void> {
+  async ustavi(nalogaId: string, _dokaz?: Dokaz, sporocilo = "Naloga je ustavljena."): Promise<void> {
     const a = this.aktivne.get(nalogaId);
     if (!a) return;
     a.ustavljeno = true;
@@ -294,6 +297,8 @@ export class IzvajalecOrkestrator implements Izvajalec {
     const o = orkestrator(this.root);
     await o.ustavi(a.orkestratorId, "preklic").catch(() => undefined);
     this.aktivne.delete(nalogaId);
+    // brez konca telefon ustavljeno nalogo še naprej kaže kot tekočo
+    a.naDogodek({ vrsta: "izid", ok: false, besedilo: sporocilo });
   }
 
   async nadaljuj(nalogaId: string, besedilo: string, posiljatelj: string, _dokaz?: Dokaz): Promise<void> {
