@@ -576,7 +576,7 @@ describe("drugi pregled 0.2.10: naloge Claude Code", { concurrency: 1 }, () => {
   it("N6: agent dobi samo dovoljene spremenljivke okolja (brez kljucev API, zetonov in SSH agenta)", () => {
     const o = okoljeZaAgenta({ PATH: "/usr/bin", HOME: "/home/a", LANG: "sl_SI.UTF-8", LC_ALL: "sl_SI.UTF-8", DISPLAY: ":0", XDG_RUNTIME_DIR: "/run/user/1000",
       ANTHROPIC_API_KEY: "sk-x", OPENAI_API_KEY: "sk-y", AWS_SECRET_ACCESS_KEY: "z", GITHUB_TOKEN: "ghp_x", SSH_AUTH_SOCK: "/tmp/ssh", TWILIO_AUTH_TOKEN: "t", LINA_X: "1" });
-    assert.deepEqual(Object.keys(o).sort(), ["DISPLAY", "HOME", "LANG", "LC_ALL", "PATH", "XDG_RUNTIME_DIR"]);
+    assert.deepEqual(Object.keys(o).sort(), ["CLAUDE_CODE_DISABLE_FILE_MENTIONS", "DISPLAY", "HOME", "LANG", "LC_ALL", "PATH", "XDG_RUNTIME_DIR"]);
   });
 
   it("N7: x-terminal-emulator se uporabi samo, ce kaze na terminal z znanim pomenom -e; sicer naslednji terminal", () => {

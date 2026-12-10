@@ -208,6 +208,11 @@ test("vprasajLokalniModel po PRAVI poti: shranjen lasten streznik, pravi HTTP na
     await shraniLastniStreznik({ naslov: `http://127.0.0.1:${vrata}/v1`, model: "qwen" }, token, dir);
     const b = await lastniStreznik(dir);
     assert.deepEqual(b, { provider: "custom", model: "qwen", key: "", naslov: `http://127.0.0.1:${vrata}/v1` });
+    // nepotrjen streznik ni »lokalni model«; sele po lastnikovi potrditvi naprave
+    assert.equal((await vprasajLokalniModel("Si Lina.", "zdravo", { root: dir })).ok, false);
+    assert.equal(zahtevki.length, 0);
+    const { potrdiMojoNapravo } = await import("./moje-naprave.server.ts");
+    await potrdiMojoNapravo(b!.naslov, token, dir);
     const r = await vprasajLokalniModel("Si Lina.", "zdravo", { root: dir });
     assert.equal(r.ok, true);
     assert.equal(r.ok && r.text.includes("Hello."), true);
