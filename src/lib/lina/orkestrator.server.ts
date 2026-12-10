@@ -1682,7 +1682,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           // odrezani argumenti se ne izvedejo; zahteva za krajsi odgovor steje kot korak
           // dolg koncni odgovor se ne krajsa: odrezano besedilo obdrzimo in model nadaljuje (lastnik: odgovor mora priti cel)
           if (!r.klici.length && r.besedilo && (s.deliOdgovora?.length ?? 0) < NAJVEC_DELOV_ODGOVORA) {
-            (s.deliOdgovora ??= []).push(r.surovo ?? r.besedilo);
+            (s.deliOdgovora ??= []).push(r.neobrezano ?? r.besedilo);
             s.sporocila.push({ vloga: "asistent", besedilo: r.besedilo });
             s.sporocila.push({ vloga: "uporabnik", besedilo: "Besedilo je bilo odrezano. Nadaljuj natanko tam, kjer se je koncalo, brez uvoda in brez ponavljanja." });
             dogodek(s, "vmesno", "Odgovor je dolg, nadaljujem.");
@@ -1747,7 +1747,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         delete s.ponovitve[KLJUC_SLABEGA_KLICA];
         s.sporocila.push({ vloga: "asistent", besedilo: r.besedilo });
         if (s.deliOdgovora) {
-          r.besedilo = (s.deliOdgovora.join("") + (r.surovo ?? r.besedilo)).trim();
+          r.besedilo = (s.deliOdgovora.join("") + (r.neobrezano ?? r.besedilo)).trim();
           delete s.deliOdgovora;
         }
         // naloga 49: koncni odgovor, medtem ko koraki se cakajo lastnika - naloga ni koncana; odgovor nasteje, kaj caka (koda, ne model)
