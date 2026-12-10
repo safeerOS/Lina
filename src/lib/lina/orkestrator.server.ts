@@ -124,7 +124,7 @@ export type StanjeNaloge = {
   odprti: OdprtKlic[];
   /** Cakajoca potrditev/vprasanje: klic in id vprasanja v skupni vrsti (po ponovnem zagonu se zastavi znova). */
   /** NALOGA-92: opozorilo = razlog vrat (stevilke prepisa), ki ga lastnik vidi v vprasanju; po ponovnem zagonu se pokaze znova. */
-  cakanje: { klicId: string; vprasanjeId: string | null; pomocnik?: string; vprasanje?: string; od?: string; opozorilo?: string } | null;
+  cakanje: { klicId: string; vprasanjeId: string | null; pomocnik?: string; vprasanje?: string; predlogi?: string[]; od?: string; opozorilo?: string } | null;
   /**
    * Naloga 49 (tocka 1): koraki, ki cakajo lastnikovo potrditev, medtem ko naloga nadaljuje z drugimi. Klic NI izveden; izvede se v
    * zanki sele po lastnikovem »dovoli« (odlocitev samo v pomnilniku procesa). zacet = izvedba se je zacela (po zagonu: izid neznan).
@@ -560,12 +560,12 @@ function vgrajenaOrodja(d: { predlagajPomocniku: NonNullable<OdvisnostiOrkestrat
       definicija: {
         ime: "vprasaj_lastnika",
         opis: "Vprasaj lastnika, ko brez njegove odlocitve ali podatka ne mores naprej. Naloga caka odgovor.",
-        parametri: { type: "object", properties: { vprasanje: { type: "string", maxLength: 500 } }, required: ["vprasanje"] },
+        parametri: { type: "object", properties: { vprasanje: { type: "string", maxLength: 500 }, predlogi: { type: "array", items: { type: "string" }, description: "Do 4 kratki predlagani odgovori (priporocen prvi); lastnik jih izbere z enim dotikom, lahko pa odgovori po svoje." } }, required: ["vprasanje"] },
       },
       izvedi: async (a) =>
         jeProsnjaZaDovoljenje(String(a.vprasanje))
           ? { ok: true, rezultat: "NI VPRASANO: za dovoljenje koraka lastnika ne sprasuj posebej. Orodje, ki potrebuje potrditev, lastnika vprasa samo ob klicu - poklici ga neposredno. vprasaj_lastnika je samo za podatek ali odlocitev, ki je orodje ne vprasa." }
-          : { caka: "lastnik", vprasanje: String(a.vprasanje) },
+          : { caka: "lastnik", vprasanje: String(a.vprasanje), predlogi: predlogiOdgovorov(a.predlogi) },
     },
     {
       // Naloga gre v obstojeci mehanizem claude-naloge (predlog, ki ga lastnik VEDNO potrdi tam: dovoljenje podobnih za predloge
@@ -739,6 +739,10 @@ async function podpisVelja(root: string, x: object, namen?: string): Promise<boo
 
 /** Najvec nadaljevanj enega odrezanega odgovora (6 x privzeta meja izhoda je dalec nad vsakim smiselnim odgovorom). */
 const NAJVEC_DELOV_ODGOVORA = 6;
+
+/** Predlagani odgovori modela (nezaupljivo): najvec 4 neprazni, kratki, brez podvojenih. */
+const predlogiOdgovorov = (x: unknown): string[] =>
+  Array.isArray(x) ? [...new Set(x.filter((p): p is string => typeof p === "string").map((p) => p.replace(/\s+/g, " ").trim().slice(0, 80)).filter(Boolean))].slice(0, 4) : [];
 
 /**
  * Naloga 40: id nalog, katerih zanka v TEM procesu prav zdaj tece (naloge ustvari samo lastnik: ukazOrkestratorja, ozji krog).
@@ -1508,7 +1512,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         await dodajIzid(s, k, { ok: true, besedilo: "Sporoceno lastniku." });
       } else if ("caka" in izid) {
         s.faza = izid.caka === "pomocnik" ? "caka-pomocnika" : "caka-lastnika";
-        s.cakanje = izid.caka === "pomocnik" ? { klicId: k.id, vprasanjeId: null, pomocnik: izid.nalogaId, od: iso() } : { klicId: k.id, vprasanjeId: null, vprasanje: izid.vprasanje };
+        s.cakanje = izid.caka === "pomocnik" ? { klicId: k.id, vprasanjeId: null, pomocnik: izid.nalogaId, od: iso() } : { klicId: k.id, vprasanjeId: null, vprasanje: izid.vprasanje, ...(izid.predlogi?.length ? { predlogi: izid.predlogi } : {}) };
         if (izid.caka === "lastnik") s.cakanje.vprasanjeId = zastavi(s, "vprasaj_lastnika", { vprasanje: izid.vprasanje });
         dogodek(s, izid.caka === "pomocnik" ? "korak-koncan" : "vprasanje", izid.caka === "pomocnik" ? `Naloga pomocniku predlagana (${izid.nalogaId}); caka potrditev in izid.` : izid.vprasanje, { orodje: k.ime, klicId: k.id });
         await zapisi(s);
@@ -2458,7 +2462,7 @@ export type JavnaNalogaOrkestratorja = Pick<StanjeNaloge, "id" | "cilj" | "faza"
   projekt: string | null;
   nepreverjeno: boolean;
   dogodki: DogodekOrkestratorja[];
-  cakanje: { orodje: string; argumenti: string; vprasanjeId: string | null; vprasanje: string | null; pomocnik: string | null } | null;
+  cakanje: { orodje: string; argumenti: string; vprasanjeId: string | null; vprasanje: string | null; predlogi?: string[]; pomocnik: string | null } | null;
   odlozeni: Array<{ orodje: string; vprasanjeId: string | null }>;
   casMs: number;
   /** Naloga 53: Lina caka lastnikov primer vhod -> izhod (naloga tece naprej; kartica pokaze polje za odgovor). */
@@ -2471,7 +2475,7 @@ export function javnaNaloga(s: StanjeNaloge): JavnaNalogaOrkestratorja {
   return {
     id: s.id, projekt: s.projekt ?? null, cilj: s.cilj, faza: s.faza, razlog: s.razlog, odgovor: s.odgovor, koraki: s.koraki, poraba: s.poraba, proracun: s.proracun, okuzeno: s.okuzeno,
     nepreverjeno: s.nepreverjeno === true, zacetek: s.zacetek, posodobljeno: s.posodobljeno, dogodki: s.dogodki.slice(-60), casMs: s.casMs,
-    cakanje: s.cakanje ? { orodje: k?.ime ?? "", argumenti: JSON.stringify(k?.argumenti ?? {}).slice(0, 2000), vprasanjeId: s.cakanje.vprasanjeId, vprasanje: s.cakanje.vprasanje ?? null, pomocnik: s.cakanje.pomocnik ?? null } : null,
+    cakanje: s.cakanje ? { orodje: k?.ime ?? "", argumenti: JSON.stringify(k?.argumenti ?? {}).slice(0, 2000), vprasanjeId: s.cakanje.vprasanjeId, vprasanje: s.cakanje.vprasanje ?? null, predlogi: predlogiOdgovorov(s.cakanje.predlogi), pomocnik: s.cakanje.pomocnik ?? null } : null,
     odlozeni: (s.odlozeni ?? []).map((e) => ({ orodje: e.klic.ime, vprasanjeId: e.vprasanjeId })),
     primerCaka: s.primer === "caka" && !KONCNE_FAZE.includes(s.faza) && s.nepreverjeno !== true,
   };

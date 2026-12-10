@@ -64,6 +64,8 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
     var kodaNiBilaPrava = false; private set
     /** Claude Code je vprasal in caka odgovor (reply vrsta=vprasanje ali »cakam na navodila«; 23. 11. 2026). */
     var cakaOdgovor = false; private set
+    /** Predlagani odgovori na zadnje vprasanje (gumbi pod poljem). */
+    var predlogi: List<String> = emptyList(); private set
     /** Besedilo naloge, ki jo je ta telefon poslal (za samodejni odgovor Line). */
     var nalogaBesedilo: String? = null; private set
     /** Koncana naloga, ki jo telefon se spremlja: Claude Code jo lahko odpre znova (lastnik v terminalu ali odgovor). */
@@ -504,7 +506,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
         // izid vedno asinhrono (glavna nit), da pride za klicateljevim »Preverjam …«
         if (posiljam || nalogaId != null) { obIzidu?.let { glavna.post { it(IzidPredaje.ZASEDENO, null) } }; return false }
         if (NalogaLine.besedilo(vnos) == null) { obIzidu?.let { glavna.post { it(IzidPredaje.NAPAKA, null) } }; return false }
-        posiljam = true; napaka = null; izid = null; dnevnik.clear(); cakaOdgovor = false; spremljana = null
+        posiljam = true; napaka = null; izid = null; dnevnik.clear(); cakaOdgovor = false; predlogi = emptyList(); spremljana = null
         // naloga 23t: nova naloga zamenja tisto, ki caka na sejo - stara se ne poslje (slepi 26t N5: PO ciscenju dnevnika, da sporocilo ostane)
         prekliciCakanje()
         // slepi pregled 24 krog 2 N3: isto besedilo kot naloga za ponovitev (npr. iz klepeta) jo porabi - ne ponudi se znova (dvojna izvedba)
@@ -764,7 +766,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
                     if (b.contains("Potrditev sprejeta", ignoreCase = true)) odprta = null
                     naSporociloVPogovor?.invoke("💻 $b")
                 }
-                if (si.safeer.lina.samostojna.SamodejniOdgovor.jeVprasanje(d.besedilo, d.vprasanje)) cakaOdgovor = true
+                if (si.safeer.lina.samostojna.SamodejniOdgovor.jeVprasanje(d.besedilo, d.vprasanje)) { cakaOdgovor = true; predlogi = d.predlogi }
                 else if (d.odgovor) cakaOdgovor = false
             }
             is DogodekLine.Odobritev -> {

@@ -257,3 +257,15 @@ describe("orkestrator: sestavljanje dolgega odgovora", () => {
     assert.equal(kolikokrat(s.odgovor ?? "", "Seznam vseh"), 1, s.odgovor ?? "");
   });
 });
+
+describe("orkestrator: vprasanje s predlaganimi odgovori", () => {
+  it("predlogi modela pridejo do lastnika: najvec 4 kratki, brez praznih in podvojenih", async () => {
+    const dir = await pripravi(false);
+    const args = JSON.stringify({ vprasanje: "Katera mapa je prava?", predlogi: ["Prenosi", " Prenosi ", "", "Dokumenti", "x".repeat(200), "Slike", "Namizje"] });
+    globalThis.fetch = (async () => Response.json({ choices: [{ message: { content: null, tool_calls: [{ id: "c9", type: "function", function: { name: "vprasaj_lastnika", arguments: args } }] }, finish_reason: "tool_calls" }], usage: { prompt_tokens: 800, completion_tokens: 160 } })) as typeof fetch;
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beriOrodje([])] });
+    const s = await o.teci((await o.nova({ cilj: "Pospravi." })).id);
+    assert.equal(s.faza, "caka-lastnika", `${s.razlog}; ${s.odgovor}`);
+    assert.deepEqual(s.cakanje?.predlogi, ["Prenosi", "Dokumenti", "x".repeat(80), "Slike"]);
+  });
+});

@@ -985,6 +985,21 @@ class DialerActivity : Activity() {
         if (assistantLog.visibility != dnevnikVis) assistantLog.visibility = dnevnikVis
         osveziNavRacunalnik()
         val o = asistent.odprta
+        // predlagani odgovori kot gumbi; lastnik lahko vedno odgovori tudi po svoje v polju
+        findViewById<android.widget.LinearLayout>(R.id.assistantChoices).let { vrsta ->
+            val izbire = if (stanje.nalogaTece && stanje.cakaOdgovor && !stanje.posiljam) asistent.predlogi else emptyList()
+            vrsta.visibility = if (izbire.isEmpty()) View.GONE else View.VISIBLE
+            if (vrsta.tag != izbire) {
+                vrsta.tag = izbire
+                vrsta.removeAllViews()
+                izbire.forEachIndexed { i, besedilo ->
+                    vrsta.addView(Button(this, null, 0, if (i == 0) R.style.Gw_Button_Solid else R.style.Gw_Button).apply {
+                        text = besedilo
+                        setOnClickListener { asistent.nadaljuj(besedilo) }
+                    }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = (8 * resources.displayMetrics.density).toInt() })
+                }
+            }
+        }
         assistantApproval.visibility = if (p.odobritev && o != null) View.VISIBLE else View.GONE
         if (o != null) {
             // Prikazano je natanko to, kar podpis zgosti (orodje, predogled, opis); opis modela je loceno oznacen.

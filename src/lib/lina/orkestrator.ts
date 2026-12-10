@@ -20,7 +20,7 @@ export type IzidOrodja =
   | { ok: false; napaka: string }
   /** Orodje caka zunanji dogodek: pomocnik (nalogaId) ali odgovor lastnika na vprasanje. */
   | { caka: "pomocnik"; nalogaId: string }
-  | { caka: "lastnik"; vprasanje: string }
+  | { caka: "lastnik"; vprasanje: string; predlogi?: string[] }
   /** Vmesni rezultat za lastnika (dogodek), model dobi kratko potrditev. */
   | { vmesno: string };
 

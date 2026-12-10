@@ -47,7 +47,9 @@ export type Dogodek =
   /** `tip` (od 23. 11. 2026): odgovor Claude Code - »vprasanje« = caka navodilo (telefon odgovori sam ali vprasa lastnika). */
   | { vrsta: "stanje"; besedilo: string; tip?: Exclude<VrstaOdgovora, "koncano">;
     /** Naloga 41: razvrstitev sporocila agenta po besedilu (strozja od tip); telefon odgovori sam samo na »vprasanje«. */
-    razred?: RazredSporocila }
+    razred?: RazredSporocila;
+      /** Predlagani odgovori na vprašanje (gumbi na telefonu); starejši telefon polje preskoči. */
+      predlogi?: string[] }
   /** orodje in predogled (argumenti) sta od Claude Code; opis je besedilo MODELA - na telefonu loceno in kot nezaupljivo. */
   | { vrsta: "odobritev"; zahtevaId: string; orodje: string; opis: string; predogled: string; zgostitev?: string }
   | { vrsta: "izid"; ok: boolean; besedilo: string };

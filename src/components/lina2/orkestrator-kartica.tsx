@@ -423,6 +423,13 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
         ) : null}
         {/* naloga 53: vprasanje za primer ne ustavi naloge - polje za odgovor je vidno tudi med tekom */}
         {ukazi && n.primerCaka && n.faza !== "caka-lastnika" ? <p className="w-full text-sm">{t("orkPrimerVprasanje")}</p> : null}
+        {ukazi && n.faza === "caka-lastnika" && n.cakanje?.predlogi?.length ? (
+          <div className="flex w-full flex-wrap gap-2">
+            {n.cakanje.predlogi.map((p) => (
+              <button key={p} type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => void onUkaz({ vrsta: "odgovor", id: n.id, besedilo: p })}>{p}</button>
+            ))}
+          </div>
+        ) : null}
         {ukazi && (n.faza === "caka-lastnika" || n.primerCaka) ? (
           <form className="flex flex-1 flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (odgovor.trim()) void onUkaz({ vrsta: "odgovor", id: n.id, besedilo: odgovor }).then((ok) => ok && setOdgovor("")); }}>
             <label className="sr-only" htmlFor={`ork-odg-${n.id}`}>{n.faza === "caka-lastnika" ? t2("orkOpombaPredajeNamig") : t("orkOdgovorNamig")}</label>

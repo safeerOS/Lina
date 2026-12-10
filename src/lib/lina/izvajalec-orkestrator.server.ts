@@ -208,7 +208,7 @@ export class IzvajalecOrkestrator implements Izvajalec {
           zapis.naDogodek({ vrsta: "stanje", besedilo: "Odgovor sprejet — naloga teče naprej." });
         }
         if (stanje.faza === "caka-lastnika" && stanje.cakanje?.vprasanje) {
-          zapis.naDogodek({ vrsta: "stanje", besedilo: stanje.cakanje.vprasanje, tip: "vprasanje" });
+          zapis.naDogodek({ vrsta: "stanje", besedilo: stanje.cakanje.vprasanje, tip: "vprasanje", ...(stanje.cakanje.predlogi ? { predlogi: stanje.cakanje.predlogi } : {}) });
         }
       }
 
