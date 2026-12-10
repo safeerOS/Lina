@@ -89,10 +89,12 @@ export const KOPIJA_NASTAVITEV = `${NASTAVITVE_ASISTENTA}.kopija`;
 
 const jeObjekt = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 
-/** Zapis nastavitev: glavna datoteka (atomsko), nato kopija zadnjega dobrega stanja. */
+/** Zapis nastavitev: NAJPREJ kopija zadnjega dobrega stanja, nato glavna datoteka (atomsko). Kopija tako nikoli ni starejsa od
+ * zadnjega uspesnega zapisa v nevarni smeri: ce zapis glavne spodleti, glavna se vedno velja (stara), kopija pa nosi nove vrednosti,
+ * ki jih popravilo iz kopije nato vzame z obcutljivimi zastavicami fail-closed (N5). */
 async function zapisiNastavitve(root: string, n: Nastavitve): Promise<void> {
-  await writeJson(root, NASTAVITVE_ASISTENTA, n);
   await writeJson(root, KOPIJA_NASTAVITEV, n).catch(() => undefined);
+  await writeJson(root, NASTAVITVE_ASISTENTA, n);
 }
 
 /**
@@ -114,8 +116,11 @@ async function preberiInPopravi(root: string): Promise<{ n: unknown; popravljeno
   const kopija = await readJsonFile<unknown>(root, KOPIJA_NASTAVITEV).catch(() => null);
   if (pokvarjena) await zamenjajDatoteko(path.join(root, NASTAVITVE_ASISTENTA), path.join(root, `${NASTAVITVE_ASISTENTA}.pokvarjen`)).catch(() => undefined);
   if (jeObjekt(kopija)) {
-    await writeJson(root, NASTAVITVE_ASISTENTA, kopija);
-    return { n: kopija, popravljeno: true };
+    // Popravilo iz kopije (N5): kopija je lahko zastarela (npr. Global Link je bil medtem izklopljen), zato so obcutljive zastavice
+    // fail-closed - izklopljene; lastnik jih po popravilu vklopi znova. Brez kopije velja isto ze spodaj (varne privzete).
+    const obnovljena = { ...kopija, globalLink: false, ocenaIzida: false, samodejniAgenti: false };
+    await writeJson(root, NASTAVITVE_ASISTENTA, obnovljena);
+    return { n: obnovljena, popravljeno: true };
   }
   if (!pokvarjena) return { n: null, popravljeno: false };
   // ni dobre kopije: varne privzete (kot doslej ob neberljivi datoteki), zapisane, da naslednje branje ni vec pokvarjeno
