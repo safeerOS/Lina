@@ -2896,8 +2896,13 @@ export const shraniStreznikSKljucemFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
+    // samo ta racunalnik ali domace omrezje: telefonska pot »lokalni model« uporabi lastni streznik, kjerkoli je
+    const { normirajNaslov } = await import("./lastni-streznik.ts");
+    const n = normirajNaslov(data.naslov);
+    if (!n.ok) throw new Error(n.razlog);
+    if (!n.lokalen) throw new Error("S ključem lahko shranite samo strežnik na tem računalniku ali v domačem omrežju (zasebni naslov).");
     const { shraniLastniStreznik } = await import("./keys.server.ts");
-    return shraniLastniStreznik({ naslov: data.naslov, model: data.model || undefined, key: data.key }, await sessionToken());
+    return shraniLastniStreznik({ naslov: n.naslov, model: data.model || undefined, key: data.key }, await sessionToken());
   });
 
 // ---- NALOGA-86: slepa primerjava mozganov in razvrscanje poste (zamisli iz Odysseus, koda napisana na novo) ----------------
