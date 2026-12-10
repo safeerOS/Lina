@@ -53,7 +53,9 @@ export function resolveDataDir(dir?: string): string {
   return path.resolve(defaultDataDir());
 }
 
-async function readJson<T>(dir: string, name: string, moznosti?: { premakniPokvarjen?: boolean }): Promise<T | null> {
+export type MoznostiBranjaJson = { premakniPokvarjen?: boolean; pricakujPolje?: boolean };
+
+async function readJson<T>(dir: string, name: string, moznosti?: MoznostiBranjaJson): Promise<T | null> {
   const file = path.join(dir, name);
   let raw: string;
   try {
@@ -65,8 +67,14 @@ async function readJson<T>(dir: string, name: string, moznosti?: { premakniPokva
   }
   try {
     const parsed = JSON.parse(raw) as T;
-    if (moznosti?.premakniPokvarjen && (!parsed || typeof parsed !== "object" || Array.isArray(parsed))) {
-      throw new SyntaxError("Pričakovan JSON objekt.");
+    if (moznosti?.premakniPokvarjen) {
+      // Privzeto se pricakuje objekt; klicatelj, ki bere polje (npr. kakovost-predlogi.json,
+      // asistent.json), to pove z pricakujPolje — sicer bi karantena kvarila zdravo polje (N2).
+      const jePolje = Array.isArray(parsed);
+      const pricakovanoPolje = moznosti.pricakujPolje === true;
+      if (!parsed || typeof parsed !== "object" || (pricakovanoPolje ? !jePolje : jePolje)) {
+        throw new SyntaxError(pricakovanoPolje ? "Pričakovano JSON polje." : "Pričakovan JSON objekt.");
+      }
     }
     return parsed;
   } catch (error) {
@@ -75,7 +83,10 @@ async function readJson<T>(dir: string, name: string, moznosti?: { premakniPokva
       const zdaj = await readFile(file, "utf8").catch(() => null);
       if (zdaj === null) return null;
       if (zdaj !== raw) return readJson<T>(dir, name, moznosti);
-      await zamenjajDatoteko(file, `${file}.pokvarjen`).catch(() => undefined);
+      // Karantena ne sme prepisati prejšnje: ponovna pokvarjenost bi sicer izbrisala prejšnjo vsebino.
+      let cilj = `${file}.pokvarjen`;
+      if (await lstat(cilj).then(() => true, () => false)) cilj = `${file}.pokvarjen.${Date.now()}`;
+      await zamenjajDatoteko(file, cilj).catch(() => undefined);
       return null;
     }
     throw error;
@@ -137,7 +148,7 @@ export async function zasedenoIme(koda: string | undefined, pot: string, platfor
   return koda === "EEXIST" || lstat(pot).then(() => true, (e: NodeJS.ErrnoException) => e.code !== "ENOENT");
 }
 
-export async function readJsonFile<T>(dir: string, name: string, moznosti?: { premakniPokvarjen?: boolean }): Promise<T | null> {
+export async function readJsonFile<T>(dir: string, name: string, moznosti?: MoznostiBranjaJson): Promise<T | null> {
   return readJson<T>(dir, name, moznosti);
 }
 

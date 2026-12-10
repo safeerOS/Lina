@@ -6,6 +6,7 @@ import { readJsonFile } from './store.server.ts';
 import { pridobiStanjeNapak } from './napake.server.ts';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 
 function dobriPaketi(): any {
@@ -117,6 +118,21 @@ test('KAK2-14 cistiObject ne unici DAG instanc, rokuje z Date in posodobi predlo
         assert.strictEqual(stored2![0].datum, '2026-01-01T00:00:00.000Z');
         assert.deepStrictEqual(stored2![0].typed, [1, 2, 3]);
     } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('karantena ne kvari zdravega polja: drugi objaviPredloge ohrani prvi predlog (N2)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'lina-kakovost-test-'));
+    nastaviKakovostVklopljena(true);
+    try {
+        await objaviPredloge([{ ime: 'A' }], dir);
+        await objaviPredloge([{ ime: 'B' }], dir);
+        const stored = await readJsonFile<any[]>(dir, 'kakovost-predlogi.json');
+        assert.deepStrictEqual((stored ?? []).map((x) => x.ime), ['A', 'B']);
+        assert.ok(!existsSync(join(dir, 'kakovost-predlogi.json.pokvarjen')), 'zdrava datoteka je sla v karanteno');
+    } finally {
+        nastaviKakovostVklopljena(false);
         await rm(dir, { recursive: true, force: true });
     }
 });

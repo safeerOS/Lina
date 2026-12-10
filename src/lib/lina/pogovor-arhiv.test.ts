@@ -3,7 +3,7 @@
  * pred rezom v arhiv (asistent-arhiv.jsonl, 0600, samo dopisovanje); izbris spomina pocisti tudi arhiv. Komentarji so brez sumnikov.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -49,6 +49,23 @@ describe("pogovor: rez ne izgubi sporocil", () => {
       const zgodovina = await asistentZgodovina(token, dir);
       assert.equal(zgodovina.length, MEJA_SPOROCIL + 2);
       assert.equal(zgodovina[0]!.besedilo, "dogovor 0");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe("pogovor: pokvarjen asistent.json gre v karanteno", () => {
+  it("dodajSporociloLine ne pobrise zgodovine, pokvarjena vsebina ostane v .pokvarjen (N3)", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-arhiv-"));
+    try {
+      const token = await setupOwner("geslo-arhiv-1234", dir);
+      writeFileSync(path.join(dir, "asistent.json"), "{pokvarjeno", "utf8");
+      await dodajSporociloLine(dir, "novo sporocilo");
+      const pokvarjen = path.join(dir, "asistent.json.pokvarjen");
+      assert.equal(existsSync(pokvarjen), true, "pokvarjena datoteka ni sla v karanteno");
+      assert.equal(readFileSync(pokvarjen, "utf8"), "{pokvarjeno");
+      assert.deepEqual((await asistentZgodovina(token, dir)).map((s) => s.besedilo), ["novo sporocilo"]);
+      await dodajSporociloLine(dir, "se eno");
+      assert.deepEqual((await asistentZgodovina(token, dir)).map((s) => s.besedilo), ["novo sporocilo", "se eno"]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

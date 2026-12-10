@@ -48,7 +48,7 @@ export function objaviPredloge(predlogi: any[], dir?: string): Promise<void> {
         const root = resolveDataDir(dir);
         const cleaned = cistiObject(predlogi);
         
-        let current = await readJsonFile<any[]>(root, "kakovost-predlogi.json", { premakniPokvarjen: true });
+        let current = await readJsonFile<any[]>(root, "kakovost-predlogi.json", { premakniPokvarjen: true, pricakujPolje: true });
         if (!current || !Array.isArray(current)) {
             current = [];
         }
