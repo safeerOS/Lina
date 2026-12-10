@@ -308,7 +308,7 @@ test("P1/B7: preglej_razlike in shrani_nov_zip zavrneta id seje z ../", async ()
 });
 
 test("A11/C6: naprava ne odobri tujega vprasanja in ne odobri brez zgostitve prikaza", async () => {
-  const { IzvajalecOrkestrator } = await import("./izvajalec-orkestrator.server.ts");
+  const { IzvajalecOrkestrator, oznakaOdobritve } = await import("./izvajalec-orkestrator.server.ts");
   const v = await import("./vprasanja-agentov.server.ts");
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "lina-n38-odobri-")));
   try {
@@ -318,15 +318,15 @@ test("A11/C6: naprava ne odobri tujega vprasanja in ne odobri brez zgostitve pri
     // naloga n1 telefona je poslala svoje vprasanje »lastno«; id je vprasanje DRUGE naloge, zgostitve ni
     const aktivne = (izv as unknown as { aktivne: Map<string, unknown> }).aktivne;
     aktivne.set("n1", { orkestratorId: "o1", posiljatelj: "tel", naDogodek: () => undefined, ustavljeno: false, poslano: new Map([["lastno", { zgostitev: "z", orodje: "x", predogled: "x" }]]) });
-    await assert.rejects(izv.odobri("n1", id, true, "tel"), /ne pripada/);
+    await assert.rejects(izv.odobri("n1", oznakaOdobritve(id), true, "tel"), /ne pripada/);
     assert.equal(v.stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.id === id)?.stanje, "caka", "tuje vprasanje odobreno");
     // lastno vprasanje: brez ali z napacno zgostitvijo prikaza zavrnjeno, z ujemajoco odobreno (pozitivna pot)
     const shr = v.stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.id === id)!;
     aktivne.set("n2", { orkestratorId: "o2", posiljatelj: "tel", naDogodek: () => undefined, ustavljeno: false, poslano: new Map([[id, { zgostitev: "prikaz-z", orodje: shr.orodje, predogled: shr.predogled }]]) });
-    await assert.rejects(izv.odobri("n2", id, true, "tel"), /Zgostitev/);
-    await assert.rejects(izv.odobri("n2", id, true, "tel", undefined, "druga"), /Zgostitev/);
-    await assert.rejects(izv.odobri("n2", id, true, "drug-telefon", undefined, "prikaz-z"), /ne pripada/);
-    await izv.odobri("n2", id, true, "tel", undefined, "prikaz-z");
+    await assert.rejects(izv.odobri("n2", oznakaOdobritve(id), true, "tel"), /Zgostitev/);
+    await assert.rejects(izv.odobri("n2", oznakaOdobritve(id), true, "tel", undefined, "druga"), /Zgostitev/);
+    await assert.rejects(izv.odobri("n2", oznakaOdobritve(id), true, "drug-telefon", undefined, "prikaz-z"), /ne pripada/);
+    await izv.odobri("n2", oznakaOdobritve(id), true, "tel", undefined, "prikaz-z");
     assert.equal(v.stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.id === id)?.stanje, "dovoljeno");
   } finally {
     await rm(root, { recursive: true, force: true });

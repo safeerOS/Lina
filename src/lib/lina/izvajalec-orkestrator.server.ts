@@ -50,7 +50,7 @@ const zaTelefon = (predogled: string, opis: string): { predogled: string; opis: 
  * Id odobritve za telefon: 5 crk po ID_ODOBRITVE (a-z brez l). Telefon in streznik drugih oblik ne sprejmeta, id vprasanja
  * orkestratorja pa ima 16 sestnajstiskih znakov. Izpeljan iz njega, zato je po ponovnem zagonu in prevezavi enak.
  */
-const oznakaOdobritve = (vprasanjeId: string): string =>
+export const oznakaOdobritve = (vprasanjeId: string): string =>
   [...createHash("sha256").update(vprasanjeId).digest().subarray(0, 5)].map((b) => "abcdefghijkmnopqrstuvwxyz"[b % 25]).join("");
 
 export class IzvajalecOrkestrator implements Izvajalec {

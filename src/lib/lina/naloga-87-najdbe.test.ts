@@ -17,7 +17,7 @@ import { AsistentStreznik, potrdiloAsistenta } from "./asistent-streznik.server.
 import type { Dogodek, Izvajalec, Naloga } from "./asistent.server.ts";
 import { rezervirajZahtevo } from "./brave.server.ts";
 import { dodajIzkusnjo, generacijaIzkusenj, pozabiIzkusnje, preberiIzkusnje, type ZapisIzkusnje } from "./izkusnje-zapis.server.ts";
-import { IzvajalecOrkestrator } from "./izvajalec-orkestrator.server.ts";
+import { IzvajalecOrkestrator, oznakaOdobritve } from "./izvajalec-orkestrator.server.ts";
 import { uporabiSlote } from "./keys.server.ts";
 import { orkestrator } from "./orkestrator.server.ts";
 import { shraniOmniroute } from "./omniroute.server.ts";
@@ -277,8 +277,8 @@ test("R2-10: odlozena potrditev pride na telefon in jo telefon lahko odobri", as
     await caka(() => dogodki.some((d) => d.vrsta === "odobritev"));
     const ev = dogodki.find((d) => d.vrsta === "odobritev") as (Dogodek & { zahtevaId: string; zgostitev: string }) | undefined;
     assert.ok(ev, "telefon ni dobil odlozene potrditve");
-    assert.equal(ev.zahtevaId, id);
-    await izv.odobri("n-r210", id, true, "tel", undefined, ev.zgostitev);
+    assert.equal(ev.zahtevaId, oznakaOdobritve(id));
+    await izv.odobri("n-r210", ev.zahtevaId, true, "tel", undefined, ev.zgostitev);
     assert.equal(v.stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.id === id)?.stanje, "dovoljeno");
     await izv.ustavi("n-r210");
   } finally { await rm(root, { recursive: true, force: true }); }
