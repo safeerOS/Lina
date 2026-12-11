@@ -960,7 +960,9 @@ export async function asistentPogovor(
   if (delovnaKopija !== null) return zakljuci(delovnaKopija);
   // NALOGA-100a (lastnik 30. 11. 2026: »Lina mora nalogo izvesti sama«): programerska naloga (TS/JS s preizkusi) ali neposredna priprava datotek v ~/Lina-naloge/...
   const programerska = zaznajProgramerskoNalogo(novo) ?? (!lastnikZahtevaZunanjegaAgenta(novo) ? zaznajDatotecnoNalogo(novo) : null);
-  if (programerska) {
+  // brez ponudnika, a s svetovalcem-vodjo: bližnjica ga ne zna uporabiti, naloga gre k orkestratorju (vodi in dela z orodji)
+  const vodiSvetovalec = programerska !== null && !(await pogovorBrain(root).catch(() => null)) && Boolean(await (await import("./svetovalec-vodja.server.ts")).vodjaSvetovalec(root));
+  if (programerska && !vodiSvetovalec) {
     // slepi pregled 100a #6: nedelujocega (zdravje modelov) ne klice; izida NE belezi (majhna zahteva naloge bi vrnila model, ki v pogovoru
     // pade ob vsakem obratu - izpit 30. 11.: isti haiku 200 na majhni, 429 ERR_INPUT_LIMIT na pogovoru)
     // drugi slepi pregled 100a: nadomestek samo enake ali vecje moci (nikoli tiho sibkejsi); brez njega Lina pove vzrok in nic ne klice

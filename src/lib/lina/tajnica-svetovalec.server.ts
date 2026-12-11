@@ -26,7 +26,7 @@ export async function razumevanjeTajnice(dir?: string, zagon?: Zagon): Promise<M
   const root = resolveDataDir(dir);
   if (!(await smeSvetovalec(root))) return undefined;
   return (navodilo, vhod) =>
-    klic("claude", `${navodilo}\n\n${vhod}`, zagon, { signal: AbortSignal.timeout(ROK_MS), najvec: 900 }).then((x) => x.trim() || null, () => null);
+    klic("claude", `${navodilo}\nŠtevilke, ure in datume prepiši natanko tako, kot so v podatkih: besedo kot besedo, številko kot številko.\n\n${vhod}`, zagon, { signal: AbortSignal.timeout(ROK_MS), najvec: 900 }).then((x) => x.trim() || null, () => null);
 }
 
 export async function modelTajnice(dir?: string, zagon?: Zagon): Promise<ModelOsnutka | undefined> {
