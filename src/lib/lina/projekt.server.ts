@@ -693,10 +693,20 @@ async function peskovnikZaPreverbo(root: string, mapa: string, prog: string, pla
   const program = prog.startsWith("./") ? prog : najdiNaPoti(prog);
   if (!program) return null;
   const mapaPrograma = path.isAbsolute(program) ? path.dirname(program) : null;
-  const ovoj = await ovojPeskovnikaZaMapo(root, { platforma }, prava, { skrijDom: dom, samoBranje, beri: mapaPrograma ? [mapaPrograma, path.dirname(mapaPrograma)] : [] });
+  const ovoj = await ovojPeskovnikaZaMapo(root, { platforma }, prava, { skrijDom: dom, samoBranje, beri: [...(mapaPrograma ? [mapaPrograma, path.dirname(mapaPrograma)] : []), ...(await izIzvoraKopije(root, prava, samoBranje))] });
   if (!ovoj) return null;
   const env: NodeJS.ProcessEnv = { HOME: dom, LANG: process.env.LANG ?? "C.UTF-8", PATH: [...(mapaPrograma ? [mapaPrograma] : []), "/usr/local/bin", "/usr/bin", "/bin"].join(":") };
   return { ovoj, program, env };
+}
+
+/**
+ * Delovna kopija ima node_modules kot povezavo v izvorni projekt (in .git kot kazalec nanj), ta pa je pod skritim domom: samo za branje
+ * se doda iz izvora v PODPISANEM stanju kopije (nikoli po povezavi iz kopije - koda bi jo preusmerila). .git samo za preverbo drevesa.
+ */
+async function izIzvoraKopije(root: string, mapa: string, zGit: boolean): Promise<string[]> {
+  const { kopijaZaPot } = await import("./razvojni-tok.server.ts");
+  const k = await kopijaZaPot(root, mapa).catch(() => null);
+  return k ? [path.join(k.izvor, "node_modules"), ...(zGit ? [path.join(k.izvor, ".git")] : [])] : [];
 }
 
 /** Izmeri eno merilo s kodo (brez lupine, stroga dovoljena lista ukazov, zakrite skrivnosti). */

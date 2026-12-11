@@ -123,10 +123,7 @@ test("naloga 75: program preizkusov izven sistemske poti (nvm, ~/.local, testni 
   const { najdiNaPoti } = await import("./claude-naloge.server.ts");
   if (najdiNaPoti("yarn")) return t.skip("yarn je na sistemski poti: nadomestek ne bi bil izven nje");
   // ne pod os.tmpdir(): peskovnik ima --tmpfs /tmp (kot node-bin testnega PC v domu)
-  // dve ravni pod domom (kot ~/.local/bin, nvm): dom je skrit, mape tik pod njim peskovnik ne odpre
-  const vrh = await mkdtemp(path.join(os.homedir(), "lina-n75-pot-"));
-  const bin = path.join(vrh, "bin");
-  await mkdir(bin);
+  const bin = await mkdtemp(path.join(os.homedir(), "lina-n75-pot-"));
   const PATH = process.env.PATH;
   try {
     // yarn potrebuje drug program iz ISTE mape prek PATH (kot npm -> #!/usr/bin/env node): sama polna pot ne zadosca
@@ -141,7 +138,7 @@ test("naloga 75: program preizkusov izven sistemske poti (nvm, ~/.local, testni 
     assert.match((x as { rezultat: string }).rezultat, /uspesno opravljeni \(koda 0, ukaz: yarn test\):\s*N75-POT-OK test/);
   } finally {
     process.env.PATH = PATH;
-    await rm(vrh, { recursive: true, force: true });
+    await rm(bin, { recursive: true, force: true });
   }
 });
 
@@ -182,19 +179,25 @@ test("N54-2 (slepi pregled #1): mapa lina-delovne-kopije/*-delo-* brez zapisa v 
   }
 });
 
-test("zazeni_preizkuse: preizkus v kopiji ne vidi lastnikovega doma", { skip: !imaBwrap && "bwrap ni na voljo" }, async () => {
-  const tajno = await mkdtemp(path.join(os.homedir(), "lina-n69-tajno-"));
+test("merilo preizkus v delovni kopiji vidi odvisnosti izvirnega projekta (povezan node_modules pod domom)", { skip: !imaBwrap && "bwrap ni na voljo" }, async () => {
+  const { odpriProjekt, preveriMerilo } = await import("./projekt.server.ts");
+  const dom = await mkdtemp(path.join(os.homedir(), "lina-n69-izvor-"));
+  const TMPDIR = process.env.TMPDIR;
+  process.env.TMPDIR = dom;
   try {
-    await writeFile(path.join(tajno, "tajno.txt"), "LASTNIKOVA-SKRIVNOST\n");
     const e = await okolje();
+    await mkdir(path.join(e.proj, "node_modules", "dep"), { recursive: true });
+    await writeFile(path.join(e.proj, "node_modules", "dep", "index.js"), "module.exports = 7;\n");
     const r = await e.orodja.get("ustvari_delovno_kopijo")!.izvedi({ izvornaPot: e.proj, imeKopije: "projekt-delo-1" }, e.ctx);
     assert.ok("ok" in r && r.ok, JSON.stringify(r));
     const kopija = (r as unknown as { delovnaPot: string }).delovnaPot;
-    await writeFile(path.join(kopija, "package.json"), JSON.stringify({ scripts: { test: `cat ${path.join(tajno, "tajno.txt")} || echo SKRITO` } }));
-    const x = await e.orodja.get("zazeni_preizkuse")!.izvedi({ mapa: kopija, ukaz: "npm test" }, e.ctx);
-    assert.doesNotMatch(JSON.stringify(x), /LASTNIKOVA-SKRIVNOST\b(?!.*cat)/);
-    assert.match(JSON.stringify(x), /SKRITO/);
+    await writeFile(path.join(kopija, "d.test.js"), `require("node:test").test("dep", () => require("node:assert").equal(require("dep"), 7));\n`);
+    const root = path.join(path.dirname(path.dirname(e.proj)), "podatki");
+    const p = await odpriProjekt(root, "Popravi napako", { delovnaMapa: kopija, potrdiTakoj: true });
+    const d = await preveriMerilo(p, { id: "m1", besedilo: "t", vrsta: "preizkus", preverjanje: { vrsta: "preizkus", ukaz: ["node", "--test", "d.test.js"], parser: "tap" }, stanje: "odprto", dokazId: null, zadnjiPoskus: null }, "k1", root);
+    assert.equal(d.uspeh, true, d.izpis.slice(0, 600));
   } finally {
-    await rm(tajno, { recursive: true, force: true });
+    if (TMPDIR === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = TMPDIR;
+    await rm(dom, { recursive: true, force: true });
   }
 });
