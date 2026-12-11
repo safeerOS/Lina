@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { odpriMapoProjektaFn, stanjeOrkestratorjaFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
+import { dnevnikDelaFn, odpriMapoProjektaFn, stanjeOrkestratorjaFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
 import type { OdlocitevSeje, VrsticaSeje } from "@/lib/lina/seje.ts";
 import type { IzidMapeNaloge } from "@/lib/lina/mapa-naloge.server.ts";
@@ -72,6 +72,31 @@ export function PreklopNacina({ nacin, onNacin, cakajo }: { nacin: "pogovor" | "
 
 const VRSTICA = "flex w-full flex-col rounded-xl px-3 py-2 text-left";
 const barvaVrstice = (aktivna: boolean) => (aktivna ? "bg-[var(--color-surface)]" : "hover:bg-[var(--color-surface)]");
+
+/** Dnevnik dela: bere se šele ob odprtju. */
+function DnevnikDela() {
+  const [d, setD] = useState<Awaited<ReturnType<typeof dnevnikDelaFn>> | null>(null);
+  return (
+    <details className="px-3 text-sm" onToggle={(e) => { if (e.currentTarget.open) void dnevnikDelaFn().then(setD).catch(() => undefined); }}>
+      <summary className="cursor-pointer text-[var(--color-moss)]">{t2("dnevnikDela")}</summary>
+      {d ? (
+        <>
+          <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("dnevnikTeden")} {d.teden.uspele} / {d.teden.vse}</p>
+          <ul className="mt-1 flex flex-col gap-2">
+            {d.zapisi.map((z) => (
+              <li key={`${z.id}-${z.cas}`} className="break-words">
+                <p className="text-[var(--color-ink)]">{z.cilj}</p>
+                <p className="text-xs text-[var(--color-moss)]">{datumInUra(new Date(z.cas))} · {z.faza === "koncano" ? t2("dnevnikNarejeno") : t2("dnevnikNiNarejeno")}</p>
+                {z.spremembe.map((x, i) => <p key={i} className="text-xs text-[var(--color-moss)]">{x}</p>)}
+                {z.porocilo ? <p className="text-xs">{z.porocilo}</p> : null}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </details>
+  );
+}
 
 export function SejeSeznam({
   seje,
@@ -161,6 +186,7 @@ export function SejeSeznam({
           </ul>
         </section>
       ))}
+      <DnevnikDela />
       {seje.length === 0 ? <p className="px-3 text-sm text-[var(--color-moss)]">{t2("sejePrazno")}</p> : null}
     </nav>
   );

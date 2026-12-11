@@ -102,6 +102,9 @@ const zaStreznik = () => {
   return { sidi: [...sidi], ogled: zadnjiOgled };
 };
 
+// šteje lokalne zapise: odgovor strežnika, ki pride po novi oznaki, je zastarel
+let zapisov = 0;
+
 async function posljiStrezniku(): Promise<void> {
   try {
     const { preverjeniKliciFn } = await import("./functions.ts");
@@ -116,7 +119,9 @@ async function uskladiSStreznikom(): Promise<void> {
   if (typeof window === "undefined") return;
   try {
     const { preverjeniKliciFn } = await import("./functions.ts");
+    const prej = zapisov;
     const s = await preverjeniKliciFn({ data: {} });
+    if (prej !== zapisov) return;
     if (!s) {
       const moje = zaStreznik();
       if (moje.sidi.length || moje.ogled) await posljiStrezniku();
@@ -163,12 +168,14 @@ export function usePreverjeniKlici(calls: CallSession[] = []) {
   const oznaci = useCallback((sid: string, preverjen: boolean) => {
     oznaciKlicPreverjen(sid, preverjen);
     setStanje(preberiPreverjeneKlice());
+    zapisov++;
     void posljiStrezniku();
   }, []);
 
   const oznaciVse = useCallback(() => {
     oznaciVseKlicePreverjene(calls);
     setStanje(preberiPreverjeneKlice());
+    zapisov++;
     void posljiStrezniku();
   }, [calls]);
 

@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { setupOwner } from "./auth.server.ts";
+import { dnevnikDela, zabeleziDelo } from "./dnevnik-dela.server.ts";
+
+test("dnevnik dela: spremembe iz klicev, skrivnost zakrita, besedilo po nezaupanem se ne prepiše, samo lastnik", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-dnevnik-"));
+  try {
+    const zeton = await setupOwner("geslo-dnevnik-123", dir);
+    const s = {
+      id: "o-1", cilj: "PROJEKT p-ab12: Zapiši ključ sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n\n[Pripravljena delovna mapa: /x]", faza: "koncano", razlog: "dosezeno",
+      odgovor: "Zapisano.", odprti: [], odlozeni: [],
+      sporocila: [
+        { vloga: "asistent", klici: [{ id: "k1", ime: "zapisi_datoteko", argumenti: { pot: "/x/a.txt" } }] },
+        { vloga: "orodje", id: "k1", ime: "zapisi_datoteko", rezultat: "ok" },
+      ],
+    } as never;
+    await zabeleziDelo(dir, s, () => "pisanje" as never);
+    await zabeleziDelo(dir, { ...(s as object), id: "o-2", faza: "napaka", okuzeno: true } as never, () => "pisanje" as never);
+    const d = await dnevnikDela(zeton, dir);
+    assert.deepEqual(d.teden, { vse: 2, uspele: 1 });
+    const [drugi, prvi] = d.zapisi;
+    assert.equal(drugi!.porocilo, null);
+    assert.equal(prvi!.porocilo, "Zapisano.");
+    assert.match(prvi!.spremembe.join(), /zapisi_datoteko .*a\.txt/);
+    assert.doesNotMatch(prvi!.cilj, /AAAAAAAAAA|PROJEKT|delovna mapa/);
+    await assert.rejects(dnevnikDela(null, dir));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
