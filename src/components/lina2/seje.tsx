@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { odpriMapoProjektaFn, stanjeOrkestratorjaFn } from "@/lib/lina/functions.ts";
+import { odpriMapoProjektaFn, stanjeOrkestratorjaFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
 import type { OdlocitevSeje, VrsticaSeje } from "@/lib/lina/seje.ts";
 import type { IzidMapeNaloge } from "@/lib/lina/mapa-naloge.server.ts";
 import { datumInUra } from "@/lib/lina/ui-videz.ts";
+import { t } from "@/lib/lina/besedila.ts";
 import { besediloOcene, t2, type Beseda2 } from "./besedila.ts";
 
 /**
@@ -77,13 +78,41 @@ export function SejeSeznam({
   izbrana,
   onIzberi,
   prva,
+  onStanje,
 }: {
   seje: readonly VrsticaSeje[];
   izbrana: string | null;
   onIzberi: (id: string | null) => void;
   /** Dejanje nad sejami (na strani Pogovor: nova naloga); izbrano je, ko ni izbrana nobena seja. */
   prva?: string;
+  /** Podan: seje se da označiti in izbrisati več naenkrat; po brisanju vrne novo stanje. */
+  onStanje?: (st: StanjeOrkestratorja) => void;
 }) {
+  const [oznacene, setOznacene] = useState<ReadonlySet<string> | null>(null);
+  const [brise, setBrise] = useState(false);
+  const [ostalo, setOstalo] = useState(0);
+  // samo Linine seje, ki ne delajo (seje zunanjih agentov imajo drugačen ID)
+  const zaBris = seje.filter((s) => s.stanje !== "dela" && /^[op]-/.test(s.id));
+  async function izbrisi() {
+    const izbrane = zaBris.filter((s) => oznacene?.has(s.id));
+    if (!izbrane.length || !window.confirm(`${t2("sejeIzbrisiOznaceneVprasanje")} ${izbrane.length}`)) return;
+    setBrise(true);
+    let neuspelih = 0;
+    for (const s of izbrane) {
+      const r = await ukazOrkestratorjaFn({ data: { ukaz: s.id.startsWith("p-") ? { vrsta: "projekt-izbrisi", projekt: s.id } : { vrsta: "izbrisi", id: s.id } } }).catch(() => null);
+      if (r?.ok) onStanje?.(r.stanje);
+      else neuspelih++;
+    }
+    setBrise(false);
+    setOstalo(neuspelih);
+    setOznacene(null);
+    onIzberi(null);
+  }
+  const preklopi = (id: string) => setOznacene((o) => {
+    const n = new Set(o);
+    if (!n.delete(id)) n.add(id);
+    return n;
+  });
   // vrstni red skupin je isti kot vrstni red sej iz sejeIzStanja (čaka, dela, ostalo)
   const skupine: Array<{ naslov: Beseda2; seje: VrsticaSeje[] }> = [
     { naslov: "sejeSCaka", seje: seje.filter((s) => s.stanje === "caka") },
@@ -98,12 +127,27 @@ export function SejeSeznam({
           {prva}
         </button>
       ) : null}
+      {onStanje && zaBris.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1 px-1">
+          {oznacene ? (
+            <>
+              <button type="button" disabled={brise} className={TIHI} onClick={() => setOznacene(new Set(zaBris.map((s) => s.id)))}>{t2("sejeOznaciVse")}</button>
+              <button type="button" disabled={brise || oznacene.size === 0} className={GLAVNI} onClick={() => void izbrisi()}>{t("orkIzbrisi")} ({oznacene.size})</button>
+              <button type="button" disabled={brise} className={TIHI} onClick={() => setOznacene(null)}>{t2("sejePreklici")}</button>
+            </>
+          ) : <button type="button" className={TIHI} onClick={() => { setOstalo(0); setOznacene(new Set()); }}>{t2("sejeOznaci")}</button>}
+        </div>
+      ) : null}
+      {ostalo > 0 ? <p role="alert" className="px-3 text-sm text-[var(--color-signal)]">{t2("sejeNiIzbrisanih")} {ostalo}</p> : null}
       {skupine.map((g) => (
         <section key={g.naslov} aria-label={t2(g.naslov)}>
           <h3 className="px-3 pb-1 text-xs text-[var(--color-moss)]">{t2(g.naslov)}</h3>
           <ul className="flex flex-col gap-0.5">
             {g.seje.map((s) => (
-              <li key={s.id}>
+              <li key={s.id} className="flex items-start gap-1">
+                {oznacene && zaBris.some((x) => x.id === s.id) ? (
+                  <input type="checkbox" className="mt-3 h-4 w-4 shrink-0" aria-label={s.naslov} checked={oznacene.has(s.id)} disabled={brise} onChange={() => preklopi(s.id)} />
+                ) : null}
                 <button type="button" aria-current={izbrana === s.id ? "page" : undefined} className={`${VRSTICA} ${barvaVrstice(izbrana === s.id)}`} onClick={() => onIzberi(s.id)}>
                   <span className={`line-clamp-2 break-words text-sm text-[var(--color-ink)] ${s.stanje === "caka" ? "font-medium" : ""}`}>{s.naslov}</span>
                   <span className="flex gap-2 text-xs tabular-nums text-[var(--color-moss)]">

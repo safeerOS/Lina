@@ -649,7 +649,7 @@ export function AsistentPanel({
         <PreklopNacina nacin={nacin} onNacin={setNacin} cakajo={seje.filter((s) => s.stanje === "caka").length + cakaVprasanj} />
         {nacin === "naloge" ? (
           <>
-            <SejeSeznam seje={seje} izbrana={orodja === "rutine" ? ORODJA : orodja ? izbranaSeja : seja} onIzberi={setIzbranaSeja} prva={t2("sejeNova")} />
+            <SejeSeznam seje={seje} izbrana={orodja === "rutine" ? ORODJA : orodja ? izbranaSeja : seja} onIzberi={setIzbranaSeja} prva={t2("sejeNova")} onStanje={setStanjeSej} />
             <button type="button" aria-current={orodja === "rutine" ? "page" : undefined} className={`rounded-xl px-3 py-2 text-left text-sm text-[var(--color-moss)] hover:text-[var(--color-ink)] ${orodja === "rutine" ? "bg-[var(--color-surface)] text-[var(--color-ink)]" : ""}`} onClick={() => setIzbranaSeja(ORODJA)}>
               {t2("sejeOrodja")}
             </button>
