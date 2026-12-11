@@ -31,9 +31,9 @@ describe("pregled C: vmesnik (U-9, U-10, U-11, U-19, U-7)", () => {
   it("U-10: stevec zahtevkov, konec nalaganja ob napaki, Escape in vrnitev fokusa", () => {
     const s = izvor("src/components/lina-zapiski.tsx");
     assert.match(s, /zahtevaRef = useRef\(0\)/);
-    assert.match(s, /moja !== zahtevaRef\.current\) return;[\s\S]{0,80}setOdprt\(vsebina\)/);
+    assert.match(s, /moja !== zahtevaRef\.current\) return;[\s\S]{0,80}setOdprt\(z\)/);
     assert.match(s, /setSeznam\(\(prej\) => prej \?\? \[\]\)/);
-    assert.match(s, /e\.key === "Escape" && zapriZapisek\(\)/);
+    assert.match(s, /e\.key === "Escape"\) zapriZapisek\(\)/);
     assert.match(s, /sprozevalecRef\.current\?\.focus\(\)/);
   });
   it("U-11: zaklep zahtevkov in zakasnjen revokeObjectURL", () => {
