@@ -55,7 +55,8 @@ export function registrirajPrikljucekTelefona(dir?: string): void {
   const lokalni = prikljucekLokalni({
     prepisi: prepisiLokalno,
     govori: govoriLokalno,
-    pozdrav: async () => uvodKlica(await loadPravila(root), (await loadLine(root)).catalog.company.name),
+    // ta pot zvoka ne shrani, zato pozdrav ne sme obljubljati posnetka
+    pozdrav: async () => uvodKlica({ ...(await loadPravila(root)), snemanjeVklop: false }, (await loadLine(root)).catalog.company.name),
     zacetek: (callSid, from, pozdrav) => zacniKlicLive({ callSid, from, pozdrav }, root),
     obrat: async (callSid, from, text) => {
       const r = await recordCaller({ callSid, from, text }, root);

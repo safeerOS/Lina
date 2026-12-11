@@ -17,7 +17,7 @@ export const lokalniGlasNaVoljo = () => existsSync(python()) && existsSync(glas(
 const SKRIPTA = `
 import sys, json, base64
 import numpy as np, whisper
-from piper import PiperVoice
+from piper_tts import PiperVoice
 stt = whisper.load_model("small")
 tts = PiperVoice.load(sys.argv[1])
 print(json.dumps({"id": 0}), flush=True)
