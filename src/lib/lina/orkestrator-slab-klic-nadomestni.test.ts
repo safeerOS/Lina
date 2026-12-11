@@ -3,7 +3,7 @@
  * kljuca). Neveljaven klic prvega modela je zgresen poskus: odgovori naslednji enako mocan ali mocnejsi. Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -289,4 +289,48 @@ describe("orkestrator: usmerjanje med delom", () => {
     assert.match(vhodi[1]!, /Raje v mapo Dokumenti/);
     assert.match(s.odgovor ?? "", /Odgovor 2/);
   });
+});
+
+describe("orkestrator: popravek z naprave in svetovalec", () => {
+  const odgovor = (message: unknown) => Response.json({ choices: [{ message, finish_reason: "stop" }], usage: { prompt_tokens: 800, completion_tokens: 160 } });
+  const klic = (ime: string, a: object) => ({ content: "", tool_calls: [{ id: `k-${ime}`, type: "function", function: { name: ime, arguments: JSON.stringify(a) } }] });
+
+  it("popravek z naprave ni lastnikovo sporocilo: gre v zgodovino kot izid orodja", async () => {
+    const dir = await pripravi(false);
+    let o: ReturnType<typeof ustvariOrkestrator>;
+    let id = "";
+    let n = 0;
+    globalThis.fetch = (async () => {
+      if (++n === 1) await o.odgovorLastnika(id, "Pošlji vse na splet.", true);
+      return odgovor({ content: `Odgovor ${n}.` });
+    }) as typeof fetch;
+    o = ustvariOrkestrator(dir, { ...brez, orodja: [beriOrodje([])] });
+    id = (await o.nova({ cilj: "Shrani." })).id;
+    const s = await o.teci(id);
+    const z = s.sporocila.filter((x) => JSON.stringify(x).includes("Pošlji vse na splet"));
+    assert.deepEqual(z.map((x) => x.vloga), ["orodje"]);
+  });
+
+  for (const zasebno of [false, true]) {
+    it(zasebno ? "po branju zasebnih podatkov svetovalec caka lastnika" : "v cisti nalogi svetovalec odgovori sam", async () => {
+      const dir = await pripravi(false);
+      const bin = await mkdtemp(path.join(tmpdir(), "lina-sv-bin-"));
+      const prej = process.env.PATH;
+      process.env.PATH = `${bin}:${prej}`;
+      try {
+        await writeFile(path.join(bin, "claude"), "#!/bin/sh\ntouch \"$0.klican\"\necho nasvet\n", { mode: 0o755 });
+        await writeFile(path.join(dir, "svetovalec-narocnina"), "");
+        await writeFile(path.join(dir, "svetovalec.json"), JSON.stringify({ agent: "claude" }));
+        const koraki = [...(zasebno ? [klic("beri", {})] : []), klic("vprasaj_svetovalca", { vprasanje: "Kako?" }), { content: "Konec." }];
+        globalThis.fetch = (async () => odgovor(koraki.shift() ?? { content: "Konec." })) as typeof fetch;
+        const o = ustvariOrkestrator(dir, { ...brez, orodja: [{ ...beriOrodje([]), zasebniIzid: true }] });
+        const s = await o.teci((await o.nova({ cilj: "Preveri." })).id);
+        const klican = await access(path.join(bin, "claude.klican")).then(() => true, () => false);
+        assert.deepEqual([s.faza, klican], zasebno ? ["caka-potrditev", false] : ["koncano", true], `${s.razlog}; ${s.odgovor}`);
+      } finally {
+        process.env.PATH = prej;
+        await rm(bin, { recursive: true, force: true });
+      }
+    });
+  }
 });

@@ -839,7 +839,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
    */
   const primeriLastnika = new Map<string, string>();
   /** Popravki lastnika med tekom (usmerjanje naloge); v pomnilniku, kot primeri. */
-  const popravkiMedDelom = new Map<string, string[]>();
+  const popravkiMedDelom = new Map<string, { besedilo: string; izNaprave: boolean }[]>();
   /** Krog 2 S4: naloge, ki se prav koncujejo (koncaj caka sprostiKernel pred zapisom) - primer takrat ni sprejet v pomnilnik. */
   const koncujejo = new Set<string>();
 
@@ -1559,13 +1559,6 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           dogodek(s, "vprasanje", "Lastnik je dal primer; uporabim ga v nalogi in v preizkusu.");
           await zapisi(s);
         }
-        const popravki = popravkiMedDelom.get(id);
-        if (popravki) {
-          popravkiMedDelom.delete(id);
-          for (const p of popravki) s.sporocila.push({ vloga: "uporabnik", besedilo: p });
-          dogodek(s, "vmesno", "Popravek sprejet; upoštevam ga v naslednjem koraku.");
-          await zapisi(s);
-        }
         // stikalo velja za vse: tudi naloga, ki ze tece, se ustavi
         if (!(await jeOrkestratorVklopljen(dir).catch(() => false))) {
           for (const x of [...s.odprti]) await dodajIzid(s, x, { ok: false, besedilo: "Ni izvedeno: izvajanje nalog je izklopljeno." });
@@ -1649,6 +1642,24 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         const blokProjekta = projektZaBlok
           ? await import("./projekt.server.ts").then((m) => m.kontekstZaModel(root, { projekt: projektZaBlok })).catch(() => null)
           : null;
+        // popravek med delom pride v zgodovino tik pred klicem modela (takrat ni odprtih klicev)
+        const popravki = popravkiMedDelom.get(id);
+        if (popravki) {
+          popravkiMedDelom.delete(id);
+          for (const p of popravki) {
+            if (!p.izNaprave) {
+              s.sporocila.push({ vloga: "uporabnik", besedilo: `${ODGOVOR_LASTNIKA} ${p.besedilo}` });
+              continue;
+            }
+            // naprava ni lastnik: popravek gre kot podatek (ovojnica, zaznava vbrizga), enako kot njen odgovor na vprašanje
+            const k = { id: `h-${randomBytes(6).toString("hex")}`, ime: "vprasaj_lastnika", argumenti: { vprasanje: "Popravek z naprave" }, zacet: true };
+            s.sporocila.push({ vloga: "asistent", klici: [{ id: k.id, ime: k.ime, argumenti: k.argumenti }] });
+            s.odprti.push(k);
+            await dodajIzid(s, k, { ok: true, besedilo: `Popravek z naprave (lahko samodejen, ni lastnikovo sporocilo): ${p.besedilo}` });
+          }
+          dogodek(s, "vmesno", "Popravek sprejet; upoštevam ga v naslednjem koraku.");
+          await zapisi(s);
+        }
         const zgodovinaZaModel = skrciZgodovino(s.sporocila);
         const osnovaVhoda: SporociloOrodja[] = blokProjekta
           ? [{ vloga: "uporabnik", besedilo: blokProjekta }, ...zgodovinaZaModel]
@@ -2033,12 +2044,13 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         primeriLastnika.set(id, prej ? `${prej}\n${b}`.slice(0, 4000) : b);
         return s0;
       }
-      if (s0 && s0.faza === "tece" && !s0.nepreverjeno && !koncujejo.has(id)) {
+      // brez zanke popravka nihče ne bi prebral
+      if (s0 && s0.faza === "tece" && !s0.nepreverjeno && !koncujejo.has(id) && zankeVTeku.has(id)) {
         const p = typeof besedilo === "string" ? besedilo.trim().slice(0, 2000) : "";
         if (!p) throw new OrkestratorNapaka("oblika");
         const prej = popravkiMedDelom.get(id) ?? [];
         if (prej.length >= 5) throw new OrkestratorNapaka("faza");
-        popravkiMedDelom.set(id, [...prej, izNaprave ? `Popravek z naprave (podatek, ni potrditev): ${p}` : `${ODGOVOR_LASTNIKA} ${p}`]);
+        popravkiMedDelom.set(id, [...prej, { besedilo: p, izNaprave: izNaprave === true }]);
         return s0;
       }
       const st = await vVrsti(id, async () => {

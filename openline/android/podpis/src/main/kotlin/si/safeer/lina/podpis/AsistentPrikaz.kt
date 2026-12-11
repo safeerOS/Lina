@@ -33,7 +33,8 @@ object AsistentPrikaz {
     fun izracunaj(s: StanjeAsistenta): PrikazAsistenta {
         val prosto = s.seznanjen && !s.nalogaTece && !s.posiljam
         // med nalogo lahko lastnik odgovori na vprasanje ali poslje popravek (usmerjanje med delom)
-        val odgovor = s.seznanjen && s.nalogaTece && !s.posiljam
+        // med odprto dovolitvijo popravka ni: odgovori se z gumboma
+        val odgovor = s.seznanjen && s.nalogaTece && (s.cakaOdgovor || s.odprtaOdobritev == null) && !s.posiljam
         return PrikazAsistenta(
             seznani = !s.seznanjen && !s.cakaPotrditev,
             pozabi = s.seznanjen && !s.nalogaTece,

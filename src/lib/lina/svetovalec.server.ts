@@ -1,11 +1,13 @@
 /**
  * Svetovalec: lokalni model dela nalogo in po nasvet sam vpraša oblačnega agenta, ki je na tem računalniku že nameščen in
- * prijavljen (claude, agy, grok). Brez ključev, strežnika in terminala. Agent dobi samo vprašanje, teče v prazni mapi brez orodij.
+ * prijavljen (claude, agy, grok). Brez ključev, strežnika in terminala. Agent dobi samo vprašanje in teče v prazni mapi. Claude teče
+ * v varnem načinu brez orodij; agy in grok znata brati datoteke ne glede na stikala, zato tečeta SAMO v peskovniku (bwrap), kjer
+ * domače mape, /tmp in /mnt ni (vidita le svojo mapo s prijavo). Brez bwrap ju ni na seznamu.
  * Povezava z naročnino ni del javne različice: na voljo je samo, kadar je v mapi podatkov datoteka »svetovalec-narocnina«.
  */
 import { spawn } from "node:child_process";
-import { access, appendFile, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { access, appendFile, mkdtemp, realpath, rm } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { samoMojeNaprave } from "./moje-naprave.server.ts";
@@ -19,9 +21,10 @@ const ZASTAVICA = "svetovalec-narocnina";
 const NASTAVITEV = "svetovalec.json";
 const NAJVEC_VPRASANJE = 4000;
 const NAJVEC_NASVET = 12_000;
+export const NAJVEC_VPRASANJ_NA_NALOGO = 5;
 
 const ARGUMENTI: Record<Svetovalec, (v: string) => string[]> = {
-  claude: (v) => ["-p", "--tools", "", "--strict-mcp-config", "--disallowedTools", "mcp__*", "--disable-slash-commands", "--", v],
+  claude: (v) => ["-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--disallowedTools", "mcp__*", "--disable-slash-commands", "--", v],
   agy: (v) => ["--mode", "plan", "--sandbox", "--print-timeout", "150s", "-p", v],
   grok: (v) => ["--tools", "", "--disable-web-search", "--no-subagents", "--no-plan", "--permission-mode", "dontAsk", "--deny", "*", "--max-turns", "1", "-p", v],
 };
@@ -38,18 +41,39 @@ const zazeni: Zagon = (ukaz, args, cwd, env) =>
     p.on("close", (koda) => (koda === 0 && izhod.trim() ? ok(izhod.trim()) : no(new Error(`svetovalec ni odgovoril (koda ${koda ?? "prekinjeno"})`))));
   });
 
-async function imaProgram(ime: string): Promise<boolean> {
-  for (const mapa of (process.env.PATH ?? "").split(path.delimiter).concat(path.join(process.env.HOME ?? "", ".local/bin"))) {
-    if (mapa && (await access(path.join(mapa, ime), 1).then(() => true, () => false))) return true;
+/** Mape s prijavo, ki jih agent v peskovniku vidi; vse drugo v domači mapi je skrito. */
+const MAPE_PRIJAVE: Record<Exclude<Svetovalec, "claude">, string[]> = { agy: [".gemini", ".antigravity"], grok: [".grok"] };
+
+async function potPrograma(ime: string): Promise<string | null> {
+  for (const mapa of (process.env.PATH ?? "").split(path.delimiter).concat(path.join(homedir(), ".local/bin"))) {
+    const pot = path.join(mapa, ime);
+    if (mapa && (await access(pot, 1).then(() => true, () => false))) return pot;
   }
-  return false;
+  return null;
+}
+
+async function ukazAgenta(kdo: Svetovalec, v: string, cwd: string): Promise<[string, string[]] | null> {
+  const pot = await potPrograma(kdo);
+  if (!pot) return null;
+  if (kdo === "claude") return [pot, ARGUMENTI.claude(v)];
+  const bwrap = process.platform === "linux" ? await potPrograma("bwrap") : null;
+  if (!bwrap) return null;
+  const dom = homedir();
+  const prava = await realpath(pot);
+  return [bwrap, [
+    "--die-with-parent", "--new-session", "--unshare-pid", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+    "--tmpfs", dom, "--tmpfs", "/tmp", "--tmpfs", "/mnt", "--tmpfs", "/media",
+    "--ro-bind", prava, prava,
+    ...MAPE_PRIJAVE[kdo].flatMap((m) => ["--bind-try", path.join(dom, m), path.join(dom, m)]),
+    "--dir", cwd, "--chdir", cwd, prava, ...ARGUMENTI[kdo](v),
+  ]];
 }
 
 export async function stanjeSvetovalca(dir?: string): Promise<{ naVoljo: Svetovalec[]; izbran: Svetovalec | null }> {
   const root = resolveDataDir(dir);
   if (!(await access(path.join(root, ZASTAVICA)).then(() => true, () => false))) return { naVoljo: [], izbran: null };
   const naVoljo: Svetovalec[] = [];
-  for (const s of SVETOVALCI) if (await imaProgram(s)) naVoljo.push(s);
+  for (const s of SVETOVALCI) if (await ukazAgenta(s, "", "/tmp")) naVoljo.push(s);
   const z = await readJsonFile<{ agent?: unknown }>(root, NASTAVITEV).catch(() => null);
   return { naVoljo, izbran: naVoljo.find((s) => s === z?.agent) ?? null };
 }
@@ -79,7 +103,8 @@ export async function vprasajSvetovalca(vprasanje: string, dir?: string, zagon: 
   const cwd = await mkdtemp(path.join(tmpdir(), "lina-svetovalec-"));
   let izid: { ok: true; nasvet: string; kdo: Svetovalec } | { ok: false; napaka: string };
   try {
-    const nasvet = await zagon(izbran, ARGUMENTI[izbran](`Odgovori kot svetovalec, kratko in konkretno, brez uporabe orodij.\n\n${v}`), cwd, env);
+    const [ukaz, args] = (await ukazAgenta(izbran, `Odgovori kot svetovalec, kratko in konkretno, brez uporabe orodij.\n\n${v}`, cwd))!;
+    const nasvet = await zagon(ukaz, args, cwd, env);
     izid = { ok: true, nasvet: nasvet.slice(0, NAJVEC_NASVET), kdo: izbran };
   } catch (e) {
     izid = { ok: false, napaka: e instanceof Error ? e.message : "svetovalec ni odgovoril" };
@@ -91,15 +116,27 @@ export async function vprasajSvetovalca(vprasanje: string, dir?: string, zagon: 
   return izid;
 }
 
-export const orodjeSvetovalca = (root: string): OrodjeOrkestratorja => ({
-  razred: "branje",
-  definicija: {
-    ime: IME_ORODJA_SVETOVALCA,
-    opis: "Vprasaj zmogljivejsi model za nasvet, kadar se ti zatakne ali nisi prepričan (nacrt, napaka, presoja). Vidi SAMO tvoje vprasanje, zato napisi vse potrebno; skrivnosti in osebnih podatkov ne pošiljaj.",
-    parametri: { type: "object", properties: { vprasanje: { type: "string" } }, required: ["vprasanje"] },
-  },
-  izvedi: async (a) => {
-    const r = await vprasajSvetovalca(String(a.vprasanje ?? ""), root);
-    return r.ok ? { ok: true, rezultat: `Nasvet (${r.kdo}), preveri ga:\n${r.nasvet}` } : { ok: false, napaka: r.napaka };
-  },
-});
+export const orodjeSvetovalca = (root: string): OrodjeOrkestratorja => {
+  const stevec = new Map<string, number>();
+  return {
+    // zunanje: v okuženi nalogi in po branju zasebnih podatkov čaka lastnika; v čisti nalogi vpraša sam (lastnik 11. 12. 2026)
+    razred: "zunanje",
+    potrditevZa: async () => false,
+    potrditevPoZasebnih: true,
+    samoBere: true,
+    definicija: {
+      ime: IME_ORODJA_SVETOVALCA,
+      opis: "Vprasaj zmogljivejsi model za nasvet, kadar se ti zatakne ali nisi prepričan (nacrt, napaka, presoja). Vidi SAMO tvoje vprasanje, zato napisi vse potrebno; skrivnosti in osebnih podatkov ne pošiljaj.",
+      parametri: { type: "object", properties: { vprasanje: { type: "string" } }, required: ["vprasanje"] },
+    },
+    izvedi: async (a, k) => {
+      const n = (stevec.get(k.nalogaId) ?? 0) + 1;
+      if (n > NAJVEC_VPRASANJ_NA_NALOGO) return { ok: false, napaka: `Svetovalec je za to nalogo dobil že ${NAJVEC_VPRASANJ_NA_NALOGO} vprašanj; nadaljuj sam.` };
+      stevec.set(k.nalogaId, n);
+      const vprasanje = String(a.vprasanje ?? "");
+      k.obvesti?.(`Vprašam svetovalca: ${vprasanje.replace(/\s+/g, " ").slice(0, 400)}`);
+      const r = await vprasajSvetovalca(vprasanje, root);
+      return r.ok ? { ok: true, rezultat: `Nasvet (${r.kdo}), preveri ga:\n${r.nasvet}` } : { ok: false, napaka: r.napaka };
+    },
+  };
+};
