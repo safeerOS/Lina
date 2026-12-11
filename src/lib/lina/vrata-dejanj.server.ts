@@ -11,6 +11,7 @@ import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { preberiStanje } from "./avtonomija-stanje.server.ts";
+import { datotekaPaketa } from "./viri-paketa.server.ts";
 import { zapisiRevizijo } from "./revizija.server.ts";
 import { besediloPresoje, IMENA_SHRAMB, jeDatotekaVaroval, presodiDejanje, type PresojaDejanja } from "./zaveza.ts";
 
@@ -233,8 +234,20 @@ export async function razresiPoti(poti: readonly string[]): Promise<string[]> {
     const cela = await realpath(p).catch(() => null);
     if (cela) izid.push(cela);
     else {
-      const mapa = await realpath(path.dirname(p)).catch(() => null);
-      if (mapa) izid.push(path.join(mapa, path.basename(p)));
+      // pot, ki se ne obstaja: razresi najblizjega obstojecega prednika (povezava v neobstojeco podmapo ne sme ostati nevidna, pregled 11. 12., V-1)
+      let tren = path.resolve(p);
+      const ostanek: string[] = [];
+      for (let i = 0; i < 64; i++) {
+        const mapa = await realpath(tren).catch(() => null);
+        if (mapa) {
+          izid.push(path.join(mapa, ...ostanek.reverse()));
+          break;
+        }
+        const nad = path.dirname(tren);
+        if (nad === tren) break;
+        ostanek.push(path.basename(tren));
+        tren = nad;
+      }
     }
   }
   return izid;
@@ -255,7 +268,10 @@ async function trdePovezave(root: string, poti: readonly string[]): Promise<{ va
   }
   if (!vec.length) return { varovala: [], neznane: 0 };
   const kandidati: string[] = IMENA_SHRAMB.map((x) => path.join(root, x));
-  for (const [mapa, pred] of [[MAPA_VAROVAL, "src/lib/lina"], [path.resolve(MAPA_VAROVAL, "../../../scripts"), "scripts"]] as const) {
+  // V-13 (pregled 11. 12.): v zgrajenem paketu so skripte varoval v mapi virov namestitve, ne ob izvoru
+  const mapaSkript = path.resolve(MAPA_VAROVAL, "../../../scripts");
+  const namescena = path.dirname(datotekaPaketa("lina-kernel.py", path.join(mapaSkript, "lina-kernel.py")));
+  for (const [mapa, pred] of [[MAPA_VAROVAL, "src/lib/lina"], [mapaSkript, "scripts"], [namescena, "scripts"], ["/opt/Lina/resources/lina", "scripts"]] as const) {
     for (const ime of await readdir(mapa).catch(() => [] as string[])) if (jeDatotekaVaroval(`${pred}/${ime}`)) kandidati.push(path.join(mapa, ime));
   }
   const znani = new Map<string, string>();
@@ -278,11 +294,17 @@ export function potiIzArgumentov(argumenti: Record<string, unknown>, ukazPise = 
   const poti = Object.entries(a).filter(([kk, v]) => /^(?:pot|mapa|cilj|izvor|path|dir)$/i.test(kk) && typeof v === "string").flatMap(([, v]) => k(v as string));
   if (ukazPise && Array.isArray(a.ukaz)) {
     for (const x of a.ukaz.slice(1, 64)) {
-      if (typeof x !== "string" || !x || x.length >= 1024) continue;
+      if (typeof x !== "string" || !x) continue;
+      // V-2 (pregled 11. 12.): predolg argument (nad PATH_MAX) ali preveliko argumentov se ne preskoci tiho: izzove vprasanje (prevec poti)
+      if (x.length > 4096) { poti.push(...Array<string>(NAJVEC_POTI + 1).fill("")); break; }
       // NALOGA-84: vrednost zastavice je lahko pot (--output=x, -ox): --ime=vrednost in kratka zastavica z vrednostjo zraven
       const v = !x.startsWith("-") ? x : /^--[^=]+=(.+)$/s.exec(x)?.[1] ?? /^-[^-](.+)$/s.exec(x)?.[1];
       if (v) poti.push(...k(v));
+      // oblika ime=/pot (npr. of=/pot/do/varoval): tudi vrednost za = je lahko pot
+      const ob = x.startsWith("-") ? null : /^[^=/]+=(.+)$/s.exec(x)?.[1];
+      if (ob) poti.push(...k(ob));
     }
+    if (a.ukaz.length > 64) poti.push(...Array<string>(NAJVEC_POTI + 1).fill(""));
   }
   return poti;
 }
