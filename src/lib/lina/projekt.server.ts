@@ -2,7 +2,8 @@ import { execFile } from "node:child_process";
 import { zaznajVbrizg } from "./vbrizg.ts";
 import { NAJVEC_SAMODEJNIH_NADALJEVANJ, odlocitevSamopopravila, type OdlocitevSamopopravila, type VzrokZastoja, type ZakajNeSama } from "./samopopravilo.ts";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { lstat, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, stat, writeFile, realpath } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
@@ -671,11 +672,33 @@ export async function kontekstZaModel(root: string, stanje: Pick<StanjeNaloge, "
   return sestaviKontekstProjekta(p);
 }
 
+/**
+ * Preizkus in gradnja izvajata kodo iz delovne mape (lahko jo je napisal model): samo v peskovniku brez omrežja, s skritim domom in
+ * čistim okoljem. Brez bwrap, brez programa ali z mapo, ki zajema ves dom: null (ni dokaza).
+ * shortcut: gradle v peskovniku brez ~/.gradle in omrežja ne uspe - gradnje Androida preverja CI.
+ */
+async function peskovnikZaPreverbo(root: string, mapa: string, prog: string, platforma?: NodeJS.Platform) {
+  const { najdiNaPoti, ovojPeskovnikaZaMapo } = await import("./claude-naloge.server.ts");
+  const dom = homedir();
+  const prava = await realpath(mapa).catch(() => null);
+  const pravDom = await realpath(dom).catch(() => dom);
+  if (!prava || prava === pravDom || pravDom.startsWith(prava === "/" ? "/" : `${prava}/`)) return null;
+  const program = prog.startsWith("./") ? prog : najdiNaPoti(prog);
+  if (!program) return null;
+  const mapaPrograma = path.isAbsolute(program) ? path.dirname(program) : null;
+  const ovoj = await ovojPeskovnikaZaMapo(root, { platforma }, prava, { skrijDom: dom, beri: mapaPrograma ? [mapaPrograma, path.dirname(mapaPrograma)] : [] });
+  if (!ovoj) return null;
+  const env: NodeJS.ProcessEnv = { HOME: dom, LANG: process.env.LANG ?? "C.UTF-8", PATH: [...(mapaPrograma ? [mapaPrograma] : []), "/usr/local/bin", "/usr/bin", "/bin"].join(":") };
+  return { ovoj, program, env };
+}
+
 /** Izmeri eno merilo s kodo (brez lupine, stroga dovoljena lista ukazov, zakrite skrivnosti). */
 export async function preveriMerilo(
   projekt: Projekt,
   merilo: Merilo,
   korakId: string,
+  root: string = process.cwd(),
+  odv: { platforma?: NodeJS.Platform } = {},
 ): Promise<Dokaz> {
   const cas = new Date().toISOString();
   const baseDir = projekt.delovnaMapa;
@@ -857,12 +880,19 @@ export async function preveriMerilo(
     }
     const [prog, ...args] = prev.ukaz;
     const parser = prev.vrsta === "preizkus" ? prev.parser : "koda-0";
+    const peskovnik = await peskovnikZaPreverbo(root, baseDir, prog!, odv.platforma);
+    if (!peskovnik) {
+      return {
+        id: novIdDokaza(), meriloId: merilo.id, korakId, vrsta: merilo.vrsta, uspeh: false,
+        izpis: "Peskovnik (bwrap) za preverbo ni na voljo, zato preizkus ni pognan in uspeha ni mogoče potrditi.",
+        koda: null, sha256: null, pot: null, cas, vir: "preizkus",
+      };
+    }
     try {
-      const { stdout, stderr } = await execFileAsync(prog!, args, {
+      const { stdout, stderr } = await execFileAsync(peskovnik.ovoj[0]!, [...peskovnik.ovoj.slice(1), peskovnik.program, ...args], {
         cwd: baseDir,
         timeout: ROK_PREVERJANJA_MS,
-        // preverjanje je svoj tek: brez konteksta zunanjega »node --test«, sicer se vgnezden tek ne zažene (0 preizkusov)
-        env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+        env: peskovnik.env,
         maxBuffer: 512 * 1024,
       });
       // razčleni se cel izpis (seštevek TAP je na koncu), shrani pa glava in rep
@@ -989,7 +1019,7 @@ export async function obKoncuDelavca(
       novaMerila.push(m);
       continue;
     }
-    const d = await preveriMerilo(p, m, korakId);
+    const d = await preveriMerilo(p, m, korakId, root);
     if (noviDokazi.length < NAJVEC_DOKAZOV) noviDokazi.push(d);
     if (d.uspeh) {
       novaMerila.push({ ...m, stanje: "dokazano", dokazId: d.id, zadnjiPoskus: d.cas });
