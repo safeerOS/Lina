@@ -34,7 +34,8 @@ export function Avtonomija({ onError }: { onError: (m: string) => void }) {
   const [ura, setUra] = useState("08:00");
   const [zaposlen, setZaposlen] = useState(false);
   // »Velja tudi za vse podobne« (isto opravilo, ista povezava = isti prejemnik), privzeto obkljukano
-  const [podobne, setPodobne] = useState(true);
+  const [podobnePoId, setPodobnePoId] = useState<Record<string, boolean>>({});
+  const jePodobne = (id: string) => podobnePoId[id] ?? true;
   const [sporocilo, setSporocilo] = useState("");
   const [pIme, setPIme] = useState("");
   const [pStevilka, setPStevilka] = useState("");
@@ -141,10 +142,10 @@ export function Avtonomija({ onError }: { onError: (m: string) => void }) {
                 {c.predloga ? <span className="text-[var(--color-moss)]">»{c.predloga}«</span> : null}
                 <span className="text-xs text-[var(--color-moss)]">{tA("poteceDo")}: {new Date(c.poteceDo).toLocaleTimeString()}</span>
                 <span className="flex gap-2">
-                  <button type="button" className={gumb} disabled={zaposlen} onClick={() => void ukaz({ ukaz: "odobri", id: c.id, podobne }, false)}>{tA("odobri")}</button>
+                  <button type="button" className={gumb} disabled={zaposlen} onClick={() => void ukaz({ ukaz: "odobri", id: c.id, podobne: jePodobne(c.id) }, false)}>{tA("odobri")}</button>
                   <button type="button" className={gumb} disabled={zaposlen} onClick={() => void ukaz({ ukaz: "odkloni", id: c.id }, false)}>{tA("odkloni")}</button>
                 </span>
-                <PodobneIzbira id={`podobne-avt-${c.id}`} izbrano={podobne} onIzbira={setPodobne} onemogoceno={zaposlen} />
+                <PodobneIzbira id={`podobne-avt-${c.id}`} izbrano={jePodobne(c.id)} onIzbira={(v) => setPodobnePoId((p) => ({ ...p, [c.id]: v }))} onemogoceno={zaposlen} />
               </li>
             ))}
           </ul>

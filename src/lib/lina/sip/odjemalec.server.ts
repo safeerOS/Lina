@@ -688,7 +688,9 @@ export class SipOdjemalec extends EventEmitter<SipOdjemalecDogodki> {
         if (klic.stanje === "sprejet") this.odloziKlic(klic, "brez-ack");
       },
     );
-    rtp.zacni();
+    // K-1: oddaja se zacne sele ob ACK (ali ob prvem veljavnem zvoku od dogovorjenega naslova, ce ACK zamuja):
+    // ponarejen INVITE tako ne sprozi ~32 s RTP proti tretji osebi. Poslusanje tece ze od odprtja seje; zacni() je idempotenten.
+    rtp.once("zvok", () => rtp.zacni());
   }
 
   /** @internal */
@@ -748,6 +750,7 @@ export class SipOdjemalec extends EventEmitter<SipOdjemalecDogodki> {
       this.streznikTransakcije.delete(`${branch}|INVITE`);
     }
     if (klic.stanje === "sprejet") klic.stanje = "potrjen";
+    klic.rtp?.zacni();
   }
 
   /** ACK na koncni odgovor, ki ni 2xx (npr. 487 po CANCEL), nima dialoga: poisce se po branch. */

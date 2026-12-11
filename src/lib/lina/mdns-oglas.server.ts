@@ -11,6 +11,7 @@
 import { createSocket, type Socket } from "node:dgram";
 import { randomBytes } from "node:crypto";
 import { networkInterfaces } from "node:os";
+import { zasebenNaslov } from "./zasebno-omrezje.server.ts";
 
 export const SKUPINA = "224.0.0.251";
 export const VRATA_MDNS = 5353;
@@ -113,12 +114,13 @@ export class OglasMdns {
   readonly primerek: string;
   readonly gostitelj: string;
   private s: Vticnica | null = null;
+  private ustavljen = false;
   private casovniki: ReturnType<typeof setTimeout>[] = [];
   private readonly m: MoznostiOglasa;
   private readonly maska: string;
 
   constructor(m: MoznostiOglasa) {
-    if (ipv4(m.naslov) === null || m.naslov.startsWith("127.")) throw new Error("Oglas samo na zasebnem naslovu IPv4 domacega omrezja.");
+    if (ipv4(m.naslov) === null || m.naslov.startsWith("127.") || !zasebenNaslov(m.naslov)) throw new Error("Oglas samo na zasebnem naslovu IPv4 domacega omrezja.");
     const maska = m.maska ?? maskaNaslova(m.naslov);
     if (!maska) throw new Error("Naslova ni na nobenem vmesniku.");
     this.m = m;
@@ -181,18 +183,29 @@ export class OglasMdns {
 
   async zacni(): Promise<void> {
     if (this.s) return;
+    this.ustavljen = false;
     const s = this.m.vticnica ? this.m.vticnica() : (createSocket({ type: "udp4", reuseAddr: true }) as unknown as Vticnica);
     s.on("error", () => undefined);
     s.on("message", (p: Buffer, r: { address: string; port: number }) => this.paket(p, r));
     // Linux: multicast dobi samo vticnica na skupini ali 0.0.0.0 - vezemo na skupino (ne 0.0.0.0); Windows: na nas naslov.
     const naslov = (this.m.platforma ?? process.platform) === "win32" ? this.m.naslov : SKUPINA;
-    await new Promise<void>((ok, ne) => {
-      s.on("error", ne);
-      s.bind({ port: VRATA_MDNS, address: naslov }, () => ok());
-    });
-    s.addMembership(SKUPINA, this.m.naslov);
-    s.setMulticastInterface(this.m.naslov);
-    s.setMulticastTTL(255);
+    try {
+      await new Promise<void>((ok, ne) => {
+        s.on("error", ne);
+        s.bind({ port: VRATA_MDNS, address: naslov }, () => ok());
+      });
+      s.addMembership(SKUPINA, this.m.naslov);
+      s.setMulticastInterface(this.m.naslov);
+      s.setMulticastTTL(255);
+    } catch (e) {
+      try { s.close(); } catch { /* ze zaprta */ }
+      throw e;
+    }
+    // ustavi() je tekel med bind: oglasa po zaprtju okna ne oddajamo
+    if (this.ustavljen) {
+      try { s.close(); } catch { /* ze zaprta */ }
+      return;
+    }
     this.s = s;
     // napoved ob zacetku (RFC 6762, 8.3): dvakrat, sekundo narazen
     this.poslji(this.odgovor(), SKUPINA, VRATA_MDNS);
@@ -203,6 +216,7 @@ export class OglasMdns {
 
   /** Slovo (TTL 0), nato vticnica zaprta - telefon storitve ne vidi vec. */
   ustavi(): void {
+    this.ustavljen = true;
     for (const c of this.casovniki) clearTimeout(c);
     this.casovniki = [];
     const s = this.s;

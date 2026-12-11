@@ -30,6 +30,7 @@ import { orodjaUpravljanja, pozabiOknoNaloge, type OdvisnostiUpravljanja } from 
 import { orodjaZaupno, type ZaupnoOdv } from "./zaupno.server.ts";
 import { orodjaNaprav, pozabiNapraveNaloge, type OdvisnostiNaprav } from "./naprave-link.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
+import { znotrajPoti } from "./pot-znotraj.ts";
 
 export type OdvisnostiOrodij = {
   /** DNS in povezava HTTPS (preizkus: lazni splet); privzeto splet.server.ts. */
@@ -97,10 +98,7 @@ async function izRazvoja<T>(delo: () => Promise<T>): Promise<{ ok: true; v: T } 
 /** Naloga 44 (tocka 11): izid bralnega orodja nad delovno kopijo TE naloge ni nezaupano besedilo. */
 const vKopijiNaloge = (root: string, kljuc: string) => async (a: Record<string, unknown>, k: { nalogaId: string }) =>
   typeof a[kljuc] === "string" && (await razvoj()).jeKopijaNaloge(root, a[kljuc] as string, k.nalogaId);
-const znotraj = (koren: string, p: string) => {
-  const rel = path.relative(koren, p);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-};
+const znotraj = (koren: string, p: string) => znotrajPoti(koren, p, true);
 
 /** Naloga 19b N11: imena datotek s skrivnostmi (zasebni kljuci, poverilnice, stanje terraform, okolje) orodje ne bere. */
 /** Naloga 38: id seje zunanje kode (zunanja-koda.server.ts ustvariIdSeje); drugo ime v poti je zavrnjeno (../, tuje mape). */

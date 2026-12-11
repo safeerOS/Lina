@@ -848,7 +848,7 @@ export async function pomagajZSlovenskimModelom(
       return hideSecret(rez.text, slovenski.key).replace(/^Lina:\s*/i, "").trim();
     }
   } catch (e) {
-    console.error("LINA POMAGAJ Z SLOVENSKIM MODELOM NAPAKA:", e);
+    console.error("LINA POMAGAJ Z SLOVENSKIM MODELOM NAPAKA:", e instanceof Error ? `${e.name}: ${e.message.slice(0, 200)}` : "napaka");
   }
   return null;
 }

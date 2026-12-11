@@ -21,6 +21,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 import { vidniZnaki } from "./claude-naloge.ts";
+import { znotrajPoti } from "./pot-znotraj.ts";
 
 export const NAJVEC_OBRATOV = 4;
 const NAJVEC_DATOTEK = 10;
@@ -125,10 +126,7 @@ export type OdvisnostiNaloge = {
   izidObZavrnitvi?: boolean;
 };
 
-const znotraj = (koren: string, p: string) => {
-  const rel = path.relative(koren, p);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-};
+const znotraj = (koren: string, p: string) => znotrajPoti(koren, p, true);
 
 /** Ime privzete mape po ljubljanskem casu (lastnik bere ure v CET/CEST), npr. 20261130-173800. */
 /** NALOGA-100c A15: razlogi zavrnitve mape v anglescini (lastnik z angleskim vmesnikom). */
@@ -587,7 +585,7 @@ export async function zacniProgramerskoNalogo(
         const napaka = await dodaj(b).then(() => null, (e: unknown) => e);
         if (!napaka) break;
         if (i >= zamiki.length) {
-          console.error(`LINA PROGRAMERSKA NALOGA: izida ni bilo mogoce dodati v pogovor (${napaka instanceof Error ? napaka.message : "napaka"}). Izid: ${b}`);
+          console.error(`LINA PROGRAMERSKA NALOGA: izida ni bilo mogoce dodati v pogovor (${napaka instanceof Error ? napaka.name : "napaka"}). Dolzina izida: ${b.length} znakov.`);
           break;
         }
         await new Promise((r) => setTimeout(r, zamiki[i]));
