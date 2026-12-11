@@ -686,7 +686,7 @@ export function AsistentPanel({
             </h2>
             <div className="hidden sm:flex items-center gap-1.5 rounded-full border border-[var(--color-rule)]/50 bg-[var(--color-surface)]/70 px-2.5 py-0.5 text-xs text-[var(--color-moss)]">
               <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${brain.nastavljen ? "bg-[var(--aurora-2)] shadow-[0_0_8px_var(--aurora-2)]" : "bg-amber-400"}`} />
-              <span className="font-medium text-[var(--color-ink)] truncate max-w-[220px]">{brain.nastavljen ? `${brain.provider ?? ""} ${brain.model}`.trim() : t("pogovorNepovezano")}</span>
+              <span className="font-medium text-[var(--color-ink)] truncate max-w-[220px]">{brain.vodi ? `${t2("svetovalecVodi")} ${brain.vodi}` : brain.nastavljen ? `${brain.provider ?? ""} ${brain.model}`.trim() : t("pogovorNepovezano")}</span>
             </div>
           </div>
 

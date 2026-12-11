@@ -611,6 +611,8 @@ export const IME_PONUDNIKA: Record<BrainProvider, string> = {
 
 /** Javno stanje možganov. Cel ključ in žeton se ne vračata. */
 export type BrainPublic = {
+  /** Ko pogovor vodi svetovalec (brez lokalnega modela): njegovo ime za napis. */
+  vodi?: string;
   provider: BrainProvider | null;
   model: string;
   nastavljen: boolean;

@@ -243,7 +243,14 @@ export const speak = createServerFn({ method: "POST" })
 export const readBrainFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
   clearLegacyCookie();
-  return readBrain(await sessionToken());
+  const brain = await readBrain(await sessionToken());
+  // ko vodi svetovalec, napis ne sme kazati modela, ki ne odgovarja (lastnik 11. 12. 2026)
+  const { vodjaSvetovalec } = await import("./svetovalec-vodja.server.ts");
+  if (!(await vodjaSvetovalec().catch(() => null))) return { ...brain, vodi: undefined as string | undefined };
+  const { stanjeSvetovalca } = await import("./svetovalec.server.ts");
+  const { resolveDataDir } = await import("./store.server.ts");
+  const { izbrani } = await stanjeSvetovalca(resolveDataDir());
+  return { ...brain, vodi: izbrani[0] as string | undefined };
 });
 
 export const saveBrainFn = createServerFn({ method: "POST" })
