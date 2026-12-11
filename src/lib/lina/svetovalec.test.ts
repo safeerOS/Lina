@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { setupOwner } from "./auth.server.ts";
-import { izberiSvetovalce, preizkusiSvetovalcaLastnik, stanjeSvetovalca, vprasajSvetovalca, type Zagon } from "./svetovalec.server.ts";
+import { izberiSvetovalce, preberiSvetovanja, preizkusiSvetovalcaLastnik, stanjeSvetovalca, vprasajSvetovalca, type Zagon } from "./svetovalec.server.ts";
 
 test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi, brez ključev, in zapiše se", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lina-sv-"));
@@ -33,7 +33,10 @@ test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi
     assert.equal((await vprasajSvetovalca("Kako?", dir, zagon)).ok, true);
     assert.equal(klic!.ukaz, path.join(bin, "bwrap"));
     assert.equal(klic!.args[klic!.args.indexOf("--tmpfs") + 1], homedir());
-    assert.match(await readFile(path.join(dir, "svetovanja.jsonl"), "utf8"), /"kdo":"claude","vprasanje":"Kako\?"/);
+    const surov = await readFile(path.join(dir, "svetovanja.jsonl"), "utf8");
+    assert.doesNotMatch(surov, /Kako\?/, "vprasanje v datoteki ni besedilo");
+    assert.match(surov, /"kdo":"claude","vprasanje":\{"iv":/);
+    assert.deepEqual((await preberiSvetovanja(dir)).filter((x) => x.kdo === "claude").map((x) => x.vprasanje), ["Kako?"]);
     assert.match(await readFile(path.join(dir, "svetovanja.jsonl"), "utf8"), /"kdo":"grok"/);
     const zeton = await setupOwner("geslo-test-1234", dir);
     // preizkus povezave: samo pričakovani odgovor pomeni povezan

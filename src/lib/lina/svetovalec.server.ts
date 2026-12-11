@@ -4,11 +4,13 @@ import { readFileSync } from "node:fs";
  * prijavljen (claude, agy, grok). Brez ključev, strežnika in terminala. Agent dobi samo vprašanje in teče v prazni mapi. Claude teče
  * v varnem načinu brez orodij; agy in grok znata brati datoteke ne glede na stikala, zato tečeta SAMO v peskovniku (bwrap), kjer
  * domače mape, /tmp in /mnt ni (vidita le svojo mapo s prijavo). Brez bwrap ju ni na seznamu.
- * Povezava z naročnino ni del javne različice: na voljo je samo, kadar je v mapi podatkov datoteka »svetovalec-narocnina«.
+ * Javna koda (lastnik 11. 12. 2026): brez ključev v repozitoriju; povezava z naročnino je na voljo samo, kadar je v mapi podatkov
+ * datoteka »svetovalec-narocnina«, vprašanja v dnevniku so šifrirana.
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { access, appendFile, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { odsifrirajSkrivnost, sifrirajSkrivnost } from "./keys.server.ts";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
@@ -21,6 +23,21 @@ export const SVETOVALCI = ["claude", "agy", "grok"] as const;
 export type Svetovalec = (typeof SVETOVALCI)[number];
 const ZASTAVICA = "svetovalec-narocnina";
 const NASTAVITEV = "svetovalec.json";
+const DNEVNIK = "svetovanja.jsonl";
+
+/** Dnevnik tega, kar je sel svetovalcem, za lastnika: vprasanja odsifrirana (vnosa, ki ga ni mogoce odsifrirati, ne izda). */
+export async function preberiSvetovanja(dir?: string): Promise<Array<{ cas: string; kdo: string; vprasanje?: string; ok?: boolean }>> {
+  const root = resolveDataDir(dir);
+  const vrstice = (await readFile(path.join(root, DNEVNIK), "utf8").catch(() => "")).split("\n").filter(Boolean);
+  const izid: Array<{ cas: string; kdo: string; vprasanje?: string; ok?: boolean }> = [];
+  for (const v of vrstice) {
+    try {
+      const z = JSON.parse(v) as { cas: string; kdo: string; vprasanje?: { iv?: string; tag?: string; ciphertext?: string }; ok?: boolean };
+      izid.push({ cas: z.cas, kdo: z.kdo, ok: z.ok, ...(z.vprasanje ? { vprasanje: (await odsifrirajSkrivnost(z.vprasanje, root, DNEVNIK)) ?? undefined } : {}) });
+    } catch { /* pokvarjena vrstica se preskoci */ }
+  }
+  return izid;
+}
 const NAJVEC_VPRASANJE = 4000;
 const NAJVEC_NASVET = 12_000;
 export const NAJVEC_VPRASANJ_NA_NALOGO = 5;
@@ -182,7 +199,8 @@ export async function vprasajSvetovalca(vprasanje: string, dir?: string, zagon: 
     izid = { ok: true, nasvet: skupni ?? vsi, kdo: odgovori.map((o) => o.kdo).join(", ") };
   }
   // lastnik vidi, kaj je šlo v oblak
-  await appendFile(path.join(root, "svetovanja.jsonl"), `${JSON.stringify({ cas: new Date().toISOString(), kdo: izbrani.join(","), vprasanje: v, ok: izid.ok })}\n`, { mode: 0o600 });
+  // vprasanje je lahko zasebno (podatki klicatelja, znanje): v datoteki je samo sifrirano (isti kljuc kot ostale skrivnosti)
+  await appendFile(path.join(root, DNEVNIK), `${JSON.stringify({ cas: new Date().toISOString(), kdo: izbrani.join(","), vprasanje: await sifrirajSkrivnost(v, root, DNEVNIK), ok: izid.ok })}\n`, { mode: 0o600 });
   return izid;
 }
 

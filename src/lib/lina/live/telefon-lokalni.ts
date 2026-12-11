@@ -129,6 +129,8 @@ export function prikljucekLokalni(o: OdvisnostiLokalnega): PrikljucekTelefona {
         caso(k, NAJDALJSI_KLIC_MS, () => koncaj(k, true));
         await o.zacetek(k.sid, k.od, pozdrav);
         k.zapisan = true;
+        // odlozitev med zapisovanjem zacetka: koncaj() je tekel, ko zapisa se ni bilo, zato ga zakljucimo tu
+        if (k.konec) return void o.konec(k.sid).catch(() => dnevnik("lokalni-konec-napaka"));
         await povej(k, pozdrav);
         k.zaseden = false;
       })().catch(() => {
