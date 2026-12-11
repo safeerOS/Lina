@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { odpriProjekt, preveriMerilo } from "./projekt.server.ts";
+import { izpeljiIzCilja, odpriProjekt, preveriMerilo } from "./projekt.server.ts";
 import type { Merilo } from "./projekt.ts";
 
 const tap: Merilo = { id: "m1", besedilo: "t", vrsta: "preizkus", preverjanje: { vrsta: "preizkus", ukaz: ["node", "--test"], parser: "tap" }, stanje: "odprto", dokazId: null, zadnjiPoskus: null };
@@ -43,5 +43,16 @@ describe("Projekt: preizkusi meril samo v peskovniku", { skip: process.platform 
       assert.match(d.izpis, /peskovnik/i);
       assert.equal(existsSync(oznaka), false);
     });
+  });
+});
+
+describe("Projekt: ime datoteke ni zahteva po preizkusih", () => {
+  const vrste = (cilj: string) => izpeljiIzCilja(cilj).map((m) => m.vrsta);
+  it("»preizkus.txt« in »test.md« ne dodata merila preizkus", () => {
+    assert.deepEqual(vrste("ustvari datoteko preizkus.txt s tremi vrsticami"), ["datoteka"]);
+    assert.deepEqual(vrste("write notes into test.md"), ["datoteka"]);
+  });
+  it("izrecna zahteva po preizkusih ostane", () => {
+    assert.ok(vrste("popravi app.ts, da preizkusi uspejo").includes("preizkus"));
   });
 });

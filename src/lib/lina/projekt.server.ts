@@ -212,9 +212,10 @@ export function izpeljiZacetnaMerila(cilj: string, mapa?: { imaPreizkuse: boolea
   return merila;
 }
 
-function izpeljiIzCilja(cilj: string): Merilo[] {
+export function izpeljiIzCilja(cilj: string): Merilo[] {
   // poti ne štejejo kot omemba preizkusov (»~/Lina-naloge/test« ni zahteva po testih)
-  const c = cilj.toLowerCase().replace(/\S*\/\S*/g, " ");
+  // brez poti in imen datotek: »preizkus.txt« ni zahteva po preizkusih
+  const c = cilj.toLowerCase().replace(/\S*\/\S*/g, " ").replace(/[\p{L}\p{N}_.-]+\.(?:html|css|js|mjs|ts|tsx|py|kt|json|md|txt)(?![\p{L}\p{N}])/gu, " ");
   const merila: Merilo[] = [];
   let idx = 1;
 
