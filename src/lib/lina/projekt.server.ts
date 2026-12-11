@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { zaznajVbrizg } from "./vbrizg.ts";
 import { NAJVEC_SAMODEJNIH_NADALJEVANJ, odlocitevSamopopravila, type OdlocitevSamopopravila, type VzrokZastoja, type ZakajNeSama } from "./samopopravilo.ts";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { lstat, mkdir, readdir, readFile, stat, writeFile, realpath } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, stat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -40,7 +40,7 @@ import {
   type VrstaMerila,
   type RazlogProjekta,
 } from "./projekt.ts";
-import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
+import { resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { vDelu } from "./claude-naloge-vodja.server.ts";
 
 const execFileAsync = promisify(execFile);
@@ -68,14 +68,15 @@ function novIdDokaza(): string {
 
 export async function zapisiProjekt(root: string, p: Projekt): Promise<Projekt> {
   const dir = resolveDataDir(root);
-  await mkdir(mapaProjektov(dir), { recursive: true });
   const naslednji: Projekt = {
     ...p,
     verzija: p.verzija + 1,
     posodobljeno: new Date().toISOString(),
   };
   const podpis = await podpisStanja(dir, naslednji, "projekt");
-  await writeFile(potProjekta(dir, naslednji.id), JSON.stringify({ ...naslednji, podpis }, null, 2), "utf8");
+  // A-3: preverba id-ja ostane (potProjekta vrze), zapis je atomaren (tmp + rename) z mapo 0700 in datoteko 0600.
+  potProjekta(dir, naslednji.id);
+  await writeJson(mapaProjektov(dir), `${naslednji.id}.json`, { ...naslednji, podpis });
   zadnjeVerzije.set(`${dir}|${naslednji.id}`, naslednji.verzija);
   return naslednji;
 }

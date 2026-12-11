@@ -31,6 +31,8 @@ import { porabiZetonLive, steviloCakajocihZetonov } from "./zeton.ts";
 
 /** Najvec hkrati odprtih povezav: en klic naenkrat (+1 rezerve za prehod med klicema). */
 export const NAJVEC_POVEZAV_LIVE = 2;
+/** Najvec hkrati nepreverjenih povezav (se brez starta z zetonom); nova izpodrine najstarejso, da pravi Twilio vedno pride skozi. */
+export const NAJVEC_NEPREVERJENIH_LIVE = 2;
 
 /**
  * Nacin vbrizgavanja besedila v Live med klicem (opozorilo o izteku casa). Doloci meritev pri pravem modelu
@@ -157,6 +159,7 @@ export function pravaOdvisnost(root: string, zasedenost: ZasedenostLive, dnevnik
 
 /** Vse povezave, ki jih ta proces trenutno drzi (za mejo hkratnih povezav in za zaustavitev). */
 const povezave = new Map<string, LiveMost>();
+const vrstniki = new Map<string, { close(koda?: number, razlog?: string): unknown }>();
 
 export function steviloPovezavLive(): number {
   return povezave.size;
@@ -183,7 +186,17 @@ export function hookiLive(odvisnosti: (root: string) => OdvisnostiMosta, dir?: s
         return odbij();
       }
       if (pot !== POT_LIVE || request.headers.has("origin")) return odbij();
-      if (steviloCakajocihZetonov() === 0 || povezave.size >= (moznosti.najvec ?? NAJVEC_POVEZAV_LIVE)) return odbij();
+      if (steviloCakajocihZetonov() === 0) return odbij();
+      const mocni = [...povezave.values()].filter((m) => !m.nepreverjena).length;
+      if (mocni >= (moznosti.najvec ?? NAJVEC_POVEZAV_LIVE)) return odbij();
+      // Nepreverjene povezave imajo svojo mejo; presezek izpodrine najstarejso (Map ohranja vrstni red vstavljanja).
+      const nepreverjene = [...povezave.entries()].filter(([, m]) => m.nepreverjena);
+      for (const [id, most] of nepreverjene.slice(0, Math.max(0, nepreverjene.length - NAJVEC_NEPREVERJENIH_LIVE + 1))) {
+        povezave.delete(id);
+        vrstniki.get(id)?.close(1008, "izpodrinjen");
+        vrstniki.delete(id);
+        most.naOdklop();
+      }
       return { perMessageDeflate: false };
     },
     open(peer: Peer) {
@@ -193,6 +206,7 @@ export function hookiLive(odvisnosti: (root: string) => OdvisnostiMosta, dir?: s
       };
       const most = new LiveMost(vrata, odvisnosti(root), moznosti.nacin ?? NACIN_BESEDILA_LIVE);
       povezave.set(peer.id, most);
+      vrstniki.set(peer.id, peer);
       most.cakajStart(moznosti.rokStartaMs);
     },
     message(peer: Peer, sporocilo: Sporocilo) {
@@ -201,11 +215,13 @@ export function hookiLive(odvisnosti: (root: string) => OdvisnostiMosta, dir?: s
     close(peer: Peer) {
       const most = povezave.get(peer.id);
       povezave.delete(peer.id);
+      vrstniki.delete(peer.id);
       most?.naOdklop();
     },
     error(peer: Peer) {
       const most = povezave.get(peer.id);
       povezave.delete(peer.id);
+      vrstniki.delete(peer.id);
       most?.naOdklop();
     },
   };
