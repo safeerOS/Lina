@@ -1,3 +1,4 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { zdruziOsnutke } from "./avtonomija-osnutek.ts";
 import { NACINI, VRSTE_OPRAVIL, type Nacin, type VrstaOpravila, type ZapisDnevnika } from "@/lib/lina/avtonomija.ts";
@@ -64,8 +65,7 @@ export function Avtonomija({ onError }: { onError: (m: string) => void }) {
 
   useEffect(() => {
     void osvezi();
-    const id = setInterval(() => void osvezi(), 15_000);
-    return () => clearInterval(id);
+    return intervalVidno(() => void osvezi(), 15_000);
   }, [osvezi]);
 
   async function ukaz(u: Record<string, unknown>, uspeh = true): Promise<boolean> {

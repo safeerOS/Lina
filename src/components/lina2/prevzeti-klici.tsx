@@ -73,7 +73,8 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
     if (filterNalozen) zapomniSi({ filtri: { "klici.filter": filter, "klici.kratki": kratkiKlici ? "1" : "0" } });
   }, [filter, kratkiKlici, filterNalozen]);
 
-  const mapaPot = storage?.mapa || "~/.config/Lina/podatki";
+  // pregled 11. 12., U-13: brez izmisljene poti Linux; dokler mapa ni znana, poti ne prikazemo
+  const mapaPot = storage?.mapa ?? "";
 
   // Preštej klice po izvoru in nujnosti
   const stevilke = useMemo(() => {
@@ -192,7 +193,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
           </span>
           {nepreverjeniCount > 0 ? (
             <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 border border-amber-200">
-              <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-amber-500 animate-pulse motion-reduce:animate-none" />
               {nepreverjeniCount} {t2("kliciNepreverjeni").toLowerCase()}
             </span>
           ) : (
@@ -224,7 +225,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
           ) : null}
           {stevilke.nujni > 0 ? (
             <span className="inline-flex items-center gap-1.5 rounded-lg bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-800 border border-rose-200">
-              <span className="h-2 w-2 rounded-full bg-rose-600 animate-pulse" />
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-rose-600 animate-pulse motion-reduce:animate-none" />
               {stevilke.nujni} {t2("kliciNujni")}
             </span>
           ) : null}
@@ -246,10 +247,11 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             <p className="text-xs text-[var(--color-moss)]">
               {t2("kliciMapaOpis")}
             </p>
-            <div className="inline-flex items-center gap-2 rounded-lg bg-[var(--color-surface)] px-3 py-1.5 text-xs font-mono text-[var(--color-ink)] border border-[var(--color-rule)] select-all">
-              <span className="text-[var(--color-brass)]">$</span>
-              <span>{mapaPot}</span>
-            </div>
+            {mapaPot ? (
+              <div className="inline-flex items-center gap-2 rounded-lg bg-[var(--color-surface)] px-3 py-1.5 text-xs font-mono text-[var(--color-ink)] border border-[var(--color-rule)] select-all">
+                <span>{mapaPot}</span>
+              </div>
+            ) : null}
             <p className="text-xs text-[var(--color-brass)]">
               {t2("kliciDatotekeInfo")}
             </p>
@@ -286,6 +288,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             </button>
             <button
               type="button"
+              disabled={!mapaPot}
               onClick={() => void kopirajPot()}
               className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-sheet)] transition-colors"
             >
@@ -314,6 +317,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
           </svg>
           <input
             type="search"
+            aria-label={t2("kliciIskanje")}
             value={iskanje}
             onChange={(e) => setIskanje(e.target.value)}
             placeholder={t2("kliciIskanje")}
@@ -381,7 +385,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                 filter === "nujno"
                   ? "bg-rose-600 text-white shadow-sm"
-                  : "bg-[var(--color-surface)] text-rose-800 border border-rose-200 hover:bg-rose-50"
+                  : "bg-[var(--color-surface)] text-[var(--color-signal)] border border-[var(--color-signal)]/50 hover:bg-[var(--color-sheet)]"
               }`}
             >
               {t2("kliciNujni")} ({stevilke.nujni})
@@ -480,7 +484,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 border border-amber-300">
-                          <span className="h-1.5 w-1.5 rounded-full bg-amber-600 animate-pulse" />
+                          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-600 animate-pulse motion-reduce:animate-none" />
                           {t2("kliciNovoOznaka")}
                         </span>
                       )}

@@ -1,3 +1,4 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 import { useEffect, useState } from "react";
 import { t } from "@/lib/lina/besedila.ts";
 import { preberiSipFn, shraniSipFn, pozabiSipFn, stanjeSipFn } from "@/lib/lina/functions.ts";
@@ -55,8 +56,8 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
     }
     if (nastavljen) {
       void osvezi();
-      const int = setInterval(() => void osvezi(), 3000);
-      return () => { ziv = false; clearInterval(int); };
+      const ustavi = intervalVidno(() => void osvezi(), 3000);
+      return () => { ziv = false; ustavi(); };
     }
     return () => { ziv = false; };
   }, [nastavljen]);

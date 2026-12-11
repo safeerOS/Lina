@@ -60,6 +60,8 @@ export function preveriNastavitevTestnegaPc(x: unknown): NastavitevTestnegaPc | 
 
 /** Ukaz na testnem PC (en niz za oddaljeno lupino; vse vrednosti so preverjene zgoraj, sha je hex). Vsak korak z mejo pomnilnika. */
 export function ukazTestnegaPc(n: NastavitevTestnegaPc, mapa: string): string {
+  // obramba v globino (pregled 11. 12., V-21): mapa gre neubezana v lupino
+  if (!ABS_POT.test(mapa) || mapa.split("/").includes("..")) throw new Error("Neveljavna mapa na testnem PC.");
   const m = `systemd-run --user --scope -q -p MemoryMax=${n.meja} -p MemorySwapMax=0`;
   const npm = `${m} env LINA_PODROBNI_POTEK=1 node ${n.npm}`;
   return `cd ${mapa} && export PATH=${n.nodeBin}:$PATH && ${npm} run typecheck > typecheck.log 2>&1; t=$?; ${npm} test > test.log 2>&1; p=$?; ${npm} run build > build.log 2>&1; b=$?; echo "IZID $t $p $b"`;
@@ -147,9 +149,10 @@ export function razdeliDiff(diff: string, meja = 80_000): string[] {
     let kos = "";
     for (const v of d.split(/(?<=\n)/)) {
       // vrstica, daljsa od meje, gre v vec kosov (ne odreze se)
-      for (let i = 0; i < v.length; i += meja - glava.length - 100) {
-        const del = v.slice(i, i + meja - glava.length - 100);
-        if (kos.length + del.length > meja - glava.length - 100) {
+      const korak = Math.max(1, meja - glava.length - 100); // pri majhni meji korak ne sme biti <= 0 (neskoncna zanka)
+      for (let i = 0; i < v.length; i += korak) {
+        const del = v.slice(i, i + korak);
+        if (kos.length + del.length > korak) {
           dodaj(`${glava}\n[nadaljevanje datoteke]\n${kos}`);
           kos = "";
         }

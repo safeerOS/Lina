@@ -1,3 +1,4 @@
+import { t } from "./besedila.ts";
 import { jeTunelskiNaslov } from "./sprejem-klicev.ts";
 import { requireOwner } from "./auth.server.ts";
 import { odsifrirajSkrivnost, sifrirajSkrivnost } from "./keys.server.ts";
@@ -52,9 +53,9 @@ export function glava(sid: string, kljucSid: string, skrivnost: string): Record<
 }
 
 export function jeVeljavenVnos(sid: string, kljucSid: string, skrivnost: string): string | null {
-  if (!SID_RACUNA.test(sid)) return "Account SID se zacne z AC in ima 34 znakov.";
-  if (!SID_KLJUCA.test(kljucSid)) return "SID API kljuca se zacne s SK in ima 34 znakov.";
-  if (skrivnost.length < 20 || skrivnost.length > 100 || /\s/.test(skrivnost)) return "Skrivnost API kljuca ni veljavna.";
+  if (!SID_RACUNA.test(sid)) return t("twSidRacuna");
+  if (!SID_KLJUCA.test(kljucSid)) return t("twSidKljuca");
+  if (skrivnost.length < 20 || skrivnost.length > 100 || /\s/.test(skrivnost)) return t("twSkrivnostNeveljavna");
   return null;
 }
 

@@ -255,7 +255,7 @@ export function AsistentPanel({
   const naDno = useCallback((gladko = false) => {
     const el = okvirPogovora.current;
     if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: gladko ? "smooth" : "auto" });
+    el.scrollTo({ top: el.scrollHeight, behavior: gladko && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto" });
     priDnu.current = true;
     setPokaziNaDno(false);
   }, []);
@@ -763,7 +763,7 @@ export function AsistentPanel({
             priDnu.current = blizu;
             if (blizu) setPokaziNaDno(false);
           }}
-          className={`lina-pogovor flex-1 min-h-0 overflow-y-auto px-1 sm:px-4 py-4 scroll-smooth ${vlecenje ? "rounded-xl ring-2 ring-[var(--aurora-1)]/30 bg-[var(--aurora-1)]/5" : ""}`}
+          className={`lina-pogovor flex-1 min-h-0 overflow-y-auto px-1 sm:px-4 py-4 motion-safe:scroll-smooth ${vlecenje ? "rounded-xl ring-2 ring-[var(--aurora-1)]/30 bg-[var(--aurora-1)]/5" : ""}`}
           onDragOver={(e) => {
             if (!Array.from(e.dataTransfer.types).includes("Files")) return;
             e.preventDefault();
@@ -778,7 +778,7 @@ export function AsistentPanel({
           }}
         >
           <div className="mx-auto w-full max-w-3xl flex flex-col gap-5">
-          {vlecenje ? <p className="m-auto text-base font-medium text-[var(--aurora-2)] animate-pulse">{t("pogovorSpusti")}</p> : null}
+          {vlecenje ? <p className="m-auto text-base font-medium text-[var(--aurora-2)] animate-pulse motion-reduce:animate-none">{t("pogovorSpusti")}</p> : null}
           {sporocila.length === 0 ? (
             <div className="m-auto flex max-w-lg flex-col items-center gap-3 text-center py-12">
               <div className="w-14 h-14 rounded-full border border-[var(--aurora-1)]/30 bg-[var(--color-surface)] flex items-center justify-center shadow-lg">
@@ -916,7 +916,7 @@ export function AsistentPanel({
 
           {caka ? (
             <div className="flex items-center gap-2.5 text-sm text-[var(--aurora-2)] py-1">
-              <span className="inline-block h-2.5 w-2.5 rounded-full bg-[var(--aurora-2)] animate-ping" />
+              <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full bg-[var(--aurora-2)] animate-ping motion-reduce:animate-none" />
               <span>{t("pogovorPremislja")}</span>
             </div>
           ) : null}

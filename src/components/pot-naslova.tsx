@@ -90,8 +90,8 @@ export function PotNaslova({
     !!s && nacin !== "tunel" && domena.trim() !== "" && !s.neposredno.orodje.najden && s.neposredno.orodje.namestljiv;
   const potrebujeTunel = !!s && nacin !== "neposredno" && !s.tunel.orodje.najden && s.tunel.orodje.namestljiv;
   return (
-    <section className="mt-3 space-y-3 text-sm" aria-labelledby="pt-naslov">
-      <h4 id="pt-naslov" className="font-semibold">
+    <section className="mt-3 space-y-3 text-sm" aria-labelledby="pot-naslov">
+      <h4 id="pot-naslov" className="font-semibold">
         {t("ptNaslov")}
       </h4>
       <p className="text-[var(--color-moss)]">{t("ptRazlaga")}</p>
