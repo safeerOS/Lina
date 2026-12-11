@@ -46,6 +46,13 @@ export async function dnevnikDela(token: string | null, dir?: string, zdaj = Dat
       return [];
     }
   });
-  const teden = vsi.filter((z) => zdaj - Date.parse(z.cas) < 7 * 86_400_000);
-  return { zapisi: vsi.slice(-30).reverse(), teden: { vse: teden.length, uspele: teden.filter((z) => z.faza === "koncano").length } };
+  // ista naloga se lahko konča večkrat (nadaljevanje): velja zadnji zapis
+  const poId = new Map<string, ZapisDela>();
+  for (const z of vsi) {
+    poId.delete(z.id);
+    poId.set(z.id, z);
+  }
+  const zadnji = [...poId.values()];
+  const teden = zadnji.filter((z) => zdaj - Date.parse(z.cas) < 7 * 86_400_000);
+  return { zapisi: zadnji.slice(-30).reverse(), teden: { vse: teden.length, uspele: teden.filter((z) => z.faza === "koncano").length } };
 }

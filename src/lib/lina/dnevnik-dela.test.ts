@@ -20,9 +20,11 @@ test("dnevnik dela: spremembe iz klicev, skrivnost zakrita, besedilo po nezaupan
     } as never;
     await zabeleziDelo(dir, s, () => "pisanje" as never);
     await zabeleziDelo(dir, { ...(s as object), id: "o-2", faza: "napaka", okuzeno: true } as never, () => "pisanje" as never);
+    await zabeleziDelo(dir, s, () => "pisanje" as never);
     const d = await dnevnikDela(zeton, dir);
     assert.deepEqual(d.teden, { vse: 2, uspele: 1 });
-    const [drugi, prvi] = d.zapisi;
+    assert.equal(d.zapisi.length, 2);
+    const [prvi, drugi] = d.zapisi; // o-1 se je končala znova, zato je najnovejša
     assert.equal(drugi!.porocilo, null);
     assert.equal(prvi!.porocilo, "Zapisano.");
     assert.match(prvi!.spremembe.join(), /zapisi_datoteko .*a\.txt/);
