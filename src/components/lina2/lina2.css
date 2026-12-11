@@ -1088,7 +1088,8 @@
   align-self: end;
   max-width: none;
   margin-inline: -.25rem;
-  max-height: min(26rem, 100%, max(8rem, calc(100vh - 8rem - .6 * var(--lik-h))));
+  /* vsaj 18rem: pri visokem liku je bilo vidno samo pol sporočila (lastnik 11. 12. 2026) */
+  max-height: min(30rem, max(18rem, calc(100vh - 8rem - .6 * var(--lik-h))));
   display: flex;
   flex-direction: column;
   gap: .5rem;

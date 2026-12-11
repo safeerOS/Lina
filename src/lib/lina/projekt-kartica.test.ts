@@ -298,3 +298,15 @@ describe("Projekt: ukazi kartice gredo skozi vrata lastnika", () => {
     });
   });
 });
+
+describe("Brisanje seje projekta", () => {
+  it("projekt izgine s seznama, zapis ostane v arhivu", async () => {
+    await zMapama(async (podatki, delo) => {
+      const p = await odpriProjekt(podatki, "Popravi preizkuse", { delovnaMapa: delo });
+      const token = await odpriLokalnoSejo(lokalna, podatki);
+      await ukazOrkestratorja(token, { vrsta: "projekt-izbrisi", projekt: p.id }, podatki, true);
+      assert.equal(await preberiProjekt(podatki, p.id), null);
+      assert.match(await readFile(path.join(podatki, "projekti", "arhiv", `${p.id}.json`), "utf8"), /Popravi preizkuse/);
+    });
+  });
+});
