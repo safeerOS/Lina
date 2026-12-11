@@ -73,8 +73,9 @@ class AsistentTest {
         val prost = AsistentPrikaz.izracunaj(StanjeAsistenta(true, false, null))
         assertTrue(prost.vnos && prost.poslji && prost.pozabi); assertFalse(prost.ustavi || prost.odobritev || prost.seznani)
         val tece = AsistentPrikaz.izracunaj(StanjeAsistenta(true, true, null))
-        assertTrue(tece.ustavi); assertFalse(tece.poslji || tece.vnos || tece.odobritev || tece.pozabi)
+        assertTrue(tece.ustavi && tece.vnos && tece.poslji && tece.odgovor, "popravek med delom"); assertFalse(tece.odobritev || tece.pozabi)
         assertTrue(AsistentPrikaz.izracunaj(StanjeAsistenta(true, true, o)).odobritev)
+        assertFalse(AsistentPrikaz.izracunaj(StanjeAsistenta(true, true, o)).vnos, "med odprto dovolitvijo popravka ni")
         assertFalse(AsistentPrikaz.izracunaj(StanjeAsistenta(true, false, o)).odobritev, "odobritev po koncu naloge ne velja")
         assertFalse(AsistentPrikaz.izracunaj(StanjeAsistenta(true, false, null, posiljam = true)).poslji, "brez dvojnega posiljanja")
     }
