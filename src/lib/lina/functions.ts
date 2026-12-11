@@ -1376,6 +1376,13 @@ export const preverjeniKliciFn = createServerFn({ method: "POST" })
     return preverjeniKlici(await sessionToken(), data?.novo);
   });
 
+export const dnevnikDelaFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { dnevnikDela } = await import("./dnevnik-dela.server.ts");
+  return dnevnikDela(await sessionToken());
+});
+
 /** Orkestrator (Lina sama vodi vecstopenjsko nalogo z orodji, 25. 11. 2026): stanje, nova naloga, ustavi, odgovor, potrdi/zavrni. */
 export const stanjeOrkestratorjaFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();

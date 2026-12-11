@@ -1068,6 +1068,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     koncajTekVLini(root, s.id, faza === "koncano");
     try {
       await zapisi(s);
+      // dnevnik dela ne sme ustaviti konca naloge
+      await import("./dnevnik-dela.server.ts").then((m) => m.zabeleziDelo(root, s, (ime) => register.get(ime)?.razred)).catch(() => undefined);
     } finally {
       // po zapisu faza na disku je koncna; odgovorLastnika jo prebere sam
       koncujejo.delete(s.id);
