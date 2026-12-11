@@ -1204,9 +1204,14 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         // naloga 60: Lina sama sebi dodeli mapo kot agentom - veja lina/lina-<naloga> (brez naloge ostane lina-delo-<cas>)
         const { vejaNaloge } = await import("./claude-naloge-vodja.ts");
         const oznaka = (k?.nalogaId ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40);
+        // mapa, ki jo je lastnik sam imenoval v ukazu: sme biti izvor (samo branje), kopija gre v Linino mapo
+        const { mapaIzUkaza } = await import("./mapa-iz-ukaza.server.ts");
+        const imenovana = await mapaIzUkaza(root, k?.nalogaId, String(a.izvornaPot ?? "").trim());
+        const meje = await mejeOrodijOrkestratorja(root);
         const izid = await ustvariDelovnoKopijo({
-          meje: await mejeOrodijOrkestratorja(root),
-          izvornaPot: String(a.izvornaPot ?? "").trim(),
+          meje: imenovana ? { ...meje, dovoljene: [...meje.dovoljene, imenovana.izvor, path.dirname(imenovana.cilj)] } : meje,
+          ...(imenovana ? { ciljnaMapa: imenovana.cilj } : {}),
+          izvornaPot: imenovana?.izvor ?? String(a.izvornaPot ?? "").trim(),
           // slepi pregled #11: casovni zig, da drugi klic v isti nalogi ne trci z obstojeco vejo
           ...(oznaka ? { veja: `${vejaNaloge("lina", oznaka)}-${Date.now().toString(36)}` } : {}),
           imeKopije: typeof a.imeKopije === "string" ? a.imeKopije.trim() : undefined,
