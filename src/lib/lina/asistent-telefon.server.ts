@@ -590,7 +590,7 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
         odgovori: (id: string, odlocitev: string, zgostitev: string, naprava: string) => telefonOdgovor(root, id, odlocitev, zgostitev, naprava),
       };
       const omrezje = odtisOmrezja(v, p, n.naslov);
-      const novStreznik = (naslov: string, vrata: number) => new AsistentStreznik({ root, naslov, vrata, izvajalec: sCiljem, seznanitve, koda, dodatki, gradnje,
+      const novStreznik = (naslov: string, vrata: number) => new AsistentStreznik({ root, naslov, vrata, izvajalec: sCiljem, seznanitve: { ...seznanitve, klicePozneje: (id: string) => klicePoznejeZa(root, naslov, id) }, koda, dodatki, gradnje,
         agentiNaloge, vprasanjaAgentov, omogociOddaljeno: n.globalLink, rele: () => kljucR?.id ?? null,
         // NALOGA-76: »Ustavi vse« z naprave ozjega kroga (podpis preveri streznik)
         ustaviVse: async (naprava: string) => (await import("./ustavi-vse.server.ts")).ustaviVseZNaprave(root, naprava),
@@ -809,6 +809,21 @@ async function potKlicev(root: string, t: Tekoci, openline: typeof povabiloOpenL
   } finally {
     clearTimeout(cas);
   }
+}
+
+const PREMOR_KLICEV_POZNEJE_MS = 10 * 60_000;
+const klicPozneje = new Map<string, number>();
+/**
+ * Pot klicev za napravo, ki jo je lastnik ze dodal (ime v nastavitvah nastane samo ob »Dodaj«), a je ob seznanitvi ni dobila.
+ * Najvec enkrat na 10 minut na napravo; samo na zasebnem naslovu (v rezervi z 127.0.0.1 telefon poti ne doseze).
+ */
+export async function klicePoznejeZa(root: string, naslov: string, id: string, openline: typeof povabiloOpenLine = povabiloOpenLine, zdaj = Date.now()): Promise<{ url: string; code: string; fp: string } | null | undefined> {
+  if (!Object.hasOwn((await preberiNastavitve(root)).imena, id)) return undefined;
+  if (naslov === "127.0.0.1" || zdaj - (klicPozneje.get(id) ?? -Infinity) < PREMOR_KLICEV_POZNEJE_MS) return null;
+  const { klici } = await potKlicev(root, { naslov } as Tekoci, openline);
+  if (!klici) return null;
+  klicPozneje.set(id, zdaj);
+  return { url: klici.url, code: klici.koda, fp: klici.odtis };
 }
 
 /** Naloga 15: v rezervi (samo Global Link) QR in koda ne izdata naslova 127.0.0.1, ki ga telefon ne doseze. */

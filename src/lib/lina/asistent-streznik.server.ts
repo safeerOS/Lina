@@ -385,6 +385,8 @@ export interface Seznanitve {
    * kodi). undefined = prijava ni sprejeta ali ni te naprave; null = poti klicev ni.
    */
   klici?(koda: string, id: string): { url: string; code: string; fp: string } | null | undefined;
+  /** Ista pot za napravo, ki je ze na seznamu in je ob seznanitvi ni dobila (enotna povezava). Podpis je preverjen pred klicem. */
+  klicePozneje?(id: string): Promise<{ url: string; code: string; fp: string } | null | undefined>;
 }
 
 export type { IzidOdpiranjaSeje } from "./seja-claude.server.ts";
@@ -1591,9 +1593,10 @@ export class AsistentStreznik {
    */
   private async klici(t: Record<string, unknown>) {
     const { koda, id } = t;
-    if (typeof koda !== "string" || !KODA_SEZNANITVE.test(koda)) throw new Napaka(400, "oblika", "Neveljavna koda.");
+    // prazna koda = ze dodana naprava prevzame pot klicev pozneje; preveri() jo spusti samo, ce je na seznamu
+    if (typeof koda !== "string" || (koda !== "" && !KODA_SEZNANITVE.test(koda))) throw new Napaka(400, "oblika", "Neveljavna koda.");
     await this.preveri(id, t, (c, e) => nizKlici(koda, id as string, c, e));
-    const k = this.m.seznanitve?.klici?.(koda, id as string);
+    const k = koda === "" ? await this.m.seznanitve?.klicePozneje?.(id as string) : this.m.seznanitve?.klici?.(koda, id as string);
     if (k === undefined) throw new Napaka(404, "ni", "Prijava ni sprejeta.");
     return { status: 200, telo: { klici: k } };
   }
