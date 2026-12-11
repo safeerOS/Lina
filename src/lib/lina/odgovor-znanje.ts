@@ -44,6 +44,18 @@ function brezDnevnihRazponov(text: string): string {
   return fold(text).replace(new RegExp(`\\bod\\s+${dan}\\s+do\\s+${dan}`, "g"), " ");
 }
 
+const URA_Z_BESEDO = "(?:enih|dveh|treh|stirih|petih|sestih|sedmih|osmih|devetih|desetih|(?:enaj|dvanaj|trinaj|stirinaj|petnaj|sestnaj|sedemnaj|osemnaj|devetnaj)stih|(?:(?:ena|dva|tri|stiri)in)?dvajsetih)";
+
+/** Urni razpon z besedami (»od osmih do sestnajstih«), ki DOBESEDNO stoji v znanju, ni znesek; sicer ga varovalo steje za ceno. */
+function brezUrIzZnanja(odgovor: string, katalog: Catalog): string {
+  const vir = fold(virOdgovora(katalog)).replace(/\s+/g, " ");
+  return fold(odgovor).replace(new RegExp(`\\bod ${URA_Z_BESEDO} do ${URA_Z_BESEDO}\\b`, "g"), (r) => {
+    // velja le, če v NOBENEM stavku znanja s tem razponom ni denarja (odgovor bi sicer lahko izpustil »evrov«)
+    const stavki = vir.split(/[.!?;]+/).filter((s) => s.includes(r));
+    return stavki.length && !stavki.some((s) => /evr|eur\b|€|tisoc|\bcen|stane|placil|doplac/.test(s)) ? " " : r;
+  });
+}
+
 /** Besedilo, iz katerega sme odgovor povzeti cifre in naslove: znanje in katalog. */
 export function virOdgovora(katalog: Catalog): string {
   return `${katalog.znanje ?? ""}\n${dejstvaKataloga(katalog)}`;
@@ -61,8 +73,9 @@ export function preveriOdgovorZnanja(odgovor: string, katalog: Catalog): string 
   // Oznake, ki bi jih glas prebral na glas, in zaklepaji JSON niso del odgovora.
   if (/[{}<>`]|\bhttps?:\/\/\s/.test(o)) return null;
 
-  if (imaZnesek(o) || vprasaPoCeni(o) || razlogPolja("odgovor", o) || razlogTeme(o)) return null;
-  if (imaRok(brezDnevnihRazponov(o)) || OBLJUBA.test(fold(o))) return null;
+  const brezUr = brezUrIzZnanja(o, katalog);
+  if (imaZnesek(brezUr) || vprasaPoCeni(o) || razlogPolja("odgovor", brezUr) || razlogTeme(o)) return null;
+  if (imaRok(brezDnevnihRazponov(brezUr)) || OBLJUBA.test(fold(o))) return null;
 
   const vir = virOdgovora(katalog);
   const virSkupine = new Set(skupine(vir));

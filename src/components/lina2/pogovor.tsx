@@ -146,6 +146,7 @@ export function AsistentPanel({
   onIzberiModel?: (vrednost: string) => Promise<void>;
 }) {
   const [sporocila, setSporocila] = useState<Sporocilo[]>([]);
+  const cakaRef = useRef(false);
   // Pregledna povrsina kot pogovorno okno: stranski pregled dneva je privzeto zlozen in na voljo z gumbom na vrhu.
   const [prikaziDanes, setPrikaziDanes] = useState(false);
   // na isti strani se preklaplja med pogovorom in nalogami (vsaka naloga je seja); osnutek sporočila ob preklopu ostane
@@ -167,6 +168,7 @@ export function AsistentPanel({
   const orodja = izbranaSeja === ORODJA ? "rutine" : izbranaSeja?.startsWith(PREDPONA_AGENTA) && seje.some((s) => s.id === izbranaSeja) ? "agenti" : null;
   const [besedilo, setBesedilo] = useState("");
   const [caka, setCaka] = useState(false);
+  cakaRef.current = caka;
   const [napaka, setNapaka] = useState("");
   // naloga 49: enkratna ponudba sibkejsega modela za zadnje sporocilo (id iz odgovora streznika; nikoli v zgodovini)
   const [sibkejsi, setSibkejsi] = useState<{ id: string; model: string; besedilo: string } | null>(null);
@@ -225,12 +227,20 @@ export function AsistentPanel({
   useEffect(() => {
     ziv.current = true;
     void asistentZgodovinaFn().then(setSporocila).catch(() => setSporocila([]));
+    // Lina piše v pogovor tudi sama (izid naloge, opomnik); sveže ne povozi sporočila, ki se še pošilja
+    const osvezi = setInterval(() => {
+      if (document.visibilityState !== "visible" || cakaRef.current) return;
+      void asistentZgodovinaFn().then((z) => {
+        if (ziv.current) setSporocila((prej) => ((z.at(-1)?.cas ?? "") > (prej.at(-1)?.cas ?? "") ? z : prej));
+      }).catch(() => undefined);
+    }, 4_000);
     try {
       setGlasOn(localStorage.getItem("lina-glas-odgovor") !== "0");
     } catch {
       /* Brez shrambe ostane privzeto vklopljeno. */
     }
     return () => {
+      clearInterval(osvezi);
       ziv.current = false;
       snemanje.current?.ustavi();
       zvok.current?.pause();

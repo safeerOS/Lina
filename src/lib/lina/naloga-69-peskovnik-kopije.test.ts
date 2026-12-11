@@ -201,3 +201,35 @@ test("merilo preizkus v delovni kopiji vidi odvisnosti izvirnega projekta (povez
     await rm(dom, { recursive: true, force: true });
   }
 });
+
+test("zazeni_preizkuse: v mapi ~/Lina-naloge preizkusi tečejo v peskovniku brez lastnikovega doma; drugod ne", { skip: !imaBwrap && "bwrap ni na voljo" }, async () => {
+  const e = await okolje();
+  const HOME = process.env.HOME;
+  process.env.HOME = e.delo;
+  try {
+    await writeFile(path.join(e.delo, "tajno.txt"), "LASTNIKOVA-SKRIVNOST\n");
+    const zazeni = async (mapa: string) => {
+      await mkdir(mapa, { recursive: true });
+      await writeFile(path.join(mapa, "package.json"), JSON.stringify({ scripts: { test: `cat ${path.join(e.delo, "tajno.txt")} || echo SKRITO` } }));
+      return JSON.stringify(await e.orodja.get("zazeni_preizkuse")!.izvedi({ mapa, ukaz: "npm test" }, e.ctx));
+    };
+    const x = await zazeni(path.join(e.delo, "Lina-naloge", "n1"));
+    assert.match(x, /SKRITO/);
+    assert.doesNotMatch(x, /\\nLASTNIKOVA-SKRIVNOST/);
+    assert.match(await zazeni(path.join(e.delo, "drugje")), /"ok":false/);
+  } finally {
+    process.env.HOME = HOME;
+  }
+});
+
+test("peskovnik: mapa programa pod ~/.local/share ne odpre celega ~/.local/share", { skip: !imaBwrap && "bwrap ni na voljo" }, async () => {
+  const { ovojPeskovnikaZaMapo } = await import("./claude-naloge.server.ts");
+  const e = await okolje();
+  const dom = path.join(e.baza, "dom");
+  const prog = path.join(dom, ".local", "share", "pnpm");
+  await mkdir(prog, { recursive: true });
+  const ukaz = (await ovojPeskovnikaZaMapo(e.root, {}, e.proj, { skrijDom: dom, beri: [prog, path.dirname(prog)] }))!;
+  const vezane = ukaz.filter((_, i) => ukaz[i - 2] === "--ro-bind");
+  assert.ok(vezane.includes(prog));
+  assert.ok(!vezane.includes(path.dirname(prog)), vezane.join(" "));
+});

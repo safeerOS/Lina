@@ -1585,9 +1585,16 @@ async function obratKlica(
 
   // Razumevanje z modelom (lastnik 11. 11. 2026): »nisem razumel« in vprasanje po izdelkih. Model razbere samo namen,
   // besedilo sestavi koda iz kataloga. Brez modela, ob napaki ali po roku velja pravilo kode kot doslej.
+  // vprašanje namesto imena: odgovorjeno, imena ne čakamo več (kot v bloku cakaIme niže)
+  const nehajCakatiIme = () => {
+    if (!cakaIme) return;
+    call.korak = "pomoc";
+    call.order.podjetjeKlicatelja ??= "";
+  };
   const stBesed = text.split(/\s+/).filter(Boolean).length;
   const golaPotrditev = cakaPotrditev && odgovorNaPotrditev(text) !== null && stBesed <= 3;
-  if (stBesed >= 2 && !cakaIme && !slovo && !cena && !golaPotrditev && caka !== "telefon" && caka !== "eposta" && caka !== "ime") {
+  // vprašanje namesto imena (»kdaj ste odprti?« takoj po pozdravu) dobi odgovor, ne le ponovnega vprašanja po imenu
+  if (stBesed >= 2 && (vprasanje || (!cakaIme && caka !== "ime")) && !slovo && !cena && !golaPotrditev && caka !== "telefon" && caka !== "eposta") {
     const razumevanjeTece = merjeno("razumevanje", () => razumiIzrek(text, call.zadnjaLina ?? "", line.catalog, { dir: root, model: moznosti.razumevanje }));
     // Vzporedna parafraza (hedge) samo za vprasanje, ki bi ga pozneje res poslali modelu: ne cena, ne tema lastnika,
     // ne dobesedni odgovor iz kataloga, ne neznano. Vhod (jedro.facts) je isti kot pri poznejsem zaporednem klicu.
@@ -1615,6 +1622,7 @@ async function obratKlica(
     const razum = await razumevanjeTece;
     if (razum?.namen === "katalog" && line.catalog.products.length > 0) {
       call.vprasano = [...new Set([...(call.vprasano ?? []), "izdelek" as const])];
+      nehajCakatiIme();
       return odgovori(odgovorKatalog(line.catalog, razum.material), false);
     }
     // Vprasanje o podjetju (kaj delamo, tehnologije, delovni cas ...): odgovor modela iz znanja velja samo, ce ga prepusti
@@ -1623,6 +1631,7 @@ async function obratKlica(
     if (razum?.namen === "vprasanje" && !odgovorTemeLastnika(text, pravila) && !odgovorIzKataloga(text, line.catalog)) {
       const veljaven = razum.odgovor ? preveriOdgovorZnanja(razum.odgovor, line.catalog) : null;
       if (!veljaven && !moznosti.vaja) await zapomniVrzel(vDnevnik, root);
+      nehajCakatiIme();
       call.caka = caka;
       call.cakaPotrditev = cakaPotrditev;
       // Odgovor iz znanja: 1-2 kratka stavka (meja v kodi); isti odgovor drugic ne gre ponovno (»Kaj vas se zanima?«).
