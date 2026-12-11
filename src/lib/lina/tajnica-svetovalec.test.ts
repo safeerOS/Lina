@@ -96,3 +96,30 @@ test("tajnica s stikalom: vprašanje klicatelja razume in iz znanja odgovori sve
   const r = await recordCaller({ callSid: "razum1", from: "+38640111222", text: "Dober dan, kdaj ste odprti?" }, dir);
   assert.match(r.reply, /od osmih do šestnajstih/);
 });
+
+test("osebna tajnica: svetovalec ne prevzame razumevanja (rok 1,5 s ga ne zmore)", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-tajnica-osebna-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(path.join(dir, "svetovalec-narocnina"), "");
+  await izberiSvetovalce(["claude"], dir, true);
+  const { razumevanjeTajnice } = await import("./tajnica-svetovalec.server.ts");
+  const { loadPravila, DEFAULT_PRAVILA } = await import("./pravila.server.ts").then(async (m) => ({ loadPravila: m.loadPravila, DEFAULT_PRAVILA: await m.loadPravila(dir) }));
+  await writeFile(path.join(dir, "pravila.json"), JSON.stringify({ ...DEFAULT_PRAVILA, nacinKlica: "osebna" }));
+  const { jeOsebna } = await import("./povzetek.ts");
+  assert.equal(jeOsebna(await loadPravila(dir)), true, "preizkus mora res biti v osebnem načinu");
+  assert.equal(await razumevanjeTajnice(dir), undefined);
+});
+
+test("vprašanje namesto imena: naslednji izrek ni več obravnavan kot ime", { skip: process.platform !== "linux" }, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-tajnica-ime-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { loadLine, recordCaller, zacniKlicLive } = await import("./service.server.ts");
+  const line = await loadLine(dir);
+  line.catalog.znanje = "Delovni čas: od osmih do šestnajstih.";
+  await writeFile(path.join(dir, "line.json"), JSON.stringify(line));
+  await zacniKlicLive({ callSid: "ime1", from: "+38640111222", pozdrav: "Dober dan." }, dir);
+  const moznosti = { razumevanje: async () => JSON.stringify({ namen: "vprasanje", odgovor: "Odprti smo od osmih do šestnajstih." }) };
+  await recordCaller({ callSid: "ime1", from: "+38640111222", text: "Kdaj ste odprti?" }, dir, undefined, moznosti);
+  const r = await recordCaller({ callSid: "ime1", from: "+38640111222", text: "Rabim sto nalepk za podjetje." }, dir, undefined, { razumevanje: async () => null });
+  assert.match(r.call.order.povprasevanje ?? "", /nalepk/, r.reply);
+});

@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { navodiloZSlogom } from "./llm.server.ts";
+import { loadPravila } from "./pravila.server.ts";
+import { jeOsebna } from "./povzetek.ts";
 import type { ModelRazumevanja } from "./razumevanje.server.ts";
 import type { ModelOsnutka } from "./service.server.ts";
 import { readJsonFile, resolveDataDir } from "./store.server.ts";
@@ -24,7 +26,8 @@ async function smeSvetovalec(root: string): Promise<boolean> {
  */
 export async function razumevanjeTajnice(dir?: string, zagon?: Zagon): Promise<ModelRazumevanja | undefined> {
   const root = resolveDataDir(dir);
-  if (!(await smeSvetovalec(root))) return undefined;
+  // osebna tajnica ima za razumevanje 1,5 s in svoj poskus; svetovalec tega ne zmore in bi le odrinil nastavljenega ponudnika
+  if (!(await smeSvetovalec(root)) || jeOsebna(await loadPravila(root))) return undefined;
   return (navodilo, vhod) =>
     klic("claude", `${navodilo}\nŠtevilke, ure in datume prepiši natanko tako, kot so v podatkih: besedo kot besedo, številko kot številko.\n\n${vhod}`, zagon, { signal: AbortSignal.timeout(ROK_MS), najvec: 900 }).then((x) => x.trim() || null, () => null);
 }

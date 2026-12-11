@@ -221,3 +221,15 @@ test("zazeni_preizkuse: v mapi ~/Lina-naloge preizkusi tečejo v peskovniku brez
     process.env.HOME = HOME;
   }
 });
+
+test("peskovnik: mapa programa pod ~/.local/share ne odpre celega ~/.local/share", { skip: !imaBwrap && "bwrap ni na voljo" }, async () => {
+  const { ovojPeskovnikaZaMapo } = await import("./claude-naloge.server.ts");
+  const e = await okolje();
+  const dom = path.join(e.baza, "dom");
+  const prog = path.join(dom, ".local", "share", "pnpm");
+  await mkdir(prog, { recursive: true });
+  const ukaz = (await ovojPeskovnikaZaMapo(e.root, {}, e.proj, { skrijDom: dom, beri: [prog, path.dirname(prog)] }))!;
+  const vezane = ukaz.filter((_, i) => ukaz[i - 2] === "--ro-bind");
+  assert.ok(vezane.includes(prog));
+  assert.ok(!vezane.includes(path.dirname(prog)), vezane.join(" "));
+});

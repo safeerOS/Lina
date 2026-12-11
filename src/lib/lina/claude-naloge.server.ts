@@ -873,7 +873,7 @@ export async function ovojPeskovnikaZaMapo(root: string, o: Odvisnosti, mapa: st
   const koreni = dom ? [...new Set([...(await Promise.all([...KORENI_UPORABNIKA, ...(await vrhoviTujihPriklopov())].map((p) => kanonicna(p)))).filter((p): p is string => !!p), dom])] : [];
   const pod = (p: string) => koreni.some((k) => p !== k && p.startsWith(`${k}/`));
   // drugi slepi pregled 100a: [beri] ne sme odpreti doma ali prevec od njega (npr. ~/bin/node -> beri = dom; ~/.local/bin/node -> ~/.local)
-  const preSiroko = (p: string) => !!dom && (dom === p || dom.startsWith(`${p}/`) || (p.startsWith(`${dom}/`) && path.relative(dom, p).split("/").length < 2));
+  const preSiroko = (p: string) => !!dom && (dom === p || dom.startsWith(`${p}/`) || (p.startsWith(`${dom}/`) && path.relative(dom, p).split("/").length < 2) || [".local/share", ".local/state", ".config"].includes(path.relative(dom, p)));
   // dom pod /home je ze skrit s /home; locen tmpfs samo za dom zunaj korenov
   const skrij = koreni.filter((k) => !pod(k));
   // minimalen koren (A4): beri se veze tudi zunaj skritih korenov (npr. /opt/node22/bin/node), ker sicer ne obstaja;

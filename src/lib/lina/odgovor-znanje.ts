@@ -49,7 +49,11 @@ const URA_Z_BESEDO = "(?:enih|dveh|treh|stirih|petih|sestih|sedmih|osmih|devetih
 /** Urni razpon z besedami (»od osmih do sestnajstih«), ki DOBESEDNO stoji v znanju, ni znesek; sicer ga varovalo steje za ceno. */
 function brezUrIzZnanja(odgovor: string, katalog: Catalog): string {
   const vir = fold(virOdgovora(katalog)).replace(/\s+/g, " ");
-  return fold(odgovor).replace(new RegExp(`\\bod ${URA_Z_BESEDO} do ${URA_Z_BESEDO}\\b`, "g"), (r) => (vir.includes(r) ? " " : r));
+  return fold(odgovor).replace(new RegExp(`\\bod ${URA_Z_BESEDO} do ${URA_Z_BESEDO}\\b`, "g"), (r) => {
+    // velja le, če v NOBENEM stavku znanja s tem razponom ni denarja (odgovor bi sicer lahko izpustil »evrov«)
+    const stavki = vir.split(/[.!?;]+/).filter((s) => s.includes(r));
+    return stavki.length && !stavki.some((s) => /evr|eur\b|€|tisoc|\bcen|stane|placil|doplac/.test(s)) ? " " : r;
+  });
 }
 
 /** Besedilo, iz katerega sme odgovor povzeti cifre in naslove: znanje in katalog. */

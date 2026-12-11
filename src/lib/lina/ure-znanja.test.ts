@@ -13,3 +13,8 @@ test("urni razpon z besedami, ki je v znanju, ni znesek; cene ostanejo zavrnjene
   assert.equal(preveriOdgovorZnanja("To je šestnajst.", k), null);
   assert.equal(preveriOdgovorZnanja("Meritev je od osmih do šestnajstih evrov.", kat("Meritev: od osmih do šestnajstih evrov.")), null);
 });
+
+test("urni razpon, za katerim v znanju stoji valuta, ostane znesek tudi brez nje v odgovoru", () => {
+  for (const z of ["Meritev: od osmih do šestnajstih evrov.", "Cena meritve je od osmih do šestnajstih."])
+    assert.equal(preveriOdgovorZnanja("Meritev je od osmih do šestnajstih.", kat(z)), null, z);
+});
