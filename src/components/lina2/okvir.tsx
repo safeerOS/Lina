@@ -476,7 +476,7 @@ export function Lina2Okvir(props: Props) {
             {LASTNI.includes(aktivnaStran) ? null : <LinaDesk {...props} zacetniZavihek={aktivnaStran as RazdelekLine} vdelan telefonLinije={telefon} />}
           </div>
 
-          {aktivnaStran !== "pogovor" ? (
+          {aktivnaStran === "domov" ? (
             <form
               className="lina2-iskanje lina2-ukazna"
               role="search"

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NAMIG, OZNAKA_POLJA } from "@/components/ui-lina.tsx";
 import { izberiSvetovalceFn, preizkusiSvetovalcaFn, svetovalecFn } from "@/lib/lina/functions.ts";
 import { t2 } from "./besedila.ts";
@@ -10,6 +10,8 @@ type Agent = keyof typeof IMENA;
 export function SvetovalecIzbira() {
   const [stanje, setStanje] = useState<Awaited<ReturnType<typeof svetovalecFn>> | null>(null);
   const [preizkus, setPreizkus] = useState<Partial<Record<Agent, "teče" | "ok" | "ne">>>({});
+  // šteje spremembe po programu: izid preizkusa, ki pride po odznačitvi, ne velja več
+  const krog = useRef<Partial<Record<Agent, number>>>({});
   useEffect(() => {
     let zivo = true;
     svetovalecFn()
@@ -23,11 +25,13 @@ export function SvetovalecIzbira() {
 
   async function spremeni(agent: Agent, oznacen: boolean) {
     const agenti = oznacen ? [...stanje!.izbrani, agent] : stanje!.izbrani.filter((a) => a !== agent);
+    const moj = (krog.current[agent] = (krog.current[agent] ?? 0) + 1);
     setStanje(await izberiSvetovalceFn({ data: { agenti } }));
+    if (moj !== krog.current[agent]) return;
     if (!oznacen) return setPreizkus((p) => ({ ...p, [agent]: undefined }));
     setPreizkus((p) => ({ ...p, [agent]: "teče" }));
     const r = await preizkusiSvetovalcaFn({ data: { agent } }).catch(() => ({ ok: false }));
-    setPreizkus((p) => ({ ...p, [agent]: r.ok ? "ok" : "ne" }));
+    if (moj === krog.current[agent]) setPreizkus((p) => ({ ...p, [agent]: r.ok ? "ok" : "ne" }));
   }
 
   return (
@@ -38,7 +42,7 @@ export function SvetovalecIzbira() {
           <input type="checkbox" className="h-5 w-5" checked={stanje.izbrani.includes(a)} onChange={(e) => void spremeni(a, e.target.checked).catch(() => undefined)} />
           {IMENA[a]}
           <span role="status" className="text-xs text-[var(--color-moss)]">
-            {preizkus[a] === "teče" ? t2("svetovalecPreverjam") : preizkus[a] === "ok" ? t2("svetovalecPovezan") : preizkus[a] === "ne" ? t2("svetovalecNiOdgovora") : ""}
+            {!stanje.izbrani.includes(a) ? "" : preizkus[a] === "teče" ? t2("svetovalecPreverjam") : preizkus[a] === "ok" ? t2("svetovalecPovezan") : preizkus[a] === "ne" ? t2("svetovalecNiOdgovora") : ""}
           </span>
         </label>
       ))}
