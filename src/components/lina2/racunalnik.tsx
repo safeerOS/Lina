@@ -590,14 +590,15 @@ export function VprasanjaAgentaKartica() {
           {odprta.map((v) => (
             <li key={v.id} className="rounded-xl border border-[var(--color-rule)] p-3">
               <p className="text-sm font-medium">
-                {v.orodje}
+                {v.orodje === "vprasaj_lastnika" ? t("orkCakaLastnika") : v.orodje}
                 {v.nevarno ? <span className="ml-2 text-[var(--color-signal)]">{t("vaNevarno")}: {v.razlogi.map((r) => t(RAZLOG_NEVARNOSTI[r])).join(", ")}</span> : null}
               </p>
               {v.agentovaPredKoraki !== undefined ? <p className="mt-1 text-sm text-[var(--color-signal)]">{vstavi(t("vaAgentova"), { n: v.agentovaPredKoraki })}</p> : null}
               <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs">{v.predogled}</pre>
               <p className="mt-1 text-xs text-[var(--color-moss)]">{t("vaRok")}: {ura(v.rok)}</p>
               <div className="mt-2 flex gap-2">
-                {v.odrezano ? <p className="text-sm text-[var(--color-signal)]">{t("vaOdrezano")}</p> : (
+                {/* na vprašanje se odgovori z besedilom na kartici naloge: »Dovoli« tu nima pomena */}
+                {v.orodje === "vprasaj_lastnika" ? null : v.odrezano ? <p className="text-sm text-[var(--color-signal)]">{t("vaOdrezano")}</p> : (
                   <button type="button" disabled={zaposlen} onClick={() => void odgovori(v, "dovoli")} className="rounded-full bg-[var(--color-ink)] px-4 py-1.5 text-sm text-[var(--color-on-ink)] disabled:opacity-50">
                     {t("vaDovoli")}
                   </button>

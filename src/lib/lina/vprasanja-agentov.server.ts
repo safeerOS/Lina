@@ -31,7 +31,7 @@ import {
   cisto,
   jeOrodjeZapisa,
   korakAgentoveDatoteke,
-  predogledVnosa,
+  NAJVEC_PREDOGLED, predogledVnosa,
   predogledZaDnevnik,
   razvrstiDejanje,
   vrsticaDnevnika,
@@ -423,8 +423,11 @@ export function zastaviVprasanjeVLini(root0: string, naloga: string, orodje0: st
   }
   let razresi!: (o: OdgovorVLini) => void;
   const odgovor = new Promise<OdgovorVLini>((r) => (razresi = r));
-  const { predogled, odrezano } = predogledVnosa(vnos);
-  const { nevarno, razlogi, agentovaPredKoraki } = zIzvorom(t, orodje, vnos, razvrstiDejanje(orodje, vnos, t.mapa));
+  // Linino vprašanje ni dejanje: pokaže se besedilo vprašanja, brez razvrstitve tveganja
+  const jeVprasanje = orodje === "vprasaj_lastnika" && typeof vnos.vprasanje === "string";
+  const surovo = jeVprasanje ? cisto(vnos.vprasanje as string, NAJVEC_PREDOGLED) : "";
+  const { predogled, odrezano } = jeVprasanje ? { predogled: surovo, odrezano: surovo !== vnos.vprasanje } : predogledVnosa(vnos);
+  const { nevarno, razlogi, agentovaPredKoraki }: ReturnType<typeof zIzvorom> = jeVprasanje ? { nevarno: false, razlogi: [] } : zIzvorom(t, orodje, vnos, razvrstiDejanje(orodje, vnos, t.mapa));
   const zdaj = Date.now();
   const v: Vprasanje = {
     id, naloga, orodje, predogled, odrezano, razlogi, nevarno, ...(agentovaPredKoraki === undefined ? {} : { agentovaPredKoraki }), cas: new Date(zdaj).toISOString(), rok: new Date(zdaj + rokMs).toISOString(),
