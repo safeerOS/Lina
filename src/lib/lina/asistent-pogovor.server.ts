@@ -458,6 +458,8 @@ async function zazeniOrkestratorIzPogovora(
   root: string,
   cilj: string,
   en: boolean,
+  // cilj so lastnikove besede (ne oznaka, ki jo je napisal model): ukaz je dovoljenje za varne korake te naloge
+  lastnikovUkaz = false,
 ): Promise<{ ok: true; id: string | null; projektId: string; sporocilo: string } | { ok: false; sporocilo: string }> {
   try {
     const [{ pripraviHitriZagon }, { odpriProjekt, zazeniProjekt }] = await Promise.all([
@@ -488,7 +490,8 @@ async function zazeniOrkestratorIzPogovora(
           : `Pripravila sem projekt ${projekt.id}${zagon.delovnaMapa ? ` v mapi ${zagon.delovnaMapa}` : ""}. Narejeno pomeni:\n${merila}\nNe bom: ${neBom}.\nV zavihku Računalnik pritisnite »Potrdi listino«, da začnem (merila lahko tam prej popravite).`,
       };
     }
-    const { naloga: s } = await zazeniProjekt(root, projekt.id, { vPogovor: true });
+    // lastnik 11. 12. 2026: kdor naroči mapo ali datoteko, je ustvarjanje s tem dovolil; tvegani koraki še vedno vprašajo
+    const { naloga: s } = await zazeniProjekt(root, projekt.id, { vPogovor: true, ...(lastnikovUkaz ? { odobrenNacrt: true } : {}) });
     const mapaOpomba = zagon.delovnaMapa
       ? (en ? ` Workspace ready: ${zagon.delovnaMapa}.` : ` Delovna mapa pripravljena: ${zagon.delovnaMapa}.`)
       : "";
@@ -1009,7 +1012,7 @@ export async function asistentPogovor(
     jeNeposrednoDeloVOrkestratorju(polnoBesedilo) || razvrstiNamero(polnoBesedilo, { cakaPotrditev: false }) === "delo";
   if (!lastnikZahtevaZunanjegaAgenta(polnoBesedilo) && !jeKoledarskaNamera(polnoBesedilo) && jeDeloNamera) {
     const en = (await razresiJezikUporabnika(root)) === "en";
-    const izid = await zazeniOrkestratorIzPogovora(root, polnoBesedilo, en);
+    const izid = await zazeniOrkestratorIzPogovora(root, polnoBesedilo, en, true);
     if (!izid.ok || izid.id !== null) return zakljuci(izid.sporocilo);
     // obstoječa mapa: listina čaka; lastnik jo lahko potrdi kar tu (»da«) - enkrat za cel načrt, nato Lina dela sama
     const vabilo = en ? `\nOr just reply "yes" here to confirm the charter.` : `\nAli pa kar tu odgovorite »da«.`;
@@ -1337,7 +1340,7 @@ export async function asistentPogovor(
     !lastnikZahtevaZunanjegaAgenta(novo) &&
     jeHalucinacijaIzvedbe(obdelanSurovo, novo)
   ) {
-    const izidVarovalke = await zazeniOrkestratorIzPogovora(root, novo, jezik === "en");
+    const izidVarovalke = await zazeniOrkestratorIzPogovora(root, novo, jezik === "en", true);
     const ociscenoBrezHalucinacije = brezTrditevOPosiljanju(obdelanSurovo, (st) => trdiPrvaOseba(st) || jeHalucinacijaIzvedbe(st, novo));
     obdelanSurovo = ociscenoBrezHalucinacije
       ? `${ociscenoBrezHalucinacije}\n\n(${izidVarovalke.sporocilo})`.trim()
