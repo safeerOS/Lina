@@ -1670,7 +1670,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           ? zMerilcem(osnovaVhoda, vrsticaMerilca({ korak: s.koraki, znakovKonteksta: JSON.stringify(osnovaVhoda).length, vhod: s.poraba.vhod, izhod: s.poraba.izhod, casMs: s.casMs }, proracunKroga(s.proracun, s.krogi ?? 0, brezStropa)))
           : osnovaVhoda;
         // svetovalca ponudimo modelu samo, kadar ga je lastnik izbral
-        const svetovalec = (await stanjeSvetovalca(root)).izbran;
+        const svetovalec = (await stanjeSvetovalca(root)).izbrani.length > 0;
         const zaModel = svetovalec ? definicije : definicije.filter((d) => d.ime !== IME_ORODJA_SVETOVALCA);
         const r = await km(vhodZaModel, zaModel, { system: svetovalec ? NAVODILO_ORKESTRATORJA + NAVODILO_SVETOVALCA : NAVODILO_ORKESTRATORJA, signal: ac.signal, predpomniPredpono: true });
         s.casMs += Math.max(0, zdaj() - t0);

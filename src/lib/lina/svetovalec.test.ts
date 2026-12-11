@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { izberiSvetovalca, stanjeSvetovalca, vprasajSvetovalca, type Zagon } from "./svetovalec.server.ts";
+import { izberiSvetovalce, stanjeSvetovalca, vprasajSvetovalca, type Zagon } from "./svetovalec.server.ts";
 
 test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi, brez ključev, in zapiše se", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lina-sv-"));
@@ -15,12 +15,12 @@ test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi
     await writeFile(path.join(bin, "claude"), "", { mode: 0o755 });
     let klic: { ukaz: string; args: string[]; env: NodeJS.ProcessEnv } | null = null;
     const zagon: Zagon = async (ukaz, args, _cwd, env) => ((klic = { ukaz, args, env }), "nasvet");
-    await izberiSvetovalca("claude", dir);
-    assert.deepEqual(await stanjeSvetovalca(dir), { naVoljo: [], izbran: null });
+    await izberiSvetovalce(["claude"], dir);
+    assert.deepEqual(await stanjeSvetovalca(dir), { naVoljo: [], izbrani: [] });
     assert.equal((await vprasajSvetovalca("Kako?", dir, zagon)).ok, false);
     assert.equal(klic, null);
     await writeFile(path.join(dir, "svetovalec-narocnina"), "");
-    assert.equal((await stanjeSvetovalca(dir)).izbran, "claude");
+    assert.equal((await stanjeSvetovalca(dir)).izbrani.join(), "claude");
     assert.deepEqual(await vprasajSvetovalca("Kako?", dir, zagon), { ok: true, nasvet: "nasvet", kdo: "claude" });
     assert.equal(klic!.env.ANTHROPIC_API_KEY, undefined);
     assert.ok(klic!.args.includes("--strict-mcp-config") && klic!.args.includes("--safe-mode") && klic!.args.at(-2) === "--");
@@ -28,12 +28,18 @@ test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi
     await writeFile(path.join(bin, "grok"), "", { mode: 0o755 });
     assert.ok(!(await stanjeSvetovalca(dir)).naVoljo.includes("grok"));
     await writeFile(path.join(bin, "bwrap"), "", { mode: 0o755 });
-    await izberiSvetovalca("grok", dir);
+    await izberiSvetovalce(["grok"], dir);
     assert.equal((await vprasajSvetovalca("Kako?", dir, zagon)).ok, true);
     assert.equal(klic!.ukaz, path.join(bin, "bwrap"));
     assert.equal(klic!.args[klic!.args.indexOf("--tmpfs") + 1], homedir());
     assert.match(await readFile(path.join(dir, "svetovanja.jsonl"), "utf8"), /"kdo":"claude","vprasanje":"Kako\?"/);
     assert.match(await readFile(path.join(dir, "svetovanja.jsonl"), "utf8"), /"kdo":"grok"/);
+    // posvet: vsak odgovori, nato prvi iz vseh odgovorov naredi enega
+    await izberiSvetovalce(["claude", "grok"], dir);
+    const vprasanja: string[] = [];
+    const posvet: Zagon = async (_u, args) => (vprasanja.push(args.join(" ")), `odgovor ${vprasanja.length}`);
+    assert.deepEqual(await vprasajSvetovalca("Kako?", dir, posvet), { ok: true, nasvet: "odgovor 3", kdo: "claude, grok" });
+    assert.match(vprasanja[2]!, /--- claude:[\s\S]*--- grok:/);
   } finally {
     process.env.PATH = prej;
     delete process.env.ANTHROPIC_API_KEY;

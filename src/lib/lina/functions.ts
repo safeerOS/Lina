@@ -2819,13 +2819,22 @@ export const svetovalecFn = createServerFn({ method: "GET" }).handler(async () =
   return svetovalecLastnik(await sessionToken());
 });
 
-export const izberiSvetovalcaFn = createServerFn({ method: "POST" })
-  .validator((data: { agent?: unknown }) => data)
+export const izberiSvetovalceFn = createServerFn({ method: "POST" })
+  .validator((data: { agenti?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
     const { svetovalecLastnik } = await import("./svetovalec.server.ts");
-    return svetovalecLastnik(await sessionToken(), { agent: data?.agent });
+    return svetovalecLastnik(await sessionToken(), { agenti: data?.agenti });
+  });
+
+export const preizkusiSvetovalcaFn = createServerFn({ method: "POST" })
+  .validator((data: { agent?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { preizkusiSvetovalcaLastnik } = await import("./svetovalec.server.ts");
+    return preizkusiSvetovalcaLastnik(data?.agent, await sessionToken());
   });
 
 // ---- NALOGA-77: lokalni mozgani in »Samo moje naprave« ----------------------------------------------------------------------
