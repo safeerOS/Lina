@@ -177,6 +177,6 @@ describe("npm test je prenosen (Windows)", () => {
     assert.doesNotMatch(paket.scripts.test, /^\s*[A-Z_]+=/, paket.scripts.test);
     assert.doesNotMatch(paket.scripts.test, /\*/, "brez glob razsiritve lupine");
     const zagon = readFileSync(new URL("../../../scripts/test.mjs", import.meta.url), "utf8");
-    assert.match(zagon, /env: \{ \.\.\.process\.env, LINA_PODROBNI_POTEK: "1" \}/);
+    assert.match(zagon, /env: \{ \.\.\.process\.env, TZ: "Europe/Ljubljana", LINA_PODROBNI_POTEK: "1" \}/);
   });
 });
