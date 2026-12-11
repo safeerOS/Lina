@@ -472,7 +472,7 @@ async function zazeniOrkestratorIzPogovora(
       : cilj;
     // NALOGA-100a: v sveži, samo za to nalogo ustvarjeni mapi Lina dela sama (listina se podpiše takoj). V obstoječi mapi
     // lastnik najprej na kartici vidi listino (merila, česa Lina ne bo naredila) in jo potrdi.
-    const samaZacne = zagon.samodejnoUstvarjena && lastnikovUkaz;
+    const samaZacne = zagon.samodejnoUstvarjena;
     const projekt = await odpriProjekt(root, dopolnjenCilj, {
       jezik: en ? "en" : "sl",
       delovnaMapa: zagon.delovnaMapa,
