@@ -109,6 +109,17 @@ export async function preberiKopijo(root: string, pot: string, zgostitev: string
   return buf && sha(buf) === zgostitev ? buf : null;
 }
 
+/** Preizkus obnove: vsako kopijo prebere in primerja z zapisano zgostitvijo (samo branje). */
+export async function preveriKopije(root: string): Promise<{ vse: number; pokvarjene: string[] }> {
+  const vsi = await beri(root).catch(() => []);
+  const pokvarjene: string[] = [];
+  for (const e of vsi) {
+    const buf = await readFile(potKopije(root, e.id)).catch(() => null);
+    if (!buf || sha(buf) !== e.sha256) pokvarjene.push(e.pot);
+  }
+  return { vse: vsi.length, pokvarjene };
+}
+
 type IzidKopije = { ok: true; id: string | null } | { ok: false; napaka: string };
 
 async function kopiraj(root: string, pot0: string, vir: string, zdaj: number): Promise<IzidKopije> {

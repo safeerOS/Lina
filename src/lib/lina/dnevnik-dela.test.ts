@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { setupOwner } from "./auth.server.ts";
+import { kopijaPredPrepisom } from "./kopije-prepisov.server.ts";
+import { OZNAKA_NEPREVERJENO } from "./orkestrator.ts";
 import { dnevnikDela, zabeleziDelo } from "./dnevnik-dela.server.ts";
 
 test("dnevnik dela: spremembe iz klicev, skrivnost zakrita, besedilo po nezaupanem se ne prepiše, samo lastnik", async () => {
@@ -30,6 +32,18 @@ test("dnevnik dela: spremembe iz klicev, skrivnost zakrita, besedilo po nezaupan
     assert.match(prvi!.spremembe.join(), /zapisi_datoteko .*a\.txt/);
     assert.doesNotMatch(prvi!.cilj, /AAAAAAAAAA|PROJEKT|delovna mapa/);
     await assert.rejects(dnevnikDela(null, dir));
+
+    await zabeleziDelo(dir, { ...(s as object), id: "o-3", odgovor: `A. ${OZNAKA_NEPREVERJENO} B. ${OZNAKA_NEPREVERJENO}` } as never, () => "pisanje" as never);
+    const datoteka = path.join(dir, "vir.txt");
+    await writeFile(datoteka, "staro", "utf8");
+    const k = await kopijaPredPrepisom(dir, datoteka, "preizkus");
+    assert.ok(k.ok && k.id);
+    const prej = await dnevnikDela(zeton, dir);
+    assert.equal(prej.zapisi[0]!.nepreverjene, 2);
+    assert.deepEqual(prej.kopije, { vse: 1, pokvarjene: [] });
+    assert.equal(typeof prej.racunalnik.obremenitev, "number");
+    await writeFile(path.join(dir, "kopije-prepisov", `${k.id}.kopija`), "pokvarjeno", "utf8");
+    assert.equal((await dnevnikDela(zeton, dir)).kopije.pokvarjene.length, 1);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

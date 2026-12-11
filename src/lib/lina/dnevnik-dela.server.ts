@@ -1,8 +1,11 @@
-import { appendFile, readFile } from "node:fs/promises";
+import { appendFile, readFile, statfs } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { zakrijSkrivnosti } from "./cilj-naloge.ts";
 import { dejanjaNaloge } from "./dnevnik-dejanj.ts";
+import { preveriKopije } from "./kopije-prepisov.server.ts";
+import { OZNAKA_NEPREVERJENO } from "./orkestrator.ts";
 import { resolveDataDir } from "./store.server.ts";
 
 /**
@@ -10,7 +13,7 @@ import { resolveDataDir } from "./store.server.ts";
  * je ostalo. V mapi podatkov Line, ne v ~/Lina-naloge (tja pišejo naloge). Zapis ostane tudi po izbrisu naloge.
  */
 const DATOTEKA = "dnevnik-dela.jsonl";
-export type ZapisDela = { cas: string; id: string; cilj: string; faza: string; razlog: string | null; spremembe: string[]; porocilo: string | null };
+export type ZapisDela = { cas: string; id: string; cilj: string; faza: string; razlog: string | null; spremembe: string[]; porocilo: string | null; nepreverjene?: number };
 
 const skrajsaj = (b: string, n: number) => zakrijSkrivnosti(b).replace(/\s+/g, " ").trim().slice(0, n);
 
@@ -29,6 +32,8 @@ export async function zabeleziDelo(
     faza: s.faza,
     razlog: s.razlog ?? null,
     spremembe: spremembe.slice(0, 20),
+    // štejemo v celem odgovoru, pred skrajšanjem
+    nepreverjene: (s.odgovor ?? "").split(OZNAKA_NEPREVERJENO).length - 1,
     // po branju nezaupane vsebine besedila modela ne prepisujemo
     porocilo: s.okuzeno || !s.odgovor ? null : skrajsaj(s.odgovor, 500),
   };
@@ -54,5 +59,16 @@ export async function dnevnikDela(token: string | null, dir?: string, zdaj = Dat
   }
   const zadnji = [...poId.values()];
   const teden = zadnji.filter((z) => zdaj - Date.parse(z.cas) < 7 * 86_400_000);
-  return { zapisi: zadnji.slice(-30).reverse(), teden: { vse: teden.length, uspele: teden.filter((z) => z.faza === "koncano").length } };
+  const disk = await statfs(root).catch(() => null);
+  const gb = (b: number) => Math.round(b / 1e9);
+  return {
+    zapisi: zadnji.slice(-30).reverse(),
+    teden: { vse: teden.length, uspele: teden.filter((z) => z.faza === "koncano").length },
+    racunalnik: {
+      diskProsto: disk ? gb(disk.bavail * disk.bsize) : null,
+      pomnilnikProsto: gb(os.freemem()),
+      obremenitev: Math.round((os.loadavg()[0]! / Math.max(1, os.cpus().length)) * 100),
+    },
+    kopije: await preveriKopije(root),
+  };
 }
