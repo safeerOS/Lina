@@ -9,7 +9,7 @@ import { datumInUra } from "@/lib/lina/ui-videz.ts";
 import { Ikona } from "./domov.tsx";
 import { sl2, t2, type Beseda2 } from "./besedila.ts";
 import { oznakaOrodja } from "./oznake-orodij.ts";
-import { ProjektBlok, ProjektKartica } from "./projekt-kartica.tsx";
+import { GumbIzbrisiSejo, ProjektBlok, ProjektKartica } from "./projekt-kartica.tsx";
 import { CakaTebe, MapaNaloge, PopravekSeje } from "./seje.tsx";
 import { nadaljevanjeSeje, naslovProjekta, odlocitevSeje, sejaPoId } from "@/lib/lina/seje.ts";
 import type { DejanjeAgenta, SkupinaDejanja } from "@/lib/lina/dnevnik-dejanj.ts";
@@ -455,7 +455,9 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
             {ukazi && (n.faza === "napaka" || n.faza === "ustavljeno") ? (
               <button type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => void onUkaz({ vrsta: "ponovi", id: n.id })}>{t2("orkPoskusiZnova")}</button>
             ) : null}
-            <button type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => void onUkaz({ vrsta: "izbrisi", id: n.id })}>{t("orkIzbrisi")}</button>
+            {projekt && !n.nepreverjeno
+              ? <GumbIzbrisiSejo projekt={projekt.id} zaposlen={zaposlen} onUkaz={onUkaz} />
+              : <button type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => void onUkaz({ vrsta: "izbrisi", id: n.id })}>{t("orkIzbrisi")}</button>}
           </>
         )}
       </div>

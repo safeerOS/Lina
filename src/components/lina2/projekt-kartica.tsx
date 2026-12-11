@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { t } from "@/lib/lina/besedila.ts";
 import { NAJVEC_SAMODEJNIH_NADALJEVANJ } from "@/lib/lina/samopopravilo.ts";
 import type { JavniProjekt } from "@/lib/lina/projekt.server.ts";
 import type { Preverjanje } from "@/lib/lina/projekt.ts";
@@ -130,6 +131,14 @@ export function ProjektBlok({ p, zaposlen, onUkaz, brezOdlocitve = false }: { p:
 
 /** Samostojna kartica projekta brez žive naloge: listina čaka potrditev ali pa je delo zastalo. */
 /** `brezOdlocitve`: v pogledu seje so Potrdi, Zavrni in Nadaljuj v okvirju »Čaka tebe« nad kartico (ena odločitev na enem mestu). */
+export function GumbIzbrisiSejo({ projekt, zaposlen, onUkaz }: { projekt: string; zaposlen: boolean; onUkaz: Ukaz }) {
+  return (
+    <button type="button" disabled={zaposlen} className="lina-gumb-majhen" onClick={() => { if (window.confirm(t2("sejeIzbrisiVprasanje"))) void onUkaz({ vrsta: "projekt-izbrisi", projekt }); }}>
+      {t("orkIzbrisi")}
+    </button>
+  );
+}
+
 export function ProjektKartica({ p, zaposlen, onUkaz, brezOdlocitve = false }: { p: JavniProjekt; zaposlen: boolean; onUkaz: Ukaz; brezOdlocitve?: boolean }) {
   const [vrsta, setVrsta] = useState("datoteka");
   const [pot, setPot] = useState("");
@@ -192,6 +201,7 @@ export function ProjektKartica({ p, zaposlen, onUkaz, brezOdlocitve = false }: {
       ) : (
         <ProjektBlok p={p} zaposlen={zaposlen} onUkaz={onUkaz} brezOdlocitve={brezOdlocitve} />
       )}
+      <div className="mt-2"><GumbIzbrisiSejo projekt={p.id} zaposlen={zaposlen} onUkaz={onUkaz} /></div>
     </li>
   );
 }

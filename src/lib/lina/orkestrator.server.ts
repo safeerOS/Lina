@@ -2399,7 +2399,13 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
     const pr = await import("./projekt.server.ts");
     try {
       await pr.vVrstiProjekta(pid, async () => {
-        if (u.vrsta === "projekt-merila") await pr.nastaviMerila(root, pid, u.merila);
+        if (u.vrsta === "projekt-izbrisi") {
+          // lastnik 11. 12. 2026: stare seje ni bilo mogoče izbrisati (brisala se je samo naloga, projekt je ostal na seznamu)
+          const njegove = (await o.seznam()).filter((x) => x.projekt === pid && !x.nepreverjeno);
+          if (njegove.some((x) => !KONCNE_FAZE.includes(x.faza))) throw new OrkestratorNapaka("faza");
+          for (const x of njegove) await o.izbrisi(x.id);
+          await pr.arhivirajProjekt(root, pid);
+        } else if (u.vrsta === "projekt-merila") await pr.nastaviMerila(root, pid, u.merila);
         else if (u.vrsta === "projekt-zavrni") await pr.zavrniListino(root, pid);
         else if (u.vrsta === "projekt-potrdi" || u.vrsta === "projekt-nadaljuj" || u.vrsta === "projekt-popravek") {
           if (await ustavljenoVse(root)) throw new OrkestratorNapaka("izklopljeno");

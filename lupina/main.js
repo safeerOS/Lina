@@ -55,15 +55,26 @@ if (!app.requestSingleInstanceLock({ koncaj: process.env.LINA_KONCAJ_ZETON || ""
   });
 }
 
-function prostaVrata() {
+// Stalna vrata (lastnik 11. 12. 2026: po vsakem zagonu so bili klici spet nepregledani): naključna vrata pomenijo nov izvor
+// strani, zato brskalniški spomin (pregledani klici, tema, jezik) vsakič začne prazen. Zasedena vrata: druga, naključna.
+function prostaVrata(zelena = 0) {
   return new Promise((resolve, reject) => {
     const s = net.createServer();
-    s.once("error", reject);
-    s.listen(0, "127.0.0.1", () => {
+    s.once("error", (e) => (zelena ? resolve(prostaVrata(0)) : reject(e)));
+    s.listen(zelena, "127.0.0.1", () => {
       const { port } = s.address();
       s.close(() => resolve(port));
     });
   });
+}
+
+async function stalnaVrata(mapa) {
+  const datoteka = path.join(mapa, "vrata.txt");
+  let shranjena = 0;
+  try { shranjena = Number(fs.readFileSync(datoteka, "utf8")); } catch { /* prvi zagon */ }
+  const vrata = await prostaVrata(Number.isInteger(shranjena) && shranjena > 1023 && shranjena < 65536 ? shranjena : 0);
+  try { fs.writeFileSync(datoteka, String(vrata), { mode: 0o600 }); } catch { /* brez zapisa: naključna vrata kot prej */ }
+  return vrata;
 }
 
 function pocakajStreznik(vrata, rok = 30000) {
@@ -80,7 +91,7 @@ function pocakajStreznik(vrata, rok = 30000) {
 }
 
 async function zazeniStreznik() {
-  const vrata = await prostaVrata();
+  const vrata = await stalnaVrata(app.getPath("userData"));
   const podatki = mapaPodatkov(process.platform, process.env, app.getPath("userData"));
   fs.mkdirSync(podatki, { recursive: true, mode: 0o700 });
   mapaPodatkovLupine = podatki;
