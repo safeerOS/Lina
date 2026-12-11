@@ -78,3 +78,21 @@ test("lokalni klic brez razkritja umetne inteligence se ne začne", async () => 
   assert.equal(d.zacetkov, 0);
   assert.deepEqual(d.povedano, []);
 });
+
+test("tajnica s stikalom: vprašanje klicatelja razume in iz znanja odgovori svetovalec, brez ključev ponudnikov", { skip: process.platform !== "linux" }, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-tajnica-razum-"));
+  const PATH = process.env.PATH;
+  t.after(() => { process.env.PATH = PATH; return rm(dir, { recursive: true, force: true }); });
+  const odgovor = JSON.stringify({ namen: "vprasanje", odgovor: "Odprti smo od ponedeljka do petka od osmih do šestnajstih." });
+  await writeFile(path.join(dir, "claude"), `#!/bin/sh\nif { echo "$@"; cat; } | grep -q "Klicatelj:"; then echo '${odgovor}'; fi\n`, { mode: 0o755 });
+  process.env.PATH = `${dir}:${PATH}`;
+  await writeFile(path.join(dir, "svetovalec-narocnina"), "");
+  await izberiSvetovalce(["claude"], dir, true);
+  const { loadLine, recordCaller, zacniKlicLive } = await import("./service.server.ts");
+  const line = await loadLine(dir);
+  line.catalog.znanje = "Delovni čas: od ponedeljka do petka od osmih do šestnajstih.";
+  await writeFile(path.join(dir, "line.json"), JSON.stringify(line));
+  await zacniKlicLive({ callSid: "razum1", from: "+38640111222", pozdrav: "Dober dan." }, dir);
+  const r = await recordCaller({ callSid: "razum1", from: "+38640111222", text: "Dober dan, kdaj ste odprti?" }, dir);
+  assert.match(r.reply, /od osmih do šestnajstih/);
+});

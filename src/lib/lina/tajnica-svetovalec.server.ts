@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { navodiloZSlogom } from "./llm.server.ts";
+import type { ModelRazumevanja } from "./razumevanje.server.ts";
 import type { ModelOsnutka } from "./service.server.ts";
 import { readJsonFile, resolveDataDir } from "./store.server.ts";
 import { klic, stanjeSvetovalca, zaTajnico, type Zagon } from "./svetovalec.server.ts";
@@ -11,11 +12,26 @@ const ROK_MS = 9_000;
  * Nima orodij; samo Claude (edini s preverjeno izklopljenimi orodji), ker v dejstvu lahko nastopajo besede klicatelja.
  * Ob napaki, roku ali sumljivem odgovoru vrne dejstvo, torej stalno besedilo kode.
  */
+async function smeSvetovalec(root: string): Promise<boolean> {
+  if (!(await zaTajnico(root)) || !(await stanjeSvetovalca(root)).izbrani.includes("claude")) return false;
+  const { samoMojeNaprave } = await import("./moje-naprave.server.ts");
+  return !(await samoMojeNaprave(root).catch(() => true));
+}
+
+/**
+ * Isti svetovalec kot razumevanje klicateljevega izreka (namen in odgovor iz znanja): brez orodij; izhod razčleni in preveri koda
+ * (razberiRazumevanje, preveriOdgovorZnanja), kot pri vsakem drugem ponudniku. null = pravila kode.
+ */
+export async function razumevanjeTajnice(dir?: string, zagon?: Zagon): Promise<ModelRazumevanja | undefined> {
+  const root = resolveDataDir(dir);
+  if (!(await smeSvetovalec(root))) return undefined;
+  return (navodilo, vhod) =>
+    klic("claude", `${navodilo}\n\n${vhod}`, zagon, { signal: AbortSignal.timeout(ROK_MS), najvec: 900 }).then((x) => x.trim() || null, () => null);
+}
+
 export async function modelTajnice(dir?: string, zagon?: Zagon): Promise<ModelOsnutka | undefined> {
   const root = resolveDataDir(dir);
-  if (!(await zaTajnico(root)) || !(await stanjeSvetovalca(root)).izbrani.includes("claude")) return undefined;
-  const { samoMojeNaprave } = await import("./moje-naprave.server.ts");
-  if (await samoMojeNaprave(root).catch(() => true)) return undefined;
+  if (!(await smeSvetovalec(root))) return undefined;
   const lastnik = await readJsonFile<{ slog?: string; navodila?: string }>(root, "pravila.json").catch(() => null);
   const navodilo = navodiloZSlogom(lastnik?.slog, lastnik?.navodila);
   return async (facts, signal) => {

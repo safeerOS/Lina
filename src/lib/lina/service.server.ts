@@ -279,7 +279,9 @@ export async function recordCaller(
   // Klic s telefona (naloga 17) je koncan zapis: odlozi ali replika (talk, phoneTurn) ne sme v calls.json narediti klica z njegovim id-jem.
   if (sid.startsWith(PREDPONA_KLICA_TELEFONA)) throw new Error(t("klicTelefonaSamoBranje"));
   const kljuc = `${root}\n${moznosti.vaja ? "vaja\n" : ""}${sid}`;
-  model ??= await (await import("./tajnica-svetovalec.server.ts")).modelTajnice(root).catch(() => undefined);
+  const tajnica = await import("./tajnica-svetovalec.server.ts");
+  model ??= await tajnica.modelTajnice(root).catch(() => undefined);
+  if (!moznosti.razumevanje) moznosti = { ...moznosti, razumevanje: await tajnica.razumevanjeTajnice(root).catch(() => undefined) };
   return vVrsti(vrsteSida, kljuc, async () => {
     // Merjenje po stopnjah: ce webhook ze ima zbiralnik (podpis, TTS), ga deli; sicer ima ta obrat svojega.
     const izid = await vZbiralniku(trenutniZbiralnik() ?? new Zbiralnik(), () => obratKlica(input, root, model, moznosti));
@@ -1588,7 +1590,8 @@ async function obratKlica(
   // besedilo sestavi koda iz kataloga. Brez modela, ob napaki ali po roku velja pravilo kode kot doslej.
   const stBesed = text.split(/\s+/).filter(Boolean).length;
   const golaPotrditev = cakaPotrditev && odgovorNaPotrditev(text) !== null && stBesed <= 3;
-  if (stBesed >= 2 && !cakaIme && !slovo && !cena && !golaPotrditev && caka !== "telefon" && caka !== "eposta" && caka !== "ime") {
+  // vprašanje namesto imena (»kdaj ste odprti?« takoj po pozdravu) dobi odgovor, ne le ponovnega vprašanja po imenu
+  if (stBesed >= 2 && (vprasanje || (!cakaIme && caka !== "ime")) && !slovo && !cena && !golaPotrditev && caka !== "telefon" && caka !== "eposta") {
     const razumevanjeTece = merjeno("razumevanje", () => razumiIzrek(text, call.zadnjaLina ?? "", line.catalog, { dir: root, model: moznosti.razumevanje }));
     // Vzporedna parafraza (hedge) samo za vprasanje, ki bi ga pozneje res poslali modelu: ne cena, ne tema lastnika,
     // ne dobesedni odgovor iz kataloga, ne neznano. Vhod (jedro.facts) je isti kot pri poznejsem zaporednem klicu.
