@@ -97,17 +97,21 @@ test("tajnica s stikalom: vprašanje klicatelja razume in iz znanja odgovori sve
   assert.match(r.reply, /od osmih do šestnajstih/);
 });
 
-test("osebna tajnica: svetovalec ne prevzame razumevanja (rok 1,5 s ga ne zmore)", async (t) => {
-  const dir = await mkdtemp(path.join(tmpdir(), "lina-tajnica-osebna-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  await writeFile(path.join(dir, "svetovalec-narocnina"), "");
-  await izberiSvetovalce(["claude"], dir, true);
-  const { razumevanjeTajnice } = await import("./tajnica-svetovalec.server.ts");
-  const { loadPravila, DEFAULT_PRAVILA } = await import("./pravila.server.ts").then(async (m) => ({ loadPravila: m.loadPravila, DEFAULT_PRAVILA: await m.loadPravila(dir) }));
-  await writeFile(path.join(dir, "pravila.json"), JSON.stringify({ ...DEFAULT_PRAVILA, nacinKlica: "osebna" }));
-  const { jeOsebna } = await import("./povzetek.ts");
-  assert.equal(jeOsebna(await loadPravila(dir)), true, "preizkus mora res biti v osebnem načinu");
-  assert.equal(await razumevanjeTajnice(dir), undefined);
+test("osebna tajnica: svetovalec razume z daljšim rokom (1,5 s mu ni dovolj)", async (t) => {
+  const { razumiOsebniIzrek } = await import("./osebna-razumevanje.server.ts");
+  let klican = 0;
+  const pocasen = Object.assign(async () => { klican++; await new Promise((r) => setTimeout(r, 2_000)); return JSON.stringify({ vrsta: "pozdrav", sporocilo: "", ime: "", vprasanje: null, odgovor: null }); }, { rokMs: 9_000 });
+  const r = await razumiOsebniIzrek("Zdravo, tukaj Ana.", "Dober dan.", { model: pocasen });
+  assert.equal(klican, 1);
+  assert.equal(r?.vrsta, "pozdrav");
+});
+
+test("ko svetovalec odpove, razumevanje prevzame nastavljeni ponudnik", async () => {
+  const { svetovalecAliPonudnik } = await import("./razumevanje.server.ts");
+  const ponudnik = async () => "od ponudnika";
+  const pokvarjen = Object.assign(async () => null, { rokMs: 9_000 });
+  assert.equal(await svetovalecAliPonudnik(pokvarjen, "n", "v", ponudnik), "od ponudnika");
+  assert.equal(await svetovalecAliPonudnik(async () => null, "n", "v", ponudnik), null);
 });
 
 test("vprašanje namesto imena: naslednji izrek ni več obravnavan kot ime", { skip: process.platform !== "linux" }, async (t) => {

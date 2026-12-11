@@ -265,7 +265,11 @@ export async function razumiOsebniIzrek(
   const rok = moznosti.rokMs ?? ROK_OSEBNEGA_RAZUMEVANJA_MS;
   if (moznosti.poskusi) return prviVeljavni(moznosti.poskusi, rok, izrek, dejstva, 50);
   const stub = moznosti.model;
-  if (stub) return prviVeljavni([() => stub(NAVODILO_OSEBNEGA, vhod)], rok, izrek, dejstva);
+  if (stub) {
+    const izStuba = await prviVeljavni([() => stub(NAVODILO_OSEBNEGA, vhod)], stub.rokMs ?? rok, izrek, dejstva);
+    // vstavljen model je edini poskus; le svetovalec ob odpovedi prepusti nastavljenemu ponudniku
+    if (izStuba || !stub.rokMs) return izStuba;
+  }
   if (!llmOn()) return null;
   let brain: Awaited<ReturnType<typeof activeBrain>>;
   try {

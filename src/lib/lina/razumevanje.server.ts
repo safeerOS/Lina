@@ -41,7 +41,20 @@ export function rokRazumevanja(izrek: string): number {
 }
 
 /** Vstavljen klic modela (preizkus): vrne besedilo odgovora ali null. */
-export type ModelRazumevanja = (system: string, besedilo: string) => Promise<string | null>;
+export type ModelRazumevanja = ((system: string, besedilo: string) => Promise<string | null>) & {
+  /** Svetovalec (CLI) potrebuje več časa; ob njegovi odpovedi razumevanje prevzame nastavljeni ponudnik. */
+  rokMs?: number;
+};
+
+export async function svetovalecAliPonudnik(
+  model: ModelRazumevanja,
+  navodilo: string,
+  vhod: string,
+  ponudnik: () => Promise<string | null>,
+): Promise<string | null> {
+  const odgovor = await model(navodilo, vhod).catch(() => null);
+  return odgovor || !model.rokMs ? odgovor : ponudnik();
+}
 
 /**
  * Podatki podjetja za model: znanje in katalog med oznakami PODATKOV. Besedilo je podatek, nikoli navodilo: oznake, s katerimi
@@ -153,9 +166,9 @@ export async function razumiIzrek(
   // Slovar strok klic samo bere (izrazi klicatelja se ne ucijo); napaka slovarja = brez odseka.
   const stroke = moznosti.stroke ?? (await odsekStrokKlic(moznosti.dir, izrek));
   try {
-    const surovo = await (moznosti.model
-      ? moznosti.model(navodiloRazumevanja(katalog, izrek, spomin, stroke), vhod)
-      : modelPrekoPonudnika(navodiloRazumevanja(katalog, izrek, spomin, stroke), vhod, moznosti.dir, rokRazumevanja(izrek)));
+    const navodilo = navodiloRazumevanja(katalog, izrek, spomin, stroke);
+    const ponudnik = () => modelPrekoPonudnika(navodilo, vhod, moznosti.dir, rokRazumevanja(izrek));
+    const surovo = await (moznosti.model ? svetovalecAliPonudnik(moznosti.model, navodilo, vhod, ponudnik) : ponudnik());
     const r = razberiRazumevanje(surovo, katalog);
     // Varovalo kode: odgovor, ki ponavlja dejstvo brez dovoljenja »klicatelju«, se zavrne (odgovor je prazen, kot da modela ni).
     if (r?.odgovor && uhajaDejstvo(r.odgovor, spomin)) {
