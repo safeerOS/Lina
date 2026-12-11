@@ -106,3 +106,21 @@ test("mapa iz ukaza: prepovedana podmapa zapre nadmapo; podmapa repozitorija ost
   await writeFile(path.join(dir, "claude-naloge.json"), JSON.stringify({ naloge: [], mape: [], prepovedane: [path.join(dom, "skrivna/noter")] }));
   assert.equal((await kopiraj("skrivna", "Iz mape skrivna naredi kopijo")).ok, false);
 });
+
+test("mapa iz ukaza: podobno ime in zanikan ukaz ne dobita dovoljenja", async (t) => {
+  const koren = await realpath(await mkdtemp(path.join(tmpdir(), "lina-ukaz5-")));
+  const dom = path.join(koren, "h");
+  const dir = path.join(koren, "d");
+  const prej = process.env.HOME;
+  process.env.HOME = dom;
+  t.after(async () => {
+    process.env.HOME = prej;
+    await rm(koren, { recursive: true, force: true, maxRetries: 5 });
+  });
+  for (const m of [dir, path.join(dom, "Delo"), path.join(dom, "Dokumenti")]) await mkdir(m, { recursive: true });
+  const nova = (cilj: string) => orkestrator(dir).nova({ cilj, tip: "programiranje", enojnaPotrditev: true, odobrenNacrt: true });
+  const n = await nova("Kopiraj ~/Delo+arhiv in mapo Dokumenti.stari");
+  assert.equal(await mapaIzUkaza(dir, n.id, "Delo"), null);
+  assert.equal(await mapaIzUkaza(dir, n.id, "Dokumenti"), null);
+  assert.equal(await mapaIzUkaza(dir, (await nova("Ne kopiraj mape Dokumenti")).id, "Dokumenti"), null);
+});
