@@ -11,6 +11,7 @@ import { activeBrain } from "../keys.server.ts";
 import { pravaOdvisnost } from "../live/vstop.server.ts";
 import { opozoriloPotrjeno } from "../opozorilo.server.ts";
 import { uvodKlica } from "../povzetek.ts";
+import { odlocitevLinije } from "../ure.ts";
 import { loadPravila } from "../pravila.server.ts";
 import { loadLine } from "../service.server.ts";
 import { resolveDataDir } from "../store.server.ts";
@@ -233,13 +234,23 @@ const NI_NA_VOLJO: Sprejem = { ok: false, status: 480, razlog: "Temporarily Unav
 const BREZ_OPOZORILA: Sprejem = { ok: false, status: 503, razlog: "Service Unavailable" };
 
 /**
+ * Nacin prevzema (vsi / neodgovorjeni / izven delovnega casa) kot pri Twiliu in telefonu. Pri SIP ni zvonjenja pri cloveku, zato je
+ * cakanje izpolnjeno (kot v live/telefon-zagon.server.ts). Privzeti nacin »neodgovorjeni« sprejme vsak klic kot doslej.
+ */
+export async function prevzemSip(root: string, zdaj: () => Date = () => new Date()): Promise<boolean> {
+  const [line, pravila] = await Promise.all([loadLine(root), loadPravila(root)]);
+  return odlocitevLinije({ nacin: pravila.prevzem, cakanjeSekund: pravila.cakanjeSekund, zvonjenjeSekund: pravila.cakanjeSekund, now: zdaj(), hours: line.catalog.company.hours }) === "lina";
+}
+
+/**
  * Sprejem klica SIP po istih pogojih kot pot Twilio Live (voice.server.ts): linija odprta, nacin podjetja (Live v osebnem
  * nacinu ni dovoljen), prijava Vertex, glas in pripravljen posnetek pozdrava z razkritjem UI; nato zasedenost linije.
  */
-export async function sprejemKlicaSip(root: string, callSid: string): Promise<Sprejem> {
+export async function sprejemKlicaSip(root: string, callSid: string, zdaj: () => Date = () => new Date()): Promise<Sprejem> {
   const [line, pravila, brain] = await Promise.all([loadLine(root), loadPravila(root), activeBrain(root)]);
   if (!line.open) return NI_NA_VOLJO;
   if (pravila.nacinKlica === "osebna") return NI_NA_VOLJO;
+  if (!(await prevzemSip(root, zdaj))) return NI_NA_VOLJO;
   if (brain?.provider !== "vertex" || !brain.project) return NI_NA_VOLJO;
   if (!(await glasNaVoljo(root))) return NI_NA_VOLJO;
   if ((await pripravljeniKljuci(uvodKlica(pravila, line.catalog.company.name), root)) === null) return NI_NA_VOLJO;

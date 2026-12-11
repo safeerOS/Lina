@@ -131,14 +131,20 @@ function danVRazponu(day: number, start: number, end: number): boolean {
 /**
  * Zacetek ure je znotraj, konec ure je ze zunaj.
  * Primer: 8.00 je delovni cas, 16.00 ni vec.
- * Ista lokalna polja datuma na Linuxu in Windows.
+ * Dan in minuta sta vedno v Europe/Ljubljana (kot urnik.ts), ne v casovnem pasu procesa.
  */
+export function danInMinutaLjubljana(now: Date): { dan: number; minuta: number } {
+  const deli = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Ljubljana", hourCycle: "h23", hour: "numeric", minute: "numeric", weekday: "short" }).formatToParts(now);
+  const vz = (tip: string) => deli.find((d) => d.type === tip)?.value ?? "";
+  return { dan: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(vz("weekday")), minuta: (Number(vz("hour")) % 24) * 60 + Number(vz("minute")) };
+}
+
 export function znotrajDelovnika(now: Date, hours: string): boolean {
   const parsed = razberiRazpone(hours);
   if (parsed.length === 0) return false;
-  const minute = now.getHours() * 60 + now.getMinutes();
+  const { dan, minuta: minute } = danInMinutaLjubljana(now);
   return parsed.some((razpon) => {
-    if (!danVRazponu(now.getDay(), razpon.startDay, razpon.endDay)) return false;
+    if (!danVRazponu(dan, razpon.startDay, razpon.endDay)) return false;
     return minute >= razpon.startMin && minute < razpon.endMin;
   });
 }

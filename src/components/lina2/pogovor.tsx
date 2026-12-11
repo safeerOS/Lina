@@ -368,7 +368,8 @@ export function AsistentPanel({
     setMejaPorabe(false);
     setNamig("");
     const oznaka = zPriponkami.length ? `📎 ${zPriponkami.map((p) => p.datoteka.name).join(", ")}` : "";
-    setSporocila((prej) => [...prej, { vloga: "lastnik", besedilo: [novo, oznaka].filter(Boolean).join("\n"), cas: new Date().toISOString() }]);
+    const casPoslano = new Date().toISOString();
+    setSporocila((prej) => [...prej, { vloga: "lastnik", besedilo: [novo, oznaka].filter(Boolean).join("\n"), cas: casPoslano }]);
     setBesedilo("");
     if (zPriponkami.length) setPriponke([]);
     try {
@@ -395,6 +396,12 @@ export function AsistentPanel({
         if (glasovno && glasOn && odgovor?.vloga === "lina") void izgovori(odgovor.besedilo);
       }
     } catch (e) {
+      // omrezna ali bralna napaka: neposlano sporocilo ne ostane v pogovoru, besedilo in priponke se vrnejo (kot pri !izid.ok)
+      if (ziv.current) {
+        setSporocila((prej) => prej.filter((x) => x.cas !== casPoslano));
+        if (vsebina === undefined) setBesedilo((prej) => prej || novo);
+        if (zPriponkami.length) setPriponke((prej) => (prej.length ? prej : zPriponkami));
+      }
       setNapaka(fault(e));
     } finally {
       if (ziv.current) setCaka(false);
@@ -1115,6 +1122,7 @@ export function AsistentPanel({
 
 /** Skupni viri za »Danes«: zapisi koledarja, osvezitev na minuto in ob dogodku koledarja; uporabljata ga polni pregled in kartica. */
 function useDanes() {
+  const [napaka, setNapaka] = useState("");
   const [zapisi, setZapisi] = useState<ZapisKoledar[] | null>(null);
   const [zdaj, setZdaj] = useState<Date | null>(null);
   const osvezi = useCallback(() => {
@@ -1135,10 +1143,15 @@ function useDanes() {
   const vrstice = pregled ? [...pregled.dogodki, ...pregled.opomniki].sort((a, b) => (a.cas ?? "").localeCompare(b.cas ?? "")) : [];
 
   async function opravljeno(id: string) {
-    await koledarSpremeniFn({ data: { id, opravljeno: true } });
-    window.dispatchEvent(new Event(DOGODEK_KOLEDAR));
+    setNapaka("");
+    try {
+      await koledarSpremeniFn({ data: { id, opravljeno: true } });
+      window.dispatchEvent(new Event(DOGODEK_KOLEDAR));
+    } catch (e) {
+      setNapaka(fault(e));
+    }
   }
-  return { zdaj, pregled, vrstice, opravljeno };
+  return { zdaj, pregled, vrstice, opravljeno, napaka };
 }
 
 export function DanesPregled({ onPredlog, osveziPopravke }: { onPredlog: (besedilo: string) => void; osveziPopravke?: number }) {
@@ -1246,6 +1259,7 @@ export function DanesKartica({ onVec }: { onVec: () => void }) {
 /** Opomniki v ozadju: ob casu pokaze sistemsko obvestilo in pasico v oknu; deluje, dokler je program zagnan (tudi v pladnju). */
 export function OpomnikiVOzadju() {
   const [opozorila, setOpozorila] = useState<ZapisKoledar[]>([]);
+  const [napakaOpozorila, setNapakaOpozorila] = useState("");
   useEffect(() => {
     let ziv = true;
     try {
@@ -1294,6 +1308,7 @@ export function OpomnikiVOzadju() {
   if (opozorila.length === 0) return null;
   return (
     <div className="fixed bottom-5 right-5 z-50 flex w-[min(24rem,calc(100vw-2.5rem))] flex-col gap-3" role="status" aria-live="polite">
+      {napakaOpozorila ? <p role="alert" className="rounded-2xl bg-[var(--color-sheet)] p-3 text-sm text-[var(--color-signal)] shadow-lg">{napakaOpozorila}</p> : null}
       {opozorila.map((z) => (
         <div key={z.id} className="lina-opozorilo rounded-2xl bg-[var(--color-sheet)] p-4 shadow-lg">
           <p className="text-xs text-[var(--color-brass)]">{t("opozoriloNaslov")}, {uraBesedilo(z.cas)}</p>
@@ -1303,9 +1318,14 @@ export function OpomnikiVOzadju() {
               type="button"
               className="rounded-full bg-[var(--color-ink-fill)] px-4 py-1.5 text-xs text-[var(--color-on-ink)]"
               onClick={async () => {
-                await koledarSpremeniFn({ data: { id: z.id, opravljeno: true } });
-                setOpozorila((prej) => prej.filter((p) => p.id !== z.id));
-                window.dispatchEvent(new Event(DOGODEK_KOLEDAR));
+                setNapakaOpozorila("");
+                try {
+                  await koledarSpremeniFn({ data: { id: z.id, opravljeno: true } });
+                  setOpozorila((prej) => prej.filter((p) => p.id !== z.id));
+                  window.dispatchEvent(new Event(DOGODEK_KOLEDAR));
+                } catch (e) {
+                  setNapakaOpozorila(fault(e));
+                }
               }}
             >
               {t("koledarOpravljeno")}

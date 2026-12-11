@@ -75,13 +75,19 @@ export const privzetoZazeni: Zazeni = (program, args, m) =>
     rok.unref?.();
     let potekel = false;
     p.once("exit", (_k, sig) => { if (sig === "SIGTERM") potekel = true; });
+    // EPIPE (otrok konca pred branjem vhoda) in napaka pisanja izhoda ne smeta postati neobravnavan »error« celotnega procesa
+    p.stdin.on("error", () => undefined);
+    let izhodNapaka = false;
     if (m.vhodDatoteka) createReadStream(m.vhodDatoteka).on("error", () => p.stdin.end()).pipe(p.stdin);
     else p.stdin.end();
-    if (m.izhodDatoteka) p.stdout.pipe(createWriteStream(m.izhodDatoteka, { mode: 0o600 }));
-    else p.stdout.on("data", (d: Buffer) => { if (izpis.length < NAJVEC_IZPISA) izpis += d.toString("utf8"); else odrezano = true; });
+    if (m.izhodDatoteka) {
+      const w = createWriteStream(m.izhodDatoteka, { mode: 0o600 });
+      w.on("error", () => { izhodNapaka = true; napaka += "izhod ni zapisan; "; p.stdout.resume(); });
+      p.stdout.pipe(w);
+    } else p.stdout.on("data", (d: Buffer) => { if (izpis.length < NAJVEC_IZPISA) izpis += d.toString("utf8"); else odrezano = true; });
     p.stderr.on("data", (d: Buffer) => { if (napaka.length < 200_000) napaka += d.toString("utf8"); });
     p.once("error", () => { clearTimeout(rok); razresi({ koda: 127, izpis, napaka: "program ni bil zagnan" }); });
-    p.once("close", (k) => { clearTimeout(rok); razresi({ koda: potekel ? 124 : (k ?? 1), izpis, napaka, odrezano }); });
+    p.once("close", (k) => { clearTimeout(rok); razresi({ koda: potekel ? 124 : (k === 0 && izhodNapaka ? 1 : (k ?? 1)), izpis, napaka, odrezano }); });
   });
 
 /** Okolje otrok: samo dovoljeno (kot okoljeZaGh), brez kljucev ponudnikov in skrivnosti Line. */
@@ -128,17 +134,34 @@ async function podpis(root: string, s: Stanje): Promise<string> {
 
 const mapaRazvoja = (root: string) => path.join(root, MAPA_RAZVOJA);
 
-async function preberi(root: string): Promise<Stanje> {
-  let x: Stanje;
+/**
+ * zaPisanje (poklice samo `spremeni`): neberljiva datoteka (EACCES, EBUSY ...) ne sme postati prazno stanje, ki ga zapis prepise,
+ * zato se vrne napaka; pokvarjena ali neveljavno podpisana datoteka se premakne v stanje.json.pokvarjen.<cas> (dokaz ostane).
+ * Branje brez pisanja kot doslej vrne prazno stanje (brez zapisa korak ne steje).
+ */
+async function preberi(root: string, zaPisanje = false): Promise<Stanje> {
+  const dat = path.join(mapaRazvoja(root), DATOTEKA_STANJA);
+  const pokvarjeno = async (): Promise<Stanje> => {
+    if (zaPisanje) await zamenjajDatoteko(dat, `${dat}.pokvarjen.${Date.now()}`).catch(() => undefined);
+    return prazno();
+  };
+  let surovo: string;
   try {
-    x = JSON.parse(await readFile(path.join(mapaRazvoja(root), DATOTEKA_STANJA), "utf8")) as Stanje;
-  } catch {
+    surovo = await readFile(dat, "utf8");
+  } catch (e) {
+    if (zaPisanje && (e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     return prazno();
   }
-  if (!x || x.v !== 1 || !Array.isArray(x.kopije) || !Array.isArray(x.preizkusi) || !Array.isArray(x.pregledi) || !Array.isArray(x.teki) || !Array.isArray(x.urejanja)) return prazno();
+  let x: Stanje;
+  try {
+    x = JSON.parse(surovo) as Stanje;
+  } catch {
+    return pokvarjeno();
+  }
+  if (!x || x.v !== 1 || !Array.isArray(x.kopije) || !Array.isArray(x.preizkusi) || !Array.isArray(x.pregledi) || !Array.isArray(x.teki) || !Array.isArray(x.urejanja)) return pokvarjeno();
   const p = Buffer.from(typeof x.podpis === "string" ? x.podpis : "");
   const pr = Buffer.from(await podpis(root, x));
-  return p.length === pr.length && timingSafeEqual(p, pr) ? x : prazno();
+  return p.length === pr.length && timingSafeEqual(p, pr) ? x : pokvarjeno();
 }
 
 async function zapisi(root: string, s: Stanje): Promise<void> {
@@ -164,7 +187,7 @@ function vVrsti<T>(root: string, delo: () => Promise<T>): Promise<T> {
 }
 const spremeni = <T,>(root: string, f: (s: Stanje) => T | Promise<T>): Promise<T> =>
   vVrsti(root, async () => {
-    const s = await preberi(root);
+    const s = await preberi(root, true);
     const r = await f(s);
     await zapisi(root, s);
     return r;
