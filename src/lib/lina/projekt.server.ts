@@ -41,6 +41,7 @@ import {
   type RazlogProjekta,
 } from "./projekt.ts";
 import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
+import { vDelu } from "./claude-naloge-vodja.server.ts";
 
 const execFileAsync = promisify(execFile);
 const ROK_PREVERJANJA_MS = 90_000;
@@ -678,16 +679,21 @@ export async function kontekstZaModel(root: string, stanje: Pick<StanjeNaloge, "
  * čistim okoljem. Brez bwrap, brez programa ali z mapo, ki zajema ves dom: null (ni dokaza).
  * shortcut: gradle v peskovniku brez ~/.gradle in omrežja ne uspe - gradnje Androida preverja CI.
  */
-async function peskovnikZaPreverbo(root: string, mapa: string, prog: string, platforma?: NodeJS.Platform) {
+async function peskovnikZaPreverbo(root: string, mapa: string, prog: string, platforma?: NodeJS.Platform, samoBranje = false) {
   const { najdiNaPoti, ovojPeskovnikaZaMapo } = await import("./claude-naloge.server.ts");
   const dom = homedir();
   const prava = await realpath(mapa).catch(() => null);
   const pravDom = await realpath(dom).catch(() => dom);
   if (!prava || prava === pravDom || pravDom.startsWith(prava === "/" ? "/" : `${prava}/`)) return null;
+  // vez mape pride za skritimi: mapa s podatki Line ali skrita mapa v domu bi jih spet odkrila (delovne kopije Line so izjema)
+  const podatki = await realpath(resolveDataDir(root)).catch(() => path.resolve(resolveDataDir(root)));
+  const pod = (a: string, b: string) => a === b || a.startsWith(`${b}/`);
+  const vDomu = path.relative(pravDom, prava);
+  if (!vDelu(podatki, prava) && (pod(podatki, prava) || pod(prava, podatki) || (!vDomu.startsWith("..") && vDomu.split("/").some((d) => d.startsWith("."))))) return null;
   const program = prog.startsWith("./") ? prog : najdiNaPoti(prog);
   if (!program) return null;
   const mapaPrograma = path.isAbsolute(program) ? path.dirname(program) : null;
-  const ovoj = await ovojPeskovnikaZaMapo(root, { platforma }, prava, { skrijDom: dom, beri: mapaPrograma ? [mapaPrograma, path.dirname(mapaPrograma)] : [] });
+  const ovoj = await ovojPeskovnikaZaMapo(root, { platforma }, prava, { skrijDom: dom, samoBranje, beri: mapaPrograma ? [mapaPrograma, path.dirname(mapaPrograma)] : [] });
   if (!ovoj) return null;
   const env: NodeJS.ProcessEnv = { HOME: dom, LANG: process.env.LANG ?? "C.UTF-8", PATH: [...(mapaPrograma ? [mapaPrograma] : []), "/usr/local/bin", "/usr/bin", "/bin"].join(":") };
   return { ovoj, program, env };
@@ -933,9 +939,12 @@ export async function preveriMerilo(
     }
   }
 
-  // drevo: preveri git status
+  // drevo: preveri git status. Nastavitve repozitorija v mapi so nezaupne (fsmonitor, filtri izvajajo programe): isti peskovnik, samo branje
   try {
-    const { stdout } = await execFileAsync("git", ["status", "--porcelain"], { cwd: baseDir, timeout: 15_000 });
+    const peskovnik = await peskovnikZaPreverbo(root, baseDir, "git", odv.platforma, true);
+    if (!peskovnik) throw new Error("peskovnik (bwrap) ni na voljo");
+    const { stdout } = await execFileAsync(peskovnik.ovoj[0]!, [...peskovnik.ovoj.slice(1), peskovnik.program, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "status", "--porcelain"],
+      { cwd: baseDir, timeout: 15_000, env: { ...peskovnik.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1" } });
     const spremenjene = stdout
       .split("\n")
       .map((l) => l.slice(3).trim())

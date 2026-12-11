@@ -593,6 +593,7 @@ export async function obdelajPotrditevOrkestratorja(
     return { besedilo: `Čaka ${cakajo.length + predlogi} potrditev (${kaj}${predlogi ? `, predlogi nalog: ${predlogi}` : ""}), zato »${novo.trim()}« ni enoznačen. Potrdite jih posamično v zavihku Računalnik ali na telefonu.`, napoved: null };
   }
   const v = cakajo[0]!;
+  if (odlocitev === "da" && v.orodje === "vprasaj_lastnika") return { besedilo: `Lina te sprašuje: ${v.predogled}\nOdgovori z besedilom na kartici naloge; »da« tu ne zadošča.`, napoved: null };
   const predolg = v.odrezano || v.predogled.length > NAJVEC_PREDOGLEDA;
   // »ne« zavrne takoj (varna smer); »da« sele po napovedi istega vprasanja v zadnjih 5 minutah
   // krog 3 #9: ura nazaj (negativna razlika) napovedi ne podaljsa
