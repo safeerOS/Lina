@@ -30,6 +30,16 @@ const UKAZ_DELO_V_MAPI_ALI_REPOJU =
 const UKAZ_USTVARI_DATOTEKO = /(?:^|[\s,])(?:ustvari|naredi|shrani)\s[^?]{0,100}?(?:datotek|\bmap[aoiue]\b)/iu;
 
 /**
+ * Brez potrditve listine se zažene samo čist ukaz: ena vrstica brez navedka, ki se začne z velelnikom. Zanikan stavek, »povzemi
+ * to: …« in prilepljeno besedilo ne štejejo (lastnika vprašamo enkrat).
+ */
+export function jeCistUkaz(besedilo: string): boolean {
+  const c = besedilo.trim();
+  if (/[\n"»«“”„]/u.test(c) || /\bpovzet\w*/iu.test(c)) return false;
+  return /^(?:(?:v|lina|prosim)(?:[\s,:]+))*(?:ustvari|naredi|shrani|zapi[sš]i|napi[sš]i|pripravi|zgradi|iz\s+mape|create|make|write|build)(?![\p{L}])/iu.test(c);
+}
+
+/**
  * Deterministična zaznava ukaza za neposreden zagon Lininega orkestratorja iz pogovora
  * (brez nepotrebnega vmesnega klica klepetalnega modela, ki nima orodij in zato halucinira).
  */

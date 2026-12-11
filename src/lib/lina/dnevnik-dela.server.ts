@@ -69,6 +69,6 @@ export async function dnevnikDela(token: string | null, dir?: string, zdaj = Dat
       pomnilnikProsto: gb(os.freemem()),
       obremenitev: Math.round((os.loadavg()[0]! / Math.max(1, os.cpus().length)) * 100),
     },
-    kopije: await preveriKopije(root),
+    kopije: await preveriKopije(root).catch(() => ({ vse: 0, pokvarjene: ["kopije-prepisov.json"] })),
   };
 }

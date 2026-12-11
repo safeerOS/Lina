@@ -1,4 +1,4 @@
-import { mkdir, realpath, stat } from "node:fs/promises";
+import { lstat, mkdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -12,7 +12,8 @@ export async function mapaIzUkaza(root: string, nalogaId: string | undefined, za
   const { orkestrator } = await import("./orkestrator.server.ts");
   const s = await orkestrator(root).preberi(nalogaId).catch(() => null);
   if (!s || s.odobrenNacrt !== true || s.okuzeno) return null;
-  const ukaz = s.cilj.split("\n\n[Pripravljena delovna mapa:")[0]!;
+  // navedeni stavki niso lastnikov ukaz (navedena imena brez presledkov ostanejo)
+  const ukaz = s.cilj.split("\n\n[Pripravljena delovna mapa:")[0]!.replace(/["»“„][^"»«“”„]*\s[^"»«“”„]*["«”“]/gu, " ");
   const dom = await realpath(homedir()).catch(() => homedir());
   const surova = zahtevana.startsWith("~/") ? path.join(dom, zahtevana.slice(2)) : path.isAbsolute(zahtevana) ? zahtevana : path.join(dom, zahtevana);
   const izvor = await realpath(surova).catch(() => null);
@@ -20,10 +21,15 @@ export async function mapaIzUkaza(root: string, nalogaId: string | undefined, za
   const rel = path.relative(dom, izvor);
   if (rel.split(path.sep).some((d) => d.startsWith("."))) return null;
   if (!(await stat(izvor).catch(() => null))?.isDirectory()) return null;
-  const ime = path.basename(izvor).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const imenovana = [izvor, `~/${rel}`].some((p) => ukaz.includes(p)) || new RegExp(`(?:^|\\s)(?:map\\p{L}{0,2}|folder|directory)\\s+[»"']?${ime}(?![\\p{L}\\p{N}_-])`, "iu").test(ukaz);
+  const ubezi = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // cela pot: nadmapa ali začetek imena ne šteje
+  const potjo = [izvor, `~/${rel}`].some((p) => new RegExp(`(?<![\\p{L}\\p{N}_~/.-])${ubezi(p)}/?(?![\\p{L}\\p{N}_/-]|\\.[\\p{L}\\p{N}])`, "u").test(ukaz));
+  // samo ime velja le za mapo neposredno v domači mapi
+  const imenom = path.dirname(izvor) === dom && new RegExp(`(?:^|\\s)(?:map\\p{L}{0,2}|folder|directory)\\s+[»"']?${ubezi(path.basename(izvor))}(?![\\p{L}\\p{N}_/-])`, "iu").test(ukaz);
+  const imenovana = potjo || imenom;
   if (!imenovana) return null;
   const koren = path.join(dom, "Lina-naloge");
   await mkdir(koren, { recursive: true, mode: 0o700 });
+  if (!(await lstat(koren)).isDirectory()) return null;
   return { izvor, cilj: path.join(koren, `${path.basename(izvor)}-kopija-${Date.now().toString(36)}`) };
 }
