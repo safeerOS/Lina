@@ -751,6 +751,19 @@ export async function sledeciObrati(zadetki: readonly ObratZapis[], naprej: numb
   });
 }
 
+/** Koliko krat vec kandidatov vzame FTS, preden jih zlitje uvrsti. */
+const BAZEN = 4;
+
+/**
+ * Zlitje dveh uvrstitev (reciprocal rank fusion; ideja casovnega iskanja iz hindsightai/hindsight, MIT; koda je nasa):
+ * ujemanje besed (vrstni red bm25) in novost. Brez tega novejsi popravek z malo slabsim ujemanjem izpade iz meje.
+ */
+function zliziPoNovosti(poUjemanju: ObratZapis[]): ObratZapis[] {
+  const poNovosti = new Map([...poUjemanju].sort((x, y) => y.cas - x.cas || y.id - x.id).map((z, i) => [z.id, i]));
+  const tocke = new Map(poUjemanju.map((z, i) => [z.id, 1 / (60 + i) + 1 / (60 + poNovosti.get(z.id)!)]));
+  return [...poUjemanju].sort((x, y) => tocke.get(y.id)! - tocke.get(x.id)!);
+}
+
 /**
  * Poisce obrate pogovorov prek FTS5 (unicode61 remove_diacritics 2, iskanje po predponi).
  * Poizvedba je vedno ubezena; ob izklopljenem spominu ali neobstoju baze vrne prazen seznam.
@@ -786,7 +799,7 @@ export async function isci(
                   "WHERE obrati_fts MATCH ? AND o.seja = ? " +
                   "ORDER BY bm25(obrati_fts) ASC, o.cas DESC, o.id DESC LIMIT ?",
               )
-              .all(q, seja, meja)
+              .all(q, seja, meja * BAZEN)
           : db
               .prepare(
                 "SELECT o.id, o.seja, o.vloga, o.besedilo, o.cas " +
@@ -794,7 +807,7 @@ export async function isci(
                   "WHERE obrati_fts MATCH ? " +
                   "ORDER BY bm25(obrati_fts) ASC, o.cas DESC, o.id DESC LIMIT ?",
               )
-              .all(q, meja)
+              .all(q, meja * BAZEN)
       ) as Record<string, unknown>[];
     } catch (error) {
       if (jeNapakaPokvarjenosti(error)) {
@@ -812,8 +825,9 @@ export async function isci(
       besedilo: String(r.besedilo ?? ""),
       cas: Number(r.cas),
     }));
-    console.info(`lina spomin-baza: zadetkov=${zadetki.length}`);
-    return zadetki;
+    const izbrani = zliziPoNovosti(zadetki).slice(0, meja);
+    console.info(`lina spomin-baza: zadetkov=${izbrani.length}`);
+    return izbrani;
   });
 }
 
