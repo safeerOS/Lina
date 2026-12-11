@@ -1590,6 +1590,10 @@ async function obratKlica(
     if (!cakaIme) return;
     call.korak = "pomoc";
     call.order.podjetjeKlicatelja ??= "";
+    if (call.stik && !call.stik.ime) {
+      call.stik.ime = t("niPodatka");
+      call.order = uveljaviStik(call.order, call.stik);
+    }
   };
   const stBesed = text.split(/\s+/).filter(Boolean).length;
   const golaPotrditev = cakaPotrditev && odgovorNaPotrditev(text) !== null && stBesed <= 3;
