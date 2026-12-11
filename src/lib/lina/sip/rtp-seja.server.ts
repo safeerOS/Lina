@@ -43,6 +43,8 @@ export type StatistikaRtp = {
   poslano: number;
   zavrnjenTujVir: number;
   zavrnjenSsrc: number;
+  /** Koliko krat je seja po zaporedju veljavnih paketov z istega vira prevzela nov SSRC (zamenjava pri ponudniku). */
+  zamenjanSsrc: number;
   zavrnjenNapacen: number;
   zavrnjenTip: number;
   zavrnjenHitrost: number;
@@ -52,12 +54,16 @@ function normalizirajNaslov(n: string): string {
   return n.startsWith("::ffff:") && isIP(n.slice(7)) === 4 ? n.slice(7) : n;
 }
 
+/** Zaporednih paketov (25 x 20 ms = 0,5 s), po katerih seja prevzame nov SSRC z istega vira. */
+const SSRC_PREVZEM = 25;
+
 export class RtpSeja extends EventEmitter {
   readonly statistika: StatistikaRtp = {
     prejeto: 0,
     poslano: 0,
     zavrnjenTujVir: 0,
     zavrnjenSsrc: 0,
+    zamenjanSsrc: 0,
     zavrnjenNapacen: 0,
     zavrnjenTip: 0,
     zavrnjenHitrost: 0,
@@ -71,6 +77,7 @@ export class RtpSeja extends EventEmitter {
   private oddaljeniSsrc: number | null = null;
   private zadnjaZaporedna: number | null = null;
   private kandidatZaporedna: number | null = null;
+  private kandidatSsrc: { ssrc: number; zadnja: number; stevilo: number } | null = null;
   private vrsta: Int16Array[] = [];
   private vVrsti = 0;
   private dtmfVrsta: { oznaka: boolean; koristno: Uint8Array; zig: number }[] = [];
@@ -147,8 +154,24 @@ export class RtpSeja extends EventEmitter {
       return;
     }
     if (this.oddaljeniSsrc !== null && p.ssrc !== this.oddaljeniSsrc) {
-      this.statistika.zavrnjenSsrc++;
-      return;
+      // Ponudnik med klicem (prenos, zadrzanje) zamenja SSRC z istega, ze preverjenega naslova: po SSRC_PREVZEM zaporednih
+      // paketih kodeka z enakim novim SSRC ga prevzamemo. Posamicne tuje pakete se vedno zavrne.
+      const k = this.kandidatSsrc;
+      if (p.tip === this.m.tipKodeka) {
+        this.kandidatSsrc = k && k.ssrc === p.ssrc && p.zaporedna === ((k.zadnja + 1) & 0xffff)
+          ? { ssrc: p.ssrc, zadnja: p.zaporedna, stevilo: k.stevilo + 1 }
+          : { ssrc: p.ssrc, zadnja: p.zaporedna, stevilo: 1 };
+      }
+      if (this.kandidatSsrc && this.kandidatSsrc.stevilo >= SSRC_PREVZEM) {
+        this.oddaljeniSsrc = p.ssrc;
+        this.zadnjaZaporedna = null;
+        this.kandidatZaporedna = null;
+        this.kandidatSsrc = null;
+        this.statistika.zamenjanSsrc++;
+      } else {
+        this.statistika.zavrnjenSsrc++;
+        return;
+      }
     }
     if (this.zadnjaZaporedna !== null && p.tip === this.m.tipKodeka) {
       const razlika = (p.zaporedna - this.zadnjaZaporedna) & 0xffff;
@@ -192,6 +215,7 @@ export class RtpSeja extends EventEmitter {
     if (normalizirajNaslov(oddaljeno.naslov) !== normalizirajNaslov(this.m.oddaljeno.naslov) || oddaljeno.vrata !== this.m.oddaljeno.vrata) {
       this.m.oddaljeno = { ...oddaljeno };
       this.oddaljeniSsrc = null;
+      this.kandidatSsrc = null;
       this.zadnjaZaporedna = null;
       this.kandidatZaporedna = null;
     }

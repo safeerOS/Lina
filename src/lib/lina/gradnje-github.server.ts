@@ -266,8 +266,9 @@ function vVrsti<T>(root: string, delo: () => Promise<T>): Promise<T> {
 
 const ID = /^[a-f0-9]{16}$/;
 async function preberi(root: string): Promise<Stanje> {
+  const dat = path.join(root, DATOTEKA_STANJA);
   try {
-    const s = JSON.parse(await readFile(path.join(root, DATOTEKA_STANJA), "utf8")) as Partial<Stanje>;
+    const s = JSON.parse(await readFile(dat, "utf8")) as Partial<Stanje>;
     return {
       v: 1,
       veje: Array.isArray(s.veje) ? razberiVeje(s.veje.filter((x) => typeof x === "string").join("\n")) : [],
@@ -282,7 +283,9 @@ async function preberi(root: string): Promise<Stanje> {
         }))
         : [],
     };
-  } catch {
+  } catch (e) {
+    // pokvarjena datoteka se premakne (dokaz o gradnjah in oznaka brezPregleda ostane); ENOENT in druge napake branja kot doslej prazno
+    if (e instanceof SyntaxError) await zamenjajDatoteko(dat, `${dat}.pokvarjen.${Date.now()}`).catch(() => undefined);
     return { v: 1, veje: [], vejeCas: 0, privzeta: null, gradnje: [] };
   }
 }

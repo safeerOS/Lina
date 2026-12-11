@@ -59,14 +59,22 @@ export function KoledarPanel() {
     }
   }
 
-  async function preklopi(z: ZapisKoledar) {
-    setZapisi(await koledarSpremeniFn({ data: { id: z.id, opravljeno: !z.opravljeno } }));
-    window.dispatchEvent(new Event(DOGODEK_KOLEDAR));
+  // napaka strezniska funkcije se pokaze uporabniku (prej neulovljena zavrnjena obljuba); zaklep zasedeno kot pri dodaj
+  async function spremeni(klic: () => Promise<ZapisKoledar[]>) {
+    if (zasedeno) return;
+    setNapaka("");
+    setZasedeno(true);
+    try {
+      setZapisi(await klic());
+      window.dispatchEvent(new Event(DOGODEK_KOLEDAR));
+    } catch (e) {
+      setNapaka(sporociloNapake(e));
+    } finally {
+      setZasedeno(false);
+    }
   }
-  async function izbrisi(z: ZapisKoledar) {
-    setZapisi(await koledarIzbrisiFn({ data: { id: z.id } }));
-    window.dispatchEvent(new Event(DOGODEK_KOLEDAR));
-  }
+  const preklopi = (z: ZapisKoledar) => spremeni(() => koledarSpremeniFn({ data: { id: z.id, opravljeno: !z.opravljeno } }));
+  const izbrisi = (z: ZapisKoledar) => spremeni(() => koledarIzbrisiFn({ data: { id: z.id } }));
 
   const odprti = (zapisi ?? []).filter((z) => !z.opravljeno).sort((a, b) => (a.cas ?? "9999").localeCompare(b.cas ?? "9999"));
   const opravljeni = (zapisi ?? []).filter((z) => z.opravljeno).sort((a, b) => (b.cas ?? "").localeCompare(a.cas ?? ""));

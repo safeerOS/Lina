@@ -235,6 +235,8 @@ export function KontrolaTiskaPanel() {
     try {
       const r = await namestiKnjizniceVidaFn({ data: { soglasje: true } });
       if (!r.ok) setNapaka(`${t("ktNamestitevNapaka")}: ${r.razlog}`);
+    } catch {
+      setNapaka(t("ktNamestitevNapaka"));
     } finally {
       setZaposlen(false);
       osvezi();
@@ -300,7 +302,7 @@ export function KontrolaTiskaPanel() {
               onChange={(e) => {
                 const id = e.target.value;
                 if (!id) return setPrejeta(null);
-                void prejetaSlikaKontroleFn({ data: { id } }).then((r) => setPrejeta(r.slika ? { id, b64: r.slika } : null));
+                void prejetaSlikaKontroleFn({ data: { id } }).then((r) => setPrejeta(r.slika ? { id, b64: r.slika } : null)).catch(() => { setPrejeta(null); setNapaka(t("ktNapaka")); });
               }}
             >
               <option value="">–</option>
