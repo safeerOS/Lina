@@ -718,12 +718,17 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           ukaz = brezGradla[0]!;
         }
 
-        const { ovojPreizkusa, najdiNaPoti } = await import("./claude-naloge.server.ts");
+        const { ovojPreizkusa, ovojPeskovnikaZaMapo, najdiNaPoti } = await import("./claude-naloge.server.ts");
         const { execFile } = await import("node:child_process");
         const { promisify } = await import("node:util");
         const execFileAsync = promisify(execFile);
 
-        const ovoj = await ovojPreizkusa(root, { platforma: odv.platforma }, p.pot);
+        // mapa, ki jo Lina sama pripravi (~/Lina-naloge): isti peskovnik s skritim domom; brez nje svojega programa ne bi mogla preveriti
+        const dom = await realpath((await import("node:os")).homedir()).catch(() => "");
+        const mapaProg = path.dirname(najdiNaPoti(ukaz.split(/\s+/)[0]!) ?? "/usr/bin/x");
+        const vNalogah = dom !== "" && (await realpath(p.pot).catch(() => "")).startsWith(path.join(dom, "Lina-naloge") + path.sep);
+        const ovoj = (await ovojPreizkusa(root, { platforma: odv.platforma }, p.pot))
+          ?? (vNalogah ? await ovojPeskovnikaZaMapo(root, { platforma: odv.platforma }, p.pot, { skrijDom: dom, beri: [mapaProg, path.dirname(mapaProg)] }) : null);
         // naloga 38: brez peskovnika se preizkusi NE pozenejo (skripta test iz package.json je koda projekta, lahko tuja)
         // naloga 83: na Windows peskovnika ni in tudi agenta s peskovnikom ni - besedilo ne napoti na pot, ki je tam ni
         if (!ovoj && jeWindows(odv.platforma)) return napaka(PRESKUSI_NI_NA_WINDOWS);
