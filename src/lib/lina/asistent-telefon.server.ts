@@ -321,7 +321,8 @@ const seznanitve: Seznanitve = {
     // samo sprejeta prijava in samo naprava, ki jo je lastnik dodal
     if (!p || p.stanje !== "sprejeto" || p.naprava?.id !== id) return undefined;
     // N1 (T3B): koda OpenLine se napravi vrne ob prvem prevzemu in samo se v kratkem oknu za ponovitev po izpadu (isti id naprave);
-    // pozneje novo podpisan poziv z novim enkratnim nizom ne dobi kode vec (do 10 min je ni treba dajati vsakomur, ki ima kljuc)
+    // pozneje novo podpisan poziv z novim enkratnim nizom ne dobi kode vec (do 10 min je ni treba dajati vsakomur, ki ima kljuc).
+    // Izjema je klicePoznejeZa (prazna koda): samo naprava s seznama, na zasebnem naslovu, najvec enkrat na 10 minut.
     const t = Date.now();
     if (p.klicPrevzet !== undefined && t - p.klicPrevzet > prevzem.oknoMs) { p.klici = null; return undefined; }
     if (p.klici && p.klicPrevzet === undefined) p.klicPrevzet = t;
