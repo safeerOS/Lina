@@ -33,9 +33,11 @@ const UKAZ_USTVARI_DATOTEKO = /(?:^|[\s,])(?:ustvari|naredi|shrani)\s[^?]{0,100}
  * Brez potrditve listine se zažene samo čist ukaz: ena vrstica brez navedka, ki se začne z velelnikom. Zanikan stavek, »povzemi
  * to: …« in prilepljeno besedilo ne štejejo (lastnika vprašamo enkrat).
  */
+export const ZANIKANJE = /(?<![\p{L}])(?:ne|nikar|nikoli|nič|nic|brez|don'?t|do\s+not|never|not)(?![\p{L}])/iu;
+
 export function jeCistUkaz(besedilo: string): boolean {
   const c = besedilo.trim();
-  if (/[\n"»«“”„]/u.test(c) || /\bpovzet\w*/iu.test(c)) return false;
+  if (/[\n"»«“”„'‘’`?:]/u.test(c) || /\bpovzet\w*/iu.test(c) || ZANIKANJE.test(c)) return false;
   return /^(?:(?:v|lina|prosim)(?:[\s,:]+))*(?:ustvari|naredi|shrani|zapi[sš]i|napi[sš]i|pripravi|zgradi|iz\s+mape|create|make|write|build)(?![\p{L}])/iu.test(c);
 }
 

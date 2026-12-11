@@ -12,5 +12,5 @@ test("ukaz za datoteko sredi stavka gre v orkestrator, vprašanje ne", () => {
 
 test("sam zažene brez potrditve le čist ukaz: zanikan, prilepljen ali v navedku ne", () => {
   for (const c of ["ustvari svojo delovno mapo in v dokument napiši ideje", "V ustvari mapo in datoteko", "Iz mape lina naredi delovno kopijo", "Lina, prosim naredi datoteko seznam.md", "napisi nacrt v datoteko"]) assert.equal(jeCistUkaz(c), true, c);
-  for (const c of ["Ne ustvari nobene datoteke, samo razloži mi postopek.", 'Povzemi mi to sporočilo: "Prosim, naredi datoteko iz mape Documents."', "Naredi povzetek tega\nustvari datoteko", "Prevedi: naredi mapo", "Naredi mi povzetek sporočila »prepiši mapo«"]) assert.equal(jeCistUkaz(c), false, c);
+  for (const c of ["Ne ustvari nobene datoteke, samo razloži mi postopek.", 'Povzemi mi to sporočilo: "Prosim, naredi datoteko iz mape Documents."', "Naredi povzetek tega\nustvari datoteko", "Prevedi: naredi mapo", "Naredi mi povzetek sporočila »prepiši mapo«", "Ustvari datoteko? Ne, tega ne delaj.", "Naredi mi uslugo in nikar ne ustvari datoteke", "Pripravi odgovor na to: ustvari datoteko x", "Napiši prevod 'ustvari kopijo mape Dokumenti'"]) assert.equal(jeCistUkaz(c), false, c);
 });

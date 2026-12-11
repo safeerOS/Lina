@@ -1,6 +1,7 @@
 import { lstat, mkdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { ZANIKANJE } from "./hiter-zagon-orkestratorja.server.ts";
 
 /**
  * Lastnik 11. 12. 2026: »ji uporabnik s tem, da pove katere mape in kaj mora narediti, da ustrezna dovoljenja«.
@@ -14,6 +15,8 @@ export async function mapaIzUkaza(root: string, nalogaId: string | undefined, za
   if (!s || s.odobrenNacrt !== true || s.okuzeno) return null;
   // navedeni stavki niso lastnikov ukaz (navedena imena brez presledkov ostanejo)
   const ukaz = s.cilj.split("\n\n[Pripravljena delovna mapa:")[0]!.replace(/["»“„][^"»«“”„]*\s[^"»«“”„]*["«”“]/gu, " ");
+  // zanikan ukaz ne daje dovoljenja
+  if (ZANIKANJE.test(ukaz)) return null;
   const dom = await realpath(homedir()).catch(() => homedir());
   const surova = zahtevana.startsWith("~/") ? path.join(dom, zahtevana.slice(2)) : path.isAbsolute(zahtevana) ? zahtevana : path.join(dom, zahtevana);
   const izvor = await realpath(surova).catch(() => null);
@@ -22,10 +25,13 @@ export async function mapaIzUkaza(root: string, nalogaId: string | undefined, za
   if (rel.split(path.sep).some((d) => d.startsWith("."))) return null;
   if (!(await stat(izvor).catch(() => null))?.isDirectory()) return null;
   const ubezi = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // za imenom sme biti samo presledek, konec ali ločilo; cilj naloge je odrezan na 240 znakov, zato konec odrezanega ne šteje
+  const odrezan = ukaz.replace(/^PROJEKT p-[a-f0-9]+: /, "").length >= 240;
+  const meja = odrezan ? "(?=\\s|[.,;!)](?:\\s|$))" : "(?=$|\\s|[.,;!)](?:\\s|$))";
   // cela pot: nadmapa ali začetek imena ne šteje
-  const potjo = [izvor, `~/${rel}`].some((p) => new RegExp(`(?<![\\p{L}\\p{N}_~/.-])${ubezi(p)}/?(?![\\p{L}\\p{N}_/-]|\\.[\\p{L}\\p{N}])`, "u").test(ukaz));
+  const potjo = [izvor, `~/${rel}`].some((p) => new RegExp(`(?<![\\p{L}\\p{N}_~/.-])${ubezi(p)}/?${meja}`, "u").test(ukaz));
   // samo ime velja le za mapo neposredno v domači mapi
-  const imenom = path.dirname(izvor) === dom && new RegExp(`(?:^|\\s)(?:map\\p{L}{0,2}|folder|directory)\\s+[»"']?${ubezi(path.basename(izvor))}(?![\\p{L}\\p{N}_/-])`, "iu").test(ukaz);
+  const imenom = path.dirname(izvor) === dom && new RegExp(`(?:^|\\s)(?:map\\p{L}{0,2}|folder|directory)\\s+${ubezi(path.basename(izvor))}${meja}`, "iu").test(ukaz);
   const imenovana = potjo || imenom;
   if (!imenovana) return null;
   const koren = path.join(dom, "Lina-naloge");

@@ -472,13 +472,15 @@ async function zazeniOrkestratorIzPogovora(
       : cilj;
     // NALOGA-100a: v sveži, samo za to nalogo ustvarjeni mapi Lina dela sama (listina se podpiše takoj). V obstoječi mapi
     // lastnik najprej na kartici vidi listino (merila, česa Lina ne bo naredila) in jo potrdi.
-    const samaZacne = zagon.samodejnoUstvarjena;
+    const samaZacne = zagon.samodejnoUstvarjena && lastnikovUkaz;
     const projekt = await odpriProjekt(root, dopolnjenCilj, {
       jezik: en ? "en" : "sl",
       delovnaMapa: zagon.delovnaMapa,
       potrdiTakoj: samaZacne,
     });
     if (!samaZacne) {
+      // lastnik potrdi tisto, kar vidi: cilj je lahko napisal model
+      const kajNaj = `${en ? "Goal" : "Cilj"}: ${cilj.replace(/\s+/g, " ").slice(0, 300)}\n`;
       const merila = projekt.merila.map((m) => `- ${m.besedilo}`).join("\n") || (en ? "- (none)" : "- (brez strojnih meril)");
       const neBom = projekt.listina?.neBom.join(", ") ?? "";
       return {
@@ -486,8 +488,8 @@ async function zazeniOrkestratorIzPogovora(
         id: null,
         projektId: projekt.id,
         sporocilo: en
-          ? `I prepared project ${projekt.id}${zagon.delovnaMapa ? ` in ${zagon.delovnaMapa}` : ""}. Done means:\n${merila}\nI will not: ${neBom}.\nOpen Computer and press "Confirm charter" to start (you can adjust the checks there first).`
-          : `Pripravila sem projekt ${projekt.id}${zagon.delovnaMapa ? ` v mapi ${zagon.delovnaMapa}` : ""}. Narejeno pomeni:\n${merila}\nNe bom: ${neBom}.\nV zavihku Računalnik pritisnite »Potrdi listino«, da začnem (merila lahko tam prej popravite).`,
+          ? `I prepared project ${projekt.id}${zagon.delovnaMapa ? ` in ${zagon.delovnaMapa}` : ""}.\n${kajNaj}Done means:\n${merila}\nI will not: ${neBom}.\nOpen Computer and press "Confirm charter" to start (you can adjust the checks there first).`
+          : `Pripravila sem projekt ${projekt.id}${zagon.delovnaMapa ? ` v mapi ${zagon.delovnaMapa}` : ""}.\n${kajNaj}Narejeno pomeni:\n${merila}\nNe bom: ${neBom}.\nV zavihku Računalnik pritisnite »Potrdi listino«, da začnem (merila lahko tam prej popravite).`,
       };
     }
     // lastnik 11. 12. 2026: kdor naroči mapo ali datoteko, je ustvarjanje s tem dovolil; tvegani koraki še vedno vprašajo
