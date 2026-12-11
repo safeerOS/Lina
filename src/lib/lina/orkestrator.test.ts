@@ -70,6 +70,11 @@ describe("orkestrator: vecstopenjska naloga", () => {
     assert.equal(n.odgovor, null);
     const s = await o.teci(n.id);
     assert.equal(s.faza, "koncano");
+    // dnevnik dela zapiše konec naloge prek koncaj, ne le neposreden klic
+    const { readFile } = await import("node:fs/promises");
+    const zapisano = await readFile(path.join(root, "dnevnik-dela.jsonl"), "utf8");
+    assert.equal(zapisano.trim().split("\n").length, 1);
+    assert.match(zapisano, /Preberi a, b in c/);
     assert.deepEqual(prebrano, ["a", "b", "c"]);
     assert.equal(s.odgovor, "Koncano: a, b, c prebrani (3 datoteke).");
     const vmesni = s.dogodki.filter((d) => d.vrsta === "vmesno");
