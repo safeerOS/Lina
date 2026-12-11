@@ -600,7 +600,9 @@ export async function mejeOrodijOrkestratorja(dir?: string, o: Odvisnosti = {}):
   const prepovedaneVse = await prepovedaneBrezPodpisa(root);
   const lastnaVelja = (await kanonicna(lastna)) === lastna && !prepovedaneVse.some((x) => lastna === x || lastna.startsWith(`${x}/`) || x.startsWith(`${lastna}/`)) && !lastna.startsWith(podatki) && !podatki.startsWith(lastna);
   const lastne = lastnaVelja ? [lastna] : [];
-  if (!s.mape.length) return { dovoljene: lastne, podatki, prepovedane: prepovedaneVse };
+  if (!s.mape.length) {
+    return { dovoljene: lastne, podatki, prepovedane: [...prepovedaneVse, ...(await (await import("./zaupno.server.ts")).mapeKljucevLastnika(root))] };
+  }
   const nepotrjen = !(await seznamVelja(root, "mape", s.mape, s.podpisMap)) ? "Dovoljene mape niso potrjene" : !(await seznamVelja(root, "prepovedane", s.prepovedane ?? [], s.podpisPrepovedanih)) ? "Prepovedane mape niso potrjene" : null;
   if (nepotrjen) {
     return { dovoljene: [], podatki, prepovedane: [], razlog: `${nepotrjen} z geslom lastnika (spremenjena datoteka ali starejsa razlicica): lastnik ta seznam znova shrani v zavihku Racunalnik.` };
