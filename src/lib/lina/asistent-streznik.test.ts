@@ -1563,8 +1563,8 @@ test("pot klicev pozneje: samo dodana naprava s svojim podpisom, brez kode sezna
   const s = new AsistentStreznik({ root: dir, izvajalec: lazni().iz, dnevnik: () => {}, seznanitve: { stanje: () => null, prijavi: () => false, klicePozneje: async (id: string) => { klicano.push(id); return klici; } } });
   const { vrata, odtis } = await s.zazeni();
   const { cert } = await potrdiloAsistenta(dir);
-  const poslji = (od: Naprava, podpisnik = od) => {
-    const d = podpisi(podpisnik, (c, e) => nizKlici("", od.id, c, e));
+  const poslji = (od: Naprava, podpisnik = od, cilj = odtis) => {
+    const d = podpisi(podpisnik, (c, e) => nizKlici(cilj, od.id, c, e));
     return zahteva(vrata, cert, odtis, "POST", `${POT}/seznani/klici`, { koda: "", id: od.id, ...d });
   };
   try {
@@ -1572,6 +1572,7 @@ test("pot klicev pozneje: samo dodana naprava s svojim podpisom, brez kode sezna
     assert.deepEqual([o.status, o.telo], [200, { klici }]);
     assert.equal((await poslji(BOR)).status, 403, "naprava izven seznama");
     assert.equal((await poslji(ANA, BOR)).status, 403, "tuj podpis");
+    assert.equal((await poslji(ANA, ANA, "b".repeat(64))).status, 403, "podpis za drug racunalnik");
     assert.deepEqual(klicano, [ANA.id]);
   } finally {
     await s.ustavi();
@@ -1579,7 +1580,7 @@ test("pot klicev pozneje: samo dodana naprava s svojim podpisom, brez kode sezna
   }
 });
 
-test("pot klicev pozneje: samo naprava, ki jo je lastnik dodal, enkrat na 10 minut, nikoli v rezervi", async () => {
+test("pot klicev pozneje: samo dodana naprava, enkrat za vedno, tudi ob vzporednih zahtevah, nikoli v rezervi", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lk-kz-"));
   const odtis = "a".repeat(64);
   await zapisiOpenLineNotranje(dir, { vrata: 8787, odtis, kljuc: "k".repeat(32) });
@@ -1589,8 +1590,9 @@ test("pot klicev pozneje: samo naprava, ki jo je lastnik dodal, enkrat na 10 min
   try {
     assert.equal(await klicePoznejeZa(dir, "192.168.1.5", BOR.id, openline), undefined, "ni dodana");
     assert.equal(await klicePoznejeZa(dir, "127.0.0.1", ANA.id, openline), null, "rezerva");
-    assert.deepEqual(await klicePoznejeZa(dir, "192.168.1.5", ANA.id, openline, 1_000_000), { url: "https://192.168.1.5:8787", code: "KODA0001", fp: odtis });
-    assert.equal(await klicePoznejeZa(dir, "192.168.1.5", ANA.id, openline, 1_060_000), null, "prehitro");
+    const izidi = await Promise.all([1, 2, 3].map(() => klicePoznejeZa(dir, "192.168.1.5", ANA.id, openline)));
+    assert.deepEqual(izidi, [{ url: "https://192.168.1.5:8787", code: "KODA0001", fp: odtis }, null, null]);
+    assert.equal(await klicePoznejeZa(dir, "192.168.1.5", ANA.id, openline), null, "po preklicu ni nove kode");
     assert.equal(stKod, 1);
   } finally {
     await rm(dir, { recursive: true, force: true });

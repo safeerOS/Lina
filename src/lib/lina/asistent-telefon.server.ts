@@ -66,7 +66,7 @@ export const VAROVALKA_KODE = "koda-varovalka.json";
  * (»Shrani« ali »Uporabi ta naslov«). Streznik za telefon in OpenLine poslusata na zasebnem naslovu SAMO v odobrenem omrezju; samodejno
  * sledenje naslovu (naloga 15) tudi. Brez zapisa (tudi po nadgradnji) ni odobreno nobeno omrezje - fail-closed, lastnik odobri z enim klikom.
  */
-type Nastavitve = { vklop: boolean; naslov: string; vrata: number; imena: Record<string, string>; ocenaIzida: boolean; globalLink: boolean; samodejniAgenti: boolean; omrezja: string[] };
+type Nastavitve = { vklop: boolean; naslov: string; vrata: number; imena: Record<string, string>; ocenaIzida: boolean; globalLink: boolean; samodejniAgenti: boolean; omrezja: string[]; /** Naprave, ki so pot klicev ze dobile: pozneje je ne dobijo vec same. */ klicIzdan: string[] };
 /** Najvec shranjenih odobrenih omrezij (najstarejse odpade). */
 export const NAJVEC_OMREZIJ = 16;
 
@@ -76,7 +76,8 @@ function cisteNastavitve(n: Partial<Nastavitve> | null): Nastavitve {
   const imena: Record<string, string> = {};
   for (const [id, ime] of Object.entries(n?.imena ?? {})) if (ID_NAPRAVE.test(id) && typeof ime === "string") imena[id] = ime.slice(0, 60);
   const omrezja = Array.isArray(n?.omrezja) ? [...new Set(n.omrezja.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 120))].slice(-NAJVEC_OMREZIJ) : [];
-  return { vklop: n?.vklop === true, naslov, vrata, imena, ocenaIzida: n?.ocenaIzida !== false, globalLink: n?.globalLink !== false, samodejniAgenti: n?.samodejniAgenti !== false, omrezja };
+  const klicIzdan = Array.isArray(n?.klicIzdan) ? n.klicIzdan.filter((x): x is string => typeof x === "string" && ID_NAPRAVE.test(x)) : [];
+  return { klicIzdan, vklop: n?.vklop === true, naslov, vrata, imena, ocenaIzida: n?.ocenaIzida !== false, globalLink: n?.globalLink !== false, samodejniAgenti: n?.samodejniAgenti !== false, omrezja };
 }
 
 /**
@@ -322,7 +323,7 @@ const seznanitve: Seznanitve = {
     if (!p || p.stanje !== "sprejeto" || p.naprava?.id !== id) return undefined;
     // N1 (T3B): koda OpenLine se napravi vrne ob prvem prevzemu in samo se v kratkem oknu za ponovitev po izpadu (isti id naprave);
     // pozneje novo podpisan poziv z novim enkratnim nizom ne dobi kode vec (do 10 min je ni treba dajati vsakomur, ki ima kljuc).
-    // Izjema je klicePoznejeZa (prazna koda): samo naprava s seznama, na zasebnem naslovu, najvec enkrat na 10 minut.
+    // Izjema je klicePoznejeZa (prazna koda): naprava s seznama, ki poti se ni dobila, na zasebnem naslovu, enkrat.
     const t = Date.now();
     if (p.klicPrevzet !== undefined && t - p.klicPrevzet > prevzem.oknoMs) { p.klici = null; return undefined; }
     if (p.klici && p.klicPrevzet === undefined) p.klicPrevzet = t;
@@ -812,19 +813,22 @@ async function potKlicev(root: string, t: Tekoci, openline: typeof povabiloOpenL
   }
 }
 
-const PREMOR_KLICEV_POZNEJE_MS = 10 * 60_000;
-const klicPozneje = new Map<string, number>();
 /**
  * Pot klicev za napravo, ki jo je lastnik ze dodal (ime v nastavitvah nastane samo ob »Dodaj«), a je ob seznanitvi ni dobila.
- * Najvec enkrat na 10 minut na napravo; samo na zasebnem naslovu (v rezervi z 127.0.0.1 telefon poti ne doseze).
+ * Enkrat za vedno (zapisano v klicIzdan; sicer bi preklic telefona v OpenLine obsel z novo kodo), samo na zasebnem naslovu.
+ * Cela izdaja tece pod zaklepom seznama: vzporedne zahteve in odstranitev naprave pridejo na vrsto za njo. Lastnik vidi opozorilo.
  */
-export async function klicePoznejeZa(root: string, naslov: string, id: string, openline: typeof povabiloOpenLine = povabiloOpenLine, zdaj = Date.now()): Promise<{ url: string; code: string; fp: string } | null | undefined> {
-  if (!Object.hasOwn((await preberiNastavitve(root)).imena, id)) return undefined;
-  if (naslov === "127.0.0.1" || zdaj - (klicPozneje.get(id) ?? -Infinity) < PREMOR_KLICEV_POZNEJE_MS) return null;
-  const { klici } = await potKlicev(root, { naslov } as Tekoci, openline);
-  if (!klici) return null;
-  klicPozneje.set(id, zdaj);
-  return { url: klici.url, code: klici.koda, fp: klici.odtis };
+export function klicePoznejeZa(root: string, naslov: string, id: string, openline: typeof povabiloOpenLine = povabiloOpenLine): Promise<{ url: string; code: string; fp: string } | null | undefined> {
+  return naSeznamu(async () => {
+    const n = await preberiNastavitve(root);
+    if (!Object.hasOwn(n.imena, id)) return undefined;
+    if (naslov === "127.0.0.1" || n.klicIzdan.includes(id)) return null;
+    const { klici } = await potKlicev(root, { naslov } as Tekoci, openline);
+    if (!klici) return null;
+    await zapisiNastavitve(root, { ...n, klicIzdan: [...n.klicIzdan, id] });
+    stanje().opozoriloKlicev = `»${n.imena[id]}« je pozneje dobil pot klicev.`;
+    return { url: klici.url, code: klici.koda, fp: klici.odtis };
+  });
 }
 
 /** Naloga 15: v rezervi (samo Global Link) QR in koda ne izdata naslova 127.0.0.1, ki ga telefon ne doseze. */
@@ -972,6 +976,10 @@ export async function odlociSeznanitev(token: string | null, koda: unknown, spre
       const { klici, opozorilo } = await potKlicev(root, t, openline, rokKlicevMs);
       p.klici = klici ? { url: klici.url, code: klici.koda, fp: klici.odtis } : null;
       stanje().opozoriloKlicev = opozorilo;
+      if (klici) {
+        const z = await preberiNastavitve(root, true);
+        await zapisiNastavitve(root, { ...z, klicIzdan: [...new Set([...z.klicIzdan, p.naprava.id])] });
+      }
     }
     p.cas = Date.now(); // 10 min od »Dodaj« za prevzem poti klicev
     p.stanje = "sprejeto";
@@ -991,7 +999,7 @@ export async function odstraniNapravo(token: string | null, id: unknown, dir?: s
     const n = await preberiNastavitve(root, true);
     const imena = { ...n.imena };
     delete imena[id];
-    await zapisiNastavitve(root, { ...n, imena } satisfies Nastavitve);
+    await zapisiNastavitve(root, { ...n, imena, klicIzdan: n.klicIzdan.filter((x) => x !== id) } satisfies Nastavitve);
   });
   return stanjeAsistenta(token, root);
 }
