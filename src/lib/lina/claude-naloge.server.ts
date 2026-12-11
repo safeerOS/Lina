@@ -594,7 +594,13 @@ export async function mejeOrodijOrkestratorja(dir?: string, o: Odvisnosti = {}):
   // naloga 19b N2: datoteka je nepodpisana in jo lahko zapise vsak lokalni proces brez gesla - seznama veljata samo s podpisom ukaza
   // lastnika; nepodpisan, spremenjen ali pokvarjen seznam (tudi prepovedanih) = nobena mapa (fail-closed)
   // brez map (nova namestitev, pokvarjena datoteka) ni kaj preverjati: nobena mapa, obicajno sporocilo orodja
-  if (!s.mape.length) return { dovoljene: [], podatki, prepovedane: [] };
+  // Linina lastna mapa nalog (lastnik 11. 12. 2026: »Lina bi morala to narediti sama«): dovoljena brez vpisa lastnika, če
+  // obstaja kot prava mapa (ne povezava) v domu in ni prepovedana. Nepotrjen seznam lastnika spodaj še vedno zapre vse.
+  const lastna = path.join(dom, "Lina-naloge");
+  const prepovedaneVse = await prepovedaneBrezPodpisa(root);
+  const lastnaVelja = (await kanonicna(lastna)) === lastna && !prepovedaneVse.some((x) => lastna === x || lastna.startsWith(`${x}/`) || x.startsWith(`${lastna}/`)) && !lastna.startsWith(podatki) && !podatki.startsWith(lastna);
+  const lastne = lastnaVelja ? [lastna] : [];
+  if (!s.mape.length) return { dovoljene: lastne, podatki, prepovedane: prepovedaneVse };
   const nepotrjen = !(await seznamVelja(root, "mape", s.mape, s.podpisMap)) ? "Dovoljene mape niso potrjene" : !(await seznamVelja(root, "prepovedane", s.prepovedane ?? [], s.podpisPrepovedanih)) ? "Prepovedane mape niso potrjene" : null;
   if (nepotrjen) {
     return { dovoljene: [], podatki, prepovedane: [], razlog: `${nepotrjen} z geslom lastnika (spremenjena datoteka ali starejsa razlicica): lastnik ta seznam znova shrani v zavihku Racunalnik.` };
@@ -616,6 +622,7 @@ export async function mejeOrodijOrkestratorja(dir?: string, o: Odvisnosti = {}):
   }
   // naloga 45: mapa kljucev, ki jih je Lina predala lastniku, je prepovedana vsem orodjem, sprehajalcem in delovnim kopijam
   prepovedane.push(...(await (await import("./zaupno.server.ts")).mapeKljucevLastnika(root)));
+  dovoljene.push(...lastne.filter((x) => !dovoljene.includes(x)));
   return { dovoljene, podatki, prepovedane };
 }
 

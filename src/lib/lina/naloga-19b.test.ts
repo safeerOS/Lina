@@ -190,8 +190,12 @@ describe("naloga 19b N2: dovoljene in prepovedane mape samo s podpisom ukaza las
     assert.match(napakaIz(await orodje(root, "preberi_datoteko").izvedi({ pot: path.join(proj, "beri.txt") }, ctx())), /potrjene z geslom/);
   });
 
-  it("pokvarjena datoteka ali nova namestitev: fail-closed z obicajnim sporocilom", async () => {
+  it("pokvarjena datoteka ali nova namestitev: fail-closed z obicajnim sporocilom", async (t) => {
     const { root, proj } = await okolje();
+    // prazen dom: brez ~/Lina-naloge (Linina lastna mapa je sicer dovoljena brez seznama)
+    const prejDom = process.env.HOME;
+    process.env.HOME = path.join(root, "prazen-dom");
+    t.after(() => { process.env.HOME = prejDom; });
     await writeFile(path.join(root, "claude-naloge.json"), "{ne json");
     assert.match(napakaIz(await orodje(root, "preberi_datoteko").izvedi({ pot: path.join(proj, "beri.txt") }, ctx())), /Ni dovoljenih map/);
   });
