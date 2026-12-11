@@ -1,3 +1,4 @@
+import { test } from "node:test";
 // Dolg izpis preverjanja in vzrok padca (vzorec iz HolmesGPT, Apache-2.0: omejitev enega izpisa orodja,
 // namig [OOM]/čas namesto gole kode, zavrnitev ponavljanja istega klica). Samo ideje, koda je naša.
 import assert from "node:assert/strict";
@@ -117,4 +118,13 @@ describe("Projekt: isti padec ne glede na trajanje", () => {
     assert.notEqual(jedroPadca(a), jedroPadca(a.replaceAll("sestej", "odstej")));
     assert.equal(jedroPadca("x\n… [izpuščeno 120 znakov] …\ny"), jedroPadca("x\n… [izpuščeno 97 znakov] …\ny"));
   });
+});
+
+test("sporočilo v pogovoru: naloga, ki čaka potrditev, ni »zaključena«", async () => {
+  const { sporociloIzida } = await import("./projekt.server.ts");
+  for (const faza of ["caka-potrditev", "caka-lastnika"]) {
+    assert.doesNotMatch(sporociloIzida({ faza, dogodki: [] }, false), /zaključena|caka-/);
+    assert.match(sporociloIzida({ faza, dogodki: [] }, false), /Naloge/);
+  }
+  assert.match(sporociloIzida({ faza: "koncano", dogodki: [] }, false), /zaključena/);
 });
