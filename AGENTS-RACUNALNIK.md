@@ -1040,8 +1040,9 @@ Merilo za vsako novo besedilo in vsak popravek glasu; kar je ze izpolnjeno, je o
   (null = OpenLine ni nastavljen ali ni odgovoril; lastnik dobi opozorilo opozoriloKlicev); 403 podpis/naprava, 404 prijava ni sprejeta.
   Veljavno 10 min od »Dodaj«. Spodnji opis QR velja do razdelka klicev, ki ga QR zdaj NE nosi (v=1&lina=...&linafp=...&linakoda=...&do=...).
   Telefon (Kotlin, ni v tem repozitoriju) mora dodati ta klic; pred tem pot klicev po QR ne deluje.
-- Enotna povezava (11. 12. 2026): telefon, ki je ze na seznamu in poti klicev nima, poslje isto zahtevo s "koda":"" (podpis nizKlici s prazno
-  kodo). Dobi jo samo naprava s seznama, samo po domacem omrezju, najvec enkrat na 10 minut; telefon potrditev se vedno pokaze uporabniku.
+- Enotna povezava (11. 12. 2026): telefon, ki je ze na seznamu in poti klicev nima, poslje isto zahtevo s "koda":"" (podpis nizKlici, kjer
+  je namesto kode SHA-256 potrdila tega racunalnika). Dobi jo samo naprava s seznama, ki poti se ni dobila, po domacem omrezju, ENKRAT
+  (klicIzdan; po preklicu mora lastnik napravo odstraniti in znova dodati); lastnik vidi opozorilo, telefon se vedno pokaze potrditev.
 - Sinhronizacija (21. 11. 2026): telefon po parjenju poslje POST <lina>/sinhron {"posiljatelj","vsebina" (JSON-niz {rev, epoha?, klici[], pogovor[], navodila}),
   "cas","enkratni","podpis"}; podpis nizSinhron »safeer-lina-sinhron-v1\n posiljatelj\n cas\n enkratni\n SHA-256(vsebina)« (kanal-claude.ts), zato vsebine
   ni mogoce spremeniti ali ponoviti. Naprava mora biti na seznamu kanala. -> 200 {rev, epoha, klici[], pogovor[], navodila, ostane} (izmenjajSinhron v

@@ -5,24 +5,26 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class KliciPoznejeTest {
-    @Test fun brez_zetona_in_ko_racunalnik_odgovarja_vprasa() {
+    @Test fun samo_en_klicatelj_dobi_poskus() {
         val k = KliciPozneje()
-        assertTrue(k.smeVprasati(true, ""))
-        assertFalse(k.smeVprasati(false, ""))
-        assertFalse(k.smeVprasati(true, "zeton"))
+        assertFalse(k.vzemi(false, ""))
+        assertFalse(k.vzemi(true, "zeton"))
+        assertTrue(k.vzemi(true, ""))
+        assertFalse(k.vzemi(true, ""))
     }
 
-    @Test fun nedosegljiv_racunalnik_ne_porabi_poskusa() {
+    @Test fun nedosegljiv_racunalnik_sprosti_poskus() {
         val k = KliciPozneje()
+        assertTrue(k.vzemi(true, ""))
         k.obOdgovoru(OdgovorLine.Nedosegljiva)
-        assertTrue(k.smeVprasati(true, ""))
+        assertTrue(k.vzemi(true, ""))
         k.obOdgovoru(OdgovorLine.Ok("{}"))
-        assertFalse(k.smeVprasati(true, ""))
+        assertFalse(k.vzemi(true, ""))
     }
 
     @Test fun po_vabilu_iz_seznanitve_ne_vprasa_se_enkrat() {
         val k = KliciPozneje()
         k.vabiloZePrineseno()
-        assertFalse(k.smeVprasati(true, ""))
+        assertFalse(k.vzemi(true, ""))
     }
 }

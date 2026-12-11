@@ -79,10 +79,12 @@ object NiziLine {
         return "$PREDPONA_DOGODKI\n$id\n$posiljatelj\n$cas\n$enkratni"
     }
 
+    private val ODTIS_RACUNALNIKA = Regex("[0-9a-f]{64}")
+
     /** Prevzem poti klicev OpenLine po lastnikovem »Dodaj« (kanal-claude.ts nizKlici, T1-S1); koda = koda QR ali pair_id. */
     fun nizKlici(koda: String, posiljatelj: String, cas: Long, enkratni: String): String? {
-        // prazna koda: ze dodana naprava prevzame pot klicev pozneje
-        if ((koda.isNotEmpty() && !KODA_SEZNANITVE.matches(koda)) || !skupno(posiljatelj, cas, enkratni)) return null
+        // odtis namesto kode: ze dodana naprava prevzame pot klicev pozneje (podpis velja samo za ta racunalnik)
+        if (!(KODA_SEZNANITVE.matches(koda) || ODTIS_RACUNALNIKA.matches(koda)) || !skupno(posiljatelj, cas, enkratni)) return null
         return "$PREDPONA_KLICI\n$koda\n$posiljatelj\n$cas\n$enkratni"
     }
 

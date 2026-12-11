@@ -6,8 +6,10 @@ package si.safeer.lina.podpis
  * vabilo ze prinesla, sicer bi uporabnik dvakrat potrjeval.
  */
 class KliciPozneje {
-    @Volatile private var porabljeno = false
-    fun smeVprasati(stanjeUspelo: Boolean, zetonKlicev: String): Boolean = stanjeUspelo && zetonKlicev.isEmpty() && !porabljeno
-    fun obOdgovoru(odgovor: OdgovorLine) { if (odgovor !is OdgovorLine.Nedosegljiva) porabljeno = true }
-    fun vabiloZePrineseno() { porabljeno = true }
+    private val porabljeno = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** true samo enemu klicatelju; poskus je s tem zaseden, dokler ga obOdgovoru ne sprosti. */
+    fun vzemi(stanjeUspelo: Boolean, zetonKlicev: String): Boolean =
+        stanjeUspelo && zetonKlicev.isEmpty() && porabljeno.compareAndSet(false, true)
+    fun obOdgovoru(odgovor: OdgovorLine) { if (odgovor is OdgovorLine.Nedosegljiva) porabljeno.set(false) }
+    fun vabiloZePrineseno() { porabljeno.set(true) }
 }

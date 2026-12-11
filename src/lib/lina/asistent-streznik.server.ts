@@ -1595,7 +1595,8 @@ export class AsistentStreznik {
     const { koda, id } = t;
     // prazna koda = ze dodana naprava prevzame pot klicev pozneje; preveri() jo spusti samo, ce je na seznamu
     if (typeof koda !== "string" || (koda !== "" && !KODA_SEZNANITVE.test(koda))) throw new Napaka(400, "oblika", "Neveljavna koda.");
-    await this.preveri(id, t, (c, e) => nizKlici(koda, id as string, c, e));
+    // pri prazni kodi je v podpisu odtis TEGA racunalnika, da drug racunalnik zahteve ne more posredovati sem
+    await this.preveri(id, t, (c, e) => nizKlici(koda || this.odtis, id as string, c, e));
     const k = koda === "" ? await this.m.seznanitve?.klicePozneje?.(id as string) : this.m.seznanitve?.klici?.(koda, id as string);
     if (k === undefined) throw new Napaka(404, "ni", "Prijava ni sprejeta.");
     return { status: 200, telo: { klici: k } };

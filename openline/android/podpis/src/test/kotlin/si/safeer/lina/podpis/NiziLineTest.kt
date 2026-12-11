@@ -120,10 +120,11 @@ class NiziLineTest {
         }
     }
 
-    @Test fun klici_pozneje_s_prazno_kodo() {
+    @Test fun klici_pozneje_z_odtisom_racunalnika() {
         val id = "n-0123456789abcdef"
         val e = "enkratniKlici-0001"
-        assertEquals("safeer-lina-klici-v1\n\n$id\n5\n$e", NiziLine.nizKlici("", id, 5, e))
-        assertNull(NiziLine.nizKlici("x y", id, 5, e))
+        val odtis = "a".repeat(64)
+        assertEquals("safeer-lina-klici-v1\n$odtis\n$id\n5\n$e", NiziLine.nizKlici(odtis, id, 5, e))
+        assertNull(NiziLine.nizKlici("", id, 5, e))
     }
 }

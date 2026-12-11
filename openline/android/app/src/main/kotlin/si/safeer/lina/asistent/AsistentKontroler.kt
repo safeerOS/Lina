@@ -59,7 +59,6 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
     var kodaZaPrikaz: String? = null; private set
     /** Razdelek klicev iz /koda/potrdi (kot v QR), preverjen; ponudi se po »sprejeto« z isto potrditvijo kot QR. */
     var kliciIzKode: KlicnoVabilo? = null; private set
-    private val klicePozneje = si.safeer.lina.podpis.KliciPozneje()
     /** true, ce je zadnja seznanitev sla prek kode (besedilo izteka je drugo kot pri QR). */
     var zadnjaSKodo = false; private set
     /** Nacin B: koda, ki jo je lastnik vtipkal v Lini, ni bila prava; Lina je vnos odprla znova. */
@@ -267,11 +266,11 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
      * T1-S1: po lastnikovem »Dodaj« podpisan POST /seznani/klici (nizKlici). Vrne preverjeno vabilo ali null (Lina poti klicev
      * nima, OpenLine ni odgovoril, podpis ni mogoc ali odgovor ni veljaven: uporabnik klice nastavi sam, asistentka dela naprej).
      */
-    private fun prevzemiKlice(pov: si.safeer.lina.podpis.PovezavaZLino, koda: String): KlicnoVabilo? {
+    private fun prevzemiKlice(pov: si.safeer.lina.podpis.PovezavaZLino, koda: String, odtis: String = ""): KlicnoVabilo? {
         val id = runCatching { NapravaKljuc.id() }.getOrNull() ?: return null
         val cas = System.currentTimeMillis()
         val enkratni = NalogaLine.nakljucno(32)
-        val podpis = runCatching { NapravaKljuc.podpisiKlice(koda, cas, enkratni) }.getOrNull() ?: return null
+        val podpis = runCatching { NapravaKljuc.podpisiKlice(koda.ifEmpty { odtis }, cas, enkratni) }.getOrNull() ?: return null
         val odgovor = pov.klici(AsistentProtokol.teloKlici(koda, id, cas, enkratni, podpis))
         if (koda.isEmpty()) klicePozneje.obOdgovoru(odgovor)
         val o = odgovor as? OdgovorLine.Ok ?: return null
@@ -323,8 +322,10 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
             if (odg !is OdgovorLine.Nedosegljiva) zadnjaDosegljivost = true to System.currentTimeMillis()
             naGlavni { seja = s; if (odg !is OdgovorLine.Nedosegljiva) posljiShranjeno() }
             // seznanjen z asistentko, klici pa se ne: ista seznanitev za obe vlogi (po stanju seje, da je ne zadrzi)
-            if (klicePozneje.smeVprasati(odg is OdgovorLine.Ok, GatewayConfigStore(context).load().deviceToken)) {
-                val klici = prevzemiKlice(pov, "")
+            // samo po domacem omrezju (pot ni na releju), in samo vabilo za TA racunalnik
+            if (PovezavaLine.zadnjaPot == si.safeer.lina.podpis.PotLine.DOMACE_OMREZJE &&
+                klicePozneje.vzemi(odg is OdgovorLine.Ok, GatewayConfigStore(context).load().deviceToken)) {
+                val klici = prevzemiKlice(pov, "", r.odtis)?.takeIf { android.net.Uri.parse(it.serverUrl).host == r.naslov }
                 if (klici != null) naGlavni { kliciIzKode = klici }
             }
             pov.zapri()
@@ -898,5 +899,9 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
         ustavljen = true
         poizvedovalec?.interrupt()
         glavna.removeCallbacksAndMessages(null)
+    }
+
+    private companion object {
+        val klicePozneje = si.safeer.lina.podpis.KliciPozneje()
     }
 }
