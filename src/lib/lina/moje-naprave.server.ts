@@ -127,6 +127,16 @@ export async function pozabiMojoNapravo(dir?: string, moznosti: { samoNaslov?: s
   await writeJson(root, DATOTEKA_NAPRAVE, {});
 }
 
+/** Gumb »Pozabi to napravo«: lastnik prekliče potrditev; lastni strežnik na tem naslovu (in njegov ključ) se odstrani, da je naslov spet prost. */
+export async function pozabiPotrjenoNapravo(token: string | null, dir?: string): Promise<void> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  if ((await preberiNapravo(root))?.vir !== "potrdil") return;
+  const { odstraniLastniStreznik } = await import("./keys.server.ts");
+  // vsaka sprememba naslova lastnega strežnika potrditev že pobriše, zato potrjeni naslov pomeni prav ta strežnik
+  await odstraniLastniStreznik(token, root);
+}
+
 /** Stikalo »Samo moje naprave«. Pokvarjena ali neberljiva datoteka = vklopljeno (zasebnost: ob dvomu nic na internet). */
 export async function samoMojeNaprave(dir?: string): Promise<boolean> {
   try {

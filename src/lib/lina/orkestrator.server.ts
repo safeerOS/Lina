@@ -61,7 +61,7 @@ import { orodjaLine, pozabiSlikeNaloge } from "./orkestrator-orodja.server.ts";
 import { zaznajVbrizg } from "./vbrizg.ts";
 import type { DefinicijaOrodja, KlicOrodja, MoznostiOrodij, RezultatOrodij, SporociloOrodja } from "./providers.ts";
 import { NAJVEC_JAVLJENIH_ZETONOV, verjetnaPoraba } from "./poraba-modelov.ts";
-import { IME_ORODJA_SVETOVALCA, orodjeSvetovalca, stanjeSvetovalca } from "./svetovalec.server.ts";
+import { IME_ORODJA_SVETOVALCA, NAVODILO_SVETOVALCA, orodjeSvetovalca, stanjeSvetovalca } from "./svetovalec.server.ts";
 import { vrsticaMerilca } from "./merilec-naloge.ts";
 import { imaPosixDovoljenja } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
@@ -1670,8 +1670,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           ? zMerilcem(osnovaVhoda, vrsticaMerilca({ korak: s.koraki, znakovKonteksta: JSON.stringify(osnovaVhoda).length, vhod: s.poraba.vhod, izhod: s.poraba.izhod, casMs: s.casMs }, proracunKroga(s.proracun, s.krogi ?? 0, brezStropa)))
           : osnovaVhoda;
         // svetovalca ponudimo modelu samo, kadar ga je lastnik izbral
-        const zaModel = (await stanjeSvetovalca(root)).izbran ? definicije : definicije.filter((d) => d.ime !== IME_ORODJA_SVETOVALCA);
-        const r = await km(vhodZaModel, zaModel, { system: NAVODILO_ORKESTRATORJA, signal: ac.signal, predpomniPredpono: true });
+        const svetovalec = (await stanjeSvetovalca(root)).izbran;
+        const zaModel = svetovalec ? definicije : definicije.filter((d) => d.ime !== IME_ORODJA_SVETOVALCA);
+        const r = await km(vhodZaModel, zaModel, { system: svetovalec ? NAVODILO_ORKESTRATORJA + NAVODILO_SVETOVALCA : NAVODILO_ORKESTRATORJA, signal: ac.signal, predpomniPredpono: true });
         s.casMs += Math.max(0, zdaj() - t0);
         if (ac.signal.aborted) return (await preberi(id)) ?? s;
         // poraba samo kot koncna nenegativna stevila (NaN bi obsel mejo zetonov in pokvaril stanje na disku - pregled naloge 9)

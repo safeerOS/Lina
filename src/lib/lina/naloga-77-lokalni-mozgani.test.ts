@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import type { ChildProcess } from "node:child_process";
 import { setupOwner } from "./auth.server.ts";
 import { oceniModel } from "./izbira-mozganov.ts";
-import { pogovorBrain } from "./keys.server.ts";
+import { pogovorBrain, shraniLastniStreznik } from "./keys.server.ts";
 import {
   argumentiStreznika,
   izvajalnikZa,
@@ -41,7 +41,7 @@ import {
   type Odvisnosti,
 } from "./lokalni-mozgani.server.ts";
 import { lastniOdgovor } from "./lastni-streznik.ts";
-import { jeMojaNaprava } from "./moje-naprave.server.ts";
+import { jeMojaNaprava, potrdiMojoNapravo, pozabiPotrjenoNapravo } from "./moje-naprave.server.ts";
 import { callProvider } from "./providers.ts";
 
 const GB = 1024 ** 3;
@@ -355,5 +355,24 @@ describe("NALOGA-77 (2, 3, 5): namestitev, zagon na zahtevo, odstranitev", () =>
     const st = await stanjeLokalnih(token, dir, odv);
     assert.match(st.napaka ?? "", /prešibak/);
     assert.equal(l.zahteve.length, 0);
+  });
+});
+
+describe("pozabi potrjeno napravo", () => {
+  it("odstrani potrditev in strežnik na tem naslovu; brez lastnika ne", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-pozabi-"));
+    try {
+      const token = await setupOwner("geslo-test-1234", dir);
+      const naslov = "http://127.0.0.1:35190/v1";
+      await shraniLastniStreznik({ naslov, model: "m", key: "kljuc-izmisljen-123" }, token, dir);
+      await potrdiMojoNapravo(naslov, token, dir);
+      await assert.rejects(pozabiPotrjenoNapravo(null, dir));
+      assert.equal(await jeMojaNaprava(naslov, dir), true);
+      await pozabiPotrjenoNapravo(token, dir);
+      assert.equal(await jeMojaNaprava(naslov, dir), false);
+      assert.equal((await pogovorBrain(dir))?.provider === "custom", false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

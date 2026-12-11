@@ -322,7 +322,7 @@ describe("orkestrator: popravek z naprave in svetovalec", () => {
         await writeFile(path.join(dir, "svetovalec-narocnina"), "");
         await writeFile(path.join(dir, "svetovalec.json"), JSON.stringify({ agent: "claude" }));
         const koraki = [...(zasebno ? [klic("beri", {})] : []), klic("vprasaj_svetovalca", { vprasanje: "Kako?" }), { content: "Konec." }];
-        globalThis.fetch = (async () => odgovor(koraki.shift() ?? { content: "Konec." })) as typeof fetch;
+        globalThis.fetch = (async (_u: unknown, init?: RequestInit) => (assert.match(String(init?.body), /SVETOVALEC:/), odgovor(koraki.shift() ?? { content: "Konec." }))) as typeof fetch;
         const o = ustvariOrkestrator(dir, { ...brez, orodja: [{ ...beriOrodje([]), zasebniIzid: true }] });
         const s = await o.teci((await o.nova({ cilj: "Preveri." })).id);
         const klican = await access(path.join(bin, "claude.klican")).then(() => true, () => false);

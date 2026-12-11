@@ -2882,6 +2882,16 @@ export const uporabiLokalneZaKliceFn = createServerFn({ method: "POST" }).handle
 });
 
 /** Strezik v domacem omrezju: shrani naslov in ga potrdi kot lastnikovo napravo (izrecen klik, vezano na naslov). */
+export const pozabiNapravoFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const token = await sessionToken();
+  const { pozabiPotrjenoNapravo } = await import("./moje-naprave.server.ts");
+  await pozabiPotrjenoNapravo(token);
+  const { readBrain } = await import("./keys.server.ts");
+  return readBrain(token);
+});
+
 export const potrdiNapravoVOmrezjuFn = createServerFn({ method: "POST" })
   .validator((data: { naslov?: unknown; model?: unknown }) => ({
     naslov: typeof data?.naslov === "string" ? data.naslov : "",

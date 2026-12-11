@@ -12,6 +12,7 @@ import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { samoMojeNaprave } from "./moje-naprave.server.ts";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
+import { jeLinux } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 
 export const IME_ORODJA_SVETOVALCA = "vprasaj_svetovalca";
@@ -56,7 +57,7 @@ async function ukazAgenta(kdo: Svetovalec, v: string, cwd: string): Promise<[str
   const pot = await potPrograma(kdo);
   if (!pot) return null;
   if (kdo === "claude") return [pot, ARGUMENTI.claude(v)];
-  const bwrap = process.platform === "linux" ? await potPrograma("bwrap") : null;
+  const bwrap = jeLinux() ? await potPrograma("bwrap") : null;
   if (!bwrap) return null;
   const dom = homedir();
   const prava = await realpath(pot);
@@ -115,6 +116,10 @@ export async function vprasajSvetovalca(vprasanje: string, dir?: string, zagon: 
   await appendFile(path.join(root, "svetovanja.jsonl"), `${JSON.stringify({ cas: new Date().toISOString(), kdo: izbran, vprasanje: v, ok: izid.ok })}\n`, { mode: 0o600 });
   return izid;
 }
+
+/** Doda se sistemskemu navodilu samo, kadar je svetovalec izbran (lastnik 11. 12. 2026: pri zahtevnih nalogah naj vpraša sam). */
+export const NAVODILO_SVETOVALCA =
+  "\n\nSVETOVALEC: pri zahtevni nalogi (programiranje, več korakov, nejasen načrt) ali ko se ti zatakne, SAM vprašaj vprasaj_svetovalca za usmeritev, najbolje na začetku, preden bereš datoteke; lastnika za to ne sprašuj. Preproste naloge opravi sam.";
 
 export const orodjeSvetovalca = (root: string): OrodjeOrkestratorja => {
   const stevec = new Map<string, number>();

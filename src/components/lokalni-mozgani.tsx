@@ -12,6 +12,7 @@ import {
   nastaviSamoMojeNapraveFn,
   odstraniLokalneFn,
   potrdiNapravoVOmrezjuFn,
+  pozabiNapravoFn,
   shraniStreznikSKljucemFn,
   stanjeLokalnihFn,
   uporabiLokalneZaKliceFn,
@@ -248,6 +249,22 @@ export function LokalniMozgani({
           <p className={NAMIG} data-naprava={stanje.naprava.naslov}>
             {vstavi(tL("naprava"), { naslov: stanje.naprava.naslov, vir: tL(stanje.naprava.vir === "lina" ? "virLina" : "virPotrdil") })}
           </p>
+        ) : null}
+        {stanje.naprava?.vir === "potrdil" ? (
+          <button
+            type="button"
+            className={`${GUMB_OBROBA} mt-2`}
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm(tL("pozabiNapravoPotrdi")))
+                void izvedi(async () => {
+                  onBrain(await pozabiNapravoFn());
+                  await osvezi();
+                });
+            }}
+          >
+            {tL("pozabiNapravo")}
+          </button>
         ) : null}
       </Podrazdelek>
 
