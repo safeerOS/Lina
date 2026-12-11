@@ -136,7 +136,7 @@ export function sestaviOkoljeOpenLine(v: VhodOkolja): Record<string, string> {
 }
 
 /** V-16: na Windows otrok brez SystemRoot ne zazene omrezne knjiznice; samo ta kljuc se doda (na Linuxu okolje ostane nespremenjeno). */
-export function zOsnovnimOkoljemWindows(okolje: Record<string, string>, izvor: NodeJS.ProcessEnv = process.env, platforma: NodeJS.Platform = process.platform): Record<string, string> {
+export function zOsnovnimOkoljemWindows(okolje: Record<string, string>, izvor: NodeJS.ProcessEnv = process.env, platforma?: NodeJS.Platform): Record<string, string> {
   const koren = izvor.SystemRoot;
   return jeWindows(platforma) && typeof koren === "string" && koren ? { ...okolje, SystemRoot: koren } : okolje;
 }

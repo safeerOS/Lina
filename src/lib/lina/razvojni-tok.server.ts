@@ -73,12 +73,12 @@ export const privzetoZazeni: Zazeni = (program, args, m) =>
     let napaka = "";
     let odrezano = false;
     // G-2: na POSIX nov skupinski vodja, da rok ubije tudi potomce, ki drzijo cevi (npm test, git); na Windows taskkill /T.
-    const p = spawn(program, [...args], { cwd: m.cwd, env: m.env ?? okoljeOrodij(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+    const p = spawn(program, [...args], { cwd: m.cwd, env: m.env ?? okoljeOrodij(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: !jeWindows() });
     let potekel = false;
     let koncano = false;
     const ubij = (sig: NodeJS.Signals) => {
       try {
-        if (process.platform === "win32") {
+        if (jeWindows()) {
           if (p.pid) execFile("taskkill", ["/pid", String(p.pid), "/T", "/F"], { windowsHide: true }, () => undefined);
         } else if (p.pid) process.kill(-p.pid, sig);
       } catch {
