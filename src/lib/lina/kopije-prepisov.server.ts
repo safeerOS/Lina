@@ -111,7 +111,8 @@ export async function preberiKopijo(root: string, pot: string, zgostitev: string
 
 /** Preizkus obnove: vsako kopijo prebere in primerja z zapisano zgostitvijo (samo branje). */
 export async function preveriKopije(root: string): Promise<{ vse: number; pokvarjene: string[] }> {
-  const vsi = await beri(root).catch(() => []);
+  // pokvarjen seznam = napaka, ne »0 / 0«
+  const vsi = await beri(root);
   const pokvarjene: string[] = [];
   for (const e of vsi) {
     const buf = await readFile(potKopije(root, e.id)).catch(() => null);

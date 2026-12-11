@@ -1004,7 +1004,7 @@ export async function asistentPogovor(
     }
   }
   // Neposreden zagon Lininega avtonomnega orkestratorja prek plasti Projekt (ena vrata: razvrstiNamero + deterministična pot)
-  const [{ jeNeposrednoDeloVOrkestratorju }, { razvrstiNamero }] = await Promise.all([
+  const [{ jeCistUkaz, jeNeposrednoDeloVOrkestratorju }, { razvrstiNamero }] = await Promise.all([
     import("./hiter-zagon-orkestratorja.server.ts"),
     import("./projekt.ts"),
   ]);
@@ -1012,7 +1012,7 @@ export async function asistentPogovor(
     jeNeposrednoDeloVOrkestratorju(polnoBesedilo) || razvrstiNamero(polnoBesedilo, { cakaPotrditev: false }) === "delo";
   if (!lastnikZahtevaZunanjegaAgenta(polnoBesedilo) && !jeKoledarskaNamera(polnoBesedilo) && jeDeloNamera) {
     const en = (await razresiJezikUporabnika(root)) === "en";
-    const izid = await zazeniOrkestratorIzPogovora(root, polnoBesedilo, en, true);
+    const izid = await zazeniOrkestratorIzPogovora(root, polnoBesedilo, en, jeCistUkaz(polnoBesedilo));
     if (!izid.ok || izid.id !== null) return zakljuci(izid.sporocilo);
     // obstoječa mapa: listina čaka; lastnik jo lahko potrdi kar tu (»da«) - enkrat za cel načrt, nato Lina dela sama
     const vabilo = en ? `\nOr just reply "yes" here to confirm the charter.` : `\nAli pa kar tu odgovorite »da«.`;
@@ -1340,7 +1340,7 @@ export async function asistentPogovor(
     !lastnikZahtevaZunanjegaAgenta(novo) &&
     jeHalucinacijaIzvedbe(obdelanSurovo, novo)
   ) {
-    const izidVarovalke = await zazeniOrkestratorIzPogovora(root, novo, jezik === "en", true);
+    const izidVarovalke = await zazeniOrkestratorIzPogovora(root, novo, jezik === "en");
     const ociscenoBrezHalucinacije = brezTrditevOPosiljanju(obdelanSurovo, (st) => trdiPrvaOseba(st) || jeHalucinacijaIzvedbe(st, novo));
     obdelanSurovo = ociscenoBrezHalucinacije
       ? `${ociscenoBrezHalucinacije}\n\n(${izidVarovalke.sporocilo})`.trim()

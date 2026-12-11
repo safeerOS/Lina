@@ -1206,8 +1206,10 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const oznaka = (k?.nalogaId ?? "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40);
         // mapa, ki jo je lastnik sam imenoval v ukazu: sme biti izvor (samo branje), kopija gre v Linino mapo
         const { mapaIzUkaza } = await import("./mapa-iz-ukaza.server.ts");
-        const imenovana = await mapaIzUkaza(root, k?.nalogaId, String(a.izvornaPot ?? "").trim());
+        const najdena = await mapaIzUkaza(root, k?.nalogaId, String(a.izvornaPot ?? "").trim());
         const meje = await mejeOrodijOrkestratorja(root);
+        // nepotrjen seznam zapre vse; prepovedane mape zavrne ustvariDelovnoKopijo
+        const imenovana = meje.razlog ? null : najdena;
         const izid = await ustvariDelovnoKopijo({
           meje: imenovana ? { ...meje, dovoljene: [...meje.dovoljene, imenovana.izvor, path.dirname(imenovana.cilj)] } : meje,
           ...(imenovana ? { ciljnaMapa: imenovana.cilj } : {}),
@@ -1215,7 +1217,8 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           // slepi pregled #11: casovni zig, da drugi klic v isti nalogi ne trci z obstojeco vejo
           ...(oznaka ? { veja: `${vejaNaloge("lina", oznaka)}-${Date.now().toString(36)}` } : {}),
           imeKopije: typeof a.imeKopije === "string" ? a.imeKopije.trim() : undefined,
-          nacin: a.nacin === "kopija" ? "kopija" : a.nacin === "git-worktree" ? "git-worktree" : "samodejno",
+          // git worktree iz podmape bi vzel cel repozitorij in pisal v izvirnik
+          nacin: imenovana || a.nacin === "kopija" ? "kopija" : a.nacin === "git-worktree" ? "git-worktree" : "samodejno",
         });
 
         if (!izid.ok) return napaka(izid.napaka);
