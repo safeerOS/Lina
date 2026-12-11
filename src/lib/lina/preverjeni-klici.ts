@@ -97,6 +97,38 @@ export function oznaciVseKlicePreverjene(calls: CallSession[]): void {
   }
 }
 
+const zaStreznik = () => {
+  const { sidi, zadnjiOgled } = preberiPreverjeneKlice();
+  return { sidi: [...sidi], ogled: zadnjiOgled };
+};
+
+async function posljiStrezniku(): Promise<void> {
+  try {
+    const { preverjeniKliciFn } = await import("./functions.ts");
+    await preverjeniKliciFn({ data: { novo: zaStreznik() } });
+  } catch {
+    /* brez strežnika ostane samo v brskalniku */
+  }
+}
+
+/** Strežnik je glavni (preživi menjavo vrat); če ga še ni, dobi, kar ima brskalnik. */
+async function uskladiSStreznikom(): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    const { preverjeniKliciFn } = await import("./functions.ts");
+    const s = await preverjeniKliciFn({ data: {} });
+    if (!s) {
+      const moje = zaStreznik();
+      if (moje.sidi.length || moje.ogled) await posljiStrezniku();
+      return;
+    }
+    localStorage.setItem(KLJUC_PREVERJENI_KLICI, JSON.stringify(s.sidi));
+    if (s.ogled) localStorage.setItem(KLJUC_OGLED_KLICEV, s.ogled);
+  } catch {
+    /* brez strežnika velja brskalnik */
+  }
+}
+
 /**
  * Reaktivni React hook za upravljanje in spremljanje preverjenih klicev v vseh komponentah.
  */
@@ -108,6 +140,7 @@ export function usePreverjeniKlici(calls: CallSession[] = []) {
   }, []);
 
   useEffect(() => {
+    void uskladiSStreznikom().then(osvezi);
     osvezi();
     const obPosodobitvi = () => osvezi();
     window.addEventListener(DOGODEK_PREVERJENI_KLICI, obPosodobitvi);
@@ -130,11 +163,13 @@ export function usePreverjeniKlici(calls: CallSession[] = []) {
   const oznaci = useCallback((sid: string, preverjen: boolean) => {
     oznaciKlicPreverjen(sid, preverjen);
     setStanje(preberiPreverjeneKlice());
+    void posljiStrezniku();
   }, []);
 
   const oznaciVse = useCallback(() => {
     oznaciVseKlicePreverjene(calls);
     setStanje(preberiPreverjeneKlice());
+    void posljiStrezniku();
   }, [calls]);
 
   return {

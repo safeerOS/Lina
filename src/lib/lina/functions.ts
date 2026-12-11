@@ -1366,6 +1366,16 @@ export const odgovorVprasanjaAgentaFn = createServerFn({ method: "POST" })
     }
   });
 
+/** Pregledani klici: branje brez podatka, zapis s podatkom (samo lastnik). */
+export const preverjeniKliciFn = createServerFn({ method: "POST" })
+  .validator((data: { novo?: unknown }) => data)
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { preverjeniKlici } = await import("./preverjeni-klici.server.ts");
+    return preverjeniKlici(await sessionToken(), data?.novo);
+  });
+
 /** Orkestrator (Lina sama vodi vecstopenjsko nalogo z orodji, 25. 11. 2026): stanje, nova naloga, ustavi, odgovor, potrdi/zavrni. */
 export const stanjeOrkestratorjaFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();

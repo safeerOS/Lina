@@ -419,6 +419,7 @@ export function RacunalnikPanel({ vNalogah = false, zacetni }: { vNalogah?: bool
             seje={[...sejeOrk, ...sejeAgentov].sort((a, b) => Number(b.stanje === "caka") - Number(a.stanje === "caka"))}
             izbrana={seja}
             onIzberi={(id) => (id?.startsWith(PREDPONA_AGENTA) ? setZavihek("agenti") : setIzbranaSeja(id))}
+            onStanje={setOrkStanje}
           />
           <div className="flex w-full min-w-0 flex-1 flex-col gap-5">
             {seja ? (
