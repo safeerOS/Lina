@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { t } from "./besedila.ts";
 import { requireOwner } from "./auth.server.ts";
 import { loadPravila } from "./pravila.server.ts";
 import { jePremiumAliKratka } from "./preusmeritev.ts";
@@ -61,14 +62,14 @@ export async function narociPreizkusniKlic(
   await requireOwner(token, root);
   void ogrejZaKlic(root);
   const stevilka = kam.trim().replace(/[\s-]/g, "");
-  if (!E164.test(stevilka)) throw new Error("Stevilka mora biti v mednarodni obliki, na primer +386 40 123 456.");
-  if (jePremiumAliKratka(stevilka)) throw new Error("Na to stevilko testni klic ni mogoc.");
+  if (!E164.test(stevilka)) throw new Error(t("twStevilkaOblika"));
+  if (jePremiumAliKratka(stevilka)) throw new Error(t("twStevilkaPremium"));
   pocisti(zdaj);
   while (casiNarocil.length && casiNarocil[0] <= zdaj - 3_600_000) casiNarocil.shift();
-  if (casiNarocil.length && zdaj - casiNarocil[casiNarocil.length - 1] < RAZMIK_NAROCIL_MS) throw new Error("Pocakajte minuto med testnimi klici.");
-  if (casiNarocil.length >= NAJVEC_NA_URO) throw new Error("Najvec 5 testnih klicev na uro.");
+  if (casiNarocil.length && zdaj - casiNarocil[casiNarocil.length - 1] < RAZMIK_NAROCIL_MS) throw new Error(t("twPocakajMinuto"));
+  if (casiNarocil.length >= NAJVEC_NA_URO) throw new Error(t("twNajvecNaUro"));
   const r = await preberi(root);
-  if (!r || !SID_RACUNA.test(r.sid)) throw new Error("Twilio ni povezan.");
+  if (!r || !SID_RACUNA.test(r.sid)) throw new Error(t("twNiPovezan"));
   const javni = ((await loadPravila(root)).javniNaslov ?? "").trim().replace(/\/+$/, "");
   let naslov: URL;
   try {

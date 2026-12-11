@@ -319,6 +319,7 @@ export function Lina2Okvir(props: Props) {
 
   return (
     <div className="lina2">
+      <a href="#glavna-vsebina" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-full focus:bg-[var(--color-signal)] focus:px-4 focus:py-2 focus:text-sm focus:text-[var(--color-on-ink)]">{t2("preskociNaVsebino")}</a>
       <div className="lina2-okvir" data-zmanjsan={zmanjsan ? "1" : "0"}>
         <aside className="lina2-stranska">
           <div className="lina2-logo">
@@ -425,7 +426,7 @@ export function Lina2Okvir(props: Props) {
             </div>
           </header>
 
-          <div className="lina2-vsebina">
+          <main id="glavna-vsebina" tabIndex={-1} className="lina2-vsebina">
             {aktivnaStran === "domov" && nacin === "osebna" && !(props.pravila.imeLastnika ?? "").trim() ? (
               <ImeKartica onShranjeno={() => router.invalidate()} />
             ) : null}
@@ -474,7 +475,7 @@ export function Lina2Okvir(props: Props) {
               />
             ) : null}
             {LASTNI.includes(aktivnaStran) ? null : <LinaDesk {...props} zacetniZavihek={aktivnaStran as RazdelekLine} vdelan telefonLinije={telefon} />}
-          </div>
+          </main>
 
           {aktivnaStran === "domov" ? (
             <form

@@ -101,7 +101,7 @@ async function zazeniStreznik() {
   });
   await pocakajStreznik(vrata);
   // naloga 87 (R4-4): odgovoril je moral nas otrok - vrata ne sme drzati drug uporabnik, otrok mora biti ziv
-  if (tujPoslusalec(vrata) || !strez || strez.exitCode !== null) throw new Error("vrata strežnika je zasedel drug program");
+  if (tujPoslusalec(vrata) || !jeZiv(strez)) throw new Error("vrata strežnika je zasedel drug program");
   naslov = `http://127.0.0.1:${vrata}`;
 }
 
@@ -184,7 +184,7 @@ function ustvariOkno() {
   for (const dogodek of ["resize", "move", "maximize", "unmaximize"]) okno.on(dogodek, kasneje);
   const zavihek = najdiZavihek(process.argv);
   okno.loadURL(zavihek ? `${naslov}#${zavihek}` : naslov);
-  okno.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: "deny" }; });
+  okno.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url).catch(() => undefined); return { action: "deny" }; });
   okno.webContents.on("will-navigate", (e, url) => { if (!istiIzvor(url, naslov)) e.preventDefault(); });
   okno.on("close", (e) => { clearTimeout(zamik); shraniOkno(); if (!koncujem) { e.preventDefault(); okno.hide(); } }); // Lina ostane v ozadju
   okno.on("closed", () => { okno = null; });
@@ -216,10 +216,12 @@ app.whenReady().then(async () => {
 
 // Ustavitev streznika (22. 11. 2026): star streznik 0.2.1 je ostal ziv brez starsa in drzal vrata 8446 za telefon.
 // Windows: prosnja prek IPC (Linux in rezerva: SIGTERM), po 6 s SIGKILL; isto, ce lupina sama prejme SIGTERM/SIGINT/SIGHUP (pkill, odjava), ko before-quit ne pride.
+// otrok, ki ga je ubil signal, ima exitCode === null in signalCode !== null (pregled 11. 12., V-24)
+function jeZiv(s) { return Boolean(s && s.exitCode === null && s.signalCode === null); }
 function ustaviStreznik() {
   koncujem = true;
   const s = strez;
-  if (!s || s.exitCode !== null) return;
+  if (!jeZiv(s)) return;
   prosiZaKonec(s, process.platform);
   const prisilno = setTimeout(() => prisilniKonec(s, process.platform), 6000);
   prisilno.unref();
@@ -229,7 +231,7 @@ app.on("before-quit", ustaviStreznik);
 // Lupina ne konca, dokler streznik tece (najvec 6 s): sicer casovnik za SIGKILL ne bi stekel in streznik bi ostal brez starsa.
 app.on("will-quit", (e) => {
   const s = strez;
-  if (!s || s.exitCode !== null) return;
+  if (!jeZiv(s)) return;
   e.preventDefault();
   const konec = () => { strez = null; app.quit(); };
   s.once("exit", konec);

@@ -167,7 +167,16 @@ export class SipSluzba {
       if (this.neuspehiRegistracije >= najvec) this.nacrtujZagon(this.generacija, razlog, poskusCez);
       else this.s = { stanje: "ponovno", razlog, expires: null, poskusCez };
     });
-    o.on("klic", (klic) => void this.naKlic(klic));
+    o.on("klic", (klic) => {
+      this.naKlic(klic).catch(() => {
+        this.dnevnik("sip-napaka-klic");
+        try {
+          klic.zavrni(500, "Server Internal Error");
+        } catch {
+          /* klic je ze zakljucen */
+        }
+      });
+    });
     o.on("zavrnjeno", (razlog) => {
       if (this.odjemalec !== o) return;
       this.zavrnjenih += 1;
@@ -216,7 +225,15 @@ export class SipSluzba {
       this.odv.sprosti(callSid);
       return;
     }
-    const most = new MostSip(klic, this.odv.odvisnostiMosta(), this.odv.moznostiMosta, callSid);
+    let most: MostSip;
+    try {
+      most = new MostSip(klic, this.odv.odvisnostiMosta(), this.odv.moznostiMosta, callSid);
+    } catch {
+      // izjema po uspelem sprejemu: zasedenost se sprosti takoj, ne sele po 120 s (pregled 11. 12., K-7)
+      this.odv.sprosti(callSid);
+      this.dnevnik("sip-napaka-klic");
+      return klic.zavrni(500, "Server Internal Error");
+    }
     this.mostovi.add(most);
     void most.koncan.then(() => {
       this.mostovi.delete(most);
