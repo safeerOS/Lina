@@ -388,8 +388,18 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
     const zavrzeno = [...slabi].filter((r) => r !== izid).map((r) => (r.ok ? r.usage : null));
     return zavrzeno.length ? { ...izid, zavrzeno } : izid;
   };
+  let brezSvetovalca = false;
   return async (sporocila, orodja, moznosti) => {
     const root = resolveDataDir(dir);
+    // brez lokalnega modela nalogo vodi označeni svetovalec; če ne odgovori že v prvem obratu, velja dosedanja izbira
+    if (!pripet && !brezSvetovalca) {
+      const vodja = await (await import("./svetovalec-vodja.server.ts")).vodjaSvetovalec(dir);
+      if (vodja) {
+        const r = await vodja.zOrodji(sporocila, orodja, moznosti);
+        if (r.ok || sporocila.some((s) => s.vloga === "asistent")) return r;
+      }
+      brezSvetovalca = true;
+    }
     const n = await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null);
     const izbrani = n?.mozganiProgramiranja;
     // naloga 41: callProviderZOrodji nima izhodnega filtra - skrivnosti zakrijemo pred VSAKO potjo v oblak (tudi samodejni nacrt)

@@ -24,7 +24,7 @@ test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi
     assert.equal((await stanjeSvetovalca(dir)).izbrani.join(), "claude");
     assert.deepEqual(await vprasajSvetovalca("Kako?", dir, zagon), { ok: true, nasvet: "nasvet", kdo: "claude" });
     assert.equal(klic!.env.ANTHROPIC_API_KEY, undefined);
-    assert.ok(klic!.args.includes("--strict-mcp-config") && klic!.args.includes("--safe-mode") && klic!.args.at(-2) === "--");
+    assert.ok(klic!.args.includes("--strict-mcp-config") && klic!.args.includes("--safe-mode") && !klic!.args.includes("Kako?"));
     // agy in grok: samo v peskovniku brez domače mape
     await writeFile(path.join(bin, "grok"), "", { mode: 0o755 });
     assert.ok(!(await stanjeSvetovalca(dir)).naVoljo.includes("grok"));
@@ -49,7 +49,7 @@ test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi
     // posvet: vsak odgovori, nato prvi iz vseh odgovorov naredi enega
     await izberiSvetovalce(["claude", "grok"], dir);
     const vprasanja: string[] = [];
-    const posvet: Zagon = async (_u, args) => (vprasanja.push(args.join(" ")), `odgovor ${vprasanja.length}`);
+    const posvet: Zagon = async (_u, args, _c, _e, m) => (vprasanja.push(m?.vhod ?? args.join(" ")), `odgovor ${vprasanja.length}`);
     assert.deepEqual(await vprasajSvetovalca("Kako?", dir, posvet), { ok: true, nasvet: "odgovor 3", kdo: "claude, grok" });
     assert.match(vprasanja[2]!, /--- claude:[\s\S]*--- grok:/);
   } finally {

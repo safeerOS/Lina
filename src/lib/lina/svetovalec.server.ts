@@ -6,7 +6,7 @@
  * Povezava z naročnino ni del javne različice: na voljo je samo, kadar je v mapi podatkov datoteka »svetovalec-narocnina«.
  */
 import { spawn } from "node:child_process";
-import { access, appendFile, mkdtemp, realpath, rm } from "node:fs/promises";
+import { access, appendFile, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
@@ -25,21 +25,24 @@ const NAJVEC_NASVET = 12_000;
 export const NAJVEC_VPRASANJ_NA_NALOGO = 5;
 
 const ARGUMENTI: Record<Svetovalec, (v: string) => string[]> = {
-  claude: (v) => ["-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--disallowedTools", "mcp__*", "--disable-slash-commands", "--", v],
-  agy: (v) => ["--mode", "plan", "--sandbox", "--print-timeout", "150s", "-p", v],
-  grok: (v) => ["--tools", "", "--disable-web-search", "--no-subagents", "--no-plan", "--permission-mode", "dontAsk", "--deny", "*", "--max-turns", "1", "-p", v],
+  claude: () => ["-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--disallowedTools", "mcp__*", "--disable-slash-commands"],
+  agy: (v) => ["--mode", "plan", "--sandbox", "--print-timeout", "150s", "-p", v], // agy bere vprašanje samo iz argumenta
+  grok: (v) => ["--tools", "", "--disable-web-search", "--no-subagents", "--no-plan", "--permission-mode", "dontAsk", "--deny", "*", "--max-turns", "4", "--prompt-file", "vprasanje.txt"],
 };
 
-export type Zagon = (ukaz: string, args: string[], cwd: string, env: NodeJS.ProcessEnv) => Promise<string>;
+export type Zagon = (ukaz: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, moznosti?: { vhod?: string; signal?: AbortSignal; najvec?: number }) => Promise<string>;
 
-const zazeni: Zagon = (ukaz, args, cwd, env) =>
+const zazeni: Zagon = (ukaz, args, cwd, env, m) =>
   new Promise((ok, no) => {
-    const p = spawn(ukaz, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], timeout: 180_000, killSignal: "SIGKILL" });
+    const p = spawn(ukaz, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], timeout: 180_000, killSignal: "SIGKILL", signal: m?.signal });
+    const meja = m?.najvec ?? NAJVEC_NASVET * 2;
     let izhod = "";
-    p.stdout.on("data", (d) => { if (izhod.length < NAJVEC_NASVET * 2) izhod += d; });
+    p.stdout.on("data", (d) => { if (izhod.length < meja) izhod += d; });
     p.stderr.resume();
+    p.stdin.on("error", () => {});
     p.on("error", no);
     p.on("close", (koda) => (koda === 0 && izhod.trim() ? ok(izhod.trim()) : no(new Error(`svetovalec ni odgovoril (koda ${koda ?? "prekinjeno"})`))));
+    p.stdin.end(m?.vhod ?? "");
   });
 
 /** Mape s prijavo, ki jih agent v peskovniku vidi; vse drugo v domači mapi je skrito. */
@@ -66,7 +69,7 @@ async function ukazAgenta(kdo: Svetovalec, v: string, cwd: string): Promise<[str
     "--tmpfs", dom, "--tmpfs", "/tmp", "--tmpfs", "/mnt", "--tmpfs", "/media",
     "--ro-bind", prava, prava,
     ...MAPE_PRIJAVE[kdo].flatMap((m) => ["--bind-try", path.join(dom, m), path.join(dom, m)]),
-    "--dir", cwd, "--chdir", cwd, prava, ...ARGUMENTI[kdo](v),
+    "--bind", cwd, cwd, "--chdir", cwd, prava, ...ARGUMENTI[kdo](v),
   ]];
 }
 
@@ -93,13 +96,18 @@ export async function svetovalecLastnik(token: string | null, nov?: { agenti?: u
 }
 
 /** En klic enega agenta v prazni mapi; ključi API iz okolja ne smejo preglasiti prijave programa (in iti v račun po porabi). */
-async function klic(kdo: Svetovalec, vprasanje: string, zagon: Zagon): Promise<string> {
-  const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1" };
+export async function klic(kdo: Svetovalec, vprasanje: string, zagon: Zagon = zazeni, m?: { signal?: AbortSignal; najvec?: number }): Promise<string> {
+  // obe stikali: brez njiju claude sam prebere datoteko iz »@/pot« v besedilu, tudi z --tools "" (preverjeno 11. 12. 2026)
+  const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1", CLAUDE_CODE_DISABLE_ATTACHMENTS: "1" };
   for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "XAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"]) delete env[k];
   const cwd = await mkdtemp(path.join(tmpdir(), "lina-svetovalec-"));
   try {
-    const [ukaz, args] = (await ukazAgenta(kdo, `Odgovori kot svetovalec, kratko in konkretno, brez uporabe orodij.\n\n${vprasanje}`, cwd))!;
-    return (await zagon(ukaz, args, cwd, env)).slice(0, NAJVEC_NASVET);
+    const poziv = `Odgovori kot svetovalec, kratko in konkretno, brez uporabe orodij.\n\n${vprasanje}`;
+    const besedilo = m ? vprasanje : poziv;
+    const [ukaz, args] = (await ukazAgenta(kdo, besedilo, cwd))!;
+    if (kdo === "grok") await writeFile(path.join(cwd, "vprasanje.txt"), besedilo, { mode: 0o600 });
+    const izhod = await zagon(ukaz, args, cwd, env, { vhod: kdo === "claude" ? besedilo : undefined, signal: m?.signal, najvec: m?.najvec });
+    return izhod.slice(0, m?.najvec ?? NAJVEC_NASVET);
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

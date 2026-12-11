@@ -1078,7 +1078,10 @@ export async function asistentPogovor(
   const izbranZaPogovor = (await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
   // slepi pregled 56 (3): z dokumenti v oknu tudi rezervni brezplacni model OpenRouter odpade (podatek gre samo placljivemu modelu)
   // krog 2 (2): velja za vsak podatek tretjih v oknu (dokumenti ali podatek v zgodovini), ne samo za zadetke tega sporocila
-  const brain = izbranZaPogovor && (dokumenti.length || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek)) ? brezBrezplacnih(izbranZaPogovor) : izbranZaPogovor;
+  const izbran = izbranZaPogovor && (dokumenti.length || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek)) ? brezBrezplacnih(izbranZaPogovor) : izbranZaPogovor;
+  // brez lokalnega modela glavni odgovor pripravi označeni svetovalec, tudi če ni shranjenega nobenega ključa
+  const vodja = vsiliKandidat === undefined ? await (await import("./svetovalec-vodja.server.ts")).vodjaSvetovalec(root) : null;
+  const brain = izbran ?? (vodja ? ({ provider: "custom", model: "svetovalec", key: "" } as NonNullable<typeof izbran>) : null);
   if (!brain) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
   // Naloga 56: posta prek n8n (branje s povzetkom, osnutek odgovora s predlogom »Dovoli enkrat«). Namero razbere koda; posta je podatek
   // tretjih: locen klic brez oznak, nikoli brezplacni model, sporocilo z oznako izVirov, v spomin samo kratek zapis brez vsebine.
@@ -1197,11 +1200,13 @@ export async function asistentPogovor(
   // NALOGA-42: ob 429/kvoti/5xx/roku naslednji kljuc iste ali vecje moci; spodnji rezervni poti (OmniRoute, slovenski) tedaj ne veljata
   // NALOGA-100c B3: velikost vhoda (prevelik vhod istega modela se z enako velikim ne klice znova)
   const znakovVhoda = vhod.text.length + sistemGlavni.length;
-  const izbira = nacrt ? await klicZNadomestnim(nacrt, klicGlavni, "pogovor", znakovVhoda) : null;
+  const odSvetovalca = vodja ? await vodja.pogovor(sistemGlavni, vhod.text) : null;
+  const izbira = nacrt && !odSvetovalca?.ok ? await klicZNadomestnim(nacrt, klicGlavni, "pogovor", znakovVhoda) : null;
   // NALOGA-95: brez nacrta (rocna izbira, en kandidat, stikalo izklopljeno) ob napaki DOSTOPA (kljuc, potekla prijava, dobroimetje)
   // naslednji shranjeni kljuc po verigi; prehodne napake ostanejo na spodnjih rezervnih poteh kot doslej. Vsiljen sibkejsi (naloga 49) ne.
   let rezultat: Awaited<ReturnType<typeof klicGlavni>> & { povratek?: string };
-  if (izbira) rezultat = izbira.rezultat;
+  if (odSvetovalca?.ok) rezultat = { ok: true, text: odSvetovalca.besedilo.slice(0, 12_000) } as typeof rezultat;
+  else if (izbira) rezultat = izbira.rezultat;
   else if (vsiliKandidat !== undefined) rezultat = await klicGlavni(brain);
   else {
     const p = await klicPoVerigiZBesedilom(await verigaAsistentke(root, brain, { zaupno: podatekVOknu }), klicGlavni, "pogovor", znakovVhoda);
