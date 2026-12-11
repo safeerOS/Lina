@@ -117,6 +117,13 @@ select {
   color: inherit;
 }
 
+/* Spuščeni seznam ima lastno okno: brez teh barv je v temni temi svetlo besedilo na belem. */
+option,
+optgroup {
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+}
+
 .display {
   font-family: var(--font-display);
 }
