@@ -106,7 +106,19 @@ export async function pripraviHitriZagon(
 
   const imaEksplicitnoPot = /(?:^|\s)(?:~\/|\/(?:home|mnt|tmp|var|opt)\/)/i.test(cilj);
   const zeliNovProjekt = /\b(?:ustvari|naredi|zgradi|pripravi)\s+(?:nov\w*\s+)?(?:program|aplikacij|projekt|stran|orodje|skript)\b/iu.test(cilj);
-  if (baza && !imaEksplicitnoPot && zeliNovProjekt) {
+  // brez lastnikove mape (ali če izrecno pravi Lina-naloge) dela Lina sama v sveži mapi pod svojo ~/Lina-naloge
+  const svoja = !imaEksplicitnoPot && (/\bLina-naloge\b/i.test(cilj) || (meje.dovoljene.every((m) => m === korenNaloge) && /\b(?:ustvari|naredi|napi[sš]i|zapi[sš]i|pripravi|zgradi|shrani|create|write|build|save)\b/iu.test(cilj)));
+  if (svoja) {
+    try {
+      await mkdir(korenNaloge, { recursive: true, mode: 0o700 });
+      const pot = path.join(korenNaloge, `${slugDelovneMape(cilj)}-${Date.now().toString(36)}`);
+      await mkdir(pot, { mode: 0o700 });
+      delovnaMapa = pot;
+      samodejnoUstvarjena = true;
+    } catch {
+      delovnaMapa = baza;
+    }
+  } else if (baza && !imaEksplicitnoPot && zeliNovProjekt) {
     try {
       const pot = path.join(baza, slugDelovneMape(cilj));
       await mkdir(pot, { recursive: true });
