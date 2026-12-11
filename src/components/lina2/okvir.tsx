@@ -315,7 +315,7 @@ export function Lina2Okvir(props: Props) {
   const datum = zdaj ? datumGlave(zdaj) : "";
   const oznaka = oznakaLinije(props.line.open, telefon);
   const pika = oznaka.ton === "ok" ? "lina2-pika-ok" : oznaka.ton === "zaprta" ? "lina2-pika-slaba" : "lina2-pika-neznano";
-  const mozgani = props.brain.nastavljen || props.llm;
+  const mozgani = props.brain.nastavljen || props.llm || Boolean(props.brain.vodi);
 
   return (
     <div className="lina2">
@@ -416,7 +416,7 @@ export function Lina2Okvir(props: Props) {
                   <button type="button" className="lina2-stanje-gumb" aria-label={t("linOznakaOdpri")} onClick={() => pojdi("linija")}>{t(oznaka.kljuc)}</button>
                 ) : <span>{t(oznaka.kljuc)}</span>}
                 <span className="lina2-loci" aria-hidden="true">·</span>
-                <span>{mozgani ? `${t2("mozganiDa")}: ${props.brain.provider ?? "OK"}` : t2("mozganiNe")}</span>
+                <span>{mozgani ? `${t2("mozganiDa")}: ${props.brain.vodi ?? props.brain.provider ?? "OK"}` : t2("mozganiNe")}</span>
               </p>
               <p className="lina2-ura" suppressHydrationWarning>
                 <strong>{ura}</strong>

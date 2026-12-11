@@ -502,8 +502,8 @@ async function zazeniOrkestratorIzPogovora(
       id: s.id,
       projektId: projekt.id,
       sporocilo: en
-        ? `I started the autonomous task (${s.id}, project ${projekt.id}) with Lina's tools.${mapaOpomba} The project card under Computer shows the checks and their proof.`
-        : `Začela sem samostojno nalogo (${s.id}, projekt ${projekt.id}) z Lininimi orodji.${mapaOpomba} Kartica projekta v zavihku Računalnik kaže merila in dokaze.`,
+        ? `I started the autonomous task (${s.id}, project ${projekt.id}) with Lina's tools.${mapaOpomba} The project card under Tasks shows the checks and their proof.`
+        : `Začela sem samostojno nalogo (${s.id}, projekt ${projekt.id}) z Lininimi orodji.${mapaOpomba} Kartica projekta v zavihku Naloge kaže merila in dokaze.`,
     };
   } catch (e) {
     return {

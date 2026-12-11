@@ -225,12 +225,20 @@ export function AsistentPanel({
   useEffect(() => {
     ziv.current = true;
     void asistentZgodovinaFn().then(setSporocila).catch(() => setSporocila([]));
+    // Lina piše v pogovor tudi sama (izid naloge, opomnik); sveže ne povozi sporočila, ki se še pošilja
+    const osvezi = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void asistentZgodovinaFn().then((z) => {
+        if (ziv.current) setSporocila((prej) => ((z.at(-1)?.cas ?? "") > (prej.at(-1)?.cas ?? "") ? z : prej));
+      }).catch(() => undefined);
+    }, 4_000);
     try {
       setGlasOn(localStorage.getItem("lina-glas-odgovor") !== "0");
     } catch {
       /* Brez shrambe ostane privzeto vklopljeno. */
     }
     return () => {
+      clearInterval(osvezi);
       ziv.current = false;
       snemanje.current?.ustavi();
       zvok.current?.pause();
