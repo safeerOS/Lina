@@ -64,6 +64,10 @@ async function ukazAgenta(kdo: Svetovalec, v: string, cwd: string): Promise<[str
   return [bwrap, [
     "--die-with-parent", "--new-session", "--unshare-pid", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
     "--tmpfs", dom, "--tmpfs", "/tmp", "--tmpfs", "/mnt", "--tmpfs", "/media",
+    // /run skrije vtičnice (Docker = skrbniške pravice); ostane samo razreševanje imen
+    "--tmpfs", "/run", "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve", "--tmpfs", "/var", "--tmpfs", "/srv",
+    // agy ima prijavo v zbirki ključev, doseže jo prek vodila seje
+    ...(kdo === "agy" ? ["--ro-bind-try", `/run/user/${process.getuid?.()}/bus`, `/run/user/${process.getuid?.()}/bus`] : []),
     "--ro-bind", prava, prava,
     ...MAPE_PRIJAVE[kdo].flatMap((m) => ["--bind-try", path.join(dom, m), path.join(dom, m)]),
     "--dir", cwd, "--chdir", cwd, prava, ...ARGUMENTI[kdo](v),

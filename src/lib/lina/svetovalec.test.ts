@@ -33,6 +33,8 @@ test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi
     assert.equal((await vprasajSvetovalca("Kako?", dir, zagon)).ok, true);
     assert.equal(klic!.ukaz, path.join(bin, "bwrap"));
     assert.equal(klic!.args[klic!.args.indexOf("--tmpfs") + 1], homedir());
+    // vtičnice (Docker) in /var v peskovniku niso vidne
+    for (const skrita of ["/run", "/var"]) assert.ok(klic!.args.some((a, i) => a === skrita && klic!.args[i - 1] === "--tmpfs"), skrita);
     assert.match(await readFile(path.join(dir, "svetovanja.jsonl"), "utf8"), /"kdo":"claude","vprasanje":"Kako\?"/);
     assert.match(await readFile(path.join(dir, "svetovanja.jsonl"), "utf8"), /"kdo":"grok"/);
     const zeton = await setupOwner("geslo-test-1234", dir);
