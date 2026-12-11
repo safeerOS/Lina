@@ -59,7 +59,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
     var kodaZaPrikaz: String? = null; private set
     /** Razdelek klicev iz /koda/potrdi (kot v QR), preverjen; ponudi se po »sprejeto« z isto potrditvijo kot QR. */
     var kliciIzKode: KlicnoVabilo? = null; private set
-    @Volatile private var klicePoskuseni = false
+    private val klicePozneje = si.safeer.lina.podpis.KliciPozneje()
     /** true, ce je zadnja seznanitev sla prek kode (besedilo izteka je drugo kot pri QR). */
     var zadnjaSKodo = false; private set
     /** Nacin B: koda, ki jo je lastnik vtipkal v Lini, ni bila prava; Lina je vnos odprla znova. */
@@ -272,8 +272,10 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
         val cas = System.currentTimeMillis()
         val enkratni = NalogaLine.nakljucno(32)
         val podpis = runCatching { NapravaKljuc.podpisiKlice(koda, cas, enkratni) }.getOrNull() ?: return null
-        val o = pov.klici(AsistentProtokol.teloKlici(koda, id, cas, enkratni, podpis)) as? OdgovorLine.Ok ?: return null
-        return AsistentProtokol.razberiKlice(o.telo)?.let { QrSeznanitev.klicnoVabilo(it.url, it.code, it.fp) }
+        val odgovor = pov.klici(AsistentProtokol.teloKlici(koda, id, cas, enkratni, podpis))
+        if (koda.isEmpty()) klicePozneje.obOdgovoru(odgovor)
+        val o = odgovor as? OdgovorLine.Ok ?: return null
+        return AsistentProtokol.razberiKlice(o.telo)?.let { QrSeznanitev.klicnoVabilo(it.url, it.code, it.fp) }?.also { klicePozneje.vabiloZePrineseno() }
     }
 
     /** GET /seznani?koda= vsaki 2 s do lastnikove odlocitve, 404 ali izteka. */
@@ -312,12 +314,6 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
             val podpis = runCatching { NapravaKljuc.podpisiStanje(cas, enkratni) }.getOrNull()
             val id = runCatching { NapravaKljuc.id() }.getOrNull()
             val odg = if (podpis == null || id == null) OdgovorLine.Nedosegljiva else pov.stanjeSeje(id, cas, enkratni, podpis)
-            // seznanjen z asistentko, klici pa se ne: poskusimo enkrat na zagon (ista seznanitev za obe vlogi)
-            val klici = if (odg is OdgovorLine.Ok && !klicePoskuseni && GatewayConfigStore(context).load().deviceToken.isEmpty()) {
-                klicePoskuseni = true
-                prevzemiKlice(pov, "")
-            } else null
-            pov.zapri()
             val s = when (odg) {
                 // id Line na releju samo iz podpisanega odgovora prek pripete povezave; brez njega rele izklopljen (naloga 22)
                 is OdgovorLine.Ok -> AsistentProtokol.razberiSejo(odg.telo).also { zapisiStanje(r, odg.telo) }
@@ -325,7 +321,13 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
                 else -> null
             }
             if (odg !is OdgovorLine.Nedosegljiva) zadnjaDosegljivost = true to System.currentTimeMillis()
-            naGlavni { seja = s; if (klici != null) kliciIzKode = klici; if (odg !is OdgovorLine.Nedosegljiva) posljiShranjeno() }
+            naGlavni { seja = s; if (odg !is OdgovorLine.Nedosegljiva) posljiShranjeno() }
+            // seznanjen z asistentko, klici pa se ne: ista seznanitev za obe vlogi (po stanju seje, da je ne zadrzi)
+            if (klicePozneje.smeVprasati(odg is OdgovorLine.Ok, GatewayConfigStore(context).load().deviceToken)) {
+                val klici = prevzemiKlice(pov, "")
+                if (klici != null) naGlavni { kliciIzKode = klici }
+            }
+            pov.zapri()
         }.start()
     }
 
