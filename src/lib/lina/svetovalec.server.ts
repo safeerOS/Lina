@@ -13,7 +13,6 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { samoMojeNaprave } from "./moje-naprave.server.ts";
-import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 import { jeLinux } from "./platforma.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 
@@ -190,28 +189,3 @@ export async function vprasajSvetovalca(vprasanje: string, dir?: string, zagon: 
 /** Doda se sistemskemu navodilu samo, kadar je svetovalec izbran (lastnik 11. 12. 2026: pri zahtevnih nalogah naj vpraša sam). */
 export const NAVODILO_SVETOVALCA =
   "\n\nSVETOVALEC: pri zahtevni nalogi (programiranje, več korakov, nejasen načrt) ali ko se ti zatakne, SAM vprašaj vprasaj_svetovalca za usmeritev, najbolje na začetku, preden bereš datoteke; lastnika za to ne sprašuj. Preproste naloge opravi sam.";
-
-export const orodjeSvetovalca = (root: string): OrodjeOrkestratorja => {
-  const stevec = new Map<string, number>();
-  return {
-    // zunanje: v okuženi nalogi in po branju zasebnih podatkov čaka lastnika; v čisti nalogi vpraša sam (lastnik 11. 12. 2026)
-    razred: "zunanje",
-    potrditevZa: async () => false,
-    potrditevPoZasebnih: true,
-    samoBere: true,
-    definicija: {
-      ime: IME_ORODJA_SVETOVALCA,
-      opis: "Vprasaj zmogljivejsi model za nasvet, kadar se ti zatakne ali nisi prepričan (nacrt, napaka, presoja). Vidi SAMO tvoje vprasanje, zato napisi vse potrebno; skrivnosti in osebnih podatkov ne pošiljaj.",
-      parametri: { type: "object", properties: { vprasanje: { type: "string" } }, required: ["vprasanje"] },
-    },
-    izvedi: async (a, k) => {
-      const n = (stevec.get(k.nalogaId) ?? 0) + 1;
-      if (n > NAJVEC_VPRASANJ_NA_NALOGO) return { ok: false, napaka: `Svetovalec je za to nalogo dobil že ${NAJVEC_VPRASANJ_NA_NALOGO} vprašanj; nadaljuj sam.` };
-      stevec.set(k.nalogaId, n);
-      const vprasanje = String(a.vprasanje ?? "");
-      k.obvesti?.(`Vprašam svetovalca: ${vprasanje.replace(/\s+/g, " ").slice(0, 400)}`);
-      const r = await vprasajSvetovalca(vprasanje, root);
-      return r.ok ? { ok: true, rezultat: `Nasvet (${r.kdo}), preveri ga:\n${r.nasvet}` } : { ok: false, napaka: r.napaka };
-    },
-  };
-};
