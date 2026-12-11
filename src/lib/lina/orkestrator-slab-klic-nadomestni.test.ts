@@ -3,7 +3,7 @@
  * kljuca). Neveljaven klic prvega modela je zgresen poskus: odgovori naslednji enako mocan ali mocnejsi. Komentarji brez sumnikov.
  */
 import assert from "node:assert/strict";
-import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, access, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -320,6 +320,9 @@ describe("orkestrator: popravek z naprave in svetovalec", () => {
       try {
         await writeFile(path.join(bin, "claude"), "#!/bin/sh\ntouch \"$0.klican\"\necho nasvet\n", { mode: 0o755 });
         await writeFile(path.join(dir, "svetovalec-narocnina"), "");
+        // lokalni model obstaja, zato svetovalec ne vodi naloge, ampak samo svetuje
+        await mkdir(path.join(dir, "lokalni-mozgani"), { recursive: true });
+        await writeFile(path.join(dir, "lokalni-mozgani", "lina-namestitev.json"), JSON.stringify({ streznik: "s", datotekaModela: "m", vrata: 1 }));
         await writeFile(path.join(dir, "svetovalec.json"), JSON.stringify({ agent: "claude" }));
         const koraki = [...(zasebno ? [klic("beri", {})] : []), klic("vprasaj_svetovalca", { vprasanje: "Kako?" }), { content: "Konec." }];
         globalThis.fetch = (async (_u: unknown, init?: RequestInit) => (assert.match(String(init?.body), /SVETOVALEC:/), odgovor(koraki.shift() ?? { content: "Konec." }))) as typeof fetch;

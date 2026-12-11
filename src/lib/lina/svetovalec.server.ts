@@ -6,6 +6,7 @@
  * Povezava z naročnino ni del javne različice: na voljo je samo, kadar je v mapi podatkov datoteka »svetovalec-narocnina«.
  */
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { access, appendFile, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -26,11 +27,28 @@ export const NAJVEC_VPRASANJ_NA_NALOGO = 5;
 
 const ARGUMENTI: Record<Svetovalec, (v: string) => string[]> = {
   claude: () => ["-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--disallowedTools", "mcp__*", "--disable-slash-commands"],
-  agy: (v) => ["--mode", "plan", "--sandbox", "--print-timeout", "150s", "-p", v], // agy bere vprašanje samo iz argumenta
+  agy: () => ["--mode", "plan", "--sandbox", "--print-timeout", "150s", "--input-format", "stream-json", "--output-format", "stream-json"],
   grok: (v) => ["--tools", "", "--disable-web-search", "--no-subagents", "--no-plan", "--permission-mode", "dontAsk", "--deny", "*", "--max-turns", "4", "--prompt-file", "vprasanje.txt"],
 };
 
 export type Zagon = (ukaz: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, moznosti?: { vhod?: string; signal?: AbortSignal; najvec?: number }) => Promise<string>;
+
+/** Standardni vhod po programu: claude navadno besedilo, agy en dogodek JSON v vrstici, grok datoteka v njegovi mapi. */
+const vhodZa = (kdo: Svetovalec, v: string) =>
+  kdo === "claude" ? v : kdo === "agy" ? `${JSON.stringify({ event: "user", message: { role: "user", content: v } })}\n` : undefined;
+
+/** agy vrne vrstice JSON; odgovor je v dogodku »result«. */
+function odgovorAgy(izhod: string): string {
+  for (const vrstica of izhod.split("\n").reverse()) {
+    try {
+      const d = JSON.parse(vrstica) as { event?: string; result?: { status?: string; response?: string } };
+      if (d.event === "result") return d.result?.status === "SUCCESS" ? (d.result.response ?? "").trim() : "";
+    } catch {
+      /* ni vrstica JSON */
+    }
+  }
+  return "";
+}
 
 const zazeni: Zagon = (ukaz, args, cwd, env, m) =>
   new Promise((ok, no) => {
@@ -67,7 +85,11 @@ async function ukazAgenta(kdo: Svetovalec, v: string, cwd: string): Promise<[str
   return [bwrap, [
     "--die-with-parent", "--new-session", "--unshare-pid", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
     "--tmpfs", dom, "--tmpfs", "/tmp", "--tmpfs", "/mnt", "--tmpfs", "/media",
+    // /run skrije vtičnice (Docker = skrbniške pravice, seja namizja); od tam ostane samo razreševanje imen
+    "--tmpfs", "/run", "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve", "--tmpfs", "/var", "--tmpfs", "/srv",
     "--ro-bind", prava, prava,
+    // agy ima prijavo v zbirki ključev, doseže jo prek vodila seje; ukaze in branje v tem načinu zavrača sam (preverjeno 11. 12. 2026)
+    ...(kdo === "agy" ? ["--ro-bind-try", `/run/user/${process.getuid?.()}/bus`, `/run/user/${process.getuid?.()}/bus`] : []),
     ...MAPE_PRIJAVE[kdo].flatMap((m) => ["--bind-try", path.join(dom, m), path.join(dom, m)]),
     "--bind", cwd, cwd, "--chdir", cwd, prava, ...ARGUMENTI[kdo](v),
   ]];
@@ -106,8 +128,10 @@ export async function klic(kdo: Svetovalec, vprasanje: string, zagon: Zagon = za
     const besedilo = m ? vprasanje : poziv;
     const [ukaz, args] = (await ukazAgenta(kdo, besedilo, cwd))!;
     if (kdo === "grok") await writeFile(path.join(cwd, "vprasanje.txt"), besedilo, { mode: 0o600 });
-    const izhod = await zagon(ukaz, args, cwd, env, { vhod: kdo === "claude" ? besedilo : undefined, signal: m?.signal, najvec: m?.najvec });
-    return izhod.slice(0, m?.najvec ?? NAJVEC_NASVET);
+    const izhod = await zagon(ukaz, args, cwd, env, { vhod: vhodZa(kdo, besedilo), signal: m?.signal, najvec: kdo === "agy" ? 2 * (m?.najvec ?? NAJVEC_NASVET) + 50_000 : m?.najvec });
+    const odgovor = kdo === "agy" ? odgovorAgy(izhod) : izhod;
+    if (!odgovor) throw new Error("svetovalec ni odgovoril");
+    return odgovor.slice(0, m?.najvec ?? NAJVEC_NASVET);
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -119,7 +143,9 @@ export async function preizkusiSvetovalcaLastnik(agent: unknown, token: string |
   await requireOwner(token, root);
   const kdo = (await stanjeSvetovalca(root)).naVoljo.find((s) => s === agent);
   if (!kdo) return { ok: false };
-  return klic(kdo, "Odgovori samo z besedo DA.", zagon).then((o) => ({ ok: /\bDA\b/i.test(o) }), () => ({ ok: false }));
+  // naključna koda: »da« v kakem opravičilu ali pozivu za prijavo ne šteje
+  const koda = `LINA-${randomBytes(4).toString("hex")}`;
+  return klic(kdo, `Odgovori samo s kodo ${koda}.`, zagon).then((o) => ({ ok: o.includes(koda) }), () => ({ ok: false }));
 }
 
 export async function vprasajSvetovalca(vprasanje: string, dir?: string, zagon: Zagon = zazeni): Promise<{ ok: true; nasvet: string; kdo: string } | { ok: false; napaka: string }> {

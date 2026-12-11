@@ -48,7 +48,7 @@ export async function vodjaSvetovalec(dir?: string, zagon?: Zagon): Promise<Vodj
     async pogovor(sistem, besedilo) {
       const [s, b] = zakrijZaModel([{ vloga: "uporabnik", besedilo: sistem }, { vloga: "uporabnik", besedilo }]) as Array<{ besedilo: string }>;
       const o = `[${randomBytes(8).toString("hex")}]`;
-      const r = await vprasaj(`${o} NAVODILA\n${s!.besedilo}\n\n${o} POGOVOR\n${b!.besedilo}\n\n${o} Odgovori po navodilih. Vrni samo odgovor.`);
+      const r = await vprasaj(`${o} NAVODILA\n${s!.besedilo}\n\n${o} POGOVOR\n${b!.besedilo}\n\n${o} Odgovori po navodilih. Vrni samo odgovor, brez uvoda o tem, kaj boš naredil.`);
       return r ? { ok: true, besedilo: r.odgovor, kdo: r.kdo } : { ok: false };
     },
     async zOrodji(sporocila, vsaOrodja, moznosti) {
@@ -79,7 +79,10 @@ export function razberiKorak(odgovor: string, orodja: ReadonlyArray<DefinicijaOr
   const besedilo = (t: string): RezultatOrodij => ({ ok: true, besedilo: t, klici: [], usage: null, razlogKonca: "konec" });
   const neveljaven = (ime: string, napaka: string): RezultatOrodij => ({ ok: true, besedilo: "", klici: [], usage: null, razlogKonca: "neveljaven-klic", neveljavenKlic: { ime, napaka } });
   // klic je samo odgovor, ki se z njim ZAČNE: navedek v razlagi (npr. iz prebrane strani) se ne izvede
-  if (!golo.startsWith("{")) return besedilo(odgovor.trim());
+  if (!golo.startsWith("{")) {
+    // pripoved pred klicem: ne izvede se, Lina prosi za ponovitev (sicer bi se naloga končala z nedokončanim klicem)
+    return /\{\s*"klici"[\s\S]*\}\s*(```)?$/.test(golo) ? neveljaven("", "Pred klicem orodja ne sme biti besedila; vrni samo predmet JSON.") : besedilo(odgovor.trim());
+  }
   let predmet: { klici?: unknown };
   try {
     predmet = JSON.parse(golo) as { klici?: unknown };

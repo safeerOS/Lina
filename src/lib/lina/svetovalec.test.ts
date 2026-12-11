@@ -37,9 +37,11 @@ test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi
     assert.match(await readFile(path.join(dir, "svetovanja.jsonl"), "utf8"), /"kdo":"grok"/);
     const zeton = await setupOwner("geslo-test-1234", dir);
     // preizkus povezave: samo pričakovani odgovor pomeni povezan
-    const odgovarja = (o: string): Zagon => async () => o;
+    // vrne kodo iz vprašanja (DA) ali dano besedilo
+    const odgovarja = (o: string): Zagon => async (_u, _a, _c, _e, m) => (o === "DA." ? (m?.vhod ?? "") : o);
     assert.deepEqual(await preizkusiSvetovalcaLastnik("claude", zeton, dir, odgovarja("DA.")), { ok: true });
     assert.deepEqual(await preizkusiSvetovalcaLastnik("claude", zeton, dir, odgovarja("Please log in")), { ok: false });
+    assert.deepEqual(await preizkusiSvetovalcaLastnik("claude", zeton, dir, odgovarja("Najprej preverim, da odgovorim.")), { ok: false });
     assert.deepEqual(await preizkusiSvetovalcaLastnik("claude", zeton, dir, odgovarja("")), { ok: false });
     await assert.rejects(preizkusiSvetovalcaLastnik("claude", null, dir, odgovarja("DA")));
     // stari zapis z enim svetovalcem ostane veljaven
