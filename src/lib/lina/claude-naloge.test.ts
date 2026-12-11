@@ -381,6 +381,8 @@ describe("claude-naloge: locitev", () => {
       // 30. 11. 2026 (NALOGA-100a): samostojna programerska naloga - isti peskovnik kot preizkusi (ovojPeskovnikaZaMapo), meje map
       // lastnika; uvaza ga samo pogovor asistentke, pot klica ne
       "lib/lina/programerska-naloga.server.ts",
+      // 11. 12. 2026: preverba meril teče v peskovniku (prepovedano za pot klica varuje preizkus 4.4)
+      "lib/lina/projekt.server.ts",
       "lib/lina/projekt.ts",
       // 26. 11. 2026 (naloga 18): Lina sama odpre sejo Claude Code (terminal, okolje agenta); uvaza ga samo asistent-telefon, pot klica ne
       "lib/lina/seja-claude.server.ts",

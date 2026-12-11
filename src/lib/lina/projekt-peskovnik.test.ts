@@ -52,6 +52,7 @@ describe("Projekt: ime datoteke ni zahteva po preizkusih", () => {
   it("»preizkus.txt« in »test.md« ne dodata merila preizkus", () => {
     assert.deepEqual(vrste("ustvari datoteko preizkus.txt s tremi vrsticami"), ["datoteka"]);
     assert.deepEqual(vrste("write notes into test.md"), ["datoteka"]);
+    assert.deepEqual(vrste("Ustvari mapo preizkus in v njej datoteko a.txt"), ["datoteka"]);
   });
   it("izrecna zahteva po preizkusih ostane", () => {
     assert.ok(vrste("popravi app.ts, da preizkusi uspejo").includes("preizkus"));
