@@ -1,5 +1,6 @@
 package si.safeer.lina.podpis
 
+import kotlin.test.assertNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -117,5 +118,12 @@ class NiziLineTest {
             assertEquals(b, n?.besedilo)
             assertTrue(NiziLine.nizNaloge("naloga-vektor-01", "n-5ef0fcb562008e97", b, 1763120000000, "enkratni-vektor-0012") != null)
         }
+    }
+
+    @Test fun klici_pozneje_s_prazno_kodo() {
+        val id = "n-0123456789abcdef"
+        val e = "enkratniKlici-0001"
+        assertEquals("safeer-lina-klici-v1\n\n$id\n5\n$e", NiziLine.nizKlici("", id, 5, e))
+        assertNull(NiziLine.nizKlici("x y", id, 5, e))
     }
 }

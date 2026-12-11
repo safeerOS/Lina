@@ -81,7 +81,8 @@ object NiziLine {
 
     /** Prevzem poti klicev OpenLine po lastnikovem »Dodaj« (kanal-claude.ts nizKlici, T1-S1); koda = koda QR ali pair_id. */
     fun nizKlici(koda: String, posiljatelj: String, cas: Long, enkratni: String): String? {
-        if (!KODA_SEZNANITVE.matches(koda) || !skupno(posiljatelj, cas, enkratni)) return null
+        // prazna koda: ze dodana naprava prevzame pot klicev pozneje
+        if ((koda.isNotEmpty() && !KODA_SEZNANITVE.matches(koda)) || !skupno(posiljatelj, cas, enkratni)) return null
         return "$PREDPONA_KLICI\n$koda\n$posiljatelj\n$cas\n$enkratni"
     }
 

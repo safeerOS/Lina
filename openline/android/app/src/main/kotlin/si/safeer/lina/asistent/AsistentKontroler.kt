@@ -1,5 +1,6 @@
 package si.safeer.lina.asistent
 
+import si.safeer.lina.config.GatewayConfigStore
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -58,6 +59,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
     var kodaZaPrikaz: String? = null; private set
     /** Razdelek klicev iz /koda/potrdi (kot v QR), preverjen; ponudi se po »sprejeto« z isto potrditvijo kot QR. */
     var kliciIzKode: KlicnoVabilo? = null; private set
+    @Volatile private var klicePoskuseni = false
     /** true, ce je zadnja seznanitev sla prek kode (besedilo izteka je drugo kot pri QR). */
     var zadnjaSKodo = false; private set
     /** Nacin B: koda, ki jo je lastnik vtipkal v Lini, ni bila prava; Lina je vnos odprla znova. */
@@ -265,7 +267,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
      * T1-S1: po lastnikovem »Dodaj« podpisan POST /seznani/klici (nizKlici). Vrne preverjeno vabilo ali null (Lina poti klicev
      * nima, OpenLine ni odgovoril, podpis ni mogoc ali odgovor ni veljaven: uporabnik klice nastavi sam, asistentka dela naprej).
      */
-    private fun prevzemiKlice(pov: HttpPovezavaZLino, koda: String): KlicnoVabilo? {
+    private fun prevzemiKlice(pov: si.safeer.lina.podpis.PovezavaZLino, koda: String): KlicnoVabilo? {
         val id = runCatching { NapravaKljuc.id() }.getOrNull() ?: return null
         val cas = System.currentTimeMillis()
         val enkratni = NalogaLine.nakljucno(32)
@@ -310,6 +312,11 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
             val podpis = runCatching { NapravaKljuc.podpisiStanje(cas, enkratni) }.getOrNull()
             val id = runCatching { NapravaKljuc.id() }.getOrNull()
             val odg = if (podpis == null || id == null) OdgovorLine.Nedosegljiva else pov.stanjeSeje(id, cas, enkratni, podpis)
+            // seznanjen z asistentko, klici pa se ne: poskusimo enkrat na zagon (ista seznanitev za obe vlogi)
+            val klici = if (odg is OdgovorLine.Ok && !klicePoskuseni && GatewayConfigStore(context).load().deviceToken.isEmpty()) {
+                klicePoskuseni = true
+                prevzemiKlice(pov, "")
+            } else null
             pov.zapri()
             val s = when (odg) {
                 // id Line na releju samo iz podpisanega odgovora prek pripete povezave; brez njega rele izklopljen (naloga 22)
@@ -318,7 +325,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
                 else -> null
             }
             if (odg !is OdgovorLine.Nedosegljiva) zadnjaDosegljivost = true to System.currentTimeMillis()
-            naGlavni { seja = s; if (odg !is OdgovorLine.Nedosegljiva) posljiShranjeno() }
+            naGlavni { seja = s; if (klici != null) kliciIzKode = klici; if (odg !is OdgovorLine.Nedosegljiva) posljiShranjeno() }
         }.start()
     }
 

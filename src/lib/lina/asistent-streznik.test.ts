@@ -19,7 +19,10 @@ import {
   AsistentStreznik, MAPA_DNEVNIKA_NALOG, NAJVEC_NEZNANIH_NA_MINUTO, NAJVEC_POVEZAV_NA_NASLOV, NAJVEC_ZAHTEV_NA_MINUTO, NAJVEC_ZAVRNITEV_NA_MINUTO, POT, odtisPotrdila, potrdiloAsistenta, ustvariPotrdilo, zasebenNaslov, zasebenOdjemalec,
   dogodkiDoMeje, NAJVEC_DOGODKOV, NAJVEC_ODGOVOR_DOGODKOV_B, POTI_ODDALJENO, POT_SLIKA_KONTROLE, ponovitevUstavitve,
 } from "./asistent-streznik.server.ts";
-import { OKNO_PODPISA_MS, idIzKljuca, nizDogodkov, nizNadaljevanja, nizNaloge, nizOdobritve, nizKljucev, nizSinhron, nizSlikeKontrole, nizUstavitve, zgostitevPrikaza, zgostitevSinhron, type Dokaz } from "./kanal-claude.ts";
+import { OKNO_PODPISA_MS, idIzKljuca, nizDogodkov, nizNadaljevanja, nizKlici, nizNaloge, nizOdobritve, nizKljucev, nizSinhron, nizSlikeKontrole, nizUstavitve, zgostitevPrikaza, zgostitevSinhron, type Dokaz } from "./kanal-claude.ts";
+import { klicePoznejeZa } from "./asistent-telefon.server.ts";
+import { zapisiOpenLineNotranje } from "./openline-povabilo.server.ts";
+import { writeJson } from "./store.server.ts";
 import { preberiKanal, pripraviKanal } from "./kanal-claude.server.ts";
 import { nizDovoljenjaOdobritve } from "./dovoljenja-podobne.ts";
 import { najdiDovoljenje } from "./dovoljenja-podobne.server.ts";
@@ -1548,5 +1551,48 @@ test("dnevnik nalog: ciscenje ne izbrise dnevnika zive naloge, mrtvega pa izbris
     assert.equal(existsSync(mrtva), false, "dnevnik mrtve naloge se izbrise");
   } finally {
     await s.pospravi();
+  }
+});
+
+// Enotna povezava: ze dodana naprava lahko pot klicev prevzame pozneje (prva seznanitev je lahko ne dobi).
+test("pot klicev pozneje: samo dodana naprava s svojim podpisom, brez kode seznanitve", async () => {
+  const klicano: string[] = [];
+  const dir = await mkdtemp(path.join(tmpdir(), "lk-kp-"));
+  await pripraviKanal([ANA], dir);
+  const klici = { url: "https://192.168.1.5:8787", code: "ABCD2345", fp: "a".repeat(64) };
+  const s = new AsistentStreznik({ root: dir, izvajalec: lazni().iz, dnevnik: () => {}, seznanitve: { stanje: () => null, prijavi: () => false, klicePozneje: async (id: string) => { klicano.push(id); return klici; } } });
+  const { vrata, odtis } = await s.zazeni();
+  const { cert } = await potrdiloAsistenta(dir);
+  const poslji = (od: Naprava, podpisnik = od) => {
+    const d = podpisi(podpisnik, (c, e) => nizKlici("", od.id, c, e));
+    return zahteva(vrata, cert, odtis, "POST", `${POT}/seznani/klici`, { koda: "", id: od.id, ...d });
+  };
+  try {
+    const o = await poslji(ANA);
+    assert.deepEqual([o.status, o.telo], [200, { klici }]);
+    assert.equal((await poslji(BOR)).status, 403, "naprava izven seznama");
+    assert.equal((await poslji(ANA, BOR)).status, 403, "tuj podpis");
+    assert.deepEqual(klicano, [ANA.id]);
+  } finally {
+    await s.ustavi();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("pot klicev pozneje: samo naprava, ki jo je lastnik dodal, enkrat na 10 minut, nikoli v rezervi", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "lk-kz-"));
+  const odtis = "a".repeat(64);
+  await zapisiOpenLineNotranje(dir, { vrata: 8787, odtis, kljuc: "k".repeat(32) });
+  await writeJson(dir, "asistent-telefon.json", { imena: { [ANA.id]: "telefon" } });
+  let stKod = 0;
+  const openline = async (_root: string, url: string) => ({ url, koda: `KODA000${++stKod}`, odtis });
+  try {
+    assert.equal(await klicePoznejeZa(dir, "192.168.1.5", BOR.id, openline), undefined, "ni dodana");
+    assert.equal(await klicePoznejeZa(dir, "127.0.0.1", ANA.id, openline), null, "rezerva");
+    assert.deepEqual(await klicePoznejeZa(dir, "192.168.1.5", ANA.id, openline, 1_000_000), { url: "https://192.168.1.5:8787", code: "KODA0001", fp: odtis });
+    assert.equal(await klicePoznejeZa(dir, "192.168.1.5", ANA.id, openline, 1_060_000), null, "prehitro");
+    assert.equal(stKod, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
