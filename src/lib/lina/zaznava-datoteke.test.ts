@@ -7,4 +7,5 @@ test("ukaz za datoteko sredi stavka gre v orkestrator, vprašanje ne", () => {
   assert.ok(jeNeposrednoDeloVOrkestratorju("Prosim, naredi novo mapo za slike"));
   assert.ok(!jeNeposrednoDeloVOrkestratorju("Kako ustvarim datoteko v terminalu?"));
   assert.ok(!jeNeposrednoDeloVOrkestratorju("Ali znaš ustvariti datoteko?"));
+  assert.ok(!jeNeposrednoDeloVOrkestratorju("Napiši Marku sporočilo, da je datoteka pripravljena"));
 });

@@ -7,7 +7,7 @@ const http = require("http");
 const net = require("net");
 const path = require("path");
 const fs = require("fs");
-const { APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
+const { stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO } = require("./pomocniki");
 
 const NAMESTITEV = app.isPackaged ? path.join(process.resourcesPath, "lina") : path.join(__dirname, "..");
 const IKONA = path.join(__dirname, "ikona.png");
@@ -53,28 +53,6 @@ if (!app.requestSingleInstanceLock({ koncaj: process.env.LINA_KONCAJ_ZETON || ""
     }
     else if (koncajDovoljen(argv, dodatno, zetonKoncaja)) app.quit();
   });
-}
-
-// Stalna vrata (lastnik 11. 12. 2026: po vsakem zagonu so bili klici spet nepregledani): naključna vrata pomenijo nov izvor
-// strani, zato brskalniški spomin (pregledani klici, tema, jezik) vsakič začne prazen. Zasedena vrata: druga, naključna.
-function prostaVrata(zelena = 0) {
-  return new Promise((resolve, reject) => {
-    const s = net.createServer();
-    s.once("error", (e) => (zelena ? resolve(prostaVrata(0)) : reject(e)));
-    s.listen(zelena, "127.0.0.1", () => {
-      const { port } = s.address();
-      s.close(() => resolve(port));
-    });
-  });
-}
-
-async function stalnaVrata(mapa) {
-  const datoteka = path.join(mapa, "vrata.txt");
-  let shranjena = 0;
-  try { shranjena = Number(fs.readFileSync(datoteka, "utf8")); } catch { /* prvi zagon */ }
-  const vrata = await prostaVrata(Number.isInteger(shranjena) && shranjena > 1023 && shranjena < 65536 ? shranjena : 0);
-  try { fs.writeFileSync(datoteka, String(vrata), { mode: 0o600 }); } catch { /* brez zapisa: naključna vrata kot prej */ }
-  return vrata;
 }
 
 function pocakajStreznik(vrata, rok = 30000) {

@@ -27,7 +27,7 @@ const UKAZ_RACUNALNIK_AKCIJA =
 const UKAZ_DELO_V_MAPI_ALI_REPOJU =
   /(?:^(?:preveri|poglej|za[zž]eni|popravi|ustvari|naredi|preglej|izvedi|posodobi|zgradi|poi[sš][cč]i|o[cč]isti)\b[^?]{0,120}(?:\b(?:git|repo|repozitorij|test\w*|preizkus\w*|gradnj\w*|build|map[aioe]|datotek\w*|kodo|projekt\w*|paket|apk|deb|npm|pnpm|node|script|skript)\b|~\/|\/home\/))/iu;
 
-const UKAZ_USTVARI_DATOTEKO = /(?:^|[\s,])(?:ustvari|naredi|napi[sš]i|pripravi|shrani)\s[^?]{0,100}?(?:datotek|\bmap[aoiue]\b)/iu;
+const UKAZ_USTVARI_DATOTEKO = /(?:^|[\s,])(?:ustvari|naredi|shrani)\s[^?]{0,100}?(?:datotek|\bmap[aoiue]\b)/iu;
 
 /**
  * Deterministična zaznava ukaza za neposreden zagon Lininega orkestratorja iz pogovora

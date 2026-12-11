@@ -1,3 +1,5 @@
+const fs = require("fs");
+const net = require("net");
 // Pomocniki lupine (Linux in Windows), loceni od Electrona, da jih preizkus pozene z lazno platformo (src/lib/lina/lupina-windows.test.ts).
 // Lupina ne more uvoziti src/lib/lina/platforma.server.ts (TypeScript v svezenju streznika), zato je ta datoteka edina izjema
 // zaklepa platforma-ena.test.ts; vejitve po platformi v lupini so samo tu.
@@ -236,4 +238,26 @@ function tujPoslusalec(vrata, beri, uid) {
   return false;
 }
 
-module.exports = { APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
+// Stalna vrata (lastnik 11. 12. 2026: po vsakem zagonu so bili klici spet nepregledani): naključna vrata pomenijo nov izvor
+// strani, zato brskalniški spomin (pregledani klici, tema, jezik) vsakič začne prazen. Zasedena vrata: druga, naključna.
+function prostaVrata(zelena = 0) {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once("error", (e) => (zelena ? resolve(prostaVrata(0)) : reject(e)));
+    s.listen(zelena, "127.0.0.1", () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+  });
+}
+
+async function stalnaVrata(mapa) {
+  const datoteka = path.join(mapa, "vrata.txt");
+  let shranjena = 0;
+  try { shranjena = Number(fs.readFileSync(datoteka, "utf8")); } catch { /* prvi zagon */ }
+  const vrata = await prostaVrata(Number.isInteger(shranjena) && shranjena > 1023 && shranjena < 65536 ? shranjena : 0);
+  try { fs.writeFileSync(datoteka, String(vrata), { mode: 0o600 }); } catch { /* brez zapisa: naključna vrata kot prej */ }
+  return vrata;
+}
+
+module.exports = { prostaVrata, stalnaVrata, APP_ID, okoljeStreznika, tujPoslusalec, istiIzvor, mapaPodatkov, prosiZaKonec, glaveZaStreznik, izGlavnegaOkvirja, prisilniKonec, koncajDovoljen, oknoZaObnovo, smemZapomnitiOkno, zapisOkna, NAJMANJSE_OKNO };
