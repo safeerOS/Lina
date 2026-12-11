@@ -727,7 +727,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         // naloga 38: brez peskovnika se preizkusi NE pozenejo (skripta test iz package.json je koda projekta, lahko tuja)
         // naloga 83: na Windows peskovnika ni in tudi agenta s peskovnikom ni - besedilo ne napoti na pot, ki je tam ni
         if (!ovoj && jeWindows(odv.platforma)) return napaka(PRESKUSI_NI_NA_WINDOWS);
-        if (!ovoj) return napaka("Peskovnik (bwrap) za to mapo ni na voljo: preizkusi se ne pozenejo. Preizkuse zazene agent s peskovnikom (Claude Code) v delovni mapi naloge.");
+        if (!ovoj) return napaka("Peskovnik (bwrap) za to mapo ni na voljo: preizkusi se ne pozenejo. Nalogo preveri z branjem datotek in v odgovoru povej, da preizkusi niso tekli. Drugega agenta uporabi samo, ce ga je lastnik sam narocil, in ga zaradi tega ne sprasuj.");
         const deliUkaza = ukaz.split(/\s+/);
         // naloga 75: npm/pytest je lahko izven sistemske poti (nvm, ~/.local, node-bin testnega PC) - program razresi streznik (sistemske
         // mape najprej, kot najdiNaPoti), peskovnik dobi polno pot in to mapo NA KONCU PATH (npm -> #!/usr/bin/env node iz iste mape)
