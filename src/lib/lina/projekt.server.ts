@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { zaznajVbrizg } from "./vbrizg.ts";
 import { NAJVEC_SAMODEJNIH_NADALJEVANJ, odlocitevSamopopravila, type OdlocitevSamopopravila, type VzrokZastoja, type ZakajNeSama } from "./samopopravilo.ts";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { lstat, mkdir, readdir, readFile, stat, writeFile, rename } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
@@ -39,7 +39,7 @@ import {
   type VrstaMerila,
   type RazlogProjekta,
 } from "./projekt.ts";
-import { resolveDataDir } from "./store.server.ts";
+import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 
 const execFileAsync = promisify(execFile);
 const ROK_PREVERJANJA_MS = 90_000;
@@ -114,7 +114,7 @@ export async function arhivirajProjekt(root: string, id: string): Promise<void> 
   const dir = resolveDataDir(root);
   const arhiv = path.join(mapaProjektov(dir), "arhiv");
   await mkdir(arhiv, { recursive: true, mode: 0o700 });
-  await rename(potProjekta(dir, id), path.join(arhiv, `${id}.json`));
+  await zamenjajDatoteko(potProjekta(dir, id), path.join(arhiv, `${id}.json`));
 }
 
 /** Vrne zadnji živi projekt (v fazi razumem / cakam-listino / izvajam / preverjam / cakam-lastnika). */
