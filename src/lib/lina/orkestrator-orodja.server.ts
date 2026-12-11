@@ -723,9 +723,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const { promisify } = await import("node:util");
         const execFileAsync = promisify(execFile);
 
-        // koda iz mape ne vidi lastnikovega doma (izpis gre modelu); vidna je le mapa programa, če je izven sistemske poti
-        const mapaProg = path.dirname(najdiNaPoti(ukaz.split(/\s+/)[0]!) ?? "/usr/bin/x");
-        const ovoj = await ovojPreizkusa(root, { platforma: odv.platforma }, p.pot, { skrijDom: (await import("node:os")).homedir(), beri: [mapaProg, path.dirname(mapaProg)] });
+        const ovoj = await ovojPreizkusa(root, { platforma: odv.platforma }, p.pot);
         // naloga 38: brez peskovnika se preizkusi NE pozenejo (skripta test iz package.json je koda projekta, lahko tuja)
         // naloga 83: na Windows peskovnika ni in tudi agenta s peskovnikom ni - besedilo ne napoti na pot, ki je tam ni
         if (!ovoj && jeWindows(odv.platforma)) return napaka(PRESKUSI_NI_NA_WINDOWS);
