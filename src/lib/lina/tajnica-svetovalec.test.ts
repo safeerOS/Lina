@@ -127,3 +127,9 @@ test("vprašanje namesto imena: naslednji izrek ni več obravnavan kot ime", { s
   const r = await recordCaller({ callSid: "ime1", from: "+38640111222", text: "Rabim sto nalepk za podjetje." }, dir, undefined, { razumevanje: async () => null });
   assert.match(r.call.order.povprasevanje ?? "", /nalepk/, r.reply);
 });
+
+test("počasna odpoved svetovalca ne podvoji tišine s ponudnikom", async () => {
+  const { svetovalecAliPonudnik } = await import("./razumevanje.server.ts");
+  const pocasen = Object.assign(async () => { await new Promise((r) => setTimeout(r, 3_200)); return null; }, { rokMs: 7_000 });
+  assert.equal(await svetovalecAliPonudnik(pocasen, "n", "v", async () => "od ponudnika"), null);
+});

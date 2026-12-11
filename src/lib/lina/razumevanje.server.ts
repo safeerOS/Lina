@@ -46,14 +46,18 @@ export type ModelRazumevanja = ((system: string, besedilo: string) => Promise<st
   rokMs?: number;
 };
 
+/** Ponudnik za svetovalcem teče le po hitri odpovedi: dva roka zaporedoma sta za klicatelja predolga tišina. */
+export const HITRA_ODPOVED_MS = 3_000;
+
 export async function svetovalecAliPonudnik(
   model: ModelRazumevanja,
   navodilo: string,
   vhod: string,
   ponudnik: () => Promise<string | null>,
 ): Promise<string | null> {
+  const zacetek = Date.now();
   const odgovor = await model(navodilo, vhod).catch(() => null);
-  return odgovor || !model.rokMs ? odgovor : ponudnik();
+  return odgovor || !model.rokMs || Date.now() - zacetek > HITRA_ODPOVED_MS ? odgovor : ponudnik();
 }
 
 /**

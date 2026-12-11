@@ -13,6 +13,7 @@ const NAJMANJ_GOVORA_MS = 300;
 const NAJDALJSI_IZREK_MS = 15_000;
 export const NAJDALJSI_KLIC_MS = 5 * 60_000;
 const BAJTOV_NA_MS = 32;
+const VMESNI_PO_MS = 2_500;
 
 export type OdvisnostiLokalnega = {
   prepisi(pcm: Buffer): Promise<string>;
@@ -88,7 +89,16 @@ export function prikljucekLokalni(o: OdvisnostiLokalnega): PrikljucekTelefona {
     try {
       const besedilo = (await o.prepisi(pcm)).trim();
       if (!besedilo || k.konec) return;
-      const r = await o.obrat(k.sid, k.od, besedilo);
+      const delo = o.obrat(k.sid, k.od, besedilo);
+      let casovnik: ReturnType<typeof setTimeout> | undefined;
+      const pocasi = await Promise.race([
+        delo.then(() => false, () => false),
+        new Promise<boolean>((resi) => { casovnik = setTimeout(() => resi(true), VMESNI_PO_MS); }),
+      ]);
+      clearTimeout(casovnik);
+      // klicatelj ne sme misliti, da je zveza prekinjena
+      if (pocasi && !k.konec) await povej(k, "Trenutek, prosim.").catch(() => dnevnik("lokalni-vmesni-napaka"));
+      const r = await delo;
       if (k.konec) return;
       if (r.odgovor) await povej(k, r.odgovor);
       if (r.koncano) koncaj(k, true);

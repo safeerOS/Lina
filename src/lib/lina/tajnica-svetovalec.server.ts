@@ -6,6 +6,7 @@ import { readJsonFile, resolveDataDir } from "./store.server.ts";
 import { klic, stanjeSvetovalca, zaTajnico, type Zagon } from "./svetovalec.server.ts";
 
 const ROK_MS = 9_000;
+const ROK_RAZUMEVANJA_MS = 7_000;
 
 /**
  * Svetovalec kot model tajnice (lastnik 11. 12. 2026): samo preoblikuje DEJSTVO, ki ga sestavi koda iz lastnikovega znanja.
@@ -26,8 +27,8 @@ export async function razumevanjeTajnice(dir?: string, zagon?: Zagon): Promise<M
   const root = resolveDataDir(dir);
   if (!(await smeSvetovalec(root))) return undefined;
   const model: ModelRazumevanja = (navodilo, vhod) =>
-    klic("claude", `${navodilo}\nŠtevilke, ure in datume prepiši natanko tako, kot so v podatkih: besedo kot besedo, številko kot številko.\n\n${vhod}`, zagon, { signal: AbortSignal.timeout(ROK_MS), najvec: 900 }).then((x) => x.trim() || null, () => null);
-  return Object.assign(model, { rokMs: ROK_MS });
+    klic("claude", `${navodilo}\nŠtevilke, ure in datume prepiši natanko tako, kot so v podatkih: besedo kot besedo, številko kot številko.\n\n${vhod}`, zagon, { signal: AbortSignal.timeout(ROK_RAZUMEVANJA_MS), najvec: 900 }).then((x) => x.trim() || null, () => null);
+  return Object.assign(model, { rokMs: ROK_RAZUMEVANJA_MS });
 }
 
 export async function modelTajnice(dir?: string, zagon?: Zagon): Promise<ModelOsnutka | undefined> {

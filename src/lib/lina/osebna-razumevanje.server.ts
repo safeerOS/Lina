@@ -1,4 +1,5 @@
 import { fold } from "./guards.ts";
+import { HITRA_ODPOVED_MS } from "./razumevanje.server.ts";
 import { imeVTozilniku } from "./ime-tozilnik.ts";
 import { activeBrain } from "./keys.server.ts";
 import { mozganiKlica } from "./preklop-ponudnikov.server.ts";
@@ -266,9 +267,10 @@ export async function razumiOsebniIzrek(
   if (moznosti.poskusi) return prviVeljavni(moznosti.poskusi, rok, izrek, dejstva, 50);
   const stub = moznosti.model;
   if (stub) {
+    const zacetek = Date.now();
     const izStuba = await prviVeljavni([() => stub(NAVODILO_OSEBNEGA, vhod)], stub.rokMs ?? rok, izrek, dejstva);
     // vstavljen model je edini poskus; le svetovalec ob odpovedi prepusti nastavljenemu ponudniku
-    if (izStuba || !stub.rokMs) return izStuba;
+    if (izStuba || !stub.rokMs || Date.now() - zacetek > HITRA_ODPOVED_MS) return izStuba;
   }
   if (!llmOn()) return null;
   let brain: Awaited<ReturnType<typeof activeBrain>>;
