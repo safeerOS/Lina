@@ -49,11 +49,16 @@ const URA_Z_BESEDO = "(?:enih|dveh|treh|stirih|petih|sestih|sedmih|osmih|devetih
 /** Urni razpon z besedami (»od osmih do sestnajstih«), ki DOBESEDNO stoji v znanju, ni znesek; sicer ga varovalo steje za ceno. */
 function brezUrIzZnanja(odgovor: string, katalog: Catalog): string {
   const vir = fold(virOdgovora(katalog)).replace(/\s+/g, " ");
-  return fold(odgovor).replace(new RegExp(`\\bod ${URA_Z_BESEDO} do ${URA_Z_BESEDO}\\b`, "g"), (r) => {
-    // velja le, če v NOBENEM stavku znanja s tem razponom ni denarja (odgovor bi sicer lahko izpustil »evrov«)
+  const zlozen = fold(odgovor);
+  const brez = zlozen.replace(new RegExp(`\\bod ${URA_Z_BESEDO} do ${URA_Z_BESEDO}\\b`, "g"), (r) => {
+    // velja le, če VSAK stavek znanja s tem razponom govori o času in nikjer o denarju (odgovor bi sicer lahko izpustil »evrov«)
     const stavki = vir.split(/[.!?;]+/).filter((s) => s.includes(r));
-    return stavki.length && !stavki.some((s) => /evr|eur\b|€|tisoc|\bcen|stane|placil|doplac/.test(s)) ? " " : r;
+    const cas = /\b(delovni|odprt|odpir|urnik|uradne|ure\b|uri\b|delamo|ponedelj|torek|torka|sredo\b|cetrt|petek|petka|sobot|nedelj)/;
+    const denar = /evr|eur|€|\$|dolar|chf|frank|tisoc|\bcen|stane|plac|znas/;
+    return stavki.length && stavki.every((s) => cas.test(s) && !denar.test(s)) ? " " : r;
   });
+  // brez zamenjave ostane izvirnik: velika začetnica loči ime »Stane« od glagola
+  return brez === zlozen ? odgovor : brez;
 }
 
 /** Besedilo, iz katerega sme odgovor povzeti cifre in naslove: znanje in katalog. */

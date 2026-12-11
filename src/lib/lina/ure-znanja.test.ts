@@ -18,3 +18,13 @@ test("urni razpon, za katerim v znanju stoji valuta, ostane znesek tudi brez nje
   for (const z of ["Meritev: od osmih do šestnajstih evrov.", "Cena meritve je od osmih do šestnajstih."])
     assert.equal(preveriOdgovorZnanja("Meritev je od osmih do šestnajstih.", kat(z)), null, z);
 });
+
+test("razpon ni ura, če stavek v znanju ne govori o času ali omenja denar", () => {
+  for (const z of ["Meritev: od osmih do šestnajstih eurov.", "Cenik meritve. Od osmih do šestnajstih.", "Za meritev plačate od osmih do šestnajstih.", "Delovni čas znaša od osmih do šestnajstih dolarjev."])
+    assert.equal(preveriOdgovorZnanja("Meritev je od osmih do šestnajstih.", kat(z)), null, z);
+});
+
+test("ime Stane v odgovoru ni glagol »stane«", () => {
+  const z = "Vodja delavnice je Stane.";
+  assert.ok(preveriOdgovorZnanja(z, kat(z)));
+});

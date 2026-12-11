@@ -231,7 +231,7 @@ export function AsistentPanel({
     const osvezi = setInterval(() => {
       if (document.visibilityState !== "visible" || cakaRef.current) return;
       void asistentZgodovinaFn().then((z) => {
-        if (ziv.current) setSporocila((prej) => ((z.at(-1)?.cas ?? "") > (prej.at(-1)?.cas ?? "") ? z : prej));
+        if (ziv.current && !cakaRef.current) setSporocila((prej) => ((z.at(-1)?.cas ?? "") > (prej.at(-1)?.cas ?? "") ? z : prej));
       }).catch(() => undefined);
     }, 4_000);
     try {
