@@ -118,13 +118,13 @@ function pokazi() {
 function dovoliDovoljenja() {
   const lokalno = (url) => istiIzvor(url, naslov);
   session.defaultSession.setPermissionRequestHandler((wc, dovoljenje, odgovori, podrobnosti) => {
-    const zvok = dovoljenje === "media" && Array.isArray(podrobnosti.mediaTypes) && podrobnosti.mediaTypes.every((m) => m === "audio");
+    const zvok = dovoljenje === "media" && Array.isArray(podrobnosti.mediaTypes) && podrobnosti.mediaTypes.length > 0 && podrobnosti.mediaTypes.every((m) => m === "audio");
     odgovori(lokalno(podrobnosti.requestingUrl) && (zvok || dovoljenje === "notifications"));
   });
   // Brez gesla streznik novo nalogo orkestratorja sprejme samo z zetonom lupine (proces drugega uporabnika ga nima; meja je geslo).
   session.defaultSession.webRequest.onBeforeSendHeaders((podrobnosti, odgovori) =>
     odgovori({ requestHeaders: glaveZaStreznik(podrobnosti.url, naslov, izGlavnegaOkvirja(podrobnosti, okno, naslov) ? zetonLupine : "", podrobnosti.requestHeaders) }));
-  session.defaultSession.setPermissionCheckHandler((wc, dovoljenje, izvor) => lokalno(izvor) && (dovoljenje === "media" || dovoljenje === "notifications"));
+  session.defaultSession.setPermissionCheckHandler((wc, dovoljenje, izvor, podrobnosti) => lokalno(izvor) && ((dovoljenje === "media" && podrobnosti?.mediaType !== "video") || dovoljenje === "notifications"));
 }
 
 // NALOGA-58: okno se odpre v zadnji velikosti in na zadnjem mestu, ce stikalo »Zapomni si« v Lini ni izklopljeno.

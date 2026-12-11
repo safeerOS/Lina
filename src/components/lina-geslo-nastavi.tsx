@@ -17,7 +17,7 @@ export function VnosGeslaLastnika({ onNastavljeno }: { onNastavljeno?: () => voi
       setNapaka(t2("gesPrekratko"));
       return;
     }
-    if (ponovi && geslo !== ponovi) {
+    if (geslo !== ponovi) {
       setNapaka(t2("gesNeujemanje"));
       return;
     }

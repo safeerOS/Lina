@@ -383,6 +383,13 @@ describe("pregled 0.2.10 (najdba 5): skrito besedilo ni znanje", () => {
     assert.equal(besediloDocx(xml), "Mize po meri iz hrasta.\n");
   });
 
+  it("ODT: znak > znotraj vrednosti atributa ne razbije oznake, skrita sekcija ostane skrita (pregled 11. 12., V-11)", () => {
+    const xml = '<office:body><office:text><text:p>vidno</text:p><text:section text:name="a>b" text:display="none"><text:p>SKRITO</text:p></text:section></office:text></office:body>';
+    const o = besediloOdt(xml);
+    assert.equal(/SKRITO|a>b|display/.test(o), false, o);
+    assert.match(o, /vidno/);
+  });
+
   it("ODT: skriti odstavek, skrito besedilo in skrita sekcija se izpustijo", () => {
     const xml =
       '<office:body><office:text><text:p>Omare</text:p><text:hidden-paragraph text:condition="ooow:1"><text:p>SKRITO1</text:p></text:hidden-paragraph>' +

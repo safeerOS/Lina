@@ -13,6 +13,7 @@
  * Izid je nezaupan podatek: ovije in preveri ga orkestrator.
  * Komentarji brez sumnikov.
  */
+import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, readdir, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
@@ -252,7 +253,20 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const st = await lstat(p.pot);
         if (!st.isFile()) return napaka("Pot ni navadna datoteka.");
         if (st.size > NAJVEC_BAJTOV_DATOTEKE) return napaka(`Datoteka je prevelika (${st.size} B, najvec ${NAJVEC_BAJTOV_DATOTEKE} B).`);
-        const buf = await readFile(p.pot);
+        // odpri brez sledenja povezavi (kot pisalna orodja): povezava, podtaknjena po preverbi, ne izda tuje datoteke
+        let buf: Buffer;
+        try {
+          const f = await odpriBrezPovezave(p.pot, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+          try {
+            const ss = await f.stat();
+            if (!ss.isFile() || ss.size > NAJVEC_BAJTOV_DATOTEKE) return napaka("Pot ni navadna datoteka ali je prevelika.");
+            buf = await f.readFile();
+          } finally {
+            await f.close().catch(() => undefined);
+          }
+        } catch {
+          return napaka("Datoteke ni mogoče odpreti (povezava ali ni dostopna).");
+        }
         if (buf.subarray(0, NAJVEC_BAJTOV_DATOTEKE).includes(0)) return napaka("Binarna datoteka (ni besedilo).");
         const besedilo = buf.toString("utf8");
         const od = typeof a.od === "number" ? a.od : 0;
