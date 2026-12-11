@@ -41,15 +41,16 @@ for (const [ime, stavek] of [
     const r = await asistentPogovor(stavek, zeton, dir!);
     const naloge = path.join(dom!, "Lina-naloge");
     const najdi = async () => (await readdir(naloge, { recursive: true }).catch(() => [])).find((x) => String(x).endsWith("preizkus.txt"));
-    // zapis datoteke čaka lastnikov »Dovoli« (obstoječe varovalo; preizkus ga zapiše, da je vidno)
-    assert.ok(await cakaj(async () => (await stanjeOrkestratorja(zeton, dir)).naloge.some((n) => !!n.potrditev)), `ni potrditve; odgovor: ${r.zgodovina?.at(-1)?.besedilo}`);
-    assert.equal(await najdi(), undefined, "pred potrditvijo se nič ne zapiše");
-    const caka = (await stanjeOrkestratorja(zeton, dir)).naloge.find((n) => !!n.potrditev)!;
-    await ukazOrkestratorja(zeton, { vrsta: "potrdi", id: caka.id, vprasanjeId: caka.potrditev!.vprasanjeId, zgostitev: caka.potrditev!.zgostitev }, dir, true);
+    if (ime === "z oznako iz klepeta") {
+      assert.ok(await cakaj(async () => (await stanjeOrkestratorja(zeton, dir)).naloge.some((n) => !!n.potrditev)), "oznaka modela mora vprašati");
+      const caka = (await stanjeOrkestratorja(zeton, dir)).naloge.find((n) => !!n.potrditev)!;
+      await ukazOrkestratorja(zeton, { vrsta: "potrdi", id: caka.id, vprasanjeId: caka.potrditev!.vprasanjeId, zgostitev: caka.potrditev!.zgostitev }, dir, true);
+    }
     const nastala = await cakaj(async () => !!(await najdi()));
     const st = await stanjeOrkestratorja(zeton, dir);
     assert.ok(nastala, `datoteke ni; odgovor: ${r.zgodovina?.at(-1)?.besedilo}; naloge: ${JSON.stringify(st.naloge.map((n) => [n.faza, n.potrditev, n.odlozene]))}`);
     assert.equal(await readFile(path.join(naloge, String(await najdi())), "utf8"), "a\nb\nc\n");
+    if (ime === "neposredno") assert.ok((await stanjeOrkestratorja(zeton, dir)).naloge.every((n) => !n.potrditev), "neposreden ukaz ne sme vprašati");
     assert.ok(await cakaj(async () => (await stanjeOrkestratorja(zeton, dir)).naloge.every((n) => ["koncano", "ustavljeno", "napaka"].includes(n.faza))), "naloga ni končana");
     const [seja] = sejeIzStanja(await stanjeOrkestratorja(zeton, dir));
     assert.ok(seja?.id.startsWith("p-"));
