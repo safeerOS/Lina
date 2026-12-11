@@ -828,11 +828,11 @@ async function maskeVticnic(argv: readonly string[]): Promise<string[]> {
  * N4: predpona bwrap za preizkuse v mapi zdruzitve (dela agenta z omejenimi mapami): brez omrezja in vodila seje, podatki Line, kljuci doma
  * in prepovedane mape skriti, zapisljiva samo mapa zdruzitve. Brez bwrap null (preizkusi se ne pozenejo).
  */
-export async function ovojPreizkusa(root: string, o: Odvisnosti, mapa: string): Promise<string[] | null> {
+export async function ovojPreizkusa(root: string, o: Odvisnosti, mapa: string, d: { skrijDom?: string; beri?: string[] } = {}): Promise<string[] | null> {
   const bwrap = programPeskovnika(o.najdi ?? ((ime: string) => najdiNaPoti(ime)), o.platforma ?? platformaZdaj());
   // naloga 69 (N54-1): tudi Linina delovna kopija iz podpisanega stanja razvoja (zazeni_preizkuse v kopiji je sicer vedno brez peskovnika)
   if (!bwrap || !(vDelu(root, mapa) || (await (await import("./razvojni-tok.server.ts")).kopijaZaPot(root, mapa).catch(() => null)))) return null;
-  return ovojPeskovnikaZaMapo(root, o, mapa);
+  return ovojPeskovnikaZaMapo(root, o, mapa, d);
 }
 
 /**

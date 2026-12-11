@@ -123,7 +123,10 @@ test("naloga 75: program preizkusov izven sistemske poti (nvm, ~/.local, testni 
   const { najdiNaPoti } = await import("./claude-naloge.server.ts");
   if (najdiNaPoti("yarn")) return t.skip("yarn je na sistemski poti: nadomestek ne bi bil izven nje");
   // ne pod os.tmpdir(): peskovnik ima --tmpfs /tmp (kot node-bin testnega PC v domu)
-  const bin = await mkdtemp(path.join(os.homedir(), "lina-n75-pot-"));
+  // dve ravni pod domom (kot ~/.local/bin, nvm): dom je skrit, mape tik pod njim peskovnik ne odpre
+  const vrh = await mkdtemp(path.join(os.homedir(), "lina-n75-pot-"));
+  const bin = path.join(vrh, "bin");
+  await mkdir(bin);
   const PATH = process.env.PATH;
   try {
     // yarn potrebuje drug program iz ISTE mape prek PATH (kot npm -> #!/usr/bin/env node): sama polna pot ne zadosca
@@ -138,7 +141,7 @@ test("naloga 75: program preizkusov izven sistemske poti (nvm, ~/.local, testni 
     assert.match((x as { rezultat: string }).rezultat, /uspesno opravljeni \(koda 0, ukaz: yarn test\):\s*N75-POT-OK test/);
   } finally {
     process.env.PATH = PATH;
-    await rm(bin, { recursive: true, force: true });
+    await rm(vrh, { recursive: true, force: true });
   }
 });
 
@@ -176,5 +179,22 @@ test("N54-2 (slepi pregled #1): mapa lina-delovne-kopije/*-delo-* brez zapisa v 
   for (const p of [tuja, path.join(dovoljena, "lina-delovne-kopije", "zapiski-delo-1")]) {
     assert.equal((await odstraniDelovnoKopijo(p, { dom: path.join(baza, "dom") })).ok, false, p);
     assert.ok(existsSync(p), p);
+  }
+});
+
+test("zazeni_preizkuse: preizkus v kopiji ne vidi lastnikovega doma", { skip: !imaBwrap && "bwrap ni na voljo" }, async () => {
+  const tajno = await mkdtemp(path.join(os.homedir(), "lina-n69-tajno-"));
+  try {
+    await writeFile(path.join(tajno, "tajno.txt"), "LASTNIKOVA-SKRIVNOST\n");
+    const e = await okolje();
+    const r = await e.orodja.get("ustvari_delovno_kopijo")!.izvedi({ izvornaPot: e.proj, imeKopije: "projekt-delo-1" }, e.ctx);
+    assert.ok("ok" in r && r.ok, JSON.stringify(r));
+    const kopija = (r as unknown as { delovnaPot: string }).delovnaPot;
+    await writeFile(path.join(kopija, "package.json"), JSON.stringify({ scripts: { test: `cat ${path.join(tajno, "tajno.txt")} || echo SKRITO` } }));
+    const x = await e.orodja.get("zazeni_preizkuse")!.izvedi({ mapa: kopija, ukaz: "npm test" }, e.ctx);
+    assert.doesNotMatch(JSON.stringify(x), /LASTNIKOVA-SKRIVNOST\b(?!.*cat)/);
+    assert.match(JSON.stringify(x), /SKRITO/);
+  } finally {
+    await rm(tajno, { recursive: true, force: true });
   }
 });
