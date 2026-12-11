@@ -449,6 +449,14 @@ export function vVrstiProjekta<T>(projektId: string, delo: () => Promise<T>): Pr
   return naslednji;
 }
 
+/** Kaj Lina zapiše v pogovor, ko zagon obstane: čakanje na lastnika ni zaključek. */
+export function sporociloIzida(st: { faza: string; odgovor?: string | null; dogodki: ReadonlyArray<{ vrsta: string; besedilo?: string }> }, en: boolean): string {
+  if (st.faza === "caka-potrditev" || st.faza === "caka-lastnika")
+    return en ? "The task is waiting for you: open Tasks to answer or approve." : "Naloga čaka nate: v zavihku Naloge odgovori ali potrdi.";
+  const zadnjaNapaka = [...st.dogodki].reverse().find((d) => d.vrsta === "napaka" && d.besedilo)?.besedilo;
+  return st.odgovor || zadnjaNapaka || (en ? `Autonomous task (${st.faza}).` : `Avtonomna naloga zaključena (${st.faza}).`);
+}
+
 /**
  * En sam zagon potrjenega projekta (pogovor, gumb na kartici, telefon): pripne nalogo orkestratorja in jo požene v ozadju.
  * `vPogovor`: izid se po koncu zapiše v pogovor asistentke.
@@ -464,8 +472,7 @@ export async function zazeniProjekt(root: string, projektId: string, o: { vPogov
     if (!o.vPogovor) return;
     const st = await ork.preberi(izid.naloga.id).catch(() => null);
     if (!st) return;
-    const zadnjaNapaka = [...st.dogodki].reverse().find((d) => d.vrsta === "napaka" && d.besedilo)?.besedilo;
-    const spor = st.odgovor || zadnjaNapaka || (en ? `Autonomous task (${st.faza}).` : `Avtonomna naloga zaključena (${st.faza}).`);
+    const spor = sporociloIzida(st, en);
     const { dodajSporociloLine } = await import("./asistent-pogovor.server.ts");
     await dodajSporociloLine(root, spor, { izVirov: true });
   }).catch(() => undefined);
