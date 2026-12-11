@@ -3,7 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { izberiSvetovalce, stanjeSvetovalca, vprasajSvetovalca, type Zagon } from "./svetovalec.server.ts";
+import { setupOwner } from "./auth.server.ts";
+import { izberiSvetovalce, preizkusiSvetovalcaLastnik, stanjeSvetovalca, vprasajSvetovalca, type Zagon } from "./svetovalec.server.ts";
 
 test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi, brez ključev, in zapiše se", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lina-sv-"));
@@ -34,6 +35,17 @@ test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi
     assert.equal(klic!.args[klic!.args.indexOf("--tmpfs") + 1], homedir());
     assert.match(await readFile(path.join(dir, "svetovanja.jsonl"), "utf8"), /"kdo":"claude","vprasanje":"Kako\?"/);
     assert.match(await readFile(path.join(dir, "svetovanja.jsonl"), "utf8"), /"kdo":"grok"/);
+    const zeton = await setupOwner("geslo-test-1234", dir);
+    // preizkus povezave: samo pričakovani odgovor pomeni povezan
+    const odgovarja = (o: string): Zagon => async () => o;
+    assert.deepEqual(await preizkusiSvetovalcaLastnik("claude", zeton, dir, odgovarja("DA.")), { ok: true });
+    assert.deepEqual(await preizkusiSvetovalcaLastnik("claude", zeton, dir, odgovarja("Please log in")), { ok: false });
+    assert.deepEqual(await preizkusiSvetovalcaLastnik("claude", zeton, dir, odgovarja("")), { ok: false });
+    await assert.rejects(preizkusiSvetovalcaLastnik("claude", null, dir, odgovarja("DA")));
+    // stari zapis z enim svetovalcem ostane veljaven
+    await writeFile(path.join(dir, "svetovalec.json"), '{"agent":"claude"}');
+    assert.deepEqual((await stanjeSvetovalca(dir)).izbrani, ["claude"]);
+
     // posvet: vsak odgovori, nato prvi iz vseh odgovorov naredi enega
     await izberiSvetovalce(["claude", "grok"], dir);
     const vprasanja: string[] = [];

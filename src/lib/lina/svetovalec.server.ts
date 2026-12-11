@@ -111,7 +111,7 @@ export async function preizkusiSvetovalcaLastnik(agent: unknown, token: string |
   await requireOwner(token, root);
   const kdo = (await stanjeSvetovalca(root)).naVoljo.find((s) => s === agent);
   if (!kdo) return { ok: false };
-  return klic(kdo, "Odgovori samo z besedo DA.", zagon).then(() => ({ ok: true }), () => ({ ok: false }));
+  return klic(kdo, "Odgovori samo z besedo DA.", zagon).then((o) => ({ ok: /\bDA\b/i.test(o) }), () => ({ ok: false }));
 }
 
 export async function vprasajSvetovalca(vprasanje: string, dir?: string, zagon: Zagon = zazeni): Promise<{ ok: true; nasvet: string; kdo: string } | { ok: false; napaka: string }> {
