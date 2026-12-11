@@ -279,6 +279,7 @@ export async function recordCaller(
   // Klic s telefona (naloga 17) je koncan zapis: odlozi ali replika (talk, phoneTurn) ne sme v calls.json narediti klica z njegovim id-jem.
   if (sid.startsWith(PREDPONA_KLICA_TELEFONA)) throw new Error(t("klicTelefonaSamoBranje"));
   const kljuc = `${root}\n${moznosti.vaja ? "vaja\n" : ""}${sid}`;
+  model ??= await (await import("./tajnica-svetovalec.server.ts")).modelTajnice(root).catch(() => undefined);
   return vVrsti(vrsteSida, kljuc, async () => {
     // Merjenje po stopnjah: ce webhook ze ima zbiralnik (podpis, TTS), ga deli; sicer ima ta obrat svojega.
     const izid = await vZbiralniku(trenutniZbiralnik() ?? new Zbiralnik(), () => obratKlica(input, root, model, moznosti));

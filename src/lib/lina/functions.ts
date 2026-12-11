@@ -2844,12 +2844,12 @@ export const svetovalecFn = createServerFn({ method: "GET" }).handler(async () =
 });
 
 export const izberiSvetovalceFn = createServerFn({ method: "POST" })
-  .validator((data: { agenti?: unknown }) => data)
+  .validator((data: { agenti?: unknown; tajnica?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
     const { svetovalecLastnik } = await import("./svetovalec.server.ts");
-    return svetovalecLastnik(await sessionToken(), { agenti: data?.agenti });
+    return svetovalecLastnik(await sessionToken(), { agenti: data?.agenti, tajnica: data?.tajnica });
   });
 
 export const preizkusiSvetovalcaFn = createServerFn({ method: "POST" })

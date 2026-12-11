@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 /**
  * Svetovalec: lokalni model dela nalogo in po nasvet sam vpraša oblačnega agenta, ki je na tem računalniku že nameščen in
  * prijavljen (claude, agy, grok). Brez ključev, strežnika in terminala. Agent dobi samo vprašanje in teče v prazni mapi. Claude teče
@@ -105,16 +106,32 @@ export async function stanjeSvetovalca(dir?: string): Promise<{ naVoljo: Svetova
   return { naVoljo, izbrani: naVoljo.filter((s) => shranjeni.includes(s)) };
 }
 
-export async function izberiSvetovalce(agenti: unknown, dir?: string): Promise<void> {
+export async function izberiSvetovalce(agenti: unknown, dir?: string, tajnica?: unknown): Promise<void> {
+  const root = resolveDataDir(dir);
   const izbrani = SVETOVALCI.filter((s) => Array.isArray(agenti) && agenti.includes(s));
-  await writeJson(resolveDataDir(dir), NASTAVITEV, { agenti: izbrani });
+  await writeJson(root, NASTAVITEV, { agenti: izbrani, tajnica: typeof tajnica === "boolean" ? tajnica : await zaTajnico(root) });
 }
 
-export async function svetovalecLastnik(token: string | null, nov?: { agenti?: unknown }, dir?: string) {
+/** Stikalo »tudi tajnica«: privzeto izklopljeno, ker gredo besede klicatelja k ponudniku svetovalca. */
+export async function zaTajnico(dir?: string): Promise<boolean> {
+  return (await readJsonFile<{ tajnica?: unknown }>(resolveDataDir(dir), NASTAVITEV).catch(() => null))?.tajnica === true;
+}
+
+/** Sinhrono ob začetku klica: lastnikovo stikalo »tudi tajnica«. */
+export function tajnicaLokalno(dir?: string): boolean {
+  try {
+    return (JSON.parse(readFileSync(path.join(resolveDataDir(dir), NASTAVITEV), "utf8")) as { tajnica?: unknown }).tajnica === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function svetovalecLastnik(token: string | null, nov?: { agenti?: unknown; tajnica?: unknown }, dir?: string) {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
-  if (nov) await izberiSvetovalce(nov.agenti, root);
-  return stanjeSvetovalca(root);
+  if (nov) await izberiSvetovalce(nov.agenti, root, nov.tajnica);
+  const { lokalniGlasNaVoljo } = await import("./glas-lokalni.server.ts");
+  return { ...(await stanjeSvetovalca(root)), tajnica: await zaTajnico(root), glas: lokalniGlasNaVoljo() };
 }
 
 /** En klic enega agenta v prazni mapi; ključi API iz okolja ne smejo preglasiti prijave programa (in iti v račun po porabi). */

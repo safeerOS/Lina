@@ -47,6 +47,15 @@ export function SvetovalecIzbira() {
         </label>
       ))}
       <p className={NAMIG}>{t2("svetovalecOpis")}</p>
+      {stanje.izbrani.includes("claude") && (
+        <>
+          <label className="flex min-h-11 items-center gap-3 text-sm">
+            <input type="checkbox" className="h-5 w-5" checked={stanje.tajnica} onChange={(e) => void izberiSvetovalceFn({ data: { agenti: stanje.izbrani, tajnica: e.target.checked } }).then(setStanje).catch(() => undefined)} />
+            {t2("svetovalecTajnica")}
+          </label>
+          <p className={NAMIG}>{t2("svetovalecTajnicaOpis")}{stanje.glas ? "" : ` ${t2("svetovalecBrezGlasu")}`}</p>
+        </>
+      )}
     </fieldset>
   );
 }

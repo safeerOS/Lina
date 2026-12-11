@@ -2,7 +2,7 @@
  * Svetovalec kot glavni model (lastnik 11. 12. 2026): kadar ni lokalnega modela, označeni svetovalec vodi pogovor in naloge.
  * Program dobi navodila, orodja in pogovor kot besedilo po standardnem vhodu; orodja izvaja SAMO Lina (potrditve in varovala
  * ostanejo), program svojih nima. Za razliko od posveta gre v oblak vse, kar gre sicer plačljivemu oblačnemu modelu.
- * Enako kot posvet: samo ob datoteki »svetovalec-narocnina«; telefonski klici te poti nimajo.
+ * Enako kot posvet: samo ob datoteki »svetovalec-narocnina«; telefonski klici te poti nimajo (tajnica ima svojo, brez orodij: tajnica-svetovalec.server.ts).
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { appendFile } from "node:fs/promises";

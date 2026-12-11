@@ -8,7 +8,11 @@
 import { nastaviPrikljucekTelefona } from "../glas-telefon.server.ts";
 import { opozoriloPotrjeno } from "../opozorilo.server.ts";
 import { loadPravila } from "../pravila.server.ts";
-import { loadLine } from "../service.server.ts";
+import { govoriLokalno, lokalniGlasNaVoljo, prepisiLokalno } from "../glas-lokalni.server.ts";
+import { uvodKlica } from "../povzetek.ts";
+import { loadLine, recordCaller, zacniKlicLive, zakljuciKlic } from "../service.server.ts";
+import { tajnicaLokalno } from "../svetovalec.server.ts";
+import { prikljucekLokalni } from "./telefon-lokalni.ts";
 import { resolveDataDir } from "../store.server.ts";
 import { odlocitevLinije } from "../ure.ts";
 import { osveziAktivniKlic, prevzemiLinijo, sprostiAktivniKlic } from "../voice.server.ts";
@@ -41,11 +45,35 @@ export async function sprejemTelefonaZOpozorilom(root: string, sid: string, zdaj
 export function registrirajPrikljucekTelefona(dir?: string): void {
   const root = resolveDataDir(dir);
   const dnevnik = (koda: string) => console.info(`[lina] glas telefona: ${koda}`);
-  nastaviPrikljucekTelefona(prikljucekZaMost({
+  const live = prikljucekZaMost({
     odvisnosti: () => pravaOdvisnost(root, { osvezi: (sid) => osveziAktivniKlic(root, sid), sprosti: (sid) => sprostiAktivniKlic(root, sid) }, dnevnik),
     posnetekPcm16: posnetekPcm16(root),
     dnevnik,
     sprejem: (sid) => sprejemTelefonaZOpozorilom(root, sid),
     sprosti: (sid) => sprostiAktivniKlic(root, sid),
-  }));
+  });
+  const lokalni = prikljucekLokalni({
+    prepisi: prepisiLokalno,
+    govori: govoriLokalno,
+    pozdrav: async () => uvodKlica(await loadPravila(root), (await loadLine(root)).catalog.company.name),
+    zacetek: (callSid, from, pozdrav) => zacniKlicLive({ callSid, from, pozdrav }, root),
+    obrat: async (callSid, from, text) => {
+      const r = await recordCaller({ callSid, from, text }, root);
+      return { odgovor: r.reply, koncano: r.call.status === "zakljucen" };
+    },
+    konec: (sid) => zakljuciKlic(sid, root),
+    sprejem: (sid) => sprejemTelefonaZOpozorilom(root, sid),
+    sprosti: (sid) => sprostiAktivniKlic(root, sid),
+    dnevnik,
+  });
+  // izbira velja za cel klic: lastnikovo stikalo »tudi tajnica« in nameščen lokalni glas, sicer most Live
+  let izbran = live;
+  nastaviPrikljucekTelefona({
+    zacni: (klic, vrata) => {
+      izbran = lokalniGlasNaVoljo() && tajnicaLokalno(root) ? lokalni : live;
+      izbran.zacni(klic, vrata);
+    },
+    zvok: (pcm) => izbran.zvok(pcm),
+    ustavi: (razlog) => izbran.ustavi(razlog),
+  });
 }
