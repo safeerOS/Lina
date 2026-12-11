@@ -133,7 +133,7 @@ const PRAZEN: Shranjeno = { vklopljen: false, dejstva: [] };
  * dejstvaZaModel vsi vrgli napako razclembe, lastnik prek vmesnika ni mogel ne izklopiti ne izbrisati). Vrne prazen seznam in zabelezi
  * napako BREZ vsebine. Pred pisanjem se pokvarjena datoteka prestavi v spomin.pokvarjen-<cas>.json, da se vsebina ne izgubi.
  */
-async function beri(root: string, predPisanjem = false): Promise<Shranjeno> {
+async function beri(root: string, predPisanjem = false, zahtevajKopijo = true): Promise<Shranjeno> {
   try {
     return await beriSurovo(root);
   } catch (error) {
@@ -142,8 +142,11 @@ async function beri(root: string, predPisanjem = false): Promise<Shranjeno> {
     if (predPisanjem) {
       const kopija = path.join(root, `spomin.pokvarjen-${Date.now()}.json`);
       // F7: kopija ima pravice 0600 (izvirnik je imel lahko 0644); tu ostane samo najnovejsih nekaj.
-      const prestavljeno = await zamenjajDatoteko(path.join(root, DATOTEKA), kopija).then(() => true, () => false);
+      let napakaKopije: unknown = null;
+      const prestavljeno = await zamenjajDatoteko(path.join(root, DATOTEKA), kopija).then(() => true, (e) => ((napakaKopije = e), false));
       if (prestavljeno) await zapriKopijo(kopija);
+      // A-4: brez kopije se izvirnik ne prepise (dejstva bi bila tiho izgubljena); ENOENT (datoteke ni vec) in »izbrisi vse« to dovolita.
+      else if (zahtevajKopijo && (napakaKopije as NodeJS.ErrnoException | null)?.code !== "ENOENT") throw new Error(t("spominNapakaKopija"));
       await pospraviKopije(root);
     }
     return { ...PRAZEN, dejstva: [] };
@@ -246,7 +249,7 @@ export async function izbrisiVsaDejstva(token: string | null, dir?: string): Pro
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   return vVrsti(async () => {
-    const s = await beri(root, true);
+    const s = await beri(root, true, false);
     s.dejstva = [];
     await writeJson(root, DATOTEKA, s);
     // M2 popravki F7: kopije pokvarjenih datotek vsebujejo stara dejstva; »izbrisi vse« jih izbrise tudi (prej so ostale brez prikaza in brez brisanja).

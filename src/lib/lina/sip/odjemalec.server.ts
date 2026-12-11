@@ -50,6 +50,8 @@ export type SipKonfiguracija = {
   najvecDialogov?: number;
   /** Viri zahtev ("ip" ali "ip:vrata"); privzeto samo naslov registrarja. Zahteve drugih virov se tiho zavrzejo. */
   dovoljeniViri?: string[];
+  /** Razresitev imena registrarja v naslove IPv4 (privzeto DNS vsi zapisi A); za preizkuse. */
+  razresi?: (ime: string) => Promise<string[]>;
   casovniki?: Partial<Casovniki>;
   hitrost?: { kapaciteta: number; napolnitev: number };
   /** Naslovi IP medijskih streznikov ponudnika, ki se razlikujejo od naslova signalizacije. */
@@ -179,6 +181,8 @@ export class SipOdjemalec extends EventEmitter<SipOdjemalecDogodki> {
   private readonly c: Casovniki;
   private socket: Socket | null = null;
   private registrarIp = "";
+  /** Vsi naslovi A registrarja (K-6): ponudniki pogosto pokliccejo z drugega naslova iz istega imena. */
+  private registrarNaslovi: string[] = [];
   private oglasevani = "";
   private lokalnaVrata = 0;
   private readonly callIdRegistracije = `${nakljucno(12)}@lina`;
@@ -229,7 +233,13 @@ export class SipOdjemalec extends EventEmitter<SipOdjemalecDogodki> {
   /** Odpre vrata UDP in zacne registracijo. */
   async zazeni(): Promise<void> {
     const vrata = this.#k.vrata ?? 5060;
-    this.registrarIp = isIP(this.#k.registrar) ? this.#k.registrar : (await lookup(this.#k.registrar, { family: 4 })).address;
+    if (isIP(this.#k.registrar)) this.registrarNaslovi = [this.#k.registrar];
+    else {
+      const vsi = this.#k.razresi ? await this.#k.razresi(this.#k.registrar) : (await lookup(this.#k.registrar, { family: 4, all: true })).map((a) => a.address);
+      if (vsi.length === 0) throw new Error("registrar se ne razresi");
+      this.registrarNaslovi = vsi.slice(0, 8);
+    }
+    this.registrarIp = this.registrarNaslovi[0] as string;
     const lokalni = this.#k.lokalniNaslov ?? "0.0.0.0";
     const socket = createSocket({ type: isIP(lokalni) === 6 ? "udp6" : "udp4" });
     await new Promise<void>((resolve, reject) => {
@@ -404,6 +414,8 @@ export class SipOdjemalec extends EventEmitter<SipOdjemalecDogodki> {
   /** Ena registracija z odzivi 401/407/423; vrne odobreno veljavnost v sekundah. */
   private async poskusRegistracije(): Promise<number> {
     let nonceZadnji: string | null = null;
+    // K-5: izziv, prejet znotraj tega poskusa, je bil ze uporabljen v zadnji zahtevi; nov 401 brez stale je napacno ime ali geslo.
+    let izzivIzTegaPoskusa = false;
     for (let poskus = 0; poskus < 5; poskus++) {
       const o = await this.registracijskaZahteva(this.expires);
       if (o.status >= 200 && o.status < 300) return this.odobrenaVeljavnost(o);
@@ -413,12 +425,13 @@ export class SipOdjemalec extends EventEmitter<SipOdjemalecDogodki> {
         if (!izbran.ok) throw new Error(`izziv: ${izbran.napaka}`);
         const iz = izbran.vrednost;
         // Isti nonce brez stale=true po poslani avtorizaciji pomeni napacno ime ali geslo: ne ponavljamo v nedogled.
-        if (this.izziv && nonceZadnji === iz.nonce && !iz.stale) {
+        if (this.izziv && !iz.stale && (izzivIzTegaPoskusa || nonceZadnji === iz.nonce)) {
           this.izziv = null;
           throw new Error("prijava zavrnjena (ime ali geslo)");
         }
         this.izziv = { glava: o.status === 401 ? "authorization" : "proxy-authorization", izziv: iz, nc: 0 };
         nonceZadnji = iz.nonce;
+        izzivIzTegaPoskusa = true;
         continue;
       }
       if (o.status === 423) {
@@ -453,7 +466,7 @@ export class SipOdjemalec extends EventEmitter<SipOdjemalecDogodki> {
 
   private dovoljenVir(r: RemoteInfo): boolean {
     const naslov = normalizirajNaslov(r.address);
-    const seznam = this.#k.dovoljeniViri ?? [this.registrarIp];
+    const seznam = this.#k.dovoljeniViri ?? this.registrarNaslovi;
     return seznam.some((v) => v === naslov || v === `${naslov}:${r.port}` || v === `[${naslov}]:${r.port}`);
   }
 

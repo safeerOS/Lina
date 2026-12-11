@@ -308,7 +308,8 @@ export async function zazeniVLini(
       [IME_STREZNIKA_VPRASANJ]: {
         command: m.node ?? process.execPath,
         args: ["--no-warnings", pomocnik],
-        env: { LINA_VPRASANJA_VTICNICA: vticnica, LINA_VPRASANJA_ZETON: zeton },
+        // V-6: v namescenem paketu je execPath Electron; brez tega bi Claude Code zagnal drugo okno namesto pomocnika MCP.
+        env: { LINA_VPRASANJA_VTICNICA: vticnica, LINA_VPRASANJA_ZETON: zeton, ELECTRON_RUN_AS_NODE: "1" },
       },
     },
   }), { mode: 0o600, flag: "wx" });

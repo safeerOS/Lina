@@ -23,12 +23,22 @@ export function ZapiskiPanel({ onError, naKlic }: { onError: (message: string) =
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const naslovRef = useRef<HTMLHeadingElement | null>(null);
+  // Stevec zahtevkov: pocasnejsi odgovor starejsega zapiska ne povozi novejsega. Sprozevalec vrne fokus ob zaprtju.
+  const zahtevaRef = useRef(0);
+  const sprozevalecRef = useRef<HTMLElement | null>(null);
+  function zapriZapisek() {
+    zahtevaRef.current += 1;
+    setOdprt(null);
+    setPosnetek(null);
+    sprozevalecRef.current?.focus();
+  }
   async function naloziSeznam() {
     try {
       const vsi = await seznamZapiskovFn();
       setSeznam(vsi);
       setIzbrani((prej) => prej.filter((id) => vsi.some((z) => z.id === id)));
     } catch (cause) {
+      setSeznam((prej) => prej ?? []);
       onError(fault(cause));
     }
   }
@@ -44,10 +54,15 @@ export function ZapiskiPanel({ onError, naKlic }: { onError: (message: string) =
   async function odpri(id: string) {
     onError("");
     setPosnetek(null);
+    const moja = ++zahtevaRef.current;
+    if (document.activeElement instanceof HTMLElement) sprozevalecRef.current = document.activeElement;
     try {
-      setOdprt(await preberiZapisekFn({ data: { id } }));
+      const vsebina = await preberiZapisekFn({ data: { id } });
+      if (moja !== zahtevaRef.current) return;
+      setOdprt(vsebina);
       if (seznam?.find((z) => z.id === id)?.posnetek) {
         const p = await preberiPosnetekFn({ data: { id } });
+        if (moja !== zahtevaRef.current) return;
         setPosnetek({ url: p.ok ? p.url : "", razlog: p.ok ? "" : p.razlog });
       }
     } catch (cause) {
@@ -203,17 +218,14 @@ export function ZapiskiPanel({ onError, naKlic }: { onError: (message: string) =
         ) : null}
       </div>
       {odprt ? (
-        <article className="min-w-0 rounded-2xl bg-[var(--color-sheet)] p-5" aria-labelledby="zapisek-naslov">
+        <article className="min-w-0 rounded-2xl bg-[var(--color-sheet)] p-5" aria-labelledby="zapisek-naslov" onKeyDown={(e) => e.key === "Escape" && zapriZapisek()}>
           <div className="flex items-start justify-between gap-3">
             <h2 id="zapisek-naslov" ref={naslovRef} tabIndex={-1} className="display text-2xl break-words outline-none">
               {odprt.naslov}
             </h2>
             <button
               type="button"
-              onClick={() => {
-                setOdprt(null);
-                setPosnetek(null);
-              }}
+              onClick={zapriZapisek}
               className={`${GUMB_OBROBA} shrink-0 ${FOKUS}`}
             >
               {t("zapiskiZapri")}

@@ -137,14 +137,14 @@ function DodajVir({ z, klici, zaposlen, onDejanje, onDatoteka }: { z: Zvezek; kl
             if (f) onDatoteka(f);
           }} />
       </label>
-      <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => (e.preventDefault(), onDejanje({ dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "splet", naslov } }))}>
+      <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => (e.preventDefault(), onDejanje({ dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "splet", naslov } }), setNaslov(""))}>
         <label className="flex items-center gap-2">
           {tZ("dodajSplet")}
           <input className={POLJE} type="url" value={naslov} onChange={(e) => setNaslov(e.target.value)} />
         </label>
         <button type="submit" className="lina-gumb-majhen" disabled={zaposlen || !naslov.trim()}>{tZ("dodaj")}</button>
       </form>
-      <form className="flex flex-col gap-1" onSubmit={(e) => (e.preventDefault(), onDejanje({ dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "besedilo", ime, besedilo } }))}>
+      <form className="flex flex-col gap-1" onSubmit={(e) => (e.preventDefault(), onDejanje({ dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "besedilo", ime, besedilo } }), setIme(""), setBesedilo(""))}>
         <span className="font-semibold">{tZ("dodajZapisek")}</span>
         <label className="flex items-center gap-2">
           {tZ("imeZapiska")}
@@ -156,7 +156,7 @@ function DodajVir({ z, klici, zaposlen, onDejanje, onDatoteka }: { z: Zvezek; kl
         </label>
         <button type="submit" className="lina-gumb-majhen self-start" disabled={zaposlen || !ime.trim() || !besedilo.trim()}>{tZ("dodaj")}</button>
       </form>
-      <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => (e.preventDefault(), onDejanje({ dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "klic", klic } }))}>
+      <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => (e.preventDefault(), onDejanje({ dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "klic", klic } }), setKlic(""))}>
         <label className="flex items-center gap-2">
           {tZ("dodajKlic")}
           <select className={POLJE} value={klic} onChange={(e) => setKlic(e.target.value)}>
@@ -245,7 +245,7 @@ export function ZvezkiPogled(p: Props) {
           ) : (
             <p className="text-sm">{tZ("brezVirov")}</p>
           )}
-          <DodajVir z={z} klici={p.klici ?? []} zaposlen={p.zaposlen} onDejanje={p.onDejanje} onDatoteka={p.onDatoteka} />
+          <DodajVir key={z.id} z={z} klici={p.klici ?? []} zaposlen={p.zaposlen} onDejanje={p.onDejanje} onDatoteka={p.onDatoteka} />
           <button
             type="button"
             className="lina-gumb-majhen self-start"

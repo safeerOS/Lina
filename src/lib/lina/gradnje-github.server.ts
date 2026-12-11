@@ -63,7 +63,7 @@ import type { IzidZagona } from "./posodobitev.server.ts";
 import { kljucObsega, nizDovoljenja } from "./dovoljenja-podobne.ts";
 import { najdiDovoljenje, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { preveriPodpisNaprave } from "./kanal-claude.ts";
-import { sistemskoOkoljeWindows, type Platforma } from "./platforma.server.ts";
+import { koncnicaIzvedljive, sistemskoOkoljeWindows, type Platforma } from "./platforma.server.ts";
 import { resolveDataDir, zamenjajDatoteko, zasedenoIme } from "./store.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
 
@@ -195,13 +195,15 @@ function razlicicaNavzdol(a: string, b: string): number {
  * Absolutna pot programa: PATH, nato znana mesta (namescena Lina ima ozek PATH): gh v ~/.local/bin, /usr/local/bin, /usr/bin,
  * /snap/bin; apksigner v build-tools SDK (ANDROID_HOME, ANDROID_SDK_ROOT, ~/Android/Sdk, ~/.android-sdk), najvisja razlicica.
  */
-export function najdiProgram(ime: string, dom = homedir(), okolje: NodeJS.ProcessEnv = process.env): string | null {
+export function najdiProgram(ime: string, dom = homedir(), okolje: NodeJS.ProcessEnv = process.env, platforma?: Platforma): string | null {
   if (!["gh", "apksigner", "xdg-user-dir", "xdg-open"].includes(ime)) return null;
-  for (const m of (okolje.PATH ?? "").split(path.delimiter)) if (m && path.isAbsolute(m) && izvedljiva(path.join(m, ime))) return path.join(m, ime);
+  // G-3: gh na Windows je gh.exe; apksigner je tam .bat (potrebuje lupino), zato ostane brez koncnice (shortcut: Windows apksigner ni podprt).
+  const datoteka = ime === "gh" ? `gh${koncnicaIzvedljive(platforma)}` : ime;
+  for (const m of (okolje.PATH ?? "").split(path.delimiter)) if (m && path.isAbsolute(m) && izvedljiva(path.join(m, datoteka))) return path.join(m, datoteka);
   const mesta =
     ime === "gh" ? [path.join(dom, ".local", "bin"), "/usr/local/bin", "/usr/bin", "/snap/bin"]
       : ime === "apksigner" ? [] : ["/usr/bin"];
-  for (const m of mesta) if (izvedljiva(path.join(m, ime))) return path.join(m, ime);
+  for (const m of mesta) if (izvedljiva(path.join(m, datoteka))) return path.join(m, datoteka);
   if (ime !== "apksigner") return null;
   for (const sdk of [okolje.ANDROID_HOME, okolje.ANDROID_SDK_ROOT, path.join(dom, "Android", "Sdk"), path.join(dom, ".android-sdk")]) {
     if (!sdk || !path.isAbsolute(sdk)) continue;
