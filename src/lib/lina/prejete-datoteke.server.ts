@@ -1,0 +1,47 @@
+/**
+ * Priponke s telefona na racunalnik (E0f b, lastnik 12. 12. 2026: »poslji nalogo, da prebere ta pdf«): naloga za racunalnik je bila
+ * samo besedilo (4000 znakov), datoteka se ni prenesla. Tu je SHRANJEVANJE prejete datoteke v mapo prejetih; podpis in sprejem telesa
+ * je v asistent-streznik.server.ts (vzorec fotografije kontrole tiska). Samo PDF, TXT, MD (vsebina se preveri); ime iz zahteve nikoli
+ * ne postane pot (samo varno ime znotraj mape); datoteka dobi 0600, mapa 0700.
+ */
+import { mkdir, readdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { randomBytes } from "node:crypto";
+
+export const MAPA_PREJETIH_DATOTEK = "prejete-datoteke";
+export const NAJVEC_BAJTOV_DATOTEKE = 20 * 1024 * 1024;
+export const NAJVEC_PREJETIH_DATOTEK = 50;
+const PRIPONE = ["pdf", "txt", "md"] as const;
+export type Razlog = "pripona" | "vsebina" | "prevelika" | "polno" | "prazna";
+
+/** Varno ime: samo osnova poti, znaki [A-Za-z0-9._-], do 80 znakov; pripona mora biti na seznamu; sicer null. */
+export function varnoIme(ime: unknown): { ime: string; pripona: (typeof PRIPONE)[number] } | null {
+  if (typeof ime !== "string") return null;
+  const osnova = ime.split(/[\\/]/).pop() ?? "";
+  const pika = osnova.lastIndexOf(".");
+  if (pika <= 0) return null;
+  const pripona = osnova.slice(pika + 1).toLowerCase();
+  if (!(PRIPONE as readonly string[]).includes(pripona)) return null;
+  const telo = osnova.slice(0, pika).normalize("NFD").replace(/\p{M}+/gu, "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._-]+/, "").slice(0, 60) || "datoteka";
+  return { ime: `${telo}.${pripona}`, pripona: pripona as (typeof PRIPONE)[number] };
+}
+
+function jeBesedilo(b: Buffer): boolean {
+  if (b.includes(0)) return false;
+  try { new TextDecoder("utf-8", { fatal: true }).decode(b); return true; } catch { return false; }
+}
+
+export async function shraniPrejetoDatoteko(root: string, ime: unknown, b: Buffer): Promise<{ ok: true; pot: string; ime: string } | { ok: false; razlog: Razlog }> {
+  const v = varnoIme(ime);
+  if (!v) return { ok: false, razlog: "pripona" };
+  if (b.length === 0) return { ok: false, razlog: "prazna" };
+  if (b.length > NAJVEC_BAJTOV_DATOTEKE) return { ok: false, razlog: "prevelika" };
+  if (v.pripona === "pdf" ? b.subarray(0, 5).toString("latin1") !== "%PDF-" : !jeBesedilo(b)) return { ok: false, razlog: "vsebina" };
+  const mapa = path.join(root, MAPA_PREJETIH_DATOTEK);
+  await mkdir(mapa, { recursive: true, mode: 0o700 });
+  if ((await readdir(mapa)).length >= NAJVEC_PREJETIH_DATOTEK) return { ok: false, razlog: "polno" };
+  const koncno = `${Date.now().toString(36)}-${randomBytes(3).toString("hex")}-${v.ime}`;
+  const pot = path.join(mapa, koncno);
+  await writeFile(pot, b, { flag: "wx", mode: 0o600 });
+  return { ok: true, pot, ime: koncno };
+}
