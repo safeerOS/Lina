@@ -13,6 +13,7 @@ import { requireOwner } from "./auth.server.ts";
 import { samoMojeNaprave } from "./moje-naprave.server.ts";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 import { jeLinux } from "./platforma.server.ts";
+import { pregledOdhodnega } from "./varovala-agentov.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 
 export const IME_ORODJA_SVETOVALCA = "vprasaj_svetovalca";
@@ -20,6 +21,8 @@ export const SVETOVALCI = ["claude", "agy", "grok"] as const;
 export type Svetovalec = (typeof SVETOVALCI)[number];
 const ZASTAVICA = "svetovalec-narocnina";
 const NASTAVITEV = "svetovalec.json";
+/** Enak dovoljeni seznam kot pri nalogah (claude-naloge.server.ts, DOVOLJENO_OKOLJE); modula ne uvazamo, ker ga pot klica ne sme (claude-naloge.test.ts). */
+const DOVOLJENO_OKOLJE = /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|LC_[A-Z]+|TERM|COLORTERM|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_[A-Z_]+|DBUS_SESSION_BUS_ADDRESS|TMPDIR|TZ|SYSTEMROOT|COMSPEC|PATHEXT|USERPROFILE|APPDATA|LOCALAPPDATA|TEMP|TMP)$/i;
 const NAJVEC_VPRASANJE = 4000;
 const NAJVEC_NASVET = 12_000;
 export const NAJVEC_VPRASANJ_NA_NALOGO = 5;
@@ -98,8 +101,9 @@ export async function svetovalecLastnik(token: string | null, nov?: { agenti?: u
 
 /** En klic enega agenta v prazni mapi; ključi API iz okolja ne smejo preglasiti prijave programa (in iti v račun po porabi). */
 async function klic(kdo: Svetovalec, vprasanje: string, zagon: Zagon): Promise<string> {
-  const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1" };
-  for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "XAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"]) delete env[k];
+  // dovoljeni seznam (kot pri nalogah): zunanji program ne dobi ključev ponudnikov, žetonov Twilio/GitHub ali SSH_AUTH_SOCK
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => DOVOLJENO_OKOLJE.test(k)));
+  env.CLAUDE_CODE_DISABLE_FILE_MENTIONS = "1";
   const cwd = await mkdtemp(path.join(tmpdir(), "lina-svetovalec-"));
   try {
     const [ukaz, args] = (await ukazAgenta(kdo, `Odgovori kot svetovalec, kratko in konkretno, brez uporabe orodij.\n\n${vprasanje}`, cwd))!;
@@ -125,6 +129,8 @@ export async function vprasajSvetovalca(vprasanje: string, dir?: string, zagon: 
   if (await samoMojeNaprave(root).catch(() => true)) return { ok: false, napaka: "Vklopljeno je »Samo moje naprave«: vprašanje ne gre v oblak." };
   const v = vprasanje.trim().slice(0, NAJVEC_VPRASANJE);
   if (!v) return { ok: false, napaka: "Prazno vprašanje." };
+  // vprašanje piše model in lahko vsebuje skrivnost iz prebrane datoteke: z njo ne gre v oblak
+  if (pregledOdhodnega(v).zadetki.length) return { ok: false, napaka: "Vprašanje vsebuje skrivnost, zato ne gre v oblak." };
   const prvi = await Promise.all(izbrani.map((kdo) => klic(kdo, v, zagon).then((nasvet) => ({ kdo, nasvet }), () => null)));
   const odgovori = prvi.filter((x) => x !== null);
   let izid: { ok: true; nasvet: string; kdo: string } | { ok: false; napaka: string } = { ok: false, napaka: "svetovalec ni odgovoril" };

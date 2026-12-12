@@ -22,7 +22,7 @@ import {
   ukazOrkestratorjaFn,
   ukazRutinFn,
 } from "@/lib/lina/functions.ts";
-import { t2 } from "./besedila.ts";
+import { t2, type Beseda2 } from "./besedila.ts";
 import type { JavnaNaloga, JavnaZdruzitev, JavnoStanjeNalog, StanjeAgenta } from "@/lib/lina/claude-naloge.server.ts";
 import { OZNAKA_NACRTA, type AgentId, type RazlogNaloge, type StanjeNaloge } from "@/lib/lina/claude-naloge.ts";
 import type { StanjeOrkestratorja } from "@/lib/lina/orkestrator.server.ts";
@@ -1920,7 +1920,7 @@ export function SlackKartica() {
       {napakaNalaganja ? (
         <div className="mt-3 flex items-center gap-2">
           <p className="text-sm text-[var(--color-signal)]">{t2("slkNapaka")}</p>
-          <button type="button" className="lina-gumb-majhen" onClick={osveziStanje}>Poskusi znova</button>
+          <button type="button" className="lina-gumb-majhen" onClick={osveziStanje}>{t2("poskusiZnova")}</button>
         </div>
       ) : stanje?.povezan ? (
         <div className="mt-3 flex flex-col gap-2">
@@ -1946,11 +1946,11 @@ export function SlackKartica() {
 }
 
 const JEZIKI_KODE = ["TypeScript", "JavaScript", "Python", "SQL", "Bash", "CSS / Tailwind", "C++"] as const;
-const AKCIJE_KODE: ReadonlyArray<{ id: string; oznaka: string; navodilo: string }> = [
-  { id: "debug", oznaka: "Najdi napako", navodilo: "Najdi vzrok napake v tej kodi, kratko razloži vzrok in predlagaj popravljeno kodo." },
-  { id: "refactor", oznaka: "Refaktoriraj", navodilo: "Poenostavi in refaktoriraj to kodo za boljšo berljivost in vzdrževanje brez spremembe delovanja." },
-  { id: "explain", oznaka: "Razloži", navodilo: "Jasno in jedrnato razloži, kaj počne ta koda in na katere robne primere je treba paziti." },
-  { id: "tests", oznaka: "Napiši teste", navodilo: "Napiši enotske preizkuse za to kodo (vključno z robnimi primeri)." },
+const AKCIJE_KODE: ReadonlyArray<{ id: string; oznaka: Beseda2; navodilo: string }> = [
+  { id: "debug", oznaka: "analizaAkcijaDebug", navodilo: "Najdi vzrok napake v tej kodi, kratko razloži vzrok in predlagaj popravljeno kodo." },
+  { id: "refactor", oznaka: "analizaAkcijaRefaktor", navodilo: "Poenostavi in refaktoriraj to kodo za boljšo berljivost in vzdrževanje brez spremembe delovanja." },
+  { id: "explain", oznaka: "analizaAkcijaRazlozi", navodilo: "Jasno in jedrnato razloži, kaj počne ta koda in na katere robne primere je treba paziti." },
+  { id: "tests", oznaka: "analizaAkcijaTesti", navodilo: "Napiši enotske preizkuse za to kodo (vključno z robnimi primeri)." },
 ];
 
 /** Hitra analiza kode (po vzoru Taje): prilepi odsek kode in napako ter z enim klikom sproži orkestrator. */
@@ -1988,13 +1988,13 @@ export function HitraAnalizaKodeKartica({ onZazeni }: { onZazeni: (cilj: string)
   return (
     <details className="lina-kartica min-w-0">
       <summary className="cursor-pointer list-none font-medium text-[var(--color-ink)]">
-        <span className="inline-flex items-center gap-2"><Ikona ime="racunalnik" /> Hitra analiza kode</span>
+        <span className="inline-flex items-center gap-2"><Ikona ime="racunalnik" /> {t2("analizaKodeNaslov")}</span>
         <span className="ml-2 text-xs font-normal text-[var(--color-moss)]">{t2("analizaKodePodnaslov")}</span>
       </summary>
       <form onSubmit={(e) => void poslji(e)} className="mt-3 flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <select
-            aria-label="Programski jezik"
+            aria-label={t2("analizaKodeJezik")}
             value={jezik}
             onChange={(e) => setJezik(e.target.value)}
             className="rounded-lg border border-[var(--color-rule)] bg-transparent px-2.5 py-1.5 text-xs"
@@ -2011,7 +2011,7 @@ export function HitraAnalizaKodeKartica({ onZazeni }: { onZazeni: (cilj: string)
                   ? "rounded-full bg-[var(--color-signal)] px-3 py-1 text-xs font-medium text-[var(--color-on-ink)]"
                   : "lina-gumb-majhen text-xs"}
               >
-                {a.oznaka}
+                {t2(a.oznaka)}
               </button>
             ))}
           </div>
@@ -2020,7 +2020,7 @@ export function HitraAnalizaKodeKartica({ onZazeni }: { onZazeni: (cilj: string)
           value={koda}
           onChange={(e) => setKoda(e.target.value)}
           rows={5}
-          placeholder="Prilepi odsek kode..."
+          placeholder={t2("analizaKodeOdsek")}
           className={`${POLJE} font-mono text-xs`}
         />
         <input
@@ -2035,7 +2035,7 @@ export function HitraAnalizaKodeKartica({ onZazeni }: { onZazeni: (cilj: string)
             disabled={zaposlen || (!koda.trim() && !napakaBesedilo.trim())}
             className="rounded-full bg-[var(--color-signal)] px-4 py-1.5 text-sm font-medium text-[var(--color-on-ink)] disabled:opacity-50"
           >
-            {zaposlen ? "Zaganjam..." : "Analiziraj kodo"}
+            {zaposlen ? t2("analizaKodeZaganjam") : t2("analizaKodeGumb")}
           </button>
           {sporocilo ? <span className="text-xs text-[var(--color-moss)]" role="status">{sporocilo}</span> : null}
         </div>

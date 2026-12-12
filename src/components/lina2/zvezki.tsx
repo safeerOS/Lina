@@ -245,7 +245,7 @@ export function ZvezkiPogled(p: Props) {
           ) : (
             <p className="text-sm">{tZ("brezVirov")}</p>
           )}
-          <DodajVir z={z} klici={p.klici ?? []} zaposlen={p.zaposlen} onDejanje={p.onDejanje} onDatoteka={p.onDatoteka} />
+          <DodajVir key={z.id} z={z} klici={p.klici ?? []} zaposlen={p.zaposlen} onDejanje={p.onDejanje} onDatoteka={p.onDatoteka} />
           <button
             type="button"
             className="lina-gumb-majhen self-start"

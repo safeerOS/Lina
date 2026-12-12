@@ -47,13 +47,19 @@ export type LokalnaZahteva = SetupOrigin & {
   fetchSite?: string | null;
 };
 
-function imeGostitelja(vrednost: string): string {
+/** Strog `host[:port]`: brez uporabniskih podatkov, poti, poizvedbe in presledkov. Vrne URL z imenom in vrati ali null. */
+function razclenGostitelja(vrednost: string, shema = "http:"): URL | null {
+  if (!/^(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(:\d{1,5})?$/i.test(vrednost)) return null;
   try {
-    const ime = new URL(`http://${vrednost}`).hostname.toLowerCase();
-    return ime.startsWith("[") ? ime.slice(1, -1) : ime;
+    return new URL(`${shema}//${vrednost}`);
   } catch {
-    return "";
+    return null;
   }
+}
+
+function lokalnoIme(u: URL): boolean {
+  const ime = u.hostname.toLowerCase();
+  return LOKALNA_IMENA.has(ime.startsWith("[") ? ime.slice(1, -1) : ime);
 }
 
 const LOKALNA_IMENA = new Set(["localhost", "127.0.0.1", "::1"]);
@@ -66,8 +72,21 @@ export function jeLokalnaZahteva(zahteva: LokalnaZahteva): boolean {
   if (zahteva.forwardedFor != null || zahteva.forwarded != null) return false;
   const naslov = normalizeAddress(zahteva.address);
   if (naslov !== "127.0.0.1" && naslov !== "::1") return false;
-  if (!zahteva.host || !LOKALNA_IMENA.has(imeGostitelja(zahteva.host))) return false;
-  if (zahteva.origin != null && !LOKALNA_IMENA.has(imeGostitelja(zahteva.origin.replace(/^[a-z]+:\/\//i, "")))) return false;
+  const gostitelj = zahteva.host ? razclenGostitelja(zahteva.host) : null;
+  if (!gostitelj || !lokalnoIme(gostitelj)) return false;
+  if (zahteva.origin != null) {
+    // obramba v globino: shema http(s), brez uporabnika/poti/poizvedbe, isti host:port kot v glavi Host
+    let o: URL;
+    try {
+      o = new URL(zahteva.origin);
+    } catch {
+      return false;
+    }
+    if (o.protocol !== "http:" && o.protocol !== "https:") return false;
+    if (o.username || o.password || o.search || o.hash || o.pathname !== "/") return false;
+    const h = razclenGostitelja(zahteva.host!, o.protocol);
+    if (!lokalnoIme(o) || !h || o.host.toLowerCase() !== h.host.toLowerCase()) return false;
+  }
   if (zahteva.fetchSite != null && zahteva.fetchSite !== "same-origin" && zahteva.fetchSite !== "none") return false;
   return true;
 }

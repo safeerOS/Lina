@@ -11,7 +11,7 @@ const datoteke = readdirSync(join(koren, mapa)).filter((ime) => ime.endsWith(".t
 const izid = spawnSync(process.execPath, ["--experimental-strip-types", "--test", "--test-concurrency=1", "--test-timeout=120000", ...datoteke], {
   cwd: koren,
   stdio: "inherit",
-  env: { ...process.env, LINA_PODROBNI_POTEK: "1" },
+  env: { ...process.env, TZ: "Europe/Ljubljana", LINA_PODROBNI_POTEK: "1" },
 });
 // Izhod v dnevnik (CI 24. 11. 2026: koda 1 ob »fail 0« - vzrok mora biti viden): status, signal, napaka zagona.
 console.error(`[test.mjs] status=${izid.status} signal=${izid.signal} napaka=${izid.error?.message ?? "-"}`);

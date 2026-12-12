@@ -539,7 +539,8 @@ async function kopirajGradnjo(root: string, deb: string): Promise<string | null>
     return null;
   }
   try {
-    if (!(await vir.stat()).isFile()) return null;
+    const st = await vir.stat();
+    if (!st.isFile() || st.size > NAJVEC_PAKETA) return null;
     await rm(zacasna, { force: true });
     const cilj = await open(zacasna, "wx", 0o600);
     try {
@@ -547,7 +548,9 @@ async function kopirajGradnjo(root: string, deb: string): Promise<string | null>
       for (let mesto = 0; ;) {
         const { bytesRead } = await vir.read(kos, 0, kos.length, mesto);
         if (bytesRead === 0) break;
-        await cilj.write(kos, 0, bytesRead);
+        if (mesto + bytesRead > NAJVEC_PAKETA) return null;
+        // delni zapis: write lahko zapise manj od zahtevanega
+        for (let z = 0; z < bytesRead;) z += (await cilj.write(kos, z, bytesRead - z)).bytesWritten;
         mesto += bytesRead;
       }
     } finally {

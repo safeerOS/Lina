@@ -1,3 +1,4 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 import { useEffect, useState } from "react";
 import { t } from "@/lib/lina/besedila.ts";
 import { preberiSipFn, shraniSipFn, pozabiSipFn, stanjeSipFn } from "@/lib/lina/functions.ts";
@@ -9,7 +10,7 @@ const SIP_PREDLOGE: ReadonlyArray<{ id: string; ime: string; registrar: string; 
   { id: "telekom", ime: "Telekom Slovenije", registrar: "sip.telekom.si", domena: "sip.telekom.si", vrata: 5060 },
   { id: "a1", ime: "A1 Slovenija", registrar: "sip.a1.si", domena: "sip.a1.si", vrata: 5060 },
   { id: "t2", ime: "T-2", registrar: "sip.t-2.net", domena: "sip.t-2.net", vrata: 5060 },
-  { id: "fritz", ime: "Fritz!Box (domači)", registrar: "fritz.box", domena: "fritz.box", vrata: 5060 },
+  { id: "fritz", ime: "Fritz!Box", registrar: "fritz.box", domena: "fritz.box", vrata: 5060 },
 ];
 
 export function SipNastavitve({ onError }: { onError: (message: string) => void }) {
@@ -55,8 +56,8 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
     }
     if (nastavljen) {
       void osvezi();
-      const int = setInterval(() => void osvezi(), 3000);
-      return () => { ziv = false; clearInterval(int); };
+      const ustavi = intervalVidno(() => void osvezi(), 3000);
+      return () => { ziv = false; ustavi(); };
     }
     return () => { ziv = false; };
   }, [nastavljen]);
@@ -159,9 +160,9 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
         </div>
       </div>
 
-      {/* Hitra izbira operaterja — izpolni strežnik, domeno in vrata samodejno */}
+      {/* Hitra izbira ponudnika: izpolni streznik, domeno in vrata samodejno */}
       <div className="mb-4">
-        <p className="mb-2 text-xs font-medium text-[var(--color-moss)]">Hitra izbira operaterja</p>
+        <p className="mb-2 text-xs font-medium text-[var(--color-moss)]">{t2("sipHitraIzbira")}</p>
         <div className="flex flex-wrap gap-2">
           {SIP_PREDLOGE.map((p) => (
             <button
@@ -187,7 +188,7 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
           <input
             id="sip-registrar"
             value={registrar}
-            placeholder="npr. sip.telekom.si ali fritz.box"
+            placeholder={t2("sipStreznikPrimer")}
             onChange={(e) => setRegistrar(e.target.value)}
             className={POLJE}
             autoComplete="off"
@@ -199,7 +200,7 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
           <input
             id="sip-uporabnik"
             value={uporabnik}
-            placeholder="npr. 012345678 ali 620"
+            placeholder={t2("sipUporabnikPrimer")}
             onChange={(e) => setUporabnik(e.target.value)}
             className={POLJE}
             autoComplete="off"
@@ -211,7 +212,7 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
             id="sip-geslo"
             type="password"
             value={geslo}
-            placeholder={imaGeslo ? t("sipShranjeno") : "SIP geslo operaterja"}
+            placeholder={imaGeslo ? t("sipShranjeno") : t2("sipGesloPrimer")}
             onChange={(e) => setGeslo(e.target.value)}
             className={POLJE}
             autoComplete="new-password"
@@ -222,7 +223,7 @@ export function SipNastavitve({ onError }: { onError: (message: string) => void 
       {/* Napredna tehnična polja so skrita, da uporabnika ne obremenjujejo */}
       <details className="mt-4 rounded-xl border border-[var(--color-rule)] px-4 py-3">
         <summary className="cursor-pointer text-sm font-medium text-[var(--color-moss)]">
-          Napredne nastavitve SIP (vrata, domena, avtentikacija)
+          {t2("sipNapredno")}
         </summary>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <label className={OZNAKA_POLJA} htmlFor="sip-domena">

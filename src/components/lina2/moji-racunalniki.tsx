@@ -529,7 +529,7 @@ export function MojiRacunalnikiKartica() {
               value={novOdtis}
               onChange={(e) => setNovOdtis(e.target.value)}
               className={POLJE}
-              placeholder="e.g. 1a2b3c4d..."
+              placeholder={t2("moriId")}
             />
           </label>
 
@@ -540,7 +540,7 @@ export function MojiRacunalnikiKartica() {
               value={novReleId}
               onChange={(e) => setNovReleId(e.target.value)}
               className={POLJE}
-              placeholder="Safeer Global Link ID"
+              placeholder={t2("moriGlobalId")}
             />
           </label>
 

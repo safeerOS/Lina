@@ -110,6 +110,19 @@ export const NAVODILO_ASISTENTA =
   "Ne izmišljaj podatkov o lastniku ali njegovem podjetju." +
   NAVODILO_NOVIC;
 
+/**
+ * Napaka prehoda ponudnika (502/503/504) kot samostojna koda v sporocilu; napake kljuca, dobroimetja, omejitve in prijave ostanejo
+ * z izvirnim sporocilom (stevilka v njem je lahko status ali ID, ne napaka prehoda). null = ni prepisa.
+ */
+export function prepisiNapakoPrehoda(sporocilo: string, vzrok?: string): string | null {
+  if (vzrok === "kljuc" || vzrok === "dobroimetje" || vzrok === "omejitev" || vzrok === "prijava") return null;
+  const koda = /\b(50[234])\b/.exec(sporocilo)?.[1];
+  if (koda === "502") return "Ponudnik modela je začasno nedosegljiv (502 - napaka oddaljenega prehoda). Poskusite znova čez trenutek ali izberite drug model v Nastavitve → Možgani.";
+  if (koda === "503") return "Ponudnik modela je začasno preobremenjen (503). Poskusite znova čez trenutek.";
+  if (koda === "504") return "Ponudnik modela ni pravočasno odgovoril (504). Poskusite znova.";
+  return null;
+}
+
 export function navodiloJezika(jezik: "sl" | "en"): string {
   if (jezik === "en") {
     return "Speak naturally, not robotic, short and clear (max four sentences). Always respond in English (the user's interface language); message drafts are written in English too - the subject and the whole body, even for a recipient with a Slovene name - unless the recipient's language is explicitly recorded (then use the recipient's language) or the user asks otherwise. Examples in the Slovene rules are for meaning only: write them in English. Price reply to a customer when the user gave you no price: for example \"Thank you for your inquiry. We will prepare the exact price and any discount in a quote; please let us know …\". Keep all technical code, file paths, and tags strictly intact. Never claim to be checking a device or doing anything right now (not \"I'm checking ...\", \"I'll check ... right away\", \"Let me check ...\"): you have no tool for that here; say for example \"I can't see the device status from here; you can check it in …\". ";
@@ -848,7 +861,7 @@ export async function pomagajZSlovenskimModelom(
       return hideSecret(rez.text, slovenski.key).replace(/^Lina:\s*/i, "").trim();
     }
   } catch (e) {
-    console.error("LINA POMAGAJ Z SLOVENSKIM MODELOM NAPAKA:", e);
+    console.error("LINA POMAGAJ Z SLOVENSKIM MODELOM NAPAKA:", e instanceof Error ? `${e.name}: ${e.message.slice(0, 200)}` : "napaka");
   }
   return null;
 }
@@ -1281,13 +1294,9 @@ export async function asistentPogovor(
     // NALOGA-85: dnevna meja porabe - Lina vprasa (gumb »Da, nadaljuj danes«), besedilo se ne prepise v napako ponudnika
     if ("vzrok" in rezultat && rezultat.vzrok === "meja-porabe") return { ok: false, sporocilo: jezik === "en" ? SPOROCILO_DNEVNA_MEJA_EN : rezultat.sporocilo, zgodovina, mejaPorabe: true };
     let sporocilo = rezultat.sporocilo;
-    if (sporocilo.includes("502")) {
-      sporocilo = "Ponudnik modela je začasno nedosegljiv (502 - napaka oddaljenega prehoda). Poskusite znova čez trenutek ali izberite drug model v Nastavitve → Možgani.";
-    } else if (sporocilo.includes("503")) {
-      sporocilo = "Ponudnik modela je začasno preobremenjen (503). Poskusite znova čez trenutek.";
-    } else if (sporocilo.includes("504")) {
-      sporocilo = "Ponudnik modela ni pravočasno odgovoril (504). Poskusite znova.";
-    } else if (!izbira && /aborted due to timeout|timed? ?out|ni odgovoril pravočasno/i.test(sporocilo)) {
+    const prepisano = prepisiNapakoPrehoda(sporocilo, (rezultat as { vzrok?: string }).vzrok);
+    if (prepisano) sporocilo = prepisano;
+    if (!prepisano && !izbira && /aborted due to timeout|timed? ?out|ni odgovoril pravočasno/i.test(sporocilo)) {
       // naloga 69 (N54-4): izrecen rok namesto surovega »The operation was aborted due to timeout«
       const rok = Math.round((brain.provider === "omniroute" ? 12_000 : rokPogovora(brain.provider, brain.model) ?? 25_000) / 1000);
       sporocilo = `Model ${brain.model} ni odgovoril v ${rok} s. Poskusite znova ali v Nastavitve → Možgani izberite hitrejši model (ali vklopite samodejno izbiro možganov, ki preklopi na nadomestni model).`;
@@ -1611,13 +1620,8 @@ async function pogovorSPriponkami(
     // NALOGA-85: dnevna meja porabe - Lina vprasa (gumb »Da, nadaljuj danes«), besedilo se ne prepise v napako ponudnika
     if ("vzrok" in rezultat && rezultat.vzrok === "meja-porabe") return { ok: false, sporocilo: jezik === "en" ? SPOROCILO_DNEVNA_MEJA_EN : rezultat.sporocilo, zgodovina, mejaPorabe: true };
     let sporocilo = rezultat.sporocilo;
-    if (sporocilo.includes("502")) {
-      sporocilo = "Ponudnik modela je začasno nedosegljiv (502 - napaka oddaljenega prehoda). Poskusite znova čez trenutek ali izberite drug model v Nastavitve → Možgani.";
-    } else if (sporocilo.includes("503")) {
-      sporocilo = "Ponudnik modela je začasno preobremenjen (503). Poskusite znova čez trenutek.";
-    } else if (sporocilo.includes("504")) {
-      sporocilo = "Ponudnik modela ni pravočasno odgovoril (504). Poskusite znova.";
-    }
+    const prepisano = prepisiNapakoPrehoda(sporocilo, (rezultat as { vzrok?: string }).vzrok);
+    if (prepisano) sporocilo = prepisano;
     return { ok: false, sporocilo: `${sporocilo}${opombaRezerve}`, zgodovina };
   }
   let cistoPriponke = hideSecret(rezultat.text, izbira?.izbran.key ?? brain.key).replace(/^Lina:\s*/i, "").trim();

@@ -13,6 +13,7 @@ import {
   novKljucApi,
   PRIVZETA_VRATA_OPENLINE,
   sestaviOkoljeOpenLine,
+  zOsnovnimOkoljemWindows,
   ZbiralnikIzpisa,
   type DovoljeniKlici,
 } from "./openline-zagon-cista.ts";
@@ -420,7 +421,7 @@ export async function zagotoviOpenLine(
         varnoZabelezi(o.dnevnik, "openline:zagon");
         try {
           otrok = o.zazeni(o.izvrsljivo(), [zaganjalnik, vstopna], {
-            env: okolje,
+            env: zOsnovnimOkoljemWindows(okolje),
             cwd: koren,
             stdio: ["pipe", "pipe", "pipe"],
             shell: false,

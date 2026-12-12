@@ -24,6 +24,16 @@ test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi
     assert.equal((await stanjeSvetovalca(dir)).izbrani.join(), "claude");
     assert.deepEqual(await vprasajSvetovalca("Kako?", dir, zagon), { ok: true, nasvet: "nasvet", kdo: "claude" });
     assert.equal(klic!.env.ANTHROPIC_API_KEY, undefined);
+    // pregled 11. 12.: dovoljeni seznam, ne seznam prepovedanega; skrivnost v vprašanju ne gre v oblak
+    process.env.GITHUB_TOKEN = "ghp_izmisljen0123456789abcdef"; process.env.SSH_AUTH_SOCK = "/tmp/x"; process.env.TWILIO_AUTH_TOKEN = "t";
+    await vprasajSvetovalca("Kako?", dir, zagon);
+    for (const k of ["GITHUB_TOKEN", "SSH_AUTH_SOCK", "TWILIO_AUTH_TOKEN"]) assert.equal(klic!.env[k], undefined, k);
+    klic = null;
+    const r = await vprasajSvetovalca("Uporabi ključ ghp_abcdefghijklmnopqrstuvwxyz0123456789 za klic", dir, zagon);
+    assert.equal(r.ok, false);
+    assert.equal(klic, null);
+    delete process.env.GITHUB_TOKEN; delete process.env.SSH_AUTH_SOCK; delete process.env.TWILIO_AUTH_TOKEN;
+    await vprasajSvetovalca("Kako?", dir, zagon);
     assert.ok(klic!.args.includes("--strict-mcp-config") && klic!.args.includes("--safe-mode") && klic!.args.at(-2) === "--");
     // agy in grok: samo v peskovniku brez domače mape
     await writeFile(path.join(bin, "grok"), "", { mode: 0o755 });

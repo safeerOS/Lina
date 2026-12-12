@@ -1,3 +1,4 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 import { useEffect, useRef, useState } from "react";
 import { t } from "@/lib/lina/besedila.ts";
 import { idVSkupinah } from "@/lib/lina/id-naprave.ts";
@@ -222,11 +223,10 @@ export function PoveziTelefon({ onError }: { onError: (m: string) => void }) {
   // med cakanjem na telefon osvezi stanje (prijava telefona, seja Claude Code)
   useEffect(() => {
     if (!s?.vklop) return;
-    const i = setInterval(() => {
+    return intervalVidno(() => {
       setZdaj(Date.now());
       void stanjeAsistentaFn().then(setS).catch(() => undefined);
     }, 3000);
-    return () => clearInterval(i);
   }, [s?.vklop]);
 
   // naloga 16: vklopljeno, a ne tece -> en takojsen poskus zagona (streznik nato poskusa sam vsakih 30 s, zaslon se osvezuje)
@@ -333,8 +333,8 @@ export function PoveziTelefon({ onError }: { onError: (m: string) => void }) {
   return (
     <div className="mt-5 grid items-start gap-4 xl:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]">
       <div className="xl:order-2">{plosca}</div>
-    <section aria-labelledby="pt-naslov" className="grid gap-3 rounded-3xl bg-[var(--color-sheet)] p-5 xl:order-1">
-      <h3 id="pt-naslov" className="text-lg">{t("telNaslov")}</h3>
+    <section aria-labelledby="tel-naslov" className="grid gap-3 rounded-3xl bg-[var(--color-sheet)] p-5 xl:order-1">
+      <h3 id="tel-naslov" className="text-lg">{t("telNaslov")}</h3>
       <p className="text-sm text-[var(--color-moss)]">{t("telRazlaga")}</p>
       {/* naloga 33: na 127.0.0.1 telefon doma Line ne najde - en gumb z naslovom; klik je lastnikova odobritev omrezja (N1), nikoli samodejno */}
       {s.vklop && ZANKA.test(s.naslov) && s.predlogNaslova ? (

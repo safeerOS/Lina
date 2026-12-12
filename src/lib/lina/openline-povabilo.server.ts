@@ -113,8 +113,11 @@ function zahtevaOpenLine(n: { vrata: number; odtis: string; naslov: string }, za
         let izid = "";
         for (;;) {
           const i = ostanek.indexOf("\r\n");
-          const d = parseInt(ostanek.slice(0, i), 16);
-          if (!Number.isFinite(d) || d === 0) break;
+          // brez CRLF ali s kosom, daljsim od ostanka, odgovor ni veljavno razrezan (prej slice(0, -1) in tiho napacen JSON)
+          const hex = i < 0 ? "" : (ostanek.slice(0, i).split(";")[0] ?? "").trim();
+          const d = /^[0-9a-f]+$/i.test(hex) ? parseInt(hex, 16) : NaN;
+          if (!Number.isFinite(d) || d > ostanek.length - i - 2) { ne(new Error("Odgovor OpenLine ni veljavno razrezan.")); return; }
+          if (d === 0) break;
           izid += ostanek.slice(i + 2, i + 2 + d);
           ostanek = ostanek.slice(i + 2 + d + 2);
         }

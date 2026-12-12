@@ -1,3 +1,4 @@
+import { t } from "./besedila.ts";
 import { jeTunelskiNaslov } from "./sprejem-klicev.ts";
 import { requireOwner } from "./auth.server.ts";
 import { odsifrirajSkrivnost, sifrirajSkrivnost } from "./keys.server.ts";
@@ -52,9 +53,9 @@ export function glava(sid: string, kljucSid: string, skrivnost: string): Record<
 }
 
 export function jeVeljavenVnos(sid: string, kljucSid: string, skrivnost: string): string | null {
-  if (!SID_RACUNA.test(sid)) return "Account SID se zacne z AC in ima 34 znakov.";
-  if (!SID_KLJUCA.test(kljucSid)) return "SID API kljuca se zacne s SK in ima 34 znakov.";
-  if (skrivnost.length < 20 || skrivnost.length > 100 || /\s/.test(skrivnost)) return "Skrivnost API kljuca ni veljavna.";
+  if (!SID_RACUNA.test(sid)) return t("twSidRacuna");
+  if (!SID_KLJUCA.test(kljucSid)) return t("twSidKljuca");
+  if (skrivnost.length < 20 || skrivnost.length > 100 || /\s/.test(skrivnost)) return t("twSkrivnostNeveljavna");
   return null;
 }
 
@@ -101,6 +102,16 @@ export async function povezi(
   return { povezan: true, sid, kljucSid };
 }
 
+/** Najvec strani seznama stevilk (K-10): omejitev kolicine zahtev in kvote. */
+export const NAJVEC_STRANI_STEVILK = 5;
+
+/** next_page_uri iz Twilia -> absolutni naslov SAMO na api.twilio.com/2010-04-01/ (drugo ne sledi); null = ni naslednje strani. */
+export function naslednjaStranTwilio(uri: unknown): string | null {
+  if (typeof uri !== "string" || !uri.startsWith("/2010-04-01/")) return null;
+  const u = new URL(uri, "https://api.twilio.com");
+  return u.origin === "https://api.twilio.com" ? u.href : null;
+}
+
 export async function stevilkeTwilio(
   token: string | null,
   dir?: string,
@@ -109,12 +120,16 @@ export async function stevilkeTwilio(
   await requireOwner(token, resolveDataDir(dir));
   const r = await preberi(resolveDataDir(dir));
   if (!r) throw new Error("Twilio ni povezan.");
-  const odg = await zahteva(`${OSNOVA}Accounts/${r.sid}/IncomingPhoneNumbers.json?PageSize=50`, {
-    method: "GET",
-    headers: glava(r.sid, r.kljucSid, r.skrivnost),
-  });
-  if (odg.status !== 200) throw new Error("Stevilk ni bilo mogoce prebrati.");
-  const seznam = (odg.json as { incoming_phone_numbers?: Array<Record<string, unknown>> } | null)?.incoming_phone_numbers ?? [];
+  const glave = glava(r.sid, r.kljucSid, r.skrivnost);
+  const seznam: Array<Record<string, unknown>> = [];
+  let naslov: string | null = `${OSNOVA}Accounts/${r.sid}/IncomingPhoneNumbers.json?PageSize=50`;
+  for (let stran = 0; naslov && stran < NAJVEC_STRANI_STEVILK; stran++) {
+    const odg = await zahteva(naslov, { method: "GET", headers: glave });
+    if (odg.status !== 200) throw new Error("Stevilk ni bilo mogoce prebrati.");
+    const j = odg.json as { incoming_phone_numbers?: Array<Record<string, unknown>>; next_page_uri?: unknown } | null;
+    seznam.push(...(j?.incoming_phone_numbers ?? []));
+    naslov = naslednjaStranTwilio(j?.next_page_uri);
+  }
   return seznam
     .filter((s) => typeof s.sid === "string" && typeof s.phone_number === "string")
     .map((s) => ({

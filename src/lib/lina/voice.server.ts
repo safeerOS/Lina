@@ -29,7 +29,7 @@ import { deliPovzetka, deliZaPredpripravo, imaPodatek, jeOsebna, jePovzetek, uvo
 import type { TurnResult } from "./types.ts";
 import { claimWebhook, kljucPonovitve, shraniZadnjiTwiml, zadnjiTwiml } from "./replay.server.ts";
 import { resolveDataDir } from "./store.server.ts";
-import { formParams, podpisSharedKey, preberiGlavoPodpisa, signaturesMatch, signatureUrl, twilioSignature } from "./twilio.server.ts";
+import { formParams, NapakaPrevelikoTelo, podpisSharedKey, preberiGlavoPodpisa, signaturesMatch, signatureUrl, twilioSignature } from "./twilio.server.ts";
 import { sharedKeyLine } from "./twilio-podpis.server.ts";
 import { kljucBrezPodpisa, ociscenaPolja, preizkusniKlicVeljaven } from "./twilio-preizkus.server.ts";
 import { sprejetKlicVeljaven } from "./twilio-sprejem.server.ts";
@@ -569,7 +569,13 @@ async function obdelajVoiceZahtevo(
 
   const authToken = process.env.TWILIO_AUTH_TOKEN?.trim() ?? "";
 
-  const params = await formParams(request);
+  let params: Record<string, string>;
+  try {
+    params = await formParams(request);
+  } catch (e) {
+    if (e instanceof NapakaPrevelikoTelo) return new Response("Prevelika zahteva", { status: 413, headers: { "cache-control": "no-store" } });
+    throw e;
+  }
   const zacetekPodpisa = performance.now();
   let given = request.headers.get("x-twilio-signature") ?? "";
   // Javni naslov iz nastavitev (lokalna datoteka) preberemo pred preverbo podpisa: z njim Twilio podpise zahtevo.

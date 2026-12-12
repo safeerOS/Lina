@@ -223,7 +223,22 @@ export function filtrirajIzhod(besedilo: string, moznosti: MoznostiFiltra): Izid
   }
   const kategorije = prazneKategorije();
   const stanje = moznosti.stanje ?? ustvariStanjePsevdonimov();
-  let izhod = besedilo;
+  // nevidni znaki sredi kljuca ali IBAN ne smejo obiti zakrivanja (pregled 11. 12. 2026, V-7)
+  let izhod = besedilo.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}\uFFFC]/gu, "");
+
+  // 0. Zasebni kljuci PEM (cel blok ali samo glava), poverilnice v naslovu in glave Authorization (vedno, brez obnove).
+  izhod = izhod.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g, () => {
+    kategorije.kljuc += 1;
+    return "[KLJUC]";
+  });
+  izhod = izhod.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s:@/]+:[^\s/]+@/gi, (_c, shema: string) => {
+    kategorije.geslo += 1;
+    return `${shema}[GESLO]@`;
+  });
+  izhod = izhod.replace(/\b(Authorization\s*[:=]\s*["']?(?:Bearer|Basic|Token)\s+)[A-Za-z0-9._~+/=-]{8,}/gi, (_c, predpona: string) => {
+    kategorije.kljuc += 1;
+    return `${predpona}[KLJUC]`;
+  });
 
   // 1. Znani kljuci in zetoni (vedno, brez obnove).
   izhod = izhod.replace(ZNANI_KLJUCI, () => {

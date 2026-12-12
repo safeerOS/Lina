@@ -8,7 +8,7 @@ import { jePrepovedanaStevilka, vE164 } from "./plast.ts";
 import { jeNedovoljenaPreusmeritev } from "./preusmeritev.ts";
 import { loadPravila } from "./pravila.server.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
-import { glava, preberi, zahtevaTwilio, type ZahtevaTwilio } from "./twilio-racun.server.ts";
+import { NAJVEC_STRANI_STEVILK, glava, naslednjaStranTwilio, preberi, zahtevaTwilio, type ZahtevaTwilio } from "./twilio-racun.server.ts";
 import type { CallSession, LineState, NujniDogodek, Pravila } from "./types.ts";
 
 /**
@@ -327,10 +327,18 @@ export function sprozNujnoObvestilo(
       const r = await preberi(root);
       if (r) {
         const glave = glava(r.sid, r.kljucSid, r.skrivnost);
-        const seznam = await zahteva(`${OSNOVA}Accounts/${r.sid}/IncomingPhoneNumbers.json?PageSize=20`, { method: "GET", headers: glave });
-        // Prva stevilka racuna, ki zna SMS (capabilities.sms ni false); brez takšne SMS ne gre.
-        const stevilke = (seznam.json as { incoming_phone_numbers?: Array<Record<string, unknown>> } | null)?.incoming_phone_numbers ?? [];
-        const prva = stevilke.find((n) => typeof n.phone_number === "string" && SID_TELEFONA.test(n.phone_number) && (n.capabilities as { sms?: unknown } | undefined)?.sms !== false);
+        // Prva stevilka racuna, ki zna SMS (capabilities.sms ni false); brez takšne SMS ne gre. Sledi naslednjim stranem (K-10), dokler je ni.
+        const seznam = { status: 0 };
+        let prva: Record<string, unknown> | undefined;
+        let naslov: string | null = `${OSNOVA}Accounts/${r.sid}/IncomingPhoneNumbers.json?PageSize=20`;
+        for (let stran = 0; naslov && !prva && stran < NAJVEC_STRANI_STEVILK; stran++) {
+          const odgStran = await zahteva(naslov, { method: "GET", headers: glave });
+          seznam.status = odgStran.status;
+          if (odgStran.status !== 200) break;
+          const j = odgStran.json as { incoming_phone_numbers?: Array<Record<string, unknown>>; next_page_uri?: unknown } | null;
+          prva = (j?.incoming_phone_numbers ?? []).find((n) => typeof n.phone_number === "string" && SID_TELEFONA.test(n.phone_number) && (n.capabilities as { sms?: unknown } | undefined)?.sms !== false);
+          naslov = naslednjaStranTwilio(j?.next_page_uri);
+        }
         const od = typeof prva?.phone_number === "string" ? prva.phone_number : "";
         if (seznam.status === 200 && SID_TELEFONA.test(od)) {
           const telo = new URLSearchParams({ To: stevilka, From: od, Body: t("nujniSms") }).toString();
