@@ -62,6 +62,11 @@ const val SOGLASJE_BREZPLACNI = "Za brezplačne modele potrdite obvestilo (ponud
 
 /** Rok enega odgovora modela (prej vgrajen 30 s; besedilo za uporabnika ga navede). */
 const val ROK_ODGOVORA_MS = 30000L
+/** Najdaljsi rok za zahteve z veliko priponko (PDF do 15 MB v base64): model jo prebere dlje kot kratko vprasanje (S25 12. 12. 2026, E0g tocka 4). */
+const val ROK_ODGOVORA_NAJVEC_MS = 120000L
+/** 30 s za kratke zahteve, +1 s na vsakih 10 kB telesa, najvec [ROK_ODGOVORA_NAJVEC_MS]. */
+fun rokOdgovoraMs(velikostTelesa: Int): Long =
+    (ROK_ODGOVORA_MS + (velikostTelesa / 10_000) * 1000L).coerceIn(ROK_ODGOVORA_MS, ROK_ODGOVORA_NAJVEC_MS)
 /** Oznaka napake: model ni odgovoril v [ROK_ODGOVORA_MS] (aplikacija pokaze besedilo iz virov). */
 const val NAPAKA_ROK = "Rok"
 /** Oznaki napake kljuca (naloga 73 = racunalnik 69 sporociloKljuca): aplikacija pokaze besedilo z enim korakom iz virov. */
@@ -96,7 +101,7 @@ internal fun posljiZPonovitvami(
     var odlogMs = 500L
     while (true) {
         val odgovor = try {
-            prenos.post(url, glave, telo, ROK_ODGOVORA_MS)
+            prenos.post(url, glave, telo, rokOdgovoraMs(telo.length))
         } catch (e: HttpConnectTimeoutException) {
             // slepi pregled 73 (4): podrazred HttpTimeoutException, a povezave ni bilo
             return Rezultat.Napaka(null, "Brez povezave")
