@@ -15,6 +15,9 @@ describe("varovalka prepozna obljubo zagona brez ukaza", () => {
     assert.equal(jeHalucinacijaIzvedbe("Naloga se ni sprožila. Zdaj jo sprožam: osnutek bo v mapi.", "tokrat ni prišlo do naloge zakaj"), true);
     assert.equal(jeHalucinacijaIzvedbe("Zagnala sem nalogo in ti povem izid.", NALOGA), true);
   });
+  it("»Ko program sporoci izid, ti povem« je obljuba teka, ki ga ni", () => {
+    assert.equal(jeHalucinacijaIzvedbe("Pot sem zapisala. Ko program sporoči izid, ti povem.", NALOGA), true);
+  });
   it("navaden odgovor ni obljuba", () => {
     assert.equal(jeHalucinacijaIzvedbe("Pot projekta je zapisana. Povej, kaj naj naredim.", NALOGA), false);
   });
@@ -29,6 +32,10 @@ describe("cilj naloge je prava naloga lastnika, ne njegovo zadnje kratko sporoci
     assert.ok(cilj.startsWith(NALOGA));
     assert.match(cilj, /\/home\/lastnik\/Lina-delovna-kopija/);
     assert.doesNotMatch(cilj, /zakaj/);
+  });
+  it("prava dolga naloga z besedo »zakaj« je cilj sama in ne zavrne se kot pritozba", () => {
+    const n = "analiziraj, zakaj se preizkus ni izvedel, in popravi kodo v mapi lina";
+    assert.equal(ciljNalogeIzPogovora([NALOGA], n), n);
   });
   it("brez prave naloge v zgodovini je cilj zadnje sporocilo", () => {
     assert.equal(ciljNalogeIzPogovora(["da"], "zaženi jo"), "zaženi jo");

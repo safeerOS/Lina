@@ -67,7 +67,7 @@ export function jeNeposrednoDeloVOrkestratorju(besedilo: string): boolean {
 }
 
 const HALUCINACIJA_IZVEDBE =
-  /(?:(?:zdaj|sedaj|takoj)\s+(?:jo\s+)?(?:spro[zž]am|zaganjam|za[zž]enem)|(?:zagnala|spro[zž]ila|za[cč]ela)\s+sem\s+(?:samostojno\s+)?nalog|zapletl\w*[^.]{0,40}protokol|nisem\s+uporab\w*[^.]{0,40}orodj|pravkar\s+(?:zapisujem|preverjam|zaganjam|izvajam|po[sš]iljam|ustvarjam)|sem\s+(?:pravkar\s+)?(?:zagnala|spro[zž]ila|odprla\s+mapo|preverila\s+(?:mapo|repo|datotek|git|slack)|popravila\s+kodo|ustvarila\s+datoteko|poslala\s+v\s+slack)|za[cč]enjam\s+(?:z\s+delom|samostojno\s+nalogo|izvajanje\s+naloge)|naloga\s+je\s+(?:že\s+)?(?:v\s+teku|zagnana|spro[zž]ena))/iu;
+  /(?:(?:zdaj|sedaj|takoj)\s+(?:jo\s+)?(?:spro[zž]am|zaganjam|za[zž]enem)|ko\s+program\s+sporo[cč]i\s+izid|(?:zagnala|spro[zž]ila|za[cč]ela)\s+sem\s+(?:samostojno\s+)?nalog|zapletl\w*[^.]{0,40}protokol|nisem\s+uporab\w*[^.]{0,40}orodj|pravkar\s+(?:zapisujem|preverjam|zaganjam|izvajam|po[sš]iljam|ustvarjam)|sem\s+(?:pravkar\s+)?(?:zagnala|spro[zž]ila|odprla\s+mapo|preverila\s+(?:mapo|repo|datotek|git|slack)|popravila\s+kodo|ustvarila\s+datoteko|poslala\s+v\s+slack)|za[cč]enjam\s+(?:z\s+delom|samostojno\s+nalogo|izvajanje\s+naloge)|naloga\s+je\s+(?:že\s+)?(?:v\s+teku|zagnana|spro[zž]ena))/iu;
 
 /**
  * Zazna, kadar je klepetalni model (ki nima orodij) v odgovoru trdil, da izvaja ali je že izvedel nalogo,
@@ -85,7 +85,7 @@ export function jeHalucinacijaIzvedbe(odgovorModela: string, besediloLastnika: s
  */
 export function ciljNalogeIzPogovora(prejsnjaLastnikova: readonly string[], novo: string): string {
   const jeNaloga = (b: string) =>
-    b.trim().length >= 25 && !INFORMATIVNO_VPRASANJE.test(b.trim()) && !/\bzakaj\b|ni\s+pri[sš]lo|ni\s+nastal|se\s+ni\b/iu.test(b) && !/^[•\-\s]*\S+:\s*\/\S+\s*$/u.test(b.trim());
+    b.trim().length >= 25 && !INFORMATIVNO_VPRASANJE.test(b.trim()) && !(b.trim().length < 60 && /\bzakaj\b|ni\s+pri[sš]lo|ni\s+nastal|se\s+ni\b/iu.test(b)) && !/^[•\-\s]*\S+:\s*\/\S+\s*$/u.test(b.trim());
   const poti = (b: string) => b.match(/\/(?:home|tmp|mnt|media)\/[^\s"'`)]+/g) ?? [];
   if (jeNaloga(novo)) return novo;
   const vsa = [...prejsnjaLastnikova.slice(-8), novo];
