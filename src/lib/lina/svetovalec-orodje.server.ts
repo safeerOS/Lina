@@ -1,6 +1,7 @@
 // Orodje orkestratorja za svetovalca. Loceno od svetovalec.server.ts: tega uvozi tudi pot tajnice (klici), ki ne sme doseci orkestratorja.
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 import { IME_ORODJA_SVETOVALCA, NAJVEC_VPRASANJ_NA_NALOGO, vprasajSvetovalca } from "./svetovalec.server.ts";
+import { zakrijZaPosiljanje } from "./varovala-agentov.ts";
 
 export const orodjeSvetovalca = (root: string): OrodjeOrkestratorja => {
   const stevec = new Map<string, number>();
@@ -20,7 +21,7 @@ export const orodjeSvetovalca = (root: string): OrodjeOrkestratorja => {
       if (n > NAJVEC_VPRASANJ_NA_NALOGO) return { ok: false, napaka: `Svetovalec je za to nalogo dobil že ${NAJVEC_VPRASANJ_NA_NALOGO} vprašanj; nadaljuj sam.` };
       stevec.set(k.nalogaId, n);
       const vprasanje = String(a.vprasanje ?? "");
-      k.obvesti?.(`Vprašam svetovalca: ${vprasanje.replace(/\s+/g, " ").slice(0, 400)}`);
+      k.obvesti?.(`Vprašam svetovalca: ${zakrijZaPosiljanje(vprasanje).besedilo.replace(/\s+/g, " ").slice(0, 400)}`);
       const r = await vprasajSvetovalca(vprasanje, root);
       return r.ok ? { ok: true, rezultat: `Nasvet (${r.kdo}), preveri ga:\n${r.nasvet}` } : { ok: false, napaka: r.napaka };
     },

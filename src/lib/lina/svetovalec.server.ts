@@ -16,7 +16,7 @@ import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
 import { samoMojeNaprave } from "./moje-naprave.server.ts";
 import { jeLinux } from "./platforma.server.ts";
-import { pregledOdhodnega } from "./varovala-agentov.ts";
+import { pregledOdhodnega, zakrijZaPosiljanje } from "./varovala-agentov.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 
 export const IME_ORODJA_SVETOVALCA = "vprasaj_svetovalca";
@@ -154,7 +154,9 @@ export async function svetovalecLastnik(token: string | null, nov?: { agenti?: u
 }
 
 /** En klic enega agenta v prazni mapi; ključi API iz okolja ne smejo preglasiti prijave programa (in iti v račun po porabi). */
-export async function klic(kdo: Svetovalec, vprasanje: string, zagon: Zagon = zazeni, m?: { signal?: AbortSignal; najvec?: number }): Promise<string> {
+export async function klic(kdo: Svetovalec, vprasanje0: string, zagon: Zagon = zazeni, m?: { signal?: AbortSignal; najvec?: number }): Promise<string> {
+  // vsak klic (tajnica, vodja, vprasajSvetovalca) zakrije skrivnosti, ne le vprasajSvetovalca (neodvisni pregled 12. 12., 2.3)
+  const vprasanje = zakrijZaPosiljanje(vprasanje0).besedilo;
   // dovoljeni seznam (kot pri nalogah): zunanji program ne dobi ključev ponudnikov, žetonov Twilio/GitHub ali SSH_AUTH_SOCK
   const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => DOVOLJENO_OKOLJE.test(k)));
   // obe stikali: brez njiju claude sam prebere datoteko iz »@/pot« v besedilu, tudi z --tools "" (preverjeno 11. 12. 2026)
