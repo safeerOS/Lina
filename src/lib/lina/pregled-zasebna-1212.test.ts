@@ -78,7 +78,7 @@ describe("pregled zasebne veje 2.1: agy dobi filtriran D-Bus in konfiguracijo sa
     process.env.PATH = `${bin}${path.delimiter}${stara}`;
     let args: string[] = [];
     try {
-      await klic("agy", "Kako?", async (_u, a) => { args = a; return '{"event":"result","result":{"response":"ok"}}'; });
+      await klic("agy", "Kako?", async (_u, a) => { args = a; return '{"event":"result","result":{"status":"SUCCESS","response":"ok"}}'; });
     } finally { process.env.PATH = stara; }
     const dom = os.homedir();
     const bus = `/run/user/${process.getuid?.()}/bus`;
