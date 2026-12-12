@@ -121,6 +121,14 @@ describe("kartica projekta", () => {
     expect(seja("o-0123456789abcdef", [naloga("tece", { projekt: null })], [])).not.toContain(sl2.popravekNaslov);
   });
 
+  it("pogled seje: ob več projektih z delovno mapo je gumb »Datoteke naloge« natanko enkrat (B1)", () => {
+    const naloga = (id: string, projekt: string) => ({ id, cilj: "Cilj", faza: "koncano", projekt, nepreverjeno: false, zacetek: "2026-12-06T10:00:00.000Z", posodobljeno: "2026-12-06T10:00:00.000Z", potrditev: null, odlozene: [], cakanje: null, primerCaka: false, dogodki: [], poraba: { koraki: 0, zetoni: 0 }, proracun: { koraki: 10, zetoni: 10 }, koraki: 0, okuzeno: false, odgovor: null, razlog: null, dejanja: [], dejanjaIzpuscenih: 0 });
+    const potrjena = { ...osnova.listina!, potrjeno: "2026-12-06T10:01:00.000Z" };
+    const projekti = [0, 1, 2, 3, 4].map((i) => ({ ...osnova, id: `p-000000000000000${i}`, faza: "narejeno" as const, cakaLastnika: false, naloga: `o-000000000000000${i}`, listina: potrjena }));
+    const h = renderToStaticMarkup(createElement(OrkestratorKartica as never, { samo: projekti[2]!.id, zunanjeStanje: { vklopljen: true, turbo: false, indeksObnovljen: false, naloge: projekti.map((p) => naloga(p.naloga!, p.id)), projekti } } as never));
+    expect(h.split(`>${sl2.mapaNaloge}<`).length - 1).toBe(1);
+  });
+
   it("listina brez meril opozori, da konec ne bo dokazan", () => {
     expect(kartica({ ...osnova, merila: [] })).toContain(sl2.prBrezMeril);
   });
