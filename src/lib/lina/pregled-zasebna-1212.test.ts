@@ -67,3 +67,27 @@ describe("pregled zasebne veje 2.2: grok v peskovniku ima kavlje in vticnike sam
     }
   });
 });
+
+describe("pregled zasebne veje 2.1: agy dobi filtriran D-Bus in konfiguracijo samo za branje", () => {
+  it("bwrap argumenti", { skip: process.platform !== "linux" }, async () => {
+    const { existsSync } = await import("node:fs");
+    if (!existsSync("/usr/bin/bwrap") || !existsSync("/usr/bin/xdg-dbus-proxy") || !process.env.DBUS_SESSION_BUS_ADDRESS) return;
+    const bin = mkdtempSync(path.join(os.tmpdir(), "bing-"));
+    writeFileSync(path.join(bin, "agy"), "", { mode: 0o755 });
+    const stara = process.env.PATH;
+    process.env.PATH = `${bin}${path.delimiter}${stara}`;
+    let args: string[] = [];
+    try {
+      await klic("agy", "Kako?", async (_u, a) => { args = a; return '{"event":"result","result":{"response":"ok"}}'; });
+    } finally { process.env.PATH = stara; }
+    const dom = os.homedir();
+    const bus = `/run/user/${process.getuid?.()}/bus`;
+    const i = args.lastIndexOf(bus);
+    // vir vezave je vticnica posrednika, ne surovo vodilo seje; surova vezava vodila ne obstaja
+    assert.ok(i >= 2 && args[i - 2] === "--bind" && args[i - 1] !== bus, "vodilo prek posrednika");
+    assert.ok(!args.some((a, j) => a === bus && args[j - 1] === bus), "brez surovega vodila");
+    for (const z of ["settings.json", "skills", "bin"]) {
+      assert.ok(args.some((a, j) => a === path.join(dom, ".gemini", "antigravity-cli", z) && args[j - 1] === "--ro-bind-try"), z);
+    }
+  });
+});

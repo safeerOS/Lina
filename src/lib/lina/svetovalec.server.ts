@@ -90,15 +90,20 @@ const zazeni: Zagon = (ukaz, args, cwd, env, m) =>
  * - mape konfiguracije so samo za branje; pisljivi so le podatki stanja (agy: antigravity-cli, antigravity; grok: vse razen kavljev,
  *   vticnikov, nastavitev in programov), zato podtaknjen kavelj ali MCP ne preživi do naslednjega zagona zunaj peskovnika;
  * - agy ne dobi surovega vodila seje, ampak filtriran posrednik, ki prepusti samo org.freedesktop.secrets (prijava v zbirki kljucev);
- *   StartTransientUnit in drugo na systemd1 ni dosegljivo.
+ *   drugo na systemd1 naj ne bi bilo dosegljivo (preverja test s klicem prek posrednika). Ostanek: agy doseze celotno zbirko kljucev.
  */
 function vezeMapPrijave(kdo: Exclude<Svetovalec, "claude">, dom: string): string[] {
   const p = (...d: string[]) => path.join(dom, ...d);
   if (kdo === "agy") {
+    // mcp_config.json je povezava v ro mapo config (ze samo za branje); v zapisljivih podmapah so nastavitve, spretnosti in programi: ti spet samo za branje (preverjeno z ls 12. 12. 2026)
+    const brano = [["antigravity", "bin"], ["antigravity", "lib"], ["antigravity", "builtin"],
+      ["antigravity-cli", "settings.json"], ["antigravity-cli", "settings.json.bak"], ["antigravity-cli", "skills"], ["antigravity-cli", "bin"],
+      ["antigravity-cli", "builtin"], ["antigravity-cli", "plugin_cli_shims"], ["antigravity-cli", "updater"]];
     return ["--ro-bind-try", p(".gemini"), p(".gemini"), "--ro-bind-try", p(".antigravity"), p(".antigravity"),
-      "--bind-try", p(".gemini", "antigravity-cli"), p(".gemini", "antigravity-cli"), "--bind-try", p(".gemini", "antigravity"), p(".gemini", "antigravity")];
+      "--bind-try", p(".gemini", "antigravity-cli"), p(".gemini", "antigravity-cli"), "--bind-try", p(".gemini", "antigravity"), p(".gemini", "antigravity"),
+      ...brano.flatMap((z) => ["--ro-bind-try", p(".gemini", ...z), p(".gemini", ...z)])];
   }
-  return ["--bind-try", p(".grok"), p(".grok"), ...["hooks", "installed-plugins", "config.toml", "bin", "bundled", "vendor", "marketplace-cache"].flatMap((z) => ["--ro-bind-try", p(".grok", z), p(".grok", z)])];
+  return ["--bind-try", p(".grok"), p(".grok"), ...["hooks", "installed-plugins", "config.toml", "bin", "bundled", "vendor", "marketplace-cache", "completions"].flatMap((z) => ["--ro-bind-try", p(".grok", z), p(".grok", z)])];
 }
 
 /** Filtriran posrednik za vodilo seje (xdg-dbus-proxy); null = ni na voljo, agy se ne zazene (zaprto). */
