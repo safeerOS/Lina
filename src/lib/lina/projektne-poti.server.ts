@@ -309,6 +309,8 @@ export function vprasanjeOPotiKode(besedilo: string): boolean {
   const imaSubjekt = /tvoj|svoj|sebi|lin[aeiou]|moj|mojih|drug[iaou]|ostali|uporabnik|računalnik|racunalnik|telefon|program|progrsm|projekt/i.test(b);
 
   if (imaKodo && imaPotAliKje && (imaSubjekt || b.includes("kje"))) {
+    // ukaz za delo (naredi, ustvari, napisi, izboljsaj ...) brez izrecnega vprasanja po poti ni iskanje poti: gre za nalogo (lastnik 12. 12. 2026)
+    if (/\b(?:naredi|ustvari|napi[sš]i|pripravi|izbolj[sš]aj|analiziraj|za[zž]eni|po[zž]eni|dodaj|popravi|razvij|zgradi|oblikuj|skiciraj)\b/i.test(b) && !/\bkje\b|\bpot\s+do\b|\bkak[sš]n\w*\s+pot|v\s+kateri\s+map|lokacij/i.test(b)) return false;
     if (/ustvari.*kopij|naredi.*kopij|odstrani.*kopij/i.test(b)) return false;
     if (/razli[cč]ic/i.test(b) && !/pot|map|kod/i.test(b)) return false;
     return true;

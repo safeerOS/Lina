@@ -1343,7 +1343,7 @@ export async function asistentPogovor(
   const poN8n = await obdelajOznakeN8n(root, await obdelajGradnjo(root, await obdelajClaudeCode(root, await obdelajUci(root, obdelanZnanje, uc.vklopljeno && brezDok), brezDok, {}, podatekVOknu, { lastnik: lastnikoveBesede, jezik, oNapravi }), brezDok, {}, podatekVOknu), brezDok);
   let obdelanSurovo = await obdelajOrkestrator(root, poN8n, brezDok && !podatekVOknu, { lastnik: novo, jezik });
   // Samodejna varovalka proti haluciniranju izvedbe (kadar klepetalni model o nalogi le govori namesto da bi jo sprožil)
-  const { jeHalucinacijaIzvedbe } = await import("./hiter-zagon-orkestratorja.server.ts");
+  const { jeHalucinacijaIzvedbe, ciljNalogeIzPogovora } = await import("./hiter-zagon-orkestratorja.server.ts");
   if (
     brezDok &&
     !podatekVOknu &&
@@ -1352,7 +1352,8 @@ export async function asistentPogovor(
     !lastnikZahtevaZunanjegaAgenta(novo) &&
     jeHalucinacijaIzvedbe(obdelanSurovo, novo)
   ) {
-    const izidVarovalke = await zazeniOrkestratorIzPogovora(root, novo, jezik === "en");
+    const ciljVarovalke = ciljNalogeIzPogovora(zgodovina.filter((s) => s.vloga === "lastnik").map((s) => s.besedilo.slice(0, MEJA_BESEDILA)), novo);
+    const izidVarovalke = await zazeniOrkestratorIzPogovora(root, ciljVarovalke, jezik === "en");
     const ociscenoBrezHalucinacije = brezTrditevOPosiljanju(obdelanSurovo, (st) => trdiPrvaOseba(st) || jeHalucinacijaIzvedbe(st, novo));
     obdelanSurovo = ociscenoBrezHalucinacije
       ? `${ociscenoBrezHalucinacije}\n\n(${izidVarovalke.sporocilo})`.trim()
