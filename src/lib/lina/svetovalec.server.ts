@@ -88,7 +88,10 @@ const zazeni: Zagon = (ukaz, args, cwd, env, m) =>
  * Neodvisni pregled peskovnika 12. 12. (1.1, 1.3, 1.4): mape agentov so SAMO ZA BRANJE, zapisljivo je izkljucno znano stanje (beli seznam,
  * dejansko obstojece vnose prebere ob klicu). Nov ali neznan vnos (kavelj, MCP, spretnost, nastavitev, program, simbolna povezava) ostane
  * samo za branje, zato ga agent ne more podtakniti niti ustvariti; ce nova razlicica agenta potrebuje novo stanje, jasno odpove (zaprto).
- * agy dobi filtriran D-Bus (samo org.freedesktop.secrets), ne surovega vodila seje. Ostanek: doseze celotno zbirko kljucev.
+ * agy dobi filtriran D-Bus (samo org.freedesktop.secrets), ne surovega vodila seje.
+ * ZNANA TVEGANJA (neodpravljena, ker bi ukinila delovanje): (1) agy prek org.freedesktop.secrets doseze celotno zbirko kljucev (branje in pisanje);
+ * (2) omrezje je skupno, ker agent potrebuje API: dosegljivi so 127.0.0.1 (tudi strezniki Line in IDE) in abstraktne vticnice (X11);
+ * (3) mape ~/.gemini, ~/.antigravity in ~/.grok agent lahko BERE (vkljucno z zgodovino in zetoni); (4) claude ni v peskovniku.
  */
 const STANJE: Record<Exclude<Svetovalec, "claude">, Array<{ mapa: string[]; mape: Set<string>; datoteke: RegExp }>> = {
   agy: ["antigravity", "antigravity-cli"].map((m) => ({
@@ -99,7 +102,7 @@ const STANJE: Record<Exclude<Svetovalec, "claude">, Array<{ mapa: string[]; mape
   grok: [{
     mapa: [".grok"],
     mape: new Set(["sessions", "logs", "memtrace", "process-records", "downloads", "grove", "worktrees"]),
-    datoteke: /^auth\.json(\.lock)?$/, // zeton se osvezuje; vse drugo samo za branje
+    datoteke: /(?!)/, // tudi auth.json je samo za branje: izteklega zetona peskovnik ne osvezi (klic odpove glasno), osvezi ga lastnikov navadni zagon groka
   }],
 };
 
@@ -241,6 +244,7 @@ export async function klic(kdo: Svetovalec, vprasanje0: string, zagon: Zagon = z
   const vprasanje = zakrijZaPosiljanje(vprasanje0).besedilo;
   // dovoljeni seznam (kot pri nalogah): zunanji program ne dobi ključev ponudnikov, žetonov Twilio/GitHub ali SSH_AUTH_SOCK
   const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => DOVOLJENO_OKOLJE.test(k)));
+  for (const k of ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"]) delete env[k]; // brezglavi nacin zaslona ne potrebuje (tudi claude)
   if (kdo !== "claude") {
     // v peskovniku ni zaslona (X11/Wayland sta po abstraktnih vticnicah dosegljiva prek skupnega omrezja); agy vidi samo posrednik vodila
     for (const k of ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS"]) delete env[k];
@@ -266,8 +270,8 @@ export async function klic(kdo: Svetovalec, vprasanje0: string, zagon: Zagon = z
     if (!odgovor) throw new Error("svetovalec ni odgovoril");
     return odgovor.slice(0, m?.najvec ?? NAJVEC_NASVET);
   } finally {
-    await posrednik?.zapri();
-    await rm(cwd, { recursive: true, force: true });
+    // vsako cistenje zase: napaka prvega ne sme preskociti drugega (vprasanje.txt ostane na disku)
+    await Promise.allSettled([posrednik?.zapri(), rm(cwd, { recursive: true, force: true })]);
   }
 }
 

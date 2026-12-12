@@ -57,17 +57,17 @@ describe("neodvisni pregled peskovnika 12. 12.: beli seznam zapisljivih poti, fi
     const bin = mkdtempSync(path.join(os.tmpdir(), "bing-"));
     writeFileSync(path.join(bin, kdo), "", { mode: 0o755 });
     priprava(dom);
-    const stari = { PATH: process.env.PATH, HOME: process.env.HOME, DISPLAY: process.env.DISPLAY };
+    const stari = { PATH: process.env.PATH, HOME: process.env.HOME, DISPLAY: process.env.DISPLAY, WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY, XAUTHORITY: process.env.XAUTHORITY };
     process.env.PATH = `${bin}${path.delimiter}${stari.PATH}`;
     process.env.HOME = dom;
-    process.env.DISPLAY = ":0";
+    process.env.DISPLAY = ":0"; process.env.WAYLAND_DISPLAY = "wayland-0"; process.env.XAUTHORITY = "/tmp/x";
     let args: string[] = [];
     let env: NodeJS.ProcessEnv = {};
     try {
       await klic(kdo, "Kako?", async (_u, a, _c, e) => { args = a; env = e; return '{"event":"result","result":{"status":"SUCCESS","response":"ok"}}'; });
     } finally {
       process.env.PATH = stari.PATH; process.env.HOME = stari.HOME;
-      if (stari.DISPLAY === undefined) delete process.env.DISPLAY; else process.env.DISPLAY = stari.DISPLAY;
+      for (const k of ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"] as const) { if (stari[k] === undefined) delete process.env[k]; else process.env[k] = stari[k]; }
       rmSync(bin, { recursive: true, force: true });
     }
     const rw = (p: string) => args.some((a, j) => a === p && (args[j - 1] === "--bind" || args[j - 1] === "--bind-try"));
@@ -84,9 +84,9 @@ describe("neodvisni pregled peskovnika 12. 12.: beli seznam zapisljivih poti, fi
     });
     const g = (...x: string[]) => path.join(r.dom, ".grok", ...x);
     assert.ok(r.ro(g()), "koren samo za branje");
-    assert.ok(r.rw(g("auth.json")), "zeton se osvezuje");
-    assert.ok(r.tmp(g("sessions")), "sessions je zacasna mapa, ne gostiteljeva");
-    for (const ne of [g(), g("sessions"), g("hooks"), g("novi-kavelj"), g("config.toml"), g("mcp.json")]) assert.ok(!r.rw(ne), `ne zapisljivo: ${ne}`);
+    assert.ok(r.ro(g()) && !r.rw(g("auth.json")), "auth.json samo za branje");
+    assert.ok(r.tmp(g("sessions")) && r.tmp(g("worktrees")), "sessions in worktrees sta zacasni mapi, ne gostiteljevi");
+    for (const ne of [g(), g("sessions"), g("worktrees"), g("auth.json"), g("hooks"), g("novi-kavelj"), g("config.toml"), g("mcp.json")]) assert.ok(!r.rw(ne), `ne zapisljivo: ${ne}`);
     assert.ok(r.args.includes("--unshare-ipc") && r.args.includes("--unshare-uts"));
     for (const k of ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS"]) assert.equal(r.env[k], undefined, k);
     r.pocisti();
