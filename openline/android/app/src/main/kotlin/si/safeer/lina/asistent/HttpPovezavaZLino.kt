@@ -88,6 +88,12 @@ class HttpPovezavaZLino(
     // NALOGA-35: nabor do 40 zivih kljucev z ovojnico in 100 grobov je lahko nad privzeto mejo odgovora
     override fun kljuci(telo: String) = post("kljuci", telo, najvec = 256 * 1024)
     override fun dodatek(telo: String) = post("dodatek", telo, spreminja = true)
+    override fun datoteka(glave: Map<String, String>, bajti: ByteArray) =
+        izvedi(
+            Request.Builder().url("$osnova/datoteka").apply { glave.forEach { (k, v) -> header(k, v) } }
+                .post(bajti.toRequestBody("application/octet-stream".toMediaType())).build(),
+            spreminja = true,
+        )
 
     // Seznanitev s kodo (pogodba @fdd787b); /koda/zacni gre prek OdtisPrvePovezave, drugo pripeto na videni odtis.
     fun kodaZacni(telo: String) = post("koda/zacni", telo)
