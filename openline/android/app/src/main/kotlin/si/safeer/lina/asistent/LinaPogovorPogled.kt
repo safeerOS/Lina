@@ -920,7 +920,7 @@ class LinaPogovorPogled(
                         "Brez povezave" -> a.getString(R.string.local_err_offline)
                         "Prijava poteka" -> { google.odjava(); a.getString(R.string.local_google_relogin) }
                         // naloga 73 (= racunalnik 69): en korak namesto surovega opisa ponudnika
-                        si.safeer.lina.samostojna.NAPAKA_ROK -> a.getString(R.string.local_err_timeout, (si.safeer.lina.samostojna.ROK_ODGOVORA_MS / 1000).toInt())
+                        si.safeer.lina.samostojna.NAPAKA_ROK -> a.getString(R.string.local_err_timeout, (si.safeer.lina.samostojna.rokOdgovoraMs(vnos.length + binarne.sumOf { it.base64.length }) / 1000).toInt())
                         si.safeer.lina.samostojna.NAPAKA_ODREZANO -> a.getString(R.string.local_err_truncated)
                         si.safeer.lina.samostojna.NAPAKA_KLJUC_BLOKIRAN -> a.getString(R.string.local_err_key_blocked)
                         si.safeer.lina.samostojna.NAPAKA_KLJUC_NEVELJAVEN -> a.getString(R.string.local_err_key_invalid)
