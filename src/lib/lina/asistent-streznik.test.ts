@@ -1642,6 +1642,7 @@ test("priponka: podpisan PDF s telefona se shrani v prejete-datoteke; nepodpisan
     assert.equal(status(await posljiDatoteko(s, lazni, glaveDatoteke(ANA, lazni, "x.pdf"))), 415);
     assert.equal(status(await posljiDatoteko(s, pdf, glaveDatoteke(ANA, pdf, "x.exe"))), 415);
     assert.equal((await s.z("GET", POT_DATOTEKA)).status, 405);
+    assert.equal(POTI_ODDALJENO.get(POT_DATOTEKA), "POST", "E0d: priponka gre tudi prek Global Linka");
   } finally {
     await s.pospravi();
   }

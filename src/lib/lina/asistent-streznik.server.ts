@@ -332,6 +332,8 @@ const DATOTEKA_KNJIZNICE = /^[a-z0-9]{12}\.(png|jpg|mp4)$/;
 const MIME_KNJIZNICE = { png: "image/png", jpg: "image/jpeg", mp4: "video/mp4" } as const;
 /** Poti, ki jih sme poklicati OSEBA ZUNAJ DOMA (beli seznam); seznanjanje (/seznani, /koda/*) nikoli. */
 export const POTI_ODDALJENO: ReadonlyMap<string, string> = new Map([
+  // E0d/E0f(b): priponka za nalogo tudi prek Global Linka (podpis naprave ozjega kroga, najvec 20 MiB, en sprejem naenkrat)
+  [POT_DATOTEKA, "POST"],
   [`${POT}/naloga`, "POST"], [`${POT}/odobritev`, "POST"], [`${POT}/ustavi`, "POST"], [`${POT}/nadaljuj`, "POST"], [`${POT}/dogodki`, "GET"], [`${POT}/stanje`, "GET"],
   // Dodatki na racunalniku (23. 11. 2026) in n8n tokovi (24. 11. 2026): ista naprava ozjega kroga s podpisom kot za nalogo.
   [`${POT}/dodatki`, "GET"], [`${POT}/dodatek`, "POST"],
