@@ -546,6 +546,13 @@ export async function obdelajOrkestrator(
   });
   if (ocisceno === odgovor) return odgovor;
   const cisto = ocisceno.replace(/\n{3,}/g, "\n\n").trim();
+  if (cilji.length && !sme && !lastnikZahtevaZunanjegaAgenta(o.lastnik)) {
+    // A2 (pregled svetovalca): naloga se zaradi nezaupanega podatka ali dokumenta v oknu ne zazene sama, a nikoli TIHO - sled s ciljem
+    const sled = o.jezik === "en"
+      ? `(Task not started: the conversation contains an untrusted document or data. To run it anyway, send: "run task: ${cilji[0]}")`
+      : `(Naloge nisem zagnala: v pogovoru je nezaupan dokument ali podatek. Ce jo zelis, napisi: »zazeni nalogo: ${cilji[0]}«)`;
+    return `${cisto}\n\n${sled}`.trim();
+  }
   if (!sme || !cilji.length || lastnikZahtevaZunanjegaAgenta(o.lastnik)) return cisto;
   const cilj = cilji[0]!;
   const brezPraznihObljub = brezTrditevOPosiljanju(cisto, (st) => trdiPrvaOseba(st) || /pravkar\s+zapisujem|zapisala\s+sem\s+datoteko/i.test(st));

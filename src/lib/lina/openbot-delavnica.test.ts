@@ -147,13 +147,15 @@ describe("OpenBot / OpenDuet delavnica", () => {
     }
   });
 
-  it("obdelajOrkestrator zazene nalogo ob dovoljeni oznaki in jo tiho odstrani, ko ni dovoljena", async () => {
+  it("obdelajOrkestrator zazene nalogo ob dovoljeni oznaki in jo ob nedovoljenem pogovoru odstrani S SLEDJO (A2, ne tiho)", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "lina-pog-ork-"));
     try {
       const token = await setupOwner("geslo-openbot-1234", dir);
       const surovo = "Zapisujem datoteko.\n[[orkestrator: Ustvari build.yml v ~/Lina-naloge/test]]";
       const brezDovoljenja = await obdelajOrkestrator(dir, surovo, false);
-      assert.equal(brezDovoljenja, "Zapisujem datoteko.");
+      assert.ok(brezDovoljenja.startsWith("Zapisujem datoteko."));
+      assert.ok(!brezDovoljenja.includes("[[orkestrator:"));
+      assert.match(brezDovoljenja, /Naloge nisem zagnala/);  // A2: zavrzena naloga pusti sled
 
       const zClaude = await obdelajClaudeCode(dir, surovo, true, {}, false, { lastnik: "Naredi build.yml" });
       assert.ok(zClaude.includes("[[orkestrator:"));
