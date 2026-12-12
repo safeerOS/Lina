@@ -127,7 +127,7 @@ const besedilaLine = (r: { zgodovina: Array<{ vloga: string; besedilo: string }>
 
 describe("zaznava: obe lastnikovi besedili sta programerska naloga, ne iskanje poti", () => {
   it("dolga (z mapo) in kratka (brez mape)", () => {
-    assert.equal(vprasanjeOPotiKode(DOLGA("/x")), true, "kontrola: stara zaznava poti ujame dolgo besedilo (vzrok seznama 51 poti)");
+    assert.equal(vprasanjeOPotiKode(DOLGA("/x")), false, "ukaz za delo ni iskanje poti (12. 12. 2026: prej je ujela dolgo besedilo, vzrok seznama 51 poti)");
     assert.deepEqual(zaznajProgramerskoNalogo(DOLGA("/x")), { mapa: "/x/safeer-delo/lina-preizkus-naloga" });
     assert.deepEqual(zaznajProgramerskoNalogo(KRATKA), { mapa: null });
   });
