@@ -333,9 +333,8 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
     }
 
     /** Spomin poti (domace omrezje / rele) je po racunalniku: neuspeh LAN pri enem ne preusmeri drugega na rele (slepi pregled 34 krog 2 N4). */
-    private val prenosi = java.util.concurrent.ConcurrentHashMap<String, si.safeer.lina.samostojna.PrenosPoPoti>()
     private fun prenos(r: si.safeer.lina.samostojna.Racunalnik?): si.safeer.lina.samostojna.PrenosPoPoti =
-        prenosi.computeIfAbsent(r?.odtis ?: "") { si.safeer.lina.samostojna.PrenosPoPoti() }
+        si.safeer.lina.samostojna.SkupniPrenosi.za(r?.odtis)
     private fun ustvari(r: si.safeer.lina.samostojna.Racunalnik?): IzbirnaPovezava? = PovezavaLine.ustvari(context, prenos(r), r)
 
     /** Naloga 34: zadnja izmerjena obremenitev po racunalniku (odtis -> meritev, cas ms) za seznam v zavihku Racunalnik. */
@@ -415,7 +414,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
     fun obSpremembiOmrezja() {
         omrezjeRod.incrementAndGet()
         zadnjaDosegljivost = null
-        for (p in prenosi.values) p.spremembaOmrezja()
+        si.safeer.lina.samostojna.SkupniPrenosi.spremembaOmrezja()
     }
 
     /**
