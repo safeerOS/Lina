@@ -852,6 +852,10 @@ class LinaPogovorPogled(
         osvezi()
         val asist = trenutniAsistent()
         val mojRod = rod
+        // E0f(a): izrecni ukaz »poslji na racunalnik« gre deterministicno na racunalnik, brez modela telefona (priponke: E0f b)
+        if (binarne.isEmpty()) si.safeer.lina.samostojna.UkazNaRacunalnik.razberi(vnos)?.let { naloga ->
+            odstrani(nalaganje); caka = false; osvezi(); predajNalogo(asist, naloga); return
+        }
         nit.execute {
             val odgovor = try { asist.povej(vnos, binarne, nezaupano) } catch (e: Exception) { Odgovor.Napaka(e.javaClass.simpleName) }
             glavna.post {
