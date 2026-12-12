@@ -99,9 +99,9 @@ describe("pregled C: G-3 koncnica izvedljive na Windows", () => {
     }
     const okolje = { PATH: mapa };
     assert.equal(najdiProgram("gh", mapa, okolje, "win32"), path.join(mapa, "gh.exe"));
-    assert.equal(najdiProgram("gh", mapa, okolje, "linux"), null);
+    assert.notEqual(najdiProgram("gh", mapa, okolje, "linux"), path.join(mapa, "gh.exe")); // gh je lahko v /usr/bin (strezniki CI)
     assert.equal(najdiCodeRabbit(mapa, okolje, "win32"), path.join(mapa, "coderabbit.exe"));
-    assert.equal(najdiCodeRabbit(mapa, okolje, "linux"), null);
+    assert.notEqual(najdiCodeRabbit(mapa, okolje, "linux"), path.join(mapa, "coderabbit.exe"));
   });
 });
 
