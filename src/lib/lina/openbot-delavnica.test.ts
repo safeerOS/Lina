@@ -37,7 +37,7 @@ describe("OpenBot / OpenDuet delavnica", () => {
       { id: "hand", naslov: "Caka vnos", stanje: "needs_input", posodobljeno: "2026-12-05T09:30:00Z", vir: "orkestrator", podatki: null },
       { id: "rev", naslov: "Potrdi", stanje: "ready_for_review", posodobljeno: "2026-12-05T08:00:00Z", vir: "orkestrator", podatki: null },
     ];
-    const urejeno = urediOpravila(seznam);
+    const urejeno = urediOpravila(seznam, Date.parse("2026-12-06T00:00:00Z")) /* fiksen "zdaj": zapadli datum ni vec casovna bomba */;
     assert.deepEqual(urejeno.map((x) => x.id), ["rev", "hand", "err", "work", "done"]);
     assert.equal(prestejCakajoca(urejeno), 3);
     assert.equal(cakaLastnika(stanjeIzFazeOrkestratorja("caka-lastnika")), true);

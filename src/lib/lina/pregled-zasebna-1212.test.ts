@@ -13,10 +13,17 @@ describe("pregled zasebne veje 2.3", () => {
     const stara = process.env.PATH;
     process.env.PATH = `${bin}${path.delimiter}${stara}`;
     const videno: string[] = [];
-    const zagon: Zagon = async (ukaz, args, _c, _e, m) => { videno.push(`${ukaz} ${args.join(" ")} ${m?.vhod ?? ""}`); return "ok"; };
+    let okolje: NodeJS.ProcessEnv = {};
+    const zagon: Zagon = async (ukaz, args, _c, e, m) => { okolje = e; videno.push(`${ukaz} ${args.join(" ")} ${m?.vhod ?? ""}`); return "ok"; };
+    const zaslon = { DISPLAY: process.env.DISPLAY, WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY, XAUTHORITY: process.env.XAUTHORITY };
+    process.env.DISPLAY = ":0"; process.env.WAYLAND_DISPLAY = "wayland-0"; process.env.XAUTHORITY = "/tmp/x";
     try {
     await klic("claude", "Uporabi kljuc ghp_abcdefghijklmnopqrstuvwxyz0123456789 za klic", zagon);
-    } finally { process.env.PATH = stara; }
+    } finally {
+      process.env.PATH = stara;
+      for (const [k, v] of Object.entries(zaslon)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
+    for (const k of ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"]) assert.equal(okolje[k], undefined, `claude brez ${k}`);
     assert.ok(videno.length > 0);
     assert.ok(videno.every((v) => !v.includes("ghp_abcdefghijklmnopqrstuvwxyz0123456789")), videno.join("|"));
   });
