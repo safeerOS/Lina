@@ -855,9 +855,13 @@ class LinaPogovorPogled(
         val asist = trenutniAsistent()
         val mojRod = rod
         // E0f(a): izrecni ukaz »poslji na racunalnik« gre deterministicno na racunalnik, brez modela telefona (priponke: E0f b)
-        val smejoNaRacunalnik = binarne.all { it.ime.substringAfterLast('.', "").lowercase() in setOf("pdf", "txt", "md") }
-        if (smejoNaRacunalnik) si.safeer.lina.samostojna.UkazNaRacunalnik.razberi(vnos)?.let { naloga ->
-            odstrani(nalaganje); caka = false; osvezi(); predajNalogo(asist, naloga, binarne); return
+        val smejoNaRacunalnik = binarne.all { it.ime.substringAfterLast('.', "").lowercase() in setOf("pdf", "txt", "md", "zip") }
+        // zip projekta (lastnik 12. 12. 2026): vedno na racunalnik, kjer ga Lina odpre (odpri_zunanjo_kodo), prebere kodo in predlaga popravke
+        val imaArhiv = binarne.any { it.vrsta == si.safeer.lina.samostojna.VrstaPriponke.ARHIV }
+        val nalogaZaRacunalnik = si.safeer.lina.samostojna.UkazNaRacunalnik.razberi(vnos)
+            ?: if (imaArhiv) si.safeer.lina.samostojna.nalogaZaZip(vnos) else null
+        if (smejoNaRacunalnik && nalogaZaRacunalnik != null) {
+            odstrani(nalaganje); caka = false; osvezi(); predajNalogo(asist, nalogaZaRacunalnik, binarne); return
         }
         nit.execute {
             val odgovor = try { asist.povej(vnos, binarne, nezaupano) } catch (e: Exception) { Odgovor.Napaka(e.javaClass.simpleName) }

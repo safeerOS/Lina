@@ -8,6 +8,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -84,5 +85,14 @@ class PriponkeTest {
         assertEquals(1, poslano[0].single().priponke.size)
         assertTrue(poslano[1].all { it.priponke.isEmpty() })
         assertEquals(3, poslano[1].size)
+    }
+
+    @Test fun zipJeArhivInGreNaRacunalnik() {
+        val zip = byteArrayOf(0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0)
+        assertEquals(VrstaPriponke.ARHIV to "application/zip", zaznajVrstoPriponke(zip, "projekt.zip"))
+        assertTrue(podpiraPriponko(Ponudnik.GROK, VrstaPriponke.ARHIV, "application/zip"))
+        assertTrue(nalogaZaZip("").contains("odpri_zunanjo_kodo"))
+        assertTrue(nalogaZaZip("Poglej kodo\n[Priložena datoteka »a.zip« (zip arhiva) je dodana k sporočilu.]").startsWith("Poglej kodo"))
+        assertFalse(nalogaZaZip("Poglej kodo\n[Priložena datoteka »a.zip« (zip arhiva) je dodana k sporočilu.]").contains("Priložena datoteka"))
     }
 }
