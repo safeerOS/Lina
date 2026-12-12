@@ -625,9 +625,20 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
               await isciVMapi(polna, globina + 1);
             } else if (v.isFile()) {
               if (koncnice && !koncnice.some((ext) => v.name.toLowerCase().endsWith(ext))) continue;
-              const st = await lstat(polna).catch(() => null);
-              if (!st || st.size > 1_000_000) continue;
-              const vsebina = await readFile(polna, "utf8").catch(() => null);
+              // brez sledenja povezavam in brez cakanja na posebne datoteke (kot preberi_datoteko; pregled 12. 12., N-12)
+              const vsebina = await (async () => {
+                try {
+                  const f = await odpriBrezPovezave(polna, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+                  try {
+                    const ss = await f.stat();
+                    return ss.isFile() && ss.size <= 1_000_000 ? await f.readFile("utf8") : null;
+                  } finally {
+                    await f.close();
+                  }
+                } catch {
+                  return null;
+                }
+              })();
               if (vsebina === null) continue;
               // binarne datoteke (znak NUL) preskoci, kot obljublja opis
               if (vsebina.includes("\u0000")) continue;

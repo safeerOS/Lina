@@ -172,6 +172,9 @@ export class RtpSeja extends EventEmitter {
         this.statistika.zavrnjenSsrc++;
         return;
       }
+    } else if (this.kandidatSsrc) {
+      // veljaven paket trenutnega SSRC prekine vrsto kandidata (pregled 12. 12., N-10): tuj tok ne sme nabirati paketov med pravimi
+      this.kandidatSsrc = null;
     }
     if (this.zadnjaZaporedna !== null && p.tip === this.m.tipKodeka) {
       const razlika = (p.zaporedna - this.zadnjaZaporedna) & 0xffff;

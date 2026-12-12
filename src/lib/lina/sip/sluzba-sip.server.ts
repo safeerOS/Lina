@@ -237,11 +237,17 @@ export class SipSluzba {
     }
     this.mostovi.add(most);
     void most.koncan.then(() => {
-      this.mostovi.delete(most);
+      if (!this.mostovi.delete(most)) return;
       this.odv.sprosti(callSid);
       this.dnevnik("klic-konec");
     });
-    await most.zacni();
+    try {
+      await most.zacni();
+    } catch (e) {
+      // izjema po sprejemu klica ne sme trajno zaklenit linije (pregled 12. 12., N-09)
+      if (this.mostovi.delete(most)) this.odv.sprosti(callSid);
+      throw e;
+    }
   }
 }
 

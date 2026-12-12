@@ -137,14 +137,14 @@ function DodajVir({ z, klici, zaposlen, onDejanje, onDatoteka }: { z: Zvezek; kl
             if (f) onDatoteka(f);
           }} />
       </label>
-      <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => (e.preventDefault(), onDejanje({ dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "splet", naslov } }), setNaslov(""))}>
+      <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => (e.preventDefault(), onDejanje({ dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "splet", naslov } }))}>
         <label className="flex items-center gap-2">
           {tZ("dodajSplet")}
           <input className={POLJE} type="url" value={naslov} onChange={(e) => setNaslov(e.target.value)} />
         </label>
         <button type="submit" className="lina-gumb-majhen" disabled={zaposlen || !naslov.trim()}>{tZ("dodaj")}</button>
       </form>
-      <form className="flex flex-col gap-1" onSubmit={(e) => (e.preventDefault(), onDejanje({ dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "besedilo", ime, besedilo } }), setIme(""), setBesedilo(""))}>
+      <form className="flex flex-col gap-1" onSubmit={(e) => (e.preventDefault(), onDejanje({ dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "besedilo", ime, besedilo } }))}>
         <span className="font-semibold">{tZ("dodajZapisek")}</span>
         <label className="flex items-center gap-2">
           {tZ("imeZapiska")}
@@ -156,7 +156,7 @@ function DodajVir({ z, klici, zaposlen, onDejanje, onDatoteka }: { z: Zvezek; kl
         </label>
         <button type="submit" className="lina-gumb-majhen self-start" disabled={zaposlen || !ime.trim() || !besedilo.trim()}>{tZ("dodaj")}</button>
       </form>
-      <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => (e.preventDefault(), onDejanje({ dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "klic", klic } }), setKlic(""))}>
+      <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => (e.preventDefault(), onDejanje({ dejanje: "dodajVir", zvezek: z.id, vnos: { vrsta: "klic", klic } }))}>
         <label className="flex items-center gap-2">
           {tZ("dodajKlic")}
           <select className={POLJE} value={klic} onChange={(e) => setKlic(e.target.value)}>

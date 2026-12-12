@@ -1155,13 +1155,14 @@ function useDanes() {
 }
 
 export function DanesPregled({ onPredlog, osveziPopravke }: { onPredlog: (besedilo: string) => void; osveziPopravke?: number }) {
-  const { zdaj, pregled, vrstice, opravljeno } = useDanes();
+  const { zdaj, pregled, vrstice, opravljeno, napaka } = useDanes();
 
   return (
     <aside className="flex min-w-0 flex-col gap-6 rounded-3xl bg-[var(--color-sheet)] p-5 sm:p-6" aria-label={t("danesNaslov")}>
       <div>
         <h3 className="display text-2xl">{t("danesNaslov")}</h3>
         <p className="mt-1 text-sm text-[var(--color-moss)]">{zdaj ? datumDanes(zdaj) : " "}</p>
+        {napaka ? <p role="alert" className="mt-2 text-sm text-[var(--color-signal)]">{napaka}</p> : null}
         {pregled && vrstice.length === 0 && pregled.zamujeno.length === 0 ? <p className="mt-4 text-sm text-[var(--color-brass)]">{t("danesPrazno")}</p> : null}
         {vrstice.length > 0 ? (
           <ul className="mt-4 divide-y divide-[var(--color-rule)]">

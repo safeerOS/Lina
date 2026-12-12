@@ -4,6 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "n
 import { createSocket } from "node:dgram";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { najdiProgram } from "./gradnje-github.server.ts";
@@ -18,7 +19,7 @@ import { razcleniSip } from "./sip/sporocilo.ts";
 import { dodajDejstvo } from "./spomin.server.ts";
 import { naslednjaStranTwilio, povezi, stevilkeTwilio } from "./twilio-racun.server.ts";
 
-const KOREN = new URL("../../../", import.meta.url).pathname;
+const KOREN = fileURLToPath(new URL("../../../", import.meta.url));
 const izvor = (pot: string): string => readFileSync(path.join(KOREN, pot), "utf8");
 const tmp = (p: string): string => mkdtempSync(path.join(tmpdir(), p));
 
@@ -46,9 +47,8 @@ describe("pregled C: vmesnik (U-9, U-10, U-11, U-19, U-7)", () => {
   it("U-19 (del): DodajVir ima key po zvezku in izprazni polja", () => {
     const s = izvor("src/components/lina2/zvezki.tsx");
     assert.match(s, /<DodajVir key=\{z\.id\}/);
-    assert.match(s, /setNaslov\(""\)\)\}>/);
-    assert.match(s, /setIme\(""\), setBesedilo\(""\)\)\}>/);
-    assert.match(s, /setKlic\(""\)\)\}>/);
+    // polja se ne praznijo pred uspehom zahteve (neodvisni pregled 12. 12., N-16)
+    assert.doesNotMatch(s, /dodajVir[^\n]*\), set(?:Naslov|Ime|Klic)\(""\)/);
   });
   it("U-7 (del): besedila SIP nastavitev gredo skozi prevode", () => {
     const s = izvor("src/components/sip-nastavitve.tsx");
