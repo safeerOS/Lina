@@ -6,5 +6,5 @@ GESLO=$1; CILJ=$2
 KOREN=$(git rev-parse --show-toplevel)
 [ ! -e "$CILJ" ] || { echo "ciljna mapa ze obstaja: $CILJ" >&2; exit 2; }
 git -C "$KOREN" worktree add --detach "$CILJ" 9ed08429
-gpg --batch --pinentry-mode loopback --passphrase-file "$GESLO" -d "$KOREN/zasebno/zasebna-veja-9ed08429-6fcea091.diff.gpg" | git -C "$CILJ" apply --index
+gpg --batch --pinentry-mode loopback --passphrase-file "$GESLO" -d "$KOREN/zasebno/zasebna-veja-9ed08429-ec09d687.diff.gpg" | git -C "$CILJ" apply --index
 echo "obnovljeno v $CILJ (drevo: $(git -C "$CILJ" write-tree))"
