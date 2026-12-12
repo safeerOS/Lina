@@ -8,6 +8,8 @@ import {
   type IdPovezave, type IzidVira, type KajPotrebujeTebe, type Povezava, type StanjePovezave, type VirPotrebe,
 } from "./kaj-potrebuje-tebe.ts";
 import { stanjeMejePorabe } from "./meja-porabe.server.ts";
+import { lokalniGlasNaVoljo } from "./glas-lokalni.server.ts";
+import { stanjeSvetovalca, tajnicaLokalno } from "./svetovalec.server.ts";
 import { CAKA_N8N_MS } from "./n8n.ts";
 import { DATOTEKA_PREDLOGOV_N8N, jeN8nVklopljen } from "./n8n.server.ts";
 import { DATOTEKA_RACUNA_N8N } from "./n8n-priprava.server.ts";
@@ -65,6 +67,11 @@ export const PRIVZETI_BRALCI: Record<Exclude<VirPotrebe, "klici" | "avtonomija">
     // Prijava, ki se ni izmerjena (zagon), ni dokazano neveljavna: brez datoteke Line Vertex uporabi privzeti ADC uporabnika
     // (adc.server.ts izAdc), zato odsotnost datoteke ni dokaz (slepi pregled 105, 1 - zavrnjeno po preverbi). Kot telefon: NEZNANO ni »nadomestek«.
     const z = zdravjeTajnice((await verigaKlica(root)).map((m) => ({ ponudnik: m.provider, izlocen: jeIzlocen(m) })));
+    // Klic z lokalnim glasom in stikalom »tudi tajnica« gre prek svetovalca, mimo verige modelov (telefon-zagon.server.ts):
+    // izbran, dosegljiv svetovalec je delujoca pot, vrstice »brez delujoce poti« ni (lastnik 12. 12. 2026: »ni logicno«).
+    if (z?.pot !== "glavna" && lokalniGlasNaVoljo() && tajnicaLokalno(root) && (await stanjeSvetovalca(root)).izbrani.length > 0) {
+      return { stevilo: 0, najstarejse: null };
+    }
     if (z?.pot === "nadomestek") return { stevilo: 1, najstarejse: null, pot: "nadomestek", prek: z.prek };
     if (z?.pot === "brez") return { stevilo: 1, najstarejse: null, pot: "brez" };
     return { stevilo: 0, najstarejse: null };
