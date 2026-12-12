@@ -25,7 +25,7 @@ const UKAZ_RACUNALNIK_AKCIJA =
   /(?:dokon[cč]aj\s+nalog|nadaljuj\s+nalog|v\s+zavihku\s+ra[cč]unalnik|na\s+ra[cč]unalniku\s+(?:izvedi|naredi|pripravi|odpri|preveri)|Lina-naloge)/iu;
 
 const UKAZ_DELO_V_MAPI_ALI_REPOJU =
-  /(?:^(?:preveri|poglej|za[zž]eni|popravi|ustvari|naredi|preglej|izvedi|posodobi|zgradi|poi[sš][cč]i|o[cč]isti)\b[^?]{0,120}(?:\b(?:git|repo|repozitorij|test\w*|preizkus\w*|gradnj\w*|build|map[aioe]|datotek\w*|kodo|projekt\w*|paket|apk|deb|npm|pnpm|node|script|skript)\b|~\/|\/home\/))/iu;
+  /(?:^(?:preveri|poglej|za[zž]eni|popravi|ustvari|naredi|preglej|izvedi|posodobi|zgradi|poi[sš][cč]i|o[cč]isti)\b[^?]{0,120}(?:\b(?:git|repo|repozitorij|test\w*|preizkus\w*|gradnj\w*|build|map[aioe]|datotek\w*|kodo|projekt\w*|paket|apk|deb|npm|pnpm|node|script|skript|odvisnost\w*|aplikacij\w*|stre[zž]nik\w*|sesuv\w*|knji[zž]nic\w*)\b|~\/|\/home\/))/iu;
 
 const UKAZ_USTVARI_DATOTEKO = /(?:^|[\s,])(?:ustvari|naredi|shrani)\s[^?]{0,100}?(?:datotek|\bmap[aoiue]\b)/iu;
 
