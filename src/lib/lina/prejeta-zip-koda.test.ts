@@ -23,6 +23,13 @@ describe("zip projekta s telefona: Lina ga odpre in prebere kodo", () => {
     const r = await orodje(root).izvedi({ vir: "zip", pot: sh.pot }, { root } as any);
     assert.ok((r as any).ok, JSON.stringify(r));
     assert.match(String((r as any).rezultat), /uspesno odprta/);
+    // naslednji korak verige: koda v seji se da prebrati in popraviti v delovni kopiji (zip -> odpri -> beri -> uredi)
+    const id = /sejo (z-[a-z0-9-]+|[a-z0-9-]+)\./i.exec(String((r as any).rezultat))?.[1] ?? "";
+    assert.ok(id, String((r as any).rezultat));
+    const beri = orodjaLine(root).find((x) => x.definicija.ime === "preberi_datoteko")!;
+    const b = (await beri.izvedi({ pot: path.join(root, "zunanja-koda", id, "delo", "src", "a.ts") }, { root } as any)) as any;
+    assert.ok(b.ok, JSON.stringify(b));
+    assert.match(String(b.rezultat), /export const a = 1/);
   });
 
   it("druga datoteka v podatkih Line ostane zaprta", async () => {

@@ -132,7 +132,8 @@ async function dovoljenaPot(
     const ls = await lstat(surova).catch(() => null);
     if (ls?.isFile()) return { pot: surova, prepovedane: m.prepovedane };
   }
-  if (!m.dovoljene.length) return { napaka: m.razlog ?? "Ni dovoljenih map: lastnik jih doda v zavihku Racunalnik (dovoljene mape)." };
+  // seja zunanje kode (E0i): branje/urejanje v njej ne zahteva vpisane dovoljene mape (preveri() spodaj jo omeji na delo/ in izvirnik/)
+  if (!m.dovoljene.length && !znotraj(path.join(m.podatki, "zunanja-koda"), surova)) return { napaka: m.razlog ?? "Ni dovoljenih map: lastnik jih doda v zavihku Racunalnik (dovoljene mape)." };
   const preveri = (p: string): string | null => {
     const zkKoren = path.join(m.podatki, "zunanja-koda");
     // naloga 38: seja zunanje kode je izjema samo za <seja>/delo in <seja>/izvirnik (branje); skrite, prepovedane in skrivnosti se preverijo naprej
