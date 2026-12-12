@@ -85,7 +85,7 @@ import {
   nizOdstranitveRacunalnika,
 } from "./kanal-claude.ts";
 import { preberiKanal, preveriKoren } from "./kanal-claude.server.ts";
-import { NAJVEC_BAJTOV_DATOTEKE, shraniPrejetoDatoteko } from "./prejete-datoteke.server.ts";
+import { NAJVEC_BAJTOV_ZIP, shraniPrejetoDatoteko } from "./prejete-datoteke.server.ts";
 import { nizDovoljenjaOdobritve } from "./dovoljenja-podobne.ts";
 import { obsegIzPrikaza, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { NapakaKode, PAIR_ID, type SeznanitevSKodo } from "./koda-seznanitev.ts";
@@ -1711,7 +1711,7 @@ export class AsistentStreznik {
     const glava = (ime: string) => { const v = req.headers[ime]; return typeof v === "string" ? v : ""; };
     const dolzina = Number(glava("content-length") || "0");
     if (!(dolzina > 0)) throw new Napaka(411, "dolzina", "Manjka dolzina telesa.");
-    if (dolzina > NAJVEC_BAJTOV_DATOTEKE) throw new Napaka(413, "prevelik", "Telo je preveliko.");
+    if (dolzina > NAJVEC_BAJTOV_ZIP) throw new Napaka(413, "prevelik", "Telo je preveliko.");
     const zgostitev = glava("x-lina-zgostitev");
     if (!/^[a-f0-9]{64}$/.test(zgostitev)) throw new Napaka(400, "oblika", "Manjka zgostitev datoteke.");
     let ime = "";
@@ -1729,7 +1729,7 @@ export class AsistentStreznik {
       let n = 0;
       for await (const k of req) {
         n += (k as Buffer).length;
-        if (n > NAJVEC_BAJTOV_DATOTEKE) throw new Napaka(413, "prevelik", "Telo je preveliko.");
+        if (n > NAJVEC_BAJTOV_ZIP) throw new Napaka(413, "prevelik", "Telo je preveliko.");
         h.update(k as Buffer);
         kosi.push(k as Buffer);
       }

@@ -11,7 +11,9 @@ import { randomBytes } from "node:crypto";
 export const MAPA_PREJETIH_DATOTEK = "prejete-datoteke";
 export const NAJVEC_BAJTOV_DATOTEKE = 20 * 1024 * 1024;
 export const NAJVEC_PREJETIH_DATOTEK = 50;
-const PRIPONE = ["pdf", "txt", "md"] as const;
+const PRIPONE = ["pdf", "txt", "md", "zip"] as const;
+/** Zip projekta s telefona (lastnik 12. 12. 2026): do 50 MiB, ostali tipi do NAJVEC_BAJTOV_DATOTEKE. */
+export const NAJVEC_BAJTOV_ZIP = 50 * 1024 * 1024;
 export type Razlog = "pripona" | "vsebina" | "prevelika" | "polno" | "prazna";
 
 /** Varno ime: samo osnova poti, znaki [A-Za-z0-9._-], do 80 znakov; pripona mora biti na seznamu; sicer null. */
@@ -35,8 +37,9 @@ export async function shraniPrejetoDatoteko(root: string, ime: unknown, b: Buffe
   const v = varnoIme(ime);
   if (!v) return { ok: false, razlog: "pripona" };
   if (b.length === 0) return { ok: false, razlog: "prazna" };
-  if (b.length > NAJVEC_BAJTOV_DATOTEKE) return { ok: false, razlog: "prevelika" };
-  if (v.pripona === "pdf" ? b.subarray(0, 5).toString("latin1") !== "%PDF-" : !jeBesedilo(b)) return { ok: false, razlog: "vsebina" };
+  if (b.length > (v.pripona === "zip" ? NAJVEC_BAJTOV_ZIP : NAJVEC_BAJTOV_DATOTEKE)) return { ok: false, razlog: "prevelika" };
+  const jeVsebinaOk = v.pripona === "pdf" ? b.subarray(0, 5).toString("latin1") === "%PDF-" : v.pripona === "zip" ? b.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])) : jeBesedilo(b);
+  if (!jeVsebinaOk) return { ok: false, razlog: "vsebina" };
   const mapa = path.join(root, MAPA_PREJETIH_DATOTEK);
   await mkdir(mapa, { recursive: true, mode: 0o700 });
   if ((await readdir(mapa)).length >= NAJVEC_PREJETIH_DATOTEK) return { ok: false, razlog: "polno" };

@@ -127,6 +127,11 @@ async function dovoljenaPot(
   }
   const { mejeOrodijOrkestratorja } = await import("./claude-naloge.server.ts");
   const m = await mejeOrodijOrkestratorja(root);
+  // priponke s telefona (prejete-datoteke.server.ts): BRANJE samo neposrednih otrok te mape (obicajna datoteka, ne povezava, ne skrivnost)
+  if (nacin === "beri" && path.dirname(surova) === path.join(m.podatki, "prejete-datoteke") && !SKRIVNOSTNO_IME.test(path.basename(surova))) {
+    const ls = await lstat(surova).catch(() => null);
+    if (ls?.isFile()) return { pot: surova, prepovedane: m.prepovedane };
+  }
   if (!m.dovoljene.length) return { napaka: m.razlog ?? "Ni dovoljenih map: lastnik jih doda v zavihku Racunalnik (dovoljene mape)." };
   const preveri = (p: string): string | null => {
     const zkKoren = path.join(m.podatki, "zunanja-koda");
