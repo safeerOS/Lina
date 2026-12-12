@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, type Dirent } from "node:fs";
 /**
  * Svetovalec: lokalni model dela nalogo in po nasvet sam vpraša oblačnega agenta, ki je na tem računalniku že nameščen in
  * prijavljen (claude, agy, grok). Brez ključev, strežnika in terminala. Agent dobi samo vprašanje in teče v prazni mapi. Claude teče
@@ -84,44 +84,70 @@ const zazeni: Zagon = (ukaz, args, cwd, env, m) =>
     p.stdin.end(m?.vhod ?? "");
   });
 
-/** Mape s prijavo, ki jih agent v peskovniku vidi; vse drugo v domači mapi je skrito. */
 /**
- * Neodvisni pregled 12. 12., 2.1 in 2.2 (izmerjeno 12. 12. 2026 z dejanskim agy in grok v bwrap):
- * - mape konfiguracije so samo za branje; pisljivi so le podatki stanja (agy: antigravity-cli, antigravity; grok: vse razen kavljev,
- *   vticnikov, nastavitev in programov), zato podtaknjen kavelj ali MCP ne preživi do naslednjega zagona zunaj peskovnika;
- * - agy ne dobi surovega vodila seje, ampak filtriran posrednik, ki prepusti samo org.freedesktop.secrets (prijava v zbirki kljucev);
- *   drugo na systemd1 naj ne bi bilo dosegljivo (preverja test s klicem prek posrednika). Ostanek: agy doseze celotno zbirko kljucev.
+ * Neodvisni pregled peskovnika 12. 12. (1.1, 1.3, 1.4): mape agentov so SAMO ZA BRANJE, zapisljivo je izkljucno znano stanje (beli seznam,
+ * dejansko obstojece vnose prebere ob klicu). Nov ali neznan vnos (kavelj, MCP, spretnost, nastavitev, program, simbolna povezava) ostane
+ * samo za branje, zato ga agent ne more podtakniti niti ustvariti; ce nova razlicica agenta potrebuje novo stanje, jasno odpove (zaprto).
+ * agy dobi filtriran D-Bus (samo org.freedesktop.secrets), ne surovega vodila seje. Ostanek: doseze celotno zbirko kljucev.
  */
+const STANJE: Record<Exclude<Svetovalec, "claude">, Array<{ mapa: string[]; mape: Set<string>; datoteke: RegExp }>> = {
+  agy: ["antigravity", "antigravity-cli"].map((m) => ({
+    mapa: [".gemini", m],
+    mape: new Set(["conversations", "brain", "scratch", "cache", "log", "crashes", "daemon", "knowledge", "presence", "annotations", "implicit", "sidecar_data", "html_artifacts", "chapter_titles", "persistent_terminals", "plugin_data"]),
+    datoteke: /^(agyhub_summaries_proto\.pb|antigravity_state\.pbtxt(\.bak)?|conversation_summaries\.db(-shm|-wal)?|installation_id|jetbox_summaries_proto\.pb|jetski_state\.pbtxt|last_check\.timestamp|cli\.log|history\.jsonl)$/,
+  })),
+  grok: [{
+    mapa: [".grok"],
+    mape: new Set(["sessions", "logs", "memtrace", "process-records", "downloads", "grove", "worktrees"]),
+    datoteke: /^(auth\.json(\.lock)?|agent_id|active_sessions\.(json|lock)|models_cache\.json(\.lock)?|settings_cache\.json|tip_cursor\.json|experiments_remote\.json|worktrees\.db(-shm|-wal)?|managed_config\.lock)$/,
+  }],
+};
+
 function vezeMapPrijave(kdo: Exclude<Svetovalec, "claude">, dom: string): string[] {
-  const p = (...d: string[]) => path.join(dom, ...d);
-  if (kdo === "agy") {
-    // mcp_config.json je povezava v ro mapo config (ze samo za branje); v zapisljivih podmapah so nastavitve, spretnosti in programi: ti spet samo za branje (preverjeno z ls 12. 12. 2026)
-    const brano = [["antigravity", "bin"], ["antigravity", "lib"], ["antigravity", "builtin"],
-      ["antigravity-cli", "settings.json"], ["antigravity-cli", "settings.json.bak"], ["antigravity-cli", "skills"], ["antigravity-cli", "bin"],
-      ["antigravity-cli", "builtin"], ["antigravity-cli", "plugin_cli_shims"], ["antigravity-cli", "updater"]];
-    return ["--ro-bind-try", p(".gemini"), p(".gemini"), "--ro-bind-try", p(".antigravity"), p(".antigravity"),
-      "--bind-try", p(".gemini", "antigravity-cli"), p(".gemini", "antigravity-cli"), "--bind-try", p(".gemini", "antigravity"), p(".gemini", "antigravity"),
-      ...brano.flatMap((z) => ["--ro-bind-try", p(".gemini", ...z), p(".gemini", ...z)])];
+  const izhod: string[] = kdo === "agy" ? ["--ro-bind-try", path.join(dom, ".gemini"), path.join(dom, ".gemini"), "--ro-bind-try", path.join(dom, ".antigravity"), path.join(dom, ".antigravity")] : [];
+  for (const k of STANJE[kdo]) {
+    const koren = path.join(dom, ...k.mapa);
+    let vnosi: Dirent[];
+    try { vnosi = readdirSync(koren, { withFileTypes: true }); } catch { continue; }
+    izhod.push("--ro-bind-try", koren, koren);
+    for (const v of vnosi) {
+      const pot = path.join(koren, v.name);
+      if ((v.isDirectory() && k.mape.has(v.name)) || (v.isFile() && k.datoteke.test(v.name))) izhod.push("--bind", pot, pot);
+    }
   }
-  return ["--bind-try", p(".grok"), p(".grok"), ...["hooks", "installed-plugins", "config.toml", "bin", "bundled", "vendor", "marketplace-cache", "completions"].flatMap((z) => ["--ro-bind-try", p(".grok", z), p(".grok", z)])];
+  return izhod;
 }
 
-/** Filtriran posrednik za vodilo seje (xdg-dbus-proxy); null = ni na voljo, agy se ne zazene (zaprto). */
-async function dbusPosrednik(): Promise<{ vticnica: string; zapri: () => Promise<void> } | null> {
+/** Filtriran posrednik za vodilo seje (xdg-dbus-proxy); null = ni na voljo, agy se ne zazene (zaprto). Samo naslov unix:path (abstraktnega ne moremo skriti: omrezje je skupno). */
+export const jeNaslovVodila = (n: string | undefined): n is string => !!n && /^unix:path=\/[^,;]+$/.test(n);
+async function dbusPosrednik(signal?: AbortSignal): Promise<{ vticnica: string; zapri: () => Promise<void> } | null> {
   const naslov = process.env.DBUS_SESSION_BUS_ADDRESS;
   const pot = await potPrograma("xdg-dbus-proxy");
-  if (!naslov || !pot) return null;
+  if (!jeNaslovVodila(naslov) || !pot || signal?.aborted) return null;
   const mapa = await mkdtemp(path.join(tmpdir(), "lina-dbus-"));
   const vticnica = path.join(mapa, "bus");
-  const p = spawn(pot, [naslov, vticnica, "--filter", "--talk=org.freedesktop.secrets"], { stdio: "ignore" });
+  // --fd=3: posrednik javi pripravljenost z bajtom in se sam ustavi, ko se cev zapre (tudi ob padcu Node)
+  const p = spawn(pot, [naslov, vticnica, "--filter", "--talk=org.freedesktop.secrets", "--fd=3"], { stdio: ["ignore", "ignore", "ignore", "pipe"] });
+  const cev = p.stdio[3] as NodeJS.ReadableStream & { destroy: () => void };
+  const konec = new Promise<void>((r) => p.once("exit", () => r()));
   p.on("error", () => {});
-  const zapri = async () => { p.kill("SIGKILL"); await rm(mapa, { recursive: true, force: true }); };
-  for (let i = 0; i < 40; i++) {
-    if (await access(vticnica).then(() => true, () => false)) return { vticnica, zapri };
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  await zapri();
-  return null;
+  let zaprt = false;
+  const zapri = async () => {
+    if (zaprt) return;
+    zaprt = true;
+    cev.destroy();
+    p.kill("SIGKILL");
+    await Promise.race([konec, new Promise((r) => setTimeout(r, 1000).unref?.())]);
+    await rm(mapa, { recursive: true, force: true });
+  };
+  const pripravljen = await new Promise<boolean>((resi) => {
+    const rok = setTimeout(() => resi(false), 3000);
+    cev.once("data", () => { clearTimeout(rok); resi(true); });
+    p.once("exit", () => { clearTimeout(rok); resi(false); });
+    signal?.addEventListener("abort", () => { clearTimeout(rok); resi(false); }, { once: true });
+  });
+  if (!pripravljen) { await zapri(); return null; }
+  return { vticnica, zapri };
 }
 
 async function potPrograma(ime: string): Promise<string | null> {
@@ -139,11 +165,11 @@ async function ukazAgenta(kdo: Svetovalec, v: string, cwd: string, dbus = "/dev/
   if (kdo === "claude") return [pot, ARGUMENTI.claude(v)];
   const bwrap = jeLinux() ? await potPrograma("bwrap") : null;
   if (!bwrap) return null;
-  if (kdo === "agy" && !(await potPrograma("xdg-dbus-proxy"))) return null;
+  if (kdo === "agy" && (!(await potPrograma("xdg-dbus-proxy")) || !jeNaslovVodila(process.env.DBUS_SESSION_BUS_ADDRESS))) return null;
   const dom = homedir();
   const prava = await realpath(pot);
   return [bwrap, [
-    "--die-with-parent", "--new-session", "--unshare-pid", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+    "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
     "--tmpfs", dom, "--tmpfs", "/tmp", "--tmpfs", "/mnt", "--tmpfs", "/media",
     // /run skrije vtičnice (Docker = skrbniške pravice, seja namizja); od tam ostane samo razreševanje imen
     "--tmpfs", "/run", "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve", "--tmpfs", "/var", "--tmpfs", "/srv",
@@ -199,6 +225,11 @@ export async function klic(kdo: Svetovalec, vprasanje0: string, zagon: Zagon = z
   const vprasanje = zakrijZaPosiljanje(vprasanje0).besedilo;
   // dovoljeni seznam (kot pri nalogah): zunanji program ne dobi ključev ponudnikov, žetonov Twilio/GitHub ali SSH_AUTH_SOCK
   const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => DOVOLJENO_OKOLJE.test(k)));
+  if (kdo !== "claude") {
+    // v peskovniku ni zaslona (X11/Wayland sta po abstraktnih vticnicah dosegljiva prek skupnega omrezja); agy vidi samo posrednik vodila
+    for (const k of ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS"]) delete env[k];
+    if (kdo === "agy") env.DBUS_SESSION_BUS_ADDRESS = `unix:path=/run/user/${process.getuid?.()}/bus`;
+  }
   // obe stikali: brez njiju claude sam prebere datoteko iz »@/pot« v besedilu, tudi z --tools "" (preverjeno 11. 12. 2026)
   env.CLAUDE_CODE_DISABLE_FILE_MENTIONS = "1";
   env.CLAUDE_CODE_DISABLE_ATTACHMENTS = "1";
@@ -207,7 +238,7 @@ export async function klic(kdo: Svetovalec, vprasanje0: string, zagon: Zagon = z
   try {
     const poziv = `Odgovori kot svetovalec, kratko in konkretno, brez uporabe orodij.\n\n${vprasanje}`;
     const besedilo = m ? vprasanje : poziv;
-    posrednik = kdo === "agy" ? await dbusPosrednik() : null;
+    posrednik = kdo === "agy" ? await dbusPosrednik(m?.signal) : null;
     if (kdo === "agy" && !posrednik) throw new Error("svetovalec ni na voljo");
     const pripravljen = await ukazAgenta(kdo, besedilo, cwd, posrednik?.vticnica);
     if (!pripravljen) throw new Error("svetovalec ni na voljo");

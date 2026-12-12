@@ -1,10 +1,10 @@
 /** Neodvisni pregled zasebne veje 12. 12. 2026: 2.3 - skrivnost v vprasanju ne gre k svetovalcu niti prek klic(). Komentarji brez sumnikov. */
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { klic, type Zagon } from "./svetovalec.server.ts";
+import { jeNaslovVodila, klic, type Zagon } from "./svetovalec.server.ts";
 
 describe("pregled zasebne veje 2.3", () => {
   it("klic() zakrije zeton v vprasanju (tajnica in vodja gresta mimo vprasajSvetovalca)", async () => {
@@ -48,46 +48,76 @@ describe("pregled zasebne veje 2.4-2.10 (izvor)", () => {
   });
 });
 
-describe("pregled zasebne veje 2.2: grok v peskovniku ima kavlje in vticnike samo za branje", () => {
-  it("bwrap argumenti", { skip: process.platform !== "linux" }, async () => {
-    const { existsSync } = await import("node:fs");
-    if (!existsSync("/usr/bin/bwrap")) return; // brez sistemskega bwrap grok ni na voljo
-    const bin = mkdtempSync(path.join(os.tmpdir(), "bing-"));
-    writeFileSync(path.join(bin, "grok"), "", { mode: 0o755 });
-    const stara = process.env.PATH;
-    process.env.PATH = `${bin}${path.delimiter}${stara}`;
-    let args: string[] = [];
-    try {
-      await klic("grok", "Kako?", async (_u, a) => { args = a; return "ok"; });
-    } finally { process.env.PATH = stara; }
-    const dom = os.homedir();
-    for (const z of ["hooks", "installed-plugins", "config.toml"]) {
-      const i = args.findIndex((a, j) => a === path.join(dom, ".grok", z) && args[j - 1] === "--ro-bind-try");
-      assert.ok(i > args.indexOf(path.join(dom, ".grok")), z);
-    }
-  });
-});
+describe("neodvisni pregled peskovnika 12. 12.: beli seznam zapisljivih poti, filtriran D-Bus, brez zaslona", () => {
+  const imaOrodja = process.platform === "linux" && existsSync("/usr/bin/bwrap");
+  const imaDbus = imaOrodja && existsSync("/usr/bin/xdg-dbus-proxy") && /^unix:path=\//.test(process.env.DBUS_SESSION_BUS_ADDRESS ?? "");
 
-describe("pregled zasebne veje 2.1: agy dobi filtriran D-Bus in konfiguracijo samo za branje", () => {
-  it("bwrap argumenti", { skip: process.platform !== "linux" }, async () => {
-    const { existsSync } = await import("node:fs");
-    if (!existsSync("/usr/bin/bwrap") || !existsSync("/usr/bin/xdg-dbus-proxy") || !process.env.DBUS_SESSION_BUS_ADDRESS) return;
+  async function zazeni(kdo: "agy" | "grok", priprava: (dom: string) => void) {
+    const dom = mkdtempSync(path.join(os.tmpdir(), "dom-"));
     const bin = mkdtempSync(path.join(os.tmpdir(), "bing-"));
-    writeFileSync(path.join(bin, "agy"), "", { mode: 0o755 });
-    const stara = process.env.PATH;
-    process.env.PATH = `${bin}${path.delimiter}${stara}`;
+    writeFileSync(path.join(bin, kdo), "", { mode: 0o755 });
+    priprava(dom);
+    const stari = { PATH: process.env.PATH, HOME: process.env.HOME, DISPLAY: process.env.DISPLAY };
+    process.env.PATH = `${bin}${path.delimiter}${stari.PATH}`;
+    process.env.HOME = dom;
+    process.env.DISPLAY = ":0";
     let args: string[] = [];
+    let env: NodeJS.ProcessEnv = {};
     try {
-      await klic("agy", "Kako?", async (_u, a) => { args = a; return '{"event":"result","result":{"status":"SUCCESS","response":"ok"}}'; });
-    } finally { process.env.PATH = stara; }
-    const dom = os.homedir();
-    const bus = `/run/user/${process.getuid?.()}/bus`;
-    const i = args.lastIndexOf(bus);
-    // vir vezave je vticnica posrednika, ne surovo vodilo seje; surova vezava vodila ne obstaja
-    assert.ok(i >= 2 && args[i - 2] === "--bind" && args[i - 1] !== bus, "vodilo prek posrednika");
-    assert.ok(!args.some((a, j) => a === bus && args[j - 1] === bus), "brez surovega vodila");
-    for (const z of ["settings.json", "skills", "bin"]) {
-      assert.ok(args.some((a, j) => a === path.join(dom, ".gemini", "antigravity-cli", z) && args[j - 1] === "--ro-bind-try"), z);
+      await klic(kdo, "Kako?", async (_u, a, _c, e) => { args = a; env = e; return '{"event":"result","result":{"status":"SUCCESS","response":"ok"}}'; });
+    } finally {
+      process.env.PATH = stari.PATH; process.env.HOME = stari.HOME;
+      if (stari.DISPLAY === undefined) delete process.env.DISPLAY; else process.env.DISPLAY = stari.DISPLAY;
+      rmSync(bin, { recursive: true, force: true });
     }
+    const rw = (p: string) => args.some((a, j) => a === p && args[j - 1] === "--bind");
+    const ro = (p: string) => args.some((a, j) => a === p && args[j - 1] === "--ro-bind-try");
+    return { dom, args, env, rw, ro, pocisti: () => rmSync(dom, { recursive: true, force: true }) };
+  }
+
+  it("grok: samo znano stanje je zapisljivo, neznani in konfiguracijski vnosi ne", { skip: !imaOrodja }, async () => {
+    const r = await zazeni("grok", (dom) => {
+      const g = path.join(dom, ".grok");
+      for (const m of ["sessions", "hooks", "novi-kavelj"]) mkdirSync(path.join(g, m), { recursive: true });
+      for (const d of ["auth.json", "config.toml", "mcp.json"]) writeFileSync(path.join(g, d), "");
+    });
+    const g = (...x: string[]) => path.join(r.dom, ".grok", ...x);
+    assert.ok(r.ro(g()), "koren samo za branje");
+    for (const ok of [g("sessions"), g("auth.json")]) assert.ok(r.rw(ok), ok);
+    for (const ne of [g(), g("hooks"), g("novi-kavelj"), g("config.toml"), g("mcp.json")]) assert.ok(!r.rw(ne), `ne zapisljivo: ${ne}`);
+    assert.ok(r.args.includes("--unshare-ipc") && r.args.includes("--unshare-uts"));
+    for (const k of ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS"]) assert.equal(r.env[k], undefined, k);
+    r.pocisti();
+  });
+
+  it("agy: prek posrednika, brez zaslona, simbolna povezava mcp_config.json ni zapisljiva", { skip: !imaDbus }, async () => {
+    const pred = new Set(readdirSync(os.tmpdir()).filter((x) => x.startsWith("lina-dbus-")));
+    const r = await zazeni("agy", (dom) => {
+      const c = path.join(dom, ".gemini", "antigravity-cli");
+      const a = path.join(dom, ".gemini", "antigravity");
+      for (const m of [path.join(c, "conversations"), path.join(c, "skills"), path.join(c, "novo-orodje"), path.join(a, "brain")]) mkdirSync(m, { recursive: true });
+      for (const d of [path.join(c, "installation_id"), path.join(c, "settings.json"), path.join(c, "nova.json")]) writeFileSync(d, "");
+      symlinkSync(path.join(dom, ".gemini", "config", "mcp_config.json"), path.join(a, "mcp_config.json"));
+    });
+    const c = (...x: string[]) => path.join(r.dom, ".gemini", "antigravity-cli", ...x);
+    const a = (...x: string[]) => path.join(r.dom, ".gemini", "antigravity", ...x);
+    for (const ok of [c("conversations"), c("installation_id"), a("brain")]) assert.ok(r.rw(ok), ok);
+    for (const ne of [c(), a(), c("skills"), c("novo-orodje"), c("settings.json"), c("nova.json"), a("mcp_config.json")]) assert.ok(!r.rw(ne), `ne zapisljivo: ${ne}`);
+    const bus = `/run/user/${process.getuid?.()}/bus`;
+    const i = r.args.lastIndexOf(bus);
+    assert.ok(i >= 2 && r.args[i - 2] === "--bind" && r.args[i - 1] !== bus, "vodilo prek posrednika");
+    assert.ok(!r.args.some((x, j) => x === bus && r.args[j - 1] === bus), "brez surovega vodila");
+    assert.equal(r.env.DBUS_SESSION_BUS_ADDRESS, `unix:path=${bus}`);
+    for (const k of ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"]) assert.equal(r.env[k], undefined, k);
+    const po = readdirSync(os.tmpdir()).filter((x) => x.startsWith("lina-dbus-") && !pred.has(x));
+    assert.deepEqual(po, [], "posrednik in mapa sta pospravljena");
+    r.pocisti();
+  });
+
+  it("abstraktni ali manjkajoc naslov vodila: agy se ne zazene (zaprto)", () => {
+    assert.equal(jeNaslovVodila("unix:abstract=/tmp/dbus-x"), false);
+    assert.equal(jeNaslovVodila("unix:path=/run/user/1000/bus,guid=1"), false);
+    assert.equal(jeNaslovVodila(undefined), false);
+    assert.equal(jeNaslovVodila("unix:path=/run/user/1000/bus"), true);
   });
 });
