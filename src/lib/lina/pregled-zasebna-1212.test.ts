@@ -47,3 +47,23 @@ describe("pregled zasebne veje 2.4-2.10 (izvor)", () => {
     assert.match(b("./svetovalec.server.ts"), /CLAUDE_CODE_DISABLE_ATTACHMENTS = "1"/);
   });
 });
+
+describe("pregled zasebne veje 2.2: grok v peskovniku ima kavlje in vticnike samo za branje", () => {
+  it("bwrap argumenti", { skip: process.platform !== "linux" }, async () => {
+    const { existsSync } = await import("node:fs");
+    if (!existsSync("/usr/bin/bwrap")) return; // brez sistemskega bwrap grok ni na voljo
+    const bin = mkdtempSync(path.join(os.tmpdir(), "bing-"));
+    writeFileSync(path.join(bin, "grok"), "", { mode: 0o755 });
+    const stara = process.env.PATH;
+    process.env.PATH = `${bin}${path.delimiter}${stara}`;
+    let args: string[] = [];
+    try {
+      await klic("grok", "Kako?", async (_u, a) => { args = a; return "ok"; });
+    } finally { process.env.PATH = stara; }
+    const dom = os.homedir();
+    for (const z of ["hooks", "installed-plugins", "config.toml"]) {
+      const i = args.findIndex((a, j) => a === path.join(dom, ".grok", z) && args[j - 1] === "--ro-bind-try");
+      assert.ok(i > args.indexOf(path.join(dom, ".grok")), z);
+    }
+  });
+});

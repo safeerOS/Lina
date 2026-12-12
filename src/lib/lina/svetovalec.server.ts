@@ -85,7 +85,39 @@ const zazeni: Zagon = (ukaz, args, cwd, env, m) =>
   });
 
 /** Mape s prijavo, ki jih agent v peskovniku vidi; vse drugo v domači mapi je skrito. */
-const MAPE_PRIJAVE: Record<Exclude<Svetovalec, "claude">, string[]> = { agy: [".gemini", ".antigravity"], grok: [".grok"] };
+/**
+ * Neodvisni pregled 12. 12., 2.1 in 2.2 (izmerjeno 12. 12. 2026 z dejanskim agy in grok v bwrap):
+ * - mape konfiguracije so samo za branje; pisljivi so le podatki stanja (agy: antigravity-cli, antigravity; grok: vse razen kavljev,
+ *   vticnikov, nastavitev in programov), zato podtaknjen kavelj ali MCP ne preživi do naslednjega zagona zunaj peskovnika;
+ * - agy ne dobi surovega vodila seje, ampak filtriran posrednik, ki prepusti samo org.freedesktop.secrets (prijava v zbirki kljucev);
+ *   StartTransientUnit in drugo na systemd1 ni dosegljivo.
+ */
+function vezeMapPrijave(kdo: Exclude<Svetovalec, "claude">, dom: string): string[] {
+  const p = (...d: string[]) => path.join(dom, ...d);
+  if (kdo === "agy") {
+    return ["--ro-bind-try", p(".gemini"), p(".gemini"), "--ro-bind-try", p(".antigravity"), p(".antigravity"),
+      "--bind-try", p(".gemini", "antigravity-cli"), p(".gemini", "antigravity-cli"), "--bind-try", p(".gemini", "antigravity"), p(".gemini", "antigravity")];
+  }
+  return ["--bind-try", p(".grok"), p(".grok"), ...["hooks", "installed-plugins", "config.toml", "bin", "bundled", "vendor", "marketplace-cache"].flatMap((z) => ["--ro-bind-try", p(".grok", z), p(".grok", z)])];
+}
+
+/** Filtriran posrednik za vodilo seje (xdg-dbus-proxy); null = ni na voljo, agy se ne zazene (zaprto). */
+async function dbusPosrednik(): Promise<{ vticnica: string; zapri: () => Promise<void> } | null> {
+  const naslov = process.env.DBUS_SESSION_BUS_ADDRESS;
+  const pot = await potPrograma("xdg-dbus-proxy");
+  if (!naslov || !pot) return null;
+  const mapa = await mkdtemp(path.join(tmpdir(), "lina-dbus-"));
+  const vticnica = path.join(mapa, "bus");
+  const p = spawn(pot, [naslov, vticnica, "--filter", "--talk=org.freedesktop.secrets"], { stdio: "ignore" });
+  p.on("error", () => {});
+  const zapri = async () => { p.kill("SIGKILL"); await rm(mapa, { recursive: true, force: true }); };
+  for (let i = 0; i < 40; i++) {
+    if (await access(vticnica).then(() => true, () => false)) return { vticnica, zapri };
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  await zapri();
+  return null;
+}
 
 async function potPrograma(ime: string): Promise<string | null> {
   // sistemske mape najprej: pisljiva mapa v PATH pred /usr/bin ne sme podtakniti lazne datoteke (neodvisni pregled 12. 12., 2.6)
@@ -96,12 +128,13 @@ async function potPrograma(ime: string): Promise<string | null> {
   return null;
 }
 
-async function ukazAgenta(kdo: Svetovalec, v: string, cwd: string): Promise<[string, string[]] | null> {
+async function ukazAgenta(kdo: Svetovalec, v: string, cwd: string, dbus = "/dev/null"): Promise<[string, string[]] | null> {
   const pot = await potPrograma(kdo);
   if (!pot) return null;
   if (kdo === "claude") return [pot, ARGUMENTI.claude(v)];
   const bwrap = jeLinux() ? await potPrograma("bwrap") : null;
   if (!bwrap) return null;
+  if (kdo === "agy" && !(await potPrograma("xdg-dbus-proxy"))) return null;
   const dom = homedir();
   const prava = await realpath(pot);
   return [bwrap, [
@@ -111,8 +144,8 @@ async function ukazAgenta(kdo: Svetovalec, v: string, cwd: string): Promise<[str
     "--tmpfs", "/run", "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve", "--tmpfs", "/var", "--tmpfs", "/srv",
     "--ro-bind", prava, prava,
     // agy ima prijavo v zbirki ključev, doseže jo prek vodila seje; ukaze in branje v tem načinu zavrača sam (preverjeno 11. 12. 2026)
-    ...(kdo === "agy" ? ["--ro-bind-try", `/run/user/${process.getuid?.()}/bus`, `/run/user/${process.getuid?.()}/bus`] : []),
-    ...MAPE_PRIJAVE[kdo].flatMap((m) => ["--bind-try", path.join(dom, m), path.join(dom, m)]),
+    ...(kdo === "agy" ? ["--bind", dbus, `/run/user/${process.getuid?.()}/bus`] : []),
+    ...vezeMapPrijave(kdo, dom),
     "--bind", cwd, cwd, "--chdir", cwd, "--", prava, ...ARGUMENTI[kdo](v),
   ]];
 }
@@ -165,10 +198,13 @@ export async function klic(kdo: Svetovalec, vprasanje0: string, zagon: Zagon = z
   env.CLAUDE_CODE_DISABLE_FILE_MENTIONS = "1";
   env.CLAUDE_CODE_DISABLE_ATTACHMENTS = "1";
   const cwd = await mkdtemp(path.join(tmpdir(), "lina-svetovalec-"));
+  let posrednik: Awaited<ReturnType<typeof dbusPosrednik>> = null;
   try {
     const poziv = `Odgovori kot svetovalec, kratko in konkretno, brez uporabe orodij.\n\n${vprasanje}`;
     const besedilo = m ? vprasanje : poziv;
-    const pripravljen = await ukazAgenta(kdo, besedilo, cwd);
+    posrednik = kdo === "agy" ? await dbusPosrednik() : null;
+    if (kdo === "agy" && !posrednik) throw new Error("svetovalec ni na voljo");
+    const pripravljen = await ukazAgenta(kdo, besedilo, cwd, posrednik?.vticnica);
     if (!pripravljen) throw new Error("svetovalec ni na voljo");
     const [ukaz, args] = pripravljen;
     if (kdo === "grok") await writeFile(path.join(cwd, "vprasanje.txt"), besedilo, { mode: 0o600 });
@@ -177,6 +213,7 @@ export async function klic(kdo: Svetovalec, vprasanje0: string, zagon: Zagon = z
     if (!odgovor) throw new Error("svetovalec ni odgovoril");
     return odgovor.slice(0, m?.najvec ?? NAJVEC_NASVET);
   } finally {
+    await posrednik?.zapri();
     await rm(cwd, { recursive: true, force: true });
   }
 }
