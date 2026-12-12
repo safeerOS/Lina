@@ -374,8 +374,10 @@ export function LinaDesk({
     rec.start();
   }
   const vTeku = active?.status === "v-teku";
+  // vdelan v Lina2Okvir: ta ima ze svoj <main>, dveh glavnih mejnikov na strani ne sme biti (pregled 11. 12., U-14)
+  const Koren = vdelan ? "div" : "main";
   return (
-    <main className={`mx-auto min-h-screen ${tab === "nastavitve" ? "max-w-[96rem]" : "max-w-6xl"} px-4 pt-5 pb-16 sm:px-6 sm:pt-8`}>
+    <Koren className={`mx-auto min-h-screen ${tab === "nastavitve" ? "max-w-[96rem]" : "max-w-6xl"} px-4 pt-5 pb-16 sm:px-6 sm:pt-8`}>
       <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
         <div className="min-w-0">
           <p className="text-xs font-medium tracking-wide text-[var(--color-brass)] uppercase">{t("podnaslov")}</p>
@@ -834,7 +836,7 @@ export function LinaDesk({
           />
         </div>
       ) : null}
-    </main>
+    </Koren>
   );
 }
 

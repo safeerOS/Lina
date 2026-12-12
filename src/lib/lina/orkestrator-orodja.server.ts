@@ -13,6 +13,7 @@
  * Izid je nezaupan podatek: ovije in preveri ga orkestrator.
  * Komentarji brez sumnikov.
  */
+import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, readdir, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
@@ -29,6 +30,7 @@ import { orodjaUpravljanja, pozabiOknoNaloge, type OdvisnostiUpravljanja } from 
 import { orodjaZaupno, type ZaupnoOdv } from "./zaupno.server.ts";
 import { orodjaNaprav, pozabiNapraveNaloge, type OdvisnostiNaprav } from "./naprave-link.server.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
+import { znotrajPoti } from "./pot-znotraj.ts";
 
 export type OdvisnostiOrodij = {
   /** DNS in povezava HTTPS (preizkus: lazni splet); privzeto splet.server.ts. */
@@ -96,10 +98,7 @@ async function izRazvoja<T>(delo: () => Promise<T>): Promise<{ ok: true; v: T } 
 /** Naloga 44 (tocka 11): izid bralnega orodja nad delovno kopijo TE naloge ni nezaupano besedilo. */
 const vKopijiNaloge = (root: string, kljuc: string) => async (a: Record<string, unknown>, k: { nalogaId: string }) =>
   typeof a[kljuc] === "string" && (await razvoj()).jeKopijaNaloge(root, a[kljuc] as string, k.nalogaId);
-const znotraj = (koren: string, p: string) => {
-  const rel = path.relative(koren, p);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-};
+const znotraj = (koren: string, p: string) => znotrajPoti(koren, p, true);
 
 /** Naloga 19b N11: imena datotek s skrivnostmi (zasebni kljuci, poverilnice, stanje terraform, okolje) orodje ne bere. */
 /** Naloga 38: id seje zunanje kode (zunanja-koda.server.ts ustvariIdSeje); drugo ime v poti je zavrnjeno (../, tuje mape). */
@@ -252,7 +251,20 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         const st = await lstat(p.pot);
         if (!st.isFile()) return napaka("Pot ni navadna datoteka.");
         if (st.size > NAJVEC_BAJTOV_DATOTEKE) return napaka(`Datoteka je prevelika (${st.size} B, najvec ${NAJVEC_BAJTOV_DATOTEKE} B).`);
-        const buf = await readFile(p.pot);
+        // odpri brez sledenja povezavi (kot pisalna orodja): povezava, podtaknjena po preverbi, ne izda tuje datoteke
+        let buf: Buffer;
+        try {
+          const f = await odpriBrezPovezave(p.pot, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+          try {
+            const ss = await f.stat();
+            if (!ss.isFile() || ss.size > NAJVEC_BAJTOV_DATOTEKE) return napaka("Pot ni navadna datoteka ali je prevelika.");
+            buf = await f.readFile();
+          } finally {
+            await f.close().catch(() => undefined);
+          }
+        } catch {
+          return napaka("Datoteke ni mogoče odpreti (povezava ali ni dostopna).");
+        }
         if (buf.subarray(0, NAJVEC_BAJTOV_DATOTEKE).includes(0)) return napaka("Binarna datoteka (ni besedilo).");
         const besedilo = buf.toString("utf8");
         const od = typeof a.od === "number" ? a.od : 0;
@@ -613,9 +625,20 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
               await isciVMapi(polna, globina + 1);
             } else if (v.isFile()) {
               if (koncnice && !koncnice.some((ext) => v.name.toLowerCase().endsWith(ext))) continue;
-              const st = await lstat(polna).catch(() => null);
-              if (!st || st.size > 1_000_000) continue;
-              const vsebina = await readFile(polna, "utf8").catch(() => null);
+              // brez sledenja povezavam in brez cakanja na posebne datoteke (kot preberi_datoteko; pregled 12. 12., N-12)
+              const vsebina = await (async () => {
+                try {
+                  const f = await odpriBrezPovezave(polna, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+                  try {
+                    const ss = await f.stat();
+                    return ss.isFile() && ss.size <= 1_000_000 ? await f.readFile("utf8") : null;
+                  } finally {
+                    await f.close();
+                  }
+                } catch {
+                  return null;
+                }
+              })();
               if (vsebina === null) continue;
               // binarne datoteke (znak NUL) preskoci, kot obljublja opis
               if (vsebina.includes("\u0000")) continue;

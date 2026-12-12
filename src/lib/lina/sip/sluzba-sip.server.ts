@@ -11,6 +11,7 @@ import { activeBrain } from "../keys.server.ts";
 import { pravaOdvisnost } from "../live/vstop.server.ts";
 import { opozoriloPotrjeno } from "../opozorilo.server.ts";
 import { uvodKlica } from "../povzetek.ts";
+import { odlocitevLinije } from "../ure.ts";
 import { loadPravila } from "../pravila.server.ts";
 import { loadLine } from "../service.server.ts";
 import { resolveDataDir } from "../store.server.ts";
@@ -167,7 +168,16 @@ export class SipSluzba {
       if (this.neuspehiRegistracije >= najvec) this.nacrtujZagon(this.generacija, razlog, poskusCez);
       else this.s = { stanje: "ponovno", razlog, expires: null, poskusCez };
     });
-    o.on("klic", (klic) => void this.naKlic(klic));
+    o.on("klic", (klic) => {
+      this.naKlic(klic).catch(() => {
+        this.dnevnik("sip-napaka-klic");
+        try {
+          klic.zavrni(500, "Server Internal Error");
+        } catch {
+          /* klic je ze zakljucen */
+        }
+      });
+    });
     o.on("zavrnjeno", (razlog) => {
       if (this.odjemalec !== o) return;
       this.zavrnjenih += 1;
@@ -216,14 +226,28 @@ export class SipSluzba {
       this.odv.sprosti(callSid);
       return;
     }
-    const most = new MostSip(klic, this.odv.odvisnostiMosta(), this.odv.moznostiMosta, callSid);
+    let most: MostSip;
+    try {
+      most = new MostSip(klic, this.odv.odvisnostiMosta(), this.odv.moznostiMosta, callSid);
+    } catch {
+      // izjema po uspelem sprejemu: zasedenost se sprosti takoj, ne sele po 120 s (pregled 11. 12., K-7)
+      this.odv.sprosti(callSid);
+      this.dnevnik("sip-napaka-klic");
+      return klic.zavrni(500, "Server Internal Error");
+    }
     this.mostovi.add(most);
     void most.koncan.then(() => {
-      this.mostovi.delete(most);
+      if (!this.mostovi.delete(most)) return;
       this.odv.sprosti(callSid);
       this.dnevnik("klic-konec");
     });
-    await most.zacni();
+    try {
+      await most.zacni();
+    } catch (e) {
+      // izjema po sprejemu klica ne sme trajno zaklenit linije (pregled 12. 12., N-09)
+      if (this.mostovi.delete(most)) this.odv.sprosti(callSid);
+      throw e;
+    }
   }
 }
 
@@ -233,13 +257,23 @@ const NI_NA_VOLJO: Sprejem = { ok: false, status: 480, razlog: "Temporarily Unav
 const BREZ_OPOZORILA: Sprejem = { ok: false, status: 503, razlog: "Service Unavailable" };
 
 /**
+ * Nacin prevzema (vsi / neodgovorjeni / izven delovnega casa) kot pri Twiliu in telefonu. Pri SIP ni zvonjenja pri cloveku, zato je
+ * cakanje izpolnjeno (kot v live/telefon-zagon.server.ts). Privzeti nacin »neodgovorjeni« sprejme vsak klic kot doslej.
+ */
+export async function prevzemSip(root: string, zdaj: () => Date = () => new Date()): Promise<boolean> {
+  const [line, pravila] = await Promise.all([loadLine(root), loadPravila(root)]);
+  return odlocitevLinije({ nacin: pravila.prevzem, cakanjeSekund: pravila.cakanjeSekund, zvonjenjeSekund: pravila.cakanjeSekund, now: zdaj(), hours: line.catalog.company.hours }) === "lina";
+}
+
+/**
  * Sprejem klica SIP po istih pogojih kot pot Twilio Live (voice.server.ts): linija odprta, nacin podjetja (Live v osebnem
  * nacinu ni dovoljen), prijava Vertex, glas in pripravljen posnetek pozdrava z razkritjem UI; nato zasedenost linije.
  */
-export async function sprejemKlicaSip(root: string, callSid: string): Promise<Sprejem> {
+export async function sprejemKlicaSip(root: string, callSid: string, zdaj: () => Date = () => new Date()): Promise<Sprejem> {
   const [line, pravila, brain] = await Promise.all([loadLine(root), loadPravila(root), activeBrain(root)]);
   if (!line.open) return NI_NA_VOLJO;
   if (pravila.nacinKlica === "osebna") return NI_NA_VOLJO;
+  if (!(await prevzemSip(root, zdaj))) return NI_NA_VOLJO;
   if (brain?.provider !== "vertex" || !brain.project) return NI_NA_VOLJO;
   if (!(await glasNaVoljo(root))) return NI_NA_VOLJO;
   if ((await pripravljeniKljuci(uvodKlica(pravila, line.catalog.company.name), root)) === null) return NI_NA_VOLJO;

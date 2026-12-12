@@ -159,8 +159,9 @@ export function NacrtStikalo({ id }: { id: string }) {
           disabled={!nalozeno || !ork}
           onChange={(e) => {
             const m = e.target.value;
+            const prej = mozgani;
             setMozgani(m);
-            void nastaviMozganeProgramiranjaFn({ data: { mozgani: m } }).catch(() => undefined);
+            void nastaviMozganeProgramiranjaFn({ data: { mozgani: m } }).catch(() => setMozgani(prej));
           }}
           className="mt-1 max-w-xs rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-1.5 text-sm outline-none focus:border-[var(--aurora-1)]"
         >

@@ -1,3 +1,4 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 import { useEffect, useId, useState } from "react";
 import { GUMB, GUMB_OBROBA, NAMIG, OZNAKA_POLJA, POLJE, Podrazdelek, Razdelek } from "@/components/ui-lina.tsx";
 import { tK } from "@/lib/lina/besedila-kljuci.ts";
@@ -40,10 +41,10 @@ export function KljuciNaprav({
     let konec = false;
     pregledKljucevFn().then((p) => !konec && setPregled(p), (e) => !konec && onError(napaka(e)));
     // kljuc, dodan ali odstranjen na telefonu, se pokaze brez gumba (zahteva: sprememba se zazna sama); napaka osvezitve je tiha
-    const t = window.setInterval(() => void pregledKljucevFn().then((p) => !konec && setPregled(p), () => undefined), 30_000);
+    const ustavi = intervalVidno(() => void pregledKljucevFn().then((p) => !konec && setPregled(p), () => undefined), 30_000);
     return () => {
       konec = true;
-      window.clearInterval(t);
+      ustavi();
     };
   }, [onError]);
 

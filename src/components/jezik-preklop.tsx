@@ -39,16 +39,19 @@ export async function zacetniJezik(): Promise<Jezik> {
 /** Izbira jezika vmesnika v Nastavitvah (vzorec telefona AppLocale.kt: Sistem / Slovenščina / English). */
 export function JezikPreklop() {
   const [izbira, setIzbira] = useState<IzbiraJezika>("sistem");
+  const [napaka, setNapaka] = useState(false);
   useEffect(() => setIzbira(shranjenaIzbira()), []);
   const izberi = async (nova: IzbiraJezika) => {
     const prej = izbira;
     setIzbira(nova);
+    setNapaka(false);
     try {
       // Najprej streznik, pred ponovnim nalaganjem: sicer nalaganje prekine zahtevo in izbira ob naslednjem zagonu (nova vrata) izgine.
       await shraniJezikFn({ data: { izbira: nova } });
     } catch {
       // Ni shranjeno: ob nalaganju bi streznik vrnil staro izbiro, zato izbira ostane, kot je bila (vidno, ne tiho).
       setIzbira(prej);
+      setNapaka(true);
       return;
     }
     try {
@@ -60,7 +63,7 @@ export function JezikPreklop() {
     if (razresiJezik(nova, sistemski()) !== jezikVmesnika()) location.reload();
   };
   return (
-    <label className="flex items-center gap-2 text-sm text-[var(--color-moss)]">
+    <label className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-moss)]">
       <span>{t("jezik")}</span>
       <select
         value={izbira}
@@ -71,6 +74,7 @@ export function JezikPreklop() {
         <option value="sl" lang="sl">Slovenščina</option>
         <option value="en" lang="en">English</option>
       </select>
+      {napaka ? <span role="alert" className="text-[var(--color-signal)]">{t("jezikNiShranjen")}</span> : null}
     </label>
   );
 }

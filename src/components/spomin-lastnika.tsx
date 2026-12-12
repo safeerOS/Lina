@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "@/lib/lina/besedila.ts";
 import {
   dodajDejstvoFn,
@@ -23,6 +23,9 @@ export function SpominLastnika({ onError }: { onError: (m: string) => void }) {
   const [urejam, setUrejam] = useState<string | null>(null);
   const [urejanoBesedilo, setUrejanoBesedilo] = useState("");
   const [lokalna, setLokalna] = useState("");
+  // Zaklep socasnih zahtevkov (dvojni klik ne podvoji dejstva); ref zaradi hitrega zaporednega klika pred ponovnim izrisom.
+  const [zaposlen, setZaposlen] = useState(false);
+  const zaposlenRef = useRef(false);
 
   useEffect(() => {
     void spominFn()
@@ -31,6 +34,9 @@ export function SpominLastnika({ onError }: { onError: (m: string) => void }) {
   }, []);
 
   async function izvedi(f: () => Promise<SpominPogled>, potem?: () => void) {
+    if (zaposlenRef.current) return;
+    zaposlenRef.current = true;
+    setZaposlen(true);
     setLokalna("");
     onError("");
     try {
@@ -40,6 +46,9 @@ export function SpominLastnika({ onError }: { onError: (m: string) => void }) {
       const m = cause instanceof Error ? cause.message : "";
       setLokalna(m);
       onError(m);
+    } finally {
+      zaposlenRef.current = false;
+      setZaposlen(false);
     }
   }
 
@@ -52,7 +61,7 @@ export function SpominLastnika({ onError }: { onError: (m: string) => void }) {
       a.href = url;
       a.download = "lina-spomin.json";
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (cause) {
       setLokalna(cause instanceof Error ? cause.message : "");
     }
@@ -71,7 +80,7 @@ export function SpominLastnika({ onError }: { onError: (m: string) => void }) {
           type="checkbox"
           className="mt-1 h-5 w-5"
           checked={s?.vklopljen ?? false}
-          disabled={!s}
+          disabled={!s || zaposlen}
           onChange={(e) => void izvedi(() => nastaviSpominFn({ data: { vklopljen: e.target.checked } }))}
         />
         <span>{t("spominStikalo")}</span>
@@ -97,7 +106,7 @@ export function SpominLastnika({ onError }: { onError: (m: string) => void }) {
           <input id="sp-novo-klicatelju" type="checkbox" className="mt-1 h-5 w-5" checked={novoKlicatelju} onChange={(e) => setNovoKlicatelju(e.target.checked)} />
           <span>{t("spominKlicatelju")}</span>
         </label>
-        <button type="submit" disabled={!novo.trim()} className={gumb}>
+        <button type="submit" disabled={zaposlen || !novo.trim()} className={gumb}>
           {t("spominDodaj")}
         </button>
       </form>
@@ -122,6 +131,7 @@ export function SpominLastnika({ onError }: { onError: (m: string) => void }) {
                   <button
                     type="button"
                     className={gumb}
+                    disabled={zaposlen}
                     onClick={() => void izvedi(() => urediDejstvoFn({ data: { id: d.id, besedilo: urejanoBesedilo } }), () => setUrejam(null))}
                   >
                     {t("spominShrani")}
@@ -140,6 +150,7 @@ export function SpominLastnika({ onError }: { onError: (m: string) => void }) {
                     type="checkbox"
                     className="mt-1 h-5 w-5"
                     checked={d.klicatelju}
+                    disabled={zaposlen}
                     onChange={(e) => void izvedi(() => urediDejstvoFn({ data: { id: d.id, klicatelju: e.target.checked } }))}
                   />
                   <span>{t("spominKlicatelju")}</span>
@@ -155,7 +166,7 @@ export function SpominLastnika({ onError }: { onError: (m: string) => void }) {
                   >
                     {t("spominUredi")}
                   </button>
-                  <button type="button" className={gumb} onClick={() => void izvedi(() => izbrisiDejstvoFn({ data: { id: d.id } }))}>
+                  <button type="button" className={gumb} disabled={zaposlen} onClick={() => void izvedi(() => izbrisiDejstvoFn({ data: { id: d.id } }))}>
                     {t("spominIzbrisi")}
                   </button>
                 </div>
@@ -165,13 +176,13 @@ export function SpominLastnika({ onError }: { onError: (m: string) => void }) {
         ))}
       </ul>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={gumb} disabled={dejstva.length === 0} onClick={() => void izvozi()}>
+        <button type="button" className={gumb} disabled={zaposlen || dejstva.length === 0} onClick={() => void izvozi()}>
           {t("spominIzvozi")}
         </button>
         <button
           type="button"
           className={gumb}
-          disabled={dejstva.length === 0}
+          disabled={zaposlen || dejstva.length === 0}
           onClick={() => {
             if (window.confirm(t("spominPotrdiVse"))) void izvedi(() => izbrisiVsaDejstvaFn());
           }}

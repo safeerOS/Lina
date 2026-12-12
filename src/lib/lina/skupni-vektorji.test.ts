@@ -327,8 +327,12 @@ test("napake poti /koda/*: vsaka (status, napaka) iz vektorja je prava napaka Li
   for (let i = 0; i < 3; i++) k.spake(z.pair_id, ID, pb());
   assert.equal(lov(() => k.spake(z.pair_id, ID, pb())).koda, "prevec_poskusov");
   k = nova(); k.odpri();
-  for (let i = 0; i < 8; i++) k.zacni("v", ID, "Ana", false);
-  assert.equal(lov(() => k.zacni("v", ID, "Ana", false)).koda, "prevec_cakajocih");
+  for (let i = 0; i < 8; i++) k.zacni(`10.0.0.${i + 1}`, ID, "Ana", false);
+  assert.equal(lov(() => k.zacni("10.0.0.99", ID, "Ana", false)).koda, "prevec_cakajocih");
+  // pregled 11. 12., V-9: en vir ne zasede vseh mest, pravi telefon z drugega naslova se vedno pride na vrsto
+  k = nova(); k.odpri();
+  for (let i = 0; i < 20; i++) k.zacni("10.0.0.50", ID, "Tujec", false);
+  assert.doesNotThrow(() => k.zacni("10.0.0.60", ID, "Pravi", false));
   k = nova(); k.odpri();
   const b = k.zacni("v", ID, "Ana", true);
   assert.equal(lov(() => k.spake(b.pair_id, ID, pb())).koda, "caka_kodo");

@@ -5,6 +5,7 @@ import { requireOwner } from "./auth.server.ts";
 import { kljucBrezPravic } from "./keys.server.ts";
 import { defaultDataDir, NASTAVITVE_DATOTEKA, readChosenDir, resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import type { StorageView } from "./types.ts";
+import { znotrajPoti } from "./pot-znotraj.ts";
 
 /** Znanje, dnevnik, seje, prijave, prijava lastnika, šifrirani ključi (aktivni možgani za klice in shramba več ponudnikov) in revizijska veriga. */
 export const PRENOS_DATOTEK = [
@@ -77,9 +78,7 @@ async function prosto(dir: string): Promise<bigint | null> {
 }
 
 function znotraj(parent: string, child: string): boolean {
-  const rel = path.relative(parent, child);
-  if (!rel) return true;
-  return !rel.startsWith("..") && !path.isAbsolute(rel);
+  return znotrajPoti(parent, child, true);
 }
 
 /** Navadne datoteke v mapi podatkov (rekurzivno); povezave, zacasne in prenosne datoteke ne. */

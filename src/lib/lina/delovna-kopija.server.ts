@@ -23,6 +23,7 @@ import { promisify } from "node:util";
 import path from "node:path";
 import os from "node:os";
 import { razresiProjektnoMapo } from "./projektne-poti.server.ts";
+import { znotrajPoti } from "./pot-znotraj.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -60,10 +61,7 @@ export type MoznostiDelovneKopije = {
   meje?: { dovoljene: string[]; prepovedane: string[]; podatki?: string };
 };
 
-const znotraj = (koren: string, p: string) => {
-  const rel = path.relative(koren, p);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-};
+const znotraj = (koren: string, p: string) => znotrajPoti(koren, p, true);
 
 /**
  * Naloga 38: izvor kopije mora biti v dovoljeni mapi lastnika (podpisan seznam), ne prepovedana mapa in je ne sme vsebovati, ne domaca

@@ -395,7 +395,7 @@ test("R4-4/R4-6/R4-14: lupina - tuj poslusalec, okno sele po zagonu, sesutje str
   const v6 = (p: string) => (p.endsWith("tcp6") ? "h\n   0: 0000000000000000FFFF00000100007F:A004 00000000000000000000000000000000:0000 0A 0:0 00:0 0 1001 0 1 1\n" : "h\n");
   assert.equal(tujL(0xa004, v6, 1000), true, "::ffff:127.0.0.1");
   const main = readFileSync(path.join(KOREN_REPO, "lupina/main.js"), "utf8");
-  assert.match(main, /if \(tujPoslusalec\(vrata\) \|\| !strez \|\| strez\.exitCode !== null\) throw/);
+  assert.match(main, /if \(tujPoslusalec\(vrata\) \|\| !jeZiv\(strez\)\) throw/);
   assert.match(main, /function pokazi\(\) \{\n[^\n]*\n\s*if \(!app\.isReady\(\) \|\| !naslov\) return;/);
   assert.match(main, /showErrorBox\("Lina", `Strežnik Line se je nepričakovano ustavil/);
 });

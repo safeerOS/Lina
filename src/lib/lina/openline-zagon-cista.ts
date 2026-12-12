@@ -7,6 +7,7 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { zasebenNaslov } from "./zasebno-omrezje.server.ts";
+import { jeWindows } from "./platforma.server.ts";
 
 export const PRIVZETA_VRATA_OPENLINE = 8787;
 
@@ -132,6 +133,12 @@ export function sestaviOkoljeOpenLine(v: VhodOkolja): Record<string, string> {
     okolje.LINA_ALLOWLIST = seznam;
   }
   return okolje;
+}
+
+/** V-16: na Windows otrok brez SystemRoot ne zazene omrezne knjiznice; samo ta kljuc se doda (na Linuxu okolje ostane nespremenjeno). */
+export function zOsnovnimOkoljemWindows(okolje: Record<string, string>, izvor: NodeJS.ProcessEnv = process.env, platforma?: NodeJS.Platform): Record<string, string> {
+  const koren = izvor.SystemRoot;
+  return jeWindows(platforma) && typeof koren === "string" && koren ? { ...okolje, SystemRoot: koren } : okolje;
 }
 
 export type RazclenjenaVrstica =

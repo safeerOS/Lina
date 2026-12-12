@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { GUMB, GUMB_OBROBA, NAMIG, OZNAKA_POLJA, POLJE } from "@/components/ui-lina.tsx";
 import { lokalizacija } from "@/lib/lina/besedila.ts";
 import { tD } from "@/lib/lina/besedila-dovoljenja.ts";
@@ -19,6 +19,12 @@ export function NarocilaNastavitve({ onError }: { onError: (sporocilo: string) =
   const [podobne, setPodobne] = useState(true);
   const [zaposlen, setZaposlen] = useState(false);
   const [izid, setIzid] = useState<IzidUvoza | null>(null);
+  const uvoziGumb = useRef<HTMLButtonElement>(null);
+  // pregled 11. 12., U-18: preklic potrditve vrne fokus na gumb Uvozi
+  const preklici = () => {
+    setPotrditev(null);
+    uvoziGumb.current?.focus();
+  };
 
   async function nalozi() {
     try {
@@ -81,15 +87,15 @@ export function NarocilaNastavitve({ onError }: { onError: (sporocilo: string) =
           autoComplete="off"
           className={`${POLJE} min-w-0 flex-1`}
         />
-        <button type="button" disabled={zaposlen || !mapa.trim()} onClick={() => void uvozi(false)} className={GUMB}>
+        <button ref={uvoziGumb} type="button" disabled={zaposlen || !mapa.trim()} onClick={() => void uvozi(false)} className={GUMB}>
           {zaposlen ? tN("uvazam") : tN("uvozi")}
         </button>
       </div>
 
       {potrditev ? (
-        <div role="alertdialog" aria-labelledby="narocila-potrdi" className="space-y-2 rounded-xl border border-[var(--color-rule)] p-3">
+        <div role="alertdialog" aria-labelledby="narocila-potrdi" aria-describedby="narocila-pot" onKeyDown={(e) => { if (e.key === "Escape") preklici(); }} className="space-y-2 rounded-xl border border-[var(--color-rule)] p-3">
           <p id="narocila-potrdi" className="font-semibold">{tN("potrdiVprasanje")}</p>
-          <p className="break-all font-mono text-xs">{potrditev}</p>
+          <p id="narocila-pot" className="break-all font-mono text-xs">{potrditev}</p>
           <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={podobne} onChange={(e) => setPodobne(e.target.checked)} />
             <span>{tD("izbira")}</span>
@@ -99,7 +105,7 @@ export function NarocilaNastavitve({ onError }: { onError: (sporocilo: string) =
             <button type="button" disabled={zaposlen} onClick={() => void uvozi(true)} className={GUMB}>
               {tN("potrdi")}
             </button>
-            <button type="button" disabled={zaposlen} onClick={() => setPotrditev(null)} className={GUMB_OBROBA}>
+            <button type="button" autoFocus disabled={zaposlen} onClick={preklici} className={GUMB_OBROBA}>
               {tN("preklici")}
             </button>
           </div>

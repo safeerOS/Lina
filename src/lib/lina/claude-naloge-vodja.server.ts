@@ -25,6 +25,7 @@ import { VARNE_NASTAVITVE } from "./git-varno.ts";
 import { jeDatotekaVaroval } from "./zaveza.ts";
 import { DATOTEKA_DIFFA, MAPA_DELA, jeArgvPreizkusa, zgostitevUveljavitve, type OpisNapake, type VodjaNaloge } from "./claude-naloge-vodja.ts";
 import { odpriBrezPovezave } from "./odpri-brez-povezave.server.ts";
+import { znotrajPoti } from "./pot-znotraj.ts";
 
 /** izpis = stdout (git ga razbira kot oznako commita), napaka = stderr (opozorila gita ne pokvarijo izpisa). */
 export type IzidUkaza = { koda: number | null; izpis: string; potekel: boolean; napaka?: string };
@@ -158,8 +159,7 @@ export function ukazZMejo(najdi: (ime: string) => string | null, platforma: Node
 const jeCommit = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{40,64}$/.test(v);
 
 function znotraj(koren: string, pot: string): boolean {
-  const rel = path.relative(koren, pot);
-  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+  return znotrajPoti(koren, pot, false);
 }
 
 /** Pot mora biti pod <podatki>/delo (zapis stanja je Linin, a poti se ne verjame na slepo). */

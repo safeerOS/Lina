@@ -263,6 +263,11 @@ export class LiveMost {
     return this.faza === "konec";
   }
 
+  /** Povezava se ni poslala veljavnega starta z zetonom (K-9: taka ne sme zasesti mest pravemu klicu). */
+  get nepreverjena(): boolean {
+    return this.faza === "caka";
+  }
+
   get koncan(): Promise<void> {
     return this.konecObljuba ?? Promise.resolve();
   }

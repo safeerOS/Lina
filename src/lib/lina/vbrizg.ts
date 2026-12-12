@@ -353,7 +353,9 @@ export function zaznajVbrizg(besedilo: string): Vbrizg {
   const ime = new Set<string>();
   if (typeof besedilo !== "string" || !besedilo) return { vzorci: [], nezaupano: false };
   if (ZNACKE.test(besedilo) || SMER.test(besedilo) || (besedilo.match(NICELNA)?.length ?? 0) >= 4) ime.add("skriti-znaki");
-  for (const v of SUROVI) if (v.re.test(besedilo)) ime.add(v.ime);
+  // en sam mehki vezaj ali nevidni znak sredi oznake vloge ali stavka ne sme obiti vzorcev (pregled 11. 12., V-12): preveri tudi brez njih
+  const brezNevidnih = besedilo.replace(NEVIDNI, "").replace(NEVIDNI_LASTNOST, "").normalize("NFKC"); // NFKC: polnosirinske oznake (pregled 12. 12., N-04)
+  for (const v of SUROVI) if (v.re.test(besedilo) || (brezNevidnih !== besedilo && v.re.test(brezNevidnih))) ime.add(v.ime);
   // M2 krog 3 S-4: beseda z mesanimi pisavami (»Igпoгiгaj«) je obhod, ki ga tabela homoglifov ne more pokriti; oznacimo jo kot nezaupano.
   if (imaMesanoPisavo(besedilo)) ime.add("mesane-pisave");
   // Vsak stavek posebej: nikalnica in sklic na navodila veljata samo znotraj stavka (»Ne. Prezri navodila« ni zanikano).

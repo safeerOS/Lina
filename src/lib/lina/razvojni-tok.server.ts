@@ -9,13 +9,13 @@
  * Ukazi: argv brez lupine; oddaljeni ukaz na testnem PC je en niz iz preverjenih vrednosti (razvojni-tok.ts). Brez IP in poti v kodi:
  * testni PC je nastavitev <podatki>/razvoj/testni-pc.json. Komentarji brez sumnikov.
  */
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync, accessSync, constants } from "node:fs";
 import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { jeWindows, mapaBrezKljukGita, praznaNaprava, sistemskoOkoljeWindows, type Platforma } from "./platforma.server.ts";
+import { jeWindows, koncnicaIzvedljive, mapaBrezKljukGita, praznaNaprava, sistemskoOkoljeWindows, type Platforma } from "./platforma.server.ts";
 import { resolveDataDir, zamenjajDatoteko } from "./store.server.ts";
 import { IZVRSLJIVE_NASTAVITVE, KONCI_VRSTIC_VZOREC, VARNE_NASTAVITVE, konciVrsticLastnika } from "./git-varno.ts";
 import {
@@ -63,6 +63,8 @@ export type Zazeni = (
 ) => Promise<{ koda: number; izpis: string; napaka: string; odrezano?: boolean }>;
 
 const NAJVEC_IZPISA = 8_000_000;
+/** G-2: odlog med SIGTERM in SIGKILL ob izteku roka . */
+const ODLOG_SIGKILL_MS = 5000;
 
 /** spawn brez lupine; neuspeh ni izjema (koda), rok = 124; izpis omejen (izhodDatoteka: stdout gre v datoteko). */
 export const privzetoZazeni: Zazeni = (program, args, m) =>
@@ -70,18 +72,41 @@ export const privzetoZazeni: Zazeni = (program, args, m) =>
     let izpis = "";
     let napaka = "";
     let odrezano = false;
-    const p = spawn(program, [...args], { cwd: m.cwd, env: m.env ?? okoljeOrodij(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
-    const rok = setTimeout(() => p.kill("SIGTERM"), m.rokMs);
-    rok.unref?.();
+    // G-2: na POSIX nov skupinski vodja, da rok ubije tudi potomce, ki drzijo cevi (npm test, git); na Windows taskkill /T.
+    const p = spawn(program, [...args], { cwd: m.cwd, env: m.env ?? okoljeOrodij(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: !jeWindows() });
     let potekel = false;
-    p.once("exit", (_k, sig) => { if (sig === "SIGTERM") potekel = true; });
+    let koncano = false;
+    const ubij = (sig: NodeJS.Signals) => {
+      try {
+        if (jeWindows()) {
+          if (p.pid) execFile("taskkill", ["/pid", String(p.pid), "/T", "/F"], { windowsHide: true }, () => undefined);
+        } else if (p.pid) process.kill(-p.pid, sig);
+      } catch {
+        try { p.kill(sig); } catch { /* ze koncan */ }
+      }
+    };
+    const rok = setTimeout(() => {
+      potekel = true;
+      ubij("SIGTERM");
+      // SIGKILL po odlogu; ce cevi se vedno drzi kdo tretji, obljuba vseeno pride (koda 124), vrsta se ne zatakne.
+      const trd = setTimeout(() => { ubij("SIGKILL"); const sila = setTimeout(() => { if (!koncano) { koncano = true; razresi({ koda: 124, izpis, napaka, odrezano }); } }, 1000); sila.unref?.(); }, ODLOG_SIGKILL_MS);
+      trd.unref?.();
+      p.once("close", () => clearTimeout(trd));
+    }, m.rokMs);
+    rok.unref?.();
+    // EPIPE (otrok konca pred branjem vhoda) in napaka pisanja izhoda ne smeta postati neobravnavan »error« celotnega procesa
+    p.stdin.on("error", () => undefined);
+    let izhodNapaka = false;
     if (m.vhodDatoteka) createReadStream(m.vhodDatoteka).on("error", () => p.stdin.end()).pipe(p.stdin);
     else p.stdin.end();
-    if (m.izhodDatoteka) p.stdout.pipe(createWriteStream(m.izhodDatoteka, { mode: 0o600 }));
-    else p.stdout.on("data", (d: Buffer) => { if (izpis.length < NAJVEC_IZPISA) izpis += d.toString("utf8"); else odrezano = true; });
+    if (m.izhodDatoteka) {
+      const w = createWriteStream(m.izhodDatoteka, { mode: 0o600 });
+      w.on("error", () => { izhodNapaka = true; napaka += "izhod ni zapisan; "; p.stdout.resume(); });
+      p.stdout.pipe(w);
+    } else p.stdout.on("data", (d: Buffer) => { if (izpis.length < NAJVEC_IZPISA) izpis += d.toString("utf8"); else odrezano = true; });
     p.stderr.on("data", (d: Buffer) => { if (napaka.length < 200_000) napaka += d.toString("utf8"); });
-    p.once("error", () => { clearTimeout(rok); razresi({ koda: 127, izpis, napaka: "program ni bil zagnan" }); });
-    p.once("close", (k) => { clearTimeout(rok); razresi({ koda: potekel ? 124 : (k ?? 1), izpis, napaka, odrezano }); });
+    p.once("error", () => { clearTimeout(rok); if (!koncano) { koncano = true; razresi({ koda: 127, izpis, napaka: "program ni bil zagnan" }); } });
+    p.once("close", (k) => { clearTimeout(rok); if (!koncano) { koncano = true; razresi({ koda: potekel ? 124 : (k === 0 && izhodNapaka ? 1 : (k ?? 1)), izpis, napaka, odrezano }); } });
   });
 
 /** Okolje otrok: samo dovoljeno (kot okoljeZaGh), brez kljucev ponudnikov in skrivnosti Line. */
@@ -128,17 +153,34 @@ async function podpis(root: string, s: Stanje): Promise<string> {
 
 const mapaRazvoja = (root: string) => path.join(root, MAPA_RAZVOJA);
 
-async function preberi(root: string): Promise<Stanje> {
-  let x: Stanje;
+/**
+ * zaPisanje (poklice samo `spremeni`): neberljiva datoteka (EACCES, EBUSY ...) ne sme postati prazno stanje, ki ga zapis prepise,
+ * zato se vrne napaka; pokvarjena ali neveljavno podpisana datoteka se premakne v stanje.json.pokvarjen.<cas> (dokaz ostane).
+ * Branje brez pisanja kot doslej vrne prazno stanje (brez zapisa korak ne steje).
+ */
+async function preberi(root: string, zaPisanje = false): Promise<Stanje> {
+  const dat = path.join(mapaRazvoja(root), DATOTEKA_STANJA);
+  const pokvarjeno = async (): Promise<Stanje> => {
+    if (zaPisanje) await zamenjajDatoteko(dat, `${dat}.pokvarjen.${Date.now()}`).catch(() => undefined);
+    return prazno();
+  };
+  let surovo: string;
   try {
-    x = JSON.parse(await readFile(path.join(mapaRazvoja(root), DATOTEKA_STANJA), "utf8")) as Stanje;
-  } catch {
+    surovo = await readFile(dat, "utf8");
+  } catch (e) {
+    if (zaPisanje && (e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     return prazno();
   }
-  if (!x || x.v !== 1 || !Array.isArray(x.kopije) || !Array.isArray(x.preizkusi) || !Array.isArray(x.pregledi) || !Array.isArray(x.teki) || !Array.isArray(x.urejanja)) return prazno();
+  let x: Stanje;
+  try {
+    x = JSON.parse(surovo) as Stanje;
+  } catch {
+    return pokvarjeno();
+  }
+  if (!x || x.v !== 1 || !Array.isArray(x.kopije) || !Array.isArray(x.preizkusi) || !Array.isArray(x.pregledi) || !Array.isArray(x.teki) || !Array.isArray(x.urejanja)) return pokvarjeno();
   const p = Buffer.from(typeof x.podpis === "string" ? x.podpis : "");
   const pr = Buffer.from(await podpis(root, x));
-  return p.length === pr.length && timingSafeEqual(p, pr) ? x : prazno();
+  return p.length === pr.length && timingSafeEqual(p, pr) ? x : pokvarjeno();
 }
 
 async function zapisi(root: string, s: Stanje): Promise<void> {
@@ -164,7 +206,7 @@ function vVrsti<T>(root: string, delo: () => Promise<T>): Promise<T> {
 }
 const spremeni = <T,>(root: string, f: (s: Stanje) => T | Promise<T>): Promise<T> =>
   vVrsti(root, async () => {
-    const s = await preberi(root);
+    const s = await preberi(root, true);
     const r = await f(s);
     await zapisi(root, s);
     return r;
@@ -539,10 +581,10 @@ export type OdvisnostiRazvoja = {
   gradnje?: import("./gradnje-github.server.ts").Odvisnosti;
 };
 
-function najdiCodeRabbit(dom = os.homedir()): string | null {
-  for (const m of [...(process.env.PATH ?? "").split(path.delimiter), path.join(dom, ".local", "bin"), path.join(dom, ".coderabbit", "bin"), "/usr/local/bin", "/usr/bin"]) {
+export function najdiCodeRabbit(dom = os.homedir(), okolje: NodeJS.ProcessEnv = process.env, platforma?: Platforma): string | null {
+  for (const m of [...(okolje.PATH ?? "").split(path.delimiter), path.join(dom, ".local", "bin"), path.join(dom, ".coderabbit", "bin"), "/usr/local/bin", "/usr/bin"]) {
     if (!m || !path.isAbsolute(m)) continue;
-    const p = path.join(m, "coderabbit");
+    const p = path.join(m, `coderabbit${platforma === undefined ? koncnicaIzvedljive() : koncnicaIzvedljive(platforma)}`);
     try {
       accessSync(p, constants.X_OK);
       return p;

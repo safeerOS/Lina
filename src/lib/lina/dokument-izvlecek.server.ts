@@ -220,7 +220,16 @@ function jedroRazclembe(napihni: Napihni, naloziPdf: NaloziPdf) {
       if (lt > i) besedilo(xml.slice(i, lt));
       if (++n % 2048 === 0) preveriRok(rok);
       const konec = xml.startsWith("<!--", lt) ? "-->" : xml.startsWith("<![CDATA[", lt) ? "]]>" : ">";
-      const gt = xml.indexOf(konec, lt + 1);
+      let gt = xml.indexOf(konec, lt + 1);
+      if (konec === ">") {
+        // znak ">" je v XML dovoljen znotraj narekovajev vrednosti atributa: oznaka se konca sele zunaj njih (pregled 11. 12., V-11)
+        let nar = "";
+        gt = -1;
+        for (let j = lt + 1; j < xml.length; j++) {
+          const c = xml[j]!;
+          if (nar) { if (c === nar) nar = ""; } else if (c === '"' || c === "'") nar = c; else if (c === ">") { gt = j; break; }
+        }
+      }
       if (gt < 0) break;
       if (konec === ">") {
         let notr = xml.slice(lt + 1, gt);

@@ -10,6 +10,7 @@
  */
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { zakrijZnaneSkrivnosti } from "./cilj-naloge.ts";
 
 /** Ime MCP streznika (ne »lina«: to je kanal Claude Code, IME_KANALA). Samo crke, da ga Claude Code ne preimenuje v imenu orodja. */
 export const IME_STREZNIKA_VPRASANJ = "linavprasanja";
@@ -240,7 +241,8 @@ export function zgostitevVnosa(vnos: unknown): string {
 const SKRIVNOST = /((?:authorization|bearer|token|password|passwd|geslo|secret|api[_-]?key|access[_-]?key|private[_-]?key)["']?\s*[:=]?\s*["']?(?:bearer\s+)?)[^\s"'&,;}]{4,}/gi;
 /** Predogled za dnevnik odlocitev: krajsi in brez ocitnih skrivnosti (zeton, geslo, kljuc). */
 export function predogledZaDnevnik(predogled: string): string {
-  return predogled.replace(SKRIVNOST, "$1***").slice(0, 300);
+  // najprej oblike žetonov (ghp_, sk-, AIza, PEM ...), nato vrednosti za ključnimi besedami; šele nato krajšanje
+  return zakrijZnaneSkrivnosti(predogled).replace(SKRIVNOST, "$1***").slice(0, 300);
 }
 
 /** Zgostitev prikazanega (id, naloga, orodje, predogled) in celotnega vnosa: odgovor velja samo za to, kar je lastnik videl. */

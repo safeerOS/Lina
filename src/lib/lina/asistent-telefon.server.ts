@@ -552,7 +552,7 @@ export function uskladiAsistenta(dir?: string, o: { zamenjajRezervoVrat?: boolea
       const varovalka = new VarovalkaKode({
         krat: SKUPNO_KRAT, // naloga 21 (N2): skupna meja cez vse vire; vsak vir ima svojo varovalko z mejami Linka (koda-seznanitev.ts)
         stanje: await readJsonFile<unknown>(root, VAROVALKA_KODE).catch(() => null),
-        shrani: (st) => { pisanje = pisanje.then(() => writeJson(root, VAROVALKA_KODE, st)).catch(() => undefined); },
+        shrani: (st) => { pisanje = pisanje.then(() => writeJson(root, VAROVALKA_KODE, st)).catch(() => { console.error("LINA SEZNANITEV: zapis varovalke kode ni uspel; varovalka v pomnilniku ostane stroga do ponovnega zagona."); }); },
       });
       let streznik: AsistentStreznik | null = null;
       const koda = new SeznanitevSKodo({ varovalka, odtis: () => streznik?.odtis ?? "" });

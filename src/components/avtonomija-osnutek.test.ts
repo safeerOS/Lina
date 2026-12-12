@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { zdruziOsnutke } from "./avtonomija-osnutek.ts";
 
 type O = { nacin: string; najvecNaDan: string };
@@ -41,4 +42,10 @@ test("kljuc »__proto__« ne onesnazi prototipa", () => {
   const izid = zdruziOsnutke({}, streznik, new Set(["__proto__"]));
   assert.equal(({} as Record<string, unknown>).nacin, undefined);
   assert.equal(Object.getPrototypeOf(izid), Object.prototype);
+});
+
+test("U-2: izbira »podobne« je po opravilu, ne ena skupna spremenljivka", () => {
+  const tsx = readFileSync(new URL("./avtonomija.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(tsx, /\[podobne, setPodobne\]/);
+  assert.match(tsx, /podobne: jePodobne\(c\.id\)/);
 });

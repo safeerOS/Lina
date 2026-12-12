@@ -37,12 +37,38 @@ export function signatureUrl(request: Request, javniNaslov = ""): string {
   return `${origin}${url.pathname}${url.search}`;
 }
 
+/** Najvecja velikost telesa webhooka (Twilio posilja pod 4 KiB); nad mejo formParams vrze NapakaPrevelikoTelo. */
+export const NAJVEC_TELO_WEBHOOKA = 64 * 1024;
+export class NapakaPrevelikoTelo extends Error {}
+
+async function preberiOmejeno(request: Request): Promise<Uint8Array> {
+  const dolzina = Number(request.headers.get("content-length"));
+  if (Number.isFinite(dolzina) && dolzina > NAJVEC_TELO_WEBHOOKA) throw new NapakaPrevelikoTelo("telo");
+  const bralnik = request.body?.getReader();
+  if (!bralnik) return new Uint8Array();
+  const kosi: Uint8Array[] = [];
+  let skupaj = 0;
+  for (;;) {
+    const { done, value } = await bralnik.read();
+    if (done) break;
+    skupaj += value.byteLength;
+    if (skupaj > NAJVEC_TELO_WEBHOOKA) {
+      void bralnik.cancel().catch(() => undefined);
+      throw new NapakaPrevelikoTelo("telo");
+    }
+    kosi.push(value);
+  }
+  return Buffer.concat(kosi);
+}
+
 export async function formParams(request: Request): Promise<Record<string, string>> {
   const type = request.headers.get("content-type") ?? "";
   if (!type.includes("application/x-www-form-urlencoded") && !type.includes("multipart/form-data")) {
     return {};
   }
-  const form = await request.formData();
+  // Brez Content-Length (chunked, HTTP/2) velja stevec prebranih bajtov, zato meja velja za vsako zahtevo.
+  const telo = await preberiOmejeno(request);
+  const form = await new Response(new Blob([telo as BlobPart]), { headers: { "content-type": type } }).formData();
   const params: Record<string, string> = {};
   for (const [key, value] of form.entries()) {
     if (typeof value === "string") params[key] = value;

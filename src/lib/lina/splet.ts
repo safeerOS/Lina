@@ -620,14 +620,19 @@ function prazenSurovo(): Surovo {
   return { ime: "", opis: "", material: "", ure: "", stik: "", izdelki: [], materiali: [] };
 }
 
-function pojdiLd(node: unknown, ven: Surovo): void {
+/** Meja globine in stevila izdelkov: zlonamerna stran z globoko vgnezdenim JSON-LD ne sme sesuti zahtevka (pregled 11. 12., V-22). */
+const MEJA_GLOBINE_LD = 32;
+const MEJA_IZDELKOV_LD = 500;
+
+function pojdiLd(node: unknown, ven: Surovo, globina = 0): void {
+  if (globina > MEJA_GLOBINE_LD) return;
   if (Array.isArray(node)) {
-    for (const x of node) pojdiLd(x, ven);
+    for (const x of node) pojdiLd(x, ven, globina + 1);
     return;
   }
   if (!node || typeof node !== "object") return;
   const o = node as Record<string, unknown>;
-  if (o["@graph"]) pojdiLd(o["@graph"], ven);
+  if (o["@graph"]) pojdiLd(o["@graph"], ven, globina + 1);
   const tipi = tipiOd(o["@type"]);
   const org = tipi.some((tip) => /organization|localbusiness|store|shop/.test(tip));
   const produkt = tipi.some((tip) => tip === "product");
@@ -641,7 +646,7 @@ function pojdiLd(node: unknown, ven: Surovo): void {
     if (!ven.stik && stik) ven.stik = stik.slice(0, 240);
     if (!ven.ure) ven.ure = ureIz(o).slice(0, 240);
   }
-  if (produkt) {
+  if (produkt && ven.izdelki.length < MEJA_IZDELKOV_LD) {
     const ime = nizPolja(o.name, 80);
     if (ime) {
       const material = nizPolja(o.material, 80);
@@ -1242,7 +1247,7 @@ export async function preberiStran(naslov: string, odv: SpletOdv): Promise<Branj
   const gostitelj = izvirni.toLowerCase().replace(/^www\./, "");
   const predlog = predlogIzSurovega(surovo, gostitelj, zbrano.length, prazno);
   if (!robots(zacetni.pathname || "/") && zbrano.length === 0) predlog.sporocilo = t("spletRobots");
-  const znanje = prazno ? "" : znanjeIzStrani(zbrano);
+  const znanje = prazno ? "" : await znanjeIzStraniPoKoscih(zbrano);
   if (znanje) predlog.znanje = { id: "znanje", izbrano: true, besedilo: znanje };
   const eposta = epostaIzStrani(zbrano, surovo.stik, gostitelj);
   if (eposta) predlog.eposta = eposta;

@@ -7,10 +7,11 @@
  * Bralno stikalo iz avtonomija-stanje.server.ts (samo preberiStanje; meja v naloga-avtonomija-uvozi.test.ts).
  */
 import { createHash } from "node:crypto";
-import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { readdir, readFile, readlink, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { preberiStanje } from "./avtonomija-stanje.server.ts";
+import { datotekaPaketa } from "./viri-paketa.server.ts";
 import { zapisiRevizijo } from "./revizija.server.ts";
 import { besediloPresoje, IMENA_SHRAMB, jeDatotekaVaroval, presodiDejanje, type PresojaDejanja } from "./zaveza.ts";
 
@@ -210,9 +211,11 @@ export async function presodiSPotmi(root: string, opis: string, vsebina = "", m:
   // simbolna povezava (x -> avtonomija.json), mapa-povezava, //, ./, ..: odloca razresena pot
   // NALOGA-84: vse poti (ukaz ima najvec 64 argumentov, vsak do dve poti); vec = vprasanje, nikoli tiho odrezano
   const surove = (m.pisePoti ?? []).filter((x) => typeof x === "string");
-  const razresene = surove.length > NAJVEC_POTI ? [] : await razresiPoti(surove);
+  // N-01 (pregled 12. 12.): tudi ob preveliko poteh se razresi prvih NAJVEC_POTI neprazno (povezava na varovala ostane zavrnitev, ne vprasanje)
+  const zaRazresitev = surove.filter((x) => x).slice(0, NAJVEC_POTI);
+  const razresene = await razresiPoti(zaRazresitev);
   // trda povezava na datoteko varoval: realpath je ne razkrije, istovetnost (naprava, inode) jo
-  const trde = surove.length > NAJVEC_POTI ? { varovala: [], neznane: 0 } : await trdePovezave(root, razresene);
+  const trde = await trdePovezave(root, razresene);
   const pisePoti = [...surove, ...razresene, ...trde.varovala];
   const korenPodatkov = [root, ...(await realpath(root).then((r) => [r], () => []))];
   const p0 = presodiDejanje(opis, vsebina, { pisePoti, bere: m.bere === true, korenPodatkov });
@@ -225,7 +228,7 @@ export async function presodiSPotmi(root: string, opis: string, vsebina = "", m:
 /** Najvec poti, ki jih vrata presodijo (64 argumentov ukaza x 2 + kljuci); vec = vprasanje. */
 const NAJVEC_POTI = 160;
 
-/** Absolutne poti -> realpath poti in (za datoteko, ki se ne obstaja) realpath njene mape + ime. Neobstojeca mapa: nic. */
+/** Absolutne poti -> realpath poti in (za datoteko, ki se ne obstaja) realpath njene mape + ime. Neobstojeca pot: razresen najblizji obstojeci prednik + preostanek. */
 export async function razresiPoti(poti: readonly string[]): Promise<string[]> {
   const izid: string[] = [];
   for (const p of poti) {
@@ -233,8 +236,29 @@ export async function razresiPoti(poti: readonly string[]): Promise<string[]> {
     const cela = await realpath(p).catch(() => null);
     if (cela) izid.push(cela);
     else {
-      const mapa = await realpath(path.dirname(p)).catch(() => null);
-      if (mapa) izid.push(path.join(mapa, path.basename(p)));
+      // pot, ki se ne obstaja: razresi najblizjega obstojecega prednika (povezava v neobstojeco podmapo ne sme ostati nevidna, pregled 11. 12., V-1)
+      // brez path.resolve: »povezava/..« mora razresiti jedro (realpath), ne besedilo
+      let tren = p;
+      const ostanek: string[] = [];
+      let skoki = 0;
+      for (;;) {
+        const mapa = await realpath(tren).catch(() => null);
+        if (mapa) {
+          izid.push(path.join(mapa, ...ostanek.reverse()));
+          break;
+        }
+        // viseca povezava (cilj se ne obstaja): sledi ji, sicer bi pot ostala ime povezave (pregled 12. 12., N-02)
+        const cilj = skoki < 40 ? await readlink(tren).catch(() => null) : null;
+        if (cilj !== null) {
+          skoki++;
+          tren = path.resolve(path.dirname(tren), cilj);
+          continue;
+        }
+        const nad = path.dirname(tren);
+        if (nad === tren) break;
+        ostanek.push(path.basename(tren));
+        tren = nad;
+      }
     }
   }
   return izid;
@@ -255,7 +279,10 @@ async function trdePovezave(root: string, poti: readonly string[]): Promise<{ va
   }
   if (!vec.length) return { varovala: [], neznane: 0 };
   const kandidati: string[] = IMENA_SHRAMB.map((x) => path.join(root, x));
-  for (const [mapa, pred] of [[MAPA_VAROVAL, "src/lib/lina"], [path.resolve(MAPA_VAROVAL, "../../../scripts"), "scripts"]] as const) {
+  // V-13 (pregled 11. 12.): v zgrajenem paketu so skripte varoval v mapi virov namestitve, ne ob izvoru
+  const mapaSkript = path.resolve(MAPA_VAROVAL, "../../../scripts");
+  const namescena = path.dirname(datotekaPaketa("lina-kernel.py", path.join(mapaSkript, "lina-kernel.py")));
+  for (const [mapa, pred] of [[MAPA_VAROVAL, "src/lib/lina"], [mapaSkript, "scripts"], [namescena, "scripts"], ["/opt/Lina/resources/lina", "scripts"]] as const) {
     for (const ime of await readdir(mapa).catch(() => [] as string[])) if (jeDatotekaVaroval(`${pred}/${ime}`)) kandidati.push(path.join(mapa, ime));
   }
   const znani = new Map<string, string>();
@@ -278,11 +305,18 @@ export function potiIzArgumentov(argumenti: Record<string, unknown>, ukazPise = 
   const poti = Object.entries(a).filter(([kk, v]) => /^(?:pot|mapa|cilj|izvor|path|dir)$/i.test(kk) && typeof v === "string").flatMap(([, v]) => k(v as string));
   if (ukazPise && Array.isArray(a.ukaz)) {
     for (const x of a.ukaz.slice(1, 64)) {
-      if (typeof x !== "string" || !x || x.length >= 1024) continue;
+      if (typeof x !== "string" || !x) continue;
+      // V-2 (pregled 11. 12.): predolg argument (nad PATH_MAX) ali preveliko argumentov se ne preskoci tiho: izzove vprasanje (prevec poti)
+      if (x.length > 4096) { poti.push(...Array<string>(NAJVEC_POTI + 1).fill("")); continue; }
       // NALOGA-84: vrednost zastavice je lahko pot (--output=x, -ox): --ime=vrednost in kratka zastavica z vrednostjo zraven
-      const v = !x.startsWith("-") ? x : /^--[^=]+=(.+)$/s.exec(x)?.[1] ?? /^-[^-](.+)$/s.exec(x)?.[1];
+      const v0 = !x.startsWith("-") ? x : /^--[^=]+=(.+)$/s.exec(x)?.[1] ?? /^-[^-](.+)$/s.exec(x)?.[1];
+      const v = v0?.startsWith("=") ? v0.slice(1) : v0; // -o=/pot
       if (v) poti.push(...k(v));
+      // oblika ime=/pot (npr. of=/pot/do/varoval): tudi vrednost za = je lahko pot
+      const ob = x.startsWith("-") ? null : /^[^=/]+=(.+)$/s.exec(x)?.[1];
+      if (ob) poti.push(...k(ob));
     }
+    if (a.ukaz.length > 64) poti.push(...Array<string>(NAJVEC_POTI + 1).fill(""));
   }
   return poti;
 }

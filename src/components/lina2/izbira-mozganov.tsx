@@ -113,10 +113,10 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
                     {k.izlocen ? ` - ${t2(k.vzrok === "prijava" ? "mozIzlocenPrijava" : k.vzrok === "dobroimetje" ? "mozIzlocenDobroimetje" : "mozIzlocenKljuc")}` : ""}
                     {k.nedelujoc ? ` - ${opisNedelujocega(k.nedelujoc)}` : ""}
                   </span>
-                  <button type="button" className="rounded border border-[var(--color-rule)] px-1" disabled={i === 0 || shranjujem} aria-label={`${t2("mozVisje")}: ${k.model}`} onClick={() => premakni(-1)}>
+                  <button type="button" className="min-h-8 min-w-8 rounded border border-[var(--color-rule)] px-2 aria-disabled:opacity-50" aria-disabled={i === 0 || shranjujem} aria-label={`${t2("mozVisje")}: ${k.model}`} onClick={() => { if (i > 0 && !shranjujem) premakni(-1); }}>
                     ↑
                   </button>
-                  <button type="button" className="rounded border border-[var(--color-rule)] px-1" disabled={i === s.veriga.length - 1 || shranjujem} aria-label={`${t2("mozNizje")}: ${k.model}`} onClick={() => premakni(1)}>
+                  <button type="button" className="min-h-8 min-w-8 rounded border border-[var(--color-rule)] px-2 aria-disabled:opacity-50" aria-disabled={i === s.veriga.length - 1 || shranjujem} aria-label={`${t2("mozNizje")}: ${k.model}`} onClick={() => { if (i < s.veriga.length - 1 && !shranjujem) premakni(1); }}>
                     ↓
                   </button>
                 </li>

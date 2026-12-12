@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { jeKoncnaFaza, type VlogaNaloge, type VodjaNaloge } from "./claude-naloge-vodja.ts";
 import type { IzidTocke } from "./tocke-naloge.ts";
+import { znotrajPoti } from "./pot-znotraj.ts";
 
 export const NAJVEC_HKRATNIH = 2;
 export const NAJVEC_CAKAJOCIH = 5;
@@ -168,8 +169,7 @@ export function ocistiBesediloNaloge(v: unknown, najvec = NAJVEC_ZNAKOV_NALOGE):
 export type MejeMape = { dom: string; dovoljene?: readonly string[]; podatki: string };
 
 function znotraj(koren: string, pot: string): boolean {
-  const rel = path.relative(koren, pot);
-  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+  return znotrajPoti(koren, pot, false);
 }
 
 /**

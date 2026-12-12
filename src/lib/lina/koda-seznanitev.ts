@@ -17,6 +17,8 @@ import { VarovalkaKode } from "./varovalka-kode.ts";
 export const KODA_VELJA_MS = 300_000;
 export const NAJVEC_POSKUSOV = 5;
 export const NAJVEC_CAKAJOCIH = 8;
+/** En vir (naslov) drzi najvec toliko cakajocih prijav, da jih tujec v omrezju ne more zapolniti vseh. */
+export const NAJVEC_CAKAJOCIH_NA_VIR = 2;
 /** Krogov na eno kodo nacina A cez vse prijave (vec kot v Linku: tam ima vsaka prijava svojo kodo); nato se okno zapre. */
 export const NAJVEC_KROGOV_KODE = 10;
 /**
@@ -158,6 +160,10 @@ export class SeznanitevSKodo {
   zacni(vir: string, id: string, ime: string, naTelefonu: boolean) {
     if (!this.odprto()) throw new NapakaKode(403, "ni_odprto", "Na racunalniku najprej kliknite Povezi s kodo.");
     this.pocisti();
+    // en vir (naslov) ne sme zasesti vseh mest cakajocih: tretja prijava istega vira izrine njegovo najstarejso (pregled 11. 12., V-9)
+    const kv = kljucVira(vir);
+    const izVira = [...this.pari].filter(([, p]) => kljucVira(p.vir) === kv);
+    if (izVira.length >= NAJVEC_CAKAJOCIH_NA_VIR) this.pari.delete(izVira[0]![0]);
     if (this.pari.size >= NAJVEC_CAKAJOCIH) throw new NapakaKode(429, "prevec_cakajocih", "Prevec cakajocih prijav.");
     // okno je odprl lastnik sam: to je »vabilo« v smislu link_varovalka (med zaporo najvec KREDIT_VABILA poskusov)
     if (!this.varovalkaVira(vir).zacetek(vir) || !this.varovalka.zacetek(vir, true)) throw new NapakaKode(429, "seznanitev_zaprta", "Povezovanje s kodo je zaradi prevec poskusov zaprto.");

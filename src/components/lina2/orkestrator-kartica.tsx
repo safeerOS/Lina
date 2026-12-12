@@ -1,3 +1,4 @@
+import { intervalVidno } from "@/components/vidno-interval.ts";
 import { useCallback, useEffect, useState } from "react";
 import { jezikVmesnika, t, type Beseda } from "@/lib/lina/besedila.ts";
 import { stanjeOrkestratorjaFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
@@ -87,8 +88,7 @@ export function OrkestratorKartica({
   const dejavno = !!st?.naloge.some((n) => !KONCNE.includes(n.faza) && !n.nepreverjeno);
   useEffect(() => {
     if (zunanjeStanje !== undefined) return;
-    const c = setInterval(osvezi, dejavno ? 2000 : 30_000);
-    return () => clearInterval(c);
+    return intervalVidno(osvezi, dejavno ? 2000 : 30_000);
   }, [dejavno, osvezi, zunanjeStanje]);
 
   async function ukaz(u: Record<string, unknown>): Promise<boolean> {
@@ -215,7 +215,7 @@ export function OrkestratorKartica({
                     type="text"
                     value={zkPot}
                     onChange={(e) => setZkPot(e.target.value)}
-                    placeholder="/pot/do/projekta.zip"
+                    placeholder={t2("orkProjektZip")}
                     className={POLJE}
                   />
                 </label>

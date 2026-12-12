@@ -23,12 +23,17 @@ export function ZapiskiPanel({ onError, naKlic }: { onError: (message: string) =
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const naslovRef = useRef<HTMLHeadingElement | null>(null);
+  // stevec zahtevkov odpri(): pozen odgovor starejsega klika ne povozi zapiska ali posnetka novejsega
+  const zahtevaRef = useRef(0);
+  // gumb »Odpri«, s katerega je zapisek odprt: ob zaprtju (gumb ali Escape) se fokus vrne nanj
+  const sprozevalecRef = useRef<HTMLElement | null>(null);
   async function naloziSeznam() {
     try {
       const vsi = await seznamZapiskovFn();
       setSeznam(vsi);
       setIzbrani((prej) => prej.filter((id) => vsi.some((z) => z.id === id)));
     } catch (cause) {
+      setSeznam((prej) => prej ?? []);
       onError(fault(cause));
     }
   }
@@ -41,17 +46,28 @@ export function ZapiskiPanel({ onError, naKlic }: { onError: (message: string) =
   function preklopi(id: string) {
     setIzbrani((prej) => (prej.includes(id) ? prej.filter((x) => x !== id) : [...prej, id]));
   }
-  async function odpri(id: string) {
+  function zapriZapisek() {
+    zahtevaRef.current++;
+    setOdprt(null);
+    setPosnetek(null);
+    sprozevalecRef.current?.focus();
+  }
+  async function odpri(id: string, sprozevalec?: HTMLElement) {
+    if (sprozevalec) sprozevalecRef.current = sprozevalec;
+    const moja = ++zahtevaRef.current;
     onError("");
     setPosnetek(null);
     try {
-      setOdprt(await preberiZapisekFn({ data: { id } }));
-      if (seznam?.find((z) => z.id === id)?.posnetek) {
+      const z = await preberiZapisekFn({ data: { id } });
+      if (moja !== zahtevaRef.current) return;
+      setOdprt(z);
+      if (seznam?.find((x) => x.id === id)?.posnetek) {
         const p = await preberiPosnetekFn({ data: { id } });
+        if (moja !== zahtevaRef.current) return;
         setPosnetek({ url: p.ok ? p.url : "", razlog: p.ok ? "" : p.razlog });
       }
     } catch (cause) {
-      onError(fault(cause));
+      if (moja === zahtevaRef.current) onError(fault(cause));
     }
   }
   // Stevilo klicev istega klicatelja (brez zdruzenih zapiskov); gumb za povzetek je pri najnovejsem zapisku klicatelja.
@@ -154,7 +170,7 @@ export function ZapiskiPanel({ onError, naKlic }: { onError: (message: string) =
                 </div>
                 <button
                   type="button"
-                  onClick={() => void odpri(z.id)}
+                  onClick={(e) => void odpri(z.id, e.currentTarget)}
                   aria-label={`${t("zapiskiOdpri")}: ${z.naslov}`}
                   className={`${GUMB_OBROBA} shrink-0 ${FOKUS}`}
                 >
@@ -203,17 +219,14 @@ export function ZapiskiPanel({ onError, naKlic }: { onError: (message: string) =
         ) : null}
       </div>
       {odprt ? (
-        <article className="min-w-0 rounded-2xl bg-[var(--color-sheet)] p-5" aria-labelledby="zapisek-naslov">
+        <article className="min-w-0 rounded-2xl bg-[var(--color-sheet)] p-5" aria-labelledby="zapisek-naslov" onKeyDown={(e) => { if (e.key === "Escape") zapriZapisek(); }}>
           <div className="flex items-start justify-between gap-3">
             <h2 id="zapisek-naslov" ref={naslovRef} tabIndex={-1} className="display text-2xl break-words outline-none">
               {odprt.naslov}
             </h2>
             <button
               type="button"
-              onClick={() => {
-                setOdprt(null);
-                setPosnetek(null);
-              }}
+              onClick={zapriZapisek}
               className={`${GUMB_OBROBA} shrink-0 ${FOKUS}`}
             >
               {t("zapiskiZapri")}

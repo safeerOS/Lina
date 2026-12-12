@@ -795,8 +795,9 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
         const { razlogProtiUrejanju, zabeleziUrejanje } = await import("./razvojni-tok.server.ts");
         const glavno = await razlogProtiUrejanju(resolveDataDir(dir), String(a.pot));
         if (glavno) return napaka(glavno);
-        await zabeleziUrejanje(resolveDataDir(dir), String(a.pot), k.nalogaId);
         return klic(k, { vrsta: "zapis", pot: String(a.pot) }, async (potrjeno) => {
+          // sled urejanja (vrata »narejeno«) samo za zapis, ki je prestal vsa vrata klic(); pred zapisom, da neuspel zapis sledi ne izgubi
+          await zabeleziUrejanje(resolveDataDir(dir), String(a.pot), k.nalogaId);
           // NALOGA-92: kopija obstojece datoteke pred prepisom (Povrni prejsnjo razlicico); brez kopije ni zapisa
           const kop = path.isAbsolute(String(a.pot)) ? await (await import("./kopije-prepisov.server.ts")).kopijaPredPrepisom(resolveDataDir(dir), String(a.pot), "kernel_zapisi") : { ok: true as const };
           if (!kop.ok) return { ok: false, besedilo: kop.napaka };

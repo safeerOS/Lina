@@ -473,9 +473,13 @@ export async function obdelajUrnik(root: string, zdaj: Date): Promise<void> {
   const aktivnoMin = aktivno.getHours() * 60 + aktivno.getMinutes();
   const vklopPoUri = danKljuc(aktivno) === danes && aktivnoMin > ura;
   const zamujeno = zdajMin > ura + ZAMUDA_POVZETKA_MIN;
-  await spremeniStanje(root, (s) => {
+  // preverba in oznaka sta v isti transakciji (sociasen obhod ne sprozi dvakrat); neuspel zapis oznake ne sme sproziti povzetka
+  const prvi = await spremeniStanje(root, (s) => {
+    if (s.ustavljeno || s.pravila["povzetek-dneva"].nacin === "izklopljeno" || s.kazalec.zadnjiPovzetek === danes) return false;
     s.kazalec.zadnjiPovzetek = danes;
-  }).catch(() => undefined);
+    return true;
+  }).catch(() => false);
+  if (!prvi) return;
   if (vklopPoUri) return;
   if (zamujeno) {
     await zapisiDnevnik(root, { opravilo: "povzetek-dneva", izid: "preskoceno", razlog: "zamujeno" }, zdaj);
