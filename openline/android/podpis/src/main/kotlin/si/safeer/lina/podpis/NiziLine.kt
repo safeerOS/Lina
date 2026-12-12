@@ -35,6 +35,7 @@ object NiziLine {
     const val PREDPONA_DOGODKI = "safeer-lina-dogodki-v1"
     const val PREDPONA_KLICI = "safeer-lina-klici-v1"
     const val PREDPONA_SINHRON = "safeer-lina-sinhron-v1"
+    const val PREDPONA_DATOTEKA = "safeer-lina-datoteka-v1"
     /** NALOGA-35: izmenjava kljucev za mozgane (POST /kljuci); locen namen, da podpis sinhronizacije ne velja zanjo. */
     const val PREDPONA_KLJUCEV = "safeer-lina-kljuci-v1"
     const val PREDPONA_DODATKI_STANJE = "safeer-lina-dodatki-stanje-v1"
@@ -139,6 +140,12 @@ object NiziLine {
     fun nizSinhron(posiljatelj: String, cas: Long, enkratni: String, zgostitev: String): String? {
         if (!skupno(posiljatelj, cas, enkratni) || !ZGOSTITEV.matches(zgostitev)) return null
         return "$PREDPONA_SINHRON\n$posiljatelj\n$cas\n$enkratni\n$zgostitev"
+    }
+
+    /** Priponka na racunalnik (kanal-claude.ts nizDatoteke): podpis pokriva sha256 (hex) bajtov in ime datoteke (zadnje polje). */
+    fun nizDatoteke(posiljatelj: String, cas: Long, enkratni: String, zgostitev: String, ime: String): String? {
+        if (!skupno(posiljatelj, cas, enkratni) || !ZGOSTITEV.matches(zgostitev) || ime.isEmpty() || ime.length > 200 || !praviUnicode(ime)) return null
+        return "$PREDPONA_DATOTEKA\n$posiljatelj\n$cas\n$enkratni\n$zgostitev\n$ime"
     }
 
     /** NALOGA-35 (kanal-claude.ts nizKljucev): podpis pokriva zgostitev vsebine (javni kljuc para in zapisi v ovojnicah). */

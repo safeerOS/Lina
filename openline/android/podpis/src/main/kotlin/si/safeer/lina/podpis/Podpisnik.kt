@@ -48,6 +48,12 @@ class Podpisnik(
         return podpisi(niz.toByteArray(Charsets.UTF_8))
     }
 
+    /** Priponka (PDF/TXT/MD) na racunalnik: podpis pokriva [zgostitev] bajtov in [ime]. */
+    fun podpisiDatoteko(zgostitev: String, ime: String, cas: Long, enkratni: String): String? {
+        val niz = NiziLine.nizDatoteke(idNaprave(), cas, enkratni, zgostitev, ime) ?: return null
+        return podpisi(niz.toByteArray(Charsets.UTF_8))
+    }
+
     /** NALOGA-35: izmenjava kljucev za mozgane; kot sinhronizacija (brez »Razumem«: samo uskladitev, nic se ne zazene). */
     fun podpisiKljuce(vsebina: String, cas: Long, enkratni: String): String? {
         if (!NiziLine.praviUnicode(vsebina)) return null
