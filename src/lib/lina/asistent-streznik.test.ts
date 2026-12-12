@@ -17,9 +17,9 @@ import { fileURLToPath } from "node:url";
 import { IzvajalecClaudeCode, type Dogodek, type Izvajalec, type Naloga } from "./asistent.server.ts";
 import {
   AsistentStreznik, MAPA_DNEVNIKA_NALOG, NAJVEC_NEZNANIH_NA_MINUTO, NAJVEC_POVEZAV_NA_NASLOV, NAJVEC_ZAHTEV_NA_MINUTO, NAJVEC_ZAVRNITEV_NA_MINUTO, POT, odtisPotrdila, potrdiloAsistenta, ustvariPotrdilo, zasebenNaslov, zasebenOdjemalec,
-  dogodkiDoMeje, NAJVEC_DOGODKOV, NAJVEC_ODGOVOR_DOGODKOV_B, POTI_ODDALJENO, POT_SLIKA_KONTROLE, ponovitevUstavitve,
+  dogodkiDoMeje, NAJVEC_DOGODKOV, NAJVEC_ODGOVOR_DOGODKOV_B, POTI_ODDALJENO, POT_SLIKA_KONTROLE, POT_DATOTEKA, ponovitevUstavitve,
 } from "./asistent-streznik.server.ts";
-import { OKNO_PODPISA_MS, idIzKljuca, nizDogodkov, nizNadaljevanja, nizKlici, nizNaloge, nizOdobritve, nizKljucev, nizSinhron, nizSlikeKontrole, nizUstavitve, zgostitevPrikaza, zgostitevSinhron, type Dokaz } from "./kanal-claude.ts";
+import { OKNO_PODPISA_MS, idIzKljuca, nizDogodkov, nizNadaljevanja, nizKlici, nizNaloge, nizOdobritve, nizKljucev, nizSinhron, nizSlikeKontrole, nizDatoteke, nizUstavitve, zgostitevPrikaza, zgostitevSinhron, type Dokaz } from "./kanal-claude.ts";
 import { klicePoznejeZa } from "./asistent-telefon.server.ts";
 import { zapisiOpenLineNotranje } from "./openline-povabilo.server.ts";
 import { writeJson } from "./store.server.ts";
@@ -1596,5 +1596,53 @@ test("pot klicev pozneje: samo dodana naprava, enkrat za vedno, tudi ob vzporedn
     assert.equal(stKod, 1);
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// ------------------------------------------------------------------ priponka s telefona na racunalnik (E0f b, 12. 12. 2026)
+
+function posljiDatoteko(s: { vrata: number; cert: string; odtis: string }, bajti: Buffer, glave: Record<string, string>): Promise<{ status: number; telo: any } | { napaka: string }> {
+  return new Promise((ok) => {
+    const r = request({
+      host: "127.0.0.1", port: s.vrata, method: "POST", path: POT_DATOTEKA, ca: s.cert, rejectUnauthorized: true,
+      checkServerIdentity: (_h, c) => (c.fingerprint256.replace(/:/g, "").toLowerCase() === s.odtis ? undefined : new Error("odtis")),
+      headers: { "content-type": "application/octet-stream", "content-length": String(bajti.length), ...glave },
+    }, (res) => {
+      const k: Buffer[] = [];
+      res.on("data", (d) => k.push(d));
+      res.on("end", () => { let j: unknown = null; try { j = JSON.parse(Buffer.concat(k).toString("utf8")); } catch { /* ni JSON */ } ok({ status: res.statusCode ?? 0, telo: j }); });
+    });
+    r.on("error", (e) => ok({ napaka: (e as NodeJS.ErrnoException).code ?? "napaka" }));
+    r.end(bajti);
+  });
+}
+function glaveDatoteke(d: Naprava, bajti: Buffer, ime: string): Record<string, string> {
+  const z = sha(bajti);
+  const p = podpisi(d, (c, e) => nizDatoteke(d.id, c, e, z, ime));
+  return { "x-lina-posiljatelj": d.id, "x-lina-cas": String(p.cas), "x-lina-enkratni": p.enkratni, "x-lina-podpis": p.podpis, "x-lina-zgostitev": z, "x-lina-ime": encodeURIComponent(ime) };
+}
+
+test("priponka: podpisan PDF s telefona se shrani v prejete-datoteke; nepodpisan, tuj, spremenjen, lazni PDF in neznana pripona se zavrnejo", async () => {
+  const s = await streznik({ krog: [{ id: ANA.id, kljuc: ANA.kljuc }] });
+  try {
+    const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n"), randomBytes(2000)]);
+    const ime = "Talking with psychopaths.pdf";
+    const r = await posljiDatoteko(s, pdf, glaveDatoteke(ANA, pdf, ime));
+    assert.ok("status" in r && r.status === 200, JSON.stringify(r));
+    if (!("status" in r)) return;
+    assert.equal(r.telo.sprejeto, true);
+    assert.ok(existsSync(path.join(s.dir, "prejete-datoteke", r.telo.ime)));
+    assert.equal(status(await posljiDatoteko(s, pdf, glaveDatoteke(BOR, pdf, ime))), 403);                  // naprava izven seznama
+    assert.equal(status(await posljiDatoteko(s, pdf, { "x-lina-zgostitev": sha(pdf), "x-lina-ime": "a.pdf" })), 400);  // brez podpisa
+    const druga = Buffer.concat([pdf.subarray(0, 100), Buffer.alloc(10)]);
+    assert.equal(status(await posljiDatoteko(s, druga, glaveDatoteke(ANA, pdf, ime))), 403);               // telo ne ustreza zgostitvi
+    const g = glaveDatoteke(ANA, pdf, ime);
+    assert.equal(status(await posljiDatoteko(s, pdf, { ...g, "x-lina-ime": encodeURIComponent("drugo.pdf") })), 403);  // ime je podpisano
+    const lazni = Buffer.from("MZ ni pdf");
+    assert.equal(status(await posljiDatoteko(s, lazni, glaveDatoteke(ANA, lazni, "x.pdf"))), 415);
+    assert.equal(status(await posljiDatoteko(s, pdf, glaveDatoteke(ANA, pdf, "x.exe"))), 415);
+    assert.equal((await s.z("GET", POT_DATOTEKA)).status, 405);
+  } finally {
+    await s.pospravi();
   }
 });

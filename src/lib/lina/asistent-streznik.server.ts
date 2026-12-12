@@ -50,6 +50,7 @@ import {
   nizKljucev,
   nizSinhron,
   nizSlikeKontrole,
+  nizDatoteke,
   nizStanja,
   nizStanjaDodatkov,
   nizN8nStanja,
@@ -84,6 +85,7 @@ import {
   nizOdstranitveRacunalnika,
 } from "./kanal-claude.ts";
 import { preberiKanal, preveriKoren } from "./kanal-claude.server.ts";
+import { NAJVEC_BAJTOV_DATOTEKE, shraniPrejetoDatoteko } from "./prejete-datoteke.server.ts";
 import { nizDovoljenjaOdobritve } from "./dovoljenja-podobne.ts";
 import { obsegIzPrikaza, zapisiDovoljenje } from "./dovoljenja-podobne.server.ts";
 import { NapakaKode, PAIR_ID, type SeznanitevSKodo } from "./koda-seznanitev.ts";
@@ -253,6 +255,8 @@ export const NAJVEC_CAKA_LOKALNI_MODEL = 8;
  */
 export const NAJVEC_TELO_SLIKA = 16 * 1024 * 1024;
 export const POT_SLIKA_KONTROLE = "/api/asistent/v1/kontrola-tiska/slika";
+/** E0f(b): priponka s telefona na racunalnik (podpisano, tudi prek Global Linka). */
+export const POT_DATOTEKA = "/api/asistent/v1/datoteka";
 /** Rok sprejema telesa zahteve po glavi (JSON do NAJVEC_TELO_SINHRON); glava ima svoj rok headersTimeout. */
 export const ROK_ZAHTEVE_MS = 10_000;
 /**
@@ -766,6 +770,7 @@ export class AsistentStreznik {
       if (req.method === "GET" && url.pathname === `${POT}/agent-vprasanja`) return this.poslji(res, 200, await this.stanjeVprasanjAgentov(url));
       if (req.method !== "POST") throw new Napaka(url.pathname.startsWith(POT) ? 405 : 404, "ni", "Ni take poti.");
       if (url.pathname === POT_SLIKA_KONTROLE) return this.poslji(res, 200, await this.slikaKontrole(req));
+      if (url.pathname === POT_DATOTEKA) return this.poslji(res, 200, await this.datotekaTelefona(req));
       const telo = await this.telo(req, url.pathname === `${POT}/sinhron` ? NAJVEC_TELO_SINHRON : url.pathname === `${POT}/kljuci` ? NAJVEC_TELO_KLJUCEV : url.pathname === `${POT}/lokalni-model` ? NAJVEC_TELO_LOKALNI_MODEL : NAJVEC_TELO);
       const izid = url.pathname === `${POT}/naloga` ? await this.naloga(telo)
         : url.pathname === `${POT}/odobritev` ? await this.odobritev(telo)
@@ -1695,6 +1700,46 @@ export class AsistentStreznik {
       return { sprejeto: true, id: izid.id };
     } finally {
       this.sprejemSlike = false;
+    }
+  }
+
+  private sprejemDatoteke = false;
+  /** Priponka s telefona (PDF/TXT/MD): podpis PRED branjem telesa, nato shranjena v mapo prejetih (prejete-datoteke.server.ts); vrne pot za nalogo. */
+  private async datotekaTelefona(req: IncomingMessage) {
+    const glava = (ime: string) => { const v = req.headers[ime]; return typeof v === "string" ? v : ""; };
+    const dolzina = Number(glava("content-length") || "0");
+    if (!(dolzina > 0)) throw new Napaka(411, "dolzina", "Manjka dolzina telesa.");
+    if (dolzina > NAJVEC_BAJTOV_DATOTEKE) throw new Napaka(413, "prevelik", "Telo je preveliko.");
+    const zgostitev = glava("x-lina-zgostitev");
+    if (!/^[a-f0-9]{64}$/.test(zgostitev)) throw new Napaka(400, "oblika", "Manjka zgostitev datoteke.");
+    let ime = "";
+    try { ime = decodeURIComponent(glava("x-lina-ime")); } catch { throw new Napaka(400, "oblika", "Neveljavno ime."); }
+    if (!ime || ime.length > 200) throw new Napaka(400, "oblika", "Neveljavno ime.");
+    const posiljatelj = glava("x-lina-posiljatelj");
+    const t = { cas: Number(glava("x-lina-cas")), enkratni: glava("x-lina-enkratni"), podpis: glava("x-lina-podpis") };
+    await this.preveri(posiljatelj, t, (c, e) => nizDatoteke(posiljatelj, c, e, zgostitev, ime));
+    if (this.sprejemDatoteke) throw new Napaka(429, "prevec", "Sprejem datoteke ze tece.");
+    this.sprejemDatoteke = true;
+    this.nastaviRokZahteve(req, (this.m.rokZahteve ?? ROK_ZAHTEVE_MS) + Math.ceil(dolzina / (this.m.pretokSlike ?? NAJMANJSI_PRETOK_SLIKE_BS)) * 1000);
+    try {
+      const kosi: Buffer[] = [];
+      const h = createHash("sha256");
+      let n = 0;
+      for await (const k of req) {
+        n += (k as Buffer).length;
+        if (n > NAJVEC_BAJTOV_DATOTEKE) throw new Napaka(413, "prevelik", "Telo je preveliko.");
+        h.update(k as Buffer);
+        kosi.push(k as Buffer);
+      }
+      if (h.digest("hex") !== zgostitev) throw new Napaka(403, "zavrnjeno", "Datoteka se ne ujema s podpisom.");
+      const izid = await shraniPrejetoDatoteko(this.m.root, ime, Buffer.concat(kosi));
+      if (!izid.ok) {
+        const kode = { pripona: 415, vsebina: 415, prazna: 400, prevelika: 413, polno: 507 } as const;
+        throw new Napaka(kode[izid.razlog], izid.razlog, "Datoteke ni mogoce sprejeti: " + izid.razlog);
+      }
+      return { sprejeto: true, ime: izid.ime, pot: izid.pot };
+    } finally {
+      this.sprejemDatoteke = false;
     }
   }
 

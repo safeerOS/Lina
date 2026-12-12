@@ -168,6 +168,11 @@ export function nizSlikeKontrole(posiljatelj: string, cas: number, enkratni: str
   return `safeer-lina-kontrola-slika-v1\n${posiljatelj}\n${cas}\n${enkratni}\n${zgostitev}`;
 }
 
+/** Priponka (PDF/TXT/MD) s telefona na racunalnik (E0f b, 12. 12. 2026): podpis pokriva ime in sha256 (hex) surovih bajtov. */
+export function nizDatoteke(posiljatelj: string, cas: number, enkratni: string, zgostitev: string, ime: string): string {
+  return `safeer-lina-datoteka-v1\n${posiljatelj}\n${cas}\n${enkratni}\n${zgostitev}\n${ime}`;
+}
+
 /** Dodatki na racunalniku, ki jih sme naprava ozjega kroga videti in preklopiti (lastnik 23. 11. 2026); zaprt seznam. */
 export const DODATKI_TELEFONA = ["paperclip", "n8n", "affine", "slovenski"] as const;
 export type DodatekTelefona = (typeof DODATKI_TELEFONA)[number];
