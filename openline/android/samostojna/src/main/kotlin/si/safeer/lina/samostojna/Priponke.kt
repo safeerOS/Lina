@@ -23,6 +23,8 @@ sealed class PripravljenaPriponka {
 
 const val NAJVEC_PRIPONK = 5
 const val NAJVEC_BAJTOV_PRIPONK = 15 * 1024 * 1024
+/** Zip projekta gre na racunalnik (streznik sprejme do 50 MiB), ne modelu telefona. */
+const val NAJVEC_BAJTOV_ARHIVA = 50 * 1024 * 1024
 const val NAJVEC_ZNAKOV_DATOTEKE = 60_000
 private const val NAJVEC_ZNAKOV_IMENA = 120
 
@@ -92,10 +94,11 @@ fun cistoImePriponke(ime: String?): String =
 fun pripraviPriponko(imeVhod: String?, bajti: ByteArray, p: Ponudnik): PripravljenaPriponka {
     val ime = cistoImePriponke(imeVhod)
     if (bajti.isEmpty()) return PripravljenaPriponka.Napaka("Datoteka »$ime« je prazna.")
-    if (bajti.size > NAJVEC_BAJTOV_PRIPONK) return PripravljenaPriponka.Napaka("Datoteka »$ime« je večja od 15 MB.")
+    if (bajti.size > NAJVEC_BAJTOV_ARHIVA) return PripravljenaPriponka.Napaka("Datoteka »$ime« je večja od 50 MB.")
     val (vrsta, mime) = zaznajVrstoPriponke(bajti, ime)
-        ?: return PripravljenaPriponka.Napaka("Vrste datoteke »$ime« Lina še ne zna prebrati. Zna slike, PDF, video, zvok in besedilne datoteke.")
-    if (!podpiraPriponko(p, vrsta, mime)) {
+        ?: return PripravljenaPriponka.Napaka("Vrste datoteke »$ime« Lina še ne zna prebrati. Zna slike, PDF, video, zvok, zip projekta in besedilne datoteke.")
+    if (bajti.size > NAJVEC_BAJTOV_PRIPONK && vrsta != VrstaPriponke.ARHIV) return PripravljenaPriponka.Napaka("Datoteka »$ime« je večja od 15 MB.")
+    if (!podpiraPriponko(p, vrsta, mime) && vrsta != VrstaPriponke.PDF) {
         return PripravljenaPriponka.Napaka("Izbrani model ne zna prebrati ${vrsta.opis} (»$ime«). V Nastavitvah → Možgani izberite Gemini ali Google Cloud, ki znata slike, PDF, video in zvok.")
     }
     if (vrsta == VrstaPriponke.BESEDILO) {

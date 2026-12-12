@@ -737,7 +737,7 @@ class LinaPogovorPogled(
                     val n = vhod.read(med)
                     if (n < 0) break
                     skupaj += n
-                    if (skupaj > NAJVEC_BAJTOV_PRIPONK) return PripravljenaPriponka.Napaka(a.getString(R.string.chat_attach_too_big, ime ?: ""))
+                    if (skupaj > NAJVEC_BAJTOV_ARHIVA) return PripravljenaPriponka.Napaka(a.getString(R.string.chat_attach_too_big, ime ?: ""))
                     izhod.write(med, 0, n)
                 }
                 izhod.toByteArray()
@@ -862,6 +862,12 @@ class LinaPogovorPogled(
             ?: if (imaArhiv) si.safeer.lina.samostojna.nalogaZaZip(vnos) else null
         if (smejoNaRacunalnik && nalogaZaRacunalnik != null) {
             odstrani(nalaganje); caka = false; osvezi(); predajNalogo(asist, nalogaZaRacunalnik, binarne); return
+        }
+        // PDF, ki ga model telefona ne zna in ni naloga za racunalnik: jasno sporocilo (priloga je sprejeta zaradi racunalnika)
+        val ponudnikPriponk = if (imaKljucAsistentke()) Ponudnik.OPENROUTER else SkupniKljuci.aktivniPonudnik(a)
+        binarne.firstOrNull { !si.safeer.lina.samostojna.podpiraPriponko(ponudnikPriponk, it.vrsta, it.mime) }?.let { p ->
+            odstrani(nalaganje); caka = false; osvezi()
+            return obvestilo("Izbrani model ne zna prebrati ${p.vrsta.opis} (»${p.ime}«). Napiši »pošlji nalogo na računalnik«, da jo prebere računalnik, ali izberi Gemini v Nastavitvah → Možgani.")
         }
         nit.execute {
             val odgovor = try { asist.povej(vnos, binarne, nezaupano) } catch (e: Exception) { Odgovor.Napaka(e.javaClass.simpleName) }

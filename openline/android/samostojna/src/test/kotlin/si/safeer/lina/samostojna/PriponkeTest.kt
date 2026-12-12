@@ -95,4 +95,12 @@ class PriponkeTest {
         assertTrue(nalogaZaZip("Poglej kodo\n[Priložena datoteka »a.zip« (zip arhiva) je dodana k sporočilu.]").startsWith("Poglej kodo"))
         assertFalse(nalogaZaZip("Poglej kodo\n[Priložena datoteka »a.zip« (zip arhiva) je dodana k sporočilu.]").contains("Priložena datoteka"))
     }
+
+    @Test fun pdfInVelikZipSeSprejmeaNaRacunalnik() {
+        val pdf = "%PDF-1.7 test".toByteArray()
+        assertIs<PripravljenaPriponka.Binarna>(pripraviPriponko("k.pdf", pdf, Ponudnik.GROK))   // model ga ne zna, racunalnik ga zna
+        val zip = byteArrayOf(0x50, 0x4b, 0x03, 0x04) + ByteArray(20 * 1024 * 1024)
+        assertIs<PripravljenaPriponka.Binarna>(pripraviPriponko("p.zip", zip, Ponudnik.GROK))
+        assertIs<PripravljenaPriponka.Napaka>(pripraviPriponko("p.zip", byteArrayOf(0x50, 0x4b, 0x03, 0x04) + ByteArray(NAJVEC_BAJTOV_ARHIVA), Ponudnik.GROK))
+    }
 }
