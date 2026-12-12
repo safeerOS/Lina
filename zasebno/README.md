@@ -1,6 +1,6 @@
 # Zasebna koda Line (šifrirana)
 
-`zasebna-veja-9ed08429-cafdb071.diff.gpg` je en sam diff (`git diff --binary`) med javnim commitom `9ed08429` in vrhom zasebne veje
+`zasebna-veja-9ed08429-6fcea091.diff.gpg` je en sam diff (`git diff --binary`) med javnim commitom `9ed08429` in vrhom zasebne veje
 (svetovalec-vodja, peskovnik svetovalcev, lokalni glas, zasebna tajnica). Šifriran je simetrično (GnuPG, AES-256). Geslo hrani lastnik
 zunaj repozitorija; brez njega vsebine ni mogoče prebrati. Geslo nikoli ne gre v repozitorij, v dnevnike ali v klice zunanjim storitvam.
 
