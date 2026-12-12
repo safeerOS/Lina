@@ -241,11 +241,12 @@ object ShellLauncher {
             prefs(context).edit().putBoolean(KEY_PAIRED, false).apply()
             Result.PairingRequired
         } catch (e: Exception) {
-            Log.e(TAG, "launch failed", e)
+            if (si.safeer.lina.samostojna.NapakaZagonaLupine.jePotekIskanja(e)) Log.w(TAG, "launch: brezzicni naslov ni dosegljiv (potek iskanja)")
+            else Log.e(TAG, "launch failed", e)
             cleanupFifos(adb)
             releaseHeld()
             runCatching { adb.disconnect() }
-            Result.Failed("shell_did_not_start")
+            Result.Failed(si.safeer.lina.samostojna.NapakaZagonaLupine.oznaka(e))
         }
     }
 
