@@ -5,7 +5,7 @@ import { realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { potiIzArgumentov, razresiPoti } from "./vrata-dejanj.server.ts";
+import { potiIzArgumentov, presodiSPotmi, razresiPoti } from "./vrata-dejanj.server.ts";
 import { zaznajVbrizg } from "./vbrizg.ts";
 
 describe("pregled V (V-1, V-2, V-12)", () => {
@@ -16,6 +16,23 @@ describe("pregled V (V-1, V-2, V-12)", () => {
     symlinkSync(cilj, path.join(t, "pov"));
     const [r] = await razresiPoti([path.join(t, "pov", "ne", "obstaja", "x.txt")]);
     assert.equal(r, path.join(cilj, "ne", "obstaja", "x.txt"));
+  });
+  it("V-1: povezava/.. se razresi z jedrom, ne besedilno; veliko neobstojecih členov ne izgine", async () => {
+    const t = realpathSync(mkdtempSync(path.join(os.tmpdir(), "v1b-")));
+    mkdirSync(path.join(t, "cilj", "sub"), { recursive: true });
+    symlinkSync(path.join(t, "cilj", "sub"), path.join(t, "pov"));
+    const [r] = await razresiPoti([`${t}/pov/../novo.txt`]);
+    assert.equal(r, path.join(t, "cilj", "novo.txt"));
+    const [d] = await razresiPoti([path.join(t, "pov", ...Array.from({ length: 100 }, (_, i) => `n${i}`))]);
+    assert.ok(d?.startsWith(path.join(t, "cilj", "sub")));
+  });
+  it("V-2 skozi vrata: predolg argument in 70 argumentov dasta vprasaj (prevec-poti)", async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "v2-"));
+    for (const ukaz of [["ls", "x".repeat(5000)], ["ls", ...Array.from({ length: 70 }, () => "a")]]) {
+      const p = await presodiSPotmi(root, "ls", "", { pisePoti: potiIzArgumentov({ ukaz }, true) });
+      assert.equal(p.odlocitev, "vprasaj");
+      assert.ok(p.razlogi.includes("prevec-poti"));
+    }
   });
   it("V-2: predolg argument ali preveliko argumentov izzove vprasanje, oblika ime=/pot se razbije", () => {
     assert.ok(potiIzArgumentov({ ukaz: ["dd", "x".repeat(5000)] }, true).length > 160);

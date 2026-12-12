@@ -226,7 +226,7 @@ export async function presodiSPotmi(root: string, opis: string, vsebina = "", m:
 /** Najvec poti, ki jih vrata presodijo (64 argumentov ukaza x 2 + kljuci); vec = vprasanje. */
 const NAJVEC_POTI = 160;
 
-/** Absolutne poti -> realpath poti in (za datoteko, ki se ne obstaja) realpath njene mape + ime. Neobstojeca mapa: nic. */
+/** Absolutne poti -> realpath poti in (za datoteko, ki se ne obstaja) realpath njene mape + ime. Neobstojeca pot: razresen najblizji obstojeci prednik + preostanek. */
 export async function razresiPoti(poti: readonly string[]): Promise<string[]> {
   const izid: string[] = [];
   for (const p of poti) {
@@ -235,9 +235,10 @@ export async function razresiPoti(poti: readonly string[]): Promise<string[]> {
     if (cela) izid.push(cela);
     else {
       // pot, ki se ne obstaja: razresi najblizjega obstojecega prednika (povezava v neobstojeco podmapo ne sme ostati nevidna, pregled 11. 12., V-1)
-      let tren = path.resolve(p);
+      // brez path.resolve: »povezava/..« mora razresiti jedro (realpath), ne besedilo
+      let tren = p;
       const ostanek: string[] = [];
-      for (let i = 0; i < 64; i++) {
+      for (;;) {
         const mapa = await realpath(tren).catch(() => null);
         if (mapa) {
           izid.push(path.join(mapa, ...ostanek.reverse()));
