@@ -1462,10 +1462,11 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       const poArgumentih = !potrjeno && !zDiska && orodje.potrditevZa ? await orodje.potrditevZa(k.argumenti, { nalogaId: s.id, imaPodatke: imaPodatke(s) }).catch(() => true) : undefined;
       // lastnik 9. 12. 2026: potrjen načrt ne preskoči tveganih ukazov po argumentih (rm, namestitev) in zunanjih orodij s potrditvijo
       const nacrtVprasa = s.odobrenNacrt === true && (orodje.razred === "zunanje" || poArgumentih === true);
-      if (!potrjeno && s.enojnaPotrditev && s.odobrenaNaloga && !s.okuzeno && !zavezaVprasa && !zDiska && !nacrtVprasa && !BREZ_ODLOGA.has(k.ime) && !TURBO_ZAVORA.has(k.ime)) {
+      // zunanji pregled 12. 12. 2026 (B1/D1): enojna potrditev ne obide »potrditve po zasebnih podatkih« in »nezaupano po lastniku«
+      const zascitaZasebnih = imaZasebne(s) && (orodje.potrditevPoZasebnih === true || orodje.razred === "zunanje");
+      if (!potrjeno && s.enojnaPotrditev && s.odobrenaNaloga && !s.okuzeno && !zavezaVprasa && !zDiska && !nacrtVprasa && !zascitaZasebnih && !BREZ_ODLOGA.has(k.ime) && !TURBO_ZAVORA.has(k.ime)) {
         potrjeno = true;
       }
-      const zascitaZasebnih = imaZasebne(s) && (orodje.potrditevPoZasebnih === true || orodje.razred === "zunanje");
       // Nacin Turbo (po vzoru Antigravity): kadar ni okuzbe, zaveze, zasebnega iznosa ali tveganega ukaza, nadaljuj samodejno
       if (
         !potrjeno &&
