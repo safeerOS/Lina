@@ -67,7 +67,7 @@ export function jeNeposrednoDeloVOrkestratorju(besedilo: string): boolean {
 }
 
 const HALUCINACIJA_IZVEDBE =
-  /(?:(?:zdaj|sedaj|takoj)\s+(?:jo\s+)?(?:spro[zž]am|zaganjam|za[zž]enem)|ko\s+program\s+sporo[cč]i\s+izid|(?:zagnala|spro[zž]ila|za[cč]ela)\s+sem\s+(?:samostojno\s+)?nalog|zapletl\w*[^.]{0,40}protokol|nisem\s+uporab\w*[^.]{0,40}orodj|pravkar\s+(?:zapisujem|preverjam|zaganjam|izvajam|po[sš]iljam|ustvarjam)|sem\s+(?:pravkar\s+)?(?:zagnala|spro[zž]ila|odprla\s+mapo|preverila\s+(?:mapo|repo|datotek|git|slack)|popravila\s+kodo|ustvarila\s+datoteko|poslala\s+v\s+slack)|za[cč]enjam\s+(?:z\s+delom|samostojno\s+nalogo|izvajanje\s+naloge)|naloga\s+je\s+(?:že\s+)?(?:v\s+teku|zagnana|spro[zž]ena))/iu;
+  /(?:(?:zdaj|sedaj|takoj)\s+(?:jo\s+)?(?:spro[zž]am|zaganjam|za[zž]enem)|ko\s+program\s+sporo[cč]i\s+izid|(?:zagnala|spro[zž]ila|za[cč]ela)\s+sem\s+(?:samostojno\s+)?nalog|zapletl\w*[^.]{0,40}protokol|nisem\s+uporab\w*[^.]{0,40}orodj|pravkar\s+(?:zapisujem|preverjam|zaganjam|izvajam|po[sš]iljam|ustvarjam)|sem\s+(?:pravkar\s+)?(?:zagnala|spro[zž]ila|odprla\s+mapo|preverila\s+(?:mapo|repo|datotek|git|slack)|popravila\s+kodo|ustvarila\s+datoteko|poslala\s+v\s+slack)|za[cč]enjam\s+(?:z\s+delom|samostojno\s+nalogo|izvajanje\s+naloge)|naloga\s+je\s+(?:že\s+)?(?:v\s+teku|zagnana|spro[zž]ena)|\bbom\s+\w+[^.]{0,80}\b(?:ti\s+(?:bom\s+)?(?:sporo[cč]|jav)|te\s+(?:bom\s+)?obvest)|\bposkrbela\s+bom\s+za\b|\bI(?:'ll|\s+will)\s+[^.]{0,80}let\s+you\s+know)/iu;
 
 /**
  * Zazna, kadar je klepetalni model (ki nima orodij) v odgovoru trdil, da izvaja ali je že izvedel nalogo,
