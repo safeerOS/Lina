@@ -33,4 +33,43 @@ describe("zip projekta s telefona: Lina ga odpre in prebere kodo", () => {
     const r = await orodje(root).izvedi({ vir: "zip", pot: path.join(root, "drugo", "x.zip") }, { root } as any);
     assert.equal((r as any).ok, false);
   });
+
+  it("preberi_dokument prebere PDF z besedilom iz prejetih datotek in zavrne lazni PDF", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-pdf-"));
+    const o = orodjaLine(root).find((x) => x.definicija.ime === "preberi_dokument")!;
+    assert.ok(o, "orodje preberi_dokument obstaja");
+    const dober = await shraniPrejetoDatoteko(root, "knjiga.pdf", Buffer.from(narediPdf("Miza hrast")));
+    assert.ok(dober.ok);
+    if (dober.ok) {
+      const r = (await o.izvedi({ pot: dober.pot }, { root } as any)) as any;
+      assert.ok(r.ok, JSON.stringify(r));
+      assert.match(String(r.rezultat), /Miza hrast/);
+    }
+    const laz = await shraniPrejetoDatoteko(root, "laz.pdf", Buffer.from("%PDF-1.4\nnic"));
+    assert.ok(laz.ok);
+    if (laz.ok) assert.equal(((await o.izvedi({ pot: laz.pot }, { root } as any)) as any).ok, false);
+  });
 });
+
+/** Najmanjsi veljaven PDF (ena stran, Helvetica) s pravilno tabelo xref; brez besedila = prazna stran (kot sken brez OCR). */
+function narediPdf(besedilo: string | null, surovo?: string): Uint8Array {
+  const vsebina = surovo ?? (besedilo === null ? "" : `BT /F1 12 Tf 72 720 Td (${besedilo}) Tj ET`);
+  const predmeti = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 5 0 R>>>>/Contents 4 0 R>>",
+    `<</Length ${vsebina.length}>>stream\n${vsebina}\nendstream`,
+    "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+  ];
+  let izhod = "%PDF-1.4\n";
+  const odmiki: number[] = [];
+  predmeti.forEach((p, k) => {
+    odmiki.push(izhod.length);
+    izhod += `${k + 1} 0 obj\n${p}\nendobj\n`;
+  });
+  const xref = izhod.length;
+  izhod += `xref\n0 ${predmeti.length + 1}\n0000000000 65535 f \n`;
+  for (const o of odmiki) izhod += `${String(o).padStart(10, "0")} 00000 n \n`;
+  izhod += `trailer\n<</Size ${predmeti.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(izhod);
+}
