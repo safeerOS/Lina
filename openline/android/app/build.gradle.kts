@@ -13,8 +13,8 @@ android {
         applicationId = "si.safeer.lina"
         minSdk = 29
         targetSdk = 35
-        versionCode = 244
-        versionName = "0.2.40"
+        versionCode = 245
+        versionName = "0.2.41"
 
         val defaultWsUrl = providers.gradleProperty("GATEWAY_WS_URL")
             .orElse("")
