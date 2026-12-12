@@ -31,3 +31,19 @@ describe("pregled zasebne veje 2.7, 2.8 (izvor)", () => {
     assert.match(v, /lokalniNamesceni\(root\)\.catch\(\(\) => true\)/);
   });
 });
+
+describe("pregled zasebne veje 2.4-2.10 (izvor)", () => {
+  it("popravki so v kodi", async () => {
+    const { readFileSync } = await import("node:fs");
+    const b = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+    assert.match(b("./glas-lokalni.server.ts"), /OKOLJE_GLASU/);
+    assert.match(b("./glas-lokalni.server.ts"), /d\.kill\("SIGKILL"\)/);
+    assert.match(b("./svetovalec.server.ts"), /setEncoding\("utf8"\)/);
+    assert.match(b("./svetovalec.server.ts"), /"--chdir", cwd, "--", prava/);
+    assert.match(b("./asistent-pogovor.server.ts"), /izbran && jeKoledarskaNamera/);
+    assert.match(b("./live/telefon-lokalni.ts"), /prekinitev med pripravo pozdrava/);
+    // stikali proti branju datotek iz besedila morata ostati (pregled: noben test ju ni preverjal)
+    assert.match(b("./svetovalec.server.ts"), /CLAUDE_CODE_DISABLE_FILE_MENTIONS = "1"/);
+    assert.match(b("./svetovalec.server.ts"), /CLAUDE_CODE_DISABLE_ATTACHMENTS = "1"/);
+  });
+});

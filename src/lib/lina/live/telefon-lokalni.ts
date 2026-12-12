@@ -81,7 +81,8 @@ export function prikljucekLokalni(o: OdvisnostiLokalnega): PrikljucekTelefona {
     const pcm = await o.govori(besedilo);
     if (k.konec) return;
     for (const okvir of razrezi16(pcm)) k.vrata.posljiZvok(Buffer.from(okvir));
-    await new Promise<void>((resi) => caso(k, pcm.length / BAJTOV_NA_MS, resi));
+    // casovnik zunaj k.casovniki: koncaj() ga ne preklice, zato obljuba ne ostane viseti (pregled 12. 12., 2.9); traja najvec dolzino govora
+    await new Promise<void>((resi) => { const c = setTimeout(resi, pcm.length / BAJTOV_NA_MS); c.unref?.(); });
   }
 
   async function obdelaj(k: Klic, pcm: Buffer): Promise<void> {
@@ -124,6 +125,7 @@ export function prikljucekLokalni(o: OdvisnostiLokalnega): PrikljucekTelefona {
         if ((await o.sprejem(k.sid)) !== null) return koncaj(k, true);
         if (k.konec) return o.sprosti(k.sid);
         const pozdrav = await o.pozdrav();
+        if (k.konec) return; // prekinitev med pripravo pozdrava: klica ne zapisemo
         // brez razkritja, da govori umetna inteligenca, klica ni
         if (!razkrijeUI(pozdrav)) return koncaj(k, true);
         caso(k, NAJDALJSI_KLIC_MS, () => koncaj(k, true));

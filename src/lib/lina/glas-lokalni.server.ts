@@ -43,8 +43,12 @@ let delavec: ChildProcessWithoutNullStreams | null = null;
 let stevec = 0;
 const cakajoci = new Map<number, (o: Odgovor) => void>();
 
+/** Podproces Python ne dobi kljucev API in zetonov Line (neodvisni pregled 12. 12., 2.5): samo nujno okolje za venv in knjiznice. */
+const OKOLJE_GLASU = /^(PATH|HOME|USER|LOGNAME|LANG|LANGUAGE|LC_[A-Z_]+|TMPDIR|TZ|LINA_GLAS|VIRTUAL_ENV|PYTHON[A-Z_]*|LD_LIBRARY_PATH|CUDA[A-Z_]*|HF_[A-Z_]+|XDG_[A-Z_]+|OMP_[A-Z_]+|MKL_[A-Z_]+|NUMBA_[A-Z_]+|TORCH[A-Z_]*|SYSTEMROOT|TEMP|TMP)$/;
+
 function zazeniDelavca(): ChildProcessWithoutNullStreams {
-  const d = spawn(python(), ["-u", "-c", SKRIPTA, glas()], { cwd: MAPA_GLASU(), stdio: ["pipe", "pipe", "pipe"] });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => OKOLJE_GLASU.test(k)));
+  const d = spawn(python(), ["-u", "-c", SKRIPTA, glas()], { cwd: MAPA_GLASU(), env, stdio: ["pipe", "pipe", "pipe"] });
   d.stderr.resume();
   createInterface({ input: d.stdout }).on("line", (v) => {
     try {
@@ -69,7 +73,8 @@ function vprasaj(z: Record<string, string>): Promise<Odgovor> {
   const id = ++stevec;
   return new Promise<Odgovor>((resi, zavrni) => {
     const casovnik = setTimeout(() => {
-      d.kill();
+      d.kill("SIGKILL");
+      if (delavec === d) delavec = null;
       cakajoci.get(id)?.({ id, napaka: "rok" });
     }, 60_000);
     casovnik.unref?.();
@@ -84,4 +89,4 @@ function vprasaj(z: Record<string, string>): Promise<Odgovor> {
 }
 
 export const prepisiLokalno = async (pcm16k: Buffer): Promise<string> => (await vprasaj({ pcm: pcm16k.toString("base64") })).besedilo ?? "";
-export const govoriLokalno = async (besedilo: string): Promise<Buffer> => Buffer.from((await vprasaj({ besedilo })).pcm ?? "", "base64");
+export const govoriLokalno = async (besedilo: string): Promise<Buffer> => !/[\p{L}\p{N}]/u.test(besedilo) ? Buffer.alloc(0) : Buffer.from((await vprasaj({ besedilo })).pcm ?? "", "base64");

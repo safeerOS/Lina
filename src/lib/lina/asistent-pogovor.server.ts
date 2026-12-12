@@ -1144,9 +1144,10 @@ export async function asistentPogovor(
   // po paketu in n8n (njihov »da« ima prednost), samo v tem pogovoru (ne priponke, ne klici). Brez modula vrne null.
   // Izrecen koledarski ukaz med uro gre koledarju (ura ostane na istem koraku); navodilo s korakom »opomnik« se vseeno shrani kot enota.
   // krog 2 #2: ponovitev s sibkejsim je samo odgovor modela - ura ucenja in koledar se ob njej ne izvedeta znova
-  const ucenje = vsiliKandidat === undefined ? await ucenjeLHSporocilo(root, novo, brain, zdaj, besedilo.trim().length > MEJA_BESEDILA, jeKoledarskaNamera(novo)) : null;
+  const ucenje = vsiliKandidat === undefined && izbran ? await ucenjeLHSporocilo(root, novo, brain, zdaj, besedilo.trim().length > MEJA_BESEDILA, jeKoledarskaNamera(novo)) : null;
   if (ucenje !== null) return zakljuci(ucenje);
-  if (vsiliKandidat === undefined && jeKoledarskaNamera(novo)) {
+  // brez pravega modela (vodi samo svetovalec) je brain nadomestek brez naslova: ucenje in izluscenje koledarja ga ne smeta klicati (pregled 12. 12., 2.4)
+  if (vsiliKandidat === undefined && izbran && jeKoledarskaNamera(novo)) {
     // Model samo razbere naslov in cas; zapis in potrditev naredi koda, zato Lina ne more trditi, kar ni zapisano.
     // naloga 69 (N54-4): mocan model tudi tu dobi daljsi rok (p90 pro 12,8 s je nad prejsnjimi 12 s)
     const rokIzl = rokPogovora(brain.provider, brain.model);
@@ -1222,6 +1223,7 @@ export async function asistentPogovor(
   // NALOGA-100c B3: velikost vhoda (prevelik vhod istega modela se z enako velikim ne klice znova)
   const znakovVhoda = vhod.text.length + sistemGlavni.length;
   const odSvetovalca = vodja ? await vodja.pogovor(sistemGlavni, vhod.text) : null;
+  if (!izbran && vodja && !odSvetovalca?.ok) return { ok: false, sporocilo: "Svetovalec ni odgovoril. Poskusite znova.", zgodovina };
   const izbira = nacrt && !odSvetovalca?.ok ? await klicZNadomestnim(nacrt, klicGlavni, "pogovor", znakovVhoda) : null;
   // NALOGA-95: brez nacrta (rocna izbira, en kandidat, stikalo izklopljeno) ob napaki DOSTOPA (kljuc, potekla prijava, dobroimetje)
   // naslednji shranjeni kljuc po verigi; prehodne napake ostanejo na spodnjih rezervnih poteh kot doslej. Vsiljen sibkejsi (naloga 49) ne.

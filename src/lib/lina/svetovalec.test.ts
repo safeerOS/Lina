@@ -37,11 +37,13 @@ test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi
     assert.ok(klic!.args.includes("--strict-mcp-config") && klic!.args.includes("--safe-mode") && !klic!.args.includes("Kako?"));
     // agy in grok: samo v peskovniku brez domače mape
     await writeFile(path.join(bin, "grok"), "", { mode: 0o755 });
-    assert.ok(!(await stanjeSvetovalca(dir)).naVoljo.includes("grok"));
+    const sistemski = (await import("node:fs")).existsSync("/usr/bin/bwrap"); // sistemski bwrap ima prednost pred PATH (pregled 12. 12., 2.6)
+    if (!sistemski) assert.ok(!(await stanjeSvetovalca(dir)).naVoljo.includes("grok"));
     await writeFile(path.join(bin, "bwrap"), "", { mode: 0o755 });
     await izberiSvetovalce(["grok"], dir);
     assert.equal((await vprasajSvetovalca("Kako?", dir, zagon)).ok, true);
-    assert.equal(klic!.ukaz, path.join(bin, "bwrap"));
+    assert.equal(klic!.ukaz, sistemski ? "/usr/bin/bwrap" : path.join(bin, "bwrap"));
+    assert.equal(klic!.args[klic!.args.indexOf("--chdir") + 2], "--");
     assert.equal(klic!.args[klic!.args.indexOf("--tmpfs") + 1], homedir());
     // vtičnice (Docker) in /var v peskovniku niso vidne
     for (const skrita of ["/run", "/var"]) assert.ok(klic!.args.some((a, i) => a === skrita && klic!.args[i - 1] === "--tmpfs"), skrita);

@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { access, appendFile, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { odsifrirajSkrivnost, sifrirajSkrivnost } from "./keys.server.ts";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -75,6 +75,7 @@ const zazeni: Zagon = (ukaz, args, cwd, env, m) =>
     const p = spawn(ukaz, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], timeout: 180_000, killSignal: "SIGKILL", signal: m?.signal });
     const meja = m?.najvec ?? NAJVEC_NASVET * 2;
     let izhod = "";
+    p.stdout.setEncoding("utf8"); // kosi Buffer ne smejo rezati vecbajtnih znakov
     p.stdout.on("data", (d) => { if (izhod.length < meja) izhod += d; });
     p.stderr.resume();
     p.stdin.on("error", () => {});
@@ -87,9 +88,10 @@ const zazeni: Zagon = (ukaz, args, cwd, env, m) =>
 const MAPE_PRIJAVE: Record<Exclude<Svetovalec, "claude">, string[]> = { agy: [".gemini", ".antigravity"], grok: [".grok"] };
 
 async function potPrograma(ime: string): Promise<string | null> {
-  for (const mapa of (process.env.PATH ?? "").split(path.delimiter).concat(path.join(homedir(), ".local/bin"))) {
+  // sistemske mape najprej: pisljiva mapa v PATH pred /usr/bin ne sme podtakniti lazne datoteke (neodvisni pregled 12. 12., 2.6)
+  for (const mapa of ["/usr/bin", "/bin", "/usr/local/bin", ...(process.env.PATH ?? "").split(path.delimiter), path.join(homedir(), ".local/bin")]) {
     const pot = path.join(mapa, ime);
-    if (mapa && (await access(pot, 1).then(() => true, () => false))) return pot;
+    if (mapa && (await access(pot, 1).then(() => true, () => false)) && (await stat(pot).then((s) => s.isFile(), () => false))) return pot;
   }
   return null;
 }
@@ -111,7 +113,7 @@ async function ukazAgenta(kdo: Svetovalec, v: string, cwd: string): Promise<[str
     // agy ima prijavo v zbirki ključev, doseže jo prek vodila seje; ukaze in branje v tem načinu zavrača sam (preverjeno 11. 12. 2026)
     ...(kdo === "agy" ? ["--ro-bind-try", `/run/user/${process.getuid?.()}/bus`, `/run/user/${process.getuid?.()}/bus`] : []),
     ...MAPE_PRIJAVE[kdo].flatMap((m) => ["--bind-try", path.join(dom, m), path.join(dom, m)]),
-    "--bind", cwd, cwd, "--chdir", cwd, prava, ...ARGUMENTI[kdo](v),
+    "--bind", cwd, cwd, "--chdir", cwd, "--", prava, ...ARGUMENTI[kdo](v),
   ]];
 }
 
@@ -166,7 +168,9 @@ export async function klic(kdo: Svetovalec, vprasanje0: string, zagon: Zagon = z
   try {
     const poziv = `Odgovori kot svetovalec, kratko in konkretno, brez uporabe orodij.\n\n${vprasanje}`;
     const besedilo = m ? vprasanje : poziv;
-    const [ukaz, args] = (await ukazAgenta(kdo, besedilo, cwd))!;
+    const pripravljen = await ukazAgenta(kdo, besedilo, cwd);
+    if (!pripravljen) throw new Error("svetovalec ni na voljo");
+    const [ukaz, args] = pripravljen;
     if (kdo === "grok") await writeFile(path.join(cwd, "vprasanje.txt"), besedilo, { mode: 0o600 });
     const izhod = await zagon(ukaz, args, cwd, env, { vhod: vhodZa(kdo, besedilo), signal: m?.signal, najvec: kdo === "agy" ? 2 * (m?.najvec ?? NAJVEC_NASVET) + 50_000 : m?.najvec });
     const odgovor = kdo === "agy" ? odgovorAgy(izhod) : izhod;
