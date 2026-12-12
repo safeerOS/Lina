@@ -82,6 +82,7 @@ object NapravaKljuc {
     /** Sinhronizacija klicev, pogovora in navodil (podpis zgostitve vsebine). */
     fun podpisiSinhron(vsebina: String, cas: Long, enkratni: String): String? = podpisnik.podpisiSinhron(vsebina, cas, enkratni)
     fun podpisiKljuce(vsebina: String, cas: Long, enkratni: String): String? = podpisnik.podpisiKljuce(vsebina, cas, enkratni)
+    fun podpisiDatoteko(zgostitev: String, ime: String, cas: Long, enkratni: String): String? = podpisnik.podpisiDatoteko(zgostitev, ime, cas, enkratni)
 
     /** Naloga za Claude Code; null, ce vnos ni veljaven. */
     fun podpisiNalogo(id: String, vnos: String, cas: Long, enkratni: String): PodpisanaNaloga? =

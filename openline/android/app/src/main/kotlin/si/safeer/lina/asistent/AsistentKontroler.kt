@@ -511,7 +511,7 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
      * true, ce je bila naloga sprejeta v obdelavo (ne pomeni, da jo je Lina sprejela). [obIzidu] (glavna nit) dobi dejanski izid:
      * SPREJETA z id-jem sele po odgovoru racunalnika (naloga 11), sicer razlog; ob zavrnitvi takoj ZASEDENO ali NAPAKA.
      */
-    fun poslji(vnos: String, obIzidu: ((IzidPredaje, String?) -> Unit)? = null, naRacunalnik: String? = null): Boolean {
+    fun poslji(vnos: String, obIzidu: ((IzidPredaje, String?) -> Unit)? = null, naRacunalnik: String? = null, priponke: List<si.safeer.lina.samostojna.Priponka> = emptyList()): Boolean {
         // izid vedno asinhrono (glavna nit), da pride za klicateljevim »Preverjam …«
         if (posiljam || nalogaId != null) { obIzidu?.let { glavna.post { it(IzidPredaje.ZASEDENO, null) } }; return false }
         if (NalogaLine.besedilo(vnos) == null) { obIzidu?.let { glavna.post { it(IzidPredaje.NAPAKA, null) } }; return false }
@@ -528,8 +528,18 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
             val odtisOb = cilj?.odtis
             ciljNaloge = odtisOb
             val pov = cilj?.let { ustvari(it) }
+            // E0f(b): priponke gredo na racunalnik po isti podpisani poti; naloga dobi imena datotek tam
+            val naloziene = if (pov == null) emptyList() else priponke.mapNotNull { p ->
+                val bajti = runCatching { android.util.Base64.decode(p.base64, android.util.Base64.DEFAULT) }.getOrNull() ?: return@mapNotNull null
+                val idNaprave = runCatching { NapravaKljuc.id() }.getOrNull() ?: return@mapNotNull null
+                (si.safeer.lina.podpis.PosiljanjeDatoteke.poslji(pov, idNaprave, p.ime, bajti) { z, ime, cas, e ->
+                    NapravaKljuc.podpisiDatoteko(z, ime, cas, e)
+                } as? si.safeer.lina.podpis.PosiljanjeDatoteke.Izid.Poslano)?.imeNaRacunalniku?.let { p.ime to it }
+            }
+            val vnosZDatotekami = if (naloziene.isEmpty()) vnos
+                else vnos + "\n\nPriponke so na racunalniku v mapi prejete-datoteke:\n" + naloziene.joinToString("\n") { "- ${it.second} (${it.first})" }
             val naloga = runCatching {
-                NapravaKljuc.podpisiNalogo(NalogaLine.nakljucno(32), vnos, System.currentTimeMillis(), NalogaLine.nakljucno(32))
+                NapravaKljuc.podpisiNalogo(NalogaLine.nakljucno(32), vnosZDatotekami, System.currentTimeMillis(), NalogaLine.nakljucno(32))
             }.getOrNull()
             val odg = if (pov == null || naloga == null) OdgovorLine.Nedosegljiva else pov.naloga(AsistentProtokol.teloNaloge(naloga))
             pov?.zapri()

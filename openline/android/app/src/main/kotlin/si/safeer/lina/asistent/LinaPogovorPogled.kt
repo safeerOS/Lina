@@ -65,6 +65,8 @@ class LinaPogovorPogled(
     private val racunalnikSeznanjen: () -> Boolean = { false },
     /** Poslje nalogo; izid (sprejeta s stevilko ali napaka) pride na glavni niti, sele po odgovoru racunalnika. */
     private val posljiRacunalniku: (String, (si.safeer.lina.samostojna.IzidPredaje, String?) -> Unit) -> Unit = { _, izid -> izid(si.safeer.lina.samostojna.IzidPredaje.NEDOSEGLJIV, null) },
+    /** E0f(b): izrecni ukaz s priponkami; privzeto brez priponk (stari klicatelji). */
+    private val posljiZPriponkami: (String, List<si.safeer.lina.samostojna.Priponka>, (si.safeer.lina.samostojna.IzidPredaje, String?) -> Unit) -> Unit = { b, _, izid -> posljiRacunalniku(b, izid) },
     /** Shrani nalogo, ki jo telefon poslje, ko bo racunalnik dosegljiv (lastnikova potrditev v oknu). */
     private val shraniZaPozneje: (String, (si.safeer.lina.samostojna.IzidPredaje, String?) -> Unit) -> Boolean = { _, _ -> false },
 ) {
@@ -853,8 +855,9 @@ class LinaPogovorPogled(
         val asist = trenutniAsistent()
         val mojRod = rod
         // E0f(a): izrecni ukaz »poslji na racunalnik« gre deterministicno na racunalnik, brez modela telefona (priponke: E0f b)
-        if (binarne.isEmpty()) si.safeer.lina.samostojna.UkazNaRacunalnik.razberi(vnos)?.let { naloga ->
-            odstrani(nalaganje); caka = false; osvezi(); predajNalogo(asist, naloga); return
+        val smejoNaRacunalnik = binarne.all { it.ime.substringAfterLast('.', "").lowercase() in setOf("pdf", "txt", "md") }
+        if (smejoNaRacunalnik) si.safeer.lina.samostojna.UkazNaRacunalnik.razberi(vnos)?.let { naloga ->
+            odstrani(nalaganje); caka = false; osvezi(); predajNalogo(asist, naloga, binarne); return
         }
         nit.execute {
             val odgovor = try { asist.povej(vnos, binarne, nezaupano) } catch (e: Exception) { Odgovor.Napaka(e.javaClass.simpleName) }
@@ -964,11 +967,11 @@ class LinaPogovorPogled(
      * Naloga 11 (lastnik 25. 11. 2026): besedilo o predaji samo iz dejanskega izida (stevilka iz potrditve racunalnika); nedosegljiv
      * racunalnik -> »nisem mogla poslati« in ponudba, da jo telefon shrani in poslje, ko bo racunalnik dosegljiv.
      */
-    private fun predajNalogo(asist: Asistent, besedilo: String) {
+    private fun predajNalogo(asist: Asistent, besedilo: String, priponke: List<si.safeer.lina.samostojna.Priponka> = emptyList()) {
         // naloga 41 (slepi pregled T1): Linina naloga s skrivnostjo ne gre racunalniku sama - lastnik jo lahko poslje sam (potrditev)
         val zadetki = si.safeer.lina.samostojna.VarovalaAgentov.pregledOdhodnega(besedilo)
         if (zadetki.isNotEmpty()) return obvestilo(a.getString(R.string.local_task_skrivnost, si.safeer.lina.samostojna.VarovalaAgentov.opisZadetkov(zadetki)))
-        posljiRacunalniku(besedilo) { izid, id -> izidNaloge(asist, besedilo, izid, id, ponudiShranitev = true) }
+        posljiZPriponkami(besedilo, priponke) { izid, id -> izidNaloge(asist, besedilo, izid, id, ponudiShranitev = true) }
     }
 
     /** Glavna nit: izid v klepet in (na niti pogovora, kot povej) v zgodovino Asistenta, da model ve, kaj se je zgodilo. */
