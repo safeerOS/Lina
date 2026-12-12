@@ -50,7 +50,7 @@ describe("pregled zasebne veje 2.4-2.10 (izvor)", () => {
 
 describe("neodvisni pregled peskovnika 12. 12.: beli seznam zapisljivih poti, filtriran D-Bus, brez zaslona", () => {
   const imaOrodja = process.platform === "linux" && existsSync("/usr/bin/bwrap");
-  const imaDbus = imaOrodja && existsSync("/usr/bin/xdg-dbus-proxy") && /^unix:path=\//.test(process.env.DBUS_SESSION_BUS_ADDRESS ?? "");
+  const imaDbus = imaOrodja && existsSync("/usr/bin/xdg-dbus-proxy") && jeNaslovVodila(process.env.DBUS_SESSION_BUS_ADDRESS);
 
   async function zazeni(kdo: "agy" | "grok", priprava: (dom: string) => void) {
     const dom = mkdtempSync(path.join(os.tmpdir(), "dom-"));
@@ -70,21 +70,23 @@ describe("neodvisni pregled peskovnika 12. 12.: beli seznam zapisljivih poti, fi
       if (stari.DISPLAY === undefined) delete process.env.DISPLAY; else process.env.DISPLAY = stari.DISPLAY;
       rmSync(bin, { recursive: true, force: true });
     }
-    const rw = (p: string) => args.some((a, j) => a === p && args[j - 1] === "--bind");
+    const rw = (p: string) => args.some((a, j) => a === p && (args[j - 1] === "--bind" || args[j - 1] === "--bind-try"));
+    const tmp = (p: string) => args.includes("--tmpfs") && args.some((a, j) => a === p && args[j - 1] === "--tmpfs");
     const ro = (p: string) => args.some((a, j) => a === p && args[j - 1] === "--ro-bind-try");
-    return { dom, args, env, rw, ro, pocisti: () => rmSync(dom, { recursive: true, force: true }) };
+    return { dom, args, env, rw, ro, tmp, pocisti: () => rmSync(dom, { recursive: true, force: true }) };
   }
 
   it("grok: samo znano stanje je zapisljivo, neznani in konfiguracijski vnosi ne", { skip: !imaOrodja }, async () => {
     const r = await zazeni("grok", (dom) => {
       const g = path.join(dom, ".grok");
-      for (const m of ["sessions", "hooks", "novi-kavelj"]) mkdirSync(path.join(g, m), { recursive: true });
+      for (const m of ["sessions", "worktrees", "hooks", "novi-kavelj"]) mkdirSync(path.join(g, m), { recursive: true });
       for (const d of ["auth.json", "config.toml", "mcp.json"]) writeFileSync(path.join(g, d), "");
     });
     const g = (...x: string[]) => path.join(r.dom, ".grok", ...x);
     assert.ok(r.ro(g()), "koren samo za branje");
-    for (const ok of [g("sessions"), g("auth.json")]) assert.ok(r.rw(ok), ok);
-    for (const ne of [g(), g("hooks"), g("novi-kavelj"), g("config.toml"), g("mcp.json")]) assert.ok(!r.rw(ne), `ne zapisljivo: ${ne}`);
+    assert.ok(r.rw(g("auth.json")), "zeton se osvezuje");
+    assert.ok(r.tmp(g("sessions")), "sessions je zacasna mapa, ne gostiteljeva");
+    for (const ne of [g(), g("sessions"), g("hooks"), g("novi-kavelj"), g("config.toml"), g("mcp.json")]) assert.ok(!r.rw(ne), `ne zapisljivo: ${ne}`);
     assert.ok(r.args.includes("--unshare-ipc") && r.args.includes("--unshare-uts"));
     for (const k of ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS"]) assert.equal(r.env[k], undefined, k);
     r.pocisti();
@@ -101,8 +103,9 @@ describe("neodvisni pregled peskovnika 12. 12.: beli seznam zapisljivih poti, fi
     });
     const c = (...x: string[]) => path.join(r.dom, ".gemini", "antigravity-cli", ...x);
     const a = (...x: string[]) => path.join(r.dom, ".gemini", "antigravity", ...x);
-    for (const ok of [c("conversations"), c("installation_id"), a("brain")]) assert.ok(r.rw(ok), ok);
-    for (const ne of [c(), a(), c("skills"), c("novo-orodje"), c("settings.json"), c("nova.json"), a("mcp_config.json")]) assert.ok(!r.rw(ne), `ne zapisljivo: ${ne}`);
+    for (const ok of [c("conversations"), a("brain")]) assert.ok(r.tmp(ok), `zacasna mapa: ${ok}`);
+    assert.ok(r.ro(c()) && r.ro(a()), "korena samo za branje");
+    for (const ne of [c(), a(), c("conversations"), a("brain"), c("installation_id"), c("skills"), c("novo-orodje"), c("settings.json"), c("nova.json"), a("mcp_config.json")]) assert.ok(!r.rw(ne), `ne zapisljivo: ${ne}`);
     const bus = `/run/user/${process.getuid?.()}/bus`;
     const i = r.args.lastIndexOf(bus);
     assert.ok(i >= 2 && r.args[i - 2] === "--bind" && r.args[i - 1] !== bus, "vodilo prek posrednika");
@@ -116,7 +119,9 @@ describe("neodvisni pregled peskovnika 12. 12.: beli seznam zapisljivih poti, fi
 
   it("abstraktni ali manjkajoc naslov vodila: agy se ne zazene (zaprto)", () => {
     assert.equal(jeNaslovVodila("unix:abstract=/tmp/dbus-x"), false);
-    assert.equal(jeNaslovVodila("unix:path=/run/user/1000/bus,guid=1"), false);
+    assert.equal(jeNaslovVodila("unix:path=/run/user/1000/bus,guid=zz;x"), false);
+    assert.equal(jeNaslovVodila("unix:path=/run/user/1000/bus x"), false);
+    assert.equal(jeNaslovVodila("unix:path=/run/user/1000/bus,guid=ab12"), true);
     assert.equal(jeNaslovVodila(undefined), false);
     assert.equal(jeNaslovVodila("unix:path=/run/user/1000/bus"), true);
   });

@@ -94,12 +94,12 @@ const STANJE: Record<Exclude<Svetovalec, "claude">, Array<{ mapa: string[]; mape
   agy: ["antigravity", "antigravity-cli"].map((m) => ({
     mapa: [".gemini", m],
     mape: new Set(["conversations", "brain", "scratch", "cache", "log", "crashes", "daemon", "knowledge", "presence", "annotations", "implicit", "sidecar_data", "html_artifacts", "chapter_titles", "persistent_terminals", "plugin_data"]),
-    datoteke: /^(agyhub_summaries_proto\.pb|antigravity_state\.pbtxt(\.bak)?|conversation_summaries\.db(-shm|-wal)?|installation_id|jetbox_summaries_proto\.pb|jetski_state\.pbtxt|last_check\.timestamp|cli\.log|history\.jsonl)$/,
+    datoteke: /(?!)/, // nobena datoteka ni zapisljiva (stanje IDE ostane samo za branje)
   })),
   grok: [{
     mapa: [".grok"],
     mape: new Set(["sessions", "logs", "memtrace", "process-records", "downloads", "grove", "worktrees"]),
-    datoteke: /^(auth\.json(\.lock)?|agent_id|active_sessions\.(json|lock)|models_cache\.json(\.lock)?|settings_cache\.json|tip_cursor\.json|experiments_remote\.json|worktrees\.db(-shm|-wal)?|managed_config\.lock)$/,
+    datoteke: /^auth\.json(\.lock)?$/, // zeton se osvezuje; vse drugo samo za branje
   }],
 };
 
@@ -112,42 +112,58 @@ function vezeMapPrijave(kdo: Exclude<Svetovalec, "claude">, dom: string): string
     izhod.push("--ro-bind-try", koren, koren);
     for (const v of vnosi) {
       const pot = path.join(koren, v.name);
-      if ((v.isDirectory() && k.mape.has(v.name)) || (v.isFile() && k.datoteke.test(v.name))) izhod.push("--bind", pot, pot);
+      // mape stanja so v peskovniku prazna zacasna mapa (po klicu izgine): na gostitelju ostane le to, kar je spodaj izrecno naštete datoteke
+      if (v.isDirectory() && k.mape.has(v.name)) izhod.push("--tmpfs", pot);
+      else if (v.isFile() && k.datoteke.test(v.name)) izhod.push("--bind", pot, pot);
     }
   }
   return izhod;
 }
 
 /** Filtriran posrednik za vodilo seje (xdg-dbus-proxy); null = ni na voljo, agy se ne zazene (zaprto). Samo naslov unix:path (abstraktnega ne moremo skriti: omrezje je skupno). */
-export const jeNaslovVodila = (n: string | undefined): n is string => !!n && /^unix:path=\/[^,;]+$/.test(n);
+export const jeNaslovVodila = (n: string | undefined): n is string => !!n && /^unix:path=\/[^,;\s]+(,guid=[0-9a-f]+)?$/.test(n);
 async function dbusPosrednik(signal?: AbortSignal): Promise<{ vticnica: string; zapri: () => Promise<void> } | null> {
   const naslov = process.env.DBUS_SESSION_BUS_ADDRESS;
   const pot = await potPrograma("xdg-dbus-proxy");
   if (!jeNaslovVodila(naslov) || !pot || signal?.aborted) return null;
   const mapa = await mkdtemp(path.join(tmpdir(), "lina-dbus-"));
   const vticnica = path.join(mapa, "bus");
-  // --fd=3: posrednik javi pripravljenost z bajtom in se sam ustavi, ko se cev zapre (tudi ob padcu Node)
-  const p = spawn(pot, [naslov, vticnica, "--filter", "--talk=org.freedesktop.secrets", "--fd=3"], { stdio: ["ignore", "ignore", "ignore", "pipe"] });
-  const cev = p.stdio[3] as NodeJS.ReadableStream & { destroy: () => void };
-  const konec = new Promise<void>((r) => p.once("exit", () => r()));
-  p.on("error", () => {});
-  let zaprt = false;
-  const zapri = async () => {
-    if (zaprt) return;
-    zaprt = true;
-    cev.destroy();
-    p.kill("SIGKILL");
-    await Promise.race([konec, new Promise((r) => setTimeout(r, 1000).unref?.())]);
-    await rm(mapa, { recursive: true, force: true });
-  };
-  const pripravljen = await new Promise<boolean>((resi) => {
-    const rok = setTimeout(() => resi(false), 3000);
-    cev.once("data", () => { clearTimeout(rok); resi(true); });
-    p.once("exit", () => { clearTimeout(rok); resi(false); });
-    signal?.addEventListener("abort", () => { clearTimeout(rok); resi(false); }, { once: true });
-  });
-  if (!pripravljen) { await zapri(); return null; }
-  return { vticnica, zapri };
+  let zapiranje: Promise<void> | null = null;
+  let p: ReturnType<typeof spawn> | null = null;
+  const zapri = (): Promise<void> => (zapiranje ??= (async () => {
+    try {
+      if (p) {
+        (p.stdio[3] as { destroy?: () => void } | null)?.destroy?.();
+        const konec = new Promise<void>((r) => (p!.exitCode !== null || p!.signalCode !== null ? r() : p!.once("exit", () => r())));
+        p.kill("SIGKILL");
+        await Promise.race([konec, new Promise((r) => setTimeout(r, 1000).unref?.())]);
+      }
+    } finally {
+      await rm(mapa, { recursive: true, force: true });
+    }
+  })());
+  try {
+    // --fd=3 pred naslovom (splosno stikalo): posrednik javi pripravljenost z bajtom in se sam ustavi, ko se cev zapre (tudi ob padcu Node)
+    p = spawn(pot, ["--fd=3", naslov, vticnica, "--filter", "--talk=org.freedesktop.secrets"], { stdio: ["ignore", "ignore", "ignore", "pipe"] });
+    const cev = p.stdio[3] as NodeJS.ReadableStream;
+    const proces = p;
+    cev.on("error", () => {});
+    const pripravljen = await new Promise<boolean>((resi) => {
+      let obvestilo: (() => void) | null = null;
+      const konec = (v: boolean) => { clearTimeout(rok); signal?.removeEventListener("abort", obvestilo!); resi(v); };
+      const rok = setTimeout(() => konec(false), 3000);
+      obvestilo = () => konec(false);
+      cev.once("data", () => konec(true));
+      proces.once("exit", () => konec(false));
+      proces.once("error", () => konec(false));
+      if (signal?.aborted) konec(false); else signal?.addEventListener("abort", obvestilo, { once: true });
+    });
+    if (!pripravljen) { await zapri(); return null; }
+    return { vticnica, zapri };
+  } catch {
+    await zapri();
+    return null;
+  }
 }
 
 async function potPrograma(ime: string): Promise<string | null> {
@@ -173,10 +189,10 @@ async function ukazAgenta(kdo: Svetovalec, v: string, cwd: string, dbus = "/dev/
     "--tmpfs", dom, "--tmpfs", "/tmp", "--tmpfs", "/mnt", "--tmpfs", "/media",
     // /run skrije vtičnice (Docker = skrbniške pravice, seja namizja); od tam ostane samo razreševanje imen
     "--tmpfs", "/run", "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve", "--tmpfs", "/var", "--tmpfs", "/srv",
-    "--ro-bind", prava, prava,
     // agy ima prijavo v zbirki ključev, doseže jo prek vodila seje; ukaze in branje v tem načinu zavrača sam (preverjeno 11. 12. 2026)
     ...(kdo === "agy" ? ["--bind", dbus, `/run/user/${process.getuid?.()}/bus`] : []),
     ...vezeMapPrijave(kdo, dom),
+    "--ro-bind", prava, prava, // po vseh vezavah map, da ga nobena kasnejsa vezava ne prekrije
     "--bind", cwd, cwd, "--chdir", cwd, "--", prava, ...ARGUMENTI[kdo](v),
   ]];
 }
@@ -238,6 +254,7 @@ export async function klic(kdo: Svetovalec, vprasanje0: string, zagon: Zagon = z
   try {
     const poziv = `Odgovori kot svetovalec, kratko in konkretno, brez uporabe orodij.\n\n${vprasanje}`;
     const besedilo = m ? vprasanje : poziv;
+    if (kdo !== "claude" && !(await ukazAgenta(kdo, "", cwd))) throw new Error("svetovalec ni na voljo");
     posrednik = kdo === "agy" ? await dbusPosrednik(m?.signal) : null;
     if (kdo === "agy" && !posrednik) throw new Error("svetovalec ni na voljo");
     const pripravljen = await ukazAgenta(kdo, besedilo, cwd, posrednik?.vticnica);
