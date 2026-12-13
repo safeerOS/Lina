@@ -145,7 +145,9 @@ export async function naloziVir(
   await naucIzDokumenta(root, prikaz, znanje.slice(0, 200_000));
 
   // Predlog izdelkov: isti potek kot pri spletni strani; brez kljuca lastnika (ali Vertex/lasten streznik) samo znanje.
-  const kljuc = await kljucLastnika(root);
+  const kljucL = await kljucLastnika(root);
+  // S7: lastnikov dokument ob zasebnem pravilu ne gre oblaku (kljucLastnika nikoli ne vrne lastnega streznika); vir ostane, brez predloga
+  const kljuc = kljucL && !(await (await import("./izbira-mozganov.server.ts")).zasebnoBlokiraOblak(root, kljucL.provider)) ? kljucL : null;
   let predlog: Predlog | null = null;
   // Model dobi najvec 3500 znakov (oznaciPodatke), zato se vbrizg isce in citati preverjajo samo v izseku; nad celim znanjem
   // (do 500 000 znakov) je brezVbrizga drzal glavno nit ~7 s (drugi pregled 0.2.10, dodatno). Brez kljuca se ne racuna.

@@ -381,8 +381,13 @@ type UcenjeKlica = { naloga: string; tip: string; naMozgane: (id: string) => voi
 async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicModela> {
   const { pogovorBrain, activeBrain, kandidatiAsistentke } = await import("./keys.server.ts");
   const { jeBrezplacenModel } = await import("./types.ts");
-  const { callProviderZOrodji, openaiBrezOrodij } = await import("./providers.ts");
-  const { klicZNadomestnim, nacrtMozganov, nastavitveIzbire } = await import("./izbira-mozganov.server.ts");
+  const { callProviderZOrodji: klicPonudnika, openaiBrezOrodij } = await import("./providers.ts");
+  const { klicZNadomestnim, nacrtMozganov, nastavitveIzbire, zasebnoBlokiraOblak } = await import("./izbira-mozganov.server.ts");
+  // S7: ko je v nalogo vstopil izid orodja (prebrana datoteka, splet, naprava), ob zasebnem pravilu ne gre oblaku - na vseh poteh spodaj
+  const callProviderZOrodji: typeof klicPonudnika = async (m, sporocila, ...ostalo) =>
+    sporocila.some((x) => (x.vloga === "orodje" && !x.odlozeno) || (x.vloga === "uporabnik" && !!x.izid)) && (await zasebnoBlokiraOblak(dir, m.provider))
+      ? { ok: false, sporocilo: "Zasebno pravilo je vklopljeno: prebranih podatkov naloge ne pošiljam v oblak. Dodaj »Lasten strežnik« ali izklopi pravilo v Nastavitvah.", brezOmrezja: true }
+      : klicPonudnika(m, sporocila, ...ostalo);
   const { nadomestki } = await import("./izbira-mozganov.ts");
   // NALOGA-42: model, ki je odgovoril na prvi obrat, velja do konca teka (podpisi Gemini in id-ji klicev orodij so vezani na ponudnika)
   type M = Parameters<typeof callProviderZOrodji>[0];
