@@ -3089,3 +3089,11 @@ export const izbrisiArhiviranPogovorFn = createServerFn({ method: "POST" })
     const { izbrisiArhiviranPogovor } = await import("./pogovori-arhiv.server.ts");
     return izbrisiArhiviranPogovor(await sessionToken(), data?.id);
   });
+export const nadaljujArhiviranPogovorFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: string }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nadaljujArhiviranPogovor } = await import("./pogovori-arhiv.server.ts");
+    return nadaljujArhiviranPogovor(await sessionToken(), data?.id);
+  });

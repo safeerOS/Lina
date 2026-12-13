@@ -730,7 +730,7 @@ export function AsistentPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <PrejsnjiPogovori onNov={() => setSporocila([])} />
+            <PrejsnjiPogovori onNov={() => setSporocila([])} onNadaljuj={setSporocila} />
             {/* Izbirnik modela ce je na voljo */}
             {izbireModelov && izbireModelov.length > 1 && onIzberiModel ? (
               <select

@@ -4,15 +4,17 @@
  * shortcut: iskanje je podniz v pomnilniku (brez indeksa), ko bo arhiv velik, ga zamenja indeks.
  */
 import { randomBytes } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { listDataFiles, readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { requireOwner } from "./auth.server.ts";
+import { ARHIV_POGOVORA } from "./spomin-pogovor.server.ts";
 import { vVrstiPogovora, type SporociloAsistenta } from "./asistent-pogovor.server.ts";
 
 const PREDPONA = "pogovor-arhiv-";
 const POVZETEK = "asistent-povzetek.json";
 export const NAJVEC_NASLOVA = 60;
+export const IZREZANO = "izrezano";
 
 export type ArhivPogovora = { id: string; naslov: string; zacetek: string; konec: string; sporocila: SporociloAsistenta[]; povzetek?: { do?: string; doStevilo?: number; besedilo?: string } };
 export type VnosSeznama = { id: string; naslov: string; zacetek: string; konec: string; stevilo: number };
@@ -93,7 +95,40 @@ export async function isciPogovore(token: string | null, iskano: unknown, dir?: 
       break; // en zadetek na pogovor je dovolj za seznam
     }
   }
+  // sporocila, odrezana ob rezu na 200 (asistent-arhiv.jsonl): najnovejsa najprej, id = IZREZANO (ni pogovor za odpiranje)
+  if (zadetki.length < 50) {
+    const surovo = await readFile(path.join(root, ARHIV_POGOVORA), "utf8").catch(() => "");
+    const vrstice = surovo.split("\n").filter(Boolean).reverse();
+    for (const v of vrstice) {
+      let s: { besedilo?: unknown; cas?: unknown };
+      try { s = JSON.parse(v); } catch { continue; }
+      if (typeof s.besedilo !== "string") continue;
+      const i = s.besedilo.toLowerCase().indexOf(q);
+      if (i < 0) continue;
+      zadetki.push({ id: IZREZANO, naslov: "", cas: typeof s.cas === "string" ? s.cas : "", izsek: s.besedilo.slice(Math.max(0, i - 40), i + q.length + 80).replace(/\s+/g, " ") });
+      if (zadetki.length >= 50) break;
+    }
+  }
   return zadetki;
+}
+
+/**
+ * Nadaljuj stari pogovor: trenutni se prej arhivira (ce ni prazen), izbrani se vrne v asistent.json z vsemi sporocili in povzetkom.
+ * Vsebina se premakne (nic se ne izgubi); datoteka arhiva se odstrani sele po uspesnem zapisu.
+ */
+export async function nadaljujArhiviranPogovor(token: string | null, id: unknown, dir?: string): Promise<{ ok: boolean; zgodovina: SporociloAsistenta[] }> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  if (!jeId(id)) return { ok: false, zgodovina: [] };
+  const izbran = await readJsonFile<ArhivPogovora>(root, datoteka(id)).catch(() => null);
+  if (!izbran || !Array.isArray(izbran.sporocila)) return { ok: false, zgodovina: [] };
+  await novPogovor(token, dir); // trenutni gre v arhiv (prazen se ne arhivira)
+  return vVrstiPogovora(root, async () => {
+    await writeJson(root, "asistent.json", izbran.sporocila);
+    if (izbran.povzetek) await writeJson(root, POVZETEK, izbran.povzetek);
+    await rm(path.join(root, datoteka(id)), { force: true });
+    return { ok: true, zgodovina: izbran.sporocila };
+  });
 }
 
 /** Izbris enega arhiviranega pogovora (samo na lastnikovo zahtevo v vmesniku). */

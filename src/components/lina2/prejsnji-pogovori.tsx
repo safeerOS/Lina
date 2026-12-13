@@ -1,12 +1,12 @@
 // F3: »Nov pogovor«, seznam prejsnjih pogovorov in iskanje po njih (arhiv: pogovori-arhiv.server.ts).
 import { useState } from "react";
-import { isciPogovoreFn, izbrisiArhiviranPogovorFn, novPogovorFn, preberiArhiviranPogovorFn, seznamPogovorovFn } from "@/lib/lina/functions.ts";
+import { isciPogovoreFn, izbrisiArhiviranPogovorFn, nadaljujArhiviranPogovorFn, novPogovorFn, preberiArhiviranPogovorFn, seznamPogovorovFn } from "@/lib/lina/functions.ts";
 import { t } from "@/lib/lina/besedila.ts";
 
 type Vnos = { id: string; naslov: string; konec: string; stevilo?: number; izsek?: string };
 type Odprt = { id: string; naslov: string; sporocila: Array<{ vloga: string; besedilo: string; cas: string }> };
 
-export function PrejsnjiPogovori({ onNov }: { onNov: () => void }) {
+export function PrejsnjiPogovori({ onNov, onNadaljuj }: { onNov: () => void; onNadaljuj: (sporocila: Array<{ vloga: "lastnik" | "lina"; besedilo: string; cas: string }>) => void }) {
   const [odprto, setOdprto] = useState(false);
   const [vnosi, setVnosi] = useState<Vnos[] | null>(null);
   const [iskano, setIskano] = useState("");
@@ -22,6 +22,12 @@ export function PrejsnjiPogovori({ onNov }: { onNov: () => void }) {
   };
   const nov = async () => {
     try { await novPogovorFn(); onNov(); if (odprto) await nalozi(iskano); } catch { setNapaka(true); }
+  };
+  const nadaljuj = async (id: string) => {
+    try {
+      const r = await nadaljujArhiviranPogovorFn({ data: { id } });
+      if (r.ok) { onNadaljuj(r.zgodovina); setPogled(null); setOdprto(false); } else setNapaka(true);
+    } catch { setNapaka(true); }
   };
   const izbrisi = async (id: string) => {
     if (!window.confirm(t("pogovorIzbrisiPotrdi"))) return;
@@ -46,6 +52,7 @@ export function PrejsnjiPogovori({ onNov }: { onNov: () => void }) {
               <ul className="my-2 max-h-64 overflow-y-auto">
                 {pogled.sporocila.map((s, i) => <li key={i} className="py-0.5"><span className="text-[var(--color-moss)]">{s.vloga === "lastnik" ? t("pogovorVi") : t("pogovorLina")}: </span>{s.besedilo}</li>)}
               </ul>
+              <button type="button" className="lina-gumb-majhen" onClick={() => void nadaljuj(pogled.id)}>{t("pogovorNadaljuj")}</button>{" "}
               <button type="button" className="lina-gumb-majhen" onClick={() => setPogled(null)}>{t("pogovorZapriArhiv")}</button>{" "}
               <button type="button" className="lina-gumb-majhen" onClick={() => void izbrisi(pogled.id)}>{t("pogovorIzbrisiArhiv")}</button>
             </div>
@@ -55,10 +62,14 @@ export function PrejsnjiPogovori({ onNov }: { onNov: () => void }) {
             <ul className="max-h-64 overflow-y-auto">
               {(vnosi ?? []).map((v) => (
                 <li key={v.id}>
+                  {v.id === "izrezano" ? (
+                    <span className="block py-1 text-xs text-[var(--color-moss)]"><span className="font-medium">{t("pogovorIzrezano")}</span> {v.konec.slice(0, 10)}<span className="block">{v.izsek}</span></span>
+                  ) : (
                   <button type="button" className="w-full py-1 text-left hover:underline" onClick={() => void preberiArhiviranPogovorFn({ data: { id: v.id } }).then((a) => { if (a) setPogled(a); }).catch(() => setNapaka(true))}>
                     <span className="font-medium">{v.naslov}</span> <span className="text-xs text-[var(--color-moss)]">{v.konec.slice(0, 10)}</span>
                     {v.izsek ? <span className="block text-xs text-[var(--color-moss)]">{v.izsek}</span> : null}
                   </button>
+                  )}
                 </li>
               ))}
             </ul>

@@ -6,8 +6,8 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { asistentZgodovina, dodajSporociloLine } from "./asistent-pogovor.server.ts";
 import { setupOwner } from "./auth.server.ts";
-import { izbrisiSpominPogovorov } from "./spomin-pogovor.server.ts";
-import { isciPogovore, izbrisiArhiviranPogovor, naslovPogovora, novPogovor, preberiArhiviranPogovor, seznamPogovorov } from "./pogovori-arhiv.server.ts";
+import { ARHIV_POGOVORA, izbrisiSpominPogovorov } from "./spomin-pogovor.server.ts";
+import { nadaljujArhiviranPogovor, isciPogovore, izbrisiArhiviranPogovor, naslovPogovora, novPogovor, preberiArhiviranPogovor, seznamPogovorov } from "./pogovori-arhiv.server.ts";
 
 const s = (vloga: "lastnik" | "lina", besedilo: string) => ({ vloga, besedilo, cas: "2026-12-13T10:00:00.000Z" });
 
@@ -53,6 +53,37 @@ describe("F3: vec pogovorov", () => {
       await izbrisiSpominPogovorov(token, dir);
       assert.equal(existsSync(path.join(dir, `pogovor-arhiv-${id}.json`)), false);
       assert.equal(existsSync(path.join(dir, "pogovor-arhiv-nepravi.json")), true, "tuje datoteke se ne brisejo");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe("F3: nadaljevanje starega pogovora in iskanje po odrezanih sporocilih", () => {
+  it("nadaljuj: trenutni gre v arhiv, stari je spet trenutni z vsemi sporocili; nic se ne izgubi", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-pogovori-"));
+    try {
+      const token = await setupOwner("geslo-pogovori-1234", dir);
+      await dodajSporociloLine(dir, "stari pogovor ena");
+      const { id: stari } = await novPogovor(token, dir);
+      await dodajSporociloLine(dir, "trenutni pogovor");
+      const r = await nadaljujArhiviranPogovor(token, stari, dir);
+      assert.equal(r.ok, true);
+      assert.deepEqual((await asistentZgodovina(token, dir)).map((x) => x.besedilo), ["stari pogovor ena"]);
+      const seznam = await seznamPogovorov(token, dir);
+      assert.equal(seznam.length, 1, "trenutni pogovor je zdaj v arhivu, stari ni vec v njem");
+      assert.equal((await preberiArhiviranPogovor(token, seznam[0]!.id, dir))!.sporocila[0]!.besedilo, "trenutni pogovor");
+      assert.deepEqual(await nadaljujArhiviranPogovor(token, "../x", dir), { ok: false, zgodovina: [] });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("iskanje najde tudi sporocila, odrezana ob rezu (asistent-arhiv.jsonl)", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-pogovori-"));
+    try {
+      const token = await setupOwner("geslo-pogovori-1234", dir);
+      writeFileSync(path.join(dir, ARHIV_POGOVORA), JSON.stringify({ vloga: "lina", besedilo: "Dogovor o modrem slonu", cas: "2026-01-01T10:00:00.000Z" }) + "\n");
+      const z = await isciPogovore(token, "MODREM", dir);
+      assert.equal(z.length, 1);
+      assert.equal(z[0]!.id, "izrezano");
+      assert.match(z[0]!.izsek, /modrem slonu/);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
