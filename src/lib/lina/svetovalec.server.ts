@@ -6,7 +6,7 @@
  * Povezava z naročnino ni del javne različice: na voljo je samo, kadar je v mapi podatkov datoteka »svetovalec-narocnina«.
  */
 import { spawn } from "node:child_process";
-import { access, appendFile, mkdtemp, realpath, rename, rm, stat } from "node:fs/promises";
+import { access, appendFile, mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
@@ -146,7 +146,7 @@ export async function vprasajSvetovalca(vprasanje: string, dir?: string, zagon: 
   // lastnik vidi, kaj je šlo v oblak
   // B14: dnevnik ima mejo (1 MiB); starejsi del ostane v svetovanja.jsonl.1
   const dnevnik = path.join(root, "svetovanja.jsonl");
-  if (((await stat(dnevnik).catch(() => null))?.size ?? 0) > NAJVEC_BAJTOV_DNEVNIKA) await rename(dnevnik, `${dnevnik}.1`).catch(() => undefined);
+  if (((await stat(dnevnik).catch(() => null))?.size ?? 0) > NAJVEC_BAJTOV_DNEVNIKA) await (await import("./store.server.ts")).zamenjajDatoteko(dnevnik, `${dnevnik}.1`).catch(() => undefined);
   await appendFile(dnevnik, `${JSON.stringify({ cas: new Date().toISOString(), kdo: izbrani.join(","), vprasanje: v, ok: izid.ok })}\n`, { mode: 0o600 });
   return izid;
 }

@@ -8,7 +8,7 @@
  * - Prepustnost: žetoni (usage.completion_tokens) na ms, če jih strežnik javi, sicer znaki/4; primerjajo se razmerja med stopnjami (približek).
  */
 import { execFile } from "node:child_process";
-import { appendFile, chmod, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
@@ -209,7 +209,7 @@ function dodajZapis(z: ZapisMeritve, dir: string): Promise<void> {
       if ((await stat(pot)).size > VELIKOST_ZA_STISKANJE) {
         const tmp = `${pot}.${process.pid}.tmp`;
         await writeFile(tmp, zapisi.map((x) => JSON.stringify(x)).join("\n") + "\n", { mode: 0o600 });
-        await rename(tmp, pot);
+        await (await import("./store.server.ts")).zamenjajDatoteko(tmp, pot);
       }
     } catch { /* beleženje meritev ne sme zrušiti klica */ }
   });
