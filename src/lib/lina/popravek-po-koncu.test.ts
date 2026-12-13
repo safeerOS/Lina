@@ -341,6 +341,10 @@ describe("mapa naloge", () => {
       assert.equal(razclemiCiljNaKorake(cilj)?.length, 3);
       const p = await odpriProjekt(podatki, cilj, { delovnaMapa: delo, potrdiTakoj: true });
       assert.deepEqual(p.koraki.map((k) => k.stanje), ["tece", "cakam", "cakam"]);
+      // G7: vmesna koraka se zapreta sele, ko datoteki, ki ju omenjata, obstajata
+      const fs = await import("node:fs/promises");
+      await fs.writeFile(path.join(delo, "a.txt"), "a");
+      await fs.writeFile(path.join(delo, "b.txt"), "b");
       const r1 = await obKoncuDelavca(podatki, { id: "o-0000000000000000", projekt: p.id, odgovor: null }, "x");
       assert.equal(r1.odlocitev, "nadaljuj");
       assert.match(r1.odlocitev === "nadaljuj" ? r1.sporocilo : "", /k2/);
@@ -364,6 +368,25 @@ describe("mapa naloge", () => {
       const po = (await preberiProjekt(podatki, p.id))!;
       assert.deepEqual(po.koraki.map((k) => k.stanje), ["dokazan", "tece", "cakam"], "k1 se ne sme znova zagnati");
       assert.equal(po.koraki.filter((k) => k.stanje === "tece").length, 1);
+    });
+  });
+
+  it("G7: vmesni korak se ne zapre, dokler datoteka, ki jo omenja, ne obstaja; merilo je vezano na ta korak", async () => {
+    await zMapama(async (podatki, delo) => {
+      const cilj = "Naredi:\n1. Ustvari datoteko a.txt v mapi\n2. Ustvari datoteko b.txt v mapi\n3. Preveri obe datoteki";
+      const p = await odpriProjekt(podatki, cilj, { delovnaMapa: delo, potrdiTakoj: true });
+      const mA = p.merila.find((m) => m.preverjanje.vrsta === "datoteka" && m.preverjanje.pot === "a.txt");
+      assert.ok(mA, "merilo za a.txt");
+      assert.ok(p.koraki[0]!.merila.includes(mA.id), "a.txt je merilo koraka k1");
+      assert.ok(!p.koraki[1]!.merila.includes(mA.id), "a.txt ni merilo koraka k2");
+      const st = { id: "o-0000000000000000", projekt: p.id, odgovor: null };
+      const r = await obKoncuDelavca(podatki, st, "x");
+      assert.equal(r.odlocitev, "nadaljuj");
+      assert.match(r.odlocitev === "nadaljuj" ? r.sporocilo : "", /še ni končan/);
+      assert.deepEqual((await preberiProjekt(podatki, p.id))!.koraki.map((k) => k.stanje), ["tece", "cakam", "cakam"], "k1 ostane tekoc");
+      await (await import("node:fs/promises")).writeFile(path.join(delo, "a.txt"), "a");
+      const r2 = await obKoncuDelavca(podatki, st, "x");
+      assert.match(r2.odlocitev === "nadaljuj" ? r2.sporocilo : "", /k2/);
     });
   });
 });

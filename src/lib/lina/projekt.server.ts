@@ -344,7 +344,8 @@ export async function odpriProjekt(
         zapisId: null,
         kopija: null,
         // G1/G7 (1. rez): vsa merila se merijo ob zadnjem koraku; vmesni koraki nimajo strojnega merila (model trdi, da je korak končan)
-        merila: i === tockeCilja.length - 1 ? merila.map((m) => m.id) : [],
+        // G7: vmesni korak nosi merila datotek, ki jih sam omenja (ob koncu koraka se izmerijo); zadnji korak vsa
+        merila: i === tockeCilja.length - 1 ? merila.map((m) => m.id) : merila.filter((m) => m.preverjanje.vrsta === "datoteka" && t.includes(m.preverjanje.pot)).map((m) => m.id),
         odvisnosti: i === 0 ? [] : [`k${i}`],
         stanje: i === 0 ? (moznosti.potrdiTakoj ? ("tece" as const) : ("pripravljen" as const)) : ("cakam" as const),
         poskusi: 0,
@@ -1067,6 +1068,17 @@ export async function obKoncuDelavca(
   const naslednji = idxTekoci >= 0 ? p.koraki[idxTekoci + 1] : undefined;
   if (naslednji && naslednji.stanje === "cakam") {
     const en = p.jezik === "en";
+    // G7: korak se zapre sele, ko so izmerjena njegova merila (datoteke, ki jih omenja); po 3 neuspehih odloci polno merjenje spodaj
+    const koraknaMerila = p.merila.filter((m) => (tekoci?.merila ?? []).includes(m.id));
+    const padliVmesni: string[] = [];
+    for (const m of koraknaMerila) if (!(await preveriMerilo(p, m, korakId, root)).uspeh) padliVmesni.push(m.besedilo);
+    if (padliVmesni.length && (tekoci?.poskusi ?? 0) < 3) {
+      await zapisiProjekt(root, { ...p, koraki: p.koraki.map((k) => (k.id === korakId ? { ...k, poskusi: k.poskusi + 1 } : k)) });
+      return {
+        odlocitev: "nadaljuj",
+        sporocilo: en ? `STEP ${korakId} is not done yet: ${padliVmesni.join("; ")}. Finish it first.` : `KORAK ${korakId} še ni končan: ${padliVmesni.join("; ")}. Najprej ga dokončaj.`,
+      };
+    }
     p = await zapisiProjekt(root, {
       ...p,
       faza: "izvajam",
