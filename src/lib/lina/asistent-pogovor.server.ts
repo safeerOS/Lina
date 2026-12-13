@@ -56,7 +56,8 @@ import path from "node:path";
 
 /** Pogovor lastnika z Lino (prva stran programa). Shranjen samo lokalno v podatkovni mapi uporabnika. */
 /** izPriponke: Linin odgovor na priponko (vsebina datoteke je podatek; drugi pregled 0.2.10, S2). izVirov: novice iz virov (naloga 32), prav tako podatek. */
-export type SporociloAsistenta = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; izPriponke?: true; izVirov?: true; mozgani?: OznakaMozganov };
+import { jePonudbaPotrditve } from "./ponudba-potrditve.ts";
+export type SporociloAsistenta = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; izPriponke?: true; izVirov?: true; mozgani?: OznakaMozganov; cakaPotrditev?: true };
 
 const DATOTEKA = "asistent.json";
 export const MEJA_SPOROCIL = 200;
@@ -324,7 +325,8 @@ async function rezZArhivom(root: string, vse: SporociloAsistenta[]): Promise<Spo
 /** Doda sporocila na konec SVEZE prebrane zgodovine (v vrsti) in vrne novo zgodovino. */
 function dodajVPogovor(root: string, nova: SporociloAsistenta[]): Promise<SporociloAsistenta[]> {
   return vVrstiPogovora(root, async () => {
-    const vse = [...(await preberiZgodovino(root)), ...nova];
+    const oznacena = nova.map((x) => (x.vloga === "lina" && jePonudbaPotrditve(x.besedilo) ? { ...x, cakaPotrditev: true as const } : x));
+    const vse = [...(await preberiZgodovino(root)), ...oznacena];
     const zgodovina = await rezZArhivom(root, vse);
     await writeJson(root, DATOTEKA, zgodovina);
     return zgodovina;
@@ -337,7 +339,7 @@ export async function dodajSporociloLine(dir: string, besedilo: string, o: { izV
   const root = resolveDataDir(dir);
   await vVrstiPogovora(root, async () => {
     const zgodovina = await preberiZgodovino(root).catch(() => []);
-    const vse = [...zgodovina, { vloga: "lina" as const, besedilo, cas: new Date().toISOString(), ...(o.izVirov ? { izVirov: true as const } : {}) }];
+    const vse = [...zgodovina, { vloga: "lina" as const, besedilo, cas: new Date().toISOString(), ...(o.izVirov ? { izVirov: true as const } : {}), ...(jePonudbaPotrditve(besedilo) ? { cakaPotrditev: true as const } : {}) }];
     const ostanejo = await rezZArhivom(root, vse);
     await writeJson(root, DATOTEKA, ostanejo);
   });

@@ -18,6 +18,7 @@ import { sejeIzStanja } from "@/lib/lina/seje.ts";
 import { OrkestratorKartica } from "./orkestrator-kartica.tsx";
 import { PreklopNacina, SejeSeznam, useStanjeSej } from "./seje.tsx";
 import { MarkdownMini } from "./markdown-mini.tsx";
+import { jePonudbaPotrditve } from "@/lib/lina/ponudba-potrditve.ts";
 import { HitraAnalizaKodeKartica, PREDPONA_AGENTA, RacunalnikPanel, VprasanjaAgentaKartica, useSejeAgentov } from "./racunalnik.tsx";
 
 /** Izbira v stolpcu sej, ki ni seja: rutine, agenti in nastavitve. */
@@ -30,7 +31,7 @@ function fault(cause: unknown): string {
   return sporociloNapake(cause);
 }
 
-type Sporocilo = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; mozgani?: unknown };
+type Sporocilo = { vloga: "lastnik" | "lina"; besedilo: string; cas: string; mozgani?: unknown; cakaPotrditev?: true };
 type IzbranaPriponka = { id: number; datoteka: File };
 /** Iste meje kot pripraviPriponke na strezniku (priponke.ts); tu samo, da uporabnik napako vidi takoj. */
 const NAJVEC_PRIPONK = 5;
@@ -875,11 +876,10 @@ export function AsistentPanel({
                       )}
                     </button>
                     {i === sporocila.length - 1 && !caka && (
+                      s.cakaPotrditev === true ||
                       s.besedilo.endsWith(sl.paketKlepetVprasanje) ||
                       s.besedilo.endsWith(en.paketKlepetVprasanje) ||
-                      s.besedilo.includes("čaka vašo potrditev") ||
-                      s.besedilo.includes("caka vašo potrditev") ||
-                      s.besedilo.includes("Odgovorite z »da«")
+                      jePonudbaPotrditve(s.besedilo)
                     ) ? (
                       <div className="flex items-center gap-1.5">
                         <button
