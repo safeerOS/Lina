@@ -51,8 +51,11 @@ class LokalniKrmilnik(private val context: Context) : CallEventSink {
             action = CommandAction.ANSWER,
             digits = null
         )
+        // Casovni zapis pozdrava (brez stevilke in imena): isti znacka in oblika kot v GeminiLiveOdjemalec, da en logcat pokaze celo verigo.
+        Log.i("LinaPozdrav", "${System.currentTimeMillis() % 100000} ms: ukaz za dvig poslan Telecomu")
         controller.handle(answerCmd) { result ->
             if (result.ok) {
+                Log.i("LinaPozdrav", "${System.currentTimeMillis() % 100000} ms: Telecom je potrdil dvig")
                 Log.i("LokalniKrmilnik", "Call $callId answered locally")
                 // Seja z modelom se odpre ze zdaj (ob dvigu), da Lina spregovori takoj, ko zvok klica stece (lastnik 22. 11. 2026).
                 runCatching { pripravi() }

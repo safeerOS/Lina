@@ -452,6 +452,7 @@ class GatewayInCallService : InCallService() {
         if (!LinaCallGate.isOwned(callId) || LinaCallGate.isManual(callId)) return
         when (CallRegistry.androidState(call)) {
             Call.STATE_ACTIVE -> {
+                Log.i("LinaPozdrav", "${System.currentTimeMillis() % 100000} ms: klic je ACTIVE, zahtevam obdelavo zvoka v ozadju")
                 val routed = runCatching { enterBackgroundAudioProcessing(call) }
                     .onFailure { Log.w(TAG, "background audio processing refused for $callId", it) }
                     .isSuccess
@@ -465,17 +466,22 @@ class GatewayInCallService : InCallService() {
                     val zvokPrefs = getSharedPreferences("lina_zvok", MODE_PRIVATE)
                     if (zvokPrefs.getBoolean("brez_audio_processing", false)) {
                         Log.i(TAG, "zvok $callId: telefon ne da AUDIO_PROCESSING, zvok se zacne takoj v ACTIVE")
+                        Log.i("LinaPozdrav", "${System.currentTimeMillis() % 100000} ms: zvok se zacne takoj v ACTIVE (telefon ne da AUDIO_PROCESSING)")
                         CallAudioBridge.onCallActive(callId)
                     } else handler.postDelayed({
                         if (LinaCallGate.isOwned(callId) && !LinaCallGate.isManual(callId) && CallRegistry.androidState(call) == Call.STATE_ACTIVE) {
                             Log.w(TAG, "zvok $callId: AUDIO_PROCESSING ni prisel v 1500 ms, zvok se zacne v ACTIVE")
+                            Log.w("LinaPozdrav", "${System.currentTimeMillis() % 100000} ms: AUDIO_PROCESSING ni prisel v 1500 ms (1,5 s tisine, samo prvi klic)")
                             zvokPrefs.edit().putBoolean("brez_audio_processing", true).apply()
                             CallAudioBridge.onCallActive(callId)
                         }
                     }, 1500)
                 }
             }
-            Call.STATE_AUDIO_PROCESSING -> CallAudioBridge.onCallActive(callId)
+            Call.STATE_AUDIO_PROCESSING -> {
+                Log.i("LinaPozdrav", "${System.currentTimeMillis() % 100000} ms: AUDIO_PROCESSING, zvok se zacne")
+                CallAudioBridge.onCallActive(callId)
+            }
         }
     }
 
