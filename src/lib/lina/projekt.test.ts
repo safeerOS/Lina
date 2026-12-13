@@ -8,6 +8,8 @@ import { ustvariOrkestrator } from "./orkestrator.server.ts";
 import {
   razcleniDokazPreizkusa,
   razvrstiNamero,
+  nejasnoDelo,
+  ciljIzUkazaZagona,
   sestaviKontekstProjekta,
   zgostitevListine,
 } from "./projekt.ts";
@@ -154,5 +156,14 @@ describe("Plast Projekt: podpis, listina, merila, dokazi in vez z orkestratorjem
   it("D4: cilj za Android/Gradle ne dobi samodejnega merila ./gradlew test (ne obsoja projekta)", () => {
     const m = izpeljiIzCilja("Popravi android aplikacijo in zazeni preizkuse");
     assert.equal(m.some((x) => x.preverjanje.vrsta === "preizkus" && (x.preverjanje as { ukaz?: string[] }).ukaz?.[0] === "./gradlew"), false);
+  });
+
+  it("A1: ukaz »zazeni nalogo:« je delo; nejasno sporočilo dobi ponudbo, vprašanje in jasna naloga ne", () => {
+    assert.equal(razvrstiNamero("zazeni nalogo: popravi test v mapi x"), "delo");
+    assert.equal(ciljIzUkazaZagona("Zazeni nalogo: popravi test"), "popravi test");
+    assert.equal(nejasnoDelo("Lahko bi popravil napako v programu za klice, ker je pocasen"), false); // ni prosnje v ukazni obliki
+    assert.equal(nejasnoDelo("Mislim, da bi bilo dobro, da popravi napako v aplikaciji za klice"), true);
+    assert.equal(nejasnoDelo("Kaj je razlika med projektom in aplikacijo"), false);
+    assert.equal(nejasnoDelo("Popravi napako v programu"), false); // to je ze jasna naloga (delo), ne nejasno
   });
 });

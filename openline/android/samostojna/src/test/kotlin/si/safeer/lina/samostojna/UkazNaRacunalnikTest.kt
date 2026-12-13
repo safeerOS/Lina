@@ -22,4 +22,9 @@ class UkazNaRacunalnikTest {
         assertNull(UkazNaRacunalnik.razberi("Na računalniku imam težavo z zvokom"))
         assertNull(UkazNaRacunalnik.razberi("   "))
     }
+
+    @Test fun ukazZazeniNalogoGreNaRacunalnik() {
+        assertEquals("Zaženi nalogo: popravi test", UkazNaRacunalnik.razberi("Zaženi nalogo: popravi test"))
+        assertNull(UkazNaRacunalnik.razberi("Zaženi nalogo"))
+    }
 }

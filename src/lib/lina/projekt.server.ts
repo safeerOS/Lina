@@ -462,13 +462,13 @@ export async function zazeniProjekt(root: string, projektId: string, o: { vPogov
   const brezStropa = (await preberiProjekt(root, projektId))?.ocenaPotrjena === true;
   const izid = await pripniNalogo(root, projektId, (cilj, pid) => ork.nova({ cilj, tip: "programiranje", enojnaPotrditev: true, projekt: pid, brezStropa, ...(o.odobrenNacrt ? { odobrenNacrt: true } : {}) }));
   const en = izid.projekt.jezik === "en";
+  // A8: zapis na disku (preživi ugasnitev Line); dostava ob koncu ali ob naslednjem branju pogovora
+  const iz = await import("./izidi-cakajoci.server.ts");
+  if (o.vPogovor) await iz.zabeleziCakajoci(root, izid.naloga.id, en).catch(() => undefined);
   void ork.teci(izid.naloga.id).then(async () => {
     if (!o.vPogovor) return;
-    const st = await ork.preberi(izid.naloga.id).catch(() => null);
-    if (!st) return;
-    const spor = sporociloIzida(st, en);
     const { dodajSporociloLine } = await import("./asistent-pogovor.server.ts");
-    await dodajSporociloLine(root, spor, { izVirov: true });
+    await iz.dostaviZakljuceneIzide(root, (id) => ork.preberi(id), (b) => dodajSporociloLine(root, b, { izVirov: true }), sporociloIzida);
   }).catch(() => undefined);
   return izid;
 }

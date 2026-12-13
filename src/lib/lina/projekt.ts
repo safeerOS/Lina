@@ -405,12 +405,33 @@ const DELO_2OS_RE =
  * - "delo": konkretna izvedbena naloga (program, popravki, gradnja, testi, datoteke, Slack akcija),
  * - "pogovor": informativna vprašanja, klepet, koledar, novice, GitHub branje povezave.
  */
+const UKAZ_ZAGON_NALOGE_RE = /^(?:za[zž]eni|run)\s+nalog\w*\s*:\s*\S/iu;
+const PROSNJA_DELA_RE = /\b(?:popravi|naredi|ustvari|zgradi|preveri|za[zž]eni|dodaj|spremeni|uredi|napi[sš]i|posodobi|implementiraj|fix|run|build|create)\b/iu;
+
+/** Cilj iz ukaza »zazeni nalogo: cilj« (sicer besedilo kot je). */
+export function ciljIzUkazaZagona(besedilo: string): string {
+  return besedilo.trim().replace(/^(?:za[zž]eni|run)\s+nalog\w*\s*:\s*/iu, "");
+}
+
+/**
+ * A1: sporočilo, ki je razvrščeno kot pogovor, a ima znake naloge (prošnja za delo + programerski predmet). Lina odgovori, a doda
+ * ponudbo »izvedi kot nalogo«; nikoli ne zažene sama (ni ugibanja).
+ */
+export function nejasnoDelo(besedilo: string): boolean {
+  const c = besedilo.trim();
+  if (c.length < 20 || razvrstiNamero(c, { cakaPotrditev: false }) !== "pogovor") return false;
+  if (INFORMATIVNO_RE.test(c) || /https?:\/\/(?:www\.)?github\.com\//i.test(c)) return false;
+  return PROSNJA_DELA_RE.test(c) && DELO_PREDMET_RE.test(c);
+}
+
 export function razvrstiNamero(
   besedilo: string,
   moznosti: { cakaPotrditev?: boolean } = {},
 ): NameraSporocila {
   const c = besedilo.trim();
   if (!c) return "pogovor";
+  // izrecen ukaz lastnika (A1/A2: ponudba »zazeni nalogo: ...«) je vedno delo
+  if (UKAZ_ZAGON_NALOGE_RE.test(c)) return "delo";
   if (POTRDITEV_RE.test(c)) return moznosti.cakaPotrditev !== false ? "potrditev" : "pogovor";
   const jedro = c.replace(UVOD_RE, "");
   const prosnja = jedro !== c && DELO_2OS_RE.test(jedro);

@@ -346,6 +346,14 @@ export async function dodajSporociloLine(dir: string, besedilo: string, o: { izV
 export async function asistentZgodovina(token: string | null, dir?: string): Promise<SporociloAsistenta[]> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
+  // A8: izidi nalog, ki so se končali, ko Line ni bilo (ali mimo pomnilniškega .then), pridejo v pogovor ob naslednjem branju
+  await (async () => {
+    const [{ orkestrator }, { dostaviZakljuceneIzide }, { sporociloIzida }] = await Promise.all([
+      import("./orkestrator.server.ts"), import("./izidi-cakajoci.server.ts"), import("./projekt.server.ts"),
+    ]);
+    const ork = orkestrator(root);
+    await dostaviZakljuceneIzide(root, (id) => ork.preberi(id), (b) => dodajSporociloLine(root, b, { izVirov: true }), sporociloIzida);
+  })().catch(() => undefined);
   return preberiZgodovino(root);
 }
 
@@ -1035,7 +1043,8 @@ export async function asistentPogovor(
     jeNeposrednoDeloVOrkestratorju(polnoBesedilo) || razvrstiNamero(polnoBesedilo, { cakaPotrditev: false }) === "delo";
   if (!lastnikZahtevaZunanjegaAgenta(polnoBesedilo) && !jeKoledarskaNamera(polnoBesedilo) && jeDeloNamera) {
     const en = (await razresiJezikUporabnika(root)) === "en";
-    const izid = await zazeniOrkestratorIzPogovora(root, polnoBesedilo, en, jeCistUkaz(polnoBesedilo));
+    const { ciljIzUkazaZagona } = await import("./projekt.ts");
+    const izid = await zazeniOrkestratorIzPogovora(root, ciljIzUkazaZagona(polnoBesedilo), en, jeCistUkaz(polnoBesedilo));
     if (!izid.ok || izid.id !== null) return zakljuci(izid.sporocilo);
     // obstoječa mapa: listina čaka; lastnik jo lahko potrdi kar tu (»da«) - enkrat za cel načrt, nato Lina dela sama
     const vabilo = en ? `\nOr just reply "yes" here to confirm the charter.` : `\nAli pa kar tu odgovorite »da«.`;
@@ -1365,6 +1374,16 @@ export async function asistentPogovor(
     obdelanSurovo = ociscenoBrezHalucinacije
       ? `${ociscenoBrezHalucinacije}\n\n(${izidVarovalke.sporocilo})`.trim()
       : izidVarovalke.sporocilo;
+  }
+  // A1: sporočilo je bilo obravnavano kot pogovor, a kaže na delo: ponudba (nikoli samodejen zagon)
+  if (brezDok && !podatekVOknu && poN8n === obdelanSurovo && !/zazeni nalogo:/i.test(obdelanSurovo)) {
+    const { nejasnoDelo } = await import("./projekt.ts");
+    if (nejasnoDelo(novo)) {
+      const cilj = novo.replace(/\s+/g, " ").trim().slice(0, 300);
+      obdelanSurovo += jezik === "en"
+        ? `\n\n(If you want me to do this as a task on the computer, send: "run task: ${cilj}")`
+        : `\n\n(Če želiš, da to izvedem kot nalogo na računalniku, napiši: »zazeni nalogo: ${cilj}«)`;
+    }
   }
   // krog 2 (1): ob dokumentih ni predlogov kode, zato koncno ciscenje (oznake in oznaka potrditve do stabilnosti) ne odstrani nic pravega
   const obdelan = brezDok ? obdelanSurovo : brezOznakInPotrditve(obdelanSurovo);

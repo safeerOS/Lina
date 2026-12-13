@@ -18,6 +18,8 @@ object UkazNaRacunalnik {
         val b = vnos.trim()
         if (b.isEmpty()) return null
         val n = brezRazlocnic(b)
+        // A1/A2: ponudba »zazeni nalogo: cilj« je izrecen ukaz za racunalnik
+        if (Regex("""^(zazeni|run)\s+nalog\w*\s*:\s*\S""").containsMatchIn(n)) return b
         return if (GLAGOL.containsMatchIn(n) && CILJ.containsMatchIn(n)) b else null
     }
 }
