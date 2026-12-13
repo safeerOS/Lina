@@ -250,15 +250,7 @@ export function izpeljiIzCilja(cilj: string): Merilo[] {
       zadnjiPoskus: null,
     });
   } else if (/\b(?:gradle|kotlin|android)\b/i.test(c) && /\b(?:test|preizkus|gradnj|build)/i.test(c)) {
-    merila.push({
-      id: `m${idx++}`,
-      besedilo: "Gradle preizkusi/gradnja uspešni",
-      vrsta: "preizkus",
-      preverjanje: { vrsta: "preizkus", ukaz: ["./gradlew", "test"], parser: "gradle" },
-      stanje: "odprto",
-      dokazId: null,
-      zadnjiPoskus: null,
-    });
+    // D4: Gradle merila se ne ustvari samodejno (peskovnik nima ~/.gradle in omrežja, lastnik lokalnega Gradla ne uporablja; preizkusi Androida tečejo v CI)
   } else if (/\b(?:node\s+--test|test\w*|preizkus\w*)\b/i.test(c)) {
     merila.push({
       id: `m${idx++}`,

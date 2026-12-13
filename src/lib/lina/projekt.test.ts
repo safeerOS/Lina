@@ -12,6 +12,7 @@ import {
   zgostitevListine,
 } from "./projekt.ts";
 import {
+  izpeljiIzCilja,
   kontekstZaModel,
   obKoncuDelavca,
   odgovorVProjekt,
@@ -148,5 +149,10 @@ describe("Plast Projekt: podpis, listina, merila, dokazi in vez z orkestratorjem
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it("D4: cilj za Android/Gradle ne dobi samodejnega merila ./gradlew test (ne obsoja projekta)", () => {
+    const m = izpeljiIzCilja("Popravi android aplikacijo in zazeni preizkuse");
+    assert.equal(m.some((x) => x.preverjanje.vrsta === "preizkus" && (x.preverjanje as { ukaz?: string[] }).ukaz?.[0] === "./gradlew"), false);
   });
 });
