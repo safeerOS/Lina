@@ -380,11 +380,12 @@ class GeminiLiveOdjemalecTest {
         val poslano = java.util.concurrent.CopyOnWriteArrayList<String>()
         @Volatile var poslusalec: WsPoslusalec? = null
         var odprtij = 0
+        @Volatile var zaprtij = 0
         override fun odpri(url: String, glave: Map<String, String>, poslusalec: WsPoslusalec): WsPovezava {
             odprtij++
             val pov = object : WsPovezava {
                 override fun posiljiBesedilo(besedilo: String) { poslano.add(besedilo) }
-                override fun zapri(koda: Int, razlog: String) {}
+                override fun zapri(koda: Int, razlog: String) { zaprtij++ }
             }
             this.poslusalec = poslusalec
             poslusalec.onOpen(pov)
@@ -427,6 +428,66 @@ class GeminiLiveOdjemalecTest {
         // Ponovni setupComplete ali nov okvir ne sprozi drugega pozdrava.
         f.poslusalec!!.onText("""{"setupComplete":{}}""")
         assertEquals(1, f.poslano.count { it.contains("\"text\":\"Lina se predstavi.\"") })
+        odj.konecKlica()
+    }
+
+    // Lastnik 13. 12. 2026: »1 sekundo predenj Lina prevzame klic, da se lahko pripravi«.
+    @Test
+    fun `predgretje med zvonjenjem - ob dvigu se seja ne odpre znova, uvod gre ob setupComplete`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        odj.predgrej("+38640111222")
+        Thread.sleep(300)
+        assertEquals(1, f.odprtij)
+        odj.pripraviKlic() // dvig po predgretju
+        Thread.sleep(150)
+        assertEquals(1, f.odprtij, "dvig ne sme odpreti druge seje")
+        assertEquals(0, f.zaprtij, "predgreta seja se ne sme zapreti")
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        assertEquals(1, f.poslano.count { it.contains("\"text\":\"Lina se predstavi.\"") })
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `predgretje preklicano - seja se zapre, zapisa klica ni, naslednji dvig odpre novo sejo`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        val prej = dnevnik.seznam().size
+        odj.predgrej("+38640111222")
+        Thread.sleep(300)
+        assertEquals(1, f.odprtij)
+        odj.preklicPredgretja()
+        assertTrue(f.zaprtij >= 1, "seja ni bila zaprta")
+        assertEquals(prej, dnevnik.seznam().size, "preklicano predgretje ne sme pustiti zapisa klica")
+        odj.preklicPredgretja() // ponovni preklic ne dela nic
+        odj.pripraviKlic()
+        Thread.sleep(300)
+        assertEquals(2, f.odprtij, "brez predgretja dvig odpre novo sejo")
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `preklic po dvigu ne zapre seje (klic je bil prevzet)`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        odj.predgrej("+38640111222")
+        Thread.sleep(300)
+        odj.pripraviKlic()
+        odj.preklicPredgretja()
+        assertEquals(0, f.zaprtij, "po dvigu preklic nima ucinka")
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `predgretje, ki je ob dvigu prestaro, se ne uporabi`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f)
+        odj.predgretjeVeljaMs = 50
+        odj.predgrej("+38640111222")
+        Thread.sleep(300)
+        odj.pripraviKlic()
+        Thread.sleep(300)
+        assertEquals(2, f.odprtij, "zastarela predgreta seja se ne sme uporabiti")
         odj.konecKlica()
     }
 

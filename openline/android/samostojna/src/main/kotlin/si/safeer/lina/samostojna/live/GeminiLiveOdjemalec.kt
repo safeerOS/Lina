@@ -196,8 +196,47 @@ class GeminiLiveOdjemalec(
     private val NAJDLJE_POZDRAV_MS = 15_000L
     private val PREDPRIPRAVA_VELJA_MS = 30_000L
 
+    /** Lastnik 13. 12. 2026: sejo odpremo 1 s PRED prevzemom, da je ob dvigu ze nared. 0 = ni predgretja. */
+    @Volatile private var predgretOd = 0L
+    /** Predgreta seja, ki je ob dvigu starejsa od tega, se ne uporabi (klic se ni prevzel): odpre se nova. */
+    @Volatile internal var predgretjeVeljaMs = 10_000L
+
+    /**
+     * Predgretje med zvonjenjem (1 s pred prevzemom): odpre sejo z modelom, stevilko klicatelja pa nastavi PRED setupom, ker sistemsko
+     * navodilo (ime lastnika samo znanim) nastane ob setupu. Ce klica Lina ne prevzame, se predgretje preklice (preklicPredgretja).
+     */
+    fun predgrej(stevilka: String) {
+        stevilkaNaslednjegaKlica = stevilka
+        predgretOd = System.currentTimeMillis()
+        pripraviKlicNotranji()
+        casovniZapis("seja predgreta med zvonjenjem")
+    }
+
+    /** Klic ni bil prevzet (lastnik se je oglasil sam, klicatelj je odlozil, pot ni dovoljena): seja se zapre brez zapisa klica. */
+    fun preklicPredgretja() {
+        if (predgretOd == 0L) return
+        predgretOd = 0L
+        casovniZapis("predgretje preklicano (klic ni prevzet)")
+        konecKlica()
+    }
+
     /** Ob dvigu klica: odpre sejo z modelom vnaprej, da je ob zacetku zvoka ze pripravljena. Napaka ni usodna (nastaviIzhod zacne znova). */
     fun pripraviKlic() {
+        val od = predgretOd
+        if (od != 0L) {
+            predgretOd = 0L
+            val sveze = System.currentTimeMillis() - od < predgretjeVeljaMs
+            if (sveze && !isClosed.get() && stanje != StanjePovezave.ZAPRT) {
+                // seja je ze odprta: samo osvezi prekinitev klica (LokalniKrmilnik jo nastavi sele po predgretju)
+                synchronized(vhodniMutex) { prekiniTaKlic = naKonecPogovora; prekinjenBrezModela = false }
+                casovniZapis("dvig: seja je ze predgreta")
+                return
+            }
+        }
+        pripraviKlicNotranji()
+    }
+
+    private fun pripraviKlicNotranji() {
         val rod = synchronized(vhodniMutex) {
             val r = synchronized(izhodMutex) { poskusi.incrementAndGet() } // zaprtje prejsnje seje ni napaka te poti
             // NALOGA-113d (CodeRabbit na 113c): zahteva za konec klica A ne sme preziveti do klica B - do nastaviIzhod `seja` se kaze na A

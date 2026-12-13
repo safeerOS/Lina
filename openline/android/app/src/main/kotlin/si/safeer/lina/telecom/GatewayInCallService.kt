@@ -45,6 +45,8 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass
 class GatewayInCallService : InCallService() {
     private companion object {
         const val TAG = "GatewayInCallService"
+        /** Lastnik 13. 12. 2026: »1 sekundo predenj Lina prevzame klic, da se lahko pripravi«. */
+        const val PREDGRETJE_PRED_PREVZEMOM_MS = 1_000L
     }
 
     private val callbacks = mutableMapOf<Call, Call.Callback>()
@@ -53,6 +55,9 @@ class GatewayInCallService : InCallService() {
     private val ringStartedAt = mutableMapOf<String, Long>()
     private val handler = Handler(Looper.getMainLooper())
     private val timers = mutableMapOf<String, Runnable>()
+    /** Lastnik 13. 12. 2026: seja z modelom se odpre 1 s PRED prevzemom (predgretje); klici s predgreto sejo. */
+    private val predgretja = mutableMapOf<String, Runnable>()
+    private val predgreti = mutableSetOf<String>()
 
     /** Klici, zavrnjeni z zasedenim znakom, dokler jih Telecom ne odstrani. Samo glavna nit. */
     private val busyRejected = mutableSetOf<String>()
@@ -335,6 +340,7 @@ class GatewayInCallService : InCallService() {
                     val still = CallRegistry.get(callId) ?: return@post
                     val zdaj = evaluate(callId, still)
                     if (!RingTimeoutGate.admit(verdict, fresh, pot, zdaj)) {
+                        preklicPredgretja(callId)
                         SamostojnaPripravljenost.razlogNeprevzema(
                             RingTimeoutGate.razlogNeprevzema(verdict, fresh, pot, zdaj), racunalnik, samostojnaPripravljena, potLive,
                             getString(si.safeer.lina.R.string.call_not_taken_model_unavailable),
@@ -393,10 +399,37 @@ class GatewayInCallService : InCallService() {
         val elapsed = SystemClock.elapsedRealtime() - (ringStartedAt[callId] ?: SystemClock.elapsedRealtime())
         val timeoutMs = LinaSettingsStore(this).load().ringTimeoutSec * 1_000L
         val delay = (timeoutMs - elapsed).coerceAtLeast(250L)
-        cancelTimer(callId)
+        cancelTimer(callId, predgretjeTudi = false)
         val runnable = Runnable { onRingTimeout(callId) }
         timers[callId] = runnable
         handler.postDelayed(runnable, delay)
+        armPredgretje(callId, delay)
+    }
+
+    /** 1 s pred potekom casovnika odpre sejo Gemini, da je Lina ob dvigu ze nared. Brez poti Gemini, z racunalnikom ali ob zavrnitvi ne naredi nicesar. */
+    private fun armPredgretje(callId: String, delay: Long) {
+        predgretja.remove(callId)?.let(handler::removeCallbacks)
+        if (predgreti.contains(callId)) return
+        val r = Runnable {
+            predgretja.remove(callId)
+            val call = CallRegistry.get(callId) ?: return@Runnable
+            if (LinaCallGate.isAnnounced(callId) || LinaCallGate.isOwned(callId) || LinaCallGate.isManual(callId)) return@Runnable
+            if (evaluate(callId, call) == TakeoverVerdict.REFUSE) return@Runnable
+            if (GatewayRuntime.isConnected()) return@Runnable // racunalnik ima prednost, sejo odpre on
+            val gemini = LokalniPrehodUpravljalnik.gemini ?: return@Runnable
+            if (SamostojnaPripravljenost.glasovnaPot(this) != si.safeer.lina.samostojna.live.GlasovnaPot.GEMINI) return@Runnable
+            predgreti.add(callId)
+            Log.i("LinaPozdrav", "${System.currentTimeMillis() % 100000} ms: predgretje seje (1 s pred prevzemom)")
+            runCatching { gemini.predgrej(numberOf(call)) }
+        }
+        predgretja[callId] = r
+        handler.postDelayed(r, (delay - PREDGRETJE_PRED_PREVZEMOM_MS).coerceAtLeast(0L))
+    }
+
+    /** Klic ni bil prevzet: predgreto sejo zapri (po dvigu je preklic brez ucinka). */
+    private fun preklicPredgretja(callId: String) {
+        predgretja.remove(callId)?.let(handler::removeCallbacks)
+        if (predgreti.remove(callId)) runCatching { LokalniPrehodUpravljalnik.gemini?.preklicPredgretja() }
     }
 
     private fun evaluate(callId: String, call: Call): TakeoverVerdict {
@@ -504,8 +537,9 @@ class GatewayInCallService : InCallService() {
             getSharedPreferences(EmergencyLock.PREFS, MODE_PRIVATE).getLong(EmergencyLock.KEY_EPOCH_MS, 0L),
         )
 
-    private fun cancelTimer(callId: String) {
+    private fun cancelTimer(callId: String, predgretjeTudi: Boolean = true) {
         timers.remove(callId)?.let(handler::removeCallbacks)
+        if (predgretjeTudi) preklicPredgretja(callId)
     }
 
     private fun showInCallUi() {
