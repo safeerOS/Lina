@@ -801,7 +801,7 @@ export function LinaDesk({
           <p className="mt-4 text-sm text-[var(--color-moss)]">
             Testiranje telefonskega pogovora in SIP linija sta zdaj urejena v{" "}
             <button type="button" className="underline hover:text-[var(--color-ink)]" onClick={() => setTab("nastavitve")}>
-              Nastavitve
+              {t("linNastavitveVez")}
             </button>.
           </p>
         </section>

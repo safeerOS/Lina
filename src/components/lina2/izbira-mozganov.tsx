@@ -5,7 +5,7 @@ import { jezikVmesnika } from "@/lib/lina/besedila.ts";
 
 /** NALOGA-100a: »nedelujoc od HH:MM, vzrok« v ljubljanskem casu in jeziku vmesnika. */
 export function opisNedelujocega(n: { od: string; vzrok: string; vzrokEn: string }, jezik = jezikVmesnika()): string {
-  const ura = new Date(n.od).toLocaleTimeString(jezik === "en" ? "en-GB" : "sl-SI", { timeZone: "Europe/Ljubljana", hour: "2-digit", minute: "2-digit" });
+  const ura = new Date(n.od).toLocaleTimeString(jezik === "en" ? "en-GB" : "sl", { timeZone: "Europe/Ljubljana", hour: "2-digit", minute: "2-digit" });
   return `${t2("mozNedelujoc", jezik)} ${ura}, ${jezik === "en" ? n.vzrokEn : n.vzrok}`;
 }
 
