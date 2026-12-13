@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Ustavljeno, zUstavitvijo } from "../../lib/lina/ustavi-cakanje.ts";
 import { en, jezikVmesnika, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
-import { asistentFn, ustaviPogovorFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
+import { asistentFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
 import { PRIVZETE_NASTAVITVE_OBVESTIL, odlociObvestilo } from "@/lib/lina/obvestila-odlocitev.ts";
 import { pregledDneva, razberiCas, uraBesedilo, type ZapisKoledar } from "@/lib/lina/koledar.ts";
@@ -361,6 +361,21 @@ export function AsistentPanel({
       }
       return vse;
     });
+  }
+
+  /** F4: umakne zadnjo izmenjavo (strezniku shranjena v pogovor-zavrzeno) in jo ali pošlje znova ali da besedilo v polje za urejanje. */
+  async function ponovi(urejaj: boolean) {
+    if (caka) return;
+    setNapaka("");
+    const r = await pripraviPonovitevFn({ data: {} }).catch(() => null);
+    if (!r) return;
+    if (!r.ok) {
+      setNapaka(t(r.razlog === "naloga-nastala" ? "pogovorPonoviNaloga" : r.razlog === "priponke" ? "pogovorPonoviPriponke" : "pogovorPonoviOstalo"));
+      return;
+    }
+    setSporocila(r.zgodovina);
+    if (urejaj) { setBesedilo(r.besedilo); setNamig(t("pogovorUrediNamig")); return; }
+    await poslji(r.besedilo);
   }
 
   async function poslji(vsebina?: string, glasovno = false) {
@@ -823,6 +838,9 @@ export function AsistentPanel({
                 </div>
                 <div className="lina-pogovor-akcije mt-1 mr-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 text-[13px] text-[var(--color-moss)]">
                   <span>{casSporocila(s.cas)}</span>
+                  {i === sporocila.map((x) => x.vloga).lastIndexOf("lastnik") && !caka ? (
+                    <button type="button" className="rounded-md px-1.5 py-0.5 text-[var(--color-moss)] hover:text-[var(--color-ink)]" onClick={() => void ponovi(true)}>{t("pogovorUredi")}</button>
+                  ) : null}
                   <button
                     type="button"
                     className={`flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-all ${
@@ -898,6 +916,9 @@ export function AsistentPanel({
                         </>
                       )}
                     </button>
+                    {i === sporocila.length - 1 && !caka && s.cakaPotrditev !== true ? (
+                      <button type="button" className="rounded-md px-1.5 py-0.5 text-[var(--color-moss)] hover:text-[var(--color-ink)]" onClick={() => void ponovi(false)}>{t("pogovorPonovi")}</button>
+                    ) : null}
                     {i === sporocila.length - 1 && !caka && (
                       s.cakaPotrditev === true ||
                       s.besedilo.endsWith(sl.paketKlepetVprasanje) ||

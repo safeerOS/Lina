@@ -1158,6 +1158,16 @@ export const asistentFn = createServerFn({ method: "POST" })
     return asistentPogovorZId(data?.idSporocila, String(data?.besedilo ?? ""), await sessionToken(), undefined, Array.isArray(data?.priponke) ? data.priponke : undefined);
   });
 
+/** F4: umakne zadnjo izmenjavo (nic se ne izbrise), odjemalec nato sporocilo (ali popravljeno besedilo) poslje znova. */
+export const pripraviPonovitevFn = createServerFn({ method: "POST" })
+  .validator((data: { besedilo?: string }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { pripraviPonovitev } = await import("./pogovor-ponovi.server.ts");
+    return pripraviPonovitev(await sessionToken(), undefined, typeof data?.besedilo === "string" ? data.besedilo : undefined);
+  });
+
 /** F2: gumb »Ustavi« prekine tudi klic modela na strezniku (ne le cakanja v brskalniku). */
 export const ustaviPogovorFn = createServerFn({ method: "POST" }).handler(async () => {
   noStore();
