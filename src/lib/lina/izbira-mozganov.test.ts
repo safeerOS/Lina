@@ -229,6 +229,22 @@ describe("ena pot: povezava GitHub in izbira po zahtevnosti (29. 11. 2026)", () 
     assert.equal(zahtevki.some((z) => /:free$/.test(z.model)), false, JSON.stringify(zahtevki));
   });
 
+  it("F6: dolga zahteva ob priponki ni odrezana pri 2000 znakih; nad mejo pove, da je skrajsana", async () => {
+    const { dir, token } = await pripravi();
+    const priponka = { ime: "zapisek.txt", vrsta: "text/plain", podatki: Buffer.from("Dobava je v torek.").toString("base64") };
+    zahtevki = [];
+    const dolga = `${"Navodilo. ".repeat(500)}KONEC-ZAHTEVE`; // ~5000 znakov
+    const r = await asistentPogovor(dolga, token, dir, [priponka]);
+    assert.equal(r.ok, true, r.sporocilo);
+    const lastnikovo = r.zgodovina.filter((x) => x.vloga === "lastnik").at(-1)?.besedilo ?? "";
+    assert.ok(lastnikovo.includes("KONEC-ZAHTEVE"), "konec zahteve je izginil iz zapisa");
+    zahtevki = [];
+    const predolga = `${"Navodilo. ".repeat(2500)}KONEC-ZAHTEVE`; // ~25000 znakov
+    const r2 = await asistentPogovor(predolga, token, dir, [priponka]);
+    assert.equal(r2.ok, true, r2.sporocilo);
+    assert.match(zadnja(r2 as never).besedilo, /skrajšana na 20000/);
+  });
+
   it("A8: en sam kandidat in brez izbranega modela za pogovor - uporabi ga (ne »ni asistentke«)", async () => {
     const dir = await mkdtemp(path.join(KOREN, "d-"));
     process.env.LINA_DATA = dir;

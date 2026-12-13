@@ -62,6 +62,8 @@ export type SporociloAsistenta = { vloga: "lastnik" | "lina"; besedilo: string; 
 const DATOTEKA = "asistent.json";
 export const MEJA_SPOROCIL = 200;
 export const MEJA_BESEDILA = 2000;
+/** F6: zahteva ob priponki (prej 2000, brez priponke do 90.000): daljša navodila ne smejo tiho izginiti. */
+export const MEJA_ZAHTEVE_S_PRIPONKO = 20_000;
 /**
  * Največ znakov enega sporočila lastnika v pogovoru (lastnik 6. 12. 2026: omejitev vnosa odpravljena). Celo sporočilo se shrani in gre v
  * glavni vhod modela; zaznave namer, učenje in spomin še naprej berejo prvih MEJA_BESEDILA znakov. Pod mejo ponudnika (100.000) ostane
@@ -1559,7 +1561,7 @@ async function pogovorSPriponkami(
   const iz = pripraviPriponke(priponke, brain.provider);
   if (!iz.ok) return { ok: false, sporocilo: iz.sporocilo, zgodovina };
   const pripravljeno = prebrano ? { ...iz, besedila: [...iz.besedila, ...prebrano.besedila] } : iz;
-  const zahteva = besedilo.trim().slice(0, MEJA_BESEDILA) || PRIVZETA_ZAHTEVA_PRIPONKE;
+  const zahteva = besedilo.trim().slice(0, MEJA_ZAHTEVE_S_PRIPONKO) || PRIVZETA_ZAHTEVA_PRIPONKE;
   const oznaka = prebrano ? prebrano.oznaka : oznakaPriponk(pripravljeno.binarne, pripravljeno.besedila);
   const zaModel = `${zahteva}\n${besediloDatotek(pripravljeno.besedila, pripravljeno.binarne)}`;
   const pravila = await loadPravila(root);
@@ -1691,8 +1693,12 @@ async function pogovorSPriponkami(
   const zOpomboPriponke = rezultat.ok && rezultat.odrezano ? `${obdelan}\n\n${opombaNepopolnega(jezik)}` : obdelan;
   const sPovratkomPriponke = rezultat.povratek ? `${zOpomboPriponke}\n\n(${rezultat.povratek})` : zOpomboPriponke;
   const opozoriloMeje = await opozoriloDnevneMeje(jezik === "en" ? "en" : "sl", { dir: root }).catch(() => null);
-  const odgovor = opozoriloMeje ? `${sPovratkomPriponke}\n\n${opozoriloMeje}` : sPovratkomPriponke;
-  const zapisLastnika = `${besedilo.trim().slice(0, MEJA_BESEDILA)}${besedilo.trim() ? "\n" : ""}${oznaka}`;
+  // F6: skrajšanje se nikoli ne zgodi tiho
+  const skrajsano = besedilo.trim().length > MEJA_ZAHTEVE_S_PRIPONKO
+    ? `\n\n(${jezik === "en" ? `Your request was shortened to ${MEJA_ZAHTEVE_S_PRIPONKO} characters.` : `Tvoja zahteva je bila skrajšana na ${MEJA_ZAHTEVE_S_PRIPONKO} znakov.`})`
+    : "";
+  const odgovor = (opozoriloMeje ? `${sPovratkomPriponke}\n\n${opozoriloMeje}` : sPovratkomPriponke) + skrajsano;
+  const zapisLastnika = `${besedilo.trim().slice(0, MEJA_ZAHTEVE_S_PRIPONKO)}${besedilo.trim() ? "\n" : ""}${oznaka}`;
   const cas = new Date().toISOString();
   const nova = await dodajVPogovor(root, [
     { vloga: "lastnik" as const, besedilo: zapisLastnika, cas },
