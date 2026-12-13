@@ -13,6 +13,8 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import si.safeer.lina.samostojna.PozdravPredpomnilnik
+import si.safeer.lina.samostojna.razrezaviOkvirje
 import si.safeer.lina.samostojna.DnevnikKlicev
 import si.safeer.lina.samostojna.GoogleZeton
 import si.safeer.lina.samostojna.ImeTozilnik
@@ -57,6 +59,8 @@ class GeminiLiveOdjemalec(
     private val odgovorPaketa: () -> String = { "" },
     /** Najdaljsi klic (10 min); parameter samo zaradi preizkusa. */
     private val najdaljsiKlicMs: Long = 600_000L,
+    /** Lokalni pozdrav (13. 12. 2026): predpomnilnik pozdravov, sintetiziranih na telefonu med zvonjenjem; null = pozdravi model. */
+    private val lokalniPozdrav: PozdravPredpomnilnik? = null,
 ) : ZvocniMost {
     private val obdelavaZvoka: Boolean get() = obdelavaZvokaNastavitev()
 
@@ -180,6 +184,10 @@ class GeminiLiveOdjemalec(
     @Volatile private var uvodPoslan = false
     @Volatile private var prviZvokLine = false
     @Volatile private var uvodDo = 0L
+    /** Besedilo in zvok pozdrava, ki ga ta klic odigra lokalno (null = pozdravi model); odloci se ob pripravi klica. */
+    @Volatile private var lokalniBesedilo: String? = null
+    @Volatile private var lokalniPcm: ByteArray? = null
+    @Volatile private var lokalniZacet = false
     // Zgodnji pozdrav (lastnik 22. 11. 2026: »takoj ko se javi, naj zacne govoriti«): od dviga do aktivnega klica mine ~2 s (Android/operater),
     // model pa potrebuje ~1 s do prvega zvoka. Uvod gre modelu takoj, ko je seja pripravljena; zvok se do zvocne poti shrani in se ob njej takoj preda.
     private val izhodMutex = Any()
@@ -236,8 +244,26 @@ class GeminiLiveOdjemalec(
         pripraviKlicNotranji()
     }
 
+    /** Besedilo pozdrava za ta klic: isto pravilo imena kot sistemsko navodilo (ime samo znanim klicateljem). */
+    private fun besediloPozdrava(): String {
+        val (ime, tozilnik) = imeZaTaKlic()
+        return ImeTozilnik.pozdrav(ime, tozilnik, zdaj = ZonedDateTime.now())
+    }
+
+    /** Lokalna priprava med zvonjenjem: sintetizira pozdrav vnaprej (nic ne gre v oblak). Klice ga zvonjenje, ne glede na predgretje seje. */
+    fun pripraviLokalniPozdrav(stevilka: String) {
+        val p = lokalniPozdrav ?: return
+        stevilkaNaslednjegaKlica = stevilka
+        runCatching { p.pripravi(besediloPozdrava()) }
+    }
+
     private fun pripraviKlicNotranji() {
+        val lokBes = if (lokalniPozdrav != null) runCatching { besediloPozdrava() }.getOrNull() else null
+        val lokPcm = lokBes?.let { lokalniPozdrav?.vzemi(it) }
         val rod = synchronized(vhodniMutex) {
+            lokalniBesedilo = if (lokPcm != null) lokBes else null
+            lokalniPcm = lokPcm
+            lokalniZacet = false
             val r = synchronized(izhodMutex) { poskusi.incrementAndGet() } // zaprtje prejsnje seje ni napaka te poti
             // NALOGA-113d (CodeRabbit na 113c): zahteva za konec klica A ne sme preziveti do klica B - do nastaviIzhod `seja` se kaze na A
             koncajCaka.set(false)
@@ -276,6 +302,8 @@ class GeminiLiveOdjemalec(
     }
 
     private fun posljiUvodCeNared() {
+        // Lokalni pozdrav: model ne dobi uvoda (klicatelj je pozdrav ze slisal na telefonu); poslusa od konca predvajanja.
+        if (lokalniBesedilo != null) { synchronized(vhodniMutex) { uvodPoslan = true }; return }
         val poslji = synchronized(vhodniMutex) {
             if (uvodPoslan || stanje != StanjePovezave.PRIPRAVLJEN || isClosed.get()) false
             else {
@@ -387,7 +415,7 @@ class GeminiLiveOdjemalec(
                 if (!sendSetup) return
                 izbiraPoti.uspeh(pot)
                 val (ime, tozilnik) = imeZaTaKlic()
-                val sysNav = SistemskoNavodilo.zgradiZaKlic(ZonedDateTime.now(), ime, tozilnik)
+                val sysNav = SistemskoNavodilo.zgradiZaKlic(ZonedDateTime.now(), ime, tozilnik, lokalniPozdrav = lokalniBesedilo != null)
                 
                 val keySetupStr = if (UPORABI_CONFIG_NAMESTO_SETUP && jeApiKljuc) "config" else "setup"
                 val setup = buildJsonObject {
@@ -834,6 +862,7 @@ class GeminiLiveOdjemalec(
             if (!istiKlic) zacniKlic()
             if (!sveza) {
                 synchronized(izhodMutex) { poskusi.incrementAndGet() } // NALOGA-113: namerno zaprtje stare seje ni napaka poti in ne odpre nove
+                lokalniBesedilo = null; lokalniPcm = null // seja ni predpripravljena: pozdravi model
                 ws?.zapri(1000, "Nov klic")
                 ws = null
                 stanje = StanjePovezave.ZAPRT
@@ -860,7 +889,36 @@ class GeminiLiveOdjemalec(
             if (predpomnjenIzhod.isNotEmpty()) casovniZapis("zvok Line predan zvocni poti (predpomnjenih okvirjev: ${predpomnjenIzhod.size})")
             while (predpomnjenIzhod.isNotEmpty()) posljiOkvir(predpomnjenIzhod.removeFirst())
         }
+        zacniLokalniPozdrav()
         if (ohrani) posljiUvodCeNared()
+    }
+
+    /** Predvaja lokalni pozdrav v realnem casu (20 ms/okvir) takoj, ko je zvocna pot odprta; model je do konca predvajanja (+0,4 s) gluh za klicatelja. */
+    private fun zacniLokalniPozdrav() {
+        val poskus = poskusi.get()
+        val pcm = synchronized(vhodniMutex) {
+            val p = lokalniPcm ?: return
+            if (lokalniZacet || isClosed.get()) return
+            lokalniZacet = true
+            uvodPoslan = true
+            uvodDo = System.currentTimeMillis() + (p.size / 32L) + 400L // 16 kHz * 2 B = 32 B/ms
+            p
+        }
+        casovniZapis("lokalni pozdrav se zacne")
+        lokalniBesedilo?.let { b -> seja?.dodajIzhod(b) }
+        Thread({
+            val okvirji = razrezaviOkvirje(pcm)
+            val t0 = System.nanoTime()
+            for ((i, o) in okvirji.withIndex()) {
+                if (isClosed.get() || poskus != poskusi.get()) return@Thread
+                if (i == 0) { prviZvokLine = true; casovniZapis("prvi zvok Line klicatelju (lokalni pozdrav)") }
+                oddajIzhod(o)
+                val naslednji = t0 + (i + 1) * 20_000_000L
+                val cakaj = (naslednji - System.nanoTime()) / 1_000_000L
+                if (cakaj > 0) runCatching { Thread.sleep(cakaj) }
+            }
+            casovniZapis("lokalni pozdrav konec")
+        }, "lina-lokalni-pozdrav").apply { isDaemon = true }.start()
     }
 
     override fun pocisti() {

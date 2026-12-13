@@ -58,6 +58,7 @@ class GatewayInCallService : InCallService() {
     /** Lastnik 13. 12. 2026: seja z modelom se odpre 1 s PRED prevzemom (predgretje); klici s predgreto sejo. */
     private val predgretja = mutableMapOf<String, Runnable>()
     private val predgreti = mutableSetOf<String>()
+    private val pozdravPripravljen = mutableSetOf<String>()
 
     /** Klici, zavrnjeni z zasedenim znakom, dokler jih Telecom ne odstrani. Samo glavna nit. */
     private val busyRejected = mutableSetOf<String>()
@@ -197,6 +198,7 @@ class GatewayInCallService : InCallService() {
             busyRejected.remove(callId)
             scamChecked.remove(callId)
             neprevzetiZapisani.remove(callId)
+            pozdravPripravljen.remove(callId)
             IncomingCallNotice.cancel(this, callId)
             cancelTimer(callId)
             ringStartedAt.remove(callId)
@@ -404,6 +406,15 @@ class GatewayInCallService : InCallService() {
         timers[callId] = runnable
         handler.postDelayed(runnable, delay)
         armPredgretje(callId, delay)
+        pripraviLokalniPozdrav(callId, call)
+    }
+
+    /** Lokalna priprava med zvonjenjem (13. 12. 2026): pozdrav se sintetizira na telefonu, da ob dvigu zasliši takoj; v oblak ne gre nic. Enkrat na klic. */
+    private fun pripraviLokalniPozdrav(callId: String, call: Call) {
+        if (!pozdravPripravljen.add(callId)) return
+        val gemini = LokalniPrehodUpravljalnik.gemini ?: return
+        val stevilka = numberOf(call)
+        Thread({ runCatching { gemini.pripraviLokalniPozdrav(stevilka) } }, "lina-pozdrav-priprava").start()
     }
 
     /** 1 s pred potekom casovnika odpre sejo Gemini, da je Lina ob dvigu ze nared. Brez poti Gemini, z racunalnikom ali ob zavrnitvi ne naredi nicesar. */
