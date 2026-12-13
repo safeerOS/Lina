@@ -871,6 +871,8 @@ export const sl = {
     pogovorVi: "Vi",
     pogovorLina: "Lina",
     pogovorPremislja: "Lina razmišlja …",
+    pogovorUstavi: "Ustavi",
+    pogovorUstavljeno: "Ustavljeno. Sporočilo je že poslano; odgovor se pokaže v pogovoru, ko ga Lina konča.",
     pogovorPovezano: "Možgani povezani",
     pogovorNepovezano: "Možgani niso nastavljeni (Nastavitve → Možgani)",
     // UI-1 (videz, 16. 11. 2026): besedila zaslonov nastavitev, prvih korakov, seznama in podrobnosti klica.
@@ -2714,6 +2716,8 @@ export const en: { [K in Beseda]: string } = {
     pogovorVi: "You",
     pogovorLina: "Lina",
     pogovorPremislja: "Lina is thinking …",
+    pogovorUstavi: "Stop",
+    pogovorUstavljeno: "Stopped. The message is already sent; the answer will show in the chat when Lina finishes.",
     pogovorPovezano: "Brain connected",
     pogovorNepovezano: "Brain not set up (Settings → AI)",
   // UI-1 (videz, 16. 11. 2026)

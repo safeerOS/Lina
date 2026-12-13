@@ -174,14 +174,14 @@ describe("D2: sočasni zapisi istega projekta", () => {
     const dir = await mkdtemp(path.join(tmpdir(), "lina-proj-d2-"));
     try {
       const p = await odpriProjekt(dir, "Naredi index.html stran brez objave", { delovnaMapa: dir });
-      const rez = await Promise.all(Array.from({ length: 20 }, (_, i) => zapisiProjekt(dir, { ...p, razlog: `r${i}` })));
+      const rez = await Promise.all(Array.from({ length: 20 }, (_, i) => zapisiProjekt(dir, { ...p, razlog: (["listina", "meja", "ustavil", "ni-dokaza", "napaka"] as const)[i % 5] })));
       const verzije = rez.map((r) => r.verzija);
       assert.equal(new Set(verzije).size, 20, "vsak zapis ima svojo verzijo");
       assert.deepEqual(verzije, [...verzije].sort((a, b) => a - b), "verzije si sledijo v vrstnem redu zapisov");
       const bran = await preberiProjekt(dir, p.id);
       assert.ok(bran, "projekt ostane berljiv");
       assert.equal(bran.verzija, Math.max(...verzije));
-      assert.equal(bran.razlog, "r19", "zadnji zapis v vrsti zmaga, ne naključni");
+      assert.equal(bran.razlog, "napaka", "zadnji zapis (i=19) v vrsti zmaga, ne naključni");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
