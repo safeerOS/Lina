@@ -61,6 +61,8 @@ class GeminiLiveOdjemalec(
     private val najdaljsiKlicMs: Long = 600_000L,
     /** Lokalni pozdrav (13. 12. 2026): predpomnilnik pozdravov, sintetiziranih na telefonu med zvonjenjem; null = pozdravi model. */
     private val lokalniPozdrav: PozdravPredpomnilnik? = null,
+    /** Stikalo »Lokalni pozdrav« (privzeto vklopljeno); izklop = pozdravi model kot prej. Napaka = vklopljeno. */
+    private val lokalniPozdravVklopljen: () -> Boolean = { true },
 ) : ZvocniMost {
     private val obdelavaZvoka: Boolean get() = obdelavaZvokaNastavitev()
 
@@ -188,6 +190,7 @@ class GeminiLiveOdjemalec(
     @Volatile private var lokalniBesedilo: String? = null
     @Volatile private var lokalniPcm: ByteArray? = null
     @Volatile private var lokalniZacet = false
+    @Volatile private var lokalniKonecMs = 0L
     // Zgodnji pozdrav (lastnik 22. 11. 2026: »takoj ko se javi, naj zacne govoriti«): od dviga do aktivnega klica mine ~2 s (Android/operater),
     // model pa potrebuje ~1 s do prvega zvoka. Uvod gre modelu takoj, ko je seja pripravljena; zvok se do zvocne poti shrani in se ob njej takoj preda.
     private val izhodMutex = Any()
@@ -214,11 +217,22 @@ class GeminiLiveOdjemalec(
      * navodilo (ime lastnika samo znanim) nastane ob setupu. Ce klica Lina ne prevzame, se predgretje preklice (preklicPredgretja).
      */
     fun predgrej(stevilka: String) {
+        // Zvonjenje drugega klica ne sme poseci v Linin zivi klic (seja, izhod, zapis, stevilka).
+        if (klicJeZiv()) { casovniZapis("predgretje preskoceno (Lina ze vodi klic)"); return }
         stevilkaNaslednjegaKlica = stevilka
         predgretOd = System.currentTimeMillis()
         pripraviKlicNotranji()
         casovniZapis("seja predgreta med zvonjenjem")
+        // Predgreta seja, ki je nihce ne prevzame, se zapre sama (podatki gredo Googlu samo za klic, ki ga Lina res prevzame).
+        val moj = predgretOd
+        Thread({
+            runCatching { Thread.sleep(predgretjeVeljaMs) }
+            if (predgretOd == moj && moj != 0L) preklicPredgretja()
+        }, "lina-predgretje-rok").apply { isDaemon = true }.start()
     }
+
+    /** Ali Lina ta trenutek vodi klic (seja zapisa klica obstaja in ni zakljucena). */
+    private fun klicJeZiv(): Boolean = seja != null && !isClosed.get() && stanje != StanjePovezave.ZAPRT
 
     /** Klic ni bil prevzet (lastnik se je oglasil sam, klicatelj je odlozil, pot ni dovoljena): seja se zapre brez zapisa klica. */
     fun preklicPredgretja() {
@@ -245,20 +259,21 @@ class GeminiLiveOdjemalec(
     }
 
     /** Besedilo pozdrava za ta klic: isto pravilo imena kot sistemsko navodilo (ime samo znanim klicateljem). */
-    private fun besediloPozdrava(): String {
-        val (ime, tozilnik) = imeZaTaKlic()
+    private fun besediloPozdrava(stevilka: String = stevilkaNaslednjegaKlica): String {
+        val (ime, tozilnik) = imeZaTaKlic(stevilka)
         return ImeTozilnik.pozdrav(ime, tozilnik, zdaj = ZonedDateTime.now())
     }
 
     /** Lokalna priprava med zvonjenjem: sintetizira pozdrav vnaprej (nic ne gre v oblak). Klice ga zvonjenje, ne glede na predgretje seje. */
     fun pripraviLokalniPozdrav(stevilka: String) {
         val p = lokalniPozdrav ?: return
-        stevilkaNaslednjegaKlica = stevilka
-        runCatching { p.pripravi(besediloPozdrava()) }
+        if (!runCatching(lokalniPozdravVklopljen).getOrDefault(true)) return
+        // Stevilka je argument: polje stevilkaNaslednjegaKlica ostane Lininemu zivemu klicu.
+        runCatching { p.pripravi(besediloPozdrava(stevilka)) }
     }
 
     private fun pripraviKlicNotranji() {
-        val lokBes = if (lokalniPozdrav != null) runCatching { besediloPozdrava() }.getOrNull() else null
+        val lokBes = if (lokalniPozdrav != null && runCatching(lokalniPozdravVklopljen).getOrDefault(true)) runCatching { besediloPozdrava() }.getOrNull() else null
         val lokPcm = lokBes?.let { lokalniPozdrav?.vzemi(it) }
         val rod = synchronized(vhodniMutex) {
             lokalniBesedilo = if (lokPcm != null) lokBes else null
@@ -287,12 +302,11 @@ class GeminiLiveOdjemalec(
     }
 
     /** Ali klicatelj sme slisati ime lastnika (AGENTS.md »Pozdrav: ime lastnika samo znanim klicateljem«). Vsaka napaka = neznan = brez imena. */
-    private fun imeZaTaKlic(): Pair<String, String> {
+    private fun imeZaTaKlic(stevilka: String = stevilkaNaslednjegaKlica): Pair<String, String> {
         val ime = runCatching(imeUporabnika).getOrDefault("" to "")
         val samoZnanim = runCatching(imeSamoZnanim).getOrDefault(true)
         // Prazno ime z rocnim tozilnikom se vedno izgovori ime (imeVTozilniku vrne rocni zapis), zato preskok samo, ce sta prazna oba.
         if (!samoZnanim || (ime.first.isBlank() && ime.second.isBlank())) return ime
-        val stevilka = stevilkaNaslednjegaKlica
         val t0 = System.nanoTime()
         val znan = stevilka.isNotBlank() &&
             (runCatching { imeIzImenika(stevilka) != null }.getOrDefault(false) || runCatching { zaupanKlicatelj(stevilka) }.getOrDefault(false))
@@ -725,7 +739,9 @@ class GeminiLiveOdjemalec(
             // slepi pregled 113c (2): povratni klic zunaj kljucavnic (klic v odjemalca na tej niti bi obrnil vrstni red izhod -> vhod)
             if (velja()) naPrekinitev?.invoke()
         }
-        val dataStrs = if (slovoKonec) emptyList() else izlusciBase64Audio(msg)
+        // Lokalni pozdrav tece: ce model kljub navodilu spregovori, njegovi okvirji ne smejo prekriti pozdrava.
+        val zadrziModel = lokalniBesedilo != null && System.currentTimeMillis() < lokalniKonecMs
+        val dataStrs = if (slovoKonec || zadrziModel) emptyList() else izlusciBase64Audio(msg)
         if (dataStrs.isNotEmpty()) synchronized(izhodMutex) {
             if (!velja()) return // zvok A ne gre v izhod B in ostanek okvirja A ne pred zvok B
             for (dataStr in dataStrs) {
@@ -901,7 +917,8 @@ class GeminiLiveOdjemalec(
             if (lokalniZacet || isClosed.get()) return
             lokalniZacet = true
             uvodPoslan = true
-            uvodDo = System.currentTimeMillis() + (p.size / 32L) + 400L // 16 kHz * 2 B = 32 B/ms
+            lokalniKonecMs = System.currentTimeMillis() + (p.size / 32L) + 400L // 16 kHz * 2 B = 32 B/ms
+            uvodDo = lokalniKonecMs
             p
         }
         casovniZapis("lokalni pozdrav se zacne")

@@ -17,6 +17,10 @@
         <intent>
             <action android:name="android.intent.action.SET_ALARM" />
         </intent>
+        <!-- Lokalni pozdrav (13. 12. 2026): brez te poizvedbe Android 11+ skrije sistemski govorni motor in sinteza ne zazene. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <package android:name="si.safeer.phone" />
         <package android:name="si.safeer.os" />
         <package android:name="si.safeer.tablet" />

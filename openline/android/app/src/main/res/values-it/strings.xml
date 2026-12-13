@@ -697,6 +697,8 @@
     <string name="set_noise_reduction_note">Per ambienti rumorosi. Chiamate: Lina filtra il rumore di fondo di chi chiama. Microfono dell\'assistente: Lina registra con la riduzione del rumore del telefono, riconosce da sola la fine del parlato e il tuo fornitore Gemini trascrive la registrazione. Disattivato: come prima (riconoscimento vocale del sistema).</string>
     <string name="set_prewarm">Risposta più rapida: apri la sessione del consulente durante lo squillo</string>
     <string name="set_prewarm_note">Attivo di default. La sessione con il consulente cloud si apre 1 s prima che Lina prenda la chiamata, così parla prima. Disattiva per tenere i dati a casa fino alla presa reale: finché è attivo, i dati vanno a Google anche per le chiamate che rispondi tu o rifiuti.</string>
+    <string name="set_local_greeting">Saluto locale alla risposta</string>
+    <string name="set_local_greeting_note">Attivo di default. Il saluto di Lina viene generato sul telefono durante lo squillo, chi chiama lo sente subito. Richiede una voce di sistema slovena offline; altrimenti saluta il consulente cloud come prima. Non viene inviato nulla.</string>
     <!-- Prosojna plast predloge (23. 11. 2026) -->
     <string name="overlay_title">Livello trasparente del modello</string>
     <string name="overlay_back">Indietro</string>

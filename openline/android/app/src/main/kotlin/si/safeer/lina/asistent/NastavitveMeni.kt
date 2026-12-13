@@ -116,6 +116,14 @@ class NastavitveMeni(
             setOnCheckedChangeListener { _, vklop -> PredgretjeSeje.nastavi(a, vklop) }
         }, lp(12))
         plosca.addView(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.set_prewarm_note) }, lp(4))
+        plosca.addView(android.widget.CheckBox(a).apply {
+            setText(R.string.set_local_greeting)
+            setTextAppearance(R.style.Gw_Body)
+            minimumHeight = dp(48)
+            isChecked = LokalniPozdravStikalo.vklopljeno(a)
+            setOnCheckedChangeListener { _, vklop -> LokalniPozdravStikalo.nastavi(a, vklop) }
+        }, lp(12))
+        plosca.addView(TextView(a).apply { setTextAppearance(R.style.Gw_Muted); setText(R.string.set_local_greeting_note) }, lp(4))
         // Naloga 89: opomnik pred iztekom seznanitve ADB (privzeto vklopljeno); obvestilo ob dejanski izgubi ostane vedno.
         plosca.addView(android.widget.CheckBox(a).apply {
             setText(R.string.adbkey_switch)

@@ -485,7 +485,8 @@ class GeminiLiveOdjemalecTest {
         val odj = odjemalecZ(f)
         odj.predgretjeVeljaMs = 50
         odj.predgrej("+38640111222")
-        Thread.sleep(300)
+        Thread.sleep(400)
+        assertTrue(f.zaprtij >= 1, "nihce ne prevzame: predgreta seja se zapre sama")
         odj.pripraviKlic()
         Thread.sleep(300)
         assertEquals(2, f.odprtij, "zastarela predgreta seja se ne sme uporabiti")
@@ -538,6 +539,70 @@ class GeminiLiveOdjemalecTest {
         pocakaj { okvirji.size >= 5 }
         assertEquals(5, okvirji.size)
         assertEquals(1, f.odprtij)
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `zvonjenje drugega klica ne poseze v zivi Linin klic (predgretje, preklic, lokalna priprava)`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f, sintetizatorZ(3200))
+        odj.pripraviKlic()
+        pocakaj { f.poslano.isNotEmpty() }
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        val okvirji = java.util.concurrent.CopyOnWriteArrayList<ByteArray>()
+        odj.nastaviIzhod { okvirji.add(it) }
+        val prej = dnevnik.seznam().size
+        odj.predgrej("+38641999888")           // B zvoni, A je ziv
+        odj.preklicPredgretja()
+        odj.pripraviLokalniPozdrav("+38641999888")
+        Thread.sleep(200)
+        assertEquals(1, f.odprtij, "B ne odpre ali zapre seje klica A")
+        assertEquals(0, f.zaprtij, "seja klica A ostane odprta")
+        assertEquals(prej, dnevnik.seznam().size, "zapis klica A se ne zapise predcasno")
+        f.poslusalec!!.onText("""{"serverContent":{"turnComplete":true}}""") // pozdrav A je koncan
+        odj.vKlic(ByteArray(640))
+        assertEquals(1, f.poslano.count { it.contains("audio/pcm") }, "zvok klica A se se vedno posilja modelu")
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `lokalni pozdrav tece - zvok modela v tem casu ne gre klicatelju`() {
+        val f = LaznaFabrika()
+        val odj = odjemalecZ(f, sintetizatorZ(32000)) // 1 s = 50 okvirjev
+        odj.pripraviLokalniPozdrav("+38640111222")
+        odj.pripraviKlic()
+        pocakaj { f.poslano.isNotEmpty() }
+        val okvirji = java.util.concurrent.CopyOnWriteArrayList<ByteArray>()
+        odj.nastaviIzhod { okvirji.add(it) }
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        val b64 = java.util.Base64.getEncoder().encodeToString(ByteArray(4800))
+        f.poslusalec!!.onText("""{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"$b64"}}]}}}""")
+        Thread.sleep(1500)
+        assertEquals(50, okvirji.size, "samo lokalni pozdrav, brez modelovega zvoka vmes")
+        odj.konecKlica()
+    }
+
+    @Test
+    fun `stikalo lokalni pozdrav izklopljeno - pozdravi model`() {
+        val f = LaznaFabrika()
+        val odj = GeminiLiveOdjemalec(
+            apiKljuc = object : ShranjevalnikKljuca {
+                override fun shrani(k: KljucGemini) {}
+                override fun preberi() = KljucGemini("AIzaK00000000000000000000000000000000")
+                override fun izbrisi() {}
+            },
+            googleZeton = GoogleZeton { "z" }, projekt = { "p" }, dnevnik = dnevnik,
+            izbiraPoti = IzbiraPotiLive(naVoljo = { it == PotLive.VERTEX }), wsFabrika = f,
+            lokalniPozdrav = sintetizatorZ(3200), lokalniPozdravVklopljen = { false },
+        )
+        odj.pripraviLokalniPozdrav("+38640111222")
+        odj.pripraviKlic()
+        pocakaj { f.poslano.isNotEmpty() }
+        val okvirji = java.util.concurrent.CopyOnWriteArrayList<ByteArray>()
+        odj.nastaviIzhod { okvirji.add(it) }
+        f.poslusalec!!.onText("""{"setupComplete":{}}""")
+        assertEquals(1, f.poslano.count { it.contains("\"text\":\"Lina se predstavi.\"") })
+        assertEquals(0, okvirji.size)
         odj.konecKlica()
     }
 

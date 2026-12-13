@@ -61,6 +61,7 @@ class LokalniKrmilnik(private val context: Context) : CallEventSink {
                 runCatching { pripravi() }
             } else {
                 Log.w("LokalniKrmilnik", "Failed to answer locally: ${result.error}")
+                runCatching { LokalniPrehodUpravljalnik.gemini?.preklicPredgretja() } // dvig ni uspel: predgreta seja se zapre
             }
         }
     }

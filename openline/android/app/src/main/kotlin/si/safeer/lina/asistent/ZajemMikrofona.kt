@@ -34,6 +34,14 @@ object PredgretjeSeje {
     fun nastavi(c: Context, vklop: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KLJUC, vklop).apply()
 }
 
+/** Stikalo »Lokalni pozdrav« (lastnik 13. 12. 2026): pozdrav ob dvigu se sintetizira na telefonu; privzeto VKLOPLJENO, izklop = pozdravi model. */
+object LokalniPozdravStikalo {
+    private const val PREFS = "lina_zvok"
+    private const val KLJUC = "lokalni_pozdrav"
+    fun vklopljeno(c: Context): Boolean = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KLJUC, true)
+    fun nastavi(c: Context, vklop: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KLJUC, vklop).apply()
+}
+
 /**
  * Zajem govora za asistentko (16 kHz mono, 16 bit): vir VOICE_COMMUNICATION (sistem nanj veze obdelavo za govor) in ucinki
  * NoiseSuppressor, AcousticEchoCanceler, AutomaticGainControl, kadar jih naprava ima (isAvailable). Konec govora doloci

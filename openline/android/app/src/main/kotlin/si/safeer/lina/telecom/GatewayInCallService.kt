@@ -352,10 +352,11 @@ class GatewayInCallService : InCallService() {
                     // razsodba 5: glasovna pot enkrat, PRED najavo in utisanjem; lastnik je vmes izbrisal kljuc = neprevzet klic, ne dvig
                     val glasovna = if (pot == si.safeer.lina.protocol.PotPrevzema.SAMOSTOJNO) {
                         SamostojnaPripravljenost.glasovnaPot(this) ?: run {
+                            preklicPredgretja(callId)
                             zapisiNeprevzet(callId, still, getString(si.safeer.lina.R.string.call_not_taken_model_unavailable))
                             return@post
                         }
-                    } else null
+                    } else { preklicPredgretja(callId); null } // pot ni samostojna (racunalnik): predgreta seja ni potrebna
                     LinaCallGate.announce(callId)
                     // Lastnik 22. 11. in 4. 12. 2026: mikrofon telefona je pri Lininem klicu izklopljen v OBEH poteh (samostojno in racunalnik);
                     // vklopljen je le, ko uporabnik klic sprejme ali prevzame sam. Izklop: lina_zvok/utisaj_mikrofon = false.
@@ -421,6 +422,7 @@ class GatewayInCallService : InCallService() {
     private fun armPredgretje(callId: String, delay: Long) {
         predgretja.remove(callId)?.let(handler::removeCallbacks)
         if (predgreti.contains(callId)) return
+        if (delay < PREDGRETJE_PRED_PREVZEMOM_MS) return // ponovni oklep (WAIT): predgretje bi sprozilo takoj, brez namena
         val r = Runnable {
             predgretja.remove(callId)
             val call = CallRegistry.get(callId) ?: return@Runnable

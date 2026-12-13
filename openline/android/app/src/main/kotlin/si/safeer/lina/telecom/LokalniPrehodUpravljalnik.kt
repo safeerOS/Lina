@@ -83,6 +83,7 @@ object LokalniPrehodUpravljalnik {
             imeSamoZnanim = { si.safeer.lina.asistent.ImeUporabnika.samoZnanim(context) },
             // Lokalni pozdrav (13. 12. 2026): sintetiziran na telefonu med zvonjenjem, brez oblaka.
             lokalniPozdrav = si.safeer.lina.samostojna.PozdravPredpomnilnik(AndroidSintetizatorPozdrava(context)),
+            lokalniPozdravVklopljen = { si.safeer.lina.asistent.LokalniPozdravStikalo.vklopljeno(context) },
             casovniZapis = { android.util.Log.i("LinaPozdrav", "${System.currentTimeMillis() % 100000} ms: $it") },
             obdelavaZvokaNastavitev = { si.safeer.lina.asistent.ZmanjsanjeHrupa.vklopljeno(context) },
             // Dostava paketa (lastnik 23. in 24. 11. 2026): nastavitev se prebere sele, ko se klicatelj predstavi kot dostava.
