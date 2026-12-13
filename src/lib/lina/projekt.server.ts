@@ -451,7 +451,8 @@ export async function nastaviMerila(root: string, projektId: string, preverjanja
     ...p,
     merila,
     listina: { ...osnutek, zgostitev: zgostitevListine(p.id, osnutek, merila), potrjeno: null },
-    koraki: p.koraki.map((k, i) => (i === 0 ? { ...k, merila: merila.map((m) => m.id) } : k)),
+    // G1: merila se merijo ob zadnjem koraku (pri enem koraku je to prvi)
+    koraki: p.koraki.map((k, i) => (i === p.koraki.length - 1 ? { ...k, merila: merila.map((m) => m.id) } : k)),
   });
 }
 
@@ -539,7 +540,10 @@ export async function nadaljujProjekt(root: string, projektId: string, naloge: R
     samodejno: o.samodejno ? (p.samodejno ?? 0) + 1 : 0,
     // tudi že dokazana merila se izmerijo znova: nadaljevanje lahko podre, kar je prej delovalo
     merila: p.merila.map((m) => ({ ...m, stanje: "odprto" as const, dokazId: null })),
-    koraki: p.koraki.map((k, i) => (i === 0 ? { ...k, stanje: "tece" as const, poskusi: 0 } : k)),
+    // G1: znova tece prvi se nedokazan korak (ne vedno k1: sicer bi bila dva koraka hkrati v teku)
+    koraki: ((prvi) => p.koraki.map((k, i) => (i === prvi ? { ...k, stanje: "tece" as const, poskusi: 0 } : k)))(
+      Math.max(0, p.koraki.findIndex((k) => k.stanje !== "dokazan") >= 0 ? p.koraki.findIndex((k) => k.stanje !== "dokazan") : p.koraki.length - 1),
+    ),
   });
 }
 

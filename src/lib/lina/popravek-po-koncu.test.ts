@@ -352,4 +352,18 @@ describe("mapa naloge", () => {
       assert.notEqual(z.faza, "narejeno", "pred zadnjim korakom projekt ni narejen");
     });
   });
+
+  it("G1: nadaljevanje znova zazene prvi nedokazan korak (ne k1) in uredjena merila gredo na zadnji korak", async () => {
+    await zMapama(async (podatki, delo) => {
+      const pr = await import("./projekt.server.ts");
+      const cilj = "Naredi:\n1. Ustvari datoteko a.txt v mapi\n2. Ustvari datoteko b.txt v mapi\n3. Preveri obe datoteki";
+      const p = await odpriProjekt(podatki, cilj, { delovnaMapa: delo, potrdiTakoj: true });
+      const z = (await preberiProjekt(podatki, p.id))!;
+      await zapisiProjekt(podatki, { ...z, faza: "izvajam", koraki: z.koraki.map((k, i) => ({ ...k, stanje: i === 0 ? "dokazan" : i === 1 ? "padel" : "cakam" })) as never });
+      await pr.nadaljujProjekt(podatki, p.id, []);
+      const po = (await preberiProjekt(podatki, p.id))!;
+      assert.deepEqual(po.koraki.map((k) => k.stanje), ["dokazan", "tece", "cakam"], "k1 se ne sme znova zagnati");
+      assert.equal(po.koraki.filter((k) => k.stanje === "tece").length, 1);
+    });
+  });
 });
