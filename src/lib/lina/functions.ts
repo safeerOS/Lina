@@ -1149,6 +1149,16 @@ export const asistentZgodovinaFn = createServerFn({ method: "GET" }).handler(asy
   return asistentZgodovina(await sessionToken());
 });
 
+/** F5: osvezevanje pogovora: ce se podpis ni spremenil, ne vrne zgodovine. */
+export const zgodovinaZaOsvezitevFn = createServerFn({ method: "GET" })
+  .validator((data: { podpis?: string }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { zgodovinaZaOsvezitev } = await import("./asistent-pogovor.server.ts");
+    return zgodovinaZaOsvezitev(await sessionToken(), undefined, typeof data?.podpis === "string" ? data.podpis : undefined);
+  });
+
 export const asistentFn = createServerFn({ method: "POST" })
   .validator((data: { besedilo?: string; idSporocila?: string; priponke?: Array<{ ime: string; mime: string; podatki: string }> }) => data ?? {})
   .handler(async ({ data }) => {

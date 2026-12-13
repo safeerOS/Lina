@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Ustavljeno, zUstavitvijo } from "../../lib/lina/ustavi-cakanje.ts";
 import { en, jezikVmesnika, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
-import { asistentFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
+import { asistentFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
 import { PRIVZETE_NASTAVITVE_OBVESTIL, odlociObvestilo } from "@/lib/lina/obvestila-odlocitev.ts";
 import { pregledDneva, razberiCas, uraBesedilo, type ZapisKoledar } from "@/lib/lina/koledar.ts";
@@ -235,10 +235,13 @@ export function AsistentPanel({
     ziv.current = true;
     void asistentZgodovinaFn().then(setSporocila).catch(() => setSporocila([]));
     // Lina piše v pogovor tudi sama (izid naloge, opomnik); sveže ne povozi sporočila, ki se še pošilja
+    // F5: strezniku poslje podpis zadnje znane zgodovine; ce se ni spremenila, odgovor ne nosi sporocil (spremembe z drugih naprav, tudi urejanje, pridejo)
+    let podpis = "";
     const osvezi = setInterval(() => {
       if (document.visibilityState !== "visible" || cakaRef.current) return;
-      void asistentZgodovinaFn().then((z) => {
-        if (ziv.current && !cakaRef.current) setSporocila((prej) => ((z.at(-1)?.cas ?? "") > (prej.at(-1)?.cas ?? "") ? z : prej));
+      void zgodovinaZaOsvezitevFn({ data: { podpis } }).then((o) => {
+        podpis = o.podpis;
+        if (!o.enako && ziv.current && !cakaRef.current) setSporocila(o.zgodovina);
       }).catch(() => undefined);
     }, 4_000);
     try {

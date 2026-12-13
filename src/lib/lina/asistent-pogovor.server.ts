@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { requireOwner } from "./auth.server.ts";
 import { predlogLokalnihZaZasebno } from "./lokalni-mozgani.ts";
 import { lokalniNamesceni } from "./lokalni-mozgani.server.ts";
@@ -966,6 +967,19 @@ async function zPrekinitvijo(args: Parameters<typeof asistentPogovorNotranji>): 
     if (prekinitve.get(root) === c) prekinitve.delete(root);
   }
 }
+/**
+ * F5: osvezevanje brez prenosa cele zgodovine. Odjemalec poslje podpis, ki ga je dobil; ce se zgodovina ni spremenila (tudi urejanje ali
+ * brisanje z drugega naprave, ne le novo sporocilo), dobi samo `enako`, sicer celotno zgodovino in nov podpis.
+ */
+export function podpisZgodovine(z: SporociloAsistenta[]): string {
+  return createHash("sha256").update(JSON.stringify(z)).digest("hex").slice(0, 16);
+}
+export async function zgodovinaZaOsvezitev(token: string | null, dir?: string, podpisOdjemalca?: string): Promise<{ enako: true; podpis: string } | { enako: false; podpis: string; zgodovina: SporociloAsistenta[] }> {
+  const zgodovina = await asistentZgodovina(token, dir);
+  const podpis = podpisZgodovine(zgodovina);
+  return podpisOdjemalca === podpis ? { enako: true, podpis } : { enako: false, podpis, zgodovina };
+}
+
 export function asistentPogovor(...args: Parameters<typeof asistentPogovorNotranji>): ReturnType<typeof asistentPogovorNotranji> {
   const root = resolveDataDir(args[2]);
   const prejsnji = vrstaPogovora.get(root) ?? Promise.resolve();
