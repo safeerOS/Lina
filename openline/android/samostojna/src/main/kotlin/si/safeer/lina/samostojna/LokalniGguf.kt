@@ -37,6 +37,8 @@ data class KatalogGgufModel(
     val opisSl: String,
     val opisEn: String,
     val prenosUrl: String = "",
+    /** E7: SHA-256 (hex, 64 znakov) datoteke na pripeti reviziji; prazno = ni pripeto (prenos se zavrne v katalogu s preizkusom). */
+    val sha256: String = "",
 )
 
 object RamVarovalo {
@@ -103,7 +105,9 @@ object KatalogGguf {
             minRamMb = 10_000L,
             opisSl = "Zlata sredina za S25 (12 GB RAM): odlicna slovenscina, hiter odziv, nizko gretje.",
             opisEn = "Sweet spot for S25 (12 GB RAM): strong multilingual quality, fast, low heat.",
-            prenosUrl = "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf",
+            // E7: pripeto na revizijo (ne veja main) + SHA-256 iz HuggingFace API (13. 12. 2026)
+            prenosUrl = "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/5a3566e716d80f709ed7b79817eaf7733d2a1fce/gemma-3-4b-it-Q4_K_M.gguf",
+            sha256 = "04a43a22e8d2003deda5acc262f68ec1005fa76c735a9962a8c77042a74a7d19",
         ),
         KatalogGgufModel(
             id = "qwen2.5-3b-instruct-q4_k_m",
@@ -113,7 +117,9 @@ object KatalogGguf {
             minRamMb = 8_000L,
             opisSl = "Zelo zanesljiv pri strukturiranih ukazih (zapiski, koledar, opomniki) in kodi.",
             opisEn = "Very reliable for structured tool commands (notes, calendar, reminders) and code.",
-            prenosUrl = "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
+            // E7: pripeto na revizijo (ne veja main) + SHA-256 iz HuggingFace API (13. 12. 2026)
+            prenosUrl = "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/7dabda4d13d513e3e842b20f0d435c732f172cbe/qwen2.5-3b-instruct-q4_k_m.gguf",
+            sha256 = "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
         ),
         KatalogGgufModel(
             id = "llama-3.2-3b-instruct-q4_k_m",
@@ -123,7 +129,9 @@ object KatalogGguf {
             minRamMb = 8_000L,
             opisSl = "Hiter splosni pogovor in povzetki brez interneta.",
             opisEn = "Fast general chat and summaries without internet.",
-            prenosUrl = "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+            // E7: pripeto na revizijo (ne veja main) + SHA-256 iz HuggingFace API (13. 12. 2026)
+            prenosUrl = "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/5ab33fa94d1d04e903623ae72c95d1696f09f9e8/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+            sha256 = "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
         ),
         KatalogGgufModel(
             id = "qwen2.5-1.5b-instruct-q4_k_m",
@@ -133,9 +141,15 @@ object KatalogGguf {
             minRamMb = 6_000L,
             opisSl = "Ultra-lahek model za telefone z manj RAM ali za najdaljso baterijo.",
             opisEn = "Ultra-light model for lower-RAM phones or maximum battery life.",
-            prenosUrl = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+            // E7: pripeto na revizijo (ne veja main) + SHA-256 iz HuggingFace API (13. 12. 2026)
+            prenosUrl = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+            sha256 = "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
         ),
     )
+
+    /** E7: primerjava vsote prenesene datoteke s pripeto (neobcutljivo na velikost crk); prazna pripeta vsota NIKOLI ne ujema. */
+    fun vsotaUjema(izracunana: String, pripeta: String): Boolean =
+        pripeta.length == 64 && izracunana.length == 64 && izracunana.equals(pripeta, ignoreCase = true)
 
     fun priporoceniZa(profil: RamProfil): List<KatalogGgufModel> =
         MODELI.filter { RamVarovalo.oceniModel(it.velikostMb, profil) == OcenaVelikosti.VARNO }

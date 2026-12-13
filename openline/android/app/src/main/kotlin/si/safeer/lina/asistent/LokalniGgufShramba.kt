@@ -190,6 +190,7 @@ object LokalniGgufShramba {
         val zacasna = File(mapa, "${model.id}.${System.nanoTime()}.tmp")
         var prevelika = false
         var slabaGlava = false
+        var napacnaVsota = false
         return runCatching {
             var trenutniUrl = URL(model.prenosUrl)
             var conn: HttpURLConnection? = null
@@ -220,6 +221,7 @@ object LokalniGgufShramba {
                     var zadnjiObvestiloMb = -1L
                     val glava = ByteArray(4)
                     var glavaN = 0
+                    val povzetek = java.security.MessageDigest.getInstance("SHA-256")
                     conn.inputStream.use { vhod ->
                         zacasna.outputStream().use { izhod ->
                             val buf = ByteArray(64 * 1024)
@@ -241,6 +243,7 @@ object LokalniGgufShramba {
                                     error("prevelika")
                                 }
                                 izhod.write(buf, 0, n)
+                                povzetek.update(buf, 0, n)
                                 val mb = preneseno / (1024L * 1024L)
                                 if (mb != zadnjiObvestiloMb && (mb - zadnjiObvestiloMb >= 10L || mb == 0L)) {
                                     zadnjiObvestiloMb = mb
@@ -254,6 +257,12 @@ object LokalniGgufShramba {
                         slabaGlava = true
                         error("slaba-glava")
                     }
+                    // E7: vsota se preveri PRED preimenovanjem; neujemanje ali nepripeta vsota = datoteka se zavrze
+                    val vsota = povzetek.digest().joinToString("") { "%02x".format(it) }
+                    if (!KatalogGguf.vsotaUjema(vsota, model.sha256)) {
+                        napacnaVsota = true
+                        error("napacna-vsota")
+                    }
                     if (!zacasna.renameTo(cilj)) error("preimenovanje")
                     nastaviIzbraniModel(c, model.id)
                     break
@@ -265,6 +274,7 @@ object LokalniGgufShramba {
         }.getOrElse {
             runCatching { zacasna.delete() }
             when {
+                napacnaVsota -> if (en) "Downloaded file does not match the pinned checksum and was discarded." else "Prenesena datoteka se ne ujema s pripeto vsoto in je bila zavrzena."
                 slabaGlava -> if (en) "Downloaded file is not a valid GGUF model." else "Prenesena datoteka ni veljaven GGUF model."
                 prevelika -> if (en) "Download exceeded safe RAM limit (${profil.varnaMejaModelaMb} MB)." else "Prenos je presegel varno mejo RAM (${profil.varnaMejaModelaMb} MB)."
                 else -> if (en) "Download failed: ${it.message ?: it.javaClass.simpleName}" else "Prenos ni uspel: ${it.message ?: it.javaClass.simpleName}"
