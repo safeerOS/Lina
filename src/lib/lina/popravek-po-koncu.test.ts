@@ -303,4 +303,18 @@ describe("mapa naloge", () => {
       assert.ok(await preberiProjekt(podatki, p.id), "projekt je se berljiv");
     });
   });
+
+  it("D3: dokazano merilo se ob naslednjem koncu delavca izmeri znova (zlomljeno A ni vec dokazano)", async () => {
+    await zMapama(async (podatki, delo) => {
+      const p = await odpriProjekt(podatki, "Naredi a.txt in b.txt", { delovnaMapa: delo, potrdiTakoj: true });
+      assert.ok(p.merila.length >= 2, `merila: ${p.merila.length}`);
+      await writeFile(path.join(delo, "a.txt"), "a", "utf8");
+      await obKoncuDelavca(podatki, { id: "o-0000000000000000", projekt: p.id, odgovor: null }, "x");
+      assert.notEqual((await preberiProjekt(podatki, p.id))?.faza, "narejeno");
+      await rm(path.join(delo, "a.txt"));
+      await writeFile(path.join(delo, "b.txt"), "b", "utf8");
+      await obKoncuDelavca(podatki, { id: "o-0000000000000000", projekt: p.id, odgovor: null }, "x");
+      assert.notEqual((await preberiProjekt(podatki, p.id))?.faza, "narejeno", "A je zlomljen, projekt ne sme biti narejen");
+    });
+  });
 });

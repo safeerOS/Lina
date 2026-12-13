@@ -1036,12 +1036,11 @@ export async function obKoncuDelavca(
   const padla: Array<{ merilo: Merilo; dokaz: Dokaz }> = [];
 
   for (const m of p.merila) {
-    if (m.stanje === "dokazano" && m.dokazId) {
-      novaMerila.push(m);
-      continue;
-    }
+    // D3: ob vsakem koncu delavca se izmerijo VSA merila (popravek merila B ne sme tiho zlomiti dokazanega A)
     const d = await preveriMerilo(p, m, korakId, root);
-    if (noviDokazi.length < NAJVEC_DOKAZOV) noviDokazi.push(d);
+    // dokaz se vedno shrani (najstarejši izpade), da merilo nikoli ne kaže na dokaz, ki ga ni
+    noviDokazi.push(d);
+    if (noviDokazi.length > NAJVEC_DOKAZOV) noviDokazi.splice(0, noviDokazi.length - NAJVEC_DOKAZOV);
     if (d.uspeh) {
       novaMerila.push({ ...m, stanje: "dokazano", dokazId: d.id, zadnjiPoskus: d.cas });
     } else {
