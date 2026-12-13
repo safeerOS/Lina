@@ -141,6 +141,19 @@ export async function preberiAktivniProjekt(root: string): Promise<Projekt | nul
   return aktivni[0] ?? null;
 }
 
+/** G4: drug živ projekt (izvajam/preverjam z nalogo) v isti delovni mapi; dve nalogi ne smeta vzporedno pisati v isto mapo. */
+export async function drugiAktivniVMapi(root: string, projektId: string, mapa: string | null, ziva: (nalogaId: string) => Promise<boolean> = async () => true): Promise<Projekt | null> {
+  if (!mapa) return null;
+  const dir = resolveDataDir(root);
+  const imena = await readdir(mapaProjektov(dir)).catch(() => [] as string[]);
+  for (const ime of imena) {
+    if (!ime.endsWith(".json") || ime === `${projektId}.json`) continue;
+    const p = await preberiProjekt(dir, ime.slice(0, -5));
+    if (p && p.delovnaMapa === mapa && p.nalogaOrkestratorja && (p.faza === "izvajam" || p.faza === "preverjam") && (await ziva(p.nalogaOrkestratorja))) return p;
+  }
+  return null;
+}
+
 const KONCNE_FAZE_NALOGE = new Set(["koncano", "ustavljeno", "napaka"]);
 const PRESKOCI_MAPE = new Set(["node_modules", "dist", "build", "out", "target", "__pycache__", "venv"]);
 
@@ -458,6 +471,13 @@ export function sporociloIzida(st: { faza: string; odgovor?: string | null; dogo
 export async function zazeniProjekt(root: string, projektId: string, o: { vPogovor?: boolean; odobrenNacrt?: boolean } = {}): Promise<{ projekt: Projekt; naloga: StanjeNaloge }> {
   const { orkestrator } = await import("./orkestrator.server.ts");
   const ork = orkestrator(root);
+  // G4: ena živa naloga na delovno mapo (vzporedno prepisovanje datotek in zmeden sodnik)
+  const trenutni = await preberiProjekt(root, projektId);
+  const drug = await drugiAktivniVMapi(root, projektId, trenutni?.delovnaMapa ?? null, async (id) => {
+    const st = await ork.preberi(id).catch(() => null);
+    return !!st && !KONCNE_FAZE_NALOGE.has(st.faza);
+  });
+  if (drug) throw new Error(`V isti mapi že teče druga naloga (»${drug.ciljLastnika.slice(0, 60)}«). Počakaj, da se konča, ali jo ustavi.`);
   // okvirno oceno je lastnik potrdil samo, če je listino potrdil s klikom
   const brezStropa = (await preberiProjekt(root, projektId))?.ocenaPotrjena === true;
   const izid = await pripniNalogo(root, projektId, (cilj, pid) => ork.nova({ cilj, tip: "programiranje", enojnaPotrditev: true, projekt: pid, brezStropa, ...(o.odobrenNacrt ? { odobrenNacrt: true } : {}) }));

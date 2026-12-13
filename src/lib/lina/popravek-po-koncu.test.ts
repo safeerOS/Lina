@@ -317,4 +317,18 @@ describe("mapa naloge", () => {
       assert.notEqual((await preberiProjekt(podatki, p.id))?.faza, "narejeno", "A je zlomljen, projekt ne sme biti narejen");
     });
   });
+
+  it("G4: druga naloga v isti delovni mapi se ne zažene, dokler prva teče", async () => {
+    await zMapama(async (podatki, delo) => {
+      const pr = await import("./projekt.server.ts");
+      const a = await odpriProjekt(podatki, "Naredi a.txt", { delovnaMapa: delo, potrdiTakoj: true });
+      await zapisiProjekt(podatki, { ...(await preberiProjekt(podatki, a.id))!, faza: "izvajam", nalogaOrkestratorja: "o-0123456789abcdef" });
+      const b = await odpriProjekt(podatki, "Naredi b.txt", { delovnaMapa: delo, potrdiTakoj: true });
+      assert.equal((await pr.drugiAktivniVMapi(podatki, b.id, delo))?.id, a.id);
+      assert.equal(await pr.drugiAktivniVMapi(podatki, b.id, delo, async () => false), null, "naloga ni zares živa (zastarel zapis)");
+      const oSebi = await pr.drugiAktivniVMapi(podatki, b.id, delo);
+      assert.ok(oSebi);
+      assert.equal(await pr.drugiAktivniVMapi(podatki, a.id, delo), null, "projekt ne blokira sam sebe");
+    });
+  });
 });
