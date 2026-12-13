@@ -696,7 +696,7 @@
     <string name="set_noise_reduction">Reducción de ruido</string>
     <string name="set_noise_reduction_note">Para lugares ruidosos. Llamadas: Lina filtra el ruido de fondo de quien llama. Micrófono de la asistente: Lina graba con la reducción de ruido del teléfono, detecta sola el final de la voz y su proveedor Gemini transcribe la grabación. Desactivado: como antes (reconocimiento de voz del sistema).</string>
     <string name="set_prewarm">Respuesta más rápida: abrir la sesión del asesor mientras suena</string>
-    <string name="set_prewarm_note">Desactivado por defecto. Si se activa, la sesión con el asesor en la nube se abre 1 s antes de que Lina tome la llamada, para que hable antes. Los datos de la llamada van a Google incluso en llamadas que contestas tú o rechazas.</string>
+    <string name="set_prewarm_note">Activado por defecto. La sesión con el asesor en la nube se abre 1 s antes de que Lina tome la llamada, para que hable antes. Desactívalo para que los datos queden en casa hasta la toma real: mientras está activo, los datos van a Google incluso en llamadas que contestas tú o rechazas.</string>
     <!-- Prosojna plast predloge (23. 11. 2026) -->
     <string name="overlay_title">Capa transparente de plantilla</string>
     <string name="overlay_back">Atrás</string>

@@ -763,7 +763,7 @@
     <string name="set_noise_reduction">Noise reduction</string>
     <string name="set_noise_reduction_note">For noisy rooms. Calls: Lina filters the caller\'s background noise. Assistant microphone: Lina records with the phone\'s noise reduction, detects the end of speech herself and your Gemini provider transcribes the recording. Off: as before (system speech recognition).</string>
     <string name="set_prewarm">Faster answer: open the advisor session while ringing</string>
-    <string name="set_prewarm_note">Off by default. When on, the session with the cloud advisor opens 1 s before Lina takes the call, so she speaks sooner. Call data goes to Google even for calls you answer yourself or reject.</string>
+    <string name="set_prewarm_note">On by default. The session with the cloud advisor opens 1 s before Lina takes the call, so she speaks sooner. Turn off to keep call data at home until Lina really takes the call: while on, data goes to Google even for calls you answer yourself or reject.</string>
     <!-- Prosojna plast predloge (23. 11. 2026) -->
     <string name="overlay_title">Template overlay</string>
     <string name="overlay_back">Back</string>

@@ -24,13 +24,13 @@ object ZmanjsanjeHrupa {
 }
 
 /**
- * Stikalo »Hitrejsi odziv« (lastnik 13. 12. 2026, po nasvetu: oblak samo ko res rabi pomoc): ob zvonjenju odpre sejo z oblacnim svetovalcem
- * 1 s pred prevzemom. PRIVZETO IZKLOPLJENO: podatki klica bi sicer sli Googlu tudi za klice, ki jih dvigne lastnik sam ali jih zavrne.
+ * Stikalo »Hitrejsi odziv« (lastnik 13. 12. 2026: »1 s lahko ostane«): ob zvonjenju odpre sejo z oblacnim svetovalcem 1 s pred prevzemom.
+ * PRIVZETO VKLOPLJENO (odlocitev lastnika); izklop pomeni, da se Gemini odpre sele ob prevzemu in podatki klica ostanejo doma do takrat.
  */
 object PredgretjeSeje {
     private const val PREFS = "lina_zvok"
     private const val KLJUC = "predgretje_seje"
-    fun vklopljeno(c: Context): Boolean = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KLJUC, false)
+    fun vklopljeno(c: Context): Boolean = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KLJUC, true)
     fun nastavi(c: Context, vklop: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KLJUC, vklop).apply()
 }
 
