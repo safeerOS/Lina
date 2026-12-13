@@ -291,4 +291,16 @@ describe("mapa naloge", () => {
       assert.deepEqual(klici, []);
     });
   });
+
+  it("D2: zapis zastarelega stanja projekta ga ne naredi neberljivega (verzija ne pade)", async () => {
+    await zMapama(async (podatki, delo) => {
+      const p = await odpriProjekt(podatki, "Naredi a.txt", { delovnaMapa: delo, potrdiTakoj: true });
+      const staro = (await preberiProjekt(podatki, p.id))!;
+      await zapisiProjekt(podatki, staro);
+      await zapisiProjekt(podatki, staro);
+      const zastarel = await zapisiProjekt(podatki, staro); // isti izhodiscni zapis tretjic
+      assert.ok(zastarel.verzija > staro.verzija + 2, `verzija ${zastarel.verzija}`);
+      assert.ok(await preberiProjekt(podatki, p.id), "projekt je se berljiv");
+    });
+  });
 });

@@ -68,9 +68,10 @@ function novIdDokaza(): string {
 
 export async function zapisiProjekt(root: string, p: Projekt): Promise<Projekt> {
   const dir = resolveDataDir(root);
+  // D2: verzija nikoli ne pade pod ze zapisano (zastarel klicatelj ne naredi projekta »vrnjen nazaj« in neberljiv)
   const naslednji: Projekt = {
     ...p,
-    verzija: p.verzija + 1,
+    verzija: Math.max(p.verzija, zadnjeVerzije.get(`${dir}|${p.id}`) ?? 0) + 1,
     posodobljeno: new Date().toISOString(),
   };
   const podpis = await podpisStanja(dir, naslednji, "projekt");
