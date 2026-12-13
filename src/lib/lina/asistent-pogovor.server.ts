@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { OsnutekPretoka } from "./osnutek-pretoka.ts";
 import { createHash } from "node:crypto";
 import { requireOwner } from "./auth.server.ts";
 import { predlogLokalnihZaZasebno } from "./lokalni-mozgani.ts";
@@ -949,7 +950,18 @@ const vrstaPogovora = new Map<string, Promise<unknown>>();
  */
 class PrekinjenoLastnik extends Error {}
 const prekinitve = new Map<string, AbortController>();
-const prekinitevALS = new AsyncLocalStorage<AbortSignal>();
+type StanjeKlica = { signal: AbortSignal; osnutek: OsnutekPretoka; root: string };
+const prekinitevALS = new AsyncLocalStorage<StanjeKlica>();
+/** F2 pretakanje: zadnji varen osnutek odgovora v nastajanju (po korenu). Ni izid: po koncu ga zamenja koncni odgovor. */
+const osnutki = new Map<string, string>();
+export function osnutekOdgovora(root: string): string {
+  return osnutki.get(root) ?? "";
+}
+export async function osnutekZaLastnika(token: string | null, dir?: string): Promise<string> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  return osnutekOdgovora(root);
+}
 export const BESEDILO_USTAVLJENO = { sl: "Ustavljeno na tvojo zahtevo; odgovor ni dokončan.", en: "Stopped at your request; the answer is not finished." };
 export async function ustaviPogovor(token: string | null, dir?: string): Promise<boolean> {
   const root = resolveDataDir(dir);
@@ -964,7 +976,8 @@ async function zPrekinitvijo(args: Parameters<typeof asistentPogovorNotranji>): 
   const c = new AbortController();
   prekinitve.set(root, c);
   try {
-    return await prekinitevALS.run(c.signal, () => asistentPogovorNotranji(...args));
+    const osnutek = new OsnutekPretoka();
+    return await prekinitevALS.run({ signal: c.signal, osnutek, root }, () => asistentPogovorNotranji(...args));
   } catch (e) {
     if (!(e instanceof PrekinjenoLastnik)) throw e;
     const en = (await razresiJezikUporabnika(root).catch(() => "sl")) === "en";
@@ -972,6 +985,7 @@ async function zPrekinitvijo(args: Parameters<typeof asistentPogovorNotranji>): 
     const zgodovina = await dodajVPogovor(root, [{ vloga: "lina", besedilo: sporocilo, cas: new Date().toISOString() }]);
     return { ok: true, sporocilo, zgodovina };
   } finally {
+    osnutki.delete(root); // osnutek nikoli ne ostane kot odgovor: ne ob koncu, napaki ali prekinitvi
     if (prekinitve.get(root) === c) prekinitve.delete(root);
   }
 }
@@ -1346,9 +1360,13 @@ async function asistentPogovorNotranji(
     // naloga 69 (N54-4): mocan model (razmisljanje) dobi daljsi rok; maxTokens 4096 prepreci rezanje sredi stavka pri razmisljajocih modelih
     const cilj = podatekVOknu ? brezBrezplacnih(b) : b;
     const rok = rokPogovora(b.provider, b.model);
-    const signalLastnika = prekinitevALS.getStore();
+    const stanjeKlica = prekinitevALS.getStore();
+    const signalLastnika = stanjeKlica?.signal;
     if (signalLastnika?.aborted) throw new PrekinjenoLastnik();
-    const r = await callProvider({ ...cilj, ...(signalLastnika ? { signal: signalLastnika } : {}), text: vhod.text, system: sistemGlavni, maxTokens: 4096, najvecZnakov: 12_000, najvecVhoda: okno, vsebinaKlica: false, timeoutMs: b.provider === "omniroute" ? 12_000 : rok, zgornjiRokMs: rok });
+    // F2: pretakanje samo na glavni klic; nov klic (npr. nadomestni model) zacne nov osnutek
+    const naDelec = stanjeKlica ? (d: string) => { osnutki.set(stanjeKlica.root, stanjeKlica.osnutek.dodaj(d)); } : undefined;
+    if (stanjeKlica) { stanjeKlica.osnutek = new OsnutekPretoka([cilj.key]); osnutki.delete(stanjeKlica.root); }
+    const r = await callProvider({ ...cilj, ...(signalLastnika ? { signal: signalLastnika } : {}), ...(naDelec ? { naDelec } : {}), text: vhod.text, system: sistemGlavni, maxTokens: 4096, najvecZnakov: 12_000, najvecVhoda: okno, vsebinaKlica: false, timeoutMs: b.provider === "omniroute" ? 12_000 : rok, zgornjiRokMs: rok });
     if (signalLastnika?.aborted) throw new PrekinjenoLastnik();
     // pregled 7: samo odrez zaradi dolzine se nadaljuje; filter vsebine bi drugi placan klic sprozil znova
     if (r.ok && r.odrezano && !r.filtrirano) {

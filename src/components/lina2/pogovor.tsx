@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Ustavljeno, zUstavitvijo } from "../../lib/lina/ustavi-cakanje.ts";
 import { en, jezikVmesnika, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
-import { asistentFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
+import { asistentFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
 import { PRIVZETE_NASTAVITVE_OBVESTIL, odlociObvestilo } from "@/lib/lina/obvestila-odlocitev.ts";
 import { pregledDneva, razberiCas, uraBesedilo, type ZapisKoledar } from "@/lib/lina/koledar.ts";
@@ -178,6 +178,16 @@ export function AsistentPanel({
   const [besedilo, setBesedilo] = useState("");
   const [caka, setCaka] = useState(false);
   cakaRef.current = caka;
+  // F2 pretakanje: med cakanjem kratko povprasevanje po osnutku (strezniku ze filtriran; ni odgovor). Ob koncu, napaki ali prekinitvi izgine.
+  const [osnutek, setOsnutek] = useState("");
+  useEffect(() => {
+    if (!caka) { setOsnutek(""); return; }
+    let zivo = true;
+    const casovnik = setInterval(() => {
+      void osnutekOdgovoraFn().then((o) => { if (zivo) setOsnutek(o.besedilo); }).catch(() => undefined);
+    }, 500);
+    return () => { zivo = false; clearInterval(casovnik); setOsnutek(""); };
+  }, [caka]);
   const [napaka, setNapaka] = useState("");
   // naloga 49: enkratna ponudba sibkejsega modela za zadnje sporocilo (id iz odgovora streznika; nikoli v zgodovini)
   const [sibkejsi, setSibkejsi] = useState<{ id: string; model: string; besedilo: string } | null>(null);
@@ -679,6 +689,14 @@ export function AsistentPanel({
         <div className="lina-odgovor-telo">
           {vprasanje ? <p className="lina-odgovor-vprasanje">{vprasanje.besedilo}</p> : null}
           {zadnje?.vloga === "lina" ? <p className="lina-odgovor-besedilo">{zadnje.besedilo}</p> : null}
+          {caka && osnutek ? (
+            <div className="flex items-start gap-3 w-full opacity-70" aria-live="off" data-osnutek="true">
+              <div className="flex-1 min-w-0 text-[var(--color-ink)] text-[16px] leading-[1.65] break-words whitespace-pre-wrap italic">
+                {osnutek}
+                <span className="block not-italic text-xs text-[var(--color-moss)] mt-1">{t("pogovorOsnutek")}</span>
+              </div>
+            </div>
+          ) : null}
           {caka ? <p className="lina-odgovor-stanje">{t("pogovorPremislja")}{" "}<button type="button" className="lina-gumb-majhen" onClick={ustavi}>{t("pogovorUstavi")}</button></p> : null}
           {poslusam ? <p className="lina-odgovor-stanje">{t("mikPoslusam")}</p> : null}
           {stanje === "prepisujem" ? <p className="lina-odgovor-stanje">{t("mikPrepisujem")}</p> : null}

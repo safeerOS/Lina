@@ -1178,6 +1178,14 @@ export const pripraviPonovitevFn = createServerFn({ method: "POST" })
     return pripraviPonovitev(await sessionToken(), undefined, typeof data?.besedilo === "string" ? data.besedilo : undefined);
   });
 
+/** F2 pretakanje: varen osnutek odgovora v nastajanju (kratko povprasevanje med cakanjem). */
+export const osnutekOdgovoraFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { osnutekZaLastnika } = await import("./asistent-pogovor.server.ts");
+  return { besedilo: await osnutekZaLastnika(await sessionToken()) };
+});
+
 /** F2: gumb »Ustavi« prekine tudi klic modela na strezniku (ne le cakanja v brskalniku). */
 export const ustaviPogovorFn = createServerFn({ method: "POST" }).handler(async () => {
   noStore();

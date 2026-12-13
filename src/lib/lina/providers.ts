@@ -105,6 +105,8 @@ export type ProviderCall = {
   zgornjiRokMs?: number;
   /** Prekinitev od zunaj (npr. spekulativni klic, ki ni vec potreben). */
   signal?: AbortSignal;
+  /** Pretakanje (samo pogovor z asistentko, vsebinaKlica false; Gemini in lasten streznik): vsak delec besedila sproti. Izid klica je enak kot brez pretakanja. */
+  naDelec?: (delec: string) => void;
   /** Zvok za prepis govora (samo Gemini in Vertex): base64 brez predpone. */
   audio?: { mime: string; data: string };
   /** Neobvezen prehod OmniRoute (privzeto izklopljen). Kljuc prehoda je locen od kljuca ponudnika. */
@@ -137,6 +139,93 @@ const NAJVEC_ZNAKOV = 16_000;
 export const NAJVEC_BAJTOV_ODGOVORA = 2 * 1024 * 1024;
 
 /** Telo odgovora kot besedilo, najvec `meja` bajtov; vecje telo prekine branje in vrze napako. */
+/**
+ * Pretocno branje toka SSE (vrstice »data: {json}«). Vsak veljaven dogodek gre v [naDogodek]; velikost je omejena kot pri besediloZMejo.
+ * Napaka sredi toka se vrze naprej (klicatelj jo obravnava kot neuspel klic).
+ */
+/** Ponudnik/streznik ni nujno odgovoril s tokom (npr. star streznik ignorira stream): tedaj se telo bere kot navaden JSON. */
+export function jeTokSse(odg: Response): boolean {
+  return (odg.headers?.get("content-type") ?? "").toLowerCase().includes("text/event-stream");
+}
+
+export async function preberiTokSse(odg: Response, meja: number, naDogodek: (dogodek: Record<string, unknown>) => void): Promise<void> {
+  if (!odg.body) throw new Error("Ponudnik ni vrnil toka.");
+  const bralnik = odg.body.getReader();
+  const dekoder = new TextDecoder();
+  let skupaj = 0;
+  let rep = "";
+  const vrstica = (v: string) => {
+    const t = v.trim();
+    if (!t.startsWith("data:")) return;
+    const podatek = t.slice(5).trim();
+    if (!podatek || podatek === "[DONE]") return;
+    let j: unknown;
+    try { j = JSON.parse(podatek); } catch { return; }
+    if (j && typeof j === "object" && !Array.isArray(j)) naDogodek(j as Record<string, unknown>);
+  };
+  try {
+    for (;;) {
+      const { done, value } = await bralnik.read();
+      if (done) break;
+      skupaj += value.byteLength;
+      if (skupaj > meja) throw new Error("Odgovor ponudnika je prevelik.");
+      rep += dekoder.decode(value, { stream: true });
+      const deli = rep.split("\n");
+      rep = deli.pop() ?? "";
+      for (const d of deli) vrstica(d);
+    }
+    rep += dekoder.decode();
+    if (rep) vrstica(rep);
+  } catch (e) {
+    await bralnik.cancel().catch(() => undefined);
+    throw e;
+  }
+}
+
+/** Gemini: dogodki toka -> isti JSON kot nepretocni odgovor (dela besedila se zlepijo, zadnji finishReason in usageMetadata). */
+export async function geminiIzToka(odg: Response, naDelec: (d: string) => void): Promise<string> {
+  const deli: Array<Record<string, unknown>> = [];
+  let finishReason: unknown;
+  let usage: unknown;
+  let povratnaInfo: unknown;
+  await preberiTokSse(odg, NAJVEC_BAJTOV_ODGOVORA, (e) => {
+    if (e.error != null) throw new Error("Ponudnik je med tokom vrnil napako.");
+    if (e.usageMetadata != null) usage = e.usageMetadata;
+    if (e.promptFeedback != null) povratnaInfo = e.promptFeedback;
+    const c0 = Array.isArray(e.candidates) ? (e.candidates[0] as Record<string, unknown> | undefined) : undefined;
+    if (!c0) return;
+    if (c0.finishReason != null) finishReason = c0.finishReason;
+    const vsebina = c0.content as { parts?: unknown } | undefined;
+    for (const d of Array.isArray(vsebina?.parts) ? (vsebina!.parts as Array<Record<string, unknown>>) : []) {
+      const zadnji = deli.at(-1);
+      if (typeof d.text === "string" && zadnji && typeof zadnji.text === "string" && Boolean(zadnji.thought) === Boolean(d.thought)) zadnji.text += d.text;
+      else deli.push({ ...d });
+      if (typeof d.text === "string" && d.thought !== true && d.text) naDelec(d.text);
+    }
+  });
+  return JSON.stringify({ candidates: [{ content: { role: "model", parts: deli }, ...(finishReason != null ? { finishReason } : {}) }], ...(usage != null ? { usageMetadata: usage } : {}), ...(povratnaInfo != null ? { promptFeedback: povratnaInfo } : {}) });
+}
+
+/** Lasten streznik (OpenAI zdruzljiv): dogodki toka -> isti JSON kot nepretocni odgovor. */
+export async function lastniIzToka(odg: Response, naDelec: (d: string) => void): Promise<string> {
+  let vsebina = "";
+  let razmislek = "";
+  let konec: unknown;
+  let usage: unknown;
+  await preberiTokSse(odg, NAJVEC_BAJTOV_ODGOVORA, (e) => {
+    if (e.error != null) throw new Error("Streznik je med tokom vrnil napako.");
+    if (e.usage != null) usage = e.usage;
+    const c0 = Array.isArray(e.choices) ? (e.choices[0] as Record<string, unknown> | undefined) : undefined;
+    if (!c0) return;
+    if (c0.finish_reason != null) konec = c0.finish_reason;
+    const d = c0.delta as { content?: unknown; reasoning_content?: unknown; reasoning?: unknown } | undefined;
+    if (typeof d?.content === "string" && d.content) { vsebina += d.content; naDelec(d.content); }
+    const r = typeof d?.reasoning_content === "string" ? d.reasoning_content : typeof d?.reasoning === "string" ? d.reasoning : "";
+    if (r) razmislek += r;
+  });
+  return JSON.stringify({ choices: [{ message: { role: "assistant", content: vsebina, ...(razmislek ? { reasoning_content: razmislek } : {}) }, ...(konec != null ? { finish_reason: konec } : {}) }], ...(usage != null ? { usage } : {}) });
+}
+
 export async function besediloZMejo(odg: Response, meja: number): Promise<string> {
   const dolzina = Number(odg.headers?.get("content-length") ?? NaN);
   if (Number.isFinite(dolzina) && dolzina > meja) {
@@ -844,10 +933,13 @@ async function callLastni(input: ProviderCall): Promise<RezultatPonudnika> {
     });
     const niZagnan = await zagotoviLokalneVRoku(naslov.naslov, input.timeoutMs ?? PROVIDER_TIMEOUT_MS);
     if (niZagnan) return { ok: false, sporocilo: niZagnan };
+    // pretakanje: isto telo z stream:true; izid (besedilo, konec, poraba) se sestavi nazaj v navaden odgovor
+    const pretok = input.naDelec !== undefined && input.vsebinaKlica === false;
+    const initKlica = pretok && typeof init.body === "string" ? { ...init, body: JSON.stringify({ ...(JSON.parse(init.body) as Record<string, unknown>), stream: true }) } : init;
     // naloga 69: izrecno daljsi rok velja tudi za lasten streznik
-    const response = await lastniFetch(url, input.signal ? { ...init, signal: input.signal } : init, input.timeoutMs, Math.max(PROVIDER_TIMEOUT_MS, input.zgornjiRokMs ?? 0));
+    const response = await lastniFetch(url, input.signal ? { ...initKlica, signal: input.signal } : initKlica, input.timeoutMs, Math.max(PROVIDER_TIMEOUT_MS, input.zgornjiRokMs ?? 0));
     if (response.status >= 300 && response.status < 400) return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
-    const raw = await besediloZMejo(response, NAJVEC_BAJTOV_ODGOVORA);
+    const raw = pretok && response.ok && jeTokSse(response) ? await lastniIzToka(response, input.naDelec!) : await besediloZMejo(response, NAJVEC_BAJTOV_ODGOVORA);
     if (!response.ok) return { ok: false, sporocilo: hideSecret(`Strežnik je zavrnil klic (${response.status}).`, secret) };
     const izid = lastniOdgovor(raw);
     if (!izid.ok) return { ok: false, sporocilo: hideSecret(izid.sporocilo, secret) };
@@ -1027,7 +1119,11 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
     if (input.provider === "vertex") {
       secret = await vertexAccessToken();
     }
-    const { url, init } = providerRequest(input.provider === "vertex" ? { ...input, key: secret } : input);
+    const zahtevek = providerRequest(input.provider === "vertex" ? { ...input, key: secret } : input);
+    const init = zahtevek.init;
+    // pretakanje samo za pogovor z asistentko (brez vsebine klicev, brez priponk) pri Gemini
+    const pretok = input.naDelec !== undefined && input.provider === "gemini" && input.vsebinaKlica === false && !input.priponke?.length && !input.audio;
+    const url = pretok ? `${zahtevek.url.replace(":generateContent", ":streamGenerateContent")}${zahtevek.url.includes("?") ? "&" : "?"}alt=sse` : zahtevek.url;
     // naloga 69 (N54-4): klicatelj sme izrecno dovoliti daljsi rok (mocan model v pogovoru), najvec kot pri priponkah
     const zgornjaMeja = input.priponke?.length ? PROVIDER_TIMEOUT_PRIPONKE_MS : (input.provider === "omniroute" ? 60_000 : Math.min(PROVIDER_TIMEOUT_PRIPONKE_MS, Math.max(PROVIDER_TIMEOUT_MS, input.zgornjiRokMs ?? 0)));
     const timeoutMs = input.timeoutMs ?? (input.provider === "omniroute" ? 45_000 : undefined);
@@ -1036,7 +1132,7 @@ async function callProviderNeposredno(vhod: ProviderCall): Promise<RezultatPonud
     if (response.status >= 300 && response.status < 400) {
       return { ok: false, sporocilo: "Preusmeritev ni dovoljena." };
     }
-    const raw = await besediloZMejo(response, NAJVEC_BAJTOV_ODGOVORA);
+    const raw = pretok && response.ok && jeTokSse(response) ? await geminiIzToka(response, input.naDelec!) : await besediloZMejo(response, NAJVEC_BAJTOV_ODGOVORA);
     if (!response.ok) {
       const vzrok = vzrokNapake(response.status, raw) ?? (nepodprtoZaModel(response.status, raw) ? "nepodprto" : null);
       const model = cleanModel(input.model, input.provider);
