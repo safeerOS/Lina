@@ -10,7 +10,7 @@
  * - Nadomestek velja za ta klic: nic se ne shrani (ne zamenja modela, kljuca ali ponudnika za klice).
  */
 import { requireOwner } from "./auth.server.ts";
-import { ALIAS_LOKALNIH, idKandidata, jePrehodnaNapaka, jeStopnja, oceniModel, opisPrehodne, razvrstiZahtevnost, STOPNJE, vrstniRed, type OpisNaloge, type Stopnja } from "./izbira-mozganov.ts";
+import { idKandidata, jePrehodnaNapaka, jeStopnja, oceniModel, opisPrehodne, razvrstiZahtevnost, STOPNJE, vrstniRed, type OpisNaloge, type Stopnja } from "./izbira-mozganov.ts";
 import { kandidatiAsistentke, pogovorBrain } from "./keys.server.ts";
 import { rezervniKljuci } from "./kljuci-mozganov.server.ts";
 import { posnetekPorabe } from "./poraba-modelov.ts";
@@ -55,8 +55,8 @@ export async function urejenaVeriga(dir?: string): Promise<string[]> {
   return (await nastavitveIzbire(dir)).veriga ?? [];
 }
 
-/** Lokalni model (llama.cpp prek 127.0.0.1): ponudnik »custom« z aliasom lina-lokalni. */
-export const jeLokalniMozgan = (k: { provider: string; model: string }): boolean => k.provider === "custom" && k.model === ALIAS_LOKALNIH;
+/** Lokalni model = lasten streznik (ponudnik »custom«: Linin llama.cpp z aliasom lina-lokalni ali lastnikov OpenAI-zdruzljiv streznik; naslov mora biti domace omrezje, naprava potrjena - to preverja zavrnitevZaKlic ob klicu). */
+export const jeLokalniMozgan = (k: { provider: string; model?: string }): boolean => k.provider === "custom";
 
 async function vsiKandidati(root: string, o: { dovoljeni?: ReadonlySet<string>; zaupno?: boolean; zasebno?: boolean }): Promise<Mozgani[] | null> {
   // NALOGA-77: moc lokalnih mozganov iz meritve tudi po ponovnem zagonu Line (ne sele ob odprtih Nastavitvah)
@@ -80,16 +80,16 @@ async function vsiKandidati(root: string, o: { dovoljeni?: ReadonlySet<string>; 
 export async function nacrtMozganov(dir: string | undefined, opis: OpisNaloge, o: { dovoljeni?: ReadonlySet<string>; zaupno?: boolean; zasebno?: boolean } = {}): Promise<NacrtMozganov | null> {
   const root = resolveDataDir(dir);
   const n = await nastavitveIzbire(root);
-  if (!n.samodejno) return null;
-  // S7: pravilo »zasebno -> lokalno« velja samo, ce ga je lastnik vklopil (nastavitev zasebnoLokalno; privzeto izklopljeno)
+  // S7: pravilo »zasebno -> lokalno« velja samo, ce ga je lastnik vklopil (nastavitev zasebnoLokalno; privzeto izklopljeno); velja TUDI ob izklopljeni samodejni izbiri
   const zasebno = o.zasebno === true && n.zasebnoLokalno === true;
+  if (!n.samodejno && !zasebno) return null;
   const vsi = await vsiKandidati(root, { ...o, zasebno });
   // zasebno brez lokalnega modela: NI padca na dosedanjo (oblacno) pot; prazen vrstni red = klicatelj mora lastniku pošteno povedati
   if (zasebno && !vsi?.length) return { ...razvrstiZahtevnost(opis), razlog: "zasebno: ni lokalnega modela", red: [], zasebno: true };
   if (!vsi?.length) return null;
   // A8: en sam kandidat velja samo, ko izbranega modela za pogovor ni (sicer »ni asistentke«); z izbranim ostane dosedanja pot
   // z rezervnimi potmi (veriga, OmniRoute, slovenska rezerva), ki jih nacrt izkljuci
-  if (vsi.length < 2 && (await pogovorBrain(root).catch(() => null))) return null;
+  if (!zasebno && vsi.length < 2 && (await pogovorBrain(root).catch(() => null))) return null;
   const r = razvrstiZahtevnost(opis);
   return { ...r, red: vrstniRed(r.stopnja, vsi, n.prvi[r.stopnja]), ...(zasebno ? { zasebno: true as const } : {}) };
 }

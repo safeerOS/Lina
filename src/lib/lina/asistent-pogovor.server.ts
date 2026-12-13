@@ -1155,12 +1155,15 @@ async function asistentPogovorNotranji(
   // NALOGA-42: samodejna izbira po zahtevnosti (samo lastnikovo besedilo). null = izbrani model za pogovor ali isti kot za klice.
   // slepi pregled 42 (2): s podatkom tretjih v oknu nikoli brezplacni model (ta se lahko uci na poslanem); koda z GitHuba je podatek tretjih
   let nacrt: Awaited<ReturnType<typeof nacrtMozganov>> = null;
+  const zasebniPodatek = dokumenti.length > 0 || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek);
   try {
     nacrt = await nacrtMozganov(root, { besedilo: novo }, { zaupno: povezave.length > 0 || dokumenti.length > 0 || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek), zasebno: dokumenti.length > 0 || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek) });
   } catch (napaka: unknown) {
     // napaka pri izbiri ne ustavi pogovora: velja izbrani model za pogovor ali isti kot za klice
     zapisiNapako("izbira_mozganov_ni_uspela", napaka);
     nacrt = null;
+    // S7: ob vklopljenem pravilu napaka nacrta NE sme tiho pustiti zasebnih podatkov na oblacni poti (fail closed)
+    if (zasebniPodatek && (await nastavitveIzbire(root).then((n) => n.zasebnoLokalno === true, () => true))) return { ok: false, sporocilo: SPOROCILO_ZASEBNO_BREZ_LOKALNEGA, zgodovina };
   }
   if (vsiliKandidat !== undefined) {
     // kandidat mora biti v nacrtu ZDAJ (isti filter zaupnosti: s podatkom tretjih nikoli brezplacni); samo ta, brez nadomestkov
@@ -1592,7 +1595,8 @@ async function pogovorSPriponkami(
   // kot glavna pot: brez izbranega modela prvi kandidat nacrta; priponka/GitHub je podatek tretjih - nikoli brezplacni model
   // A8: klic s pravimi priponkami nacrta ne poda - izracuna se tukaj (zaupno: priponka je podatek tretjih), sele ko izbranega modela ni
   // S7: priponka je zasebni podatek; ob vklopljenem pravilu samo lokalni model, sicer posten odgovor brez klica v oblak
-  const zasebniNacrt = await nacrtMozganov(root, { besedilo }, { zaupno: true, zasebno: true }).catch(() => null);
+  const zasebniNacrt = await nacrtMozganov(root, { besedilo }, { zaupno: true, zasebno: true }).catch(async () =>
+    (await nastavitveIzbire(root).then((n) => n.zasebnoLokalno === true, () => true)) ? ({ zasebno: true, red: [] } as unknown as NacrtMozganov) : null);
   if (zasebniNacrt?.zasebno && zasebniNacrt.red.length === 0) return { ok: false, sporocilo: SPOROCILO_ZASEBNO_BREZ_LOKALNEGA, zgodovina };
   const shranjen = zasebniNacrt?.zasebno ? null : await pogovorBrain(root);
   const plan = zasebniNacrt?.zasebno ? zasebniNacrt : nacrt !== undefined || shranjen ? nacrt : await nacrtMozganov(root, { besedilo }, { zaupno: true }).catch(() => null);

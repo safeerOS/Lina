@@ -126,6 +126,7 @@ beforeEach(() => {
   odziv = (z) => ok(z.gostitelj);
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     const u = new URL(String(url instanceof Request ? url.url : url));
+    if (u.hostname === "127.0.0.1") return praviFetch(url, init); // S7: lasten (lokalni) streznik v preizkusu je pravi HTTP
     const glave = new Headers(init?.headers);
     const telo = JSON.parse(String(init?.body ?? "{}")) as { model?: string };
     const model = telo.model ?? decodeURIComponent(u.pathname.split("/models/")[1]?.split(":")[0] ?? "");
@@ -247,6 +248,34 @@ describe("ena pot: povezava GitHub in izbira po zahtevnosti (29. 11. 2026)", () 
     assert.equal(z.ok, false);
     assert.match(z.sporocilo, /lokalnega modela/);
     assert.equal(zahtevki.length, 0, `v oblak je sel klic: ${JSON.stringify(zahtevki)}`);
+  });
+
+  it("S7: lasten streznik (custom + poljuben model) ob samodejni izbiri IZKLOPLJENI in izbranem oblacnem modelu: zasebno gre lokalno, 0 oblacnih klicev", async () => {
+    // @ts-expect-error skripta .mjs brez tipov
+    const { zazeniLazniStreznik } = await import("../../../scripts/lazni-openai-streznik.mjs");
+    const { nastaviIzbiroMozganov } = await import("./izbira-mozganov.server.ts");
+    const { shraniLastniStreznik } = await import("./keys.server.ts");
+    const { potrdiMojoNapravo } = await import("./moje-naprave.server.ts");
+    const { dir, token } = await pripravi();
+    const lokalni = await zazeniLazniStreznik({ scenarij: [{ besedilo: "Lokalni odgovor." }] });
+    try {
+      const naslov = `http://127.0.0.1:${lokalni.vrata}/v1`;
+      await shraniLastniStreznik({ naslov, model: "qwen" }, token, dir);
+      await potrdiMojoNapravo(naslov, token, dir);
+      await nastaviIzbiroMozganov({ samodejno: false, zasebnoLokalno: true }, token, dir);
+      const priponka = { ime: "racun.txt", vrsta: "text/plain", podatki: Buffer.from("Racun 123, znesek 45 EUR.").toString("base64") };
+      zahtevki = [];
+      const r = await asistentPogovor("Povzemi racun", token, dir, [priponka]);
+      assert.equal(r.ok, true, r.sporocilo);
+      assert.equal(zahtevki.length, 0, `oblacni klic: ${JSON.stringify(zahtevki)}`);
+      assert.ok(lokalni.zahtevki.length >= 1, "klic ni dosegel lokalnega streznika");
+      // dokument ze v oknu pogovora (ne sveza priponka): navadno sporocilo je spet zasebno
+      lokalni.zahtevki.length = 0;
+      zahtevki = [];
+      const r2 = await asistentPogovor("Kaj je bil znesek?", token, dir);
+      assert.equal(zahtevki.length, 0, `oblacni klic ob dokumentu v oknu: ${JSON.stringify(zahtevki)}`);
+      assert.ok(r2.ok === false || lokalni.zahtevki.length >= 1, "ne oblak ne lokalni");
+    } finally { await lokalni.ustavi(); }
   });
 
   it("F4: ponovljen ID sporocila ne obdela sporocila dvakrat (isti odgovor, en zapis lastnika)", async () => {
