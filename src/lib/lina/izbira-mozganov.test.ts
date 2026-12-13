@@ -229,6 +229,24 @@ describe("ena pot: povezava GitHub in izbira po zahtevnosti (29. 11. 2026)", () 
     assert.equal(zahtevki.some((z) => /:free$/.test(z.model)), false, JSON.stringify(zahtevki));
   });
 
+  it("B6: dve hkratni sporocili istega korena se obdelata zaporedno (brez prepletanja)", async () => {
+    const { dir, token } = await pripravi();
+    const dogodki: string[] = [];
+    const praviFetchB6 = globalThis.fetch;
+    let aktivni = 0, najvec = 0;
+    globalThis.fetch = (async (...a: Parameters<typeof fetch>) => {
+      aktivni++; najvec = Math.max(najvec, aktivni); dogodki.push("zacetek");
+      await new Promise((r) => setTimeout(r, 40));
+      try { return await praviFetchB6(...a); } finally { aktivni--; dogodki.push("konec"); }
+    }) as typeof fetch;
+    try {
+      const [a, b] = await Promise.all([asistentPogovor("Zivjo prvi", token, dir), asistentPogovor("Zivjo drugi", token, dir)]);
+      assert.equal(a.ok, true, a.sporocilo);
+      assert.equal(b.ok, true, b.sporocilo);
+      assert.equal(najvec, 1, `klici modela so se prepletali: ${dogodki.join(",")}`);
+    } finally { globalThis.fetch = praviFetchB6; }
+  });
+
   it("F6: dolga zahteva ob priponki ni odrezana pri 2000 znakih; nad mejo pove, da je skrajsana", async () => {
     const { dir, token } = await pripravi();
     const priponka = { ime: "zapisek.txt", vrsta: "text/plain", podatki: Buffer.from("Dobava je v torek.").toString("base64") };

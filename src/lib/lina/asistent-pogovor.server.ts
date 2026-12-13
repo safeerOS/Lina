@@ -904,7 +904,19 @@ const NAJVEC_PONUDB = 20;
 const ponudbeSibkejsega = new Map<string, { root: string; besedilo: string; kandidat: string; potece: number }>();
 export type PonudbaSibkejsega = { id: string; model: string };
 
-export async function asistentPogovor(
+/** B6: sporočila istega korena se obdelajo po vrsti (telefon + računalnik hkrati ne zaženeta dveh nalog in ne potrdita istega predloga dvakrat). */
+const vrstaPogovora = new Map<string, Promise<unknown>>();
+export function asistentPogovor(...args: Parameters<typeof asistentPogovorNotranji>): ReturnType<typeof asistentPogovorNotranji> {
+  const root = resolveDataDir(args[2]);
+  const prejsnji = vrstaPogovora.get(root) ?? Promise.resolve();
+  const moj = prejsnji.catch(() => undefined).then(() => asistentPogovorNotranji(...args));
+  const rep = moj.catch(() => undefined);
+  vrstaPogovora.set(root, rep);
+  void rep.then(() => { if (vrstaPogovora.get(root) === rep) vrstaPogovora.delete(root); });
+  return moj;
+}
+
+async function asistentPogovorNotranji(
   besedilo: string,
   token: string | null,
   dir?: string,

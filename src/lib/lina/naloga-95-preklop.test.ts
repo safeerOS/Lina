@@ -508,7 +508,7 @@ describe("dolg vnos v pogovoru", () => {
 
   it("izbor zgodovine za varnostno odlocitev in vhod modela uporablja isto okno (v asistentPogovor ni vec klica s privzetim oknom)", () => {
     const vir = readFileSync(new URL("./asistent-pogovor.server.ts", import.meta.url), "utf8");
-    const telo = vir.slice(vir.indexOf("export async function asistentPogovor("), vir.indexOf("export async function asistentPogovorSibkejsi("));
+    const telo = vir.slice(vir.indexOf("async function asistentPogovorNotranji("), vir.indexOf("export async function asistentPogovorSibkejsi("));
     assert.ok(telo.includes("zgodovinaVMeji(zgodovina, celo, okno)"));
     assert.equal(/zgodovinaVMeji\(zgodovina, novo/.test(telo), false);
   });
