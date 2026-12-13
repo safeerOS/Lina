@@ -229,6 +229,18 @@ describe("ena pot: povezava GitHub in izbira po zahtevnosti (29. 11. 2026)", () 
     assert.equal(zahtevki.some((z) => /:free$/.test(z.model)), false, JSON.stringify(zahtevki));
   });
 
+  it("F4: ponovljen ID sporocila ne obdela sporocila dvakrat (isti odgovor, en zapis lastnika)", async () => {
+    const { asistentPogovorZId } = await import("./asistent-pogovor.server.ts");
+    const { dir, token } = await pripravi();
+    const a = await asistentPogovorZId("sporocilo-0001", "Zivjo ponovitev", token, dir);
+    const b = await asistentPogovorZId("sporocilo-0001", "Zivjo ponovitev", token, dir);
+    assert.equal(a.ok, true, a.sporocilo);
+    assert.deepEqual(b.zgodovina, a.zgodovina);
+    assert.equal(b.zgodovina.filter((x) => x.vloga === "lastnik" && x.besedilo.includes("ponovitev")).length, 1);
+    const c = await asistentPogovorZId("sporocilo-0002", "Zivjo ponovitev", token, dir);
+    assert.equal(c.zgodovina.filter((x) => x.vloga === "lastnik" && x.besedilo.includes("ponovitev")).length, 2, "nov ID se obdela");
+  });
+
   it("B6: dve hkratni sporocili istega korena se obdelata zaporedno (brez prepletanja)", async () => {
     const { dir, token } = await pripravi();
     const dogodki: string[] = [];

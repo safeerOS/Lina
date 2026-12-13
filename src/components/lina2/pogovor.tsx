@@ -378,7 +378,8 @@ export function AsistentPanel({
       const podatki = zPriponkami.length
         ? await Promise.all(zPriponkami.map(async (p) => ({ ime: p.datoteka.name, mime: p.datoteka.type, podatki: await kodiraj(p.datoteka) })))
         : undefined;
-      const izid = await asistentFn({ data: podatki ? { besedilo: novo, priponke: podatki } : { besedilo: novo } });
+      const idSporocila = crypto.randomUUID().replace(/-/g, "");
+      const izid = await asistentFn({ data: podatki ? { besedilo: novo, idSporocila, priponke: podatki } : { besedilo: novo, idSporocila } });
       if (!ziv.current) return;
       setSporocila(izid.zgodovina);
       if (!izid.ok) {

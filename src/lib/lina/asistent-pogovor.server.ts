@@ -916,6 +916,25 @@ export function asistentPogovor(...args: Parameters<typeof asistentPogovorNotran
   return moj;
 }
 
+/**
+ * F4: idempotenca po ID sporocila odjemalca. Ponovljen ID (ponovno posiljanje po napaki omrezja, dvojni klik) dobi ISTI odgovor,
+ * sporocilo se ne obdela dvakrat (ni dveh nalog, ni dvojnega zapisa). ID velja 10 minut.
+ */
+const OBDOBJE_ID_MS = 10 * 60_000;
+const obdelaniId = new Map<string, { cas: number; izid: ReturnType<typeof asistentPogovorNotranji> }>();
+export function asistentPogovorZId(idSporocila: unknown, ...args: Parameters<typeof asistentPogovorNotranji>): ReturnType<typeof asistentPogovorNotranji> {
+  if (typeof idSporocila !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(idSporocila)) return asistentPogovor(...args);
+  const zdaj = Date.now();
+  for (const [k, v] of obdelaniId) if (zdaj - v.cas > OBDOBJE_ID_MS) obdelaniId.delete(k);
+  const kljuc = `${resolveDataDir(args[2])}|${idSporocila}`;
+  const ze = obdelaniId.get(kljuc);
+  if (ze) return ze.izid;
+  const izid = asistentPogovor(...args);
+  obdelaniId.set(kljuc, { cas: zdaj, izid });
+  izid.catch(() => obdelaniId.delete(kljuc));
+  return izid;
+}
+
 async function asistentPogovorNotranji(
   besedilo: string,
   token: string | null,

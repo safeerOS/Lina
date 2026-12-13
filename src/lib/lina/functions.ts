@@ -75,7 +75,7 @@ import { prekliciDovoljenje, seznamDovoljenj } from "./dovoljenja-podobne.server
 import { pozabiNastavitveSip, preberiNastavitveSip, shraniNastavitveSip, stanjeRegistracijeSip } from "./sip/sluzba-sip.server.ts";
 import { nastaviPot, pot } from "./pot.server.ts";
 import { llmConfigured } from "./llm.server.ts";
-import { asistentPogovor, asistentPogovorSibkejsi, asistentZgodovina } from "./asistent-pogovor.server.ts";
+import { asistentPogovorSibkejsi, asistentPogovorZId, asistentZgodovina } from "./asistent-pogovor.server.ts";
 import { govorZaBesedilo, prepisiZvok } from "./glas-pogovor.server.ts";
 import { koledarDodaj, koledarIzbrisi, koledarSeznam, koledarSpremeni } from "./koledar.server.ts";
 import { imenikSeznam, imenikShrani, imenikIzbrisi } from "./imenik.server.ts";
@@ -1150,12 +1150,12 @@ export const asistentZgodovinaFn = createServerFn({ method: "GET" }).handler(asy
 });
 
 export const asistentFn = createServerFn({ method: "POST" })
-  .validator((data: { besedilo?: string; priponke?: Array<{ ime: string; mime: string; podatki: string }> }) => data ?? {})
+  .validator((data: { besedilo?: string; idSporocila?: string; priponke?: Array<{ ime: string; mime: string; podatki: string }> }) => data ?? {})
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();
     // Priponke preveri pripraviPriponke (vrsta po vsebini, velikost, ponudnik); tu gre naprej samo seznam.
-    return asistentPogovor(String(data?.besedilo ?? ""), await sessionToken(), undefined, Array.isArray(data?.priponke) ? data.priponke : undefined);
+    return asistentPogovorZId(data?.idSporocila, String(data?.besedilo ?? ""), await sessionToken(), undefined, Array.isArray(data?.priponke) ? data.priponke : undefined);
   });
 
 /** Naloga 49 (tocka 3): nastavitev testnega PC v Nastavitvah (samo lastnik). */
