@@ -209,7 +209,8 @@ describe("naloga 56: e-posta prek n8n", () => {
       }
       return prejFetch(url, init);
     }) as typeof fetch;
-    await asistentPogovor("Preberi prejeto pošto", token, dir);
+    const r = await asistentPogovor("Preberi prejeto pošto", token, dir);
+    assert.match(JSON.stringify(r), /Zasebno pravilo je vklopljeno/, "lastnik izve, zakaj poste ni");
     assert.equal(oblak.filter((b) => b.includes("Termin servisa")).length, 0, "vsebina poste ne gre v oblak");
   });
 

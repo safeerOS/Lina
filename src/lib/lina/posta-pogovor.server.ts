@@ -78,6 +78,12 @@ function opis(r: RazlogN8n): string {
  * Obdelava namere poste. Vrne { besedilo, podatek } (podatek = sporocilo nosi vsebino poste) ali null, ce sporocilo ni namera poste
  * ali je n8n izklopljen.
  */
+/** S7: klicatelj je klic zavrnil zaradi zasebnega pravila - lastnik izve pravi razlog, ne »poskusite znova«. */
+const zasebnoRazlog = (r: object): string | null => {
+  const s = (r as { sporocilo?: unknown }).sporocilo;
+  return typeof s === "string" && s.startsWith("Zasebno pravilo") ? s : null;
+};
+
 export async function obdelajPostoVPogovoru(
   root: string,
   novo: string,
@@ -99,7 +105,7 @@ export async function obdelajPostoVPogovoru(
       );
       const seznam = (vrste ? [`Razvrstitev: ${skupinePoste(vrste)}`, ...vrstice] : vrstice).join("\n");
       const r = await klic(NAVODILO_POVZETKA, postaZaModel(posta)).catch(() => ({ ok: false }) as { ok: boolean; text?: string });
-      const povzetek = r.ok && r.text ? brezDejanj(r.text) : "Povzetka zdaj ne morem pripraviti; seznam je zgoraj.";
+      const povzetek = r.ok && r.text ? brezDejanj(r.text) : (zasebnoRazlog(r) ?? "Povzetka zdaj ne morem pripraviti; seznam je zgoraj.");
       return { besedilo: `${GLAVA_POSTE}\n${seznam}\n\nPovzetek: ${povzetek}\n\nZa osnutek odgovora napišite na primer »pripravi odgovor na pošto 1«.`, podatek: true };
     }
     const zadnja = await readJsonFile<{ cas?: string; posta?: PrejetaPosta[] }>(root, DATOTEKA_ZADNJE_POSTE).catch(() => null);
@@ -110,7 +116,7 @@ export async function obdelajPostoVPogovoru(
     if (!p.naslov) return { besedilo: "Naslova pošiljatelja tega sporočila ne morem razbrati, zato odgovora ne pripravim.", podatek: false };
     const r = await klic(NAVODILO_OSNUTKA, postaZaModel([p])).catch(() => ({ ok: false }) as { ok: boolean; text?: string });
     const telo = r.ok && r.text ? brezDejanj(r.text) : "";
-    if (telo.length < 2) return { besedilo: "Osnutka zdaj ne morem pripraviti. Poskusite znova.", podatek: false };
+    if (telo.length < 2) return { besedilo: zasebnoRazlog(r) ?? "Osnutka zdaj ne morem pripraviti. Poskusite znova.", podatek: false };
     const zadeva = /^re:/i.test(p.zadeva) ? p.zadeva : `Re: ${p.zadeva || "vaše sporočilo"}`;
     const predlog = await predlagajPosiljanjeN8n(root, "lastnik", { za: p.naslov, zadeva, besedilo: telo }, odvisnosti);
     return { besedilo: `${GLAVA_OSNUTKA}\n${oblikujPredlogPotrditveN8n(predlog)}`, podatek: true };

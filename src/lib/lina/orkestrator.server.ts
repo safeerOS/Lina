@@ -383,9 +383,9 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
   const { jeBrezplacenModel } = await import("./types.ts");
   const { callProviderZOrodji: klicPonudnika, openaiBrezOrodij } = await import("./providers.ts");
   const { klicZNadomestnim, nacrtMozganov, nastavitveIzbire, zasebnoBlokiraOblak } = await import("./izbira-mozganov.server.ts");
-  // S7: ko je v nalogo vstopil izid orodja (prebrana datoteka, splet, naprava), ob zasebnem pravilu ne gre oblaku - na vseh poteh spodaj
+  // S7: ko je v nalogo vstopil izid orodja (prebrana datoteka, splet, naprava; isti predikat kot imaPodatke), ob zasebnem pravilu ne gre oblaku - na vseh poteh spodaj
   const callProviderZOrodji: typeof klicPonudnika = async (m, sporocila, ...ostalo) =>
-    sporocila.some((x) => (x.vloga === "orodje" && !x.odlozeno) || (x.vloga === "uporabnik" && !!x.izid)) && (await zasebnoBlokiraOblak(dir, m.provider))
+    sporocila.some((x) => { const ime = x.vloga === "orodje" && !x.odlozeno ? x.ime : x.vloga === "uporabnik" ? x.izid?.ime : undefined; return !!ime && ime !== "porocaj_vmesno" && ime !== "vprasaj_lastnika"; }) && (await zasebnoBlokiraOblak(dir, m.provider))
       ? { ok: false, sporocilo: "Zasebno pravilo je vklopljeno: prebranih podatkov naloge ne pošiljam v oblak. Dodaj »Lasten strežnik« ali izklopi pravilo v Nastavitvah.", brezOmrezja: true }
       : klicPonudnika(m, sporocila, ...ostalo);
   const { nadomestki } = await import("./izbira-mozganov.ts");
@@ -794,7 +794,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   // naloga 9 V11: samopregled dobi izid, sestavljen iz izidov orodij - OpenRouter vedno z deny (tudi :free s stikalom)
   const oceni: Oceni | null = o.oceni === undefined
     ? oceniZModelom(async () => {
-        const b = await (await import("./keys.server.ts")).pogovorBrain(root);
+        const b = await (await import("./cilj-naloge.server.ts")).mozganiZaOceno(root);
         return b ? { ...b, vednoDeny: true } : null;
       })
     : o.oceni;

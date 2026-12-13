@@ -153,6 +153,12 @@ describe("S7: orkestrator ob zasebnem pravilu ne poslje prebranih podatkov v obl
     assert.match(r.ok ? "" : r.sporocilo, /^Zasebno pravilo je vklopljeno/);
     assert.equal(modeli.length, 0);
     const km2 = await klicModelaProgramiranja(dir);
+    const sPorocilom: SporociloOrodja[] = [
+      { vloga: "uporabnik", besedilo: "Popravi funkcijo." },
+      { vloga: "asistent", besedilo: "", klici: [{ id: "k2", ime: "porocaj_vmesno", argumenti: { besedilo: "Zacenjam." } }] },
+      { vloga: "orodje", id: "k2", ime: "porocaj_vmesno", rezultat: "ok" },
+    ];
+    assert.equal((await km2(sPorocilom, [], {})).ok, true, "vmesno porocilo ni podatek (kot imaPodatke)");
     assert.equal((await km2([{ vloga: "uporabnik", besedilo: "Popravi funkcijo." }], [], {})).ok, true);
   });
 });
