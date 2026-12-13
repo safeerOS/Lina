@@ -62,7 +62,9 @@ function shraniKotDatoteko(besedilo: string, cas: string) {
 function casSporocila(cas: string): string {
   const d = new Date(cas);
   if (Number.isNaN(d.getTime())) return "";
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const ura = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  // F8: sporocilo iz drugega dne nosi datum (prej samo HH:MM, pogovor cez vec dni je bil brez casovnega okvira)
+  return d.toDateString() === new Date().toDateString() ? ura : `${d.getDate()}. ${d.getMonth() + 1}. ${ura}`;
 }
 type StanjeMika = "mirno" | "poslusam" | "prepisujem";
 
@@ -839,7 +841,7 @@ export function AsistentPanel({
                 <div className="max-w-[85%] rounded-2xl rounded-br-sm border border-[var(--color-rule)]/80 bg-[var(--color-surface)] px-4 py-2.5 text-[14.5px] sm:text-[15px] leading-relaxed text-[var(--color-ink)] shadow-sm break-words select-text">
                   <span className="whitespace-pre-wrap">{s.besedilo}</span>
                 </div>
-                <div className="lina-pogovor-akcije mt-1 mr-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 text-[13px] text-[var(--color-moss)]">
+                <div className="lina-pogovor-akcije mt-1 mr-1 opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 text-[13px] text-[var(--color-moss)]">
                   <span>{casSporocila(s.cas)}</span>
                   {i === sporocila.map((x) => x.vloga).lastIndexOf("lastnik") && !caka ? (
                     <button type="button" className="rounded-md px-1.5 py-0.5 text-[var(--color-moss)] hover:text-[var(--color-ink)]" onClick={() => void ponovi(true)}>{t("pogovorUredi")}</button>
@@ -1070,6 +1072,11 @@ export function AsistentPanel({
                 aria-label={t("pogovorPolje")}
                 placeholder={t2("pogPoljeNamig")}
                 onChange={(event) => setBesedilo(event.target.value)}
+                onPaste={(event) => {
+                  // F8: slika iz odlozisca (Ctrl+V) postane priponka; navadno besedilo se prilepi kot doslej
+                  const slike = Array.from(event.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+                  if (slike.length) { event.preventDefault(); dodajPriponke(slike); }
+                }}
                 onKeyDown={(event) => {
                   // F8: Enter med sestavljanjem znakov (IME: japonscina, kitajscina) potrdi znak, ne poslje sporocila
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
