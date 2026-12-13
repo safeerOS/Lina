@@ -545,6 +545,21 @@ describe("orkestrator: pregled svetovalca (nikoli neskoncno, zombi, stikalo, las
     assert.equal(s.faza, "koncano");
   });
 
+  it("B2: Ustavi ustavi takoj, tudi ce orodje signala ne upošteva (ne caka na rok orodja)", async () => {
+    const root = await mapa();
+    const neposlusno = { ...orodje("neposlusno", "branje", () => new Promise<IzidOrodja>((r) => setTimeout(() => r({ ok: true, rezultat: "prepozno" }), 4000))), rokMs: 60_000 };
+    const m = scenarij([odg([klic("neposlusno")]), odg([], "Koncano.")]);
+    const o = ustvariOrkestrator(root, { ...brez, klicModela: m.f, orodja: [neposlusno] });
+    const n = await o.nova({ cilj: "x" });
+    const tece = o.teci(n.id).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 150));
+    const t0 = Date.now();
+    await o.ustavi(n.id);
+    const trajanje = Date.now() - t0;
+    assert.ok(trajanje < 2000, `ustavitev je trajala ${trajanje} ms`);
+    await tece;
+  });
+
   it("izkusnje orkestratorja ne pridejo v priklic znanja za pogovor", async () => {
     const root = await mapa();
     const u = ucenjeSamoucenje(root);

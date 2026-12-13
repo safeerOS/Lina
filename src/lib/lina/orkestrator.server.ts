@@ -1257,8 +1257,13 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         izid = await Promise.race([
           orodje.izvedi(k.argumenti, { nalogaId: s.id, signal: ac.signal, potrjeno, obvesti: (b) => dogodek(s, "vmesno", b, { orodje: k.ime, klicId: k.id }) }),
           new Promise<IzidOrodja>((r) => {
-            rok = setTimeout(() => { ac.abort(); r({ ok: false, napaka: "Orodje ni koncalo v roku." }); }, orodje.rokMs ?? ROK_ORODJA_MS);
+            rok = setTimeout(() => { r({ ok: false, napaka: "Orodje ni koncalo v roku." }); ac.abort(); }, orodje.rokMs ?? ROK_ORODJA_MS);
             rok.unref?.(); // rok ne drzi procesa Line pri zaustavitvi
+          }),
+          // B2: Ustavi razresi dirko takoj, tudi ce orodje signala ne upošteva; izid po prekinitvi je neznan
+          new Promise<IzidOrodja>((r) => {
+            if (ac.signal.aborted) return r({ ok: false, napaka: "Orodje je bilo prekinjeno (izid neznan)." });
+            ac.signal.addEventListener("abort", () => r({ ok: false, napaka: "Orodje je bilo prekinjeno (izid neznan)." }), { once: true });
           }),
         ]);
       } finally {

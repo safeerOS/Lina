@@ -814,11 +814,14 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
             timeout: 120_000,
             maxBuffer: 2_000_000,
             windowsHide: true,
+            signal: kont?.signal, // B3: Ustavi in rok prekineta tudi proces preizkusov
           });
           const izpis = (r.stdout + (r.stderr ? "\n" + r.stderr : "")).slice(0, 4000);
+          if (kont?.signal?.aborted) return napaka("Preizkusi so bili prekinjeni (izid se ne zapise).");
           await zapisiIzid(0, ukaz);
           return { ok: true, rezultat: `Preizkusi uspesno opravljeni (koda 0, ukaz: ${ukaz}):\n${zakrijZnaneSkrivnosti(izpis)}` };
         } catch (e: unknown) {
+          if (kont?.signal?.aborted) return napaka("Preizkusi so bili prekinjeni (izid se ne zapise).");
           const nap = e as { code?: number; stdout?: string; stderr?: string; message?: string };
           const koda = typeof nap.code === "number" ? nap.code : 1;
           const izpis = ((nap.stdout ?? "") + "\n" + (nap.stderr ?? nap.message ?? "")).slice(0, 4000);
