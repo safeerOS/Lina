@@ -53,8 +53,14 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
   }
   if (s === null) return null;
   const ime = (id: string) => s.kandidati.find((k) => k.id === id)?.model ?? id;
+  const delezOdst = s.delezLokalnih?.delez == null ? null : Math.round(s.delezLokalnih.delez * 100);
   return (
     <div className="mt-4">
+      {delezOdst === null ? null : (
+        <p className="text-xs opacity-80" data-delez-lokalnih>
+          {t2("mozDelez")} {delezOdst} % ({s.delezLokalnih.lokalno}/{s.delezLokalnih.skupaj})
+        </p>
+      )}
       <label className={razred}>
         <input type="checkbox" checked={s.samodejno} onChange={(e) => void shrani({ samodejno: e.target.checked })} />
         {t2("mozNaslov")}

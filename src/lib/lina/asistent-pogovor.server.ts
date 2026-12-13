@@ -309,7 +309,7 @@ export function vVrstiPogovora<T>(root: string, delo: () => Promise<T>): Promise
   return zdaj;
 }
 
-async function preberiZgodovino(root: string): Promise<SporociloAsistenta[]> {
+export async function preberiZgodovino(root: string): Promise<SporociloAsistenta[]> {
   // Pokvarjen asistent.json gre v karanteno (N3), sicer bi naslednji zapis prepisal cel pogovor.
   const saved = await readJsonFile<SporociloAsistenta[]>(root, DATOTEKA, { premakniPokvarjen: true, pricakujPolje: true });
   return Array.isArray(saved) ? saved.filter((s) => s && typeof s.besedilo === "string") : [];

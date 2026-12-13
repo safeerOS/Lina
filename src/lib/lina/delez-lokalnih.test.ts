@@ -20,3 +20,14 @@ describe("S7: lokalno/svetovalec in delez", () => {
     assert.equal(delezLokalnih([]).delez, null);
   });
 });
+
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+describe("S7: delez je povezan s stanjem izbire in prikazom", () => {
+  const mapa = dirname(fileURLToPath(import.meta.url));
+  it("stanjeIzbire vrne delezLokalnih, nastavitev ga prikaze", () => {
+    assert.match(readFileSync(join(mapa, "izbira-mozganov.server.ts"), "utf8"), /delezLokalnih: delezLokalnih\(/);
+    assert.match(readFileSync(join(mapa, "../../components/lina2/izbira-mozganov.tsx"), "utf8"), /data-delez-lokalnih/);
+  });
+});

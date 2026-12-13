@@ -9,6 +9,7 @@
  * - Nadomestek samo ob prehodni napaki in samo na kljuc iste ali vecje moci; nikoli tiho nizje (raje vprasa).
  * - Nadomestek velja za ta klic: nic se ne shrani (ne zamenja modela, kljuca ali ponudnika za klice).
  */
+import { delezLokalnih } from "./delez-lokalnih.ts";
 import { requireOwner } from "./auth.server.ts";
 import { idKandidata, jePrehodnaNapaka, jeStopnja, oceniModel, opisPrehodne, razvrstiZahtevnost, STOPNJE, vrstniRed, type OpisNaloge, type Stopnja } from "./izbira-mozganov.ts";
 import { kandidatiAsistentke, pogovorBrain } from "./keys.server.ts";
@@ -228,6 +229,8 @@ export type StanjeIzbire = {
   /** nedelujoc (NALOGA-100a): v pogovoru zaradi zaporednih napak preskocen do izteka okna (od = ISO cas, vzrok sl in en). */
   veriga: Array<{ id: string; ponudnik: BrainProvider; model: string; izlocen: boolean; vzrok?: string; nedelujoc?: { od: string; vzrok: string; vzrokEn: string } }>;
   vrstniRedUrejen: boolean;
+  /** S7: delez odgovorov Line, ki jih je dal lokalni model (null = se ni odgovorov z oznako) */
+  delezLokalnih: { lokalno: number; skupaj: number; delez: number | null };
 } & ReturnType<typeof dnevnikIzbire>;
 
 export async function stanjeIzbire(token: string | null, dir?: string): Promise<StanjeIzbire> {
@@ -251,6 +254,7 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
       return { id: idKandidata(k), ponudnik: k.provider, model: k.model, izlocen: jeIzlocen(k), ...(vzrok ? { vzrok } : {}), ...(nedelujoc ? { nedelujoc } : {}) };
     }),
     vrstniRedUrejen: Boolean(n.veriga?.length),
+    delezLokalnih: delezLokalnih(await (await import("./asistent-pogovor.server.ts")).preberiZgodovino(root).catch(() => [])),
     ...dnevnikIzbire(),
   };
 }
