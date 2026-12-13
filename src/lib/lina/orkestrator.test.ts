@@ -571,3 +571,13 @@ describe("orkestrator: pregled svetovalca (nikoli neskoncno, zombi, stikalo, las
 });
 
 export type { StanjeNaloge };
+
+describe("B11: ustvarjanje nalog je atomarno", () => {
+  it("dve vzporedni nova() za isti projekt: ena uspe, druga dobi »faza«", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-b11-"));
+    const o = ustvariOrkestrator(root, { oceni: null, ucenje: null, imaGeslo: async () => true, sprostiKernel: async () => false, razlogKonca: async () => null, prostoMb: async () => 100_000, orodja: [], klicModela: async () => ({ ok: true as const, besedilo: "x", klici: [], usage: { vhod: 1, izhod: 1, predpomnjeni: 0 }, razlogKonca: "konec" as const }) });
+    const projekt = "p-0123456789abcdef";
+    const r = await Promise.allSettled([o.nova({ cilj: "Prva naloga projekta", projekt }), o.nova({ cilj: "Druga naloga projekta", projekt })]);
+    assert.equal(r.filter((x) => x.status === "fulfilled").length, 1, JSON.stringify(r.map((x) => x.status)));
+  });
+});

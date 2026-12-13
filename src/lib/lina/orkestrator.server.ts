@@ -976,6 +976,15 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
     void vDnevnik(s, { vrsta, ...(dod.orodje ? { orodje: dod.orodje } : {}), ...(dod.klicId ? { klic: dod.klicId } : {}) });
   };
   /** Ena operacija naenkrat na nalogo (odgovor lastnika, izid pomocnika, ustavitev, zanka). */
+  // B11: ustvarjanje nalog (stetje meje + zapis) je atomarno: dve vzporedni nova() ne presezeta meje in ne ustvarita dveh zivih nalog projekta
+  let vrstaUstvarjanja: Promise<void> = Promise.resolve();
+  const zakleniUstvarjanje = async (): Promise<() => void> => {
+    const prejsnja = vrstaUstvarjanja;
+    let sprosti!: () => void;
+    vrstaUstvarjanja = new Promise<void>((r) => { sprosti = r; });
+    await prejsnja;
+    return sprosti;
+  };
   const vVrsti = <T,>(id: string, delo: () => Promise<T>): Promise<T> => {
     const p = (vrste.get(id) ?? Promise.resolve()).catch(() => undefined).then(delo);
     vrste.set(id, p);
@@ -1983,6 +1992,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
 
   return {
     async nova(v) {
+      const sprostiUstvarjanje = await zakleniUstvarjanje();
+      try {
       if (!(await jeOrkestratorVklopljen(dir))) throw new OrkestratorNapaka("izklopljeno");
       const cilj = typeof v.cilj === "string" ? v.cilj.normalize("NFC").trim() : "";
       if (!cilj || cilj.length > NAJVEC_ZNAKOV_CILJA || !(cilj as string & { isWellFormed(): boolean }).isWellFormed()) throw new OrkestratorNapaka("oblika");
@@ -2021,6 +2032,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       }
       await zapisi(s);
       return s;
+      } finally {
+        sprostiUstvarjanje();
+      }
     },
     teci,
     async ustavi(id, razlog = "preklic") {
