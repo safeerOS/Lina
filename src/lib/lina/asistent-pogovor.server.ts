@@ -324,6 +324,13 @@ async function rezZArhivom(root: string, vse: SporociloAsistenta[]): Promise<Spo
   }
 }
 
+/**
+ * A5: listina, ki jo je ta zahteva pravkar ponudila (katera koli pot: neposreden ukaz, oznaka modela, varovalka). Ob zapisu Lininega
+ * sporocila v pogovor (edino mesto zapisa) se veze nanj, zato »da« deluje enako na vseh poteh.
+ */
+const ponujenaListina = new Map<string, { projekt: string; zgostitev: string; od: number }>();
+const ROK_PONUDBE_ZAPISA_MS = 120_000; // ponudba, ki ji ne sledi zapis sporocila (napaka vmes), se ne veze na pozno sporocilo
+
 /** Doda sporocila na konec SVEZE prebrane zgodovine (v vrsti) in vrne novo zgodovino. */
 function dodajVPogovor(root: string, nova: SporociloAsistenta[]): Promise<SporociloAsistenta[]> {
   return vVrstiPogovora(root, async () => {
@@ -331,6 +338,12 @@ function dodajVPogovor(root: string, nova: SporociloAsistenta[]): Promise<Sporoc
     const vse = [...(await preberiZgodovino(root)), ...oznacena];
     const zgodovina = await rezZArhivom(root, vse);
     await writeJson(root, DATOTEKA, zgodovina);
+    const ponudba = ponujenaListina.get(root);
+    const linaCas = [...oznacena].reverse().find((x) => x.vloga === "lina")?.cas;
+    if (ponudba && linaCas) {
+      ponujenaListina.delete(root);
+      if (Date.now() - ponudba.od <= ROK_PONUDBE_ZAPISA_MS) await (await import("./listina-pogovor.server.ts")).zapomniListino(root, { projekt: ponudba.projekt, zgostitev: ponudba.zgostitev, linaCas }).catch(() => undefined);
+    }
     return zgodovina;
   });
 }
@@ -508,14 +521,19 @@ async function zazeniOrkestratorIzPogovora(
       const kajNaj = `${en ? "Goal" : "Cilj"}: ${cilj.replace(/\s+/g, " ").slice(0, 300)}\n`;
       const merila = projekt.merila.map((m) => `- ${m.besedilo}`).join("\n") || (en ? "- (none)" : "- (brez strojnih meril)");
       const neBom = projekt.listina?.neBom.join(", ") ?? "";
-      return {
-        ok: true,
+      if (projekt.listina?.zgostitev) ponujenaListina.set(root, { projekt: projekt.id, zgostitev: projekt.listina.zgostitev, od: Date.now() });
+      // obstoječa mapa: listino lastnik potrdi kar tu (»da«) - enkrat za cel načrt, nato Lina dela sama
+      const vabilo = en ? `\nOr just reply "yes" here to confirm the charter.` : `\nAli pa kar tu odgovorite »da«.`;
+      const izidListine = {
+        ok: true as const,
         id: null,
         projektId: projekt.id,
         sporocilo: en
           ? `I prepared project ${projekt.id}${zagon.delovnaMapa ? ` in ${zagon.delovnaMapa}` : ""}.\n${kajNaj}Done means:\n${merila}\nI will not: ${neBom}.\nOpen Computer and press "Confirm charter" to start (you can adjust the checks there first).`
           : `Pripravila sem projekt ${projekt.id}${zagon.delovnaMapa ? ` v mapi ${zagon.delovnaMapa}` : ""}.\n${kajNaj}Narejeno pomeni:\n${merila}\nNe bom: ${neBom}.\nV zavihku Računalnik pritisnite »Potrdi listino«, da začnem (merila lahko tam prej popravite).`,
       };
+      izidListine.sporocilo += vabilo;
+      return izidListine;
     }
     // lastnik 11. 12. 2026: kdor naroči mapo ali datoteko, je ustvarjanje s tem dovolil; tvegani koraki še vedno vprašajo
     const { naloga: s } = await zazeniProjekt(root, projekt.id, { vPogovor: true, ...(lastnikovUkaz ? { odobrenNacrt: true } : {}) });
@@ -1104,16 +1122,7 @@ async function asistentPogovorNotranji(
     const en = (await razresiJezikUporabnika(root)) === "en";
     const { ciljIzUkazaZagona } = await import("./projekt.ts");
     const izid = await zazeniOrkestratorIzPogovora(root, ciljIzUkazaZagona(polnoBesedilo), en, jeCistUkaz(polnoBesedilo));
-    if (!izid.ok || izid.id !== null) return zakljuci(izid.sporocilo);
-    // obstoječa mapa: listina čaka; lastnik jo lahko potrdi kar tu (»da«) - enkrat za cel načrt, nato Lina dela sama
-    const vabilo = en ? `\nOr just reply "yes" here to confirm the charter.` : `\nAli pa kar tu odgovorite »da«.`;
-    const izidPogovora = await zakljuci(izid.sporocilo + vabilo);
-    const p = await (await import("./projekt.server.ts")).preberiProjekt(root, izid.projektId);
-    const linaCas = [...izidPogovora.zgodovina].reverse().find((s) => s.vloga === "lina")?.cas;
-    if (p?.listina?.zgostitev && linaCas) {
-      await (await import("./listina-pogovor.server.ts")).zapomniListino(root, { projekt: p.id, zgostitev: p.listina.zgostitev, linaCas });
-    }
-    return izidPogovora;
+    return zakljuci(izid.sporocilo);
   }
   // Samodejna prepoznava in odgovor o poti do izvorne kode programov Line ali drugih programov lastnika (lastnik 28. 11. 2026)
   if (vprasanjeOPotiKode(novo)) {
