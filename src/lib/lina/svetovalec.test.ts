@@ -91,3 +91,26 @@ test("B13: relativni vnos v PATH se preskoci (ne vrne relativne poti)", async ()
       assert.equal(await potPrograma("izmisljen-svetovalec-b13"), path.join(d, "izmisljen-svetovalec-b13"));
     } finally { process.chdir(cwd); process.env.PATH = staro; }
   });
+
+test("B14: dnevnik svetovanj se ob preseženi meji zavrti v .1", async () => {
+  const { NAJVEC_BAJTOV_DNEVNIKA } = await import("./svetovalec.server.ts");
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-sv-b14-"));
+  const bin = await mkdtemp(path.join(tmpdir(), "lina-sv-b14-bin-"));
+  const prej = process.env.PATH;
+  process.env.PATH = bin;
+  try {
+    await writeFile(path.join(bin, "claude"), "", { mode: 0o755 });
+    const zagon: Zagon = async () => "nasvet";
+    await izberiSvetovalce(["claude"], dir);
+    await writeFile(path.join(dir, "svetovalec-narocnina"), "");
+    await writeFile(path.join(dir, "svetovanja.jsonl"), "S".repeat(NAJVEC_BAJTOV_DNEVNIKA + 10));
+    await vprasajSvetovalca("Kako b14?", dir, zagon);
+    assert.equal((await readFile(path.join(dir, "svetovanja.jsonl.1"), "utf8")).startsWith("SSS"), true);
+    const novo = await readFile(path.join(dir, "svetovanja.jsonl"), "utf8");
+    assert.ok(novo.length < 1000 && /b14/.test(novo), novo.slice(0, 100));
+  } finally {
+    process.env.PATH = prej;
+    await rm(dir, { recursive: true, force: true });
+    await rm(bin, { recursive: true, force: true });
+  }
+});

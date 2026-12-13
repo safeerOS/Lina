@@ -6,7 +6,7 @@
  * Povezava z naročnino ni del javne različice: na voljo je samo, kadar je v mapi podatkov datoteka »svetovalec-narocnina«.
  */
 import { spawn } from "node:child_process";
-import { access, appendFile, mkdtemp, realpath, rm } from "node:fs/promises";
+import { access, appendFile, mkdtemp, realpath, rename, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { requireOwner } from "./auth.server.ts";
@@ -47,6 +47,8 @@ const zazeni: Zagon = (ukaz, args, cwd, env) =>
 
 /** Mape s prijavo, ki jih agent v peskovniku vidi; vse drugo v domači mapi je skrito. */
 const MAPE_PRIJAVE: Record<Exclude<Svetovalec, "claude">, string[]> = { agy: [".gemini", ".antigravity"], grok: [".grok"] };
+
+export const NAJVEC_BAJTOV_DNEVNIKA = 1024 * 1024;
 
 export async function potPrograma(ime: string): Promise<string | null> {
   for (const mapa of (process.env.PATH ?? "").split(path.delimiter).concat(path.join(homedir(), ".local/bin"))) {
@@ -142,7 +144,10 @@ export async function vprasajSvetovalca(vprasanje: string, dir?: string, zagon: 
     izid = { ok: true, nasvet: skupni ?? vsi, kdo: odgovori.map((o) => o.kdo).join(", ") };
   }
   // lastnik vidi, kaj je šlo v oblak
-  await appendFile(path.join(root, "svetovanja.jsonl"), `${JSON.stringify({ cas: new Date().toISOString(), kdo: izbrani.join(","), vprasanje: v, ok: izid.ok })}\n`, { mode: 0o600 });
+  // B14: dnevnik ima mejo (1 MiB); starejsi del ostane v svetovanja.jsonl.1
+  const dnevnik = path.join(root, "svetovanja.jsonl");
+  if (((await stat(dnevnik).catch(() => null))?.size ?? 0) > NAJVEC_BAJTOV_DNEVNIKA) await rename(dnevnik, `${dnevnik}.1`).catch(() => undefined);
+  await appendFile(dnevnik, `${JSON.stringify({ cas: new Date().toISOString(), kdo: izbrani.join(","), vprasanje: v, ok: izid.ok })}\n`, { mode: 0o600 });
   return izid;
 }
 
