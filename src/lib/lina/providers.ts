@@ -808,16 +808,22 @@ async function lastniFetch(
   const rok = Math.max(500, Math.min(Math.min(zgornjaMeja, PROVIDER_TIMEOUT_PRIPONKE_MS), Math.round(timeoutMs)));
   // centralna omejitev hkratnih zahtevkov na lasten strežnik (Basalt): obe poti (pogovor, orodja) gresta skozi to funkcijo
   const { pridobiMesto, zavijTelo } = await import("./omejitev-lokalnih.server.ts");
-  const sprosti = await pridobiMesto(url, init.signal ?? undefined);
+  let model: string | null = null;
+  try {
+    const j: unknown = typeof init.body === "string" ? JSON.parse(init.body) : null;
+    if (j && typeof j === "object" && typeof (j as { model?: unknown }).model === "string") model = (j as { model: string }).model.slice(0, 120);
+  } catch { /* model ostane neznan */ }
+  const mesto = await pridobiMesto(url, { ...(init.signal ? { signal: init.signal } : {}), model });
   try {
     const odgovor = await fetch(url, {
       ...init,
       redirect: "error",
       signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(rok)]) : AbortSignal.timeout(rok),
     });
-    return zavijTelo(odgovor, sprosti);
+    return zavijTelo(odgovor, mesto);
   } catch (e) {
-    sprosti(0);
+    const preklic = e instanceof Error && (e.name === "AbortError" || e.name === "TimeoutError");
+    mesto.sprosti({ izid: preklic ? "preklic" : "napaka", opis: e instanceof Error ? e.message : "napaka" });
     throw e;
   }
 }

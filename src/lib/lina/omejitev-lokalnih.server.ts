@@ -1,26 +1,54 @@
 /**
- * Centralna omejitev hkratnih zahtevkov na lastni (lokalni) strežnik (Basalt), za VSE klice Line: pogovor, orkestrator, projekti.
- * Lastnik 13. 12. 2026: 1 zahtevek = običajno; 2 samo, če meritve kažejo korist; 3 samo ob zadostnih virih. Brez novega večagentskega sistema.
+ * Centralna omejitev hkratnih zahtevkov na lasten (lokalni) strežnik (Basalt), za VSE klice Line: pogovor, orodja, orkestrator, projekti.
+ * Lastnik 13. 12. 2026: privzeto 1 zahtevek; 2 in 3 sta izključena, dokler lastnik ne potrdi meritev; potem 2 samo ob izmerjeni koristi in
+ * 3 samo ob zadostnih, SVEŽIH virih. Brez meritve VRAM ali ob napaki/zastarelosti meja nikoli ne naraste.
  * - Vrsta je po naslovu strežnika (izvor), FIFO; čakanje ne šteje v rok zahtevka in ga prekine signal klicatelja.
- * - Meja = min(lastnikov strop, odločitev izberiMejo). Brez meritev ali brez znanih virov je meja 1 (varno).
- * - Meritev je približek: znaki odgovora na ms ob dani sočasnosti (ne pravi žetoni); primerjajo se razmerja med stopnjami.
+ * - Mesto se vedno sprosti: konec telesa, napaka, preklic ali varovalni rok (zadržano telo).
+ * - Meritve se trajno beležijo (JSONL v podatkovni mapi, 0600) in preživijo ponovni zagon.
+ * - Prepustnost: žetoni (usage.completion_tokens) na ms, če jih strežnik javi, sicer znaki/4; primerjajo se razmerja med stopnjami (približek).
  */
+import { execFile } from "node:child_process";
+import { appendFile, chmod, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 
 export type Meritev = { socasnost: number; ms: number; znakov: number };
-export type Viri = { vramProstoMb: number | null; ramProstoMb: number | null };
+/** cas = Date.now() ob meritvi; brez njega ali ob starosti nad NAJVEC_STAROST_VIROV_MS so viri neznani. */
+export type Viri = { vramProstoMb: number | null; ramProstoMb: number | null; vramSkupajMb?: number | null; cas?: number };
+export type Izid = "ok" | "napaka" | "preklic";
+export type ZapisMeritve = {
+  cas: string;
+  model: string | null;
+  izvajalnik: string;
+  socasnost: number;
+  vramProstoMb: number | null;
+  vramSkupajMb: number | null;
+  zetoni: number | null;
+  znakov: number;
+  hitrostZetonovNaS: number | null;
+  prviBajtMs: number | null;
+  trajanjeMs: number;
+  izid: Izid;
+  koda: number | null;
+  opis?: string;
+};
 
 export const NAJMANJ_MERITEV = 5;
-/** Poraba na 2 zahtevka se splača šele, če je skupna prepustnost vsaj 30 % višja kot pri 1. */
 export const DOBICEK_ZA_2 = 1.3;
 export const DOBICEK_ZA_3 = 1.15;
 export const VRAM_ZA_2_MB = 2_000;
 export const VRAM_ZA_3_MB = 4_000;
 export const RAM_ZA_3_MB = 4_000;
+export const NAJVEC_STAROST_VIROV_MS = 15_000;
 const NAJVEC_VRSTA = 100;
 const NAJVEC_CAKANJE_MS = 15 * 60_000;
 const NAJVEC_MERITEV = 300;
+const NAJVEC_ZAPIS_BAJTOV = 1024 * 1024;
+const VELIKOST_ZA_STISKANJE = 512 * 1024;
 const DATOTEKA = "omejitev-lokalnih.json";
+const DATOTEKA_MERITEV = "omejitev-meritve.jsonl";
+let rokDrzanjaMs = 10 * 60_000;
 
 /** Skupna prepustnost pri k hkratnih zahtevkih: k × povprečje (znakov/ms) vzorcev s to sočasnostjo; null, če je vzorcev premalo. */
 export function prepustnost(meritve: readonly Meritev[], k: number): number | null {
@@ -40,6 +68,38 @@ export function izberiMejo(o: { najvec: number; meritve: readonly Meritev[]; vir
   return 2;
 }
 
+/** Izhod `nvidia-smi --query-gpu=memory.free,memory.total --format=csv,noheader,nounits`: pri več GPU konservativno najmanjši prosti. */
+export function razberiNvidiaSmi(izpis: string): { vramProstoMb: number; vramSkupajMb: number } | null {
+  const vrstice = izpis.split("\n").map((v) => v.trim()).filter(Boolean);
+  if (!vrstice.length || vrstice.length > 16) return null;
+  let naj: { vramProstoMb: number; vramSkupajMb: number } | null = null;
+  for (const v of vrstice) {
+    const m = /^(\d{1,7})\s*,\s*(\d{1,7})$/.exec(v);
+    if (!m) return null;
+    const prosto = Number(m[1]);
+    const skupaj = Number(m[2]);
+    if (!(skupaj > 0) || prosto > skupaj) return null;
+    if (!naj || prosto < naj.vramProstoMb) naj = { vramProstoMb: prosto, vramSkupajMb: skupaj };
+  }
+  return naj;
+}
+
+/**
+ * Privzeti vir: gonilnik sam (nvidia-smi) pove dejansko prosti VRAM ob tem trenutku, vključno z vsemi procesi (ne razlika celote in porabe
+ * enega procesa). Deluje samo, če Lina teče na računalniku z GPU; drugače izpade (neznano → meja 1).
+ */
+export function nvidiaSmiDajalec(izvedi: (ukaz: string, args: string[]) => Promise<string> = zazeniNvidiaSmi): () => Promise<Viri> {
+  return async () => {
+    const izpis = await izvedi("nvidia-smi", ["--query-gpu=memory.free,memory.total", "--format=csv,noheader,nounits"]);
+    const g = razberiNvidiaSmi(izpis);
+    if (!g) throw new Error("nvidia-smi: neveljaven izpis");
+    return { ...g, ramProstoMb: Math.floor(os.freemem() / (1024 * 1024)), cas: Date.now() };
+  };
+}
+function zazeniNvidiaSmi(ukaz: string, args: string[]): Promise<string> {
+  return new Promise((res, rej) => execFile(ukaz, args, { timeout: 3000, maxBuffer: 64 * 1024, shell: false }, (e, out) => (e ? rej(e) : res(String(out)))));
+}
+
 class Omejevalnik {
   dejavnih = 0;
   meja = 1;
@@ -53,55 +113,166 @@ class Omejevalnik {
 }
 
 const omejevalniki = new Map<string, Omejevalnik>();
-const meritve: Meritev[] = [];
-let viriDajalec: (() => Promise<Viri>) | null = null;
+let zapisi: ZapisMeritve[] = [];
+let nalozenoZa: string | null = null;
+let veriga: Promise<void> = Promise.resolve();
+const cakajoci = new Set<Promise<void>>();
+let dajalecViri: (() => Promise<Viri>) | null = nvidiaSmiDajalec();
 let mapaPreizkus: string | null = null;
 let prepisMeje: (() => Promise<number> | number) | null = null;
-let predpomnilnik: { do: number; najvec: number } | null = null;
+let predpomnilnik: { do: number; strop: number } | null = null;
+let zadnjiViri: { do: number; viri: Viri } | null = null;
 
-/** Vir prostih sredstev (npr. nvidia-smi na strežniku z modelom); brez njega so viri neznani in meja ostane 1. */
+/** Vir prostih sredstev; null = brez vira (viri neznani, meja 1). */
 export function nastaviDajalcaVirov(f: (() => Promise<Viri>) | null): void {
-  viriDajalec = f;
+  dajalecViri = f;
+  zadnjiViri = null;
 }
 export function nastaviMapoZaPreizkus(dir: string | null): void {
   mapaPreizkus = dir;
   predpomnilnik = null;
+  nalozenoZa = null;
+  nalaganje = null;
+  zapisi = [];
 }
 export function nastaviMejoZaPreizkus(f: (() => Promise<number> | number) | null): void {
   prepisMeje = f;
 }
-export function pozabiMeritveZaPreizkus(): void {
-  meritve.length = 0;
+export function nastaviRokDrzanjaZaPreizkus(ms: number): void {
+  rokDrzanjaMs = ms;
+}
+/** Kot ponovni zagon Line: pomnilnik se pozabi, datoteka ostane. */
+export function pozabiPomnilnik(): void {
+  zapisi = [];
+  nalozenoZa = null;
+  nalaganje = null;
   omejevalniki.clear();
   predpomnilnik = null;
+  zadnjiViri = null;
 }
-export function dodajMeritev(m: Meritev): void {
-  meritve.push(m);
-  if (meritve.length > NAJVEC_MERITEV) meritve.splice(0, meritve.length - NAJVEC_MERITEV);
+export async function pocakajZapis(): Promise<void> {
+  while (cakajoci.size) await Promise.all([...cakajoci]);
+  await veriga;
+}
+/** Meritve iz pomnilnika; po ponovnem zagonu se najprej preberejo iz datoteke. */
+export async function meritveIzDatoteke(): Promise<readonly ZapisMeritve[]> {
+  await nalozi();
+  return zapisi;
 }
 
+const mapa = () => resolveDataDir(mapaPreizkus ?? undefined);
+
+function jeZapis(v: unknown): v is ZapisMeritve {
+  if (!v || typeof v !== "object") return false;
+  const z = v as Record<string, unknown>;
+  const st = (x: unknown) => typeof x === "number" && Number.isFinite(x);
+  const stN = (x: unknown) => x === null || st(x);
+  return typeof z.cas === "string" && (z.model === null || typeof z.model === "string") && typeof z.izvajalnik === "string" && st(z.socasnost) &&
+    stN(z.vramProstoMb) && stN(z.vramSkupajMb) && stN(z.zetoni) && st(z.znakov) && stN(z.hitrostZetonovNaS) && stN(z.prviBajtMs) &&
+    st(z.trajanjeMs) && (z.izid === "ok" || z.izid === "napaka" || z.izid === "preklic") && stN(z.koda);
+}
+
+let nalaganje: { dir: string; p: Promise<void> } | null = null;
+/** Prvo branje datoteke je skupno vsem hkratnim klicem (sicer drugo branje povozi zapis, ki ga je med tem dodal prvi). */
+function nalozi(dir: string = mapa()): Promise<void> {
+  if (nalozenoZa === dir) return Promise.resolve();
+  if (nalaganje?.dir === dir) return nalaganje.p;
+  const p = preberiDatoteko(dir).finally(() => { if (nalaganje?.p === p) nalaganje = null; });
+  nalaganje = { dir, p };
+  return p;
+}
+async function preberiDatoteko(dir: string): Promise<void> {
+  const nalozeno: ZapisMeritve[] = [];
+  const besedilo = await readFile(path.join(dir, DATOTEKA_MERITEV), "utf8").catch(() => "");
+  for (const v of besedilo.split("\n")) {
+    if (!v.trim()) continue;
+    try {
+      const j: unknown = JSON.parse(v);
+      if (jeZapis(j)) nalozeno.push(j);
+    } catch { /* pokvarjena vrstica (prekinjen zapis) se preskoči */ }
+  }
+  zapisi = nalozeno.slice(-NAJVEC_MERITEV);
+  nalozenoZa = dir;
+}
+
+function dodajZapis(z: ZapisMeritve, dir: string): Promise<void> {
+  if (nalozenoZa === dir) {
+    zapisi.push(z);
+    if (zapisi.length > NAJVEC_MERITEV) zapisi.splice(0, zapisi.length - NAJVEC_MERITEV);
+  }
+  veriga = veriga.then(async () => {
+    try {
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      const pot = path.join(dir, DATOTEKA_MERITEV);
+      await appendFile(pot, JSON.stringify(z) + "\n", { mode: 0o600 });
+      await chmod(pot, 0o600).catch(() => undefined);
+      if ((await stat(pot)).size > VELIKOST_ZA_STISKANJE) {
+        const tmp = `${pot}.${process.pid}.tmp`;
+        await writeFile(tmp, zapisi.map((x) => JSON.stringify(x)).join("\n") + "\n", { mode: 0o600 });
+        await rename(tmp, pot);
+      }
+    } catch { /* beleženje meritev ne sme zrušiti klica */ }
+  });
+  return veriga;
+}
+
+/** Nastavitev stropa. 2 in 3 se shranita, a ne veljata, dokler lastnik ne potrdi meritev (potrdiMeritve). */
 export async function nastaviNajvecSocasnih(n: unknown, dir?: string): Promise<number> {
   if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 3) throw new Error("Dovoljeno je 1, 2 ali 3.");
-  await writeJson(resolveDataDir(dir ?? mapaPreizkus ?? undefined), DATOTEKA, { v: 1, najvec: n });
+  const root = resolveDataDir(dir ?? mapaPreizkus ?? undefined);
+  const prej = await readJsonFile<{ meritvePotrjene?: unknown }>(root, DATOTEKA).catch(() => null);
+  await writeJson(root, DATOTEKA, { v: 1, najvec: n, meritvePotrjene: prej?.meritvePotrjene === true });
   predpomnilnik = null;
   return n;
 }
+export async function potrdiMeritve(da: boolean, dir?: string): Promise<void> {
+  const root = resolveDataDir(dir ?? mapaPreizkus ?? undefined);
+  const prej = await readJsonFile<{ najvec?: unknown }>(root, DATOTEKA).catch(() => null);
+  await writeJson(root, DATOTEKA, { v: 1, najvec: typeof prej?.najvec === "number" ? prej.najvec : 1, meritvePotrjene: da === true });
+  predpomnilnik = null;
+}
 
-async function lastnikovStrop(): Promise<number> {
+/** Veljaven strop: 1, dokler meritve niso potrjene. */
+async function veljavniStrop(): Promise<number> {
   const zdaj = Date.now();
-  if (predpomnilnik && predpomnilnik.do > zdaj) return predpomnilnik.najvec;
-  const j = await readJsonFile<{ najvec?: unknown }>(resolveDataDir(mapaPreizkus ?? undefined), DATOTEKA).catch(() => null);
+  if (predpomnilnik && predpomnilnik.do > zdaj) return predpomnilnik.strop;
+  const j = await readJsonFile<{ najvec?: unknown; meritvePotrjene?: unknown }>(mapa(), DATOTEKA).catch(() => null);
   const najvec = typeof j?.najvec === "number" && Number.isInteger(j.najvec) && j.najvec >= 1 && j.najvec <= 3 ? j.najvec : 1;
-  predpomnilnik = { do: zdaj + 5_000, najvec };
-  return najvec;
+  const strop = j?.meritvePotrjene === true ? najvec : 1;
+  predpomnilnik = { do: zdaj + 5_000, strop };
+  return strop;
+}
+
+const BREZ_VIROV: Viri = { vramProstoMb: null, ramProstoMb: null, vramSkupajMb: null };
+
+/** Svež vir ali BREZ_VIROV (odpoved, zastaranost, neveljavne vrednosti); rezultat velja 5 s, napaka 2 s (ne zaganjamo orodja ob vsakem klicu). */
+async function svezeViri(): Promise<Viri> {
+  const zdaj = Date.now();
+  if (zadnjiViri && zadnjiViri.do > zdaj) return zadnjiViri.viri;
+  let viri = BREZ_VIROV;
+  let veljavnost = 2_000;
+  if (dajalecViri) {
+    try {
+      const v = await dajalecViri();
+      const staro = typeof v.cas !== "number" || zdaj - v.cas > NAJVEC_STAROST_VIROV_MS || v.cas > zdaj + 1000;
+      const dobro = (x: number | null) => x === null || (Number.isFinite(x) && x >= 0);
+      if (!staro && dobro(v.vramProstoMb) && dobro(v.ramProstoMb)) {
+        viri = v;
+        veljavnost = 5_000;
+      }
+    } catch { /* odpoved vira = neznano */ }
+  }
+  zadnjiViri = { do: zdaj + veljavnost, viri };
+  return viri;
 }
 
 async function trenutnaMeja(): Promise<number> {
   if (prepisMeje) return Math.max(1, Math.floor(await prepisMeje()));
-  const najvec = await lastnikovStrop();
-  if (najvec < 2) return 1;
-  const viri = await (viriDajalec ? viriDajalec().catch(() => ({ vramProstoMb: null, ramProstoMb: null })) : Promise.resolve({ vramProstoMb: null, ramProstoMb: null }));
-  return izberiMejo({ najvec, meritve, viri });
+  const strop = await veljavniStrop();
+  if (strop < 2) return 1;
+  await nalozi();
+  const meritve: Meritev[] = zapisi.filter((z) => z.izid === "ok" && z.trajanjeMs > 0).map((z) => ({ socasnost: z.socasnost, ms: z.trajanjeMs, znakov: z.zetoni ?? z.znakov / 4 }));
+  return izberiMejo({ najvec: strop, meritve, viri: await svezeViri() });
 }
 
 export function stanjeOmejitve(naslov: string): { dejavnih: number; cakajo: number; meja: number } {
@@ -117,15 +288,26 @@ function izvor(naslov: string): string {
   }
 }
 
-/** Počaka na prosto mesto; vrne sprostitev (idempotentna), ki zabeleži meritev. */
-export async function pridobiMesto(naslov: string, signal?: AbortSignal): Promise<(znakov: number) => void> {
+export type Sprostitev = {
+  izid: Izid;
+  znakov?: number;
+  zetoni?: number | null;
+  koda?: number | null;
+  prviBajtMs?: number | null;
+  opis?: string;
+};
+export type Mesto = { sprosti: (r: Sprostitev) => void; zacetek: number };
+
+/** Počaka na prosto mesto; vrnjena sprostitev je idempotentna in zabeleži meritev (tudi ob napaki in preklicu). */
+export async function pridobiMesto(naslov: string, o: { signal?: AbortSignal; model?: string | null } = {}): Promise<Mesto> {
   const k = izvor(naslov);
-  let o = omejevalniki.get(k);
-  if (!o) omejevalniki.set(k, (o = new Omejevalnik()));
-  o.meja = await trenutnaMeja();
+  let omej = omejevalniki.get(k);
+  if (!omej) omejevalniki.set(k, (omej = new Omejevalnik()));
+  const omejevalnik = omej;
+  omejevalnik.meja = await trenutnaMeja();
+  const signal = o.signal;
   if (signal?.aborted) throw signal.reason ?? new Error("Prekinjeno.");
-  if (o.vrsta.length >= NAJVEC_VRSTA) throw new Error("Čakalna vrsta lokalnega modela je polna.");
-  const omejevalnik = o;
+  if (omejevalnik.vrsta.length >= NAJVEC_VRSTA) throw new Error("Čakalna vrsta lokalnega modela je polna.");
   await new Promise<void>((zazeni, zavrni) => {
     let konec = false;
     const vrstica = {
@@ -154,43 +336,98 @@ export async function pridobiMesto(naslov: string, signal?: AbortSignal): Promis
   });
   const zacetek = Date.now();
   const socasnost = omejevalnik.dejavnih;
+  const viri = zadnjiViri && zadnjiViri.do > zacetek ? zadnjiViri.viri : BREZ_VIROV;
   let sproscen = false;
-  return (znakov: number) => {
+  const sprosti = (r: Sprostitev): void => {
     if (sproscen) return;
     sproscen = true;
-    const ms = Date.now() - zacetek;
-    if (znakov > 0 && ms > 0) dodajMeritev({ socasnost, ms, znakov });
+    clearTimeout(varovalo);
+    const trajanjeMs = Math.max(0, Date.now() - zacetek);
+    const znakov = r.znakov ?? 0;
+    const zetoni = r.zetoni ?? null;
     omejevalnik.dejavnih = Math.max(0, omejevalnik.dejavnih - 1);
     omejevalnik.pumpaj();
+    const dir = mapa();
+    const delo = nalozi(dir).then(() =>
+      dodajZapis({
+        cas: new Date(zacetek).toISOString(),
+        model: o.model ?? null,
+        izvajalnik: k,
+        socasnost,
+        vramProstoMb: viri.vramProstoMb,
+        vramSkupajMb: viri.vramSkupajMb ?? null,
+        zetoni,
+        znakov,
+        hitrostZetonovNaS: zetoni !== null && trajanjeMs > 0 ? Math.round((zetoni / trajanjeMs) * 1000 * 100) / 100 : null,
+        prviBajtMs: r.prviBajtMs ?? null,
+        trajanjeMs,
+        izid: r.izid,
+        koda: r.koda ?? null,
+        ...(r.opis ? { opis: r.opis.slice(0, 200) } : {}),
+      }, dir),
+    ).catch(() => undefined);
+    cakajoci.add(delo);
+    void delo.finally(() => cakajoci.delete(delo));
   };
+  // varovalo: zadržano telo (klicatelj ga nikoli ne prebere) ne sme za vedno zasesti mesta
+  const varovalo = setTimeout(() => sprosti({ izid: "napaka", opis: "telo ni bilo prebrano v roku" }), rokDrzanjaMs);
+  varovalo.unref?.();
+  return { sprosti, zacetek };
+}
+
+function zetoniIzTelesa(deli: Uint8Array[]): number | null {
+  try {
+    const j = JSON.parse(Buffer.concat(deli).toString("utf8")) as { usage?: { completion_tokens?: unknown } };
+    const n = j?.usage?.completion_tokens;
+    return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Odgovor se vrne enak, mesto pa se sprosti šele, ko je telo prebrano (ali prekinjeno), ne ob prihodu glav. */
-export function zavijTelo(r: Response, sprosti: (znakov: number) => void): Response {
+export function zavijTelo(r: Response, mesto: Mesto): Response {
+  const koncno = (izid: Izid, znakov: number, deli: Uint8Array[], prvi: number | null) =>
+    mesto.sprosti({
+      izid: izid === "ok" && !r.ok ? "napaka" : izid,
+      znakov,
+      zetoni: izid === "ok" ? zetoniIzTelesa(deli) : null,
+      koda: r.status,
+      prviBajtMs: prvi,
+    });
   if (!r.body) {
-    sprosti(0);
+    koncno("ok", 0, [], null);
     return r;
   }
   const bralnik = r.body.getReader();
   let n = 0;
+  let prvi: number | null = null;
+  const deli: Uint8Array[] = [];
+  let shranjeno = 0;
   const telo = new ReadableStream<Uint8Array>({
     async pull(c) {
       try {
         const { done, value } = await bralnik.read();
         if (done) {
-          sprosti(n);
+          koncno("ok", n, shranjeno <= NAJVEC_ZAPIS_BAJTOV ? deli : [], prvi);
           c.close();
           return;
         }
+        if (prvi === null) prvi = Date.now() - mesto.zacetek;
         n += value.length;
+        if (shranjeno <= NAJVEC_ZAPIS_BAJTOV) {
+          deli.push(value);
+          shranjeno += value.length;
+        }
         c.enqueue(value);
       } catch (e) {
-        sprosti(n);
+        const preklic = e instanceof Error && (e.name === "AbortError" || e.name === "TimeoutError");
+        mesto.sprosti({ izid: preklic ? "preklic" : "napaka", znakov: n, koda: r.status, prviBajtMs: prvi, opis: e instanceof Error ? e.message : "napaka" });
         c.error(e);
       }
     },
     cancel(razlog) {
-      sprosti(n);
+      mesto.sprosti({ izid: "preklic", znakov: n, koda: r.status, prviBajtMs: prvi });
       return bralnik.cancel(razlog);
     },
   });
