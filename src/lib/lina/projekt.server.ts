@@ -39,6 +39,7 @@ import {
   type StanjeMerila,
   type VrstaMerila,
   type RazlogProjekta,
+  razclemiCiljNaKorake,
 } from "./projekt.ts";
 import { resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { vDelu } from "./claude-naloge-vodja.server.ts";
@@ -332,7 +333,25 @@ export async function odpriProjekt(
     potrjeno: moznosti.potrdiTakoj ? zdaj : null,
   };
 
-  const koraki: Korak[] = [
+  const tockeCilja = razclemiCiljNaKorake(cistCilj);
+  const koraki: Korak[] = tockeCilja
+    ? tockeCilja.map((t, i) => ({
+        id: `k${i + 1}`,
+        naslov: t.slice(0, 80),
+        navodilo: t.slice(0, 1900),
+        izvajalec: "lina" as const,
+        agent: null,
+        zapisId: null,
+        kopija: null,
+        // G1/G7 (1. rez): vsa merila se merijo ob zadnjem koraku; vmesni koraki nimajo strojnega merila (model trdi, da je korak končan)
+        merila: i === tockeCilja.length - 1 ? merila.map((m) => m.id) : [],
+        odvisnosti: i === 0 ? [] : [`k${i}`],
+        stanje: i === 0 ? (moznosti.potrdiTakoj ? ("tece" as const) : ("pripravljen" as const)) : ("cakam" as const),
+        poskusi: 0,
+        zadnjiIzid: null,
+        ustvarjen: "listina" as const,
+      }))
+    : [
     {
       id: "k1",
       naslov: "Izvedba cilja in preverjanje",
@@ -1038,6 +1057,24 @@ export async function obKoncuDelavca(
 
   const tekoci = p.koraki.find((k) => k.stanje === "tece") ?? p.koraki[0];
   const korakId = tekoci?.id ?? "k1";
+
+  // G1: vmesni korak (sledi mu še nepotrjen korak) se zapre in delavec dobi naslednjega; vsa merila se merijo šele ob zadnjem
+  const idxTekoci = p.koraki.findIndex((k) => k.id === korakId);
+  const naslednji = idxTekoci >= 0 ? p.koraki[idxTekoci + 1] : undefined;
+  if (naslednji && naslednji.stanje === "cakam") {
+    const en = p.jezik === "en";
+    p = await zapisiProjekt(root, {
+      ...p,
+      faza: "izvajam",
+      koraki: p.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" as const } : k.id === naslednji.id ? { ...k, stanje: "tece" as const } : k)),
+    });
+    return {
+      odlocitev: "nadaljuj",
+      sporocilo: en
+        ? `STEP ${korakId} is done. Now do ONLY the next step ${naslednji.id}: ${naslednji.navodilo}`
+        : `KORAK ${korakId} je končan. Zdaj izvedi SAMO naslednji korak ${naslednji.id}: ${naslednji.navodilo}`,
+    };
+  }
 
   // Če ni nobenih formalnih meril (npr. splošno preverjanje), zaključimo čisto
   if (p.merila.length === 0) {

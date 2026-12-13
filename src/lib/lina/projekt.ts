@@ -494,6 +494,21 @@ export function razlogNeveljavnegaProjekta(x: unknown, id: string): string | nul
  * Sestavi kompakten, neskrcljiv blok stanja Projekta za vbrizg pred `km(...)` v orkestratorju.
  * Blok nikoli ne gre v `s.sporocila` in zato prezivi `skrciZgodovino` ter ponovni zagon.
  */
+/** G1: cilj z izrecnim oštevilčenim seznamom (2–6 točk, »1. …« ali »1) …«) se razčleni na korake; sicer null (en korak). */
+export function razclemiCiljNaKorake(cilj: string): string[] | null {
+  const tocke: string[] = [];
+  for (const vrstica of cilj.split(/\r?\n/)) {
+    const m = /^\s*(\d{1,2})[.)]\s+(\S.*)$/.exec(vrstica);
+    if (m) {
+      if (Number(m[1]) !== tocke.length + 1) return null;
+      tocke.push(m[2]!.trim());
+    } else if (tocke.length && vrstica.trim() && /^\s{2,}\S/.test(vrstica)) {
+      tocke[tocke.length - 1] += ` ${vrstica.trim()}`;
+    }
+  }
+  return tocke.length >= 2 && tocke.length <= 6 && tocke.every((t) => t.length >= 8) ? tocke : null;
+}
+
 export function sestaviKontekstProjekta(p: Projekt): string {
   const dokazana = p.merila.filter((m) => m.stanje === "dokazano").length;
   const merilaVrstice = p.merila
@@ -510,6 +525,7 @@ export function sestaviKontekstProjekta(p: Projekt): string {
     p.listina ? `LISTINA: ${p.listina.potrjeno ? `potrjena ${p.listina.zgostitev.slice(0, 8)}` : "čaka potrditev"}` : "",
     `MERILA (${dokazana}/${p.merila.length} dokazanih):\n${merilaVrstice || "  (ni meril)"}`,
     korakiVrstice ? `KORAKI:\n${korakiVrstice}` : "",
+    p.koraki.length > 1 && p.koraki.find((k) => k.stanje === "tece") ? `TEKOČI KORAK (delaj samo tega; naslednji sledi, ko je ta končan): ${p.koraki.find((k) => k.stanje === "tece")!.id} — ${p.koraki.find((k) => k.stanje === "tece")!.navodilo}` : "",
     zadnjiDokaz ? `ZADNJI DOKAZ: ${zadnjiDokaz.id} za ${zadnjiDokaz.meriloId} -> ${zadnjiDokaz.uspeh ? "USPEH" : "PADEC"} (${zadnjiDokaz.izpis.replace(/\s+/g, " ").slice(0, 240)})` : "",
     p.sporocilaLastnika.length ? `DODATNA SPOROČILA LASTNIKA:\n${p.sporocilaLastnika.map((s) => `  - ${s}`).join("\n")}` : "",
     p.listina?.neBom.length ? `NE DELAJ: ${p.listina.neBom.join(", ")}` : "",

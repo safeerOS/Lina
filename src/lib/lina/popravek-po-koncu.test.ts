@@ -331,4 +331,25 @@ describe("mapa naloge", () => {
       assert.equal(await pr.drugiAktivniVMapi(podatki, a.id, delo), null, "projekt ne blokira sam sebe");
     });
   });
+
+  it("G1: cilj z oštevilčenim seznamom da več korakov; sodnik jih zapira enega po enega, merila šele ob zadnjem", async () => {
+    await zMapama(async (podatki, delo) => {
+      const { razclemiCiljNaKorake } = await import("./projekt.ts");
+      assert.equal(razclemiCiljNaKorake("Naredi a.txt"), null);
+      assert.equal(razclemiCiljNaKorake("1. samo ena tocka tukaj"), null);
+      const cilj = "Naredi:\n1. Ustvari datoteko a.txt v mapi\n2. Ustvari datoteko b.txt v mapi\n3. Preveri obe datoteki";
+      assert.equal(razclemiCiljNaKorake(cilj)?.length, 3);
+      const p = await odpriProjekt(podatki, cilj, { delovnaMapa: delo, potrdiTakoj: true });
+      assert.deepEqual(p.koraki.map((k) => k.stanje), ["tece", "cakam", "cakam"]);
+      const r1 = await obKoncuDelavca(podatki, { id: "o-0000000000000000", projekt: p.id, odgovor: null }, "x");
+      assert.equal(r1.odlocitev, "nadaljuj");
+      assert.match(r1.odlocitev === "nadaljuj" ? r1.sporocilo : "", /k2/);
+      let z = (await preberiProjekt(podatki, p.id))!;
+      assert.deepEqual(z.koraki.map((k) => k.stanje), ["dokazan", "tece", "cakam"]);
+      await obKoncuDelavca(podatki, { id: "o-0000000000000000", projekt: p.id, odgovor: null }, "x");
+      z = (await preberiProjekt(podatki, p.id))!;
+      assert.deepEqual(z.koraki.map((k) => k.stanje), ["dokazan", "dokazan", "tece"]);
+      assert.notEqual(z.faza, "narejeno", "pred zadnjim korakom projekt ni narejen");
+    });
+  });
 });
