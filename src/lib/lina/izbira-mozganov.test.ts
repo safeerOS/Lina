@@ -158,6 +158,18 @@ async function pripravi(): Promise<{ dir: string; token: string }> {
 
 const zadnja = (z: { zgodovina: Array<{ vloga: string; besedilo: string; mozgani?: unknown }> }) => z.zgodovina[z.zgodovina.length - 1]!;
 
+describe("S7: zasebno gre samo lokalnemu modelu", () => {
+  it("brez lokalnega modela zasebna naloga dobi prazen vrstni red (ne oblacnega); z oblacnimi kandidati brez zasebnosti ostane dosedanje", async () => {
+    const { dir } = await pripravi();
+    const navadno = await nacrtMozganov(dir, { besedilo: "Kaj je v racunu?" });
+    assert.ok(navadno && navadno.red.length > 0, "predpogoj: oblacni kandidati obstajajo");
+    const zasebno = await nacrtMozganov(dir, { besedilo: "Kaj je v racunu?" }, { zasebno: true });
+    assert.ok(zasebno, "nacrt obstaja (ne tihi padec na dosedanjo pot)");
+    assert.deepEqual(zasebno!.red, []);
+    assert.match(zasebno!.razlog, /zasebno/);
+  });
+});
+
 describe("ena pot: povezava GitHub in izbira po zahtevnosti (29. 11. 2026)", () => {
   const SHA_GL = "c".repeat(40);
   const API = "https://api.github.com/repos/primer/projekt";
