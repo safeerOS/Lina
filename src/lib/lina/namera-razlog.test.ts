@@ -22,3 +22,12 @@ describe("razvrstitev namere z razlogom (clen 2: ena odlocitev v kodi)", () => {
     }
   });
 });
+
+import { izidZaprtegaKoraka } from "./projekt.ts";
+describe("clen 3: izid zaprtega koraka", () => {
+  it("korak z merili nosi dokaz, brez meril je izrecno oznacen kot trditev modela", () => {
+    assert.match(izidZaprtegaKoraka(2), /^dokazan: 2\/2/);
+    assert.match(izidZaprtegaKoraka(0), /brez strojnega merila/);
+    assert.doesNotMatch(izidZaprtegaKoraka(0), /^dokazan/);
+  });
+});

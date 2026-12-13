@@ -40,6 +40,7 @@ import {
   type VrstaMerila,
   type RazlogProjekta,
   razclemiCiljNaKorake,
+  izidZaprtegaKoraka,
 } from "./projekt.ts";
 import { resolveDataDir, writeJson, zamenjajDatoteko } from "./store.server.ts";
 import { vDelu } from "./claude-naloge-vodja.server.ts";
@@ -1201,7 +1202,7 @@ export async function obKoncuDelavca(
     p = (await spremeniProjekt(root, p!.id, (sv) => ({
       ...sv,
       faza: "izvajam",
-      koraki: sv.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" as const } : k.id === naslednji.id ? { ...k, stanje: "tece" as const } : k)),
+      koraki: sv.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" as const, zadnjiIzid: izidZaprtegaKoraka(koraknaMerila.length) } : k.id === naslednji.id ? { ...k, stanje: "tece" as const } : k)),
     }))) ?? p;
     return {
       odlocitev: "nadaljuj",

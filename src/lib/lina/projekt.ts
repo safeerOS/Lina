@@ -430,6 +430,11 @@ export function nejasnoDelo(besedilo: string): boolean {
   return PROSNJA_DELA_RE.test(c) && DELO_PREDMET_RE.test(c);
 }
 
+/** Clen 3: izid zaprtega vmesnega koraka - dokaz je izmerjen ali pa je izrecno oznacen kot trditev modela (nikoli tiho »dokazan«). */
+export function izidZaprtegaKoraka(steviloMeril: number): string {
+  return steviloMeril > 0 ? `dokazan: ${steviloMeril}/${steviloMeril} meril izmerjenih` : "zaprt brez strojnega merila (trditev modela)";
+}
+
 export type PraviloNamere = "prazno" | "ukaz-zagona" | "potrditev" | "informativno" | "github" | "pisanje" | "glagol-predmet" | "orkestrator" | "privzeto";
 
 /** Razvrstitev z razlogom: ENA odlocitev v kodi (model je ne sprejema); pravilo gre v dnevnik odlocitev. */
