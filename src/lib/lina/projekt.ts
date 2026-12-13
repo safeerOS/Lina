@@ -405,12 +405,12 @@ const DELO_2OS_RE =
  * - "delo": konkretna izvedbena naloga (program, popravki, gradnja, testi, datoteke, Slack akcija),
  * - "pogovor": informativna vprašanja, klepet, koledar, novice, GitHub branje povezave.
  */
-const UKAZ_ZAGON_NALOGE_RE = /^(?:za[zž]eni|run)\s+nalog\w*\s*:\s*\S/iu;
+const UKAZ_ZAGON_NALOGE_RE = /^(?:(?:za[zž]eni|run)\s+nalog\w*|nov[ao]\s+nalog\w*|new\s+task)\s*:\s*\S/iu;
 const PROSNJA_DELA_RE = /\b(?:popravi|naredi|ustvari|zgradi|preveri|za[zž]eni|dodaj|spremeni|uredi|napi[sš]i|posodobi|implementiraj|fix|run|build|create)\b/iu;
 
 /** Cilj iz ukaza »zazeni nalogo: cilj« (sicer besedilo kot je). */
 export function ciljIzUkazaZagona(besedilo: string): string {
-  return besedilo.trim().replace(/^(?:za[zž]eni|run)\s+nalog\w*\s*:\s*/iu, "");
+  return besedilo.trim().replace(/^(?:(?:za[zž]eni|run)\s+nalog\w*|nov[ao]\s+nalog\w*|new\s+task)\s*:\s*/iu, "");
 }
 
 /**

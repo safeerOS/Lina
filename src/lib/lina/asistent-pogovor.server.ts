@@ -1041,6 +1041,19 @@ export async function asistentPogovor(
   ]);
   const jeDeloNamera =
     jeNeposrednoDeloVOrkestratorju(polnoBesedilo) || razvrstiNamero(polnoBesedilo, { cakaPotrditev: false }) === "delo";
+  // A7: med tekom projekta nadaljnje sporočilo (popravek, dopolnilo) gre v TEKOČI projekt, ne v drugo nalogo v isti mapi;
+  // izrecno novo nalogo lastnik poda z »nova naloga: ...« (ali »zazeni nalogo: ...«)
+  if (!lastnikZahtevaZunanjegaAgenta(polnoBesedilo) && !jeKoledarskaNamera(polnoBesedilo) && jeDeloNamera && !/^\s*(?:nov[ao]\s+nalog\w*|za[zž]eni\s+nalog\w*|new\s+task|run\s+task)\s*:/iu.test(polnoBesedilo)) {
+    const pr = await import("./projekt.server.ts");
+    const tek = await pr.preberiAktivniProjekt(root).catch(() => null);
+    if (tek && tek.nalogaOrkestratorja && (tek.faza === "izvajam" || tek.faza === "preverjam")) {
+      const en = tek.jezik === "en";
+      await pr.odgovorVProjekt(root, tek.id, polnoBesedilo);
+      return zakljuci(en
+        ? `I added your message to the task that is running ("${tek.ciljLastnika.slice(0, 80)}"). If this is a separate task, send: "new task: ..."`
+        : `Sporočilo sem dodala v nalogo, ki že teče (»${tek.ciljLastnika.slice(0, 80)}«). Če je to ločena naloga, napiši: »nova naloga: ...«`);
+    }
+  }
   if (!lastnikZahtevaZunanjegaAgenta(polnoBesedilo) && !jeKoledarskaNamera(polnoBesedilo) && jeDeloNamera) {
     const en = (await razresiJezikUporabnika(root)) === "en";
     const { ciljIzUkazaZagona } = await import("./projekt.ts");
