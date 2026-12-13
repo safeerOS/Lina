@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Ustavljeno, zUstavitvijo } from "../../lib/lina/ustavi-cakanje.ts";
 import { en, jezikVmesnika, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
-import { asistentFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
+import { asistentFn, ustaviPogovorFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
 import { PRIVZETE_NASTAVITVE_OBVESTIL, odlociObvestilo } from "@/lib/lina/obvestila-odlocitev.ts";
 import { pregledDneva, razberiCas, uraBesedilo, type ZapisKoledar } from "@/lib/lina/koledar.ts";
@@ -152,6 +152,8 @@ export function AsistentPanel({
   const [sporocila, setSporocila] = useState<Sporocilo[]>([]);
   const cakaRef = useRef(false);
   const ustaviRef = useRef<AbortController | null>(null);
+  /** F2: prekine klic modela na strezniku, nato se cakanje v brskalniku (odgovor ostane obvestilo v pogovoru). */
+  const ustavi = () => { void ustaviPogovorFn().catch(() => undefined); ustaviRef.current?.abort(); };
   // Pregledna povrsina kot pogovorno okno: stranski pregled dneva je privzeto zlozen in na voljo z gumbom na vrhu.
   const [prikaziDanes, setPrikaziDanes] = useState(false);
   // na isti strani se preklaplja med pogovorom in nalogami (vsaka naloga je seja); osnutek sporočila ob preklopu ostane
@@ -657,7 +659,7 @@ export function AsistentPanel({
         <div className="lina-odgovor-telo">
           {vprasanje ? <p className="lina-odgovor-vprasanje">{vprasanje.besedilo}</p> : null}
           {zadnje?.vloga === "lina" ? <p className="lina-odgovor-besedilo">{zadnje.besedilo}</p> : null}
-          {caka ? <p className="lina-odgovor-stanje">{t("pogovorPremislja")}{" "}<button type="button" className="lina-gumb-majhen" onClick={() => ustaviRef.current?.abort()}>{t("pogovorUstavi")}</button></p> : null}
+          {caka ? <p className="lina-odgovor-stanje">{t("pogovorPremislja")}{" "}<button type="button" className="lina-gumb-majhen" onClick={ustavi}>{t("pogovorUstavi")}</button></p> : null}
           {poslusam ? <p className="lina-odgovor-stanje">{t("mikPoslusam")}</p> : null}
           {stanje === "prepisujem" ? <p className="lina-odgovor-stanje">{t("mikPrepisujem")}</p> : null}
           {napaka ? <p role="alert" className="lina-odgovor-napaka">{napaka}</p> : null}
@@ -940,7 +942,7 @@ export function AsistentPanel({
             <div className="flex items-center gap-2.5 text-sm text-[var(--aurora-2)] py-1">
               <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full bg-[var(--aurora-2)] animate-ping motion-reduce:animate-none" />
               <span>{t("pogovorPremislja")}</span>
-              <button type="button" className="lina-gumb-majhen" onClick={() => ustaviRef.current?.abort()}>{t("pogovorUstavi")}</button>
+              <button type="button" className="lina-gumb-majhen" onClick={ustavi}>{t("pogovorUstavi")}</button>
             </div>
           ) : null}
           <div ref={konec} />

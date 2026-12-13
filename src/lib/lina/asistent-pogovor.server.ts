@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { requireOwner } from "./auth.server.ts";
 import { predlogLokalnihZaZasebno } from "./lokalni-mozgani.ts";
 import { lokalniNamesceni } from "./lokalni-mozgani.server.ts";
@@ -933,10 +934,42 @@ const SPOROCILO_ZASEBNO_BREZ_LOKALNEGA = "V pogovoru so zasebni podatki, lokalne
 
 /** B6: sporočila istega korena se obdelajo po vrsti (telefon + računalnik hkrati ne zaženeta dveh nalog in ne potrdita istega predloga dvakrat). */
 const vrstaPogovora = new Map<string, Promise<unknown>>();
+/**
+ * F2: lastnik ustavi odgovor. Klic modela dobi signal in se PREKINE (ne le cakanje v brskalniku): placan klic ne tece naprej, ne
+ * sprozi nadomestnih modelov, v pogovor pride kratko obvestilo (delnega besedila ni: klic modela ni pretocen).
+ */
+class PrekinjenoLastnik extends Error {}
+const prekinitve = new Map<string, AbortController>();
+const prekinitevALS = new AsyncLocalStorage<AbortSignal>();
+export const BESEDILO_USTAVLJENO = { sl: "Ustavljeno na tvojo zahtevo; odgovor ni dokončan.", en: "Stopped at your request; the answer is not finished." };
+export async function ustaviPogovor(token: string | null, dir?: string): Promise<boolean> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  const c = prekinitve.get(root);
+  if (!c || c.signal.aborted) return false;
+  c.abort();
+  return true;
+}
+async function zPrekinitvijo(args: Parameters<typeof asistentPogovorNotranji>): ReturnType<typeof asistentPogovorNotranji> {
+  const root = resolveDataDir(args[2]);
+  const c = new AbortController();
+  prekinitve.set(root, c);
+  try {
+    return await prekinitevALS.run(c.signal, () => asistentPogovorNotranji(...args));
+  } catch (e) {
+    if (!(e instanceof PrekinjenoLastnik)) throw e;
+    const en = (await razresiJezikUporabnika(root).catch(() => "sl")) === "en";
+    const sporocilo = en ? BESEDILO_USTAVLJENO.en : BESEDILO_USTAVLJENO.sl;
+    const zgodovina = await dodajVPogovor(root, [{ vloga: "lina", besedilo: sporocilo, cas: new Date().toISOString() }]);
+    return { ok: true, sporocilo, zgodovina };
+  } finally {
+    if (prekinitve.get(root) === c) prekinitve.delete(root);
+  }
+}
 export function asistentPogovor(...args: Parameters<typeof asistentPogovorNotranji>): ReturnType<typeof asistentPogovorNotranji> {
   const root = resolveDataDir(args[2]);
   const prejsnji = vrstaPogovora.get(root) ?? Promise.resolve();
-  const moj = prejsnji.catch(() => undefined).then(() => asistentPogovorNotranji(...args));
+  const moj = prejsnji.catch(() => undefined).then(() => zPrekinitvijo(args));
   const rep = moj.catch(() => undefined);
   vrstaPogovora.set(root, rep);
   void rep.then(() => { if (vrstaPogovora.get(root) === rep) vrstaPogovora.delete(root); });
@@ -1291,7 +1324,10 @@ async function asistentPogovorNotranji(
     // naloga 69 (N54-4): mocan model (razmisljanje) dobi daljsi rok; maxTokens 4096 prepreci rezanje sredi stavka pri razmisljajocih modelih
     const cilj = podatekVOknu ? brezBrezplacnih(b) : b;
     const rok = rokPogovora(b.provider, b.model);
-    const r = await callProvider({ ...cilj, text: vhod.text, system: sistemGlavni, maxTokens: 4096, najvecZnakov: 12_000, najvecVhoda: okno, vsebinaKlica: false, timeoutMs: b.provider === "omniroute" ? 12_000 : rok, zgornjiRokMs: rok });
+    const signalLastnika = prekinitevALS.getStore();
+    if (signalLastnika?.aborted) throw new PrekinjenoLastnik();
+    const r = await callProvider({ ...cilj, ...(signalLastnika ? { signal: signalLastnika } : {}), text: vhod.text, system: sistemGlavni, maxTokens: 4096, najvecZnakov: 12_000, najvecVhoda: okno, vsebinaKlica: false, timeoutMs: b.provider === "omniroute" ? 12_000 : rok, zgornjiRokMs: rok });
+    if (signalLastnika?.aborted) throw new PrekinjenoLastnik();
     // pregled 7: samo odrez zaradi dolzine se nadaljuje; filter vsebine bi drugi placan klic sprozil znova
     if (r.ok && r.odrezano && !r.filtrirano) {
       const konec = r.text.slice(-300);

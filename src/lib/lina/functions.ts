@@ -1158,6 +1158,14 @@ export const asistentFn = createServerFn({ method: "POST" })
     return asistentPogovorZId(data?.idSporocila, String(data?.besedilo ?? ""), await sessionToken(), undefined, Array.isArray(data?.priponke) ? data.priponke : undefined);
   });
 
+/** F2: gumb »Ustavi« prekine tudi klic modela na strezniku (ne le cakanja v brskalniku). */
+export const ustaviPogovorFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { ustaviPogovor } = await import("./asistent-pogovor.server.ts");
+  return { ustavljeno: await ustaviPogovor(await sessionToken()) };
+});
+
 /** Naloga 49 (tocka 3): nastavitev testnega PC v Nastavitvah (samo lastnik). */
 export const testniPcFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
