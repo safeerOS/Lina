@@ -12,7 +12,7 @@ import { callProvider, callProviderZOrodji } from "./providers.ts";
 import {
   izberiMejo, meritveIzDatoteke, nastaviDajalcaVirov, nastaviMapoZaPreizkus, nastaviMejoZaPreizkus, nastaviNajvecSocasnih,
   nastaviRokDrzanjaZaPreizkus, nvidiaSmiDajalec, pocakajZapis, potrdiMeritve, pozabiPomnilnik, pridobiMesto, razberiNvidiaSmi,
-  stanjeOmejitve, type Meritev, type Viri, type ZapisMeritve,
+  stanjeOmejitve, zavijTelo, type Meritev, type Viri, type ZapisMeritve,
 } from "./omejitev-lokalnih.server.ts";
 
 const m = (k: number, n: number, hitrost: number): Meritev[] => Array.from({ length: n }, () => ({ socasnost: k, ms: 1000, znakov: hitrost * 1000 }));
@@ -277,5 +277,21 @@ describe("vrsta, preklic, napake in trajne meritve (lazni streznik)", () => {
     nastaviDajalcaVirov(async () => ({ vramProstoMb: 9000, ramProstoMb: 16000, vramSkupajMb: 16000, cas: Date.now() }));
     pozabiPomnilnik();
     assert.equal(await (async () => { const s = await pridobiMesto("http://127.0.0.1:77/v1"); const j = stanjeOmejitve("http://127.0.0.1:77/v1").meja; s.sprosti({ izid: "ok" }); return j; })(), 2);
+  });
+  it("preklic branja telesa (cancel) sprosti mesto in je zabelezen kot preklic", async () => {
+    await novaMapa();
+    nastaviMejoZaPreizkus(() => 1);
+    const naslov = "http://127.0.0.1:55/v1";
+    const mesto = await pridobiMesto(naslov);
+    let zaprto = false;
+    const neskoncno = new ReadableStream<Uint8Array>({ pull: (c) => new Promise<void>((r) => setTimeout(() => { if (!zaprto) c.enqueue(new TextEncoder().encode("x")); r(); }, 5)), cancel: () => { zaprto = true; } });
+    const odg = zavijTelo(new Response(neskoncno, { status: 200 }), mesto);
+    const bralnik = odg.body!.getReader();
+    await bralnik.read();
+    assert.equal(stanjeOmejitve(naslov).dejavnih, 1);
+    await bralnik.cancel();
+    assert.equal(stanjeOmejitve(naslov).dejavnih, 0, "mesto ostalo zasedeno po preklicu branja");
+    await pocakajZapis();
+    assert.equal((await meritveIzDatoteke()).at(-1)!.izid, "preklic");
   });
 });
