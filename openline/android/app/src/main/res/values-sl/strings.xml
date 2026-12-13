@@ -763,6 +763,8 @@
     <string name="chat_mic_fail">Prepis ni uspel. Poskusite znova ali napišite sporočilo.</string>
     <string name="set_noise_reduction">Zmanjšanje hrupa</string>
     <string name="set_noise_reduction_note">Za hrupne prostore. Klici: Lina filtrira hrup v ozadju klicatelja. Mikrofon asistentke: Lina snema z zmanjšanjem hrupa telefona, sama zazna konec govora, posnetek pa prepiše vaš ponudnik Gemini. Izklopljeno: kot prej (sistemska prepoznava govora).</string>
+    <string name="set_prewarm">Hitrejši odziv: seja s svetovalcem ob zvonjenju</string>
+    <string name="set_prewarm_note">Privzeto izklopljeno. Ko je vklopljeno, se seja z oblačnim svetovalcem odpre 1 s pred prevzemom, da Lina prej spregovori. Podatki klica gredo Googlu tudi za klice, ki jih dvigneš sam ali zavrneš.</string>
     <!-- Prosojna plast predloge (23. 11. 2026) -->
     <string name="overlay_title">Prosojna plast predloge</string>
     <string name="overlay_back">Nazaj</string>

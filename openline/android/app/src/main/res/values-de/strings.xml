@@ -694,6 +694,8 @@
     <string name="chat_mic_fail">Transkription fehlgeschlagen. Versuchen Sie es erneut oder schreiben Sie die Nachricht.</string>
     <string name="set_noise_reduction">Rauschunterdrückung</string>
     <string name="set_noise_reduction_note">Für laute Räume. Anrufe: Lina filtert Hintergrundgeräusche des Anrufers. Mikrofon der Assistentin: Lina nimmt mit der Rauschunterdrückung des Telefons auf, erkennt das Sprechende selbst und Ihr Gemini-Anbieter transkribiert die Aufnahme. Aus: wie bisher (Spracherkennung des Systems).</string>
+    <string name="set_prewarm">Schnellere Antwort: Berater-Sitzung beim Klingeln öffnen</string>
+    <string name="set_prewarm_note">Standardmäßig aus. Wenn an, öffnet sich die Sitzung mit dem Cloud-Berater 1 s vor der Annahme, damit Lina früher spricht. Anrufdaten gehen an Google, auch bei Anrufen, die du selbst annimmst oder abweist.</string>
     <!-- Prosojna plast predloge (23. 11. 2026) -->
     <string name="overlay_title">Vorlagen-Overlay</string>
     <string name="overlay_back">Zurück</string>

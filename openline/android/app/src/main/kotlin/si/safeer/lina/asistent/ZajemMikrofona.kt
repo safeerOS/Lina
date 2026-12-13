@@ -24,6 +24,17 @@ object ZmanjsanjeHrupa {
 }
 
 /**
+ * Stikalo »Hitrejsi odziv« (lastnik 13. 12. 2026, po nasvetu: oblak samo ko res rabi pomoc): ob zvonjenju odpre sejo z oblacnim svetovalcem
+ * 1 s pred prevzemom. PRIVZETO IZKLOPLJENO: podatki klica bi sicer sli Googlu tudi za klice, ki jih dvigne lastnik sam ali jih zavrne.
+ */
+object PredgretjeSeje {
+    private const val PREFS = "lina_zvok"
+    private const val KLJUC = "predgretje_seje"
+    fun vklopljeno(c: Context): Boolean = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KLJUC, false)
+    fun nastavi(c: Context, vklop: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KLJUC, vklop).apply()
+}
+
+/**
  * Zajem govora za asistentko (16 kHz mono, 16 bit): vir VOICE_COMMUNICATION (sistem nanj veze obdelavo za govor) in ucinki
  * NoiseSuppressor, AcousticEchoCanceler, AutomaticGainControl, kadar jih naprava ima (isAvailable). Konec govora doloci
  * [KonecGovora] (1,6 s tisine po govoru, 8 s brez govora, najvec 60 s); drugi dotik mikrofona konca prej.

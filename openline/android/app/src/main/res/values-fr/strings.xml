@@ -695,6 +695,8 @@
     <string name="chat_mic_fail">La transcription a échoué. Réessayez ou écrivez le message.</string>
     <string name="set_noise_reduction">Réduction du bruit</string>
     <string name="set_noise_reduction_note">Pour les lieux bruyants. Appels : Lina filtre le bruit de fond de l\'appelant. Micro de l\'assistante : Lina enregistre avec la réduction de bruit du téléphone, détecte elle-même la fin de la parole et votre fournisseur Gemini transcrit l\'enregistrement. Désactivé : comme avant (reconnaissance vocale du système).</string>
+    <string name="set_prewarm">Réponse plus rapide : ouvrir la session du conseiller pendant la sonnerie</string>
+    <string name="set_prewarm_note">Désactivé par défaut. Si activé, la session avec le conseiller cloud s\'ouvre 1 s avant la prise d\'appel, pour que Lina parle plus tôt. Les données d\'appel vont à Google même pour les appels que tu prends toi-même ou refuses.</string>
     <!-- Prosojna plast predloge (23. 11. 2026) -->
     <string name="overlay_title">Calque transparent du modèle</string>
     <string name="overlay_back">Retour</string>
