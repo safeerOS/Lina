@@ -430,26 +430,35 @@ export function nejasnoDelo(besedilo: string): boolean {
   return PROSNJA_DELA_RE.test(c) && DELO_PREDMET_RE.test(c);
 }
 
-export function razvrstiNamero(
+export type PraviloNamere = "prazno" | "ukaz-zagona" | "potrditev" | "informativno" | "github" | "pisanje" | "glagol-predmet" | "orkestrator" | "privzeto";
+
+/** Razvrstitev z razlogom: ENA odlocitev v kodi (model je ne sprejema); pravilo gre v dnevnik odlocitev. */
+export function razvrstiNamereZRazlogom(
   besedilo: string,
   moznosti: { cakaPotrditev?: boolean } = {},
-): NameraSporocila {
+): { namera: NameraSporocila; pravilo: PraviloNamere } {
   const c = besedilo.trim();
-  if (!c) return "pogovor";
+  if (!c) return { namera: "pogovor", pravilo: "prazno" };
   // izrecen ukaz lastnika (A1/A2: ponudba »zazeni nalogo: ...«) je vedno delo
-  if (UKAZ_ZAGON_NALOGE_RE.test(c)) return "delo";
-  if (POTRDITEV_RE.test(c)) return moznosti.cakaPotrditev !== false ? "potrditev" : "pogovor";
+  if (UKAZ_ZAGON_NALOGE_RE.test(c)) return { namera: "delo", pravilo: "ukaz-zagona" };
+  if (POTRDITEV_RE.test(c)) return { namera: moznosti.cakaPotrditev !== false ? "potrditev" : "pogovor", pravilo: "potrditev" };
   const jedro = c.replace(UVOD_RE, "");
   const prosnja = jedro !== c && DELO_2OS_RE.test(jedro);
-  if (!prosnja && INFORMATIVNO_RE.test(c)) return "pogovor";
+  if (!prosnja && INFORMATIVNO_RE.test(c)) return { namera: "pogovor", pravilo: "informativno" };
   // Povezave GitHub gredo v namenski bralnik kode (varovala za podatke tretjih)
-  if (/https?:\/\/(?:www\.)?github\.com\//i.test(c)) return "pogovor";
-  if (DELO_PISANJE_RE.test(jedro) && !SPOROCILO_RE.test(jedro)) return "delo";
-  if (!/^(?:napi[sš]|doda|spremeni|uredi)/iu.test(jedro) && (DELO_GLAGOL_RE.test(jedro) || prosnja) && DELO_PREDMET_RE.test(c)) return "delo";
-  if (/(?:z\s+orkestratorj\w*|v\s+orkestratorju|za[zž]eni\s+orkestrator\w*|samostojno\s+z\s+orodj\w*|Lina-naloge)/iu.test(c)) {
-    return "delo";
+  if (/https?:\/\/(?:www\.)?github\.com\//i.test(c)) return { namera: "pogovor", pravilo: "github" };
+  if (DELO_PISANJE_RE.test(jedro) && !SPOROCILO_RE.test(jedro)) return { namera: "delo", pravilo: "pisanje" };
+  if (!/^(?:napi[sš]|doda|spremeni|uredi)/iu.test(jedro) && (DELO_GLAGOL_RE.test(jedro) || prosnja) && DELO_PREDMET_RE.test(c)) {
+    return { namera: "delo", pravilo: "glagol-predmet" };
   }
-  return "pogovor";
+  if (/(?:z\s+orkestratorj\w*|v\s+orkestratorju|za[zž]eni\s+orkestrator\w*|samostojno\s+z\s+orodj\w*|Lina-naloge)/iu.test(c)) {
+    return { namera: "delo", pravilo: "orkestrator" };
+  }
+  return { namera: "pogovor", pravilo: "privzeto" };
+}
+
+export function razvrstiNamero(besedilo: string, moznosti: { cakaPotrditev?: boolean } = {}): NameraSporocila {
+  return razvrstiNamereZRazlogom(besedilo, moznosti).namera;
 }
 
 /** Validacija sheme Projekta ob branju z diska (fail-closed za okvarjene ali potvorjene datoteke). */
