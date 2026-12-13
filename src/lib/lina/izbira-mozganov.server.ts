@@ -233,6 +233,15 @@ export type StanjeIzbire = {
   delezLokalnih: { lokalno: number; skupaj: number; delez: number | null };
 } & ReturnType<typeof dnevnikIzbire>;
 
+/**
+ * S7: ob vklopljenem pravilu »zasebno samo lokalno« zasebna vsebina (sporocila klicateljev, glas, osebno razumevanje) NE gre ponudniku
+ * v oblaku; lokalni (custom) smé. Napaka branja nastavitev = blokiraj (fail closed).
+ */
+export async function zasebnoBlokiraOblak(dir: string | undefined, ponudnik: string): Promise<boolean> {
+  if (ponudnik === "custom") return false;
+  return nastavitveIzbire(dir).then((n) => n.zasebnoLokalno === true, () => true);
+}
+
 export async function stanjeIzbire(token: string | null, dir?: string): Promise<StanjeIzbire> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
