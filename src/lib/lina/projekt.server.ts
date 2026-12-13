@@ -475,21 +475,42 @@ export async function nastaviMerila(root: string, projektId: string, preverjanja
 }
 
 /**
- * G5: lastnik pred potrditvijo uredi nacrt: pove, KATERI koraki ostanejo in v KAKSNEM vrstnem redu (brisanje, preurejanje).
- * Besedila korakov ne more spreminjati (jih je sestavila koda iz njegovega cilja). Odvisnosti se zgradijo po novem vrstnem redu,
+ * G5: lastnik pred potrditvijo uredi nacrt: pove, KATERI koraki ostanejo, v KAKSNEM vrstnem redu, lahko jim spremeni besedilo
+ * ali doda novega (najvec 6). Besedilo je njegovo (ne modelovo); nov ali urejen korak dobi navodilo iz tega besedila. Odvisnosti se zgradijo po novem vrstnem redu,
  * merila zadnjega koraka so vsa, vmesni nosijo samo datoteke, ki jih omenjajo (kot G7). Zgostitev se spremeni: stari »da« ne velja.
  */
 export async function nastaviKorake(root: string, projektId: string, vrstniRed: unknown): Promise<Projekt> {
   const p = await preberiProjekt(root, projektId);
   if (!p || !p.listina) throw new Error("Projekt ali listina ne obstaja.");
   if (p.faza !== "cakam-listino" || p.listina.potrjeno) throw new Error("Koraki se popravijo samo pred potrditvijo listine.");
-  if (!Array.isArray(vrstniRed) || vrstniRed.length < 1 || vrstniRed.length > p.koraki.length || !vrstniRed.every((x) => typeof x === "string")) throw new Error("Neveljaven seznam korakov.");
-  if (new Set(vrstniRed).size !== vrstniRed.length) throw new Error("Korak je naveden dvakrat.");
+  // vnos: id obstojecega koraka (nespremenjen) ali { id?, besedilo } (urejen obstojeci ali nov korak, besedilo je lastnikovo)
+  type Vnos = string | { id?: string; besedilo: string };
+  const NAJVEC_KORAKOV_NACRTA = 6;
+  if (!Array.isArray(vrstniRed) || vrstniRed.length < 1 || vrstniRed.length > NAJVEC_KORAKOV_NACRTA) throw new Error("Neveljaven seznam korakov.");
+  const vnosi = vrstniRed as Vnos[];
+  const idVnosa = (v: Vnos) => (typeof v === "string" ? v : v?.id);
+  for (const v of vnosi) {
+    const veljaven = typeof v === "string" || (!!v && typeof v === "object" && typeof v.besedilo === "string" && v.besedilo.trim().length >= 3 && v.besedilo.length <= 300 && (v.id === undefined || typeof v.id === "string"));
+    if (!veljaven) throw new Error("Neveljaven seznam korakov.");
+  }
+  const navedeni = vnosi.map(idVnosa).filter((x): x is string => typeof x === "string");
+  if (new Set(navedeni).size !== navedeni.length) throw new Error("Korak je naveden dvakrat.");
   const poId = new Map(p.koraki.map((k) => [k.id, k]));
-  const izbrani = (vrstniRed as string[]).map((id) => poId.get(id) ?? null);
-  if (izbrani.some((k) => k === null)) throw new Error("Neznan korak.");
+  if (navedeni.some((id) => !poId.has(id))) throw new Error("Neznan korak.");
+  let naslednjaStevilka = Math.max(0, ...p.koraki.map((k) => Number(/^k(\d+)$/.exec(k.id)?.[1] ?? 0))) + 1;
+  const izbrani: Korak[] = vnosi.map((v) => {
+    const id = idVnosa(v);
+    const stari = id ? poId.get(id)! : null;
+    if (typeof v === "string") return stari!;
+    const besedilo = v.besedilo.replace(/\s+/g, " ").trim();
+    if (stari) return { ...stari, naslov: besedilo.slice(0, 80), navodilo: besedilo.slice(0, 1900) };
+    return {
+      id: `k${naslednjaStevilka++}`, naslov: besedilo.slice(0, 80), navodilo: besedilo.slice(0, 1900), izvajalec: "lina" as const, agent: null,
+      zapisId: null, kopija: null, merila: [], odvisnosti: [], stanje: "cakam" as const, poskusi: 0, zadnjiIzid: null, ustvarjen: "listina" as const,
+    };
+  });
   const zadnji = izbrani.length - 1;
-  const koraki: Korak[] = (izbrani as Korak[]).map((k, i) => ({
+  const koraki: Korak[] = izbrani.map((k, i) => ({
     ...k,
     odvisnosti: i === 0 ? [] : [izbrani[i - 1]!.id],
     merila: i === zadnji

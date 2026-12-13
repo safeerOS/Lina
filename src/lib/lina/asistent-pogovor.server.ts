@@ -537,7 +537,9 @@ async function zazeniOrkestratorIzPogovora(
           ? `I prepared project ${projekt.id}${zagon.delovnaMapa ? ` in ${zagon.delovnaMapa}` : ""}.\n${kajNaj}Done means:\n${merila}\nI will not: ${neBom}.\nOpen Computer and press "Confirm charter" to start (you can adjust the checks there first).`
           : `Pripravila sem projekt ${projekt.id}${zagon.delovnaMapa ? ` v mapi ${zagon.delovnaMapa}` : ""}.\n${kajNaj}Narejeno pomeni:\n${merila}\nNe bom: ${neBom}.\nV zavihku Računalnik pritisnite »Potrdi listino«, da začnem (merila lahko tam prej popravite).`,
       };
-      izidListine.sporocilo += vabilo;
+      // A5/G5: »da« v pogovoru potrdi nacrt, zato ga lastnik v pogovoru tudi vidi
+      const nacrt = projekt.koraki.length > 1 ? `\n${en ? "Plan" : "Načrt"}:\n${projekt.koraki.map((k, i) => `${i + 1}. ${k.naslov}`).join("\n")}` : "";
+      izidListine.sporocilo += nacrt + vabilo;
       return izidListine;
     }
     // lastnik 11. 12. 2026: kdor naroči mapo ali datoteko, je ustvarjanje s tem dovolil; tvegani koraki še vedno vprašajo

@@ -127,11 +127,12 @@ describe("A5: »da« deluje tudi, ko listino ponudi oznaka modela (ne le neposre
       globalThis.fetch = (async (url: string | URL | Request) => {
         const u = new URL(String(url instanceof Request ? url.url : url));
         if (u.hostname !== "generativelanguage.googleapis.com") throw new Error(`nepricakovan naslov ${u.hostname}`);
-        const besedilo = klicev++ === 0 ? "Lotim se tega. [[orkestrator: Popravi napako v skripti ~/projekti/orodje/zazeni.py]]" : "V redu.";
+        const besedilo = klicev++ === 0 ? "Lotim se tega. [[orkestrator: Popravi napako v skripti ~/projekti/orodje/zazeni.py:\n1. Preberi skripto zazeni.py\n2. Popravi napako v njej in preveri]]" : "V redu.";
         return Response.json({ candidates: [{ content: { parts: [{ text: besedilo }] }, finishReason: "STOP" }] });
       }) as typeof fetch;
       const ponudba = await asistentPogovor("Ali lahko pogledaš, kaj je narobe s skripto zazeni.py v mapi orodje?", token, dir);
       assert.match(ponudba.zgodovina.at(-1)?.besedilo ?? "", /odgovorite »da«/, "vabilo je tudi na poti z oznako");
+      assert.match(ponudba.zgodovina.at(-1)?.besedilo ?? "", /Načrt:\n1\. Preberi skripto[\s\S]*\n2\. Popravi napako/, "nacrt je viden v pogovoru, ker ga »da« potrdi");
       assert.equal(zapisan(dir), true, "listina je vezana na Linino sporočilo");
       assert.equal((await orkestrator(dir).seznam()).length, 0);
       await asistentPogovor("da", token, dir);

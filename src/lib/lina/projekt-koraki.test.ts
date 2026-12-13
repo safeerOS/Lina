@@ -46,6 +46,21 @@ describe("G5: lastnik uredi nacrt pred potrditvijo", () => {
     });
   });
 
+  it("urejeno besedilo in nov korak: navodilo iz lastnikovega besedila, zgostitev se spremeni, najvec 6 korakov", async () => {
+    await zMapo(async (dir) => {
+      const p = await odpriProjekt(dir, CILJ, { delovnaMapa: dir });
+      const u = await nastaviKorake(dir, p.id, ["k1", { id: "k2", besedilo: "  Napisi index.html in ga   poveži s podatki " }, "k3", { besedilo: "Dodaj tiskanje strani" }]);
+      assert.deepEqual(u.koraki.map((k) => k.id), ["k1", "k2", "k3", "k4"]);
+      assert.equal(u.koraki[1]!.navodilo, "Napisi index.html in ga poveži s podatki");
+      assert.equal(u.koraki[3]!.navodilo, "Dodaj tiskanje strani");
+      assert.deepEqual(u.koraki[3]!.odvisnosti, ["k3"]);
+      assert.notEqual(u.listina!.zgostitev, p.listina!.zgostitev);
+      for (const slab of [[{ besedilo: "ab" }], [{ id: "k9", besedilo: "neznan korak" }], Array.from({ length: 7 }, (_, i) => ({ besedilo: `korak stevilka ${i}` }))]) {
+        await assert.rejects(() => nastaviKorake(dir, p.id, slab), /./);
+      }
+    });
+  });
+
   it("projekt z enim korakom ima isto zgostitev kot pred G5 (zapisi se ne pokvarijo)", async () => {
     await zMapo(async (dir) => {
       const p = await odpriProjekt(dir, "Naredi index.html stran brez objave", { delovnaMapa: dir });

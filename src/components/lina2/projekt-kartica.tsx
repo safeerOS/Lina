@@ -75,8 +75,12 @@ export function seLahkoNadaljuje(p: JavniProjekt): boolean {
 }
 
 /** G5: nacrt pred potrditvijo; lastnik korak odstrani ali premakne, »Potrdi« velja za nacrt, ki ga vidi (zgostitev). */
-function Nacrt({ p, zaposlen, onKoraki }: { p: JavniProjekt; zaposlen: boolean; onKoraki: (vrstniRed: string[]) => unknown }) {
+type VnosKoraka = string | { id?: string; besedilo: string };
+function Nacrt({ p, zaposlen, onKoraki }: { p: JavniProjekt; zaposlen: boolean; onKoraki: (vrstniRed: VnosKoraka[]) => unknown }) {
   const ids = p.koraki.map((k) => k.id);
+  const [urejam, setUrejam] = useState<string | null>(null);
+  const [besedilo, setBesedilo] = useState("");
+  const [novo, setNovo] = useState("");
   const premakni = (i: number, d: number) => { const n = [...ids]; [n[i], n[i + d]] = [n[i + d]!, n[i]!]; void onKoraki(n); };
   return (
     <>
@@ -84,13 +88,26 @@ function Nacrt({ p, zaposlen, onKoraki }: { p: JavniProjekt; zaposlen: boolean; 
       <ol className="mt-2 grid list-decimal gap-1.5 pl-5 text-sm">
         {p.koraki.map((k, i) => (
           <li key={k.id}>
-            <span className="break-words">{k.naslov}</span>{" "}
+            {urejam === k.id ? (
+              <form className="inline-flex flex-wrap items-center gap-1" onSubmit={(e) => { e.preventDefault(); if (besedilo.trim().length >= 3) { void onKoraki(ids.map((x) => (x === k.id ? { id: x, besedilo } : x))); setUrejam(null); } }}>
+                <input type="text" value={besedilo} maxLength={300} aria-label={t2("prKorakUredi")} onChange={(e) => setBesedilo(e.target.value)} className={`${POLJE} min-w-0 flex-1`} />
+                <button type="submit" disabled={zaposlen || besedilo.trim().length < 3} className="lina-gumb-majhen">{t2("prKorakShrani")}</button>
+              </form>
+            ) : <span className="break-words">{k.naslov}</span>}{" "}
+            <button type="button" disabled={zaposlen} className="rounded-full px-2 text-xs text-[var(--color-moss)] hover:text-[var(--color-ink)] disabled:opacity-40" aria-label={`${t2("prKorakUredi")}: ${k.naslov}`} onClick={() => { setUrejam(k.id); setBesedilo(k.naslov); }}>{t2("prKorakUredi")}</button>
             <button type="button" disabled={zaposlen || i === 0} className="rounded-full px-2 text-xs text-[var(--color-moss)] hover:text-[var(--color-ink)] disabled:opacity-40" aria-label={`${t2("prKorakGor")}: ${k.naslov}`} onClick={() => premakni(i, -1)}>↑</button>
             <button type="button" disabled={zaposlen || i === p.koraki.length - 1} className="rounded-full px-2 text-xs text-[var(--color-moss)] hover:text-[var(--color-ink)] disabled:opacity-40" aria-label={`${t2("prKorakDol")}: ${k.naslov}`} onClick={() => premakni(i, 1)}>↓</button>
             <button type="button" disabled={zaposlen || p.koraki.length <= 1} className="rounded-full px-2 text-xs text-[var(--color-moss)] hover:text-[var(--color-ink)] disabled:opacity-40" aria-label={`${t2("prOdstrani")}: ${k.naslov}`} onClick={() => void onKoraki(ids.filter((x) => x !== k.id))}>{t2("prOdstrani")}</button>
           </li>
         ))}
       </ol>
+      {p.koraki.length < 6 ? (
+        <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (novo.trim().length >= 3) { void onKoraki([...ids, { besedilo: novo }]); setNovo(""); } }}>
+          <label className="sr-only" htmlFor={`pr-korak-${p.id}`}>{t2("prKorakDodaj")}</label>
+          <input id={`pr-korak-${p.id}`} type="text" value={novo} maxLength={300} placeholder={t2("prKorakDodaj")} onChange={(e) => setNovo(e.target.value)} className={`${POLJE} min-w-0 flex-1`} />
+          <button type="submit" disabled={zaposlen || novo.trim().length < 3} className="lina-gumb-majhen">{t2("prKorakDodaj")}</button>
+        </form>
+      ) : null}
     </>
   );
 }
