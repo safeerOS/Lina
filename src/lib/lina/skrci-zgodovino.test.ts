@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { skrciZgodovino } from "./orkestrator.ts";
+import { izberiZaPrikaz } from "./orkestrator.server.ts";
 
 const velik = "x".repeat(50_000);
 
@@ -24,5 +25,13 @@ describe("D5: skrciZgodovino", () => {
   it("pod mejo se nic ne spremeni", () => {
     const sp = [{ vloga: "uporabnik", besedilo: "kratko" }, { vloga: "asistent", besedilo: "ok", klici: [] }] as never[];
     assert.deepEqual(skrciZgodovino(sp), sp);
+  });
+
+  it("D9: starejsa naloga, ki caka lastnika, ostane v prikazu poleg 20 najnovejsih", () => {
+    const naloge = [...Array.from({ length: 25 }, (_, i) => ({ id: `n${i}`, faza: i === 23 ? "caka-lastnika" : "koncano" })), { id: "tuja", faza: "caka-lastnika", nepreverjeno: true }];
+    const r = izberiZaPrikaz(naloge);
+    assert.equal(r.length, 21);
+    assert.ok(r.some((x) => x.id === "n23"), "cakajoca naloga je izginila");
+    assert.ok(!r.some((x) => x.id === "tuja"), "nepreverjena ne sme na prikaz mimo meje");
   });
 });

@@ -2341,6 +2341,13 @@ export type StanjeOrkestratorja = {
   ucenjeIzkusenj?: import("./ucenje-izkusenj.server.ts").PregledUcenja;
 };
 
+/** D9: prikaz je 20 najnovejsih nalog, a starejsa preverjena naloga, ki CAKA lastnika/pomocnika, nikoli ne izgine (do 30 dodatnih). */
+export function izberiZaPrikaz<T extends { faza: string; nepreverjeno?: boolean }>(urejene: readonly T[]): T[] {
+  const prve = urejene.slice(0, 20);
+  const caka = (x: T) => !x.nepreverjeno && (x.faza === "caka-lastnika" || x.faza === "caka-potrditev" || x.faza === "caka-pomocnika");
+  return [...prve, ...urejene.slice(20).filter(caka).slice(0, 30)];
+}
+
 export async function stanjeOrkestratorja(token: string | null, dir?: string): Promise<StanjeOrkestratorja> {
   const root = resolveDataDir(dir);
   const { requireOwner } = await import("./auth.server.ts");
@@ -2355,7 +2362,7 @@ export async function stanjeOrkestratorja(token: string | null, dir?: string): P
   const projekti = await import("./projekt.server.ts")
     .then((m) => m.seznamProjektov(root, vseNaloge.filter((x) => !x.nepreverjeno)))
     .catch(() => []);
-  const naloge = vseNaloge.sort((a, b) => Number(!!a.nepreverjeno) - Number(!!b.nepreverjeno)).slice(0, 20).map((s) => {
+  const naloge = izberiZaPrikaz(vseNaloge.sort((a, b) => Number(!!a.nepreverjeno) - Number(!!b.nepreverjeno))).map((s) => {
     const j = javnaNaloga(s);
     const v = j.cakanje?.vprasanjeId && !j.nepreverjeno ? vprasanja.find((x) => x.id === j.cakanje!.vprasanjeId && x.stanje === "caka") : undefined;
     const odlozene = j.nepreverjeno ? [] : j.odlozeni.flatMap((e) => {
