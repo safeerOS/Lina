@@ -1420,6 +1420,14 @@ export const dnevnikDelaFn = createServerFn({ method: "GET" }).handler(async () 
 });
 
 /** Orkestrator (Lina sama vodi vecstopenjsko nalogo z orodji, 25. 11. 2026): stanje, nova naloga, ustavi, odgovor, potrdi/zavrni. */
+/** A8: napredek tekočih nalog za pogovor (lahka poizvedba, ne celotno stanje orkestratorja). */
+export const napredekNalogFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { napredekNalog } = await import("./projekt.server.ts");
+  return { vrstice: await napredekNalog(await sessionToken()).catch(() => [] as string[]) };
+});
+
 export const stanjeOrkestratorjaFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
   clearLegacyCookie();

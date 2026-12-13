@@ -495,6 +495,7 @@
     <string name="chat_mic">Sprechen</string>
     <string name="notes_empty">Noch keine Notizen. Lina schreibt sie, wenn Sie sie darum bitten oder wenn sie einen Anruf annimmt.</string>
     <string name="chat_new_conversation">Neues Gespräch</string>
+    <string name="chat_run_task">Aufgabe starten</string>
     <string name="chat_chip_today">Was habe ich heute?</string>
     <string name="chat_chip_calls">Letzte Anrufe zusammenfassen</string>
     <string name="chat_chip_remind">Erinnere mich …</string>

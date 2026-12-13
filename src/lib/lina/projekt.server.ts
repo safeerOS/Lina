@@ -577,6 +577,18 @@ export function vVrstiProjekta<T>(projektId: string, delo: () => Promise<T>): Pr
   return naslednji;
 }
 
+/** A8: kratke vrstice »Lina dela …« za pogovor (samo lastnik; brez poti in vsebine, le cilj in števila meril). */
+export async function napredekNalog(token: string | null, dir?: string): Promise<string[]> {
+  const root = resolveDataDir(dir);
+  const { requireOwner } = await import("./auth.server.ts");
+  await requireOwner(token, root);
+  const { orkestrator } = await import("./orkestrator.server.ts");
+  const { vrsticeNapredka } = await import("./ponudba-naloge.ts");
+  const naloge = (await orkestrator(dir).seznam()).filter((x) => !x.nepreverjeno);
+  const projekti = await seznamProjektov(root, naloge);
+  return vrsticeNapredka(projekti, false).slice(0, 5);
+}
+
 /** Kaj Lina zapiše v pogovor, ko zagon obstane: čakanje na lastnika ni zaključek. */
 export function sporociloIzida(st: { faza: string; odgovor?: string | null; dogodki: ReadonlyArray<{ vrsta: string; besedilo?: string }> }, en: boolean): string {
   if (st.faza === "caka-potrditev" || st.faza === "caka-lastnika")

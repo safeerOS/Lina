@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Ustavljeno, zUstavitvijo } from "../../lib/lina/ustavi-cakanje.ts";
 import { en, jezikVmesnika, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
-import { asistentFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
+import { asistentFn, napredekNalogFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
 import { PRIVZETE_NASTAVITVE_OBVESTIL, odlociObvestilo } from "@/lib/lina/obvestila-odlocitev.ts";
 import { pregledDneva, razberiCas, uraBesedilo, type ZapisKoledar } from "@/lib/lina/koledar.ts";
@@ -21,6 +21,7 @@ import { PreklopNacina, SejeSeznam, useStanjeSej } from "./seje.tsx";
 import { PrejsnjiPogovori } from "./prejsnji-pogovori.tsx";
 import { MarkdownMini } from "./markdown-mini.tsx";
 import { jePonudbaPotrditve } from "@/lib/lina/ponudba-potrditve.ts";
+import { ukazIzPonudbeNaloge } from "@/lib/lina/ponudba-naloge.ts";
 import { HitraAnalizaKodeKartica, PREDPONA_AGENTA, RacunalnikPanel, VprasanjaAgentaKartica, useSejeAgentov } from "./racunalnik.tsx";
 
 /** Izbira v stolpcu sej, ki ni seja: rutine, agenti in nastavitve. */
@@ -178,6 +179,18 @@ export function AsistentPanel({
   const [besedilo, setBesedilo] = useState("");
   const [caka, setCaka] = useState(false);
   cakaRef.current = caka;
+  // A8: napredek tekocih nalog (cilj, merila z dokazom); lahka poizvedba na 4 s samo ko je zavihek viden
+  const [napredek, setNapredek] = useState<string[]>([]);
+  useEffect(() => {
+    let zivo = true;
+    const preberi = () => {
+      if (document.visibilityState !== "visible") return;
+      void napredekNalogFn().then((o) => { if (zivo) setNapredek(o.vrstice); }).catch(() => undefined);
+    };
+    preberi();
+    const casovnik = setInterval(preberi, 4000);
+    return () => { zivo = false; clearInterval(casovnik); };
+  }, []);
   // F2 pretakanje: med cakanjem kratko povprasevanje po osnutku (strezniku ze filtriran; ni odgovor). Ob koncu, napaki ali prekinitvi izgine.
   const [osnutek, setOsnutek] = useState("");
   useEffect(() => {
@@ -689,6 +702,11 @@ export function AsistentPanel({
         <div className="lina-odgovor-telo">
           {vprasanje ? <p className="lina-odgovor-vprasanje">{vprasanje.besedilo}</p> : null}
           {zadnje?.vloga === "lina" ? <p className="lina-odgovor-besedilo">{zadnje.besedilo}</p> : null}
+          {napredek.length ? (
+            <ul className="lina-odgovor-stanje" data-napredek-nalog="true" aria-live="polite">
+              {napredek.map((v) => <li key={v}>{v}</li>)}
+            </ul>
+          ) : null}
           {caka && osnutek ? (
             <div className="flex items-start gap-3 w-full opacity-70" aria-live="off" data-osnutek="true">
               <div className="flex-1 min-w-0 text-[var(--color-ink)] text-[16px] leading-[1.65] break-words whitespace-pre-wrap italic">
@@ -941,6 +959,9 @@ export function AsistentPanel({
                     </button>
                     {i === sporocila.length - 1 && !caka && s.cakaPotrditev !== true ? (
                       <button type="button" className="rounded-md px-1.5 py-0.5 text-[var(--color-moss)] hover:text-[var(--color-ink)]" onClick={() => void ponovi(false)}>{t("pogovorPonovi")}</button>
+                    ) : null}
+                    {i === sporocila.length - 1 && !caka && s.vloga === "lina" && ukazIzPonudbeNaloge(s.besedilo) ? (
+                      <button type="button" className="rounded-lg border border-[var(--color-rule)] bg-[var(--color-surface)] hover:bg-[var(--color-sheet)] text-[var(--color-ink)] px-2.5 py-1 text-xs" data-zazeni-nalogo="true" onClick={() => void poslji(ukazIzPonudbeNaloge(s.besedilo)!)}>{t("pogovorZazeniNalogo")}</button>
                     ) : null}
                     {i === sporocila.length - 1 && !caka && (
                       s.cakaPotrditev === true ||

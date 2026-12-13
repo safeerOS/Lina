@@ -387,6 +387,10 @@ class LinaPogovorPogled(
                 if (besedilo in lokalniRezultati) vrstica.addView(dejanje(a.getString(R.string.docs_chat_send)) {
                     if (!caka) a.getString(R.string.docs_chat_send_prefix).let { posljiBesedilo(it + "\n\n" + besedilo, it + "\n\n" + besedilo, nezaupano = true) }
                 })
+                // A1: ponudba »zazeni nalogo: ...« je pri zadnjem odgovoru gumb (naloga se nikoli ne zazene sama)
+                if (par === sporocila.lastOrNull() && !caka) si.safeer.lina.samostojna.ukazIzPonudbeNaloge(besedilo)?.let { ukaz ->
+                    vrstica.addView(dejanje(a.getString(R.string.chat_run_task)) { posljiBesedilo(ukaz, ukaz) })
+                }
                 if (vrsticiZaPonovitev.imaGumb(par, ponovitevMogoca = napakaZaPonovitev != null)) {
                     vrstica.addView(dejanje(a.getString(R.string.chat_retry)) { ponovi() })
                 }
