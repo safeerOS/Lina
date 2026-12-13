@@ -15,7 +15,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { asistentPogovor, jePodatek } from "./asistent-pogovor.server.ts";
 import { setupOwner } from "./auth.server.ts";
-import { shraniLastniStreznik } from "./keys.server.ts";
+import { izberiModelPogovora, pogovorBrain, saveBrain, shraniLastniStreznik } from "./keys.server.ts";
 import { nastaviPrivzeteOdvisnostiN8n, potrdiPredlogN8n, predlagajZagonTokaN8n, ukazN8n } from "./n8n.server.ts";
 import { POT_POSILJANJA, VRSTA_IMAP, VRSTA_SMTP, sestaviTokIzOpisa } from "./n8n.ts";
 import { DATOTEKA_ZADNJE_POSTE, GLAVA_POSTE, nastaviRazvrscanje, razberiNameroPoste } from "./posta-pogovor.server.ts";
@@ -193,6 +193,24 @@ describe("naloga 56: e-posta prek n8n", () => {
     assertNacin(statSync(path.join(dir, DATOTEKA_ZADNJE_POSTE)).mode, 0o600);
     // glava sama (brez zastavice, npr. po sinhronizaciji) je dovolj, da sporocilo velja za podatek
     assert.equal(jePodatek({ vloga: "lina", besedilo: b, cas: "" }), true);
+  });
+
+  it("S7: ob zasebnem pravilu in oblacnem modelu posta ne gre v oblak (0 zahtevkov modelu)", async () => {
+    await saveBrain({ provider: "openrouter", model: "anthropic/claude-sonnet-4", key: "sk-or-v1-izmisljen-kljuc-s7-posta" }, token, dir);
+    await izberiModelPogovora({ provider: "openrouter", model: "anthropic/claude-sonnet-4" }, token, dir);
+    assert.equal((await pogovorBrain(dir))?.provider, "openrouter", "predpogoj: pogovor gre oblacnemu modelu");
+    writeFileSync(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    const oblak: string[] = [];
+    const prejFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes("openrouter.ai")) {
+        oblak.push(String(init?.body ?? ""));
+        return new Response(JSON.stringify({ choices: [{ message: { content: "#1 povzetek" }, finish_reason: "stop" }] }), { status: 200 });
+      }
+      return prejFetch(url, init);
+    }) as typeof fetch;
+    await asistentPogovor("Preberi prejeto pošto", token, dir);
+    assert.equal(oblak.filter((b) => b.includes("Termin servisa")).length, 0, "vsebina poste ne gre v oblak");
   });
 
   it("osnutek: prejemnika in zadevo doloci koda iz poste, model samo besedilo; poslje se sele po enem »da«", async () => {

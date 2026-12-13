@@ -201,6 +201,16 @@ describe("naloga 43: posnetek zaslona racunalnika", () => {
     assert.equal(k2.length, 0);
   });
 
+  it("S7: ob zasebnem pravilu posnetek zaslona ne gre oblacnemu modelu (0 klicev)", async () => {
+    const root = await koren();
+    await writeFile(path.join(root, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+    const klici: ProviderCall[] = [];
+    const odv = { ...lazno({ fokus: OSPREDJE }).odv, opisi: undefined, ponudnik: { mozgani: async () => ({ provider: "gemini", model: "m", key: "k" }), klic: async (v: ProviderCall) => (klici.push(v), { ok: true as const, text: "Okno terminala." }) } };
+    const r = await poImenu(orodjaLine(root, { zaslon: odv })).get("posnetek_zaslona_racunalnika")!.izvedi({ namen: "x x x" }, ctx("o-00000000000000a5"));
+    assert.ok("ok" in r && r.ok, JSON.stringify(r));
+    assert.equal(klici.length, 0);
+  });
+
   it("okno v ospredju se med posnetkom zamenja na posto: posnetek izbrisan, model ni poklican", async () => {
     const root = await koren();
     const l = lazno({ fokus: OSPREDJE }, { oknoPo: "Mail.thunderbird" });

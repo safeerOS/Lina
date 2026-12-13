@@ -9,7 +9,7 @@ import { opisZadetkov, pregledOdhodnega } from "./varovala-agentov.ts";
 import { casBesedilo, casBesediloEn, jeKoledarskaNamera, navodiloIzluscenja, odgovorDneva, razberiIzluscenje, vprasanjeDneva } from "./koledar.ts";
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
 import { activeBrain, pogovorBrain, razlogBrezAsistentke } from "./keys.server.ts";
-import { klicZNadomestnim, nacrtMozganov, nastavitveIzbire, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
+import { klicZNadomestnim, nacrtMozganov, nastavitveIzbire, zasebnoBlokiraOblak, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
 import { besediloPreklopa, klicPoVerigiZBesedilom, verigaAsistentke } from "./preklop-ponudnikov.server.ts";
 import { izlocitevVzrok, preskociNedelujocega, razlogNapakeModela, stanjeNedelujocega, zabeleziIzidModela } from "./preklop-ponudnikov.ts";
 import type { Kandidat } from "./izbira-mozganov.ts";
@@ -1291,8 +1291,11 @@ async function asistentPogovorNotranji(
     const kandidat = (await pogovorBrain(root)) ?? (await nacrtMozganov(root, { besedilo: novo }, { zaupno: true }).catch(() => null))?.red[0] ?? null;
     const zaupni = kandidat ? brezBrezplacnih(kandidat) : null;
     const posta = zaupni
-      ? await obdelajPostoVPogovoru(root, novo, (system, text) =>
-          callProvider({ ...zaupni, text: hideSecret(text, zaupni.key), system, maxTokens: 800, najvecZnakov: 3000, najvecVhoda: 50_000, vsebinaKlica: false }),
+      ? await obdelajPostoVPogovoru(root, novo, async (system, text) =>
+          // S7: e-posta je podatek; ob zasebnem pravilu ne gre oblaku
+          (await zasebnoBlokiraOblak(root, zaupni.provider))
+            ? { ok: false as const, sporocilo: "Zasebno pravilo je vklopljeno: e-pošte ne pošiljam v oblak. Dodaj »Lasten strežnik« ali izklopi pravilo v Nastavitvah." }
+            : callProvider({ ...zaupni, text: hideSecret(text, zaupni.key), system, maxTokens: 800, najvecZnakov: 3000, najvecVhoda: 50_000, vsebinaKlica: false }),
         )
       : null;
     if (posta !== null) {
