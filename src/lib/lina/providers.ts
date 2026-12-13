@@ -806,11 +806,20 @@ async function lastniFetch(
   const osnova = normirajNaslov(url.replace(/\/chat\/completions$/, ""));
   if (!osnova.ok) throw new Error(osnova.razlog);
   const rok = Math.max(500, Math.min(Math.min(zgornjaMeja, PROVIDER_TIMEOUT_PRIPONKE_MS), Math.round(timeoutMs)));
-  return fetch(url, {
-    ...init,
-    redirect: "error",
-    signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(rok)]) : AbortSignal.timeout(rok),
-  });
+  // centralna omejitev hkratnih zahtevkov na lasten strežnik (Basalt): obe poti (pogovor, orodja) gresta skozi to funkcijo
+  const { pridobiMesto, zavijTelo } = await import("./omejitev-lokalnih.server.ts");
+  const sprosti = await pridobiMesto(url, init.signal ?? undefined);
+  try {
+    const odgovor = await fetch(url, {
+      ...init,
+      redirect: "error",
+      signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(rok)]) : AbortSignal.timeout(rok),
+    });
+    return zavijTelo(odgovor, sprosti);
+  } catch (e) {
+    sprosti(0);
+    throw e;
+  }
 }
 
 async function callLastni(input: ProviderCall): Promise<RezultatPonudnika> {
