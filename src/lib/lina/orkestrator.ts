@@ -357,6 +357,20 @@ export function skrciZgodovino(sporocila: ReadonlyArray<SporociloOrodja>, meja =
     izhod[i] = { ...s, rezultat: "[star izid izpuscen zaradi dolzine]" };
     skupaj -= pred - dolzina(izhod[i]!);
   }
+  // D5: ce je se predolgo, se krajsajo tudi argumenti starih klicev (npr. 200 kB zapisi_datoteko) in stari odlozeni izidi (vloga uporabnik)
+  // - nikoli prvo sporocilo (cilj) in nikoli zadnjih 6 (tekoci kontekst)
+  const KRAJSE = 400;
+  const skrajsaj = (v: unknown): unknown => (typeof v === "string" && v.length > KRAJSE ? `${v.slice(0, KRAJSE)}[skrajsano zaradi dolzine]` : v);
+  for (let i = 1; i < izhod.length - 6 && skupaj > meja; i++) {
+    const s = izhod[i]!;
+    const pred = dolzina(s);
+    if (s.vloga === "asistent" && s.klici?.length) {
+      izhod[i] = { ...s, klici: s.klici.map((k) => ({ ...k, argumenti: Object.fromEntries(Object.entries(k.argumenti ?? {}).map(([ime, v]) => [ime, skrajsaj(v)])) })) } as SporociloOrodja;
+    } else if (s.vloga === "uporabnik" && s.besedilo.length > KRAJSE) {
+      izhod[i] = { ...s, besedilo: `${s.besedilo.slice(0, KRAJSE)}[skrajsano zaradi dolzine]` };
+    } else continue;
+    skupaj -= pred - dolzina(izhod[i]!);
+  }
   return izhod;
 }
 
