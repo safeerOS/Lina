@@ -48,10 +48,10 @@ const zazeni: Zagon = (ukaz, args, cwd, env) =>
 /** Mape s prijavo, ki jih agent v peskovniku vidi; vse drugo v domači mapi je skrito. */
 const MAPE_PRIJAVE: Record<Exclude<Svetovalec, "claude">, string[]> = { agy: [".gemini", ".antigravity"], grok: [".grok"] };
 
-async function potPrograma(ime: string): Promise<string | null> {
+export async function potPrograma(ime: string): Promise<string | null> {
   for (const mapa of (process.env.PATH ?? "").split(path.delimiter).concat(path.join(homedir(), ".local/bin"))) {
     const pot = path.join(mapa, ime);
-    if (mapa && (await access(pot, 1).then(() => true, () => false))) return pot;
+    if (mapa && path.isAbsolute(mapa) && (await access(pot, 1).then(() => true, () => false))) return pot;
   }
   return null;
 }

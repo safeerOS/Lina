@@ -70,4 +70,24 @@ test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi
     await rm(dir, { recursive: true, force: true });
     await rm(bin, { recursive: true, force: true });
   }
+
 });
+
+
+test("B13: relativni vnos v PATH se preskoci (ne vrne relativne poti)", async () => {
+    const { potPrograma } = await import("./svetovalec.server.ts");
+    const { mkdtemp, writeFile, chmod } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    const d = await mkdtemp(path.join(tmpdir(), "lina-b13-"));
+    await writeFile(path.join(d, "izmisljen-svetovalec-b13"), "#!/bin/sh\n");
+    await chmod(path.join(d, "izmisljen-svetovalec-b13"), 0o755);
+    const staro = process.env.PATH, cwd = process.cwd();
+    try {
+      process.chdir(d);
+      process.env.PATH = ".";
+      assert.equal(await potPrograma("izmisljen-svetovalec-b13"), null);
+      process.env.PATH = d;
+      assert.equal(await potPrograma("izmisljen-svetovalec-b13"), path.join(d, "izmisljen-svetovalec-b13"));
+    } finally { process.chdir(cwd); process.env.PATH = staro; }
+  });
