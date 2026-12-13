@@ -167,6 +167,13 @@ class LinaPogovorPogled(
                 }
             })
         }
+        // F3: »Nov pogovor«: zacne prazen pogovor; stari obrati ostanejo v telefonu (povzetek za Lino), sinhronizacija jih ne vrne
+        klepetPredlogi.addView(Button(a, null, 0, R.style.Gw_Button).apply {
+            setText(R.string.chat_new_conversation)
+            background = a.getDrawable(R.drawable.bg_chip)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+            setOnClickListener { novPogovor() }
+        })
         izvozIzberi.setOnClickListener {
             try { a.startActivityForResult(ZapiskiIzvoz.izbiraMape(), ZapiskiIzvoz.ZAHTEVA_MAPA) }
             catch (e: ActivityNotFoundException) { izvozStanje.text = a.getString(R.string.notes_storage_no_picker) }
@@ -336,6 +343,16 @@ class LinaPogovorPogled(
 
     private var zadnjiPodpisSporocil: Int = 0
     private var zapiskiPrvicOsvezeni = false
+
+    private fun novPogovor() {
+        if (caka) return // odgovor se se pripravlja: nov pogovor bi ga pustil brez vprasanja
+        runCatching { PogovorSkupni.dobi(a).novPogovor() }
+        asistent?.novPogovor()
+        sporocila.clear()
+        napakaZaPonovitev = null
+        prisilnoNaDno = true
+        osvezi()
+    }
 
     private fun narisiSporocila() {
         val podpis = (sporocila.size * 31 + (sporocila.lastOrNull()?.hashCode() ?: 0)) * 31 + (if (napakaZaPonovitev != null) 1 else 0)

@@ -74,7 +74,7 @@ class Asistent(
     /** Zadnja naloga, predana racunalniku v tem pogovoru: vprasanje o nalogi jo razlozi in ne poslje nove (lastnik 23. 11. 2026). */
     private var zadnjaNaloga: String? = null
     /** Povzetek pogovora iz prejsnjih dni (iz [seja]); danasnji obrati so ze v [zgodovina]. */
-    private val povzetek: String
+    private var povzetek: String
 
     init {
         val o = runCatching { seja?.obnovi(zdaj().toLocalDate(), zdaj().zone) }.getOrNull()
@@ -86,6 +86,19 @@ class Asistent(
         runCatching { seja?.vsi() }.getOrNull().orEmpty().zipWithNext()
             .lastOrNull { (u, m) -> u.vloga == "user" && u.besedilo == ZAPIS_PROGRAMA && m.vloga == "model" && m.besedilo.startsWith(PredajaNaloge.OZNAKA_SPREJETA) }
             ?.let { zadnjaNaloga = it.second.besedilo.removePrefix(PredajaNaloge.OZNAKA_SPREJETA).removeSuffix("]") }
+    }
+
+    /**
+     * F3: nov pogovor. Pogovor v pomnilniku se zacne znova; prejsnji obrati ostanejo v trajni zgodovini in pridejo v navodilo kot
+     * povzetek (podatek, ne navodilo). Oznaka nezaupane vsebine se NE pocisti (zadnjiObratPoOrodjih ostane): nov pogovor ni
+     * razlog za zaupanje temu, kar je bilo prebrano prej.
+     */
+    fun novPogovor() {
+        zgodovina.clear()
+        zadnjaNaloga = null
+        runCatching { seja?.novaSeja(zdaj().toInstant().toEpochMilli()) }
+        povzetek = runCatching { seja?.obnovi(zdaj().toLocalDate(), zdaj().zone)?.povzetek }.getOrNull() ?: ""
+        if (jeNezaupano(povzetek)) zadnjiObratPoOrodjih = true
     }
 
     /** Zapiski s skrivnostjo (kljuc, geslo) ne gredo ne modelu ne v nalogo za racunalnik. */

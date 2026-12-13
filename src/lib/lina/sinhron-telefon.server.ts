@@ -458,9 +458,11 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
     st.izbrisani = [...izbrisani].slice(-MEJA_IZBRISANIH);
 
     const znaniPogovor = new Set(st.pogovor.map((x) => x.id));
+    // F3: po »Nov pogovor« (racunalnik) starejsa sporocila ne pridejo nazaj ne iz telefona ne iz dnevnika sinhronizacije
+    let meja = -Infinity; // prebrana v vrsti pogovora (skupaj z asistent.json)
     const dodajPogovor = (p: PogovorSinhron): boolean => {
       const id = idPogovora(p);
-      if (znaniPogovor.has(id)) return false;
+      if (znaniPogovor.has(id) || Date.parse(p.cas) <= meja) return false;
       st.rev += 1;
       st.pogovor.push({ rev: st.rev, id, p });
       znaniPogovor.add(id);
@@ -471,6 +473,10 @@ export function izmenjajSinhron(zahteva: ZahtevaSinhron, dir?: string, odv: { zd
     // Branje in zapis asistent.json v skupni vrsti pogovora (pregled 0225 B5): vmesni zapis pogovora ali sporocila o gradnji se ne izgubi.
     const noviIzTelefona: PogovorSinhron[] = [];
     await vVrstiPogovora(root, async () => {
+      meja = await (await import("./pogovori-arhiv.server.ts")).mejaPogovora(root);
+      const predMejo = st.pogovor.length;
+      st.pogovor = st.pogovor.filter((x) => Date.parse(x.p.cas) > meja);
+      if (st.pogovor.length !== predMejo) sprememba = true;
       const lokalni = await readJsonFile<SporociloAsistenta[]>(root, "asistent.json");
       for (const s of Array.isArray(lokalni) ? lokalni : []) {
         try {

@@ -468,6 +468,7 @@
     <string name="tab_chat">Pogovor</string>
     <string name="chat_mic">Govori</string>
     <string name="notes_empty">Še ni zapiskov. Lina jih zapiše, ko ji kaj naročite ali ko prevzame klic.</string>
+    <string name="chat_new_conversation">Nov pogovor</string>
     <string name="chat_chip_today">Kaj imam danes?</string>
     <string name="chat_chip_calls">Povzemi zadnje klice</string>
     <string name="chat_chip_remind">Opomni me …</string>

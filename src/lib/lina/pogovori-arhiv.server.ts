@@ -13,6 +13,14 @@ import { vVrstiPogovora, type SporociloAsistenta } from "./asistent-pogovor.serv
 
 const PREDPONA = "pogovor-arhiv-";
 const POVZETEK = "asistent-povzetek.json";
+/** Cas zadnjega sporocila pred »Nov pogovor«: sinhronizacija s telefonom starejsih sporocil ne vrne v pogovor (F3). */
+export const MEJA_POGOVORA = "pogovor-meja.json";
+
+export async function mejaPogovora(root: string): Promise<number> {
+  const m = await readJsonFile<{ cas?: unknown }>(root, MEJA_POGOVORA).catch(() => null);
+  const t = typeof m?.cas === "string" ? Date.parse(m.cas) : NaN;
+  return Number.isFinite(t) ? t : -Infinity;
+}
 export const NAJVEC_NASLOVA = 60;
 export const IZREZANO = "izrezano";
 
@@ -50,6 +58,7 @@ export async function novPogovor(token: string | null, dir?: string): Promise<{ 
       ...(povzetek ? { povzetek } : {}),
     };
     await writeJson(root, datoteka(id), vnos);
+    await writeJson(root, MEJA_POGOVORA, { cas: sporocila.reduce((m, x) => (x.cas > m ? x.cas : m), sporocila[0].cas) });
     await writeJson(root, "asistent.json", []);
     await rm(path.join(root, POVZETEK), { force: true }); // povzetek je izpeljan iz starega pogovora; kopija je v arhivu
     return { id };

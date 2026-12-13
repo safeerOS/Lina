@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { asistentZgodovina, dodajSporociloLine } from "./asistent-pogovor.server.ts";
+import { izmenjajSinhron } from "./sinhron-telefon.server.ts";
 import { setupOwner } from "./auth.server.ts";
 import { ARHIV_POGOVORA, izbrisiSpominPogovorov } from "./spomin-pogovor.server.ts";
 import { nadaljujArhiviranPogovor, isciPogovore, izbrisiArhiviranPogovor, naslovPogovora, novPogovor, preberiArhiviranPogovor, seznamPogovorov } from "./pogovori-arhiv.server.ts";
@@ -84,6 +85,25 @@ describe("F3: nadaljevanje starega pogovora in iskanje po odrezanih sporocilih",
       assert.equal(z.length, 1);
       assert.equal(z[0]!.id, "izrezano");
       assert.match(z[0]!.izsek, /modrem slonu/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe("F3: nov pogovor in sinhronizacija s telefonom", () => {
+  it("stara sporocila s telefona ne pridejo nazaj v pogovor; nova (po meji) pridejo", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lina-pogovori-"));
+    try {
+      const token = await setupOwner("geslo-pogovori-1234", dir);
+      const stara = { vloga: "lastnik" as const, besedilo: "staro s telefona", cas: "2026-12-13T09:00:00.000Z" };
+      await izmenjajSinhron({ rev: 0, klici: [], pogovor: [stara], navodila: null }, dir);
+      assert.deepEqual((await asistentZgodovina(token, dir)).map((x) => x.besedilo), ["staro s telefona"]);
+      await novPogovor(token, dir);
+      const o1 = await izmenjajSinhron({ rev: 0, klici: [], pogovor: [stara], navodila: null }, dir);
+      assert.deepEqual((await asistentZgodovina(token, dir)).map((x) => x.besedilo), [], "staro ne pride nazaj");
+      assert.equal(o1.pogovor.length, 0, "telefon ne dobi starih");
+      const novo = { vloga: "lastnik" as const, besedilo: "novo s telefona", cas: "2099-01-01T00:00:00.000Z" };
+      const o2 = await izmenjajSinhron({ rev: 0, klici: [], pogovor: [novo], navodila: null }, dir);
+      assert.deepEqual(o2.pogovor.map((x) => x.besedilo), ["novo s telefona"]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

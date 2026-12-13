@@ -466,6 +466,7 @@
     <string name="tab_chat">Chat</string>
     <string name="chat_mic">Speak</string>
     <string name="notes_empty">No notes yet. Lina writes them when you ask her or when she answers a call.</string>
+    <string name="chat_new_conversation">New conversation</string>
     <string name="chat_chip_today">What do I have today?</string>
     <string name="chat_chip_calls">Summarise recent calls</string>
     <string name="chat_chip_remind">Remind me …</string>
