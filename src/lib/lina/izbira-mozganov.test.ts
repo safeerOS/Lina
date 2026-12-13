@@ -160,9 +160,13 @@ const zadnja = (z: { zgodovina: Array<{ vloga: string; besedilo: string; mozgani
 
 describe("S7: zasebno gre samo lokalnemu modelu", () => {
   it("brez lokalnega modela zasebna naloga dobi prazen vrstni red (ne oblacnega); z oblacnimi kandidati brez zasebnosti ostane dosedanje", async () => {
-    const { dir } = await pripravi();
+    const { dir, token } = await pripravi();
     const navadno = await nacrtMozganov(dir, { besedilo: "Kaj je v racunu?" });
     assert.ok(navadno && navadno.red.length > 0, "predpogoj: oblacni kandidati obstajajo");
+    const brezNastavitve = await nacrtMozganov(dir, { besedilo: "Kaj je v racunu?" }, { zasebno: true });
+    assert.ok(brezNastavitve && brezNastavitve.red.length > 0 && !brezNastavitve.zasebno, "pravilo je privzeto izklopljeno");
+    const { nastaviIzbiroMozganov } = await import("./izbira-mozganov.server.ts");
+    await nastaviIzbiroMozganov({ zasebnoLokalno: true }, token, dir);
     const zasebno = await nacrtMozganov(dir, { besedilo: "Kaj je v racunu?" }, { zasebno: true });
     assert.ok(zasebno, "nacrt obstaja (ne tihi padec na dosedanjo pot)");
     assert.deepEqual(zasebno!.red, []);
@@ -227,6 +231,22 @@ describe("ena pot: povezava GitHub in izbira po zahtevnosti (29. 11. 2026)", () 
     assert.equal(zahtevki.length >= 1, true, "model je bil klican");
     // priponka je podatek tretjih: nikoli brezplacni model
     assert.equal(zahtevki.some((z) => /:free$/.test(z.model)), false, JSON.stringify(zahtevki));
+  });
+
+  it("S7: z vklopljenim pravilom dokument brez lokalnega modela NE gre v oblak (posten odgovor, 0 klicev)", async () => {
+    const { nastaviIzbiroMozganov } = await import("./izbira-mozganov.server.ts");
+    const { dir, token } = await pripravi();
+    const priponka = { ime: "racun.txt", vrsta: "text/plain", podatki: Buffer.from("Racun 123, znesek 45 EUR.").toString("base64") };
+    zahtevki = [];
+    const brez = await asistentPogovor("Povzemi racun", token, dir, [priponka]);
+    assert.equal(brez.ok, true, "privzeto pravilo izklopljeno: dosedanje vedenje");
+    assert.ok(zahtevki.length >= 1);
+    await nastaviIzbiroMozganov({ zasebnoLokalno: true }, token, dir);
+    zahtevki = [];
+    const z = await asistentPogovor("Povzemi racun se enkrat", token, dir, [priponka]);
+    assert.equal(z.ok, false);
+    assert.match(z.sporocilo, /lokalnega modela/);
+    assert.equal(zahtevki.length, 0, `v oblak je sel klic: ${JSON.stringify(zahtevki)}`);
   });
 
   it("F4: ponovljen ID sporocila ne obdela sporocila dvakrat (isti odgovor, en zapis lastnika)", async () => {

@@ -904,6 +904,8 @@ const NAJVEC_PONUDB = 20;
 const ponudbeSibkejsega = new Map<string, { root: string; besedilo: string; kandidat: string; potece: number }>();
 export type PonudbaSibkejsega = { id: string; model: string };
 
+const SPOROCILO_ZASEBNO_BREZ_LOKALNEGA = "V pogovoru so zasebni podatki, lokalnega modela pa ni. Podatkov ne pošiljam v oblak. Dodaj »Lasten strežnik« ali izklopi pravilo »zasebno samo lokalno« v Nastavitvah.";
+
 /** B6: sporočila istega korena se obdelajo po vrsti (telefon + računalnik hkrati ne zaženeta dveh nalog in ne potrdita istega predloga dvakrat). */
 const vrstaPogovora = new Map<string, Promise<unknown>>();
 export function asistentPogovor(...args: Parameters<typeof asistentPogovorNotranji>): ReturnType<typeof asistentPogovorNotranji> {
@@ -1154,7 +1156,7 @@ async function asistentPogovorNotranji(
   // slepi pregled 42 (2): s podatkom tretjih v oknu nikoli brezplacni model (ta se lahko uci na poslanem); koda z GitHuba je podatek tretjih
   let nacrt: Awaited<ReturnType<typeof nacrtMozganov>> = null;
   try {
-    nacrt = await nacrtMozganov(root, { besedilo: novo }, { zaupno: povezave.length > 0 || dokumenti.length > 0 || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek) });
+    nacrt = await nacrtMozganov(root, { besedilo: novo }, { zaupno: povezave.length > 0 || dokumenti.length > 0 || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek), zasebno: dokumenti.length > 0 || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek) });
   } catch (napaka: unknown) {
     // napaka pri izbiri ne ustavi pogovora: velja izbrani model za pogovor ali isti kot za klice
     zapisiNapako("izbira_mozganov_ni_uspela", napaka);
@@ -1167,7 +1169,12 @@ async function asistentPogovorNotranji(
     nacrt = { ...nacrt, razlog: "lastnik je za to sporočilo izbral šibkejši model", red: [k] };
   }
   // stranski klici (ucenje-lh, koledar, povzetek, omniroute in slovenska rezerva) ostanejo na stari poti; usmerjen je samo glavni odgovor
-  const izbranZaPogovor = (await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
+  // S7: ob vklopljeni nastavitvi zasebni podatki gredo samo lokalnemu modelu; brez njega posteno povemo (nikoli tiho v oblak)
+  if (nacrt?.zasebno && nacrt.red.length === 0) {
+    return { ok: false, sporocilo: SPOROCILO_ZASEBNO_BREZ_LOKALNEGA, zgodovina };
+  }
+  const zasebnoLokalno = nacrt?.zasebno === true && nacrt.red.length > 0;
+  const izbranZaPogovor = (zasebnoLokalno ? nacrt?.red[0] : await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
   // slepi pregled 56 (3): z dokumenti v oknu tudi rezervni brezplacni model OpenRouter odpade (podatek gre samo placljivemu modelu)
   // krog 2 (2): velja za vsak podatek tretjih v oknu (dokumenti ali podatek v zgodovini), ne samo za zadetke tega sporocila
   const brain = izbranZaPogovor && (dokumenti.length || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek)) ? brezBrezplacnih(izbranZaPogovor) : izbranZaPogovor;
@@ -1584,8 +1591,11 @@ async function pogovorSPriponkami(
 ): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; mejaPorabe?: true }> {
   // kot glavna pot: brez izbranega modela prvi kandidat nacrta; priponka/GitHub je podatek tretjih - nikoli brezplacni model
   // A8: klic s pravimi priponkami nacrta ne poda - izracuna se tukaj (zaupno: priponka je podatek tretjih), sele ko izbranega modela ni
-  const shranjen = await pogovorBrain(root);
-  const plan = nacrt !== undefined || shranjen ? nacrt : await nacrtMozganov(root, { besedilo }, { zaupno: true }).catch(() => null);
+  // S7: priponka je zasebni podatek; ob vklopljenem pravilu samo lokalni model, sicer posten odgovor brez klica v oblak
+  const zasebniNacrt = await nacrtMozganov(root, { besedilo }, { zaupno: true, zasebno: true }).catch(() => null);
+  if (zasebniNacrt?.zasebno && zasebniNacrt.red.length === 0) return { ok: false, sporocilo: SPOROCILO_ZASEBNO_BREZ_LOKALNEGA, zgodovina };
+  const shranjen = zasebniNacrt?.zasebno ? null : await pogovorBrain(root);
+  const plan = zasebniNacrt?.zasebno ? zasebniNacrt : nacrt !== undefined || shranjen ? nacrt : await nacrtMozganov(root, { besedilo }, { zaupno: true }).catch(() => null);
   const izbrani = shranjen ?? plan?.red[0] ?? null;
   if (!izbrani) return { ok: false, sporocilo: await razlogBrezAsistentke(root), zgodovina };
   const brain = brezBrezplacnih(izbrani);

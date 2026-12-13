@@ -22,10 +22,10 @@ import { IME_PONUDNIKA, jeBrezplacenModel, type BrainProvider } from "./types.ts
 export const NASTAVITVE_IZBIRE = "izbira-mozganov.json";
 
 export type Mozgani = Awaited<ReturnType<typeof kandidatiAsistentke>>["kandidati"][number] & { oznaka?: string };
-export type NacrtMozganov = { stopnja: Stopnja; razlog: string; red: Mozgani[] };
+export type NacrtMozganov = { stopnja: Stopnja; razlog: string; red: Mozgani[]; /** S7: nacrt je za zasebne podatke (samo lokalni model) */ zasebno?: true };
 export type OznakaMozganov = { ponudnik: BrainProvider; model: string; stopnja: Stopnja; razlog: string; preklop?: true };
 /** veriga = NALOGA-95: lastnikov vrstni red preklopa ob izpadu ponudnika (id kandidatov; filtriran ob vsakem branju). */
-type Nastavitve = { samodejno: boolean; sodelovanje?: boolean; prvi: Partial<Record<Stopnja, string>>; veriga?: string[] };
+type Nastavitve = { samodejno: boolean; sodelovanje?: boolean; zasebnoLokalno?: boolean; prvi: Partial<Record<Stopnja, string>>; veriga?: string[] };
 export const NAJVEC_VERIGE = 40;
 const veljavnaVeriga = (v: unknown): string[] =>
   Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && x.length <= 120))].slice(0, NAJVEC_VERIGE) : [];
@@ -41,13 +41,13 @@ export async function nastavitveIzbire(dir?: string): Promise<Nastavitve> {
   }
   if (d === null) return { samodejno: true, prvi: {} };
   if (typeof d !== "object" || Array.isArray(d)) return { samodejno: false, prvi: {} };
-  const o = d as { samodejno?: unknown; sodelovanje?: unknown; prvi?: unknown };
+  const o = d as { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; prvi?: unknown };
   const prvi: Partial<Record<Stopnja, string>> = {};
   if (o.prvi && typeof o.prvi === "object") {
     for (const [s, v] of Object.entries(o.prvi as Record<string, unknown>)) if (jeStopnja(s) && typeof v === "string" && v.length <= 120) prvi[s] = v;
   }
   const veriga = veljavnaVeriga((o as { veriga?: unknown }).veriga);
-  return { samodejno: o.samodejno !== false, ...(o.sodelovanje === true ? { sodelovanje: true } : {}), prvi, ...(veriga.length ? { veriga } : {}) };
+  return { samodejno: o.samodejno !== false, ...(o.sodelovanje === true ? { sodelovanje: true } : {}), ...(o.zasebnoLokalno === true ? { zasebnoLokalno: true } : {}), prvi, ...(veriga.length ? { veriga } : {}) };
 }
 
 /** NALOGA-95: lastnikov vrstni red verige (pokvarjena datoteka = privzeti red). */
@@ -81,15 +81,17 @@ export async function nacrtMozganov(dir: string | undefined, opis: OpisNaloge, o
   const root = resolveDataDir(dir);
   const n = await nastavitveIzbire(root);
   if (!n.samodejno) return null;
-  const vsi = await vsiKandidati(root, o);
+  // S7: pravilo »zasebno -> lokalno« velja samo, ce ga je lastnik vklopil (nastavitev zasebnoLokalno; privzeto izklopljeno)
+  const zasebno = o.zasebno === true && n.zasebnoLokalno === true;
+  const vsi = await vsiKandidati(root, { ...o, zasebno });
   // zasebno brez lokalnega modela: NI padca na dosedanjo (oblacno) pot; prazen vrstni red = klicatelj mora lastniku pošteno povedati
-  if (o.zasebno && !vsi?.length) return { ...razvrstiZahtevnost(opis), razlog: "zasebno: ni lokalnega modela", red: [] };
+  if (zasebno && !vsi?.length) return { ...razvrstiZahtevnost(opis), razlog: "zasebno: ni lokalnega modela", red: [], zasebno: true };
   if (!vsi?.length) return null;
   // A8: en sam kandidat velja samo, ko izbranega modela za pogovor ni (sicer »ni asistentke«); z izbranim ostane dosedanja pot
   // z rezervnimi potmi (veriga, OmniRoute, slovenska rezerva), ki jih nacrt izkljuci
   if (vsi.length < 2 && (await pogovorBrain(root).catch(() => null))) return null;
   const r = razvrstiZahtevnost(opis);
-  return { ...r, red: vrstniRed(r.stopnja, vsi, n.prvi[r.stopnja]) };
+  return { ...r, red: vrstniRed(r.stopnja, vsi, n.prvi[r.stopnja]), ...(zasebno ? { zasebno: true as const } : {}) };
 }
 
 // --- dnevnik porabe po kljucu (brez kljuca; samo ponudnik in oznaka) ------------------------------------------------
@@ -253,12 +255,13 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
   };
 }
 
-export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; sodelovanje?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }, token: string | null, dir?: string): Promise<StanjeIzbire> {
+export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }, token: string | null, dir?: string): Promise<StanjeIzbire> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const n = await nastavitveIzbire(root);
   if (typeof vhod.samodejno === "boolean") n.samodejno = vhod.samodejno;
   if (typeof vhod.sodelovanje === "boolean") n.sodelovanje = vhod.sodelovanje;
+  if (typeof vhod.zasebnoLokalno === "boolean") { if (vhod.zasebnoLokalno) n.zasebnoLokalno = true; else delete n.zasebnoLokalno; }
   if (vhod.veriga !== undefined) {
     // NALOGA-95: samo id shranjenih kandidatov; prazen seznam = privzeti red
     if (!Array.isArray(vhod.veriga)) throw new Error("Vrstni red mora biti seznam.");
