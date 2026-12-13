@@ -71,7 +71,7 @@ describe("narejeno = preizkusi s kodo 0 IN sprememba na disku", () => {
 });
 
 describe("pogovor od konca do konca: naloga v obstoječi mapi, »da« v pogovoru", () => {
-  it("Lina ponudi listino z vabilom, »da« začne eno nalogo z odobrenim načrtom; po drugem sporočilu »da« nič ne začne", async () => {
+  it("mapa v lastnikovem ukazu: naloga se začne brez »da« z odobrenim načrtom", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "lina-listina-e2e-"));
     const praviFetch = globalThis.fetch;
     const staroOkolje = process.env.LINA_DATA;
@@ -91,20 +91,13 @@ describe("pogovor od konca do konca: naloga v obstoječi mapi, »da« v pogovoru
         if (u.hostname !== "generativelanguage.googleapis.com") throw new Error(`nepricakovan naslov ${u.hostname}`);
         return Response.json({ candidates: [{ content: { parts: [{ text: "V redu." }] }, finishReason: "STOP" }] });
       }) as typeof fetch;
-      const ponudba = await asistentPogovor("Popravi napako v skripti ~/projekti/orodje/zazeni.py", token, dir);
-      assert.match(ponudba.zgodovina.at(-1)?.besedilo ?? "", /Pripravila sem projekt[\s\S]*odgovorite »da«/);
-      assert.equal(zapisan(dir), true);
-      assert.equal((await orkestrator(dir).seznam()).length, 0, "pred »da« nič ne teče");
-      await asistentPogovor("da", token, dir);
+      // A5: mapa je v lastnikovem ukazu (cela pot) = njegova potrditev: naloga se zacne brez »da«
+      const izid = await asistentPogovor("Popravi napako v skripti ~/projekti/orodje/zazeni.py", token, dir);
+      assert.doesNotMatch(izid.zgodovina.at(-1)?.besedilo ?? "", /odgovorite »da«/);
       const naloge = await orkestrator(dir).seznam();
-      assert.equal(naloge.length, 1);
+      assert.equal(naloge.length, 1, "brez »da«");
       assert.deepEqual([naloge[0]!.odobrenNacrt, naloge[0]!.odobrenaNaloga], [true, true]);
       await orkestrator(dir).ustavi(naloge[0]!.id).catch(() => undefined);
-
-      await asistentPogovor("Popravi napako v skripti ~/projekti/orodje/drugo.py", token, dir);
-      await asistentPogovor("Kako si?", token, dir).catch(() => undefined);
-      await asistentPogovor("da", token, dir).catch(() => undefined);
-      assert.equal((await orkestrator(dir).seznam()).length, 1, "»da« po drugem sporočilu ne potrdi stare listine");
     } finally {
       globalThis.fetch = praviFetch;
       process.env.HOME = staroDom;

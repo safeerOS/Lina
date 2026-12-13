@@ -498,6 +498,8 @@ async function zazeniOrkestratorIzPogovora(
   en: boolean,
   // cilj so lastnikove besede (ne oznaka, ki jo je napisal model): ukaz je dovoljenje za varne korake te naloge
   lastnikovUkaz = false,
+  // cilj je iz lastnikovega sporocila (neposreden ukaz), ne iz oznake modela ali varovalke
+  ciljJeLastnikov = false,
 ): Promise<{ ok: true; id: string | null; projektId: string; sporocilo: string } | { ok: false; sporocilo: string }> {
   try {
     const [{ pripraviHitriZagon }, { odpriProjekt, zazeniProjekt }] = await Promise.all([
@@ -510,7 +512,10 @@ async function zazeniOrkestratorIzPogovora(
       : cilj;
     // NALOGA-100a: v sveži, samo za to nalogo ustvarjeni mapi Lina dela sama (listina se podpiše takoj). V obstoječi mapi
     // lastnik najprej na kartici vidi listino (merila, česa Lina ne bo naredila) in jo potrdi.
-    const samaZacne = zagon.samodejnoUstvarjena;
+    // A5 (lastnik 13. 12. 2026: »da« naj ne bo potreben vsakic): mapo je lastnik sam napisal v svojem ukazu (cela pot ~/ ali /home/) =
+    // to je njegova potrditev; tvegani koraki (potisk, namestitev, brisanje, omrezje) se vseeno vprasajo. Mapo, ki jo je izbral model, listina se vedno caka.
+    const mapaVUkazu = ciljJeLastnikov && /(?:^|\s)(?:~\/|\/(?:home|mnt|tmp|var|opt)\/)/i.test(cilj);
+    const samaZacne = zagon.samodejnoUstvarjena || mapaVUkazu;
     const projekt = await odpriProjekt(root, dopolnjenCilj, {
       jezik: en ? "en" : "sl",
       delovnaMapa: zagon.delovnaMapa,
@@ -536,7 +541,7 @@ async function zazeniOrkestratorIzPogovora(
       return izidListine;
     }
     // lastnik 11. 12. 2026: kdor naroči mapo ali datoteko, je ustvarjanje s tem dovolil; tvegani koraki še vedno vprašajo
-    const { naloga: s } = await zazeniProjekt(root, projekt.id, { vPogovor: true, ...(lastnikovUkaz ? { odobrenNacrt: true } : {}) });
+    const { naloga: s } = await zazeniProjekt(root, projekt.id, { vPogovor: true, ...((lastnikovUkaz || mapaVUkazu) ? { odobrenNacrt: true } : {}) });
     const mapaOpomba = zagon.delovnaMapa
       ? (en ? ` Workspace ready: ${zagon.delovnaMapa}.` : ` Delovna mapa pripravljena: ${zagon.delovnaMapa}.`)
       : "";
@@ -1121,7 +1126,7 @@ async function asistentPogovorNotranji(
   if (!lastnikZahtevaZunanjegaAgenta(polnoBesedilo) && !jeKoledarskaNamera(polnoBesedilo) && jeDeloNamera) {
     const en = (await razresiJezikUporabnika(root)) === "en";
     const { ciljIzUkazaZagona } = await import("./projekt.ts");
-    const izid = await zazeniOrkestratorIzPogovora(root, ciljIzUkazaZagona(polnoBesedilo), en, jeCistUkaz(polnoBesedilo));
+    const izid = await zazeniOrkestratorIzPogovora(root, ciljIzUkazaZagona(polnoBesedilo), en, jeCistUkaz(polnoBesedilo), true);
     return zakljuci(izid.sporocilo);
   }
   // Samodejna prepoznava in odgovor o poti do izvorne kode programov Line ali drugih programov lastnika (lastnik 28. 11. 2026)
