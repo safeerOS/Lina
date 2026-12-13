@@ -3051,3 +3051,41 @@ export const stanjePovezavFn = createServerFn({ method: "GET" }).handler(async (
   const { stanjePovezav } = await import("./kaj-potrebuje-tebe.server.ts");
   return stanjePovezav(await sessionToken());
 });
+
+// F3: vec pogovorov (nov pogovor, seznam, iskanje, branje, izbris arhiviranega)
+export const novPogovorFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { novPogovor } = await import("./pogovori-arhiv.server.ts");
+  return novPogovor(await sessionToken());
+});
+export const seznamPogovorovFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { seznamPogovorov } = await import("./pogovori-arhiv.server.ts");
+  return seznamPogovorov(await sessionToken());
+});
+export const isciPogovoreFn = createServerFn({ method: "POST" })
+  .validator((data: { iskano?: string }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { isciPogovore } = await import("./pogovori-arhiv.server.ts");
+    return isciPogovore(await sessionToken(), data?.iskano);
+  });
+export const preberiArhiviranPogovorFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: string }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { preberiArhiviranPogovor } = await import("./pogovori-arhiv.server.ts");
+    return preberiArhiviranPogovor(await sessionToken(), data?.id);
+  });
+export const izbrisiArhiviranPogovorFn = createServerFn({ method: "POST" })
+  .validator((data: { id?: string }) => data ?? {})
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { izbrisiArhiviranPogovor } = await import("./pogovori-arhiv.server.ts");
+    return izbrisiArhiviranPogovor(await sessionToken(), data?.id);
+  });

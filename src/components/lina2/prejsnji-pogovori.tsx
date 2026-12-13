@@ -1,0 +1,70 @@
+// F3: »Nov pogovor«, seznam prejsnjih pogovorov in iskanje po njih (arhiv: pogovori-arhiv.server.ts).
+import { useState } from "react";
+import { isciPogovoreFn, izbrisiArhiviranPogovorFn, novPogovorFn, preberiArhiviranPogovorFn, seznamPogovorovFn } from "@/lib/lina/functions.ts";
+import { t } from "@/lib/lina/besedila.ts";
+
+type Vnos = { id: string; naslov: string; konec: string; stevilo?: number; izsek?: string };
+type Odprt = { id: string; naslov: string; sporocila: Array<{ vloga: string; besedilo: string; cas: string }> };
+
+export function PrejsnjiPogovori({ onNov }: { onNov: () => void }) {
+  const [odprto, setOdprto] = useState(false);
+  const [vnosi, setVnosi] = useState<Vnos[] | null>(null);
+  const [iskano, setIskano] = useState("");
+  const [pogled, setPogled] = useState<Odprt | null>(null);
+  const [napaka, setNapaka] = useState(false);
+
+  const nalozi = async (q: string) => {
+    try {
+      setNapaka(false);
+      if (q.trim().length >= 2) setVnosi((await isciPogovoreFn({ data: { iskano: q } })).map((z) => ({ id: z.id, naslov: z.naslov, konec: z.cas, izsek: z.izsek })));
+      else setVnosi(await seznamPogovorovFn());
+    } catch { setNapaka(true); }
+  };
+  const nov = async () => {
+    try { await novPogovorFn(); onNov(); if (odprto) await nalozi(iskano); } catch { setNapaka(true); }
+  };
+  const izbrisi = async (id: string) => {
+    if (!window.confirm(t("pogovorIzbrisiPotrdi"))) return;
+    try { await izbrisiArhiviranPogovorFn({ data: { id } }); setPogled(null); await nalozi(iskano); } catch { setNapaka(true); }
+  };
+
+  return (
+    <>
+      <button type="button" className="lina-gumb-majhen" onClick={() => void nov()}>{t("pogovorNov")}</button>
+      <button type="button" className="lina-gumb-majhen" aria-expanded={odprto} onClick={() => { setOdprto(!odprto); if (!odprto) void nalozi(iskano); }}>{t("pogovorPrejsnji")}</button>
+      {odprto ? (
+        <div role="region" aria-label={t("pogovorPrejsnji")} className="basis-full rounded-xl border border-[var(--color-rule)]/50 bg-[var(--color-surface)]/70 p-3 text-sm">
+          <input
+            type="search" value={iskano} placeholder={t("pogovorIsci")} aria-label={t("pogovorIsci")}
+            className="mb-2 w-full rounded-lg border border-[var(--color-rule)] bg-[var(--color-surface)] px-2.5 py-1 text-xs text-[var(--color-ink)]"
+            onChange={(e) => { setIskano(e.target.value); void nalozi(e.target.value); }}
+          />
+          {napaka ? <p role="alert">{t("pogovorNiZadetkov")}</p> : null}
+          {pogled ? (
+            <div>
+              <p className="font-semibold">{pogled.naslov}</p>
+              <ul className="my-2 max-h-64 overflow-y-auto">
+                {pogled.sporocila.map((s, i) => <li key={i} className="py-0.5"><span className="text-[var(--color-moss)]">{s.vloga === "lastnik" ? t("pogovorVi") : t("pogovorLina")}: </span>{s.besedilo}</li>)}
+              </ul>
+              <button type="button" className="lina-gumb-majhen" onClick={() => setPogled(null)}>{t("pogovorZapriArhiv")}</button>{" "}
+              <button type="button" className="lina-gumb-majhen" onClick={() => void izbrisi(pogled.id)}>{t("pogovorIzbrisiArhiv")}</button>
+            </div>
+          ) : vnosi && vnosi.length === 0 ? (
+            <p>{iskano.trim().length >= 2 ? t("pogovorNiZadetkov") : t("pogovorNiPrejsnjih")}</p>
+          ) : (
+            <ul className="max-h-64 overflow-y-auto">
+              {(vnosi ?? []).map((v) => (
+                <li key={v.id}>
+                  <button type="button" className="w-full py-1 text-left hover:underline" onClick={() => void preberiArhiviranPogovorFn({ data: { id: v.id } }).then((a) => { if (a) setPogled(a); }).catch(() => setNapaka(true))}>
+                    <span className="font-medium">{v.naslov}</span> <span className="text-xs text-[var(--color-moss)]">{v.konec.slice(0, 10)}</span>
+                    {v.izsek ? <span className="block text-xs text-[var(--color-moss)]">{v.izsek}</span> : null}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
+    </>
+  );
+}

@@ -18,6 +18,7 @@ import { t2 } from "./besedila.ts";
 import { sejeIzStanja } from "@/lib/lina/seje.ts";
 import { OrkestratorKartica } from "./orkestrator-kartica.tsx";
 import { PreklopNacina, SejeSeznam, useStanjeSej } from "./seje.tsx";
+import { PrejsnjiPogovori } from "./prejsnji-pogovori.tsx";
 import { MarkdownMini } from "./markdown-mini.tsx";
 import { jePonudbaPotrditve } from "@/lib/lina/ponudba-potrditve.ts";
 import { HitraAnalizaKodeKartica, PREDPONA_AGENTA, RacunalnikPanel, VprasanjaAgentaKartica, useSejeAgentov } from "./racunalnik.tsx";
@@ -729,6 +730,7 @@ export function AsistentPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <PrejsnjiPogovori onNov={() => setSporocila([])} />
             {/* Izbirnik modela ce je na voljo */}
             {izbireModelov && izbireModelov.length > 1 && onIzberiModel ? (
               <select
