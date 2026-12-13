@@ -339,7 +339,15 @@ function dodajVPogovor(root: string, nova: SporociloAsistenta[]): Promise<Sporoc
     const oznacena = nova.map((x) => (x.vloga === "lina" && jePonudbaPotrditve(x.besedilo) ? { ...x, cakaPotrditev: true as const } : x));
     const vse = [...(await preberiZgodovino(root)), ...oznacena];
     const zgodovina = await rezZArhivom(root, vse);
-    await writeJson(root, DATOTEKA, zgodovina);
+    try {
+      await writeJson(root, DATOTEKA, zgodovina);
+    } catch {
+      // F9: model je odgovoril in bil placan; ce zapis spodleti, odgovor vseeno pride do lastnika (z opombo), ne napaka brez odgovora
+      const en = (await razresiJezikUporabnika(root).catch(() => "sl")) === "en";
+      const opomba = en ? "(Could not save this answer to disk; copy it if you need it.)" : "(Odgovora ni bilo mogoče shraniti na disk; kopiraj ga, če ga potrebuješ.)";
+      const zadnja = zgodovina.length - 1;
+      return zgodovina.map((x, i) => (i === zadnja && x.vloga === "lina" ? { ...x, besedilo: `${x.besedilo}\n\n${opomba}` } : x));
+    }
     const ponudba = ponujenaListina.get(root);
     const linaCas = [...oznacena].reverse().find((x) => x.vloga === "lina")?.cas;
     if (ponudba && linaCas) {
@@ -1843,3 +1851,6 @@ export function brezNotranjihPodatkov(besedilo: string, vprasanje: string, razli
   const oznaka = new RegExp(`${RAZLICICA_V_BESEDILU.source}${razlicica ? `|${razlicica.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}` : ""}`, "gi");
   return besedilo.replace(oznaka, "").replace(/\(\s*\)/g, "").replace(/[ \t]{2,}/g, " ").trim();
 }
+
+/** Samo za preizkuse (F9): neposredno dodajanje sporocil v vrsto pogovora. */
+export const dodajVPogovorZaPreizkus = dodajVPogovor;
