@@ -22,6 +22,7 @@ import {
   potrdiListino,
   preberiProjekt,
   pripniNalogo,
+  zapisiProjekt,
 } from "./projekt.server.ts";
 
 describe("Izbira najboljšega modela (Gemini 4+ pred Gemini 3)", () => {
@@ -165,5 +166,24 @@ describe("Plast Projekt: podpis, listina, merila, dokazi in vez z orkestratorjem
     assert.equal(nejasnoDelo("Mislim, da bi bilo dobro, da popravi napako v aplikaciji za klice"), true);
     assert.equal(nejasnoDelo("Kaj je razlika med projektom in aplikacijo"), false);
     assert.equal(nejasnoDelo("Popravi napako v programu"), false); // to je ze jasna naloga (delo), ne nejasno
+  });
+});
+
+describe("D2: sočasni zapisi istega projekta", () => {
+  it("20 vzporednih zapisov dobi različne naraščajoče verzije, projekt ostane berljiv", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-proj-d2-"));
+    try {
+      const p = await odpriProjekt(dir, "Naredi index.html stran brez objave", { delovnaMapa: dir });
+      const rez = await Promise.all(Array.from({ length: 20 }, (_, i) => zapisiProjekt(dir, { ...p, razlog: `r${i}` })));
+      const verzije = rez.map((r) => r.verzija);
+      assert.equal(new Set(verzije).size, 20, "vsak zapis ima svojo verzijo");
+      assert.deepEqual(verzije, [...verzije].sort((a, b) => a - b), "verzije si sledijo v vrstnem redu zapisov");
+      const bran = await preberiProjekt(dir, p.id);
+      assert.ok(bran, "projekt ostane berljiv");
+      assert.equal(bran.verzija, Math.max(...verzije));
+      assert.equal(bran.razlog, "r19", "zadnji zapis v vrsti zmaga, ne naključni");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

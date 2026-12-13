@@ -67,7 +67,21 @@ function novIdDokaza(): string {
   return `d-${randomBytes(4).toString("hex")}`;
 }
 
-export async function zapisiProjekt(root: string, p: Projekt): Promise<Projekt> {
+const vrsteZapisov = new Map<string, Promise<unknown>>();
+
+/** D2: zapisi istega projekta tecejo eden za drugim (verzija se doloci sele v vrsti, zato dva sočasna zapisa ne dobita iste). */
+export function zapisiProjekt(root: string, p: Projekt): Promise<Projekt> {
+  const kljuc = `${resolveDataDir(root)}|${p.id}`;
+  const naslednji = (vrsteZapisov.get(kljuc) ?? Promise.resolve()).then(() => zapisiProjektNotranje(root, p));
+  const rep = naslednji.catch(() => undefined);
+  vrsteZapisov.set(kljuc, rep);
+  void rep.then(() => {
+    if (vrsteZapisov.get(kljuc) === rep) vrsteZapisov.delete(kljuc);
+  });
+  return naslednji;
+}
+
+async function zapisiProjektNotranje(root: string, p: Projekt): Promise<Projekt> {
   const dir = resolveDataDir(root);
   // D2: verzija nikoli ne pade pod ze zapisano (zastarel klicatelj ne naredi projekta »vrnjen nazaj« in neberljiv)
   const naslednji: Projekt = {
