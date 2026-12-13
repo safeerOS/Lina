@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -7,6 +7,7 @@ import {
   jeHalucinacijaIzvedbe,
   jeNeposrednoDeloVOrkestratorju,
   pripraviHitriZagon,
+  pripraviMapoProjekta,
   slugDelovneMape,
 } from "./hiter-zagon-orkestratorja.server.ts";
 
@@ -44,6 +45,26 @@ describe("Hitri zagon orkestratorja in zascita pred halucinacijami", () => {
       assert.equal(izid.samodejnoUstvarjena, false);
     } finally {
       await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("B4: obstoječa mapa ali povezava ni sveža (listina se ne preskoči), nova je sveža", async () => {
+    const baza = await mkdtemp(path.join(tmpdir(), "lina-b4-"));
+    try {
+      const cilj = "Ustvari nov program kalkulator";
+      const slug = slugDelovneMape(cilj);
+      const nova = await pripraviMapoProjekta(baza, cilj);
+      assert.deepEqual(nova, { pot: path.join(baza, slug), sveza: true });
+      await writeFile(path.join(baza, slug, "stara.txt"), "x");
+      const obstojeca = await pripraviMapoProjekta(baza, cilj);
+      assert.deepEqual(obstojeca, { pot: path.join(baza, slug), sveza: false });
+      const tuja = await mkdtemp(path.join(tmpdir(), "lina-b4-tuja-"));
+      const cilj2 = "Ustvari nov program drugi";
+      await symlink(tuja, path.join(baza, slugDelovneMape(cilj2)));
+      assert.deepEqual(await pripraviMapoProjekta(baza, cilj2), { pot: baza, sveza: false });
+      await rm(tuja, { recursive: true, force: true });
+    } finally {
+      await rm(baza, { recursive: true, force: true });
     }
   });
 });

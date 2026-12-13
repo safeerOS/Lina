@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { lstat, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { pogovorBrain } from "./keys.server.ts";
@@ -122,6 +122,21 @@ export type IzidHitregaZagona = {
  * 2) Če ni nobene dovoljene mape (ali če v cilju ni izrecne absolutne poti), samodejno ustvari
  *    in pooblasti svežo delovno mapo v ~/Lina-naloge/<slug>, da se orkestrator izogne zankam.
  */
+/**
+ * B4 (pregled svetovalca): obstoječa mapa (z datotekami ali simbolna povezava) NI sveža. Sveža je samo mapa, ki jo ustvarimo mi;
+ * povezava se ne uporabi (delo bi šlo drugam), obstoječa navadna mapa se uporabi, a ni »samodejno ustvarjena« (listina se ne preskoči).
+ */
+export async function pripraviMapoProjekta(baza: string, cilj: string): Promise<{ pot: string; sveza: boolean }> {
+  const pot = path.join(baza, slugDelovneMape(cilj));
+  const st = await lstat(pot).catch(() => null);
+  if (st) {
+    if (st.isSymbolicLink() || !st.isDirectory()) return { pot: baza, sveza: false };
+    return { pot, sveza: false };
+  }
+  await mkdir(pot);
+  return { pot, sveza: true };
+}
+
 export async function pripraviHitriZagon(
   root: string,
   cilj: string,
@@ -154,10 +169,9 @@ export async function pripraviHitriZagon(
     }
   } else if (baza && !imaEksplicitnoPot && zeliNovProjekt) {
     try {
-      const pot = path.join(baza, slugDelovneMape(cilj));
-      await mkdir(pot, { recursive: true });
-      delovnaMapa = pot;
-      samodejnoUstvarjena = true;
+      const r = await pripraviMapoProjekta(baza, cilj);
+      delovnaMapa = r.pot;
+      samodejnoUstvarjena = r.sveza;
     } catch {
       delovnaMapa = baza;
     }
