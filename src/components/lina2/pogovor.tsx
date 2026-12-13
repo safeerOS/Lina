@@ -300,6 +300,12 @@ export function AsistentPanel({
     if (priDnu.current || zadnje?.vloga === "lastnik") naDno();
     else setPokaziNaDno(true);
   }, [sporocila, caka, naDno]);
+  // pretok: rastoci osnutek odgovora drsi okno samo, ce je uporabnik pri dnu (sicer le gumb »na dno«)
+  useEffect(() => {
+    if (!osnutek) return;
+    if (priDnu.current) naDno();
+    else setPokaziNaDno(true);
+  }, [osnutek, naDno]);
   // vnosno polje raste z besedilom (do ~8 vrstic), nato se pomika
   useEffect(() => {
     const el = polje.current;
