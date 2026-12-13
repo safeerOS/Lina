@@ -318,6 +318,8 @@ class DialerActivity : Activity() {
         bindViews()
         // T1 (pregled 1915): oznaka besedila iz Deli v osnutku prezivi zasuk in smrt procesa (osnutek EditText obnovi sam).
         if (savedInstanceState?.getBoolean(STANJE_DELJENO) == true) samostojniPogled.deljenoVOsnutku = true
+        // Clen 4: sprememba teme ponovno ustvari okno; izbrani zavihek se obnovi (izmerjeno na testnem telefonu: sicer Domov).
+        si.safeer.lina.samostojna.ObnovaZavihka.izNiza(savedInstanceState?.getString(STANJE_ZAVIHEK))?.let { ime -> runCatching { showTab(Zavihek.valueOf(ime)) } }
         // Deli -> Lina: samo ob prvem zagonu za ta namen (ob vrtenju zaslona bi se priponke dodale znova; iz Nedavnih pride isti
         // namen brez zacasnega dovoljenja za URI, zato ga ne obdelamo).
         val izZgodovine = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
@@ -338,6 +340,7 @@ class DialerActivity : Activity() {
         super.onSaveInstanceState(outState)
         outState.putString(STANJE_OKEN, vrstaOken.vNiz())
         if (::samostojniPogled.isInitialized) outState.putBoolean(STANJE_DELJENO, samostojniPogled.deljenoVOsnutku)
+        outState.putString(STANJE_ZAVIHEK, zavihekZdaj.name)
         cakajociPar?.let { outState.putStringArray(STANJE_PAR, arrayOf(it.serverUrl, it.code, it.certSha256)) }
     }
 
@@ -2060,6 +2063,7 @@ class DialerActivity : Activity() {
         const val STANJE_OKEN = "vrsta_oken_zagona"
         const val STANJE_PAR = "cakajoci_par"
         const val STANJE_DELJENO = "deljeno_v_osnutku"
+        const val STANJE_ZAVIHEK = "izbrani_zavihek"
         const val REQUEST_CONTACTS = 1006
         private const val PREFS_UI = "lina_ui"
         private const val KEY_PHONE_DENIED = "phone_permission_denied"
