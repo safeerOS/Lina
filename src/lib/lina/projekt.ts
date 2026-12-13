@@ -199,11 +199,16 @@ function kanonicniJson(v: unknown): string {
  * Z `merila` zgostitev veze tudi preverjanja (ukaz, pot, prag): zamenjan ukaz pri istem id-ju je druga listina.
  * Brez `merila` je to oblika 0.2.35 (samo za branje ze koncanih projektov).
  */
+export const NASLOV_PRIVZETEGA_KORAKA = "Izvedba cilja in preverjanje";
+
 export function zgostitevListine(
   projektId: string,
   l: Pick<Listina, "povzetek" | "merila" | "neBom" | "vprasalBomZa">,
   merila?: readonly Pick<Merilo, "id" | "besedilo" | "preverjanje">[],
+  // G5: koraki so del tega, kar lastnik potrdi. Privzeti eni korak (zapisi pred G5) se ne steje, zato stare zgostitve ostanejo veljavne.
+  koraki?: readonly Pick<Korak, "id" | "naslov" | "navodilo">[],
 ): string {
+  const vkljuciKorake = !!koraki && (koraki.length !== 1 || koraki[0]!.naslov !== NASLOV_PRIVZETEGA_KORAKA);
   return createHash("sha256")
     .update(kanonicniJson({
       id: projektId,
@@ -212,6 +217,7 @@ export function zgostitevListine(
       neBom: l.neBom,
       vprasalBomZa: l.vprasalBomZa,
       ...(merila ? { preverjanja: merila.map((m) => ({ id: m.id, besedilo: m.besedilo, preverjanje: m.preverjanje })) } : {}),
+      ...(vkljuciKorake ? { koraki: koraki!.map((k) => ({ id: k.id, naslov: k.naslov, navodilo: k.navodilo })) } : {}),
     }))
     .digest("hex");
 }
@@ -481,7 +487,7 @@ export function razlogNeveljavnegaProjekta(x: unknown, id: string): string | nul
     if (typeof l.povzetek !== "string" || !nizi(l.merila, NAJVEC_MERIL) || !nizi(l.neBom, 20) || !nizi(l.vprasalBomZa, 20)) return "listina-oblika";
     if (l.potrjeno !== null && typeof l.potrjeno !== "string") return "listina-oblika";
     if (l.merila.length !== idMeril.size || !l.merila.every((m) => idMeril.has(m))) return "listina-merila";
-    if (l.zgostitev !== zgostitevListine(id, l, p.merila as Merilo[])) {
+    if (l.zgostitev !== zgostitevListine(id, l, p.merila as Merilo[], p.koraki as Korak[])) {
       // zapis 0.2.35 (zgostitev brez preverjanj): samo ze koncan projekt, da ziv ne tece naprej z nevezanimi ukazi
       const koncan = p.faza === "narejeno" || p.faza === "ni-narejeno";
       if (!koncan || l.zgostitev !== zgostitevListine(id, l)) return "zgostitev-listine";

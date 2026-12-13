@@ -16,6 +16,7 @@ const osnova: JavniProjekt = {
   cilj: "Naredi index.html",
   faza: "cakam-listino",
   razlog: null,
+  koraki: [{ id: "k1", naslov: "Izvedba cilja in preverjanje" }],
   listina: { povzetek: "Naredi index.html", neBom: ["git push brez potrditve"], vprasalBomZa: ["zunanje pošiljanje"], zgostitev: "ab".repeat(32), potrjeno: null },
   merila: [{ id: "m1", besedilo: "Datoteka index.html obstaja in ni prazna", vrsta: "datoteka", stanje: "odprto", opis: "index.html", preverjanje: { vrsta: "datoteka", pot: "index.html", minBajtov: 1 } }],
   poskusi: 0,

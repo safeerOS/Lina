@@ -384,6 +384,9 @@ export async function odpriProjekt(
     },
   ];
 
+  // G5: lastnik potrdi tudi korake, zato so v zgostitvi listine
+  listina.zgostitev = zgostitevListine(id, osnutekListine, merila, koraki);
+
   const projekt: Projekt = {
     id,
     verzija: 0,
@@ -465,9 +468,39 @@ export async function nastaviMerila(root: string, projektId: string, preverjanja
   return zapisiProjekt(root, {
     ...p,
     merila,
-    listina: { ...osnutek, zgostitev: zgostitevListine(p.id, osnutek, merila), potrjeno: null },
+    listina: { ...osnutek, zgostitev: zgostitevListine(p.id, osnutek, merila, p.koraki), potrjeno: null },
     // G1: merila se merijo ob zadnjem koraku (pri enem koraku je to prvi)
     koraki: p.koraki.map((k, i) => (i === p.koraki.length - 1 ? { ...k, merila: merila.map((m) => m.id) } : k)),
+  });
+}
+
+/**
+ * G5: lastnik pred potrditvijo uredi nacrt: pove, KATERI koraki ostanejo in v KAKSNEM vrstnem redu (brisanje, preurejanje).
+ * Besedila korakov ne more spreminjati (jih je sestavila koda iz njegovega cilja). Odvisnosti se zgradijo po novem vrstnem redu,
+ * merila zadnjega koraka so vsa, vmesni nosijo samo datoteke, ki jih omenjajo (kot G7). Zgostitev se spremeni: stari »da« ne velja.
+ */
+export async function nastaviKorake(root: string, projektId: string, vrstniRed: unknown): Promise<Projekt> {
+  const p = await preberiProjekt(root, projektId);
+  if (!p || !p.listina) throw new Error("Projekt ali listina ne obstaja.");
+  if (p.faza !== "cakam-listino" || p.listina.potrjeno) throw new Error("Koraki se popravijo samo pred potrditvijo listine.");
+  if (!Array.isArray(vrstniRed) || vrstniRed.length < 1 || vrstniRed.length > p.koraki.length || !vrstniRed.every((x) => typeof x === "string")) throw new Error("Neveljaven seznam korakov.");
+  if (new Set(vrstniRed).size !== vrstniRed.length) throw new Error("Korak je naveden dvakrat.");
+  const poId = new Map(p.koraki.map((k) => [k.id, k]));
+  const izbrani = (vrstniRed as string[]).map((id) => poId.get(id) ?? null);
+  if (izbrani.some((k) => k === null)) throw new Error("Neznan korak.");
+  const zadnji = izbrani.length - 1;
+  const koraki: Korak[] = (izbrani as Korak[]).map((k, i) => ({
+    ...k,
+    odvisnosti: i === 0 ? [] : [izbrani[i - 1]!.id],
+    merila: i === zadnji
+      ? p.merila.map((m) => m.id)
+      : p.merila.filter((m) => m.preverjanje.vrsta === "datoteka" && k.navodilo.includes(m.preverjanje.pot)).map((m) => m.id),
+    stanje: i === 0 ? ("pripravljen" as const) : ("cakam" as const),
+  }));
+  return zapisiProjekt(root, {
+    ...p,
+    koraki,
+    listina: { ...p.listina, zgostitev: zgostitevListine(p.id, p.listina, p.merila, koraki), potrjeno: null },
   });
 }
 
@@ -545,7 +578,7 @@ export async function nadaljujProjekt(root: string, projektId: string, naloge: R
   const sme = !ziva && (p.faza === "izvajam" || p.faza === "preverjam" || (p.faza === "ni-narejeno" && p.razlog !== "listina") || (p.faza === "narejeno" && popravek !== null));
   if (!sme) throw new Error("Projekta ni mogoče nadaljevati.");
   // zapis 0.2.35 (zgostitev listine brez preverjanj) velja samo za končan projekt: znova odprt bi postal neberljiv
-  if (p.listina.zgostitev !== zgostitevListine(p.id, p.listina, p.merila)) throw new Error("Listina starejše različice: začni novo nalogo.");
+  if (p.listina.zgostitev !== zgostitevListine(p.id, p.listina, p.merila, p.koraki)) throw new Error("Listina starejše različice: začni novo nalogo.");
   return zapisiProjekt(root, {
     ...p,
     faza: "izvajam",
@@ -660,6 +693,8 @@ export type JavniProjekt = {
   razlog: RazlogProjekta;
   listina: { povzetek: string; neBom: string[]; vprasalBomZa: string[]; zgostitev: string; potrjeno: string | null } | null;
   merila: Array<{ id: string; besedilo: string; vrsta: VrstaMerila; stanje: StanjeMerila; opis: string; preverjanje: Preverjanje }>;
+  /** G5: nacrt (vec kot en korak se lahko pred potrditvijo brise in preureja) */
+  koraki: Array<{ id: string; naslov: string }>;
   poskusi: number;
   najvecPoskusov: number;
   zadnjiPadec: string | null;
@@ -706,6 +741,7 @@ export async function seznamProjektov(root: string, naloge: ReadonlyArray<Naloga
       razlog: p.razlog,
       listina: p.listina ? { povzetek: p.listina.povzetek, neBom: p.listina.neBom, vprasalBomZa: p.listina.vprasalBomZa, zgostitev: p.listina.zgostitev, potrjeno: p.listina.potrjeno } : null,
       merila: p.merila.map((m) => ({ id: m.id, besedilo: m.besedilo, vrsta: m.vrsta, stanje: m.stanje, opis: opisPreverjanja(m.preverjanje), preverjanje: m.preverjanje })),
+      koraki: p.koraki.map((k) => ({ id: k.id, naslov: k.naslov })),
       poskusi: Math.max(0, ...p.koraki.map((k) => k.poskusi)),
       najvecPoskusov: NAJVEC_POSKUSOV_KORAKA,
       zadnjiPadec: padlo ? zadnjiPadecDokazov(p.dokazi, p.merila.length) : null,

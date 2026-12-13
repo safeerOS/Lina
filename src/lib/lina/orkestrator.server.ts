@@ -2440,6 +2440,7 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
           for (const x of njegove) await o.izbrisi(x.id);
           await pr.arhivirajProjekt(root, pid);
         } else if (u.vrsta === "projekt-merila") await pr.nastaviMerila(root, pid, u.merila);
+        else if (u.vrsta === "projekt-koraki") await pr.nastaviKorake(root, pid, u.koraki);
         else if (u.vrsta === "projekt-zavrni") await pr.zavrniListino(root, pid);
         else if (u.vrsta === "projekt-potrdi" || u.vrsta === "projekt-nadaljuj" || u.vrsta === "projekt-popravek") {
           if (await ustavljenoVse(root)) throw new OrkestratorNapaka("izklopljeno");

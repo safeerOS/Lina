@@ -74,6 +74,27 @@ export function seLahkoNadaljuje(p: JavniProjekt): boolean {
   return !!p.listina?.potrjeno && (p.zastal || (p.faza === "ni-narejeno" && p.razlog !== "listina"));
 }
 
+/** G5: nacrt pred potrditvijo; lastnik korak odstrani ali premakne, »Potrdi« velja za nacrt, ki ga vidi (zgostitev). */
+function Nacrt({ p, zaposlen, onKoraki }: { p: JavniProjekt; zaposlen: boolean; onKoraki: (vrstniRed: string[]) => unknown }) {
+  const ids = p.koraki.map((k) => k.id);
+  const premakni = (i: number, d: number) => { const n = [...ids]; [n[i], n[i + d]] = [n[i + d]!, n[i]!]; void onKoraki(n); };
+  return (
+    <>
+      <p className="mt-3 font-medium text-[var(--color-ink)]">{t2("prNacrt")}</p>
+      <ol className="mt-2 grid list-decimal gap-1.5 pl-5 text-sm">
+        {p.koraki.map((k, i) => (
+          <li key={k.id}>
+            <span className="break-words">{k.naslov}</span>{" "}
+            <button type="button" disabled={zaposlen || i === 0} className="rounded-full px-2 text-xs text-[var(--color-moss)] hover:text-[var(--color-ink)] disabled:opacity-40" aria-label={`${t2("prKorakGor")}: ${k.naslov}`} onClick={() => premakni(i, -1)}>↑</button>
+            <button type="button" disabled={zaposlen || i === p.koraki.length - 1} className="rounded-full px-2 text-xs text-[var(--color-moss)] hover:text-[var(--color-ink)] disabled:opacity-40" aria-label={`${t2("prKorakDol")}: ${k.naslov}`} onClick={() => premakni(i, 1)}>↓</button>
+            <button type="button" disabled={zaposlen || p.koraki.length <= 1} className="rounded-full px-2 text-xs text-[var(--color-moss)] hover:text-[var(--color-ink)] disabled:opacity-40" aria-label={`${t2("prOdstrani")}: ${k.naslov}`} onClick={() => void onKoraki(ids.filter((x) => x !== k.id))}>{t2("prOdstrani")}</button>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
 function Merila({ p, onOdstrani, zaposlen }: { p: JavniProjekt; onOdstrani?: (id: string) => void; zaposlen?: boolean }) {
   if (p.merila.length === 0) return <p className="mt-2 text-sm text-[var(--color-signal)]">{t2("prBrezMeril")}</p>;
   return (
@@ -156,7 +177,8 @@ export function ProjektKartica({ p, zaposlen, onUkaz, brezOdlocitve = false }: {
 
       {cakaListino ? (
         <div className="mt-3 border-t border-[var(--color-rule)] pt-3 text-sm">
-          <p className="font-medium text-[var(--color-ink)]">{t2("prNarejenoPomeni")}</p>
+          {p.koraki.length > 1 ? <Nacrt p={p} zaposlen={zaposlen} onKoraki={(koraki) => onUkaz({ vrsta: "projekt-koraki", projekt: p.id, koraki })} /> : null}
+          <p className="mt-3 font-medium text-[var(--color-ink)]">{t2("prNarejenoPomeni")}</p>
           <Merila p={p} zaposlen={zaposlen} onOdstrani={(id) => void nastavi(p.merila.filter((m) => m.id !== id).map((m) => m.preverjanje))} />
           <form
             className="mt-2 flex flex-wrap items-center gap-2"
