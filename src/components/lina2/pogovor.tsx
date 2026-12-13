@@ -1049,7 +1049,7 @@ export function AsistentPanel({
                     type="button"
                     disabled={caka}
                     onClick={() => {
-                      setBesedilo(h.vnos);
+                      setBesedilo((prej) => (prej.trim() ? `${prej.trimEnd()} ${h.vnos}` : h.vnos)); // F7: osnutek se ne prepise
                       setHitraOdprta(false);
                       polje.current?.focus();
                     }}
@@ -1071,7 +1071,8 @@ export function AsistentPanel({
                 placeholder={t2("pogPoljeNamig")}
                 onChange={(event) => setBesedilo(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey) {
+                  // F8: Enter med sestavljanjem znakov (IME: japonscina, kitajscina) potrdi znak, ne poslje sporocila
+                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault();
                     void poslji();
                   }
@@ -1159,7 +1160,7 @@ export function AsistentPanel({
           <DanesPregled
             osveziPopravke={sporocila.length}
             onPredlog={(b) => {
-              setBesedilo(b);
+              setBesedilo((prej) => (prej.trim() ? `${prej.trimEnd()} ${b}` : b)); // F7: osnutek se ne prepise
               polje.current?.focus();
             }}
           />
