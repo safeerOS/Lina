@@ -17,6 +17,7 @@ import { t2 } from "./besedila.ts";
 import { sejeIzStanja } from "@/lib/lina/seje.ts";
 import { OrkestratorKartica } from "./orkestrator-kartica.tsx";
 import { PreklopNacina, SejeSeznam, useStanjeSej } from "./seje.tsx";
+import { MarkdownMini } from "./markdown-mini.tsx";
 import { HitraAnalizaKodeKartica, PREDPONA_AGENTA, RacunalnikPanel, VprasanjaAgentaKartica, useSejeAgentov } from "./racunalnik.tsx";
 
 /** Izbira v stolpcu sej, ki ni seja: rutine, agenti in nastavitve. */
@@ -777,7 +778,7 @@ export function AsistentPanel({
             dodajPriponke(e.dataTransfer.files);
           }}
         >
-          <div className="mx-auto w-full max-w-3xl flex flex-col gap-5">
+          <div className="mx-auto w-full max-w-[42rem] flex flex-col gap-6">
           {vlecenje ? <p className="m-auto text-base font-medium text-[var(--aurora-2)] animate-pulse motion-reduce:animate-none">{t("pogovorSpusti")}</p> : null}
           {sporocila.length === 0 ? (
             <div className="m-auto flex max-w-lg flex-col items-center gap-3 text-center py-12">
@@ -834,13 +835,13 @@ export function AsistentPanel({
                 <div className="w-7 h-7 rounded-full border border-[var(--aurora-1)]/40 shrink-0 bg-[var(--color-surface)] overflow-hidden mt-0.5">
                   <img src="/lina/lina-ikona.webp" alt="Lina" className="w-full h-full object-cover" />
                 </div>
-                <div className="flex-1 min-w-0 text-[var(--color-ink)] text-[14.5px] sm:text-[15px] leading-[1.68] break-words space-y-2 select-text">
+                <div className="flex-1 min-w-0 text-[var(--color-ink)] text-[16px] leading-[1.65] break-words space-y-2 select-text">
                   <div className="flex items-center gap-2 text-xs text-[var(--color-moss)]">
                     <span className="font-semibold text-[var(--aurora-2)]">Lina</span>
                     {casSporocila(s.cas) ? <span>· {casSporocila(s.cas)}</span> : null}
                     {oznakaMozganov(s.mozgani) ? <span className="truncate">· {oznakaMozganov(s.mozgani)}</span> : null}
                   </div>
-                  <div className="whitespace-pre-wrap break-words">{s.besedilo}</div>
+                  <div className="break-words"><MarkdownMini besedilo={s.besedilo} /></div>
                   <div className="lina-pogovor-akcije pt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--color-moss)]">
                     <button
                       type="button"
@@ -935,7 +936,7 @@ export function AsistentPanel({
         </div>
 
         {/* Spodnje kompaktno vnosno okno po zgledu preglednih klepetalnih oken */}
-        <div className="mx-auto w-full max-w-3xl shrink-0 pt-2">
+        <div className="mx-auto w-full max-w-[42rem] shrink-0 pt-2">
           {napaka ? <p role="alert" className="mb-1.5 text-xs sm:text-sm text-[var(--color-signal)] px-1">{napaka}</p> : null}
           {gumbSibkejsi ? <div className="mb-1.5 px-1">{gumbSibkejsi}</div> : null}
           {gumbMeje ? <div className="mb-1.5 px-1">{gumbMeje}</div> : null}

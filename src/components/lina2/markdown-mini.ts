@@ -1,0 +1,85 @@
+/**
+ * C1 (pregled svetovalca): varen mini markdown za odgovore Line, brez knjižnice in brez HTML-ja. Čist razčlenjevalnik (preizkušljiv);
+ * izris je v markdown-mini.tsx iz React vozlišč (nikoli dangerouslySetInnerHTML). Povezave samo http/https. Surovi HTML ostane besedilo.
+ */
+export type Vrstica = { t: "b" | "i" | "k" | "a" | "x"; v: string; href?: string };
+export type Blok =
+  | { t: "odstavek"; vrstice: Vrstica[][] }
+  | { t: "naslov"; stopnja: 1 | 2 | 3; vsebina: Vrstica[] }
+  | { t: "seznam"; urejen: boolean; postavke: Vrstica[][] }
+  | { t: "koda"; jezik: string; besedilo: string }
+  | { t: "tabela"; glava: Vrstica[][]; vrstice: Vrstica[][][] };
+
+const VARNA_POVEZAVA = /^https?:\/\/[^\s<>"']+$/i;
+
+export function razclemiVrstico(s: string): Vrstica[] {
+  const izhod: Vrstica[] = [];
+  const re = /(\*\*([^*\n]+)\*\*|`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(?<![*\w])\*([^*\n]+)\*(?![*\w]))/g;
+  let zadnji = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(s)) !== null) {
+    if (m.index > zadnji) izhod.push({ t: "x", v: s.slice(zadnji, m.index) });
+    if (m[2] !== undefined) izhod.push({ t: "b", v: m[2] });
+    else if (m[3] !== undefined) izhod.push({ t: "k", v: m[3] });
+    else if (m[4] !== undefined && m[5] !== undefined) {
+      if (VARNA_POVEZAVA.test(m[5])) izhod.push({ t: "a", v: m[4], href: m[5] });
+      else izhod.push({ t: "x", v: m[0] });
+    } else if (m[6] !== undefined) izhod.push({ t: "i", v: m[6] });
+    zadnji = m.index + m[0].length;
+  }
+  if (zadnji < s.length) izhod.push({ t: "x", v: s.slice(zadnji) });
+  return izhod;
+}
+
+const jeCelicaTabele = (v: string) => /^\s*\|.*\|\s*$/.test(v);
+const celice = (v: string) => v.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+
+export function razclemiMarkdown(besedilo: string): Blok[] {
+  const vrstice = besedilo.replace(/\r\n/g, "\n").split("\n");
+  const bloki: Blok[] = [];
+  let i = 0;
+  while (i < vrstice.length) {
+    const v = vrstice[i]!;
+    const ograja = /^```\s*([\w+-]*)\s*$/.exec(v);
+    if (ograja) {
+      const koda: string[] = [];
+      i++;
+      while (i < vrstice.length && !/^```\s*$/.test(vrstice[i]!)) koda.push(vrstice[i++]!);
+      i++; // zaključna ograja (ali konec besedila)
+      bloki.push({ t: "koda", jezik: ograja[1] ?? "", besedilo: koda.join("\n") });
+      continue;
+    }
+    if (!v.trim()) { i++; continue; }
+    const naslov = /^(#{1,3})\s+(.+)$/.exec(v);
+    if (naslov) { bloki.push({ t: "naslov", stopnja: naslov[1]!.length as 1 | 2 | 3, vsebina: razclemiVrstico(naslov[2]!) }); i++; continue; }
+    if (jeCelicaTabele(v) && i + 1 < vrstice.length && /^\s*\|[\s:|-]+\|\s*$/.test(vrstice[i + 1]!)) {
+      const glava = celice(v).map(razclemiVrstico);
+      i += 2;
+      const telo: Vrstica[][][] = [];
+      while (i < vrstice.length && jeCelicaTabele(vrstice[i]!)) telo.push(celice(vrstice[i++]!).map(razclemiVrstico));
+      bloki.push({ t: "tabela", glava, vrstice: telo });
+      continue;
+    }
+    const ul = /^\s*[-*•]\s+(.+)$/.exec(v);
+    const ol = /^\s*\d{1,3}[.)]\s+(.+)$/.exec(v);
+    if (ul || ol) {
+      const urejen = !!ol;
+      const postavke: Vrstica[][] = [];
+      while (i < vrstice.length) {
+        const m = (urejen ? /^\s*\d{1,3}[.)]\s+(.+)$/ : /^\s*[-*•]\s+(.+)$/).exec(vrstice[i]!);
+        if (!m) break;
+        postavke.push(razclemiVrstico(m[1]!));
+        i++;
+      }
+      bloki.push({ t: "seznam", urejen, postavke });
+      continue;
+    }
+    const odstavek: Vrstica[][] = [];
+    while (i < vrstice.length && vrstice[i]!.trim() && !/^```/.test(vrstice[i]!) && !/^(#{1,3}\s|\s*[-*•]\s|\s*\d{1,3}[.)]\s)/.test(vrstice[i]!) && !jeCelicaTabele(vrstice[i]!)) {
+      odstavek.push(razclemiVrstico(vrstice[i++]!));
+    }
+    if (odstavek.length) bloki.push({ t: "odstavek", vrstice: odstavek });
+    else i++;
+  }
+  return bloki;
+}
