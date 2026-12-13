@@ -799,7 +799,7 @@ export function AsistentPanel({
                 <div className="max-w-[85%] rounded-2xl rounded-br-sm border border-[var(--color-rule)]/80 bg-[var(--color-surface)] px-4 py-2.5 text-[14.5px] sm:text-[15px] leading-relaxed text-[var(--color-ink)] shadow-sm break-words select-text">
                   <span className="whitespace-pre-wrap">{s.besedilo}</span>
                 </div>
-                <div className="lina-pogovor-akcije mt-1 mr-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 text-[11px] text-[var(--color-moss)]">
+                <div className="lina-pogovor-akcije mt-1 mr-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 text-[13px] text-[var(--color-moss)]">
                   <span>{casSporocila(s.cas)}</span>
                   <button
                     type="button"
@@ -1031,11 +1031,11 @@ export function AsistentPanel({
                 }}
                 className="w-full max-h-[180px] resize-none overflow-y-auto bg-transparent px-1 py-1 text-[14.5px] sm:text-[15px] leading-relaxed text-[var(--color-ink)] placeholder:text-[var(--color-moss)]/70 focus:outline-none"
               />
-              {besedilo.length > 80_000 ? <span className="absolute bottom-0 right-2 text-[10px] text-[var(--color-moss)]" aria-live="polite">{besedilo.length}/90000</span> : null}
+              {besedilo.length > 80_000 ? <span className="absolute bottom-0 right-2 text-[13px] text-[var(--color-moss)]" aria-live="polite">{besedilo.length}/90000</span> : null}
               {poslusam || stanje === "prepisujem" ? (
                 <div className="absolute inset-0 flex flex-col justify-center gap-0.5 rounded-xl border border-[var(--aurora-1)] bg-[var(--color-surface)] px-3">
                   <canvas ref={platno} className="h-7 w-full" aria-hidden="true" />
-                  <span className="text-[11px] text-[var(--color-moss)]" role="status">{poslusam ? t("mikPoslusam") : t("mikPrepisujem")}</span>
+                  <span className="text-[13px] text-[var(--color-moss)]" role="status">{poslusam ? t("mikPoslusam") : t("mikPrepisujem")}</span>
                 </div>
               ) : null}
             </div>

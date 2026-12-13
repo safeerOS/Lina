@@ -375,7 +375,7 @@ export function MojiRacunalnikiKartica() {
                     </span>
                   )}
                   {r.releId && <span>Link: {r.releId}</span>}
-                  <span className="font-mono text-[10px]">
+                  <span className="font-mono text-[13px]">
                     {r.odtis.slice(0, 16)}…
                   </span>
                 </div>
@@ -460,7 +460,7 @@ export function MojiRacunalnikiKartica() {
             <label className="flex flex-col gap-1">
               <span>{t("mrKodaTega").replace("{cas}", new Date(mojaKoda.do).toLocaleTimeString())}</span>
               <div className="flex gap-2">
-                <input type="text" readOnly value={mojaKoda.niz} onFocus={(e) => e.currentTarget.select()} className={`${POLJE} flex-1 font-mono text-[10px]`} />
+                <input type="text" readOnly value={mojaKoda.niz} onFocus={(e) => e.currentTarget.select()} className={`${POLJE} flex-1 font-mono text-[13px]`} />
                 <button type="button" onClick={() => void navigator.clipboard?.writeText(mojaKoda.niz)} className="lina-gumb-majhen">
                   {t("mrKopiraj")}
                 </button>
@@ -474,7 +474,7 @@ export function MojiRacunalnikiKartica() {
           <form onSubmit={(e) => void seznani(e)} className="flex flex-col gap-1">
             <label className="flex flex-col gap-1">
               <span>{t("mrPrilepiKodo")}</span>
-              <input type="text" value={tujaKoda} onChange={(e) => setTujaKoda(e.target.value)} className={`${POLJE} font-mono text-[10px]`} placeholder="lina-racunalnik-1.…" />
+              <input type="text" value={tujaKoda} onChange={(e) => setTujaKoda(e.target.value)} className={`${POLJE} font-mono text-[13px]`} placeholder="lina-racunalnik-1.…" />
             </label>
             <button type="submit" disabled={zaposlen || !tujaKoda.trim()} className="lina-gumb-majhen self-end">
               {t("mrSeznaniGumb")}

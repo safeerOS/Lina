@@ -349,7 +349,7 @@ export function PrevzetiKliciPanel({ calls, storage, pravila, telefonLinije, vde
             }`}
           >
             <span>{t2("kliciNepreverjeni")}</span>
-            <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${filter === "nepreverjeni" ? "bg-white/20 text-white" : "bg-amber-500/20 text-[var(--color-ink)]"}`}>
+            <span className={`rounded-full px-1.5 py-0.2 text-[13px] font-bold ${filter === "nepreverjeni" ? "bg-white/20 text-white" : "bg-amber-500/20 text-[var(--color-ink)]"}`}>
               {nepreverjeniCount}
             </span>
           </button>
