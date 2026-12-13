@@ -1,4 +1,5 @@
 import { intervalVidno } from "@/components/vidno-interval.ts";
+import { tonFaze } from "./faza-znacka.ts";
 import { useCallback, useEffect, useState } from "react";
 import { jezikVmesnika, t, type Beseda } from "@/lib/lina/besedila.ts";
 import { stanjeOrkestratorjaFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
@@ -300,12 +301,25 @@ function NalogaOrk({ n, projekt, zaposlen, onUkaz, brezOdlocitve = false }: { n:
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         {/* naloga projekta ima tehnični cilj (»PROJEKT p-…«): lastnik vidi svoj cilj */}
         <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm font-medium">{projekt ? naslovProjekta(projekt) : n.cilj}</p>
-        <span className="text-xs text-[var(--color-moss)]">{n.faza === "caka-lastnika" ? t2("orkCakaLastnika") : t(`orkF${n.faza}` as Beseda)}</span>
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-ink)]">
+          {tonFaze(n.faza) === "koncano" ? (
+            <span aria-hidden className="text-[var(--color-moss)]">✓</span>
+          ) : (
+            <span
+              aria-hidden
+              className={`inline-block h-2 w-2 rounded-full ${tonFaze(n.faza) === "dela" ? "animate-pulse motion-reduce:animate-none bg-[var(--aurora-2)]" : tonFaze(n.faza) === "caka" ? "bg-amber-400" : tonFaze(n.faza) === "napaka" ? "bg-red-500" : "bg-[var(--color-rule)]"}`}
+            />
+          )}
+          {n.faza === "caka-lastnika" ? t2("orkCakaLastnika") : t(`orkF${n.faza}` as Beseda)}
+        </span>
       </div>
-      <p className="mt-1 text-xs text-[var(--color-moss)]">
-        {datumInUra(new Date(n.zacetek))} · {t("orkKoraki")}: {n.koraki}/{n.proracun.najvecKorakov > 0 ? n.proracun.najvecKorakov : "∞"} · {t("orkPoraba")}: {n.poraba.vhod + n.poraba.izhod} {t("orkZetonov")}
-        {n.poraba.ocenjeno ? ` (${t("orkOcena")})` : ""}
-      </p>
+      <details className="mt-1 text-xs text-[var(--color-moss)]">
+        <summary className="cursor-pointer">{datumInUra(new Date(n.zacetek))} · {t("uiPodrobnosti")}</summary>
+        <p className="mt-1">
+          {t("orkKoraki")}: {n.koraki}/{n.proracun.najvecKorakov > 0 ? n.proracun.najvecKorakov : "∞"} · {t("orkPoraba")}: {n.poraba.vhod + n.poraba.izhod} {t("orkZetonov")}
+          {n.poraba.ocenjeno ? ` (${t("orkOcena")})` : ""}
+        </p>
+      </details>
       {deli.length >= 2 ? (
         <div className="mt-2 rounded-lg border border-[var(--color-rule)] px-2.5 py-2 text-xs">
           <p id={`${idKorakov}-naslov`} className="font-medium text-[var(--color-ink)]">
