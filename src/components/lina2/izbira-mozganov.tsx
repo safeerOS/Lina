@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { izbiraMozganovFn, nastaviIzbiroMozganovFn } from "@/lib/lina/functions.ts";
 import { t2, type Beseda2 } from "./besedila.ts";
 import { jezikVmesnika } from "@/lib/lina/besedila.ts";
+import { vrstaMozganov } from "@/lib/lina/delez-lokalnih.ts";
 
 /** NALOGA-100a: »nedelujoc od HH:MM, vzrok« v ljubljanskem casu in jeziku vmesnika. */
 export function opisNedelujocega(n: { od: string; vzrok: string; vzrokEn: string }, jezik = jezikVmesnika()): string {
@@ -17,10 +18,10 @@ const IME_STOPNJE: Record<(typeof STOPNJE)[number], Beseda2> = { preprosto: "moz
 /** Oznaka pod odgovorom: kateri model je odgovoril in zakaj (stopnja). Podatek je z diska, zato samo znani vrednosti. */
 export function oznakaMozganov(m: unknown): string | null {
   if (!m || typeof m !== "object") return null;
-  const o = m as { model?: unknown; stopnja?: unknown; preklop?: unknown };
+  const o = m as { model?: unknown; stopnja?: unknown; preklop?: unknown; ponudnik?: unknown };
   if (typeof o.model !== "string" || !STOPNJE.includes(o.stopnja as (typeof STOPNJE)[number])) return null;
   const stopnja = t2(IME_STOPNJE[o.stopnja as (typeof STOPNJE)[number]]);
-  return `${t2("mozOdgovoril")} ${o.model.slice(0, 80)} (${stopnja}${o.preklop === true ? `, ${t2("mozPoPreklopu")}` : ""})`;
+  return `${t2("mozOdgovoril")} ${o.model.slice(0, 80)} (${t2(vrstaMozganov(o.ponudnik) === "lokalno" ? "mozLokalno" : "mozSvetovalec")}, ${stopnja}${o.preklop === true ? `, ${t2("mozPoPreklopu")}` : ""})`;
 }
 
 export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
