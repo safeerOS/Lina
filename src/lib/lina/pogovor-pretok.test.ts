@@ -139,6 +139,10 @@ describe("pogovor s pretakanjem (Gemini, lazen tok)", () => {
       assert.ok(videni.some((v) => v.length > 0), "osnutek je tekel sproti");
       for (const v of videni) assert.ok(!v.includes("AIza") && !v.includes("[[") && !v.includes("skrivna-navodila") && !v.includes("tajni-niz"), v.slice(-80));
       assert.equal(osnutekOdgovora(dir), "", "osnutek po koncu ne ostane");
+      const { readFile } = await import("node:fs/promises");
+      const meritev = JSON.parse((await readFile(path.join(dir, "pretok-meritve.jsonl"), "utf8")).trim().split("\n")[0]!);
+      assert.ok(meritev.prviZnakMs >= 0 && meritev.skupajMs >= meritev.prviZnakMs && meritev.znakov > 100 && meritev.provider === "gemini", "meritev casa do prvega znaka");
+      assert.deepEqual(Object.keys(meritev).sort(), ["cas", "model", "prekinjeno", "provider", "prviZnakMs", "skupajMs", "znakov"], "brez vsebine");
       assert.equal(izid.zgodovina.at(-1)?.vloga, "lina");
     });
   });
@@ -168,7 +172,10 @@ describe("pogovor s pretakanjem (Gemini, lazen tok)", () => {
       const izid = await delo;
       assert.equal(osnutekOdgovora(dir), "");
       assert.match(izid.zgodovina.at(-1)!.besedilo, /Ustavljeno|Stopped/);
-      assert.ok(!izid.zgodovina.at(-1)!.besedilo.includes("Lina razlaga"), "surov osnutek ni odgovor");
+      const zadnje = izid.zgodovina.at(-1)!.besedilo;
+      assert.match(zadnje, /^Lina razl/, "kar je prislo, ostane (brez zadrzanega repa)");
+      assert.match(zadnje, /odgovor ni dokončan/, "z opombo, da je nedokoncan");
+      assert.doesNotMatch(zadnje, /AIza|\[\[/, "delni odgovor je filtriran");
     });
   });
 

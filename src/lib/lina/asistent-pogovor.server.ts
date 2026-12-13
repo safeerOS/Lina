@@ -949,6 +949,11 @@ const vrstaPogovora = new Map<string, Promise<unknown>>();
  * sprozi nadomestnih modelov, v pogovor pride kratko obvestilo (delnega besedila ni: klic modela ni pretocen).
  */
 class PrekinjenoLastnik extends Error {}
+export const DATOTEKA_MERITEV_PRETOKA = "pretok-meritve.jsonl";
+async function zapisiMeritevPretoka(root: string, m: { provider: string; model: string; prviZnakMs: number; skupajMs: number; znakov: number; prekinjeno: boolean }): Promise<void> {
+  const { appendFile } = await import("node:fs/promises");
+  await appendFile(path.join(root, DATOTEKA_MERITEV_PRETOKA), `${JSON.stringify({ cas: new Date().toISOString(), ...m })}\n`, { mode: 0o600 }).catch(() => undefined);
+}
 const prekinitve = new Map<string, AbortController>();
 type StanjeKlica = { signal: AbortSignal; osnutek: OsnutekPretoka; root: string };
 const prekinitevALS = new AsyncLocalStorage<StanjeKlica>();
@@ -975,13 +980,17 @@ async function zPrekinitvijo(args: Parameters<typeof asistentPogovorNotranji>): 
   const root = resolveDataDir(args[2]);
   const c = new AbortController();
   prekinitve.set(root, c);
+  let delnoBesedilo = "";
   try {
     const osnutek = new OsnutekPretoka();
     return await prekinitevALS.run({ signal: c.signal, osnutek, root }, () => asistentPogovorNotranji(...args));
   } catch (e) {
     if (!(e instanceof PrekinjenoLastnik)) throw e;
+    delnoBesedilo = osnutki.get(root) ?? ""; // ze filtriran osnutek (brez skrivnosti in oznak, brez zadrzanega repa)
     const en = (await razresiJezikUporabnika(root).catch(() => "sl")) === "en";
-    const sporocilo = en ? BESEDILO_USTAVLJENO.en : BESEDILO_USTAVLJENO.sl;
+    const opomba = en ? BESEDILO_USTAVLJENO.en : BESEDILO_USTAVLJENO.sl;
+    // kar je prislo, ostane (varno filtrirano), z opombo, da odgovor ni dokoncan; »Ponovno generiraj« je pod njim
+    const sporocilo = delnoBesedilo ? `${delnoBesedilo} …\n\n${opomba}` : opomba;
     const zgodovina = await dodajVPogovor(root, [{ vloga: "lina", besedilo: sporocilo, cas: new Date().toISOString() }]);
     return { ok: true, sporocilo, zgodovina };
   } finally {
@@ -1364,9 +1373,14 @@ async function asistentPogovorNotranji(
     const signalLastnika = stanjeKlica?.signal;
     if (signalLastnika?.aborted) throw new PrekinjenoLastnik();
     // F2: pretakanje samo na glavni klic; nov klic (npr. nadomestni model) zacne nov osnutek
-    const naDelec = stanjeKlica ? (d: string) => { osnutki.set(stanjeKlica.root, stanjeKlica.osnutek.dodaj(d)); } : undefined;
+    const t0 = Date.now();
+    let prviZnakMs = -1;
+    let znakov = 0;
+    const naDelec = stanjeKlica ? (d: string) => { if (prviZnakMs < 0) prviZnakMs = Date.now() - t0; znakov += d.length; osnutki.set(stanjeKlica.root, stanjeKlica.osnutek.dodaj(d)); } : undefined;
     if (stanjeKlica) { stanjeKlica.osnutek = new OsnutekPretoka([cilj.key]); osnutki.delete(stanjeKlica.root); }
     const r = await callProvider({ ...cilj, ...(signalLastnika ? { signal: signalLastnika } : {}), ...(naDelec ? { naDelec } : {}), text: vhod.text, system: sistemGlavni, maxTokens: 4096, najvecZnakov: 12_000, najvecVhoda: okno, vsebinaKlica: false, timeoutMs: b.provider === "omniroute" ? 12_000 : rok, zgornjiRokMs: rok });
+    // meritev (brez vsebine): cas do prvega znaka po ponudniku loci pocasen model, omrezje in kodo
+    if (stanjeKlica && naDelec) void zapisiMeritevPretoka(stanjeKlica.root, { provider: b.provider, model: b.model, prviZnakMs, skupajMs: Date.now() - t0, znakov, prekinjeno: signalLastnika?.aborted === true });
     if (signalLastnika?.aborted) throw new PrekinjenoLastnik();
     // pregled 7: samo odrez zaradi dolzine se nadaljuje; filter vsebine bi drugi placan klic sprozil znova
     if (r.ok && r.odrezano && !r.filtrirano) {
