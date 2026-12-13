@@ -144,6 +144,12 @@ describe("pogovor s pretakanjem (Gemini, lazen tok)", () => {
       assert.ok(meritev.prviZnakMs >= 0 && meritev.skupajMs >= meritev.prviZnakMs && meritev.znakov > 100 && meritev.provider === "gemini", "meritev casa do prvega znaka");
       assert.deepEqual(Object.keys(meritev).sort(), ["cas", "model", "prekinjeno", "provider", "prviZnakMs", "skupajMs", "znakov"], "brez vsebine");
       assert.equal(izid.zgodovina.at(-1)?.vloga, "lina");
+      // clen 2: dnevnik odlocitev razvrstitve (namera + pravilo + dolzina, nikoli vsebina)
+      const odl = JSON.parse((await readFile(path.join(dir, "odlocitve-namere.jsonl"), "utf8")).trim().split("\n")[0]!);
+      assert.deepEqual(Object.keys(odl).sort(), ["cas", "dolzina", "namera", "pravilo"]);
+      assert.equal(odl.namera, "pogovor");
+      assert.equal(typeof odl.pravilo, "string");
+      assert.equal(odl.dolzina, "Povej nekaj dolgega o Sloveniji".length);
     });
   });
 

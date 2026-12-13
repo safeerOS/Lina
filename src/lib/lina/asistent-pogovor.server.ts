@@ -950,6 +950,12 @@ const vrstaPogovora = new Map<string, Promise<unknown>>();
  */
 class PrekinjenoLastnik extends Error {}
 export const DATOTEKA_MERITEV_PRETOKA = "pretok-meritve.jsonl";
+export const DATOTEKA_ODLOCITEV = "odlocitve-namere.jsonl";
+/** Clen 2: dnevnik odlocitev razvrstitve (brez vsebine sporocila: samo namera, pravilo, dolzina). */
+async function zapisiOdlocitevNamere(root: string, o: { namera: string; pravilo: string; dolzina: number }): Promise<void> {
+  const { appendFile } = await import("node:fs/promises");
+  await appendFile(path.join(root, DATOTEKA_ODLOCITEV), `${JSON.stringify({ cas: new Date().toISOString(), ...o })}\n`, { mode: 0o600 }).catch(() => undefined);
+}
 async function zapisiMeritevPretoka(root: string, m: { provider: string; model: string; prviZnakMs: number; skupajMs: number; znakov: number; prekinjeno: boolean }): Promise<void> {
   const { appendFile } = await import("node:fs/promises");
   await appendFile(path.join(root, DATOTEKA_MERITEV_PRETOKA), `${JSON.stringify({ cas: new Date().toISOString(), ...m })}\n`, { mode: 0o600 }).catch(() => undefined);
@@ -1184,12 +1190,13 @@ async function asistentPogovorNotranji(
     }
   }
   // Neposreden zagon Lininega avtonomnega orkestratorja prek plasti Projekt (ena vrata: razvrstiNamero + deterministična pot)
-  const [{ jeCistUkaz, jeNeposrednoDeloVOrkestratorju }, { razvrstiNamero }] = await Promise.all([
+  const [{ jeCistUkaz, jeNeposrednoDeloVOrkestratorju }, { razvrstiNamereZRazlogom }] = await Promise.all([
     import("./hiter-zagon-orkestratorja.server.ts"),
     import("./projekt.ts"),
   ]);
-  const jeDeloNamera =
-    jeNeposrednoDeloVOrkestratorju(polnoBesedilo) || razvrstiNamero(polnoBesedilo, { cakaPotrditev: false }) === "delo";
+  const razvrstitev = razvrstiNamereZRazlogom(polnoBesedilo, { cakaPotrditev: false });
+  const jeDeloNamera = jeNeposrednoDeloVOrkestratorju(polnoBesedilo) || razvrstitev.namera === "delo";
+  void zapisiOdlocitevNamere(root, { namera: jeDeloNamera ? "delo" : razvrstitev.namera, pravilo: razvrstitev.namera === "delo" ? razvrstitev.pravilo : jeDeloNamera ? "neposredno-delo" : razvrstitev.pravilo, dolzina: polnoBesedilo.length });
   // A7: med tekom projekta nadaljnje sporočilo (popravek, dopolnilo) gre v TEKOČI projekt, ne v drugo nalogo v isti mapi;
   // izrecno novo nalogo lastnik poda z »nova naloga: ...« (ali »zazeni nalogo: ...«)
   if (!lastnikZahtevaZunanjegaAgenta(polnoBesedilo) && !jeKoledarskaNamera(polnoBesedilo) && jeDeloNamera && !/^\s*(?:nov[ao]\s+nalog\w*|za[zž]eni\s+nalog\w*|new\s+task|run\s+task)\s*:/iu.test(polnoBesedilo)) {
