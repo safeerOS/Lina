@@ -24,4 +24,12 @@ describe("A2: zavrzena naloga pusti sled (nikoli tiho)", () => {
     const root = await mkdtemp(path.join(tmpdir(), "lina-a2-"));
     assert.equal(await obdelajOrkestrator(root, "Samo odgovor.", false, { lastnik: "x" }), "Samo odgovor.");
   });
+
+  it("A6: ob vec markerjih se izrecno navede, kar ni zagnano", async () => {
+    const { obdelajOrkestrator } = await import("./asistent-pogovor.server.ts");
+    const r = await obdelajOrkestrator("/tmp/nic", "Ok. [[orkestrator: naredi a v mapi x]] [[orkestrator: naredi b v mapi y]] [[orkestrator: naredi c]]", false, { lastnik: "naredi vse", jezik: "sl" });
+    assert.match(r, /Zagnala sem samo prvo nalogo/);
+    assert.match(r, /naredi b v mapi y/);
+    assert.match(r, /naredi c/);
+  });
 });

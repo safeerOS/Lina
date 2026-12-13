@@ -538,6 +538,15 @@ async function zazeniOrkestratorIzPogovora(
   }
 }
 
+/** A6: nikoli tiho: kar ni bilo zagnano (druga in nadaljnje naloge iz istega odgovora), se izrecno navede z ukazom za zagon. */
+function opombaOStalihNalogah(cilji: readonly string[], en: boolean): string {
+  if (cilji.length < 2) return "";
+  const seznam = cilji.slice(1, 4).map((c) => `- ${c.replace(/\s+/g, " ").slice(0, 120)}`).join("\n");
+  return en
+    ? `\n\n(I started only the first task. Not started:\n${seznam}\nFor each, send: "new task: ...")`
+    : `\n\n(Zagnala sem samo prvo nalogo. Nezagnano:\n${seznam}\nZa vsako napiši: »nova naloga: ...«)`;
+}
+
 /**
  * Odstrani oznake [[orkestrator: ...]] iz Lininega odgovora in ob dovoljenem pogovoru zažene
  * resnično nalogo v Lininem samostojnem orkestratorju (zavihek Računalnik).
@@ -561,14 +570,14 @@ export async function obdelajOrkestrator(
     const sled = o.jezik === "en"
       ? `(Task not started: the conversation contains an untrusted document or data. To run it anyway, send: "run task: ${cilji[0]}")`
       : `(Naloge nisem zagnala: v pogovoru je nezaupan dokument ali podatek. Ce jo zelis, napisi: »zazeni nalogo: ${cilji[0]}«)`;
-    return `${cisto}\n\n${sled}`.trim();
+    return `${cisto}\n\n${sled}${opombaOStalihNalogah(cilji, o.jezik === "en")}`.trim();
   }
   if (!sme || !cilji.length || lastnikZahtevaZunanjegaAgenta(o.lastnik)) return cisto;
   const cilj = cilji[0]!;
   const brezPraznihObljub = brezTrditevOPosiljanju(cisto, (st) => trdiPrvaOseba(st) || /pravkar\s+zapisujem|zapisala\s+sem\s+datoteko/i.test(st));
   const izid = await zazeniOrkestratorIzPogovora(root, cilj, o.jezik === "en");
   const opomba = izid.ok ? `(${izid.sporocilo})` : `(${izid.sporocilo})`;
-  return `${brezPraznihObljub}\n\n${opomba}`.trim();
+  return `${brezPraznihObljub}\n\n${opomba}${opombaOStalihNalogah(cilji, o.jezik === "en")}`.trim();
 }
 
 /** Oznaka claude-code/agent-naloga v kateri koli obliki; VELJAVNA_OZNAKA je oblika, ki jo prebere izluciPredloge (claude-naloge.ts). */
