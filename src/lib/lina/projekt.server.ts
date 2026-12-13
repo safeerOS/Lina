@@ -69,16 +69,35 @@ function novIdDokaza(): string {
 
 const vrsteZapisov = new Map<string, Promise<unknown>>();
 
-/** D2: zapisi istega projekta tecejo eden za drugim (verzija se doloci sele v vrsti, zato dva sočasna zapisa ne dobita iste). */
-export function zapisiProjekt(root: string, p: Projekt): Promise<Projekt> {
-  const kljuc = `${resolveDataDir(root)}|${p.id}`;
-  const naslednji = (vrsteZapisov.get(kljuc) ?? Promise.resolve()).then(() => zapisiProjektNotranje(root, p));
+/** D2: dela nad istim projektom tecejo eno za drugim (verzija in »preberi-popravi-zapisi« se zgodita v vrsti). */
+function vVrstiZapisa<T>(root: string, id: string, delo: () => Promise<T>): Promise<T> {
+  const kljuc = `${resolveDataDir(root)}|${id}`;
+  const naslednji = (vrsteZapisov.get(kljuc) ?? Promise.resolve()).then(delo);
   const rep = naslednji.catch(() => undefined);
   vrsteZapisov.set(kljuc, rep);
   void rep.then(() => {
     if (vrsteZapisov.get(kljuc) === rep) vrsteZapisov.delete(kljuc);
   });
   return naslednji;
+}
+
+/** Zapis celega projekta (klicatelj je ze imel pravo stanje, na primer nov projekt). Za popravke obstojecega glej spremeniProjekt. */
+export function zapisiProjekt(root: string, p: Projekt): Promise<Projekt> {
+  return vVrstiZapisa(root, p.id, () => zapisiProjektNotranje(root, p));
+}
+
+/**
+ * D2: popravek obstojecega projekta: SVEZE stanje se prebere sele v vrsti zapisov in `spremeni` vrne novo; polja, ki jih je medtem
+ * spremenil kdo drug (sporocila lastnika, stanje korakov, samodejno ...), se ne povozijo. `spremeni` je sinhrona (brez cakanja v vrsti);
+ * vrne null = brez zapisa. Brez projekta ali s pokvarjenim podpisom vrne null.
+ */
+export function spremeniProjekt(root: string, id: string, spremeni: (sveze: Projekt) => Projekt | null): Promise<Projekt | null> {
+  return vVrstiZapisa(root, id, async () => {
+    const sveze = await preberiProjekt(root, id);
+    if (!sveze) return null;
+    const novo = spremeni(sveze);
+    return novo ? zapisiProjektNotranje(root, novo) : null;
+  });
 }
 
 async function zapisiProjektNotranje(root: string, p: Projekt): Promise<Projekt> {
@@ -415,19 +434,23 @@ export async function odpriProjekt(
 }
 
 /** Lastnik potrdi listino z ujemajočo SHA-256 zgostitvijo. */
-export async function potrdiListino(root: string, projektId: string, zgostitev: string): Promise<Projekt> {
+async function potrdiListinoNotranje(root: string, projektId: string, zgostitev: string): Promise<Projekt> {
   const p = await preberiProjekt(root, projektId);
   if (!p || !p.listina) throw new Error("Projekt ali listina ne obstaja.");
   if (p.faza !== "cakam-listino" || p.listina.potrjeno) throw new Error("Listina ne čaka potrditve.");
   if (p.listina.zgostitev !== zgostitev) throw new Error("Zgostitev listine se ne ujema (listina se je spremenila).");
   const zdaj = new Date().toISOString();
-  return zapisiProjekt(root, {
+  return zapisiProjektNotranje(root, {
     ...p,
     faza: "izvajam",
     ocenaPotrjena: true,
     listina: { ...p.listina, potrjeno: zdaj },
     koraki: p.koraki.map((k, i) => (i === 0 && k.stanje === "pripravljen" ? { ...k, stanje: "tece" } : k)),
   });
+}
+
+export function potrdiListino(root: string, projektId: string, zgostitev: string): Promise<Projekt> {
+  return vVrstiZapisa(root, projektId, () => potrdiListinoNotranje(root, projektId, zgostitev));
 }
 
 /**
@@ -445,16 +468,13 @@ export async function pripniNalogo(
   if (p.faza === "narejeno" || p.faza === "ni-narejeno") throw new Error("Projekt je že končan.");
   const ciljZaNalogo = `PROJEKT ${p.id}: ${p.ciljLastnika.slice(0, 240)}`;
   const naloga = await ustvariNalogo(ciljZaNalogo, p.id);
-  const posodobljen = await zapisiProjekt(root, {
-    ...p,
-    faza: "izvajam",
-    nalogaOrkestratorja: naloga.id,
-  });
+  // D2: ustvariNalogo je lahko trajala; zapis se naredi na SVEZEM stanju (sporocila lastnika, ki so prisla vmes, se ne povozijo)
+  const posodobljen = (await spremeniProjekt(root, p.id, (sv) => ({ ...sv, faza: "izvajam", nalogaOrkestratorja: naloga.id }))) ?? p;
   return { projekt: posodobljen, naloga };
 }
 
 /** Lastnik pred potrditvijo popravi merila na kartici; nova merila pomenijo novo zgostitev (stari »da« ne velja več). */
-export async function nastaviMerila(root: string, projektId: string, preverjanja: unknown): Promise<Projekt> {
+async function nastaviMerilaNotranje(root: string, projektId: string, preverjanja: unknown): Promise<Projekt> {
   const p = await preberiProjekt(root, projektId);
   if (!p || !p.listina) throw new Error("Projekt ali listina ne obstaja.");
   if (p.faza !== "cakam-listino" || p.listina.potrjeno) throw new Error("Merila se popravijo samo pred potrditvijo listine.");
@@ -465,7 +485,7 @@ export async function nastaviMerila(root: string, projektId: string, preverjanja
     return novoMerilo(i + 1, x.vrsta === "sprememba" ? { vrsta: "sprememba", od: p.zacetek } : x);
   });
   const osnutek = { ...p.listina, merila: merila.map((m) => m.id) };
-  return zapisiProjekt(root, {
+  return zapisiProjektNotranje(root, {
     ...p,
     merila,
     listina: { ...osnutek, zgostitev: zgostitevListine(p.id, osnutek, merila, p.koraki), potrjeno: null },
@@ -474,12 +494,16 @@ export async function nastaviMerila(root: string, projektId: string, preverjanja
   });
 }
 
+export function nastaviMerila(root: string, projektId: string, preverjanja: unknown): Promise<Projekt> {
+  return vVrstiZapisa(root, projektId, () => nastaviMerilaNotranje(root, projektId, preverjanja));
+}
+
 /**
  * G5: lastnik pred potrditvijo uredi nacrt: pove, KATERI koraki ostanejo, v KAKSNEM vrstnem redu, lahko jim spremeni besedilo
  * ali doda novega (najvec 6). Besedilo je njegovo (ne modelovo); nov ali urejen korak dobi navodilo iz tega besedila. Odvisnosti se zgradijo po novem vrstnem redu,
  * merila zadnjega koraka so vsa, vmesni nosijo samo datoteke, ki jih omenjajo (kot G7). Zgostitev se spremeni: stari »da« ne velja.
  */
-export async function nastaviKorake(root: string, projektId: string, vrstniRed: unknown): Promise<Projekt> {
+async function nastaviKorakeNotranje(root: string, projektId: string, vrstniRed: unknown): Promise<Projekt> {
   const p = await preberiProjekt(root, projektId);
   if (!p || !p.listina) throw new Error("Projekt ali listina ne obstaja.");
   if (p.faza !== "cakam-listino" || p.listina.potrjeno) throw new Error("Koraki se popravijo samo pred potrditvijo listine.");
@@ -518,18 +542,26 @@ export async function nastaviKorake(root: string, projektId: string, vrstniRed: 
       : p.merila.filter((m) => m.preverjanje.vrsta === "datoteka" && k.navodilo.includes(m.preverjanje.pot)).map((m) => m.id),
     stanje: i === 0 ? ("pripravljen" as const) : ("cakam" as const),
   }));
-  return zapisiProjekt(root, {
+  return zapisiProjektNotranje(root, {
     ...p,
     koraki,
     listina: { ...p.listina, zgostitev: zgostitevListine(p.id, p.listina, p.merila, koraki), potrjeno: null },
   });
 }
 
+export function nastaviKorake(root: string, projektId: string, vrstniRed: unknown): Promise<Projekt> {
+  return vVrstiZapisa(root, projektId, () => nastaviKorakeNotranje(root, projektId, vrstniRed));
+}
+
 /** Lastnik listine ne potrdi: projekt se zapre brez dela. */
-export async function zavrniListino(root: string, projektId: string): Promise<void> {
+async function zavrniListinoNotranje(root: string, projektId: string): Promise<void> {
   const p = await preberiProjekt(root, projektId);
   if (!p || p.faza !== "cakam-listino") throw new Error("Listina ne čaka potrditve.");
-  await zapisiProjekt(root, { ...p, faza: "ni-narejeno", razlog: "listina" });
+  await zapisiProjektNotranje(root, { ...p, faza: "ni-narejeno", razlog: "listina" });
+}
+
+export function zavrniListino(root: string, projektId: string): Promise<void> {
+  return vVrstiZapisa(root, projektId, () => zavrniListinoNotranje(root, projektId));
 }
 
 const vrsteProjektov = new Map<string, Promise<unknown>>();
@@ -587,7 +619,7 @@ export async function zazeniProjekt(root: string, projektId: string, o: { vPogov
  * zastal projekt brez žive naloge ali projekt, ki se je končal kot ni-narejeno. Zavrnjena listina se ne nadaljuje.
  * Z `popravek` (lastnikovo besedilo po koncu naloge) se nadaljuje tudi narejen projekt.
  */
-export async function nadaljujProjekt(root: string, projektId: string, naloge: ReadonlyArray<{ id: string; faza: string }>, o: { samodejno?: boolean; popravek?: string } = {}): Promise<Projekt> {
+async function nadaljujProjektNotranje(root: string, projektId: string, naloge: ReadonlyArray<{ id: string; faza: string }>, o: { samodejno?: boolean; popravek?: string } = {}): Promise<Projekt> {
   const p = await preberiProjekt(root, projektId);
   if (!p || !p.listina?.potrjeno) throw new Error("Projekt nima potrjene listine.");
   // popravek po koncu: lastnikovo besedilo (kaj popraviti, dodelati) gre med njegova sporočila in s tem v navodilo delavcu
@@ -600,7 +632,7 @@ export async function nadaljujProjekt(root: string, projektId: string, naloge: R
   if (!sme) throw new Error("Projekta ni mogoče nadaljevati.");
   // zapis 0.2.35 (zgostitev listine brez preverjanj) velja samo za končan projekt: znova odprt bi postal neberljiv
   if (p.listina.zgostitev !== zgostitevListine(p.id, p.listina, p.merila, p.koraki)) throw new Error("Listina starejše različice: začni novo nalogo.");
-  return zapisiProjekt(root, {
+  return zapisiProjektNotranje(root, {
     ...p,
     faza: "izvajam",
     razlog: null,
@@ -614,6 +646,10 @@ export async function nadaljujProjekt(root: string, projektId: string, naloge: R
       Math.max(0, p.koraki.findIndex((k) => k.stanje !== "dokazan") >= 0 ? p.koraki.findIndex((k) => k.stanje !== "dokazan") : p.koraki.length - 1),
     ),
   });
+}
+
+export function nadaljujProjekt(root: string, projektId: string, naloge: ReadonlyArray<{ id: string; faza: string }>, o: { samodejno?: boolean; popravek?: string } = {}): Promise<Projekt> {
+  return vVrstiZapisa(root, projektId, () => nadaljujProjektNotranje(root, projektId, naloge, o));
 }
 
 type NalogaZaProjekt = { id: string; faza: string; razlog?: string | null; okuzeno?: boolean };
@@ -677,7 +713,7 @@ export async function samodejnoNadaljuj(
       const zdaj = await preberiProjekt(root, projektId);
       // če je naloga kljub napaki nastala in teče, zapis projekta ostane pri njej
       const tece = (await beriNaloge().catch(() => [])).some((x) => x.id === zdaj?.nalogaOrkestratorja && x.id !== p.nalogaOrkestratorja && !KONCNE_FAZE_NALOGE.has(x.faza));
-      if (zdaj && !tece) await zapisiProjekt(root, { ...zdaj, faza: p.faza, razlog: p.razlog, samodejno: p.samodejno ?? 0, merila: p.merila, koraki: p.koraki });
+      if (zdaj && !tece) await spremeniProjekt(root, projektId, (sv) => ({ ...sv, faza: p.faza, razlog: p.razlog, samodejno: p.samodejno ?? 0, merila: p.merila, koraki: p.koraki }));
       return { nadaljuj: false, zakaj: "neznano" };
     }
     const besedilo = n.jezik === "en"
@@ -1144,17 +1180,17 @@ export async function obKoncuDelavca(
     const padliVmesni: string[] = [];
     for (const m of koraknaMerila) if (!(await preveriMerilo(p, m, korakId, root)).uspeh) padliVmesni.push(m.besedilo);
     if (padliVmesni.length && (tekoci?.poskusi ?? 0) < 3) {
-      await zapisiProjekt(root, { ...p, koraki: p.koraki.map((k) => (k.id === korakId ? { ...k, poskusi: k.poskusi + 1 } : k)) });
+      await spremeniProjekt(root, p!.id, (sv) => ({ ...sv, koraki: sv.koraki.map((k) => (k.id === korakId ? { ...k, poskusi: k.poskusi + 1 } : k)) }));
       return {
         odlocitev: "nadaljuj",
         sporocilo: en ? `STEP ${korakId} is not done yet: ${padliVmesni.join("; ")}. Finish it first.` : `KORAK ${korakId} še ni končan: ${padliVmesni.join("; ")}. Najprej ga dokončaj.`,
       };
     }
-    p = await zapisiProjekt(root, {
-      ...p,
+    p = (await spremeniProjekt(root, p!.id, (sv) => ({
+      ...sv,
       faza: "izvajam",
-      koraki: p.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" as const } : k.id === naslednji.id ? { ...k, stanje: "tece" as const } : k)),
-    });
+      koraki: sv.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" as const } : k.id === naslednji.id ? { ...k, stanje: "tece" as const } : k)),
+    }))) ?? p;
     return {
       odlocitev: "nadaljuj",
       sporocilo: en
@@ -1165,13 +1201,13 @@ export async function obKoncuDelavca(
 
   // Če ni nobenih formalnih meril (npr. splošno preverjanje), zaključimo čisto
   if (p.merila.length === 0) {
-    await zapisiProjekt(root, {
-      ...p,
+    await spremeniProjekt(root, p!.id, (sv) => ({
+      ...sv,
       faza: "narejeno",
       // brez meril ni strojnega dokaza: kartica to pove, ne pokaže zelenega dokaza
       razlog: "brez-meril",
-      koraki: p.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" } : k)),
-    });
+      koraki: sv.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" } : k)),
+    }));
     return { odlocitev: "koncaj", razlog: "dosezeno", porocilo: odgovorModela };
   }
 
@@ -1195,14 +1231,14 @@ export async function obKoncuDelavca(
   }
 
   if (padla.length === 0) {
-    await zapisiProjekt(root, {
-      ...p,
+    await spremeniProjekt(root, p!.id, (sv) => ({
+      ...sv,
       faza: "narejeno",
       razlog: null,
       merila: novaMerila,
       dokazi: noviDokazi,
-      koraki: p.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" } : k)),
-    });
+      koraki: sv.koraki.map((k) => (k.id === korakId ? { ...k, stanje: "dokazan" } : k)),
+    }));
     const povzetekDokazov = novaMerila.map((m) => `✓ ${m.besedilo} (${m.dokazId})`).join("\n");
     return {
       odlocitev: "koncaj",
@@ -1217,31 +1253,31 @@ export async function obKoncuDelavca(
   const istiPadec = padla.some((x) => jedroPadca([...p!.dokazi].reverse().find((d) => d.meriloId === x.merilo.id && !d.uspeh)?.izpis ?? "") === jedroPadca(x.dokaz.izpis));
 
   if (poskusi < NAJVEC_POSKUSOV_KORAKA) {
-    p = await zapisiProjekt(root, {
-      ...p,
+    p = (await spremeniProjekt(root, p!.id, (sv) => ({
+      ...sv,
       faza: "izvajam",
       merila: novaMerila,
       dokazi: noviDokazi,
-      koraki: p.koraki.map((k) =>
+      koraki: sv.koraki.map((k) =>
         k.id === korakId ? { ...k, poskusi, zadnjiIzid: padla[0]!.dokaz.izpis.slice(0, 280) } : k,
       ),
-    });
+    }))) ?? p;
     return {
       odlocitev: "nadaljuj",
       sporocilo: `PREVERJANJE PROJEKTA (${p.id}, poskus ${poskusi}/${NAJVEC_POSKUSOV_KORAKA}) NI USPELO — odpravi naslednja padla merila in poskusi znova:\n${izpisPadcev}${istiPadec ? "\nISTI PADEC kot v prejšnjem poskusu: ne ponavljaj istega pristopa. Najprej preglej dejansko stanje delovne mape, navedi vzrok in izberi drug pristop." : ""}`,
     };
   }
 
-  await zapisiProjekt(root, {
-    ...p,
+  await spremeniProjekt(root, p!.id, (sv) => ({
+    ...sv,
     faza: "ni-narejeno",
     razlog: "ni-dokaza",
     merila: novaMerila,
     dokazi: noviDokazi,
-    koraki: p.koraki.map((k) =>
+    koraki: sv.koraki.map((k) =>
       k.id === korakId ? { ...k, stanje: "padel", poskusi, zadnjiIzid: padla[0]!.dokaz.izpis.slice(0, 280) } : k,
     ),
-  });
+  }));
   return {
     odlocitev: "koncaj",
     razlog: "neuspeh",
@@ -1250,29 +1286,37 @@ export async function obKoncuDelavca(
 }
 
 /** Označi projekt kot `ni-narejeno`, ko se delavec ustavi zaradi napake, meje ali preklica. */
-export async function oznacNiNarejeno(root: string, projektId: string, razlog: RazlogProjekta, nalogaId?: string): Promise<void> {
+async function oznacNiNarejenoNotranje(root: string, projektId: string, razlog: RazlogProjekta, nalogaId?: string): Promise<void> {
   const p = await preberiProjekt(root, projektId);
   if (!p || p.faza === "narejeno" || p.faza === "ni-narejeno") return;
   // pozen konec stare naloge ne sme zapreti projekta, ki ga po »Nadaljuj« že izvaja nova naloga
   if (nalogaId && p.nalogaOrkestratorja !== nalogaId) return;
-  await zapisiProjekt(root, {
+  await zapisiProjektNotranje(root, {
     ...p,
     faza: "ni-narejeno",
     razlog: razlog ?? "napaka",
   });
 }
 
+export function oznacNiNarejeno(root: string, projektId: string, razlog: RazlogProjekta, nalogaId?: string): Promise<void> {
+  return vVrstiZapisa(root, projektId, () => oznacNiNarejenoNotranje(root, projektId, razlog, nalogaId));
+}
+
 /**
  * 4/4: Nadaljnje sporočilo lastnika med tekom projekta pripne tekočemu projektu (ne odpre ločenega klepeta).
  */
-export async function odgovorVProjekt(root: string, projektId: string, besedilo: string): Promise<Projekt | null> {
+async function odgovorVProjektNotranje(root: string, projektId: string, besedilo: string): Promise<Projekt | null> {
   const p = await preberiProjekt(root, projektId);
   if (!p || p.faza === "narejeno" || p.faza === "ni-narejeno") return null;
   const cist = besedilo.normalize("NFC").trim().slice(0, 2000);
   if (!cist) return p;
   const sporocila = [...p.sporocilaLastnika, cist].slice(-NAJVEC_SPOROCIL_LASTNIKA);
-  return zapisiProjekt(root, {
+  return zapisiProjektNotranje(root, {
     ...p,
     sporocilaLastnika: sporocila,
   });
+}
+
+export function odgovorVProjekt(root: string, projektId: string, besedilo: string): Promise<Projekt | null> {
+  return vVrstiZapisa(root, projektId, () => odgovorVProjektNotranje(root, projektId, besedilo));
 }
