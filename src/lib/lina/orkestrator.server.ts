@@ -255,8 +255,11 @@ const PRAVILA_PROGRAMIRANJA: ReadonlySet<string> = new Set<PraviloProgramiranja>
 export async function nastaviPraviloProgramiranja(pravilo: unknown, vklop: unknown, dir?: string): Promise<boolean> {
   if (typeof pravilo !== "string" || !PRAVILA_PROGRAMIRANJA.has(pravilo) || typeof vklop !== "boolean") throw new OrkestratorNapaka("oblika");
   const root = resolveDataDir(dir);
-  const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
-  await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, [pravilo]: vklop });
+  // D9: branje in zapis pod istim zaklepom kot Turbo in vklop (sicer vzporedni zapis povozi drugo stikalo)
+  await serializirajNastavitve(root, async () => {
+    const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
+    await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, [pravilo]: vklop });
+  });
   return vklop;
 }
 
@@ -362,8 +365,10 @@ export async function nastaviMozganeProgramiranja(
   dir?: string,
 ): Promise<void> {
   const root = resolveDataDir(dir);
-  const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
-  await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, mozganiProgramiranja: mozgani });
+  await serializirajNastavitve(root, async () => {
+    const obstojece = (await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null)) ?? {};
+    await writeJson(root, NASTAVITVE_ORKESTRATORJA, { ...obstojece, mozganiProgramiranja: mozgani });
+  });
 }
 
 // --- privzete odvisnosti --------------------------------------------------------------------------------------------
