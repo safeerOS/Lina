@@ -230,6 +230,8 @@ export async function preberiPovzetek(root: string): Promise<string> {
  */
 export async function posodobiPovzetek(root: string, zgodovina: SporociloAsistenta[], brain: Record<string, unknown> & { key: string }, klic: KlicModela = callProvider as unknown as KlicModela): Promise<void> {
   if (povzemanje.has(root)) return;
+  // S7: ob zasebnem pravilu pogovor lastnika ne gre v oblak (tudi njegovo prilepljeno besedilo); napaka branja nastavitev = ne povzemaj
+  if (brain.provider !== "custom" && (await nastavitveIzbire(root).then((n) => n.zasebnoLokalno === true, () => true))) return;
   povzemanje.add(root);
   try {
     const izbris = stevecIzbrisaSpomina(root);

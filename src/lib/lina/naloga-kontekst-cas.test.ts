@@ -108,3 +108,18 @@ test("posodobiPovzetek: novo sporocilo z istim casom kot sidro se povzame (N7)",
   assert.equal(klicev, 2, "drugo povzemanje mora steci: novo sporocilo z istim casom se ni povzeto");
   assert.match(vhod, /NOVO-S-T0/, "novo sporocilo z istim casom kot sidro mora biti v vhodu povzemanja");
 });
+
+test("S7: ob zasebnem pravilu se povzetek ne pošlje oblaku (lokalni model ga sme)", async () => {
+  const { mkdtemp, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = await mkdtemp(join(tmpdir(), "lina-povzetek-zas-"));
+  await writeFile(join(root, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
+  const zgodovina = Array.from({ length: 20 }, (_, i) => ({ ...dolga(i), cas: `2026-11-23T10:${String(i).padStart(2, "0")}:00Z` }));
+  let klicev = 0;
+  const klic = async () => { klicev++; return { ok: true, text: "povzetek" }; };
+  await posodobiPovzetek(root, zgodovina, { provider: "gemini", model: "m", key: "k" }, klic);
+  assert.equal(klicev, 0, "oblak ne dobi pogovora ob zasebnem pravilu");
+  await posodobiPovzetek(root, zgodovina, { provider: "custom", model: "m", key: "k" }, klic);
+  assert.equal(klicev, 1, "lokalni model povzame");
+});
