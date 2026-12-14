@@ -166,21 +166,31 @@ function dnevnikStreznika(mapa, najvecB = 512 * 1024) {
   const pot = path.join(mapa, "streznik-napake.log");
   let velikost = 0;
   try { velikost = fs.statSync(pot).size; } catch { /* ni datoteke */ }
+  // slepi pregled: zakrivanje po vrsticah, ne po kosih; nedokoncana vrstica caka do novega reda (ali izpraznitve / prevelikosti)
+  let ostanek = "";
+  function zapisi(besedilo) {
+    if (!besedilo) return;
+    try {
+      if (velikost + Buffer.byteLength(besedilo) > najvecB) {
+        fs.renameSync(pot, `${pot}.1`);
+        velikost = 0;
+      }
+    } catch { /* ni kaj vrteti */ }
+    try {
+      fs.appendFileSync(pot, besedilo, { mode: 0o600 });
+      velikost += Buffer.byteLength(besedilo);
+    } catch { /* dnevnik ni pogoj za delovanje */ }
+  }
   return {
     pisi(kos) {
-      const vrstice = String(kos).split("\n");
-      const besedilo = vrstice.map((v, i) => (i === vrstice.length - 1 && v === "" ? "" : zakrijVrstico(v) + (i < vrstice.length - 1 ? "\n" : ""))).join("");
-      if (!besedilo) return;
-      try {
-        if (velikost + Buffer.byteLength(besedilo) > najvecB) {
-          fs.renameSync(pot, `${pot}.1`);
-          velikost = 0;
-        }
-      } catch { /* ni kaj vrteti */ }
-      try {
-        fs.appendFileSync(pot, besedilo, { mode: 0o600 });
-        velikost += Buffer.byteLength(besedilo);
-      } catch { /* dnevnik ni pogoj za delovanje */ }
+      const vrstice = (ostanek + String(kos)).split("\n");
+      ostanek = vrstice.pop() ?? "";
+      if (ostanek.length > 4096) { zapisi(zakrijVrstico(ostanek) + "\n"); ostanek = ""; }
+      zapisi(vrstice.map((v) => zakrijVrstico(v) + "\n").join(""));
+    },
+    izprazni() {
+      if (ostanek) zapisi(zakrijVrstico(ostanek) + "\n");
+      ostanek = "";
     },
   };
 }

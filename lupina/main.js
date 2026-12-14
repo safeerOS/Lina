@@ -18,6 +18,7 @@ let koncujem = false;
 let naslov = "";
 let mapaPodatkovLupine = "";
 let dnevnikNapak = null;
+let zadnjiIzhodMs = 0;
 const casiSesutij = [];
 let ponovniZagonTece = false;
 let zaporaSpanjaId = null;
@@ -105,6 +106,8 @@ async function zazeniStreznik() {
   });
   strez.on("exit", (koda, signal) => {
     sprostiZaporoSpanja();
+    dnevnikNapak?.izprazni();
+    zadnjiIzhodMs = Date.now();
     strez = null;
     if (koncujem) return;
     // naloga 87 (R4-14): sesutje streznika ni vec tiho (stdio je ignore, dnevnika ni) - lastnik vidi kodo izhoda
@@ -143,11 +146,14 @@ function obvesti(naslovObvestila, besedilo) {
 async function ponovnoZazeniStreznik() {
   if (koncujem || ponovniZagonTece || jeZiv(strez)) return;
   ponovniZagonTece = true;
+  const zacetekPoskusa = Date.now();
   try {
     await zazeniStreznik();
     if (okno && !okno.isDestroyed()) okno.loadURL(naslov);
   } catch (e) {
     dnevnikNapak?.pisi(`lupina: ponovni zagon ni uspel: ${e.message}\n`);
+    // slepi pregled: ce je otrok padel med zagonom, je izhod ze stet in nov zagon ze zamaknjen (brez dvojnega stetja)
+    if (zadnjiIzhodMs >= zacetekPoskusa) return;
     const o = odlocitevPonovnegaZagona((casiSesutij.push(Date.now()), casiSesutij), Date.now());
     if (o.ponovi && !koncujem) setTimeout(() => ponovnoZazeniStreznik(), o.zamikMs);
     else obvesti("Lina", "Strežnika Line ni bilo mogoče znova zagnati. Izberite »Znova zaženi strežnik« v pladnju.");
@@ -246,7 +252,7 @@ function ustvariPladenj() {
   pladenj.setToolTip("Lina");
   pladenj.setContextMenu(Menu.buildFromTemplate([
     { label: "Odpri Lino", click: pokazi },
-    { label: "Znova zaženi strežnik", click: () => { casiSesutij.length = 0; ponovnoZazeniStreznik(); } },
+    { label: "Znova zaženi strežnik", click: () => { casiSesutij.length = 0; if (jeZiv(strez)) obvesti("Lina", "Strežnik Line že teče."); else ponovnoZazeniStreznik(); } },
     { label: "Končaj (Lina ne bo več sprejemala klicev)", click: () => app.quit() },
   ]));
   pladenj.on("click", pokazi);

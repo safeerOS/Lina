@@ -18,9 +18,11 @@ class BootReceiver : BroadcastReceiver() {
         // Naloga 89: po ponovnem zagonu je brezzicno odpravljanje napak pogosto izklopljeno; uporabnik izve takoj.
         AdbKeyWatch.obZagonu(app)
         TajnicaZdravje.obZagonu(app)
-        // 0.2.44 Z1: lupina se zazene tudi po ponovnem zagonu telefona (brez nje Lina ne bi prevzela nobenega klica);
-        // brez Wi-Fi ali seznanitve ensureRunning ne naredi nic, klici ostanejo na telefonu (REFUSE).
-        Thread { runCatching { ShellLauncher.ensureRunning(app) } }.start()
+        // 0.2.44 Z1: lupina se poskusi zagnati tudi po ponovnem zagonu telefona. Brez Wi-Fi (ob zagonu pogosto se ni povezan) ali
+        // seznanitve ensureRunning ne naredi nic (NeedsWifi): to NI dokazano, da lupina po zagonu res tece; klici ostanejo na telefonu (REFUSE).
+        // goAsync: proces ne sme biti ubit, ko onReceive vrne.
+        val ostalo = goAsync()
+        Thread { try { runCatching { ShellLauncher.ensureRunning(app) } } finally { ostalo.finish() } }.start()
     }
 
     private companion object {

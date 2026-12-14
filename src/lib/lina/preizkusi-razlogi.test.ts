@@ -14,6 +14,11 @@ test("S4: rok (killed/signal) je »prekinjeno po 120 s«, ne koda 1", () => {
   assert.equal(izidPoNapakiPreizkusa({ code: 2 }, 120).koda, 2);
 });
 
+test("slepi pregled: presezen maxBuffer (killed) ni rok 120 s", () => {
+  const r = izidPoNapakiPreizkusa({ killed: true, signal: "SIGTERM", code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" }, 120);
+  assert.equal(r.prekinjeno, false);
+});
+
 test("S4: brez peskovnika in mapa, ki ni delovna kopija, imata razlicna razloga", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "lina-razlog-"));
   try {

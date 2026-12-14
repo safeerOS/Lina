@@ -333,8 +333,9 @@ export function elementNaTocki(xml: string, paket: string, x: number, y: number)
     if (x < x1 || x >= x2 || y < y1 || y >= y2) continue;
     const povrsina = (x2 - x1) * (y2 - y1);
     if (najboljsi && povrsina >= najboljsi.povrsina) continue;
-    const napis = kratko(a.text ?? "");
-    const opis = kratko(a["content-desc"] ?? "");
+    // slepi pregled: narekovaji v besedilu aplikacije ne smejo zapreti navedka ne ponarediti id/opis v vrstici potrditve
+    const napis = kratko(a.text ?? "").replace(/&quot;|"/g, "'");
+    const opis = kratko(a["content-desc"] ?? "").replace(/&quot;|"/g, "'");
     const id = (a["resource-id"] ?? "").split("/").pop()?.slice(0, 60) ?? "";
     const razred = (a.class ?? "").split(".").pop() ?? "";
     const vrsta = /EditText/.test(razred) ? "polje" : a.clickable === "true" ? "gumb" : "napis";
@@ -930,7 +931,9 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
           const xml = await drevoXml(n);
           if (!xml) return napaka("Vnos zavrnjen: drevesa zaslona ni bilo mogoce prebrati (potrjenega elementa ni mogoce preveriti).");
           const el = elementNaTocki(xml, f!.paket!, a.x as number, a.y as number);
-          if (prikazano !== undefined && prikazano !== (el?.podpis ?? "")) return napaka("Vnos zavrnjen: zaslon se je spremenil od potrditve (na tocki je drug element).");
+          // fail-closed (slepi pregled): brez predogleda (drevo neberljivo, napaka, ponovni zagon streznika) potrditev ni vezana na element
+          if (prikazano === undefined) return napaka("Vnos zavrnjen: potrditev ni vezana na element na zaslonu (predogleda ni); predlagaj dotik znova.");
+          if (prikazano !== (el?.podpis ?? "")) return napaka("Vnos zavrnjen: zaslon se je spremenil od potrditve (na tocki je drug element).");
         }
         // fokus znova TIK pred vnosom: okno se vmes ne sme zamenjati
         const f2 = await fokus(n).catch(() => null);

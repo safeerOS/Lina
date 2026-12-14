@@ -176,6 +176,7 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
     fun koncaj(porocilo: String?) {
         runCatching { k.unregisterReceiver(sprejemnik) }
         cakajoca.getAndSet(null)?.second?.countDown()
+        PotrditevDejanjaActivity.zapri()
         nm?.cancel(ID)
         if (porocilo != null) nm?.notify(ID, Notification.Builder(k, KANAL).setSmallIcon(R.drawable.ic_stat_lina)
             .setContentTitle(k.getString(R.string.app_ctrl_channel)).setContentText(porocilo)
@@ -231,6 +232,7 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
         cakajoca.compareAndSet(par, null)
         aktivna.compareAndSet(this, null)
         cakajocOpis = ""
+        PotrditevDejanjaActivity.zapri()
         // Žeton velja enkrat: po odgovoru se zamenja, star gumb na obvestilu ne potrdi naslednjega dejanja.
         val da = pravocasno && odobreno == z
         potekel = !pravocasno

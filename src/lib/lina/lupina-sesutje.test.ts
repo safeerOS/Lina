@@ -14,7 +14,7 @@ type Odlocitev = { ponovi: boolean; zamikMs: number };
 const P = createRequire(import.meta.url)("../../../lupina/pomocniki.js") as {
   odlocitevPonovnegaZagona: (sesutja: number[], zdaj: number) => Odlocitev;
   zakrijVrstico: (v: string) => string;
-  dnevnikStreznika: (mapa: string, najvecB?: number) => { pisi: (b: Buffer | string) => void };
+  dnevnikStreznika: (mapa: string, najvecB?: number) => { pisi: (b: Buffer | string) => void; izprazni: () => void };
 };
 
 test("Z3: prva tri sesutja v desetih minutah se ponovno zazenejo z narascajocim zamikom, cetrto ne", () => {
@@ -52,6 +52,22 @@ test("Z3: dnevnik streznika pise v datoteko 0600 v mapi podatkov in se vrti", as
     assert.ok((await stat(path.join(mapa, "streznik-napake.log"))).size <= 400);
     const vse = (await readFile(path.join(mapa, "streznik-napake.log"), "utf8")) + (await readFile(path.join(mapa, "streznik-napake.log.1"), "utf8"));
     assert.ok(!/abcdefghijklmnop1234567890/.test(vse));
+  } finally {
+    await rm(mapa, { recursive: true, force: true });
+  }
+});
+
+test("slepi pregled: zeton, ki ga meja kosa razdeli, se ne zapise v cistopisu", async () => {
+  const mapa = await mkdtemp(path.join(tmpdir(), "lina-dn-"));
+  try {
+    const d = P.dnevnikStreznika(mapa);
+    d.pisi("napaka Bearer abcdefghijklmn");
+    d.pisi("op1234567890 konec\n");
+    d.pisi("brez novega reda Bearer zzzzzzzzzzzzzzzzzzzz1234");
+    d.izprazni();
+    const vse = await readFile(path.join(mapa, "streznik-napake.log"), "utf8");
+    assert.ok(!/abcdefghijklmn|op1234567890|zzzzzzzzzzzzzzzzzzzz1234/.test(vse), vse);
+    assert.match(vse, /konec/);
   } finally {
     await rm(mapa, { recursive: true, force: true });
   }
