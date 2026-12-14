@@ -124,6 +124,19 @@ describe("D2: povrnitev neuspelega nadaljevanja", () => {
     });
   });
 
+  it("povrnitev najde popravek tudi, ko je shranjen očiščen (presledki, meja 2000 znakov)", async () => {
+    for (const surov of ["Dodaj naslov.   ", "x".repeat(2100)]) {
+      await zMapama(async (podatki, delo) => {
+        const id = await narejen(podatki, delo);
+        const { povrniNadaljevanje } = await import("./projekt.server.ts");
+        const prej = (await preberiProjekt(podatki, id))!;
+        await nadaljujProjekt(podatki, id, [], { popravek: surov });
+        await povrniNadaljevanje(podatki, prej, surov);
+        assert.deepEqual((await preberiProjekt(podatki, id))!.sporocilaLastnika, []);
+      });
+    }
+  });
+
   it("navaden »Nadaljuj« (brez popravka) ob neuspelem zagonu ne zbriše starejšega lastnikovega sporočila (slepi pregled 14. 12. 2026)", async () => {
     await zMapama(async (podatki, delo) => {
       const id = await narejen(podatki, delo);

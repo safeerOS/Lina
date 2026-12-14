@@ -637,7 +637,7 @@ async function nadaljujProjektNotranje(root: string, projektId: string, naloge: 
   const p = await preberiProjekt(root, projektId);
   if (!p || !p.listina?.potrjeno) throw new Error("Projekt nima potrjene listine.");
   // popravek po koncu: lastnikovo besedilo (kaj popraviti, dodelati) gre med njegova sporočila in s tem v navodilo delavcu
-  const popravek = "popravek" in o ? (typeof o.popravek === "string" ? o.popravek.normalize("NFC").trim().slice(0, 2000) : "") : null;
+  const popravek = "popravek" in o ? (typeof o.popravek === "string" ? ocistiPopravek(o.popravek) : "") : null;
   if (popravek === "") throw new Error("Popravek je prazen.");
   const naloga = p.nalogaOrkestratorja ? naloge.find((n) => n.id === p.nalogaOrkestratorja) : undefined;
   const ziva = !!naloga && !KONCNE_FAZE_NALOGE.has(naloga.faza);
@@ -666,13 +666,18 @@ async function nadaljujProjektNotranje(root: string, projektId: string, naloge: 
  * D2: nadaljevanje se ni zagnalo (nobena naloga ni bila pripeta): vrne samo polja, ki jih je spremenil `nadaljujProjekt`, na stanje
  * `prej`. Kar je medtem zapisal kdo drug (na primer novo lastnikovo sporočilo), ostane. Če je medtem pripeta naloga, ne naredi nič.
  */
+/** Oblika, v kateri se popravek shrani med lastnikova sporocila (povrnitev ga mora iskati v isti obliki). */
+function ocistiPopravek(b: string): string {
+  return b.normalize("NFC").trim().slice(0, 2000);
+}
+
 export function povrniNadaljevanje(root: string, prej: Projekt, popravek?: string): Promise<Projekt | null> {
   return spremeniProjekt(root, prej.id, (sveze) => {
     if (sveze.nalogaOrkestratorja !== prej.nalogaOrkestratorja) return null;
     const sporocila = [...sveze.sporocilaLastnika];
     // brise se samo besedilo, ki ga je dodalo to nadaljevanje (popravek); navaden »Nadaljuj« ne doda nicesar.
     // shortcut: ob polni meji NAJVEC_SPOROCIL_LASTNIKA odrezano najstarejse sporocilo ni povrnjeno; nadgradi, ce meja postane majhna
-    const i = popravek ? sporocila.lastIndexOf(popravek) : -1;
+    const i = popravek ? sporocila.lastIndexOf(ocistiPopravek(popravek)) : -1;
     if (i >= 0) sporocila.splice(i, 1);
     return { ...sveze, faza: prej.faza, razlog: prej.razlog, samodejno: prej.samodejno, merila: prej.merila, koraki: prej.koraki, sporocilaLastnika: sporocila };
   });
