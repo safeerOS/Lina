@@ -481,7 +481,8 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
           const red = (mocOsnove === undefined ? nadomestki(nacrt.red) : nacrt.red.slice(1).filter((m) => oceniModel(m.provider, m.model).moc >= mocOsnove)).filter((m) => !klicani.has(m));
           const prej = klicani.size;
           if (!red.length) break;
-          izid = await klicZNadomestnim({ ...nacrt, red }, klicBrezSlabih, "agent", undefined, mocOsnove);
+          // pravilo moci po PRVEM v nacrtu tudi v verigi (sicer po 5xx mocnejsega C ostane za nov krog in B dobi odlog, 14. 12. 2026)
+          izid = await klicZNadomestnim({ ...nacrt, red }, klicBrezSlabih, "agent", undefined, mocOsnove ?? oceniModel(nacrt.red[0]!.provider, nacrt.red[0]!.model).moc);
           if (klicani.size === prej) break;
         }
         const [prviSlab] = slabi;

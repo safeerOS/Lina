@@ -94,7 +94,8 @@ describe("naloga 49 tocka 2: »Da, uporabi sibkejsega«", () => {
     assert.match(r.sibkejsi!.model, /Gemini|gemini/);
     assert.match(r.sporocilo, /Da, uporabi šibkejšega/);
     // NALOGA-95: prehodna napaka (429) dobi eno kratko ponovitev pri istem kljucu
-    assert.deepEqual(zahtevki.map((z) => z.gostitelj), ["api.anthropic.com", "api.anthropic.com"], "brez klika ni klica sibkejsemu");
+    // 14. 12. 2026 (odlog): sibkejsi je preskocen, zato zadnji dejansko klicani (Claude) dobi drugo ponovitev - vsi trije so Claude
+    assert.deepEqual(zahtevki.map((z) => z.gostitelj), ["api.anthropic.com", "api.anthropic.com", "api.anthropic.com"], "brez klika ni klica sibkejsemu");
     assert.ok(!JSON.stringify(r.zgodovina).includes(r.sibkejsi!.id));
     for (const p of await vseDatoteke(dir)) assert.ok(!(await readFile(p, "latin1")).includes(r.sibkejsi!.id), p);
   });
