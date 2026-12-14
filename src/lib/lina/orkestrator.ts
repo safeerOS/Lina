@@ -75,6 +75,11 @@ export type OrodjeOrkestratorja = {
    * zaveza), jo preskoci po lastnikovem prvem »da«.
    */
   enojnaPoDa?: boolean;
+  /**
+   * Slepi pregled 0.2.44: za orodje z enojnaPoDa kljuc klica (npr. besedilo, ki gre v terminal). Po lastnikovem »da« za klic s tem kljucem
+   * se isti klic v nalogi ponovi brez vprasanja; klic z drugim kljucem (npr. podtaknjen ukaz) vpraša znova. null = brez omejitve (branje).
+   */
+  kljucEnojne?: (argumenti: Record<string, unknown>) => string | null;
   /** 0.2.44 (V4): dodatno vrstico za lastnikovo potrditev iz stanja sveta (npr. element na zaslonu pod koordinatama dotika); napaka = brez vrstice. */
   predogledZa?: (argumenti: Record<string, unknown>, k: { nalogaId: string }) => Promise<string | null>;
   /** NALOGA-92: klic prepise obstojeco datoteko (cela vsebina ali zamenjava stara -> nova) - gre skozi vrata prepisa (vprasanje ob skrajsanju, zavrnitev iz odrezanega branja). */

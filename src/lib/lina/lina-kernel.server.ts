@@ -810,6 +810,8 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
       razred: "pisanje",
       zavezaVOrodju: true,
       enojnaPoDa: true,
+      // slepi pregled 0.2.44: enojna potrditev velja samo za besedilo/ukaz, ki ga je lastnik videl in potrdil; podtaknjen ukaz vpraša znova
+      kljucEnojne: (a) => (a.dejanje === "poslji" || a.dejanje === "odpri" ? `${String(a.dejanje)}|${String(a.terminal ?? "")}|${String(a.mapa ?? "")}|${String(a.besedilo ?? a.ukaz ?? "")}` : null),
       // branje (seznam, preberi) ne vprasa (po nezaupanem izidu vprasa orkestrator); pisanje v terminal vprasa vedno (enojna potrditev naloge ga po prvem »da« ne ponavlja)
       // pisanje vprasa brez pogoja: tudi ce se mapa med zavrnitevZa in tem klicem spremeni (false bi Turbo bral kot »brez vprasanja«);
       // zaveza »zavrni« zavrne zavrnitevZa pred vprasanjem in vrata v klic() ne glede na potrditev

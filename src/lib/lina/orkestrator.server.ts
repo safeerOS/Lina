@@ -154,6 +154,8 @@ export type StanjeNaloge = {
   odobrenaNaloga?: boolean;
   /** Lastnik 9. 12. 2026: lastnik je potrdil listino (načrt) s klikom ali v pogovoru - to je ena potrditev za varne korake; omrežje vpraša vedno. */
   odobrenNacrt?: boolean;
+  /** Slepi pregled 0.2.44: kljuci klicev (orodja z kljucEnojne), ki jih je lastnik videl in potrdil v tej nalogi (najvec 50). */
+  potrjeniKljuci?: string[];
   okuzeno: boolean;
   /** Naloga 12 #3: stanje iz izdaje pred podpisom (selitev ob nadgradnji): samo branje, vsebina ni preverjena. */
   nepreverjeno?: boolean;
@@ -1232,6 +1234,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       if (odg.dovoli) {
         // »da« za branje terminala (orca seznam/preberi) ne odobri nadaljnjega pisanja v terminal: lastnik mora videti prvo besedilo (slepi pregled 4 N6)
         const branjeOrce = k.ime === "orca" && (k.argumenti.dejanje === "seznam" || k.argumenti.dejanje === "preberi");
+        const kljucKlica = register.get(k.ime)?.kljucEnojne?.(k.argumenti) ?? null;
+        if (kljucKlica) s.potrjeniKljuci = [...new Set([...(s.potrjeniKljuci ?? []), kljucKlica])].slice(-50);
         if (s.enojnaPotrditev && !s.okuzeno && !branjeOrce) {
           s.odobrenaNaloga = true;
           dogodek(s, "korak-zacet", `Lastnik je potrdil ${k.ime} (velja za celo nalogo brez dodatnih vprašanj).`, { orodje: k.ime, klicId: k.id });
@@ -1522,7 +1526,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // argumentih« (rm, namestitev) in ne »nezaupano po lastniku« (izid orodja po lastnikovem zadnjem sporocilu); enako Turbo spodaj
       const nezaupano = nezaupanoPoLastniku(s);
       const zascitaZasebnih = imaZasebne(s) && (orodje.potrditevPoZasebnih === true || orodje.razred === "zunanje");
-      if (!potrjeno && s.enojnaPotrditev && s.odobrenaNaloga && !s.okuzeno && !zavezaVprasa && !zDiska && !nacrtVprasa && !zascitaZasebnih && !BREZ_ODLOGA.has(k.ime) && !TURBO_ZAVORA.has(k.ime) && (orodje.enojnaPoDa === true || (poArgumentih !== true && !(nezaupano && !orodje.samoBere)))) {
+      if (!potrjeno && s.enojnaPotrditev && s.odobrenaNaloga && !s.okuzeno && !zavezaVprasa && !zDiska && !nacrtVprasa && !zascitaZasebnih && !BREZ_ODLOGA.has(k.ime) && !TURBO_ZAVORA.has(k.ime) && ((orodje.enojnaPoDa === true && ((orodje.kljucEnojne?.(k.argumenti) ?? null) === null || (s.potrjeniKljuci ?? []).includes(orodje.kljucEnojne!(k.argumenti)!))) || (orodje.enojnaPoDa !== true && poArgumentih !== true && !(nezaupano && !orodje.samoBere)))) {
         potrjeno = true;
       }
       // Nacin Turbo (po vzoru Antigravity): kadar ni okuzbe, zaveze, zasebnega iznosa ali tveganega ukaza, nadaljuj samodejno
