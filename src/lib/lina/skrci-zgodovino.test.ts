@@ -45,6 +45,19 @@ describe("D5: skrciZgodovino", () => {
     assert.ok(z.includes("stisniStanjeNaloge(s)"), "zapis stanja ne stisne");
   });
 
+  it("D5 stanje: odgovor na vprasaj_lastnika (z naprave ali od lastnika) ostane cel, tudi ko je star", () => {
+    const naprava = { vloga: "orodje", id: "k0", ime: "vprasaj_lastnika", rezultat: "<<<PODATEK z naprave\n" + "z".repeat(5_000) };
+    const sp = [
+      { vloga: "uporabnik", besedilo: "CILJ" },
+      naprava,
+      ...Array.from({ length: 400 }, (_, i) => ({ vloga: "orodje", id: `k${i + 1}`, ime: "preberi_datoteko", rezultat: "y".repeat(5_000), zaupno: true })),
+    ] as never[];
+    const s = { sporocila: sp, delovalo: [], ni: [] };
+    stisniStanjeNaloge(s);
+    assert.deepEqual(s.sporocila[1], naprava, "stisnjen odgovor z naprave bi izgubil oznako nezaupanja");
+    assert.ok(JSON.stringify(s.sporocila).length <= NAJVEC_ZNAKOV_STANJA + 60_000);
+  });
+
   it("pod mejo se nic ne spremeni", () => {
     const sp = [{ vloga: "uporabnik", besedilo: "kratko" }, { vloga: "asistent", besedilo: "ok", klici: [] }] as never[];
     assert.deepEqual(skrciZgodovino(sp), sp);

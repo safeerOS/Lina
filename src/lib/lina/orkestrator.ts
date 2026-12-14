@@ -382,7 +382,10 @@ export const NAJVEC_IZIDOV_ORODIJ = 1_000;
  * ker varovala zasebnosti in zaupanja berejo celo zgodovino); delovalo/ni sta samo statistika ucenja (zadnjih NAJVEC_IZIDOV_ORODIJ).
  */
 export function stisniStanjeNaloge(s: { sporocila: SporociloOrodja[]; delovalo: string[]; ni: string[] }): void {
-  s.sporocila = skrciZgodovino(s.sporocila, NAJVEC_ZNAKOV_STANJA);
+  const prej = s.sporocila;
+  // odgovor na vprasaj_lastnika se nikoli ne skrajsa: varovalo zaupanja (nezaupanoPoLastniku) bere njegovo predpono
+  // (<<<PODATEK = z naprave, nezaupan; ODGOVOR_LASTNIKA = lastnik) - brez nje bi stisnjen odgovor z naprave postal zaupan
+  s.sporocila = skrciZgodovino(prej, NAJVEC_ZNAKOV_STANJA).map((x, i) => (prej[i]!.vloga === "orodje" && (prej[i] as { ime: string }).ime === "vprasaj_lastnika" ? prej[i]! : x));
   if (s.delovalo.length > NAJVEC_IZIDOV_ORODIJ) s.delovalo = s.delovalo.slice(-NAJVEC_IZIDOV_ORODIJ);
   if (s.ni.length > NAJVEC_IZIDOV_ORODIJ) s.ni = s.ni.slice(-NAJVEC_IZIDOV_ORODIJ);
 }
