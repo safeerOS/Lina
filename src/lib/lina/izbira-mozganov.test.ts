@@ -899,6 +899,8 @@ describe("S7 »vprasaj« v orkestratorju (lastnik 14. 12. 2026): naloga pocaka n
     const konec = await o2.teci(n.id);
     assert.equal(konec.faza, "koncano", konec.odgovor ?? "");
     assert.equal(zahtevki.length, 2, "po privolitvi gre");
+    // predogled »kam« drzi: po privolitvi gre podatek k ponudniku, ki ga je vprasanje imenovalo (tudi po ponovnem zagonu)
+    assert.deepEqual(zahtevki.map((z) => z.gostitelj), ["openrouter.ai", "openrouter.ai"]);
   });
 
   it("privolitev ene naloge ne velja za drugo; ukaz brez seje lastnika je zavrnjen", async () => {
@@ -916,6 +918,19 @@ describe("S7 »vprasaj« v orkestratorju (lastnik 14. 12. 2026): naloga pocaka n
     assert.equal(sb.faza, "caka-lastnika", "druga naloga spet vprasa");
     assert.equal(sb.cakanje?.zasebno, true);
     await assert.rejects(ukazOrkestratorja(null, { vrsta: "dovoli-zasebno", id: b.id }, dir));
+  });
+
+  it("ukaz dovoli-zasebno iz seje lastnika (prava pot vmesnika) nalogo nadaljuje", async () => {
+    const { ukazOrkestratorja, orkestrator } = await import("./orkestrator.server.ts");
+    const { dir, token } = await pripraviOrk({ vprasajZasebno: true });
+    const o = orkestrator(dir);
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.equal(s.cakanje?.zasebno, true, `${s.faza} ${s.odgovor ?? ""}`);
+    const st = await ukazOrkestratorja(token, { vrsta: "dovoli-zasebno", id: n.id }, dir);
+    assert.ok(st.naloge.some((x) => x.id === n.id && x.cakanje?.zasebno !== true));
+    const konec = await o.teci(n.id);
+    assert.ok(zahtevki.length >= 2 && zahtevki.every((z) => z.gostitelj === "openrouter.ai"), `${konec.faza} ${JSON.stringify(zahtevki.map((z) => z.gostitelj))}`);
   });
 
   it("pravilo vklopljeno: naloga se ustavi brez vprasanja (pravila se ne da obiti)", async () => {
