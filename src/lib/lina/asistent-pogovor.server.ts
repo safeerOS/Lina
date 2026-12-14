@@ -9,7 +9,7 @@ import { opisZadetkov, pregledOdhodnega } from "./varovala-agentov.ts";
 import { casBesedilo, casBesediloEn, jeKoledarskaNamera, navodiloIzluscenja, odgovorDneva, razberiIzluscenje, vprasanjeDneva } from "./koledar.ts";
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
 import { activeBrain, pogovorBrain, razlogBrezAsistentke } from "./keys.server.ts";
-import { klicZNadomestnim, nacrtMozganov, nastavitveIzbire, zasebnoBlokiraOblak, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
+import { klicZNadomestnim, nacrtMozganov, nastavitveIzbire, zasebnoBlokiraOblak, zasebnoPraviloVklopljeno, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
 import { besediloPreklopa, klicPoVerigiZBesedilom, verigaAsistentke } from "./preklop-ponudnikov.server.ts";
 import { izlocitevVzrok, preskociNedelujocega, razlogNapakeModela, stanjeNedelujocega, zabeleziIzidModela } from "./preklop-ponudnikov.ts";
 import type { Kandidat } from "./izbira-mozganov.ts";
@@ -231,7 +231,7 @@ export async function preberiPovzetek(root: string): Promise<string> {
 export async function posodobiPovzetek(root: string, zgodovina: SporociloAsistenta[], brain: Record<string, unknown> & { key: string }, klic: KlicModela = callProvider as unknown as KlicModela): Promise<void> {
   if (povzemanje.has(root)) return;
   // S7: ob zasebnem pravilu pogovor lastnika ne gre v oblak (tudi njegovo prilepljeno besedilo); napaka branja nastavitev = ne povzemaj
-  if (brain.provider !== "custom" && (await nastavitveIzbire(root).then((n) => n.zasebnoLokalno === true, () => true))) return;
+  if (brain.provider !== "custom" && (await zasebnoPraviloVklopljeno(root))) return;
   povzemanje.add(root);
   try {
     const izbris = stevecIzbrisaSpomina(root);
@@ -1266,7 +1266,7 @@ async function asistentPogovorNotranji(
     zapisiNapako("izbira_mozganov_ni_uspela", napaka);
     nacrt = null;
     // S7: ob vklopljenem pravilu napaka nacrta NE sme tiho pustiti zasebnih podatkov na oblacni poti (fail closed)
-    if (zasebniPodatek && (await nastavitveIzbire(root).then((n) => n.zasebnoLokalno === true, () => true))) return { ok: false, sporocilo: SPOROCILO_ZASEBNO_BREZ_LOKALNEGA, zgodovina };
+    if (zasebniPodatek && (await zasebnoPraviloVklopljeno(root))) return { ok: false, sporocilo: SPOROCILO_ZASEBNO_BREZ_LOKALNEGA, zgodovina };
   }
   if (vsiliKandidat !== undefined) {
     // kandidat mora biti v nacrtu ZDAJ (isti filter zaupnosti: s podatkom tretjih nikoli brezplacni); samo ta, brez nadomestkov
@@ -1714,7 +1714,7 @@ async function pogovorSPriponkami(
   // A8: klic s pravimi priponkami nacrta ne poda - izracuna se tukaj (zaupno: priponka je podatek tretjih), sele ko izbranega modela ni
   // S7: priponka je zasebni podatek; ob vklopljenem pravilu samo lokalni model, sicer posten odgovor brez klica v oblak
   const zasebniNacrt = await nacrtMozganov(root, { besedilo }, { zaupno: true, zasebno: true }).catch(async () =>
-    (await nastavitveIzbire(root).then((n) => n.zasebnoLokalno === true, () => true)) ? ({ zasebno: true, red: [] } as unknown as NacrtMozganov) : null);
+    (await zasebnoPraviloVklopljeno(root)) ? ({ zasebno: true, red: [] } as unknown as NacrtMozganov) : null);
   if (zasebniNacrt?.zasebno && zasebniNacrt.red.length === 0) return { ok: false, sporocilo: SPOROCILO_ZASEBNO_BREZ_LOKALNEGA, zgodovina };
   const shranjen = zasebniNacrt?.zasebno ? null : await pogovorBrain(root);
   const plan = zasebniNacrt?.zasebno ? zasebniNacrt : nacrt !== undefined || shranjen ? nacrt : await nacrtMozganov(root, { besedilo }, { zaupno: true }).catch(() => null);

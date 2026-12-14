@@ -44,6 +44,11 @@ async function izbiraZaVarovalo(dir: string | undefined): Promise<Nastavitve> {
   return nastavitveIzbire(dir);
 }
 
+/** Je pravilo »zasebno samo lokalno« vklopljeno? Pokvarjena datoteka = da (fail-closed). */
+export async function zasebnoPraviloVklopljeno(dir: string | undefined): Promise<boolean> {
+  return izbiraZaVarovalo(dir).then((n) => n.zasebnoLokalno === true, () => true);
+}
+
 export async function zasebnoBlokiraOblak(dir: string | undefined, ponudnik: string): Promise<boolean> {
   if (ponudnik === "custom") return false;
   return izbiraZaVarovalo(dir).then((n) => n.zasebnoLokalno === true, () => true);

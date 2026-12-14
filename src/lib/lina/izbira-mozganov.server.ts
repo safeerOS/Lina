@@ -20,8 +20,8 @@ import { izlocitevVzrok, jeIzlocen, klicPoVerigi, prevelikZa, stanjeNedelujocega
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { IME_PONUDNIKA, jeBrezplacenModel, type BrainProvider } from "./types.ts";
 
-export { NASTAVITVE_IZBIRE, NAJVEC_VERIGE, nastavitveIzbire, urejenaVeriga, zasebnoBlokiraOblak, zasebnoBlokiraKlic, zavrniTwilioObPravilu } from "./zasebno-varovala.server.ts";
-import { NASTAVITVE_IZBIRE, nastavitveIzbire, veljavnaVeriga, type Nastavitve } from "./zasebno-varovala.server.ts";
+export { NASTAVITVE_IZBIRE, NAJVEC_VERIGE, nastavitveIzbire, urejenaVeriga, zasebnoPraviloVklopljeno, zasebnoBlokiraOblak, zasebnoBlokiraKlic, zavrniTwilioObPravilu } from "./zasebno-varovala.server.ts";
+import { NASTAVITVE_IZBIRE, nastavitveIzbire, veljavnaVeriga, zasebnoPraviloVklopljeno, type Nastavitve } from "./zasebno-varovala.server.ts";
 
 export type Mozgani = Awaited<ReturnType<typeof kandidatiAsistentke>>["kandidati"][number] & { oznaka?: string };
 export type NacrtMozganov = { stopnja: Stopnja; razlog: string; red: Mozgani[]; /** S7: nacrt je za zasebne podatke (samo lokalni model) */ zasebno?: true };
@@ -55,7 +55,7 @@ export async function nacrtMozganov(dir: string | undefined, opis: OpisNaloge, o
   const root = resolveDataDir(dir);
   const n = await nastavitveIzbire(root);
   // S7: pravilo »zasebno -> lokalno« velja samo, ce ga je lastnik vklopil (nastavitev zasebnoLokalno; privzeto izklopljeno); velja TUDI ob izklopljeni samodejni izbiri
-  const zasebno = o.zasebno === true && n.zasebnoLokalno === true;
+  const zasebno = o.zasebno === true && (await zasebnoPraviloVklopljeno(root)); // pokvarjene nastavitve = pravilo velja (fail-closed)
   if (!n.samodejno && !zasebno) return null;
   const vsi = await vsiKandidati(root, { ...o, zasebno });
   // zasebno brez lokalnega modela: NI padca na dosedanjo (oblacno) pot; prazen vrstni red = klicatelj mora lastniku pošteno povedati

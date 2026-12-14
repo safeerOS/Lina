@@ -729,3 +729,17 @@ describe("S7 nastavitve (lastnik 14. 12. 2026): pravilo, izjema klica in sprejem
     }
   });
 });
+
+describe("S7: nacrt mozganov ob pokvarjenih nastavitvah (fail-closed)", () => {
+  it("pokvarjena izbira-mozganov.json: zasebna naloga dobi samo lokalni red, ne oblacnega", async () => {
+    const { dir } = await pripravi();
+    assert.ok((await nacrtMozganov(dir, { besedilo: "Kaj je v racunu?" }, { zasebno: true }))?.red.length, "predpogoj: oblacni kandidati");
+    const { writeFile } = await import("node:fs/promises");
+    for (const vsebina of ["{ne json", "[]"]) {
+      await writeFile(path.join(dir, "izbira-mozganov.json"), vsebina);
+      const r = await nacrtMozganov(dir, { besedilo: "Kaj je v racunu?" }, { zasebno: true });
+      assert.ok(r?.zasebno, vsebina);
+      assert.deepEqual(r!.red.filter((m) => m.provider !== "custom").map((m) => m.provider), [], vsebina);
+    }
+  });
+});
