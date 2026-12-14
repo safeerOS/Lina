@@ -157,10 +157,15 @@ function zakrijVrstico(v) {
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [skrito]")
     .replace(/\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, "[skrito]")
     .replace(/\b(ghp|gho|ghs|github_pat|xox[abprs])[_-][A-Za-z0-9_-]{16,}/g, "[skrito]")
-    .replace(/\bAuthorization\s*:\s*\S+(?:\s+\S+)?/gi, "Authorization: [skrito]")
+    // ECC delta: druga beseda samo, ce je prva shema (Bearer, Basic, Digest, token); vsi piskotki do konca vrstice
+    .replace(/\bAuthorization\s*:\s*(?:(?:Bearer|Basic|Digest|token)\s+)?\S+/gi, "Authorization: [skrito]")
+    .replace(/\b((?:Set-)?Cookie)\s*:.*$/gim, "$1: [skrito]")
     .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, "[skrito]")
-    .replace(/:\/\/[^/\s:@]+:[^@\s]+@/g, "://[skrito]@")
-    .replace(/\b(pass(?:word)?|passwd|secret|token|zeton|api[_-]?key|key|cookie|authorization)(["']?\s*[=:]\s*["']?)[^\s"',;&]+/gi, "$1$2[skrito]")
+    // geslo v URL do zadnjega @ v delu z gostiteljem (geslo lahko vsebuje @), ne cez pot ali poizvedbo
+    .replace(/:\/\/[^/\s:@]+:[^\s/?#]*@/g, "://[skrito]@")
+    // imena s predpono (access_token, DB_PASSWORD, client_secret, accessToken); gola beseda »pass« samo z =
+    .replace(/\b([A-Za-z0-9_-]*?(?:password|passwd|pwd|secret|token|zeton|api[_-]?key|apikey|[_-]key)|key)(["']?\s*[=:]\s*["']?)[^\s"',;&]+/gi, "$1$2[skrito]")
+    .replace(/\b(pass)(\s*=\s*)[^\s"',;&]+/gi, "$1$2[skrito]")
     .replace(/\b[0-9a-fA-F]{32,}\b/g, "[skrito]")
     .replace(/\b[A-Za-z0-9+/_-]{40,}={0,2}(?![A-Za-z0-9])/g, "[skrito]");
 }

@@ -48,6 +48,17 @@ test("ECC: pogoste skrivnosti v stderr se zakrijejo (geslo, Googlov kljuc, Autho
   }
 });
 
+test("ECC delta: imena s predpono, vsi piskotki in geslo z @ se zakrijejo; navadno besedilo ostane", () => {
+  const vhodi = ["access_token=abcd1234efgh", "DB_PASSWORD=hunter2", "client_secret: s3cr3tvalue", "accessToken=abc12345", "Cookie: a=1; sid=secretval", "Set-Cookie: sid=secretval; Path=/", "postgres://u:p@ss@host/db"];
+  for (const t of vhodi) {
+    const v = P.zakrijVrstico(t);
+    assert.ok(!/abcd1234efgh|hunter2|s3cr3tvalue|abc12345|secretval|p@ss|ss@host/.test(v), `${t} -> ${v}`);
+  }
+  assert.equal(P.zakrijVrstico("tests pass: 5 ok"), "tests pass: 5 ok");
+  assert.equal(P.zakrijVrstico("http://h:80/x?e=a@b"), "http://h:80/x?e=a@b");
+  assert.match(P.zakrijVrstico("postgres://u:p@ss@host/db"), /@host\/db/);
+});
+
 test("Z3: dnevnik streznika pise v datoteko 0600 v mapi podatkov in se vrti", async () => {
   const mapa = await mkdtemp(path.join(tmpdir(), "lina-dn-"));
   try {

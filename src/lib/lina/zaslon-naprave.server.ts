@@ -912,6 +912,8 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
         const el = elementNaTocki(xml, f.paket, x, y);
         // ECC #5 in #6: podpis veze tudi okno (paket in aktivnost), kljuc pa klic modela; prazna tocka v drugi aplikaciji ni ista potrditev
         predogledi.set(`${k.nalogaId}|${k.klicId ?? ""}|${n}|${x}|${y}`, `${f.okno}\n${el?.podpis ?? ""}`);
+        // zavrnjen ali opuscen klic predogleda ne izbrise: najstarejsi vnosi izpadejo (Map ohrani vrstni red vstavljanja)
+        while (predogledi.size > 200) predogledi.delete(predogledi.keys().next().value!);
         return `Dotik (${x},${y}) v ${f.paket}: ${el ? el.opis : "na tej tocki ni elementa aplikacije"}`;
       },
       izvedi: async (a, k) => {
