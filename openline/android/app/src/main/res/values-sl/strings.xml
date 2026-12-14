@@ -50,6 +50,7 @@
     <string name="battery_manual">Odpri Nastavitve, Aplikacije, Lina, Baterija</string>
     <string name="server_scan">Ni potrebno: Lina odgovarja sama v telefonu. Kodo QR skeniraj samo za parjenje s strežnikom OpenLine.</string>
     <string name="server_offline">%1$s trenutno ni dosegljiv.</string>
+    <string name="server_away">Klici prek računalnika delujejo samo doma. Pogovor z Lino gre prek Global Linka.</string>
     <string name="scan_again">Skeniraj znova</string>
     <string name="scan_qr">Skeniraj QR</string>
     <string name="audio_checking">Preverjam…</string>

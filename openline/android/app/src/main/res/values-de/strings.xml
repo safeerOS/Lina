@@ -50,6 +50,7 @@
     <string name="battery_manual">Einstellungen öffnen, dann Apps, Lina, Akku</string>
     <string name="server_scan">Nicht nötig: Lina antwortet selbstständig im Telefon. QR-Code nur scannen, um mit einem OpenLine-Server zu koppeln.</string>
     <string name="server_offline">%1$s ist derzeit nicht erreichbar.</string>
+    <string name="server_away">Anrufe über den Computer funktionieren nur zu Hause. Das Gespräch mit Lina läuft über Global Link.</string>
     <string name="scan_again">Erneut scannen</string>
     <string name="scan_qr">QR scannen</string>
     <string name="audio_checking">Wird geprüft …</string>

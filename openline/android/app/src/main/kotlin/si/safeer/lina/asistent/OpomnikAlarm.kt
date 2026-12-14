@@ -80,6 +80,8 @@ object OpomnikAlarm {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, context.getString(R.string.reminder_channel), NotificationManager.IMPORTANCE_HIGH),
         )
+        // ECC pregled: kanal, ki ga je uporabnik utisal (IMPORTANCE_NONE), obvestila tiho zavrze, ceprav so obvestila vklopljena
+        if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val odpri = PendingIntent.getActivity(
             context, id.hashCode(),
             Intent(context, DialerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -103,6 +105,8 @@ object OpomnikAlarm {
     /** Obvestila blokirana: opomnik ostane shranjen in se poskusi znova cez 15 minut (po prisilni ustavitvi ga znovaVklopiVse vrne). */
     fun odlozi(context: Context, id: String) {
         val o = OpomnikZapis.razclenjeniVsi(prefs(context).getStringSet(KLJUC, emptySet()) ?: emptySet()).firstOrNull { it.id == id } ?: return
+        // ECC pregled: brez meje bi se alarm budil v nedogled; po 24 h od prvotnega casa se opomnik opusti
+        if (System.currentTimeMillis() - o.casMs > 24 * 3_600_000L) { odstrani(context, id); return }
         vklopi(context, o.copy(casMs = System.currentTimeMillis() + 15 * 60_000L))
     }
 }

@@ -1508,14 +1508,17 @@ class DialerActivity : Activity() {
 
     private fun renderServerStep(config: GatewayConfig, host: String) {
         val paired = config.deviceToken.isNotBlank()
+        // 0.2.44 S2: zunaj domacega omrezja korak ni napaka (klici prek racunalnika delujejo samo doma, pogovor gre prek Global Linka).
+        val stanje = si.safeer.lina.samostojna.mika.KorakStrezniku.stanje(paired, GatewayRuntime.isConnected(), DeviceHealth.isOnWifi(this))
         stepServer.render(
             // 22. 11. 2026 (lastnik: »Čeprav sem povezan z računalnikom«): brez parjenja s strežnikom OpenLine Lina odgovarja sama v telefonu,
             // zato korak ni zahtevan; povezava z računalnikom (ikona prenosnika) je loceno in se tu ne preverja.
-            done = !paired || GatewayRuntime.isConnected(),
-            statusText = when {
-                !paired -> getString(R.string.server_scan)
-                GatewayRuntime.isConnected() -> host
-                else -> getString(R.string.server_offline, host)
+            done = stanje.opravljen,
+            statusText = when (stanje) {
+                si.safeer.lina.samostojna.mika.KorakStrezniku.NEPARJENO -> getString(R.string.server_scan)
+                si.safeer.lina.samostojna.mika.KorakStrezniku.POVEZAN -> host
+                si.safeer.lina.samostojna.mika.KorakStrezniku.DOMA_SAMO -> getString(R.string.server_away)
+                si.safeer.lina.samostojna.mika.KorakStrezniku.NEDOSEGLJIV -> getString(R.string.server_offline, host)
             },
             actionText = if (paired) getString(R.string.scan_again) else getString(R.string.scan_qr),
         )

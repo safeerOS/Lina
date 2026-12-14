@@ -51,12 +51,12 @@ class PotrditevDejanjaActivity : Activity() {
         okno = null
         val zeton = namen.getStringExtra(ObvestiloUpravljanja.ZETON_NAMEN)
         val ob = ObvestiloUpravljanja.aktivna.get()
-        if (zeton == null || ob == null || ob.cakajocOpis.isEmpty()) { finish(); return }
+        if (zeton == null || ob == null || ob.cakajocOpis.isEmpty() || !ob.zetonVeljaven(zeton)) { finish(); return }
         okno = AlertDialog.Builder(this)
             .setTitle(R.string.app_ctrl_confirm_screen_title)
             .setMessage(ob.cakajocOpis)
             .setCancelable(false)
-            .setPositiveButton(R.string.app_ctrl_allow) { _, _ -> ob.odgovoriIzZaslona(zeton, true, odklenjena()); finish() }
+            .setPositiveButton(R.string.app_ctrl_allow) { _, _ -> if (!ob.odgovoriIzZaslona(zeton, true, odklenjena())) android.widget.Toast.makeText(this, R.string.app_ctrl_res_noanswer, android.widget.Toast.LENGTH_LONG).show(); finish() }
             .setNegativeButton(R.string.app_ctrl_deny) { _, _ -> ob.odgovoriIzZaslona(zeton, false, odklenjena()); finish() }
             .pokaziVarno()
     }

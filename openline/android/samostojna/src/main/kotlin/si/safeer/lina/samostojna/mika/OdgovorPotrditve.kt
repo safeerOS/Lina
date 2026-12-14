@@ -33,3 +33,17 @@ object OpomnikPostopek {
 
     fun poSprozitvi(obvestilaDovoljena: Boolean): Po = if (obvestilaDovoljena) Po.ODSTRANI else Po.POSKUSI_ZNOVA
 }
+
+/** 0.2.44 S2: stanje koraka 2 »Povezava s streznikom«. Zunaj domacega omrezja (mobilni podatki) klici prek racunalnika ne delujejo, pogovor gre prek Global Linka. */
+enum class KorakStrezniku(val opravljen: Boolean) {
+    NEPARJENO(true), POVEZAN(true), DOMA_SAMO(true), NEDOSEGLJIV(false);
+
+    companion object {
+        fun stanje(parjeno: Boolean, povezan: Boolean, naWifi: Boolean): KorakStrezniku = when {
+            !parjeno -> NEPARJENO
+            povezan -> POVEZAN
+            !naWifi -> DOMA_SAMO
+            else -> NEDOSEGLJIV
+        }
+    }
+}

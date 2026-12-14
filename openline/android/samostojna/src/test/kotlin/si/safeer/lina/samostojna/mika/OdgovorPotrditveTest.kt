@@ -63,4 +63,16 @@ class OdgovorPotrditveTest {
         assertEquals(OpomnikPostopek.Po.ODSTRANI, OpomnikPostopek.poSprozitvi(obvestilaDovoljena = true))
         assertEquals(OpomnikPostopek.Po.POSKUSI_ZNOVA, OpomnikPostopek.poSprozitvi(obvestilaDovoljena = false))
     }
+
+    /** 0.2.44 S2: zunaj domacega omrezja korak 2 ne trdi »ni dosegljiv«, ampak da klici prek racunalnika delujejo samo doma. */
+    @Test
+    fun `korak strezniku zunaj doma ni napaka`() {
+        assertEquals(KorakStrezniku.NEPARJENO, KorakStrezniku.stanje(parjeno = false, povezan = false, naWifi = true))
+        assertEquals(KorakStrezniku.POVEZAN, KorakStrezniku.stanje(parjeno = true, povezan = true, naWifi = false))
+        assertEquals(KorakStrezniku.DOMA_SAMO, KorakStrezniku.stanje(parjeno = true, povezan = false, naWifi = false))
+        assertEquals(KorakStrezniku.NEDOSEGLJIV, KorakStrezniku.stanje(parjeno = true, povezan = false, naWifi = true))
+        // samo doma je korak opravljen (ni zahtevan); doma brez povezave ostane odprt
+        assertEquals(true, KorakStrezniku.DOMA_SAMO.opravljen)
+        assertEquals(false, KorakStrezniku.NEDOSEGLJIV.opravljen)
+    }
 }

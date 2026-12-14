@@ -138,6 +138,8 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
     fun potekloCakanje(): Boolean = potekel
 
     /** 0.2.44 V2: odgovor z zaslona Line. Odobritev velja samo z istim zetonom in pri odklenjeni napravi. */
+    fun zetonVeljaven(zeton: String): Boolean = cakajoca.get()?.first == zeton
+
     fun odgovoriIzZaslona(zeton: String, da: Boolean, odklenjena: Boolean): Boolean {
         val (z, l) = cakajoca.get() ?: return false
         if (z != zeton) return false
