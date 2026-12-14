@@ -27,6 +27,10 @@ const NOV_NASLOV: Record<string, Parameters<typeof t>[0]> = {
   "ni-dovoljenja": "mrNovNaslov_niDovoljenja",
 };
 
+/** 0.2.44 S3: vmesnik ne obljublja, česar strežnik še ne naredi (izberiRacunalnikZaNalogo se ob zagonu naloge ne kliče; prava izmenjava ključev ni narejena). */
+const PREDAJA_NALOG_NAREJENA = false;
+const IZMENJAVA_KLJUCEV_NAREJENA = false;
+
 const POLJE = "rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none focus:border-[var(--aurora-1)]";
 
 /** NALOGA-115: posten razlog (pozarni zid Windows) namesto golega »Ni dosegljiv« na drugi strani; v javnem omrezju brez gumba. */
@@ -426,14 +430,18 @@ export function MojiRacunalnikiKartica() {
 
       {/* Akcije */}
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => void uskladiKljuce()}
-          disabled={zaposlen || !stanje?.racunalniki.length}
-          className="lina-gumb-majhen"
-        >
-          {t("mrUskladiKljuce")}
-        </button>
+        {IZMENJAVA_KLJUCEV_NAREJENA ? (
+          <button
+            type="button"
+            onClick={() => void uskladiKljuce()}
+            disabled={zaposlen || !stanje?.racunalniki.length}
+            className="lina-gumb-majhen"
+          >
+            {t("mrUskladiKljuce")}
+          </button>
+        ) : (
+          <p className="w-full text-xs opacity-70">{t("mrKljuciSeNi")}</p>
+        )}
         <button
           type="button"
           onClick={() => setPokaziSeznani(!pokaziSeznani)}
@@ -544,14 +552,18 @@ export function MojiRacunalnikiKartica() {
             />
           </label>
 
-          <label className="mt-1 flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={novDovoliPredajo}
-              onChange={(e) => setNovDovoliPredajo(e.target.checked)}
-            />
-            <span>{t("mrDovoliPredajo")}</span>
-          </label>
+          {PREDAJA_NALOG_NAREJENA ? (
+            <label className="mt-1 flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={novDovoliPredajo}
+                onChange={(e) => setNovDovoliPredajo(e.target.checked)}
+              />
+              <span>{t("mrDovoliPredajo")}</span>
+            </label>
+          ) : (
+            <p className="mt-1 text-xs opacity-70">{t("mrPredajaSeNi")}</p>
+          )}
 
           <div className="mt-2 flex justify-end gap-2">
             <button
