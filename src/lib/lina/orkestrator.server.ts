@@ -379,8 +379,11 @@ export const DOVOLJENI_MOZGANI_PROGRAMIRANJA = new Set(["gemini", "vertex", "ope
 /** NALOGA-57: naloga, za katero je klic (prednost naucenih mozganov) in povratni klic z mozgani, ki so odgovorili (ponudnik|model). */
 type UcenjeKlica = { naloga: string; tip: string; naMozgane: (id: string) => void };
 
-/** S7 »vprasaj«: kljuc privolitve naloge orkestratorja (privolitev ene naloge ne velja za drugo). */
-export const nalogaPrivolitve = (id: string) => `orkestrator:${id}`;
+/**
+ * S7 »vprasaj«: kljuc privolitve naloge orkestratorja za enega ponudnika (privolitev ene naloge ne velja za drugo, privolitev za
+ * ponudnika, ki ga je vprasanje imenovalo, ne velja za drugega: ce gre klic drugam, ovoj vprasa znova z novim imenom).
+ */
+export const nalogaPrivolitve = (id: string, ponudnik: string) => `orkestrator:${id}:${ponudnik}`;
 /** S7 »vprasaj«: id cakanja na privolitev (ustvari ga samo streznik; oznaka je cakanje.zasebno v podpisanem stanju, ne ta predpona). */
 const PREDPONA_PRIVOLITVE = "zp-";
 
@@ -390,16 +393,16 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
   const { callProviderZOrodji: klicPonudnika, openaiBrezOrodij } = await import("./providers.ts");
   const { klicZNadomestnim, nacrtMozganov, nastavitveIzbire, zasebnoBlokiraOblak } = await import("./izbira-mozganov.server.ts");
   // S7: ko je v nalogo vstopil izid orodja (prebrana datoteka, splet, naprava; isti predikat kot imaPodatke), ob zasebnem pravilu ne gre oblaku - na vseh poteh spodaj
-  const naloga = nalogaId ? nalogaPrivolitve(nalogaId) : undefined;
+  const naloga = (ponudnik: string) => nalogaId ? nalogaPrivolitve(nalogaId, ponudnik) : undefined;
   const callProviderZOrodji: typeof klicPonudnika = async (m, sporocila, ...ostalo) => {
     // izid z oznako brezPodatkov (»Orodje X ne obstaja«, sestavi ga Lina ob nastanku) ni prebran podatek
-    if (!(sporocila.some((x) => { const ime = x.vloga === "orodje" && !x.odlozeno && !x.brezPodatkov ? x.ime : x.vloga === "uporabnik" ? x.izid?.ime : undefined; return !!ime && ime !== "porocaj_vmesno" && ime !== "vprasaj_lastnika"; }) && (await zasebnoBlokiraOblak(dir, m.provider, naloga)))) return klicPonudnika(m, sporocila, ...ostalo);
+    if (!(sporocila.some((x) => { const ime = x.vloga === "orodje" && !x.odlozeno && !x.brezPodatkov ? x.ime : x.vloga === "uporabnik" ? x.izid?.ime : undefined; return !!ime && ime !== "porocaj_vmesno" && ime !== "vprasaj_lastnika"; }) && (await zasebnoBlokiraOblak(dir, m.provider, naloga(m.provider))))) return klicPonudnika(m, sporocila, ...ostalo);
     const zv = await import("./zasebno-varovala.server.ts");
     // S7 »vprasaj«: naloga ima lastnika, ki ga lahko vprasamo - vprasanje s predogledom (kaj, kam) sestavi streznik, ne model
-    if (naloga && (await zv.nacinZasebnega(dir)) === "vprasaj") {
+    if (nalogaId && (await zv.nacinZasebnega(dir)) === "vprasaj") {
       const { IME_PONUDNIKA } = await import("./types.ts");
       const kam = `${(IME_PONUDNIKA as Record<string, string>)[m.provider] ?? m.provider} ${m.model}`;
-      return { ok: false, brezOmrezja: true, vzrok: "zasebno-vprasaj", sporocilo: `Naloga je prebrala podatke (izidi orodij: datoteke, splet ali naprava). Smem jih poslati ponudniku ${kam} v oblaku? Privolitev velja samo za to nalogo (največ 12 ur), ne za vedno.` };
+      return { ok: false, brezOmrezja: true, vzrok: "zasebno-vprasaj", ponudnik: m.provider, sporocilo: `Naloga je prebrala podatke (izidi orodij: datoteke, splet ali naprava). Smem jih poslati ponudniku ${kam} v oblaku? Privolitev velja samo za to nalogo (največ 12 ur), ne za vedno.` };
     }
     return { ok: false, sporocilo: await zv.razlogZasebno(dir, "prebranih podatkov naloge"), brezOmrezja: true };
   };
@@ -417,8 +420,8 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
     const root = resolveDataDir(dir);
     const n = await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null);
     // S7 (c): ob zasebnem pravilu in razpolozljivem lokalnem modelu izrecna izbira oblaka ne velja (pravilo ima prednost)
-    const izbrani = n?.mozganiProgramiranja && n.mozganiProgramiranja !== "custom" && (await zasebnoBlokiraOblak(dir, n.mozganiProgramiranja, naloga))
-      && (await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true, zasebno: true, naloga }).catch(() => null))?.red.length
+    const izbrani = n?.mozganiProgramiranja && n.mozganiProgramiranja !== "custom" && (await zasebnoBlokiraOblak(dir, n.mozganiProgramiranja, naloga(n.mozganiProgramiranja)))
+      && (await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true, zasebno: true }).catch(() => null))?.red.length
       ? undefined
       : n?.mozganiProgramiranja;
     // naloga 41: callProviderZOrodji nima izhodnega filtra - skrivnosti zakrijemo pred VSAKO potjo v oblak (tudi samodejni nacrt)
@@ -426,7 +429,7 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
     // Brez izrecne izbire za programiranje: najmocnejsi dovoljeni po zahtevnosti (zahtevno), brezplacni nikoli; nadomestek samo v prvem obratu.
     if (!izbrani) {
       if (pripet) return callProviderZOrodji(pripet, zakrito, orodja, { ...moznosti, vsebinaKlica: false });
-      const nacrt0 = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true, zasebno: true, naloga }).catch(() => null);
+      const nacrt0 = await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true, zasebno: true }).catch(() => null);
       // model, ki orodij ne podpira (openaiBrezOrodij), bi nalogo koncal, ceprav je na voljo drug ponudnik: v nacrtu ga ni.
       // Ce je bil prvi, ostanejo samo enako mocni ali mocnejsi (nikoli tiho sibkejsi); ce ne ostane nihce, jasna napaka prvega
       // (brez omrezja) namesto stare poti spodaj, ki bi lahko poklicala brezplacen model pogovora.
@@ -1754,9 +1757,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
             return s;
           }
           // S7 »vprasaj«: naloga pocaka na lastnikovo privolitev (ukaz dovoli-zasebno iz seje lastnika); besedilo odgovora je ne da
-          if (r.vzrok === "zasebno-vprasaj") {
+          if (r.vzrok === "zasebno-vprasaj" && r.ponudnik) {
             const klicId = `${PREDPONA_PRIVOLITVE}${randomBytes(6).toString("hex")}`;
-            const argumenti = { vprasanje: r.sporocilo.slice(0, 600) };
+            const argumenti = { vprasanje: r.sporocilo.slice(0, 600), ponudnik: r.ponudnik };
             s.sporocila.push({ vloga: "asistent", klici: [{ id: klicId, ime: "vprasaj_lastnika", argumenti }] });
             s.odprti.push({ id: klicId, ime: "vprasaj_lastnika", argumenti, zacet: true });
             s.faza = "caka-lastnika";
@@ -2155,7 +2158,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (s.faza !== "caka-lastnika" || s.cakanje?.zasebno !== true || s.nepreverjeno) throw new OrkestratorNapaka("faza");
         const k = s.odprti.find((x) => x.id === s.cakanje!.klicId);
         const { zabeleziPrivolitev } = await import("./zasebno-varovala.server.ts");
-        zabeleziPrivolitev(root, nalogaPrivolitve(id));
+        const ponudnik = k && typeof k.argumenti === "object" && k.argumenti !== null ? (k.argumenti as Record<string, unknown>).ponudnik : undefined;
+        if (typeof ponudnik !== "string" || !ponudnik) throw new OrkestratorNapaka("faza");
+        zabeleziPrivolitev(root, nalogaPrivolitve(id, ponudnik));
         s.cakanje = null;
         s.faza = "tece";
         if (k) await dodajIzid(s, k, { ok: true, besedilo: "Lastnik je dovolil, da prebrani podatki te naloge gredo ponudniku v oblaku." });

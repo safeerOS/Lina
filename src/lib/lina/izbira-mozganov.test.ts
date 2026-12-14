@@ -938,6 +938,72 @@ describe("S7 »vprasaj« v orkestratorju (lastnik 14. 12. 2026): naloga pocaka n
     assert.ok(zahtevki.length >= 2 && zahtevki.every((z) => z.gostitelj === "openrouter.ai"), `${konec.faza} ${JSON.stringify(zahtevki.map((z) => z.gostitelj))}`);
   });
 
+  it("samodejna izbira z vec ponudniki: po privolitvi gre podatek k ponudniku, ki ga je imenovalo vprasanje", async () => {
+    const { dir, token } = await pripraviOrk({ vprasajZasebno: true });
+    // model pogovora (zadnji shranjen) je Grok, najmocnejsi dovoljeni pa OpenRouter: brez privolitve in z njo se poti lahko razlikujeta
+    await saveBrain({ provider: "grok", model: "grok-4.7", key: KLJUC_GROK }, token, dir);
+    await nastaviIzbiroMozganov({ samodejno: true }, token, dir);
+    let klic = 0;
+    odziv = (z) => {
+      if (klic++ > 0) return ok(z.gostitelj);
+      if (z.gostitelj === "generativelanguage.googleapis.com") return Response.json({ candidates: [{ content: { parts: [{ functionCall: { name: "beri", args: {} } }] }, finishReason: "STOP" }] });
+      return Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "beri", arguments: "{}" } }] }, finish_reason: "tool_calls" }] });
+    };
+    zahtevki = [];
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.equal(s.cakanje?.zasebno, true, `${s.faza} ${s.odgovor ?? ""} ${JSON.stringify(zahtevki.map((z) => z.gostitelj))}`);
+    const vpr = s.cakanje?.vprasanje ?? "";
+    const pred = zahtevki.length;
+    // ponovni zagon po privolitvi: nov primerek nima pripetega modela in nacrt sestavi znova (z vednostjo o privolitvi)
+    const o2 = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    await o2.dovoliZasebno(n.id);
+    await o2.teci(n.id);
+    const po = zahtevki.slice(pred).map((z) => z.gostitelj);
+    const IME: Record<string, string> = { "openrouter.ai": "OpenRouter", "api.x.ai": "Grok", "generativelanguage.googleapis.com": "Gemini" };
+    assert.ok(po.length > 0);
+    for (const h of po) assert.ok(vpr.toLowerCase().includes((IME[h] ?? h).toLowerCase()), `vprasanje: ${vpr} | po privolitvi: ${JSON.stringify(po)}`);
+  });
+
+  it("Ustavi med cakanjem na privolitev: naloga ustavljena, stanje veljavno, privolitve ni vec mogoce dati", async () => {
+    const { razlogNeveljavnegaStanja } = await import("./orkestrator.server.ts");
+    const { dir } = await pripraviOrk({ vprasajZasebno: true });
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    assert.equal((await o.teci(n.id)).cakanje?.zasebno, true);
+    const s = await o.ustavi(n.id);
+    assert.equal(s.faza, "ustavljeno");
+    assert.equal(s.cakanje, null);
+    const z = await ustvariOrkestrator(dir, { ...brez, orodja: [beri] }).preberi(n.id);
+    assert.equal(z?.nepreverjeno, undefined);
+    assert.equal(razlogNeveljavnegaStanja(JSON.parse(JSON.stringify(z)), n.id, () => true), null);
+    await assert.rejects(o.dovoliZasebno(n.id));
+    assert.equal(zahtevki.length, 1);
+  });
+
+  it("privolitev velja samo za imenovanega ponudnika: ce gre klic drugam, naloga vprasa znova z novim imenom", async () => {
+    const { dir, token } = await pripraviOrk({ vprasajZasebno: true });
+    await saveBrain({ provider: "grok", model: "grok-4.7", key: KLJUC_GROK }, token, dir);
+    let klic = 0;
+    odziv = (z) => klic++ > 0 ? ok(z.gostitelj)
+      : Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "beri", arguments: "{}" } }] }, finish_reason: "tool_calls" }] });
+    zahtevki = [];
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.match(s.cakanje?.vprasanje ?? "", /Grok/);
+    // lastnik po vprasanju izbere drug model pogovora; nov primerek (zagon) nima pripetega modela
+    await saveBrain({ provider: "openrouter", model: "anthropic/claude-opus-5-5", key: KLJUC_OR }, token, dir);
+    const o2 = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const pred = zahtevki.length;
+    await o2.dovoliZasebno(n.id);
+    const s2 = await o2.teci(n.id);
+    assert.deepEqual(zahtevki.slice(pred).map((z) => z.gostitelj), [], "privolitev za Grok ne velja za OpenRouter");
+    assert.equal(s2.cakanje?.zasebno, true, `${s2.faza} ${s2.odgovor ?? ""}`);
+    assert.match(s2.cakanje?.vprasanje ?? "", /OpenRouter/);
+  });
+
   it("izid neobstojecega orodja ni prebran podatek (ne vprasa); naslednje pravo branje vprasa", async () => {
     const { dir } = await pripraviOrk({ vprasajZasebno: true });
     let klic = 0;

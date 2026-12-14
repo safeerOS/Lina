@@ -1278,6 +1278,8 @@ export type RezultatOrodij =
       zavrzeno?: ZavrzenaPoraba;
       /** N8: zahteva ni sla ponudniku (zavrnjena prej) - ni klic modela. */
       brezOmrezja?: true;
+      /** S7 »vprasaj«: ponudnik, ki ga vprasanje za privolitev imenuje (privolitev velja samo zanj). */
+      ponudnik?: string;
     };
 
 /**

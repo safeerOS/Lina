@@ -2773,7 +2773,9 @@ export function NastavitveVsebina({
           <div className="grid gap-6">
             <Settings brain={mind} busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
             <ModelAsistentke brain={mind} busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
-            <IzbiraMozganovStikalo razred={IZBIRA} />
+            <section className={`${PLOSCA} p-5 sm:p-6`} data-izbira-mozganov-kartica>
+              <IzbiraMozganovStikalo razred={IZBIRA} />
+            </section>
             <KljuciNaprav busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
             <SvetovalecIzbira />
             <LokalniMozgani busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
