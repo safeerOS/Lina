@@ -532,9 +532,9 @@ class AsistentKontroler(private val context: Context, private val obSpremembi: (
             val naloziene = if (pov == null) emptyList() else priponke.mapNotNull { p ->
                 val bajti = runCatching { android.util.Base64.decode(p.base64, android.util.Base64.DEFAULT) }.getOrNull() ?: return@mapNotNull null
                 val idNaprave = runCatching { NapravaKljuc.id() }.getOrNull() ?: return@mapNotNull null
-                (si.safeer.lina.podpis.PosiljanjeDatoteke.poslji(pov, idNaprave, p.ime, bajti) { z, ime, cas, e ->
+                (si.safeer.lina.podpis.PosiljanjeDatoteke.poslji(pov, idNaprave, p.ime, bajti, podpisi = { z, ime, cas, e ->
                     NapravaKljuc.podpisiDatoteko(z, ime, cas, e)
-                } as? si.safeer.lina.podpis.PosiljanjeDatoteke.Izid.Poslano)?.imeNaRacunalniku?.let { p.ime to it }
+                }) as? si.safeer.lina.podpis.PosiljanjeDatoteke.Izid.Poslano)?.imeNaRacunalniku?.let { p.ime to it }
             }
             val vnosZDatotekami = if (naloziene.isEmpty()) vnos
                 else vnos + "\n\nPriponke so na racunalniku v mapi prejete-datoteke:\n" + naloziene.joinToString("\n") { "- ${it.second} (${it.first})" }

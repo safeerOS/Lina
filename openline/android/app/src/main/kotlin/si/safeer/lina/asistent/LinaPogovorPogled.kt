@@ -39,6 +39,7 @@ import si.safeer.lina.samostojna.izbrisiZapisek
 import si.safeer.lina.samostojna.vidniZapiski
 import si.safeer.lina.samostojna.Zapisek
 import si.safeer.lina.samostojna.NAJVEC_BAJTOV_PRIPONK
+import si.safeer.lina.samostojna.NAJVEC_BAJTOV_ARHIVA
 import si.safeer.lina.samostojna.NAJVEC_PRIPONK
 import si.safeer.lina.samostojna.PRIVZETA_ZAHTEVA_PRIPONKE
 import si.safeer.lina.samostojna.PripravljenaPriponka
