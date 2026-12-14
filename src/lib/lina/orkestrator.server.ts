@@ -237,7 +237,7 @@ export class OrkestratorNapaka extends Error {
 
 export type NastavitveOrkestratorja = {
   vklopljen?: boolean;
-  mozganiProgramiranja?: "gemini" | "vertex" | "openrouter" | "omniroute" | "nvidia" | "openai" | "grok";
+  mozganiProgramiranja?: "gemini" | "vertex" | "openrouter" | "omniroute" | "nvidia" | "openai" | "grok" | "custom";
   /** Naloga 53 (lastnikova ideja, privzeto vklopljeno): pri programiranju najprej preizkus, ki pade, nato koda. */
   najprejPreizkus?: boolean;
   /** Naloga 53 (privzeto vklopljeno): programerska naloga brez primera - Lina enkrat vprasa za primer vhod -> izhod. */
@@ -402,7 +402,11 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
   return async (sporocila, orodja, moznosti) => {
     const root = resolveDataDir(dir);
     const n = await readJsonFile<NastavitveOrkestratorja>(root, NASTAVITVE_ORKESTRATORJA).catch(() => null);
-    const izbrani = n?.mozganiProgramiranja;
+    // S7 (c): ob zasebnem pravilu in razpolozljivem lokalnem modelu izrecna izbira oblaka ne velja (pravilo ima prednost)
+    const izbrani = n?.mozganiProgramiranja && n.mozganiProgramiranja !== "custom" && (await zasebnoBlokiraOblak(dir, n.mozganiProgramiranja))
+      && (await nacrtMozganov(dir, { besedilo: "", vrsta: "orodja" }, { dovoljeni: DOVOLJENI_MOZGANI_PROGRAMIRANJA, zaupno: true, zasebno: true }).catch(() => null))?.red.length
+      ? undefined
+      : n?.mozganiProgramiranja;
     // naloga 41: callProviderZOrodji nima izhodnega filtra - skrivnosti zakrijemo pred VSAKO potjo v oblak (tudi samodejni nacrt)
     const zakrito = zakrijZaModel(sporocila);
     // Brez izrecne izbire za programiranje: najmocnejsi dovoljeni po zahtevnosti (zahtevno), brezplacni nikoli; nadomestek samo v prvem obratu.

@@ -537,12 +537,11 @@ export function razclemiCiljNaKorake(cilj: string): string[] | null {
   const ok = (t: string[]) => t.length >= 2 && t.length <= 6 && t.every((x) => x.length >= 8);
   if (ok(tocke)) return tocke;
   if (tocke.length) return null;
-  // Clen 3 (lastnik 14. 12. 2026): brez modela pred potrditvijo listine - tudi alineje in zaporedje »najprej ... nato ... na koncu«
-  const alineje = cilj.split(/\r?\n/).map((v) => /^\s*[-*•]\s+(\S.*)$/.exec(v)?.[1]?.trim()).filter((x): x is string => !!x);
-  if (alineje.length) return ok(alineje) ? alineje : null;
+  // Clen 3 (lastnik 14. 12. 2026): brez modela pred potrditvijo listine - tudi zaporedje »najprej ..., nato ..., na koncu ...«.
+  // Veznik steje samo za locilom (»na koncu vrstice« sredi stavka ni korak); alineje ne, ker so pogosto seznam zahtev.
   const zap = /^\s*najprej\s+(.+)$/is.exec(cilj.trim());
   if (!zap) return null;
-  const deli = zap[1]!.split(/[,;]?\s+(?:nato|potem|zatem|na koncu|nazadnje)\s+/i).map((x) => x.trim().replace(/[.,;]+$/, ""));
+  const deli = zap[1]!.split(/\s*[,;.]\s*(?:in\s+)?(?:nato|potem|zatem|na koncu|nazadnje)\s+/i).map((x) => x.trim().replace(/[.,;]+$/, ""));
   return ok(deli) ? deli : null;
 }
 

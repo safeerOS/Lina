@@ -63,7 +63,8 @@ async function vsiKandidati(root: string, o: { dovoljeni?: ReadonlySet<string>; 
   // NALOGA-77: moc lokalnih mozganov iz meritve tudi po ponovnem zagonu Line (ne sele ob odprtih Nastavitvah)
   await (await import("./lokalni-mozgani.server.ts")).naloziMocLokalnih(root).catch(() => undefined);
   const { rocni, kandidati } = await kandidatiAsistentke(root);
-  if (rocni) return null;
+  // S7 (lastnik 14. 12. 2026, fail-closed): zasebno pravilo ima prednost pred rocno izbiro modela
+  if (rocni && !o.zasebno) return null;
   // S7 (zasebno -> lokalno): zasebni podatki gredo samo lokalnemu modelu (provider custom + alias lina-lokalni), nikoli v oblak
   const vsi: Mozgani[] = kandidati.filter((k) => (!o.dovoljeni || o.dovoljeni.has(k.provider)) && !(o.zaupno && jeBrezplacenModel(k.model)) && (!o.zasebno || jeLokalniMozgan(k)));
   // drugi kljuc istega ponudnika (nabor kljucev): isti model kot glavni, za glavnim (vrstniRed je stabilen)

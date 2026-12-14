@@ -15,10 +15,12 @@ import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { setupOwner } from "./auth.server.ts";
 import { writeFile } from "node:fs/promises";
 import { NASTAVITVE_IZBIRE } from "./izbira-mozganov.server.ts";
-import { saveBrain, shraniLastniStreznik } from "./keys.server.ts";
+import { izberiModelPogovora, saveBrain, shraniLastniStreznik } from "./keys.server.ts";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 import { nastaviMozganeProgramiranja, ustvariOrkestrator } from "./orkestrator.server.ts";
 import { pozabiZamenjaveModelov } from "./providers.ts";
+import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
+import { nastaviToplePovezave } from "./povezave.server.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-lokalni-"));
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
@@ -63,6 +65,9 @@ before(async () => {
 after(() => new Promise<void>((ok) => streznik.close(() => ok())));
 
 beforeEach(() => {
+  // brez toplih povezav gre vsak klic prek globalThis.fetch (stevec oblaka v S7 c sicer ne vidi Googla)
+  nastaviToplePovezave(false);
+  nastaviOgrevanjeZaPreizkus(async () => {});
   pozabiZamenjaveModelov();
   skript = [];
   zahteve.length = 0;
@@ -199,6 +204,36 @@ describe("S7 (c): orkestrator ob zasebnem pravilu", () => {
       globalThis.fetch = pravi;
     }
   });
+  for (const nacin of ["izbran lasten streznik", "izbran oblak (Gemini)", "rocno izbran model pogovora (oblak)"] as const) {
+    it(`${nacin}: ob pravilu naloga gre samo lokalno, 0 zahtevkov v oblak`, async () => {
+      const dir = await mkdtemp(path.join(KOREN, "d-"));
+      process.env.LINA_DATA = dir;
+      const token = await setupOwner("geslo-test-1234", dir);
+      await saveBrain({ provider: "gemini", model: "gemini-3-pro", key: "AIzaIzmisljenKljucGemini0057" }, token, dir);
+      await shraniLastniStreznik({ naslov: osnova, model: "qwen3-lokalni", key: "lokalni-izmisljen-kljuc-0001" }, token, dir);
+      if (nacin === "izbran lasten streznik") await nastaviMozganeProgramiranja("custom", dir);
+      if (nacin === "izbran oblak (Gemini)") await nastaviMozganeProgramiranja("gemini", dir);
+      if (nacin === "rocno izbran model pogovora (oblak)") await izberiModelPogovora({ provider: "gemini", model: "gemini-3-pro" }, token, dir);
+      await pravilo(dir);
+      const pravi = globalThis.fetch;
+      const oblak: string[] = [];
+      globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+        const u = new URL(String(url instanceof Request ? url.url : url));
+        if (u.hostname === "127.0.0.1") return pravi(url, init);
+        oblak.push(u.hostname);
+        return Response.json({ candidates: [{ content: { parts: [{ functionCall: { name: "beri", args: { pot: "a" } } }] }, finishReason: "STOP" }] });
+      }) as typeof fetch;
+      try {
+        skript = [klic("beri", `{"pot":"a"}`), besedilo("Koncano: a prebran.")];
+        const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri([])] });
+        const s = await o.teci((await o.nova({ cilj: "Preberi a." })).id);
+        assert.deepEqual(oblak, []);
+        assert.equal(s.faza, "koncano", `razlog: ${s.razlog}; odgovor: ${s.odgovor}`);
+      } finally {
+        globalThis.fetch = pravi;
+      }
+    });
+  }
   it("OmniRoute (tudi na 127.0.0.1) velja za oblak: po branju datoteke ni nobenega klica vec", async () => {
     const dir = await mkdtemp(path.join(KOREN, "d-"));
     process.env.LINA_DATA = dir;

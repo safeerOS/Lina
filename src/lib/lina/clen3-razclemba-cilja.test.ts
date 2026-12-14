@@ -11,16 +11,16 @@ import { razclemiCiljNaKorake } from "./projekt.ts";
 import { odpriProjekt } from "./projekt.server.ts";
 
 describe("clen 3: razclemba cilja brez modela", () => {
-  it("alineje (-, *, •) dajo korake; ena alineja ali kratke ne", () => {
-    assert.deepEqual(razclemiCiljNaKorake("Naredi:\n- Ustvari datoteko a.txt\n- Ustvari datoteko b.txt\n- Preveri obe datoteki"), ["Ustvari datoteko a.txt", "Ustvari datoteko b.txt", "Preveri obe datoteki"]);
-    assert.equal(razclemiCiljNaKorake("* Popravi funkcijo izracun\n• Dodaj preizkus za izracun")?.length, 2);
-    assert.equal(razclemiCiljNaKorake("- Popravi funkcijo izracun"), null);
-    assert.equal(razclemiCiljNaKorake("- a\n- b"), null);
+  it("alineje ostanejo en korak (pogosto so seznam zahtev, ne zaporedje)", () => {
+    assert.equal(razclemiCiljNaKorake("Naredi:\n- Ustvari datoteko a.txt\n- Ustvari datoteko b.txt\n- Preveri obe datoteki"), null);
+    assert.equal(razclemiCiljNaKorake("Zahteve:\n- uporabi samo TypeScript\n- brez novih knjiznic"), null);
   });
   it("zaporedje »najprej ... nato ... na koncu« da korake; navaden stavek s »potem« ne", () => {
     assert.deepEqual(razclemiCiljNaKorake("Najprej ustvari datoteko a.txt, nato ustvari datoteko b.txt, na koncu preveri obe datoteki."), ["ustvari datoteko a.txt", "ustvari datoteko b.txt", "preveri obe datoteki"]);
     assert.equal(razclemiCiljNaKorake("Popravi funkcijo izracun, potem mi povej, kaj si spremenil."), null);
     assert.equal(razclemiCiljNaKorake("Najprej preberi navodila v datoteki README."), null);
+    // veznik brez locila pred njim je del stavka, ne nov korak
+    assert.deepEqual(razclemiCiljNaKorake("Najprej odpri datoteko a.txt, nato dodaj piko na koncu vsake vrstice."), ["odpri datoteko a.txt", "dodaj piko na koncu vsake vrstice"]);
   });
   it("ustvarjanje projekta s prostim ciljem pred potrditvijo listine ne poklice nobenega streznika", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "lina-clen3-"));

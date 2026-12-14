@@ -129,6 +129,7 @@ export function pravaOdvisnost(root: string, zasedenost: ZasedenostLive, dnevnik
     nalozi: async () => {
       const [line, pravila, brain] = await Promise.all([loadLine(root), loadPravila(root), activeBrain(root)]);
       if (brain?.provider !== "vertex" || !brain.project) throw new Error("Live potrebuje prijavo Google Cloud (Vertex).");
+      if (await (await import("../izbira-mozganov.server.ts")).zasebnoBlokiraKlic(root, "vertex")) throw new Error("Zasebno pravilo je vklopljeno: klica ne pošiljam v Live (oblak).");
       const pozdrav = uvodKlica(pravila, line.catalog.company.name);
       const sistemsko = sistemskoNavodilo({ podjetje: line.catalog.company.name, katalog: line.catalog, pozdrav, stroke: await odsekStrokKlic(root) });
       const ciscenjeZvoka = await ciscenjeKlicevVklopljeno(root);

@@ -108,6 +108,8 @@ export async function govorZaBesedilo(besedilo: string, token: string | null, di
   await requireOwner(token, root);
   const brain = await activeBrain(root);
   if (brain?.provider !== "vertex" || !brain.project) return { ok: false, razlog: "brez-glasu" };
+  // S7: odgovor asistentke ob zasebnem pravilu ne gre v sintezo v oblaku (ostane glas sistema)
+  if (await (await import("./izbira-mozganov.server.ts")).zasebnoBlokiraOblak(root, brain.provider)) return { ok: false, razlog: "brez-glasu" };
   const cisto = cistoBesedilo(besedilo).slice(0, MEJA_SINTEZE);
   if (!cisto) return { ok: false, razlog: "napaka" };
   try {

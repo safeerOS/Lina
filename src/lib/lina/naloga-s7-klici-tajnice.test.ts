@@ -12,6 +12,9 @@ import { setupOwner } from "./auth.server.ts";
 import { NASTAVITVE_IZBIRE } from "./izbira-mozganov.server.ts";
 import { saveBrain } from "./keys.server.ts";
 import { speakAudio } from "./llm.server.ts";
+import { glasNaVoljo, nastaviSintezoZaPreizkus, sintezaZaBranje } from "./glas.server.ts";
+import { govorZaBesedilo } from "./glas-pogovor.server.ts";
+import { pravaOdvisnost } from "./live/vstop.server.ts";
 import { pocistiStavkeNarocila } from "./narocilo-stavek.ts";
 import { pocistiZavrnjeneStavke, pripraviStavekNarocila } from "./narocilo-stavek.server.ts";
 import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
@@ -38,6 +41,7 @@ beforeEach(() => {
 afterEach(async () => {
   globalThis.fetch = praviFetch;
   nastaviOgrevanjeZaPreizkus(null);
+  nastaviSintezoZaPreizkus(null);
   pocistiStavkeNarocila();
   pocistiZavrnjeneStavke();
   for (const [k, v] of [["XAI_API_KEY", okolje.xai], ["LINA_DATA", okolje.data]] as const) {
@@ -89,5 +93,36 @@ describe("S7 (a): zivi klici tajnice ob zasebnem pravilu", () => {
       assert.notEqual(await speakAudio("Naročate dve mizi.", dir), null, JSON.stringify(n));
       assert.deepEqual(zahtevki, ["generativelanguage.googleapis.com", "api.x.ai"], JSON.stringify(n));
     }
+  });
+});
+
+describe("S7 (a): klicni motor (Vertex Live, glas Vertex) ob zasebnem pravilu", () => {
+  async function zVertex(nastavitve: Record<string, unknown>): Promise<{ dir: string; token: string }> {
+    const dir = await mkdtemp(path.join(tmpdir(), "lina-s7-live-"));
+    mape.push(dir);
+    process.env.LINA_DATA = dir;
+    const token = await setupOwner("geslo-test-1234", dir);
+    await saveBrain({ provider: "vertex", model: "gemini-3-flash-preview", project: "izmisljen-projekt" }, token, dir);
+    await writeFile(path.join(dir, NASTAVITVE_IZBIRE), JSON.stringify({ samodejno: true, prvi: {}, ...nastavitve }));
+    zahtevki = [];
+    return { dir, token };
+  }
+  it("glas za klic ni na voljo (klic ne gre v Live, ampak po poti kode); izjema klicTajniceVOblak ga vrne", async () => {
+    nastaviSintezoZaPreizkus(async () => Buffer.alloc(4));
+    assert.equal(await glasNaVoljo((await zVertex({ zasebnoLokalno: true })).dir), false);
+    assert.equal(await glasNaVoljo((await zVertex({})).dir), true);
+    assert.equal(await glasNaVoljo((await zVertex({ zasebnoLokalno: true, klicTajniceVOblak: true })).dir), true);
+    // branje zvezka ni klic: izjema za klice ga ne odpre
+    assert.equal(typeof (await sintezaZaBranje((await zVertex({ zasebnoLokalno: true, klicTajniceVOblak: true })).dir)), "string");
+  });
+  it("most Live: nalozi zavrne pred odprtjem povezave", async () => {
+    const { dir } = await zVertex({ zasebnoLokalno: true });
+    const odv = pravaOdvisnost(dir, { osvezi: async () => true, sprosti: async () => {} } as never, () => {});
+    await assert.rejects(odv.nalozi(), /Zasebno pravilo/);
+  });
+  it("glas odgovora asistentke ne gre v Vertex (ostane glas sistema)", async () => {
+    const { dir, token } = await zVertex({ zasebnoLokalno: true });
+    assert.deepEqual(await govorZaBesedilo("Termin pri zdravniku je jutri.", token, dir), { ok: false, razlog: "brez-glasu" });
+    assert.deepEqual(zahtevki, []);
   });
 });
