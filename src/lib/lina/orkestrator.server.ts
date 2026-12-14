@@ -396,7 +396,7 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
   // S7: ko je v nalogo vstopil izid orodja (prebrana datoteka, splet, naprava; isti predikat kot imaPodatke), ob zasebnem pravilu ne gre oblaku - na vseh poteh spodaj
   const naloga = (ponudnik: string) => nalogaId ? nalogaPrivolitve(nalogaId, ponudnik) : undefined;
   const callProviderZOrodji: typeof klicPonudnika = async (m, sporocila, ...ostalo) => {
-    // izid z oznako brezPodatkov (»Orodje X ne obstaja«, sestavi ga Lina ob nastanku) ni prebran podatek
+    // izid z oznako brezPodatkov (»Orodje X ne obstaja«, »Napacni argumenti« iz sheme; sestavi ga Lina ob nastanku) ni prebran podatek
     if (!(sporocila.some((x) => { const ime = x.vloga === "orodje" && !x.odlozeno && !x.brezPodatkov ? x.ime : x.vloga === "uporabnik" ? x.izid?.ime : undefined; return !!ime && ime !== "porocaj_vmesno" && ime !== "vprasaj_lastnika"; }) && (await zasebnoBlokiraOblak(dir, m.provider, naloga(m.provider))))) return klicPonudnika(m, sporocila, ...ostalo);
     const zv = await import("./zasebno-varovala.server.ts");
     // S7 »vprasaj«: naloga ima lastnika, ki ga lahko vprasamo - vprasanje s predogledom (kaj, kam) sestavi streznik, ne model
@@ -1432,7 +1432,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       }
       const napaka = preveriArgumente(orodje.definicija.parametri, k.argumenti);
       if (napaka) {
-        await dodajIzid(s, k, { ok: false, besedilo: `Napacni argumenti: ${napaka}.` });
+        await dodajIzid(s, k, { ok: false, besedilo: `Napacni argumenti: ${napaka}.`, brezPodatkov: true });
         continue;
       }
       // NALOGA-76: »Ustavi vse« in Linina zaveza pred vsakim orodjem z ucinkom; zavrnitve ne odpravi niti lastnikova potrditev

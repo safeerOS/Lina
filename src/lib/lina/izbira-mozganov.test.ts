@@ -1043,6 +1043,21 @@ describe("S7 »vprasaj« v orkestratorju (lastnik 14. 12. 2026): naloga pocaka n
     assert.equal(razlogNeveljavnegaStanja(pokvarjena, n.id, () => true), "sporocila");
   });
 
+  it("napacni argumenti (sporocilo sestavi Lina iz sheme) ne vprasajo; napaka, ki jo vrne orodje samo, vprasa", async () => {
+    const { dir } = await pripraviOrk({ vprasajZasebno: true });
+    let klic = 0;
+    const klicOrodja = (ime: string, args: string) => Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: `c${klic}`, type: "function", function: { name: ime, arguments: args } }] }, finish_reason: "tool_calls" }] });
+    odziv = (z) => z.gostitelj !== "openrouter.ai" ? ok(z.gostitelj) : ++klic === 1 ? klicOrodja("isci", "{}") : klic === 2 ? klicOrodja("isci", JSON.stringify({ niz: "x" }))
+      : Response.json({ choices: [{ message: { content: "Koncano." }, finish_reason: "stop" }] });
+    const isci = { razred: "branje" as const, definicija: { ime: "isci", opis: "isci", parametri: { type: "object" as const, properties: { niz: { type: "string" as const } }, required: ["niz"] } },
+      izvedi: async () => ({ ok: false as const, napaka: "V datoteki zasebno.txt ni niza x (vrstica: tajna vsebina)." }) };
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [isci] });
+    const n = await o.nova({ cilj: "Poisci niz x." });
+    const s = await o.teci(n.id);
+    assert.equal(zahtevki.length, 2, "klic po napacnih argumentih gre brez vprasanja");
+    assert.equal(s.cakanje?.zasebno, true, "napaka orodja lahko nosi prebrano vsebino: vprasa");
+  });
+
   it("stikalo zasebnosti (izbira mozganov) je v podoknu Mozgani, ne v Prevzemu", async () => {
     const { readFileSync } = await import("node:fs");
     const desk = readFileSync(new URL("../../components/lina-desk.tsx", import.meta.url), "utf8");
