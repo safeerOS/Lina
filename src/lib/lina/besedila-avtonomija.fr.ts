@@ -97,6 +97,7 @@ export const frA: { [K in BesedaA]: string } = {
   "razlog_nadaljuj": "reprendre",
   "razlog_ponastavi": "réinitialiser",
   "razlog_kazalo-ura": "l'horloge a changé, pointeur d'appels corrigé",
+  razlog_zasebno: "retenu par la règle privée : envoyez-le manuellement après lecture du texte",
   "napaka_ukaz": "La commande n'est pas valide.",
   "napaka_vrsta": "Tâche inconnue.",
   "napaka_nacin": "Le mode n'est pas valide.",

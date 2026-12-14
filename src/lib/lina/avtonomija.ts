@@ -52,7 +52,7 @@ export const RAZLOGI = [
   "povezava", "prejemnik", "predloga", "denar", "omejitev-dan", "omejitev-prejemnik", "nacin-potrditev", "zamujeno", "posrednik",
   "racun", "trdo-izklopljeno", "cakalna-vrsta",
   "nastavitev-pravilo", "nastavitev-prejemnik", "nastavitev-predloga", "nastavitev-povezava", "nastavitev-ura", "ustavi-vse", "nadaljuj", "ponastavi",
-  "kazalo-ura",
+  "kazalo-ura", "zasebno",
 ] as const;
 export type Razlog = (typeof RAZLOGI)[number];
 
