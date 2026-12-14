@@ -787,7 +787,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         // naloga 83: na Windows peskovnika ni in tudi agenta s peskovnikom ni - besedilo ne napoti na pot, ki je tam ni
         if (!ovoj && jeWindows(odv.platforma)) return napaka(PRESKUSI_NI_NA_WINDOWS);
         if (!ovoj && (await razlogBrezOvojaPreizkusa(root, { platforma: odv.platforma }, p.pot)) === "ni-delovne-kopije") {
-          return napaka("Preizkusi tecejo samo v delovni kopiji (nova programerska naloga naredi delovno kopijo), ne v tej mapi. Preizkusi tam; v tej mapi preveri z branjem datotek in povej, da preizkusi niso tekli.");
+          return napaka("Peskovnik: preizkusi tecejo samo v delovni kopiji (nova programerska naloga naredi delovno kopijo), ne v tej mapi. Preizkusi tam; v tej mapi preveri z branjem datotek in povej, da preizkusi niso tekli.");
         }
         if (!ovoj) return napaka("Peskovnik (bwrap) za to mapo ni na voljo: preizkusi se ne pozenejo. Nalogo preveri z branjem datotek in v odgovoru povej, da preizkusi niso tekli. Drugega agenta uporabi samo, ce ga je lastnik sam narocil, in ga zaradi tega ne sprasuj.");
         const deliUkaza = ukaz.split(/\s+/);
