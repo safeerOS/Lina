@@ -1,6 +1,6 @@
 // Lupina programa Lina (Electron): zazene lokalni streznik, odpre okno, tece v ozadju (ikona v pladnju).
 // Streznik poslusa samo 127.0.0.1; zeton lupine je nakljucen ob vsakem zagonu in ne zapusti procesa.
-const { app, BrowserWindow, Tray, Menu, nativeImage, shell, dialog, session, screen, Notification } = require("electron");
+const { app, BrowserWindow, Tray, Menu, nativeImage, shell, dialog, session, screen, Notification, powerSaveBlocker } = require("electron");
 const { spawn } = require("child_process");
 const crypto = require("crypto");
 const http = require("http");
@@ -20,6 +20,7 @@ let mapaPodatkovLupine = "";
 let dnevnikNapak = null;
 const casiSesutij = [];
 let ponovniZagonTece = false;
+let zaporaSpanjaId = null;
 // Zeton lupine (nakljucen ob zagonu): streznik ga dobi v okolju, okno ga posilja samo strezniku (naloga 9, V6).
 const zetonLupine = crypto.randomBytes(24).toString("hex");
 // Zeton za »--koncaj« (naloga 9, V10): streznik ga da samo skripti posodobitve. Ni meja proti procesu istega uporabnika (meja je geslo).
@@ -96,7 +97,14 @@ async function zazeniStreznik() {
   });
   dnevnikNapak ??= dnevnikStreznika(podatki);
   strez.stderr.on("data", (kos) => dnevnikNapak.pisi(kos));
+  // Z2 0.2.44: streznik prosi za zaporo spanja, dokler tece naloga (powerSaveBlocker; sprosti se tudi ob izhodu streznika)
+  strez.on("message", (m) => {
+    if (!m || typeof m !== "object" || m.lina !== "zapora-spanja") return;
+    if (m.vklop === true && zaporaSpanjaId === null) zaporaSpanjaId = powerSaveBlocker.start("prevent-app-suspension");
+    else if (m.vklop !== true) sprostiZaporoSpanja();
+  });
   strez.on("exit", (koda, signal) => {
+    sprostiZaporoSpanja();
     strez = null;
     if (koncujem) return;
     // naloga 87 (R4-14): sesutje streznika ni vec tiho (stdio je ignore, dnevnika ni) - lastnik vidi kodo izhoda
@@ -120,6 +128,12 @@ async function zazeniStreznik() {
   // naloga 87 (R4-4): odgovoril je moral nas otrok - vrata ne sme drzati drug uporabnik, otrok mora biti ziv
   if (tujPoslusalec(vrata) || !jeZiv(strez)) throw new Error("vrata strežnika je zasedel drug program");
   naslov = `http://127.0.0.1:${vrata}`;
+}
+
+function sprostiZaporoSpanja() {
+  if (zaporaSpanjaId === null) return;
+  try { powerSaveBlocker.stop(zaporaSpanjaId); } catch { /* ze sproscena */ }
+  zaporaSpanjaId = null;
 }
 
 function obvesti(naslovObvestila, besedilo) {

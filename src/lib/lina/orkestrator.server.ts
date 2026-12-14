@@ -9,6 +9,7 @@
  * orkestrator-orodja.server.ts in jih dobi primerek Line (orkestrator()); ukazov in brisanja ni. Tajnica (klici) te datoteke ne uvaza.
  * Komentarji brez sumnikov.
  */
+import { nastaviObSpanju, zaporaProcesa, type ZaporaSpanja } from "./zapora-spanja.server.ts";
 import { access, appendFile, chmod, lstat, mkdir, readdir, statfs, unlink } from "node:fs/promises";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
@@ -195,6 +196,8 @@ export function jePritrdilno(besedilo: string): boolean {
 export type KlicModela = (sporocila: SporociloOrodja[], orodja: DefinicijaOrodja[], moznosti: MoznostiOrodij) => Promise<RezultatOrodij>;
 
 export type OdvisnostiOrkestratorja = {
+  /** Z2 0.2.44: zapora spanja med tekoco nalogo (preizkusi podajo svojo; privzeto zaporaProcesa prek lupine). */
+  zaporaSpanja?: ZaporaSpanja;
   /** Po koncu naloge s projektom (zapis naloge je že končen): samodejna odprava zastoja. Preizkusi je ne podajo. */
   obKoncuProjekta?: (projektId: string) => void;
   /** Naloga projekta je dosegla okvirno oceno in teče naprej: obvestilo lastniku (kaj je narejeno, nova ocena). */
@@ -1706,6 +1709,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           klicNaloge.set(nalogaId, km);
         }
         s.koraki += 1;
+        izprazniSpanje(s);
         dogodek(s, "korak-zacet", `Klic modela ${s.koraki}`);
         await zapisi(s);
         const t0 = zdaj();
@@ -1791,6 +1795,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
           return s;
         }
         s.poraba.klici += 1;
+        izprazniSpanje(s);
         pristejPorabo(s, r.usage, r.besedilo.length + JSON.stringify(r.klici).length);
         if (r.razlogKonca === "varnost") {
           await koncaj(s, "napaka", "varnost", "Ponudnik je odgovor zavrnil (varnostni filter).");
@@ -2051,10 +2056,22 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   const teci = (id: string): Promise<StanjeNaloge> => {
     const tece = tecejo.get(id);
     if (tece) return tece;
-    const p = vVrsti(id, () => zanka(id)).finally(() => tecejo.delete(id));
+    const sprostiSpanje = (o.zaporaSpanja ?? zaporaProcesa).zapri();
+    const p = vVrsti(id, () => zanka(id)).finally(() => { tecejo.delete(id); sprostiSpanje(); });
     tecejo.set(id, p);
     return p;
   };
+
+  // Z2 0.2.44: po zbujenju racunalnika vsaka tekoca naloga dobi dogodek (telefon vidi, zakaj je naloga zamrznila). Zanka drzi vrsto naloge,
+  // zato se minute zapisejo v pomnilnik in jih zanka izprazni ob naslednjem koraku ali po odgovoru modela.
+  const spanjeNaloge = new Map<string, number>();
+  const izprazniSpanje = (s: StanjeNaloge) => {
+    const minut = spanjeNaloge.get(s.id);
+    if (minut === undefined) return;
+    spanjeNaloge.delete(s.id);
+    dogodek(s, "vmesno", `Računalnik je spal (okoli ${minut} min); naloga je zato zastala in zdaj teče naprej.`);
+  };
+  if (!o.zaporaSpanja) nastaviObSpanju((minut) => { for (const id of tecejo.keys()) spanjeNaloge.set(id, Math.max(minut, spanjeNaloge.get(id) ?? 0)); });
 
   return {
     async nova(v) {

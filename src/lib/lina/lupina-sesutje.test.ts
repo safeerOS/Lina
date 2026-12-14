@@ -3,6 +3,7 @@
  * brez skrivnosti), do 3 samodejnih ponovnih zagonov z zamikom, nato obvestilo (ne modalno okno) in ostane v pladnju.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -54,4 +55,12 @@ test("Z3: dnevnik streznika pise v datoteko 0600 v mapi podatkov in se vrti", as
   } finally {
     await rm(mapa, { recursive: true, force: true });
   }
+});
+
+test("Z2: lupina ob sporocilu streznika drzi in sprosca powerSaveBlocker, sprosti ga tudi ob izhodu streznika", () => {
+  const main = readFileSync(new URL("../../../lupina/main.js", import.meta.url), "utf8");
+  assert.match(main, /m\.lina !== "zapora-spanja"/);
+  assert.match(main, /powerSaveBlocker\.start\("prevent-app-suspension"\)/);
+  assert.match(main, /powerSaveBlocker\.stop\(zaporaSpanjaId\)/);
+  assert.match(main, /strez\.on\("exit"[\s\S]{0,120}sprostiZaporoSpanja\(\)/);
 });
