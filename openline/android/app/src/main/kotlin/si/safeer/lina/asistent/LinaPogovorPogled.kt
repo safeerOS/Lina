@@ -860,6 +860,13 @@ class LinaPogovorPogled(
         vrsticaPriponk.visibility = if (priponke.isEmpty()) View.GONE else View.VISIBLE
     }
 
+    /** 0.2.44 S5: izid dejanja (koledar, budilka, Ne moti) je viden tudi v pogovoru, ne samo v Toastu, ki izgine. */
+    private fun sporociIzid(vir: Int) {
+        val besedilo = a.getString(vir)
+        opozori(besedilo)
+        dodajObvestiloRacunalnika(besedilo)
+    }
+
     private fun opozori(besedilo: String) {
         android.widget.Toast.makeText(a, besedilo, android.widget.Toast.LENGTH_LONG).show()
     }
@@ -988,7 +995,7 @@ class LinaPogovorPogled(
             .setPositiveButton(R.string.local_event_add) { _, _ ->
                 nit.execute {
                     val ok = KoledarAndroid(a).dodaj(d.naslov, d.zacetekMs, d.konecMs)
-                    glavna.post { android.widget.Toast.makeText(a, if (ok) R.string.local_event_added else R.string.local_event_failed, android.widget.Toast.LENGTH_LONG).show() }
+                    glavna.post { sporociIzid(if (ok) R.string.local_event_added else R.string.local_event_failed) }
                 }
             }
             .setNegativeButton(R.string.local_event_cancel, null)
@@ -1236,7 +1243,7 @@ class LinaPogovorPogled(
                 // ISO 1 = ponedeljek ... 7 = nedelja -> java.util.Calendar (nedelja = 1, ponedeljek = 2 ...).
                 if (b.dnevi.isNotEmpty()) namen.putExtra(android.provider.AlarmClock.EXTRA_DAYS, ArrayList(b.dnevi.map { (it % 7) + 1 }))
                 val ok = runCatching { a.startActivity(namen) }.isSuccess
-                android.widget.Toast.makeText(a, if (ok) R.string.local_alarm_set else R.string.local_alarm_failed, android.widget.Toast.LENGTH_LONG).show()
+                sporociIzid(if (ok) R.string.local_alarm_set else R.string.local_alarm_failed)
         }
 
     private fun odstrani(sporocilo: Pair<Boolean, String>) {
