@@ -75,6 +75,8 @@ export type OrodjeOrkestratorja = {
    * zaveza), jo preskoci po lastnikovem prvem »da«.
    */
   enojnaPoDa?: boolean;
+  /** 0.2.44 (V4): dodatno vrstico za lastnikovo potrditev iz stanja sveta (npr. element na zaslonu pod koordinatama dotika); napaka = brez vrstice. */
+  predogledZa?: (argumenti: Record<string, unknown>, k: { nalogaId: string }) => Promise<string | null>;
   /** NALOGA-92: klic prepise obstojeco datoteko (cela vsebina ali zamenjava stara -> nova) - gre skozi vrata prepisa (vprasanje ob skrajsanju, zavrnitev iz odrezanega branja). */
   prepisCele?: (argumenti: Record<string, unknown>) => { pot: unknown; vsebina?: unknown; stara?: unknown; nova?: unknown } | null;
   izvedi: (argumenti: Record<string, unknown>, k: KontekstOrodja) => Promise<IzidOrodja>;

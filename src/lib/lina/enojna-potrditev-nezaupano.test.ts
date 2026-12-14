@@ -9,6 +9,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import type { OrodjeOrkestratorja } from "./orkestrator.ts";
 import { nastaviTurbo, ustvariOrkestrator } from "./orkestrator.server.ts";
+import { stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
 
 const brez = { oceni: null, ucenje: null, imaGeslo: async () => true, sprostiKernel: async () => false, razlogKonca: async () => null, prostoMb: async () => 100_000 } as const;
 const raba = { vhod: 1, izhod: 1, predpomnjeni: 0 };
@@ -92,6 +93,18 @@ describe("enojna potrditev / Turbo: nezaupano in argumenti", () => {
       await o.odobriNalogo(n.id);
       await o.teci(n.id);
       assert.deepEqual(izvedeno, ["ukaz_x"]);
+    });
+  });
+
+  it("V4: vprasanje vsebuje vrstico iz stanja sveta (predogledZa), model je ne more podtakniti", async () => {
+    await zMapo(async (root) => {
+      const z: OrodjeOrkestratorja = { ...ukaz("ukaz_x"), potrditev: true, potrditevZa: undefined, predogledZa: async () => "Dotik v aplikaciji: [gumb] \"Prijava\"" };
+      const o = ustvariOrkestrator(root, { ...brez, orodja: [z], klicModela: model([["ukaz_x", "ls"]]) });
+      const n = await o.nova({ cilj: "Klikni.", tip: "programiranje" });
+      const s = await o.teci(n.id);
+      assert.equal(s.faza, "caka-potrditev");
+      const v = stanjeVprasanjZaRoot(root).vprasanja.find((x) => x.naloga === n.id && x.stanje === "caka");
+      assert.ok(v && /Prijava/.test(JSON.stringify(v)), JSON.stringify(v));
     });
   });
 });

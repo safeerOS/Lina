@@ -863,8 +863,13 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   /** NALOGA-92: besedilo vrat, ki ga je lastnik videl v vprasanju (po kljucu potrditve; samo v procesu kot potrjeniVProcesu). */
   const opozorilaVprasanj = new Map<string, string>();
   /** NALOGA-92: vnos vprasanja; razlog vrat (stevilke) je prvi, ime polja modela »opozorilo_line« ga ne more nadomestiti. */
-  const vnosVprasanja = (a: Record<string, unknown>, opozorilo?: string) =>
-    opozorilo ? { opozorilo_line: opozorilo, ...Object.fromEntries(Object.entries(vnosZaPotrditev(a)).filter(([x]) => x !== "opozorilo_line")) } : vnosZaPotrditev(a);
+  const vnosVprasanja = (a: Record<string, unknown>, opozorilo?: string, predogled?: string | null) => {
+    const v = vnosZaPotrditev(a);
+    // 0.2.44 V4: »na_zaslonu« postavi streznik iz stanja naprave; ime polja modela ga ne more nadomestiti
+    const dodatno = predogled ? { na_zaslonu: predogled } : {};
+    const brezLastnih = Object.fromEntries(Object.entries(v).filter(([x]) => x !== "opozorilo_line" && x !== "na_zaslonu"));
+    return opozorilo ? { opozorilo_line: opozorilo, ...dodatno, ...brezLastnih } : { ...dodatno, ...brezLastnih };
+  };
   // naloga 12 #2: klici, ki jih je odprl ta proces (odgovor modela); klic z diska (po zagonu, vrnjeno stanje), ki ni branje, caka potrditev
   const odprtiVProcesu = new Set<string>();
   // naloga 49: lastnikova odlocitev o odlozenem koraku (kljuc naloga/klic) - samo v pomnilniku tega procesa; po zagonu se vprasanje zastavi znova
@@ -1261,9 +1266,9 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
    * Naloga 49: vprasanje za odlozen korak. Odgovor se zapise v pomnilnik (zanka ga pobere v naslednjem krogu, tudi ce prav tece);
    * ce naloga caka samo se odlozene korake, jo odgovor znova zazene.
    */
-  const zastaviOdlozen = (s: StanjeNaloge, k: KlicOrodja) => {
+  const zastaviOdlozen = (s: StanjeNaloge, k: KlicOrodja, predogled?: string | null) => {
     const nalogaId = s.id;
-    const { id, odgovor } = zastaviVprasanjeVLini(root, nalogaId, k.ime, vnosZaPotrditev(k.argumenti), rokVprasanja);
+    const { id, odgovor } = zastaviVprasanjeVLini(root, nalogaId, k.ime, vnosVprasanja(k.argumenti, undefined, predogled), rokVprasanja);
     void odgovor.then((odg) => {
       odlocitveOdlozenih.set(`${nalogaId}/${k.id}`, { vprasanjeId: id, odg });
       return vVrsti(nalogaId, () => poOdlozenem(nalogaId));
@@ -1540,7 +1545,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (!s.enojnaPotrditev && !zDiska && !s.okuzeno && !zavezaVprasa && !BREZ_ODLOGA.has(k.ime)) {
           const isti = odlozeni.find((e) => odtisKlica(e.klic.ime, e.klic.argumenti) === odtis);
           if (isti || odlozeni.length < NAJVEC_ODLOZENIH) {
-            if (!isti) s.odlozeni = [...odlozeni, { klic: { id: k.id, ime: k.ime, argumenti: k.argumenti }, vprasanjeId: zastaviOdlozen(s, k) }];
+            if (!isti) s.odlozeni = [...odlozeni, { klic: { id: k.id, ime: k.ime, argumenti: k.argumenti }, vprasanjeId: zastaviOdlozen(s, k, orodje.predogledZa ? await orodje.predogledZa(k.argumenti, { nalogaId: s.id }).catch(() => null) : null) }];
             s.sporocila.push({
               vloga: "orodje", id: k.id, ime: k.ime, odlozeno: true,
               rezultat: isti
@@ -1565,7 +1570,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // prazno = obicajno vprasanje brez stevilk; ce vrata ob izvedbi vprasajo, potrditev zanj ne velja (slepi pregled 92, 3. krog)
         if (zavezaVprasa) s.cakanje.opozorilo = vrata!.besedilo;
         opozorilaVprasanj.set(kljucPotrditve(s, k), zavezaVprasa ? vrata!.besedilo : "");
-        s.cakanje.vprasanjeId = zastavi(s, k.ime, vnosVprasanja(k.argumenti, s.cakanje.opozorilo));
+        const predogled = orodje.predogledZa ? await orodje.predogledZa(k.argumenti, { nalogaId: s.id }).catch(() => null) : null;
+        s.cakanje.vprasanjeId = zastavi(s, k.ime, vnosVprasanja(k.argumenti, s.cakanje.opozorilo, predogled));
         dogodek(s, "caka-potrditev", `Caka potrditev: ${k.ime}`, { orodje: k.ime, klicId: k.id });
         await zapisi(s);
         return false;

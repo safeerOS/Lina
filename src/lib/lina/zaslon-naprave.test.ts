@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { orodjaLine, pozabiSlikeNaloge } from "./orkestrator-orodja.server.ts";
 import { ustvariOrkestrator } from "./orkestrator.server.ts";
+import { readFileSync } from "node:fs";
 import { writeJson } from "./store.server.ts";
 import type { ProviderCall } from "./providers.ts";
 import { zahtevaPotrditev, type OrodjeOrkestratorja } from "./orkestrator.ts";
@@ -18,8 +19,10 @@ import {
   izberiOrodjeZaslona,
   izbrisiZaslonNaloge,
   jeZaslonVklopljen,
+  elementNaTocki,
   razcleniDrevo,
   razcleniFokus,
+  ZASEBNI_PAKETI_SPOROCILA,
   zasebnoNaNapravi,
   zaslonIzpolniMerilo,
   zrusitveZaPaket,
@@ -53,13 +56,14 @@ async function koren(): Promise<string> {
 }
 
 /** fokus = naslov okna (mCurrentFocus); aktivnost = ActivityRecord (privzeto iz fokusa ali OSPREDJE); crashPo = medpomnilnik crash po zagonu. */
-type Naprava = { komponenta?: string; fokus: string; fokusPo?: string; aktivnost?: string; zaklenjeno?: boolean; pid?: string; xml?: string; crash?: string; crashPo?: string; system?: string; logcat?: string };
+type Naprava = { komponenta?: string; fokus: string; fokusPo?: string; aktivnost?: string; zaklenjeno?: boolean; pid?: string; xml?: string; xmlPo?: string; crash?: string; crashPo?: string; system?: string; logcat?: string };
 
 /** Lazni adb + lazno orodje za posnetek racunalnika (import) + lazni model za opis. */
 function lazno(n: Naprava, o: { okno?: string | null; oknoPo?: string; brezXdotool?: boolean; okolje?: NodeJS.ProcessEnv; windows?: boolean } = {}) {
   const klici: string[][] = [];
   const opisi: Buffer[] = [];
   let dumpsys = 0;
+  let drevesa = 0;
   let posneto = false;
   let zagnano = false;
   const izvedi: IzvajalecZaslona = async (program, args, opc) => {
@@ -108,7 +112,7 @@ function lazno(n: Naprava, o: { okno?: string | null; oknoPo?: string; brezXdoto
       return out(`Starting: Intent { cmp=${PAKET}/.MainActivity }\n`);
     }
     if (a === "exec-out screencap -p") return out(PNG);
-    if (a === "exec-out uiautomator dump /dev/tty") return out(`${n.xml ?? ""}UI hierchary dumped to: /dev/tty`);
+    if (a === "exec-out uiautomator dump /dev/tty") return out(`${drevesa++ > 0 && n.xmlPo ? n.xmlPo : (n.xml ?? "")}UI hierchary dumped to: /dev/tty`);
     // namesceno je vse razen com.ni.namescena (zasebno aplikacijo mora zavrniti koda, ne lazni pm)
     if (a === "shell pm list packages -3") return out(["com.primer.app", "com.whatsapp", "si.safeer.phone", "com.android.settings", "com.google.android.packageinstaller", "com.primer.shell"].map((x) => `package:${x}\r`).join("\n"));
     if (a.startsWith("shell pidof ")) return out(n.pid ? `${n.pid}\n` : "");
@@ -622,5 +626,73 @@ describe("naloga 43: ciste funkcije in hramba", () => {
     assert.equal(existsSync(path.join(root, "drugo", "zaslon")), true);
     await izbrisiZaslonNaloge(root, NALOGA);
     assert.equal(existsSync(m), false);
+  });
+});
+
+describe("0.2.44 V4: potrditev dotika kaze element, fokus tik pred vnosom, en seznam zasebnih paketov", () => {
+  const TAP = { naprava: NAPRAVA, dejanje: "tap", x: 300, y: 350, namen: "klik Prijava" };
+
+  it("elementNaTocki: najmanjsi element na tocki; zunaj aplikacije ni elementa", () => {
+    const e = elementNaTocki(XML, PAKET, 300, 350);
+    assert.ok(e && /Prijava/.test(e.opis) && /gumb/.test(e.opis), JSON.stringify(e));
+    assert.equal(elementNaTocki(XML, PAKET, 10, 10), null);
+    assert.equal(elementNaTocki(XML, PAKET, 5000, 5000), null);
+  });
+
+  it("predogled potrditve pokaze element na (x,y), ne samo koordinat", async () => {
+    const root = await koren();
+    const l = lazno({ fokus: OSPREDJE, xml: XML });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    assert.ok(v.predogledZa, "orodje nima predogleda potrditve");
+    const p = await v.predogledZa!(TAP, ctx());
+    assert.ok(p && /Prijava/.test(p) && /300,350/.test(p), String(p));
+  });
+
+  it("zaslon se zamenja med potrditvijo in dotikom (drug element): dotik se ne zgodi", async () => {
+    const root = await koren();
+    const drugi = XML.replace('text="Prijava"', 'text="Izbrisi racun"');
+    const l = lazno({ fokus: OSPREDJE, xml: XML, xmlPo: drugi });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    await v.predogledZa!(TAP, ctx());
+    const r = await v.izvedi(TAP, ctx());
+    assert.ok("ok" in r && !r.ok && /spremenil/.test(r.napaka), JSON.stringify(r));
+    assert.equal(l.klici.some((k) => k.includes("input")), false);
+  });
+
+  it("okno se zamenja tik pred vnosom (drugi pogled fokusa): vnosa ni", async () => {
+    const root = await koren();
+    const l = lazno({ fokus: OSPREDJE, fokusPo: "com.android.launcher3/com.android.launcher3.Launcher", xml: XML });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    await v.predogledZa!(TAP, ctx());
+    const r = await v.izvedi(TAP, ctx());
+    assert.ok("ok" in r && !r.ok && /zamenjalo|spremenil|zavrnjen/.test(r.napaka), JSON.stringify(r));
+    assert.equal(l.klici.some((k) => k.includes("input")), false);
+  });
+
+  it("zasebna aplikacija v ospredju: vnos zavrnjen (tudi tipka)", async () => {
+    const root = await koren();
+    const l = lazno({ fokus: "com.whatsapp/com.whatsapp.Main" });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    const r = await v.izvedi({ naprava: NAPRAVA, dejanje: "tipka", tipka: "ENTER", namen: "potrdi" }, ctx());
+    assert.ok("ok" in r && !r.ok && /zavrnjen/.test(r.napaka), JSON.stringify(r));
+    assert.equal(l.klici.some((k) => k.includes("input")), false);
+  });
+
+  it("dotik na pravem zaslonu s potrjenim elementom se izvede", async () => {
+    const root = await koren();
+    const l = lazno({ fokus: OSPREDJE, xml: XML });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    await v.predogledZa!(TAP, ctx());
+    const r = await v.izvedi(TAP, ctx());
+    assert.ok("ok" in r && r.ok, JSON.stringify(r));
+    assert.equal(l.klici.some((k) => k.join(" ").endsWith("input tap 300 350")), true);
+  });
+
+  it("seznam zasebnih paketov sporocil je enak v Kotlinu (VrataDejanj.ZASEBNI_PAKETI) in na strezniku", () => {
+    const kt = readFileSync(new URL("../../../openline/android/samostojna/src/main/kotlin/si/safeer/lina/samostojna/mika/VrataDejanj.kt", import.meta.url), "utf8");
+    const blok = /val ZASEBNI_PAKETI = setOf\(([\s\S]*?)\n    \)/.exec(kt)?.[1] ?? "";
+    const kotlin = new Set([...blok.matchAll(/"([^"]+)"/g)].map((m) => m[1]!));
+    assert.ok(kotlin.size > 10, "Kotlinov seznam ni bil prebran");
+    assert.deepEqual([...kotlin].sort(), [...ZASEBNI_PAKETI_SPOROCILA].sort());
   });
 });
