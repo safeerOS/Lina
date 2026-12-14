@@ -1235,7 +1235,7 @@ export type SporociloOrodja =
   | { vloga: "asistent"; besedilo?: string; klici?: ReadonlyArray<KlicOrodja> }
   /** zaupno (naloga 44): izid je iz Lininega bralnega orodja nad delovno kopijo naloge - ne sprozi varovala po nezaupanem besedilu.
    * odlozeno (naloga 49): zacasni izid kode »caka lastnika« (klic NI izveden); varovala ga ne stejejo kot podatek. */
-  | { vloga: "orodje"; id: string; ime: string; rezultat: string | Record<string, unknown>; napaka?: boolean; zaupno?: boolean; odlozeno?: true };
+  | { vloga: "orodje"; id: string; ime: string; rezultat: string | Record<string, unknown>; napaka?: boolean; zaupno?: boolean; odlozeno?: true; brezPodatkov?: true };
 
 export type MoznostiOrodij = {
   system?: string;

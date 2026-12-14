@@ -392,7 +392,8 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
   // S7: ko je v nalogo vstopil izid orodja (prebrana datoteka, splet, naprava; isti predikat kot imaPodatke), ob zasebnem pravilu ne gre oblaku - na vseh poteh spodaj
   const naloga = nalogaId ? nalogaPrivolitve(nalogaId) : undefined;
   const callProviderZOrodji: typeof klicPonudnika = async (m, sporocila, ...ostalo) => {
-    if (!(sporocila.some((x) => { const ime = x.vloga === "orodje" && !x.odlozeno ? x.ime : x.vloga === "uporabnik" ? x.izid?.ime : undefined; return !!ime && ime !== "porocaj_vmesno" && ime !== "vprasaj_lastnika"; }) && (await zasebnoBlokiraOblak(dir, m.provider, naloga)))) return klicPonudnika(m, sporocila, ...ostalo);
+    // izid z oznako brezPodatkov (»Orodje X ne obstaja«, sestavi ga Lina ob nastanku) ni prebran podatek
+    if (!(sporocila.some((x) => { const ime = x.vloga === "orodje" && !x.odlozeno && !x.brezPodatkov ? x.ime : x.vloga === "uporabnik" ? x.izid?.ime : undefined; return !!ime && ime !== "porocaj_vmesno" && ime !== "vprasaj_lastnika"; }) && (await zasebnoBlokiraOblak(dir, m.provider, naloga)))) return klicPonudnika(m, sporocila, ...ostalo);
     const zv = await import("./zasebno-varovala.server.ts");
     // S7 »vprasaj«: naloga ima lastnika, ki ga lahko vprasamo - vprasanje s predogledom (kaj, kam) sestavi streznik, ne model
     if (naloga && (await zv.nacinZasebnega(dir)) === "vprasaj") {
@@ -685,7 +686,7 @@ export function razlogNeveljavnegaStanja(x: unknown, id: string, imaOrodje: (ime
   if (!Array.isArray(x.sporocila) || !x.sporocila.every((m) =>
     obj(m) && (m.vloga === "uporabnik" ? niz(m.besedilo) && (m.izid === undefined || (obj(m.izid) && niz(m.izid.ime) && (m.izid.zaupno === undefined || m.izid.zaupno === true) && (m.izid.napaka === undefined || m.izid.napaka === true)))
       : m.vloga === "asistent" ? (m.besedilo === undefined || niz(m.besedilo)) && (m.klici === undefined || (Array.isArray(m.klici) && m.klici.every((k) => obj(k) && niz(k.id) && niz(k.ime))))
-        : m.vloga === "orodje" && niz(m.id) && niz(m.ime) && (niz(m.rezultat) || obj(m.rezultat)) && (m.napaka === undefined || typeof m.napaka === "boolean") && (m.zaupno === undefined || m.zaupno === true) && (m.odlozeno === undefined || m.odlozeno === true)))) return "sporocila";
+        : m.vloga === "orodje" && niz(m.id) && niz(m.ime) && (niz(m.rezultat) || obj(m.rezultat)) && (m.napaka === undefined || typeof m.napaka === "boolean") && (m.zaupno === undefined || m.zaupno === true) && (m.odlozeno === undefined || m.odlozeno === true) && (m.brezPodatkov === undefined || m.brezPodatkov === true)))) return "sporocila";
   // argumenti odprtega klica so model izbral (lahko ne-objekt): zavrne jih preveriArgumente ob izvedbi (izid »Napacni argumenti«)
   if (!Array.isArray(x.odprti) || !x.odprti.every((k) => obj(k) && niz(k.id) && niz(k.ime)
     && (k.zacet === undefined || typeof k.zacet === "boolean"))) return "odprti";
@@ -1172,7 +1173,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   };
 
   /** Izid klica gre v zgodovino kot podatek; vbrizg okuzi nalogo. */
-  const dodajIzid = async (s: StanjeNaloge, k: KlicOrodja, izid: { ok: boolean; besedilo: string; odLastnika?: boolean; zaupno?: boolean }, pozno = false) => {
+  const dodajIzid = async (s: StanjeNaloge, k: KlicOrodja, izid: { ok: boolean; besedilo: string; odLastnika?: boolean; zaupno?: boolean; brezPodatkov?: true }, pozno = false) => {
     // besedilo lastnika (odgovor na vprasanje) ni nezaupan podatek: brez ovojnice in brez zaznave (lastnik ne okuzi svoje naloge)
     const ovito = izid.odLastnika ? { besedilo: izid.besedilo, vbrizg: [] as string[] } : ovijPodatek(k.ime, izid.besedilo, zakrijZnaneSkrivnosti);
     if (ovito.vbrizg.length && !s.okuzeno) {
@@ -1185,7 +1186,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // naloga 49: klic k.id ima ze (zacasni) izid; pravi izid odlozenega klica pride kot novo sporocilo z oznako izida (varovala ga stejejo)
       s.sporocila.push({ vloga: "uporabnik", besedilo: `Izid ODLOZENEGA koraka ${k.ime} (klic ${k.id}), ki ga je zdaj ${izid.ok ? "izvedla koda po lastnikovi potrditvi" : "koda zakljucila brez izvedbe"}:\n${ovito.besedilo}`, izid: { ime: k.ime, id: k.id, ...(zaupno ? { zaupno: true as const } : {}), ...(izid.ok ? {} : { napaka: true as const }) } });
     } else {
-      s.sporocila.push({ vloga: "orodje", id: k.id, ime: k.ime, rezultat: ovito.besedilo, ...(izid.ok ? {} : { napaka: true }), ...(zaupno ? { zaupno: true } : {}) });
+      s.sporocila.push({ vloga: "orodje", id: k.id, ime: k.ime, rezultat: ovito.besedilo, ...(izid.ok ? {} : { napaka: true }), ...(zaupno ? { zaupno: true } : {}), ...(izid.brezPodatkov ? { brezPodatkov: true as const } : {}) });
     }
     // pregled V1: samo imena iz registra (ime neznanega orodja izbere model in bi sicer slo v trajno izkusnjo)
     if (register.has(k.ime)) (izid.ok ? s.delovalo : s.ni).push(k.ime);
@@ -1421,7 +1422,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       const k = s.odprti[0]!;
       const orodje = register.get(k.ime);
       if (!orodje) {
-        await dodajIzid(s, k, { ok: false, besedilo: `Orodje ${k.ime.slice(0, 64)} ne obstaja. Dovoljena orodja: ${[...register.keys()].join(", ")}.` });
+        await dodajIzid(s, k, { ok: false, besedilo: `Orodje ${k.ime.slice(0, 64)} ne obstaja. Dovoljena orodja: ${[...register.keys()].join(", ")}.`, brezPodatkov: true });
         continue;
       }
       const napaka = preveriArgumente(orodje.definicija.parametri, k.argumenti);

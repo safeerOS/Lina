@@ -2189,7 +2189,6 @@ export function NastavitveVsebina({
               <SamodejniZagonStikalo razred={IZBIRA} />
               <CiscenjeZvokaStikalo razred={IZBIRA} />
               <SpominPogovorovStikalo razred={IZBIRA} />
-              <IzbiraMozganovStikalo razred={IZBIRA} />
               <SamoucenjeStikalo razred={IZBIRA} />
               <UcenjeLHStikalo razred={IZBIRA} />
               <MotivacijaStikalo razred={IZBIRA} />
@@ -2774,6 +2773,7 @@ export function NastavitveVsebina({
           <div className="grid gap-6">
             <Settings brain={mind} busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
             <ModelAsistentke brain={mind} busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
+            <IzbiraMozganovStikalo razred={IZBIRA} />
             <KljuciNaprav busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />
             <SvetovalecIzbira />
             <LokalniMozgani busy={busy} onBrain={onBrain} onError={onError} onBusy={onBusy} />

@@ -923,6 +923,11 @@ describe("S7 »vprasaj« v orkestratorju (lastnik 14. 12. 2026): naloga pocaka n
   it("ukaz dovoli-zasebno iz seje lastnika (prava pot vmesnika) nalogo nadaljuje", async () => {
     const { ukazOrkestratorja, orkestrator } = await import("./orkestrator.server.ts");
     const { dir, token } = await pripraviOrk({ vprasajZasebno: true });
+    // privzeti orkestrator nima orodja »beri«: pravo bralno orodje (izid neobstojecega orodja ne vprasa)
+    let klic = 0;
+    odziv = (z) => z.gostitelj !== "openrouter.ai" ? ok(z.gostitelj) : klic++ === 0
+      ? Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "seznam_mape", arguments: JSON.stringify({ pot: "." }) } }] }, finish_reason: "tool_calls" }] })
+      : Response.json({ choices: [{ message: { content: "Koncano z dokazom." }, finish_reason: "stop" }] });
     const o = orkestrator(dir);
     const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
     const s = await o.teci(n.id);
@@ -931,6 +936,35 @@ describe("S7 »vprasaj« v orkestratorju (lastnik 14. 12. 2026): naloga pocaka n
     assert.ok(st.naloge.some((x) => x.id === n.id && x.cakanje?.zasebno !== true));
     const konec = await o.teci(n.id);
     assert.ok(zahtevki.length >= 2 && zahtevki.every((z) => z.gostitelj === "openrouter.ai"), `${konec.faza} ${JSON.stringify(zahtevki.map((z) => z.gostitelj))}`);
+  });
+
+  it("izid neobstojecega orodja ni prebran podatek (ne vprasa); naslednje pravo branje vprasa", async () => {
+    const { dir } = await pripraviOrk({ vprasajZasebno: true });
+    let klic = 0;
+    const klicOrodja = (ime: string) => Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: `c${klic}`, type: "function", function: { name: ime, arguments: "{}" } }] }, finish_reason: "tool_calls" }] });
+    odziv = (z) => z.gostitelj !== "openrouter.ai" ? ok(z.gostitelj) : ++klic === 1 ? klicOrodja("neobstojece_orodje") : klic === 2 ? klicOrodja("beri")
+      : Response.json({ choices: [{ message: { content: "Koncano z dokazom." }, finish_reason: "stop" }] });
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.equal(zahtevki.length, 2, "drugi klic (po izidu neobstojecega orodja) gre brez vprasanja");
+    assert.equal(s.cakanje?.zasebno, true, "po pravem branju vprasa");
+    const { razlogNeveljavnegaStanja } = await import("./orkestrator.server.ts");
+    const kopija = JSON.parse(JSON.stringify(s));
+    assert.ok(kopija.sporocila.some((m: { brezPodatkov?: true }) => m.brezPodatkov === true), "oznaka nastane ob izidu neobstojecega orodja");
+    assert.equal(razlogNeveljavnegaStanja(kopija, n.id, () => true), null);
+    const pokvarjena = { ...kopija, sporocila: kopija.sporocila.map((m: { brezPodatkov?: unknown }) => m.brezPodatkov ? { ...m, brezPodatkov: "da" } : m) };
+    assert.equal(razlogNeveljavnegaStanja(pokvarjena, n.id, () => true), "sporocila");
+  });
+
+  it("stikalo zasebnosti (izbira mozganov) je v podoknu Mozgani, ne v Prevzemu", async () => {
+    const { readFileSync } = await import("node:fs");
+    const desk = readFileSync(new URL("../../components/lina-desk.tsx", import.meta.url), "utf8");
+    const zacetek = desk.indexOf('"nast-mozgani": (');
+    assert.ok(zacetek > 0);
+    const mozgani = desk.slice(zacetek, desk.indexOf('"nast-shranjevanje"', zacetek));
+    assert.match(mozgani, /<IzbiraMozganovStikalo/);
+    assert.equal(desk.match(/<IzbiraMozganovStikalo/g)?.length, 1);
   });
 
   it("pravilo vklopljeno: naloga se ustavi brez vprasanja (pravila se ne da obiti)", async () => {
@@ -955,6 +989,13 @@ describe("S7 »vprasaj« v orkestratorju (lastnik 14. 12. 2026): naloga pocaka n
     assert.equal(s.faza, "caka-lastnika", "predpogoj: model je res vprasal");
     assert.notEqual(s.cakanje?.zasebno, true);
     await assert.rejects(o.dovoliZasebno(n.id));
+    // lastnikov odgovor ni prebran podatek: naslednji klic gre brez prosnje za privolitev
+    odziv = (z) => z.gostitelj !== "openrouter.ai" ? ok(z.gostitelj) : Response.json({ choices: [{ message: { content: "Koncano z dokazom." }, finish_reason: "stop" }] });
+    const pred = zahtevki.length;
+    await o.odgovorLastnika(n.id, "Ne, ostani lokalno.");
+    const po = await o.teci(n.id);
+    assert.equal(zahtevki.length, pred + 1, `${po.faza} ${po.odgovor ?? ""}`);
+    assert.notEqual(po.cakanje?.zasebno, true);
     const { readFileSync } = await import("node:fs");
     for (const f of ["orkestrator-kartica.tsx", "seje.tsx"]) {
       const ui = readFileSync(new URL(`../../components/lina2/${f}`, import.meta.url), "utf8");
