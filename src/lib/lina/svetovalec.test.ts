@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { setupOwner } from "./auth.server.ts";
-import { izberiSvetovalce, preizkusiSvetovalcaLastnik, stanjeSvetovalca, vprasajSvetovalca, type Zagon } from "./svetovalec.server.ts";
+import { izberiSvetovalce, NAJVEC_STEVCEV_NALOG, NAJVEC_VPRASANJ_NA_NALOGO, preizkusiSvetovalcaLastnik, stejVprasanje, stanjeSvetovalca, vprasajSvetovalca, type Zagon } from "./svetovalec.server.ts";
 
 test("svetovalec: brez zastavice ga ni; z njo dobi samo vprašanje v prazni mapi, brez ključev, in zapiše se", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "lina-sv-"));
@@ -113,4 +113,19 @@ test("B14: dnevnik svetovanj se ob preseženi meji zavrti v .1", async () => {
     await rm(dir, { recursive: true, force: true });
     await rm(bin, { recursive: true, force: true });
   }
+});
+
+test("B14: stevec vprasanj svetovalca je omejen po nalogi in ne raste brez meje", () => {
+  const st = new Map<string, number>();
+  for (let i = 0; i < NAJVEC_VPRASANJ_NA_NALOGO; i++) assert.equal(stejVprasanje(st, "a"), true);
+  assert.equal(stejVprasanje(st, "a"), false, "meja na nalogo");
+  for (let i = 0; i < 1000; i++) stejVprasanje(st, `n${i}`);
+  assert.ok(st.size <= NAJVEC_STEVCEV_NALOG, `zemljevid raste: ${st.size}`);
+  assert.equal(st.has("n999"), true, "najnovejsa naloga ostane");
+  // aktivna naloga, ki znova vprasa, se premakne na konec in ne izpade pred neaktivnimi
+  const st2 = new Map<string, number>([["stara", 1]]);
+  for (let i = 0; i < NAJVEC_STEVCEV_NALOG - 1; i++) stejVprasanje(st2, `m${i}`);
+  stejVprasanje(st2, "stara");
+  stejVprasanje(st2, "nova");
+  assert.equal(st2.get("stara"), 2);
 });

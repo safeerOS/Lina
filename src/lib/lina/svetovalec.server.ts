@@ -155,6 +155,17 @@ export async function vprasajSvetovalca(vprasanje: string, dir?: string, zagon: 
 export const NAVODILO_SVETOVALCA =
   "\n\nSVETOVALEC: pri zahtevni nalogi (programiranje, več korakov, nejasen načrt) ali ko se ti zatakne, SAM vprašaj vprasaj_svetovalca za usmeritev, najbolje na začetku, preden bereš datoteke; lastnika za to ne sprašuj. Preproste naloge opravi sam.";
 
+/** B14: stevec vprasanj po nalogi; zemljevid ne raste brez meje (najstarejsa naloga izpade; hkrati tece najvec 50 nalog). */
+export const NAJVEC_STEVCEV_NALOG = 200;
+export function stejVprasanje(stevec: Map<string, number>, nalogaId: string): boolean {
+  const n = (stevec.get(nalogaId) ?? 0) + 1;
+  if (n > NAJVEC_VPRASANJ_NA_NALOGO) return false;
+  stevec.delete(nalogaId);
+  stevec.set(nalogaId, n);
+  while (stevec.size > NAJVEC_STEVCEV_NALOG) stevec.delete(stevec.keys().next().value!);
+  return true;
+}
+
 export const orodjeSvetovalca = (root: string): OrodjeOrkestratorja => {
   const stevec = new Map<string, number>();
   return {
@@ -169,9 +180,7 @@ export const orodjeSvetovalca = (root: string): OrodjeOrkestratorja => {
       parametri: { type: "object", properties: { vprasanje: { type: "string" } }, required: ["vprasanje"] },
     },
     izvedi: async (a, k) => {
-      const n = (stevec.get(k.nalogaId) ?? 0) + 1;
-      if (n > NAJVEC_VPRASANJ_NA_NALOGO) return { ok: false, napaka: `Svetovalec je za to nalogo dobil že ${NAJVEC_VPRASANJ_NA_NALOGO} vprašanj; nadaljuj sam.` };
-      stevec.set(k.nalogaId, n);
+      if (!stejVprasanje(stevec, k.nalogaId)) return { ok: false, napaka: `Svetovalec je za to nalogo dobil že ${NAJVEC_VPRASANJ_NA_NALOGO} vprašanj; nadaljuj sam.` };
       const vprasanje = String(a.vprasanje ?? "");
       k.obvesti?.(`Vprašam svetovalca: ${vprasanje.replace(/\s+/g, " ").slice(0, 400)}`);
       const r = await vprasajSvetovalca(vprasanje, root);
