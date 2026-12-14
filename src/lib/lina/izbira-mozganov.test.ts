@@ -966,6 +966,26 @@ describe("S7 »vprasaj« v orkestratorju (lastnik 14. 12. 2026): naloga pocaka n
     for (const h of po) assert.ok(vpr.toLowerCase().includes((IME[h] ?? h).toLowerCase()), `vprasanje: ${vpr} | po privolitvi: ${JSON.stringify(po)}`);
   });
 
+  it("cakanje iz starejse razlicice (brez ponudnika v argumentih): privolitev zavrnjena, naloga se ne nadaljuje", async () => {
+    const { podpisStanja } = await import("./orkestrator.server.ts");
+    const { readFile, writeFile: pisi } = await import("node:fs/promises");
+    const { dir } = await pripraviOrk({ vprasajZasebno: true });
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.equal(s.cakanje?.zasebno, true);
+    const pot = path.join(dir, "orkestrator", `${n.id}.json`);
+    const st = JSON.parse(await readFile(pot, "utf8"));
+    const brezPonudnika = (k: { id: string; argumenti?: Record<string, unknown> }) => k.id === st.cakanje.klicId ? { ...k, argumenti: { vprasanje: k.argumenti?.vprasanje } } : k;
+    st.odprti = st.odprti.map(brezPonudnika);
+    st.podpis = await podpisStanja(dir, st);
+    await pisi(pot, JSON.stringify(st));
+    const o2 = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    assert.equal((await o2.preberi(n.id))?.nepreverjeno, undefined, "predpogoj: stanje je veljavno podpisano");
+    await assert.rejects(o2.dovoliZasebno(n.id));
+    assert.equal(zahtevki.length, 1);
+  });
+
   it("Ustavi med cakanjem na privolitev: naloga ustavljena, stanje veljavno, privolitve ni vec mogoce dati", async () => {
     const { razlogNeveljavnegaStanja } = await import("./orkestrator.server.ts");
     const { dir } = await pripraviOrk({ vprasajZasebno: true });
