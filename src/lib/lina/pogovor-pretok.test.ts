@@ -170,12 +170,17 @@ describe("pogovor s pretakanjem (Gemini, lazen tok)", () => {
         if (!jeTok(_u)) return hitriOdgovor();
         return lazenTok(Array.from({ length: 30 }, () => "Lina razlaga dolgo in dolgo zdaj. "), "zastoj", { zacel }, init?.signal);
       }) as Obravnava;
+      const { pocistiPorabo, posnetekPorabe } = await import("./poraba-modelov.ts");
+      pocistiPorabo();
       const delo = asistentPogovor("Povej dolgo zgodbo", token, dir);
       await zacetek;
       for (let i = 0; i < 60 && !osnutekOdgovora(dir); i += 1) await tikni();
       assert.ok(osnutekOdgovora(dir).length > 0, "osnutek je viden pred prekinitvijo");
       await ustaviPogovor(token, dir);
       const izid = await delo;
+      // ponudnik zaracuna vhod in prejeti del: prekinjen klic se steje kot ocena (4 znaki = 1 zeton)
+      const prekinjen = posnetekPorabe().poModelu.find((z) => z.provider === "gemini" && z.nacin === "pogovor");
+      assert.ok(prekinjen && prekinjen.izhod > 0 && prekinjen.vhod > 0, `prekinjen klic ni v porabi: ${JSON.stringify(posnetekPorabe().poModelu)}`);
       assert.equal(osnutekOdgovora(dir), "");
       assert.match(izid.zgodovina.at(-1)!.besedilo, /Ustavljeno|Stopped/);
       const zadnje = izid.zgodovina.at(-1)!.besedilo;

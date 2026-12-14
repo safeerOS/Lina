@@ -845,7 +845,14 @@ export async function callProvider(input: ProviderCall): Promise<RezultatPonudni
     // M8: vklopljen prehod z naslovom, ki ni vec dovoljen (http v domace omrezje) - brez prehoda, a uporabnik izve zakaj.
     opozorilo = "Naslov prehoda ni dovoljen (http samo za ta računalnik, sicer https). Uporabljen je izbrani ponudnik.";
   }
-  const izidPonudnika = await callProviderNeposredno(filtriranVhod);
+  let prejeto = 0;
+  const naDelec = filtriranVhod.naDelec;
+  const izidPonudnika = await callProviderNeposredno(naDelec ? { ...filtriranVhod, naDelec: (d: string) => { prejeto += d.length; naDelec(d); } } : filtriranVhod);
+  // prekinitev lastnika med tokom: ponudnik zaracuna vhod in prejeti del - steje se kot ocena (4 znaki = 1 zeton), ker usage ni prisel
+  if (!izidPonudnika.ok && naDelec && filtriranVhod.signal?.aborted && prejeto > 0) {
+    const vhodZnakov = filtriranVhod.text.length + (filtriranVhod.system?.length ?? 0);
+    zabeleziKlic(filtriranVhod.provider, modelKlica, { vhod: Math.ceil(vhodZnakov / 4), izhod: Math.ceil(prejeto / 4), predpomnjeni: 0, zapisPredpomnilnika: 0 }, "pogovor", () => vhodZnakov + prejeto);
+  }
   if (!izidPonudnika.ok) return izidPonudnika;
   const obnovljeno = obnovi(izidPonudnika.text);
   const povratek = izidPonudnika.povratek ? { povratek: izidPonudnika.povratek } : {};
