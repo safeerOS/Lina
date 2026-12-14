@@ -1,0 +1,93 @@
+/**
+ * S7 (a), lastnik 14. 12. 2026: zasebno pravilo velja tudi za zive klice tajnice. Ob vklopljenem pravilu besedilo klica ne gre v
+ * oblak (parafraza in razumevanje prek klicKlica, stavek narocila, govor xAI); izjema je samo izrecna nastavitev klicTajniceVOblak.
+ * Lazen fetch, izmisljeni kljuci, brez omrezja. Komentarji so brez sumnikov.
+ */
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { setupOwner } from "./auth.server.ts";
+import { NASTAVITVE_IZBIRE } from "./izbira-mozganov.server.ts";
+import { saveBrain } from "./keys.server.ts";
+import { speakAudio } from "./llm.server.ts";
+import { pocistiStavkeNarocila } from "./narocilo-stavek.ts";
+import { pocistiZavrnjeneStavke, pripraviStavekNarocila } from "./narocilo-stavek.server.ts";
+import { nastaviOgrevanjeZaPreizkus } from "./ogrevanje-klica.server.ts";
+import { nastaviToplePovezave } from "./povezave.server.ts";
+import { klicKlica } from "./preklop-ponudnikov.server.ts";
+import type { CallSession } from "./types.ts";
+
+const praviFetch = globalThis.fetch;
+let zahtevki: string[] = [];
+let mape: string[] = [];
+const okolje = { xai: process.env.XAI_API_KEY, data: process.env.LINA_DATA };
+
+beforeEach(() => {
+  nastaviToplePovezave(false);
+  nastaviOgrevanjeZaPreizkus(async () => {});
+  zahtevki = [];
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    const u = new URL(String(url instanceof Request ? url.url : url));
+    zahtevki.push(u.hostname);
+    if (u.hostname === "api.x.ai") return new Response(new Uint8Array(64), { headers: { "content-type": "audio/mpeg" } });
+    return Response.json({ candidates: [{ content: { parts: [{ text: "Naročate dve mizi iz materiala hrast." }] }, finishReason: "STOP" }] });
+  }) as typeof fetch;
+});
+afterEach(async () => {
+  globalThis.fetch = praviFetch;
+  nastaviOgrevanjeZaPreizkus(null);
+  pocistiStavkeNarocila();
+  pocistiZavrnjeneStavke();
+  for (const [k, v] of [["XAI_API_KEY", okolje.xai], ["LINA_DATA", okolje.data]] as const) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  for (const m of mape) await rm(m, { recursive: true, force: true });
+  mape = [];
+});
+
+async function pripravi(nastavitve: Record<string, unknown>): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), "lina-s7-klici-"));
+  mape.push(dir);
+  process.env.LINA_DATA = dir;
+  const token = await setupOwner("geslo-test-1234", dir);
+  await saveBrain({ provider: "gemini", model: "gemini-3-flash", key: "AIzaIzmisljenKljucGemini0714" }, token, dir);
+  await writeFile(path.join(dir, NASTAVITVE_IZBIRE), JSON.stringify({ samodejno: true, prvi: {}, ...nastavitve }));
+  zahtevki = [];
+  return dir;
+}
+
+const klicMize = { order: { customerName: "ni podatka", phone: "", productName: null, materialName: null, requestedProduct: "miza", requestedMaterial: "hrast", quantity: 2, notes: "", deadline: "petka" }, stik: { ime: "Ana Primer" } } as unknown as CallSession;
+
+describe("S7 (a): zivi klici tajnice ob zasebnem pravilu", () => {
+  it("klicKlica (parafraza, razumevanje): 0 zahtevkov v oblak, posten razlog", async () => {
+    const dir = await pripravi({ zasebnoLokalno: true });
+    const r = await klicKlica(dir, { text: "Klicatelj Ana Primer naroca dve mizi.", system: "s", maxTokens: 60 });
+    assert.equal(r.ok, false);
+    assert.match(r.ok ? "" : r.sporocilo, /Zasebno pravilo/);
+    assert.deepEqual(zahtevki, []);
+  });
+  it("stavek narocila: model se ne poklice, ostane oblika iz kode", async () => {
+    const dir = await pripravi({ zasebnoLokalno: true });
+    const izid = await pripraviStavekNarocila(klicMize, dir);
+    assert.notEqual(izid, "uporabljen");
+    assert.deepEqual(zahtevki, []);
+  });
+  it("govor xAI: besedilo ne gre v oblak (ostane lokalni glas)", async () => {
+    const dir = await pripravi({ zasebnoLokalno: true });
+    process.env.XAI_API_KEY = "xai-izmisljen-kljuc-0714";
+    assert.equal(await speakAudio("Naročate dve mizi.", dir), null);
+    assert.deepEqual(zahtevki, []);
+  });
+  it("brez pravila in z izrecno izjemo klicTajniceVOblak gre klic kot doslej", async () => {
+    for (const n of [{}, { zasebnoLokalno: true, klicTajniceVOblak: true }]) {
+      const dir = await pripravi(n);
+      process.env.XAI_API_KEY = "xai-izmisljen-kljuc-0714";
+      assert.equal((await klicKlica(dir, { text: "x", system: "s", maxTokens: 60 })).ok, true, JSON.stringify(n));
+      assert.notEqual(await speakAudio("Naročate dve mizi.", dir), null, JSON.stringify(n));
+      assert.deepEqual(zahtevki, ["generativelanguage.googleapis.com", "api.x.ai"], JSON.stringify(n));
+    }
+  });
+});

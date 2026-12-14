@@ -85,6 +85,7 @@ export async function speakAudio(text: string, dir?: string): Promise<{ audioBas
   const brain = await activeBrain(dir);
   const key = brain?.provider === "grok" ? brain.key : process.env.XAI_API_KEY;
   if (!key) return null;
+  if (await (await import("./izbira-mozganov.server.ts")).zasebnoBlokiraKlic(dir, "grok")) return null;
   try {
     const response = await httpsFetch("https://api.x.ai/v1/tts", {
       method: "POST",

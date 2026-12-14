@@ -74,7 +74,12 @@ export type IzidPreklopa = RezultatPonudnika & { mozgani?: Mozgani; preklop?: bo
 
 /** Klic modela za tajnico po verigi. Vhod brez ponudnika in kljuca (te da veriga). */
 export async function klicKlica(dir: string | undefined, vhod: Omit<ProviderCall, "provider" | "model" | "key" | "project" | "location" | "naslov">): Promise<IzidPreklopa> {
-  const v = await verigaKlica(dir);
+  const { zasebnoBlokiraKlic } = await import("./izbira-mozganov.server.ts");
+  const vsi = await verigaKlica(dir);
+  const v: typeof vsi = [];
+  for (const m of vsi) if (!(await zasebnoBlokiraKlic(dir, m.provider))) v.push(m);
+  // S7 (a): ob zasebnem pravilu besedilo klica ne gre v oblak; klicatelji imajo pot kode (parafraza = dejstvo, razumevanje = pravilo kode)
+  if (vsi.length && !v.length) return { ok: false, sporocilo: "Zasebno pravilo je vklopljeno: besedila klica ne pošiljam v oblak." };
   return klicPoVerigiZBesedilom(v, (m) => callProvider({ ...m, ...vhod } as ProviderCall), "klic");
 }
 

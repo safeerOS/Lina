@@ -87,6 +87,8 @@ export function sonioxZaKoren(
       try {
         const pravila = await loadPravila(root);
         if (pravila.sonioxVklop !== true) return null;
+        // S7 (a): ob zasebnem pravilu govor klicatelja ne gre v Soniox (izjema samo klicTajniceVOblak)
+        if (await (await import("../izbira-mozganov.server.ts")).zasebnoBlokiraKlic(root, "soniox")) return null;
         // NALOGA-77: »Samo moje naprave« - govor klicatelja ne gre v Soniox
         if (await (await import("../moje-naprave.server.ts")).samoMojeNaprave(root)) return null;
         const kljuc = await preberiSonioxKljuc(root);
