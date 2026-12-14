@@ -141,9 +141,10 @@ describe("G4: zivi naloga v isti mapi", () => {
   it("popravek drugega projekta v isti mapi se ne zazene, projekt se povrne (narejen, brez popravka)", async () => {
     await zMapama(async (podatki, delo) => {
       const id = await narejen(podatki, delo);
-      const { zazeniProjekt } = await import("./projekt.server.ts");
+      const { pripniNalogo } = await import("./projekt.server.ts");
       const b = await odpriProjekt(podatki, "Naredi b.txt", { delovnaMapa: delo, potrdiTakoj: true });
-      await zazeniProjekt(podatki, b.id);
+      // B ostane ziva: naloga je pripeta, a ne tece (prej zazeniProjekt + teci v ozadju: B se je v CI koncala pred ukazom, 14. 12. 2026)
+      await pripniNalogo(podatki, b.id, (cilj, pid) => orkestrator(podatki).nova({ cilj, tip: "programiranje", enojnaPotrditev: true, projekt: pid }));
       const ziva = (await orkestrator(podatki).seznam()).find((n) => n.projekt === b.id);
       try {
         assert.ok(ziva && !["koncano", "napaka", "ustavljeno"].includes(ziva.faza), `predpogoj: B tece (${ziva?.faza})`);
