@@ -194,6 +194,16 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
     return null;
   };
 
+  /** 0.2.44 S4: zaklenjen zaslon (logind LockedHint): dejanje v oknu bi zadelo zaklenjen zaslon ali geslo; neberljivo = ni zaklenjen (ne blokira). */
+  const zaslonZaklenjen = async (): Promise<boolean> => {
+    const lc = program("loginctl");
+    if (!lc || windows()) return false;
+    const sej = /^[A-Za-z0-9]{1,16}$/.test(okolje().XDG_SESSION_ID ?? "") ? okolje().XDG_SESSION_ID! : "auto";
+    const izid = await izvedi(lc, ["show-session", sej, "-p", "LockedHint", "--value"], { timeout: 3000, env: ozkoOkolje() }).then((r) => besedilo(r.stdout).trim()).catch(() => "");
+    return izid === "yes";
+  };
+  const ZAKLENJEN = "Zaslon računalnika je zaklenjen (ohranjevalnik ali zaklep): dejanja v oknu ni bilo. Odklenite računalnik in poskusite znova.";
+
   const xdotool = async (args: string[]): Promise<string | null> => {
     const xd = program("xdotool");
     if (!xd) return null;
@@ -479,6 +489,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
         if (off) return off;
         const r = okoljeRazlog();
         if (r) return napaka(r);
+        if (await zaslonZaklenjen()) return napaka(ZAKLENJEN);
         const v = await vezava(k.nalogaId);
         if (typeof v === "string") return napaka(v);
         if (!v.bus || !v.okno) return napaka("Aplikacija nima drevesa dostopnosti: uporabi klik_v_oknu_racunalnika (z »Dovoli enkrat«).");
@@ -539,6 +550,7 @@ export function orodjaUpravljanja(dir?: string, odv: OdvisnostiUpravljanja = {})
         if (off) return off;
         const r = okoljeRazlog();
         if (r) return napaka(r);
+        if (await zaslonZaklenjen()) return napaka(ZAKLENJEN);
         const v0 = await vezava(k.nalogaId);
         if (typeof v0 === "string") return napaka(v0);
         // lastnik potrdi samo tocko: pri oknu z drevesom bi element razresila sele izvedba, zato tam samo element_na_tocki + dejanje

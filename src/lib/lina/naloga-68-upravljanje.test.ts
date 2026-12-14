@@ -54,6 +54,8 @@ type Lazno = {
   uporabnikPremakne?: boolean;
   okolje?: NodeJS.ProcessEnv;
   windows?: boolean;
+  /** 0.2.44 S4: loginctl LockedHint */
+  zaklenjen?: boolean;
 };
 
 const PRIVZETO_OKNO: Okno = { xid: "4194311", razred: "Gedit", naslov: "zapiski.txt - Urejevalnik", pid: 4242 };
@@ -73,6 +75,7 @@ function lazno(l: Partial<Lazno> = {}) {
     vsiKlici.push([ime, ...args]);
     const ok = (s: string) => ({ stdout: Buffer.from(s), stderr: Buffer.alloc(0) });
     const okno = (id: string | undefined) => (o.okna ?? [o.okno]).find((w) => w.xid === id) ?? (id === o.okno.xid ? o.okno : undefined);
+    if (ime === "loginctl") return ok(o.zaklenjen ? "yes\n" : "no\n");
     if (ime === "xdotool") {
       if (o.zakasnitev) await new Promise((r) => setTimeout(r, 2));
       const [u] = args;
@@ -512,5 +515,18 @@ describe("naloga 68: upravljanje dovoljenega okna", () => {
     assert.doesNotMatch(brezKomentarjev, /ydotool|wtype/);
     const py = await readFile(new URL("../../../scripts/lina-atspi.py", import.meta.url), "utf8");
     assert.doesNotMatch(py, /xdotool|register_event_listener|EventListener/, "pomocnik ne tipka in ne poslusa dogodkov");
+  });
+
+  it("S4 0.2.44: zaklenjen zaslon pred dejanjem v oknu: jasen razlog, brez klika in brez klica pomocnika", async () => {
+    const root = await koren();
+    const l = lazno({ zaklenjen: true });
+    const t = await dovoljeno(l, root);
+    const pomocniki = l.pomocnikKlici.filter((x) => x.ukaz === "dejanje").length;
+    const r1 = await orodje(t, "dejanje_v_oknu_racunalnika").izvedi({ id: "7", vloga: "push button", ime: "Shrani", dejanje: "klik", namen: "shrani" }, k(true));
+    assert.match(tekst(r1), /zaklenjen/i);
+    const r2 = await orodje(t, "klik_v_oknu_racunalnika").izvedi({ x: 10, y: 10, namen: "klik" }, k(true));
+    assert.match(tekst(r2), /zaklenjen/i);
+    assert.equal(l.pomocnikKlici.filter((x) => x.ukaz === "dejanje").length, pomocniki);
+    assert.equal(l.klici.some((c) => c[0] === "xdotool" && (c[1] === "click" || c[1] === "mousemove")), false);
   });
 });

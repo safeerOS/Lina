@@ -772,7 +772,7 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           ukaz = brezGradla[0]!;
         }
 
-        const { ovojPreizkusa, ovojPeskovnikaZaMapo, najdiNaPoti } = await import("./claude-naloge.server.ts");
+        const { ovojPreizkusa, ovojPeskovnikaZaMapo, najdiNaPoti, razlogBrezOvojaPreizkusa, izidPoNapakiPreizkusa } = await import("./claude-naloge.server.ts");
         const { execFile } = await import("node:child_process");
         const { promisify } = await import("node:util");
         const execFileAsync = promisify(execFile);
@@ -786,6 +786,9 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
         // naloga 38: brez peskovnika se preizkusi NE pozenejo (skripta test iz package.json je koda projekta, lahko tuja)
         // naloga 83: na Windows peskovnika ni in tudi agenta s peskovnikom ni - besedilo ne napoti na pot, ki je tam ni
         if (!ovoj && jeWindows(odv.platforma)) return napaka(PRESKUSI_NI_NA_WINDOWS);
+        if (!ovoj && (await razlogBrezOvojaPreizkusa(root, { platforma: odv.platforma }, p.pot)) === "ni-delovne-kopije") {
+          return napaka("Preizkusi tecejo samo v delovni kopiji (nova programerska naloga naredi delovno kopijo), ne v tej mapi. Preizkusi tam; v tej mapi preveri z branjem datotek in povej, da preizkusi niso tekli.");
+        }
         if (!ovoj) return napaka("Peskovnik (bwrap) za to mapo ni na voljo: preizkusi se ne pozenejo. Nalogo preveri z branjem datotek in v odgovoru povej, da preizkusi niso tekli. Drugega agenta uporabi samo, ce ga je lastnik sam narocil, in ga zaradi tega ne sprasuj.");
         const deliUkaza = ukaz.split(/\s+/);
         // naloga 75: npm/pytest je lahko izven sistemske poti (nvm, ~/.local, node-bin testnega PC) - program razresi streznik (sistemske
@@ -822,8 +825,13 @@ export function orodjaLine(dir?: string, odv: OdvisnostiOrodij = {}): OrodjeOrke
           return { ok: true, rezultat: `Preizkusi uspesno opravljeni (koda 0, ukaz: ${ukaz}):\n${zakrijZnaneSkrivnosti(izpis)}` };
         } catch (e: unknown) {
           if (kont?.signal?.aborted) return napaka("Preizkusi so bili prekinjeni (izid se ne zapise).");
-          const nap = e as { code?: number; stdout?: string; stderr?: string; message?: string };
-          const koda = typeof nap.code === "number" ? nap.code : 1;
+          const nap = e as { code?: number; stdout?: string; stderr?: string; message?: string; killed?: boolean; signal?: string | null };
+          const iz = izidPoNapakiPreizkusa(nap, 120);
+          if (iz.prekinjeno) {
+            await zapisiIzid(1, ukaz);
+            return { ok: true, rezultat: `${iz.opis} (ukaz: ${ukaz})` };
+          }
+          const koda = iz.koda;
           const izpis = ((nap.stdout ?? "") + "\n" + (nap.stderr ?? nap.message ?? "")).slice(0, 4000);
           await zapisiIzid(koda === 0 ? 1 : koda, ukaz);
           return { ok: true, rezultat: `Preizkusi niso uspeli (koda ${koda}, ukaz: ${ukaz}):\n${zakrijZnaneSkrivnosti(izpis)}` };
