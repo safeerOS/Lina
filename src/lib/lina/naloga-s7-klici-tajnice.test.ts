@@ -85,8 +85,8 @@ describe("S7 (a): zivi klici tajnice ob zasebnem pravilu", () => {
     assert.equal(await speakAudio("Naročate dve mizi.", dir), null);
     assert.deepEqual(zahtevki, []);
   });
-  it("brez pravila in z izrecno izjemo klicTajniceVOblak gre klic kot doslej", async () => {
-    for (const n of [{}, { zasebnoLokalno: true, klicTajniceVOblak: true }]) {
+  it("brez pravila, z izrecno izjemo klicTajniceVOblak in v nacinu »vprasaj« (klicev ne zadeva) gre klic kot doslej", async () => {
+    for (const n of [{}, { zasebnoLokalno: true, klicTajniceVOblak: true }, { vprasajZasebno: true }]) {
       const dir = await pripravi(n);
       process.env.XAI_API_KEY = "xai-izmisljen-kljuc-0714";
       assert.equal((await klicKlica(dir, { text: "x", system: "s", maxTokens: 60 })).ok, true, JSON.stringify(n));
@@ -112,6 +112,7 @@ describe("S7 (a): klicni motor (Vertex Live, glas Vertex) ob zasebnem pravilu", 
     assert.equal(await glasNaVoljo((await zVertex({ zasebnoLokalno: true })).dir), false);
     assert.equal(await glasNaVoljo((await zVertex({})).dir), true);
     assert.equal(await glasNaVoljo((await zVertex({ zasebnoLokalno: true, klicTajniceVOblak: true })).dir), true);
+    assert.equal(await glasNaVoljo((await zVertex({ vprasajZasebno: true })).dir), true, "»vprasaj« klicev ne zadeva");
     // branje zvezka ni klic: izjema za klice ga ne odpre
     assert.equal(typeof (await sintezaZaBranje((await zVertex({ zasebnoLokalno: true, klicTajniceVOblak: true })).dir)), "string");
   });

@@ -952,7 +952,7 @@ async function brezZasebnegaVOblak(root: string, kaj: string, besedilo: string, 
   const kam = k ? `${IME_PONUDNIKA[k.provider] ?? k.provider} ${k.model}` : "ponudnik v oblaku";
   return {
     ok: false,
-    sporocilo: `To sporočilo vsebuje zasebno vsebino (${kaj}). Brez vaše privolitve je ne pošljem v oblak. Ko kliknete »Dovoli za ta pogovor«, gre ponudniku ${kam}; privolitev velja za ta pogovor (največ 12 ur), ne za vedno.`,
+    sporocilo: `To sporočilo vsebuje zasebno vsebino (${kaj}). Brez vaše privolitve je ne pošljem v oblak. Ko kliknete »Dovoli za ta pogovor«, gre ponudniku ${kam} (ob njegovem izpadu nadomestnemu iz vaše verige); privolitev velja za ves ta pogovor in vso zasebno vsebino v njem (največ 12 ur), ne za vedno.`,
     zgodovina,
     privolitev: { kaj, kam },
   };
@@ -1306,14 +1306,17 @@ async function asistentPogovorNotranji(
   if (vsiliKandidat === undefined) {
     const kandidat = (await pogovorBrain(root)) ?? (await nacrtMozganov(root, { besedilo: novo }, { zaupno: true }).catch(() => null))?.red[0] ?? null;
     const zaupni = kandidat ? brezBrezplacnih(kandidat) : null;
+    // S7 »vprasaj«: posta je zasebna; brez privolitve za pogovor Lina vprasa (gumb), namesto da bi le povedala, da je ne poslje
+    let prosnjaPoste = false;
     const posta = zaupni
       ? await obdelajPostoVPogovoru(root, novo, async (system, text) =>
           // S7: e-posta je podatek; ob zasebnem pravilu ne gre oblaku
           (await zasebnoBlokiraOblak(root, zaupni.provider, NALOGA_POGOVORA))
-            ? { ok: false as const, sporocilo: await razlogZasebno(root, "e-pošte") }
+            ? ((prosnjaPoste = (await nacinZasebnega(root)) === "vprasaj"), { ok: false as const, sporocilo: await razlogZasebno(root, "e-pošte") })
             : callProvider({ ...zaupni, text: hideSecret(text, zaupni.key), system, maxTokens: 800, najvecZnakov: 3000, najvecVhoda: 50_000, vsebinaKlica: false }),
         )
       : null;
+    if (posta !== null && prosnjaPoste) return brezZasebnegaVOblak(root, "e-pošta, prebrana prek n8n", novo, zgodovina);
     if (posta !== null) {
       const nova = await dodajVPogovor(root, [
         { vloga: "lastnik" as const, besedilo: celo, cas: new Date().toISOString() },
