@@ -280,7 +280,7 @@ export const NEPRICAKOVAN_ODGOVOR = "Ponudnik je vrnil nepričakovan odgovor.";
 /** meja-porabe (NALOGA-85): dosezena dnevna meja placljivih modelov - lastnik odloci (»Da, nadaljuj danes«), ni prehodna napaka. */
 /** vhod (NALOGA-100c A6): ponudnik zavrne vhod zaradi velikosti - ni omejitev hitrosti; veriga preklopi na naslednji model. */
 /** nepodprto (S2): 400, ker model ne podpira parametra ali orodij te zahteve - lastnost modela, drug model jo lahko izvede. */
-export type VzrokNapake = "model" | "kljuc" | "dobroimetje" | "omejitev" | "prijava" | "meja-porabe" | "vhod" | "nepodprto";
+export type VzrokNapake = "model" | "kljuc" | "dobroimetje" | "omejitev" | "prijava" | "meja-porabe" | "vhod" | "nepodprto" | "zasebno-vprasaj";
 
 /**
  * S2: 400 zaradi modela (nepodprt parameter, vrednost ali orodja; oblika napake OpenAI) - veriga gre na naslednjega kandidata.

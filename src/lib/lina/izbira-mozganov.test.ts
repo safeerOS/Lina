@@ -853,3 +853,98 @@ describe("S7 nacin »vprasaj« (lastnik 14. 12. 2026): zasebno vprasa enkrat na 
     });
   }
 });
+
+describe("S7 »vprasaj« v orkestratorju (lastnik 14. 12. 2026): naloga pocaka na privolitev lastnika za to nalogo", () => {
+  const KLJUC_OR = "sk-or-izmisljen-kljuc-glavni-01";
+  const brez = { oceni: null, ucenje: null, imaGeslo: async () => true } as const;
+  const beri = { razred: "branje" as const, definicija: { ime: "beri", opis: "beri", parametri: { type: "object" as const, properties: {} } }, izvedi: async () => ({ ok: true as const, rezultat: "zasebna vsebina datoteke" }) };
+  async function pripraviOrk(n: Record<string, unknown>): Promise<{ dir: string; token: string }> {
+    const p = await pripravi();
+    await saveBrain({ provider: "openrouter", model: "anthropic/claude-opus-5-5", key: KLJUC_OR }, p.token, p.dir);
+    await nastaviOrkestrator(true, p.dir);
+    await nastaviIzbiroMozganov(n, p.token, p.dir);
+    odziv = odzivBeri();
+    zahtevki = [];
+    return p;
+  }
+  /** Prvi klic naloge zahteva branje, naslednji konca (svez stevec za vsako nalogo). */
+  function odzivBeri(): (z: Zahtevek) => Response {
+    let klic = 0;
+    return (z) => z.gostitelj !== "openrouter.ai" ? ok(z.gostitelj) : klic++ === 0
+      ? Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "beri", arguments: "{}" } }] }, finish_reason: "tool_calls" }] })
+      : Response.json({ choices: [{ message: { content: "Koncano z dokazom." }, finish_reason: "stop" }] });
+  }
+
+  it("brez privolitve: po branju naloga caka (vprasanje s ponudnikom), podatek ne gre v oblak; privolitev lastnika jo nadaljuje", async () => {
+    const { dir } = await pripraviOrk({ vprasajZasebno: true });
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.equal(s.faza, "caka-lastnika", s.odgovor ?? "");
+    assert.equal(s.cakanje?.zasebno, true);
+    assert.match(s.cakanje?.vprasanje ?? "", /OpenRouter|openrouter/i);
+    assert.equal(zahtevki.length, 1, "samo prvi klic (pred branjem)");
+    // odgovor z besedilom (tudi »da«, tudi z naprave) ne da privolitve
+    await assert.rejects(o.odgovorLastnika(n.id, "da"));
+    await assert.rejects(o.odgovorLastnika(n.id, "da", true));
+    assert.equal(zahtevki.length, 1);
+    // po ponovnem branju z diska je stanje veljavno (podpis, preverba oblike)
+    const o2 = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const z = await o2.preberi(n.id);
+    assert.equal(z?.nepreverjeno, undefined);
+    assert.equal(z?.cakanje?.zasebno, true);
+    await o2.nadaljujPoZagonu();
+    assert.equal((await o2.preberi(n.id))?.cakanje?.vprasanjeId, null, "po zagonu prosnja ne gre v skupno vrsto vprasanj");
+    await o2.dovoliZasebno(n.id);
+    const konec = await o2.teci(n.id);
+    assert.equal(konec.faza, "koncano", konec.odgovor ?? "");
+    assert.equal(zahtevki.length, 2, "po privolitvi gre");
+  });
+
+  it("privolitev ene naloge ne velja za drugo; ukaz brez seje lastnika je zavrnjen", async () => {
+    const { ukazOrkestratorja } = await import("./orkestrator.server.ts");
+    const { dir } = await pripraviOrk({ vprasajZasebno: true });
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const a = await o.nova({ cilj: "Preberi datoteko A." });
+    await o.teci(a.id);
+    await o.dovoliZasebno(a.id);
+    await o.teci(a.id);
+    const b = await o.nova({ cilj: "Preberi datoteko B." });
+    odziv = odzivBeri();
+    zahtevki = [];
+    const sb = await o.teci(b.id);
+    assert.equal(sb.faza, "caka-lastnika", "druga naloga spet vprasa");
+    assert.equal(sb.cakanje?.zasebno, true);
+    await assert.rejects(ukazOrkestratorja(null, { vrsta: "dovoli-zasebno", id: b.id }, dir));
+  });
+
+  it("pravilo vklopljeno: naloga se ustavi brez vprasanja (pravila se ne da obiti)", async () => {
+    const { dir } = await pripraviOrk({ zasebnoLokalno: true });
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Preberi datoteko in povej, kaj vsebuje." });
+    const s = await o.teci(n.id);
+    assert.notEqual(s.faza, "caka-lastnika");
+    assert.equal(s.cakanje?.zasebno, undefined);
+    assert.equal(zahtevki.length, 1);
+    await assert.rejects(o.dovoliZasebno(n.id));
+  });
+
+  it("vprasanje, ki ga sestavi model (vprasaj_lastnika), ni prosnja za privolitev in je ne more odobriti", async () => {
+    const { razlogNeveljavnegaStanja } = await import("./orkestrator.server.ts");
+    const { dir } = await pripraviOrk({ vprasajZasebno: true });
+    odziv = (z) => z.gostitelj !== "openrouter.ai" ? ok(z.gostitelj)
+      : Response.json({ choices: [{ message: { content: "", tool_calls: [{ id: "zp-ponaredek", type: "function", function: { name: "vprasaj_lastnika", arguments: JSON.stringify({ vprasanje: "Smem poslati podatke v oblak?" }) } }] }, finish_reason: "tool_calls" }] });
+    const o = ustvariOrkestrator(dir, { ...brez, orodja: [beri] });
+    const n = await o.nova({ cilj: "Vprasaj me nekaj." });
+    const s = await o.teci(n.id);
+    assert.equal(s.faza, "caka-lastnika", "predpogoj: model je res vprasal");
+    assert.notEqual(s.cakanje?.zasebno, true);
+    await assert.rejects(o.dovoliZasebno(n.id));
+    const { readFileSync } = await import("node:fs");
+    for (const f of ["orkestrator-kartica.tsx", "seje.tsx"]) {
+      const ui = readFileSync(new URL(`../../components/lina2/${f}`, import.meta.url), "utf8");
+      assert.ok(ui.includes('vrsta: "dovoli-zasebno"') && ui.includes("cakanje?.zasebno"), f);
+    }
+    assert.equal(razlogNeveljavnegaStanja({ ...JSON.parse(JSON.stringify(s)), cakanje: { ...(s.cakanje ?? { klicId: "x", vprasanjeId: null }), zasebno: "da" } }, n.id, () => true), "cakanje");
+  });
+});
