@@ -54,6 +54,7 @@ describe("D5: skrciZgodovino", () => {
     ] as never[];
     const s = { sporocila: sp, delovalo: [], ni: [] };
     stisniStanjeNaloge(s);
+    assert.equal(s.sporocila, sp, "isto polje (na mestu), kazalci klicateljev ostanejo veljavni");
     assert.deepEqual(s.sporocila[1], naprava, "stisnjen odgovor z naprave bi izgubil oznako nezaupanja");
     assert.ok(JSON.stringify(s.sporocila).length <= NAJVEC_ZNAKOV_STANJA + 60_000);
   });

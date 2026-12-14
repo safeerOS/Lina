@@ -221,12 +221,15 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
     // Odlog: zadnji kandidat (ni na koga preklopiti) dobi se drugo ponovitev s 3x daljsim presledkom; klic tajnice ne (cas obrata).
     const ponovitev = (x: T) => vrstaNapake(x) === "prehodna" && (x.vzrok === "omejitev" || /\(5\d\d\)/.test(x.sporocilo ?? ""));
     const ponovitev2 = i === veriga.length - 1 && namen !== "klic" ? 2 : 1;
+    let ponovljeno = false;
     for (let p = 0; p < ponovitev2 && ponovitev(r); p++) {
       await new Promise((res) => setTimeout(res, (o.ponovitevMs ?? 300) * 3 ** p));
       r = await klic(m);
       vrsta = vrstaNapake(r);
-      if (namen) zabeleziIzidModela(namen, m, r, o.znakov);
+      ponovljeno = true;
     }
+    // zdravje: en izid na obrat (koncni), kot pred odlogom - sicer trajni 429 steje dvojno in prej odklopi model
+    if (namen && ponovljeno) zabeleziIzidModela(namen, m, r, o.znakov);
     zadnji = { r, m, i };
     if (vrsta === null || vrsta === "drugo") return { rezultat: r, izbran: m, indeks: i, preklop: poskuseni.length > 1 || i > 0, poskuseni, novaIzlocitev, preskoceni };
     if (vrsta === "dostop") {

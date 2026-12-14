@@ -385,7 +385,9 @@ export function stisniStanjeNaloge(s: { sporocila: SporociloOrodja[]; delovalo: 
   const prej = s.sporocila;
   // odgovor na vprasaj_lastnika se nikoli ne skrajsa: varovalo zaupanja (nezaupanoPoLastniku) bere njegovo predpono
   // (<<<PODATEK = z naprave, nezaupan; ODGOVOR_LASTNIKA = lastnik) - brez nje bi stisnjen odgovor z naprave postal zaupan
-  s.sporocila = skrciZgodovino(prej, NAJVEC_ZNAKOV_STANJA).map((x, i) => (prej[i]!.vloga === "orodje" && (prej[i] as { ime: string }).ime === "vprasaj_lastnika" ? prej[i]! : x));
+  const novo = skrciZgodovino(prej, NAJVEC_ZNAKOV_STANJA).map((x, i) => (prej[i]!.vloga === "orodje" && (prej[i] as { ime: string }).ime === "vprasaj_lastnika" ? prej[i]! : x));
+  // na mestu: kdor drzi kazalec na s.sporocila cez zapis, vidi isto polje; pod mejo se nic ne spremeni
+  novo.forEach((x, i) => { if (JSON.stringify(x) !== JSON.stringify(prej[i])) prej[i] = x; });
   if (s.delovalo.length > NAJVEC_IZIDOV_ORODIJ) s.delovalo = s.delovalo.slice(-NAJVEC_IZIDOV_ORODIJ);
   if (s.ni.length > NAJVEC_IZIDOV_ORODIJ) s.ni = s.ni.slice(-NAJVEC_IZIDOV_ORODIJ);
 }

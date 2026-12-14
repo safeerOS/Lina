@@ -393,7 +393,7 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica, nalogaId?: stri
   const { jeBrezplacenModel } = await import("./types.ts");
   const { callProviderZOrodji: klicPonudnika, openaiBrezOrodij } = await import("./providers.ts");
   const { klicZNadomestnim, nacrtMozganov, nastavitveIzbire, zasebnoBlokiraOblak } = await import("./izbira-mozganov.server.ts");
-  // S7: ko je v nalogo vstopil izid orodja (prebrana datoteka, splet, naprava; isti predikat kot imaPodatke), ob zasebnem pravilu ne gre oblaku - na vseh poteh spodaj
+  // S7: ko je v nalogo vstopil izid orodja (prebrana datoteka, splet, naprava; kot imaPodatke, a brez izidov z oznako brezPodatkov - imaPodatke jih steje in ostane strozji za potrditve orodij), ob zasebnem pravilu ne gre oblaku - na vseh poteh spodaj
   const naloga = (ponudnik: string) => nalogaId ? nalogaPrivolitve(nalogaId, ponudnik) : undefined;
   const callProviderZOrodji: typeof klicPonudnika = async (m, sporocila, ...ostalo) => {
     // izid z oznako brezPodatkov (»Orodje X ne obstaja«, »Napacni argumenti« iz sheme; sestavi ga Lina ob nastanku) ni prebran podatek

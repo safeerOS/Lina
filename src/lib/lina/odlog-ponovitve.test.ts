@@ -1,7 +1,7 @@
 /** Odlog z narascajocim presledkom na ISTEM ponudniku: samo kadar ni naslednjega kandidata (zadnji v verigi), ne med klicem tajnice. */
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
-import { klicPoVerigi, pocistiIzlocitve } from "./preklop-ponudnikov.ts";
+import { klicPoVerigi, NAPAK_DO_ODKLOPA, pocistiIzlocitve, stanjeNedelujocega } from "./preklop-ponudnikov.ts";
 
 const m = (provider: "gemini", model: string) => ({ provider, model, key: `k-${provider}` });
 const omejitev = { ok: false, vzrok: "omejitev", sporocilo: "Ponudnik omejuje (429)." } as const;
@@ -24,6 +24,12 @@ describe("odlog ponovitve na istem ponudniku", () => {
     const r = await klicPoVerigi([m("gemini", "gemini-3-pro"), drugi], async (x) => (klici.push(x.key), x.key === "k-gemini" ? omejitev : { ok: true, text: "ok" }), { ponovitevMs: 0 });
     assert.deepEqual(klici, ["k-gemini", "k-gemini", "k-drugi"]);
     assert.equal(r?.izbran.key, "k-drugi");
+  });
+
+  it("zdravje modela: en izid na obrat (dve ponovitvi odloga ne stejeta dvojno)", async () => {
+    const kand = m("gemini", "gemini-3-pro");
+    for (let k = 0; k < NAPAK_DO_ODKLOPA - 1; k++) await klicPoVerigi([kand], async () => omejitev, { ponovitevMs: 0, namen: "pogovor" });
+    assert.equal(stanjeNedelujocega("pogovor", kand), null, "model odklopljen prej kot po NAPAK_DO_ODKLOPA obratih");
   });
 
   it("klic tajnice: brez dodatnega odloga (cas obrata v zivem klicu)", async () => {
