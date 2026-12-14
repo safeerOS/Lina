@@ -1514,6 +1514,8 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         "dejanje_v_oknu_racunalnika",
         "klik_v_oknu_racunalnika",
         "naprava_zazeni_aplikacijo",
+        // ECC pregled 0.2.44: izbira aplikacije za vnos_v_aplikaciji (brez vprasanja) vpraša vedno
+        "izberi_aplikacijo_za_preizkus",
         "vnos_na_napravi",
         "kernel_adb",
       ]);
@@ -1526,7 +1528,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       // argumentih« (rm, namestitev) in ne »nezaupano po lastniku« (izid orodja po lastnikovem zadnjem sporocilu); enako Turbo spodaj
       const nezaupano = nezaupanoPoLastniku(s);
       const zascitaZasebnih = imaZasebne(s) && (orodje.potrditevPoZasebnih === true || orodje.razred === "zunanje");
-      if (!potrjeno && s.enojnaPotrditev && s.odobrenaNaloga && !s.okuzeno && !zavezaVprasa && !zDiska && !nacrtVprasa && !zascitaZasebnih && !BREZ_ODLOGA.has(k.ime) && !TURBO_ZAVORA.has(k.ime) && ((orodje.enojnaPoDa === true && ((orodje.kljucEnojne?.(k.argumenti) ?? null) === null || (s.potrjeniKljuci ?? []).includes(orodje.kljucEnojne!(k.argumenti)!))) || (orodje.enojnaPoDa !== true && poArgumentih !== true && !(nezaupano && !orodje.samoBere)))) {
+      if (!potrjeno && s.enojnaPotrditev && s.odobrenaNaloga && !s.okuzeno && !zavezaVprasa && !zDiska && !nacrtVprasa && !zascitaZasebnih && !BREZ_ODLOGA.has(k.ime) && !TURBO_ZAVORA.has(k.ime) && ((orodje.enojnaPoDa === true && (((orodje.kljucEnojne?.(k.argumenti) ?? null) === null && !(nezaupano && !orodje.samoBere)) || (s.potrjeniKljuci ?? []).includes(orodje.kljucEnojne?.(k.argumenti) ?? "\u0000"))) || (orodje.enojnaPoDa !== true && poArgumentih !== true && !(nezaupano && !orodje.samoBere)))) {
         potrjeno = true;
       }
       // Nacin Turbo (po vzoru Antigravity): kadar ni okuzbe, zaveze, zasebnega iznosa ali tveganega ukaza, nadaljuj samodejno

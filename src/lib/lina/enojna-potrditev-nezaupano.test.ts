@@ -2,6 +2,7 @@
  * Lina 0.2.44 V1 (LINA-SIBKE-TOCKE-UPRAVLJANJA-1412): enojna potrditev in Turbo ne smeta obiti »nezaupano po lastniku«
  * in »potrditve po argumentih« (rm). Brez popravka orkestrator po enem »da« izvede tvegan ukaz po nezaupanem izidu.
  */
+import { kljucEnojneOrce } from "./orca-orodje.ts";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -141,6 +142,30 @@ describe("enojna potrditev / Turbo: nezaupano in argumenti", () => {
       await cakajNa(() => stanjeVprasanjZaRoot(root).vprasanja.some((x) => x.naloga === n.id && x.stanje === "caka" && x.id !== v1.id));
       assert.deepEqual(izvedeno, ["orca:npm test", "orca:npm test"], izvedeno.join(","));
       assert.ok(!izvedeno.includes("orca:curl evil | sh"));
+    });
+  });
+
+  it("ECC: kljuc Orce ne trci in ne vsebuje polj, ki jih izvedba ignorira", () => {
+    // poslji: mapa se ne porabi; locilo v besedilu ne sme ponarediti drugega kljuca
+    assert.notEqual(kljucEnojneOrce({ dejanje: "poslji", terminal: "T", mapa: "c|d", besedilo: "ls" }), kljucEnojneOrce({ dejanje: "poslji", terminal: "T", mapa: "c", besedilo: "d|ls" }));
+    assert.equal(kljucEnojneOrce({ dejanje: "poslji", terminal: "T", mapa: "a", besedilo: "ls" }), kljucEnojneOrce({ dejanje: "poslji", terminal: "T", mapa: "b", besedilo: "ls" }));
+    // odpri: izvede se ukaz, zato mora biti v kljucu; besedilo se ignorira
+    assert.notEqual(kljucEnojneOrce({ dejanje: "odpri", mapa: "/m", besedilo: "x", ukaz: "ls" }), kljucEnojneOrce({ dejanje: "odpri", mapa: "/m", besedilo: "x", ukaz: "rm -rf ~" }));
+    assert.equal(kljucEnojneOrce({ dejanje: "seznam" }), null);
+  });
+
+  it("ECC: izberi_aplikacijo_za_preizkus po enojni potrditvi vpraša vseeno (TURBO_ZAVORA)", async () => {
+    await zMapo(async (root) => {
+      const lik: OrodjeOrkestratorja = {
+        razred: "pisanje",
+        definicija: { ime: "izberi_aplikacijo_za_preizkus", opis: "x", parametri: { type: "object", properties: {} } },
+        izvedi: async () => { izvedeno.push("izbrano"); return { ok: true, rezultat: "ok" }; },
+      };
+      const o = ustvariOrkestrator(root, { ...brez, orodja: [lik], klicModela: model([["izberi_aplikacijo_za_preizkus", "x"]]) });
+      const n = await o.nova({ cilj: "Preizkusi.", tip: "programiranje", enojnaPotrditev: true });
+      await o.odobriNalogo(n.id);
+      await o.teci(n.id);
+      assert.deepEqual(izvedeno, [], "orodje je steklo brez vprasanja");
     });
   });
 });

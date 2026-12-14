@@ -40,6 +40,14 @@ test("Z3: skrivnosti v stderr se zakrijejo", () => {
   assert.match(P.zakrijVrstico("navadna napaka v modulu"), /navadna napaka v modulu/);
 });
 
+test("ECC: pogoste skrivnosti v stderr se zakrijejo (geslo, Googlov kljuc, Authorization, URL z geslom, piskotek)", () => {
+  const vhodi = ["password=hunter2hunter2", "AIzaSyA1234567890abcdefghijklmnopqrstuv", "Authorization: token abc123defXYZ", '{"zeton":"abcd1234efgh5678"}', "postgres://u:geslo9@host/db", "Cookie: sid=xyz789"];
+  for (const t of vhodi) {
+    const v = P.zakrijVrstico(t);
+    assert.ok(!/hunter2|AIzaSy|abc123defXYZ|abcd1234efgh|geslo9|xyz789/.test(v), `${t} -> ${v}`);
+  }
+});
+
 test("Z3: dnevnik streznika pise v datoteko 0600 v mapi podatkov in se vrti", async () => {
   const mapa = await mkdtemp(path.join(tmpdir(), "lina-dn-"));
   try {

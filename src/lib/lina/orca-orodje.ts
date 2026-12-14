@@ -168,3 +168,10 @@ export function vrsticeSeznama(stdout: string): string[] | null {
     .filter((x) => typeof x?.handle === "string" && ROCAJ.test(x.handle))
     .map((x) => [x!.handle as string, cisto(x!.title, 60) || "-", x!.connected === true ? "povezan" : "ni povezan", cisto(x!.agentIdentity, 30) || "-", cisto(x!.worktreePath, 200) || "-"].join("  "));
 }
+
+/** ECC pregled 0.2.44: kljuc enojne potrditve vsebuje samo polja, ki jih argvOrce res porabi (JSON, da locilo ne trci). */
+export function kljucEnojneOrce(a: Record<string, unknown>): string | null {
+  if (a.dejanje === "poslji") return JSON.stringify(["poslji", a.terminal ?? "", a.besedilo ?? ""]);
+  if (a.dejanje === "odpri") return JSON.stringify(["odpri", a.mapa ?? "", a.ukaz ?? ""]);
+  return null;
+}

@@ -157,6 +157,10 @@ function zakrijVrstico(v) {
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [skrito]")
     .replace(/\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, "[skrito]")
     .replace(/\b(ghp|gho|ghs|github_pat|xox[abprs])[_-][A-Za-z0-9_-]{16,}/g, "[skrito]")
+    .replace(/\bAuthorization\s*:\s*\S+(?:\s+\S+)?/gi, "Authorization: [skrito]")
+    .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, "[skrito]")
+    .replace(/:\/\/[^/\s:@]+:[^@\s]+@/g, "://[skrito]@")
+    .replace(/\b(pass(?:word)?|passwd|secret|token|zeton|api[_-]?key|key|cookie|authorization)(["']?\s*[=:]\s*["']?)[^\s"',;&]+/gi, "$1$2[skrito]")
     .replace(/\b[0-9a-fA-F]{32,}\b/g, "[skrito]")
     .replace(/\b[A-Za-z0-9+/_-]{40,}={0,2}(?![A-Za-z0-9])/g, "[skrito]");
 }
