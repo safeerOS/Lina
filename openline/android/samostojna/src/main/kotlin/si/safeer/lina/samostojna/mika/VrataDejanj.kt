@@ -115,7 +115,10 @@ object VrataDejanj {
         Tveganje.NASTAVITEV to listOf(
             besede(listOf("vklop", "izklop", "vklopi", "izklopi", "omogoč", "omogoc", "onemogoč", "onemogoc", "enable", "disable", "turn on", "turn off",
                 "dovoli", "allow", "zavrni", "deny", "permission", "dovoljenj", "namesti", "install", "aktiviraj", "activate", "skrbni", "admin",
-                "erlaub", "permit", "autoriz", "consent"), cela = false),
+                "erlaub", "permit", "autoriz", "consent",
+                // 0.2.44 Z8: ustavitev in ponovni zagon aplikacij (tudi Line)
+                "prisilno ustav", "force stop", "force-stop", "znova zaženi", "znova zazeni", "ponovni zagon", "restart", "reboot", "zaustavi", "neu starten", "forzar"),
+                cela = false),
         ),
     )
 

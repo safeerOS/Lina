@@ -983,4 +983,10 @@
     <string name="assistant_approval_dialog_note">Una sola confirmación para toda esta tarea en el ordenador.</string>
     <string name="assistant_google_signout_confirm">¿Cerrar sesión en Google? También se cerrará en sus otros dispositivos emparejados.</string>
     <string name="assistant_steer_hint">Corrección o instrucción adicional</string>
+    <string name="app_ctrl_open_confirm">Abrir confirmación</string>
+    <string name="app_ctrl_res_noanswer">No hubo respuesta a la pregunta, así que me detuve.</string>
+    <string name="app_ctrl_why_unpaired">No puedo leer la pantalla: el shell ADB no está emparejado.</string>
+    <string name="app_ctrl_why_call">No controlo aplicaciones durante una llamada.</string>
+    <string name="app_ctrl_why_nowifi">Controlar aplicaciones requiere Wi-Fi (no datos móviles).</string>
+    <string name="app_ctrl_confirm_screen_title">Confirmar la acción</string>
 </resources>

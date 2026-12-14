@@ -991,4 +991,10 @@
     <string name="assistant_approval_dialog_note">Ena potrditev za celotno nalogo na računalniku.</string>
     <string name="assistant_google_signout_confirm">Odjavim Google? Odjavljeni boste tudi na drugih seznanjenih napravah.</string>
     <string name="assistant_steer_hint">Popravek ali dodatno navodilo</string>
+    <string name="app_ctrl_open_confirm">Odpri potrditev</string>
+    <string name="app_ctrl_res_noanswer">Na vprašanje ni bilo odgovora, zato sem ustavila.</string>
+    <string name="app_ctrl_why_unpaired">Zaslona ne morem brati: lupina ADB ni seznanjena.</string>
+    <string name="app_ctrl_why_call">Med klicem ne upravljam aplikacij.</string>
+    <string name="app_ctrl_why_nowifi">Za upravljanje aplikacij je potreben Wi-Fi (ne mobilni podatki).</string>
+    <string name="app_ctrl_confirm_screen_title">Potrdite dejanje</string>
 </resources>

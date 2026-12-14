@@ -990,4 +990,10 @@
     <string name="assistant_approval_dialog_note">One confirmation for this task on your computer.</string>
     <string name="assistant_google_signout_confirm">Sign out of Google? You will be signed out on your other paired devices too.</string>
     <string name="assistant_steer_hint">Correction or extra instruction</string>
+    <string name="app_ctrl_open_confirm">Open confirmation</string>
+    <string name="app_ctrl_res_noanswer">There was no answer to the question, so I stopped.</string>
+    <string name="app_ctrl_why_unpaired">I cannot read the screen: the ADB shell is not paired.</string>
+    <string name="app_ctrl_why_call">I do not control apps during a call.</string>
+    <string name="app_ctrl_why_nowifi">Controlling apps needs Wi-Fi (not mobile data).</string>
+    <string name="app_ctrl_confirm_screen_title">Confirm the action</string>
 </resources>

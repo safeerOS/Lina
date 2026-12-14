@@ -18,9 +18,9 @@ class BootReceiver : BroadcastReceiver() {
         // Naloga 89: po ponovnem zagonu je brezzicno odpravljanje napak pogosto izklopljeno; uporabnik izve takoj.
         AdbKeyWatch.obZagonu(app)
         TajnicaZdravje.obZagonu(app)
-        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            Thread { runCatching { ShellLauncher.ensureRunning(app) } }.start()
-        }
+        // 0.2.44 Z1: lupina se zazene tudi po ponovnem zagonu telefona (brez nje Lina ne bi prevzela nobenega klica);
+        // brez Wi-Fi ali seznanitve ensureRunning ne naredi nic, klici ostanejo na telefonu (REFUSE).
+        Thread { runCatching { ShellLauncher.ensureRunning(app) } }.start()
     }
 
     private companion object {

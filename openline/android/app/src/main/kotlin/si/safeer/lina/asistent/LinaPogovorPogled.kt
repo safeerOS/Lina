@@ -1077,7 +1077,19 @@ class LinaPogovorPogled(
     }
 
     private fun zazeniUpravljanje(asist: Asistent, o: Odgovor.UpravljajAplikacijo) {
-        if (UpravljanjeAplikacij.tekoca.get() != null || !UpravljanjeAplikacij.naVoljo(a)) return
+        if (UpravljanjeAplikacij.tekoca.get() != null || !UpravljanjeAplikacij.vklopljeno(a)) return
+        // 0.2.44 Z9: pravi razlog namesto tihe opustitve ali splosnega »screen could not be read«.
+        val razlog = si.safeer.lina.samostojna.mika.RazlogZaslona.razlog(
+            parjeno = si.safeer.lina.shell.ShellLauncher.isPaired(a), vKlicu = UpravljanjeAplikacij.klicTece(a),
+            naWifi = si.safeer.lina.transport.DeviceHealth.isOnWifi(a))
+        if (razlog != null) {
+            opozori(a.getString(when (razlog) {
+                si.safeer.lina.samostojna.mika.RazlogZaslona.NI_PARJENO -> R.string.app_ctrl_why_unpaired
+                si.safeer.lina.samostojna.mika.RazlogZaslona.KLIC -> R.string.app_ctrl_why_call
+                si.safeer.lina.samostojna.mika.RazlogZaslona.BREZ_WIFI -> R.string.app_ctrl_why_nowifi
+            }))
+            return
+        }
         // Drevo zaslona gre samo lastnikovemu izbranemu ponudniku (brez usmerjanja med ponudniki).
         val odjemalec = odjemalecAsistentke(usmerjeno = false)
         lateinit var zanka: si.safeer.lina.samostojna.mika.ZankaUpravljanja
@@ -1085,7 +1097,8 @@ class LinaPogovorPogled(
         val vir = AdbZaslonVir(a) { zanka.jeUstavljena }
         zanka = si.safeer.lina.samostojna.mika.ZankaUpravljanja(odjemalec, vir, { obvestilo.potrdi(it) },
             vklopljeno = { UpravljanjeAplikacij.vklopljeno(a) && !UpravljanjeAplikacij.klicTece(a) },
-            sistemska = { UpravljanjeAplikacij.sistemska(a, it) })
+            sistemska = { UpravljanjeAplikacij.sistemska(a, it) },
+            potekloCakanje = { obvestilo.potekloCakanje() })
         if (!UpravljanjeAplikacij.tekoca.compareAndSet(null, zanka)) return
         // Napaka obvestila ne sme pustiti zasedene zanke za ves proces (ponovni pregled 114a, 4).
         if (runCatching { obvestilo.zacni() }.isFailure) {

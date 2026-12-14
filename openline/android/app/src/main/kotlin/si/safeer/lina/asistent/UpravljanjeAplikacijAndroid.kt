@@ -25,6 +25,7 @@ import si.safeer.lina.samostojna.mika.DrevoZaslona
 import si.safeer.lina.samostojna.mika.IzidUpravljanja
 import si.safeer.lina.samostojna.mika.PorociloUpravljanja
 import si.safeer.lina.samostojna.mika.Smer
+import si.safeer.lina.samostojna.mika.OdgovorPotrditve
 import si.safeer.lina.samostojna.mika.Potrditev
 import si.safeer.lina.samostojna.mika.Tveganje
 import si.safeer.lina.samostojna.mika.UkaziAdb
@@ -128,6 +129,25 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
     private val cakajoca = AtomicReference<Pair<String, CountDownLatch>?>(null)
     @Volatile private var odobreno: String? = null
     private val sejaZeton = zeton()
+    @Volatile private var potekel = false
+    /** Opis cakajoce potrditve za zaslon Line (sestavi ga koda, ne model). */
+    @Volatile var cakajocOpis: String = ""
+        private set
+
+    /** 0.2.44 Z7: zadnje vprasanje je poteklo brez odgovora. */
+    fun potekloCakanje(): Boolean = potekel
+
+    /** 0.2.44 V2: odgovor z zaslona Line. Odobritev velja samo z istim zetonom in pri odklenjeni napravi. */
+    fun odgovoriIzZaslona(zeton: String, da: Boolean, odklenjena: Boolean): Boolean {
+        val (z, l) = cakajoca.get() ?: return false
+        if (z != zeton) return false
+        if (da) {
+            if (!OdgovorPotrditve.smeOdobriti(OdgovorPotrditve.Vir.ZASLON_LINE, odklenjena, Tveganje.NEZNANO)) return false
+            odobreno = z
+        }
+        l.countDown()
+        return true
+    }
 
     private fun zeton() = ByteArray(16).also { nakljucno.nextBytes(it) }.joinToString("") { "%02x".format(it) }
 
@@ -136,7 +156,7 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
             if (intent.getStringExtra(SEJA) != sejaZeton) return
             when (intent.getStringExtra(DEJANJE)) {
                 "ustavi" -> { obUstavi(); cakajoca.get()?.second?.countDown() }
-                "da" -> cakajoca.get()?.let { (z, l) -> if (intent.getStringExtra(ZETON) == z) { odobreno = z; l.countDown() } }
+                // 0.2.44 V2: »da« z obvestila ne velja (gumb sprozi vsaka aplikacija z dostopom do obvestil); odobri se v PotrditevDejanjaActivity.
                 "ne" -> cakajoca.get()?.let { (z, l) -> if (intent.getStringExtra(ZETON) == z) l.countDown() }
             }
         }
@@ -170,6 +190,14 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    /** Potrditev se odpre na zaslonu Line (neizvozena aktivnost); obvestilo samo vodi tja, odobriti ne more. */
+    private fun odpriPotrditev(zeton: String): PendingIntent = PendingIntent.getActivity(
+        k, nakljucno.nextInt(),
+        Intent(k, PotrditevDejanjaActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(ZETON, zeton),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     private fun gumbUstavi() = Notification.Action.Builder(null, k.getString(R.string.app_ctrl_stop), namen("ustavi", "", nakljucno.nextInt())).build()
 
     private fun pokaziTek() {
@@ -185,6 +213,7 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
         val z = zeton()
         val l = CountDownLatch(1)
         odobreno = null
+        potekel = false
         val par = z to l
         cakajoca.set(par)
         val besedilo = k.getString(R.string.app_ctrl_confirm_text, k.getString(tveganje(p.tveganje)), p.paket, opisDejanja(p))
@@ -192,14 +221,19 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
             .setContentTitle(k.getString(R.string.app_ctrl_confirm_title))
             .setContentText(besedilo).setStyle(Notification.BigTextStyle().bigText(besedilo))
             .setOngoing(true).setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_REMINDER)
-            .addAction(Notification.Action.Builder(null, k.getString(R.string.app_ctrl_allow), namen("da", z, nakljucno.nextInt())).build())
+            .addAction(Notification.Action.Builder(null, k.getString(R.string.app_ctrl_open_confirm), odpriPotrditev(z)).build())
             .addAction(Notification.Action.Builder(null, k.getString(R.string.app_ctrl_deny), namen("ne", z, nakljucno.nextInt())).build())
             .addAction(gumbUstavi()).build()
+        cakajocOpis = besedilo
+        aktivna.set(this)
         nm?.notify(ID, o)
         val pravocasno = try { l.await(ROK_POTRDITVE_MS, TimeUnit.MILLISECONDS) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); false }
         cakajoca.compareAndSet(par, null)
+        aktivna.compareAndSet(this, null)
+        cakajocOpis = ""
         // Žeton velja enkrat: po odgovoru se zamenja, star gumb na obvestilu ne potrdi naslednjega dejanja.
         val da = pravocasno && odobreno == z
+        potekel = !pravocasno
         odobreno = null
         pokaziTek()
         return da
@@ -225,6 +259,9 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
     }
 
     companion object {
+        /** Trenutno vprasanje lastniku (ena zanka za ves proces); bere ga PotrditevDejanjaActivity. */
+        val aktivna = AtomicReference<ObvestiloUpravljanja?>(null)
+        const val ZETON_NAMEN = "zeton"
         const val KANAL = "lina_upravljanje"
         const val ID = 7114
         const val ROK_POTRDITVE_MS = 90_000L
@@ -258,6 +295,7 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
                 IzidUpravljanja.IZKLOPLJENO -> R.string.app_ctrl_res_off
                 IzidUpravljanja.MEJA_KORAKOV, IzidUpravljanja.MEJA_CASA -> R.string.app_ctrl_res_limit
                 IzidUpravljanja.ZAVRNIL_LASTNIK -> R.string.app_ctrl_res_denied
+                IzidUpravljanja.NI_ODGOVORA -> R.string.app_ctrl_res_noanswer
                 IzidUpravljanja.ZASLON_SE_JE_SPREMENIL -> R.string.app_ctrl_res_changed
                 IzidUpravljanja.ZASEBNO -> R.string.app_ctrl_res_private
                 IzidUpravljanja.NAPAKA_ZASLONA, IzidUpravljanja.NAPAKA_MODELA -> R.string.app_ctrl_res_failed

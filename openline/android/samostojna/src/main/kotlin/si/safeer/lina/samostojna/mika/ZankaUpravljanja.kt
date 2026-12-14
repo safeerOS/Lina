@@ -26,7 +26,7 @@ interface ZaslonVir {
 /** Vprašanje lastniku za eno dejanje. Besedilo za prikaz sestavi aplikacija iz teh polj (ne model). */
 data class Potrditev(val tveganje: Tveganje, val dejanje: Dejanje, val cilj: String, val paket: String)
 
-enum class IzidUpravljanja { KONCANO, USTAVLJENO, IZKLOPLJENO, MEJA_KORAKOV, MEJA_CASA, ZAVRNIL_LASTNIK, ZASEBNO, ZASLON_SE_JE_SPREMENIL, NAPAKA_ZASLONA, NAPAKA_MODELA }
+enum class IzidUpravljanja { KONCANO, USTAVLJENO, IZKLOPLJENO, MEJA_KORAKOV, MEJA_CASA, ZAVRNIL_LASTNIK, NI_ODGOVORA, ZASEBNO, ZASLON_SE_JE_SPREMENIL, NAPAKA_ZASLONA, NAPAKA_MODELA }
 
 /**
  * Poročilo ob koncu (sestavi ga koda). [povzetek] je od modela, ki je bral zaslon: NEZAUPAN, že nevtraliziran, prikaže se kot
@@ -56,6 +56,8 @@ class ZankaUpravljanja(
     private val premor: (Long) -> Unit = { Thread.sleep(it) },
     /** Ali je paket sistemska aplikacija (Android: FLAG_SYSTEM). Znanje velja samo zanjo: ime paketa ni rezervirano (ponovni pregled 114a, 6). */
     private val sistemska: (String) -> Boolean = { false },
+    /** 0.2.44 Z7: true, ce je zadnje vprasanje lastniku poteklo brez odgovora (ne zavrnitev). */
+    private val potekloCakanje: () -> Boolean = { false },
 ) {
     private val ustavljeno = AtomicBoolean(false)
     /** Aplikacije z znanjem: odprejo se brez potrditve (druge potrdi lastnik). */
@@ -129,7 +131,11 @@ class ZankaUpravljanja(
                     val da = runCatching { potrdi(Potrditev(o.tveganje, d, o.cilj, tren.paket)) }.getOrDefault(false)
                     if (!da) {
                         dnevnik += d.zaDnevnik() + " (lastnik ni potrdil)"
-                        return konec(if (ustavljeno.get()) IzidUpravljanja.USTAVLJENO else IzidUpravljanja.ZAVRNIL_LASTNIK)
+                        return konec(when {
+                            ustavljeno.get() -> IzidUpravljanja.USTAVLJENO
+                            runCatching { potekloCakanje() }.getOrDefault(false) -> IzidUpravljanja.NI_ODGOVORA
+                            else -> IzidUpravljanja.ZAVRNIL_LASTNIK
+                        })
                     }
                     if (ustavljeno.get()) return konec(IzidUpravljanja.USTAVLJENO)
                     if (!vklop()) return konec(IzidUpravljanja.IZKLOPLJENO)

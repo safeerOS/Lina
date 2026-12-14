@@ -983,4 +983,10 @@
     <string name="assistant_approval_dialog_note">Un’unica conferma per tutta questa attività sul computer.</string>
     <string name="assistant_google_signout_confirm">Uscire da Google? Uscirà anche dagli altri dispositivi abbinati.</string>
     <string name="assistant_steer_hint">Correzione o istruzione aggiuntiva</string>
+    <string name="app_ctrl_open_confirm">Apri conferma</string>
+    <string name="app_ctrl_res_noanswer">Nessuna risposta alla domanda, quindi mi sono fermata.</string>
+    <string name="app_ctrl_why_unpaired">Non riesco a leggere lo schermo: la shell ADB non è associata.</string>
+    <string name="app_ctrl_why_call">Non controllo le app durante una chiamata.</string>
+    <string name="app_ctrl_why_nowifi">Controllare le app richiede il Wi-Fi (non i dati mobili).</string>
+    <string name="app_ctrl_confirm_screen_title">Conferma l\'azione</string>
 </resources>

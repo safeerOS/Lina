@@ -226,6 +226,13 @@
             </intent-filter>
         </receiver>
 
+        <!-- 0.2.44 V2: potrditev tveganega dejanja upravljanja aplikacij; ni izvozena in ni vidna na zaklenjenem zaslonu. -->
+        <activity
+            android:name=".asistent.PotrditevDejanjaActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop" />
+
         <!-- Prosojna plast predloge cez fotografijo majice (23. 11. 2026); odpre se samo iz Nastavitev > Orodja. -->
         <activity
             android:name=".asistent.ProsojnaPlastActivity"
