@@ -217,9 +217,12 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
     if (namen && (o.samoDostop || !(vrsta === "prehodna" && (r.vzrok === "omejitev" || /\(5\d\d\)/.test(r.sporocilo ?? ""))))) zabeleziIzidModela(namen, m, r, o.znakov);
     // samoDostop: prehodna ali druga napaka gre klicatelju takoj (njegove dosedanje rezervne poti, rok klica)
     if (o.samoDostop && vrsta !== "dostop") return { rezultat: r, izbran: m, indeks: i, preklop: poskuseni.length > 1 || i > 0, poskuseni, novaIzlocitev, preskoceni };
-    // ponovitev samo ob 429 in 5xx; rok se ne ponovi (podvojil bi najdaljsi cas obrata), gre takoj na naslednjega
-    if (vrsta === "prehodna" && (r.vzrok === "omejitev" || /\(5\d\d\)/.test(r.sporocilo ?? ""))) {
-      await new Promise((res) => setTimeout(res, o.ponovitevMs ?? 300));
+    // ponovitev samo ob 429 in 5xx; rok se ne ponovi (podvojil bi najdaljsi cas obrata), gre takoj na naslednjega.
+    // Odlog: zadnji kandidat (ni na koga preklopiti) dobi se drugo ponovitev s 3x daljsim presledkom; klic tajnice ne (cas obrata).
+    const ponovitev = (x: T) => vrstaNapake(x) === "prehodna" && (x.vzrok === "omejitev" || /\(5\d\d\)/.test(x.sporocilo ?? ""));
+    const ponovitev2 = i === veriga.length - 1 && namen !== "klic" ? 2 : 1;
+    for (let p = 0; p < ponovitev2 && ponovitev(r); p++) {
+      await new Promise((res) => setTimeout(res, (o.ponovitevMs ?? 300) * 3 ** p));
       r = await klic(m);
       vrsta = vrstaNapake(r);
       if (namen) zabeleziIzidModela(namen, m, r, o.znakov);

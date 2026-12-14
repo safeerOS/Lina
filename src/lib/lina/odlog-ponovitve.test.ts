@@ -1,0 +1,34 @@
+/** Odlog z narascajocim presledkom na ISTEM ponudniku: samo kadar ni naslednjega kandidata (zadnji v verigi), ne med klicem tajnice. */
+import assert from "node:assert/strict";
+import { beforeEach, describe, it } from "node:test";
+import { klicPoVerigi, pocistiIzlocitve } from "./preklop-ponudnikov.ts";
+
+const m = (provider: "gemini", model: string) => ({ provider, model, key: `k-${provider}` });
+const omejitev = { ok: false, vzrok: "omejitev", sporocilo: "Ponudnik omejuje (429)." } as const;
+
+describe("odlog ponovitve na istem ponudniku", () => {
+  beforeEach(() => pocistiIzlocitve());
+
+  it("edini kandidat: tretji poskus po narascajocem presledku uspe", async () => {
+    const casi: number[] = [];
+    let n = 0;
+    const r = await klicPoVerigi([m("gemini", "gemini-3-pro")], async () => (casi.push(Date.now()), ++n < 3 ? omejitev : { ok: true, text: "ok" }), { ponovitevMs: 20 });
+    assert.equal(n, 3);
+    assert.equal(r?.rezultat.ok, true);
+    assert.ok(casi[2]! - casi[1]! >= 55, `drugi presledek ni daljsi (${casi[2]! - casi[1]!} ms)`);
+  });
+
+  it("z naslednjim kandidatom: na istem le ena ponovitev, nato preklop", async () => {
+    const klici: string[] = [];
+    const drugi = { ...m("gemini", "gemini-3-pro"), key: "k-drugi" };
+    const r = await klicPoVerigi([m("gemini", "gemini-3-pro"), drugi], async (x) => (klici.push(x.key), x.key === "k-gemini" ? omejitev : { ok: true, text: "ok" }), { ponovitevMs: 0 });
+    assert.deepEqual(klici, ["k-gemini", "k-gemini", "k-drugi"]);
+    assert.equal(r?.izbran.key, "k-drugi");
+  });
+
+  it("klic tajnice: brez dodatnega odloga (cas obrata v zivem klicu)", async () => {
+    let n = 0;
+    await klicPoVerigi([m("gemini", "gemini-3-pro")], async () => (++n, omejitev), { ponovitevMs: 0, namen: "klic" });
+    assert.equal(n, 2);
+  });
+});
