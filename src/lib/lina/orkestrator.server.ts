@@ -1497,6 +1497,13 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         "preberi_zaupni_izid",
         "naprava_poslji_besedilo",
         "naprava_poslji_datoteko",
+        // 0.2.44 V3: upravljanje oken in naprav (klik, vnos, zagon aplikacije, adb) vpraša pri vsakem koraku
+        "dovoli_okno_racunalnika",
+        "dejanje_v_oknu_racunalnika",
+        "klik_v_oknu_racunalnika",
+        "naprava_zazeni_aplikacijo",
+        "vnos_na_napravi",
+        "kernel_adb",
       ]);
       // Lina 0.2.26: po enkratni potrditvi lastnika za nalogo (s telefona ali racunalnika) nadaljnji nenevarni koraki tecejo brez ponovnih vprasanj.
       // naloga 40: potrditev po argumentih (pravilo, ne izvedba); napaka pravila = vprasaj lastnika
