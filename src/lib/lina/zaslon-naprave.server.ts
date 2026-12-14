@@ -910,7 +910,8 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
         const xml = await drevoXml(n);
         if (!xml) return `Dotik (${x},${y}) v ${f.paket}: drevesa zaslona ni bilo mogoce prebrati.`;
         const el = elementNaTocki(xml, f.paket, x, y);
-        predogledi.set(`${k.nalogaId}|${n}|${x}|${y}`, el?.podpis ?? "");
+        // ECC #5 in #6: podpis veze tudi okno (paket in aktivnost), kljuc pa klic modela; prazna tocka v drugi aplikaciji ni ista potrditev
+        predogledi.set(`${k.nalogaId}|${k.klicId ?? ""}|${n}|${x}|${y}`, `${f.okno}\n${el?.podpis ?? ""}`);
         return `Dotik (${x},${y}) v ${f.paket}: ${el ? el.opis : "na tej tocki ni elementa aplikacije"}`;
       },
       izvedi: async (a, k) => {
@@ -925,7 +926,7 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
         const f = await fokus(n).catch(() => null);
         if (nevaren(f)) return odklon(f);
         if (a.dejanje === "tap") {
-          const kljuc = `${k.nalogaId}|${n}|${a.x}|${a.y}`;
+          const kljuc = `${k.nalogaId}|${k.klicId ?? ""}|${n}|${a.x}|${a.y}`;
           const prikazano = predogledi.get(kljuc);
           predogledi.delete(kljuc);
           const xml = await drevoXml(n);
@@ -933,7 +934,7 @@ export function orodjaZaslona(dir?: string, odv: OdvisnostiZaslona = {}): Orodje
           const el = elementNaTocki(xml, f!.paket!, a.x as number, a.y as number);
           // fail-closed (slepi pregled): brez predogleda (drevo neberljivo, napaka, ponovni zagon streznika) potrditev ni vezana na element
           if (prikazano === undefined) return napaka("Vnos zavrnjen: potrditev ni vezana na element na zaslonu (predogleda ni); predlagaj dotik znova.");
-          if (prikazano !== (el?.podpis ?? "")) return napaka("Vnos zavrnjen: zaslon se je spremenil od potrditve (na tocki je drug element).");
+          if (prikazano !== `${f!.okno}\n${el?.podpis ?? ""}`) return napaka("Vnos zavrnjen: zaslon se je spremenil od potrditve (na tocki je drug element).");
         }
         // fokus znova TIK pred vnosom: okno se vmes ne sme zamenjati
         const f2 = await fokus(n).catch(() => null);

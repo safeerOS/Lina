@@ -695,6 +695,34 @@ describe("0.2.44 V4: potrditev dotika kaze element, fokus tik pred vnosom, en se
     assert.equal(l.klici.some((k) => k.includes("input")), false);
   });
 
+  it("ECC #5: prazna tocka, potrjena v eni aplikaciji, se v drugi aplikaciji ne dotakne", async () => {
+    const root = await koren();
+    const PRAZNO = { ...TAP, x: 10, y: 10 };
+    const l = lazno({ fokus: OSPREDJE, fokusPo: "com.drugo.app/com.drugo.app.Main", xml: XML });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    const p = await v.predogledZa!(PRAZNO, ctx());
+    assert.match(String(p), /ni elementa/);
+    const r = await v.izvedi(PRAZNO, ctx());
+    assert.ok("ok" in r && !r.ok, JSON.stringify(r));
+    assert.equal(l.klici.some((k) => k.includes("input")), false);
+  });
+
+  it("ECC #6: dva cakajoca dotika na isti tocki si ne prepiseta predogleda", async () => {
+    const root = await koren();
+    const drugi = XML.replace('text="Prijava"', 'text="Izbrisi racun"');
+    const l = lazno({ fokus: OSPREDJE, xml: XML, xmlPo: drugi });
+    const v = poImenu(orodjaLine(root, { zaslon: l.odv })).get("vnos_na_napravi")!;
+    // lastnik za klic A vidi »Prijava«, za klic B (zaslon se je vmes zamenjal) »Izbrisi racun«
+    const pa = await v.predogledZa!(TAP, { nalogaId: NALOGA, klicId: "kA" });
+    const pb = await v.predogledZa!(TAP, { nalogaId: NALOGA, klicId: "kB" });
+    assert.match(String(pa), /Prijava/);
+    assert.match(String(pb), /Izbrisi racun/);
+    // izvede se A: na zaslonu je »Izbrisi racun«, ki ga lastnik pri A ni videl
+    const r = await v.izvedi(TAP, { ...ctx(), klicId: "kA" });
+    assert.ok("ok" in r && !r.ok, JSON.stringify(r));
+    assert.equal(l.klici.some((k) => k.includes("input")), false);
+  });
+
   it("dotik na pravem zaslonu s potrjenim elementom se izvede", async () => {
     const root = await koren();
     const l = lazno({ fokus: OSPREDJE, xml: XML });

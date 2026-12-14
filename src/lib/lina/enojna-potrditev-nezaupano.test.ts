@@ -154,18 +154,55 @@ describe("enojna potrditev / Turbo: nezaupano in argumenti", () => {
     assert.equal(kljucEnojneOrce({ dejanje: "seznam" }), null);
   });
 
-  it("ECC: izberi_aplikacijo_za_preizkus po enojni potrditvi vpraša vseeno (TURBO_ZAVORA)", async () => {
+  it("ECC: izberi_aplikacijo_za_preizkus po enojni potrditvi vpraša vseeno (TURBO_ZAVORA), drugo orodje ne", async () => {
+    // kot pravo orodje (zaslon-naprave.server.ts): potrditev: true; enojna potrditev bi ga brez zavore spustila
+    const lik = (ime: string): OrodjeOrkestratorja => ({
+      razred: "pisanje",
+      potrditev: true,
+      definicija: { ime, opis: ime, parametri: { type: "object", properties: { q: { type: "string" } } } },
+      izvedi: async () => { izvedeno.push(ime); return { ok: true, rezultat: "ok" }; },
+    });
     await zMapo(async (root) => {
-      const lik: OrodjeOrkestratorja = {
-        razred: "pisanje",
-        definicija: { ime: "izberi_aplikacijo_za_preizkus", opis: "x", parametri: { type: "object", properties: {} } },
-        izvedi: async () => { izvedeno.push("izbrano"); return { ok: true, rezultat: "ok" }; },
-      };
-      const o = ustvariOrkestrator(root, { ...brez, orodja: [lik], klicModela: model([["izberi_aplikacijo_za_preizkus", "x"]]) });
+      const o = ustvariOrkestrator(root, { ...brez, orodja: [lik("izberi_aplikacijo_za_preizkus")], klicModela: model([["izberi_aplikacijo_za_preizkus", "x"]]) });
+      const n = await o.nova({ cilj: "Preizkusi.", tip: "programiranje", enojnaPotrditev: true });
+      await o.odobriNalogo(n.id);
+      const s = await o.teci(n.id);
+      assert.deepEqual(izvedeno, [], "orodje je steklo brez vprasanja");
+      assert.equal(s.faza, "caka-potrditev");
+    });
+    // kontrola: enako orodje z drugim imenom po enojni potrditvi steče (preizkus zna zaznati izvedbo)
+    await zMapo(async (root) => {
+      const o = ustvariOrkestrator(root, { ...brez, orodja: [lik("drugo_orodje_x")], klicModela: model([["drugo_orodje_x", "x"]]) });
       const n = await o.nova({ cilj: "Preizkusi.", tip: "programiranje", enojnaPotrditev: true });
       await o.odobriNalogo(n.id);
       await o.teci(n.id);
-      assert.deepEqual(izvedeno, [], "orodje je steklo brez vprasanja");
+      assert.deepEqual(izvedeno, ["drugo_orodje_x"]);
+    });
+  });
+
+  it("ECC #8: branje Orce (kljuc null) po nezaupanem izidu vpraša, brez nezaupanega ne", async () => {
+    const branjeOrce = (): OrodjeOrkestratorja => ({
+      razred: "pisanje",
+      enojnaPoDa: true,
+      kljucEnojne: () => null,
+      potrditevZa: async () => true,
+      definicija: { ime: "orca_beri", opis: "orca_beri", parametri: { type: "object", properties: { q: { type: "string" } } } },
+      izvedi: async () => { izvedeno.push("orca_beri"); return { ok: true, rezultat: "izpis" }; },
+    });
+    await zMapo(async (root) => {
+      const o = ustvariOrkestrator(root, { ...brez, orodja: [bralno("beri_splet_x"), branjeOrce()], klicModela: model([["beri_splet_x", "a"], ["orca_beri", "term_1"]]) });
+      const n = await o.nova({ cilj: "Preberi terminal.", tip: "programiranje", enojnaPotrditev: true });
+      await o.odobriNalogo(n.id);
+      const s = await o.teci(n.id);
+      assert.ok(!izvedeno.includes("orca_beri"), `branje je steklo po nezaupanem izidu: ${izvedeno.join(",")}`);
+      assert.equal(s.faza, "caka-potrditev");
+    });
+    await zMapo(async (root) => {
+      const o = ustvariOrkestrator(root, { ...brez, orodja: [branjeOrce()], klicModela: model([["orca_beri", "term_1"]]) });
+      const n = await o.nova({ cilj: "Preberi terminal.", tip: "programiranje", enojnaPotrditev: true });
+      await o.odobriNalogo(n.id);
+      await o.teci(n.id);
+      assert.deepEqual(izvedeno, ["orca_beri"], "brez nezaupanega izida bi branje moralo steci");
     });
   });
 });

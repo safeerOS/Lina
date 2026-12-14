@@ -1314,7 +1314,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
       let rok: ReturnType<typeof setTimeout> | undefined;
       try {
         izid = await Promise.race([
-          orodje.izvedi(k.argumenti, { nalogaId: s.id, signal: ac.signal, potrjeno, obvesti: (b) => dogodek(s, "vmesno", b, { orodje: k.ime, klicId: k.id }) }),
+          orodje.izvedi(k.argumenti, { nalogaId: s.id, klicId: k.id, signal: ac.signal, potrjeno, obvesti: (b) => dogodek(s, "vmesno", b, { orodje: k.ime, klicId: k.id }) }),
           new Promise<IzidOrodja>((r) => {
             rok = setTimeout(() => { r({ ok: false, napaka: "Orodje ni koncalo v roku." }); ac.abort(); }, orodje.rokMs ?? ROK_ORODJA_MS);
             rok.unref?.(); // rok ne drzi procesa Line pri zaustavitvi
@@ -1554,7 +1554,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         if (!s.enojnaPotrditev && !zDiska && !s.okuzeno && !zavezaVprasa && !BREZ_ODLOGA.has(k.ime)) {
           const isti = odlozeni.find((e) => odtisKlica(e.klic.ime, e.klic.argumenti) === odtis);
           if (isti || odlozeni.length < NAJVEC_ODLOZENIH) {
-            if (!isti) s.odlozeni = [...odlozeni, { klic: { id: k.id, ime: k.ime, argumenti: k.argumenti }, vprasanjeId: zastaviOdlozen(s, k, orodje.predogledZa ? await orodje.predogledZa(k.argumenti, { nalogaId: s.id }).catch(() => null) : null) }];
+            if (!isti) s.odlozeni = [...odlozeni, { klic: { id: k.id, ime: k.ime, argumenti: k.argumenti }, vprasanjeId: zastaviOdlozen(s, k, orodje.predogledZa ? await orodje.predogledZa(k.argumenti, { nalogaId: s.id, klicId: k.id }).catch(() => null) : null) }];
             s.sporocila.push({
               vloga: "orodje", id: k.id, ime: k.ime, odlozeno: true,
               rezultat: isti
@@ -1579,7 +1579,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
         // prazno = obicajno vprasanje brez stevilk; ce vrata ob izvedbi vprasajo, potrditev zanj ne velja (slepi pregled 92, 3. krog)
         if (zavezaVprasa) s.cakanje.opozorilo = vrata!.besedilo;
         opozorilaVprasanj.set(kljucPotrditve(s, k), zavezaVprasa ? vrata!.besedilo : "");
-        const predogled = orodje.predogledZa ? await orodje.predogledZa(k.argumenti, { nalogaId: s.id }).catch(() => null) : null;
+        const predogled = orodje.predogledZa ? await orodje.predogledZa(k.argumenti, { nalogaId: s.id, klicId: k.id }).catch(() => null) : null;
         s.cakanje.vprasanjeId = zastavi(s, k.ime, vnosVprasanja(k.argumenti, s.cakanje.opozorilo, predogled));
         dogodek(s, "caka-potrditev", `Caka potrditev: ${k.ime}`, { orodje: k.ime, klicId: k.id });
         await zapisi(s);
