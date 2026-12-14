@@ -61,7 +61,7 @@ export type JavnoStanje = {
   prejemniki: Array<{ id: string; ime: string; maska: string }>;
   predloge: Array<{ id: string; besedilo: string }>;
   povezave: Array<{ id: string; predlogaId: string; prejemnikId: string }>;
-  cakajoca: Array<{ id: string; vrsta: VrstaOpravila; predloga: string; prejemnik: string; poteceDo: string }>;
+  cakajoca: Array<{ id: string; vrsta: VrstaOpravila; predloga: string; prejemnik: string; poteceDo: string; razlog?: "zasebno" }>;
   meje: { najvecNaDan: number; najvecNaPrejemnika: number; najdaljsiIztekDni: number; prejemnikov: number; predlog: number; povezav: number };
 };
 
@@ -129,6 +129,7 @@ async function javno(root: string, zdaj: Date): Promise<JavnoStanje> {
         predloga: s.predloge.find((p) => p.id === pov?.predlogaId)?.besedilo ?? "",
         prejemnik: s.prejemniki.find((p) => p.id === pov?.prejemnikId)?.ime ?? "",
         poteceDo: c.poteceDo,
+        ...(c.razlog ? { razlog: c.razlog } : {}),
       };
     }),
     meje,

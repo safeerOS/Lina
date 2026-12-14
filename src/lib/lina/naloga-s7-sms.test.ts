@@ -80,6 +80,7 @@ describe("S7: samodejni SMS ob zasebnem pravilu", { concurrency: 1 }, () => {
       const st = await stanjeAvtonomije(token, dir);
       assert.equal(st.cakajoca.length, 1);
       assert.equal(st.cakajoca[0].predloga, "Nujen klic, poglejte zapisnik.", "lastnik vidi besedilo pred odobritvijo");
+      assert.equal(st.cakajoca[0].razlog, "zasebno", "razlog zadrzanja je na samem cakajocem dejanju (ne samo v dnevniku)");
       assert.ok((await dnevnikAvtonomije(token, dir)).dnevnik.some((z) => z.izid === "caka" && z.razlog === "zasebno"));
       // rocna odobritev (lastnik je videl besedilo) poslje
       assert.deepEqual(await odobriCakajoce(dir, st.cakajoca[0].id), { izid: "izvedeno" });
@@ -92,6 +93,16 @@ describe("S7: samodejni SMS ob zasebnem pravilu", { concurrency: 1 }, () => {
     await zapisiDovoljenje(dir, "avtonomija", obsegAvtonomije("sms-predloga", povezavaId), { kdo: "lastnik" });
     assert.deepEqual(await sprozi(dir, "sms-predloga", "dogodek", povezavaId, "CA1"), { izid: "caka", razlog: "zasebno" });
     assert.equal(sms(), 0);
+  });
+
+  it("kontrola: cakajoce zaradi nacina potrditev nima razloga zasebno; prikaz razloga je v vmesniku", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { dir, token, povezavaId } = await pripravi(null);
+    await ukazAvtonomije(token, { ukaz: "pravilo", vrsta: "sms-predloga", nacin: "potrditev", veljaDo: datum(2), najvecNaDan: 5, okno: null }, dir);
+    assert.deepEqual(await sprozi(dir, "sms-predloga", "dogodek", povezavaId, "CA1"), { izid: "caka", razlog: "nacin-potrditev" });
+    assert.equal((await stanjeAvtonomije(token, dir)).cakajoca[0].razlog, undefined);
+    const ui = readFileSync(new URL("../../components/avtonomija.tsx", import.meta.url), "utf8");
+    assert.ok(ui.includes('c.razlog === "zasebno"') && ui.includes('tA("razlog_zasebno")'));
   });
 
   it("kontrola: brez pravila stalno dovoljenje podobnih odobri samo (preizkus zna videti obhod)", async () => {

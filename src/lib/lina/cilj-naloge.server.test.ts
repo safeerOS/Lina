@@ -122,6 +122,13 @@ test("S7: ocena izida ob zasebnem pravilu ne dobi oblacnih mozganov (izid agenta
     assert.equal((await mozganiZaOceno(dir))?.provider, "gemini", "brez pravila ocena sme v oblak");
     await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, zasebnoLokalno: true, prvi: {} }));
     assert.equal(await mozganiZaOceno(dir), null);
+    // S7 »vprasaj«: ocena nima naloge za privolitev (izid agenta je prebran podatek) - ne gre v oblak; pokvarjena datoteka = blokira
+    await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, vprasajZasebno: true, prvi: {} }));
+    assert.equal(await mozganiZaOceno(dir), null, "»vprasaj« brez privolitve");
+    await writeFile(path.join(dir, "izbira-mozganov.json"), "{pokvarjeno");
+    assert.equal(await mozganiZaOceno(dir), null, "pokvarjena datoteka");
+    await writeFile(path.join(dir, "izbira-mozganov.json"), JSON.stringify({ samodejno: true, prvi: {} }));
+    assert.equal((await mozganiZaOceno(dir))?.provider, "gemini", "samodejno: sme");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

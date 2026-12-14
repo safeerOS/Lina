@@ -239,6 +239,7 @@ export async function sprozi(
           sprozilecId: sprozilecId.slice(0, 32),
           ustvarjeno: zdaj.toISOString(),
           poteceDo: new Date(zdaj.getTime() + CAKAJOCE_MS).toISOString(),
+          ...(zadrziZasebno ? { razlog: "zasebno" as const } : {}),
         });
         return { akcija: "caka", id };
       }

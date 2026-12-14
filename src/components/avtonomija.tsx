@@ -140,6 +140,7 @@ export function Avtonomija({ onError }: { onError: (m: string) => void }) {
               <li key={c.id} className="grid gap-1 rounded-xl border border-[var(--color-rule)] p-3">
                 <span>{tA(`opravilo_${c.vrsta}`)}{c.prejemnik ? `: ${c.prejemnik}` : ""}</span>
                 {c.predloga ? <span className="text-[var(--color-moss)]">»{c.predloga}«</span> : null}
+                {c.razlog === "zasebno" ? <span className="text-sm text-[var(--color-ink)]">{tA("razlog_zasebno")}</span> : null}
                 <span className="text-xs text-[var(--color-moss)]">{tA("poteceDo")}: {new Date(c.poteceDo).toLocaleTimeString()}</span>
                 <span className="flex gap-2">
                   <button type="button" className={gumb} disabled={zaposlen} onClick={() => void ukaz({ ukaz: "odobri", id: c.id, podobne: jePodobne(c.id) }, false)}>{tA("odobri")}</button>

@@ -72,7 +72,7 @@ export type Pravilo = {
 export type Prejemnik = { id: string; ime: string; stevilka: string };
 export type Predloga = { id: string; besedilo: string };
 export type Povezava = { id: string; vrsta: "sms-predloga"; sprozilec: "nujen-klic"; predlogaId: string; prejemnikId: string };
-export type Cakajoce = { id: string; povezavaId: string; vrsta: VrstaOpravila; sprozilecId: string; ustvarjeno: string; poteceDo: string };
+export type Cakajoce = { id: string; povezavaId: string; vrsta: VrstaOpravila; sprozilecId: string; ustvarjeno: string; poteceDo: string; razlog?: "zasebno" };
 export type Poraba = { dan: string; vrste: Partial<Record<VrstaOpravila, number>>; prejemniki: Record<string, number> };
 export type StanjeAvtonomije = {
   v: 1;
@@ -286,7 +286,7 @@ export function normalizirajStanje(raw: unknown): StanjeAvtonomije | null {
     if (!o || typeof o !== "object" || typeof o.id !== "string" || !ID.test(o.id)) return null;
     if (!jeVrstaOpravila(o.vrsta) || typeof o.povezavaId !== "string" || typeof o.sprozilecId !== "string") return null;
     if (!jeCasISO(o.ustvarjeno) || !jeCasISO(o.poteceDo) || o.povezavaId.length > 32 || o.sprozilecId.length > 32) return null;
-    return { id: o.id, povezavaId: o.povezavaId, vrsta: o.vrsta, sprozilecId: o.sprozilecId, ustvarjeno: o.ustvarjeno, poteceDo: o.poteceDo };
+    return { id: o.id, povezavaId: o.povezavaId, vrsta: o.vrsta, sprozilecId: o.sprozilecId, ustvarjeno: o.ustvarjeno, poteceDo: o.poteceDo, ...(o.razlog === "zasebno" ? { razlog: "zasebno" as const } : {}) };
   });
   if (!prejemniki || !predloge || !povezave || !cakajoca) return null;
   if (!veljavenCas(r.povzetekUra)) return null;
