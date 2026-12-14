@@ -102,3 +102,11 @@ describe("S7: samodejni SMS ob zasebnem pravilu", { concurrency: 1 }, () => {
     assert.equal(sms(), 1);
   });
 });
+
+describe("S7: samodejni SMS v nacinu »vprasaj«", { concurrency: 1 }, () => {
+  it("ozadje nima koga vprasati: SMS caka na rocno odobritev", async () => {
+    const { dir, povezavaId } = await pripravi({ vprasajZasebno: true });
+    assert.deepEqual(await sprozi(dir, "sms-predloga", "dogodek", povezavaId, "CA1"), { izid: "caka", razlog: "zasebno" });
+    assert.equal(sms(), 0);
+  });
+});

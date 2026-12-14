@@ -9,7 +9,8 @@ import { opisZadetkov, pregledOdhodnega } from "./varovala-agentov.ts";
 import { casBesedilo, casBesediloEn, jeKoledarskaNamera, navodiloIzluscenja, odgovorDneva, razberiIzluscenje, vprasanjeDneva } from "./koledar.ts";
 import { dodajZapis, koledarBeri } from "./koledar.server.ts";
 import { activeBrain, pogovorBrain, razlogBrezAsistentke } from "./keys.server.ts";
-import { klicZNadomestnim, nacrtMozganov, nastavitveIzbire, zasebnoBlokiraOblak, zasebnoPraviloVklopljeno, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
+import { klicZNadomestnim, nacinZasebnega, nacrtMozganov, nastavitveIzbire, NALOGA_POGOVORA, zasebnoBlokiraOblak, zasebnoPraviloVklopljeno, zasebnoVOblakDovoljeno, type NacrtMozganov, type OznakaMozganov } from "./izbira-mozganov.server.ts";
+import { razlogZasebno } from "./zasebno-varovala.server.ts";
 import { besediloPreklopa, klicPoVerigiZBesedilom, verigaAsistentke } from "./preklop-ponudnikov.server.ts";
 import { izlocitevVzrok, preskociNedelujocega, razlogNapakeModela, stanjeNedelujocega, zabeleziIzidModela } from "./preklop-ponudnikov.ts";
 import type { Kandidat } from "./izbira-mozganov.ts";
@@ -941,6 +942,21 @@ const ROK_PONUDBE_MS = 10 * 60_000;
 const NAJVEC_PONUDB = 20;
 const ponudbeSibkejsega = new Map<string, { root: string; besedilo: string; kandidat: string; potece: number }>();
 export type PonudbaSibkejsega = { id: string; model: string };
+/** S7 »vprasaj« (lastnik 14. 12. 2026): predogled, kaj zasebnega gre ven in kam; lastnik dovoli za ta pogovor (dovoliZasebnoZaPogovor). */
+export type ProsnjaPrivolitve = { kaj: string; kam: string };
+
+/** Odgovor brez klica v oblak: v nacinu »vprasaj« prosnja za privolitev s predogledom, sicer posteno sporocilo pravila. */
+async function brezZasebnegaVOblak(root: string, kaj: string, besedilo: string, zgodovina: SporociloAsistenta[]): Promise<{ ok: false; sporocilo: string; zgodovina: SporociloAsistenta[]; privolitev?: ProsnjaPrivolitve }> {
+  if ((await nacinZasebnega(root)) !== "vprasaj") return { ok: false, sporocilo: SPOROCILO_ZASEBNO_BREZ_LOKALNEGA, zgodovina };
+  const k = (await pogovorBrain(root)) ?? (await nacrtMozganov(root, { besedilo }, { zaupno: true }).catch(() => null))?.red[0] ?? null;
+  const kam = k ? `${IME_PONUDNIKA[k.provider] ?? k.provider} ${k.model}` : "ponudnik v oblaku";
+  return {
+    ok: false,
+    sporocilo: `To sporočilo vsebuje zasebno vsebino (${kaj}). Brez vaše privolitve je ne pošljem v oblak. Ko kliknete »Dovoli za ta pogovor«, gre ponudniku ${kam}; privolitev velja za ta pogovor (največ 12 ur), ne za vedno.`,
+    zgodovina,
+    privolitev: { kaj, kam },
+  };
+}
 
 const SPOROCILO_ZASEBNO_BREZ_LOKALNEGA = "V pogovoru so zasebni podatki, lokalnega modela pa ni. Podatkov ne pošiljam v oblak. Dodaj »Lasten strežnik« ali izklopi pravilo »zasebno samo lokalno« v Nastavitvah.";
 
@@ -1057,7 +1073,7 @@ async function asistentPogovorNotranji(
   odvGithub?: OdvGithubKoda,
   /** Naloga 49: kandidat iz porabljene ponudbe (samo asistentPogovorSibkejsi) - velja samo za to sporocilo. */
   vsiliKandidat?: string,
-): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; sibkejsi?: PonudbaSibkejsega; mejaPorabe?: true }> {
+): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; sibkejsi?: PonudbaSibkejsega; mejaPorabe?: true; privolitev?: ProsnjaPrivolitve }> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const zgodovina = await asistentZgodovina(token, root);
@@ -1260,13 +1276,13 @@ async function asistentPogovorNotranji(
   let nacrt: Awaited<ReturnType<typeof nacrtMozganov>> = null;
   const zasebniPodatek = dokumenti.length > 0 || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek);
   try {
-    nacrt = await nacrtMozganov(root, { besedilo: novo }, { zaupno: povezave.length > 0 || dokumenti.length > 0 || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek), zasebno: dokumenti.length > 0 || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek) });
+    nacrt = await nacrtMozganov(root, { besedilo: novo }, { zaupno: povezave.length > 0 || dokumenti.length > 0 || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek), zasebno: dokumenti.length > 0 || zgodovinaVMeji(zgodovina, celo, okno).some(jePodatek), naloga: NALOGA_POGOVORA });
   } catch (napaka: unknown) {
     // napaka pri izbiri ne ustavi pogovora: velja izbrani model za pogovor ali isti kot za klice
     zapisiNapako("izbira_mozganov_ni_uspela", napaka);
     nacrt = null;
     // S7: ob vklopljenem pravilu napaka nacrta NE sme tiho pustiti zasebnih podatkov na oblacni poti (fail closed)
-    if (zasebniPodatek && (await zasebnoPraviloVklopljeno(root))) return { ok: false, sporocilo: SPOROCILO_ZASEBNO_BREZ_LOKALNEGA, zgodovina };
+    if (zasebniPodatek && !(await zasebnoVOblakDovoljeno(root, NALOGA_POGOVORA))) return { ok: false, sporocilo: SPOROCILO_ZASEBNO_BREZ_LOKALNEGA, zgodovina };
   }
   if (vsiliKandidat !== undefined) {
     // kandidat mora biti v nacrtu ZDAJ (isti filter zaupnosti: s podatkom tretjih nikoli brezplacni); samo ta, brez nadomestkov
@@ -1277,7 +1293,7 @@ async function asistentPogovorNotranji(
   // stranski klici (ucenje-lh, koledar, povzetek, omniroute in slovenska rezerva) ostanejo na stari poti; usmerjen je samo glavni odgovor
   // S7: ob vklopljeni nastavitvi zasebni podatki gredo samo lokalnemu modelu; brez njega posteno povemo (nikoli tiho v oblak)
   if (nacrt?.zasebno && nacrt.red.length === 0) {
-    return { ok: false, sporocilo: SPOROCILO_ZASEBNO_BREZ_LOKALNEGA, zgodovina };
+    return brezZasebnegaVOblak(root, dokumenti.length > 0 ? `dokumenti podjetja, ${dokumenti.length} odsekov` : "podatki v pogovoru: priponke, e-pošta ali koda", novo, zgodovina);
   }
   const zasebnoLokalno = nacrt?.zasebno === true && nacrt.red.length > 0;
   const izbranZaPogovor = (zasebnoLokalno ? nacrt?.red[0] : await pogovorBrain(root)) ?? nacrt?.red[0] ?? null;
@@ -1293,8 +1309,8 @@ async function asistentPogovorNotranji(
     const posta = zaupni
       ? await obdelajPostoVPogovoru(root, novo, async (system, text) =>
           // S7: e-posta je podatek; ob zasebnem pravilu ne gre oblaku
-          (await zasebnoBlokiraOblak(root, zaupni.provider))
-            ? { ok: false as const, sporocilo: "Zasebno pravilo je vklopljeno: e-pošte ne pošiljam v oblak. Dodaj »Lasten strežnik« ali izklopi pravilo v Nastavitvah." }
+          (await zasebnoBlokiraOblak(root, zaupni.provider, NALOGA_POGOVORA))
+            ? { ok: false as const, sporocilo: await razlogZasebno(root, "e-pošte") }
             : callProvider({ ...zaupni, text: hideSecret(text, zaupni.key), system, maxTokens: 800, najvecZnakov: 3000, najvecVhoda: 50_000, vsebinaKlica: false }),
         )
       : null;
@@ -1709,13 +1725,16 @@ async function pogovorSPriponkami(
   prebrano?: { besedila: PripravljenoBesedilo[]; oznaka: string },
   /** 29. 11. 2026 (ena pot): nacrt izbire po zahtevnosti iz glavne poti (naloga 42); brez njega izbrani model za pogovor. */
   nacrt?: NacrtMozganov | null,
-): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; mejaPorabe?: true }> {
+): Promise<{ ok: boolean; sporocilo: string; zgodovina: SporociloAsistenta[]; mejaPorabe?: true; privolitev?: ProsnjaPrivolitve }> {
   // kot glavna pot: brez izbranega modela prvi kandidat nacrta; priponka/GitHub je podatek tretjih - nikoli brezplacni model
   // A8: klic s pravimi priponkami nacrta ne poda - izracuna se tukaj (zaupno: priponka je podatek tretjih), sele ko izbranega modela ni
   // S7: priponka je zasebni podatek; ob vklopljenem pravilu samo lokalni model, sicer posten odgovor brez klica v oblak
-  const zasebniNacrt = await nacrtMozganov(root, { besedilo }, { zaupno: true, zasebno: true }).catch(async () =>
-    (await zasebnoPraviloVklopljeno(root)) ? ({ zasebno: true, red: [] } as unknown as NacrtMozganov) : null);
-  if (zasebniNacrt?.zasebno && zasebniNacrt.red.length === 0) return { ok: false, sporocilo: SPOROCILO_ZASEBNO_BREZ_LOKALNEGA, zgodovina };
+  const zasebniNacrt = await nacrtMozganov(root, { besedilo }, { zaupno: true, zasebno: true, naloga: NALOGA_POGOVORA }).catch(async () =>
+    !(await zasebnoVOblakDovoljeno(root, NALOGA_POGOVORA)) ? ({ zasebno: true, red: [] } as unknown as NacrtMozganov) : null);
+  if (zasebniNacrt?.zasebno && zasebniNacrt.red.length === 0) {
+    const imena = Array.isArray(priponke) ? priponke.map((x) => (x && typeof (x as { ime?: unknown }).ime === "string" ? String((x as { ime: string }).ime).slice(0, 80) : "")).filter(Boolean) : [];
+    return brezZasebnegaVOblak(root, imena.length ? `priponke: ${imena.join(", ")}` : `${prebrano?.oznaka ?? "prebrane datoteke"}`, besedilo, zgodovina);
+  }
   const shranjen = zasebniNacrt?.zasebno ? null : await pogovorBrain(root);
   const plan = zasebniNacrt?.zasebno ? zasebniNacrt : nacrt !== undefined || shranjen ? nacrt : await nacrtMozganov(root, { besedilo }, { zaupno: true }).catch(() => null);
   const izbrani = shranjen ?? plan?.red[0] ?? null;

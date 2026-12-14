@@ -387,7 +387,7 @@ async function privzetiKlicModela(dir: string, uc?: UcenjeKlica): Promise<KlicMo
   // S7: ko je v nalogo vstopil izid orodja (prebrana datoteka, splet, naprava; isti predikat kot imaPodatke), ob zasebnem pravilu ne gre oblaku - na vseh poteh spodaj
   const callProviderZOrodji: typeof klicPonudnika = async (m, sporocila, ...ostalo) =>
     sporocila.some((x) => { const ime = x.vloga === "orodje" && !x.odlozeno ? x.ime : x.vloga === "uporabnik" ? x.izid?.ime : undefined; return !!ime && ime !== "porocaj_vmesno" && ime !== "vprasaj_lastnika"; }) && (await zasebnoBlokiraOblak(dir, m.provider))
-      ? { ok: false, sporocilo: "Zasebno pravilo je vklopljeno: prebranih podatkov naloge ne pošiljam v oblak. Dodaj »Lasten strežnik« ali izklopi pravilo v Nastavitvah.", brezOmrezja: true }
+      ? { ok: false, sporocilo: await (await import("./zasebno-varovala.server.ts")).razlogZasebno(dir, "prebranih podatkov naloge"), brezOmrezja: true }
       : klicPonudnika(m, sporocila, ...ostalo);
   const { nadomestki } = await import("./izbira-mozganov.ts");
   // NALOGA-42: model, ki je odgovoril na prvi obrat, velja do konca teka (podpisi Gemini in id-ji klicev orodij so vezani na ponudnika)

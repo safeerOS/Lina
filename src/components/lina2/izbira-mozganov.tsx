@@ -41,7 +41,7 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
       zivo = false;
     };
   }, []);
-  async function shrani(data: { samodejno?: boolean; sodelovanje?: boolean; zasebnoLokalno?: boolean; klicTajniceVOblak?: boolean; sprejemTwilioObZasebnem?: boolean; stopnja?: string; prvi?: string; veriga?: string[] }): Promise<boolean> {
+  async function shrani(data: { samodejno?: boolean; sodelovanje?: boolean; zasebnoLokalno?: boolean; klicTajniceVOblak?: boolean; sprejemTwilioObZasebnem?: boolean; vprasajZasebno?: boolean; stopnja?: string; prvi?: string; veriga?: string[] }): Promise<boolean> {
     setNapaka("");
     try {
       setS(await nastaviIzbiroMozganovFn({ data }));
@@ -71,11 +71,24 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
         {jezikVmesnika() === "en" ? "Allow multi-model collaboration (local + external APIs)" : "Dovoli sodelovanje modelov (lokalni + zunanji API ponudniki)"}
       </label>
       {/* S7 (lastnik 14. 12. 2026): pravilo, izjema za klic v oblak z opozorilom, Twilio kot operater (vidno, ne tiho) */}
-      <label className={`${razred} mt-2`}>
-        <input type="checkbox" checked={s.zasebnoLokalno} aria-describedby="moz-zasebno-opis" onChange={(e) => void shrani({ zasebnoLokalno: e.target.checked })} data-zasebno-lokalno />
-        {t2("mozZasebno")}
-      </label>
-      <p id="moz-zasebno-opis" className="mt-1 text-xs text-[var(--color-moss)]">{t2("mozZasebnoOpis")}</p>
+      {/* S7 (lastnik 14. 12. 2026): nikoli = pravilo (blokira, ne vprasa); vprasaj = enkrat na nalogo s predogledom; samodejno */}
+      <fieldset role="radiogroup" className="mt-2" aria-describedby="moz-nacin-opis">
+        <legend className="text-sm">{t2("mozNacin")}</legend>
+        <label className={razred}>
+          <input type="radio" name="moz-zasebno-nacin" checked={s.zasebnoLokalno} aria-describedby="moz-zasebno-opis" onChange={() => void shrani({ zasebnoLokalno: true, vprasajZasebno: false })} data-zasebno-lokalno data-zasebno-nikoli />
+          {t2("mozNikoli")}
+        </label>
+        <p id="moz-zasebno-opis" className="mt-1 ml-6 text-xs text-[var(--color-moss)]">{t2("mozZasebnoOpis")}</p>
+        <label className={razred}>
+          <input type="radio" name="moz-zasebno-nacin" checked={!s.zasebnoLokalno && s.vprasajZasebno} onChange={() => void shrani({ zasebnoLokalno: false, vprasajZasebno: true })} data-zasebno-vprasaj />
+          {t2("mozVprasaj")}
+        </label>
+        <label className={razred}>
+          <input type="radio" name="moz-zasebno-nacin" checked={!s.zasebnoLokalno && !s.vprasajZasebno} onChange={() => void shrani({ zasebnoLokalno: false, vprasajZasebno: false })} data-zasebno-samodejno />
+          {t2("mozSamodejno")}
+        </label>
+        <p id="moz-nacin-opis" className="mt-1 text-xs text-[var(--color-moss)]">{t2("mozNacinOpis")}</p>
+      </fieldset>
       {s.zasebnoLokalno ? (
         <div className="mt-2 ml-6">
           <label className={razred}>

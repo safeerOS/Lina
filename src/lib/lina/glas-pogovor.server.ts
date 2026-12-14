@@ -64,7 +64,7 @@ export async function prepisiZvok(zvokB64: string, mime: string, token: string |
   const brain = await activeBrain(root);
   if (!brain) return { ok: false, sporocilo: "Lina še nima možganov. Izberite ponudnika v Nastavitve → Možgani." };
   // S7: glas lastnika je zasebna vsebina; ob zasebnem pravilu ne gre oblaku
-  if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, brain.provider)) return { ok: false, sporocilo: "Zasebno pravilo je vklopljeno: govora ne pošiljam v oblak. Dodaj »Lasten strežnik« ali izklopi pravilo v Nastavitvah." };
+  if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, brain.provider)) return { ok: false, sporocilo: await (await import("./zasebno-varovala.server.ts")).razlogZasebno(root, "govora") };
 
   if (brain.provider === "gemini" || brain.provider === "vertex") {
     // Dodatek »slovenski« (RSDO): lokalni prepis gre Geminiju kot nezaupan namig; ob napaki prepis brez namiga.

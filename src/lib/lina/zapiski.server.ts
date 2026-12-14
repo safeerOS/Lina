@@ -489,7 +489,7 @@ export async function povzetekKlicatelja(
   const brain = await pogovorBrain(root);
   if (!brain) return { ok: false, naslov, besedilo: t("zapiskiPovzetekBrez"), stevilo: vsi.length };
   // S7: sporocila klicateljev so zasebna vsebina; ob zasebnem pravilu ne gredo oblaku
-  if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, brain.provider)) return { ok: false, naslov, besedilo: "Zasebno pravilo je vklopljeno: sporočil klicateljev ne pošiljam v oblak. Dodaj »Lasten strežnik« ali izklopi pravilo v Nastavitvah.", stevilo: vsi.length };
+  if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, brain.provider)) return { ok: false, naslov, besedilo: await (await import("./zasebno-varovala.server.ts")).razlogZasebno(root, "sporočil klicateljev"), stevilo: vsi.length };
   const poziv = [
     `Povzemi vsa sporočila, ki jih je pustil klicatelj ${ime} v ${vsi.length} klicih${vsi.length > izbrani.length ? ` (spodaj najnovejših ${izbrani.length})` : ""}.`,
     "Napiši kratko in slovensko za lastnika: kaj klicatelj želi, kaj je še odprto ali nujno, kaj se je med klici spremenilo in kaj naj lastnik naredi. Ne izmišljaj podatkov, ki jih v zapiskih ni.",

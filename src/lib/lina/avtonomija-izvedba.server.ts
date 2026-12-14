@@ -21,7 +21,7 @@ import { signalDenarja } from "./plast.ts";
 import { readJsonFile, zamenjajDatoteko } from "./store.server.ts";
 import { glava, preberi, zahtevaTwilio, type ZahtevaTwilio } from "./twilio-racun.server.ts";
 import { tA } from "./besedila-avtonomija.ts";
-import { zasebnoPraviloVklopljeno } from "./zasebno-varovala.server.ts";
+import { zasebnoVOblakDovoljeno } from "./zasebno-varovala.server.ts";
 
 /**
  * Izvajalci avtonomnih opravil (faza 1: sms-predloga, povzetek-dneva), urnik in cakalna vrsta potrditev. Vsako dejanje gre skozi
@@ -220,7 +220,8 @@ export async function sprozi(
   const { dovoljenePredpone } = await preberiNastavitvePravil(root);
   // S7 (lastnik 14. 12. 2026): samodejni SMS prek Twilia ob zasebnem pravilu ne gre; zadrzi se med cakajoca (lastnik vidi besedilo)
   // in gre samo ob rocni odobritvi. Izjema klicev (klicTajniceVOblak) zanj ne velja; pokvarjena datoteka = pravilo velja.
-  const zadrziZasebno = opravilo === "sms-predloga" && opcije.potrjeno !== true && (await zasebnoPraviloVklopljeno(root));
+  // Nacin »vprasaj«: urnik nima koga vprasati, zato enako (zadrzi, rocna odobritev).
+  const zadrziZasebno = opravilo === "sms-predloga" && opcije.potrjeno !== true && !(await zasebnoVOblakDovoljeno(root));
   let odl: Odlocitev;
   try {
     odl = await spremeniStanje(root, (s): Odlocitev => {

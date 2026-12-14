@@ -1226,6 +1226,14 @@ export const asistentSibkejsiFn = createServerFn({ method: "POST" })
     return asistentPogovorSibkejsi(typeof data?.id === "string" ? data.id : null, await sessionToken());
   });
 
+/** S7 »vprasaj« (lastnik 14. 12. 2026): lastnikov klik »Dovoli za ta pogovor« (samo seja lastnika; velja za pogovor, najvec 12 ur). */
+export const dovoliZasebnoFn = createServerFn({ method: "POST" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  const { dovoliZasebnoZaPogovor } = await import("./izbira-mozganov.server.ts");
+  return dovoliZasebnoZaPogovor(await sessionToken());
+});
+
 export const koledarSeznamFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();
   clearLegacyCookie();
@@ -2845,7 +2853,7 @@ export const izbiraMozganovFn = createServerFn({ method: "GET" }).handler(async 
 });
 
 export const nastaviIzbiroMozganovFn = createServerFn({ method: "POST" })
-  .validator((data: { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }) => data)
+  .validator((data: { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; vprasajZasebno?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }) => data)
   .handler(async ({ data }) => {
     noStore();
     clearLegacyCookie();

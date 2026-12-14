@@ -20,8 +20,8 @@ import { izlocitevVzrok, jeIzlocen, klicPoVerigi, prevelikZa, stanjeNedelujocega
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { IME_PONUDNIKA, jeBrezplacenModel, type BrainProvider } from "./types.ts";
 
-export { NASTAVITVE_IZBIRE, NAJVEC_VERIGE, nastavitveIzbire, urejenaVeriga, zasebnoPraviloVklopljeno, zasebnoBlokiraOblak, zasebnoBlokiraKlic, zavrniTwilioObPravilu } from "./zasebno-varovala.server.ts";
-import { NASTAVITVE_IZBIRE, nastavitveIzbire, veljavnaVeriga, zasebnoPraviloVklopljeno, type Nastavitve } from "./zasebno-varovala.server.ts";
+export { NASTAVITVE_IZBIRE, NAJVEC_VERIGE, nastavitveIzbire, urejenaVeriga, zasebnoPraviloVklopljeno, zasebnoBlokiraOblak, zasebnoBlokiraKlic, zavrniTwilioObPravilu, nacinZasebnega, zasebnoVOblakDovoljeno, NALOGA_POGOVORA, type NacinZasebnega } from "./zasebno-varovala.server.ts";
+import { NASTAVITVE_IZBIRE, NALOGA_POGOVORA, nastavitveIzbire, prekliciPrivolitve, veljavnaVeriga, zabeleziPrivolitev, zasebnoVOblakDovoljeno, type Nastavitve } from "./zasebno-varovala.server.ts";
 
 export type Mozgani = Awaited<ReturnType<typeof kandidatiAsistentke>>["kandidati"][number] & { oznaka?: string };
 export type NacrtMozganov = { stopnja: Stopnja; razlog: string; red: Mozgani[]; /** S7: nacrt je za zasebne podatke (samo lokalni model) */ zasebno?: true };
@@ -51,11 +51,12 @@ async function vsiKandidati(root: string, o: { dovoljeni?: ReadonlySet<string>; 
  * Nacrt za eno nalogo: stopnja, razlog in vrstni red kandidatov. null = velja dosedanja pot (pogovorBrain): stikalo izklopljeno,
  * lastnik drzi rocno izbiro, ni kandidata ali je en sam ob izbranem modelu za pogovor.
  */
-export async function nacrtMozganov(dir: string | undefined, opis: OpisNaloge, o: { dovoljeni?: ReadonlySet<string>; zaupno?: boolean; zasebno?: boolean } = {}): Promise<NacrtMozganov | null> {
+export async function nacrtMozganov(dir: string | undefined, opis: OpisNaloge, o: { dovoljeni?: ReadonlySet<string>; zaupno?: boolean; zasebno?: boolean; naloga?: string } = {}): Promise<NacrtMozganov | null> {
   const root = resolveDataDir(dir);
   const n = await nastavitveIzbire(root);
   // S7: pravilo »zasebno -> lokalno« velja samo, ce ga je lastnik vklopil (nastavitev zasebnoLokalno; privzeto izklopljeno); velja TUDI ob izklopljeni samodejni izbiri
-  const zasebno = o.zasebno === true && (await zasebnoPraviloVklopljeno(root)); // pokvarjene nastavitve = pravilo velja (fail-closed)
+  // »vprasaj« brez privolitve za to nalogo = kot pravilo (samo lokalno); pokvarjene nastavitve = pravilo velja (fail-closed)
+  const zasebno = o.zasebno === true && !(await zasebnoVOblakDovoljeno(root, o.naloga));
   if (!n.samodejno && !zasebno) return null;
   const vsi = await vsiKandidati(root, { ...o, zasebno });
   // zasebno brez lokalnega modela: NI padca na dosedanjo (oblacno) pot; prazen vrstni red = klicatelj mora lastniku pošteno povedati
@@ -196,6 +197,8 @@ export type StanjeIzbire = {
   zasebnoLokalno: boolean;
   klicTajniceVOblak: boolean;
   sprejemTwilioObZasebnem: boolean;
+  /** S7: nacin »vprasaj« (velja ob izklopljenem pravilu) */
+  vprasajZasebno: boolean;
   /** lastnik drzi rocno izbiro modela za pogovor (ta ima prednost) */
   rocni: boolean;
   prvi: Partial<Record<Stopnja, string>>;
@@ -225,6 +228,7 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
     zasebnoLokalno: n.zasebnoLokalno === true,
     klicTajniceVOblak: n.klicTajniceVOblak === true,
     sprejemTwilioObZasebnem: n.sprejemTwilioObZasebnem !== false,
+    vprasajZasebno: n.vprasajZasebno === true,
     rocni: (await kandidatiAsistentke(root)).rocni,
     prvi: n.prvi,
     kandidati: edini.map((k) => ({ id: idKandidata(k), ponudnik: k.provider, model: k.model, ...oceniModel(k.provider, k.model) })),
@@ -240,7 +244,7 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
   };
 }
 
-export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }, token: string | null, dir?: string): Promise<StanjeIzbire> {
+export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; vprasajZasebno?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }, token: string | null, dir?: string): Promise<StanjeIzbire> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const n = await nastavitveIzbire(root);
@@ -249,6 +253,9 @@ export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; sodelov
   if (typeof vhod.zasebnoLokalno === "boolean") { if (vhod.zasebnoLokalno) n.zasebnoLokalno = true; else delete n.zasebnoLokalno; }
   if (typeof vhod.klicTajniceVOblak === "boolean") { if (vhod.klicTajniceVOblak) n.klicTajniceVOblak = true; else delete n.klicTajniceVOblak; }
   if (typeof vhod.sprejemTwilioObZasebnem === "boolean") { if (vhod.sprejemTwilioObZasebnem) delete n.sprejemTwilioObZasebnem; else n.sprejemTwilioObZasebnem = false; }
+  if (typeof vhod.vprasajZasebno === "boolean") { if (vhod.vprasajZasebno) n.vprasajZasebno = true; else delete n.vprasajZasebno; }
+  // nova izbira nacina = prejsnje privolitve ne veljajo vec
+  if (typeof vhod.zasebnoLokalno === "boolean" || typeof vhod.vprasajZasebno === "boolean") prekliciPrivolitve(root);
   if (vhod.veriga !== undefined) {
     // NALOGA-95: samo id shranjenih kandidatov; prazen seznam = privzeti red
     if (!Array.isArray(vhod.veriga)) throw new Error("Vrstni red mora biti seznam.");
@@ -266,4 +273,12 @@ export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; sodelov
   }
   await writeJson(root, NASTAVITVE_IZBIRE, n);
   return stanjeIzbire(token, root);
+}
+
+/** S7 »vprasaj«: lastnikov klik »Dovoli za ta pogovor« (samo seja lastnika); velja za pogovor do izteka ali spremembe nacina. */
+export async function dovoliZasebnoZaPogovor(token: string | null, dir?: string): Promise<{ ok: true }> {
+  const root = resolveDataDir(dir);
+  await requireOwner(token, root);
+  zabeleziPrivolitev(root, NALOGA_POGOVORA);
+  return { ok: true };
 }

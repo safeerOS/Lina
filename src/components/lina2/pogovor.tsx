@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Ustavljeno, zUstavitvijo } from "../../lib/lina/ustavi-cakanje.ts";
 import { en, jezikVmesnika, sl, sporociloNapake, sporociloStreznika, t } from "@/lib/lina/besedila.ts";
-import { asistentFn, napredekNalogFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
+import { asistentFn, napredekNalogFn, osnutekOdgovoraFn, zgodovinaZaOsvezitevFn, ustaviPogovorFn, pripraviPonovitevFn, asistentSibkejsiFn, dovoliZasebnoFn, nadaljujPorabaDanesFn, asistentZgodovinaFn, govorFn, koledarSeznamFn, koledarSpremeniFn, nastavitveObvestilFn, nastavitveZvokaFn, prepisFn, ukazOrkestratorjaFn } from "@/lib/lina/functions.ts";
 import { PRAG_GOVORA_RMS, ZaznavaGovora, omejitveMikrofona } from "@/lib/lina/zvok-mikrofon.ts";
 import { PRIVZETE_NASTAVITVE_OBVESTIL, odlociObvestilo } from "@/lib/lina/obvestila-odlocitev.ts";
 import { pregledDneva, razberiCas, uraBesedilo, type ZapisKoledar } from "@/lib/lina/koledar.ts";
@@ -206,6 +206,8 @@ export function AsistentPanel({
   const [sibkejsi, setSibkejsi] = useState<{ id: string; model: string; besedilo: string } | null>(null);
   /** NALOGA-85: dosezena dnevna meja porabe - lastnik odloci z gumbom (nikoli iz besedila pogovora). */
   const [mejaPorabe, setMejaPorabe] = useState(false);
+  // S7 »vprasaj«: prosnja za privolitev (kam gre zasebna vsebina) in sporocilo, ki ga po privolitvi posljemo znova
+  const [privolitev, setPrivolitev] = useState<{ kam: string; besedilo: string; vnos: boolean } | null>(null);
   const [namig, setNamig] = useState("");
   const [kopiranoCas, setKopiranoCas] = useState<string | null>(null);
   const [hitraOdprta, setHitraOdprta] = useState(false);
@@ -422,6 +424,7 @@ export function AsistentPanel({
     setNapaka("");
     setSibkejsi(null);
     setMejaPorabe(false);
+    setPrivolitev(null);
     setNamig("");
     const oznaka = zPriponkami.length ? `📎 ${zPriponkami.map((p) => p.datoteka.name).join(", ")}` : "";
     const casPoslano = new Date().toISOString();
@@ -457,6 +460,7 @@ export function AsistentPanel({
         setNapaka("mejaPorabe" in izid && izid.mejaPorabe ? izid.sporocilo : sporociloStreznika(izid.sporocilo));
         if ("sibkejsi" in izid && izid.sibkejsi) setSibkejsi({ ...izid.sibkejsi, besedilo: novo });
         if ("mejaPorabe" in izid && izid.mejaPorabe) setMejaPorabe(true);
+        if ("privolitev" in izid && izid.privolitev) setPrivolitev({ kam: izid.privolitev.kam, besedilo: novo, vnos: vsebina === undefined });
         // Znanje 22. 11. 2026: ob napaki uporabnikovo besedilo ostane (ne izgine), da lahko samo pritisne Poslji znova.
         if (vsebina === undefined) setBesedilo((prej) => prej || novo);
         // Neuspesno poslane priponke se vrnejo v vrstico, da jih uporabniku ni treba izbrati znova.
@@ -515,6 +519,25 @@ export function AsistentPanel({
       if (ziv.current) setNapaka(fault(e));
     }
   }
+  /** S7 »vprasaj«: en klik = privolitev za ta pogovor (streznik preveri sejo lastnika), nato isto sporocilo znova. */
+  async function dovoliZasebno() {
+    const p = privolitev;
+    if (!p || caka) return;
+    setPrivolitev(null);
+    try {
+      await dovoliZasebnoFn();
+      if (!ziv.current) return;
+      setNapaka("");
+      await (p.vnos ? poslji() : poslji(p.besedilo));
+    } catch (e) {
+      if (ziv.current) setNapaka(fault(e));
+    }
+  }
+  const gumbPrivolitve = privolitev ? (
+    <button type="button" disabled={caka} className="lina-gumb-majhen mt-1" onClick={() => void dovoliZasebno()}>
+      {t2("pogDovoliZasebno")} ({privolitev.kam})
+    </button>
+  ) : null;
   const gumbMeje = mejaPorabe ? (
     <button type="button" disabled={caka} className="lina-gumb-majhen mt-1" onClick={() => void nadaljujPoMeji()}>
       {t2("porNadaljuj")}
@@ -726,6 +749,7 @@ export function AsistentPanel({
           {stanje === "prepisujem" ? <p className="lina-odgovor-stanje">{t("mikPrepisujem")}</p> : null}
           {napaka ? <p role="alert" className="lina-odgovor-napaka">{napaka}</p> : null}
           {gumbSibkejsi}
+          {gumbPrivolitve}
           {gumbMeje}
           {namig ? <p className="lina-odgovor-stanje">{namig}</p> : null}
         </div>
@@ -1034,6 +1058,7 @@ export function AsistentPanel({
         <div className="mx-auto w-full max-w-[42rem] shrink-0 pt-2">
           {napaka ? <p role="alert" className="mb-1.5 text-xs sm:text-sm text-[var(--color-signal)] px-1">{napaka}</p> : null}
           {gumbSibkejsi ? <div className="mb-1.5 px-1">{gumbSibkejsi}</div> : null}
+          {gumbPrivolitve ? <div className="mb-1.5 px-1">{gumbPrivolitve}</div> : null}
           {gumbMeje ? <div className="mb-1.5 px-1">{gumbMeje}</div> : null}
           {namig ? <p className="mb-1.5 text-xs text-[var(--color-brass)] px-1">{namig}</p> : null}
 

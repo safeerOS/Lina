@@ -8,7 +8,7 @@ import { readJsonFile, resolveDataDir } from "./store.server.ts";
 export const NASTAVITVE_IZBIRE = "izbira-mozganov.json";
 
 /** veriga = NALOGA-95: lastnikov vrstni red preklopa ob izpadu ponudnika (id kandidatov; filtriran ob vsakem branju). */
-export type Nastavitve = { samodejno: boolean; sodelovanje?: boolean; zasebnoLokalno?: boolean; klicTajniceVOblak?: boolean; sprejemTwilioObZasebnem?: false; prvi: Partial<Record<Stopnja, string>>; veriga?: string[] };
+export type Nastavitve = { samodejno: boolean; sodelovanje?: boolean; zasebnoLokalno?: boolean; klicTajniceVOblak?: boolean; sprejemTwilioObZasebnem?: false; vprasajZasebno?: true; prvi: Partial<Record<Stopnja, string>>; veriga?: string[] };
 export const NAJVEC_VERIGE = 40;
 export const veljavnaVeriga = (v: unknown): string[] =>
   Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && x.length <= 120))].slice(0, NAJVEC_VERIGE) : [];
@@ -24,13 +24,13 @@ export async function nastavitveIzbire(dir?: string): Promise<Nastavitve> {
   }
   if (d === null) return { samodejno: true, prvi: {} };
   if (typeof d !== "object" || Array.isArray(d)) return { samodejno: false, prvi: {} };
-  const o = d as { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; prvi?: unknown };
+  const o = d as { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; vprasajZasebno?: unknown; prvi?: unknown };
   const prvi: Partial<Record<Stopnja, string>> = {};
   if (o.prvi && typeof o.prvi === "object") {
     for (const [s, v] of Object.entries(o.prvi as Record<string, unknown>)) if (jeStopnja(s) && typeof v === "string" && v.length <= 120) prvi[s] = v;
   }
   const veriga = veljavnaVeriga((o as { veriga?: unknown }).veriga);
-  return { samodejno: o.samodejno !== false, ...(o.sodelovanje === true ? { sodelovanje: true } : {}), ...(o.zasebnoLokalno === true ? { zasebnoLokalno: true } : {}), ...(o.klicTajniceVOblak === true ? { klicTajniceVOblak: true } : {}), ...(o.sprejemTwilioObZasebnem === false ? { sprejemTwilioObZasebnem: false as const } : {}), prvi, ...(veriga.length ? { veriga } : {}) };
+  return { samodejno: o.samodejno !== false, ...(o.sodelovanje === true ? { sodelovanje: true } : {}), ...(o.zasebnoLokalno === true ? { zasebnoLokalno: true } : {}), ...(o.klicTajniceVOblak === true ? { klicTajniceVOblak: true } : {}), ...(o.sprejemTwilioObZasebnem === false ? { sprejemTwilioObZasebnem: false as const } : {}), ...(o.vprasajZasebno === true ? { vprasajZasebno: true as const } : {}), prvi, ...(veriga.length ? { veriga } : {}) };
 }
 
 /**
@@ -41,7 +41,55 @@ export async function nastavitveIzbire(dir?: string): Promise<Nastavitve> {
 async function izbiraZaVarovalo(dir: string | undefined): Promise<Nastavitve> {
   const d = await readJsonFile<unknown>(resolveDataDir(dir), NASTAVITVE_IZBIRE);
   if (d !== null && (typeof d !== "object" || Array.isArray(d))) throw new Error("pokvarjene nastavitve izbire");
+  // neznana vrednost stikala zasebnosti (ne true/false) = pokvarjeno, nikoli tiho »izklopljeno« (opazanje 0307)
+  for (const k of ["zasebnoLokalno", "vprasajZasebno"] as const) {
+    const v = d === null ? undefined : (d as Record<string, unknown>)[k];
+    if (v !== undefined && typeof v !== "boolean") throw new Error("pokvarjene nastavitve izbire");
+  }
   return nastavitveIzbire(dir);
+}
+
+/**
+ * S7, lastnik 14. 12. 2026, nacin za zasebno vsebino: »nikoli« = pravilo zasebnoLokalno (blokira, ne vprasa); »vprasaj« = pravilo
+ * izklopljeno in vprasajZasebno (vprasa enkrat na nalogo, odgovor velja za to nalogo); »samodejno« = oboje izklopljeno.
+ * Pokvarjena datoteka = »nikoli« (fail-closed).
+ */
+export type NacinZasebnega = "nikoli" | "vprasaj" | "samodejno";
+export async function nacinZasebnega(dir: string | undefined): Promise<NacinZasebnega> {
+  return izbiraZaVarovalo(dir).then((n) => (n.zasebnoLokalno === true ? "nikoli" : n.vprasajZasebno === true ? "vprasaj" : "samodejno"), () => "nikoli" as const);
+}
+
+/** Naloga pogovora z asistentko (privolitev velja za ta pogovor do izteka ali spremembe nacina). */
+export const NALOGA_POGOVORA = "pogovor";
+export const TRAJANJE_PRIVOLITVE_MS = 12 * 3_600_000;
+/** Privolitve samo v pomnilniku streznika: ponovni zagon = Lina vprasa znova (ne za vedno). Kljuc: podatkovna mapa + naloga. */
+const privolitve = new Map<string, number>();
+const kljucPrivolitve = (dir: string | undefined, naloga: string) => `${resolveDataDir(dir)}\n${naloga}`;
+/** Klicati SAMO iz poti s preverjeno sejo lastnika (dovoliZasebnoZaPogovor); nikoli iz izida modela, orodja ali nastavitev. */
+export function zabeleziPrivolitev(dir: string | undefined, naloga: string, zdaj = Date.now()): void {
+  privolitve.set(kljucPrivolitve(dir, naloga), zdaj + TRAJANJE_PRIVOLITVE_MS);
+}
+/** Izbrise vse privolitve te podatkovne mape (ob spremembi nacina). */
+export function prekliciPrivolitve(dir: string | undefined): void {
+  const predpona = `${resolveDataDir(dir)}\n`;
+  for (const k of [...privolitve.keys()]) if (k.startsWith(predpona)) privolitve.delete(k);
+}
+function imaPrivolitev(dir: string | undefined, naloga: string | undefined, zdaj = Date.now()): boolean {
+  if (!naloga) return false;
+  const k = kljucPrivolitve(dir, naloga);
+  const do_ = privolitve.get(k);
+  if (do_ === undefined) return false;
+  if (do_ <= zdaj) { privolitve.delete(k); return false; }
+  return true;
+}
+
+/**
+ * Sme zasebna vsebina te naloge v oblak? Nacin se prebere ob VSAKEM klicu (pravilo, vklopljeno sredi naloge, velja takoj, tudi ob
+ * privolitvi). Brez naloge (pot v ozadju, ni koga vprasati) v nacinu »vprasaj« ne.
+ */
+export async function zasebnoVOblakDovoljeno(dir: string | undefined, naloga?: string): Promise<boolean> {
+  const nacin = await nacinZasebnega(dir);
+  return nacin === "samodejno" || (nacin === "vprasaj" && imaPrivolitev(dir, naloga));
 }
 
 /** Je pravilo »zasebno samo lokalno« vklopljeno? Pokvarjena datoteka = da (fail-closed). */
@@ -49,9 +97,9 @@ export async function zasebnoPraviloVklopljeno(dir: string | undefined): Promise
   return izbiraZaVarovalo(dir).then((n) => n.zasebnoLokalno === true, () => true);
 }
 
-export async function zasebnoBlokiraOblak(dir: string | undefined, ponudnik: string): Promise<boolean> {
+export async function zasebnoBlokiraOblak(dir: string | undefined, ponudnik: string, naloga?: string): Promise<boolean> {
   if (ponudnik === "custom") return false;
-  return izbiraZaVarovalo(dir).then((n) => n.zasebnoLokalno === true, () => true);
+  return !(await zasebnoVOblakDovoljeno(dir, naloga));
 }
 
 /**
@@ -71,4 +119,11 @@ export async function zasebnoBlokiraKlic(dir: string | undefined, ponudnik: stri
 /** NALOGA-95: lastnikov vrstni red verige (pokvarjena datoteka = privzeti red). */
 export async function urejenaVeriga(dir?: string): Promise<string[]> {
   return (await nastavitveIzbire(dir)).veriga ?? [];
+}
+
+/** Posteno sporocilo poti, ki zasebnega ne poslje: pravilo ali nacin »vprasaj« na poti, ki ne zna vprasati za privolitev. */
+export async function razlogZasebno(dir: string | undefined, kaj: string): Promise<string> {
+  return (await nacinZasebnega(dir)) === "vprasaj"
+    ? `Način »vprašaj«: ${kaj} ne pošiljam v oblak, ker tu ne morem vprašati za vašo privolitev. Dodaj »Lasten strežnik« ali v Nastavitvah izberi »samodejno«.`
+    : `Zasebno pravilo je vklopljeno: ${kaj} ne pošiljam v oblak. Dodaj »Lasten strežnik« ali izklopi pravilo v Nastavitvah.`;
 }
