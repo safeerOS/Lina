@@ -3,6 +3,7 @@
  * Kandidati so SAMO lastnikovi shranjeni ponudniki in kljuci (ponudniki.json, nabor kljucev; nikoli kljuc iz okolja). Lastnikov
  * vrstni red je `veriga` v izbira-mozganov.json, filtriran ob vsakem branju. Nic se ne shrani ob preklopu. Komentarji brez sumnikov.
  */
+import { googleNeUporabljam } from "./google-ne-uporabljam.server.ts";
 import { idKandidata, type Kandidat } from "./izbira-mozganov.ts";
 import { urejenaVeriga } from "./zasebno-varovala.server.ts";
 import { ALIAS_LOKALNIH, oceniModel } from "./izbira-mozganov.ts";
@@ -57,7 +58,9 @@ export async function verigaKlica(dir?: string): Promise<Mozgani[]> {
   const kandidati = (await shranjeni(root)).filter(
     (k) => !samoAsistentka.has(k.provider) && !jeBrezplacenModel(k.model) && k.provider !== "omniroute" && k.provider !== "nvidia" && (k.provider !== "custom" || k.model === ALIAS_LOKALNIH),
   );
-  return verigaPreklopa(glavni, kandidati, await urejenaVeriga(root));
+  const veriga = verigaPreklopa(glavni, kandidati, await urejenaVeriga(root));
+  // 0.2.44 S1: uporabnik Googla ne uporablja - Vertex ni v verigi klica (ne izloci se, ne steje, ne vleče prijave)
+  return (await googleNeUporabljam(root)) ? veriga.filter((m) => m.provider !== "vertex") : veriga;
 }
 
 /** Prvi neizloceni v verigi klica (za poti, ki model izberejo enkrat, npr. osebno razumevanje). */
@@ -117,6 +120,7 @@ export { idKandidata };
 export async function steviloIzlocenih(dir?: string): Promise<number> {
   const root = resolveDataDir(dir);
   const glavni = await activeBrain(root).catch(() => null);
-  const vsi = [...(glavni ? [glavni] : []), ...(await shranjeni(root))];
+  const brezGoogla = await googleNeUporabljam(root);
+  const vsi = [...(glavni ? [glavni] : []), ...(await shranjeni(root))].filter((m) => !(brezGoogla && m.provider === "vertex"));
   return new Set(vsi.filter((m) => jeIzlocen(m)).map((m) => kljucIzlocitve(m))).size;
 }

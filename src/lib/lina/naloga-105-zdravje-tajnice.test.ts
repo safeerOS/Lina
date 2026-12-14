@@ -19,6 +19,7 @@ import { izloci, jeIzlocen, odprteIzlocitve, pocistiIzlocitve } from "./preklop-
 import { verigaKlica } from "./preklop-ponudnikov.server.ts";
 import { mapaPrijave } from "./google-poti.server.ts";
 import { potAdc } from "./prijava-google.server.ts";
+import { writeJson } from "./store.server.ts";
 
 const KOREN = mkdtempSync(path.join(tmpdir(), "lina-n105-"));
 process.on("exit", () => rmSync(KOREN, { recursive: true, force: true }));
@@ -51,6 +52,8 @@ afterEach(() => {
 async function lastnik(): Promise<{ dir: string; token: string }> {
   const dir = await mkdtemp(path.join(KOREN, "d-"));
   process.env.LINA_DATA = dir;
+  // 0.2.44 S1(a): vrstica tajnice je samo, ce racunalnik streze klicem - tu glas telefona (brez njega vrstice ni: kaj-potrebuje-google-ne-uporabljam.test.ts)
+  await writeJson(dir, "glas-telefon.json", { vklop: true });
   return { dir, token: await setupOwner("geslo-test-1234", dir) };
 }
 

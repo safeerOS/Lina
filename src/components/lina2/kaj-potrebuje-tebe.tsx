@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { NAMIG, Podrazdelek } from "@/components/ui-lina.tsx";
 import { tF, type BesedaF } from "@/lib/lina/besedila-founderos.ts";
 import { IME_PONUDNIKA, type BrainProvider } from "@/lib/lina/types.ts";
-import { kajPotrebujeTebeFn, nastaviKajPotrebujeFn, stanjeKajPotrebujeFn, stanjePovezavFn } from "@/lib/lina/functions.ts";
+import { googleNeUporabljamFn, kajPotrebujeTebeFn, nastaviGoogleNeUporabljamFn, nastaviKajPotrebujeFn, stanjeKajPotrebujeFn, stanjePovezavFn } from "@/lib/lina/functions.ts";
 import {
   SIDRO_VIRA, STRAN_VIRA, jeNapakaVira, jePrijavaObvezna, skupajPotreb, vrsticePotreb, zKlici,
   type IdPovezave, type IzidVira, type KajPotrebujeTebe, type Povezava, type StanjePovezave, type VirPotrebe,
@@ -177,7 +177,7 @@ const IME_POVEZAVE: Record<IdPovezave, BesedaF> = {
   google: "google", sip: "sip", twilio: "twilio", n8n: "n8n_ime", brave: "brave", tinyfish: "tinyfish", github: "github", soniox: "soniox",
 };
 const NAPIS_STANJA: Record<StanjePovezave, BesedaF> = {
-  deluje: "deluje", nastavljeno: "nastavljeno", ni_nastavljeno: "ni_nastavljeno", napaka: "napakaPovezave",
+  deluje: "deluje", nastavljeno: "nastavljeno", ni_nastavljeno: "ni_nastavljeno", ni_v_uporabi: "ni_v_uporabi", napaka: "napakaPovezave",
 };
 export function razredPike(s: StanjePovezave): string {
   return s === "deluje" ? "lina2-pika-ok" : s === "napaka" ? "lina2-pika-slaba" : "lina2-pika-neznano";
@@ -192,7 +192,29 @@ export function StanjePovezavPregled() {
       .then((r) => setPovezave(r.povezave))
       .catch(() => setNapaka(true));
   }, []);
-  return <StanjePovezavSeznam povezave={povezave} napaka={napaka} />;
+  const [neGoogle, setNeGoogle] = useState(false);
+  useEffect(() => {
+    void googleNeUporabljamFn().then((r) => setNeGoogle(r.ne)).catch(() => {});
+  }, []);
+  const preklopi = (ne: boolean) => {
+    void nastaviGoogleNeUporabljamFn({ data: { ne } })
+      .then((r) => {
+        setNeGoogle(r.ne);
+        return stanjePovezavFn();
+      })
+      .then((r) => setPovezave(r.povezave))
+      .catch(() => setNapaka(true));
+  };
+  return (
+    <>
+      <StanjePovezavSeznam povezave={povezave} napaka={napaka} />
+      <label className="flex min-h-9 items-center gap-2 text-sm">
+        <input type="checkbox" checked={neGoogle} onChange={(e) => preklopi(e.target.checked)} />
+        {tF("googleNeUporabljam")}
+      </label>
+      <p className={NAMIG}>{tF("googleNeUporabljamOpis")}</p>
+    </>
+  );
 }
 
 export function StanjePovezavSeznam({ povezave, napaka }: { povezave: Povezava[] | null; napaka: boolean }) {

@@ -18,6 +18,7 @@ import { preberiNastavitveSip, stanjeRegistracijeSip } from "./sip/sluzba-sip.se
 import { steviloIzlocenih, verigaKlica } from "./preklop-ponudnikov.server.ts";
 import { jeIzlocen } from "./preklop-ponudnikov.ts";
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
+import { googleNeUporabljam } from "./google-ne-uporabljam.server.ts";
 import { stanjeVprasanjZaRoot } from "./vprasanja-agentov.server.ts";
 
 /**
@@ -61,7 +62,9 @@ async function preberiObvezno<T>(root: string, ime: string): Promise<T | null> {
 export const PRIVZETI_BRALCI: Record<Exclude<VirPotrebe, "klici" | "avtonomija">, BralecVira> = {
   // NALOGA-105: zdravje tajnice iz iste verige, kot jo uporabi klic (verigaKlica); samo branje izlocitev (jeIzlocen), nobenega klica
   // modela, izlocitve ali zapisa nadomestka. prek = id ponudnika (zaprt nabor), ime prevede kartica.
-  tajnica: async (root) => {
+  tajnica: async (root, token) => {
+    // 0.2.44 S1(a): vrstica samo, ce racunalnik streze klicem (SIP, Twilio ali glas telefona); sicer tajnica na racunalniku nima dela in ni napaka
+    if (!(await racunalnikStrezeKlicem(root, token))) return null;
     // Prijava, ki se ni izmerjena (zagon), ni dokazano neveljavna: brez datoteke Line Vertex uporabi privzeti ADC uporabnika
     // (adc.server.ts izAdc), zato odsotnost datoteke ni dokaz (slepi pregled 105, 1 - zavrnjeno po preverbi). Kot telefon: NEZNANO ni »nadomestek«.
     const z = zdravjeTajnice((await verigaKlica(root)).map((m) => ({ ponudnik: m.provider, izlocen: jeIzlocen(m) })));
@@ -99,6 +102,14 @@ export const PRIVZETI_BRALCI: Record<Exclude<VirPotrebe, "klici" | "avtonomija">
   preklop: async (root) => ({ stevilo: await steviloIzlocenih(root), najstarejse: null }),
   povezave: async (root, token) => ({ stevilo: steviloNapakPovezav(await preberiPovezave(root, token)), najstarejse: null }),
 };
+
+/** SIP nastavljen, Twilio nastavljen ali glas telefona vklopljen: klici gredo prek verige na racunalniku. */
+export async function racunalnikStrezeKlicem(root: string, token: string | null): Promise<boolean> {
+  const glas = await readJsonFile<{ vklop?: unknown }>(root, "glas-telefon.json").catch(() => null);
+  if (glas?.vklop === true) return true;
+  if (await imaSifriranKljuc(root, "twilio.json", (f) => typeof f.sid === "string" && f.sid && typeof f.kljucSid === "string" && f.kljucSid).catch(() => false)) return true;
+  return (await preberiNastavitveSip(token, root).catch(() => null))?.nastavljen === true;
+}
 
 export async function kajPotrebujeTebe(
   token: string | null,
@@ -138,7 +149,7 @@ const kljucNastavljen = (ime: string, polje: (f: Record<string, unknown>) => unk
   (await imaSifriranKljuc(root, ime, polje)) ? "nastavljeno" : "ni_nastavljeno";
 
 export const BRALCI_POVEZAV: Record<IdPovezave, BralecPovezave> = {
-  google: async (root) => stanjeGoogla(zdravjePrijave(), existsSync(potAdc(mapaPrijave(root)))),
+  google: async (root) => stanjeGoogla(zdravjePrijave(), existsSync(potAdc(mapaPrijave(root))), await googleNeUporabljam(root)),
   // sluzba SIP obstaja sele po uskladiSip; brez nje »izklopljen« ne pomeni »ni nastavitev« (slepi pregled 90, 3)
   sip: async (root, token) => {
     const z = stanjeSipa((await stanjeRegistracijeSip(token, root)).stanje);

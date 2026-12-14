@@ -3096,6 +3096,24 @@ export const nastaviKajPotrebujeFn = createServerFn({ method: "POST" })
     return nastaviKajPotrebuje(data.vklop, await sessionToken());
   });
 
+/** 0.2.44 S1: lastnik sporoci, da Googla ne uporablja (brez prijave); branje in nastavitev. */
+export const googleNeUporabljamFn = createServerFn({ method: "GET" }).handler(async () => {
+  noStore();
+  clearLegacyCookie();
+  await requireOwner(await sessionToken(), resolveDataDir());
+  const { googleNeUporabljam } = await import("./google-ne-uporabljam.server.ts");
+  return { ne: await googleNeUporabljam() };
+});
+
+export const nastaviGoogleNeUporabljamFn = createServerFn({ method: "POST" })
+  .validator((data: { ne?: unknown }) => ({ ne: data?.ne === true }))
+  .handler(async ({ data }) => {
+    noStore();
+    clearLegacyCookie();
+    const { nastaviGoogleNeUporabljam } = await import("./google-ne-uporabljam.server.ts");
+    return nastaviGoogleNeUporabljam(data.ne, await sessionToken());
+  });
+
 /** NALOGA-90: pregled »Stanje povezav« (deluje / nastavljeno / ni nastavljeno / napaka; brez kljucev, brez omrezja). */
 export const stanjePovezavFn = createServerFn({ method: "GET" }).handler(async () => {
   noStore();

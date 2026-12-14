@@ -78,15 +78,17 @@ export function zKlici(viri: readonly IzidVira[], nepregledani: number): IzidVir
 
 // ------------------------------------------------------------------ Stanje povezav
 
-export type StanjePovezave = "deluje" | "nastavljeno" | "ni_nastavljeno" | "napaka";
+export type StanjePovezave = "deluje" | "nastavljeno" | "ni_nastavljeno" | "ni_v_uporabi" | "napaka";
 export type IdPovezave = "google" | "sip" | "twilio" | "brave" | "tinyfish" | "github" | "soniox" | "n8n";
 export type Povezava = { id: IdPovezave; stanje: StanjePovezave };
 
 export const RED_POVEZAV: readonly IdPovezave[] = ["google", "sip", "twilio", "n8n", "brave", "tinyfish", "github", "soniox"];
 
 /** Google: zelena samo po zadnjem uspehu prijave; neznano z datoteko prijave = nastavljeno (se ni preverjeno). */
-export function stanjeGoogla(zdravje: "neznano" | "deluje" | "manjka" | "potekla", imaDatoteko: boolean): StanjePovezave {
+export function stanjeGoogla(zdravje: "neznano" | "deluje" | "manjka" | "potekla", imaDatoteko: boolean, neUporablja = false): StanjePovezave {
   if (zdravje === "deluje") return "deluje";
+  // 0.2.44 S1: uporabnik Googla ne uporablja (odlocitev shranjena): brez veljavne prijave to ni napaka
+  if (neUporablja) return "ni_v_uporabi";
   if (zdravje === "potekla") return "napaka";
   if (zdravje === "manjka") return "ni_nastavljeno";
   return imaDatoteko ? "nastavljeno" : "ni_nastavljeno";
