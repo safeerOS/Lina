@@ -2516,7 +2516,7 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
           else {
             const prej = await pr.preberiProjekt(root, pid);
             // popravek po koncu naloge: besedilo je lastnikovo (vrata zgoraj), nadaljuje se tudi narejen projekt
-            const po = await pr.nadaljujProjekt(root, pid, (await o.seznam()).filter((x) => !x.nepreverjeno), u.vrsta === "projekt-popravek" ? { popravek: u.besedilo as string } : {});
+            await pr.nadaljujProjekt(root, pid, (await o.seznam()).filter((x) => !x.nepreverjeno), u.vrsta === "projekt-popravek" ? { popravek: u.besedilo as string } : {});
             try {
               await pr.zazeniProjekt(root, pid, { vPogovor: true });
             } catch (e) {
@@ -2524,7 +2524,7 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
               // če je naloga kljub napaki nastala in teče, zapis projekta ostane pri njej
               const tece = (await o.seznam()).some((x) => x.projekt === pid && !x.nepreverjeno && !KONCNE_FAZE.includes(x.faza));
               // D2: povrne samo polja nadaljevanja; vmes zapisano (lastnikovo sporočilo) ostane
-              if (prej && !tece) await pr.povrniNadaljevanje(root, prej, po);
+              if (prej && !tece) await pr.povrniNadaljevanje(root, prej, u.vrsta === "projekt-popravek" ? (u.besedilo as string) : undefined);
               throw e;
             }
             return;

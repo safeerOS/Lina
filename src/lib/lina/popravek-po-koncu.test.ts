@@ -113,14 +113,26 @@ describe("D2: povrnitev neuspelega nadaljevanja", () => {
       const id = await narejen(podatki, delo);
       const { povrniNadaljevanje, spremeniProjekt } = await import("./projekt.server.ts");
       const prej = (await preberiProjekt(podatki, id))!;
-      const po = await nadaljujProjekt(podatki, id, [], { popravek: "Dodaj naslov." });
+      await nadaljujProjekt(podatki, id, [], { popravek: "Dodaj naslov." });
       // med nadaljevanjem in povrnitvijo lastnik pošlje novo sporočilo (drug zapis v vrsti)
       await spremeniProjekt(podatki, id, (p) => ({ ...p, sporocilaLastnika: [...p.sporocilaLastnika, "Vmesno sporočilo."] }));
-      await povrniNadaljevanje(podatki, prej, po);
+      await povrniNadaljevanje(podatki, prej, "Dodaj naslov.");
       const p = (await preberiProjekt(podatki, id))!;
       assert.equal(p.faza, "narejeno");
       assert.deepEqual(p.merila, prej.merila);
       assert.deepEqual(p.sporocilaLastnika, ["Vmesno sporočilo."]);
+    });
+  });
+
+  it("navaden »Nadaljuj« (brez popravka) ob neuspelem zagonu ne zbriše starejšega lastnikovega sporočila (slepi pregled 14. 12. 2026)", async () => {
+    await zMapama(async (podatki, delo) => {
+      const id = await narejen(podatki, delo);
+      const { povrniNadaljevanje, spremeniProjekt } = await import("./projekt.server.ts");
+      await spremeniProjekt(podatki, id, (p) => ({ ...p, faza: "ni-narejeno", razlog: "preverjanje", sporocilaLastnika: ["Starejše sporočilo."] }));
+      const prej = (await preberiProjekt(podatki, id))!;
+      await nadaljujProjekt(podatki, id, []);
+      await povrniNadaljevanje(podatki, prej);
+      assert.deepEqual((await preberiProjekt(podatki, id))!.sporocilaLastnika, ["Starejše sporočilo."]);
     });
   });
 });
