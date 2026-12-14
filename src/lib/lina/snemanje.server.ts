@@ -126,6 +126,8 @@ export function pozabiZaceteSnemanja(): void {
  */
 export async function zacniSnemanje(root: string, callSid: string, pravila: Pick<LinaPravila, "nacinKlica" | "snemanjeVklop">, odv: Odvisnosti = {}): Promise<string | null> {
   if (!smeSnemati(pravila) || !SID_KLICA.test(callSid)) return null;
+  // S7 (lastnik 14. 12. 2026): ob zasebnem pravilu je Twilio samo operater - brez snemanja pri njem (izjema klicTajniceVOblak)
+  if (await (await import("./izbira-mozganov.server.ts")).zasebnoBlokiraKlic(root, "twilio")) return null;
   const k = kljuc(root, callSid);
   if (zaceti.has(k)) return null;
   const zdaj = (odv.zdaj ?? Date.now)();

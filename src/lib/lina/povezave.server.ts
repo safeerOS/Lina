@@ -334,9 +334,13 @@ function poskusi(url: URL, init: RequestInit, kosi: Buffer | undefined, rabljena
  * fetch za Googlove gostitelje prek ogretega bazena. Izklopljeno ali tuj gostitelj: obicajni fetch (isti rezultat kot doslej).
  * Meritev: zapise hladno/toplo povezavo in 429 v zbiralnik trenutnega obrata (samo stevila).
  */
+// Opazanje 0306 (lastnik 14. 12. 2026): ce je globalThis.fetch zamenjan (preizkus s stevcem), gre skozenj tudi topli klic;
+// v pravem teku ga nihce ne zamenja, zato se vedenje ne spremeni.
+const izvirniFetch = globalThis.fetch;
+
 export async function topliFetch(vhod: string | URL, init: RequestInit = {}): Promise<Response> {
   const url = new URL(vhod);
-  if (!vklopljeno || url.protocol !== "https:" || !dovoli(url.hostname)) return fetch(url.toString(), init);
+  if (!vklopljeno || url.protocol !== "https:" || !dovoli(url.hostname) || globalThis.fetch !== izvirniFetch) return fetch(url.toString(), init);
   const kosi = telo(init);
   // HTTP/2 (ce je vklopljen): ena trajna seja; ob napaki seje pred odgovorom enkrat HTTP/1.1 in premor HTTP/2.
   if (http2Vklop && http2Preizkus && Date.now() >= h2PremorDo) {

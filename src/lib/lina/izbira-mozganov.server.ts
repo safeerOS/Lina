@@ -26,7 +26,7 @@ export type Mozgani = Awaited<ReturnType<typeof kandidatiAsistentke>>["kandidati
 export type NacrtMozganov = { stopnja: Stopnja; razlog: string; red: Mozgani[]; /** S7: nacrt je za zasebne podatke (samo lokalni model) */ zasebno?: true };
 export type OznakaMozganov = { ponudnik: BrainProvider; model: string; stopnja: Stopnja; razlog: string; preklop?: true };
 /** veriga = NALOGA-95: lastnikov vrstni red preklopa ob izpadu ponudnika (id kandidatov; filtriran ob vsakem branju). */
-type Nastavitve = { samodejno: boolean; sodelovanje?: boolean; zasebnoLokalno?: boolean; klicTajniceVOblak?: boolean; prvi: Partial<Record<Stopnja, string>>; veriga?: string[] };
+type Nastavitve = { samodejno: boolean; sodelovanje?: boolean; zasebnoLokalno?: boolean; klicTajniceVOblak?: boolean; sprejemTwilioObZasebnem?: false; prvi: Partial<Record<Stopnja, string>>; veriga?: string[] };
 export const NAJVEC_VERIGE = 40;
 const veljavnaVeriga = (v: unknown): string[] =>
   Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && x.length <= 120))].slice(0, NAJVEC_VERIGE) : [];
@@ -42,13 +42,13 @@ export async function nastavitveIzbire(dir?: string): Promise<Nastavitve> {
   }
   if (d === null) return { samodejno: true, prvi: {} };
   if (typeof d !== "object" || Array.isArray(d)) return { samodejno: false, prvi: {} };
-  const o = d as { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; prvi?: unknown };
+  const o = d as { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; prvi?: unknown };
   const prvi: Partial<Record<Stopnja, string>> = {};
   if (o.prvi && typeof o.prvi === "object") {
     for (const [s, v] of Object.entries(o.prvi as Record<string, unknown>)) if (jeStopnja(s) && typeof v === "string" && v.length <= 120) prvi[s] = v;
   }
   const veriga = veljavnaVeriga((o as { veriga?: unknown }).veriga);
-  return { samodejno: o.samodejno !== false, ...(o.sodelovanje === true ? { sodelovanje: true } : {}), ...(o.zasebnoLokalno === true ? { zasebnoLokalno: true } : {}), ...(o.klicTajniceVOblak === true ? { klicTajniceVOblak: true } : {}), prvi, ...(veriga.length ? { veriga } : {}) };
+  return { samodejno: o.samodejno !== false, ...(o.sodelovanje === true ? { sodelovanje: true } : {}), ...(o.zasebnoLokalno === true ? { zasebnoLokalno: true } : {}), ...(o.klicTajniceVOblak === true ? { klicTajniceVOblak: true } : {}), ...(o.sprejemTwilioObZasebnem === false ? { sprejemTwilioObZasebnem: false as const } : {}), prvi, ...(veriga.length ? { veriga } : {}) };
 }
 
 /** NALOGA-95: lastnikov vrstni red verige (pokvarjena datoteka = privzeti red). */
@@ -243,6 +243,14 @@ export async function zasebnoBlokiraOblak(dir: string | undefined, ponudnik: str
   return nastavitveIzbire(dir).then((n) => n.zasebnoLokalno === true, () => true);
 }
 
+/**
+ * S7, lastnik 14. 12. 2026: Twilio je ob zasebnem pravilu nujni operater in je privzeto sprejet; lastnik ga izklopi s
+ * sprejemTwilioObZasebnem: false (ostane samo SIP). Napaka branja nastavitev = zavrni (fail-closed kot ostala varovala).
+ */
+export async function zavrniTwilioObPravilu(dir: string | undefined): Promise<boolean> {
+  return nastavitveIzbire(dir).then((n) => n.zasebnoLokalno === true && n.sprejemTwilioObZasebnem === false, () => true);
+}
+
 /** S7 (a), lastnik 14. 12. 2026: pravilo velja tudi za zive klice tajnice; edina izjema je izrecna nastavitev klicTajniceVOblak. */
 export async function zasebnoBlokiraKlic(dir: string | undefined, ponudnik: string): Promise<boolean> {
   if (ponudnik === "custom") return false;
@@ -275,7 +283,7 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
   };
 }
 
-export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }, token: string | null, dir?: string): Promise<StanjeIzbire> {
+export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; stopnja?: unknown; prvi?: unknown; veriga?: unknown }, token: string | null, dir?: string): Promise<StanjeIzbire> {
   const root = resolveDataDir(dir);
   await requireOwner(token, root);
   const n = await nastavitveIzbire(root);
@@ -283,6 +291,7 @@ export async function nastaviIzbiroMozganov(vhod: { samodejno?: unknown; sodelov
   if (typeof vhod.sodelovanje === "boolean") n.sodelovanje = vhod.sodelovanje;
   if (typeof vhod.zasebnoLokalno === "boolean") { if (vhod.zasebnoLokalno) n.zasebnoLokalno = true; else delete n.zasebnoLokalno; }
   if (typeof vhod.klicTajniceVOblak === "boolean") { if (vhod.klicTajniceVOblak) n.klicTajniceVOblak = true; else delete n.klicTajniceVOblak; }
+  if (typeof vhod.sprejemTwilioObZasebnem === "boolean") { if (vhod.sprejemTwilioObZasebnem) delete n.sprejemTwilioObZasebnem; else n.sprejemTwilioObZasebnem = false; }
   if (vhod.veriga !== undefined) {
     // NALOGA-95: samo id shranjenih kandidatov; prazen seznam = privzeti red
     if (!Array.isArray(vhod.veriga)) throw new Error("Vrstni red mora biti seznam.");

@@ -1083,6 +1083,8 @@ async function obdelajVoiceZahtevo(
       return poslji(zZbiranjem(govorjeno, izid.konec ? null : naprejPoDialu, rok, tisinaZa(izid.call)));
     }
 
+    // S7 (lastnik 14. 12. 2026): kdor ob zasebnem pravilu ne sprejme Twilia kot operaterja, klic zavrne pred govorom in razpoznavo
+    if (await (await import("./izbira-mozganov.server.ts")).zavrniTwilioObPravilu(root)) return poslji("<Reject/>");
     if (!line.open) return poslji(zZbiranjem(await povej(zRazkritjem(pravila, t("linijaZaprta"))), null));
 
     // En klic naenkrat (lastnik 11. 11. 2026): drugi klic dobi sporocilo in se konca; prvi klic se ne dotakne
