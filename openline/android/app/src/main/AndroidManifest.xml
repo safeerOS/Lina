@@ -231,7 +231,8 @@
             android:name=".asistent.PotrditevDejanjaActivity"
             android:exported="false"
             android:excludeFromRecents="true"
-            android:launchMode="singleTop" />
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- Prosojna plast predloge cez fotografijo majice (23. 11. 2026); odpre se samo iz Nastavitev > Orodja. -->
         <activity

@@ -336,8 +336,9 @@ export function elementNaTocki(xml: string, paket: string, x: number, y: number)
     // slepi pregled: narekovaji v besedilu aplikacije ne smejo zapreti navedka ne ponarediti id/opis v vrstici potrditve
     const napis = kratko(a.text ?? "").replace(/&quot;|"/g, "'");
     const opis = kratko(a["content-desc"] ?? "").replace(/&quot;|"/g, "'");
-    const id = (a["resource-id"] ?? "").split("/").pop()?.slice(0, 60) ?? "";
-    const razred = (a.class ?? "").split(".").pop() ?? "";
+    // ECC #7: id in razred gresta skozi kratko (vidni znaki, meja), kot napis in opis
+    const id = kratko((a["resource-id"] ?? "").split("/").pop() ?? "", 60);
+    const razred = kratko((a.class ?? "").split(".").pop() ?? "", 60);
     const vrsta = /EditText/.test(razred) ? "polje" : a.clickable === "true" ? "gumb" : "napis";
     najboljsi = {
       povrsina,

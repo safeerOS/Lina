@@ -647,6 +647,15 @@ describe("0.2.44 V4: potrditev dotika kaze element, fokus tik pred vnosom, en se
     assert.doesNotMatch(e!.opis, /" id=varno/);
   });
 
+  it("ECC #7: id in razred elementa sta v vrstici potrditve kratka in brez krmilnih znakov", () => {
+    const xml = XML
+      .replace('resource-id="com.primer.app:id/prijava" class="android.widget.Button"', `resource-id="com.primer.app:id/${"y".repeat(300)}\u202e" class="android.widget.${"x".repeat(400)}\u202e"`);
+    const e = elementNaTocki(xml, PAKET, 300, 350);
+    assert.ok(e && /Prijava/.test(e.opis), JSON.stringify(e));
+    assert.ok(e!.opis.length <= 300, `opis je predolg: ${e!.opis.length}`);
+    assert.doesNotMatch(e!.opis, /\u202e/);
+  });
+
   it("predogled potrditve pokaze element na (x,y), ne samo koordinat", async () => {
     const root = await koren();
     const l = lazno({ fokus: OSPREDJE, xml: XML });

@@ -986,6 +986,7 @@
     <string name="assistant_steer_hint">Correction ou consigne supplémentaire</string>
     <string name="app_ctrl_open_confirm">Ouvrir la confirmation</string>
     <string name="app_ctrl_res_noanswer">Il n\'y a pas eu de réponse à la question, j\'ai donc arrêté.</string>
+    <string name="app_ctrl_res_locked">Le téléphone était verrouillé, l’action n’a donc pas été effectuée. Déverrouille-le et réessaie.</string>
     <string name="app_ctrl_why_unpaired">Je ne peux pas lire l\'écran : le shell ADB n\'est pas appairé.</string>
     <string name="app_ctrl_why_call">Je ne contrôle pas les applications pendant un appel.</string>
     <string name="app_ctrl_why_nowifi">Contrôler les applications nécessite le Wi-Fi (pas les données mobiles).</string>

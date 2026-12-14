@@ -986,6 +986,7 @@
     <string name="assistant_steer_hint">Corrección o instrucción adicional</string>
     <string name="app_ctrl_open_confirm">Abrir confirmación</string>
     <string name="app_ctrl_res_noanswer">No hubo respuesta a la pregunta, así que me detuve.</string>
+    <string name="app_ctrl_res_locked">El teléfono estaba bloqueado, así que la acción no se realizó. Desbloquéalo e inténtalo de nuevo.</string>
     <string name="app_ctrl_why_unpaired">No puedo leer la pantalla: el shell ADB no está emparejado.</string>
     <string name="app_ctrl_why_call">No controlo aplicaciones durante una llamada.</string>
     <string name="app_ctrl_why_nowifi">Controlar aplicaciones requiere Wi-Fi (no datos móviles).</string>

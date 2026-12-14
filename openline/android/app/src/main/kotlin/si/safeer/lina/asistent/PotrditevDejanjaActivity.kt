@@ -56,7 +56,14 @@ class PotrditevDejanjaActivity : Activity() {
             .setTitle(R.string.app_ctrl_confirm_screen_title)
             .setMessage(ob.cakajocOpis)
             .setCancelable(false)
-            .setPositiveButton(R.string.app_ctrl_allow) { _, _ -> if (!ob.odgovoriIzZaslona(zeton, true, odklenjena())) android.widget.Toast.makeText(this, R.string.app_ctrl_res_noanswer, android.widget.Toast.LENGTH_LONG).show(); finish() }
+            .setPositiveButton(R.string.app_ctrl_allow) { _, _ ->
+                val odkl = odklenjena()
+                // pregled delte: zaklenjen telefon ni »ni odgovora«; dejanje se ne izvede, uporabnik izve zakaj
+                if (!ob.odgovoriIzZaslona(zeton, true, odkl)) {
+                    android.widget.Toast.makeText(this, if (odkl) R.string.app_ctrl_res_noanswer else R.string.app_ctrl_res_locked, android.widget.Toast.LENGTH_LONG).show()
+                }
+                finish()
+            }
             .setNegativeButton(R.string.app_ctrl_deny) { _, _ -> ob.odgovoriIzZaslona(zeton, false, odklenjena()); finish() }
             .pokaziVarno()
     }

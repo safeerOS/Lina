@@ -218,8 +218,10 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
         odobreno = null
         potekel = false
         val par = z to l
-        cakajoca.set(par)
         val besedilo = k.getString(R.string.app_ctrl_confirm_text, k.getString(tveganje(p.tveganje)), p.paket, opisDejanja(p))
+        // ECC #6: opis pred zetonom, da zaslon potrditve nikoli ne vidi novega zetona brez opisa
+        cakajocOpis = besedilo
+        cakajoca.set(par)
         val o = Notification.Builder(k, KANAL).setSmallIcon(R.drawable.ic_stat_lina)
             .setContentTitle(k.getString(R.string.app_ctrl_confirm_title))
             .setContentText(besedilo).setStyle(Notification.BigTextStyle().bigText(besedilo))
@@ -227,7 +229,6 @@ class ObvestiloUpravljanja(c: Context, private val opis: String, private val obU
             .addAction(Notification.Action.Builder(null, k.getString(R.string.app_ctrl_open_confirm), odpriPotrditev(z)).build())
             .addAction(Notification.Action.Builder(null, k.getString(R.string.app_ctrl_deny), namen("ne", z, nakljucno.nextInt())).build())
             .addAction(gumbUstavi()).build()
-        cakajocOpis = besedilo
         aktivna.set(this)
         nm?.notify(ID, o)
         val pravocasno = try { l.await(ROK_POTRDITVE_MS, TimeUnit.MILLISECONDS) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); false }

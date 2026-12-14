@@ -109,6 +109,8 @@ async function zazeniStreznik() {
     dnevnikNapak?.izprazni();
     zadnjiIzhodMs = Date.now();
     strez = null;
+    // ECC #10: otroka, ki se ni pravocasno oglasil, ubije ponovni zagon sam; ta izhod ni novo sesutje (steje ga catch spodaj)
+    if (ubijamNeuspelega) { ubijamNeuspelega = false; return; }
     if (koncujem) return;
     // naloga 87 (R4-14): sesutje streznika ni vec tiho (stdio je ignore, dnevnika ni) - lastnik vidi kodo izhoda
     // SIGTERM/SIGINT/SIGHUP (odjava, zaustavitev) in cist izhod 0 nista sesutje; SIGKILL (OOM), SIGSEGV, SIGABRT in koda != 0 sta
@@ -143,6 +145,8 @@ function obvesti(naslovObvestila, besedilo) {
   try { if (Notification.isSupported()) new Notification({ title: naslovObvestila, body: besedilo }).show(); else console.error(`${naslovObvestila}: ${besedilo}`); } catch { /* brez obvestila */ }
 }
 
+let ubijamNeuspelega = false;
+
 async function ponovnoZazeniStreznik() {
   if (koncujem || ponovniZagonTece || jeZiv(strez)) return;
   ponovniZagonTece = true;
@@ -152,6 +156,8 @@ async function ponovnoZazeniStreznik() {
     if (okno && !okno.isDestroyed()) okno.loadURL(naslov);
   } catch (e) {
     dnevnikNapak?.pisi(`lupina: ponovni zagon ni uspel: ${e.message}\n`);
+    // ECC #10: otrok, ki se ni oglasil ali vrat ni dobil, ostane ziv in bi zaklenil vse nadaljnje poskuse (jeZiv)
+    if (jeZiv(strez)) { ubijamNeuspelega = true; prisilniKonec(strez, process.platform); }
     // slepi pregled: ce je otrok padel med zagonom, je izhod ze stet in nov zagon ze zamaknjen (brez dvojnega stetja)
     if (zadnjiIzhodMs >= zacetekPoskusa) return;
     const o = odlocitevPonovnegaZagona((casiSesutij.push(Date.now()), casiSesutij), Date.now());
