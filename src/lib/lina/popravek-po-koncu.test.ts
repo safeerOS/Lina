@@ -128,7 +128,7 @@ describe("D2: povrnitev neuspelega nadaljevanja", () => {
     await zMapama(async (podatki, delo) => {
       const id = await narejen(podatki, delo);
       const { povrniNadaljevanje, spremeniProjekt } = await import("./projekt.server.ts");
-      await spremeniProjekt(podatki, id, (p) => ({ ...p, faza: "ni-narejeno", razlog: "preverjanje", sporocilaLastnika: ["Starejše sporočilo."] }));
+      await spremeniProjekt(podatki, id, (p) => ({ ...p, faza: "ni-narejeno", razlog: "ni-dokaza", sporocilaLastnika: ["Starejše sporočilo."] }));
       const prej = (await preberiProjekt(podatki, id))!;
       await nadaljujProjekt(podatki, id, []);
       await povrniNadaljevanje(podatki, prej);
