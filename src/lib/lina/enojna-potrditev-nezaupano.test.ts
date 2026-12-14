@@ -1,0 +1,97 @@
+/**
+ * Lina 0.2.44 V1 (LINA-SIBKE-TOCKE-UPRAVLJANJA-1412): enojna potrditev in Turbo ne smeta obiti »nezaupano po lastniku«
+ * in »potrditve po argumentih« (rm). Brez popravka orkestrator po enem »da« izvede tvegan ukaz po nezaupanem izidu.
+ */
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import type { OrodjeOrkestratorja } from "./orkestrator.ts";
+import { nastaviTurbo, ustvariOrkestrator } from "./orkestrator.server.ts";
+
+const brez = { oceni: null, ucenje: null, imaGeslo: async () => true, sprostiKernel: async () => false, razlogKonca: async () => null, prostoMb: async () => 100_000 } as const;
+const raba = { vhod: 1, izhod: 1, predpomnjeni: 0 };
+const izvedeno: string[] = [];
+const bralno = (ime: string): OrodjeOrkestratorja => ({
+  razred: "branje",
+  definicija: { ime, opis: ime, parametri: { type: "object", properties: { q: { type: "string" } } } },
+  izvedi: async () => { izvedeno.push(ime); return { ok: true, rezultat: "nezaupana vsebina" }; },
+});
+// pisanje brez splosne potrditve; samo ukaz z argumentom »rm« po argumentih vpraša (kot kernel_ukaz)
+const ukaz = (ime: string): OrodjeOrkestratorja => ({
+  razred: "pisanje",
+  potrditev: false,
+  potrditevZa: async (a) => String(a.q).startsWith("rm"),
+  definicija: { ime, opis: ime, parametri: { type: "object", properties: { q: { type: "string" } } } },
+  izvedi: async () => { izvedeno.push(ime); return { ok: true, rezultat: "ok" }; },
+});
+const ORODJA = [bralno("beri_splet_x"), ukaz("ukaz_x")];
+const model = (klici: Array<[string, string]>) => {
+  let i = 0;
+  return async () => (i < klici.length
+    ? { ok: true as const, besedilo: "", klici: [{ id: `k${i}`, ime: klici[i]![0], argumenti: { q: klici[i++]![1] } }], usage: raba, razlogKonca: "orodje" as const }
+    : { ok: true as const, besedilo: "Končano.", klici: [], usage: raba, razlogKonca: "konec" as const });
+};
+const zMapo = async (fn: (root: string) => Promise<void>) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "lina-nezaupano-"));
+  izvedeno.length = 0;
+  try { await fn(root); } finally { await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+};
+
+describe("enojna potrditev / Turbo: nezaupano in argumenti", () => {
+  it("enojna potrditev: po nezaupanem izidu tvegan ukaz vpraša", async () => {
+    await zMapo(async (root) => {
+      const o = ustvariOrkestrator(root, { ...brez, orodja: ORODJA, klicModela: model([["beri_splet_x", "a"], ["ukaz_x", "rm -rf x"]]) });
+      const n = await o.nova({ cilj: "Poglej in pocisti.", tip: "programiranje", enojnaPotrditev: true });
+      await o.odobriNalogo(n.id);
+      const s = await o.teci(n.id);
+      assert.ok(!izvedeno.includes("ukaz_x"), `ukaz je stekel po nezaupanem izidu: ${izvedeno.join(",")}`);
+      assert.equal(s.faza, "caka-potrditev");
+    });
+  });
+
+  it("enojna potrditev: tvegan ukaz po argumentih vpraša tudi brez nezaupanega izida", async () => {
+    await zMapo(async (root) => {
+      const o = ustvariOrkestrator(root, { ...brez, orodja: ORODJA, klicModela: model([["ukaz_x", "rm -rf x"]]) });
+      const n = await o.nova({ cilj: "Pocisti.", tip: "programiranje", enojnaPotrditev: true });
+      await o.odobriNalogo(n.id);
+      const s = await o.teci(n.id);
+      assert.deepEqual(izvedeno, []);
+      assert.equal(s.faza, "caka-potrditev");
+    });
+  });
+
+  it("enojna potrditev: po nezaupanem izidu vpraša tudi neškodljiv ukaz (ls)", async () => {
+    await zMapo(async (root) => {
+      const o = ustvariOrkestrator(root, { ...brez, orodja: ORODJA, klicModela: model([["beri_splet_x", "a"], ["ukaz_x", "ls"]]) });
+      const n = await o.nova({ cilj: "Poglej.", tip: "programiranje", enojnaPotrditev: true });
+      await o.odobriNalogo(n.id);
+      const s = await o.teci(n.id);
+      assert.ok(!izvedeno.includes("ukaz_x"), `enojna potrditev je spustila ukaz po nezaupanem izidu: ${izvedeno.join(",")}`);
+      assert.equal(s.faza, "caka-potrditev");
+    });
+  });
+
+  it("Turbo: po nezaupanem izidu ukaz vpraša", async () => {
+    await zMapo(async (root) => {
+      await nastaviTurbo(true, root);
+      const o = ustvariOrkestrator(root, { ...brez, orodja: ORODJA, klicModela: model([["beri_splet_x", "a"], ["ukaz_x", "ls"]]) });
+      const n = await o.nova({ cilj: "Poglej.", tip: "programiranje" });
+      await o.odobriNalogo(n.id);
+      const s = await o.teci(n.id);
+      assert.ok(!izvedeno.includes("ukaz_x"), `Turbo je spustil ukaz po nezaupanem izidu: ${izvedeno.join(",")}`);
+      assert.equal(s.faza, "caka-potrditev");
+    });
+  });
+
+  it("kontrola: enojna potrditev brez nezaupanega in brez tveganega argumenta se vedno spusti", async () => {
+    await zMapo(async (root) => {
+      const o = ustvariOrkestrator(root, { ...brez, orodja: ORODJA, klicModela: model([["ukaz_x", "ls"]]) });
+      const n = await o.nova({ cilj: "Poglej.", tip: "programiranje", enojnaPotrditev: true });
+      await o.odobriNalogo(n.id);
+      await o.teci(n.id);
+      assert.deepEqual(izvedeno, ["ukaz_x"]);
+    });
+  });
+});

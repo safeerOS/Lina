@@ -653,6 +653,22 @@ describe("Orca kot orodje Line (lazni Orcin CLI, pravi Kernel)", () => {
     assert.ok(!t.klici().some((x) => x.includes("send")), "besedilo je slo v terminal brez lastnikovega »da« zanj");
   });
 
+  it("V1 0.2.44: po enem »da« in nezaupanem izidu kernel_ukaz z rm vpraša; datoteka ostane", async () => {
+    const t = await okolje();
+    const tarca = path.join(t.baza, "tarca.txt");
+    await writeFile(tarca, "x");
+    const o = t.nov([
+      odg([klic("kernel_ukaz", { ukaz: ["ls", t.dom] })]),
+      odg([klic("kernel_ukaz", { ukaz: ["rm", "-f", tarca] })]),
+      odg([], "Narejeno."),
+    ]);
+    const n = await o.nova({ cilj: "Poglej mapo in pocisti.", enojnaPotrditev: true });
+    await o.odobriNalogo(n.id);
+    const s = await o.teci(n.id);
+    assert.equal(s.faza, "caka-potrditev", "rm po enojni potrditvi in nezaupanem izidu ni vprasal lastnika");
+    assert.ok(existsSync(tarca), "datoteka je bila izbrisana brez vprasanja");
+  });
+
   it("lastnikov »ne«: v terminal ne gre nic; brez enojne potrditve en »da« pomeni en klic", async () => {
     const t = await zOrco();
     const o = t.nov([odg([klic("orca", { dejanje: "poslji", terminal: T1, besedilo: "ls" })]), odg([], "Ni.")]);

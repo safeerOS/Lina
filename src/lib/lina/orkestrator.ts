@@ -69,6 +69,12 @@ export type OrodjeOrkestratorja = {
   rokMs?: number;
   /** NALOGA-76: orodje Linino zavezo preveri samo (Kernel z razclenjenim ukazom in svojo razvrstitvijo); orkestrator tu preveri samo »Ustavi vse«. */
   zavezaVOrodju?: boolean;
+  /**
+   * 0.2.44 (V1): enojna potrditev naloge (in Turbo) po privzetku NE preskoci vprasanja po argumentih (potrditevZa === true) in ne vprasanja
+   * po nezaupanem izidu. Samo orodje, ki je to odlocitev sprejelo izrecno (Orca: pisanje v terminal vprasa enkrat na nalogo, nevarno zavrne
+   * zaveza), jo preskoci po lastnikovem prvem »da«.
+   */
+  enojnaPoDa?: boolean;
   /** NALOGA-92: klic prepise obstojeco datoteko (cela vsebina ali zamenjava stara -> nova) - gre skozi vrata prepisa (vprasanje ob skrajsanju, zavrnitev iz odrezanega branja). */
   prepisCele?: (argumenti: Record<string, unknown>) => { pot: unknown; vsebina?: unknown; stara?: unknown; nova?: unknown } | null;
   izvedi: (argumenti: Record<string, unknown>, k: KontekstOrodja) => Promise<IzidOrodja>;

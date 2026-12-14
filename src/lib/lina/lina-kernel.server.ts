@@ -809,6 +809,7 @@ export function orodjaKernela(dir?: string, odv: OdvisnostiOrodijKernela = {}): 
     {
       razred: "pisanje",
       zavezaVOrodju: true,
+      enojnaPoDa: true,
       // branje (seznam, preberi) ne vprasa (po nezaupanem izidu vprasa orkestrator); pisanje v terminal vprasa vedno (enojna potrditev naloge ga po prvem »da« ne ponavlja)
       // pisanje vprasa brez pogoja: tudi ce se mapa med zavrnitevZa in tem klicem spremeni (false bi Turbo bral kot »brez vprasanja«);
       // zaveza »zavrni« zavrne zavrnitevZa pred vprasanjem in vrata v klic() ne glede na potrditev
