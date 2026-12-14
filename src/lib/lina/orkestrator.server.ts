@@ -55,6 +55,7 @@ import {
   type Proracun,
   type RazlogUstavitve,
   type RegisterOrodij,
+  stisniStanjeNaloge,
 } from "./orkestrator.ts";
 import { izberiUcenje, normirajTip, type UcenjeVmesnik } from "./orkestrator-ucenje.ts";
 import { orodjaLine, pozabiSlikeNaloge } from "./orkestrator-orodja.server.ts";
@@ -988,6 +989,7 @@ export function ustvariOrkestrator(dir?: string, o: OdvisnostiOrkestratorja = {}
   const zapisi = async (s: StanjeNaloge) => {
     // naloga 14 N3: nepreverjeno stanje se nikoli ne podpise (podpis bi podtaknjeno vsebino opral v veljavno)
     if (s.nepreverjeno) throw new OrkestratorNapaka("faza");
+    stisniStanjeNaloge(s);
     const m = await znaneVerzije();
     s.verzija = Math.max(s.verzija ?? 0, m.get(s.id) ?? 0) + 1;
     s.posodobljeno = iso();

@@ -374,6 +374,19 @@ export function skrciZgodovino(sporocila: ReadonlyArray<SporociloOrodja>, meja =
   return izhod;
 }
 
+/** D5 stanje: meja velikosti zgodovine na disku (naloga brez stropa lahko tece 10 000 krogov). */
+export const NAJVEC_ZNAKOV_STANJA = 4 * NAJVEC_ZNAKOV_ZGODOVINE;
+export const NAJVEC_IZIDOV_ORODIJ = 1_000;
+/**
+ * D5: stisne stanje pred zapisom. Sporocila se ne brisejo, samo vsebina starih se skrajsa (oznake ime/zaupno/napaka/brezPodatkov ostanejo,
+ * ker varovala zasebnosti in zaupanja berejo celo zgodovino); delovalo/ni sta samo statistika ucenja (zadnjih NAJVEC_IZIDOV_ORODIJ).
+ */
+export function stisniStanjeNaloge(s: { sporocila: SporociloOrodja[]; delovalo: string[]; ni: string[] }): void {
+  s.sporocila = skrciZgodovino(s.sporocila, NAJVEC_ZNAKOV_STANJA);
+  if (s.delovalo.length > NAJVEC_IZIDOV_ORODIJ) s.delovalo = s.delovalo.slice(-NAJVEC_IZIDOV_ORODIJ);
+  if (s.ni.length > NAJVEC_IZIDOV_ORODIJ) s.ni = s.ni.slice(-NAJVEC_IZIDOV_ORODIJ);
+}
+
 /** Lasten id klica: enolicen v nalogi (ponudnikov id se lahko ponovi); isti id gre v klic in v izid. */
 export function preimenujKlice(klici: ReadonlyArray<KlicOrodja>, korak: number): KlicOrodja[] {
   return klici.map((k, i) => ({ ...k, id: `k${korak}-${i + 1}` }));

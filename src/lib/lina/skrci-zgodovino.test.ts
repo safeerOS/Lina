@@ -1,7 +1,7 @@
 /** D5 (pregled 12. 12. 2026): zgodovina se krajsa tudi pri argumentih starih klicev in starih odlozenih izidih, ne le pri izidih orodij. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { skrciZgodovino } from "./orkestrator.ts";
+import { NAJVEC_IZIDOV_ORODIJ, NAJVEC_ZNAKOV_STANJA, skrciZgodovino, stisniStanjeNaloge } from "./orkestrator.ts";
 import { izberiZaPrikaz, jeTurboVklopljen, nastaviMozganeProgramiranja, nastaviPraviloProgramiranja, nastaviTurbo } from "./orkestrator.server.ts";
 
 const velik = "x".repeat(50_000);
@@ -20,6 +20,29 @@ describe("D5: skrciZgodovino", () => {
     assert.equal(r[1]!.klici![0]!.argumenti.pot, "a.txt");
     assert.ok((r[2]!.besedilo ?? "").length < 1000, "stari odlozeni izid ni skrajsan");
     assert.equal(r.at(-1)!.besedilo, "novo-7");
+  });
+
+  it("D5 stanje: dolga naloga brez stropa ima omejeno stanje na disku, oznake zasebnosti ostanejo", async () => {
+    const { readFileSync } = await import("node:fs");
+    const sp = [
+      { vloga: "uporabnik", besedilo: "CILJ" },
+      ...Array.from({ length: 400 }, (_, i) => ({ vloga: "orodje", id: `k${i}`, ime: "preberi_datoteko", rezultat: "y".repeat(5_000), zaupno: i % 2 === 0, ...(i === 3 ? { brezPodatkov: true } : {}) })),
+    ] as never[];
+    const s = { sporocila: sp, delovalo: Array.from({ length: 5_000 }, () => "preberi_datoteko"), ni: ["seznam_mape"] };
+    stisniStanjeNaloge(s);
+    const r = s.sporocila as Array<{ vloga: string; ime?: string; rezultat?: string; zaupno?: boolean; brezPodatkov?: true; besedilo?: string }>;
+    assert.ok(JSON.stringify(r).length <= NAJVEC_ZNAKOV_STANJA + 50_000, "stanje ni omejeno");
+    assert.equal(r.length, 401, "sporocila se ne brisejo (varovala zasebnosti berejo vsa)");
+    assert.equal(r[0]!.besedilo, "CILJ");
+    assert.equal(r[1]!.ime, "preberi_datoteko");
+    assert.equal(r[1]!.zaupno, true, "oznaka zaupno ostane");
+    assert.equal(r[4]!.brezPodatkov, true, "oznaka brezPodatkov ostane");
+    assert.equal(r.at(-1)!.rezultat!.length, 5_000, "zadnji izid ostane cel");
+    assert.equal(s.delovalo.length, NAJVEC_IZIDOV_ORODIJ);
+    assert.deepEqual(s.ni, ["seznam_mape"]);
+    const src = readFileSync(new URL("./orkestrator.server.ts", import.meta.url), "utf8");
+    const z = src.slice(src.indexOf("const zapisi = async"), src.indexOf("podpisStanja(root, s)", src.indexOf("const zapisi = async")));
+    assert.ok(z.includes("stisniStanjeNaloge(s)"), "zapis stanja ne stisne");
   });
 
   it("pod mejo se nic ne spremeni", () => {
