@@ -534,7 +534,16 @@ export function razclemiCiljNaKorake(cilj: string): string[] | null {
       tocke[tocke.length - 1] += ` ${vrstica.trim()}`;
     }
   }
-  return tocke.length >= 2 && tocke.length <= 6 && tocke.every((t) => t.length >= 8) ? tocke : null;
+  const ok = (t: string[]) => t.length >= 2 && t.length <= 6 && t.every((x) => x.length >= 8);
+  if (ok(tocke)) return tocke;
+  if (tocke.length) return null;
+  // Clen 3 (lastnik 14. 12. 2026): brez modela pred potrditvijo listine - tudi alineje in zaporedje »najprej ... nato ... na koncu«
+  const alineje = cilj.split(/\r?\n/).map((v) => /^\s*[-*•]\s+(\S.*)$/.exec(v)?.[1]?.trim()).filter((x): x is string => !!x);
+  if (alineje.length) return ok(alineje) ? alineje : null;
+  const zap = /^\s*najprej\s+(.+)$/is.exec(cilj.trim());
+  if (!zap) return null;
+  const deli = zap[1]!.split(/[,;]?\s+(?:nato|potem|zatem|na koncu|nazadnje)\s+/i).map((x) => x.trim().replace(/[.,;]+$/, ""));
+  return ok(deli) ? deli : null;
 }
 
 export function sestaviKontekstProjekta(p: Projekt): string {
