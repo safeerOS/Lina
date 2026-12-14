@@ -1038,6 +1038,14 @@ export function AsistentPanel({
             ),
           )}
 
+          {caka && osnutek ? (
+            <div className="flex items-start gap-3 w-full opacity-70" aria-live="off" data-osnutek="true">
+              <div className="flex-1 min-w-0 text-[var(--color-ink)] text-[16px] leading-[1.65] break-words">
+                <MarkdownMini besedilo={osnutek} />
+                <span className="block not-italic text-xs text-[var(--color-moss)] mt-1">{t("pogovorOsnutek")}</span>
+              </div>
+            </div>
+          ) : null}
           {caka ? (
             <div className="flex items-center gap-2.5 text-sm text-[var(--aurora-2)] py-1">
               <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full bg-[var(--aurora-2)] animate-ping motion-reduce:animate-none" />

@@ -34,3 +34,16 @@ test("pretakanje: osnutek se izrise z markdownom, osvezitev ~100 ms brez kopicen
   assert.match(poll, /\}, 100\);/);
   assert.ok(poll.includes("if (vTeku) return;"));
 });
+
+test("pretakanje: osnutek je viden tudi v polnem pogovoru, ne samo v kompaktnem oknu Domova (zaslon 14. 12. 2026)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("./pogovor.tsx", import.meta.url), "utf8");
+  // polni pogled je za vejo »if (kompakt) { ... return }«: tam mora biti osnutek pred kazalnikom »razmislja«
+  const polni = src.slice(src.indexOf("if (kompakt) {"));
+  const zaKompakt = polni.slice(polni.indexOf("\n  return (", polni.indexOf("lina-odgovor-gumbi")));
+  const osn = zaKompakt.indexOf('data-osnutek="true"');
+  assert.ok(osn > 0, "polni pogled nima osnutka");
+  assert.ok(zaKompakt.slice(osn, osn + 600).includes("<MarkdownMini besedilo={osnutek} />"));
+  assert.ok(osn < zaKompakt.indexOf('t("pogovorPremislja")'), "osnutek mora biti pred kazalnikom razmisljanja");
+});
+
