@@ -4,7 +4,7 @@
  * je v asistent-streznik.server.ts (vzorec fotografije kontrole tiska). Samo PDF, TXT, MD (vsebina se preveri); ime iz zahteve nikoli
  * ne postane pot (samo varno ime znotraj mape); datoteka dobi 0600, mapa 0700.
  */
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 
@@ -14,6 +14,7 @@ export const NAJVEC_PREJETIH_DATOTEK = 50;
 const PRIPONE = ["pdf", "txt", "md", "zip"] as const;
 /** Zip projekta s telefona (lastnik 12. 12. 2026): do 50 MiB, ostali tipi do NAJVEC_BAJTOV_DATOTEKE. */
 export const NAJVEC_BAJTOV_ZIP = 50 * 1024 * 1024;
+const IME_PREJETE = /^[a-z0-9]{6,12}-[0-9a-f]{6}-/;
 export type Razlog = "pripona" | "vsebina" | "prevelika" | "polno" | "prazna";
 
 /** Varno ime: samo osnova poti, znaki [A-Za-z0-9._-], do 80 znakov; pripona mora biti na seznamu; sicer null. */
@@ -42,7 +43,17 @@ export async function shraniPrejetoDatoteko(root: string, ime: unknown, b: Buffe
   if (!jeVsebinaOk) return { ok: false, razlog: "vsebina" };
   const mapa = path.join(root, MAPA_PREJETIH_DATOTEK);
   await mkdir(mapa, { recursive: true, mode: 0o700 });
-  if ((await readdir(mapa)).length >= NAJVEC_PREJETIH_DATOTEK) return { ok: false, razlog: "polno" };
+  // 0.2.44 Z4: polna mapa ne blokira pošiljanja za vedno: najstarejša NAŠA datoteka (ime <cas36>-<6 hex>-<ime>) se odstrani (FIFO); tujih ne brišemo
+  const vse = await readdir(mapa);
+  if (vse.length >= NAJVEC_PREJETIH_DATOTEK) {
+    const nase = vse.filter((i) => IME_PREJETE.test(i)).sort((x, y) => parseInt(x.split("-")[0]!, 36) - parseInt(y.split("-")[0]!, 36) || x.localeCompare(y));
+    let odstraniti = vse.length - NAJVEC_PREJETIH_DATOTEK + 1;
+    for (const i of nase) {
+      if (odstraniti <= 0) break;
+      await unlink(path.join(mapa, i)).then(() => { odstraniti--; }).catch(() => undefined);
+    }
+    if (odstraniti > 0) return { ok: false, razlog: "polno" };
+  }
   const koncno = `${Date.now().toString(36)}-${randomBytes(3).toString("hex")}-${v.ime}`;
   const pot = path.join(mapa, koncno);
   await writeFile(pot, b, { flag: "wx", mode: 0o600 });

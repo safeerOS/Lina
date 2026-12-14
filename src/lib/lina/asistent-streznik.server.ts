@@ -1737,7 +1737,7 @@ export class AsistentStreznik {
       const izid = await shraniPrejetoDatoteko(this.m.root, ime, Buffer.concat(kosi));
       if (!izid.ok) {
         const kode = { pripona: 415, vsebina: 415, prazna: 400, prevelika: 413, polno: 507 } as const;
-        throw new Napaka(kode[izid.razlog], izid.razlog, "Datoteke ni mogoce sprejeti: " + izid.razlog);
+        throw new Napaka(kode[izid.razlog], izid.razlog, izid.razlog === "polno" ? "Datoteke ni mogoce sprejeti: mapa prejetih datotek na racunalniku je polna in je Lina ne more pocistiti; odstrani stare datoteke v mapi prejete-datoteke." : "Datoteke ni mogoce sprejeti: " + izid.razlog);
       }
       return { sprejeto: true, ime: izid.ime, pot: izid.pot };
     } finally {

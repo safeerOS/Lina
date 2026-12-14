@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -36,9 +36,29 @@ describe("prejete datoteke s telefona (E0f b)", () => {
     assert.deepEqual(await readdir(root), []);
   });
 
-  it("mapa je omejena", async () => {
+  it("mapa je omejena: 51. datoteka je sprejeta, najstarejsa se odstrani (0.2.44 Z4)", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "lina-pd-"));
-    for (let i = 0; i < NAJVEC_PREJETIH_DATOTEK; i++) assert.ok((await shraniPrejetoDatoteko(root, `k${i}.txt`, Buffer.from("a"))).ok);
+    const imena: string[] = [];
+    for (let i = 0; i < NAJVEC_PREJETIH_DATOTEK; i++) {
+      const r = await shraniPrejetoDatoteko(root, `k${i}.txt`, Buffer.from("a"));
+      assert.ok(r.ok);
+      if (r.ok) imena.push(r.ime);
+      await new Promise((x) => setTimeout(x, 2)); // razlicen casovni predpis v imenu
+    }
+    const r = await shraniPrejetoDatoteko(root, "x.txt", Buffer.from("a"));
+    assert.ok(r.ok, JSON.stringify(r));
+    const ostale = await readdir(path.join(root, "prejete-datoteke"));
+    assert.equal(ostale.length, NAJVEC_PREJETIH_DATOTEK);
+    assert.ok(!ostale.includes(imena[0]!), "najstarejsa datoteka je ostala");
+    assert.ok(ostale.includes(imena[1]!) && ostale.includes(r.ok ? r.ime : ""));
+  });
+
+  it("tuja datoteka v mapi se ne brise; ce ni kaj odstraniti, je polno", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "lina-pd-"));
+    const mapa = path.join(root, "prejete-datoteke");
+    await mkdir(mapa, { recursive: true });
+    for (let i = 0; i < NAJVEC_PREJETIH_DATOTEK; i++) await writeFile(path.join(mapa, `tuja${i}.txt`), "a");
     assert.deepEqual(await shraniPrejetoDatoteko(root, "x.txt", Buffer.from("a")), { ok: false, razlog: "polno" });
+    assert.equal((await readdir(mapa)).length, NAJVEC_PREJETIH_DATOTEK);
   });
 });
