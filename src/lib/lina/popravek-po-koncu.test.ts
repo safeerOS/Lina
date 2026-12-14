@@ -106,6 +106,31 @@ describe("popravek po koncu: projekt", () => {
   });
 });
 
+describe("G4: zivi naloga v isti mapi", () => {
+  it("popravek drugega projekta v isti mapi se ne zazene, projekt se povrne (narejen, brez popravka)", async () => {
+    await zMapama(async (podatki, delo) => {
+      const id = await narejen(podatki, delo);
+      const { zazeniProjekt } = await import("./projekt.server.ts");
+      const b = await odpriProjekt(podatki, "Naredi b.txt", { delovnaMapa: delo, potrdiTakoj: true });
+      await zazeniProjekt(podatki, b.id);
+      const ziva = (await orkestrator(podatki).seznam()).find((n) => n.projekt === b.id);
+      try {
+        assert.ok(ziva && !["koncano", "napaka", "ustavljeno"].includes(ziva.faza), `predpogoj: B tece (${ziva?.faza})`);
+        const token = await odpriLokalnoSejo(lokalna, podatki);
+        const { drugiAktivniVMapi } = await import("./projekt.server.ts");
+        assert.equal((await drugiAktivniVMapi(podatki, id, delo))?.id, b.id, "vzrok: ziva naloga B v isti mapi (privzeta preverba zivosti)");
+        await assert.rejects(ukazOrkestratorja(token, { vrsta: "projekt-popravek", projekt: id, besedilo: "Dodaj naslov." }, podatki, true), jeKoda("faza"));
+        const p = (await preberiProjekt(podatki, id))!;
+        assert.equal(p.faza, "narejeno", "projekt ni povrnjen");
+        assert.deepEqual(p.sporocilaLastnika, []);
+        assert.equal((await orkestrator(podatki).seznam()).filter((n) => n.projekt === id && n.id !== "o-0000000000000000").length, 0, "druga naloga v isti mapi je nastala");
+      } finally {
+        if (ziva) await orkestrator(podatki).ustavi(ziva.id).catch(() => undefined);
+      }
+    });
+  });
+});
+
 describe("popravek po koncu: naloga brez projekta", () => {
   it("končana naloga dobi novo nalogo z istim ciljem in popravkom; živa naloga, prazno besedilo in tuj klic so zavrnjeni", async () => {
     await zMapama(async (podatki) => {
