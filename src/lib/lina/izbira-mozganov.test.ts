@@ -701,3 +701,31 @@ describe("orkestrator s privzetim klicem modela (vhodna tocka ustvariOrkestrator
     assert.ok(!zahtevki.some((z) => z.gostitelj === "openrouter.ai"), JSON.stringify(zahtevki));
   });
 });
+
+describe("S7 nastavitve (lastnik 14. 12. 2026): pravilo, izjema klica in sprejem Twilio so vidni in shranljivi", () => {
+  it("privzeto: pravilo in izjema izklopljena, Twilio sprejet; vklop in izklop se shranita in pokazeta", async () => {
+    const { dir, token } = await pripravi();
+    const { nastaviIzbiroMozganov, stanjeIzbire, zavrniTwilioObPravilu, zasebnoBlokiraKlic } = await import("./izbira-mozganov.server.ts");
+    const z = await stanjeIzbire(token, dir);
+    assert.deepEqual([z.zasebnoLokalno, z.klicTajniceVOblak, z.sprejemTwilioObZasebnem], [false, false, true]);
+    const v = await nastaviIzbiroMozganov({ zasebnoLokalno: true, klicTajniceVOblak: true, sprejemTwilioObZasebnem: false }, token, dir);
+    assert.deepEqual([v.zasebnoLokalno, v.klicTajniceVOblak, v.sprejemTwilioObZasebnem], [true, true, false]);
+    assert.equal(await zavrniTwilioObPravilu(dir), true);
+    assert.equal(await zasebnoBlokiraKlic(dir, "gemini"), false, "izjema velja");
+    const n = await nastaviIzbiroMozganov({ klicTajniceVOblak: false, sprejemTwilioObZasebnem: true }, token, dir);
+    assert.deepEqual([n.zasebnoLokalno, n.klicTajniceVOblak, n.sprejemTwilioObZasebnem], [true, false, true]);
+    assert.equal(await zavrniTwilioObPravilu(dir), false);
+    assert.equal(await zasebnoBlokiraKlic(dir, "gemini"), true);
+  });
+  it("vmesnik: tri stikala z opisi v obeh jezikih; izjema in Twilio samo ob vklopljenem pravilu", async () => {
+    const { readFileSync } = await import("node:fs");
+    const ui = readFileSync(new URL("../../components/lina2/izbira-mozganov.tsx", import.meta.url), "utf8");
+    for (const a of ["data-zasebno-lokalno", "data-klic-v-oblak", "data-sprejem-twilio", 'aria-describedby="moz-klic-opozorilo"', "{s.zasebnoLokalno ? ("]) assert.ok(ui.includes(a), a);
+    const { t2 } = await import("../../components/lina2/besedila.ts");
+    for (const j of ["sl", "en"] as const) {
+      assert.match(t2("mozTwilioOpis", j), /Twilio/);
+      assert.match(t2("mozTwilioOpis", j), /SIP/);
+      assert.match(t2("mozKlicVOblakOpozorilo", j), j === "sl" ? /oblak/ : /cloud/);
+    }
+  });
+});

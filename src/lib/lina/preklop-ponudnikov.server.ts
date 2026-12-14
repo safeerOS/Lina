@@ -4,7 +4,7 @@
  * vrstni red je `veriga` v izbira-mozganov.json, filtriran ob vsakem branju. Nic se ne shrani ob preklopu. Komentarji brez sumnikov.
  */
 import { idKandidata, type Kandidat } from "./izbira-mozganov.ts";
-import { urejenaVeriga } from "./izbira-mozganov.server.ts";
+import { urejenaVeriga } from "./zasebno-varovala.server.ts";
 import { ALIAS_LOKALNIH, oceniModel } from "./izbira-mozganov.ts";
 import { activeBrain, kandidatiAsistentke } from "./keys.server.ts";
 import { rezervniKljuci } from "./kljuci-mozganov.server.ts";
@@ -74,7 +74,7 @@ export type IzidPreklopa = RezultatPonudnika & { mozgani?: Mozgani; preklop?: bo
 
 /** Klic modela za tajnico po verigi. Vhod brez ponudnika in kljuca (te da veriga). */
 export async function klicKlica(dir: string | undefined, vhod: Omit<ProviderCall, "provider" | "model" | "key" | "project" | "location" | "naslov">): Promise<IzidPreklopa> {
-  const { zasebnoBlokiraKlic } = await import("./izbira-mozganov.server.ts");
+  const { zasebnoBlokiraKlic } = await import("./zasebno-varovala.server.ts");
   const vsi = await verigaKlica(dir);
   const v: typeof vsi = [];
   for (const m of vsi) if (!(await zasebnoBlokiraKlic(dir, m.provider))) v.push(m);

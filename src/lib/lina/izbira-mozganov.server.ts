@@ -20,41 +20,13 @@ import { izlocitevVzrok, jeIzlocen, klicPoVerigi, prevelikZa, stanjeNedelujocega
 import { readJsonFile, resolveDataDir, writeJson } from "./store.server.ts";
 import { IME_PONUDNIKA, jeBrezplacenModel, type BrainProvider } from "./types.ts";
 
-export const NASTAVITVE_IZBIRE = "izbira-mozganov.json";
+export { NASTAVITVE_IZBIRE, NAJVEC_VERIGE, nastavitveIzbire, urejenaVeriga, zasebnoBlokiraOblak, zasebnoBlokiraKlic, zavrniTwilioObPravilu } from "./zasebno-varovala.server.ts";
+import { NASTAVITVE_IZBIRE, nastavitveIzbire, veljavnaVeriga, type Nastavitve } from "./zasebno-varovala.server.ts";
 
 export type Mozgani = Awaited<ReturnType<typeof kandidatiAsistentke>>["kandidati"][number] & { oznaka?: string };
 export type NacrtMozganov = { stopnja: Stopnja; razlog: string; red: Mozgani[]; /** S7: nacrt je za zasebne podatke (samo lokalni model) */ zasebno?: true };
 export type OznakaMozganov = { ponudnik: BrainProvider; model: string; stopnja: Stopnja; razlog: string; preklop?: true };
-/** veriga = NALOGA-95: lastnikov vrstni red preklopa ob izpadu ponudnika (id kandidatov; filtriran ob vsakem branju). */
-type Nastavitve = { samodejno: boolean; sodelovanje?: boolean; zasebnoLokalno?: boolean; klicTajniceVOblak?: boolean; sprejemTwilioObZasebnem?: false; prvi: Partial<Record<Stopnja, string>>; veriga?: string[] };
-export const NAJVEC_VERIGE = 40;
-const veljavnaVeriga = (v: unknown): string[] =>
-  Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && x.length <= 120))].slice(0, NAJVEC_VERIGE) : [];
 
-/** Ni datoteke = vklopljeno (lastnikova ideja). Pokvarjena datoteka = izklopljeno (kot pred nalogo 42). */
-export async function nastavitveIzbire(dir?: string): Promise<Nastavitve> {
-  const root = resolveDataDir(dir);
-  let d: unknown;
-  try {
-    d = await readJsonFile<unknown>(root, NASTAVITVE_IZBIRE);
-  } catch {
-    return { samodejno: false, prvi: {} };
-  }
-  if (d === null) return { samodejno: true, prvi: {} };
-  if (typeof d !== "object" || Array.isArray(d)) return { samodejno: false, prvi: {} };
-  const o = d as { samodejno?: unknown; sodelovanje?: unknown; zasebnoLokalno?: unknown; klicTajniceVOblak?: unknown; sprejemTwilioObZasebnem?: unknown; prvi?: unknown };
-  const prvi: Partial<Record<Stopnja, string>> = {};
-  if (o.prvi && typeof o.prvi === "object") {
-    for (const [s, v] of Object.entries(o.prvi as Record<string, unknown>)) if (jeStopnja(s) && typeof v === "string" && v.length <= 120) prvi[s] = v;
-  }
-  const veriga = veljavnaVeriga((o as { veriga?: unknown }).veriga);
-  return { samodejno: o.samodejno !== false, ...(o.sodelovanje === true ? { sodelovanje: true } : {}), ...(o.zasebnoLokalno === true ? { zasebnoLokalno: true } : {}), ...(o.klicTajniceVOblak === true ? { klicTajniceVOblak: true } : {}), ...(o.sprejemTwilioObZasebnem === false ? { sprejemTwilioObZasebnem: false as const } : {}), prvi, ...(veriga.length ? { veriga } : {}) };
-}
-
-/** NALOGA-95: lastnikov vrstni red verige (pokvarjena datoteka = privzeti red). */
-export async function urejenaVeriga(dir?: string): Promise<string[]> {
-  return (await nastavitveIzbire(dir)).veriga ?? [];
-}
 
 /** Lokalni model = lasten streznik (ponudnik »custom«: Linin llama.cpp z aliasom lina-lokalni ali lastnikov OpenAI-zdruzljiv streznik; naslov mora biti domace omrezje, naprava potrjena - to preverja zavrnitevZaKlic ob klicu). */
 export const jeLokalniMozgan = (k: { provider: string; model?: string }): boolean => k.provider === "custom";
@@ -220,6 +192,10 @@ export function opisDostopa(r: { sporocilo?: string; vzrok?: string }): string {
 export type StanjeIzbire = {
   samodejno: boolean;
   sodelovanje: boolean;
+  /** S7: zasebno pravilo, izjema za klic tajnice v oblak, sprejem klicev Twilio ob pravilu (privzeto da) */
+  zasebnoLokalno: boolean;
+  klicTajniceVOblak: boolean;
+  sprejemTwilioObZasebnem: boolean;
   /** lastnik drzi rocno izbiro modela za pogovor (ta ima prednost) */
   rocni: boolean;
   prvi: Partial<Record<Stopnja, string>>;
@@ -234,28 +210,6 @@ export type StanjeIzbire = {
   delezLokalnih: { lokalno: number; skupaj: number; delez: number | null };
 } & ReturnType<typeof dnevnikIzbire>;
 
-/**
- * S7: ob vklopljenem pravilu »zasebno samo lokalno« zasebna vsebina (sporocila klicateljev, glas, osebno razumevanje) NE gre ponudniku
- * v oblaku; lokalni (custom) smé. Napaka branja nastavitev = blokiraj (fail closed).
- */
-export async function zasebnoBlokiraOblak(dir: string | undefined, ponudnik: string): Promise<boolean> {
-  if (ponudnik === "custom") return false;
-  return nastavitveIzbire(dir).then((n) => n.zasebnoLokalno === true, () => true);
-}
-
-/**
- * S7, lastnik 14. 12. 2026: Twilio je ob zasebnem pravilu nujni operater in je privzeto sprejet; lastnik ga izklopi s
- * sprejemTwilioObZasebnem: false (ostane samo SIP). Napaka branja nastavitev = zavrni (fail-closed kot ostala varovala).
- */
-export async function zavrniTwilioObPravilu(dir: string | undefined): Promise<boolean> {
-  return nastavitveIzbire(dir).then((n) => n.zasebnoLokalno === true && n.sprejemTwilioObZasebnem === false, () => true);
-}
-
-/** S7 (a), lastnik 14. 12. 2026: pravilo velja tudi za zive klice tajnice; edina izjema je izrecna nastavitev klicTajniceVOblak. */
-export async function zasebnoBlokiraKlic(dir: string | undefined, ponudnik: string): Promise<boolean> {
-  if (ponudnik === "custom") return false;
-  return nastavitveIzbire(dir).then((n) => n.zasebnoLokalno === true && n.klicTajniceVOblak !== true, () => true);
-}
 
 export async function stanjeIzbire(token: string | null, dir?: string): Promise<StanjeIzbire> {
   const root = resolveDataDir(dir);
@@ -268,6 +222,9 @@ export async function stanjeIzbire(token: string | null, dir?: string): Promise<
   return {
     samodejno: n.samodejno,
     sodelovanje: n.sodelovanje === true,
+    zasebnoLokalno: n.zasebnoLokalno === true,
+    klicTajniceVOblak: n.klicTajniceVOblak === true,
+    sprejemTwilioObZasebnem: n.sprejemTwilioObZasebnem !== false,
     rocni: (await kandidatiAsistentke(root)).rocni,
     prvi: n.prvi,
     kandidati: edini.map((k) => ({ id: idKandidata(k), ponudnik: k.provider, model: k.model, ...oceniModel(k.provider, k.model) })),

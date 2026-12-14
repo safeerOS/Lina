@@ -41,7 +41,7 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
       zivo = false;
     };
   }, []);
-  async function shrani(data: { samodejno?: boolean; sodelovanje?: boolean; stopnja?: string; prvi?: string; veriga?: string[] }): Promise<boolean> {
+  async function shrani(data: { samodejno?: boolean; sodelovanje?: boolean; zasebnoLokalno?: boolean; klicTajniceVOblak?: boolean; sprejemTwilioObZasebnem?: boolean; stopnja?: string; prvi?: string; veriga?: string[] }): Promise<boolean> {
     setNapaka("");
     try {
       setS(await nastaviIzbiroMozganovFn({ data }));
@@ -70,6 +70,26 @@ export function IzbiraMozganovStikalo({ razred }: { razred: string }) {
         <input type="checkbox" checked={Boolean((s as { sodelovanje?: boolean }).sodelovanje)} onChange={(e) => void shrani({ sodelovanje: e.target.checked })} />
         {jezikVmesnika() === "en" ? "Allow multi-model collaboration (local + external APIs)" : "Dovoli sodelovanje modelov (lokalni + zunanji API ponudniki)"}
       </label>
+      {/* S7 (lastnik 14. 12. 2026): pravilo, izjema za klic v oblak z opozorilom, Twilio kot operater (vidno, ne tiho) */}
+      <label className={`${razred} mt-2`}>
+        <input type="checkbox" checked={s.zasebnoLokalno} aria-describedby="moz-zasebno-opis" onChange={(e) => void shrani({ zasebnoLokalno: e.target.checked })} data-zasebno-lokalno />
+        {t2("mozZasebno")}
+      </label>
+      <p id="moz-zasebno-opis" className="mt-1 text-xs text-[var(--color-moss)]">{t2("mozZasebnoOpis")}</p>
+      {s.zasebnoLokalno ? (
+        <div className="mt-2 ml-6">
+          <label className={razred}>
+            <input type="checkbox" checked={s.klicTajniceVOblak} aria-describedby="moz-klic-opozorilo" onChange={(e) => void shrani({ klicTajniceVOblak: e.target.checked })} data-klic-v-oblak />
+            {t2("mozKlicVOblak")}
+          </label>
+          <p id="moz-klic-opozorilo" role="note" className="mt-1 text-xs font-semibold">{t2("mozKlicVOblakOpozorilo")}</p>
+          <label className={`${razred} mt-2`}>
+            <input type="checkbox" checked={s.sprejemTwilioObZasebnem} aria-describedby="moz-twilio-opis" onChange={(e) => void shrani({ sprejemTwilioObZasebnem: e.target.checked })} data-sprejem-twilio />
+            {t2("mozTwilio")}
+          </label>
+          <p id="moz-twilio-opis" className="mt-1 text-xs text-[var(--color-moss)]">{t2("mozTwilioOpis")}</p>
+        </div>
+      ) : null}
       {s.rocni ? <p className="mt-1 text-xs text-[var(--color-moss)]">{t2("mozRocni")}</p> : null}
       {s.samodejno && !s.rocni && s.kandidati.length > 1 ? (
         <div className="mt-2 grid gap-2 sm:grid-cols-3">

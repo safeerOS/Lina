@@ -276,7 +276,7 @@ export async function razumiOsebniIzrek(
   }
   if (!brain) return null;
   // S7: besedilo klicatelja ob zasebnem pravilu ne gre oblaku (klic nadaljuje brez razumevanja z modelom)
-  if (await (await import("./izbira-mozganov.server.ts")).zasebnoBlokiraOblak(moznosti.dir, brain.provider)) return null;
+  if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(moznosti.dir, brain.provider)) return null;
   const b = brain;
   const modeli = b.provider === "vertex" ? [...OSEBNI_MODELI] : [b.model];
   const poskusi = modeli.map(

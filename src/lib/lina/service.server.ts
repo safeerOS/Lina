@@ -715,7 +715,8 @@ async function obratKlica(
   if (!callSid || callSid.length > 80) throw new Error("Manjka CallSid.");
   if (callSid === "preizkus") throw new Error("Preizkus se ne zapise.");
   const line = await loadLine(root);
-  const pravila = await loadPravila(root);
+  // S7: ob zasebnem pravilu brez snemanja pri Twiliu in brez njegove napovedi (snemanje.server.ts pravilaZaKlic)
+  const pravila = await (await import("./snemanje.server.ts")).pravilaZaKlic(root, await loadPravila(root));
   const now = casObrata(input.now);
   const obstojec = await knjiga.beri(root, callSid);
   // Ze zakljucen klic: Hangup brez modela in brez novega zapisa.

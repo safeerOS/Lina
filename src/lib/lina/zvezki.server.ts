@@ -433,7 +433,7 @@ const mejaZgradbe = (b: Mozgani) => Math.floor(mejaVhoda(b) * 0.95);
 
 async function poklici(b: Mozgani, system: string, text: string, vsebinaKlica: boolean, root: string): Promise<{ ok: true; text: string } | NapakaZvezka> {
   // S7: viri zvezka so lastnikovi dokumenti in zapiski klicev; ob zasebnem pravilu ne gredo oblaku
-  if (await (await import("./izbira-mozganov.server.ts")).zasebnoBlokiraOblak(root, b.provider)) return { napaka: "model", sporocilo: "Zasebno pravilo je vklopljeno: virov zvezka ne pošiljam v oblak. Dodaj »Lasten strežnik« ali izklopi pravilo v Nastavitvah." };
+  if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, b.provider)) return { napaka: "model", sporocilo: "Zasebno pravilo je vklopljeno: virov zvezka ne pošiljam v oblak. Dodaj »Lasten strežnik« ali izklopi pravilo v Nastavitvah." };
   // polja izrecno (ne razsiritev zapisa mozganov); brezplacni modeli izkljuceni, ker je v oknu podatek tretjih (naloga 81)
   const r = await callProvider({
     provider: b.provider,

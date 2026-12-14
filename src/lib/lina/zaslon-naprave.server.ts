@@ -391,7 +391,7 @@ async function privzetOpis(root: string, png: Buffer, navodilo: string, signal: 
   const b = await mozgani().catch(() => null);
   if (!b || b.provider === "custom") return null;
   // S7: posnetek zaslona je podatek; ob zasebnem pravilu ne gre oblaku
-  if (await (await import("./izbira-mozganov.server.ts")).zasebnoBlokiraOblak(root, b.provider)) return null;
+  if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, b.provider)) return null;
   const r = await klic({
     ...(b as unknown as import("./providers.ts").ProviderCall),
     // naloga 9 V11: izid orkestratorja ni pogovor lastnika (deny tudi za :free)

@@ -576,7 +576,7 @@ export async function noviceOceni(token: string | null, dir?: string, odv?: Part
   if (!kandidati.length) return { ok: true, pogled: sestaviPogled(shranjeno, predpomnilnik, ocene, zdaj) };
 
   // S7 (b): ob zasebnem pravilu oblak oceni splosno, po zanimanjih razvrsti koda tu (lasten streznik dobi zanimanja)
-  const zasebno = await (await import("./izbira-mozganov.server.ts")).zasebnoBlokiraOblak(root, brain.provider);
+  const zasebno = await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, brain.provider);
   const paketi: Postavka[][] = [];
   for (let i = 0; i < kandidati.length; i += PAKET_OCEN) paketi.push(kandidati.slice(i, i + PAKET_OCEN));
   let napaka = "";

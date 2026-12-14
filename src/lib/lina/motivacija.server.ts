@@ -111,7 +111,7 @@ export const privzetiGenerator: Generator = async (navodilo, root) => {
     const brain = await pogovorBrain(root);
     if (!brain) return null;
     // S7: navodilo lahko nosi lastnikove zapiske (osebni slog); ob zasebnem pravilu oblak ne dobi nicesar (ostane vnaprej pripravljena misel)
-    if (await (await import("./izbira-mozganov.server.ts")).zasebnoBlokiraOblak(root, brain.provider)) return null;
+    if (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, brain.provider)) return null;
     const odgovor = await callProvider({
       ...brain,
       text: navodilo.text,

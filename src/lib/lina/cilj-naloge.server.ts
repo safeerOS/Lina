@@ -34,7 +34,7 @@ export type Oceni = (cilj: string, izid: string) => Promise<Ocena | null>;
 export async function mozganiZaOceno(root: string): Promise<Awaited<ReturnType<typeof pogovorBrain>>> {
   const b = await pogovorBrain(root);
   if (!b) return null;
-  return (await (await import("./izbira-mozganov.server.ts")).zasebnoBlokiraOblak(root, b.provider)) ? null : b;
+  return (await (await import("./zasebno-varovala.server.ts")).zasebnoBlokiraOblak(root, b.provider)) ? null : b;
 }
 type Mozgani = { provider: string; model: string; key: string } & Record<string, unknown>;
 type Klic = (c: Record<string, unknown> & { text: string }) => Promise<{ ok: boolean; text?: string }>;

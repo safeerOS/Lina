@@ -126,3 +126,19 @@ describe("S7 (a): klicni motor (Vertex Live, glas Vertex) ob zasebnem pravilu", 
     assert.deepEqual(zahtevki, []);
   });
 });
+
+describe("S7: pokvarjena datoteka nastavitev zapre varovala (fail-closed)", () => {
+  it("neveljaven JSON, polje ali niz: oblak, klic in Twilio so blokirani; manjkajoča datoteka ne", async () => {
+    const { zasebnoBlokiraOblak, zasebnoBlokiraKlic, zavrniTwilioObPravilu } = await import("./izbira-mozganov.server.ts");
+    const { mkdtemp, writeFile } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    for (const vsebina of ["{ne json", "[]", "\"niz\""]) {
+      const d = await mkdtemp(path.join(tmpdir(), "lina-s7-pok-"));
+      await writeFile(path.join(d, "izbira-mozganov.json"), vsebina);
+      assert.deepEqual([await zasebnoBlokiraOblak(d, "gemini"), await zasebnoBlokiraKlic(d, "gemini"), await zavrniTwilioObPravilu(d)], [true, true, true], vsebina);
+    }
+    const prazna = await mkdtemp(path.join(tmpdir(), "lina-s7-pok-"));
+    assert.deepEqual([await zasebnoBlokiraOblak(prazna, "gemini"), await zasebnoBlokiraKlic(prazna, "gemini"), await zavrniTwilioObPravilu(prazna)], [false, false, false]);
+  });
+});
