@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.app.KeyguardManager
 import android.os.Bundle
 import si.safeer.lina.R
+import si.safeer.lina.pokaziVarno
 
 /**
  * 0.2.44 V2: zaslon potrditve tveganega dejanja. Neizvozena aktivnost brez showWhenLocked: odpre se samo pri odklenjeni napravi, gumba
@@ -24,6 +25,6 @@ class PotrditevDejanjaActivity : Activity() {
             .setCancelable(false)
             .setPositiveButton(R.string.app_ctrl_allow) { _, _ -> ob.odgovoriIzZaslona(zeton, true, odklenjena); finish() }
             .setNegativeButton(R.string.app_ctrl_deny) { _, _ -> ob.odgovoriIzZaslona(zeton, false, odklenjena); finish() }
-            .show()
+            .pokaziVarno()
     }
 }
