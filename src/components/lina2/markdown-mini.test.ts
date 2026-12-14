@@ -15,3 +15,22 @@ test("C1: seznam, naslov, koda, tabela in poudarki se razclenijo; surovi HTML in
   assert.match(v.map((x) => x.v).join(""), /<img src=x onerror=alert\(1\)>/);
   assert.deepEqual(razclemiMarkdown("```\nneskoncana"), [{ t: "koda", jezik: "", besedilo: "neskoncana" }]);
 });
+
+test("vrstica s celicami brez locilne vrstice (tudi nedokoncana tabela med pretakanjem) ostane besedilo, ne izgine", () => {
+  const besedilo = (b: ReturnType<typeof razclemiMarkdown>) => JSON.stringify(b);
+  assert.ok(besedilo(razclemiMarkdown("| a | b |")).includes("| a | b |"));
+  assert.ok(besedilo(razclemiMarkdown("Uvod\n| a | b |\n|---")).includes("| a | b |"));
+  assert.ok(besedilo(razclemiMarkdown("| a | b |\nnadaljevanje")).includes("nadaljevanje"));
+  // prava tabela ostane tabela
+  assert.equal(razclemiMarkdown("| a | b |\n|---|---|\n| 1 | 2 |")[0]!.t, "tabela");
+});
+
+test("pretakanje: osnutek se izrise z markdownom, osvezitev ~100 ms brez kopicenja zahtev", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("./pogovor.tsx", import.meta.url), "utf8");
+  const osn = src.slice(src.indexOf('data-osnutek="true"'), src.indexOf('t("pogovorOsnutek")'));
+  assert.ok(osn.includes("<MarkdownMini besedilo={osnutek} />"));
+  const poll = src.slice(src.indexOf("osnutekOdgovoraFn()") - 300, src.indexOf("osnutekOdgovoraFn()") + 200);
+  assert.match(poll, /\}, 100\);/);
+  assert.ok(poll.includes("if (vTeku) return;"));
+});

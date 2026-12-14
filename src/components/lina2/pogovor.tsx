@@ -196,9 +196,13 @@ export function AsistentPanel({
   useEffect(() => {
     if (!caka) { setOsnutek(""); return; }
     let zivo = true;
+    // smernice pretakanja: osvezitev na ~100 ms; nova poizvedba sele, ko je prejsnja koncana (pocasna povezava ne nakopici zahtev)
+    let vTeku = false;
     const casovnik = setInterval(() => {
-      void osnutekOdgovoraFn().then((o) => { if (zivo) setOsnutek(o.besedilo); }).catch(() => undefined);
-    }, 500);
+      if (vTeku) return;
+      vTeku = true;
+      void osnutekOdgovoraFn().then((o) => { if (zivo) setOsnutek(o.besedilo); }).catch(() => undefined).finally(() => { vTeku = false; });
+    }, 100);
     return () => { zivo = false; clearInterval(casovnik); setOsnutek(""); };
   }, [caka]);
   const [napaka, setNapaka] = useState("");
@@ -738,8 +742,9 @@ export function AsistentPanel({
           ) : null}
           {caka && osnutek ? (
             <div className="flex items-start gap-3 w-full opacity-70" aria-live="off" data-osnutek="true">
-              <div className="flex-1 min-w-0 text-[var(--color-ink)] text-[16px] leading-[1.65] break-words whitespace-pre-wrap italic">
-                {osnutek}
+              <div className="flex-1 min-w-0 text-[var(--color-ink)] text-[16px] leading-[1.65] break-words">
+                {/* sprotni markdown: nedokoncane oblike (** brez konca, tabela brez locilne vrstice) ostanejo besedilo */}
+                <MarkdownMini besedilo={osnutek} />
                 <span className="block not-italic text-xs text-[var(--color-moss)] mt-1">{t("pogovorOsnutek")}</span>
               </div>
             </div>

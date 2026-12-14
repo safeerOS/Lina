@@ -78,8 +78,9 @@ export function razclemiMarkdown(besedilo: string): Blok[] {
     while (i < vrstice.length && vrstice[i]!.trim() && !/^```/.test(vrstice[i]!) && !/^(#{1,3}\s|\s*[-*•]\s|\s*\d{1,3}[.)]\s)/.test(vrstice[i]!) && !jeCelicaTabele(vrstice[i]!)) {
       odstavek.push(razclemiVrstico(vrstice[i++]!));
     }
-    if (odstavek.length) bloki.push({ t: "odstavek", vrstice: odstavek });
-    else i++;
+    // vrstica s celicami brez locilne vrstice (tudi nedokoncana tabela med pretakanjem) je besedilo; prej je tiho izginila
+    if (!odstavek.length) odstavek.push(razclemiVrstico(vrstice[i++]!));
+    bloki.push({ t: "odstavek", vrstice: odstavek });
   }
   return bloki;
 }
