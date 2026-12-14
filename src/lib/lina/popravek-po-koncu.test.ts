@@ -16,8 +16,9 @@ async function zMapama<T>(f: (podatki: string, delo: string) => Promise<T>): Pro
   try {
     return await f(podatki, delo);
   } finally {
-    await rm(podatki, { recursive: true, force: true });
-    await rm(delo, { recursive: true, force: true });
+    // ustavljena ziva naloga (G4) lahko se zapisuje v orkestrator/: ENOTEMPTY ob prvem poskusu
+    await rm(podatki, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    await rm(delo, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 }
 
