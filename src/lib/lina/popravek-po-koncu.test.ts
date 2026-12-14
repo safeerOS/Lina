@@ -16,7 +16,7 @@ async function zMapama<T>(f: (podatki: string, delo: string) => Promise<T>): Pro
   try {
     return await f(podatki, delo);
   } finally {
-    // ustavljena ziva naloga (G4) lahko se zapisuje v orkestrator/: ENOTEMPTY ob prvem poskusu
+    // ob koncu (tudi ustavljene) naloge se izkusnja zapise v izkusnje.sqlite (-wal/-shm) brez cakanja: ENOTEMPTY ob prvem poskusu
     await rm(podatki, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     await rm(delo, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
@@ -103,6 +103,24 @@ describe("popravek po koncu: projekt", () => {
       const p = (await preberiProjekt(podatki, id))!;
       assert.deepEqual(p.sporocilaLastnika, ["Dodaj naslov."]);
       assert.equal(p.nalogaOrkestratorja, nova[0]!.id);
+    });
+  });
+});
+
+describe("D2: povrnitev neuspelega nadaljevanja", () => {
+  it("povrne fazo, merila in popravek, vmesno lastnikovo sporočilo pa ohrani", async () => {
+    await zMapama(async (podatki, delo) => {
+      const id = await narejen(podatki, delo);
+      const { povrniNadaljevanje, spremeniProjekt } = await import("./projekt.server.ts");
+      const prej = (await preberiProjekt(podatki, id))!;
+      const po = await nadaljujProjekt(podatki, id, [], { popravek: "Dodaj naslov." });
+      // med nadaljevanjem in povrnitvijo lastnik pošlje novo sporočilo (drug zapis v vrsti)
+      await spremeniProjekt(podatki, id, (p) => ({ ...p, sporocilaLastnika: [...p.sporocilaLastnika, "Vmesno sporočilo."] }));
+      await povrniNadaljevanje(podatki, prej, po);
+      const p = (await preberiProjekt(podatki, id))!;
+      assert.equal(p.faza, "narejeno");
+      assert.deepEqual(p.merila, prej.merila);
+      assert.deepEqual(p.sporocilaLastnika, ["Vmesno sporočilo."]);
     });
   });
 });

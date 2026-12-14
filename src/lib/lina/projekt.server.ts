@@ -662,6 +662,22 @@ async function nadaljujProjektNotranje(root: string, projektId: string, naloge: 
   });
 }
 
+/**
+ * D2: nadaljevanje se ni zagnalo (nobena naloga ni bila pripeta): vrne samo polja, ki jih je spremenil `nadaljujProjekt`, na stanje
+ * `prej`. Kar je medtem zapisal kdo drug (na primer novo lastnikovo sporočilo), ostane. Če je medtem pripeta naloga, ne naredi nič.
+ */
+export function povrniNadaljevanje(root: string, prej: Projekt, po: Projekt): Promise<Projekt | null> {
+  return spremeniProjekt(root, prej.id, (sveze) => {
+    if (sveze.nalogaOrkestratorja !== prej.nalogaOrkestratorja) return null;
+    const sporocila = [...sveze.sporocilaLastnika];
+    if (po.sporocilaLastnika.length && po.sporocilaLastnika !== prej.sporocilaLastnika) {
+      const i = sporocila.lastIndexOf(po.sporocilaLastnika.at(-1)!);
+      if (i >= 0) sporocila.splice(i, 1);
+    }
+    return { ...sveze, faza: prej.faza, razlog: prej.razlog, samodejno: prej.samodejno, merila: prej.merila, koraki: prej.koraki, sporocilaLastnika: sporocila };
+  });
+}
+
 export function nadaljujProjekt(root: string, projektId: string, naloge: ReadonlyArray<{ id: string; faza: string }>, o: { samodejno?: boolean; popravek?: string } = {}): Promise<Projekt> {
   return vVrstiZapisa(root, projektId, () => nadaljujProjektNotranje(root, projektId, naloge, o));
 }

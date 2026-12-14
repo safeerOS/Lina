@@ -464,8 +464,8 @@ describe("asistentka: samodejna izbira med lastnikovimi kljuci", () => {
     const r = await asistentPogovor("Popravi napako v kodi funkcije za izvoz računov.", token, dir);
     assert.equal(r.ok, false);
     assert.match(r.sporocilo, /nedosegljivi.*Šibkejšega modela nisem uporabila sama/s);
-    // NALOGA-95: prehodna napaka dobi eno kratko ponovitev
-    assert.deepEqual(zahtevki.map((z) => z.gostitelj), ["api.anthropic.com", "api.anthropic.com"]);
+    // NALOGA-95 + odlog: sibkejsega ne sme, zato je anthropic dejansko zadnji in dobi dve ponovitvi
+    assert.deepEqual(zahtevki.map((z) => z.gostitelj), ["api.anthropic.com", "api.anthropic.com", "api.anthropic.com"]);
   });
 
   it("429 / 503 / rok: preklop na drugi kljuc istega ponudnika, zapis brez kljuca", async () => {

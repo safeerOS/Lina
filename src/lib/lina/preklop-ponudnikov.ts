@@ -240,6 +240,18 @@ export async function klicPoVerigi<K extends KandidatKljuca, T extends IzidKlica
     }
     o.dnevnik?.(`preklop ${m.provider} ${m.model}: ${vrsta}${r.vzrok ? ` (${r.vzrok})` : ""}`);
   }
+  // odlog: zadnji po indeksu je bil preskocen (pravilo moci, zdravje, izlocitev) - drugo ponovitev dobi zadnji DEJANSKO klicani
+  if (zadnji && zadnji.i !== veriga.length - 1 && namen !== "klic" && vrstaNapake(zadnji.r) === "prehodna" && (zadnji.r.vzrok === "omejitev" || /\(5\d\d\)/.test(zadnji.r.sporocilo ?? ""))) {
+    await new Promise((res) => setTimeout(res, (o.ponovitevMs ?? 300) * 3));
+    const r = await klic(zadnji.m);
+    const v = vrstaNapake(r);
+    // zdravje: neuspeh je bil ta obrat ze zabelezen; zapise se samo uspeh (model spet dela)
+    if (v === null || v === "drugo") {
+      if (namen) zabeleziIzidModela(namen, zadnji.m, r, o.znakov);
+      return { rezultat: r, izbran: zadnji.m, indeks: zadnji.i, preklop: poskuseni.length > 1 || zadnji.i > 0, poskuseni, novaIzlocitev, preskoceni };
+    }
+    zadnji = { ...zadnji, r };
+  }
   // vsi so bili izloceni (npr. en sam kljuc): en pravi poskus prvega, da se popravljen kljuc ali prijava pozna takoj
   if (!zadnji) {
     // pogovor: nedelujocega ne klice niti zasilno (klicatelj ima svoje nadomestne poti in pove vzrok)

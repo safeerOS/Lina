@@ -2515,14 +2515,15 @@ export async function ukazOrkestratorja(token: string | null, ukaz: unknown, dir
           else {
             const prej = await pr.preberiProjekt(root, pid);
             // popravek po koncu naloge: besedilo je lastnikovo (vrata zgoraj), nadaljuje se tudi narejen projekt
-            await pr.nadaljujProjekt(root, pid, (await o.seznam()).filter((x) => !x.nepreverjeno), u.vrsta === "projekt-popravek" ? { popravek: u.besedilo as string } : {});
+            const po = await pr.nadaljujProjekt(root, pid, (await o.seznam()).filter((x) => !x.nepreverjeno), u.vrsta === "projekt-popravek" ? { popravek: u.besedilo as string } : {});
             try {
               await pr.zazeniProjekt(root, pid, { vPogovor: true });
             } catch (e) {
               // naloga se ni začela (polna vrsta): projekt ostane, kakršen je bil, sicer bi narejeno delo obviselo kot zastalo
               // če je naloga kljub napaki nastala in teče, zapis projekta ostane pri njej
               const tece = (await o.seznam()).some((x) => x.projekt === pid && !x.nepreverjeno && !KONCNE_FAZE.includes(x.faza));
-              if (prej && !tece) await pr.zapisiProjekt(root, prej);
+              // D2: povrne samo polja nadaljevanja; vmes zapisano (lastnikovo sporočilo) ostane
+              if (prej && !tece) await pr.povrniNadaljevanje(root, prej, po);
               throw e;
             }
             return;

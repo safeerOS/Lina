@@ -147,7 +147,8 @@ describe("veriga preklopa: vrsta napake, vrstni red, izlocitev", () => {
     const sibek = { provider: "gemini" as const, model: "gemini-3.5-flash-lite", key: "s" };
     const klici: string[] = [];
     const r = await klicPoVerigi([mocan, sibek], async (m) => (klici.push(m.key), { ok: false, vzrok: "omejitev" }), { ponovitevMs: 0 });
-    assert.deepEqual(klici, ["m", "m"]);
+    // sibkejsi se ne klice, zato je mocni dejansko zadnji: odlog mu da se drugo ponovitev (3 klici)
+    assert.deepEqual(klici, ["m", "m", "m"]);
     assert.equal(r?.rezultat.ok, false);
     assert.equal(jeIzlocen(mocan), false, "prehodna napaka ne izloci");
   });

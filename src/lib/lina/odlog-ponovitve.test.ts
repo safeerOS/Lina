@@ -32,6 +32,15 @@ describe("odlog ponovitve na istem ponudniku", () => {
     assert.equal(stanjeNedelujocega("pogovor", kand), null, "model odklopljen prej kot po NAPAK_DO_ODKLOPA obratih");
   });
 
+  it("zadnji DEJANSKO poskuseni (sibkejsi zadnji v verigi je preskocen) dobi drugo ponovitev", async () => {
+    let n = 0;
+    const veriga = [m("gemini", "gemini-3-pro"), m("gemini", "gemini-2.5-flash-lite")];
+    const r = await klicPoVerigi(veriga, async (x) => (x.model === "gemini-3-pro" ? (++n < 3 ? omejitev : { ok: true, text: "ok" }) : assert.fail("sibkejsi klican")), { ponovitevMs: 0 });
+    assert.equal(n, 3);
+    assert.equal(r?.rezultat.ok, true);
+    assert.equal(r?.izbran.model, "gemini-3-pro");
+  });
+
   it("klic tajnice: brez dodatnega odloga (cas obrata v zivem klicu)", async () => {
     let n = 0;
     await klicPoVerigi([m("gemini", "gemini-3-pro")], async () => (++n, omejitev), { ponovitevMs: 0, namen: "klic" });
